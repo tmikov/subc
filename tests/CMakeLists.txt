@@ -28,6 +28,11 @@ add_executable(test_uintptr_table test_uintptr_table.c)
 target_link_libraries(test_uintptr_table c99core)
 add_test(NAME uintptr_table COMMAND test_uintptr_table)
 
+# VoidVector test executable
+add_executable(test_void_vector test_void_vector.c)
+target_link_libraries(test_void_vector c99core)
+add_test(NAME void_vector COMMAND test_void_vector)
+
 # Add more tests here as needed
 # add_executable(test_name test_name.c)
 # target_link_libraries(test_name c99core)
