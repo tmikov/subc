@@ -19,6 +19,7 @@ static void testTableCreation(void) {
 /// Test basic insertion and lookup
 static void testBasicInsertAndFind(void) {
   UintptrVoidTable *table = uintptrVoidTable_create();
+  UintptrTableEntry *entry;
 
   // Test insertion
   void *value1 = (void *)0x1234;
@@ -34,15 +35,14 @@ static void testBasicInsertAndFind(void) {
   TEST_ASSERT(uintptrVoidTable_size(table) == 2, "Size should be 2 after two inserts");
 
   // Test lookup
-  void *foundValue;
-  TEST_ASSERT(uintptrVoidTable_find(table, key1, &foundValue), "Should find first key");
-  TEST_ASSERT_PTR_EQ(foundValue, value1, "Found value should match inserted value");
+  TEST_ASSERT((entry = uintptrVoidTable_find(table, key1)) != NULL, "Should find first key");
+  TEST_ASSERT_PTR_EQ(entry->value, value1, "Found value should match inserted value");
 
-  TEST_ASSERT(uintptrVoidTable_find(table, key2, &foundValue), "Should find second key");
-  TEST_ASSERT_PTR_EQ(foundValue, value2, "Found value should match inserted value");
+  TEST_ASSERT((entry = uintptrVoidTable_find(table, key2)) != NULL, "Should find second key");
+  TEST_ASSERT_PTR_EQ(entry->value, value2, "Found value should match inserted value");
 
   // Test non-existent key
-  TEST_ASSERT(!uintptrVoidTable_find(table, 999, &foundValue), "Should not find non-existent key");
+  TEST_ASSERT(uintptrVoidTable_find(table, 999) == NULL, "Should not find non-existent key");
 
   uintptrVoidTable_destroy(table);
   TEST_PASS();
@@ -51,6 +51,7 @@ static void testBasicInsertAndFind(void) {
 /// Test updating existing keys
 static void testUpdateExisting(void) {
   UintptrVoidTable *table = uintptrVoidTable_create();
+  UintptrTableEntry *entry;
 
   void *value1 = (void *)0x1234;
   void *value2 = (void *)0x5678;
@@ -65,9 +66,8 @@ static void testUpdateExisting(void) {
   TEST_ASSERT(uintptrVoidTable_size(table) == 1, "Size should still be 1 after update");
 
   // Verify updated value
-  void *foundValue;
-  TEST_ASSERT(uintptrVoidTable_find(table, key, &foundValue), "Should find updated key");
-  TEST_ASSERT_PTR_EQ(foundValue, value2, "Found value should be updated value");
+  TEST_ASSERT((entry = uintptrVoidTable_find(table, key)) != NULL, "Should find updated key");
+  TEST_ASSERT_PTR_EQ(entry->value, value2, "Found value should be updated value");
 
   uintptrVoidTable_destroy(table);
   TEST_PASS();
@@ -76,6 +76,7 @@ static void testUpdateExisting(void) {
 /// Test removal and tombstones
 static void testRemoval(void) {
   UintptrVoidTable *table = uintptrVoidTable_create();
+  UintptrTableEntry *entry;
 
   void *value1 = (void *)0x1234;
   void *value2 = (void *)0x5678;
@@ -92,10 +93,9 @@ static void testRemoval(void) {
   TEST_ASSERT(uintptrVoidTable_size(table) == 1, "Size should be 1 after removal");
 
   // Verify removal
-  void *foundValue;
-  TEST_ASSERT(!uintptrVoidTable_find(table, key1, &foundValue), "Should not find removed key");
-  TEST_ASSERT(uintptrVoidTable_find(table, key2, &foundValue), "Should still find second key");
-  TEST_ASSERT_PTR_EQ(foundValue, value2, "Second value should be unchanged");
+  TEST_ASSERT(uintptrVoidTable_find(table, key1) == NULL, "Should not find removed key");
+  TEST_ASSERT((entry = uintptrVoidTable_find(table, key2)) != NULL, "Should still find second key");
+  TEST_ASSERT_PTR_EQ(entry->value, value2, "Second value should be unchanged");
 
   // Remove non-existent key
   TEST_ASSERT(!uintptrVoidTable_remove(table, 999), "Removing non-existent key should fail");
@@ -114,6 +114,7 @@ static void testRemoval(void) {
 /// Test quadratic probing with collision patterns
 static void testQuadraticProbing(void) {
   UintptrVoidTable *table = uintptrVoidTable_create();
+  UintptrTableEntry *entry;
 
   // Insert keys that will likely collide in initial positions
   // Using keys that have same low bits to force collisions
@@ -129,9 +130,9 @@ static void testQuadraticProbing(void) {
 
   // Verify all keys can be found
   for (size_t i = 0; i < count; i++) {
-    void *foundValue;
-    TEST_ASSERT(uintptrVoidTable_find(table, keys[i], &foundValue), "Should find inserted key");
-    TEST_ASSERT_PTR_EQ(foundValue, values[i], "Found value should match");
+    TEST_ASSERT(
+        (entry = uintptrVoidTable_find(table, keys[i])) != NULL, "Should find inserted key");
+    TEST_ASSERT_PTR_EQ(entry->value, values[i], "Found value should match");
   }
 
   uintptrVoidTable_destroy(table);
@@ -141,6 +142,7 @@ static void testQuadraticProbing(void) {
 /// Test table growth and rehashing
 static void testTableGrowth(void) {
   UintptrVoidTable *table = uintptrVoidTable_create();
+  UintptrTableEntry *entry;
 
   // Insert enough keys to trigger growth (> 3/4 of initial capacity)
   // Initial capacity is 16, so insert 13+ keys
@@ -162,9 +164,9 @@ static void testTableGrowth(void) {
 
   // Verify all keys are still findable after potential growth
   for (size_t i = 0; i < numKeys; i++) {
-    void *foundValue;
-    TEST_ASSERT(uintptrVoidTable_find(table, keys[i], &foundValue), "Should find key after growth");
-    TEST_ASSERT_PTR_EQ(foundValue, values[i], "Value should be preserved after growth");
+    TEST_ASSERT(
+        (entry = uintptrVoidTable_find(table, keys[i])) != NULL, "Should find key after growth");
+    TEST_ASSERT_PTR_EQ(entry->value, values[i], "Value should be preserved after growth");
   }
 
   uintptrVoidTable_destroy(table);
@@ -175,14 +177,13 @@ static void testTableGrowth(void) {
 static void testInvalidKeys(void) {
   UintptrVoidTable *table = uintptrVoidTable_create();
   void *dummyValue = (void *)0x1234;
-  void *foundValue;
 
   // Test empty key (0)
   TEST_ASSERT(
       !uintptrVoidTable_insert(table, UINTPTR_TABLE_EMPTY_KEY, dummyValue),
       "Insert with empty key should fail");
   TEST_ASSERT(
-      !uintptrVoidTable_find(table, UINTPTR_TABLE_EMPTY_KEY, &foundValue),
+      uintptrVoidTable_find(table, UINTPTR_TABLE_EMPTY_KEY) == NULL,
       "Find with empty key should fail");
   TEST_ASSERT(
       !uintptrVoidTable_remove(table, UINTPTR_TABLE_EMPTY_KEY),
@@ -193,7 +194,7 @@ static void testInvalidKeys(void) {
       !uintptrVoidTable_insert(table, UINTPTR_TABLE_TOMBSTONE_KEY, dummyValue),
       "Insert with tombstone key should fail");
   TEST_ASSERT(
-      !uintptrVoidTable_find(table, UINTPTR_TABLE_TOMBSTONE_KEY, &foundValue),
+      uintptrVoidTable_find(table, UINTPTR_TABLE_TOMBSTONE_KEY) == NULL,
       "Find with tombstone key should fail");
   TEST_ASSERT(
       !uintptrVoidTable_remove(table, UINTPTR_TABLE_TOMBSTONE_KEY),
@@ -209,18 +210,17 @@ static void testInvalidKeys(void) {
 static void testNullParameters(void) {
   UintptrVoidTable *table = uintptrVoidTable_create();
   void *dummyValue = (void *)0x1234;
-  void *foundValue;
 
   // Test operations with NULL table
   TEST_ASSERT(!uintptrVoidTable_insert(NULL, 42, dummyValue), "Insert with NULL table should fail");
-  TEST_ASSERT(!uintptrVoidTable_find(NULL, 42, &foundValue), "Find with NULL table should fail");
+  TEST_ASSERT(uintptrVoidTable_find(NULL, 42) == NULL, "Find with NULL table should fail");
   TEST_ASSERT(!uintptrVoidTable_remove(NULL, 42), "Remove with NULL table should fail");
   TEST_ASSERT(uintptrVoidTable_size(NULL) == 0, "Size of NULL table should be 0");
   TEST_ASSERT(uintptrVoidTable_isEmpty(NULL), "NULL table should be empty");
 
   // Test find with NULL output parameter
   uintptrVoidTable_insert(table, 42, dummyValue);
-  TEST_ASSERT(!uintptrVoidTable_find(table, 42, NULL), "Find with NULL output should fail");
+  // Note: No longer takes output parameter
 
   // Test destroy with NULL (should not crash)
   uintptrVoidTable_destroy(NULL);
@@ -232,6 +232,7 @@ static void testNullParameters(void) {
 /// Test with extreme values and edge cases
 static void testEdgeCases(void) {
   UintptrVoidTable *table = uintptrVoidTable_create();
+  UintptrTableEntry *entry;
 
   // Test with maximum uintptr_t value (excluding tombstone)
   uintptr_t maxKey = UINTPTR_TABLE_TOMBSTONE_KEY - 1;
@@ -240,17 +241,17 @@ static void testEdgeCases(void) {
   TEST_ASSERT(
       uintptrVoidTable_insert(table, maxKey, maxValue), "Insert with max key should succeed");
 
-  void *foundValue;
-  TEST_ASSERT(uintptrVoidTable_find(table, maxKey, &foundValue), "Should find max key");
-  TEST_ASSERT_PTR_EQ(foundValue, maxValue, "Max key value should match");
+  TEST_ASSERT((entry = uintptrVoidTable_find(table, maxKey)) != NULL, "Should find max key");
+  TEST_ASSERT_PTR_EQ(entry->value, maxValue, "Max key value should match");
 
   // Test with NULL value (should be allowed)
   uintptr_t nullValueKey = 123;
   TEST_ASSERT(
       uintptrVoidTable_insert(table, nullValueKey, NULL), "Insert with NULL value should succeed");
   TEST_ASSERT(
-      uintptrVoidTable_find(table, nullValueKey, &foundValue), "Should find key with NULL value");
-  TEST_ASSERT_PTR_EQ(foundValue, NULL, "NULL value should be preserved");
+      (entry = uintptrVoidTable_find(table, nullValueKey)) != NULL,
+      "Should find key with NULL value");
+  TEST_ASSERT_PTR_EQ(entry->value, NULL, "NULL value should be preserved");
 
   uintptrVoidTable_destroy(table);
   TEST_PASS();

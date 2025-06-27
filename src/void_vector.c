@@ -60,18 +60,13 @@ void voidVector_pushBackSlow(VoidVector *vector, void *value) {
   vector->size++;
 }
 
-bool voidVector_popBack(VoidVector *vector, void **value_out) {
-  if (vector == NULL || vector->size == 0) {
-    return false;
-  }
+void **voidVector_popBack(VoidVector *vector) {
+  if (vector == NULL || vector->size == 0)
+    return NULL;
 
   vector->size--;
 
-  if (value_out != NULL) {
-    *value_out = vector->data[vector->size];
-  }
-
-  return true;
+  return &vector->data[vector->size];
 }
 
 void voidVector_reserve(VoidVector *vector, size_t newCapacity) {

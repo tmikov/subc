@@ -38,28 +38,28 @@ void voidVector_destroy(VoidVector *vector);
 /// \param vector Vector to access (must not be NULL)
 /// \param index Index of element to access (must be valid)
 /// \return Element at the specified index
-static inline void *voidVector_at(VoidVector *vector, size_t index) {
+static inline void **voidVector_at(VoidVector *vector, size_t index) {
   assert(vector != NULL && "vector cannot be NULL");
   assert(index < vector->size && "index out of bounds");
-  return vector->data[index];
+  return &vector->data[index];
 }
 
 /// Get the first element (front)
 /// \param vector Vector to access (must not be NULL and not empty)
 /// \return First element in the vector
-static inline void *voidVector_front(VoidVector *vector) {
+static inline void **voidVector_front(VoidVector *vector) {
   assert(vector != NULL && "vector cannot be NULL");
   assert(vector->size > 0 && "vector cannot be empty");
-  return vector->data[0];
+  return &vector->data[0];
 }
 
 /// Get the last element (back)
 /// \param vector Vector to access (must not be NULL and not empty)
 /// \return Last element in the vector
-static inline void *voidVector_back(VoidVector *vector) {
+static inline void **voidVector_back(VoidVector *vector) {
   assert(vector != NULL && "vector cannot be NULL");
   assert(vector->size > 0 && "vector cannot be empty");
-  return vector->data[vector->size - 1];
+  return &vector->data[vector->size - 1];
 }
 
 /// Internal slow-path for pushBack when growth is needed
@@ -86,8 +86,8 @@ static inline void voidVector_pushBack(VoidVector *vector, void *value) {
 /// Remove and return the last element
 /// \param vector Vector to modify
 /// \param value_out Pointer to store the removed element (can be NULL)
-/// \return true if element was removed, false if vector is empty
-bool voidVector_popBack(VoidVector *vector, void **value_out);
+/// \return pointer to the removed element, or NULL if vector is empty
+void **voidVector_popBack(VoidVector *vector);
 
 /// Reserve capacity for at least the specified number of elements
 /// \param vector Vector to modify

@@ -100,26 +100,26 @@ static void testPopBack(void) {
   void *value2 = (void *)0xBBBB;
 
   // Test pop on empty vector
-  void *retrieved;
-  TEST_ASSERT(!voidVector_popBack(vector, &retrieved), "Pop should fail on empty vector");
+  void **retrieved;
+  TEST_ASSERT((retrieved = voidVector_popBack(vector)) == NULL, "Pop should fail on empty vector");
 
   // Add elements and test pop
   voidVector_pushBack(vector, value1);
   voidVector_pushBack(vector, value2);
   TEST_ASSERT(vector->size == 2, "Size should be 2");
 
-  TEST_ASSERT(voidVector_popBack(vector, &retrieved), "Pop should succeed");
-  TEST_ASSERT_PTR_EQ(retrieved, value2, "Popped value should be last element");
+  TEST_ASSERT((retrieved = voidVector_popBack(vector)) != NULL, "Pop should succeed");
+  TEST_ASSERT_PTR_EQ(*retrieved, value2, "Popped value should be last element");
   TEST_ASSERT(vector->size == 1, "Size should be 1 after pop");
 
-  TEST_ASSERT(voidVector_popBack(vector, &retrieved), "Second pop should succeed");
-  TEST_ASSERT_PTR_EQ(retrieved, value1, "Popped value should be first element");
+  TEST_ASSERT((retrieved = voidVector_popBack(vector)) != NULL, "Second pop should succeed");
+  TEST_ASSERT_PTR_EQ(*retrieved, value1, "Popped value should be first element");
   TEST_ASSERT(vector->size == 0, "Size should be 0 after second pop");
   TEST_ASSERT(vector->size == 0, "Vector should be empty");
 
   // Test pop without retrieving value
   voidVector_pushBack(vector, value1);
-  TEST_ASSERT(voidVector_popBack(vector, NULL), "Pop without retrieve should succeed");
+  TEST_ASSERT(voidVector_popBack(vector) != NULL, "Pop without retrieve should succeed");
   TEST_ASSERT(vector->size == 0, "Vector should be empty");
 
   voidVector_destroy(vector);
@@ -303,7 +303,7 @@ static void testNullParameters(void) {
 
   // Note: pushBack, reserve, resize, insert, at, front, back with NULL vector now cause assertion
   // failures
-  TEST_ASSERT(!voidVector_popBack(NULL, &retrieved), "Pop from NULL vector should fail");
+  TEST_ASSERT(voidVector_popBack(NULL) == NULL, "Pop from NULL vector should fail");
   TEST_ASSERT(!voidVector_erase(NULL, 0, &retrieved), "Erase on NULL vector should fail");
   TEST_ASSERT(!voidVector_eraseRange(NULL, 0, 1), "Erase range on NULL vector should fail");
 

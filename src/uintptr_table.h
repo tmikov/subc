@@ -69,7 +69,7 @@ bool uintptrVoidTable_remove(UintptrVoidTable *table, uintptr_t key);
 /// \param key Key to search for
 /// \param value_out Pointer to store found value (if found)
 /// \return true if key was found, false otherwise
-bool uintptrVoidTable_find(UintptrVoidTable *table, uintptr_t key, void **value_out);
+UintptrTableEntry *uintptrVoidTable_find(UintptrVoidTable *table, uintptr_t key);
 
 /// Get the number of entries in the table
 /// \param table Hash table

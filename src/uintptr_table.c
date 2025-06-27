@@ -158,20 +158,10 @@ bool uintptrVoidTable_remove(UintptrVoidTable *table, uintptr_t key) {
   return false;
 }
 
-bool uintptrVoidTable_find(UintptrVoidTable *table, uintptr_t key, void **value_out) {
-  if (table == NULL || key == UINTPTR_TABLE_EMPTY_KEY || key == UINTPTR_TABLE_TOMBSTONE_KEY ||
-      value_out == NULL) {
-    return false;
-  }
-
+UintptrTableEntry *uintptrVoidTable_find(UintptrVoidTable *table, uintptr_t key) {
+  assert(table != NULL && key != UINTPTR_TABLE_EMPTY_KEY && key != UINTPTR_TABLE_TOMBSTONE_KEY);
   UintptrTableEntry *entry = uintptrVoidTable_lookupEntryFor(table, key);
-
-  if (entry->key == key) {
-    *value_out = entry->value;
-    return true;
-  }
-
-  return false;
+  return entry->key == key ? entry : NULL;
 }
 
 size_t uintptrVoidTable_size(UintptrVoidTable *table) {
