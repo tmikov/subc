@@ -29,12 +29,12 @@ typedef struct GrowableBuffer {
 /// Initializes a growable buffer with the specified initial capacity.
 ///
 /// The buffer is allocated with the given initial capacity and usage is set
-/// to zero. The caller must call growableBuffer_free() when done to avoid
+/// to zero. The caller must call GrowableBuffer_free() when done to avoid
 /// memory leaks. Never fails - aborts on allocation failure.
 ///
 /// \param gb Pointer to the GrowableBuffer to initialize
 /// \param initialCapacity Initial allocation size in bytes (must be > 0)
-void growableBuffer_init(GrowableBuffer *gb, size_t initialCapacity);
+void GrowableBuffer_init(GrowableBuffer *gb, size_t initialCapacity);
 
 /// Ensures the buffer has at least the specified capacity.
 ///
@@ -45,7 +45,7 @@ void growableBuffer_init(GrowableBuffer *gb, size_t initialCapacity);
 ///
 /// \param gb Pointer to the GrowableBuffer
 /// \param requiredCapacity Minimum capacity needed in bytes
-void growableBuffer_ensureCapacity(GrowableBuffer *gb, size_t requiredCapacity);
+void GrowableBuffer_ensureCapacity(GrowableBuffer *gb, size_t requiredCapacity);
 
 /// Appends data to the buffer.
 ///
@@ -56,7 +56,7 @@ void growableBuffer_ensureCapacity(GrowableBuffer *gb, size_t requiredCapacity);
 /// \param gb Pointer to the GrowableBuffer
 /// \param data Pointer to the data to append
 /// \param size Number of bytes to append
-void growableBuffer_append(GrowableBuffer *gb, const void *data, size_t size);
+void GrowableBuffer_append(GrowableBuffer *gb, const void *data, size_t size);
 
 /// Appends a single character to the buffer.
 ///
@@ -65,7 +65,7 @@ void growableBuffer_append(GrowableBuffer *gb, const void *data, size_t size);
 ///
 /// \param gb Pointer to the GrowableBuffer
 /// \param ch Character to append
-void growableBuffer_appendChar(GrowableBuffer *gb, char ch);
+void GrowableBuffer_appendChar(GrowableBuffer *gb, char ch);
 
 /// Resets the buffer usage to zero without freeing memory.
 ///
@@ -73,14 +73,14 @@ void growableBuffer_appendChar(GrowableBuffer *gb, char ch);
 /// remains unchanged, but 'used' is set to 0.
 ///
 /// \param gb Pointer to the GrowableBuffer
-void growableBuffer_clear(GrowableBuffer *gb);
+void GrowableBuffer_clear(GrowableBuffer *gb);
 
 /// Frees the buffer's allocated memory.
 ///
 /// After calling this function, the buffer should not be used unless
-/// re-initialized with growableBuffer_init().
+/// re-initialized with GrowableBuffer_init().
 ///
 /// \param gb Pointer to the GrowableBuffer to free
-void growableBuffer_free(GrowableBuffer *gb);
+void GrowableBuffer_free(GrowableBuffer *gb);
 
 #endif // GROWABLE_BUFFER_H

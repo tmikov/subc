@@ -1,7 +1,7 @@
 /// \file test_bufferz.c
 /// Unit tests for BufferZ zero-terminated immutable buffer abstraction.
 
-#include "bufferz.h"
+#include "BufferZ.h"
 #include "test_common.h"
 
 #include <string.h>

@@ -43,47 +43,47 @@ typedef struct {
 
 /// Create a new hash table
 /// \return Pointer to new table or NULL on allocation failure
-UintptrVoidTable *uintptrVoidTable_create(void);
+UintptrVoidTable *UintptrVoidTable_create(void);
 
 /// Destroy a hash table and free all memory
 /// \param table Table to destroy
-void uintptrVoidTable_destroy(UintptrVoidTable *table);
+void UintptrVoidTable_destroy(UintptrVoidTable *table);
 
 /// Find the entry for a given key (core lookup function)
 /// \param table Hash table to search
 /// \param key Key to search for (must not be 0 or ~0)
 /// \return Pointer to entry where key should be or is located
-UintptrTableEntry *uintptrVoidTable_lookupEntryFor(UintptrVoidTable *table, uintptr_t key);
+UintptrTableEntry *UintptrVoidTable_lookupEntryFor(UintptrVoidTable *table, uintptr_t key);
 
 /// Insert or update a key-value pair
 /// \param table Hash table
 /// \param key Key to insert (must not be 0 or ~0)
 /// \param value Value to associate with key
 /// \return true if successfully inserted/updated, false on error
-bool uintptrVoidTable_insert(UintptrVoidTable *table, uintptr_t key, VALUE_TYPE value);
+bool UintptrVoidTable_insert(UintptrVoidTable *table, uintptr_t key, VALUE_TYPE value);
 
 /// Remove a key-value pair
 /// \param table Hash table
 /// \param key Key to remove
 /// \return true if key was found and removed, false if not found
-bool uintptrVoidTable_remove(UintptrVoidTable *table, uintptr_t key);
+bool UintptrVoidTable_remove(UintptrVoidTable *table, uintptr_t key);
 
 /// Find a value by key
 /// \param table Hash table
 /// \param key Key to search for
 /// \param value_out Pointer to store found value (if found)
 /// \return true if key was found, false otherwise
-UintptrTableEntry *uintptrVoidTable_find(UintptrVoidTable *table, uintptr_t key);
+UintptrTableEntry *UintptrVoidTable_find(UintptrVoidTable *table, uintptr_t key);
 
 /// Get the number of entries in the table
 /// \param table Hash table
 /// \return Number of valid entries
-size_t uintptrVoidTable_size(UintptrVoidTable *table);
+size_t UintptrVoidTable_size(UintptrVoidTable *table);
 
 /// Check if table is empty
 /// \param table Hash table
 /// \return true if table has no entries
-bool uintptrVoidTable_isEmpty(UintptrVoidTable *table);
+bool UintptrVoidTable_isEmpty(UintptrVoidTable *table);
 
 /// Iterator for enumerating table entries
 typedef struct {
@@ -97,11 +97,11 @@ typedef struct {
 /// \param table Hash table to iterate over
 /// \param iterator Iterator to initialize
 /// \return true if successfully initialized, false if table is NULL
-bool uintptrVoidTable_createIterator(UintptrVoidTable *table, UintptrVoidTableIterator *iterator);
+bool UintptrVoidTable_createIterator(UintptrVoidTable *table, UintptrVoidTableIterator *iterator);
 
 /// Get the next entry from the iterator
 /// \param iterator Iterator to advance
 /// \return Pointer to next valid entry, or NULL if no more entries
-UintptrTableEntry *uintptrVoidTable_iteratorNext(UintptrVoidTableIterator *iterator);
+UintptrTableEntry *UintptrVoidTable_iteratorNext(UintptrVoidTableIterator *iterator);
 
 #endif // UINTPTR_TABLE_H

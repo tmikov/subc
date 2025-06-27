@@ -44,6 +44,7 @@ void bla(int p1, int p2);
 ### Functions, Fields, and Variables
 - Use camelCase starting with a lowercase letter
 - Examples: `parseExpression`, `tokenType`, `currentPosition`
+- **Methods**: Functions that operate on a specific type should be prefixed with the type name, which will typically start with uppercase (e.g., `BufferZ_create`, `VoidVector_pushBack`, `UintptrVoidTable_insert`)
 - Exception: Variables can be all capitals for common abbreviations like `BB` (BasicBlock), `I` (Instruction)
 
 ### Struct Types
@@ -67,8 +68,8 @@ typedef struct ParseNode ParseNode;
 
 ### Function Prefixes
 - Use module prefixes to avoid naming conflicts
-- Pattern: `moduleName_functionName`
-- Examples: `bufferZ_create`, `bufferZ_getStart`, `parser_parseExpression`
+- Pattern: `TypeName_functionName` where TypeName matches the file name
+- Examples: `BufferZ_create`, `BufferZ_getStart`, `Parser_parseExpression`
 - This prevents global namespace pollution in C
 
 ## Formatting
@@ -93,6 +94,7 @@ The project uses clang-format with the configuration in `.clang-format`. Key for
 - Prefer multiple smaller files over large monolithic files
 - Group related functionality together
 - Use clear, descriptive file names that reflect their purpose
+- File names should match the primary type they implement (e.g., `BufferZ.h/c` for the `BufferZ` type)
 
 ### Include Order
 
@@ -104,12 +106,12 @@ All C source files must follow this strict include order to prevent clang-format
 
 Example:
 ```c
-/// \file file_reader.c
+/// \file FileReader.c
 /// Implementation of file reading utilities.
 
-#include "file_reader.h"
+#include "FileReader.h"
 
-#include "growable_buffer.h"
+#include "GrowableBuffer.h"
 #include "xmalloc.h"
 
 #include <assert.h>

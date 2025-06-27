@@ -1,11 +1,13 @@
 # Create static library with all core modules
 add_library(c99core STATIC
-    bufferz.c
-    growable_buffer.c
-    file_reader.c
-    uintptr_table.c
-    void_vector.c
+    BufferZ.c
+    GrowableBuffer.c
+    FileReader.c
+    UintptrTable.c
+    VoidVector.c
     xmalloc.c)
+
+add_library(templDummy STATIC vector.templ.c vector.templ.h)
 
 # Main executable links against the library
 add_executable(c99 c99.c)

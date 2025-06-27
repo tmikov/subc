@@ -1,4 +1,4 @@
-#include "uintptr_table.h"
+#include "UintptrTable.h"
 
 #include "xmalloc.h"
 
@@ -42,7 +42,7 @@ static void resizeTable(UintptrVoidTable *table, size_t newCapacity) {
   for (size_t i = 0; i < oldCapacity; i++) {
     UintptrTableEntry *entry = &oldEntries[i];
     if (entry->key != UINTPTR_TABLE_EMPTY_KEY && entry->key != UINTPTR_TABLE_TOMBSTONE_KEY) {
-      UintptrTableEntry *newEntry = uintptrVoidTable_lookupEntryFor(table, entry->key);
+      UintptrTableEntry *newEntry = UintptrVoidTable_lookupEntryFor(table, entry->key);
       newEntry->key = entry->key;
       newEntry->value = entry->value;
       table->count++;
@@ -52,7 +52,7 @@ static void resizeTable(UintptrVoidTable *table, size_t newCapacity) {
   free(oldEntries);
 }
 
-UintptrTableEntry *uintptrVoidTable_lookupEntryFor(UintptrVoidTable *table, uintptr_t key) {
+UintptrTableEntry *UintptrVoidTable_lookupEntryFor(UintptrVoidTable *table, uintptr_t key) {
   assert(table != NULL && "table cannot be NULL");
   assert(key != UINTPTR_TABLE_EMPTY_KEY && "key cannot be 0");
   assert(key != UINTPTR_TABLE_TOMBSTONE_KEY && "key cannot be tombstone value");
@@ -86,7 +86,7 @@ UintptrTableEntry *uintptrVoidTable_lookupEntryFor(UintptrVoidTable *table, uint
   }
 }
 
-UintptrVoidTable *uintptrVoidTable_create(void) {
+UintptrVoidTable *UintptrVoidTable_create(void) {
   UintptrVoidTable *table = xmalloc(sizeof(UintptrVoidTable));
 
   table->capacity = UINTPTR_TABLE_INITIAL_SIZE;
@@ -97,7 +97,7 @@ UintptrVoidTable *uintptrVoidTable_create(void) {
   return table;
 }
 
-void uintptrVoidTable_destroy(UintptrVoidTable *table) {
+void UintptrVoidTable_destroy(UintptrVoidTable *table) {
   if (table == NULL) {
     return;
   }
@@ -106,7 +106,7 @@ void uintptrVoidTable_destroy(UintptrVoidTable *table) {
   free(table);
 }
 
-bool uintptrVoidTable_insert(UintptrVoidTable *table, uintptr_t key, VALUE_TYPE value) {
+bool UintptrVoidTable_insert(UintptrVoidTable *table, uintptr_t key, VALUE_TYPE value) {
   if (table == NULL || key == UINTPTR_TABLE_EMPTY_KEY || key == UINTPTR_TABLE_TOMBSTONE_KEY) {
     return false;
   }
@@ -116,7 +116,7 @@ bool uintptrVoidTable_insert(UintptrVoidTable *table, uintptr_t key, VALUE_TYPE 
     resizeTable(table, table->capacity * 2);
   }
 
-  UintptrTableEntry *entry = uintptrVoidTable_lookupEntryFor(table, key);
+  UintptrTableEntry *entry = UintptrVoidTable_lookupEntryFor(table, key);
 
   if (entry->key == UINTPTR_TABLE_EMPTY_KEY) {
     // New entry
@@ -138,12 +138,12 @@ bool uintptrVoidTable_insert(UintptrVoidTable *table, uintptr_t key, VALUE_TYPE 
   }
 }
 
-bool uintptrVoidTable_remove(UintptrVoidTable *table, uintptr_t key) {
+bool UintptrVoidTable_remove(UintptrVoidTable *table, uintptr_t key) {
   if (table == NULL || key == UINTPTR_TABLE_EMPTY_KEY || key == UINTPTR_TABLE_TOMBSTONE_KEY) {
     return false;
   }
 
-  UintptrTableEntry *entry = uintptrVoidTable_lookupEntryFor(table, key);
+  UintptrTableEntry *entry = UintptrVoidTable_lookupEntryFor(table, key);
 
   if (entry->key == key) {
     // Found the key - replace with tombstone
@@ -158,21 +158,21 @@ bool uintptrVoidTable_remove(UintptrVoidTable *table, uintptr_t key) {
   return false;
 }
 
-UintptrTableEntry *uintptrVoidTable_find(UintptrVoidTable *table, uintptr_t key) {
+UintptrTableEntry *UintptrVoidTable_find(UintptrVoidTable *table, uintptr_t key) {
   assert(table != NULL && key != UINTPTR_TABLE_EMPTY_KEY && key != UINTPTR_TABLE_TOMBSTONE_KEY);
-  UintptrTableEntry *entry = uintptrVoidTable_lookupEntryFor(table, key);
+  UintptrTableEntry *entry = UintptrVoidTable_lookupEntryFor(table, key);
   return entry->key == key ? entry : NULL;
 }
 
-size_t uintptrVoidTable_size(UintptrVoidTable *table) {
+size_t UintptrVoidTable_size(UintptrVoidTable *table) {
   return (table != NULL) ? table->count : 0;
 }
 
-bool uintptrVoidTable_isEmpty(UintptrVoidTable *table) {
+bool UintptrVoidTable_isEmpty(UintptrVoidTable *table) {
   return (table == NULL) || (table->count == 0);
 }
 
-bool uintptrVoidTable_createIterator(UintptrVoidTable *table, UintptrVoidTableIterator *iterator) {
+bool UintptrVoidTable_createIterator(UintptrVoidTable *table, UintptrVoidTableIterator *iterator) {
   if (table == NULL || iterator == NULL) {
     return false;
   }
@@ -183,7 +183,7 @@ bool uintptrVoidTable_createIterator(UintptrVoidTable *table, UintptrVoidTableIt
   return true;
 }
 
-UintptrTableEntry *uintptrVoidTable_iteratorNext(UintptrVoidTableIterator *iterator) {
+UintptrTableEntry *UintptrVoidTable_iteratorNext(UintptrVoidTableIterator *iterator) {
   if (iterator == NULL || iterator->table == NULL) {
     return NULL;
   }

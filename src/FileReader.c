@@ -1,9 +1,9 @@
 /// \file file_reader.c
 /// Implementation of file reading utilities for BufferZ.
 
-#include "file_reader.h"
+#include "FileReader.h"
 
-#include "growable_buffer.h"
+#include "GrowableBuffer.h"
 #include "xmalloc.h"
 
 #include <assert.h>
@@ -25,7 +25,7 @@
 ///
 /// \param buffer The BufferZ being destroyed (unused)
 /// \param context Pointer to the malloc'd buffer to free
-static void fileReader_standardDestructor(const BufferZ *buffer, void *context) {
+static void FileReader_standardDestructor(const BufferZ *buffer, void *context) {
   (void)buffer; // Unused parameter
   free(context);
 }
@@ -48,7 +48,7 @@ typedef struct {
 ///
 /// \param buffer The BufferZ being destroyed (unused)
 /// \param context Pointer to MmapContext containing mapping information
-static void fileReader_mmapDestructor(const BufferZ *buffer, void *context) {
+static void FileReader_mmapDestructor(const BufferZ *buffer, void *context) {
   (void)buffer; // Unused parameter
 
   if (!context) {
@@ -75,7 +75,7 @@ static void fileReader_mmapDestructor(const BufferZ *buffer, void *context) {
 /// \param fileSize The size of the file in bytes (must not be page-aligned)
 /// \param id Unique identifier for the created BufferZ
 /// \return New BufferZ containing the file contents, or NULL on error
-static BufferZ *fileReader_readMmapFd(int fd, size_t fileSize, uint32_t id) {
+static BufferZ *FileReader_readMmapFd(int fd, size_t fileSize, uint32_t id) {
   // Get page size for alignment check
   long pageSize = getpagesize();
   if (pageSize <= 0) {
@@ -107,7 +107,7 @@ static BufferZ *fileReader_readMmapFd(int fd, size_t fileSize, uint32_t id) {
       (const char *)mappedAddr,
       (const char *)mappedAddr + fileSize,
       id,
-      fileReader_mmapDestructor,
+      FileReader_mmapDestructor,
       mmapCtx);
 
   if (!result) {
@@ -130,7 +130,7 @@ static BufferZ *fileReader_readMmapFd(int fd, size_t fileSize, uint32_t id) {
 /// \param fileSize The size of the file in bytes
 /// \param id Unique identifier for the created BufferZ
 /// \return New BufferZ containing the file contents, or NULL on error
-static BufferZ *fileReader_readSeekableFd(int fd, size_t fileSize, uint32_t id) {
+static BufferZ *FileReader_readSeekableFd(int fd, size_t fileSize, uint32_t id) {
   // Allocate buffer for file content plus null terminator
   char *buffer = xmalloc(fileSize + 1);
 
@@ -159,7 +159,7 @@ static BufferZ *fileReader_readSeekableFd(int fd, size_t fileSize, uint32_t id) 
 
   // Create BufferZ taking ownership of the buffer
   BufferZ *result =
-      bufferZ_create(buffer, buffer + totalRead, id, fileReader_standardDestructor, buffer);
+      bufferZ_create(buffer, buffer + totalRead, id, FileReader_standardDestructor, buffer);
 
   if (!result) {
     // Failed to create BufferZ, clean up
@@ -172,7 +172,7 @@ static BufferZ *fileReader_readSeekableFd(int fd, size_t fileSize, uint32_t id) 
 }
 
 /// Reads an entire file descriptor into a BufferZ.
-BufferZ *fileReader_readFd(int fd, uint32_t id) {
+BufferZ *FileReader_readFd(int fd, uint32_t id) {
   if (fd < 0) {
     return NULL;
   }
@@ -183,23 +183,23 @@ BufferZ *fileReader_readFd(int fd, uint32_t id) {
     size_t fileSize = (size_t)fileStat.st_size;
 
     // Try mmap optimization first (for non-page-aligned files)
-    BufferZ *mmapResult = fileReader_readMmapFd(fd, fileSize, id);
+    BufferZ *mmapResult = FileReader_readMmapFd(fd, fileSize, id);
     if (mmapResult) {
       return mmapResult;
     }
 
     // Fall back to regular seekable file reading
-    return fileReader_readSeekableFd(fd, fileSize, id);
+    return FileReader_readSeekableFd(fd, fileSize, id);
   }
 
   // Fall back to growable buffer for non-seekable or unknown size
   GrowableBuffer gb;
-  growableBuffer_init(&gb, INITIAL_BUFFER_SIZE);
+  GrowableBuffer_init(&gb, INITIAL_BUFFER_SIZE);
 
   // Read loop - read chunks until EOF
   while (1) {
     // Ensure we have space for more data plus null terminator
-    growableBuffer_ensureCapacity(&gb, gb.used + INITIAL_BUFFER_SIZE + 1);
+    GrowableBuffer_ensureCapacity(&gb, gb.used + INITIAL_BUFFER_SIZE + 1);
 
     // Calculate available space (use all of it - null terminator added later)
     size_t availableSpace = gb.capacity - gb.used;
@@ -209,7 +209,7 @@ BufferZ *fileReader_readFd(int fd, uint32_t id) {
 
     if (bytesRead < 0) {
       // Error occurred
-      growableBuffer_free(&gb);
+      GrowableBuffer_free(&gb);
       return NULL;
     }
 
@@ -222,16 +222,16 @@ BufferZ *fileReader_readFd(int fd, uint32_t id) {
   }
 
   // Add null terminator
-  growableBuffer_appendChar(&gb, '\0');
+  GrowableBuffer_appendChar(&gb, '\0');
 
   // Create BufferZ taking ownership of the buffer
   // Note: end should point to the null terminator, which is at gb.used - 1
   BufferZ *result =
-      bufferZ_create(gb.data, gb.data + gb.used - 1, id, fileReader_standardDestructor, gb.data);
+      bufferZ_create(gb.data, gb.data + gb.used - 1, id, FileReader_standardDestructor, gb.data);
 
   if (!result) {
     // Failed to create BufferZ, clean up
-    growableBuffer_free(&gb);
+    GrowableBuffer_free(&gb);
     return NULL;
   }
 
@@ -240,7 +240,7 @@ BufferZ *fileReader_readFd(int fd, uint32_t id) {
 }
 
 /// Reads an entire file by path into a BufferZ.
-BufferZ *fileReader_readPath(const char *path, uint32_t id) {
+BufferZ *FileReader_readPath(const char *path, uint32_t id) {
   if (!path) {
     return NULL;
   }
@@ -250,7 +250,7 @@ BufferZ *fileReader_readPath(const char *path, uint32_t id) {
     return NULL;
   }
 
-  BufferZ *result = fileReader_readFd(fd, id);
+  BufferZ *result = FileReader_readFd(fd, id);
 
   // Always close the file descriptor
   close(fd);

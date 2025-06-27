@@ -10,7 +10,7 @@
 /// ensures all buffers are properly zero-terminated and integrates with
 /// BufferZ's ownership model.
 
-#include "bufferz.h"
+#include "BufferZ.h"
 
 /// Reads an entire file descriptor into a BufferZ.
 ///
@@ -30,17 +30,17 @@
 /// \param fd The file descriptor to read from
 /// \param id Unique identifier for the created BufferZ
 /// \return New BufferZ containing the file contents, or NULL on error
-BufferZ *fileReader_readFd(int fd, uint32_t id);
+BufferZ *FileReader_readFd(int fd, uint32_t id);
 
 /// Reads an entire file by path into a BufferZ.
 ///
 /// This is a convenience function that opens the file at the given path
-/// and reads it using fileReader_readFd(). The file is opened in read-only
+/// and reads it using FileReader_readFd(). The file is opened in read-only
 /// mode.
 ///
 /// \param path Path to the file to read
 /// \param id Unique identifier for the created BufferZ
 /// \return New BufferZ containing the file contents, or NULL on error
-BufferZ *fileReader_readPath(const char *path, uint32_t id);
+BufferZ *FileReader_readPath(const char *path, uint32_t id);
 
 #endif // FILE_READER_H

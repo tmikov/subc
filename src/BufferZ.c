@@ -1,7 +1,7 @@
 /// \file bufferz.c
 /// Implementation of BufferZ - Zero-terminated immutable buffer abstraction.
 
-#include "bufferz.h"
+#include "BufferZ.h"
 
 #include "xmalloc.h"
 

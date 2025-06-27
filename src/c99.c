@@ -1,5 +1,5 @@
-#include "bufferz.h"
-#include "file_reader.h"
+#include "BufferZ.h"
+#include "FileReader.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -14,7 +14,7 @@ int main(int argc, char *argv[]) {
   }
 
   // Read the source file
-  BufferZ *source = fileReader_readPath(argv[1], 1);
+  BufferZ *source = FileReader_readPath(argv[1], 1);
   if (!source) {
     fprintf(stderr, "Error: Cannot read file '%s'\n", argv[1]);
     return 1;

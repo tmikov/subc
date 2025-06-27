@@ -1,7 +1,7 @@
-#include "bufferz.h"
-#include "file_reader.h"
-#include "growable_buffer.h"
-#include "void_vector.h"
+#include "BufferZ.h"
+#include "FileReader.h"
+#include "GrowableBuffer.h"
+#include "VoidVector.h"
 #include "xmalloc.h"
 
 #include <assert.h>
@@ -20,6 +20,16 @@ typedef struct {
   char *value;
 } Substitution;
 
+/// Processing state for template directives
+typedef enum {
+  /// Normal processing - outside any #ifdef TEMPL_TOOL block
+  STATE_NORMAL,
+  /// Inside #ifdef TEMPL_TOOL block - process lines normally
+  STATE_IFDEF_TEMPL,
+  /// Inside #else block - output empty lines
+  STATE_ELSE_TEMPL
+} ProcessingState;
+
 /// Template processing context
 typedef struct {
   /// Vector of Substitution* entries
@@ -28,6 +38,8 @@ typedef struct {
   const char *inputFile;
   /// Output file path
   const char *outputFile;
+  /// Current processing state for directives
+  ProcessingState state;
 } TemplateContext;
 
 /// Create a new substitution
@@ -61,9 +73,10 @@ static void destroySubstitution(Substitution *sub) {
 /// \return Pointer to new context
 static TemplateContext *createTemplateContext(void) {
   TemplateContext *ctx = xmalloc(sizeof(TemplateContext));
-  ctx->substitutions = voidVector_create();
+  ctx->substitutions = VoidVector_create();
   ctx->inputFile = NULL;
   ctx->outputFile = NULL;
+  ctx->state = STATE_NORMAL;
 
   return ctx;
 }
@@ -77,11 +90,11 @@ static void destroyTemplateContext(TemplateContext *ctx) {
 
   // Free all substitutions
   for (size_t i = 0; i < ctx->substitutions->size; i++) {
-    Substitution *sub = *voidVector_at(ctx->substitutions, i);
+    Substitution *sub = *VoidVector_at(ctx->substitutions, i);
     destroySubstitution(sub);
   }
 
-  voidVector_destroy(ctx->substitutions);
+  VoidVector_destroy(ctx->substitutions);
   free(ctx);
 }
 
@@ -95,7 +108,7 @@ static void addSubstitution(TemplateContext *ctx, const char *name, const char *
   assert(value != NULL && "value cannot be NULL");
 
   Substitution *sub = createSubstitution(name, value);
-  voidVector_pushBack(ctx->substitutions, sub);
+  VoidVector_pushBack(ctx->substitutions, sub);
 }
 
 /// Print usage information
@@ -105,7 +118,7 @@ static void printUsage(const char *progName) {
   printf("\nOptions:\n");
   printf("  -DNAME=VALUE    Define substitution from NAME to VALUE\n");
   printf("\nExample:\n");
-  printf("  %s -DELEMENT_TYPE=int -DvoidVector=MyVector void_vector.h my_vector.h\n", progName);
+  printf("  %s -DELEMENT_TYPE=int -DVoidVector=MyVector void_vector.h my_vector.h\n", progName);
 }
 
 /// Parse -D option and extract name/value pair
@@ -205,20 +218,20 @@ static void performSubstitutions(
   assert(ctx != NULL && "ctx cannot be NULL");
   assert(output != NULL && "output cannot be NULL");
 
-  growableBuffer_clear(output);
+  GrowableBuffer_clear(output);
 
   // Copy input to a working buffer
   GrowableBuffer workBuf;
-  growableBuffer_init(&workBuf, lineLen + 1);
-  growableBuffer_append(&workBuf, line, lineLen);
-  growableBuffer_appendChar(&workBuf, '\0');
+  GrowableBuffer_init(&workBuf, lineLen + 1);
+  GrowableBuffer_append(&workBuf, line, lineLen);
+  GrowableBuffer_appendChar(&workBuf, '\0');
 
   // Apply each substitution
   for (size_t i = 0; i < ctx->substitutions->size; i++) {
-    Substitution *sub = *voidVector_at(ctx->substitutions, i);
+    Substitution *sub = *VoidVector_at(ctx->substitutions, i);
 
     GrowableBuffer tempBuf;
-    growableBuffer_init(&tempBuf, workBuf.used);
+    GrowableBuffer_init(&tempBuf, workBuf.used);
 
     const char *src = workBuf.data;
     const char *pos = src;
@@ -226,28 +239,70 @@ static void performSubstitutions(
 
     while ((found = strstr(pos, sub->name)) != NULL) {
       // Copy text before the match
-      growableBuffer_append(&tempBuf, pos, found - pos);
+      GrowableBuffer_append(&tempBuf, pos, found - pos);
 
       // Copy replacement value
-      growableBuffer_append(&tempBuf, sub->value, strlen(sub->value));
+      GrowableBuffer_append(&tempBuf, sub->value, strlen(sub->value));
 
       // Move past the matched text
       pos = found + strlen(sub->name);
     }
 
     // Copy remaining text
-    growableBuffer_append(&tempBuf, pos, strlen(pos));
-    growableBuffer_appendChar(&tempBuf, '\0');
+    GrowableBuffer_append(&tempBuf, pos, strlen(pos));
+    GrowableBuffer_appendChar(&tempBuf, '\0');
 
     // Swap buffers
-    growableBuffer_free(&workBuf);
+    GrowableBuffer_free(&workBuf);
     workBuf = tempBuf;
   }
 
   // Copy final result to output (without null terminator)
-  growableBuffer_append(output, workBuf.data, workBuf.used - 1);
+  GrowableBuffer_append(output, workBuf.data, workBuf.used - 1);
 
-  growableBuffer_free(&workBuf);
+  GrowableBuffer_free(&workBuf);
+}
+
+/// Check if a line is a template directive and process it
+/// \param line Input line start
+/// \param lineLen Length of the line
+/// \param ctx Template context (state may be modified)
+/// \return true if line is a directive (should be replaced with empty line), false otherwise
+static bool processDirective(const char *line, size_t lineLen, TemplateContext *ctx) {
+  assert(line != NULL && "line cannot be NULL");
+  assert(ctx != NULL && "ctx cannot be NULL");
+
+  // Skip leading whitespace
+  const char *trimmed = line;
+  size_t trimmedLen = lineLen;
+  while (trimmedLen > 0 && (*trimmed == ' ' || *trimmed == '\t')) {
+    trimmed++;
+    trimmedLen--;
+  }
+
+  // Check for #ifdef TEMPL_TOOL
+  if (trimmedLen >= 17 && strncmp(trimmed, "#ifdef TEMPL_TOOL", 17) == 0) {
+    ctx->state = STATE_IFDEF_TEMPL;
+    return true;
+  }
+
+  // Check for #else (only relevant inside TEMPL_TOOL block)
+  if (trimmedLen >= 5 && strncmp(trimmed, "#else", 5) == 0) {
+    if (ctx->state == STATE_IFDEF_TEMPL) {
+      ctx->state = STATE_ELSE_TEMPL;
+      return true;
+    }
+  }
+
+  // Check for #endif (only relevant inside TEMPL_TOOL block)
+  if (trimmedLen >= 6 && strncmp(trimmed, "#endif", 6) == 0) {
+    if (ctx->state == STATE_IFDEF_TEMPL || ctx->state == STATE_ELSE_TEMPL) {
+      ctx->state = STATE_NORMAL;
+      return true;
+    }
+  }
+
+  return false;
 }
 
 /// Write the template header with metadata
@@ -264,7 +319,7 @@ static void writeHeader(FILE *output, TemplateContext *ctx, const char *inputFil
 
   // Write all substitutions
   for (size_t i = 0; i < ctx->substitutions->size; i++) {
-    Substitution *sub = *voidVector_at(ctx->substitutions, i);
+    Substitution *sub = *VoidVector_at(ctx->substitutions, i);
     fprintf(output, "/// -D%s=%s\n", sub->name, sub->value);
   }
 
@@ -279,7 +334,7 @@ static bool processTemplate(TemplateContext *ctx) {
   assert(ctx != NULL && "ctx cannot be NULL");
 
   // Read input file
-  BufferZ *inputBuffer = fileReader_readPath(ctx->inputFile, 1);
+  BufferZ *inputBuffer = FileReader_readPath(ctx->inputFile, 1);
   if (inputBuffer == NULL) {
     fprintf(stderr, "Error: Failed to read input file: %s\n", ctx->inputFile);
     return false;
@@ -298,7 +353,7 @@ static bool processTemplate(TemplateContext *ctx) {
 
   // Process line by line
   GrowableBuffer outputBuffer;
-  growableBuffer_init(&outputBuffer, 256);
+  GrowableBuffer_init(&outputBuffer, 256);
 
   const char *start = bufferZ_getStart(inputBuffer);
   const char *end = bufferZ_getEnd(inputBuffer);
@@ -313,11 +368,23 @@ static bool processTemplate(TemplateContext *ctx) {
 
     size_t lineLen = lineEnd - lineStart;
 
-    // Perform substitutions directly on line segment
-    performSubstitutions(lineStart, lineLen, ctx, &outputBuffer);
+    // Check if this line is a template directive
+    bool isDirective = processDirective(lineStart, lineLen, ctx);
 
-    // Write processed line
-    fwrite(outputBuffer.data, 1, outputBuffer.used, output);
+    if (isDirective) {
+      // Replace directive lines with empty lines
+      // (just output a newline if original had one)
+    } else if (ctx->state == STATE_ELSE_TEMPL) {
+      // In else block - output empty line
+      // (just output a newline if original had one)
+    } else {
+      // Normal processing or inside #ifdef TEMPL_TOOL block
+      // Perform substitutions directly on line segment
+      performSubstitutions(lineStart, lineLen, ctx, &outputBuffer);
+
+      // Write processed line
+      fwrite(outputBuffer.data, 1, outputBuffer.used, output);
+    }
 
     // Add newline if original had one
     if (lineEnd < end && *lineEnd == '\n') {
@@ -329,7 +396,7 @@ static bool processTemplate(TemplateContext *ctx) {
   }
 
   // Cleanup
-  growableBuffer_free(&outputBuffer);
+  GrowableBuffer_free(&outputBuffer);
   fclose(output);
   bufferZ_destroy(inputBuffer);
 
