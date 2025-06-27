@@ -1,0 +1,90 @@
+/// \file bufferz.c
+/// Implementation of BufferZ - Zero-terminated immutable buffer abstraction.
+
+#include "bufferz.h"
+
+#include "xmalloc.h"
+
+#include <assert.h>
+#include <stdlib.h>
+
+/// Internal structure definition for BufferZ.
+///
+/// This opaque structure holds all the necessary data for managing a
+/// zero-terminated buffer, including ownership transfer and cleanup.
+struct BufferZ {
+  /// Pointer to the beginning of the buffer data.
+  const char *start;
+
+  /// Pointer to the zero terminator.
+  const char *end;
+
+  /// Unique identifier for this buffer.
+  uint32_t id;
+
+  /// Custom destructor function for cleaning up the buffer data.
+  BufferZDestructor customDestroy;
+
+  /// User-provided context passed to the destructor.
+  void *context;
+};
+
+/// Creates a new BufferZ taking ownership of the provided buffer.
+BufferZ *bufferZ_create(
+    const char *start,
+    const char *end,
+    uint32_t id,
+    BufferZDestructor customDestroy,
+    void *context) {
+  if (!start || !end || end < start) {
+    return NULL;
+  }
+
+  assert(*end == '\0' && "end pointer must point to null terminator");
+
+  BufferZ *buffer = xmalloc(sizeof(BufferZ));
+  buffer->start = start;
+  buffer->end = end;
+  buffer->id = id;
+  buffer->customDestroy = customDestroy;
+  buffer->context = context;
+
+  return buffer;
+}
+
+/// Gets the start pointer of the buffer.
+const char *bufferZ_getStart(const BufferZ *buffer) {
+  if (!buffer) {
+    return NULL;
+  }
+  return buffer->start;
+}
+
+/// Gets the end pointer of the buffer.
+const char *bufferZ_getEnd(const BufferZ *buffer) {
+  if (!buffer) {
+    return NULL;
+  }
+  return buffer->end;
+}
+
+/// Gets the unique identifier of the buffer.
+uint32_t bufferZ_getId(const BufferZ *buffer) {
+  if (!buffer) {
+    return 0;
+  }
+  return buffer->id;
+}
+
+/// Destroys a BufferZ instance.
+void bufferZ_destroy(BufferZ *buffer) {
+  if (!buffer) {
+    return;
+  }
+
+  if (buffer->customDestroy) {
+    buffer->customDestroy(buffer, buffer->context);
+  }
+
+  free(buffer);
+}

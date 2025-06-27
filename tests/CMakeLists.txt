@@ -1,0 +1,29 @@
+# Test configuration for c99 project
+
+# Include the src directory for headers
+include_directories(${CMAKE_SOURCE_DIR}/src)
+
+# BufferZ test executable
+add_executable(test_bufferz test_bufferz.c)
+target_link_libraries(test_bufferz c99core)
+add_test(NAME bufferz COMMAND test_bufferz)
+
+# File reader test executable
+add_executable(test_file_reader test_file_reader.c)
+target_link_libraries(test_file_reader c99core)
+add_test(NAME file_reader COMMAND test_file_reader)
+
+# GrowableBuffer test executable
+add_executable(test_growable_buffer test_growable_buffer.c)
+target_link_libraries(test_growable_buffer c99core)
+add_test(NAME growable_buffer COMMAND test_growable_buffer)
+
+# xmalloc test executable
+add_executable(test_xmalloc test_xmalloc.c)
+target_link_libraries(test_xmalloc c99core)
+add_test(NAME xmalloc COMMAND test_xmalloc)
+
+# Add more tests here as needed
+# add_executable(test_name test_name.c)
+# target_link_libraries(test_name c99core)
+# add_test(NAME test_name COMMAND test_name)

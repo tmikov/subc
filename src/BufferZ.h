@@ -1,0 +1,79 @@
+#ifndef BUFFERZ_H
+#define BUFFERZ_H
+
+/// \file bufferz.h
+/// BufferZ - Zero-terminated immutable buffer abstraction.
+///
+/// BufferZ represents an immutable, zero-terminated buffer that takes ownership
+/// of existing memory. It provides safe access to the buffer's start and end
+/// pointers along with a unique identifier. The buffer does not copy the data;
+/// instead, it takes ownership and relies on a custom destructor to properly
+/// clean up the underlying memory when the BufferZ is destroyed.
+///
+/// This abstraction is useful for managing string-like data with custom memory
+/// management strategies while providing a uniform interface.
+
+#include <stdint.h>
+
+/// Opaque structure representing a zero-terminated immutable buffer.
+typedef struct BufferZ BufferZ;
+
+/// Custom destructor function pointer type.
+///
+/// This function is called when a BufferZ is destroyed, allowing custom
+/// cleanup of the underlying buffer memory.
+///
+/// \param buffer The BufferZ being destroyed (for context/debugging)
+/// \param context User-provided context data passed to the destructor
+typedef void (*BufferZDestructor)(const BufferZ *buffer, void *context);
+
+/// Creates a new BufferZ taking ownership of the provided buffer.
+///
+/// The BufferZ takes ownership of the memory between start and end.
+/// The caller must ensure that:
+/// - The buffer is zero-terminated (end points to the null terminator)
+/// - The memory remains valid until the custom destructor is called
+/// - The custom destructor properly frees the memory (if provided)
+///
+/// \param start Pointer to the beginning of the buffer
+/// \param end Pointer to the zero terminator
+/// \param id Unique identifier for this buffer
+/// \param customDestroy Function to call when destroying the buffer (may be NULL)
+/// \param context User context passed to the destructor
+/// \return New BufferZ instance, or NULL if allocation fails
+BufferZ *bufferZ_create(
+    const char *start,
+    const char *end,
+    uint32_t id,
+    BufferZDestructor customDestroy,
+    void *context);
+
+/// Gets the start pointer of the buffer.
+///
+/// \param buffer The BufferZ instance
+/// \return Pointer to the beginning of the buffer data
+const char *bufferZ_getStart(const BufferZ *buffer);
+
+/// Gets the end pointer of the buffer.
+///
+/// The end pointer points to the zero terminator, not past it.
+///
+/// \param buffer The BufferZ instance
+/// \return Pointer to the zero terminator
+const char *bufferZ_getEnd(const BufferZ *buffer);
+
+/// Gets the unique identifier of the buffer.
+///
+/// \param buffer The BufferZ instance
+/// \return The unique identifier assigned to this buffer
+uint32_t bufferZ_getId(const BufferZ *buffer);
+
+/// Destroys a BufferZ instance.
+///
+/// Calls the custom destructor (if provided) and then frees the BufferZ
+/// structure itself. After this call, the buffer pointer is invalid.
+///
+/// \param buffer The BufferZ instance to destroy (may be NULL)
+void bufferZ_destroy(BufferZ *buffer);
+
+#endif // BUFFERZ_H

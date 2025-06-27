@@ -1,0 +1,153 @@
+/// \file test_xmalloc.c
+/// Unit tests for xmalloc memory allocation wrappers.
+
+#include "test_common.h"
+#include "xmalloc.h"
+
+#include <string.h>
+
+/// Test basic xmalloc functionality.
+static void testXmalloc(void) {
+  // Test normal allocation
+  void *ptr = xmalloc(100);
+  TEST_ASSERT_PTR_NE(ptr, NULL, "xmalloc should never return NULL");
+
+  // Write to the memory to ensure it's valid
+  memset(ptr, 0x42, 100);
+  char *bytes = (char *)ptr;
+  TEST_ASSERT_INT_EQ(bytes[0], 0x42, "memory should be writable");
+  TEST_ASSERT_INT_EQ(bytes[99], 0x42, "memory should be writable");
+
+  free(ptr);
+}
+
+/// Test xcalloc functionality.
+static void testXcalloc(void) {
+  // Test normal allocation
+  int *arr = xcalloc(10, sizeof(int));
+  TEST_ASSERT_PTR_NE(arr, NULL, "xcalloc should never return NULL");
+
+  // Verify zero initialization
+  for (int i = 0; i < 10; i++) {
+    TEST_ASSERT_INT_EQ(arr[i], 0, "xcalloc should zero-initialize memory");
+  }
+
+  // Write to the memory to ensure it's valid
+  for (int i = 0; i < 10; i++) {
+    arr[i] = i + 1;
+  }
+
+  for (int i = 0; i < 10; i++) {
+    TEST_ASSERT_INT_EQ(arr[i], i + 1, "memory should be writable");
+  }
+
+  free(arr);
+}
+
+/// Test xrealloc functionality.
+static void testXrealloc(void) {
+  // Start with a small allocation
+  char *ptr = xmalloc(50);
+  strcpy(ptr, "Hello, World!");
+
+  // Expand the allocation
+  ptr = xrealloc(ptr, 100);
+  TEST_ASSERT_PTR_NE(ptr, NULL, "xrealloc should never return NULL");
+  TEST_ASSERT(strcmp(ptr, "Hello, World!") == 0, "data should be preserved");
+
+  // Write to the new space
+  strcat(ptr, " Extended!");
+  TEST_ASSERT(strcmp(ptr, "Hello, World! Extended!") == 0, "expanded memory should work");
+
+  // Shrink the allocation
+  ptr = xrealloc(ptr, 30);
+  TEST_ASSERT_PTR_NE(ptr, NULL, "xrealloc shrink should work");
+  ptr[29] = '\0'; // Ensure null termination after shrink
+  TEST_ASSERT(
+      strncmp(ptr, "Hello, World! Extended!", 29) == 0, "data should be preserved when shrinking");
+
+  free(ptr);
+}
+
+/// Test xrealloc with NULL pointer (should behave like malloc).
+static void testXreallocFromNull(void) {
+  char *ptr = xrealloc(NULL, 50);
+  TEST_ASSERT_PTR_NE(ptr, NULL, "xrealloc from NULL should work like malloc");
+
+  strcpy(ptr, "Created from NULL");
+  TEST_ASSERT(strcmp(ptr, "Created from NULL") == 0, "memory should be valid");
+
+  free(ptr);
+}
+
+/// Test xstrdup functionality.
+static void testXstrdup(void) {
+  const char *original = "Test string for duplication";
+  char *copy = xstrdup(original);
+
+  TEST_ASSERT_PTR_NE(copy, NULL, "xstrdup should never return NULL");
+  TEST_ASSERT_PTR_NE(copy, original, "xstrdup should return different pointer");
+  TEST_ASSERT(strcmp(copy, original) == 0, "duplicated string should match original");
+
+  // Modify the copy to ensure it's independent
+  copy[0] = 'X';
+  TEST_ASSERT_INT_EQ(original[0], 'T', "original should be unchanged");
+  TEST_ASSERT_INT_EQ(copy[0], 'X', "copy should be modified");
+
+  free(copy);
+}
+
+/// Test xstrdup with NULL input.
+static void testXstrdupNull(void) {
+  char *copy = xstrdup(NULL);
+  TEST_ASSERT_PTR_EQ(copy, NULL, "xstrdup of NULL should return NULL");
+}
+
+/// Test zero-size allocations.
+static void testZeroSize(void) {
+  // Zero-size allocations should work (implementation-defined behavior)
+  void *ptr1 = xmalloc(0);
+  void *ptr2 = xcalloc(0, 1);
+  void *ptr3 = xcalloc(1, 0);
+  void *ptr4 = xrealloc(NULL, 0);
+
+  // These may be NULL or non-NULL, both are valid
+  // Just ensure they don't crash
+
+  if (ptr1)
+    free(ptr1);
+  if (ptr2)
+    free(ptr2);
+  if (ptr3)
+    free(ptr3);
+  if (ptr4)
+    free(ptr4);
+}
+
+int main(void) {
+  printf("Running xmalloc tests...\n");
+
+  testXmalloc();
+  printf("✓ xmalloc test passed\n");
+
+  testXcalloc();
+  printf("✓ xcalloc test passed\n");
+
+  testXrealloc();
+  printf("✓ xrealloc test passed\n");
+
+  testXreallocFromNull();
+  printf("✓ xrealloc from NULL test passed\n");
+
+  testXstrdup();
+  printf("✓ xstrdup test passed\n");
+
+  testXstrdupNull();
+  printf("✓ xstrdup NULL test passed\n");
+
+  testZeroSize();
+  printf("✓ Zero size allocation test passed\n");
+
+  printf("All xmalloc tests passed!\n");
+  return 0;
+}
