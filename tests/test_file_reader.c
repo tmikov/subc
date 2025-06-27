@@ -210,6 +210,59 @@ static void testDestructor(const BufferZ *buffer, void *context) {
   free(context);
 }
 
+/// Test memory mapping optimization for non-page-aligned files.
+static void testMmapOptimization(void) {
+  char tempPath[256];
+
+  // Create content that will likely not be page-aligned
+  // Most page sizes are 4KB or larger, so a few hundred bytes should work
+  const char *baseContent = "Memory mapping test content for optimization verification. ";
+  char *content = malloc(1000);
+  TEST_ASSERT_PTR_NE(content, NULL, "failed to allocate test content");
+
+  // Fill with repeated content to create a specific size
+  size_t contentLen = 0;
+  while (contentLen + strlen(baseContent) < 950) { // Leave room for variation
+    strcpy(content + contentLen, baseContent);
+    contentLen += strlen(baseContent);
+  }
+  content[contentLen] = '\0';
+
+  int fd = createTempFile(content, tempPath);
+  TEST_ASSERT(fd >= 0, "failed to create temp file");
+
+  // Verify file size is not page-aligned (requirement for mmap optimization)
+  struct stat fileStat;
+  TEST_ASSERT(fstat(fd, &fileStat) == 0, "fstat should succeed");
+  long pageSize = getpagesize();
+  TEST_ASSERT(pageSize > 0, "getpagesize should return positive value");
+
+  // If the file happens to be page-aligned, skip this test
+  if (fileStat.st_size % pageSize == 0) {
+    printf("   (Skipping mmap test - file is page-aligned)\n");
+    close(fd);
+    unlink(tempPath);
+    free(content);
+    return;
+  }
+
+  BufferZ *buffer = fileReader_readFd(fd, 888);
+  TEST_ASSERT_PTR_NE(buffer, NULL, "fileReader_readFd should succeed");
+
+  // Verify exact content match
+  const char *data = bufferZ_getStart(buffer);
+  size_t len = bufferZ_getEnd(buffer) - bufferZ_getStart(buffer);
+  TEST_ASSERT_INT_EQ(len, contentLen, "buffer length should exactly match content");
+  TEST_ASSERT(strcmp(data, content) == 0, "buffer content should exactly match");
+  TEST_ASSERT_INT_EQ(bufferZ_getId(buffer), 888, "buffer ID should match");
+
+  // Clean up
+  bufferZ_destroy(buffer);
+  close(fd);
+  unlink(tempPath);
+  free(content);
+}
+
 /// Test seekable file optimization with precise size allocation.
 static void testSeekableOptimization(void) {
   char tempPath[256];
@@ -280,6 +333,9 @@ int main(void) {
 
   testInvalidPath();
   printf("✓ Invalid path test passed\n");
+
+  testMmapOptimization();
+  printf("✓ Memory mapping optimization test passed\n");
 
   testSeekableOptimization();
   printf("✓ Seekable optimization test passed\n");

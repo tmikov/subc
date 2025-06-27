@@ -11,6 +11,7 @@
 #include <fcntl.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/mman.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -27,6 +28,96 @@
 static void fileReader_standardDestructor(const BufferZ *buffer, void *context) {
   (void)buffer; // Unused parameter
   free(context);
+}
+
+/// Memory-mapped file destructor context.
+///
+/// This structure holds the information needed to properly unmap a memory-mapped
+/// file when the BufferZ is destroyed.
+typedef struct {
+  /// Pointer to the mapped memory region.
+  void *mappedAddress;
+  /// Size of the mapped region in bytes.
+  size_t mappedSize;
+} MmapContext;
+
+/// Destructor for memory-mapped files.
+///
+/// This destructor unmaps a memory-mapped file region using the information
+/// stored in the MmapContext. It also frees the context structure itself.
+///
+/// \param buffer The BufferZ being destroyed (unused)
+/// \param context Pointer to MmapContext containing mapping information
+static void fileReader_mmapDestructor(const BufferZ *buffer, void *context) {
+  (void)buffer; // Unused parameter
+
+  if (!context) {
+    return;
+  }
+
+  MmapContext *mmapCtx = (MmapContext *)context;
+
+  if (mmapCtx->mappedAddress && mmapCtx->mappedAddress != MAP_FAILED) {
+    munmap(mmapCtx->mappedAddress, mmapCtx->mappedSize);
+  }
+
+  free(mmapCtx);
+}
+
+/// Reads a file using memory mapping optimization.
+///
+/// This function uses mmap to map the file directly into memory when the file
+/// size is not aligned to the page boundary. This provides the best performance
+/// as no memory allocation or copying is needed, and the trailing zero byte
+/// after the page boundary serves as the null terminator.
+///
+/// \param fd The file descriptor to read from (must be seekable)
+/// \param fileSize The size of the file in bytes (must not be page-aligned)
+/// \param id Unique identifier for the created BufferZ
+/// \return New BufferZ containing the file contents, or NULL on error
+static BufferZ *fileReader_readMmapFd(int fd, size_t fileSize, uint32_t id) {
+  // Get page size for alignment check
+  long pageSize = getpagesize();
+  if (pageSize <= 0) {
+    return NULL;
+  }
+
+  // Verify file size is not page-aligned (our optimization requirement)
+  if (fileSize % pageSize == 0) {
+    return NULL;
+  }
+
+  // Calculate mapping size (round up to next page boundary)
+  size_t mappingSize = ((fileSize + pageSize - 1) / pageSize) * pageSize;
+
+  // Map the file into memory
+  void *mappedAddr = mmap(NULL, mappingSize, PROT_READ, MAP_PRIVATE, fd, 0);
+  if (mappedAddr == MAP_FAILED) {
+    return NULL;
+  }
+
+  // Create context for destructor
+  MmapContext *mmapCtx = xmalloc(sizeof(MmapContext));
+  mmapCtx->mappedAddress = mappedAddr;
+  mmapCtx->mappedSize = mappingSize;
+
+  // Create BufferZ with memory-mapped data
+  // The zero byte after fileSize is guaranteed to exist due to page alignment
+  BufferZ *result = bufferZ_create(
+      (const char *)mappedAddr,
+      (const char *)mappedAddr + fileSize,
+      id,
+      fileReader_mmapDestructor,
+      mmapCtx);
+
+  if (!result) {
+    // Failed to create BufferZ, clean up
+    munmap(mappedAddr, mappingSize);
+    free(mmapCtx);
+    return NULL;
+  }
+
+  return result;
 }
 
 /// Reads a seekable file descriptor with known size into a BufferZ.
@@ -89,8 +180,16 @@ BufferZ *fileReader_readFd(int fd, uint32_t id) {
   // Try to get file statistics to optimize for seekable files
   struct stat fileStat;
   if (fstat(fd, &fileStat) == 0 && S_ISREG(fileStat.st_mode) && fileStat.st_size > 0) {
-    // Regular file with known size - use optimized path
-    return fileReader_readSeekableFd(fd, (size_t)fileStat.st_size, id);
+    size_t fileSize = (size_t)fileStat.st_size;
+
+    // Try mmap optimization first (for non-page-aligned files)
+    BufferZ *mmapResult = fileReader_readMmapFd(fd, fileSize, id);
+    if (mmapResult) {
+      return mmapResult;
+    }
+
+    // Fall back to regular seekable file reading
+    return fileReader_readSeekableFd(fd, fileSize, id);
   }
 
   // Fall back to growable buffer for non-seekable or unknown size

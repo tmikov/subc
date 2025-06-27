@@ -16,6 +16,8 @@
 ///
 /// This function reads all data from the given file descriptor until EOF
 /// is reached. It automatically optimizes for different input types:
+/// - For regular files with non-page-aligned sizes, it uses memory mapping
+///   for maximum performance (zero-copy, leveraging trailing page bytes)
 /// - For regular files (seekable with known size), it pre-allocates the
 ///   exact buffer size needed for optimal memory usage and performance
 /// - For non-seekable file descriptors (pipes, stdin, etc.), it uses a
