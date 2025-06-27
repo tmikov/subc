@@ -1,0 +1,361 @@
+#include "bufferz.h"
+#include "file_reader.h"
+#include "growable_buffer.h"
+#include "void_vector.h"
+#include "xmalloc.h"
+
+#include <assert.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+/// \file
+/// Simple template tool for C code generation with string substitution.
+
+/// A single substitution mapping from name to value
+typedef struct {
+  /// Name to search for (e.g., "ELEMENT_TYPE")
+  char *name;
+  /// Value to replace with (e.g., "int")
+  char *value;
+} Substitution;
+
+/// Template processing context
+typedef struct {
+  /// Vector of Substitution* entries
+  VoidVector *substitutions;
+  /// Input file path
+  const char *inputFile;
+  /// Output file path
+  const char *outputFile;
+} TemplateContext;
+
+/// Create a new substitution
+/// \param name Name to search for
+/// \param value Value to replace with
+/// \return Pointer to new substitution
+static Substitution *createSubstitution(const char *name, const char *value) {
+  assert(name != NULL && "name cannot be NULL");
+  assert(value != NULL && "value cannot be NULL");
+
+  Substitution *sub = xmalloc(sizeof(Substitution));
+  sub->name = xstrdup(name);
+  sub->value = xstrdup(value);
+
+  return sub;
+}
+
+/// Destroy a substitution and free memory
+/// \param sub Substitution to destroy
+static void destroySubstitution(Substitution *sub) {
+  if (sub == NULL) {
+    return;
+  }
+
+  free(sub->name);
+  free(sub->value);
+  free(sub);
+}
+
+/// Create a new template context
+/// \return Pointer to new context
+static TemplateContext *createTemplateContext(void) {
+  TemplateContext *ctx = xmalloc(sizeof(TemplateContext));
+  ctx->substitutions = voidVector_create();
+  ctx->inputFile = NULL;
+  ctx->outputFile = NULL;
+
+  return ctx;
+}
+
+/// Destroy template context and free all memory
+/// \param ctx Context to destroy
+static void destroyTemplateContext(TemplateContext *ctx) {
+  if (ctx == NULL) {
+    return;
+  }
+
+  // Free all substitutions
+  for (size_t i = 0; i < ctx->substitutions->size; i++) {
+    Substitution *sub = *voidVector_at(ctx->substitutions, i);
+    destroySubstitution(sub);
+  }
+
+  voidVector_destroy(ctx->substitutions);
+  free(ctx);
+}
+
+/// Add a substitution to the context
+/// \param ctx Template context
+/// \param name Name to search for
+/// \param value Value to replace with
+static void addSubstitution(TemplateContext *ctx, const char *name, const char *value) {
+  assert(ctx != NULL && "context cannot be NULL");
+  assert(name != NULL && "name cannot be NULL");
+  assert(value != NULL && "value cannot be NULL");
+
+  Substitution *sub = createSubstitution(name, value);
+  voidVector_pushBack(ctx->substitutions, sub);
+}
+
+/// Print usage information
+/// \param progName Program name
+static void printUsage(const char *progName) {
+  printf("Usage: %s [options] <input_file> <output_file>\n", progName);
+  printf("\nOptions:\n");
+  printf("  -DNAME=VALUE    Define substitution from NAME to VALUE\n");
+  printf("\nExample:\n");
+  printf("  %s -DELEMENT_TYPE=int -DvoidVector=MyVector void_vector.h my_vector.h\n", progName);
+}
+
+/// Parse -D option and extract name/value pair
+/// \param arg Command line argument (e.g., "-DNAME=VALUE")
+/// \param name Output parameter for name
+/// \param value Output parameter for value
+/// \return true if parsing succeeded, false otherwise
+static bool parseDOption(const char *arg, char **name, char **value) {
+  assert(arg != NULL && "arg cannot be NULL");
+  assert(name != NULL && "name cannot be NULL");
+  assert(value != NULL && "value cannot be NULL");
+
+  // Must start with -D
+  if (strncmp(arg, "-D", 2) != 0) {
+    return false;
+  }
+
+  const char *definition = arg + 2; // Skip "-D"
+  const char *equals = strchr(definition, '=');
+
+  if (equals == NULL) {
+    fprintf(stderr, "Error: -D option missing '=': %s\n", arg);
+    return false;
+  }
+
+  if (equals == definition) {
+    fprintf(stderr, "Error: -D option missing name: %s\n", arg);
+    return false;
+  }
+
+  size_t nameLen = equals - definition;
+  *name = xmalloc(nameLen + 1);
+  strncpy(*name, definition, nameLen);
+  (*name)[nameLen] = '\0';
+
+  *value = xstrdup(equals + 1);
+
+  return true;
+}
+
+/// Parse command line arguments
+/// \param argc Argument count
+/// \param argv Argument array
+/// \param ctx Template context to populate
+/// \return true if parsing succeeded, false otherwise
+static bool parseArguments(int argc, char *argv[], TemplateContext *ctx) {
+  assert(argv != NULL && "argv cannot be NULL");
+  assert(ctx != NULL && "ctx cannot be NULL");
+
+  int fileArgCount = 0;
+
+  for (int i = 1; i < argc; i++) {
+    if (strncmp(argv[i], "-D", 2) == 0) {
+      char *name, *value;
+      if (!parseDOption(argv[i], &name, &value)) {
+        return false;
+      }
+
+      addSubstitution(ctx, name, value);
+
+      free(name);
+      free(value);
+    } else {
+      // File argument
+      if (fileArgCount == 0) {
+        ctx->inputFile = argv[i];
+        fileArgCount++;
+      } else if (fileArgCount == 1) {
+        ctx->outputFile = argv[i];
+        fileArgCount++;
+      } else {
+        fprintf(stderr, "Error: Too many file arguments\n");
+        return false;
+      }
+    }
+  }
+
+  if (fileArgCount != 2) {
+    fprintf(stderr, "Error: Must specify exactly one input and one output file\n");
+    return false;
+  }
+
+  return true;
+}
+
+/// Perform all substitutions on a line of text
+/// \param line Input line start
+/// \param lineLen Length of the line
+/// \param ctx Template context with substitutions
+/// \param output Output buffer to write result
+static void performSubstitutions(
+    const char *line,
+    size_t lineLen,
+    TemplateContext *ctx,
+    GrowableBuffer *output) {
+  assert(line != NULL && "line cannot be NULL");
+  assert(ctx != NULL && "ctx cannot be NULL");
+  assert(output != NULL && "output cannot be NULL");
+
+  growableBuffer_clear(output);
+
+  // Copy input to a working buffer
+  GrowableBuffer workBuf;
+  growableBuffer_init(&workBuf, lineLen + 1);
+  growableBuffer_append(&workBuf, line, lineLen);
+  growableBuffer_appendChar(&workBuf, '\0');
+
+  // Apply each substitution
+  for (size_t i = 0; i < ctx->substitutions->size; i++) {
+    Substitution *sub = *voidVector_at(ctx->substitutions, i);
+
+    GrowableBuffer tempBuf;
+    growableBuffer_init(&tempBuf, workBuf.used);
+
+    const char *src = workBuf.data;
+    const char *pos = src;
+    const char *found;
+
+    while ((found = strstr(pos, sub->name)) != NULL) {
+      // Copy text before the match
+      growableBuffer_append(&tempBuf, pos, found - pos);
+
+      // Copy replacement value
+      growableBuffer_append(&tempBuf, sub->value, strlen(sub->value));
+
+      // Move past the matched text
+      pos = found + strlen(sub->name);
+    }
+
+    // Copy remaining text
+    growableBuffer_append(&tempBuf, pos, strlen(pos));
+    growableBuffer_appendChar(&tempBuf, '\0');
+
+    // Swap buffers
+    growableBuffer_free(&workBuf);
+    workBuf = tempBuf;
+  }
+
+  // Copy final result to output (without null terminator)
+  growableBuffer_append(output, workBuf.data, workBuf.used - 1);
+
+  growableBuffer_free(&workBuf);
+}
+
+/// Write the template header with metadata
+/// \param output Output file
+/// \param ctx Template context
+/// \param inputFile Input file name
+static void writeHeader(FILE *output, TemplateContext *ctx, const char *inputFile) {
+  assert(output != NULL && "output cannot be NULL");
+  assert(ctx != NULL && "ctx cannot be NULL");
+  assert(inputFile != NULL && "inputFile cannot be NULL");
+
+  fprintf(output, "/// Generated from %s.\n", inputFile);
+  fprintf(output, "/// hash: 0000000000000000000\n");
+
+  // Write all substitutions
+  for (size_t i = 0; i < ctx->substitutions->size; i++) {
+    Substitution *sub = *voidVector_at(ctx->substitutions, i);
+    fprintf(output, "/// -D%s=%s\n", sub->name, sub->value);
+  }
+
+  fprintf(output, "\n");
+  fprintf(output, "#line 1 \"%s\"\n", inputFile);
+}
+
+/// Process the template file
+/// \param ctx Template context
+/// \return true if processing succeeded, false otherwise
+static bool processTemplate(TemplateContext *ctx) {
+  assert(ctx != NULL && "ctx cannot be NULL");
+
+  // Read input file
+  BufferZ *inputBuffer = fileReader_readPath(ctx->inputFile, 1);
+  if (inputBuffer == NULL) {
+    fprintf(stderr, "Error: Failed to read input file: %s\n", ctx->inputFile);
+    return false;
+  }
+
+  // Open output file
+  FILE *output = fopen(ctx->outputFile, "w");
+  if (output == NULL) {
+    fprintf(stderr, "Error: Failed to open output file: %s\n", ctx->outputFile);
+    bufferZ_destroy(inputBuffer);
+    return false;
+  }
+
+  // Write header
+  writeHeader(output, ctx, ctx->inputFile);
+
+  // Process line by line
+  GrowableBuffer outputBuffer;
+  growableBuffer_init(&outputBuffer, 256);
+
+  const char *start = bufferZ_getStart(inputBuffer);
+  const char *end = bufferZ_getEnd(inputBuffer);
+  const char *lineStart = start;
+
+  while (lineStart < end) {
+    // Find end of current line using strchr
+    const char *lineEnd = strchr(lineStart, '\n');
+    if (lineEnd == NULL || lineEnd >= end) {
+      lineEnd = end; // Last line without newline
+    }
+
+    size_t lineLen = lineEnd - lineStart;
+
+    // Perform substitutions directly on line segment
+    performSubstitutions(lineStart, lineLen, ctx, &outputBuffer);
+
+    // Write processed line
+    fwrite(outputBuffer.data, 1, outputBuffer.used, output);
+
+    // Add newline if original had one
+    if (lineEnd < end && *lineEnd == '\n') {
+      fputc('\n', output);
+      lineEnd++; // Skip the newline
+    }
+
+    lineStart = lineEnd;
+  }
+
+  // Cleanup
+  growableBuffer_free(&outputBuffer);
+  fclose(output);
+  bufferZ_destroy(inputBuffer);
+
+  return true;
+}
+
+/// Main entry point
+/// \param argc Argument count
+/// \param argv Argument array
+/// \return Exit code
+int main(int argc, char *argv[]) {
+  if (argc < 3) {
+    printUsage(argv[0]);
+    return 1;
+  }
+
+  TemplateContext *ctx = createTemplateContext();
+
+  if (!parseArguments(argc, argv, ctx)) {
+    destroyTemplateContext(ctx);
+    return 1;
+  }
+
+  bool success = processTemplate(ctx);
+
+  destroyTemplateContext(ctx);
+
+  return success ? 0 : 1;
+}
