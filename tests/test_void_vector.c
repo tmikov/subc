@@ -27,9 +27,9 @@ static void testVectorCreation(void) {
 static void testPushBackAndAccess(void) {
   VoidVector *vector = voidVector_create();
 
-  void *value1 = (void *)0x1234;
-  void *value2 = (void *)0x5678;
-  void *value3 = (void *)0x9ABC;
+  ELEMENT_TYPE value1 = (ELEMENT_TYPE)0x1234;
+  ELEMENT_TYPE value2 = (ELEMENT_TYPE)0x5678;
+  ELEMENT_TYPE value3 = (ELEMENT_TYPE)0x9ABC;
 
   // Test push_back
   voidVector_pushBack(vector, value1);
@@ -43,14 +43,14 @@ static void testPushBackAndAccess(void) {
   TEST_ASSERT(vector->size == 3, "Size should be 3 after third push");
 
   // Test access
-  void *retrieved;
-  retrieved = voidVector_at(vector, 0);
+  ELEMENT_TYPE retrieved;
+  retrieved = *voidVector_at(vector, 0);
   TEST_ASSERT_PTR_EQ(retrieved, value1, "First element should match");
 
-  retrieved = voidVector_at(vector, 1);
+  retrieved = *voidVector_at(vector, 1);
   TEST_ASSERT_PTR_EQ(retrieved, value2, "Second element should match");
 
-  retrieved = voidVector_at(vector, 2);
+  retrieved = *voidVector_at(vector, 2);
   TEST_ASSERT_PTR_EQ(retrieved, value3, "Third element should match");
 
   // Note: Out of bounds access now causes assertion failure rather than returning false
@@ -63,9 +63,9 @@ static void testPushBackAndAccess(void) {
 static void testFrontBackData(void) {
   VoidVector *vector = voidVector_create();
 
-  void *value1 = (void *)0x1111;
-  void *value2 = (void *)0x2222;
-  void *value3 = (void *)0x3333;
+  ELEMENT_TYPE value1 = (ELEMENT_TYPE)0x1111;
+  ELEMENT_TYPE value2 = (ELEMENT_TYPE)0x2222;
+  ELEMENT_TYPE value3 = (ELEMENT_TYPE)0x3333;
 
   // Note: Empty vector front/back access now causes assertion failure rather than returning false
 
@@ -75,14 +75,14 @@ static void testFrontBackData(void) {
   voidVector_pushBack(vector, value3);
 
   // Test front and back
-  void *retrieved = voidVector_front(vector);
+  ELEMENT_TYPE retrieved = *voidVector_front(vector);
   TEST_ASSERT_PTR_EQ(retrieved, value1, "Front should be first element");
 
-  retrieved = voidVector_back(vector);
+  retrieved = *voidVector_back(vector);
   TEST_ASSERT_PTR_EQ(retrieved, value3, "Back should be last element");
 
   // Test data access
-  void **data = vector->data;
+  ELEMENT_TYPE *data = vector->data;
   TEST_ASSERT(data != NULL, "Data should not be NULL");
   TEST_ASSERT_PTR_EQ(data[0], value1, "Data[0] should match first element");
   TEST_ASSERT_PTR_EQ(data[1], value2, "Data[1] should match second element");
@@ -96,11 +96,11 @@ static void testFrontBackData(void) {
 static void testPopBack(void) {
   VoidVector *vector = voidVector_create();
 
-  void *value1 = (void *)0xAAAA;
-  void *value2 = (void *)0xBBBB;
+  ELEMENT_TYPE value1 = (ELEMENT_TYPE)0xAAAA;
+  ELEMENT_TYPE value2 = (ELEMENT_TYPE)0xBBBB;
 
   // Test pop on empty vector
-  void **retrieved;
+  ELEMENT_TYPE *retrieved;
   TEST_ASSERT((retrieved = voidVector_popBack(vector)) == NULL, "Pop should fail on empty vector");
 
   // Add elements and test pop
@@ -138,13 +138,13 @@ static void testCapacityManagement(void) {
   TEST_ASSERT(vector->size == 0, "Size should remain 0");
 
   // Test resize to grow
-  void *fillValue = (void *)0xFEED;
+  ELEMENT_TYPE fillValue = (ELEMENT_TYPE)0xFEED;
   voidVector_resize(vector, 5, fillValue);
   TEST_ASSERT(vector->size == 5, "Size should be 5");
 
   // Check that new elements are filled with fillValue
   for (size_t i = 0; i < 5; i++) {
-    void *retrieved = voidVector_at(vector, i);
+    ELEMENT_TYPE retrieved = *voidVector_at(vector, i);
     TEST_ASSERT_PTR_EQ(retrieved, fillValue, "Element should be fill value");
   }
 
@@ -161,9 +161,9 @@ static void testClear(void) {
   VoidVector *vector = voidVector_create();
 
   // Add some elements
-  voidVector_pushBack(vector, (void *)0x1);
-  voidVector_pushBack(vector, (void *)0x2);
-  voidVector_pushBack(vector, (void *)0x3);
+  voidVector_pushBack(vector, (ELEMENT_TYPE)0x1);
+  voidVector_pushBack(vector, (ELEMENT_TYPE)0x2);
+  voidVector_pushBack(vector, (ELEMENT_TYPE)0x3);
 
   size_t capacityBeforeClear = vector->capacity;
 
@@ -174,7 +174,7 @@ static void testClear(void) {
   TEST_ASSERT(vector->capacity == capacityBeforeClear, "Capacity should be preserved");
 
   // Should be able to add elements after clear
-  voidVector_pushBack(vector, (void *)0x999);
+  voidVector_pushBack(vector, (ELEMENT_TYPE)0x999);
   TEST_ASSERT(vector->size == 1, "Size should be 1");
 
   voidVector_destroy(vector);
@@ -185,16 +185,16 @@ static void testClear(void) {
 static void testInsert(void) {
   VoidVector *vector = voidVector_create();
 
-  void *value1 = (void *)0x1111;
-  void *value2 = (void *)0x2222;
-  void *value3 = (void *)0x3333;
-  void *value4 = (void *)0x4444;
+  ELEMENT_TYPE value1 = (ELEMENT_TYPE)0x1111;
+  ELEMENT_TYPE value2 = (ELEMENT_TYPE)0x2222;
+  ELEMENT_TYPE value3 = (ELEMENT_TYPE)0x3333;
+  ELEMENT_TYPE value4 = (ELEMENT_TYPE)0x4444;
 
   // Test insert at beginning of empty vector
   voidVector_insert(vector, 0, value1);
   TEST_ASSERT(vector->size == 1, "Size should be 1");
 
-  void *retrieved = voidVector_at(vector, 0);
+  ELEMENT_TYPE retrieved = *voidVector_at(vector, 0);
   TEST_ASSERT_PTR_EQ(retrieved, value1, "Element should match");
 
   // Test insert at end
@@ -206,11 +206,11 @@ static void testInsert(void) {
   TEST_ASSERT(vector->size == 3, "Size should be 3");
 
   // Check order: value1, value3, value2
-  retrieved = voidVector_at(vector, 0);
+  retrieved = *voidVector_at(vector, 0);
   TEST_ASSERT_PTR_EQ(retrieved, value1, "Element 0 should be value1");
-  retrieved = voidVector_at(vector, 1);
+  retrieved = *voidVector_at(vector, 1);
   TEST_ASSERT_PTR_EQ(retrieved, value3, "Element 1 should be value3");
-  retrieved = voidVector_at(vector, 2);
+  retrieved = *voidVector_at(vector, 2);
   TEST_ASSERT_PTR_EQ(retrieved, value2, "Element 2 should be value2");
 
   // Note: Invalid insert indices now cause assertion failures rather than returning false
@@ -223,10 +223,10 @@ static void testInsert(void) {
 static void testErase(void) {
   VoidVector *vector = voidVector_create();
 
-  void *value1 = (void *)0xAAAA;
-  void *value2 = (void *)0xBBBB;
-  void *value3 = (void *)0xCCCC;
-  void *value4 = (void *)0xDDDD;
+  ELEMENT_TYPE value1 = (ELEMENT_TYPE)0xAAAA;
+  ELEMENT_TYPE value2 = (ELEMENT_TYPE)0xBBBB;
+  ELEMENT_TYPE value3 = (ELEMENT_TYPE)0xCCCC;
+  ELEMENT_TYPE value4 = (ELEMENT_TYPE)0xDDDD;
 
   // Add elements
   voidVector_pushBack(vector, value1);
@@ -235,17 +235,17 @@ static void testErase(void) {
   voidVector_pushBack(vector, value4);
 
   // Test erase from middle
-  void *erased;
+  ELEMENT_TYPE erased;
   TEST_ASSERT(voidVector_erase(vector, 1, &erased), "Erase should succeed");
   TEST_ASSERT_PTR_EQ(erased, value2, "Erased value should match");
   TEST_ASSERT(vector->size == 3, "Size should be 3");
 
   // Check remaining elements: value1, value3, value4
-  void *retrieved = voidVector_at(vector, 0);
+  ELEMENT_TYPE retrieved = *voidVector_at(vector, 0);
   TEST_ASSERT_PTR_EQ(retrieved, value1, "Element 0 should be value1");
-  retrieved = voidVector_at(vector, 1);
+  retrieved = *voidVector_at(vector, 1);
   TEST_ASSERT_PTR_EQ(retrieved, value3, "Element 1 should be value3");
-  retrieved = voidVector_at(vector, 2);
+  retrieved = *voidVector_at(vector, 2);
   TEST_ASSERT_PTR_EQ(retrieved, value4, "Element 2 should be value4");
 
   // Test erase without retrieving value
@@ -265,7 +265,7 @@ static void testEraseRange(void) {
 
   // Add elements 0-9
   for (int i = 0; i < 10; i++) {
-    voidVector_pushBack(vector, (void *)(uintptr_t)i);
+    voidVector_pushBack(vector, (ELEMENT_TYPE)(uintptr_t)i);
   }
 
   // Test erase range [2, 5) - should remove elements 2, 3, 4
@@ -275,9 +275,9 @@ static void testEraseRange(void) {
   // Check remaining elements: 0, 1, 5, 6, 7, 8, 9
   int expectedValues[] = {0, 1, 5, 6, 7, 8, 9};
   for (size_t i = 0; i < 7; i++) {
-    void *retrieved = voidVector_at(vector, i);
+    ELEMENT_TYPE retrieved = *voidVector_at(vector, i);
     TEST_ASSERT_PTR_EQ(
-        retrieved, (void *)(uintptr_t)expectedValues[i], "Element should match expected");
+        retrieved, (ELEMENT_TYPE)(uintptr_t)expectedValues[i], "Element should match expected");
   }
 
   // Test empty range
@@ -296,8 +296,8 @@ static void testEraseRange(void) {
 /// Test NULL parameter handling
 static void testNullParameters(void) {
   VoidVector *vector = voidVector_create();
-  void *dummy = (void *)0x1234;
-  void *retrieved;
+  ELEMENT_TYPE dummy = (ELEMENT_TYPE)0x1234;
+  ELEMENT_TYPE retrieved;
 
   // Note: All operations with NULL vector now cause assertion failures or are not available
 
@@ -326,7 +326,7 @@ static void testGrowth(void) {
 
   // Add elements to trigger growth
   for (int i = 0; i < 10; i++) {
-    voidVector_pushBack(vector, (void *)(uintptr_t)i);
+    voidVector_pushBack(vector, (ELEMENT_TYPE)(uintptr_t)i);
   }
 
   TEST_ASSERT(vector->size == 10, "Size should be 10");
@@ -334,8 +334,8 @@ static void testGrowth(void) {
 
   // Verify all elements are preserved
   for (int i = 0; i < 10; i++) {
-    void *retrieved = voidVector_at(vector, i);
-    TEST_ASSERT_PTR_EQ(retrieved, (void *)(uintptr_t)i, "Element should match");
+    ELEMENT_TYPE retrieved = *voidVector_at(vector, i);
+    TEST_ASSERT_PTR_EQ(retrieved, (ELEMENT_TYPE)(uintptr_t)i, "Element should match");
   }
 
   voidVector_destroy(vector);

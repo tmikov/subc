@@ -23,7 +23,7 @@ static void ensureCapacity(VoidVector *vector, size_t minCapacity) {
   }
 
   // Reallocate data array
-  vector->data = xrealloc(vector->data, newCapacity * sizeof(void *));
+  vector->data = xrealloc(vector->data, newCapacity * sizeof(ELEMENT_TYPE));
   vector->capacity = newCapacity;
 }
 
@@ -36,7 +36,7 @@ VoidVector *voidVector_createWithCapacity(size_t initialCapacity) {
 
   vector->size = 0;
   vector->capacity = initialCapacity > 0 ? initialCapacity : VOID_VECTOR_INITIAL_CAPACITY;
-  vector->data = xmalloc(vector->capacity * sizeof(void *));
+  vector->data = xmalloc(vector->capacity * sizeof(ELEMENT_TYPE));
 
   return vector;
 }
@@ -50,7 +50,7 @@ void voidVector_destroy(VoidVector *vector) {
   free(vector);
 }
 
-void voidVector_pushBackSlow(VoidVector *vector, void *value) {
+void voidVector_pushBackSlow(VoidVector *vector, ELEMENT_TYPE value) {
   assert(vector != NULL && "vector cannot be NULL");
 
   // Ensure we have capacity for one more element
@@ -60,7 +60,7 @@ void voidVector_pushBackSlow(VoidVector *vector, void *value) {
   vector->size++;
 }
 
-void **voidVector_popBack(VoidVector *vector) {
+ELEMENT_TYPE *voidVector_popBack(VoidVector *vector) {
   if (vector == NULL || vector->size == 0)
     return NULL;
 
@@ -75,7 +75,7 @@ void voidVector_reserve(VoidVector *vector, size_t newCapacity) {
   ensureCapacity(vector, newCapacity);
 }
 
-void voidVector_resize(VoidVector *vector, size_t newSize, void *fillValue) {
+void voidVector_resize(VoidVector *vector, size_t newSize, ELEMENT_TYPE fillValue) {
   assert(vector != NULL && "vector cannot be NULL");
 
   if (newSize > vector->size) {
@@ -98,7 +98,7 @@ void voidVector_clear(VoidVector *vector) {
   }
 }
 
-void voidVector_insert(VoidVector *vector, size_t index, void *value) {
+void voidVector_insert(VoidVector *vector, size_t index, ELEMENT_TYPE value) {
   assert(vector != NULL && "vector cannot be NULL");
   assert(index <= vector->size && "index out of bounds");
 
@@ -108,14 +108,16 @@ void voidVector_insert(VoidVector *vector, size_t index, void *value) {
   // Shift elements to the right to make space
   if (index < vector->size) {
     memmove(
-        &vector->data[index + 1], &vector->data[index], (vector->size - index) * sizeof(void *));
+        &vector->data[index + 1],
+        &vector->data[index],
+        (vector->size - index) * sizeof(ELEMENT_TYPE));
   }
 
   vector->data[index] = value;
   vector->size++;
 }
 
-bool voidVector_erase(VoidVector *vector, size_t index, void **value_out) {
+bool voidVector_erase(VoidVector *vector, size_t index, ELEMENT_TYPE *value_out) {
   if (vector == NULL || index >= vector->size) {
     return false;
   }
@@ -129,7 +131,7 @@ bool voidVector_erase(VoidVector *vector, size_t index, void **value_out) {
     memmove(
         &vector->data[index],
         &vector->data[index + 1],
-        (vector->size - index - 1) * sizeof(void *));
+        (vector->size - index - 1) * sizeof(ELEMENT_TYPE));
   }
 
   vector->size--;
@@ -149,7 +151,8 @@ bool voidVector_eraseRange(VoidVector *vector, size_t first, size_t last) {
 
   // Shift elements after 'last' to position 'first'
   if (last < vector->size) {
-    memmove(&vector->data[first], &vector->data[last], (vector->size - last) * sizeof(void *));
+    memmove(
+        &vector->data[first], &vector->data[last], (vector->size - last) * sizeof(ELEMENT_TYPE));
   }
 
   vector->size -= elementsToRemove;

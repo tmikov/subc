@@ -6,7 +6,11 @@
 #include <stdint.h>
 
 /// \file
-/// Hash table with uintptr_t keys and void* values using open addressing and quadratic probing.
+/// Hash table with uintptr_t keys and VALUE_TYPE values using open addressing and quadratic
+/// probing.
+
+/// Value type for the hash table
+typedef void *VALUE_TYPE;
 
 /// Empty entry marker - key value of 0 indicates an empty slot
 #define UINTPTR_TABLE_EMPTY_KEY ((uintptr_t)0)
@@ -22,10 +26,10 @@ typedef struct {
   /// Key (already hashed), 0 = empty, ~0 = tombstone
   uintptr_t key;
   /// Value associated with the key
-  void *value;
+  VALUE_TYPE value;
 } UintptrTableEntry;
 
-/// Hash table with uintptr_t keys and void* values
+/// Hash table with uintptr_t keys and VALUE_TYPE values
 typedef struct {
   /// Array of entries
   UintptrTableEntry *entries;
@@ -56,7 +60,7 @@ UintptrTableEntry *uintptrVoidTable_lookupEntryFor(UintptrVoidTable *table, uint
 /// \param key Key to insert (must not be 0 or ~0)
 /// \param value Value to associate with key
 /// \return true if successfully inserted/updated, false on error
-bool uintptrVoidTable_insert(UintptrVoidTable *table, uintptr_t key, void *value);
+bool uintptrVoidTable_insert(UintptrVoidTable *table, uintptr_t key, VALUE_TYPE value);
 
 /// Remove a key-value pair
 /// \param table Hash table

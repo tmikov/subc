@@ -22,8 +22,8 @@ static void testBasicInsertAndFind(void) {
   UintptrTableEntry *entry;
 
   // Test insertion
-  void *value1 = (void *)0x1234;
-  void *value2 = (void *)0x5678;
+  VALUE_TYPE value1 = (VALUE_TYPE)0x1234;
+  VALUE_TYPE value2 = (VALUE_TYPE)0x5678;
   uintptr_t key1 = 42;
   uintptr_t key2 = 100;
 
@@ -53,8 +53,8 @@ static void testUpdateExisting(void) {
   UintptrVoidTable *table = uintptrVoidTable_create();
   UintptrTableEntry *entry;
 
-  void *value1 = (void *)0x1234;
-  void *value2 = (void *)0x5678;
+  VALUE_TYPE value1 = (VALUE_TYPE)0x1234;
+  VALUE_TYPE value2 = (VALUE_TYPE)0x5678;
   uintptr_t key = 42;
 
   // Insert initial value
@@ -78,8 +78,8 @@ static void testRemoval(void) {
   UintptrVoidTable *table = uintptrVoidTable_create();
   UintptrTableEntry *entry;
 
-  void *value1 = (void *)0x1234;
-  void *value2 = (void *)0x5678;
+  VALUE_TYPE value1 = (VALUE_TYPE)0x1234;
+  VALUE_TYPE value2 = (VALUE_TYPE)0x5678;
   uintptr_t key1 = 42;
   uintptr_t key2 = 100;
 
@@ -103,7 +103,7 @@ static void testRemoval(void) {
 
   // Test tombstone reuse by inserting new key
   uintptr_t key3 = 200;
-  void *value3 = (void *)0x9ABC;
+  VALUE_TYPE value3 = (VALUE_TYPE)0x9ABC;
   TEST_ASSERT(uintptrVoidTable_insert(table, key3, value3), "Insert after removal should succeed");
   TEST_ASSERT(uintptrVoidTable_size(table) == 2, "Size should be 2");
 
@@ -119,7 +119,8 @@ static void testQuadraticProbing(void) {
   // Insert keys that will likely collide in initial positions
   // Using keys that have same low bits to force collisions
   uintptr_t keys[] = {16, 32, 48, 64, 80}; // All have same low 4 bits after masking
-  void *values[] = {(void *)0x1, (void *)0x2, (void *)0x3, (void *)0x4, (void *)0x5};
+  VALUE_TYPE values[] = {
+      (VALUE_TYPE)0x1, (VALUE_TYPE)0x2, (VALUE_TYPE)0x3, (VALUE_TYPE)0x4, (VALUE_TYPE)0x5};
   size_t count = sizeof(keys) / sizeof(keys[0]);
 
   // Insert all keys
@@ -148,12 +149,12 @@ static void testTableGrowth(void) {
   // Initial capacity is 16, so insert 13+ keys
   const size_t numKeys = 20;
   uintptr_t keys[20];
-  void *values[20];
+  VALUE_TYPE values[20];
 
   // Generate unique keys and values
   for (size_t i = 0; i < numKeys; i++) {
     keys[i] = i + 1; // Start from 1 to avoid empty key
-    values[i] = (void *)(uintptr_t)(0x1000 + i);
+    values[i] = (VALUE_TYPE)(uintptr_t)(0x1000 + i);
   }
 
   // Insert all keys
@@ -176,7 +177,7 @@ static void testTableGrowth(void) {
 /// Test invalid key handling
 static void testInvalidKeys(void) {
   UintptrVoidTable *table = uintptrVoidTable_create();
-  void *dummyValue = (void *)0x1234;
+  VALUE_TYPE dummyValue = (VALUE_TYPE)0x1234;
 
   // Test empty key (0)
   TEST_ASSERT(
@@ -209,7 +210,7 @@ static void testInvalidKeys(void) {
 /// Test NULL parameter handling
 static void testNullParameters(void) {
   UintptrVoidTable *table = uintptrVoidTable_create();
-  void *dummyValue = (void *)0x1234;
+  VALUE_TYPE dummyValue = (VALUE_TYPE)0x1234;
 
   // Test operations with NULL table
   TEST_ASSERT(!uintptrVoidTable_insert(NULL, 42, dummyValue), "Insert with NULL table should fail");
@@ -236,7 +237,7 @@ static void testEdgeCases(void) {
 
   // Test with maximum uintptr_t value (excluding tombstone)
   uintptr_t maxKey = UINTPTR_TABLE_TOMBSTONE_KEY - 1;
-  void *maxValue = (void *)0xDEADBEEF;
+  VALUE_TYPE maxValue = (VALUE_TYPE)0xDEADBEEF;
 
   TEST_ASSERT(
       uintptrVoidTable_insert(table, maxKey, maxValue), "Insert with max key should succeed");
@@ -270,7 +271,8 @@ static void testIterator(void) {
 
   // Insert some test data
   uintptr_t keys[] = {42, 100, 200, 300, 400};
-  void *values[] = {(void *)0x1, (void *)0x2, (void *)0x3, (void *)0x4, (void *)0x5};
+  VALUE_TYPE values[] = {
+      (VALUE_TYPE)0x1, (VALUE_TYPE)0x2, (VALUE_TYPE)0x3, (VALUE_TYPE)0x4, (VALUE_TYPE)0x5};
   size_t numKeys = sizeof(keys) / sizeof(keys[0]);
 
   for (size_t i = 0; i < numKeys; i++) {
@@ -317,7 +319,8 @@ static void testIteratorWithTombstones(void) {
 
   // Insert keys
   uintptr_t keys[] = {10, 20, 30, 40, 50};
-  void *values[] = {(void *)0xA, (void *)0xB, (void *)0xC, (void *)0xD, (void *)0xE};
+  VALUE_TYPE values[] = {
+      (VALUE_TYPE)0xA, (VALUE_TYPE)0xB, (VALUE_TYPE)0xC, (VALUE_TYPE)0xD, (VALUE_TYPE)0xE};
   size_t numKeys = sizeof(keys) / sizeof(keys[0]);
 
   for (size_t i = 0; i < numKeys; i++) {
@@ -333,7 +336,7 @@ static void testIteratorWithTombstones(void) {
   uintptrVoidTable_createIterator(table, &iterator);
 
   uintptr_t expectedKeys[] = {10, 30, 50}; // Keys that should remain
-  void *expectedValues[] = {(void *)0xA, (void *)0xC, (void *)0xE};
+  VALUE_TYPE expectedValues[] = {(VALUE_TYPE)0xA, (VALUE_TYPE)0xC, (VALUE_TYPE)0xE};
   size_t expectedCount = 3;
 
   bool foundKeys[3] = {false, false, false};

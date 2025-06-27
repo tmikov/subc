@@ -106,7 +106,7 @@ void uintptrVoidTable_destroy(UintptrVoidTable *table) {
   free(table);
 }
 
-bool uintptrVoidTable_insert(UintptrVoidTable *table, uintptr_t key, void *value) {
+bool uintptrVoidTable_insert(UintptrVoidTable *table, uintptr_t key, VALUE_TYPE value) {
   if (table == NULL || key == UINTPTR_TABLE_EMPTY_KEY || key == UINTPTR_TABLE_TOMBSTONE_KEY) {
     return false;
   }
