@@ -3,6 +3,7 @@ add_library(c99core STATIC
     bufferz.c
     growable_buffer.c
     file_reader.c
+    uintptr_table.c
     xmalloc.c)
 
 # Main executable links against the library

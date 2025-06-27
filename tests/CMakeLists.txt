@@ -23,6 +23,11 @@ add_executable(test_xmalloc test_xmalloc.c)
 target_link_libraries(test_xmalloc c99core)
 add_test(NAME xmalloc COMMAND test_xmalloc)
 
+# UintptrVoidTable test executable
+add_executable(test_uintptr_table test_uintptr_table.c)
+target_link_libraries(test_uintptr_table c99core)
+add_test(NAME uintptr_table COMMAND test_uintptr_table)
+
 # Add more tests here as needed
 # add_executable(test_name test_name.c)
 # target_link_libraries(test_name c99core)
