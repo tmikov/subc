@@ -1,5 +1,5 @@
 /// Generated from vector.templ.c.
-/// hash: 0000000000000000000
+/// hash: 61e03410bc6bedc0e37be50a6fdea3df
 /// -DELEMENT_TYPE_DECL=
 /// -DVectorTempl=VoidVector
 /// -DELEMENT_TYPE=void *

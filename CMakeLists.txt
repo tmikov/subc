@@ -13,7 +13,38 @@ endif()
 
 set(EXTERNAL_DIR "${CMAKE_SOURCE_DIR}/external")
 
+# Add cmake module path and include template validation functions
+list(APPEND CMAKE_MODULE_PATH "${CMAKE_SOURCE_DIR}/cmake")
+include(TemplateValidation)
+
 add_subdirectory(src)
+
+# Create phony target for all template validations
+add_custom_target(validate-templates
+    COMMENT "Running all template validations"
+)
+
+# Add template validation dependencies using the convenience function
+add_template_validation_dependency(validate-templates
+    INPUT_FILE "src/vector.templ.h"
+    OUTPUT_FILE "src/VoidVector.h"
+    SUBSTITUTIONS "-DELEMENT_TYPE_DECL=" "-DVectorTempl=VoidVector" "-DELEMENT_TYPE=void *"
+)
+
+add_template_validation_dependency(validate-templates
+    INPUT_FILE "src/vector.templ.c"
+    OUTPUT_FILE "src/VoidVector.c"
+    SUBSTITUTIONS "-DELEMENT_TYPE_DECL=" "-DVectorTempl=VoidVector" "-DELEMENT_TYPE=void *" "-Dvector.templ.h=VoidVector.h"
+)
 
 enable_testing()
 add_subdirectory(tests)
+
+# Create check target that runs validation + tests
+add_custom_target(check
+    COMMAND ${CMAKE_COMMAND} --build ${CMAKE_BINARY_DIR} --target validate-templates
+    COMMAND ${CMAKE_CTEST_COMMAND}
+    WORKING_DIRECTORY ${CMAKE_BINARY_DIR}
+    COMMENT "Running template validation and tests"
+)
+
