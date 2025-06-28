@@ -277,7 +277,7 @@ static void testSeekableOptimization(void) {
   struct stat fileStat;
   TEST_ASSERT(fstat(fd, &fileStat) == 0, "fstat should succeed");
   TEST_ASSERT(S_ISREG(fileStat.st_mode), "should be regular file");
-  TEST_ASSERT_INT_EQ(fileStat.st_size, contentLen, "file size should match content");
+  TEST_ASSERT_INT_EQ((size_t)fileStat.st_size, contentLen, "file size should match content");
 
   BufferZ *buffer = FileReader_readFd(fd, 777);
   TEST_ASSERT_PTR_NE(buffer, NULL, "FileReader_readFd should succeed");

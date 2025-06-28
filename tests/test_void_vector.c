@@ -188,7 +188,6 @@ static void testInsert(void) {
   void *value1 = (void *)0x1111;
   void *value2 = (void *)0x2222;
   void *value3 = (void *)0x3333;
-  void *value4 = (void *)0x4444;
 
   // Test insert at beginning of empty vector
   VoidVector_insert(vector, 0, value1);
