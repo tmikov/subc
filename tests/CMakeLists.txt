@@ -43,6 +43,11 @@ add_executable(test_void_vector test_void_vector.c)
 target_link_libraries(test_void_vector c99core)
 add_test(NAME void_vector COMMAND test_void_vector)
 
+# TypedPtrVector test executable
+add_executable(test_typed_ptr_vector test_typed_ptr_vector.c)
+target_link_libraries(test_typed_ptr_vector c99core)
+add_test(NAME typed_ptr_vector COMMAND test_typed_ptr_vector)
+
 # Add template validation as a test
 add_test(NAME template_validation 
     COMMAND ${CMAKE_COMMAND} --build ${CMAKE_BINARY_DIR} --target validate-templates
