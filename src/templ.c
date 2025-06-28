@@ -43,6 +43,8 @@ typedef struct {
   const char *outputFile;
   /// Current processing state for directives
   ProcessingState state;
+  /// Whether to run in check mode (compare hash instead of generating)
+  bool checkMode;
 } TemplateContext;
 
 /// Create a new substitution
@@ -80,6 +82,7 @@ static TemplateContext *createTemplateContext(void) {
   ctx->inputFile = NULL;
   ctx->outputFile = NULL;
   ctx->state = STATE_NORMAL;
+  ctx->checkMode = false;
 
   return ctx;
 }
@@ -120,8 +123,10 @@ static void printUsage(const char *progName) {
   printf("Usage: %s [options] <input_file> <output_file>\n", progName);
   printf("\nOptions:\n");
   printf("  -DNAME=VALUE    Define substitution from NAME to VALUE\n");
+  printf("  --check         Check if output file hash matches input (no generation)\n");
   printf("\nExample:\n");
   printf("  %s -DELEMENT_TYPE=int -DVoidVector=MyVector void_vector.h my_vector.h\n", progName);
+  printf("  %s --check -DELEMENT_TYPE=int void_vector.h my_vector.h\n", progName);
 }
 
 /// Parse -D option and extract name/value pair
@@ -184,6 +189,8 @@ static bool parseArguments(int argc, char *argv[], TemplateContext *ctx) {
 
       free(name);
       free(value);
+    } else if (strcmp(argv[i], "--check") == 0) {
+      ctx->checkMode = true;
     } else {
       // File argument
       if (fileArgCount == 0) {
@@ -352,6 +359,51 @@ static void computeTemplateHash(BufferZ *inputBuffer, TemplateContext *ctx, char
   hashString[32] = '\0';
 }
 
+/// Extract hash from existing output file
+/// \param outputFile Path to output file
+/// \param hashString Output buffer for extracted hash (must be at least 33 bytes)
+/// \return true if hash was successfully extracted, false otherwise
+static bool extractHashFromOutput(const char *outputFile, char *hashString) {
+  assert(outputFile != NULL && "outputFile cannot be NULL");
+  assert(hashString != NULL && "hashString cannot be NULL");
+
+  BufferZ *buffer = FileReader_readPath(outputFile, 1);
+  if (buffer == NULL) {
+    return false;
+  }
+
+  const char *content = BufferZ_getStart(buffer);
+  const char *line = content;
+  bool found = false;
+
+  // Look for the hash line in the first few lines
+  for (int lineNum = 0; lineNum < 10 && line; lineNum++) {
+    const char *lineEnd = strchr(line, '\n');
+    if (lineEnd == NULL) {
+      break; // No more lines
+    }
+
+    // Check if this line contains the hash
+    const char *hashPrefix = "/// hash: ";
+    if (strncmp(line, hashPrefix, strlen(hashPrefix)) == 0) {
+      const char *hashStart = line + strlen(hashPrefix);
+      size_t hashLen = lineEnd - hashStart;
+
+      if (hashLen == 32) { // MD5 hash is exactly 32 hex characters
+        strncpy(hashString, hashStart, 32);
+        hashString[32] = '\0';
+        found = true;
+      }
+      break;
+    }
+
+    line = lineEnd + 1;
+  }
+
+  BufferZ_destroy(buffer);
+  return found;
+}
+
 /// Write the template header with metadata
 /// \param output Output file
 /// \param ctx Template context
@@ -394,6 +446,32 @@ static bool processTemplate(TemplateContext *ctx) {
     return false;
   }
 
+  if (ctx->checkMode) {
+    // Check mode: compare hashes without generating output
+    char expectedHash[33];
+    computeTemplateHash(inputBuffer, ctx, expectedHash);
+
+    char existingHash[33];
+    if (!extractHashFromOutput(ctx->outputFile, existingHash)) {
+      fprintf(stderr, "Error: Could not read hash from output file: %s\n", ctx->outputFile);
+      BufferZ_destroy(inputBuffer);
+      return false;
+    }
+
+    if (strcmp(expectedHash, existingHash) != 0) {
+      fprintf(stderr, "Error: Hash mismatch for %s\n", ctx->outputFile);
+      fprintf(stderr, "  Expected: %s\n", expectedHash);
+      fprintf(stderr, "  Found:    %s\n", existingHash);
+      BufferZ_destroy(inputBuffer);
+      return false;
+    }
+
+    // Hashes match - success with no output
+    BufferZ_destroy(inputBuffer);
+    return true;
+  }
+
+  // Normal generation mode
   // Open output file
   FILE *output = fopen(ctx->outputFile, "w");
   if (output == NULL) {
