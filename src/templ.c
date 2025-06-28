@@ -45,6 +45,8 @@ typedef struct {
   ProcessingState state;
   /// Whether to run in check mode (compare hash instead of generating)
   bool checkMode;
+  /// Whether to enable verbose output
+  bool verbose;
 } TemplateContext;
 
 /// Create a new substitution
@@ -83,6 +85,7 @@ static TemplateContext *createTemplateContext(void) {
   ctx->outputFile = NULL;
   ctx->state = STATE_NORMAL;
   ctx->checkMode = false;
+  ctx->verbose = false;
 
   return ctx;
 }
@@ -124,9 +127,10 @@ static void printUsage(const char *progName) {
   printf("\nOptions:\n");
   printf("  -DNAME=VALUE    Define substitution from NAME to VALUE\n");
   printf("  --check         Check if output file hash matches input (no generation)\n");
+  printf("  -v              Verbose output (print success messages)\n");
   printf("\nExample:\n");
   printf("  %s -DELEMENT_TYPE=int -DVoidVector=MyVector void_vector.h my_vector.h\n", progName);
-  printf("  %s --check -DELEMENT_TYPE=int void_vector.h my_vector.h\n", progName);
+  printf("  %s --check -v -DELEMENT_TYPE=int void_vector.h my_vector.h\n", progName);
 }
 
 /// Parse -D option and extract name/value pair
@@ -191,6 +195,8 @@ static bool parseArguments(int argc, char *argv[], TemplateContext *ctx) {
       free(value);
     } else if (strcmp(argv[i], "--check") == 0) {
       ctx->checkMode = true;
+    } else if (strcmp(argv[i], "-v") == 0) {
+      ctx->verbose = true;
     } else {
       // File argument
       if (fileArgCount == 0) {
@@ -466,7 +472,10 @@ static bool processTemplate(TemplateContext *ctx) {
       return false;
     }
 
-    // Hashes match - success with no output
+    // Hashes match - success
+    if (ctx->verbose) {
+      printf("Hash check passed for %s (hash: %s)\n", ctx->outputFile, expectedHash);
+    }
     BufferZ_destroy(inputBuffer);
     return true;
   }
@@ -530,6 +539,14 @@ static bool processTemplate(TemplateContext *ctx) {
   // Cleanup
   GrowableBuffer_free(&outputBuffer);
   fclose(output);
+
+  if (ctx->verbose) {
+    // Compute hash for verbose output
+    char hashString[33];
+    computeTemplateHash(inputBuffer, ctx, hashString);
+    printf("Generated %s (hash: %s)\n", ctx->outputFile, hashString);
+  }
+
   BufferZ_destroy(inputBuffer);
 
   return true;
