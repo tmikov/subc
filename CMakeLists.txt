@@ -11,6 +11,8 @@ else()
   add_compile_options(-Wall -Wextra)
 endif()
 
+set(EXTERNAL_DIR "${CMAKE_SOURCE_DIR}/external")
+
 add_subdirectory(src)
 
 enable_testing()
