@@ -33,6 +33,11 @@ add_executable(test_stringbuffer test_stringbuffer.c)
 target_link_libraries(test_stringbuffer c99core)
 add_test(NAME stringbuffer COMMAND test_stringbuffer)
 
+# StringRef test executable
+add_executable(test_stringref test_stringref.c)
+target_link_libraries(test_stringref c99core)
+add_test(NAME stringref COMMAND test_stringref)
+
 # VoidVector test executable
 add_executable(test_void_vector test_void_vector.c)
 target_link_libraries(test_void_vector c99core)
