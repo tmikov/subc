@@ -101,7 +101,7 @@ The project uses clang-format with the configuration in `.clang-format`. Key for
 All C source files must follow this strict include order to prevent clang-format reordering:
 
 1. **Module's own header** (if applicable) - followed by blank line
-2. **Project includes** (`#include "..."`) - followed by blank line  
+2. **Project includes** (`#include "..."`) - followed by blank line
 3. **System includes** (`#include <...>`)
 
 Example:
@@ -135,7 +135,7 @@ Example:
 The project uses CMake/CTest for unit testing:
 
 - Tests go in the `tests/` directory
-- Each module gets a corresponding `test_modulename.c` file  
+- Each module gets a corresponding `test_modulename.c` file
 - Use the test macros in `tests/test_common.h`:
   - `TEST_ASSERT(condition, message)` - Basic assertion
   - `TEST_FAIL(message)` - Explicit failure
