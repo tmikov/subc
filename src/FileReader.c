@@ -209,7 +209,7 @@ BufferZ *FileReader_readFd(int fd, uint32_t id) {
 
     if (bytesRead < 0) {
       // Error occurred
-      GrowableBuffer_free(&gb);
+      GrowableBuffer_done(&gb);
       return NULL;
     }
 
@@ -231,7 +231,7 @@ BufferZ *FileReader_readFd(int fd, uint32_t id) {
 
   if (!result) {
     // Failed to create BufferZ, clean up
-    GrowableBuffer_free(&gb);
+    GrowableBuffer_done(&gb);
     return NULL;
   }
 

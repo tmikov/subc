@@ -7,7 +7,7 @@
 #include <string.h>
 
 /// Test basic initialization and cleanup.
-static void testInitAndFree(void) {
+static void testInitAndDone(void) {
   GrowableBuffer gb;
 
   // Test initialization
@@ -17,10 +17,10 @@ static void testInitAndFree(void) {
   TEST_ASSERT_INT_EQ(gb.used, 0, "used should be zero");
 
   // Test cleanup
-  GrowableBuffer_free(&gb);
-  TEST_ASSERT_PTR_EQ(gb.data, NULL, "data should be NULL after free");
-  TEST_ASSERT_INT_EQ(gb.capacity, 0, "capacity should be zero after free");
-  TEST_ASSERT_INT_EQ(gb.used, 0, "used should be zero after free");
+  GrowableBuffer_done(&gb);
+  TEST_ASSERT_PTR_EQ(gb.data, NULL, "data should be NULL after done");
+  TEST_ASSERT_INT_EQ(gb.capacity, 0, "capacity should be zero after done");
+  TEST_ASSERT_INT_EQ(gb.used, 0, "used should be zero after done");
 }
 
 /// Test capacity expansion.
@@ -37,7 +37,7 @@ static void testEnsureCapacity(void) {
   TEST_ASSERT(gb.capacity >= 500, "capacity should be at least 500");
   TEST_ASSERT(gb.capacity >= 200, "capacity should at least double");
 
-  GrowableBuffer_free(&gb);
+  GrowableBuffer_done(&gb);
 }
 
 /// Test appending data.
@@ -62,7 +62,7 @@ static void testAppend(void) {
   char expected[] = "Hello, World!";
   TEST_ASSERT(memcmp(gb.data, expected, 13) == 0, "combined data should match");
 
-  GrowableBuffer_free(&gb);
+  GrowableBuffer_done(&gb);
 }
 
 /// Test appending single characters.
@@ -88,7 +88,7 @@ static void testAppendChar(void) {
     TEST_ASSERT_INT_EQ(gb.data[i], 'A' + i, "character should match");
   }
 
-  GrowableBuffer_free(&gb);
+  GrowableBuffer_done(&gb);
 }
 
 /// Test clearing the buffer.
@@ -111,7 +111,7 @@ static void testClear(void) {
   GrowableBuffer_append(&gb, "New", 3);
   TEST_ASSERT_INT_EQ(gb.used, 3, "should be able to append after clear");
 
-  GrowableBuffer_free(&gb);
+  GrowableBuffer_done(&gb);
 }
 
 /// Test appending zero-length data.
@@ -127,7 +127,7 @@ static void testAppendEmpty(void) {
   GrowableBuffer_append(&gb, NULL, 0);
   TEST_ASSERT_INT_EQ(gb.used, 0, "used should remain 0");
 
-  GrowableBuffer_free(&gb);
+  GrowableBuffer_done(&gb);
 }
 
 /// Test large buffer growth.
@@ -151,24 +151,24 @@ static void testLargeGrowth(void) {
     TEST_ASSERT_INT_EQ(gb.data[i], expected, "data pattern should match");
   }
 
-  GrowableBuffer_free(&gb);
+  GrowableBuffer_done(&gb);
 }
 
-/// Test free with NULL or uninitialized buffer.
-static void testFreeEdgeCases(void) {
+/// Test done with NULL or uninitialized buffer.
+static void testDoneEdgeCases(void) {
   // Should not crash with NULL
-  GrowableBuffer_free(NULL);
+  GrowableBuffer_done(NULL);
 
   // Should not crash with uninitialized buffer
   GrowableBuffer gb = {0};
-  GrowableBuffer_free(&gb);
+  GrowableBuffer_done(&gb);
 }
 
 int main(void) {
   printf("Running GrowableBuffer tests...\n");
 
-  testInitAndFree();
-  printf("✓ Init and free test passed\n");
+  testInitAndDone();
+  printf("✓ Init and done test passed\n");
 
   testEnsureCapacity();
   printf("✓ Ensure capacity test passed\n");
@@ -188,8 +188,8 @@ int main(void) {
   testLargeGrowth();
   printf("✓ Large growth test passed\n");
 
-  testFreeEdgeCases();
-  printf("✓ Free edge cases test passed\n");
+  testDoneEdgeCases();
+  printf("✓ Done edge cases test passed\n");
 
   printf("All GrowableBuffer tests passed!\n");
   return 0;

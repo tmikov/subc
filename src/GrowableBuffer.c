@@ -65,8 +65,8 @@ void GrowableBuffer_clear(GrowableBuffer *gb) {
   gb->used = 0;
 }
 
-/// Frees the buffer's allocated memory.
-void GrowableBuffer_free(GrowableBuffer *gb) {
+/// Finalizes the buffer and frees its allocated memory.
+void GrowableBuffer_done(GrowableBuffer *gb) {
   if (gb && gb->data) {
     free(gb->data);
     gb->data = NULL;

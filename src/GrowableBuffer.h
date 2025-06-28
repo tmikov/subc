@@ -75,12 +75,12 @@ void GrowableBuffer_appendChar(GrowableBuffer *gb, char ch);
 /// \param gb Pointer to the GrowableBuffer
 void GrowableBuffer_clear(GrowableBuffer *gb);
 
-/// Frees the buffer's allocated memory.
+/// Finalizes the buffer and frees its allocated memory.
 ///
 /// After calling this function, the buffer should not be used unless
 /// re-initialized with GrowableBuffer_init().
 ///
-/// \param gb Pointer to the GrowableBuffer to free
-void GrowableBuffer_free(GrowableBuffer *gb);
+/// \param gb Pointer to the GrowableBuffer to finalize
+void GrowableBuffer_done(GrowableBuffer *gb);
 
 #endif // GROWABLE_BUFFER_H
