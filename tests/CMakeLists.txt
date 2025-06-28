@@ -28,6 +28,11 @@ add_executable(test_uintptr_table test_uintptr_table.c)
 target_link_libraries(test_uintptr_table c99core)
 add_test(NAME uintptr_table COMMAND test_uintptr_table)
 
+# StringBuffer test executable
+add_executable(test_stringbuffer test_stringbuffer.c)
+target_link_libraries(test_stringbuffer c99core)
+add_test(NAME stringbuffer COMMAND test_stringbuffer)
+
 # VoidVector test executable
 add_executable(test_void_vector test_void_vector.c)
 target_link_libraries(test_void_vector c99core)

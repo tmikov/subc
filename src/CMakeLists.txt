@@ -3,6 +3,7 @@ add_library(c99core STATIC
     BufferZ.c
     GrowableBuffer.c
     FileReader.c
+    StringBuffer.c
     UintptrTable.c
     VoidVector.c
     xmalloc.c)
