@@ -19,6 +19,4 @@ add_library(templDummy STATIC vector.templ.c vector.templ.h)
 add_executable(c99 c99.c)
 target_link_libraries(c99 c99core)
 
-# Template tool executable
-add_executable(templ templ.c)
-target_link_libraries(templ c99core)
+# Template tool is now implemented in Python (templ.py)

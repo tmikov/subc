@@ -1,6 +1,6 @@
 # templ - Template Processing Tool
 
-The `templ` tool is a simple but powerful template processor for generating C source files from template files with string substitutions. It is designed specifically for the c99 compiler project to support code generation patterns while maintaining deterministic builds through content hashing.
+The `templ` tool is a simple but powerful template processor for generating C source files from template files with string substitutions. It is designed specifically for the c99 compiler project to support code generation patterns while maintaining deterministic builds through content hashing. The tool is implemented as a Python script (`templ.py`) for portability and ease of maintenance.
 
 ## Overview
 
@@ -9,19 +9,19 @@ The `templ` tool is a simple but powerful template processor for generating C so
 ## Usage
 
 ```bash
-templ [options] <input-file> <output-file>
+templ.py [options] <input-file> <output-file>
 ```
 
 ### Basic Generation
 ```bash
-templ template.h output.h
-templ -DTYPE=int -DNAME=IntVector template.h IntVector.h
+templ.py template.h output.h
+templ.py -DTYPE=int -DNAME=IntVector template.h IntVector.h
 ```
 
 ### Validation Mode
 ```bash
-templ --check template.h output.h
-templ --check -v -DTYPE=int template.h IntVector.h
+templ.py --check template.h output.h
+templ.py --check -v -DTYPE=int template.h IntVector.h
 ```
 
 ## Command Line Options
@@ -67,7 +67,7 @@ void VectorTempl_pushBack(VectorTempl *vector, ELEMENT_TYPE value);
 
 **Generated from template:**
 ```bash
-templ -DELEMENT_TYPE_DECL= -DVectorTempl=IntVector -DELEMENT_TYPE=int vector.templ.h IntVector.h
+templ.py -DELEMENT_TYPE_DECL= -DVectorTempl=IntVector -DELEMENT_TYPE=int vector.templ.h IntVector.h
 ```
 
 **IntVector.h:**
@@ -75,7 +75,7 @@ templ -DELEMENT_TYPE_DECL= -DVectorTempl=IntVector -DELEMENT_TYPE=int vector.tem
 /// Generated from vector.templ.h.
 /// hash: a1b2c3d4e5f6789012345678901234567890abcd
 /// -DELEMENT_TYPE_DECL=
-/// -DVectorTempl=IntVector  
+/// -DVectorTempl=IntVector
 /// -DELEMENT_TYPE=int
 
 #line 1 "vector.templ.h"
@@ -86,7 +86,7 @@ templ -DELEMENT_TYPE_DECL= -DVectorTempl=IntVector -DELEMENT_TYPE=int vector.tem
 
 typedef struct {
     int *data;
-    size_t size; 
+    size_t size;
     size_t capacity;
 } IntVector;
 
@@ -118,18 +118,18 @@ The MD5 hash is computed from:
 Use `--check` to verify that a generated file matches its template:
 
 ```bash
-templ --check -DTYPE=int template.h IntVector.h
+templ.py --check -DTYPE=int template.h IntVector.h
 ```
 
 **Validation process:**
 1. Read hash from existing output file
-2. Compute expected hash from template + substitutions  
+2. Compute expected hash from template + substitutions
 3. Compare hashes
 4. Exit with code 0 if match, 1 if mismatch
 
 **Verbose validation:**
 ```bash
-templ --check -v -DTYPE=int template.h IntVector.h
+templ.py --check -v -DTYPE=int template.h IntVector.h
 # Output: Hash check passed for IntVector.h (hash: a1b2c3...)
 ```
 
@@ -152,7 +152,7 @@ The c99 project includes CMake functions for automating template operations:
 ```cmake
 add_template_validation_dependency(my_target
     INPUT_FILE "src/vector.templ.h"
-    OUTPUT_FILE "src/IntVector.h" 
+    OUTPUT_FILE "src/IntVector.h"
     SUBSTITUTIONS "-DTYPE=int" "-DVectorTempl=IntVector"
     REGENERATION_TARGET gen-templates
 )
@@ -160,7 +160,7 @@ add_template_validation_dependency(my_target
 
 ### Build Targets
 - `validate-templates` - Validate all template files
-- `gen-templates` - Regenerate all template files  
+- `gen-templates` - Regenerate all template files
 - `regenerate-IntVector.h` - Regenerate specific file
 
 ### Testing Integration
@@ -193,40 +193,41 @@ ctest -R template_validation  # Just template validation
 ### Simple Type Template
 ```bash
 # Generate IntVector from template
-templ -DELEMENT_TYPE=int -DVectorTempl=IntVector \
-      vector.templ.h IntVector.h
+templ.py -DELEMENT_TYPE=int -DVectorTempl=IntVector \
+         vector.templ.h IntVector.h
 
-# Validate generated file  
-templ --check -DELEMENT_TYPE=int -DVectorTempl=IntVector \
-      vector.templ.h IntVector.h
+# Validate generated file
+templ.py --check -DELEMENT_TYPE=int -DVectorTempl=IntVector \
+         vector.templ.h IntVector.h
 ```
 
 ### Complex Type Template
 ```bash
 # Generate NodeVector for pointer types
-templ -DELEMENT_TYPE_DECL="typedef struct Node Node;" \
-      -DELEMENT_TYPE="Node *" -DVectorTempl=NodeVector \
-      vector.templ.h NodeVector.h
+templ.py -DELEMENT_TYPE_DECL="typedef struct Node Node;" \
+         -DELEMENT_TYPE="Node *" -DVectorTempl=NodeVector \
+         vector.templ.h NodeVector.h
 ```
 
 ### Header/Source Pair
 ```bash
 # Generate header
-templ -DTYPE=int -DContainer=IntVector \
-      container.templ.h IntVector.h
+templ.py -DTYPE=int -DContainer=IntVector \
+         container.templ.h IntVector.h
 
 # Generate source (with header substitution)
-templ -DTYPE=int -DContainer=IntVector \
-      -Dcontainer.templ.h=IntVector.h \
-      container.templ.c IntVector.c
+templ.py -DTYPE=int -DContainer=IntVector \
+         -Dcontainer.templ.h=IntVector.h \
+         container.templ.c IntVector.c
 ```
 
 ## Implementation Notes
 
+- **Language**: Implemented in Python for portability and ease of maintenance
 - **String replacement**: Simple find/replace, no regex or complex parsing
-- **Line preservation**: `#line` directives maintain debugger compatibility  
-- **Hash stability**: Deterministic hash calculation ensures reproducible builds
-- **Memory safety**: Uses xmalloc for fail-fast allocation
-- **Cross-platform**: Works on all platforms supporting C99
+- **Line preservation**: `#line` directives maintain debugger compatibility
+- **Hash stability**: Deterministic MD5 hash calculation ensures reproducible builds
+- **Cross-platform**: Works on all platforms with Python 3 support
+- **No external dependencies**: Uses only Python standard library modules
 
-The `templ` tool provides a lightweight alternative to complex template systems while maintaining the simplicity and predictability required for systems programming.
+The `templ.py` tool provides a lightweight alternative to complex template systems while maintaining the simplicity and predictability required for systems programming. The Python implementation offers better portability across different platforms compared to a compiled C version, while maintaining the same interface and functionality.
