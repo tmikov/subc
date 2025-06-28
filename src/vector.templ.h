@@ -25,18 +25,18 @@ typedef struct {
   size_t capacity;
 } VectorTempl;
 
-/// Create a new vector with initial capacity
-/// \return Pointer to new vector
-VectorTempl *VectorTempl_create(void);
+/// Initialize a vector with default initial capacity
+/// \param vector Pointer to vector to initialize (must not be NULL)
+void VectorTempl_init(VectorTempl *vector);
 
-/// Create a new vector with specified initial capacity
+/// Initialize a vector with specified initial capacity
+/// \param vector Pointer to vector to initialize (must not be NULL)
 /// \param initialCapacity Initial capacity to allocate
-/// \return Pointer to new vector
-VectorTempl *VectorTempl_createWithCapacity(size_t initialCapacity);
+void VectorTempl_initWithCapacity(VectorTempl *vector, size_t initialCapacity);
 
-/// Destroy a vector and free all memory
-/// \param vector Vector to destroy (can be NULL)
-void VectorTempl_destroy(VectorTempl *vector);
+/// Finalize a vector and free its allocated memory
+/// \param vector Vector to finalize (can be NULL)
+void VectorTempl_done(VectorTempl *vector);
 
 /// Access element at specified index
 /// \param vector Vector to access (must not be NULL)

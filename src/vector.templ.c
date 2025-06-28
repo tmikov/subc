@@ -30,27 +30,25 @@ static void ensureCapacity(VectorTempl *vector, size_t minCapacity) {
   vector->capacity = newCapacity;
 }
 
-VectorTempl *VectorTempl_create(void) {
-  return VectorTempl_createWithCapacity(INITIAL_CAPACITY);
+void VectorTempl_init(VectorTempl *vector) {
+  VectorTempl_initWithCapacity(vector, INITIAL_CAPACITY);
 }
 
-VectorTempl *VectorTempl_createWithCapacity(size_t initialCapacity) {
-  VectorTempl *vector = xmalloc(sizeof(VectorTempl));
+void VectorTempl_initWithCapacity(VectorTempl *vector, size_t initialCapacity) {
+  assert(vector != NULL && "vector cannot be NULL");
 
   vector->size = 0;
   vector->capacity = initialCapacity > 0 ? initialCapacity : INITIAL_CAPACITY;
   vector->data = xmalloc(vector->capacity * sizeof(ELEMENT_TYPE));
-
-  return vector;
 }
 
-void VectorTempl_destroy(VectorTempl *vector) {
-  if (vector == NULL) {
-    return;
+void VectorTempl_done(VectorTempl *vector) {
+  if (vector != NULL && vector->data != NULL) {
+    free(vector->data);
+    vector->data = NULL;
+    vector->capacity = 0;
+    vector->size = 0;
   }
-
-  free(vector->data);
-  free(vector);
 }
 
 void VectorTempl_pushBackSlow(VectorTempl *vector, ELEMENT_TYPE value) {

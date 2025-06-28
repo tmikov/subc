@@ -9,11 +9,12 @@
 ///   #include "TypedPtrVector.h"
 ///   DECLARE_TYPED_PTR_VECTOR(MyStruct, MyStructVector)
 ///
-///   VoidVector *vec = VoidVector_create();
+///   VoidVector vec;
+///   VoidVector_init(&vec);
 ///   MyStruct *item = malloc(sizeof(MyStruct));
-///   MyStructVector_pushBack(vec, item);           // Type-safe: MyStruct* → void*
-///   MyStruct **ref = MyStructVector_at(vec, 0);   // Type-safe: void** → MyStruct**
-///   MyStruct *retrieved = *ref;                   // Clean dereferencing
+///   MyStructVector_pushBack(&vec, item);           // Type-safe: MyStruct* → void*
+///   MyStruct **ref = MyStructVector_at(&vec, 0);   // Type-safe: void** → MyStruct**
+///   MyStruct *retrieved = *ref;                    // Clean dereferencing
 
 #ifndef TYPED_PTR_VECTOR_H
 #define TYPED_PTR_VECTOR_H
@@ -42,12 +43,13 @@
 /// Example:
 ///   DECLARE_TYPED_PTR_VECTOR(ParseNode, ParseNodeVector)
 ///
-///   VoidVector *nodes = VoidVector_create();
+///   VoidVector nodes;
+///   VoidVector_init(&nodes);
 ///   ParseNode *node = malloc(sizeof(ParseNode));
 ///
-///   ParseNodeVector_pushBack(nodes, node);        // Type-safe input
-///   ParseNode **nodeRef = ParseNodeVector_at(nodes, 0);  // Type-safe output
-///   ParseNode *retrieved = *nodeRef;              // No casting needed
+///   ParseNodeVector_pushBack(&nodes, node);        // Type-safe input
+///   ParseNode **nodeRef = ParseNodeVector_at(&nodes, 0);  // Type-safe output
+///   ParseNode *retrieved = *nodeRef;               // No casting needed
 #define DECLARE_TYPED_PTR_VECTOR(T, TypeName)                                              \
                                                                                            \
   /** Access element at specified index (type-safe version of VoidVector_at) */            \

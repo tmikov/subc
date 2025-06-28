@@ -1,5 +1,5 @@
 /// Generated from vector.templ.c.
-/// hash: 6fd4c8a7606d2c8bdfd378d070f56a0b
+/// hash: 844392cb392b401ccd0511915dd11759
 /// -DELEMENT_TYPE_DECL=
 /// -DVectorTempl=VoidVector
 /// -DELEMENT_TYPE=void *
@@ -38,27 +38,25 @@ static void ensureCapacity(VoidVector *vector, size_t minCapacity) {
   vector->capacity = newCapacity;
 }
 
-VoidVector *VoidVector_create(void) {
-  return VoidVector_createWithCapacity(INITIAL_CAPACITY);
+void VoidVector_init(VoidVector *vector) {
+  VoidVector_initWithCapacity(vector, INITIAL_CAPACITY);
 }
 
-VoidVector *VoidVector_createWithCapacity(size_t initialCapacity) {
-  VoidVector *vector = xmalloc(sizeof(VoidVector));
+void VoidVector_initWithCapacity(VoidVector *vector, size_t initialCapacity) {
+  assert(vector != NULL && "vector cannot be NULL");
 
   vector->size = 0;
   vector->capacity = initialCapacity > 0 ? initialCapacity : INITIAL_CAPACITY;
   vector->data = xmalloc(vector->capacity * sizeof(void *));
-
-  return vector;
 }
 
-void VoidVector_destroy(VoidVector *vector) {
-  if (vector == NULL) {
-    return;
+void VoidVector_done(VoidVector *vector) {
+  if (vector != NULL && vector->data != NULL) {
+    free(vector->data);
+    vector->data = NULL;
+    vector->capacity = 0;
+    vector->size = 0;
   }
-
-  free(vector->data);
-  free(vector);
 }
 
 void VoidVector_pushBackSlow(VoidVector *vector, void *value) {

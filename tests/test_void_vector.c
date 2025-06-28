@@ -4,64 +4,66 @@
 
 /// Test vector creation and basic properties
 static void testVectorCreation(void) {
-  VoidVector *vector = VoidVector_create();
+  VoidVector vector;
+  VoidVector_init(&vector);
 
-  TEST_ASSERT(vector != NULL, "Vector creation should succeed");
-  TEST_ASSERT(vector->size == 0, "New vector should be empty");
-  TEST_ASSERT(vector->capacity >= 8, "New vector should have default capacity");
-  TEST_ASSERT(vector->size == 0, "New vector should report as empty");
+  TEST_ASSERT(vector.size == 0, "New vector should be empty");
+  TEST_ASSERT(vector.capacity >= 8, "New vector should have default capacity");
+  TEST_ASSERT(vector.size == 0, "New vector should report as empty");
 
-  VoidVector_destroy(vector);
+  VoidVector_done(&vector);
 
   // Test creation with specific capacity
-  VoidVector *vector2 = VoidVector_createWithCapacity(16);
-  TEST_ASSERT(vector2 != NULL, "Vector creation with capacity should succeed");
-  TEST_ASSERT(vector2->capacity == 16, "Vector should have requested capacity");
-  TEST_ASSERT(vector2->size == 0, "New vector should be empty");
+  VoidVector vector2;
+  VoidVector_initWithCapacity(&vector2, 16);
+  TEST_ASSERT(vector2.capacity == 16, "Vector should have requested capacity");
+  TEST_ASSERT(vector2.size == 0, "New vector should be empty");
 
-  VoidVector_destroy(vector2);
+  VoidVector_done(&vector2);
   TEST_PASS();
 }
 
 /// Test push_back and basic access
 static void testPushBackAndAccess(void) {
-  VoidVector *vector = VoidVector_create();
+  VoidVector vector;
+  VoidVector_init(&vector);
 
   void *value1 = (void *)0x1234;
   void *value2 = (void *)0x5678;
   void *value3 = (void *)0x9ABC;
 
   // Test push_back
-  VoidVector_pushBack(vector, value1);
-  TEST_ASSERT(vector->size == 1, "Size should be 1 after push");
-  TEST_ASSERT(vector->size > 0, "Vector should not be empty");
+  VoidVector_pushBack(&vector, value1);
+  TEST_ASSERT(vector.size == 1, "Size should be 1 after push");
+  TEST_ASSERT(vector.size > 0, "Vector should not be empty");
 
-  VoidVector_pushBack(vector, value2);
-  TEST_ASSERT(vector->size == 2, "Size should be 2 after second push");
+  VoidVector_pushBack(&vector, value2);
+  TEST_ASSERT(vector.size == 2, "Size should be 2 after second push");
 
-  VoidVector_pushBack(vector, value3);
-  TEST_ASSERT(vector->size == 3, "Size should be 3 after third push");
+  VoidVector_pushBack(&vector, value3);
+  TEST_ASSERT(vector.size == 3, "Size should be 3 after third push");
 
   // Test access
   void *retrieved;
-  retrieved = *VoidVector_at(vector, 0);
+  retrieved = *VoidVector_at(&vector, 0);
   TEST_ASSERT_PTR_EQ(retrieved, value1, "First element should match");
 
-  retrieved = *VoidVector_at(vector, 1);
+  retrieved = *VoidVector_at(&vector, 1);
   TEST_ASSERT_PTR_EQ(retrieved, value2, "Second element should match");
 
-  retrieved = *VoidVector_at(vector, 2);
+  retrieved = *VoidVector_at(&vector, 2);
   TEST_ASSERT_PTR_EQ(retrieved, value3, "Third element should match");
 
   // Note: Out of bounds access now causes assertion failure rather than returning false
 
-  VoidVector_destroy(vector);
+  VoidVector_done(&vector);
   TEST_PASS();
 }
 
 /// Test front, back, and data access
 static void testFrontBackData(void) {
-  VoidVector *vector = VoidVector_create();
+  VoidVector vector;
+  VoidVector_init(&vector);
 
   void *value1 = (void *)0x1111;
   void *value2 = (void *)0x2222;
@@ -70,157 +72,162 @@ static void testFrontBackData(void) {
   // Note: Empty vector front/back access now causes assertion failure rather than returning false
 
   // Add elements
-  VoidVector_pushBack(vector, value1);
-  VoidVector_pushBack(vector, value2);
-  VoidVector_pushBack(vector, value3);
+  VoidVector_pushBack(&vector, value1);
+  VoidVector_pushBack(&vector, value2);
+  VoidVector_pushBack(&vector, value3);
 
   // Test front and back
-  void *retrieved = *VoidVector_front(vector);
+  void *retrieved = *VoidVector_front(&vector);
   TEST_ASSERT_PTR_EQ(retrieved, value1, "Front should be first element");
 
-  retrieved = *VoidVector_back(vector);
+  retrieved = *VoidVector_back(&vector);
   TEST_ASSERT_PTR_EQ(retrieved, value3, "Back should be last element");
 
   // Test data access
-  void **data = vector->data;
+  void **data = vector.data;
   TEST_ASSERT(data != NULL, "Data should not be NULL");
   TEST_ASSERT_PTR_EQ(data[0], value1, "Data[0] should match first element");
   TEST_ASSERT_PTR_EQ(data[1], value2, "Data[1] should match second element");
   TEST_ASSERT_PTR_EQ(data[2], value3, "Data[2] should match third element");
 
-  VoidVector_destroy(vector);
+  VoidVector_done(&vector);
   TEST_PASS();
 }
 
 /// Test pop_back functionality
 static void testPopBack(void) {
-  VoidVector *vector = VoidVector_create();
+  VoidVector vector;
+  VoidVector_init(&vector);
 
   void *value1 = (void *)0xAAAA;
   void *value2 = (void *)0xBBBB;
 
   // Test pop on empty vector
   void **retrieved;
-  TEST_ASSERT((retrieved = VoidVector_popBack(vector)) == NULL, "Pop should fail on empty vector");
+  TEST_ASSERT((retrieved = VoidVector_popBack(&vector)) == NULL, "Pop should fail on empty vector");
 
   // Add elements and test pop
-  VoidVector_pushBack(vector, value1);
-  VoidVector_pushBack(vector, value2);
-  TEST_ASSERT(vector->size == 2, "Size should be 2");
+  VoidVector_pushBack(&vector, value1);
+  VoidVector_pushBack(&vector, value2);
+  TEST_ASSERT(vector.size == 2, "Size should be 2");
 
-  TEST_ASSERT((retrieved = VoidVector_popBack(vector)) != NULL, "Pop should succeed");
+  TEST_ASSERT((retrieved = VoidVector_popBack(&vector)) != NULL, "Pop should succeed");
   TEST_ASSERT_PTR_EQ(*retrieved, value2, "Popped value should be last element");
-  TEST_ASSERT(vector->size == 1, "Size should be 1 after pop");
+  TEST_ASSERT(vector.size == 1, "Size should be 1 after pop");
 
-  TEST_ASSERT((retrieved = VoidVector_popBack(vector)) != NULL, "Second pop should succeed");
+  TEST_ASSERT((retrieved = VoidVector_popBack(&vector)) != NULL, "Second pop should succeed");
   TEST_ASSERT_PTR_EQ(*retrieved, value1, "Popped value should be first element");
-  TEST_ASSERT(vector->size == 0, "Size should be 0 after second pop");
-  TEST_ASSERT(vector->size == 0, "Vector should be empty");
+  TEST_ASSERT(vector.size == 0, "Size should be 0 after second pop");
+  TEST_ASSERT(vector.size == 0, "Vector should be empty");
 
   // Test pop without retrieving value
-  VoidVector_pushBack(vector, value1);
-  TEST_ASSERT(VoidVector_popBack(vector) != NULL, "Pop without retrieve should succeed");
-  TEST_ASSERT(vector->size == 0, "Vector should be empty");
+  VoidVector_pushBack(&vector, value1);
+  TEST_ASSERT(VoidVector_popBack(&vector) != NULL, "Pop without retrieve should succeed");
+  TEST_ASSERT(vector.size == 0, "Vector should be empty");
 
-  VoidVector_destroy(vector);
+  VoidVector_done(&vector);
   TEST_PASS();
 }
 
 /// Test capacity management: reserve and resize
 static void testCapacityManagement(void) {
-  VoidVector *vector = VoidVector_create();
+  VoidVector vector;
+  VoidVector_init(&vector);
 
-  size_t initialCapacity = vector->capacity;
+  size_t initialCapacity = vector.capacity;
 
   // Test reserve
-  VoidVector_reserve(vector, initialCapacity * 2);
-  TEST_ASSERT(vector->capacity >= initialCapacity * 2, "Capacity should be increased");
-  TEST_ASSERT(vector->size == 0, "Size should remain 0");
+  VoidVector_reserve(&vector, initialCapacity * 2);
+  TEST_ASSERT(vector.capacity >= initialCapacity * 2, "Capacity should be increased");
+  TEST_ASSERT(vector.size == 0, "Size should remain 0");
 
   // Test resize to grow
   void *fillValue = (void *)0xFEED;
-  VoidVector_resize(vector, 5, fillValue);
-  TEST_ASSERT(vector->size == 5, "Size should be 5");
+  VoidVector_resize(&vector, 5, fillValue);
+  TEST_ASSERT(vector.size == 5, "Size should be 5");
 
   // Check that new elements are filled with fillValue
   for (size_t i = 0; i < 5; i++) {
-    void *retrieved = *VoidVector_at(vector, i);
+    void *retrieved = *VoidVector_at(&vector, i);
     TEST_ASSERT_PTR_EQ(retrieved, fillValue, "Element should be fill value");
   }
 
   // Test resize to shrink
-  VoidVector_resize(vector, 2, NULL);
-  TEST_ASSERT(vector->size == 2, "Size should be 2");
+  VoidVector_resize(&vector, 2, NULL);
+  TEST_ASSERT(vector.size == 2, "Size should be 2");
 
-  VoidVector_destroy(vector);
+  VoidVector_done(&vector);
   TEST_PASS();
 }
 
 /// Test clear functionality
 static void testClear(void) {
-  VoidVector *vector = VoidVector_create();
+  VoidVector vector;
+  VoidVector_init(&vector);
 
   // Add some elements
-  VoidVector_pushBack(vector, (void *)0x1);
-  VoidVector_pushBack(vector, (void *)0x2);
-  VoidVector_pushBack(vector, (void *)0x3);
+  VoidVector_pushBack(&vector, (void *)0x1);
+  VoidVector_pushBack(&vector, (void *)0x2);
+  VoidVector_pushBack(&vector, (void *)0x3);
 
-  size_t capacityBeforeClear = vector->capacity;
+  size_t capacityBeforeClear = vector.capacity;
 
-  VoidVector_clear(vector);
+  VoidVector_clear(&vector);
 
-  TEST_ASSERT(vector->size == 0, "Size should be 0 after clear");
-  TEST_ASSERT(vector->size == 0, "Vector should be empty after clear");
-  TEST_ASSERT(vector->capacity == capacityBeforeClear, "Capacity should be preserved");
+  TEST_ASSERT(vector.size == 0, "Size should be 0 after clear");
+  TEST_ASSERT(vector.size == 0, "Vector should be empty after clear");
+  TEST_ASSERT(vector.capacity == capacityBeforeClear, "Capacity should be preserved");
 
   // Should be able to add elements after clear
-  VoidVector_pushBack(vector, (void *)0x999);
-  TEST_ASSERT(vector->size == 1, "Size should be 1");
+  VoidVector_pushBack(&vector, (void *)0x999);
+  TEST_ASSERT(vector.size == 1, "Size should be 1");
 
-  VoidVector_destroy(vector);
+  VoidVector_done(&vector);
   TEST_PASS();
 }
 
 /// Test insert functionality
 static void testInsert(void) {
-  VoidVector *vector = VoidVector_create();
+  VoidVector vector;
+  VoidVector_init(&vector);
 
   void *value1 = (void *)0x1111;
   void *value2 = (void *)0x2222;
   void *value3 = (void *)0x3333;
 
   // Test insert at beginning of empty vector
-  VoidVector_insert(vector, 0, value1);
-  TEST_ASSERT(vector->size == 1, "Size should be 1");
+  VoidVector_insert(&vector, 0, value1);
+  TEST_ASSERT(vector.size == 1, "Size should be 1");
 
-  void *retrieved = *VoidVector_at(vector, 0);
+  void *retrieved = *VoidVector_at(&vector, 0);
   TEST_ASSERT_PTR_EQ(retrieved, value1, "Element should match");
 
   // Test insert at end
-  VoidVector_insert(vector, 1, value2);
-  TEST_ASSERT(vector->size == 2, "Size should be 2");
+  VoidVector_insert(&vector, 1, value2);
+  TEST_ASSERT(vector.size == 2, "Size should be 2");
 
   // Test insert in middle
-  VoidVector_insert(vector, 1, value3);
-  TEST_ASSERT(vector->size == 3, "Size should be 3");
+  VoidVector_insert(&vector, 1, value3);
+  TEST_ASSERT(vector.size == 3, "Size should be 3");
 
   // Check order: value1, value3, value2
-  retrieved = *VoidVector_at(vector, 0);
+  retrieved = *VoidVector_at(&vector, 0);
   TEST_ASSERT_PTR_EQ(retrieved, value1, "Element 0 should be value1");
-  retrieved = *VoidVector_at(vector, 1);
+  retrieved = *VoidVector_at(&vector, 1);
   TEST_ASSERT_PTR_EQ(retrieved, value3, "Element 1 should be value3");
-  retrieved = *VoidVector_at(vector, 2);
+  retrieved = *VoidVector_at(&vector, 2);
   TEST_ASSERT_PTR_EQ(retrieved, value2, "Element 2 should be value2");
 
   // Note: Invalid insert indices now cause assertion failures rather than returning false
 
-  VoidVector_destroy(vector);
+  VoidVector_done(&vector);
   TEST_PASS();
 }
 
 /// Test erase functionality
 static void testErase(void) {
-  VoidVector *vector = VoidVector_create();
+  VoidVector vector;
+  VoidVector_init(&vector);
 
   void *value1 = (void *)0xAAAA;
   void *value2 = (void *)0xBBBB;
@@ -228,73 +235,75 @@ static void testErase(void) {
   void *value4 = (void *)0xDDDD;
 
   // Add elements
-  VoidVector_pushBack(vector, value1);
-  VoidVector_pushBack(vector, value2);
-  VoidVector_pushBack(vector, value3);
-  VoidVector_pushBack(vector, value4);
+  VoidVector_pushBack(&vector, value1);
+  VoidVector_pushBack(&vector, value2);
+  VoidVector_pushBack(&vector, value3);
+  VoidVector_pushBack(&vector, value4);
 
   // Test erase from middle
   void *erased;
-  TEST_ASSERT(VoidVector_erase(vector, 1, &erased), "Erase should succeed");
+  TEST_ASSERT(VoidVector_erase(&vector, 1, &erased), "Erase should succeed");
   TEST_ASSERT_PTR_EQ(erased, value2, "Erased value should match");
-  TEST_ASSERT(vector->size == 3, "Size should be 3");
+  TEST_ASSERT(vector.size == 3, "Size should be 3");
 
   // Check remaining elements: value1, value3, value4
-  void *retrieved = *VoidVector_at(vector, 0);
+  void *retrieved = *VoidVector_at(&vector, 0);
   TEST_ASSERT_PTR_EQ(retrieved, value1, "Element 0 should be value1");
-  retrieved = *VoidVector_at(vector, 1);
+  retrieved = *VoidVector_at(&vector, 1);
   TEST_ASSERT_PTR_EQ(retrieved, value3, "Element 1 should be value3");
-  retrieved = *VoidVector_at(vector, 2);
+  retrieved = *VoidVector_at(&vector, 2);
   TEST_ASSERT_PTR_EQ(retrieved, value4, "Element 2 should be value4");
 
   // Test erase without retrieving value
-  TEST_ASSERT(VoidVector_erase(vector, 0, NULL), "Erase without retrieve should succeed");
-  TEST_ASSERT(vector->size == 2, "Size should be 2");
+  TEST_ASSERT(VoidVector_erase(&vector, 0, NULL), "Erase without retrieve should succeed");
+  TEST_ASSERT(vector.size == 2, "Size should be 2");
 
   // Test invalid erase
-  TEST_ASSERT(!VoidVector_erase(vector, 5, &erased), "Erase at invalid index should fail");
+  TEST_ASSERT(!VoidVector_erase(&vector, 5, &erased), "Erase at invalid index should fail");
 
-  VoidVector_destroy(vector);
+  VoidVector_done(&vector);
   TEST_PASS();
 }
 
 /// Test erase range functionality
 static void testEraseRange(void) {
-  VoidVector *vector = VoidVector_create();
+  VoidVector vector;
+  VoidVector_init(&vector);
 
   // Add elements 0-9
   for (int i = 0; i < 10; i++) {
-    VoidVector_pushBack(vector, (void *)(uintptr_t)i);
+    VoidVector_pushBack(&vector, (void *)(uintptr_t)i);
   }
 
   // Test erase range [2, 5) - should remove elements 2, 3, 4
-  TEST_ASSERT(VoidVector_eraseRange(vector, 2, 5), "Erase range should succeed");
-  TEST_ASSERT(vector->size == 7, "Size should be 7");
+  TEST_ASSERT(VoidVector_eraseRange(&vector, 2, 5), "Erase range should succeed");
+  TEST_ASSERT(vector.size == 7, "Size should be 7");
 
   // Check remaining elements: 0, 1, 5, 6, 7, 8, 9
   int expectedValues[] = {0, 1, 5, 6, 7, 8, 9};
   for (size_t i = 0; i < 7; i++) {
-    void *retrieved = *VoidVector_at(vector, i);
+    void *retrieved = *VoidVector_at(&vector, i);
     TEST_ASSERT_PTR_EQ(
         retrieved, (void *)(uintptr_t)expectedValues[i], "Element should match expected");
   }
 
   // Test empty range
-  size_t sizeBefore = vector->size;
-  TEST_ASSERT(VoidVector_eraseRange(vector, 3, 3), "Empty range should succeed");
-  TEST_ASSERT(vector->size == sizeBefore, "Size should be unchanged");
+  size_t sizeBefore = vector.size;
+  TEST_ASSERT(VoidVector_eraseRange(&vector, 3, 3), "Empty range should succeed");
+  TEST_ASSERT(vector.size == sizeBefore, "Size should be unchanged");
 
   // Test invalid ranges
-  TEST_ASSERT(!VoidVector_eraseRange(vector, 5, 3), "Invalid range should fail");
-  TEST_ASSERT(!VoidVector_eraseRange(vector, 0, 10), "Range beyond size should fail");
+  TEST_ASSERT(!VoidVector_eraseRange(&vector, 5, 3), "Invalid range should fail");
+  TEST_ASSERT(!VoidVector_eraseRange(&vector, 0, 10), "Range beyond size should fail");
 
-  VoidVector_destroy(vector);
+  VoidVector_done(&vector);
   TEST_PASS();
 }
 
 /// Test NULL parameter handling
 static void testNullParameters(void) {
-  VoidVector *vector = VoidVector_create();
+  VoidVector vector;
+  VoidVector_init(&vector);
   void *dummy = (void *)0x1234;
   void *retrieved;
 
@@ -307,37 +316,38 @@ static void testNullParameters(void) {
   TEST_ASSERT(!VoidVector_eraseRange(NULL, 0, 1), "Erase range on NULL vector should fail");
 
   // Test operations that do work
-  VoidVector_pushBack(vector, dummy);
+  VoidVector_pushBack(&vector, dummy);
 
-  // Test destroy with NULL (should not crash)
-  VoidVector_destroy(NULL);
+  // Test done with NULL (should not crash)
+  VoidVector_done(NULL);
 
-  VoidVector_destroy(vector);
+  VoidVector_done(&vector);
   TEST_PASS();
 }
 
 /// Test vector growth beyond initial capacity
 static void testGrowth(void) {
-  VoidVector *vector = VoidVector_createWithCapacity(2);
+  VoidVector vector;
+  VoidVector_initWithCapacity(&vector, 2);
 
-  size_t initialCapacity = vector->capacity;
+  size_t initialCapacity = vector.capacity;
   TEST_ASSERT(initialCapacity == 2, "Initial capacity should be 2");
 
   // Add elements to trigger growth
   for (int i = 0; i < 10; i++) {
-    VoidVector_pushBack(vector, (void *)(uintptr_t)i);
+    VoidVector_pushBack(&vector, (void *)(uintptr_t)i);
   }
 
-  TEST_ASSERT(vector->size == 10, "Size should be 10");
-  TEST_ASSERT(vector->capacity > initialCapacity, "Capacity should have grown");
+  TEST_ASSERT(vector.size == 10, "Size should be 10");
+  TEST_ASSERT(vector.capacity > initialCapacity, "Capacity should have grown");
 
   // Verify all elements are preserved
   for (int i = 0; i < 10; i++) {
-    void *retrieved = *VoidVector_at(vector, i);
+    void *retrieved = *VoidVector_at(&vector, i);
     TEST_ASSERT_PTR_EQ(retrieved, (void *)(uintptr_t)i, "Element should match");
   }
 
-  VoidVector_destroy(vector);
+  VoidVector_done(&vector);
   TEST_PASS();
 }
 

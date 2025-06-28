@@ -1,5 +1,5 @@
 /// Generated from vector.templ.h.
-/// hash: b757726a13d155ca74e256bfa9acbaf6
+/// hash: caacbe0fcce3e6b147abe757aaed7f5f
 /// -DELEMENT_TYPE_DECL=
 /// -DVectorTempl=VoidVector
 /// -DELEMENT_TYPE=void *
@@ -27,18 +27,18 @@ typedef struct {
   size_t capacity;
 } VoidVector;
 
-/// Create a new vector with initial capacity
-/// \return Pointer to new vector
-VoidVector *VoidVector_create(void);
+/// Initialize a vector with default initial capacity
+/// \param vector Pointer to vector to initialize (must not be NULL)
+void VoidVector_init(VoidVector *vector);
 
-/// Create a new vector with specified initial capacity
+/// Initialize a vector with specified initial capacity
+/// \param vector Pointer to vector to initialize (must not be NULL)
 /// \param initialCapacity Initial capacity to allocate
-/// \return Pointer to new vector
-VoidVector *VoidVector_createWithCapacity(size_t initialCapacity);
+void VoidVector_initWithCapacity(VoidVector *vector, size_t initialCapacity);
 
-/// Destroy a vector and free all memory
-/// \param vector Vector to destroy (can be NULL)
-void VoidVector_destroy(VoidVector *vector);
+/// Finalize a vector and free its allocated memory
+/// \param vector Vector to finalize (can be NULL)
+void VoidVector_done(VoidVector *vector);
 
 /// Access element at specified index
 /// \param vector Vector to access (must not be NULL)
