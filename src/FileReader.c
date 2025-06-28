@@ -103,7 +103,7 @@ static BufferZ *FileReader_readMmapFd(int fd, size_t fileSize, uint32_t id) {
 
   // Create BufferZ with memory-mapped data
   // The zero byte after fileSize is guaranteed to exist due to page alignment
-  BufferZ *result = bufferZ_create(
+  BufferZ *result = BufferZ_create(
       (const char *)mappedAddr,
       (const char *)mappedAddr + fileSize,
       id,
@@ -159,7 +159,7 @@ static BufferZ *FileReader_readSeekableFd(int fd, size_t fileSize, uint32_t id) 
 
   // Create BufferZ taking ownership of the buffer
   BufferZ *result =
-      bufferZ_create(buffer, buffer + totalRead, id, FileReader_standardDestructor, buffer);
+      BufferZ_create(buffer, buffer + totalRead, id, FileReader_standardDestructor, buffer);
 
   if (!result) {
     // Failed to create BufferZ, clean up
@@ -227,7 +227,7 @@ BufferZ *FileReader_readFd(int fd, uint32_t id) {
   // Create BufferZ taking ownership of the buffer
   // Note: end should point to the null terminator, which is at gb.used - 1
   BufferZ *result =
-      bufferZ_create(gb.data, gb.data + gb.used - 1, id, FileReader_standardDestructor, gb.data);
+      BufferZ_create(gb.data, gb.data + gb.used - 1, id, FileReader_standardDestructor, gb.data);
 
   if (!result) {
     // Failed to create BufferZ, clean up

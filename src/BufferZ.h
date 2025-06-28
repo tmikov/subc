@@ -41,7 +41,7 @@ typedef void (*BufferZDestructor)(const BufferZ *buffer, void *context);
 /// \param customDestroy Function to call when destroying the buffer (may be NULL)
 /// \param context User context passed to the destructor
 /// \return New BufferZ instance, or NULL if allocation fails
-BufferZ *bufferZ_create(
+BufferZ *BufferZ_create(
     const char *start,
     const char *end,
     uint32_t id,
@@ -52,7 +52,7 @@ BufferZ *bufferZ_create(
 ///
 /// \param buffer The BufferZ instance
 /// \return Pointer to the beginning of the buffer data
-const char *bufferZ_getStart(const BufferZ *buffer);
+const char *BufferZ_getStart(const BufferZ *buffer);
 
 /// Gets the end pointer of the buffer.
 ///
@@ -60,13 +60,13 @@ const char *bufferZ_getStart(const BufferZ *buffer);
 ///
 /// \param buffer The BufferZ instance
 /// \return Pointer to the zero terminator
-const char *bufferZ_getEnd(const BufferZ *buffer);
+const char *BufferZ_getEnd(const BufferZ *buffer);
 
 /// Gets the unique identifier of the buffer.
 ///
 /// \param buffer The BufferZ instance
 /// \return The unique identifier assigned to this buffer
-uint32_t bufferZ_getId(const BufferZ *buffer);
+uint32_t BufferZ_getId(const BufferZ *buffer);
 
 /// Destroys a BufferZ instance.
 ///
@@ -74,6 +74,6 @@ uint32_t bufferZ_getId(const BufferZ *buffer);
 /// structure itself. After this call, the buffer pointer is invalid.
 ///
 /// \param buffer The BufferZ instance to destroy (may be NULL)
-void bufferZ_destroy(BufferZ *buffer);
+void BufferZ_destroy(BufferZ *buffer);
 
 #endif // BUFFERZ_H

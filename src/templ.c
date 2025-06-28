@@ -4,7 +4,10 @@
 #include "VoidVector.h"
 #include "xmalloc.h"
 
+#include "md5-c/md5.h"
+
 #include <assert.h>
+#include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -305,17 +308,68 @@ static bool processDirective(const char *line, size_t lineLen, TemplateContext *
   return false;
 }
 
+/// Compute MD5 hash of input file contents and all substitutions
+/// \param inputBuffer Input file contents
+/// \param ctx Template context with substitutions
+/// \param hashString Output buffer for hex string (must be at least 33 bytes)
+static void computeTemplateHash(BufferZ *inputBuffer, TemplateContext *ctx, char *hashString) {
+  assert(inputBuffer != NULL && "inputBuffer cannot be NULL");
+  assert(ctx != NULL && "ctx cannot be NULL");
+  assert(hashString != NULL && "hashString cannot be NULL");
+
+  MD5Context md5Ctx;
+  md5Init(&md5Ctx);
+
+  // Hash the input file contents
+  const char *start = BufferZ_getStart(inputBuffer);
+  const char *end = BufferZ_getEnd(inputBuffer);
+  size_t inputSize = end - start;
+  md5Update(&md5Ctx, (const uint8_t *)start, inputSize);
+
+  // Hash all substitutions in sorted order for deterministic results
+  for (size_t i = 0; i < ctx->substitutions->size; i++) {
+    Substitution *sub = *VoidVector_at(ctx->substitutions, i);
+
+    // Hash the name
+    md5Update(&md5Ctx, (const uint8_t *)sub->name, strlen(sub->name));
+
+    // Hash a separator
+    md5Update(&md5Ctx, (const uint8_t *)"=", 1);
+
+    // Hash the value
+    md5Update(&md5Ctx, (const uint8_t *)sub->value, strlen(sub->value));
+
+    // Hash a separator between substitutions
+    md5Update(&md5Ctx, (const uint8_t *)"\n", 1);
+  }
+
+  md5Finalize(&md5Ctx);
+
+  // Convert to hex string
+  for (int i = 0; i < 16; i++) {
+    sprintf(hashString + (i * 2), "%02x", md5Ctx.digest[i]);
+  }
+  hashString[32] = '\0';
+}
+
 /// Write the template header with metadata
 /// \param output Output file
 /// \param ctx Template context
 /// \param inputFile Input file name
-static void writeHeader(FILE *output, TemplateContext *ctx, const char *inputFile) {
+/// \param inputBuffer Input file contents for hash computation
+static void
+writeHeader(FILE *output, TemplateContext *ctx, const char *inputFile, BufferZ *inputBuffer) {
   assert(output != NULL && "output cannot be NULL");
   assert(ctx != NULL && "ctx cannot be NULL");
   assert(inputFile != NULL && "inputFile cannot be NULL");
+  assert(inputBuffer != NULL && "inputBuffer cannot be NULL");
+
+  // Compute the hash
+  char hashString[33];
+  computeTemplateHash(inputBuffer, ctx, hashString);
 
   fprintf(output, "/// Generated from %s.\n", inputFile);
-  fprintf(output, "/// hash: 0000000000000000000\n");
+  fprintf(output, "/// hash: %s\n", hashString);
 
   // Write all substitutions
   for (size_t i = 0; i < ctx->substitutions->size; i++) {
@@ -344,19 +398,19 @@ static bool processTemplate(TemplateContext *ctx) {
   FILE *output = fopen(ctx->outputFile, "w");
   if (output == NULL) {
     fprintf(stderr, "Error: Failed to open output file: %s\n", ctx->outputFile);
-    bufferZ_destroy(inputBuffer);
+    BufferZ_destroy(inputBuffer);
     return false;
   }
 
   // Write header
-  writeHeader(output, ctx, ctx->inputFile);
+  writeHeader(output, ctx, ctx->inputFile, inputBuffer);
 
   // Process line by line
   GrowableBuffer outputBuffer;
   GrowableBuffer_init(&outputBuffer, 256);
 
-  const char *start = bufferZ_getStart(inputBuffer);
-  const char *end = bufferZ_getEnd(inputBuffer);
+  const char *start = BufferZ_getStart(inputBuffer);
+  const char *end = BufferZ_getEnd(inputBuffer);
   const char *lineStart = start;
 
   while (lineStart < end) {
@@ -398,7 +452,7 @@ static bool processTemplate(TemplateContext *ctx) {
   // Cleanup
   GrowableBuffer_free(&outputBuffer);
   fclose(output);
-  bufferZ_destroy(inputBuffer);
+  BufferZ_destroy(inputBuffer);
 
   return true;
 }

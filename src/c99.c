@@ -20,11 +20,11 @@ int main(int argc, char *argv[]) {
     return 1;
   }
 
-  size_t length = bufferZ_getEnd(source) - bufferZ_getStart(source);
+  size_t length = BufferZ_getEnd(source) - BufferZ_getStart(source);
   printf("Read %zu bytes from '%s'\n", length, argv[1]);
 
   // For now, just print the first line
-  const char *start = bufferZ_getStart(source);
+  const char *start = BufferZ_getStart(source);
   const char *firstNewline = strchr(start, '\n');
   if (firstNewline) {
     printf("First line: %.*s\n", (int)(firstNewline - start), start);
@@ -33,7 +33,7 @@ int main(int argc, char *argv[]) {
   }
 
   // Clean up
-  bufferZ_destroy(source);
+  BufferZ_destroy(source);
 
   return 0;
 }

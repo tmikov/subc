@@ -45,14 +45,14 @@ static void testReadFd(void) {
   TEST_ASSERT_PTR_NE(buffer, NULL, "FileReader_readFd should succeed");
 
   // Verify content
-  const char *data = bufferZ_getStart(buffer);
-  size_t len = bufferZ_getEnd(buffer) - bufferZ_getStart(buffer);
+  const char *data = BufferZ_getStart(buffer);
+  size_t len = BufferZ_getEnd(buffer) - BufferZ_getStart(buffer);
   TEST_ASSERT_INT_EQ(len, strlen(content), "buffer length should match");
   TEST_ASSERT(strcmp(data, content) == 0, "buffer content should match");
-  TEST_ASSERT_INT_EQ(bufferZ_getId(buffer), 123, "buffer ID should match");
+  TEST_ASSERT_INT_EQ(BufferZ_getId(buffer), 123, "buffer ID should match");
 
   // Clean up
-  bufferZ_destroy(buffer);
+  BufferZ_destroy(buffer);
   close(fd);
   unlink(tempPath);
 }
@@ -70,12 +70,12 @@ static void testReadPath(void) {
   TEST_ASSERT_PTR_NE(buffer, NULL, "FileReader_readPath should succeed");
 
   // Verify content
-  const char *data = bufferZ_getStart(buffer);
+  const char *data = BufferZ_getStart(buffer);
   TEST_ASSERT(strcmp(data, content) == 0, "buffer content should match");
-  TEST_ASSERT_INT_EQ(bufferZ_getId(buffer), 456, "buffer ID should match");
+  TEST_ASSERT_INT_EQ(BufferZ_getId(buffer), 456, "buffer ID should match");
 
   // Clean up
-  bufferZ_destroy(buffer);
+  BufferZ_destroy(buffer);
   unlink(tempPath);
 }
 
@@ -89,12 +89,12 @@ static void testReadEmptyFile(void) {
   TEST_ASSERT_PTR_NE(buffer, NULL, "should read empty file successfully");
 
   // Verify empty content
-  size_t len = bufferZ_getEnd(buffer) - bufferZ_getStart(buffer);
+  size_t len = BufferZ_getEnd(buffer) - BufferZ_getStart(buffer);
   TEST_ASSERT_INT_EQ(len, 0, "empty file should have zero length");
-  TEST_ASSERT(*bufferZ_getStart(buffer) == '\0', "empty buffer should start with null");
+  TEST_ASSERT(*BufferZ_getStart(buffer) == '\0', "empty buffer should start with null");
 
   // Clean up
-  bufferZ_destroy(buffer);
+  BufferZ_destroy(buffer);
   close(fd);
   unlink(tempPath);
 }
@@ -126,14 +126,14 @@ static void testReadLargeFile(void) {
   TEST_ASSERT_PTR_NE(buffer, NULL, "should read large file successfully");
 
   // Verify content
-  size_t len = bufferZ_getEnd(buffer) - bufferZ_getStart(buffer);
+  size_t len = BufferZ_getEnd(buffer) - BufferZ_getStart(buffer);
   TEST_ASSERT_INT_EQ(len, size, "buffer length should match large file");
   TEST_ASSERT(
-      memcmp(bufferZ_getStart(buffer), largeContent, size) == 0, "large file content should match");
+      memcmp(BufferZ_getStart(buffer), largeContent, size) == 0, "large file content should match");
 
   // Clean up
   free(largeContent);
-  bufferZ_destroy(buffer);
+  BufferZ_destroy(buffer);
   close(fd);
   unlink(tempPath);
 }
@@ -163,10 +163,10 @@ static void testReadPipe(void) {
   TEST_ASSERT_PTR_NE(buffer, NULL, "should read from pipe successfully");
 
   // Verify content
-  TEST_ASSERT(strcmp(bufferZ_getStart(buffer), content) == 0, "pipe content should match");
+  TEST_ASSERT(strcmp(BufferZ_getStart(buffer), content) == 0, "pipe content should match");
 
   // Clean up
-  bufferZ_destroy(buffer);
+  BufferZ_destroy(buffer);
   close(pipefd[0]);
 
   // Wait for child
@@ -250,14 +250,14 @@ static void testMmapOptimization(void) {
   TEST_ASSERT_PTR_NE(buffer, NULL, "FileReader_readFd should succeed");
 
   // Verify exact content match
-  const char *data = bufferZ_getStart(buffer);
-  size_t len = bufferZ_getEnd(buffer) - bufferZ_getStart(buffer);
+  const char *data = BufferZ_getStart(buffer);
+  size_t len = BufferZ_getEnd(buffer) - BufferZ_getStart(buffer);
   TEST_ASSERT_INT_EQ(len, contentLen, "buffer length should exactly match content");
   TEST_ASSERT(strcmp(data, content) == 0, "buffer content should exactly match");
-  TEST_ASSERT_INT_EQ(bufferZ_getId(buffer), 888, "buffer ID should match");
+  TEST_ASSERT_INT_EQ(BufferZ_getId(buffer), 888, "buffer ID should match");
 
   // Clean up
-  bufferZ_destroy(buffer);
+  BufferZ_destroy(buffer);
   close(fd);
   unlink(tempPath);
   free(content);
@@ -283,14 +283,14 @@ static void testSeekableOptimization(void) {
   TEST_ASSERT_PTR_NE(buffer, NULL, "FileReader_readFd should succeed");
 
   // Verify exact content match (ensures optimized path worked correctly)
-  const char *data = bufferZ_getStart(buffer);
-  size_t len = bufferZ_getEnd(buffer) - bufferZ_getStart(buffer);
+  const char *data = BufferZ_getStart(buffer);
+  size_t len = BufferZ_getEnd(buffer) - BufferZ_getStart(buffer);
   TEST_ASSERT_INT_EQ(len, contentLen, "buffer length should exactly match file size");
   TEST_ASSERT(strcmp(data, content) == 0, "buffer content should exactly match");
-  TEST_ASSERT_INT_EQ(bufferZ_getId(buffer), 777, "buffer ID should match");
+  TEST_ASSERT_INT_EQ(BufferZ_getId(buffer), 777, "buffer ID should match");
 
   // Clean up
-  bufferZ_destroy(buffer);
+  BufferZ_destroy(buffer);
   close(fd);
   unlink(tempPath);
 }
@@ -302,11 +302,11 @@ static void testDestructorHandling(void) {
   TEST_ASSERT_PTR_NE(data, NULL, "allocation should succeed");
   strcpy(data, "Test data");
 
-  BufferZ *buffer = bufferZ_create(data, data + strlen(data), 200, testDestructor, data);
+  BufferZ *buffer = BufferZ_create(data, data + strlen(data), 200, testDestructor, data);
   TEST_ASSERT_PTR_NE(buffer, NULL, "buffer creation should succeed");
 
   // Destroy should free the data via test destructor
-  bufferZ_destroy(buffer);
+  BufferZ_destroy(buffer);
   // If this doesn't crash, the destructor worked
 }
 

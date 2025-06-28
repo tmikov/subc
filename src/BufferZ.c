@@ -30,7 +30,7 @@ struct BufferZ {
 };
 
 /// Creates a new BufferZ taking ownership of the provided buffer.
-BufferZ *bufferZ_create(
+BufferZ *BufferZ_create(
     const char *start,
     const char *end,
     uint32_t id,
@@ -53,7 +53,7 @@ BufferZ *bufferZ_create(
 }
 
 /// Gets the start pointer of the buffer.
-const char *bufferZ_getStart(const BufferZ *buffer) {
+const char *BufferZ_getStart(const BufferZ *buffer) {
   if (!buffer) {
     return NULL;
   }
@@ -61,7 +61,7 @@ const char *bufferZ_getStart(const BufferZ *buffer) {
 }
 
 /// Gets the end pointer of the buffer.
-const char *bufferZ_getEnd(const BufferZ *buffer) {
+const char *BufferZ_getEnd(const BufferZ *buffer) {
   if (!buffer) {
     return NULL;
   }
@@ -69,7 +69,7 @@ const char *bufferZ_getEnd(const BufferZ *buffer) {
 }
 
 /// Gets the unique identifier of the buffer.
-uint32_t bufferZ_getId(const BufferZ *buffer) {
+uint32_t BufferZ_getId(const BufferZ *buffer) {
   if (!buffer) {
     return 0;
   }
@@ -77,7 +77,7 @@ uint32_t bufferZ_getId(const BufferZ *buffer) {
 }
 
 /// Destroys a BufferZ instance.
-void bufferZ_destroy(BufferZ *buffer) {
+void BufferZ_destroy(BufferZ *buffer) {
   if (!buffer) {
     return;
   }
