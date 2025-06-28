@@ -19,9 +19,13 @@ include(TemplateValidation)
 
 add_subdirectory(src)
 
-# Create phony target for all template validations
+# Create phony targets for template operations
 add_custom_target(validate-templates
     COMMENT "Running all template validations"
+)
+
+add_custom_target(gen-templates
+    COMMENT "Regenerating all template files"
 )
 
 # Add template validation dependencies using the convenience function
@@ -29,12 +33,14 @@ add_template_validation_dependency(validate-templates
     INPUT_FILE "src/vector.templ.h"
     OUTPUT_FILE "src/VoidVector.h"
     SUBSTITUTIONS "-DELEMENT_TYPE_DECL=" "-DVectorTempl=VoidVector" "-DELEMENT_TYPE=void *"
+    REGENERATION_TARGET gen-templates
 )
 
 add_template_validation_dependency(validate-templates
     INPUT_FILE "src/vector.templ.c"
     OUTPUT_FILE "src/VoidVector.c"
     SUBSTITUTIONS "-DELEMENT_TYPE_DECL=" "-DVectorTempl=VoidVector" "-DELEMENT_TYPE=void *" "-Dvector.templ.h=VoidVector.h"
+    REGENERATION_TARGET gen-templates
 )
 
 enable_testing()

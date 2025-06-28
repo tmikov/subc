@@ -111,27 +111,35 @@ function(validate_template_file)
 endfunction()
 
 # Convenience function to add template validation as a dependency to an existing target
+# Also creates regeneration targets for the template
 #
 # Parameters:
-#   TARGET - The target to add the dependency to
+#   TARGET - The target to add the validation dependency to
 #   INPUT_FILE - Path to the template file (.templ)
 #   OUTPUT_FILE - Path to the generated file to validate
 #   SUBSTITUTIONS - List of substitution arguments (e.g., "-DNAME=VALUE")
+#   REGENERATION_TARGET - The shared regeneration target to add individual regeneration to
 #
 # Example:
 #   add_template_validation_dependency(my_library
 #     INPUT_FILE "src/vector.templ.h"
 #     OUTPUT_FILE "src/VoidVector.h"
 #     SUBSTITUTIONS "-DELEMENT_TYPE=void*" "-DVoidVector=VoidVector"
+#     REGENERATION_TARGET regenerate-templates
 #   )
 
 function(add_template_validation_dependency TARGET)
     # Parse arguments
     set(options "")
-    set(oneValueArgs INPUT_FILE OUTPUT_FILE)
+    set(oneValueArgs INPUT_FILE OUTPUT_FILE REGENERATION_TARGET)
     set(multiValueArgs SUBSTITUTIONS)
     
     cmake_parse_arguments(ADD_VALIDATION "${options}" "${oneValueArgs}" "${multiValueArgs}" ${ARGN})
+    
+    # Validate required arguments
+    if(NOT ADD_VALIDATION_REGENERATION_TARGET)
+        message(FATAL_ERROR "add_template_validation_dependency: REGENERATION_TARGET is required")
+    endif()
     
     # Call validate_template_file
     validate_template_file(
@@ -140,7 +148,48 @@ function(add_template_validation_dependency TARGET)
         SUBSTITUTIONS ${ADD_VALIDATION_SUBSTITUTIONS}
     )
     
-    # Add dependency to the target
+    # Add validation dependency to the target
     add_dependencies(${TARGET} ${VALIDATION_TARGET})
+    
+    # Create regeneration target for this template
+    # Get the directory of the output file
+    get_filename_component(OUTPUT_DIR "${ADD_VALIDATION_OUTPUT_FILE}" DIRECTORY)
+    if(NOT IS_ABSOLUTE "${OUTPUT_DIR}")
+        set(OUTPUT_DIR "${CMAKE_CURRENT_SOURCE_DIR}/${OUTPUT_DIR}")
+    endif()
+    
+    # Make input file path relative to output directory
+    if(NOT IS_ABSOLUTE "${ADD_VALIDATION_INPUT_FILE}")
+        set(INPUT_FILE_ABS "${CMAKE_CURRENT_SOURCE_DIR}/${ADD_VALIDATION_INPUT_FILE}")
+    else()
+        set(INPUT_FILE_ABS "${ADD_VALIDATION_INPUT_FILE}")
+    endif()
+    file(RELATIVE_PATH INPUT_FILE_REL "${OUTPUT_DIR}" "${INPUT_FILE_ABS}")
+    
+    # Get just the filename for the output file (since we're running from its directory)
+    get_filename_component(OUTPUT_FILE_NAME "${ADD_VALIDATION_OUTPUT_FILE}" NAME)
+    
+    # Create regeneration target name
+    set(REGENERATION_TARGET_NAME "regenerate-${OUTPUT_FILE_NAME}")
+    
+    # Build the regeneration command (without --check flag)
+    set(REGEN_COMMAND 
+        $<TARGET_FILE:templ>
+        ${ADD_VALIDATION_SUBSTITUTIONS}
+        "${INPUT_FILE_REL}"
+        "${OUTPUT_FILE_NAME}"
+    )
+    
+    # Create individual regeneration target
+    add_custom_target(${REGENERATION_TARGET_NAME}
+        COMMAND ${REGEN_COMMAND}
+        WORKING_DIRECTORY "${OUTPUT_DIR}"
+        DEPENDS templ
+        COMMENT "Regenerating ${OUTPUT_FILE_NAME}"
+        VERBATIM
+    )
+    
+    # Add this regeneration target to the shared regeneration target
+    add_dependencies(${ADD_VALIDATION_REGENERATION_TARGET} ${REGENERATION_TARGET_NAME})
     
 endfunction()
