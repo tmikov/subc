@@ -2,6 +2,7 @@ include_directories(${EXTERNAL_DIR}/hashmap)
 
 # Create static library with all core modules
 add_library(c99core STATIC
+    Algo.c
     BufferZ.c
     BumpAlloc.c
     GrowableBuffer.c

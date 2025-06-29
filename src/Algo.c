@@ -1,0 +1,110 @@
+#include "Algo.h"
+#include <assert.h>
+
+/// Helper macro to get element at index i
+#define ELEMENT_AT(base, i, width) ((const char *)(base) + (i) * (width))
+
+const void *Algo_lowerBound(
+    const void *base,
+    size_t nel,
+    size_t width,
+    const void *value,
+    AlgoLessFunc less,
+    void *context) {
+  assert(base != NULL || nel == 0);
+  assert(value != NULL);
+  assert(less != NULL);
+  assert(width > 0);
+
+  size_t left = 0;
+  size_t right = nel;
+
+  while (left < right) {
+    size_t mid = left + (right - left) / 2;
+    const void *midElement = ELEMENT_AT(base, mid, width);
+
+    if (less(midElement, value, context)) {
+      left = mid + 1;
+    } else {
+      right = mid;
+    }
+  }
+
+  return ELEMENT_AT(base, left, width);
+}
+
+const void *Algo_upperBound(
+    const void *base,
+    size_t nel,
+    size_t width,
+    const void *value,
+    AlgoLessFunc less,
+    void *context) {
+  assert(base != NULL || nel == 0);
+  assert(value != NULL);
+  assert(less != NULL);
+  assert(width > 0);
+
+  size_t left = 0;
+  size_t right = nel;
+
+  while (left < right) {
+    size_t mid = left + (right - left) / 2;
+    const void *midElement = ELEMENT_AT(base, mid, width);
+
+    if (!less(value, midElement, context)) {
+      left = mid + 1;
+    } else {
+      right = mid;
+    }
+  }
+
+  return ELEMENT_AT(base, left, width);
+}
+
+AlgoRange Algo_equalRange(
+    const void *base,
+    size_t nel,
+    size_t width,
+    const void *value,
+    AlgoLessFunc less,
+    void *context) {
+  assert(base != NULL || nel == 0);
+  assert(value != NULL);
+  assert(less != NULL);
+  assert(width > 0);
+
+  AlgoRange range;
+  range.first = Algo_lowerBound(base, nel, width, value, less, context);
+  range.last = Algo_upperBound(base, nel, width, value, less, context);
+
+  return range;
+}
+
+const void *Algo_binarySearch(
+    const void *base,
+    size_t nel,
+    size_t width,
+    const void *value,
+    AlgoLessFunc less,
+    void *context) {
+  assert(base != NULL || nel == 0);
+  assert(value != NULL);
+  assert(less != NULL);
+  assert(width > 0);
+
+  const void *pos = Algo_lowerBound(base, nel, width, value, less, context);
+
+  // Check if we're past the end
+  if (pos == ELEMENT_AT(base, nel, width)) {
+    return NULL;
+  }
+
+  // lower_bound found first element where !(element < value)
+  // If !(value < element), then element == value
+  if (!less(value, pos, context)) {
+    return pos;
+  }
+
+  return NULL;
+}

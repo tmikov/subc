@@ -70,6 +70,11 @@ add_executable(test_terminal test_terminal.c)
 target_link_libraries(test_terminal c99core)
 add_test(NAME terminal COMMAND test_terminal)
 
+# Algo test executable
+add_executable(test_algo test_algo.c)
+target_link_libraries(test_algo c99core)
+add_test(NAME algo COMMAND test_algo)
+
 # Add template validation as a test
 add_test(NAME template_validation 
     COMMAND ${CMAKE_COMMAND} --build ${CMAKE_BINARY_DIR} --target validate-templates
