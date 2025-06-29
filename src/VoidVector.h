@@ -1,12 +1,13 @@
 /// Generated from vector.templ.h.
-/// hash: caacbe0fcce3e6b147abe757aaed7f5f
+/// hash: 877a219a7ca3a07dd8848adcd3839b46
 /// -DELEMENT_TYPE_DECL=
 /// -DVectorTempl=VoidVector
 /// -DELEMENT_TYPE=void *
+/// -DVECTOR_TEMPL=VOID_VECTOR
 
 #line 1 "vector.templ.h"
-#ifndef VECTOR_TEMPL_H
-#define VECTOR_TEMPL_H
+#ifndef VOID_VECTOR_H
+#define VOID_VECTOR_H
 
 #include <assert.h>
 #include <stdbool.h>
@@ -130,4 +131,4 @@ bool VoidVector_erase(VoidVector *vector, size_t index, void **value_out);
 /// \return true if successful, false on error
 bool VoidVector_eraseRange(VoidVector *vector, size_t first, size_t last);
 
-#endif // VECTOR_TEMPL_H
+#endif // VOID_VECTOR_H

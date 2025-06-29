@@ -33,6 +33,7 @@ add_template_validation_dependency(validate-templates
     INPUT_FILE "src/vector.templ.h"
     OUTPUT_FILE "src/VoidVector.h"
     SUBSTITUTIONS "-DELEMENT_TYPE_DECL=" "-DVectorTempl=VoidVector" "-DELEMENT_TYPE=void *"
+        "-DVECTOR_TEMPL=VOID_VECTOR"
     REGENERATION_TARGET gen-templates
 )
 
@@ -53,4 +54,3 @@ add_custom_target(check
     WORKING_DIRECTORY ${CMAKE_BINARY_DIR}
     COMMENT "Running template validation and tests"
 )
-
