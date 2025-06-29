@@ -20,16 +20,16 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 # Build everything including tests
 cmake --build cmake-build-debug
 
-# Run all tests (8 test suites)
+# Run all tests (11 test suites)
 ctest --verbose
 
 # Run specific test
 ctest -R <test_name>
-# Examples: ctest -R bufferz, ctest -R stringref, ctest -R file_reader
+# Examples: ctest -R bufferz, ctest -R stringref, ctest -R file_reader, ctest -R bumpallocator
 
 # Run main executables
 ./cmake-build-debug/src/c99 <source-file>
-./cmake-build-debug/src/templ <template-file>
+python3 templ.py <template-file>
 ```
 
 ### Code Formatting
@@ -62,16 +62,20 @@ cmake --build cmake-build-debug --target gen-templates
 c99/
 ├── CMakeLists.txt          # Root build configuration
 ├── .clang-format          # Code style configuration
+├── templ.py               # Template processor script
 ├── doc/
 │   └── CodingStyle.md      # Comprehensive coding standards
 ├── src/                    # All source and header files
 │   ├── CMakeLists.txt      # Source build configuration
 │   ├── c99.c              # Main compiler executable
-│   ├── templ.c            # Template processor executable
+│   ├── vector.templ.c/.h  # Template files for VoidVector generation
 │   ├── BufferZ.h/.c        # Zero-terminated immutable buffers
+│   ├── BumpAlloc.h/.c      # Bump pointer allocator
 │   ├── GrowableBuffer.h/.c # Non-opaque dynamic buffer
 │   ├── FileReader.h/.c     # File reading utilities
+│   ├── StringBuffer.h/.c   # Dynamic string with small string optimization
 │   ├── StringRef.h/.c      # Lightweight string references
+│   ├── TypedPtrVector.h    # Type-safe wrappers for VoidVector
 │   ├── UintptrTable.h/.c   # Hash table with uintptr_t keys
 │   ├── VoidVector.h/.c     # Dynamic array for void* elements
 │   └── xmalloc.h/.c        # Fail-fast memory allocation wrappers
@@ -97,8 +101,8 @@ c99/
 
 ### Build Architecture
 - **Static Library**: `c99core` contains all foundational modules
-- **Executables**: `c99` (main compiler) and `templ` (template processor)
-- **Testing**: CMake/CTest with 8 comprehensive test suites (100% pass rate)
+- **Executables**: `c99` (main compiler) and `templ.py` (template processor script)
+- **Testing**: CMake/CTest with 11 comprehensive test suites (100% pass rate)
 
 ### Memory Management Strategy
 The project uses a fail-fast approach through xmalloc wrappers:
@@ -130,7 +134,7 @@ The project uses a fail-fast approach through xmalloc wrappers:
   - `GrowableBuffer_ensureCapacity(gb, requiredCapacity)` - void return
   - `GrowableBuffer_append(gb, data, size)` - void return
   - `GrowableBuffer_appendChar(gb, ch)` - void return
-  - `GrowableBuffer_clear(gb)`, `GrowableBuffer_free(gb)`
+  - `GrowableBuffer_clear(gb)`, `GrowableBuffer_done(gb)`
 - **Design**: Non-opaque for efficiency and direct field access
 
 ### FileReader - File Reading Utilities
@@ -168,6 +172,43 @@ The project uses a fail-fast approach through xmalloc wrappers:
   - `xmalloc(size)`, `xcalloc(nmemb, size)`, `xrealloc(ptr, size)`, `xstrdup(s)`
 - **Impact**: Eliminated ~20+ lines of error checking code throughout project
 
+### BumpAlloc - Bump Pointer Allocator
+- **Purpose**: Fast memory allocation using bump pointer strategy
+- **Key Features**:
+  - Configurable segment sizes (initial, max, separate threshold)
+  - Automatic segment growth (doubles up to max size)
+  - Large allocations get separate segments
+  - Always aligned to max_align_t
+- **API Functions**:
+  - `BumpAlloc_init(alloc, initialSize, maxSize, threshold)`
+  - `BumpAlloc_alloc(alloc, size)` - inline fast path
+  - `BumpAlloc_done(alloc)`
+- **Design**: Allocation-only, no deallocation, optimal for compiler phases
+
+### StringBuffer - Dynamic String with Small String Optimization
+- **Purpose**: std::string-like interface for C with automatic memory management
+- **Key Features**:
+  - Small string optimization (16-byte embedded buffer)
+  - Automatic growth strategy
+  - Null-terminated strings for C compatibility
+  - Comprehensive string operations
+- **API Functions**:
+  - `StringBuffer_init(sb)`, `StringBuffer_initFromCString(sb, str)`
+  - `StringBuffer_append(sb, str)`, `StringBuffer_pushBack(sb, ch)`
+  - `StringBuffer_insert(sb, index, str)`, `StringBuffer_remove(sb, start, len)`
+  - `StringBuffer_done(sb)`
+- **Performance**: Avoids heap allocation for strings ≤15 characters
+
+### TypedPtrVector - Type-Safe VoidVector Wrappers
+- **Purpose**: Compile-time type safety for VoidVector operations
+- **Key Features**:
+  - Zero-cost abstraction (pure casting)
+  - Generated via macros for any pointer type
+  - Eliminates manual casting and type errors
+- **Usage**: `DECLARE_TYPED_PTR_VECTOR(MyStruct, MyStructVector)`
+- **Generated Functions**: Type-safe versions of all VoidVector operations
+- **Benefits**: Clean code, compile-time safety, no runtime overhead
+
 ### Template System
 The `templ` tool enables generic programming in C:
 - Template files: `.templ.h/.templ.c` with preprocessor-controlled sections
@@ -179,13 +220,13 @@ The `templ` tool enables generic programming in C:
 
 ### Test Structure
 - **Framework**: CMake/CTest integration with custom macros
-- **Test Count**: 8 test suites (BufferZ, GrowableBuffer, FileReader, xmalloc, UintptrTable, StringRef, VoidVector, StringBuffer)
+- **Test Count**: 11 test suites (BufferZ, BumpAlloc, GrowableBuffer, FileReader, xmalloc, UintptrTable, StringBuffer, StringRef, VoidVector, TypedPtrVector, template validation)
 - **Test Macros**: Defined in `tests/test_common.h`
   - `TEST_ASSERT(condition, message)`
   - `TEST_FAIL(message)`, `TEST_PASS()`
   - `TEST_ASSERT_PTR_EQ/NE`, `TEST_ASSERT_INT_EQ`
 - **Coverage**: Every core module has comprehensive tests
-- **Current Status**: All 8 test suites passing (100% success rate)
+- **Current Status**: All 11 test suites passing (100% success rate)
 
 ### Test Commands
 ```bash
@@ -194,6 +235,7 @@ ctest --verbose
 
 # Specific tests (by name)
 ctest -R bufferz
+ctest -R bumpallocator
 ctest -R growable_buffer
 ctest -R file_reader
 ctest -R xmalloc
@@ -201,6 +243,8 @@ ctest -R uintptr_table
 ctest -R stringbuffer
 ctest -R stringref
 ctest -R void_vector
+ctest -R typed_ptr_vector
+ctest -R template_validation
 ```
 
 ## Development Patterns Established
@@ -253,11 +297,14 @@ ctest -R void_vector
 - GrowableBuffer for dynamic data accumulation
 - FileReader for loading source files
 - StringRef for lightweight string operations
+- StringBuffer for dynamic string management
+- BumpAlloc for fast temporary allocation
 - VoidVector and UintptrTable data structures
+- TypedPtrVector for type-safe vector operations
 - xmalloc for simplified memory management
 - Template system (templ tool)
 - Comprehensive coding standards
-- Complete unit testing infrastructure (8 test suites)
+- Complete unit testing infrastructure (11 test suites)
 - Code formatting automation
 
 ### 🚧 Missing Compiler Components
@@ -272,6 +319,7 @@ ctest -R void_vector
 ## Important Development Notes
 
 - **Self-Compilation Goal**: Any new code must be compilable by a C99 compiler
+- **Zero Warnings**: All code must compile with zero compiler warnings
 - **Coding Standards**: Follow [`doc/CodingStyle.md`](doc/CodingStyle.md) for all style, naming, and documentation requirements
 - **Test-Driven**: Create tests alongside new functionality
 - **Memory Management**: Always use xmalloc family, never malloc/realloc directly
@@ -279,7 +327,7 @@ ctest -R void_vector
 
 ## Current State
 
-The project builds successfully with CMake and all 8 test suites pass (100% success rate). The main executable currently reads and processes source files using FileReader. Documentation is comprehensive and up-to-date. Memory management is simplified and consistent. File reading is optimized for performance.
+The project builds successfully with CMake and all 11 test suites pass (100% success rate). The main executable currently reads and processes source files using FileReader. Documentation is comprehensive and up-to-date. Memory management is simplified and consistent. File reading is optimized for performance.
 
 The foundation is robust and ready for compiler-specific components. The memory management, I/O, and testing infrastructure provide a solid base for implementing lexical analysis and parsing components. The codebase exemplifies clean, maintainable C development practices suitable for a self-compiling compiler.
 
