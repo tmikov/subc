@@ -10,6 +10,7 @@ add_library(c99core STATIC
     StringRef.c
     StringRefVoidTable.c
     StringTable.c
+    Terminal.c
     UintptrVoidTable.c
     VoidVector.c
     xmalloc.c

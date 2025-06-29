@@ -65,6 +65,11 @@ add_executable(test_string_table test_string_table.c)
 target_link_libraries(test_string_table c99core)
 add_test(NAME string_table COMMAND test_string_table)
 
+# Terminal test executable
+add_executable(test_terminal test_terminal.c)
+target_link_libraries(test_terminal c99core)
+add_test(NAME terminal COMMAND test_terminal)
+
 # Add template validation as a test
 add_test(NAME template_validation 
     COMMAND ${CMAKE_COMMAND} --build ${CMAKE_BINARY_DIR} --target validate-templates
