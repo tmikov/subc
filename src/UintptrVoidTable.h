@@ -1,5 +1,5 @@
 /// Generated from UintptrTable.templ.h.
-/// hash: e1a57d81311c3174c6e3406029cbc931
+/// hash: a827dd163f1ea0cf2a2125704831a037
 /// -DUINTPTR_TABLE_TEMPL=UINTPTR_VOID_TABLE
 /// -DVALUE_TYPE_DECL=
 /// -DVALUE_TYPE=void *
@@ -18,12 +18,6 @@
 /// probing.
 
 /// Value type for the hash table
-
-/// Empty entry marker - key value of 0 indicates an empty slot
-#define UINTPTR_TABLE_EMPTY_KEY ((uintptr_t)0)
-
-/// Tombstone marker - key value of all 0xF bits indicates a deleted entry
-#define UINTPTR_TABLE_TOMBSTONE_KEY (~(uintptr_t)0)
 
 /// Entry in the hash table
 typedef struct {
@@ -47,7 +41,14 @@ typedef struct {
 
 /// Initialize a new hash table
 /// \param table Pointer to table to initialize (must not be NULL)
-void UintptrVoidTable_init(UintptrVoidTable *table);
+/// \param capacity Initial capacity (must be power of 2, minimum 1)
+void UintptrVoidTable_initWithCapacity(UintptrVoidTable *table, size_t capacity);
+
+/// Initialize a new hash table with default capacity.
+/// \param table Pointer to table to initialize (must not be NULL)
+static inline void UintptrVoidTable_init(UintptrVoidTable *table) {
+  UintptrVoidTable_initWithCapacity(table, 256);
+}
 
 /// Finalize a hash table and free its allocated memory
 /// \param table Table to finalize (can be NULL)

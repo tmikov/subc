@@ -6,8 +6,21 @@
 #include <stdlib.h>
 #include <string.h>
 
-/// Initial table size (must be power of 2)
-#define UINTPTR_TABLE_INITIAL_SIZE 256
+/// Empty entry marker - key value of 0 indicates an empty slot
+#define UINTPTR_TABLE_EMPTY_KEY ((uintptr_t)0)
+
+/// Tombstone marker - key value of all 0xF bits indicates a deleted entry
+#define UINTPTR_TABLE_TOMBSTONE_KEY (~(uintptr_t)0)
+
+/// Hash a key to a 32-bit value.
+static inline uint32_t hashKey(uintptr_t key) {
+  uintptr_t res = key * 37;
+  if (sizeof(uintptr_t) <= 4) {
+    return (uint32_t)res;
+  } else {
+    return (uint32_t)(res >> 32) ^ (uint32_t)res;
+  }
+}
 
 /// Check if table needs to grow due to load factor
 /// \param table Hash table to check
@@ -62,7 +75,7 @@ UintptrTableTemplEntry *UintptrTableTempl_lookupEntryFor(UintptrTableTempl *tabl
 
   size_t step = 1;
   const size_t mask = table->capacity - 1;
-  size_t index = key & mask;
+  size_t index = hashKey(key) & mask;
   UintptrTableTemplEntry *firstTombstone = NULL;
 
   while (true) {
@@ -89,10 +102,11 @@ UintptrTableTemplEntry *UintptrTableTempl_lookupEntryFor(UintptrTableTempl *tabl
   }
 }
 
-void UintptrTableTempl_init(UintptrTableTempl *table) {
+void UintptrTableTempl_initWithCapacity(UintptrTableTempl *table, size_t capacity) {
   assert(table != NULL && "table cannot be NULL");
+  assert(capacity && (capacity & (capacity - 1)) == 0 && "capacity must be power of 2");
 
-  table->capacity = UINTPTR_TABLE_INITIAL_SIZE;
+  table->capacity = capacity;
   table->entries = xcalloc(table->capacity, sizeof(UintptrTableTemplEntry));
   table->count = 0;
   table->tombstones = 0;

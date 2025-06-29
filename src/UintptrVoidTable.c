@@ -1,5 +1,5 @@
 /// Generated from UintptrTable.templ.c.
-/// hash: bb0b7c59f477deb74288680ad026cf9e
+/// hash: 9c708c2596e1f4dc4f9f40cd8cfb8a98
 /// -DUINTPTR_TABLE_TEMPL=UINTPTR_VOID_TABLE
 /// -DVALUE_TYPE_DECL=
 /// -DVALUE_TYPE=void *
@@ -15,8 +15,21 @@
 #include <stdlib.h>
 #include <string.h>
 
-/// Initial table size (must be power of 2)
-#define UINTPTR_TABLE_INITIAL_SIZE 256
+/// Empty entry marker - key value of 0 indicates an empty slot
+#define UINTPTR_TABLE_EMPTY_KEY ((uintptr_t)0)
+
+/// Tombstone marker - key value of all 0xF bits indicates a deleted entry
+#define UINTPTR_TABLE_TOMBSTONE_KEY (~(uintptr_t)0)
+
+/// Hash a key to a 32-bit value.
+static inline uint32_t hashKey(uintptr_t key) {
+  uintptr_t res = key * 37;
+  if (sizeof(uintptr_t) <= 4) {
+    return (uint32_t)res;
+  } else {
+    return (uint32_t)(res >> 32) ^ (uint32_t)res;
+  }
+}
 
 /// Check if table needs to grow due to load factor
 /// \param table Hash table to check
@@ -71,7 +84,7 @@ UintptrVoidTableEntry *UintptrVoidTable_lookupEntryFor(UintptrVoidTable *table, 
 
   size_t step = 1;
   const size_t mask = table->capacity - 1;
-  size_t index = key & mask;
+  size_t index = hashKey(key) & mask;
   UintptrVoidTableEntry *firstTombstone = NULL;
 
   while (true) {
@@ -98,10 +111,11 @@ UintptrVoidTableEntry *UintptrVoidTable_lookupEntryFor(UintptrVoidTable *table, 
   }
 }
 
-void UintptrVoidTable_init(UintptrVoidTable *table) {
+void UintptrVoidTable_initWithCapacity(UintptrVoidTable *table, size_t capacity) {
   assert(table != NULL && "table cannot be NULL");
+  assert(capacity && (capacity & (capacity - 1)) == 0 && "capacity must be power of 2");
 
-  table->capacity = UINTPTR_TABLE_INITIAL_SIZE;
+  table->capacity = capacity;
   table->entries = xcalloc(table->capacity, sizeof(UintptrVoidTableEntry));
   table->count = 0;
   table->tombstones = 0;
