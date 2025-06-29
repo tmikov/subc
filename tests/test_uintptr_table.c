@@ -227,25 +227,19 @@ static void testInvalidKeys(void) {
 
   // Test empty key (0) - insertKey should return NULL for invalid keys
   TEST_ASSERT(
-      UintptrVoidTable_insertKey(&table, UINTPTR_TABLE_EMPTY_KEY, NULL) == NULL,
+      UintptrVoidTable_insertKey(&table, 0, NULL) == NULL,
       "insertKey with empty key should return NULL");
-  TEST_ASSERT(
-      UintptrVoidTable_find(&table, UINTPTR_TABLE_EMPTY_KEY) == NULL,
-      "Find with empty key should fail");
-  TEST_ASSERT(
-      !UintptrVoidTable_remove(&table, UINTPTR_TABLE_EMPTY_KEY),
-      "Remove with empty key should fail");
+  TEST_ASSERT(UintptrVoidTable_find(&table, 0) == NULL, "Find with empty key should fail");
+  TEST_ASSERT(!UintptrVoidTable_remove(&table, 0), "Remove with empty key should fail");
 
   // Test tombstone key (~0)
   TEST_ASSERT(
-      UintptrVoidTable_insertKey(&table, UINTPTR_TABLE_TOMBSTONE_KEY, NULL) == NULL,
+      UintptrVoidTable_insertKey(&table, ~(uintptr_t)0, NULL) == NULL,
       "insertKey with tombstone key should return NULL");
   TEST_ASSERT(
-      UintptrVoidTable_find(&table, UINTPTR_TABLE_TOMBSTONE_KEY) == NULL,
-      "Find with tombstone key should fail");
+      UintptrVoidTable_find(&table, ~(uintptr_t)0) == NULL, "Find with tombstone key should fail");
   TEST_ASSERT(
-      !UintptrVoidTable_remove(&table, UINTPTR_TABLE_TOMBSTONE_KEY),
-      "Remove with tombstone key should fail");
+      !UintptrVoidTable_remove(&table, ~(uintptr_t)0), "Remove with tombstone key should fail");
 
   TEST_ASSERT(UintptrVoidTable_size(&table) == 0, "Table should remain empty");
 
@@ -286,7 +280,7 @@ static void testEdgeCases(void) {
   UintptrVoidTableEntry *entry;
 
   // Test with maximum uintptr_t value (excluding tombstone)
-  uintptr_t maxKey = UINTPTR_TABLE_TOMBSTONE_KEY - 1;
+  uintptr_t maxKey = ~(uintptr_t)0 - 1;
   void *maxValue = (void *)0xDEADBEEF;
 
   UintptrVoidTable_set(&table, maxKey, maxValue);

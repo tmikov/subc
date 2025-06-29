@@ -8,7 +8,7 @@ set(CMAKE_C_STANDARD_REQUIRED ON)
 if(MSVC)
   add_compile_options(/W4)
 else()
-  add_compile_options(-Wall -Wextra)
+  add_compile_options(-Wall -Wextra -Wno-unused-parameter)
 endif()
 
 set(EXTERNAL_DIR "${CMAKE_SOURCE_DIR}/external")
@@ -44,17 +44,33 @@ add_template_validation_dependency(validate-templates
 )
 
 add_template_validation_dependency(validate-templates
-        INPUT_FILE "src/UintptrTable.templ.h"
+        INPUT_FILE "src/HashTable.templ.h"
         OUTPUT_FILE "src/UintptrVoidTable.h"
-        SUBSTITUTIONS "-DUINTPTR_TABLE_TEMPL=UINTPTR_VOID_TABLE" "-DVALUE_TYPE_DECL=" "-DVALUE_TYPE=void *"
-            "-DUintptrTableTempl=UintptrVoidTable"
+        SUBSTITUTIONS
+            "-DHASHTABLE_TEMPL_SIMPLE_KEY=1"
+            "-DHASHTABLE_TEMPL_SIMPLE_VALUE=1"
+            "-DHASHTABLE_TEMPL=UINTPTR_VOID_TABLE"
+            "-DHashTable.templ.h=UintptrVoidTable.h"
+            "-DELEMENT_TYPE_DECL="
+            "-DKEY_TYPE=uintptr_t"
+            "-DVALUE_TYPE=void *"
+            "-DHashTableTempl=UintptrVoidTable"
+        #EXTRA_FLAGS "--no-line-directive"
         REGENERATION_TARGET gen-templates
 )
 add_template_validation_dependency(validate-templates
-        INPUT_FILE "src/UintptrTable.templ.c"
+        INPUT_FILE "src/HashTable.templ.c"
         OUTPUT_FILE "src/UintptrVoidTable.c"
-        SUBSTITUTIONS "-DUINTPTR_TABLE_TEMPL=UINTPTR_VOID_TABLE" "-DVALUE_TYPE_DECL=" "-DVALUE_TYPE=void *"
-            "-DUintptrTableTempl=UintptrVoidTable" "-DUintptrTable.templ.h=UintptrVoidTable.h"
+        SUBSTITUTIONS
+            "-DHASHTABLE_TEMPL_SIMPLE_KEY=1"
+            "-DHASHTABLE_TEMPL_SIMPLE_VALUE=1"
+            "-DHASHTABLE_TEMPL=UINTPTR_VOID_TABLE"
+            "-DHashTable.templ.h=UintptrVoidTable.h"
+            "-DELEMENT_TYPE_DECL="
+            "-DKEY_TYPE=uintptr_t"
+            "-DVALUE_TYPE=void *"
+            "-DHashTableTempl=UintptrVoidTable"
+        #EXTRA_FLAGS "--no-line-directive"
         REGENERATION_TARGET gen-templates
 )
 

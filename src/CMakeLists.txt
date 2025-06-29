@@ -13,7 +13,7 @@ add_library(c99core STATIC
 
 add_library(templDummy STATIC
         vector.templ.c vector.templ.h
-        UintptrTable.templ.c UintptrTable.templ.h
+        HashTable.templ.c HashTable.templ.h
 )
 
 # Main executable links against the library
