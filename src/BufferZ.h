@@ -6,16 +6,18 @@
 ///
 /// BufferZ represents an immutable, zero-terminated buffer that takes ownership
 /// of existing memory. It provides safe access to the buffer's start and end
-/// pointers along with a unique identifier. The buffer does not copy the data;
-/// instead, it takes ownership and relies on a custom destructor to properly
-/// clean up the underlying memory when the BufferZ is destroyed.
+/// pointers along with a unique identifier and optional name. The buffer does
+/// not copy the data; instead, it takes ownership and relies on a custom
+/// destructor to properly clean up the underlying memory when the BufferZ is
+/// destroyed.
 ///
 /// This abstraction is useful for managing string-like data with custom memory
-/// management strategies while providing a uniform interface.
+/// management strategies while providing a uniform interface. The struct is
+/// non-opaque, allowing direct field access for performance when needed.
 
 #include <stdint.h>
 
-/// Opaque structure representing a zero-terminated immutable buffer.
+// Forward declaration for use in struct
 typedef struct BufferZ BufferZ;
 
 /// Custom destructor function pointer type.
@@ -26,6 +28,30 @@ typedef struct BufferZ BufferZ;
 /// \param buffer The BufferZ being destroyed (for context/debugging)
 /// \param context User-provided context data passed to the destructor
 typedef void (*BufferZDestructor)(const BufferZ *buffer, void *context);
+
+/// Structure representing a zero-terminated immutable buffer.
+///
+/// This structure holds all the necessary data for managing a
+/// zero-terminated buffer, including ownership transfer and cleanup.
+struct BufferZ {
+  /// Pointer to the beginning of the buffer data.
+  const char *start;
+
+  /// Pointer to the zero terminator.
+  const char *end;
+
+  /// Unique identifier for this buffer.
+  uint32_t id;
+
+  /// Name of the buffer (not owned by BufferZ).
+  const char *name;
+
+  /// Custom destructor function for cleaning up the buffer data.
+  BufferZDestructor customDestroy;
+
+  /// User-provided context passed to the destructor.
+  void *context;
+};
 
 /// Creates a new BufferZ taking ownership of the provided buffer.
 ///

@@ -8,30 +8,6 @@
 #include <assert.h>
 #include <stdlib.h>
 
-/// Internal structure definition for BufferZ.
-///
-/// This opaque structure holds all the necessary data for managing a
-/// zero-terminated buffer, including ownership transfer and cleanup.
-struct BufferZ {
-  /// Pointer to the beginning of the buffer data.
-  const char *start;
-
-  /// Pointer to the zero terminator.
-  const char *end;
-
-  /// Unique identifier for this buffer.
-  uint32_t id;
-
-  /// Name of the buffer (not owned by BufferZ).
-  const char *name;
-
-  /// Custom destructor function for cleaning up the buffer data.
-  BufferZDestructor customDestroy;
-
-  /// User-provided context passed to the destructor.
-  void *context;
-};
-
 /// Creates a new BufferZ taking ownership of the provided buffer.
 BufferZ *
 BufferZ_create(const char *start, const char *end, BufferZDestructor customDestroy, void *context) {
