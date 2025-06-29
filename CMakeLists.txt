@@ -64,6 +64,7 @@ add_subdirectory(tests)
 # Create check target that runs validation + tests
 add_custom_target(check
     COMMAND ${CMAKE_COMMAND} --build ${CMAKE_BINARY_DIR} --target validate-templates
+    COMMAND ${CMAKE_COMMAND} --build ${CMAKE_BINARY_DIR}
     COMMAND ${CMAKE_CTEST_COMMAND}
     WORKING_DIRECTORY ${CMAKE_BINARY_DIR}
     COMMENT "Running template validation and tests"
