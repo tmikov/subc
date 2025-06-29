@@ -137,13 +137,19 @@ void StringBuffer_initWithCapacity(StringBuffer *sb, size_t initialCapacity) {
   }
 }
 
-void StringBuffer_destroy(StringBuffer *sb) {
+void StringBuffer_done(StringBuffer *sb) {
   assert(sb != NULL && "StringBuffer cannot be NULL");
 
   // Free heap-allocated buffer if used
   if (!isUsingSSO(sb)) {
     free(sb->data);
   }
+
+  // Reset to safe state
+  sb->length = 0;
+  sb->capacity = STRINGBUFFER_SSO_SIZE - 1;
+  sb->data = sb->ssoBuffer;
+  sb->ssoBuffer[0] = '\0';
 }
 
 void StringBuffer_append(StringBuffer *sb, const char *str) {

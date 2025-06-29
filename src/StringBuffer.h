@@ -75,12 +75,12 @@ bool StringBuffer_initSubstring(StringBuffer *sb, const char *str, size_t start,
 /// \param initialCapacity Initial capacity to allocate
 void StringBuffer_initWithCapacity(StringBuffer *sb, size_t initialCapacity);
 
-/// Destroys the contents of a StringBuffer and frees associated memory.
+/// Finalizes a StringBuffer and frees its associated memory.
 ///
 /// Does not free the StringBuffer struct itself (for stack allocation).
 ///
-/// \param sb StringBuffer to destroy (must not be NULL)
-void StringBuffer_destroy(StringBuffer *sb);
+/// \param sb StringBuffer to finalize (must not be NULL)
+void StringBuffer_done(StringBuffer *sb);
 
 /// Gets the character at the specified index.
 ///

@@ -16,7 +16,7 @@ static void testStringBufferCreation(void) {
   TEST_ASSERT(sb.capacity >= 15, "New StringBuffer should have SSO capacity");
   TEST_ASSERT(sb.length == 0, "New StringBuffer should report as empty");
   TEST_ASSERT(strcmp(sb.data, "") == 0, "New StringBuffer should contain empty string");
-  StringBuffer_destroy(&sb);
+  StringBuffer_done(&sb);
 
   // Test creation from C string (SSO)
   StringBuffer sb2;
@@ -24,7 +24,7 @@ static void testStringBufferCreation(void) {
   TEST_ASSERT(sb2.length == 5, "StringBuffer should have correct length");
   TEST_ASSERT(sb2.length > 0, "StringBuffer should not be empty");
   TEST_ASSERT(strcmp(sb2.data, "hello") == 0, "StringBuffer should contain correct string");
-  StringBuffer_destroy(&sb2);
+  StringBuffer_done(&sb2);
 
   // Test creation from long C string (heap allocation)
   const char *longStr = "this is a very long string that exceeds SSO capacity";
@@ -33,14 +33,14 @@ static void testStringBufferCreation(void) {
   TEST_ASSERT(sb3.length == strlen(longStr), "StringBuffer should have correct length");
   TEST_ASSERT(sb3.capacity >= strlen(longStr), "StringBuffer should have sufficient capacity");
   TEST_ASSERT(strcmp(sb3.data, longStr) == 0, "StringBuffer should contain correct string");
-  StringBuffer_destroy(&sb3);
+  StringBuffer_done(&sb3);
 
   // Test creation with specific capacity
   StringBuffer sb4;
   StringBuffer_initWithCapacity(&sb4, 100);
   TEST_ASSERT(sb4.length == 0, "StringBuffer should be empty");
   TEST_ASSERT(sb4.capacity >= 100, "StringBuffer should have requested capacity");
-  StringBuffer_destroy(&sb4);
+  StringBuffer_done(&sb4);
 }
 
 /// Test substring creation
@@ -53,21 +53,21 @@ static void testSubstringCreation(void) {
   TEST_ASSERT(result1, "Substring creation should succeed");
   TEST_ASSERT(sb1.length == 5, "Substring should have correct length");
   TEST_ASSERT(strcmp(sb1.data, "World") == 0, "Substring should contain correct content");
-  StringBuffer_destroy(&sb1);
+  StringBuffer_done(&sb1);
 
   // Test substring at beginning
   StringBuffer sb2;
   bool result2 = StringBuffer_initSubstring(&sb2, source, 0, 5); // "Hello"
   TEST_ASSERT(result2, "Substring at beginning should succeed");
   TEST_ASSERT(strcmp(sb2.data, "Hello") == 0, "Substring should contain correct content");
-  StringBuffer_destroy(&sb2);
+  StringBuffer_done(&sb2);
 
   // Test full string as substring
   StringBuffer sb3;
   bool result3 = StringBuffer_initSubstring(&sb3, source, 0, strlen(source));
   TEST_ASSERT(result3, "Full string substring should succeed");
   TEST_ASSERT(strcmp(sb3.data, source) == 0, "Substring should match original");
-  StringBuffer_destroy(&sb3);
+  StringBuffer_done(&sb3);
 
   // Test invalid indices
   StringBuffer sb4;
@@ -93,7 +93,7 @@ static void testCharacterAccess(void) {
   TEST_ASSERT(StringBuffer_charAt(&sb, 1) == 'a', "Character should be modified");
   TEST_ASSERT(strcmp(sb.data, "Hallo") == 0, "String should be modified");
 
-  StringBuffer_destroy(&sb);
+  StringBuffer_done(&sb);
 }
 
 /// Test append operations
@@ -127,8 +127,8 @@ static void testAppendOperations(void) {
   StringBuffer_appendStringBuffer(&sb, &other);
   TEST_ASSERT(strcmp(sb.data, "Hello World!Test123") == 0, "StringBuffer append should work");
 
-  StringBuffer_destroy(&sb);
-  StringBuffer_destroy(&other);
+  StringBuffer_done(&sb);
+  StringBuffer_done(&other);
 }
 
 /// Test SSO to heap transition
@@ -151,7 +151,7 @@ static void testSSOToHeapTransition(void) {
   TEST_ASSERT(sb.length == 26, "Should handle heap operations");
   TEST_ASSERT(strcmp(sb.data, "1234567890123456 more text") == 0, "Content should be correct");
 
-  StringBuffer_destroy(&sb);
+  StringBuffer_done(&sb);
 }
 
 /// Test insert and remove operations
@@ -175,7 +175,7 @@ static void testInsertRemove(void) {
   StringBuffer_remove(&sb, 8, 100); // Remove " World" (length adjustment)
   TEST_ASSERT(strcmp(sb.data, "Hi Hello") == 0, "Remove from end should work");
 
-  StringBuffer_destroy(&sb);
+  StringBuffer_done(&sb);
 }
 
 /// Test clear and capacity management
@@ -200,7 +200,7 @@ static void testClearAndCapacity(void) {
   StringBuffer_shrinkToFit(&sb);
   TEST_ASSERT(sb.capacity >= sb.length, "Shrink should fit content");
 
-  StringBuffer_destroy(&sb);
+  StringBuffer_done(&sb);
 }
 
 /// Test comparison operations
@@ -219,9 +219,9 @@ static void testComparisonOperations(void) {
   TEST_ASSERT(StringBuffer_compare(&sb1, &sb3) < 0, "Hello should be less than World");
   TEST_ASSERT(StringBuffer_compare(&sb3, &sb1) > 0, "World should be greater than Hello");
 
-  StringBuffer_destroy(&sb1);
-  StringBuffer_destroy(&sb2);
-  StringBuffer_destroy(&sb3);
+  StringBuffer_done(&sb1);
+  StringBuffer_done(&sb2);
+  StringBuffer_done(&sb3);
 }
 
 /// Test search operations
@@ -251,7 +251,7 @@ static void testSearchOperations(void) {
   TEST_ASSERT(
       StringBuffer_indexOfString(&sb, "xyz", 0) == SIZE_MAX, "Should not find non-existent string");
 
-  StringBuffer_destroy(&sb);
+  StringBuffer_done(&sb);
 }
 
 /// Test edge cases and error conditions
@@ -283,7 +283,7 @@ static void testEdgeCases(void) {
       StringBuffer_indexOfString(&sb, "test", 0) == SIZE_MAX,
       "indexOfString on empty string should return SIZE_MAX");
 
-  StringBuffer_destroy(&sb);
+  StringBuffer_done(&sb);
 }
 
 /// Main test runner

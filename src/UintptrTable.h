@@ -41,13 +41,13 @@ typedef struct {
   size_t tombstones;
 } UintptrVoidTable;
 
-/// Create a new hash table
-/// \return Pointer to new table or NULL on allocation failure
-UintptrVoidTable *UintptrVoidTable_create(void);
+/// Initialize a new hash table
+/// \param table Pointer to table to initialize (must not be NULL)
+void UintptrVoidTable_init(UintptrVoidTable *table);
 
-/// Destroy a hash table and free all memory
-/// \param table Table to destroy
-void UintptrVoidTable_destroy(UintptrVoidTable *table);
+/// Finalize a hash table and free its allocated memory
+/// \param table Table to finalize (can be NULL)
+void UintptrVoidTable_done(UintptrVoidTable *table);
 
 /// Find the entry for a given key (core lookup function)
 /// \param table Hash table to search

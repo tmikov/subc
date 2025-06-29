@@ -86,24 +86,23 @@ UintptrTableEntry *UintptrVoidTable_lookupEntryFor(UintptrVoidTable *table, uint
   }
 }
 
-UintptrVoidTable *UintptrVoidTable_create(void) {
-  UintptrVoidTable *table = xmalloc(sizeof(UintptrVoidTable));
+void UintptrVoidTable_init(UintptrVoidTable *table) {
+  assert(table != NULL && "table cannot be NULL");
 
   table->capacity = UINTPTR_TABLE_INITIAL_SIZE;
   table->entries = xcalloc(table->capacity, sizeof(UintptrTableEntry));
   table->count = 0;
   table->tombstones = 0;
-
-  return table;
 }
 
-void UintptrVoidTable_destroy(UintptrVoidTable *table) {
-  if (table == NULL) {
-    return;
+void UintptrVoidTable_done(UintptrVoidTable *table) {
+  if (table != NULL && table->entries != NULL) {
+    free(table->entries);
+    table->entries = NULL;
+    table->capacity = 0;
+    table->count = 0;
+    table->tombstones = 0;
   }
-
-  free(table->entries);
-  free(table);
 }
 
 bool UintptrVoidTable_insert(UintptrVoidTable *table, uintptr_t key, VALUE_TYPE value) {
