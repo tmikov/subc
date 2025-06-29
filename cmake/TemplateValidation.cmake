@@ -9,6 +9,7 @@
 #   INPUT_FILE - Path to the template file (.templ)
 #   OUTPUT_FILE - Path to the generated file to validate
 #   SUBSTITUTIONS - List of substitution arguments (e.g., "-DNAME=VALUE")
+#   EXTRA_FLAGS - Optional list of additional flags to pass to templ (e.g., "--no-line-directive")
 #   TARGET_NAME - Optional custom name for the validation target
 #
 # Returns:
@@ -28,7 +29,7 @@ function(validate_template_file)
     # Parse arguments
     set(options "")
     set(oneValueArgs INPUT_FILE OUTPUT_FILE TARGET_NAME)
-    set(multiValueArgs SUBSTITUTIONS)
+    set(multiValueArgs SUBSTITUTIONS EXTRA_FLAGS)
 
     cmake_parse_arguments(VALIDATE_TEMPL "${options}" "${oneValueArgs}" "${multiValueArgs}" ${ARGN})
 
@@ -79,6 +80,7 @@ function(validate_template_file)
         ${CMAKE_COMMAND} -E env python3 "${PROJECT_SOURCE_DIR}/templ.py"
         --check
         -v
+        ${VALIDATE_TEMPL_EXTRA_FLAGS}
         ${VALIDATE_TEMPL_SUBSTITUTIONS}
         "${INPUT_FILE_REL}"
         "${OUTPUT_FILE_NAME}"
@@ -118,6 +120,7 @@ endfunction()
 #   INPUT_FILE - Path to the template file (.templ)
 #   OUTPUT_FILE - Path to the generated file to validate
 #   SUBSTITUTIONS - List of substitution arguments (e.g., "-DNAME=VALUE")
+#   EXTRA_FLAGS - Optional list of additional flags to pass to templ (e.g., "--no-line-directive")
 #   REGENERATION_TARGET - The shared regeneration target to add individual regeneration to
 #
 # Example:
@@ -132,7 +135,7 @@ function(add_template_validation_dependency TARGET)
     # Parse arguments
     set(options "")
     set(oneValueArgs INPUT_FILE OUTPUT_FILE REGENERATION_TARGET)
-    set(multiValueArgs SUBSTITUTIONS)
+    set(multiValueArgs SUBSTITUTIONS EXTRA_FLAGS)
 
     cmake_parse_arguments(ADD_VALIDATION "${options}" "${oneValueArgs}" "${multiValueArgs}" ${ARGN})
 
@@ -146,6 +149,7 @@ function(add_template_validation_dependency TARGET)
         INPUT_FILE "${ADD_VALIDATION_INPUT_FILE}"
         OUTPUT_FILE "${ADD_VALIDATION_OUTPUT_FILE}"
         SUBSTITUTIONS ${ADD_VALIDATION_SUBSTITUTIONS}
+        EXTRA_FLAGS ${ADD_VALIDATION_EXTRA_FLAGS}
     )
 
     # Add validation dependency to the target
@@ -175,6 +179,7 @@ function(add_template_validation_dependency TARGET)
     # Build the regeneration command (without --check flag) using Python script
     set(REGEN_COMMAND
         ${CMAKE_COMMAND} -E env python3 "${PROJECT_SOURCE_DIR}/templ.py"
+        ${ADD_VALIDATION_EXTRA_FLAGS}
         ${ADD_VALIDATION_SUBSTITUTIONS}
         "${INPUT_FILE_REL}"
         "${OUTPUT_FILE_NAME}"

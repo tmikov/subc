@@ -19,7 +19,7 @@ def process_line(line: str, substitutions: List[Tuple[str, str]]) -> str:
     return line
 
 
-def process_template(input_file: str, substitutions: List[Tuple[str, str]]) -> Tuple[str, str]:
+def process_template(input_file: str, substitutions: List[Tuple[str, str]], no_line_directive: bool = False) -> Tuple[str, str]:
     """
     Process a template file with substitutions.
     Returns (processed_content, hash_string).
@@ -75,7 +75,8 @@ def process_template(input_file: str, substitutions: List[Tuple[str, str]]) -> T
     for old, new in substitutions:
         header += f"/// -D{old}={new}\n"
     header += "\n"
-    header += f'#line 1 "{input_file}"\n'
+    if not no_line_directive:
+        header += f'#line 1 "{input_file}"\n'
 
     return header + ''.join(output_lines), hash_value
 
@@ -112,6 +113,8 @@ Examples:
                         help='Check if output file hash matches input (no generation)')
     parser.add_argument('-v', '--verbose', action='store_true',
                         help='Verbose output (print success messages)')
+    parser.add_argument('--no-line-directive', action='store_true',
+                        help='Suppress #line directive in generated output')
 
     # Show help if no arguments provided
     if len(sys.argv) == 1:
@@ -142,7 +145,7 @@ Examples:
 
     # Process template
     try:
-        processed_content, new_hash = process_template(args.input_file, substitutions)
+        processed_content, new_hash = process_template(args.input_file, substitutions, args.no_line_directive)
     except FileNotFoundError:
         print(f"Error: Input file not found: {args.input_file}", file=sys.stderr)
         sys.exit(1)
