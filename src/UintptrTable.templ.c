@@ -1,4 +1,4 @@
-#include "UintptrTable.h"
+#include "UintptrTable.templ.h"
 
 #include "xmalloc.h"
 
@@ -6,10 +6,19 @@
 #include <stdlib.h>
 #include <string.h>
 
+/// Empty entry marker - key value of 0 indicates an empty slot
+#define UINTPTR_TABLE_EMPTY_KEY ((uintptr_t)0)
+
+/// Tombstone marker - key value of all 0xF bits indicates a deleted entry
+#define UINTPTR_TABLE_TOMBSTONE_KEY (~(uintptr_t)0)
+
+/// Initial table size (must be power of 2)
+#define UINTPTR_TABLE_INITIAL_SIZE 256
+
 /// Check if table needs to grow due to load factor
 /// \param table Hash table to check
 /// \return true if resize is needed
-static bool needsResize(UintptrVoidTable *table) {
+static bool needsResize(UintptrTableTempl *table) {
   // Resize if valid entries > 3/4 of capacity
   if (table->count * 4 >= table->capacity * 3) {
     return true;
@@ -24,25 +33,25 @@ static bool needsResize(UintptrVoidTable *table) {
 /// Resize table to new capacity and rehash all entries
 /// \param table Hash table to resize
 /// \param newCapacity New capacity (must be power of 2)
-static void resizeTable(UintptrVoidTable *table, size_t newCapacity) {
+static void resizeTable(UintptrTableTempl *table, size_t newCapacity) {
   assert(table != NULL && "table cannot be NULL");
   assert((newCapacity & (newCapacity - 1)) == 0 && "capacity must be power of 2");
 
   // Save old table state
-  UintptrTableEntry *oldEntries = table->entries;
+  UintptrTableTemplEntry *oldEntries = table->entries;
   size_t oldCapacity = table->capacity;
 
   // Initialize new table
-  table->entries = xcalloc(newCapacity, sizeof(UintptrTableEntry));
+  table->entries = xcalloc(newCapacity, sizeof(UintptrTableTemplEntry));
   table->capacity = newCapacity;
   table->count = 0;
   table->tombstones = 0;
 
   // Rehash all valid entries from old table
   for (size_t i = 0; i < oldCapacity; i++) {
-    UintptrTableEntry *entry = &oldEntries[i];
+    UintptrTableTemplEntry *entry = &oldEntries[i];
     if (entry->key != UINTPTR_TABLE_EMPTY_KEY && entry->key != UINTPTR_TABLE_TOMBSTONE_KEY) {
-      UintptrTableEntry *newEntry = UintptrVoidTable_lookupEntryFor(table, entry->key);
+      UintptrTableTemplEntry *newEntry = UintptrTableTempl_lookupEntryFor(table, entry->key);
       newEntry->key = entry->key;
       newEntry->value = entry->value;
       table->count++;
@@ -52,7 +61,7 @@ static void resizeTable(UintptrVoidTable *table, size_t newCapacity) {
   free(oldEntries);
 }
 
-UintptrTableEntry *UintptrVoidTable_lookupEntryFor(UintptrVoidTable *table, uintptr_t key) {
+UintptrTableTemplEntry *UintptrTableTempl_lookupEntryFor(UintptrTableTempl *table, uintptr_t key) {
   assert(table != NULL && "table cannot be NULL");
   assert(key != UINTPTR_TABLE_EMPTY_KEY && "key cannot be 0");
   assert(key != UINTPTR_TABLE_TOMBSTONE_KEY && "key cannot be tombstone value");
@@ -60,10 +69,10 @@ UintptrTableEntry *UintptrVoidTable_lookupEntryFor(UintptrVoidTable *table, uint
   size_t step = 1;
   const size_t mask = table->capacity - 1;
   size_t index = key & mask;
-  UintptrTableEntry *firstTombstone = NULL;
+  UintptrTableTemplEntry *firstTombstone = NULL;
 
   while (true) {
-    UintptrTableEntry *entry = &table->entries[index];
+    UintptrTableTemplEntry *entry = &table->entries[index];
 
     if (entry->key == key) {
       // Found the key
@@ -86,16 +95,16 @@ UintptrTableEntry *UintptrVoidTable_lookupEntryFor(UintptrVoidTable *table, uint
   }
 }
 
-void UintptrVoidTable_init(UintptrVoidTable *table) {
+void UintptrTableTempl_init(UintptrTableTempl *table) {
   assert(table != NULL && "table cannot be NULL");
 
   table->capacity = UINTPTR_TABLE_INITIAL_SIZE;
-  table->entries = xcalloc(table->capacity, sizeof(UintptrTableEntry));
+  table->entries = xcalloc(table->capacity, sizeof(UintptrTableTemplEntry));
   table->count = 0;
   table->tombstones = 0;
 }
 
-void UintptrVoidTable_done(UintptrVoidTable *table) {
+void UintptrTableTempl_done(UintptrTableTempl *table) {
   if (table != NULL && table->entries != NULL) {
     free(table->entries);
     table->entries = NULL;
@@ -105,7 +114,7 @@ void UintptrVoidTable_done(UintptrVoidTable *table) {
   }
 }
 
-bool UintptrVoidTable_insert(UintptrVoidTable *table, uintptr_t key, VALUE_TYPE value) {
+bool UintptrTableTempl_insert(UintptrTableTempl *table, uintptr_t key, VALUE_TYPE value) {
   if (table == NULL || key == UINTPTR_TABLE_EMPTY_KEY || key == UINTPTR_TABLE_TOMBSTONE_KEY) {
     return false;
   }
@@ -115,7 +124,7 @@ bool UintptrVoidTable_insert(UintptrVoidTable *table, uintptr_t key, VALUE_TYPE 
     resizeTable(table, table->capacity * 2);
   }
 
-  UintptrTableEntry *entry = UintptrVoidTable_lookupEntryFor(table, key);
+  UintptrTableTemplEntry *entry = UintptrTableTempl_lookupEntryFor(table, key);
 
   if (entry->key == UINTPTR_TABLE_EMPTY_KEY) {
     // New entry
@@ -137,12 +146,12 @@ bool UintptrVoidTable_insert(UintptrVoidTable *table, uintptr_t key, VALUE_TYPE 
   }
 }
 
-bool UintptrVoidTable_remove(UintptrVoidTable *table, uintptr_t key) {
+bool UintptrTableTempl_remove(UintptrTableTempl *table, uintptr_t key) {
   if (table == NULL || key == UINTPTR_TABLE_EMPTY_KEY || key == UINTPTR_TABLE_TOMBSTONE_KEY) {
     return false;
   }
 
-  UintptrTableEntry *entry = UintptrVoidTable_lookupEntryFor(table, key);
+  UintptrTableTemplEntry *entry = UintptrTableTempl_lookupEntryFor(table, key);
 
   if (entry->key == key) {
     // Found the key - replace with tombstone
@@ -157,21 +166,23 @@ bool UintptrVoidTable_remove(UintptrVoidTable *table, uintptr_t key) {
   return false;
 }
 
-UintptrTableEntry *UintptrVoidTable_find(UintptrVoidTable *table, uintptr_t key) {
+UintptrTableTemplEntry *UintptrTableTempl_find(UintptrTableTempl *table, uintptr_t key) {
   assert(table != NULL && key != UINTPTR_TABLE_EMPTY_KEY && key != UINTPTR_TABLE_TOMBSTONE_KEY);
-  UintptrTableEntry *entry = UintptrVoidTable_lookupEntryFor(table, key);
+  UintptrTableTemplEntry *entry = UintptrTableTempl_lookupEntryFor(table, key);
   return entry->key == key ? entry : NULL;
 }
 
-size_t UintptrVoidTable_size(UintptrVoidTable *table) {
+size_t UintptrTableTempl_size(UintptrTableTempl *table) {
   return (table != NULL) ? table->count : 0;
 }
 
-bool UintptrVoidTable_isEmpty(UintptrVoidTable *table) {
+bool UintptrTableTempl_isEmpty(UintptrTableTempl *table) {
   return (table == NULL) || (table->count == 0);
 }
 
-bool UintptrVoidTable_createIterator(UintptrVoidTable *table, UintptrVoidTableIterator *iterator) {
+bool UintptrTableTempl_createIterator(
+    UintptrTableTempl *table,
+    UintptrTableTemplIterator *iterator) {
   if (table == NULL || iterator == NULL) {
     return false;
   }
@@ -182,16 +193,16 @@ bool UintptrVoidTable_createIterator(UintptrVoidTable *table, UintptrVoidTableIt
   return true;
 }
 
-UintptrTableEntry *UintptrVoidTable_iteratorNext(UintptrVoidTableIterator *iterator) {
+UintptrTableTemplEntry *UintptrTableTempl_iteratorNext(UintptrTableTemplIterator *iterator) {
   if (iterator == NULL || iterator->table == NULL) {
     return NULL;
   }
 
-  UintptrVoidTable *table = iterator->table;
+  UintptrTableTempl *table = iterator->table;
 
   // Search for next valid entry starting from current index
   while (iterator->index < table->capacity) {
-    UintptrTableEntry *entry = &table->entries[iterator->index];
+    UintptrTableTemplEntry *entry = &table->entries[iterator->index];
     iterator->index++; // Advance for next call
 
     // Return entry if it's valid (not empty and not tombstone)

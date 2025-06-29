@@ -36,12 +36,26 @@ add_template_validation_dependency(validate-templates
         "-DVECTOR_TEMPL=VOID_VECTOR"
     REGENERATION_TARGET gen-templates
 )
-
 add_template_validation_dependency(validate-templates
     INPUT_FILE "src/vector.templ.c"
     OUTPUT_FILE "src/VoidVector.c"
     SUBSTITUTIONS "-DELEMENT_TYPE_DECL=" "-DVectorTempl=VoidVector" "-DELEMENT_TYPE=void *" "-Dvector.templ.h=VoidVector.h"
     REGENERATION_TARGET gen-templates
+)
+
+add_template_validation_dependency(validate-templates
+        INPUT_FILE "src/UintptrTable.templ.h"
+        OUTPUT_FILE "src/UintptrVoidTable.h"
+        SUBSTITUTIONS "-DUINTPTR_TABLE_TEMPL=UINTPTR_VOID_TABLE" "-DVALUE_TYPE_DECL=" "-DVALUE_TYPE=void *"
+            "-DUintptrTableTempl=UintptrVoidTable"
+        REGENERATION_TARGET gen-templates
+)
+add_template_validation_dependency(validate-templates
+        INPUT_FILE "src/UintptrTable.templ.c"
+        OUTPUT_FILE "src/UintptrVoidTable.c"
+        SUBSTITUTIONS "-DUINTPTR_TABLE_TEMPL=UINTPTR_VOID_TABLE" "-DVALUE_TYPE_DECL=" "-DVALUE_TYPE=void *"
+            "-DUintptrTableTempl=UintptrVoidTable" "-DUintptrTable.templ.h=UintptrVoidTable.h"
+        REGENERATION_TARGET gen-templates
 )
 
 enable_testing()

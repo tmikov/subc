@@ -6,12 +6,15 @@ add_library(c99core STATIC
     FileReader.c
     StringBuffer.c
     StringRef.c
-    UintptrTable.c
+    UintptrVoidTable.c
     VoidVector.c
     xmalloc.c
 )
 
-add_library(templDummy STATIC vector.templ.c vector.templ.h)
+add_library(templDummy STATIC
+        vector.templ.c vector.templ.h
+        UintptrTable.templ.c UintptrTable.templ.h
+)
 
 # Main executable links against the library
 add_executable(c99 c99.c)

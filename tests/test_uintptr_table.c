@@ -1,6 +1,6 @@
 #include "test_common.h"
 
-#include "UintptrTable.h"
+#include "UintptrVoidTable.h"
 
 #include <stdint.h>
 
@@ -20,7 +20,7 @@ static void testTableCreation(void) {
 static void testBasicInsertAndFind(void) {
   UintptrVoidTable table;
   UintptrVoidTable_init(&table);
-  UintptrTableEntry *entry;
+  UintptrVoidTableEntry *entry;
 
   // Test insertion
   VALUE_TYPE value1 = (VALUE_TYPE)0x1234;
@@ -53,7 +53,7 @@ static void testBasicInsertAndFind(void) {
 static void testUpdateExisting(void) {
   UintptrVoidTable table;
   UintptrVoidTable_init(&table);
-  UintptrTableEntry *entry;
+  UintptrVoidTableEntry *entry;
 
   VALUE_TYPE value1 = (VALUE_TYPE)0x1234;
   VALUE_TYPE value2 = (VALUE_TYPE)0x5678;
@@ -79,7 +79,7 @@ static void testUpdateExisting(void) {
 static void testRemoval(void) {
   UintptrVoidTable table;
   UintptrVoidTable_init(&table);
-  UintptrTableEntry *entry;
+  UintptrVoidTableEntry *entry;
 
   VALUE_TYPE value1 = (VALUE_TYPE)0x1234;
   VALUE_TYPE value2 = (VALUE_TYPE)0x5678;
@@ -119,7 +119,7 @@ static void testRemoval(void) {
 static void testQuadraticProbing(void) {
   UintptrVoidTable table;
   UintptrVoidTable_init(&table);
-  UintptrTableEntry *entry;
+  UintptrVoidTableEntry *entry;
 
   // Insert keys that will likely collide in initial positions
   // Using keys that have same low bits to force collisions
@@ -149,7 +149,7 @@ static void testQuadraticProbing(void) {
 static void testTableGrowth(void) {
   UintptrVoidTable table;
   UintptrVoidTable_init(&table);
-  UintptrTableEntry *entry;
+  UintptrVoidTableEntry *entry;
 
   // Insert enough keys to trigger growth (> 3/4 of initial capacity)
   // Initial capacity is 16, so insert 13+ keys
@@ -242,7 +242,7 @@ static void testNullParameters(void) {
 static void testEdgeCases(void) {
   UintptrVoidTable table;
   UintptrVoidTable_init(&table);
-  UintptrTableEntry *entry;
+  UintptrVoidTableEntry *entry;
 
   // Test with maximum uintptr_t value (excluding tombstone)
   uintptr_t maxKey = UINTPTR_TABLE_TOMBSTONE_KEY - 1;
@@ -296,7 +296,7 @@ static void testIterator(void) {
   bool foundKeys[5] = {false, false, false, false, false};
   size_t entryCount = 0;
 
-  UintptrTableEntry *entry;
+  UintptrVoidTableEntry *entry;
   while ((entry = UintptrVoidTable_iteratorNext(&iterator)) != NULL) {
     entryCount++;
 
@@ -353,7 +353,7 @@ static void testIteratorWithTombstones(void) {
   bool foundKeys[3] = {false, false, false};
   size_t entryCount = 0;
 
-  UintptrTableEntry *entry;
+  UintptrVoidTableEntry *entry;
   while ((entry = UintptrVoidTable_iteratorNext(&iterator)) != NULL) {
     entryCount++;
 
