@@ -8,6 +8,11 @@ add_executable(test_bufferz test_bufferz.c)
 target_link_libraries(test_bufferz c99core)
 add_test(NAME bufferz COMMAND test_bufferz)
 
+# BumpAlloc test executable
+add_executable(test_bumpallocator test_bumpallocator.c)
+target_link_libraries(test_bumpallocator c99core)
+add_test(NAME bumpallocator COMMAND test_bumpallocator)
+
 # File reader test executable
 add_executable(test_file_reader test_file_reader.c)
 target_link_libraries(test_file_reader c99core)

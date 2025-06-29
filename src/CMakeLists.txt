@@ -3,6 +3,7 @@ include_directories(${EXTERNAL_DIR}/md5-c)
 # Create static library with all core modules
 add_library(c99core STATIC
     BufferZ.c
+    BumpAlloc.c
     GrowableBuffer.c
     FileReader.c
     StringBuffer.c
