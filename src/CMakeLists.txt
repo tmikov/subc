@@ -13,6 +13,7 @@ add_library(c99core STATIC
     StringTable.c
     Terminal.c
     UintptrVoidTable.c
+    VarSizeVector.c
     VoidVector.c
     xmalloc.c
 )

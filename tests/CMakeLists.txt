@@ -50,6 +50,11 @@ add_executable(test_void_vector test_void_vector.c)
 target_link_libraries(test_void_vector c99core)
 add_test(NAME void_vector COMMAND test_void_vector)
 
+# VarSizeVector test executable
+add_executable(test_varsizevector test_varsizevector.c)
+target_link_libraries(test_varsizevector c99core)
+add_test(NAME varsizevector COMMAND test_varsizevector)
+
 # TypedPtrVector test executable
 add_executable(test_typed_ptr_vector test_typed_ptr_vector.c)
 target_link_libraries(test_typed_ptr_vector c99core)

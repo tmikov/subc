@@ -1,0 +1,134 @@
+#ifndef VAR_SIZE_VECTOR_H
+#define VAR_SIZE_VECTOR_H
+
+#include <assert.h>
+#include <stdbool.h>
+#include <stddef.h>
+#include <string.h>
+
+/// \file
+/// Dynamic array implementation for elements of variable width specified at construction time.
+
+/// Dynamic array of variable-width elements
+typedef struct {
+  /// Array of raw bytes containing elements
+  void *data;
+  /// Width of each element in bytes
+  size_t elementWidth;
+  /// Number of elements currently stored
+  size_t size;
+  /// Current capacity (total allocated space in elements)
+  size_t capacity;
+} VarSizeVector;
+
+/// Initialize a vector with default initial capacity
+/// \param vector Pointer to vector to initialize (must not be NULL)
+/// \param elementWidth Width of each element in bytes (must be > 0)
+void VarSizeVector_init(VarSizeVector *vector, size_t elementWidth);
+
+/// Initialize a vector with specified initial capacity
+/// \param vector Pointer to vector to initialize (must not be NULL)
+/// \param elementWidth Width of each element in bytes (must be > 0)
+/// \param initialCapacity Initial capacity to allocate
+void VarSizeVector_initWithCapacity(
+    VarSizeVector *vector,
+    size_t elementWidth,
+    size_t initialCapacity);
+
+/// Finalize a vector and free its allocated memory
+/// \param vector Vector to finalize (can be NULL)
+void VarSizeVector_done(VarSizeVector *vector);
+
+/// Access element at specified index
+/// \param vector Vector to access (must not be NULL)
+/// \param index Index of element to access (must be valid)
+/// \return Pointer to element at the specified index
+static inline void *VarSizeVector_at(VarSizeVector *vector, size_t index) {
+  assert(vector != NULL && "vector cannot be NULL");
+  assert(index < vector->size && "index out of bounds");
+  return (char *)vector->data + (index * vector->elementWidth);
+}
+
+/// Get the first element (front)
+/// \param vector Vector to access (must not be NULL and not empty)
+/// \return Pointer to first element in the vector
+static inline void *VarSizeVector_front(VarSizeVector *vector) {
+  assert(vector != NULL && "vector cannot be NULL");
+  assert(vector->size > 0 && "vector cannot be empty");
+  return vector->data;
+}
+
+/// Get the last element (back)
+/// \param vector Vector to access (must not be NULL and not empty)
+/// \return Pointer to last element in the vector
+static inline void *VarSizeVector_back(VarSizeVector *vector) {
+  assert(vector != NULL && "vector cannot be NULL");
+  assert(vector->size > 0 && "vector cannot be empty");
+  return (char *)vector->data + ((vector->size - 1) * vector->elementWidth);
+}
+
+/// Internal slow-path for pushBack when growth is needed
+/// \param vector Vector to modify
+/// \param element Pointer to element to add
+void VarSizeVector_pushBackSlow(VarSizeVector *vector, const void *element);
+
+/// Add element to the end of the vector (fast inline path)
+/// \param vector Vector to modify (must not be NULL)
+/// \param element Pointer to element to add (must not be NULL)
+static inline void VarSizeVector_pushBack(VarSizeVector *vector, const void *element) {
+  assert(vector != NULL && "vector cannot be NULL");
+  assert(element != NULL && "element cannot be NULL");
+
+  if (vector->size < vector->capacity) {
+    // Fast path - we have capacity
+    void *dest = (char *)vector->data + (vector->size * vector->elementWidth);
+    memcpy(dest, element, vector->elementWidth);
+    vector->size++;
+  } else {
+    // Slow path - need to grow
+    VarSizeVector_pushBackSlow(vector, element);
+  }
+}
+
+/// Remove and return the last element
+/// \param vector Vector to modify (must not be NULL)
+/// \param element_out Pointer to store the removed element (can be NULL)
+/// \return true if successful, false if vector is empty
+bool VarSizeVector_popBack(VarSizeVector *vector, void *element_out);
+
+/// Reserve capacity for at least the specified number of elements
+/// \param vector Vector to modify (must not be NULL)
+/// \param newCapacity Minimum capacity to ensure
+void VarSizeVector_reserve(VarSizeVector *vector, size_t newCapacity);
+
+/// Resize the vector to contain exactly the specified number of elements
+/// \param vector Vector to modify (must not be NULL)
+/// \param newSize New size for the vector
+/// \param fillElement Pointer to element to use for new elements if growing (can be NULL)
+void VarSizeVector_resize(VarSizeVector *vector, size_t newSize, const void *fillElement);
+
+/// Remove all elements from the vector (but keep capacity)
+/// \param vector Vector to clear (must not be NULL)
+void VarSizeVector_clear(VarSizeVector *vector);
+
+/// Insert element at specified position
+/// \param vector Vector to modify (must not be NULL)
+/// \param index Position to insert at (0 <= index <= size)
+/// \param element Pointer to element to insert (must not be NULL)
+void VarSizeVector_insert(VarSizeVector *vector, size_t index, const void *element);
+
+/// Remove element at specified position
+/// \param vector Vector to modify (must not be NULL)
+/// \param index Position to remove from (0 <= index < size)
+/// \param element_out Pointer to store removed element (can be NULL)
+/// \return true if successful, false on error
+bool VarSizeVector_erase(VarSizeVector *vector, size_t index, void *element_out);
+
+/// Remove elements in range [first, last)
+/// \param vector Vector to modify (must not be NULL)
+/// \param first First index to remove (inclusive)
+/// \param last Last index to remove (exclusive)
+/// \return true if successful, false on error
+bool VarSizeVector_eraseRange(VarSizeVector *vector, size_t first, size_t last);
+
+#endif // VAR_SIZE_VECTOR_H
