@@ -73,6 +73,36 @@ add_template_validation_dependency(validate-templates
         #EXTRA_FLAGS "--no-line-directive"
         REGENERATION_TARGET gen-templates
 )
+add_template_validation_dependency(validate-templates
+        INPUT_FILE "src/HashTable.templ.h"
+        OUTPUT_FILE "src/StringRefVoidTable.h"
+        SUBSTITUTIONS
+        "-DHASHTABLE_TEMPL_SIMPLE_KEY=0"
+        "-DHASHTABLE_TEMPL_SIMPLE_VALUE=1"
+        "-DHASHTABLE_TEMPL=STRINGREF_VOID_TABLE"
+        "-DHashTable.templ.h=StringRefVoidTable.h"
+        "-DELEMENT_TYPE_DECL=#import <StringRefKey.templ.inc>"
+        "-DKEY_TYPE=StringRef"
+        "-DVALUE_TYPE=void *"
+        "-DHashTableTempl=StringRefVoidTable"
+        #EXTRA_FLAGS "--no-line-directive"
+        REGENERATION_TARGET gen-templates
+)
+add_template_validation_dependency(validate-templates
+        INPUT_FILE "src/HashTable.templ.c"
+        OUTPUT_FILE "src/StringRefVoidTable.c"
+        SUBSTITUTIONS
+        "-DHASHTABLE_TEMPL_SIMPLE_KEY=0"
+        "-DHASHTABLE_TEMPL_SIMPLE_VALUE=1"
+        "-DHASHTABLE_TEMPL=STRINGREF_VOID_TABLE"
+        "-DHashTable.templ.h=StringRefVoidTable.h"
+        "-DELEMENT_TYPE_DECL="
+        "-DKEY_TYPE=StringRef"
+        "-DVALUE_TYPE=void *"
+        "-DHashTableTempl=StringRefVoidTable"
+        #EXTRA_FLAGS "--no-line-directive"
+        REGENERATION_TARGET gen-templates
+)
 
 enable_testing()
 add_subdirectory(tests)

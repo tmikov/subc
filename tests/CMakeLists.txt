@@ -2,6 +2,8 @@
 
 # Include the src directory for headers
 include_directories(${CMAKE_SOURCE_DIR}/src)
+# Include external directories
+include_directories(${CMAKE_SOURCE_DIR}/external/hashmap)
 
 # BufferZ test executable
 add_executable(test_bufferz test_bufferz.c)
@@ -52,6 +54,11 @@ add_test(NAME void_vector COMMAND test_void_vector)
 add_executable(test_typed_ptr_vector test_typed_ptr_vector.c)
 target_link_libraries(test_typed_ptr_vector c99core)
 add_test(NAME typed_ptr_vector COMMAND test_typed_ptr_vector)
+
+# StringRefVoidTable test executable
+add_executable(test_stringref_void_table test_stringref_void_table.c)
+target_link_libraries(test_stringref_void_table c99core)
+add_test(NAME stringref_void_table COMMAND test_stringref_void_table)
 
 # Add template validation as a test
 add_test(NAME template_validation 

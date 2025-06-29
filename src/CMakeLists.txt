@@ -1,3 +1,5 @@
+include_directories(${EXTERNAL_DIR}/hashmap)
+
 # Create static library with all core modules
 add_library(c99core STATIC
     BufferZ.c
@@ -6,6 +8,7 @@ add_library(c99core STATIC
     FileReader.c
     StringBuffer.c
     StringRef.c
+    StringRefVoidTable.c
     UintptrVoidTable.c
     VoidVector.c
     xmalloc.c
@@ -14,6 +17,7 @@ add_library(c99core STATIC
 add_library(templDummy STATIC
         vector.templ.c vector.templ.h
         HashTable.templ.c HashTable.templ.h
+        StringRefVoidTable.c StringRefVoidTable.h
 )
 
 # Main executable links against the library

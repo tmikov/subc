@@ -9,13 +9,12 @@
 #include <string.h>
 
 bool StringRef_equals(StringRef a, StringRef b) {
-  if (a.length != b.length) {
+  if (a.length != b.length)
     return false;
-  }
-
-  if (a.length == 0) {
+  if (a.length == 0)
     return true;
-  }
+  if (a.data == b.data)
+    return true;
 
   return memcmp(a.data, b.data, a.length) == 0;
 }
