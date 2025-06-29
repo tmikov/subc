@@ -1,5 +1,3 @@
-include_directories(${EXTERNAL_DIR}/md5-c)
-
 # Create static library with all core modules
 add_library(c99core STATIC
     BufferZ.c
@@ -11,7 +9,6 @@ add_library(c99core STATIC
     UintptrTable.c
     VoidVector.c
     xmalloc.c
-    ${EXTERNAL_DIR}/md5-c/md5-c/md5.c
 )
 
 add_library(templDummy STATIC vector.templ.c vector.templ.h)
