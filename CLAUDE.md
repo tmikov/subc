@@ -1,0 +1,334 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## Project Overview
+
+**c99** is a C compiler written in C for self-compilation, named for sentimental reasons. The project follows strict coding standards and is designed to be maintainable with small, focused files.
+
+### Key Characteristics
+- **Language**: C (C99 standard)
+- **Build System**: CMake with Ninja as preferred generator
+- **File Size Limit**: Keep source files under 1000 lines
+- **Source Organization**: All source/include files under `src/` directory
+- **Self-Compilation**: The compiler must be able to compile itself
+
+## Development Commands
+
+### Build System
+```bash
+# Build everything including tests
+cmake --build cmake-build-debug
+
+# Run all tests (8 test suites)
+ctest --verbose
+
+# Run specific test
+ctest -R <test_name>
+# Examples: ctest -R bufferz, ctest -R stringref, ctest -R file_reader
+
+# Run main executables
+./cmake-build-debug/src/c99 <source-file>
+./cmake-build-debug/src/templ <template-file>
+```
+
+### Code Formatting
+```bash
+# Format modified/staged files (smart mode)
+./utils/format.sh
+
+# Format all files
+./utils/format.sh -a
+
+# Interactive formatting with diff preview
+./utils/format.sh -i
+
+# Force format last commit without prompting
+./utils/format.sh -f
+```
+
+### Template Management
+```bash
+# Validate that generated files are up-to-date with templates
+cmake --build cmake-build-debug --target validate-templates
+
+# Regenerate all template files
+cmake --build cmake-build-debug --target gen-templates
+```
+
+## Project Structure
+
+```
+c99/
+├── CMakeLists.txt          # Root build configuration
+├── .clang-format          # Code style configuration
+├── doc/
+│   └── CodingStyle.md      # Comprehensive coding standards
+├── src/                    # All source and header files
+│   ├── CMakeLists.txt      # Source build configuration
+│   ├── c99.c              # Main compiler executable
+│   ├── templ.c            # Template processor executable
+│   ├── BufferZ.h/.c        # Zero-terminated immutable buffers
+│   ├── GrowableBuffer.h/.c # Non-opaque dynamic buffer
+│   ├── FileReader.h/.c     # File reading utilities
+│   ├── StringRef.h/.c      # Lightweight string references
+│   ├── UintptrTable.h/.c   # Hash table with uintptr_t keys
+│   ├── VoidVector.h/.c     # Dynamic array for void* elements
+│   └── xmalloc.h/.c        # Fail-fast memory allocation wrappers
+├── tests/                  # Unit test infrastructure
+│   ├── CMakeLists.txt      # Test build configuration
+│   ├── test_common.h       # Test macros and utilities
+│   └── test_*.c           # Individual module tests
+└── utils/
+    └── format.sh           # Code formatting script
+```
+
+## Coding Standards
+
+**IMPORTANT**: All coding style guidelines, naming conventions, formatting rules, and documentation requirements are defined in [`doc/CodingStyle.md`](doc/CodingStyle.md). This is the single source of truth for code style in this project.
+
+## Architecture Overview
+
+### Core Design Philosophy
+- **Self-Compiling C Compiler**: All code must be C99-compatible
+- **Fail-Fast Memory Management**: Uses xmalloc wrappers that abort on allocation failure
+- **Template System**: C code generation via string substitution (templ tool)
+- **Modular Components**: Small, focused files with clear responsibilities
+
+### Build Architecture
+- **Static Library**: `c99core` contains all foundational modules
+- **Executables**: `c99` (main compiler) and `templ` (template processor)
+- **Testing**: CMake/CTest with 8 comprehensive test suites (100% pass rate)
+
+### Memory Management Strategy
+The project uses a fail-fast approach through xmalloc wrappers:
+- `xmalloc()`, `xcalloc()`, `xrealloc()`, `xstrdup()` never return NULL
+- Eliminates error checking throughout codebase (~20+ lines saved per module)
+- Modern systems with overcommit make allocation failures rare
+- Philosophy: Better to fail-fast than have unpredictable behavior
+
+## Implemented Components
+
+### BufferZ - Zero-Terminated Immutable Buffer Abstraction
+- **Purpose**: Manages ownership of zero-terminated string-like data
+- **Key Feature**: Takes ownership without copying data
+- **Custom Destructors**: Supports custom cleanup functions with context
+- **API Functions**:
+  - `BufferZ_create(start, end, id, customDestroy, context)`
+  - `BufferZ_getStart()`, `BufferZ_getEnd()`, `BufferZ_getId()`
+  - `BufferZ_destroy()`
+- **Validation**: Asserts that end pointer points to null terminator
+
+### GrowableBuffer - Dynamic Buffer Management
+- **Purpose**: Non-opaque struct for accumulating data of unknown size
+- **Key Features**:
+  - Automatic growth (doubles capacity when needed)
+  - Direct field access (data, capacity, used)
+  - Fail-fast behavior with xmalloc integration
+- **API Functions**:
+  - `GrowableBuffer_init(gb, initialCapacity)` - void return (never fails)
+  - `GrowableBuffer_ensureCapacity(gb, requiredCapacity)` - void return
+  - `GrowableBuffer_append(gb, data, size)` - void return
+  - `GrowableBuffer_appendChar(gb, ch)` - void return
+  - `GrowableBuffer_clear(gb)`, `GrowableBuffer_free(gb)`
+- **Design**: Non-opaque for efficiency and direct field access
+
+### FileReader - File Reading Utilities
+- **Purpose**: Read files and file descriptors into BufferZ instances
+- **Key Features**:
+  - Handles both seekable files and non-seekable inputs (pipes, stdin)
+  - Optimized buffer utilization (reads into full available capacity)
+  - Zero-terminated output guaranteed
+- **API Functions**:
+  - `FileReader_readFd(fd, id)` - Reads from file descriptor
+  - `FileReader_readPath(path, id)` - Reads from file path
+- **Performance**: Uses full buffer capacity rather than fixed chunks
+
+### StringRef - Lightweight String References
+- **Purpose**: Non-owning string references (like `std::string_view`)
+- **Key Features**: Lightweight, no memory allocation, substring operations
+- **Use Case**: Parsing and tokenization without copying strings
+
+### VoidVector - Dynamic Array Implementation
+- **Purpose**: Dynamic array for void* elements (similar to `std::vector<void*>`)
+- **API Functions**: `VoidVector_pushBack()`, `VoidVector_get()`, etc.
+
+### UintptrTable - Hash Table Implementation
+- **Purpose**: Hash table with uintptr_t keys using quadratic probing
+- **Use Case**: Symbol tables and identifier mapping
+
+### xmalloc - Fail-Fast Memory Allocation
+- **Purpose**: Eliminate complex allocation error handling throughout codebase
+- **Philosophy**: Modern systems with overcommit make malloc failures rare
+- **Key Features**:
+  - Never return NULL - abort() on allocation failure
+  - GCC `malloc` attributes for optimization
+  - Clear error messages to stderr before abort
+- **API Functions**:
+  - `xmalloc(size)`, `xcalloc(nmemb, size)`, `xrealloc(ptr, size)`, `xstrdup(s)`
+- **Impact**: Eliminated ~20+ lines of error checking code throughout project
+
+### Template System
+The `templ` tool enables generic programming in C:
+- Template files: `.templ.h/.templ.c` with preprocessor-controlled sections
+- String substitution generates specialized versions
+- Example: `VectorTempl` → `VoidVector` with `ELEMENT_TYPE=void*`
+
+
+## Testing Infrastructure
+
+### Test Structure
+- **Framework**: CMake/CTest integration with custom macros
+- **Test Count**: 8 test suites (BufferZ, GrowableBuffer, FileReader, xmalloc, UintptrTable, StringRef, VoidVector, StringBuffer)
+- **Test Macros**: Defined in `tests/test_common.h`
+  - `TEST_ASSERT(condition, message)`
+  - `TEST_FAIL(message)`, `TEST_PASS()`
+  - `TEST_ASSERT_PTR_EQ/NE`, `TEST_ASSERT_INT_EQ`
+- **Coverage**: Every core module has comprehensive tests
+- **Current Status**: All 8 test suites passing (100% success rate)
+
+### Test Commands
+```bash
+# All tests
+ctest --verbose
+
+# Specific tests (by name)
+ctest -R bufferz
+ctest -R growable_buffer
+ctest -R file_reader
+ctest -R xmalloc
+ctest -R uintptr_table
+ctest -R stringbuffer
+ctest -R stringref
+ctest -R void_vector
+```
+
+## Development Patterns Established
+
+### Memory Management Philosophy
+- **Fail-Fast Approach**: Use xmalloc family instead of malloc/realloc/calloc
+- **No Error Checking**: xmalloc functions never return NULL
+- **Ownership Transfer**: BufferZ takes ownership without copying
+- **Custom Destructors**: Handle specialized cleanup with user context
+
+### Error Handling Patterns
+- **Assertions**: Use `assert()` for contract verification and debugging
+- **Input Validation**: Check parameters before processing, return NULL for invalid inputs
+- **Allocation**: Never check allocation results - let xmalloc handle failures
+
+### API Design Patterns
+- **Object Initialization**: Object-like APIs should take a pointer to initialize rather than returning heap-allocated objects
+- **Naming Convention**: Use `TypeName_init()` for initialization and `TypeName_done()` for cleanup/finalization
+- **Flexibility Benefits**: This approach allows objects to be stack-allocated, embedded in other structures, or placed in custom memory pools
+- **Example**: `GrowableBuffer_init(GrowableBuffer *gb, size_t initialCapacity)` and `GrowableBuffer_done(GrowableBuffer *gb)` allow the caller to control object placement and lifetime
+
+### Performance Optimizations
+- **Buffer Utilization**: Read into full available buffer space, not fixed chunks
+- **Growth Strategy**: Double capacity to minimize reallocations
+- **Non-Opaque Structs**: Allow direct field access when beneficial (GrowableBuffer)
+
+
+## Development Workflow
+
+### Adding New Modules
+1. Create `ModuleName.h` with full Doxygen documentation (see [`doc/CodingStyle.md`](doc/CodingStyle.md))
+2. Implement `ModuleName.c` following coding standards
+3. Add to `src/CMakeLists.txt` (including xmalloc.c dependency)
+4. Create `test_modulename.c` in `tests/`
+5. Add test to `tests/CMakeLists.txt`
+6. Build and ensure all tests pass
+
+
+### Key Development Insights
+- **Non-Opaque Benefits**: GrowableBuffer's non-opaque design allows efficient direct field access and buffer optimization
+- **Allocation Simplification**: xmalloc integration dramatically simplified codebase by eliminating error propagation
+- **Performance**: Reading full buffer capacity vs fixed chunks significantly reduces syscalls for large files
+- **Testing**: Comprehensive test coverage prevents regressions during refactoring
+
+## Current Implementation Status
+
+### ✅ Complete Foundation
+- Basic project structure
+- BufferZ abstraction for string handling
+- GrowableBuffer for dynamic data accumulation
+- FileReader for loading source files
+- StringRef for lightweight string operations
+- VoidVector and UintptrTable data structures
+- xmalloc for simplified memory management
+- Template system (templ tool)
+- Comprehensive coding standards
+- Complete unit testing infrastructure (8 test suites)
+- Code formatting automation
+
+### 🚧 Missing Compiler Components
+- Lexical analyzer (tokenizer)
+- Parser (syntax analysis)
+- Abstract Syntax Tree (AST) representation
+- Semantic analysis
+- Code generation
+- Symbol table management
+- Error reporting system
+
+## Important Development Notes
+
+- **Self-Compilation Goal**: Any new code must be compilable by a C99 compiler
+- **Coding Standards**: Follow [`doc/CodingStyle.md`](doc/CodingStyle.md) for all style, naming, and documentation requirements
+- **Test-Driven**: Create tests alongside new functionality
+- **Memory Management**: Always use xmalloc family, never malloc/realloc directly
+- **Performance**: Consider buffer utilization patterns and growth strategies
+
+## Current State
+
+The project builds successfully with CMake and all 8 test suites pass (100% success rate). The main executable currently reads and processes source files using FileReader. Documentation is comprehensive and up-to-date. Memory management is simplified and consistent. File reading is optimized for performance.
+
+The foundation is robust and ready for compiler-specific components. The memory management, I/O, and testing infrastructure provide a solid base for implementing lexical analysis and parsing components. The codebase exemplifies clean, maintainable C development practices suitable for a self-compiling compiler.
+
+The foundational infrastructure is complete and ready for implementing the actual compiler components using the existing abstractions.
+
+## Template Validation System
+
+The project includes a CMake-based template validation system that automatically checks if generated files are up-to-date with their templates using MD5 hash comparison.
+
+### CMake Functions
+
+Two functions are available in `cmake/TemplateValidation.cmake`:
+
+#### `validate_template_file()`
+Creates a validation target that runs `templ --check` and generates a stamp file.
+
+```cmake
+validate_template_file(
+  INPUT_FILE "src/vector.templ.h"
+  OUTPUT_FILE "src/VoidVector.h"
+  SUBSTITUTIONS "-DELEMENT_TYPE=void*" "-DVoidVector=VoidVector"
+  TARGET_NAME validate_void_vector  # Optional
+)
+```
+
+#### `add_template_validation_dependency()`
+Convenience function that adds template validation as a dependency to an existing target.
+
+```cmake
+add_template_validation_dependency(my_target
+  INPUT_FILE "src/vector.templ.h"
+  OUTPUT_FILE "src/VoidVector.h"
+  SUBSTITUTIONS "-DELEMENT_TYPE=void*" "-DVoidVector=VoidVector"
+)
+```
+
+### Key Features
+
+- **Efficient**: Only runs when template files or substitutions change
+- **Dependency Tracking**: Integrates with CMake's build system
+- **Stamp Files**: Creates witness files in `${CMAKE_BINARY_DIR}/template_checks/`
+- **Clear Errors**: Shows hash mismatches with expected vs actual values
+- **Parallel Safe**: Works correctly in parallel builds
+
+### Usage Notes
+
+- **Avoid Circular Dependencies**: Don't add validation to targets that `templ` depends on (like `c99core`)
+- **Use for High-Level Targets**: Add validation dependencies to application targets or create separate validation targets
+- **Hash-Based Detection**: Uses MD5 hashes to detect changes in both template content and substitutions
+
+### Template Validation Details
+- Checking or regenerating the templates is done using the cmake targets `validate-templates` and `gen-templates`.
