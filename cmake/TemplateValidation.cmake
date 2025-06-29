@@ -2,8 +2,8 @@
 # CMake module for validating template files using the templ tool
 
 # Function to validate a template file against its generated output
-# This creates a custom command that runs `templ --check` and creates a stamp file
-# The stamp file is only updated when the check passes, enabling efficient incremental builds
+# This creates a custom target that runs `templ --check` every time it's built
+# Note: With #import directives, we cannot cache validation results as imported files may change
 #
 # Parameters:
 #   INPUT_FILE - Path to the template file (.templ)
@@ -11,10 +11,6 @@
 #   SUBSTITUTIONS - List of substitution arguments (e.g., "-DNAME=VALUE")
 #   EXTRA_FLAGS - Optional list of additional flags to pass to templ (e.g., "--no-line-directive")
 #   TARGET_NAME - Optional custom name for the validation target
-#
-# Returns:
-#   Sets VALIDATION_STAMP_FILE variable with the path to the stamp file
-#   This can be used as a dependency for other targets
 #
 # Example:
 #   validate_template_file(
@@ -58,14 +54,6 @@ function(validate_template_file)
         set(VALIDATE_TEMPL_TARGET_NAME "${OUTPUT_NAME}-target")
     endif()
 
-    # Create stamp file directory and path
-    set(STAMP_DIR "${CMAKE_CURRENT_BINARY_DIR}/template_checks")
-    get_filename_component(OUTPUT_BASENAME "${VALIDATE_TEMPL_OUTPUT_FILE}" NAME)
-    set(STAMP_FILE "${STAMP_DIR}/${OUTPUT_BASENAME}.stamp")
-
-    # Ensure stamp directory exists
-    file(MAKE_DIRECTORY "${STAMP_DIR}")
-
     # Get the directory of the output file
     get_filename_component(OUTPUT_DIR "${VALIDATE_TEMPL_OUTPUT_FILE}" DIRECTORY)
 
@@ -86,34 +74,23 @@ function(validate_template_file)
         "${OUTPUT_FILE_NAME}"
     )
 
-    # Create custom command that generates the stamp file
-    add_custom_command(
-        OUTPUT "${STAMP_FILE}"
-        COMMAND ${TEMPL_COMMAND} > "${STAMP_FILE}"
+    # Create custom target that always runs validation
+    # Note: We use ALL to ensure it runs with default build, but this is optional
+    add_custom_target(${VALIDATE_TEMPL_TARGET_NAME}
+        COMMAND ${TEMPL_COMMAND}
         WORKING_DIRECTORY "${OUTPUT_DIR}"
-        DEPENDS
-            "${VALIDATE_TEMPL_INPUT_FILE}"
-            "${VALIDATE_TEMPL_OUTPUT_FILE}"
-            "${PROJECT_SOURCE_DIR}/templ.py"
-        COMMENT "Validating template ${OUTPUT_BASENAME}"
+        COMMENT "Validating template ${OUTPUT_FILE_NAME}"
         VERBATIM
     )
 
-    # Create custom target that depends on the stamp file
-    add_custom_target(${VALIDATE_TEMPL_TARGET_NAME}
-        DEPENDS "${STAMP_FILE}"
-    )
-
     # Set output variable for the caller
-    set(VALIDATION_STAMP_FILE "${STAMP_FILE}" PARENT_SCOPE)
-
-    # Also set a variable with the target name for convenience
     set(VALIDATION_TARGET "${VALIDATE_TEMPL_TARGET_NAME}" PARENT_SCOPE)
 
 endfunction()
 
 # Convenience function to add template validation as a dependency to an existing target
 # Also creates regeneration targets for the template
+# Note: Validation will run every time the dependent target is built
 #
 # Parameters:
 #   TARGET - The target to add the validation dependency to

@@ -19,55 +19,130 @@ def process_line(line: str, substitutions: List[Tuple[str, str]]) -> str:
     return line
 
 
-def process_template(input_file: str, substitutions: List[Tuple[str, str]], no_line_directive: bool = False) -> Tuple[str, str]:
+def calculate_file_hash(file_path: str, hasher) -> None:
+    """Add file content to hash calculation."""
+    with open(file_path, 'r') as f:
+        content = f.read()
+        hasher.update(content.encode('utf-8'))
+
+
+def process_template_recursive(input_file: str, substitutions: List[Tuple[str, str]],
+                              no_line_directive: bool, visited_files: set,
+                              current_dir: str, hasher, depth: int = 0) -> List[str]:
     """
-    Process a template file with substitutions.
-    Returns (processed_content, hash_string).
+    Process a template file with substitutions, handling #import directives recursively.
+    Returns the processed lines.
     """
+    if depth > 100:  # Prevent infinite recursion
+        raise RuntimeError(f"Maximum import depth exceeded at {input_file}")
+
+    # Track visited files to avoid processing the same file multiple times
+    abs_path = os.path.abspath(input_file)
+    if abs_path in visited_files:
+        raise RuntimeError(f"Circular import detected: {input_file}")
+    visited_files.add(abs_path)
+
     # Read input file
     with open(input_file, 'r') as f:
         lines = f.readlines()
 
-    # Calculate hash of input file and substitutions
-    hasher = hashlib.md5()
-
-    # Hash the input file content
-    for line in lines:
-        hasher.update(line.encode('utf-8'))
-
-    # Hash the substitutions in deterministic order
-    for old, new in substitutions:
-        hasher.update(f"-D{old}={new}\n".encode('utf-8'))
-
-    hash_value = hasher.hexdigest()
+    # Hash this file's content in processing order
+    calculate_file_hash(input_file, hasher)
 
     # Process the file
     output_lines = []
     in_templ_block = False
     in_else_block = False
+    line_num = 0
 
     for line in lines:
-        stripped = line.strip()
+        line_num += 1
 
-        if stripped == '#ifdef TEMPL_TOOL':
+        # Apply substitutions first
+        processed_line = process_line(line, substitutions)
+        stripped = processed_line.strip()
+
+        # Check for #import directive in the processed line
+        if stripped.startswith('#import '):
+            # Extract the file path (handle both quoted and unquoted)
+            import_path = stripped[8:].strip()
+            if import_path.startswith('"') and import_path.endswith('"'):
+                import_path = import_path[1:-1]
+            elif import_path.startswith('<') and import_path.endswith('>'):
+                import_path = import_path[1:-1]
+
+            # Resolve relative to current file's directory
+            if not os.path.isabs(import_path):
+                import_path = os.path.join(current_dir, import_path)
+
+            # Emit line directive for imported file if needed
+            if not no_line_directive:
+                output_lines.append(f'#line 1 "{import_path}"\n')
+
+            # Recursively process the imported file
+            import_dir = os.path.dirname(import_path)
+            imported_lines = process_template_recursive(import_path, substitutions,
+                                                       no_line_directive, visited_files,
+                                                       import_dir, hasher, depth + 1)
+
+            # Ensure imported content ends with newline
+            if imported_lines and not imported_lines[-1].endswith('\n'):
+                imported_lines[-1] += '\n'
+
+            output_lines.extend(imported_lines)
+
+            # Restore line directive after import if needed
+            if not no_line_directive:
+                output_lines.append(f'#line {line_num + 1} "{input_file}"\n')
+
+            continue
+
+        # For TEMPL_TOOL directives, check the original line (not processed)
+        original_stripped = line.strip()
+
+        if original_stripped == '#ifdef TEMPL_TOOL':
             in_templ_block = True
             output_lines.append('\n')  # Replace with empty line
-        elif stripped == '#else' and in_templ_block:
+        elif original_stripped == '#else' and in_templ_block:
             in_else_block = True
             output_lines.append('\n')  # Replace with empty line
-        elif stripped == '#endif' and in_templ_block:
+        elif original_stripped == '#endif' and in_templ_block:
             in_templ_block = False
             in_else_block = False
             output_lines.append('\n')  # Replace with empty line
         elif in_templ_block and not in_else_block:
-            # Process lines inside TEMPL_TOOL block
-            output_lines.append(process_line(line, substitutions))
+            # Lines inside TEMPL_TOOL block are already processed
+            output_lines.append(processed_line)
         elif in_else_block:
             # Skip lines in else block (replace with empty lines)
             output_lines.append('\n')
         else:
-            # Regular lines - process normally
-            output_lines.append(process_line(line, substitutions))
+            # Regular lines - already processed
+            output_lines.append(processed_line)
+
+    return output_lines
+
+
+def process_template(input_file: str, substitutions: List[Tuple[str, str]], no_line_directive: bool = False) -> Tuple[str, str]:
+    """
+    Process a template file with substitutions.
+    Returns (processed_content, hash_string).
+    """
+    # Initialize hasher
+    hasher = hashlib.md5()
+
+    # Process the template recursively (files will be hashed as they're processed)
+    input_dir = os.path.dirname(os.path.abspath(input_file))
+    visited_files = set()
+    output_lines = process_template_recursive(input_file, substitutions,
+                                            no_line_directive, visited_files,
+                                            input_dir, hasher)
+
+    # Hash the substitutions after all files
+    for old, new in substitutions:
+        hasher.update(f"-D{old}={new}\n".encode('utf-8'))
+
+    hash_value = hasher.hexdigest()
 
     # Generate header
     header = f"/// Generated from {input_file}.\n"

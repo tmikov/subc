@@ -30,6 +30,7 @@ templ.py --check -v -DTYPE=int template.h IntVector.h
 - `-v` - Verbose mode: print success messages in addition to errors
 - `-DNAME=VALUE` - Define substitution: replace `NAME` with `VALUE` in template
 - `-DNAME` - Define substitution: replace `NAME` with empty string
+- `--no-line-directive` - Suppress #line directives in generated output
 
 ## Template Format
 
@@ -41,6 +42,26 @@ Substitutions are simple string replacements:
 - `TemplateName` → replaced with actual type name
 - `ELEMENT_TYPE` → replaced with element type
 - `template.h` → replaced with actual header name
+
+### Import Directive
+
+The `#import` directive allows including the contents of another file:
+
+```c
+#import "filename.h"
+#import <filename.h>
+```
+
+**Key features:**
+- Substitutions are applied to each line before checking for directives
+- This allows creating `#import` directives via substitution (e.g., `-DIMPORT_LINE='#import "file.h"'`)
+- Replaces the `#import` line with the contents of the specified file
+- Relative paths are resolved relative to the importing file's directory
+- Substitutions are applied to imported files recursively
+- Circular imports are detected and result in an error
+- Maximum import depth is 100 levels (to prevent infinite recursion)
+- Imported file contents always end with a newline
+- `#line` directives are automatically inserted to maintain correct source locations (unless `--no-line-directive` is used)
 
 ### Example Template
 
@@ -109,9 +130,10 @@ Every generated file contains:
 ### Hash Calculation
 
 The MD5 hash is computed from:
-- Complete input file contents
+- Complete input file contents (including all imported files)
 - All substitution definitions (name=value pairs)
-- Sorted consistently for reproducible hashes
+- Files are hashed in sorted order for reproducible results
+- Imported files are included in the hash calculation
 
 ## Validation Mode
 
@@ -219,6 +241,75 @@ templ.py -DTYPE=int -DContainer=IntVector \
 templ.py -DTYPE=int -DContainer=IntVector \
          -Dcontainer.templ.h=IntVector.h \
          container.templ.c IntVector.c
+```
+
+### Using #import Directive
+
+**common_types.h:**
+```c
+typedef struct {
+    double x, y;
+} Point2D;
+
+typedef struct {
+    double x, y, z;
+} Point3D;
+```
+
+**vector3d.templ.h:**
+```c
+#ifndef VECTOR3D_TEMPL_H
+#define VECTOR3D_TEMPL_H
+
+#import "common_types.h"
+
+typedef struct {
+    ELEMENT_TYPE *data;
+    size_t size;
+    size_t capacity;
+} VectorTempl;
+
+void VectorTempl_pushBack(VectorTempl *v, ELEMENT_TYPE item);
+
+#endif
+```
+
+**Generate with import:**
+```bash
+templ.py -DVectorTempl=Point3DVector -DELEMENT_TYPE=Point3D \
+         vector3d.templ.h Point3DVector.h
+```
+
+**Result includes imported content with proper #line directives:**
+```c
+/// Generated from vector3d.templ.h.
+/// hash: abc123...
+/// -DVectorTempl=Point3DVector
+/// -DELEMENT_TYPE=Point3D
+
+#line 1 "vector3d.templ.h"
+#ifndef VECTOR3D_TEMPL_H
+#define VECTOR3D_TEMPL_H
+
+#line 1 "/path/to/common_types.h"
+typedef struct {
+    double x, y;
+} Point2D;
+
+typedef struct {
+    double x, y, z;
+} Point3D;
+#line 5 "vector3d.templ.h"
+
+typedef struct {
+    Point3D *data;
+    size_t size;
+    size_t capacity;
+} Point3DVector;
+
+void Point3DVector_pushBack(Point3DVector *v, Point3D item);
+
+#endif
 ```
 
 ## Implementation Notes
