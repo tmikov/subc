@@ -6,12 +6,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-/// Empty entry marker - key value of 0 indicates an empty slot
-#define UINTPTR_TABLE_EMPTY_KEY ((uintptr_t)0)
-
-/// Tombstone marker - key value of all 0xF bits indicates a deleted entry
-#define UINTPTR_TABLE_TOMBSTONE_KEY (~(uintptr_t)0)
-
 /// Initial table size (must be power of 2)
 #define UINTPTR_TABLE_INITIAL_SIZE 256
 
@@ -114,10 +108,9 @@ void UintptrTableTempl_done(UintptrTableTempl *table) {
   }
 }
 
-bool UintptrTableTempl_insert(UintptrTableTempl *table, uintptr_t key, VALUE_TYPE value) {
-  if (table == NULL || key == UINTPTR_TABLE_EMPTY_KEY || key == UINTPTR_TABLE_TOMBSTONE_KEY) {
-    return false;
-  }
+UintptrTableTemplEntry *
+UintptrTableTempl_insertKey(UintptrTableTempl *table, uintptr_t key, bool *inserted) {
+  assert(table != NULL && key != UINTPTR_TABLE_EMPTY_KEY && key != UINTPTR_TABLE_TOMBSTONE_KEY);
 
   // Check if we need to resize before insertion
   if (needsResize(table)) {
@@ -129,27 +122,26 @@ bool UintptrTableTempl_insert(UintptrTableTempl *table, uintptr_t key, VALUE_TYP
   if (entry->key == UINTPTR_TABLE_EMPTY_KEY) {
     // New entry
     entry->key = key;
-    entry->value = value;
     table->count++;
-    return true;
+    if (inserted)
+      *inserted = true;
   } else if (entry->key == UINTPTR_TABLE_TOMBSTONE_KEY) {
     // Reusing tombstone
     entry->key = key;
-    entry->value = value;
     table->count++;
     table->tombstones--;
-    return true;
+    if (inserted)
+      *inserted = true;
   } else {
     // Updating existing entry
-    entry->value = value;
-    return true;
+    if (inserted)
+      *inserted = false;
   }
+  return entry;
 }
 
 bool UintptrTableTempl_remove(UintptrTableTempl *table, uintptr_t key) {
-  if (table == NULL || key == UINTPTR_TABLE_EMPTY_KEY || key == UINTPTR_TABLE_TOMBSTONE_KEY) {
-    return false;
-  }
+  assert(table != NULL && key != UINTPTR_TABLE_EMPTY_KEY && key != UINTPTR_TABLE_TOMBSTONE_KEY);
 
   UintptrTableTemplEntry *entry = UintptrTableTempl_lookupEntryFor(table, key);
 

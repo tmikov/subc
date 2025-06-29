@@ -16,6 +16,12 @@ VALUE_TYPE_DECL
 typedef void *VALUE_TYPE;
 #endif
 
+/// Empty entry marker - key value of 0 indicates an empty slot
+#define UINTPTR_TABLE_EMPTY_KEY ((uintptr_t)0)
+
+/// Tombstone marker - key value of all 0xF bits indicates a deleted entry
+#define UINTPTR_TABLE_TOMBSTONE_KEY (~(uintptr_t)0)
+
 /// Entry in the hash table
 typedef struct {
   /// Key (already hashed), 0 = empty, ~0 = tombstone
@@ -50,12 +56,19 @@ void UintptrTableTempl_done(UintptrTableTempl *table);
 /// \return Pointer to entry where key should be or is located
 UintptrTableTemplEntry *UintptrTableTempl_lookupEntryFor(UintptrTableTempl *table, uintptr_t key);
 
-/// Insert or update a key-value pair
+/// Insert or find a key.
 /// \param table Hash table
 /// \param key Key to insert (must not be 0 or ~0)
-/// \param value Value to associate with key
-/// \return true if successfully inserted/updated, false on error
-bool UintptrTableTempl_insert(UintptrTableTempl *table, uintptr_t key, VALUE_TYPE value);
+/// \param inserted Optional pointer to store whether the key was just inserted or not.
+/// \return pointer to entry where key is or was found or just inserted.
+UintptrTableTemplEntry *
+UintptrTableTempl_insertKey(UintptrTableTempl *table, uintptr_t key, bool *inserted);
+
+/// Set a value for a key, inserting it if it does not exist.
+static inline void
+UintptrTableTempl_set(UintptrTableTempl *table, uintptr_t key, VALUE_TYPE value) {
+  UintptrTableTempl_insertKey(table, key, NULL)->value = value;
+}
 
 /// Remove a key-value pair
 /// \param table Hash table

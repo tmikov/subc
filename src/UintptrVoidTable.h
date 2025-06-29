@@ -1,5 +1,5 @@
 /// Generated from UintptrTable.templ.h.
-/// hash: d4a6fd489c090f71894d421c5147e560
+/// hash: e1a57d81311c3174c6e3406029cbc931
 /// -DUINTPTR_TABLE_TEMPL=UINTPTR_VOID_TABLE
 /// -DVALUE_TYPE_DECL=
 /// -DVALUE_TYPE=void *
@@ -18,6 +18,12 @@
 /// probing.
 
 /// Value type for the hash table
+
+/// Empty entry marker - key value of 0 indicates an empty slot
+#define UINTPTR_TABLE_EMPTY_KEY ((uintptr_t)0)
+
+/// Tombstone marker - key value of all 0xF bits indicates a deleted entry
+#define UINTPTR_TABLE_TOMBSTONE_KEY (~(uintptr_t)0)
 
 /// Entry in the hash table
 typedef struct {
@@ -53,12 +59,18 @@ void UintptrVoidTable_done(UintptrVoidTable *table);
 /// \return Pointer to entry where key should be or is located
 UintptrVoidTableEntry *UintptrVoidTable_lookupEntryFor(UintptrVoidTable *table, uintptr_t key);
 
-/// Insert or update a key-value pair
+/// Insert or find a key.
 /// \param table Hash table
 /// \param key Key to insert (must not be 0 or ~0)
-/// \param value Value to associate with key
-/// \return true if successfully inserted/updated, false on error
-bool UintptrVoidTable_insert(UintptrVoidTable *table, uintptr_t key, void *value);
+/// \param inserted Optional pointer to store whether the key was just inserted or not.
+/// \return pointer to entry where key is or was found or just inserted.
+UintptrVoidTableEntry *
+UintptrVoidTable_insertKey(UintptrVoidTable *table, uintptr_t key, bool *inserted);
+
+/// Set a value for a key, inserting it if it does not exist.
+static inline void UintptrVoidTable_set(UintptrVoidTable *table, uintptr_t key, void *value) {
+  UintptrVoidTable_insertKey(table, key, NULL)->value = value;
+}
 
 /// Remove a key-value pair
 /// \param table Hash table
