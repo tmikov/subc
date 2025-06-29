@@ -60,6 +60,11 @@ add_executable(test_stringref_void_table test_stringref_void_table.c)
 target_link_libraries(test_stringref_void_table c99core)
 add_test(NAME stringref_void_table COMMAND test_stringref_void_table)
 
+# StringTable test executable
+add_executable(test_string_table test_string_table.c)
+target_link_libraries(test_string_table c99core)
+add_test(NAME string_table COMMAND test_string_table)
+
 # Add template validation as a test
 add_test(NAME template_validation 
     COMMAND ${CMAKE_COMMAND} --build ${CMAKE_BINARY_DIR} --target validate-templates
