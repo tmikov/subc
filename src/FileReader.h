@@ -28,9 +28,8 @@
 /// free it using the standard destructor when destroyed.
 ///
 /// \param fd The file descriptor to read from
-/// \param id Unique identifier for the created BufferZ
 /// \return New BufferZ containing the file contents, or NULL on error
-BufferZ *FileReader_readFd(int fd, uint32_t id);
+BufferZ *FileReader_readFd(int fd);
 
 /// Reads an entire file by path into a BufferZ.
 ///
@@ -39,8 +38,7 @@ BufferZ *FileReader_readFd(int fd, uint32_t id);
 /// mode.
 ///
 /// \param path Path to the file to read
-/// \param id Unique identifier for the created BufferZ
 /// \return New BufferZ containing the file contents, or NULL on error
-BufferZ *FileReader_readPath(const char *path, uint32_t id);
+BufferZ *FileReader_readPath(const char *path);
 
 #endif // FILE_READER_H

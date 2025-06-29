@@ -41,7 +41,7 @@ static void testReadFd(void) {
   int fd = createTempFile(content, tempPath);
   TEST_ASSERT(fd >= 0, "failed to create temp file");
 
-  BufferZ *buffer = FileReader_readFd(fd, 123);
+  BufferZ *buffer = FileReader_readFd(fd);
   TEST_ASSERT_PTR_NE(buffer, NULL, "FileReader_readFd should succeed");
 
   // Verify content
@@ -49,7 +49,7 @@ static void testReadFd(void) {
   size_t len = BufferZ_getEnd(buffer) - BufferZ_getStart(buffer);
   TEST_ASSERT_INT_EQ(len, strlen(content), "buffer length should match");
   TEST_ASSERT(strcmp(data, content) == 0, "buffer content should match");
-  TEST_ASSERT_INT_EQ(BufferZ_getId(buffer), 123, "buffer ID should match");
+  TEST_ASSERT_INT_EQ(BufferZ_getId(buffer), 0, "buffer ID should be default 0");
 
   // Clean up
   BufferZ_destroy(buffer);
@@ -66,13 +66,13 @@ static void testReadPath(void) {
   TEST_ASSERT(fd >= 0, "failed to create temp file");
   close(fd); // Close so we can open by path
 
-  BufferZ *buffer = FileReader_readPath(tempPath, 456);
+  BufferZ *buffer = FileReader_readPath(tempPath);
   TEST_ASSERT_PTR_NE(buffer, NULL, "FileReader_readPath should succeed");
 
   // Verify content
   const char *data = BufferZ_getStart(buffer);
   TEST_ASSERT(strcmp(data, content) == 0, "buffer content should match");
-  TEST_ASSERT_INT_EQ(BufferZ_getId(buffer), 456, "buffer ID should match");
+  TEST_ASSERT_INT_EQ(BufferZ_getId(buffer), 0, "buffer ID should be default 0");
 
   // Clean up
   BufferZ_destroy(buffer);
@@ -85,7 +85,7 @@ static void testReadEmptyFile(void) {
   int fd = createTempFile("", tempPath);
   TEST_ASSERT(fd >= 0, "failed to create temp file");
 
-  BufferZ *buffer = FileReader_readFd(fd, 789);
+  BufferZ *buffer = FileReader_readFd(fd);
   TEST_ASSERT_PTR_NE(buffer, NULL, "should read empty file successfully");
 
   // Verify empty content
@@ -122,7 +122,7 @@ static void testReadLargeFile(void) {
 
   // Rewind and read
   lseek(fd, 0, SEEK_SET);
-  BufferZ *buffer = FileReader_readFd(fd, 999);
+  BufferZ *buffer = FileReader_readFd(fd);
   TEST_ASSERT_PTR_NE(buffer, NULL, "should read large file successfully");
 
   // Verify content
@@ -159,7 +159,7 @@ static void testReadPipe(void) {
 
   // Parent: read from pipe
   close(pipefd[1]);
-  BufferZ *buffer = FileReader_readFd(pipefd[0], 111);
+  BufferZ *buffer = FileReader_readFd(pipefd[0]);
   TEST_ASSERT_PTR_NE(buffer, NULL, "should read from pipe successfully");
 
   // Verify content
@@ -176,7 +176,7 @@ static void testReadPipe(void) {
 
 /// Test error handling for invalid file descriptor.
 static void testInvalidFd(void) {
-  BufferZ *buffer = FileReader_readFd(-1, 100);
+  BufferZ *buffer = FileReader_readFd(-1);
   TEST_ASSERT_PTR_EQ(buffer, NULL, "should fail with invalid fd");
 
   // Try a closed fd
@@ -184,20 +184,20 @@ static void testInvalidFd(void) {
   TEST_ASSERT(fd >= 0, "failed to open /dev/null");
   close(fd);
 
-  buffer = FileReader_readFd(fd, 100);
+  buffer = FileReader_readFd(fd);
   TEST_ASSERT_PTR_EQ(buffer, NULL, "should fail with closed fd");
 }
 
 /// Test error handling for invalid path.
 static void testInvalidPath(void) {
-  BufferZ *buffer = FileReader_readPath(NULL, 100);
+  BufferZ *buffer = FileReader_readPath(NULL);
   TEST_ASSERT_PTR_EQ(buffer, NULL, "should fail with NULL path");
 
-  buffer = FileReader_readPath("/this/path/should/not/exist/ever", 100);
+  buffer = FileReader_readPath("/this/path/should/not/exist/ever");
   TEST_ASSERT_PTR_EQ(buffer, NULL, "should fail with non-existent path");
 
   // Try a directory
-  buffer = FileReader_readPath("/tmp", 100);
+  buffer = FileReader_readPath("/tmp");
   TEST_ASSERT_PTR_EQ(buffer, NULL, "should fail when reading directory");
 }
 
@@ -246,7 +246,7 @@ static void testMmapOptimization(void) {
     return;
   }
 
-  BufferZ *buffer = FileReader_readFd(fd, 888);
+  BufferZ *buffer = FileReader_readFd(fd);
   TEST_ASSERT_PTR_NE(buffer, NULL, "FileReader_readFd should succeed");
 
   // Verify exact content match
@@ -254,7 +254,7 @@ static void testMmapOptimization(void) {
   size_t len = BufferZ_getEnd(buffer) - BufferZ_getStart(buffer);
   TEST_ASSERT_INT_EQ(len, contentLen, "buffer length should exactly match content");
   TEST_ASSERT(strcmp(data, content) == 0, "buffer content should exactly match");
-  TEST_ASSERT_INT_EQ(BufferZ_getId(buffer), 888, "buffer ID should match");
+  TEST_ASSERT_INT_EQ(BufferZ_getId(buffer), 0, "buffer ID should be default 0");
 
   // Clean up
   BufferZ_destroy(buffer);
@@ -279,7 +279,7 @@ static void testSeekableOptimization(void) {
   TEST_ASSERT(S_ISREG(fileStat.st_mode), "should be regular file");
   TEST_ASSERT_INT_EQ((size_t)fileStat.st_size, contentLen, "file size should match content");
 
-  BufferZ *buffer = FileReader_readFd(fd, 777);
+  BufferZ *buffer = FileReader_readFd(fd);
   TEST_ASSERT_PTR_NE(buffer, NULL, "FileReader_readFd should succeed");
 
   // Verify exact content match (ensures optimized path worked correctly)
@@ -287,7 +287,7 @@ static void testSeekableOptimization(void) {
   size_t len = BufferZ_getEnd(buffer) - BufferZ_getStart(buffer);
   TEST_ASSERT_INT_EQ(len, contentLen, "buffer length should exactly match file size");
   TEST_ASSERT(strcmp(data, content) == 0, "buffer content should exactly match");
-  TEST_ASSERT_INT_EQ(BufferZ_getId(buffer), 777, "buffer ID should match");
+  TEST_ASSERT_INT_EQ(BufferZ_getId(buffer), 0, "buffer ID should be default 0");
 
   // Clean up
   BufferZ_destroy(buffer);
@@ -302,7 +302,7 @@ static void testDestructorHandling(void) {
   TEST_ASSERT_PTR_NE(data, NULL, "allocation should succeed");
   strcpy(data, "Test data");
 
-  BufferZ *buffer = BufferZ_create(data, data + strlen(data), 200, testDestructor, data);
+  BufferZ *buffer = BufferZ_create(data, data + strlen(data), testDestructor, data);
   TEST_ASSERT_PTR_NE(buffer, NULL, "buffer creation should succeed");
 
   // Destroy should free the data via test destructor

@@ -37,16 +37,11 @@ typedef void (*BufferZDestructor)(const BufferZ *buffer, void *context);
 ///
 /// \param start Pointer to the beginning of the buffer
 /// \param end Pointer to the zero terminator
-/// \param id Unique identifier for this buffer
 /// \param customDestroy Function to call when destroying the buffer (may be NULL)
 /// \param context User context passed to the destructor
 /// \return New BufferZ instance, or NULL if allocation fails
-BufferZ *BufferZ_create(
-    const char *start,
-    const char *end,
-    uint32_t id,
-    BufferZDestructor customDestroy,
-    void *context);
+BufferZ *
+BufferZ_create(const char *start, const char *end, BufferZDestructor customDestroy, void *context);
 
 /// Gets the start pointer of the buffer.
 ///
@@ -67,6 +62,29 @@ const char *BufferZ_getEnd(const BufferZ *buffer);
 /// \param buffer The BufferZ instance
 /// \return The unique identifier assigned to this buffer
 uint32_t BufferZ_getId(const BufferZ *buffer);
+
+/// Sets the unique identifier of the buffer.
+///
+/// \param buffer The BufferZ instance
+/// \param id The unique identifier to assign to this buffer
+void BufferZ_setId(BufferZ *buffer, uint32_t id);
+
+/// Gets the name of the buffer.
+///
+/// The name is not owned by the buffer and may be NULL.
+///
+/// \param buffer The BufferZ instance
+/// \return The name assigned to this buffer, or NULL if none
+const char *BufferZ_getName(const BufferZ *buffer);
+
+/// Sets the name of the buffer.
+///
+/// The name is not owned by the buffer. The caller must ensure the
+/// string remains valid for the lifetime of the BufferZ.
+///
+/// \param buffer The BufferZ instance
+/// \param name The name to assign to this buffer (may be NULL)
+void BufferZ_setName(BufferZ *buffer, const char *name);
 
 /// Destroys a BufferZ instance.
 ///

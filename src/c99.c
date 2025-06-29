@@ -14,7 +14,7 @@ int main(int argc, char *argv[]) {
   }
 
   // Read the source file
-  BufferZ *source = FileReader_readPath(argv[1], 1);
+  BufferZ *source = FileReader_readPath(argv[1]);
   if (!source) {
     fprintf(stderr, "Error: Cannot read file '%s'\n", argv[1]);
     return 1;

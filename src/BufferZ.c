@@ -22,6 +22,9 @@ struct BufferZ {
   /// Unique identifier for this buffer.
   uint32_t id;
 
+  /// Name of the buffer (not owned by BufferZ).
+  const char *name;
+
   /// Custom destructor function for cleaning up the buffer data.
   BufferZDestructor customDestroy;
 
@@ -30,12 +33,8 @@ struct BufferZ {
 };
 
 /// Creates a new BufferZ taking ownership of the provided buffer.
-BufferZ *BufferZ_create(
-    const char *start,
-    const char *end,
-    uint32_t id,
-    BufferZDestructor customDestroy,
-    void *context) {
+BufferZ *
+BufferZ_create(const char *start, const char *end, BufferZDestructor customDestroy, void *context) {
   if (!start || !end || end < start) {
     return NULL;
   }
@@ -45,7 +44,8 @@ BufferZ *BufferZ_create(
   BufferZ *buffer = xmalloc(sizeof(BufferZ));
   buffer->start = start;
   buffer->end = end;
-  buffer->id = id;
+  buffer->id = 0;
+  buffer->name = NULL;
   buffer->customDestroy = customDestroy;
   buffer->context = context;
 
@@ -74,6 +74,30 @@ uint32_t BufferZ_getId(const BufferZ *buffer) {
     return 0;
   }
   return buffer->id;
+}
+
+/// Sets the unique identifier of the buffer.
+void BufferZ_setId(BufferZ *buffer, uint32_t id) {
+  if (!buffer) {
+    return;
+  }
+  buffer->id = id;
+}
+
+/// Gets the name of the buffer.
+const char *BufferZ_getName(const BufferZ *buffer) {
+  if (!buffer) {
+    return NULL;
+  }
+  return buffer->name;
+}
+
+/// Sets the name of the buffer.
+void BufferZ_setName(BufferZ *buffer, const char *name) {
+  if (!buffer) {
+    return;
+  }
+  buffer->name = name;
 }
 
 /// Destroys a BufferZ instance.

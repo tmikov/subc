@@ -30,13 +30,18 @@ static void testBasicCreation(void) {
   strcpy(ownedStr, testStr);
 
   // Create BufferZ
-  BufferZ *buffer = BufferZ_create(ownedStr, ownedStr + len, 42, testDestructor, ownedStr);
+  BufferZ *buffer = BufferZ_create(ownedStr, ownedStr + len, testDestructor, ownedStr);
   TEST_ASSERT_PTR_NE(buffer, NULL, "BufferZ_create should succeed");
+
+  // Set ID and name for testing
+  BufferZ_setId(buffer, 42);
+  BufferZ_setName(buffer, "test buffer");
 
   // Test accessors
   TEST_ASSERT_PTR_EQ(BufferZ_getStart(buffer), ownedStr, "start pointer should match");
   TEST_ASSERT_PTR_EQ(BufferZ_getEnd(buffer), ownedStr + len, "end pointer should match");
   TEST_ASSERT_INT_EQ(BufferZ_getId(buffer), 42, "ID should match");
+  TEST_ASSERT(strcmp(BufferZ_getName(buffer), "test buffer") == 0, "name should match");
 
   // Verify buffer content
   size_t bufferLen = BufferZ_getEnd(buffer) - BufferZ_getStart(buffer);
@@ -60,10 +65,11 @@ static void testNullDestructor(void) {
   strcpy(ownedStr, testStr);
 
   // Create BufferZ with NULL destructor
-  BufferZ *buffer = BufferZ_create(ownedStr, ownedStr + len, 123, NULL, NULL);
+  BufferZ *buffer = BufferZ_create(ownedStr, ownedStr + len, NULL, NULL);
   TEST_ASSERT_PTR_NE(buffer, NULL, "BufferZ_create should succeed with NULL destructor");
 
-  // Test basic functionality
+  // Test basic functionality with set ID
+  BufferZ_setId(buffer, 123);
   TEST_ASSERT_INT_EQ(BufferZ_getId(buffer), 123, "ID should match");
 
   // Clean up - should not crash even with NULL destructor
@@ -78,15 +84,15 @@ static void testInvalidParameters(void) {
   char testStr[] = "test";
 
   // Test NULL start pointer
-  BufferZ *buffer = BufferZ_create(NULL, testStr + 4, 1, NULL, NULL);
+  BufferZ *buffer = BufferZ_create(NULL, testStr + 4, NULL, NULL);
   TEST_ASSERT_PTR_EQ(buffer, NULL, "should fail with NULL start pointer");
 
   // Test NULL end pointer
-  buffer = BufferZ_create(testStr, NULL, 1, NULL, NULL);
+  buffer = BufferZ_create(testStr, NULL, NULL, NULL);
   TEST_ASSERT_PTR_EQ(buffer, NULL, "should fail with NULL end pointer");
 
   // Test end < start
-  buffer = BufferZ_create(testStr + 2, testStr, 1, NULL, NULL);
+  buffer = BufferZ_create(testStr + 2, testStr, NULL, NULL);
   TEST_ASSERT_PTR_EQ(buffer, NULL, "should fail when end < start");
 }
 
@@ -95,8 +101,11 @@ static void testNullBufferAccessors(void) {
   TEST_ASSERT_PTR_EQ(BufferZ_getStart(NULL), NULL, "getStart should return NULL for NULL buffer");
   TEST_ASSERT_PTR_EQ(BufferZ_getEnd(NULL), NULL, "getEnd should return NULL for NULL buffer");
   TEST_ASSERT_INT_EQ(BufferZ_getId(NULL), 0, "getId should return 0 for NULL buffer");
+  TEST_ASSERT_PTR_EQ(BufferZ_getName(NULL), NULL, "getName should return NULL for NULL buffer");
 
-  // This should not crash
+  // These should not crash
+  BufferZ_setId(NULL, 42);
+  BufferZ_setName(NULL, "test");
   BufferZ_destroy(NULL);
 }
 
@@ -107,8 +116,12 @@ static void testEmptyBuffer(void) {
   TEST_ASSERT_PTR_NE(emptyStr, NULL, "failed to allocate empty string");
   emptyStr[0] = '\0';
 
-  BufferZ *buffer = BufferZ_create(emptyStr, emptyStr, 999, testDestructor, emptyStr);
+  BufferZ *buffer = BufferZ_create(emptyStr, emptyStr, testDestructor, emptyStr);
   TEST_ASSERT_PTR_NE(buffer, NULL, "should create empty buffer successfully");
+
+  // Test ID on empty buffer
+  BufferZ_setId(buffer, 999);
+  TEST_ASSERT_INT_EQ(BufferZ_getId(buffer), 999, "ID should be set correctly on empty buffer");
 
   // Test that it's truly empty
   TEST_ASSERT_INT_EQ(
