@@ -22,9 +22,12 @@ static void test_init_done(void) {
   char *data = xmalloc(len + 1);
   memcpy(data, content, len + 1);
 
+  BufferZ buffer;
+  BufferZ_init(&buffer, data, data + len, NULL, NULL);
+  BufferZ_setName(&buffer, "test.c");
+
   SourceBuffer sb;
-  SourceBuffer_init(&sb, data, data + len, NULL, NULL, NULL);
-  BufferZ_setName(&sb.buffer, "test.c");
+  SourceBuffer_init(&sb, &buffer, NULL);
 
   // Verify initialization
   TEST_ASSERT(!sb.physicalLinesPopulated, "lines should not be populated initially");
@@ -53,9 +56,12 @@ static void test_init_with_line_pointers(void) {
   VoidVector_pushBack(linePointers, (void *)(data + 6)); // line 1: "line2"
   VoidVector_pushBack(linePointers, (void *)(data + 12)); // line 2: "line3"
 
+  BufferZ buffer;
+  BufferZ_init(&buffer, data, data + len, NULL, NULL);
+  BufferZ_setName(&buffer, "test.c");
+
   SourceBuffer sb;
-  SourceBuffer_init(&sb, data, data + len, NULL, NULL, linePointers);
-  BufferZ_setName(&sb.buffer, "test.c");
+  SourceBuffer_init(&sb, &buffer, linePointers);
 
   // Verify initialization
   TEST_ASSERT(sb.physicalLinesPopulated, "lines should be populated");
@@ -85,9 +91,12 @@ static void test_physical_line_discovery(void) {
   char *data = xmalloc(len + 1);
   memcpy(data, content, len + 1);
 
+  BufferZ buffer;
+  BufferZ_init(&buffer, data, data + len, NULL, NULL);
+  BufferZ_setName(&buffer, "test.c");
+
   SourceBuffer sb;
-  SourceBuffer_init(&sb, data, data + len, NULL, NULL, NULL);
-  BufferZ_setName(&sb.buffer, "test.c");
+  SourceBuffer_init(&sb, &buffer, NULL);
 
   // Test physical line number lookup
   SMLoc loc1 = data + 5; // Inside "first line"
@@ -121,9 +130,12 @@ static void test_logical_line_mappings(void) {
   char *data = xmalloc(len + 1);
   memcpy(data, content, len + 1);
 
+  BufferZ buffer;
+  BufferZ_init(&buffer, data, data + len, NULL, NULL);
+  BufferZ_setName(&buffer, "test.c");
+
   SourceBuffer sb;
-  SourceBuffer_init(&sb, data, data + len, NULL, NULL, NULL);
-  BufferZ_setName(&sb.buffer, "test.c");
+  SourceBuffer_init(&sb, &buffer, NULL);
 
   // Add logical line mappings
   SourceBuffer_addLogicalLineMapping(&sb, 0, 100, "original.c");
@@ -179,9 +191,12 @@ static void test_default_logical_lines(void) {
   char *data = xmalloc(len + 1);
   memcpy(data, content, len + 1);
 
+  BufferZ buffer;
+  BufferZ_init(&buffer, data, data + len, NULL, NULL);
+  BufferZ_setName(&buffer, "source.c");
+
   SourceBuffer sb;
-  SourceBuffer_init(&sb, data, data + len, NULL, NULL, NULL);
-  BufferZ_setName(&sb.buffer, "source.c");
+  SourceBuffer_init(&sb, &buffer, NULL);
 
   // Test default logical line behavior
   size_t logicalLine;
@@ -212,9 +227,12 @@ static void test_location_queries(void) {
   char *data = xmalloc(len + 1);
   memcpy(data, content, len + 1);
 
+  BufferZ buffer;
+  BufferZ_init(&buffer, data, data + len, NULL, NULL);
+  BufferZ_setName(&buffer, "test.c");
+
   SourceBuffer sb;
-  SourceBuffer_init(&sb, data, data + len, NULL, NULL, NULL);
-  BufferZ_setName(&sb.buffer, "test.c");
+  SourceBuffer_init(&sb, &buffer, NULL);
 
   // Add a logical line mapping
   SourceBuffer_addLogicalLineMapping(&sb, 1, 42, "mapped.c");
@@ -251,9 +269,12 @@ static void test_line_contents(void) {
   char *data = xmalloc(len + 1);
   memcpy(data, content, len + 1);
 
+  BufferZ buffer;
+  BufferZ_init(&buffer, data, data + len, NULL, NULL);
+  BufferZ_setName(&buffer, "test.c");
+
   SourceBuffer sb;
-  SourceBuffer_init(&sb, data, data + len, NULL, NULL, NULL);
-  BufferZ_setName(&sb.buffer, "test.c");
+  SourceBuffer_init(&sb, &buffer, NULL);
 
   // Test physical line contents
   StringRef line0 = SourceBuffer_getPhysicalLineContents(&sb, 0);
@@ -292,9 +313,12 @@ static void test_column_numbers(void) {
   char *data = xmalloc(len + 1);
   memcpy(data, content, len + 1);
 
+  BufferZ buffer;
+  BufferZ_init(&buffer, data, data + len, NULL, NULL);
+  BufferZ_setName(&buffer, "test.c");
+
   SourceBuffer sb;
-  SourceBuffer_init(&sb, data, data + len, NULL, NULL, NULL);
-  BufferZ_setName(&sb.buffer, "test.c");
+  SourceBuffer_init(&sb, &buffer, NULL);
 
   // Test column numbers
   size_t col0 = SourceBuffer_getColumnNumber(&sb, data + 0); // 'h' in "hello"
@@ -324,9 +348,12 @@ static void test_error_conditions(void) {
   char *data = xmalloc(len + 1);
   memcpy(data, content, len + 1);
 
+  BufferZ buffer;
+  BufferZ_init(&buffer, data, data + len, NULL, NULL);
+  BufferZ_setName(&buffer, "test.c");
+
   SourceBuffer sb;
-  SourceBuffer_init(&sb, data, data + len, NULL, NULL, NULL);
-  BufferZ_setName(&sb.buffer, "test.c");
+  SourceBuffer_init(&sb, &buffer, NULL);
 
   // Test invalid locations
   size_t invalidLine = SourceBuffer_getPhysicalLineNumber(&sb, NULL);
@@ -364,9 +391,12 @@ static void test_no_final_newline(void) {
   char *data = xmalloc(len + 1);
   memcpy(data, content, len + 1);
 
+  BufferZ buffer;
+  BufferZ_init(&buffer, data, data + len, NULL, NULL);
+  BufferZ_setName(&buffer, "test.c");
+
   SourceBuffer sb;
-  SourceBuffer_init(&sb, data, data + len, NULL, NULL, NULL);
-  BufferZ_setName(&sb.buffer, "test.c");
+  SourceBuffer_init(&sb, &buffer, NULL);
 
   // Test that last line is handled correctly
   StringRef line2 = SourceBuffer_getPhysicalLineContents(&sb, 2);

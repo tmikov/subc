@@ -105,19 +105,17 @@ static bool SourceBuffer_isValidLocation(SourceBuffer *sb, SMLoc loc) {
   return loc >= start && loc <= end;
 }
 
-void SourceBuffer_init(
-    SourceBuffer *sb,
-    const char *start,
-    const char *end,
-    BufferZDestructor customDestroy,
-    void *context,
-    VoidVector *linePointers) {
+void SourceBuffer_init(SourceBuffer *sb, BufferZ *source, VoidVector *linePointers) {
   assert(sb != NULL && "sb cannot be NULL");
-  assert(start != NULL && "start cannot be NULL");
-  assert(end != NULL && "end cannot be NULL");
+  assert(source != NULL && "source cannot be NULL");
 
-  // Initialize the embedded BufferZ
-  BufferZ_init(&sb->buffer, start, end, customDestroy, context);
+  // Copy the BufferZ structure (transferring ownership)
+  sb->buffer = *source;
+
+  // Zero out the source BufferZ to prevent double-free
+  memset(source, 0, sizeof(BufferZ));
+
+  // Initialize other fields
   VarSizeVector_init(&sb->logicalLineDescriptors, sizeof(LogicalLineDescriptor));
 
   if (linePointers != NULL) {

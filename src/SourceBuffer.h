@@ -49,24 +49,16 @@ struct SourceBuffer {
 };
 typedef struct SourceBuffer SourceBuffer;
 
-/// Initialize SourceBuffer with buffer data.
-/// The SourceBuffer takes ownership of the buffer data via its embedded BufferZ.
+/// Initialize SourceBuffer by taking ownership of a BufferZ.
+/// The SourceBuffer copies the BufferZ structure and zeros the source BufferZ.
+/// This transfers ownership of the buffer data to the SourceBuffer.
 /// If linePointers is provided, takes ownership and uses as physical lines.
 /// Otherwise, lines will be discovered lazily on first access.
 ///
 /// \param sb The SourceBuffer to initialize
-/// \param start Pointer to the beginning of the buffer
-/// \param end Pointer to the zero terminator
-/// \param customDestroy Function to call when destroying the buffer (may be NULL)
-/// \param context User context passed to the destructor
+/// \param source The BufferZ to transfer ownership from (will be zeroed)
 /// \param linePointers Optional pre-existing vector of line pointers (ownership transferred)
-void SourceBuffer_init(
-    SourceBuffer *sb,
-    const char *start,
-    const char *end,
-    BufferZDestructor customDestroy,
-    void *context,
-    VoidVector *linePointers);
+void SourceBuffer_init(SourceBuffer *sb, BufferZ *source, VoidVector *linePointers);
 
 /// Finalize SourceBuffer, freeing all owned resources.
 ///
