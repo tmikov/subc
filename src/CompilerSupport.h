@@ -1,0 +1,118 @@
+#ifndef COMPILER_SUPPORT_H
+#define COMPILER_SUPPORT_H
+
+/// \file CompilerSupport.h
+/// Compiler-specific extensions and attributes.
+///
+/// This header provides portable macros for common compiler-specific
+/// features like branch prediction hints, function inlining control,
+/// and format string checking. The macros gracefully degrade to no-ops
+/// on compilers that don't support these features.
+
+// Branch prediction hints
+
+/// Provides a hint to the compiler that the expression is likely to be true.
+/// This can help optimize hot paths by improving branch prediction.
+///
+/// Usage: if (LIKELY(ptr != NULL)) { ... }
+///
+/// \param expr The boolean expression expected to be true
+/// \return The value of expr
+#if defined(__GNUC__) || defined(__clang__)
+#define LIKELY(expr) __builtin_expect(!!(expr), 1)
+#else
+#define LIKELY(expr) (expr)
+#endif
+
+/// Provides a hint to the compiler that the expression is likely to be false.
+/// This can help optimize error paths by improving branch prediction.
+///
+/// Usage: if (UNLIKELY(error != 0)) { ... }
+///
+/// \param expr The boolean expression expected to be false
+/// \return The value of expr
+#if defined(__GNUC__) || defined(__clang__)
+#define UNLIKELY(expr) __builtin_expect(!!(expr), 0)
+#else
+#define UNLIKELY(expr) (expr)
+#endif
+
+// Function inlining control
+
+/// Forces a function to be inlined whenever possible.
+/// Use sparingly, as the compiler usually makes good inlining decisions.
+///
+/// Usage: COMPILER_ALWAYS_INLINE int fastFunction(int x) { return x * 2; }
+#if defined(__GNUC__) || defined(__clang__)
+#define COMPILER_ALWAYS_INLINE __attribute__((always_inline)) inline
+#elif defined(_MSC_VER)
+#define COMPILER_ALWAYS_INLINE __forceinline
+#else
+#define COMPILER_ALWAYS_INLINE inline
+#endif
+
+/// Prevents a function from being inlined.
+/// Useful for rarely-used functions to reduce code size.
+///
+/// Usage: COMPILER_NEVER_INLINE void errorHandler(const char *msg) { ... }
+#if defined(__GNUC__) || defined(__clang__)
+#define COMPILER_NEVER_INLINE __attribute__((noinline))
+#elif defined(_MSC_VER)
+#define COMPILER_NEVER_INLINE __declspec(noinline)
+#else
+#define COMPILER_NEVER_INLINE
+#endif
+
+// Format string checking
+
+/// Enables compile-time format string checking for printf-like functions.
+/// The format_index is 1-based, where 1 is the first parameter after 'this'
+/// for member functions, or the first parameter for non-member functions.
+///
+/// Usage: void logError(const char *format, ...) COMPILER_FORMAT(1, 2);
+///
+/// \param format_index The 1-based index of the format string parameter
+/// \param args_index The 1-based index of the first variadic argument
+#if defined(__GNUC__) || defined(__clang__)
+#define COMPILER_FORMAT(format_index, args_index) \
+  __attribute__((format(printf, format_index, args_index)))
+#else
+#define COMPILER_FORMAT(format_index, args_index)
+#endif
+
+// Additional useful attributes
+
+/// Marks a function as not returning (e.g., exit, abort).
+/// Helps the compiler optimize code paths and eliminate dead code warnings.
+///
+/// Usage: COMPILER_NORETURN void fatalError(const char *msg);
+#if defined(__GNUC__) || defined(__clang__)
+#define COMPILER_NORETURN __attribute__((noreturn))
+#elif defined(_MSC_VER)
+#define COMPILER_NORETURN __declspec(noreturn)
+#else
+#define COMPILER_NORETURN
+#endif
+
+/// Marks a function as pure (no side effects, result depends only on arguments).
+/// Allows the compiler to optimize repeated calls with the same arguments.
+///
+/// Usage: COMPILER_PURE int calculateHash(const char *str);
+#if defined(__GNUC__) || defined(__clang__)
+#define COMPILER_PURE __attribute__((pure))
+#else
+#define COMPILER_PURE
+#endif
+
+/// Marks a function as const (no side effects, no global memory access).
+/// Stronger than COMPILER_PURE - result depends only on arguments, not even
+/// on pointed-to memory.
+///
+/// Usage: COMPILER_CONST int addNumbers(int a, int b);
+#if defined(__GNUC__) || defined(__clang__)
+#define COMPILER_CONST __attribute__((const))
+#else
+#define COMPILER_CONST
+#endif
+
+#endif // COMPILER_SUPPORT_H

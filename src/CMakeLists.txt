@@ -8,6 +8,7 @@ add_library(c99core STATIC
     GrowableBuffer.c
     FileReader.c
     SourceBuffer.c
+    SourceMgr.c
     StringBuffer.c
     StringRef.c
     StringRefVoidTable.c
@@ -28,5 +29,9 @@ add_library(templDummy STATIC
 # Main executable links against the library
 add_executable(c99 c99.c)
 target_link_libraries(c99 c99core)
+
+# SourceMgr demo executable
+add_executable(sourcemgr_demo sourcemgr_demo.c)
+target_link_libraries(sourcemgr_demo c99core)
 
 # Template tool is now implemented in Python (templ.py)

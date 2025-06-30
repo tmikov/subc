@@ -16,11 +16,18 @@
 /// non-opaque, allowing direct field access for performance when needed.
 
 #include <assert.h>
+#include <limits.h>
 #include <stddef.h>
 #include <stdint.h>
 
 // Forward declaration for use in struct
 typedef struct BufferZ BufferZ;
+
+/// Buffer identifier type.
+typedef unsigned int BufferID;
+
+/// Invalid buffer ID constant.
+#define INVALID_BUFFER_ID UINT_MAX
 
 /// Custom destructor function pointer type.
 ///
@@ -43,7 +50,7 @@ struct BufferZ {
   const char *end;
 
   /// Unique identifier for this buffer.
-  uint32_t id;
+  BufferID id;
 
   /// Name of the buffer (not owned by BufferZ).
   const char *name;
@@ -102,7 +109,7 @@ static inline const char *BufferZ_getEnd(const BufferZ *buffer) {
 ///
 /// \param buffer The BufferZ instance
 /// \return The unique identifier assigned to this buffer
-static inline uint32_t BufferZ_getId(const BufferZ *buffer) {
+static inline BufferID BufferZ_getId(const BufferZ *buffer) {
   assert(buffer != NULL && "buffer cannot be NULL");
   return buffer->id;
 }
@@ -111,7 +118,7 @@ static inline uint32_t BufferZ_getId(const BufferZ *buffer) {
 ///
 /// \param buffer The BufferZ instance
 /// \param id The unique identifier to assign to this buffer
-static inline void BufferZ_setId(BufferZ *buffer, uint32_t id) {
+static inline void BufferZ_setId(BufferZ *buffer, BufferID id) {
   assert(buffer != NULL && "buffer cannot be NULL");
   buffer->id = id;
 }

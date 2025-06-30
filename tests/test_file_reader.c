@@ -51,7 +51,10 @@ static void testReadFd(void) {
   size_t len = BufferZ_getEnd(&buffer) - BufferZ_getStart(&buffer);
   TEST_ASSERT_INT_EQ(len, strlen(content), "buffer length should match");
   TEST_ASSERT(strcmp(data, content) == 0, "buffer content should match");
-  TEST_ASSERT_INT_EQ(BufferZ_getId(&buffer), 0, "buffer ID should be default 0");
+  TEST_ASSERT_INT_EQ(
+      BufferZ_getId(&buffer),
+      INVALID_BUFFER_ID,
+      "buffer ID should be INVALID_BUFFER_ID by default");
 
   // Clean up
   BufferZ_done(&buffer);
@@ -75,7 +78,10 @@ static void testReadPath(void) {
   // Verify content
   const char *data = BufferZ_getStart(&buffer);
   TEST_ASSERT(strcmp(data, content) == 0, "buffer content should match");
-  TEST_ASSERT_INT_EQ(BufferZ_getId(&buffer), 0, "buffer ID should be default 0");
+  TEST_ASSERT_INT_EQ(
+      BufferZ_getId(&buffer),
+      INVALID_BUFFER_ID,
+      "buffer ID should be INVALID_BUFFER_ID by default");
 
   // Clean up
   BufferZ_done(&buffer);
@@ -264,7 +270,10 @@ static void testMmapOptimization(void) {
   size_t len = BufferZ_getEnd(&buffer) - BufferZ_getStart(&buffer);
   TEST_ASSERT_INT_EQ(len, contentLen, "buffer length should exactly match content");
   TEST_ASSERT(strcmp(data, content) == 0, "buffer content should exactly match");
-  TEST_ASSERT_INT_EQ(BufferZ_getId(&buffer), 0, "buffer ID should be default 0");
+  TEST_ASSERT_INT_EQ(
+      BufferZ_getId(&buffer),
+      INVALID_BUFFER_ID,
+      "buffer ID should be INVALID_BUFFER_ID by default");
 
   // Clean up
   BufferZ_done(&buffer);
@@ -298,7 +307,10 @@ static void testSeekableOptimization(void) {
   size_t len = BufferZ_getEnd(&buffer) - BufferZ_getStart(&buffer);
   TEST_ASSERT_INT_EQ(len, contentLen, "buffer length should exactly match file size");
   TEST_ASSERT(strcmp(data, content) == 0, "buffer content should exactly match");
-  TEST_ASSERT_INT_EQ(BufferZ_getId(&buffer), 0, "buffer ID should be default 0");
+  TEST_ASSERT_INT_EQ(
+      BufferZ_getId(&buffer),
+      INVALID_BUFFER_ID,
+      "buffer ID should be INVALID_BUFFER_ID by default");
 
   // Clean up
   BufferZ_done(&buffer);

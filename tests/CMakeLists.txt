@@ -85,6 +85,11 @@ add_executable(test_sourcebuffer test_sourcebuffer.c)
 target_link_libraries(test_sourcebuffer c99core)
 add_test(NAME sourcebuffer COMMAND test_sourcebuffer)
 
+# SourceMgr test executable
+add_executable(test_sourcemgr test_sourcemgr.c)
+target_link_libraries(test_sourcemgr c99core)
+add_test(NAME sourcemgr COMMAND test_sourcemgr)
+
 # Add template validation as a test
 add_test(NAME template_validation 
     COMMAND ${CMAKE_COMMAND} --build ${CMAKE_BINARY_DIR} --target validate-templates

@@ -24,7 +24,7 @@ void BufferZ_init(
 
   buffer->start = start;
   buffer->end = end;
-  buffer->id = 0;
+  buffer->id = INVALID_BUFFER_ID;
   buffer->name = NULL;
   buffer->customDestroy = customDestroy;
   buffer->context = context;

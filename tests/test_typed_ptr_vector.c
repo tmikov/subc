@@ -24,7 +24,7 @@ static TestNode *createTestNode(int value, const char *name) {
 // Test basic typed operations
 static void test_typed_operations(void) {
   VoidVector vector;
-  VoidVector_init(&vector);
+  TestNodeVector_init(&vector);
 
   // Test pushBack with type safety
   TestNode *node1 = createTestNode(42, "first");
@@ -33,7 +33,7 @@ static void test_typed_operations(void) {
   TestNodeVector_pushBack(&vector, node1);
   TestNodeVector_pushBack(&vector, node2);
 
-  TEST_ASSERT_INT_EQ(vector.size, 2, "Vector should contain 2 elements");
+  TEST_ASSERT_INT_EQ(TestNodeVector_size(&vector), 2, "Vector should contain 2 elements");
 
   // Test at() with type safety
   TestNode **nodeRef1 = TestNodeVector_at(&vector, 0);
@@ -51,16 +51,22 @@ static void test_typed_operations(void) {
   TEST_ASSERT(strcmp(retrieved1->name, "first") == 0, "First node name should be 'first'");
   TEST_ASSERT(strcmp(retrieved2->name, "second") == 0, "Second node name should be 'second'");
 
+  // Test data() function
+  TestNode **data = TestNodeVector_data(&vector);
+  TEST_ASSERT(data != NULL, "Data pointer should not be NULL");
+  TEST_ASSERT_PTR_EQ(data[0], node1, "First element in data array should match node1");
+  TEST_ASSERT_PTR_EQ(data[1], node2, "Second element in data array should match node2");
+
   // Clean up
   free(node1);
   free(node2);
-  VoidVector_done(&vector);
+  TestNodeVector_done(&vector);
 }
 
 // Test front/back operations
 static void test_front_back_operations(void) {
   VoidVector vector;
-  VoidVector_init(&vector);
+  TestNodeVector_init(&vector);
 
   TestNode *node1 = createTestNode(10, "front");
   TestNode *node2 = createTestNode(20, "back");
@@ -83,13 +89,13 @@ static void test_front_back_operations(void) {
   // Clean up
   free(node1);
   free(node2);
-  VoidVector_done(&vector);
+  TestNodeVector_done(&vector);
 }
 
 // Test pop and erase operations
 static void test_pop_erase_operations(void) {
   VoidVector vector;
-  VoidVector_init(&vector);
+  TestNodeVector_init(&vector);
 
   TestNode *node1 = createTestNode(100, "first");
   TestNode *node2 = createTestNode(200, "second");
@@ -105,14 +111,14 @@ static void test_pop_erase_operations(void) {
     TestNode *poppedNode = *poppedRef;
     TEST_ASSERT_INT_EQ(poppedNode->value, 300, "Popped node should have value 300");
   }
-  TEST_ASSERT_INT_EQ(vector.size, 2, "Vector should have 2 elements after pop");
+  TEST_ASSERT_INT_EQ(TestNodeVector_size(&vector), 2, "Vector should have 2 elements after pop");
 
   // Test erase
   TestNode *erasedValue;
   bool eraseResult = TestNodeVector_erase(&vector, 0, &erasedValue);
   TEST_ASSERT(eraseResult, "Erase should succeed");
   TEST_ASSERT_INT_EQ(erasedValue->value, 100, "Erased value should be 100");
-  TEST_ASSERT_INT_EQ(vector.size, 1, "Vector should have 1 element after erase");
+  TEST_ASSERT_INT_EQ(TestNodeVector_size(&vector), 1, "Vector should have 1 element after erase");
 
   // Verify remaining element
   TestNode **remainingRef = TestNodeVector_at(&vector, 0);
@@ -123,13 +129,13 @@ static void test_pop_erase_operations(void) {
   free(node1);
   free(node2);
   free(node3);
-  VoidVector_done(&vector);
+  TestNodeVector_done(&vector);
 }
 
 // Test insert and resize operations
 static void test_insert_resize_operations(void) {
   VoidVector vector;
-  VoidVector_init(&vector);
+  TestNodeVector_init(&vector);
 
   TestNode *node1 = createTestNode(1, "one");
   TestNode *node2 = createTestNode(3, "three");
@@ -142,7 +148,7 @@ static void test_insert_resize_operations(void) {
   TestNode *insertNode = createTestNode(2, "two");
   TestNodeVector_insert(&vector, 1, insertNode);
 
-  TEST_ASSERT_INT_EQ(vector.size, 3, "Vector should have 3 elements after insert");
+  TEST_ASSERT_INT_EQ(TestNodeVector_size(&vector), 3, "Vector should have 3 elements after insert");
 
   // Verify order
   TestNode *first = *TestNodeVector_at(&vector, 0);
@@ -155,7 +161,7 @@ static void test_insert_resize_operations(void) {
 
   // Test resize (grow)
   TestNodeVector_resize(&vector, 5, fillNode);
-  TEST_ASSERT_INT_EQ(vector.size, 5, "Vector should have 5 elements after resize");
+  TEST_ASSERT_INT_EQ(TestNodeVector_size(&vector), 5, "Vector should have 5 elements after resize");
 
   // Check fill values
   TestNode *fourth = *TestNodeVector_at(&vector, 3);
@@ -168,7 +174,7 @@ static void test_insert_resize_operations(void) {
   free(node2);
   free(insertNode);
   free(fillNode);
-  VoidVector_done(&vector);
+  TestNodeVector_done(&vector);
 }
 
 int main(void) {

@@ -90,6 +90,26 @@
   /** Remove element at position (type-safe version of VoidVector_erase) */                \
   static inline bool TypeName##_erase(VoidVector *vector, size_t index, T **value_out) {   \
     return VoidVector_erase(vector, index, (void **)value_out);                            \
+  }                                                                                        \
+                                                                                           \
+  /** Get number of elements */                                                            \
+  static inline size_t TypeName##_size(VoidVector *vector) {                               \
+    return vector->size;                                                                   \
+  }                                                                                        \
+                                                                                           \
+  /** Get pointer to data array */                                                         \
+  static inline T **TypeName##_data(VoidVector *vector) {                                  \
+    return (T **)vector->data;                                                             \
+  }                                                                                        \
+                                                                                           \
+  /** Initialize vector (type-safe version of VoidVector_init) */                          \
+  static inline void TypeName##_init(VoidVector *vector) {                                 \
+    VoidVector_init(vector);                                                               \
+  }                                                                                        \
+                                                                                           \
+  /** Destroy vector (type-safe version of VoidVector_done) */                             \
+  static inline void TypeName##_done(VoidVector *vector) {                                 \
+    VoidVector_done(vector);                                                               \
   }
 
 #endif // TYPED_PTR_VECTOR_H

@@ -13,12 +13,19 @@
 #include "VarSizeVector.h"
 #include "VoidVector.h"
 
+#include <limits.h>
 #include <stdbool.h>
 #include <stddef.h>
 
 /// Source location type - pointer into a source buffer.
 /// NULL value indicates an invalid location.
 typedef const char *SMLoc;
+
+/// Range of source locations (inclusive start, exclusive end).
+typedef struct SMRange {
+  SMLoc start;
+  SMLoc end;
+} SMRange;
 
 /// Descriptor for a logical line mapping from #line directive.
 /// Maps physical line numbers to logical line numbers and filenames.

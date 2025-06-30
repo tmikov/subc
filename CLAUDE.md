@@ -20,7 +20,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 # Build everything including tests
 cmake --build cmake-build-debug
 
-# Run all tests (11 test suites)
+# Run all tests (15 test suites)
 ctest --verbose
 
 # Run specific test
@@ -74,6 +74,7 @@ c99/
 │   ├── GrowableBuffer.h/.c # Non-opaque dynamic buffer
 │   ├── FileReader.h/.c     # File reading utilities
 │   ├── SourceBuffer.h/.c   # Source location tracking with line mapping
+│   ├── SourceMgr.h/.c      # Source manager with centralized diagnostic reporting
 │   ├── StringBuffer.h/.c   # Dynamic string with small string optimization
 │   ├── StringRef.h/.c      # Lightweight string references
 │   ├── TypedPtrVector.h    # Type-safe wrappers for VoidVector
@@ -105,7 +106,7 @@ c99/
 ### Build Architecture
 - **Static Library**: `c99core` contains all foundational modules
 - **Executables**: `c99` (main compiler) and `templ.py` (template processor script)
-- **Testing**: CMake/CTest with 13 comprehensive test suites (100% pass rate)
+- **Testing**: CMake/CTest with 15 comprehensive test suites (100% pass rate)
 
 ### Memory Management Strategy
 The project uses a fail-fast approach through xmalloc wrappers:
@@ -256,6 +257,25 @@ The project uses a fail-fast approach through xmalloc wrappers:
   - `Algo_equalRange(base, nel, width, value, less, context)` - Range of equal elements
 - **Use Cases**: Efficient lookups in sorted arrays, symbol tables, line mapping
 
+### SourceMgr - Source Manager with Centralized Diagnostic Reporting
+- **Purpose**: Central hub for managing source buffers and providing unified diagnostic reporting
+- **Key Features**:
+  - Manages all SourceBuffers in the compilation unit
+  - Maps source locations (SMLoc) to their containing buffers
+  - Unified diagnostic system with error/warning/note/fatal support
+  - Warning control system with per-warning configuration
+  - Customizable diagnostic presentation (colors, carets, context lines)
+  - Default terminal handler with smart line centering
+- **API Functions**:
+  - `SourceMgr_init(sm)`, `SourceMgr_done(sm)`
+  - `SourceMgr_addBuffer(sm, buffer, displayName)` - Add buffer (takes ownership)
+  - `SourceMgr_findBufferContainingLoc(sm, loc)` - Find buffer by location
+  - `SourceMgr_reportError/Warning/Note/Fatal()` - Report diagnostics
+  - `SourceMgr_setWarningState()` - Control warning behavior
+  - `SourceMgr_setDiagnosticHandler()` - Custom diagnostic handling
+  - `SourceMgr_getErrorCount()`, `SourceMgr_hasErrors()` - Check compilation status
+- **Use Cases**: Centralized error reporting, warning management, IDE integration
+
 ### Template System
 The `templ` tool enables generic programming in C:
 - Template files: `.templ.h/.templ.c` with preprocessor-controlled sections
@@ -267,13 +287,13 @@ The `templ` tool enables generic programming in C:
 
 ### Test Structure
 - **Framework**: CMake/CTest integration with custom macros
-- **Test Count**: 14 test suites (BufferZ, BumpAlloc, GrowableBuffer, FileReader, SourceBuffer, xmalloc, UintptrTable, StringBuffer, StringRef, VoidVector, VarSizeVector, TypedPtrVector, Algo, template validation)
+- **Test Count**: 15 test suites (BufferZ, BumpAlloc, GrowableBuffer, FileReader, SourceBuffer, SourceMgr, xmalloc, UintptrTable, StringBuffer, StringRef, VoidVector, VarSizeVector, TypedPtrVector, Algo, template validation)
 - **Test Macros**: Defined in `tests/test_common.h`
   - `TEST_ASSERT(condition, message)`
   - `TEST_FAIL(message)`, `TEST_PASS()`
   - `TEST_ASSERT_PTR_EQ/NE`, `TEST_ASSERT_INT_EQ`
 - **Coverage**: Every core module has comprehensive tests
-- **Current Status**: All 14 test suites passing (100% success rate)
+- **Current Status**: All 15 test suites passing (100% success rate)
 
 ### Test Commands
 ```bash
@@ -286,6 +306,7 @@ ctest -R bumpallocator
 ctest -R growable_buffer
 ctest -R file_reader
 ctest -R sourcebuffer
+ctest -R sourcemgr
 ctest -R xmalloc
 ctest -R uintptr_table
 ctest -R stringbuffer
@@ -347,6 +368,7 @@ ctest -R template_validation
 - GrowableBuffer for dynamic data accumulation
 - FileReader for loading source files
 - SourceBuffer for source location tracking with line mapping
+- SourceMgr for centralized diagnostic reporting and buffer management
 - StringRef for lightweight string operations
 - StringBuffer for dynamic string management
 - BumpAlloc for fast temporary allocation
@@ -355,7 +377,7 @@ ctest -R template_validation
 - xmalloc for simplified memory management
 - Template system (templ tool)
 - Comprehensive coding standards
-- Complete unit testing infrastructure (14 test suites)
+- Complete unit testing infrastructure (15 test suites)
 - Code formatting automation
 
 ### 🚧 Missing Compiler Components
@@ -365,7 +387,6 @@ ctest -R template_validation
 - Semantic analysis
 - Code generation
 - Symbol table management
-- Error reporting system
 
 ## Important Development Notes
 
@@ -378,7 +399,7 @@ ctest -R template_validation
 
 ## Current State
 
-The project builds successfully with CMake and all 14 test suites pass (100% success rate). The main executable currently reads and processes source files using FileReader. Documentation is comprehensive and up-to-date. Memory management is simplified and consistent. File reading is optimized for performance. Source location tracking is now available through SourceBuffer with full support for #line directives.
+The project builds successfully with CMake and all 15 test suites pass (100% success rate). The main executable currently reads and processes source files using FileReader. Documentation is comprehensive and up-to-date. Memory management is simplified and consistent. File reading is optimized for performance. Source location tracking is now available through SourceBuffer with full support for #line directives. Centralized diagnostic reporting with customizable presentation is provided by SourceMgr.
 
 The foundation is robust and ready for compiler-specific components. The memory management, I/O, and testing infrastructure provide a solid base for implementing lexical analysis and parsing components. The codebase exemplifies clean, maintainable C development practices suitable for a self-compiling compiler.
 
