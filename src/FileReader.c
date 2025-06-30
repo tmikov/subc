@@ -73,17 +73,18 @@ static void FileReader_mmapDestructor(const BufferZ *buffer, void *context) {
 ///
 /// \param fd The file descriptor to read from (must be seekable)
 /// \param fileSize The size of the file in bytes (must not be page-aligned)
-/// \return New BufferZ containing the file contents, or NULL on error
-static BufferZ *FileReader_readMmapFd(int fd, size_t fileSize) {
+/// \param buffer The BufferZ to initialize with the file contents
+/// \return true on success, false on error
+static bool FileReader_readMmapFd(int fd, size_t fileSize, BufferZ *buffer) {
   // Get page size for alignment check
   long pageSize = getpagesize();
   if (pageSize <= 0) {
-    return NULL;
+    return false;
   }
 
   // Verify file size is not page-aligned (our optimization requirement)
   if (fileSize % pageSize == 0) {
-    return NULL;
+    return false;
   }
 
   // Calculate mapping size (round up to next page boundary)
@@ -92,7 +93,7 @@ static BufferZ *FileReader_readMmapFd(int fd, size_t fileSize) {
   // Map the file into memory
   void *mappedAddr = mmap(NULL, mappingSize, PROT_READ, MAP_PRIVATE, fd, 0);
   if (mappedAddr == MAP_FAILED) {
-    return NULL;
+    return false;
   }
 
   // Create context for destructor
@@ -100,22 +101,16 @@ static BufferZ *FileReader_readMmapFd(int fd, size_t fileSize) {
   mmapCtx->mappedAddress = mappedAddr;
   mmapCtx->mappedSize = mappingSize;
 
-  // Create BufferZ with memory-mapped data
+  // Initialize BufferZ with memory-mapped data
   // The zero byte after fileSize is guaranteed to exist due to page alignment
-  BufferZ *result = BufferZ_create(
+  BufferZ_init(
+      buffer,
       (const char *)mappedAddr,
       (const char *)mappedAddr + fileSize,
       FileReader_mmapDestructor,
       mmapCtx);
 
-  if (!result) {
-    // Failed to create BufferZ, clean up
-    munmap(mappedAddr, mappingSize);
-    free(mmapCtx);
-    return NULL;
-  }
-
-  return result;
+  return true;
 }
 
 /// Reads a seekable file descriptor with known size into a BufferZ.
@@ -126,8 +121,9 @@ static BufferZ *FileReader_readMmapFd(int fd, size_t fileSize) {
 ///
 /// \param fd The file descriptor to read from (must be seekable)
 /// \param fileSize The size of the file in bytes
-/// \return New BufferZ containing the file contents, or NULL on error
-static BufferZ *FileReader_readSeekableFd(int fd, size_t fileSize) {
+/// \param buffer The BufferZ to initialize with the file contents
+/// \return true on success, false on error
+static bool FileReader_readSeekableFd(int fd, size_t fileSize, BufferZ *bufferZ) {
   // Allocate buffer for file content plus null terminator
   char *buffer = xmalloc(fileSize + 1);
 
@@ -140,7 +136,7 @@ static BufferZ *FileReader_readSeekableFd(int fd, size_t fileSize) {
     if (bytesRead < 0) {
       // Error occurred
       free(buffer);
-      return NULL;
+      return false;
     }
 
     if (bytesRead == 0) {
@@ -154,24 +150,19 @@ static BufferZ *FileReader_readSeekableFd(int fd, size_t fileSize) {
   // Add null terminator
   buffer[totalRead] = '\0';
 
-  // Create BufferZ taking ownership of the buffer
-  BufferZ *result =
-      BufferZ_create(buffer, buffer + totalRead, FileReader_standardDestructor, buffer);
-
-  if (!result) {
-    // Failed to create BufferZ, clean up
-    free(buffer);
-    return NULL;
-  }
+  // Initialize BufferZ taking ownership of the buffer
+  BufferZ_init(bufferZ, buffer, buffer + totalRead, FileReader_standardDestructor, buffer);
 
   // Success - BufferZ now owns the buffer
-  return result;
+  return true;
 }
 
 /// Reads an entire file descriptor into a BufferZ.
-BufferZ *FileReader_readFd(int fd) {
+bool FileReader_readFd(int fd, BufferZ *buffer) {
+  assert(buffer != NULL && "buffer cannot be NULL");
+
   if (fd < 0) {
-    return NULL;
+    return false;
   }
 
   // Try to get file statistics to optimize for seekable files
@@ -180,13 +171,12 @@ BufferZ *FileReader_readFd(int fd) {
     size_t fileSize = (size_t)fileStat.st_size;
 
     // Try mmap optimization first (for non-page-aligned files)
-    BufferZ *mmapResult = FileReader_readMmapFd(fd, fileSize);
-    if (mmapResult) {
-      return mmapResult;
+    if (FileReader_readMmapFd(fd, fileSize, buffer)) {
+      return true;
     }
 
     // Fall back to regular seekable file reading
-    return FileReader_readSeekableFd(fd, fileSize);
+    return FileReader_readSeekableFd(fd, fileSize, buffer);
   }
 
   // Fall back to growable buffer for non-seekable or unknown size
@@ -207,7 +197,7 @@ BufferZ *FileReader_readFd(int fd) {
     if (bytesRead < 0) {
       // Error occurred
       GrowableBuffer_done(&gb);
-      return NULL;
+      return false;
     }
 
     if (bytesRead == 0) {
@@ -221,33 +211,28 @@ BufferZ *FileReader_readFd(int fd) {
   // Add null terminator
   GrowableBuffer_appendChar(&gb, '\0');
 
-  // Create BufferZ taking ownership of the buffer
+  // Initialize BufferZ taking ownership of the buffer
   // Note: end should point to the null terminator, which is at gb.used - 1
-  BufferZ *result =
-      BufferZ_create(gb.data, gb.data + gb.used - 1, FileReader_standardDestructor, gb.data);
-
-  if (!result) {
-    // Failed to create BufferZ, clean up
-    GrowableBuffer_done(&gb);
-    return NULL;
-  }
+  BufferZ_init(buffer, gb.data, gb.data + gb.used - 1, FileReader_standardDestructor, gb.data);
 
   // Success - BufferZ now owns the buffer
-  return result;
+  return true;
 }
 
 /// Reads an entire file by path into a BufferZ.
-BufferZ *FileReader_readPath(const char *path) {
+bool FileReader_readPath(const char *path, BufferZ *buffer) {
+  assert(buffer != NULL && "buffer cannot be NULL");
+
   if (!path) {
-    return NULL;
+    return false;
   }
 
   int fd = open(path, O_RDONLY);
   if (fd < 0) {
-    return NULL;
+    return false;
   }
 
-  BufferZ *result = FileReader_readFd(fd);
+  bool result = FileReader_readFd(fd, buffer);
 
   // Always close the file descriptor
   close(fd);

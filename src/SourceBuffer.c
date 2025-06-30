@@ -18,8 +18,8 @@ static void SourceBuffer_populatePhysicalLines(SourceBuffer *sb) {
   assert(sb != NULL && "sb cannot be NULL");
   assert(!sb->physicalLinesPopulated && "lines already populated");
 
-  const char *start = BufferZ_getStart(sb->buffer);
-  const char *end = BufferZ_getEnd(sb->buffer);
+  const char *start = BufferZ_getStart(&sb->buffer);
+  const char *end = BufferZ_getEnd(&sb->buffer);
 
   // First line always starts at buffer beginning
   VoidVector_pushBack(&sb->physicalLines, (void *)start);
@@ -99,17 +99,25 @@ static bool SourceBuffer_isValidLocation(SourceBuffer *sb, SMLoc loc) {
     return false;
   }
 
-  const char *start = BufferZ_getStart(sb->buffer);
-  const char *end = BufferZ_getEnd(sb->buffer);
+  const char *start = BufferZ_getStart(&sb->buffer);
+  const char *end = BufferZ_getEnd(&sb->buffer);
 
   return loc >= start && loc <= end;
 }
 
-void SourceBuffer_init(SourceBuffer *sb, BufferZ *buffer, VoidVector *linePointers) {
+void SourceBuffer_init(
+    SourceBuffer *sb,
+    const char *start,
+    const char *end,
+    BufferZDestructor customDestroy,
+    void *context,
+    VoidVector *linePointers) {
   assert(sb != NULL && "sb cannot be NULL");
-  assert(buffer != NULL && "buffer cannot be NULL");
+  assert(start != NULL && "start cannot be NULL");
+  assert(end != NULL && "end cannot be NULL");
 
-  sb->buffer = buffer;
+  // Initialize the embedded BufferZ
+  BufferZ_init(&sb->buffer, start, end, customDestroy, context);
   VarSizeVector_init(&sb->logicalLineDescriptors, sizeof(LogicalLineDescriptor));
 
   if (linePointers != NULL) {
@@ -124,15 +132,9 @@ void SourceBuffer_init(SourceBuffer *sb, BufferZ *buffer, VoidVector *linePointe
 }
 
 void SourceBuffer_done(SourceBuffer *sb) {
-  if (sb == NULL) {
-    return;
-  }
+  assert(sb != NULL && "sb cannot be NULL");
 
-  if (sb->buffer != NULL) {
-    BufferZ_destroy(sb->buffer);
-    sb->buffer = NULL;
-  }
-
+  BufferZ_done(&sb->buffer);
   VoidVector_done(&sb->physicalLines);
   VarSizeVector_done(&sb->logicalLineDescriptors);
 
@@ -229,7 +231,7 @@ bool SourceBuffer_getLogicalLineInfo(
   } else {
     // Default to physical line + 1 and buffer filename
     *outLogicalLine = physicalLine + 1;
-    *outFilename = BufferZ_getName(sb->buffer);
+    *outFilename = BufferZ_getName(&sb->buffer);
   }
 
   return true;
@@ -273,7 +275,7 @@ StringRef SourceBuffer_getPhysicalLineContents(SourceBuffer *sb, size_t physical
     lineEnd = nextLineStart - 1;
   } else {
     // Last line - end is the buffer end
-    lineEnd = BufferZ_getEnd(sb->buffer);
+    lineEnd = BufferZ_getEnd(&sb->buffer);
   }
   // Skip back over the newline character
   if (lineEnd > lineStart && (lineEnd[-1] == '\n' || lineEnd[-1] == '\r')) {

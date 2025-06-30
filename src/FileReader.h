@@ -12,6 +12,8 @@
 
 #include "BufferZ.h"
 
+#include <stdbool.h>
+
 /// Reads an entire file descriptor into a BufferZ.
 ///
 /// This function reads all data from the given file descriptor until EOF
@@ -24,12 +26,13 @@
 ///   growable buffer that starts at 4KB and doubles as needed
 /// The resulting buffer is always zero-terminated.
 ///
-/// The returned BufferZ takes ownership of the allocated memory and will
-/// free it using the standard destructor when destroyed.
+/// The BufferZ takes ownership of the allocated memory and will
+/// free it using the appropriate destructor when done() is called.
 ///
 /// \param fd The file descriptor to read from
-/// \return New BufferZ containing the file contents, or NULL on error
-BufferZ *FileReader_readFd(int fd);
+/// \param buffer The BufferZ to initialize with the file contents
+/// \return true on success, false on error
+bool FileReader_readFd(int fd, BufferZ *buffer);
 
 /// Reads an entire file by path into a BufferZ.
 ///
@@ -38,7 +41,8 @@ BufferZ *FileReader_readFd(int fd);
 /// mode.
 ///
 /// \param path Path to the file to read
-/// \return New BufferZ containing the file contents, or NULL on error
-BufferZ *FileReader_readPath(const char *path);
+/// \param buffer The BufferZ to initialize with the file contents
+/// \return true on success, false on error
+bool FileReader_readPath(const char *path, BufferZ *buffer);
 
 #endif // FILE_READER_H

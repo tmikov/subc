@@ -8,35 +8,40 @@
 #include <assert.h>
 #include <stdlib.h>
 
-/// Creates a new BufferZ taking ownership of the provided buffer.
-BufferZ *
-BufferZ_create(const char *start, const char *end, BufferZDestructor customDestroy, void *context) {
-  if (!start || !end || end < start) {
-    return NULL;
-  }
-
+/// Initialize a BufferZ taking ownership of the provided buffer.
+void BufferZ_init(
+    BufferZ *buffer,
+    const char *start,
+    const char *end,
+    BufferZDestructor customDestroy,
+    void *context) {
+  assert(buffer != NULL && "buffer cannot be NULL");
+  assert(start != NULL && "start cannot be NULL");
+  assert(end != NULL && "end cannot be NULL");
+  assert(end >= start && "end must be greater than or equal to start");
   assert(*end == '\0' && "end pointer must point to null terminator");
 
-  BufferZ *buffer = xmalloc(sizeof(BufferZ));
   buffer->start = start;
   buffer->end = end;
   buffer->id = 0;
   buffer->name = NULL;
   buffer->customDestroy = customDestroy;
   buffer->context = context;
-
-  return buffer;
 }
 
-/// Destroys a BufferZ instance.
-void BufferZ_destroy(BufferZ *buffer) {
-  if (!buffer) {
-    return;
-  }
+/// Finalize a BufferZ instance.
+void BufferZ_done(BufferZ *buffer) {
+  assert(buffer != NULL && "buffer cannot be NULL");
 
   if (buffer->customDestroy) {
     buffer->customDestroy(buffer, buffer->context);
   }
 
-  free(buffer);
+  // Clear all fields
+  buffer->start = NULL;
+  buffer->end = NULL;
+  buffer->id = 0;
+  buffer->name = NULL;
+  buffer->customDestroy = NULL;
+  buffer->context = NULL;
 }

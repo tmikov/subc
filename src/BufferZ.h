@@ -55,7 +55,7 @@ struct BufferZ {
   void *context;
 };
 
-/// Creates a new BufferZ taking ownership of the provided buffer.
+/// Initialize a BufferZ taking ownership of the provided buffer.
 ///
 /// The BufferZ takes ownership of the memory between start and end.
 /// The caller must ensure that:
@@ -63,13 +63,17 @@ struct BufferZ {
 /// - The memory remains valid until the custom destructor is called
 /// - The custom destructor properly frees the memory (if provided)
 ///
+/// \param buffer The BufferZ to initialize
 /// \param start Pointer to the beginning of the buffer
 /// \param end Pointer to the zero terminator
 /// \param customDestroy Function to call when destroying the buffer (may be NULL)
 /// \param context User context passed to the destructor
-/// \return New BufferZ instance, or NULL if allocation fails
-BufferZ *
-BufferZ_create(const char *start, const char *end, BufferZDestructor customDestroy, void *context);
+void BufferZ_init(
+    BufferZ *buffer,
+    const char *start,
+    const char *end,
+    BufferZDestructor customDestroy,
+    void *context);
 
 /// Gets the start pointer of the buffer.
 ///
@@ -132,12 +136,13 @@ static inline void BufferZ_setName(BufferZ *buffer, const char *name) {
   buffer->name = name;
 }
 
-/// Destroys a BufferZ instance.
+/// Finalize a BufferZ instance.
 ///
-/// Calls the custom destructor (if provided) and then frees the BufferZ
-/// structure itself. After this call, the buffer pointer is invalid.
+/// Calls the custom destructor (if provided) to clean up the underlying buffer data.
+/// This function does not free the BufferZ structure itself, as it may be
+/// stack-allocated or embedded in another structure.
 ///
-/// \param buffer The BufferZ instance to destroy (may be NULL)
-void BufferZ_destroy(BufferZ *buffer);
+/// \param buffer The BufferZ instance to finalize
+void BufferZ_done(BufferZ *buffer);
 
 #endif // BUFFERZ_H

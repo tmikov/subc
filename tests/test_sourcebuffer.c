@@ -22,19 +22,17 @@ static void test_init_done(void) {
   char *data = xmalloc(len + 1);
   memcpy(data, content, len + 1);
 
-  BufferZ *buffer = BufferZ_create(data, data + len, NULL, NULL);
-  BufferZ_setName(buffer, "test.c");
-
   SourceBuffer sb;
-  SourceBuffer_init(&sb, buffer, NULL);
+  SourceBuffer_init(&sb, data, data + len, NULL, NULL, NULL);
+  BufferZ_setName(&sb.buffer, "test.c");
 
   // Verify initialization
-  TEST_ASSERT(sb.buffer == buffer, "buffer should be stored");
   TEST_ASSERT(!sb.physicalLinesPopulated, "lines should not be populated initially");
   TEST_ASSERT(sb.physicalLines.size == 0, "physical lines should be empty");
   TEST_ASSERT(sb.logicalLineDescriptors.size == 0, "logical descriptors should be empty");
 
   SourceBuffer_done(&sb);
+  free(data);
 
   printf("  ✓ Basic initialization and cleanup\n");
 }
@@ -48,9 +46,6 @@ static void test_init_with_line_pointers(void) {
   char *data = xmalloc(len + 1);
   memcpy(data, content, len + 1);
 
-  BufferZ *buffer = BufferZ_create(data, data + len, NULL, NULL);
-  BufferZ_setName(buffer, "test.c");
-
   // Create pre-existing line pointers
   VoidVector *linePointers = xmalloc(sizeof(VoidVector));
   VoidVector_init(linePointers);
@@ -59,7 +54,8 @@ static void test_init_with_line_pointers(void) {
   VoidVector_pushBack(linePointers, (void *)(data + 12)); // line 2: "line3"
 
   SourceBuffer sb;
-  SourceBuffer_init(&sb, buffer, linePointers);
+  SourceBuffer_init(&sb, data, data + len, NULL, NULL, linePointers);
+  BufferZ_setName(&sb.buffer, "test.c");
 
   // Verify initialization
   TEST_ASSERT(sb.physicalLinesPopulated, "lines should be populated");
@@ -75,6 +71,7 @@ static void test_init_with_line_pointers(void) {
   TEST_ASSERT(line2 == data + 12, "line 2 should start after second newline");
 
   SourceBuffer_done(&sb);
+  free(data);
 
   printf("  ✓ Initialization with pre-existing line pointers\n");
 }
@@ -88,11 +85,9 @@ static void test_physical_line_discovery(void) {
   char *data = xmalloc(len + 1);
   memcpy(data, content, len + 1);
 
-  BufferZ *buffer = BufferZ_create(data, data + len, NULL, NULL);
-  BufferZ_setName(buffer, "test.c");
-
   SourceBuffer sb;
-  SourceBuffer_init(&sb, buffer, NULL);
+  SourceBuffer_init(&sb, data, data + len, NULL, NULL, NULL);
+  BufferZ_setName(&sb.buffer, "test.c");
 
   // Test physical line number lookup
   SMLoc loc1 = data + 5; // Inside "first line"
@@ -112,6 +107,7 @@ static void test_physical_line_discovery(void) {
   TEST_ASSERT(sb.physicalLines.size == 3, "should have 3 physical lines");
 
   SourceBuffer_done(&sb);
+  free(data);
 
   printf("  ✓ Physical line discovery\n");
 }
@@ -125,11 +121,9 @@ static void test_logical_line_mappings(void) {
   char *data = xmalloc(len + 1);
   memcpy(data, content, len + 1);
 
-  BufferZ *buffer = BufferZ_create(data, data + len, NULL, NULL);
-  BufferZ_setName(buffer, "test.c");
-
   SourceBuffer sb;
-  SourceBuffer_init(&sb, buffer, NULL);
+  SourceBuffer_init(&sb, data, data + len, NULL, NULL, NULL);
+  BufferZ_setName(&sb.buffer, "test.c");
 
   // Add logical line mappings
   SourceBuffer_addLogicalLineMapping(&sb, 0, 100, "original.c");
@@ -171,6 +165,7 @@ static void test_logical_line_mappings(void) {
   TEST_ASSERT(strcmp(filename, "main.c") == 0, "line 4 should map to main.c");
 
   SourceBuffer_done(&sb);
+  free(data);
 
   printf("  ✓ Logical line mappings\n");
 }
@@ -184,11 +179,9 @@ static void test_default_logical_lines(void) {
   char *data = xmalloc(len + 1);
   memcpy(data, content, len + 1);
 
-  BufferZ *buffer = BufferZ_create(data, data + len, NULL, NULL);
-  BufferZ_setName(buffer, "source.c");
-
   SourceBuffer sb;
-  SourceBuffer_init(&sb, buffer, NULL);
+  SourceBuffer_init(&sb, data, data + len, NULL, NULL, NULL);
+  BufferZ_setName(&sb.buffer, "source.c");
 
   // Test default logical line behavior
   size_t logicalLine;
@@ -205,6 +198,7 @@ static void test_default_logical_lines(void) {
   TEST_ASSERT(strcmp(filename, "source.c") == 0, "should use buffer filename");
 
   SourceBuffer_done(&sb);
+  free(data);
 
   printf("  ✓ Default logical line behavior\n");
 }
@@ -218,11 +212,9 @@ static void test_location_queries(void) {
   char *data = xmalloc(len + 1);
   memcpy(data, content, len + 1);
 
-  BufferZ *buffer = BufferZ_create(data, data + len, NULL, NULL);
-  BufferZ_setName(buffer, "test.c");
-
   SourceBuffer sb;
-  SourceBuffer_init(&sb, buffer, NULL);
+  SourceBuffer_init(&sb, data, data + len, NULL, NULL, NULL);
+  BufferZ_setName(&sb.buffer, "test.c");
 
   // Add a logical line mapping
   SourceBuffer_addLogicalLineMapping(&sb, 1, 42, "mapped.c");
@@ -245,6 +237,7 @@ static void test_location_queries(void) {
   TEST_ASSERT(strcmp(filename, "mapped.c") == 0, "loc2 should use mapped filename");
 
   SourceBuffer_done(&sb);
+  free(data);
 
   printf("  ✓ Location-based queries\n");
 }
@@ -258,11 +251,9 @@ static void test_line_contents(void) {
   char *data = xmalloc(len + 1);
   memcpy(data, content, len + 1);
 
-  BufferZ *buffer = BufferZ_create(data, data + len, NULL, NULL);
-  BufferZ_setName(buffer, "test.c");
-
   SourceBuffer sb;
-  SourceBuffer_init(&sb, buffer, NULL);
+  SourceBuffer_init(&sb, data, data + len, NULL, NULL, NULL);
+  BufferZ_setName(&sb.buffer, "test.c");
 
   // Test physical line contents
   StringRef line0 = SourceBuffer_getPhysicalLineContents(&sb, 0);
@@ -287,6 +278,7 @@ static void test_line_contents(void) {
       "location-based line content should be 'second line'");
 
   SourceBuffer_done(&sb);
+  free(data);
 
   printf("  ✓ Line content extraction\n");
 }
@@ -300,11 +292,9 @@ static void test_column_numbers(void) {
   char *data = xmalloc(len + 1);
   memcpy(data, content, len + 1);
 
-  BufferZ *buffer = BufferZ_create(data, data + len, NULL, NULL);
-  BufferZ_setName(buffer, "test.c");
-
   SourceBuffer sb;
-  SourceBuffer_init(&sb, buffer, NULL);
+  SourceBuffer_init(&sb, data, data + len, NULL, NULL, NULL);
+  BufferZ_setName(&sb.buffer, "test.c");
 
   // Test column numbers
   size_t col0 = SourceBuffer_getColumnNumber(&sb, data + 0); // 'h' in "hello"
@@ -320,6 +310,7 @@ static void test_column_numbers(void) {
   TEST_ASSERT(col15 == 3, "space in second line should be at column 3");
 
   SourceBuffer_done(&sb);
+  free(data);
 
   printf("  ✓ Column number calculation\n");
 }
@@ -333,11 +324,9 @@ static void test_error_conditions(void) {
   char *data = xmalloc(len + 1);
   memcpy(data, content, len + 1);
 
-  BufferZ *buffer = BufferZ_create(data, data + len, NULL, NULL);
-  BufferZ_setName(buffer, "test.c");
-
   SourceBuffer sb;
-  SourceBuffer_init(&sb, buffer, NULL);
+  SourceBuffer_init(&sb, data, data + len, NULL, NULL, NULL);
+  BufferZ_setName(&sb.buffer, "test.c");
 
   // Test invalid locations
   size_t invalidLine = SourceBuffer_getPhysicalLineNumber(&sb, NULL);
@@ -361,6 +350,7 @@ static void test_error_conditions(void) {
   TEST_ASSERT(invalidCol == SIZE_MAX, "NULL location should return SIZE_MAX for column");
 
   SourceBuffer_done(&sb);
+  free(data);
 
   printf("  ✓ Error conditions\n");
 }
@@ -374,11 +364,9 @@ static void test_no_final_newline(void) {
   char *data = xmalloc(len + 1);
   memcpy(data, content, len + 1);
 
-  BufferZ *buffer = BufferZ_create(data, data + len, NULL, NULL);
-  BufferZ_setName(buffer, "test.c");
-
   SourceBuffer sb;
-  SourceBuffer_init(&sb, buffer, NULL);
+  SourceBuffer_init(&sb, data, data + len, NULL, NULL, NULL);
+  BufferZ_setName(&sb.buffer, "test.c");
 
   // Test that last line is handled correctly
   StringRef line2 = SourceBuffer_getPhysicalLineContents(&sb, 2);
@@ -395,6 +383,7 @@ static void test_no_final_newline(void) {
   TEST_ASSERT(column == 4, "last character should be at column 4");
 
   SourceBuffer_done(&sb);
+  free(data);
 
   printf("  ✓ Buffer without final newline\n");
 }

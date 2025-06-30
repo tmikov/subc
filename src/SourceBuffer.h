@@ -34,8 +34,8 @@ typedef struct LogicalLineDescriptor LogicalLineDescriptor;
 
 /// Source buffer with line tracking and #line directive support.
 struct SourceBuffer {
-  /// The underlying buffer containing source text.
-  BufferZ *buffer;
+  /// The underlying buffer containing source text (embedded, not a pointer).
+  BufferZ buffer;
 
   /// Vector of pointers to the start of each physical line.
   /// Entry N contains pointer to start of physical line N (0-based).
@@ -49,15 +49,24 @@ struct SourceBuffer {
 };
 typedef struct SourceBuffer SourceBuffer;
 
-/// Initialize SourceBuffer with a BufferZ.
-/// Takes ownership of the BufferZ.
+/// Initialize SourceBuffer with buffer data.
+/// The SourceBuffer takes ownership of the buffer data via its embedded BufferZ.
 /// If linePointers is provided, takes ownership and uses as physical lines.
 /// Otherwise, lines will be discovered lazily on first access.
 ///
 /// \param sb The SourceBuffer to initialize
-/// \param buffer The BufferZ containing source text (ownership transferred)
+/// \param start Pointer to the beginning of the buffer
+/// \param end Pointer to the zero terminator
+/// \param customDestroy Function to call when destroying the buffer (may be NULL)
+/// \param context User context passed to the destructor
 /// \param linePointers Optional pre-existing vector of line pointers (ownership transferred)
-void SourceBuffer_init(SourceBuffer *sb, BufferZ *buffer, VoidVector *linePointers);
+void SourceBuffer_init(
+    SourceBuffer *sb,
+    const char *start,
+    const char *end,
+    BufferZDestructor customDestroy,
+    void *context,
+    VoidVector *linePointers);
 
 /// Finalize SourceBuffer, freeing all owned resources.
 ///
