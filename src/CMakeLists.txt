@@ -7,6 +7,7 @@ add_library(c99core STATIC
     BumpAlloc.c
     GrowableBuffer.c
     FileReader.c
+    SourceBuffer.c
     StringBuffer.c
     StringRef.c
     StringRefVoidTable.c

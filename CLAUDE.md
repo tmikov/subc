@@ -73,11 +73,14 @@ c99/
 │   ├── BumpAlloc.h/.c      # Bump pointer allocator
 │   ├── GrowableBuffer.h/.c # Non-opaque dynamic buffer
 │   ├── FileReader.h/.c     # File reading utilities
+│   ├── SourceBuffer.h/.c   # Source location tracking with line mapping
 │   ├── StringBuffer.h/.c   # Dynamic string with small string optimization
 │   ├── StringRef.h/.c      # Lightweight string references
 │   ├── TypedPtrVector.h    # Type-safe wrappers for VoidVector
 │   ├── UintptrTable.h/.c   # Hash table with uintptr_t keys
+│   ├── VarSizeVector.h/.c  # Dynamic array for variable-width elements
 │   ├── VoidVector.h/.c     # Dynamic array for void* elements
+│   ├── Algo.h/.c           # Binary search algorithms with context support
 │   └── xmalloc.h/.c        # Fail-fast memory allocation wrappers
 ├── tests/                  # Unit test infrastructure
 │   ├── CMakeLists.txt      # Test build configuration
@@ -102,7 +105,7 @@ c99/
 ### Build Architecture
 - **Static Library**: `c99core` contains all foundational modules
 - **Executables**: `c99` (main compiler) and `templ.py` (template processor script)
-- **Testing**: CMake/CTest with 11 comprehensive test suites (100% pass rate)
+- **Testing**: CMake/CTest with 13 comprehensive test suites (100% pass rate)
 
 ### Memory Management Strategy
 The project uses a fail-fast approach through xmalloc wrappers:
@@ -147,6 +150,22 @@ The project uses a fail-fast approach through xmalloc wrappers:
   - `FileReader_readFd(fd, id)` - Reads from file descriptor
   - `FileReader_readPath(path, id)` - Reads from file path
 - **Performance**: Uses full buffer capacity rather than fixed chunks
+
+### SourceBuffer - Source Location Tracking with Line Mapping
+- **Purpose**: Tracks source locations and provides line/column information with #line directive support
+- **Key Features**:
+  - Lazy physical line discovery and caching
+  - Support for C preprocessor #line directives
+  - Efficient binary search for logical line mapping
+  - Zero-copy line content retrieval via StringRef
+- **API Functions**:
+  - `SourceBuffer_init(sb, buffer, linePointers)` - Initialize with BufferZ (takes ownership)
+  - `SourceBuffer_addLogicalLineMapping(sb, physicalLine, logicalLine, filename)` - Add #line mapping
+  - `SourceBuffer_getPhysicalLineNumber(sb, loc)` - Get physical line from SMLoc
+  - `SourceBuffer_getLogicalLineInfoForLoc(sb, loc, &line, &filename)` - Get logical line info
+  - `SourceBuffer_getLineContentsForLoc(sb, loc)` - Get line contents as StringRef
+  - `SourceBuffer_getColumnNumber(sb, loc)` - Get column number
+- **Use Cases**: Error reporting with accurate line/column info, source location tracking in lexer/parser
 
 ### StringRef - Lightweight String References
 - **Purpose**: Non-owning string references (like `std::string_view`)
@@ -209,6 +228,34 @@ The project uses a fail-fast approach through xmalloc wrappers:
 - **Generated Functions**: Type-safe versions of all VoidVector operations
 - **Benefits**: Clean code, compile-time safety, no runtime overhead
 
+### VarSizeVector - Variable-Width Element Vector
+- **Purpose**: Dynamic array for elements of variable width specified at construction
+- **Key Features**:
+  - Elements can be any size (specified at initialization)
+  - Fast inline pushBack with slow-path growth
+  - Complete set of vector operations (insert, erase, resize)
+  - Direct element access via pointer arithmetic
+- **API Functions**:
+  - `VarSizeVector_init(vector, elementWidth)` - Initialize with element size
+  - `VarSizeVector_pushBack(vector, element)` - Add element (inline fast path)
+  - `VarSizeVector_at(vector, index)` - Access element by index
+  - `VarSizeVector_front/back(vector)` - Access first/last elements
+- **Use Cases**: Storing structs, records, or variable-length data efficiently
+
+### Algo - Binary Search Algorithms
+- **Purpose**: Generic binary search algorithms with context support
+- **Key Features**:
+  - STL-compatible semantics (lower_bound, upper_bound, equal_range)
+  - Context pointer support for stateful comparisons
+  - Works with any element type and size
+  - O(log n) efficient binary search implementation
+- **API Functions**:
+  - `Algo_lowerBound(base, nel, width, value, less, context)` - First element >= value
+  - `Algo_upperBound(base, nel, width, value, less, context)` - First element > value
+  - `Algo_binarySearch(base, nel, width, value, less, context)` - Find exact match
+  - `Algo_equalRange(base, nel, width, value, less, context)` - Range of equal elements
+- **Use Cases**: Efficient lookups in sorted arrays, symbol tables, line mapping
+
 ### Template System
 The `templ` tool enables generic programming in C:
 - Template files: `.templ.h/.templ.c` with preprocessor-controlled sections
@@ -220,13 +267,13 @@ The `templ` tool enables generic programming in C:
 
 ### Test Structure
 - **Framework**: CMake/CTest integration with custom macros
-- **Test Count**: 11 test suites (BufferZ, BumpAlloc, GrowableBuffer, FileReader, xmalloc, UintptrTable, StringBuffer, StringRef, VoidVector, TypedPtrVector, template validation)
+- **Test Count**: 14 test suites (BufferZ, BumpAlloc, GrowableBuffer, FileReader, SourceBuffer, xmalloc, UintptrTable, StringBuffer, StringRef, VoidVector, VarSizeVector, TypedPtrVector, Algo, template validation)
 - **Test Macros**: Defined in `tests/test_common.h`
   - `TEST_ASSERT(condition, message)`
   - `TEST_FAIL(message)`, `TEST_PASS()`
   - `TEST_ASSERT_PTR_EQ/NE`, `TEST_ASSERT_INT_EQ`
 - **Coverage**: Every core module has comprehensive tests
-- **Current Status**: All 11 test suites passing (100% success rate)
+- **Current Status**: All 14 test suites passing (100% success rate)
 
 ### Test Commands
 ```bash
@@ -238,12 +285,15 @@ ctest -R bufferz
 ctest -R bumpallocator
 ctest -R growable_buffer
 ctest -R file_reader
+ctest -R sourcebuffer
 ctest -R xmalloc
 ctest -R uintptr_table
 ctest -R stringbuffer
 ctest -R stringref
 ctest -R void_vector
+ctest -R varsizevector
 ctest -R typed_ptr_vector
+ctest -R algo
 ctest -R template_validation
 ```
 
@@ -296,6 +346,7 @@ ctest -R template_validation
 - BufferZ abstraction for string handling
 - GrowableBuffer for dynamic data accumulation
 - FileReader for loading source files
+- SourceBuffer for source location tracking with line mapping
 - StringRef for lightweight string operations
 - StringBuffer for dynamic string management
 - BumpAlloc for fast temporary allocation
@@ -304,7 +355,7 @@ ctest -R template_validation
 - xmalloc for simplified memory management
 - Template system (templ tool)
 - Comprehensive coding standards
-- Complete unit testing infrastructure (11 test suites)
+- Complete unit testing infrastructure (14 test suites)
 - Code formatting automation
 
 ### 🚧 Missing Compiler Components
@@ -327,7 +378,7 @@ ctest -R template_validation
 
 ## Current State
 
-The project builds successfully with CMake and all 11 test suites pass (100% success rate). The main executable currently reads and processes source files using FileReader. Documentation is comprehensive and up-to-date. Memory management is simplified and consistent. File reading is optimized for performance.
+The project builds successfully with CMake and all 14 test suites pass (100% success rate). The main executable currently reads and processes source files using FileReader. Documentation is comprehensive and up-to-date. Memory management is simplified and consistent. File reading is optimized for performance. Source location tracking is now available through SourceBuffer with full support for #line directives.
 
 The foundation is robust and ready for compiler-specific components. The memory management, I/O, and testing infrastructure provide a solid base for implementing lexical analysis and parsing components. The codebase exemplifies clean, maintainable C development practices suitable for a self-compiling compiler.
 
