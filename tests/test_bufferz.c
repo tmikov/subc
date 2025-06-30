@@ -96,19 +96,6 @@ static void testInvalidParameters(void) {
   TEST_ASSERT_PTR_EQ(buffer, NULL, "should fail when end < start");
 }
 
-/// Test accessor functions with NULL buffer.
-static void testNullBufferAccessors(void) {
-  TEST_ASSERT_PTR_EQ(BufferZ_getStart(NULL), NULL, "getStart should return NULL for NULL buffer");
-  TEST_ASSERT_PTR_EQ(BufferZ_getEnd(NULL), NULL, "getEnd should return NULL for NULL buffer");
-  TEST_ASSERT_INT_EQ(BufferZ_getId(NULL), 0, "getId should return 0 for NULL buffer");
-  TEST_ASSERT_PTR_EQ(BufferZ_getName(NULL), NULL, "getName should return NULL for NULL buffer");
-
-  // These should not crash
-  BufferZ_setId(NULL, 42);
-  BufferZ_setName(NULL, "test");
-  BufferZ_destroy(NULL);
-}
-
 /// Test empty buffer (start == end).
 static void testEmptyBuffer(void) {
   // Create a buffer with just null terminator
@@ -145,9 +132,6 @@ int main(void) {
 
   testInvalidParameters();
   printf("✓ Invalid parameters test passed\n");
-
-  testNullBufferAccessors();
-  printf("✓ NULL buffer accessors test passed\n");
 
   testEmptyBuffer();
   printf("✓ Empty buffer test passed\n");

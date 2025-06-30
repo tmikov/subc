@@ -15,6 +15,8 @@
 /// management strategies while providing a uniform interface. The struct is
 /// non-opaque, allowing direct field access for performance when needed.
 
+#include <assert.h>
+#include <stddef.h>
 #include <stdint.h>
 
 // Forward declaration for use in struct
@@ -73,7 +75,10 @@ BufferZ_create(const char *start, const char *end, BufferZDestructor customDestr
 ///
 /// \param buffer The BufferZ instance
 /// \return Pointer to the beginning of the buffer data
-const char *BufferZ_getStart(const BufferZ *buffer);
+static inline const char *BufferZ_getStart(const BufferZ *buffer) {
+  assert(buffer != NULL && "buffer cannot be NULL");
+  return buffer->start;
+}
 
 /// Gets the end pointer of the buffer.
 ///
@@ -81,19 +86,28 @@ const char *BufferZ_getStart(const BufferZ *buffer);
 ///
 /// \param buffer The BufferZ instance
 /// \return Pointer to the zero terminator
-const char *BufferZ_getEnd(const BufferZ *buffer);
+static inline const char *BufferZ_getEnd(const BufferZ *buffer) {
+  assert(buffer != NULL && "buffer cannot be NULL");
+  return buffer->end;
+}
 
 /// Gets the unique identifier of the buffer.
 ///
 /// \param buffer The BufferZ instance
 /// \return The unique identifier assigned to this buffer
-uint32_t BufferZ_getId(const BufferZ *buffer);
+static inline uint32_t BufferZ_getId(const BufferZ *buffer) {
+  assert(buffer != NULL && "buffer cannot be NULL");
+  return buffer->id;
+}
 
 /// Sets the unique identifier of the buffer.
 ///
 /// \param buffer The BufferZ instance
 /// \param id The unique identifier to assign to this buffer
-void BufferZ_setId(BufferZ *buffer, uint32_t id);
+static inline void BufferZ_setId(BufferZ *buffer, uint32_t id) {
+  assert(buffer != NULL && "buffer cannot be NULL");
+  buffer->id = id;
+}
 
 /// Gets the name of the buffer.
 ///
@@ -101,7 +115,10 @@ void BufferZ_setId(BufferZ *buffer, uint32_t id);
 ///
 /// \param buffer The BufferZ instance
 /// \return The name assigned to this buffer, or NULL if none
-const char *BufferZ_getName(const BufferZ *buffer);
+static inline const char *BufferZ_getName(const BufferZ *buffer) {
+  assert(buffer != NULL && "buffer cannot be NULL");
+  return buffer->name;
+}
 
 /// Sets the name of the buffer.
 ///
@@ -110,7 +127,10 @@ const char *BufferZ_getName(const BufferZ *buffer);
 ///
 /// \param buffer The BufferZ instance
 /// \param name The name to assign to this buffer (may be NULL)
-void BufferZ_setName(BufferZ *buffer, const char *name);
+static inline void BufferZ_setName(BufferZ *buffer, const char *name) {
+  assert(buffer != NULL && "buffer cannot be NULL");
+  buffer->name = name;
+}
 
 /// Destroys a BufferZ instance.
 ///
