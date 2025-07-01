@@ -86,34 +86,44 @@ void SourceBuffer_addLogicalLineMapping(
 /// \return Physical line number (0-based) or SIZE_MAX if invalid
 size_t SourceBuffer_getPhysicalLineNumber(SourceBuffer *sb, SMLoc loc);
 
-/// Get the logical line number and filename for a physical line.
+/// Encapsulates information about a source line.
+struct SourceBufferLineInfo {
+  /// The source location that was queried.
+  SMLoc loc;
+  /// The physical line number containing the location (0-based).
+  size_t physicalLineNo;
+  /// Contents of the physical line as a StringRef (excluding newline).
+  StringRef lineContents;
+  /// Physical file name (borrowed pointer, not owned).
+  /// This is the original buffer name, not affected by #line directives.
+  const char *physicalFileName;
+
+  /// Logical file name, affected by #line directives.
+  const char *logicalFileName;
+  /// Logical line number (1-based).
+  size_t logicalLineNo;
+};
+typedef struct SourceBufferLineInfo SourceBufferLineInfo;
+
+/// Retrieve line information for a source location.
+/// Populates SourceBufferLineInfo with physical line number and contents.
+///
+/// \param sb The SourceBuffer
+/// \param loc Source location to query
+/// \param info Output parameter for line information
+/// \return true if successful, false if location is invalid
+bool SourceBuffer_getLineInfoForLoc(SourceBuffer *sb, SMLoc loc, SourceBufferLineInfo *info);
+
+/// Populates SourceBufferLineInfo with logical line information after the physical line
+/// information has been retrieved. This function should be called after
+/// SourceBuffer_getLineInfoForLoc to fill in logical line details.
 /// Uses #line mappings if available, otherwise defaults to physical line + 1
 /// and buffer filename.
 ///
 /// \param sb The SourceBuffer
-/// \param physicalLine Physical line number (0-based)
-/// \param outLogicalLine Output parameter for logical line number (1-based)
-/// \param outFilename Output parameter for filename (borrowed pointer)
-/// \return true if successful, false if physicalLine is invalid
-bool SourceBuffer_getLogicalLineInfo(
-    SourceBuffer *sb,
-    size_t physicalLine,
-    size_t *outLogicalLine,
-    const char **outFilename);
-
-/// Get logical line number and filename for a source location.
-/// Convenience function combining physical line lookup and logical mapping.
-///
-/// \param sb The SourceBuffer
-/// \param loc Source location to query
-/// \param outLogicalLine Output parameter for logical line number (1-based)
-/// \param outFilename Output parameter for filename (borrowed pointer)
-/// \return true if successful, false if location is invalid
-bool SourceBuffer_getLogicalLineInfoForLoc(
-    SourceBuffer *sb,
-    SMLoc loc,
-    size_t *outLogicalLine,
-    const char **outFilename);
+/// \param info Output parameter for line information, must be initialized with loc and
+///   physicalLineNo
+void SourceBuffer_getLogicalLineInfo(SourceBuffer *sb, SourceBufferLineInfo *info);
 
 /// Get StringRef to the contents of a physical line.
 /// The returned StringRef excludes the trailing newline character.
@@ -122,21 +132,5 @@ bool SourceBuffer_getLogicalLineInfoForLoc(
 /// \param physicalLine Physical line number (0-based)
 /// \return StringRef to line contents, or empty StringRef if invalid
 StringRef SourceBuffer_getPhysicalLineContents(SourceBuffer *sb, size_t physicalLine);
-
-/// Get StringRef to the line containing the given location.
-/// The returned StringRef excludes the trailing newline character.
-///
-/// \param sb The SourceBuffer
-/// \param loc Source location to query
-/// \return StringRef to line contents, or empty StringRef if invalid
-StringRef SourceBuffer_getLineContentsForLoc(SourceBuffer *sb, SMLoc loc);
-
-/// Get the column number (0-based) of a location within its line.
-/// Returns SIZE_MAX if location is invalid.
-///
-/// \param sb The SourceBuffer
-/// \param loc Source location to query
-/// \return Column number (0-based) or SIZE_MAX if invalid
-size_t SourceBuffer_getColumnNumber(SourceBuffer *sb, SMLoc loc);
 
 #endif // SOURCE_BUFFER_H

@@ -7,6 +7,7 @@
 
 #include <assert.h>
 #include <stdlib.h>
+#include <string.h>
 
 /// Initialize a BufferZ taking ownership of the provided buffer.
 void BufferZ_init(
@@ -27,6 +28,11 @@ void BufferZ_init(
   buffer->name = NULL;
   buffer->customDestroy = customDestroy;
   buffer->context = context;
+}
+
+void BufferZ_moveInit(BufferZ *dest, BufferZ *src) {
+  *dest = *src;
+  memset(src, 0, sizeof(*src));
 }
 
 /// Finalize a BufferZ instance.

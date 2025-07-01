@@ -42,6 +42,11 @@ void VectorTempl_initWithCapacity(VectorTempl *vector, size_t initialCapacity) {
   vector->data = xmalloc(vector->capacity * sizeof(ELEMENT_TYPE));
 }
 
+void VectorTempl_moveInit(VectorTempl *dest, VectorTempl *src) {
+  *dest = *src;
+  memset(src, 0, sizeof(*src));
+}
+
 void VectorTempl_done(VectorTempl *vector) {
   if (vector != NULL && vector->data != NULL) {
     free(vector->data);

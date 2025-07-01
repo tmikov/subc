@@ -1,5 +1,5 @@
 /// Generated from vector.templ.h.
-/// hash: 877a219a7ca3a07dd8848adcd3839b46
+/// hash: aa30ad8b2e3707b109bc051524c5a00b
 /// -DELEMENT_TYPE_DECL=
 /// -DVectorTempl=VoidVector
 /// -DELEMENT_TYPE=void *
@@ -36,6 +36,9 @@ void VoidVector_init(VoidVector *vector);
 /// \param vector Pointer to vector to initialize (must not be NULL)
 /// \param initialCapacity Initial capacity to allocate
 void VoidVector_initWithCapacity(VoidVector *vector, size_t initialCapacity);
+
+/// Initialize a vector by moving from another vector (similar to C++ move semantics).
+void VoidVector_moveInit(VoidVector *dest, VoidVector *src);
 
 /// Finalize a vector and free its allocated memory
 /// \param vector Vector to finalize (can be NULL)

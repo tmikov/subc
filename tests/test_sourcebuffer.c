@@ -143,38 +143,58 @@ static void test_logical_line_mappings(void) {
   SourceBuffer_addLogicalLineMapping(&sb, 4, 1, "main.c");
 
   // Test logical line info
-  size_t logicalLine;
-  const char *filename;
+  SourceBufferLineInfo info;
 
   // Line 0 - should use first mapping
-  bool success = SourceBuffer_getLogicalLineInfo(&sb, 0, &logicalLine, &filename);
+  // First get the location at the start of the buffer
+  SMLoc loc0 = data;
+  bool success = SourceBuffer_getLineInfoForLoc(&sb, loc0, &info);
   TEST_ASSERT(success, "should succeed for line 0");
-  TEST_ASSERT(logicalLine == 100, "line 0 should map to logical line 100");
-  TEST_ASSERT(strcmp(filename, "original.c") == 0, "line 0 should map to original.c");
+  TEST_ASSERT(info.physicalLineNo == 0, "should be physical line 0");
+
+  SourceBuffer_getLogicalLineInfo(&sb, &info);
+  TEST_ASSERT(info.logicalLineNo == 100, "line 0 should map to logical line 100");
+  TEST_ASSERT(strcmp(info.logicalFileName, "original.c") == 0, "line 0 should map to original.c");
 
   // Line 1 - should use first mapping with offset
-  success = SourceBuffer_getLogicalLineInfo(&sb, 1, &logicalLine, &filename);
+  SMLoc loc1 = data + 6; // Start of line1
+  success = SourceBuffer_getLineInfoForLoc(&sb, loc1, &info);
   TEST_ASSERT(success, "should succeed for line 1");
-  TEST_ASSERT(logicalLine == 101, "line 1 should map to logical line 101");
-  TEST_ASSERT(strcmp(filename, "original.c") == 0, "line 1 should map to original.c");
+  TEST_ASSERT(info.physicalLineNo == 1, "should be physical line 1");
+
+  SourceBuffer_getLogicalLineInfo(&sb, &info);
+  TEST_ASSERT(info.logicalLineNo == 101, "line 1 should map to logical line 101");
+  TEST_ASSERT(strcmp(info.logicalFileName, "original.c") == 0, "line 1 should map to original.c");
 
   // Line 2 - should use second mapping
-  success = SourceBuffer_getLogicalLineInfo(&sb, 2, &logicalLine, &filename);
+  SMLoc loc2 = data + 12; // Start of line2
+  success = SourceBuffer_getLineInfoForLoc(&sb, loc2, &info);
   TEST_ASSERT(success, "should succeed for line 2");
-  TEST_ASSERT(logicalLine == 200, "line 2 should map to logical line 200");
-  TEST_ASSERT(strcmp(filename, "header.h") == 0, "line 2 should map to header.h");
+  TEST_ASSERT(info.physicalLineNo == 2, "should be physical line 2");
+
+  SourceBuffer_getLogicalLineInfo(&sb, &info);
+  TEST_ASSERT(info.logicalLineNo == 200, "line 2 should map to logical line 200");
+  TEST_ASSERT(strcmp(info.logicalFileName, "header.h") == 0, "line 2 should map to header.h");
 
   // Line 3 - should use second mapping with offset
-  success = SourceBuffer_getLogicalLineInfo(&sb, 3, &logicalLine, &filename);
+  SMLoc loc3 = data + 18; // Start of line3
+  success = SourceBuffer_getLineInfoForLoc(&sb, loc3, &info);
   TEST_ASSERT(success, "should succeed for line 3");
-  TEST_ASSERT(logicalLine == 201, "line 3 should map to logical line 201");
-  TEST_ASSERT(strcmp(filename, "header.h") == 0, "line 3 should map to header.h");
+  TEST_ASSERT(info.physicalLineNo == 3, "should be physical line 3");
+
+  SourceBuffer_getLogicalLineInfo(&sb, &info);
+  TEST_ASSERT(info.logicalLineNo == 201, "line 3 should map to logical line 201");
+  TEST_ASSERT(strcmp(info.logicalFileName, "header.h") == 0, "line 3 should map to header.h");
 
   // Line 4 - should use third mapping
-  success = SourceBuffer_getLogicalLineInfo(&sb, 4, &logicalLine, &filename);
+  SMLoc loc4 = data + 24; // Start of line4
+  success = SourceBuffer_getLineInfoForLoc(&sb, loc4, &info);
   TEST_ASSERT(success, "should succeed for line 4");
-  TEST_ASSERT(logicalLine == 1, "line 4 should map to logical line 1");
-  TEST_ASSERT(strcmp(filename, "main.c") == 0, "line 4 should map to main.c");
+  TEST_ASSERT(info.physicalLineNo == 4, "should be physical line 4");
+
+  SourceBuffer_getLogicalLineInfo(&sb, &info);
+  TEST_ASSERT(info.logicalLineNo == 1, "line 4 should map to logical line 1");
+  TEST_ASSERT(strcmp(info.logicalFileName, "main.c") == 0, "line 4 should map to main.c");
 
   SourceBuffer_done(&sb);
   free(data);
@@ -199,18 +219,23 @@ static void test_default_logical_lines(void) {
   SourceBuffer_init(&sb, &buffer, NULL);
 
   // Test default logical line behavior
-  size_t logicalLine;
-  const char *filename;
+  SourceBufferLineInfo info;
 
-  bool success = SourceBuffer_getLogicalLineInfo(&sb, 0, &logicalLine, &filename);
+  SMLoc loc0 = data; // Start of first line
+  bool success = SourceBuffer_getLineInfoForLoc(&sb, loc0, &info);
   TEST_ASSERT(success, "should succeed for line 0");
-  TEST_ASSERT(logicalLine == 1, "line 0 should default to logical line 1");
-  TEST_ASSERT(strcmp(filename, "source.c") == 0, "should use buffer filename");
 
-  success = SourceBuffer_getLogicalLineInfo(&sb, 1, &logicalLine, &filename);
+  SourceBuffer_getLogicalLineInfo(&sb, &info);
+  TEST_ASSERT(info.logicalLineNo == 1, "line 0 should default to logical line 1");
+  TEST_ASSERT(strcmp(info.logicalFileName, "source.c") == 0, "should use buffer filename");
+
+  SMLoc loc1 = data + 6; // Start of second line
+  success = SourceBuffer_getLineInfoForLoc(&sb, loc1, &info);
   TEST_ASSERT(success, "should succeed for line 1");
-  TEST_ASSERT(logicalLine == 2, "line 1 should default to logical line 2");
-  TEST_ASSERT(strcmp(filename, "source.c") == 0, "should use buffer filename");
+
+  SourceBuffer_getLogicalLineInfo(&sb, &info);
+  TEST_ASSERT(info.logicalLineNo == 2, "line 1 should default to logical line 2");
+  TEST_ASSERT(strcmp(info.logicalFileName, "source.c") == 0, "should use buffer filename");
 
   SourceBuffer_done(&sb);
   free(data);
@@ -241,18 +266,19 @@ static void test_location_queries(void) {
   SMLoc loc1 = data + 2; // Inside "hello"
   SMLoc loc2 = data + 8; // Inside "world"
 
-  size_t logicalLine;
-  const char *filename;
+  SourceBufferLineInfo info;
 
-  bool success = SourceBuffer_getLogicalLineInfoForLoc(&sb, loc1, &logicalLine, &filename);
+  bool success = SourceBuffer_getLineInfoForLoc(&sb, loc1, &info);
   TEST_ASSERT(success, "should succeed for loc1");
-  TEST_ASSERT(logicalLine == 1, "loc1 should be on logical line 1");
-  TEST_ASSERT(strcmp(filename, "test.c") == 0, "loc1 should use default filename");
+  SourceBuffer_getLogicalLineInfo(&sb, &info);
+  TEST_ASSERT(info.logicalLineNo == 1, "loc1 should be on logical line 1");
+  TEST_ASSERT(strcmp(info.logicalFileName, "test.c") == 0, "loc1 should use default filename");
 
-  success = SourceBuffer_getLogicalLineInfoForLoc(&sb, loc2, &logicalLine, &filename);
+  success = SourceBuffer_getLineInfoForLoc(&sb, loc2, &info);
   TEST_ASSERT(success, "should succeed for loc2");
-  TEST_ASSERT(logicalLine == 42, "loc2 should be on logical line 42");
-  TEST_ASSERT(strcmp(filename, "mapped.c") == 0, "loc2 should use mapped filename");
+  SourceBuffer_getLogicalLineInfo(&sb, &info);
+  TEST_ASSERT(info.logicalLineNo == 42, "loc2 should be on logical line 42");
+  TEST_ASSERT(strcmp(info.logicalFileName, "mapped.c") == 0, "loc2 should use mapped filename");
 
   SourceBuffer_done(&sb);
   free(data);
@@ -293,9 +319,10 @@ static void test_line_contents(void) {
 
   // Test location-based line contents
   SMLoc loc = data + 15; // Inside "second line"
-  StringRef locLine = SourceBuffer_getLineContentsForLoc(&sb, loc);
+  SourceBufferLineInfo info;
+  SourceBuffer_getLineInfoForLoc(&sb, loc, &info);
   TEST_ASSERT(
-      StringRef_equals(locLine, StringRef_fromCString("second line")),
+      StringRef_equals(info.lineContents, StringRef_fromCString("second line")),
       "location-based line content should be 'second line'");
 
   SourceBuffer_done(&sb);
@@ -321,11 +348,22 @@ static void test_column_numbers(void) {
   SourceBuffer_init(&sb, &buffer, NULL);
 
   // Test column numbers
-  size_t col0 = SourceBuffer_getColumnNumber(&sb, data + 0); // 'h' in "hello"
-  size_t col5 = SourceBuffer_getColumnNumber(&sb, data + 5); // ' ' in "hello world"
-  size_t col6 = SourceBuffer_getColumnNumber(&sb, data + 6); // 'w' in "world"
-  size_t col12 = SourceBuffer_getColumnNumber(&sb, data + 12); // 't' in "test"
-  size_t col15 = SourceBuffer_getColumnNumber(&sb, data + 15); // ' ' in "test line"
+  SourceBufferLineInfo info;
+
+  SourceBuffer_getLineInfoForLoc(&sb, data + 0, &info); // 'h' in "hello"
+  size_t col0 = (data + 0) - info.lineContents.data;
+
+  SourceBuffer_getLineInfoForLoc(&sb, data + 5, &info); // ' ' in "hello world"
+  size_t col5 = (data + 5) - info.lineContents.data;
+
+  SourceBuffer_getLineInfoForLoc(&sb, data + 6, &info); // 'w' in "world"
+  size_t col6 = (data + 6) - info.lineContents.data;
+
+  SourceBuffer_getLineInfoForLoc(&sb, data + 12, &info); // 't' in "test"
+  size_t col12 = (data + 12) - info.lineContents.data;
+
+  SourceBuffer_getLineInfoForLoc(&sb, data + 15, &info); // ' ' in "test line"
+  size_t col15 = (data + 15) - info.lineContents.data;
 
   TEST_ASSERT(col0 == 0, "first character should be at column 0");
   TEST_ASSERT(col5 == 5, "space should be at column 5");
@@ -363,18 +401,17 @@ static void test_error_conditions(void) {
   TEST_ASSERT(outOfBounds == SIZE_MAX, "out-of-bounds location should return SIZE_MAX");
 
   // Test invalid physical line numbers
-  size_t logicalLine;
-  const char *filename;
-  bool success = SourceBuffer_getLogicalLineInfo(&sb, 999, &logicalLine, &filename);
-  TEST_ASSERT(!success, "invalid physical line should return false");
+  // This test is no longer valid since we don't have a direct API to test physical line numbers
+  // The new API works with locations, not line numbers directly
 
   // Test invalid line contents
   StringRef invalidContents = SourceBuffer_getPhysicalLineContents(&sb, 999);
   TEST_ASSERT(StringRef_isEmpty(invalidContents), "invalid line should return empty StringRef");
 
   // Test invalid column number
-  size_t invalidCol = SourceBuffer_getColumnNumber(&sb, NULL);
-  TEST_ASSERT(invalidCol == SIZE_MAX, "NULL location should return SIZE_MAX for column");
+  SourceBufferLineInfo invalidInfo;
+  bool invalidSuccess = SourceBuffer_getLineInfoForLoc(&sb, NULL, &invalidInfo);
+  TEST_ASSERT(!invalidSuccess, "NULL location should return false");
 
   SourceBuffer_done(&sb);
   free(data);
@@ -409,7 +446,9 @@ static void test_no_final_newline(void) {
   size_t physicalLine = SourceBuffer_getPhysicalLineNumber(&sb, lastLoc);
   TEST_ASSERT(physicalLine == 2, "last character should be on line 2");
 
-  size_t column = SourceBuffer_getColumnNumber(&sb, lastLoc);
+  SourceBufferLineInfo lastInfo;
+  SourceBuffer_getLineInfoForLoc(&sb, lastLoc, &lastInfo);
+  size_t column = lastLoc - lastInfo.lineContents.data;
   TEST_ASSERT(column == 4, "last character should be at column 4");
 
   SourceBuffer_done(&sb);

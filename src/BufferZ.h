@@ -75,6 +75,9 @@ void BufferZ_init(
     BufferZDestructor customDestroy,
     void *context);
 
+/// Initialize a BufferZ by moving from another BufferZ (similar to C++ move semantics).
+void BufferZ_moveInit(BufferZ *dest, BufferZ *src);
+
 /// Gets the start pointer of the buffer.
 ///
 /// \param buffer The BufferZ instance

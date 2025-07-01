@@ -34,6 +34,9 @@ void VectorTempl_init(VectorTempl *vector);
 /// \param initialCapacity Initial capacity to allocate
 void VectorTempl_initWithCapacity(VectorTempl *vector, size_t initialCapacity);
 
+/// Initialize a vector by moving from another vector (similar to C++ move semantics).
+void VectorTempl_moveInit(VectorTempl *dest, VectorTempl *src);
+
 /// Finalize a vector and free its allocated memory
 /// \param vector Vector to finalize (can be NULL)
 void VectorTempl_done(VectorTempl *vector);

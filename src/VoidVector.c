@@ -1,5 +1,5 @@
 /// Generated from vector.templ.c.
-/// hash: 844392cb392b401ccd0511915dd11759
+/// hash: 0176672a7c28bda061dd6fc6ff511fc9
 /// -DELEMENT_TYPE_DECL=
 /// -DVectorTempl=VoidVector
 /// -DELEMENT_TYPE=void *
@@ -48,6 +48,11 @@ void VoidVector_initWithCapacity(VoidVector *vector, size_t initialCapacity) {
   vector->size = 0;
   vector->capacity = initialCapacity > 0 ? initialCapacity : INITIAL_CAPACITY;
   vector->data = xmalloc(vector->capacity * sizeof(void *));
+}
+
+void VoidVector_moveInit(VoidVector *dest, VoidVector *src) {
+  *dest = *src;
+  memset(src, 0, sizeof(*src));
 }
 
 void VoidVector_done(VoidVector *vector) {
