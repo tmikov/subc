@@ -6,6 +6,7 @@
 #include "xmalloc.h"
 
 #include <assert.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -371,4 +372,79 @@ size_t StringBuffer_lastIndexOf(const StringBuffer *sb, char ch) {
   }
 
   return found - sb->data;
+}
+
+// Printf-style formatting functions
+
+void StringBuffer_vsprintf(StringBuffer *sb, const char *format, va_list args) {
+  assert(sb != NULL && "StringBuffer cannot be NULL");
+  assert(format != NULL && "Format string cannot be NULL");
+
+  // Clear the buffer first
+  StringBuffer_clear(sb);
+
+  // Call the append version
+  StringBuffer_appendVsprintf(sb, format, args);
+}
+
+void StringBuffer_appendVsprintf(StringBuffer *sb, const char *format, va_list args) {
+  assert(sb != NULL && "StringBuffer cannot be NULL");
+  assert(format != NULL && "Format string cannot be NULL");
+
+  // First attempt with a reasonable size buffer on the stack
+  char stackBuffer[256];
+  va_list argsCopy;
+
+  // We need to copy args because vsnprintf may modify it
+  va_copy(argsCopy, args);
+
+  // Try formatting into stack buffer first
+  int result = vsnprintf(stackBuffer, sizeof(stackBuffer), format, argsCopy);
+  va_end(argsCopy);
+
+  if (result < 0) {
+    // Formatting error - do nothing
+    return;
+  }
+
+  size_t requiredSize = (size_t)result;
+
+  if (requiredSize < sizeof(stackBuffer)) {
+    // It fits in the stack buffer, just append it
+    ensureCapacity(sb, sb->length + requiredSize);
+    memcpy(sb->data + sb->length, stackBuffer, requiredSize);
+    sb->length += requiredSize;
+    sb->data[sb->length] = '\0';
+  } else {
+    // Need more space - ensure StringBuffer has capacity and format directly into it
+    ensureCapacity(sb, sb->length + requiredSize);
+
+    // Format directly into the StringBuffer at the append position
+    va_copy(argsCopy, args);
+    vsnprintf(sb->data + sb->length, requiredSize + 1, format, argsCopy);
+    va_end(argsCopy);
+
+    sb->length += requiredSize;
+    sb->data[sb->length] = '\0';
+  }
+}
+
+void StringBuffer_sprintf(StringBuffer *sb, const char *format, ...) {
+  assert(sb != NULL && "StringBuffer cannot be NULL");
+  assert(format != NULL && "Format string cannot be NULL");
+
+  va_list args;
+  va_start(args, format);
+  StringBuffer_vsprintf(sb, format, args);
+  va_end(args);
+}
+
+void StringBuffer_appendSprintf(StringBuffer *sb, const char *format, ...) {
+  assert(sb != NULL && "StringBuffer cannot be NULL");
+  assert(format != NULL && "Format string cannot be NULL");
+
+  va_list args;
+  va_start(args, format);
+  StringBuffer_appendVsprintf(sb, format, args);
+  va_end(args);
 }

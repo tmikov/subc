@@ -15,7 +15,10 @@
 /// - Efficient append, insert, and substring operations
 /// - Non-NULL pointer requirement (asserted in all functions)
 
+#include "CompilerSupport.h"
+
 #include <assert.h>
+#include <stdarg.h>
 #include <stdbool.h>
 #include <stddef.h>
 
@@ -223,5 +226,43 @@ size_t StringBuffer_indexOfString(const StringBuffer *sb, const char *substr, si
 /// \param ch Character to find
 /// \return Index of last occurrence, or SIZE_MAX if not found
 size_t StringBuffer_lastIndexOf(const StringBuffer *sb, char ch);
+
+// Printf-style formatting functions
+
+/// Formats a string using printf-style formatting, replacing the buffer contents.
+///
+/// Uses vsnprintf internally with automatic buffer growth to handle any size output.
+/// The StringBuffer is cleared before formatting.
+///
+/// \param sb StringBuffer instance (must not be NULL)
+/// \param format Printf-style format string (must not be NULL)
+/// \param args Variable argument list
+void StringBuffer_vsprintf(StringBuffer *sb, const char *format, va_list args);
+
+/// Formats a string using printf-style formatting, replacing the buffer contents.
+///
+/// Convenience wrapper around StringBuffer_vsprintf.
+///
+/// \param sb StringBuffer instance (must not be NULL)
+/// \param format Printf-style format string (must not be NULL)
+void StringBuffer_sprintf(StringBuffer *sb, const char *format, ...) COMPILER_FORMAT(2, 3);
+
+/// Formats a string using printf-style formatting and appends to the buffer.
+///
+/// Uses vsnprintf internally with automatic buffer growth to handle any size output.
+/// The formatted string is appended to the existing content.
+///
+/// \param sb StringBuffer instance (must not be NULL)
+/// \param format Printf-style format string (must not be NULL)
+/// \param args Variable argument list
+void StringBuffer_appendVsprintf(StringBuffer *sb, const char *format, va_list args);
+
+/// Formats a string using printf-style formatting and appends to the buffer.
+///
+/// Convenience wrapper around StringBuffer_appendVsprintf.
+///
+/// \param sb StringBuffer instance (must not be NULL)
+/// \param format Printf-style format string (must not be NULL)
+void StringBuffer_appendSprintf(StringBuffer *sb, const char *format, ...) COMPILER_FORMAT(2, 3);
 
 #endif // STRINGBUFFER_H

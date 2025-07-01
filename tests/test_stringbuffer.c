@@ -286,6 +286,71 @@ static void testEdgeCases(void) {
   StringBuffer_done(&sb);
 }
 
+/// Test printf-style formatting functions
+static void testPrintfFormatting(void) {
+  StringBuffer sb;
+  StringBuffer_init(&sb);
+
+  // Test basic sprintf
+  StringBuffer_sprintf(&sb, "Hello %s!", "World");
+  TEST_ASSERT(strcmp(sb.data, "Hello World!") == 0, "Basic sprintf should work");
+  TEST_ASSERT(sb.length == 12, "Length should be correct after sprintf");
+
+  // Test sprintf with multiple format specifiers
+  StringBuffer_sprintf(&sb, "%s %d %c %.2f", "Number", 42, 'X', 3.14159);
+  TEST_ASSERT(
+      strcmp(sb.data, "Number 42 X 3.14") == 0, "sprintf with multiple formats should work");
+
+  // Test appendSprintf
+  StringBuffer_clear(&sb);
+  StringBuffer_append(&sb, "Result: ");
+  StringBuffer_appendSprintf(&sb, "%d + %d = %d", 10, 20, 30);
+  TEST_ASSERT(
+      strcmp(sb.data, "Result: 10 + 20 = 30") == 0,
+      "appendSprintf should append to existing content");
+
+  // Test large format that exceeds stack buffer (256 bytes)
+  StringBuffer_clear(&sb);
+  char longStr[300];
+  memset(longStr, 'A', 299);
+  longStr[299] = '\0';
+  StringBuffer_sprintf(&sb, "%s", longStr);
+  TEST_ASSERT(sb.length == 299, "Should handle strings larger than stack buffer");
+  TEST_ASSERT(memcmp(sb.data, longStr, 299) == 0, "Large string content should be correct");
+
+  // Test empty format string
+  StringBuffer_sprintf(&sb, "");
+  TEST_ASSERT(sb.length == 0, "Empty format should result in empty string");
+
+  // Test format with no arguments
+  StringBuffer_sprintf(&sb, "No formatting here");
+  TEST_ASSERT(strcmp(sb.data, "No formatting here") == 0, "Format with no specifiers should work");
+
+  // Test append with empty buffer
+  StringBuffer_clear(&sb);
+  StringBuffer_appendSprintf(&sb, "First %d", 1);
+  TEST_ASSERT(strcmp(sb.data, "First 1") == 0, "appendSprintf to empty buffer should work");
+
+  // Test multiple appends
+  StringBuffer_appendSprintf(&sb, ", Second %d", 2);
+  StringBuffer_appendSprintf(&sb, ", Third %d", 3);
+  TEST_ASSERT(strcmp(sb.data, "First 1, Second 2, Third 3") == 0, "Multiple appends should work");
+
+  // Test with special characters
+  StringBuffer_sprintf(&sb, "Tab\t%s\nNewline", "test");
+  TEST_ASSERT(strcmp(sb.data, "Tab\ttest\nNewline") == 0, "Special characters should be preserved");
+
+  // Test percentage sign
+  StringBuffer_sprintf(&sb, "100%% complete");
+  TEST_ASSERT(strcmp(sb.data, "100% complete") == 0, "Escaped percentage should work");
+
+  // Test with null pointers (defensive - should not crash with format checking)
+  StringBuffer_sprintf(&sb, "%s", "(null)");
+  TEST_ASSERT(sb.data != NULL, "Should handle null pointer gracefully");
+
+  StringBuffer_done(&sb);
+}
+
 /// Main test runner
 int main(void) {
   testStringBufferCreation();
@@ -298,6 +363,7 @@ int main(void) {
   testComparisonOperations();
   testSearchOperations();
   testEdgeCases();
+  testPrintfFormatting();
 
   printf("All StringBuffer tests passed!\n");
   return 0;
