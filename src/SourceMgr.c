@@ -137,16 +137,6 @@ BufferID SourceMgr_addBuffer(SourceMgr *sm, SourceBuffer *buffer, const char *di
   return id;
 }
 
-SourceBuffer *SourceMgr_getBuffer(SourceMgr *sm, BufferID id) {
-  assert(sm != NULL && "sm cannot be NULL");
-
-  if (id >= SourceBufferVector_size(&sm->buffers)) {
-    return NULL;
-  }
-
-  return *SourceBufferVector_at(&sm->buffers, id);
-}
-
 BufferID SourceMgr_findBufferContainingLoc(SourceMgr *sm, SMLoc loc) {
   assert(sm != NULL && "sm cannot be NULL");
 

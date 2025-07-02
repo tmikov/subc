@@ -14,7 +14,7 @@
 /// Called lazily when line information is first needed.
 ///
 /// \param sb The SourceBuffer
-static void SourceBuffer_populatePhysicalLines(SourceBuffer *sb) {
+void SourceBuffer_populatePhysicalLines(SourceBuffer *sb) {
   assert(sb != NULL && "sb cannot be NULL");
   if (sb->physicalLinesPopulated)
     return;
@@ -128,7 +128,11 @@ static bool SourceBuffer_isValidLocation(SourceBuffer *sb, SMLoc loc) {
   return loc >= start && loc <= end;
 }
 
-void SourceBuffer_init(SourceBuffer *sb, BufferZ *source, VoidVector *linePointers) {
+void SourceBuffer_init(
+    SourceBuffer *sb,
+    BufferZ *source,
+    VoidVector *linePointers,
+    size_t firstPhysicalLine) {
   assert(sb != NULL && "sb cannot be NULL");
   assert(source != NULL && "source cannot be NULL");
 
@@ -147,6 +151,8 @@ void SourceBuffer_init(SourceBuffer *sb, BufferZ *source, VoidVector *linePointe
     VoidVector_init(&sb->physicalLines);
     sb->physicalLinesPopulated = false;
   }
+
+  sb->firstPhysicalLine = firstPhysicalLine;
 }
 
 void SourceBuffer_done(SourceBuffer *sb) {
@@ -172,12 +178,12 @@ void SourceBuffer_addLogicalLineMapping(
   SourceBuffer_populatePhysicalLines(sb);
 
   // Validate that the physical line is within bounds
-  assert(physicalLine < sb->physicalLines.size && "physical line must be within the buffer");
-
-  LogicalLineDescriptor desc = {
-      .physicalLine = physicalLine, .logicalLine = logicalLine, .filename = filename};
+  assert(
+      physicalLine - sb->firstPhysicalLine < sb->physicalLines.size &&
+      "physical line must be within the buffer");
 
   // Verify that mappings are added in increasing order
+#ifndef NDEBUG
   if (sb->logicalLineDescriptors.size > 0) {
     const LogicalLineDescriptor *lastDesc =
         (const LogicalLineDescriptor *)VarSizeVector_back(&sb->logicalLineDescriptors);
@@ -185,8 +191,11 @@ void SourceBuffer_addLogicalLineMapping(
         physicalLine >= lastDesc->physicalLine &&
         "logical line mappings must be added in increasing physical line order");
   }
+#endif
 
-  VarSizeVector_pushBack(&sb->logicalLineDescriptors, &desc);
+  *(LogicalLineDescriptor *)VarSizeVector_pushBack(&sb->logicalLineDescriptors) =
+      (LogicalLineDescriptor){
+          .physicalLine = physicalLine, .logicalLine = logicalLine, .filename = filename};
 }
 
 size_t SourceBuffer_getPhysicalLineNumber(SourceBuffer *sb, SMLoc loc) {
@@ -212,7 +221,7 @@ size_t SourceBuffer_getPhysicalLineNumber(SourceBuffer *sb, SMLoc loc) {
   size_t index = ((const char **)upperBound - (const char **)sb->physicalLines.data);
 
   // The line containing loc is at index - 1
-  return index - 1;
+  return index - 1 + sb->firstPhysicalLine;
 }
 
 bool SourceBuffer_getLineInfoForLoc(SourceBuffer *sb, SMLoc loc, SourceBufferLineInfo *info) {
@@ -242,7 +251,7 @@ bool SourceBuffer_getLineInfoForLoc(SourceBuffer *sb, SMLoc loc, SourceBufferLin
 
   info->loc = loc;
   // The line containing loc is at index - 1
-  info->physicalLineNo = index - 1;
+  info->physicalLineNo = index - 1 + sb->firstPhysicalLine;
   info->lineContents = SourceBuffer_getPhysicalLineContents(sb, info->physicalLineNo);
   info->physicalFileName = BufferZ_getName(&sb->buffer);
 
@@ -256,7 +265,9 @@ void SourceBuffer_getLogicalLineInfo(SourceBuffer *sb, SourceBufferLineInfo *inf
   // Ensure physical lines are populated to validate physicalLine
   SourceBuffer_populatePhysicalLines(sb);
 
-  assert(info->physicalLineNo < sb->physicalLines.size && "invalid physical line number");
+  assert(
+      info->physicalLineNo - sb->firstPhysicalLine < sb->physicalLines.size &&
+      "invalid physical line number");
   size_t physicalLine = info->physicalLineNo;
 
   // Look for a logical line mapping
@@ -280,6 +291,7 @@ StringRef SourceBuffer_getPhysicalLineContents(SourceBuffer *sb, size_t physical
   // Ensure physical lines are populated
   SourceBuffer_populatePhysicalLines(sb);
 
+  physicalLine -= sb->firstPhysicalLine;
   if (physicalLine >= sb->physicalLines.size)
     return StringRef_empty();
 

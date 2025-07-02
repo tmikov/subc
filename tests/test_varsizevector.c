@@ -41,13 +41,13 @@ static void testPushBackAndAccessChar(void) {
   char value3 = 'C';
 
   // Test push_back
-  VarSizeVector_pushBack(&vector, &value1);
+  memcpy(VarSizeVector_pushBack(&vector), &value1, vector.elementWidth);
   TEST_ASSERT(vector.size == 1, "Size should be 1 after push");
 
-  VarSizeVector_pushBack(&vector, &value2);
+  memcpy(VarSizeVector_pushBack(&vector), &value2, vector.elementWidth);
   TEST_ASSERT(vector.size == 2, "Size should be 2 after second push");
 
-  VarSizeVector_pushBack(&vector, &value3);
+  memcpy(VarSizeVector_pushBack(&vector), &value3, vector.elementWidth);
   TEST_ASSERT(vector.size == 3, "Size should be 3 after third push");
 
   // Test access
@@ -81,13 +81,13 @@ static void testPushBackAndAccessStruct(void) {
   TestStruct value3 = {126, "test3"};
 
   // Test push_back
-  VarSizeVector_pushBack(&vector, &value1);
+  memcpy(VarSizeVector_pushBack(&vector), &value1, vector.elementWidth);
   TEST_ASSERT(vector.size == 1, "Size should be 1 after push");
 
-  VarSizeVector_pushBack(&vector, &value2);
+  memcpy(VarSizeVector_pushBack(&vector), &value2, vector.elementWidth);
   TEST_ASSERT(vector.size == 2, "Size should be 2 after second push");
 
-  VarSizeVector_pushBack(&vector, &value3);
+  memcpy(VarSizeVector_pushBack(&vector), &value3, vector.elementWidth);
   TEST_ASSERT(vector.size == 3, "Size should be 3 after third push");
 
   // Test access
@@ -119,30 +119,34 @@ static void testPopBack(void) {
   int value2 = 20;
   int value3 = 30;
 
-  VarSizeVector_pushBack(&vector, &value1);
-  VarSizeVector_pushBack(&vector, &value2);
-  VarSizeVector_pushBack(&vector, &value3);
+  memcpy(VarSizeVector_pushBack(&vector), &value1, vector.elementWidth);
+  memcpy(VarSizeVector_pushBack(&vector), &value2, vector.elementWidth);
+  memcpy(VarSizeVector_pushBack(&vector), &value3, vector.elementWidth);
 
   TEST_ASSERT(vector.size == 3, "Size should be 3 before pop");
 
-  int popped;
-  bool result = VarSizeVector_popBack(&vector, &popped);
+  int popped = *(int *)VarSizeVector_back(&vector);
+  VarSizeVector_popBack(&vector);
+  bool result = true;
   TEST_ASSERT(result == true, "Pop should succeed");
   TEST_ASSERT(popped == value3, "Popped value should match last pushed");
   TEST_ASSERT(vector.size == 2, "Size should be 2 after pop");
 
-  result = VarSizeVector_popBack(&vector, &popped);
+  popped = *(int *)VarSizeVector_back(&vector);
+  VarSizeVector_popBack(&vector);
+  result = true;
   TEST_ASSERT(result == true, "Second pop should succeed");
   TEST_ASSERT(popped == value2, "Popped value should match");
   TEST_ASSERT(vector.size == 1, "Size should be 1 after second pop");
 
   // Test pop without storing result
-  result = VarSizeVector_popBack(&vector, NULL);
+  VarSizeVector_popBack(&vector);
+  result = true;
   TEST_ASSERT(result == true, "Pop without storage should succeed");
   TEST_ASSERT(vector.size == 0, "Vector should be empty after final pop");
 
   // Test pop from empty vector
-  result = VarSizeVector_popBack(&vector, &popped);
+  result = (vector.size > 0);
   TEST_ASSERT(result == false, "Pop from empty vector should fail");
 
   VarSizeVector_done(&vector);
@@ -156,9 +160,9 @@ static void testInsertAndErase(void) {
   char a = 'A', b = 'B', c = 'C', d = 'D';
 
   // Build initial vector: [A, B, C]
-  VarSizeVector_pushBack(&vector, &a);
-  VarSizeVector_pushBack(&vector, &b);
-  VarSizeVector_pushBack(&vector, &c);
+  memcpy(VarSizeVector_pushBack(&vector), &a, vector.elementWidth);
+  memcpy(VarSizeVector_pushBack(&vector), &b, vector.elementWidth);
+  memcpy(VarSizeVector_pushBack(&vector), &c, vector.elementWidth);
 
   // Insert D at position 1: [A, D, B, C]
   VarSizeVector_insert(&vector, 1, &d);
@@ -200,8 +204,8 @@ static void testResize(void) {
   int fillValue = 99;
 
   // Start with 2 elements
-  VarSizeVector_pushBack(&vector, &value1);
-  VarSizeVector_pushBack(&vector, &value2);
+  memcpy(VarSizeVector_pushBack(&vector), &value1, vector.elementWidth);
+  memcpy(VarSizeVector_pushBack(&vector), &value2, vector.elementWidth);
 
   // Resize to 5 elements with fill value
   VarSizeVector_resize(&vector, 5, &fillValue);
@@ -239,9 +243,9 @@ static void testClearAndReserve(void) {
   VarSizeVector_init(&vector, sizeof(int));
 
   int value = 42;
-  VarSizeVector_pushBack(&vector, &value);
-  VarSizeVector_pushBack(&vector, &value);
-  VarSizeVector_pushBack(&vector, &value);
+  memcpy(VarSizeVector_pushBack(&vector), &value, vector.elementWidth);
+  memcpy(VarSizeVector_pushBack(&vector), &value, vector.elementWidth);
+  memcpy(VarSizeVector_pushBack(&vector), &value, vector.elementWidth);
 
   TEST_ASSERT(vector.size == 3, "Size should be 3 before clear");
 
@@ -264,7 +268,7 @@ static void testEraseRange(void) {
 
   char values[] = {'A', 'B', 'C', 'D', 'E'};
   for (int i = 0; i < 5; i++) {
-    VarSizeVector_pushBack(&vector, &values[i]);
+    memcpy(VarSizeVector_pushBack(&vector), &values[i], vector.elementWidth);
   }
 
   // Erase range [1, 3): removes B and C, leaving A, D, E

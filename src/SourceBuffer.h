@@ -51,6 +51,9 @@ struct SourceBuffer {
   /// Sorted vector of logical line descriptors for #line mappings.
   VarSizeVector logicalLineDescriptors;
 
+  /// First physical line number (0-based)
+  size_t firstPhysicalLine;
+
   /// Whether physical lines have been discovered/populated.
   bool physicalLinesPopulated;
 };
@@ -65,12 +68,39 @@ typedef struct SourceBuffer SourceBuffer;
 /// \param sb The SourceBuffer to initialize
 /// \param source The BufferZ to transfer ownership from (will be zeroed)
 /// \param linePointers Optional pre-existing vector of line pointers (ownership transferred)
-void SourceBuffer_init(SourceBuffer *sb, BufferZ *source, VoidVector *linePointers);
+/// \param firstPhysicalLine The first physical line number (0-based)
+void SourceBuffer_init(
+    SourceBuffer *sb,
+    BufferZ *source,
+    VoidVector *linePointers,
+    size_t firstPhysicalLine);
 
 /// Finalize SourceBuffer, freeing all owned resources.
 ///
 /// \param sb The SourceBuffer to finalize
 void SourceBuffer_done(SourceBuffer *sb);
+
+/// Populate the physicalLines vector by scanning for newlines.
+/// Called lazily when line information is first needed.
+///
+/// \param sb The SourceBuffer
+void SourceBuffer_populatePhysicalLines(SourceBuffer *sb);
+
+/// Return the number of physical lines in the buffer.
+/// This requires physical lines to have been populated.
+static inline size_t SourceBuffer_getPhysicalLineCount(SourceBuffer *sb) {
+  assert(sb != NULL && "sb cannot be NULL");
+  assert(sb->physicalLinesPopulated && "physical lines must be populated");
+  return sb->physicalLines.size;
+}
+
+/// Return the line number of physical lines in the buffer.
+/// This requires physical lines to have been populated.
+static inline size_t SourceBuffer_getLastPhysicalLineNo(SourceBuffer *sb) {
+  assert(sb != NULL && "sb cannot be NULL");
+  assert(sb->physicalLinesPopulated && "physical lines must be populated");
+  return sb->firstPhysicalLine + sb->physicalLines.size;
+}
 
 /// Add a logical line mapping from a #line directive.
 /// Mappings must be added in increasing physical line order.

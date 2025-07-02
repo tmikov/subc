@@ -1,6 +1,8 @@
 #ifndef VAR_SIZE_VECTOR_H
 #define VAR_SIZE_VECTOR_H
 
+#include "CompilerSupport.h"
+
 #include <assert.h>
 #include <stdbool.h>
 #include <stddef.h>
@@ -68,33 +70,35 @@ static inline void *VarSizeVector_back(VarSizeVector *vector) {
 }
 
 /// Internal slow-path for pushBack when growth is needed
-/// \param vector Vector to modify
-/// \param element Pointer to element to add
-void VarSizeVector_pushBackSlow(VarSizeVector *vector, const void *element);
-
-/// Add element to the end of the vector (fast inline path)
+/// Extend the vector by one element and return a pointer to the new element.
+/// The new element must then be initialized by the caller.
 /// \param vector Vector to modify (must not be NULL)
-/// \param element Pointer to element to add (must not be NULL)
-static inline void VarSizeVector_pushBack(VarSizeVector *vector, const void *element) {
-  assert(vector != NULL && "vector cannot be NULL");
-  assert(element != NULL && "element cannot be NULL");
+/// \return Pointer to the new element
+void *VarSizeVector_pushBackSlow(VarSizeVector *vector);
 
-  if (vector->size < vector->capacity) {
+/// Extend the vector by one element and return a pointer to the new element.
+/// The new element must then be initialized by the caller.
+/// \param vector Vector to modify (must not be NULL)
+/// \return Pointer to the new element
+static inline void *VarSizeVector_pushBack(VarSizeVector *vector) {
+  assert(vector != NULL && "vector cannot be NULL");
+
+  if (LIKELY(vector->size < vector->capacity)) {
     // Fast path - we have capacity
-    void *dest = (char *)vector->data + (vector->size * vector->elementWidth);
-    memcpy(dest, element, vector->elementWidth);
-    vector->size++;
+    return (char *)vector->data + (vector->size++ * vector->elementWidth);
   } else {
     // Slow path - need to grow
-    VarSizeVector_pushBackSlow(vector, element);
+    return VarSizeVector_pushBackSlow(vector);
   }
 }
 
-/// Remove and return the last element
+/// Pop the last element from the vector, which must not be empty.
 /// \param vector Vector to modify (must not be NULL)
-/// \param element_out Pointer to store the removed element (can be NULL)
-/// \return true if successful, false if vector is empty
-bool VarSizeVector_popBack(VarSizeVector *vector, void *element_out);
+static inline void VarSizeVector_popBack(VarSizeVector *vector) {
+  assert(vector != NULL && "vector cannot be NULL");
+  assert(vector->size != 0 && "vector cannot be empty");
+  --vector->size;
+}
 
 /// Reserve capacity for at least the specified number of elements
 /// \param vector Vector to modify (must not be NULL)

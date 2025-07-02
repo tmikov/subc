@@ -18,6 +18,8 @@ add_library(c99core STATIC
     VarSizeVector.c
     VoidVector.c
     xmalloc.c
+
+    PPLex.c PPLex.h
 )
 
 add_library(templDummy STATIC

@@ -33,8 +33,8 @@ int main(int argc, char **argv) {
   SourceBuffer *sb1 = xmalloc(sizeof(SourceBuffer));
   SourceBuffer *sb2 = xmalloc(sizeof(SourceBuffer));
 
-  SourceBuffer_init(sb1, &bufferZ1, NULL);
-  SourceBuffer_init(sb2, &bufferZ2, NULL);
+  SourceBuffer_init(sb1, &bufferZ1, NULL, 0);
+  SourceBuffer_init(sb2, &bufferZ2, NULL, 0);
 
   // Add buffers to SourceMgr
   SourceMgr_addBuffer(&sm, sb1, "main.c");

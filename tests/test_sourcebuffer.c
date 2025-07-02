@@ -27,7 +27,7 @@ static void test_init_done(void) {
   BufferZ_setName(&buffer, "test.c");
 
   SourceBuffer sb;
-  SourceBuffer_init(&sb, &buffer, NULL);
+  SourceBuffer_init(&sb, &buffer, NULL, 0);
 
   // Verify initialization
   TEST_ASSERT(!sb.physicalLinesPopulated, "lines should not be populated initially");
@@ -61,7 +61,7 @@ static void test_init_with_line_pointers(void) {
   BufferZ_setName(&buffer, "test.c");
 
   SourceBuffer sb;
-  SourceBuffer_init(&sb, &buffer, linePointers);
+  SourceBuffer_init(&sb, &buffer, linePointers, 0);
 
   // Verify initialization
   TEST_ASSERT(sb.physicalLinesPopulated, "lines should be populated");
@@ -96,7 +96,7 @@ static void test_physical_line_discovery(void) {
   BufferZ_setName(&buffer, "test.c");
 
   SourceBuffer sb;
-  SourceBuffer_init(&sb, &buffer, NULL);
+  SourceBuffer_init(&sb, &buffer, NULL, 0);
 
   // Test physical line number lookup
   SMLoc loc1 = data + 5; // Inside "first line"
@@ -135,7 +135,7 @@ static void test_logical_line_mappings(void) {
   BufferZ_setName(&buffer, "test.c");
 
   SourceBuffer sb;
-  SourceBuffer_init(&sb, &buffer, NULL);
+  SourceBuffer_init(&sb, &buffer, NULL, 0);
 
   // Add logical line mappings
   SourceBuffer_addLogicalLineMapping(&sb, 0, 100, "original.c");
@@ -216,7 +216,7 @@ static void test_default_logical_lines(void) {
   BufferZ_setName(&buffer, "source.c");
 
   SourceBuffer sb;
-  SourceBuffer_init(&sb, &buffer, NULL);
+  SourceBuffer_init(&sb, &buffer, NULL, 0);
 
   // Test default logical line behavior
   SourceBufferLineInfo info;
@@ -257,7 +257,7 @@ static void test_location_queries(void) {
   BufferZ_setName(&buffer, "test.c");
 
   SourceBuffer sb;
-  SourceBuffer_init(&sb, &buffer, NULL);
+  SourceBuffer_init(&sb, &buffer, NULL, 0);
 
   // Add a logical line mapping
   SourceBuffer_addLogicalLineMapping(&sb, 1, 42, "mapped.c");
@@ -300,7 +300,7 @@ static void test_line_contents(void) {
   BufferZ_setName(&buffer, "test.c");
 
   SourceBuffer sb;
-  SourceBuffer_init(&sb, &buffer, NULL);
+  SourceBuffer_init(&sb, &buffer, NULL, 0);
 
   // Test physical line contents
   StringRef line0 = SourceBuffer_getPhysicalLineContents(&sb, 0);
@@ -345,7 +345,7 @@ static void test_column_numbers(void) {
   BufferZ_setName(&buffer, "test.c");
 
   SourceBuffer sb;
-  SourceBuffer_init(&sb, &buffer, NULL);
+  SourceBuffer_init(&sb, &buffer, NULL, 0);
 
   // Test column numbers
   SourceBufferLineInfo info;
@@ -391,7 +391,7 @@ static void test_error_conditions(void) {
   BufferZ_setName(&buffer, "test.c");
 
   SourceBuffer sb;
-  SourceBuffer_init(&sb, &buffer, NULL);
+  SourceBuffer_init(&sb, &buffer, NULL, 0);
 
   // Test invalid locations
   size_t invalidLine = SourceBuffer_getPhysicalLineNumber(&sb, NULL);
@@ -433,7 +433,7 @@ static void test_no_final_newline(void) {
   BufferZ_setName(&buffer, "test.c");
 
   SourceBuffer sb;
-  SourceBuffer_init(&sb, &buffer, NULL);
+  SourceBuffer_init(&sb, &buffer, NULL, 0);
 
   // Test that last line is handled correctly
   StringRef line2 = SourceBuffer_getPhysicalLineContents(&sb, 2);

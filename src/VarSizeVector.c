@@ -57,30 +57,13 @@ void VarSizeVector_done(VarSizeVector *vector) {
   }
 }
 
-void VarSizeVector_pushBackSlow(VarSizeVector *vector, const void *element) {
+void *VarSizeVector_pushBackSlow(VarSizeVector *vector) {
   assert(vector != NULL && "vector cannot be NULL");
-  assert(element != NULL && "element cannot be NULL");
 
   // Ensure we have capacity for one more element
   ensureCapacity(vector, vector->size + 1);
 
-  void *dest = (char *)vector->data + (vector->size * vector->elementWidth);
-  memcpy(dest, element, vector->elementWidth);
-  vector->size++;
-}
-
-bool VarSizeVector_popBack(VarSizeVector *vector, void *element_out) {
-  if (vector == NULL || vector->size == 0)
-    return false;
-
-  vector->size--;
-
-  if (element_out != NULL) {
-    void *src = (char *)vector->data + (vector->size * vector->elementWidth);
-    memcpy(element_out, src, vector->elementWidth);
-  }
-
-  return true;
+  return (char *)vector->data + (vector->size++ * vector->elementWidth);
 }
 
 void VarSizeVector_reserve(VarSizeVector *vector, size_t newCapacity) {

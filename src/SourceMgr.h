@@ -149,9 +149,12 @@ BufferID SourceMgr_addBuffer(SourceMgr *sm, SourceBuffer *buffer, const char *di
 /// Get buffer by ID.
 ///
 /// \param sm The SourceMgr
-/// \param id Buffer ID to look up
-/// \return SourceBuffer pointer or NULL if invalid ID
-SourceBuffer *SourceMgr_getBuffer(SourceMgr *sm, BufferID id);
+/// \param id Buffer ID to look up. It must be a valid BufferID.
+/// \return SourceBuffer pointer.
+static inline SourceBuffer *SourceMgr_getBuffer(SourceMgr *sm, BufferID id) {
+  assert(sm != NULL && "sm cannot be NULL");
+  return *SourceBufferVector_at(&sm->buffers, id);
+}
 
 /// Find buffer ID containing the given SMLoc.
 ///

@@ -44,6 +44,29 @@ add_template_validation_dependency(validate-templates
 )
 
 add_template_validation_dependency(validate-templates
+        INPUT_FILE "src/vector.templ.h"
+        OUTPUT_FILE "src/StringRefVector.h"
+        SUBSTITUTIONS
+            "-DELEMENT_TYPE_DECL=#include \"StringRef.h\""
+            "-DVectorTempl=StringRefVector"
+            "-DELEMENT_TYPE=StringRef"
+            "-DVECTOR_TEMPL=STRINGREF_VECTOR"
+            "-Dvector.templ.h=StringRefVector.h"
+        REGENERATION_TARGET gen-templates
+)
+add_template_validation_dependency(validate-templates
+        INPUT_FILE "src/vector.templ.c"
+        OUTPUT_FILE "src/StringRefVector.c"
+        SUBSTITUTIONS
+            "-DELEMENT_TYPE_DECL=#include \"StringRef.h\""
+            "-DVectorTempl=StringRefVector"
+            "-DELEMENT_TYPE=StringRef"
+            "-DVECTOR_TEMPL=STRINGREF_VECTOR"
+            "-Dvector.templ.h=StringRefVector.h"
+        REGENERATION_TARGET gen-templates
+)
+
+add_template_validation_dependency(validate-templates
         INPUT_FILE "src/HashTable.templ.h"
         OUTPUT_FILE "src/UintptrVoidTable.h"
         SUBSTITUTIONS
