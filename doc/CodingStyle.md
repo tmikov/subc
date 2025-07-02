@@ -83,6 +83,58 @@ The project uses clang-format with the configuration in `.clang-format`. Key for
 - **Function parameters**: Each on new line if they don't fit
 - **No short functions on single line** (except empty functions)
 
+### Increment/Decrement Operators
+- Prefer pre-increment and pre-decrement in standalone statements
+- Example:
+```c
+// BAD!
+x++;
+
+// Preferred
+++x;
+```
+
+### Control Flow Statements
+- Simple if/while statements don't require a block if the consequent comfortably fits on one line
+- Example:
+```c
+// Not preferred
+if (x) {
+  --x;
+}
+
+// Preferred
+if (x)
+  --x;
+```
+
+### Loop Structure
+- In loops, if the body of an `if` is the entirety of the loop, use `continue` instead to avoid excessive nesting
+- Example:
+```c
+// BAD
+while (check(x)) {
+  if (x > 0) {
+    ++x;
+    if (x < 10) {
+       ++x;
+       printf("%u\n", x);
+    }
+  }
+}
+
+// Preferred
+while (check(x)) {
+  if (x <= 0)
+    continue;
+  ++x;
+  if (x >= 10)
+    continue;
+  ++x;
+  printf("%u\n", x);
+}
+```
+
 ## Build System
 
 - Use CMake with Ninja generator when possible
