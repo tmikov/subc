@@ -30,6 +30,17 @@
 /// The context parameter allows passing additional state to the comparison
 /// function without using global variables.
 ///
+/// IMPORTANT: The order and types of parameters a and b depend on which
+/// algorithm calls this function:
+/// - lowerBound: a is an element pointer, b is the search value
+/// - upperBound: a is the search value, b is an element pointer
+/// - binarySearch and equalRange: both orderings are used
+///
+/// For lowerBound and upperBound individually, the types of a and b can
+/// differ as long as the comparison function handles both cases correctly.
+/// However, for binarySearch and equalRange, both parameters must be the
+/// same type since the comparison is performed in both directions.
+///
 /// \param a First element to compare
 /// \param b Second element to compare
 /// \param context User-provided context for the comparison
@@ -55,6 +66,12 @@ typedef struct AlgoRange {
 ///
 /// This is equivalent to std::lower_bound in C++.
 ///
+/// COMPARISON ORDER: This function always calls the comparison function as
+/// less(element, value, context), where element is a pointer to an array
+/// element and value is the search value. This allows the value parameter
+/// to be a different type than the array elements, as long as the comparison
+/// function is prepared to handle this asymmetry.
+///
 /// \param base Pointer to the first element of the sorted array
 /// \param nel Number of elements in the array
 /// \param width Size of each element in bytes
@@ -76,6 +93,13 @@ const void *Algo_lowerBound(
 /// that is greater than value, or base + nel if no such element is found.
 ///
 /// This is equivalent to std::upper_bound in C++.
+///
+/// COMPARISON ORDER: This function always calls the comparison function as
+/// less(value, element, context), where value is the search value and element
+/// is a pointer to an array element. Note that this is the REVERSE order
+/// compared to lowerBound. This allows the value parameter to be a different
+/// type than the array elements, as long as the comparison function is
+/// prepared to handle this asymmetry.
 ///
 /// \param base Pointer to the first element of the sorted array
 /// \param nel Number of elements in the array
@@ -100,6 +124,16 @@ const void *Algo_upperBound(
 ///
 /// This is equivalent to std::equal_range in C++.
 ///
+/// COMPARISON ORDER: This function internally calls both lowerBound and
+/// upperBound, which means the comparison function will be called with
+/// BOTH orderings:
+/// - less(element, value, context) via lowerBound
+/// - less(value, element, context) via upperBound
+///
+/// Therefore, the comparison function must be able to correctly compare
+/// the value pointer with pointers to array elements in both parameter
+/// orders.
+///
 /// \param base Pointer to the first element of the sorted array
 /// \param nel Number of elements in the array
 /// \param width Size of each element in bytes
@@ -122,6 +156,16 @@ AlgoRange Algo_equalRange(
 /// returns a pointer to any one of them.
 ///
 /// This is similar to bsearch but with context support.
+///
+/// COMPARISON ORDER: This function internally calls lowerBound and then
+/// performs an additional comparison, which means the comparison function
+/// will be called with BOTH orderings:
+/// - less(element, value, context) via lowerBound
+/// - less(value, element, context) for the equality check
+///
+/// Therefore, the comparison function must be able to correctly compare
+/// the value pointer with pointers to array elements in both parameter
+/// orders.
 ///
 /// \param base Pointer to the first element of the sorted array
 /// \param nel Number of elements in the array
