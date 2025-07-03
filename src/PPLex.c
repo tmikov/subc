@@ -169,7 +169,7 @@ static const char *scanCharOrStrConstant(PPLex *plex, const char *curChar, char 
   // Check for empty character constant
   if (quote == '\'' && *curChar == '\'') {
     plex->tok.error = true;
-    SourceMgr_reportError(plex->sm, (SMLoc)curChar, "Empty character constant");
+    SourceMgr_reportError(plex->sm, (SMLoc)curChar, "empty character constant");
     return curChar + 1;
   }
 
@@ -190,7 +190,7 @@ static const char *scanCharOrStrConstant(PPLex *plex, const char *curChar, char 
           SourceMgr_reportError(
               plex->sm,
               (SMLoc)(curChar - 1),
-              quote == '\'' ? "Unterminated character constant" : "Unterminated string constant");
+              quote == '\'' ? "unterminated character constant" : "unterminated string constant");
         }
         return curChar;
       }
@@ -236,7 +236,7 @@ static const char *scanCharOrStrConstant(PPLex *plex, const char *curChar, char 
             continue;
           if (!plex->tok.error) {
             plex->tok.error = true;
-            SourceMgr_reportError(plex->sm, (SMLoc)curChar, "Incomplete universal character");
+            SourceMgr_reportError(plex->sm, (SMLoc)curChar, "incomplete universal character");
           }
           break;
         }
@@ -250,7 +250,7 @@ static const char *scanCharOrStrConstant(PPLex *plex, const char *curChar, char 
             continue;
           if (!plex->tok.error) {
             plex->tok.error = true;
-            SourceMgr_reportError(plex->sm, (SMLoc)curChar, "Incomplete universal character");
+            SourceMgr_reportError(plex->sm, (SMLoc)curChar, "incomplete universal character");
           }
           break;
         }
@@ -260,7 +260,7 @@ static const char *scanCharOrStrConstant(PPLex *plex, const char *curChar, char 
         // Unknown escape sequence
         if (!plex->tok.error) {
           plex->tok.error = true;
-          SourceMgr_reportError(plex->sm, (SMLoc)curChar, "Unknown escape sequence");
+          SourceMgr_reportError(plex->sm, (SMLoc)curChar, "unknown escape sequence");
         }
         ++curChar;
         break;
@@ -276,7 +276,7 @@ static const char *scanCharOrStrConstant(PPLex *plex, const char *curChar, char 
   SourceMgr_reportError(
       plex->sm,
       (SMLoc)curChar,
-      quote == '\'' ? "Unterminated character constant" : "Unterminated string constant");
+      quote == '\'' ? "unterminated character constant" : "unterminated string constant");
   return curChar;
 }
 
@@ -380,9 +380,9 @@ loop:
               plex->sm,
               &(DiagnosticInfo){
                   .kind = DIAG_KIND_ERROR,
-                  .message = "Unterminated comment",
+                  .message = "unterminated comment",
                   .primaryLoc = curChar,
-                  .secondaryLocs[0] = {.loc = plex->tok.range.start, .message = "Start of comment"},
+                  .secondaryLocs[0] = {.loc = plex->tok.range.start, .message = "start of comment"},
               });
           plex->tok.kind = TOK_WHITESPACE;
           plex->tok.range.end = curChar;
@@ -810,7 +810,7 @@ loop:
     // Report only the first unexpected character.
     if (!unexpected) {
       unexpected = true;
-      SourceMgr_reportError(plex->sm, (SMLoc)curChar, "Unexpected character");
+      SourceMgr_reportError(plex->sm, (SMLoc)curChar, "unexpected character");
     }
     // Skip the unexpected character.
     goto loop;
@@ -837,7 +837,7 @@ bool PPLex_scanIncludeName(PPLex *plex) {
   } else {
     // Not a valid header name
     plex->tok.error = true;
-    SourceMgr_reportError(plex->sm, (SMLoc)curChar, "Expected < or \" after #include");
+    SourceMgr_reportError(plex->sm, (SMLoc)curChar, "expected < or \" after #include");
     plex->tok.range.end = curChar;
     plex->buf.curChar = curChar;
     return false;
@@ -855,7 +855,7 @@ bool PPLex_scanIncludeName(PPLex *plex) {
 
   if (*curChar != endChar) {
     plex->tok.error = true;
-    SourceMgr_reportError(plex->sm, (SMLoc)curChar, "Missing terminating %c character", endChar);
+    SourceMgr_reportError(plex->sm, (SMLoc)curChar, "missing terminating %c character", endChar);
     plex->tok.range.end = curChar;
     plex->buf.curChar = curChar;
     return false;
