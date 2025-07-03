@@ -117,12 +117,6 @@ static void concatNewLines(PPLex *plex) {
   StringRefVector_done(&origLines);
 }
 
-/// Initialize a preprocessor lexer with the given allocator and source buffer.
-///
-/// \param plex The lexer to initialize (must not be NULL).
-/// \param alloc Bump allocator for temporary allocations during lexing.
-/// \param sm Source manager for error reporting and buffer management.
-/// \param sb Initial source buffer to begin lexing from.
 void PPLex_init(PPLex *plex, BumpAlloc *alloc, SourceMgr *sm, SourceBuffer *sb) {
   assert(plex != NULL && "plex cannot be NULL");
   assert(alloc != NULL && "alloc cannot be NULL");
@@ -146,9 +140,6 @@ void PPLex_init(PPLex *plex, BumpAlloc *alloc, SourceMgr *sm, SourceBuffer *sb) 
   concatNewLines(plex);
 }
 
-/// Clean up and release resources used by the preprocessor lexer.
-///
-/// \param plex The lexer to clean up (must not be NULL).
 void PPLex_done(PPLex *plex) {
   assert(plex != NULL && "plex cannot be NULL");
 
@@ -289,13 +280,6 @@ static const char *scanCharOrStrConstant(PPLex *plex, const char *curChar, char 
   return curChar;
 }
 
-/// Advance to the next token in the input stream.
-///
-/// Updates plex->tok with the next token information. Sets tok.kind to
-/// TOK_EOF when the end of input is reached. Handles line continuations,
-/// comments, and all preprocessing tokens according to C99 rules.
-///
-/// \param plex The lexer to advance (must not be NULL).
 void PPLex_next(PPLex *plex) {
   assert(plex != NULL && "plex cannot be NULL");
 
@@ -833,15 +817,6 @@ loop:
   }
 }
 
-/// Scan an include file name after #include directive.
-///
-/// This function should be called after the caller has parsed:
-/// newline, #, optional whitespace, "include", optional whitespace.
-/// It will attempt to parse either a <filename> or "filename" form.
-/// Sets tok.kind to TOK_HEADER_NAME for <...> or TOK_Q_HEADER_NAME for "...".
-///
-/// \param plex The lexer to use for scanning (must not be NULL).
-/// \return true if a valid header name was found, false on error.
 bool PPLex_scanIncludeName(PPLex *plex) {
   assert(plex != NULL && "plex cannot be NULL");
 
