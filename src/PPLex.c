@@ -832,3 +832,62 @@ loop:
     goto loop;
   }
 }
+
+/// Scan an include file name after #include directive.
+///
+/// This function should be called after the caller has parsed:
+/// newline, #, optional whitespace, "include", optional whitespace.
+/// It will attempt to parse either a <filename> or "filename" form.
+/// Sets tok.kind to TOK_HEADER_NAME for <...> or TOK_Q_HEADER_NAME for "...".
+///
+/// \param plex The lexer to use for scanning (must not be NULL).
+/// \return true if a valid header name was found, false on error.
+bool PPLex_scanIncludeName(PPLex *plex) {
+  assert(plex != NULL && "plex cannot be NULL");
+
+  plex->tok.error = false;
+  plex->tok.hasEscapes = false;
+
+  const char *curChar = plex->buf.curChar;
+  plex->tok.range.start = curChar;
+
+  char endChar;
+
+  if (*curChar == '<') {
+    endChar = '>';
+    plex->tok.kind = TOK_HEADER_NAME;
+  } else if (*curChar == '"') {
+    endChar = '"';
+    plex->tok.kind = TOK_Q_HEADER_NAME;
+  } else {
+    // Not a valid header name
+    plex->tok.error = true;
+    SourceMgr_reportError(plex->sm, (SMLoc)curChar, "Expected < or \" after #include");
+    plex->tok.range.end = curChar;
+    plex->buf.curChar = curChar;
+    return false;
+  }
+
+  // Skip the opening delimiter
+  ++curChar;
+
+  // Scan until we find the closing delimiter or end of line/file
+  // Note: According to C99 6.4.7, if '\' appears in a header name,
+  // the behavior is undefined. We don't interpret escape sequences.
+  while (!IS_AT_EOF(curChar) && *curChar != '\n' && *curChar != endChar) {
+    ++curChar;
+  }
+
+  if (*curChar != endChar) {
+    plex->tok.error = true;
+    SourceMgr_reportError(plex->sm, (SMLoc)curChar, "Missing terminating %c character", endChar);
+    plex->tok.range.end = curChar;
+    plex->buf.curChar = curChar;
+    return false;
+  }
+
+  ++curChar; // Skip closing delimiter
+  plex->tok.range.end = curChar;
+  plex->buf.curChar = curChar;
+  return true;
+}

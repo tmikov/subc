@@ -12,6 +12,8 @@
 #include "SourceMgr.h"
 #include "VarSizeVector.h"
 
+#include <stdbool.h>
+
 /// Token kinds recognized by the preprocessor lexer.
 typedef enum TokenKind {
   // Pre-processor only tokens.
@@ -25,6 +27,8 @@ typedef enum TokenKind {
   TOK_NUMBER,
   TOK_CHAR_CONST,
   TOK_STRING,
+  TOK_HEADER_NAME,
+  TOK_Q_HEADER_NAME,
 
   // Punctuators.
   TOK_POUND,
@@ -141,5 +145,16 @@ void PPLex_done(PPLex *plex);
 ///
 /// \param plex The lexer to advance (must not be NULL).
 void PPLex_next(PPLex *plex);
+
+/// Scan an include file name after #include directive.
+///
+/// This function should be called after the caller has parsed:
+/// newline, #, optional whitespace, "include", optional whitespace.
+/// It will attempt to parse either a <filename> or "filename" form.
+/// Sets tok.kind to TOK_HEADER_NAME for <...> or TOK_Q_HEADER_NAME for "...".
+///
+/// \param plex The lexer to use for scanning (must not be NULL).
+/// \return true if a valid header name was found, false on error.
+bool PPLex_scanIncludeName(PPLex *plex);
 
 #endif // PPLEX_H
