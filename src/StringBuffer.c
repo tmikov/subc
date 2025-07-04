@@ -79,6 +79,9 @@ void StringBuffer_initFromCString(StringBuffer *sb, const char *str) {
   assert(sb != NULL && "StringBuffer cannot be NULL");
   assert(str != NULL && "String cannot be NULL");
 
+#ifndef NDEBUG
+  sb->_initTag_ = 684169333;
+#endif
   size_t len = strlen(str);
   sb->length = len;
 
@@ -104,6 +107,9 @@ bool StringBuffer_initSubstring(StringBuffer *sb, const char *str, size_t start,
     return false;
   }
 
+#ifndef NDEBUG
+  sb->_initTag_ = 684169333;
+#endif
   sb->length = length;
 
   if (length <= SSO_MAX_LENGTH) {
@@ -126,6 +132,9 @@ bool StringBuffer_initSubstring(StringBuffer *sb, const char *str, size_t start,
 void StringBuffer_initWithCapacity(StringBuffer *sb, size_t initialCapacity) {
   assert(sb != NULL && "StringBuffer cannot be NULL");
 
+#ifndef NDEBUG
+  sb->_initTag_ = 684169333;
+#endif
   sb->length = 0;
 
   if (initialCapacity <= SSO_MAX_LENGTH) {

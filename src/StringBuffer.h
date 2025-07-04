@@ -27,7 +27,7 @@
 
 /// StringBuffer structure with small string optimization
 typedef struct StringBuffer {
-#ifndef DEBUG
+#ifndef NDEBUG
   unsigned _initTag_;
 #endif
   /// Current length of the string (excluding null terminator)

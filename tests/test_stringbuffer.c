@@ -73,10 +73,12 @@ static void testSubstringCreation(void) {
   StringBuffer sb4;
   bool result4 = StringBuffer_initSubstring(&sb4, source, 20, 5);
   TEST_ASSERT(!result4, "Invalid start index should return false");
+  // Don't call StringBuffer_done on sb4 since initialization failed
 
   StringBuffer sb5;
   bool result5 = StringBuffer_initSubstring(&sb5, source, 5, 20);
   TEST_ASSERT(!result5, "Invalid length should return false");
+  // Don't call StringBuffer_done on sb5 since initialization failed
 }
 
 /// Test character access and modification
