@@ -90,6 +90,11 @@ add_executable(test_sourcemgr test_sourcemgr.c)
 target_link_libraries(test_sourcemgr c99core)
 add_test(NAME sourcemgr COMMAND test_sourcemgr)
 
+# ParseString test executable
+add_executable(test_parsestring test_parsestring.c)
+target_link_libraries(test_parsestring c99core)
+add_test(NAME parsestring COMMAND test_parsestring)
+
 # Add template validation as a test
 add_test(NAME template_validation 
     COMMAND ${CMAKE_COMMAND} --build ${CMAKE_BINARY_DIR} --target validate-templates

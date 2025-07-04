@@ -20,6 +20,8 @@ add_library(c99core STATIC
     xmalloc.c
 
     PPLex.c PPLex.h
+    ParseNumber.c ParseNumber.h
+    ParseString.c ParseString.h
 )
 
 add_library(templDummy STATIC
