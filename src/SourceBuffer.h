@@ -27,6 +27,17 @@ typedef struct SMRange {
   SMLoc end;
 } SMRange;
 
+/// \return the size of the range in bytes.
+static inline size_t SMRange_size(SMRange r) {
+  return (size_t)(r.end - r.start);
+}
+
+/// Create a range that includes the \p toHere param, unless it is < 0x20 (in other words
+/// EOF or control character)
+static inline SMRange SMRange_toHere(const char *start, const char *toHere) {
+  return (SMRange){.start = start, .end = *toHere >= 32 ? toHere + 1 : toHere};
+}
+
 /// Descriptor for a logical line mapping from #line directive.
 /// Maps physical line numbers to logical line numbers and filenames.
 struct LogicalLineDescriptor {
