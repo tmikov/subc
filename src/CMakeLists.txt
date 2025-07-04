@@ -11,6 +11,7 @@ add_library(c99core STATIC
     SourceMgr.c
     StringBuffer.c
     StringRef.c
+    StringRefVector.c
     StringRefVoidTable.c
     StringTable.c
     Terminal.c
