@@ -56,6 +56,37 @@ cmake --build cmake-build-debug --target validate-templates
 cmake --build cmake-build-debug --target gen-templates
 ```
 
+## Directory Navigation Guidelines
+
+When working with the c99 project:
+
+### Working Directory Best Practices
+- **Stay in Project Root**: Always work from the project directory (`/Users/tmikov/prog/c99` or equivalent)
+- **Use Relative Paths**: Use relative paths from the project root for all operations
+- **Avoid `cd` Commands**: Do not change the current directory unless absolutely necessary
+- **Immediate Restoration**: If you must change directories (which is almost never necessary), restore the working directory immediately after executing the needed command
+
+### Examples
+```bash
+# GOOD: Using relative paths from project root
+./utils/format.sh
+cmake --build cmake-build-debug
+./cmake-build-debug/src/c99 src/test.c
+
+# BAD: Changing directories
+cd src && ../utils/format.sh && cd ..
+cd cmake-build-debug && make && cd ..
+
+# ACCEPTABLE (rare cases): If cd is required, restore immediately
+(cd some_dir && command)  # Subshell ensures automatic restoration
+```
+
+This approach ensures:
+- Consistent command execution
+- Predictable file paths
+- Easier debugging and maintenance
+- Better integration with build systems and tools
+
 ## Project Structure
 
 ```

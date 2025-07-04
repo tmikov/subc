@@ -11,7 +11,9 @@ This document outlines the coding standards and conventions for the c99 compiler
 
 ## Documentation
 
-All function declarations (or definitions if no separate declaration exists), structs, and struct fields **must** have doc-comments using Doxygen style:
+All function declarations (or definitions if no separate declaration exists), structs, and struct fields **must** have doc-comments using Doxygen style. This means that if something is declared in a `.h` but defined in a `.c` file, only the declaration in the `, only the declaration in the `.h` has a doc-comment. If something is forward declared and implemented in the same file, only the forward declaration gets a doc-comment. We don't want to maintain more than one doc-comment for a function and keep them in sync.
+
+Example of doc-comments in Doxygen style:
 
 ```c
 /// This function does bla.
