@@ -1,0 +1,255 @@
+/// \file test_parsehostfloat.c
+/// Unit tests for ParseHostFloat module.
+
+#include "ParseHostFloat.h"
+
+#include "TestSourceMgr.h"
+#include "test_common.h"
+
+#include <math.h>
+#include <stdio.h>
+
+/// Helper macro to test floating-point parsing with expected success.
+#define TEST_PARSE_FLOAT_SUCCESS(source, expected_kind, expected_value)                      \
+  do {                                                                                       \
+    TestSourceMgr tsm;                                                                       \
+    TestSourceMgr_init(&tsm);                                                                \
+    TestSourceMgr_setSource(&tsm, source, "test.c");                                         \
+    SMRange range = TestSourceMgr_getSourceRange(&tsm);                                      \
+    ParsedFloat pf;                                                                          \
+    bool result = parseHostFloat(&tsm.sm, range, &pf);                                       \
+    TEST_ASSERT(result, "parseHostFloat should succeed");                                    \
+    TEST_ASSERT(!TestSourceMgr_hasErrors(&tsm), "Should have no errors");                    \
+    TEST_ASSERT(pf.kind == expected_kind, "Wrong float kind");                               \
+    switch (pf.kind) {                                                                       \
+    case PARSED_FLOAT:                                                                       \
+      TEST_ASSERT(                                                                           \
+          fabsf(host_float_to_float(pf.floatValue) - (float)(expected_value)) < 0.0001f,     \
+          "Float value mismatch");                                                           \
+      break;                                                                                 \
+    case PARSED_DOUBLE:                                                                      \
+      TEST_ASSERT(                                                                           \
+          fabs(host_double_to_double(pf.doubleValue) - (double)(expected_value)) < 0.000001, \
+          "Double value mismatch");                                                          \
+      break;                                                                                 \
+    case PARSED_LDOUBLE:                                                                     \
+      TEST_ASSERT(                                                                           \
+          fabsl(host_ldouble_to_ldouble(pf.ldoubleValue) - (long double)(expected_value)) <  \
+              0.000001L,                                                                     \
+          "Long double value mismatch");                                                     \
+      break;                                                                                 \
+    }                                                                                        \
+    TestSourceMgr_done(&tsm);                                                                \
+  } while (0)
+
+/// Helper macro to test floating-point parsing with expected failure.
+#define TEST_PARSE_FLOAT_FAIL(source, error_substring)                \
+  do {                                                                \
+    TestSourceMgr tsm;                                                \
+    TestSourceMgr_init(&tsm);                                         \
+    TestSourceMgr_setSource(&tsm, source, "test.c");                  \
+    SMRange range = TestSourceMgr_getSourceRange(&tsm);               \
+    ParsedFloat pf;                                                   \
+    bool result = parseHostFloat(&tsm.sm, range, &pf);                \
+    TEST_ASSERT(!result, "parseHostFloat should fail");               \
+    TEST_ASSERT(TestSourceMgr_hasErrors(&tsm), "Should have errors"); \
+    if (!TestSourceMgr_hasErrorContaining(&tsm, error_substring)) {   \
+      CapturedDiagnostic *diag = TestSourceMgr_getFirstError(&tsm);   \
+      if (diag) {                                                     \
+        printf("  Actual error: \"%s\"\n", diag->message);            \
+        printf("  Expected substring: \"%s\"\n", error_substring);    \
+      }                                                               \
+    }                                                                 \
+    TEST_ASSERT(                                                      \
+        TestSourceMgr_hasErrorContaining(&tsm, error_substring),      \
+        "Should have error containing: " error_substring);            \
+    TestSourceMgr_done(&tsm);                                         \
+  } while (0)
+
+/// Test basic decimal floating-point literals without suffixes.
+static void test_basic_doubles(void) {
+  // Simple integers as doubles
+  TEST_PARSE_FLOAT_SUCCESS("0", PARSED_DOUBLE, 0.0);
+  TEST_PARSE_FLOAT_SUCCESS("1", PARSED_DOUBLE, 1.0);
+  TEST_PARSE_FLOAT_SUCCESS("42", PARSED_DOUBLE, 42.0);
+  TEST_PARSE_FLOAT_SUCCESS("1234567890", PARSED_DOUBLE, 1234567890.0);
+
+  // Decimal point variations
+  TEST_PARSE_FLOAT_SUCCESS("0.0", PARSED_DOUBLE, 0.0);
+  TEST_PARSE_FLOAT_SUCCESS("1.0", PARSED_DOUBLE, 1.0);
+  TEST_PARSE_FLOAT_SUCCESS("3.14159", PARSED_DOUBLE, 3.14159);
+  TEST_PARSE_FLOAT_SUCCESS(".5", PARSED_DOUBLE, 0.5);
+  TEST_PARSE_FLOAT_SUCCESS("0.", PARSED_DOUBLE, 0.0);
+  TEST_PARSE_FLOAT_SUCCESS("100.", PARSED_DOUBLE, 100.0);
+
+  // Negative tests are handled by the lexer/parser, not here
+  // The parse functions expect just the numeric literal
+}
+
+/// Test floating-point literals with exponents.
+static void test_exponents(void) {
+  // Basic exponents
+  TEST_PARSE_FLOAT_SUCCESS("1e0", PARSED_DOUBLE, 1.0);
+  TEST_PARSE_FLOAT_SUCCESS("1E0", PARSED_DOUBLE, 1.0);
+  TEST_PARSE_FLOAT_SUCCESS("1e1", PARSED_DOUBLE, 10.0);
+  TEST_PARSE_FLOAT_SUCCESS("1e-1", PARSED_DOUBLE, 0.1);
+  TEST_PARSE_FLOAT_SUCCESS("1e+1", PARSED_DOUBLE, 10.0);
+
+  // Larger exponents
+  TEST_PARSE_FLOAT_SUCCESS("1e10", PARSED_DOUBLE, 1e10);
+  TEST_PARSE_FLOAT_SUCCESS("2.5e3", PARSED_DOUBLE, 2500.0);
+  TEST_PARSE_FLOAT_SUCCESS("1.23e-4", PARSED_DOUBLE, 0.000123);
+
+  // Decimal with exponent
+  TEST_PARSE_FLOAT_SUCCESS("3.14e2", PARSED_DOUBLE, 314.0);
+  TEST_PARSE_FLOAT_SUCCESS(".5e3", PARSED_DOUBLE, 500.0);
+  TEST_PARSE_FLOAT_SUCCESS("10.e-2", PARSED_DOUBLE, 0.1);
+}
+
+/// Test float suffix (f/F).
+static void test_float_suffix(void) {
+  // Simple floats
+  TEST_PARSE_FLOAT_SUCCESS("0f", PARSED_FLOAT, 0.0f);
+  TEST_PARSE_FLOAT_SUCCESS("1f", PARSED_FLOAT, 1.0f);
+  TEST_PARSE_FLOAT_SUCCESS("1F", PARSED_FLOAT, 1.0f);
+  TEST_PARSE_FLOAT_SUCCESS("3.14f", PARSED_FLOAT, 3.14f);
+  TEST_PARSE_FLOAT_SUCCESS("3.14F", PARSED_FLOAT, 3.14f);
+
+  // With exponents
+  TEST_PARSE_FLOAT_SUCCESS("1e2f", PARSED_FLOAT, 100.0f);
+  TEST_PARSE_FLOAT_SUCCESS("2.5e-1F", PARSED_FLOAT, 0.25f);
+  TEST_PARSE_FLOAT_SUCCESS(".5e3f", PARSED_FLOAT, 500.0f);
+}
+
+/// Test long double suffix (l/L).
+static void test_long_double_suffix(void) {
+  // Simple long doubles
+  TEST_PARSE_FLOAT_SUCCESS("0l", PARSED_LDOUBLE, 0.0L);
+  TEST_PARSE_FLOAT_SUCCESS("1l", PARSED_LDOUBLE, 1.0L);
+  TEST_PARSE_FLOAT_SUCCESS("1L", PARSED_LDOUBLE, 1.0L);
+  TEST_PARSE_FLOAT_SUCCESS("3.14l", PARSED_LDOUBLE, 3.14L);
+  TEST_PARSE_FLOAT_SUCCESS("3.14L", PARSED_LDOUBLE, 3.14L);
+
+  // With exponents
+  TEST_PARSE_FLOAT_SUCCESS("1e2l", PARSED_LDOUBLE, 100.0L);
+  TEST_PARSE_FLOAT_SUCCESS("2.5e-1L", PARSED_LDOUBLE, 0.25L);
+  TEST_PARSE_FLOAT_SUCCESS(".5e3L", PARSED_LDOUBLE, 500.0L);
+}
+
+/// Test edge cases and special values.
+static void test_edge_cases(void) {
+  // Very small numbers (may underflow to 0)
+  TEST_PARSE_FLOAT_SUCCESS("1e-300", PARSED_DOUBLE, 1e-300);
+  TEST_PARSE_FLOAT_SUCCESS("1e-38f", PARSED_FLOAT, 1e-38f);
+
+  // Large numbers (but not overflow)
+  TEST_PARSE_FLOAT_SUCCESS("1e20", PARSED_DOUBLE, 1e20);
+  TEST_PARSE_FLOAT_SUCCESS("1e30f", PARSED_FLOAT, 1e30f);
+
+  // Maximum decimal digits
+  TEST_PARSE_FLOAT_SUCCESS("1234567890.1234567890", PARSED_DOUBLE, 1234567890.123456789);
+}
+
+/// Test invalid floating-point literals.
+static void test_invalid_literals(void) {
+  // Empty string
+  TEST_PARSE_FLOAT_FAIL("", "invalid floating-point constant");
+
+  // Invalid characters
+  TEST_PARSE_FLOAT_FAIL("1.2.3", "invalid floating-point constant");
+  TEST_PARSE_FLOAT_FAIL("1e", "invalid floating-point constant");
+  TEST_PARSE_FLOAT_FAIL("1e+", "invalid floating-point constant");
+  TEST_PARSE_FLOAT_FAIL("1e-", "invalid floating-point constant");
+  TEST_PARSE_FLOAT_FAIL("abc", "invalid floating-point constant");
+  TEST_PARSE_FLOAT_FAIL("1.0x", "invalid floating-point constant");
+
+  // Invalid suffixes (anything other than f/F/l/L is treated as double
+  // but parsing should fail if there are extra characters)
+  TEST_PARSE_FLOAT_FAIL("1.0d", "invalid floating-point constant");
+  TEST_PARSE_FLOAT_FAIL("1.0ff", "invalid floating-point constant");
+  TEST_PARSE_FLOAT_FAIL("1.0FL", "invalid floating-point constant");
+}
+
+/// Test hexadecimal floating-point literals (if supported).
+static void test_hex_floats(void) {
+  TEST_PARSE_FLOAT_SUCCESS("0x1p0", PARSED_DOUBLE, 1.0);
+  TEST_PARSE_FLOAT_SUCCESS("0x1.8p1", PARSED_DOUBLE, 3.0);
+  TEST_PARSE_FLOAT_SUCCESS("0x1p-1", PARSED_DOUBLE, 0.5);
+}
+
+/// Test parsing with partial ranges.
+static void test_partial_ranges(void) {
+  TestSourceMgr tsm;
+  TestSourceMgr_init(&tsm);
+
+  // Set source with multiple tokens
+  TestSourceMgr_setSource(&tsm, "  3.14f  ", "test.c");
+
+  // Parse just the float literal (skip whitespace)
+  const char *start = tsm.testBuffer->buffer.start + 2; // Skip 2 spaces
+  const char *end = start + 5; // "3.14f"
+  SMRange range = {start, end};
+
+  ParsedFloat pf;
+  bool result = parseHostFloat(&tsm.sm, range, &pf);
+  TEST_ASSERT(result, "parseHostFloat should succeed on trimmed range");
+  TEST_ASSERT(pf.kind == PARSED_FLOAT, "Should parse as float");
+  TEST_ASSERT(
+      fabsf(host_float_to_float(pf.floatValue) - 3.14f) < 0.0001f, "Float value should be 3.14");
+
+  TestSourceMgr_done(&tsm);
+}
+
+/// Test error location reporting.
+static void test_error_locations(void) {
+  TestSourceMgr tsm;
+  TestSourceMgr_init(&tsm);
+
+  // Multi-line source with error
+  TestSourceMgr_setSource(&tsm, "123.456e+xyz", "test.c");
+
+  SMRange range = TestSourceMgr_getSourceRange(&tsm);
+  ParsedFloat pf;
+  bool result = parseHostFloat(&tsm.sm, range, &pf);
+
+  TEST_ASSERT(!result, "parseHostFloat should fail");
+  TEST_ASSERT(TestSourceMgr_hasErrors(&tsm), "Should have errors");
+
+  // The error should point to where parsing stopped
+  CapturedDiagnostic *diag = TestSourceMgr_getFirstError(&tsm);
+  TEST_ASSERT(diag != NULL, "Should have captured error diagnostic");
+  TEST_ASSERT(diag->line == 1, "Error should be on line 1");
+  // Column depends on where strtod stops parsing
+
+  TestSourceMgr_done(&tsm);
+}
+
+/// Test locale independence.
+/// The parser should use C locale, not current locale.
+static void test_locale_independence(void) {
+  // This test verifies that decimal point is always '.'
+  // regardless of current locale settings
+  TEST_PARSE_FLOAT_SUCCESS("3.14", PARSED_DOUBLE, 3.14);
+  TEST_PARSE_FLOAT_SUCCESS("1.23e4", PARSED_DOUBLE, 12300.0);
+
+  // Comma should not be recognized as decimal separator
+  TEST_PARSE_FLOAT_FAIL("3,14", "invalid floating-point constant");
+}
+
+int main(void) {
+  printf("Testing ParseHostFloat...\n");
+
+  test_basic_doubles();
+  test_exponents();
+  test_float_suffix();
+  test_long_double_suffix();
+  test_edge_cases();
+  test_invalid_literals();
+  test_hex_floats();
+  test_partial_ranges();
+  test_error_locations();
+  test_locale_independence();
+
+  printf("All ParseHostFloat tests passed!\n");
+  return 0;
+}

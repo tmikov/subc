@@ -1,0 +1,324 @@
+/// \file test_parsehostint.c
+/// Unit tests for ParseHostInt module.
+
+#include "ParseHostInt.h"
+
+#include "TestSourceMgr.h"
+#include "test_common.h"
+
+#include <stdio.h>
+
+/// Helper macro to test integer parsing with expected success using int values.
+#define TEST_PARSE_INT_SUCCESS_I(source, expected_value, expected_u, expected_lc)                  \
+  do {                                                                                             \
+    TestSourceMgr tsm;                                                                             \
+    TestSourceMgr_init(&tsm);                                                                      \
+    TestSourceMgr_setSource(&tsm, source, "test.c");                                               \
+    SMRange range = TestSourceMgr_getSourceRange(&tsm);                                            \
+    ParsedInt pi;                                                                                  \
+    bool result = parseHostInt(&tsm.sm, range, &pi);                                               \
+    TEST_ASSERT(result, "parseHostInt should succeed");                                            \
+    TEST_ASSERT(!TestSourceMgr_hasErrors(&tsm), "Should have no errors");                          \
+    TEST_ASSERT(hostmax_eq(pi.value, hostmax_from_int(expected_value)), "Integer value mismatch"); \
+    TEST_ASSERT(pi.u == expected_u, "Unsigned suffix mismatch");                                   \
+    TEST_ASSERT(pi.lc == expected_lc, "Long suffix count mismatch");                               \
+    TestSourceMgr_done(&tsm);                                                                      \
+  } while (0)
+
+/// Helper macro to test integer parsing with expected success using unsigned values.
+#define TEST_PARSE_INT_SUCCESS_U(source, expected_value, expected_u, expected_lc)               \
+  do {                                                                                          \
+    TestSourceMgr tsm;                                                                          \
+    TestSourceMgr_init(&tsm);                                                                   \
+    TestSourceMgr_setSource(&tsm, source, "test.c");                                            \
+    SMRange range = TestSourceMgr_getSourceRange(&tsm);                                         \
+    ParsedInt pi;                                                                               \
+    bool result = parseHostInt(&tsm.sm, range, &pi);                                            \
+    TEST_ASSERT(result, "parseHostInt should succeed");                                         \
+    TEST_ASSERT(!TestSourceMgr_hasErrors(&tsm), "Should have no errors");                       \
+    TEST_ASSERT(                                                                                \
+        hostmax_eq(pi.value, hostmax_from_unsigned(expected_value)), "Integer value mismatch"); \
+    TEST_ASSERT(pi.u == expected_u, "Unsigned suffix mismatch");                                \
+    TEST_ASSERT(pi.lc == expected_lc, "Long suffix count mismatch");                            \
+    TestSourceMgr_done(&tsm);                                                                   \
+  } while (0)
+
+/// Helper macro to test integer parsing with expected success using hostmax_t values.
+#define TEST_PARSE_INT_SUCCESS_H(source, expected_value, expected_u, expected_lc) \
+  do {                                                                            \
+    TestSourceMgr tsm;                                                            \
+    TestSourceMgr_init(&tsm);                                                     \
+    TestSourceMgr_setSource(&tsm, source, "test.c");                              \
+    SMRange range = TestSourceMgr_getSourceRange(&tsm);                           \
+    ParsedInt pi;                                                                 \
+    bool result = parseHostInt(&tsm.sm, range, &pi);                              \
+    TEST_ASSERT(result, "parseHostInt should succeed");                           \
+    TEST_ASSERT(!TestSourceMgr_hasErrors(&tsm), "Should have no errors");         \
+    TEST_ASSERT(hostmax_eq(pi.value, expected_value), "Integer value mismatch");  \
+    TEST_ASSERT(pi.u == expected_u, "Unsigned suffix mismatch");                  \
+    TEST_ASSERT(pi.lc == expected_lc, "Long suffix count mismatch");              \
+    TestSourceMgr_done(&tsm);                                                     \
+  } while (0)
+
+/// Helper macro to test integer parsing with expected failure.
+#define TEST_PARSE_INT_FAIL(source, error_substring)                  \
+  do {                                                                \
+    TestSourceMgr tsm;                                                \
+    TestSourceMgr_init(&tsm);                                         \
+    TestSourceMgr_setSource(&tsm, source, "test.c");                  \
+    SMRange range = TestSourceMgr_getSourceRange(&tsm);               \
+    ParsedInt pi;                                                     \
+    bool result = parseHostInt(&tsm.sm, range, &pi);                  \
+    TEST_ASSERT(!result, "parseHostInt should fail");                 \
+    TEST_ASSERT(TestSourceMgr_hasErrors(&tsm), "Should have errors"); \
+    if (!TestSourceMgr_hasErrorContaining(&tsm, error_substring)) {   \
+      CapturedDiagnostic *diag = TestSourceMgr_getFirstError(&tsm);   \
+      if (diag) {                                                     \
+        printf("  Actual error: \"%s\"\n", diag->message);            \
+        printf("  Expected substring: \"%s\"\n", error_substring);    \
+      }                                                               \
+    }                                                                 \
+    TEST_ASSERT(                                                      \
+        TestSourceMgr_hasErrorContaining(&tsm, error_substring),      \
+        "Should have error containing: " error_substring);            \
+    TestSourceMgr_done(&tsm);                                         \
+  } while (0)
+
+/// Test basic decimal integer literals without suffixes.
+static void test_basic_decimals(void) {
+  // Simple decimal integers
+  TEST_PARSE_INT_SUCCESS_I("0", 0, false, 0);
+  TEST_PARSE_INT_SUCCESS_I("1", 1, false, 0);
+  TEST_PARSE_INT_SUCCESS_I("42", 42, false, 0);
+  TEST_PARSE_INT_SUCCESS_I("12345", 12345, false, 0);
+  TEST_PARSE_INT_SUCCESS_I("1234567890", 1234567890, false, 0);
+
+  // Leading zeros (should be parsed as octal)
+  TEST_PARSE_INT_SUCCESS_I("00", 00, false, 0);
+  TEST_PARSE_INT_SUCCESS_I("007", 007, false, 0);
+}
+
+/// Test hexadecimal integer literals.
+static void test_hexadecimal(void) {
+  // Basic hex integers
+  TEST_PARSE_INT_SUCCESS_I("0x0", 0x0, false, 0);
+  TEST_PARSE_INT_SUCCESS_I("0x1", 0x1, false, 0);
+  TEST_PARSE_INT_SUCCESS_I("0xA", 0xA, false, 0);
+  TEST_PARSE_INT_SUCCESS_I("0xa", 0xa, false, 0);
+  TEST_PARSE_INT_SUCCESS_I("0xF", 0xF, false, 0);
+  TEST_PARSE_INT_SUCCESS_I("0xf", 0xf, false, 0);
+
+  // Capital X prefix
+  TEST_PARSE_INT_SUCCESS_I("0X0", 0x0, false, 0);
+  TEST_PARSE_INT_SUCCESS_I("0XFF", 0xFF, false, 0);
+
+  // Multi-digit hex
+  TEST_PARSE_INT_SUCCESS_I("0x10", 0x10, false, 0);
+  TEST_PARSE_INT_SUCCESS_U("0xDEADBEEF", 0xDEADBEEF, false, 0);
+  TEST_PARSE_INT_SUCCESS_U("0xdeadbeef", 0xdeadbeef, false, 0);
+
+  // Large hex values
+  hostmax_t large_hex = {0x123456789ABCDEF};
+  TEST_PARSE_INT_SUCCESS_H("0x123456789ABCDEF", large_hex, false, 0);
+}
+
+/// Test octal integer literals.
+static void test_octal(void) {
+  // Basic octal integers
+  TEST_PARSE_INT_SUCCESS_I("00", 00, false, 0);
+  TEST_PARSE_INT_SUCCESS_I("01", 01, false, 0);
+  TEST_PARSE_INT_SUCCESS_I("07", 07, false, 0);
+  TEST_PARSE_INT_SUCCESS_I("010", 010, false, 0);
+  TEST_PARSE_INT_SUCCESS_I("0777", 0777, false, 0);
+  TEST_PARSE_INT_SUCCESS_I("01234567", 01234567, false, 0);
+}
+
+/// Test unsigned suffix (u/U).
+static void test_unsigned_suffix(void) {
+  // Decimal with u/U
+  TEST_PARSE_INT_SUCCESS_I("0u", 0, true, 0);
+  TEST_PARSE_INT_SUCCESS_I("0U", 0, true, 0);
+  TEST_PARSE_INT_SUCCESS_I("42u", 42, true, 0);
+  TEST_PARSE_INT_SUCCESS_I("42U", 42, true, 0);
+
+  // Hex with u/U
+  TEST_PARSE_INT_SUCCESS_I("0xFFu", 0xFF, true, 0);
+  TEST_PARSE_INT_SUCCESS_I("0xFFU", 0xFF, true, 0);
+
+  // Octal with u/U
+  TEST_PARSE_INT_SUCCESS_I("0777u", 0777, true, 0);
+  TEST_PARSE_INT_SUCCESS_I("0777U", 0777, true, 0);
+}
+
+/// Test long suffix (l/L).
+static void test_long_suffix(void) {
+  // Single l/L
+  TEST_PARSE_INT_SUCCESS_I("0l", 0, false, 1);
+  TEST_PARSE_INT_SUCCESS_I("0L", 0, false, 1);
+  TEST_PARSE_INT_SUCCESS_I("42l", 42, false, 1);
+  TEST_PARSE_INT_SUCCESS_I("42L", 42, false, 1);
+
+  // Double ll/LL
+  TEST_PARSE_INT_SUCCESS_I("0ll", 0, false, 2);
+  TEST_PARSE_INT_SUCCESS_I("0LL", 0, false, 2);
+  TEST_PARSE_INT_SUCCESS_I("42ll", 42, false, 2);
+  TEST_PARSE_INT_SUCCESS_I("42LL", 42, false, 2);
+}
+
+/// Test combined suffixes (ul, lu, ull, llu).
+static void test_combined_suffixes(void) {
+  // ul/UL combinations
+  TEST_PARSE_INT_SUCCESS_I("42ul", 42, true, 1);
+  TEST_PARSE_INT_SUCCESS_I("42uL", 42, true, 1);
+  TEST_PARSE_INT_SUCCESS_I("42Ul", 42, true, 1);
+  TEST_PARSE_INT_SUCCESS_I("42UL", 42, true, 1);
+
+  // lu/LU combinations
+  TEST_PARSE_INT_SUCCESS_I("42lu", 42, true, 1);
+  TEST_PARSE_INT_SUCCESS_I("42lU", 42, true, 1);
+  TEST_PARSE_INT_SUCCESS_I("42Lu", 42, true, 1);
+  TEST_PARSE_INT_SUCCESS_I("42LU", 42, true, 1);
+
+  // ull/ULL combinations
+  TEST_PARSE_INT_SUCCESS_I("42ull", 42, true, 2);
+  TEST_PARSE_INT_SUCCESS_I("42uLL", 42, true, 2);
+  TEST_PARSE_INT_SUCCESS_I("42Ull", 42, true, 2);
+  TEST_PARSE_INT_SUCCESS_I("42ULL", 42, true, 2);
+
+  // llu/LLU combinations
+  TEST_PARSE_INT_SUCCESS_I("42llu", 42, true, 2);
+  TEST_PARSE_INT_SUCCESS_I("42llU", 42, true, 2);
+  TEST_PARSE_INT_SUCCESS_I("42LLu", 42, true, 2);
+  TEST_PARSE_INT_SUCCESS_I("42LLU", 42, true, 2);
+}
+
+/// Test invalid integer literals.
+static void test_invalid_literals(void) {
+  // Empty string
+  TEST_PARSE_INT_FAIL("", "invalid integer constant");
+
+  // Invalid characters
+  TEST_PARSE_INT_FAIL("123abc", "invalid integer constant");
+  TEST_PARSE_INT_FAIL("0xGHI", "invalid hex constant");
+  TEST_PARSE_INT_FAIL("089", "invalid octal constant"); // Invalid octal
+
+  // Invalid hex format
+  TEST_PARSE_INT_FAIL("0x", "invalid hex constant");
+  TEST_PARSE_INT_FAIL("0X", "invalid hex constant");
+
+  // Invalid suffixes
+  TEST_PARSE_INT_FAIL("42lll", "invalid integer constant"); // Too many l's
+  TEST_PARSE_INT_FAIL("42uu", "invalid integer constant"); // Duplicate u
+  TEST_PARSE_INT_FAIL("42ulul", "invalid integer constant"); // Duplicate suffix
+  TEST_PARSE_INT_FAIL("42d", "invalid integer constant"); // Invalid suffix
+}
+
+/// Test edge cases and special values.
+static void test_edge_cases(void) {
+  // Maximum values (assuming 64-bit hostmax_t)
+  hostmax_t max_signed = {0x7FFFFFFFFFFFFFFFLL};
+  TEST_PARSE_INT_SUCCESS_H("9223372036854775807", max_signed, false, 0);
+  TEST_PARSE_INT_SUCCESS_H("0x7FFFFFFFFFFFFFFF", max_signed, false, 0);
+
+  hostmax_t max_unsigned = {0xFFFFFFFFFFFFFFFFULL};
+  TEST_PARSE_INT_SUCCESS_H("18446744073709551615u", max_unsigned, true, 0);
+  TEST_PARSE_INT_SUCCESS_H("0xFFFFFFFFFFFFFFFFu", max_unsigned, true, 0);
+
+  // Large octal
+  hostmax_t large_octal = {01777777777777777777777ULL};
+  TEST_PARSE_INT_SUCCESS_H("01777777777777777777777", large_octal, false, 0);
+}
+
+/// Test overflow cases - values too large for any integer type.
+static void test_overflow(void) {
+  // Decimal overflow - add one digit to max uint64
+  TEST_PARSE_INT_FAIL(
+      "18446744073709551616", "integer literal is too large to be represented in any integer type");
+  TEST_PARSE_INT_FAIL(
+      "99999999999999999999999999999",
+      "integer literal is too large to be represented in any integer type");
+
+  // Hex overflow - exceeds 64 bits
+  TEST_PARSE_INT_FAIL(
+      "0x10000000000000000", "hex literal is too large to be represented in any integer type");
+  TEST_PARSE_INT_FAIL(
+      "0xFFFFFFFFFFFFFFFF0", "hex literal is too large to be represented in any integer type");
+
+  // Octal overflow
+  TEST_PARSE_INT_FAIL(
+      "02000000000000000000000",
+      "octal literal is too large to be represented in any integer type");
+
+  // Overflow with suffixes
+  TEST_PARSE_INT_FAIL(
+      "18446744073709551616u",
+      "integer literal is too large to be represented in any integer type");
+  TEST_PARSE_INT_FAIL(
+      "18446744073709551616ull",
+      "integer literal is too large to be represented in any integer type");
+}
+
+/// Test parsing with partial ranges.
+static void test_partial_ranges(void) {
+  TestSourceMgr tsm;
+  TestSourceMgr_init(&tsm);
+
+  // Set source with multiple tokens
+  TestSourceMgr_setSource(&tsm, "  42ul  ", "test.c");
+
+  // Parse just the integer literal (skip whitespace)
+  const char *start = tsm.testBuffer->buffer.start + 2; // Skip 2 spaces
+  const char *end = start + 4; // "42ul"
+  SMRange range = {start, end};
+
+  ParsedInt pi;
+  bool result = parseHostInt(&tsm.sm, range, &pi);
+  TEST_ASSERT(result, "parseHostInt should succeed on trimmed range");
+  TEST_ASSERT(hostmax_eq(pi.value, hostmax_from_int(42)), "Integer value should be 42");
+  TEST_ASSERT(pi.u == true, "Should have unsigned suffix");
+  TEST_ASSERT(pi.lc == 1, "Should have one long suffix");
+
+  TestSourceMgr_done(&tsm);
+}
+
+/// Test error location reporting.
+static void test_error_locations(void) {
+  TestSourceMgr tsm;
+  TestSourceMgr_init(&tsm);
+
+  // Multi-line source with error
+  TestSourceMgr_setSource(&tsm, "123xyz456", "test.c");
+
+  SMRange range = TestSourceMgr_getSourceRange(&tsm);
+  ParsedInt pi;
+  bool result = parseHostInt(&tsm.sm, range, &pi);
+
+  TEST_ASSERT(!result, "parseHostInt should fail");
+  TEST_ASSERT(TestSourceMgr_hasErrors(&tsm), "Should have errors");
+
+  // The error should point to where parsing stopped
+  CapturedDiagnostic *diag = TestSourceMgr_getFirstError(&tsm);
+  TEST_ASSERT(diag != NULL, "Should have captured error diagnostic");
+  TEST_ASSERT(diag->line == 1, "Error should be on line 1");
+
+  TestSourceMgr_done(&tsm);
+}
+
+int main(void) {
+  printf("Testing ParseHostInt...\n");
+
+  test_basic_decimals();
+  test_hexadecimal();
+  test_octal();
+  test_unsigned_suffix();
+  test_long_suffix();
+  test_combined_suffixes();
+  test_invalid_literals();
+  test_edge_cases();
+  test_overflow();
+  test_partial_ranges();
+  test_error_locations();
+
+  printf("All ParseHostInt tests passed!\n");
+  return 0;
+}

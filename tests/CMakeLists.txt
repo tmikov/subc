@@ -95,6 +95,16 @@ add_executable(test_parsestring test_parsestring.c)
 target_link_libraries(test_parsestring c99core)
 add_test(NAME parsestring COMMAND test_parsestring)
 
+# ParseHostFloat test executable
+add_executable(test_parsehostfloat test_parsehostfloat.c)
+target_link_libraries(test_parsehostfloat c99core)
+add_test(NAME parsehostfloat COMMAND test_parsehostfloat)
+
+# ParseHostInt test executable
+add_executable(test_parsehostint test_parsehostint.c)
+target_link_libraries(test_parsehostint c99core)
+add_test(NAME parsehostint COMMAND test_parsehostint)
+
 # Add template validation as a test
 add_test(NAME template_validation 
     COMMAND ${CMAKE_COMMAND} --build ${CMAKE_BINARY_DIR} --target validate-templates
