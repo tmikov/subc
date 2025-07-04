@@ -22,7 +22,8 @@ add_library(c99core STATIC
     xmalloc.c
 
     PPLex.c PPLex.h
-    ParseNumber.c ParseNumber.h
+    ParseHostInt.c ParseHostInt.h
+    ParseHostFloat.c ParseHostFloat.h
     ParseString.c ParseString.h
 )
 

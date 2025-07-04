@@ -1,19 +1,16 @@
-/// \file ParseNumber.c
-/// Implementation of C99 numeric literal parsing.
+/// \file ParseHostInt.c
+/// Implementation of C99 integer literal parsing.
 ///
-/// This file implements the parsing logic for integer and floating-point
-/// literals according to C99 specifications. The implementation handles:
+/// This file implements the parsing logic for integer literals according to
+/// C99 specifications. The implementation handles:
 /// - Suffix parsing and validation
 /// - Base detection (decimal, octal, hexadecimal)
 /// - Overflow detection during parsing
 /// - Error reporting with precise source locations
 
-#include "ParseNumber.h"
+#include "ParseHostInt.h"
 
-#include "xmalloc.h"
-
-#include <stdlib.h>
-#include <xlocale.h>
+#include <string.h>
 
 bool parseHostInt(SourceMgr *sm, SMRange r, ParsedInt *pi) {
   // Initialize by default for error;
@@ -21,7 +18,7 @@ bool parseHostInt(SourceMgr *sm, SMRange r, ParsedInt *pi) {
 
   const char *end = r.end;
   if (end == r.start) {
-    SourceMgr_reportError(sm, r.start, "invalid floating-point constant");
+    SourceMgr_reportError(sm, r.start, "invalid integer constant");
     return false;
   }
 
@@ -77,8 +74,10 @@ bool parseHostInt(SourceMgr *sm, SMRange r, ParsedInt *pi) {
   if (*cur == '0') {
     // Number starts with '0' - could be octal or hexadecimal.
     ++cur;
+
     if (cur != end && ((*cur | 0x20) == 'x')) {
       // Hexadecimal literal (0x or 0X prefix).
+      //
       ++cur; // Skip 'x'
       if (cur == end) {
         SourceMgr_reportErrorWithRange(sm, (SMRange){r.start, cur}, "invalid hex constant");
@@ -113,12 +112,14 @@ bool parseHostInt(SourceMgr *sm, SMRange r, ParsedInt *pi) {
       } while (++cur != end);
     } else {
       // Octal literal (0 prefix without x/X).
+      //
+
       // Each octal digit represents 3 bits, so we shift by 3.
       const hostmax_t three = hostmax_from_unsigned(3);
       // Threshold for overflow: if tmp > HOSTMAX_MAX >> 3, then tmp << 3 would overflow.
       const hostmax_t TH = hostmax_shru(HOSTMAX_MAX, three);
 
-      do {
+      for (; cur < end; ++cur) {
         unsigned d = (unsigned char)*cur;
         if (d < '0' || d > '7') {
           SourceMgr_reportErrorWithRange(
@@ -134,7 +135,7 @@ bool parseHostInt(SourceMgr *sm, SMRange r, ParsedInt *pi) {
           return false;
         }
         tmp = hostmax_add(hostmax_shl(tmp, three), hostmax_from_unsigned(d - '0'));
-      } while (++cur != end);
+      }
     }
   } else if (*cur >= '1' && *cur <= '9') {
     // Decimal literal (starts with 1-9).
@@ -173,60 +174,4 @@ bool parseHostInt(SourceMgr *sm, SMRange r, ParsedInt *pi) {
 
   pi->value = tmp;
   return true;
-}
-
-bool parseHostFloat(SourceMgr *sm, SMRange range, ParsedFloat *pf) {
-  // Initialize to zero with default double type.
-  memset(pf, 0, sizeof(ParsedFloat));
-  pf->kind = PARSED_DOUBLE;
-
-  size_t len = SMRange_size(range);
-  if (len == 0) {
-    SourceMgr_reportError(sm, range.start, "invalid floating-point constant");
-    return false;
-  }
-
-  // Create a null-terminated string for the standard library parsing functions.
-  // Use a small stack buffer for typical literals to avoid heap allocation.
-  // TODO: Replace with custom floating-point parsing for better portability.
-  char storage[32];
-  char *buf = storage;
-  if (len > sizeof(storage) - 1)
-    buf = xmalloc(len + 1);
-  memcpy(buf, range.start, len);
-  buf[len] = 0;
-
-  char *endPtr;
-
-  // Check for type suffixes and parse accordingly.
-  // The | 0x20 trick converts uppercase to lowercase.
-  char lower = *(range.end - 1) | 0x20;
-  if (lower == 'f') {
-    // Float suffix - parse as float.
-    pf->kind = PARSED_FLOAT;
-    buf[--len] = 0; // Remove suffix from string
-    pf->floatValue = host_float_from_float(strtof_l(buf, &endPtr, LC_C_LOCALE));
-  } else if (lower == 'l') {
-    // Long double suffix - parse as long double.
-    pf->kind = PARSED_LDOUBLE;
-    buf[--len] = 0; // Remove suffix from string
-    pf->ldoubleValue = host_ldouble_from_ldouble(strtold_l(buf, &endPtr, LC_C_LOCALE));
-  } else {
-    // No suffix or unrecognized suffix - parse as double.
-    // kind is already PARSED_DOUBLE.
-    pf->doubleValue = host_double_from_double(strtod_l(buf, &endPtr, LC_C_LOCALE));
-  }
-
-  // Validate that the entire string was consumed by the parsing function.
-  bool res = true;
-  if (endPtr != buf + len) {
-    // Parsing stopped before the end - invalid format.
-    res = false;
-    SourceMgr_reportErrorWithRange(
-        sm, (SMRange){range.start, endPtr + 1}, "invalid floating-point constant");
-  }
-
-  if (buf != storage)
-    free(buf);
-  return res;
 }
