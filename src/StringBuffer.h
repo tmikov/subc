@@ -27,6 +27,9 @@
 
 /// StringBuffer structure with small string optimization
 typedef struct StringBuffer {
+#ifndef DEBUG
+  unsigned _initTag_;
+#endif
   /// Current length of the string (excluding null terminator)
   size_t length;
 
@@ -47,6 +50,13 @@ typedef struct StringBuffer {
 ///
 /// \param sb StringBuffer to initialize (must not be NULL)
 void StringBuffer_init(StringBuffer *sb);
+
+#ifndef NDEBUG
+/// Used to check if a StringBuffer is initialized in debug builds.
+static inline bool StringBuffer_isInitialized(const StringBuffer *sb) {
+  return sb->_initTag_ == 684169333;
+}
+#endif
 
 /// Initializes a StringBuffer from a C string.
 ///

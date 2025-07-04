@@ -66,6 +66,9 @@ static void ensureCapacity(StringBuffer *sb, size_t requiredCapacity) {
 void StringBuffer_init(StringBuffer *sb) {
   assert(sb != NULL && "StringBuffer cannot be NULL");
 
+#ifndef NDEBUG
+  sb->_initTag_ = 684169333;
+#endif
   sb->length = 0;
   sb->capacity = SSO_MAX_LENGTH;
   sb->data = sb->ssoBuffer;
@@ -140,6 +143,7 @@ void StringBuffer_initWithCapacity(StringBuffer *sb, size_t initialCapacity) {
 
 void StringBuffer_done(StringBuffer *sb) {
   assert(sb != NULL && "StringBuffer cannot be NULL");
+  assert(StringBuffer_isInitialized(sb));
 
   // Free heap-allocated buffer if used
   if (!isUsingSSO(sb)) {
@@ -156,6 +160,7 @@ void StringBuffer_done(StringBuffer *sb) {
 void StringBuffer_append(StringBuffer *sb, const char *str) {
   assert(sb != NULL && "StringBuffer cannot be NULL");
   assert(str != NULL && "String cannot be NULL");
+  assert(StringBuffer_isInitialized(sb));
 
   size_t strLen = strlen(str);
   if (strLen == 0) {
@@ -170,6 +175,7 @@ void StringBuffer_append(StringBuffer *sb, const char *str) {
 
 void StringBuffer_pushBackSlow(StringBuffer *sb, char ch) {
   assert(sb != NULL && "StringBuffer cannot be NULL");
+  assert(StringBuffer_isInitialized(sb));
 
   ensureCapacity(sb, sb->length + 1);
 
@@ -181,6 +187,7 @@ void StringBuffer_pushBackSlow(StringBuffer *sb, char ch) {
 void StringBuffer_appendSubstring(StringBuffer *sb, const char *str, size_t start, size_t length) {
   assert(sb != NULL && "StringBuffer cannot be NULL");
   assert(str != NULL && "String cannot be NULL");
+  assert(StringBuffer_isInitialized(sb));
 
   size_t sourceLen = strlen(str);
   if (start > sourceLen || length == 0) {
@@ -202,6 +209,7 @@ void StringBuffer_appendSubstring(StringBuffer *sb, const char *str, size_t star
 void StringBuffer_appendStringBuffer(StringBuffer *sb, const StringBuffer *other) {
   assert(sb != NULL && "StringBuffer cannot be NULL");
   assert(other != NULL && "Other StringBuffer cannot be NULL");
+  assert(StringBuffer_isInitialized(sb));
 
   if (other->length == 0) {
     return;
@@ -216,6 +224,7 @@ void StringBuffer_appendStringBuffer(StringBuffer *sb, const StringBuffer *other
 void StringBuffer_prepend(StringBuffer *sb, const char *str) {
   assert(sb != NULL && "StringBuffer cannot be NULL");
   assert(str != NULL && "String cannot be NULL");
+  assert(StringBuffer_isInitialized(sb));
 
   size_t strLen = strlen(str);
   if (strLen == 0) {
@@ -236,6 +245,7 @@ void StringBuffer_insert(StringBuffer *sb, size_t index, const char *str) {
   assert(sb != NULL && "StringBuffer cannot be NULL");
   assert(str != NULL && "String cannot be NULL");
   assert(index <= sb->length && "Index out of bounds");
+  assert(StringBuffer_isInitialized(sb));
 
   size_t strLen = strlen(str);
   if (strLen == 0) {
@@ -258,6 +268,7 @@ void StringBuffer_insert(StringBuffer *sb, size_t index, const char *str) {
 void StringBuffer_remove(StringBuffer *sb, size_t start, size_t length) {
   assert(sb != NULL && "StringBuffer cannot be NULL");
   assert(start <= sb->length && "Start index out of bounds");
+  assert(StringBuffer_isInitialized(sb));
 
   if (length == 0 || start >= sb->length) {
     return;
@@ -278,6 +289,7 @@ void StringBuffer_remove(StringBuffer *sb, size_t start, size_t length) {
 
 void StringBuffer_clear(StringBuffer *sb) {
   assert(sb != NULL && "StringBuffer cannot be NULL");
+  assert(StringBuffer_isInitialized(sb));
 
   sb->length = 0;
   sb->data[0] = '\0';
@@ -285,12 +297,14 @@ void StringBuffer_clear(StringBuffer *sb) {
 
 void StringBuffer_reserve(StringBuffer *sb, size_t newCapacity) {
   assert(sb != NULL && "StringBuffer cannot be NULL");
+  assert(StringBuffer_isInitialized(sb));
 
   ensureCapacity(sb, newCapacity);
 }
 
 void StringBuffer_shrinkToFit(StringBuffer *sb) {
   assert(sb != NULL && "StringBuffer cannot be NULL");
+  assert(StringBuffer_isInitialized(sb));
 
   // If already using SSO or heap capacity is already minimal, nothing to do
   if (isUsingSSO(sb) || sb->capacity == sb->length) {
@@ -317,6 +331,8 @@ void StringBuffer_shrinkToFit(StringBuffer *sb) {
 bool StringBuffer_equals(const StringBuffer *sb1, const StringBuffer *sb2) {
   assert(sb1 != NULL && "First StringBuffer cannot be NULL");
   assert(sb2 != NULL && "Second StringBuffer cannot be NULL");
+  assert(StringBuffer_isInitialized(sb1));
+  assert(StringBuffer_isInitialized(sb2));
 
   if (sb1->length != sb2->length) {
     return false;
@@ -328,12 +344,15 @@ bool StringBuffer_equals(const StringBuffer *sb1, const StringBuffer *sb2) {
 int StringBuffer_compare(const StringBuffer *sb1, const StringBuffer *sb2) {
   assert(sb1 != NULL && "First StringBuffer cannot be NULL");
   assert(sb2 != NULL && "Second StringBuffer cannot be NULL");
+  assert(StringBuffer_isInitialized(sb1));
+  assert(StringBuffer_isInitialized(sb2));
 
   return strcmp(sb1->data, sb2->data);
 }
 
 size_t StringBuffer_indexOf(const StringBuffer *sb, char ch, size_t startIndex) {
   assert(sb != NULL && "StringBuffer cannot be NULL");
+  assert(StringBuffer_isInitialized(sb));
 
   if (startIndex >= sb->length) {
     return SIZE_MAX;
@@ -350,6 +369,7 @@ size_t StringBuffer_indexOf(const StringBuffer *sb, char ch, size_t startIndex) 
 size_t StringBuffer_indexOfString(const StringBuffer *sb, const char *substr, size_t startIndex) {
   assert(sb != NULL && "StringBuffer cannot be NULL");
   assert(substr != NULL && "Substring cannot be NULL");
+  assert(StringBuffer_isInitialized(sb));
 
   if (startIndex >= sb->length) {
     return SIZE_MAX;
@@ -365,6 +385,7 @@ size_t StringBuffer_indexOfString(const StringBuffer *sb, const char *substr, si
 
 size_t StringBuffer_lastIndexOf(const StringBuffer *sb, char ch) {
   assert(sb != NULL && "StringBuffer cannot be NULL");
+  assert(StringBuffer_isInitialized(sb));
 
   const char *found = strrchr(sb->data, ch);
   if (found == NULL) {
@@ -379,6 +400,7 @@ size_t StringBuffer_lastIndexOf(const StringBuffer *sb, char ch) {
 void StringBuffer_vsprintf(StringBuffer *sb, const char *format, va_list args) {
   assert(sb != NULL && "StringBuffer cannot be NULL");
   assert(format != NULL && "Format string cannot be NULL");
+  assert(StringBuffer_isInitialized(sb));
 
   // Clear the buffer first
   StringBuffer_clear(sb);
@@ -390,6 +412,7 @@ void StringBuffer_vsprintf(StringBuffer *sb, const char *format, va_list args) {
 void StringBuffer_appendVsprintf(StringBuffer *sb, const char *format, va_list args) {
   assert(sb != NULL && "StringBuffer cannot be NULL");
   assert(format != NULL && "Format string cannot be NULL");
+  assert(StringBuffer_isInitialized(sb));
 
   // First attempt with a reasonable size buffer on the stack
   char stackBuffer[256];
@@ -432,6 +455,7 @@ void StringBuffer_appendVsprintf(StringBuffer *sb, const char *format, va_list a
 void StringBuffer_sprintf(StringBuffer *sb, const char *format, ...) {
   assert(sb != NULL && "StringBuffer cannot be NULL");
   assert(format != NULL && "Format string cannot be NULL");
+  assert(StringBuffer_isInitialized(sb));
 
   va_list args;
   va_start(args, format);
@@ -442,6 +466,7 @@ void StringBuffer_sprintf(StringBuffer *sb, const char *format, ...) {
 void StringBuffer_appendSprintf(StringBuffer *sb, const char *format, ...) {
   assert(sb != NULL && "StringBuffer cannot be NULL");
   assert(format != NULL && "Format string cannot be NULL");
+  assert(StringBuffer_isInitialized(sb));
 
   va_list args;
   va_start(args, format);
