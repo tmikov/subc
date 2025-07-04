@@ -18,18 +18,6 @@
 /// Initial buffer size for reading non-seekable file descriptors.
 #define INITIAL_BUFFER_SIZE 4096
 
-/// Standard destructor for heap-allocated buffers.
-///
-/// This destructor is used internally by fileReader functions to clean up
-/// malloc'd buffers. It simply calls free() on the context pointer.
-///
-/// \param buffer The BufferZ being destroyed (unused)
-/// \param context Pointer to the malloc'd buffer to free
-static void FileReader_standardDestructor(const BufferZ *buffer, void *context) {
-  (void)buffer; // Unused parameter
-  free(context);
-}
-
 /// Memory-mapped file destructor context.
 ///
 /// This structure holds the information needed to properly unmap a memory-mapped
@@ -151,7 +139,7 @@ static bool FileReader_readSeekableFd(int fd, size_t fileSize, BufferZ *bufferZ)
   buffer[totalRead] = '\0';
 
   // Initialize BufferZ taking ownership of the buffer
-  BufferZ_init(bufferZ, buffer, buffer + totalRead, FileReader_standardDestructor, buffer);
+  BufferZ_init(bufferZ, buffer, buffer + totalRead, BufferZ_standardMallocDestructor, NULL);
 
   // Success - BufferZ now owns the buffer
   return true;
@@ -213,7 +201,7 @@ bool FileReader_readFd(int fd, BufferZ *buffer) {
 
   // Initialize BufferZ taking ownership of the buffer
   // Note: end should point to the null terminator, which is at gb.used - 1
-  BufferZ_init(buffer, gb.data, gb.data + gb.used - 1, FileReader_standardDestructor, gb.data);
+  BufferZ_init(buffer, gb.data, gb.data + gb.used - 1, BufferZ_standardMallocDestructor, NULL);
 
   // Success - BufferZ now owns the buffer
   return true;

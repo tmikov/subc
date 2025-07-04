@@ -38,6 +38,10 @@ typedef unsigned int BufferID;
 /// \param context User-provided context data passed to the destructor
 typedef void (*BufferZDestructor)(const BufferZ *buffer, void *context);
 
+/// Standard destructor for heap-allocated buffers. Calls free() on the contents
+/// of the buffer.
+void BufferZ_standardMallocDestructor(const BufferZ *buffer, void *context);
+
 /// Structure representing a zero-terminated immutable buffer.
 ///
 /// This structure holds all the necessary data for managing a

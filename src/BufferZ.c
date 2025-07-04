@@ -9,6 +9,10 @@
 #include <stdlib.h>
 #include <string.h>
 
+void BufferZ_standardMallocDestructor(const BufferZ *buffer, void *context) {
+  free((void *)buffer->start);
+}
+
 /// Initialize a BufferZ taking ownership of the provided buffer.
 void BufferZ_init(
     BufferZ *buffer,
