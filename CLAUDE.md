@@ -20,7 +20,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 # Build everything including tests
 cmake --build cmake-build-debug
 
-# Run all tests (15 test suites)
+# Run all tests (21 test suites)
 ctest --verbose
 
 # Run specific test
@@ -113,7 +113,18 @@ c99/
 │   ├── VarSizeVector.h/.c  # Dynamic array for variable-width elements
 │   ├── VoidVector.h/.c     # Dynamic array for void* elements
 │   ├── Algo.h/.c           # Binary search algorithms with context support
-│   └── xmalloc.h/.c        # Fail-fast memory allocation wrappers
+│   ├── xmalloc.h/.c        # Fail-fast memory allocation wrappers
+│   ├── Terminal.h/.c       # Terminal utilities for dimensions and colors
+│   ├── StringTable.h/.c    # String interning table
+│   ├── StringRefVoidTable.h/.c # Hash table with StringRef keys
+│   ├── PPLex.h/.c          # Preprocessor lexer
+│   ├── ParseString.h/.c    # String/character literal parser
+│   ├── ParseHostFloat.h/.c # Floating-point literal parser
+│   ├── ParseHostInt.h/.c   # Integer literal parser
+│   ├── TestSourceMgr.h/.c  # Testing utilities for SourceMgr
+│   ├── HashTable.templ.h/.c # Template for generating hash tables
+│   ├── CompilerSupport.h   # Compiler-specific macros
+│   └── HostTypes.h         # Host-specific type definitions
 ├── tests/                  # Unit test infrastructure
 │   ├── CMakeLists.txt      # Test build configuration
 │   ├── test_common.h       # Test macros and utilities
@@ -137,7 +148,7 @@ c99/
 ### Build Architecture
 - **Static Library**: `c99core` contains all foundational modules
 - **Executables**: `c99` (main compiler) and `templ.py` (template processor script)
-- **Testing**: CMake/CTest with 15 comprehensive test suites (100% pass rate)
+- **Testing**: CMake/CTest with 21 comprehensive test suites (100% pass rate)
 
 ### Memory Management Strategy
 The project uses a fail-fast approach through xmalloc wrappers:
@@ -307,6 +318,112 @@ The project uses a fail-fast approach through xmalloc wrappers:
   - `SourceMgr_getErrorCount()`, `SourceMgr_hasErrors()` - Check compilation status
 - **Use Cases**: Centralized error reporting, warning management, IDE integration
 
+### Terminal - Terminal Utilities
+- **Purpose**: Terminal utilities for querying dimensions and controlling text attributes
+- **Key Features**:
+  - Query terminal dimensions with sensible defaults
+  - Control text colors (normal, red, green)
+  - Control text attributes (bold)
+  - Automatic TTY detection for safe output redirection
+  - No initialization or cleanup required
+- **API Functions**:
+  - `Terminal_getSize()` - Get terminal dimensions
+  - `Terminal_setNormal/Red/Green()` - Set text colors
+  - `Terminal_setBold()` - Enable bold text
+
+### StringTable - String Interning Table
+- **Purpose**: String interning table that returns unique string instances
+- **Key Features**:
+  - String deduplication: identical strings share the same memory
+  - O(1) lookup after initial interning
+  - Uses external BumpAlloc for efficient memory allocation
+  - Non-owning: does not manage the BumpAlloc lifetime
+- **API Functions**:
+  - `StringTable_init/initWithCapacity()` - Initialize table
+  - `StringTable_getString()` - Get or create interned string
+  - `StringTable_done()` - Finalize table
+- **Design**: Returns UniqString pointers containing both StringRef and actual string data
+
+### StringRefVoidTable - Hash Table with StringRef Keys
+- **Purpose**: Hash table with StringRef keys and void* values using open addressing
+- **Key Features**:
+  - Generated from HashTable template
+  - Quadratic probing for collision resolution
+  - Support for tombstone entries
+  - Iterator support for enumeration
+- **API Functions**:
+  - `StringRefVoidTable_init/initWithCapacity()` - Initialize
+  - `StringRefVoidTable_insertKey/set()` - Insert/update entries
+  - `StringRefVoidTable_find/remove()` - Find/remove entries
+  - Iterator functions for traversal
+- **Note**: This is a generated file from HashTable.templ.h
+
+### PPLex - Preprocessor Lexer
+- **Purpose**: C99 preprocessor lexer that tokenizes source code
+- **Key Features**:
+  - Handles line continuation, comments, identifiers, numbers
+  - Character/string constants and all C99 punctuators including digraphs
+  - Support for preprocessor-specific tokens (whitespace, EOL)
+  - Special handling for #include header names
+  - Error recovery with skipPastEOL
+- **API Functions**:
+  - `PPLex_init()` - Initialize with allocator and source buffer
+  - `PPLex_next()` - Advance to next token
+  - `PPLex_scanIncludeName()` - Parse include file names
+  - `PPLex_skipPastEOL()` - Error recovery
+- **Design**: Maintains buffer stack for handling includes and line continuations
+
+### ParseString - C String/Character Literal Parser
+- **Purpose**: Parse C string and character literals, converting escape sequences
+- **Key Features**:
+  - Handles all C99 escape sequences
+  - Simple escapes: \' \" \? \\ \a \b \f \n \r \t \v
+  - Octal: \nnn (up to 3 digits)
+  - Hexadecimal: \xhh (unlimited hex digits, truncated to byte)
+  - Universal character names: \uhhhh and \Uhhhhhhhh (converted to UTF-8)
+- **API Functions**:
+  - `parseCString()` - Parse string/char literal contents
+- **Integration**: Works with SourceMgr for error reporting
+
+### ParseHostFloat - Floating-Point Literal Parser
+- **Purpose**: Parse C99 floating-point literals from source text
+- **Key Features**:
+  - Decimal floating-point with optional decimal point
+  - Optional exponent notation (e/E)
+  - Type suffixes (f/F for float, l/L for long double)
+  - Uses C locale for consistent parsing
+  - Integrated error reporting through SourceMgr
+- **API Functions**:
+  - `parseHostFloat()` - Parse floating-point literal
+- **Design**: Returns ParsedFloat with appropriate type based on suffix
+
+### ParseHostInt - Integer Literal Parser
+- **Purpose**: Parse C99 integer literals from source text
+- **Key Features**:
+  - Decimal, hexadecimal (0x/0X), and octal (0 prefix) formats
+  - Integer suffixes (u/U, l/L, ll/LL and combinations)
+  - Overflow checking using hostmax_t type
+  - Integrated error reporting through SourceMgr
+- **API Functions**:
+  - `parseHostInt()` - Parse integer literal
+- **Design**: Returns ParsedInt with value and suffix information
+
+### TestSourceMgr - Testing Utilities for SourceMgr
+- **Purpose**: Specialized SourceMgr configuration for unit testing
+- **Key Features**:
+  - Captures all diagnostics in structured format
+  - Convenient verification methods for errors/warnings
+  - Location-based diagnostic checking
+  - Support for test source buffer management
+  - Diagnostic count and content verification
+- **API Functions**:
+  - `TestSourceMgr_init/done()` - Initialize/cleanup
+  - `TestSourceMgr_setSource()` - Set test source code
+  - `TestSourceMgr_hasErrors/Warnings()` - Check diagnostics
+  - `TestSourceMgr_hasErrorAt/WarningAt()` - Location-based checks
+  - `TestSourceMgr_hasDiagnosticContaining()` - Content checks
+- **Use Case**: Unit testing compiler components that emit diagnostics
+
 ### Template System
 The `templ` tool enables generic programming in C:
 - Template files: `.templ.h/.templ.c` with preprocessor-controlled sections
@@ -318,7 +435,7 @@ The `templ` tool enables generic programming in C:
 
 ### Test Structure
 - **Framework**: CMake/CTest integration with custom macros
-- **Test Count**: 15 test suites (BufferZ, BumpAlloc, GrowableBuffer, FileReader, SourceBuffer, SourceMgr, xmalloc, UintptrTable, StringBuffer, StringRef, VoidVector, VarSizeVector, TypedPtrVector, Algo, template validation)
+- **Test Count**: 21 test suites (BufferZ, BumpAlloc, GrowableBuffer, FileReader, SourceBuffer, SourceMgr, xmalloc, UintptrTable, StringBuffer, StringRef, VoidVector, VarSizeVector, TypedPtrVector, Algo, Terminal, StringTable, StringRefVoidTable, ParseString, ParseHostFloat, ParseHostInt, template validation)
 - **Test Macros**: Defined in `tests/test_common.h`
   - `TEST_ASSERT(condition, message)`
   - `TEST_FAIL(message)`, `TEST_PASS()`
@@ -347,6 +464,12 @@ ctest -R varsizevector
 ctest -R typed_ptr_vector
 ctest -R algo
 ctest -R template_validation
+ctest -R terminal
+ctest -R string_table
+ctest -R stringref_void_table
+ctest -R parsestring
+ctest -R parsehostfloat
+ctest -R parsehostint
 ```
 
 ## Development Patterns Established
@@ -406,13 +529,18 @@ ctest -R template_validation
 - VoidVector and UintptrTable data structures
 - TypedPtrVector for type-safe vector operations
 - xmalloc for simplified memory management
+- Terminal utilities for output formatting
+- StringTable for string interning
+- StringRefVoidTable hash table implementation
+- PPLex preprocessor lexer (major compiler component)
+- Parsing utilities for strings, integers, and floats
+- TestSourceMgr for testing diagnostics
 - Template system (templ tool)
 - Comprehensive coding standards
-- Complete unit testing infrastructure (15 test suites)
+- Complete unit testing infrastructure (21 test suites)
 - Code formatting automation
 
 ### 🚧 Missing Compiler Components
-- Lexical analyzer (tokenizer)
 - Parser (syntax analysis)
 - Abstract Syntax Tree (AST) representation
 - Semantic analysis
@@ -430,11 +558,11 @@ ctest -R template_validation
 
 ## Current State
 
-The project builds successfully with CMake and all 15 test suites pass (100% success rate). The main executable currently reads and processes source files using FileReader. Documentation is comprehensive and up-to-date. Memory management is simplified and consistent. File reading is optimized for performance. Source location tracking is now available through SourceBuffer with full support for #line directives. Centralized diagnostic reporting with customizable presentation is provided by SourceMgr.
+The project builds successfully with CMake and all 21 test suites pass (100% success rate). The main executable currently reads and processes source files using FileReader. Documentation is comprehensive and up-to-date. Memory management is simplified and consistent. File reading is optimized for performance. Source location tracking is now available through SourceBuffer with full support for #line directives. Centralized diagnostic reporting with customizable presentation is provided by SourceMgr.
 
 The foundation is robust and ready for compiler-specific components. The memory management, I/O, and testing infrastructure provide a solid base for implementing lexical analysis and parsing components. The codebase exemplifies clean, maintainable C development practices suitable for a self-compiling compiler.
 
-The foundational infrastructure is complete and ready for implementing the actual compiler components using the existing abstractions.
+The foundational infrastructure is complete and ready for implementing the actual compiler components using the existing abstractions. The PPLex preprocessor lexer represents significant progress toward a complete C99 compiler, providing the tokenization foundation needed for parsing.
 
 ## Template Validation System
 
