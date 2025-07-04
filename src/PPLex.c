@@ -66,10 +66,12 @@ static void concatNewLines(PPLex *plex) {
   size_t size = line.length - 1;
   // Save the first line without the trailing backslash.
   StringRefVector_pushBack(&origLines, StringRef_dropBack(line, 1));
+  ++plex->buf.physLineNo;
 
   // Continue concatenating while we have backslashes.
-  while (++plex->buf.physLineNo < plex->buf.lastPhysLineNo) {
+  while (plex->buf.physLineNo < plex->buf.lastPhysLineNo) {
     line = SourceBuffer_getPhysicalLineContents(plex->buf.sb, plex->buf.physLineNo);
+    ++plex->buf.physLineNo;
 
     // If the next line does not end with a backslash, we stop concatenating.
     if (line.length == 0 || line.data[line.length - 1] != '\\') {
@@ -90,7 +92,7 @@ static void concatNewLines(PPLex *plex) {
     plex->buf.curChar = plex->buf.sb->buffer.end;
   }
 
-  char *newSource = BumpAlloc_alloc(plex->alloc, size + 1); // +1 for null terminator
+  char *newSource = BumpAlloc_alloc(plex->alloc, size + 2); // \n\0
 
   VoidVector lines;
   VoidVector_initWithCapacity(&lines, origLines.size);
@@ -102,15 +104,16 @@ static void concatNewLines(PPLex *plex) {
     memcpy(dest, origLines.data[i].data, origLines.data[i].length);
     dest += origLines.data[i].length;
   }
+  *dest++ = '\n';
   *dest = '\0'; // Null-terminate the new source
 
   BufferZ bufZ;
-  BufferZ_init(&bufZ, newSource, newSource + size, NULL, NULL);
+  BufferZ_init(&bufZ, newSource, dest, NULL, NULL);
 
   SourceBuffer *newSB = xmalloc(sizeof(SourceBuffer));
   SourceBuffer_init(newSB, &bufZ, &lines, startPhysLineNo);
 
-  BufferID newBufID = SourceMgr_addBuffer(plex->sm, newSB, "");
+  BufferID newBufID = SourceMgr_addBuffer(plex->sm, newSB, plex->buf.sb->buffer.name);
 
   pushAndStartNewBuffer(plex, SourceMgr_getBuffer(plex->sm, newBufID));
 
@@ -158,7 +161,7 @@ void PPLex_done(PPLex *plex) {
 /// \param quote The quote character to match (' or ").
 /// \return Pointer to the character after the closing quote.
 static const char *scanCharOrStrConstant(PPLex *plex, const char *curChar, char quote) {
-  assert(*curChar == '\'' || (*curChar == 'L' && curChar[1] == '\''));
+  assert(*curChar == quote || (*curChar == 'L' && curChar[1] == quote));
 
   if (*curChar == 'L')
     ++curChar; // Skip 'L'
@@ -168,7 +171,7 @@ static const char *scanCharOrStrConstant(PPLex *plex, const char *curChar, char 
 
   // Check for empty character constant
   if (quote == '\'' && *curChar == '\'') {
-    plex->tok.error = true;
+    plex->tok.flags |= TOKEN_FLAG_ERROR;
     SourceMgr_reportError(plex->sm, (SMLoc)curChar, "empty character constant");
     return curChar + 1;
   }
@@ -181,12 +184,12 @@ static const char *scanCharOrStrConstant(PPLex *plex, const char *curChar, char 
     }
 
     if (*curChar == '\\') {
-      plex->tok.hasEscapes = true;
+      plex->tok.flags |= TOKEN_FLAG_HAS_ESCAPE;
       // Escape sequence
       ++curChar;
       if (IS_AT_EOF(curChar) || *curChar == '\n') {
-        if (!plex->tok.error) {
-          plex->tok.error = true;
+        if (!(plex->tok.flags & TOKEN_FLAG_ERROR)) {
+          plex->tok.flags |= TOKEN_FLAG_ERROR;
           SourceMgr_reportError(
               plex->sm,
               (SMLoc)(curChar - 1),
@@ -217,8 +220,8 @@ static const char *scanCharOrStrConstant(PPLex *plex, const char *curChar, char 
       case 'x':
         ++curChar; // Skip 'x'
         if (!isxdigit(*curChar)) {
-          if (!plex->tok.error) {
-            plex->tok.error = true;
+          if (!(plex->tok.flags & TOKEN_FLAG_ERROR)) {
+            plex->tok.flags |= TOKEN_FLAG_ERROR;
             SourceMgr_reportError(
                 plex->sm, (SMLoc)(curChar - 1), "\\x used with no following hex digits");
           }
@@ -234,8 +237,8 @@ static const char *scanCharOrStrConstant(PPLex *plex, const char *curChar, char 
         for (int i = 0; i < 4; ++i, ++curChar) {
           if (isxdigit(*curChar))
             continue;
-          if (!plex->tok.error) {
-            plex->tok.error = true;
+          if (!(plex->tok.flags & TOKEN_FLAG_ERROR)) {
+            plex->tok.flags |= TOKEN_FLAG_ERROR;
             SourceMgr_reportError(plex->sm, (SMLoc)curChar, "incomplete universal character");
           }
           break;
@@ -248,8 +251,8 @@ static const char *scanCharOrStrConstant(PPLex *plex, const char *curChar, char 
         for (int i = 0; i < 8; ++i, ++curChar) {
           if (isxdigit(*curChar))
             continue;
-          if (!plex->tok.error) {
-            plex->tok.error = true;
+          if (!(plex->tok.flags & TOKEN_FLAG_ERROR)) {
+            plex->tok.flags |= TOKEN_FLAG_ERROR;
             SourceMgr_reportError(plex->sm, (SMLoc)curChar, "incomplete universal character");
           }
           break;
@@ -258,8 +261,8 @@ static const char *scanCharOrStrConstant(PPLex *plex, const char *curChar, char 
 
       default:
         // Unknown escape sequence
-        if (!plex->tok.error) {
-          plex->tok.error = true;
+        if (!(plex->tok.flags & TOKEN_FLAG_ERROR)) {
+          plex->tok.flags |= TOKEN_FLAG_ERROR;
           SourceMgr_reportError(plex->sm, (SMLoc)curChar, "unknown escape sequence");
         }
         ++curChar;
@@ -272,7 +275,7 @@ static const char *scanCharOrStrConstant(PPLex *plex, const char *curChar, char 
   }
 
   // If we get here, we hit end of line or file without closing quote
-  plex->tok.error = true;
+  plex->tok.flags |= TOKEN_FLAG_ERROR;
   SourceMgr_reportError(
       plex->sm,
       (SMLoc)curChar,
@@ -280,11 +283,30 @@ static const char *scanCharOrStrConstant(PPLex *plex, const char *curChar, char 
   return curChar;
 }
 
+void PPLex_skipPastEOL(PPLex *plex) {
+  plex->tok.flags = 0;
+  const char *curChar = plex->buf.curChar;
+  for (;; ++curChar) {
+    if (*curChar == '\n') {
+      plex->tok.kind = TOK_EOL;
+      plex->tok.range.start = curChar;
+      ++curChar;
+      break;
+    }
+    if (IS_AT_EOF(curChar)) {
+      plex->tok.kind = TOK_EOF;
+      plex->tok.range.start = curChar;
+      break;
+    }
+  }
+  plex->tok.range.end = curChar;
+  plex->buf.curChar = curChar;
+}
+
 void PPLex_next(PPLex *plex) {
   assert(plex != NULL && "plex cannot be NULL");
 
-  plex->tok.error = false;
-  plex->tok.hasEscapes = false;
+  plex->tok.flags = 0;
 
   const char *curChar = plex->buf.curChar;
   // Keep track of whether we encountered an unexpected character.
@@ -477,16 +499,25 @@ loop:
     plex->tok.range.start = curChar;
   scan_pp_number:
     for (;;) {
-      if (isdigit(*curChar) || *curChar == '.') {
+      if (isdigit(*curChar)) {
+        ++curChar;
+        continue;
+      }
+      if (*curChar == '.') {
+        plex->tok.flags |= TOKEN_FLAG_FLOATING;
         ++curChar;
         continue;
       }
       // Convert to lowercase for case-insensitive check
       int lower = *curChar | 0x20;
-      if ((lower == 'e' || lower == 'p') && (curChar[1] == '+' || curChar[1] == '-')) {
-        // Scientific notation: e+ or e-
-        curChar += 2;
-        continue;
+      if (lower == 'e' || lower == 'p') {
+        plex->tok.flags |= TOKEN_FLAG_FLOATING;
+        ++curChar;
+        if (curChar[1] == '+' || curChar[1] == '-') {
+          // Scientific notation: e+ or e-
+          ++curChar;
+          continue;
+        }
       }
       // identifier_nondigit?
       if ((lower >= 'a' && lower <= 'z') || lower == '_') {
@@ -820,8 +851,7 @@ loop:
 bool PPLex_scanIncludeName(PPLex *plex) {
   assert(plex != NULL && "plex cannot be NULL");
 
-  plex->tok.error = false;
-  plex->tok.hasEscapes = false;
+  plex->tok.flags = 0;
 
   const char *curChar = plex->buf.curChar;
   plex->tok.range.start = curChar;
@@ -836,7 +866,7 @@ bool PPLex_scanIncludeName(PPLex *plex) {
     plex->tok.kind = TOK_Q_HEADER_NAME;
   } else {
     // Not a valid header name
-    plex->tok.error = true;
+    plex->tok.flags |= TOKEN_FLAG_ERROR;
     SourceMgr_reportError(plex->sm, (SMLoc)curChar, "expected < or \" after #include");
     plex->tok.range.end = curChar;
     plex->buf.curChar = curChar;
@@ -854,7 +884,7 @@ bool PPLex_scanIncludeName(PPLex *plex) {
   }
 
   if (*curChar != endChar) {
-    plex->tok.error = true;
+    plex->tok.flags |= TOKEN_FLAG_ERROR;
     SourceMgr_reportError(plex->sm, (SMLoc)curChar, "missing terminating %c character", endChar);
     plex->tok.range.end = curChar;
     plex->buf.curChar = curChar;

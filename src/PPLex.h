@@ -82,16 +82,23 @@ typedef enum TokenKind {
   TOK_POUNDPOUND,
 } TokenKind;
 
+enum TokenFlag {
+  /// Set if an error was encountered while lexing this token.
+  TOKEN_FLAG_ERROR = 1,
+  /// Set if the token contains escape sequences (in strings/chars).
+  TOKEN_FLAG_HAS_ESCAPE = 2,
+  /// Set if '.', 'e', 'E', 'p', 'P' was encountered in a number constant.
+  TOKEN_FLAG_FLOATING = 4,
+};
+
 /// Represents a preprocessor token with its location and attributes.
 typedef struct Token {
   /// The kind of token (identifier, number, punctuator, etc.).
   TokenKind kind;
+  /// A combination of TokenFlag bits.
+  uint8_t flags;
   /// Source location range spanning from start to end of the token.
   SMRange range;
-  /// True if an error was encountered while lexing this token.
-  bool error;
-  /// True if the token contains escape sequences (in strings/chars).
-  bool hasEscapes;
 } Token;
 
 /// Represents the current lexing position within a source buffer.
@@ -145,6 +152,10 @@ void PPLex_done(PPLex *plex);
 ///
 /// \param plex The lexer to advance (must not be NULL).
 void PPLex_next(PPLex *plex);
+
+/// Move the scanning pointer past the next EOL or to EOF, if that is found first.
+/// Used when errors are encountered by the preprocessor.
+void PPLex_skipPastEOL(PPLex *plex);
 
 /// Scan an include file name after #include directive.
 ///
