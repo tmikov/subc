@@ -15,12 +15,16 @@
 typedef struct {
   /// Array of raw bytes containing elements
   void *data;
+  /// Pointer to inline storage (NULL if no inline storage)
+  void *inlineStorage;
   /// Width of each element in bytes
   size_t elementWidth;
   /// Number of elements currently stored
   size_t size;
   /// Current capacity (total allocated space in elements)
   size_t capacity;
+  /// Capacity of inline storage in elements (0 if no inline storage)
+  size_t inlineCapacity;
 } VarSizeVector;
 
 /// Initialize a vector with default initial capacity
@@ -36,6 +40,19 @@ void VarSizeVector_initWithCapacity(
     VarSizeVector *vector,
     size_t elementWidth,
     size_t initialCapacity);
+
+/// Initialize a vector with inline storage. Both inlineStorage and inlineCapacity must either
+/// be provided or both be NULL.
+/// \param vector Pointer to vector to initialize (must not be NULL)
+/// \param elementWidth Width of each element in bytes (must be > 0)
+/// \param inlineStorage Pointer to inline storage buffer
+/// \param inlineCapacity Number of elements that fit in inline storage.
+void VarSizeVector_initWithInlineStorage(
+    VarSizeVector *vector,
+    size_t elementWidth,
+    size_t initialCapacity,
+    void *inlineStorage,
+    size_t inlineCapacity);
 
 /// Finalize a vector and free its allocated memory
 /// \param vector Vector to finalize (can be NULL)
@@ -134,5 +151,26 @@ bool VarSizeVector_erase(VarSizeVector *vector, size_t index, void *element_out)
 /// \param last Last index to remove (exclusive)
 /// \return true if successful, false on error
 bool VarSizeVector_eraseRange(VarSizeVector *vector, size_t first, size_t last);
+
+/// Shrink vector capacity to fit its current size
+/// If the vector has inline storage and size <= inlineCapacity, moves data back to inline storage
+/// \param vector Vector to shrink (must not be NULL)
+void VarSizeVector_shrinkToFit(VarSizeVector *vector);
+
+/// Move-initialize dst from src, leaving src in valid empty state
+/// \param dest Destination vector to initialize (must be already initialized).
+///   its elementWidth must match src's elementWidth.
+/// \param src Source vector to move from
+void VarSizeVector_move(VarSizeVector *dest, VarSizeVector *src);
+
+/// Check if vector is currently using inline storage
+/// \param vector Vector to check (must not be NULL)
+/// \return true if using inline storage, false if using heap storage
+static inline bool VarSizeVector_isInlineStorage(const VarSizeVector *vector) {
+  assert(vector != NULL && "vector cannot be NULL");
+  // Note that this returns true for NULL inline storage, which is technically correct.
+  // An empty array is in inline storage by definition.
+  return vector->data == vector->inlineStorage;
+}
 
 #endif // VAR_SIZE_VECTOR_H

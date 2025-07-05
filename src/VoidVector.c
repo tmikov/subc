@@ -1,5 +1,5 @@
 /// Generated from vector.templ.c.
-/// hash: 624e4069a8c3dfb5f17ce906153908b9
+/// hash: 73b60fc3a10075bf664abc2a6e09e989
 /// -DELEMENT_TYPE_DECL=
 /// -DVectorTempl=VoidVector
 /// -DELEMENT_TYPE=void *
@@ -14,24 +14,19 @@
 #include <stdlib.h>
 #include <string.h>
 
-/// Initial capacity for new vectors
-#define INITIAL_CAPACITY 8
-
 /// Ensure vector has capacity for at least minCapacity elements
 /// \param vector Vector to resize
 /// \param minCapacity Minimum required capacity
 static void ensureCapacity(VoidVector *vector, size_t minCapacity) {
   assert(vector != NULL && "vector cannot be NULL");
 
-  if (vector->capacity >= minCapacity) {
+  if (vector->capacity >= minCapacity)
     return;
-  }
 
   // Calculate new capacity - double current capacity or use minCapacity, whichever is larger
   size_t newCapacity = vector->capacity * 2;
-  if (newCapacity < minCapacity) {
+  if (newCapacity < minCapacity)
     newCapacity = minCapacity;
-  }
 
   // Reallocate data array
   vector->data = xrealloc(vector->data, newCapacity * sizeof(void *));
@@ -39,15 +34,15 @@ static void ensureCapacity(VoidVector *vector, size_t minCapacity) {
 }
 
 void VoidVector_init(VoidVector *vector) {
-  VoidVector_initWithCapacity(vector, INITIAL_CAPACITY);
+  VoidVector_initWithCapacity(vector, 8);
 }
 
 void VoidVector_initWithCapacity(VoidVector *vector, size_t initialCapacity) {
   assert(vector != NULL && "vector cannot be NULL");
 
   vector->size = 0;
-  vector->capacity = initialCapacity > 0 ? initialCapacity : INITIAL_CAPACITY;
-  vector->data = xmalloc(vector->capacity * sizeof(void *));
+  vector->capacity = initialCapacity;
+  vector->data = initialCapacity ? xmalloc(vector->capacity * sizeof(void *)) : NULL;
 }
 
 void VoidVector_moveInit(VoidVector *dest, VoidVector *src) {
@@ -56,12 +51,10 @@ void VoidVector_moveInit(VoidVector *dest, VoidVector *src) {
 }
 
 void VoidVector_done(VoidVector *vector) {
-  if (vector != NULL && vector->data != NULL) {
-    free(vector->data);
-    vector->data = NULL;
-    vector->capacity = 0;
-    vector->size = 0;
-  }
+  free(vector->data);
+  vector->data = NULL;
+  vector->capacity = 0;
+  vector->size = 0;
 }
 
 void VoidVector_pushBackSlow(VoidVector *vector, void *value) {

@@ -1,5 +1,5 @@
 /// Generated from vector.templ.c.
-/// hash: 0729fe9fe082cdf9c493c4c6ec0a6c6e
+/// hash: da8c84229d048932b10adaa432806016
 /// -DELEMENT_TYPE_DECL=#include "StringRef.h"
 /// -DVectorTempl=StringRefVector
 /// -DELEMENT_TYPE=StringRef
@@ -15,24 +15,19 @@
 #include <stdlib.h>
 #include <string.h>
 
-/// Initial capacity for new vectors
-#define INITIAL_CAPACITY 8
-
 /// Ensure vector has capacity for at least minCapacity elements
 /// \param vector Vector to resize
 /// \param minCapacity Minimum required capacity
 static void ensureCapacity(StringRefVector *vector, size_t minCapacity) {
   assert(vector != NULL && "vector cannot be NULL");
 
-  if (vector->capacity >= minCapacity) {
+  if (vector->capacity >= minCapacity)
     return;
-  }
 
   // Calculate new capacity - double current capacity or use minCapacity, whichever is larger
   size_t newCapacity = vector->capacity * 2;
-  if (newCapacity < minCapacity) {
+  if (newCapacity < minCapacity)
     newCapacity = minCapacity;
-  }
 
   // Reallocate data array
   vector->data = xrealloc(vector->data, newCapacity * sizeof(StringRef));
@@ -40,15 +35,15 @@ static void ensureCapacity(StringRefVector *vector, size_t minCapacity) {
 }
 
 void StringRefVector_init(StringRefVector *vector) {
-  StringRefVector_initWithCapacity(vector, INITIAL_CAPACITY);
+  StringRefVector_initWithCapacity(vector, 8);
 }
 
 void StringRefVector_initWithCapacity(StringRefVector *vector, size_t initialCapacity) {
   assert(vector != NULL && "vector cannot be NULL");
 
   vector->size = 0;
-  vector->capacity = initialCapacity > 0 ? initialCapacity : INITIAL_CAPACITY;
-  vector->data = xmalloc(vector->capacity * sizeof(StringRef));
+  vector->capacity = initialCapacity;
+  vector->data = initialCapacity ? xmalloc(vector->capacity * sizeof(StringRef)) : NULL;
 }
 
 void StringRefVector_moveInit(StringRefVector *dest, StringRefVector *src) {
@@ -57,12 +52,10 @@ void StringRefVector_moveInit(StringRefVector *dest, StringRefVector *src) {
 }
 
 void StringRefVector_done(StringRefVector *vector) {
-  if (vector != NULL && vector->data != NULL) {
-    free(vector->data);
-    vector->data = NULL;
-    vector->capacity = 0;
-    vector->size = 0;
-  }
+  free(vector->data);
+  vector->data = NULL;
+  vector->capacity = 0;
+  vector->size = 0;
 }
 
 void StringRefVector_pushBackSlow(StringRefVector *vector, StringRef value) {
