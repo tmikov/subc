@@ -31,6 +31,9 @@ void SourceBuffer_populatePhysicalLines(SourceBuffer *sb) {
       VoidVector_pushBack(&sb->physicalLines, (void *)p);
   }
 
+  // We have tons of buffers. Don't waste memory on unused capacity.
+  VoidVector_shrinkToFit(&sb->physicalLines);
+
   sb->physicalLinesPopulated = true;
 }
 
