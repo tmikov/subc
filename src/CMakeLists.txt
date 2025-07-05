@@ -21,17 +21,17 @@ add_library(c99core STATIC
     VoidVector.c
     xmalloc.c
 
+    vector.templ.c vector.templ.h
+    small_vector.templ.c small_vector.templ.h
+    HashTable.templ.c HashTable.templ.h
+    StringRefVoidTable.c StringRefVoidTable.h
+
     PPLex.c PPLex.h
     ParseHostInt.c ParseHostInt.h
     ParseHostFloat.c ParseHostFloat.h
     ParseString.c ParseString.h
     PP.c PP.h
-)
 
-add_library(templDummy STATIC
-        vector.templ.c vector.templ.h
-        HashTable.templ.c HashTable.templ.h
-        StringRefVoidTable.c StringRefVoidTable.h
 )
 
 # Main executable links against the library

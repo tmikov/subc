@@ -105,6 +105,11 @@ add_executable(test_parsehostint test_parsehostint.c)
 target_link_libraries(test_parsehostint c99core)
 add_test(NAME parsehostint COMMAND test_parsehostint)
 
+# SmallVector test executable
+add_executable(test_small_vector test_small_vector.c)
+target_link_libraries(test_small_vector c99core)
+add_test(NAME small_vector COMMAND test_small_vector)
+
 # Add template validation as a test
 add_test(NAME template_validation
     COMMAND ${CMAKE_COMMAND} --build ${CMAKE_BINARY_DIR} --target validate-templates
