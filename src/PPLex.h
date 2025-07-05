@@ -108,6 +108,9 @@ typedef struct PPLexBuffer {
 
   /// Current logical filename, if set.
   const char *logicalFilename;
+
+  // TODO: consider combining these two below into a single "offset" field.
+
   /// Logical line number from the start of last logical mapping. 0 if not set.
   size_t mappingLogicalLineNo;
   /// Physical line number from the start of last logical mapping.

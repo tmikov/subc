@@ -141,9 +141,9 @@ bool parseHostInt(SourceMgr *sm, SMRange r, ParsedInt *pi) {
     // Decimal literal (starts with 1-9).
     const hostmax_t ten = hostmax_from_unsigned(10);
     // For overflow checking: threshold is HOSTMAX_MAX / 10.
-    const hostmax_t TH = hostmax_divu(HOSTMAX_MAX, ten);
+    const hostmax_t TH = hostmax_divu(HOSTMAX_MAX, ten, NULL);
     // Remainder when dividing HOSTMAX_MAX by 10 (for precise overflow check).
-    const unsigned RM = hostmax_to_unsigned(hostmax_modu(HOSTMAX_MAX, ten));
+    const unsigned RM = hostmax_to_unsigned(hostmax_modu(HOSTMAX_MAX, ten, NULL));
     // Start with the first digit.
     tmp = hostmax_from_unsigned(*cur - '0');
     ++cur;

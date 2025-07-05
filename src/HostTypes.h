@@ -1,8 +1,11 @@
 #ifndef HOSTTYPES_H
 #define HOSTTYPES_H
 
+#include "CompilerSupport.h"
+
 /// \file HostTypes.h
-/// Provides arithmetic operations with specific integer sizes regardless of host architecture.
+/// Provides arithmetic operations with specific integer sizes regardless of host architecture
+/// and without any undefined behavior.
 ///
 /// This module defines wrapped integer types and operations that ensure consistent
 /// behavior across different architectures by explicitly controlling integer sizes.
@@ -34,10 +37,7 @@ typedef struct {
 typedef host64_t hostmax_t;
 
 #define HOSTMAX_WIDTH 64
-#define HOSTMAX_MAX \
-  (hostmax_t) {     \
-    UINT64_MAX      \
-  }
+#define HOSTMAX_MAX ((hostmax_t){UINT64_MAX})
 
 /// Wrapped float.
 typedef struct {
@@ -227,35 +227,86 @@ static inline hostmax_t hostmax_mul(hostmax_t a, hostmax_t b) {
   return (hostmax_t){.v = a.v * b.v};
 }
 
+/// Division error codes.
+typedef enum {
+  HOSTMMAX_DIV_OK = 0,
+  /// Division by zero.
+  HOSTMAX_DIV_ZERO_ERROR = 1,
+  /// INT_MIN division by -1 overflow.
+  HOSTMAX_DIV_OVERFLOW = 2,
+} hostmax_div_error_t;
+
 /// Divide two hostmax_t values (signed division).
 /// \param a Dividend.
 /// \param b Divisor.
+/// \param error (optional) Pointer to store division error code.
 /// \return a / b (signed).
-static inline hostmax_t hostmax_divs(hostmax_t a, hostmax_t b) {
+static inline hostmax_t hostmax_divs(hostmax_t a, hostmax_t b, hostmax_div_error_t *error) {
+  if (UNLIKELY(b.v == 0)) {
+    if (error)
+      *error = HOSTMAX_DIV_ZERO_ERROR;
+    return (hostmax_t){.v = 0}; // Return zero on division by zero
+  }
+  if (UNLIKELY((int64_t)b.v == -1 && (int64_t)a.v == INT64_MIN)) {
+    if (error)
+      *error = HOSTMAX_DIV_OVERFLOW;
+    return (hostmax_t){.v = 0}; // Return zero on overflow
+  }
+  if (error)
+    *error = HOSTMMAX_DIV_OK;
   return (hostmax_t){.v = (uint64_t)((int64_t)a.v / (int64_t)b.v)};
 }
 
 /// Divide two hostmax_t values (unsigned division).
 /// \param a Dividend.
 /// \param b Divisor.
+/// \param error (optional) Pointer to store division error code.
 /// \return a / b (unsigned).
-static inline hostmax_t hostmax_divu(hostmax_t a, hostmax_t b) {
+static inline hostmax_t hostmax_divu(hostmax_t a, hostmax_t b, hostmax_div_error_t *error) {
+  if (UNLIKELY(b.v == 0)) {
+    if (error)
+      *error = HOSTMAX_DIV_ZERO_ERROR;
+    return (hostmax_t){.v = 0}; // Return zero on division by zero
+  }
+  if (error)
+    *error = HOSTMMAX_DIV_OK;
   return (hostmax_t){.v = a.v / b.v};
 }
 
 /// Compute remainder of signed division.
 /// \param a Dividend.
 /// \param b Divisor.
+/// \param error (optional) Pointer to store division error code.
 /// \return a % b (signed).
-static inline hostmax_t hostmax_mods(hostmax_t a, hostmax_t b) {
+static inline hostmax_t hostmax_mods(hostmax_t a, hostmax_t b, hostmax_div_error_t *error) {
+  if (UNLIKELY(b.v == 0)) {
+    if (error)
+      *error = HOSTMAX_DIV_ZERO_ERROR;
+    return (hostmax_t){.v = 0}; // Return zero on division by zero
+  }
+  if (UNLIKELY((int64_t)b.v == -1 && (int64_t)a.v == INT64_MIN)) {
+    if (error)
+      *error = HOSTMAX_DIV_OVERFLOW;
+    return (hostmax_t){.v = 0}; // Return zero on overflow
+  }
+  if (error)
+    *error = HOSTMMAX_DIV_OK;
   return (hostmax_t){.v = (uint64_t)((int64_t)a.v % (int64_t)b.v)};
 }
 
 /// Compute remainder of unsigned division.
 /// \param a Dividend.
 /// \param b Divisor.
+/// \param error (optional) Pointer to store division error code.
 /// \return a % b (unsigned).
-static inline hostmax_t hostmax_modu(hostmax_t a, hostmax_t b) {
+static inline hostmax_t hostmax_modu(hostmax_t a, hostmax_t b, hostmax_div_error_t *error) {
+  if (UNLIKELY(b.v == 0)) {
+    if (error)
+      *error = HOSTMAX_DIV_ZERO_ERROR;
+    return (hostmax_t){.v = 0}; // Return zero on division by zero
+  }
+  if (error)
+    *error = HOSTMMAX_DIV_OK;
   return (hostmax_t){.v = a.v % b.v};
 }
 
@@ -297,7 +348,7 @@ static inline hostmax_t hostmax_not(hostmax_t a) {
 /// \param b Shift amount.
 /// \return a << b.
 static inline hostmax_t hostmax_shl(hostmax_t a, hostmax_t b) {
-  return (hostmax_t){.v = a.v << b.v};
+  return (hostmax_t){.v = a.v << (b.v & (HOSTMAX_WIDTH - 1))};
 }
 
 /// Logical right shift a hostmax_t value.
@@ -305,7 +356,7 @@ static inline hostmax_t hostmax_shl(hostmax_t a, hostmax_t b) {
 /// \param b Shift amount.
 /// \return a >> b (zero-fill).
 static inline hostmax_t hostmax_shru(hostmax_t a, hostmax_t b) {
-  return (hostmax_t){.v = a.v >> b.v};
+  return (hostmax_t){.v = a.v >> (b.v & (HOSTMAX_WIDTH - 1))};
 }
 
 /// Arithmetic right shift a hostmax_t value.
@@ -313,7 +364,7 @@ static inline hostmax_t hostmax_shru(hostmax_t a, hostmax_t b) {
 /// \param b Shift amount.
 /// \return a >> b (sign-fill).
 static inline hostmax_t hostmax_shrs(hostmax_t a, hostmax_t b) {
-  return (hostmax_t){.v = (uint64_t)((int64_t)a.v >> b.v)};
+  return (hostmax_t){.v = (uint64_t)((int64_t)a.v >> (b.v & (HOSTMAX_WIDTH - 1)))};
 }
 
 /// Negate a hostmax_t value (unary minus).
