@@ -105,8 +105,16 @@ typedef struct Token {
 typedef struct PPLexBuffer {
   /// The source buffer being lexed.
   SourceBuffer *sb;
-  /// The last physical line number in the buffer (cached for efficiency).
-  size_t lastPhysLineNo;
+
+  /// Current logical filename, if set.
+  const char *logicalFilename;
+  /// Logical line number from the start of last logical mapping. 0 if not set.
+  size_t mappingLogicalLineNo;
+  /// Physical line number from the start of last logical mapping.
+  size_t mappingPhysLineNo;
+
+  /// Number of physical lines in the source buffer (cached for efficiency).
+  size_t physLineCount;
   /// The current physical line number being lexed.
   size_t physLineNo;
   /// Pointer to the current character being examined.
@@ -136,13 +144,25 @@ typedef struct PPLex PPLex;
 /// \param plex The lexer to initialize (must not be NULL).
 /// \param alloc Bump allocator for temporary allocations during lexing.
 /// \param sm Source manager for error reporting and buffer management.
-/// \param sb Initial source buffer to begin lexing from.
-void PPLex_init(PPLex *plex, BumpAlloc *alloc, SourceMgr *sm, SourceBuffer *sb);
+void PPLex_init(PPLex *plex, BumpAlloc *alloc, SourceMgr *sm);
 
 /// Clean up and release resources used by the preprocessor lexer.
 ///
 /// \param plex The lexer to clean up (must not be NULL).
 void PPLex_done(PPLex *plex);
+
+/// Start lexing from the initial source buffer.
+///
+/// \param plex The lexer to initialize (must not be NULL).
+/// \param sb Initial source buffer to begin lexing from.
+void PPLex_start(PPLex *plex, SourceBuffer *sb);
+
+/// Add a logical line mapping from a #line directive at the current physical line.
+///
+/// \param plex The preprocessor lexer (must not be NULL).
+/// \param logicalLine Logical line number from #line directive (1-based)
+/// \param filename Filename from #line directive (borrowed, not copied)
+void PPLex_appendLogicalLineMapping(PPLex *plex, size_t logicalLine, const char *filename);
 
 /// Advance to the next token in the input stream.
 ///

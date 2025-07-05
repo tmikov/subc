@@ -1,5 +1,7 @@
-#include "BufferZ.h"
 #include "FileReader.h"
+#include "PP.h"
+#include "SourceMgr.h"
+#include "xmalloc.h"
 
 #include <stdbool.h>
 #include <stdio.h>
@@ -14,6 +16,15 @@ int main(int argc, char *argv[]) {
     return 1;
   }
 
+  BumpAlloc alloc;
+  BumpAlloc_init(&alloc, 4096, 65536, 16483);
+
+  StringTable st;
+  StringTable_init(&st, &alloc);
+
+  SourceMgr sm;
+  SourceMgr_init(&sm);
+
   // Read the source file
   BufferZ source;
   if (!FileReader_readPath(argv[1], &source)) {
@@ -21,20 +32,20 @@ int main(int argc, char *argv[]) {
     return 1;
   }
 
-  size_t length = BufferZ_getEnd(&source) - BufferZ_getStart(&source);
-  printf("Read %zu bytes from '%s'\n", length, argv[1]);
+  SourceBuffer *sb = xmalloc(sizeof(SourceBuffer));
+  SourceBuffer_init(sb, &source, NULL);
+  SourceMgr_addBuffer(&sm, sb, argv[1]);
 
-  // For now, just print the first line
-  const char *start = BufferZ_getStart(&source);
-  const char *firstNewline = strchr(start, '\n');
-  if (firstNewline) {
-    printf("First line: %.*s\n", (int)(firstNewline - start), start);
-  } else {
-    printf("First line: %s\n", start);
-  }
+  PP pp;
+  PP_init(&pp, &alloc, &sm, sb, &st);
 
-  // Clean up
-  BufferZ_done(&source);
+  while (PP_scanLine(&pp))
+    ;
+
+  PP_done(&pp);
+  SourceMgr_done(&sm);
+  StringTable_done(&st);
+  BumpAlloc_done(&alloc);
 
   return 0;
 }

@@ -25,6 +25,7 @@ add_library(c99core STATIC
     ParseHostInt.c ParseHostInt.h
     ParseHostFloat.c ParseHostFloat.h
     ParseString.c ParseString.h
+    PP.c PP.h
 )
 
 add_library(templDummy STATIC

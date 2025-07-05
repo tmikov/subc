@@ -525,14 +525,6 @@ static void printDefaultDiagnostic(SourceMgr *sm, const DiagnosticInfo *info) {
       // Print line:column
       size_t column = info->primaryLoc - lineInfo.lineContents.data;
       fprintf(stream, "%zu:%zu: ", lineInfo.logicalLineNo, column + 1); // Convert to 1-based
-
-      // Print physical line info if different
-      if (lineInfo.physicalLineNo + 1 != lineInfo.logicalLineNo) {
-        fprintf(
-            stream,
-            "(raw location) %s:",
-            lineInfo.physicalFileName ? lineInfo.physicalFileName : "<unknown>");
-      }
     }
   } else {
     fprintf(stream, "<unknown>:");

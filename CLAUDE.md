@@ -211,7 +211,7 @@ The project uses a fail-fast approach through xmalloc wrappers:
   - Zero-copy line content retrieval via StringRef
 - **API Functions**:
   - `SourceBuffer_init(sb, buffer, linePointers)` - Initialize with BufferZ (takes ownership)
-  - `SourceBuffer_addLogicalLineMapping(sb, physicalLine, logicalLine, filename)` - Add #line mapping
+  - `SourceBuffer_appendLogicalLineMapping(sb, loc, logicalLine, filename)` - Add #line mapping
   - `SourceBuffer_getPhysicalLineNumber(sb, loc)` - Get physical line from SMLoc
   - `SourceBuffer_getLogicalLineInfoForLoc(sb, loc, &line, &filename)` - Get logical line info
   - `SourceBuffer_getLineContentsForLoc(sb, loc)` - Get line contents as StringRef

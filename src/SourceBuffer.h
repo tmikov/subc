@@ -41,10 +41,12 @@ static inline SMRange SMRange_toHere(const char *start, const char *toHere) {
 /// Descriptor for a logical line mapping from #line directive.
 /// Maps physical line numbers to logical line numbers and filenames.
 struct LogicalLineDescriptor {
-  /// Physical line number where this mapping starts (0-based).
-  size_t physicalLine;
+  /// Location where the mapping starts.
+  SMLoc startLoc;
+  /// Physical line number (0-based, from start of buffer)
+  size_t physicalLineNo;
   /// Logical line number (1-based, from #line directive).
-  size_t logicalLine;
+  size_t logicalLineNo;
   /// Filename from #line directive (borrowed pointer, not owned).
   const char *filename;
 };
@@ -62,9 +64,6 @@ struct SourceBuffer {
   /// Sorted vector of logical line descriptors for #line mappings.
   VarSizeVector logicalLineDescriptors;
 
-  /// First physical line number (0-based)
-  size_t firstPhysicalLine;
-
   /// Whether physical lines have been discovered/populated.
   bool physicalLinesPopulated;
 };
@@ -79,12 +78,7 @@ typedef struct SourceBuffer SourceBuffer;
 /// \param sb The SourceBuffer to initialize
 /// \param source The BufferZ to transfer ownership from (will be zeroed)
 /// \param linePointers Optional pre-existing vector of line pointers (ownership transferred)
-/// \param firstPhysicalLine The first physical line number (0-based)
-void SourceBuffer_init(
-    SourceBuffer *sb,
-    BufferZ *source,
-    VoidVector *linePointers,
-    size_t firstPhysicalLine);
+void SourceBuffer_init(SourceBuffer *sb, BufferZ *source, VoidVector *linePointers);
 
 /// Finalize SourceBuffer, freeing all owned resources.
 ///
@@ -105,24 +99,16 @@ static inline size_t SourceBuffer_getPhysicalLineCount(SourceBuffer *sb) {
   return sb->physicalLines.size;
 }
 
-/// Return the line number of physical lines in the buffer.
-/// This requires physical lines to have been populated.
-static inline size_t SourceBuffer_getLastPhysicalLineNo(SourceBuffer *sb) {
-  assert(sb != NULL && "sb cannot be NULL");
-  assert(sb->physicalLinesPopulated && "physical lines must be populated");
-  return sb->firstPhysicalLine + sb->physicalLines.size;
-}
-
 /// Add a logical line mapping from a #line directive.
 /// Mappings must be added in increasing physical line order.
 ///
 /// \param sb The SourceBuffer
-/// \param physicalLine Physical line number where mapping starts (0-based)
+/// \param startLoc Location where the mapping starts
 /// \param logicalLine Logical line number from #line directive (1-based)
 /// \param filename Filename from #line directive (borrowed, not copied)
-void SourceBuffer_addLogicalLineMapping(
+void SourceBuffer_appendLogicalLineMapping(
     SourceBuffer *sb,
-    size_t physicalLine,
+    SMLoc startLoc,
     size_t logicalLine,
     const char *filename);
 

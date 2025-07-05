@@ -121,7 +121,7 @@ void TestSourceMgr_setSource(TestSourceMgr *tsm, const char *source, const char 
 
   // Create a SourceBuffer
   SourceBuffer *sb = xmalloc(sizeof(SourceBuffer));
-  SourceBuffer_init(sb, bufferZ, NULL, 0);
+  SourceBuffer_init(sb, bufferZ, NULL);
 
   // Add to SourceMgr
   tsm->testBufferId = SourceMgr_addBuffer(&tsm->sm, sb, filename);

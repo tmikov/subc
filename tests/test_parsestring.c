@@ -25,7 +25,7 @@ static bool parseHelper(const char *input, StringBuffer *output, bool isChar) {
   BufferZ_init(&bufferZ, buffer, buffer + len, NULL, NULL);
 
   SourceBuffer *sb = xmalloc(sizeof(SourceBuffer));
-  SourceBuffer_init(sb, &bufferZ, NULL, 0);
+  SourceBuffer_init(sb, &bufferZ, NULL);
 
   SourceMgr sm;
   SourceMgr_init(&sm);

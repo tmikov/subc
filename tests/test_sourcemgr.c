@@ -26,8 +26,8 @@ static void test_buffer_management() {
   SourceBuffer *sb1 = xmalloc(sizeof(SourceBuffer));
   SourceBuffer *sb2 = xmalloc(sizeof(SourceBuffer));
 
-  SourceBuffer_init(sb1, &bufferZ1, NULL, 0);
-  SourceBuffer_init(sb2, &bufferZ2, NULL, 0);
+  SourceBuffer_init(sb1, &bufferZ1, NULL);
+  SourceBuffer_init(sb2, &bufferZ2, NULL);
 
   // Add buffers
   BufferID id1 = SourceMgr_addBuffer(&sm, sb1, "test1.c");
@@ -72,8 +72,8 @@ static void test_location_mapping() {
   SourceBuffer *sb1 = xmalloc(sizeof(SourceBuffer));
   SourceBuffer *sb2 = xmalloc(sizeof(SourceBuffer));
 
-  SourceBuffer_init(sb1, &bufferZ1, NULL, 0);
-  SourceBuffer_init(sb2, &bufferZ2, NULL, 0);
+  SourceBuffer_init(sb1, &bufferZ1, NULL);
+  SourceBuffer_init(sb2, &bufferZ2, NULL);
 
   BufferID id1 = SourceMgr_addBuffer(&sm, sb1, NULL);
   BufferID id2 = SourceMgr_addBuffer(&sm, sb2, NULL);
@@ -192,7 +192,7 @@ static void test_diagnostic_reporting() {
   BufferZ_init(&bufferZ, content, content + strlen(content), NULL, NULL);
 
   SourceBuffer *sb = xmalloc(sizeof(SourceBuffer));
-  SourceBuffer_init(sb, &bufferZ, NULL, 0);
+  SourceBuffer_init(sb, &bufferZ, NULL);
   SourceMgr_addBuffer(&sm, sb, "test.c");
 
   // Test error reporting
@@ -279,7 +279,7 @@ static void test_range_diagnostics() {
   BufferZ_init(&bufferZ, content, content + strlen(content), NULL, NULL);
 
   SourceBuffer *sb = xmalloc(sizeof(SourceBuffer));
-  SourceBuffer_init(sb, &bufferZ, NULL, 0);
+  SourceBuffer_init(sb, &bufferZ, NULL);
   SourceMgr_addBuffer(&sm, sb, "test.c");
 
   // Report error with range
@@ -345,9 +345,9 @@ static void test_multiple_buffers() {
   SourceBuffer *sb2 = xmalloc(sizeof(SourceBuffer));
   SourceBuffer *sb3 = xmalloc(sizeof(SourceBuffer));
 
-  SourceBuffer_init(sb1, &bufferZ1, NULL, 0);
-  SourceBuffer_init(sb2, &bufferZ2, NULL, 0);
-  SourceBuffer_init(sb3, &bufferZ3, NULL, 0);
+  SourceBuffer_init(sb1, &bufferZ1, NULL);
+  SourceBuffer_init(sb2, &bufferZ2, NULL);
+  SourceBuffer_init(sb3, &bufferZ3, NULL);
 
   // Add in mixed order
   BufferID id2 = SourceMgr_addBuffer(&sm, sb2, "file2.c");
