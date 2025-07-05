@@ -128,10 +128,17 @@ c99/
 ├── tests/                  # Unit test infrastructure
 │   ├── CMakeLists.txt      # Test build configuration
 │   ├── test_common.h       # Test macros and utilities
-│   └── test_*.c           # Individual module tests
+│   ├── test_*.c            # Individual module tests
+│   └── filecheck/          # FileCheck integration tests
+│       ├── diagnostics/    # Diagnostic test cases
+│       │   ├── lexer/
+│       │   ├── parser/
+│       │   └── semantic/
+│       └── codegen/        # Code generation tests
 └── utils/
     ├── format.sh           # Code formatting script
-    └── file-check.py       # Pattern matching utility for testing (similar to LLVM FileCheck)
+    ├── file-check.py       # Pattern matching utility for testing (similar to LLVM FileCheck)
+    └── run-filecheck-tests.py # FileCheck test runner
 ```
 
 ## Coding Standards
@@ -435,16 +442,16 @@ The `templ` tool enables generic programming in C:
 ## Testing Infrastructure
 
 ### Test Structure
-- **Framework**: CMake/CTest integration with custom macros
-- **Test Count**: 21 test suites (BufferZ, BumpAlloc, GrowableBuffer, FileReader, SourceBuffer, SourceMgr, xmalloc, UintptrTable, StringBuffer, StringRef, VoidVector, VarSizeVector, TypedPtrVector, Algo, Terminal, StringTable, StringRefVoidTable, ParseString, ParseHostFloat, ParseHostInt, template validation)
+- **Framework**: CMake/CTest integration with custom macros and FileCheck tests
+- **Test Count**: 21 unit test suites + FileCheck integration tests
 - **Test Macros**: Defined in `tests/test_common.h`
   - `TEST_ASSERT(condition, message)`
   - `TEST_FAIL(message)`, `TEST_PASS()`
   - `TEST_ASSERT_PTR_EQ/NE`, `TEST_ASSERT_INT_EQ`
 - **Coverage**: Every core module has comprehensive tests
-- **Current Status**: All 15 test suites passing (100% success rate)
+- **Current Status**: All unit test suites passing (100% success rate)
 
-### Test Commands
+### Unit Test Commands
 ```bash
 # All tests
 ctest --verbose
@@ -471,6 +478,59 @@ ctest -R stringref_void_table
 ctest -R parsestring
 ctest -R parsehostfloat
 ctest -R parsehostint
+```
+
+### FileCheck Integration Tests
+
+The project includes a FileCheck test runner (`utils/run-filecheck-tests.py`) for testing compiler diagnostics and output.
+
+#### Running FileCheck Tests
+```bash
+# Run all FileCheck tests
+ctest -R filecheck_all
+
+# Run specific category
+ctest -R filecheck_diagnostics
+ctest -R filecheck_codegen
+
+# Run tests directly with various options
+python3 utils/run-filecheck-tests.py tests/filecheck --verbose
+python3 utils/run-filecheck-tests.py tests/filecheck --output-on-failure
+python3 utils/run-filecheck-tests.py tests/filecheck --parallel 4
+
+# Filter tests by pattern
+FILECHECK_FILTER="parser" ctest -R filecheck_all
+```
+
+#### FileCheck Test Format
+Test files use `.check.c` extension with embedded directives:
+
+```c
+// RUN: %c99 -c %s 2>&1 | %filecheck %s
+// REQUIRES: parser
+// XFAIL: *
+
+int main() {
+    int x = ;  // CHECK: [[@LINE]]:14: error: expected ';'
+}
+```
+
+**Directives**:
+- `RUN`: Command to execute (`%c99` = compiler, `%filecheck` = file-check.py, `%s` = test file)
+- `REQUIRES`: Features needed (tests skip if unavailable)
+- `XFAIL`: Expected failures (`*` = always, or platform-specific)
+- `CHECK`: Pattern to find in output
+- `CHECK-NEXT`: Must appear on next line
+- `CHECK-NOT`: Must not appear
+
+**Test Organization**:
+```
+tests/filecheck/
+├── diagnostics/
+│   ├── lexer/
+│   ├── parser/
+│   └── semantic/
+└── codegen/
 ```
 
 ## Development Patterns Established

@@ -106,7 +106,7 @@ target_link_libraries(test_parsehostint c99core)
 add_test(NAME parsehostint COMMAND test_parsehostint)
 
 # Add template validation as a test
-add_test(NAME template_validation 
+add_test(NAME template_validation
     COMMAND ${CMAKE_COMMAND} --build ${CMAKE_BINARY_DIR} --target validate-templates
 )
 
@@ -114,3 +114,39 @@ add_test(NAME template_validation
 # add_executable(test_name test_name.c)
 # target_link_libraries(test_name c99core)
 # add_test(NAME test_name COMMAND test_name)
+
+# FileCheck tests
+if(EXISTS ${CMAKE_SOURCE_DIR}/tests/filecheck)
+    # Find Python3
+    find_package(Python3 REQUIRED COMPONENTS Interpreter)
+
+    # Add test for all FileCheck tests
+    add_test(
+        NAME filecheck_all
+        COMMAND ${Python3_EXECUTABLE}
+                ${CMAKE_SOURCE_DIR}/utils/run-filecheck-tests.py
+                --build-dir ${CMAKE_BINARY_DIR}
+                --source-dir ${CMAKE_SOURCE_DIR}
+                ${CMAKE_SOURCE_DIR}/tests/filecheck
+        WORKING_DIRECTORY ${CMAKE_BINARY_DIR}
+    )
+
+    # Set timeout for the entire suite (5 minutes)
+    set_tests_properties(filecheck_all PROPERTIES TIMEOUT 300)
+
+    # Add separate test entries for major categories
+    foreach(category diagnostics codegen)
+        if(EXISTS ${CMAKE_SOURCE_DIR}/tests/filecheck/${category})
+            add_test(
+                NAME filecheck_${category}
+                COMMAND ${Python3_EXECUTABLE}
+                        ${CMAKE_SOURCE_DIR}/utils/run-filecheck-tests.py
+                        --build-dir ${CMAKE_BINARY_DIR}
+                        --source-dir ${CMAKE_SOURCE_DIR}
+                        ${CMAKE_SOURCE_DIR}/tests/filecheck/${category}
+                WORKING_DIRECTORY ${CMAKE_BINARY_DIR}
+            )
+            set_tests_properties(filecheck_${category} PROPERTIES TIMEOUT 120)
+        endif()
+    endforeach()
+endif()
