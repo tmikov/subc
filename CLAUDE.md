@@ -130,7 +130,8 @@ c99/
 │   ├── test_common.h       # Test macros and utilities
 │   └── test_*.c           # Individual module tests
 └── utils/
-    └── format.sh           # Code formatting script
+    ├── format.sh           # Code formatting script
+    └── file-check.py       # Pattern matching utility for testing (similar to LLVM FileCheck)
 ```
 
 ## Coding Standards
@@ -611,3 +612,35 @@ add_template_validation_dependency(my_target
 
 ### Template Validation Details
 - Checking or regenerating the templates is done using the cmake targets `validate-templates` and `gen-templates`.
+
+## Testing Utilities
+
+### file-check.py - Pattern Matching for Tests
+
+The project includes `utils/file-check.py`, a simplified implementation of LLVM's FileCheck tool for writing robust tests that verify compiler output.
+
+**Key Features**:
+- Pattern matching with CHECK, CHECK-NEXT, and CHECK-NOT directives
+- Literal text matching by default, regex support with `{{...}}` syntax
+- Line number variables: `[[@LINE]]`, `[[@LINE+n]]`, `[[@LINE-n]]`
+- Can be embedded in test source files as comments
+- Full manual available with `--man` option
+
+**Example Usage**:
+```bash
+# Basic usage - verify compiler output
+./cmake-build-debug/src/c99 test.c 2>&1 | ./utils/file-check.py test.c
+
+# Where test.c contains:
+int x = ;  // syntax error
+// CHECK: error: expected expression
+```
+
+**Example with line numbers**:
+```c
+void bad_function() {
+    error here;  // CHECK: [[@LINE]]:5: error: unknown identifier
+}
+```
+
+This tool is particularly useful for testing compiler diagnostics, ensuring error messages appear at the correct locations and contain the expected text.
