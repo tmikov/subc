@@ -1,5 +1,5 @@
 /// Generated from vector.templ.h.
-/// hash: 8e80d0be362dec7ea702fe44a9036023
+/// hash: c3a8eae6e39ef300214ffe2ccb401c3d
 /// -DELEMENT_TYPE_DECL=#include "StringRef.h"
 /// -DVectorTempl=StringRefVector
 /// -DELEMENT_TYPE=StringRef
@@ -112,6 +112,9 @@ void StringRefVector_reserve(StringRefVector *vector, size_t newCapacity);
 /// \param newSize New size for the vector
 /// \param fillValue Value to use for new elements if growing (can be NULL)
 void StringRefVector_resize(StringRefVector *vector, size_t newSize, StringRef fillValue);
+
+/// Shrink the vector to fit its current size (release unused capacity)
+void StringRefVector_shrinkToFit(StringRefVector *vector);
 
 /// Remove all elements from the vector (but keep capacity)
 /// \param vector Vector to clear

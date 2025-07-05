@@ -98,6 +98,15 @@ void VectorTempl_resize(VectorTempl *vector, size_t newSize, ELEMENT_TYPE fillVa
   vector->size = newSize;
 }
 
+void VectorTempl_shrinkToFit(VectorTempl *vector) {
+  assert(vector != NULL && "vector cannot be NULL");
+
+  if (vector->size >= vector->capacity)
+    return;
+  vector->data = xrealloc(vector->data, vector->size * sizeof(ELEMENT_TYPE));
+  vector->capacity = vector->size;
+}
+
 void VectorTempl_clear(VectorTempl *vector) {
   if (vector != NULL) {
     vector->size = 0;

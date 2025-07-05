@@ -1,5 +1,5 @@
 /// Generated from vector.templ.c.
-/// hash: 0176672a7c28bda061dd6fc6ff511fc9
+/// hash: 624e4069a8c3dfb5f17ce906153908b9
 /// -DELEMENT_TYPE_DECL=
 /// -DVectorTempl=VoidVector
 /// -DELEMENT_TYPE=void *
@@ -104,6 +104,15 @@ void VoidVector_resize(VoidVector *vector, size_t newSize, void *fillValue) {
   // If shrinking, we just update the size (no reallocation needed)
 
   vector->size = newSize;
+}
+
+void VoidVector_shrinkToFit(VoidVector *vector) {
+  assert(vector != NULL && "vector cannot be NULL");
+
+  if (vector->size >= vector->capacity)
+    return;
+  vector->data = xrealloc(vector->data, vector->size * sizeof(void *));
+  vector->capacity = vector->size;
 }
 
 void VoidVector_clear(VoidVector *vector) {

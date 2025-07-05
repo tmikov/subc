@@ -1,5 +1,5 @@
 /// Generated from vector.templ.c.
-/// hash: b54351ecc0e49793453ad2cdbdf953f2
+/// hash: 0729fe9fe082cdf9c493c4c6ec0a6c6e
 /// -DELEMENT_TYPE_DECL=#include "StringRef.h"
 /// -DVectorTempl=StringRefVector
 /// -DELEMENT_TYPE=StringRef
@@ -105,6 +105,15 @@ void StringRefVector_resize(StringRefVector *vector, size_t newSize, StringRef f
   // If shrinking, we just update the size (no reallocation needed)
 
   vector->size = newSize;
+}
+
+void StringRefVector_shrinkToFit(StringRefVector *vector) {
+  assert(vector != NULL && "vector cannot be NULL");
+
+  if (vector->size >= vector->capacity)
+    return;
+  vector->data = xrealloc(vector->data, vector->size * sizeof(StringRef));
+  vector->capacity = vector->size;
 }
 
 void StringRefVector_clear(StringRefVector *vector) {

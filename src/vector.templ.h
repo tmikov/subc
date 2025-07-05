@@ -107,6 +107,9 @@ void VectorTempl_reserve(VectorTempl *vector, size_t newCapacity);
 /// \param fillValue Value to use for new elements if growing (can be NULL)
 void VectorTempl_resize(VectorTempl *vector, size_t newSize, ELEMENT_TYPE fillValue);
 
+/// Shrink the vector to fit its current size (release unused capacity)
+void VectorTempl_shrinkToFit(VectorTempl *vector);
+
 /// Remove all elements from the vector (but keep capacity)
 /// \param vector Vector to clear
 void VectorTempl_clear(VectorTempl *vector);

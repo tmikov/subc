@@ -1,5 +1,5 @@
 /// Generated from vector.templ.h.
-/// hash: aa30ad8b2e3707b109bc051524c5a00b
+/// hash: a840f95a2a78fd7ccd812c5e7973450d
 /// -DELEMENT_TYPE_DECL=
 /// -DVectorTempl=VoidVector
 /// -DELEMENT_TYPE=void *
@@ -109,6 +109,9 @@ void VoidVector_reserve(VoidVector *vector, size_t newCapacity);
 /// \param newSize New size for the vector
 /// \param fillValue Value to use for new elements if growing (can be NULL)
 void VoidVector_resize(VoidVector *vector, size_t newSize, void *fillValue);
+
+/// Shrink the vector to fit its current size (release unused capacity)
+void VoidVector_shrinkToFit(VoidVector *vector);
 
 /// Remove all elements from the vector (but keep capacity)
 /// \param vector Vector to clear

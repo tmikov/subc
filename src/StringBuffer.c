@@ -329,10 +329,7 @@ void StringBuffer_shrinkToFit(StringBuffer *sb) {
     sb->capacity = SSO_MAX_LENGTH;
   } else {
     // Shrink heap allocation to fit current length
-    char *newData = xmalloc((sb->length + 1) * sizeof(char));
-    memcpy(newData, sb->data, sb->length + 1);
-    free(sb->data);
-    sb->data = newData;
+    sb->data = xrealloc(sb->data, sb->length + 1);
     sb->capacity = sb->length;
   }
 }
