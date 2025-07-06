@@ -12,10 +12,10 @@ else()
   add_compile_options(-Werror)
 endif()
 
-set(EXTERNAL_DIR "${CMAKE_SOURCE_DIR}/external")
+set(EXTERNAL_DIR "${PROJECT_SOURCE_DIR}/external")
 
 # Add cmake module path and include template validation functions
-list(APPEND CMAKE_MODULE_PATH "${CMAKE_SOURCE_DIR}/cmake")
+list(APPEND CMAKE_MODULE_PATH "${PROJECT_SOURCE_DIR}/cmake")
 include(TemplateValidation)
 
 add_subdirectory(src)

@@ -14,8 +14,8 @@
 #
 # Example:
 #   validate_template_file(
-#     INPUT_FILE "${CMAKE_SOURCE_DIR}/src/vector.templ.h"
-#     OUTPUT_FILE "${CMAKE_SOURCE_DIR}/src/VoidVector.h"
+#     INPUT_FILE "${PROJECT_SOURCE_DIR}/src/vector.templ.h"
+#     OUTPUT_FILE "${PROJECT_SOURCE_DIR}/src/VoidVector.h"
 #     SUBSTITUTIONS "-DELEMENT_TYPE=void*" "-DVoidVector=VoidVector"
 #     TARGET_NAME validate_void_vector
 #   )

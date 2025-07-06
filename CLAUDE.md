@@ -457,22 +457,22 @@ The project uses a consolidated test runner that compiles all tests into a singl
 
 ```bash
 # Run all tests
-./cmake-build-debug/tests/all_tests
+./cmake-build-debug/tests/unit/all_tests
 # Or via CTest
 ctest --verbose --build-dir cmake-build-debug
 
 # Run specific test
-./cmake-build-debug/tests/all_tests bufferz
+./cmake-build-debug/tests/unit/all_tests bufferz
 # Or via CTest
 ctest -R bufferz --build-dir cmake-build-debug
 
 # Run tests matching pattern (substring match)
-./cmake-build-debug/tests/all_tests string  # Runs stringref, stringbuffer, string_table
+./cmake-build-debug/tests/unit/all_tests string  # Runs stringref, stringbuffer, string_table
 # Or via CTest
 ctest -R string --build-dir cmake-build-debug
 
 # List available tests
-./cmake-build-debug/tests/all_tests --list
+./cmake-build-debug/tests/unit/all_tests --list
 
 # Individual test names for CTest
 ctest -R bufferz
