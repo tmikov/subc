@@ -5,9 +5,10 @@
 
 #include "Algo.h"
 #include "BufferZ.h"
+#include "BumpAlloc.h"
 #include "SourceBuffer.h"
 #include "StringRef.h"
-#include "xmalloc.h"
+#include "StringTable.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -22,10 +23,9 @@ static void test_init_done(void) {
 
   BufferZ buffer;
   BufferZ_init(&buffer, data, data + len, NULL, NULL);
-  BufferZ_setName(&buffer, "test.c");
 
   SourceBuffer sb;
-  SourceBuffer_init(&sb, &buffer, NULL);
+  SourceBuffer_init(&sb, &buffer, NULL, NULL);
 
   // Verify initialization
   TEST_ASSERT(!sb.physicalLinesPopulated, "lines should not be populated initially");
@@ -54,10 +54,9 @@ static void test_init_with_line_pointers(void) {
 
   BufferZ buffer;
   BufferZ_init(&buffer, data, data + len, NULL, NULL);
-  BufferZ_setName(&buffer, "test.c");
 
   SourceBuffer sb;
-  SourceBuffer_init(&sb, &buffer, &linePointers);
+  SourceBuffer_init(&sb, &buffer, NULL, &linePointers);
 
   // Verify initialization
   TEST_ASSERT(sb.physicalLinesPopulated, "lines should be populated");
@@ -86,10 +85,9 @@ static void test_physical_line_discovery(void) {
 
   BufferZ buffer;
   BufferZ_init(&buffer, data, data + len, NULL, NULL);
-  BufferZ_setName(&buffer, "test.c");
 
   SourceBuffer sb;
-  SourceBuffer_init(&sb, &buffer, NULL);
+  SourceBuffer_init(&sb, &buffer, NULL, NULL);
 
   // Test physical line number lookup
   SMLoc loc1 = data + 5; // Inside "first line"
@@ -120,17 +118,28 @@ static void test_logical_line_mappings(void) {
   const char *data = "line1\nline2\nline3\nline4\nline5";
   size_t len = strlen(data);
 
+  // Need a BumpAlloc and StringTable for UniqString filenames
+  BumpAlloc alloc;
+  BumpAlloc_init(&alloc, 4096, 65536, 1024);
+
+  StringTable st;
+  StringTable_init(&st, &alloc);
+
+  // Create UniqString filenames
+  UniqString *originalFile = StringTable_getString(&st, StringRef_fromCString("original.c"));
+  UniqString *headerFile = StringTable_getString(&st, StringRef_fromCString("header.h"));
+  UniqString *mainFile = StringTable_getString(&st, StringRef_fromCString("main.c"));
+
   BufferZ buffer;
   BufferZ_init(&buffer, data, data + len, NULL, NULL);
-  BufferZ_setName(&buffer, "test.c");
 
   SourceBuffer sb;
-  SourceBuffer_init(&sb, &buffer, NULL);
+  SourceBuffer_init(&sb, &buffer, NULL, NULL);
 
   // Add logical line mappings
-  SourceBuffer_appendLogicalLineMapping(&sb, data + 0, 100, "original.c");
-  SourceBuffer_appendLogicalLineMapping(&sb, data + 2 * 6, 200, "header.h");
-  SourceBuffer_appendLogicalLineMapping(&sb, data + 4 * 6, 1, "main.c");
+  SourceBuffer_appendLogicalLineMapping(&sb, data + 0, 100, originalFile);
+  SourceBuffer_appendLogicalLineMapping(&sb, data + 2 * 6, 200, headerFile);
+  SourceBuffer_appendLogicalLineMapping(&sb, data + 4 * 6, 1, mainFile);
 
   // Test logical line info
   SourceBufferLineInfo info;
@@ -144,7 +153,8 @@ static void test_logical_line_mappings(void) {
 
   SourceBuffer_getLogicalLineInfo(&sb, &info);
   TEST_ASSERT(info.logicalLineNo == 100, "line 0 should map to logical line 100");
-  TEST_ASSERT(strcmp(info.logicalFileName, "original.c") == 0, "line 0 should map to original.c");
+  TEST_ASSERT(
+      strcmp(info.logicalFileName->data, "original.c") == 0, "line 0 should map to original.c");
 
   // Line 1 - should use first mapping with offset
   SMLoc loc1 = data + 6; // Start of line2
@@ -154,7 +164,8 @@ static void test_logical_line_mappings(void) {
 
   SourceBuffer_getLogicalLineInfo(&sb, &info);
   TEST_ASSERT(info.logicalLineNo == 101, "line 1 should map to logical line 101");
-  TEST_ASSERT(strcmp(info.logicalFileName, "original.c") == 0, "line 1 should map to original.c");
+  TEST_ASSERT(
+      strcmp(info.logicalFileName->data, "original.c") == 0, "line 1 should map to original.c");
 
   // Line 2 - should use second mapping
   SMLoc loc2 = data + 12; // Start of line2
@@ -164,7 +175,7 @@ static void test_logical_line_mappings(void) {
 
   SourceBuffer_getLogicalLineInfo(&sb, &info);
   TEST_ASSERT(info.logicalLineNo == 200, "line 2 should map to logical line 200");
-  TEST_ASSERT(strcmp(info.logicalFileName, "header.h") == 0, "line 2 should map to header.h");
+  TEST_ASSERT(strcmp(info.logicalFileName->data, "header.h") == 0, "line 2 should map to header.h");
 
   // Line 3 - should use second mapping with offset
   SMLoc loc3 = data + 18; // Start of line3
@@ -174,7 +185,7 @@ static void test_logical_line_mappings(void) {
 
   SourceBuffer_getLogicalLineInfo(&sb, &info);
   TEST_ASSERT(info.logicalLineNo == 201, "line 3 should map to logical line 201");
-  TEST_ASSERT(strcmp(info.logicalFileName, "header.h") == 0, "line 3 should map to header.h");
+  TEST_ASSERT(strcmp(info.logicalFileName->data, "header.h") == 0, "line 3 should map to header.h");
 
   // Line 4 - should use third mapping
   SMLoc loc4 = data + 24; // Start of line4
@@ -184,9 +195,12 @@ static void test_logical_line_mappings(void) {
 
   SourceBuffer_getLogicalLineInfo(&sb, &info);
   TEST_ASSERT(info.logicalLineNo == 1, "line 4 should map to logical line 1");
-  TEST_ASSERT(strcmp(info.logicalFileName, "main.c") == 0, "line 4 should map to main.c");
+  TEST_ASSERT(strcmp(info.logicalFileName->data, "main.c") == 0, "line 4 should map to main.c");
 
   SourceBuffer_done(&sb);
+
+  StringTable_done(&st);
+  BumpAlloc_done(&alloc);
 
   printf("  ✓ Logical line mappings\n");
 }
@@ -198,12 +212,20 @@ static void test_default_logical_lines(void) {
   const char *data = "line1\nline2\nline3";
   size_t len = strlen(data);
 
+  // Need a BumpAlloc and StringTable for UniqString filename
+  BumpAlloc alloc;
+  BumpAlloc_init(&alloc, 4096, 65536, 1024);
+
+  StringTable st;
+  StringTable_init(&st, &alloc);
+
+  UniqString *testFile = StringTable_getString(&st, StringRef_fromCString("test.c"));
+
   BufferZ buffer;
   BufferZ_init(&buffer, data, data + len, NULL, NULL);
-  BufferZ_setName(&buffer, "source.c");
 
   SourceBuffer sb;
-  SourceBuffer_init(&sb, &buffer, NULL);
+  SourceBuffer_init(&sb, &buffer, testFile, NULL);
 
   // Test default logical line behavior
   SourceBufferLineInfo info;
@@ -214,7 +236,7 @@ static void test_default_logical_lines(void) {
 
   SourceBuffer_getLogicalLineInfo(&sb, &info);
   TEST_ASSERT(info.logicalLineNo == 1, "line 0 should default to logical line 1");
-  TEST_ASSERT(strcmp(info.logicalFileName, "source.c") == 0, "should use buffer filename");
+  TEST_ASSERT(strcmp(info.logicalFileName->data, "test.c") == 0, "should use buffer filename");
 
   SMLoc loc1 = data + 6; // Start of second line
   success = SourceBuffer_getLineInfoForLoc(&sb, loc1, &info);
@@ -222,9 +244,12 @@ static void test_default_logical_lines(void) {
 
   SourceBuffer_getLogicalLineInfo(&sb, &info);
   TEST_ASSERT(info.logicalLineNo == 2, "line 1 should default to logical line 2");
-  TEST_ASSERT(strcmp(info.logicalFileName, "source.c") == 0, "should use buffer filename");
+  TEST_ASSERT(strcmp(info.logicalFileName->data, "test.c") == 0, "should use buffer filename");
 
   SourceBuffer_done(&sb);
+
+  StringTable_done(&st);
+  BumpAlloc_done(&alloc);
 
   printf("  ✓ Default logical line behavior\n");
 }
@@ -236,15 +261,24 @@ static void test_location_queries(void) {
   const char *data = "hello\nworld\ntest";
   size_t len = strlen(data);
 
+  // Need a BumpAlloc and StringTable for UniqString filenames
+  BumpAlloc alloc;
+  BumpAlloc_init(&alloc, 4096, 65536, 1024);
+
+  StringTable st;
+  StringTable_init(&st, &alloc);
+
+  UniqString *testFile = StringTable_getString(&st, StringRef_fromCString("test.c"));
+  UniqString *mappedFile = StringTable_getString(&st, StringRef_fromCString("mapped.c"));
+
   BufferZ buffer;
   BufferZ_init(&buffer, data, data + len, NULL, NULL);
-  BufferZ_setName(&buffer, "test.c");
 
   SourceBuffer sb;
-  SourceBuffer_init(&sb, &buffer, NULL);
+  SourceBuffer_init(&sb, &buffer, testFile, NULL);
 
   // Add a logical line mapping
-  SourceBuffer_appendLogicalLineMapping(&sb, data + 6, 42, "mapped.c");
+  SourceBuffer_appendLogicalLineMapping(&sb, data + 6, 42, mappedFile);
 
   // Test location-based logical line info
   SMLoc loc1 = data + 2; // Inside "hello"
@@ -256,15 +290,20 @@ static void test_location_queries(void) {
   TEST_ASSERT(success, "should succeed for loc1");
   SourceBuffer_getLogicalLineInfo(&sb, &info);
   TEST_ASSERT(info.logicalLineNo == 1, "loc1 should be on logical line 1");
-  TEST_ASSERT(strcmp(info.logicalFileName, "test.c") == 0, "loc1 should use default filename");
+  TEST_ASSERT(
+      strcmp(info.logicalFileName->data, "test.c") == 0, "loc1 should use default filename");
 
   success = SourceBuffer_getLineInfoForLoc(&sb, loc2, &info);
   TEST_ASSERT(success, "should succeed for loc2");
   SourceBuffer_getLogicalLineInfo(&sb, &info);
   TEST_ASSERT(info.logicalLineNo == 42, "loc2 should be on logical line 42");
-  TEST_ASSERT(strcmp(info.logicalFileName, "mapped.c") == 0, "loc2 should use mapped filename");
+  TEST_ASSERT(
+      strcmp(info.logicalFileName->data, "mapped.c") == 0, "loc2 should use mapped filename");
 
   SourceBuffer_done(&sb);
+
+  StringTable_done(&st);
+  BumpAlloc_done(&alloc);
 
   printf("  ✓ Location-based queries\n");
 }
@@ -278,10 +317,9 @@ static void test_line_contents(void) {
 
   BufferZ buffer;
   BufferZ_init(&buffer, data, data + len, NULL, NULL);
-  BufferZ_setName(&buffer, "test.c");
 
   SourceBuffer sb;
-  SourceBuffer_init(&sb, &buffer, NULL);
+  SourceBuffer_init(&sb, &buffer, NULL, NULL);
 
   // Test physical line contents
   StringRef line0 = SourceBuffer_getPhysicalLineContents(&sb, 0);
@@ -320,10 +358,9 @@ static void test_column_numbers(void) {
 
   BufferZ buffer;
   BufferZ_init(&buffer, data, data + len, NULL, NULL);
-  BufferZ_setName(&buffer, "test.c");
 
   SourceBuffer sb;
-  SourceBuffer_init(&sb, &buffer, NULL);
+  SourceBuffer_init(&sb, &buffer, NULL, NULL);
 
   // Test column numbers
   SourceBufferLineInfo info;
@@ -363,10 +400,9 @@ static void test_error_conditions(void) {
 
   BufferZ buffer;
   BufferZ_init(&buffer, data, data + len, NULL, NULL);
-  BufferZ_setName(&buffer, "test.c");
 
   SourceBuffer sb;
-  SourceBuffer_init(&sb, &buffer, NULL);
+  SourceBuffer_init(&sb, &buffer, NULL, NULL);
 
   // Test invalid locations
   size_t invalidLine = SourceBuffer_getPhysicalLineNumber(&sb, NULL);
@@ -402,10 +438,9 @@ static void test_no_final_newline(void) {
 
   BufferZ buffer;
   BufferZ_init(&buffer, data, data + len, NULL, NULL);
-  BufferZ_setName(&buffer, "test.c");
 
   SourceBuffer sb;
-  SourceBuffer_init(&sb, &buffer, NULL);
+  SourceBuffer_init(&sb, &buffer, NULL, NULL);
 
   // Test that last line is handled correctly
   StringRef line2 = SourceBuffer_getPhysicalLineContents(&sb, 2);

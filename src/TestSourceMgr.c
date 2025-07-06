@@ -56,6 +56,9 @@ static void testDiagnosticHandler(const DiagnosticInfo *info, void *context) {
 void TestSourceMgr_init(TestSourceMgr *tsm) {
   assert(tsm != NULL && "tsm cannot be NULL");
 
+  BumpAlloc_init(&tsm->alloc, 4096, 65536, 16483);
+  StringTable_init(&tsm->st, &tsm->alloc);
+
   // Initialize SourceMgr
   SourceMgr_init(&tsm->sm);
 
@@ -100,6 +103,9 @@ void TestSourceMgr_done(TestSourceMgr *tsm) {
   // Clean up SourceMgr (this will free all buffers)
   SourceMgr_done(&tsm->sm);
 
+  StringTable_done(&tsm->st);
+  BumpAlloc_done(&tsm->alloc);
+
   // Clear fields
   tsm->testBuffer = NULL;
   tsm->testBufferId = INVALID_BUFFER_ID;
@@ -121,10 +127,11 @@ void TestSourceMgr_setSource(TestSourceMgr *tsm, const char *source, const char 
 
   // Create a SourceBuffer
   SourceBuffer *sb = xmalloc(sizeof(SourceBuffer));
-  SourceBuffer_init(sb, bufferZ, NULL);
+  SourceBuffer_init(
+      sb, bufferZ, StringTable_getString(&tsm->st, StringRef_fromCString(filename)), NULL);
 
   // Add to SourceMgr
-  tsm->testBufferId = SourceMgr_addBuffer(&tsm->sm, sb, filename);
+  tsm->testBufferId = SourceMgr_addBuffer(&tsm->sm, sb);
   tsm->testBuffer = sb;
 }
 

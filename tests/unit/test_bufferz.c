@@ -35,13 +35,11 @@ static void testBasicCreation(void) {
 
   // Set ID and name for testing
   BufferZ_setId(&buffer, 42);
-  BufferZ_setName(&buffer, "test buffer");
 
   // Test accessors
   TEST_ASSERT_PTR_EQ(BufferZ_getStart(&buffer), ownedStr, "start pointer should match");
   TEST_ASSERT_PTR_EQ(BufferZ_getEnd(&buffer), ownedStr + len, "end pointer should match");
   TEST_ASSERT_INT_EQ(BufferZ_getId(&buffer), 42, "ID should match");
-  TEST_ASSERT(strcmp(BufferZ_getName(&buffer), "test buffer") == 0, "name should match");
 
   // Verify buffer content
   size_t bufferLen = BufferZ_getEnd(&buffer) - BufferZ_getStart(&buffer);

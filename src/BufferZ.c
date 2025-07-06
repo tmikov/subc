@@ -29,7 +29,6 @@ void BufferZ_init(
   buffer->start = start;
   buffer->end = end;
   buffer->id = INVALID_BUFFER_ID;
-  buffer->name = NULL;
   buffer->customDestroy = customDestroy;
   buffer->context = context;
 }
@@ -51,7 +50,6 @@ void BufferZ_done(BufferZ *buffer) {
   buffer->start = NULL;
   buffer->end = NULL;
   buffer->id = 0;
-  buffer->name = NULL;
   buffer->customDestroy = NULL;
   buffer->context = NULL;
 }

@@ -11,6 +11,7 @@
 
 #include "SourceMgr.h"
 #include "StringBuffer.h"
+#include "StringTable.h"
 #include "TypedPtrVector.h"
 
 /// Captured diagnostic information for testing.
@@ -55,6 +56,10 @@ typedef struct TestDiagnosticCapture {
 /// Provides a SourceMgr pre-configured for unit testing with diagnostic
 /// capture and convenient test source buffer management.
 typedef struct TestSourceMgr {
+  /// Memory allocator for temporary allocations.
+  BumpAlloc alloc;
+  /// StringTable for filename uniquing.
+  StringTable st;
   /// The underlying SourceMgr
   SourceMgr sm;
   /// Diagnostic capture handler

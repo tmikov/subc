@@ -33,8 +33,8 @@ int main(int argc, char *argv[]) {
   }
 
   SourceBuffer *sb = xmalloc(sizeof(SourceBuffer));
-  SourceBuffer_init(sb, &source, NULL);
-  SourceMgr_addBuffer(&sm, sb, argv[1]);
+  SourceBuffer_init(sb, &source, StringTable_getString(&st, StringRef_fromCString(argv[1])), NULL);
+  SourceMgr_addBuffer(&sm, sb);
 
   PP pp;
   PP_init(&pp, &alloc, &sm, sb, &st);

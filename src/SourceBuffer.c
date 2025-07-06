@@ -6,7 +6,6 @@
 #include "Algo.h"
 
 #include <assert.h>
-#include <stdint.h>
 #include <string.h>
 
 /// Populate the physicalLines vector by scanning for newlines.
@@ -128,12 +127,18 @@ static bool SourceBuffer_isValidLocation(SourceBuffer *sb, SMLoc loc) {
   return loc >= start && loc <= end;
 }
 
-void SourceBuffer_init(SourceBuffer *sb, BufferZ *source, SmallVoidVector *linePointers) {
+void SourceBuffer_init(
+    SourceBuffer *sb,
+    BufferZ *source,
+    UniqString *filename,
+    SmallVoidVector *linePointers) {
   assert(sb != NULL && "sb cannot be NULL");
   assert(source != NULL && "source cannot be NULL");
 
   // Copy the BufferZ structure (transferring ownership)
   BufferZ_moveInit(&sb->buffer, source);
+
+  sb->filename = filename;
 
   // Initialize other fields
   VarSizeVector_init(&sb->logicalLineDescriptors, sizeof(LogicalLineDescriptor));
@@ -198,7 +203,7 @@ void SourceBuffer_appendLogicalLineMapping(
     SourceBuffer *sb,
     SMLoc startLoc,
     size_t logicalLine,
-    const char *filename) {
+    UniqString *filename) {
   assert(sb != NULL && "sb cannot be NULL");
   assert(filename != NULL && "filename cannot be NULL");
   assert(logicalLine > 0 && "logical line must be 1-based");
@@ -287,7 +292,7 @@ bool SourceBuffer_getLineInfoForLoc(SourceBuffer *sb, SMLoc loc, SourceBufferLin
   // The line containing loc is at index - 1
   info->physicalLineNo = index - 1;
   info->lineContents = SourceBuffer_getPhysicalLineContents(sb, info->physicalLineNo);
-  info->physicalFileName = BufferZ_getName(&sb->buffer);
+  info->physicalFileName = sb->filename;
 
   return true;
 }
@@ -313,7 +318,7 @@ void SourceBuffer_getLogicalLineInfo(SourceBuffer *sb, SourceBufferLineInfo *inf
     info->logicalLineNo = desc->logicalLineNo + offset;
   } else {
     // Default to physical line + 1 and buffer filename
-    info->logicalFileName = BufferZ_getName(&sb->buffer);
+    info->logicalFileName = sb->filename;
     info->logicalLineNo = info->physicalLineNo + 1;
   }
 }

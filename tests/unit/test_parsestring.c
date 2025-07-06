@@ -2,8 +2,8 @@
 
 #include "BufferZ.h"
 #include "ParseString.h"
-#include "SourceMgr.h"
 #include "StringBuffer.h"
+#include "TestSourceMgr.h"
 #include "test_common.h"
 #include "xmalloc.h"
 
@@ -16,25 +16,13 @@
 /// \param isChar True for character constant, false for string
 /// \return True if parsing succeeded
 static bool parseHelper(const char *input, StringBuffer *output, bool isChar) {
-  // Create a copy of the input string that we can own
-  size_t len = strlen(input);
-  char *buffer = xmalloc(len + 1);
-  memcpy(buffer, input, len + 1);
+  TestSourceMgr sm;
+  TestSourceMgr_init(&sm);
+  TestSourceMgr_setSource(&sm, input, "test.c");
 
-  BufferZ bufferZ;
-  BufferZ_init(&bufferZ, buffer, buffer + len, NULL, NULL);
+  bool result = parseCString(&sm.sm, TestSourceMgr_getSourceRange(&sm), isChar, output);
 
-  SourceBuffer *sb = xmalloc(sizeof(SourceBuffer));
-  SourceBuffer_init(sb, &bufferZ, NULL);
-
-  SourceMgr sm;
-  SourceMgr_init(&sm);
-  SourceMgr_addBuffer(&sm, sb, "test.c");
-
-  SMRange range = {buffer, buffer + len};
-  bool result = parseCString(&sm, range, isChar, output);
-
-  SourceMgr_done(&sm);
+  TestSourceMgr_done(&sm);
   return result;
 }
 

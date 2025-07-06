@@ -12,6 +12,40 @@
 /// \return true if \p curChar points to the end of the current buffer.
 #define IS_AT_EOF(curChar) (*(curChar) == '\0' && (curChar) == plex->buf.sb->buffer.end)
 
+static void PPLexBuffer_init(PPLexBuffer *buf, PPLexBufferKind kind, SourceBuffer *sb) {
+  buf->kind = kind;
+  buf->sb = sb;
+  buf->logicalFilename = NULL;
+  buf->logicalLineOffset = 0;
+  SourceBuffer_populatePhysicalLines(sb);
+  buf->physLineCount = SourceBuffer_getPhysicalLineCount(sb);
+  buf->physLineNo = 0;
+  buf->curChar = sb->buffer.start;
+}
+
+/// Append a logical line mapping to the specified pplex buffer.
+/// If the mapping is benign (no change in offset or filename), do nothing.
+static void PPlexBuffer_appendLogicalLineMapping(
+    PPLexBuffer *lexBuf,
+    size_t logicalLine,
+    UniqString *logicalFilename) {
+  UniqString *oldName = lexBuf->logicalFilename ? lexBuf->logicalFilename : lexBuf->sb->filename;
+  assert(oldName && "lexBuf->physFilename must not be NULL");
+  size_t oldOffset = lexBuf->logicalFilename ? lexBuf->logicalLineOffset : 1;
+
+  if (logicalFilename == NULL)
+    logicalFilename = oldName;
+  size_t newOffset = logicalLine - lexBuf->physLineNo;
+
+  // If the mapping is benign, skip it.
+  if (newOffset == oldOffset && logicalFilename == oldName)
+    return;
+
+  SourceBuffer_appendLogicalLineMapping(lexBuf->sb, lexBuf->curChar, logicalLine, logicalFilename);
+  lexBuf->logicalFilename = logicalFilename;
+  lexBuf->logicalLineOffset = logicalLine - lexBuf->physLineNo;
+}
+
 /// Save the current buffer state onto the buffer stack.
 ///
 /// Used when switching to a new buffer (e.g., for line continuations).
@@ -27,19 +61,7 @@ static void pushCurBuffer(PPLex *plex) {
 ///
 /// \param plex The lexer whose buffer state to restore.
 static void popCurBuffer(PPLex *plex) {
-  plex->buf = *(PPLexBuffer *)VarSizeVector_back(&plex->bufferStack);
-  VarSizeVector_popBack(&plex->bufferStack);
-}
-
-static void setNewBuffer(PPLex *plex, SourceBuffer *sb) {
-  plex->buf.sb = sb;
-  plex->buf.logicalFilename = BufferZ_getName(&sb->buffer);
-  plex->buf.mappingLogicalLineNo = 0;
-  plex->buf.mappingPhysLineNo = SIZE_MAX;
-  SourceBuffer_populatePhysicalLines(sb);
-  plex->buf.physLineCount = SourceBuffer_getPhysicalLineCount(sb);
-  plex->buf.physLineNo = 0;
-  plex->buf.curChar = sb->buffer.start;
+  plex->buf = *(PPLexBuffer *)VarSizeVector_popBack(&plex->bufferStack);
 }
 
 /// Push the current buffer and switch to a new source buffer.
@@ -50,15 +72,15 @@ static void setNewBuffer(PPLex *plex, SourceBuffer *sb) {
 /// \param sb The new source buffer to switch to.
 static void pushAndStartNewBuffer(
     PPLex *plex,
+    PPLexBufferKind kind,
     SourceBuffer *sb,
     size_t logicalLineNo,
-    const char *logicalFilename) {
+    UniqString *logicalFilename) {
   SourceBuffer_appendLogicalLineMapping(sb, sb->buffer.start, logicalLineNo, logicalFilename);
   pushCurBuffer(plex);
-  setNewBuffer(plex, sb);
+  PPLexBuffer_init(&plex->buf, kind, sb);
   plex->buf.logicalFilename = logicalFilename;
-  plex->buf.mappingLogicalLineNo = logicalLineNo;
-  plex->buf.mappingPhysLineNo = 0;
+  plex->buf.logicalLineOffset = logicalLineNo /* - plex->buf.physLineNo : it is 0 */;
 }
 
 /// Handle line continuations by concatenating lines ending with backslash.
@@ -131,18 +153,39 @@ static void concatNewLines(PPLex *plex) {
   BufferZ_init(&bufZ, newSource, dest, NULL, NULL);
 
   SourceBuffer *newSB = xmalloc(sizeof(SourceBuffer));
-  SourceBuffer_init(newSB, &bufZ, &lines);
-  SourceMgr_addBuffer(plex->sm, newSB, NULL);
+  SourceBuffer_init(newSB, &bufZ, NULL, &lines);
+  SourceMgr_addBuffer(plex->sm, newSB);
   size_t logicalLineNo;
-  if (plex->buf.mappingLogicalLineNo) {
-    logicalLineNo =
-        plex->buf.physLineNo - plex->buf.mappingPhysLineNo + plex->buf.mappingLogicalLineNo;
+  UniqString *logicalFilename;
+  if (plex->buf.logicalFilename) {
+    logicalFilename = plex->buf.logicalFilename;
+    logicalLineNo = plex->buf.physLineNo + plex->buf.logicalLineOffset;
   } else {
+    logicalFilename = plex->buf.sb->filename;
     logicalLineNo = startPhysLineNo + 1; // Logical line is 1-based
   }
-  pushAndStartNewBuffer(plex, newSB, logicalLineNo, plex->buf.logicalFilename);
+  pushAndStartNewBuffer(plex, PPLEX_CONCAT_BUFFER, newSB, logicalLineNo, logicalFilename);
 
   StringRefVector_done(&origLines);
+}
+
+static void propagateLogicalMappingToParent(PPLex *plex) {
+  PPLexBuffer *curBuf = &plex->buf;
+  assert(
+      curBuf->kind == PPLEX_CONCAT_BUFFER &&
+      "propagateLogicalMappingToParent only applies to concatenated buffers");
+
+  // No mapping? Nothing to apply.
+  // NOTE that this can't happen currently, since concat buffers always have a mapping.
+  if (!curBuf->logicalFilename)
+    return;
+
+  size_t physLineCount = SourceBuffer_getPhysicalLineCount(curBuf->sb);
+
+  PPLexBuffer *parent = VarSizeVector_back(&plex->bufferStack);
+
+  PPlexBuffer_appendLogicalLineMapping(
+      parent, physLineCount + curBuf->logicalLineOffset, curBuf->logicalFilename);
 }
 
 void PPLex_init(PPLex *plex, BumpAlloc *alloc, SourceMgr *sm) {
@@ -171,28 +214,13 @@ void PPLex_done(PPLex *plex) {
 void PPLex_start(PPLex *plex, SourceBuffer *sb) {
   assert(plex->buf.sb == NULL && "PPLex already started");
 
-  setNewBuffer(plex, sb);
+  PPLexBuffer_init(&plex->buf, PPLEX_SOURCE_BUFFER, sb);
   concatNewLines(plex);
 }
 
-void PPLex_appendLogicalLineMapping(PPLex *plex, size_t logicalLine, const char *filename) {
+void PPLex_appendLogicalLineMapping(PPLex *plex, size_t logicalLine, UniqString *logicalFilename) {
   assert(plex->buf.sb && "PPLex not started");
-
-  if (filename == NULL) {
-    if (plex->buf.logicalFilename)
-      filename = plex->buf.logicalFilename;
-    else {
-      filename = BufferZ_getName(&plex->buf.sb->buffer);
-      if (!filename)
-        filename = "<unknown>";
-    }
-  }
-  assert(filename && "filename must be set by now");
-
-  plex->buf.logicalFilename = filename;
-  SourceBuffer_appendLogicalLineMapping(plex->buf.sb, plex->buf.curChar, logicalLine, filename);
-  plex->buf.mappingLogicalLineNo = logicalLine;
-  plex->buf.mappingPhysLineNo = plex->buf.physLineNo;
+  PPlexBuffer_appendLogicalLineMapping(&plex->buf, logicalLine, logicalFilename);
 }
 
 /// Parse a character or string constant starting at the given position.
@@ -267,8 +295,10 @@ static const char *scanCharOrStrConstant(PPLex *plex, const char *curChar, char 
         if (!isxdigit(*curChar)) {
           if (!(plex->tok.flags & TOKEN_FLAG_ERROR)) {
             plex->tok.flags |= TOKEN_FLAG_ERROR;
-            SourceMgr_reportError(
-                plex->sm, (SMLoc)(curChar - 1), "\\x used with no following hex digits");
+            SourceMgr_reportErrorWithRange(
+                plex->sm,
+                SMRange_toHere(curChar - 1, curChar),
+                "\\x used with no following hex digits");
           }
         }
         while (isxdigit(*curChar))
@@ -382,11 +412,12 @@ loop:
   case '\0':
     // End of buffer?
     if (curChar == plex->buf.sb->buffer.end) {
+      plex->buf.curChar = curChar;
+      plex->tok.range.start = plex->tok.range.end = curChar;
+
       // Is there a buffer to pop? If not, we are at EOF.
       if (plex->bufferStack.size == 0) {
         plex->tok.kind = TOK_EOF;
-        plex->tok.range.start = plex->tok.range.end = curChar;
-        plex->buf.curChar = curChar;
         return;
       }
 
@@ -394,15 +425,22 @@ loop:
       // in the previous buffer.
       if (plex->tok.kind != TOK_EOL) {
         plex->tok.kind = TOK_EOL;
-        plex->tok.range.start = plex->tok.range.end = curChar;
-        plex->buf.curChar = curChar;
         return;
       }
 
-      // Continue scanning from the previous buffer.
+      if (plex->buf.kind == PPLEX_CONCAT_BUFFER) {
+        // If we are in a concatenated buffer, we need to pop the previous buffer
+        // and continue scanning from there.
+        propagateLogicalMappingToParent(plex);
+        popCurBuffer(plex);
+        curChar = plex->buf.curChar;
+        goto loop;
+      }
+
+      // Otherwise, pop the buffer and return an EOF token.
       popCurBuffer(plex);
-      curChar = plex->buf.curChar;
-      goto loop;
+      plex->tok.kind = TOK_EOF;
+      return;
     } else {
       // A zero character in the middle of the buffer is unexpected.
       goto case_unexpected;

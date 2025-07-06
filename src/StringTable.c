@@ -37,9 +37,9 @@ const UniqString *StringTable_getString(StringTable *table, StringRef key) {
   if (inserted) {
     // This is a new string, we need to allocate and intern it
 
-    // Allocate space for UniqString + string data + null terminator
-    size_t allocSize = sizeof(UniqString) + key.length + 1;
-    UniqString *uniqStr = (UniqString *)BumpAlloc_alloc(table->allocator, allocSize);
+    // Allocate space for UniqStringM + string data + null terminator
+    size_t allocSize = sizeof(UniqStringM) + key.length + 1;
+    UniqStringM *uniqStr = BumpAlloc_alloc(table->allocator, allocSize);
 
     // Copy the string data
     memcpy(uniqStr->data, key.data, key.length);
@@ -55,5 +55,5 @@ const UniqString *StringTable_getString(StringTable *table, StringRef key) {
     entry->value = uniqStr;
   }
 
-  return (const UniqString *)entry->value;
+  return (UniqString *)entry->value;
 }

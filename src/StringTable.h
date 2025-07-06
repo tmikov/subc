@@ -39,12 +39,15 @@
 
 /// Unique interned string structure.
 /// The actual string data follows immediately after this struct in memory.
-typedef struct UniqString {
+typedef struct UniqStringM {
   /// StringRef pointing to the data array below
   StringRef str;
   /// Flexible array member containing the null-terminated string data
   char data[];
-} UniqString;
+} UniqStringM;
+
+/// Consumers of this type should use const pointers to ensure immutability.
+typedef const UniqStringM UniqString;
 
 /// String interning table
 typedef struct StringTable {

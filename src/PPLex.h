@@ -10,6 +10,7 @@
 
 #include "BumpAlloc.h"
 #include "SourceMgr.h"
+#include "StringTable.h"
 #include "VarSizeVector.h"
 
 #include <stdbool.h>
@@ -101,20 +102,24 @@ typedef struct Token {
   SMRange range;
 } Token;
 
+typedef enum {
+  PPLEX_SOURCE_BUFFER,
+  PPLEX_CONCAT_BUFFER,
+} PPLexBufferKind;
+
 /// Represents the current lexing position within a source buffer.
 typedef struct PPLexBuffer {
+  /// The kind of buffer being lexed (source, concatenated, etc).
+  PPLexBufferKind kind;
+
   /// The source buffer being lexed.
   SourceBuffer *sb;
 
-  /// Current logical filename, if set.
-  const char *logicalFilename;
+  /// Current logical filename. Must be set if there is a logical mapping.
+  UniqString *logicalFilename;
 
-  // TODO: consider combining these two below into a single "offset" field.
-
-  /// Logical line number from the start of last logical mapping. 0 if not set.
-  size_t mappingLogicalLineNo;
-  /// Physical line number from the start of last logical mapping.
-  size_t mappingPhysLineNo;
+  /// logicalLineNo - physicalLineLo.
+  size_t logicalLineOffset;
 
   /// Number of physical lines in the source buffer (cached for efficiency).
   size_t physLineCount;
@@ -164,8 +169,8 @@ void PPLex_start(PPLex *plex, SourceBuffer *sb);
 ///
 /// \param plex The preprocessor lexer (must not be NULL).
 /// \param logicalLine Logical line number from #line directive (1-based)
-/// \param filename Filename from #line directive (borrowed, not copied)
-void PPLex_appendLogicalLineMapping(PPLex *plex, size_t logicalLine, const char *filename);
+/// \param logicalFilename Filename from #line directive (borrowed, not copied)
+void PPLex_appendLogicalLineMapping(PPLex *plex, size_t logicalLine, UniqString *logicalFilename);
 
 /// Advance to the next token in the input stream.
 ///

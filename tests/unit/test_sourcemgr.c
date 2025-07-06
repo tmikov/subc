@@ -12,6 +12,16 @@
 
 /// Test basic buffer management.
 static void test_buffer_management() {
+  // Setup BumpAlloc and StringTable for filenames
+  BumpAlloc alloc;
+  BumpAlloc_init(&alloc, 4096, 65536, 1024);
+
+  StringTable st;
+  StringTable_init(&st, &alloc);
+
+  UniqString *file1 = StringTable_getString(&st, StringRef_fromCString("test1.c"));
+  UniqString *file2 = StringTable_getString(&st, StringRef_fromCString("test2.c"));
+
   SourceMgr sm;
   SourceMgr_init(&sm);
 
@@ -26,12 +36,12 @@ static void test_buffer_management() {
   SourceBuffer *sb1 = xmalloc(sizeof(SourceBuffer));
   SourceBuffer *sb2 = xmalloc(sizeof(SourceBuffer));
 
-  SourceBuffer_init(sb1, &bufferZ1, NULL);
-  SourceBuffer_init(sb2, &bufferZ2, NULL);
+  SourceBuffer_init(sb1, &bufferZ1, file1, NULL);
+  SourceBuffer_init(sb2, &bufferZ2, file2, NULL);
 
   // Add buffers
-  BufferID id1 = SourceMgr_addBuffer(&sm, sb1, "test1.c");
-  BufferID id2 = SourceMgr_addBuffer(&sm, sb2, "test2.c");
+  BufferID id1 = SourceMgr_addBuffer(&sm, sb1);
+  BufferID id2 = SourceMgr_addBuffer(&sm, sb2);
 
   TEST_ASSERT(id1 == 0, "First buffer should have ID 0");
   TEST_ASSERT(id2 == 1, "Second buffer should have ID 1");
@@ -44,20 +54,28 @@ static void test_buffer_management() {
   TEST_ASSERT(retrieved2 == sb2, "Retrieved buffer should match original");
   TEST_ASSERT(BufferZ_getId(&retrieved1->buffer) == id1, "Buffer ID should be set correctly");
   TEST_ASSERT(BufferZ_getId(&retrieved2->buffer) == id2, "Buffer ID should be set correctly");
-  TEST_ASSERT(
-      strcmp(BufferZ_getName(&retrieved1->buffer), "test1.c") == 0, "Display name should match");
-  TEST_ASSERT(
-      strcmp(BufferZ_getName(&retrieved2->buffer), "test2.c") == 0, "Display name should match");
+  TEST_ASSERT(strcmp(retrieved1->filename->data, "test1.c") == 0, "Display name should match");
+  TEST_ASSERT(strcmp(retrieved2->filename->data, "test2.c") == 0, "Display name should match");
 
   // Test invalid ID - commented out as SourceMgr_getBuffer requires valid ID
   // SourceBuffer *invalid = SourceMgr_getBuffer(&sm, 999);
   // TEST_ASSERT(invalid == NULL, "Invalid ID should return NULL");
 
   SourceMgr_done(&sm);
+
+  StringTable_done(&st);
+  BumpAlloc_done(&alloc);
 }
 
 /// Test SMLoc to buffer mapping.
 static void test_location_mapping() {
+  // Setup BumpAlloc and StringTable for filenames
+  BumpAlloc alloc;
+  BumpAlloc_init(&alloc, 4096, 65536, 1024);
+
+  StringTable st;
+  StringTable_init(&st, &alloc);
+
   SourceMgr sm;
   SourceMgr_init(&sm);
 
@@ -72,11 +90,11 @@ static void test_location_mapping() {
   SourceBuffer *sb1 = xmalloc(sizeof(SourceBuffer));
   SourceBuffer *sb2 = xmalloc(sizeof(SourceBuffer));
 
-  SourceBuffer_init(sb1, &bufferZ1, NULL);
-  SourceBuffer_init(sb2, &bufferZ2, NULL);
+  SourceBuffer_init(sb1, &bufferZ1, NULL, NULL);
+  SourceBuffer_init(sb2, &bufferZ2, NULL, NULL);
 
-  BufferID id1 = SourceMgr_addBuffer(&sm, sb1, NULL);
-  BufferID id2 = SourceMgr_addBuffer(&sm, sb2, NULL);
+  BufferID id1 = SourceMgr_addBuffer(&sm, sb1);
+  BufferID id2 = SourceMgr_addBuffer(&sm, sb2);
 
   // Test location finding
   SMLoc loc1 = content1 + 5; // Points into buffer 1
@@ -104,6 +122,9 @@ static void test_location_mapping() {
   TEST_ASSERT(notFound == INVALID_BUFFER_ID, "Outside location should return invalid ID");
 
   SourceMgr_done(&sm);
+
+  StringTable_done(&st);
+  BumpAlloc_done(&alloc);
 }
 
 /// Test warning control.
@@ -179,6 +200,15 @@ static void testDiagHandler(const DiagnosticInfo *info, void *context) {
 
 /// Test diagnostic reporting.
 static void test_diagnostic_reporting() {
+  // Setup BumpAlloc and StringTable for filenames
+  BumpAlloc alloc;
+  BumpAlloc_init(&alloc, 4096, 65536, 1024);
+
+  StringTable st;
+  StringTable_init(&st, &alloc);
+
+  UniqString *testFile = StringTable_getString(&st, StringRef_fromCString("test.c"));
+
   SourceMgr sm;
   SourceMgr_init(&sm);
 
@@ -192,8 +222,8 @@ static void test_diagnostic_reporting() {
   BufferZ_init(&bufferZ, content, content + strlen(content), NULL, NULL);
 
   SourceBuffer *sb = xmalloc(sizeof(SourceBuffer));
-  SourceBuffer_init(sb, &bufferZ, NULL);
-  SourceMgr_addBuffer(&sm, sb, "test.c");
+  SourceBuffer_init(sb, &bufferZ, testFile, NULL);
+  SourceMgr_addBuffer(&sm, sb);
 
   // Test error reporting
   SMLoc loc = content + 5;
@@ -232,6 +262,9 @@ static void test_diagnostic_reporting() {
   TEST_ASSERT(ctx.lastKind == DIAG_KIND_ERROR, "Warning as error should report as error");
 
   SourceMgr_done(&sm);
+
+  StringTable_done(&st);
+  BumpAlloc_done(&alloc);
 }
 
 /// Test diagnostic statistics.
@@ -266,6 +299,13 @@ static void test_diagnostic_statistics() {
 
 /// Test range-based diagnostics.
 static void test_range_diagnostics() {
+  // Setup BumpAlloc and StringTable for filenames
+  BumpAlloc alloc;
+  BumpAlloc_init(&alloc, 4096, 65536, 1024);
+
+  StringTable st;
+  StringTable_init(&st, &alloc);
+
   SourceMgr sm;
   SourceMgr_init(&sm);
 
@@ -279,8 +319,8 @@ static void test_range_diagnostics() {
   BufferZ_init(&bufferZ, content, content + strlen(content), NULL, NULL);
 
   SourceBuffer *sb = xmalloc(sizeof(SourceBuffer));
-  SourceBuffer_init(sb, &bufferZ, NULL);
-  SourceMgr_addBuffer(&sm, sb, "test.c");
+  SourceBuffer_init(sb, &bufferZ, NULL, NULL);
+  SourceMgr_addBuffer(&sm, sb);
 
   // Report error with range
   SMRange range = {content + 8, content + 15}; // "3.14159"
@@ -296,6 +336,9 @@ static void test_range_diagnostics() {
   TEST_ASSERT(ctx.warningCount == 1, "Should have one warning");
 
   SourceMgr_done(&sm);
+
+  StringTable_done(&st);
+  BumpAlloc_done(&alloc);
 }
 
 /// Test diagnostic options.
@@ -328,6 +371,17 @@ static void test_diagnostic_options() {
 
 /// Test with multiple buffers to ensure sorting works.
 static void test_multiple_buffers() {
+  // Setup BumpAlloc and StringTable for filenames
+  BumpAlloc alloc;
+  BumpAlloc_init(&alloc, 4096, 65536, 1024);
+
+  StringTable st;
+  StringTable_init(&st, &alloc);
+
+  UniqString *file1 = StringTable_getString(&st, StringRef_fromCString("file1.c"));
+  UniqString *file2 = StringTable_getString(&st, StringRef_fromCString("file2.c"));
+  UniqString *file3 = StringTable_getString(&st, StringRef_fromCString("file3.c"));
+
   SourceMgr sm;
   SourceMgr_init(&sm);
 
@@ -345,14 +399,14 @@ static void test_multiple_buffers() {
   SourceBuffer *sb2 = xmalloc(sizeof(SourceBuffer));
   SourceBuffer *sb3 = xmalloc(sizeof(SourceBuffer));
 
-  SourceBuffer_init(sb1, &bufferZ1, NULL);
-  SourceBuffer_init(sb2, &bufferZ2, NULL);
-  SourceBuffer_init(sb3, &bufferZ3, NULL);
+  SourceBuffer_init(sb1, &bufferZ1, file1, NULL);
+  SourceBuffer_init(sb2, &bufferZ2, file2, NULL);
+  SourceBuffer_init(sb3, &bufferZ3, file3, NULL);
 
   // Add in mixed order
-  BufferID id2 = SourceMgr_addBuffer(&sm, sb2, "file2.c");
-  BufferID id1 = SourceMgr_addBuffer(&sm, sb1, "file1.c");
-  BufferID id3 = SourceMgr_addBuffer(&sm, sb3, "file3.c");
+  BufferID id2 = SourceMgr_addBuffer(&sm, sb2);
+  BufferID id1 = SourceMgr_addBuffer(&sm, sb1);
+  BufferID id3 = SourceMgr_addBuffer(&sm, sb3);
 
   // Test that all locations resolve correctly
   TEST_ASSERT(SourceMgr_findBufferContainingLoc(&sm, content1 + 2) == id1, "Should find buffer 1");
@@ -360,6 +414,9 @@ static void test_multiple_buffers() {
   TEST_ASSERT(SourceMgr_findBufferContainingLoc(&sm, content3 + 2) == id3, "Should find buffer 3");
 
   SourceMgr_done(&sm);
+
+  StringTable_done(&st);
+  BumpAlloc_done(&alloc);
 }
 
 int test_sourcemgr_main(void) {

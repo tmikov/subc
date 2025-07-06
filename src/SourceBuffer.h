@@ -11,6 +11,7 @@
 #include "BufferZ.h"
 #include "SmallVoidVector.h"
 #include "StringRef.h"
+#include "StringTable.h"
 #include "VarSizeVector.h"
 
 #include <stdbool.h>
@@ -47,7 +48,7 @@ struct LogicalLineDescriptor {
   /// Logical line number (1-based, from #line directive).
   size_t logicalLineNo;
   /// Filename from #line directive (borrowed pointer, not owned).
-  const char *filename;
+  UniqString *filename;
 };
 typedef struct LogicalLineDescriptor LogicalLineDescriptor;
 
@@ -55,6 +56,9 @@ typedef struct LogicalLineDescriptor LogicalLineDescriptor;
 struct SourceBuffer {
   /// The underlying buffer containing source text (embedded, not a pointer).
   BufferZ buffer;
+
+  /// Physical file name.
+  UniqString *filename;
 
   /// Vector of pointers to the start of each physical line.
   /// Entry N contains pointer to start of physical line N (0-based).
@@ -80,8 +84,13 @@ typedef struct SourceBuffer SourceBuffer;
 ///
 /// \param sb The SourceBuffer to initialize
 /// \param source The BufferZ to transfer ownership from (will be zeroed)
+/// \param filename The physical file name for the buffer (borrowed, not copied)
 /// \param linePointers Optional pre-existing vector of line pointers (ownership transferred)
-void SourceBuffer_init(SourceBuffer *sb, BufferZ *source, SmallVoidVector *linePointers);
+void SourceBuffer_init(
+    SourceBuffer *sb,
+    BufferZ *source,
+    UniqString *filename,
+    SmallVoidVector *linePointers);
 
 /// Move initialize SourceBuffer from another SourceBuffer. The destination
 /// SourceBuffer must not have been initialized before.
@@ -117,7 +126,7 @@ void SourceBuffer_appendLogicalLineMapping(
     SourceBuffer *sb,
     SMLoc startLoc,
     size_t logicalLine,
-    const char *filename);
+    UniqString *filename);
 
 /// Get the physical line number containing the given location.
 /// Returns SIZE_MAX if location is invalid or outside buffer.
@@ -137,10 +146,10 @@ struct SourceBufferLineInfo {
   StringRef lineContents;
   /// Physical file name (borrowed pointer, not owned).
   /// This is the original buffer name, not affected by #line directives.
-  const char *physicalFileName;
+  UniqString *physicalFileName;
 
   /// Logical file name, affected by #line directives.
-  const char *logicalFileName;
+  UniqString *logicalFileName;
   /// Logical line number (1-based).
   size_t logicalLineNo;
 };

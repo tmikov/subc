@@ -10,6 +10,10 @@
 
 int main(int argc, char **argv) {
   // Initialize SourceMgr
+  BumpAlloc alloc;
+  BumpAlloc_init(&alloc, 4096, 65536, 16483);
+  StringTable st;
+  StringTable_init(&st, &alloc);
   SourceMgr sm;
   SourceMgr_init(&sm);
 
@@ -33,12 +37,14 @@ int main(int argc, char **argv) {
   SourceBuffer *sb1 = xmalloc(sizeof(SourceBuffer));
   SourceBuffer *sb2 = xmalloc(sizeof(SourceBuffer));
 
-  SourceBuffer_init(sb1, &bufferZ1, NULL);
-  SourceBuffer_init(sb2, &bufferZ2, NULL);
+  SourceBuffer_init(
+      sb1, &bufferZ1, StringTable_getString(&st, StringRef_fromCString("main.c")), NULL);
+  SourceBuffer_init(
+      sb2, &bufferZ2, StringTable_getString(&st, StringRef_fromCString("helper.c")), NULL);
 
   // Add buffers to SourceMgr
-  SourceMgr_addBuffer(&sm, sb1, "main.c");
-  SourceMgr_addBuffer(&sm, sb2, "helper.c");
+  SourceMgr_addBuffer(&sm, sb1);
+  SourceMgr_addBuffer(&sm, sb2);
 
   printf("=== SourceMgr Demo ===\n\n");
 
@@ -81,6 +87,8 @@ int main(int argc, char **argv) {
 
   // Clean up
   SourceMgr_done(&sm);
+  StringTable_done(&st);
+  BumpAlloc_done(&alloc);
 
   return hasErrors ? 1 : 0;
 }

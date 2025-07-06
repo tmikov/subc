@@ -56,9 +56,6 @@ struct BufferZ {
   /// Unique identifier for this buffer.
   BufferID id;
 
-  /// Name of the buffer (not owned by BufferZ).
-  const char *name;
-
   /// Custom destructor function for cleaning up the buffer data.
   BufferZDestructor customDestroy;
 
@@ -125,29 +122,6 @@ static inline BufferID BufferZ_getId(const BufferZ *buffer) {
 static inline void BufferZ_setId(BufferZ *buffer, BufferID id) {
   assert(buffer != NULL && "buffer cannot be NULL");
   buffer->id = id;
-}
-
-/// Gets the name of the buffer.
-///
-/// The name is not owned by the buffer and may be NULL.
-///
-/// \param buffer The BufferZ instance
-/// \return The name assigned to this buffer, or NULL if none
-static inline const char *BufferZ_getName(const BufferZ *buffer) {
-  assert(buffer != NULL && "buffer cannot be NULL");
-  return buffer->name;
-}
-
-/// Sets the name of the buffer.
-///
-/// The name is not owned by the buffer. The caller must ensure the
-/// string remains valid for the lifetime of the BufferZ.
-///
-/// \param buffer The BufferZ instance
-/// \param name The name to assign to this buffer (may be NULL)
-static inline void BufferZ_setName(BufferZ *buffer, const char *name) {
-  assert(buffer != NULL && "buffer cannot be NULL");
-  buffer->name = name;
 }
 
 /// Finalize a BufferZ instance.

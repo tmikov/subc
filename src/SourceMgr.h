@@ -142,9 +142,8 @@ void SourceMgr_done(SourceMgr *sm);
 ///
 /// \param sm The SourceMgr
 /// \param buffer The SourceBuffer to add (ownership transferred)
-/// \param displayName Optional display name for diagnostics
 /// \return The assigned buffer ID
-BufferID SourceMgr_addBuffer(SourceMgr *sm, SourceBuffer *buffer, const char *displayName);
+BufferID SourceMgr_addBuffer(SourceMgr *sm, SourceBuffer *buffer);
 
 /// Get buffer by ID.
 ///

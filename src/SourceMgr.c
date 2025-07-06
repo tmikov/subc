@@ -119,14 +119,13 @@ void SourceMgr_done(SourceMgr *sm) {
   VoidVector_done(&sm->sortedBuffers);
 }
 
-BufferID SourceMgr_addBuffer(SourceMgr *sm, SourceBuffer *buffer, const char *displayName) {
+BufferID SourceMgr_addBuffer(SourceMgr *sm, SourceBuffer *buffer) {
   assert(sm != NULL && "sm cannot be NULL");
   assert(buffer != NULL && "buffer cannot be NULL");
 
   // Assign buffer ID (vector index)
   BufferID id = (BufferID)SourceBufferVector_size(&sm->buffers);
   BufferZ_setId(&buffer->buffer, id);
-  BufferZ_setName(&buffer->buffer, displayName);
 
   // Add to main buffer vector
   SourceBufferVector_pushBack(&sm->buffers, buffer);
@@ -521,7 +520,8 @@ static void printDefaultDiagnostic(SourceMgr *sm, const DiagnosticInfo *info) {
       SourceBuffer_getLogicalLineInfo(buffer, &lineInfo);
 
       // Print filename:
-      fprintf(stream, "%s:", lineInfo.logicalFileName ? lineInfo.logicalFileName : "<unknown>");
+      fprintf(
+          stream, "%s:", lineInfo.logicalFileName ? lineInfo.logicalFileName->data : "<unknown>");
       // Print line:column
       size_t column = info->primaryLoc - lineInfo.lineContents.data;
       fprintf(stream, "%zu:%zu: ", lineInfo.logicalLineNo, column + 1); // Convert to 1-based
