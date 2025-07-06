@@ -9,6 +9,7 @@ if(MSVC)
   add_compile_options(/W4)
 else()
   add_compile_options(-Wall -Wextra -Wno-unused-parameter)
+  add_compile_options(-Werror)
 endif()
 
 set(EXTERNAL_DIR "${CMAKE_SOURCE_DIR}/external")
