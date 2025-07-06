@@ -116,7 +116,7 @@ static void testEmptyBuffer(void) {
   TEST_ASSERT_INT_EQ(destructorCalled, 1, "destructor should be called for empty buffer");
 }
 
-int main(void) {
+int test_bufferz_main(void) {
   printf("Running BufferZ tests...\n");
 
   testBasicCreation();

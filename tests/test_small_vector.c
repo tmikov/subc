@@ -627,7 +627,7 @@ static void testDoneBug(void) {
   TEST_PASS();
 }
 
-int main(void) {
+int test_small_vector_main(void) {
   printf("Testing SmallVector implementation...\n");
 
   testInit();

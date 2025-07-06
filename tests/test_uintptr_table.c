@@ -437,7 +437,7 @@ static void testIteratorNullParameters(void) {
   TEST_PASS();
 }
 
-int main(void) {
+int test_uintptr_table_main(void) {
   testTableCreation();
   testBasicInsertAndFind();
   testInsertKey();

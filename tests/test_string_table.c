@@ -335,7 +335,7 @@ static void testAllocatorOwnership(void) {
   TEST_PASS();
 }
 
-int main(void) {
+int test_string_table_main(void) {
   testBasicInterning();
   testDifferentStrings();
   testEmptyString();

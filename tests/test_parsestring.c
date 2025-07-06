@@ -208,7 +208,7 @@ static void testMixedContent(void) {
   StringBuffer_done(&output);
 }
 
-int main(void) {
+int test_parsestring_main(void) {
   testSimpleEscapes();
   testOctalEscapes();
   testHexEscapes();

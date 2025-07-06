@@ -304,7 +304,7 @@ static void test_error_locations(void) {
   TestSourceMgr_done(&tsm);
 }
 
-int main(void) {
+int test_parsehostint_main(void) {
   printf("Testing ParseHostInt...\n");
 
   test_basic_decimals();

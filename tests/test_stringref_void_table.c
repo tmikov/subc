@@ -513,7 +513,7 @@ static void testCollisions(void) {
   TEST_PASS();
 }
 
-int main(void) {
+int test_stringref_void_table_main(void) {
   testTableCreation();
   testBasicInsertAndFind();
   testInsertKey();

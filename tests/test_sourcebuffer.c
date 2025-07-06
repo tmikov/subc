@@ -428,7 +428,7 @@ static void test_no_final_newline(void) {
   printf("  ✓ Buffer without final newline\n");
 }
 
-int main(void) {
+int test_sourcebuffer_main(void) {
   printf("Running SourceBuffer tests...\n");
 
   test_init_done();

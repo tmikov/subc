@@ -236,7 +236,7 @@ static void test_locale_independence(void) {
   TEST_PARSE_FLOAT_FAIL("3,14", "invalid floating-point constant");
 }
 
-int main(void) {
+int test_parsehostfloat_main(void) {
   printf("Testing ParseHostFloat...\n");
 
   test_basic_doubles();

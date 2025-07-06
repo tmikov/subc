@@ -333,7 +333,7 @@ static void testDestructorHandling(void) {
   // If this doesn't crash, the destructor worked
 }
 
-int main(void) {
+int test_file_reader_main(void) {
   printf("Running file_reader tests...\n");
 
   testReadFd();

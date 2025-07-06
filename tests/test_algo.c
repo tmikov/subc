@@ -202,7 +202,7 @@ static void testEdgeCases(void) {
   TEST_ASSERT(range.last == &dups[5], "Equal range should end at array end");
 }
 
-int main(void) {
+int test_algo_main(void) {
   printf("Running Algo module tests...\n\n");
 
   printf("Testing lower_bound with integers...\n");

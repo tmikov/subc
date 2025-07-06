@@ -177,7 +177,7 @@ static void test_insert_resize_operations(void) {
   TestNodeVector_done(&vector);
 }
 
-int main(void) {
+int test_typed_ptr_vector_main(void) {
   test_typed_operations();
   test_front_back_operations();
   test_pop_erase_operations();

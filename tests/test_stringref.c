@@ -315,7 +315,7 @@ static void testEdgeCases(void) {
 }
 
 /// Main test runner
-int main(void) {
+int test_stringref_main(void) {
   testStringRefCreation();
   testCharacterAccess();
   testSubstringOperations();

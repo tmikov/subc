@@ -1,0 +1,174 @@
+/**
+ * @file consolidated_tests.c
+ * @brief Consolidated test runner that runs all unit tests
+ *
+ * This runner compiles all test object files together and provides
+ * a unified interface for running tests with pattern matching.
+ */
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+// Structure to hold test information
+typedef struct {
+  const char *name;
+  int (*func)(void);
+} Test;
+
+// External main functions from each test file
+extern int test_bufferz_main(void);
+extern int test_stringref_main(void);
+extern int test_growable_buffer_main(void);
+extern int test_file_reader_main(void);
+extern int test_sourcebuffer_main(void);
+extern int test_sourcemgr_main(void);
+extern int test_xmalloc_main(void);
+extern int test_uintptr_table_main(void);
+extern int test_stringbuffer_main(void);
+extern int test_void_vector_main(void);
+extern int test_varsizevector_main(void);
+extern int test_typed_ptr_vector_main(void);
+extern int test_algo_main(void);
+extern int test_bumpallocator_main(void);
+extern int test_terminal_main(void);
+extern int test_string_table_main(void);
+extern int test_stringref_void_table_main(void);
+extern int test_parsestring_main(void);
+extern int test_parsehostfloat_main(void);
+extern int test_parsehostint_main(void);
+extern int test_small_vector_main(void);
+extern int test_hello_main(void);
+
+// Array of all tests
+static Test tests[] = {
+    {"bufferz", test_bufferz_main},
+    {"stringref", test_stringref_main},
+    {"growable_buffer", test_growable_buffer_main},
+    {"file_reader", test_file_reader_main},
+    {"sourcebuffer", test_sourcebuffer_main},
+    {"sourcemgr", test_sourcemgr_main},
+    {"xmalloc", test_xmalloc_main},
+    {"uintptr_table", test_uintptr_table_main},
+    {"stringbuffer", test_stringbuffer_main},
+    {"void_vector", test_void_vector_main},
+    {"varsizevector", test_varsizevector_main},
+    {"typed_ptr_vector", test_typed_ptr_vector_main},
+    {"algo", test_algo_main},
+    {"bumpallocator", test_bumpallocator_main},
+    {"terminal", test_terminal_main},
+    {"string_table", test_string_table_main},
+    {"stringref_void_table", test_stringref_void_table_main},
+    {"parsestring", test_parsestring_main},
+    {"parsehostfloat", test_parsehostfloat_main},
+    {"parsehostint", test_parsehostint_main},
+    {"small_vector", test_small_vector_main},
+    {"hello", test_hello_main},
+};
+
+static const int num_tests = sizeof(tests) / sizeof(tests[0]);
+
+static int run_test(const Test *test) {
+  printf("========================================\n");
+  printf("Running test: %s\n", test->name);
+  printf("========================================\n");
+
+  int result = test->func();
+
+  if (result == 0) {
+    printf("\n✓ Test %s PASSED\n\n", test->name);
+  } else {
+    printf("\n✗ Test %s FAILED (exit code: %d)\n\n", test->name, result);
+  }
+
+  return result;
+}
+
+static int matches_pattern(const char *name, const char *pattern) {
+  if (!pattern || pattern[0] == '\0') {
+    return 1; // Empty pattern matches all
+  }
+  return strstr(name, pattern) != NULL;
+}
+
+static void print_usage(const char *prog) {
+  printf("Usage: %s [options] [pattern]\n", prog);
+  printf("\nOptions:\n");
+  printf("  -l, --list    List all available tests\n");
+  printf("  -h, --help    Show this help message\n");
+  printf("\nPattern:\n");
+  printf("  Run only tests whose names contain the pattern (substring match)\n");
+  printf("  If no pattern is specified, all tests are run\n");
+}
+
+static void list_tests(void) {
+  printf("Available tests:\n");
+  for (int i = 0; i < num_tests; i++) {
+    printf("  %s\n", tests[i].name);
+  }
+}
+
+int main(int argc, char *argv[]) {
+  const char *pattern = NULL;
+
+  // Parse arguments
+  for (int i = 1; i < argc; i++) {
+    if (strcmp(argv[i], "-h") == 0 || strcmp(argv[i], "--help") == 0) {
+      print_usage(argv[0]);
+      return 0;
+    } else if (strcmp(argv[i], "-l") == 0 || strcmp(argv[i], "--list") == 0) {
+      list_tests();
+      return 0;
+    } else if (argv[i][0] != '-') {
+      pattern = argv[i];
+      break;
+    } else {
+      fprintf(stderr, "Unknown option: %s\n", argv[i]);
+      print_usage(argv[0]);
+      return 1;
+    }
+  }
+
+  // Count matching tests
+  int matching_tests = 0;
+  for (int i = 0; i < num_tests; i++) {
+    if (matches_pattern(tests[i].name, pattern)) {
+      matching_tests++;
+    }
+  }
+
+  if (matching_tests == 0) {
+    printf("No tests match pattern: %s\n", pattern);
+    return 0;
+  }
+
+  // Run tests
+  printf("Running %d tests", matching_tests);
+  if (pattern) {
+    printf(" matching pattern '%s'", pattern);
+  }
+  printf("\n\n");
+
+  int passed = 0;
+  int failed = 0;
+
+  for (int i = 0; i < num_tests; i++) {
+    if (matches_pattern(tests[i].name, pattern)) {
+      if (run_test(&tests[i]) == 0) {
+        passed++;
+      } else {
+        failed++;
+      }
+    }
+  }
+
+  // Summary
+  printf("========================================\n");
+  printf("SUMMARY:\n");
+  printf("  Total:  %d\n", passed + failed);
+  printf("  Passed: %d\n", passed);
+  printf("  Failed: %d\n", failed);
+  printf("========================================\n");
+
+  return failed > 0 ? 1 : 0;
+}

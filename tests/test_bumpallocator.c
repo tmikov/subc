@@ -167,7 +167,7 @@ static int testMemoryIntegrity() {
   TEST_PASS();
 }
 
-int main() {
+int test_bumpallocator_main(void) {
   int result = 0;
 
   result |= testInit();

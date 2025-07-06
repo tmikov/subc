@@ -351,7 +351,7 @@ static void testGrowth(void) {
   TEST_PASS();
 }
 
-int main(void) {
+int test_void_vector_main(void) {
   testVectorCreation();
   testPushBackAndAccess();
   testFrontBackData();

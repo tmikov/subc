@@ -164,7 +164,7 @@ static void testDoneEdgeCases(void) {
   GrowableBuffer_done(&gb);
 }
 
-int main(void) {
+int test_growable_buffer_main(void) {
   printf("Running GrowableBuffer tests...\n");
 
   testInitAndDone();

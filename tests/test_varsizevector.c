@@ -468,7 +468,7 @@ static void testStructInlineStorage(void) {
   VarSizeVector_done(&container.vector);
 }
 
-int main(void) {
+int test_varsizevector_main(void) {
   testVectorCreation();
   testPushBackAndAccessChar();
   testPushBackAndAccessStruct();

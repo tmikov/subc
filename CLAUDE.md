@@ -452,11 +452,29 @@ The `templ` tool enables generic programming in C:
 - **Current Status**: All unit test suites passing (100% success rate)
 
 ### Unit Test Commands
-```bash
-# All tests
-ctest --verbose
 
-# Specific tests (by name)
+The project uses a consolidated test runner that compiles all tests into a single executable for faster builds and better organization.
+
+```bash
+# Run all tests
+./cmake-build-debug/tests/all_tests
+# Or via CTest
+ctest --verbose --build-dir cmake-build-debug
+
+# Run specific test
+./cmake-build-debug/tests/all_tests bufferz
+# Or via CTest
+ctest -R bufferz --build-dir cmake-build-debug
+
+# Run tests matching pattern (substring match)
+./cmake-build-debug/tests/all_tests string  # Runs stringref, stringbuffer, string_table
+# Or via CTest
+ctest -R string --build-dir cmake-build-debug
+
+# List available tests
+./cmake-build-debug/tests/all_tests --list
+
+# Individual test names for CTest
 ctest -R bufferz
 ctest -R bumpallocator
 ctest -R growable_buffer
@@ -478,6 +496,7 @@ ctest -R stringref_void_table
 ctest -R parsestring
 ctest -R parsehostfloat
 ctest -R parsehostint
+ctest -R small_vector
 ```
 
 ### FileCheck Integration Tests

@@ -98,7 +98,7 @@ static void testSequentialColors(void) {
   fclose(fp);
 }
 
-int main(void) {
+int test_terminal_main(void) {
   printf("Running Terminal module tests...\n\n");
 
   testGetSize();

@@ -124,7 +124,7 @@ static void testZeroSize(void) {
     free(ptr4);
 }
 
-int main(void) {
+int test_xmalloc_main(void) {
   printf("Running xmalloc tests...\n");
 
   testXmalloc();

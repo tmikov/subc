@@ -362,7 +362,7 @@ static void test_multiple_buffers() {
   SourceMgr_done(&sm);
 }
 
-int main() {
+int test_sourcemgr_main(void) {
   printf("Running SourceMgr tests...\n");
 
   test_buffer_management();

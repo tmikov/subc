@@ -354,7 +354,7 @@ static void testPrintfFormatting(void) {
 }
 
 /// Main test runner
-int main(void) {
+int test_stringbuffer_main(void) {
   testStringBufferCreation();
   testSubstringCreation();
   testCharacterAccess();
