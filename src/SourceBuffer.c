@@ -268,7 +268,7 @@ bool SourceBuffer_getLineInfoForLoc(SourceBuffer *sb, SMLoc loc, SourceBufferLin
   assert(info != NULL && "info cannot be NULL");
 
   // Mark the info as invalid initially.
-  info->loc = NULL;
+  memset(info, 0, sizeof(SourceBufferLineInfo));
 
   if (!SourceBuffer_isValidLocation(sb, loc))
     return false;
@@ -339,7 +339,7 @@ StringRef SourceBuffer_getPhysicalLineContents(SourceBuffer *sb, size_t physical
     // Not the last line - end is the character before the next line start
     const char *nextLineStart =
         *(const char **)SmallVoidVector_at(&sb->physicalLines, physicalLine + 1);
-    lineEnd = nextLineStart - 1;
+    lineEnd = nextLineStart;
   } else {
     // Last line - end is the buffer end
     lineEnd = BufferZ_getEnd(&sb->buffer);
