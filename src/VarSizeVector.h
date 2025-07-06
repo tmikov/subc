@@ -112,10 +112,12 @@ static inline void *VarSizeVector_pushBack(VarSizeVector *vector) {
 
 /// Pop the last element from the vector, which must not be empty.
 /// \param vector Vector to modify (must not be NULL)
-static inline void VarSizeVector_popBack(VarSizeVector *vector) {
+/// \return a pointer to the popped element (still in the vector)
+static inline void *VarSizeVector_popBack(VarSizeVector *vector) {
   assert(vector != NULL && "vector cannot be NULL");
   assert(vector->size != 0 && "vector cannot be empty");
   --vector->size;
+  return (char *)vector->data + (vector->size * vector->elementWidth);
 }
 
 /// Reserve capacity for at least the specified number of elements
