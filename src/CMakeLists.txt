@@ -43,4 +43,4 @@ target_link_libraries(c99 c99core)
 add_executable(sourcemgr_demo sourcemgr_demo.c)
 target_link_libraries(sourcemgr_demo c99core)
 
-# Template tool is now implemented in Python (templ.py)
+# Template tool is now implemented in Python (utils/templ.py)

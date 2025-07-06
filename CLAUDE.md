@@ -29,7 +29,7 @@ ctest -R <test_name>
 
 # Run main executables
 ./cmake-build-debug/src/c99 <source-file>
-python3 templ.py <template-file>
+python3 utils/templ.py <template-file>
 ```
 
 ### Code Formatting
@@ -93,7 +93,6 @@ This approach ensures:
 c99/
 ├── CMakeLists.txt          # Root build configuration
 ├── .clang-format          # Code style configuration
-├── templ.py               # Template processor script
 ├── doc/
 │   └── CodingStyle.md      # Comprehensive coding standards
 ├── src/                    # All source and header files
@@ -138,7 +137,8 @@ c99/
 └── utils/
     ├── format.sh           # Code formatting script
     ├── file-check.py       # Pattern matching utility for testing (similar to LLVM FileCheck)
-    └── run-filecheck-tests.py # FileCheck test runner
+    ├── run-filecheck-tests.py # FileCheck test runner
+    └── templ.py           # Template processor script
 ```
 
 ## Coding Standards
@@ -155,7 +155,8 @@ c99/
 
 ### Build Architecture
 - **Static Library**: `c99core` contains all foundational modules
-- **Executables**: `c99` (main compiler) and `templ.py` (template processor script)
+- **Executables**: `c99` (main compiler)
+- **Scripts**: `utils/templ.py` (template processor)
 - **Testing**: CMake/CTest with 21 comprehensive test suites (100% pass rate)
 
 ### Memory Management Strategy

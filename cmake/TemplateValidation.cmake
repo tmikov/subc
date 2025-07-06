@@ -65,7 +65,7 @@ function(validate_template_file)
 
     # Build the templ command using Python script
     set(TEMPL_COMMAND
-        ${CMAKE_COMMAND} -E env python3 "${PROJECT_SOURCE_DIR}/templ.py"
+        ${CMAKE_COMMAND} -E env python3 "${PROJECT_SOURCE_DIR}/utils/templ.py"
         --check
         -v
         ${VALIDATE_TEMPL_EXTRA_FLAGS}
@@ -155,7 +155,7 @@ function(add_template_validation_dependency TARGET)
 
     # Build the regeneration command (without --check flag) using Python script
     set(REGEN_COMMAND
-        ${CMAKE_COMMAND} -E env python3 "${PROJECT_SOURCE_DIR}/templ.py"
+        ${CMAKE_COMMAND} -E env python3 "${PROJECT_SOURCE_DIR}/utils/templ.py"
         ${ADD_VALIDATION_EXTRA_FLAGS}
         ${ADD_VALIDATION_SUBSTITUTIONS}
         "${INPUT_FILE_REL}"
@@ -166,7 +166,7 @@ function(add_template_validation_dependency TARGET)
     add_custom_target(${REGENERATION_TARGET_NAME}
         COMMAND ${REGEN_COMMAND}
         WORKING_DIRECTORY "${OUTPUT_DIR}"
-        DEPENDS "${PROJECT_SOURCE_DIR}/templ.py"
+        DEPENDS "${PROJECT_SOURCE_DIR}/utils/templ.py"
         COMMENT "Regenerating ${OUTPUT_FILE_NAME}"
         VERBATIM
     )

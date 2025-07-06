@@ -1,6 +1,6 @@
 # templ - Template Processing Tool
 
-The `templ` tool is a simple but powerful template processor for generating C source files from template files with string substitutions. It is designed specifically for the c99 compiler project to support code generation patterns while maintaining deterministic builds through content hashing. The tool is implemented as a Python script (`templ.py`) for portability and ease of maintenance.
+The `templ` tool is a simple but powerful template processor for generating C source files from template files with string substitutions. It is designed specifically for the c99 compiler project to support code generation patterns while maintaining deterministic builds through content hashing. The tool is implemented as a Python script (`utils/utils/templ.py`) for portability and ease of maintenance.
 
 ## Overview
 
@@ -9,19 +9,19 @@ The `templ` tool is a simple but powerful template processor for generating C so
 ## Usage
 
 ```bash
-templ.py [options] <input-file> <output-file>
+utils/utils/templ.py [options] <input-file> <output-file>
 ```
 
 ### Basic Generation
 ```bash
-templ.py template.h output.h
-templ.py -DTYPE=int -DNAME=IntVector template.h IntVector.h
+utils/utils/templ.py template.h output.h
+utils/utils/templ.py -DTYPE=int -DNAME=IntVector template.h IntVector.h
 ```
 
 ### Validation Mode
 ```bash
-templ.py --check template.h output.h
-templ.py --check -v -DTYPE=int template.h IntVector.h
+utils/utils/templ.py --check template.h output.h
+utils/utils/templ.py --check -v -DTYPE=int template.h IntVector.h
 ```
 
 ## Command Line Options
@@ -88,7 +88,7 @@ void VectorTempl_pushBack(VectorTempl *vector, ELEMENT_TYPE value);
 
 **Generated from template:**
 ```bash
-templ.py -DELEMENT_TYPE_DECL= -DVectorTempl=IntVector -DELEMENT_TYPE=int vector.templ.h IntVector.h
+utils/templ.py -DELEMENT_TYPE_DECL= -DVectorTempl=IntVector -DELEMENT_TYPE=int vector.templ.h IntVector.h
 ```
 
 **IntVector.h:**
@@ -140,7 +140,7 @@ The MD5 hash is computed from:
 Use `--check` to verify that a generated file matches its template:
 
 ```bash
-templ.py --check -DTYPE=int template.h IntVector.h
+utils/templ.py --check -DTYPE=int template.h IntVector.h
 ```
 
 **Validation process:**
@@ -151,7 +151,7 @@ templ.py --check -DTYPE=int template.h IntVector.h
 
 **Verbose validation:**
 ```bash
-templ.py --check -v -DTYPE=int template.h IntVector.h
+utils/templ.py --check -v -DTYPE=int template.h IntVector.h
 # Output: Hash check passed for IntVector.h (hash: a1b2c3...)
 ```
 
@@ -215,18 +215,18 @@ ctest -R template_validation  # Just template validation
 ### Simple Type Template
 ```bash
 # Generate IntVector from template
-templ.py -DELEMENT_TYPE=int -DVectorTempl=IntVector \
+utils/templ.py -DELEMENT_TYPE=int -DVectorTempl=IntVector \
          vector.templ.h IntVector.h
 
 # Validate generated file
-templ.py --check -DELEMENT_TYPE=int -DVectorTempl=IntVector \
+utils/templ.py --check -DELEMENT_TYPE=int -DVectorTempl=IntVector \
          vector.templ.h IntVector.h
 ```
 
 ### Complex Type Template
 ```bash
 # Generate NodeVector for pointer types
-templ.py -DELEMENT_TYPE_DECL="typedef struct Node Node;" \
+utils/templ.py -DELEMENT_TYPE_DECL="typedef struct Node Node;" \
          -DELEMENT_TYPE="Node *" -DVectorTempl=NodeVector \
          vector.templ.h NodeVector.h
 ```
@@ -234,11 +234,11 @@ templ.py -DELEMENT_TYPE_DECL="typedef struct Node Node;" \
 ### Header/Source Pair
 ```bash
 # Generate header
-templ.py -DTYPE=int -DContainer=IntVector \
+utils/templ.py -DTYPE=int -DContainer=IntVector \
          container.templ.h IntVector.h
 
 # Generate source (with header substitution)
-templ.py -DTYPE=int -DContainer=IntVector \
+utils/templ.py -DTYPE=int -DContainer=IntVector \
          -Dcontainer.templ.h=IntVector.h \
          container.templ.c IntVector.c
 ```
@@ -276,7 +276,7 @@ void VectorTempl_pushBack(VectorTempl *v, ELEMENT_TYPE item);
 
 **Generate with import:**
 ```bash
-templ.py -DVectorTempl=Point3DVector -DELEMENT_TYPE=Point3D \
+utils/templ.py -DVectorTempl=Point3DVector -DELEMENT_TYPE=Point3D \
          vector3d.templ.h Point3DVector.h
 ```
 
@@ -321,4 +321,4 @@ void Point3DVector_pushBack(Point3DVector *v, Point3D item);
 - **Cross-platform**: Works on all platforms with Python 3 support
 - **No external dependencies**: Uses only Python standard library modules
 
-The `templ.py` tool provides a lightweight alternative to complex template systems while maintaining the simplicity and predictability required for systems programming. The Python implementation offers better portability across different platforms compared to a compiled C version, while maintaining the same interface and functionality.
+The `utils/templ.py` tool provides a lightweight alternative to complex template systems while maintaining the simplicity and predictability required for systems programming. The Python implementation offers better portability across different platforms compared to a compiled C version, while maintaining the same interface and functionality.
