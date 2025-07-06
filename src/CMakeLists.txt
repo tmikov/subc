@@ -22,15 +22,15 @@ add_library(c99core STATIC
     SmallVoidVector.c SmallVoidVector.h
     xmalloc.c
 
-    vector.templ.c vector.templ.h
-    small_vector.templ.c small_vector.templ.h
-    HashTable.templ.c HashTable.templ.h
-    StringRefVoidTable.c StringRefVoidTable.h
+    vector.templ.c
+    small_vector.templ.c
+    HashTable.templ.c
+    StringRefVoidTable.c
 
-    PPLex.c PPLex.h
-    ParseHostInt.c ParseHostInt.h
-    ParseHostFloat.c ParseHostFloat.h
-    ParseString.c ParseString.h
+    PPLex.c
+    ParseHostInt.c
+    ParseHostFloat.c
+    ParseString.c
     PP.c PP.h
 
 )
