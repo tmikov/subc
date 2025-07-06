@@ -9,11 +9,10 @@
 /// and logical lines (affected by #line preprocessor directives).
 
 #include "BufferZ.h"
+#include "SmallVoidVector.h"
 #include "StringRef.h"
 #include "VarSizeVector.h"
-#include "VoidVector.h"
 
-#include <limits.h>
 #include <stdbool.h>
 #include <stddef.h>
 
@@ -59,10 +58,14 @@ struct SourceBuffer {
 
   /// Vector of pointers to the start of each physical line.
   /// Entry N contains pointer to start of physical line N (0-based).
-  VoidVector physicalLines;
+  SmallVoidVector physicalLines;
+  /// Inline storage for \c physicalLines vector.
+  void *_physicalLinesInlineStorage[4];
 
   /// Sorted vector of logical line descriptors for #line mappings.
   VarSizeVector logicalLineDescriptors;
+  /// Inline storage for \c logicalLineDescriptors vector.
+  LogicalLineDescriptor _logicalLineDescriptorInlineStorage[2];
 
   /// Whether physical lines have been discovered/populated.
   bool physicalLinesPopulated;
@@ -78,7 +81,11 @@ typedef struct SourceBuffer SourceBuffer;
 /// \param sb The SourceBuffer to initialize
 /// \param source The BufferZ to transfer ownership from (will be zeroed)
 /// \param linePointers Optional pre-existing vector of line pointers (ownership transferred)
-void SourceBuffer_init(SourceBuffer *sb, BufferZ *source, VoidVector *linePointers);
+void SourceBuffer_init(SourceBuffer *sb, BufferZ *source, SmallVoidVector *linePointers);
+
+/// Move initialize SourceBuffer from another SourceBuffer. The destination
+/// SourceBuffer must not have been initialized before.
+void SourceBuffer_moveInit(SourceBuffer *dest, SourceBuffer *src);
 
 /// Finalize SourceBuffer, freeing all owned resources.
 ///

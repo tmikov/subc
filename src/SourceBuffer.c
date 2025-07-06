@@ -22,17 +22,17 @@ void SourceBuffer_populatePhysicalLines(SourceBuffer *sb) {
   const char *end = BufferZ_getEnd(&sb->buffer);
 
   // First line always starts at buffer beginning
-  VoidVector_pushBack(&sb->physicalLines, (void *)start);
+  SmallVoidVector_pushBack(&sb->physicalLines, (void *)start);
 
   // Scan for newlines and add pointers to characters after each '\n'
   for (const char *p = start; (p = memchr(p, '\n', end - p)) != NULL;) {
     ++p;
     if (p < end)
-      VoidVector_pushBack(&sb->physicalLines, (void *)p);
+      SmallVoidVector_pushBack(&sb->physicalLines, (void *)p);
   }
 
   // We have tons of buffers. Don't waste memory on unused capacity.
-  VoidVector_shrinkToFit(&sb->physicalLines);
+  SmallVoidVector_shrinkToFit(&sb->physicalLines);
 
   sb->physicalLinesPopulated = true;
 }
@@ -128,7 +128,7 @@ static bool SourceBuffer_isValidLocation(SourceBuffer *sb, SMLoc loc) {
   return loc >= start && loc <= end;
 }
 
-void SourceBuffer_init(SourceBuffer *sb, BufferZ *source, VoidVector *linePointers) {
+void SourceBuffer_init(SourceBuffer *sb, BufferZ *source, SmallVoidVector *linePointers) {
   assert(sb != NULL && "sb cannot be NULL");
   assert(source != NULL && "source cannot be NULL");
 
@@ -138,22 +138,57 @@ void SourceBuffer_init(SourceBuffer *sb, BufferZ *source, VoidVector *linePointe
   // Initialize other fields
   VarSizeVector_init(&sb->logicalLineDescriptors, sizeof(LogicalLineDescriptor));
 
+  SmallVoidVector_init(
+      &sb->physicalLines,
+      0,
+      sb->_physicalLinesInlineStorage,
+      COUNT_OF(sb->_physicalLinesInlineStorage));
+
   if (linePointers != NULL) {
     // Take ownership of pre-existing line pointers
-    VoidVector_moveInit(&sb->physicalLines, linePointers);
+    SmallVoidVector_move(&sb->physicalLines, linePointers);
     sb->physicalLinesPopulated = true;
   } else {
     // Initialize empty vector for lazy population
-    VoidVector_init(&sb->physicalLines);
     sb->physicalLinesPopulated = false;
   }
+}
+
+void SourceBuffer_moveInit(SourceBuffer *dest, SourceBuffer *src) {
+  assert(dest != NULL && "dest cannot be NULL");
+  assert(src != NULL && "src cannot be NULL");
+
+  // Move the BufferZ structure
+  BufferZ_moveInit(&dest->buffer, &src->buffer);
+
+  // Move the physical lines vector
+  SmallVoidVector_init(
+      &dest->physicalLines,
+      0,
+      dest->_physicalLinesInlineStorage,
+      COUNT_OF(dest->_physicalLinesInlineStorage));
+  SmallVoidVector_move(&dest->physicalLines, &src->physicalLines);
+
+  // Move the logical line descriptors vector
+  VarSizeVector_initWithInlineStorage(
+      &dest->logicalLineDescriptors,
+      0,
+      sizeof(LogicalLineDescriptor),
+      dest->_logicalLineDescriptorInlineStorage,
+      COUNT_OF(dest->_logicalLineDescriptorInlineStorage));
+  VarSizeVector_move(&dest->logicalLineDescriptors, &src->logicalLineDescriptors);
+
+  // Copy the populated state
+  dest->physicalLinesPopulated = src->physicalLinesPopulated;
+
+  src->physicalLinesPopulated = false;
 }
 
 void SourceBuffer_done(SourceBuffer *sb) {
   assert(sb != NULL && "sb cannot be NULL");
 
   BufferZ_done(&sb->buffer);
-  VoidVector_done(&sb->physicalLines);
+  SmallVoidVector_done(&sb->physicalLines);
   VarSizeVector_done(&sb->logicalLineDescriptors);
 
   sb->physicalLinesPopulated = false;
@@ -292,12 +327,13 @@ StringRef SourceBuffer_getPhysicalLineContents(SourceBuffer *sb, size_t physical
   if (physicalLine >= sb->physicalLines.size)
     return StringRef_empty();
 
-  const char *lineStart = *(const char **)VoidVector_at(&sb->physicalLines, physicalLine);
+  const char *lineStart = *(const char **)SmallVoidVector_at(&sb->physicalLines, physicalLine);
   const char *lineEnd;
 
   if (physicalLine + 1 < sb->physicalLines.size) {
     // Not the last line - end is the character before the next line start
-    const char *nextLineStart = *(const char **)VoidVector_at(&sb->physicalLines, physicalLine + 1);
+    const char *nextLineStart =
+        *(const char **)SmallVoidVector_at(&sb->physicalLines, physicalLine + 1);
     lineEnd = nextLineStart - 1;
   } else {
     // Last line - end is the buffer end

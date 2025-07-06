@@ -22,6 +22,9 @@
 #include <stdbool.h>
 #include <stddef.h>
 
+/// Macro to calculate the number of elements in an array.
+#define COUNT_OF(x) ((sizeof(x) / sizeof((x)[0])))
+
 /// Less-than comparison function type with context support.
 ///
 /// The function should return true if a < b, false otherwise.

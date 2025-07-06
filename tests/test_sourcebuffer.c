@@ -3,10 +3,10 @@
 
 #include "test_common.h"
 
+#include "Algo.h"
 #include "BufferZ.h"
 #include "SourceBuffer.h"
 #include "StringRef.h"
-#include "VoidVector.h"
 #include "xmalloc.h"
 
 #include <stdio.h>
@@ -45,27 +45,28 @@ static void test_init_with_line_pointers(void) {
   size_t len = strlen(data);
 
   // Create pre-existing line pointers
-  VoidVector *linePointers = xmalloc(sizeof(VoidVector));
-  VoidVector_init(linePointers);
-  VoidVector_pushBack(linePointers, (void *)data); // line 0: "line1"
-  VoidVector_pushBack(linePointers, (void *)(data + 6)); // line 1: "line2"
-  VoidVector_pushBack(linePointers, (void *)(data + 12)); // line 2: "line3"
+  SmallVoidVector linePointers;
+  void *inlineStorage[4];
+  SmallVoidVector_init(&linePointers, 0, inlineStorage, COUNT_OF(inlineStorage));
+  SmallVoidVector_pushBack(&linePointers, (void *)data); // line 0: "line1"
+  SmallVoidVector_pushBack(&linePointers, (void *)(data + 6)); // line 1: "line2"
+  SmallVoidVector_pushBack(&linePointers, (void *)(data + 12)); // line 2: "line3"
 
   BufferZ buffer;
   BufferZ_init(&buffer, data, data + len, NULL, NULL);
   BufferZ_setName(&buffer, "test.c");
 
   SourceBuffer sb;
-  SourceBuffer_init(&sb, &buffer, linePointers);
+  SourceBuffer_init(&sb, &buffer, &linePointers);
 
   // Verify initialization
   TEST_ASSERT(sb.physicalLinesPopulated, "lines should be populated");
   TEST_ASSERT(sb.physicalLines.size == 3, "should have 3 physical lines");
 
   // Test line access
-  const char *line0 = *(const char **)VoidVector_at(&sb.physicalLines, 0);
-  const char *line1 = *(const char **)VoidVector_at(&sb.physicalLines, 1);
-  const char *line2 = *(const char **)VoidVector_at(&sb.physicalLines, 2);
+  const char *line0 = *(const char **)SmallVoidVector_at(&sb.physicalLines, 0);
+  const char *line1 = *(const char **)SmallVoidVector_at(&sb.physicalLines, 1);
+  const char *line2 = *(const char **)SmallVoidVector_at(&sb.physicalLines, 2);
 
   TEST_ASSERT(line0 == data, "line 0 should start at buffer beginning");
   TEST_ASSERT(line1 == data + 6, "line 1 should start after first newline");

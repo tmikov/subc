@@ -3,6 +3,7 @@
 
 #include "PPLex.h"
 
+#include "Algo.h"
 #include "StringRefVector.h"
 #include "xmalloc.h"
 
@@ -109,13 +110,14 @@ static void concatNewLines(PPLex *plex) {
 
   char *newSource = BumpAlloc_alloc(plex->alloc, size + 2); // \n\0
 
-  VoidVector lines;
-  VoidVector_initWithCapacity(&lines, origLines.size);
+  SmallVoidVector lines;
+  void *_linesInlineStorage[4];
+  SmallVoidVector_init(&lines, origLines.size, _linesInlineStorage, COUNT_OF(_linesInlineStorage));
 
   // Copy all concatenated lines into the new source.
   char *dest = newSource;
   for (size_t i = 0; i < origLines.size; ++i) {
-    VoidVector_pushBack(&lines, dest);
+    SmallVoidVector_pushBack(&lines, dest);
     memcpy(dest, origLines.data[i].data, origLines.data[i].length);
     dest += origLines.data[i].length;
   }
