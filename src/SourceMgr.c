@@ -4,14 +4,11 @@
 #include "SourceMgr.h"
 
 #include "Algo.h"
-#include "BumpAlloc.h"
 #include "StringBuffer.h"
 #include "Terminal.h"
-#include "xmalloc.h"
 
 #include <assert.h>
 #include <stdlib.h>
-#include <string.h>
 #include <unistd.h>
 
 /// Special less-than comparator for finding buffer containing a location.
@@ -378,7 +375,13 @@ calculateDisplayColumn(const char *lineStart, const char *pos, unsigned int tabW
 }
 
 /// Print source line with caret/range indicators.
-static void printSourceLine(SourceMgr *sm, StringRef line, SMLoc loc, SMRange range, FILE *stream) {
+static void printSourceLine(
+    SourceMgr *sm,
+    bool useColor,
+    StringRef line,
+    SMLoc loc,
+    SMRange range,
+    FILE *stream) {
   // Get terminal width
   TerminalSize termSize = Terminal_getSize();
   unsigned int termWidth = termSize.columns;
@@ -421,7 +424,6 @@ static void printSourceLine(SourceMgr *sm, StringRef line, SMLoc loc, SMRange ra
   }
 
   // Print the line
-  fprintf(stream, " ");
   if (truncatedStart) {
     fprintf(stream, "...");
   }
@@ -433,8 +435,6 @@ static void printSourceLine(SourceMgr *sm, StringRef line, SMLoc loc, SMRange ra
 
   // Print caret line
   if (sm->diagnosticOptions.showCarets) {
-    fprintf(stream, " ");
-
     // Adjust display column for window
     size_t adjustedCol = displayCol - windowStart;
     if (truncatedStart) {
@@ -446,8 +446,11 @@ static void printSourceLine(SourceMgr *sm, StringRef line, SMLoc loc, SMRange ra
       fprintf(stream, " ");
     }
 
-    // Print caret or range
+    if (useColor)
+      Terminal_setGreen(stream);
+
     if (range.start != NULL && range.end != NULL && range.end > range.start) {
+      // Print caret or range
       // Calculate range start column
       size_t rangeStartCol =
           calculateDisplayColumn(line.data, range.start, sm->diagnosticOptions.tabWidth);
@@ -487,6 +490,8 @@ static void printSourceLine(SourceMgr *sm, StringRef line, SMLoc loc, SMRange ra
       // Single caret
       fprintf(stream, "^");
     }
+    if (useColor)
+      Terminal_setNormal(stream);
     fprintf(stream, "\n");
   }
 
@@ -566,7 +571,8 @@ static void printDefaultDiagnostic(SourceMgr *sm, const DiagnosticInfo *info) {
 
   // Print source line and caret
   if (buffer != NULL && sm->diagnosticOptions.showSourceLine)
-    printSourceLine(sm, lineInfo.lineContents, info->primaryLoc, info->primaryRange, stream);
+    printSourceLine(
+        sm, useColor, lineInfo.lineContents, info->primaryLoc, info->primaryRange, stream);
 
   // Print secondary locations
   for (unsigned int i = 0; i < info->secondaryCount; i++) {
