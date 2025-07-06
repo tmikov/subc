@@ -177,7 +177,7 @@ bool parseCString(SourceMgr *sm, SMRange range, bool isChar, StringBuffer *outpu
         if (!hasError) {
           SourceMgr_reportErrorWithRange(
               sm,
-              SMRange_toHere(cur - 1, cur),
+              SMRange_toHere(cur - 2, cur),
               "\\x used with no following hex digits in %s",
               isChar ? "character constant" : "string literal");
           hasError = true;

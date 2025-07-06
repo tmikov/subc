@@ -297,7 +297,7 @@ static const char *scanCharOrStrConstant(PPLex *plex, const char *curChar, char 
             plex->tok.flags |= TOKEN_FLAG_ERROR;
             SourceMgr_reportErrorWithRange(
                 plex->sm,
-                SMRange_toHere(curChar - 1, curChar),
+                SMRange_toHere(curChar - 2, curChar),
                 "\\x used with no following hex digits");
           }
         }
