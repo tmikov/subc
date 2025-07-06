@@ -1,5 +1,5 @@
 /// Generated from HashTable.templ.h.
-/// hash: cc8285bcb2ca43bdc7064a08ee72754d
+/// hash: 46c476750e2082f53db07676cef06999
 /// -DHASHTABLE_TEMPL_SIMPLE_KEY=1
 /// -DHASHTABLE_TEMPL_SIMPLE_VALUE=1
 /// -DHASHTABLE_TEMPL=UINTPTR_VOID_TABLE
@@ -9,7 +9,11 @@
 /// -DVALUE_TYPE=void *
 /// -DHashTableTempl=UintptrVoidTable
 
+// clang-format off
+
 #line 1 "HashTable.templ.h"
+#pragma once
+
 #ifndef UINTPTR_VOID_TABLE_H
 #define UINTPTR_VOID_TABLE_H
 
@@ -23,6 +27,26 @@
 /// initialization.
 
 /// Value type for the hash table
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 /// Functions for handling uintptr_t keys.
 #if 1
@@ -58,7 +82,7 @@ static inline void UintptrVoidTable_doneKey(uintptr_t *key, void *context) {}
 /// Functions for handling trivial values (that don't require cleaning up).
 #if 1
 /// Free a value.
-static inline void UintptrVoidTable_doneValue(void **key, void *context) {}
+static inline void UintptrVoidTable_doneValue(void * *key, void *context) {}
 #endif
 
 /// Entry in the hash table
@@ -66,7 +90,7 @@ typedef struct {
   /// Key (already hashed), 0 = empty, ~0 = tombstone
   uintptr_t key;
   /// Value associated with the key
-  void *value;
+  void * value;
 } UintptrVoidTableEntry;
 
 /// Hash table with uintptr_t keys and void * values
@@ -103,11 +127,10 @@ void UintptrVoidTable_done(UintptrVoidTable *table);
 /// \param key Key to insert (must not be 0 or ~0)
 /// \param inserted Optional pointer to store whether the key was just inserted or not.
 /// \return pointer to entry where key is or was found or just inserted.
-UintptrVoidTableEntry *
-UintptrVoidTable_insertKey(UintptrVoidTable *table, uintptr_t key, bool *inserted);
+UintptrVoidTableEntry *UintptrVoidTable_insertKey(UintptrVoidTable *table, uintptr_t key, bool *inserted);
 
 /// Set a value for a key, inserting it if it does not exist.
-static inline void UintptrVoidTable_set(UintptrVoidTable *table, uintptr_t key, void *value) {
+static inline void UintptrVoidTable_set(UintptrVoidTable *table, uintptr_t key, void * value) {
   UintptrVoidTable_insertKey(table, key, NULL)->value = value;
 }
 

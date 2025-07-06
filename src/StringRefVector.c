@@ -6,6 +6,8 @@
 /// -DVECTOR_TEMPL=STRINGREF_VECTOR
 /// -Dsmall_vector.templ.h=StringRefVector.h
 
+// clang-format off
+
 #line 1 "small_vector.templ.c"
 #include "StringRefVector.h"
 
@@ -202,7 +204,9 @@ void StringRefVector_insert(StringRefVector *vector, size_t index, StringRef val
   // Shift elements to the right to make space
   if (index < vector->size) {
     memmove(
-        &vector->data[index + 1], &vector->data[index], (vector->size - index) * sizeof(StringRef));
+        &vector->data[index + 1],
+        &vector->data[index],
+        (vector->size - index) * sizeof(StringRef));
   }
 
   vector->data[index] = value;
@@ -243,7 +247,8 @@ bool StringRefVector_eraseRange(StringRefVector *vector, size_t first, size_t la
 
   // Shift elements after 'last' to position 'first'
   if (last < vector->size) {
-    memmove(&vector->data[first], &vector->data[last], (vector->size - last) * sizeof(StringRef));
+    memmove(
+        &vector->data[first], &vector->data[last], (vector->size - last) * sizeof(StringRef));
   }
 
   vector->size -= elementsToRemove;

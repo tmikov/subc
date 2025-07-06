@@ -1,5 +1,5 @@
 /// Generated from HashTable.templ.h.
-/// hash: ba7248be7ca337573a8508beab0c498f
+/// hash: b6b3ee73ee2cd94c8b53db667aecf078
 /// -DHASHTABLE_TEMPL_SIMPLE_KEY=0
 /// -DHASHTABLE_TEMPL_SIMPLE_VALUE=1
 /// -DHASHTABLE_TEMPL=STRINGREF_VOID_TABLE
@@ -9,7 +9,11 @@
 /// -DVALUE_TYPE=void *
 /// -DHashTableTempl=StringRefVoidTable
 
+// clang-format off
+
 #line 1 "HashTable.templ.h"
+#pragma once
+
 #ifndef STRINGREF_VOID_TABLE_H
 #define STRINGREF_VOID_TABLE_H
 
@@ -35,7 +39,25 @@
 #define StringRefVoidTable_equalKey StringRefKey_equalKey
 #define StringRefVoidTable_hashKey StringRefKey_hashKey
 #define StringRefVoidTable_doneKey StringRefKey_doneKey
-#line 16 "HashTable.templ.h"
+#line 18 "HashTable.templ.h"
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 /// Functions for handling uintptr_t keys.
 #if 0
@@ -71,7 +93,7 @@ static inline void StringRefVoidTable_doneKey(StringRef *key, void *context) {}
 /// Functions for handling trivial values (that don't require cleaning up).
 #if 1
 /// Free a value.
-static inline void StringRefVoidTable_doneValue(void **key, void *context) {}
+static inline void StringRefVoidTable_doneValue(void * *key, void *context) {}
 #endif
 
 /// Entry in the hash table
@@ -79,7 +101,7 @@ typedef struct {
   /// Key (already hashed), 0 = empty, ~0 = tombstone
   StringRef key;
   /// Value associated with the key
-  void *value;
+  void * value;
 } StringRefVoidTableEntry;
 
 /// Hash table with StringRef keys and void * values
@@ -116,11 +138,10 @@ void StringRefVoidTable_done(StringRefVoidTable *table);
 /// \param key Key to insert (must not be 0 or ~0)
 /// \param inserted Optional pointer to store whether the key was just inserted or not.
 /// \return pointer to entry where key is or was found or just inserted.
-StringRefVoidTableEntry *
-StringRefVoidTable_insertKey(StringRefVoidTable *table, StringRef key, bool *inserted);
+StringRefVoidTableEntry *StringRefVoidTable_insertKey(StringRefVoidTable *table, StringRef key, bool *inserted);
 
 /// Set a value for a key, inserting it if it does not exist.
-static inline void StringRefVoidTable_set(StringRefVoidTable *table, StringRef key, void *value) {
+static inline void StringRefVoidTable_set(StringRefVoidTable *table, StringRef key, void * value) {
   StringRefVoidTable_insertKey(table, key, NULL)->value = value;
 }
 
@@ -158,9 +179,7 @@ typedef struct {
 /// \param table Hash table to iterate over
 /// \param iterator Iterator to initialize
 /// \return true if successfully initialized, false if table is NULL
-bool StringRefVoidTable_createIterator(
-    StringRefVoidTable *table,
-    StringRefVoidTableIterator *iterator);
+bool StringRefVoidTable_createIterator(StringRefVoidTable *table, StringRefVoidTableIterator *iterator);
 
 /// Get the next entry from the iterator
 /// \param iterator Iterator to advance

@@ -1,11 +1,15 @@
 /// Generated from vector.templ.h.
-/// hash: bc2c518a8d099b3520146988bb170ae9
+/// hash: d30d52e4e47bf5f01e9d63b93af3ac4d
 /// -DELEMENT_TYPE_DECL=
 /// -DVectorTempl=VoidVector
 /// -DELEMENT_TYPE=void *
 /// -DVECTOR_TEMPL=VOID_VECTOR
 
+// clang-format off
+
 #line 1 "vector.templ.h"
+#pragma once
+
 #ifndef VOID_VECTOR_H
 #define VOID_VECTOR_H
 
@@ -18,10 +22,15 @@
 
 /// Element type for the vector
 
+
+
+
+
+
 /// Dynamic array of void * elements
 typedef struct {
   /// Array of void * elements
-  void **data;
+  void * *data;
   /// Number of elements currently stored
   size_t size;
   /// Current capacity (total allocated space)
@@ -51,7 +60,7 @@ void VoidVector_done(VoidVector *vector);
 /// \param vector Vector to access (must not be NULL)
 /// \param index Index of element to access (must be valid)
 /// \return Element at the specified index
-static inline void **VoidVector_at(VoidVector *vector, size_t index) {
+static inline void * *VoidVector_at(VoidVector *vector, size_t index) {
   assert(vector != NULL && "vector cannot be NULL");
   assert(index < vector->size && "index out of bounds");
   return &vector->data[index];
@@ -60,7 +69,7 @@ static inline void **VoidVector_at(VoidVector *vector, size_t index) {
 /// Get the first element (front)
 /// \param vector Vector to access (must not be NULL and not empty)
 /// \return First element in the vector
-static inline void **VoidVector_front(VoidVector *vector) {
+static inline void * *VoidVector_front(VoidVector *vector) {
   assert(vector != NULL && "vector cannot be NULL");
   assert(vector->size > 0 && "vector cannot be empty");
   return &vector->data[0];
@@ -69,7 +78,7 @@ static inline void **VoidVector_front(VoidVector *vector) {
 /// Get the last element (back)
 /// \param vector Vector to access (must not be NULL and not empty)
 /// \return Last element in the vector
-static inline void **VoidVector_back(VoidVector *vector) {
+static inline void * *VoidVector_back(VoidVector *vector) {
   assert(vector != NULL && "vector cannot be NULL");
   assert(vector->size > 0 && "vector cannot be empty");
   return &vector->data[vector->size - 1];
@@ -78,12 +87,12 @@ static inline void **VoidVector_back(VoidVector *vector) {
 /// Internal slow-path for pushBack when growth is needed
 /// \param vector Vector to modify
 /// \param value Value to add
-void VoidVector_pushBackSlow(VoidVector *vector, void *value);
+void VoidVector_pushBackSlow(VoidVector *vector, void * value);
 
 /// Add element to the end of the vector (fast inline path)
 /// \param vector Vector to modify (must not be NULL)
 /// \param value Value to add
-static inline void VoidVector_pushBack(VoidVector *vector, void *value) {
+static inline void VoidVector_pushBack(VoidVector *vector, void * value) {
   assert(vector != NULL && "vector cannot be NULL");
 
   if (vector->size < vector->capacity) {
@@ -100,7 +109,7 @@ static inline void VoidVector_pushBack(VoidVector *vector, void *value) {
 /// \param vector Vector to modify
 /// \param value_out Pointer to store the removed element (can be NULL)
 /// \return pointer to the removed element, or NULL if vector is empty
-void **VoidVector_popBack(VoidVector *vector);
+void * *VoidVector_popBack(VoidVector *vector);
 
 /// Reserve capacity for at least the specified number of elements
 /// \param vector Vector to modify
@@ -111,7 +120,7 @@ void VoidVector_reserve(VoidVector *vector, size_t newCapacity);
 /// \param vector Vector to modify
 /// \param newSize New size for the vector
 /// \param fillValue Value to use for new elements if growing (can be NULL)
-void VoidVector_resize(VoidVector *vector, size_t newSize, void *fillValue);
+void VoidVector_resize(VoidVector *vector, size_t newSize, void * fillValue);
 
 /// Shrink the vector to fit its current size (release unused capacity)
 void VoidVector_shrinkToFit(VoidVector *vector);
@@ -124,14 +133,14 @@ void VoidVector_clear(VoidVector *vector);
 /// \param vector Vector to modify
 /// \param index Position to insert at (0 <= index <= size)
 /// \param value Value to insert
-void VoidVector_insert(VoidVector *vector, size_t index, void *value);
+void VoidVector_insert(VoidVector *vector, size_t index, void * value);
 
 /// Remove element at specified position
 /// \param vector Vector to modify
 /// \param index Position to remove from (0 <= index < size)
 /// \param value_out Pointer to store removed element (can be NULL)
 /// \return true if successful, false on error
-bool VoidVector_erase(VoidVector *vector, size_t index, void **value_out);
+bool VoidVector_erase(VoidVector *vector, size_t index, void * *value_out);
 
 /// Remove elements in range [first, last)
 /// \param vector Vector to modify

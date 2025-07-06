@@ -1,12 +1,16 @@
 /// Generated from small_vector.templ.h.
-/// hash: d795a22d51b94c06b0ddde7721ec6e2c
+/// hash: 3a287879a97cddc51e97da6f2c009dc1
 /// -DELEMENT_TYPE_DECL=#include "StringRef.h"
 /// -DSmallVectorTempl=StringRefVector
 /// -DELEMENT_TYPE=StringRef
 /// -DVECTOR_TEMPL=STRINGREF_VECTOR
 /// -Dsmall_vector.templ.h=StringRefVector.h
 
+// clang-format off
+
 #line 1 "small_vector.templ.h"
+#pragma once
+
 #ifndef SMALLSTRINGREF_VECTOR_H
 #define SMALLSTRINGREF_VECTOR_H
 
@@ -20,6 +24,9 @@
 /// Element type for the vector
 
 #include "StringRef.h"
+
+
+
 
 /// Dynamic array of StringRef elements with support for small inline storage.
 /// Example usage:

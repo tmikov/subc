@@ -1,3 +1,5 @@
+#pragma once
+
 #ifndef SMALLVECTOR_TEMPL_H
 #define SMALLVECTOR_TEMPL_H
 

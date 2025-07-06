@@ -9,6 +9,8 @@
 /// -DVALUE_TYPE=void *
 /// -DHashTableTempl=StringRefVoidTable
 
+// clang-format off
+
 #line 1 "HashTable.templ.c"
 #include "StringRefVoidTable.h"
 
@@ -37,9 +39,7 @@ static bool needsResize(StringRefVoidTable *table) {
 /// \param table Hash table to search
 /// \param key Key to search for (must not be 0 or ~0)
 /// \return Pointer to entry where key should be or is located
-static StringRefVoidTableEntry *StringRefVoidTable_lookupEntryFor(
-    StringRefVoidTable *table,
-    StringRef key) {
+static StringRefVoidTableEntry *StringRefVoidTable_lookupEntryFor(StringRefVoidTable *table, StringRef key) {
   assert(table != NULL && "table cannot be NULL");
   assert(!StringRefVoidTable_isEmptyKey(&key) && "key cannot be 0");
   assert(!StringRefVoidTable_isTombstoneKey(&key) && "key cannot be tombstone value");
@@ -93,8 +93,7 @@ static void resizeTable(StringRefVoidTable *table, size_t newCapacity) {
   // Rehash all valid entries from old table
   for (size_t i = 0; i < oldCapacity; i++) {
     StringRefVoidTableEntry *entry = &oldEntries[i];
-    if (!StringRefVoidTable_isEmptyKey(&entry->key) &&
-        !StringRefVoidTable_isTombstoneKey(&entry->key)) {
+    if (!StringRefVoidTable_isEmptyKey(&entry->key) && !StringRefVoidTable_isTombstoneKey(&entry->key)) {
       StringRefVoidTableEntry *newEntry = StringRefVoidTable_lookupEntryFor(table, entry->key);
       newEntry->key = entry->key;
       newEntry->value = entry->value;
@@ -105,10 +104,7 @@ static void resizeTable(StringRefVoidTable *table, size_t newCapacity) {
   free(oldEntries);
 }
 
-void StringRefVoidTable_initWithCapacity(
-    StringRefVoidTable *table,
-    void *context,
-    size_t capacity) {
+void StringRefVoidTable_initWithCapacity(StringRefVoidTable *table, void *context, size_t capacity) {
   assert(table != NULL && "table cannot be NULL");
   assert(capacity && (capacity & (capacity - 1)) == 0 && "capacity must be power of 2");
 
@@ -133,11 +129,8 @@ void StringRefVoidTable_done(StringRefVoidTable *table) {
   }
 }
 
-StringRefVoidTableEntry *
-StringRefVoidTable_insertKey(StringRefVoidTable *table, StringRef key, bool *inserted) {
-  assert(
-      table != NULL && !StringRefVoidTable_isEmptyKey(&key) &&
-      !StringRefVoidTable_isTombstoneKey(&key));
+StringRefVoidTableEntry *StringRefVoidTable_insertKey(StringRefVoidTable *table, StringRef key, bool *inserted) {
+  assert(table != NULL && !StringRefVoidTable_isEmptyKey(&key) && !StringRefVoidTable_isTombstoneKey(&key));
 
   // Check if we need to resize before insertion
   if (needsResize(table)) {
@@ -168,9 +161,7 @@ StringRefVoidTable_insertKey(StringRefVoidTable *table, StringRef key, bool *ins
 }
 
 bool StringRefVoidTable_remove(StringRefVoidTable *table, StringRef key) {
-  assert(
-      table != NULL && !StringRefVoidTable_isEmptyKey(&key) &&
-      !StringRefVoidTable_isTombstoneKey(&key));
+  assert(table != NULL && !StringRefVoidTable_isEmptyKey(&key) && !StringRefVoidTable_isTombstoneKey(&key));
 
   StringRefVoidTableEntry *entry = StringRefVoidTable_lookupEntryFor(table, key);
 
@@ -188,9 +179,7 @@ bool StringRefVoidTable_remove(StringRefVoidTable *table, StringRef key) {
 }
 
 StringRefVoidTableEntry *StringRefVoidTable_find(StringRefVoidTable *table, StringRef key) {
-  assert(
-      table != NULL && !StringRefVoidTable_isEmptyKey(&key) &&
-      !StringRefVoidTable_isTombstoneKey(&key));
+  assert(table != NULL && !StringRefVoidTable_isEmptyKey(&key) && !StringRefVoidTable_isTombstoneKey(&key));
   StringRefVoidTableEntry *entry = StringRefVoidTable_lookupEntryFor(table, key);
   return StringRefVoidTable_equalKey(&entry->key, &key) ? entry : NULL;
 }
@@ -203,9 +192,7 @@ bool StringRefVoidTable_isEmpty(StringRefVoidTable *table) {
   return (table == NULL) || (table->count == 0);
 }
 
-bool StringRefVoidTable_createIterator(
-    StringRefVoidTable *table,
-    StringRefVoidTableIterator *iterator) {
+bool StringRefVoidTable_createIterator(StringRefVoidTable *table, StringRefVoidTableIterator *iterator) {
   if (table == NULL || iterator == NULL) {
     return false;
   }
@@ -229,8 +216,7 @@ StringRefVoidTableEntry *StringRefVoidTable_iteratorNext(StringRefVoidTableItera
     iterator->index++; // Advance for next call
 
     // Return entry if it's valid (not empty and not tombstone)
-    if (!StringRefVoidTable_isEmptyKey(&entry->key) &&
-        !StringRefVoidTable_isTombstoneKey(&entry->key)) {
+    if (!StringRefVoidTable_isEmptyKey(&entry->key) && !StringRefVoidTable_isTombstoneKey(&entry->key)) {
       return entry;
     }
   }

@@ -1,3 +1,5 @@
+#pragma once
+
 #ifndef VECTOR_TEMPL_H
 #define VECTOR_TEMPL_H
 

@@ -1,3 +1,5 @@
+#pragma once
+
 #ifndef HASHTABLE_TEMPL_H
 #define HASHTABLE_TEMPL_H
 

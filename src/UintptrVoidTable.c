@@ -9,6 +9,8 @@
 /// -DVALUE_TYPE=void *
 /// -DHashTableTempl=UintptrVoidTable
 
+// clang-format off
+
 #line 1 "HashTable.templ.c"
 #include "UintptrVoidTable.h"
 
@@ -37,9 +39,7 @@ static bool needsResize(UintptrVoidTable *table) {
 /// \param table Hash table to search
 /// \param key Key to search for (must not be 0 or ~0)
 /// \return Pointer to entry where key should be or is located
-static UintptrVoidTableEntry *UintptrVoidTable_lookupEntryFor(
-    UintptrVoidTable *table,
-    uintptr_t key) {
+static UintptrVoidTableEntry *UintptrVoidTable_lookupEntryFor(UintptrVoidTable *table, uintptr_t key) {
   assert(table != NULL && "table cannot be NULL");
   assert(!UintptrVoidTable_isEmptyKey(&key) && "key cannot be 0");
   assert(!UintptrVoidTable_isTombstoneKey(&key) && "key cannot be tombstone value");
@@ -93,8 +93,7 @@ static void resizeTable(UintptrVoidTable *table, size_t newCapacity) {
   // Rehash all valid entries from old table
   for (size_t i = 0; i < oldCapacity; i++) {
     UintptrVoidTableEntry *entry = &oldEntries[i];
-    if (!UintptrVoidTable_isEmptyKey(&entry->key) &&
-        !UintptrVoidTable_isTombstoneKey(&entry->key)) {
+    if (!UintptrVoidTable_isEmptyKey(&entry->key) && !UintptrVoidTable_isTombstoneKey(&entry->key)) {
       UintptrVoidTableEntry *newEntry = UintptrVoidTable_lookupEntryFor(table, entry->key);
       newEntry->key = entry->key;
       newEntry->value = entry->value;
@@ -130,11 +129,8 @@ void UintptrVoidTable_done(UintptrVoidTable *table) {
   }
 }
 
-UintptrVoidTableEntry *
-UintptrVoidTable_insertKey(UintptrVoidTable *table, uintptr_t key, bool *inserted) {
-  assert(
-      table != NULL && !UintptrVoidTable_isEmptyKey(&key) &&
-      !UintptrVoidTable_isTombstoneKey(&key));
+UintptrVoidTableEntry *UintptrVoidTable_insertKey(UintptrVoidTable *table, uintptr_t key, bool *inserted) {
+  assert(table != NULL && !UintptrVoidTable_isEmptyKey(&key) && !UintptrVoidTable_isTombstoneKey(&key));
 
   // Check if we need to resize before insertion
   if (needsResize(table)) {
@@ -165,9 +161,7 @@ UintptrVoidTable_insertKey(UintptrVoidTable *table, uintptr_t key, bool *inserte
 }
 
 bool UintptrVoidTable_remove(UintptrVoidTable *table, uintptr_t key) {
-  assert(
-      table != NULL && !UintptrVoidTable_isEmptyKey(&key) &&
-      !UintptrVoidTable_isTombstoneKey(&key));
+  assert(table != NULL && !UintptrVoidTable_isEmptyKey(&key) && !UintptrVoidTable_isTombstoneKey(&key));
 
   UintptrVoidTableEntry *entry = UintptrVoidTable_lookupEntryFor(table, key);
 
@@ -185,9 +179,7 @@ bool UintptrVoidTable_remove(UintptrVoidTable *table, uintptr_t key) {
 }
 
 UintptrVoidTableEntry *UintptrVoidTable_find(UintptrVoidTable *table, uintptr_t key) {
-  assert(
-      table != NULL && !UintptrVoidTable_isEmptyKey(&key) &&
-      !UintptrVoidTable_isTombstoneKey(&key));
+  assert(table != NULL && !UintptrVoidTable_isEmptyKey(&key) && !UintptrVoidTable_isTombstoneKey(&key));
   UintptrVoidTableEntry *entry = UintptrVoidTable_lookupEntryFor(table, key);
   return UintptrVoidTable_equalKey(&entry->key, &key) ? entry : NULL;
 }
@@ -224,8 +216,7 @@ UintptrVoidTableEntry *UintptrVoidTable_iteratorNext(UintptrVoidTableIterator *i
     iterator->index++; // Advance for next call
 
     // Return entry if it's valid (not empty and not tombstone)
-    if (!UintptrVoidTable_isEmptyKey(&entry->key) &&
-        !UintptrVoidTable_isTombstoneKey(&entry->key)) {
+    if (!UintptrVoidTable_isEmptyKey(&entry->key) && !UintptrVoidTable_isTombstoneKey(&entry->key)) {
       return entry;
     }
   }

@@ -6,6 +6,8 @@
 /// -DVECTOR_TEMPL=SMALL_VOID_VECTOR
 /// -Dsmall_vector.templ.h=SmallVoidVector.h
 
+// clang-format off
+
 #line 1 "small_vector.templ.c"
 #include "SmallVoidVector.h"
 
@@ -63,7 +65,7 @@ void SmallVoidVector_initCapacity(SmallVoidVector *vector, size_t initialCapacit
 void SmallVoidVector_initInline(
     SmallVoidVector *vector,
     size_t initialCapacity,
-    void **inlineStorage,
+    void * *inlineStorage,
     size_t inlineCapacity) {
   assert(vector != NULL && "vector cannot be NULL");
   assert(inlineCapacity != 0 && "inlineCapacity must be non-zero");
@@ -123,7 +125,7 @@ void SmallVoidVector_done(SmallVoidVector *vector) {
   vector->capacity = vector->inlineCapacity;
 }
 
-void SmallVoidVector_pushBackSlow(SmallVoidVector *vector, void *value) {
+void SmallVoidVector_pushBackSlow(SmallVoidVector *vector, void * value) {
   assert(vector != NULL && "vector cannot be NULL");
 
   // Ensure we have capacity for one more element
@@ -133,7 +135,7 @@ void SmallVoidVector_pushBackSlow(SmallVoidVector *vector, void *value) {
   vector->size++;
 }
 
-void **SmallVoidVector_popBack(SmallVoidVector *vector) {
+void * *SmallVoidVector_popBack(SmallVoidVector *vector) {
   if (vector == NULL || vector->size == 0)
     return NULL;
 
@@ -148,7 +150,7 @@ void SmallVoidVector_reserve(SmallVoidVector *vector, size_t newCapacity) {
   ensureCapacity(vector, newCapacity);
 }
 
-void SmallVoidVector_resize(SmallVoidVector *vector, size_t newSize, void *fillValue) {
+void SmallVoidVector_resize(SmallVoidVector *vector, size_t newSize, void * fillValue) {
   assert(vector != NULL && "vector cannot be NULL");
 
   if (newSize > vector->size) {
@@ -192,7 +194,7 @@ void SmallVoidVector_clear(SmallVoidVector *vector) {
   }
 }
 
-void SmallVoidVector_insert(SmallVoidVector *vector, size_t index, void *value) {
+void SmallVoidVector_insert(SmallVoidVector *vector, size_t index, void * value) {
   assert(vector != NULL && "vector cannot be NULL");
   assert(index <= vector->size && "index out of bounds");
 
@@ -202,14 +204,16 @@ void SmallVoidVector_insert(SmallVoidVector *vector, size_t index, void *value) 
   // Shift elements to the right to make space
   if (index < vector->size) {
     memmove(
-        &vector->data[index + 1], &vector->data[index], (vector->size - index) * sizeof(void *));
+        &vector->data[index + 1],
+        &vector->data[index],
+        (vector->size - index) * sizeof(void *));
   }
 
   vector->data[index] = value;
   vector->size++;
 }
 
-bool SmallVoidVector_erase(SmallVoidVector *vector, size_t index, void **value_out) {
+bool SmallVoidVector_erase(SmallVoidVector *vector, size_t index, void * *value_out) {
   if (vector == NULL || index >= vector->size) {
     return false;
   }
@@ -243,7 +247,8 @@ bool SmallVoidVector_eraseRange(SmallVoidVector *vector, size_t first, size_t la
 
   // Shift elements after 'last' to position 'first'
   if (last < vector->size) {
-    memmove(&vector->data[first], &vector->data[last], (vector->size - last) * sizeof(void *));
+    memmove(
+        &vector->data[first], &vector->data[last], (vector->size - last) * sizeof(void *));
   }
 
   vector->size -= elementsToRemove;

@@ -1,12 +1,16 @@
 /// Generated from small_vector.templ.h.
-/// hash: 5d8f345757f9d62294f540a4a8120259
+/// hash: 2ed95f11167f1a65bbe68a1041f91794
 /// -DELEMENT_TYPE_DECL=
 /// -DSmallVectorTempl=SmallVoidVector
 /// -DELEMENT_TYPE=void *
 /// -DVECTOR_TEMPL=SMALL_VOID_VECTOR
 /// -Dsmall_vector.templ.h=SmallVoidVector.h
 
+// clang-format off
+
 #line 1 "small_vector.templ.h"
+#pragma once
+
 #ifndef SMALLSMALL_VOID_VECTOR_H
 #define SMALLSMALL_VOID_VECTOR_H
 
@@ -19,6 +23,11 @@
 
 /// Element type for the vector
 
+
+
+
+
+
 /// Dynamic array of void * elements with support for small inline storage.
 /// Example usage:
 /// \code
@@ -28,9 +37,9 @@
 /// \endcode
 typedef struct {
   /// Array of void * elements
-  void **data;
+  void * *data;
   /// "Inline" (not heap allocated) storage for small vectors.
-  void **inlineStorage;
+  void * *inlineStorage;
   /// Number of elements currently stored
   size_t size;
   /// Current capacity (total allocated space). It can never be less than inlineCapacity.
@@ -61,7 +70,7 @@ static inline void SmallVoidVector_init(SmallVoidVector *vector) {
 void SmallVoidVector_initInline(
     SmallVoidVector *vector,
     size_t initialCapacity,
-    void **inlineStorage,
+    void * *inlineStorage,
     size_t inlineCapacity);
 
 /// Initialize a vector by moving from another vector (similar to C++ move semantics).
@@ -76,7 +85,7 @@ void SmallVoidVector_done(SmallVoidVector *vector);
 /// \param vector Vector to access (must not be NULL)
 /// \param index Index of element to access (must be valid)
 /// \return Element at the specified index
-static inline void **SmallVoidVector_at(SmallVoidVector *vector, size_t index) {
+static inline void * *SmallVoidVector_at(SmallVoidVector *vector, size_t index) {
   assert(vector != NULL && "vector cannot be NULL");
   assert(index < vector->size && "index out of bounds");
   return &vector->data[index];
@@ -85,7 +94,7 @@ static inline void **SmallVoidVector_at(SmallVoidVector *vector, size_t index) {
 /// Get the first element (front)
 /// \param vector Vector to access (must not be NULL and not empty)
 /// \return First element in the vector
-static inline void **SmallVoidVector_front(SmallVoidVector *vector) {
+static inline void * *SmallVoidVector_front(SmallVoidVector *vector) {
   assert(vector != NULL && "vector cannot be NULL");
   assert(vector->size > 0 && "vector cannot be empty");
   return &vector->data[0];
@@ -94,7 +103,7 @@ static inline void **SmallVoidVector_front(SmallVoidVector *vector) {
 /// Get the last element (back)
 /// \param vector Vector to access (must not be NULL and not empty)
 /// \return Last element in the vector
-static inline void **SmallVoidVector_back(SmallVoidVector *vector) {
+static inline void * *SmallVoidVector_back(SmallVoidVector *vector) {
   assert(vector != NULL && "vector cannot be NULL");
   assert(vector->size > 0 && "vector cannot be empty");
   return &vector->data[vector->size - 1];
@@ -103,12 +112,12 @@ static inline void **SmallVoidVector_back(SmallVoidVector *vector) {
 /// Internal slow-path for pushBack when growth is needed
 /// \param vector Vector to modify
 /// \param value Value to add
-void SmallVoidVector_pushBackSlow(SmallVoidVector *vector, void *value);
+void SmallVoidVector_pushBackSlow(SmallVoidVector *vector, void * value);
 
 /// Add element to the end of the vector (fast inline path)
 /// \param vector Vector to modify (must not be NULL)
 /// \param value Value to add
-static inline void SmallVoidVector_pushBack(SmallVoidVector *vector, void *value) {
+static inline void SmallVoidVector_pushBack(SmallVoidVector *vector, void * value) {
   assert(vector != NULL && "vector cannot be NULL");
 
   if (vector->size < vector->capacity) {
@@ -125,7 +134,7 @@ static inline void SmallVoidVector_pushBack(SmallVoidVector *vector, void *value
 /// \param vector Vector to modify
 /// \param value_out Pointer to store the removed element (can be NULL)
 /// \return pointer to the removed element, or NULL if vector is empty
-void **SmallVoidVector_popBack(SmallVoidVector *vector);
+void * *SmallVoidVector_popBack(SmallVoidVector *vector);
 
 /// Reserve capacity for at least the specified number of elements
 /// \param vector Vector to modify
@@ -136,7 +145,7 @@ void SmallVoidVector_reserve(SmallVoidVector *vector, size_t newCapacity);
 /// \param vector Vector to modify
 /// \param newSize New size for the vector
 /// \param fillValue Value to use for new elements if growing (can be NULL)
-void SmallVoidVector_resize(SmallVoidVector *vector, size_t newSize, void *fillValue);
+void SmallVoidVector_resize(SmallVoidVector *vector, size_t newSize, void * fillValue);
 
 /// Shrink the vector to fit its current size (release unused capacity)
 void SmallVoidVector_shrinkToFit(SmallVoidVector *vector);
@@ -149,14 +158,14 @@ void SmallVoidVector_clear(SmallVoidVector *vector);
 /// \param vector Vector to modify
 /// \param index Position to insert at (0 <= index <= size)
 /// \param value Value to insert
-void SmallVoidVector_insert(SmallVoidVector *vector, size_t index, void *value);
+void SmallVoidVector_insert(SmallVoidVector *vector, size_t index, void * value);
 
 /// Remove element at specified position
 /// \param vector Vector to modify
 /// \param index Position to remove from (0 <= index < size)
 /// \param value_out Pointer to store removed element (can be NULL)
 /// \return true if successful, false on error
-bool SmallVoidVector_erase(SmallVoidVector *vector, size_t index, void **value_out);
+bool SmallVoidVector_erase(SmallVoidVector *vector, size_t index, void * *value_out);
 
 /// Remove elements in range [first, last)
 /// \param vector Vector to modify

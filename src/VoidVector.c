@@ -5,6 +5,8 @@
 /// -DELEMENT_TYPE=void *
 /// -Dvector.templ.h=VoidVector.h
 
+// clang-format off
+
 #line 1 "vector.templ.c"
 #include "VoidVector.h"
 
@@ -53,7 +55,7 @@ void VoidVector_done(VoidVector *vector) {
   vector->size = 0;
 }
 
-void VoidVector_pushBackSlow(VoidVector *vector, void *value) {
+void VoidVector_pushBackSlow(VoidVector *vector, void * value) {
   assert(vector != NULL && "vector cannot be NULL");
 
   // Ensure we have capacity for one more element
@@ -63,7 +65,7 @@ void VoidVector_pushBackSlow(VoidVector *vector, void *value) {
   vector->size++;
 }
 
-void **VoidVector_popBack(VoidVector *vector) {
+void * *VoidVector_popBack(VoidVector *vector) {
   if (vector == NULL || vector->size == 0)
     return NULL;
 
@@ -78,7 +80,7 @@ void VoidVector_reserve(VoidVector *vector, size_t newCapacity) {
   ensureCapacity(vector, newCapacity);
 }
 
-void VoidVector_resize(VoidVector *vector, size_t newSize, void *fillValue) {
+void VoidVector_resize(VoidVector *vector, size_t newSize, void * fillValue) {
   assert(vector != NULL && "vector cannot be NULL");
 
   if (newSize > vector->size) {
@@ -110,7 +112,7 @@ void VoidVector_clear(VoidVector *vector) {
   }
 }
 
-void VoidVector_insert(VoidVector *vector, size_t index, void *value) {
+void VoidVector_insert(VoidVector *vector, size_t index, void * value) {
   assert(vector != NULL && "vector cannot be NULL");
   assert(index <= vector->size && "index out of bounds");
 
@@ -120,14 +122,16 @@ void VoidVector_insert(VoidVector *vector, size_t index, void *value) {
   // Shift elements to the right to make space
   if (index < vector->size) {
     memmove(
-        &vector->data[index + 1], &vector->data[index], (vector->size - index) * sizeof(void *));
+        &vector->data[index + 1],
+        &vector->data[index],
+        (vector->size - index) * sizeof(void *));
   }
 
   vector->data[index] = value;
   vector->size++;
 }
 
-bool VoidVector_erase(VoidVector *vector, size_t index, void **value_out) {
+bool VoidVector_erase(VoidVector *vector, size_t index, void * *value_out) {
   if (vector == NULL || index >= vector->size) {
     return false;
   }
@@ -161,7 +165,8 @@ bool VoidVector_eraseRange(VoidVector *vector, size_t first, size_t last) {
 
   // Shift elements after 'last' to position 'first'
   if (last < vector->size) {
-    memmove(&vector->data[first], &vector->data[last], (vector->size - last) * sizeof(void *));
+    memmove(
+        &vector->data[first], &vector->data[last], (vector->size - last) * sizeof(void *));
   }
 
   vector->size -= elementsToRemove;

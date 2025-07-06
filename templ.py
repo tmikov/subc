@@ -151,6 +151,7 @@ def process_template(input_file: str, substitutions: List[Tuple[str, str]], no_l
         header += f"/// -D{old}={new}\n"
     header += "\n"
     if not no_line_directive:
+        header += "// clang-format off\n\n"
         header += f'#line 1 "{input_file}"\n'
 
     return header + ''.join(output_lines), hash_value
