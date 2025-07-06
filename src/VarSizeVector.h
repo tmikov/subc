@@ -27,27 +27,28 @@ typedef struct {
   size_t inlineCapacity;
 } VarSizeVector;
 
-/// Initialize a vector with default initial capacity
-/// \param vector Pointer to vector to initialize (must not be NULL)
-/// \param elementWidth Width of each element in bytes (must be > 0)
-void VarSizeVector_init(VarSizeVector *vector, size_t elementWidth);
-
 /// Initialize a vector with specified initial capacity
 /// \param vector Pointer to vector to initialize (must not be NULL)
 /// \param elementWidth Width of each element in bytes (must be > 0)
 /// \param initialCapacity Initial capacity to allocate
-void VarSizeVector_initWithCapacity(
-    VarSizeVector *vector,
-    size_t elementWidth,
-    size_t initialCapacity);
+void VarSizeVector_initCapacity(VarSizeVector *vector, size_t elementWidth, size_t initialCapacity);
+
+/// Initialize a vector with default initial capacity
+/// \param vector Pointer to vector to initialize (must not be NULL)
+/// \param elementWidth Width of each element in bytes (must be > 0)
+static inline void VarSizeVector_init(VarSizeVector *vector, size_t elementWidth) {
+  VarSizeVector_initCapacity(vector, elementWidth, 8);
+}
 
 /// Initialize a vector with inline storage. Both inlineStorage and inlineCapacity must either
 /// be provided or both be NULL.
 /// \param vector Pointer to vector to initialize (must not be NULL)
+/// \param initialCapacity Initial capacity to allocate. Could be 0 or larger than
+///   \c inlineCapacity.
 /// \param elementWidth Width of each element in bytes (must be > 0)
 /// \param inlineStorage Pointer to inline storage buffer
 /// \param inlineCapacity Number of elements that fit in inline storage.
-void VarSizeVector_initWithInlineStorage(
+void VarSizeVector_initInline(
     VarSizeVector *vector,
     size_t elementWidth,
     size_t initialCapacity,

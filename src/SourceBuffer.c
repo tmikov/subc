@@ -138,7 +138,7 @@ void SourceBuffer_init(SourceBuffer *sb, BufferZ *source, SmallVoidVector *lineP
   // Initialize other fields
   VarSizeVector_init(&sb->logicalLineDescriptors, sizeof(LogicalLineDescriptor));
 
-  SmallVoidVector_init(
+  SmallVoidVector_initInline(
       &sb->physicalLines,
       0,
       sb->_physicalLinesInlineStorage,
@@ -162,7 +162,7 @@ void SourceBuffer_moveInit(SourceBuffer *dest, SourceBuffer *src) {
   BufferZ_moveInit(&dest->buffer, &src->buffer);
 
   // Move the physical lines vector
-  SmallVoidVector_init(
+  SmallVoidVector_initInline(
       &dest->physicalLines,
       0,
       dest->_physicalLinesInlineStorage,
@@ -170,7 +170,7 @@ void SourceBuffer_moveInit(SourceBuffer *dest, SourceBuffer *src) {
   SmallVoidVector_move(&dest->physicalLines, &src->physicalLines);
 
   // Move the logical line descriptors vector
-  VarSizeVector_initWithInlineStorage(
+  VarSizeVector_initInline(
       &dest->logicalLineDescriptors,
       0,
       sizeof(LogicalLineDescriptor),

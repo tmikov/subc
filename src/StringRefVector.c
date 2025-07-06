@@ -1,5 +1,5 @@
 /// Generated from vector.templ.c.
-/// hash: da8c84229d048932b10adaa432806016
+/// hash: 7caae540e9a90c48bb7f8b21f6aee3fe
 /// -DELEMENT_TYPE_DECL=#include "StringRef.h"
 /// -DVectorTempl=StringRefVector
 /// -DELEMENT_TYPE=StringRef
@@ -34,11 +34,7 @@ static void ensureCapacity(StringRefVector *vector, size_t minCapacity) {
   vector->capacity = newCapacity;
 }
 
-void StringRefVector_init(StringRefVector *vector) {
-  StringRefVector_initWithCapacity(vector, 8);
-}
-
-void StringRefVector_initWithCapacity(StringRefVector *vector, size_t initialCapacity) {
+void StringRefVector_initCapacity(StringRefVector *vector, size_t initialCapacity) {
   assert(vector != NULL && "vector cannot be NULL");
 
   vector->size = 0;

@@ -1,5 +1,5 @@
 /// Generated from small_vector.templ.h.
-/// hash: b6b40d93fcf99effb6b16d8a3e662b94
+/// hash: 5d8f345757f9d62294f540a4a8120259
 /// -DELEMENT_TYPE_DECL=
 /// -DSmallVectorTempl=SmallVoidVector
 /// -DELEMENT_TYPE=void *
@@ -39,11 +39,26 @@ typedef struct {
   size_t inlineCapacity;
 } SmallVoidVector;
 
+/// Initialize a vector with specified initial capacity
+/// \param vector Pointer to vector to initialize (must not be NULL)
+/// \param initialCapacity Initial capacity to allocate
+void SmallVoidVector_initCapacity(SmallVoidVector *vector, size_t initialCapacity);
+
 /// Initialize a vector with default initial capacity
 /// \param vector Pointer to vector to initialize (must not be NULL)
-/// \param inlineStorage Pointer to the inline storage array.
-/// \param inlineCapacity Size of the inline storage.
-void SmallVoidVector_init(
+static inline void SmallVoidVector_init(SmallVoidVector *vector) {
+  SmallVoidVector_initCapacity(vector, 8);
+}
+
+/// Initialize a vector with inline storage. Both inlineStorage and inlineCapacity must either
+/// be provided or both be NULL.
+/// \param vector Pointer to vector to initialize (must not be NULL)
+/// \param initialCapacity Initial capacity to allocate. Could be 0 or larger than
+///   \c inlineCapacity.
+/// \param elementWidth Width of each element in bytes (must be > 0)
+/// \param inlineStorage Pointer to inline storage buffer
+/// \param inlineCapacity Number of elements that fit in inline storage.
+void SmallVoidVector_initInline(
     SmallVoidVector *vector,
     size_t initialCapacity,
     void **inlineStorage,

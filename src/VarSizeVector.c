@@ -40,11 +40,7 @@ static void ensureCapacity(VarSizeVector *vector, size_t minCapacity) {
   vector->capacity = newCapacity;
 }
 
-void VarSizeVector_init(VarSizeVector *vector, size_t elementWidth) {
-  VarSizeVector_initWithCapacity(vector, elementWidth, 8);
-}
-
-void VarSizeVector_initWithCapacity(
+void VarSizeVector_initCapacity(
     VarSizeVector *vector,
     size_t elementWidth,
     size_t initialCapacity) {
@@ -59,7 +55,7 @@ void VarSizeVector_initWithCapacity(
   vector->inlineCapacity = 0;
 }
 
-void VarSizeVector_initWithInlineStorage(
+void VarSizeVector_initInline(
     VarSizeVector *vector,
     size_t elementWidth,
     size_t initialCapacity,

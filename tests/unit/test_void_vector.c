@@ -15,7 +15,7 @@ static void testVectorCreation(void) {
 
   // Test creation with specific capacity
   VoidVector vector2;
-  VoidVector_initWithCapacity(&vector2, 16);
+  VoidVector_initCapacity(&vector2, 16);
   TEST_ASSERT(vector2.capacity == 16, "Vector should have requested capacity");
   TEST_ASSERT(vector2.size == 0, "New vector should be empty");
 
@@ -328,7 +328,7 @@ static void testNullParameters(void) {
 /// Test vector growth beyond initial capacity
 static void testGrowth(void) {
   VoidVector vector;
-  VoidVector_initWithCapacity(&vector, 2);
+  VoidVector_initCapacity(&vector, 2);
 
   size_t initialCapacity = vector.capacity;
   TEST_ASSERT(initialCapacity == 2, "Initial capacity should be 2");

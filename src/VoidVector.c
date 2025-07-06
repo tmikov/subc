@@ -1,5 +1,5 @@
 /// Generated from vector.templ.c.
-/// hash: 73b60fc3a10075bf664abc2a6e09e989
+/// hash: 5451ca23a9ef58c01b78b5812cd751e2
 /// -DELEMENT_TYPE_DECL=
 /// -DVectorTempl=VoidVector
 /// -DELEMENT_TYPE=void *
@@ -33,11 +33,7 @@ static void ensureCapacity(VoidVector *vector, size_t minCapacity) {
   vector->capacity = newCapacity;
 }
 
-void VoidVector_init(VoidVector *vector) {
-  VoidVector_initWithCapacity(vector, 8);
-}
-
-void VoidVector_initWithCapacity(VoidVector *vector, size_t initialCapacity) {
+void VoidVector_initCapacity(VoidVector *vector, size_t initialCapacity) {
   assert(vector != NULL && "vector cannot be NULL");
 
   vector->size = 0;

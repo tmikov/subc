@@ -1,5 +1,5 @@
 /// Generated from small_vector.templ.c.
-/// hash: 5b9d0644f4fefdeadb23f7fe0952a67a
+/// hash: 994f2b4b1a2ba0f8080e3f567b6a1637
 /// -DELEMENT_TYPE_DECL=
 /// -DSmallVectorTempl=SmallVoidVector
 /// -DELEMENT_TYPE=void *
@@ -50,7 +50,17 @@ static void ensureCapacity(SmallVoidVector *vector, size_t minCapacity) {
   vector->capacity = newCapacity;
 }
 
-void SmallVoidVector_init(
+void SmallVoidVector_initCapacity(SmallVoidVector *vector, size_t initialCapacity) {
+  assert(vector != NULL && "vector cannot be NULL");
+
+  vector->data = initialCapacity ? xmalloc(vector->capacity * sizeof(void *)) : NULL;
+  vector->inlineStorage = NULL;
+  vector->size = 0;
+  vector->capacity = initialCapacity;
+  vector->inlineCapacity = 0;
+}
+
+void SmallVoidVector_initInline(
     SmallVoidVector *vector,
     size_t initialCapacity,
     void **inlineStorage,
@@ -61,9 +71,9 @@ void SmallVoidVector_init(
 
   vector->data = inlineStorage;
   vector->inlineStorage = inlineStorage;
-  vector->inlineCapacity = inlineCapacity;
   vector->size = 0;
   vector->capacity = inlineCapacity;
+  vector->inlineCapacity = inlineCapacity;
 
   ensureCapacity(vector, initialCapacity);
 }

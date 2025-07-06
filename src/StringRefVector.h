@@ -1,5 +1,5 @@
 /// Generated from vector.templ.h.
-/// hash: c3a8eae6e39ef300214ffe2ccb401c3d
+/// hash: 20560b03b603c2d72ec9dee2e0cac817
 /// -DELEMENT_TYPE_DECL=#include "StringRef.h"
 /// -DVectorTempl=StringRefVector
 /// -DELEMENT_TYPE=StringRef
@@ -31,16 +31,19 @@ typedef struct {
   size_t capacity;
 } StringRefVector;
 
-/// Initialize a vector with default initial capacity
-/// \param vector Pointer to vector to initialize (must not be NULL)
-void StringRefVector_init(StringRefVector *vector);
-
 /// Initialize a vector with specified initial capacity
 /// \param vector Pointer to vector to initialize (must not be NULL)
 /// \param initialCapacity Initial capacity to allocate
-void StringRefVector_initWithCapacity(StringRefVector *vector, size_t initialCapacity);
+void StringRefVector_initCapacity(StringRefVector *vector, size_t initialCapacity);
 
-/// Initialize a vector by moving from another vector (similar to C++ move semantics).
+/// Initialize a vector with default initial capacity
+/// \param vector Pointer to vector to initialize (must not be NULL)
+static inline void StringRefVector_init(StringRefVector *vector) {
+  StringRefVector_initCapacity(vector, 8);
+}
+
+/// Initialize a vector by moving from another vector. Somewhat similar to C++ move semantics, but
+/// the destination vector MUST NOT already be initialized.
 void StringRefVector_moveInit(StringRefVector *dest, StringRefVector *src);
 
 /// Finalize a vector and free its allocated memory

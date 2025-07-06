@@ -112,7 +112,8 @@ static void concatNewLines(PPLex *plex) {
 
   SmallVoidVector lines;
   void *_linesInlineStorage[4];
-  SmallVoidVector_init(&lines, origLines.size, _linesInlineStorage, COUNT_OF(_linesInlineStorage));
+  SmallVoidVector_initInline(
+      &lines, origLines.size, _linesInlineStorage, COUNT_OF(_linesInlineStorage));
 
   // Copy all concatenated lines into the new source.
   char *dest = newSource;

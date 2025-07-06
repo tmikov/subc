@@ -35,11 +35,26 @@ typedef struct {
   size_t inlineCapacity;
 } SmallVectorTempl;
 
+/// Initialize a vector with specified initial capacity
+/// \param vector Pointer to vector to initialize (must not be NULL)
+/// \param initialCapacity Initial capacity to allocate
+void SmallVectorTempl_initCapacity(SmallVectorTempl *vector, size_t initialCapacity);
+
 /// Initialize a vector with default initial capacity
 /// \param vector Pointer to vector to initialize (must not be NULL)
-/// \param inlineStorage Pointer to the inline storage array.
-/// \param inlineCapacity Size of the inline storage.
-void SmallVectorTempl_init(
+static inline void SmallVectorTempl_init(SmallVectorTempl *vector) {
+  SmallVectorTempl_initCapacity(vector, 8);
+}
+
+/// Initialize a vector with inline storage. Both inlineStorage and inlineCapacity must either
+/// be provided or both be NULL.
+/// \param vector Pointer to vector to initialize (must not be NULL)
+/// \param initialCapacity Initial capacity to allocate. Could be 0 or larger than
+///   \c inlineCapacity.
+/// \param elementWidth Width of each element in bytes (must be > 0)
+/// \param inlineStorage Pointer to inline storage buffer
+/// \param inlineCapacity Number of elements that fit in inline storage.
+void SmallVectorTempl_initInline(
     SmallVectorTempl *vector,
     size_t initialCapacity,
     ELEMENT_TYPE *inlineStorage,

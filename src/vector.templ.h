@@ -25,16 +25,19 @@ typedef struct {
   size_t capacity;
 } VectorTempl;
 
-/// Initialize a vector with default initial capacity
-/// \param vector Pointer to vector to initialize (must not be NULL)
-void VectorTempl_init(VectorTempl *vector);
-
 /// Initialize a vector with specified initial capacity
 /// \param vector Pointer to vector to initialize (must not be NULL)
 /// \param initialCapacity Initial capacity to allocate
-void VectorTempl_initWithCapacity(VectorTempl *vector, size_t initialCapacity);
+void VectorTempl_initCapacity(VectorTempl *vector, size_t initialCapacity);
 
-/// Initialize a vector by moving from another vector (similar to C++ move semantics).
+/// Initialize a vector with default initial capacity
+/// \param vector Pointer to vector to initialize (must not be NULL)
+static inline void VectorTempl_init(VectorTempl *vector) {
+  VectorTempl_initCapacity(vector, 8);
+}
+
+/// Initialize a vector by moving from another vector. Somewhat similar to C++ move semantics, but
+/// the destination vector MUST NOT already be initialized.
 void VectorTempl_moveInit(VectorTempl *dest, VectorTempl *src);
 
 /// Finalize a vector and free its allocated memory

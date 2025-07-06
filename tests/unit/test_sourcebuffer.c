@@ -47,7 +47,7 @@ static void test_init_with_line_pointers(void) {
   // Create pre-existing line pointers
   SmallVoidVector linePointers;
   void *inlineStorage[4];
-  SmallVoidVector_init(&linePointers, 0, inlineStorage, COUNT_OF(inlineStorage));
+  SmallVoidVector_initInline(&linePointers, 0, inlineStorage, COUNT_OF(inlineStorage));
   SmallVoidVector_pushBack(&linePointers, (void *)data); // line 0: "line1"
   SmallVoidVector_pushBack(&linePointers, (void *)(data + 6)); // line 1: "line2"
   SmallVoidVector_pushBack(&linePointers, (void *)(data + 12)); // line 2: "line3"

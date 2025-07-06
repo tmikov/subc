@@ -22,7 +22,7 @@ static void testVectorCreation(void) {
 
   // Test creation with specific capacity
   VarSizeVector vector2;
-  VarSizeVector_initWithCapacity(&vector2, sizeof(int), 16);
+  VarSizeVector_initCapacity(&vector2, sizeof(int), 16);
   TEST_ASSERT(vector2.capacity == 16, "Vector should have requested capacity");
   TEST_ASSERT(vector2.size == 0, "New vector should be empty");
   TEST_ASSERT(vector2.elementWidth == sizeof(int), "Element width should match");
@@ -290,7 +290,7 @@ static void testInlineStorage(void) {
   // Test with char elements
   VarSizeVector vector;
   char inlineStorage[8];
-  VarSizeVector_initWithInlineStorage(&vector, sizeof(char), 0, inlineStorage, 8);
+  VarSizeVector_initInline(&vector, sizeof(char), 0, inlineStorage, 8);
 
   TEST_ASSERT(vector.size == 0, "New vector should be empty");
   TEST_ASSERT(vector.capacity == 8, "Capacity should match inline capacity");
@@ -321,7 +321,7 @@ static void testInlineStorage(void) {
 static void testInlineToHeapTransition(void) {
   VarSizeVector vector;
   int inlineStorage[4];
-  VarSizeVector_initWithInlineStorage(&vector, sizeof(int), 0, inlineStorage, 4);
+  VarSizeVector_initInline(&vector, sizeof(int), 0, inlineStorage, 4);
 
   // Fill inline storage
   for (int i = 0; i < 4; i++) {
@@ -352,7 +352,7 @@ static void testInlineToHeapTransition(void) {
 static void testShrinkToFitInline(void) {
   VarSizeVector vector;
   double inlineStorage[3];
-  VarSizeVector_initWithInlineStorage(&vector, sizeof(double), 0, inlineStorage, 3);
+  VarSizeVector_initInline(&vector, sizeof(double), 0, inlineStorage, 3);
 
   // Add many elements to force heap allocation
   for (int i = 0; i < 10; i++) {
@@ -388,14 +388,14 @@ static void testMoveInitInline(void) {
     char srcInline[4];
     char dstInline[8];
 
-    VarSizeVector_initWithInlineStorage(&src, sizeof(char), 0, srcInline, 4);
+    VarSizeVector_initInline(&src, sizeof(char), 0, srcInline, 4);
 
     char values[] = {'X', 'Y', 'Z'};
     for (int i = 0; i < 3; i++) {
       memcpy(VarSizeVector_pushBack(&src), &values[i], src.elementWidth);
     }
 
-    VarSizeVector_initWithInlineStorage(&dst, sizeof(char), 0, dstInline, 8);
+    VarSizeVector_initInline(&dst, sizeof(char), 0, dstInline, 8);
     VarSizeVector_move(&dst, &src);
 
     TEST_ASSERT(dst.size == 3, "Dst size should be 3");
@@ -428,7 +428,7 @@ static void testMoveInitInline(void) {
     TEST_ASSERT(!VarSizeVector_isInlineStorage(&src), "Src should be on heap");
 
     void *srcData = src.data;
-    VarSizeVector_initWithInlineStorage(&dst, sizeof(int), 0, dstInline, 2);
+    VarSizeVector_initInline(&dst, sizeof(int), 0, dstInline, 2);
     VarSizeVector_move(&dst, &src);
 
     TEST_ASSERT(dst.size == 10, "Dst size should be 10");
@@ -451,8 +451,7 @@ static void testStructInlineStorage(void) {
   };
 
   struct Container container;
-  VarSizeVector_initWithInlineStorage(
-      &container.vector, sizeof(TestStruct), 0, container.inlineStorage, 3);
+  VarSizeVector_initInline(&container.vector, sizeof(TestStruct), 0, container.inlineStorage, 3);
 
   TestStruct values[] = {{100, "one"}, {200, "two"}};
   for (int i = 0; i < 2; i++) {

@@ -1,5 +1,5 @@
 /// Generated from vector.templ.h.
-/// hash: a840f95a2a78fd7ccd812c5e7973450d
+/// hash: bc2c518a8d099b3520146988bb170ae9
 /// -DELEMENT_TYPE_DECL=
 /// -DVectorTempl=VoidVector
 /// -DELEMENT_TYPE=void *
@@ -28,16 +28,19 @@ typedef struct {
   size_t capacity;
 } VoidVector;
 
-/// Initialize a vector with default initial capacity
-/// \param vector Pointer to vector to initialize (must not be NULL)
-void VoidVector_init(VoidVector *vector);
-
 /// Initialize a vector with specified initial capacity
 /// \param vector Pointer to vector to initialize (must not be NULL)
 /// \param initialCapacity Initial capacity to allocate
-void VoidVector_initWithCapacity(VoidVector *vector, size_t initialCapacity);
+void VoidVector_initCapacity(VoidVector *vector, size_t initialCapacity);
 
-/// Initialize a vector by moving from another vector (similar to C++ move semantics).
+/// Initialize a vector with default initial capacity
+/// \param vector Pointer to vector to initialize (must not be NULL)
+static inline void VoidVector_init(VoidVector *vector) {
+  VoidVector_initCapacity(vector, 8);
+}
+
+/// Initialize a vector by moving from another vector. Somewhat similar to C++ move semantics, but
+/// the destination vector MUST NOT already be initialized.
 void VoidVector_moveInit(VoidVector *dest, VoidVector *src);
 
 /// Finalize a vector and free its allocated memory

@@ -25,11 +25,7 @@ static void ensureCapacity(VectorTempl *vector, size_t minCapacity) {
   vector->capacity = newCapacity;
 }
 
-void VectorTempl_init(VectorTempl *vector) {
-  VectorTempl_initWithCapacity(vector, 8);
-}
-
-void VectorTempl_initWithCapacity(VectorTempl *vector, size_t initialCapacity) {
+void VectorTempl_initCapacity(VectorTempl *vector, size_t initialCapacity) {
   assert(vector != NULL && "vector cannot be NULL");
 
   vector->size = 0;

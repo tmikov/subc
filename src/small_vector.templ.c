@@ -41,7 +41,17 @@ static void ensureCapacity(SmallVectorTempl *vector, size_t minCapacity) {
   vector->capacity = newCapacity;
 }
 
-void SmallVectorTempl_init(
+void SmallVectorTempl_initCapacity(SmallVectorTempl *vector, size_t initialCapacity) {
+  assert(vector != NULL && "vector cannot be NULL");
+
+  vector->data = initialCapacity ? xmalloc(vector->capacity * sizeof(ELEMENT_TYPE)) : NULL;
+  vector->inlineStorage = NULL;
+  vector->size = 0;
+  vector->capacity = initialCapacity;
+  vector->inlineCapacity = 0;
+}
+
+void SmallVectorTempl_initInline(
     SmallVectorTempl *vector,
     size_t initialCapacity,
     ELEMENT_TYPE *inlineStorage,
@@ -52,9 +62,9 @@ void SmallVectorTempl_init(
 
   vector->data = inlineStorage;
   vector->inlineStorage = inlineStorage;
-  vector->inlineCapacity = inlineCapacity;
   vector->size = 0;
   vector->capacity = inlineCapacity;
+  vector->inlineCapacity = inlineCapacity;
 
   ensureCapacity(vector, initialCapacity);
 }
