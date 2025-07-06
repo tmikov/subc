@@ -1,5 +1,16 @@
 #include "Algo.h"
 #include <assert.h>
+#include <string.h>
+
+bool cstr_equal(const char *a, const char *b) {
+  if (a == b)
+    return true;
+  size_t a_len = strlen(a);
+  size_t b_len = strlen(b);
+  if (a_len != b_len)
+    return false;
+  return memcmp(a, b, a_len) == 0;
+}
 
 /// Helper macro to get element at index i
 #define ELEMENT_AT(base, i, width) ((const char *)(base) + (i) * (width))

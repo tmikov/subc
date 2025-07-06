@@ -25,6 +25,9 @@
 /// Macro to calculate the number of elements in an array.
 #define COUNT_OF(x) ((sizeof(x) / sizeof((x)[0])))
 
+/// A bit faster equality comparison between two C strings.
+bool cstr_equal(const char *a, const char *b);
+
 /// Less-than comparison function type with context support.
 ///
 /// The function should return true if a < b, false otherwise.
