@@ -67,6 +67,29 @@ add_template_validation_dependency(validate-templates
 )
 
 add_template_validation_dependency(validate-templates
+        INPUT_FILE "src/small_vector.templ.h"
+        OUTPUT_FILE "src/SmallVoidVector.h"
+        SUBSTITUTIONS
+        "-DELEMENT_TYPE_DECL="
+        "-DSmallVectorTempl=SmallVoidVector"
+        "-DELEMENT_TYPE=void *"
+        "-DVECTOR_TEMPL=SMALL_VOID_VECTOR"
+        "-Dsmall_vector.templ.h=SmallVoidVector.h"
+        REGENERATION_TARGET gen-templates
+)
+add_template_validation_dependency(validate-templates
+        INPUT_FILE "src/small_vector.templ.c"
+        OUTPUT_FILE "src/SmallVoidVector.c"
+        SUBSTITUTIONS
+        "-DELEMENT_TYPE_DECL="
+        "-DSmallVectorTempl=SmallVoidVector"
+        "-DELEMENT_TYPE=void *"
+        "-DVECTOR_TEMPL=SMALL_VOID_VECTOR"
+        "-Dsmall_vector.templ.h=SmallVoidVector.h"
+        REGENERATION_TARGET gen-templates
+)
+
+add_template_validation_dependency(validate-templates
         INPUT_FILE "src/HashTable.templ.h"
         OUTPUT_FILE "src/UintptrVoidTable.h"
         SUBSTITUTIONS
