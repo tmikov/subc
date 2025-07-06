@@ -45,25 +45,25 @@ add_template_validation_dependency(validate-templates
 )
 
 add_template_validation_dependency(validate-templates
-        INPUT_FILE "src/vector.templ.h"
+        INPUT_FILE "src/small_vector.templ.h"
         OUTPUT_FILE "src/StringRefVector.h"
         SUBSTITUTIONS
             "-DELEMENT_TYPE_DECL=#include \"StringRef.h\""
-            "-DVectorTempl=StringRefVector"
+            "-DSmallVectorTempl=StringRefVector"
             "-DELEMENT_TYPE=StringRef"
             "-DVECTOR_TEMPL=STRINGREF_VECTOR"
-            "-Dvector.templ.h=StringRefVector.h"
+            "-Dsmall_vector.templ.h=StringRefVector.h"
         REGENERATION_TARGET gen-templates
 )
 add_template_validation_dependency(validate-templates
-        INPUT_FILE "src/vector.templ.c"
+        INPUT_FILE "src/small_vector.templ.c"
         OUTPUT_FILE "src/StringRefVector.c"
         SUBSTITUTIONS
             "-DELEMENT_TYPE_DECL=#include \"StringRef.h\""
-            "-DVectorTempl=StringRefVector"
+            "-DSmallVectorTempl=StringRefVector"
             "-DELEMENT_TYPE=StringRef"
             "-DVECTOR_TEMPL=STRINGREF_VECTOR"
-            "-Dvector.templ.h=StringRefVector.h"
+            "-Dsmall_vector.templ.h=StringRefVector.h"
         REGENERATION_TARGET gen-templates
 )
 

@@ -1,34 +1,44 @@
-/// Generated from vector.templ.h.
-/// hash: 20560b03b603c2d72ec9dee2e0cac817
+/// Generated from small_vector.templ.h.
+/// hash: d795a22d51b94c06b0ddde7721ec6e2c
 /// -DELEMENT_TYPE_DECL=#include "StringRef.h"
-/// -DVectorTempl=StringRefVector
+/// -DSmallVectorTempl=StringRefVector
 /// -DELEMENT_TYPE=StringRef
 /// -DVECTOR_TEMPL=STRINGREF_VECTOR
-/// -Dvector.templ.h=StringRefVector.h
+/// -Dsmall_vector.templ.h=StringRefVector.h
 
-#line 1 "vector.templ.h"
-#ifndef STRINGREF_VECTOR_H
-#define STRINGREF_VECTOR_H
+#line 1 "small_vector.templ.h"
+#ifndef SMALLSTRINGREF_VECTOR_H
+#define SMALLSTRINGREF_VECTOR_H
 
 #include <assert.h>
 #include <stdbool.h>
 #include <stddef.h>
 
 /// \file
-/// Dynamic array implementation, similar to C++ std::vector<>.
+/// Dynamic array implementation similar to C++ std::vector<> but with inline storage.
 
 /// Element type for the vector
 
 #include "StringRef.h"
 
-/// Dynamic array of StringRef elements
+/// Dynamic array of StringRef elements with support for small inline storage.
+/// Example usage:
+/// \code
+///   struct Foo {
+///     StringRefVector vector;
+///     StringRef inlineStorage[4];
+/// \endcode
 typedef struct {
   /// Array of StringRef elements
   StringRef *data;
+  /// "Inline" (not heap allocated) storage for small vectors.
+  StringRef *inlineStorage;
   /// Number of elements currently stored
   size_t size;
-  /// Current capacity (total allocated space)
+  /// Current capacity (total allocated space). It can never be less than inlineCapacity.
   size_t capacity;
+  /// Number of elements inline following this struct.
+  size_t inlineCapacity;
 } StringRefVector;
 
 /// Initialize a vector with specified initial capacity
@@ -42,9 +52,23 @@ static inline void StringRefVector_init(StringRefVector *vector) {
   StringRefVector_initCapacity(vector, 8);
 }
 
-/// Initialize a vector by moving from another vector. Somewhat similar to C++ move semantics, but
-/// the destination vector MUST NOT already be initialized.
-void StringRefVector_moveInit(StringRefVector *dest, StringRefVector *src);
+/// Initialize a vector with inline storage. Both inlineStorage and inlineCapacity must either
+/// be provided or both be NULL.
+/// \param vector Pointer to vector to initialize (must not be NULL)
+/// \param initialCapacity Initial capacity to allocate. Could be 0 or larger than
+///   \c inlineCapacity.
+/// \param elementWidth Width of each element in bytes (must be > 0)
+/// \param inlineStorage Pointer to inline storage buffer
+/// \param inlineCapacity Number of elements that fit in inline storage.
+void StringRefVector_initInline(
+    StringRefVector *vector,
+    size_t initialCapacity,
+    StringRef *inlineStorage,
+    size_t inlineCapacity);
+
+/// Initialize a vector by moving from another vector (similar to C++ move semantics).
+/// The destination vector MUST already be initialized.
+void StringRefVector_move(StringRefVector *dest, StringRefVector *src);
 
 /// Finalize a vector and free its allocated memory
 /// \param vector Vector to finalize (can be NULL)
@@ -143,4 +167,4 @@ bool StringRefVector_erase(StringRefVector *vector, size_t index, StringRef *val
 /// \return true if successful, false on error
 bool StringRefVector_eraseRange(StringRefVector *vector, size_t first, size_t last);
 
-#endif // STRINGREF_VECTOR_H
+#endif // SMALLSTRINGREF_VECTOR_H

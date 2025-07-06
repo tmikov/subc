@@ -77,7 +77,9 @@ static void concatNewLines(PPLex *plex) {
   // Save the physical line number where we started concatenating.
   size_t startPhysLineNo = plex->buf.physLineNo;
   StringRefVector origLines;
-  StringRefVector_init(&origLines);
+  StringRef _origLinesInlineStorage[4];
+  StringRefVector_initInline(
+      &origLines, 0, _origLinesInlineStorage, COUNT_OF(_origLinesInlineStorage));
 
   size_t size = line.length - 1;
   // Save the first line without the trailing backslash.

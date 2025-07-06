@@ -1,12 +1,12 @@
-/// Generated from vector.templ.c.
-/// hash: 7caae540e9a90c48bb7f8b21f6aee3fe
+/// Generated from small_vector.templ.c.
+/// hash: a4a656b2c9d5f0ca75c391d61f1302bd
 /// -DELEMENT_TYPE_DECL=#include "StringRef.h"
-/// -DVectorTempl=StringRefVector
+/// -DSmallVectorTempl=StringRefVector
 /// -DELEMENT_TYPE=StringRef
 /// -DVECTOR_TEMPL=STRINGREF_VECTOR
-/// -Dvector.templ.h=StringRefVector.h
+/// -Dsmall_vector.templ.h=StringRefVector.h
 
-#line 1 "vector.templ.c"
+#line 1 "small_vector.templ.c"
 #include "StringRefVector.h"
 
 #include "xmalloc.h"
@@ -15,11 +15,17 @@
 #include <stdlib.h>
 #include <string.h>
 
+/// \return true if the vector is using inline storage.
+static inline bool isInlineStorage(StringRefVector *vector) {
+  return vector->data == vector->inlineStorage;
+}
+
 /// Ensure vector has capacity for at least minCapacity elements
 /// \param vector Vector to resize
 /// \param minCapacity Minimum required capacity
 static void ensureCapacity(StringRefVector *vector, size_t minCapacity) {
   assert(vector != NULL && "vector cannot be NULL");
+  assert(vector->capacity >= vector->inlineCapacity && "capacity must be at least inlineCapacity");
 
   if (vector->capacity >= minCapacity)
     return;
@@ -29,29 +35,92 @@ static void ensureCapacity(StringRefVector *vector, size_t minCapacity) {
   if (newCapacity < minCapacity)
     newCapacity = minCapacity;
 
-  // Reallocate data array
-  vector->data = xrealloc(vector->data, newCapacity * sizeof(StringRef));
+  // Reallocate data array.
+  // NOTE: Since the capacity is insufficient and is at least inlineCapacity, then we must always
+  // transition into dynamic storage.
+
+  if (isInlineStorage(vector)) {
+    // If we are using inline storage, we need to allocate new memory.
+    vector->data = xmalloc(newCapacity * sizeof(StringRef));
+    memcpy(vector->data, vector->inlineStorage, vector->size * sizeof(StringRef));
+  } else {
+    // Otherwise, we can just reallocate the existing data.
+    vector->data = xrealloc(vector->data, newCapacity * sizeof(StringRef));
+  }
   vector->capacity = newCapacity;
 }
 
 void StringRefVector_initCapacity(StringRefVector *vector, size_t initialCapacity) {
   assert(vector != NULL && "vector cannot be NULL");
 
+  vector->data = initialCapacity ? xmalloc(vector->capacity * sizeof(StringRef)) : NULL;
+  vector->inlineStorage = NULL;
   vector->size = 0;
   vector->capacity = initialCapacity;
-  vector->data = initialCapacity ? xmalloc(vector->capacity * sizeof(StringRef)) : NULL;
+  vector->inlineCapacity = 0;
 }
 
-void StringRefVector_moveInit(StringRefVector *dest, StringRefVector *src) {
-  *dest = *src;
-  memset(src, 0, sizeof(*src));
+void StringRefVector_initInline(
+    StringRefVector *vector,
+    size_t initialCapacity,
+    StringRef *inlineStorage,
+    size_t inlineCapacity) {
+  assert(vector != NULL && "vector cannot be NULL");
+  assert(inlineCapacity != 0 && "inlineCapacity must be non-zero");
+  assert(inlineStorage && "inlineStorage must be provided");
+
+  vector->data = inlineStorage;
+  vector->inlineStorage = inlineStorage;
+  vector->size = 0;
+  vector->capacity = inlineCapacity;
+  vector->inlineCapacity = inlineCapacity;
+
+  ensureCapacity(vector, initialCapacity);
+}
+
+void StringRefVector_move(StringRefVector *dest, StringRefVector *src) {
+  assert(dest != src && "dst and src cannot be the same");
+
+  // Free dest memory and reset it to inline storage.
+  StringRefVector_done(dest);
+
+  // Can source data fit into dest's inline storage?
+  if (src->size <= dest->inlineCapacity) {
+    memcpy(dest->inlineStorage, src->data, src->size * sizeof(StringRef));
+    dest->data = dest->inlineStorage;
+    dest->size = src->size;
+  } else {
+    // Source data is too large for dest's inline storage.
+    if (isInlineStorage(src)) {
+      dest->data = xmalloc(src->size * sizeof(StringRef));
+      memcpy(dest->data, src->data, src->size * sizeof(StringRef));
+      dest->size = src->size;
+      dest->capacity = src->size;
+    } else {
+      // Transfer the existing heap allocated buffer.
+      dest->data = src->data;
+      dest->size = src->size;
+      dest->capacity = src->capacity;
+
+      // Reset the source to inline storage state.
+      src->data = src->inlineStorage;
+      src->size = 0;
+      src->capacity = src->inlineCapacity;
+    }
+  }
+
+  // Free the source vector's heap data if it is still there.
+  StringRefVector_done(src);
 }
 
 void StringRefVector_done(StringRefVector *vector) {
-  free(vector->data);
-  vector->data = NULL;
-  vector->capacity = 0;
+  if (!isInlineStorage(vector) && vector->data != NULL)
+    free(vector->data);
+
+  // Leave the source in a valid but empty state.
+  vector->data = vector->inlineStorage;
   vector->size = 0;
+  vector->capacity = vector->inlineCapacity;
 }
 
 void StringRefVector_pushBackSlow(StringRefVector *vector, StringRef value) {
@@ -101,8 +170,20 @@ void StringRefVector_shrinkToFit(StringRefVector *vector) {
 
   if (vector->size >= vector->capacity)
     return;
-  vector->data = xrealloc(vector->data, vector->size * sizeof(StringRef));
-  vector->capacity = vector->size;
+  // If we are using inline storage, it is already shrunk.
+  if (isInlineStorage(vector))
+    return;
+
+  // If the size is less than or equal to inline capacity, we can switch back to inline storage.
+  if (vector->size <= vector->inlineCapacity) {
+    memcpy(vector->inlineStorage, vector->data, vector->size * sizeof(StringRef));
+    free(vector->data);
+    vector->data = vector->inlineStorage;
+    vector->capacity = vector->inlineCapacity;
+  } else {
+    vector->data = xrealloc(vector->data, vector->size * sizeof(StringRef));
+    vector->capacity = vector->size;
+  }
 }
 
 void StringRefVector_clear(StringRefVector *vector) {
