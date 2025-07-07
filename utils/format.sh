@@ -3,6 +3,9 @@
 IFS=$'\n'
 set -f
 
+# Directories to format - modify this list to change which directories are processed
+FORMAT_DIRS=(src tests/unit)
+
 all=0
 force=0
 interactive=0
@@ -61,6 +64,18 @@ fi
 THIS_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 cd "$THIS_DIR"/../ || exit 1
 
+# Function to check if a file is in one of the allowed directories
+is_in_format_dirs() {
+  local file="$1"
+  for dir in "${FORMAT_DIRS[@]}"; do
+    # Check if the file starts with the directory path
+    if [[ "$file" == "$dir/"* ]] || [[ "$file" == "$dir" ]]; then
+      return 0
+    fi
+  done
+  return 1
+}
+
 have_changes=0       # We have uncommitted changes
 authored_previous=0  # We authored the most recent commit on this branch
 
@@ -78,7 +93,7 @@ files=()
 if (( all )); then
   echo "Formatting all files..."
   files=(
-    $(find lib include tools unittests src tests \
+    $(find "${FORMAT_DIRS[@]}" \
         -name \*.h -print -o -name \*.c -print -o -name \*.cpp -print)
   )
   if (( verbose )); then
@@ -91,10 +106,14 @@ elif (( have_changes )); then
   modified_files=$(git diff --name-only --diff-filter=ACMR | grep -E '\.(h|c|cpp|inc|def|mm|m)$')
   staged_files=$(git diff --cached --name-only --diff-filter=ACMR | grep -E '\.(h|c|cpp|inc|def|mm|m)$')
 
-  # Combine the lists
+  # Combine the lists and filter by allowed directories
   files=()
   for f in $modified_files $staged_files; do
-    files+=("$f")
+    if is_in_format_dirs "$f"; then
+      files+=("$f")
+    elif (( verbose )); then
+      echo "Skipping file outside format directories: $f"
+    fi
   done
 
   if (( verbose )); then
@@ -102,17 +121,33 @@ elif (( have_changes )); then
     printf '  %s\n' "${files[@]}"
   fi
 elif (( authored_previous )) || (( force )); then
-  last_commit_files=( $(git diff-tree --no-commit-id --name-only -r HEAD | grep -E '\.(h|c|cpp|inc|def|mm|m)$') )
-  echo "There are no modified files, but you authored the last commit:"
-  printf '  %s\n' "${last_commit_files[@]}"
-  if (( !force )); then
-    read -r -p "Format files in that commit? [y/N]" reply
-    if [[ $reply != [Yy] ]]; then
-      echo "Not doing anything."
-      exit 0
+  all_last_commit_files=( $(git diff-tree --no-commit-id --name-only -r HEAD | grep -E '\.(h|c|cpp|inc|def|mm|m)$') )
+  
+  # Filter by allowed directories
+  last_commit_files=()
+  for f in "${all_last_commit_files[@]}"; do
+    if is_in_format_dirs "$f"; then
+      last_commit_files+=("$f")
+    elif (( verbose )); then
+      echo "Skipping file outside format directories: $f"
     fi
+  done
+  
+  if [ ${#last_commit_files[@]} -gt 0 ]; then
+    echo "There are no modified files, but you authored the last commit:"
+    printf '  %s\n' "${last_commit_files[@]}"
+    if (( !force )); then
+      read -r -p "Format files in that commit? [y/N]" reply
+      if [[ $reply != [Yy] ]]; then
+        echo "Not doing anything."
+        exit 0
+      fi
+    fi
+    files=( "${last_commit_files[@]}" )
+  else
+    echo "No files from the last commit are in the format directories."
+    exit 0
   fi
-  files=( "${last_commit_files[@]}" )
   if (( verbose )); then
     echo "Last commit files to be processed:"
     printf '  %s\n' "${files[@]}"
