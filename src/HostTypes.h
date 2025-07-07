@@ -11,6 +11,7 @@
 /// behavior across different architectures by explicitly controlling integer sizes.
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 /// Wrapped 8-bit unsigned integer type.
@@ -78,8 +79,25 @@ static inline int hostmax_to_int(hostmax_t a) {
 /// Convert hostmax_t to unsigned
 /// \param a The value to convert.
 /// \return The truncated unsigned value.
-static inline int hostmax_to_unsigned(hostmax_t a) {
+static inline unsigned hostmax_to_unsigned(hostmax_t a) {
   return a.v;
+}
+
+/// Convert an uintmax_t value to hostmax_t with zero extension.
+static inline hostmax_t hostmax_from_uintmax_t(uintmax_t a) {
+  return (hostmax_t){.v = a};
+}
+/// Convert hostmax_t to uintmax_t.
+static inline uintmax_t hostmax_to_uintmax_t(hostmax_t a) {
+  return (uintmax_t)a.v;
+}
+/// Convert a size_t value to hostmax_t with zero extension.
+static inline hostmax_t hostmax_from_size_t(size_t a) {
+  return (hostmax_t){.v = a};
+}
+/// Truncate hostmax_t to size_t.
+static inline size_t hostmax_to_size_t(hostmax_t a) {
+  return (size_t)a.v;
 }
 
 /// Convert 8-bit value to hostmax_t with sign extension.
