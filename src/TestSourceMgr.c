@@ -289,7 +289,6 @@ void TestSourceMgr_clearDiagnostics(TestSourceMgr *tsm) {
   tsm->sm.errorCount = 0;
   tsm->sm.warningCount = 0;
   tsm->sm.fatalCount = 0;
-  tsm->sm.hasErrors = false;
 }
 
 void TestSourceMgr_dumpDiagnostics(TestSourceMgr *tsm) {

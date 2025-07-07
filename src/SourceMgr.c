@@ -83,7 +83,6 @@ void SourceMgr_init(SourceMgr *sm) {
   sm->errorCount = 0;
   sm->warningCount = 0;
   sm->fatalCount = 0;
-  sm->hasErrors = false;
 
   sm->diagnosticHandler = NULL;
   sm->diagnosticContext = NULL;
@@ -236,7 +235,7 @@ unsigned int SourceMgr_getWarningCount(SourceMgr *sm) {
 
 bool SourceMgr_hasErrors(SourceMgr *sm) {
   assert(sm != NULL && "sm cannot be NULL");
-  return sm->hasErrors;
+  return sm->errorCount != 0 || sm->fatalCount != 0;
 }
 
 // Forward declarations for diagnostic implementation
@@ -310,14 +309,12 @@ static void updateDiagnosticCounts(SourceMgr *sm, const DiagnosticInfo *info) {
   switch (info->kind) {
   case DIAG_KIND_ERROR:
     sm->errorCount++;
-    sm->hasErrors = true;
     break;
   case DIAG_KIND_WARNING:
     sm->warningCount++;
     break;
   case DIAG_KIND_FATAL:
     sm->fatalCount++;
-    sm->hasErrors = true;
     break;
   case DIAG_KIND_NOTE:
     // Notes don't affect counts

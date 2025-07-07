@@ -4,6 +4,11 @@
 #include "ParseHostInt.h"
 #include "ParseString.h"
 
+#define IS_AT_EOL(pp) ((pp)->lex.tok.kind == TOK_EOL || (pp)->lex.tok.kind == TOK_EOF)
+
+#define MATCH_IDENT(pp, str, len) \
+  (SMRange_size((pp)->lex.tok.range) == len && memcmp((pp)->lex.tok.range.start, str, len) == 0)
+
 void PP_init(PP *pp, BumpAlloc *alloc, SourceMgr *sm, SourceBuffer *sb, StringTable *st) {
   PPLex_init(&pp->lex, alloc, sm);
   assert(st != NULL && "StringTable cannot be NULL");
@@ -17,7 +22,8 @@ void PP_done(PP *pp) {
   memset(pp, 0, sizeof(PP));
 }
 
-bool PP_internStringLiteral(PP *pp, SMRange range, uint8_t tokFlags, const UniqString **out) {
+/// Parse a string literal from the given range and intern it.
+bool PP_parseStringLiteral(PP *pp, SMRange range, uint8_t tokFlags, const UniqString **out) {
   assert(SMRange_size(range) != 0 && "String literal range cannot be empty");
 
   StringBuffer strBuf;
@@ -63,12 +69,7 @@ static inline void skipWS(PP *pp) {
     PPLex_next(&pp->lex);
 }
 
-#define IS_AT_EOL(pp) ((pp)->lex.tok.kind == TOK_EOL || (pp)->lex.tok.kind == TOK_EOF)
-
-#define MATCH_IDENT(pp, str, len) \
-  (SMRange_size((pp)->lex.tok.range) == len && memcmp((pp)->lex.tok.range.start, str, len) == 0)
-
-static void processGCCLineDirective(PP *pp) {
+static void processLineMarkerDirective(PP *pp) {
   assert(pp->lex.tok.kind == TOK_NUMBER);
 
   // If the token is already marked as an error, we don't need to process it further.
@@ -76,7 +77,7 @@ static void processGCCLineDirective(PP *pp) {
     goto skip;
   if (pp->lex.tok.flags & TOKEN_FLAG_FLOATING) {
     SourceMgr_reportError(
-        pp->lex.sm, pp->lex.tok.range.start, "invalid line directive: expected integer");
+        pp->lex.sm, pp->lex.tok.range.start, "invalid line marker directive: expected integer");
     goto skip;
   }
 
@@ -93,13 +94,28 @@ static void processGCCLineDirective(PP *pp) {
   if (!IS_AT_EOL(pp)) {
     if (pp->lex.tok.kind != TOK_STRING) {
       SourceMgr_reportError(
-          pp->lex.sm, pp->lex.tok.range.start, "invalid filename for line directive");
+          pp->lex.sm, pp->lex.tok.range.start, "invalid filename in line marker directive");
       goto skip;
     }
-    if (!PP_internStringLiteral(pp, pp->lex.tok.range, pp->lex.tok.flags, &str)) {
+    if (!PP_parseStringLiteral(pp, pp->lex.tok.range, pp->lex.tok.flags, &str)) {
       // Ignore directives with errors.
       goto skip;
     }
+    PPLex_next(&pp->lex);
+  }
+
+  skipWS(pp);
+
+  if (!IS_AT_EOL(pp)) {
+    SourceMgr_reportError(
+        pp->lex.sm, pp->lex.tok.range.start, "extra tokens at end of line marker directive");
+    goto skip;
+    // // Additional tokens are ignored with a warning.
+    // SourceMgr_reportWarning(pp->lex.sm, pp->lex.tok.range.start, WARN_EXTRA_TOKENS,
+    //   "extra tokens at end of line directive");
+    // do
+    //   PPLex_next(&pp->lex);
+    // while (!IS_AT_EOL(pp));
   }
 
 skip:
@@ -122,7 +138,7 @@ bool PP_scanLine(PP *pp) {
       // Null directive - do nothing.
       return true;
     } else if (pp->lex.tok.kind == TOK_NUMBER) {
-      processGCCLineDirective(pp);
+      processLineMarkerDirective(pp);
       return true;
     } else if (pp->lex.tok.kind == TOK_IDENT) {
       if (MATCH_IDENT(pp, "include", 7)) {

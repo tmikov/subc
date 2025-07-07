@@ -36,6 +36,10 @@ typedef enum WarningID {
   WARN_SIGN_COMPARE, ///< Comparison between signed and unsigned
   WARN_SHADOW, ///< Variable shadows another variable
   WARN_UNINITIALIZED, ///< Use of uninitialized variable
+
+  /// Extra tokens at end of #line directive.
+  WARN_EXTRA_TOKENS,
+
   WARN_COUNT ///< Total number of warning IDs
 } WarningID;
 
@@ -117,9 +121,6 @@ struct SourceMgr {
 
   /// Output stream for diagnostics
   FILE *diagnosticStream;
-
-  /// Whether any errors have been reported
-  bool hasErrors;
 
   /// Whether diagnostic limit has been reached
   bool diagnosticLimitReached;

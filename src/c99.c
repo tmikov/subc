@@ -42,10 +42,11 @@ int main(int argc, char *argv[]) {
   while (PP_scanLine(&pp))
     ;
 
+  int errors = SourceMgr_hasErrors(&sm);
   PP_done(&pp);
   SourceMgr_done(&sm);
   StringTable_done(&st);
   BumpAlloc_done(&alloc);
 
-  return 0;
+  return errors;
 }
