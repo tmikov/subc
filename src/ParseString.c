@@ -61,11 +61,34 @@ bool parseCString(SourceMgr *sm, SMRange range, bool isChar, StringBuffer *outpu
   assert(output != NULL && "output cannot be NULL");
   assert(sm != NULL && "sm cannot be NULL");
 
-  const char *cur = range.start;
-  const char *end = range.end;
-  bool hasError = false;
-
   StringBuffer_clear(output);
+
+  bool hasError = false;
+  const char quote = isChar ? '\'' : '"';
+
+  if (*range.start == 'L') {
+    SourceMgr_reportError(
+        sm,
+        range.start,
+        "wide %s are not supported",
+        isChar ? "character constants" : "string literals");
+    return false;
+  }
+  assert(*range.start == quote && "Range must start with the opening quote");
+
+  const char *cur = range.start + 1;
+  const char *end = range.end;
+
+  // If the range ends with a closing quote, we skip it. We will report an error if it is missing
+  // in the end.
+  if (end > cur && *(end - 1) == quote)
+    --end;
+
+  if (cur == end && isChar) {
+    // Empty character constant
+    SourceMgr_reportError(sm, (SMLoc)cur, "empty character constant");
+    return false;
+  }
 
   while (cur < end) {
     if (*cur != '\\') {
@@ -271,6 +294,14 @@ bool parseCString(SourceMgr *sm, SMRange range, bool isChar, StringBuffer *outpu
       ++cur;
       break;
     }
+  }
+
+  // We adjusted `end` to skip the closing quote if it was present.
+  if (end == range.end) {
+    if (!hasError)
+      SourceMgr_reportError(
+          sm, end, "unterminated %s", isChar ? "char constant" : "string literal");
+    hasError = true;
   }
 
   return !hasError;

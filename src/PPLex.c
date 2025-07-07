@@ -43,7 +43,7 @@ static void PPlexBuffer_appendLogicalLineMapping(
 
   SourceBuffer_appendLogicalLineMapping(lexBuf->sb, lexBuf->curChar, logicalLine, logicalFilename);
   lexBuf->logicalFilename = logicalFilename;
-  lexBuf->logicalLineOffset = logicalLine - lexBuf->physLineNo;
+  lexBuf->logicalLineOffset = newOffset;
 }
 
 /// Save the current buffer state onto the buffer stack.
@@ -159,7 +159,7 @@ static void concatNewLines(PPLex *plex) {
   UniqString *logicalFilename;
   if (plex->buf.logicalFilename) {
     logicalFilename = plex->buf.logicalFilename;
-    logicalLineNo = plex->buf.physLineNo + plex->buf.logicalLineOffset;
+    logicalLineNo = startPhysLineNo + plex->buf.logicalLineOffset;
   } else {
     logicalFilename = plex->buf.sb->filename;
     logicalLineNo = startPhysLineNo + 1; // Logical line is 1-based
@@ -245,104 +245,24 @@ static const char *scanCharOrStrConstant(PPLex *plex, const char *curChar, char 
   // Check for empty character constant
   if (quote == '\'' && *curChar == '\'') {
     plex->tok.flags |= TOKEN_FLAG_ERROR;
-    SourceMgr_reportError(plex->sm, (SMLoc)curChar, "empty character constant");
     return curChar + 1;
   }
 
   // Keep scanning until we find the closing quote or end of line/file
   while (!IS_AT_EOF(curChar) && *curChar != '\n') {
-    if (*curChar == quote) {
-      // Found closing quote
+    // Closing quote?
+    if (*curChar == quote)
       return curChar + 1;
-    }
 
     if (*curChar == '\\') {
       plex->tok.flags |= TOKEN_FLAG_HAS_ESCAPE;
       // Escape sequence
       ++curChar;
       if (IS_AT_EOF(curChar) || *curChar == '\n') {
-        if (!(plex->tok.flags & TOKEN_FLAG_ERROR)) {
-          plex->tok.flags |= TOKEN_FLAG_ERROR;
-          SourceMgr_reportError(
-              plex->sm,
-              (SMLoc)(curChar - 1),
-              quote == '\'' ? "unterminated character constant" : "unterminated string constant");
-        }
+        plex->tok.flags |= TOKEN_FLAG_ERROR;
         return curChar;
       }
-
-      switch (*curChar) {
-      // Simple escape sequences
-      // clang-format off
-      case '\'': case '"': case '?': case '\\': case 'a': case 'b': case 'f': case 'n': case 'r': case 't': case 'v':
-        // clang-format on
-        ++curChar;
-        break;
-
-      // Octal escape sequences: \nnn (up to 3 octal digits)
-      // clang-format off
-      case '0': case '1': case '2': case '3': case '4': case '5': case '6': case '7':
-        // clang-format on
-        ++curChar; // Skip first octal digit
-        // Up to 2 more octal digits
-        for (int i = 0; i < 2 && *curChar >= '0' && *curChar <= '7'; ++i)
-          ++curChar;
-        break;
-
-      // Hexadecimal escape sequences: \xhh (unlimited hex digits)
-      case 'x':
-        ++curChar; // Skip 'x'
-        if (!isxdigit(*curChar)) {
-          if (!(plex->tok.flags & TOKEN_FLAG_ERROR)) {
-            plex->tok.flags |= TOKEN_FLAG_ERROR;
-            SourceMgr_reportErrorWithRange(
-                plex->sm,
-                SMRange_toHere(curChar - 2, curChar),
-                "\\x used with no following hex digits");
-          }
-        }
-        while (isxdigit(*curChar))
-          ++curChar;
-        break;
-
-      // Universal character names
-      case 'u':
-        ++curChar; // Skip 'u'
-        // Expect exactly 4 hex digits
-        for (int i = 0; i < 4; ++i, ++curChar) {
-          if (isxdigit(*curChar))
-            continue;
-          if (!(plex->tok.flags & TOKEN_FLAG_ERROR)) {
-            plex->tok.flags |= TOKEN_FLAG_ERROR;
-            SourceMgr_reportError(plex->sm, (SMLoc)curChar, "incomplete universal character");
-          }
-          break;
-        }
-        break;
-
-      case 'U':
-        ++curChar; // Skip 'U'
-        // Expect exactly 8 hex digits
-        for (int i = 0; i < 8; ++i, ++curChar) {
-          if (isxdigit(*curChar))
-            continue;
-          if (!(plex->tok.flags & TOKEN_FLAG_ERROR)) {
-            plex->tok.flags |= TOKEN_FLAG_ERROR;
-            SourceMgr_reportError(plex->sm, (SMLoc)curChar, "incomplete universal character");
-          }
-          break;
-        }
-        break;
-
-      default:
-        // Unknown escape sequence
-        if (!(plex->tok.flags & TOKEN_FLAG_ERROR)) {
-          plex->tok.flags |= TOKEN_FLAG_ERROR;
-          SourceMgr_reportError(plex->sm, (SMLoc)curChar, "unknown escape sequence");
-        }
-        ++curChar;
-        break;
-      }
+      ++curChar;
     } else {
       // Regular character
       ++curChar;
@@ -351,10 +271,6 @@ static const char *scanCharOrStrConstant(PPLex *plex, const char *curChar, char 
 
   // If we get here, we hit end of line or file without closing quote
   plex->tok.flags |= TOKEN_FLAG_ERROR;
-  SourceMgr_reportError(
-      plex->sm,
-      (SMLoc)curChar,
-      quote == '\'' ? "unterminated character constant" : "unterminated string constant");
   return curChar;
 }
 

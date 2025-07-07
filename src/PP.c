@@ -41,25 +41,28 @@ bool PP_parseStringLiteral(PP *pp, SMRange range, uint8_t tokFlags, const UniqSt
     ++key.start;
   }
 
-  if (!hasError) {
-    if (!(tokFlags & TOKEN_FLAG_HAS_ESCAPE)) {
-      // No escape sequences, just use the string as is.
-      ++key.start;
-      --key.end;
-    } else {
-      hasError = parseCString(pp->lex.sm, key, false, &strBuf);
-    }
+  assert(*key.start == '"' && "String literal must start with a quote");
+  assert(
+      (hasError || key.end > key.start && *(key.end - 1) == '"') &&
+      "Valid string literal must end with a quote");
+
+  if (!hasError && !(tokFlags & TOKEN_FLAG_HAS_ESCAPE)) {
+    // No escape sequences or errors, just use the string as is.
+    ++key.start;
+    --key.end;
   } else {
-    // Use erroneous strings literally without parsing them.
-    // Skip the opening quote.
-    if (key.start < key.end && *key.start == '"')
-      ++key.start;
-    // Skip the closing quote.
-    if (key.end > key.start && *(key.end - 1) == '"')
-      --key.end;
+    // If there are errors or escape sequences, parse the string to decode the escapes and report
+    // the errors.
+    bool hasError1 = !parseCString(pp->lex.sm, key, false, &strBuf);
+    assert(
+        (hasError1 || hasError1 == hasError) &&
+        "If there are errors, parseCString must detect them");
+    hasError = hasError1;
+    key.start = strBuf.data;
+    key.end = strBuf.data + strBuf.length;
   }
 
-  *out = StringTable_getString(pp->st, (StringRef){.data = strBuf.data, .length = strBuf.length});
+  *out = StringTable_getString(pp->st, (StringRef){.data = key.start, .length = SMRange_size(key)});
   StringBuffer_done(&strBuf);
   return !hasError;
 }
@@ -69,15 +72,16 @@ static inline void skipWS(PP *pp) {
     PPLex_next(&pp->lex);
 }
 
-static void processLineMarkerDirective(PP *pp) {
-  assert(pp->lex.tok.kind == TOK_NUMBER);
-
-  // If the token is already marked as an error, we don't need to process it further.
-  if (pp->lex.tok.flags & TOKEN_FLAG_ERROR)
+static void processLineDirective(PP *pp, bool gccLineMarker) {
+  if (pp->lex.tok.kind != TOK_NUMBER) {
+    SourceMgr_reportError(
+        pp->lex.sm, pp->lex.tok.range.start, "invalid line directive: expected integer");
     goto skip;
+  }
+
   if (pp->lex.tok.flags & TOKEN_FLAG_FLOATING) {
     SourceMgr_reportError(
-        pp->lex.sm, pp->lex.tok.range.start, "invalid line marker directive: expected integer");
+        pp->lex.sm, pp->lex.tok.range.start, "invalid line directive: expected integer");
     goto skip;
   }
 
@@ -94,7 +98,7 @@ static void processLineMarkerDirective(PP *pp) {
   if (!IS_AT_EOL(pp)) {
     if (pp->lex.tok.kind != TOK_STRING) {
       SourceMgr_reportError(
-          pp->lex.sm, pp->lex.tok.range.start, "invalid filename in line marker directive");
+          pp->lex.sm, pp->lex.tok.range.start, "invalid filename in line directive");
       goto skip;
     }
     if (!PP_parseStringLiteral(pp, pp->lex.tok.range, pp->lex.tok.flags, &str)) {
@@ -107,19 +111,37 @@ static void processLineMarkerDirective(PP *pp) {
   skipWS(pp);
 
   if (!IS_AT_EOL(pp)) {
-    SourceMgr_reportError(
-        pp->lex.sm, pp->lex.tok.range.start, "extra tokens at end of line marker directive");
-    goto skip;
-    // // Additional tokens are ignored with a warning.
-    // SourceMgr_reportWarning(pp->lex.sm, pp->lex.tok.range.start, WARN_EXTRA_TOKENS,
-    //   "extra tokens at end of line directive");
-    // do
-    //   PPLex_next(&pp->lex);
-    // while (!IS_AT_EOL(pp));
+    if (gccLineMarker) {
+      SourceMgr_reportError(
+          pp->lex.sm, pp->lex.tok.range.start, "extra tokens at end of line marker directive");
+      goto skip;
+    } else {
+      // Additional tokens are ignored with a warning.
+      SourceMgr_reportWarning(
+          pp->lex.sm,
+          pp->lex.tok.range.start,
+          WARN_EXTRA_TOKENS,
+          "extra tokens at end of line directive");
+      PPLex_skipPastEOL(&pp->lex);
+    }
   }
+
+  PPLex_appendLogicalLineMapping(&pp->lex, hostmax_to_size_t(lineNo.value), str);
+  return;
 
 skip:
   PPLex_skipPastEOL(&pp->lex);
+}
+
+static void processDefineDirective(PP *pp) {
+  assert(pp->lex.tok.kind == TOK_IDENT && MATCH_IDENT(pp, "define", 6));
+  PPLex_next(&pp->lex);
+  skipWS(pp);
+  if (pp->lex.tok.kind != TOK_IDENT) {
+    SourceMgr_reportError(pp->lex.sm, pp->lex.tok.range.start, "macro name must be an identifier");
+    PPLex_skipPastEOL(&pp->lex);
+    return;
+  }
 }
 
 bool PP_scanLine(PP *pp) {
@@ -138,13 +160,18 @@ bool PP_scanLine(PP *pp) {
       // Null directive - do nothing.
       return true;
     } else if (pp->lex.tok.kind == TOK_NUMBER) {
-      processLineMarkerDirective(pp);
+      processLineDirective(pp, true);
       return true;
     } else if (pp->lex.tok.kind == TOK_IDENT) {
       if (MATCH_IDENT(pp, "include", 7)) {
       } else if (MATCH_IDENT(pp, "define", 6)) {
+        processDefineDirective(pp);
       } else if (MATCH_IDENT(pp, "undef", 5)) {
       } else if (MATCH_IDENT(pp, "line", 4)) {
+        PPLex_next(&pp->lex);
+        skipWS(pp);
+        processLineDirective(pp, false);
+        return true;
       } else if (MATCH_IDENT(pp, "error", 5)) {
       } else if (MATCH_IDENT(pp, "pragma", 6)) {
       }
@@ -155,6 +182,22 @@ bool PP_scanLine(PP *pp) {
   }
 
   while (!IS_AT_EOL(pp)) {
+    // Parse some tokens just to generate errors for testing.
+    if (pp->lex.tok.kind == TOK_STRING) {
+      StringBuffer strBuf;
+      StringBuffer_init(&strBuf);
+      parseCString(pp->lex.sm, pp->lex.tok.range, false, &strBuf);
+      StringBuffer_done(&strBuf);
+    } else if (pp->lex.tok.kind == TOK_NUMBER) {
+      if (pp->lex.tok.flags & TOKEN_FLAG_FLOATING) {
+        ParsedFloat num;
+        parseHostFloat(pp->lex.sm, pp->lex.tok.range, &num);
+      } else {
+        ParsedInt num;
+        parseHostInt(pp->lex.sm, pp->lex.tok.range, &num);
+      }
+    }
+
     PPLex_next(&pp->lex);
   }
   return true;

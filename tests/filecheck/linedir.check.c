@@ -10,13 +10,13 @@
 // CHECK: {{.*}}.c:[[@LINE-1]]:2: error: integer literal is too large to be represented in any integer type
 
 #0.1
-// CHECK: {{.*}}.c:[[@LINE-1]]:2: error: invalid line marker directive: expected integer
+// CHECK: {{.*}}.c:[[@LINE-1]]:2: error: invalid line directive: expected integer
 
 #100 100
-// CHECK: {{.*}}.c:[[@LINE-1]]:6: error: invalid filename in line marker directive
+// CHECK: {{.*}}.c:[[@LINE-1]]:6: error: invalid filename in line directive
 
 #100 "abc
-// CHECK: {{.*}}.c:[[@LINE-1]]:10: error: unterminated string constant
+// CHECK: {{.*}}.c:[[@LINE-1]]:10: error: unterminated string literal
 
 #100 "\xT"
 // CHECK: {{.*}}.c:[[@LINE-1]]:7: error: \x used with no following hex digits
@@ -27,4 +27,4 @@
 #\
     100\
     100
-// CHECK: {{.*}}.c:[[@LINE-1]]:5: error: invalid filename in line marker directive
+// CHECK: {{.*}}.c:[[@LINE-1]]:5: error: invalid filename in line directive
