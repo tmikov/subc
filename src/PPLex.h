@@ -115,18 +115,16 @@ typedef struct PPLexBuffer {
   /// The source buffer being lexed.
   SourceBuffer *sb;
 
-  /// Current logical filename. Must be set if there is a logical mapping.
+  /// Current logical filename. Used when `#line` doesn't have a filename.
   UniqString *logicalFilename;
 
-  /// logicalLineNo - physicalLineLo.
-  size_t logicalLineOffset;
-
-  /// Number of physical lines in the source buffer (cached for efficiency).
-  size_t physLineCount;
-  /// The current physical line number being lexed.
-  size_t physLineNo;
   /// Pointer to the current character being examined.
   const char *curChar;
+
+  /// This is cache for the last physical line we looked up. We are caching its start and
+  /// its index, so we can continue scanning from there.
+  const char *cachedLineStart;
+  size_t cachedLineIndex;
 } PPLexBuffer;
 
 /// Preprocessor lexer state and context.
@@ -144,6 +142,10 @@ struct PPLex {
 
   /// The current buffer position and state.
   PPLexBuffer buf;
+
+#ifndef NDEBUG
+  int dbgNewLine;
+#endif
 };
 typedef struct PPLex PPLex;
 
@@ -163,7 +165,7 @@ void PPLex_done(PPLex *plex);
 ///
 /// \param plex The lexer to initialize (must not be NULL).
 /// \param sb Initial source buffer to begin lexing from.
-void PPLex_start(PPLex *plex, SourceBuffer *sb);
+void PPLex_startBuffer(PPLex *plex, SourceBuffer *sb);
 
 /// Add a logical line mapping from a #line directive at the current physical line.
 ///

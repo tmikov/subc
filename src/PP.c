@@ -14,7 +14,7 @@ void PP_init(PP *pp, BumpAlloc *alloc, SourceMgr *sm, SourceBuffer *sb, StringTa
   assert(st != NULL && "StringTable cannot be NULL");
   pp->st = st;
 
-  PPLex_start(&pp->lex, sb);
+  PPLex_startBuffer(&pp->lex, sb);
 }
 
 void PP_done(PP *pp) {

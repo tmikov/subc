@@ -277,11 +277,16 @@ void SourceMgr_reportDiagnostic(SourceMgr *sm, const DiagnosticInfo *info) {
     if (totalDiagnostics >= sm->diagnosticOptions.maxDiagnostics) {
       sm->diagnosticLimitReached = true;
 
-      // Print a final message about the limit
-      fprintf(
-          sm->diagnosticStream,
-          "note: diagnostic limit of %u reached, suppressing further diagnostics\n",
-          sm->diagnosticOptions.maxDiagnostics);
+      DiagnosticInfo limitInfo = {
+          .kind = DIAG_KIND_NOTE,
+          .message = "diagnostic limit reached",
+          .primaryLoc = info->primaryLoc,
+          .noteCount = 0,
+      };
+      if (sm->diagnosticHandler != NULL)
+        sm->diagnosticHandler(&limitInfo, sm->diagnosticContext);
+      else
+        printDefaultDiagnostic(sm, &limitInfo);
       return;
     }
   }
@@ -290,11 +295,10 @@ void SourceMgr_reportDiagnostic(SourceMgr *sm, const DiagnosticInfo *info) {
   updateDiagnosticCounts(sm, info);
 
   // Use custom handler if available
-  if (sm->diagnosticHandler != NULL) {
+  if (sm->diagnosticHandler != NULL)
     sm->diagnosticHandler(info, sm->diagnosticContext);
-  } else {
+  else
     printDefaultDiagnostic(sm, info);
-  }
 
   // Report associated notes
   for (unsigned int i = 0; i < info->noteCount; i++) {
@@ -495,6 +499,52 @@ static void printSourceLine(
   StringBuffer_done(&expandedLine);
 }
 
+bool SourceMgr_getLineInfo(SourceMgr *sm, SourceBuffer *sb, SMLoc loc, SourceBufferLineInfo *info) {
+  assert(info != NULL && "lineInfo cannot be NULL");
+
+  if (!sb) {
+    BufferID bufferId = SourceMgr_findBufferContainingLoc(sm, loc);
+    if (bufferId == INVALID_BUFFER_ID)
+      return false;
+    sb = SourceMgr_getBuffer(sm, bufferId);
+  } else {
+    assert(
+        SourceBuffer_isValidLocation(sb, loc) && "loc must be a valid location within the buffer");
+  }
+
+  // Get line info for the location
+  if (!SourceBuffer_getLineInfoForLoc(sb, loc, info))
+    return false; // Location not found in buffer
+
+  SMLoc baseLoc = SourceBuffer_getBaseLocation(sb);
+
+  // If logical line info was applied, or if there is no base location, we are done.
+  if (SourceBuffer_getLogicalLineInfo(sb, info) || !baseLoc)
+    return true;
+
+  BufferID bufferId = SourceMgr_findBufferContainingLoc(sm, baseLoc);
+  assert(bufferId != INVALID_BUFFER_ID && "base location must be in a valid buffer");
+  if (bufferId == INVALID_BUFFER_ID)
+    return true; // Defensive programming.
+
+  SourceBuffer *baseBuffer = SourceMgr_getBuffer(sm, bufferId);
+  assert(!SourceBuffer_getBaseLocation(baseBuffer) && "recursive base location not supported");
+
+  SourceBufferLineInfo baseInfo;
+  if (!SourceBuffer_getLineInfoForLoc(baseBuffer, baseLoc, &baseInfo)) {
+    assert(false && "unexpected - location was valid but line info not found");
+    return true;
+  }
+  SourceBuffer_getLogicalLineInfo(baseBuffer, &baseInfo);
+
+  info->logicalFileName = baseInfo.logicalFileName;
+  info->logicalLineNo = baseInfo.logicalLineNo + info->physicalLineNo;
+  info->physicalFileName = baseInfo.physicalFileName;
+  info->physicalLineNo += baseInfo.physicalLineNo;
+
+  return true;
+}
+
 /// Default diagnostic printer implementation.
 static void printDefaultDiagnostic(SourceMgr *sm, const DiagnosticInfo *info) {
   FILE *stream = sm->diagnosticStream;
@@ -504,9 +554,8 @@ static void printDefaultDiagnostic(SourceMgr *sm, const DiagnosticInfo *info) {
   SourceBuffer *buffer = NULL;
   if (info->primaryLoc != NULL) {
     BufferID bufferId = SourceMgr_findBufferContainingLoc(sm, info->primaryLoc);
-    if (bufferId != INVALID_BUFFER_ID) {
+    if (bufferId != INVALID_BUFFER_ID)
       buffer = SourceMgr_getBuffer(sm, bufferId);
-    }
   }
 
   // Enable bold for the entire diagnostic line if using color
@@ -516,18 +565,13 @@ static void printDefaultDiagnostic(SourceMgr *sm, const DiagnosticInfo *info) {
 
   // Print location info
   SourceBufferLineInfo lineInfo;
-  if (buffer != NULL && sm->diagnosticOptions.showLineNumbers) {
-    if (SourceBuffer_getLineInfoForLoc(buffer, info->primaryLoc, &lineInfo)) {
-      // Get logical line information
-      SourceBuffer_getLogicalLineInfo(buffer, &lineInfo);
-
-      // Print filename:
-      fprintf(
-          stream, "%s:", lineInfo.logicalFileName ? lineInfo.logicalFileName->data : "<unknown>");
-      // Print line:column
-      size_t column = info->primaryLoc - lineInfo.lineContents.data;
-      fprintf(stream, "%zu:%zu: ", lineInfo.logicalLineNo, column + 1); // Convert to 1-based
-    }
+  if (buffer != NULL && sm->diagnosticOptions.showLineNumbers &&
+      SourceMgr_getLineInfo(sm, buffer, info->primaryLoc, &lineInfo)) {
+    // Print filename:
+    fprintf(stream, "%s:", lineInfo.logicalFileName ? lineInfo.logicalFileName->data : "<unknown>");
+    // Print line:column
+    size_t column = info->primaryLoc - lineInfo.lineContents.data;
+    fprintf(stream, "%zu:%zu: ", lineInfo.logicalLineNo, column + 1); // Convert to 1-based
   } else {
     fprintf(stream, "<unknown>:");
   }

@@ -60,6 +60,10 @@ struct SourceBuffer {
   /// Physical file name.
   UniqString *filename;
 
+  /// If set, this entire buffer is relative to the specified base location in
+  /// a different buffer.
+  SMLoc baseLocation;
+
   /// Vector of pointers to the start of each physical line.
   /// Entry N contains pointer to start of physical line N (0-based).
   SmallVoidVector physicalLines;
@@ -101,6 +105,16 @@ void SourceBuffer_moveInit(SourceBuffer *dest, SourceBuffer *src);
 /// \param sb The SourceBuffer to finalize
 void SourceBuffer_done(SourceBuffer *sb);
 
+/// Set the base location for this SourceBuffer.
+static inline void SourceBuffer_setBaseLocation(SourceBuffer *sb, SMLoc baseLoc) {
+  sb->baseLocation = baseLoc;
+}
+
+/// \return this buffer's base location.
+static inline SMLoc SourceBuffer_getBaseLocation(SourceBuffer *sb) {
+  return sb->baseLocation;
+}
+
 /// Populate the physicalLines vector by scanning for newlines.
 /// Called lazily when line information is first needed.
 ///
@@ -136,6 +150,20 @@ void SourceBuffer_appendLogicalLineMapping(
 /// \return Physical line number (0-based) or SIZE_MAX if invalid
 size_t SourceBuffer_getPhysicalLineNumber(SourceBuffer *sb, SMLoc loc);
 
+/// Get the physical line number containing the given location,
+/// using a previous index and location to optimize the search.
+///
+/// \param sb The SourceBuffer
+/// \param loc Source location to query
+/// \param prevIndex Previous physical line index (0-based), the result of call to
+///   this function or \c SourceBuffer_getPhysicalLineNumber().
+/// \param prevLoc Previous source location (NULL if not set)
+size_t SourceBuffer_getPhysicalLineNumberAfter(
+    SourceBuffer *sb,
+    SMLoc loc,
+    size_t prevIndex,
+    SMLoc prevLoc);
+
 /// Encapsulates information about a source line.
 struct SourceBufferLineInfo {
   /// The source location that was queried.
@@ -155,6 +183,28 @@ struct SourceBufferLineInfo {
 };
 typedef struct SourceBufferLineInfo SourceBufferLineInfo;
 
+/// Validate that a location is within the buffer bounds.
+///
+/// Note: This accepts loc == end (pointing to null terminator) to support
+/// half-open ranges where end is an exclusive boundary. This is necessary
+/// for validating range endpoints even though the null terminator itself
+/// is not part of the source content.
+///
+/// \param sb The SourceBuffer
+/// \param loc Location to validate
+/// \return true if location is in range [start, end] where end points to the null terminator
+static inline bool SourceBuffer_isValidLocation(SourceBuffer *sb, SMLoc loc) {
+  assert(sb != NULL && "sb cannot be NULL");
+
+  if (loc == NULL)
+    return false;
+
+  const char *start = BufferZ_getStart(&sb->buffer);
+  const char *end = BufferZ_getEnd(&sb->buffer);
+
+  return loc >= start && loc <= end;
+}
+
 /// Retrieve line information for a source location.
 /// Populates SourceBufferLineInfo with physical line number and contents.
 ///
@@ -173,7 +223,10 @@ bool SourceBuffer_getLineInfoForLoc(SourceBuffer *sb, SMLoc loc, SourceBufferLin
 /// \param sb The SourceBuffer
 /// \param info Output parameter for line information, must be initialized with loc and
 ///   physicalLineNo
-void SourceBuffer_getLogicalLineInfo(SourceBuffer *sb, SourceBufferLineInfo *info);
+///
+/// \return true if logical line information was applied, or false if no logical line mapping
+/// exists and the physical line information is used as-is (the \c info is still valid!
+bool SourceBuffer_getLogicalLineInfo(SourceBuffer *sb, SourceBufferLineInfo *info);
 
 /// Get StringRef to the contents of a physical line.
 /// The returned StringRef excludes the trailing newline character.
@@ -182,5 +235,10 @@ void SourceBuffer_getLogicalLineInfo(SourceBuffer *sb, SourceBufferLineInfo *inf
 /// \param physicalLine Physical line number (0-based)
 /// \return StringRef to line contents, or empty StringRef if invalid
 StringRef SourceBuffer_getPhysicalLineContents(SourceBuffer *sb, size_t physicalLine);
+
+/// Get the start location of a physical line by index.
+static inline SMLoc SourceBuffer_getPhysicalLineStart(SourceBuffer *sb, size_t index) {
+  return *SmallVoidVector_at(&sb->physicalLines, index);
+}
 
 #endif // SOURCE_BUFFER_H

@@ -16,13 +16,21 @@
 /// \param isChar True for character constant, false for string
 /// \return True if parsing succeeded
 static bool parseHelper(const char *input, StringBuffer *output, bool isChar) {
+  // parseCString expects quotes, so add them.
+  StringBuffer buf;
+  StringBuffer_init(&buf);
+  StringBuffer_pushBack(&buf, '"');
+  StringBuffer_append(&buf, input);
+  StringBuffer_pushBack(&buf, '"');
+
   TestSourceMgr sm;
   TestSourceMgr_init(&sm);
-  TestSourceMgr_setSource(&sm, input, "test.c");
+  TestSourceMgr_setSource(&sm, buf.data, "test.c");
 
   bool result = parseCString(&sm.sm, TestSourceMgr_getSourceRange(&sm), isChar, output);
 
   TestSourceMgr_done(&sm);
+  StringBuffer_done(&buf);
   return result;
 }
 
