@@ -5,6 +5,7 @@ add_library(c99core STATIC
     Algo.c
     BufferZ.c
     BumpAlloc.c
+    FixedSizePool.c
     GrowableBuffer.c
     FileReader.c
     SourceBuffer.c

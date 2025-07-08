@@ -12,6 +12,7 @@ add_executable(all_tests
     test_bufferz.c
     test_bumpallocator.c
     test_file_reader.c
+    test_fixedsizepool.c
     test_growable_buffer.c
     test_hello.c
     test_parsehostfloat.c
@@ -59,3 +60,4 @@ add_test(NAME parsehostfloat COMMAND all_tests parsehostfloat)
 add_test(NAME parsehostint COMMAND all_tests parsehostint)
 add_test(NAME small_vector COMMAND all_tests small_vector)
 add_test(NAME hello COMMAND all_tests hello)
+add_test(NAME fixedsizepool COMMAND all_tests fixedsizepool)

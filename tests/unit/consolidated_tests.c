@@ -21,6 +21,7 @@ extern int test_bufferz_main(void);
 extern int test_stringref_main(void);
 extern int test_growable_buffer_main(void);
 extern int test_file_reader_main(void);
+extern int test_fixedsizepool_main(void);
 extern int test_sourcebuffer_main(void);
 extern int test_sourcemgr_main(void);
 extern int test_xmalloc_main(void);
@@ -46,6 +47,7 @@ static Test tests[] = {
     {"stringref", test_stringref_main},
     {"growable_buffer", test_growable_buffer_main},
     {"file_reader", test_file_reader_main},
+    {"fixedsizepool", test_fixedsizepool_main},
     {"sourcebuffer", test_sourcebuffer_main},
     {"sourcemgr", test_sourcemgr_main},
     {"xmalloc", test_xmalloc_main},

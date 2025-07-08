@@ -1,0 +1,280 @@
+/// \file test_fixedsizepool.c
+/// Unit tests for FixedSizePool.
+
+#include "test_common.h"
+
+#include "FixedSizePool.h"
+
+#include <assert.h>
+#include <stddef.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+
+/// Test basic allocation and initialization.
+static void testBasicAllocation() {
+  FixedSizePool pool;
+  FixedSizePool_init(&pool, 8, 10);
+
+  // Allocate some elements
+  void *elem1 = FixedSizePool_alloc(&pool);
+  void *elem2 = FixedSizePool_alloc(&pool);
+  void *elem3 = FixedSizePool_alloc(&pool);
+
+  TEST_ASSERT(elem1 != NULL, "First allocation should succeed");
+  TEST_ASSERT(elem2 != NULL, "Second allocation should succeed");
+  TEST_ASSERT(elem3 != NULL, "Third allocation should succeed");
+
+  // Elements should be different
+  TEST_ASSERT(elem1 != elem2, "Elements should be different");
+  TEST_ASSERT(elem2 != elem3, "Elements should be different");
+  TEST_ASSERT(elem1 != elem3, "Elements should be different");
+
+  // Elements should be properly spaced
+  size_t spacing = (char *)elem2 - (char *)elem1;
+  TEST_ASSERT(spacing >= 8, "Elements should be at least 8 bytes apart");
+
+  FixedSizePool_done(&pool);
+}
+
+/// Test allocation with small element size (should be adjusted to sizeof(void*)).
+static void testSmallElementSize() {
+  FixedSizePool pool;
+  FixedSizePool_init(&pool, 1, 10);
+
+  // Pool should work fine even with 1-byte requested size
+  void *elem1 = FixedSizePool_alloc(&pool);
+  void *elem2 = FixedSizePool_alloc(&pool);
+
+  TEST_ASSERT(elem1 != NULL, "Allocation should succeed");
+  TEST_ASSERT(elem2 != NULL, "Allocation should succeed");
+
+  // Elements should be at least sizeof(void*) apart
+  size_t spacing = (char *)elem2 - (char *)elem1;
+  TEST_ASSERT(spacing >= sizeof(void *), "Elements should be at least pointer-sized");
+
+  FixedSizePool_done(&pool);
+}
+
+/// Test free list functionality.
+static void testFreeList() {
+  FixedSizePool pool;
+  FixedSizePool_init(&pool, 16, 10);
+
+  // Allocate some elements
+  void *elem1 = FixedSizePool_alloc(&pool);
+  void *elem2 = FixedSizePool_alloc(&pool);
+  void *elem3 = FixedSizePool_alloc(&pool);
+
+  // Free them in a specific order
+  FixedSizePool_free(&pool, elem2);
+  FixedSizePool_free(&pool, elem1);
+  FixedSizePool_free(&pool, elem3);
+
+  // Allocate again - should get them back in LIFO order
+  void *realloc3 = FixedSizePool_alloc(&pool);
+  void *realloc1 = FixedSizePool_alloc(&pool);
+  void *realloc2 = FixedSizePool_alloc(&pool);
+
+  TEST_ASSERT(realloc3 == elem3, "Should get elem3 back first (LIFO)");
+  TEST_ASSERT(realloc1 == elem1, "Should get elem1 back second");
+  TEST_ASSERT(realloc2 == elem2, "Should get elem2 back third");
+
+  FixedSizePool_done(&pool);
+}
+
+/// Test chunk allocation when current chunk is full.
+static void testChunkOverflow() {
+  FixedSizePool pool;
+  FixedSizePool_init(&pool, 8, 3); // Small chunks of 3 elements
+
+  // Allocate elements to fill first chunk
+  void *chunk1_elem1 = FixedSizePool_alloc(&pool);
+  void *chunk1_elem2 = FixedSizePool_alloc(&pool);
+  void *chunk1_elem3 = FixedSizePool_alloc(&pool);
+
+  // Use the elements to avoid warnings
+  (void)chunk1_elem1;
+  (void)chunk1_elem2;
+
+  // Next allocation should trigger new chunk
+  void *chunk2_elem1 = FixedSizePool_alloc(&pool);
+
+  TEST_ASSERT(chunk2_elem1 != NULL, "Allocation from new chunk should succeed");
+
+  // The new element should not be adjacent to the last element of first chunk
+  size_t gap = (char *)chunk2_elem1 > (char *)chunk1_elem3
+      ? (char *)chunk2_elem1 - (char *)chunk1_elem3
+      : (char *)chunk1_elem3 - (char *)chunk2_elem1;
+  TEST_ASSERT(gap > 8, "New chunk should not be immediately adjacent");
+
+  FixedSizePool_done(&pool);
+}
+
+/// Test zalloc functionality.
+static void testZalloc() {
+  FixedSizePool pool;
+  FixedSizePool_init(&pool, 64, 10);
+
+  // Allocate and fill with pattern
+  unsigned char *elem1 = FixedSizePool_alloc(&pool);
+  memset(elem1, 0xFF, 64);
+
+  // Free it
+  FixedSizePool_free(&pool, elem1);
+
+  // Zalloc should give us the same memory, but zeroed
+  unsigned char *elem2 = FixedSizePool_zalloc(&pool);
+  TEST_ASSERT(elem2 == elem1, "Should reuse freed element");
+
+  // Check that it's zeroed
+  int allZero = 1;
+  for (int i = 0; i < 64; ++i) {
+    if (elem2[i] != 0) {
+      allZero = 0;
+      break;
+    }
+  }
+  TEST_ASSERT(allZero, "Zalloc should zero the memory");
+
+  FixedSizePool_done(&pool);
+}
+
+/// Test allocation pattern with interleaved alloc/free.
+static void testInterleavedAllocFree() {
+  FixedSizePool pool;
+  FixedSizePool_init(&pool, 32, 5);
+
+  // Track allocations
+  void *elems[10];
+
+  // Allocate 5 elements (fill first chunk)
+  for (int i = 0; i < 5; ++i) {
+    elems[i] = FixedSizePool_alloc(&pool);
+    TEST_ASSERT(elems[i] != NULL, "Allocation should succeed");
+  }
+
+  // Free every other element
+  FixedSizePool_free(&pool, elems[1]);
+  FixedSizePool_free(&pool, elems[3]);
+
+  // Allocate 2 more - should reuse freed slots
+  void *reused1 = FixedSizePool_alloc(&pool);
+  void *reused2 = FixedSizePool_alloc(&pool);
+
+  TEST_ASSERT(reused1 == elems[3], "Should reuse most recently freed");
+  TEST_ASSERT(reused2 == elems[1], "Should reuse second freed");
+
+  // Allocate 3 more - should trigger new chunk
+  for (int i = 5; i < 8; ++i) {
+    elems[i] = FixedSizePool_alloc(&pool);
+    TEST_ASSERT(elems[i] != NULL, "Allocation should succeed");
+  }
+
+  FixedSizePool_done(&pool);
+}
+
+/// Test with larger element sizes.
+static void testLargeElements() {
+  typedef struct {
+    char data[256];
+    int id;
+  } LargeElement;
+
+  FixedSizePool pool;
+  FixedSizePool_init(&pool, sizeof(LargeElement), 4);
+
+  LargeElement *elem1 = FixedSizePool_alloc(&pool);
+  elem1->id = 1;
+  strcpy(elem1->data, "Element 1");
+
+  LargeElement *elem2 = FixedSizePool_alloc(&pool);
+  elem2->id = 2;
+  strcpy(elem2->data, "Element 2");
+
+  // Verify data integrity
+  TEST_ASSERT(elem1->id == 1, "Element 1 data should be intact");
+  TEST_ASSERT(strcmp(elem1->data, "Element 1") == 0, "Element 1 string should be intact");
+  TEST_ASSERT(elem2->id == 2, "Element 2 data should be intact");
+  TEST_ASSERT(strcmp(elem2->data, "Element 2") == 0, "Element 2 string should be intact");
+
+  FixedSizePool_done(&pool);
+}
+
+/// Test element alignment.
+static void testAlignment() {
+  FixedSizePool pool;
+
+  // Test various sizes - all should be properly aligned to max_align_t
+  size_t testSizes[] = {1, 3, 5, 7, 9, 15, 17, 31, 33, 64, 128};
+
+  for (size_t i = 0; i < sizeof(testSizes) / sizeof(testSizes[0]); ++i) {
+    FixedSizePool_init(&pool, testSizes[i], 10);
+
+    void *elem1 = FixedSizePool_alloc(&pool);
+    void *elem2 = FixedSizePool_alloc(&pool);
+
+    // Check that elements are aligned to max_align_t
+    TEST_ASSERT(
+        ((uintptr_t)elem1 % sizeof(max_align_t)) == 0, "Element should be aligned to max_align_t");
+    TEST_ASSERT(
+        ((uintptr_t)elem2 % sizeof(max_align_t)) == 0, "Element should be aligned to max_align_t");
+
+    // Also check that they're at least aligned to sizeof(void*)
+    TEST_ASSERT(
+        ((uintptr_t)elem1 % sizeof(void *)) == 0, "Element should be aligned to pointer size");
+    TEST_ASSERT(
+        ((uintptr_t)elem2 % sizeof(void *)) == 0, "Element should be aligned to pointer size");
+
+    FixedSizePool_done(&pool);
+  }
+
+  // Test that first element in a new chunk is properly aligned
+  FixedSizePool_init(&pool, 8, 2); // Small chunks
+
+  void *chunk1_elem1 = FixedSizePool_alloc(&pool);
+  void *chunk1_elem2 = FixedSizePool_alloc(&pool);
+  void *chunk2_elem1 = FixedSizePool_alloc(&pool); // Should trigger new chunk
+
+  (void)chunk1_elem2; // Avoid unused variable warning
+
+  TEST_ASSERT(
+      ((uintptr_t)chunk1_elem1 % sizeof(max_align_t)) == 0,
+      "First element of chunk1 should be aligned");
+  TEST_ASSERT(
+      ((uintptr_t)chunk2_elem1 % sizeof(max_align_t)) == 0,
+      "First element of chunk2 should be aligned");
+
+  FixedSizePool_done(&pool);
+}
+
+int test_fixedsizepool_main(void) {
+  printf("Running FixedSizePool tests...\n");
+
+  testBasicAllocation();
+  printf("✓ Basic allocation test passed\n");
+
+  testSmallElementSize();
+  printf("✓ Small element size test passed\n");
+
+  testFreeList();
+  printf("✓ Free list test passed\n");
+
+  testChunkOverflow();
+  printf("✓ Chunk overflow test passed\n");
+
+  testZalloc();
+  printf("✓ Zalloc test passed\n");
+
+  testInterleavedAllocFree();
+  printf("✓ Interleaved alloc/free test passed\n");
+
+  testLargeElements();
+  printf("✓ Large elements test passed\n");
+
+  testAlignment();
+  printf("✓ Alignment test passed\n");
+
+  printf("All FixedSizePool tests passed!\n");
+  return 0;
+}
