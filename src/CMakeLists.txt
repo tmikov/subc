@@ -8,6 +8,7 @@ add_library(c99core STATIC
     FixedSizePool.c
     GrowableBuffer.c
     FileReader.c
+    RBTree.c
     SourceBuffer.c
     SourceMgr.c
     StringBuffer.c

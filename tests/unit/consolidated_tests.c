@@ -40,6 +40,7 @@ extern int test_parsehostfloat_main(void);
 extern int test_parsehostint_main(void);
 extern int test_small_vector_main(void);
 extern int test_hello_main(void);
+extern int test_rbtree_main(void);
 
 // Array of all tests
 static Test tests[] = {
@@ -66,6 +67,7 @@ static Test tests[] = {
     {"parsehostint", test_parsehostint_main},
     {"small_vector", test_small_vector_main},
     {"hello", test_hello_main},
+    {"rbtree", test_rbtree_main},
 };
 
 static const int num_tests = sizeof(tests) / sizeof(tests[0]);

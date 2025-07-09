@@ -101,8 +101,10 @@ c99/
 │   ├── vector.templ.c/.h  # Template files for VoidVector generation
 │   ├── BufferZ.h/.c        # Zero-terminated immutable buffers
 │   ├── BumpAlloc.h/.c      # Bump pointer allocator
+│   ├── FixedSizePool.h/.c  # Fixed-size object pool allocator
 │   ├── GrowableBuffer.h/.c # Non-opaque dynamic buffer
 │   ├── FileReader.h/.c     # File reading utilities
+│   ├── RBTree.h/.c         # Red-black tree implementation
 │   ├── SourceBuffer.h/.c   # Source location tracking with line mapping
 │   ├── SourceMgr.h/.c      # Source manager with centralized diagnostic reporting
 │   ├── StringBuffer.h/.c   # Dynamic string with small string optimization
@@ -433,6 +435,48 @@ The project uses a fail-fast approach through xmalloc wrappers:
   - `TestSourceMgr_hasDiagnosticContaining()` - Content checks
 - **Use Case**: Unit testing compiler components that emit diagnostics
 
+### FixedSizePool - Fixed-Size Object Pool
+- **Purpose**: Efficient allocation/deallocation of fixed-size objects using a free list
+- **Key Features**:
+  - Pre-allocated chunks of memory for objects
+  - O(1) allocation and deallocation
+  - Free list for recycling deallocated objects
+  - Never shrinks - retains memory until pool destruction
+  - Automatic chunk allocation when current chunk is exhausted
+- **API Functions**:
+  - `FixedSizePool_init(pool, elementSize, chunkSize)` - Initialize pool
+  - `FixedSizePool_alloc(pool)` - Allocate an element
+  - `FixedSizePool_zalloc(pool)` - Allocate zero-initialized element
+  - `FixedSizePool_free(pool, elem)` - Return element to free list
+  - `FixedSizePool_done(pool)` - Destroy pool and free all chunks
+- **Design**: Optimized for scenarios with many same-sized allocations/deallocations
+- **Use Cases**: Node allocation in trees, graph structures, compiler AST nodes
+
+### RBTree - Red-Black Tree Implementation
+- **Purpose**: Self-balancing binary search tree with O(log n) operations
+- **Key Features**:
+  - Generic payload storage (size specified at initialization)
+  - Payloads stored inline with nodes for cache locality
+  - Three-way comparison function (-1/0/+1) for efficiency
+  - Custom comparison function with user context support
+  - Full iterator support (first/last/next/prev)
+  - Lower/upper bound operations for range queries
+  - Uses FixedSizePool for efficient node allocation
+- **API Functions**:
+  - `RBTree_init(tree, payloadSize, cmp, context)` - Initialize tree
+  - `RBTree_insert(tree, payload, &inserted)` - Insert or find element
+  - `RBTree_find(tree, payload)` - Find node by payload
+  - `RBTree_findWithCmp(tree, key, cmp, context)` - Find with custom comparison
+  - `RBTree_removeNode(tree, node)` - Remove a node
+  - `RBTree_first/last(tree)` - Get min/max elements
+  - `RBTree_next/prev(node)` - Iterate through tree
+  - `RBTree_lowerBound/upperBound(tree, payload)` - Range operations
+  - `RBTree_nodeData(node)` - Get payload from node
+  - `RBTree_clear(tree)` - Remove all elements
+  - `RBTree_done(tree)` - Destroy tree
+- **Design**: Nodes allocated from internal FixedSizePool for performance
+- **Use Cases**: Symbol tables, ordered collections, interval trees
+
 ### Template System
 The `templ` tool enables generic programming in C:
 - Template files: `.templ.h/.templ.c` with preprocessor-controlled sections
@@ -444,7 +488,7 @@ The `templ` tool enables generic programming in C:
 
 ### Test Structure
 - **Framework**: CMake/CTest integration with custom macros and FileCheck tests
-- **Test Count**: 21 unit test suites + FileCheck integration tests
+- **Test Count**: 27 unit test suites + FileCheck integration tests
 - **Test Macros**: Defined in `tests/test_common.h`
   - `TEST_ASSERT(condition, message)`
   - `TEST_FAIL(message)`, `TEST_PASS()`
@@ -498,6 +542,8 @@ ctest -R parsestring
 ctest -R parsehostfloat
 ctest -R parsehostint
 ctest -R small_vector
+ctest -R fixedsizepool
+ctest -R rbtree
 ```
 
 ### FileCheck Integration Tests
@@ -613,12 +659,14 @@ tests/filecheck/
 - Terminal utilities for output formatting
 - StringTable for string interning
 - StringRefVoidTable hash table implementation
+- FixedSizePool for efficient fixed-size allocations
+- RBTree red-black tree implementation
 - PPLex preprocessor lexer (major compiler component)
 - Parsing utilities for strings, integers, and floats
 - TestSourceMgr for testing diagnostics
 - Template system (templ tool)
 - Comprehensive coding standards
-- Complete unit testing infrastructure (21 test suites)
+- Complete unit testing infrastructure (27 test suites)
 - Code formatting automation
 
 ### 🚧 Missing Compiler Components
@@ -639,7 +687,7 @@ tests/filecheck/
 
 ## Current State
 
-The project builds successfully with CMake and all 21 test suites pass (100% success rate). The main executable currently reads and processes source files using FileReader. Documentation is comprehensive and up-to-date. Memory management is simplified and consistent. File reading is optimized for performance. Source location tracking is now available through SourceBuffer with full support for #line directives. Centralized diagnostic reporting with customizable presentation is provided by SourceMgr.
+The project builds successfully with CMake and all 27 test suites pass (100% success rate). The main executable currently reads and processes source files using FileReader. Documentation is comprehensive and up-to-date. Memory management is simplified and consistent. File reading is optimized for performance. Source location tracking is now available through SourceBuffer with full support for #line directives. Centralized diagnostic reporting with customizable presentation is provided by SourceMgr.
 
 The foundation is robust and ready for compiler-specific components. The memory management, I/O, and testing infrastructure provide a solid base for implementing lexical analysis and parsing components. The codebase exemplifies clean, maintainable C development practices suitable for a self-compiling compiler.
 

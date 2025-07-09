@@ -18,6 +18,7 @@ add_executable(all_tests
     test_parsehostfloat.c
     test_parsehostint.c
     test_parsestring.c
+    test_rbtree.c
     test_small_vector.c
     test_sourcebuffer.c
     test_sourcemgr.c
@@ -61,3 +62,4 @@ add_test(NAME parsehostint COMMAND all_tests parsehostint)
 add_test(NAME small_vector COMMAND all_tests small_vector)
 add_test(NAME hello COMMAND all_tests hello)
 add_test(NAME fixedsizepool COMMAND all_tests fixedsizepool)
+add_test(NAME rbtree COMMAND all_tests rbtree)
