@@ -108,6 +108,9 @@ static inline void HashTableTempl_init(HashTableTempl *table) {
 /// \param table Table to finalize (can be NULL)
 void HashTableTempl_done(HashTableTempl *table);
 
+/// Clear all contents of the hash table, but keep the capacity.
+void HashTableTempl_clear(HashTableTempl *table);
+
 /// Insert or find a key.
 /// \param table Hash table
 /// \param key Key to insert (must not be 0 or ~0)

@@ -102,17 +102,34 @@ void HashTableTempl_initWithCapacity(HashTableTempl *table, void *context, size_
 }
 
 void HashTableTempl_done(HashTableTempl *table) {
-  if (table != NULL && table->entries != NULL) {
-    for (HashTableTemplEntry *p = table->entries, *e = table->entries + table->capacity; p != e;
-         ++p) {
-      HashTableTempl_doneKey(&p->key, table->context);
-    }
-    table->entries = NULL;
-    table->capacity = 0;
-    table->count = 0;
-    table->tombstones = 0;
-    table->context = NULL;
+  if (table->entries == NULL)
+    return;
+
+#if HashTableTempl_CallDone
+  for (HashTableTemplEntry *p = table->entries, *e = table->entries + table->capacity; p != e;
+       ++p) {
+    HashTableTempl_doneKey(&p->key, table->context);
+    HashTableTempl_doneValue(&p->value, table->context);
   }
+#endif
+  table->entries = NULL;
+  table->capacity = 0;
+  table->count = 0;
+  table->tombstones = 0;
+  table->context = NULL;
+}
+
+void HashTableTempl_clear(HashTableTempl *table) {
+#if HashTableTempl_CallDone
+  for (HashTableTemplEntry *p = table->entries, *e = table->entries + table->capacity; p != e;
+       ++p) {
+    HashTableTempl_doneKey(&p->key, table->context);
+    HashTableTempl_doneValue(&p->value, table->context);
+  }
+#endif
+  table->count = 0;
+  table->tombstones = 0;
+  memset(table->entries, 0, sizeof(HashTableTemplEntry) * table->capacity);
 }
 
 HashTableTemplEntry *HashTableTempl_insertKey(HashTableTempl *table, KEY_TYPE key, bool *inserted) {
@@ -154,7 +171,9 @@ bool HashTableTempl_remove(HashTableTempl *table, KEY_TYPE key) {
   if (HashTableTempl_equalKey(&entry->key, &key)) {
     // Found the key - replace with tombstone
     HashTableTempl_replaceWithTombstoneKey(&entry->key, table->context);
+#if HashTableTempl_CallDone
     HashTableTempl_doneValue(&entry->value, table->context);
+#endif
     table->count--;
     table->tombstones++;
     return true;

@@ -1,5 +1,5 @@
 /// Generated from HashTable.templ.h.
-/// hash: 46c476750e2082f53db07676cef06999
+/// hash: 765769de74ed22ec711881112cb7b358
 /// -DHASHTABLE_TEMPL_SIMPLE_KEY=1
 /// -DHASHTABLE_TEMPL_SIMPLE_VALUE=1
 /// -DHASHTABLE_TEMPL=UINTPTR_VOID_TABLE
@@ -121,6 +121,9 @@ static inline void UintptrVoidTable_init(UintptrVoidTable *table) {
 /// Finalize a hash table and free its allocated memory
 /// \param table Table to finalize (can be NULL)
 void UintptrVoidTable_done(UintptrVoidTable *table);
+
+/// Clear all contents of the hash table, but keep the capacity.
+void UintptrVoidTable_clear(UintptrVoidTable *table);
 
 /// Insert or find a key.
 /// \param table Hash table

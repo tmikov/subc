@@ -1,5 +1,5 @@
 /// Generated from HashTable.templ.h.
-/// hash: b6b3ee73ee2cd94c8b53db667aecf078
+/// hash: f7c22d6a6e3f5da2807c60b5748cd922
 /// -DHASHTABLE_TEMPL_SIMPLE_KEY=0
 /// -DHASHTABLE_TEMPL_SIMPLE_VALUE=1
 /// -DHASHTABLE_TEMPL=STRINGREF_VOID_TABLE
@@ -132,6 +132,9 @@ static inline void StringRefVoidTable_init(StringRefVoidTable *table) {
 /// Finalize a hash table and free its allocated memory
 /// \param table Table to finalize (can be NULL)
 void StringRefVoidTable_done(StringRefVoidTable *table);
+
+/// Clear all contents of the hash table, but keep the capacity.
+void StringRefVoidTable_clear(StringRefVoidTable *table);
 
 /// Insert or find a key.
 /// \param table Hash table

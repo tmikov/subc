@@ -1,5 +1,5 @@
 /// Generated from HashTable.templ.c.
-/// hash: 69490d6c813d6a310ba3daa6346d9fc7
+/// hash: 66cd76be7f590d7299844eff05337cc9
 /// -DHASHTABLE_TEMPL_SIMPLE_KEY=0
 /// -DHASHTABLE_TEMPL_SIMPLE_VALUE=1
 /// -DHASHTABLE_TEMPL=STRINGREF_VOID_TABLE
@@ -116,17 +116,34 @@ void StringRefVoidTable_initWithCapacity(StringRefVoidTable *table, void *contex
 }
 
 void StringRefVoidTable_done(StringRefVoidTable *table) {
-  if (table != NULL && table->entries != NULL) {
-    for (StringRefVoidTableEntry *p = table->entries, *e = table->entries + table->capacity; p != e;
-         ++p) {
-      StringRefVoidTable_doneKey(&p->key, table->context);
-    }
-    table->entries = NULL;
-    table->capacity = 0;
-    table->count = 0;
-    table->tombstones = 0;
-    table->context = NULL;
+  if (table->entries == NULL)
+    return;
+
+#if StringRefVoidTable_CallDone
+  for (StringRefVoidTableEntry *p = table->entries, *e = table->entries + table->capacity; p != e;
+       ++p) {
+    StringRefVoidTable_doneKey(&p->key, table->context);
+    StringRefVoidTable_doneValue(&p->value, table->context);
   }
+#endif
+  table->entries = NULL;
+  table->capacity = 0;
+  table->count = 0;
+  table->tombstones = 0;
+  table->context = NULL;
+}
+
+void StringRefVoidTable_clear(StringRefVoidTable *table) {
+#if StringRefVoidTable_CallDone
+  for (StringRefVoidTableEntry *p = table->entries, *e = table->entries + table->capacity; p != e;
+       ++p) {
+    StringRefVoidTable_doneKey(&p->key, table->context);
+    StringRefVoidTable_doneValue(&p->value, table->context);
+  }
+#endif
+  table->count = 0;
+  table->tombstones = 0;
+  memset(table->entries, 0, sizeof(StringRefVoidTableEntry) * table->capacity);
 }
 
 StringRefVoidTableEntry *StringRefVoidTable_insertKey(StringRefVoidTable *table, StringRef key, bool *inserted) {
@@ -168,7 +185,9 @@ bool StringRefVoidTable_remove(StringRefVoidTable *table, StringRef key) {
   if (StringRefVoidTable_equalKey(&entry->key, &key)) {
     // Found the key - replace with tombstone
     StringRefVoidTable_replaceWithTombstoneKey(&entry->key, table->context);
+#if StringRefVoidTable_CallDone
     StringRefVoidTable_doneValue(&entry->value, table->context);
+#endif
     table->count--;
     table->tombstones++;
     return true;

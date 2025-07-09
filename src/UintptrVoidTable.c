@@ -1,5 +1,5 @@
 /// Generated from HashTable.templ.c.
-/// hash: 70e853386db30c6e4e9615d75a6c665a
+/// hash: ddcc7e20ae96b0ff3ecbc7683be29444
 /// -DHASHTABLE_TEMPL_SIMPLE_KEY=1
 /// -DHASHTABLE_TEMPL_SIMPLE_VALUE=1
 /// -DHASHTABLE_TEMPL=UINTPTR_VOID_TABLE
@@ -116,17 +116,34 @@ void UintptrVoidTable_initWithCapacity(UintptrVoidTable *table, void *context, s
 }
 
 void UintptrVoidTable_done(UintptrVoidTable *table) {
-  if (table != NULL && table->entries != NULL) {
-    for (UintptrVoidTableEntry *p = table->entries, *e = table->entries + table->capacity; p != e;
-         ++p) {
-      UintptrVoidTable_doneKey(&p->key, table->context);
-    }
-    table->entries = NULL;
-    table->capacity = 0;
-    table->count = 0;
-    table->tombstones = 0;
-    table->context = NULL;
+  if (table->entries == NULL)
+    return;
+
+#if UintptrVoidTable_CallDone
+  for (UintptrVoidTableEntry *p = table->entries, *e = table->entries + table->capacity; p != e;
+       ++p) {
+    UintptrVoidTable_doneKey(&p->key, table->context);
+    UintptrVoidTable_doneValue(&p->value, table->context);
   }
+#endif
+  table->entries = NULL;
+  table->capacity = 0;
+  table->count = 0;
+  table->tombstones = 0;
+  table->context = NULL;
+}
+
+void UintptrVoidTable_clear(UintptrVoidTable *table) {
+#if UintptrVoidTable_CallDone
+  for (UintptrVoidTableEntry *p = table->entries, *e = table->entries + table->capacity; p != e;
+       ++p) {
+    UintptrVoidTable_doneKey(&p->key, table->context);
+    UintptrVoidTable_doneValue(&p->value, table->context);
+  }
+#endif
+  table->count = 0;
+  table->tombstones = 0;
+  memset(table->entries, 0, sizeof(UintptrVoidTableEntry) * table->capacity);
 }
 
 UintptrVoidTableEntry *UintptrVoidTable_insertKey(UintptrVoidTable *table, uintptr_t key, bool *inserted) {
@@ -168,7 +185,9 @@ bool UintptrVoidTable_remove(UintptrVoidTable *table, uintptr_t key) {
   if (UintptrVoidTable_equalKey(&entry->key, &key)) {
     // Found the key - replace with tombstone
     UintptrVoidTable_replaceWithTombstoneKey(&entry->key, table->context);
+#if UintptrVoidTable_CallDone
     UintptrVoidTable_doneValue(&entry->value, table->context);
+#endif
     table->count--;
     table->tombstones++;
     return true;
