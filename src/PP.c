@@ -6,24 +6,38 @@
 
 #define IS_AT_EOL(pp) ((pp)->lex.tok.kind == TOK_EOL || (pp)->lex.tok.kind == TOK_EOF)
 
-#define MATCH_IDENT(pp, str, len) \
-  (SMRange_size((pp)->lex.tok.range) == len && memcmp((pp)->lex.tok.range.start, str, len) == 0)
+#define MATCH_IDENT(pp, name) (pp->lex.tok.u.ident == pp->name)
 
-void PP_init(PP *pp, BumpAlloc *alloc, SourceMgr *sm, SourceBuffer *sb, StringTable *st) {
-  PPLex_init(&pp->lex, alloc, sm);
+void PP_init(PP *pp, BumpAlloc *alloc, SourceMgr *sm, StringTable *identTable, StringTable *st) {
+  PPLex_init(&pp->lex, alloc, sm, identTable);
   assert(st != NULL && "StringTable cannot be NULL");
   pp->st = st;
 
-  PPLex_startBuffer(&pp->lex, sb);
+  VarSizeVector_initCapacity(&pp->allReplacements, sizeof(Token), 128);
+  FixedSizePool_init(&pp->macroPool, sizeof(PPMacro), 32);
+  UintptrVoidTable_initWithCapacity(&pp->macroMap, NULL, 32);
+  UintptrVoidTable_initWithCapacity(&pp->macroParams, NULL, 16);
+
+  pp->lineStarted = false;
+  memset(&pp->tokenWhitespace, 0, sizeof(pp->tokenWhitespace));
+
+#define PP_KW(name, str) \
+  pp->name = StringTable_getString(identTable, (StringRef){.data = str, .length = sizeof(str) - 1});
+#include "pp-kw.def"
 }
 
 void PP_done(PP *pp) {
+  UintptrVoidTable_done(&pp->macroParams);
+  UintptrVoidTable_done(&pp->macroMap);
+  FixedSizePool_done(&pp->macroPool);
+  VarSizeVector_done(&pp->allReplacements);
   PPLex_done(&pp->lex);
   memset(pp, 0, sizeof(PP));
 }
 
 /// Parse a string literal from the given range and intern it.
-bool PP_parseStringLiteral(PP *pp, SMRange range, uint8_t tokFlags, const UniqString **out) {
+static bool
+PP_internStringLiteral(PP *pp, SMRange range, uint8_t tokFlags, const UniqString **out) {
   assert(SMRange_size(range) != 0 && "String literal range cannot be empty");
 
   StringBuffer strBuf;
@@ -105,7 +119,7 @@ static void processLineDirective(PP *pp, bool gccLineMarker) {
           pp->lex.sm, pp->lex.tok.range.start, "invalid filename in line directive");
       goto skip;
     }
-    if (!PP_parseStringLiteral(pp, pp->lex.tok.range, pp->lex.tok.flags, &str)) {
+    if (!PP_internStringLiteral(pp, pp->lex.tok.range, pp->lex.tok.flags, &str)) {
       // Ignore directives with errors.
       goto skip;
     }
@@ -137,8 +151,280 @@ skip:
   PPLex_skipPastEOL(&pp->lex);
 }
 
+static bool parseMacroParameterList(PP *pp, PPMacro *minfo) {
+  assert(pp->lex.tok.kind == TOK_LPAREN);
+  minfo->paramCount = 0;
+  minfo->variadic = false;
+
+  UintptrVoidTable_clear(&pp->macroParams);
+
+  PPLex_next(&pp->lex);
+  skipWS(pp);
+  if (pp->lex.tok.kind == TOK_RPAREN) {
+    PPLex_next(&pp->lex);
+    return true;
+  }
+
+  for (;;) {
+    if (pp->lex.tok.kind == TOK_IDENT) {
+      bool inserted;
+      UintptrVoidTableEntry *entry =
+          UintptrVoidTable_insertKey(&pp->macroParams, (uintptr_t)pp->lex.tok.u.ident, &inserted);
+      if (!inserted) {
+        SourceMgr_reportError(
+            pp->lex.sm,
+            pp->lex.tok.range.start,
+            "duplicated macro parameter name '%s'",
+            pp->lex.tok.u.ident->data);
+        goto skip;
+      }
+      entry->value = (void *)(uintptr_t)minfo->paramCount++;
+      PPLex_next(&pp->lex);
+      skipWS(pp);
+    } else if (pp->lex.tok.kind == TOK_DOTDOTDOT) {
+      minfo->variadic = true;
+      PPLex_next(&pp->lex);
+      skipWS(pp);
+      if (pp->lex.tok.kind == TOK_RPAREN) {
+        PPLex_next(&pp->lex);
+        break;
+      } else {
+        SourceMgr_reportError(
+            pp->lex.sm,
+            pp->lex.tok.range.start,
+            "expected ')' after '...' in macro parameter list");
+        goto skip;
+      }
+    } else {
+      SourceMgr_reportError(
+          pp->lex.sm,
+          pp->lex.tok.range.start,
+          "expected identifier or '...' in macro parameter list");
+      goto skip;
+    }
+
+    if (pp->lex.tok.kind == TOK_COMMA) {
+      PPLex_next(&pp->lex);
+      skipWS(pp);
+    } else if (pp->lex.tok.kind == TOK_RPAREN) {
+      PPLex_next(&pp->lex);
+      break;
+    } else {
+      SourceMgr_reportError(
+          pp->lex.sm, pp->lex.tok.range.start, "expected ',' or ')' in macro parameter list");
+      goto skip;
+    }
+  }
+
+  return true;
+
+skip:
+  PPLex_skipPastEOL(&pp->lex);
+  return false;
+}
+
+static bool collectReplacementList(PP *pp, PPMacro *minfo) {
+  const bool funcLike = minfo->funcLike;
+  minfo->startReplIndex = pp->allReplacements.size;
+  minfo->endReplIndex = 0;
+
+  skipWS(pp);
+
+  if (pp->lex.tok.kind == TOK_POUNDPOUND) {
+    SourceMgr_reportError(
+        pp->lex.sm, pp->lex.tok.range.start, "'##' cannot appear at start of macro expansion");
+    PPLex_skipPastEOL(&pp->lex);
+    goto fail;
+  }
+
+  while (!IS_AT_EOL(pp)) {
+    // Copy the current token to the vector.
+    Token *tok = VarSizeVector_pushBack(&pp->allReplacements);
+    *tok = pp->lex.tok;
+
+    if (funcLike && tok->kind == TOK_IDENT) {
+      // Replace macro parameters with TOK_PP_MACRO_PARAM.
+      UintptrVoidTableEntry *entry =
+          UintptrVoidTable_find(&pp->macroParams, (uintptr_t)tok->u.ident);
+      if (entry) {
+        tok->kind = TOK_PP_MACRO_PARAM;
+        tok->u.ppParamIndex = (size_t)entry->value;
+      } else if (tok->u.ident == pp->pp_va_args) {
+        // Handle __VA_ARGS__.
+        if (minfo->variadic) {
+          tok->kind = TOK_PP_MACRO_VA_ARGS;
+          tok->u.ppParamIndex = minfo->paramCount;
+        } else {
+          SourceMgr_reportWarning(
+              pp->lex.sm,
+              tok->range.start,
+              WARN_NONE,
+              "'__VA_ARGS__' is not allowed in non-variadic macros");
+        }
+      }
+    } else if (tok->kind == TOK_POUNDPOUND) {
+      // '##' in a replacement list is special, different from "normal" '##'
+      tok->kind = TOK_PP_POUNDPOUND;
+    }
+
+    PPLex_next(&pp->lex);
+  }
+
+  // Trim trailing whitespace.
+  if (pp->allReplacements.size > minfo->startReplIndex &&
+      ((Token *)VarSizeVector_back(&pp->allReplacements))->kind == TOK_WHITESPACE)
+    VarSizeVector_popBack(&pp->allReplacements);
+
+  // '##' at the end of a macro expansion is not allowed.
+  if (pp->allReplacements.size > minfo->startReplIndex) {
+    Token *last = VarSizeVector_back(&pp->allReplacements);
+    if (last->kind == TOK_PP_POUNDPOUND) {
+      SourceMgr_reportError(
+          pp->lex.sm, last->range.start, "'##' cannot appear at end of macro expansion");
+      goto fail;
+    }
+  }
+
+  minfo->endReplIndex = pp->allReplacements.size;
+  return true;
+
+fail:
+  // Pop the new elements that were added
+  VarSizeVector_resize(&pp->allReplacements, minfo->startReplIndex, NULL);
+  return false;
+}
+
+/// Compare two macros for equality. They must have the same number of parameters, the same
+/// replacement lists, except any whitespace is equal to any other whitespace.
+static bool equalMacros(PP *pp, const PPMacro *a, const PPMacro *b) {
+  if (a->funcLike != b->funcLike)
+    return false;
+  if (a->variadic != b->variadic)
+    return false;
+  if (a->paramCount != b->paramCount)
+    return false;
+  if (a->endReplIndex - a->startReplIndex != b->endReplIndex - b->startReplIndex)
+    return false;
+
+  // Compare the replacement lists.
+  for (size_t i = a->startReplIndex, j = b->startReplIndex; i < a->endReplIndex; ++i, ++j) {
+    const Token *tokA = VarSizeVector_at(&pp->allReplacements, i);
+    const Token *tokB = VarSizeVector_at(&pp->allReplacements, j);
+
+    if (tokA->kind != tokB->kind)
+      return false;
+    // Any whitespace is equivalent to any other whitespace, so we ignore it.
+    if (tokA->kind == TOK_WHITESPACE)
+      continue;
+    // Macro parameters indexes must match.
+    if (tokA->kind == TOK_PP_MACRO_PARAM || tokA->kind == TOK_PP_MACRO_VA_ARGS) {
+      if (tokA->u.ppParamIndex != tokB->u.ppParamIndex)
+        return false;
+    }
+    if (SMRange_size(tokA->range) != SMRange_size(tokB->range))
+      return false;
+
+    // The text must match.
+    if (memcmp(tokA->range.start, tokB->range.start, SMRange_size(tokA->range)) != 0)
+      return false;
+  }
+
+  return true;
+}
+
+/// Define a macro in the preprocessor, issuing a warning if it is redefined with a different
+/// kind, number of parameters or replacement list.
+static void defineMacro(PP *pp, UniqString *name, PPMacro *minfo) {
+  PPMacro *savedMacro;
+  bool inserted;
+  UintptrVoidTableEntry *entry =
+      UintptrVoidTable_insertKey(&pp->macroMap, (uintptr_t)name, &inserted);
+  if (!inserted) {
+    savedMacro = entry->value;
+    if (!equalMacros(pp, savedMacro, minfo)) {
+      StringBuffer msgBuf;
+      StringBuffer_init(&msgBuf);
+      StringBuffer_sprintf(&msgBuf, "'%s' macro redefined", name->data);
+
+      SourceMgr_reportDiagnostic(
+          pp->lex.sm,
+          &(DiagnosticInfo){
+              .kind = DIAG_KIND_WARNING,
+              .primaryLoc = minfo->nameLoc,
+              .message = msgBuf.data,
+              .secondaryLocs[0] =
+                  {.loc = savedMacro->nameLoc, .message = "previous definition is here"},
+              .secondaryCount = 1,
+          });
+
+      StringBuffer_done(&msgBuf);
+    }
+  } else {
+    savedMacro = FixedSizePool_alloc(&pp->macroPool);
+  }
+
+  *savedMacro = *minfo;
+  entry->value = savedMacro;
+}
+
+static void functionLikeMacro(PP *pp, const Token *identTok) {
+  assert(pp->lex.tok.kind == TOK_LPAREN);
+
+  PPMacro minfo = {.funcLike = true, .nameLoc = identTok->range.start};
+  if (!parseMacroParameterList(pp, &minfo))
+    return;
+
+  if (!collectReplacementList(pp, &minfo))
+    goto done;
+
+  // Validate that '#' is always followed by a macro parameter.
+  for (Token *tok = VarSizeVector_at(&pp->allReplacements, minfo.startReplIndex),
+             *end = VarSizeVector_atEnd(&pp->allReplacements, minfo.endReplIndex);
+       tok != end;
+       ++tok) {
+    if (tok->kind != TOK_POUND)
+      continue;
+    Token *next = tok + 1;
+    if (next != end && next->kind == TOK_WHITESPACE)
+      ++next;
+    if (next != end && (next->kind == TOK_PP_MACRO_VA_ARGS || next->kind == TOK_PP_MACRO_PARAM)) {
+      tok = next;
+      continue;
+    }
+
+    SourceMgr_reportErrorWithRange(
+        pp->lex.sm,
+        (SMRange){
+            .start = tok->range.start, .end = next != end ? next->range.start : tok->range.end},
+        "'#' must be followed by a macro parameter");
+    goto done;
+  }
+
+  defineMacro(pp, identTok->u.ident, &minfo);
+
+done:;
+}
+
+static void objectLikeMacro(PP *pp, const Token *identTok) {
+  if (!IS_AT_EOL(pp) && pp->lex.tok.kind != TOK_WHITESPACE) {
+    SourceMgr_reportWarning(
+        pp->lex.sm,
+        pp->lex.tok.range.start,
+        WARN_OBJMACRO_NO_SPACE,
+        "ISO C99 requires whitespace after the macro name");
+  }
+
+  PPMacro minfo = {.funcLike = false, .nameLoc = identTok->range.start};
+  if (!collectReplacementList(pp, &minfo))
+    goto done;
+
+  defineMacro(pp, identTok->u.ident, &minfo);
+done:;
+}
+
 static void processDefineDirective(PP *pp) {
-  assert(pp->lex.tok.kind == TOK_IDENT && MATCH_IDENT(pp, "define", 6));
+  assert(pp->lex.tok.kind == TOK_IDENT && MATCH_IDENT(pp, pp_define));
+
   PPLex_next(&pp->lex);
   skipWS(pp);
   if (pp->lex.tok.kind != TOK_IDENT) {
@@ -146,63 +432,95 @@ static void processDefineDirective(PP *pp) {
     PPLex_skipPastEOL(&pp->lex);
     return;
   }
+
+  Token identTok = pp->lex.tok;
+
+  PPLex_next(&pp->lex);
+  if (pp->lex.tok.kind == TOK_LPAREN)
+    functionLikeMacro(pp, &identTok);
+  else
+    objectLikeMacro(pp, &identTok);
 }
 
-bool PP_scanLine(PP *pp) {
-  PPLex_next(&pp->lex);
-  if (pp->lex.tok.kind == TOK_EOF)
-    return false;
+void PP_start(PP *pp, SourceBuffer *sb) {
+  PPLex_startBuffer(&pp->lex, sb);
+  pp->lineStarted = false;
+  memset(&pp->tokenWhitespace, 0, sizeof(pp->tokenWhitespace));
+}
 
+static void PP_processDirective(PP *pp) {
+  assert(pp->lex.tok.kind == TOK_POUND);
+
+  PPLex_next(&pp->lex);
   skipWS(pp);
 
-  // A directive?
-  if (pp->lex.tok.kind == TOK_POUND) {
-    PPLex_next(&pp->lex);
-    skipWS(pp);
-
-    if (IS_AT_EOL(pp)) {
-      // Null directive - do nothing.
-      return true;
-    } else if (pp->lex.tok.kind == TOK_NUMBER) {
-      processLineDirective(pp, true);
-      return true;
-    } else if (pp->lex.tok.kind == TOK_IDENT) {
-      if (MATCH_IDENT(pp, "include", 7)) {
-      } else if (MATCH_IDENT(pp, "define", 6)) {
-        processDefineDirective(pp);
-      } else if (MATCH_IDENT(pp, "undef", 5)) {
-      } else if (MATCH_IDENT(pp, "line", 4)) {
-        PPLex_next(&pp->lex);
-        skipWS(pp);
-        processLineDirective(pp, false);
-        return true;
-      } else if (MATCH_IDENT(pp, "error", 5)) {
-      } else if (MATCH_IDENT(pp, "pragma", 6)) {
-      }
+  if (IS_AT_EOL(pp)) {
+    // Null directive - do nothing.
+    return;
+  } else if (pp->lex.tok.kind == TOK_NUMBER) {
+    processLineDirective(pp, true);
+    return;
+  } else if (pp->lex.tok.kind == TOK_IDENT) {
+    if (MATCH_IDENT(pp, pp_include)) {
+    } else if (MATCH_IDENT(pp, pp_define)) {
+      processDefineDirective(pp);
+      return;
+    } else if (MATCH_IDENT(pp, pp_undef)) {
+    } else if (MATCH_IDENT(pp, pp_line)) {
+      PPLex_next(&pp->lex);
+      skipWS(pp);
+      processLineDirective(pp, false);
+      return;
+    } else if (MATCH_IDENT(pp, pp_error)) {
+    } else if (MATCH_IDENT(pp, pp_pragma)) {
     }
-    SourceMgr_reportError(pp->lex.sm, pp->lex.tok.range.start, "invalid preprocessing directive");
-    PPLex_skipPastEOL(&pp->lex);
-    return true;
   }
+  SourceMgr_reportError(pp->lex.sm, pp->lex.tok.range.start, "invalid preprocessing directive");
+  PPLex_skipPastEOL(&pp->lex);
+}
 
-  while (!IS_AT_EOL(pp)) {
-    // Parse some tokens just to generate errors for testing.
-    if (pp->lex.tok.kind == TOK_STRING) {
-      StringBuffer strBuf;
-      StringBuffer_init(&strBuf);
-      parseCString(pp->lex.sm, pp->lex.tok.range, false, &strBuf);
-      StringBuffer_done(&strBuf);
-    } else if (pp->lex.tok.kind == TOK_NUMBER) {
-      if (pp->lex.tok.flags & TOKEN_FLAG_FLOATING) {
-        ParsedFloat num;
-        parseHostFloat(pp->lex.sm, pp->lex.tok.range, &num);
-      } else {
-        ParsedInt num;
-        parseHostInt(pp->lex.sm, pp->lex.tok.range, &num);
-      }
-    }
+const Token *PP_next(PP *pp) {
+  while (!pp->lineStarted) {
+    // Keep lineStarted as false for now.
 
     PPLex_next(&pp->lex);
+    if (pp->lex.tok.kind == TOK_EOF)
+      return &pp->lex.tok;
+
+    pp->tokenWhitespace.kind = TOK_INVALID;
+    // Skip the whitespace, but record it.
+    if (pp->lex.tok.kind == TOK_WHITESPACE) {
+      pp->tokenWhitespace = pp->lex.tok;
+      PPLex_next(&pp->lex);
+    }
+
+    // A directive?
+    if (pp->lex.tok.kind == TOK_POUND)
+      PP_processDirective(pp);
+    else if (pp->lex.tok.kind == TOK_EOF)
+      return &pp->lex.tok;
+    else if (pp->lex.tok.kind != TOK_EOL) {
+      pp->lineStarted = true;
+
+      // If the line started with whitespace, we need to return it.
+      if (pp->tokenWhitespace.kind != TOK_INVALID)
+        return &pp->tokenWhitespace;
+
+      return &pp->lex.tok;
+    }
+
+    // If we reached here, it means we have a new line. Keep looping.
   }
-  return true;
+
+  // If the whitespace token was set, we returned when we already had the next token in
+  // the lexer.
+  if (UNLIKELY(pp->tokenWhitespace.kind != TOK_INVALID))
+    pp->tokenWhitespace.kind = TOK_INVALID;
+  else
+    PPLex_next(&pp->lex);
+
+  if (IS_AT_EOL(pp))
+    pp->lineStarted = false;
+
+  return &pp->lex.tok;
 }

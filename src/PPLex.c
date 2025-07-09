@@ -12,6 +12,23 @@
 /// \return true if \p curChar points to the end of the current buffer.
 #define IS_AT_EOF(curChar) (*(curChar) == '\0' && (curChar) == plex->buf.sb->buffer.end)
 
+static const char *s_tokenNames[] = {
+#define DEF_TOKEN(name) [TOK_##name] = #name,
+#include "TokenKinds.def"
+};
+
+const char *TokenKind_str(TokenKind kind) {
+  assert(kind < _TOK_LAST);
+  return s_tokenNames[kind];
+}
+
+/// Reset the current token before lexing the next token.
+/// This doesn't completely clear the token, but resets its flags and identifier.
+static inline void resetTok(PPLex *plex) {
+  plex->tok.flags = 0;
+  plex->tok.u.ident = NULL;
+}
+
 static void PPLexBuffer_init(PPLexBuffer *buf, PPLexBufferKind kind, SourceBuffer *sb) {
   buf->kind = kind;
   buf->sb = sb;
@@ -141,13 +158,15 @@ static void concatNewLines(PPLex *plex) {
   StringRefVector_done(&origLines);
 }
 
-void PPLex_init(PPLex *plex, BumpAlloc *alloc, SourceMgr *sm) {
+void PPLex_init(PPLex *plex, BumpAlloc *alloc, SourceMgr *sm, StringTable *identTable) {
   assert(plex != NULL && "plex cannot be NULL");
   assert(alloc != NULL && "alloc cannot be NULL");
   assert(sm != NULL && "sm cannot be NULL");
+  assert(identTable != NULL && "identTable cannot be NULL");
 
   plex->alloc = alloc;
   plex->sm = sm;
+  plex->identTable = identTable;
 
   VarSizeVector_init(&plex->bufferStack, sizeof(PPLexBuffer));
 
@@ -255,7 +274,8 @@ static const char *scanCharOrStrConstant(PPLex *plex, const char *curChar, char 
 void PPLex_skipPastEOL(PPLex *plex) {
   assert(plex->buf.sb && "PPLex not started");
 
-  plex->tok.flags = 0;
+  resetTok(plex);
+
   const char *curChar = plex->buf.curChar;
   for (;; ++curChar) {
     if (*curChar == '\n') {
@@ -278,20 +298,7 @@ void PPLex_skipPastEOL(PPLex *plex) {
 void PPLex_next(PPLex *plex) {
   assert(plex->buf.sb && "PPLex not started");
 
-  // if (plex->tok.range.start) {
-  //   SourceBufferLineInfo lineInfo;
-  //   if (SourceMgr_getLineInfo(plex->sm, NULL, plex->tok.range.start, &lineInfo)) {
-  //     printf("tok %d at %s:%zu:%zu\n",
-  //            plex->tok.kind,
-  //            lineInfo.physicalFileName->data,
-  //            lineInfo.physicalLineNo,
-  //            lineInfo.loc - lineInfo.lineContents.data);
-  //   } else {
-  //     printf("tok %d at unknown location\n", plex->tok.kind);
-  //   }
-  // }
-
-  plex->tok.flags = 0;
+  resetTok(plex);
 
   const char *curChar = plex->buf.curChar;
   // Keep track of whether we encountered an unexpected character.
@@ -416,6 +423,9 @@ loop:
     while (isalnum(*curChar) || *curChar == '_');
     plex->tok.kind = TOK_IDENT;
     plex->tok.range.end = curChar;
+    plex->tok.u.ident = StringTable_getString(
+        plex->identTable,
+        (StringRef){.data = plex->tok.range.start, .length = SMRange_size(plex->tok.range)});
     plex->buf.curChar = curChar;
     return;
 
@@ -816,7 +826,7 @@ loop:
 bool PPLex_scanIncludeName(PPLex *plex) {
   assert(plex->buf.sb && "PPLex not started");
 
-  plex->tok.flags = 0;
+  resetTok(plex);
 
   const char *curChar = plex->buf.curChar;
   plex->tok.range.start = curChar;

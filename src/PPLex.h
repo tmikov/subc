@@ -17,71 +17,15 @@
 
 /// Token kinds recognized by the preprocessor lexer.
 typedef enum TokenKind {
-  // Pre-processor only tokens.
-  TOK_WHITESPACE,
-  TOK_EOL,
-  TOK_LAST_PP = TOK_EOL,
-  // Pre-processor only tokens end.
+#define DEF_TOKEN(name) TOK_##name,
+#define DEF_ALIAS(alias, existing) TOK_##alias = TOK_##existing,
+#include "TokenKinds.def"
 
-  TOK_EOF,
-  TOK_IDENT,
-  TOK_NUMBER,
-  TOK_CHAR_CONST,
-  TOK_STRING,
-  TOK_HEADER_NAME,
-  TOK_Q_HEADER_NAME,
-
-  // Punctuators.
-  TOK_POUND,
-  TOK_FIRST_PUNCT = TOK_POUND,
-  TOK_DIV,
-  TOK_DOT,
-  TOK_DOTDOTDOT,
-  TOK_LBRACKET,
-  TOK_RBRACKET,
-  TOK_LPAREN,
-  TOK_RPAREN,
-  TOK_LBRACE,
-  TOK_RBRACE,
-  TOK_ARROW,
-  TOK_PLUSPLUS,
-  TOK_MINUSMINUS,
-  TOK_AMP,
-  TOK_STAR,
-  TOK_PLUS,
-  TOK_MINUS,
-  TOK_TILDE,
-  TOK_BANG,
-  TOK_PERCENT,
-  TOK_LTLT,
-  TOK_GTGT,
-  TOK_LT,
-  TOK_GT,
-  TOK_LTEQ,
-  TOK_GTEQ,
-  TOK_EQEQ,
-  TOK_BANGEQ,
-  TOK_CARET,
-  TOK_PIPE,
-  TOK_AMPAMP,
-  TOK_PIPEPIPE,
-  TOK_QUESTION,
-  TOK_COLON,
-  TOK_SEMI,
-  TOK_EQ,
-  TOK_STAREQ,
-  TOK_DIVEQ,
-  TOK_PERCENTEQ,
-  TOK_PLUSEQ,
-  TOK_MINUSEQ,
-  TOK_LTLTEQ,
-  TOK_GTGTEQ,
-  TOK_AMPEQ,
-  TOK_CARETEQ,
-  TOK_PIPEEQ,
-  TOK_COMMA,
-  TOK_POUNDPOUND,
+  _TOK_LAST
 } TokenKind;
+
+/// Convert a TokenKind to a human-readable string representation.
+const char *TokenKind_str(TokenKind kind);
 
 enum TokenFlag {
   /// Set if an error was encountered while lexing this token.
@@ -100,6 +44,12 @@ typedef struct Token {
   uint8_t flags;
   /// Source location range spanning from start to end of the token.
   SMRange range;
+
+  union {
+    /// Identifier string, if applicable (NULL for non-identifiers).
+    UniqString *ident;
+    size_t ppParamIndex;
+  } u;
 } Token;
 
 typedef enum {
@@ -133,6 +83,8 @@ struct PPLex {
   BumpAlloc *alloc;
   /// Source manager for error reporting and buffer management.
   SourceMgr *sm;
+  /// String table for storing unique identifiers.
+  StringTable *identTable;
 
   /// Stack of buffers for handling line continuations and includes.
   VarSizeVector bufferStack;
@@ -154,7 +106,7 @@ typedef struct PPLex PPLex;
 /// \param plex The lexer to initialize (must not be NULL).
 /// \param alloc Bump allocator for temporary allocations during lexing.
 /// \param sm Source manager for error reporting and buffer management.
-void PPLex_init(PPLex *plex, BumpAlloc *alloc, SourceMgr *sm);
+void PPLex_init(PPLex *plex, BumpAlloc *alloc, SourceMgr *sm, StringTable *identTable);
 
 /// Clean up and release resources used by the preprocessor lexer.
 ///

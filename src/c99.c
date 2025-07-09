@@ -1,6 +1,10 @@
 #include "FileReader.h"
 #include "PP.h"
+#include "ParseHostFloat.h"
+#include "ParseHostInt.h"
+#include "ParseString.h"
 #include "SourceMgr.h"
+#include "StringBuffer.h"
 #include "xmalloc.h"
 
 #include <stdbool.h>
@@ -8,16 +12,119 @@
 #include <stdlib.h>
 #include <string.h>
 
-int main(int argc, char *argv[]) {
-  printf("c99 compiler v0.0.1\n");
+enum Mode {
+  MODE_COMPILER,
+  MODE_PREPROCESSOR,
+};
 
-  if (argc < 2) {
-    printf("Usage: %s <source-file>\n", argv[0]);
-    return 1;
+static bool g_debug = false;
+
+static void debugToken(SourceMgr *sm, const Token *tok) {
+  if (!g_debug)
+    return;
+  SourceBufferLineInfo lineInfo;
+  if (SourceMgr_getLineInfo(sm, NULL, tok->range.start, &lineInfo)) {
+    fprintf(
+        stderr,
+        "tok %-8s at %s:%3zu:%3zu: %.*s\n",
+        TokenKind_str(tok->kind),
+        lineInfo.physicalFileName->data,
+        lineInfo.physicalLineNo,
+        lineInfo.loc - lineInfo.lineContents.data,
+        (int)SMRange_size(tok->range),
+        tok->range.start);
+  } else {
+    printf("tok %s at unknown location\n", TokenKind_str(tok->kind));
   }
+}
 
+static void compile(PP *pp) {
+  const Token *tok;
+  while ((tok = PP_next(pp))->kind != TOK_EOF) {
+    // Skip whitespace tokens in compiler mode.
+    if (tok->kind == TOK_WHITESPACE || tok->kind == TOK_EOL)
+      continue;
+
+    debugToken(pp->lex.sm, tok);
+
+    // Parse some tokens just to generate errors for testing.
+    if (pp->lex.tok.kind == TOK_STRING) {
+      StringBuffer strBuf;
+      StringBuffer_init(&strBuf);
+      parseCString(pp->lex.sm, pp->lex.tok.range, false, &strBuf);
+      StringBuffer_done(&strBuf);
+    } else if (pp->lex.tok.kind == TOK_NUMBER) {
+      if (pp->lex.tok.flags & TOKEN_FLAG_FLOATING) {
+        ParsedFloat num;
+        parseHostFloat(pp->lex.sm, pp->lex.tok.range, &num);
+      } else {
+        ParsedInt num;
+        parseHostInt(pp->lex.sm, pp->lex.tok.range, &num);
+      }
+    }
+  }
+}
+
+static void preprocess(PP *pp) {
+  const Token *tok;
+
+  UniqString *filename = NULL;
+  size_t logicalLine = 0;
+  // Whether to print the first whitespace in its full width.
+  bool firstWS = true;
+
+  for (; (tok = PP_next(pp))->kind != TOK_EOF; firstWS = false) {
+    debugToken(pp->lex.sm, tok);
+    if (tok->kind == TOK_EOL) {
+      firstWS = true;
+      continue;
+    }
+
+    SourceBufferLineInfo info;
+    if (SourceMgr_getLineInfo(pp->lex.sm, NULL, tok->range.start, &info)) {
+      if (info.logicalFileName && info.logicalFileName != filename) {
+        // New logical file, reset logical line number.
+        filename = info.logicalFileName;
+        logicalLine = info.logicalLineNo;
+        printf("# %zu \"%s\"\n", logicalLine, filename->data);
+        firstWS = true;
+      } else if (info.logicalLineNo != logicalLine) {
+        // Same file, but different logical line number.
+        if (!logicalLine || info.logicalLineNo < logicalLine ||
+            info.logicalLineNo - logicalLine > 10) {
+          printf("# %zu\n", logicalLine);
+          logicalLine = info.logicalLineNo;
+        } else {
+          for (; logicalLine < info.logicalLineNo; ++logicalLine)
+            printf("\n");
+        }
+      }
+      firstWS = true;
+    }
+
+    if (tok->kind != TOK_WHITESPACE) {
+      printf("%.*s", (int)SMRange_size(tok->range), tok->range.start);
+      continue;
+    }
+
+    if (!firstWS) {
+      printf(" "); // Replace all whitespace with a single space.
+      continue;
+    }
+
+    const char *p = tok->range.start;
+    while (p < tok->range.end && *p != '\n' && *p != '\r')
+      ++p;
+    printf("%*s", (int)(p - tok->range.start), "");
+  }
+}
+
+static bool processFile(enum Mode mode, const char *sourcePath) {
   BumpAlloc alloc;
   BumpAlloc_init(&alloc, 4096, 65536, 16483);
+
+  StringTable identTable;
+  StringTable_init(&identTable, &alloc);
 
   StringTable st;
   StringTable_init(&st, &alloc);
@@ -27,26 +134,70 @@ int main(int argc, char *argv[]) {
 
   // Read the source file
   BufferZ source;
-  if (!FileReader_readPath(argv[1], &source)) {
-    fprintf(stderr, "Error: Cannot read file '%s'\n", argv[1]);
+  if (!FileReader_readPath(sourcePath, &source)) {
+    fprintf(stderr, "Error: cannot read file '%s'\n", sourcePath);
     return 1;
   }
 
   SourceBuffer *sb = xmalloc(sizeof(SourceBuffer));
-  SourceBuffer_init(sb, &source, StringTable_getString(&st, StringRef_fromCString(argv[1])), NULL);
+  SourceBuffer_init(
+      sb, &source, StringTable_getString(&st, StringRef_fromCString(sourcePath)), NULL);
   SourceMgr_addBuffer(&sm, sb);
 
   PP pp;
-  PP_init(&pp, &alloc, &sm, sb, &st);
+  PP_init(&pp, &alloc, &sm, &identTable, &st);
+  PP_start(&pp, sb);
 
-  while (PP_scanLine(&pp))
-    ;
+  if (mode == MODE_COMPILER)
+    compile(&pp);
+  else
+    preprocess(&pp);
 
   int errors = SourceMgr_hasErrors(&sm);
+
   PP_done(&pp);
   SourceMgr_done(&sm);
   StringTable_done(&st);
+  StringTable_done(&identTable);
   BumpAlloc_done(&alloc);
 
-  return errors;
+  return errors == 0;
+}
+
+int main(int argc, char *argv[]) {
+  const char *filename = NULL;
+  enum Mode mode = MODE_COMPILER;
+
+  for (int arg = 1; arg < argc; ++arg) {
+    if (strcmp(argv[arg], "-h") == 0 || strcmp(argv[arg], "--help") == 0) {
+      printf("Usage: %s [-c/-E] <source-file>\n", argv[0]);
+      printf("Options:\n");
+      printf("  -c          Compile the source file (default mode)\n");
+      printf("  -E          Preprocess the source file only\n");
+      return 0;
+    } else if (strcmp(argv[arg], "-c") == 0) {
+      mode = MODE_COMPILER;
+    } else if (strcmp(argv[arg], "-E") == 0) {
+      mode = MODE_PREPROCESSOR;
+    } else if (strcmp(argv[arg], "--debug") == 0) {
+      g_debug = true;
+    } else if (argv[arg][0] == '-') {
+      fprintf(stderr, "Unknown option %s\n", argv[arg]);
+      fprintf(stderr, "Use -h for help\n");
+      return 1;
+    } else {
+      if (filename != NULL) {
+        fprintf(stderr, "Error: multiple source files specified\n");
+        return 1;
+      }
+      filename = argv[arg];
+    }
+  }
+
+  if (!filename) {
+    fprintf(stderr, "Error: source file not specified\n");
+    return 1;
+  }
+
+  return !processFile(mode, filename);
 }

@@ -69,6 +69,16 @@ static inline void *VarSizeVector_at(VarSizeVector *vector, size_t index) {
   return (char *)vector->data + (index * vector->elementWidth);
 }
 
+/// Return a pointer to the specified element to use as an "end" pointer.
+/// \param vector Vector to access (must not be NULL)
+/// \param index Index of element to access  - must be <= size.
+/// \return Pointer to element at the specified index
+static inline void *VarSizeVector_atEnd(VarSizeVector *vector, size_t index) {
+  assert(vector != NULL && "vector cannot be NULL");
+  assert(index <= vector->size && "index out of bounds");
+  return (char *)vector->data + (index * vector->elementWidth);
+}
+
 /// Get the first element (front)
 /// \param vector Vector to access (must not be NULL and not empty)
 /// \return Pointer to first element in the vector

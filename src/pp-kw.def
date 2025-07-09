@@ -1,0 +1,19 @@
+#ifndef PP_KW
+#define PP_KW(name, value)
+#endif
+
+PP_KW(pp_va_args, "__VA_ARGS__")
+PP_KW(pp_include, "include")
+PP_KW(pp_define, "define")
+PP_KW(pp_undef, "undef")
+PP_KW(pp_line, "line")
+PP_KW(pp_if, "if")
+PP_KW(pp_ifdef, "ifdef")
+PP_KW(pp_ifndef, "ifndef")
+PP_KW(pp_else, "else")
+PP_KW(pp_elif, "elif")
+PP_KW(pp_endif, "endif")
+PP_KW(pp_error, "error")
+PP_KW(pp_pragma, "pragma")
+
+#undef PP_KW

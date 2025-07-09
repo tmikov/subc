@@ -1,4 +1,4 @@
-// RUN: %c99 %s 2>&1 | %filecheck %s
+// RUN: %c99 -h %s 2>&1 | %filecheck %s
 
 // Simple test to verify the test runner works
-// CHECK: c99 compiler v{{.*}}
+// CHECK: Usage:

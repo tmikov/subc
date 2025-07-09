@@ -40,6 +40,10 @@ typedef enum WarningID {
 
   /// Extra tokens at end of #line directive.
   WARN_EXTRA_TOKENS,
+  /// ISO C99 requires whitespace after the macro name
+  WARN_OBJMACRO_NO_SPACE,
+  /// Macro redefined with different contents.
+  WARN_MACRO_REDEFINED,
 
   WARN_COUNT ///< Total number of warning IDs
 } WarningID;

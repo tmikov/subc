@@ -537,7 +537,6 @@ static void printDefaultDiagnostic(SourceMgr *sm, const DiagnosticInfo *info) {
       Terminal_setGreen(stream);
       break;
     case DIAG_KIND_NOTE:
-      Terminal_setGreen(stream);
       break;
     }
   }
