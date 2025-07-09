@@ -116,6 +116,7 @@ void SourceBuffer_init(
   BufferZ_moveInit(&sb->buffer, source);
 
   sb->filename = filename;
+  sb->baseLocation = NULL;
 
   // Initialize other fields
   VarSizeVector_init(&sb->logicalLineDescriptors, sizeof(LogicalLineDescriptor));
@@ -142,6 +143,9 @@ void SourceBuffer_moveInit(SourceBuffer *dest, SourceBuffer *src) {
 
   // Move the BufferZ structure
   BufferZ_moveInit(&dest->buffer, &src->buffer);
+
+  dest->filename = src->filename;
+  dest->baseLocation = src->baseLocation;
 
   // Move the physical lines vector
   SmallVoidVector_initInline(
