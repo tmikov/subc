@@ -46,20 +46,24 @@ bool PP_parseStringLiteral(PP *pp, SMRange range, uint8_t tokFlags, const UniqSt
       (hasError || key.end > key.start && *(key.end - 1) == '"') &&
       "Valid string literal must end with a quote");
 
-  if (!hasError && !(tokFlags & TOKEN_FLAG_HAS_ESCAPE)) {
-    // No escape sequences or errors, just use the string as is.
-    ++key.start;
-    --key.end;
+  if (!hasError) {
+    if (!(tokFlags & TOKEN_FLAG_HAS_ESCAPE)) {
+      // No escape sequences or errors, just use the string as is.
+      ++key.start;
+      --key.end;
+    } else {
+      // If there are escape sequences, parse the string to decode the escapes and report
+      // the errors.
+      hasError = !parseCString(pp->lex.sm, key, false, &strBuf);
+      key.start = strBuf.data;
+      key.end = strBuf.data + strBuf.length;
+    }
   } else {
-    // If there are errors or escape sequences, parse the string to decode the escapes and report
-    // the errors.
-    bool hasError1 = !parseCString(pp->lex.sm, key, false, &strBuf);
-    assert(
-        (hasError1 || hasError1 == hasError) &&
-        "If there are errors, parseCString must detect them");
-    hasError = hasError1;
-    key.start = strBuf.data;
-    key.end = strBuf.data + strBuf.length;
+    // The string has errors. Just use it as is, but strip the quotes.
+    if (*key.start == '"')
+      ++key.start;
+    if (key.end > key.start && *(key.end - 1) == '"')
+      --key.end;
   }
 
   *out = StringTable_getString(pp->st, (StringRef){.data = key.start, .length = SMRange_size(key)});

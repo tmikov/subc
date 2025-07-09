@@ -215,6 +215,8 @@ static const char *scanCharOrStrConstant(PPLex *plex, const char *curChar, char 
   // Check for empty character constant
   if (quote == '\'' && *curChar == '\'') {
     plex->tok.flags |= TOKEN_FLAG_ERROR;
+    SourceMgr_reportErrorWithRange(
+        plex->sm, SMRange_toHere(curChar - 1, curChar), "empty character constant");
     return curChar + 1;
   }
 
@@ -229,6 +231,8 @@ static const char *scanCharOrStrConstant(PPLex *plex, const char *curChar, char 
       // Escape sequence
       ++curChar;
       if (IS_AT_EOF(curChar) || *curChar == '\n') {
+        SourceMgr_reportErrorWithRange(
+            plex->sm, SMRange_toHere(curChar - 1, curChar), "unterminated escape sequence");
         plex->tok.flags |= TOKEN_FLAG_ERROR;
         return curChar;
       }
@@ -240,6 +244,10 @@ static const char *scanCharOrStrConstant(PPLex *plex, const char *curChar, char 
   }
 
   // If we get here, we hit end of line or file without closing quote
+  SourceMgr_reportError(
+      plex->sm,
+      curChar,
+      quote == '"' ? "unterminated string literal" : "unterminated character constant");
   plex->tok.flags |= TOKEN_FLAG_ERROR;
   return curChar;
 }

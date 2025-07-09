@@ -15,6 +15,8 @@
 #include <stdbool.h>
 
 /// Parse a string or character literal, converting escape sequences to bytes.
+/// It should only be invoked for tokens that are not already markes as having
+/// an error (TOKEN_FLAG_ERROR), because that would cause double error reporting.
 ///
 /// This function parses the contents of a string or character literal (without
 /// the surrounding quotes) and converts all escape sequences to their byte
