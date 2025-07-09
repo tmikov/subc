@@ -11,69 +11,29 @@
 #include <stdlib.h>
 #include <unistd.h>
 
-/// Special less-than comparator for finding buffer containing a location.
-/// This comparator is designed specifically for use with Algo_upperBound,
-/// which always calls less(value, element). It compares a SMLoc with a
-/// SourceBuffer pointer to determine ordering.
-///
-/// \param a The SMLoc to search for (first parameter from upperBound)
-/// \param b Pointer to SourceBuffer pointer in sorted array (second parameter)
-/// \param context Unused context parameter
-/// \return true if loc should be searched before this buffer
-static bool compareLocToBuffer(const void *a, const void *b, void *context) {
-  (void)context;
-  SMLoc loc = (SMLoc)a;
-  SourceBuffer *buffer = *(SourceBuffer **)b;
-
-  // If loc is before buffer start, it's "less than" this buffer
-  return loc < BufferZ_getStart(&buffer->buffer);
-}
-
 /// Comparator for comparing two SourceBuffer pointers by start address.
-/// Used with Algo_lowerBound to find insertion position in sorted array.
 /// Both parameters are pointers to SourceBuffer pointers.
 ///
 /// \param a Pointer to first SourceBuffer pointer
 /// \param b Pointer to second SourceBuffer pointer
 /// \param context Unused context parameter
-/// \return true if first buffer's start address < second buffer's start address
-static bool compareBufferToBuffer(const void *a, const void *b, void *context) {
+/// \return -1, 0, 1
+static int compareBufferToBuffer(const void *a, const void *b, void *context) {
   (void)context;
   SourceBuffer *bufferA = *(SourceBuffer **)a;
   SourceBuffer *bufferB = *(SourceBuffer **)b;
-  return BufferZ_getStart(&bufferA->buffer) < BufferZ_getStart(&bufferB->buffer);
-}
-
-/// Insert buffer into sorted array maintaining order.
-///
-/// \param sm The SourceMgr
-/// \param buffer The buffer to insert
-static void insertIntoSortedBuffers(SourceMgr *sm, SourceBuffer *buffer) {
-  assert(sm != NULL && "sm cannot be NULL");
-  assert(buffer != NULL && "buffer cannot be NULL");
-
-  // Find insertion point using binary search
-  // We search for the buffer itself in the array of buffers
-  SourceBuffer **insertPos = (SourceBuffer **)Algo_lowerBound(
-      SourceBufferVector_data(&sm->sortedBuffers),
-      SourceBufferVector_size(&sm->sortedBuffers),
-      sizeof(SourceBuffer *),
-      &buffer,
-      compareBufferToBuffer,
-      NULL);
-
-  // Calculate index for insertion
-  size_t index = insertPos - SourceBufferVector_data(&sm->sortedBuffers);
-
-  // Insert at the found position
-  SourceBufferVector_insert(&sm->sortedBuffers, index, buffer);
+  if (bufferA->buffer.start < bufferB->buffer.start)
+    return -1;
+  if (bufferA->buffer.start > bufferB->buffer.start)
+    return 1;
+  return 0;
 }
 
 void SourceMgr_init(SourceMgr *sm) {
   assert(sm != NULL && "sm cannot be NULL");
 
   VoidVector_init(&sm->buffers);
-  VoidVector_init(&sm->sortedBuffers);
+  RBTree_init(&sm->buffersTree, sizeof(SourceBuffer *), compareBufferToBuffer, NULL);
 
   // Initialize all warnings to default state
   for (unsigned int i = 0; i < WARN_COUNT; i++) {
@@ -112,7 +72,7 @@ void SourceMgr_done(SourceMgr *sm) {
   }
 
   VoidVector_done(&sm->buffers);
-  VoidVector_done(&sm->sortedBuffers);
+  RBTree_done(&sm->buffersTree);
 }
 
 BufferID SourceMgr_addBuffer(SourceMgr *sm, SourceBuffer *buffer) {
@@ -126,46 +86,36 @@ BufferID SourceMgr_addBuffer(SourceMgr *sm, SourceBuffer *buffer) {
   // Add to main buffer vector
   SourceBufferVector_pushBack(&sm->buffers, buffer);
 
-  // Add to sorted array
-  insertIntoSortedBuffers(sm, buffer);
+  // Add to sorted tree.
+  RBTree_insert(&sm->buffersTree, &buffer, NULL);
 
   return id;
+}
+
+/// Custom comparison function for finding a buffer containing a specific SMLoc.
+static int buffer_cmp(const void *smloc, const void *ppBuffer, void *context) {
+  (void)context; // Unused context
+  SMLoc loc = (SMLoc)smloc;
+  SourceBuffer *buffer = *(SourceBuffer **)ppBuffer;
+
+  // Compare loc with buffer start
+  if (loc < BufferZ_getStart(&buffer->buffer))
+    return -1;
+  else if (loc > BufferZ_getEnd(&buffer->buffer))
+    return 1;
+  else
+    return 0;
 }
 
 BufferID SourceMgr_findBufferContainingLoc(SourceMgr *sm, SMLoc loc) {
   assert(sm != NULL && "sm cannot be NULL");
 
-  if (loc == NULL) {
+  if (loc == NULL)
     return INVALID_BUFFER_ID;
-  }
 
-  // Use upper_bound to find first buffer whose start > loc
-  SourceBuffer **upperBound = (SourceBuffer **)Algo_upperBound(
-      SourceBufferVector_data(&sm->sortedBuffers),
-      SourceBufferVector_size(&sm->sortedBuffers),
-      sizeof(SourceBuffer *),
-      loc,
-      compareLocToBuffer,
-      NULL);
-
-  // If upper_bound is at beginning, loc is before all buffers
-  if (upperBound == SourceBufferVector_data(&sm->sortedBuffers)) {
-    return INVALID_BUFFER_ID;
-  }
-
-  // Check the buffer before upper_bound
-  SourceBuffer **candidate = upperBound - 1;
-  SourceBuffer *buffer = *candidate;
-
-  // Verify loc is actually within this buffer
-  const char *start = BufferZ_getStart(&buffer->buffer);
-  const char *end = BufferZ_getEnd(&buffer->buffer);
-
-  if (loc >= start && loc < end) {
-    return BufferZ_getId(&buffer->buffer);
-  }
-
-  return INVALID_BUFFER_ID;
+  RBTreeNode *node = RBTree_findWithCmp(&sm->buffersTree, loc, buffer_cmp, NULL);
+  return node ? BufferZ_getId(&(*(SourceBuffer **)RBTree_nodeData(node))->buffer)
+              : INVALID_BUFFER_ID;
 }
 
 void SourceMgr_setWarningState(SourceMgr *sm, WarningID id, WarningState state) {

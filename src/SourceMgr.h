@@ -10,6 +10,7 @@
 /// and provides customizable diagnostic presentation.
 
 #include "CompilerSupport.h"
+#include "RBTree.h"
 #include "SourceBuffer.h"
 #include "TypedPtrVector.h"
 
@@ -101,8 +102,8 @@ struct SourceMgr {
   /// All source buffers, indexed by BufferID
   VoidVector buffers;
 
-  /// Sorted array of buffers for efficient SMLoc lookup
-  VoidVector sortedBuffers;
+  /// Sorted buffers for efficient SMLoc lookup
+  RBTree buffersTree;
 
   /// Warning state table indexed by WarningID
   WarningState warningStates[WARN_COUNT];
