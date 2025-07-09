@@ -87,6 +87,20 @@ static inline void *VarSizeVector_back(VarSizeVector *vector) {
   return (char *)vector->data + ((vector->size - 1) * vector->elementWidth);
 }
 
+/// Get the begin iterator (pointer to first element)
+/// \param vector Vector to access (must not be NULL and not empty)
+static inline void *VarSizeVector_begin(VarSizeVector *vector) {
+  assert(vector != NULL && "vector cannot be NULL");
+  return vector->data;
+}
+
+/// Get the end iterator.
+/// \param vector Vector to access (must not be NULL and not empty)
+static inline void *VarSizeVector_end(VarSizeVector *vector) {
+  assert(vector != NULL && "vector cannot be NULL");
+  return (char *)vector->data + (vector->size * vector->elementWidth);
+}
+
 /// Internal slow-path for pushBack when growth is needed
 /// Extend the vector by one element and return a pointer to the new element.
 /// The new element must then be initialized by the caller.
