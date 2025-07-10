@@ -2,6 +2,12 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
+## CRITICAL: Working Directory Policy
+
+**NEVER change the working directory. ALWAYS stay in the project root directory and use relative paths.**
+
+This is a fundamental rule for all operations in this project. See the "Directory Navigation Guidelines" section below for detailed explanation and examples.
+
 ## Project Overview
 
 **c99** is a C compiler written in C for self-compilation, named for sentimental reasons. The project follows strict coding standards and is designed to be maintainable with small, focused files.
@@ -21,11 +27,11 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 cmake --build cmake-build-debug
 
 # Run all tests (21 test suites)
-ctest --verbose
+ctest --verbose --build-dir cmake-build-debug
 
 # Run specific test
-ctest -R <test_name>
-# Examples: ctest -R bufferz, ctest -R stringref, ctest -R file_reader, ctest -R bumpallocator
+ctest -R <test_name> --build-dir cmake-build-debug
+# Examples: ctest -R bufferz --build-dir cmake-build-debug, ctest -R stringref --build-dir cmake-build-debug
 
 # Run main executables
 ./cmake-build-debug/src/c99 <source-file>
@@ -58,13 +64,15 @@ cmake --build cmake-build-debug --target gen-templates
 
 ## Directory Navigation Guidelines
 
+**CRITICAL RULE: NEVER use `cd` to change directories. This is non-negotiable.**
+
 When working with the c99 project:
 
 ### Working Directory Best Practices
-- **Stay in Project Root**: Always work from the project directory (`/Users/tmikov/prog/c99` or equivalent)
-- **Use Relative Paths**: Use relative paths from the project root for all operations
-- **Avoid `cd` Commands**: Do not change the current directory unless absolutely necessary
-- **Immediate Restoration**: If you must change directories (which is almost never necessary), restore the working directory immediately after executing the needed command
+- **Stay in Project Root**: ALWAYS work from the project directory (`/Users/tmikov/prog/c99` or equivalent)
+- **Use Relative Paths**: ALWAYS use relative paths from the project root for ALL operations
+- **NEVER Use `cd` Commands**: Do NOT change the current directory. Period.
+- **Rare Exceptions**: In the extremely rare case where a directory change is absolutely unavoidable (this should almost never happen), use a subshell: `(cd dir && command)`
 
 ### Examples
 ```bash
@@ -72,20 +80,26 @@ When working with the c99 project:
 ./utils/format.sh
 cmake --build cmake-build-debug
 ./cmake-build-debug/src/c99 src/test.c
+ctest --verbose --build-dir cmake-build-debug
+python3 utils/templ.py src/vector.templ.h
 
-# BAD: Changing directories
+# BAD: NEVER DO THIS
 cd src && ../utils/format.sh && cd ..
 cd cmake-build-debug && make && cd ..
+cd tests && ./run_tests.sh && cd ..
 
-# ACCEPTABLE (rare cases): If cd is required, restore immediately
+# ONLY IF ABSOLUTELY NECESSARY (should almost never happen):
 (cd some_dir && command)  # Subshell ensures automatic restoration
 ```
 
-This approach ensures:
-- Consistent command execution
-- Predictable file paths
-- Easier debugging and maintenance
-- Better integration with build systems and tools
+### Why This Matters
+- **Predictable Behavior**: All commands work the same way from the same location
+- **No State Confusion**: Never wonder "which directory am I in?"
+- **Simpler Commands**: No need to adjust paths based on current location
+- **Better Tool Integration**: Build systems and scripts expect consistent paths
+- **Easier Debugging**: Issues are easier to reproduce when paths are consistent
+
+**Remember: If you find yourself wanting to use `cd`, stop and reconsider. There's almost always a better way using relative paths from the project root.**
 
 ## Project Structure
 
@@ -519,31 +533,31 @@ ctest -R string --build-dir cmake-build-debug
 # List available tests
 ./cmake-build-debug/tests/unit/all_tests --list
 
-# Individual test names for CTest
-ctest -R bufferz
-ctest -R bumpallocator
-ctest -R growable_buffer
-ctest -R file_reader
-ctest -R sourcebuffer
-ctest -R sourcemgr
-ctest -R xmalloc
-ctest -R uintptr_table
-ctest -R stringbuffer
-ctest -R stringref
-ctest -R void_vector
-ctest -R varsizevector
-ctest -R typed_ptr_vector
-ctest -R algo
-ctest -R template_validation
-ctest -R terminal
-ctest -R string_table
-ctest -R stringref_void_table
-ctest -R parsestring
-ctest -R parsehostfloat
-ctest -R parsehostint
-ctest -R small_vector
-ctest -R fixedsizepool
-ctest -R rbtree
+# Individual test names for CTest (ALWAYS include --build-dir)
+ctest -R bufferz --build-dir cmake-build-debug
+ctest -R bumpallocator --build-dir cmake-build-debug
+ctest -R growable_buffer --build-dir cmake-build-debug
+ctest -R file_reader --build-dir cmake-build-debug
+ctest -R sourcebuffer --build-dir cmake-build-debug
+ctest -R sourcemgr --build-dir cmake-build-debug
+ctest -R xmalloc --build-dir cmake-build-debug
+ctest -R uintptr_table --build-dir cmake-build-debug
+ctest -R stringbuffer --build-dir cmake-build-debug
+ctest -R stringref --build-dir cmake-build-debug
+ctest -R void_vector --build-dir cmake-build-debug
+ctest -R varsizevector --build-dir cmake-build-debug
+ctest -R typed_ptr_vector --build-dir cmake-build-debug
+ctest -R algo --build-dir cmake-build-debug
+ctest -R template_validation --build-dir cmake-build-debug
+ctest -R terminal --build-dir cmake-build-debug
+ctest -R string_table --build-dir cmake-build-debug
+ctest -R stringref_void_table --build-dir cmake-build-debug
+ctest -R parsestring --build-dir cmake-build-debug
+ctest -R parsehostfloat --build-dir cmake-build-debug
+ctest -R parsehostint --build-dir cmake-build-debug
+ctest -R small_vector --build-dir cmake-build-debug
+ctest -R fixedsizepool --build-dir cmake-build-debug
+ctest -R rbtree --build-dir cmake-build-debug
 ```
 
 ### FileCheck Integration Tests
@@ -553,11 +567,11 @@ The project includes a FileCheck test runner (`utils/run-filecheck-tests.py`) fo
 #### Running FileCheck Tests
 ```bash
 # Run all FileCheck tests
-ctest -R filecheck_all
+ctest -R filecheck_all --build-dir cmake-build-debug
 
 # Run specific category
-ctest -R filecheck_diagnostics
-ctest -R filecheck_codegen
+ctest -R filecheck_diagnostics --build-dir cmake-build-debug
+ctest -R filecheck_codegen --build-dir cmake-build-debug
 
 # Run tests directly with various options
 python3 utils/run-filecheck-tests.py tests/filecheck --verbose
@@ -565,7 +579,7 @@ python3 utils/run-filecheck-tests.py tests/filecheck --output-on-failure
 python3 utils/run-filecheck-tests.py tests/filecheck --parallel 4
 
 # Filter tests by pattern
-FILECHECK_FILTER="parser" ctest -R filecheck_all
+FILECHECK_FILTER="parser" ctest -R filecheck_all --build-dir cmake-build-debug
 ```
 
 #### FileCheck Test Format
