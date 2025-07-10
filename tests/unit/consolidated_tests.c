@@ -28,6 +28,7 @@ extern int test_xmalloc_main(void);
 extern int test_uintptr_table_main(void);
 extern int test_stringbuffer_main(void);
 extern int test_void_vector_main(void);
+extern int test_varsize_fifo_main(void);
 extern int test_varsizevector_main(void);
 extern int test_typed_ptr_vector_main(void);
 extern int test_algo_main(void);
@@ -55,6 +56,7 @@ static Test tests[] = {
     {"uintptr_table", test_uintptr_table_main},
     {"stringbuffer", test_stringbuffer_main},
     {"void_vector", test_void_vector_main},
+    {"varsize_fifo", test_varsize_fifo_main},
     {"varsizevector", test_varsizevector_main},
     {"typed_ptr_vector", test_typed_ptr_vector_main},
     {"algo", test_algo_main},

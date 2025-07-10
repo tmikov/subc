@@ -29,6 +29,7 @@ add_executable(all_tests
     test_terminal.c
     test_typed_ptr_vector.c
     test_uintptr_table.c
+    test_varsize_fifo.c
     test_varsizevector.c
     test_void_vector.c
     test_xmalloc.c
@@ -49,6 +50,7 @@ add_test(NAME xmalloc COMMAND all_tests xmalloc)
 add_test(NAME uintptr_table COMMAND all_tests uintptr_table)
 add_test(NAME stringbuffer COMMAND all_tests stringbuffer)
 add_test(NAME void_vector COMMAND all_tests void_vector)
+add_test(NAME varsize_fifo COMMAND all_tests varsize_fifo)
 add_test(NAME varsizevector COMMAND all_tests varsizevector)
 add_test(NAME typed_ptr_vector COMMAND all_tests typed_ptr_vector)
 add_test(NAME algo COMMAND all_tests algo)

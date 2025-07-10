@@ -19,6 +19,7 @@ add_library(c99core STATIC
     Terminal.c
     TestSourceMgr.c
     UintptrVoidTable.c
+    VarSizeFifo.c
     VarSizeVector.c
     VoidVector.c VoidVector.h
     SmallVoidVector.c SmallVoidVector.h
