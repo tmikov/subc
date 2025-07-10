@@ -19,7 +19,7 @@
 /// Checks if the StringBuffer is using small string optimization
 /// \param sb StringBuffer to check
 /// \return true if using SSO, false if using heap allocation
-static bool isUsingSSO(const StringBuffer *sb) {
+static inline bool isUsingSSO(const StringBuffer *sb) {
   return sb->data == sb->ssoBuffer;
 }
 
@@ -150,20 +150,56 @@ void StringBuffer_initWithCapacity(StringBuffer *sb, size_t initialCapacity) {
   }
 }
 
+/// Resets the StringBuffer to its initial safe state.
+static void resetToSafe(StringBuffer *sb) {
+  sb->length = 0;
+  sb->capacity = STRINGBUFFER_SSO_SIZE - 1;
+  sb->data = sb->ssoBuffer;
+  sb->ssoBuffer[0] = '\0';
+}
+
 void StringBuffer_done(StringBuffer *sb) {
   assert(sb != NULL && "StringBuffer cannot be NULL");
   assert(StringBuffer_isInitialized(sb));
 
   // Free heap-allocated buffer if used
-  if (!isUsingSSO(sb)) {
+  if (!isUsingSSO(sb))
     free(sb->data);
-  }
 
-  // Reset to safe state
-  sb->length = 0;
-  sb->capacity = STRINGBUFFER_SSO_SIZE - 1;
-  sb->data = sb->ssoBuffer;
-  sb->ssoBuffer[0] = '\0';
+  resetToSafe(sb);
+}
+
+char *StringBuffer_steal(StringBuffer *sb, size_t *length) {
+  assert(sb != NULL && "StringBuffer cannot be NULL");
+  assert(StringBuffer_isInitialized(sb));
+
+  if (length)
+    *length = sb->length;
+
+  char *result;
+  if (isUsingSSO(sb)) {
+    // Must make a copy of the SSO buffer.
+    result = xmalloc(sb->length + 1);
+    memcpy(result, sb->data, sb->length + 1);
+  } else {
+    result = sb->data;
+  }
+  resetToSafe(sb);
+
+  return result;
+}
+
+void StringBuffer_appendSequence(StringBuffer *sb, const char *begin, const char *end) {
+  assert(sb != NULL && "StringBuffer cannot be NULL");
+  assert(StringBuffer_isInitialized(sb));
+
+  size_t strLen = end - begin;
+
+  ensureCapacity(sb, sb->length + strLen);
+
+  memcpy(sb->data + sb->length, begin, strLen); // +1 for null terminator
+  sb->data[sb->length + strLen] = '\0'; // Ensure null termination
+  sb->length += strLen;
 }
 
 void StringBuffer_append(StringBuffer *sb, const char *str) {
@@ -172,14 +208,10 @@ void StringBuffer_append(StringBuffer *sb, const char *str) {
   assert(StringBuffer_isInitialized(sb));
 
   size_t strLen = strlen(str);
-  if (strLen == 0) {
+  if (strLen == 0)
     return;
-  }
 
-  ensureCapacity(sb, sb->length + strLen);
-
-  memcpy(sb->data + sb->length, str, strLen + 1); // +1 for null terminator
-  sb->length += strLen;
+  return StringBuffer_appendSequence(sb, str, str + strLen);
 }
 
 void StringBuffer_pushBackSlow(StringBuffer *sb, char ch) {

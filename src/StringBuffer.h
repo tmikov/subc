@@ -95,6 +95,9 @@ void StringBuffer_initWithCapacity(StringBuffer *sb, size_t initialCapacity);
 /// \param sb StringBuffer to finalize (must not be NULL)
 void StringBuffer_done(StringBuffer *sb);
 
+/// "Steal" the data buffer from the StringBuffer, which no longer owns it.
+char *StringBuffer_steal(StringBuffer *sb, size_t *length);
+
 /// Gets the character at the specified index.
 ///
 /// \param sb StringBuffer instance (must not be NULL)
@@ -116,6 +119,13 @@ static inline void StringBuffer_setCharAt(StringBuffer *sb, size_t index, char c
   assert(index < sb->length && "Index out of bounds");
   sb->data[index] = ch;
 }
+
+/// Appends a sequence of characters to the StringBuffer.
+///
+/// \param sb StringBuffer instance (must not be NULL)
+/// \param begin Pointer to the start of the character sequence.
+/// \param end Pointer to the end of the character sequence (exclusive).
+void StringBuffer_appendSequence(StringBuffer *sb, const char *begin, const char *end);
 
 /// Appends a C string to the StringBuffer.
 ///
