@@ -119,7 +119,7 @@ static void preprocess(PP *pp) {
   }
 }
 
-static bool processFile(enum Mode mode, const char *sourcePath) {
+static bool processFile(enum Mode mode, const char *sourcePath, StringBuffer *cmdLineDefines) {
   BumpAlloc alloc;
   BumpAlloc_init(&alloc, 4096, 65536, 16483);
 
@@ -146,6 +146,34 @@ static bool processFile(enum Mode mode, const char *sourcePath) {
 
   PP pp;
   PP_init(&pp, &alloc, &sm, &identTable, &st);
+
+  // Process command-line defines first if any
+  if (cmdLineDefines && cmdLineDefines->length) {
+    size_t length;
+    char *data = StringBuffer_steal(cmdLineDefines, &length);
+
+    BufferZ definesBuf;
+    BufferZ_init(&definesBuf, data, data + length, BufferZ_standardMallocDestructor, NULL);
+
+    SourceBuffer *definesSb = xmalloc(sizeof(SourceBuffer));
+    SourceBuffer_init(
+        definesSb,
+        &definesBuf,
+        StringTable_getString(&st, StringRef_fromCString("<command-line>")),
+        NULL);
+    SourceMgr_addBuffer(&sm, definesSb);
+
+    PP_start(&pp, definesSb);
+
+    // Process all the command-line defines
+    const Token *tok;
+    while ((tok = PP_next(&pp))->kind != TOK_EOF) {
+      // Just consume all tokens from command-line defines
+    }
+
+    PP_stop(&pp);
+  }
+
   PP_start(&pp, sb);
 
   if (mode == MODE_COMPILER)
@@ -168,12 +196,17 @@ int main(int argc, char *argv[]) {
   const char *filename = NULL;
   enum Mode mode = MODE_COMPILER;
 
+  // Use StringBuffer to collect command-line defines
+  StringBuffer cmdLineDefines;
+  StringBuffer_init(&cmdLineDefines);
+
   for (int arg = 1; arg < argc; ++arg) {
     if (strcmp(argv[arg], "-h") == 0 || strcmp(argv[arg], "--help") == 0) {
-      printf("Usage: %s [-c/-E] <source-file>\n", argv[0]);
+      printf("Usage: %s [-c/-E] [-D<macro>=<value>] <source-file>\n", argv[0]);
       printf("Options:\n");
-      printf("  -c          Compile the source file (default mode)\n");
-      printf("  -E          Preprocess the source file only\n");
+      printf("  -c                  Compile the source file (default mode)\n");
+      printf("  -E                  Preprocess the source file only\n");
+      printf("  -D<macro>=<value>   Define a macro\n");
       return 0;
     } else if (strcmp(argv[arg], "-c") == 0) {
       mode = MODE_COMPILER;
@@ -181,13 +214,40 @@ int main(int argc, char *argv[]) {
       mode = MODE_PREPROCESSOR;
     } else if (strcmp(argv[arg], "--debug") == 0) {
       g_debug = true;
+    } else if (strncmp(argv[arg], "-D", 2) == 0) {
+      // Parse -DMACRO or -DMACRO=VALUE
+      const char *def = argv[arg] + 2;
+      if (*def == '\0') {
+        fprintf(stderr, "Error: -D requires an argument\n");
+        StringBuffer_done(&cmdLineDefines);
+        return 1;
+      }
+
+      // Append as #define directive
+      StringBuffer_append(&cmdLineDefines, "#define ");
+
+      // Find the '=' if present
+      const char *eq = strchr(def, '=');
+      if (eq) {
+        // -DMACRO=VALUE
+        StringBuffer_appendSequence(&cmdLineDefines, def, eq);
+        StringBuffer_append(&cmdLineDefines, " ");
+        StringBuffer_append(&cmdLineDefines, eq + 1);
+      } else {
+        // -DMACRO.
+        StringBuffer_append(&cmdLineDefines, def);
+      }
+
+      StringBuffer_append(&cmdLineDefines, "\n");
     } else if (argv[arg][0] == '-') {
       fprintf(stderr, "Unknown option %s\n", argv[arg]);
       fprintf(stderr, "Use -h for help\n");
+      StringBuffer_done(&cmdLineDefines);
       return 1;
     } else {
       if (filename != NULL) {
         fprintf(stderr, "Error: multiple source files specified\n");
+        StringBuffer_done(&cmdLineDefines);
         return 1;
       }
       filename = argv[arg];
@@ -196,8 +256,14 @@ int main(int argc, char *argv[]) {
 
   if (!filename) {
     fprintf(stderr, "Error: source file not specified\n");
+    StringBuffer_done(&cmdLineDefines);
     return 1;
   }
 
-  return !processFile(mode, filename);
+  bool result = processFile(mode, filename, &cmdLineDefines);
+
+  // Clean up
+  StringBuffer_done(&cmdLineDefines);
+
+  return !result;
 }

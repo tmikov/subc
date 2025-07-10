@@ -53,6 +53,7 @@ void PP_init(PP *pp, BumpAlloc *alloc, SourceMgr *sm, StringTable *identTable, S
 void PP_done(PP *pp);
 
 void PP_start(PP *pp, SourceBuffer *sb);
+void PP_stop(PP *pp);
 const Token *PP_next(PP *pp);
 
 #endif // PP_H

@@ -170,7 +170,7 @@ void PPLex_init(PPLex *plex, BumpAlloc *alloc, SourceMgr *sm, StringTable *ident
 
   VarSizeVector_init(&plex->bufferStack, sizeof(PPLexBuffer));
 
-  plex->tok.kind = TOK_EOF;
+  plex->tok.kind = TOK_INVALID;
   plex->tok.range.start = NULL;
 
   memset(&plex->buf, 0, sizeof(plex->buf));
@@ -188,6 +188,16 @@ void PPLex_startBuffer(PPLex *plex, SourceBuffer *sb) {
 
   PPLexBuffer_init(&plex->buf, PPLEX_SOURCE_BUFFER, sb);
   concatNewLines(plex);
+}
+
+void PPLex_stopBuffer(PPLex *plex) {
+  assert(plex->buf.sb != NULL && "PPLex not started");
+  VarSizeVector_clear(&plex->bufferStack);
+
+  plex->tok.kind = TOK_INVALID;
+  plex->tok.range.start = NULL;
+
+  memset(&plex->buf, 0, sizeof(plex->buf));
 }
 
 /// Upon and end line, if necessary pop the current buffer.

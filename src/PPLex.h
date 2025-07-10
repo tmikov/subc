@@ -119,6 +119,9 @@ void PPLex_done(PPLex *plex);
 /// \param sb Initial source buffer to begin lexing from.
 void PPLex_startBuffer(PPLex *plex, SourceBuffer *sb);
 
+/// Stop a buffer that was started with PPLex_startBuffer.
+void PPLex_stopBuffer(PPLex *plex);
+
 /// Add a logical line mapping from a #line directive at the current physical line.
 ///
 /// \param plex The preprocessor lexer (must not be NULL).

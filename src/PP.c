@@ -448,6 +448,12 @@ void PP_start(PP *pp, SourceBuffer *sb) {
   memset(&pp->tokenWhitespace, 0, sizeof(pp->tokenWhitespace));
 }
 
+void PP_stop(PP *pp) {
+  PPLex_stopBuffer(&pp->lex);
+  pp->lineStarted = false;
+  memset(&pp->tokenWhitespace, 0, sizeof(pp->tokenWhitespace));
+}
+
 static void PP_processDirective(PP *pp) {
   assert(pp->lex.tok.kind == TOK_POUND);
 
