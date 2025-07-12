@@ -34,6 +34,8 @@ enum TokenFlag {
   TOKEN_FLAG_HAS_ESCAPE = 2,
   /// Set if '.', 'e', 'E', 'p', 'P' was encountered in a number constant.
   TOKEN_FLAG_FLOATING = 4,
+  /// Used to mark identifier tokens as "painted" - unavailable for further expansion.
+  TOKEN_MACRO_PAINTED = 8,
 };
 
 /// Represents a preprocessor token with its location and attributes.
@@ -44,6 +46,11 @@ typedef struct Token {
   uint8_t flags;
   /// Source location range spanning from start to end of the token.
   SMRange range;
+  /// If this token was expanded due to a macro invocation, this is the location of the
+  /// macro identifier in the source code.
+  SMLoc macroInvocation;
+  /// This is the location of the macro definition that expanded this token.
+  SMLoc macroDefinition;
 
   union {
     /// Identifier string, if applicable (NULL for non-identifiers).

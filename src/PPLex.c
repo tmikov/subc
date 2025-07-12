@@ -26,6 +26,8 @@ const char *TokenKind_str(TokenKind kind) {
 /// This doesn't completely clear the token, but resets its flags and identifier.
 static inline void resetTok(PPLex *plex) {
   plex->tok.flags = 0;
+  plex->tok.macroInvocation = NULL;
+  plex->tok.macroDefinition = NULL;
   plex->tok.u.ident = NULL;
 }
 

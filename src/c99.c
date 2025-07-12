@@ -23,16 +23,27 @@ static void debugToken(SourceMgr *sm, const Token *tok) {
   if (!g_debug)
     return;
   SourceBufferLineInfo lineInfo;
+
   if (SourceMgr_getLineInfo(sm, NULL, tok->range.start, &lineInfo)) {
     fprintf(
         stderr,
-        "tok %-8s at %s:%3zu:%3zu: %.*s\n",
+        "tok %-8s at %s:%3zu:%3zu: '%.*s'\n",
         TokenKind_str(tok->kind),
         lineInfo.physicalFileName->data,
-        lineInfo.physicalLineNo,
+        lineInfo.logicalLineNo,
         lineInfo.loc - lineInfo.lineContents.data,
         (int)SMRange_size(tok->range),
         tok->range.start);
+    if (tok->macroInvocation) {
+      if (SourceMgr_getLineInfo(sm, NULL, tok->macroInvocation, &lineInfo)) {
+        fprintf(
+            stderr,
+            "  macro invocation at %s:%3zu:%3zu\n",
+            lineInfo.physicalFileName->data,
+            lineInfo.logicalLineNo,
+            lineInfo.loc - lineInfo.lineContents.data);
+      }
+    }
   } else {
     printf("tok %s at unknown location\n", TokenKind_str(tok->kind));
   }
@@ -48,18 +59,18 @@ static void compile(PP *pp) {
     debugToken(pp->lex.sm, tok);
 
     // Parse some tokens just to generate errors for testing.
-    if (pp->lex.tok.kind == TOK_STRING) {
+    if (tok->kind == TOK_STRING) {
       StringBuffer strBuf;
       StringBuffer_init(&strBuf);
-      parseCString(pp->lex.sm, pp->lex.tok.range, false, &strBuf);
+      parseCString(pp->lex.sm, tok->range, false, &strBuf);
       StringBuffer_done(&strBuf);
-    } else if (pp->lex.tok.kind == TOK_NUMBER) {
-      if (pp->lex.tok.flags & TOKEN_FLAG_FLOATING) {
+    } else if (tok->kind == TOK_NUMBER) {
+      if (tok->flags & TOKEN_FLAG_FLOATING) {
         ParsedFloat num;
-        parseHostFloat(pp->lex.sm, pp->lex.tok.range, &num);
+        parseHostFloat(pp->lex.sm, tok->range, &num);
       } else {
         ParsedInt num;
-        parseHostInt(pp->lex.sm, pp->lex.tok.range, &num);
+        parseHostInt(pp->lex.sm, tok->range, &num);
       }
     }
   }
@@ -71,35 +82,45 @@ static void preprocess(PP *pp) {
   UniqString *filename = NULL;
   size_t logicalLine = 0;
   // Whether to print the first whitespace in its full width.
-  bool firstWS = true;
+  bool newLine = true;
 
-  for (; (tok = PP_next(pp))->kind != TOK_EOF; firstWS = false) {
+  for (; (tok = PP_next(pp))->kind != TOK_EOF; newLine = false) {
     debugToken(pp->lex.sm, tok);
     if (tok->kind == TOK_EOL) {
-      firstWS = true;
+      newLine = true;
       continue;
     }
 
     SourceBufferLineInfo info;
-    if (SourceMgr_getLineInfo(pp->lex.sm, NULL, tok->range.start, &info)) {
+    if (SourceMgr_getLineInfo(
+            pp->lex.sm,
+            NULL,
+            tok->macroInvocation ? tok->macroInvocation : tok->range.start,
+            &info)) {
       if (info.logicalFileName && info.logicalFileName != filename) {
         // New logical file, reset logical line number.
+        if (!newLine)
+          printf("\n");
         filename = info.logicalFileName;
         logicalLine = info.logicalLineNo;
         printf("# %zu \"%s\"\n", logicalLine, filename->data);
-        firstWS = true;
+        newLine = true;
       } else if (info.logicalLineNo != logicalLine) {
         // Same file, but different logical line number.
+        if (!newLine) {
+          printf("\n");
+          ++logicalLine;
+        }
         if (!logicalLine || info.logicalLineNo < logicalLine ||
             info.logicalLineNo - logicalLine > 10) {
-          printf("# %zu\n", logicalLine);
           logicalLine = info.logicalLineNo;
+          printf("# %zu\n", logicalLine);
         } else {
           for (; logicalLine < info.logicalLineNo; ++logicalLine)
             printf("\n");
         }
       }
-      firstWS = true;
+      newLine = true;
     }
 
     if (tok->kind != TOK_WHITESPACE) {
@@ -107,7 +128,7 @@ static void preprocess(PP *pp) {
       continue;
     }
 
-    if (!firstWS) {
+    if (!newLine) {
       printf(" "); // Replace all whitespace with a single space.
       continue;
     }
