@@ -87,17 +87,13 @@ struct PPLex {
   StringTable *identTable;
 
   /// Stack of buffers for handling line continuations and includes.
-  VarSizeVector bufferStack;
+  VarSizeVector bufferStack_;
 
   /// The current token that was just lexed.
   Token tok;
 
   /// The current buffer position and state.
-  PPLexBuffer buf;
-
-#ifndef NDEBUG
-  int dbgNewLine;
-#endif
+  PPLexBuffer buf_;
 };
 typedef struct PPLex PPLex;
 

@@ -10,7 +10,7 @@
 #include <ctype.h>
 
 /// \return true if \p curChar points to the end of the current buffer.
-#define IS_AT_EOF(curChar) (*(curChar) == '\0' && (curChar) == plex->buf.sb->buffer.end)
+#define IS_AT_EOF(curChar) (*(curChar) == '\0' && (curChar) == plex->buf_.sb->buffer.end)
 
 static const char *s_tokenNames[] = {
 #define DEF_TOKEN(name) [TOK_##name] = #name,
@@ -46,7 +46,7 @@ static void PPLexBuffer_init(PPLexBuffer *buf, PPLexBufferKind kind, SourceBuffe
 ///
 /// \param plex The lexer whose buffer state to save.
 static void pushCurBuffer(PPLex *plex) {
-  *(PPLexBuffer *)VarSizeVector_pushBack(&plex->bufferStack) = plex->buf;
+  *(PPLexBuffer *)VarSizeVector_pushBack(&plex->bufferStack_) = plex->buf_;
 }
 
 /// Restore the previous buffer state from the buffer stack.
@@ -55,7 +55,7 @@ static void pushCurBuffer(PPLex *plex) {
 ///
 /// \param plex The lexer whose buffer state to restore.
 static void popCurBuffer(PPLex *plex) {
-  plex->buf = *(PPLexBuffer *)VarSizeVector_popBack(&plex->bufferStack);
+  plex->buf_ = *(PPLexBuffer *)VarSizeVector_popBack(&plex->bufferStack_);
 }
 
 /// Push the current buffer and switch to a new source buffer.
@@ -66,7 +66,7 @@ static void popCurBuffer(PPLex *plex) {
 /// \param sb The new source buffer to switch to.
 static void pushAndStartNewBuffer(PPLex *plex, PPLexBufferKind kind, SourceBuffer *sb) {
   pushCurBuffer(plex);
-  PPLexBuffer_init(&plex->buf, kind, sb);
+  PPLexBuffer_init(&plex->buf_, kind, sb);
 }
 
 /// Handle line continuations by concatenating lines ending with backslash.
@@ -78,17 +78,17 @@ static void pushAndStartNewBuffer(PPLex *plex, PPLexBufferKind kind, SourceBuffe
 ///
 /// \param plex The lexer to process line continuations for.
 static void concatNewLines(PPLex *plex) {
-  if (IS_AT_EOF(plex->buf.curChar))
+  if (IS_AT_EOF(plex->buf_.curChar))
     return;
-  SMLoc baseLocation = plex->buf.curChar;
+  SMLoc baseLocation = plex->buf_.curChar;
 
   size_t lineIndex = SourceBuffer_getPhysicalLineNumberAfter(
-      plex->buf.sb, plex->buf.curChar, plex->buf.cachedLineIndex, plex->buf.cachedLineStart);
-  plex->buf.cachedLineIndex = lineIndex;
-  plex->buf.cachedLineStart = baseLocation;
-  size_t lineCount = SourceBuffer_getPhysicalLineCount(plex->buf.sb);
+      plex->buf_.sb, plex->buf_.curChar, plex->buf_.cachedLineIndex, plex->buf_.cachedLineStart);
+  plex->buf_.cachedLineIndex = lineIndex;
+  plex->buf_.cachedLineStart = baseLocation;
+  size_t lineCount = SourceBuffer_getPhysicalLineCount(plex->buf_.sb);
 
-  StringRef line = SourceBuffer_getPhysicalLineContents(plex->buf.sb, lineIndex);
+  StringRef line = SourceBuffer_getPhysicalLineContents(plex->buf_.sb, lineIndex);
   if (line.length == 0 || line.data[line.length - 1] != '\\')
     return;
 
@@ -104,9 +104,9 @@ static void concatNewLines(PPLex *plex) {
 
   // Continue concatenating while we have backslashes.
   while (lineIndex < lineCount) {
-    line = SourceBuffer_getPhysicalLineContents(plex->buf.sb, lineIndex);
-    plex->buf.cachedLineIndex = lineIndex;
-    plex->buf.cachedLineStart = line.data;
+    line = SourceBuffer_getPhysicalLineContents(plex->buf_.sb, lineIndex);
+    plex->buf_.cachedLineIndex = lineIndex;
+    plex->buf_.cachedLineStart = line.data;
     ++lineIndex;
 
     // If the next line does not end with a backslash, we stop concatenating.
@@ -122,11 +122,11 @@ static void concatNewLines(PPLex *plex) {
   }
 
   if (lineIndex < lineCount) {
-    plex->buf.curChar = SourceBuffer_getPhysicalLineStart(plex->buf.sb, lineIndex);
-    plex->buf.cachedLineIndex = lineIndex;
-    plex->buf.cachedLineStart = line.data;
+    plex->buf_.curChar = SourceBuffer_getPhysicalLineStart(plex->buf_.sb, lineIndex);
+    plex->buf_.cachedLineIndex = lineIndex;
+    plex->buf_.cachedLineStart = line.data;
   } else {
-    plex->buf.curChar = plex->buf.sb->buffer.end;
+    plex->buf_.curChar = plex->buf_.sb->buffer.end;
   }
 
   char *newSource = BumpAlloc_alloc(plex->alloc, size + 2); // \n\0
@@ -168,43 +168,43 @@ void PPLex_init(PPLex *plex, BumpAlloc *alloc, SourceMgr *sm, StringTable *ident
   plex->sm = sm;
   plex->identTable = identTable;
 
-  VarSizeVector_init(&plex->bufferStack, sizeof(PPLexBuffer));
+  VarSizeVector_init(&plex->bufferStack_, sizeof(PPLexBuffer));
 
   plex->tok.kind = TOK_INVALID;
   plex->tok.range.start = NULL;
 
-  memset(&plex->buf, 0, sizeof(plex->buf));
+  memset(&plex->buf_, 0, sizeof(plex->buf_));
 }
 
 void PPLex_done(PPLex *plex) {
   assert(plex != NULL && "plex cannot be NULL");
 
-  VarSizeVector_done(&plex->bufferStack);
+  VarSizeVector_done(&plex->bufferStack_);
   memset(plex, 0, sizeof(PPLex));
 }
 
 void PPLex_startBuffer(PPLex *plex, SourceBuffer *sb) {
-  assert(plex->buf.sb == NULL && "PPLex already started");
+  assert(plex->buf_.sb == NULL && "PPLex already started");
 
-  PPLexBuffer_init(&plex->buf, PPLEX_SOURCE_BUFFER, sb);
+  PPLexBuffer_init(&plex->buf_, PPLEX_SOURCE_BUFFER, sb);
   concatNewLines(plex);
 }
 
 void PPLex_stopBuffer(PPLex *plex) {
-  assert(plex->buf.sb != NULL && "PPLex not started");
-  VarSizeVector_clear(&plex->bufferStack);
+  assert(plex->buf_.sb != NULL && "PPLex not started");
+  VarSizeVector_clear(&plex->bufferStack_);
 
   plex->tok.kind = TOK_INVALID;
   plex->tok.range.start = NULL;
 
-  memset(&plex->buf, 0, sizeof(plex->buf));
+  memset(&plex->buf_, 0, sizeof(plex->buf_));
 }
 
 /// Upon and end line, if necessary pop the current buffer.
 /// If the next source line has continuations, concatenate them into a new buffer.
 static void PPLex_endLine(PPLex *plex) {
-  while (IS_AT_EOF(plex->buf.curChar) && plex->buf.kind == PPLEX_CONCAT_BUFFER) {
-    assert(plex->bufferStack.size && "Buffer stack cannot be empty with a current concat buffer");
+  while (IS_AT_EOF(plex->buf_.curChar) && plex->buf_.kind == PPLEX_CONCAT_BUFFER) {
+    assert(plex->bufferStack_.size && "Buffer stack cannot be empty with a current concat buffer");
     popCurBuffer(plex);
   }
 
@@ -213,13 +213,13 @@ static void PPLex_endLine(PPLex *plex) {
 
 void PPLex_appendLogicalLineMapping(PPLex *plex, size_t logicalLine, UniqString *logicalFilename) {
   if (logicalFilename)
-    plex->buf.logicalFilename = logicalFilename;
+    plex->buf_.logicalFilename = logicalFilename;
 
   SourceBuffer_appendLogicalLineMapping(
-      plex->buf.sb,
-      plex->buf.curChar,
+      plex->buf_.sb,
+      plex->buf_.curChar,
       logicalLine,
-      plex->buf.logicalFilename ? plex->buf.logicalFilename : plex->buf.sb->filename);
+      plex->buf_.logicalFilename ? plex->buf_.logicalFilename : plex->buf_.sb->filename);
 }
 
 /// Parse a character or string constant starting at the given position.
@@ -282,11 +282,11 @@ static const char *scanCharOrStrConstant(PPLex *plex, const char *curChar, char 
 }
 
 void PPLex_skipPastEOL(PPLex *plex) {
-  assert(plex->buf.sb && "PPLex not started");
+  assert(plex->buf_.sb && "PPLex not started");
 
   resetTok(plex);
 
-  const char *curChar = plex->buf.curChar;
+  const char *curChar = plex->buf_.curChar;
   for (;; ++curChar) {
     if (*curChar == '\n') {
       plex->tok.kind = TOK_EOL;
@@ -301,16 +301,16 @@ void PPLex_skipPastEOL(PPLex *plex) {
     }
   }
   plex->tok.range.end = curChar;
-  plex->buf.curChar = curChar;
+  plex->buf_.curChar = curChar;
   PPLex_endLine(plex);
 }
 
 void PPLex_next(PPLex *plex) {
-  assert(plex->buf.sb && "PPLex not started");
+  assert(plex->buf_.sb && "PPLex not started");
 
   resetTok(plex);
 
-  const char *curChar = plex->buf.curChar;
+  const char *curChar = plex->buf_.curChar;
   // Keep track of whether we encountered an unexpected character.
   bool unexpected = false;
 
@@ -324,14 +324,14 @@ loop:
     ++curChar;
     plex->tok.kind = TOK_EOL;
     plex->tok.range.end = curChar;
-    plex->buf.curChar = curChar;
+    plex->buf_.curChar = curChar;
     PPLex_endLine(plex);
     return;
 
   case '\0':
     // End of buffer?
-    if (curChar == plex->buf.sb->buffer.end) {
-      plex->buf.curChar = curChar;
+    if (curChar == plex->buf_.sb->buffer.end) {
+      plex->buf_.curChar = curChar;
       plex->tok.range.start = plex->tok.range.end = curChar;
 
       plex->tok.kind = TOK_EOF;
@@ -360,7 +360,7 @@ loop:
     }
     plex->tok.kind = TOK_WHITESPACE;
     plex->tok.range.end = curChar;
-    plex->buf.curChar = curChar;
+    plex->buf_.curChar = curChar;
     return;
 
   case '/':
@@ -372,7 +372,7 @@ loop:
         ++curChar;
       plex->tok.kind = TOK_WHITESPACE;
       plex->tok.range.end = curChar;
-      plex->buf.curChar = curChar;
+      plex->buf_.curChar = curChar;
       return;
     } else if (curChar[1] == '*') {
     scan_block_comment:
@@ -390,7 +390,7 @@ loop:
               });
           plex->tok.kind = TOK_WHITESPACE;
           plex->tok.range.end = curChar;
-          plex->buf.curChar = curChar;
+          plex->buf_.curChar = curChar;
           return;
         }
         if (*curChar == '\n')
@@ -405,19 +405,19 @@ loop:
 
       plex->tok.kind = TOK_WHITESPACE;
       plex->tok.range.end = curChar;
-      plex->buf.curChar = curChar;
+      plex->buf_.curChar = curChar;
       return;
     } else if (curChar[1] == '=') {
       curChar += 2;
       plex->tok.kind = TOK_DIVEQ;
       plex->tok.range.end = curChar;
-      plex->buf.curChar = curChar;
+      plex->buf_.curChar = curChar;
       return;
     } else {
       ++curChar;
       plex->tok.kind = TOK_DIV;
       plex->tok.range.end = curChar;
-      plex->buf.curChar = curChar;
+      plex->buf_.curChar = curChar;
       return;
     }
 
@@ -436,7 +436,7 @@ loop:
     plex->tok.u.ident = StringTable_getString(
         plex->identTable,
         (StringRef){.data = plex->tok.range.start, .length = SMRange_size(plex->tok.range)});
-    plex->buf.curChar = curChar;
+    plex->buf_.curChar = curChar;
     return;
 
   case '\'':
@@ -445,7 +445,7 @@ loop:
     curChar = scanCharOrStrConstant(plex, curChar, '\'');
     plex->tok.kind = TOK_CHAR_CONST;
     plex->tok.range.end = curChar;
-    plex->buf.curChar = curChar;
+    plex->buf_.curChar = curChar;
     return;
 
   case '"':
@@ -454,7 +454,7 @@ loop:
     curChar = scanCharOrStrConstant(plex, curChar, '"');
     plex->tok.kind = TOK_STRING;
     plex->tok.range.end = curChar;
-    plex->buf.curChar = curChar;
+    plex->buf_.curChar = curChar;
     return;
 
   case 'L':
@@ -464,7 +464,7 @@ loop:
       curChar = scanCharOrStrConstant(plex, curChar, '\'');
       plex->tok.kind = TOK_CHAR_CONST;
       plex->tok.range.end = curChar;
-      plex->buf.curChar = curChar;
+      plex->buf_.curChar = curChar;
       return;
     }
     if (curChar[1] == '"') {
@@ -472,7 +472,7 @@ loop:
       curChar = scanCharOrStrConstant(plex, curChar, '"');
       plex->tok.kind = TOK_STRING;
       plex->tok.range.end = curChar;
-      plex->buf.curChar = curChar;
+      plex->buf_.curChar = curChar;
       return;
     }
     // Otherwise it's an identifier starting with 'L'
@@ -514,7 +514,7 @@ loop:
     }
     plex->tok.kind = TOK_NUMBER;
     plex->tok.range.end = curChar;
-    plex->buf.curChar = curChar;
+    plex->buf_.curChar = curChar;
     return;
 
   case '#':
@@ -527,7 +527,7 @@ loop:
       plex->tok.kind = TOK_POUND;
     }
     plex->tok.range.end = curChar;
-    plex->buf.curChar = curChar;
+    plex->buf_.curChar = curChar;
     return;
 
   case '.':
@@ -544,49 +544,49 @@ loop:
       plex->tok.kind = TOK_DOT;
     }
     plex->tok.range.end = curChar;
-    plex->buf.curChar = curChar;
+    plex->buf_.curChar = curChar;
     return;
 
   case '[':
     plex->tok.kind = TOK_LBRACKET;
     plex->tok.range.start = curChar;
     plex->tok.range.end = ++curChar;
-    plex->buf.curChar = curChar;
+    plex->buf_.curChar = curChar;
     return;
 
   case ']':
     plex->tok.kind = TOK_RBRACKET;
     plex->tok.range.start = curChar;
     plex->tok.range.end = ++curChar;
-    plex->buf.curChar = curChar;
+    plex->buf_.curChar = curChar;
     return;
 
   case '(':
     plex->tok.kind = TOK_LPAREN;
     plex->tok.range.start = curChar;
     plex->tok.range.end = ++curChar;
-    plex->buf.curChar = curChar;
+    plex->buf_.curChar = curChar;
     return;
 
   case ')':
     plex->tok.kind = TOK_RPAREN;
     plex->tok.range.start = curChar;
     plex->tok.range.end = ++curChar;
-    plex->buf.curChar = curChar;
+    plex->buf_.curChar = curChar;
     return;
 
   case '{':
     plex->tok.kind = TOK_LBRACE;
     plex->tok.range.start = curChar;
     plex->tok.range.end = ++curChar;
-    plex->buf.curChar = curChar;
+    plex->buf_.curChar = curChar;
     return;
 
   case '}':
     plex->tok.kind = TOK_RBRACE;
     plex->tok.range.start = curChar;
     plex->tok.range.end = ++curChar;
-    plex->buf.curChar = curChar;
+    plex->buf_.curChar = curChar;
     return;
 
   case '-':
@@ -605,7 +605,7 @@ loop:
       plex->tok.kind = TOK_MINUS;
     }
     plex->tok.range.end = curChar;
-    plex->buf.curChar = curChar;
+    plex->buf_.curChar = curChar;
     return;
 
   case '+':
@@ -621,7 +621,7 @@ loop:
       plex->tok.kind = TOK_PLUS;
     }
     plex->tok.range.end = curChar;
-    plex->buf.curChar = curChar;
+    plex->buf_.curChar = curChar;
     return;
 
   case '&':
@@ -637,7 +637,7 @@ loop:
       plex->tok.kind = TOK_AMP;
     }
     plex->tok.range.end = curChar;
-    plex->buf.curChar = curChar;
+    plex->buf_.curChar = curChar;
     return;
 
   case '*':
@@ -650,14 +650,14 @@ loop:
       plex->tok.kind = TOK_STAR;
     }
     plex->tok.range.end = curChar;
-    plex->buf.curChar = curChar;
+    plex->buf_.curChar = curChar;
     return;
 
   case '~':
     plex->tok.kind = TOK_TILDE;
     plex->tok.range.start = curChar;
     plex->tok.range.end = ++curChar;
-    plex->buf.curChar = curChar;
+    plex->buf_.curChar = curChar;
     return;
 
   case '!':
@@ -670,7 +670,7 @@ loop:
       plex->tok.kind = TOK_BANG;
     }
     plex->tok.range.end = curChar;
-    plex->buf.curChar = curChar;
+    plex->buf_.curChar = curChar;
     return;
 
   case '%':
@@ -694,7 +694,7 @@ loop:
       plex->tok.kind = TOK_PERCENT;
     }
     plex->tok.range.end = curChar;
-    plex->buf.curChar = curChar;
+    plex->buf_.curChar = curChar;
     return;
 
   case '<':
@@ -721,7 +721,7 @@ loop:
       plex->tok.kind = TOK_LT;
     }
     plex->tok.range.end = curChar;
-    plex->buf.curChar = curChar;
+    plex->buf_.curChar = curChar;
     return;
 
   case '>':
@@ -742,7 +742,7 @@ loop:
       plex->tok.kind = TOK_GT;
     }
     plex->tok.range.end = curChar;
-    plex->buf.curChar = curChar;
+    plex->buf_.curChar = curChar;
     return;
 
   case '=':
@@ -755,7 +755,7 @@ loop:
       plex->tok.kind = TOK_EQ;
     }
     plex->tok.range.end = curChar;
-    plex->buf.curChar = curChar;
+    plex->buf_.curChar = curChar;
     return;
 
   case '^':
@@ -768,7 +768,7 @@ loop:
       plex->tok.kind = TOK_CARET;
     }
     plex->tok.range.end = curChar;
-    plex->buf.curChar = curChar;
+    plex->buf_.curChar = curChar;
     return;
 
   case '|':
@@ -784,14 +784,14 @@ loop:
       plex->tok.kind = TOK_PIPE;
     }
     plex->tok.range.end = curChar;
-    plex->buf.curChar = curChar;
+    plex->buf_.curChar = curChar;
     return;
 
   case '?':
     plex->tok.kind = TOK_QUESTION;
     plex->tok.range.start = curChar;
     plex->tok.range.end = ++curChar;
-    plex->buf.curChar = curChar;
+    plex->buf_.curChar = curChar;
     return;
 
   case ':':
@@ -804,21 +804,21 @@ loop:
       plex->tok.kind = TOK_COLON;
     }
     plex->tok.range.end = curChar;
-    plex->buf.curChar = curChar;
+    plex->buf_.curChar = curChar;
     return;
 
   case ';':
     plex->tok.kind = TOK_SEMI;
     plex->tok.range.start = curChar;
     plex->tok.range.end = ++curChar;
-    plex->buf.curChar = curChar;
+    plex->buf_.curChar = curChar;
     return;
 
   case ',':
     plex->tok.kind = TOK_COMMA;
     plex->tok.range.start = curChar;
     plex->tok.range.end = ++curChar;
-    plex->buf.curChar = curChar;
+    plex->buf_.curChar = curChar;
     return;
 
   default:
@@ -834,11 +834,11 @@ loop:
 }
 
 bool PPLex_scanIncludeName(PPLex *plex) {
-  assert(plex->buf.sb && "PPLex not started");
+  assert(plex->buf_.sb && "PPLex not started");
 
   resetTok(plex);
 
-  const char *curChar = plex->buf.curChar;
+  const char *curChar = plex->buf_.curChar;
   plex->tok.range.start = curChar;
 
   char endChar;
@@ -854,7 +854,7 @@ bool PPLex_scanIncludeName(PPLex *plex) {
     plex->tok.flags |= TOKEN_FLAG_ERROR;
     SourceMgr_reportError(plex->sm, (SMLoc)curChar, "expected < or \" after #include");
     plex->tok.range.end = curChar;
-    plex->buf.curChar = curChar;
+    plex->buf_.curChar = curChar;
     return false;
   }
 
@@ -872,12 +872,12 @@ bool PPLex_scanIncludeName(PPLex *plex) {
     plex->tok.flags |= TOKEN_FLAG_ERROR;
     SourceMgr_reportError(plex->sm, (SMLoc)curChar, "missing terminating %c character", endChar);
     plex->tok.range.end = curChar;
-    plex->buf.curChar = curChar;
+    plex->buf_.curChar = curChar;
     return false;
   }
 
   ++curChar; // Skip closing delimiter
   plex->tok.range.end = curChar;
-  plex->buf.curChar = curChar;
+  plex->buf_.curChar = curChar;
   return true;
 }
