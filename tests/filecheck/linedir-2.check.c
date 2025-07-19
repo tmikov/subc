@@ -1,4 +1,4 @@
-// RUN: { ! %c99 %s 2>&1; } | %filecheck %s
+// RUN: { ! %subc %s 2>&1; } | %filecheck %s
 
 // Test whether line directives actually work
 

@@ -39,8 +39,8 @@ add_library(c99core STATIC
 )
 
 # Main executable links against the library
-add_executable(c99 c99.c)
-target_link_libraries(c99 c99core)
+add_executable(subc subc.c)
+target_link_libraries(subc c99core)
 
 # SourceMgr demo executable
 add_executable(sourcemgr_demo sourcemgr_demo.c)

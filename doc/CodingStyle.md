@@ -1,6 +1,6 @@
 # C99 Coding Style Guide
 
-This document outlines the coding standards and conventions for the c99 compiler project.
+This document outlines the coding standards and conventions for the subc compiler project.
 
 ## General Principles
 

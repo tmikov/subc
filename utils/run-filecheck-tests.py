@@ -323,7 +323,7 @@ def run_tests(tests: List[FileCheckTest], parallelism: int, substitutions: Dict[
 def create_substitutions(build_dir: Path, source_dir: Path) -> Dict[str, str]:
     """Create substitution dictionary for test RUN lines"""
     return {
-        '%c99': str(build_dir / 'src' / 'c99'),
+        '%subc': str(build_dir / 'src' / 'subc'),
         '%filecheck': str(source_dir / 'utils' / 'file-check.py'),
     }
 

@@ -1,4 +1,4 @@
-// RUN: { ! %c99 %s 2>&1; } | %filecheck %s
+// RUN: { ! %subc %s 2>&1; } | %filecheck %s
 
 #define FOO 1
 #define FOO 1

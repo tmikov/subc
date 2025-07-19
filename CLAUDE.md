@@ -104,14 +104,14 @@ cd tests && ./run_tests.sh && cd ..
 ## Project Structure
 
 ```
-c99/
+subc/
 ├── CMakeLists.txt          # Root build configuration
 ├── .clang-format          # Code style configuration
 ├── doc/
 │   └── CodingStyle.md      # Comprehensive coding standards
 ├── src/                    # All source and header files
 │   ├── CMakeLists.txt      # Source build configuration
-│   ├── c99.c              # Main compiler executable
+│   ├── subc.c             # Main compiler executable
 │   ├── vector.templ.c/.h  # Template files for VoidVector generation
 │   ├── BufferZ.h/.c        # Zero-terminated immutable buffers
 │   ├── BumpAlloc.h/.c      # Bump pointer allocator
