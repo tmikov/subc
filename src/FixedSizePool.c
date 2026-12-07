@@ -29,11 +29,14 @@ void FixedSizePool_init(FixedSizePool *pool, size_t elementSize, size_t chunkSiz
 
   if (elementSize < sizeof(void *)) {
     // Ensure element size can hold a pointer for the free list.
-    // Note that it isn't guaranteed that sizeof(max_align_t) is larger than sizeof(void *).
+    // Note that it isn't guaranteed that _Alignof(max_align_t) is larger than sizeof(void *).
     elementSize = sizeof(void *);
   }
 
-  elementSize = (elementSize + sizeof(max_align_t) - 1) & ~(sizeof(max_align_t) - 1);
+  // Round up to the alignment (not the size) of max_align_t. On x86-64 sizeof(max_align_t) is 32
+  // while its alignment, which is also all that malloc() guarantees, is 16.
+  const size_t alignment = _Alignof(max_align_t);
+  elementSize = (elementSize + alignment - 1) & ~(alignment - 1);
 
   pool->elementSize = elementSize;
   pool->chunkSize = chunkSize;

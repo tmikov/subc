@@ -5,6 +5,7 @@
 
 #include "StringBuffer.h"
 
+#include <stdint.h>
 #include <string.h>
 
 /// Test StringBuffer creation and basic properties
@@ -320,8 +321,11 @@ static void testPrintfFormatting(void) {
   TEST_ASSERT(sb.length == 299, "Should handle strings larger than stack buffer");
   TEST_ASSERT(memcmp(sb.data, longStr, 299) == 0, "Large string content should be correct");
 
-  // Test empty format string
+  // Test empty format string. The compiler warns about it, but it is exactly what we test.
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wformat-zero-length"
   StringBuffer_sprintf(&sb, "");
+#pragma GCC diagnostic pop
   TEST_ASSERT(sb.length == 0, "Empty format should result in empty string");
 
   // Test format with no arguments

@@ -40,7 +40,7 @@ void GrowableBuffer_ensureCapacity(GrowableBuffer *gb, size_t requiredCapacity) 
 /// Appends data to the buffer.
 void GrowableBuffer_append(GrowableBuffer *gb, const void *data, size_t size) {
   assert(gb && "growable buffer pointer must not be NULL");
-  assert(data || size == 0 && "data pointer must not be NULL unless size is 0");
+  assert((data || size == 0) && "data pointer must not be NULL unless size is 0");
 
   if (size == 0) {
     return;

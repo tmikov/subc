@@ -395,7 +395,9 @@ static void test_column_numbers(void) {
 static void test_error_conditions(void) {
   printf("Testing error conditions...\n");
 
-  const char *data = "test content";
+  // The buffer only covers "test content". The bytes after its terminator belong to the same array,
+  // so a pointer into them is a valid out-of-bounds location for the buffer.
+  static const char data[] = "test content\0 bytes outside the buffer";
   size_t len = strlen(data);
 
   BufferZ buffer;

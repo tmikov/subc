@@ -2,6 +2,8 @@
 
 #include "VoidVector.h"
 
+#include <stdint.h>
+
 /// Test vector creation and basic properties
 static void testVectorCreation(void) {
   VoidVector vector;

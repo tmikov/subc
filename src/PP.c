@@ -232,7 +232,7 @@ PP_internStringLiteral(PP *pp, SMRange range, uint8_t tokFlags, const UniqString
 
   assert(*key.start == '"' && "String literal must start with a quote");
   assert(
-      (hasError || key.end > key.start && *(key.end - 1) == '"') &&
+      (hasError || (key.end > key.start && *(key.end - 1) == '"')) &&
       "Valid string literal must end with a quote");
 
   if (!hasError) {

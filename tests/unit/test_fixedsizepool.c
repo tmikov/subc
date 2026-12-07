@@ -216,9 +216,11 @@ static void testAlignment() {
 
     // Check that elements are aligned to max_align_t
     TEST_ASSERT(
-        ((uintptr_t)elem1 % sizeof(max_align_t)) == 0, "Element should be aligned to max_align_t");
+        ((uintptr_t)elem1 % _Alignof(max_align_t)) == 0,
+        "Element should be aligned to max_align_t");
     TEST_ASSERT(
-        ((uintptr_t)elem2 % sizeof(max_align_t)) == 0, "Element should be aligned to max_align_t");
+        ((uintptr_t)elem2 % _Alignof(max_align_t)) == 0,
+        "Element should be aligned to max_align_t");
 
     // Also check that they're at least aligned to sizeof(void*)
     TEST_ASSERT(
@@ -239,10 +241,10 @@ static void testAlignment() {
   (void)chunk1_elem2; // Avoid unused variable warning
 
   TEST_ASSERT(
-      ((uintptr_t)chunk1_elem1 % sizeof(max_align_t)) == 0,
+      ((uintptr_t)chunk1_elem1 % _Alignof(max_align_t)) == 0,
       "First element of chunk1 should be aligned");
   TEST_ASSERT(
-      ((uintptr_t)chunk2_elem1 % sizeof(max_align_t)) == 0,
+      ((uintptr_t)chunk2_elem1 % _Alignof(max_align_t)) == 0,
       "First element of chunk2 should be aligned");
 
   FixedSizePool_done(&pool);

@@ -138,7 +138,7 @@ static void testReadLargeFile(void) {
 
   // Verify content
   size_t len = BufferZ_getEnd(&buffer) - BufferZ_getStart(&buffer);
-  TEST_ASSERT_INT_EQ(len, size, "buffer length should match large file");
+  TEST_ASSERT_INT_EQ(len, (size_t)size, "buffer length should match large file");
   TEST_ASSERT(
       memcmp(BufferZ_getStart(&buffer), largeContent, size) == 0,
       "large file content should match");
@@ -162,9 +162,10 @@ static void testReadPipe(void) {
   if (pid == 0) {
     // Child: write and exit
     close(pipefd[0]);
-    write(pipefd[1], content, strlen(content));
+    ssize_t written = write(pipefd[1], content, strlen(content));
     close(pipefd[1]);
-    exit(0);
+    // _exit() rather than exit(), so the child doesn't flush a copy of the parent's stdout buffer.
+    _exit(written == (ssize_t)strlen(content) ? 0 : 1);
   }
 
   TEST_ASSERT(pid > 0, "fork failed");
