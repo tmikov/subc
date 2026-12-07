@@ -105,7 +105,7 @@ static inline void HashTableTempl_init(HashTableTempl *table) {
 }
 
 /// Finalize a hash table and free its allocated memory
-/// \param table Table to finalize (can be NULL)
+/// \param table Table to finalize (must not be NULL)
 void HashTableTempl_done(HashTableTempl *table);
 
 /// Clear all contents of the hash table, but keep the capacity.

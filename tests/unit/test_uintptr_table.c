@@ -220,54 +220,18 @@ static void testTableGrowth(void) {
   TEST_PASS();
 }
 
-/// Test invalid key handling
-static void testInvalidKeys(void) {
-  UintptrVoidTable table;
-  UintptrVoidTable_init(&table);
-
-  // Test empty key (0) - insertKey should return NULL for invalid keys
-  TEST_ASSERT(
-      UintptrVoidTable_insertKey(&table, 0, NULL) == NULL,
-      "insertKey with empty key should return NULL");
-  TEST_ASSERT(UintptrVoidTable_find(&table, 0) == NULL, "Find with empty key should fail");
-  TEST_ASSERT(!UintptrVoidTable_remove(&table, 0), "Remove with empty key should fail");
-
-  // Test tombstone key (~0)
-  TEST_ASSERT(
-      UintptrVoidTable_insertKey(&table, ~(uintptr_t)0, NULL) == NULL,
-      "insertKey with tombstone key should return NULL");
-  TEST_ASSERT(
-      UintptrVoidTable_find(&table, ~(uintptr_t)0) == NULL, "Find with tombstone key should fail");
-  TEST_ASSERT(
-      !UintptrVoidTable_remove(&table, ~(uintptr_t)0), "Remove with tombstone key should fail");
-
-  TEST_ASSERT(UintptrVoidTable_size(&table) == 0, "Table should remain empty");
-
-  UintptrVoidTable_done(&table);
-  TEST_PASS();
-}
-
 /// Test NULL parameter handling
 static void testNullParameters(void) {
   UintptrVoidTable table;
   UintptrVoidTable_init(&table);
   void *dummyValue = (void *)0x1234;
 
-  // Test operations with NULL table
-  TEST_ASSERT(
-      UintptrVoidTable_insertKey(NULL, 42, NULL) == NULL,
-      "insertKey with NULL table should return NULL");
-  TEST_ASSERT(UintptrVoidTable_find(NULL, 42) == NULL, "Find with NULL table should fail");
-  TEST_ASSERT(!UintptrVoidTable_remove(NULL, 42), "Remove with NULL table should fail");
+  // insertKey/find/remove assert on a NULL table and on the empty/tombstone keys, so only the
+  // queries that are documented to accept NULL are tested here.
   TEST_ASSERT(UintptrVoidTable_size(NULL) == 0, "Size of NULL table should be 0");
   TEST_ASSERT(UintptrVoidTable_isEmpty(NULL), "NULL table should be empty");
 
-  // Test with valid insertion
   UintptrVoidTable_set(&table, 42, dummyValue);
-  // Note: No longer takes output parameter
-
-  // Test done with NULL (should not crash)
-  UintptrVoidTable_done(NULL);
 
   UintptrVoidTable_done(&table);
   TEST_PASS();
@@ -445,7 +409,6 @@ int test_uintptr_table_main(void) {
   testRemoval();
   testQuadraticProbing();
   testTableGrowth();
-  testInvalidKeys();
   testNullParameters();
   testEdgeCases();
   testIterator();

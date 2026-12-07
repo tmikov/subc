@@ -184,4 +184,5 @@ int test_typed_ptr_vector_main(void) {
   test_insert_resize_operations();
 
   TEST_PASS();
+  return 0;
 }

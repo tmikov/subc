@@ -16,7 +16,8 @@
 ///
 /// Allocates memory using a bump pointer strategy within the current segment.
 /// Segments start at initialSegmentSize and double up to maxSegmentSize.
-/// Large allocations (>= separateThreshold) get their own segments.
+/// Large allocations (>= separateThreshold) that don't fit in the current segment get their own
+/// segments; the current segment stays in use for later allocations.
 /// No segment reuse - allocation only moves forward in the current segment.
 /// Always has at least one allocated segment.
 struct BumpAlloc {

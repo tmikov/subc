@@ -228,4 +228,5 @@ int test_algo_main(void) {
 
   printf("\nAll Algo tests passed!\n");
   TEST_PASS();
+  return 0;
 }

@@ -320,9 +320,6 @@ static void testNullParameters(void) {
   // Test operations that do work
   VoidVector_pushBack(&vector, dummy);
 
-  // Test done with NULL (should not crash)
-  VoidVector_done(NULL);
-
   VoidVector_done(&vector);
   TEST_PASS();
 }

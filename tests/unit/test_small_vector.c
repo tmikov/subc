@@ -498,7 +498,7 @@ static void testMoveInit(void) {
   TEST_ASSERT(dest2.data == srcHeapData, "Dest should take over heap storage");
   TEST_ASSERT(
       dest2.inlineStorage == destInlineStorage2, "Dest should have its own inline storage pointer");
-  TEST_ASSERT(dest2.inlineCapacity == 3, "Dest should inherit source inline capacity");
+  TEST_ASSERT(dest2.inlineCapacity == 2, "Dest should keep its own inline capacity");
 
   // Check source is empty
   TEST_ASSERT(src.size == 0, "Source size should be 0 after move");

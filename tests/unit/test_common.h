@@ -40,13 +40,9 @@
 
 /// Test success macro.
 ///
-/// Indicates successful test completion and exits.
-/// This is optional - tests can also just return 0 from main().
-#define TEST_PASS()   \
-  do {                \
-    printf("PASS\n"); \
-    exit(0);          \
-  } while (0)
+/// Reports that the current test function passed. It must not exit: all tests run in a single
+/// process (all_tests), so exiting here would silently skip every test after it.
+#define TEST_PASS() printf("PASS\n")
 
 /// Helper macro for testing pointer equality.
 ///

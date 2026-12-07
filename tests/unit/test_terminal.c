@@ -109,4 +109,5 @@ int test_terminal_main(void) {
 
   printf("\nAll Terminal tests passed!\n");
   TEST_PASS();
+  return 0;
 }

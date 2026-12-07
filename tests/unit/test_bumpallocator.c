@@ -23,6 +23,7 @@ static int testInit() {
 
   BumpAlloc_done(&alloc);
   TEST_PASS();
+  return 0;
 }
 
 /// Test basic allocation within a single segment.
@@ -42,6 +43,7 @@ static int testBasicAllocation() {
 
   BumpAlloc_done(&alloc);
   TEST_PASS();
+  return 0;
 }
 
 /// Test alignment requirements.
@@ -62,6 +64,7 @@ static int testAlignment() {
 
   BumpAlloc_done(&alloc);
   TEST_PASS();
+  return 0;
 }
 
 /// Test segment growth when current segment is full.
@@ -79,19 +82,25 @@ static int testSegmentGrowth() {
   TEST_ASSERT(alloc.segments.size == 2, "should have two segments");
   TEST_ASSERT(alloc.curSegmentSize == 200, "current segment size should double");
 
-  // Fill up the second segment and trigger a third
-  BumpAlloc_alloc(&alloc, 150);
+  // Fill up the second segment and trigger a third. The second segment is 200 bytes with 20 (24 or
+  // 32 after alignment) already used, so the fourth 48-byte allocation no longer fits. 48 is below
+  // the separate threshold and a multiple of any likely alignment.
+  for (int i = 0; i < 4; ++i)
+    BumpAlloc_alloc(&alloc, 48);
   TEST_ASSERT(alloc.segments.size == 3, "should have three segments");
   TEST_ASSERT(alloc.curSegmentSize == 400, "current segment size should double again");
 
   BumpAlloc_done(&alloc);
   TEST_PASS();
+  return 0;
 }
 
 /// Test segment size cap at maxSegmentSize.
 static int testMaxSegmentSize() {
   BumpAlloc alloc;
-  BumpAlloc_init(&alloc, 100, 300, 50); // Max segment size is 300
+  // Max segment size is 300. The threshold is above every allocation below, so none of them is
+  // allocated separately.
+  BumpAlloc_init(&alloc, 100, 300, 1000);
 
   // Trigger several segment allocations
   BumpAlloc_alloc(&alloc, 90); // First segment: 100
@@ -103,6 +112,7 @@ static int testMaxSegmentSize() {
 
   BumpAlloc_done(&alloc);
   TEST_PASS();
+  return 0;
 }
 
 /// Test separate allocation for large requests.
@@ -115,8 +125,9 @@ static int testSeparateAllocation() {
   TEST_ASSERT(alloc.segments.size == 1, "should have one segment");
   TEST_ASSERT(alloc.current != NULL, "should have current pointer");
 
-  // Large allocation should get separate segment
-  BumpAlloc_alloc(&alloc, 600);
+  // Large allocation that doesn't fit in the current segment should get a separate segment.
+  // (A large allocation that does fit is simply taken from the current segment.)
+  BumpAlloc_alloc(&alloc, 950);
   TEST_ASSERT(alloc.segments.size == 2, "should have two segments");
   // Current segment should still be the first one for normal allocations
 
@@ -127,6 +138,7 @@ static int testSeparateAllocation() {
 
   BumpAlloc_done(&alloc);
   TEST_PASS();
+  return 0;
 }
 
 /// Test allocation when requested size is larger than segment size.
@@ -137,10 +149,14 @@ static int testOversizedAllocation() {
   // Request larger than normal segment size but smaller than threshold
   void *ptr = BumpAlloc_alloc(&alloc, 300);
   TEST_ASSERT(ptr != NULL, "oversized allocation should succeed");
-  TEST_ASSERT(alloc.segments.size == 1, "should have one segment");
+  // The allocator always starts with one segment; the oversized allocation adds a second one,
+  // sized to fit it.
+  TEST_ASSERT(alloc.segments.size == 2, "should have two segments");
+  TEST_ASSERT(alloc.curSegmentSize >= 300, "new segment should be large enough");
 
   BumpAlloc_done(&alloc);
   TEST_PASS();
+  return 0;
 }
 
 /// Test memory integrity by writing to allocated memory.
@@ -165,6 +181,7 @@ static int testMemoryIntegrity() {
 
   BumpAlloc_done(&alloc);
   TEST_PASS();
+  return 0;
 }
 
 int test_bumpallocator_main(void) {

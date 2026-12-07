@@ -213,4 +213,5 @@ int test_parsestring_main(void) {
   testMixedContent();
 
   TEST_PASS();
+  return 0;
 }
