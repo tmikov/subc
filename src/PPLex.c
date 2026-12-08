@@ -35,7 +35,6 @@ static void PPLexBuffer_init(PPLexBuffer *buf, PPLexBufferKind kind, SourceBuffe
   buf->kind = kind;
   buf->sb = sb;
   buf->logicalFilename = NULL;
-  SourceBuffer_populatePhysicalLines(sb);
   buf->curChar = sb->buffer.start;
 
   buf->cachedLineStart = SourceBuffer_getPhysicalLineStart(sb, 0);
@@ -153,7 +152,7 @@ static void concatNewLines(PPLex *plex) {
 
   SourceBuffer *newSB = xmalloc(sizeof(SourceBuffer));
   SourceBuffer_init(newSB, &bufZ, NULL, &lines);
-  SourceBuffer_setBaseLocation(newSB, baseLocation);
+  SourceBuffer_setBaseLocation(newSB, plex->buf_.sb, baseLocation);
   SourceMgr_addBuffer(plex->sm, newSB);
   pushAndStartNewBuffer(plex, PPLEX_CONCAT_BUFFER, newSB);
 

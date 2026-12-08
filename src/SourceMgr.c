@@ -461,37 +461,7 @@ bool SourceMgr_getLineInfo(SourceMgr *sm, SourceBuffer *sb, SMLoc loc, SourceBuf
         SourceBuffer_isValidLocation(sb, loc) && "loc must be a valid location within the buffer");
   }
 
-  // Get line info for the location
-  if (!SourceBuffer_getLineInfoForLoc(sb, loc, info))
-    return false; // Location not found in buffer
-
-  SMLoc baseLoc = SourceBuffer_getBaseLocation(sb);
-
-  // If logical line info was applied, or if there is no base location, we are done.
-  if (SourceBuffer_getLogicalLineInfo(sb, info) || !baseLoc)
-    return true;
-
-  BufferID bufferId = SourceMgr_findBufferContainingLoc(sm, baseLoc);
-  assert(bufferId != INVALID_BUFFER_ID && "base location must be in a valid buffer");
-  if (bufferId == INVALID_BUFFER_ID)
-    return true; // Defensive programming.
-
-  SourceBuffer *baseBuffer = SourceMgr_getBuffer(sm, bufferId);
-  assert(!SourceBuffer_getBaseLocation(baseBuffer) && "recursive base location not supported");
-
-  SourceBufferLineInfo baseInfo;
-  if (!SourceBuffer_getLineInfoForLoc(baseBuffer, baseLoc, &baseInfo)) {
-    assert(false && "unexpected - location was valid but line info not found");
-    return true;
-  }
-  SourceBuffer_getLogicalLineInfo(baseBuffer, &baseInfo);
-
-  info->logicalFileName = baseInfo.logicalFileName;
-  info->logicalLineNo = baseInfo.logicalLineNo + info->physicalLineNo;
-  info->physicalFileName = baseInfo.physicalFileName;
-  info->physicalLineNo += baseInfo.physicalLineNo;
-
-  return true;
+  return SourceBuffer_getLineInfo(sb, loc, info);
 }
 
 /// Default diagnostic printer implementation.

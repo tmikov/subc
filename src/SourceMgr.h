@@ -168,14 +168,14 @@ static inline SourceBuffer *SourceMgr_getBuffer(SourceMgr *sm, BufferID id) {
 /// \return Buffer ID or INVALID_BUFFER_ID if not found
 BufferID SourceMgr_findBufferContainingLoc(SourceMgr *sm, SMLoc loc);
 
-/// Retrieve line information for a source location.
-/// Populates SourceBufferLineInfo with physical line info, contents, and logical line info,
-/// with support for buffers with a base location.
+/// Retrieve line information for a source location with SourceBuffer_getLineInfo(), finding
+/// the buffer containing it first if \p sb is NULL.
 ///
 /// \param sm The SourceMgr
-/// \param sb The SourceBuffer (if NULL, will be found by location)
+/// \param sb The SourceBuffer containing \p loc (if NULL, will be found by location)
 /// \param loc Source location to query
 /// \param info Output parameter for line information
+/// \return true if successful, false if no buffer contains \p loc
 bool SourceMgr_getLineInfo(SourceMgr *sm, SourceBuffer *sb, SMLoc loc, SourceBufferLineInfo *info);
 
 // Warning Control API

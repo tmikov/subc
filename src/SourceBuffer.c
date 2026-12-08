@@ -10,14 +10,14 @@
 #include <stdint.h>
 #include <string.h>
 
-/// Populate the physicalLines vector by scanning for newlines.
-/// Called lazily when line information is first needed.
+/// Number of lines up to which SourceBuffer_getPhysicalLineNumber() uses a linear search.
+#define LINEAR_SEARCH_MAX_LINES 16
+
+/// Fill the empty physicalLines vector by scanning the buffer for newlines.
 ///
 /// \param sb The SourceBuffer
-void SourceBuffer_populatePhysicalLines(SourceBuffer *sb) {
-  assert(sb != NULL && "sb cannot be NULL");
-  if (sb->physicalLinesPopulated)
-    return;
+static void populatePhysicalLines(SourceBuffer *sb) {
+  assert(sb->physicalLines.size == 0 && "physical lines are already populated");
 
   const char *start = BufferZ_getStart(&sb->buffer);
   const char *end = BufferZ_getEnd(&sb->buffer);
@@ -34,76 +34,89 @@ void SourceBuffer_populatePhysicalLines(SourceBuffer *sb) {
 
   // We have tons of buffers. Don't waste memory on unused capacity.
   SmallVoidVector_shrinkToFit(&sb->physicalLines);
-
-  sb->physicalLinesPopulated = true;
 }
 
-/// Comparison function for LogicalLineDescriptor binary search.
-/// Compares an SMLoc with a descriptor's start loc.
+/// Less-than comparator for Algo_upperBound() over the logical line descriptors.
 ///
-/// \param loc the SMLoc we are comparing
-/// \param descriptorPtr Pointer to LogicalLineDescriptor
-/// \param context Unused context parameter
-/// \return true if physicalLine < descriptor.physicalLine
-static bool
-SourceBuffer_comparePhysicalLine(const void *loc, const void *descriptorPtr, void *context) {
-  (void)context; // Unused
-
-  SMLoc smLoc = loc;
-  const LogicalLineDescriptor *desc = descriptorPtr;
-
-  return smLoc < desc->startLoc;
+/// \param loc The SMLoc being searched for
+/// \param descriptorPtr Pointer to a LogicalLineDescriptor
+/// \param context Unused
+/// \return true if \p loc is before the descriptor's start location
+static bool compareLocToDescriptor(const void *loc, const void *descriptorPtr, void *context) {
+  (void)context;
+  return (SMLoc)loc < ((const LogicalLineDescriptor *)descriptorPtr)->startLoc;
 }
 
-/// Comparison function for finding line containing a location.
-/// Compares a source location with a line start pointer.
+/// Less-than comparator for Algo_upperBound() over the physical line starts.
 ///
-/// \param locPtr Pointer to SMLoc (const char*)
-/// \param lineStartPtr Pointer to a char* in the physicalLines array
-/// \param context Unused context parameter
-/// \return true if loc < lineStart
-static bool
-SourceBuffer_compareLocationToLine(const void *locPtr, const void *lineStartPtr, void *context) {
-  (void)context; // Unused
-
-  SMLoc loc = *(SMLoc *)locPtr;
-  const char *lineStart = *(const char **)lineStartPtr;
-
-  return loc < lineStart;
+/// \param locPtr Pointer to the SMLoc being searched for
+/// \param lineStartPtr Pointer to an element of the physicalLines array
+/// \param context Unused
+/// \return true if the location is before the start of the line
+static bool compareLocToLineStart(const void *locPtr, const void *lineStartPtr, void *context) {
+  (void)context;
+  return *(const SMLoc *)locPtr < *(const SMLoc *)lineStartPtr;
 }
 
-/// Binary search for logical line descriptor covering a physical line.
-/// Uses Algo_upperBound to find the last mapping that applies to this line.
+/// Find the last logical line descriptor whose start location is <= \p loc.
 ///
 /// \param sb The SourceBuffer
-/// \param physicalLine Physical line number to search for
-/// \return Pointer to LogicalLineDescriptor, or NULL if no mapping found
-static const LogicalLineDescriptor *SourceBuffer_findLogicalLineDescriptor(
-    SourceBuffer *sb,
-    SMLoc loc) {
-  assert(sb != NULL && "sb cannot be NULL");
-
-  if (sb->logicalLineDescriptors.size == 0) {
+/// \param loc A valid location in \p sb
+/// \return Pointer to the LogicalLineDescriptor, or NULL if no mapping covers \p loc
+static const LogicalLineDescriptor *findLogicalLineDescriptor(SourceBuffer *sb, SMLoc loc) {
+  if (sb->logicalLineDescriptors.size == 0)
     return NULL;
-  }
 
-  // Find the first descriptor with physicalLine > target
   const void *upperBound = Algo_upperBound(
       sb->logicalLineDescriptors.data,
       sb->logicalLineDescriptors.size,
       sb->logicalLineDescriptors.elementWidth,
       loc,
-      SourceBuffer_comparePhysicalLine,
+      compareLocToDescriptor,
       NULL);
 
   // If upper bound is at the beginning, no mapping applies
-  if (upperBound == sb->logicalLineDescriptors.data) {
+  if (upperBound == sb->logicalLineDescriptors.data)
     return NULL;
-  }
 
   // The descriptor we want is the one before the upper bound
-  const char *prevDescriptor = (const char *)upperBound - sb->logicalLineDescriptors.elementWidth;
-  return (const LogicalLineDescriptor *)prevDescriptor;
+  return (const LogicalLineDescriptor *)((const char *)upperBound -
+                                         sb->logicalLineDescriptors.elementWidth);
+}
+
+/// Linear search for the physical line containing \p loc, starting at line \p from.
+///
+/// \param sb The SourceBuffer
+/// \param loc A valid location in \p sb
+/// \param from A line whose start is <= \p loc
+/// \return the physical line number containing \p loc
+static size_t findLineFrom(SourceBuffer *sb, SMLoc loc, size_t from) {
+  size_t count = sb->physicalLines.size;
+  assert(from < count && (SMLoc)sb->physicalLines.data[from] <= loc && "invalid start line");
+
+  size_t i = from + 1;
+  while (i < count && loc >= (SMLoc)sb->physicalLines.data[i])
+    ++i;
+  return i - 1;
+}
+
+/// Initialize every field except \c buffer to an empty state, without physical lines.
+///
+/// \param sb The SourceBuffer
+/// \param filename The physical file name
+static void initFields(SourceBuffer *sb, UniqString *filename) {
+  sb->filename = filename;
+  sb->baseBuffer = NULL;
+  sb->baseLocation = NULL;
+  SmallVoidVector_initInline(
+      &sb->physicalLines,
+      sb->_physicalLinesInlineStorage,
+      COUNT_OF(sb->_physicalLinesInlineStorage));
+  VarSizeVector_initInline(
+      &sb->logicalLineDescriptors,
+      sizeof(LogicalLineDescriptor),
+      sb->_logicalLineDescriptorInlineStorage,
+      COUNT_OF(sb->_logicalLineDescriptorInlineStorage));
 }
 
 void SourceBuffer_init(
@@ -114,59 +127,36 @@ void SourceBuffer_init(
   assert(sb != NULL && "sb cannot be NULL");
   assert(source != NULL && "source cannot be NULL");
 
-  // Move the BufferZ in
   BufferZ_moveInit(&sb->buffer, source);
+  initFields(sb, filename);
 
-  sb->filename = filename;
-  sb->baseLocation = NULL;
-
-  // Initialize other fields
-  VarSizeVector_init(&sb->logicalLineDescriptors, sizeof(LogicalLineDescriptor));
-
-  SmallVoidVector_initInline(
-      &sb->physicalLines,
-      sb->_physicalLinesInlineStorage,
-      COUNT_OF(sb->_physicalLinesInlineStorage));
-
-  if (linePointers != NULL) {
-    // Take ownership of pre-existing line pointers
-    SmallVoidVector_move(&sb->physicalLines, linePointers);
-    sb->physicalLinesPopulated = true;
-  } else {
-    // Initialize empty vector for lazy population
-    sb->physicalLinesPopulated = false;
+  if (linePointers == NULL) {
+    populatePhysicalLines(sb);
+    return;
   }
+
+  assert(
+      linePointers->size > 0 && linePointers->data[0] == BufferZ_getStart(&sb->buffer) &&
+      "the first line must start at the beginning of the buffer");
+  SmallVoidVector_move(&sb->physicalLines, linePointers);
 }
 
 void SourceBuffer_moveInit(SourceBuffer *dest, SourceBuffer *src) {
   assert(dest != NULL && "dest cannot be NULL");
   assert(src != NULL && "src cannot be NULL");
+  assert(dest != src && "dest and src cannot be the same");
 
-  // Move the BufferZ structure
   BufferZ_moveInit(&dest->buffer, &src->buffer);
-
-  dest->filename = src->filename;
+  initFields(dest, src->filename);
+  dest->baseBuffer = src->baseBuffer;
   dest->baseLocation = src->baseLocation;
-
-  // Move the physical lines vector
-  SmallVoidVector_initInline(
-      &dest->physicalLines,
-      dest->_physicalLinesInlineStorage,
-      COUNT_OF(dest->_physicalLinesInlineStorage));
   SmallVoidVector_move(&dest->physicalLines, &src->physicalLines);
-
-  // Move the logical line descriptors vector
-  VarSizeVector_initInline(
-      &dest->logicalLineDescriptors,
-      sizeof(LogicalLineDescriptor),
-      dest->_logicalLineDescriptorInlineStorage,
-      COUNT_OF(dest->_logicalLineDescriptorInlineStorage));
   VarSizeVector_move(&dest->logicalLineDescriptors, &src->logicalLineDescriptors);
 
-  // Copy the populated state
-  dest->physicalLinesPopulated = src->physicalLinesPopulated;
-
-  src->physicalLinesPopulated = false;
+  // The vectors of src are already empty; clear the rest.
+  src->filename = NULL;
+  src->baseBuffer = NULL;
+  src->baseLocation = NULL;
 }
 
 void SourceBuffer_done(SourceBuffer *sb) {
@@ -175,8 +165,8 @@ void SourceBuffer_done(SourceBuffer *sb) {
   BufferZ_done(&sb->buffer);
   SmallVoidVector_done(&sb->physicalLines);
   VarSizeVector_done(&sb->logicalLineDescriptors);
-
-  sb->physicalLinesPopulated = false;
+  sb->baseBuffer = NULL;
+  sb->baseLocation = NULL;
 }
 
 void SourceBuffer_appendLogicalLineMapping(
@@ -187,17 +177,9 @@ void SourceBuffer_appendLogicalLineMapping(
   assert(sb != NULL && "sb cannot be NULL");
   assert(filename != NULL && "filename cannot be NULL");
   assert(logicalLine > 0 && "logical line must be 1-based");
-
-  // Ensure physical lines are populated to validate physicalLine
-  SourceBuffer_populatePhysicalLines(sb);
-
-  // Validate that the physical line is within bounds
   assert(
       SourceBuffer_isValidLocation(sb, startLoc) &&
       "startLoc must be a valid location within the buffer");
-
-  size_t physicalLine = SourceBuffer_getPhysicalLineNumber(sb, startLoc);
-  assert(physicalLine != SIZE_MAX && "physicalLine must be valid if location is valid");
 
   // Verify that mappings are added in increasing order
 #ifndef NDEBUG
@@ -205,14 +187,14 @@ void SourceBuffer_appendLogicalLineMapping(
     const LogicalLineDescriptor *lastDesc = VarSizeVector_back(&sb->logicalLineDescriptors);
     assert(
         startLoc >= lastDesc->startLoc &&
-        "logical line mappings must be added in increasing physical line order");
+        "logical line mappings must be added in increasing location order");
   }
 #endif
 
   *(LogicalLineDescriptor *)VarSizeVector_pushBack(&sb->logicalLineDescriptors) =
       (LogicalLineDescriptor){
           .startLoc = startLoc,
-          .physicalLineNo = physicalLine,
+          .physicalLineNo = SourceBuffer_getPhysicalLineNumber(sb, startLoc),
           .logicalLineNo = logicalLine,
           .filename = filename};
 }
@@ -223,32 +205,18 @@ size_t SourceBuffer_getPhysicalLineNumber(SourceBuffer *sb, SMLoc loc) {
   if (!SourceBuffer_isValidLocation(sb, loc))
     return SIZE_MAX;
 
-  // Ensure physical lines are populated
-  SourceBuffer_populatePhysicalLines(sb);
+  if (sb->physicalLines.size <= LINEAR_SEARCH_MAX_LINES)
+    return findLineFrom(sb, loc, 0);
 
-  // For buffers with small number of lines, use a linear search.
-  if (sb->physicalLines.size <= 16) {
-    size_t count = sb->physicalLines.size;
-    size_t i = 1;
-    while (i < count && loc >= (SMLoc)sb->physicalLines.data[i])
-      ++i;
-    return i - 1;
-  }
-
-  // Find the first line start > loc using Algo_upperBound
+  // Find the first line start > loc. The line containing loc is the one before it.
   const void *upperBound = Algo_upperBound(
       sb->physicalLines.data,
       sb->physicalLines.size,
-      sizeof(char *),
+      sizeof(void *),
       &loc,
-      SourceBuffer_compareLocationToLine,
+      compareLocToLineStart,
       NULL);
-
-  // Calculate the index from the pointer
-  size_t index = ((const char **)upperBound - (const char **)sb->physicalLines.data);
-
-  // The line containing loc is at index - 1
-  return index - 1;
+  return (size_t)((void *const *)upperBound - sb->physicalLines.data) - 1;
 }
 
 size_t SourceBuffer_getPhysicalLineNumberAfter(
@@ -256,108 +224,76 @@ size_t SourceBuffer_getPhysicalLineNumberAfter(
     SMLoc loc,
     size_t prevIndex,
     SMLoc prevLoc) {
+  assert(sb != NULL && "sb cannot be NULL");
+  assert(SourceBuffer_isValidLocation(sb, loc) && "loc must be a valid location within the buffer");
+
+  // Fall back to a full search if there is no usable previous result.
   if (!prevLoc || loc < prevLoc || loc - prevLoc >= 4096)
     return SourceBuffer_getPhysicalLineNumber(sb, loc);
 
-  assert(SourceBuffer_isValidLocation(sb, loc) && "loc must be a valid location within the buffer");
-
-  // Ensure physical lines are populated
-  SourceBuffer_populatePhysicalLines(sb);
-
-  size_t count = SourceBuffer_getPhysicalLineCount(sb);
-  size_t i = prevIndex;
-  while (i < count && loc >= (SMLoc)sb->physicalLines.data[i])
-    ++i;
-  return i - 1;
+  assert(
+      SourceBuffer_isValidLocation(sb, prevLoc) &&
+      "prevLoc must be a valid location within the buffer");
+  return findLineFrom(sb, loc, prevIndex);
 }
 
-bool SourceBuffer_getLineInfoForLoc(SourceBuffer *sb, SMLoc loc, SourceBufferLineInfo *info) {
+bool SourceBuffer_getLineInfo(SourceBuffer *sb, SMLoc loc, SourceBufferLineInfo *info) {
   assert(sb != NULL && "sb cannot be NULL");
   assert(info != NULL && "info cannot be NULL");
 
   // Mark the info as invalid initially.
   memset(info, 0, sizeof(SourceBufferLineInfo));
 
-  if (!SourceBuffer_isValidLocation(sb, loc))
+  size_t lineNo = SourceBuffer_getPhysicalLineNumber(sb, loc);
+  if (lineNo == SIZE_MAX)
     return false;
-
-  // Ensure physical lines are populated
-  SourceBuffer_populatePhysicalLines(sb);
-
-  // Find the first line start > loc using Algo_upperBound
-  const void *upperBound = Algo_upperBound(
-      sb->physicalLines.data,
-      sb->physicalLines.size,
-      sizeof(char *),
-      &loc,
-      SourceBuffer_compareLocationToLine,
-      NULL);
-
-  // Calculate the index from the pointer
-  size_t index = ((const char **)upperBound - (const char **)sb->physicalLines.data);
 
   info->loc = loc;
-  // The line containing loc is at index - 1
-  info->physicalLineNo = index - 1;
-  info->lineContents = SourceBuffer_getPhysicalLineContents(sb, info->physicalLineNo);
-  info->physicalFileName = sb->filename;
+  info->lineContents = SourceBuffer_getPhysicalLineContents(sb, lineNo);
+  const LogicalLineDescriptor *desc = findLogicalLineDescriptor(sb, loc);
+
+  if (!sb->baseBuffer) {
+    info->physicalLineNo = lineNo;
+    info->physicalFileName = sb->filename;
+    info->logicalFileName = sb->filename;
+    info->logicalLineNo = lineNo + 1;
+  } else {
+    // The lines of this buffer continue from the line containing the base location.
+    SourceBufferLineInfo baseInfo;
+    bool found = SourceBuffer_getLineInfo(sb->baseBuffer, sb->baseLocation, &baseInfo);
+    assert(found && "the base location must be valid in the base buffer");
+    (void)found;
+
+    info->physicalLineNo = baseInfo.physicalLineNo + lineNo;
+    info->physicalFileName = baseInfo.physicalFileName;
+    info->logicalFileName = baseInfo.logicalFileName;
+    info->logicalLineNo = baseInfo.logicalLineNo + lineNo;
+  }
+
+  // A #line mapping in this buffer overrides the default logical line.
+  if (desc != NULL) {
+    info->logicalFileName = desc->filename;
+    info->logicalLineNo = desc->logicalLineNo + (lineNo - desc->physicalLineNo);
+  }
 
   return true;
-}
-
-bool SourceBuffer_getLogicalLineInfo(SourceBuffer *sb, SourceBufferLineInfo *info) {
-  assert(sb && info && "sb and info cannot be NULL");
-  assert(info->loc && "info is not initialized");
-
-  // Ensure physical lines are populated to validate physicalLine
-  SourceBuffer_populatePhysicalLines(sb);
-
-  assert(
-      SourceBuffer_isValidLocation(sb, info->loc) &&
-      "info->loc must be a valid location within the buffer");
-
-  // Look for a logical line mapping
-  const LogicalLineDescriptor *desc = SourceBuffer_findLogicalLineDescriptor(sb, info->loc);
-
-  if (desc != NULL) {
-    // Apply the mapping
-    info->logicalFileName = desc->filename;
-    size_t offset = info->physicalLineNo - desc->physicalLineNo;
-    info->logicalLineNo = desc->logicalLineNo + offset;
-    return true;
-  } else {
-    // Default to physical line + 1 and buffer filename
-    info->logicalFileName = sb->filename;
-    info->logicalLineNo = info->physicalLineNo + 1;
-    return false;
-  }
 }
 
 StringRef SourceBuffer_getPhysicalLineContents(SourceBuffer *sb, size_t physicalLine) {
   assert(sb != NULL && "sb cannot be NULL");
 
-  // Ensure physical lines are populated
-  SourceBuffer_populatePhysicalLines(sb);
-
   if (physicalLine >= sb->physicalLines.size)
     return StringRef_empty();
 
-  const char *lineStart = *(const char **)SmallVoidVector_at(&sb->physicalLines, physicalLine);
-  const char *lineEnd;
+  const char *lineStart = sb->physicalLines.data[physicalLine];
+  // The line ends at the start of the next line, or at the end of the buffer.
+  const char *lineEnd = physicalLine + 1 < sb->physicalLines.size
+      ? sb->physicalLines.data[physicalLine + 1]
+      : BufferZ_getEnd(&sb->buffer);
 
-  if (physicalLine + 1 < sb->physicalLines.size) {
-    // Not the last line - end is the character before the next line start
-    const char *nextLineStart =
-        *(const char **)SmallVoidVector_at(&sb->physicalLines, physicalLine + 1);
-    lineEnd = nextLineStart;
-  } else {
-    // Last line - end is the buffer end
-    lineEnd = BufferZ_getEnd(&sb->buffer);
-  }
   // Skip back over the newline character
-  while (lineEnd > lineStart && (lineEnd[-1] == '\n' || lineEnd[-1] == '\r')) {
-    lineEnd--;
-  }
+  while (lineEnd > lineStart && (lineEnd[-1] == '\n' || lineEnd[-1] == '\r'))
+    --lineEnd;
 
   return StringRef_fromData(lineStart, lineEnd - lineStart);
 }

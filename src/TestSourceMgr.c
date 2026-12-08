@@ -34,8 +34,7 @@ static void testDiagnosticHandler(const DiagnosticInfo *info, void *context) {
     if (bufferId != INVALID_BUFFER_ID) {
       SourceBuffer *buffer = SourceMgr_getBuffer(capture->sm, bufferId);
       SourceBufferLineInfo lineInfo;
-      if (SourceBuffer_getLineInfoForLoc(buffer, info->primaryLoc, &lineInfo)) {
-        SourceBuffer_getLogicalLineInfo(buffer, &lineInfo);
+      if (SourceBuffer_getLineInfo(buffer, info->primaryLoc, &lineInfo)) {
         diag->line = lineInfo.logicalLineNo;
         // Calculate column from line start
         const char *lineStart = lineInfo.lineContents.data;
