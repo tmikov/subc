@@ -6,6 +6,9 @@
 #include <assert.h>
 #include <stdbool.h>
 #include <stddef.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 /// Get the payload data from a const node.
@@ -307,15 +310,19 @@ void RBTree_init(RBTree *tree, size_t payloadSize, RBTreeCmp cmp, void *cmpConte
   tree->cmp = cmp;
   tree->cmpContext = cmpContext;
 
-  // Initialize the pool with the total node size
+  // Initialize the pool with the total node size. Checked at run time, like an allocation size.
+  if (payloadSize > SIZE_MAX - sizeof(RBTreeNode)) {
+    fprintf(stderr, "RBTree_init: payload size %zu is too large\n", payloadSize);
+    abort();
+  }
   size_t nodeSize = sizeof(RBTreeNode) + payloadSize;
   // Use a reasonable chunk size (e.g., 64 nodes per chunk)
   FixedSizePool_init(&tree->nodePool, nodeSize, 64);
 }
 
 void RBTree_done(RBTree *tree) {
+  assert(tree && "tree must not be NULL");
   RBTree_clear(tree);
-  FixedSizePool_done(&tree->nodePool);
 }
 
 RBTreeNode *RBTree_insert(RBTree *tree, const void *payload, bool *inserted) {
@@ -364,21 +371,18 @@ RBTreeNode *RBTree_find(const RBTree *tree, const void *payload) {
   return findNode(tree->root, payload, tree->cmp, tree->cmpContext);
 }
 
-RBTreeNode *RBTree_findWithCmp(
-    const RBTree *tree,
-    const void *key,
-    int (*cmp)(const void *key, const void *payload, void *context),
-    void *context) {
+RBTreeNode *RBTree_findWithCmp(const RBTree *tree, const void *key, RBTreeCmp cmp, void *context) {
   assert(tree && "tree must not be NULL");
-  assert(key && "payload must not be NULL");
+  assert(key && "key must not be NULL");
+  assert(cmp && "cmp must not be NULL");
 
   return findNode(tree->root, key, cmp, context);
 }
 
 void RBTree_removeNode(RBTree *tree, RBTreeNode *node) {
   assert(tree && "tree must not be NULL");
-  if (node)
-    deleteNode(tree, node);
+  assert(node && "node must not be NULL");
+  deleteNode(tree, node);
 }
 
 size_t RBTree_size(const RBTree *tree) {
@@ -391,26 +395,11 @@ bool RBTree_isEmpty(const RBTree *tree) {
   return tree->size == 0;
 }
 
-#if 0
-/// Recursively destroy all nodes in a subtree.
-static void destroySubtree(RBTree *tree, RBTreeNode *node) {
-  if (!node)
-    return;
-
-  destroySubtree(tree, node->left);
-  destroySubtree(tree, node->right);
-  FixedSizePool_free(&tree->nodePool, node);
-}
-#endif
-
 void RBTree_clear(RBTree *tree) {
   assert(tree && "tree must not be NULL");
-#if 0
-  destroySubtree(tree, tree->root);
-#else
-  // Just reset the pool.
+  // Every node comes from the pool, so freeing the pool frees them all. FixedSizePool_done()
+  // leaves the pool initialized and reusable, so the tree can be inserted into again.
   FixedSizePool_done(&tree->nodePool);
-#endif
   tree->root = NULL;
   tree->size = 0;
 }
@@ -426,8 +415,7 @@ RBTreeNode *RBTree_last(const RBTree *tree) {
 }
 
 RBTreeNode *RBTree_next(RBTreeNode *node) {
-  if (!node)
-    return NULL;
+  assert(node && "node must not be NULL");
 
   if (node->right) {
     return findMin(node->right);
@@ -442,8 +430,7 @@ RBTreeNode *RBTree_next(RBTreeNode *node) {
 }
 
 RBTreeNode *RBTree_prev(RBTreeNode *node) {
-  if (!node)
-    return NULL;
+  assert(node && "node must not be NULL");
 
   if (node->left) {
     return findMax(node->left);
@@ -465,10 +452,10 @@ RBTreeNode *RBTree_lowerBound(const RBTree *tree, const void *payload) {
   RBTreeNode *result = NULL;
 
   while (node) {
-    const void *nodePayload = nodeDataConst(node);
-    int cmpResult = tree->cmp(nodePayload, payload, tree->cmpContext);
+    int cmpResult = tree->cmp(payload, nodeDataConst(node), tree->cmpContext);
 
-    if (cmpResult >= 0) {
+    // payload <= node: node is a candidate, look for an earlier one.
+    if (cmpResult <= 0) {
       result = node;
       node = node->left;
     } else {

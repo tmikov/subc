@@ -25,6 +25,30 @@ static int stringCmp(const void *a, const void *b, void *context) {
   return strcmp(*(const char **)a, *(const char **)b);
 }
 
+/// Context of argOrderCmp().
+struct ArgOrderContext {
+  /// The pointer expected as the first comparator argument, or NULL to accept any.
+  const void *expectedFirst;
+  /// Set when the comparator received an unexpected first argument.
+  bool violated;
+};
+
+/// Compare two integers, recording in the ArgOrderContext whether the first argument is the
+/// expected one (the value being searched for).
+static int argOrderCmp(const void *a, const void *b, void *context) {
+  struct ArgOrderContext *ctx = context;
+  if (ctx->expectedFirst && a != ctx->expectedFirst)
+    ctx->violated = true;
+  return intCmp(a, b, NULL);
+}
+
+/// Compare an int key with a payload of two ints, of which only the first is the key. The context
+/// points to a call counter.
+static int pairKeyCmp(const void *key, const void *payload, void *context) {
+  ++*(int *)context;
+  return intCmp(key, payload, NULL);
+}
+
 /// Test basic insertion and search.
 static void testBasicOperations(void) {
   RBTree tree;
@@ -184,6 +208,81 @@ static void testBounds(void) {
   RBTree_done(&tree);
 }
 
+/// Test that every search passes the searched value as the first comparator argument.
+static void testCmpArgOrder(void) {
+  struct ArgOrderContext ctx = {NULL, false};
+  RBTree tree;
+  RBTree_init(&tree, sizeof(int), argOrderCmp, &ctx);
+
+  for (int i = 0; i < 20; i += 2)
+    RBTree_insert(&tree, &i, NULL);
+
+  int search = 7;
+  ctx.expectedFirst = &search;
+  RBTree_find(&tree, &search);
+  TEST_ASSERT(!ctx.violated, "find should pass the searched value first");
+  RBTreeNode *node = RBTree_lowerBound(&tree, &search);
+  TEST_ASSERT(!ctx.violated, "lowerBound should pass the searched value first");
+  TEST_ASSERT(node && *(int *)RBTree_nodeData(node) == 8, "Lower bound of 7 should find 8");
+  node = RBTree_upperBound(&tree, &search);
+  TEST_ASSERT(!ctx.violated, "upperBound should pass the searched value first");
+  TEST_ASSERT(node && *(int *)RBTree_nodeData(node) == 8, "Upper bound of 7 should find 8");
+  RBTree_insert(&tree, &search, NULL);
+  TEST_ASSERT(!ctx.violated, "insert should pass the inserted value first");
+
+  ctx.expectedFirst = NULL;
+  RBTree_done(&tree);
+}
+
+/// Test findWithCmp with a key of a different type and a context.
+static void testFindWithCmp(void) {
+  RBTree tree;
+  RBTree_init(&tree, sizeof(int[2]), intCmp, NULL);
+
+  for (int i = 0; i < 10; ++i) {
+    int pair[2] = {i, i * 100};
+    RBTree_insert(&tree, pair, NULL);
+  }
+
+  int calls = 0;
+  int key = 6;
+  RBTreeNode *node = RBTree_findWithCmp(&tree, &key, pairKeyCmp, &calls);
+  TEST_ASSERT(node != NULL, "findWithCmp should find an existing key");
+  TEST_ASSERT(((int *)RBTree_nodeData(node))[1] == 600, "findWithCmp should find the right node");
+  TEST_ASSERT(calls > 0, "findWithCmp should pass the context to the comparator");
+
+  key = 42;
+  TEST_ASSERT(
+      RBTree_findWithCmp(&tree, &key, pairKeyCmp, &calls) == NULL,
+      "findWithCmp should not find a missing key");
+
+  RBTree_done(&tree);
+}
+
+/// Test that done can be called twice and that NULL arguments are rejected.
+static void testContracts(void) {
+  RBTree tree;
+  RBTree_init(&tree, sizeof(int), intCmp, NULL);
+  int value = 1;
+  RBTree_insert(&tree, &value, NULL);
+  RBTree_done(&tree);
+  TEST_ASSERT(RBTree_isEmpty(&tree), "Tree should be empty after done");
+  RBTree_done(&tree);
+
+#ifndef NDEBUG
+  RBTree_init(&tree, sizeof(int), intCmp, NULL);
+  TEST_ASSERT_ABORTS(RBTree_done(NULL), "done(NULL) should assert");
+  TEST_ASSERT_ABORTS(RBTree_removeNode(&tree, NULL), "removeNode(NULL node) should assert");
+  TEST_ASSERT_ABORTS(RBTree_next(NULL), "next(NULL) should assert");
+  TEST_ASSERT_ABORTS(RBTree_prev(NULL), "prev(NULL) should assert");
+  RBTree_done(&tree);
+#endif
+
+  // Not an assert: works under NDEBUG too.
+  TEST_ASSERT_ABORTS(
+      RBTree_init(&tree, SIZE_MAX, intCmp, NULL), "a payload too large for a node should abort");
+}
+
 /// Test with string payloads.
 static void testStringPayloads(void) {
   RBTree tree;
@@ -309,6 +408,9 @@ int test_rbtree_main(void) {
   testDeletion();
   testIterators();
   testBounds();
+  testCmpArgOrder();
+  testFindWithCmp();
+  testContracts();
   testStringPayloads();
   testClear();
   testEmbedding();
