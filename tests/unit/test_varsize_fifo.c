@@ -6,6 +6,7 @@
 #include "test_common.h"
 #include "xmalloc.h"
 
+#include <stdint.h>
 #include <string.h>
 
 typedef struct TestElement {
@@ -19,13 +20,20 @@ static void test_init_done(void) {
 
   TEST_ASSERT(VarSizeFifo_size(&fifo) == 0, "initial size should be 0");
   TEST_ASSERT(fifo.capacity == 4, "capacity should be 4");
-  TEST_ASSERT(fifo.mask == 3, "mask should be 3");
-  TEST_ASSERT(VarSizeFifo_front(&fifo) == NULL, "front of empty fifo should be NULL");
-  TEST_ASSERT(VarSizeFifo_back(&fifo) == NULL, "back of empty fifo should be NULL");
+  TEST_ASSERT(VarSizeFifo_peekFront(&fifo, 0) == NULL, "front of empty fifo should be NULL");
+  TEST_ASSERT(VarSizeFifo_peekBack(&fifo, 0) == NULL, "back of empty fifo should be NULL");
 
   VarSizeFifo_done(&fifo);
   TEST_ASSERT(fifo.data == NULL, "data should be NULL after done");
   TEST_ASSERT(fifo.capacity == 0, "capacity should be 0 after done");
+  // A second done is harmless.
+  VarSizeFifo_done(&fifo);
+
+  // The default init allocates a default capacity.
+  VarSizeFifo_init(&fifo, sizeof(int));
+  TEST_ASSERT(fifo.capacity == 8, "default capacity should be 8");
+  TEST_ASSERT(fifo.elementWidth == sizeof(int), "element width should match");
+  VarSizeFifo_done(&fifo);
 }
 
 static void test_power_of_2_rounding(void) {
@@ -41,6 +49,14 @@ static void test_power_of_2_rounding(void) {
 
   VarSizeFifo_initCapacity(&fifo, sizeof(TestElement), 0);
   TEST_ASSERT(fifo.capacity == 0, "capacity 0 should stay 0 for lazy allocation");
+  VarSizeFifo_done(&fifo);
+
+  VarSizeFifo_initCapacity(&fifo, 1, 1);
+  TEST_ASSERT(fifo.capacity == 1, "capacity 1 should stay 1");
+  VarSizeFifo_done(&fifo);
+
+  VarSizeFifo_initCapacity(&fifo, 1, 1025);
+  TEST_ASSERT(fifo.capacity == 2048, "capacity 1025 should round up to 2048");
   VarSizeFifo_done(&fifo);
 }
 
@@ -83,16 +99,16 @@ static void test_front_back(void) {
     elem->value = i * 10;
   }
 
-  TestElement *front = (TestElement *)VarSizeFifo_front(&fifo);
+  TestElement *front = (TestElement *)VarSizeFifo_peekFront(&fifo, 0);
   TEST_ASSERT(front != NULL, "front should not be NULL");
   TEST_ASSERT(front->value == 0, "front value should be 0");
 
-  TestElement *back = (TestElement *)VarSizeFifo_back(&fifo);
+  TestElement *back = (TestElement *)VarSizeFifo_peekBack(&fifo, 0);
   TEST_ASSERT(back != NULL, "back should not be NULL");
   TEST_ASSERT(back->value == 40, "back value should be 40");
 
   VarSizeFifo_pop(&fifo);
-  front = (TestElement *)VarSizeFifo_front(&fifo);
+  front = (TestElement *)VarSizeFifo_peekFront(&fifo, 0);
   TEST_ASSERT(front->value == 10, "front value after pop should be 10");
 
   VarSizeFifo_done(&fifo);
@@ -141,13 +157,13 @@ static void test_clear(void) {
 
   VarSizeFifo_clear(&fifo);
   TEST_ASSERT(VarSizeFifo_size(&fifo) == 0, "size should be 0 after clear");
-  TEST_ASSERT(VarSizeFifo_front(&fifo) == NULL, "front should be NULL after clear");
+  TEST_ASSERT(VarSizeFifo_peekFront(&fifo, 0) == NULL, "front should be NULL after clear");
 
   TestElement *elem = (TestElement *)VarSizeFifo_push(&fifo);
   elem->value = 99;
   TEST_ASSERT(VarSizeFifo_size(&fifo) == 1, "size should be 1 after push following clear");
 
-  elem = (TestElement *)VarSizeFifo_front(&fifo);
+  elem = (TestElement *)VarSizeFifo_peekFront(&fifo, 0);
   TEST_ASSERT(elem->value == 99, "front value should be 99");
 
   VarSizeFifo_done(&fifo);
@@ -179,11 +195,11 @@ static void test_wrap_around(void) {
   TEST_ASSERT(fifo.capacity == 8, "capacity should still be 8");
 
   // Front should be at position 5 with value 5
-  TestElement *front = (TestElement *)VarSizeFifo_front(&fifo);
+  TestElement *front = (TestElement *)VarSizeFifo_peekFront(&fifo, 0);
   TEST_ASSERT(front->value == 5, "front value should be 5");
 
   // Back should wrap around to position 2 with value 11
-  TestElement *back = (TestElement *)VarSizeFifo_back(&fifo);
+  TestElement *back = (TestElement *)VarSizeFifo_peekBack(&fifo, 0);
   TEST_ASSERT(back->value == 11, "back value should be 11");
 
   // Test peek with wrap-around
@@ -229,7 +245,7 @@ static void test_grow_with_wrap(void) {
     elem->value = i;
   }
 
-  // Now: positions [4][5][2][3], head=2, count=4
+  // Now: positions [4][5][2][3], head=2, size=4
   // Push one more to trigger growth
   TestElement *elem = (TestElement *)VarSizeFifo_push(&fifo);
   elem->value = 6;
@@ -268,7 +284,7 @@ static void test_shrink_to_fit(void) {
   TEST_ASSERT(fifo.capacity == 8, "capacity should be 8 after shrinking with 5 elements");
   TEST_ASSERT(VarSizeFifo_size(&fifo) == 5, "size should remain 5 after shrinkToFit");
 
-  TestElement *front = (TestElement *)VarSizeFifo_front(&fifo);
+  TestElement *front = (TestElement *)VarSizeFifo_peekFront(&fifo, 0);
   TEST_ASSERT(front->value == 15, "front value should be 15 after shrinkToFit");
 
   VarSizeFifo_clear(&fifo);
@@ -294,7 +310,7 @@ static void test_lazy_allocation(void) {
   TEST_ASSERT(fifo.data != NULL, "data should be allocated after first push");
   TEST_ASSERT(VarSizeFifo_size(&fifo) == 1, "size should be 1");
 
-  TestElement *front = (TestElement *)VarSizeFifo_front(&fifo);
+  TestElement *front = (TestElement *)VarSizeFifo_peekFront(&fifo, 0);
   TEST_ASSERT(front->value == 42, "value should be 42");
 
   VarSizeFifo_done(&fifo);
@@ -341,6 +357,66 @@ static void test_wrap_around_shrink(void) {
   VarSizeFifo_done(&fifo);
 }
 
+/// Test shrinkToFit when the elements wrap around the end of the buffer and the buffer actually
+/// shrinks, so they must be relocated in order.
+static void test_wrap_around_shrink_relocate(void) {
+  VarSizeFifo fifo;
+  VarSizeFifo_initCapacity(&fifo, sizeof(TestElement), 16);
+
+  // Advance head to 13 (pop() resets head when the fifo becomes empty, so keep one element),
+  // then push 3 elements at positions 14, 15 and 0.
+  for (int i = 0; i < 14; ++i)
+    ((TestElement *)VarSizeFifo_push(&fifo))->value = -1;
+  for (int i = 0; i < 13; ++i)
+    VarSizeFifo_pop(&fifo);
+  for (int i = 0; i < 3; ++i)
+    ((TestElement *)VarSizeFifo_push(&fifo))->value = 100 + i;
+  // Elements: -1 at 13, 100 at 14, 101 at 15, 102 at 0.
+  TEST_ASSERT(fifo.head == 13, "head should be 13");
+  TEST_ASSERT(VarSizeFifo_size(&fifo) == 4, "size should be 4");
+
+  VarSizeFifo_shrinkToFit(&fifo);
+  TEST_ASSERT(fifo.capacity == 4, "capacity should shrink to 4");
+  TEST_ASSERT(fifo.head == 0, "head should be 0 after relocation");
+
+  int expected[] = {-1, 100, 101, 102};
+  for (int i = 0; i < 4; ++i) {
+    TestElement *elem = (TestElement *)VarSizeFifo_peekFront(&fifo, i);
+    TEST_ASSERT(elem->value == expected[i], "order should be preserved by shrinkToFit");
+  }
+  TEST_ASSERT(((TestElement *)VarSizeFifo_peekBack(&fifo, 0))->value == 102, "back is 102");
+
+  // The fifo is full; growing it again must also preserve the order.
+  ((TestElement *)VarSizeFifo_push(&fifo))->value = 103;
+  TEST_ASSERT(fifo.capacity == 8, "capacity should grow to 8");
+  for (int i = 0; i < 4; ++i)
+    TEST_ASSERT(((TestElement *)VarSizeFifo_pop(&fifo))->value == expected[i], "pop order");
+  TEST_ASSERT(((TestElement *)VarSizeFifo_pop(&fifo))->value == 103, "last pop should be 103");
+
+  // Shrinking an empty fifo frees the buffer.
+  VarSizeFifo_shrinkToFit(&fifo);
+  TEST_ASSERT(fifo.data == NULL && fifo.capacity == 0, "empty shrink should free the buffer");
+
+  VarSizeFifo_done(&fifo);
+}
+
+/// Test that unrepresentable capacities abort (also with NDEBUG) instead of looping forever or
+/// allocating a wrapped-around size. Nothing is allocated before the checks.
+static void test_capacity_overflow(void) {
+  TEST_ASSERT_ABORTS(
+      {
+        VarSizeFifo fifo;
+        VarSizeFifo_initCapacity(&fifo, 1, SIZE_MAX);
+      },
+      "a capacity above the largest power of 2 should abort");
+  TEST_ASSERT_ABORTS(
+      {
+        VarSizeFifo fifo;
+        VarSizeFifo_initCapacity(&fifo, sizeof(int), SIZE_MAX / 2 + 1);
+      },
+      "a capacity whose size in bytes overflows should abort");
+}
+
 int test_varsize_fifo_main(void) {
   test_init_done();
   test_power_of_2_rounding();
@@ -353,7 +429,9 @@ int test_varsize_fifo_main(void) {
   test_grow_with_wrap();
   test_shrink_to_fit();
   test_wrap_around_shrink();
+  test_wrap_around_shrink_relocate();
 
   TEST_PASS();
+  test_capacity_overflow();
   return 0;
 }

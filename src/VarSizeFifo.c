@@ -6,30 +6,69 @@
 #include "xmalloc.h"
 
 #include <assert.h>
+#include <stdint.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
-/// Round up to next power of 2.
+/// Round a capacity up to the next power of 2. Aborts (also with NDEBUG) if \p n is larger than
+/// the largest power of 2 representable in size_t.
+/// \param n the capacity to round up (must be > 0)
+/// \return the smallest power of 2 >= \p n
 static size_t roundUpPowerOf2(size_t n) {
-  if (n == 0)
-    return 1;
-
-  // If already power of 2, return as is
-  if ((n & (n - 1)) == 0)
-    return n;
-
-  // Round up
-  n--;
-  n |= n >> 1;
-  n |= n >> 2;
-  n |= n >> 4;
-  n |= n >> 8;
-  n |= n >> 16;
-  if (sizeof(size_t) > 4) {
-    n |= n >> 32;
+  assert(n > 0 && "n must be positive");
+  if (n > SIZE_MAX / 2 + 1) {
+    fprintf(stderr, "VarSizeFifo: capacity of %zu elements is too large\n", n);
+    abort();
   }
-  n++;
-  return n;
+  size_t p = 1;
+  while (p < n)
+    p <<= 1;
+  return p;
+}
+
+/// Get a pointer to the element at \p offset from the front.
+/// \param fifo the fifo (must not be NULL)
+/// \param offset offset from the front (must be < capacity)
+/// \return pointer to the element's storage
+static void *slot(const VarSizeFifo *fifo, size_t offset) {
+  size_t index = (fifo->head + offset) & (fifo->capacity - 1);
+  return (char *)fifo->data + index * fifo->elementWidth;
+}
+
+/// Move the elements into a new buffer of \p newCapacity elements, front first, and free the old
+/// buffer.
+/// \param fifo the fifo (must not be NULL)
+/// \param newCapacity capacity of the new buffer (a power of 2, must be >= size)
+static void relocate(VarSizeFifo *fifo, size_t newCapacity) {
+  assert(newCapacity >= fifo->size && "new capacity is too small");
+  assert((newCapacity & (newCapacity - 1)) == 0 && "capacity must be a power of 2");
+
+  void *newData = xmallocArray(newCapacity, fifo->elementWidth);
+
+  if (fifo->size > 0) {
+    // The elements occupy [head, head + size), which may wrap around the end of the buffer.
+    size_t firstCount = fifo->capacity - fifo->head;
+    if (firstCount > fifo->size)
+      firstCount = fifo->size;
+    size_t wrapCount = fifo->size - firstCount;
+
+    memcpy(
+        newData,
+        (char *)fifo->data + fifo->head * fifo->elementWidth,
+        firstCount * fifo->elementWidth);
+    if (wrapCount > 0) {
+      memcpy(
+          (char *)newData + firstCount * fifo->elementWidth,
+          fifo->data,
+          wrapCount * fifo->elementWidth);
+    }
+  }
+
+  free(fifo->data);
+  fifo->data = newData;
+  fifo->capacity = newCapacity;
+  fifo->head = 0;
 }
 
 void VarSizeFifo_initCapacity(VarSizeFifo *fifo, size_t elementWidth, size_t initialCapacity) {
@@ -38,17 +77,11 @@ void VarSizeFifo_initCapacity(VarSizeFifo *fifo, size_t elementWidth, size_t ini
 
   size_t capacity = initialCapacity == 0 ? 0 : roundUpPowerOf2(initialCapacity);
 
+  fifo->data = capacity ? xmallocArray(capacity, elementWidth) : NULL;
   fifo->elementWidth = elementWidth;
   fifo->capacity = capacity;
-  fifo->mask = capacity ? capacity - 1 : 0;
   fifo->head = 0;
-  fifo->count = 0;
-
-  if (capacity > 0) {
-    fifo->data = xmalloc(capacity * elementWidth);
-  } else {
-    fifo->data = NULL;
-  }
+  fifo->size = 0;
 }
 
 void VarSizeFifo_done(VarSizeFifo *fifo) {
@@ -57,174 +90,66 @@ void VarSizeFifo_done(VarSizeFifo *fifo) {
   free(fifo->data);
   fifo->data = NULL;
   fifo->capacity = 0;
-  fifo->mask = 0;
   fifo->head = 0;
-  fifo->count = 0;
+  fifo->size = 0;
 }
 
 void *VarSizeFifo_push(VarSizeFifo *fifo) {
   assert(fifo && "fifo must not be NULL");
 
-  if (fifo->count >= fifo->capacity) {
-    // Need to grow - double the capacity
-    size_t oldCapacity = fifo->capacity;
-    size_t newCapacity = oldCapacity == 0 ? 8 : oldCapacity * 2;
-    void *newData = xmalloc(newCapacity * fifo->elementWidth);
+  if (fifo->size == fifo->capacity)
+    relocate(fifo, fifo->capacity == 0 ? 8 : roundUpPowerOf2(fifo->capacity + 1));
 
-    if (fifo->count > 0) {
-      // Copy data in correct order to new buffer
-      size_t tail = (fifo->head + fifo->count) & fifo->mask;
-
-      if (tail > fifo->head || tail == 0) {
-        // Data is contiguous: [head...tail)
-        memcpy(
-            newData,
-            (char *)fifo->data + fifo->head * fifo->elementWidth,
-            fifo->count * fifo->elementWidth);
-      } else {
-        // Data wraps: [head...end][0...tail)
-        size_t endCount = oldCapacity - fifo->head;
-        size_t wrapCount = tail;
-
-        // Copy [head...end)
-        memcpy(
-            newData,
-            (char *)fifo->data + fifo->head * fifo->elementWidth,
-            endCount * fifo->elementWidth);
-
-        // Copy [0...tail)
-        memcpy(
-            (char *)newData + endCount * fifo->elementWidth,
-            fifo->data,
-            wrapCount * fifo->elementWidth);
-      }
-    }
-
-    free(fifo->data);
-    fifo->data = newData;
-    fifo->capacity = newCapacity;
-    fifo->mask = newCapacity - 1;
-    fifo->head = 0; // Data now starts at beginning of new buffer
-  }
-
-  size_t pushIndex = (fifo->head + fifo->count) & fifo->mask;
-  void *result = (char *)fifo->data + pushIndex * fifo->elementWidth;
-  fifo->count++;
-  return result;
+  return slot(fifo, fifo->size++);
 }
 
 void *VarSizeFifo_pop(VarSizeFifo *fifo) {
   assert(fifo && "fifo must not be NULL");
 
-  if (fifo->count == 0)
+  if (fifo->size == 0)
     return NULL;
 
-  void *result = (char *)fifo->data + fifo->head * fifo->elementWidth;
-  fifo->head = (fifo->head + 1) & fifo->mask;
-  fifo->count--;
-
-  if (fifo->count == 0) {
-    fifo->head = 0; // Reset for consistency
-  }
+  void *result = slot(fifo, 0);
+  fifo->head = (fifo->head + 1) & (fifo->capacity - 1);
+  if (--fifo->size == 0)
+    fifo->head = 0; // Start over at the beginning of the buffer.
 
   return result;
-}
-
-void *VarSizeFifo_front(const VarSizeFifo *fifo) {
-  assert(fifo && "fifo must not be NULL");
-
-  if (fifo->count == 0)
-    return NULL;
-
-  return (char *)fifo->data + fifo->head * fifo->elementWidth;
-}
-
-void *VarSizeFifo_back(const VarSizeFifo *fifo) {
-  assert(fifo && "fifo must not be NULL");
-
-  if (fifo->count == 0)
-    return NULL;
-
-  size_t backIndex = (fifo->head + fifo->count - 1) & fifo->mask;
-  return (char *)fifo->data + backIndex * fifo->elementWidth;
 }
 
 void *VarSizeFifo_peekFront(const VarSizeFifo *fifo, size_t offset) {
   assert(fifo && "fifo must not be NULL");
 
-  if (offset >= fifo->count)
+  if (offset >= fifo->size)
     return NULL;
-
-  size_t index = (fifo->head + offset) & fifo->mask;
-  return (char *)fifo->data + index * fifo->elementWidth;
+  return slot(fifo, offset);
 }
 
 void *VarSizeFifo_peekBack(const VarSizeFifo *fifo, size_t offset) {
   assert(fifo && "fifo must not be NULL");
 
-  if (offset >= fifo->count)
+  if (offset >= fifo->size)
     return NULL;
-
-  size_t index = (fifo->head + fifo->count - 1 - offset) & fifo->mask;
-  return (char *)fifo->data + index * fifo->elementWidth;
+  return slot(fifo, fifo->size - 1 - offset);
 }
 
 void VarSizeFifo_clear(VarSizeFifo *fifo) {
   assert(fifo && "fifo must not be NULL");
 
   fifo->head = 0;
-  fifo->count = 0;
+  fifo->size = 0;
 }
 
 void VarSizeFifo_shrinkToFit(VarSizeFifo *fifo) {
   assert(fifo && "fifo must not be NULL");
 
-  if (fifo->count == 0) {
+  if (fifo->size == 0) {
     // Free all memory
-    free(fifo->data);
-    fifo->data = NULL;
-    fifo->capacity = 0;
-    fifo->mask = 0;
-    fifo->head = 0;
+    VarSizeFifo_done(fifo);
     return;
   }
 
-  size_t newCapacity = roundUpPowerOf2(fifo->count);
-
-  if (newCapacity < fifo->capacity) {
-    void *newData = xmalloc(newCapacity * fifo->elementWidth);
-
-    // Calculate tail position
-    size_t tail = (fifo->head + fifo->count) & fifo->mask;
-
-    if (tail > fifo->head || tail == 0) {
-      // Data is contiguous: [head...tail)
-      memcpy(
-          newData,
-          (char *)fifo->data + fifo->head * fifo->elementWidth,
-          fifo->count * fifo->elementWidth);
-    } else {
-      // Data wraps: [head...end)[0...tail)
-      size_t endCount = fifo->capacity - fifo->head;
-      size_t wrapCount = tail;
-
-      // Copy [head...end)
-      memcpy(
-          newData,
-          (char *)fifo->data + fifo->head * fifo->elementWidth,
-          endCount * fifo->elementWidth);
-
-      // Copy [0...tail)
-      memcpy(
-          (char *)newData + endCount * fifo->elementWidth,
-          fifo->data,
-          wrapCount * fifo->elementWidth);
-    }
-
-    free(fifo->data);
-    fifo->data = newData;
-    fifo->capacity = newCapacity;
-    fifo->mask = newCapacity - 1;
-    fifo->head = 0;
-  }
+  size_t newCapacity = roundUpPowerOf2(fifo->size);
+  if (newCapacity < fifo->capacity)
+    relocate(fifo, newCapacity);
 }
