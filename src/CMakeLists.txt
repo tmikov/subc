@@ -16,7 +16,6 @@ add_library(c99core STATIC
     StringRefVoidTable.c
     StringTable.c
     Terminal.c
-    TestSourceMgr.c
     UintptrVoidTable.c
     VarSizeFifo.c
     VarSizeVector.c

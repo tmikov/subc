@@ -6,6 +6,7 @@ include_directories(${PROJECT_SOURCE_DIR}/src)
 # Consolidated test executable
 add_executable(all_tests
     consolidated_tests.c
+    TestSourceMgr.c
     test_algo.c
     test_bufferz.c
     test_bumpallocator.c
@@ -27,6 +28,7 @@ add_executable(all_tests
     test_stringref.c
     test_stringref_void_table.c
     test_terminal.c
+    test_testsourcemgr.c
     test_typed_ptr_vector.c
     test_uintptr_table.c
     test_varsize_fifo.c
@@ -47,6 +49,7 @@ add_test(NAME file_reader COMMAND all_tests file_reader)
 add_test(NAME sourcebuffer COMMAND all_tests sourcebuffer)
 add_test(NAME sourcemgr COMMAND all_tests sourcemgr)
 add_test(NAME diagnostic_render COMMAND all_tests diagnostic_render)
+add_test(NAME testsourcemgr COMMAND all_tests testsourcemgr)
 add_test(NAME xmalloc COMMAND all_tests xmalloc)
 add_test(NAME uintptr_table COMMAND all_tests uintptr_table)
 add_test(NAME stringbuffer COMMAND all_tests stringbuffer)

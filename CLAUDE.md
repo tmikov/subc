@@ -44,7 +44,7 @@ cmake --build cmake-build-debug --target gen-templates
   naming and doc-comments.
 - Code must be plain C that subc itself will eventually be able to compile.
 - The build uses `-Wall -Wextra -Werror`; zero warnings.
-- Keep source files under 1000 lines. All sources and headers live in `src/`.
+- Keep source files under 1000 lines. All sources and headers live in `src/` (test-only code in `tests/unit/`).
 - Allocate with `xmalloc`/`xcalloc`/`xrealloc`/`xstrdup` (they abort on failure, never return
   NULL); never call `malloc` directly and never check allocation results.
 - Object-like APIs take a pointer to caller-provided storage: `Type_init(Type *, ...)` and
@@ -55,7 +55,8 @@ cmake --build cmake-build-debug --target gen-templates
 ## Layout
 
 - `src/` - everything is built into the static library `c99core`; `subc.c` is the driver.
-- `tests/unit/` - unit tests, compiled into the single executable `all_tests`.
+- `tests/unit/` - unit tests, compiled into the single executable `all_tests`, and test-only
+  helpers such as `TestSourceMgr` (a SourceMgr that captures diagnostics).
 - `tests/filecheck/` - `*.check.c` tests that run `subc` and match its output.
 - `utils/` - `templ.py` (template processor), `file-check.py` (FileCheck clone, see `--man`),
   `run-filecheck-tests.py`, `format.sh`.

@@ -35,6 +35,7 @@ extern int test_typed_ptr_vector_main(void);
 extern int test_algo_main(void);
 extern int test_bumpallocator_main(void);
 extern int test_terminal_main(void);
+extern int test_testsourcemgr_main(void);
 extern int test_string_table_main(void);
 extern int test_stringref_void_table_main(void);
 extern int test_parsestring_main(void);
@@ -65,6 +66,7 @@ static Test tests[] = {
     {"algo", test_algo_main},
     {"bumpallocator", test_bumpallocator_main},
     {"terminal", test_terminal_main},
+    {"testsourcemgr", test_testsourcemgr_main},
     {"string_table", test_string_table_main},
     {"stringref_void_table", test_stringref_void_table_main},
     {"parsestring", test_parsestring_main},
