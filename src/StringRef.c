@@ -95,7 +95,8 @@ size_t StringRef_findString(StringRef ref, StringRef needle, size_t from) {
     return from <= ref.length ? from : SIZE_MAX;
   }
 
-  if (from + needle.length > ref.length) {
+  // Written so that from + needle.length cannot overflow.
+  if (from > ref.length || needle.length > ref.length - from) {
     return SIZE_MAX;
   }
 

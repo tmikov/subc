@@ -87,6 +87,15 @@ static void testSubstringOperations(void) {
 
   StringRef edge2 = StringRef_takeFront(ref, 100);
   TEST_ASSERT(edge2.length == ref.length, "Taking more than length should give whole string");
+
+  // A SIZE_MAX length must not overflow start + length.
+  StringRef rest = StringRef_substr(ref, 7, SIZE_MAX);
+  TEST_ASSERT(rest.length == 6, "substr with SIZE_MAX length should take the rest");
+  TEST_ASSERT(rest.data == ref.data + 7, "substr with SIZE_MAX length should start at start");
+  rest = StringRef_substr(ref, ref.length, SIZE_MAX);
+  TEST_ASSERT(rest.length == 0, "substr at the end with SIZE_MAX length should be empty");
+  rest = StringRef_substr(ref, 2, SIZE_MAX - 1);
+  TEST_ASSERT(rest.length == ref.length - 2, "substr with huge length should take the rest");
 }
 
 /// Test comparison operations
@@ -300,6 +309,34 @@ static void testEdgeCases(void) {
   TEST_ASSERT(StringRef_rfind(empty, 'a') == SIZE_MAX, "Rfind in empty should return SIZE_MAX");
   TEST_ASSERT(StringRef_count(empty, 'a') == 0, "Count in empty should return 0");
   TEST_ASSERT(StringRef_substr(empty, 0, 10).length == 0, "Substr of empty should be empty");
+
+  // Slicing an empty StringRef with NULL data must not compute NULL + 0.
+  TEST_ASSERT(StringRef_substr(empty, 0, SIZE_MAX).data == NULL, "Substr of NULL is NULL");
+  TEST_ASSERT(StringRef_dropFront(empty, 0).data == NULL, "dropFront of NULL is NULL");
+  TEST_ASSERT(StringRef_dropFront(empty, 5).length == 0, "dropFront of empty is empty");
+  TEST_ASSERT(StringRef_dropBack(empty, 5).length == 0, "dropBack of empty is empty");
+  TEST_ASSERT(StringRef_takeFront(empty, 5).length == 0, "takeFront of empty is empty");
+  TEST_ASSERT(StringRef_takeBack(empty, 5).data == NULL, "takeBack of NULL is NULL");
+  TEST_ASSERT(StringRef_isEmpty(StringRef_trim(empty)), "trim of empty is empty");
+  TEST_ASSERT(StringRef_equals(empty, StringRef_fromData("x", 0)), "Empty refs are equal");
+  TEST_ASSERT(StringRef_equalsIgnoreCase(empty, empty), "Empty refs are equal ignoring case");
+  TEST_ASSERT(StringRef_compare(empty, empty) == 0, "Empty refs compare equal");
+  TEST_ASSERT(StringRef_startsWith(empty, empty), "Empty starts with empty");
+  TEST_ASSERT(StringRef_endsWith(empty, empty), "Empty ends with empty");
+  TEST_ASSERT(StringRef_findString(empty, empty, 0) == 0, "Empty is found in empty at 0");
+  StringRef first, second;
+  TEST_ASSERT(!StringRef_split(empty, ',', &first, &second), "Split of empty finds nothing");
+  char buf[4];
+  TEST_ASSERT(StringRef_copy(empty, buf, sizeof(buf)) == 0 && buf[0] == 0, "Copy of empty");
+
+  // A huge from must not overflow from + needle.length.
+  StringRef abc = StringRef_fromCString("abc");
+  TEST_ASSERT(
+      StringRef_findString(abc, StringRef_fromCString("a"), SIZE_MAX) == SIZE_MAX,
+      "findString from SIZE_MAX finds nothing");
+  TEST_ASSERT(
+      StringRef_findString(abc, StringRef_empty(), SIZE_MAX) == SIZE_MAX,
+      "findString of empty from SIZE_MAX finds nothing");
 
   // Test non-null-terminated strings
   const char *data = "Hello, World!";
