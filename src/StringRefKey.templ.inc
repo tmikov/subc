@@ -7,4 +7,3 @@
 #define HashTableTempl_replaceWithTombstoneKey StringRefKey_replaceWithTombstoneKey
 #define HashTableTempl_equalKey StringRefKey_equalKey
 #define HashTableTempl_hashKey StringRefKey_hashKey
-#define HashTableTempl_doneKey StringRefKey_doneKey

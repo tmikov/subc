@@ -71,9 +71,11 @@ def process_template_recursive(input_file: str, substitutions: List[Tuple[str, s
             elif import_path.startswith('<') and import_path.endswith('>'):
                 import_path = import_path[1:-1]
 
-            # Resolve relative to current file's directory
+            # Resolve relative to current file's directory. current_dir is relative when the
+            # input file was given as a relative path, so the #line directives below don't embed
+            # an absolute, machine-specific path.
             if not os.path.isabs(import_path):
-                import_path = os.path.join(current_dir, import_path)
+                import_path = os.path.normpath(os.path.join(current_dir, import_path))
 
             # Emit line directive for imported file if needed
             if not no_line_directive:
@@ -131,8 +133,10 @@ def process_template(input_file: str, substitutions: List[Tuple[str, str]], no_l
     # Initialize hasher
     hasher = hashlib.md5()
 
-    # Process the template recursively (files will be hashed as they're processed)
-    input_dir = os.path.dirname(os.path.abspath(input_file))
+    # Process the template recursively (files will be hashed as they're processed). Keep the
+    # directory as given (possibly relative or empty) so that generated #line paths are
+    # reproducible on any machine.
+    input_dir = os.path.dirname(input_file)
     visited_files = set()
     output_lines = process_template_recursive(input_file, substitutions,
                                             no_line_directive, visited_files,

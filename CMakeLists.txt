@@ -95,7 +95,6 @@ add_template_validation_dependency(validate-templates
         OUTPUT_FILE "src/UintptrVoidTable.h"
         SUBSTITUTIONS
             "-DHASHTABLE_TEMPL_SIMPLE_KEY=1"
-            "-DHASHTABLE_TEMPL_SIMPLE_VALUE=1"
             "-DHASHTABLE_TEMPL=UINTPTR_VOID_TABLE"
             "-DHashTable.templ.h=UintptrVoidTable.h"
             "-DELEMENT_TYPE_DECL="
@@ -110,7 +109,6 @@ add_template_validation_dependency(validate-templates
         OUTPUT_FILE "src/UintptrVoidTable.c"
         SUBSTITUTIONS
             "-DHASHTABLE_TEMPL_SIMPLE_KEY=1"
-            "-DHASHTABLE_TEMPL_SIMPLE_VALUE=1"
             "-DHASHTABLE_TEMPL=UINTPTR_VOID_TABLE"
             "-DHashTable.templ.h=UintptrVoidTable.h"
             "-DELEMENT_TYPE_DECL="
@@ -125,7 +123,6 @@ add_template_validation_dependency(validate-templates
         OUTPUT_FILE "src/StringRefVoidTable.h"
         SUBSTITUTIONS
         "-DHASHTABLE_TEMPL_SIMPLE_KEY=0"
-        "-DHASHTABLE_TEMPL_SIMPLE_VALUE=1"
         "-DHASHTABLE_TEMPL=STRINGREF_VOID_TABLE"
         "-DHashTable.templ.h=StringRefVoidTable.h"
         "-DELEMENT_TYPE_DECL=#import <StringRefKey.templ.inc>"
@@ -140,7 +137,6 @@ add_template_validation_dependency(validate-templates
         OUTPUT_FILE "src/StringRefVoidTable.c"
         SUBSTITUTIONS
         "-DHASHTABLE_TEMPL_SIMPLE_KEY=0"
-        "-DHASHTABLE_TEMPL_SIMPLE_VALUE=1"
         "-DHASHTABLE_TEMPL=STRINGREF_VOID_TABLE"
         "-DHashTable.templ.h=StringRefVoidTable.h"
         "-DELEMENT_TYPE_DECL="

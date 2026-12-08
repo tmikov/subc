@@ -62,6 +62,7 @@ The `#import` directive allows including the contents of another file:
 - Maximum import depth is 100 levels (to prevent infinite recursion)
 - Imported file contents always end with a newline
 - `#line` directives are automatically inserted to maintain correct source locations (unless `--no-line-directive` is used)
+- `#line` paths are the input path as given on the command line, and imported paths joined to it, so a relative input path yields relative paths and the output does not depend on the machine it was generated on
 
 ### Example Template
 
@@ -291,7 +292,7 @@ utils/templ.py -DVectorTempl=Point3DVector -DELEMENT_TYPE=Point3D \
 #ifndef VECTOR3D_TEMPL_H
 #define VECTOR3D_TEMPL_H
 
-#line 1 "/path/to/common_types.h"
+#line 1 "common_types.h"
 typedef struct {
     double x, y;
 } Point2D;

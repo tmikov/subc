@@ -2,8 +2,6 @@
 
 # Include the src directory for headers
 include_directories(${PROJECT_SOURCE_DIR}/src)
-# Include external directories
-include_directories(${PROJECT_SOURCE_DIR}/external/hashmap)
 
 # Consolidated test executable
 add_executable(all_tests

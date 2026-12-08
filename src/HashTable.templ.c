@@ -6,94 +6,92 @@
 #include <stdlib.h>
 #include <string.h>
 
-/// Check if table needs to grow due to load factor
+/// Smallest capacity; below it the 7/8 load limit would leave no empty slot.
+#define MIN_CAPACITY 8
+
+/// Check if the table must be rehashed before inserting another entry.
 /// \param table Hash table to check
 /// \return true if resize is needed
-static bool needsResize(HashTableTempl *table) {
-  // Resize if valid entries > 3/4 of capacity
-  if (table->count * 4 >= table->capacity * 3) {
+static bool needsResize(const HashTableTempl *table) {
+  // Resize if live entries >= 3/4 of capacity
+  if (table->count * 4 >= table->capacity * 3)
     return true;
-  }
-  // Resize if valid + tombstones > 7/8 of capacity
-  if ((table->count + table->tombstones) >= table->capacity - table->capacity / 8) {
-    return true;
-  }
-  return false;
+  // Resize if live + tombstones >= 7/8 of capacity. This guarantees that at least one slot
+  // stays empty, which terminates every probe sequence.
+  return table->count + table->tombstones >= table->capacity - table->capacity / 8;
 }
 
-/// Find the entry for a given key (core lookup function)
+/// Find the entry for a given key (core lookup function).
 /// \param table Hash table to search
-/// \param key Key to search for (must not be 0 or ~0)
-/// \return Pointer to entry where key should be or is located
-static HashTableTemplEntry *HashTableTempl_lookupEntryFor(HashTableTempl *table, KEY_TYPE key) {
-  assert(table != NULL && "table cannot be NULL");
-  assert(!HashTableTempl_isEmptyKey(&key) && "key cannot be 0");
-  assert(!HashTableTempl_isTombstoneKey(&key) && "key cannot be tombstone value");
+/// \param key Key to search for (must not be the empty or tombstone key)
+/// \param found Set to true if the returned entry contains the key
+/// \return The entry containing the key if found; otherwise the entry where it should be
+///     inserted (the first tombstone on the probe sequence, or the empty slot that ended it).
+static HashTableTemplEntry *
+HashTableTempl_lookupEntryFor(HashTableTempl *table, KEY_TYPE key, bool *found) {
+  assert(table != NULL && "table must not be NULL");
+  assert(!HashTableTempl_isEmptyKey(&key) && "key must not be the empty key");
+  assert(!HashTableTempl_isTombstoneKey(&key) && "key must not be the tombstone key");
 
   size_t step = 1;
   const size_t mask = table->capacity - 1;
   size_t index = HashTableTempl_hashKey(&key) & mask;
   HashTableTemplEntry *firstTombstone = NULL;
 
-  while (true) {
+  // Quadratic probing with triangular steps visits every slot of a power-of-2 table, and
+  // needsResize() keeps at least one slot empty, so this terminates.
+  for (;; index = (index + step++) & mask) {
     HashTableTemplEntry *entry = &table->entries[index];
 
-    if (HashTableTempl_equalKey(&entry->key, &key)) {
-      // Found the key
-      return entry;
-    }
-
-    if (HashTableTempl_isTombstoneKey(&entry->key)) {
-      // Remember first tombstone encountered
-      if (firstTombstone == NULL)
-        firstTombstone = entry;
-    } else if (HashTableTempl_isEmptyKey(&entry->key)) {
-      // Found empty slot - key not in table
-      // Return first tombstone if we found one, otherwise this empty slot
+    // The sentinels must be checked before equalKey(), since a real key may compare equal to
+    // one of them (e.g. a zero-length StringRef).
+    if (HashTableTempl_isEmptyKey(&entry->key)) {
+      *found = false;
       return firstTombstone != NULL ? firstTombstone : entry;
     }
-
-    // Continue quadratic probing
-    index = (index + step) & mask;
-    step++;
+    if (HashTableTempl_isTombstoneKey(&entry->key)) {
+      if (firstTombstone == NULL)
+        firstTombstone = entry;
+      continue;
+    }
+    if (HashTableTempl_equalKey(&entry->key, &key)) {
+      *found = true;
+      return entry;
+    }
   }
 }
 
-/// Resize table to new capacity and rehash all entries
+/// Rehash all live entries into a new array, dropping the tombstones.
 /// \param table Hash table to resize
-/// \param newCapacity New capacity (must be power of 2)
+/// \param newCapacity New capacity (must be a power of 2 and greater than table->count)
 static void resizeTable(HashTableTempl *table, size_t newCapacity) {
-  assert(table != NULL && "table cannot be NULL");
   assert((newCapacity & (newCapacity - 1)) == 0 && "capacity must be power of 2");
+  assert(newCapacity > table->count && "capacity must exceed the entry count");
 
-  // Save old table state
   HashTableTemplEntry *oldEntries = table->entries;
   size_t oldCapacity = table->capacity;
 
-  // Initialize new table
   table->entries = xcalloc(newCapacity, sizeof(HashTableTemplEntry));
   table->capacity = newCapacity;
-  table->count = 0;
   table->tombstones = 0;
 
-  // Rehash all valid entries from old table
-  for (size_t i = 0; i < oldCapacity; i++) {
+  for (size_t i = 0; i < oldCapacity; ++i) {
     HashTableTemplEntry *entry = &oldEntries[i];
-    if (!HashTableTempl_isEmptyKey(&entry->key) && !HashTableTempl_isTombstoneKey(&entry->key)) {
-      HashTableTemplEntry *newEntry = HashTableTempl_lookupEntryFor(table, entry->key);
-      newEntry->key = entry->key;
-      newEntry->value = entry->value;
-      table->count++;
-    }
+    if (HashTableTempl_isEmptyKey(&entry->key) || HashTableTempl_isTombstoneKey(&entry->key))
+      continue;
+    bool found;
+    *HashTableTempl_lookupEntryFor(table, entry->key, &found) = *entry;
   }
 
   free(oldEntries);
 }
 
 void HashTableTempl_initWithCapacity(HashTableTempl *table, void *context, size_t capacity) {
-  assert(table != NULL && "table cannot be NULL");
+  assert(table != NULL && "table must not be NULL");
   assert(capacity && (capacity & (capacity - 1)) == 0 && "capacity must be power of 2");
 
+  if (capacity < MIN_CAPACITY)
+    capacity = MIN_CAPACITY;
   table->capacity = capacity;
   table->entries = xcalloc(table->capacity, sizeof(HashTableTemplEntry));
   table->count = 0;
@@ -102,16 +100,9 @@ void HashTableTempl_initWithCapacity(HashTableTempl *table, void *context, size_
 }
 
 void HashTableTempl_done(HashTableTempl *table) {
-  if (table->entries == NULL)
-    return;
+  assert(table != NULL && "table must not be NULL");
 
-#if HashTableTempl_CallDone
-  for (HashTableTemplEntry *p = table->entries, *e = table->entries + table->capacity; p != e;
-       ++p) {
-    HashTableTempl_doneKey(&p->key, table->context);
-    HashTableTempl_doneValue(&p->value, table->context);
-  }
-#endif
+  free(table->entries);
   table->entries = NULL;
   table->capacity = 0;
   table->count = 0;
@@ -120,112 +111,84 @@ void HashTableTempl_done(HashTableTempl *table) {
 }
 
 void HashTableTempl_clear(HashTableTempl *table) {
-#if HashTableTempl_CallDone
-  for (HashTableTemplEntry *p = table->entries, *e = table->entries + table->capacity; p != e;
-       ++p) {
-    HashTableTempl_doneKey(&p->key, table->context);
-    HashTableTempl_doneValue(&p->value, table->context);
-  }
-#endif
+  assert(table != NULL && "table must not be NULL");
+
   table->count = 0;
   table->tombstones = 0;
   memset(table->entries, 0, sizeof(HashTableTemplEntry) * table->capacity);
 }
 
 HashTableTemplEntry *HashTableTempl_insertKey(HashTableTempl *table, KEY_TYPE key, bool *inserted) {
-  assert(table != NULL && !HashTableTempl_isEmptyKey(&key) && !HashTableTempl_isTombstoneKey(&key));
+  assert(table != NULL && "table must not be NULL");
 
-  // Check if we need to resize before insertion
   if (needsResize(table)) {
-    resizeTable(table, table->capacity * 2);
+    // Grow only if the live entries need the room; if the table is mostly tombstones, rehashing
+    // at the same capacity is enough and keeps remove/insert cycles from growing it forever.
+    size_t newCapacity =
+        table->count * 2 >= table->capacity ? table->capacity * 2 : table->capacity;
+    resizeTable(table, newCapacity);
   }
 
-  HashTableTemplEntry *entry = HashTableTempl_lookupEntryFor(table, key);
+  bool found;
+  HashTableTemplEntry *entry = HashTableTempl_lookupEntryFor(table, key, &found);
+  if (inserted)
+    *inserted = !found;
+  if (found)
+    return entry;
 
-  if (HashTableTempl_isEmptyKey(&entry->key)) {
-    // New entry
-    entry->key = key;
-    table->count++;
-    if (inserted)
-      *inserted = true;
-  } else if (HashTableTempl_isTombstoneKey(&entry->key)) {
-    // Reusing tombstone
-    entry->key = key;
-    table->count++;
-    table->tombstones--;
-    if (inserted)
-      *inserted = true;
-  } else {
-    // Updating existing entry
-    if (inserted)
-      *inserted = false;
-  }
+  if (HashTableTempl_isTombstoneKey(&entry->key))
+    --table->tombstones;
+  ++table->count;
+  entry->key = key;
+  memset(&entry->value, 0, sizeof(entry->value));
   return entry;
 }
 
 bool HashTableTempl_remove(HashTableTempl *table, KEY_TYPE key) {
-  assert(table != NULL && !HashTableTempl_isEmptyKey(&key) && !HashTableTempl_isTombstoneKey(&key));
-
-  HashTableTemplEntry *entry = HashTableTempl_lookupEntryFor(table, key);
-
-  if (HashTableTempl_equalKey(&entry->key, &key)) {
-    // Found the key - replace with tombstone
-    HashTableTempl_replaceWithTombstoneKey(&entry->key, table->context);
-#if HashTableTempl_CallDone
-    HashTableTempl_doneValue(&entry->value, table->context);
-#endif
-    table->count--;
-    table->tombstones++;
-    return true;
-  }
-
-  // Key not found
-  return false;
-}
-
-HashTableTemplEntry *HashTableTempl_find(HashTableTempl *table, KEY_TYPE key) {
-  assert(table != NULL && !HashTableTempl_isEmptyKey(&key) && !HashTableTempl_isTombstoneKey(&key));
-  HashTableTemplEntry *entry = HashTableTempl_lookupEntryFor(table, key);
-  return HashTableTempl_equalKey(&entry->key, &key) ? entry : NULL;
-}
-
-size_t HashTableTempl_size(HashTableTempl *table) {
-  return (table != NULL) ? table->count : 0;
-}
-
-bool HashTableTempl_isEmpty(HashTableTempl *table) {
-  return (table == NULL) || (table->count == 0);
-}
-
-bool HashTableTempl_createIterator(HashTableTempl *table, HashTableTemplIterator *iterator) {
-  if (table == NULL || iterator == NULL) {
+  bool found;
+  HashTableTemplEntry *entry = HashTableTempl_lookupEntryFor(table, key, &found);
+  if (!found)
     return false;
-  }
 
-  iterator->table = table;
-  iterator->index = 0;
-
+  HashTableTempl_replaceWithTombstoneKey(&entry->key, table->context);
+  --table->count;
+  ++table->tombstones;
   return true;
 }
 
+HashTableTemplEntry *HashTableTempl_find(HashTableTempl *table, KEY_TYPE key) {
+  bool found;
+  HashTableTemplEntry *entry = HashTableTempl_lookupEntryFor(table, key, &found);
+  return found ? entry : NULL;
+}
+
+size_t HashTableTempl_size(const HashTableTempl *table) {
+  assert(table != NULL && "table must not be NULL");
+  return table->count;
+}
+
+bool HashTableTempl_isEmpty(const HashTableTempl *table) {
+  assert(table != NULL && "table must not be NULL");
+  return table->count == 0;
+}
+
+void HashTableTempl_createIterator(HashTableTempl *table, HashTableTemplIterator *iterator) {
+  assert(table != NULL && "table must not be NULL");
+  assert(iterator != NULL && "iterator must not be NULL");
+
+  iterator->table = table;
+  iterator->index = 0;
+}
+
 HashTableTemplEntry *HashTableTempl_iteratorNext(HashTableTemplIterator *iterator) {
-  if (iterator == NULL || iterator->table == NULL) {
-    return NULL;
-  }
+  assert(iterator != NULL && "iterator must not be NULL");
+  assert(iterator->table != NULL && "iterator must be initialized");
 
   HashTableTempl *table = iterator->table;
-
-  // Search for next valid entry starting from current index
   while (iterator->index < table->capacity) {
-    HashTableTemplEntry *entry = &table->entries[iterator->index];
-    iterator->index++; // Advance for next call
-
-    // Return entry if it's valid (not empty and not tombstone)
-    if (!HashTableTempl_isEmptyKey(&entry->key) && !HashTableTempl_isTombstoneKey(&entry->key)) {
+    HashTableTemplEntry *entry = &table->entries[iterator->index++];
+    if (!HashTableTempl_isEmptyKey(&entry->key) && !HashTableTempl_isTombstoneKey(&entry->key))
       return entry;
-    }
   }
-
-  // No more valid entries
   return NULL;
 }

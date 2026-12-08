@@ -152,6 +152,12 @@ static void testRemoval(void) {
   UintptrVoidTable_set(&table, key3, value3);
   TEST_ASSERT(UintptrVoidTable_size(&table) == 2, "Size should be 2");
 
+  // A reinserted key starts with a zero value, not the value it had before removal
+  bool inserted;
+  entry = UintptrVoidTable_insertKey(&table, key1, &inserted);
+  TEST_ASSERT(inserted, "Removed key should be inserted again");
+  TEST_ASSERT_PTR_EQ(entry->value, NULL, "Reinserted key should have a zero value");
+
   UintptrVoidTable_done(&table);
   TEST_PASS();
 }
@@ -188,11 +194,10 @@ static void testQuadraticProbing(void) {
 /// Test table growth and rehashing
 static void testTableGrowth(void) {
   UintptrVoidTable table;
-  UintptrVoidTable_init(&table);
+  UintptrVoidTable_initWithCapacity(&table, NULL, 16);
   UintptrVoidTableEntry *entry;
 
-  // Insert enough keys to trigger growth (> 3/4 of initial capacity)
-  // Initial capacity is 16, so insert 13+ keys
+  // Insert enough keys to trigger growth (>= 3/4 of capacity)
   const size_t numKeys = 20;
   uintptr_t keys[20];
   void *values[20];
@@ -220,20 +225,31 @@ static void testTableGrowth(void) {
   TEST_PASS();
 }
 
-/// Test NULL parameter handling
+/// Test that NULL objects and sentinel keys are rejected by assertions.
 static void testNullParameters(void) {
+#ifndef NDEBUG
   UintptrVoidTable table;
   UintptrVoidTable_init(&table);
-  void *dummyValue = (void *)0x1234;
+  UintptrVoidTableIterator iterator;
 
-  // insertKey/find/remove assert on a NULL table and on the empty/tombstone keys, so only the
-  // queries that are documented to accept NULL are tested here.
-  TEST_ASSERT(UintptrVoidTable_size(NULL) == 0, "Size of NULL table should be 0");
-  TEST_ASSERT(UintptrVoidTable_isEmpty(NULL), "NULL table should be empty");
-
-  UintptrVoidTable_set(&table, 42, dummyValue);
+  TEST_ASSERT_ABORTS(UintptrVoidTable_size(NULL), "size(NULL) should assert");
+  TEST_ASSERT_ABORTS(UintptrVoidTable_isEmpty(NULL), "isEmpty(NULL) should assert");
+  TEST_ASSERT_ABORTS(UintptrVoidTable_done(NULL), "done(NULL) should assert");
+  TEST_ASSERT_ABORTS(UintptrVoidTable_clear(NULL), "clear(NULL) should assert");
+  TEST_ASSERT_ABORTS(UintptrVoidTable_find(NULL, 1), "find(NULL) should assert");
+  TEST_ASSERT_ABORTS(UintptrVoidTable_remove(NULL, 1), "remove(NULL) should assert");
+  TEST_ASSERT_ABORTS(UintptrVoidTable_insertKey(NULL, 1, NULL), "insertKey(NULL) should assert");
+  TEST_ASSERT_ABORTS(
+      UintptrVoidTable_createIterator(NULL, &iterator), "createIterator(NULL table) should assert");
+  TEST_ASSERT_ABORTS(
+      UintptrVoidTable_createIterator(&table, NULL), "createIterator(NULL iterator) should assert");
+  TEST_ASSERT_ABORTS(UintptrVoidTable_iteratorNext(NULL), "iteratorNext(NULL) should assert");
+  TEST_ASSERT_ABORTS(UintptrVoidTable_find(&table, 0), "the empty key should assert");
+  TEST_ASSERT_ABORTS(
+      UintptrVoidTable_insertKey(&table, ~(uintptr_t)0, NULL), "the tombstone key should assert");
 
   UintptrVoidTable_done(&table);
+#endif
   TEST_PASS();
 }
 
@@ -271,8 +287,7 @@ static void testIterator(void) {
 
   // Test iterator on empty table
   UintptrVoidTableIterator iterator;
-  TEST_ASSERT(
-      UintptrVoidTable_createIterator(&table, &iterator), "Iterator creation should succeed");
+  UintptrVoidTable_createIterator(&table, &iterator);
   TEST_ASSERT(
       UintptrVoidTable_iteratorNext(&iterator) == NULL, "Empty table iterator should return NULL");
 
@@ -286,8 +301,7 @@ static void testIterator(void) {
   }
 
   // Test iteration over populated table
-  TEST_ASSERT(
-      UintptrVoidTable_createIterator(&table, &iterator), "Iterator creation should succeed");
+  UintptrVoidTable_createIterator(&table, &iterator);
 
   bool foundKeys[5] = {false, false, false, false, false};
   size_t entryCount = 0;
@@ -373,31 +387,104 @@ static void testIteratorWithTombstones(void) {
   TEST_PASS();
 }
 
-/// Test iterator with NULL parameters
-static void testIteratorNullParameters(void) {
+/// Test that done() frees the entry array and that a second done() is harmless (the leak is
+/// caught by LeakSanitizer).
+static void testDoneTwice(void) {
   UintptrVoidTable table;
   UintptrVoidTable_init(&table);
-  UintptrVoidTableIterator iterator;
-
-  // Test createIterator with NULL parameters
-  TEST_ASSERT(
-      !UintptrVoidTable_createIterator(NULL, &iterator),
-      "Create iterator with NULL table should fail");
-  TEST_ASSERT(
-      !UintptrVoidTable_createIterator(&table, NULL),
-      "Create iterator with NULL iterator should fail");
-
-  // Test iteratorNext with NULL parameter
-  TEST_ASSERT(
-      UintptrVoidTable_iteratorNext(NULL) == NULL, "Iterator next with NULL should return NULL");
-
-  // Test with uninitialized iterator (table = NULL)
-  UintptrVoidTableIterator uninitIterator = {NULL, 0};
-  TEST_ASSERT(
-      UintptrVoidTable_iteratorNext(&uninitIterator) == NULL,
-      "Uninitialized iterator should return NULL");
+  UintptrVoidTable_set(&table, 42, (void *)0x1);
 
   UintptrVoidTable_done(&table);
+  TEST_ASSERT(table.entries == NULL, "done should release the entries");
+  TEST_ASSERT(table.capacity == 0 && table.count == 0, "done should reset the table");
+  UintptrVoidTable_done(&table);
+  TEST_PASS();
+}
+
+/// Test that tiny capacities are rounded up, so that a probe for a missing key always reaches an
+/// empty slot. With capacity 1, 2 or 4 the table used to fill up completely and loop forever.
+static void testSmallCapacity(void) {
+  for (size_t capacity = 1; capacity <= 8; capacity *= 2) {
+    UintptrVoidTable table;
+    UintptrVoidTable_initWithCapacity(&table, NULL, capacity);
+    TEST_ASSERT(table.capacity >= 8, "capacity should be at least 8");
+
+    for (uintptr_t key = 1; key <= 20; ++key) {
+      UintptrVoidTable_set(&table, key, (void *)key);
+      TEST_ASSERT(UintptrVoidTable_find(&table, 1000) == NULL, "missing key should not be found");
+      TEST_ASSERT(table.count < table.capacity, "table should never be full");
+    }
+    for (uintptr_t key = 1; key <= 20; ++key) {
+      UintptrVoidTableEntry *entry = UintptrVoidTable_find(&table, key);
+      TEST_ASSERT(entry != NULL && entry->value == (void *)key, "all keys should be found");
+    }
+    UintptrVoidTable_done(&table);
+  }
+  TEST_PASS();
+}
+
+/// Test that removing and reinserting keys reuses the space of the tombstones instead of growing
+/// the table.
+static void testTombstoneChurn(void) {
+  UintptrVoidTable table;
+  UintptrVoidTable_initWithCapacity(&table, NULL, 64);
+
+  // A few live keys that must survive the in-place rehashes.
+  for (uintptr_t key = 1; key <= 10; ++key)
+    UintptrVoidTable_set(&table, key, (void *)key);
+
+  for (uintptr_t key = 1000; key < 101000; ++key) {
+    UintptrVoidTable_set(&table, key, (void *)key);
+    TEST_ASSERT(UintptrVoidTable_remove(&table, key), "remove should succeed");
+  }
+
+  TEST_ASSERT(table.capacity == 64, "capacity should not grow with only tombstones added");
+  TEST_ASSERT(UintptrVoidTable_size(&table) == 10, "live keys should remain");
+  for (uintptr_t key = 1; key <= 10; ++key) {
+    UintptrVoidTableEntry *entry = UintptrVoidTable_find(&table, key);
+    TEST_ASSERT(entry != NULL && entry->value == (void *)key, "live keys should be found");
+  }
+
+  UintptrVoidTable_done(&table);
+  TEST_PASS();
+}
+
+/// Count the probes a lookup of an existing key takes, following the table's probe sequence.
+/// \param table Table containing the key
+/// \param key Key to look up
+/// \return Number of slots examined, including the one holding the key
+static size_t countProbes(const UintptrVoidTable *table, uintptr_t key) {
+  size_t mask = table->capacity - 1;
+  size_t index = UintptrVoidTable_hashKey(&key) & mask;
+  size_t probes = 1;
+  for (size_t step = 1; table->entries[index].key != key; ++step) {
+    index = (index + step) & mask;
+    ++probes;
+  }
+  return probes;
+}
+
+/// Test that aligned pointer-like keys spread over the table. The old hash (key * 37) kept the
+/// zero low bits of aligned keys, so only 1/alignment of the slots were ever used as home slots.
+static void testAlignedKeySpread(void) {
+  static const uintptr_t aligns[] = {8, 16, 64, 4096};
+  for (size_t a = 0; a < sizeof(aligns) / sizeof(aligns[0]); ++a) {
+    UintptrVoidTable table;
+    UintptrVoidTable_init(&table);
+
+    const size_t numKeys = 500;
+    const uintptr_t base = (uintptr_t)0x10000000;
+    for (size_t i = 0; i < numKeys; ++i)
+      UintptrVoidTable_set(&table, base + i * aligns[a], NULL);
+
+    size_t probes = 0;
+    for (size_t i = 0; i < numKeys; ++i)
+      probes += countProbes(&table, base + i * aligns[a]);
+    // A well-distributed hash averages about 1.5 probes per lookup at this load (~0.5).
+    TEST_ASSERT(probes < numKeys * 2, "aligned keys should average fewer than 2 probes");
+
+    UintptrVoidTable_done(&table);
+  }
   TEST_PASS();
 }
 
@@ -413,7 +500,10 @@ int test_uintptr_table_main(void) {
   testEdgeCases();
   testIterator();
   testIteratorWithTombstones();
-  testIteratorNullParameters();
+  testDoneTwice();
+  testSmallCapacity();
+  testTombstoneChurn();
+  testAlignedKeySpread();
 
   return 0;
 }

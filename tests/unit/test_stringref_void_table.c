@@ -236,6 +236,44 @@ static void testEmptyStrings(void) {
   TEST_PASS();
 }
 
+/// Test that a zero-length key is not confused with the empty or tombstone sentinel, whose
+/// length is also 0.
+static void testEmptyStringSentinels(void) {
+  StringRefVoidTable table;
+  StringRefVoidTable_init(&table);
+  StringRef empty = StringRef_fromCString("");
+
+  TEST_ASSERT(StringRefVoidTable_find(&table, empty) == NULL, "\"\" should not be found");
+  TEST_ASSERT(!StringRefVoidTable_remove(&table, empty), "\"\" should not be removed");
+  TEST_ASSERT(StringRefVoidTable_size(&table) == 0, "Size should stay 0");
+
+  // Find a key whose home slot is the home slot of "", so that a tombstone ends up in front of
+  // "" on its probe sequence.
+  size_t mask = table.capacity - 1;
+  char buf[32];
+  StringRef other;
+  for (unsigned i = 0;; ++i) {
+    snprintf(buf, sizeof(buf), "k%u", i);
+    other = StringRef_fromCString(buf);
+    if ((StringRefKey_hashKey(&other) & mask) == (StringRefKey_hashKey(&empty) & mask))
+      break;
+  }
+
+  StringRefVoidTable_set(&table, other, (void *)0x1);
+  StringRefVoidTable_set(&table, empty, (void *)0x2);
+  TEST_ASSERT(StringRefVoidTable_remove(&table, other), "Remove should succeed");
+  TEST_ASSERT(StringRefVoidTable_find(&table, other) == NULL, "Removed key should be gone");
+
+  bool inserted;
+  StringRefVoidTableEntry *entry = StringRefVoidTable_insertKey(&table, empty, &inserted);
+  TEST_ASSERT(!inserted, "\"\" should be found past the tombstone, not inserted again");
+  TEST_ASSERT_PTR_EQ(entry->value, (void *)0x2, "\"\" should keep its value");
+  TEST_ASSERT(StringRefVoidTable_size(&table) == 1, "Size should be 1");
+
+  StringRefVoidTable_done(&table);
+  TEST_PASS();
+}
+
 /// Test table growth and rehashing
 static void testTableGrowth(void) {
   StringRefVoidTable table;
@@ -339,8 +377,7 @@ static void testIterator(void) {
 
   // Test iterator on empty table
   StringRefVoidTableIterator iterator;
-  TEST_ASSERT(
-      StringRefVoidTable_createIterator(&table, &iterator), "Iterator creation should succeed");
+  StringRefVoidTable_createIterator(&table, &iterator);
   TEST_ASSERT(
       StringRefVoidTable_iteratorNext(&iterator) == NULL,
       "Empty table iterator should return NULL");
@@ -356,8 +393,7 @@ static void testIterator(void) {
   }
 
   // Test iteration over populated table
-  TEST_ASSERT(
-      StringRefVoidTable_createIterator(&table, &iterator), "Iterator creation should succeed");
+  StringRefVoidTable_createIterator(&table, &iterator);
 
   bool foundKeys[5] = {false, false, false, false, false};
   size_t entryCount = 0;
@@ -521,6 +557,7 @@ int test_stringref_void_table_main(void) {
   testUpdateExisting();
   testRemoval();
   testEmptyStrings();
+  testEmptyStringSentinels();
   testTableGrowth();
   testCaseSensitivity();
   testNullValue();

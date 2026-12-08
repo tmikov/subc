@@ -1,5 +1,3 @@
-include_directories(${EXTERNAL_DIR}/hashmap)
-
 # Create static library with all core modules
 add_library(c99core STATIC
     Algo.c
@@ -13,6 +11,7 @@ add_library(c99core STATIC
     SourceMgr.c
     StringBuffer.c
     StringRef.c
+    StringRefKey.c
     StringRefVector.c
     StringRefVoidTable.c
     StringTable.c
@@ -28,7 +27,6 @@ add_library(c99core STATIC
     vector.templ.c
     small_vector.templ.c
     HashTable.templ.c
-    StringRefVoidTable.c
 
     PPLex.c
     ParseHostInt.c
@@ -37,6 +35,9 @@ add_library(c99core STATIC
     PP.c PP.h
 
 )
+
+# Only the StringRef hash uses external/hashmap; keep it out of the public headers.
+set_source_files_properties(StringRefKey.c PROPERTIES INCLUDE_DIRECTORIES ${EXTERNAL_DIR}/hashmap)
 
 # Main executable links against the library
 add_executable(subc subc.c)
