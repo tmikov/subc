@@ -9,19 +9,48 @@
 
 #include <string.h>
 
-/// Helper to parse a string literal for testing.
+/// Parse a complete literal token (including quotes) and check the diagnostics.
 ///
-/// \param input The string literal contents (without quotes)
-/// \param output The StringBuffer to store result
-/// \param isChar True for character constant, false for string
-/// \return True if parsing succeeded
+/// \param literal the literal as it appears in the source
+/// \param output the StringBuffer to store result
+/// \param isChar true for character constant, false for string
+/// \param errorSubstring if not NULL, exactly one error containing it must be reported; if NULL,
+///     no diagnostics must be reported
+/// \return true if parsing succeeded
+static bool
+parseLiteral(const char *literal, StringBuffer *output, bool isChar, const char *errorSubstring) {
+  TestSourceMgr sm;
+  TestSourceMgr_init(&sm);
+  TestSourceMgr_setSource(&sm, literal, "test.c");
+
+  bool result = parseCString(&sm.sm, TestSourceMgr_getSourceRange(&sm), isChar, output);
+
+  if (errorSubstring) {
+    TEST_ASSERT(TestSourceMgr_hasExactlyNErrors(&sm, 1), "Expected exactly one error");
+    TEST_ASSERT(
+        TestSourceMgr_hasErrorContaining(&sm, errorSubstring), "Missing expected error message");
+  } else {
+    TEST_ASSERT(TestSourceMgr_getDiagnosticCount(&sm) == 0, "Unexpected diagnostics");
+  }
+
+  TestSourceMgr_done(&sm);
+  return result;
+}
+
+/// Helper to parse a string literal or character constant for testing.
+///
+/// \param input the literal contents (without quotes)
+/// \param output the StringBuffer to store result
+/// \param isChar true for character constant, false for string
+/// \return true if parsing succeeded
 static bool parseHelper(const char *input, StringBuffer *output, bool isChar) {
   // parseCString expects quotes, so add them.
+  const char quote = isChar ? '\'' : '"';
   StringBuffer buf;
   StringBuffer_init(&buf);
-  StringBuffer_pushBack(&buf, '"');
+  StringBuffer_pushBack(&buf, quote);
   StringBuffer_append(&buf, input);
-  StringBuffer_pushBack(&buf, '"');
+  StringBuffer_pushBack(&buf, quote);
 
   TestSourceMgr sm;
   TestSourceMgr_init(&sm);
@@ -114,11 +143,57 @@ static void testHexEscapes(void) {
   TEST_ASSERT(output.data[0] == '\x12', "Wrong value for \\x12");
   TEST_ASSERT((unsigned char)output.data[1] == 255, "Wrong value for \\xFF");
 
-  // Test that hex continues beyond 2 digits but truncates to byte
-  TEST_ASSERT(parseHelper("\\x123g", &output, false), "Failed to parse long hex sequence");
-  TEST_ASSERT(output.length == 2, "Wrong length for \\x123g");
-  TEST_ASSERT(output.data[0] == '\x23', "Wrong value for \\x123 (should truncate)");
+  // Hex escapes consume all following hex digits; leading zeros don't count towards the range.
+  TEST_ASSERT(parseHelper("\\x00000041g", &output, false), "Failed to parse long hex sequence");
+  TEST_ASSERT(output.length == 2, "Wrong length for \\x00000041g");
+  TEST_ASSERT(output.data[0] == 'A', "Wrong value for \\x00000041");
   TEST_ASSERT(output.data[1] == 'g', "Wrong trailing character");
+
+  StringBuffer_done(&output);
+}
+
+/// Test that hex escapes whose value doesn't fit in a byte are diagnosed (C99 6.4.4.4p9).
+static void testHexEscapeRange(void) {
+  StringBuffer output;
+  StringBuffer_init(&output);
+
+  TEST_ASSERT(
+      !parseLiteral("\"\\x100\"", &output, false, "hex escape sequence out of range in string"),
+      "\\x100 should be out of range");
+  TEST_ASSERT(output.length == 1, "Wrong length for \\x100");
+  TEST_ASSERT((unsigned char)output.data[0] == 0xFF, "Out-of-range \\x100 should clamp to 0xFF");
+
+  // Many digits: must not wrap around to an in-range value.
+  TEST_ASSERT(
+      !parseLiteral(
+          "\"a\\x10000000041g\"", &output, false, "hex escape sequence out of range in string"),
+      "\\x10000000041 should be out of range");
+  TEST_ASSERT(output.length == 3, "Wrong length after out-of-range hex escape");
+  TEST_ASSERT(output.data[2] == 'g', "Parsing should continue after the escape");
+
+  TEST_ASSERT(
+      !parseLiteral("'\\x1FF'", &output, true, "hex escape sequence out of range in character"),
+      "\\x1FF should be out of range in a character constant");
+
+  // The error range covers the whole escape sequence.
+  TestSourceMgr sm;
+  TestSourceMgr_init(&sm);
+  TestSourceMgr_setSource(&sm, "\"ab\\x123g\"", "test.c");
+  const char *start = sm.testBuffer->buffer.start;
+  TEST_ASSERT(
+      !parseCString(&sm.sm, TestSourceMgr_getSourceRange(&sm), false, &output),
+      "\\x123 should be out of range");
+  CapturedDiagnostic *diag = TestSourceMgr_getFirstError(&sm);
+  TEST_ASSERT(diag != NULL, "Missing diagnostic");
+  TEST_ASSERT(diag->primaryRange.start == start + 3, "Error range should start at the backslash");
+  TEST_ASSERT(diag->primaryRange.end == start + 8, "Error range should end after the digits");
+  TestSourceMgr_done(&sm);
+
+  // Maximum in-range values.
+  TEST_ASSERT(parseLiteral("\"\\xff\\x0FF\"", &output, false, NULL), "\\xff should be valid");
+  TEST_ASSERT(output.length == 2, "Wrong length for \\xff\\x0FF");
+  TEST_ASSERT((unsigned char)output.data[0] == 0xFF, "Wrong value for \\xff");
+  TEST_ASSERT((unsigned char)output.data[1] == 0xFF, "Wrong value for \\x0FF");
 
   StringBuffer_done(&output);
 }
@@ -183,6 +258,76 @@ static void testErrors(void) {
   StringBuffer_done(&output);
 }
 
+/// Test character constants (isChar = true).
+static void testCharConstants(void) {
+  StringBuffer output;
+  StringBuffer_init(&output);
+
+  TEST_ASSERT(parseLiteral("'a'", &output, true, NULL), "Failed to parse 'a'");
+  TEST_ASSERT(output.length == 1 && output.data[0] == 'a', "Wrong value for 'a'");
+
+  TEST_ASSERT(parseLiteral("'\\n'", &output, true, NULL), "Failed to parse '\\n'");
+  TEST_ASSERT(output.length == 1 && output.data[0] == '\n', "Wrong value for '\\n'");
+
+  // A double quote needs no escape in a character constant; an escaped single quote works.
+  TEST_ASSERT(parseLiteral("'\"'", &output, true, NULL), "Failed to parse '\"'");
+  TEST_ASSERT(output.length == 1 && output.data[0] == '"', "Wrong value for '\"'");
+  TEST_ASSERT(parseLiteral("'\\''", &output, true, NULL), "Failed to parse '\\''");
+  TEST_ASSERT(output.length == 1 && output.data[0] == '\'', "Wrong value for '\\''");
+
+  TEST_ASSERT(parseLiteral("'\\x41'", &output, true, NULL), "Failed to parse '\\x41'");
+  TEST_ASSERT(output.length == 1 && output.data[0] == 'A', "Wrong value for '\\x41'");
+  TEST_ASSERT(parseLiteral("'\\377'", &output, true, NULL), "Failed to parse '\\377'");
+  TEST_ASSERT(
+      output.length == 1 && (unsigned char)output.data[0] == 0xFF, "Wrong value for '\\377'");
+
+  // Multi-character constants are decoded without a diagnostic.
+  TEST_ASSERT(parseLiteral("'ab'", &output, true, NULL), "Failed to parse 'ab'");
+  TEST_ASSERT(output.length == 2, "Wrong length for 'ab'");
+
+  // Errors mention character constants.
+  TEST_ASSERT(
+      !parseLiteral("''", &output, true, "empty character constant"),
+      "Empty character constant should fail");
+  TEST_ASSERT(
+      !parseLiteral("'a", &output, true, "unterminated char constant"),
+      "Unterminated character constant should fail");
+  TEST_ASSERT(
+      !parseLiteral("'\\400'", &output, true, "octal escape sequence out of range in character"),
+      "'\\400' should be out of range");
+  TEST_ASSERT(
+      !parseLiteral("'\\q'", &output, true, "unknown escape sequence '\\q' in character"),
+      "Unknown escape should fail");
+  TEST_ASSERT(
+      !parseLiteral("L'a'", &output, true, "wide character constants are not supported"),
+      "Wide character constant should fail");
+
+  StringBuffer_done(&output);
+}
+
+/// Test that bytes >= 0x80 are copied verbatim and are not mistaken for hex digits.
+static void testHighBytes(void) {
+  StringBuffer output;
+  StringBuffer_init(&output);
+
+  TEST_ASSERT(parseLiteral("\"\xC3\xA9\"", &output, false, NULL), "Failed to parse UTF-8 bytes");
+  TEST_ASSERT(output.length == 2, "Wrong length for UTF-8 bytes");
+  TEST_ASSERT((unsigned char)output.data[0] == 0xC3, "Wrong first UTF-8 byte");
+  TEST_ASSERT((unsigned char)output.data[1] == 0xA9, "Wrong second UTF-8 byte");
+
+  // A high byte right after \x is not a hex digit.
+  TEST_ASSERT(
+      !parseLiteral("\"\\x\xE9\"", &output, false, "\\x used with no following hex digits"),
+      "\\x followed by a high byte should fail");
+  // A high byte terminates the hex digits.
+  TEST_ASSERT(parseLiteral("\"\\x41\xE9\"", &output, false, NULL), "Failed to parse \\x41\\xE9");
+  TEST_ASSERT(output.length == 2, "Wrong length for \\x41 followed by a high byte");
+  TEST_ASSERT(output.data[0] == 'A', "Wrong value for \\x41");
+  TEST_ASSERT((unsigned char)output.data[1] == 0xE9, "High byte should be copied verbatim");
+
+  StringBuffer_done(&output);
+}
+
 /// Test regular characters and mixed content.
 static void testMixedContent(void) {
   StringBuffer output;
@@ -208,6 +353,9 @@ int test_parsestring_main(void) {
   testSimpleEscapes();
   testOctalEscapes();
   testHexEscapes();
+  testHexEscapeRange();
+  testCharConstants();
+  testHighBytes();
   testUniversalCharNames();
   testErrors();
   testMixedContent();

@@ -6,7 +6,6 @@
 #include "xmalloc.h"
 
 #include <assert.h>
-#include <ctype.h>
 #include <string.h>
 
 /// Convert a hex digit character to its numeric value.
@@ -195,8 +194,9 @@ bool parseCString(SourceMgr *sm, SMRange range, bool isChar, StringBuffer *outpu
 
     // Hexadecimal escape sequences
     case 'x': {
+      const char *escStart = cur - 1;
       ++cur;
-      if (cur >= end || !isxdigit(*cur)) {
+      if (cur >= end || hexDigitValue(*cur) < 0) {
         if (!hasError) {
           SourceMgr_reportErrorWithRange(
               sm,
@@ -208,14 +208,31 @@ bool parseCString(SourceMgr *sm, SMRange range, bool isChar, StringBuffer *outpu
         break;
       }
 
+      // All the digits belong to the escape, but the value must fit in a byte (C99 6.4.4.4p9).
       unsigned int value = 0;
-      while (cur < end && isxdigit(*cur)) {
-        value = (value << 4) | hexDigitValue(*cur);
+      bool overflow = false;
+      int digit;
+      while (cur < end && (digit = hexDigitValue(*cur)) >= 0) {
+        if (!overflow) {
+          value = (value << 4) | (unsigned)digit;
+          overflow = value > 255;
+        }
         ++cur;
       }
 
-      // Truncate to byte value
-      StringBuffer_pushBack(output, (char)(value & 0xFF));
+      if (overflow) {
+        if (!hasError) {
+          SourceMgr_reportErrorWithRange(
+              sm,
+              (SMRange){escStart, cur},
+              "hex escape sequence out of range in %s",
+              isChar ? "character constant" : "string literal");
+          hasError = true;
+        }
+        value = 255; // Clamp to valid range
+      }
+
+      StringBuffer_pushBack(output, (char)value);
       break;
     }
 
