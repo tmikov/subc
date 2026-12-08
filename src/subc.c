@@ -155,7 +155,7 @@ static bool processFile(enum Mode mode, const char *sourcePath, StringBuffer *cm
 
   // Read the source file
   BufferZ source;
-  if (!FileReader_readPath(sourcePath, &source)) {
+  if (!FileReader_readPath(sourcePath, FILE_READER_DEFAULT, &source)) {
     fprintf(stderr, "Error: cannot read file '%s'\n", sourcePath);
     return 1;
   }

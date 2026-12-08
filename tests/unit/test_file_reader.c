@@ -2,13 +2,17 @@
 /// Unit tests for file reading utilities.
 
 #include <fcntl.h>
+#include <signal.h>
 #include <stdbool.h>
 #include <string.h>
+#include <sys/mman.h>
+#include <sys/resource.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
 #include "FileReader.h"
 #include "test_common.h"
+#include "xmalloc.h"
 
 /// Creates a temporary file with the given content.
 ///
@@ -43,7 +47,7 @@ static void testReadFd(void) {
   TEST_ASSERT(fd >= 0, "failed to create temp file");
 
   BufferZ buffer;
-  bool success = FileReader_readFd(fd, &buffer);
+  bool success = FileReader_readFd(fd, NULL, FILE_READER_DEFAULT, &buffer);
   TEST_ASSERT(success, "FileReader_readFd should succeed");
 
   // Verify content
@@ -72,7 +76,7 @@ static void testReadPath(void) {
   close(fd); // Close so we can open by path
 
   BufferZ buffer;
-  bool success = FileReader_readPath(tempPath, &buffer);
+  bool success = FileReader_readPath(tempPath, FILE_READER_DEFAULT, &buffer);
   TEST_ASSERT(success, "FileReader_readPath should succeed");
 
   // Verify content
@@ -95,7 +99,7 @@ static void testReadEmptyFile(void) {
   TEST_ASSERT(fd >= 0, "failed to create temp file");
 
   BufferZ buffer;
-  bool success = FileReader_readFd(fd, &buffer);
+  bool success = FileReader_readFd(fd, NULL, FILE_READER_DEFAULT, &buffer);
   TEST_ASSERT(success, "should read empty file successfully");
 
   // Verify empty content
@@ -133,7 +137,7 @@ static void testReadLargeFile(void) {
   // Rewind and read
   lseek(fd, 0, SEEK_SET);
   BufferZ buffer;
-  bool success = FileReader_readFd(fd, &buffer);
+  bool success = FileReader_readFd(fd, NULL, FILE_READER_DEFAULT, &buffer);
   TEST_ASSERT(success, "should read large file successfully");
 
   // Verify content
@@ -173,7 +177,7 @@ static void testReadPipe(void) {
   // Parent: read from pipe
   close(pipefd[1]);
   BufferZ buffer;
-  bool success = FileReader_readFd(pipefd[0], &buffer);
+  bool success = FileReader_readFd(pipefd[0], NULL, FILE_READER_DEFAULT, &buffer);
   TEST_ASSERT(success, "should read from pipe successfully");
 
   // Verify content
@@ -191,7 +195,7 @@ static void testReadPipe(void) {
 /// Test error handling for invalid file descriptor.
 static void testInvalidFd(void) {
   BufferZ buffer;
-  bool success = FileReader_readFd(-1, &buffer);
+  bool success = FileReader_readFd(-1, NULL, FILE_READER_DEFAULT, &buffer);
   TEST_ASSERT(!success, "should fail with invalid fd");
 
   // Try a closed fd
@@ -199,21 +203,21 @@ static void testInvalidFd(void) {
   TEST_ASSERT(fd >= 0, "failed to open /dev/null");
   close(fd);
 
-  success = FileReader_readFd(fd, &buffer);
+  success = FileReader_readFd(fd, NULL, FILE_READER_DEFAULT, &buffer);
   TEST_ASSERT(!success, "should fail with closed fd");
 }
 
 /// Test error handling for invalid path.
 static void testInvalidPath(void) {
   BufferZ buffer;
-  bool success = FileReader_readPath(NULL, &buffer);
+  bool success = FileReader_readPath(NULL, FILE_READER_DEFAULT, &buffer);
   TEST_ASSERT(!success, "should fail with NULL path");
 
-  success = FileReader_readPath("/this/path/should/not/exist/ever", &buffer);
+  success = FileReader_readPath("/this/path/should/not/exist/ever", FILE_READER_DEFAULT, &buffer);
   TEST_ASSERT(!success, "should fail with non-existent path");
 
   // Try a directory
-  success = FileReader_readPath("/tmp", &buffer);
+  success = FileReader_readPath("/tmp", FILE_READER_DEFAULT, &buffer);
   TEST_ASSERT(!success, "should fail when reading directory");
 }
 
@@ -226,61 +230,283 @@ static void testDestructor(const BufferZ *buffer, void *context) {
   free(context);
 }
 
-/// Test memory mapping optimization for non-page-aligned files.
-static void testMmapOptimization(void) {
-  char tempPath[256];
+/// Returns the byte at offset i of a file created by createPatternFile().
+///
+/// \param i the offset.
+/// \return the byte.
+static char patternAt(size_t i) {
+  return (char)('a' + i % 26);
+}
 
-  // Create content that will likely not be page-aligned
-  // Most page sizes are 4KB or larger, so a few hundred bytes should work
-  const char *baseContent = "Memory mapping test content for optimization verification. ";
-  char *content = malloc(1000);
-  TEST_ASSERT_PTR_NE(content, NULL, "failed to allocate test content");
-
-  // Fill with repeated content to create a specific size
-  size_t contentLen = 0;
-  while (contentLen + strlen(baseContent) < 950) { // Leave room for variation
-    strcpy(content + contentLen, baseContent);
-    contentLen += strlen(baseContent);
-  }
-  content[contentLen] = '\0';
-
-  int fd = createTempFile(content, tempPath);
+/// Creates a temporary file of the given size filled with patternAt(). The file position is left
+/// at the end of the file.
+///
+/// \param size the file size.
+/// \param path receives the file's path; at least 64 bytes.
+/// \return the file descriptor, open for reading and writing.
+static int createPatternFile(size_t size, char *path) {
+  strcpy(path, "/tmp/test_file_reader_mmap_XXXXXX");
+  int fd = mkstemp(path);
   TEST_ASSERT(fd >= 0, "failed to create temp file");
 
-  // Verify file size is not page-aligned (requirement for mmap optimization)
-  struct stat fileStat;
-  TEST_ASSERT(fstat(fd, &fileStat) == 0, "fstat should succeed");
-  long pageSize = getpagesize();
-  TEST_ASSERT(pageSize > 0, "getpagesize should return positive value");
+  char *data = xmalloc(size);
+  for (size_t i = 0; i < size; ++i)
+    data[i] = patternAt(i);
+  TEST_ASSERT((size_t)write(fd, data, size) == size, "failed to write test data");
+  free(data);
+  return fd;
+}
 
-  // If the file happens to be page-aligned, skip this test
-  if (fileStat.st_size % pageSize == 0) {
-    printf("   (Skipping mmap test - file is page-aligned)\n");
-    close(fd);
-    unlink(tempPath);
-    free(content);
-    return;
+/// Checks that a buffer holds exactly a pattern file of the given size, followed by a zero.
+///
+/// \param buffer the buffer.
+/// \param size the expected size.
+/// \return true if it matches.
+static bool hasPattern(const BufferZ *buffer, size_t size) {
+  const char *data = BufferZ_getStart(buffer);
+  if ((size_t)(BufferZ_getEnd(buffer) - data) != size || data[size] != '\0')
+    return false;
+  for (size_t i = 0; i < size; ++i) {
+    if (data[i] != patternAt(i))
+      return false;
   }
+  return true;
+}
+
+/// Returns the system page size.
+///
+/// \return the page size in bytes.
+static size_t pageSize(void) {
+  long ps = sysconf(_SC_PAGESIZE);
+  TEST_ASSERT(ps > 0, "sysconf(_SC_PAGESIZE) failed");
+  return (size_t)ps;
+}
+
+/// Test that a regular file is read from the start, whatever the descriptor's position, and that
+/// the position is left alone.
+static void testReadIgnoresPosition(void) {
+  char path[64];
+  const size_t size = 40000;
+  int fd = createPatternFile(size, path);
+  off_t pos = lseek(fd, 1000, SEEK_SET);
 
   BufferZ buffer;
-  bool success = FileReader_readFd(fd, &buffer);
-  TEST_ASSERT(success, "FileReader_readFd should succeed");
-
-  // Verify exact content match
-  const char *data = BufferZ_getStart(&buffer);
-  size_t len = BufferZ_getEnd(&buffer) - BufferZ_getStart(&buffer);
-  TEST_ASSERT_INT_EQ(len, contentLen, "buffer length should exactly match content");
-  TEST_ASSERT(strcmp(data, content) == 0, "buffer content should exactly match");
-  TEST_ASSERT_INT_EQ(
-      BufferZ_getId(&buffer),
-      INVALID_BUFFER_ID,
-      "buffer ID should be INVALID_BUFFER_ID by default");
-
-  // Clean up
+  TEST_ASSERT(FileReader_readFd(fd, NULL, FILE_READER_DEFAULT, &buffer), "read should succeed");
+  TEST_ASSERT(hasPattern(&buffer, size), "copy should hold the whole file");
   BufferZ_done(&buffer);
+
+  TEST_ASSERT(FileReader_readFd(fd, NULL, FILE_READER_ALLOW_MMAP, &buffer), "map should succeed");
+  TEST_ASSERT(hasPattern(&buffer, size), "mapping should hold the whole file");
+  BufferZ_done(&buffer);
+
+  TEST_ASSERT(lseek(fd, 0, SEEK_CUR) == pos, "file position should be unchanged");
   close(fd);
-  unlink(tempPath);
-  free(content);
+  unlink(path);
+}
+
+/// Test that a large file is mapped only when FILE_READER_ALLOW_MMAP is passed, and is
+/// unregistered when the buffer is destroyed.
+static void testMmapLargeFile(void) {
+  char path[64];
+  const size_t size = 64 * 1024 + 123;
+  int fd = createPatternFile(size, path);
+  BufferZ buffer;
+
+  TEST_ASSERT(FileReader_readFd(fd, NULL, FILE_READER_DEFAULT, &buffer), "read should succeed");
+  TEST_ASSERT(hasPattern(&buffer, size), "copy should match the file");
+  TEST_ASSERT(
+      FileReader_findMappedFile(BufferZ_getStart(&buffer)) == NULL, "default should not map");
+  BufferZ_done(&buffer);
+
+  TEST_ASSERT(FileReader_readFd(fd, "large.c", FILE_READER_ALLOW_MMAP, &buffer), "map");
+  TEST_ASSERT(hasPattern(&buffer, size), "mapping should match the file");
+  const char *start = BufferZ_getStart(&buffer);
+  const char *name = FileReader_findMappedFile(start + size / 2);
+  TEST_ASSERT(name && strcmp(name, "large.c") == 0, "mapping should be registered by name");
+  TEST_ASSERT(FileReader_findMappedFile(start + size) != NULL, "terminator should be mapped");
+  BufferZ_done(&buffer);
+  TEST_ASSERT(FileReader_findMappedFile(start) == NULL, "done should unregister the mapping");
+
+  TEST_ASSERT(FileReader_readFd(fd, NULL, FILE_READER_ALLOW_MMAP, &buffer), "map unnamed");
+  name = FileReader_findMappedFile(BufferZ_getStart(&buffer));
+  TEST_ASSERT(name && strcmp(name, "<unnamed file>") == 0, "unnamed mapping gets a placeholder");
+  BufferZ_done(&buffer);
+
+  close(fd);
+  unlink(path);
+}
+
+/// Test that a file whose size is a multiple of the page size is mapped and zero-terminated.
+static void testMmapPageMultiple(void) {
+  char path[64];
+  size_t size = pageSize() * 8;
+  int fd = createPatternFile(size, path);
+
+  BufferZ buffer;
+  TEST_ASSERT(FileReader_readPath(path, FILE_READER_ALLOW_MMAP, &buffer), "map should succeed");
+  TEST_ASSERT(FileReader_findMappedFile(BufferZ_getStart(&buffer)) != NULL, "should be mapped");
+  TEST_ASSERT(hasPattern(&buffer, size), "mapping should match and be terminated");
+  BufferZ_done(&buffer);
+
+  close(fd);
+  unlink(path);
+}
+
+/// Test that a small file is copied even when mapping is allowed.
+static void testMmapSmallFileCopied(void) {
+  char path[64];
+  int fd = createPatternFile(1000, path);
+
+  BufferZ buffer;
+  TEST_ASSERT(FileReader_readFd(fd, NULL, FILE_READER_ALLOW_MMAP, &buffer), "read should succeed");
+  TEST_ASSERT(hasPattern(&buffer, 1000), "copy should match the file");
+  TEST_ASSERT(
+      FileReader_findMappedFile(BufferZ_getStart(&buffer)) == NULL, "small file should be copied");
+  BufferZ_done(&buffer);
+
+  close(fd);
+  unlink(path);
+}
+
+/// Test that a mapped buffer keeps its contents and terminator when the file grows.
+static void testMmapFileGrows(void) {
+  char path[64];
+  const size_t size = 20000;
+  int fd = createPatternFile(size, path);
+
+  BufferZ buffer;
+  TEST_ASSERT(FileReader_readFd(fd, NULL, FILE_READER_ALLOW_MMAP, &buffer), "map should succeed");
+  TEST_ASSERT(FileReader_findMappedFile(BufferZ_getStart(&buffer)) != NULL, "should be mapped");
+
+  // Fill the rest of the last page, and more, with non-zero bytes.
+  char junk[8192];
+  memset(junk, 'X', sizeof(junk));
+  TEST_ASSERT(write(fd, junk, sizeof(junk)) == (ssize_t)sizeof(junk), "append should succeed");
+
+  TEST_ASSERT(hasPattern(&buffer, size), "buffer should be unaffected by the append");
+  BufferZ_done(&buffer);
+
+  close(fd);
+  unlink(path);
+}
+
+/// Disables core dumps in a child process that is expected to die of a signal.
+static void disableCoreDumps(void) {
+  struct rlimit rl = {0, 0};
+  setrlimit(RLIMIT_CORE, &rl);
+}
+
+/// Runs a function in a child process with stderr captured.
+///
+/// \param fn the function to run. It should not return normally.
+/// \param arg the argument passed to fn.
+/// \param out receives the child's stderr, zero-terminated.
+/// \param outSize the size of out.
+/// \return the child's wait status.
+static int runChild(void (*fn)(const char *), const char *arg, char *out, size_t outSize) {
+  int pipefd[2];
+  TEST_ASSERT(pipe(pipefd) == 0, "pipe should succeed");
+  fflush(stdout);
+
+  pid_t pid = fork();
+  TEST_ASSERT(pid >= 0, "fork should succeed");
+  if (pid == 0) {
+    close(pipefd[0]);
+    dup2(pipefd[1], STDERR_FILENO);
+    close(pipefd[1]);
+    disableCoreDumps();
+    // Start from the default disposition, so the tests know what a passed-on signal does.
+    signal(SIGBUS, SIG_DFL);
+    fn(arg);
+    _exit(100);
+  }
+
+  close(pipefd[1]);
+  size_t used = 0;
+  ssize_t n;
+  while (used + 1 < outSize && (n = read(pipefd[0], out + used, outSize - used - 1)) > 0)
+    used += (size_t)n;
+  out[used] = '\0';
+  close(pipefd[0]);
+
+  int status;
+  TEST_ASSERT(waitpid(pid, &status, 0) == pid, "waitpid should succeed");
+  return status;
+}
+
+/// Child: maps a file through FileReader, truncates it and touches a page past the new end.
+///
+/// \param path the file to map.
+static void childTruncateMappedFile(const char *path) {
+  if (!FileReader_installMmapFaultHandler())
+    _exit(101);
+  BufferZ buffer;
+  if (!FileReader_readPath(path, FILE_READER_ALLOW_MMAP, &buffer))
+    _exit(102);
+  if (truncate(path, 0) != 0)
+    _exit(103);
+  volatile char c = BufferZ_getStart(&buffer)[20000];
+  (void)c;
+}
+
+/// Child: maps a file directly, bypassing FileReader, truncates it and touches a page past the new
+/// end. FileReader's handler must not claim the fault.
+///
+/// \param path the file to map.
+static void childTruncateForeignMapping(const char *path) {
+  if (!FileReader_installMmapFaultHandler())
+    _exit(101);
+  int fd = open(path, O_RDONLY);
+  if (fd < 0)
+    _exit(102);
+  volatile const char *p = mmap(NULL, 40000, PROT_READ, MAP_PRIVATE, fd, 0);
+  if (p == MAP_FAILED)
+    _exit(103);
+  if (truncate(path, 0) != 0)
+    _exit(104);
+  char c = p[20000];
+  (void)c;
+}
+
+/// Child: sends itself SIGBUS. FileReader's handler must pass it on.
+///
+/// \param arg unused.
+static void childRaiseSigbus(const char *arg) {
+  (void)arg;
+  if (!FileReader_installMmapFaultHandler())
+    _exit(101);
+  raise(SIGBUS);
+}
+
+/// Test that the fault handler reports a truncated mapped file, and passes on other SIGBUS.
+static void testMmapFaultHandler(void) {
+  char path[64];
+  char out[512];
+
+  int fd = createPatternFile(40000, path);
+  close(fd);
+  int status = runChild(childTruncateMappedFile, path, out, sizeof(out));
+  TEST_ASSERT(WIFEXITED(status) && WEXITSTATUS(status) == 1, "child should exit with status 1");
+  char expected[256];
+  snprintf(
+      expected,
+      sizeof(expected),
+      "fatal error: %s: file was truncated or could not be read while in use\n",
+      path);
+  TEST_ASSERT(strcmp(out, expected) == 0, "handler should name the truncated file");
+  unlink(path);
+
+  fd = createPatternFile(40000, path);
+  close(fd);
+  status = runChild(childTruncateForeignMapping, path, out, sizeof(out));
+  TEST_ASSERT(
+      WIFSIGNALED(status) && WTERMSIG(status) == SIGBUS, "foreign fault should kill with SIGBUS");
+  TEST_ASSERT(out[0] == '\0', "foreign fault should not be reported");
+  unlink(path);
+
+  status = runChild(childRaiseSigbus, NULL, out, sizeof(out));
+  TEST_ASSERT(
+      WIFSIGNALED(status) && WTERMSIG(status) == SIGBUS, "raised SIGBUS should be passed on");
 }
 
 /// Test seekable file optimization with precise size allocation.
@@ -300,7 +526,7 @@ static void testSeekableOptimization(void) {
   TEST_ASSERT_INT_EQ((size_t)fileStat.st_size, contentLen, "file size should match content");
 
   BufferZ buffer;
-  bool success = FileReader_readFd(fd, &buffer);
+  bool success = FileReader_readFd(fd, NULL, FILE_READER_DEFAULT, &buffer);
   TEST_ASSERT(success, "FileReader_readFd should succeed");
 
   // Verify exact content match (ensures optimized path worked correctly)
@@ -334,6 +560,181 @@ static void testDestructorHandling(void) {
   // If this doesn't crash, the destructor worked
 }
 
+/// Address of the foreign mapping touched by childForeignFaultToPrevHandler().
+static volatile const char *s_foreignAddr;
+
+/// A previous SIGBUS handler for the chaining tests. It exits with 0 if it received the expected
+/// signal information: a sigqueue() value of 42, or a fault at s_foreignAddr.
+///
+/// \param sig the signal number.
+/// \param info details of the signal.
+/// \param ucontext unused.
+static void prevSigbusHandler(int sig, siginfo_t *info, void *ucontext) {
+  (void)sig;
+  (void)ucontext;
+  if (info->si_code == SI_QUEUE)
+    _exit(info->si_value.sival_int == 42 ? 0 : 110);
+  if (info->si_code == BUS_ADRERR || info->si_code == BUS_OBJERR)
+    _exit(info->si_addr == (void *)s_foreignAddr ? 0 : 111);
+  _exit(112);
+}
+
+/// A previous SIGBUS handler installed with SIGUSR1 in its mask and SA_NODEFER. It exits with 0 if
+/// SIGUSR1 is blocked and SIGBUS is not.
+///
+/// \param sig the signal number.
+/// \param info unused.
+/// \param ucontext unused.
+static void prevMaskHandler(int sig, siginfo_t *info, void *ucontext) {
+  (void)sig;
+  (void)info;
+  (void)ucontext;
+  sigset_t cur;
+  sigprocmask(SIG_BLOCK, NULL, &cur);
+  _exit(sigismember(&cur, SIGUSR1) == 1 && sigismember(&cur, SIGBUS) == 0 ? 0 : 113);
+}
+
+/// Installs prevSigbusHandler() with SA_RESTART, then FileReader's handler.
+static void installPrevThenFileReaderHandler(void) {
+  struct sigaction sa;
+  memset(&sa, 0, sizeof(sa));
+  sa.sa_sigaction = prevSigbusHandler;
+  sa.sa_flags = SA_SIGINFO | SA_RESTART;
+  sigemptyset(&sa.sa_mask);
+  if (sigaction(SIGBUS, &sa, NULL) != 0 || !FileReader_installMmapFaultHandler())
+    _exit(101);
+}
+
+#ifndef __APPLE__
+/// Child: checks that a queued SIGBUS reaches the previous handler with its value, and that
+/// SA_RESTART was kept. macOS has no sigqueue().
+///
+/// \param arg unused.
+static void childQueuedSigbusToPrevHandler(const char *arg) {
+  (void)arg;
+  installPrevThenFileReaderHandler();
+  struct sigaction cur;
+  if (sigaction(SIGBUS, NULL, &cur) != 0 || !(cur.sa_flags & SA_RESTART))
+    _exit(102);
+  union sigval value;
+  value.sival_int = 42;
+  sigqueue(getpid(), SIGBUS, value);
+}
+#endif
+
+/// Child: checks that a SIGBUS under SIG_DFL combined with SA_SIGINFO is passed on as SIG_DFL.
+///
+/// \param arg unused.
+static void childDefaultWithSiginfo(const char *arg) {
+  (void)arg;
+  struct sigaction sa;
+  memset(&sa, 0, sizeof(sa));
+  sa.sa_handler = SIG_DFL;
+  sa.sa_flags = SA_SIGINFO;
+  sigemptyset(&sa.sa_mask);
+  if (sigaction(SIGBUS, &sa, NULL) != 0 || !FileReader_installMmapFaultHandler())
+    _exit(101);
+  raise(SIGBUS);
+}
+
+/// Child: checks that the previous action's mask and SA_NODEFER are in effect when the previous
+/// handler is called.
+///
+/// \param arg unused.
+static void childPrevMaskAndNodefer(const char *arg) {
+  (void)arg;
+  struct sigaction sa;
+  memset(&sa, 0, sizeof(sa));
+  sa.sa_sigaction = prevMaskHandler;
+  sa.sa_flags = SA_SIGINFO | SA_NODEFER;
+  sigemptyset(&sa.sa_mask);
+  sigaddset(&sa.sa_mask, SIGUSR1);
+  if (sigaction(SIGBUS, &sa, NULL) != 0 || !FileReader_installMmapFaultHandler())
+    _exit(101);
+  raise(SIGBUS);
+}
+
+/// Child: checks that a fault in a mapping FileReader doesn't own reaches the previous handler
+/// with the faulting address.
+///
+/// \param path a file of at least 40000 bytes.
+static void childForeignFaultToPrevHandler(const char *path) {
+  installPrevThenFileReaderHandler();
+  int fd = open(path, O_RDONLY);
+  if (fd < 0)
+    _exit(103);
+  const char *p = mmap(NULL, 40000, PROT_READ, MAP_PRIVATE, fd, 0);
+  if (p == MAP_FAILED)
+    _exit(104);
+  if (truncate(path, 0) != 0)
+    _exit(105);
+  s_foreignAddr = p + 20000;
+  char c = *s_foreignAddr;
+  (void)c;
+}
+
+/// Test that SIGBUS signals FileReader doesn't own reach a previous handler function intact.
+static void testMmapFaultHandlerChaining(void) {
+  char path[64];
+  char out[512];
+
+  int status;
+#ifndef __APPLE__
+  status = runChild(childQueuedSigbusToPrevHandler, NULL, out, sizeof(out));
+  TEST_ASSERT(
+      WIFEXITED(status) && WEXITSTATUS(status) == 0,
+      "queued SIGBUS should reach the previous handler with its value");
+#endif
+
+  status = runChild(childDefaultWithSiginfo, NULL, out, sizeof(out));
+  TEST_ASSERT(
+      WIFSIGNALED(status) && WTERMSIG(status) == SIGBUS,
+      "SIG_DFL with SA_SIGINFO should be passed on as SIG_DFL");
+
+  status = runChild(childPrevMaskAndNodefer, NULL, out, sizeof(out));
+  TEST_ASSERT(
+      WIFEXITED(status) && WEXITSTATUS(status) == 0,
+      "previous handler should run with its own mask and SA_NODEFER");
+
+  int fd = createPatternFile(40000, path);
+  close(fd);
+  status = runChild(childForeignFaultToPrevHandler, path, out, sizeof(out));
+  TEST_ASSERT(
+      WIFEXITED(status) && WEXITSTATUS(status) == 0,
+      "foreign fault should reach the previous handler with its address");
+  unlink(path);
+}
+
+/// Test that a regular file whose size is reported as 0 is read from the start until EOF,
+/// leaving the position alone.
+static void testReadZeroSizeRegularFile(void) {
+#ifdef __linux__
+  int fd = open("/proc/self/cmdline", O_RDONLY);
+  TEST_ASSERT(fd >= 0, "should open /proc/self/cmdline");
+  struct stat st;
+  TEST_ASSERT(fstat(fd, &st) == 0 && S_ISREG(st.st_mode) && st.st_size == 0, "zero-size file");
+
+  BufferZ whole;
+  TEST_ASSERT(FileReader_readFd(fd, NULL, FILE_READER_DEFAULT, &whole), "first read");
+  size_t len = (size_t)(BufferZ_getEnd(&whole) - BufferZ_getStart(&whole));
+  TEST_ASSERT(len > 1, "cmdline should not be empty");
+
+  char c;
+  TEST_ASSERT(read(fd, &c, 1) == 1, "should consume one byte");
+  BufferZ again;
+  TEST_ASSERT(FileReader_readFd(fd, NULL, FILE_READER_DEFAULT, &again), "second read");
+  TEST_ASSERT(
+      (size_t)(BufferZ_getEnd(&again) - BufferZ_getStart(&again)) == len &&
+          memcmp(BufferZ_getStart(&again), BufferZ_getStart(&whole), len) == 0,
+      "should read from the start regardless of position");
+  TEST_ASSERT(lseek(fd, 0, SEEK_CUR) == 1, "position should be unchanged");
+
+  BufferZ_done(&whole);
+  BufferZ_done(&again);
+  close(fd);
+#endif
+}
+
 int test_file_reader_main(void) {
   printf("Running file_reader tests...\n");
 
@@ -358,8 +759,29 @@ int test_file_reader_main(void) {
   testInvalidPath();
   printf("✓ Invalid path test passed\n");
 
-  testMmapOptimization();
-  printf("✓ Memory mapping optimization test passed\n");
+  testReadIgnoresPosition();
+  printf("✓ Read ignores file position test passed\n");
+
+  testMmapLargeFile();
+  printf("✓ Mmap large file test passed\n");
+
+  testMmapPageMultiple();
+  printf("✓ Mmap page-multiple file test passed\n");
+
+  testMmapSmallFileCopied();
+  printf("✓ Mmap small file copied test passed\n");
+
+  testMmapFileGrows();
+  printf("✓ Mmap file grows test passed\n");
+
+  testMmapFaultHandler();
+  printf("✓ Mmap fault handler test passed\n");
+
+  testMmapFaultHandlerChaining();
+  printf("✓ Mmap fault handler chaining test passed\n");
+
+  testReadZeroSizeRegularFile();
+  printf("✓ Zero-size regular file test passed\n");
 
   testSeekableOptimization();
   printf("✓ Seekable optimization test passed\n");
