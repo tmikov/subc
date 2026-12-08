@@ -5,8 +5,10 @@
 
 #include "StringBuffer.h"
 #include "Terminal.h"
+#include "xmalloc.h"
 
 #include <assert.h>
+#include <stdarg.h>
 #include <stdlib.h>
 #include <unistd.h>
 
@@ -35,9 +37,8 @@ void SourceMgr_init(SourceMgr *sm) {
   RBTree_init(&sm->buffersTree, sizeof(SourceBuffer *), compareBufferToBuffer, NULL);
 
   // Initialize all warnings to default state
-  for (unsigned int i = 0; i < WARN_COUNT; i++) {
+  for (unsigned int i = 0; i < WARN_COUNT; ++i)
     sm->warningStates[i] = WARN_STATE_DEFAULT;
-  }
 
   sm->errorCount = 0;
   sm->warningCount = 0;
@@ -91,7 +92,13 @@ BufferID SourceMgr_addBuffer(SourceMgr *sm, SourceBuffer *buffer) {
   return id;
 }
 
-/// Custom comparison function for finding a buffer containing a specific SMLoc.
+/// Comparator for finding the buffer containing a location; a location at a buffer's NUL
+/// terminator is in that buffer.
+///
+/// \param smloc The location (an SMLoc)
+/// \param ppBuffer Pointer to a SourceBuffer pointer
+/// \param context Unused context parameter
+/// \return -1 if the location is before the buffer, 1 if after it, 0 if in it
 static int buffer_cmp(const void *smloc, const void *ppBuffer, void *context) {
   (void)context; // Unused context
   SMLoc loc = (SMLoc)smloc;
@@ -127,28 +134,15 @@ void SourceMgr_setWarningState(SourceMgr *sm, WarningID id, WarningState state) 
 void SourceMgr_setAllWarningsState(SourceMgr *sm, WarningState state) {
   assert(sm != NULL && "sm cannot be NULL");
 
-  for (unsigned int i = 0; i < WARN_COUNT; i++) {
+  for (unsigned int i = 0; i < WARN_COUNT; ++i)
     sm->warningStates[i] = state;
-  }
 }
 
 bool SourceMgr_shouldReportWarning(SourceMgr *sm, WarningID id) {
   assert(sm != NULL && "sm cannot be NULL");
+  assert(id < WARN_COUNT && "invalid warning ID");
 
-  if (id >= WARN_COUNT) {
-    return true; // Report unknown warnings by default
-  }
-
-  switch (sm->warningStates[id]) {
-  case WARN_STATE_DEFAULT:
-  case WARN_STATE_ENABLED:
-  case WARN_STATE_ERROR:
-    return true;
-  case WARN_STATE_DISABLED:
-    return false;
-  }
-
-  return true; // Default to reporting
+  return sm->warningStates[id] != WARN_STATE_DISABLED;
 }
 
 void SourceMgr_setDiagnosticHandler(SourceMgr *sm, DiagnosticHandler handler, void *context) {
@@ -161,6 +155,7 @@ void SourceMgr_setDiagnosticHandler(SourceMgr *sm, DiagnosticHandler handler, vo
 void SourceMgr_setDiagnosticOptions(SourceMgr *sm, const DiagnosticOptions *options) {
   assert(sm != NULL && "sm cannot be NULL");
   assert(options != NULL && "options cannot be NULL");
+  assert(options->tabWidth >= 1 && "tabWidth must be at least 1");
 
   sm->diagnosticOptions = *options;
 }
@@ -187,270 +182,9 @@ bool SourceMgr_hasErrors(SourceMgr *sm) {
   return sm->errorCount != 0 || sm->fatalCount != 0;
 }
 
-// Forward declarations for diagnostic implementation
-static void printDefaultDiagnostic(SourceMgr *sm, const DiagnosticInfo *info);
-static void updateDiagnosticCounts(SourceMgr *sm, const DiagnosticInfo *info);
-
-void SourceMgr_reportDiagnostic(SourceMgr *sm, const DiagnosticInfo *info) {
+bool SourceMgr_getLineInfo(SourceMgr *sm, SourceBuffer *sb, SMLoc loc, SourceBufferLineInfo *info) {
   assert(sm != NULL && "sm cannot be NULL");
   assert(info != NULL && "info cannot be NULL");
-
-  // Check if we've hit the diagnostic limit
-  if (sm->diagnosticLimitReached) {
-    return; // Ignore all diagnostics after limit
-  }
-
-  // Use in case we need to convert a warning to an error.
-  DiagnosticInfo errorInfo;
-
-  // Check if we should report this diagnostic
-  if (info->kind == DIAG_KIND_WARNING && info->warningId != WARN_NONE) {
-    if (!SourceMgr_shouldReportWarning(sm, info->warningId)) {
-      return; // Warning is disabled
-    }
-
-    // Check if warning should be treated as error
-    if (sm->warningStates[info->warningId] == WARN_STATE_ERROR) {
-      // Create a copy with error kind
-      errorInfo = *info;
-      errorInfo.kind = DIAG_KIND_ERROR;
-      info = &errorInfo;
-    }
-  }
-
-  // Check if this diagnostic would exceed the limit
-  if (sm->diagnosticOptions.maxDiagnostics > 0 &&
-      (info->kind == DIAG_KIND_ERROR || info->kind == DIAG_KIND_WARNING ||
-       info->kind == DIAG_KIND_FATAL)) {
-    unsigned int totalDiagnostics = sm->errorCount + sm->warningCount + sm->fatalCount;
-    if (totalDiagnostics >= sm->diagnosticOptions.maxDiagnostics) {
-      sm->diagnosticLimitReached = true;
-
-      DiagnosticInfo limitInfo = {
-          .kind = DIAG_KIND_NOTE,
-          .message = "diagnostic limit reached",
-          .primaryLoc = info->primaryLoc,
-          .noteCount = 0,
-      };
-      if (sm->diagnosticHandler != NULL)
-        sm->diagnosticHandler(&limitInfo, sm->diagnosticContext);
-      else
-        printDefaultDiagnostic(sm, &limitInfo);
-      return;
-    }
-  }
-
-  // Update statistics
-  updateDiagnosticCounts(sm, info);
-
-  // Use custom handler if available
-  if (sm->diagnosticHandler != NULL)
-    sm->diagnosticHandler(info, sm->diagnosticContext);
-  else
-    printDefaultDiagnostic(sm, info);
-
-  // Report associated notes
-  for (unsigned int i = 0; i < info->noteCount; i++) {
-    if (info->notes[i] != NULL) {
-      SourceMgr_reportDiagnostic(sm, info->notes[i]);
-    }
-  }
-}
-
-/// Update diagnostic counts based on diagnostic kind.
-static void updateDiagnosticCounts(SourceMgr *sm, const DiagnosticInfo *info) {
-  switch (info->kind) {
-  case DIAG_KIND_ERROR:
-    sm->errorCount++;
-    break;
-  case DIAG_KIND_WARNING:
-    sm->warningCount++;
-    break;
-  case DIAG_KIND_FATAL:
-    sm->fatalCount++;
-    break;
-  case DIAG_KIND_NOTE:
-    // Notes don't affect counts
-    break;
-  }
-}
-
-/// Get diagnostic kind name for display.
-static const char *getDiagnosticKindName(DiagnosticKind kind) {
-  switch (kind) {
-  case DIAG_KIND_ERROR:
-    return "error";
-  case DIAG_KIND_WARNING:
-    return "warning";
-  case DIAG_KIND_NOTE:
-    return "note";
-  case DIAG_KIND_FATAL:
-    return "fatal error";
-  }
-  return "unknown";
-}
-
-/// Expand tabs in a string for display.
-/// Appends the tab-expanded string to the provided StringBuffer.
-static void expandTabs(StringBuffer *sb, const char *str, size_t len, unsigned int tabWidth) {
-  assert(sb != NULL && "sb cannot be NULL");
-
-  size_t column = 0;
-  for (size_t i = 0; i < len; i++) {
-    if (str[i] == '\t') {
-      size_t spaces = tabWidth - (column % tabWidth);
-      for (size_t j = 0; j < spaces; j++) {
-        StringBuffer_pushBack(sb, ' ');
-        column++;
-      }
-    } else {
-      StringBuffer_pushBack(sb, str[i]);
-      column++;
-    }
-  }
-}
-
-/// Calculate display column considering tabs.
-static size_t
-calculateDisplayColumn(const char *lineStart, const char *pos, unsigned int tabWidth) {
-  size_t column = 0;
-  for (const char *p = lineStart; p < pos; p++) {
-    if (*p == '\t') {
-      column += tabWidth - (column % tabWidth);
-    } else {
-      column++;
-    }
-  }
-  return column;
-}
-
-/// Print source line with caret/range indicators.
-static void printSourceLine(
-    SourceMgr *sm,
-    bool useColor,
-    StringRef line,
-    SMLoc loc,
-    SMRange range,
-    FILE *stream) {
-  // Get the width of the terminal the diagnostics go to (the default if it is not a terminal).
-  TerminalSize termSize;
-  Terminal_getSize(stream, &termSize);
-  unsigned int termWidth = termSize.columns;
-
-  // Expand tabs in the line
-  StringBuffer expandedLine;
-  StringBuffer_init(&expandedLine);
-  expandTabs(&expandedLine, line.data, line.length, sm->diagnosticOptions.tabWidth);
-  size_t expandedLen = expandedLine.length;
-
-  // Calculate display column
-  size_t displayCol = calculateDisplayColumn(line.data, loc, sm->diagnosticOptions.tabWidth);
-
-  // Determine visible window
-  size_t windowStart = 0;
-  size_t windowEnd = expandedLen;
-  bool truncatedStart = false;
-  bool truncatedEnd = false;
-
-  // Reserve space for line prefix and ellipsis
-  const size_t prefixWidth = 8; // Space for line number prefix
-  const size_t ellipsisWidth = 3; // "..."
-  const size_t availableWidth = termWidth > prefixWidth ? termWidth - prefixWidth : 40;
-
-  if (expandedLen > availableWidth) {
-    // Center around the error column
-    size_t halfWidth = availableWidth / 2;
-
-    if (displayCol > halfWidth + ellipsisWidth) {
-      windowStart = displayCol - halfWidth;
-      truncatedStart = true;
-    }
-
-    if (windowStart + availableWidth < expandedLen) {
-      windowEnd = windowStart + availableWidth - (truncatedStart ? ellipsisWidth : 0);
-      truncatedEnd = true;
-      if (windowEnd > ellipsisWidth)
-        windowEnd -= ellipsisWidth;
-    }
-  }
-
-  // Print the line
-  if (truncatedStart) {
-    fprintf(stream, "...");
-  }
-  fprintf(stream, "%.*s", (int)(windowEnd - windowStart), expandedLine.data + windowStart);
-  if (truncatedEnd) {
-    fprintf(stream, "...");
-  }
-  fprintf(stream, "\n");
-
-  // Print caret line
-  if (sm->diagnosticOptions.showCarets) {
-    // Adjust display column for window
-    size_t adjustedCol = displayCol - windowStart;
-    if (truncatedStart) {
-      fprintf(stream, "   "); // Space for "..."
-    }
-
-    // Print spaces up to the caret
-    for (size_t i = 0; i < adjustedCol; i++) {
-      fprintf(stream, " ");
-    }
-
-    if (useColor)
-      Terminal_setGreen(stream);
-
-    if (range.start != NULL && range.end != NULL && range.end > range.start) {
-      // Print caret or range
-      // Calculate range start column
-      size_t rangeStartCol =
-          calculateDisplayColumn(line.data, range.start, sm->diagnosticOptions.tabWidth);
-
-      // Check if range.end is on the same line
-      bool multiLineRange = false;
-      size_t rangeEndCol;
-
-      // Check if range.end is within the current line bounds
-      const char *lineEnd = line.data + line.length;
-      if (range.end >= line.data && range.end <= lineEnd) {
-        // Range ends on same line
-        rangeEndCol = calculateDisplayColumn(line.data, range.end, sm->diagnosticOptions.tabWidth);
-      } else {
-        // Range spans multiple lines - highlight to end of current line
-        multiLineRange = true;
-        rangeEndCol = expandedLen; // Use the expanded line length
-      }
-
-      if (rangeStartCol >= windowStart && rangeStartCol < windowEnd) {
-        // Print tildes for the range
-        size_t rangeLen = rangeEndCol - rangeStartCol;
-        if (rangeLen == 0)
-          rangeLen = 1;
-
-        fprintf(stream, "^");
-        for (size_t i = 1; i < rangeLen && rangeStartCol + i < windowEnd; i++) {
-          fprintf(stream, "~");
-        }
-
-        // If multi-line range and we have room, add indicator
-        if (multiLineRange && rangeStartCol + rangeLen < windowEnd) {
-          fprintf(stream, ">");
-        }
-      }
-    } else {
-      // Single caret
-      fprintf(stream, "^");
-    }
-    if (useColor)
-      Terminal_setNormal(stream);
-    fprintf(stream, "\n");
-  }
-
-  StringBuffer_done(&expandedLine);
-}
-
-bool SourceMgr_getLineInfo(SourceMgr *sm, SourceBuffer *sb, SMLoc loc, SourceBufferLineInfo *info) {
-  assert(info != NULL && "lineInfo cannot be NULL");
 
   if (!sb) {
     BufferID bufferId = SourceMgr_findBufferContainingLoc(sm, loc);
@@ -465,38 +199,285 @@ bool SourceMgr_getLineInfo(SourceMgr *sm, SourceBuffer *sb, SMLoc loc, SourceBuf
   return SourceBuffer_getLineInfo(sb, loc, info);
 }
 
-/// Default diagnostic printer implementation.
+/// \return the display name of a diagnostic kind.
+static const char *getDiagnosticKindName(DiagnosticKind kind) {
+  switch (kind) {
+  case DIAG_KIND_ERROR:
+    return "error";
+  case DIAG_KIND_WARNING:
+    return "warning";
+  case DIAG_KIND_NOTE:
+    return "note";
+  case DIAG_KIND_FATAL:
+    return "fatal error";
+  }
+  return "unknown";
+}
+
+/// Compute the display width of one byte of a source line and how it is shown. A tab extends to
+/// the next multiple of \p tabWidth and is shown as spaces. A UTF-8 continuation byte
+/// (0x80-0xBF) that continues a sequence started by a lead byte (0xC0-0xFF) has width 0, so a
+/// multi-byte character takes one column. A control byte (< 0x20 or 0x7F) and a stray
+/// continuation byte are shown as '?'. Every other byte takes one column and is shown as is.
+///
+/// \param ch The byte
+/// \param column The display column at which \p ch starts
+/// \param tabWidth Tab expansion width (at least 1)
+/// \param pending In: the number of continuation bytes the current UTF-8 sequence still
+///   expects (0 at the start of the line); out: the same after \p ch
+/// \param shown Receives the byte to print for each column of \p ch (or \p ch itself if the
+///   width is 0)
+/// \return the number of columns \p ch takes
+static size_t byteWidth(
+    unsigned char ch,
+    size_t column,
+    unsigned int tabWidth,
+    unsigned int *pending,
+    unsigned char *shown) {
+  if ((ch & 0xC0) == 0x80 && *pending != 0) {
+    --*pending;
+    *shown = ch;
+    return 0;
+  }
+  *pending = ch >= 0xF0 ? 3 : ch >= 0xE0 ? 2 : ch >= 0xC0 ? 1 : 0;
+  if (ch == '\t') {
+    *shown = ' ';
+    return tabWidth - column % tabWidth;
+  }
+  *shown = ch < 0x20 || ch == 0x7F || (ch & 0xC0) == 0x80 ? '?' : ch;
+  return 1;
+}
+
+/// Compute the display column of a position in a line (see byteWidth()).
+///
+/// \param lineStart The start of the line (where no UTF-8 sequence is pending)
+/// \param pos A position in the line, not before \p lineStart
+/// \param tabWidth Tab expansion width (at least 1)
+/// \return the display column (0-based) of \p pos
+static size_t displayColumn(const char *lineStart, const char *pos, unsigned int tabWidth) {
+  size_t column = 0;
+  unsigned int pending = 0;
+  unsigned char shown;
+  for (const char *p = lineStart; p < pos; ++p)
+    column += byteWidth((unsigned char)*p, column, tabWidth, &pending, &shown);
+  return column;
+}
+
+/// A source line in printable form, with the position of each display column in it.
+typedef struct ExpandedLine {
+  /// The printable text: tabs expanded to spaces, control bytes replaced by '?'.
+  StringBuffer text;
+  /// Number of display columns of \c text.
+  size_t columns;
+  /// colStart[c] is the offset in \c text of the first byte of column c, for c <= columns
+  /// (colStart[columns] is the length of \c text). A column includes the UTF-8 continuation
+  /// bytes that follow it, so printing whole columns never splits a character.
+  size_t *colStart;
+} ExpandedLine;
+
+/// Initialize an ExpandedLine from a source line.
+///
+/// \param el The ExpandedLine to initialize
+/// \param line The source line
+/// \param tabWidth Tab expansion width (at least 1)
+static void ExpandedLine_init(ExpandedLine *el, StringRef line, unsigned int tabWidth) {
+  StringBuffer_init(&el->text);
+  el->columns = displayColumn(line.data, line.data + line.length, tabWidth);
+  el->colStart = xmallocArray(el->columns + 1, sizeof(size_t));
+
+  size_t column = 0;
+  unsigned int pending = 0;
+  for (size_t i = 0; i < line.length; ++i) {
+    unsigned char shown;
+    size_t width = byteWidth((unsigned char)line.data[i], column, tabWidth, &pending, &shown);
+    // A continuation byte (width 0) belongs to the column before it; it always follows one.
+    if (width == 0)
+      StringBuffer_pushBack(&el->text, (char)shown);
+    for (; width != 0; --width) {
+      el->colStart[column++] = el->text.length;
+      StringBuffer_pushBack(&el->text, (char)shown);
+    }
+  }
+  assert(column == el->columns && "column count mismatch");
+  el->colStart[column] = el->text.length;
+}
+
+/// Free an ExpandedLine.
+///
+/// \param el The ExpandedLine
+static void ExpandedLine_done(ExpandedLine *el) {
+  free(el->colStart);
+  StringBuffer_done(&el->text);
+}
+
+/// Print the columns [\p from, \p to) of an expanded line, or as many of them as it has.
+///
+/// \param stream The output stream
+/// \param el The expanded line
+/// \param from The first column
+/// \param to The column after the last one
+static void printColumns(FILE *stream, const ExpandedLine *el, size_t from, size_t to) {
+  if (to > el->columns)
+    to = el->columns;
+  if (from < to)
+    fwrite(el->text.data + el->colStart[from], 1, el->colStart[to] - el->colStart[from], stream);
+}
+
+/// Append the marker line of a source line to an empty StringBuffer: '~' under the part of
+/// \p range on the line and '^' at the caret column, with no trailing spaces.
+///
+/// \param out The empty StringBuffer to append to
+/// \param line The source line
+/// \param caretCol The display column of the caret
+/// \param range The range to highlight, in the same buffer as \p line, or {NULL, NULL}
+/// \param tabWidth Tab expansion width (at least 1)
+static void buildMarker(
+    StringBuffer *out,
+    StringRef line,
+    size_t caretCol,
+    SMRange range,
+    unsigned int tabWidth) {
+  const char *lineEnd = line.data + line.length;
+  size_t rangeStartCol = 0;
+  size_t rangeEndCol = 0;
+  // Highlight the part of the range on this line; a range spanning lines is cut at the line ends.
+  if (range.start != NULL && range.start < range.end && range.start <= lineEnd &&
+      range.end > line.data) {
+    rangeStartCol =
+        displayColumn(line.data, range.start > line.data ? range.start : line.data, tabWidth);
+    rangeEndCol = displayColumn(line.data, range.end < lineEnd ? range.end : lineEnd, tabWidth);
+  }
+
+  size_t length = caretCol + 1 > rangeEndCol ? caretCol + 1 : rangeEndCol;
+  for (size_t col = 0; col < length; ++col) {
+    char ch = ' ';
+    if (col == caretCol)
+      ch = '^';
+    else if (col >= rangeStartCol && col < rangeEndCol)
+      ch = '~';
+    StringBuffer_pushBack(out, ch);
+  }
+}
+
+/// Print the characters [\p from, \p to) of a marker line (one character per column), or as
+/// many of them as it has.
+///
+/// \param stream The output stream
+/// \param marker The marker line
+/// \param from The first column
+/// \param to The column after the last one
+static void printMarker(FILE *stream, const StringBuffer *marker, size_t from, size_t to) {
+  if (to > marker->length)
+    to = marker->length;
+  if (from < to)
+    fwrite(marker->data + from, 1, to - from, stream);
+}
+
+/// Width of the "..." that marks a truncated line.
+#define ELLIPSIS_WIDTH 3
+/// Terminals narrower than this are not truncated: it is the smallest width that fits one
+/// column of text between two ellipses.
+#define MIN_TRUNCATION_WIDTH (2 * ELLIPSIS_WIDTH + 1)
+
+/// Print a source line and, if enabled, its marker line. If the stream is a terminal at least
+/// MIN_TRUNCATION_WIDTH columns wide and the lines are wider than it, they are cut to a window
+/// around the caret, marked with "...", that fits the terminal.
+///
+/// \param sm The SourceMgr
+/// \param useColor Whether to color the marker
+/// \param line The source line, without its newline
+/// \param loc The caret location: in \p line or just past its end
+/// \param range The range to highlight, in the same buffer as \p line, or {NULL, NULL}
+static void
+printSourceLine(SourceMgr *sm, bool useColor, StringRef line, SMLoc loc, SMRange range) {
+  FILE *stream = sm->diagnosticStream;
+  unsigned int tabWidth = sm->diagnosticOptions.tabWidth;
+  assert(tabWidth >= 1 && "tabWidth must be at least 1");
+
+  size_t caretCol = displayColumn(line.data, loc, tabWidth);
+  ExpandedLine text;
+  ExpandedLine_init(&text, line, tabWidth);
+  StringBuffer marker;
+  StringBuffer_init(&marker);
+  if (sm->diagnosticOptions.showCarets)
+    buildMarker(&marker, line, caretCol, range, tabWidth);
+
+  size_t total = text.columns > marker.length ? text.columns : marker.length;
+  size_t windowStart = 0;
+  size_t windowEnd = total;
+  TerminalSize termSize;
+  Terminal_getSize(stream, &termSize);
+  size_t termWidth = (size_t)termSize.columns;
+  if (isatty(fileno(stream)) && termWidth >= MIN_TRUNCATION_WIDTH && total > termWidth) {
+    // Leave room for an ellipsis on both sides and center the window on the caret.
+    size_t room = termWidth - 2 * ELLIPSIS_WIDTH;
+    windowStart = caretCol > room / 2 ? caretCol - room / 2 : 0;
+    if (windowStart + room > total)
+      windowStart = total - room;
+    windowEnd = windowStart + room;
+  }
+
+  if (windowStart != 0)
+    fputs("...", stream);
+  printColumns(stream, &text, windowStart, windowEnd);
+  if (windowEnd < text.columns)
+    fputs("...", stream);
+  fputc('\n', stream);
+
+  if (sm->diagnosticOptions.showCarets) {
+    if (windowStart != 0)
+      fputs("   ", stream);
+    if (useColor)
+      Terminal_setGreen(stream);
+    printMarker(stream, &marker, windowStart, windowEnd);
+    if (useColor)
+      Terminal_setNormal(stream);
+    fputc('\n', stream);
+  }
+
+  StringBuffer_done(&marker);
+  ExpandedLine_done(&text);
+}
+
+/// Render a diagnostic and its secondary locations to the diagnostic stream.
+///
+/// \param sm The SourceMgr
+/// \param info The diagnostic
 static void printDefaultDiagnostic(SourceMgr *sm, const DiagnosticInfo *info) {
   FILE *stream = sm->diagnosticStream;
-  bool useColor = sm->diagnosticOptions.showColors && isatty(fileno(stream));
+  const DiagnosticOptions *opts = &sm->diagnosticOptions;
+  bool useColor = opts->showColors && isatty(fileno(stream));
 
-  // Get buffer if we have a location
+  // Find the line of the location. A location past the end of the line (on its newline, a CR
+  // before it, or the end of the buffer) is shown just past the last character.
   SourceBuffer *buffer = NULL;
-  if (info->primaryLoc != NULL) {
-    BufferID bufferId = SourceMgr_findBufferContainingLoc(sm, info->primaryLoc);
-    if (bufferId != INVALID_BUFFER_ID)
-      buffer = SourceMgr_getBuffer(sm, bufferId);
-  }
-
-  // Enable bold for the entire diagnostic line if using color
-  if (useColor) {
-    Terminal_setBold(stream);
-  }
-
-  // Print location info
   SourceBufferLineInfo lineInfo;
-  if (buffer != NULL && sm->diagnosticOptions.showLineNumbers &&
-      SourceMgr_getLineInfo(sm, buffer, info->primaryLoc, &lineInfo)) {
-    // Print filename:
-    fprintf(stream, "%s:", lineInfo.logicalFileName ? lineInfo.logicalFileName->data : "<unknown>");
-    // Print line:column
-    size_t column = info->primaryLoc - lineInfo.lineContents.data;
-    fprintf(stream, "%zu:%zu: ", lineInfo.logicalLineNo, column + 1); // Convert to 1-based
-  } else {
-    fprintf(stream, "<unknown>:");
+  SMLoc loc = NULL;
+  BufferID bufferId = SourceMgr_findBufferContainingLoc(sm, info->primaryLoc);
+  if (bufferId != INVALID_BUFFER_ID) {
+    buffer = SourceMgr_getBuffer(sm, bufferId);
+    bool found = SourceBuffer_getLineInfo(buffer, info->primaryLoc, &lineInfo);
+    assert(found && "a location in a buffer has line info");
+    (void)found;
+    const char *lineEnd = lineInfo.lineContents.data + lineInfo.lineContents.length;
+    loc = info->primaryLoc < lineEnd ? info->primaryLoc : lineEnd;
   }
 
-  // Print diagnostic kind with color (already in bold mode)
+  // Bold for the entire diagnostic line.
+  if (useColor)
+    Terminal_setBold(stream);
+
+  if (buffer != NULL) {
+    fprintf(stream, "%s:", lineInfo.logicalFileName ? lineInfo.logicalFileName->data : "<unknown>");
+    if (opts->showLineNumbers) {
+      size_t column = (size_t)(loc - lineInfo.lineContents.data) + 1;
+      fprintf(stream, "%zu:%zu:", lineInfo.logicalLineNo, column);
+    }
+  } else {
+    fputs("<unknown>:", stream);
+  }
+  fputc(' ', stream);
+
   if (useColor) {
     switch (info->kind) {
     case DIAG_KIND_ERROR:
@@ -510,168 +491,180 @@ static void printDefaultDiagnostic(SourceMgr *sm, const DiagnosticInfo *info) {
       break;
     }
   }
-
   fprintf(stream, "%s: ", getDiagnosticKindName(info->kind));
-
-  // Reset color but keep bold for the message
+  // Reset the color but keep bold for the message.
   if (useColor) {
     Terminal_setNormal(stream);
     Terminal_setBold(stream);
   }
-
-  // Print message (in bold)
-  fprintf(stream, "%s", info->message);
-
-  // Reset all formatting
-  if (useColor) {
+  fputs(info->message, stream);
+  if (useColor)
     Terminal_setNormal(stream);
+  fputc('\n', stream);
+
+  if (buffer != NULL && opts->showSourceLine) {
+    // Only a range in the same buffer can be shown on the line.
+    SMRange range = info->primaryRange;
+    if (!SourceBuffer_isValidLocation(buffer, range.start) ||
+        !SourceBuffer_isValidLocation(buffer, range.end))
+      range = (SMRange){NULL, NULL};
+    printSourceLine(sm, useColor, lineInfo.lineContents, loc, range);
   }
 
-  fprintf(stream, "\n");
-
-  // Print source line and caret
-  if (buffer != NULL && sm->diagnosticOptions.showSourceLine)
-    printSourceLine(
-        sm, useColor, lineInfo.lineContents, info->primaryLoc, info->primaryRange, stream);
-
-  // Print secondary locations
-  for (unsigned int i = 0; i < info->secondaryCount; i++) {
+  for (unsigned int i = 0; i < info->secondaryCount; ++i) {
     const SecondaryLoc *sec = &info->secondaryLocs[i];
-    if (!sec->message)
-      continue; // Skip empty secondary locations
     printDefaultDiagnostic(
         sm,
         &(DiagnosticInfo){.kind = DIAG_KIND_NOTE, .message = sec->message, .primaryLoc = sec->loc});
   }
 }
 
-// Convenience functions with varargs
+/// Pass a diagnostic to the custom handler, or render it if there is none.
+///
+/// \param sm The SourceMgr
+/// \param info The diagnostic
+static void emitDiagnostic(SourceMgr *sm, const DiagnosticInfo *info) {
+  if (sm->diagnosticHandler != NULL)
+    sm->diagnosticHandler(info, sm->diagnosticContext);
+  else
+    printDefaultDiagnostic(sm, info);
+}
 
-void SourceMgr_reportError(SourceMgr *sm, SMLoc loc, const char *format, ...) {
+void SourceMgr_reportDiagnostic(SourceMgr *sm, const DiagnosticInfo *info) {
+  assert(sm != NULL && "sm cannot be NULL");
+  assert(info != NULL && "info cannot be NULL");
+  assert(info->message != NULL && "message cannot be NULL");
+  assert(info->warningId < WARN_COUNT && "invalid warning ID");
+  assert(info->secondaryCount <= DIAG_MAX_SECONDARY_LOCS && "too many secondary locations");
+  assert(info->noteCount <= DIAG_MAX_NOTES && "too many notes");
+
+  if (sm->diagnosticLimitReached)
+    return;
+
+  // A copy in case a warning is promoted to an error.
+  DiagnosticInfo errorInfo;
+  if (info->kind == DIAG_KIND_WARNING) {
+    WarningState state = sm->warningStates[info->warningId];
+    if (state == WARN_STATE_DISABLED)
+      return;
+    if (state == WARN_STATE_ERROR) {
+      errorInfo = *info;
+      errorInfo.kind = DIAG_KIND_ERROR;
+      info = &errorInfo;
+    }
+  }
+
+  switch (info->kind) {
+  case DIAG_KIND_ERROR:
+  case DIAG_KIND_WARNING:
+  case DIAG_KIND_FATAL:
+    if (sm->diagnosticOptions.maxDiagnostics != 0 &&
+        sm->errorCount + sm->warningCount + sm->fatalCount >=
+            sm->diagnosticOptions.maxDiagnostics) {
+      sm->diagnosticLimitReached = true;
+      emitDiagnostic(
+          sm,
+          &(DiagnosticInfo){
+              .kind = DIAG_KIND_NOTE,
+              .message = "diagnostic limit reached",
+              .primaryLoc = info->primaryLoc});
+      return;
+    }
+    break;
+  case DIAG_KIND_NOTE:
+    break;
+  }
+
+  switch (info->kind) {
+  case DIAG_KIND_ERROR:
+    ++sm->errorCount;
+    break;
+  case DIAG_KIND_WARNING:
+    ++sm->warningCount;
+    break;
+  case DIAG_KIND_FATAL:
+    ++sm->fatalCount;
+    break;
+  case DIAG_KIND_NOTE:
+    break;
+  }
+
+  emitDiagnostic(sm, info);
+
+  for (unsigned int i = 0; i < info->noteCount; ++i)
+    SourceMgr_reportDiagnostic(sm, info->notes[i]);
+}
+
+/// Format a message and report it as a diagnostic: the common part of the printf-style
+/// reporting functions.
+///
+/// \param sm The SourceMgr
+/// \param kind The diagnostic kind
+/// \param id The warning ID (WARN_NONE if \p kind is not a warning)
+/// \param loc The location (may be NULL)
+/// \param range The range to highlight, or {NULL, NULL}
+/// \param format Printf-style format string
+/// \param args The format arguments
+static void reportFormatted(
+    SourceMgr *sm,
+    DiagnosticKind kind,
+    WarningID id,
+    SMLoc loc,
+    SMRange range,
+    const char *format,
+    va_list args) {
   assert(sm != NULL && "sm cannot be NULL");
   assert(format != NULL && "format cannot be NULL");
 
-  // Format message using StringBuffer
-  StringBuffer sb;
-  StringBuffer_init(&sb);
+  StringBuffer message;
+  StringBuffer_init(&message);
+  StringBuffer_vsprintf(&message, format, args);
 
-  va_list args;
-  va_start(args, format);
-  StringBuffer_vsprintf(&sb, format, args);
-  va_end(args);
-
-  // Create diagnostic info
-  DiagnosticInfo info = {0};
-  info.kind = DIAG_KIND_ERROR;
-  info.message = sb.data; // Use StringBuffer's data directly
-  info.primaryLoc = loc;
-
+  DiagnosticInfo info = {
+      .kind = kind,
+      .warningId = id,
+      .message = message.data,
+      .primaryLoc = loc,
+      .primaryRange = range,
+  };
   SourceMgr_reportDiagnostic(sm, &info);
 
-  // Clean up
-  StringBuffer_done(&sb);
+  StringBuffer_done(&message);
+}
+
+void SourceMgr_reportError(SourceMgr *sm, SMLoc loc, const char *format, ...) {
+  va_list args;
+  va_start(args, format);
+  reportFormatted(sm, DIAG_KIND_ERROR, WARN_NONE, loc, (SMRange){NULL, NULL}, format, args);
+  va_end(args);
 }
 
 void SourceMgr_reportWarning(SourceMgr *sm, SMLoc loc, WarningID id, const char *format, ...) {
-  assert(sm != NULL && "sm cannot be NULL");
-  assert(format != NULL && "format cannot be NULL");
-
-  // Format message using StringBuffer
-  StringBuffer sb;
-  StringBuffer_init(&sb);
-
   va_list args;
   va_start(args, format);
-  StringBuffer_vsprintf(&sb, format, args);
+  reportFormatted(sm, DIAG_KIND_WARNING, id, loc, (SMRange){NULL, NULL}, format, args);
   va_end(args);
-
-  // Create diagnostic info
-  DiagnosticInfo info = {0};
-  info.kind = DIAG_KIND_WARNING;
-  info.warningId = id;
-  info.message = sb.data; // Use StringBuffer's data directly
-  info.primaryLoc = loc;
-
-  SourceMgr_reportDiagnostic(sm, &info);
-
-  // Clean up
-  StringBuffer_done(&sb);
 }
 
 void SourceMgr_reportNote(SourceMgr *sm, SMLoc loc, const char *format, ...) {
-  assert(sm != NULL && "sm cannot be NULL");
-  assert(format != NULL && "format cannot be NULL");
-
-  // Format message using StringBuffer
-  StringBuffer sb;
-  StringBuffer_init(&sb);
-
   va_list args;
   va_start(args, format);
-  StringBuffer_vsprintf(&sb, format, args);
+  reportFormatted(sm, DIAG_KIND_NOTE, WARN_NONE, loc, (SMRange){NULL, NULL}, format, args);
   va_end(args);
-
-  // Create diagnostic info
-  DiagnosticInfo info = {0};
-  info.kind = DIAG_KIND_NOTE;
-  info.message = sb.data; // Use StringBuffer's data directly
-  info.primaryLoc = loc;
-
-  SourceMgr_reportDiagnostic(sm, &info);
-
-  // Clean up
-  StringBuffer_done(&sb);
 }
 
 void SourceMgr_reportFatal(SourceMgr *sm, SMLoc loc, const char *format, ...) {
-  assert(sm != NULL && "sm cannot be NULL");
-  assert(format != NULL && "format cannot be NULL");
-
-  // Format message using StringBuffer
-  StringBuffer sb;
-  StringBuffer_init(&sb);
-
   va_list args;
   va_start(args, format);
-  StringBuffer_vsprintf(&sb, format, args);
+  reportFormatted(sm, DIAG_KIND_FATAL, WARN_NONE, loc, (SMRange){NULL, NULL}, format, args);
   va_end(args);
-
-  // Create diagnostic info
-  DiagnosticInfo info = {0};
-  info.kind = DIAG_KIND_FATAL;
-  info.message = sb.data; // Use StringBuffer's data directly
-  info.primaryLoc = loc;
-
-  SourceMgr_reportDiagnostic(sm, &info);
-
-  // Clean up
-  StringBuffer_done(&sb);
 }
 
 void SourceMgr_reportErrorWithRange(SourceMgr *sm, SMRange range, const char *format, ...) {
-  assert(sm != NULL && "sm cannot be NULL");
-  assert(format != NULL && "format cannot be NULL");
-
-  // Format message using StringBuffer
-  StringBuffer sb;
-  StringBuffer_init(&sb);
-
   va_list args;
   va_start(args, format);
-  StringBuffer_vsprintf(&sb, format, args);
+  reportFormatted(sm, DIAG_KIND_ERROR, WARN_NONE, range.start, range, format, args);
   va_end(args);
-
-  // Create diagnostic info
-  DiagnosticInfo info = {0};
-  info.kind = DIAG_KIND_ERROR;
-  info.message = sb.data; // Use StringBuffer's data directly
-  info.primaryLoc = range.start;
-  info.primaryRange = range;
-
-  SourceMgr_reportDiagnostic(sm, &info);
-
-  // Clean up
-  StringBuffer_done(&sb);
 }
 
 void SourceMgr_reportWarningWithRange(
@@ -680,28 +673,8 @@ void SourceMgr_reportWarningWithRange(
     WarningID id,
     const char *format,
     ...) {
-  assert(sm != NULL && "sm cannot be NULL");
-  assert(format != NULL && "format cannot be NULL");
-
-  // Format message using StringBuffer
-  StringBuffer sb;
-  StringBuffer_init(&sb);
-
   va_list args;
   va_start(args, format);
-  StringBuffer_vsprintf(&sb, format, args);
+  reportFormatted(sm, DIAG_KIND_WARNING, id, range.start, range, format, args);
   va_end(args);
-
-  // Create diagnostic info
-  DiagnosticInfo info = {0};
-  info.kind = DIAG_KIND_WARNING;
-  info.warningId = id;
-  info.message = sb.data; // Use StringBuffer's data directly
-  info.primaryLoc = range.start;
-  info.primaryRange = range;
-
-  SourceMgr_reportDiagnostic(sm, &info);
-
-  // Clean up
-  StringBuffer_done(&sb);
 }

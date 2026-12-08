@@ -43,8 +43,4 @@ set_source_files_properties(StringRefKey.c PROPERTIES INCLUDE_DIRECTORIES ${EXTE
 add_executable(subc subc.c)
 target_link_libraries(subc c99core)
 
-# SourceMgr demo executable
-add_executable(sourcemgr_demo sourcemgr_demo.c)
-target_link_libraries(sourcemgr_demo c99core)
-
 # Template tool is now implemented in Python (utils/templ.py)

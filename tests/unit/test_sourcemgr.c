@@ -290,9 +290,14 @@ static void test_diagnostic_statistics() {
   TEST_ASSERT(SourceMgr_getWarningCount(&sm) == 1, "Warning count should be 1");
   TEST_ASSERT(SourceMgr_hasErrors(&sm), "Should have errors");
 
-  // Test fatal error
+  SourceMgr_done(&sm);
+
+  // A fatal error alone sets hasErrors but is not in the error count.
+  SourceMgr_init(&sm);
+  SourceMgr_setDiagnosticHandler(&sm, testDiagHandler, &ctx);
   SourceMgr_reportFatal(&sm, NULL, "Fatal error");
   TEST_ASSERT(SourceMgr_hasErrors(&sm), "Fatal should set hasErrors");
+  TEST_ASSERT(SourceMgr_getErrorCount(&sm) == 0, "Fatal is not counted as an error");
 
   SourceMgr_done(&sm);
 }
@@ -369,6 +374,93 @@ static void test_diagnostic_options() {
   SourceMgr_done(&sm);
 }
 
+/// Ad-hoc (WARN_NONE) warnings follow setAllWarningsState like the others.
+static void test_warn_none_state() {
+  SourceMgr sm;
+  SourceMgr_init(&sm);
+  TestDiagContext ctx = {0};
+  SourceMgr_setDiagnosticHandler(&sm, testDiagHandler, &ctx);
+
+  SourceMgr_setAllWarningsState(&sm, WARN_STATE_DISABLED);
+  SourceMgr_reportWarning(&sm, NULL, WARN_NONE, "disabled");
+  TEST_ASSERT(ctx.warningCount == 0 && ctx.errorCount == 0, "-w should disable WARN_NONE");
+  TEST_ASSERT(SourceMgr_getWarningCount(&sm) == 0, "a disabled warning should not be counted");
+
+  SourceMgr_setAllWarningsState(&sm, WARN_STATE_ERROR);
+  SourceMgr_reportWarning(&sm, NULL, WARN_NONE, "promoted");
+  TEST_ASSERT(ctx.errorCount == 1 && ctx.lastKind == DIAG_KIND_ERROR, "-Werror should promote");
+  TEST_ASSERT(SourceMgr_getErrorCount(&sm) == 1, "a promoted warning should count as an error");
+  TEST_ASSERT(SourceMgr_getWarningCount(&sm) == 0, "a promoted warning is not a warning");
+
+  SourceMgr_done(&sm);
+}
+
+/// An unknown warning ID is rejected.
+static void test_unknown_warning_id() {
+#ifndef NDEBUG
+  SourceMgr sm;
+  SourceMgr_init(&sm);
+  TestDiagContext ctx = {0};
+  SourceMgr_setDiagnosticHandler(&sm, testDiagHandler, &ctx);
+  TEST_ASSERT_ABORTS(
+      SourceMgr_reportWarning(&sm, NULL, WARN_COUNT, "unknown"),
+      "reporting an unknown warning ID should assert");
+  TEST_ASSERT_ABORTS(
+      SourceMgr_shouldReportWarning(&sm, WARN_COUNT),
+      "querying an unknown warning ID should assert");
+  SourceMgr_done(&sm);
+#endif
+}
+
+/// Notes are reported after their diagnostic, and dropped with it.
+static void test_notes() {
+  SourceMgr sm;
+  SourceMgr_init(&sm);
+  TestDiagContext ctx = {0};
+  SourceMgr_setDiagnosticHandler(&sm, testDiagHandler, &ctx);
+
+  DiagnosticInfo note = {.kind = DIAG_KIND_NOTE, .message = "the note"};
+  DiagnosticInfo info = {.kind = DIAG_KIND_WARNING, .warningId = WARN_SHADOW, .message = "w"};
+  DiagnosticInfo_addNote(&info, &note);
+  SourceMgr_reportDiagnostic(&sm, &info);
+  TEST_ASSERT(ctx.warningCount == 1 && ctx.noteCount == 1, "the note should follow");
+  TEST_ASSERT(strcmp(ctx.lastMessage, "the note") == 0, "the note should come last");
+
+  SourceMgr_setWarningState(&sm, WARN_SHADOW, WARN_STATE_DISABLED);
+  SourceMgr_reportDiagnostic(&sm, &info);
+  TEST_ASSERT(ctx.warningCount == 1 && ctx.noteCount == 1, "the note should be dropped too");
+
+  SourceMgr_done(&sm);
+}
+
+/// The diagnostic limit drops everything after a "diagnostic limit reached" note.
+static void test_diagnostic_limit() {
+  SourceMgr sm;
+  SourceMgr_init(&sm);
+  TestDiagContext ctx = {0};
+  SourceMgr_setDiagnosticHandler(&sm, testDiagHandler, &ctx);
+  DiagnosticOptions opts = sm.diagnosticOptions;
+  opts.maxDiagnostics = 2;
+  SourceMgr_setDiagnosticOptions(&sm, &opts);
+
+  SourceMgr_reportError(&sm, NULL, "e1");
+  SourceMgr_reportNote(&sm, NULL, "n1");
+  SourceMgr_reportWarning(&sm, NULL, WARN_NONE, "w1");
+  TEST_ASSERT(!SourceMgr_isDiagnosticLimitReached(&sm), "the limit is not reached yet");
+  SourceMgr_reportError(&sm, NULL, "e2");
+  TEST_ASSERT(SourceMgr_isDiagnosticLimitReached(&sm), "the limit should be reached");
+  TEST_ASSERT(strcmp(ctx.lastMessage, "diagnostic limit reached") == 0, "the limit note");
+  SourceMgr_reportNote(&sm, NULL, "n2");
+  TEST_ASSERT(
+      ctx.errorCount == 1 && ctx.warningCount == 1 && ctx.noteCount == 2,
+      "everything after the limit should be dropped");
+  TEST_ASSERT(SourceMgr_getErrorCount(&sm) == 1, "the dropped error is not counted");
+
+  SourceMgr_done(&sm);
+  // A second done is harmless.
+  SourceMgr_done(&sm);
+}
+
 /// Test with multiple buffers to ensure sorting works.
 static void test_multiple_buffers() {
   // Setup BumpAlloc and StringTable for filenames
@@ -430,6 +522,10 @@ int test_sourcemgr_main(void) {
   test_range_diagnostics();
   test_diagnostic_options();
   test_multiple_buffers();
+  test_warn_none_state();
+  test_unknown_warning_id();
+  test_notes();
+  test_diagnostic_limit();
 
   printf("All SourceMgr tests passed!\n");
   return 0;

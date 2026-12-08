@@ -1,0 +1,525 @@
+/// \file test_diagnostic_render.c
+/// Tests for SourceMgr's default diagnostic rendering, checking the exact output written to a
+/// memory stream (and to a pseudo-terminal for truncation).
+
+// glibc only declares posix_openpt() and friends with _XOPEN_SOURCE (implied by _GNU_SOURCE). It
+// must be defined before the first system header.
+#if !defined(__APPLE__) && !defined(_GNU_SOURCE)
+#define _GNU_SOURCE
+#endif
+
+#include "test_common.h"
+
+#include "SourceMgr.h"
+#include "xmalloc.h"
+
+#include <fcntl.h>
+#include <poll.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/ioctl.h>
+#include <termios.h>
+#include <unistd.h>
+
+/// A SourceMgr with default options rendering to a memory stream, with one source buffer named
+/// "t.c".
+typedef struct RenderFixture {
+  /// Allocator of the string table.
+  BumpAlloc alloc;
+  /// String table for the file name.
+  StringTable st;
+  /// The SourceMgr under test.
+  SourceMgr sm;
+  /// The memory stream diagnostics are rendered to.
+  FILE *stream;
+  /// The contents of \c stream, maintained by open_memstream().
+  char *output;
+  /// The size of \c output.
+  size_t size;
+  /// The source text (borrowed); the buffer is a view of it.
+  const char *src;
+} RenderFixture;
+
+/// Initialize a fixture with a buffer viewing \p src.
+///
+/// \param f The fixture
+/// \param src The source text (must outlive the fixture)
+static void Fixture_init(RenderFixture *f, const char *src) {
+  BumpAlloc_init(&f->alloc, 4096, 65536, 16384);
+  StringTable_init(&f->st, &f->alloc);
+  SourceMgr_init(&f->sm);
+  f->src = src;
+
+  BufferZ bz;
+  BufferZ_init(&bz, src, src + strlen(src), NULL, NULL);
+  SourceBuffer *sb = xmalloc(sizeof(SourceBuffer));
+  SourceBuffer_init(sb, &bz, StringTable_getString(&f->st, StringRef_fromCString("t.c")), NULL);
+  SourceMgr_addBuffer(&f->sm, sb);
+
+  f->output = NULL;
+  f->size = 0;
+  f->stream = open_memstream(&f->output, &f->size);
+  TEST_ASSERT(f->stream != NULL, "open_memstream failed");
+  SourceMgr_setDiagnosticStream(&f->sm, f->stream);
+}
+
+/// \return everything rendered so far.
+static const char *Fixture_output(RenderFixture *f) {
+  fflush(f->stream);
+  return f->output;
+}
+
+/// Finalize a fixture.
+static void Fixture_done(RenderFixture *f) {
+  fclose(f->stream);
+  free(f->output);
+  SourceMgr_done(&f->sm);
+  StringTable_done(&f->st);
+  BumpAlloc_done(&f->alloc);
+}
+
+/// Check that the fixture rendered exactly \p expected, printing both on a mismatch.
+#define EXPECT_OUTPUT(f, expected, message)                            \
+  do {                                                                 \
+    const char *actual_ = Fixture_output(f);                           \
+    if (strcmp(actual_, (expected)) != 0)                              \
+      printf("Expected:\n[%s]\nActual:\n[%s]\n", (expected), actual_); \
+    TEST_ASSERT(strcmp(actual_, (expected)) == 0, message);            \
+  } while (0)
+
+/// Change some of the fixture's diagnostic options.
+static void setOptions(RenderFixture *f, bool lineNumbers, bool sourceLine, bool carets) {
+  DiagnosticOptions opts = f->sm.diagnosticOptions;
+  opts.showLineNumbers = lineNumbers;
+  opts.showSourceLine = sourceLine;
+  opts.showCarets = carets;
+  SourceMgr_setDiagnosticOptions(&f->sm, &opts);
+}
+
+/// The caret marks the location and tildes the rest of the range, wherever the range starts.
+static void testRange(void) {
+  RenderFixture f;
+  Fixture_init(&f, "int x = a + b;\n");
+  const char *s = f.src;
+
+  // The location in the middle of the range.
+  SourceMgr_reportDiagnostic(
+      &f.sm,
+      &(DiagnosticInfo){
+          .kind = DIAG_KIND_ERROR,
+          .message = "bad",
+          .primaryLoc = s + 10,
+          .primaryRange = {s + 8, s + 13}});
+  // The location at the start of the range.
+  SourceMgr_reportErrorWithRange(&f.sm, (SMRange){s + 8, s + 13}, "start");
+  // An empty range shows only the caret.
+  SourceMgr_reportErrorWithRange(&f.sm, (SMRange){s + 4, s + 4}, "empty");
+  EXPECT_OUTPUT(
+      &f,
+      "t.c:1:11: error: bad\n"
+      "int x = a + b;\n"
+      "        ~~^~~\n"
+      "t.c:1:9: error: start\n"
+      "int x = a + b;\n"
+      "        ^~~~~\n"
+      "t.c:1:5: error: empty\n"
+      "int x = a + b;\n"
+      "    ^\n",
+      "range rendering");
+  Fixture_done(&f);
+}
+
+/// A range spanning lines is highlighted up to the end of the line of the location; a range
+/// starting on an earlier line from its start.
+static void testMultiLineRange(void) {
+  RenderFixture f;
+  Fixture_init(&f, "foo(a,\n    b);\n");
+  const char *s = f.src;
+
+  SourceMgr_reportErrorWithRange(&f.sm, (SMRange){s, s + 14}, "first");
+  SourceMgr_reportDiagnostic(
+      &f.sm,
+      &(DiagnosticInfo){
+          .kind = DIAG_KIND_ERROR,
+          .message = "second",
+          .primaryLoc = s + 11,
+          .primaryRange = {s, s + 13}});
+  EXPECT_OUTPUT(
+      &f,
+      "t.c:1:1: error: first\n"
+      "foo(a,\n"
+      "^~~~~~\n"
+      "t.c:2:5: error: second\n"
+      "    b);\n"
+      "~~~~^~\n",
+      "multi-line range rendering");
+  Fixture_done(&f);
+}
+
+/// Tabs are expanded in the line, the caret and the range; the column is in bytes.
+static void testTabs(void) {
+  RenderFixture f;
+  Fixture_init(&f, "\tx\t= 1;\n");
+  DiagnosticOptions opts = f.sm.diagnosticOptions;
+  opts.tabWidth = 4;
+  SourceMgr_setDiagnosticOptions(&f.sm, &opts);
+
+  SourceMgr_reportDiagnostic(
+      &f.sm,
+      &(DiagnosticInfo){
+          .kind = DIAG_KIND_WARNING,
+          .message = "m",
+          .primaryLoc = f.src + 3,
+          .primaryRange = {f.src + 1, f.src + 4}});
+  EXPECT_OUTPUT(
+      &f,
+      "t.c:1:4: warning: m\n"
+      "    x   = 1;\n"
+      "    ~~~~^\n",
+      "tab expansion");
+  Fixture_done(&f);
+
+#ifndef NDEBUG
+  // A tab width of 0 is rejected instead of dividing by zero.
+  Fixture_init(&f, "\tx\n");
+  opts.tabWidth = 0;
+  TEST_ASSERT_ABORTS(
+      {
+        SourceMgr_setDiagnosticOptions(&f.sm, &opts);
+        SourceMgr_reportError(&f.sm, f.src + 1, "m");
+      },
+      "tabWidth 0 should be rejected");
+  Fixture_done(&f);
+#endif
+}
+
+/// Without line numbers the file name is still printed, and the source line still works.
+static void testNoLineNumbers(void) {
+  RenderFixture f;
+  Fixture_init(&f, "int x = a + b;\n");
+  setOptions(&f, false, true, true);
+  SourceMgr_reportError(&f.sm, f.src + 4, "m");
+  EXPECT_OUTPUT(
+      &f,
+      "t.c: error: m\n"
+      "int x = a + b;\n"
+      "    ^\n",
+      "no line numbers");
+  Fixture_done(&f);
+}
+
+/// The source line and the caret line can be turned off.
+static void testNoSourceLine(void) {
+  RenderFixture f;
+  Fixture_init(&f, "int x;\n");
+  setOptions(&f, true, true, false);
+  SourceMgr_reportError(&f.sm, f.src + 4, "a");
+  setOptions(&f, true, false, true);
+  SourceMgr_reportError(&f.sm, f.src + 4, "b");
+  EXPECT_OUTPUT(
+      &f,
+      "t.c:1:5: error: a\n"
+      "int x;\n"
+      "t.c:1:5: error: b\n",
+      "no carets / no source line");
+  Fixture_done(&f);
+}
+
+/// A diagnostic without a known location.
+static void testNoLocation(void) {
+  RenderFixture f;
+  Fixture_init(&f, "x\n");
+  SourceMgr_reportError(&f.sm, NULL, "none");
+  SourceMgr_reportFatal(&f.sm, "elsewhere", "outside");
+  EXPECT_OUTPUT(
+      &f,
+      "<unknown>: error: none\n"
+      "<unknown>: fatal error: outside\n",
+      "no location");
+  Fixture_done(&f);
+}
+
+/// A location past the end of its line (at the end of the buffer, or on the CR or LF of a CRLF)
+/// is shown just past the last character of the line.
+static void testLocationPastLineEnd(void) {
+  RenderFixture f;
+  Fixture_init(&f, "abc\n");
+  SourceMgr_reportError(&f.sm, f.src + 4, "eof");
+  EXPECT_OUTPUT(
+      &f,
+      "t.c:1:4: error: eof\n"
+      "abc\n"
+      "   ^\n",
+      "location at the end of the buffer");
+  Fixture_done(&f);
+
+  Fixture_init(&f, "ab\r\ncd\r\n");
+  SourceMgr_reportError(&f.sm, f.src + 2, "cr");
+  SourceMgr_reportError(&f.sm, f.src + 3, "lf");
+  EXPECT_OUTPUT(
+      &f,
+      "t.c:1:3: error: cr\n"
+      "ab\n"
+      "  ^\n"
+      "t.c:1:3: error: lf\n"
+      "ab\n"
+      "  ^\n",
+      "location in a CRLF");
+  Fixture_done(&f);
+}
+
+/// Secondary locations are printed as notes after the diagnostic, followed by its notes.
+static void testSecondaryLocsAndNotes(void) {
+  RenderFixture f;
+  Fixture_init(&f, "int x = a + b;\n");
+  const char *s = f.src;
+
+  DiagnosticInfo note = {.kind = DIAG_KIND_NOTE, .message = "see this", .primaryLoc = s + 4};
+  DiagnosticInfo info = {.kind = DIAG_KIND_WARNING, .message = "w", .primaryLoc = s + 10};
+  DiagnosticInfo_addSecondaryLoc(&info, s, "first here");
+  DiagnosticInfo_addSecondaryLoc(&info, NULL, "nowhere");
+  DiagnosticInfo_addNote(&info, &note);
+  TEST_ASSERT(info.secondaryCount == 2 && info.noteCount == 1, "add should bump the counts");
+  SourceMgr_reportDiagnostic(&f.sm, &info);
+  EXPECT_OUTPUT(
+      &f,
+      "t.c:1:11: warning: w\n"
+      "int x = a + b;\n"
+      "          ^\n"
+      "t.c:1:1: note: first here\n"
+      "int x = a + b;\n"
+      "^\n"
+      "<unknown>: note: nowhere\n"
+      "t.c:1:5: note: see this\n"
+      "int x = a + b;\n"
+      "    ^\n",
+      "secondary locations and notes");
+  Fixture_done(&f);
+
+#ifndef NDEBUG
+  DiagnosticInfo full = {.kind = DIAG_KIND_ERROR, .message = "full"};
+  for (unsigned int i = 0; i < DIAG_MAX_SECONDARY_LOCS; ++i)
+    DiagnosticInfo_addSecondaryLoc(&full, NULL, "x");
+  TEST_ASSERT_ABORTS(
+      DiagnosticInfo_addSecondaryLoc(&full, NULL, "x"), "too many secondary locations");
+  for (unsigned int i = 0; i < DIAG_MAX_NOTES; ++i)
+    DiagnosticInfo_addNote(&full, &note);
+  TEST_ASSERT_ABORTS(DiagnosticInfo_addNote(&full, &note), "too many notes");
+#endif
+}
+
+/// A long line is not truncated when the stream is not a terminal.
+static void testNoTruncationWhenNotTTY(void) {
+  char line[202];
+  memset(line, 'a', 200);
+  line[200] = '\n';
+  line[201] = '\0';
+  RenderFixture f;
+  Fixture_init(&f, line);
+  SourceMgr_reportError(&f.sm, f.src + 150, "m");
+
+  char expected[512];
+  snprintf(expected, sizeof(expected), "t.c:1:151: error: m\n%.200s\n%150s^\n", line, "");
+  EXPECT_OUTPUT(&f, expected, "a long line should not be truncated");
+  Fixture_done(&f);
+}
+
+/// Render an error at \p locOffset in \p src to a pseudo-terminal \p columns wide (without
+/// colors or output processing) and check that exactly \p expected is written.
+///
+/// \return false if no pseudo-terminal could be opened (the check is skipped)
+static bool renderOnPty(int columns, const char *src, size_t locOffset, const char *expected) {
+  int master = posix_openpt(O_RDWR | O_NOCTTY);
+  if (master < 0 || grantpt(master) != 0 || unlockpt(master) != 0) {
+    printf("Cannot open a pseudo-terminal, skipping a truncation test\n");
+    if (master >= 0)
+      close(master);
+    return false;
+  }
+  const char *slaveName = ptsname(master);
+  TEST_ASSERT(slaveName != NULL, "ptsname failed");
+  int slave = open(slaveName, O_RDWR | O_NOCTTY);
+  TEST_ASSERT(slave >= 0, "Failed to open the pseudo-terminal slave");
+
+  // No output processing ("\n" -> "\r\n").
+  struct winsize ws;
+  memset(&ws, 0, sizeof(ws));
+  ws.ws_row = 24;
+  ws.ws_col = (unsigned short)columns;
+  TEST_ASSERT(ioctl(slave, TIOCSWINSZ, &ws) == 0, "Failed to set the window size");
+  struct termios tio;
+  TEST_ASSERT(tcgetattr(slave, &tio) == 0, "tcgetattr failed");
+  tio.c_oflag &= ~(tcflag_t)OPOST;
+  TEST_ASSERT(tcsetattr(slave, TCSANOW, &tio) == 0, "tcsetattr failed");
+  FILE *tty = fdopen(slave, "w");
+  TEST_ASSERT(tty != NULL, "Failed to open the pseudo-terminal as a stream");
+
+  RenderFixture f;
+  Fixture_init(&f, src);
+  DiagnosticOptions opts = f.sm.diagnosticOptions;
+  opts.showColors = false;
+  SourceMgr_setDiagnosticOptions(&f.sm, &opts);
+  SourceMgr_setDiagnosticStream(&f.sm, tty);
+  SourceMgr_reportError(&f.sm, f.src + locOffset, "m");
+  fflush(tty);
+
+  size_t expectedLen = strlen(expected);
+  char actual[1024];
+  size_t got = 0;
+  struct pollfd pfd = {.fd = master, .events = POLLIN};
+  while (got < expectedLen && got < sizeof(actual) - 1 && poll(&pfd, 1, 1000) > 0) {
+    ssize_t n = read(master, actual + got, sizeof(actual) - 1 - got);
+    if (n <= 0)
+      break;
+    got += (size_t)n;
+  }
+  actual[got] = '\0';
+  if (strcmp(actual, expected) != 0)
+    printf("Expected:\n[%s]\nActual:\n[%s]\n", expected, actual);
+  TEST_ASSERT(strcmp(actual, expected) == 0, "unexpected output on a terminal");
+
+  Fixture_done(&f);
+  fclose(tty);
+  close(master);
+  return true;
+}
+
+/// A long line is cut to a window around the caret that fits the terminal, unless the terminal
+/// is too narrow for the window and two ellipses. Skipped if no pseudo-terminal can be opened.
+static void testTruncationOnTTY(void) {
+  char line[102];
+  for (int i = 0; i < 100; ++i)
+    line[i] = (char)('0' + i % 10);
+  line[100] = '\n';
+  line[101] = '\0';
+
+  // 30 columns leave 24 for the text between the ellipses, centered on the caret at column 50.
+  if (!renderOnPty(
+          30,
+          line,
+          50,
+          "t.c:1:51: error: m\n"
+          "...890123456789012345678901...\n"
+          "               ^\n"))
+    return;
+
+  // 7 columns is the narrowest width that is truncated: one column between the ellipses.
+  renderOnPty(
+      7,
+      line,
+      50,
+      "t.c:1:51: error: m\n"
+      "...0...\n"
+      "   ^\n");
+
+  // 6 columns is too narrow for both ellipses, so the line is not truncated.
+  char expected[512];
+  snprintf(expected, sizeof(expected), "t.c:1:51: error: m\n%.100s\n%50s^\n", line, "");
+  renderOnPty(6, line, 50, expected);
+}
+
+/// A UTF-8 multi-byte character takes one column, and truncation never splits it.
+static void testMultiByte(void) {
+  RenderFixture f;
+  Fixture_init(&f, "\xC3\xA9X = 1;\n");
+  SourceMgr_reportErrorWithRange(&f.sm, (SMRange){f.src, f.src + 3}, "m");
+  SourceMgr_reportError(&f.sm, f.src + 2, "x");
+  EXPECT_OUTPUT(
+      &f,
+      "t.c:1:1: error: m\n"
+      "\xC3\xA9X = 1;\n"
+      "^~\n"
+      "t.c:1:3: error: x\n"
+      "\xC3\xA9X = 1;\n"
+      " ^\n",
+      "a multi-byte character takes one column");
+  Fixture_done(&f);
+
+  // 20 two-byte characters, X, 20 more: 41 columns. 10 columns leave 4 for the text, centered on
+  // the X at column 20.
+  char line[128];
+  size_t n = 0;
+  for (int i = 0; i < 41; ++i) {
+    if (i == 20) {
+      line[n++] = 'X';
+      continue;
+    }
+    line[n++] = '\xC3';
+    line[n++] = '\xA9';
+  }
+  line[n++] = '\n';
+  line[n] = '\0';
+  renderOnPty(
+      10,
+      line,
+      40,
+      "t.c:1:41: error: m\n"
+      "...\xC3\xA9\xC3\xA9X\xC3\xA9...\n"
+      "     ^\n");
+}
+
+/// Malformed UTF-8: a continuation byte that does not continue a sequence is shown as '?'.
+static void testStrayContinuationBytes(void) {
+  RenderFixture f;
+  Fixture_init(
+      &f,
+      "\x80\xBF\na\x80"
+      "b\n\xC3\xA9\xA9"
+      "c\n");
+  SourceMgr_reportError(&f.sm, f.src, "alone");
+  SourceMgr_reportError(&f.sm, f.src + 5, "after ascii");
+  SourceMgr_reportError(&f.sm, f.src + 10, "extra");
+  EXPECT_OUTPUT(
+      &f,
+      "t.c:1:1: error: alone\n"
+      "??\n"
+      "^\n"
+      "t.c:2:3: error: after ascii\n"
+      "a?b\n"
+      "  ^\n"
+      "t.c:3:4: error: extra\n"
+      "\xC3\xA9?c\n"
+      "  ^\n",
+      "stray continuation bytes");
+  Fixture_done(&f);
+}
+
+/// Control characters are shown as '?', one column each, so they cannot move the cursor.
+static void testControlChars(void) {
+  RenderFixture f;
+  Fixture_init(&f, "a\bb\x1b[2J\x7f\r?c\n");
+  SourceMgr_reportError(&f.sm, f.src + 2, "b");
+  SourceMgr_reportError(&f.sm, strchr(f.src, 'c'), "c");
+  EXPECT_OUTPUT(
+      &f,
+      "t.c:1:3: error: b\n"
+      "a?b?[2J???c\n"
+      "  ^\n"
+      "t.c:1:11: error: c\n"
+      "a?b?[2J???c\n"
+      "          ^\n",
+      "control characters");
+  Fixture_done(&f);
+}
+
+int test_diagnostic_render_main(void) {
+  printf("Running diagnostic rendering tests...\n");
+
+  testRange();
+  testMultiLineRange();
+  testTabs();
+  testNoLineNumbers();
+  testNoSourceLine();
+  testNoLocation();
+  testLocationPastLineEnd();
+  testSecondaryLocsAndNotes();
+  testNoTruncationWhenNotTTY();
+  testTruncationOnTTY();
+  testMultiByte();
+  testControlChars();
+  testStrayContinuationBytes();
+
+  TEST_PASS();
+  return 0;
+}

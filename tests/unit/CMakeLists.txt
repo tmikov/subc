@@ -9,6 +9,7 @@ add_executable(all_tests
     test_algo.c
     test_bufferz.c
     test_bumpallocator.c
+    test_diagnostic_render.c
     test_file_reader.c
     test_fixedsizepool.c
     test_growable_buffer.c
@@ -45,6 +46,7 @@ add_test(NAME growable_buffer COMMAND all_tests growable_buffer)
 add_test(NAME file_reader COMMAND all_tests file_reader)
 add_test(NAME sourcebuffer COMMAND all_tests sourcebuffer)
 add_test(NAME sourcemgr COMMAND all_tests sourcemgr)
+add_test(NAME diagnostic_render COMMAND all_tests diagnostic_render)
 add_test(NAME xmalloc COMMAND all_tests xmalloc)
 add_test(NAME uintptr_table COMMAND all_tests uintptr_table)
 add_test(NAME stringbuffer COMMAND all_tests stringbuffer)

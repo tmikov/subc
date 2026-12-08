@@ -59,8 +59,8 @@ cmake --build cmake-build-debug --target gen-templates
 - `tests/filecheck/` - `*.check.c` tests that run `subc` and match its output.
 - `utils/` - `templ.py` (template processor), `file-check.py` (FileCheck clone, see `--man`),
   `run-filecheck-tests.py`, `format.sh`.
-- `doc/` - `CodingStyle.md`, `SourceMgr.md`, `templ.md`, `c99-spec.md` (the C99 standard; huge,
-  search it instead of reading it).
+- `doc/` - `CodingStyle.md`, `templ.md`, `c99-spec.md` (the C99 standard; huge, search it
+  instead of reading it). SourceMgr is documented in `src/SourceMgr.h`.
 - `external/` - third-party code; do not modify.
 - `dz/` - issue tracker (ditz2). Use `dz list`, `dz show <id>`, `dz help agents`; one component
   per library.

@@ -24,6 +24,7 @@ extern int test_file_reader_main(void);
 extern int test_fixedsizepool_main(void);
 extern int test_sourcebuffer_main(void);
 extern int test_sourcemgr_main(void);
+extern int test_diagnostic_render_main(void);
 extern int test_xmalloc_main(void);
 extern int test_uintptr_table_main(void);
 extern int test_stringbuffer_main(void);
@@ -53,6 +54,7 @@ static Test tests[] = {
     {"fixedsizepool", test_fixedsizepool_main},
     {"sourcebuffer", test_sourcebuffer_main},
     {"sourcemgr", test_sourcemgr_main},
+    {"diagnostic_render", test_diagnostic_render_main},
     {"xmalloc", test_xmalloc_main},
     {"uintptr_table", test_uintptr_table_main},
     {"stringbuffer", test_stringbuffer_main},

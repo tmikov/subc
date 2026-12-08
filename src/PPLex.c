@@ -314,6 +314,8 @@ void PPLex_next(PPLex *plex) {
   const char *curChar = plex->buf_.curChar;
   // Keep track of whether we encountered an unexpected character.
   bool unexpected = false;
+  // The start of a block comment, for the "unterminated comment" diagnostic.
+  const char *commentStart = NULL;
 
   // Note that the input is zero-terminated, so we don't need to check for end of buffer.
 
@@ -377,18 +379,18 @@ loop:
       return;
     } else if (curChar[1] == '*') {
     scan_block_comment:
+      commentStart = curChar;
       curChar += 2;
       for (;; ++curChar) {
         // Unterminated comment?
         if (IS_AT_EOF(curChar)) {
-          SourceMgr_reportDiagnostic(
-              plex->sm,
-              &(DiagnosticInfo){
-                  .kind = DIAG_KIND_ERROR,
-                  .message = "unterminated comment",
-                  .primaryLoc = curChar,
-                  .secondaryLocs[0] = {.loc = plex->tok.range.start, .message = "start of comment"},
-              });
+          DiagnosticInfo info = {
+              .kind = DIAG_KIND_ERROR,
+              .message = "unterminated comment",
+              .primaryLoc = curChar,
+          };
+          DiagnosticInfo_addSecondaryLoc(&info, commentStart, "start of comment");
+          SourceMgr_reportDiagnostic(plex->sm, &info);
           plex->tok.kind = TOK_WHITESPACE;
           plex->tok.range.end = curChar;
           plex->buf_.curChar = curChar;

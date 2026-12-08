@@ -520,16 +520,13 @@ static void defineMacro(PP *pp, UniqString *name, PPMacro *minfo) {
       StringBuffer_init(&msgBuf);
       StringBuffer_sprintf(&msgBuf, "'%s' macro redefined", name->data);
 
-      SourceMgr_reportDiagnostic(
-          pp->lex.sm,
-          &(DiagnosticInfo){
-              .kind = DIAG_KIND_WARNING,
-              .primaryLoc = minfo->nameLoc,
-              .message = msgBuf.data,
-              .secondaryLocs[0] =
-                  {.loc = savedMacro->nameLoc, .message = "previous definition is here"},
-              .secondaryCount = 1,
-          });
+      DiagnosticInfo info = {
+          .kind = DIAG_KIND_WARNING,
+          .primaryLoc = minfo->nameLoc,
+          .message = msgBuf.data,
+      };
+      DiagnosticInfo_addSecondaryLoc(&info, savedMacro->nameLoc, "previous definition is here");
+      SourceMgr_reportDiagnostic(pp->lex.sm, &info);
 
       StringBuffer_done(&msgBuf);
     }
@@ -622,14 +619,13 @@ static void reportMacroError(PP *pp, const PPMacro *macro, const char *message) 
   StringBuffer_init(&errMsg);
   StringBuffer_sprintf(&errMsg, "macro `%s` defined here", macro->name->data);
 
-  SourceMgr_reportDiagnostic(
-      pp->lex.sm,
-      &(DiagnosticInfo){
-          .kind = DIAG_KIND_ERROR,
-          .message = message,
-          .primaryLoc = pp->curTok->range.start,
-          .secondaryCount = 1,
-          .secondaryLocs[0] = {.loc = macro->nameLoc, .message = errMsg.data}});
+  DiagnosticInfo info = {
+      .kind = DIAG_KIND_ERROR,
+      .message = message,
+      .primaryLoc = pp->curTok->range.start,
+  };
+  DiagnosticInfo_addSecondaryLoc(&info, macro->nameLoc, errMsg.data);
+  SourceMgr_reportDiagnostic(pp->lex.sm, &info);
 
   StringBuffer_done(&errMsg);
 }
