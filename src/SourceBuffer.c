@@ -157,7 +157,6 @@ void SourceBuffer_moveInit(SourceBuffer *dest, SourceBuffer *src) {
   // Move the logical line descriptors vector
   VarSizeVector_initInline(
       &dest->logicalLineDescriptors,
-      0,
       sizeof(LogicalLineDescriptor),
       dest->_logicalLineDescriptorInlineStorage,
       COUNT_OF(dest->_logicalLineDescriptorInlineStorage));

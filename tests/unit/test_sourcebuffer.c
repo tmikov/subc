@@ -205,6 +205,63 @@ static void test_logical_line_mappings(void) {
   printf("  ✓ Logical line mappings\n");
 }
 
+/// Test SourceBuffer_moveInit: the physical lines and the logical line mappings move to the
+/// destination. It used to pass the logical-line vector's element width and initial capacity in
+/// the wrong order (asserting in debug builds, element width 0 in release builds).
+static void test_move_init(void) {
+  printf("Testing SourceBuffer_moveInit...\n");
+
+  const char *data = "line1\nline2\nline3\nline4\n";
+  size_t len = strlen(data);
+
+  BumpAlloc alloc;
+  BumpAlloc_init(&alloc, 4096, 65536, 1024);
+  StringTable st;
+  StringTable_init(&st, &alloc);
+  UniqString *headerFile = StringTable_getString(&st, StringRef_fromCString("header.h"));
+  UniqString *mainFile = StringTable_getString(&st, StringRef_fromCString("main.c"));
+
+  BufferZ buffer;
+  BufferZ_init(&buffer, data, data + len, NULL, NULL);
+  SourceBuffer src;
+  SourceBuffer_init(&src, &buffer, NULL, NULL);
+  SourceBuffer_populatePhysicalLines(&src);
+  SourceBuffer_appendLogicalLineMapping(&src, data + 0, 10, headerFile);
+  SourceBuffer_appendLogicalLineMapping(&src, data + 2 * 6, 50, mainFile);
+
+  SourceBuffer dest;
+  SourceBuffer_moveInit(&dest, &src);
+
+  TEST_ASSERT(dest.buffer.start == data, "dest should own the buffer");
+  TEST_ASSERT(dest.physicalLinesPopulated, "dest physical lines should be populated");
+  TEST_ASSERT(SourceBuffer_getPhysicalLineCount(&dest) == 4, "dest should have 4 lines");
+  TEST_ASSERT(dest.logicalLineDescriptors.size == 2, "dest should have both mappings");
+  TEST_ASSERT(
+      dest.logicalLineDescriptors.elementWidth == sizeof(LogicalLineDescriptor),
+      "dest element width should be the descriptor size");
+  TEST_ASSERT(!src.physicalLinesPopulated, "src physical lines should be reset");
+  TEST_ASSERT(src.physicalLines.size == 0, "src physical lines should be empty");
+  TEST_ASSERT(src.logicalLineDescriptors.size == 0, "src mappings should be empty");
+
+  SourceBufferLineInfo info;
+  TEST_ASSERT(SourceBuffer_getLineInfoForLoc(&dest, data + 6, &info), "line 1 lookup");
+  SourceBuffer_getLogicalLineInfo(&dest, &info);
+  TEST_ASSERT(info.logicalLineNo == 11, "line 1 should map to logical line 11");
+  TEST_ASSERT(info.logicalFileName == headerFile, "line 1 should map to header.h");
+
+  TEST_ASSERT(SourceBuffer_getLineInfoForLoc(&dest, data + 18, &info), "line 3 lookup");
+  SourceBuffer_getLogicalLineInfo(&dest, &info);
+  TEST_ASSERT(info.logicalLineNo == 51, "line 3 should map to logical line 51");
+  TEST_ASSERT(info.logicalFileName == mainFile, "line 3 should map to main.c");
+
+  SourceBuffer_done(&dest);
+  SourceBuffer_done(&src);
+  StringTable_done(&st);
+  BumpAlloc_done(&alloc);
+
+  printf("  ✓ moveInit\n");
+}
+
 /// Test default logical line behavior (no mappings)
 static void test_default_logical_lines(void) {
   printf("Testing default logical line behavior...\n");
@@ -472,6 +529,7 @@ int test_sourcebuffer_main(void) {
   test_init_with_line_pointers();
   test_physical_line_discovery();
   test_logical_line_mappings();
+  test_move_init();
   test_default_logical_lines();
   test_location_queries();
   test_line_contents();

@@ -21,19 +21,16 @@ static void PPExpansionFrame_init(PPExpansionFrame *frame, PPFrameKind kind) {
     VarSizeVector_initInline(
         &frame->func.tokens,
         sizeof(Token),
-        0,
         &frame->func._tokens_inlineStorage,
         COUNT_OF(frame->func._tokens_inlineStorage));
     VarSizeVector_initInline(
         &frame->func.args,
         sizeof(size_t),
-        0,
         &frame->func._args_inlineStorage,
         COUNT_OF(frame->func._args_inlineStorage));
     VarSizeVector_initInline(
         &frame->func.expandedArgs,
         sizeof(size_t),
-        0,
         &frame->func._expandedArgs_inlineStorage,
         COUNT_OF(frame->func._expandedArgs_inlineStorage));
   }

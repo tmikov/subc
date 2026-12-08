@@ -2,6 +2,7 @@
 
 #include "VarSizeVector.h"
 
+#include <stdint.h>
 #include <string.h>
 
 /// Test struct for multi-byte element testing
@@ -290,7 +291,7 @@ static void testInlineStorage(void) {
   // Test with char elements
   VarSizeVector vector;
   char inlineStorage[8];
-  VarSizeVector_initInline(&vector, sizeof(char), 0, inlineStorage, 8);
+  VarSizeVector_initInline(&vector, sizeof(char), inlineStorage, 8);
 
   TEST_ASSERT(vector.size == 0, "New vector should be empty");
   TEST_ASSERT(vector.capacity == 8, "Capacity should match inline capacity");
@@ -321,7 +322,7 @@ static void testInlineStorage(void) {
 static void testInlineToHeapTransition(void) {
   VarSizeVector vector;
   int inlineStorage[4];
-  VarSizeVector_initInline(&vector, sizeof(int), 0, inlineStorage, 4);
+  VarSizeVector_initInline(&vector, sizeof(int), inlineStorage, 4);
 
   // Fill inline storage
   for (int i = 0; i < 4; i++) {
@@ -352,7 +353,7 @@ static void testInlineToHeapTransition(void) {
 static void testShrinkToFitInline(void) {
   VarSizeVector vector;
   double inlineStorage[3];
-  VarSizeVector_initInline(&vector, sizeof(double), 0, inlineStorage, 3);
+  VarSizeVector_initInline(&vector, sizeof(double), inlineStorage, 3);
 
   // Add many elements to force heap allocation
   for (int i = 0; i < 10; i++) {
@@ -388,14 +389,14 @@ static void testMoveInitInline(void) {
     char srcInline[4];
     char dstInline[8];
 
-    VarSizeVector_initInline(&src, sizeof(char), 0, srcInline, 4);
+    VarSizeVector_initInline(&src, sizeof(char), srcInline, 4);
 
     char values[] = {'X', 'Y', 'Z'};
     for (int i = 0; i < 3; i++) {
       memcpy(VarSizeVector_pushBack(&src), &values[i], src.elementWidth);
     }
 
-    VarSizeVector_initInline(&dst, sizeof(char), 0, dstInline, 8);
+    VarSizeVector_initInline(&dst, sizeof(char), dstInline, 8);
     VarSizeVector_move(&dst, &src);
 
     TEST_ASSERT(dst.size == 3, "Dst size should be 3");
@@ -428,7 +429,7 @@ static void testMoveInitInline(void) {
     TEST_ASSERT(!VarSizeVector_isInlineStorage(&src), "Src should be on heap");
 
     void *srcData = src.data;
-    VarSizeVector_initInline(&dst, sizeof(int), 0, dstInline, 2);
+    VarSizeVector_initInline(&dst, sizeof(int), dstInline, 2);
     VarSizeVector_move(&dst, &src);
 
     TEST_ASSERT(dst.size == 10, "Dst size should be 10");
@@ -451,7 +452,7 @@ static void testStructInlineStorage(void) {
   };
 
   struct Container container;
-  VarSizeVector_initInline(&container.vector, sizeof(TestStruct), 0, container.inlineStorage, 3);
+  VarSizeVector_initInline(&container.vector, sizeof(TestStruct), container.inlineStorage, 3);
 
   TestStruct values[] = {{100, "one"}, {200, "two"}};
   for (int i = 0; i < 2; i++) {
@@ -465,6 +466,158 @@ static void testStructInlineStorage(void) {
   TEST_ASSERT(retrieved->value == 100, "First struct value should match");
 
   VarSizeVector_done(&container.vector);
+}
+
+/// Read the int at \p index.
+static int intAt(VarSizeVector *vector, size_t index) {
+  return *(int *)VarSizeVector_at(vector, index);
+}
+
+/// Append an int.
+static void pushInt(VarSizeVector *vector, int value) {
+  *(int *)VarSizeVector_pushBack(vector) = value;
+}
+
+/// Test insert() with an element that points into the vector itself.
+static void testInsertAliased(void) {
+  VarSizeVector vector;
+
+  // No growth: shifting the elements up used to overwrite the source before it was copied.
+  VarSizeVector_initCapacity(&vector, sizeof(int), 8);
+  for (int i = 1; i <= 4; ++i)
+    pushInt(&vector, i * 10);
+  VarSizeVector_insert(&vector, 0, VarSizeVector_at(&vector, 2));
+  TEST_ASSERT(vector.size == 5, "Size should be 5");
+  TEST_ASSERT(intAt(&vector, 0) == 30, "Inserted element should be a copy of element 2");
+  TEST_ASSERT(intAt(&vector, 3) == 30, "Original element should have moved up");
+
+  // An element popped off the end: the shift overwrites its slot.
+  int *popped = VarSizeVector_popBack(&vector);
+  TEST_ASSERT(*popped == 40, "Popped element should be 40");
+  VarSizeVector_insert(&vector, 1, popped);
+  TEST_ASSERT(vector.size == 5, "Size should be 5 after re-inserting the popped element");
+  TEST_ASSERT(intAt(&vector, 1) == 40, "Re-inserted element should be the popped one");
+  TEST_ASSERT(intAt(&vector, 4) == 30, "Last element should be the old element 3");
+
+  // Growth: the heap block is reallocated while the source points into it.
+  VarSizeVector_shrinkToFit(&vector);
+  TEST_ASSERT(vector.size == vector.capacity, "Vector should be full");
+  VarSizeVector_insert(&vector, 2, VarSizeVector_back(&vector));
+  TEST_ASSERT(vector.size == 6, "Size should be 6");
+  TEST_ASSERT(intAt(&vector, 2) == 30, "Inserted element should be a copy of the last one");
+  VarSizeVector_done(&vector);
+
+  // Appending a copy of an element, with growth from full inline storage to the heap.
+  int inlineStorage[2];
+  VarSizeVector_initInline(&vector, sizeof(int), inlineStorage, 2);
+  pushInt(&vector, 1);
+  pushInt(&vector, 2);
+  VarSizeVector_insert(&vector, vector.size, VarSizeVector_at(&vector, 0));
+  TEST_ASSERT(!VarSizeVector_isInlineStorage(&vector), "Vector should have moved to the heap");
+  TEST_ASSERT(vector.size == 3 && intAt(&vector, 2) == 1, "Appended element should be a copy");
+  VarSizeVector_done(&vector);
+
+  // A wide element (100 bytes).
+  typedef struct {
+    char bytes[100];
+  } Wide;
+  VarSizeVector_initCapacity(&vector, sizeof(Wide), 2);
+  for (int i = 0; i < 2; ++i)
+    memset(VarSizeVector_pushBack(&vector), 'a' + i, sizeof(Wide));
+  VarSizeVector_insert(&vector, 0, VarSizeVector_at(&vector, 1));
+  Wide *first = VarSizeVector_at(&vector, 0);
+  TEST_ASSERT(first->bytes[0] == 'b' && first->bytes[99] == 'b', "Wide element should be copied");
+  TEST_ASSERT(((Wide *)VarSizeVector_at(&vector, 1))->bytes[50] == 'a', "Element 0 moved up");
+  VarSizeVector_done(&vector);
+}
+
+/// Test resize() with a fill element that points into the vector itself.
+static void testResizeAliased(void) {
+  VarSizeVector vector;
+  VarSizeVector_initCapacity(&vector, sizeof(int), 2);
+  pushInt(&vector, 7);
+  pushInt(&vector, 9);
+
+  // Growing reallocates the heap block while the fill element points into it.
+  VarSizeVector_resize(&vector, 6, VarSizeVector_at(&vector, 1));
+  TEST_ASSERT(vector.size == 6, "Size should be 6");
+  for (size_t i = 1; i < 6; ++i)
+    TEST_ASSERT(intAt(&vector, i) == 9, "New elements should be copies of element 1");
+
+  // A popped element lives in the first slot that is refilled.
+  int *popped = VarSizeVector_popBack(&vector);
+  *popped = 5;
+  VarSizeVector_resize(&vector, 8, popped);
+  for (size_t i = 5; i < 8; ++i)
+    TEST_ASSERT(intAt(&vector, i) == 5, "New elements should be copies of the popped element");
+  VarSizeVector_done(&vector);
+}
+
+/// Test a vector with no storage at all (data is NULL): iterators, growth, shrinking and moving
+/// must work without NULL pointer arithmetic or passing NULL to memcpy.
+static void testNoStorage(void) {
+  VarSizeVector vector;
+  VarSizeVector_initCapacity(&vector, sizeof(int), 0);
+  TEST_ASSERT(vector.data == NULL, "Nothing should be allocated");
+  TEST_ASSERT(VarSizeVector_begin(&vector) == NULL, "begin of an empty vector");
+  TEST_ASSERT(VarSizeVector_end(&vector) == NULL, "end of an empty vector");
+  TEST_ASSERT(VarSizeVector_atEnd(&vector, 0) == NULL, "atEnd(0) of an empty vector");
+  VarSizeVector_resize(&vector, 0, NULL);
+
+  pushInt(&vector, 1);
+  pushInt(&vector, 2);
+  TEST_ASSERT(intAt(&vector, 1) == 2, "Element should be stored");
+  TEST_ASSERT(
+      (char *)VarSizeVector_end(&vector) - (char *)VarSizeVector_begin(&vector) == 2 * sizeof(int),
+      "end - begin should cover the elements");
+
+  // Shrinking an empty heap vector without inline storage frees the block.
+  VarSizeVector_clear(&vector);
+  VarSizeVector_shrinkToFit(&vector);
+  TEST_ASSERT(vector.data == NULL && vector.capacity == 0, "Shrinking an empty vector frees it");
+
+  // initInline without inline storage is the same as initCapacity(0).
+  VarSizeVector dest;
+  VarSizeVector_initInline(&dest, sizeof(int), NULL, 0);
+  VarSizeVector_move(&dest, &vector);
+  TEST_ASSERT(dest.data == NULL && dest.size == 0, "Moving an empty vector keeps dest empty");
+
+  pushInt(&vector, 3);
+  void *heap = vector.data;
+  VarSizeVector_move(&dest, &vector);
+  TEST_ASSERT(dest.data == heap && intAt(&dest, 0) == 3, "dest should take over the heap block");
+  TEST_ASSERT(vector.data == NULL && vector.size == 0, "src should be empty");
+
+  VarSizeVector_done(&dest);
+  VarSizeVector_done(&vector);
+  // A second done is harmless.
+  VarSizeVector_done(&vector);
+}
+
+/// Test that capacities whose size in bytes overflows abort instead of allocating a wrapped-around
+/// size. Nothing is allocated before the check, so this is safe to run.
+static void testCapacityOverflow(void) {
+  TEST_ASSERT_ABORTS(
+      {
+        VarSizeVector v;
+        VarSizeVector_initCapacity(&v, sizeof(int), SIZE_MAX / sizeof(int) + 1);
+      },
+      "initCapacity should abort when the size overflows");
+  TEST_ASSERT_ABORTS(
+      {
+        VarSizeVector v;
+        int inlineStorage[2];
+        VarSizeVector_initInline(&v, sizeof(int), inlineStorage, 2);
+        VarSizeVector_reserve(&v, SIZE_MAX / sizeof(int) + 1);
+      },
+      "reserve from inline storage should abort when the size overflows");
+  TEST_ASSERT_ABORTS(
+      {
+        VarSizeVector v;
+        VarSizeVector_init(&v, sizeof(int));
+        VarSizeVector_reserve(&v, SIZE_MAX / sizeof(int) + 1);
+      },
+      "reserve on the heap should abort when the size overflows");
 }
 
 int test_varsizevector_main(void) {
@@ -481,7 +634,11 @@ int test_varsizevector_main(void) {
   testShrinkToFitInline();
   testMoveInitInline();
   testStructInlineStorage();
+  testInsertAliased();
+  testResizeAliased();
+  testNoStorage();
 
   printf("All VarSizeVector tests passed!\n");
+  testCapacityOverflow();
   return 0;
 }
