@@ -1,0 +1,31 @@
+name: subc
+components:
+  - Algo
+  - BufferZ
+  - BumpAlloc
+  - FileReader
+  - FixedSizePool
+  - GrowableBuffer
+  - HashTable
+  - HostTypes
+  - PP
+  - PPLex
+  - ParseHostFloat
+  - ParseHostInt
+  - ParseString
+  - RBTree
+  - SmallVector
+  - SourceBuffer
+  - SourceMgr
+  - StringBuffer
+  - StringRef
+  - StringTable
+  - Terminal
+  - TestSourceMgr
+  - TypedPtrVector
+  - VarSizeFifo
+  - VarSizeVector
+  - VoidVector
+  - driver
+  - project
+  - xmalloc

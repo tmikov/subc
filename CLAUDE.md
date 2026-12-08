@@ -62,6 +62,8 @@ cmake --build cmake-build-debug --target gen-templates
 - `doc/` - `CodingStyle.md`, `SourceMgr.md`, `templ.md`, `c99-spec.md` (the C99 standard; huge,
   search it instead of reading it).
 - `external/` - third-party code; do not modify.
+- `dz/` - issue tracker (ditz2). Use `dz list`, `dz show <id>`, `dz help agents`; one component
+  per library.
 
 ## Generated files
 
