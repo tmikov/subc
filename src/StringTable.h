@@ -65,19 +65,22 @@ void StringTable_init(StringTable *table, BumpAlloc *allocator);
 /// Initialize a string table with specified capacity.
 /// \param table Table to initialize (must not be NULL)
 /// \param allocator External BumpAlloc to use for string allocation (must not be NULL)
-/// \param capacity Initial hash table capacity (must be power of 2)
+/// \param capacity Initial hash table capacity (must be a power of 2; values below 8 are rounded
+///     up to 8)
 void StringTable_initWithCapacity(StringTable *table, BumpAlloc *allocator, size_t capacity);
 
 /// Finalize a string table.
-/// This cleans up the hash table but does NOT free the BumpAlloc memory.
-/// \param table Table to finalize (can be NULL)
+/// This frees the hash table but does NOT free the BumpAlloc memory, so the interned strings
+/// stay valid until the allocator is finalized. Calling done() again afterwards is harmless.
+/// \param table Table to finalize (must not be NULL)
 void StringTable_done(StringTable *table);
 
 /// Get or create an interned string.
 /// If the string already exists in the table, returns the existing UniqString.
 /// Otherwise, creates a new UniqString, adds it to the table, and returns it.
 /// \param table String table (must not be NULL)
-/// \param key String to intern
+/// \param key String to intern; it is copied. key.data must not be NULL, even for a zero-length
+///     string (use StringRef_fromCString("") rather than StringRef_empty()).
 /// \return Pointer to the interned UniqString (never NULL)
 const UniqString *StringTable_getString(StringTable *table, StringRef key);
 

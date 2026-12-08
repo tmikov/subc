@@ -18,9 +18,7 @@ void StringTable_initWithCapacity(StringTable *table, BumpAlloc *allocator, size
 }
 
 void StringTable_done(StringTable *table) {
-  if (table == NULL) {
-    return;
-  }
+  assert(table != NULL && "Table cannot be NULL");
 
   // Just clean up the hash table. The BumpAlloc is not owned by us.
   StringRefVoidTable_done(&table->table);
@@ -29,6 +27,7 @@ void StringTable_done(StringTable *table) {
 
 const UniqString *StringTable_getString(StringTable *table, StringRef key) {
   assert(table != NULL && "Table cannot be NULL");
+  assert(key.data != NULL && "key.data cannot be NULL");
 
   bool inserted = false;
   StringRefVoidTableEntry *entry = StringRefVoidTable_insertKey(&table->table, key, &inserted);

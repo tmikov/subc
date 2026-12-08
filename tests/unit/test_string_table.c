@@ -335,6 +335,30 @@ static void testAllocatorOwnership(void) {
   TEST_PASS();
 }
 
+/// Test that done() asserts on NULL and that a second done() is harmless.
+static void testDone(void) {
+  BumpAlloc alloc;
+  BumpAlloc_init(&alloc, 1024, 64 * 1024, 4096);
+
+  StringTable table;
+  StringTable_init(&table, &alloc);
+  const UniqString *str = StringTable_getString(&table, StringRef_fromCString("kept"));
+  StringTable_done(&table);
+  StringTable_done(&table);
+  TEST_ASSERT(memcmp(str->data, "kept", 5) == 0, "Strings should outlive the table");
+
+#ifndef NDEBUG
+  TEST_ASSERT_ABORTS(StringTable_done(NULL), "done(NULL) should assert");
+  StringTable_init(&table, &alloc);
+  TEST_ASSERT_ABORTS(
+      StringTable_getString(&table, StringRef_empty()), "a key with NULL data should assert");
+  StringTable_done(&table);
+#endif
+
+  BumpAlloc_done(&alloc);
+  TEST_PASS();
+}
+
 int test_string_table_main(void) {
   testBasicInterning();
   testDifferentStrings();
@@ -346,6 +370,7 @@ int test_string_table_main(void) {
   testCustomCapacity();
   testUnicodeStrings();
   testAllocatorOwnership();
+  testDone();
 
   return 0;
 }
