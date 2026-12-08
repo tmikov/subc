@@ -332,8 +332,9 @@ static void printSourceLine(
     SMLoc loc,
     SMRange range,
     FILE *stream) {
-  // Get terminal width
-  TerminalSize termSize = Terminal_getSize();
+  // Get the width of the terminal the diagnostics go to (the default if it is not a terminal).
+  TerminalSize termSize;
+  Terminal_getSize(stream, &termSize);
   unsigned int termWidth = termSize.columns;
 
   // Expand tabs in the line
