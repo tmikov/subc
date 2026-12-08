@@ -1,14 +1,20 @@
 #ifndef HOSTTYPES_H
 #define HOSTTYPES_H
 
-#include "CompilerSupport.h"
-
 /// \file HostTypes.h
 /// Provides arithmetic operations with specific integer sizes regardless of host architecture
 /// and without any undefined behavior.
 ///
 /// This module defines wrapped integer types and operations that ensure consistent
 /// behavior across different architectures by explicitly controlling integer sizes.
+///
+/// The values are stored unsigned; the signed operations reinterpret them as two's complement.
+/// Arithmetic wraps modulo 2^64, division reports errors instead of trapping, and shift amounts
+/// are reduced modulo the width. Converting an out-of-range unsigned value to a signed type and
+/// right-shifting a negative value are implementation-defined in C (not undefined); the code
+/// relies on the two's complement behavior that GCC, Clang and subc implement.
+
+#include "CompilerSupport.h"
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -16,46 +22,55 @@
 
 /// Wrapped 8-bit unsigned integer type.
 typedef struct {
+  /// The value.
   uint8_t v;
 } host8_t;
 
 /// Wrapped 16-bit unsigned integer type.
 typedef struct {
+  /// The value.
   uint16_t v;
 } host16_t;
 
 /// Wrapped 32-bit unsigned integer type.
 typedef struct {
+  /// The value.
   uint32_t v;
 } host32_t;
 
 /// Wrapped 64-bit unsigned integer type.
 typedef struct {
+  /// The value.
   uint64_t v;
 } host64_t;
 
 /// Maximum size host integer type (64-bit).
 typedef host64_t hostmax_t;
 
+/// Width of hostmax_t in bits.
 #define HOSTMAX_WIDTH 64
+/// The largest hostmax_t value as unsigned: all bits set (-1 as signed).
 #define HOSTMAX_MAX ((hostmax_t){UINT64_MAX})
 
 /// Wrapped float.
 typedef struct {
+  /// The value.
   float v;
 } host_float_t;
 
 /// Wrapped double.
 typedef struct {
+  /// The value.
   double v;
 } host_double_t;
 
 /// Wrapped long double.
 typedef struct {
+  /// The value.
   long double v;
 } host_ldouble_t;
 
-/// Convert an int value hostmax_t with sign extension.
+/// Convert an int value to hostmax_t with sign extension.
 /// \param a The int
 /// \return The sign-extended value.
 static inline hostmax_t hostmax_from_int(int a) {
@@ -69,33 +84,45 @@ static inline hostmax_t hostmax_from_unsigned(unsigned a) {
   return (hostmax_t){.v = a};
 }
 
-/// Convert hostmax_t to int
+/// Convert hostmax_t to int, keeping the low bits.
 /// \param a The value to convert.
-/// \return The truncated int value.
+/// \return The value truncated to the width of int, as two's complement.
 static inline int hostmax_to_int(hostmax_t a) {
-  return a.v;
+  return (int)(unsigned)a.v;
 }
 
-/// Convert hostmax_t to unsigned
+/// Convert hostmax_t to unsigned, keeping the low bits.
 /// \param a The value to convert.
-/// \return The truncated unsigned value.
+/// \return The value truncated to the width of unsigned.
 static inline unsigned hostmax_to_unsigned(hostmax_t a) {
-  return a.v;
+  return (unsigned)a.v;
 }
 
-/// Convert an uintmax_t value to hostmax_t with zero extension.
+/// Convert an uintmax_t value to hostmax_t with zero extension. If uintmax_t is wider than
+/// hostmax_t, the value is truncated.
+/// \param a The value to convert.
+/// \return The converted value.
 static inline hostmax_t hostmax_from_uintmax_t(uintmax_t a) {
-  return (hostmax_t){.v = a};
+  return (hostmax_t){.v = (uint64_t)a};
 }
-/// Convert hostmax_t to uintmax_t.
+
+/// Convert hostmax_t to uintmax_t with zero extension.
+/// \param a The value to convert.
+/// \return The converted value.
 static inline uintmax_t hostmax_to_uintmax_t(hostmax_t a) {
   return (uintmax_t)a.v;
 }
+
 /// Convert a size_t value to hostmax_t with zero extension.
+/// \param a The value to convert.
+/// \return The converted value.
 static inline hostmax_t hostmax_from_size_t(size_t a) {
   return (hostmax_t){.v = a};
 }
-/// Truncate hostmax_t to size_t.
+
+/// Convert hostmax_t to size_t, truncating if size_t is narrower.
+/// \param a The value to convert.
+/// \return The value truncated to the width of size_t.
 static inline size_t hostmax_to_size_t(hostmax_t a) {
   return (size_t)a.v;
 }
@@ -210,55 +237,67 @@ static inline bool hostmax_lts(hostmax_t a, hostmax_t b) {
   return (int64_t)a.v < (int64_t)b.v;
 }
 
-// Define symmetric comparison operations using macros
+// The remaining comparisons are derived from eq, ltu and lts. Each argument is evaluated once.
+
+/// True if a != b.
 #define hostmax_ne(a, b) (!hostmax_eq(a, b))
+/// True if a <= b (unsigned comparison).
 #define hostmax_leu(a, b) (!hostmax_ltu(b, a))
+/// True if a > b (unsigned comparison).
 #define hostmax_gtu(a, b) hostmax_ltu(b, a)
+/// True if a >= b (unsigned comparison).
 #define hostmax_geu(a, b) (!hostmax_ltu(a, b))
+/// True if a <= b (signed comparison).
 #define hostmax_les(a, b) (!hostmax_lts(b, a))
+/// True if a > b (signed comparison).
 #define hostmax_gts(a, b) hostmax_lts(b, a)
+/// True if a >= b (signed comparison).
 #define hostmax_ges(a, b) (!hostmax_lts(a, b))
 
 // Arithmetic operations
 
-/// Add two hostmax_t values.
+/// Add two hostmax_t values. The result wraps modulo 2^64, which is also the correct two's
+/// complement result for signed operands.
 /// \param a First operand.
 /// \param b Second operand.
-/// \return a + b.
+/// \return a + b, wrapped.
 static inline hostmax_t hostmax_add(hostmax_t a, hostmax_t b) {
   return (hostmax_t){.v = a.v + b.v};
 }
 
-/// Subtract two hostmax_t values.
+/// Subtract two hostmax_t values. The result wraps modulo 2^64.
 /// \param a First operand.
 /// \param b Second operand.
-/// \return a - b.
+/// \return a - b, wrapped.
 static inline hostmax_t hostmax_sub(hostmax_t a, hostmax_t b) {
   return (hostmax_t){.v = a.v - b.v};
 }
 
-/// Multiply two hostmax_t values.
+/// Multiply two hostmax_t values. The result wraps modulo 2^64, which is also the correct low
+/// half of the product for signed operands.
 /// \param a First operand.
 /// \param b Second operand.
-/// \return a * b.
+/// \return a * b, wrapped.
 static inline hostmax_t hostmax_mul(hostmax_t a, hostmax_t b) {
   return (hostmax_t){.v = a.v * b.v};
 }
 
 /// Division error codes.
 typedef enum {
-  HOSTMMAX_DIV_OK = 0,
+  /// No error.
+  HOSTMAX_DIV_OK = 0,
   /// Division by zero.
   HOSTMAX_DIV_ZERO_ERROR = 1,
   /// INT_MIN division by -1 overflow.
   HOSTMAX_DIV_OVERFLOW = 2,
 } hostmax_div_error_t;
 
-/// Divide two hostmax_t values (signed division).
+/// Divide two hostmax_t values (signed division, truncating toward zero).
 /// \param a Dividend.
 /// \param b Divisor.
-/// \param error (optional) Pointer to store division error code.
-/// \return a / b (signed).
+/// \param error (optional) Pointer to store division error code. HOSTMAX_DIV_ZERO_ERROR if b is
+///   0, HOSTMAX_DIV_OVERFLOW if a is INT64_MIN and b is -1, otherwise HOSTMAX_DIV_OK.
+/// \return a / b (signed), or 0 on error.
 static inline hostmax_t hostmax_divs(hostmax_t a, hostmax_t b, hostmax_div_error_t *error) {
   if (UNLIKELY(b.v == 0)) {
     if (error)
@@ -271,15 +310,16 @@ static inline hostmax_t hostmax_divs(hostmax_t a, hostmax_t b, hostmax_div_error
     return (hostmax_t){.v = 0}; // Return zero on overflow
   }
   if (error)
-    *error = HOSTMMAX_DIV_OK;
+    *error = HOSTMAX_DIV_OK;
   return (hostmax_t){.v = (uint64_t)((int64_t)a.v / (int64_t)b.v)};
 }
 
 /// Divide two hostmax_t values (unsigned division).
 /// \param a Dividend.
 /// \param b Divisor.
-/// \param error (optional) Pointer to store division error code.
-/// \return a / b (unsigned).
+/// \param error (optional) Pointer to store division error code. HOSTMAX_DIV_ZERO_ERROR if b is
+///   0, otherwise HOSTMAX_DIV_OK.
+/// \return a / b (unsigned), or 0 on error.
 static inline hostmax_t hostmax_divu(hostmax_t a, hostmax_t b, hostmax_div_error_t *error) {
   if (UNLIKELY(b.v == 0)) {
     if (error)
@@ -287,15 +327,20 @@ static inline hostmax_t hostmax_divu(hostmax_t a, hostmax_t b, hostmax_div_error
     return (hostmax_t){.v = 0}; // Return zero on division by zero
   }
   if (error)
-    *error = HOSTMMAX_DIV_OK;
+    *error = HOSTMAX_DIV_OK;
   return (hostmax_t){.v = a.v / b.v};
 }
 
-/// Compute remainder of signed division.
+/// Compute remainder of signed division. The result has the sign of the dividend.
+///
+/// INT64_MIN % -1 is reported as an overflow, as in C, where it is undefined because
+/// INT64_MIN / -1 overflows.
+///
 /// \param a Dividend.
 /// \param b Divisor.
-/// \param error (optional) Pointer to store division error code.
-/// \return a % b (signed).
+/// \param error (optional) Pointer to store division error code. HOSTMAX_DIV_ZERO_ERROR if b is
+///   0, HOSTMAX_DIV_OVERFLOW if a is INT64_MIN and b is -1, otherwise HOSTMAX_DIV_OK.
+/// \return a % b (signed), or 0 on error.
 static inline hostmax_t hostmax_mods(hostmax_t a, hostmax_t b, hostmax_div_error_t *error) {
   if (UNLIKELY(b.v == 0)) {
     if (error)
@@ -308,15 +353,16 @@ static inline hostmax_t hostmax_mods(hostmax_t a, hostmax_t b, hostmax_div_error
     return (hostmax_t){.v = 0}; // Return zero on overflow
   }
   if (error)
-    *error = HOSTMMAX_DIV_OK;
+    *error = HOSTMAX_DIV_OK;
   return (hostmax_t){.v = (uint64_t)((int64_t)a.v % (int64_t)b.v)};
 }
 
 /// Compute remainder of unsigned division.
 /// \param a Dividend.
 /// \param b Divisor.
-/// \param error (optional) Pointer to store division error code.
-/// \return a % b (unsigned).
+/// \param error (optional) Pointer to store division error code. HOSTMAX_DIV_ZERO_ERROR if b is
+///   0, otherwise HOSTMAX_DIV_OK.
+/// \return a % b (unsigned), or 0 on error.
 static inline hostmax_t hostmax_modu(hostmax_t a, hostmax_t b, hostmax_div_error_t *error) {
   if (UNLIKELY(b.v == 0)) {
     if (error)
@@ -324,7 +370,7 @@ static inline hostmax_t hostmax_modu(hostmax_t a, hostmax_t b, hostmax_div_error
     return (hostmax_t){.v = 0}; // Return zero on division by zero
   }
   if (error)
-    *error = HOSTMMAX_DIV_OK;
+    *error = HOSTMAX_DIV_OK;
   return (hostmax_t){.v = a.v % b.v};
 }
 
@@ -362,62 +408,79 @@ static inline hostmax_t hostmax_not(hostmax_t a) {
 }
 
 /// Left shift a hostmax_t value.
+///
+/// Only the low 6 bits of the shift amount are used (it is masked with HOSTMAX_WIDTH - 1), so the
+/// shift is never undefined: shifting by 64 shifts by 0, by 65 shifts by 1. Callers that need C
+/// semantics must check the amount themselves.
+///
 /// \param a Value to shift.
-/// \param b Shift amount.
-/// \return a << b.
+/// \param b Shift amount, taken modulo HOSTMAX_WIDTH.
+/// \return a << (b % 64).
 static inline hostmax_t hostmax_shl(hostmax_t a, hostmax_t b) {
   return (hostmax_t){.v = a.v << (b.v & (HOSTMAX_WIDTH - 1))};
 }
 
-/// Logical right shift a hostmax_t value.
+/// Logical right shift a hostmax_t value. The shift amount is masked like in hostmax_shl().
 /// \param a Value to shift.
-/// \param b Shift amount.
-/// \return a >> b (zero-fill).
+/// \param b Shift amount, taken modulo HOSTMAX_WIDTH.
+/// \return a >> (b % 64) (zero-fill).
 static inline hostmax_t hostmax_shru(hostmax_t a, hostmax_t b) {
   return (hostmax_t){.v = a.v >> (b.v & (HOSTMAX_WIDTH - 1))};
 }
 
-/// Arithmetic right shift a hostmax_t value.
+/// Arithmetic right shift a hostmax_t value. The shift amount is masked like in hostmax_shl().
 /// \param a Value to shift.
-/// \param b Shift amount.
-/// \return a >> b (sign-fill).
+/// \param b Shift amount, taken modulo HOSTMAX_WIDTH.
+/// \return a >> (b % 64) (sign-fill).
 static inline hostmax_t hostmax_shrs(hostmax_t a, hostmax_t b) {
   return (hostmax_t){.v = (uint64_t)((int64_t)a.v >> (b.v & (HOSTMAX_WIDTH - 1)))};
 }
 
-/// Negate a hostmax_t value (unary minus).
+/// Negate a hostmax_t value (unary minus). Wraps modulo 2^64, so -INT64_MIN is INT64_MIN.
 /// \param a The operand.
-/// \return -a.
+/// \return -a, wrapped.
 static inline hostmax_t hostmax_neg(hostmax_t a) {
   return (hostmax_t){.v = -a.v};
 }
 
 /// Convert a float to host_float_t.
+/// \param f The value to wrap.
+/// \return The wrapped value.
 static inline host_float_t host_float_from_float(float f) {
   return (host_float_t){f};
 }
 
 /// Convert a host_float_t to float.
+/// \param f The wrapped value.
+/// \return The unwrapped value.
 static inline float host_float_to_float(host_float_t f) {
   return f.v;
 }
 
 /// Convert a double to host_double_t.
+/// \param f The value to wrap.
+/// \return The wrapped value.
 static inline host_double_t host_double_from_double(double f) {
   return (host_double_t){f};
 }
 
 /// Convert a host_double_t to double.
+/// \param f The wrapped value.
+/// \return The unwrapped value.
 static inline double host_double_to_double(host_double_t f) {
   return f.v;
 }
 
 /// Convert a long double to host_ldouble_t.
+/// \param f The value to wrap.
+/// \return The wrapped value.
 static inline host_ldouble_t host_ldouble_from_ldouble(long double f) {
   return (host_ldouble_t){f};
 }
 
 /// Convert a host_ldouble_t to long double.
+/// \param f The wrapped value.
+/// \return The unwrapped value.
 static inline long double host_ldouble_to_ldouble(host_ldouble_t f) {
   return f.v;
 }

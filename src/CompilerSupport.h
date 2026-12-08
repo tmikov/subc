@@ -40,16 +40,20 @@
 
 // Function inlining control
 
-/// Forces a function to be inlined whenever possible.
+/// Declares a function static inline and forces it to be inlined whenever possible.
 /// Use sparingly, as the compiler usually makes good inlining decisions.
+///
+/// It includes static because in C a plain inline definition is not an external definition: a
+/// call that is not inlined (or taking the function's address) would fail to link unless some
+/// file also provides an extern definition.
 ///
 /// Usage: COMPILER_ALWAYS_INLINE int fastFunction(int x) { return x * 2; }
 #if defined(__GNUC__) || defined(__clang__)
-#define COMPILER_ALWAYS_INLINE __attribute__((always_inline)) inline
+#define COMPILER_ALWAYS_INLINE static inline __attribute__((always_inline))
 #elif defined(_MSC_VER)
-#define COMPILER_ALWAYS_INLINE __forceinline
+#define COMPILER_ALWAYS_INLINE static __forceinline
 #else
-#define COMPILER_ALWAYS_INLINE inline
+#define COMPILER_ALWAYS_INLINE static inline
 #endif
 
 /// Prevents a function from being inlined.
@@ -67,8 +71,8 @@
 // Format string checking
 
 /// Enables compile-time format string checking for printf-like functions.
-/// The format_index is 1-based, where 1 is the first parameter after 'this'
-/// for member functions, or the first parameter for non-member functions.
+/// Parameter indexes are 1-based: 1 is the first parameter of the function.
+/// For functions taking a va_list instead of "...", pass 0 as args_index.
 ///
 /// Usage: void logError(const char *format, ...) COMPILER_FORMAT(1, 2);
 ///
@@ -95,8 +99,10 @@
 #define COMPILER_NORETURN
 #endif
 
-/// Marks a function as pure (no side effects, result depends only on arguments).
-/// Allows the compiler to optimize repeated calls with the same arguments.
+/// Marks a function as pure: it has no side effects, and its result depends only on its
+/// arguments and on memory it reads (through pointer arguments or globals).
+/// Allows the compiler to merge repeated calls with the same arguments when no memory is
+/// written in between.
 ///
 /// Usage: COMPILER_PURE int calculateHash(const char *str);
 #if defined(__GNUC__) || defined(__clang__)
@@ -105,9 +111,9 @@
 #define COMPILER_PURE
 #endif
 
-/// Marks a function as const (no side effects, no global memory access).
-/// Stronger than COMPILER_PURE - result depends only on arguments, not even
-/// on pointed-to memory.
+/// Marks a function as const: it has no side effects, and its result depends only on the
+/// values of its arguments. Stronger than COMPILER_PURE: the function must not read any memory
+/// that can change between calls, including through pointer arguments and globals.
 ///
 /// Usage: COMPILER_CONST int addNumbers(int a, int b);
 #if defined(__GNUC__) || defined(__clang__)

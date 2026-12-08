@@ -13,6 +13,7 @@ add_executable(all_tests
     test_fixedsizepool.c
     test_growable_buffer.c
     test_hello.c
+    test_host_types.c
     test_parsehostfloat.c
     test_parsehostint.c
     test_parsestring.c
@@ -63,3 +64,4 @@ add_test(NAME small_vector COMMAND all_tests small_vector)
 add_test(NAME hello COMMAND all_tests hello)
 add_test(NAME fixedsizepool COMMAND all_tests fixedsizepool)
 add_test(NAME rbtree COMMAND all_tests rbtree)
+add_test(NAME host_types COMMAND all_tests host_types)
