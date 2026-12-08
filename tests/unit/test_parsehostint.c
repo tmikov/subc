@@ -7,6 +7,7 @@
 #include "test_common.h"
 
 #include <stdio.h>
+#include <string.h>
 
 /// Helper macro to test integer parsing with expected success using int values.
 #define TEST_PARSE_INT_SUCCESS_I(source, expected_value, expected_u, expected_lc)                  \
@@ -82,6 +83,39 @@
         TestSourceMgr_hasErrorContaining(&tsm, error_substring),      \
         "Should have error containing: " error_substring);            \
     TestSourceMgr_done(&tsm);                                         \
+  } while (0)
+
+/// Helper macro to test that parsing succeeds and records the expected radix.
+#define TEST_PARSE_INT_RADIX(source, expected_radix)                              \
+  do {                                                                            \
+    TestSourceMgr tsm;                                                            \
+    TestSourceMgr_init(&tsm);                                                     \
+    TestSourceMgr_setSource(&tsm, source, "test.c");                              \
+    ParsedInt pi;                                                                 \
+    bool result = parseHostInt(&tsm.sm, TestSourceMgr_getSourceRange(&tsm), &pi); \
+    TEST_ASSERT(result, "parseHostInt should succeed");                           \
+    TEST_ASSERT(pi.radix == (expected_radix), "Radix mismatch for " source);      \
+    TestSourceMgr_done(&tsm);                                                     \
+  } while (0)
+
+/// Helper macro to test that a failed parse leaves the result zeroed.
+#define TEST_PARSE_INT_FAIL_ZEROED(source, error_substring)                                \
+  do {                                                                                     \
+    TestSourceMgr tsm;                                                                     \
+    TestSourceMgr_init(&tsm);                                                              \
+    TestSourceMgr_setSource(&tsm, source, "test.c");                                       \
+    ParsedInt pi;                                                                          \
+    memset(&pi, 0xAA, sizeof(pi));                                                         \
+    bool result = parseHostInt(&tsm.sm, TestSourceMgr_getSourceRange(&tsm), &pi);          \
+    TEST_ASSERT(!result, "parseHostInt should fail");                                      \
+    TEST_ASSERT(                                                                           \
+        TestSourceMgr_hasErrorContaining(&tsm, error_substring),                           \
+        "Should have error containing: " error_substring);                                 \
+    TEST_ASSERT(hostmax_eq(pi.value, hostmax_from_unsigned(0)), "value should be zeroed"); \
+    TEST_ASSERT(pi.radix == 0, "radix should be zeroed");                                  \
+    TEST_ASSERT(!pi.u, "u should be zeroed");                                              \
+    TEST_ASSERT(pi.lc == 0, "lc should be zeroed");                                        \
+    TestSourceMgr_done(&tsm);                                                              \
   } while (0)
 
 /// Test basic decimal integer literals without suffixes.
@@ -258,6 +292,32 @@ static void test_overflow(void) {
       "integer literal is too large to be represented in any integer type");
 }
 
+/// Test that the radix is recorded, so that C99 6.4.4.1 typing can tell decimal from octal/hex.
+static void test_radix(void) {
+  TEST_PARSE_INT_RADIX("1", 10);
+  TEST_PARSE_INT_RADIX("4294967295", 10);
+  TEST_PARSE_INT_RADIX("10LL", 10);
+  TEST_PARSE_INT_RADIX("0", 8);
+  TEST_PARSE_INT_RADIX("0u", 8);
+  TEST_PARSE_INT_RADIX("00", 8);
+  TEST_PARSE_INT_RADIX("017ul", 8);
+  TEST_PARSE_INT_RADIX("0xFFFFFFFF", 16);
+  TEST_PARSE_INT_RADIX("0X0", 16);
+  TEST_PARSE_INT_RADIX("0xffLLU", 16);
+}
+
+/// Test that a failed parse leaves the result zeroed, as documented.
+static void test_zeroed_on_error(void) {
+  // Suffixes are parsed before the digits are found to be invalid.
+  TEST_PARSE_INT_FAIL_ZEROED("42xul", "invalid integer constant");
+  TEST_PARSE_INT_FAIL_ZEROED("0x1gLL", "invalid hex constant");
+  TEST_PARSE_INT_FAIL_ZEROED("09u", "invalid octal constant");
+  TEST_PARSE_INT_FAIL_ZEROED("18446744073709551616ul", "too large");
+  // Nothing but a suffix: this used to be reported as a floating-point constant.
+  TEST_PARSE_INT_FAIL_ZEROED("ul", "invalid integer constant");
+  TEST_PARSE_INT_FAIL_ZEROED("LL", "invalid integer constant");
+}
+
 /// Test parsing with partial ranges.
 static void test_partial_ranges(void) {
   TestSourceMgr tsm;
@@ -316,6 +376,8 @@ int test_parsehostint_main(void) {
   test_invalid_literals();
   test_edge_cases();
   test_overflow();
+  test_radix();
+  test_zeroed_on_error();
   test_partial_ranges();
   test_error_locations();
 

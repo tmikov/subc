@@ -10,11 +10,17 @@
 
 #include "ParseHostInt.h"
 
+#include <assert.h>
 #include <string.h>
 
 bool parseHostInt(SourceMgr *sm, SMRange r, ParsedInt *pi) {
-  // Initialize by default for error;
+  assert(sm != NULL && "sm must not be NULL");
+  assert(pi != NULL && "pi must not be NULL");
+
+  // *pi stays zeroed on error. The result is built in `res` and only copied on success.
   memset(pi, 0, sizeof(ParsedInt));
+  ParsedInt res;
+  memset(&res, 0, sizeof(res));
 
   const char *end = r.end;
   if (end == r.start) {
@@ -27,35 +33,35 @@ bool parseHostInt(SourceMgr *sm, SMRange r, ParsedInt *pi) {
   // The | 0x20 trick converts uppercase to lowercase for case-insensitive comparison.
   if ((*(end - 1) | 0x20) == 'u') {
     // Suffix ends with 'u' or 'U'
-    pi->u = true;
+    res.u = true;
     --end;
     if (end != r.start && (*(end - 1) | 0x20) == 'l') {
       // Found 'lu' or 'lU'
-      pi->lc = 1;
+      res.lc = 1;
       --end;
       if (end != r.start && *(end - 1) == *end) {
         // Found 'llu' or 'llU' (second 'l' must match case of first)
-        pi->lc = 2;
+        res.lc = 2;
         --end;
       }
     }
   } else if ((*(end - 1) | 0x20) == 'l') {
     // Suffix ends with 'l' or 'L'
-    pi->lc = 1;
+    res.lc = 1;
     --end;
     if (end != r.start) {
       if (*(end - 1) == *end) {
         // Found 'll' or 'LL' (both must have same case)
-        pi->lc = 2;
+        res.lc = 2;
         --end;
         if (end != r.start && (*(end - 1) | 0x20) == 'u') {
           // Found 'ull' or 'ULL'
-          pi->u = true;
+          res.u = true;
           --end;
         }
       } else if ((*(end - 1) | 0x20) == 'u') {
         // Found 'ul' or 'UL'
-        pi->u = true;
+        res.u = true;
         --end;
       }
     }
@@ -63,7 +69,7 @@ bool parseHostInt(SourceMgr *sm, SMRange r, ParsedInt *pi) {
 
   // Now that we have skipped the suffixes, check for empty again.
   if (end == r.start) {
-    SourceMgr_reportErrorWithRange(sm, r, "invalid floating-point constant");
+    SourceMgr_reportErrorWithRange(sm, r, "invalid integer constant");
     return false;
   }
 
@@ -78,6 +84,7 @@ bool parseHostInt(SourceMgr *sm, SMRange r, ParsedInt *pi) {
     if (cur != end && ((*cur | 0x20) == 'x')) {
       // Hexadecimal literal (0x or 0X prefix).
       //
+      res.radix = 16;
       ++cur; // Skip 'x'
       if (cur == end) {
         SourceMgr_reportErrorWithRange(sm, (SMRange){r.start, cur}, "invalid hex constant");
@@ -111,8 +118,9 @@ bool parseHostInt(SourceMgr *sm, SMRange r, ParsedInt *pi) {
         tmp = hostmax_add(hostmax_shl(tmp, four), hostmax_from_unsigned(lower));
       } while (++cur != end);
     } else {
-      // Octal literal (0 prefix without x/X).
+      // Octal literal (0 prefix without x/X). A lone "0" is octal too (C99 6.4.4.1).
       //
+      res.radix = 8;
 
       // Each octal digit represents 3 bits, so we shift by 3.
       const hostmax_t three = hostmax_from_unsigned(3);
@@ -139,6 +147,7 @@ bool parseHostInt(SourceMgr *sm, SMRange r, ParsedInt *pi) {
     }
   } else if (*cur >= '1' && *cur <= '9') {
     // Decimal literal (starts with 1-9).
+    res.radix = 10;
     const hostmax_t ten = hostmax_from_unsigned(10);
     // For overflow checking: threshold is HOSTMAX_MAX / 10.
     const hostmax_t TH = hostmax_divu(HOSTMAX_MAX, ten, NULL);
@@ -172,6 +181,7 @@ bool parseHostInt(SourceMgr *sm, SMRange r, ParsedInt *pi) {
     return false;
   }
 
-  pi->value = tmp;
+  res.value = tmp;
+  *pi = res;
   return true;
 }

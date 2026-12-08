@@ -19,11 +19,15 @@
 
 /// Result of parsing an integer literal.
 ///
-/// Contains the parsed integer value along with suffix information
-/// to determine the appropriate C type during semantic analysis.
+/// Contains the parsed integer value along with the radix and suffix information needed to
+/// determine the C type of the constant (C99 6.4.4.1p5: decimal constants without a `u` suffix
+/// only take signed types, while octal and hexadecimal ones may also take unsigned types).
 typedef struct ParsedInt {
   /// The parsed integer value
   hostmax_t value;
+  /// The radix of the literal: 10 (decimal), 8 (octal) or 16 (hexadecimal). A lone "0" is an
+  /// octal constant. 0 only after a failed parse.
+  uint8_t radix;
   /// true if unsigned suffix (u/U) was present
   bool u;
   /// Number of 'l' suffixes: 0 (none), 1 (long), 2 (long long)
@@ -43,10 +47,10 @@ typedef struct ParsedInt {
 /// the hostmax_t type for maximum portability. Errors are reported through
 /// the provided SourceMgr.
 ///
-/// \param sm Source manager for error reporting
+/// \param sm Source manager for error reporting; must not be NULL
 /// \param r Source range containing the integer literal (excluding any prefix tokens)
-/// \param pi Parsed integer result (zeroed on error)
-/// \return true if parsing succeeded, false on error
+/// \param pi Receives the parsed integer; zeroed on error. Must not be NULL.
+/// \return true if parsing succeeded, false if an error was reported
 ///
 /// \note The input range should contain only the numeric literal without
 ///       surrounding whitespace or operators.
