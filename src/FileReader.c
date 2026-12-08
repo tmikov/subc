@@ -179,7 +179,9 @@ static bool FileReader_copyUnsizedFd(int fd, bool positional, BufferZ *buffer) {
   }
 
   gb.data[gb.used] = '\0';
-  BufferZ_init(buffer, gb.data, gb.data + gb.used, BufferZ_standardMallocDestructor, NULL);
+  size_t size = gb.used;
+  char *data = GrowableBuffer_steal(&gb);
+  BufferZ_init(buffer, data, data + size, BufferZ_standardMallocDestructor, NULL);
   return true;
 }
 

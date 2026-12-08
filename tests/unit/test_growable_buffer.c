@@ -4,6 +4,7 @@
 #include "GrowableBuffer.h"
 #include "test_common.h"
 
+#include <stdlib.h>
 #include <string.h>
 
 /// Test basic initialization and cleanup.
@@ -154,14 +155,70 @@ static void testLargeGrowth(void) {
   GrowableBuffer_done(&gb);
 }
 
-/// Test done with NULL or uninitialized buffer.
+/// Test done on a zero-initialized buffer, and done twice.
 static void testDoneEdgeCases(void) {
-  // Should not crash with NULL
-  GrowableBuffer_done(NULL);
-
-  // Should not crash with uninitialized buffer
   GrowableBuffer gb = {0};
   GrowableBuffer_done(&gb);
+
+  GrowableBuffer_init(&gb, 16);
+  GrowableBuffer_appendChar(&gb, 'x');
+  GrowableBuffer_done(&gb);
+  GrowableBuffer_done(&gb);
+  TEST_ASSERT_PTR_EQ(gb.data, NULL, "data should be NULL after a second done");
+}
+
+/// Test growing a buffer with capacity 0 (zero-initialized or after done).
+static void testGrowFromZeroCapacity(void) {
+  GrowableBuffer gb = {0};
+  GrowableBuffer_ensureCapacity(&gb, 10);
+  TEST_ASSERT(gb.capacity >= 10, "capacity should grow from 0");
+  TEST_ASSERT_PTR_NE(gb.data, NULL, "data should be allocated");
+
+  GrowableBuffer_append(&gb, "abc", 3);
+  GrowableBuffer_done(&gb);
+
+  // After done the capacity is 0 again; appending must still work.
+  GrowableBuffer_append(&gb, "hello", 5);
+  TEST_ASSERT_INT_EQ(gb.used, 5, "used should be 5");
+  TEST_ASSERT(gb.capacity >= 5, "capacity should accommodate data");
+  TEST_ASSERT(memcmp(gb.data, "hello", 5) == 0, "data should match");
+  GrowableBuffer_done(&gb);
+}
+
+/// Test that growth at least doubles, but jumps straight to a larger requirement.
+static void testGrowthPolicy(void) {
+  GrowableBuffer gb;
+  GrowableBuffer_init(&gb, 100);
+
+  GrowableBuffer_ensureCapacity(&gb, 101);
+  TEST_ASSERT_INT_EQ(gb.capacity, 200, "capacity should double");
+
+  GrowableBuffer_ensureCapacity(&gb, 1000);
+  TEST_ASSERT_INT_EQ(gb.capacity, 1000, "capacity should be the requirement when it is larger");
+
+  GrowableBuffer_done(&gb);
+}
+
+/// Test taking ownership of the data.
+static void testSteal(void) {
+  GrowableBuffer gb;
+  GrowableBuffer_init(&gb, 4);
+  GrowableBuffer_append(&gb, "steal me", 8);
+
+  size_t size = gb.used;
+  char *data = GrowableBuffer_steal(&gb);
+  TEST_ASSERT_INT_EQ(size, 8, "size should be 8");
+  TEST_ASSERT(memcmp(data, "steal me", 8) == 0, "stolen data should match");
+  TEST_ASSERT_PTR_EQ(gb.data, NULL, "buffer should not own the data any more");
+  TEST_ASSERT_INT_EQ(gb.capacity, 0, "capacity should be 0 after steal");
+  TEST_ASSERT_INT_EQ(gb.used, 0, "used should be 0 after steal");
+
+  // The buffer can be finalized (a no-op) and the data is freed by the caller.
+  GrowableBuffer_done(&gb);
+  free(data);
+
+  GrowableBuffer empty = {0};
+  TEST_ASSERT_PTR_EQ(GrowableBuffer_steal(&empty), NULL, "stealing from an empty buffer");
 }
 
 int test_growable_buffer_main(void) {
@@ -190,6 +247,15 @@ int test_growable_buffer_main(void) {
 
   testDoneEdgeCases();
   printf("✓ Done edge cases test passed\n");
+
+  testGrowFromZeroCapacity();
+  printf("✓ Grow from zero capacity test passed\n");
+
+  testGrowthPolicy();
+  printf("✓ Growth policy test passed\n");
+
+  testSteal();
+  printf("✓ Steal test passed\n");
 
   printf("All GrowableBuffer tests passed!\n");
   return 0;
