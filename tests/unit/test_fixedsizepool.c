@@ -250,6 +250,42 @@ static void testAlignment() {
   FixedSizePool_done(&pool);
 }
 
+/// Test that a pool can be allocated from again after done, and that done can be repeated.
+static void testReuseAfterDone() {
+  FixedSizePool pool;
+  FixedSizePool_init(&pool, 24, 4);
+
+  // Fill more than one chunk and put something on the free list.
+  void *elems[6];
+  for (int i = 0; i < 6; ++i)
+    elems[i] = FixedSizePool_alloc(&pool);
+  ptrdiff_t stride = (char *)elems[1] - (char *)elems[0];
+  for (int i = 0; i < 6; ++i)
+    memset(elems[i], 0x5A, 24);
+  FixedSizePool_free(&pool, elems[2]);
+
+  FixedSizePool_done(&pool);
+
+  // The free list and chunks are gone; allocation starts over with a fresh chunk, so consecutive
+  // elements are adjacent again instead of coming from the free list.
+  for (int i = 0; i < 6; ++i) {
+    elems[i] = FixedSizePool_zalloc(&pool);
+    TEST_ASSERT(elems[i] != NULL, "allocation after done should succeed");
+    for (int j = 0; j < 24; ++j)
+      TEST_ASSERT(((char *)elems[i])[j] == 0, "zalloc after done should zero the element");
+  }
+  for (int i = 1; i < 4; ++i)
+    TEST_ASSERT(
+        (char *)elems[i] - (char *)elems[i - 1] == stride,
+        "elements after done should come from a fresh chunk");
+  for (int i = 0; i < 4; ++i)
+    TEST_ASSERT(elems[4] != elems[i] && elems[5] != elems[i], "all elements should be distinct");
+  TEST_ASSERT(elems[4] != elems[5], "all elements should be distinct");
+
+  FixedSizePool_done(&pool);
+  FixedSizePool_done(&pool);
+}
+
 int test_fixedsizepool_main(void) {
   printf("Running FixedSizePool tests...\n");
 
@@ -276,6 +312,9 @@ int test_fixedsizepool_main(void) {
 
   testAlignment();
   printf("✓ Alignment test passed\n");
+
+  testReuseAfterDone();
+  printf("✓ Reuse after done test passed\n");
 
   printf("All FixedSizePool tests passed!\n");
   return 0;
