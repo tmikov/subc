@@ -80,14 +80,14 @@ struct SourceBuffer {
 };
 typedef struct SourceBuffer SourceBuffer;
 
-/// Initialize SourceBuffer by taking ownership of a BufferZ.
-/// The SourceBuffer copies the BufferZ structure and zeros the source BufferZ.
-/// This transfers ownership of the buffer data to the SourceBuffer.
+/// Initialize SourceBuffer from a BufferZ.
+/// The SourceBuffer moves the BufferZ in with BufferZ_moveInit(), leaving the source empty.
+/// If the BufferZ owns its data, ownership moves to the SourceBuffer; a view stays a view.
 /// If linePointers is provided, takes ownership and uses as physical lines.
 /// Otherwise, lines will be discovered lazily on first access.
 ///
 /// \param sb The SourceBuffer to initialize
-/// \param source The BufferZ to transfer ownership from (will be zeroed)
+/// \param source The BufferZ to move from (left empty)
 /// \param filename The physical file name for the buffer (borrowed, not copied)
 /// \param linePointers Optional pre-existing vector of line pointers (ownership transferred)
 void SourceBuffer_init(

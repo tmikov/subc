@@ -3,10 +3,11 @@
 
 #include "BufferZ.h"
 #include "test_common.h"
+#include "xmalloc.h"
 
 #include <string.h>
 
-/// Global flag to track if custom destructor was called.
+/// Number of times the custom destructor was called.
 static int destructorCalled = 0;
 
 /// Custom destructor for testing.
@@ -14,7 +15,7 @@ static int destructorCalled = 0;
 /// \param buffer The buffer being destroyed
 /// \param context Pointer to the data that needs to be freed
 static void testDestructor(const BufferZ *buffer, void *context) {
-  destructorCalled = 1;
+  ++destructorCalled;
   TEST_ASSERT_PTR_NE(buffer, NULL, "destructor received null buffer");
   free(context);
 }
@@ -33,7 +34,7 @@ static void testBasicCreation(void) {
   BufferZ buffer;
   BufferZ_init(&buffer, ownedStr, ownedStr + len, testDestructor, ownedStr);
 
-  // Set ID and name for testing
+  // Set ID for testing
   BufferZ_setId(&buffer, 42);
 
   // Test accessors
@@ -114,6 +115,55 @@ static void testEmptyBuffer(void) {
   TEST_ASSERT_INT_EQ(destructorCalled, 1, "destructor should be called for empty buffer");
 }
 
+/// Test that done leaves the buffer empty with an invalid id, and that a second done is harmless.
+static void testDoneResetsState(void) {
+  char *data = xstrdup("abc");
+  BufferZ buffer;
+  BufferZ_init(&buffer, data, data + 3, testDestructor, data);
+  TEST_ASSERT_INT_EQ(BufferZ_getId(&buffer), INVALID_BUFFER_ID, "init should set an invalid id");
+  // 0 is a valid SourceMgr id; done must not leave it behind.
+  BufferZ_setId(&buffer, 0);
+
+  destructorCalled = 0;
+  BufferZ_done(&buffer);
+  TEST_ASSERT_INT_EQ(destructorCalled, 1, "done should call the destructor");
+  TEST_ASSERT_PTR_EQ(BufferZ_getStart(&buffer), NULL, "start should be NULL after done");
+  TEST_ASSERT_PTR_EQ(BufferZ_getEnd(&buffer), NULL, "end should be NULL after done");
+  TEST_ASSERT_INT_EQ(
+      BufferZ_getId(&buffer), INVALID_BUFFER_ID, "id should be INVALID_BUFFER_ID after done");
+  TEST_ASSERT(buffer.customDestroy == NULL, "destructor should be cleared after done");
+
+  // A second done must not call the destructor again.
+  BufferZ_done(&buffer);
+  TEST_ASSERT_INT_EQ(destructorCalled, 1, "a second done should not call the destructor");
+}
+
+/// Test that moveInit transfers everything and leaves the source empty with an invalid id.
+static void testMoveInit(void) {
+  char *data = xstrdup("move");
+  BufferZ src;
+  BufferZ_init(&src, data, data + 4, testDestructor, data);
+  BufferZ_setId(&src, 7);
+
+  BufferZ dest;
+  BufferZ_moveInit(&dest, &src);
+  TEST_ASSERT_PTR_EQ(BufferZ_getStart(&dest), data, "dest should own the data");
+  TEST_ASSERT_PTR_EQ(BufferZ_getEnd(&dest), data + 4, "dest end should match");
+  TEST_ASSERT_INT_EQ(BufferZ_getId(&dest), 7, "dest should keep the id");
+  TEST_ASSERT_PTR_EQ(BufferZ_getStart(&src), NULL, "src start should be NULL");
+  TEST_ASSERT_PTR_EQ(BufferZ_getEnd(&src), NULL, "src end should be NULL");
+  TEST_ASSERT(src.customDestroy == NULL && src.context == NULL, "src should own nothing");
+  TEST_ASSERT_INT_EQ(
+      BufferZ_getId(&src), INVALID_BUFFER_ID, "src id should be INVALID_BUFFER_ID after move");
+
+  // Finalizing the moved-from buffer must not call the destructor.
+  destructorCalled = 0;
+  BufferZ_done(&src);
+  TEST_ASSERT_INT_EQ(destructorCalled, 0, "moved-from done should not call the destructor");
+  BufferZ_done(&dest);
+  TEST_ASSERT_INT_EQ(destructorCalled, 1, "dest done should call the destructor");
+}
+
 int test_bufferz_main(void) {
   printf("Running BufferZ tests...\n");
 
@@ -128,6 +178,12 @@ int test_bufferz_main(void) {
 
   testEmptyBuffer();
   printf("✓ Empty buffer test passed\n");
+
+  testDoneResetsState();
+  printf("✓ Done resets state test passed\n");
+
+  testMoveInit();
+  printf("✓ Move init test passed\n");
 
   printf("All BufferZ tests passed!\n");
   return 0;

@@ -11,7 +11,7 @@ This document outlines the coding standards and conventions for the subc compile
 
 ## Documentation
 
-All function declarations (or definitions if no separate declaration exists), structs, and struct fields **must** have doc-comments using Doxygen style. This means that if something is declared in a `.h` but defined in a `.c` file, only the declaration in the `, only the declaration in the `.h` has a doc-comment. If something is forward declared and implemented in the same file, only the forward declaration gets a doc-comment. We don't want to maintain more than one doc-comment for a function and keep them in sync.
+All function declarations (or definitions if no separate declaration exists), structs, and struct fields **must** have doc-comments using Doxygen style. This means that if something is declared in a `.h` but defined in a `.c` file, only the declaration in the `.h` has a doc-comment. If something is forward declared and implemented in the same file, only the forward declaration gets a doc-comment. We don't want to maintain more than one doc-comment for a function and keep them in sync.
 
 Example of doc-comments in Doxygen style:
 
@@ -46,7 +46,7 @@ void bla(int p1, int p2);
 ### Functions, Fields, and Variables
 - Use camelCase starting with a lowercase letter
 - Examples: `parseExpression`, `tokenType`, `currentPosition`
-- **Methods**: Functions that operate on a specific type should be prefixed with the type name, which will typically start with uppercase (e.g., `BufferZ_create`, `VoidVector_pushBack`, `UintptrVoidTable_insert`)
+- **Methods**: Functions that operate on a specific type should be prefixed with the type name, which will typically start with uppercase (e.g., `BufferZ_init`, `VoidVector_pushBack`, `UintptrVoidTable_insert`)
 - Exception: Variables can be all capitals for common abbreviations like `BB` (BasicBlock), `I` (Instruction)
 
 ### Struct Types
@@ -71,7 +71,7 @@ typedef struct ParseNode ParseNode;
 ### Function Prefixes
 - Use module prefixes to avoid naming conflicts
 - Pattern: `TypeName_functionName` where TypeName matches the file name
-- Examples: `BufferZ_create`, `BufferZ_getStart`, `Parser_parseExpression`
+- Examples: `BufferZ_init`, `BufferZ_getStart`, `Parser_parseExpression`
 - This prevents global namespace pollution in C
 
 ## Formatting

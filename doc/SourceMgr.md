@@ -280,7 +280,7 @@ SourceMgr_init(&sm);
 
 // Create and add main source file
 BufferZ bufferZ;
-BufferZ_create(&bufferZ, buffer, bufferEnd, NULL, NULL);
+BufferZ_init(&bufferZ, buffer, bufferEnd, NULL, NULL);
 
 SourceBuffer *mainBuffer = xmalloc(sizeof(SourceBuffer));
 SourceBuffer_init(mainBuffer, &bufferZ, NULL);

@@ -1,19 +1,27 @@
-/// \file bufferz.c
+/// \file BufferZ.c
 /// Implementation of BufferZ - Zero-terminated immutable buffer abstraction.
 
 #include "BufferZ.h"
 
-#include "xmalloc.h"
-
 #include <assert.h>
 #include <stdlib.h>
-#include <string.h>
+
+/// Leaves a BufferZ empty: no data, no id and no destructor.
+///
+/// \param buffer The BufferZ to clear
+static void BufferZ_clear(BufferZ *buffer) {
+  buffer->start = NULL;
+  buffer->end = NULL;
+  buffer->id = INVALID_BUFFER_ID;
+  buffer->customDestroy = NULL;
+  buffer->context = NULL;
+}
 
 void BufferZ_standardMallocDestructor(const BufferZ *buffer, void *context) {
+  (void)context;
   free((void *)buffer->start);
 }
 
-/// Initialize a BufferZ taking ownership of the provided buffer.
 void BufferZ_init(
     BufferZ *buffer,
     const char *start,
@@ -34,22 +42,18 @@ void BufferZ_init(
 }
 
 void BufferZ_moveInit(BufferZ *dest, BufferZ *src) {
+  assert(dest != NULL && "dest cannot be NULL");
+  assert(src != NULL && "src cannot be NULL");
+  assert(dest != src && "dest and src must be different");
+
   *dest = *src;
-  memset(src, 0, sizeof(*src));
+  BufferZ_clear(src);
 }
 
-/// Finalize a BufferZ instance.
 void BufferZ_done(BufferZ *buffer) {
   assert(buffer != NULL && "buffer cannot be NULL");
 
-  if (buffer->customDestroy) {
+  if (buffer->customDestroy)
     buffer->customDestroy(buffer, buffer->context);
-  }
-
-  // Clear all fields
-  buffer->start = NULL;
-  buffer->end = NULL;
-  buffer->id = 0;
-  buffer->customDestroy = NULL;
-  buffer->context = NULL;
+  BufferZ_clear(buffer);
 }

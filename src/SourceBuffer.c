@@ -6,6 +6,7 @@
 #include "Algo.h"
 
 #include <assert.h>
+#include <stdint.h>
 #include <string.h>
 
 /// Populate the physicalLines vector by scanning for newlines.
@@ -112,7 +113,7 @@ void SourceBuffer_init(
   assert(sb != NULL && "sb cannot be NULL");
   assert(source != NULL && "source cannot be NULL");
 
-  // Copy the BufferZ structure (transferring ownership)
+  // Move the BufferZ in
   BufferZ_moveInit(&sb->buffer, source);
 
   sb->filename = filename;
