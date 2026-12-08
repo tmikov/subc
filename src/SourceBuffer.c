@@ -124,7 +124,6 @@ void SourceBuffer_init(
 
   SmallVoidVector_initInline(
       &sb->physicalLines,
-      0,
       sb->_physicalLinesInlineStorage,
       COUNT_OF(sb->_physicalLinesInlineStorage));
 
@@ -151,7 +150,6 @@ void SourceBuffer_moveInit(SourceBuffer *dest, SourceBuffer *src) {
   // Move the physical lines vector
   SmallVoidVector_initInline(
       &dest->physicalLines,
-      0,
       dest->_physicalLinesInlineStorage,
       COUNT_OF(dest->_physicalLinesInlineStorage));
   SmallVoidVector_move(&dest->physicalLines, &src->physicalLines);

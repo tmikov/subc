@@ -1,9 +1,9 @@
 /// Generated from small_vector.templ.c.
-/// hash: 994f2b4b1a2ba0f8080e3f567b6a1637
+/// hash: 7bd940ee604cc3689d9542954658e3bd
 /// -DELEMENT_TYPE_DECL=
 /// -DSmallVectorTempl=SmallVoidVector
 /// -DELEMENT_TYPE=void *
-/// -DVECTOR_TEMPL=SMALL_VOID_VECTOR
+/// -DSMALL_VECTOR_TEMPL=SMALL_VOID_VECTOR
 /// -Dsmall_vector.templ.h=SmallVoidVector.h
 
 // clang-format off
@@ -14,6 +14,7 @@
 #include "xmalloc.h"
 
 #include <assert.h>
+#include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -32,8 +33,9 @@ static void ensureCapacity(SmallVoidVector *vector, size_t minCapacity) {
   if (vector->capacity >= minCapacity)
     return;
 
-  // Calculate new capacity - double current capacity or use minCapacity, whichever is larger
-  size_t newCapacity = vector->capacity * 2;
+  // Calculate new capacity - double current capacity or use minCapacity, whichever is larger.
+  // If doubling overflows, ask for SIZE_MAX elements: the allocation then aborts.
+  size_t newCapacity = vector->capacity <= SIZE_MAX / 2 ? vector->capacity * 2 : SIZE_MAX;
   if (newCapacity < minCapacity)
     newCapacity = minCapacity;
 
@@ -43,11 +45,14 @@ static void ensureCapacity(SmallVoidVector *vector, size_t minCapacity) {
 
   if (isInlineStorage(vector)) {
     // If we are using inline storage, we need to allocate new memory.
-    vector->data = xmalloc(newCapacity * sizeof(void *));
-    memcpy(vector->data, vector->inlineStorage, vector->size * sizeof(void *));
+    void * *newData = xmallocArray(newCapacity, sizeof(void *));
+    // Without inline storage, data is NULL and size is 0; memcpy must not see a NULL pointer.
+    if (vector->size)
+      memcpy(newData, vector->inlineStorage, vector->size * sizeof(void *));
+    vector->data = newData;
   } else {
     // Otherwise, we can just reallocate the existing data.
-    vector->data = xrealloc(vector->data, newCapacity * sizeof(void *));
+    vector->data = xreallocArray(vector->data, newCapacity, sizeof(void *));
   }
   vector->capacity = newCapacity;
 }
@@ -55,7 +60,7 @@ static void ensureCapacity(SmallVoidVector *vector, size_t minCapacity) {
 void SmallVoidVector_initCapacity(SmallVoidVector *vector, size_t initialCapacity) {
   assert(vector != NULL && "vector cannot be NULL");
 
-  vector->data = initialCapacity ? xmalloc(vector->capacity * sizeof(void *)) : NULL;
+  vector->data = initialCapacity ? xmallocArray(initialCapacity, sizeof(void *)) : NULL;
   vector->inlineStorage = NULL;
   vector->size = 0;
   vector->capacity = initialCapacity;
@@ -64,7 +69,6 @@ void SmallVoidVector_initCapacity(SmallVoidVector *vector, size_t initialCapacit
 
 void SmallVoidVector_initInline(
     SmallVoidVector *vector,
-    size_t initialCapacity,
     void * *inlineStorage,
     size_t inlineCapacity) {
   assert(vector != NULL && "vector cannot be NULL");
@@ -76,25 +80,27 @@ void SmallVoidVector_initInline(
   vector->size = 0;
   vector->capacity = inlineCapacity;
   vector->inlineCapacity = inlineCapacity;
-
-  ensureCapacity(vector, initialCapacity);
 }
 
 void SmallVoidVector_move(SmallVoidVector *dest, SmallVoidVector *src) {
-  assert(dest != src && "dst and src cannot be the same");
+  assert(dest != NULL && "dest cannot be NULL");
+  assert(src != NULL && "src cannot be NULL");
+  assert(dest != src && "dest and src cannot be the same");
 
   // Free dest memory and reset it to inline storage.
   SmallVoidVector_done(dest);
 
   // Can source data fit into dest's inline storage?
   if (src->size <= dest->inlineCapacity) {
-    memcpy(dest->inlineStorage, src->data, src->size * sizeof(void *));
+    // dest->inlineStorage may be NULL (with size 0); memcpy must not see a NULL pointer.
+    if (src->size)
+      memcpy(dest->inlineStorage, src->data, src->size * sizeof(void *));
     dest->data = dest->inlineStorage;
     dest->size = src->size;
   } else {
     // Source data is too large for dest's inline storage.
     if (isInlineStorage(src)) {
-      dest->data = xmalloc(src->size * sizeof(void *));
+      dest->data = xmallocArray(src->size, sizeof(void *));
       memcpy(dest->data, src->data, src->size * sizeof(void *));
       dest->size = src->size;
       dest->capacity = src->size;
@@ -116,10 +122,12 @@ void SmallVoidVector_move(SmallVoidVector *dest, SmallVoidVector *src) {
 }
 
 void SmallVoidVector_done(SmallVoidVector *vector) {
-  if (!isInlineStorage(vector) && vector->data != NULL)
+  assert(vector != NULL && "vector cannot be NULL");
+
+  if (!isInlineStorage(vector))
     free(vector->data);
 
-  // Leave the source in a valid but empty state.
+  // Leave the vector in a valid but empty state.
   vector->data = vector->inlineStorage;
   vector->size = 0;
   vector->capacity = vector->inlineCapacity;
@@ -136,7 +144,9 @@ void SmallVoidVector_pushBackSlow(SmallVoidVector *vector, void * value) {
 }
 
 void * *SmallVoidVector_popBack(SmallVoidVector *vector) {
-  if (vector == NULL || vector->size == 0)
+  assert(vector != NULL && "vector cannot be NULL");
+
+  if (vector->size == 0)
     return NULL;
 
   vector->size--;
@@ -178,20 +188,22 @@ void SmallVoidVector_shrinkToFit(SmallVoidVector *vector) {
 
   // If the size is less than or equal to inline capacity, we can switch back to inline storage.
   if (vector->size <= vector->inlineCapacity) {
-    memcpy(vector->inlineStorage, vector->data, vector->size * sizeof(void *));
+    // inlineStorage may be NULL (with size 0); memcpy must not see a NULL pointer.
+    if (vector->size)
+      memcpy(vector->inlineStorage, vector->data, vector->size * sizeof(void *));
     free(vector->data);
     vector->data = vector->inlineStorage;
     vector->capacity = vector->inlineCapacity;
   } else {
-    vector->data = xrealloc(vector->data, vector->size * sizeof(void *));
+    vector->data = xreallocArray(vector->data, vector->size, sizeof(void *));
     vector->capacity = vector->size;
   }
 }
 
 void SmallVoidVector_clear(SmallVoidVector *vector) {
-  if (vector != NULL) {
-    vector->size = 0;
-  }
+  assert(vector != NULL && "vector cannot be NULL");
+
+  vector->size = 0;
 }
 
 void SmallVoidVector_insert(SmallVoidVector *vector, size_t index, void * value) {
@@ -214,9 +226,10 @@ void SmallVoidVector_insert(SmallVoidVector *vector, size_t index, void * value)
 }
 
 bool SmallVoidVector_erase(SmallVoidVector *vector, size_t index, void * *value_out) {
-  if (vector == NULL || index >= vector->size) {
+  assert(vector != NULL && "vector cannot be NULL");
+
+  if (index >= vector->size)
     return false;
-  }
 
   if (value_out != NULL) {
     *value_out = vector->data[index];
@@ -235,9 +248,10 @@ bool SmallVoidVector_erase(SmallVoidVector *vector, size_t index, void * *value_
 }
 
 bool SmallVoidVector_eraseRange(SmallVoidVector *vector, size_t first, size_t last) {
-  if (vector == NULL || first > last || last > vector->size) {
+  assert(vector != NULL && "vector cannot be NULL");
+
+  if (first > last || last > vector->size)
     return false;
-  }
 
   if (first == last) {
     return true; // Empty range, nothing to do

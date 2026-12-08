@@ -51,7 +51,7 @@ add_template_validation_dependency(validate-templates
             "-DELEMENT_TYPE_DECL=#include \"StringRef.h\""
             "-DSmallVectorTempl=StringRefVector"
             "-DELEMENT_TYPE=StringRef"
-            "-DVECTOR_TEMPL=STRINGREF_VECTOR"
+            "-DSMALL_VECTOR_TEMPL=STRINGREF_VECTOR"
             "-Dsmall_vector.templ.h=StringRefVector.h"
         REGENERATION_TARGET gen-templates
 )
@@ -62,7 +62,7 @@ add_template_validation_dependency(validate-templates
             "-DELEMENT_TYPE_DECL=#include \"StringRef.h\""
             "-DSmallVectorTempl=StringRefVector"
             "-DELEMENT_TYPE=StringRef"
-            "-DVECTOR_TEMPL=STRINGREF_VECTOR"
+            "-DSMALL_VECTOR_TEMPL=STRINGREF_VECTOR"
             "-Dsmall_vector.templ.h=StringRefVector.h"
         REGENERATION_TARGET gen-templates
 )
@@ -74,7 +74,7 @@ add_template_validation_dependency(validate-templates
         "-DELEMENT_TYPE_DECL="
         "-DSmallVectorTempl=SmallVoidVector"
         "-DELEMENT_TYPE=void *"
-        "-DVECTOR_TEMPL=SMALL_VOID_VECTOR"
+        "-DSMALL_VECTOR_TEMPL=SMALL_VOID_VECTOR"
         "-Dsmall_vector.templ.h=SmallVoidVector.h"
         REGENERATION_TARGET gen-templates
 )
@@ -85,7 +85,7 @@ add_template_validation_dependency(validate-templates
         "-DELEMENT_TYPE_DECL="
         "-DSmallVectorTempl=SmallVoidVector"
         "-DELEMENT_TYPE=void *"
-        "-DVECTOR_TEMPL=SMALL_VOID_VECTOR"
+        "-DSMALL_VECTOR_TEMPL=SMALL_VOID_VECTOR"
         "-Dsmall_vector.templ.h=SmallVoidVector.h"
         REGENERATION_TARGET gen-templates
 )

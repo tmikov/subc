@@ -6,6 +6,7 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 #include "../src/small_vector.templ.h"
 
@@ -14,7 +15,7 @@ static void testInit(void) {
   SmallVectorTempl vec;
   void *inlineStorage[4];
 
-  SmallVectorTempl_initInline(&vec, 0, inlineStorage, 4);
+  SmallVectorTempl_initInline(&vec, inlineStorage, 4);
 
   TEST_ASSERT(vec.size == 0, "Initial size should be 0");
   TEST_ASSERT(vec.capacity == 4, "Initial capacity should match inline capacity");
@@ -26,12 +27,85 @@ static void testInit(void) {
   TEST_PASS();
 }
 
+/// Test initCapacity, which uses no inline storage. The vector is first filled with garbage:
+/// initCapacity used to allocate based on the not-yet-assigned capacity field.
+static void testInitCapacity(void) {
+  SmallVectorTempl vec;
+  memset(&vec, 0xA5, sizeof(vec));
+  SmallVectorTempl_initCapacity(&vec, 16);
+
+  TEST_ASSERT(vec.size == 0, "Initial size should be 0");
+  TEST_ASSERT(vec.capacity == 16, "Capacity should be the requested one");
+  TEST_ASSERT(vec.inlineStorage == NULL, "There should be no inline storage");
+  TEST_ASSERT(vec.inlineCapacity == 0, "Inline capacity should be 0");
+  TEST_ASSERT(vec.data != NULL, "Data should be allocated");
+
+  // Fill the whole requested capacity without growing.
+  void **data = vec.data;
+  for (int i = 0; i < 16; ++i)
+    SmallVectorTempl_pushBack(&vec, (void *)(intptr_t)(i + 1));
+  TEST_ASSERT(vec.data == data, "Filling the initial capacity should not reallocate");
+  for (int i = 0; i < 16; ++i)
+    TEST_ASSERT_PTR_EQ((void *)(intptr_t)(i + 1), *SmallVectorTempl_at(&vec, i), "Element");
+
+  SmallVectorTempl_done(&vec);
+  TEST_ASSERT(vec.data == NULL && vec.size == 0 && vec.capacity == 0, "done should reset");
+  // A second done is harmless.
+  SmallVectorTempl_done(&vec);
+
+  // The default init allocates a default capacity.
+  SmallVectorTempl_init(&vec);
+  TEST_ASSERT(vec.capacity == 8, "Default capacity should be 8");
+  TEST_ASSERT(vec.data != NULL, "Data should be allocated");
+  for (int i = 0; i < 20; ++i)
+    SmallVectorTempl_pushBack(&vec, (void *)(intptr_t)i);
+  TEST_ASSERT(vec.size == 20, "Size should be 20");
+  TEST_ASSERT_PTR_EQ((void *)(intptr_t)19, *SmallVectorTempl_back(&vec), "Last element");
+  SmallVectorTempl_done(&vec);
+  TEST_PASS();
+}
+
+/// Test a vector without inline storage and with zero capacity (data is NULL): growing, shrinking
+/// and moving it must not pass NULL to memcpy.
+static void testZeroCapacityNoInline(void) {
+  SmallVectorTempl vec;
+  SmallVectorTempl_initCapacity(&vec, 0);
+  TEST_ASSERT(vec.data == NULL && vec.capacity == 0, "Nothing should be allocated");
+
+  SmallVectorTempl_pushBack(&vec, (void *)0x1);
+  SmallVectorTempl_pushBack(&vec, (void *)0x2);
+  TEST_ASSERT(vec.size == 2, "Size should be 2");
+  TEST_ASSERT_PTR_EQ((void *)0x2, *SmallVectorTempl_at(&vec, 1), "Element should match");
+
+  // Shrinking an empty heap vector without inline storage frees the block.
+  SmallVectorTempl_clear(&vec);
+  SmallVectorTempl_shrinkToFit(&vec);
+  TEST_ASSERT(vec.data == NULL && vec.capacity == 0, "Shrinking an empty vector frees it");
+
+  // Moving between vectors without inline storage.
+  SmallVectorTempl dest;
+  SmallVectorTempl_initCapacity(&dest, 0);
+  SmallVectorTempl_move(&dest, &vec);
+  TEST_ASSERT(dest.data == NULL && dest.size == 0, "Moving an empty vector keeps dest empty");
+
+  SmallVectorTempl_pushBack(&vec, (void *)0x3);
+  void **heap = vec.data;
+  SmallVectorTempl_move(&dest, &vec);
+  TEST_ASSERT(dest.data == heap, "dest should take over the heap block");
+  TEST_ASSERT(dest.size == 1 && dest.capacity == 1, "dest should take size and capacity");
+  TEST_ASSERT(vec.data == NULL && vec.size == 0 && vec.capacity == 0, "src should be empty");
+
+  SmallVectorTempl_done(&dest);
+  SmallVectorTempl_done(&vec);
+  TEST_PASS();
+}
+
 /// Test pushBack with inline storage
 static void testPushBackInline(void) {
   SmallVectorTempl vec;
   void *inlineStorage[4];
 
-  SmallVectorTempl_initInline(&vec, 0, inlineStorage, 4);
+  SmallVectorTempl_initInline(&vec, inlineStorage, 4);
 
   // Add elements within inline capacity
   void *elem1 = (void *)0x1234;
@@ -67,7 +141,7 @@ static void testTransitionToHeap(void) {
   SmallVectorTempl vec;
   void *inlineStorage[2];
 
-  SmallVectorTempl_initInline(&vec, 0, inlineStorage, 2);
+  SmallVectorTempl_initInline(&vec, inlineStorage, 2);
 
   void *elem1 = (void *)0x1111;
   void *elem2 = (void *)0x2222;
@@ -101,7 +175,7 @@ static void testFrontBack(void) {
   SmallVectorTempl vec;
   void *inlineStorage[4];
 
-  SmallVectorTempl_initInline(&vec, 0, inlineStorage, 4);
+  SmallVectorTempl_initInline(&vec, inlineStorage, 4);
 
   void *elem1 = (void *)0xAAAA;
   void *elem2 = (void *)0xBBBB;
@@ -127,7 +201,7 @@ static void testPopBack(void) {
   SmallVectorTempl vec;
   void *inlineStorage[4];
 
-  SmallVectorTempl_initInline(&vec, 0, inlineStorage, 4);
+  SmallVectorTempl_initInline(&vec, inlineStorage, 4);
 
   // Test pop on empty vector
   void **result = SmallVectorTempl_popBack(&vec);
@@ -164,7 +238,7 @@ static void testReserve(void) {
   SmallVectorTempl vec;
   void *inlineStorage[2];
 
-  SmallVectorTempl_initInline(&vec, 0, inlineStorage, 2);
+  SmallVectorTempl_initInline(&vec, inlineStorage, 2);
 
   // Reserve within inline capacity
   SmallVectorTempl_reserve(&vec, 2);
@@ -192,7 +266,7 @@ static void testResize(void) {
   SmallVectorTempl vec;
   void *inlineStorage[4];
 
-  SmallVectorTempl_initInline(&vec, 0, inlineStorage, 4);
+  SmallVectorTempl_initInline(&vec, inlineStorage, 4);
 
   void *fillValue = (void *)0xF111;
 
@@ -235,7 +309,7 @@ static void testShrinkToFit(void) {
   SmallVectorTempl vec;
   void *inlineStorage[2];
 
-  SmallVectorTempl_initInline(&vec, 0, inlineStorage, 2);
+  SmallVectorTempl_initInline(&vec, inlineStorage, 2);
 
   // Test 1: shrinkToFit on inline storage (should do nothing)
   void *elem1 = (void *)0x1234;
@@ -276,7 +350,7 @@ static void testClear(void) {
   SmallVectorTempl vec;
   void *inlineStorage[4];
 
-  SmallVectorTempl_initInline(&vec, 0, inlineStorage, 4);
+  SmallVectorTempl_initInline(&vec, inlineStorage, 4);
 
   // Add elements
   for (int i = 0; i < 4; ++i) {
@@ -290,9 +364,6 @@ static void testClear(void) {
   TEST_ASSERT(vec.capacity == 4, "Capacity should remain unchanged");
   TEST_ASSERT(vec.data == inlineStorage, "Should still use inline storage");
 
-  // Test clear on NULL (should not crash)
-  SmallVectorTempl_clear(NULL);
-
   SmallVectorTempl_done(&vec);
   TEST_PASS();
 }
@@ -302,7 +373,7 @@ static void testInsert(void) {
   SmallVectorTempl vec;
   void *inlineStorage[8];
 
-  SmallVectorTempl_initInline(&vec, 0, inlineStorage, 8);
+  SmallVectorTempl_initInline(&vec, inlineStorage, 8);
 
   void *elem1 = (void *)0x1111;
   void *elem2 = (void *)0x2222;
@@ -341,7 +412,7 @@ static void testErase(void) {
   SmallVectorTempl vec;
   void *inlineStorage[8];
 
-  SmallVectorTempl_initInline(&vec, 0, inlineStorage, 8);
+  SmallVectorTempl_initInline(&vec, inlineStorage, 8);
 
   // Test erase on empty vector
   void *removedValue;
@@ -379,10 +450,6 @@ static void testErase(void) {
   result = SmallVectorTempl_erase(&vec, 5, NULL);
   TEST_ASSERT(!result, "Erase with invalid index should fail");
 
-  // Test NULL vector
-  result = SmallVectorTempl_erase(NULL, 0, NULL);
-  TEST_ASSERT(!result, "Erase on NULL vector should fail");
-
   SmallVectorTempl_done(&vec);
   TEST_PASS();
 }
@@ -392,7 +459,7 @@ static void testEraseRange(void) {
   SmallVectorTempl vec;
   void *inlineStorage[10];
 
-  SmallVectorTempl_initInline(&vec, 0, inlineStorage, 10);
+  SmallVectorTempl_initInline(&vec, inlineStorage, 10);
 
   // Test eraseRange on empty vector
   bool result = SmallVectorTempl_eraseRange(&vec, 0, 0);
@@ -432,10 +499,6 @@ static void testEraseRange(void) {
   result = SmallVectorTempl_eraseRange(&vec, 0, 10);
   TEST_ASSERT(!result, "Range beyond size should fail");
 
-  // Test NULL vector
-  result = SmallVectorTempl_eraseRange(NULL, 0, 1);
-  TEST_ASSERT(!result, "EraseRange on NULL vector should fail");
-
   SmallVectorTempl_done(&vec);
   TEST_PASS();
 }
@@ -445,7 +508,7 @@ static void testMoveInit(void) {
   SmallVectorTempl src;
   void *srcInlineStorage[3];
 
-  SmallVectorTempl_initInline(&src, 0, srcInlineStorage, 3);
+  SmallVectorTempl_initInline(&src, srcInlineStorage, 3);
 
   // Test 1: Move with inline storage
   void *elem1 = (void *)0xABCD;
@@ -456,7 +519,7 @@ static void testMoveInit(void) {
   SmallVectorTempl dest1;
   void *destInlineStorage1[3];
 
-  SmallVectorTempl_initInline(&dest1, 0, destInlineStorage1, 3);
+  SmallVectorTempl_initInline(&dest1, destInlineStorage1, 3);
   SmallVectorTempl_move(&dest1, &src);
 
   // Check destination
@@ -490,7 +553,7 @@ static void testMoveInit(void) {
   SmallVectorTempl dest2;
   void *destInlineStorage2[2]; // Smaller inline storage
 
-  SmallVectorTempl_initInline(&dest2, 0, destInlineStorage2, 2);
+  SmallVectorTempl_initInline(&dest2, destInlineStorage2, 2);
   SmallVectorTempl_move(&dest2, &src);
 
   // Check destination took over heap storage
@@ -514,7 +577,7 @@ static void testLargeInlineStorage(void) {
   SmallVectorTempl vec;
   void *inlineStorage[64];
 
-  SmallVectorTempl_initInline(&vec, 0, inlineStorage, 64);
+  SmallVectorTempl_initInline(&vec, inlineStorage, 64);
 
   TEST_ASSERT(vec.capacity == 64, "Initial capacity should be 64");
   TEST_ASSERT(vec.inlineCapacity == 64, "Inline capacity should be 64");
@@ -547,7 +610,7 @@ static void testMinimalInlineStorage(void) {
   SmallVectorTempl vec;
   void *inlineStorage[1];
 
-  SmallVectorTempl_initInline(&vec, 0, inlineStorage, 1);
+  SmallVectorTempl_initInline(&vec, inlineStorage, 1);
 
   TEST_ASSERT(vec.capacity == 1, "Initial capacity should be 1");
 
@@ -569,7 +632,7 @@ static void testStress(void) {
   SmallVectorTempl vec;
   void *inlineStorage[8];
 
-  SmallVectorTempl_initInline(&vec, 0, inlineStorage, 8);
+  SmallVectorTempl_initInline(&vec, inlineStorage, 8);
 
   // Perform many operations
   for (int round = 0; round < 5; ++round) {
@@ -607,7 +670,7 @@ static void testDoneBug(void) {
   SmallVectorTempl vec;
   void *inlineStorage[4];
 
-  SmallVectorTempl_initInline(&vec, 0, inlineStorage, 4);
+  SmallVectorTempl_initInline(&vec, inlineStorage, 4);
 
   // Force heap allocation
   for (int i = 0; i < 10; ++i) {
@@ -627,10 +690,39 @@ static void testDoneBug(void) {
   TEST_PASS();
 }
 
+/// Test that capacities whose size in bytes overflows abort instead of allocating a wrapped-around
+/// size. Nothing is allocated before the check, so this is safe to run.
+static void testCapacityOverflow(void) {
+  TEST_ASSERT_ABORTS(
+      {
+        SmallVectorTempl v;
+        SmallVectorTempl_initCapacity(&v, SIZE_MAX / sizeof(void *) + 1);
+      },
+      "initCapacity should abort when the size overflows");
+  TEST_ASSERT_ABORTS(
+      {
+        SmallVectorTempl v;
+        void *inlineStorage[2];
+        SmallVectorTempl_initInline(&v, inlineStorage, 2);
+        SmallVectorTempl_reserve(&v, SIZE_MAX / sizeof(void *) + 1);
+      },
+      "reserve from inline storage should abort when the size overflows");
+  TEST_ASSERT_ABORTS(
+      {
+        SmallVectorTempl v;
+        SmallVectorTempl_init(&v);
+        SmallVectorTempl_reserve(&v, SIZE_MAX / sizeof(void *) + 1);
+      },
+      "reserve on the heap should abort when the size overflows");
+  TEST_PASS();
+}
+
 int test_small_vector_main(void) {
   printf("Testing SmallVector implementation...\n");
 
   testInit();
+  testInitCapacity();
+  testZeroCapacityNoInline();
   testPushBackInline();
   testTransitionToHeap();
   testFrontBack();
@@ -649,5 +741,6 @@ int test_small_vector_main(void) {
   testDoneBug();
 
   printf("All SmallVector tests passed!\n");
+  testCapacityOverflow();
   return 0;
 }

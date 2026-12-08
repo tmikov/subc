@@ -97,7 +97,7 @@ static void concatNewLines(PPLex *plex) {
   StringRefVector origLines;
   StringRef _origLinesInlineStorage[4];
   StringRefVector_initInline(
-      &origLines, 0, _origLinesInlineStorage, COUNT_OF(_origLinesInlineStorage));
+      &origLines, _origLinesInlineStorage, COUNT_OF(_origLinesInlineStorage));
 
   size_t size = line.length - 1;
   // Save the first line without the trailing backslash.
@@ -135,8 +135,8 @@ static void concatNewLines(PPLex *plex) {
 
   SmallVoidVector lines;
   void *_linesInlineStorage[4];
-  SmallVoidVector_initInline(
-      &lines, origLines.size, _linesInlineStorage, COUNT_OF(_linesInlineStorage));
+  SmallVoidVector_initInline(&lines, _linesInlineStorage, COUNT_OF(_linesInlineStorage));
+  SmallVoidVector_reserve(&lines, origLines.size);
 
   // Copy all concatenated lines into the new source.
   char *dest = newSource;

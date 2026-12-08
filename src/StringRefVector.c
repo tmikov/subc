@@ -1,9 +1,9 @@
 /// Generated from small_vector.templ.c.
-/// hash: a4a656b2c9d5f0ca75c391d61f1302bd
+/// hash: 3cd54e10aadda0ceeb92d7d4477ef3ce
 /// -DELEMENT_TYPE_DECL=#include "StringRef.h"
 /// -DSmallVectorTempl=StringRefVector
 /// -DELEMENT_TYPE=StringRef
-/// -DVECTOR_TEMPL=STRINGREF_VECTOR
+/// -DSMALL_VECTOR_TEMPL=STRINGREF_VECTOR
 /// -Dsmall_vector.templ.h=StringRefVector.h
 
 // clang-format off
@@ -14,6 +14,7 @@
 #include "xmalloc.h"
 
 #include <assert.h>
+#include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -32,8 +33,9 @@ static void ensureCapacity(StringRefVector *vector, size_t minCapacity) {
   if (vector->capacity >= minCapacity)
     return;
 
-  // Calculate new capacity - double current capacity or use minCapacity, whichever is larger
-  size_t newCapacity = vector->capacity * 2;
+  // Calculate new capacity - double current capacity or use minCapacity, whichever is larger.
+  // If doubling overflows, ask for SIZE_MAX elements: the allocation then aborts.
+  size_t newCapacity = vector->capacity <= SIZE_MAX / 2 ? vector->capacity * 2 : SIZE_MAX;
   if (newCapacity < minCapacity)
     newCapacity = minCapacity;
 
@@ -43,11 +45,14 @@ static void ensureCapacity(StringRefVector *vector, size_t minCapacity) {
 
   if (isInlineStorage(vector)) {
     // If we are using inline storage, we need to allocate new memory.
-    vector->data = xmalloc(newCapacity * sizeof(StringRef));
-    memcpy(vector->data, vector->inlineStorage, vector->size * sizeof(StringRef));
+    StringRef *newData = xmallocArray(newCapacity, sizeof(StringRef));
+    // Without inline storage, data is NULL and size is 0; memcpy must not see a NULL pointer.
+    if (vector->size)
+      memcpy(newData, vector->inlineStorage, vector->size * sizeof(StringRef));
+    vector->data = newData;
   } else {
     // Otherwise, we can just reallocate the existing data.
-    vector->data = xrealloc(vector->data, newCapacity * sizeof(StringRef));
+    vector->data = xreallocArray(vector->data, newCapacity, sizeof(StringRef));
   }
   vector->capacity = newCapacity;
 }
@@ -55,7 +60,7 @@ static void ensureCapacity(StringRefVector *vector, size_t minCapacity) {
 void StringRefVector_initCapacity(StringRefVector *vector, size_t initialCapacity) {
   assert(vector != NULL && "vector cannot be NULL");
 
-  vector->data = initialCapacity ? xmalloc(vector->capacity * sizeof(StringRef)) : NULL;
+  vector->data = initialCapacity ? xmallocArray(initialCapacity, sizeof(StringRef)) : NULL;
   vector->inlineStorage = NULL;
   vector->size = 0;
   vector->capacity = initialCapacity;
@@ -64,7 +69,6 @@ void StringRefVector_initCapacity(StringRefVector *vector, size_t initialCapacit
 
 void StringRefVector_initInline(
     StringRefVector *vector,
-    size_t initialCapacity,
     StringRef *inlineStorage,
     size_t inlineCapacity) {
   assert(vector != NULL && "vector cannot be NULL");
@@ -76,25 +80,27 @@ void StringRefVector_initInline(
   vector->size = 0;
   vector->capacity = inlineCapacity;
   vector->inlineCapacity = inlineCapacity;
-
-  ensureCapacity(vector, initialCapacity);
 }
 
 void StringRefVector_move(StringRefVector *dest, StringRefVector *src) {
-  assert(dest != src && "dst and src cannot be the same");
+  assert(dest != NULL && "dest cannot be NULL");
+  assert(src != NULL && "src cannot be NULL");
+  assert(dest != src && "dest and src cannot be the same");
 
   // Free dest memory and reset it to inline storage.
   StringRefVector_done(dest);
 
   // Can source data fit into dest's inline storage?
   if (src->size <= dest->inlineCapacity) {
-    memcpy(dest->inlineStorage, src->data, src->size * sizeof(StringRef));
+    // dest->inlineStorage may be NULL (with size 0); memcpy must not see a NULL pointer.
+    if (src->size)
+      memcpy(dest->inlineStorage, src->data, src->size * sizeof(StringRef));
     dest->data = dest->inlineStorage;
     dest->size = src->size;
   } else {
     // Source data is too large for dest's inline storage.
     if (isInlineStorage(src)) {
-      dest->data = xmalloc(src->size * sizeof(StringRef));
+      dest->data = xmallocArray(src->size, sizeof(StringRef));
       memcpy(dest->data, src->data, src->size * sizeof(StringRef));
       dest->size = src->size;
       dest->capacity = src->size;
@@ -116,10 +122,12 @@ void StringRefVector_move(StringRefVector *dest, StringRefVector *src) {
 }
 
 void StringRefVector_done(StringRefVector *vector) {
-  if (!isInlineStorage(vector) && vector->data != NULL)
+  assert(vector != NULL && "vector cannot be NULL");
+
+  if (!isInlineStorage(vector))
     free(vector->data);
 
-  // Leave the source in a valid but empty state.
+  // Leave the vector in a valid but empty state.
   vector->data = vector->inlineStorage;
   vector->size = 0;
   vector->capacity = vector->inlineCapacity;
@@ -136,7 +144,9 @@ void StringRefVector_pushBackSlow(StringRefVector *vector, StringRef value) {
 }
 
 StringRef *StringRefVector_popBack(StringRefVector *vector) {
-  if (vector == NULL || vector->size == 0)
+  assert(vector != NULL && "vector cannot be NULL");
+
+  if (vector->size == 0)
     return NULL;
 
   vector->size--;
@@ -178,20 +188,22 @@ void StringRefVector_shrinkToFit(StringRefVector *vector) {
 
   // If the size is less than or equal to inline capacity, we can switch back to inline storage.
   if (vector->size <= vector->inlineCapacity) {
-    memcpy(vector->inlineStorage, vector->data, vector->size * sizeof(StringRef));
+    // inlineStorage may be NULL (with size 0); memcpy must not see a NULL pointer.
+    if (vector->size)
+      memcpy(vector->inlineStorage, vector->data, vector->size * sizeof(StringRef));
     free(vector->data);
     vector->data = vector->inlineStorage;
     vector->capacity = vector->inlineCapacity;
   } else {
-    vector->data = xrealloc(vector->data, vector->size * sizeof(StringRef));
+    vector->data = xreallocArray(vector->data, vector->size, sizeof(StringRef));
     vector->capacity = vector->size;
   }
 }
 
 void StringRefVector_clear(StringRefVector *vector) {
-  if (vector != NULL) {
-    vector->size = 0;
-  }
+  assert(vector != NULL && "vector cannot be NULL");
+
+  vector->size = 0;
 }
 
 void StringRefVector_insert(StringRefVector *vector, size_t index, StringRef value) {
@@ -214,9 +226,10 @@ void StringRefVector_insert(StringRefVector *vector, size_t index, StringRef val
 }
 
 bool StringRefVector_erase(StringRefVector *vector, size_t index, StringRef *value_out) {
-  if (vector == NULL || index >= vector->size) {
+  assert(vector != NULL && "vector cannot be NULL");
+
+  if (index >= vector->size)
     return false;
-  }
 
   if (value_out != NULL) {
     *value_out = vector->data[index];
@@ -235,9 +248,10 @@ bool StringRefVector_erase(StringRefVector *vector, size_t index, StringRef *val
 }
 
 bool StringRefVector_eraseRange(StringRefVector *vector, size_t first, size_t last) {
-  if (vector == NULL || first > last || last > vector->size) {
+  assert(vector != NULL && "vector cannot be NULL");
+
+  if (first > last || last > vector->size)
     return false;
-  }
 
   if (first == last) {
     return true; // Empty range, nothing to do
