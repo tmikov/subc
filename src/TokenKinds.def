@@ -17,18 +17,26 @@ DEF_TOKEN(PP_MACRO_PARAM)
 /// __VA_ARGS__ in a function-like macro replacement list
 DEF_TOKEN(PP_MACRO_VA_ARGS)
 
+/// A run of white space and comments, not including new-lines outside comments.
 DEF_TOKEN(WHITESPACE)
+/// A new-line.
 DEF_TOKEN(EOL)
 DEF_ALIAS(LAST_PP, EOL)
 // Pre-processor only tokens end.
 
+/// End of the buffer.
 DEF_TOKEN(EOF)
 DEF_TOKEN(IDENT)
+/// A pp-number (C11 6.4.8).
 DEF_TOKEN(NUMBER)
 DEF_TOKEN(CHAR_CONST)
 DEF_TOKEN(STRING)
+/// A <...> header name.
 DEF_TOKEN(HEADER_NAME)
+/// A "..." header name.
 DEF_TOKEN(Q_HEADER_NAME)
+/// A single non-white-space character that cannot start another pp-token (C11 6.4p3).
+DEF_TOKEN(OTHER)
 
 // Punctuators.
 DEF_TOKEN(POUND)

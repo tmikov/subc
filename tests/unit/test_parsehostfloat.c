@@ -198,7 +198,7 @@ static void test_hex_floats(void) {
 
 /// Test that hexadecimal floating constants require a binary exponent (C99 6.4.4.2).
 static void test_hex_floats_need_exponent(void) {
-  // PPLex may flag these as floating; the f/e are hex digits, not a suffix or an exponent.
+  // The f/e are hex digits, not a suffix or an exponent (PPLex classifies 0xef as an integer).
   TEST_PARSE_FLOAT_FAIL("0xef", "hexadecimal floating constant requires an exponent");
   TEST_PARSE_FLOAT_FAIL("0x1f", "hexadecimal floating constant requires an exponent");
   TEST_PARSE_FLOAT_FAIL("0x1e5", "hexadecimal floating constant requires an exponent");

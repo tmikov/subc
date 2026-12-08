@@ -1,0 +1,486 @@
+/// \file test_pplex.c
+/// Tests for the PPLex module.
+///
+/// Every test function runs in a forked child with a timeout (see runIsolated()), because
+/// several of the bugs these tests guard against made the lexer loop forever or abort.
+
+#include "PPLex.h"
+#include "StringBuffer.h"
+#include "TestSourceMgr.h"
+#include "test_common.h"
+#include "xmalloc.h"
+
+#include <string.h>
+
+/// Seconds a test function may run before it counts as hanging.
+#define PPLEX_TEST_TIMEOUT 5
+
+/// A lexer over a test buffer.
+typedef struct LexFixture {
+  /// Captures the diagnostics.
+  TestSourceMgr tsm;
+  /// Allocator for the identifier table and the continuation buffers.
+  BumpAlloc alloc;
+  /// Identifier table.
+  StringTable idents;
+  /// The test buffer (owned by the SourceMgr).
+  SourceBuffer *sb;
+  /// The lexer, started on the test buffer.
+  PPLex lex;
+} LexFixture;
+
+/// Initialize \p f with a lexer started on a buffer named "test.c" holding \p len bytes of
+/// \p src, which may contain NUL characters.
+static void Fixture_initLen(LexFixture *f, const char *src, size_t len) {
+  TestSourceMgr_init(&f->tsm);
+  BumpAlloc_init(&f->alloc, 4096, 65536, 16384);
+  StringTable_init(&f->idents, &f->alloc);
+
+  char *data = xmalloc(len + 1);
+  memcpy(data, src, len);
+  data[len] = '\0';
+  BufferZ bufZ;
+  BufferZ_init(&bufZ, data, data + len, BufferZ_standardMallocDestructor, NULL);
+  SourceBuffer *sb = xmalloc(sizeof(SourceBuffer));
+  SourceBuffer_init(
+      sb, &bufZ, StringTable_getString(&f->tsm.st, StringRef_fromCString("test.c")), NULL);
+  SourceMgr_addBuffer(&f->tsm.sm, sb);
+  f->sb = sb;
+
+  PPLex_init(&f->lex, &f->alloc, &f->tsm.sm, &f->idents);
+  PPLex_startBuffer(&f->lex, sb);
+}
+
+/// Initialize \p f with a lexer started on the NUL-terminated \p src.
+static void Fixture_init(LexFixture *f, const char *src) {
+  Fixture_initLen(f, src, strlen(src));
+}
+
+/// Release everything in \p f.
+static void Fixture_done(LexFixture *f) {
+  PPLex_stopBuffer(&f->lex);
+  PPLex_done(&f->lex);
+  StringTable_done(&f->idents);
+  BumpAlloc_done(&f->alloc);
+  TestSourceMgr_done(&f->tsm);
+}
+
+/// Append a description of the current token to \p out: "_" for white space, "$" for a
+/// new-line, otherwise KIND(text), followed by the flags: E (error), X (escape), F (floating).
+static void describeToken(const Token *tok, StringBuffer *out) {
+  if (tok->kind == TOK_WHITESPACE) {
+    StringBuffer_append(out, "_");
+  } else if (tok->kind == TOK_EOL) {
+    StringBuffer_append(out, "$");
+  } else {
+    StringBuffer_append(out, TokenKind_str(tok->kind));
+    StringBuffer_pushBack(out, '(');
+    StringBuffer_appendSequence(out, tok->range.start, tok->range.end);
+    StringBuffer_pushBack(out, ')');
+  }
+  if (tok->flags & TOKEN_FLAG_ERROR)
+    StringBuffer_pushBack(out, 'E');
+  if (tok->flags & TOKEN_FLAG_HAS_ESCAPE)
+    StringBuffer_pushBack(out, 'X');
+  if (tok->flags & TOKEN_FLAG_FLOATING)
+    StringBuffer_pushBack(out, 'F');
+}
+
+/// Lex the rest of the buffer and describe the tokens before TOK_EOF, separated by spaces.
+static void lexRest(LexFixture *f, StringBuffer *out) {
+  for (;;) {
+    PPLex_next(&f->lex);
+    if (f->lex.tok.kind == TOK_EOF)
+      break;
+    if (out->length)
+      StringBuffer_pushBack(out, ' ');
+    describeToken(&f->lex.tok, out);
+  }
+  // EOF is sticky.
+  PPLex_next(&f->lex);
+  TEST_ASSERT(f->lex.tok.kind == TOK_EOF, "EOF must repeat");
+}
+
+/// Expands to a string literal and its length (without the terminating NUL), for literals with
+/// embedded NUL characters.
+#define LIT(s) (s), sizeof(s) - 1
+
+/// Check that \p len bytes of \p src lex to the \p expectedLen bytes of \p expected (see
+/// describeToken()) with exactly \p errors errors and \p warnings warnings.
+static void checkLexLen(
+    const char *src,
+    size_t len,
+    const char *expected,
+    size_t expectedLen,
+    unsigned errors,
+    unsigned warnings) {
+  LexFixture f;
+  Fixture_initLen(&f, src, len);
+  StringBuffer out;
+  StringBuffer_init(&out);
+  lexRest(&f, &out);
+  if (out.length != expectedLen || memcmp(out.data, expected, expectedLen) != 0) {
+    printf("  source:   '%s'\n  expected: '%s'\n  actual:   '%s'\n", src, expected, out.data);
+    TEST_FAIL("unexpected tokens");
+  }
+  if (!TestSourceMgr_hasExactlyNErrors(&f.tsm, errors) ||
+      !TestSourceMgr_hasExactlyNWarnings(&f.tsm, warnings)) {
+    printf("  source: '%s'\n", src);
+    TestSourceMgr_dumpDiagnostics(&f.tsm);
+    TEST_FAIL("unexpected number of diagnostics");
+  }
+  StringBuffer_done(&out);
+  Fixture_done(&f);
+}
+
+/// Check that the NUL-terminated \p src lexes to \p expected without diagnostics.
+static void checkLex(const char *src, const char *expected) {
+  checkLexLen(src, strlen(src), expected, strlen(expected), 0, 0);
+}
+
+/// Check that the NUL-terminated \p src lexes to \p expected with \p errors errors.
+static void checkLexErrors(const char *src, const char *expected, unsigned errors) {
+  checkLexLen(src, strlen(src), expected, strlen(expected), errors, 0);
+}
+
+/// Lex the next token of \p f and check its kind, text and location.
+static void
+expectToken(LexFixture *f, TokenKind kind, const char *text, unsigned line, unsigned column) {
+  PPLex_next(&f->lex);
+  const Token *tok = &f->lex.tok;
+  if (tok->kind != kind || SMRange_size(tok->range) != strlen(text) ||
+      memcmp(tok->range.start, text, strlen(text)) != 0) {
+    printf(
+        "  expected %s '%s', got %s '%.*s'\n",
+        TokenKind_str(kind),
+        text,
+        TokenKind_str(tok->kind),
+        (int)SMRange_size(tok->range),
+        tok->range.start);
+    TEST_FAIL("unexpected token");
+  }
+  SourceBufferLineInfo info;
+  TEST_ASSERT(
+      SourceMgr_getLineInfo(&f->tsm.sm, NULL, tok->range.start, &info), "token must be located");
+  unsigned actualColumn = (unsigned)(info.loc - info.lineContents.data) + 1;
+  if (info.logicalLineNo != line || actualColumn != column) {
+    printf(
+        "  '%s': expected %u:%u, got %zu:%u\n",
+        text,
+        line,
+        column,
+        info.logicalLineNo,
+        actualColumn);
+    TEST_FAIL("unexpected token location");
+  }
+}
+
+/// Run \p fn in a forked child that must exit successfully within PPLEX_TEST_TIMEOUT seconds.
+static void runIsolated(void (*fn)(void), const char *name) {
+  printf("Testing %s...\n", name);
+  fflush(stdout);
+  pid_t pid = fork();
+  TEST_ASSERT(pid >= 0, "fork should succeed");
+  if (pid == 0) {
+    alarm(PPLEX_TEST_TIMEOUT);
+    fn();
+    fflush(stdout);
+    _exit(0);
+  }
+  int status;
+  TEST_ASSERT(waitpid(pid, &status, 0) == pid, "waitpid failed");
+  if (WIFSIGNALED(status) && WTERMSIG(status) == SIGALRM) {
+    printf("  %s: timed out (infinite loop?)\n", name);
+    TEST_FAIL("test timed out");
+  }
+  if (WIFSIGNALED(status)) {
+    printf("  %s: killed by signal %d\n", name, WTERMSIG(status));
+    TEST_FAIL("test crashed");
+  }
+  TEST_ASSERT(WIFEXITED(status) && WEXITSTATUS(status) == 0, "test failed");
+}
+
+/// Punctuators, digraphs and maximal munch.
+static void test_punctuators(void) {
+  checkLex(
+      "[](){}.->++--&*+-~!/%<<>><><=>===!=^|&&||?:;...",
+      "LBRACKET([) RBRACKET(]) LPAREN(() RPAREN()) LBRACE({) RBRACE(}) DOT(.) ARROW(->) "
+      "PLUSPLUS(++) MINUSMINUS(--) AMP(&) STAR(*) PLUS(+) MINUS(-) TILDE(~) BANG(!) DIV(/) "
+      "PERCENT(%) LTLT(<<) GTGT(>>) LT(<) GT(>) LTEQ(<=) GTEQ(>=) EQEQ(==) BANGEQ(!=) CARET(^) "
+      "PIPE(|) "
+      "AMPAMP(&&) PIPEPIPE(||) QUESTION(?) COLON(:) SEMI(;) DOTDOTDOT(...)");
+  checkLex(
+      "= *= /= %= += -= <<= >>= &= ^= |= , # ## <=",
+      "EQ(=) _ STAREQ(*=) _ DIVEQ(/=) _ PERCENTEQ(%=) _ PLUSEQ(+=) _ MINUSEQ(-=) _ LTLTEQ(<<=) _ "
+      "GTGTEQ(>>=) _ AMPEQ(&=) _ CARETEQ(^=) _ PIPEEQ(|=) _ COMMA(,) _ POUND(#) _ POUNDPOUND(##) "
+      "_ LTEQ(<=)");
+  checkLex(
+      "<: :> <% %> %: %:%: %:%",
+      "LBRACKET(<:) _ RBRACKET(:>) _ LBRACE(<%) _ RBRACE(%>) _ POUND(%:) _ POUNDPOUND(%:%:) _ "
+      "POUND(%:) PERCENT(%)");
+  checkLex("a+++++b ..", "IDENT(a) PLUSPLUS(++) PLUSPLUS(++) PLUS(+) IDENT(b) _ DOT(.) DOT(.)");
+  // Trigraphs are not supported.
+  checkLex("?\?=", "QUESTION(?) QUESTION(?) EQ(=)");
+}
+
+/// Identifiers, character constants and string literals.
+static void test_identifiers_and_literals(void) {
+  checkLex("_a1 a_b Z9 L Lx", "IDENT(_a1) _ IDENT(a_b) _ IDENT(Z9) _ IDENT(L) _ IDENT(Lx)");
+  checkLex(
+      "'a' L'b' \"s\" L\"t\" xL'c'",
+      "CHAR_CONST('a') _ CHAR_CONST(L'b') _ STRING(\"s\") _ STRING(L\"t\") _ IDENT(xL) "
+      "CHAR_CONST('c')");
+  checkLex("'\\'' \"a\\\"b\"", "CHAR_CONST('\\'')X _ STRING(\"a\\\"b\")X");
+
+  // The identifier is interned.
+  LexFixture f;
+  Fixture_init(&f, "abc abc");
+  PPLex_next(&f.lex);
+  UniqString *first = f.lex.tok.u.ident;
+  TEST_ASSERT(first != NULL && strcmp(first->data, "abc") == 0, "identifier must be interned");
+  PPLex_next(&f.lex);
+  TEST_ASSERT(f.lex.tok.u.ident == NULL, "white space has no identifier");
+  PPLex_next(&f.lex);
+  TEST_ASSERT(f.lex.tok.u.ident == first, "same identifier, same UniqString");
+  Fixture_done(&f);
+}
+
+/// Lexical errors in literals.
+static void test_literal_errors(void) {
+  checkLexErrors("''x", "CHAR_CONST('')E IDENT(x)", 1);
+  checkLexErrors("\"abc\nx", "STRING(\"abc)E $ IDENT(x)", 1);
+  checkLexErrors("'a", "CHAR_CONST('a)E", 1);
+  // Splicing removes one backslash-new-line, which can leave a backslash at the end of a line.
+  checkLexErrors("\"a\\\\\n\nx", "STRING(\"a\\)EX $ IDENT(x)", 1);
+  checkLexErrors("'\\\\\n\nx", "CHAR_CONST('\\)EX $ IDENT(x)", 1);
+  // A backslash at the end of the buffer is a splice, not an escape.
+  checkLexErrors("\"a\\", "STRING(\"a)E $", 1);
+}
+
+/// pp-numbers: the sign after an exponent letter, '_', and the FLOATING flag.
+static void test_pp_numbers(void) {
+  // The sign is only taken right after the exponent letter, and nothing after it is swallowed.
+  checkLex("1e;", "NUMBER(1e)F SEMI(;)");
+  checkLex(
+      "1e+5 1E-5 1e+ 0x1p-3 0x1P+3f",
+      "NUMBER(1e+5)F _ NUMBER(1E-5)F _ NUMBER(1e+)F _ "
+      "NUMBER(0x1p-3)F _ NUMBER(0x1P+3f)F");
+  checkLex("1+2 1.e", "NUMBER(1) PLUS(+) NUMBER(2) _ NUMBER(1.e)F");
+  // A pp-number may contain any identifier character, including '_', and '.'.
+  checkLex(
+      "1_000 0x_ 1..2 08 1ULL",
+      "NUMBER(1_000) _ NUMBER(0x_) _ NUMBER(1..2)F _ NUMBER(08) _ "
+      "NUMBER(1ULL)");
+  // In a hex number 'e' is a digit, not an exponent (but e+ still continues a pp-number).
+  checkLex(
+      "0xbeef 0xef 0x1e5 0XE 0xe+1",
+      "NUMBER(0xbeef) _ NUMBER(0xef) _ NUMBER(0x1e5) _ "
+      "NUMBER(0XE) _ NUMBER(0xe+1)");
+  checkLex(
+      "0x1.8p1 0x.8 1.5 .5 1e5",
+      "NUMBER(0x1.8p1)F _ NUMBER(0x.8)F _ NUMBER(1.5)F _ "
+      "NUMBER(.5)F _ NUMBER(1e5)F");
+  // A number at the very end of the buffer must not read past it.
+  checkLex("0xe", "NUMBER(0xe)");
+  checkLex("1e", "NUMBER(1e)F");
+  checkLex("1p", "NUMBER(1p)");
+}
+
+/// White space and comments form a single token.
+static void test_whitespace(void) {
+  checkLex("a \t\v\f\r b", "IDENT(a) _ IDENT(b)");
+  checkLex("/*a*//*b*/#define", "_ POUND(#) IDENT(define)");
+  checkLex("a/**/ /**/ //c\nb", "IDENT(a) _ $ IDENT(b)");
+  checkLex("a // c\n", "IDENT(a) _ $");
+  checkLex("x/*/ */y", "IDENT(x) _ IDENT(y)");
+  // A block comment spanning lines is one token without new-lines.
+  checkLex("a /* x\n y */ #\n", "IDENT(a) _ POUND(#) $");
+  // CR LF line endings.
+  checkLex("a\r\nb \r\n", "IDENT(a) _ $ IDENT(b) _ $");
+  // The extent of a comment token.
+  LexFixture f;
+  Fixture_init(&f, "a /* x\n */ b");
+  PPLex_next(&f.lex);
+  PPLex_next(&f.lex);
+  TEST_ASSERT(f.lex.tok.kind == TOK_WHITESPACE, "comment expected");
+  TEST_ASSERT(SMRange_size(f.lex.tok.range) == 10, "the comment and the space after it");
+  Fixture_done(&f);
+}
+
+/// Unterminated block comments.
+static void test_unterminated_comment(void) {
+  checkLexErrors("a /* x\ny", "IDENT(a) _", 1);
+  checkLexErrors("/*", "_", 1);
+}
+
+/// NUL characters in the buffer are white space, also in comments.
+static void test_nul(void) {
+  checkLexLen(LIT("a\0b"), LIT("IDENT(a) _ IDENT(b)"), 0, 1);
+  checkLexLen(LIT("a\0\0 \0b"), LIT("IDENT(a) _ IDENT(b)"), 0, 1);
+  checkLexLen(LIT("// x\0y\nz"), LIT("_ $ IDENT(z)"), 0, 0);
+  checkLexLen(LIT("/* \0 */z"), LIT("_ IDENT(z)"), 0, 0);
+  checkLexLen(LIT("\"a\0b\""), LIT("STRING(\"a\0b\")"), 0, 0);
+  checkLexLen(LIT("'\0'"), LIT("CHAR_CONST('\0')"), 0, 0);
+}
+
+/// Characters that cannot start another pp-token are single "other" tokens.
+static void test_other(void) {
+  checkLex("@$`", "OTHER(@) OTHER($) OTHER(`)");
+  checkLex("a\\b", "IDENT(a) OTHER(\\) IDENT(b)");
+  checkLex("a\\ \n", "IDENT(a) OTHER(\\) _ $");
+  checkLex("\x01", "OTHER(\x01)");
+  // A UTF-8 sequence is one character.
+  checkLex("a\xC3\xA9z", "IDENT(a) OTHER(\xC3\xA9) IDENT(z)");
+  checkLex("\xE2\x82\xAC\xF0\x9F\x98\x80", "OTHER(\xE2\x82\xAC) OTHER(\xF0\x9F\x98\x80)");
+  // Stray continuation bytes are single characters, also after a complete sequence.
+  checkLex("\x80\x80", "OTHER(\x80) OTHER(\x80)");
+  checkLex("\xC3\xA9\x80\n", "OTHER(\xC3\xA9) OTHER(\x80) $");
+  checkLex("\xE2\x82\xAC\x80", "OTHER(\xE2\x82\xAC) OTHER(\x80)");
+  checkLex("\xF0\x9F\x98\x80\x80", "OTHER(\xF0\x9F\x98\x80) OTHER(\x80)");
+  // Bytes that cannot lead a sequence take no continuation bytes.
+  checkLex("\xF8\x80", "OTHER(\xF8) OTHER(\x80)");
+}
+
+/// Line splicing.
+static void test_splices(void) {
+  checkLex("a\\\nb", "IDENT(ab) $");
+  checkLex("a\\\r\nb\r\n", "IDENT(ab) $");
+  checkLex("#def\\\nine X\\\n 1\nY", "POUND(#) IDENT(define) _ IDENT(X) _ NUMBER(1) $ IDENT(Y)");
+  // A splice inside a block comment.
+  checkLex("/*x*\\\n/y", "_ IDENT(y) $");
+  checkLex("a /* x\n *\\\n/ b\nc", "IDENT(a) _ IDENT(b) $ IDENT(c)");
+  // A comment starting with a spliced "/" "*".
+  checkLex("x/\\\n*c*/y\nz", "IDENT(x) _ IDENT(y) $ IDENT(z)");
+  // A block comment starting on a spliced line and ending on a later line.
+  checkLex("a \\\n/* c\nd */ e\nf", "IDENT(a) _ IDENT(e) $ IDENT(f)");
+  checkLex("a /* \\\n c\nd \\\n e */ f\\\ng\nh", "IDENT(a) _ IDENT(fg) $ IDENT(h)");
+  // A line comment continued by a splice.
+  checkLex("// a\\\nb\nc", "_ $ IDENT(c)");
+  // The final line is spliced.
+  checkLex("a\\", "IDENT(a) $");
+}
+
+/// Token locations, also in spliced lines.
+static void test_locations(void) {
+  LexFixture f;
+  Fixture_init(&f, "ab\\\ncd ef\n x\n/* a\nb \\\n*/ y\nc \\\n/* d\ne */ z");
+  expectToken(&f, TOK_IDENT, "abcd", 1, 1);
+  expectToken(&f, TOK_WHITESPACE, " ", 2, 3);
+  expectToken(&f, TOK_IDENT, "ef", 2, 4);
+  expectToken(&f, TOK_EOL, "\n", 2, 6);
+  expectToken(&f, TOK_WHITESPACE, " ", 3, 1);
+  expectToken(&f, TOK_IDENT, "x", 3, 2);
+  expectToken(&f, TOK_EOL, "\n", 3, 3);
+  // A comment continuing into a continuation buffer: its range ends with its first line.
+  expectToken(&f, TOK_WHITESPACE, "/* a\n", 4, 1);
+  expectToken(&f, TOK_IDENT, "y", 6, 4);
+  expectToken(&f, TOK_EOL, "\n", 6, 5);
+  // A comment continuing out of a continuation buffer: its range ends with that buffer.
+  expectToken(&f, TOK_IDENT, "c", 7, 1);
+  expectToken(&f, TOK_WHITESPACE, " /* d\n", 7, 2);
+  expectToken(&f, TOK_IDENT, "z", 9, 6);
+  Fixture_done(&f);
+}
+
+/// PPLex_skipPastEOL() skips comments as a whole.
+static void test_skip_past_eol(void) {
+  LexFixture f;
+  Fixture_init(&f, "x /* a\n b */ y \"/*\"\nz");
+  PPLex_next(&f.lex);
+  PPLex_skipPastEOL(&f.lex);
+  TEST_ASSERT(f.lex.tok.kind == TOK_EOL, "EOL expected");
+  expectToken(&f, TOK_IDENT, "z", 3, 1);
+  PPLex_skipPastEOL(&f.lex);
+  TEST_ASSERT(f.lex.tok.kind == TOK_EOF, "EOF expected");
+  Fixture_done(&f);
+}
+
+/// #line mappings, also when the line after the directive is spliced.
+static void test_line_mapping(void) {
+  LexFixture f;
+  Fixture_init(&f, "#\na\\\nb\nc\n#\nd\\\ne\nf\n");
+  UniqString *file = StringTable_getString(&f.tsm.st, StringRef_fromCString("f.c"));
+  expectToken(&f, TOK_POUND, "#", 1, 1);
+  expectToken(&f, TOK_EOL, "\n", 1, 2);
+  PPLex_appendLogicalLineMapping(&f.lex, 100, NULL);
+  expectToken(&f, TOK_IDENT, "ab", 100, 1);
+  expectToken(&f, TOK_EOL, "\n", 101, 2);
+  expectToken(&f, TOK_IDENT, "c", 102, 1);
+  expectToken(&f, TOK_EOL, "\n", 102, 2);
+  expectToken(&f, TOK_POUND, "#", 103, 1);
+  expectToken(&f, TOK_EOL, "\n", 103, 2);
+  PPLex_appendLogicalLineMapping(&f.lex, 200, file);
+  expectToken(&f, TOK_IDENT, "de", 200, 1);
+  expectToken(&f, TOK_EOL, "\n", 201, 2);
+  expectToken(&f, TOK_IDENT, "f", 202, 1);
+
+  SourceBufferLineInfo info;
+  TEST_ASSERT(
+      SourceMgr_getLineInfo(&f.tsm.sm, NULL, f.lex.tok.range.start, &info), "must be located");
+  TEST_ASSERT(info.logicalFileName == file, "the file name applies after the splice");
+  TEST_ASSERT(strcmp(info.physicalFileName->data, "test.c") == 0, "physical file name");
+  Fixture_done(&f);
+}
+
+/// Header names.
+static void test_include_name(void) {
+  LexFixture f;
+  Fixture_init(&f, "<a/b.h> \"c.h\"x <d\n\"e");
+  TEST_ASSERT(PPLex_scanIncludeName(&f.lex), "<a/b.h> is valid");
+  TEST_ASSERT(f.lex.tok.kind == TOK_HEADER_NAME, "HEADER_NAME expected");
+  TEST_ASSERT(SMRange_size(f.lex.tok.range) == 7, "the range includes the delimiters");
+  PPLex_next(&f.lex);
+  TEST_ASSERT(PPLex_scanIncludeName(&f.lex), "\"c.h\" is valid");
+  TEST_ASSERT(f.lex.tok.kind == TOK_Q_HEADER_NAME, "Q_HEADER_NAME expected");
+  TEST_ASSERT(SMRange_size(f.lex.tok.range) == 5, "the range includes the quotes");
+  TEST_ASSERT(!PPLex_scanIncludeName(&f.lex), "x is not a header name");
+  TEST_ASSERT(f.lex.tok.flags & TOKEN_FLAG_ERROR, "error flag expected");
+  expectToken(&f, TOK_IDENT, "x", 1, 14);
+  PPLex_next(&f.lex);
+  TEST_ASSERT(!PPLex_scanIncludeName(&f.lex), "<d is unterminated");
+  expectToken(&f, TOK_EOL, "\n", 1, 18);
+  TEST_ASSERT(!PPLex_scanIncludeName(&f.lex), "\"e is unterminated");
+  PPLex_next(&f.lex);
+  TEST_ASSERT(f.lex.tok.kind == TOK_EOF, "EOF expected");
+  TEST_ASSERT(TestSourceMgr_hasExactlyNErrors(&f.tsm, 3), "three errors expected");
+  Fixture_done(&f);
+}
+
+/// Restarting, accessors and the lifecycle.
+static void test_lifecycle(void) {
+  TEST_ASSERT(strcmp(TokenKind_str(TOK_OTHER), "OTHER") == 0, "TokenKind_str");
+  TEST_ASSERT(
+      strcmp(TokenKind_str(TOK_NUM_KINDS - 1), "POUNDPOUND") == 0, "the last kind has a name");
+
+  LexFixture f;
+  Fixture_init(&f, "a\\\nb");
+  TEST_ASSERT(PPLex_getSourceMgr(&f.lex) == &f.tsm.sm, "PPLex_getSourceMgr");
+  PPLex_next(&f.lex);
+  // Stop in the middle of a continuation buffer and start again.
+  PPLex_stopBuffer(&f.lex);
+  PPLex_startBuffer(&f.lex, f.sb);
+  expectToken(&f, TOK_IDENT, "ab", 1, 1);
+  Fixture_done(&f);
+  // A second done is harmless.
+  PPLex_done(&f.lex);
+}
+
+int test_pplex_main(void) {
+  printf("Running PPLex tests...\n");
+  runIsolated(test_punctuators, "punctuators");
+  runIsolated(test_identifiers_and_literals, "identifiers and literals");
+  runIsolated(test_literal_errors, "literal errors");
+  runIsolated(test_pp_numbers, "pp-numbers");
+  runIsolated(test_whitespace, "white space");
+  runIsolated(test_unterminated_comment, "unterminated comment");
+  runIsolated(test_nul, "NUL characters");
+  runIsolated(test_other, "other characters");
+  runIsolated(test_splices, "line splices");
+  runIsolated(test_locations, "locations");
+  runIsolated(test_skip_past_eol, "skipPastEOL");
+  runIsolated(test_line_mapping, "#line mappings");
+  runIsolated(test_include_name, "header names");
+  runIsolated(test_lifecycle, "lifecycle");
+  TEST_PASS();
+  return 0;
+}

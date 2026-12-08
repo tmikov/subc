@@ -56,22 +56,30 @@ static void compile(PP *pp) {
     if (tok->kind == TOK_WHITESPACE || tok->kind == TOK_EOL)
       continue;
 
-    debugToken(pp->lex.sm, tok);
+    debugToken(PPLex_getSourceMgr(&pp->lex), tok);
 
     // Parse some tokens just to generate errors for testing.
     if (tok->kind == TOK_STRING) {
       StringBuffer strBuf;
       StringBuffer_init(&strBuf);
-      parseCString(pp->lex.sm, tok->range, false, &strBuf);
+      parseCString(PPLex_getSourceMgr(&pp->lex), tok->range, false, &strBuf);
       StringBuffer_done(&strBuf);
     } else if (tok->kind == TOK_NUMBER) {
       if (tok->flags & TOKEN_FLAG_FLOATING) {
         ParsedFloat num;
-        parseHostFloat(pp->lex.sm, tok->range, &num);
+        parseHostFloat(PPLex_getSourceMgr(&pp->lex), tok->range, &num);
       } else {
         ParsedInt num;
-        parseHostInt(pp->lex.sm, tok->range, &num);
+        parseHostInt(PPLex_getSourceMgr(&pp->lex), tok->range, &num);
       }
+    } else if (tok->kind == TOK_OTHER) {
+      // Valid as a pp-token, but not as a token (C11 6.4p2).
+      SourceMgr_reportErrorWithRange(
+          PPLex_getSourceMgr(&pp->lex),
+          tok->range,
+          "stray '%.*s' in program",
+          (int)SMRange_size(tok->range),
+          tok->range.start);
     }
   }
 }
@@ -85,7 +93,7 @@ static void preprocess(PP *pp) {
   bool newLine = true;
 
   for (; (tok = PP_next(pp))->kind != TOK_EOF; newLine = false) {
-    debugToken(pp->lex.sm, tok);
+    debugToken(PPLex_getSourceMgr(&pp->lex), tok);
     if (tok->kind == TOK_EOL) {
       newLine = true;
       continue;
@@ -93,7 +101,7 @@ static void preprocess(PP *pp) {
 
     SourceBufferLineInfo info;
     if (SourceMgr_getLineInfo(
-            pp->lex.sm,
+            PPLex_getSourceMgr(&pp->lex),
             NULL,
             tok->macroInvocation ? tok->macroInvocation : tok->range.start,
             &info)) {

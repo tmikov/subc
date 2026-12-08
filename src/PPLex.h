@@ -2,17 +2,39 @@
 #define PPLEX_H
 
 /// \file PPLex.h
-/// Preprocessor lexer for C-like languages.
+/// Preprocessing lexer: translation phases 1-3 of C11 (5.1.1.2).
 ///
-/// This module implements a C99 preprocessor lexer that tokenizes source code
-/// into preprocessing tokens. It handles line continuation, comments, identifiers,
-/// numbers, character/string constants, and all C99 punctuators including digraphs.
+/// PPLex decomposes a source buffer into preprocessing tokens (C11 6.4): identifiers, pp-numbers,
+/// character constants, string literals, punctuators (including the digraphs), header names (on
+/// request, see PPLex_scanIncludeName()) and single "other" characters. White space and comments
+/// are returned as TOK_WHITESPACE tokens and new-lines as TOK_EOL tokens, because the
+/// preprocessor needs them.
+///
+/// Phase 1: source bytes are used as they are (UTF-8 passes through). A new-line is '\\n'; a
+/// carriage return is white space, so CR LF line endings work. Trigraphs are not supported: as
+/// with GCC's default, "??=" and the other trigraph sequences are left alone.
+///
+/// Phase 2: a backslash immediately followed by a new-line (or by CR LF, or at the end of the
+/// buffer) is deleted, splicing physical lines. The lexer copies each group of spliced physical
+/// lines into a new SourceBuffer (a "continuation buffer", ending with a new-line, registered
+/// with the SourceMgr and based at the first of the lines, see SourceBuffer_setBaseLocation())
+/// and lexes that instead, so token ranges are contiguous and diagnostics show the joined line.
+/// Splices are found everywhere, including inside block comments.
+///
+/// Phase 3: each run of white space and comments becomes one TOK_WHITESPACE token; a block
+/// comment may span lines and does not produce TOK_EOL tokens. A NUL character that is not the
+/// end of the buffer is ignored as white space with a warning. Every
+/// non-white-space character that cannot start another pp-token becomes a TOK_OTHER token (a
+/// UTF-8 sequence counts as one character). Universal character names and the C11 encoding
+/// prefixes u8, u and U of string literals and character constants are not supported yet: they
+/// are lexed as separate tokens.
 
 #include "BumpAlloc.h"
 #include "SourceMgr.h"
 #include "StringTable.h"
 #include "VarSizeVector.h"
 
+#include <assert.h>
 #include <stdbool.h>
 
 /// Token kinds recognized by the preprocessor lexer.
@@ -21,82 +43,96 @@ typedef enum TokenKind {
 #define DEF_ALIAS(alias, existing) TOK_##alias = TOK_##existing,
 #include "TokenKinds.def"
 
-  _TOK_LAST
+  /// Number of token kinds (not a token kind).
+  TOK_NUM_KINDS
 } TokenKind;
 
-/// Convert a TokenKind to a human-readable string representation.
+/// \param kind A token kind (must be less than TOK_NUM_KINDS)
+/// \return the name of \p kind, e.g. "IDENT" for TOK_IDENT.
 const char *TokenKind_str(TokenKind kind);
 
+/// Bits of Token::flags.
 enum TokenFlag {
-  /// Set if an error was encountered while lexing this token.
+  /// Set if an error was reported while lexing this token.
   TOKEN_FLAG_ERROR = 1,
-  /// Set if the token contains escape sequences (in strings/chars).
+  /// Set if a string literal or character constant contains a backslash (an escape sequence).
   TOKEN_FLAG_HAS_ESCAPE = 2,
-  /// Set if '.', 'e', 'E', 'p', 'P' was encountered in a number constant.
+  /// Set on a TOK_NUMBER that has the form of a floating constant: it contains '.', or an
+  /// exponent letter ('e' or 'E' if it is decimal, 'p' or 'P' if it starts with "0x" or "0X").
+  /// The constant may still be invalid.
   TOKEN_FLAG_FLOATING = 4,
-  /// Used to mark identifier tokens as "painted" - unavailable for further expansion.
-  TOKEN_MACRO_PAINTED = 8,
+  /// Reserved for the preprocessor, never set by the lexer: marks an identifier that must not
+  /// be macro-expanded again ("painted blue", C11 6.10.3.4p2).
+  TOKEN_FLAG_MACRO_PAINTED = 8,
 };
 
-/// Represents a preprocessor token with its location and attributes.
+/// A preprocessing token with its location and attributes.
 typedef struct Token {
   /// The kind of token (identifier, number, punctuator, etc.).
   TokenKind kind;
   /// A combination of TokenFlag bits.
   uint8_t flags;
-  /// Source location range spanning from start to end of the token.
+  /// The text of the token: [start, end) in a source or continuation buffer. A TOK_EOL token
+  /// covers the new-line, a TOK_EOF token is empty at the end of the buffer. A TOK_WHITESPACE
+  /// token that continues into another buffer (a block comment followed by spliced lines) covers
+  /// only its part in the buffer where it starts.
   SMRange range;
-  /// If this token was expanded due to a macro invocation, this is the location of the
-  /// macro identifier in the source code.
+  /// Set by the preprocessor: if this token comes from a macro expansion, the location of the
+  /// outermost macro invocation. The lexer sets it to NULL.
   SMLoc macroInvocation;
-  /// This is the location of the macro definition that expanded this token.
-  SMLoc macroDefinition;
 
   union {
-    /// Identifier string, if applicable (NULL for non-identifiers).
+    /// The identifier of a TOK_IDENT token (NULL for the other kinds made by the lexer).
     UniqString *ident;
+    /// Set by the preprocessor: the parameter index of a TOK_PP_MACRO_PARAM or
+    /// TOK_PP_MACRO_VA_ARGS token.
     size_t ppParamIndex;
   } u;
 } Token;
 
+/// The kind of buffer a PPLexBuffer lexes.
 typedef enum {
+  /// A buffer given to PPLex_startBuffer().
   PPLEX_SOURCE_BUFFER,
+  /// A continuation buffer: a copy of one group of spliced lines of the source buffer.
   PPLEX_CONCAT_BUFFER,
 } PPLexBufferKind;
 
-/// Represents the current lexing position within a source buffer.
+/// The lexing position within a buffer. Private to PPLex.
 typedef struct PPLexBuffer {
-  /// The kind of buffer being lexed (source, concatenated, etc).
+  /// The kind of buffer being lexed.
   PPLexBufferKind kind;
 
-  /// The source buffer being lexed.
+  /// The buffer being lexed.
   SourceBuffer *sb;
 
-  /// Current logical filename. Used when `#line` doesn't have a filename.
+  /// Source buffers only: the file name of the last #line directive that had one, or NULL. Used
+  /// when a #line directive has no file name.
   UniqString *logicalFilename;
 
-  /// Pointer to the current character being examined.
+  /// The next character to lex.
   const char *curChar;
 
-  /// This is cache for the last physical line we looked up. We are caching its start and
-  /// its index, so we can continue scanning from there.
+  /// Cache of the last physical line looked up: its start and its index, so the next lookup
+  /// can continue scanning from there.
   const char *cachedLineStart;
+  /// The index of the line starting at \c cachedLineStart.
   size_t cachedLineIndex;
 } PPLexBuffer;
 
-/// Preprocessor lexer state and context.
+/// Preprocessing lexer state. The fields with a trailing underscore are private.
 struct PPLex {
-  /// Allocator for temporary allocations during lexing.
-  BumpAlloc *alloc;
-  /// Source manager for error reporting and buffer management.
-  SourceMgr *sm;
-  /// String table for storing unique identifiers.
-  StringTable *identTable;
+  /// Allocator for the text of continuation buffers.
+  BumpAlloc *alloc_;
+  /// Source manager for diagnostics and continuation buffers.
+  SourceMgr *sm_;
+  /// String table for identifiers.
+  StringTable *identTable_;
 
-  /// Stack of buffers for handling line continuations and includes.
+  /// vector<PPLexBuffer>: the saved source buffer while a continuation buffer is lexed.
   VarSizeVector bufferStack_;
 
-  /// The current token that was just lexed.
+  /// The token that was just lexed. Read-only for users.
   Token tok;
 
   /// The current buffer position and state.
@@ -104,55 +140,77 @@ struct PPLex {
 };
 typedef struct PPLex PPLex;
 
-/// Initialize a preprocessor lexer with the given allocator and source buffer.
+/// Initialize a preprocessing lexer. It must be given a buffer with PPLex_startBuffer() before
+/// it can lex.
 ///
 /// \param plex The lexer to initialize (must not be NULL).
-/// \param alloc Bump allocator for temporary allocations during lexing.
-/// \param sm Source manager for error reporting and buffer management.
+/// \param alloc Allocator for the text of continuation buffers (must not be NULL, must outlive
+///   the tokens).
+/// \param sm Source manager for diagnostics; continuation buffers are added to it (must not be
+///   NULL).
+/// \param identTable String table for identifiers (must not be NULL).
 void PPLex_init(PPLex *plex, BumpAlloc *alloc, SourceMgr *sm, StringTable *identTable);
 
-/// Clean up and release resources used by the preprocessor lexer.
+/// Release the resources of the lexer. Calling it again is harmless.
 ///
-/// \param plex The lexer to clean up (must not be NULL).
+/// \param plex The lexer (must not be NULL).
 void PPLex_done(PPLex *plex);
 
-/// Start lexing from the initial source buffer.
+/// \param plex The lexer (must not be NULL).
+/// \return the source manager the lexer reports diagnostics to.
+static inline SourceMgr *PPLex_getSourceMgr(const PPLex *plex) {
+  assert(plex != NULL && "plex cannot be NULL");
+  return plex->sm_;
+}
+
+/// Start lexing a buffer from its beginning. No other buffer may be active.
 ///
-/// \param plex The lexer to initialize (must not be NULL).
-/// \param sb Initial source buffer to begin lexing from.
+/// \param plex The lexer (must not be NULL).
+/// \param sb The buffer to lex (must not be NULL). It must stay valid until
+///   PPLex_stopBuffer().
 void PPLex_startBuffer(PPLex *plex, SourceBuffer *sb);
 
-/// Stop a buffer that was started with PPLex_startBuffer.
+/// Stop lexing the buffer started with PPLex_startBuffer(). Another buffer can be started
+/// afterwards.
+///
+/// \param plex The lexer (must not be NULL, with an active buffer).
 void PPLex_stopBuffer(PPLex *plex);
 
-/// Add a logical line mapping from a #line directive at the current physical line.
+/// Add a logical line mapping for a #line directive. It must be called right after the
+/// directive's TOK_EOL (or TOK_EOF) token: the line after the directive gets the logical line
+/// number \p logicalLine, and the following lines are numbered consecutively. If the next line is
+/// spliced, the mapping is still added to the source buffer, so it also covers the lines after
+/// the splice.
 ///
-/// \param plex The preprocessor lexer (must not be NULL).
-/// \param logicalLine Logical line number from #line directive (1-based)
-/// \param logicalFilename Filename from #line directive (borrowed, not copied)
+/// \param plex The lexer (must not be NULL, with an active buffer).
+/// \param logicalLine Logical line number from the #line directive (1-based).
+/// \param logicalFilename File name from the #line directive (borrowed, not copied), or NULL
+///   to keep the file name of the previous #line directive, or the buffer's file name if there
+///   was none (which must then not be NULL).
 void PPLex_appendLogicalLineMapping(PPLex *plex, size_t logicalLine, UniqString *logicalFilename);
 
-/// Advance to the next token in the input stream.
+/// Lex the next preprocessing token into plex->tok. At the end of the buffer the token is
+/// TOK_EOF, and every further call returns TOK_EOF again.
 ///
-/// Updates plex->tok with the next token information. Sets tok.kind to
-/// TOK_EOF when the end of input is reached. Handles line continuations,
-/// comments, and all preprocessing tokens according to C99 rules.
-///
-/// \param plex The lexer to advance (must not be NULL).
+/// \param plex The lexer (must not be NULL, with an active buffer).
 void PPLex_next(PPLex *plex);
 
-/// Move the scanning pointer past the next EOL or to EOF, if that is found first.
-/// Used when errors are encountered by the preprocessor.
+/// Skip the rest of the current line: lex tokens until TOK_EOL or TOK_EOF, which is left in
+/// plex->tok. Used by the preprocessor to recover from errors in directives. The skipped text
+/// is lexed normally (so comments spanning lines are skipped as a whole), and lexical errors in
+/// it are reported.
+///
+/// \param plex The lexer (must not be NULL, with an active buffer).
 void PPLex_skipPastEOL(PPLex *plex);
 
-/// Scan an include file name after #include directive.
+/// Lex a header name (C11 6.4.7) after `#include`. It must be called when the next character
+/// is the opening '<' or '"', i.e. after the caller has lexed the `include` identifier and any
+/// white space after it. On success plex->tok is TOK_HEADER_NAME for <...> or TOK_Q_HEADER_NAME
+/// for "...", and its range includes the delimiters. On error (no opening delimiter, or no
+/// closing one on the line) an error is reported, the token has TOKEN_FLAG_ERROR, and lexing
+/// continues at the character where the error was found.
 ///
-/// This function should be called after the caller has parsed:
-/// newline, #, optional whitespace, "include", optional whitespace.
-/// It will attempt to parse either a <filename> or "filename" form.
-/// Sets tok.kind to TOK_HEADER_NAME for <...> or TOK_Q_HEADER_NAME for "...".
-///
-/// \param plex The lexer to use for scanning (must not be NULL).
+/// \param plex The lexer (must not be NULL, with an active buffer).
 /// \return true if a valid header name was found, false on error.
 bool PPLex_scanIncludeName(PPLex *plex);
 

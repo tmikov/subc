@@ -41,6 +41,7 @@ extern int test_stringref_void_table_main(void);
 extern int test_parsestring_main(void);
 extern int test_parsehostfloat_main(void);
 extern int test_parsehostint_main(void);
+extern int test_pplex_main(void);
 extern int test_small_vector_main(void);
 extern int test_hello_main(void);
 extern int test_rbtree_main(void);
@@ -72,6 +73,7 @@ static Test tests[] = {
     {"parsestring", test_parsestring_main},
     {"parsehostfloat", test_parsehostfloat_main},
     {"parsehostint", test_parsehostint_main},
+    {"pplex", test_pplex_main},
     {"small_vector", test_small_vector_main},
     {"hello", test_hello_main},
     {"rbtree", test_rbtree_main},

@@ -220,7 +220,8 @@ PP_internStringLiteral(PP *pp, SMRange range, uint8_t tokFlags, const UniqString
     // TODO: c99-fix.
     if (!hasError) {
       hasError = true;
-      SourceMgr_reportError(pp->lex.sm, range.start, "wide string literals are not supported");
+      SourceMgr_reportError(
+          PPLex_getSourceMgr(&pp->lex), range.start, "wide string literals are not supported");
     }
     // Treat as a regular string literal: skip the L.
     ++key.start;
@@ -239,7 +240,7 @@ PP_internStringLiteral(PP *pp, SMRange range, uint8_t tokFlags, const UniqString
     } else {
       // If there are escape sequences, parse the string to decode the escapes and report
       // the errors.
-      hasError = !parseCString(pp->lex.sm, key, false, &strBuf);
+      hasError = !parseCString(PPLex_getSourceMgr(&pp->lex), key, false, &strBuf);
       key.start = strBuf.data;
       key.end = strBuf.data + strBuf.length;
     }
@@ -266,19 +267,23 @@ static inline const Token *skipUnexpandedWS(PP *pp) {
 static void processLineDirective(PP *pp, bool gccLineMarker) {
   if (pp->curTok->kind != TOK_NUMBER) {
     SourceMgr_reportError(
-        pp->lex.sm, pp->curTok->range.start, "invalid line directive: expected integer");
+        PPLex_getSourceMgr(&pp->lex),
+        pp->curTok->range.start,
+        "invalid line directive: expected integer");
     goto skip;
   }
 
   if (pp->curTok->flags & TOKEN_FLAG_FLOATING) {
     SourceMgr_reportError(
-        pp->lex.sm, pp->curTok->range.start, "invalid line directive: expected integer");
+        PPLex_getSourceMgr(&pp->lex),
+        pp->curTok->range.start,
+        "invalid line directive: expected integer");
     goto skip;
   }
 
   // Get the line number.
   ParsedInt lineNo;
-  if (!parseHostInt(pp->lex.sm, pp->curTok->range, &lineNo))
+  if (!parseHostInt(PPLex_getSourceMgr(&pp->lex), pp->curTok->range, &lineNo))
     goto skip;
 
   nextToken(pp);
@@ -289,7 +294,9 @@ static void processLineDirective(PP *pp, bool gccLineMarker) {
   if (!IS_AT_EOL(pp)) {
     if (pp->curTok->kind != TOK_STRING) {
       SourceMgr_reportError(
-          pp->lex.sm, pp->curTok->range.start, "invalid filename in line directive");
+          PPLex_getSourceMgr(&pp->lex),
+          pp->curTok->range.start,
+          "invalid filename in line directive");
       goto skip;
     }
     if (!PP_internStringLiteral(pp, pp->curTok->range, pp->curTok->flags, &str)) {
@@ -304,12 +311,14 @@ static void processLineDirective(PP *pp, bool gccLineMarker) {
   if (!IS_AT_EOL(pp)) {
     if (gccLineMarker) {
       SourceMgr_reportError(
-          pp->lex.sm, pp->curTok->range.start, "extra tokens at end of line marker directive");
+          PPLex_getSourceMgr(&pp->lex),
+          pp->curTok->range.start,
+          "extra tokens at end of line marker directive");
       goto skip;
     } else {
       // Additional tokens are ignored with a warning.
       SourceMgr_reportWarning(
-          pp->lex.sm,
+          PPLex_getSourceMgr(&pp->lex),
           pp->curTok->range.start,
           WARN_EXTRA_TOKENS,
           "extra tokens at end of line directive");
@@ -345,7 +354,7 @@ static bool parseMacroParameterList(PP *pp, PPMacro *minfo) {
           UintptrVoidTable_insertKey(&pp->macroParams_, (uintptr_t)pp->curTok->u.ident, &inserted);
       if (!inserted) {
         SourceMgr_reportError(
-            pp->lex.sm,
+            PPLex_getSourceMgr(&pp->lex),
             pp->curTok->range.start,
             "duplicated macro parameter name '%s'",
             pp->curTok->u.ident->data);
@@ -363,14 +372,14 @@ static bool parseMacroParameterList(PP *pp, PPMacro *minfo) {
         break;
       } else {
         SourceMgr_reportError(
-            pp->lex.sm,
+            PPLex_getSourceMgr(&pp->lex),
             pp->curTok->range.start,
             "expected ')' after '...' in macro parameter list");
         goto skip;
       }
     } else {
       SourceMgr_reportError(
-          pp->lex.sm,
+          PPLex_getSourceMgr(&pp->lex),
           pp->curTok->range.start,
           "expected identifier or '...' in macro parameter list");
       goto skip;
@@ -384,7 +393,9 @@ static bool parseMacroParameterList(PP *pp, PPMacro *minfo) {
       break;
     } else {
       SourceMgr_reportError(
-          pp->lex.sm, pp->curTok->range.start, "expected ',' or ')' in macro parameter list");
+          PPLex_getSourceMgr(&pp->lex),
+          pp->curTok->range.start,
+          "expected ',' or ')' in macro parameter list");
       goto skip;
     }
   }
@@ -405,7 +416,9 @@ static bool collectReplacementList(PP *pp, PPMacro *minfo) {
 
   if (pp->curTok->kind == TOK_POUNDPOUND) {
     SourceMgr_reportError(
-        pp->lex.sm, pp->curTok->range.start, "'##' cannot appear at start of macro expansion");
+        PPLex_getSourceMgr(&pp->lex),
+        pp->curTok->range.start,
+        "'##' cannot appear at start of macro expansion");
     PPLex_skipPastEOL(&pp->lex);
     goto fail;
   }
@@ -414,7 +427,6 @@ static bool collectReplacementList(PP *pp, PPMacro *minfo) {
     // Copy the current token to the vector.
     Token *tok = VarSizeVector_pushBack(&pp->allReplacements_);
     *tok = *pp->curTok;
-    tok->macroDefinition = minfo->nameLoc;
 
     if (funcLike && tok->kind == TOK_IDENT) {
       // Replace macro parameters with TOK_PP_MACRO_PARAM.
@@ -430,7 +442,7 @@ static bool collectReplacementList(PP *pp, PPMacro *minfo) {
           tok->u.ppParamIndex = minfo->paramCount;
         } else {
           SourceMgr_reportWarning(
-              pp->lex.sm,
+              PPLex_getSourceMgr(&pp->lex),
               tok->range.start,
               WARN_NONE,
               "'__VA_ARGS__' is not allowed in non-variadic macros");
@@ -454,7 +466,9 @@ static bool collectReplacementList(PP *pp, PPMacro *minfo) {
     Token *last = VarSizeVector_back(&pp->allReplacements_);
     if (last->kind == TOK_PP_POUNDPOUND) {
       SourceMgr_reportError(
-          pp->lex.sm, last->range.start, "'##' cannot appear at end of macro expansion");
+          PPLex_getSourceMgr(&pp->lex),
+          last->range.start,
+          "'##' cannot appear at end of macro expansion");
       goto fail;
     }
   }
@@ -526,7 +540,7 @@ static void defineMacro(PP *pp, UniqString *name, PPMacro *minfo) {
           .message = msgBuf.data,
       };
       DiagnosticInfo_addSecondaryLoc(&info, savedMacro->nameLoc, "previous definition is here");
-      SourceMgr_reportDiagnostic(pp->lex.sm, &info);
+      SourceMgr_reportDiagnostic(PPLex_getSourceMgr(&pp->lex), &info);
 
       StringBuffer_done(&msgBuf);
     }
@@ -564,7 +578,7 @@ static void functionLikeMacro(PP *pp, const Token *identTok) {
     }
 
     SourceMgr_reportErrorWithRange(
-        pp->lex.sm,
+        PPLex_getSourceMgr(&pp->lex),
         (SMRange){
             .start = tok->range.start, .end = next != end ? next->range.start : tok->range.end},
         "'#' must be followed by a macro parameter");
@@ -579,7 +593,7 @@ done:;
 static void objectLikeMacro(PP *pp, const Token *identTok) {
   if (!IS_AT_EOL(pp) && pp->curTok->kind != TOK_WHITESPACE) {
     SourceMgr_reportWarning(
-        pp->lex.sm,
+        PPLex_getSourceMgr(&pp->lex),
         pp->curTok->range.start,
         WARN_OBJMACRO_NO_SPACE,
         "ISO C99 requires whitespace after the macro name");
@@ -599,7 +613,8 @@ static void processDefineDirective(PP *pp) {
   nextToken(pp);
   skipUnexpandedWS(pp);
   if (pp->curTok->kind != TOK_IDENT) {
-    SourceMgr_reportError(pp->lex.sm, pp->curTok->range.start, "macro name must be an identifier");
+    SourceMgr_reportError(
+        PPLex_getSourceMgr(&pp->lex), pp->curTok->range.start, "macro name must be an identifier");
     PPLex_skipPastEOL(&pp->lex);
     return;
   }
@@ -625,7 +640,7 @@ static void reportMacroError(PP *pp, const PPMacro *macro, const char *message) 
       .primaryLoc = pp->curTok->range.start,
   };
   DiagnosticInfo_addSecondaryLoc(&info, macro->nameLoc, errMsg.data);
-  SourceMgr_reportDiagnostic(pp->lex.sm, &info);
+  SourceMgr_reportDiagnostic(PPLex_getSourceMgr(&pp->lex), &info);
 
   StringBuffer_done(&errMsg);
 }
@@ -643,7 +658,7 @@ static bool collectArgumentLists(PP *pp, PPExpansionFrame *funcFrame) {
   for (;;) {
     if (pp->curTok->kind == TOK_EOF) {
       SourceMgr_reportErrorWithRange(
-          pp->lex.sm,
+          PPLex_getSourceMgr(&pp->lex),
           (SMRange){.start = funcFrame->invocationLoc, .end = pp->curTok->range.end},
           "unterminated function-like macro invocation");
       error = true;
@@ -844,7 +859,8 @@ static void PP_processDirective(PP *pp) {
     } else if (MATCH_IDENT(pp, pp_pragma)) {
     }
   }
-  SourceMgr_reportError(pp->lex.sm, pp->curTok->range.start, "invalid preprocessing directive");
+  SourceMgr_reportError(
+      PPLex_getSourceMgr(&pp->lex), pp->curTok->range.start, "invalid preprocessing directive");
   PPLex_skipPastEOL(&pp->lex);
 }
 
