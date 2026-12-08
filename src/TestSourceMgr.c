@@ -56,7 +56,7 @@ static void testDiagnosticHandler(const DiagnosticInfo *info, void *context) {
 void TestSourceMgr_init(TestSourceMgr *tsm) {
   assert(tsm != NULL && "tsm cannot be NULL");
 
-  BumpAlloc_init(&tsm->alloc, 4096, 65536, 16483);
+  BumpAlloc_init(&tsm->alloc, 4096, 65536, 16384);
   StringTable_init(&tsm->st, &tsm->alloc);
 
   // Initialize SourceMgr

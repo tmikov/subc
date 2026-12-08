@@ -142,7 +142,7 @@ static void preprocess(PP *pp) {
 
 static bool processFile(enum Mode mode, const char *sourcePath, StringBuffer *cmdLineDefines) {
   BumpAlloc alloc;
-  BumpAlloc_init(&alloc, 4096, 65536, 16483);
+  BumpAlloc_init(&alloc, 4096, 65536, 16384);
 
   StringTable identTable;
   StringTable_init(&identTable, &alloc);

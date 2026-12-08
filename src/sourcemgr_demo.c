@@ -11,7 +11,7 @@
 int main(int argc, char **argv) {
   // Initialize SourceMgr
   BumpAlloc alloc;
-  BumpAlloc_init(&alloc, 4096, 65536, 16483);
+  BumpAlloc_init(&alloc, 4096, 65536, 16384);
   StringTable st;
   StringTable_init(&st, &alloc);
   SourceMgr sm;
