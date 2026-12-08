@@ -8,19 +8,17 @@
 /// functions (malloc, calloc, realloc) that never return NULL. Instead, they
 /// print an error message to stderr and abort the program on allocation failure.
 ///
+/// A request for zero bytes is treated as a request for one byte, so every call
+/// returns a distinct, non-NULL block that must eventually be passed to free().
+///
 /// This approach simplifies error handling throughout the codebase by eliminating
 /// the need to check allocation results and propagate errors. On modern systems
 /// with memory overcommit, allocation failures are rare and usually indicate
 /// severe system problems where termination is appropriate.
 
-#include <stddef.h>
+#include "CompilerSupport.h"
 
-/// GCC malloc attribute for optimization hints.
-#ifdef __GNUC__
-#define MALLOC_ATTR __attribute__((malloc))
-#else
-#define MALLOC_ATTR
-#endif
+#include <stddef.h>
 
 /// Allocates memory or aborts on failure.
 ///
@@ -28,30 +26,34 @@
 /// fails, an error message is printed to stderr and the program is terminated
 /// with abort().
 ///
-/// \param size Number of bytes to allocate
+/// \param size Number of bytes to allocate. 0 is treated as 1.
 /// \return Pointer to allocated memory (never NULL)
-void *xmalloc(size_t size) MALLOC_ATTR;
+void *xmalloc(size_t size) COMPILER_MALLOC;
 
 /// Allocates zero-initialized memory or aborts on failure.
 ///
 /// This is a wrapper around calloc() that never returns NULL. If allocation
-/// fails, an error message is printed to stderr and the program is terminated
-/// with abort().
+/// fails (including when nmemb * size overflows), an error message is printed
+/// to stderr and the program is terminated with abort().
 ///
 /// \param nmemb Number of elements to allocate
-/// \param size Size of each element in bytes
+/// \param size Size of each element in bytes. If nmemb or size is 0, one
+///   zero-initialized byte is allocated.
 /// \return Pointer to allocated and zero-initialized memory (never NULL)
-void *xcalloc(size_t nmemb, size_t size) MALLOC_ATTR;
+void *xcalloc(size_t nmemb, size_t size) COMPILER_MALLOC;
 
 /// Reallocates memory or aborts on failure.
 ///
-/// This is a wrapper around realloc() that never returns NULL (unless size is 0).
-/// If allocation fails, an error message is printed to stderr and the program
-/// is terminated with abort().
+/// This is a wrapper around realloc() that never returns NULL. If allocation
+/// fails, an error message is printed to stderr and the program is terminated
+/// with abort(). Unlike realloc(), a size of 0 does not free \p ptr: it is
+/// treated as 1, so the result is a valid one-byte block. Use free() to release
+/// memory.
 ///
-/// \param ptr Pointer to previously allocated memory (may be NULL)
-/// \param size New size in bytes
-/// \return Pointer to reallocated memory (never NULL unless size is 0)
+/// \param ptr Pointer to previously allocated memory, or NULL to allocate a new
+///   block. On return it is invalid; use the returned pointer instead.
+/// \param size New size in bytes. 0 is treated as 1.
+/// \return Pointer to reallocated memory (never NULL)
 void *xrealloc(void *ptr, size_t size);
 
 /// Duplicates a string or aborts on failure.
@@ -60,8 +62,8 @@ void *xrealloc(void *ptr, size_t size);
 /// fails, an error message is printed to stderr and the program is terminated
 /// with abort().
 ///
-/// \param s String to duplicate
-/// \return Pointer to duplicated string (never NULL)
-char *xstrdup(const char *s) MALLOC_ATTR;
+/// \param s String to duplicate, must not be NULL
+/// \return Pointer to duplicated string (never NULL), to be released with free()
+char *xstrdup(const char *s) COMPILER_MALLOC;
 
 #endif // XMALLOC_H

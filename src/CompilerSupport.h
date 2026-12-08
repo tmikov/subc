@@ -115,4 +115,14 @@
 #define COMPILER_CONST
 #endif
 
+/// Marks a function as malloc-like: the returned pointer does not alias any
+/// other pointer valid when the function returns.
+///
+/// Usage: void *allocateBlock(size_t size) COMPILER_MALLOC;
+#if defined(__GNUC__) || defined(__clang__)
+#define COMPILER_MALLOC __attribute__((malloc))
+#else
+#define COMPILER_MALLOC
+#endif
+
 #endif // COMPILER_SUPPORT_H

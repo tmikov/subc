@@ -97,31 +97,49 @@ static void testXstrdup(void) {
   free(copy);
 }
 
-/// Test xstrdup with NULL input.
-static void testXstrdupNull(void) {
-  char *copy = xstrdup(NULL);
-  TEST_ASSERT_PTR_EQ(copy, NULL, "xstrdup of NULL should return NULL");
+/// Test that zero-size requests still return distinct, usable, non-NULL blocks.
+///
+/// This is a contract test: common C libraries already return unique non-NULL pointers for
+/// zero-size requests, so it only catches a regression where malloc(0) returns NULL.
+static void testZeroSize(void) {
+  char *ptr1 = xmalloc(0);
+  char *ptr2 = xcalloc(0, 1);
+  char *ptr3 = xcalloc(1, 0);
+  char *ptr4 = xrealloc(NULL, 0);
+  TEST_ASSERT_PTR_NE(ptr1, NULL, "xmalloc(0) must not return NULL");
+  TEST_ASSERT_PTR_NE(ptr2, NULL, "xcalloc(0, 1) must not return NULL");
+  TEST_ASSERT_PTR_NE(ptr3, NULL, "xcalloc(1, 0) must not return NULL");
+  TEST_ASSERT_PTR_NE(ptr4, NULL, "xrealloc(NULL, 0) must not return NULL");
+  TEST_ASSERT(
+      ptr1 != ptr2 && ptr1 != ptr3 && ptr1 != ptr4 && ptr2 != ptr3 && ptr2 != ptr4 && ptr3 != ptr4,
+      "zero-size blocks must be distinct");
+  TEST_ASSERT_INT_EQ(ptr2[0], 0, "xcalloc(0, 1) must return a zeroed byte");
+  TEST_ASSERT_INT_EQ(ptr3[0], 0, "xcalloc(1, 0) must return a zeroed byte");
+
+  // At least one byte must be usable.
+  ptr1[0] = 'a';
+  ptr4[0] = 'd';
+  TEST_ASSERT_INT_EQ(ptr1[0], 'a', "xmalloc(0) block must hold one byte");
+  TEST_ASSERT_INT_EQ(ptr4[0], 'd', "xrealloc(NULL, 0) block must hold one byte");
+
+  free(ptr1);
+  free(ptr2);
+  free(ptr3);
+  free(ptr4);
 }
 
-/// Test zero-size allocations.
-static void testZeroSize(void) {
-  // Zero-size allocations should work (implementation-defined behavior)
-  void *ptr1 = xmalloc(0);
-  void *ptr2 = xcalloc(0, 1);
-  void *ptr3 = xcalloc(1, 0);
-  void *ptr4 = xrealloc(NULL, 0);
+/// Test that xrealloc(p, 0) keeps a valid block instead of freeing it.
+static void testXreallocToZero(void) {
+  char *ptr = xmalloc(100);
+  ptr[0] = 'x';
+  ptr = xrealloc(ptr, 0);
+  TEST_ASSERT_PTR_NE(ptr, NULL, "xrealloc(p, 0) must not return NULL");
+  TEST_ASSERT_INT_EQ(ptr[0], 'x', "xrealloc(p, 0) must preserve the first byte");
 
-  // These may be NULL or non-NULL, both are valid
-  // Just ensure they don't crash
-
-  if (ptr1)
-    free(ptr1);
-  if (ptr2)
-    free(ptr2);
-  if (ptr3)
-    free(ptr3);
-  if (ptr4)
-    free(ptr4);
+  // The block can be grown again.
+  ptr = xrealloc(ptr, 10);
+  TEST_ASSERT_INT_EQ(ptr[0], 'x', "data should be preserved after growing from size 0");
+  free(ptr);
 }
 
 int test_xmalloc_main(void) {
@@ -142,11 +160,11 @@ int test_xmalloc_main(void) {
   testXstrdup();
   printf("✓ xstrdup test passed\n");
 
-  testXstrdupNull();
-  printf("✓ xstrdup NULL test passed\n");
-
   testZeroSize();
   printf("✓ Zero size allocation test passed\n");
+
+  testXreallocToZero();
+  printf("✓ xrealloc to zero test passed\n");
 
   printf("All xmalloc tests passed!\n");
   return 0;

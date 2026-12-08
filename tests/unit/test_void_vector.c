@@ -162,6 +162,33 @@ static void testCapacityManagement(void) {
   TEST_PASS();
 }
 
+/// Test shrinkToFit, including on an empty vector (which shrinks the allocation to zero bytes).
+static void testShrinkToFit(void) {
+  VoidVector vector;
+  VoidVector_init(&vector);
+
+  VoidVector_pushBack(&vector, (void *)0x1);
+  VoidVector_pushBack(&vector, (void *)0x2);
+  VoidVector_reserve(&vector, 64);
+  VoidVector_shrinkToFit(&vector);
+  TEST_ASSERT(vector.capacity == 2, "Capacity should equal size after shrinkToFit");
+  TEST_ASSERT_PTR_EQ(*VoidVector_at(&vector, 1), (void *)0x2, "Elements should be preserved");
+
+  VoidVector_clear(&vector);
+  VoidVector_shrinkToFit(&vector);
+  TEST_ASSERT(vector.capacity == 0, "Capacity should be 0 after shrinking an empty vector");
+  // xrealloc(p, 0) keeps a block rather than freeing and returning NULL.
+  TEST_ASSERT(vector.data != NULL, "Shrinking an empty vector should keep a block");
+
+  // The vector must remain usable.
+  VoidVector_pushBack(&vector, (void *)0x3);
+  TEST_ASSERT(vector.size == 1, "Size should be 1");
+  TEST_ASSERT_PTR_EQ(*VoidVector_at(&vector, 0), (void *)0x3, "Element should be stored");
+
+  VoidVector_done(&vector);
+  TEST_PASS();
+}
+
 /// Test clear functionality
 static void testClear(void) {
   VoidVector vector;
@@ -356,6 +383,7 @@ int test_void_vector_main(void) {
   testFrontBackData();
   testPopBack();
   testCapacityManagement();
+  testShrinkToFit();
   testClear();
   testInsert();
   testErase();
