@@ -98,13 +98,13 @@ typedef struct DiagnosticOptions {
 struct SourceMgr;
 typedef struct SourceMgr SourceMgr;
 
-// Generate typed vector for SourceBuffer pointers
+/// Vector of SourceBuffer pointers.
 DECLARE_TYPED_PTR_VECTOR(SourceBuffer, SourceBufferVector)
 
 /// Source manager for buffer and diagnostic management.
 struct SourceMgr {
   /// All source buffers, indexed by BufferID
-  VoidVector buffers;
+  SourceBufferVector buffers;
 
   /// Sorted buffers for efficient SMLoc lookup
   RBTree buffersTree;
@@ -158,7 +158,7 @@ BufferID SourceMgr_addBuffer(SourceMgr *sm, SourceBuffer *buffer);
 /// \return SourceBuffer pointer.
 static inline SourceBuffer *SourceMgr_getBuffer(SourceMgr *sm, BufferID id) {
   assert(sm != NULL && "sm cannot be NULL");
-  return *SourceBufferVector_at(&sm->buffers, id);
+  return SourceBufferVector_at(&sm->buffers, id);
 }
 
 /// Find buffer ID containing the given SMLoc.

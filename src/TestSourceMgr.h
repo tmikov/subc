@@ -34,7 +34,7 @@ typedef struct CapturedDiagnostic {
   unsigned int column;
 } CapturedDiagnostic;
 
-// Generate typed vector for captured diagnostics
+/// Vector of CapturedDiagnostic pointers.
 DECLARE_TYPED_PTR_VECTOR(CapturedDiagnostic, CapturedDiagnosticVector)
 
 /// Test diagnostic capture handler.
@@ -42,7 +42,7 @@ DECLARE_TYPED_PTR_VECTOR(CapturedDiagnostic, CapturedDiagnosticVector)
 /// Captures all diagnostics reported through SourceMgr for verification in tests.
 typedef struct TestDiagnosticCapture {
   /// All captured diagnostics in order
-  VoidVector capturedDiagnostics;
+  CapturedDiagnosticVector capturedDiagnostics;
   /// Concatenated messages for simple substring searches
   StringBuffer allMessages;
   /// Whether to capture full diagnostic info (including locations)

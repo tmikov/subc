@@ -32,7 +32,7 @@ static int compareBufferToBuffer(const void *a, const void *b, void *context) {
 void SourceMgr_init(SourceMgr *sm) {
   assert(sm != NULL && "sm cannot be NULL");
 
-  VoidVector_init(&sm->buffers);
+  SourceBufferVector_init(&sm->buffers);
   RBTree_init(&sm->buffersTree, sizeof(SourceBuffer *), compareBufferToBuffer, NULL);
 
   // Initialize all warnings to default state
@@ -64,14 +64,14 @@ void SourceMgr_done(SourceMgr *sm) {
 
   // Free all owned buffers
   for (size_t i = 0; i < SourceBufferVector_size(&sm->buffers); i++) {
-    SourceBuffer *buffer = *SourceBufferVector_at(&sm->buffers, i);
+    SourceBuffer *buffer = SourceBufferVector_at(&sm->buffers, i);
     if (buffer != NULL) {
       SourceBuffer_done(buffer);
       free(buffer);
     }
   }
 
-  VoidVector_done(&sm->buffers);
+  SourceBufferVector_done(&sm->buffers);
   RBTree_done(&sm->buffersTree);
 }
 

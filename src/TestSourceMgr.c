@@ -45,7 +45,7 @@ static void testDiagnosticHandler(const DiagnosticInfo *info, void *context) {
   }
 
   // Add to captured diagnostics
-  VoidVector_pushBack(&capture->capturedDiagnostics, diag);
+  CapturedDiagnosticVector_pushBack(&capture->capturedDiagnostics, diag);
 
   // Append to concatenated messages
   if (capture->allMessages.data[0] != '\0')
@@ -63,7 +63,7 @@ void TestSourceMgr_init(TestSourceMgr *tsm) {
   SourceMgr_init(&tsm->sm);
 
   // Initialize capture
-  VoidVector_init(&tsm->capture.capturedDiagnostics);
+  CapturedDiagnosticVector_init(&tsm->capture.capturedDiagnostics);
   StringBuffer_init(&tsm->capture.allMessages);
   tsm->capture.captureFullInfo = true;
   tsm->capture.sm = &tsm->sm;
@@ -91,13 +91,13 @@ void TestSourceMgr_done(TestSourceMgr *tsm) {
   assert(tsm != NULL && "tsm cannot be NULL");
 
   // Free captured diagnostics
-  size_t count = tsm->capture.capturedDiagnostics.size;
+  size_t count = CapturedDiagnosticVector_size(&tsm->capture.capturedDiagnostics);
   for (size_t i = 0; i < count; ++i) {
-    CapturedDiagnostic *diag = *CapturedDiagnosticVector_at(&tsm->capture.capturedDiagnostics, i);
+    CapturedDiagnostic *diag = CapturedDiagnosticVector_at(&tsm->capture.capturedDiagnostics, i);
     free(diag->message);
     free(diag);
   }
-  VoidVector_done(&tsm->capture.capturedDiagnostics);
+  CapturedDiagnosticVector_done(&tsm->capture.capturedDiagnostics);
   StringBuffer_done(&tsm->capture.allMessages);
 
   // Clean up SourceMgr (this will free all buffers)
@@ -165,16 +165,16 @@ bool TestSourceMgr_hasExactlyNWarnings(TestSourceMgr *tsm, unsigned int n) {
 
 unsigned int TestSourceMgr_getDiagnosticCount(TestSourceMgr *tsm) {
   assert(tsm != NULL && "tsm cannot be NULL");
-  return tsm->capture.capturedDiagnostics.size;
+  return CapturedDiagnosticVector_size(&tsm->capture.capturedDiagnostics);
 }
 
 bool TestSourceMgr_hasErrorContaining(TestSourceMgr *tsm, const char *substring) {
   assert(tsm != NULL && "tsm cannot be NULL");
   assert(substring != NULL && "substring cannot be NULL");
 
-  size_t count = tsm->capture.capturedDiagnostics.size;
+  size_t count = CapturedDiagnosticVector_size(&tsm->capture.capturedDiagnostics);
   for (size_t i = 0; i < count; ++i) {
-    CapturedDiagnostic *diag = *CapturedDiagnosticVector_at(&tsm->capture.capturedDiagnostics, i);
+    CapturedDiagnostic *diag = CapturedDiagnosticVector_at(&tsm->capture.capturedDiagnostics, i);
     if (diag->kind == DIAG_KIND_ERROR && strstr(diag->message, substring))
       return true;
   }
@@ -185,9 +185,9 @@ bool TestSourceMgr_hasWarningContaining(TestSourceMgr *tsm, const char *substrin
   assert(tsm != NULL && "tsm cannot be NULL");
   assert(substring != NULL && "substring cannot be NULL");
 
-  size_t count = tsm->capture.capturedDiagnostics.size;
+  size_t count = CapturedDiagnosticVector_size(&tsm->capture.capturedDiagnostics);
   for (size_t i = 0; i < count; ++i) {
-    CapturedDiagnostic *diag = *CapturedDiagnosticVector_at(&tsm->capture.capturedDiagnostics, i);
+    CapturedDiagnostic *diag = CapturedDiagnosticVector_at(&tsm->capture.capturedDiagnostics, i);
     if (diag->kind == DIAG_KIND_WARNING && strstr(diag->message, substring))
       return true;
   }
@@ -208,9 +208,9 @@ bool TestSourceMgr_hasErrorAt(
     const char *expectedMsg) {
   assert(tsm != NULL && "tsm cannot be NULL");
 
-  size_t count = tsm->capture.capturedDiagnostics.size;
+  size_t count = CapturedDiagnosticVector_size(&tsm->capture.capturedDiagnostics);
   for (size_t i = 0; i < count; ++i) {
-    CapturedDiagnostic *diag = *CapturedDiagnosticVector_at(&tsm->capture.capturedDiagnostics, i);
+    CapturedDiagnostic *diag = CapturedDiagnosticVector_at(&tsm->capture.capturedDiagnostics, i);
     if (diag->kind == DIAG_KIND_ERROR && diag->line == line && diag->column == column) {
       if (!expectedMsg || strstr(diag->message, expectedMsg))
         return true;
@@ -226,9 +226,9 @@ bool TestSourceMgr_hasWarningAt(
     const char *expectedMsg) {
   assert(tsm != NULL && "tsm cannot be NULL");
 
-  size_t count = tsm->capture.capturedDiagnostics.size;
+  size_t count = CapturedDiagnosticVector_size(&tsm->capture.capturedDiagnostics);
   for (size_t i = 0; i < count; ++i) {
-    CapturedDiagnostic *diag = *CapturedDiagnosticVector_at(&tsm->capture.capturedDiagnostics, i);
+    CapturedDiagnostic *diag = CapturedDiagnosticVector_at(&tsm->capture.capturedDiagnostics, i);
     if (diag->kind == DIAG_KIND_WARNING && diag->line == line && diag->column == column) {
       if (!expectedMsg || strstr(diag->message, expectedMsg))
         return true;
@@ -240,18 +240,18 @@ bool TestSourceMgr_hasWarningAt(
 CapturedDiagnostic *TestSourceMgr_getDiagnostic(TestSourceMgr *tsm, unsigned int index) {
   assert(tsm != NULL && "tsm cannot be NULL");
 
-  if (index >= tsm->capture.capturedDiagnostics.size)
+  if (index >= CapturedDiagnosticVector_size(&tsm->capture.capturedDiagnostics))
     return NULL;
 
-  return *CapturedDiagnosticVector_at(&tsm->capture.capturedDiagnostics, index);
+  return CapturedDiagnosticVector_at(&tsm->capture.capturedDiagnostics, index);
 }
 
 CapturedDiagnostic *TestSourceMgr_getFirstError(TestSourceMgr *tsm) {
   assert(tsm != NULL && "tsm cannot be NULL");
 
-  size_t count = tsm->capture.capturedDiagnostics.size;
+  size_t count = CapturedDiagnosticVector_size(&tsm->capture.capturedDiagnostics);
   for (size_t i = 0; i < count; ++i) {
-    CapturedDiagnostic *diag = *CapturedDiagnosticVector_at(&tsm->capture.capturedDiagnostics, i);
+    CapturedDiagnostic *diag = CapturedDiagnosticVector_at(&tsm->capture.capturedDiagnostics, i);
     if (diag->kind == DIAG_KIND_ERROR)
       return diag;
   }
@@ -261,9 +261,9 @@ CapturedDiagnostic *TestSourceMgr_getFirstError(TestSourceMgr *tsm) {
 CapturedDiagnostic *TestSourceMgr_getFirstWarning(TestSourceMgr *tsm) {
   assert(tsm != NULL && "tsm cannot be NULL");
 
-  size_t count = tsm->capture.capturedDiagnostics.size;
+  size_t count = CapturedDiagnosticVector_size(&tsm->capture.capturedDiagnostics);
   for (size_t i = 0; i < count; ++i) {
-    CapturedDiagnostic *diag = *CapturedDiagnosticVector_at(&tsm->capture.capturedDiagnostics, i);
+    CapturedDiagnostic *diag = CapturedDiagnosticVector_at(&tsm->capture.capturedDiagnostics, i);
     if (diag->kind == DIAG_KIND_WARNING)
       return diag;
   }
@@ -274,15 +274,15 @@ void TestSourceMgr_clearDiagnostics(TestSourceMgr *tsm) {
   assert(tsm != NULL && "tsm cannot be NULL");
 
   // Free existing diagnostics
-  size_t count = tsm->capture.capturedDiagnostics.size;
+  size_t count = CapturedDiagnosticVector_size(&tsm->capture.capturedDiagnostics);
   for (size_t i = 0; i < count; ++i) {
-    CapturedDiagnostic *diag = *CapturedDiagnosticVector_at(&tsm->capture.capturedDiagnostics, i);
+    CapturedDiagnostic *diag = CapturedDiagnosticVector_at(&tsm->capture.capturedDiagnostics, i);
     free(diag->message);
     free(diag);
   }
 
   // Clear vectors
-  VoidVector_clear(&tsm->capture.capturedDiagnostics);
+  CapturedDiagnosticVector_clear(&tsm->capture.capturedDiagnostics);
   StringBuffer_clear(&tsm->capture.allMessages);
 
   // Reset SourceMgr counters
@@ -294,11 +294,11 @@ void TestSourceMgr_clearDiagnostics(TestSourceMgr *tsm) {
 void TestSourceMgr_dumpDiagnostics(TestSourceMgr *tsm) {
   assert(tsm != NULL && "tsm cannot be NULL");
 
-  size_t count = tsm->capture.capturedDiagnostics.size;
+  size_t count = CapturedDiagnosticVector_size(&tsm->capture.capturedDiagnostics);
   fprintf(stderr, "=== Captured Diagnostics (%zu) ===\n", count);
 
   for (size_t i = 0; i < count; ++i) {
-    CapturedDiagnostic *diag = *CapturedDiagnosticVector_at(&tsm->capture.capturedDiagnostics, i);
+    CapturedDiagnostic *diag = CapturedDiagnosticVector_at(&tsm->capture.capturedDiagnostics, i);
 
     const char *kindStr = "???";
     switch (diag->kind) {
