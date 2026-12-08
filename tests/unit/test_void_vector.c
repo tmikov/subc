@@ -329,25 +329,35 @@ static void testEraseRange(void) {
   TEST_PASS();
 }
 
-/// Test NULL parameter handling
-static void testNullParameters(void) {
-  VoidVector vector;
-  VoidVector_init(&vector);
-  void *dummy = (void *)0x1234;
-  void *retrieved;
+/// Test moveInit (uninitialized destination) and move (initialized destination).
+static void testMove(void) {
+  VoidVector src;
+  VoidVector_init(&src);
+  VoidVector_pushBack(&src, (void *)0x1);
+  VoidVector_pushBack(&src, (void *)0x2);
+  void **srcData = src.data;
 
-  // Note: All operations with NULL vector now cause assertion failures or are not available
+  VoidVector dest;
+  VoidVector_moveInit(&dest, &src);
+  TEST_ASSERT_PTR_EQ(dest.data, srcData, "moveInit should take over the storage");
+  TEST_ASSERT(dest.size == 2, "moveInit should take over the size");
+  TEST_ASSERT_PTR_EQ(*VoidVector_at(&dest, 1), (void *)0x2, "Elements should be preserved");
+  TEST_ASSERT(src.data == NULL && src.size == 0 && src.capacity == 0, "src should be empty");
 
-  // Note: pushBack, reserve, resize, insert, at, front, back with NULL vector now cause assertion
-  // failures
-  TEST_ASSERT(VoidVector_popBack(NULL) == NULL, "Pop from NULL vector should fail");
-  TEST_ASSERT(!VoidVector_erase(NULL, 0, &retrieved), "Erase on NULL vector should fail");
-  TEST_ASSERT(!VoidVector_eraseRange(NULL, 0, 1), "Erase range on NULL vector should fail");
+  // src is still usable: refill it and move it into the already initialized dest.
+  VoidVector_pushBack(&src, (void *)0x3);
+  srcData = src.data;
+  VoidVector_move(&dest, &src);
+  TEST_ASSERT_PTR_EQ(dest.data, srcData, "move should take over the storage");
+  TEST_ASSERT(dest.size == 1, "move should replace the old contents");
+  TEST_ASSERT_PTR_EQ(*VoidVector_at(&dest, 0), (void *)0x3, "Element should be preserved");
+  TEST_ASSERT(src.data == NULL && src.size == 0 && src.capacity == 0, "src should be empty");
 
-  // Test operations that do work
-  VoidVector_pushBack(&vector, dummy);
-
-  VoidVector_done(&vector);
+  VoidVector_done(&src);
+  VoidVector_done(&dest);
+  // A second done is harmless.
+  VoidVector_done(&dest);
+  TEST_ASSERT(dest.data == NULL && dest.size == 0 && dest.capacity == 0, "done should reset");
   TEST_PASS();
 }
 
@@ -377,6 +387,25 @@ static void testGrowth(void) {
   TEST_PASS();
 }
 
+/// Test that capacities whose size in bytes overflows abort instead of allocating a wrapped-around
+/// size. Nothing is allocated before the check, so this is safe to run.
+static void testCapacityOverflow(void) {
+  TEST_ASSERT_ABORTS(
+      {
+        VoidVector v;
+        VoidVector_initCapacity(&v, SIZE_MAX / sizeof(void *) + 1);
+      },
+      "initCapacity should abort when the size overflows");
+  TEST_ASSERT_ABORTS(
+      {
+        VoidVector v;
+        VoidVector_init(&v);
+        VoidVector_reserve(&v, SIZE_MAX / sizeof(void *) + 1);
+      },
+      "reserve should abort when the size overflows");
+  TEST_PASS();
+}
+
 int test_void_vector_main(void) {
   testVectorCreation();
   testPushBackAndAccess();
@@ -388,8 +417,9 @@ int test_void_vector_main(void) {
   testInsert();
   testErase();
   testEraseRange();
-  testNullParameters();
+  testMove();
   testGrowth();
 
+  testCapacityOverflow();
   return 0;
 }

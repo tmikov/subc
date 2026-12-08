@@ -4,6 +4,7 @@
 #include "test_common.h"
 #include "xmalloc.h"
 
+#include <stdint.h>
 #include <string.h>
 
 /// Test basic xmalloc functionality.
@@ -142,6 +143,27 @@ static void testXreallocToZero(void) {
   free(ptr);
 }
 
+/// Test xmallocArray/xreallocArray, including aborting when the size overflows.
+static void testArrays(void) {
+  int *arr = xmallocArray(10, sizeof(int));
+  for (int i = 0; i < 10; ++i)
+    arr[i] = i;
+  arr = xreallocArray(arr, 20, sizeof(int));
+  arr[19] = 19;
+  TEST_ASSERT_INT_EQ(arr[9], 9, "xreallocArray should preserve the contents");
+  free(arr);
+
+  void *empty = xmallocArray(0, sizeof(int));
+  TEST_ASSERT_PTR_NE(empty, NULL, "a zero-sized array should still be a block");
+  free(empty);
+
+  TEST_ASSERT_ABORTS(
+      xmallocArray(SIZE_MAX / 4 + 1, 4), "xmallocArray should abort when the size overflows");
+  TEST_ASSERT_ABORTS(
+      xreallocArray(NULL, SIZE_MAX / 2 + 1, 2),
+      "xreallocArray should abort when the size overflows");
+}
+
 int test_xmalloc_main(void) {
   printf("Running xmalloc tests...\n");
 
@@ -164,6 +186,7 @@ int test_xmalloc_main(void) {
   printf("✓ Zero size allocation test passed\n");
 
   testXreallocToZero();
+  testArrays();
   printf("✓ xrealloc to zero test passed\n");
 
   printf("All xmalloc tests passed!\n");

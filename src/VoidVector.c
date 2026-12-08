@@ -1,5 +1,5 @@
 /// Generated from vector.templ.c.
-/// hash: 5451ca23a9ef58c01b78b5812cd751e2
+/// hash: 34cdca799d9d8239e4dbf17133e5dbb1
 /// -DELEMENT_TYPE_DECL=
 /// -DVectorTempl=VoidVector
 /// -DELEMENT_TYPE=void *
@@ -13,6 +13,7 @@
 #include "xmalloc.h"
 
 #include <assert.h>
+#include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -25,13 +26,14 @@ static void ensureCapacity(VoidVector *vector, size_t minCapacity) {
   if (vector->capacity >= minCapacity)
     return;
 
-  // Calculate new capacity - double current capacity or use minCapacity, whichever is larger
-  size_t newCapacity = vector->capacity * 2;
+  // Calculate new capacity - double current capacity or use minCapacity, whichever is larger.
+  // If doubling overflows, ask for SIZE_MAX elements: the allocation then aborts.
+  size_t newCapacity = vector->capacity <= SIZE_MAX / 2 ? vector->capacity * 2 : SIZE_MAX;
   if (newCapacity < minCapacity)
     newCapacity = minCapacity;
 
   // Reallocate data array
-  vector->data = xrealloc(vector->data, newCapacity * sizeof(void *));
+  vector->data = xreallocArray(vector->data, newCapacity, sizeof(void *));
   vector->capacity = newCapacity;
 }
 
@@ -40,15 +42,32 @@ void VoidVector_initCapacity(VoidVector *vector, size_t initialCapacity) {
 
   vector->size = 0;
   vector->capacity = initialCapacity;
-  vector->data = initialCapacity ? xmalloc(vector->capacity * sizeof(void *)) : NULL;
+  vector->data = initialCapacity ? xmallocArray(vector->capacity, sizeof(void *)) : NULL;
 }
 
 void VoidVector_moveInit(VoidVector *dest, VoidVector *src) {
+  assert(dest != NULL && "dest cannot be NULL");
+  assert(src != NULL && "src cannot be NULL");
+  assert(dest != src && "dest and src cannot be the same");
+
   *dest = *src;
-  memset(src, 0, sizeof(*src));
+  src->data = NULL;
+  src->size = 0;
+  src->capacity = 0;
+}
+
+void VoidVector_move(VoidVector *dest, VoidVector *src) {
+  assert(dest != NULL && "dest cannot be NULL");
+  assert(src != NULL && "src cannot be NULL");
+  assert(dest != src && "dest and src cannot be the same");
+
+  VoidVector_done(dest);
+  VoidVector_moveInit(dest, src);
 }
 
 void VoidVector_done(VoidVector *vector) {
+  assert(vector != NULL && "vector cannot be NULL");
+
   free(vector->data);
   vector->data = NULL;
   vector->capacity = 0;
@@ -66,7 +85,9 @@ void VoidVector_pushBackSlow(VoidVector *vector, void * value) {
 }
 
 void * *VoidVector_popBack(VoidVector *vector) {
-  if (vector == NULL || vector->size == 0)
+  assert(vector != NULL && "vector cannot be NULL");
+
+  if (vector->size == 0)
     return NULL;
 
   vector->size--;
@@ -102,14 +123,14 @@ void VoidVector_shrinkToFit(VoidVector *vector) {
 
   if (vector->size >= vector->capacity)
     return;
-  vector->data = xrealloc(vector->data, vector->size * sizeof(void *));
+  vector->data = xreallocArray(vector->data, vector->size, sizeof(void *));
   vector->capacity = vector->size;
 }
 
 void VoidVector_clear(VoidVector *vector) {
-  if (vector != NULL) {
-    vector->size = 0;
-  }
+  assert(vector != NULL && "vector cannot be NULL");
+
+  vector->size = 0;
 }
 
 void VoidVector_insert(VoidVector *vector, size_t index, void * value) {
@@ -132,9 +153,10 @@ void VoidVector_insert(VoidVector *vector, size_t index, void * value) {
 }
 
 bool VoidVector_erase(VoidVector *vector, size_t index, void * *value_out) {
-  if (vector == NULL || index >= vector->size) {
+  assert(vector != NULL && "vector cannot be NULL");
+
+  if (index >= vector->size)
     return false;
-  }
 
   if (value_out != NULL) {
     *value_out = vector->data[index];
@@ -153,9 +175,10 @@ bool VoidVector_erase(VoidVector *vector, size_t index, void * *value_out) {
 }
 
 bool VoidVector_eraseRange(VoidVector *vector, size_t first, size_t last) {
-  if (vector == NULL || first > last || last > vector->size) {
+  assert(vector != NULL && "vector cannot be NULL");
+
+  if (first > last || last > vector->size)
     return false;
-  }
 
   if (first == last) {
     return true; // Empty range, nothing to do

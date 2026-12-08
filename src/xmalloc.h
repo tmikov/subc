@@ -56,6 +56,30 @@ void *xcalloc(size_t nmemb, size_t size) COMPILER_MALLOC;
 /// \return Pointer to reallocated memory (never NULL)
 void *xrealloc(void *ptr, size_t size);
 
+/// Allocates an uninitialized array or aborts on failure.
+///
+/// Like xmalloc(nmemb * size), except that if the multiplication overflows, an
+/// error message is printed to stderr and the program is terminated with
+/// abort() instead of allocating a wrapped-around size.
+///
+/// \param nmemb Number of elements to allocate
+/// \param size Size of each element in bytes. A total of 0 bytes is treated as 1.
+/// \return Pointer to allocated memory (never NULL)
+void *xmallocArray(size_t nmemb, size_t size) COMPILER_MALLOC;
+
+/// Reallocates an array or aborts on failure.
+///
+/// Like xrealloc(ptr, nmemb * size), except that if the multiplication
+/// overflows, an error message is printed to stderr and the program is
+/// terminated with abort() instead of allocating a wrapped-around size.
+///
+/// \param ptr Pointer to previously allocated memory, or NULL to allocate a new
+///   block. On return it is invalid; use the returned pointer instead.
+/// \param nmemb New number of elements
+/// \param size Size of each element in bytes. A total of 0 bytes is treated as 1.
+/// \return Pointer to reallocated memory (never NULL)
+void *xreallocArray(void *ptr, size_t nmemb, size_t size);
+
 /// Duplicates a string or aborts on failure.
 ///
 /// This is a wrapper around strdup() that never returns NULL. If allocation

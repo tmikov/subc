@@ -4,6 +4,7 @@
 #include "xmalloc.h"
 
 #include <assert.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -39,6 +40,27 @@ void *xrealloc(void *ptr, size_t size) {
     abort();
   }
   return newPtr;
+}
+
+/// Compute nmemb * size, aborting with a message naming \p func if it overflows.
+/// \param func name of the calling function, for the error message
+/// \param nmemb number of elements
+/// \param size size of each element in bytes
+/// \return nmemb * size
+static size_t checkedArraySize(const char *func, size_t nmemb, size_t size) {
+  if (size != 0 && nmemb > SIZE_MAX / size) {
+    fprintf(stderr, "%s: size of %zu elements of %zu bytes overflows\n", func, nmemb, size);
+    abort();
+  }
+  return nmemb * size;
+}
+
+void *xmallocArray(size_t nmemb, size_t size) {
+  return xmalloc(checkedArraySize("xmallocArray", nmemb, size));
+}
+
+void *xreallocArray(void *ptr, size_t nmemb, size_t size) {
+  return xrealloc(ptr, checkedArraySize("xreallocArray", nmemb, size));
 }
 
 char *xstrdup(const char *s) {
