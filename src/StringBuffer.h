@@ -9,11 +9,17 @@
 /// to avoid heap allocations for strings up to 15 characters (plus null terminator).
 ///
 /// Key features:
-/// - Automatic memory management with growth strategy
+/// - Automatic memory management with geometric growth; allocation failure aborts
 /// - Small string optimization (16-byte embedded buffer)
-/// - Null-terminated strings for C compatibility
-/// - Efficient append, insert, and substring operations
-/// - Non-NULL pointer requirement (asserted in all functions)
+/// - The contents are always null-terminated (data[length] == '\0') for C
+///   compatibility, but may also contain embedded null bytes. Functions that take
+///   a C string (const char *) read it up to its first null byte; all other
+///   operations use the explicit length.
+/// - Functions that add characters accept a source pointing into the buffer itself.
+/// - Any operation that grows or shrinks the storage invalidates pointers into data.
+/// - StringBuffer pointers must not be NULL and must be initialized (asserted).
+/// - A length or capacity that leaves no room in size_t for the null terminator
+///   aborts the program.
 
 #include "CompilerSupport.h"
 
@@ -25,18 +31,26 @@
 /// Small string optimization buffer size (including null terminator)
 #define STRINGBUFFER_SSO_SIZE 16
 
-/// StringBuffer structure with small string optimization
+/// Value of _initTag_ in an initialized StringBuffer (debug builds only).
+#define STRINGBUFFER_INIT_TAG 684169333
+
+/// StringBuffer structure with small string optimization.
+///
+/// The fields may be read directly; modify them only through the functions below.
 typedef struct StringBuffer {
 #ifndef NDEBUG
+  /// STRINGBUFFER_INIT_TAG once initialized; used to catch use of uninitialized buffers.
   unsigned _initTag_;
 #endif
   /// Current length of the string (excluding null terminator)
   size_t length;
 
-  /// Current capacity of the allocated buffer (excluding null terminator)
+  /// Current capacity of the storage (excluding null terminator). At least
+  /// STRINGBUFFER_SSO_SIZE - 1.
   size_t capacity;
 
-  /// Pointer to string data (either embedded buffer or heap-allocated)
+  /// Pointer to string data (either ssoBuffer or heap-allocated). Never NULL;
+  /// data[length] is always '\0'.
   char *data;
 
   /// Small string optimization buffer
@@ -45,16 +59,19 @@ typedef struct StringBuffer {
 
 /// Initializes an empty StringBuffer.
 ///
-/// The StringBuffer is initialized with the small string optimization buffer
-/// and zero length. Never fails - aborts on allocation failure.
+/// The StringBuffer uses the small string optimization buffer and does not
+/// allocate.
 ///
 /// \param sb StringBuffer to initialize (must not be NULL)
 void StringBuffer_init(StringBuffer *sb);
 
 #ifndef NDEBUG
 /// Used to check if a StringBuffer is initialized in debug builds.
+///
+/// \param sb StringBuffer to check (must not be NULL)
+/// \return true if \p sb was initialized by one of the init functions
 static inline bool StringBuffer_isInitialized(const StringBuffer *sb) {
-  return sb->_initTag_ == 684169333;
+  return sb->_initTag_ == STRINGBUFFER_INIT_TAG;
 }
 #endif
 
@@ -70,32 +87,48 @@ void StringBuffer_initFromCString(StringBuffer *sb, const char *str);
 /// Initializes a StringBuffer from a substring.
 ///
 /// Copies the specified portion of the source string into the StringBuffer.
-/// Uses small string optimization if the substring fits.
+/// Uses small string optimization if the substring fits. \p sb is initialized
+/// even on failure (as an empty string), so it must be finalized with
+/// StringBuffer_done either way.
 ///
 /// \param sb StringBuffer to initialize (must not be NULL)
-/// \param str Source string (must not be NULL)
+/// \param str Source C string (must not be NULL)
 /// \param start Starting index in the source string
 /// \param length Number of characters to copy
-/// \return true if successful, false if indices are invalid
+/// \return true if successful, false (leaving \p sb empty) if the range
+///   [start, start + length) does not lie within strlen(str)
 bool StringBuffer_initSubstring(StringBuffer *sb, const char *str, size_t start, size_t length);
 
 /// Initializes a StringBuffer with specified initial capacity.
 ///
 /// Pre-allocates memory for the specified capacity to avoid reallocations
-/// during subsequent operations.
+/// during subsequent operations. A capacity that fits in the small string
+/// optimization buffer does not allocate.
 ///
 /// \param sb StringBuffer to initialize (must not be NULL)
-/// \param initialCapacity Initial capacity to allocate
+/// \param initialCapacity Initial capacity (excluding null terminator); the
+///   resulting capacity is max(initialCapacity, STRINGBUFFER_SSO_SIZE - 1)
 void StringBuffer_initWithCapacity(StringBuffer *sb, size_t initialCapacity);
 
 /// Finalizes a StringBuffer and frees its associated memory.
 ///
-/// Does not free the StringBuffer struct itself (for stack allocation).
+/// Does not free the StringBuffer struct itself (for stack allocation). Leaves
+/// \p sb as an empty, initialized StringBuffer, so calling done again is
+/// harmless.
 ///
 /// \param sb StringBuffer to finalize (must not be NULL)
 void StringBuffer_done(StringBuffer *sb);
 
-/// "Steal" the data buffer from the StringBuffer, which no longer owns it.
+/// Takes ownership of the contents and leaves \p sb empty.
+///
+/// If the contents are in the small string optimization buffer they are copied
+/// to a new heap block, so the result is always heap-allocated. \p sb stays
+/// initialized and may be reused; it still needs StringBuffer_done eventually.
+///
+/// \param sb StringBuffer instance (must not be NULL)
+/// \param length If not NULL, receives the length of the contents (excluding the
+///   null terminator)
+/// \return The null-terminated contents, to be released with free()
 char *StringBuffer_steal(StringBuffer *sb, size_t *length);
 
 /// Gets the character at the specified index.
@@ -122,18 +155,22 @@ static inline void StringBuffer_setCharAt(StringBuffer *sb, size_t index, char c
 
 /// Appends a sequence of characters to the StringBuffer.
 ///
+/// The sequence may contain null bytes and may point into \p sb itself.
+///
 /// \param sb StringBuffer instance (must not be NULL)
-/// \param begin Pointer to the start of the character sequence.
-/// \param end Pointer to the end of the character sequence (exclusive).
+/// \param begin Pointer to the start of the character sequence
+/// \param end Pointer to the end of the character sequence (exclusive, >= begin)
 void StringBuffer_appendSequence(StringBuffer *sb, const char *begin, const char *end);
 
 /// Appends a C string to the StringBuffer.
 ///
 /// \param sb StringBuffer instance (must not be NULL)
-/// \param str C string to append (must not be NULL)
+/// \param str C string to append (must not be NULL, may point into \p sb)
 void StringBuffer_append(StringBuffer *sb, const char *str);
 
-/// Internal slow-path for pushBack when growth is needed
+/// Internal slow path of StringBuffer_pushBack, called when growth is needed.
+/// Appends \p ch like StringBuffer_pushBack.
+///
 /// \param sb StringBuffer instance (must not be NULL)
 /// \param ch Character to append
 void StringBuffer_pushBackSlow(StringBuffer *sb, char ch);
@@ -141,14 +178,14 @@ void StringBuffer_pushBackSlow(StringBuffer *sb, char ch);
 /// Appends a single character to the StringBuffer (fast inline path).
 ///
 /// \param sb StringBuffer instance (must not be NULL)
-/// \param ch Character to append
+/// \param ch Character to append (may be '\0')
 static inline void StringBuffer_pushBack(StringBuffer *sb, char ch) {
   assert(sb != NULL && "StringBuffer cannot be NULL");
 
   if (sb->length < sb->capacity) {
     // Fast path - we have capacity
     sb->data[sb->length] = ch;
-    sb->length++;
+    ++sb->length;
     sb->data[sb->length] = '\0';
   } else {
     // Slow path - need to grow
@@ -158,36 +195,44 @@ static inline void StringBuffer_pushBack(StringBuffer *sb, char ch) {
 
 /// Appends a substring to the StringBuffer.
 ///
+/// Appends the characters [start, start + length) of \p str, clamped to
+/// strlen(str): if \p start is past the end of \p str nothing is appended, and
+/// a \p length reaching past the end appends the rest of \p str.
+///
 /// \param sb StringBuffer instance (must not be NULL)
-/// \param str Source string (must not be NULL)
+/// \param str Source C string (must not be NULL, may point into \p sb)
 /// \param start Starting index in the source string
-/// \param length Number of characters to append
+/// \param length Maximum number of characters to append
 void StringBuffer_appendSubstring(StringBuffer *sb, const char *str, size_t start, size_t length);
 
 /// Appends another StringBuffer to this StringBuffer.
 ///
 /// \param sb StringBuffer instance (must not be NULL)
-/// \param other StringBuffer to append (must not be NULL)
+/// \param other StringBuffer to append (must not be NULL, may be \p sb); its
+///   whole contents are appended, including embedded null bytes
 void StringBuffer_appendStringBuffer(StringBuffer *sb, const StringBuffer *other);
 
 /// Prepends a C string to the StringBuffer.
 ///
 /// \param sb StringBuffer instance (must not be NULL)
-/// \param str C string to prepend (must not be NULL)
+/// \param str C string to prepend (must not be NULL, may point into \p sb)
 void StringBuffer_prepend(StringBuffer *sb, const char *str);
 
 /// Inserts a C string at the specified position.
 ///
 /// \param sb StringBuffer instance (must not be NULL)
 /// \param index Position to insert at (must be <= length)
-/// \param str C string to insert (must not be NULL)
+/// \param str C string to insert (must not be NULL, may point into \p sb)
 void StringBuffer_insert(StringBuffer *sb, size_t index, const char *str);
 
 /// Removes characters from the StringBuffer.
 ///
+/// Removes [start, start + length), clamped to the end of the string. Does not
+/// shrink the storage.
+///
 /// \param sb StringBuffer instance (must not be NULL)
-/// \param start Starting index of removal (must be < length)
-/// \param length Number of characters to remove
+/// \param start Starting index of removal (must be <= length)
+/// \param length Maximum number of characters to remove
 void StringBuffer_remove(StringBuffer *sb, size_t start, size_t length);
 
 /// Clears the StringBuffer, setting length to 0.
@@ -199,18 +244,23 @@ void StringBuffer_clear(StringBuffer *sb);
 
 /// Reserves capacity for at least the specified number of characters.
 ///
+/// Never shrinks. When it grows, the capacity may become larger than requested
+/// (the storage at least doubles).
+///
 /// \param sb StringBuffer instance (must not be NULL)
-/// \param newCapacity Minimum capacity to ensure
+/// \param newCapacity Minimum capacity to ensure (excluding null terminator)
 void StringBuffer_reserve(StringBuffer *sb, size_t newCapacity);
 
 /// Shrinks the capacity to fit the current length.
 ///
-/// May switch back to small string optimization if the string is small enough.
+/// Switches back to the small string optimization buffer if the string fits
+/// there; otherwise the heap storage is reallocated to exactly length + 1 bytes.
 ///
 /// \param sb StringBuffer instance (must not be NULL)
 void StringBuffer_shrinkToFit(StringBuffer *sb);
 
-/// Compares two StringBuffer instances for equality.
+/// Compares two StringBuffer instances for equality of length and contents
+/// (including embedded null bytes).
 ///
 /// \param sb1 First StringBuffer (must not be NULL)
 /// \param sb2 Second StringBuffer (must not be NULL)
@@ -218,6 +268,10 @@ void StringBuffer_shrinkToFit(StringBuffer *sb);
 bool StringBuffer_equals(const StringBuffer *sb1, const StringBuffer *sb2);
 
 /// Compares two StringBuffer instances lexicographically.
+///
+/// Characters are compared as unsigned char (like memcmp), over the whole
+/// length including embedded null bytes; a proper prefix is less than the
+/// longer string.
 ///
 /// \param sb1 First StringBuffer (must not be NULL)
 /// \param sb2 Second StringBuffer (must not be NULL)
@@ -227,23 +281,26 @@ int StringBuffer_compare(const StringBuffer *sb1, const StringBuffer *sb2);
 /// Finds the first occurrence of a character in the StringBuffer.
 ///
 /// \param sb StringBuffer instance (must not be NULL)
-/// \param ch Character to find
+/// \param ch Character to find (may be '\0'; the terminator is not searched)
 /// \param startIndex Index to start searching from
-/// \return Index of first occurrence, or SIZE_MAX if not found
+/// \return Index of the first occurrence at or after \p startIndex, or SIZE_MAX
+///   if not found (always if startIndex >= length)
 size_t StringBuffer_indexOf(const StringBuffer *sb, char ch, size_t startIndex);
 
 /// Finds the first occurrence of a substring in the StringBuffer.
 ///
 /// \param sb StringBuffer instance (must not be NULL)
-/// \param substr Substring to find (must not be NULL)
+/// \param substr C string to find (must not be NULL)
 /// \param startIndex Index to start searching from
-/// \return Index of first occurrence, or SIZE_MAX if not found
+/// \return Index of the first occurrence at or after \p startIndex, or SIZE_MAX
+///   if not found or startIndex > length. An empty \p substr is found at
+///   \p startIndex if startIndex <= length.
 size_t StringBuffer_indexOfString(const StringBuffer *sb, const char *substr, size_t startIndex);
 
 /// Finds the last occurrence of a character in the StringBuffer.
 ///
 /// \param sb StringBuffer instance (must not be NULL)
-/// \param ch Character to find
+/// \param ch Character to find (may be '\0'; the terminator is not searched)
 /// \return Index of last occurrence, or SIZE_MAX if not found
 size_t StringBuffer_lastIndexOf(const StringBuffer *sb, char ch);
 
@@ -252,7 +309,8 @@ size_t StringBuffer_lastIndexOf(const StringBuffer *sb, char ch);
 /// Formats a string using printf-style formatting, replacing the buffer contents.
 ///
 /// Uses vsnprintf internally with automatic buffer growth to handle any size output.
-/// The StringBuffer is cleared before formatting.
+/// The arguments may point into \p sb: they are formatted before the contents are
+/// replaced. On a formatting error (vsnprintf fails) the StringBuffer is left empty.
 ///
 /// \param sb StringBuffer instance (must not be NULL)
 /// \param format Printf-style format string (must not be NULL)
@@ -270,7 +328,8 @@ void StringBuffer_sprintf(StringBuffer *sb, const char *format, ...) COMPILER_FO
 /// Formats a string using printf-style formatting and appends to the buffer.
 ///
 /// Uses vsnprintf internally with automatic buffer growth to handle any size output.
-/// The formatted string is appended to the existing content.
+/// The formatted string is appended to the existing content. The arguments may
+/// point into \p sb. On a formatting error (vsnprintf fails) nothing is appended.
 ///
 /// \param sb StringBuffer instance (must not be NULL)
 /// \param format Printf-style format string (must not be NULL)

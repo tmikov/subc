@@ -11,10 +11,10 @@
 #include <stdlib.h>
 #include <string.h>
 
-/// Maximum capacity that can use small string optimization (excluding null terminator)
+/// Maximum length that fits in the small string buffer (excluding null terminator)
 #define SSO_MAX_LENGTH (STRINGBUFFER_SSO_SIZE - 1)
 
-/// Initial capacity for heap allocation when SSO is exceeded
+/// Minimum capacity of the first heap allocation, when the small string buffer is outgrown
 #define INITIAL_HEAP_CAPACITY 32
 
 /// Checks if the StringBuffer is using small string optimization
@@ -24,150 +24,163 @@ static inline bool isUsingSSO(const StringBuffer *sb) {
   return sb->data == sb->ssoBuffer;
 }
 
-/// Ensures the StringBuffer has capacity for at least the specified length
-/// \param sb StringBuffer to resize
-/// \param requiredCapacity Minimum required capacity (excluding null terminator)
-static void ensureCapacity(StringBuffer *sb, size_t requiredCapacity) {
-  assert(sb != NULL && "StringBuffer cannot be NULL");
-
-  if (sb->capacity >= requiredCapacity) {
-    return;
-  }
-
-  // Calculate new capacity - double current capacity or use requiredCapacity, whichever is larger
-  size_t newCapacity = sb->capacity * 2;
-  if (newCapacity < requiredCapacity) {
-    newCapacity = requiredCapacity;
-  }
-
-  // Ensure minimum heap capacity when transitioning from SSO
-  if (isUsingSSO(sb) && newCapacity < INITIAL_HEAP_CAPACITY) {
-    newCapacity = INITIAL_HEAP_CAPACITY;
-  }
-
-  // Allocate new buffer
-  char *newData = xmalloc((newCapacity + 1) * sizeof(char));
-
-  // Copy existing data
-  if (sb->length > 0) {
-    memcpy(newData, sb->data, sb->length + 1); // +1 for null terminator
-  } else {
-    newData[0] = '\0';
-  }
-
-  // Free old buffer if it was heap-allocated
-  if (!isUsingSSO(sb)) {
-    free(sb->data);
-  }
-
-  sb->data = newData;
-  sb->capacity = newCapacity;
+/// Reports a length or capacity that does not fit in size_t (with room for the null terminator)
+/// and aborts.
+static COMPILER_NORETURN void sizeOverflow(void) {
+  fprintf(stderr, "StringBuffer: size overflow\n");
+  abort();
 }
 
-void StringBuffer_init(StringBuffer *sb) {
-  assert(sb != NULL && "StringBuffer cannot be NULL");
+/// Adds two lengths, aborting if the sum leaves no room for the null terminator.
+/// \param a first length
+/// \param b second length
+/// \return a + b, which is less than SIZE_MAX
+static size_t addLength(size_t a, size_t b) {
+  if (b >= SIZE_MAX - a)
+    sizeOverflow();
+  return a + b;
+}
 
-#ifndef NDEBUG
-  sb->_initTag_ = 684169333;
-#endif
+/// Makes \p sb an empty string in the small string buffer. Does not free heap storage.
+/// \param sb StringBuffer to reset
+static void resetToEmpty(StringBuffer *sb) {
   sb->length = 0;
   sb->capacity = SSO_MAX_LENGTH;
   sb->data = sb->ssoBuffer;
   sb->ssoBuffer[0] = '\0';
 }
 
-void StringBuffer_initFromCString(StringBuffer *sb, const char *str) {
+/// Moves the contents of \p sb into a heap buffer of exactly \p newCapacity characters, or into
+/// the small string buffer if \p newCapacity fits there (the capacity then becomes
+/// SSO_MAX_LENGTH). Invalidates pointers into the old storage. Aborts if \p newCapacity is
+/// SIZE_MAX, which leaves no room for the null terminator.
+/// \param sb StringBuffer to resize
+/// \param newCapacity New capacity (excluding null terminator), must be >= sb->length
+static void setCapacity(StringBuffer *sb, size_t newCapacity) {
+  assert(newCapacity >= sb->length && "Capacity must not be less than the length");
+  if (newCapacity == SIZE_MAX)
+    sizeOverflow();
+
+  if (newCapacity <= SSO_MAX_LENGTH) {
+    if (!isUsingSSO(sb)) {
+      memcpy(sb->ssoBuffer, sb->data, sb->length + 1);
+      free(sb->data);
+      sb->data = sb->ssoBuffer;
+    }
+    sb->capacity = SSO_MAX_LENGTH;
+    return;
+  }
+
+  if (isUsingSSO(sb)) {
+    char *newData = xmalloc(newCapacity + 1);
+    memcpy(newData, sb->ssoBuffer, sb->length + 1);
+    sb->data = newData;
+  } else {
+    sb->data = xrealloc(sb->data, newCapacity + 1);
+  }
+  sb->capacity = newCapacity;
+}
+
+/// Ensures the StringBuffer has capacity for at least the specified length, growing
+/// geometrically. Invalidates pointers into the old storage if it grows.
+/// \param sb StringBuffer to resize
+/// \param requiredCapacity Minimum required capacity (excluding null terminator)
+static void ensureCapacity(StringBuffer *sb, size_t requiredCapacity) {
+  if (sb->capacity >= requiredCapacity)
+    return;
+
+  // Double the capacity, or use requiredCapacity if that is larger. Stay below SIZE_MAX, which
+  // setCapacity() rejects, unless requiredCapacity itself is SIZE_MAX.
+  size_t newCapacity = sb->capacity < (SIZE_MAX - 1) / 2 ? sb->capacity * 2 : SIZE_MAX - 1;
+  if (newCapacity < requiredCapacity)
+    newCapacity = requiredCapacity;
+  // Ensure minimum heap capacity when transitioning from SSO
+  if (isUsingSSO(sb) && newCapacity < INITIAL_HEAP_CAPACITY)
+    newCapacity = INITIAL_HEAP_CAPACITY;
+
+  setCapacity(sb, newCapacity);
+}
+
+/// Checks whether a character range overlaps the storage of \p sb (all capacity + 1 bytes).
+/// \param sb StringBuffer to check
+/// \param src Start of the range
+/// \param len Length of the range, must not be 0
+/// \return true if the range overlaps the storage of \p sb
+static bool overlapsStorage(const StringBuffer *sb, const char *src, size_t len) {
+  // Compare as integers: relational comparison of pointers into different objects is undefined.
+  uintptr_t start = (uintptr_t)sb->data;
+  uintptr_t addr = (uintptr_t)src;
+  return addr < start + sb->capacity + 1 && addr + len > start;
+}
+
+/// Inserts \p len characters at \p index, growing as needed. The characters may point into the
+/// storage of \p sb: they are then copied to a temporary first, because growing or shifting the
+/// contents would overwrite them. Aliasing is rare, so the cost of the copy does not matter.
+/// \param sb StringBuffer to insert into
+/// \param index Position to insert at, must be <= sb->length
+/// \param src Characters to insert (may contain null bytes)
+/// \param len Number of characters to insert
+static void insertChars(StringBuffer *sb, size_t index, const char *src, size_t len) {
+  assert(index <= sb->length && "Index out of bounds");
+  if (len == 0)
+    return;
+
+  char *copy = NULL;
+  if (overlapsStorage(sb, src, len)) {
+    copy = xmalloc(len);
+    memcpy(copy, src, len);
+    src = copy;
+  }
+
+  ensureCapacity(sb, addLength(sb->length, len));
+  // Move the tail, including the null terminator, out of the way.
+  memmove(sb->data + index + len, sb->data + index, sb->length - index + 1);
+  memcpy(sb->data + index, src, len);
+  sb->length += len;
+
+  free(copy);
+}
+
+void StringBuffer_init(StringBuffer *sb) {
   assert(sb != NULL && "StringBuffer cannot be NULL");
-  assert(str != NULL && "String cannot be NULL");
 
 #ifndef NDEBUG
-  sb->_initTag_ = 684169333;
+  sb->_initTag_ = STRINGBUFFER_INIT_TAG;
 #endif
-  size_t len = strlen(str);
-  sb->length = len;
+  resetToEmpty(sb);
+}
 
-  if (len <= SSO_MAX_LENGTH) {
-    // Use small string optimization
-    sb->capacity = SSO_MAX_LENGTH;
-    sb->data = sb->ssoBuffer;
-    memcpy(sb->ssoBuffer, str, len + 1);
-  } else {
-    // Use heap allocation
-    sb->capacity = len < INITIAL_HEAP_CAPACITY ? INITIAL_HEAP_CAPACITY : len;
-    sb->data = xmalloc((sb->capacity + 1) * sizeof(char));
-    memcpy(sb->data, str, len + 1);
-  }
+void StringBuffer_initFromCString(StringBuffer *sb, const char *str) {
+  assert(str != NULL && "String cannot be NULL");
+
+  StringBuffer_init(sb);
+  insertChars(sb, 0, str, strlen(str));
 }
 
 bool StringBuffer_initSubstring(StringBuffer *sb, const char *str, size_t start, size_t length) {
-  assert(sb != NULL && "StringBuffer cannot be NULL");
   assert(str != NULL && "String cannot be NULL");
 
+  StringBuffer_init(sb);
   size_t sourceLen = strlen(str);
-  if (start > sourceLen || start + length > sourceLen) {
+  if (start > sourceLen || length > sourceLen - start)
     return false;
-  }
-
-#ifndef NDEBUG
-  sb->_initTag_ = 684169333;
-#endif
-  sb->length = length;
-
-  if (length <= SSO_MAX_LENGTH) {
-    // Use small string optimization
-    sb->capacity = SSO_MAX_LENGTH;
-    sb->data = sb->ssoBuffer;
-    memcpy(sb->ssoBuffer, str + start, length);
-    sb->ssoBuffer[length] = '\0';
-  } else {
-    // Use heap allocation
-    sb->capacity = length < INITIAL_HEAP_CAPACITY ? INITIAL_HEAP_CAPACITY : length;
-    sb->data = xmalloc((sb->capacity + 1) * sizeof(char));
-    memcpy(sb->data, str + start, length);
-    sb->data[length] = '\0';
-  }
-
+  insertChars(sb, 0, str + start, length);
   return true;
 }
 
 void StringBuffer_initWithCapacity(StringBuffer *sb, size_t initialCapacity) {
-  assert(sb != NULL && "StringBuffer cannot be NULL");
-
-#ifndef NDEBUG
-  sb->_initTag_ = 684169333;
-#endif
-  sb->length = 0;
-
-  if (initialCapacity <= SSO_MAX_LENGTH) {
-    // Use small string optimization
-    sb->capacity = SSO_MAX_LENGTH;
-    sb->data = sb->ssoBuffer;
-    sb->ssoBuffer[0] = '\0';
-  } else {
-    // Use heap allocation
-    sb->capacity = initialCapacity;
-    sb->data = xmalloc((sb->capacity + 1) * sizeof(char));
-    sb->data[0] = '\0';
-  }
-}
-
-/// Resets the StringBuffer to its initial safe state.
-static void resetToSafe(StringBuffer *sb) {
-  sb->length = 0;
-  sb->capacity = STRINGBUFFER_SSO_SIZE - 1;
-  sb->data = sb->ssoBuffer;
-  sb->ssoBuffer[0] = '\0';
+  StringBuffer_init(sb);
+  if (initialCapacity > SSO_MAX_LENGTH)
+    setCapacity(sb, initialCapacity);
 }
 
 void StringBuffer_done(StringBuffer *sb) {
   assert(sb != NULL && "StringBuffer cannot be NULL");
   assert(StringBuffer_isInitialized(sb));
 
-  // Free heap-allocated buffer if used
   if (!isUsingSSO(sb))
     free(sb->data);
-
-  resetToSafe(sb);
+  resetToEmpty(sb);
 }
 
 char *StringBuffer_steal(StringBuffer *sb, size_t *length) {
@@ -185,7 +198,7 @@ char *StringBuffer_steal(StringBuffer *sb, size_t *length) {
   } else {
     result = sb->data;
   }
-  resetToSafe(sb);
+  resetToEmpty(sb);
 
   return result;
 }
@@ -193,14 +206,9 @@ char *StringBuffer_steal(StringBuffer *sb, size_t *length) {
 void StringBuffer_appendSequence(StringBuffer *sb, const char *begin, const char *end) {
   assert(sb != NULL && "StringBuffer cannot be NULL");
   assert(StringBuffer_isInitialized(sb));
+  assert(begin <= end && "Invalid sequence");
 
-  size_t strLen = end - begin;
-
-  ensureCapacity(sb, sb->length + strLen);
-
-  memcpy(sb->data + sb->length, begin, strLen); // +1 for null terminator
-  sb->data[sb->length + strLen] = '\0'; // Ensure null termination
-  sb->length += strLen;
+  insertChars(sb, sb->length, begin, (size_t)(end - begin));
 }
 
 void StringBuffer_append(StringBuffer *sb, const char *str) {
@@ -208,21 +216,17 @@ void StringBuffer_append(StringBuffer *sb, const char *str) {
   assert(str != NULL && "String cannot be NULL");
   assert(StringBuffer_isInitialized(sb));
 
-  size_t strLen = strlen(str);
-  if (strLen == 0)
-    return;
-
-  return StringBuffer_appendSequence(sb, str, str + strLen);
+  insertChars(sb, sb->length, str, strlen(str));
 }
 
 void StringBuffer_pushBackSlow(StringBuffer *sb, char ch) {
   assert(sb != NULL && "StringBuffer cannot be NULL");
   assert(StringBuffer_isInitialized(sb));
 
-  ensureCapacity(sb, sb->length + 1);
+  ensureCapacity(sb, addLength(sb->length, 1));
 
   sb->data[sb->length] = ch;
-  sb->length++;
+  ++sb->length;
   sb->data[sb->length] = '\0';
 }
 
@@ -232,35 +236,21 @@ void StringBuffer_appendSubstring(StringBuffer *sb, const char *str, size_t star
   assert(StringBuffer_isInitialized(sb));
 
   size_t sourceLen = strlen(str);
-  if (start > sourceLen || length == 0) {
+  if (start > sourceLen)
     return;
-  }
-
-  // Adjust length if it would exceed source string
-  if (start + length > sourceLen) {
+  if (length > sourceLen - start)
     length = sourceLen - start;
-  }
 
-  ensureCapacity(sb, sb->length + length);
-
-  memcpy(sb->data + sb->length, str + start, length);
-  sb->length += length;
-  sb->data[sb->length] = '\0';
+  insertChars(sb, sb->length, str + start, length);
 }
 
 void StringBuffer_appendStringBuffer(StringBuffer *sb, const StringBuffer *other) {
   assert(sb != NULL && "StringBuffer cannot be NULL");
   assert(other != NULL && "Other StringBuffer cannot be NULL");
   assert(StringBuffer_isInitialized(sb));
+  assert(StringBuffer_isInitialized(other));
 
-  if (other->length == 0) {
-    return;
-  }
-
-  ensureCapacity(sb, sb->length + other->length);
-
-  memcpy(sb->data + sb->length, other->data, other->length + 1); // +1 for null terminator
-  sb->length += other->length;
+  insertChars(sb, sb->length, other->data, other->length);
 }
 
 void StringBuffer_prepend(StringBuffer *sb, const char *str) {
@@ -268,58 +258,27 @@ void StringBuffer_prepend(StringBuffer *sb, const char *str) {
   assert(str != NULL && "String cannot be NULL");
   assert(StringBuffer_isInitialized(sb));
 
-  size_t strLen = strlen(str);
-  if (strLen == 0) {
-    return;
-  }
-
-  ensureCapacity(sb, sb->length + strLen);
-
-  // Move existing content to make room
-  memmove(sb->data + strLen, sb->data, sb->length + 1); // +1 for null terminator
-
-  // Copy new content to the beginning
-  memcpy(sb->data, str, strLen);
-  sb->length += strLen;
+  insertChars(sb, 0, str, strlen(str));
 }
 
 void StringBuffer_insert(StringBuffer *sb, size_t index, const char *str) {
   assert(sb != NULL && "StringBuffer cannot be NULL");
   assert(str != NULL && "String cannot be NULL");
-  assert(index <= sb->length && "Index out of bounds");
   assert(StringBuffer_isInitialized(sb));
 
-  size_t strLen = strlen(str);
-  if (strLen == 0) {
-    return;
-  }
-
-  ensureCapacity(sb, sb->length + strLen);
-
-  // Move existing content after insertion point
-  memmove(
-      sb->data + index + strLen,
-      sb->data + index,
-      sb->length - index + 1); // +1 for null terminator
-
-  // Copy new content
-  memcpy(sb->data + index, str, strLen);
-  sb->length += strLen;
+  insertChars(sb, index, str, strlen(str));
 }
 
 void StringBuffer_remove(StringBuffer *sb, size_t start, size_t length) {
   assert(sb != NULL && "StringBuffer cannot be NULL");
-  assert(start <= sb->length && "Start index out of bounds");
   assert(StringBuffer_isInitialized(sb));
+  assert(start <= sb->length && "Start index out of bounds");
 
-  if (length == 0 || start >= sb->length) {
-    return;
-  }
-
-  // Adjust length if it would exceed string bounds
-  if (start + length > sb->length) {
+  // Clamp to the end of the string.
+  if (length > sb->length - start)
     length = sb->length - start;
-  }
+  if (length == 0)
+    return;
 
   // Move content after removed section
   memmove(
@@ -348,23 +307,8 @@ void StringBuffer_shrinkToFit(StringBuffer *sb) {
   assert(sb != NULL && "StringBuffer cannot be NULL");
   assert(StringBuffer_isInitialized(sb));
 
-  // If already using SSO or heap capacity is already minimal, nothing to do
-  if (isUsingSSO(sb) || sb->capacity == sb->length) {
-    return;
-  }
-
-  // Check if we can switch back to SSO
-  if (sb->length <= SSO_MAX_LENGTH) {
-    // Copy to SSO buffer and free heap memory
-    memcpy(sb->ssoBuffer, sb->data, sb->length + 1);
-    free(sb->data);
-    sb->data = sb->ssoBuffer;
-    sb->capacity = SSO_MAX_LENGTH;
-  } else {
-    // Shrink heap allocation to fit current length
-    sb->data = xrealloc(sb->data, sb->length + 1);
-    sb->capacity = sb->length;
-  }
+  if (!isUsingSSO(sb) && sb->capacity != sb->length)
+    setCapacity(sb, sb->length);
 }
 
 bool StringBuffer_equals(const StringBuffer *sb1, const StringBuffer *sb2) {
@@ -373,11 +317,7 @@ bool StringBuffer_equals(const StringBuffer *sb1, const StringBuffer *sb2) {
   assert(StringBuffer_isInitialized(sb1));
   assert(StringBuffer_isInitialized(sb2));
 
-  if (sb1->length != sb2->length) {
-    return false;
-  }
-
-  return memcmp(sb1->data, sb2->data, sb1->length) == 0;
+  return sb1->length == sb2->length && memcmp(sb1->data, sb2->data, sb1->length) == 0;
 }
 
 int StringBuffer_compare(const StringBuffer *sb1, const StringBuffer *sb2) {
@@ -386,23 +326,22 @@ int StringBuffer_compare(const StringBuffer *sb1, const StringBuffer *sb2) {
   assert(StringBuffer_isInitialized(sb1));
   assert(StringBuffer_isInitialized(sb2));
 
-  return strcmp(sb1->data, sb2->data);
+  size_t minLength = sb1->length < sb2->length ? sb1->length : sb2->length;
+  int result = memcmp(sb1->data, sb2->data, minLength);
+  if (result != 0)
+    return result;
+  return (sb1->length > sb2->length) - (sb1->length < sb2->length);
 }
 
 size_t StringBuffer_indexOf(const StringBuffer *sb, char ch, size_t startIndex) {
   assert(sb != NULL && "StringBuffer cannot be NULL");
   assert(StringBuffer_isInitialized(sb));
 
-  if (startIndex >= sb->length) {
+  if (startIndex >= sb->length)
     return SIZE_MAX;
-  }
 
-  const char *found = strchr(sb->data + startIndex, ch);
-  if (found == NULL) {
-    return SIZE_MAX;
-  }
-
-  return found - sb->data;
+  const char *found = memchr(sb->data + startIndex, ch, sb->length - startIndex);
+  return found ? (size_t)(found - sb->data) : SIZE_MAX;
 }
 
 size_t StringBuffer_indexOfString(const StringBuffer *sb, const char *substr, size_t startIndex) {
@@ -410,42 +349,87 @@ size_t StringBuffer_indexOfString(const StringBuffer *sb, const char *substr, si
   assert(substr != NULL && "Substring cannot be NULL");
   assert(StringBuffer_isInitialized(sb));
 
-  if (startIndex >= sb->length) {
+  size_t subLen = strlen(substr);
+  if (startIndex > sb->length || subLen > sb->length - startIndex)
     return SIZE_MAX;
-  }
+  if (subLen == 0)
+    return startIndex;
 
-  const char *found = strstr(sb->data + startIndex, substr);
-  if (found == NULL) {
-    return SIZE_MAX;
+  // Candidate positions are [startIndex, last]. Jump between occurrences of the first character.
+  size_t last = sb->length - subLen;
+  for (size_t i = startIndex; i <= last; ++i) {
+    const char *candidate = memchr(sb->data + i, substr[0], last - i + 1);
+    if (!candidate)
+      break;
+    i = (size_t)(candidate - sb->data);
+    if (memcmp(candidate, substr, subLen) == 0)
+      return i;
   }
-
-  return found - sb->data;
+  return SIZE_MAX;
 }
 
 size_t StringBuffer_lastIndexOf(const StringBuffer *sb, char ch) {
   assert(sb != NULL && "StringBuffer cannot be NULL");
   assert(StringBuffer_isInitialized(sb));
 
-  const char *found = strrchr(sb->data, ch);
-  if (found == NULL) {
-    return SIZE_MAX;
+  for (size_t i = sb->length; i-- > 0;) {
+    if (sb->data[i] == ch)
+      return i;
   }
-
-  return found - sb->data;
+  return SIZE_MAX;
 }
 
 // Printf-style formatting functions
+
+/// Formats into \p stackBuffer if the result fits, otherwise into a new heap block. Formatting
+/// into a separate buffer, rather than into the StringBuffer itself, keeps arguments that point
+/// into the StringBuffer valid.
+/// \param stackBuffer Buffer to try first
+/// \param stackSize Size of \p stackBuffer in bytes
+/// \param resultLength Receives the length of the result (excluding null terminator)
+/// \param format Printf-style format string
+/// \param args Variable argument list (only copied with va_copy)
+/// \return the formatted text: \p stackBuffer, a heap block the caller must free, or NULL on a
+///   formatting error
+static char *formatText(
+    char *stackBuffer,
+    size_t stackSize,
+    size_t *resultLength,
+    const char *format,
+    va_list args) {
+  va_list argsCopy;
+  va_copy(argsCopy, args);
+  int result = vsnprintf(stackBuffer, stackSize, format, argsCopy);
+  va_end(argsCopy);
+  if (result < 0)
+    return NULL;
+
+  *resultLength = (size_t)result;
+  if (*resultLength < stackSize)
+    return stackBuffer;
+
+  char *heapBuffer = xmalloc(*resultLength + 1);
+  va_copy(argsCopy, args);
+  vsnprintf(heapBuffer, *resultLength + 1, format, argsCopy);
+  va_end(argsCopy);
+  return heapBuffer;
+}
 
 void StringBuffer_vsprintf(StringBuffer *sb, const char *format, va_list args) {
   assert(sb != NULL && "StringBuffer cannot be NULL");
   assert(format != NULL && "Format string cannot be NULL");
   assert(StringBuffer_isInitialized(sb));
 
-  // Clear the buffer first
-  StringBuffer_clear(sb);
+  char stackBuffer[256];
+  size_t length;
+  char *text = formatText(stackBuffer, sizeof(stackBuffer), &length, format, args);
 
-  // Call the append version
-  StringBuffer_appendVsprintf(sb, format, args);
+  StringBuffer_clear(sb);
+  if (!text)
+    return;
+  insertChars(sb, 0, text, length);
+  if (text != stackBuffer)
+    free(text);
 }
 
 void StringBuffer_appendVsprintf(StringBuffer *sb, const char *format, va_list args) {
@@ -453,49 +437,18 @@ void StringBuffer_appendVsprintf(StringBuffer *sb, const char *format, va_list a
   assert(format != NULL && "Format string cannot be NULL");
   assert(StringBuffer_isInitialized(sb));
 
-  // First attempt with a reasonable size buffer on the stack
   char stackBuffer[256];
-  va_list argsCopy;
+  size_t length;
+  char *text = formatText(stackBuffer, sizeof(stackBuffer), &length, format, args);
 
-  // We need to copy args because vsnprintf may modify it
-  va_copy(argsCopy, args);
-
-  // Try formatting into stack buffer first
-  int result = vsnprintf(stackBuffer, sizeof(stackBuffer), format, argsCopy);
-  va_end(argsCopy);
-
-  if (result < 0) {
-    // Formatting error - do nothing
+  if (!text)
     return;
-  }
-
-  size_t requiredSize = (size_t)result;
-
-  if (requiredSize < sizeof(stackBuffer)) {
-    // It fits in the stack buffer, just append it
-    ensureCapacity(sb, sb->length + requiredSize);
-    memcpy(sb->data + sb->length, stackBuffer, requiredSize);
-    sb->length += requiredSize;
-    sb->data[sb->length] = '\0';
-  } else {
-    // Need more space - ensure StringBuffer has capacity and format directly into it
-    ensureCapacity(sb, sb->length + requiredSize);
-
-    // Format directly into the StringBuffer at the append position
-    va_copy(argsCopy, args);
-    vsnprintf(sb->data + sb->length, requiredSize + 1, format, argsCopy);
-    va_end(argsCopy);
-
-    sb->length += requiredSize;
-    sb->data[sb->length] = '\0';
-  }
+  insertChars(sb, sb->length, text, length);
+  if (text != stackBuffer)
+    free(text);
 }
 
 void StringBuffer_sprintf(StringBuffer *sb, const char *format, ...) {
-  assert(sb != NULL && "StringBuffer cannot be NULL");
-  assert(format != NULL && "Format string cannot be NULL");
-  assert(StringBuffer_isInitialized(sb));
-
   va_list args;
   va_start(args, format);
   StringBuffer_vsprintf(sb, format, args);
@@ -503,10 +456,6 @@ void StringBuffer_sprintf(StringBuffer *sb, const char *format, ...) {
 }
 
 void StringBuffer_appendSprintf(StringBuffer *sb, const char *format, ...) {
-  assert(sb != NULL && "StringBuffer cannot be NULL");
-  assert(format != NULL && "Format string cannot be NULL");
-  assert(StringBuffer_isInitialized(sb));
-
   va_list args;
   va_start(args, format);
   StringBuffer_appendVsprintf(sb, format, args);

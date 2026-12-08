@@ -6,6 +6,7 @@
 #include "StringBuffer.h"
 
 #include <stdint.h>
+#include <stdlib.h>
 #include <string.h>
 
 /// Test StringBuffer creation and basic properties
@@ -74,12 +75,217 @@ static void testSubstringCreation(void) {
   StringBuffer sb4;
   bool result4 = StringBuffer_initSubstring(&sb4, source, 20, 5);
   TEST_ASSERT(!result4, "Invalid start index should return false");
-  // Don't call StringBuffer_done on sb4 since initialization failed
+  TEST_ASSERT(sb4.length == 0 && sb4.data[0] == '\0', "Failed init should leave sb empty");
+  StringBuffer_done(&sb4);
 
   StringBuffer sb5;
   bool result5 = StringBuffer_initSubstring(&sb5, source, 5, 20);
   TEST_ASSERT(!result5, "Invalid length should return false");
-  // Don't call StringBuffer_done on sb5 since initialization failed
+  StringBuffer_done(&sb5);
+}
+
+/// initSubstring must reject a range whose end overflows size_t instead of wrapping around.
+static void testSubstringOverflow(void) {
+  StringBuffer sb;
+  TEST_ASSERT(
+      !StringBuffer_initSubstring(&sb, "Hello", 2, SIZE_MAX),
+      "start + length overflowing should return false");
+  TEST_ASSERT(sb.length == 0, "Failed init should leave sb empty");
+  StringBuffer_done(&sb);
+
+  TEST_ASSERT(
+      !StringBuffer_initSubstring(&sb, "Hello", SIZE_MAX, 2), "Huge start should return false");
+  StringBuffer_done(&sb);
+
+  TEST_ASSERT(StringBuffer_initSubstring(&sb, "Hello", 5, 0), "Empty range at end is valid");
+  TEST_ASSERT(sb.length == 0, "Empty range at end gives empty string");
+  StringBuffer_done(&sb);
+}
+
+/// appendSubstring and remove clamp their length without overflowing start + length.
+static void testClampOverflow(void) {
+  StringBuffer sb;
+  StringBuffer_initFromCString(&sb, "ab");
+  StringBuffer_appendSubstring(&sb, "Hello", 2, SIZE_MAX);
+  TEST_ASSERT(strcmp(sb.data, "abllo") == 0, "appendSubstring should clamp a huge length");
+  TEST_ASSERT(sb.length == 5, "appendSubstring length");
+
+  StringBuffer_appendSubstring(&sb, "Hello", 6, 1);
+  TEST_ASSERT(sb.length == 5, "appendSubstring past the end should append nothing");
+  StringBuffer_appendSubstring(&sb, "Hello", 5, 1);
+  TEST_ASSERT(sb.length == 5, "appendSubstring at the end should append nothing");
+
+  StringBuffer_remove(&sb, 2, SIZE_MAX);
+  TEST_ASSERT(strcmp(sb.data, "ab") == 0, "remove should clamp a huge length");
+  TEST_ASSERT(sb.length == 2, "remove length");
+
+  StringBuffer_remove(&sb, 2, 5);
+  TEST_ASSERT(sb.length == 2, "remove at the end should remove nothing");
+  StringBuffer_done(&sb);
+}
+
+/// Appending, inserting or formatting the buffer's own contents must not read freed or shifted
+/// memory (run under ASan to see the use-after-free variants).
+static void testSelfAliasing(void) {
+  // Heap buffer that has to grow: the old storage is freed before the copy.
+  StringBuffer sb;
+  StringBuffer_initFromCString(&sb, "0123456789abcdefghij"); // 20 chars, capacity 32
+  StringBuffer_append(&sb, sb.data);
+  TEST_ASSERT(sb.length == 40, "self append length");
+  TEST_ASSERT(
+      strcmp(sb.data, "0123456789abcdefghij0123456789abcdefghij") == 0, "self append contents");
+
+  StringBuffer_appendStringBuffer(&sb, &sb);
+  TEST_ASSERT(sb.length == 80, "appendStringBuffer(sb, sb) length");
+  TEST_ASSERT(
+      memcmp(sb.data, sb.data + 40, 40) == 0 && sb.data[80] == '\0',
+      "appendStringBuffer(sb, sb) contents");
+
+  StringBuffer_clear(&sb);
+  StringBuffer_append(&sb, "xyz");
+  StringBuffer_appendSequence(&sb, sb.data, sb.data + sb.length);
+  TEST_ASSERT(strcmp(sb.data, "xyzxyz") == 0, "self appendSequence");
+  StringBuffer_appendSubstring(&sb, sb.data, 1, 2);
+  TEST_ASSERT(strcmp(sb.data, "xyzxyzyz") == 0, "self appendSubstring");
+  StringBuffer_done(&sb);
+
+  // No growth needed, but shifting the tail overwrites the source.
+  StringBuffer_initFromCString(&sb, "abcdef");
+  StringBuffer_insert(&sb, 0, sb.data + 2);
+  TEST_ASSERT(strcmp(sb.data, "cdefabcdef") == 0, "self insert at 0");
+  StringBuffer_insert(&sb, 4, sb.data + 8);
+  TEST_ASSERT(strcmp(sb.data, "cdefefabcdef") == 0, "self insert in the middle");
+  StringBuffer_done(&sb);
+
+  StringBuffer_initFromCString(&sb, "abc");
+  StringBuffer_prepend(&sb, sb.data + 1);
+  TEST_ASSERT(strcmp(sb.data, "bcabc") == 0, "self prepend");
+  StringBuffer_done(&sb);
+
+  // Formatted output larger than the internal stack buffer, with an argument in the buffer.
+  char longStr[301];
+  memset(longStr, 'A', 300);
+  longStr[300] = '\0';
+  StringBuffer_initFromCString(&sb, longStr);
+  StringBuffer_appendSprintf(&sb, "-%s", sb.data);
+  TEST_ASSERT(sb.length == 601, "self appendSprintf length");
+  TEST_ASSERT(
+      sb.data[300] == '-' && memcmp(sb.data + 301, longStr, 300) == 0 && sb.data[601] == '\0',
+      "self appendSprintf contents");
+  StringBuffer_sprintf(&sb, "<%s>", sb.data + 301);
+  TEST_ASSERT(sb.length == 302, "self sprintf length");
+  TEST_ASSERT(
+      sb.data[0] == '<' && memcmp(sb.data + 1, longStr, 300) == 0 && sb.data[301] == '>',
+      "self sprintf contents");
+
+  // sprintf of the whole buffer into itself: the old contents must not be cleared first.
+  StringBuffer_sprintf(&sb, "[%s]", sb.data);
+  TEST_ASSERT(sb.length == 304, "self sprintf of whole buffer length");
+  TEST_ASSERT(
+      sb.data[0] == '[' && sb.data[1] == '<' && memcmp(sb.data + 2, longStr, 300) == 0 &&
+          sb.data[302] == '>' && sb.data[303] == ']',
+      "self sprintf of whole buffer contents");
+  StringBuffer_done(&sb);
+}
+
+/// Builds a StringBuffer from \p len bytes that may include null bytes.
+/// \param sb StringBuffer to initialize
+/// \param bytes the bytes
+/// \param len number of bytes
+static void initBytes(StringBuffer *sb, const char *bytes, size_t len) {
+  StringBuffer_init(sb);
+  StringBuffer_appendSequence(sb, bytes, bytes + len);
+}
+
+/// compare and the search functions must use the explicit length, not stop at a null byte.
+static void testEmbeddedNul(void) {
+  StringBuffer a, b;
+  initBytes(&a, "ab\0cd", 5);
+  initBytes(&b, "ab\0ce", 5);
+  TEST_ASSERT(!StringBuffer_equals(&a, &b), "equals should see past the null byte");
+  TEST_ASSERT(StringBuffer_compare(&a, &b) < 0, "compare should see past the null byte");
+  TEST_ASSERT(StringBuffer_compare(&b, &a) > 0, "compare should see past the null byte (rev)");
+  StringBuffer_done(&b);
+
+  initBytes(&b, "ab", 2);
+  TEST_ASSERT(StringBuffer_compare(&b, &a) < 0, "a proper prefix compares less");
+  TEST_ASSERT(StringBuffer_compare(&a, &b) > 0, "a longer string compares greater");
+  StringBuffer_done(&b);
+
+  initBytes(&b, "ab\0cd", 5);
+  TEST_ASSERT(StringBuffer_compare(&a, &b) == 0, "identical contents compare equal");
+  StringBuffer_done(&b);
+
+  TEST_ASSERT(StringBuffer_indexOf(&a, 'c', 0) == 3, "indexOf past a null byte");
+  TEST_ASSERT(StringBuffer_indexOf(&a, '\0', 0) == 2, "indexOf of an embedded null byte");
+  TEST_ASSERT(StringBuffer_indexOf(&a, '\0', 3) == SIZE_MAX, "indexOf must not find terminator");
+  TEST_ASSERT(StringBuffer_indexOfString(&a, "cd", 0) == 3, "indexOfString past a null byte");
+  TEST_ASSERT(StringBuffer_indexOfString(&a, "d", 4) == 4, "indexOfString at the last char");
+  TEST_ASSERT(StringBuffer_indexOfString(&a, "cde", 0) == SIZE_MAX, "match must fit in length");
+  TEST_ASSERT(StringBuffer_lastIndexOf(&a, '\0') == 2, "lastIndexOf of an embedded null byte");
+  StringBuffer_done(&a);
+
+  initBytes(&a, "a\0a", 3);
+  TEST_ASSERT(StringBuffer_lastIndexOf(&a, 'a') == 2, "lastIndexOf past a null byte");
+  StringBuffer_done(&a);
+
+  StringBuffer_initFromCString(&a, "abc");
+  TEST_ASSERT(StringBuffer_lastIndexOf(&a, '\0') == SIZE_MAX, "lastIndexOf must skip terminator");
+  TEST_ASSERT(StringBuffer_indexOf(&a, '\0', 0) == SIZE_MAX, "indexOf must skip terminator");
+  TEST_ASSERT(StringBuffer_indexOfString(&a, "", 1) == 1, "empty substring found at start");
+  TEST_ASSERT(StringBuffer_indexOfString(&a, "", 3) == 3, "empty substring found at length");
+  TEST_ASSERT(StringBuffer_indexOfString(&a, "", 4) == SIZE_MAX, "start past length");
+  TEST_ASSERT(StringBuffer_indexOfString(&a, "bcd", 0) == SIZE_MAX, "longer than the rest");
+  StringBuffer_done(&a);
+}
+
+/// steal hands over a heap block and leaves the buffer empty but usable.
+static void testSteal(void) {
+  StringBuffer sb;
+  StringBuffer_initFromCString(&sb, "short");
+  size_t length = 0;
+  char *s = StringBuffer_steal(&sb, &length);
+  TEST_ASSERT(length == 5 && strcmp(s, "short") == 0, "steal from SSO");
+  TEST_ASSERT(s != sb.ssoBuffer, "stolen SSO data must be a heap copy");
+  TEST_ASSERT(sb.length == 0 && sb.data[0] == '\0', "steal leaves sb empty");
+  free(s);
+
+  StringBuffer_append(&sb, "this string is long enough for the heap");
+  char *heapData = sb.data;
+  s = StringBuffer_steal(&sb, NULL);
+  TEST_ASSERT(s == heapData, "steal from heap hands over the buffer");
+  TEST_ASSERT(strcmp(s, "this string is long enough for the heap") == 0, "stolen contents");
+  TEST_ASSERT(sb.length == 0 && sb.data == sb.ssoBuffer, "steal leaves sb empty in SSO");
+  free(s);
+
+  StringBuffer_append(&sb, "reuse");
+  TEST_ASSERT(strcmp(sb.data, "reuse") == 0, "sb is usable after steal");
+  StringBuffer_done(&sb);
+  StringBuffer_done(&sb); // A second done is harmless.
+  TEST_ASSERT(sb.length == 0 && sb.data == sb.ssoBuffer, "done leaves sb empty");
+}
+
+/// Capacity management: exact initial capacity, shrinking back to SSO, and size overflow.
+static void testCapacity(void) {
+  StringBuffer sb;
+  StringBuffer_initWithCapacity(&sb, 20);
+  TEST_ASSERT(sb.capacity == 20, "initWithCapacity allocates exactly the requested capacity");
+  StringBuffer_append(&sb, "0123456789");
+  StringBuffer_shrinkToFit(&sb);
+  TEST_ASSERT(sb.data == sb.ssoBuffer, "shrinkToFit moves a short string back to SSO");
+  TEST_ASSERT(strcmp(sb.data, "0123456789") == 0, "shrinkToFit preserves contents");
+  StringBuffer_append(&sb, "0123456789abcdefghij");
+  StringBuffer_shrinkToFit(&sb);
+  TEST_ASSERT(sb.capacity == 30 && sb.data != sb.ssoBuffer, "shrinkToFit on the heap");
+  TEST_ASSERT(strcmp(sb.data, "01234567890123456789abcdefghij") == 0, "shrink keeps contents");
+  StringBuffer_reserve(&sb, 10);
+  TEST_ASSERT(sb.capacity == 30, "reserve never shrinks");
+  StringBuffer_done(&sb);
+
+  StringBuffer_initWithCapacity(&sb, 3);
+  TEST_ASSERT(sb.data == sb.ssoBuffer && sb.capacity == 15, "small capacity uses SSO");
+  TEST_ASSERT_ABORTS(StringBuffer_reserve(&sb, SIZE_MAX), "reserve(SIZE_MAX) should abort");
+  StringBuffer_done(&sb);
 }
 
 /// Test character access and modification
@@ -361,6 +567,12 @@ static void testPrintfFormatting(void) {
 int test_stringbuffer_main(void) {
   testStringBufferCreation();
   testSubstringCreation();
+  testSubstringOverflow();
+  testClampOverflow();
+  testSelfAliasing();
+  testEmbeddedNul();
+  testSteal();
+  testCapacity();
   testCharacterAccess();
   testAppendOperations();
   testSSOToHeapTransition();
