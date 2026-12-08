@@ -1,11 +1,8 @@
 /// \file ParseHostFloat.c
 /// Implementation of C99 floating-point literal parsing.
 ///
-/// This file implements the parsing logic for floating-point literals
-/// according to C99 specifications. The implementation handles:
-/// - Suffix parsing and validation (f/F, l/L)
-/// - Decimal floating-point format validation
-/// - Error reporting with precise source locations
+/// The syntax of the literal is validated here according to C99 6.4.4.2; the value is then
+/// computed by the C library (strtof_l/strtod_l/strtold_l in the "C" locale).
 
 // glibc only declares the *_l parsing functions with _GNU_SOURCE. It must be defined before the
 // first system header is included, so it goes ahead of everything.
@@ -17,7 +14,10 @@
 
 #include "xmalloc.h"
 
+#include <assert.h>
+#include <errno.h>
 #include <locale.h>
+#include <math.h>
 #include <stdlib.h>
 #include <string.h>
 #ifdef __APPLE__
@@ -36,20 +36,124 @@ static locale_t cLocale(void) {
 #endif
 }
 
-bool parseHostFloat(SourceMgr *sm, SMRange range, ParsedFloat *pf) {
-  // Initialize to zero with default double type.
-  memset(pf, 0, sizeof(ParsedFloat));
-  pf->kind = PARSED_DOUBLE;
+/// \return true if \p ch is a decimal digit.
+static bool isDecDigit(char ch) {
+  return ch >= '0' && ch <= '9';
+}
 
-  size_t len = SMRange_size(range);
-  if (len == 0) {
-    SourceMgr_reportError(sm, range.start, "invalid floating-point constant");
-    return false;
+/// \return true if \p ch is a hexadecimal digit.
+static bool isHexDigit(char ch) {
+  char lower = (char)(ch | 0x20);
+  return isDecDigit(ch) || (lower >= 'a' && lower <= 'f');
+}
+
+/// Report an "invalid floating-point constant" error for the literal \p r, with the range ending
+/// just after \p bad, the first invalid character (or at the end of the literal if \p bad is its
+/// end).
+///
+/// \param sm the source manager
+/// \param r the literal
+/// \param bad the first invalid character, within [r.start, r.end]
+static void reportInvalid(SourceMgr *sm, SMRange r, const char *bad) {
+  SourceMgr_reportErrorWithRange(
+      sm, (SMRange){r.start, bad < r.end ? bad + 1 : r.end}, "invalid floating-point constant");
+}
+
+/// Validate the syntax of a C99 floating constant (6.4.4.2) and report an error if it is invalid.
+///
+/// \param sm the source manager for error reporting
+/// \param r the literal
+/// \param suffix receives the lowercased suffix character ('f' or 'l'), or 0 if there is none
+/// \return true if the literal is valid
+static bool validateFloat(SourceMgr *sm, SMRange r, char *suffix) {
+  const char *p = r.start;
+  const char *end = r.end;
+  unsigned digits = 0;
+  // The exponent letter: 'p' for hex, 'e' for decimal.
+  char expChar;
+
+  *suffix = 0;
+  if (end - p >= 2 && p[0] == '0' && (p[1] | 0x20) == 'x') {
+    // Hexadecimal: the binary exponent is mandatory.
+    expChar = 'p';
+    p += 2;
+    for (; p != end && isHexDigit(*p); ++p)
+      ++digits;
+    if (p != end && *p == '.') {
+      for (++p; p != end && isHexDigit(*p); ++p)
+        ++digits;
+    }
+    if (!digits) {
+      reportInvalid(sm, r, p);
+      return false;
+    }
+    if (p == end || (*p | 0x20) != expChar) {
+      if (p == end || (*p | 0x20) == 'f' || (*p | 0x20) == 'l') {
+        SourceMgr_reportErrorWithRange(sm, r, "hexadecimal floating constant requires an exponent");
+      } else {
+        reportInvalid(sm, r, p);
+      }
+      return false;
+    }
+  } else {
+    // Decimal: a decimal point or an exponent is mandatory.
+    expChar = 'e';
+    for (; p != end && isDecDigit(*p); ++p)
+      ++digits;
+    bool hasDot = false;
+    if (p != end && *p == '.') {
+      hasDot = true;
+      for (++p; p != end && isDecDigit(*p); ++p)
+        ++digits;
+    }
+    if (!digits || (!hasDot && (p == end || (*p | 0x20) != expChar))) {
+      reportInvalid(sm, r, p);
+      return false;
+    }
   }
 
-  // Create a null-terminated string for the standard library parsing functions.
+  // Optional for decimal, mandatory for hex: the exponent.
+  if (p != end && (*p | 0x20) == expChar) {
+    ++p;
+    if (p != end && (*p == '+' || *p == '-'))
+      ++p;
+    if (p == end || !isDecDigit(*p)) {
+      reportInvalid(sm, r, p);
+      return false;
+    }
+    while (p != end && isDecDigit(*p))
+      ++p;
+  }
+
+  if (p != end && ((*p | 0x20) == 'f' || (*p | 0x20) == 'l')) {
+    *suffix = (char)(*p | 0x20);
+    ++p;
+  }
+
+  if (p != end) {
+    reportInvalid(sm, r, p);
+    return false;
+  }
+  return true;
+}
+
+bool parseHostFloat(SourceMgr *sm, SMRange range, ParsedFloat *pf) {
+  assert(sm != NULL && "sm must not be NULL");
+  assert(pf != NULL && "pf must not be NULL");
+
+  // The result on error.
+  memset(pf, 0, sizeof(ParsedFloat));
+  pf->kind = PARSED_DOUBLE;
+  pf->u.doubleValue = host_double_from_double(0.0);
+
+  char suffix;
+  if (!validateFloat(sm, range, &suffix))
+    return false;
+
+  // Create a null-terminated copy without the suffix for the standard library parsing functions.
   // Use a small stack buffer for typical literals to avoid heap allocation.
   // TODO: Replace with custom floating-point parsing for better portability.
+  size_t len = SMRange_size(range) - (suffix != 0);
   char storage[32];
   char *buf = storage;
   if (len > sizeof(storage) - 1)
@@ -58,36 +162,43 @@ bool parseHostFloat(SourceMgr *sm, SMRange range, ParsedFloat *pf) {
   buf[len] = 0;
 
   char *endPtr;
+  bool overflow;
+  const char *typeName;
+  ParsedFloat res;
+  memset(&res, 0, sizeof(res));
 
-  // Check for type suffixes and parse accordingly.
-  // The | 0x20 trick converts uppercase to lowercase.
-  char lower = *(range.end - 1) | 0x20;
-  if (lower == 'f') {
-    // Float suffix - parse as float.
-    pf->kind = PARSED_FLOAT;
-    buf[--len] = 0; // Remove suffix from string
-    pf->floatValue = host_float_from_float(strtof_l(buf, &endPtr, cLocale()));
-  } else if (lower == 'l') {
-    // Long double suffix - parse as long double.
-    pf->kind = PARSED_LDOUBLE;
-    buf[--len] = 0; // Remove suffix from string
-    pf->ldoubleValue = host_ldouble_from_ldouble(strtold_l(buf, &endPtr, cLocale()));
+  // A valid literal has no sign, so overflow always produces +HUGE_VAL*.
+  errno = 0;
+  if (suffix == 'f') {
+    res.kind = PARSED_FLOAT;
+    typeName = "float";
+    float v = strtof_l(buf, &endPtr, cLocale());
+    overflow = errno == ERANGE && v == HUGE_VALF;
+    res.u.floatValue = host_float_from_float(v);
+  } else if (suffix == 'l') {
+    res.kind = PARSED_LDOUBLE;
+    typeName = "long double";
+    long double v = strtold_l(buf, &endPtr, cLocale());
+    overflow = errno == ERANGE && v == HUGE_VALL;
+    res.u.ldoubleValue = host_ldouble_from_ldouble(v);
   } else {
-    // No suffix or unrecognized suffix - parse as double.
-    // kind is already PARSED_DOUBLE.
-    pf->doubleValue = host_double_from_double(strtod_l(buf, &endPtr, cLocale()));
+    res.kind = PARSED_DOUBLE;
+    typeName = "double";
+    double v = strtod_l(buf, &endPtr, cLocale());
+    overflow = errno == ERANGE && v == HUGE_VAL;
+    res.u.doubleValue = host_double_from_double(v);
   }
-
-  // Validate that the entire string was consumed by the parsing function.
-  bool res = true;
-  if (endPtr != buf + len) {
-    // Parsing stopped before the end - invalid format.
-    res = false;
-    SourceMgr_reportErrorWithRange(
-        sm, (SMRange){range.start, endPtr + 1}, "invalid floating-point constant");
-  }
+  assert(endPtr == buf + len && "a validated literal must be consumed entirely");
 
   if (buf != storage)
     free(buf);
-  return res;
+
+  if (overflow) {
+    SourceMgr_reportErrorWithRange(
+        sm, range, "floating-point constant is too large to be represented in type '%s'", typeName);
+    return false;
+  }
+
+  *pf = res;
+  return true;
 }

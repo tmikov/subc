@@ -2,16 +2,15 @@
 #define PARSEHOSTFLOAT_H
 
 /// \file ParseHostFloat.h
-/// Floating-point parsing utilities for C99 floating-point literals.
+/// Parsing of C99 floating-point literals.
 ///
-/// This module provides functions to parse C99 floating-point literals from source text,
-/// handling standard floating-point formats including:
-/// - Decimal floating-point numbers with optional decimal point
-/// - Optional exponent notation (e/E followed by optional sign and digits)
-/// - Floating-point suffixes (f/F for float, l/L for long double)
+/// This module parses C99 floating constants (C99 6.4.4.2) from source text:
+/// - Decimal: digits with a decimal point and/or an exponent (e/E, optional sign, digits)
+/// - Hexadecimal: 0x/0X, hex digits with an optional point, and a mandatory binary exponent
+///   (p/P, optional sign, decimal digits)
+/// - An optional suffix: f/F for float, l/L for long double
 ///
-/// The parser validates floating-point literals and reports errors through SourceMgr,
-/// ensuring proper integration with the compiler's diagnostic system.
+/// Errors are reported through SourceMgr.
 
 #include "HostTypes.h"
 #include "SourceMgr.h"
@@ -23,9 +22,9 @@
 /// - f/F suffix: float
 /// - l/L suffix: long double
 typedef enum ParsedFloatKind {
-  PARSED_FLOAT, /// float literal (f/F suffix)
-  PARSED_DOUBLE, /// double literal (no suffix)
-  PARSED_LDOUBLE, /// long double literal (l/L suffix)
+  PARSED_FLOAT, ///< float literal (f/F suffix)
+  PARSED_DOUBLE, ///< double literal (no suffix)
+  PARSED_LDOUBLE, ///< long double literal (l/L suffix)
 } ParsedFloatKind;
 
 /// Result of parsing a floating-point literal.
@@ -33,6 +32,7 @@ typedef enum ParsedFloatKind {
 /// Contains the parsed value in the appropriate type based on the suffix,
 /// along with the kind indicator to determine which union member is valid.
 typedef struct ParsedFloat {
+  /// The parsed value; \c kind selects the valid member.
   union {
     /// Value for PARSED_FLOAT
     host_float_t floatValue;
@@ -40,29 +40,28 @@ typedef struct ParsedFloat {
     host_double_t doubleValue;
     /// Value for PARSED_LDOUBLE
     host_ldouble_t ldoubleValue;
-  };
+  } u;
   /// Which union member contains the value
   ParsedFloatKind kind;
 } ParsedFloat;
 
 /// Parse a C99 floating-point literal from source text.
 ///
-/// Parses floating-point literals in decimal notation with optional:
-/// - Decimal point and fractional part
-/// - Exponent (e/E followed by optional sign and digits)
-/// - Type suffix (f/F for float, l/L for long double, none for double)
+/// The literal must be a complete C99 floating constant (C99 6.4.4.2): a decimal literal needs a
+/// decimal point or an exponent, a hexadecimal literal needs a binary exponent (`0x1p3`, not
+/// `0x8`), and at most one f/F/l/L suffix may follow. Anything else is reported as an error.
+/// A value too large for its type (`1e999`, `1e39f`, `0x1p99999`) is reported as an error too.
+/// A value too small for its type is silently rounded (possibly to zero).
 ///
 /// Uses the C locale for consistent parsing regardless of the current locale.
-/// Errors are reported through the provided SourceMgr.
 ///
-/// \param sm Source manager for error reporting
-/// \param range Source range containing the floating-point literal
-/// \param pf Parsed floating-point result (zeroed on error)
-/// \return true if parsing succeeded, false on error
+/// \param sm Source manager for error reporting; must not be NULL
+/// \param range Source range containing exactly the floating-point literal
+/// \param pf Receives the parsed value; on error it is set to the double 0.0. Must not be NULL.
+/// \return true if parsing succeeded, false if an error was reported
 ///
-/// \note Currently uses strtof/strtod/strtold for parsing. A future
-///       enhancement would be to use a custom implementation for
-///       better cross-platform consistency.
+/// \note Currently uses strtof_l/strtod_l/strtold_l to compute the value. A future enhancement
+///       would be to use a custom implementation for better cross-platform consistency.
 bool parseHostFloat(SourceMgr *sm, SMRange range, ParsedFloat *pf);
 
 #endif // PARSEHOSTFLOAT_H
