@@ -2,12 +2,13 @@
 #define COMPILER_SUPPORT_H
 
 /// \file CompilerSupport.h
-/// Compiler-specific extensions and attributes.
+/// Compiler-specific extensions and attributes, and small language helpers.
 ///
 /// This header provides portable macros for common compiler-specific
 /// features like branch prediction hints, function inlining control,
 /// and format string checking. The macros gracefully degrade to no-ops
-/// on compilers that don't support these features.
+/// on compilers that don't support these features. It also provides
+/// COUNT_OF(), which needs no compiler support.
 
 // Branch prediction hints
 
@@ -124,5 +125,10 @@
 #else
 #define COMPILER_MALLOC
 #endif
+
+// Language helpers
+
+/// The number of elements of array \p x. \p x must be an array, not a pointer.
+#define COUNT_OF(x) (sizeof(x) / sizeof((x)[0]))
 
 #endif // COMPILER_SUPPORT_H

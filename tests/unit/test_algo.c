@@ -1,9 +1,13 @@
+/// \file test_algo.c
+/// Unit tests for the binary search algorithms.
+
+#include "Algo.h"
+#include "test_common.h"
+
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h> // for strcasecmp
-#include "Algo.h"
-#include "test_common.h"
 
 /// Simple integer less-than function
 static bool lessInt(const void *a, const void *b, void *context) {
@@ -92,6 +96,10 @@ static void testUpperBoundInt(void) {
   val = 10;
   result = (const int *)Algo_upperBound(arr, nel, sizeof(int), &val, lessInt, NULL);
   TEST_ASSERT(result == arr + nel, "Upper bound of 10 should point past end");
+
+  // Test empty array
+  result = (const int *)Algo_upperBound(NULL, 0, sizeof(int), &val, lessInt, NULL);
+  TEST_ASSERT(result == NULL, "Upper bound on empty array should return NULL");
 }
 
 /// Test equal_range with integers
@@ -116,6 +124,10 @@ static void testEqualRangeInt(void) {
   range = Algo_equalRange(arr, nel, sizeof(int), &val, lessInt, NULL);
   TEST_ASSERT(range.first == range.last, "Equal range should be empty for non-existing element");
   TEST_ASSERT(range.first == &arr[4], "Empty range should be at correct position");
+
+  // Test empty array
+  range = Algo_equalRange(NULL, 0, sizeof(int), &val, lessInt, NULL);
+  TEST_ASSERT(range.first == NULL && range.last == NULL, "Equal range on empty array is empty");
 }
 
 /// Test binary_search with integers

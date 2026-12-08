@@ -1,12 +1,11 @@
 #include "PP.h"
 
+#include "CompilerSupport.h"
 #include "ParseHostFloat.h"
 #include "ParseHostInt.h"
 #include "ParseString.h"
 
 #include <stdlib.h>
-
-#include "Algo.h"
 
 #define IS_AT_EOL(pp) ((pp)->lex.tok.kind == TOK_EOL || (pp)->lex.tok.kind == TOK_EOF)
 

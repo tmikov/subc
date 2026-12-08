@@ -3,9 +3,9 @@
 
 #include "test_common.h"
 
-#include "Algo.h"
 #include "BufferZ.h"
 #include "BumpAlloc.h"
+#include "CompilerSupport.h"
 #include "SourceBuffer.h"
 #include "StringRef.h"
 #include "StringTable.h"

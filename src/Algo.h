@@ -22,12 +22,6 @@
 #include <stdbool.h>
 #include <stddef.h>
 
-/// Macro to calculate the number of elements in an array.
-#define COUNT_OF(x) ((sizeof(x) / sizeof((x)[0])))
-
-/// A bit faster equality comparison between two C strings.
-bool cstr_equal(const char *a, const char *b);
-
 /// Less-than comparison function type with context support.
 ///
 /// The function should return true if a < b, false otherwise.
@@ -78,11 +72,11 @@ typedef struct AlgoRange {
 /// to be a different type than the array elements, as long as the comparison
 /// function is prepared to handle this asymmetry.
 ///
-/// \param base Pointer to the first element of the sorted array
+/// \param base Pointer to the first element of the sorted array; may be NULL only if nel is 0
 /// \param nel Number of elements in the array
-/// \param width Size of each element in bytes
-/// \param value Value to search for
-/// \param less Less-than comparison function
+/// \param width Size of each element in bytes, must be greater than 0
+/// \param value Value to search for, must not be NULL
+/// \param less Less-than comparison function, must not be NULL
 /// \param context Context passed to the comparison function
 /// \return Pointer to the first element >= value, or end of array
 const void *Algo_lowerBound(
@@ -107,11 +101,11 @@ const void *Algo_lowerBound(
 /// type than the array elements, as long as the comparison function is
 /// prepared to handle this asymmetry.
 ///
-/// \param base Pointer to the first element of the sorted array
+/// \param base Pointer to the first element of the sorted array; may be NULL only if nel is 0
 /// \param nel Number of elements in the array
-/// \param width Size of each element in bytes
-/// \param value Value to search for
-/// \param less Less-than comparison function
+/// \param width Size of each element in bytes, must be greater than 0
+/// \param value Value to search for, must not be NULL
+/// \param less Less-than comparison function, must not be NULL
 /// \param context Context passed to the comparison function
 /// \return Pointer to the first element > value, or end of array
 const void *Algo_upperBound(
@@ -140,11 +134,11 @@ const void *Algo_upperBound(
 /// the value pointer with pointers to array elements in both parameter
 /// orders.
 ///
-/// \param base Pointer to the first element of the sorted array
+/// \param base Pointer to the first element of the sorted array; may be NULL only if nel is 0
 /// \param nel Number of elements in the array
-/// \param width Size of each element in bytes
-/// \param value Value to search for
-/// \param less Less-than comparison function
+/// \param width Size of each element in bytes, must be greater than 0
+/// \param value Value to search for, must not be NULL
+/// \param less Less-than comparison function, must not be NULL
 /// \param context Context passed to the comparison function
 /// \return Range of elements equal to value
 AlgoRange Algo_equalRange(
@@ -173,11 +167,11 @@ AlgoRange Algo_equalRange(
 /// the value pointer with pointers to array elements in both parameter
 /// orders.
 ///
-/// \param base Pointer to the first element of the sorted array
+/// \param base Pointer to the first element of the sorted array; may be NULL only if nel is 0
 /// \param nel Number of elements in the array
-/// \param width Size of each element in bytes
-/// \param value Value to search for
-/// \param less Less-than comparison function
+/// \param width Size of each element in bytes, must be greater than 0
+/// \param value Value to search for, must not be NULL
+/// \param less Less-than comparison function, must not be NULL
 /// \param context Context passed to the comparison function
 /// \return Pointer to a matching element, or NULL if not found
 const void *Algo_binarySearch(

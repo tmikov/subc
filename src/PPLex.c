@@ -3,7 +3,7 @@
 
 #include "PPLex.h"
 
-#include "Algo.h"
+#include "CompilerSupport.h"
 #include "StringRefVector.h"
 #include "xmalloc.h"
 

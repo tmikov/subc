@@ -3,7 +3,6 @@
 
 #include "SourceMgr.h"
 
-#include "Algo.h"
 #include "StringBuffer.h"
 #include "Terminal.h"
 

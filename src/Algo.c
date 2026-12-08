@@ -1,18 +1,11 @@
+/// \file Algo.c
+/// Implementation of the generic binary search algorithms.
+
 #include "Algo.h"
+
 #include <assert.h>
-#include <string.h>
 
-bool cstr_equal(const char *a, const char *b) {
-  if (a == b)
-    return true;
-  size_t a_len = strlen(a);
-  size_t b_len = strlen(b);
-  if (a_len != b_len)
-    return false;
-  return memcmp(a, b, a_len) == 0;
-}
-
-/// Helper macro to get element at index i
+/// Helper macro to get element at index i. Must not be used when base may be NULL.
 #define ELEMENT_AT(base, i, width) ((const char *)(base) + (i) * (width))
 
 const void *Algo_lowerBound(
@@ -26,6 +19,10 @@ const void *Algo_lowerBound(
   assert(value != NULL);
   assert(less != NULL);
   assert(width > 0);
+
+  // An empty array may have a NULL base, and NULL + 0 is undefined.
+  if (nel == 0)
+    return base;
 
   size_t left = 0;
   size_t right = nel;
@@ -55,6 +52,10 @@ const void *Algo_upperBound(
   assert(value != NULL);
   assert(less != NULL);
   assert(width > 0);
+
+  // An empty array may have a NULL base, and NULL + 0 is undefined.
+  if (nel == 0)
+    return base;
 
   size_t left = 0;
   size_t right = nel;
@@ -103,6 +104,10 @@ const void *Algo_binarySearch(
   assert(value != NULL);
   assert(less != NULL);
   assert(width > 0);
+
+  // An empty array may have a NULL base, and NULL + 0 is undefined.
+  if (nel == 0)
+    return NULL;
 
   const void *pos = Algo_lowerBound(base, nel, width, value, less, context);
 

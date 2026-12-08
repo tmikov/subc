@@ -4,6 +4,7 @@
 #include "SourceBuffer.h"
 
 #include "Algo.h"
+#include "CompilerSupport.h"
 
 #include <assert.h>
 #include <stdint.h>
