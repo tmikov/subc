@@ -32,9 +32,9 @@ void *xmalloc(size_t size) COMPILER_MALLOC;
 
 /// Allocates zero-initialized memory or aborts on failure.
 ///
-/// This is a wrapper around calloc() that never returns NULL. If allocation
-/// fails (including when nmemb * size overflows), an error message is printed
-/// to stderr and the program is terminated with abort().
+/// This is a wrapper around calloc() that never returns NULL. If nmemb * size
+/// overflows, or if allocation fails, an error message is printed to stderr and
+/// the program is terminated with abort().
 ///
 /// \param nmemb Number of elements to allocate
 /// \param size Size of each element in bytes. If nmemb or size is 0, one

@@ -4,6 +4,7 @@
 #include "test_common.h"
 #include "xmalloc.h"
 
+#include <stdbool.h>
 #include <stdint.h>
 #include <string.h>
 
@@ -20,6 +21,43 @@ static void testXmalloc(void) {
   TEST_ASSERT_INT_EQ(bytes[99], 0x42, "memory should be writable");
 
   free(ptr);
+}
+
+/// Call xcalloc with a size that overflows size_t. It must abort instead of returning.
+static void callOverflowingXcalloc(void) {
+  free(xcalloc(SIZE_MAX / 2 + 1, 4));
+}
+
+/// Run a function in a child process, capturing what it writes to stderr.
+///
+/// \param fn the function to run; it is expected to abort
+/// \param out receives the child's stderr output, zero-terminated (must not be NULL)
+/// \param outSize the size of \p out in bytes (at least 1)
+/// \return true if the child was killed by SIGABRT
+static bool runCapturingStderr(void (*fn)(void), char *out, size_t outSize) {
+  int fds[2];
+  TEST_ASSERT(pipe(fds) == 0, "pipe should succeed");
+  fflush(stdout);
+  pid_t pid = fork();
+  TEST_ASSERT(pid >= 0, "fork should succeed");
+  if (pid == 0) {
+    close(fds[0]);
+    if (dup2(fds[1], STDERR_FILENO) < 0)
+      _exit(2);
+    alarm(TEST_ABORT_TIMEOUT);
+    fn();
+    _exit(0);
+  }
+  close(fds[1]);
+  size_t len = 0;
+  ssize_t n;
+  while (len + 1 < outSize && (n = read(fds[0], out + len, outSize - 1 - len)) > 0)
+    len += (size_t)n;
+  out[len] = '\0';
+  close(fds[0]);
+  int status;
+  TEST_ASSERT(waitpid(pid, &status, 0) == pid, "waitpid should succeed");
+  return WIFSIGNALED(status) && WTERMSIG(status) == SIGABRT;
 }
 
 /// Test xcalloc functionality.
@@ -43,6 +81,16 @@ static void testXcalloc(void) {
   }
 
   free(arr);
+
+  // Check the message too: when calloc() itself rejects the size, xcalloc also aborts, but
+  // reports a failed allocation instead.
+  char message[256];
+  TEST_ASSERT(
+      runCapturingStderr(callOverflowingXcalloc, message, sizeof(message)),
+      "xcalloc should abort when the size overflows");
+  TEST_ASSERT(
+      strstr(message, "xcalloc: size of") != NULL && strstr(message, "overflows") != NULL,
+      "xcalloc should report the overflow itself");
 }
 
 /// Test xrealloc functionality.
@@ -186,8 +234,10 @@ int test_xmalloc_main(void) {
   printf("✓ Zero size allocation test passed\n");
 
   testXreallocToZero();
-  testArrays();
   printf("✓ xrealloc to zero test passed\n");
+
+  testArrays();
+  printf("✓ Array allocation test passed\n");
 
   printf("All xmalloc tests passed!\n");
   return 0;
