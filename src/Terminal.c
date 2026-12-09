@@ -13,6 +13,13 @@
 #define ANSI_GREEN "\033[32m"
 #define ANSI_BOLD "\033[1m"
 
+bool Terminal_isTerminal(FILE *stream) {
+  assert(stream != NULL && "stream cannot be NULL");
+
+  int fd = fileno(stream);
+  return fd >= 0 && isatty(fd);
+}
+
 bool Terminal_getSize(FILE *stream, TerminalSize *size) {
   assert(stream != NULL && "stream cannot be NULL");
   assert(size != NULL && "size cannot be NULL");
@@ -37,33 +44,29 @@ bool Terminal_getSize(FILE *stream, TerminalSize *size) {
 #endif
 }
 
-/// Helper function to write escape sequence if stream is a TTY.
+/// Writes an escape sequence to a stream.
 ///
-/// Checks if the given stream is connected to a terminal and writes
-/// the escape sequence if it is. Does nothing for non-TTY streams.
-///
-/// \param stream Output stream to check and write to (must not be NULL)
+/// \param stream Output stream to write to (must not be NULL)
 /// \param sequence ANSI escape sequence to write (must not be NULL)
-static void writeIfTTY(FILE *stream, const char *sequence) {
+static void writeSequence(FILE *stream, const char *sequence) {
   assert(stream != NULL && "stream cannot be NULL");
   assert(sequence != NULL && "sequence cannot be NULL");
 
-  if (isatty(fileno(stream)))
-    fputs(sequence, stream);
+  fputs(sequence, stream);
 }
 
 void Terminal_setNormal(FILE *stream) {
-  writeIfTTY(stream, ANSI_RESET);
+  writeSequence(stream, ANSI_RESET);
 }
 
 void Terminal_setRed(FILE *stream) {
-  writeIfTTY(stream, ANSI_RED);
+  writeSequence(stream, ANSI_RED);
 }
 
 void Terminal_setGreen(FILE *stream) {
-  writeIfTTY(stream, ANSI_GREEN);
+  writeSequence(stream, ANSI_GREEN);
 }
 
 void Terminal_setBold(FILE *stream) {
-  writeIfTTY(stream, ANSI_BOLD);
+  writeSequence(stream, ANSI_BOLD);
 }

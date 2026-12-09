@@ -326,10 +326,16 @@ static void testNoTruncationWhenNotTTY(void) {
 }
 
 /// Render an error at \p locOffset in \p src to a pseudo-terminal \p columns wide (without
-/// colors or output processing) and check that exactly \p expected is written.
+/// output processing) and check that exactly \p expected is written.
 ///
+/// \param columns The width the terminal reports; 0 means unknown
+/// \param colors The showColors option
+/// \param src The source text
+/// \param locOffset Offset of the error location in \p src
+/// \param expected The expected output
 /// \return false if no pseudo-terminal could be opened (the check is skipped)
-static bool renderOnPty(int columns, const char *src, size_t locOffset, const char *expected) {
+static bool
+renderOnPty(int columns, bool colors, const char *src, size_t locOffset, const char *expected) {
   int master = posix_openpt(O_RDWR | O_NOCTTY);
   if (master < 0 || grantpt(master) != 0 || unlockpt(master) != 0) {
     printf("Cannot open a pseudo-terminal, skipping a truncation test\n");
@@ -358,7 +364,7 @@ static bool renderOnPty(int columns, const char *src, size_t locOffset, const ch
   RenderFixture f;
   Fixture_init(&f, src);
   DiagnosticOptions opts = f.sm.diagnosticOptions;
-  opts.showColors = false;
+  opts.showColors = colors;
   SourceMgr_setDiagnosticOptions(&f.sm, &opts);
   SourceMgr_setDiagnosticStream(&f.sm, tty);
   SourceMgr_reportError(&f.sm, f.src + locOffset, "m");
@@ -397,6 +403,7 @@ static void testTruncationOnTTY(void) {
   // 30 columns leave 24 for the text between the ellipses, centered on the caret at column 50.
   if (!renderOnPty(
           30,
+          false,
           line,
           50,
           "t.c:1:51: error: m\n"
@@ -407,6 +414,7 @@ static void testTruncationOnTTY(void) {
   // 7 columns is the narrowest width that is truncated: one column between the ellipses.
   renderOnPty(
       7,
+      false,
       line,
       50,
       "t.c:1:51: error: m\n"
@@ -416,7 +424,22 @@ static void testTruncationOnTTY(void) {
   // 6 columns is too narrow for both ellipses, so the line is not truncated.
   char expected[512];
   snprintf(expected, sizeof(expected), "t.c:1:51: error: m\n%.100s\n%50s^\n", line, "");
-  renderOnPty(6, line, 50, expected);
+  renderOnPty(6, false, line, 50, expected);
+
+  // A terminal that does not report its width is not truncated to the default width.
+  renderOnPty(0, false, line, 50, expected);
+}
+
+/// On a terminal, showColors colors the diagnostic. Skipped if no pseudo-terminal can be opened.
+static void testColorsOnTTY(void) {
+  renderOnPty(
+      80,
+      true,
+      "int x;\n",
+      4,
+      "\033[1mt.c:1:5: \033[31merror: \033[0m\033[1mm\033[0m\n"
+      "int x;\n"
+      "\033[32m    ^\033[0m\n");
 }
 
 /// A UTF-8 multi-byte character takes one column, and truncation never splits it.
@@ -452,6 +475,7 @@ static void testMultiByte(void) {
   line[n] = '\0';
   renderOnPty(
       10,
+      false,
       line,
       40,
       "t.c:1:41: error: m\n"
@@ -516,6 +540,7 @@ int test_diagnostic_render_main(void) {
   testSecondaryLocsAndNotes();
   testNoTruncationWhenNotTTY();
   testTruncationOnTTY();
+  testColorsOnTTY();
   testMultiByte();
   testControlChars();
   testStrayContinuationBytes();

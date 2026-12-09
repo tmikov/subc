@@ -4,16 +4,18 @@
 /// \file Terminal.h
 /// Terminal utilities for querying dimensions and controlling text attributes.
 ///
-/// This module provides functions to query terminal dimensions and control
-/// text colors and attributes on output streams. All functions are stateless
-/// and check terminal capabilities on each call. Color/attribute functions
-/// only emit ANSI escape codes when the output stream is connected to a TTY.
+/// This module provides functions to query whether a stream is a terminal and its dimensions,
+/// and to control text colors and attributes on output streams. All functions are stateless.
+///
+/// The color/attribute functions write ANSI escape sequences unconditionally: the caller decides
+/// whether to use them, typically with Terminal_isTerminal(), so that colors can also be forced
+/// on or off. Nothing checks what the terminal actually supports: an ANSI-compatible terminal is
+/// assumed, and neither TERM (e.g. TERM=dumb) nor NO_COLOR is consulted.
 ///
 /// Key features:
-/// - Query the dimensions of a stream's terminal, with sensible defaults
+/// - Query whether a stream is a terminal, and its dimensions, with sensible defaults
 /// - Control text colors (normal, red, green)
 /// - Control text attributes (bold)
-/// - Automatic TTY detection for safe output redirection
 /// - No initialization or cleanup required
 
 #include <stdbool.h>
@@ -32,6 +34,12 @@ typedef struct TerminalSize {
   int columns;
 } TerminalSize;
 
+/// Checks whether \p stream is connected to a terminal (isatty() on its file descriptor).
+///
+/// \param stream Stream to check (must not be NULL)
+/// \return true if \p stream has a file descriptor that refers to a terminal
+bool Terminal_isTerminal(FILE *stream);
+
 /// Gets the size of the terminal that \p stream writes to.
 ///
 /// Queries the terminal of \p stream's file descriptor with ioctl(TIOCGWINSZ). Each dimension
@@ -49,37 +57,33 @@ bool Terminal_getSize(FILE *stream, TerminalSize *size);
 
 /// Resets text attributes to normal on the given stream.
 ///
-/// Writes ANSI escape sequence to reset all text attributes (color, bold, etc.)
-/// to their default state. Only writes the escape sequence if the stream is
-/// connected to a TTY; otherwise, this function does nothing.
+/// Writes the ANSI escape sequence that resets all text attributes (color, bold, etc.)
+/// to their default state. It is written whether or not the stream is a terminal.
 ///
 /// \param stream Output stream to write to (must not be NULL)
 void Terminal_setNormal(FILE *stream);
 
 /// Sets text color to red on the given stream.
 ///
-/// Writes ANSI escape sequence to set foreground color to red. Only writes
-/// the escape sequence if the stream is connected to a TTY; otherwise, this
-/// function does nothing.
+/// Writes the ANSI escape sequence that sets the foreground color to red. It is written
+/// whether or not the stream is a terminal.
 ///
 /// \param stream Output stream to write to (must not be NULL)
 void Terminal_setRed(FILE *stream);
 
 /// Sets text color to green on the given stream.
 ///
-/// Writes ANSI escape sequence to set foreground color to green. Only writes
-/// the escape sequence if the stream is connected to a TTY; otherwise, this
-/// function does nothing.
+/// Writes the ANSI escape sequence that sets the foreground color to green. It is written
+/// whether or not the stream is a terminal.
 ///
 /// \param stream Output stream to write to (must not be NULL)
 void Terminal_setGreen(FILE *stream);
 
 /// Enables bold text attribute on the given stream.
 ///
-/// Writes ANSI escape sequence to enable bold/bright text. Only writes
-/// the escape sequence if the stream is connected to a TTY; otherwise, this
-/// function does nothing. Note that bold text remains in effect until
-/// explicitly reset with Terminal_setNormal().
+/// Writes the ANSI escape sequence that enables bold/bright text. It is written whether or
+/// not the stream is a terminal. Bold text remains in effect until explicitly reset with
+/// Terminal_setNormal().
 ///
 /// \param stream Output stream to write to (must not be NULL)
 void Terminal_setBold(FILE *stream);

@@ -10,7 +10,6 @@
 #include <assert.h>
 #include <stdarg.h>
 #include <stdlib.h>
-#include <unistd.h>
 
 /// Comparator for comparing two SourceBuffer pointers by start address.
 /// Both parameters are pointers to SourceBuffer pointers.
@@ -379,9 +378,10 @@ static void printMarker(FILE *stream, const StringBuffer *marker, size_t from, s
 /// column of text between two ellipses.
 #define MIN_TRUNCATION_WIDTH (2 * ELLIPSIS_WIDTH + 1)
 
-/// Print a source line and, if enabled, its marker line. If the stream is a terminal at least
-/// MIN_TRUNCATION_WIDTH columns wide and the lines are wider than it, they are cut to a window
-/// around the caret, marked with "...", that fits the terminal.
+/// Print a source line and, if enabled, its marker line. If the stream is a terminal whose width
+/// is known (Terminal_getSize() succeeds), at least MIN_TRUNCATION_WIDTH columns, and the lines
+/// are wider than it, they are cut to a window around the caret, marked with "...", that fits
+/// the terminal.
 ///
 /// \param sm The SourceMgr
 /// \param useColor Whether to color the marker
@@ -405,10 +405,11 @@ printSourceLine(SourceMgr *sm, bool useColor, StringRef line, SMLoc loc, SMRange
   size_t total = text.columns > marker.length ? text.columns : marker.length;
   size_t windowStart = 0;
   size_t windowEnd = total;
+  // Truncate only to the known width of a terminal, not to the default width.
   TerminalSize termSize;
-  Terminal_getSize(stream, &termSize);
+  bool knownWidth = Terminal_getSize(stream, &termSize);
   size_t termWidth = (size_t)termSize.columns;
-  if (isatty(fileno(stream)) && termWidth >= MIN_TRUNCATION_WIDTH && total > termWidth) {
+  if (knownWidth && termWidth >= MIN_TRUNCATION_WIDTH && total > termWidth) {
     // Leave room for an ellipsis on both sides and center the window on the caret.
     size_t room = termWidth - 2 * ELLIPSIS_WIDTH;
     windowStart = caretCol > room / 2 ? caretCol - room / 2 : 0;
@@ -446,7 +447,9 @@ printSourceLine(SourceMgr *sm, bool useColor, StringRef line, SMLoc loc, SMRange
 static void printDefaultDiagnostic(SourceMgr *sm, const DiagnosticInfo *info) {
   FILE *stream = sm->diagnosticStream;
   const DiagnosticOptions *opts = &sm->diagnosticOptions;
-  bool useColor = opts->showColors && isatty(fileno(stream));
+  // The Terminal functions write escape sequences unconditionally: this is the one place that
+  // decides whether to use them.
+  bool useColor = opts->showColors && Terminal_isTerminal(stream);
 
   // Find the line of the location. A location past the end of the line (on its newline, a CR
   // before it, or the end of the buffer) is shown just past the last character.
