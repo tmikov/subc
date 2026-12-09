@@ -345,6 +345,8 @@ static void test_other(void) {
 static void test_splices(void) {
   checkLex("a\\\nb", "IDENT(ab) $");
   checkLex("a\\\r\nb\r\n", "IDENT(ab) $");
+  // Only the CR of CR LF belongs to the new-line: a backslash before CR CR LF is not a splice.
+  checkLex("a\\\r\r\nb\r\n", "IDENT(a) OTHER(\\) _ $ IDENT(b) _ $");
   checkLex("#def\\\nine X\\\n 1\nY", "POUND(#) IDENT(define) _ IDENT(X) _ NUMBER(1) $ IDENT(Y)");
   // A splice inside a block comment.
   checkLex("/*x*\\\n/y", "_ IDENT(y) $");

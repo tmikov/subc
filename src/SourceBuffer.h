@@ -17,6 +17,7 @@
 #include <assert.h>
 #include <stdbool.h>
 #include <stddef.h>
+#include <stdint.h>
 
 /// Source location type - pointer into a source buffer.
 /// NULL value indicates an invalid location.
@@ -57,10 +58,17 @@ struct LogicalLineDescriptor {
 };
 typedef struct LogicalLineDescriptor LogicalLineDescriptor;
 
+/// The largest logical line number of a #line mapping (C11 6.10.4p3), so that adding a physical
+/// line offset to it cannot overflow.
+#define SOURCEBUFFER_MAX_LOGICAL_LINE ((size_t)2147483647)
+
 /// Source buffer with line tracking and #line directive support.
 ///
 /// The physical lines are known from initialization on: there is always at least one line, even
 /// in an empty buffer. A newline ends a line; a final newline does not start a new (empty) line.
+///
+/// A SourceBuffer must not be copied by value: its vectors may point into its own inline storage.
+/// SourceBuffer_moveInit() is the way to move one.
 struct SourceBuffer {
   /// The underlying buffer containing source text (embedded, not a pointer).
   BufferZ buffer;
@@ -68,24 +76,24 @@ struct SourceBuffer {
   /// Physical file name (borrowed, may be NULL).
   UniqString *filename;
 
-  /// If not NULL, this buffer is a copy of source text that starts at \c baseLocation in
-  /// \c baseBuffer (e.g. lines joined by line continuations), and its physical line N is the
-  /// physical line N after the one containing \c baseLocation. Set by
+  /// If not NULL, this buffer is a copy of source text that starts at \c baseLocation_ in
+  /// \c baseBuffer_ (e.g. lines joined by line continuations), and its physical line N is the
+  /// physical line N after the one containing \c baseLocation_. Set by
   /// SourceBuffer_setBaseLocation().
-  struct SourceBuffer *baseBuffer;
-  /// The location in \c baseBuffer that this buffer starts at, or NULL if there is no base.
-  SMLoc baseLocation;
+  struct SourceBuffer *baseBuffer_;
+  /// The location in \c baseBuffer_ that this buffer starts at, or NULL if there is no base.
+  SMLoc baseLocation_;
 
   /// Vector of pointers to the start of each physical line.
   /// Entry N contains pointer to start of physical line N (0-based).
-  SmallVoidVector physicalLines;
-  /// Inline storage for \c physicalLines vector.
-  void *_physicalLinesInlineStorage[4];
+  SmallVoidVector physicalLines_;
+  /// Inline storage for \c physicalLines_ vector.
+  void *physicalLinesInlineStorage_[4];
 
   /// Sorted vector of logical line descriptors for #line mappings.
-  VarSizeVector logicalLineDescriptors;
-  /// Inline storage for \c logicalLineDescriptors vector.
-  LogicalLineDescriptor _logicalLineDescriptorInlineStorage[2];
+  VarSizeVector logicalLineDescriptors_;
+  /// Inline storage for \c logicalLineDescriptors_ vector.
+  LogicalLineDescriptor logicalLineDescriptorInlineStorage_[2];
 };
 typedef struct SourceBuffer SourceBuffer;
 
@@ -99,9 +107,10 @@ typedef struct SourceBuffer SourceBuffer;
 /// \param source The BufferZ to move from (must not be NULL, left empty)
 /// \param filename The physical file name for the buffer (borrowed, not copied, may be NULL)
 /// \param linePointers Optional (may be NULL) vector of pointers to the start of each physical
-///   line, in increasing order. It must not be empty, and its first element must be the start of
-///   the buffer. Its contents are moved into the SourceBuffer with SmallVoidVector_move(),
-///   leaving it empty as after SmallVoidVector_done().
+///   line, in non-decreasing order. It must not be empty, and its first element must be the start
+///   of the buffer. Equal pointers stand for empty lines; a location at a start shared by several
+///   lines belongs to the last of them. Its contents are moved into the SourceBuffer with
+///   SmallVoidVector_move(), leaving it empty as after SmallVoidVector_done().
 void SourceBuffer_init(
     SourceBuffer *sb,
     BufferZ *source,
@@ -123,6 +132,29 @@ void SourceBuffer_moveInit(SourceBuffer *dest, SourceBuffer *src);
 /// \param sb The SourceBuffer to finalize (must not be NULL)
 void SourceBuffer_done(SourceBuffer *sb);
 
+/// Validate that a location is within the buffer bounds.
+///
+/// Note: This accepts loc == end (pointing to null terminator) to support
+/// half-open ranges where end is an exclusive boundary. This is necessary
+/// for validating range endpoints even though the null terminator itself
+/// is not part of the source content.
+///
+/// \param sb The SourceBuffer (must not be NULL)
+/// \param loc Location to validate (may be NULL or point into another object)
+/// \return true if location is in range [start, end] where end points to the null terminator
+static inline bool SourceBuffer_isValidLocation(const SourceBuffer *sb, SMLoc loc) {
+  assert(sb != NULL && "sb cannot be NULL");
+
+  if (loc == NULL)
+    return false;
+
+  const char *start = BufferZ_getStart(&sb->buffer);
+  const char *end = BufferZ_getEnd(&sb->buffer);
+
+  // Compare as integers: relational comparisons of pointers into different objects are undefined.
+  return (uintptr_t)loc >= (uintptr_t)start && (uintptr_t)loc <= (uintptr_t)end;
+}
+
 /// Declare that this buffer is a copy of source text starting at \p baseLoc in \p baseBuffer, with
 /// one physical line of this buffer for each physical line of the original text. Line
 /// information for this buffer (SourceBuffer_getLineInfo()) is then reported relative to the
@@ -137,32 +169,30 @@ SourceBuffer_setBaseLocation(SourceBuffer *sb, SourceBuffer *baseBuffer, SMLoc b
   assert(sb != NULL && "sb cannot be NULL");
   assert(baseBuffer != NULL && "baseBuffer cannot be NULL");
   assert(baseBuffer != sb && "a buffer cannot be its own base");
-  assert(
-      baseLoc != NULL && baseLoc >= BufferZ_getStart(&baseBuffer->buffer) &&
-      baseLoc <= BufferZ_getEnd(&baseBuffer->buffer) && "baseLoc must be in baseBuffer");
-  sb->baseBuffer = baseBuffer;
-  sb->baseLocation = baseLoc;
+  assert(SourceBuffer_isValidLocation(baseBuffer, baseLoc) && "baseLoc must be in baseBuffer");
+  sb->baseBuffer_ = baseBuffer;
+  sb->baseLocation_ = baseLoc;
 }
 
 /// \param sb The SourceBuffer (must not be NULL)
 /// \return this buffer's base location, or NULL if it has none.
 static inline SMLoc SourceBuffer_getBaseLocation(const SourceBuffer *sb) {
   assert(sb != NULL && "sb cannot be NULL");
-  return sb->baseLocation;
+  return sb->baseLocation_;
 }
 
 /// \param sb The SourceBuffer (must not be NULL)
 /// \return the buffer containing this buffer's base location, or NULL if it has none.
 static inline SourceBuffer *SourceBuffer_getBaseBuffer(const SourceBuffer *sb) {
   assert(sb != NULL && "sb cannot be NULL");
-  return sb->baseBuffer;
+  return sb->baseBuffer_;
 }
 
 /// \param sb The SourceBuffer (must not be NULL)
 /// \return the number of physical lines in the buffer (at least 1).
 static inline size_t SourceBuffer_getPhysicalLineCount(const SourceBuffer *sb) {
   assert(sb != NULL && "sb cannot be NULL");
-  return sb->physicalLines.size;
+  return sb->physicalLines_.size;
 }
 
 /// Add a logical line mapping from a #line directive. The mapping applies to all locations from
@@ -175,7 +205,8 @@ static inline size_t SourceBuffer_getPhysicalLineCount(const SourceBuffer *sb) {
 /// \param sb The SourceBuffer (must not be NULL)
 /// \param startLoc Location where the mapping starts: a valid location in \p sb, not before the
 ///   start of the previous mapping
-/// \param logicalLine Logical line number from #line directive (1-based)
+/// \param logicalLine Logical line number from #line directive (1-based, at most
+///   SOURCEBUFFER_MAX_LOGICAL_LINE)
 /// \param filename Filename from #line directive (borrowed, not copied, must not be NULL)
 void SourceBuffer_appendLogicalLineMapping(
     SourceBuffer *sb,
@@ -189,7 +220,7 @@ void SourceBuffer_appendLogicalLineMapping(
 /// \param sb The SourceBuffer (must not be NULL)
 /// \param loc Source location to query (may be NULL)
 /// \return Physical line number (0-based) or SIZE_MAX if \p loc is NULL or outside the buffer
-size_t SourceBuffer_getPhysicalLineNumber(SourceBuffer *sb, SMLoc loc);
+size_t SourceBuffer_getPhysicalLineNumber(const SourceBuffer *sb, SMLoc loc);
 
 /// Get the physical line number containing the given location, using a previous result to
 /// speed up the search when \p loc is a little after \p prevLoc.
@@ -201,7 +232,7 @@ size_t SourceBuffer_getPhysicalLineNumber(SourceBuffer *sb, SMLoc loc);
 /// \param prevLoc A previous location in \p sb, or NULL if not available
 /// \return Physical line number (0-based)
 size_t SourceBuffer_getPhysicalLineNumberAfter(
-    SourceBuffer *sb,
+    const SourceBuffer *sb,
     SMLoc loc,
     size_t prevIndex,
     SMLoc prevLoc);
@@ -227,28 +258,6 @@ struct SourceBufferLineInfo {
 };
 typedef struct SourceBufferLineInfo SourceBufferLineInfo;
 
-/// Validate that a location is within the buffer bounds.
-///
-/// Note: This accepts loc == end (pointing to null terminator) to support
-/// half-open ranges where end is an exclusive boundary. This is necessary
-/// for validating range endpoints even though the null terminator itself
-/// is not part of the source content.
-///
-/// \param sb The SourceBuffer (must not be NULL)
-/// \param loc Location to validate (may be NULL)
-/// \return true if location is in range [start, end] where end points to the null terminator
-static inline bool SourceBuffer_isValidLocation(const SourceBuffer *sb, SMLoc loc) {
-  assert(sb != NULL && "sb cannot be NULL");
-
-  if (loc == NULL)
-    return false;
-
-  const char *start = BufferZ_getStart(&sb->buffer);
-  const char *end = BufferZ_getEnd(&sb->buffer);
-
-  return loc >= start && loc <= end;
-}
-
 /// Retrieve the physical and logical line information for a source location.
 ///
 /// Without a base location, the physical line is the line of this buffer and the physical file
@@ -266,24 +275,28 @@ static inline bool SourceBuffer_isValidLocation(const SourceBuffer *sb, SMLoc lo
 /// \param info Output parameter for line information (must not be NULL). It is zeroed if the
 ///   function returns false.
 /// \return true if successful, false if \p loc is NULL or outside the buffer
-bool SourceBuffer_getLineInfo(SourceBuffer *sb, SMLoc loc, SourceBufferLineInfo *info);
+bool SourceBuffer_getLineInfo(const SourceBuffer *sb, SMLoc loc, SourceBufferLineInfo *info);
 
 /// Get StringRef to the contents of a physical line.
-/// The returned StringRef excludes the trailing newline character.
+/// The returned StringRef excludes the newline that ends the line: a '\n', together with a single
+/// '\r' right before it (CR LF). Any other '\r' is part of the contents, including a second CR
+/// before CR LF and a CR at the end of a line that has no '\n'. PPLex relies on this to decide
+/// whether a backslash ends the line.
 ///
 /// \param sb The SourceBuffer (must not be NULL)
 /// \param physicalLine Physical line number (0-based)
 /// \return StringRef to line contents, or empty StringRef if \p physicalLine is out of range
-StringRef SourceBuffer_getPhysicalLineContents(SourceBuffer *sb, size_t physicalLine);
+StringRef SourceBuffer_getPhysicalLineContents(const SourceBuffer *sb, size_t physicalLine);
 
 /// Get the start location of a physical line by index.
 ///
 /// \param sb The SourceBuffer (must not be NULL)
 /// \param index Physical line number (0-based), must be less than the line count
 /// \return the location of the first character of the line
-static inline SMLoc SourceBuffer_getPhysicalLineStart(SourceBuffer *sb, size_t index) {
+static inline SMLoc SourceBuffer_getPhysicalLineStart(const SourceBuffer *sb, size_t index) {
   assert(sb != NULL && "sb cannot be NULL");
-  return *SmallVoidVector_at(&sb->physicalLines, index);
+  assert(index < sb->physicalLines_.size && "line index out of range");
+  return (SMLoc)sb->physicalLines_.data[index];
 }
 
 #endif // SOURCE_BUFFER_H

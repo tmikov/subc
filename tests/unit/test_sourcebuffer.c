@@ -29,11 +29,11 @@ static void test_init_done(void) {
 
   // Verify initialization: the physical lines are found immediately.
   TEST_ASSERT(SourceBuffer_getPhysicalLineCount(&sb) == 3, "should have 3 physical lines");
-  TEST_ASSERT(sb.logicalLineDescriptors.size == 0, "logical descriptors should be empty");
+  TEST_ASSERT(sb.logicalLineDescriptors_.size == 0, "logical descriptors should be empty");
   TEST_ASSERT(SourceBuffer_getBaseLocation(&sb) == NULL, "there should be no base location");
 
   SourceBuffer_done(&sb);
-  TEST_ASSERT(sb.physicalLines.size == 0, "done should empty the physical lines");
+  TEST_ASSERT(SourceBuffer_getPhysicalLineCount(&sb) == 0, "done should empty the physical lines");
   SourceBuffer_done(&sb); // A second done() is harmless.
 
   printf("  ✓ Basic initialization and cleanup\n");
@@ -62,12 +62,12 @@ static void test_init_with_line_pointers(void) {
 
   // Verify initialization
   TEST_ASSERT(linePointers.size == 0, "the line pointers should have been moved");
-  TEST_ASSERT(sb.physicalLines.size == 3, "should have 3 physical lines");
+  TEST_ASSERT(SourceBuffer_getPhysicalLineCount(&sb) == 3, "should have 3 physical lines");
 
   // Test line access
-  const char *line0 = *(const char **)SmallVoidVector_at(&sb.physicalLines, 0);
-  const char *line1 = *(const char **)SmallVoidVector_at(&sb.physicalLines, 1);
-  const char *line2 = *(const char **)SmallVoidVector_at(&sb.physicalLines, 2);
+  const char *line0 = SourceBuffer_getPhysicalLineStart(&sb, 0);
+  const char *line1 = SourceBuffer_getPhysicalLineStart(&sb, 1);
+  const char *line2 = SourceBuffer_getPhysicalLineStart(&sb, 2);
 
   TEST_ASSERT(line0 == data, "line 0 should start at buffer beginning");
   TEST_ASSERT(line1 == data + 6, "line 1 should start after first newline");
@@ -105,7 +105,7 @@ static void test_physical_line_discovery(void) {
   TEST_ASSERT(line3 == 2, "third location should be on line 2");
 
   // A final newline does not start another line, and the NUL terminator is on the last line.
-  TEST_ASSERT(sb.physicalLines.size == 3, "should have 3 physical lines");
+  TEST_ASSERT(SourceBuffer_getPhysicalLineCount(&sb) == 3, "should have 3 physical lines");
   TEST_ASSERT(
       SourceBuffer_getPhysicalLineNumber(&sb, data + len) == 2, "end of buffer is on line 2");
 
@@ -231,12 +231,12 @@ static void test_move_init(void) {
 
   TEST_ASSERT(dest.buffer.start == data, "dest should own the buffer");
   TEST_ASSERT(SourceBuffer_getPhysicalLineCount(&dest) == 4, "dest should have 4 lines");
-  TEST_ASSERT(dest.logicalLineDescriptors.size == 2, "dest should have both mappings");
+  TEST_ASSERT(dest.logicalLineDescriptors_.size == 2, "dest should have both mappings");
   TEST_ASSERT(
-      dest.logicalLineDescriptors.elementWidth == sizeof(LogicalLineDescriptor),
+      dest.logicalLineDescriptors_.elementWidth == sizeof(LogicalLineDescriptor),
       "dest element width should be the descriptor size");
-  TEST_ASSERT(src.physicalLines.size == 0, "src physical lines should be empty");
-  TEST_ASSERT(src.logicalLineDescriptors.size == 0, "src mappings should be empty");
+  TEST_ASSERT(SourceBuffer_getPhysicalLineCount(&src) == 0, "src physical lines should be empty");
+  TEST_ASSERT(src.logicalLineDescriptors_.size == 0, "src mappings should be empty");
 
   SourceBufferLineInfo info;
   TEST_ASSERT(SourceBuffer_getLineInfo(&dest, data + 6, &info), "line 1 lookup");
@@ -696,6 +696,171 @@ static void test_line_search(void) {
   printf("  ✓ Physical line search\n");
 }
 
+/// Check that line \p index of \p sb has the contents \p expected.
+///
+/// \param sb the buffer
+/// \param index the physical line
+/// \param expected the expected contents (a C string)
+static void checkLineContents(const SourceBuffer *sb, size_t index, const char *expected) {
+  StringRef contents = SourceBuffer_getPhysicalLineContents(sb, index);
+  if (contents.length != strlen(expected) || memcmp(contents.data, expected, contents.length)) {
+    printf(
+        "  line %zu: expected [%s], got [%.*s]\n",
+        index,
+        expected,
+        (int)contents.length,
+        contents.data);
+  }
+  TEST_ASSERT(
+      contents.length == strlen(expected) && memcmp(contents.data, expected, contents.length) == 0,
+      "Wrong line contents");
+}
+
+/// Test that line contents exclude exactly one newline: a '\n' and a single '\r' before it.
+static void test_line_contents_cr(void) {
+  printf("Testing CR in line contents...\n");
+
+  /// A buffer and the expected contents of its lines.
+  static const struct {
+    /// The buffer contents.
+    const char *data;
+    /// The number of lines in the buffer.
+    size_t lineCount;
+    /// The expected contents of each line.
+    const char *lines[3];
+  } cases[] = {
+      {"a\r\nb", 2, {"a", "b"}},
+      // Only the CR of CR LF belongs to the newline.
+      {"a\r\r\nb", 2, {"a\r", "b"}},
+      // A backslash before CR CR LF is not at the end of the line.
+      {"a\\\r\r\nb\r", 2, {"a\\\r", "b\r"}},
+      // A CR without a LF is not a newline.
+      {"a\r", 1, {"a\r"}},
+      {"a\rb\n", 1, {"a\rb"}},
+      {"a\n\r\n\n", 3, {"a", "", ""}},
+  };
+  for (size_t i = 0; i < COUNT_OF(cases); ++i) {
+    BufferZ buffer;
+    BufferZ_init(&buffer, cases[i].data, cases[i].data + strlen(cases[i].data), NULL, NULL);
+    SourceBuffer sb;
+    SourceBuffer_init(&sb, &buffer, NULL, NULL);
+    TEST_ASSERT(SourceBuffer_getPhysicalLineCount(&sb) == cases[i].lineCount, "Wrong line count");
+    for (size_t line = 0; line < cases[i].lineCount; ++line)
+      checkLineContents(&sb, line, cases[i].lines[line]);
+    SourceBuffer_done(&sb);
+  }
+
+  printf("  ✓ CR in line contents\n");
+}
+
+/// Test supplied line pointers with equal starts (empty lines, as PPLex creates for a spliced
+/// line that is only a backslash): a location at a shared start is on the last such line, with
+/// both the linear and the binary search.
+static void test_equal_line_pointers(void) {
+  printf("Testing equal line pointers...\n");
+
+  static const char data[] = "abcdefghijklmnopqrstuvwxyz\n";
+  // Line starts: 0, 1, 1, 1, 2, ... For lineCount > LINEAR_SEARCH_MAX_LINES (16), the binary
+  // search is used.
+  static const size_t lineCounts[] = {6, 24};
+  for (size_t c = 0; c < COUNT_OF(lineCounts); ++c) {
+    size_t lineCount = lineCounts[c];
+    SmallVoidVector linePointers;
+    SmallVoidVector_init(&linePointers);
+    SmallVoidVector_pushBack(&linePointers, (void *)data);
+    for (size_t i = 0; i < 3; ++i)
+      SmallVoidVector_pushBack(&linePointers, (void *)(data + 1));
+    for (size_t i = 4; i < lineCount; ++i)
+      SmallVoidVector_pushBack(&linePointers, (void *)(data + i - 2));
+
+    BufferZ buffer;
+    BufferZ_init(&buffer, data, data + sizeof(data) - 1, NULL, NULL);
+    SourceBuffer sb;
+    SourceBuffer_init(&sb, &buffer, NULL, &linePointers);
+    SmallVoidVector_done(&linePointers);
+
+    TEST_ASSERT(SourceBuffer_getPhysicalLineCount(&sb) == lineCount, "Wrong line count");
+    TEST_ASSERT(SourceBuffer_getPhysicalLineNumber(&sb, data) == 0, "'a' is on line 0");
+    TEST_ASSERT(
+        SourceBuffer_getPhysicalLineNumber(&sb, data + 1) == 3,
+        "A shared start belongs to the last line");
+    TEST_ASSERT(SourceBuffer_getPhysicalLineNumber(&sb, data + 2) == 4, "'c' is on line 4");
+    TEST_ASSERT(
+        SourceBuffer_getPhysicalLineNumberAfter(&sb, data + 1, 0, data) == 3,
+        "A shared start belongs to the last line (nearby search)");
+    checkLineContents(&sb, 0, "a");
+    checkLineContents(&sb, 1, "");
+    checkLineContents(&sb, 2, "");
+    checkLineContents(&sb, 3, "b");
+    SourceBuffer_done(&sb);
+  }
+
+  printf("  ✓ Equal line pointers\n");
+}
+
+/// Test that a location in another object is not valid in the buffer.
+static void test_foreign_location(void) {
+  printf("Testing a location in another object...\n");
+
+  static const char data[] = "abc";
+  static const char other[] = "xyz";
+  BufferZ buffer;
+  BufferZ_init(&buffer, data, data + 3, NULL, NULL);
+  SourceBuffer sb;
+  SourceBuffer_init(&sb, &buffer, NULL, NULL);
+  const SourceBuffer *csb = &sb;
+  TEST_ASSERT(!SourceBuffer_isValidLocation(csb, other), "A foreign location is invalid");
+  TEST_ASSERT(
+      SourceBuffer_getPhysicalLineNumber(csb, other + 1) == SIZE_MAX,
+      "A foreign location has no line");
+  SourceBufferLineInfo info;
+  TEST_ASSERT(!SourceBuffer_getLineInfo(csb, other, &info), "A foreign location has no info");
+  SourceBuffer_done(&sb);
+
+  printf("  ✓ Location in another object\n");
+}
+
+/// Test the bound on the logical line number of a mapping.
+static void test_logical_line_limit(void) {
+  printf("Testing the logical line limit...\n");
+
+  BumpAlloc alloc;
+  BumpAlloc_init(&alloc, 4096, 65536, 1024);
+  StringTable st;
+  StringTable_init(&st, &alloc);
+  UniqString *file = StringTable_getString(&st, StringRef_fromCString("f.c"));
+
+  static const char data[] = "a\nb\n";
+  BufferZ buffer;
+  BufferZ_init(&buffer, data, data + 4, NULL, NULL);
+  SourceBuffer sb;
+  SourceBuffer_init(&sb, &buffer, NULL, NULL);
+
+#ifndef NDEBUG
+  TEST_ASSERT_ABORTS_WITH(
+      SourceBuffer_appendLogicalLineMapping(&sb, data, SOURCEBUFFER_MAX_LOGICAL_LINE + 1, file),
+      "logical line is too large",
+      "A logical line above the limit should be rejected");
+  TEST_ASSERT_ABORTS_WITH(
+      SourceBuffer_appendLogicalLineMapping(&sb, data, SIZE_MAX, file),
+      "logical line is too large",
+      "SIZE_MAX should be rejected");
+#endif
+
+  // The limit itself is fine, and the following lines count on from it.
+  SourceBuffer_appendLogicalLineMapping(&sb, data, SOURCEBUFFER_MAX_LOGICAL_LINE, file);
+  SourceBufferLineInfo info;
+  TEST_ASSERT(SourceBuffer_getLineInfo(&sb, data + 2, &info), "Line 1 lookup");
+  TEST_ASSERT(
+      info.logicalLineNo == SOURCEBUFFER_MAX_LOGICAL_LINE + 1, "Line 1 should follow the limit");
+
+  SourceBuffer_done(&sb);
+  StringTable_done(&st);
+  BumpAlloc_done(&alloc);
+
+  printf("  ✓ Logical line limit\n");
+}
+
 int test_sourcebuffer_main(void) {
   printf("Running SourceBuffer tests...\n");
 
@@ -714,6 +879,10 @@ int test_sourcebuffer_main(void) {
   test_mid_line_mapping();
   test_base_location();
   test_line_search();
+  test_line_contents_cr();
+  test_equal_line_pointers();
+  test_foreign_location();
+  test_logical_line_limit();
 
   printf("All SourceBuffer tests passed!\n");
   return 0;
