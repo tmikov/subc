@@ -2,9 +2,9 @@
 #define PARSEHOSTINT_H
 
 /// \file ParseHostInt.h
-/// Integer parsing utilities for C99 integer literals.
+/// Parsing of C11 integer constants.
 ///
-/// This module provides functions to parse C99 integer literals from source text,
+/// This module provides a function to parse integer constants from source text,
 /// handling all standard integer formats including:
 /// - Decimal integers
 /// - Hexadecimal integers (0x/0X prefix)
@@ -20,7 +20,7 @@
 /// Result of parsing an integer literal.
 ///
 /// Contains the parsed integer value along with the radix and suffix information needed to
-/// determine the C type of the constant (C99 6.4.4.1p5: decimal constants without a `u` suffix
+/// determine the C type of the constant (C11 6.4.4.1p5: decimal constants without a `u` suffix
 /// only take signed types, while octal and hexadecimal ones may also take unsigned types).
 typedef struct ParsedInt {
   /// The parsed integer value
@@ -34,26 +34,31 @@ typedef struct ParsedInt {
   uint8_t lc;
 } ParsedInt;
 
-/// Parse a C99 integer literal from source text.
+/// Parse an integer constant (C11 6.4.4.1) from source text.
 ///
-/// Parses decimal, hexadecimal (0x/0X prefix), and octal (0 prefix) integer
-/// literals with optional suffixes:
-/// - u/U for unsigned
-/// - l/L for long
-/// - ll/LL for long long
-/// - Combinations like ul, ull, lu, llu
+/// Parses decimal, hexadecimal (0x/0X prefix), and octal (0 prefix) integer literals with an
+/// optional suffix: u/U, l/L, ll/LL (both letters in the same case), or a combination of u/U
+/// with l/L or ll/LL in either order (ul, ull, lu, llu, ...).
 ///
-/// The function validates the literal format and checks for overflow using
-/// the hostmax_t type for maximum portability. Errors are reported through
-/// the provided SourceMgr.
+/// Any value up to 2^64-1 (the maximum of hostmax_t) is accepted, whatever the radix and the
+/// suffix; for example `18446744073709551615` succeeds. Choosing the C type of the constant, and
+/// diagnosing a value that is too large for the type its suffix allows, is left to the caller,
+/// which uses \c radix, \c u and \c lc of the result.
+///
+/// These are reported as errors through \p sm:
+/// - an empty range, a range that is only a suffix (`ul`), or one that doesn't start with a digit
+/// - a hex prefix without digits (`0x`, `0xu`)
+/// - a character that is not a digit of the radix (`12a`, `089`, `0x1g`), including an invalid
+///   or repeated suffix (`42lL`, `42uu`, `42lll`); the error highlights the literal up to and
+///   including that character, unless it is a control byte (below 0x20), which is left out
+/// - a value above 2^64-1; the error highlights the literal up to and including the first digit
+///   that doesn't fit
 ///
 /// \param sm Source manager for error reporting; must not be NULL
-/// \param r Source range containing the integer literal (excluding any prefix tokens)
+/// \param r Source range covering exactly the pp-number of the constant, without surrounding
+///     whitespace or a preceding sign
 /// \param pi Receives the parsed integer; zeroed on error. Must not be NULL.
 /// \return true if parsing succeeded, false if an error was reported
-///
-/// \note The input range should contain only the numeric literal without
-///       surrounding whitespace or operators.
 bool ParseHostInt_parse(SourceMgr *sm, SMRange r, ParsedInt *pi);
 
 #endif // PARSEHOSTINT_H

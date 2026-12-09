@@ -257,6 +257,10 @@ static void test_edge_cases(void) {
   hostmax_t max_unsigned = {0xFFFFFFFFFFFFFFFFULL};
   TEST_PARSE_INT_SUCCESS_H("18446744073709551615u", max_unsigned, true, 0);
   TEST_PARSE_INT_SUCCESS_H("0xFFFFFFFFFFFFFFFFu", max_unsigned, true, 0);
+  // The maximum is accepted without a u suffix too: typing is the caller's job.
+  TEST_PARSE_INT_SUCCESS_H("18446744073709551615", max_unsigned, false, 0);
+  TEST_PARSE_INT_SUCCESS_H("0xFFFFFFFFFFFFFFFF", max_unsigned, false, 0);
+  TEST_PARSE_INT_SUCCESS_H("0xFFFFFFFFFFFFFFFFll", max_unsigned, false, 2);
 
   // Large octal
   hostmax_t large_octal = {01777777777777777777777ULL};
@@ -341,27 +345,72 @@ static void test_partial_ranges(void) {
   TestSourceMgr_done(&tsm);
 }
 
-/// Test error location reporting.
-static void test_error_locations(void) {
+/// Parse \p source, which must fail with exactly one error containing \p message, and check
+/// that the error is at \p startOff with the range [\p startOff, \p endOff), both relative to
+/// the start of \p source. An \p endOff of -1 means that the error has no range.
+///
+/// \param source the literal
+/// \param message a substring of the expected error message
+/// \param startOff the expected offset of the error location
+/// \param endOff the expected offset of the end of the error range, or -1 for no range
+static void expectErrorRange(const char *source, const char *message, int startOff, int endOff) {
   TestSourceMgr tsm;
   TestSourceMgr_init(&tsm);
+  TestSourceMgr_setSource(&tsm, source, "test.c");
+  const char *start = tsm.testBuffer->buffer.start;
 
-  // Multi-line source with error
-  TestSourceMgr_setSource(&tsm, "123xyz456", "test.c");
-
-  SMRange range = TestSourceMgr_getSourceRange(&tsm);
   ParsedInt pi;
-  bool result = ParseHostInt_parse(&tsm.sm, range, &pi);
-
-  TEST_ASSERT(!result, "ParseHostInt_parse should fail");
-  TEST_ASSERT(TestSourceMgr_hasErrors(&tsm), "Should have errors");
-
-  // The error should point to where parsing stopped
+  TEST_ASSERT(
+      !ParseHostInt_parse(&tsm.sm, TestSourceMgr_getSourceRange(&tsm), &pi),
+      "ParseHostInt_parse should fail");
+  TEST_ASSERT(TestSourceMgr_hasExactlyNErrors(&tsm, 1), "Expected exactly one error");
+  TEST_ASSERT(TestSourceMgr_hasErrorContaining(&tsm, message), "Missing expected error message");
   CapturedDiagnostic *diag = TestSourceMgr_getFirstError(&tsm);
-  TEST_ASSERT(diag != NULL, "Should have captured error diagnostic");
-  TEST_ASSERT(diag->line == 1, "Error should be on line 1");
+  TEST_ASSERT(diag->primaryLoc == start + startOff, "Wrong error location");
+  if (endOff < 0) {
+    TEST_ASSERT(diag->primaryRange.start == NULL, "The error should have no range");
+  } else {
+    TEST_ASSERT(diag->primaryRange.start == start + startOff, "Wrong error range start");
+    TEST_ASSERT(diag->primaryRange.end == start + endOff, "Wrong error range end");
+  }
 
   TestSourceMgr_done(&tsm);
+}
+
+/// Test error locations and ranges: an invalid character is included in the range, unless it is
+/// a control character; an overflow highlights up to the first digit that doesn't fit.
+static void test_error_locations(void) {
+  expectErrorRange("123xyz456", "invalid integer constant", 0, 4);
+  expectErrorRange("0x1g", "invalid hex constant", 0, 4);
+  expectErrorRange("089", "invalid octal constant", 0, 2);
+  expectErrorRange("0x1\x19", "invalid hex constant", 0, 3);
+  expectErrorRange("0x", "invalid hex constant", 0, 2);
+  expectErrorRange("0xu", "invalid hex constant", 0, 2);
+  expectErrorRange("ul", "invalid integer constant", 0, 2);
+  expectErrorRange("abc", "invalid integer constant", 0, -1);
+  expectErrorRange("18446744073709551616", "integer literal is too large", 0, 20);
+  expectErrorRange("184467440737095516150", "integer literal is too large", 0, 21);
+  expectErrorRange("0x123456789abcdef01", "hex literal is too large", 0, 19);
+  expectErrorRange("02000000000000000000000", "octal literal is too large", 0, 23);
+}
+
+/// Test that control bytes are not taken for hex digits: OR-ing 0x20 into 0x10-0x19 used to map
+/// them onto '0'-'9'.
+static void test_control_bytes(void) {
+  TEST_PARSE_INT_FAIL("0x\x15", "invalid hex constant");
+  TEST_PARSE_INT_FAIL("0x1\x19", "invalid hex constant");
+  TEST_PARSE_INT_FAIL("0x\x10\x11", "invalid hex constant");
+  TEST_PARSE_INT_FAIL("1\x15", "invalid integer constant");
+  TEST_PARSE_INT_FAIL("0\x15", "invalid octal constant");
+}
+
+/// Test that ll must be written in one case, also next to u.
+static void test_mixed_case_suffixes(void) {
+  TEST_PARSE_INT_FAIL("42lL", "invalid integer constant");
+  TEST_PARSE_INT_FAIL("42Ll", "invalid integer constant");
+  TEST_PARSE_INT_FAIL("42uLl", "invalid integer constant");
+  TEST_PARSE_INT_FAIL("42lLu", "invalid integer constant");
+  TEST_PARSE_INT_FAIL("0x1Llu", "invalid hex constant");
 }
 
 int test_parsehostint_main(void) {
@@ -380,6 +429,8 @@ int test_parsehostint_main(void) {
   test_zeroed_on_error();
   test_partial_ranges();
   test_error_locations();
+  test_control_bytes();
+  test_mixed_case_suffixes();
 
   printf("All ParseHostInt tests passed!\n");
   return 0;
