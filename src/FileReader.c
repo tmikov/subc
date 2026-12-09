@@ -10,6 +10,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <signal.h>
+#include <stdatomic.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
@@ -41,7 +42,9 @@ struct MappedFile {
 };
 typedef struct MappedFile MappedFile;
 
-/// All files currently mapped. Read by the fault handler.
+/// All files currently mapped. Read by the fault handler, so every change to the list is followed
+/// by a signal fence: the handler must never see a node that is not filled in yet, or one that is
+/// being freed.
 static MappedFile *s_mappedFiles;
 
 /// Whether the fault handler is currently installed.
@@ -49,6 +52,10 @@ static volatile sig_atomic_t s_faultHandlerInstalled;
 
 /// The SIGBUS disposition that was in place before the fault handler was installed.
 static struct sigaction s_prevSigbusAction;
+
+/// Whether s_prevSigbusAction was a handler installed with SA_RESETHAND that has been called, so
+/// that the previous disposition is now SIG_DFL.
+static volatile sig_atomic_t s_prevSigbusReset;
 
 /// Unregisters a mapped file and unmaps it. Used as the BufferZ destructor.
 ///
@@ -64,6 +71,8 @@ static void FileReader_unmap(const BufferZ *buffer, void *context) {
       break;
     }
   }
+  // Unlink the node before it is unmapped and freed.
+  atomic_signal_fence(memory_order_seq_cst);
   munmap(mf->base, mf->size);
   free(mf->name);
   free(mf);
@@ -105,6 +114,8 @@ static bool FileReader_mapFd(int fd, size_t fileSize, const char *name, BufferZ 
   mf->name = xstrdup(name ? name : "<unnamed file>");
   mf->next = s_mappedFiles;
   s_mappedFiles = mf;
+  // Make the filled-in node visible to the fault handler before the mapping is touched below.
+  atomic_signal_fence(memory_order_seq_cst);
 
   base[fileSize] = '\0';
   // The buffer is never written again. If making it read-only fails, it is still usable.
@@ -157,7 +168,8 @@ static bool FileReader_copyRegularFd(int fd, size_t fileSize, BufferZ *buffer) {
 /// \return true on success, false on a read error.
 static bool FileReader_copyUnsizedFd(int fd, bool positional, BufferZ *buffer) {
   GrowableBuffer gb;
-  GrowableBuffer_init(&gb, INITIAL_BUFFER_SIZE);
+  // Room for the first read and the terminator, so the loop doesn't reallocate right away.
+  GrowableBuffer_init(&gb, INITIAL_BUFFER_SIZE + 1);
 
   for (;;) {
     // Leave room for the terminator.
@@ -265,10 +277,13 @@ static void FileReader_writeStderr(const char *s) {
 
 /// Passes a SIGBUS that is not a fault in a mapped file on to the previous disposition.
 ///
-/// A previous handler function is called directly, with the original signal information. For
-/// SIG_DFL and SIG_IGN, the previous disposition is reinstated: a fault then happens again when
-/// the handler returns and the faulting instruction is re-executed, and a signal sent with kill()
-/// is raised again if its action is the default one.
+/// A previous handler function is called directly, with the original signal information; if it
+/// was installed with SA_RESETHAND, the previous disposition becomes SIG_DFL from then on, while
+/// this handler stays installed. A signal sent with kill() that was ignored is dropped. Otherwise
+/// the default action must run, and it terminates the process: SIG_DFL is reinstated, and a signal
+/// sent with kill() is raised again, while a fault happens again when the handler returns and the
+/// faulting instruction is re-executed. A fault is never ignored, since that would re-execute the
+/// instruction forever (Linux terminates the process in that case too).
 ///
 /// \param sig the signal number, SIGBUS.
 /// \param info details of the signal.
@@ -278,15 +293,9 @@ static void FileReader_passOnSigbus(int sig, siginfo_t *info, void *ucontext, bo
   const struct sigaction *prev = &s_prevSigbusAction;
 
   // SIG_DFL and SIG_IGN may be combined with SA_SIGINFO, so check for them first.
-  if (prev->sa_handler != SIG_DFL && prev->sa_handler != SIG_IGN) {
-    if (prev->sa_flags & SA_RESETHAND) {
-      struct sigaction dfl;
-      memset(&dfl, 0, sizeof(dfl));
-      dfl.sa_handler = SIG_DFL;
-      sigemptyset(&dfl.sa_mask);
-      sigaction(SIGBUS, &dfl, NULL);
-      s_faultHandlerInstalled = 0;
-    }
+  if (!s_prevSigbusReset && prev->sa_handler != SIG_DFL && prev->sa_handler != SIG_IGN) {
+    if (prev->sa_flags & SA_RESETHAND)
+      s_prevSigbusReset = 1;
     if (prev->sa_flags & SA_SIGINFO)
       prev->sa_sigaction(sig, info, ucontext);
     else
@@ -294,9 +303,16 @@ static void FileReader_passOnSigbus(int sig, siginfo_t *info, void *ucontext, bo
     return;
   }
 
-  sigaction(SIGBUS, prev, NULL);
+  if (!isFault && !s_prevSigbusReset && prev->sa_handler == SIG_IGN)
+    return;
+
+  struct sigaction dfl;
+  memset(&dfl, 0, sizeof(dfl));
+  dfl.sa_handler = SIG_DFL;
+  sigemptyset(&dfl.sa_mask);
+  sigaction(SIGBUS, &dfl, NULL);
   s_faultHandlerInstalled = 0;
-  if (!isFault && prev->sa_handler == SIG_DFL)
+  if (!isFault)
     raise(sig);
 }
 
@@ -340,7 +356,11 @@ bool FileReader_installMmapFaultHandler(void) {
   memset(&sa, 0, sizeof(sa));
   sa.sa_sigaction = FileReader_onSigbus;
   sa.sa_flags = SA_SIGINFO | (prev.sa_flags & (SA_RESTART | SA_ONSTACK | SA_NODEFER));
+  // An ignored SIGBUS never interrupted anything; restart what can be restarted.
+  if (!(prev.sa_flags & SA_SIGINFO) && prev.sa_handler == SIG_IGN)
+    sa.sa_flags |= SA_RESTART;
   sa.sa_mask = prev.sa_mask;
+  s_prevSigbusReset = 0;
   if (sigaction(SIGBUS, &sa, &s_prevSigbusAction) != 0)
     return false;
   s_faultHandlerInstalled = 1;

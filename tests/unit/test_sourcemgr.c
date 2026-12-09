@@ -4,7 +4,6 @@
 #include "../src/SourceMgr.h"
 
 #include "../src/BufferZ.h"
-#include "../src/FileReader.h"
 #include "../src/xmalloc.h"
 #include "test_common.h"
 

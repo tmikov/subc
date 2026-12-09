@@ -56,10 +56,11 @@ bool FileReader_readFd(int fd, const char *name, unsigned flags, BufferZ *buffer
 
 /// Opens a file read-only and reads it with FileReader_readFd(), passing the path as the name.
 ///
-/// \param path the path of the file to read. NULL fails.
+/// \param path the path of the file to read. NULL fails with errno set to EINVAL.
 /// \param flags a combination of FILE_READER_* flags.
 /// \param buffer the BufferZ to initialize. Must not be NULL.
-/// \return true on success, false if the file could not be opened or read.
+/// \return true on success, false if the file could not be opened or read (errno describes the
+///   error).
 bool FileReader_readPath(const char *path, unsigned flags, BufferZ *buffer);
 
 /// Finds the mapped file containing an address.
@@ -70,22 +71,32 @@ bool FileReader_readPath(const char *path, unsigned flags, BufferZ *buffer);
 ///
 /// \param addr the address to look up.
 /// \return the name of the file mapped at addr, "<unnamed file>" if none was given, or NULL if
-///   addr is not inside a mapped file.
+///   addr is not inside a mapped file. The name is a copy owned by the mapped file's BufferZ: it
+///   stays valid until that BufferZ is finalized.
 const char *FileReader_findMappedFile(const void *addr);
 
 /// Installs a SIGBUS handler that reports faults in mapped files.
 ///
 /// When a mapped file is truncated, or a page of it cannot be read, the handler writes
 /// "fatal error: <name>: file was truncated or could not be read while in use" to stderr and
-/// calls _exit(1). Any other SIGBUS is passed on to the disposition that was in place before:
-/// a previous handler function is called directly with the original signal information; SIG_DFL
-/// and SIG_IGN are reinstated and take effect as if this handler had never been installed. The
-/// previous action's mask and its SA_RESTART, SA_ONSTACK and SA_NODEFER flags are kept, so the
-/// previous handler runs as it asked to, and system calls interrupted by an unrelated SIGBUS
-/// behave as before.
+/// calls _exit(1). Any other SIGBUS is passed on to the disposition that was in place before, as
+/// if this handler had never been installed:
+/// - A previous handler function is called directly with the original signal information. If it
+///   was installed with SA_RESETHAND, later signals get the default action instead.
+/// - An ignored signal is dropped. It is caught now rather than discarded by the kernel, so it
+///   still interrupts the system call it arrives in: the handler is installed with SA_RESTART,
+///   so most calls are restarted, but those that are never restarted (such as nanosleep() and
+///   select()) fail with EINTR. A memory fault cannot be ignored, so it is treated as below.
+/// - Otherwise (the default action, or a memory fault while SIGBUS is ignored) the handler
+///   uninstalls itself and the default action terminates the process.
+///
+/// The handler stays installed in every case except the last. When the previous action is a
+/// handler, its mask and its SA_RESTART, SA_ONSTACK and SA_NODEFER flags are kept, so it runs as
+/// it asked to, and system calls interrupted by an unrelated SIGBUS behave as before.
 ///
 /// Signal handlers are process-wide. Only the owner of the process should call this, and only
-/// if it also passes FILE_READER_ALLOW_MMAP. Calling it more than once has no further effect.
+/// if it also passes FILE_READER_ALLOW_MMAP. Calling it again while the handler is installed has
+/// no further effect.
 ///
 /// \return true if the handler is installed.
 bool FileReader_installMmapFaultHandler(void);
