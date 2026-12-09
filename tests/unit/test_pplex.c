@@ -514,6 +514,44 @@ static void test_lifecycle(void) {
 #endif
 }
 
+/// Starting at a line other than the first one.
+static void test_start_at_line(void) {
+  LexFixture f;
+  Fixture_init(&f, "a\nb c\\\nd\n\ne");
+  PPLex_stopBuffer(&f.lex);
+  const char *start = BufferZ_getStart(&f.sb->buffer);
+
+  // The lines before the start are not lexed; splices after it are.
+  PPLex_startBufferAt(&f.lex, f.sb, start + 2);
+  StringBuffer out;
+  StringBuffer_init(&out);
+  lexRest(&f, &out);
+  TEST_ASSERT(strcmp(out.data, "IDENT(b) _ IDENT(cd) $ $ IDENT(e)") == 0, "from line 2");
+  PPLex_stopBuffer(&f.lex);
+
+  // The last line.
+  PPLex_startBufferAt(&f.lex, f.sb, start + 10);
+  StringBuffer_clear(&out);
+  lexRest(&f, &out);
+  TEST_ASSERT(strcmp(out.data, "IDENT(e)") == 0, "the last line");
+  PPLex_stopBuffer(&f.lex);
+
+  // The first line, as PPLex_startBuffer().
+  PPLex_startBufferAt(&f.lex, f.sb, start);
+  expectToken(&f, TOK_IDENT, "a", 1, 1);
+  PPLex_stopBuffer(&f.lex);
+
+#ifndef NDEBUG
+  TEST_ASSERT_ABORTS_WITH(
+      PPLex_startBufferAt(&f.lex, f.sb, start + 3),
+      "lineStart must be the start of a physical line",
+      "a location inside a line should be rejected");
+#endif
+  StringBuffer_done(&out);
+  PPLex_startBuffer(&f.lex, f.sb);
+  Fixture_done(&f);
+}
+
 int test_pplex_main(void) {
   printf("Running PPLex tests...\n");
   runIsolated(test_punctuators, "punctuators");
@@ -529,6 +567,7 @@ int test_pplex_main(void) {
   runIsolated(test_skip_past_eol, "skipPastEOL");
   runIsolated(test_line_mapping, "#line mappings");
   runIsolated(test_include_name, "header names");
+  runIsolated(test_start_at_line, "starting at a line");
   runIsolated(test_lifecycle, "lifecycle");
   TEST_PASS();
   return 0;

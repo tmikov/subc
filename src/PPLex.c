@@ -190,6 +190,11 @@ void PPLex_done(PPLex *plex) {
 }
 
 void PPLex_startBuffer(PPLex *plex, SourceBuffer *sb) {
+  assert(sb != NULL && "sb cannot be NULL");
+  PPLex_startBufferAt(plex, sb, BufferZ_getStart(&sb->buffer));
+}
+
+void PPLex_startBufferAt(PPLex *plex, SourceBuffer *sb, SMLoc lineStart) {
   assert(plex != NULL && "plex cannot be NULL");
   assert(sb != NULL && "sb cannot be NULL");
   assert(plex->buf_.sb == NULL && "PPLex already started");
@@ -201,6 +206,15 @@ void PPLex_startBuffer(PPLex *plex, SourceBuffer *sb) {
 #endif
 
   PPLexBuffer_init(&plex->buf_, PPLEX_SOURCE_BUFFER, sb);
+  if (lineStart != plex->buf_.curChar) {
+    size_t line = SourceBuffer_getPhysicalLineNumber(sb, lineStart);
+    assert(
+        line != SIZE_MAX && SourceBuffer_getPhysicalLineStart(sb, line) == lineStart &&
+        "lineStart must be the start of a physical line");
+    plex->buf_.curChar = lineStart;
+    plex->buf_.cachedLineStart = lineStart;
+    plex->buf_.cachedLineIndex = line;
+  }
   concatNewLines(plex);
 }
 

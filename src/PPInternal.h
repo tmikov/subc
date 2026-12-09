@@ -66,13 +66,23 @@ typedef struct PPContext {
 /// \return the token, valid until the next call.
 const Token *PP_readSource(PP *pp, bool stopAtDirective);
 
-/// Copy \p len bytes of \p text into a new "<scratch space>" buffer added to the SourceMgr.
+/// Copy \p len bytes of \p text to a new line of a "<scratch space>" buffer of the SourceMgr
+/// (PP::scratchBuf_ on return), so that a token can be spelled there. The texts share large
+/// buffers, one per line; a new buffer is added to the SourceMgr when the current one is full.
 ///
 /// \param pp The preprocessor (must not be NULL).
-/// \param text The text (must not be NULL).
+/// \param text The text (must not be NULL). It must not contain a new-line.
 /// \param len Its length in bytes (must not be 0).
-/// \return the new buffer, owned by the SourceMgr.
-SourceBuffer *PP_newScratchBuffer(PP *pp, const char *text, size_t len);
+/// \return the location of the copy, the start of a physical line of PP::scratchBuf_. A new-line
+///   follows it.
+SMLoc PP_addScratchText(PP *pp, const char *text, size_t len);
+
+/// Warn about a use of __VA_ARGS__ outside the replacement list of a variadic macro (C11
+/// 6.10.3p5).
+///
+/// \param pp The preprocessor (must not be NULL).
+/// \param loc The location of the identifier.
+void PP_warnVaArgs(PP *pp, SMLoc loc);
 
 /// Execute a directive. The current token of the lexer must be the '#' starting it. On return
 /// the current token of the lexer is the TOK_EOL (or TOK_EOF) ending the directive.

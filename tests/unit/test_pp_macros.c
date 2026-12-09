@@ -222,6 +222,24 @@ static void test_redefinition(void) {
   checkPPDiags("#define F(a) 1\n#define F(b) 1\n", "", 0, 1);
   // The new definition replaces the old one.
   checkPPDiags("#define X 1\n#define X 2\nX\n", "2 $", 0, 1);
+
+  // Redefining the invoked macro inside its own arguments: the invocation keeps the old
+  // definition, and the new one is used from then on, even in those arguments (as in GCC).
+  PPFixture f;
+  PPFixture_init(&f, "#define F(x) [x]\nF(1\n#define F(x) {x}\nF(2))\nF(3)\n");
+  StringBuffer out;
+  StringBuffer_init(&out);
+  PPFixture_run(&f, &out);
+  TEST_ASSERT(strcmp(out.data, "[ 1 { 2 } ] $ { 3 } $") == 0, "redefined inside its arguments");
+  TEST_ASSERT(TestSourceMgr_getDiagnosticCount(&f.tsm) == 2, "a warning and a note");
+  TEST_ASSERT(TestSourceMgr_hasWarningAt(&f.tsm, 3, 9, "'F' macro redefined"), "the warning");
+  CapturedDiagnostic *note = TestSourceMgr_getDiagnostic(&f.tsm, 1);
+  TEST_ASSERT(
+      note->kind == DIAG_KIND_NOTE && note->line == 1 && note->column == 9 &&
+          strcmp(note->message, "previous definition is here") == 0,
+      "the note");
+  StringBuffer_done(&out);
+  PPFixture_done(&f);
 }
 
 /// Errors in #define.
@@ -267,9 +285,48 @@ static void test_line_directive(void) {
   PPFixture_done(&f);
 
   checkPPDiags("#line 10u\n#line 2147483648\n#line 1.0\n#line x\n", "", 4, 0);
+  // 4294967300 wraps to 4 in 32 bits; it must be rejected whatever the width of size_t.
+  checkPPDiags("#line 4294967300\n#line 18446744073709551620\n", "", 2, 0);
   checkPPDiags("#line 2147483647\n#line 1 \"a.c\"\n#line 5 \"a\\x41.c\"\n", "", 0, 0);
   checkPPDiags("#line 1 L\"a.c\"\n#line 1 a.c\n#line 1 \"a.c\" x\n", "", 2, 1);
-  checkPPDiags("# 1 \"a.c\" 2\n", "", 1, 0);
+  // Line markers may have flags after the file name (as in GCC and Clang output).
+  checkPPDiags(
+      "# 1 \"<built-in>\" 1\n# 1 \"<built-in>\" 3\n# 1 \"a.c\" 2\n# 1 \"a.c\" 1 3 4\n"
+      "# 1 \"a.c\" 2 3\n# 1 \"a.c\" 4\n# 1 \"a.c\"\t3  /* c */ 4 // c\n",
+      "",
+      0,
+      0);
+  const char *badFlags[] = {
+      "# 1 \"a.c\" 5\n",
+      "# 1 \"a.c\" 0\n",
+      "# 1 \"a.c\" 01\n",
+      "# 1 \"a.c\" 1 2\n",
+      "# 1 \"a.c\" 3 1\n",
+      "# 1 \"a.c\" 3 3\n",
+      "# 1 \"a.c\" x\n",
+      "# 1 \"a.c\" 1x\n",
+      "# 1 2\n",
+  };
+  for (size_t i = 0; i < sizeof(badFlags) / sizeof(badFlags[0]); ++i)
+    checkPPDiags(badFlags[i], "", 1, 0);
+  // #line takes no flags.
+  checkPPDiags("#line 1 \"a.c\" 1\n", "", 0, 1);
+
+  // The mapping of a line marker with flags is applied, and that of an invalid one is dropped.
+  PPFixture_init(&f, "# 7 \"f.c\" 1 3 4\na\n# 20 \"g.c\" 5\nb\n");
+  while ((tok = PP_next(&f.pp))->kind != TOK_IDENT) {
+  }
+  SourceBufferLineInfo info;
+  TEST_ASSERT(SourceMgr_getLineInfo(&f.tsm.sm, tok->range.start, &info), "located");
+  TEST_ASSERT(info.logicalLineNo == 7, "line 7");
+  TEST_ASSERT(strcmp(info.logicalFileName->data, "f.c") == 0, "in f.c");
+  while ((tok = PP_next(&f.pp))->kind != TOK_IDENT) {
+  }
+  TEST_ASSERT(SourceMgr_getLineInfo(&f.tsm.sm, tok->range.start, &info), "located");
+  TEST_ASSERT(info.logicalLineNo == 9, "the invalid line marker is ignored");
+  TEST_ASSERT(strcmp(info.logicalFileName->data, "f.c") == 0, "still in f.c");
+  TEST_ASSERT(TestSourceMgr_hasErrorAt(&f.tsm, 8, 12, "invalid flag"), "the bad flag");
+  PPFixture_done(&f);
 }
 
 /// Arguments nested too deeply are reported instead of overflowing the stack.

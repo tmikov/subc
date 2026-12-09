@@ -174,6 +174,21 @@ void SourceBuffer_done(SourceBuffer *sb) {
   sb->baseLocation_ = NULL;
 }
 
+void SourceBuffer_appendPhysicalLine(SourceBuffer *sb, SMLoc lineStart) {
+  assert(sb != NULL && "sb cannot be NULL");
+#ifndef NDEBUG
+  SMLoc lastStart = (SMLoc)*SmallVoidVector_back(&sb->physicalLines_);
+  assert(
+      (uintptr_t)lineStart > (uintptr_t)lastStart &&
+      (uintptr_t)lineStart < (uintptr_t)BufferZ_getEnd(&sb->buffer) &&
+      "the new line must start after the last line and before the end of the buffer");
+  assert(
+      memchr(lastStart, '\n', (size_t)(lineStart - lastStart)) == lineStart - 1 &&
+      "the last line must end with the only new-line before the new line");
+#endif
+  SmallVoidVector_pushBack(&sb->physicalLines_, (void *)lineStart);
+}
+
 void SourceBuffer_appendLogicalLineMapping(
     SourceBuffer *sb,
     SMLoc startLoc,

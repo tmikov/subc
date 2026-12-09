@@ -174,8 +174,18 @@ static inline SourceMgr *PPLex_getSourceMgr(const PPLex *plex) {
 ///   SourceMgr too and refer to it as their base, so it must live as long as they do.
 void PPLex_startBuffer(PPLex *plex, SourceBuffer *sb);
 
-/// Stop lexing the buffer started with PPLex_startBuffer(). Another buffer can be started
-/// afterwards.
+/// Start lexing a buffer at the start of one of its physical lines instead of its beginning, as
+/// if the lines before it did not exist. No other buffer may be active. The preprocessor uses it
+/// to lex a line of a scratch buffer.
+///
+/// \param plex The lexer (must not be NULL).
+/// \param sb The buffer to lex (must not be NULL), with the same requirements as for
+///   PPLex_startBuffer().
+/// \param lineStart The start of a physical line of \p sb.
+void PPLex_startBufferAt(PPLex *plex, SourceBuffer *sb, SMLoc lineStart);
+
+/// Stop lexing the buffer started with PPLex_startBuffer() or PPLex_startBufferAt(). Another
+/// buffer can be started afterwards.
 ///
 /// \param plex The lexer (must not be NULL, with an active buffer).
 void PPLex_stopBuffer(PPLex *plex);

@@ -64,8 +64,9 @@ typedef struct LogicalLineDescriptor LogicalLineDescriptor;
 
 /// Source buffer with line tracking and #line directive support.
 ///
-/// The physical lines are known from initialization on: there is always at least one line, even
-/// in an empty buffer. A newline ends a line; a final newline does not start a new (empty) line.
+/// The physical lines are known from initialization on (except in a buffer written later, see
+/// SourceBuffer_appendPhysicalLine()): there is always at least one line, even in an empty
+/// buffer. A newline ends a line; a final newline does not start a new (empty) line.
 ///
 /// A SourceBuffer must not be copied by value: its vectors may point into its own inline storage.
 /// SourceBuffer_moveInit() is the way to move one.
@@ -194,6 +195,18 @@ static inline size_t SourceBuffer_getPhysicalLineCount(const SourceBuffer *sb) {
   assert(sb != NULL && "sb cannot be NULL");
   return sb->physicalLines_.size;
 }
+
+/// Add a physical line to a buffer whose text is written after initialization, like the
+/// preprocessor's scratch buffers: the memory of such a buffer is owned by its writer, and the
+/// part after the start of its last physical line is filled with text that has no new-line
+/// until the writer overwrites it with lines. After overwriting the start of that part with a
+/// line ending in a new-line, the writer calls this to start the next line after it. The text
+/// before \p lineStart must not change afterwards.
+///
+/// \param sb The SourceBuffer (must not be NULL)
+/// \param lineStart The start of the new line: right after a '\n' that follows the start of the
+///   last line (and is the only new-line since that start), and before the end of the buffer
+void SourceBuffer_appendPhysicalLine(SourceBuffer *sb, SMLoc lineStart);
 
 /// Add a logical line mapping from a #line directive. The mapping applies to all locations from
 /// \p startLoc up to the next mapping. The physical line containing \p startLoc gets the logical

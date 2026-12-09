@@ -861,6 +861,61 @@ static void test_logical_line_limit(void) {
   printf("  ✓ Logical line limit\n");
 }
 
+/// Test a buffer whose text is written after initialization, one line at a time.
+static void test_append_physical_line(void) {
+  printf("Testing a buffer written after initialization...\n");
+
+  char data[11];
+  memset(data, ' ', 10);
+  data[10] = '\0';
+  BufferZ buffer;
+  BufferZ_init(&buffer, data, data + 10, NULL, NULL);
+  SourceBuffer sb;
+  SourceBuffer_init(&sb, &buffer, NULL, NULL);
+  TEST_ASSERT(SourceBuffer_getPhysicalLineCount(&sb) == 1, "One line of spaces");
+
+  memcpy(data, "ab\n", 3);
+  SourceBuffer_appendPhysicalLine(&sb, data + 3);
+  memcpy(data + 3, "c\r\n", 3);
+  SourceBuffer_appendPhysicalLine(&sb, data + 6);
+  TEST_ASSERT(SourceBuffer_getPhysicalLineCount(&sb) == 3, "Three lines");
+  StringRef line = SourceBuffer_getPhysicalLineContents(&sb, 0);
+  TEST_ASSERT(line.data == data && line.length == 2, "Line 0 is 'ab'");
+  line = SourceBuffer_getPhysicalLineContents(&sb, 1);
+  TEST_ASSERT(line.data == data + 3 && line.length == 1, "Line 1 is 'c' without CR LF");
+  line = SourceBuffer_getPhysicalLineContents(&sb, 2);
+  TEST_ASSERT(line.data == data + 6 && line.length == 4, "Line 2 is the unwritten part");
+  TEST_ASSERT(SourceBuffer_getPhysicalLineNumber(&sb, data + 4) == 1, "data + 4 is on line 1");
+  SourceBufferLineInfo info;
+  TEST_ASSERT(SourceBuffer_getLineInfo(&sb, data + 7, &info), "Line 2 lookup");
+  TEST_ASSERT(info.physicalLineNo == 2 && info.logicalLineNo == 3, "data + 7 is on line 2");
+
+#ifndef NDEBUG
+  memcpy(data + 6, "d\n", 2);
+  TEST_ASSERT_ABORTS_WITH(
+      SourceBuffer_appendPhysicalLine(&sb, data + 6),
+      "the new line must start after the last line",
+      "A line cannot start at the start of the last line");
+  TEST_ASSERT_ABORTS_WITH(
+      SourceBuffer_appendPhysicalLine(&sb, data + 7),
+      "the last line must end with the only new-line",
+      "A line must start after a new-line");
+  TEST_ASSERT_ABORTS_WITH(
+      SourceBuffer_appendPhysicalLine(&sb, data + 10),
+      "before the end of the buffer",
+      "A line cannot start at the end of the buffer");
+  memcpy(data + 8, "\n", 1);
+  TEST_ASSERT_ABORTS_WITH(
+      SourceBuffer_appendPhysicalLine(&sb, data + 9),
+      "the last line must end with the only new-line",
+      "A line cannot contain a new-line");
+#endif
+
+  SourceBuffer_done(&sb);
+
+  printf("  ✓ Buffer written after initialization\n");
+}
+
 int test_sourcebuffer_main(void) {
   printf("Running SourceBuffer tests...\n");
 
@@ -883,6 +938,7 @@ int test_sourcebuffer_main(void) {
   test_equal_line_pointers();
   test_foreign_location();
   test_logical_line_limit();
+  test_append_physical_line();
 
   printf("All SourceBuffer tests passed!\n");
   return 0;

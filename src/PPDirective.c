@@ -51,19 +51,6 @@ static void errorAndSkip(PP *pp, const char *message) {
   skipLine(pp);
 }
 
-/// Warn about a use of __VA_ARGS__ outside the replacement list of a variadic macro (C11
-/// 6.10.3p5).
-///
-/// \param pp The preprocessor.
-/// \param loc The location of the identifier.
-static void warnVaArgs(PP *pp, SMLoc loc) {
-  SourceMgr_reportWarning(
-      PP_getSourceMgr(pp),
-      loc,
-      WARN_NONE,
-      "__VA_ARGS__ can only appear in the expansion of a variadic macro");
-}
-
 /// Parse the digit sequence of a #line directive or a line marker (C11 6.10.4p3): decimal even
 /// with leading zeros, from 1 to 2147483647. Reports an error if it is invalid. GCC accepts 0 in
 /// a line marker (and emits `# 0 "<built-in>"` itself); we reject it, because a SourceBuffer
@@ -90,12 +77,12 @@ static bool parseLineNumber(PP *pp, const Token *tok, size_t *lineNo) {
           "invalid line directive: the line number must be a simple digit sequence");
       return false;
     }
-    value = value * 10 + (size_t)(*p - '0');
-    if (value > PP_MAX_LINE_NUMBER) {
-      // Keep checking the digits, but stop accumulating.
-      overflow = true;
-      value = PP_MAX_LINE_NUMBER;
-    }
+    // Check before accumulating, so that even a 32-bit size_t cannot wrap around.
+    size_t digit = (size_t)(*p - '0');
+    if (value > (PP_MAX_LINE_NUMBER - digit) / 10)
+      overflow = true; // Keep checking the digits, but stop accumulating.
+    else
+      value = value * 10 + digit;
   }
 
   if (value == 0 || overflow) {
@@ -140,11 +127,41 @@ static bool internFileName(PP *pp, const Token *tok, UniqString **out) {
   return ok;
 }
 
+/// Check the flags of a GNU line marker after its file name, which are otherwise ignored: 1
+/// (entering an included file) or 2 (returning to a file), then 3 (a system header), then 4
+/// (implicitly extern "C"), each optional but in this order, as GCC requires. Reports an error
+/// if they are invalid.
+///
+/// \param pp The preprocessor. The current token is the first one after the file name that is
+///   not white space.
+/// \return true if the flags are valid, with the current token ending the directive; false
+///   after reporting an error and skipping the rest of the directive.
+static bool checkLineMarkerFlags(PP *pp) {
+  unsigned last = 0;
+  for (const Token *tok = &pp->lex_.tok; !isEndOfLine(tok);) {
+    unsigned flag = 0;
+    if (tok->kind == TOK_NUMBER && SMRange_size(tok->range) == 1 && *tok->range.start >= '1' &&
+        *tok->range.start <= '4')
+      flag = (unsigned)(*tok->range.start - '0');
+    if (flag <= last || (last == 1 && flag == 2)) {
+      SourceMgr_reportErrorWithRange(
+          PP_getSourceMgr(pp), tok->range, "invalid flag in line marker directive");
+      skipLine(pp);
+      return false;
+    }
+    last = flag;
+    nextTok(pp);
+    tok = skipWs(pp);
+  }
+  return true;
+}
+
 /// Execute a #line directive or a GNU line marker. The current token is the first token after
 /// `line` (or after '#' for a line marker).
 ///
 /// \param pp The preprocessor.
-/// \param lineMarker True for a line marker, where extra tokens are an error.
+/// \param lineMarker True for a line marker, which may have flags after the file name (extra
+///   tokens are an error), false for #line (extra tokens are a warning).
 static void processLineDirective(PP *pp, bool lineMarker) {
   size_t lineNo;
   if (!parseLineNumber(pp, &pp->lex_.tok, &lineNo)) {
@@ -169,11 +186,11 @@ static void processLineDirective(PP *pp, bool lineMarker) {
     tok = skipWs(pp);
   }
 
-  if (!isEndOfLine(tok)) {
-    if (lineMarker) {
-      errorAndSkip(pp, "extra tokens at end of line marker directive");
+  if (lineMarker) {
+    // Without a file name, the directive has ended already.
+    if (!checkLineMarkerFlags(pp))
       return;
-    }
+  } else if (!isEndOfLine(tok)) {
     SourceMgr_reportWarning(
         PP_getSourceMgr(pp),
         tok->range.start,
@@ -209,7 +226,7 @@ static bool parseParameterList(PP *pp, PPMacro *minfo) {
   for (;;) {
     if (tok->kind == TOK_IDENT) {
       if (tok->u.ident == pp->pp_va_args_)
-        warnVaArgs(pp, tok->range.start);
+        PP_warnVaArgs(pp, tok->range.start);
       bool inserted;
       UintptrVoidTableEntry *entry =
           UintptrVoidTable_insertKey(&pp->params_, (uintptr_t)tok->u.ident, &inserted);
@@ -322,7 +339,7 @@ static bool collectReplacementList(PP *pp, PPMacro *minfo) {
           copy.kind = TOK_PP_MACRO_VA_ARGS;
           copy.u.ppParamIndex = minfo->paramCount;
         } else {
-          warnVaArgs(pp, copy.range.start);
+          PP_warnVaArgs(pp, copy.range.start);
         }
       }
     } else if (copy.kind == TOK_POUNDPOUND) {
@@ -417,11 +434,11 @@ static void defineMacro(PP *pp, const PPMacro *minfo) {
     StringBuffer_done(&msg);
   }
 
-  // An expansion of the old definition may be in progress (the directive is inside the
-  // arguments of an invocation): it stays disabled until it ends.
-  bool disabled = macro->disabled;
+  // Directives run only when the context stack is empty (only then does readToken() read the
+  // source), so no macro is disabled. A directive among the arguments of an invocation runs
+  // before the expansion is pushed, and expandFunctionLike() keeps a copy of the definition.
+  assert(!macro->disabled && "directives run with an empty context stack");
   *macro = *minfo;
-  macro->disabled = disabled;
 }
 
 /// Execute a #define directive. The current token is `define`.
@@ -435,7 +452,7 @@ static void processDefineDirective(PP *pp) {
     return;
   }
   if (tok->u.ident == pp->pp_va_args_)
-    warnVaArgs(pp, tok->range.start);
+    PP_warnVaArgs(pp, tok->range.start);
 
   PPMacro minfo = {.name = tok->u.ident, .nameLoc = tok->range.start};
   minfo.paramStart = pp->paramNames_.size;

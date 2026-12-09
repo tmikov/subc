@@ -41,6 +41,64 @@ static void test_stringify(void) {
   PPFixture_done(&f);
 }
 
+/// The tokens created by # and ## share scratch buffers, each on its own line.
+static void test_scratch_buffers(void) {
+  PPFixture f;
+  // Long enough to need several scratch buffers.
+  StringBuffer src;
+  StringBuffer_initFromCString(&src, "#define S(x) #x\n#define C(a, b) a ## b\n");
+  for (unsigned i = 0; i < 2000; ++i)
+    StringBuffer_appendSprintf(&src, "S(s%u) C(c, %u)\n", i, i);
+  StringBuffer_append(&src, "S(");
+  for (unsigned i = 0; i < 5000; ++i)
+    StringBuffer_pushBack(&src, 'x');
+  StringBuffer_append(&src, ") S(y)\n");
+  PPFixture_init(&f, src.data);
+
+  SourceMgr *sm = &f.tsm.sm;
+  unsigned buffers = 0;
+  BufferID prevBuf = INVALID_BUFFER_ID;
+  size_t prevLine = 0;
+  char expected[16];
+  for (unsigned i = 0; i < 2002; ++i) {
+    for (unsigned j = 0; j < (i < 2000 ? 2 : 1); ++j) {
+      const Token *tok;
+      while ((tok = PP_next(&f.pp))->kind == TOK_WHITESPACE || tok->kind == TOK_EOL) {
+      }
+      if (i < 2000) {
+        snprintf(expected, sizeof(expected), j ? "c%u" : "\"s%u\"", i);
+        TEST_ASSERT(
+            SMRange_size(tok->range) == strlen(expected) &&
+                memcmp(tok->range.start, expected, strlen(expected)) == 0,
+            "the spelling");
+      }
+      SourceBufferLineInfo info;
+      TEST_ASSERT(SourceMgr_getLineInfo(sm, tok->range.start, &info), "located");
+      TEST_ASSERT(strcmp(info.physicalFileName->data, "<scratch space>") == 0, "scratch space");
+      // Each token is a whole line of its buffer.
+      TEST_ASSERT(
+          info.lineContents.data == tok->range.start &&
+              info.lineContents.length == SMRange_size(tok->range),
+          "a line of its own");
+      BufferID buf = SourceMgr_findBufferContainingLoc(sm, tok->range.start);
+      if (buf != prevBuf) {
+        ++buffers;
+        prevBuf = buf;
+      } else {
+        TEST_ASSERT(info.physicalLineNo == prevLine + 1, "the next line of the buffer");
+      }
+      prevLine = info.physicalLineNo;
+    }
+  }
+  // About 26000 bytes of text in 4096-byte buffers, plus one for the long string literal.
+  if (buffers < 3 || buffers > 12)
+    printf("  %u scratch buffers\n", buffers);
+  TEST_ASSERT(buffers >= 3 && buffers <= 12, "few buffers");
+  TEST_ASSERT(TestSourceMgr_getDiagnosticCount(&f.tsm) == 0, "no diagnostics");
+  StringBuffer_done(&src);
+  PPFixture_done(&f);
+}
+
 /// The ## operator (C11 6.10.3.3).
 static void test_paste(void) {
   const char *cat = "#define CAT(a, b) a ## b\n";
@@ -261,6 +319,7 @@ static void test_hash_hash_example(void) {
 int test_pp_ops_main(void) {
   printf("Running PP operator tests...\n");
   PPFixture_runIsolated(test_stringify, "# operator");
+  PPFixture_runIsolated(test_scratch_buffers, "scratch buffers");
   PPFixture_runIsolated(test_paste, "## operator");
   PPFixture_runIsolated(test_invalid_paste, "invalid ##");
   PPFixture_runIsolated(test_va_args, "__VA_ARGS__");

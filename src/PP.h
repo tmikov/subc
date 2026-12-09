@@ -9,8 +9,9 @@
 /// PP_next().
 ///
 /// Implemented: object-like and function-like macros with the # and ## operators and
-/// __VA_ARGS__, #line and GNU line markers (`# 33 "file"`; unlike GCC, their line number
-/// must be at least 1 like that of #line, so GCC's `# 0 "<built-in>"` markers are rejected). Not
+/// __VA_ARGS__, #line and GNU line markers (`# 33 "file" 1 3`; the flags after the file name
+/// are checked and ignored; unlike GCC, the line number must be at least 1 like that of #line,
+/// so GCC's `# 0 "<built-in>"` markers are rejected). Not
 /// implemented yet: #include, #undef, the conditional directives, #error and #pragma (reported as
 /// invalid preprocessing directives), predefined macros, the `defined` operator and _Pragma.
 ///
@@ -21,8 +22,8 @@
 ///
 /// Every token produced by a macro expansion has Token::macroInvocation set to the location of
 /// the name of the outermost macro invocation in the source, while its range keeps its spelling
-/// (in the source, in a macro definition, or, for a token created by # or ##, in a new
-/// "<scratch space>" buffer added to the SourceMgr). An identifier that must never be
+/// (in the source, in a macro definition, or, for a token created by # or ##, on its own line
+/// of a "<scratch space>" buffer added to the SourceMgr). An identifier that must never be
 /// macro-expanded again (C11 6.10.3.4p2) has TOKEN_FLAG_MACRO_PAINTED.
 ///
 /// All fields of PP are private: use the functions below.
@@ -47,6 +48,14 @@ struct PP {
   StringTable *st_;
   /// The file name of the scratch buffers holding tokens created by # and ##.
   UniqString *scratchName_;
+  /// The scratch buffer being filled: the text of each token is a line of it, and the part
+  /// after the last line is filled with spaces.
+  SourceBuffer *scratchBuf_;
+  /// Where the next text goes in \c scratchBuf_: the start of its last physical line, or its
+  /// end when it is full.
+  char *scratchCur_;
+  /// Number of bytes from \c scratchCur_ to the end of \c scratchBuf_.
+  size_t scratchLeft_;
   /// A single space in a scratch buffer: the spelling of all white space inside macro
   /// arguments, so that a new-line there reads as a space to consumers of the tokens.
   SMRange space_;
@@ -92,7 +101,8 @@ typedef struct PP PP;
 ///   keeps these buffers, so \p alloc must outlive the tokens and every use of their locations,
 ///   such as a diagnostic reported at one.
 /// \param sm Source manager for diagnostics; continuation and scratch buffers are added to it
-///   (must not be NULL).
+///   (must not be NULL). The macro definitions refer to the text of the buffers it owns, so it
+///   must outlive the preprocessor.
 /// \param identTable String table for identifiers (must not be NULL).
 /// \param st String table for the file names of #line directives (must not be NULL).
 void PP_init(PP *pp, BumpAlloc *alloc, SourceMgr *sm, StringTable *identTable, StringTable *st);
@@ -115,7 +125,9 @@ static inline SourceMgr *PP_getSourceMgr(const PP *pp) {
 ///
 /// \param pp The preprocessor (must not be NULL).
 /// \param sb The buffer (must not be NULL). It must have been added to the preprocessor's
-///   SourceMgr, which owns it (see PPLex_startBuffer()).
+///   SourceMgr, which owns it (see PPLex_startBuffer()). Its text must stay valid and unchanged
+///   until PP_done(), even after PP_stop(): the returned tokens and the macros it defines refer
+///   to it. This matters when the SourceBuffer is a view of memory it does not own.
 void PP_start(PP *pp, SourceBuffer *sb);
 
 /// Stop preprocessing the buffer started with PP_start(), discarding any macro expansion in

@@ -11,6 +11,9 @@
 /// Returned by PP_readSource() when it stops at a directive.
 static const Token s_directiveTok = {.kind = TOK_EOF};
 
+/// The size of a scratch buffer, unless a text needs a larger one.
+#define PP_SCRATCH_BUFFER_SIZE 4096
+
 /// \param identTable The identifier table.
 /// \param str A NUL-terminated identifier.
 /// \return the identifier \p str, interned in \p identTable.
@@ -29,9 +32,11 @@ void PP_init(PP *pp, BumpAlloc *alloc, SourceMgr *sm, StringTable *identTable, S
   pp->alloc_ = alloc;
   pp->st_ = st;
   pp->scratchName_ = StringTable_getString(st, StringRef_fromCString("<scratch space>"));
-  SourceBuffer *spaceBuf = PP_newScratchBuffer(pp, " ", 1);
-  pp->space_.start = BufferZ_getStart(&spaceBuf->buffer);
-  pp->space_.end = BufferZ_getEnd(&spaceBuf->buffer);
+  pp->scratchBuf_ = NULL;
+  pp->scratchCur_ = NULL;
+  pp->scratchLeft_ = 0;
+  pp->space_.start = PP_addScratchText(pp, " ", 1);
+  pp->space_.end = pp->space_.start + 1;
 
   pp->ctx_ = NULL;
   pp->argDepth_ = 0;
@@ -96,19 +101,22 @@ static const Token *lexNext(PP *pp) {
   return &pp->lex_.tok;
 }
 
+void PP_warnVaArgs(PP *pp, SMLoc loc) {
+  SourceMgr_reportWarning(
+      PP_getSourceMgr(pp),
+      loc,
+      WARN_NONE,
+      "__VA_ARGS__ can only appear in the expansion of a variadic macro");
+}
+
 /// Warn if \p tok is __VA_ARGS__, which may only appear in the replacement list of a variadic
 /// macro (C11 6.10.3p5).
 ///
 /// \param pp The preprocessor.
 /// \param tok A token from the source, outside of directives.
 static void checkVaArgs(PP *pp, const Token *tok) {
-  if (tok->kind == TOK_IDENT && tok->u.ident == pp->pp_va_args_) {
-    SourceMgr_reportWarning(
-        PP_getSourceMgr(pp),
-        tok->range.start,
-        WARN_NONE,
-        "__VA_ARGS__ can only appear in the expansion of a variadic macro");
-  }
+  if (tok->kind == TOK_IDENT && tok->u.ident == pp->pp_va_args_)
+    PP_warnVaArgs(pp, tok->range.start);
 }
 
 const Token *PP_readSource(PP *pp, bool stopAtDirective) {
@@ -152,19 +160,42 @@ const Token *PP_readSource(PP *pp, bool stopAtDirective) {
   }
 }
 
-SourceBuffer *PP_newScratchBuffer(PP *pp, const char *text, size_t len) {
-  assert(pp != NULL && "pp cannot be NULL");
-  assert(text != NULL && "text cannot be NULL");
-  assert(len != 0 && "a scratch buffer cannot be empty");
-
-  char *data = BumpAlloc_alloc(pp->alloc_, len + 1);
-  memcpy(data, text, len);
-  data[len] = '\0';
+/// Add a new scratch buffer of \p size bytes, filled with spaces, to the SourceMgr and make it
+/// the current one.
+///
+/// \param pp The preprocessor.
+/// \param size The size of the buffer, not counting its NUL terminator (must not be 0).
+static void newScratchBuffer(PP *pp, size_t size) {
+  char *data = BumpAlloc_alloc(pp->alloc_, size + 1);
+  memset(data, ' ', size);
+  data[size] = '\0';
 
   BufferZ bufZ;
-  BufferZ_init(&bufZ, data, data + len, NULL, NULL);
+  BufferZ_init(&bufZ, data, data + size, NULL, NULL);
   SourceBuffer *sb = xmalloc(sizeof(SourceBuffer));
   SourceBuffer_init(sb, &bufZ, pp->scratchName_, NULL);
   SourceMgr_addBuffer(PP_getSourceMgr(pp), sb);
-  return sb;
+  pp->scratchBuf_ = sb;
+  pp->scratchCur_ = data;
+  pp->scratchLeft_ = size;
+}
+
+SMLoc PP_addScratchText(PP *pp, const char *text, size_t len) {
+  assert(pp != NULL && "pp cannot be NULL");
+  assert(text != NULL && "text cannot be NULL");
+  assert(len != 0 && "a scratch text cannot be empty");
+  assert(memchr(text, '\n', len) == NULL && "a scratch text cannot contain a new-line");
+
+  // The text and its new-line.
+  if (pp->scratchLeft_ <= len)
+    newScratchBuffer(pp, len < PP_SCRATCH_BUFFER_SIZE ? PP_SCRATCH_BUFFER_SIZE : len + 1);
+  char *start = pp->scratchCur_;
+  memcpy(start, text, len);
+  start[len] = '\n';
+  pp->scratchCur_ += len + 1;
+  pp->scratchLeft_ -= len + 1;
+  // A final new-line does not start a line.
+  if (pp->scratchLeft_)
+    SourceBuffer_appendPhysicalLine(pp->scratchBuf_, pp->scratchCur_);
+  return start;
 }

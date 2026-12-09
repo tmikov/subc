@@ -340,19 +340,18 @@ static PPArgRange expandArg(PP *pp, PPArgs *args, size_t index) {
   return result;
 }
 
-/// Create a token in a new scratch buffer.
+/// Create a token spelled in a scratch buffer.
 ///
 /// \param pp The preprocessor.
 /// \param kind The token kind.
-/// \param text The text of the token.
+/// \param text The text of the token, without a new-line.
 /// \param len Its length (must not be 0).
 /// \param tok Receives the token.
 static void makeScratchToken(PP *pp, TokenKind kind, const char *text, size_t len, Token *tok) {
-  SourceBuffer *sb = PP_newScratchBuffer(pp, text, len);
   memset(tok, 0, sizeof(*tok));
   tok->kind = kind;
-  tok->range.start = BufferZ_getStart(&sb->buffer);
-  tok->range.end = BufferZ_getEnd(&sb->buffer);
+  tok->range.start = PP_addScratchText(pp, text, len);
+  tok->range.end = tok->range.start + len;
 }
 
 /// Apply the # operator (C11 6.10.3.2p2): spell the tokens of an argument as a character string
@@ -402,7 +401,7 @@ static void stringify(PP *pp, PPArgs *args, size_t index, SMLoc opLoc, Token *ou
   StringBuffer_done(&str);
 }
 
-/// Lex the concatenation of the spellings of \p lhs and \p rhs in a new scratch buffer.
+/// Lex the concatenation of the spellings of \p lhs and \p rhs in a scratch buffer.
 ///
 /// \param pp The preprocessor.
 /// \param lhs The left operand of ##.
@@ -416,18 +415,21 @@ static bool lexPasted(PP *pp, const Token *lhs, const Token *rhs, StringBuffer *
   // "//" and "/*" would start a comment.
   if (lhs->kind == TOK_DIV && (*rhs->range.start == '/' || *rhs->range.start == '*'))
     return false;
+  // No token of two or more characters ends with a backslash or a carriage return, and lexing
+  // the text would splice its line with the next one of the scratch buffer.
+  char last = text->data[text->length - 1];
+  if (last == '\\' || last == '\r')
+    return false;
 
-  SourceBuffer *sb = PP_newScratchBuffer(pp, text->data, text->length);
-  PPLex_startBuffer(&pp->scratchLex_, sb);
+  SMLoc start = PP_addScratchText(pp, text->data, text->length);
+  PPLex_startBufferAt(&pp->scratchLex_, pp->scratchBuf_, start);
   PPLex_next(&pp->scratchLex_);
   *out = pp->scratchLex_.tok;
   PPLex_stopBuffer(&pp->scratchLex_);
 
-  // A single token must cover the whole text; it may be in another buffer if the text was
-  // spliced by a final backslash.
+  // A single token must cover the whole text.
   return out->kind != TOK_WHITESPACE && out->kind != TOK_EOL && out->kind != TOK_EOF &&
-      out->range.start == BufferZ_getStart(&sb->buffer) &&
-      out->range.end == BufferZ_getEnd(&sb->buffer);
+      out->range.start == start && out->range.end == start + text->length;
 }
 
 /// Apply the ## operator (C11 6.10.3.3) to the last token of \p out and \p rhs. A placemarker

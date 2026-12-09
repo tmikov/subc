@@ -50,9 +50,17 @@
 // CHECK: {{.*}}.c:[[@LINE-1]]:7: error: \x used with no following hex digits
 
 #100 "test.c" 100
-// CHECK: {{.*}}.c:[[@LINE-1]]:15: error: extra tokens at end of line marker directive
+// CHECK: {{.*}}.c:[[@LINE-1]]:15: error: invalid flag in line marker directive
+
+#100 "test.c" 3 1
+// CHECK: {{.*}}.c:[[@LINE-1]]:17: error: invalid flag in line marker directive
 
 #\
     100\
     100
 // CHECK: {{.*}}.c:[[@LINE-1]]:5: error: invalid filename in line directive
+
+// The flags of a valid line marker are ignored.
+# 500 "flags.c" 1 3 4
+"\xQ";
+// CHECK: flags.c:500:2: error: \x used with no following hex digits
