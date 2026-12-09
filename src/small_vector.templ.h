@@ -18,10 +18,11 @@
 /// Like xmalloc(), the functions never fail: running out of memory, or a capacity whose size in
 /// bytes does not fit in size_t, aborts the program.
 
-/// Element type for the vector
+// ELEMENT_TYPE_DECL expands to whatever the element type needs (e.g. an #include), or nothing.
 #ifdef TEMPL_TOOL
 ELEMENT_TYPE_DECL
 #else
+/// Placeholder element type, used only when the template itself is compiled.
 typedef void *ELEMENT_TYPE;
 #endif
 
@@ -129,7 +130,7 @@ static inline void SmallVectorTempl_pushBack(SmallVectorTempl *vector, ELEMENT_T
   if (vector->size < vector->capacity) {
     // Fast path - we have capacity
     vector->data[vector->size] = value;
-    vector->size++;
+    ++vector->size;
   } else {
     // Slow path - need to grow
     SmallVectorTempl_pushBackSlow(vector, value);
@@ -175,9 +176,10 @@ void SmallVectorTempl_insert(SmallVectorTempl *vector, size_t index, ELEMENT_TYP
 /// Remove the element at the specified position, shifting the following elements down.
 /// \param vector Vector to modify (must not be NULL)
 /// \param index Position to remove from
-/// \param value_out If not NULL, receives the removed element
+/// \param valueOut If not NULL, receives the removed element. It may point into the vector
+///   itself: the element is stored after the others have been shifted.
 /// \return true if the element was removed, false if \p index >= size (nothing is changed)
-bool SmallVectorTempl_erase(SmallVectorTempl *vector, size_t index, ELEMENT_TYPE *value_out);
+bool SmallVectorTempl_erase(SmallVectorTempl *vector, size_t index, ELEMENT_TYPE *valueOut);
 
 /// Remove the elements in the range [first, last), shifting the following elements down.
 /// \param vector Vector to modify (must not be NULL)

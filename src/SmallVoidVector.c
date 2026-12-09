@@ -1,5 +1,5 @@
 /// Generated from small_vector.templ.c.
-/// hash: 7bd940ee604cc3689d9542954658e3bd
+/// hash: e9b63b8269b930ea313325090111b342
 /// -DELEMENT_TYPE_DECL=
 /// -DSmallVectorTempl=SmallVoidVector
 /// -DELEMENT_TYPE=void *
@@ -18,6 +18,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+/// \param vector Vector to check
 /// \return true if the vector is using inline storage.
 static inline bool isInlineStorage(SmallVoidVector *vector) {
   return vector->data == vector->inlineStorage;
@@ -140,7 +141,7 @@ void SmallVoidVector_pushBackSlow(SmallVoidVector *vector, void * value) {
   ensureCapacity(vector, vector->size + 1);
 
   vector->data[vector->size] = value;
-  vector->size++;
+  ++vector->size;
 }
 
 void * *SmallVoidVector_popBack(SmallVoidVector *vector) {
@@ -149,8 +150,7 @@ void * *SmallVoidVector_popBack(SmallVoidVector *vector) {
   if (vector->size == 0)
     return NULL;
 
-  vector->size--;
-
+  --vector->size;
   return &vector->data[vector->size];
 }
 
@@ -168,9 +168,8 @@ void SmallVoidVector_resize(SmallVoidVector *vector, size_t newSize, void * fill
     ensureCapacity(vector, newSize);
 
     // Fill new elements with fillValue
-    for (size_t i = vector->size; i < newSize; i++) {
+    for (size_t i = vector->size; i < newSize; ++i)
       vector->data[i] = fillValue;
-    }
   }
   // If shrinking, we just update the size (no reallocation needed)
 
@@ -222,18 +221,17 @@ void SmallVoidVector_insert(SmallVoidVector *vector, size_t index, void * value)
   }
 
   vector->data[index] = value;
-  vector->size++;
+  ++vector->size;
 }
 
-bool SmallVoidVector_erase(SmallVoidVector *vector, size_t index, void * *value_out) {
+bool SmallVoidVector_erase(SmallVoidVector *vector, size_t index, void * *valueOut) {
   assert(vector != NULL && "vector cannot be NULL");
 
   if (index >= vector->size)
     return false;
 
-  if (value_out != NULL) {
-    *value_out = vector->data[index];
-  }
+  // Read the element before shifting and store it after, so valueOut may point into the vector.
+  void * erased = vector->data[index];
 
   // Shift elements to the left to fill the gap
   if (index < vector->size - 1) {
@@ -242,8 +240,10 @@ bool SmallVoidVector_erase(SmallVoidVector *vector, size_t index, void * *value_
         &vector->data[index + 1],
         (vector->size - index - 1) * sizeof(void *));
   }
+  --vector->size;
 
-  vector->size--;
+  if (valueOut != NULL)
+    *valueOut = erased;
   return true;
 }
 
@@ -253,9 +253,8 @@ bool SmallVoidVector_eraseRange(SmallVoidVector *vector, size_t first, size_t la
   if (first > last || last > vector->size)
     return false;
 
-  if (first == last) {
+  if (first == last)
     return true; // Empty range, nothing to do
-  }
 
   size_t elementsToRemove = last - first;
 

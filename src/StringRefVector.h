@@ -1,5 +1,5 @@
 /// Generated from small_vector.templ.h.
-/// hash: e50bcbd0928a1563b7fadc2b6ea11e91
+/// hash: a0207e8754511ebc7adcdf6677c82246
 /// -DELEMENT_TYPE_DECL=#include "StringRef.h"
 /// -DSmallVectorTempl=StringRefVector
 /// -DELEMENT_TYPE=StringRef
@@ -29,9 +29,10 @@
 /// Like xmalloc(), the functions never fail: running out of memory, or a capacity whose size in
 /// bytes does not fit in size_t, aborts the program.
 
-/// Element type for the vector
+// #include "StringRef.h" expands to whatever the element type needs (e.g. an #include), or nothing.
 
 #include "StringRef.h"
+
 
 
 
@@ -140,7 +141,7 @@ static inline void StringRefVector_pushBack(StringRefVector *vector, StringRef v
   if (vector->size < vector->capacity) {
     // Fast path - we have capacity
     vector->data[vector->size] = value;
-    vector->size++;
+    ++vector->size;
   } else {
     // Slow path - need to grow
     StringRefVector_pushBackSlow(vector, value);
@@ -186,9 +187,10 @@ void StringRefVector_insert(StringRefVector *vector, size_t index, StringRef val
 /// Remove the element at the specified position, shifting the following elements down.
 /// \param vector Vector to modify (must not be NULL)
 /// \param index Position to remove from
-/// \param value_out If not NULL, receives the removed element
+/// \param valueOut If not NULL, receives the removed element. It may point into the vector
+///   itself: the element is stored after the others have been shifted.
 /// \return true if the element was removed, false if \p index >= size (nothing is changed)
-bool StringRefVector_erase(StringRefVector *vector, size_t index, StringRef *value_out);
+bool StringRefVector_erase(StringRefVector *vector, size_t index, StringRef *valueOut);
 
 /// Remove the elements in the range [first, last), shifting the following elements down.
 /// \param vector Vector to modify (must not be NULL)

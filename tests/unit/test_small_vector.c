@@ -3,12 +3,13 @@
 
 #include "test_common.h"
 
+#include "StringRefVector.h"
+#include "small_vector.templ.h"
+
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-
-#include "../src/small_vector.templ.h"
 
 /// Test basic initialization and properties
 static void testInit(void) {
@@ -407,6 +408,28 @@ static void testInsert(void) {
   TEST_PASS();
 }
 
+/// Test insert into a full inline vector, which must move the elements to the heap in order.
+static void testInsertToHeap(void) {
+  SmallVectorTempl vec;
+  void *inlineStorage[3];
+  SmallVectorTempl_initInline(&vec, inlineStorage, 3);
+  SmallVectorTempl_pushBack(&vec, (void *)0x1);
+  SmallVectorTempl_pushBack(&vec, (void *)0x2);
+  SmallVectorTempl_pushBack(&vec, (void *)0x3);
+  TEST_ASSERT(vec.data == inlineStorage, "Should still use inline storage");
+
+  // Insert an element read from the vector itself, in the middle.
+  SmallVectorTempl_insert(&vec, 1, *SmallVectorTempl_back(&vec));
+  TEST_ASSERT(vec.data != inlineStorage, "Should have moved to the heap");
+  TEST_ASSERT(vec.size == 4, "Size should be 4");
+  void *expected[] = {(void *)0x1, (void *)0x3, (void *)0x2, (void *)0x3};
+  for (size_t i = 0; i < 4; ++i)
+    TEST_ASSERT_PTR_EQ(expected[i], *SmallVectorTempl_at(&vec, i), "Element should match");
+
+  SmallVectorTempl_done(&vec);
+  TEST_PASS();
+}
+
 /// Test erase functionality
 static void testErase(void) {
   SmallVectorTempl vec;
@@ -449,6 +472,35 @@ static void testErase(void) {
   // Test invalid index
   result = SmallVectorTempl_erase(&vec, 5, NULL);
   TEST_ASSERT(!result, "Erase with invalid index should fail");
+
+  SmallVectorTempl_done(&vec);
+  TEST_PASS();
+}
+
+/// Test erase whose output points into the vector itself.
+static void testEraseIntoSelf(void) {
+  SmallVectorTempl vec;
+  void *inlineStorage[4];
+  SmallVectorTempl_initInline(&vec, inlineStorage, 4);
+  SmallVectorTempl_pushBack(&vec, (void *)0xA);
+  SmallVectorTempl_pushBack(&vec, (void *)0xB);
+  SmallVectorTempl_pushBack(&vec, (void *)0xC);
+
+  // Erase A into the last slot: C must be shifted down before A is stored there, giving [B, C]
+  // with A left in the slot past the end (storing first gave [B, A]).
+  TEST_ASSERT(SmallVectorTempl_erase(&vec, 0, &vec.data[2]), "Erase should succeed");
+  TEST_ASSERT(vec.size == 2, "Size should be 2");
+  TEST_ASSERT_PTR_EQ((void *)0xB, *SmallVectorTempl_at(&vec, 0), "Element 0 should be B");
+  TEST_ASSERT_PTR_EQ((void *)0xC, *SmallVectorTempl_at(&vec, 1), "Element 1 should be C");
+  TEST_ASSERT_PTR_EQ((void *)0xA, vec.data[2], "The removed element should be stored");
+
+  // Erase B into the first slot: the shift gives [C, D], then B is stored over C (storing first
+  // gave [C, D]).
+  SmallVectorTempl_pushBack(&vec, (void *)0xD);
+  TEST_ASSERT(SmallVectorTempl_erase(&vec, 0, &vec.data[0]), "Erase should succeed");
+  TEST_ASSERT(vec.size == 2, "Size should be 2");
+  TEST_ASSERT_PTR_EQ((void *)0xB, *SmallVectorTempl_at(&vec, 0), "Output should get the element");
+  TEST_ASSERT_PTR_EQ((void *)0xD, *SmallVectorTempl_at(&vec, 1), "Element 1 should be D");
 
   SmallVectorTempl_done(&vec);
   TEST_PASS();
@@ -503,8 +555,8 @@ static void testEraseRange(void) {
   TEST_PASS();
 }
 
-/// Test moveInit functionality
-static void testMoveInit(void) {
+/// Test move() into an empty inline destination, from an inline and from a heap source.
+static void testMove(void) {
   SmallVectorTempl src;
   void *srcInlineStorage[3];
 
@@ -572,6 +624,52 @@ static void testMoveInit(void) {
   TEST_PASS();
 }
 
+/// Test the move() cases that copy: an inline source too large for the destination's inline
+/// storage (heap copy), a heap source that fits it (copied in, source block freed), and a
+/// destination that was on the heap (its block is freed). Leaks show up under ASan.
+static void testMoveCopies(void) {
+  void *expected[] = {(void *)0x1, (void *)0x2, (void *)0x3};
+
+  // Inline source with more elements than the destination's inline capacity.
+  SmallVectorTempl src;
+  void *srcInline[3];
+  SmallVectorTempl_initInline(&src, srcInline, 3);
+  for (size_t i = 0; i < 3; ++i)
+    SmallVectorTempl_pushBack(&src, expected[i]);
+  SmallVectorTempl dest;
+  void *destInline[2];
+  SmallVectorTempl_initInline(&dest, destInline, 2);
+  SmallVectorTempl_move(&dest, &src);
+  TEST_ASSERT(dest.data != destInline && dest.data != srcInline, "Dest should get a heap copy");
+  TEST_ASSERT(dest.size == 3 && dest.capacity == 3, "Dest should hold exactly the elements");
+  for (size_t i = 0; i < 3; ++i)
+    TEST_ASSERT_PTR_EQ(expected[i], *SmallVectorTempl_at(&dest, i), "Element should match");
+  TEST_ASSERT(src.size == 0 && src.data == srcInline, "Source should be empty and inline");
+  TEST_ASSERT(src.capacity == 3, "Source capacity should be its inline capacity");
+
+  // dest is now on the heap. Move a heap source that fits dest's inline storage into it: dest's
+  // old block and src's block must both be freed.
+  SmallVectorTempl_pushBack(&src, expected[0]);
+  SmallVectorTempl_pushBack(&src, expected[1]);
+  SmallVectorTempl_reserve(&src, 10);
+  TEST_ASSERT(src.data != srcInline, "Source should be on the heap");
+  SmallVectorTempl_move(&dest, &src);
+  TEST_ASSERT(dest.data == destInline, "Dest should copy into its inline storage");
+  TEST_ASSERT(dest.size == 2 && dest.capacity == 2, "Dest should be back to inline capacity");
+  for (size_t i = 0; i < 2; ++i)
+    TEST_ASSERT_PTR_EQ(expected[i], *SmallVectorTempl_at(&dest, i), "Element should match");
+  TEST_ASSERT(src.size == 0 && src.data == srcInline, "Source should be empty and inline");
+  TEST_ASSERT(src.capacity == 3, "Source capacity should be its inline capacity");
+
+  // The source remains usable.
+  SmallVectorTempl_pushBack(&src, expected[2]);
+  TEST_ASSERT_PTR_EQ(expected[2], *SmallVectorTempl_at(&src, 0), "Source should be reusable");
+
+  SmallVectorTempl_done(&dest);
+  SmallVectorTempl_done(&src);
+  TEST_PASS();
+}
+
 /// Test with larger inline storage
 static void testLargeInlineStorage(void) {
   SmallVectorTempl vec;
@@ -627,41 +725,100 @@ static void testMinimalInlineStorage(void) {
   TEST_PASS();
 }
 
-/// Stress test with many operations
+/// Check that \p vec holds exactly the \p size elements of \p model.
+/// \param vec Vector to check
+/// \param model Expected elements
+/// \param size Expected size
+static void checkAgainstModel(SmallVectorTempl *vec, const intptr_t *model, size_t size) {
+  TEST_ASSERT(vec->size == size, "Size should match the model");
+  for (size_t i = 0; i < size; ++i)
+    TEST_ASSERT_INT_EQ(model[i], (intptr_t)*SmallVectorTempl_at(vec, i), "Element should match");
+}
+
+/// Stress test with many operations, checked against a plain array.
 static void testStress(void) {
   SmallVectorTempl vec;
   void *inlineStorage[8];
+  intptr_t model[200];
+  size_t modelSize = 0;
 
   SmallVectorTempl_initInline(&vec, inlineStorage, 8);
 
-  // Perform many operations
   for (int round = 0; round < 5; ++round) {
     // Push many elements
     for (int i = 0; i < 100; ++i) {
-      SmallVectorTempl_pushBack(&vec, (void *)(intptr_t)(round * 1000 + i));
+      intptr_t value = round * 1000 + i;
+      SmallVectorTempl_pushBack(&vec, (void *)value);
+      model[modelSize++] = value;
     }
+    checkAgainstModel(&vec, model, modelSize);
 
     // Remove some from the middle
     for (int i = 0; i < 20; ++i) {
-      SmallVectorTempl_erase(&vec, vec.size / 2, NULL);
+      size_t pos = vec.size / 2;
+      void *removed;
+      TEST_ASSERT(SmallVectorTempl_erase(&vec, pos, &removed), "Erase should succeed");
+      TEST_ASSERT_INT_EQ(model[pos], (intptr_t)removed, "Removed element should match");
+      memmove(&model[pos], &model[pos + 1], (modelSize - pos - 1) * sizeof(model[0]));
+      --modelSize;
     }
+    checkAgainstModel(&vec, model, modelSize);
 
     // Insert some at various positions
     for (int i = 0; i < 10; ++i) {
-      size_t pos = (size_t)(i * vec.size / 10);
+      size_t pos = (size_t)i * vec.size / 10;
       SmallVectorTempl_insert(&vec, pos, (void *)(intptr_t)(9000 + i));
+      memmove(&model[pos + 1], &model[pos], (modelSize - pos) * sizeof(model[0]));
+      model[pos] = 9000 + i;
+      ++modelSize;
     }
+    checkAgainstModel(&vec, model, modelSize);
 
     // Clear every other round
     if (round % 2 == 1) {
       SmallVectorTempl_clear(&vec);
+      modelSize = 0;
     }
   }
 
-  // Final verification
-  TEST_ASSERT(vec.size > 0 || vec.size == 0, "Should have valid size");
+  // Round 4 started empty: 100 pushed, 20 erased, 10 inserted.
+  TEST_ASSERT(vec.size == 90, "Final size should be 90");
+  checkAgainstModel(&vec, model, modelSize);
 
   SmallVectorTempl_done(&vec);
+  TEST_PASS();
+}
+
+/// Test a generated instance with a struct element type, StringRefVector.
+static void testStringRefVector(void) {
+  StringRefVector vec;
+  StringRef inlineStorage[2];
+  StringRefVector_initInline(&vec, inlineStorage, 2);
+
+  StringRefVector_pushBack(&vec, StringRef_fromCString("a"));
+  StringRefVector_pushBack(&vec, StringRef_fromCString("bb"));
+  StringRefVector_insert(&vec, 1, StringRef_fromCString("ccc"));
+  TEST_ASSERT(vec.data != inlineStorage, "Should have moved to the heap");
+  TEST_ASSERT(vec.size == 3, "Size should be 3");
+  const char *expected[] = {"a", "ccc", "bb"};
+  for (size_t i = 0; i < 3; ++i) {
+    StringRef ref = *StringRefVector_at(&vec, i);
+    TEST_ASSERT(ref.length == strlen(expected[i]), "Length should match");
+    TEST_ASSERT(memcmp(ref.data, expected[i], ref.length) == 0, "Contents should match");
+  }
+
+  // Erase into the vector's own last slot.
+  TEST_ASSERT(StringRefVector_erase(&vec, 0, &vec.data[2]), "Erase should succeed");
+  TEST_ASSERT(vec.size == 2, "Size should be 2");
+  TEST_ASSERT(vec.data[0].length == 3 && vec.data[1].length == 2, "Elements should shift");
+  TEST_ASSERT(vec.data[2].length == 1 && vec.data[2].data[0] == 'a', "Removed element stored");
+
+  // Shrinking back into the inline storage.
+  StringRefVector_shrinkToFit(&vec);
+  TEST_ASSERT(vec.data == inlineStorage, "Should be back in inline storage");
+  TEST_ASSERT(vec.data[1].length == 2 && vec.data[1].data[0] == 'b', "Elements should be kept");
+
+  StringRefVector_done(&vec);
   TEST_PASS();
 }
 
@@ -732,12 +889,16 @@ int test_small_vector_main(void) {
   testShrinkToFit();
   testClear();
   testInsert();
+  testInsertToHeap();
   testErase();
+  testEraseIntoSelf();
   testEraseRange();
-  testMoveInit();
+  testMove();
+  testMoveCopies();
   testLargeInlineStorage();
   testMinimalInlineStorage();
   testStress();
+  testStringRefVector();
   testDoneBug();
 
   printf("All SmallVector tests passed!\n");

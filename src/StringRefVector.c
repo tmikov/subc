@@ -1,5 +1,5 @@
 /// Generated from small_vector.templ.c.
-/// hash: 3cd54e10aadda0ceeb92d7d4477ef3ce
+/// hash: b94cd194f270f4f0fa79586529d151c5
 /// -DELEMENT_TYPE_DECL=#include "StringRef.h"
 /// -DSmallVectorTempl=StringRefVector
 /// -DELEMENT_TYPE=StringRef
@@ -18,6 +18,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+/// \param vector Vector to check
 /// \return true if the vector is using inline storage.
 static inline bool isInlineStorage(StringRefVector *vector) {
   return vector->data == vector->inlineStorage;
@@ -140,7 +141,7 @@ void StringRefVector_pushBackSlow(StringRefVector *vector, StringRef value) {
   ensureCapacity(vector, vector->size + 1);
 
   vector->data[vector->size] = value;
-  vector->size++;
+  ++vector->size;
 }
 
 StringRef *StringRefVector_popBack(StringRefVector *vector) {
@@ -149,8 +150,7 @@ StringRef *StringRefVector_popBack(StringRefVector *vector) {
   if (vector->size == 0)
     return NULL;
 
-  vector->size--;
-
+  --vector->size;
   return &vector->data[vector->size];
 }
 
@@ -168,9 +168,8 @@ void StringRefVector_resize(StringRefVector *vector, size_t newSize, StringRef f
     ensureCapacity(vector, newSize);
 
     // Fill new elements with fillValue
-    for (size_t i = vector->size; i < newSize; i++) {
+    for (size_t i = vector->size; i < newSize; ++i)
       vector->data[i] = fillValue;
-    }
   }
   // If shrinking, we just update the size (no reallocation needed)
 
@@ -222,18 +221,17 @@ void StringRefVector_insert(StringRefVector *vector, size_t index, StringRef val
   }
 
   vector->data[index] = value;
-  vector->size++;
+  ++vector->size;
 }
 
-bool StringRefVector_erase(StringRefVector *vector, size_t index, StringRef *value_out) {
+bool StringRefVector_erase(StringRefVector *vector, size_t index, StringRef *valueOut) {
   assert(vector != NULL && "vector cannot be NULL");
 
   if (index >= vector->size)
     return false;
 
-  if (value_out != NULL) {
-    *value_out = vector->data[index];
-  }
+  // Read the element before shifting and store it after, so valueOut may point into the vector.
+  StringRef erased = vector->data[index];
 
   // Shift elements to the left to fill the gap
   if (index < vector->size - 1) {
@@ -242,8 +240,10 @@ bool StringRefVector_erase(StringRefVector *vector, size_t index, StringRef *val
         &vector->data[index + 1],
         (vector->size - index - 1) * sizeof(StringRef));
   }
+  --vector->size;
 
-  vector->size--;
+  if (valueOut != NULL)
+    *valueOut = erased;
   return true;
 }
 
@@ -253,9 +253,8 @@ bool StringRefVector_eraseRange(StringRefVector *vector, size_t first, size_t la
   if (first > last || last > vector->size)
     return false;
 
-  if (first == last) {
+  if (first == last)
     return true; // Empty range, nothing to do
-  }
 
   size_t elementsToRemove = last - first;
 

@@ -1,5 +1,5 @@
 /// Generated from small_vector.templ.h.
-/// hash: b11319dbf551505a868348b3264578d8
+/// hash: 54187edd7e0ebf09867bc3c17169b00b
 /// -DELEMENT_TYPE_DECL=
 /// -DSmallVectorTempl=SmallVoidVector
 /// -DELEMENT_TYPE=void *
@@ -29,7 +29,8 @@
 /// Like xmalloc(), the functions never fail: running out of memory, or a capacity whose size in
 /// bytes does not fit in size_t, aborts the program.
 
-/// Element type for the vector
+//  expands to whatever the element type needs (e.g. an #include), or nothing.
+
 
 
 
@@ -140,7 +141,7 @@ static inline void SmallVoidVector_pushBack(SmallVoidVector *vector, void * valu
   if (vector->size < vector->capacity) {
     // Fast path - we have capacity
     vector->data[vector->size] = value;
-    vector->size++;
+    ++vector->size;
   } else {
     // Slow path - need to grow
     SmallVoidVector_pushBackSlow(vector, value);
@@ -186,9 +187,10 @@ void SmallVoidVector_insert(SmallVoidVector *vector, size_t index, void * value)
 /// Remove the element at the specified position, shifting the following elements down.
 /// \param vector Vector to modify (must not be NULL)
 /// \param index Position to remove from
-/// \param value_out If not NULL, receives the removed element
+/// \param valueOut If not NULL, receives the removed element. It may point into the vector
+///   itself: the element is stored after the others have been shifted.
 /// \return true if the element was removed, false if \p index >= size (nothing is changed)
-bool SmallVoidVector_erase(SmallVoidVector *vector, size_t index, void * *value_out);
+bool SmallVoidVector_erase(SmallVoidVector *vector, size_t index, void * *valueOut);
 
 /// Remove the elements in the range [first, last), shifting the following elements down.
 /// \param vector Vector to modify (must not be NULL)
