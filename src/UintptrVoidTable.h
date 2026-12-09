@@ -1,9 +1,8 @@
 /// Generated from HashTable.templ.h.
-/// hash: 444e249378f995c77e1d1f5afb5ab128
-/// -DHASHTABLE_TEMPL_SIMPLE_KEY=1
+/// hash: a96c0a06c20cd19acdb801f461bd80b1
 /// -DHASHTABLE_TEMPL=UINTPTR_VOID_TABLE
 /// -DHashTable.templ.h=UintptrVoidTable.h
-/// -DELEMENT_TYPE_DECL=
+/// -DELEMENT_TYPE_DECL=#import <UintptrKey.templ.inc>
 /// -DKEY_TYPE=uintptr_t
 /// -DVALUE_TYPE=void *
 /// -DHashTableTempl=UintptrVoidTable
@@ -11,8 +10,6 @@
 // clang-format off
 
 #line 1 "HashTable.templ.h"
-#pragma once
-
 #ifndef UINTPTR_VOID_TABLE_H
 #define UINTPTR_VOID_TABLE_H
 
@@ -28,13 +25,29 @@
 /// zero bits (the entry array is zero-initialized), and the "tombstone" key that marks a removed
 /// entry. Neither may be used as a real key.
 ///
-/// The table stores keys and values by value and never releases them; if they own resources,
-/// the caller must release them before removing the entry or finalizing the table.
+/// The table stores keys and values by value and never releases them. If a key owns resources,
+/// release them only after its entry is gone (after remove()), or when the whole table is about
+/// to be cleared or finalized with no lookups in between (e.g. while iterating before done()):
+/// insertKey(), set(), remove() and find() compare the stored keys on the probe sequence, which
+/// for some key types (StringRef) reads the memory the key refers to.
 ///
 /// Entry pointers returned by insertKey() and find() stay valid until the next insertKey() or
 /// set() (which may rehash the table), clear() or done(). remove() does not move other entries.
 
-/// Value type for the hash table
+// The key and value types and the key functions isEmptyKey, isTombstoneKey,
+// replaceWithTombstoneKey, equalKey and hashKey.
+
+#line 1 "UintptrKey.templ.inc"
+// Define templated aliases for the UintptrKey functions.
+
+#include "UintptrKey.h"
+
+#define UintptrVoidTable_isEmptyKey UintptrKey_isEmptyKey
+#define UintptrVoidTable_isTombstoneKey UintptrKey_isTombstoneKey
+#define UintptrVoidTable_replaceWithTombstoneKey UintptrKey_replaceWithTombstoneKey
+#define UintptrVoidTable_equalKey UintptrKey_equalKey
+#define UintptrVoidTable_hashKey UintptrKey_hashKey
+#line 29 "HashTable.templ.h"
 
 
 
@@ -50,43 +63,6 @@
 
 
 
-
-
-
-
-/// Functions for handling uintptr_t keys: 0 is the empty key and ~0 is the tombstone key.
-#if 1
-/// Check if a key is the empty key (0).
-static inline bool UintptrVoidTable_isEmptyKey(const uintptr_t *key) {
-  return *key == 0;
-}
-/// Check if a key is the tombstone key (~0).
-static inline bool UintptrVoidTable_isTombstoneKey(const uintptr_t *key) {
-  return *key == ~(uintptr_t)0;
-}
-/// Replace a key with the tombstone key. This is used when removing an entry.
-/// \param key Key to overwrite
-/// \param context The table's context (unused)
-static inline void UintptrVoidTable_replaceWithTombstoneKey(uintptr_t *key, void *context) {
-  *key = ~(uintptr_t)0;
-}
-/// Compare two keys for equality. Only called with real keys, never with the empty or tombstone
-/// key.
-static inline bool UintptrVoidTable_equalKey(const uintptr_t *key1, const uintptr_t *key2) {
-  return *key1 == *key2;
-}
-/// Hash a key to a 32-bit value. Uses the MurmurHash3 64-bit finalizer, so that every key bit
-/// affects the low bits used to index the table (pointer keys have zero low bits).
-static inline uint32_t UintptrVoidTable_hashKey(const uintptr_t *key) {
-  uint64_t h = (uint64_t)*key;
-  h ^= h >> 33;
-  h *= UINT64_C(0xff51afd7ed558ccd);
-  h ^= h >> 33;
-  h *= UINT64_C(0xc4ceb9fe1a85ec53);
-  h ^= h >> 33;
-  return (uint32_t)h;
-}
-#endif
 
 /// Entry in the hash table
 typedef struct {
@@ -98,29 +74,25 @@ typedef struct {
 
 /// Hash table with uintptr_t keys and void * values
 typedef struct {
-  /// Array of capacity entries
-  UintptrVoidTableEntry *entries;
+  /// Array of capacity_ entries
+  UintptrVoidTableEntry *entries_;
   /// Current capacity (always a power of 2, at least 8)
-  size_t capacity;
+  size_t capacity_;
   /// Number of live entries
-  size_t count;
+  size_t count_;
   /// Number of tombstone entries
-  size_t tombstones;
-  /// Opaque pointer passed to the key's replaceWithTombstoneKey function.
-  void *context;
+  size_t tombstones_;
 } UintptrVoidTable;
 
 /// Initialize a new hash table.
 /// \param table Pointer to table to initialize (must not be NULL)
-/// \param context Opaque pointer passed to the key's replaceWithTombstoneKey function (may be
-///     NULL)
 /// \param capacity Initial capacity (must be a power of 2; values below 8 are rounded up to 8)
-void UintptrVoidTable_initWithCapacity(UintptrVoidTable *table, void *context, size_t capacity);
+void UintptrVoidTable_initWithCapacity(UintptrVoidTable *table, size_t capacity);
 
-/// Initialize a new hash table with capacity 256 and NULL context.
+/// Initialize a new hash table with capacity 256.
 /// \param table Pointer to table to initialize (must not be NULL)
 static inline void UintptrVoidTable_init(UintptrVoidTable *table) {
-  UintptrVoidTable_initWithCapacity(table, NULL, 256);
+  UintptrVoidTable_initWithCapacity(table, 256);
 }
 
 /// Finalize a hash table and free its entry array. Keys and values are not released. Calling
@@ -149,7 +121,9 @@ static inline void UintptrVoidTable_set(UintptrVoidTable *table, uintptr_t key, 
   UintptrVoidTable_insertKey(table, key, NULL)->value = value;
 }
 
-/// Remove a key-value pair.
+/// Remove a key-value pair. \p key is hashed and compared with the stored keys on its probe
+/// sequence, including the one being removed, so the memory those keys refer to must still be
+/// valid.
 /// \param table Hash table (must not be NULL)
 /// \param key Key to remove (must not be the empty or tombstone key)
 /// \return true if the key was found and removed, false if the key was not found.
@@ -175,9 +149,9 @@ bool UintptrVoidTable_isEmpty(const UintptrVoidTable *table);
 /// removing entries does not.
 typedef struct {
   /// Table being iterated
-  UintptrVoidTable *table;
+  UintptrVoidTable *table_;
   /// Index of the next entry to examine
-  size_t index;
+  size_t index_;
 } UintptrVoidTableIterator;
 
 /// Initialize an iterator positioned before the first entry of the table.

@@ -162,30 +162,63 @@ static void testRemoval(void) {
   TEST_PASS();
 }
 
-/// Test quadratic probing with collision patterns
+/// Count the probes a lookup of an existing key takes, following the table's probe sequence.
+/// \param table Table containing the key
+/// \param key Key to look up
+/// \return Number of slots examined, including the one holding the key
+static size_t countProbes(const UintptrVoidTable *table, uintptr_t key);
+
+/// Find keys whose home slot is the same in a table of the given capacity.
+/// \param capacity Table capacity (a power of 2)
+/// \param keys Receives \p count keys sharing the home slot of the first one
+/// \param count Number of keys to find
+static void findCollidingKeys(size_t capacity, uintptr_t *keys, size_t count) {
+  uintptr_t key = 1;
+  size_t home = UintptrVoidTable_hashKey(&key) & (capacity - 1);
+  keys[0] = key;
+  for (size_t found = 1; found < count;) {
+    ++key;
+    if ((UintptrVoidTable_hashKey(&key) & (capacity - 1)) == home)
+      keys[found++] = key;
+  }
+}
+
+/// Test quadratic probing with keys that share a home slot, including removing from the middle
+/// of a probe chain.
 static void testQuadraticProbing(void) {
   UintptrVoidTable table;
   UintptrVoidTable_init(&table);
   UintptrVoidTableEntry *entry;
 
-  // Insert keys that will likely collide in initial positions
-  // Using keys that have same low bits to force collisions
-  uintptr_t keys[] = {16, 32, 48, 64, 80}; // All have same low 4 bits after masking
+  enum { COUNT = 5 };
+  uintptr_t keys[COUNT];
+  findCollidingKeys(table.capacity_, keys, COUNT);
   void *values[] = {(void *)0x1, (void *)0x2, (void *)0x3, (void *)0x4, (void *)0x5};
-  size_t count = sizeof(keys) / sizeof(keys[0]);
 
-  // Insert all keys
-  for (size_t i = 0; i < count; i++) {
+  for (size_t i = 0; i < COUNT; ++i)
     UintptrVoidTable_set(&table, keys[i], values[i]);
-  }
-  TEST_ASSERT(UintptrVoidTable_size(&table) == count, "All keys should be inserted");
+  TEST_ASSERT(UintptrVoidTable_size(&table) == COUNT, "All keys should be inserted");
+  TEST_ASSERT(table.capacity_ == 256, "The table should not have grown");
 
-  // Verify all keys can be found
-  for (size_t i = 0; i < count; i++) {
+  // The keys really collide: they take 1, 2, ..., COUNT probes.
+  for (size_t i = 0; i < COUNT; ++i) {
+    TEST_ASSERT(countProbes(&table, keys[i]) == i + 1, "Each key should be one probe further");
     TEST_ASSERT(
         (entry = UintptrVoidTable_find(&table, keys[i])) != NULL, "Should find inserted key");
     TEST_ASSERT_PTR_EQ(entry->value, values[i], "Found value should match");
   }
+
+  // Removing a key in the middle of the chain must not cut off the keys after it.
+  TEST_ASSERT(UintptrVoidTable_remove(&table, keys[1]), "Should remove a key in the chain");
+  TEST_ASSERT(UintptrVoidTable_find(&table, keys[1]) == NULL, "Removed key should be gone");
+  for (size_t i = 2; i < COUNT; ++i) {
+    TEST_ASSERT((entry = UintptrVoidTable_find(&table, keys[i])) != NULL, "Keys after it remain");
+    TEST_ASSERT_PTR_EQ(entry->value, values[i], "Their values remain");
+  }
+  // Re-inserting reuses the tombstone.
+  UintptrVoidTable_set(&table, keys[1], values[1]);
+  TEST_ASSERT(countProbes(&table, keys[1]) == 2, "Re-inserted key should reuse its old slot");
+  TEST_ASSERT(table.tombstones_ == 0, "The tombstone should be reused");
 
   UintptrVoidTable_done(&table);
   TEST_PASS();
@@ -194,7 +227,7 @@ static void testQuadraticProbing(void) {
 /// Test table growth and rehashing
 static void testTableGrowth(void) {
   UintptrVoidTable table;
-  UintptrVoidTable_initWithCapacity(&table, NULL, 16);
+  UintptrVoidTable_initWithCapacity(&table, 16);
   UintptrVoidTableEntry *entry;
 
   // Insert enough keys to trigger growth (>= 3/4 of capacity)
@@ -395,8 +428,8 @@ static void testDoneTwice(void) {
   UintptrVoidTable_set(&table, 42, (void *)0x1);
 
   UintptrVoidTable_done(&table);
-  TEST_ASSERT(table.entries == NULL, "done should release the entries");
-  TEST_ASSERT(table.capacity == 0 && table.count == 0, "done should reset the table");
+  TEST_ASSERT(table.entries_ == NULL, "done should release the entries");
+  TEST_ASSERT(table.capacity_ == 0 && table.count_ == 0, "done should reset the table");
   UintptrVoidTable_done(&table);
   TEST_PASS();
 }
@@ -406,13 +439,13 @@ static void testDoneTwice(void) {
 static void testSmallCapacity(void) {
   for (size_t capacity = 1; capacity <= 8; capacity *= 2) {
     UintptrVoidTable table;
-    UintptrVoidTable_initWithCapacity(&table, NULL, capacity);
-    TEST_ASSERT(table.capacity >= 8, "capacity should be at least 8");
+    UintptrVoidTable_initWithCapacity(&table, capacity);
+    TEST_ASSERT(table.capacity_ >= 8, "capacity should be at least 8");
 
     for (uintptr_t key = 1; key <= 20; ++key) {
       UintptrVoidTable_set(&table, key, (void *)key);
       TEST_ASSERT(UintptrVoidTable_find(&table, 1000) == NULL, "missing key should not be found");
-      TEST_ASSERT(table.count < table.capacity, "table should never be full");
+      TEST_ASSERT(table.count_ < table.capacity_, "table should never be full");
     }
     for (uintptr_t key = 1; key <= 20; ++key) {
       UintptrVoidTableEntry *entry = UintptrVoidTable_find(&table, key);
@@ -427,7 +460,7 @@ static void testSmallCapacity(void) {
 /// the table.
 static void testTombstoneChurn(void) {
   UintptrVoidTable table;
-  UintptrVoidTable_initWithCapacity(&table, NULL, 64);
+  UintptrVoidTable_initWithCapacity(&table, 64);
 
   // A few live keys that must survive the in-place rehashes.
   for (uintptr_t key = 1; key <= 10; ++key)
@@ -438,7 +471,7 @@ static void testTombstoneChurn(void) {
     TEST_ASSERT(UintptrVoidTable_remove(&table, key), "remove should succeed");
   }
 
-  TEST_ASSERT(table.capacity == 64, "capacity should not grow with only tombstones added");
+  TEST_ASSERT(table.capacity_ == 64, "capacity should not grow with only tombstones added");
   TEST_ASSERT(UintptrVoidTable_size(&table) == 10, "live keys should remain");
   for (uintptr_t key = 1; key <= 10; ++key) {
     UintptrVoidTableEntry *entry = UintptrVoidTable_find(&table, key);
@@ -449,15 +482,11 @@ static void testTombstoneChurn(void) {
   TEST_PASS();
 }
 
-/// Count the probes a lookup of an existing key takes, following the table's probe sequence.
-/// \param table Table containing the key
-/// \param key Key to look up
-/// \return Number of slots examined, including the one holding the key
 static size_t countProbes(const UintptrVoidTable *table, uintptr_t key) {
-  size_t mask = table->capacity - 1;
+  size_t mask = table->capacity_ - 1;
   size_t index = UintptrVoidTable_hashKey(&key) & mask;
   size_t probes = 1;
-  for (size_t step = 1; table->entries[index].key != key; ++step) {
+  for (size_t step = 1; table->entries_[index].key != key; ++step) {
     index = (index + step) & mask;
     ++probes;
   }
@@ -488,6 +517,78 @@ static void testAlignedKeySpread(void) {
   TEST_PASS();
 }
 
+/// Test clear() on a populated table, with tombstones.
+static void testClearPopulated(void) {
+  UintptrVoidTable table;
+  UintptrVoidTable_init(&table);
+
+  for (uintptr_t key = 1; key <= 300; ++key)
+    UintptrVoidTable_set(&table, key, (void *)key);
+  for (uintptr_t key = 1; key <= 300; key += 3)
+    UintptrVoidTable_remove(&table, key);
+  size_t capacity = table.capacity_;
+
+  UintptrVoidTable_clear(&table);
+  TEST_ASSERT(UintptrVoidTable_isEmpty(&table), "clear should empty the table");
+  TEST_ASSERT(table.capacity_ == capacity && table.tombstones_ == 0, "clear keeps the capacity");
+  for (uintptr_t key = 1; key <= 300; ++key)
+    TEST_ASSERT(UintptrVoidTable_find(&table, key) == NULL, "cleared keys should be gone");
+  UintptrVoidTableIterator iterator;
+  UintptrVoidTable_createIterator(&table, &iterator);
+  TEST_ASSERT(UintptrVoidTable_iteratorNext(&iterator) == NULL, "a cleared table has no entries");
+
+  bool inserted;
+  UintptrVoidTable_insertKey(&table, 7, &inserted)->value = (void *)70;
+  TEST_ASSERT(inserted && UintptrVoidTable_size(&table) == 1, "insert after clear");
+  TEST_ASSERT(UintptrVoidTable_find(&table, 7)->value == (void *)70, "find after clear");
+
+  UintptrVoidTable_done(&table);
+  TEST_PASS();
+}
+
+/// Test removing entries while iterating, which the iterator allows.
+static void testRemoveDuringIteration(void) {
+  UintptrVoidTable table;
+  UintptrVoidTable_initWithCapacity(&table, 16);
+
+  enum { N = 100 };
+  for (uintptr_t key = 1; key <= N; ++key)
+    UintptrVoidTable_set(&table, key, (void *)key);
+
+  bool seen[N + 1] = {false};
+  size_t visited = 0;
+  UintptrVoidTableIterator iterator;
+  UintptrVoidTable_createIterator(&table, &iterator);
+  UintptrVoidTableEntry *entry;
+  while ((entry = UintptrVoidTable_iteratorNext(&iterator)) != NULL) {
+    uintptr_t key = entry->key;
+    TEST_ASSERT(key >= 1 && key <= N && !seen[key], "each key is visited once");
+    TEST_ASSERT(entry->value == (void *)key, "the entry is intact");
+    seen[key] = true;
+    ++visited;
+    // Remove the current entry when it is even, and also an odd key that is ahead of or behind
+    // the iterator.
+    if (key % 2 == 0)
+      TEST_ASSERT(UintptrVoidTable_remove(&table, key), "remove the current entry");
+    if (key % 10 == 0)
+      UintptrVoidTable_remove(&table, key + 1);
+  }
+  // Every key is visited, except odd keys removed before the iterator reached them.
+  size_t expectedLeft = 0;
+  for (uintptr_t key = 1; key <= N; ++key) {
+    bool removedOdd = key % 2 == 1 && key % 10 == 1 && key > 1;
+    TEST_ASSERT(seen[key] || removedOdd, "keys not removed are visited");
+    if (key % 2 == 1 && !removedOdd) {
+      ++expectedLeft;
+      TEST_ASSERT(UintptrVoidTable_find(&table, key) != NULL, "odd keys remain");
+    }
+  }
+  TEST_ASSERT(visited <= N && UintptrVoidTable_size(&table) == expectedLeft, "sizes agree");
+
+  UintptrVoidTable_done(&table);
+  TEST_PASS();
+}
+
 int test_uintptr_table_main(void) {
   testTableCreation();
   testBasicInsertAndFind();
@@ -504,6 +605,8 @@ int test_uintptr_table_main(void) {
   testSmallCapacity();
   testTombstoneChurn();
   testAlignedKeySpread();
+  testClearPopulated();
+  testRemoveDuringIteration();
 
   return 0;
 }

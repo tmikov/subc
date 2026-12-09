@@ -13,7 +13,7 @@ void StringTable_initWithCapacity(StringTable *table, BumpAlloc *allocator, size
   assert(table != NULL && "Table cannot be NULL");
   assert(allocator != NULL && "Allocator cannot be NULL");
 
-  StringRefVoidTable_initWithCapacity(&table->table, NULL, capacity);
+  StringRefVoidTable_initWithCapacity(&table->table, capacity);
   table->allocator = allocator;
 }
 

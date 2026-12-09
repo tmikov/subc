@@ -40,8 +40,8 @@ void PP_init(PP *pp, BumpAlloc *alloc, SourceMgr *sm, StringTable *identTable, S
   VarSizeVector_initCapacity(&pp->replacements_, sizeof(Token), 128);
   VarSizeVector_initCapacity(&pp->paramNames_, sizeof(UniqString *), 32);
   FixedSizePool_init(&pp->macroPool_, sizeof(PPMacro), 32);
-  UintptrVoidTable_initWithCapacity(&pp->macros_, NULL, 32);
-  UintptrVoidTable_initWithCapacity(&pp->params_, NULL, 16);
+  UintptrVoidTable_initWithCapacity(&pp->macros_, 32);
+  UintptrVoidTable_initWithCapacity(&pp->params_, 16);
 
   pp->atLineStart_ = true;
   pp->lexPending_ = false;

@@ -7,7 +7,8 @@
 /// A StringRef with NULL data is the empty key and one with data == ~0 is the tombstone key, so
 /// real keys must have non-NULL data (a zero-length key such as StringRef_fromCString("") is
 /// fine). The table stores the StringRef itself, not a copy of the characters: the referenced
-/// data must stay valid and unchanged for as long as the entry is in the table.
+/// data must stay valid and unchanged for as long as the entry is in the table, including
+/// during the remove() that takes it out, which compares the stored characters.
 
 #include "StringRef.h"
 
@@ -24,8 +25,7 @@ static inline bool StringRefKey_isTombstoneKey(const StringRef *key) {
 }
 /// Replace a key with the tombstone key. This is used when removing an entry.
 /// \param key Key to overwrite
-/// \param context The table's context (unused)
-static inline void StringRefKey_replaceWithTombstoneKey(StringRef *key, void *context) {
+static inline void StringRefKey_replaceWithTombstoneKey(StringRef *key) {
   key->data = (const char *)~(uintptr_t)0;
   key->length = 0;
 }

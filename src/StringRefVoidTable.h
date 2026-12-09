@@ -1,6 +1,5 @@
 /// Generated from HashTable.templ.h.
-/// hash: f5c0796529f2668128585554b684abe0
-/// -DHASHTABLE_TEMPL_SIMPLE_KEY=0
+/// hash: 98757658e81013dc318964fe1dc07b96
 /// -DHASHTABLE_TEMPL=STRINGREF_VOID_TABLE
 /// -DHashTable.templ.h=StringRefVoidTable.h
 /// -DELEMENT_TYPE_DECL=#import <StringRefKey.templ.inc>
@@ -11,8 +10,6 @@
 // clang-format off
 
 #line 1 "HashTable.templ.h"
-#pragma once
-
 #ifndef STRINGREF_VOID_TABLE_H
 #define STRINGREF_VOID_TABLE_H
 
@@ -28,13 +25,17 @@
 /// zero bits (the entry array is zero-initialized), and the "tombstone" key that marks a removed
 /// entry. Neither may be used as a real key.
 ///
-/// The table stores keys and values by value and never releases them; if they own resources,
-/// the caller must release them before removing the entry or finalizing the table.
+/// The table stores keys and values by value and never releases them. If a key owns resources,
+/// release them only after its entry is gone (after remove()), or when the whole table is about
+/// to be cleared or finalized with no lookups in between (e.g. while iterating before done()):
+/// insertKey(), set(), remove() and find() compare the stored keys on the probe sequence, which
+/// for some key types (StringRef) reads the memory the key refers to.
 ///
 /// Entry pointers returned by insertKey() and find() stay valid until the next insertKey() or
 /// set() (which may rehash the table), clear() or done(). remove() does not move other entries.
 
-/// Value type for the hash table
+// The key and value types and the key functions isEmptyKey, isTombstoneKey,
+// replaceWithTombstoneKey, equalKey and hashKey.
 
 #line 1 "StringRefKey.templ.inc"
 // Define templated aliases for the StringRefKey functions.
@@ -46,7 +47,7 @@
 #define StringRefVoidTable_replaceWithTombstoneKey StringRefKey_replaceWithTombstoneKey
 #define StringRefVoidTable_equalKey StringRefKey_equalKey
 #define StringRefVoidTable_hashKey StringRefKey_hashKey
-#line 27 "HashTable.templ.h"
+#line 29 "HashTable.templ.h"
 
 
 
@@ -62,41 +63,6 @@
 
 
 
-
-
-/// Functions for handling uintptr_t keys: 0 is the empty key and ~0 is the tombstone key.
-#if 0
-/// Check if a key is the empty key (0).
-static inline bool StringRefVoidTable_isEmptyKey(const uintptr_t *key) {
-  return *key == 0;
-}
-/// Check if a key is the tombstone key (~0).
-static inline bool StringRefVoidTable_isTombstoneKey(const uintptr_t *key) {
-  return *key == ~(uintptr_t)0;
-}
-/// Replace a key with the tombstone key. This is used when removing an entry.
-/// \param key Key to overwrite
-/// \param context The table's context (unused)
-static inline void StringRefVoidTable_replaceWithTombstoneKey(uintptr_t *key, void *context) {
-  *key = ~(uintptr_t)0;
-}
-/// Compare two keys for equality. Only called with real keys, never with the empty or tombstone
-/// key.
-static inline bool StringRefVoidTable_equalKey(const uintptr_t *key1, const uintptr_t *key2) {
-  return *key1 == *key2;
-}
-/// Hash a key to a 32-bit value. Uses the MurmurHash3 64-bit finalizer, so that every key bit
-/// affects the low bits used to index the table (pointer keys have zero low bits).
-static inline uint32_t StringRefVoidTable_hashKey(const uintptr_t *key) {
-  uint64_t h = (uint64_t)*key;
-  h ^= h >> 33;
-  h *= UINT64_C(0xff51afd7ed558ccd);
-  h ^= h >> 33;
-  h *= UINT64_C(0xc4ceb9fe1a85ec53);
-  h ^= h >> 33;
-  return (uint32_t)h;
-}
-#endif
 
 /// Entry in the hash table
 typedef struct {
@@ -108,29 +74,25 @@ typedef struct {
 
 /// Hash table with StringRef keys and void * values
 typedef struct {
-  /// Array of capacity entries
-  StringRefVoidTableEntry *entries;
+  /// Array of capacity_ entries
+  StringRefVoidTableEntry *entries_;
   /// Current capacity (always a power of 2, at least 8)
-  size_t capacity;
+  size_t capacity_;
   /// Number of live entries
-  size_t count;
+  size_t count_;
   /// Number of tombstone entries
-  size_t tombstones;
-  /// Opaque pointer passed to the key's replaceWithTombstoneKey function.
-  void *context;
+  size_t tombstones_;
 } StringRefVoidTable;
 
 /// Initialize a new hash table.
 /// \param table Pointer to table to initialize (must not be NULL)
-/// \param context Opaque pointer passed to the key's replaceWithTombstoneKey function (may be
-///     NULL)
 /// \param capacity Initial capacity (must be a power of 2; values below 8 are rounded up to 8)
-void StringRefVoidTable_initWithCapacity(StringRefVoidTable *table, void *context, size_t capacity);
+void StringRefVoidTable_initWithCapacity(StringRefVoidTable *table, size_t capacity);
 
-/// Initialize a new hash table with capacity 256 and NULL context.
+/// Initialize a new hash table with capacity 256.
 /// \param table Pointer to table to initialize (must not be NULL)
 static inline void StringRefVoidTable_init(StringRefVoidTable *table) {
-  StringRefVoidTable_initWithCapacity(table, NULL, 256);
+  StringRefVoidTable_initWithCapacity(table, 256);
 }
 
 /// Finalize a hash table and free its entry array. Keys and values are not released. Calling
@@ -159,7 +121,9 @@ static inline void StringRefVoidTable_set(StringRefVoidTable *table, StringRef k
   StringRefVoidTable_insertKey(table, key, NULL)->value = value;
 }
 
-/// Remove a key-value pair.
+/// Remove a key-value pair. \p key is hashed and compared with the stored keys on its probe
+/// sequence, including the one being removed, so the memory those keys refer to must still be
+/// valid.
 /// \param table Hash table (must not be NULL)
 /// \param key Key to remove (must not be the empty or tombstone key)
 /// \return true if the key was found and removed, false if the key was not found.
@@ -185,9 +149,9 @@ bool StringRefVoidTable_isEmpty(const StringRefVoidTable *table);
 /// removing entries does not.
 typedef struct {
   /// Table being iterated
-  StringRefVoidTable *table;
+  StringRefVoidTable *table_;
   /// Index of the next entry to examine
-  size_t index;
+  size_t index_;
 } StringRefVoidTableIterator;
 
 /// Initialize an iterator positioned before the first entry of the table.

@@ -249,7 +249,7 @@ static void testEmptyStringSentinels(void) {
 
   // Find a key whose home slot is the home slot of "", so that a tombstone ends up in front of
   // "" on its probe sequence.
-  size_t mask = table.capacity - 1;
+  size_t mask = table.capacity_ - 1;
   char buf[32];
   StringRef other;
   for (unsigned i = 0;; ++i) {
@@ -503,13 +503,20 @@ static void testLongStrings(void) {
       (entry = StringRefVoidTable_find(&table, longKey)) != NULL, "Should find long string");
   TEST_ASSERT_PTR_EQ(entry->value, longValue, "Long string value should match");
 
-  // Test with slightly different long string
-  longStr[500] = 'y'; // Change one character
-  StringRef differentLongKey = StringRef_fromCString(longStr);
+  // Test with a slightly different long string, in its own buffer: the table refers to the
+  // characters of longStr, so they must not change.
+  char otherStr[1024];
+  memcpy(otherStr, longStr, sizeof(otherStr));
+  otherStr[500] = 'y'; // Change one character
+  StringRef differentLongKey = StringRef_fromCString(otherStr);
   void *differentValue = (void *)0x20000;
 
   StringRefVoidTable_set(&table, differentLongKey, differentValue);
   TEST_ASSERT(StringRefVoidTable_size(&table) == 2, "Should have two distinct long strings");
+  TEST_ASSERT(
+      StringRefVoidTable_find(&table, longKey)->value == longValue &&
+          StringRefVoidTable_find(&table, differentLongKey)->value == differentValue,
+      "Both long strings should be found with their values");
 
   StringRefVoidTable_done(&table);
   TEST_PASS();
@@ -549,6 +556,33 @@ static void testCollisions(void) {
   TEST_PASS();
 }
 
+/// Test clear() on a populated table: the StringRef keys are gone, and the same strings can be
+/// inserted again.
+static void testClearPopulated(void) {
+  StringRefVoidTable table;
+  StringRefVoidTable_initWithCapacity(&table, 8);
+  const char *words[] = {"alpha", "beta", "gamma", "delta", "epsilon", "zeta", "eta", "theta"};
+  size_t n = sizeof(words) / sizeof(words[0]);
+
+  for (size_t i = 0; i < n; ++i)
+    StringRefVoidTable_set(&table, StringRef_fromCString(words[i]), (void *)(uintptr_t)(i + 1));
+  StringRefVoidTable_remove(&table, StringRef_fromCString("beta"));
+
+  StringRefVoidTable_clear(&table);
+  TEST_ASSERT(StringRefVoidTable_isEmpty(&table), "clear should empty the table");
+  for (size_t i = 0; i < n; ++i) {
+    TEST_ASSERT(
+        StringRefVoidTable_find(&table, StringRef_fromCString(words[i])) == NULL,
+        "cleared keys should be gone");
+  }
+  bool inserted;
+  StringRefVoidTable_insertKey(&table, StringRef_fromCString("gamma"), &inserted);
+  TEST_ASSERT(inserted && StringRefVoidTable_size(&table) == 1, "insert after clear");
+
+  StringRefVoidTable_done(&table);
+  TEST_PASS();
+}
+
 int test_stringref_void_table_main(void) {
   testTableCreation();
   testBasicInsertAndFind();
@@ -563,6 +597,7 @@ int test_stringref_void_table_main(void) {
   testNullValue();
   testIterator();
   testIteratorWithTombstones();
+  testClearPopulated();
   testLongStrings();
   testCollisions();
 
