@@ -204,17 +204,31 @@ static void testSteal(void) {
   GrowableBuffer gb;
   GrowableBuffer_init(&gb, 4);
   GrowableBuffer_append(&gb, "steal me", 8);
+  // Write a terminator past 'used', as FileReader does before stealing.
+  GrowableBuffer_ensureCapacity(&gb, gb.used + 1);
+  gb.data[gb.used] = '\0';
 
+  char *original = gb.data;
   size_t size = gb.used;
   char *data = GrowableBuffer_steal(&gb);
   TEST_ASSERT_INT_EQ(size, 8, "size should be 8");
-  TEST_ASSERT(memcmp(data, "steal me", 8) == 0, "stolen data should match");
+  TEST_ASSERT_PTR_EQ(data, original, "steal should return the buffer's own allocation");
+  TEST_ASSERT(memcmp(data, "steal me", 9) == 0, "stolen data should include the terminator");
   TEST_ASSERT_PTR_EQ(gb.data, NULL, "buffer should not own the data any more");
   TEST_ASSERT_INT_EQ(gb.capacity, 0, "capacity should be 0 after steal");
   TEST_ASSERT_INT_EQ(gb.used, 0, "used should be 0 after steal");
 
   // The buffer can be finalized (a no-op) and the data is freed by the caller.
   GrowableBuffer_done(&gb);
+  free(data);
+
+  // An allocated buffer with nothing used still hands over its memory.
+  GrowableBuffer_init(&gb, 16);
+  original = gb.data;
+  data = GrowableBuffer_steal(&gb);
+  TEST_ASSERT_PTR_EQ(data, original, "stealing an unused buffer should return its allocation");
+  TEST_ASSERT_PTR_EQ(gb.data, NULL, "buffer should not own the data any more");
+  TEST_ASSERT_INT_EQ(gb.capacity, 0, "capacity should be 0 after steal");
   free(data);
 
   GrowableBuffer empty = {0};

@@ -88,8 +88,9 @@ void GrowableBuffer_clear(GrowableBuffer *gb);
 /// finalized.
 ///
 /// \param gb Pointer to the GrowableBuffer, must not be NULL
-/// \return The former data pointer (NULL if the buffer had no memory). The caller must release
-///   it with free().
+/// \return The former data pointer, the same allocation of 'capacity' bytes with its contents
+///   unchanged, including any bytes written past 'used' (NULL if the buffer had no memory). The
+///   caller must release it with free().
 char *GrowableBuffer_steal(GrowableBuffer *gb);
 
 /// Finalizes the buffer and frees its allocated memory.
