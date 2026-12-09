@@ -4,13 +4,41 @@
 // clang-format off
 
 #0x
-// CHECK: {{.*}}.c:[[@LINE-1]]:2: error: invalid hex constant
+// CHECK: {{.*}}.c:[[@LINE-1]]:2: error: invalid line directive: the line number must be a simple digit sequence
 
 #9999999999999999999999999999999999999999
-// CHECK: {{.*}}.c:[[@LINE-1]]:2: error: integer literal is too large to be represented in any integer type
+// CHECK: {{.*}}.c:[[@LINE-1]]:2: error: invalid line directive: the line number must be between 1 and 2147483647
 
 #0.1
-// CHECK: {{.*}}.c:[[@LINE-1]]:2: error: invalid line directive: expected integer
+// CHECK: {{.*}}.c:[[@LINE-1]]:2: error: invalid line directive: the line number must be a simple digit sequence
+
+#line x
+// CHECK: {{.*}}.c:[[@LINE-1]]:7: error: invalid line directive: expected integer
+
+#line 0
+// CHECK: {{.*}}.c:[[@LINE-1]]:7: error: invalid line directive: the line number must be between 1 and 2147483647
+
+#line 0x10
+// CHECK: {{.*}}.c:[[@LINE-1]]:7: error: invalid line directive: the line number must be a simple digit sequence
+
+#line 10u
+// CHECK: {{.*}}.c:[[@LINE-1]]:7: error: invalid line directive: the line number must be a simple digit sequence
+
+#line 2147483648
+// CHECK: {{.*}}.c:[[@LINE-1]]:7: error: invalid line directive: the line number must be between 1 and 2147483647
+
+#line 10 L"wide.c"
+// CHECK: {{.*}}.c:[[@LINE-1]]:10: error: invalid filename in line directive
+
+// A directive that ends right after an error must not swallow the next line.
+#line
+"\xG";
+// CHECK: {{.*}}.c:[[@LINE-2]]:6: error: invalid line directive: expected integer
+// CHECK: {{.*}}.c:[[@LINE-2]]:2: error: \x used with no following hex digits
+#define
+"\xH";
+// CHECK: {{.*}}.c:[[@LINE-2]]:8: error: macro name must be an identifier
+// CHECK: {{.*}}.c:[[@LINE-2]]:2: error: \x used with no following hex digits
 
 #100 100
 // CHECK: {{.*}}.c:[[@LINE-1]]:6: error: invalid filename in line directive

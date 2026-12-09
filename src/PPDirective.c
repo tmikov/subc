@@ -1,0 +1,490 @@
+/// \file PPDirective.c
+/// Preprocessing directives: #define (C11 6.10.3), #line (C11 6.10.4) and GNU line markers.
+///
+/// A directive is parsed straight from the lexer: its tokens are never macro-expanded.
+
+#include "PPInternal.h"
+
+#include "ParseString.h"
+#include "StringBuffer.h"
+
+#include <string.h>
+
+/// The largest line number allowed by #line (C11 6.10.4p3).
+#define PP_MAX_LINE_NUMBER 2147483647u
+
+/// Lex the next token of the directive.
+///
+/// \param pp The preprocessor.
+/// \return the new current token of the lexer.
+static const Token *nextTok(PP *pp) {
+  PPLex_next(&pp->lex_);
+  return &pp->lex_.tok;
+}
+
+/// \param pp The preprocessor.
+/// \return the current token of the lexer, or the one after it if it is white space.
+static const Token *skipWs(PP *pp) {
+  const Token *tok = &pp->lex_.tok;
+  return tok->kind == TOK_WHITESPACE ? nextTok(pp) : tok;
+}
+
+/// \return true if \p tok ends a directive.
+static inline bool isEndOfLine(const Token *tok) {
+  return tok->kind == TOK_EOL || tok->kind == TOK_EOF;
+}
+
+/// Skip the rest of the directive, unless the current token already ends it.
+///
+/// \param pp The preprocessor.
+static void skipLine(PP *pp) {
+  if (!isEndOfLine(&pp->lex_.tok))
+    PPLex_skipPastEOL(&pp->lex_);
+}
+
+/// Report an error at the current token and skip the rest of the directive.
+///
+/// \param pp The preprocessor.
+/// \param message The error message.
+static void errorAndSkip(PP *pp, const char *message) {
+  SourceMgr_reportError(PP_getSourceMgr(pp), pp->lex_.tok.range.start, "%s", message);
+  skipLine(pp);
+}
+
+/// Warn about a use of __VA_ARGS__ outside the replacement list of a variadic macro (C11
+/// 6.10.3p5).
+///
+/// \param pp The preprocessor.
+/// \param loc The location of the identifier.
+static void warnVaArgs(PP *pp, SMLoc loc) {
+  SourceMgr_reportWarning(
+      PP_getSourceMgr(pp),
+      loc,
+      WARN_NONE,
+      "__VA_ARGS__ can only appear in the expansion of a variadic macro");
+}
+
+/// Parse the digit sequence of a #line directive or a line marker (C11 6.10.4p3): decimal even
+/// with leading zeros, from 1 to 2147483647. Reports an error if it is invalid. GCC accepts 0 in
+/// a line marker (and emits `# 0 "<built-in>"` itself); we reject it, because a SourceBuffer
+/// cannot represent logical line 0.
+///
+/// \param pp The preprocessor.
+/// \param tok The token.
+/// \param lineNo Receives the line number.
+/// \return true if the line number is valid.
+static bool parseLineNumber(PP *pp, const Token *tok, size_t *lineNo) {
+  if (tok->kind != TOK_NUMBER) {
+    SourceMgr_reportError(
+        PP_getSourceMgr(pp), tok->range.start, "invalid line directive: expected integer");
+    return false;
+  }
+
+  size_t value = 0;
+  bool overflow = false;
+  for (const char *p = tok->range.start; p != tok->range.end; ++p) {
+    if (*p < '0' || *p > '9') {
+      SourceMgr_reportErrorWithRange(
+          PP_getSourceMgr(pp),
+          tok->range,
+          "invalid line directive: the line number must be a simple digit sequence");
+      return false;
+    }
+    value = value * 10 + (size_t)(*p - '0');
+    if (value > PP_MAX_LINE_NUMBER) {
+      // Keep checking the digits, but stop accumulating.
+      overflow = true;
+      value = PP_MAX_LINE_NUMBER;
+    }
+  }
+
+  if (value == 0 || overflow) {
+    SourceMgr_reportErrorWithRange(
+        PP_getSourceMgr(pp),
+        tok->range,
+        "invalid line directive: the line number must be between 1 and 2147483647");
+    return false;
+  }
+  *lineNo = value;
+  return true;
+}
+
+/// Decode the file name of a #line directive, a character string literal, and intern it.
+/// Reports an error if it is invalid.
+///
+/// \param pp The preprocessor.
+/// \param tok The TOK_STRING token.
+/// \param out Receives the interned file name.
+/// \return true on success.
+static bool internFileName(PP *pp, const Token *tok, UniqString **out) {
+  if (tok->flags & TOKEN_FLAG_ERROR)
+    return false; // Already reported.
+  if (*tok->range.start != '"') {
+    // C11 6.10.4p1: a wide string literal is not allowed.
+    SourceMgr_reportError(
+        PP_getSourceMgr(pp), tok->range.start, "invalid filename in line directive");
+    return false;
+  }
+
+  StringBuffer strBuf;
+  StringBuffer_init(&strBuf);
+  StringRef name = {.data = tok->range.start + 1, .length = SMRange_size(tok->range) - 2};
+  bool ok = true;
+  if (tok->flags & TOKEN_FLAG_HAS_ESCAPE) {
+    ok = parseCString(PP_getSourceMgr(pp), tok->range, false, &strBuf);
+    name = (StringRef){.data = strBuf.data, .length = strBuf.length};
+  }
+  if (ok)
+    *out = StringTable_getString(pp->st_, name);
+  StringBuffer_done(&strBuf);
+  return ok;
+}
+
+/// Execute a #line directive or a GNU line marker. The current token is the first token after
+/// `line` (or after '#' for a line marker).
+///
+/// \param pp The preprocessor.
+/// \param lineMarker True for a line marker, where extra tokens are an error.
+static void processLineDirective(PP *pp, bool lineMarker) {
+  size_t lineNo;
+  if (!parseLineNumber(pp, &pp->lex_.tok, &lineNo)) {
+    skipLine(pp);
+    return;
+  }
+
+  // The optional file name.
+  UniqString *fileName = NULL;
+  nextTok(pp);
+  const Token *tok = skipWs(pp);
+  if (!isEndOfLine(tok)) {
+    if (tok->kind != TOK_STRING) {
+      errorAndSkip(pp, "invalid filename in line directive");
+      return;
+    }
+    if (!internFileName(pp, tok, &fileName)) {
+      skipLine(pp);
+      return;
+    }
+    nextTok(pp);
+    tok = skipWs(pp);
+  }
+
+  if (!isEndOfLine(tok)) {
+    if (lineMarker) {
+      errorAndSkip(pp, "extra tokens at end of line marker directive");
+      return;
+    }
+    SourceMgr_reportWarning(
+        PP_getSourceMgr(pp),
+        tok->range.start,
+        WARN_EXTRA_TOKENS,
+        "extra tokens at end of line directive");
+    skipLine(pp);
+  }
+
+  PPLex_appendLogicalLineMapping(&pp->lex_, lineNo, fileName);
+}
+
+/// Parse the parameter list of a function-like macro definition into \p minfo, appending the
+/// names to PP::paramNames_ and mapping them to their indexes in PP::params_. The current token
+/// is the '('. On success the current token is the one after the ')'.
+///
+/// \param pp The preprocessor.
+/// \param minfo The macro being defined.
+/// \return true on success; on error, it is reported and the directive is skipped.
+static bool parseParameterList(PP *pp, PPMacro *minfo) {
+  assert(pp->lex_.tok.kind == TOK_LPAREN);
+  minfo->paramCount = 0;
+  minfo->variadic = false;
+  minfo->paramStart = pp->paramNames_.size;
+  UintptrVoidTable_clear(&pp->params_);
+
+  nextTok(pp);
+  const Token *tok = skipWs(pp);
+  if (tok->kind == TOK_RPAREN) {
+    nextTok(pp);
+    return true;
+  }
+
+  for (;;) {
+    if (tok->kind == TOK_IDENT) {
+      if (tok->u.ident == pp->pp_va_args_)
+        warnVaArgs(pp, tok->range.start);
+      bool inserted;
+      UintptrVoidTableEntry *entry =
+          UintptrVoidTable_insertKey(&pp->params_, (uintptr_t)tok->u.ident, &inserted);
+      if (!inserted) {
+        SourceMgr_reportError(
+            PP_getSourceMgr(pp),
+            tok->range.start,
+            "duplicated macro parameter name '%s'",
+            tok->u.ident->data);
+        goto fail;
+      }
+      entry->value = (void *)(uintptr_t)minfo->paramCount++;
+      *(UniqString **)VarSizeVector_pushBack(&pp->paramNames_) = tok->u.ident;
+      nextTok(pp);
+      tok = skipWs(pp);
+    } else if (tok->kind == TOK_DOTDOTDOT) {
+      minfo->variadic = true;
+      nextTok(pp);
+      tok = skipWs(pp);
+      if (tok->kind != TOK_RPAREN) {
+        SourceMgr_reportError(
+            PP_getSourceMgr(pp),
+            tok->range.start,
+            "expected ')' after '...' in macro parameter list");
+        goto fail;
+      }
+    } else {
+      SourceMgr_reportError(
+          PP_getSourceMgr(pp),
+          tok->range.start,
+          "expected identifier or '...' in macro parameter list");
+      goto fail;
+    }
+
+    if (tok->kind == TOK_RPAREN) {
+      nextTok(pp);
+      return true;
+    }
+    if (tok->kind != TOK_COMMA) {
+      SourceMgr_reportError(
+          PP_getSourceMgr(pp), tok->range.start, "expected ',' or ')' in macro parameter list");
+      goto fail;
+    }
+    nextTok(pp);
+    tok = skipWs(pp);
+  }
+
+fail:
+  VarSizeVector_resize(&pp->paramNames_, minfo->paramStart, NULL);
+  skipLine(pp);
+  return false;
+}
+
+/// Check that each '#' in the replacement list of a function-like macro is followed by a
+/// parameter (C11 6.10.3.2p1).
+///
+/// \param pp The preprocessor.
+/// \param minfo The macro being defined, with its replacement list.
+/// \return true if the replacement list is valid; otherwise an error has been reported.
+static bool checkStringification(PP *pp, const PPMacro *minfo) {
+  for (size_t i = minfo->replStart; i < minfo->replEnd; ++i) {
+    const Token *tok = VarSizeVector_at(&pp->replacements_, i);
+    if (tok->kind != TOK_POUND)
+      continue;
+    size_t j = i + 1;
+    if (j < minfo->replEnd &&
+        ((const Token *)VarSizeVector_at(&pp->replacements_, j))->kind == TOK_WHITESPACE)
+      ++j;
+    const Token *next = j < minfo->replEnd ? VarSizeVector_at(&pp->replacements_, j) : NULL;
+    if (next && (next->kind == TOK_PP_MACRO_PARAM || next->kind == TOK_PP_MACRO_VA_ARGS)) {
+      i = j;
+      continue;
+    }
+    SourceMgr_reportErrorWithRange(
+        PP_getSourceMgr(pp),
+        (SMRange){.start = tok->range.start, .end = next ? next->range.start : tok->range.end},
+        "'#' must be followed by a macro parameter");
+    return false;
+  }
+  return true;
+}
+
+/// Collect the replacement list of the macro being defined into PP::replacements_. The current
+/// token is the first one after the macro name or the parameter list. On return the current
+/// token ends the directive.
+///
+/// \param pp The preprocessor.
+/// \param minfo The macro being defined; its replacement list range is set.
+/// \return true on success; on error, it is reported and nothing is added.
+static bool collectReplacementList(PP *pp, PPMacro *minfo) {
+  minfo->replStart = pp->replacements_.size;
+  minfo->replEnd = minfo->replStart;
+
+  const Token *tok = skipWs(pp);
+  if (tok->kind == TOK_POUNDPOUND) {
+    errorAndSkip(pp, "'##' cannot appear at start of macro expansion");
+    return false;
+  }
+
+  for (; !isEndOfLine(tok); tok = nextTok(pp)) {
+    Token copy = *tok;
+    if (copy.kind == TOK_IDENT) {
+      UintptrVoidTableEntry *entry =
+          minfo->funcLike ? UintptrVoidTable_find(&pp->params_, (uintptr_t)copy.u.ident) : NULL;
+      if (entry) {
+        copy.kind = TOK_PP_MACRO_PARAM;
+        copy.u.ppParamIndex = (size_t)(uintptr_t)entry->value;
+      } else if (copy.u.ident == pp->pp_va_args_) {
+        if (minfo->variadic) {
+          copy.kind = TOK_PP_MACRO_VA_ARGS;
+          copy.u.ppParamIndex = minfo->paramCount;
+        } else {
+          warnVaArgs(pp, copy.range.start);
+        }
+      }
+    } else if (copy.kind == TOK_POUNDPOUND) {
+      // Only a '##' in a replacement list is an operator.
+      copy.kind = TOK_PP_POUNDPOUND;
+    }
+    *(Token *)VarSizeVector_pushBack(&pp->replacements_) = copy;
+  }
+
+  // Trim the trailing white space.
+  if (pp->replacements_.size > minfo->replStart &&
+      ((Token *)VarSizeVector_back(&pp->replacements_))->kind == TOK_WHITESPACE)
+    VarSizeVector_popBack(&pp->replacements_);
+  minfo->replEnd = pp->replacements_.size;
+
+  if (minfo->replEnd > minfo->replStart) {
+    const Token *last = VarSizeVector_back(&pp->replacements_);
+    if (last->kind == TOK_PP_POUNDPOUND) {
+      SourceMgr_reportError(
+          PP_getSourceMgr(pp), last->range.start, "'##' cannot appear at end of macro expansion");
+      goto fail;
+    }
+  }
+  if (minfo->funcLike && !checkStringification(pp, minfo))
+    goto fail;
+  return true;
+
+fail:
+  VarSizeVector_resize(&pp->replacements_, minfo->replStart, NULL);
+  return false;
+}
+
+/// Compare two macro definitions (C11 6.10.3p2): they must be of the same kind, with the same
+/// parameters spelled the same, and identical replacement lists, where any white space
+/// separation is equivalent to any other.
+///
+/// \return true if the definitions are the same.
+static bool equalMacros(PP *pp, const PPMacro *a, const PPMacro *b) {
+  if (a->funcLike != b->funcLike || a->variadic != b->variadic || a->paramCount != b->paramCount ||
+      a->replEnd - a->replStart != b->replEnd - b->replStart)
+    return false;
+
+  for (size_t i = 0; i < a->paramCount; ++i) {
+    if (*(UniqString **)VarSizeVector_at(&pp->paramNames_, a->paramStart + i) !=
+        *(UniqString **)VarSizeVector_at(&pp->paramNames_, b->paramStart + i))
+      return false;
+  }
+
+  for (size_t i = a->replStart, j = b->replStart; i < a->replEnd; ++i, ++j) {
+    const Token *tokA = VarSizeVector_at(&pp->replacements_, i);
+    const Token *tokB = VarSizeVector_at(&pp->replacements_, j);
+    if (tokA->kind != tokB->kind)
+      return false;
+    if (tokA->kind == TOK_WHITESPACE)
+      continue;
+    if (SMRange_size(tokA->range) != SMRange_size(tokB->range) ||
+        memcmp(tokA->range.start, tokB->range.start, SMRange_size(tokA->range)) != 0)
+      return false;
+  }
+  return true;
+}
+
+/// Define a macro, warning if it redefines a different macro.
+///
+/// \param pp The preprocessor.
+/// \param minfo The new definition.
+static void defineMacro(PP *pp, const PPMacro *minfo) {
+  bool inserted;
+  UintptrVoidTableEntry *entry =
+      UintptrVoidTable_insertKey(&pp->macros_, (uintptr_t)minfo->name, &inserted);
+  if (inserted) {
+    PPMacro *macro = FixedSizePool_alloc(&pp->macroPool_);
+    *macro = *minfo;
+    macro->disabled = false;
+    entry->value = macro;
+    return;
+  }
+
+  PPMacro *macro = entry->value;
+  if (!equalMacros(pp, macro, minfo)) {
+    StringBuffer msg;
+    StringBuffer_init(&msg);
+    StringBuffer_sprintf(&msg, "'%s' macro redefined", minfo->name->data);
+    DiagnosticInfo info = {
+        .kind = DIAG_KIND_WARNING,
+        .warningId = WARN_MACRO_REDEFINED,
+        .primaryLoc = minfo->nameLoc,
+        .message = msg.data,
+    };
+    DiagnosticInfo_addSecondaryLoc(&info, macro->nameLoc, "previous definition is here");
+    SourceMgr_reportDiagnostic(PP_getSourceMgr(pp), &info);
+    StringBuffer_done(&msg);
+  }
+
+  // An expansion of the old definition may be in progress (the directive is inside the
+  // arguments of an invocation): it stays disabled until it ends.
+  bool disabled = macro->disabled;
+  *macro = *minfo;
+  macro->disabled = disabled;
+}
+
+/// Execute a #define directive. The current token is `define`.
+///
+/// \param pp The preprocessor.
+static void processDefineDirective(PP *pp) {
+  nextTok(pp);
+  const Token *tok = skipWs(pp);
+  if (tok->kind != TOK_IDENT) {
+    errorAndSkip(pp, "macro name must be an identifier");
+    return;
+  }
+  if (tok->u.ident == pp->pp_va_args_)
+    warnVaArgs(pp, tok->range.start);
+
+  PPMacro minfo = {.name = tok->u.ident, .nameLoc = tok->range.start};
+  minfo.paramStart = pp->paramNames_.size;
+
+  tok = nextTok(pp);
+  if (tok->kind == TOK_LPAREN) {
+    // No white space between the name and '(': a function-like macro.
+    minfo.funcLike = true;
+    if (!parseParameterList(pp, &minfo))
+      return;
+  } else if (!isEndOfLine(tok) && tok->kind != TOK_WHITESPACE) {
+    SourceMgr_reportWarning(
+        PP_getSourceMgr(pp),
+        tok->range.start,
+        WARN_OBJMACRO_NO_SPACE,
+        "ISO C99 requires whitespace after the macro name");
+  }
+
+  if (!collectReplacementList(pp, &minfo)) {
+    VarSizeVector_resize(&pp->paramNames_, minfo.paramStart, NULL);
+    skipLine(pp);
+    return;
+  }
+  defineMacro(pp, &minfo);
+}
+
+void PP_processDirective(PP *pp) {
+  assert(pp->lex_.tok.kind == TOK_POUND && "a directive starts with '#'");
+
+  nextTok(pp);
+  const Token *tok = skipWs(pp);
+  if (isEndOfLine(tok))
+    return; // The null directive.
+
+  if (tok->kind == TOK_NUMBER) {
+    processLineDirective(pp, true);
+    return;
+  }
+  if (tok->kind == TOK_IDENT) {
+    if (tok->u.ident == pp->pp_define_) {
+      processDefineDirective(pp);
+      return;
+    }
+    if (tok->u.ident == pp->pp_line_) {
+      nextTok(pp);
+      skipWs(pp);
+      processLineDirective(pp, false);
+      return;
+    }
+  }
+  errorAndSkip(pp, "invalid preprocessing directive");
+}

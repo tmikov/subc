@@ -6,6 +6,7 @@ include_directories(${PROJECT_SOURCE_DIR}/src)
 # Consolidated test executable
 add_executable(all_tests
     consolidated_tests.c
+    PPFixture.c
     TestSourceMgr.c
     test_algo.c
     test_bufferz.c
@@ -19,6 +20,8 @@ add_executable(all_tests
     test_parsehostfloat.c
     test_parsehostint.c
     test_parsestring.c
+    test_pp_macros.c
+    test_pp_ops.c
     test_pplex.c
     test_rbtree.c
     test_small_vector.c
@@ -67,6 +70,8 @@ add_test(NAME parsestring COMMAND all_tests parsestring)
 add_test(NAME parsehostfloat COMMAND all_tests parsehostfloat)
 add_test(NAME parsehostint COMMAND all_tests parsehostint)
 add_test(NAME pplex COMMAND all_tests pplex)
+add_test(NAME pp_macros COMMAND all_tests pp_macros)
+add_test(NAME pp_ops COMMAND all_tests pp_ops)
 add_test(NAME small_vector COMMAND all_tests small_vector)
 add_test(NAME hello COMMAND all_tests hello)
 add_test(NAME fixedsizepool COMMAND all_tests fixedsizepool)

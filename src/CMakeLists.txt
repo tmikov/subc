@@ -31,7 +31,9 @@ add_library(c99core STATIC
     ParseHostInt.c
     ParseHostFloat.c
     ParseString.c
-    PP.c PP.h
+    PP.c
+    PPDirective.c
+    PPExpand.c
 
 )
 

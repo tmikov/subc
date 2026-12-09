@@ -1,0 +1,696 @@
+/// \file PPExpand.c
+/// Macro expansion (C11 6.10.3): the context stack, the invocation of function-like macros and
+/// the collection of their arguments, argument pre-expansion, the # and ## operators, and
+/// rescanning.
+
+#include "PPInternal.h"
+
+#include "StringBuffer.h"
+
+#include <stdint.h>
+#include <string.h>
+
+/// The maximum number of macro arguments pre-expanded one inside the other. Each level is a
+/// recursive call, so this protects the stack.
+#define PP_MAX_ARG_DEPTH 1024
+
+/// Returned when reading past the end of a barrier context.
+static const Token s_endTok = {.kind = TOK_EOF};
+
+/// The arguments of a function-like macro invocation.
+typedef struct PPArgs {
+  /// vector<Token>: the tokens of all arguments, back to back, as written (not macro-expanded).
+  /// White space, including new-lines, is a single TOK_WHITESPACE token between two other
+  /// tokens, spelled as PP::space_.
+  VarSizeVector toks;
+  /// vector<size_t>: for each argument, the index in \c toks just past its last token. It
+  /// starts at the end of the previous argument (or at 0).
+  VarSizeVector ends;
+  /// vector<Token>: the fully macro-expanded tokens of the arguments expanded so far.
+  VarSizeVector expToks;
+  /// vector<PPArgRange>: for each argument, its range in \c expToks, or {SIZE_MAX, SIZE_MAX} if
+  /// it has not been expanded yet.
+  VarSizeVector expRanges;
+} PPArgs;
+
+/// A range of token indexes.
+typedef struct PPArgRange {
+  /// The first index.
+  size_t start;
+  /// The index just past the last one.
+  size_t end;
+} PPArgRange;
+
+PPMacro *PP_findMacro(PP *pp, UniqString *name) {
+  UintptrVoidTableEntry *entry = UintptrVoidTable_find(&pp->macros_, (uintptr_t)name);
+  return entry ? entry->value : NULL;
+}
+
+/// Push a new context, moving the tokens of \p toks into it and disabling \p macro.
+///
+/// \param pp The preprocessor.
+/// \param macro The macro whose expansion this is, or NULL.
+/// \param toks vector<Token>; left empty.
+/// \return the new context.
+static PPContext *pushContext(PP *pp, PPMacro *macro, VarSizeVector *toks) {
+  PPContext *ctx = FixedSizePool_alloc(&pp->contextPool_);
+  ctx->parent = pp->ctx_;
+  ctx->macro = macro;
+  ctx->barrier = false;
+  ctx->cur = 0;
+  VarSizeVector_initInline(
+      &ctx->tokens, sizeof(Token), ctx->inlineTokens_, COUNT_OF(ctx->inlineTokens_));
+  VarSizeVector_move(&ctx->tokens, toks);
+  if (macro)
+    macro->disabled = true;
+  pp->ctx_ = ctx;
+  return ctx;
+}
+
+/// Pop the innermost context, enabling its macro again.
+///
+/// \param pp The preprocessor (with a context).
+static void popContext(PP *pp) {
+  PPContext *ctx = pp->ctx_;
+  if (ctx->macro)
+    ctx->macro->disabled = false;
+  pp->ctx_ = ctx->parent;
+  VarSizeVector_done(&ctx->tokens);
+  FixedSizePool_free(&pp->contextPool_, ctx);
+}
+
+void PP_popAllContexts(PP *pp) {
+  assert(pp != NULL && "pp cannot be NULL");
+  while (pp->ctx_)
+    popContext(pp);
+}
+
+/// Read the next token without macro-expanding it: from the innermost context that is not
+/// exhausted (popping the exhausted ones), or from the source.
+///
+/// \param pp The preprocessor.
+/// \param stopAtDirective See PP_readSource().
+/// \return the token, valid until the next read. TOK_EOF at the end of a barrier context.
+static const Token *readToken(PP *pp, bool stopAtDirective) {
+  for (PPContext *ctx; (ctx = pp->ctx_) != NULL;) {
+    if (ctx->cur < ctx->tokens.size)
+      return VarSizeVector_at(&ctx->tokens, ctx->cur++);
+    if (ctx->barrier)
+      return &s_endTok;
+    popContext(pp);
+  }
+  return PP_readSource(pp, stopAtDirective);
+}
+
+/// Paint \p tok if it is an identifier naming a disabled macro.
+///
+/// \param pp The preprocessor.
+/// \param tok The token.
+static void paintIfDisabled(PP *pp, Token *tok) {
+  if (tok->kind != TOK_IDENT || (tok->flags & TOKEN_FLAG_MACRO_PAINTED))
+    return;
+  PPMacro *macro = PP_findMacro(pp, tok->u.ident);
+  if (macro && macro->disabled)
+    tok->flags |= TOKEN_FLAG_MACRO_PAINTED;
+}
+
+/// \return the location of the outermost macro invocation that produced \p tok, or its own
+///   location if it comes from the source.
+static inline SMLoc invocationLoc(const Token *tok) {
+  return tok->macroInvocation ? tok->macroInvocation : tok->range.start;
+}
+
+/// Look for the '(' of a function-like macro invocation after its name, skipping white space
+/// and new-lines. The search may leave contexts (enabling their macros), but not a barrier
+/// context, and does not go past a directive. If the next token is not '(', the tokens that
+/// were read are pushed back.
+///
+/// \param pp The preprocessor.
+/// \return true if the '(' was found (and consumed).
+static bool findLParen(PP *pp) {
+  VarSizeVector skipped;
+  Token inlineSkipped[4];
+  VarSizeVector_initInline(&skipped, sizeof(Token), inlineSkipped, COUNT_OF(inlineSkipped));
+
+  bool found = false;
+  for (;;) {
+    const Token *tok = readToken(pp, true);
+    if (tok->kind == TOK_LPAREN) {
+      found = true;
+      break;
+    }
+    // TOK_EOF need not be pushed back: reading again returns it again.
+    if (tok->kind != TOK_EOF)
+      *(Token *)VarSizeVector_pushBack(&skipped) = *tok;
+    if (tok->kind != TOK_WHITESPACE && tok->kind != TOK_EOL)
+      break;
+  }
+
+  if (!found && skipped.size)
+    pushContext(pp, NULL, &skipped);
+  VarSizeVector_done(&skipped);
+  return found;
+}
+
+/// Report an error about an invocation of \p macro, with a note at its definition.
+///
+/// \param pp The preprocessor.
+/// \param macro The macro.
+/// \param loc The location of the error.
+/// \param message The message.
+static void reportMacroError(PP *pp, const PPMacro *macro, SMLoc loc, const char *message) {
+  StringBuffer note;
+  StringBuffer_init(&note);
+  StringBuffer_sprintf(&note, "macro '%s' defined here", macro->name->data);
+  DiagnosticInfo info = {.kind = DIAG_KIND_ERROR, .message = message, .primaryLoc = loc};
+  DiagnosticInfo_addSecondaryLoc(&info, macro->nameLoc, note.data);
+  SourceMgr_reportDiagnostic(PP_getSourceMgr(pp), &info);
+  StringBuffer_done(&note);
+}
+
+/// Finish the current argument: drop its trailing white space and record its end.
+///
+/// \param args The arguments.
+/// \param argStart The index in PPArgs::toks of the first token of the argument.
+static void finishArg(PPArgs *args, size_t argStart) {
+  if (args->toks.size > argStart &&
+      ((Token *)VarSizeVector_back(&args->toks))->kind == TOK_WHITESPACE)
+    VarSizeVector_popBack(&args->toks);
+  *(size_t *)VarSizeVector_pushBack(&args->ends) = args->toks.size;
+}
+
+/// Collect the arguments of an invocation of \p macro up to the closing ')' (C11 6.10.3p10-12),
+/// after the '(' has been read, and check their number. The tokens are not macro-expanded;
+/// identifiers naming disabled macros are painted. New-lines are white space, and directives
+/// on the way are executed.
+///
+/// \param pp The preprocessor.
+/// \param macro The macro.
+/// \param invLoc The location of the invocation.
+/// \param args Receives the arguments (initialized and empty).
+/// \return true on success; on error, it is reported and the invocation must be dropped.
+static bool collectArgs(PP *pp, const PPMacro *macro, SMLoc invLoc, PPArgs *args) {
+  size_t depth = 0;
+  size_t argStart = 0;
+  // The location of the first argument that has no parameter, if any.
+  SMLoc excessLoc = NULL;
+  SMLoc rparenLoc = NULL;
+
+  for (;;) {
+    const Token *tok = readToken(pp, false);
+    if (tok->kind == TOK_EOF) {
+      reportMacroError(pp, macro, invLoc, "unterminated function-like macro invocation");
+      return false;
+    }
+    if (tok->kind == TOK_WHITESPACE || tok->kind == TOK_EOL) {
+      // Drop white space at the start of an argument and merge runs of it.
+      if (args->toks.size == argStart ||
+          ((Token *)VarSizeVector_back(&args->toks))->kind == TOK_WHITESPACE)
+        continue;
+      // Spell it as a single space: a new-line, or a comment spanning lines, must not look like
+      // a line break to the consumers of the expansion.
+      Token *ws = VarSizeVector_pushBack(&args->toks);
+      *ws = *tok;
+      ws->kind = TOK_WHITESPACE;
+      ws->range = pp->space_;
+      continue;
+    }
+
+    if (!excessLoc && !macro->variadic && args->ends.size == macro->paramCount &&
+        args->toks.size == argStart)
+      excessLoc = tok->range.start;
+
+    if (tok->kind == TOK_LPAREN) {
+      ++depth;
+    } else if (tok->kind == TOK_RPAREN) {
+      if (depth == 0) {
+        rparenLoc = tok->range.start;
+        finishArg(args, argStart);
+        break;
+      }
+      --depth;
+    } else if (
+        tok->kind == TOK_COMMA && depth == 0 &&
+        !(macro->variadic && args->ends.size == macro->paramCount)) {
+      // A comma separates arguments, except in the variable arguments.
+      finishArg(args, argStart);
+      argStart = args->toks.size;
+      continue;
+    }
+
+    Token *copy = VarSizeVector_pushBack(&args->toks);
+    *copy = *tok;
+    paintIfDisabled(pp, copy);
+  }
+
+  // A single empty argument is no argument for a macro without parameters.
+  if (macro->paramCount == 0 && !macro->variadic && args->ends.size == 1 && args->toks.size == 0)
+    VarSizeVector_clear(&args->ends);
+
+  size_t argc = args->ends.size;
+  if (argc < macro->paramCount) {
+    reportMacroError(
+        pp, macro, rparenLoc, "too few arguments provided to function-like macro invocation");
+    return false;
+  }
+  if (!macro->variadic && argc > macro->paramCount) {
+    reportMacroError(
+        pp, macro, excessLoc, "too many arguments provided to function-like macro invocation");
+    return false;
+  }
+  if (macro->variadic && argc == macro->paramCount) {
+    // C11 6.10.3p4 requires at least one argument for '...'. Accept an empty one.
+    SourceMgr_reportWarning(
+        PP_getSourceMgr(pp),
+        rparenLoc,
+        WARN_NONE,
+        "ISO C requires at least one argument for the \"...\" in a variadic macro");
+    *(size_t *)VarSizeVector_pushBack(&args->ends) = args->toks.size;
+  }
+
+  PPArgRange notExpanded = {SIZE_MAX, SIZE_MAX};
+  VarSizeVector_resize(&args->expRanges, args->ends.size, &notExpanded);
+  return true;
+}
+
+/// Get the range of an argument in PPArgs::toks.
+///
+/// \param args The arguments.
+/// \param index The argument index.
+/// \return the range of its tokens.
+static PPArgRange argRange(PPArgs *args, size_t index) {
+  PPArgRange r;
+  r.start = index ? *(size_t *)VarSizeVector_at(&args->ends, index - 1) : 0;
+  r.end = *(size_t *)VarSizeVector_at(&args->ends, index);
+  return r;
+}
+
+/// Fully macro-expand an argument in isolation, as if it formed the rest of the input (C11
+/// 6.10.3.1p1), the first time it is needed.
+///
+/// \param pp The preprocessor.
+/// \param args The arguments.
+/// \param index The argument index.
+/// \return the range of the expanded tokens in PPArgs::expToks.
+static PPArgRange expandArg(PP *pp, PPArgs *args, size_t index) {
+  PPArgRange *cached = VarSizeVector_at(&args->expRanges, index);
+  if (cached->start != SIZE_MAX)
+    return *cached;
+
+  PPArgRange raw = argRange(args, index);
+  PPArgRange result = {.start = args->expToks.size};
+  if (pp->argDepth_ == PP_MAX_ARG_DEPTH) {
+    // Too deep: report it and use the argument as it is.
+    if (raw.start != raw.end) {
+      SourceMgr_reportError(
+          PP_getSourceMgr(pp),
+          ((Token *)VarSizeVector_at(&args->toks, raw.start))->range.start,
+          "macro arguments nested too deeply (the limit is %d)",
+          PP_MAX_ARG_DEPTH);
+    }
+    for (size_t i = raw.start; i < raw.end; ++i)
+      VarSizeVector_insert(&args->expToks, args->expToks.size, VarSizeVector_at(&args->toks, i));
+    result.end = args->expToks.size;
+    *(PPArgRange *)VarSizeVector_at(&args->expRanges, index) = result;
+    return result;
+  }
+
+  VarSizeVector toks;
+  VarSizeVector_initCapacity(&toks, sizeof(Token), raw.end - raw.start);
+  for (size_t i = raw.start; i < raw.end; ++i)
+    *(Token *)VarSizeVector_pushBack(&toks) = *(Token *)VarSizeVector_at(&args->toks, i);
+  PPContext *barrier = pushContext(pp, NULL, &toks);
+  barrier->barrier = true;
+  VarSizeVector_done(&toks);
+
+  ++pp->argDepth_;
+  for (;;) {
+    Token tok;
+    PP_expandNext(pp, &tok);
+    if (tok.kind == TOK_EOF)
+      break;
+    *(Token *)VarSizeVector_pushBack(&args->expToks) = tok;
+  }
+  --pp->argDepth_;
+  assert(pp->ctx_ == barrier && "the barrier context must be the innermost one");
+  popContext(pp);
+
+  result.end = args->expToks.size;
+  *(PPArgRange *)VarSizeVector_at(&args->expRanges, index) = result;
+  return result;
+}
+
+/// Create a token in a new scratch buffer.
+///
+/// \param pp The preprocessor.
+/// \param kind The token kind.
+/// \param text The text of the token.
+/// \param len Its length (must not be 0).
+/// \param tok Receives the token.
+static void makeScratchToken(PP *pp, TokenKind kind, const char *text, size_t len, Token *tok) {
+  SourceBuffer *sb = PP_newScratchBuffer(pp, text, len);
+  memset(tok, 0, sizeof(*tok));
+  tok->kind = kind;
+  tok->range.start = BufferZ_getStart(&sb->buffer);
+  tok->range.end = BufferZ_getEnd(&sb->buffer);
+}
+
+/// Apply the # operator (C11 6.10.3.2p2): spell the tokens of an argument as a character string
+/// literal, with a single space for each white space between them, and with a backslash
+/// inserted before each '"' and '\' of the string literals and character constants.
+///
+/// \param pp The preprocessor.
+/// \param args The arguments.
+/// \param index The argument index.
+/// \param opLoc The location of the '#'.
+/// \param out Receives the string literal token.
+static void stringify(PP *pp, PPArgs *args, size_t index, SMLoc opLoc, Token *out) {
+  PPArgRange raw = argRange(args, index);
+  StringBuffer str;
+  StringBuffer_init(&str);
+  StringBuffer_pushBack(&str, '"');
+  for (size_t i = raw.start; i < raw.end; ++i) {
+    const Token *tok = VarSizeVector_at(&args->toks, i);
+    if (tok->kind == TOK_WHITESPACE) {
+      StringBuffer_pushBack(&str, ' ');
+    } else if (tok->kind == TOK_STRING || tok->kind == TOK_CHAR_CONST) {
+      for (const char *p = tok->range.start; p != tok->range.end; ++p) {
+        if (*p == '"' || *p == '\\')
+          StringBuffer_pushBack(&str, '\\');
+        StringBuffer_pushBack(&str, *p);
+      }
+    } else {
+      StringBuffer_appendSequence(&str, tok->range.start, tok->range.end);
+    }
+  }
+
+  // Outside of literals, a backslash is copied as is, so a final odd one would escape the
+  // closing quote. The behavior is undefined; drop it like GCC does.
+  size_t backslashes = 0;
+  while (backslashes < str.length - 1 && str.data[str.length - 1 - backslashes] == '\\')
+    ++backslashes;
+  if (backslashes % 2) {
+    SourceMgr_reportWarning(
+        PP_getSourceMgr(pp), opLoc, WARN_NONE, "invalid string literal, ignoring final '\\'");
+    StringBuffer_remove(&str, str.length - 1, 1);
+  }
+  StringBuffer_pushBack(&str, '"');
+
+  makeScratchToken(pp, TOK_STRING, str.data, str.length, out);
+  if (memchr(str.data, '\\', str.length))
+    out->flags |= TOKEN_FLAG_HAS_ESCAPE;
+  StringBuffer_done(&str);
+}
+
+/// Lex the concatenation of the spellings of \p lhs and \p rhs in a new scratch buffer.
+///
+/// \param pp The preprocessor.
+/// \param lhs The left operand of ##.
+/// \param rhs The right operand of ##.
+/// \param text Receives the concatenation (initialized).
+/// \param out Receives the resulting token if it is valid.
+/// \return true if the concatenation is a single valid preprocessing token.
+static bool lexPasted(PP *pp, const Token *lhs, const Token *rhs, StringBuffer *text, Token *out) {
+  StringBuffer_appendSequence(text, lhs->range.start, lhs->range.end);
+  StringBuffer_appendSequence(text, rhs->range.start, rhs->range.end);
+  // "//" and "/*" would start a comment.
+  if (lhs->kind == TOK_DIV && (*rhs->range.start == '/' || *rhs->range.start == '*'))
+    return false;
+
+  SourceBuffer *sb = PP_newScratchBuffer(pp, text->data, text->length);
+  PPLex_startBuffer(&pp->scratchLex_, sb);
+  PPLex_next(&pp->scratchLex_);
+  *out = pp->scratchLex_.tok;
+  PPLex_stopBuffer(&pp->scratchLex_);
+
+  // A single token must cover the whole text; it may be in another buffer if the text was
+  // spliced by a final backslash.
+  return out->kind != TOK_WHITESPACE && out->kind != TOK_EOL && out->kind != TOK_EOF &&
+      out->range.start == BufferZ_getStart(&sb->buffer) &&
+      out->range.end == BufferZ_getEnd(&sb->buffer);
+}
+
+/// Apply the ## operator (C11 6.10.3.3) to the last token of \p out and \p rhs. A placemarker
+/// operand yields the other operand. If the result is not a valid preprocessing token, an error
+/// is reported and both operands are kept.
+///
+/// \param pp The preprocessor.
+/// \param macro The macro being expanded.
+/// \param opLoc The location of the ##.
+/// \param invLoc The location of the invocation.
+/// \param rhs The right operand (not in \p out).
+/// \param out vector<Token>: the expansion so far, ending with the left operand.
+static void pasteTokens(
+    PP *pp,
+    const PPMacro *macro,
+    SMLoc opLoc,
+    SMLoc invLoc,
+    const Token *rhs,
+    VarSizeVector *out) {
+  Token *lhs = VarSizeVector_back(out);
+  if (rhs->kind == TOK_PP_PLACEMARKER)
+    return;
+  if (lhs->kind == TOK_PP_PLACEMARKER) {
+    *lhs = *rhs;
+    return;
+  }
+
+  StringBuffer text;
+  StringBuffer_init(&text);
+  Token result;
+  if (lexPasted(pp, lhs, rhs, &text, &result)) {
+    *lhs = result;
+  } else {
+    StringBuffer msg;
+    StringBuffer_init(&msg);
+    StringBuffer_sprintf(&msg, "pasting formed '%s', an invalid preprocessing token", text.data);
+    StringBuffer note;
+    StringBuffer_init(&note);
+    StringBuffer_sprintf(&note, "in expansion of macro '%s'", macro->name->data);
+    DiagnosticInfo info = {.kind = DIAG_KIND_ERROR, .message = msg.data, .primaryLoc = invLoc};
+    DiagnosticInfo_addSecondaryLoc(&info, opLoc, note.data);
+    SourceMgr_reportDiagnostic(PP_getSourceMgr(pp), &info);
+    StringBuffer_done(&note);
+    StringBuffer_done(&msg);
+    *(Token *)VarSizeVector_pushBack(out) = *rhs;
+  }
+  StringBuffer_done(&text);
+}
+
+/// \param pp The preprocessor.
+/// \param macro A macro.
+/// \param i An index in its replacement list.
+/// \return the index of the first token after \p i that is not white space, or
+///   PPMacro::replEnd.
+static size_t nextNonWs(PP *pp, const PPMacro *macro, size_t i) {
+  ++i;
+  if (i < macro->replEnd &&
+      ((const Token *)VarSizeVector_at(&pp->replacements_, i))->kind == TOK_WHITESPACE)
+    ++i;
+  return i;
+}
+
+/// \return the token at index \p i of PP::replacements_.
+static inline const Token *replAt(PP *pp, size_t i) {
+  return VarSizeVector_at(&pp->replacements_, i);
+}
+
+/// \return true if \p tok is a parameter (or __VA_ARGS__) in a replacement list.
+static inline bool isParam(const Token *tok) {
+  return tok->kind == TOK_PP_MACRO_PARAM || tok->kind == TOK_PP_MACRO_VA_ARGS;
+}
+
+/// Append the tokens of an argument, not macro-expanded, to \p out; a placemarker if the
+/// argument is empty.
+///
+/// \param args The arguments.
+/// \param index The argument index.
+/// \param out vector<Token>: the expansion so far.
+static void appendRawArg(PPArgs *args, size_t index, VarSizeVector *out) {
+  PPArgRange raw = argRange(args, index);
+  if (raw.start == raw.end) {
+    Token *pm = VarSizeVector_pushBack(out);
+    memset(pm, 0, sizeof(*pm));
+    pm->kind = TOK_PP_PLACEMARKER;
+    return;
+  }
+  for (size_t i = raw.start; i < raw.end; ++i)
+    *(Token *)VarSizeVector_pushBack(out) = *(Token *)VarSizeVector_at(&args->toks, i);
+}
+
+/// Handle a ## operator of the replacement list: paste the last token of \p out with the
+/// operand after the ##, appending the rest of the operand if it is an argument.
+///
+/// \param pp The preprocessor.
+/// \param macro The macro being expanded.
+/// \param args Its arguments, or NULL for an object-like macro.
+/// \param i The index of the ## in the replacement list.
+/// \param invLoc The location of the invocation.
+/// \param out vector<Token>: the expansion so far.
+/// \return the index of the last token of the right operand.
+static size_t pasteOperator(
+    PP *pp,
+    const PPMacro *macro,
+    PPArgs *args,
+    size_t i,
+    SMLoc invLoc,
+    VarSizeVector *out) {
+  SMLoc opLoc = replAt(pp, i)->range.start;
+
+  // The left operand: the last token, skipping the white space before the ##.
+  while (out->size && ((Token *)VarSizeVector_back(out))->kind == TOK_WHITESPACE)
+    VarSizeVector_popBack(out);
+  assert(out->size && "## cannot be first in a replacement list");
+
+  size_t j = nextNonWs(pp, macro, i);
+  assert(j < macro->replEnd && "## cannot be last in a replacement list");
+  const Token *operand = replAt(pp, j);
+  Token rhs;
+  if (isParam(operand)) {
+    PPArgRange raw = argRange(args, operand->u.ppParamIndex);
+    if (raw.start == raw.end) {
+      memset(&rhs, 0, sizeof(rhs));
+      rhs.kind = TOK_PP_PLACEMARKER;
+      pasteTokens(pp, macro, opLoc, invLoc, &rhs, out);
+      return j;
+    }
+    rhs = *(Token *)VarSizeVector_at(&args->toks, raw.start);
+    pasteTokens(pp, macro, opLoc, invLoc, &rhs, out);
+    for (size_t k = raw.start + 1; k < raw.end; ++k)
+      *(Token *)VarSizeVector_pushBack(out) = *(Token *)VarSizeVector_at(&args->toks, k);
+    return j;
+  }
+
+  if (operand->kind == TOK_POUND && macro->funcLike) {
+    SMLoc poundLoc = operand->range.start;
+    j = nextNonWs(pp, macro, j);
+    stringify(pp, args, replAt(pp, j)->u.ppParamIndex, poundLoc, &rhs);
+  } else {
+    rhs = *operand;
+    // A second ## is the operand here, not an operator.
+    if (rhs.kind == TOK_PP_POUNDPOUND)
+      rhs.kind = TOK_POUNDPOUND;
+  }
+  pasteTokens(pp, macro, opLoc, invLoc, &rhs, out);
+  return j;
+}
+
+/// Build the expansion of a macro (C11 6.10.3.1-6.10.3.3): replace the parameters with their
+/// arguments (macro-expanded, unless they are operands of # or ##), apply # and ##, delete the
+/// placemarkers and mark every token as coming from the invocation at \p invLoc.
+///
+/// \param pp The preprocessor.
+/// \param macro The macro.
+/// \param args Its arguments, or NULL for an object-like macro.
+/// \param invLoc The location of the invocation.
+/// \param out vector<Token>: receives the expansion (initialized and empty).
+static void
+substitute(PP *pp, const PPMacro *macro, PPArgs *args, SMLoc invLoc, VarSizeVector *out) {
+  for (size_t i = macro->replStart; i < macro->replEnd; ++i) {
+    const Token *tok = replAt(pp, i);
+    if (tok->kind == TOK_PP_POUNDPOUND) {
+      i = pasteOperator(pp, macro, args, i, invLoc, out);
+    } else if (tok->kind == TOK_POUND && macro->funcLike) {
+      SMLoc poundLoc = tok->range.start;
+      i = nextNonWs(pp, macro, i);
+      Token str;
+      stringify(pp, args, replAt(pp, i)->u.ppParamIndex, poundLoc, &str);
+      *(Token *)VarSizeVector_pushBack(out) = str;
+    } else if (isParam(tok)) {
+      size_t index = tok->u.ppParamIndex;
+      size_t next = nextNonWs(pp, macro, i);
+      if (next < macro->replEnd && replAt(pp, next)->kind == TOK_PP_POUNDPOUND) {
+        appendRawArg(args, index, out);
+      } else {
+        PPArgRange exp = expandArg(pp, args, index);
+        for (size_t k = exp.start; k < exp.end; ++k)
+          *(Token *)VarSizeVector_pushBack(out) = *(Token *)VarSizeVector_at(&args->expToks, k);
+      }
+    } else {
+      *(Token *)VarSizeVector_pushBack(out) = *tok;
+    }
+  }
+
+  // Delete the placemarkers and set the invocation location.
+  size_t n = 0;
+  for (size_t i = 0; i < out->size; ++i) {
+    Token *tok = VarSizeVector_at(out, i);
+    if (tok->kind == TOK_PP_PLACEMARKER)
+      continue;
+    tok->macroInvocation = invLoc;
+    if (n != i)
+      *(Token *)VarSizeVector_at(out, n) = *tok;
+    ++n;
+  }
+  VarSizeVector_resize(out, n, NULL);
+}
+
+/// Expand an invocation of a function-like macro whose '(' has just been read: collect and
+/// substitute the arguments, and push the expansion as a context.
+///
+/// \param pp The preprocessor.
+/// \param macro The macro.
+/// \param name The macro name token of the invocation.
+static void expandFunctionLike(PP *pp, PPMacro *macro, const Token *name) {
+  SMLoc invLoc = invocationLoc(name);
+  // A directive among the arguments may redefine the macro: keep using this definition.
+  PPMacro def = *macro;
+
+  PPArgs args;
+  VarSizeVector_initCapacity(&args.toks, sizeof(Token), 0);
+  VarSizeVector_initCapacity(&args.ends, sizeof(size_t), 0);
+  VarSizeVector_initCapacity(&args.expToks, sizeof(Token), 0);
+  VarSizeVector_initCapacity(&args.expRanges, sizeof(PPArgRange), 0);
+
+  if (collectArgs(pp, &def, invLoc, &args)) {
+    VarSizeVector out;
+    VarSizeVector_initCapacity(&out, sizeof(Token), 0);
+    // The macro is still enabled here, so it is expanded in its arguments (C11 6.10.3.1).
+    substitute(pp, &def, &args, invLoc, &out);
+    pushContext(pp, macro, &out);
+    VarSizeVector_done(&out);
+  }
+
+  VarSizeVector_done(&args.expRanges);
+  VarSizeVector_done(&args.expToks);
+  VarSizeVector_done(&args.ends);
+  VarSizeVector_done(&args.toks);
+}
+
+/// Expand an object-like macro: push its expansion as a context.
+///
+/// \param pp The preprocessor.
+/// \param macro The macro.
+/// \param name The macro name token.
+static void expandObjectLike(PP *pp, PPMacro *macro, const Token *name) {
+  VarSizeVector out;
+  VarSizeVector_initCapacity(&out, sizeof(Token), 0);
+  substitute(pp, macro, NULL, invocationLoc(name), &out);
+  pushContext(pp, macro, &out);
+  VarSizeVector_done(&out);
+}
+
+void PP_expandNext(PP *pp, Token *out) {
+  for (;;) {
+    *out = *readToken(pp, false);
+    if (out->kind != TOK_IDENT || (out->flags & TOKEN_FLAG_MACRO_PAINTED))
+      return;
+    PPMacro *macro = PP_findMacro(pp, out->u.ident);
+    if (!macro)
+      return;
+    if (macro->disabled) {
+      // C11 6.10.3.4p2: never replace this token, even in another context.
+      out->flags |= TOKEN_FLAG_MACRO_PAINTED;
+      return;
+    }
+
+    if (!macro->funcLike) {
+      expandObjectLike(pp, macro, out);
+    } else if (findLParen(pp)) {
+      expandFunctionLike(pp, macro, out);
+    } else {
+      // Not an invocation: just an identifier.
+      return;
+    }
+  }
+}

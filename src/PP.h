@@ -1,148 +1,132 @@
 #ifndef PP_H
 #define PP_H
 
+/// \file PP.h
+/// The preprocessor: translation phase 4 of C11 (5.1.1.2), on top of PPLex.
+///
+/// PP reads the preprocessing tokens of a source buffer, executes the preprocessing directives
+/// and macro-expands the rest (C11 6.10.3), returning the resulting tokens one at a time from
+/// PP_next().
+///
+/// Implemented: object-like and function-like macros with the # and ## operators and
+/// __VA_ARGS__, #line and GNU line markers (`# 33 "file"`; unlike GCC, their line number
+/// must be at least 1 like that of #line, so GCC's `# 0 "<built-in>"` markers are rejected). Not
+/// implemented yet: #include, #undef, the conditional directives, #error and #pragma (reported as
+/// invalid preprocessing directives), predefined macros, the `defined` operator and _Pragma.
+///
+/// The returned stream keeps white space: a TOK_WHITESPACE token stands for a run of white space
+/// and comments, and a TOK_EOL token ends each source line that produced any tokens. Blank
+/// lines and directive lines produce no tokens at all, and new-lines inside a macro invocation
+/// are white space within it (C11 6.10.3p10).
+///
+/// Every token produced by a macro expansion has Token::macroInvocation set to the location of
+/// the name of the outermost macro invocation in the source, while its range keeps its spelling
+/// (in the source, in a macro definition, or, for a token created by # or ##, in a new
+/// "<scratch space>" buffer added to the SourceMgr). An identifier that must never be
+/// macro-expanded again (C11 6.10.3.4p2) has TOKEN_FLAG_MACRO_PAINTED.
+///
+/// All fields of PP are private: use the functions below.
+
 #include "FixedSizePool.h"
 #include "PPLex.h"
 #include "StringTable.h"
 #include "UintptrVoidTable.h"
 
-typedef struct PPMacro {
-  /// Whether it is function-like or object-like.
-  bool funcLike;
-  /// True if there is a variadic parameter (i.e. '...') after \c paramCount params.
-  bool variadic;
-  /// Set to true if this macro is currently being expanded, to prevent recursion.
-  bool beingExpanded;
-  /// Macro name.
-  UniqString *name;
-  /// Location of the macro name in the macro definition.
-  SMLoc nameLoc;
-  /// Number of parameters in the macro.
-  size_t paramCount;
-  /// Start index in PP::allReplacements.
-  size_t startReplIndex;
-  /// End index in PP::allReplacements (exclusive).
-  size_t endReplIndex;
-} PPMacro;
+/// A context of the macro expansion stack. Private to the PP implementation (see PPInternal.h).
+struct PPContext;
 
-typedef enum {
-  PP_FRAME_SOURCE,
-  PP_FRAME_OBJ_MACRO,
-  PP_FRAME_FUNC_MACRO,
-  PP_FRAME_ARG,
-} PPFrameKind;
-
-// Frame for token provider
-typedef struct PPExpansionFrame {
-  PPFrameKind kind;
-  struct PPExpansionFrame *parent;
-  SMLoc invocationLoc;
-
-  /// A copy of the current token can be stored here if we want to modify it before returning it.
-  Token tokenCopy;
-
-  union {
-    struct {
-      PPMacro *macro;
-      // Last replacement token index in allReplacements vector.
-      size_t endTokenIndex;
-      // Cur replacement token index in allReplacements vector.
-      size_t curTokenIndex;
-    } obj;
-    struct {
-      PPMacro *macro;
-
-      // Last replacement token tokens vector.
-      size_t endTokenIndex;
-      // Cur replacement token tokens vector.
-      size_t curTokenIndex;
-
-      /// vector<Token>: All argument tokens first unexpanded, followed by expanded, followed by
-      /// the replacement list (with expanded arguments replaced).
-      VarSizeVector tokens;
-      Token _tokens_inlineStorage[8];
-
-      /// vector<size_t>: For each arg, the index of its end token (exclusive) in \c argTokens.
-      VarSizeVector args;
-      size_t _args_inlineStorage[8];
-
-      /// vector<size_t>: For each arg, the index of its end expanded token (exclusive) in
-      /// \c argTokens.
-      VarSizeVector expandedArgs;
-      size_t _expandedArgs_inlineStorage[8];
-
-      /// Index in argTokens of the first expanded token.
-      size_t firstExpandedArgToken;
-
-      /// Index in argTokens of the first replacement token (with arguments already expanded).
-      size_t firstReplToken;
-    } func;
-    struct {
-      // Which argument's token list are we expanding.
-      size_t argIndex;
-      /// The argument token list's end token index in the parent frame.
-      size_t endTokenIndex;
-      /// The current token index.
-      size_t curTokenIndex;
-
-      struct PPExpansionFrame *prevArgFrame;
-    } arg;
-  };
-} PPExpansionFrame;
-
-enum { PP_LOOKAHEAD_SIZE = 4 };
-
+/// Preprocessor state. All fields are private.
 struct PP {
-  PPLex lex;
-  /// String literals table for storing unique string constants.
-  StringTable *st;
+  /// The lexer of the source buffer.
+  PPLex lex_;
+  /// A second lexer, used to re-lex the result of the ## operator.
+  PPLex scratchLex_;
+  /// Allocator for the text of scratch buffers.
+  BumpAlloc *alloc_;
+  /// String table for the file names of #line directives.
+  StringTable *st_;
+  /// The file name of the scratch buffers holding tokens created by # and ##.
+  UniqString *scratchName_;
+  /// A single space in a scratch buffer: the spelling of all white space inside macro
+  /// arguments, so that a new-line there reads as a space to consumers of the tokens.
+  SMRange space_;
 
-  /// This is an internal-only field.
-  const Token *curTok;
+  /// The innermost context of the expansion stack, or NULL when tokens come from the lexer.
+  struct PPContext *ctx_;
+  /// Pool of PPContext.
+  FixedSizePool contextPool_;
+  /// Number of macro arguments being pre-expanded, one inside the other.
+  unsigned argDepth_;
 
-  PPExpansionFrame *curFrame_;
-  PPExpansionFrame *curArgFrame_;
-  /// The outermost macro expansion frame, if any.
-  PPExpansionFrame *outerMacroFrame_;
-  /// The invocation loc of the outermost macro being expanded at the moment or NULL.
-  SMLoc outerMacroInvocation_;
-
-  /// Stack of expansion frames.
-  FixedSizePool framePool_;
-
-  /// All macros store their replacement lists here, remembering the start and end index.
-  VarSizeVector allReplacements_;
-
-  /// Pool for macro definitions. Holds PPMacro structs.
+  /// vector<Token>: the replacement lists of all macro definitions, back to back.
+  VarSizeVector replacements_;
+  /// vector<UniqString *>: the parameter names of all macro definitions, back to back.
+  VarSizeVector paramNames_;
+  /// Pool of PPMacro.
   FixedSizePool macroPool_;
+  /// Map from a macro name (UniqString *) to its PPMacro *.
+  UintptrVoidTable macros_;
+  /// Map from a parameter name (UniqString *) to its index, for the #define being parsed.
+  UintptrVoidTable params_;
 
-  /// Map from a UniqString macro name, to a PPMacro (inside \c macroPool).
-  UintptrVoidTable macroMap_;
+  /// True at the start of a source line, where a directive may begin.
+  bool atLineStart_;
+  /// True if lex_.tok has been lexed but not returned yet.
+  bool lexPending_;
+  /// The white space at the start of a line, returned before lex_.tok when \c lexPending_.
+  Token lineWs_;
+  /// The token returned by PP_next().
+  Token tok_;
 
-  /// Table for macro parameters. It is cleared for each macro declaration.
-  UintptrVoidTable macroParams_;
-
-  /// If true, we have started a non-empty non-directive line.
-  bool lineStarted_;
-
-  /// Lookahead fifo head.
-  unsigned laHead;
-  /// Lookahead fifo count.
-  unsigned laCount;
-  /// Lookahead tokens.
-  Token laBuf[PP_LOOKAHEAD_SIZE];
-
-#define PP_KW(name, str) UniqString *name;
+  /// Identifiers with a meaning to the preprocessor (see pp-kw.def), e.g. pp_define_.
+#define PP_KW(name, str) UniqString *name##_;
 #include "pp-kw.def"
 };
 typedef struct PP PP;
 
+/// Initialize a preprocessor with no macros. It must be given a buffer with PP_start() before
+/// PP_next() can be called.
+///
+/// \param pp The preprocessor to initialize (must not be NULL).
+/// \param alloc Allocator for continuation and scratch buffers (must not be NULL, must outlive
+///   the tokens).
+/// \param sm Source manager for diagnostics; continuation and scratch buffers are added to it
+///   (must not be NULL).
+/// \param identTable String table for identifiers (must not be NULL).
+/// \param st String table for the file names of #line directives (must not be NULL).
 void PP_init(PP *pp, BumpAlloc *alloc, SourceMgr *sm, StringTable *identTable, StringTable *st);
 
+/// Release the resources of the preprocessor, including its macro definitions. Calling it again
+/// is harmless.
+///
+/// \param pp The preprocessor (must not be NULL).
 void PP_done(PP *pp);
 
+/// \param pp The preprocessor (must not be NULL).
+/// \return the source manager the preprocessor reports diagnostics to.
+static inline SourceMgr *PP_getSourceMgr(const PP *pp) {
+  assert(pp != NULL && "pp cannot be NULL");
+  return PPLex_getSourceMgr(&pp->lex_);
+}
+
+/// Start preprocessing a buffer from its beginning. No other buffer may be active. The macros
+/// defined by earlier buffers stay defined.
+///
+/// \param pp The preprocessor (must not be NULL).
+/// \param sb The buffer (must not be NULL). It must stay valid until PP_stop().
 void PP_start(PP *pp, SourceBuffer *sb);
+
+/// Stop preprocessing the buffer started with PP_start(), discarding any macro expansion in
+/// progress. Another buffer can be started afterwards.
+///
+/// \param pp The preprocessor (must not be NULL, with an active buffer).
 void PP_stop(PP *pp);
+
+/// Return the next token of the preprocessed buffer: an expanded token, TOK_WHITESPACE,
+/// TOK_EOL, or TOK_EOF at the end of the buffer (and on every call after that).
+///
+/// \param pp The preprocessor (must not be NULL, with an active buffer).
+/// \return the token. It stays valid until the next call of PP_next() or PP_stop().
 const Token *PP_next(PP *pp);
 
 #endif // PP_H

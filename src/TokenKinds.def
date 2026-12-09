@@ -16,6 +16,9 @@ DEF_TOKEN(PP_POUNDPOUND)
 DEF_TOKEN(PP_MACRO_PARAM)
 /// __VA_ARGS__ in a function-like macro replacement list
 DEF_TOKEN(PP_MACRO_VA_ARGS)
+/// A placemarker (C11 6.10.3.3p2): stands for an empty macro argument operand of ## during a
+/// macro expansion.
+DEF_TOKEN(PP_PLACEMARKER)
 
 /// A run of white space and comments, not including new-lines outside comments.
 DEF_TOKEN(WHITESPACE)
