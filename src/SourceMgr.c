@@ -8,8 +8,11 @@
 #include "xmalloc.h"
 
 #include <assert.h>
+#include <limits.h>
 #include <stdarg.h>
+#include <stdint.h>
 #include <stdlib.h>
+#include <string.h>
 
 /// Comparator for comparing two SourceBuffer pointers by start address.
 /// Both parameters are pointers to SourceBuffer pointers.
@@ -20,11 +23,12 @@
 /// \return -1, 0, 1
 static int compareBufferToBuffer(const void *a, const void *b, void *context) {
   (void)context;
-  SourceBuffer *bufferA = *(SourceBuffer **)a;
-  SourceBuffer *bufferB = *(SourceBuffer **)b;
-  if (bufferA->buffer.start < bufferB->buffer.start)
+  // Compare as integers: relational comparisons of pointers into different objects are undefined.
+  uintptr_t startA = (uintptr_t)BufferZ_getStart(&(*(SourceBuffer *const *)a)->buffer);
+  uintptr_t startB = (uintptr_t)BufferZ_getStart(&(*(SourceBuffer *const *)b)->buffer);
+  if (startA < startB)
     return -1;
-  if (bufferA->buffer.start > bufferB->buffer.start)
+  if (startA > startB)
     return 1;
   return 0;
 }
@@ -32,46 +36,44 @@ static int compareBufferToBuffer(const void *a, const void *b, void *context) {
 void SourceMgr_init(SourceMgr *sm) {
   assert(sm != NULL && "sm cannot be NULL");
 
-  SourceBufferVector_init(&sm->buffers);
-  RBTree_init(&sm->buffersTree, sizeof(SourceBuffer *), compareBufferToBuffer, NULL);
+  SourceBufferVector_init(&sm->buffers_);
+  RBTree_init(&sm->buffersTree_, sizeof(SourceBuffer *), compareBufferToBuffer, NULL);
 
   // Initialize all warnings to default state
   for (unsigned int i = 0; i < WARN_COUNT; ++i)
-    sm->warningStates[i] = WARN_STATE_DEFAULT;
+    sm->warningStates_[i] = WARN_STATE_DEFAULT;
 
-  sm->errorCount = 0;
-  sm->warningCount = 0;
-  sm->fatalCount = 0;
+  sm->errorCount_ = 0;
+  sm->warningCount_ = 0;
+  sm->fatalCount_ = 0;
 
-  sm->diagnosticHandler = NULL;
-  sm->diagnosticContext = NULL;
-  sm->diagnosticStream = stderr;
+  sm->diagnosticHandler_ = NULL;
+  sm->diagnosticContext_ = NULL;
+  sm->diagnosticStream_ = stderr;
 
   // Default diagnostic options
-  sm->diagnosticOptions.showColors = true;
-  sm->diagnosticOptions.showCarets = true;
-  sm->diagnosticOptions.showLineNumbers = true;
-  sm->diagnosticOptions.showSourceLine = true;
-  sm->diagnosticOptions.tabWidth = 8;
-  sm->diagnosticOptions.maxDiagnostics = 0; // Unlimited by default
+  sm->diagnosticOptions_.showColors = true;
+  sm->diagnosticOptions_.showCarets = true;
+  sm->diagnosticOptions_.showLineNumbers = true;
+  sm->diagnosticOptions_.showSourceLine = true;
+  sm->diagnosticOptions_.tabWidth = 8;
+  sm->diagnosticOptions_.maxDiagnostics = 0; // Unlimited by default
 
-  sm->diagnosticLimitReached = false;
+  sm->diagnosticLimitReached_ = false;
 }
 
 void SourceMgr_done(SourceMgr *sm) {
   assert(sm != NULL && "sm cannot be NULL");
 
   // Free all owned buffers
-  for (size_t i = 0; i < SourceBufferVector_size(&sm->buffers); i++) {
-    SourceBuffer *buffer = SourceBufferVector_at(&sm->buffers, i);
-    if (buffer != NULL) {
-      SourceBuffer_done(buffer);
-      free(buffer);
-    }
+  for (size_t i = 0; i < SourceBufferVector_size(&sm->buffers_); ++i) {
+    SourceBuffer *buffer = SourceBufferVector_at(&sm->buffers_, i);
+    SourceBuffer_done(buffer);
+    free(buffer);
   }
 
-  SourceBufferVector_done(&sm->buffers);
-  RBTree_done(&sm->buffersTree);
+  SourceBufferVector_done(&sm->buffers_);
+  RBTree_done(&sm->buffersTree_);
 }
 
 BufferID SourceMgr_addBuffer(SourceMgr *sm, SourceBuffer *buffer) {
@@ -79,14 +81,17 @@ BufferID SourceMgr_addBuffer(SourceMgr *sm, SourceBuffer *buffer) {
   assert(buffer != NULL && "buffer cannot be NULL");
 
   // Assign buffer ID (vector index)
-  BufferID id = (BufferID)SourceBufferVector_size(&sm->buffers);
+  BufferID id = (BufferID)SourceBufferVector_size(&sm->buffers_);
   BufferZ_setId(&buffer->buffer, id);
 
   // Add to main buffer vector
-  SourceBufferVector_pushBack(&sm->buffers, buffer);
+  SourceBufferVector_pushBack(&sm->buffers_, buffer);
 
-  // Add to sorted tree.
-  RBTree_insert(&sm->buffersTree, &buffer, NULL);
+  // Add to sorted tree. A buffer with the same start would not be found by its locations.
+  bool inserted;
+  RBTree_insert(&sm->buffersTree_, &buffer, &inserted);
+  assert(inserted && "a buffer with the same start address was already added");
+  (void)inserted;
 
   return id;
 }
@@ -98,27 +103,25 @@ BufferID SourceMgr_addBuffer(SourceMgr *sm, SourceBuffer *buffer) {
 /// \param ppBuffer Pointer to a SourceBuffer pointer
 /// \param context Unused context parameter
 /// \return -1 if the location is before the buffer, 1 if after it, 0 if in it
-static int buffer_cmp(const void *smloc, const void *ppBuffer, void *context) {
-  (void)context; // Unused context
-  SMLoc loc = (SMLoc)smloc;
-  SourceBuffer *buffer = *(SourceBuffer **)ppBuffer;
-
-  // Compare loc with buffer start
-  if (loc < BufferZ_getStart(&buffer->buffer))
+static int compareLocToBuffer(const void *smloc, const void *ppBuffer, void *context) {
+  (void)context;
+  const SourceBuffer *buffer = *(SourceBuffer *const *)ppBuffer;
+  // Compare as integers: relational comparisons of pointers into different objects are undefined.
+  uintptr_t loc = (uintptr_t)smloc;
+  if (loc < (uintptr_t)BufferZ_getStart(&buffer->buffer))
     return -1;
-  else if (loc > BufferZ_getEnd(&buffer->buffer))
+  if (loc > (uintptr_t)BufferZ_getEnd(&buffer->buffer))
     return 1;
-  else
-    return 0;
+  return 0;
 }
 
-BufferID SourceMgr_findBufferContainingLoc(SourceMgr *sm, SMLoc loc) {
+BufferID SourceMgr_findBufferContainingLoc(const SourceMgr *sm, SMLoc loc) {
   assert(sm != NULL && "sm cannot be NULL");
 
   if (loc == NULL)
     return INVALID_BUFFER_ID;
 
-  RBTreeNode *node = RBTree_findWithCmp(&sm->buffersTree, loc, buffer_cmp, NULL);
+  RBTreeNode *node = RBTree_findWithCmp(&sm->buffersTree_, loc, compareLocToBuffer, NULL);
   return node ? BufferZ_getId(&(*(SourceBuffer **)RBTree_nodeData(node))->buffer)
               : INVALID_BUFFER_ID;
 }
@@ -127,28 +130,28 @@ void SourceMgr_setWarningState(SourceMgr *sm, WarningID id, WarningState state) 
   assert(sm != NULL && "sm cannot be NULL");
   assert(id < WARN_COUNT && "invalid warning ID");
 
-  sm->warningStates[id] = state;
+  sm->warningStates_[id] = state;
 }
 
 void SourceMgr_setAllWarningsState(SourceMgr *sm, WarningState state) {
   assert(sm != NULL && "sm cannot be NULL");
 
   for (unsigned int i = 0; i < WARN_COUNT; ++i)
-    sm->warningStates[i] = state;
+    sm->warningStates_[i] = state;
 }
 
-bool SourceMgr_shouldReportWarning(SourceMgr *sm, WarningID id) {
+bool SourceMgr_shouldReportWarning(const SourceMgr *sm, WarningID id) {
   assert(sm != NULL && "sm cannot be NULL");
   assert(id < WARN_COUNT && "invalid warning ID");
 
-  return sm->warningStates[id] != WARN_STATE_DISABLED;
+  return sm->warningStates_[id] != WARN_STATE_DISABLED;
 }
 
 void SourceMgr_setDiagnosticHandler(SourceMgr *sm, DiagnosticHandler handler, void *context) {
   assert(sm != NULL && "sm cannot be NULL");
 
-  sm->diagnosticHandler = handler;
-  sm->diagnosticContext = context;
+  sm->diagnosticHandler_ = handler;
+  sm->diagnosticContext_ = context;
 }
 
 void SourceMgr_setDiagnosticOptions(SourceMgr *sm, const DiagnosticOptions *options) {
@@ -156,46 +159,46 @@ void SourceMgr_setDiagnosticOptions(SourceMgr *sm, const DiagnosticOptions *opti
   assert(options != NULL && "options cannot be NULL");
   assert(options->tabWidth >= 1 && "tabWidth must be at least 1");
 
-  sm->diagnosticOptions = *options;
+  sm->diagnosticOptions_ = *options;
+}
+
+const DiagnosticOptions *SourceMgr_getDiagnosticOptions(const SourceMgr *sm) {
+  assert(sm != NULL && "sm cannot be NULL");
+  return &sm->diagnosticOptions_;
 }
 
 void SourceMgr_setDiagnosticStream(SourceMgr *sm, FILE *stream) {
   assert(sm != NULL && "sm cannot be NULL");
   assert(stream != NULL && "stream cannot be NULL");
 
-  sm->diagnosticStream = stream;
+  sm->diagnosticStream_ = stream;
 }
 
-unsigned int SourceMgr_getErrorCount(SourceMgr *sm) {
+unsigned int SourceMgr_getErrorCount(const SourceMgr *sm) {
   assert(sm != NULL && "sm cannot be NULL");
-  return sm->errorCount;
+  return sm->errorCount_;
 }
 
-unsigned int SourceMgr_getWarningCount(SourceMgr *sm) {
+unsigned int SourceMgr_getWarningCount(const SourceMgr *sm) {
   assert(sm != NULL && "sm cannot be NULL");
-  return sm->warningCount;
+  return sm->warningCount_;
 }
 
-bool SourceMgr_hasErrors(SourceMgr *sm) {
+bool SourceMgr_hasErrors(const SourceMgr *sm) {
   assert(sm != NULL && "sm cannot be NULL");
-  return sm->errorCount != 0 || sm->fatalCount != 0;
+  return sm->errorCount_ != 0 || sm->fatalCount_ != 0;
 }
 
-bool SourceMgr_getLineInfo(SourceMgr *sm, SourceBuffer *sb, SMLoc loc, SourceBufferLineInfo *info) {
+bool SourceMgr_getLineInfo(const SourceMgr *sm, SMLoc loc, SourceBufferLineInfo *info) {
   assert(sm != NULL && "sm cannot be NULL");
   assert(info != NULL && "info cannot be NULL");
 
-  if (!sb) {
-    BufferID bufferId = SourceMgr_findBufferContainingLoc(sm, loc);
-    if (bufferId == INVALID_BUFFER_ID)
-      return false;
-    sb = SourceMgr_getBuffer(sm, bufferId);
-  } else {
-    assert(
-        SourceBuffer_isValidLocation(sb, loc) && "loc must be a valid location within the buffer");
+  BufferID bufferId = SourceMgr_findBufferContainingLoc(sm, loc);
+  if (bufferId == INVALID_BUFFER_ID) {
+    memset(info, 0, sizeof(*info));
+    return false;
   }
-
-  return SourceBuffer_getLineInfo(sb, loc, info);
+  return SourceBuffer_getLineInfo(SourceMgr_getBuffer(sm, bufferId), loc, info);
 }
 
 /// \return the display name of a diagnostic kind.
@@ -215,9 +218,11 @@ static const char *getDiagnosticKindName(DiagnosticKind kind) {
 
 /// Compute the display width of one byte of a source line and how it is shown. A tab extends to
 /// the next multiple of \p tabWidth and is shown as spaces. A UTF-8 continuation byte
-/// (0x80-0xBF) that continues a sequence started by a lead byte (0xC0-0xFF) has width 0, so a
-/// multi-byte character takes one column. A control byte (< 0x20 or 0x7F) and a stray
-/// continuation byte are shown as '?'. Every other byte takes one column and is shown as is.
+/// (0x80-0xBF) that continues a sequence started by a lead byte (0xC0-0xDF for one continuation
+/// byte, 0xE0-0xEF for two, 0xF0-0xF7 for three, as in PPLex) has width 0, so a multi-byte
+/// character takes one column. A control byte (< 0x20 or 0x7F), a byte 0xF8-0xFF (never valid
+/// UTF-8) and a stray continuation byte are shown as '?'. Every other byte takes one column and
+/// is shown as is.
 ///
 /// \param ch The byte
 /// \param column The display column at which \p ch starts
@@ -238,27 +243,41 @@ static size_t byteWidth(
     *shown = ch;
     return 0;
   }
-  *pending = ch >= 0xF0 ? 3 : ch >= 0xE0 ? 2 : ch >= 0xC0 ? 1 : 0;
+  *pending = ch >= 0xF8 ? 0 : ch >= 0xF0 ? 3 : ch >= 0xE0 ? 2 : ch >= 0xC0 ? 1 : 0;
   if (ch == '\t') {
     *shown = ' ';
     return tabWidth - column % tabWidth;
   }
-  *shown = ch < 0x20 || ch == 0x7F || (ch & 0xC0) == 0x80 ? '?' : ch;
+  *shown = ch < 0x20 || ch == 0x7F || ch >= 0xF8 || (ch & 0xC0) == 0x80 ? '?' : ch;
   return 1;
 }
 
-/// Compute the display column of a position in a line (see byteWidth()).
+/// Compute the display column of a position in a line (see byteWidth()). A position inside a
+/// multi-byte character (at one of its continuation bytes) has the column of the character, or
+/// the column after it if \p after.
 ///
-/// \param lineStart The start of the line (where no UTF-8 sequence is pending)
-/// \param pos A position in the line, not before \p lineStart
+/// \param line The line (no UTF-8 sequence is pending at its start)
+/// \param pos A position in \p line or just past its end
 /// \param tabWidth Tab expansion width (at least 1)
+/// \param after Whether a position inside a character maps past it (for the end of a range)
 /// \return the display column (0-based) of \p pos
-static size_t displayColumn(const char *lineStart, const char *pos, unsigned int tabWidth) {
+static size_t displayColumn(StringRef line, const char *pos, unsigned int tabWidth, bool after) {
+  const char *lineEnd = line.data + line.length;
+  assert(pos >= line.data && pos <= lineEnd && "pos must be in the line");
   size_t column = 0;
+  // The column of the last character that started before pos.
+  size_t charColumn = 0;
   unsigned int pending = 0;
   unsigned char shown;
-  for (const char *p = lineStart; p < pos; ++p)
-    column += byteWidth((unsigned char)*p, column, tabWidth, &pending, &shown);
+  for (const char *p = line.data; p < pos; ++p) {
+    size_t width = byteWidth((unsigned char)*p, column, tabWidth, &pending, &shown);
+    if (width != 0)
+      charColumn = column;
+    column += width;
+  }
+  // pos continues the character before it, which takes one column.
+  if (pending != 0 && pos < lineEnd && ((unsigned char)*pos & 0xC0) == 0x80)
+    return after ? charColumn + 1 : charColumn;
   return column;
 }
 
@@ -281,7 +300,7 @@ typedef struct ExpandedLine {
 /// \param tabWidth Tab expansion width (at least 1)
 static void ExpandedLine_init(ExpandedLine *el, StringRef line, unsigned int tabWidth) {
   StringBuffer_init(&el->text);
-  el->columns = displayColumn(line.data, line.data + line.length, tabWidth);
+  el->columns = displayColumn(line, line.data + line.length, tabWidth, false);
   el->colStart = xmallocArray(el->columns + 1, sizeof(size_t));
 
   size_t column = 0;
@@ -343,8 +362,8 @@ static void buildMarker(
   if (range.start != NULL && range.start < range.end && range.start <= lineEnd &&
       range.end > line.data) {
     rangeStartCol =
-        displayColumn(line.data, range.start > line.data ? range.start : line.data, tabWidth);
-    rangeEndCol = displayColumn(line.data, range.end < lineEnd ? range.end : lineEnd, tabWidth);
+        displayColumn(line, range.start > line.data ? range.start : line.data, tabWidth, false);
+    rangeEndCol = displayColumn(line, range.end < lineEnd ? range.end : lineEnd, tabWidth, true);
   }
 
   size_t length = caretCol + 1 > rangeEndCol ? caretCol + 1 : rangeEndCol;
@@ -390,16 +409,16 @@ static void printMarker(FILE *stream, const StringBuffer *marker, size_t from, s
 /// \param range The range to highlight, in the same buffer as \p line, or {NULL, NULL}
 static void
 printSourceLine(SourceMgr *sm, bool useColor, StringRef line, SMLoc loc, SMRange range) {
-  FILE *stream = sm->diagnosticStream;
-  unsigned int tabWidth = sm->diagnosticOptions.tabWidth;
+  FILE *stream = sm->diagnosticStream_;
+  unsigned int tabWidth = sm->diagnosticOptions_.tabWidth;
   assert(tabWidth >= 1 && "tabWidth must be at least 1");
 
-  size_t caretCol = displayColumn(line.data, loc, tabWidth);
+  size_t caretCol = displayColumn(line, loc, tabWidth, false);
   ExpandedLine text;
   ExpandedLine_init(&text, line, tabWidth);
   StringBuffer marker;
   StringBuffer_init(&marker);
-  if (sm->diagnosticOptions.showCarets)
+  if (sm->diagnosticOptions_.showCarets)
     buildMarker(&marker, line, caretCol, range, tabWidth);
 
   size_t total = text.columns > marker.length ? text.columns : marker.length;
@@ -425,7 +444,7 @@ printSourceLine(SourceMgr *sm, bool useColor, StringRef line, SMLoc loc, SMRange
     fputs("...", stream);
   fputc('\n', stream);
 
-  if (sm->diagnosticOptions.showCarets) {
+  if (sm->diagnosticOptions_.showCarets) {
     if (windowStart != 0)
       fputs("   ", stream);
     if (useColor)
@@ -445,8 +464,8 @@ printSourceLine(SourceMgr *sm, bool useColor, StringRef line, SMLoc loc, SMRange
 /// \param sm The SourceMgr
 /// \param info The diagnostic
 static void printDefaultDiagnostic(SourceMgr *sm, const DiagnosticInfo *info) {
-  FILE *stream = sm->diagnosticStream;
-  const DiagnosticOptions *opts = &sm->diagnosticOptions;
+  FILE *stream = sm->diagnosticStream_;
+  const DiagnosticOptions *opts = &sm->diagnosticOptions_;
   // The Terminal functions write escape sequences unconditionally: this is the one place that
   // decides whether to use them.
   bool useColor = opts->showColors && Terminal_isTerminal(stream);
@@ -527,10 +546,17 @@ static void printDefaultDiagnostic(SourceMgr *sm, const DiagnosticInfo *info) {
 /// \param sm The SourceMgr
 /// \param info The diagnostic
 static void emitDiagnostic(SourceMgr *sm, const DiagnosticInfo *info) {
-  if (sm->diagnosticHandler != NULL)
-    sm->diagnosticHandler(info, sm->diagnosticContext);
+  if (sm->diagnosticHandler_ != NULL)
+    sm->diagnosticHandler_(info, sm->diagnosticContext_);
   else
     printDefaultDiagnostic(sm, info);
+}
+
+/// Increment a diagnostic counter, stopping at UINT_MAX so that it never wraps to 0.
+/// \param counter the counter to increment (must not be NULL)
+static void incrementCount(unsigned int *counter) {
+  if (*counter != UINT_MAX)
+    ++*counter;
 }
 
 void SourceMgr_reportDiagnostic(SourceMgr *sm, const DiagnosticInfo *info) {
@@ -541,13 +567,10 @@ void SourceMgr_reportDiagnostic(SourceMgr *sm, const DiagnosticInfo *info) {
   assert(info->secondaryCount <= DIAG_MAX_SECONDARY_LOCS && "too many secondary locations");
   assert(info->noteCount <= DIAG_MAX_NOTES && "too many notes");
 
-  if (sm->diagnosticLimitReached)
-    return;
-
   // A copy in case a warning is promoted to an error.
   DiagnosticInfo errorInfo;
   if (info->kind == DIAG_KIND_WARNING) {
-    WarningState state = sm->warningStates[info->warningId];
+    WarningState state = sm->warningStates_[info->warningId];
     if (state == WARN_STATE_DISABLED)
       return;
     if (state == WARN_STATE_ERROR) {
@@ -557,39 +580,36 @@ void SourceMgr_reportDiagnostic(SourceMgr *sm, const DiagnosticInfo *info) {
     }
   }
 
+  // Count before checking the limit, so that a dropped error still fails the compilation. The
+  // counters saturate, so that an error count can never wrap back to 0.
+  unsigned long long countedBefore =
+      (unsigned long long)sm->errorCount_ + sm->warningCount_ + sm->fatalCount_;
   switch (info->kind) {
   case DIAG_KIND_ERROR:
+    incrementCount(&sm->errorCount_);
+    break;
   case DIAG_KIND_WARNING:
+    incrementCount(&sm->warningCount_);
+    break;
   case DIAG_KIND_FATAL:
-    if (sm->diagnosticOptions.maxDiagnostics != 0 &&
-        sm->errorCount + sm->warningCount + sm->fatalCount >=
-            sm->diagnosticOptions.maxDiagnostics) {
-      sm->diagnosticLimitReached = true;
-      emitDiagnostic(
-          sm,
-          &(DiagnosticInfo){
-              .kind = DIAG_KIND_NOTE,
-              .message = "diagnostic limit reached",
-              .primaryLoc = info->primaryLoc});
-      return;
-    }
+    incrementCount(&sm->fatalCount_);
     break;
   case DIAG_KIND_NOTE:
     break;
   }
 
-  switch (info->kind) {
-  case DIAG_KIND_ERROR:
-    ++sm->errorCount;
-    break;
-  case DIAG_KIND_WARNING:
-    ++sm->warningCount;
-    break;
-  case DIAG_KIND_FATAL:
-    ++sm->fatalCount;
-    break;
-  case DIAG_KIND_NOTE:
-    break;
+  if (sm->diagnosticLimitReached_)
+    return;
+  if (info->kind != DIAG_KIND_NOTE && sm->diagnosticOptions_.maxDiagnostics != 0 &&
+      countedBefore >= sm->diagnosticOptions_.maxDiagnostics) {
+    sm->diagnosticLimitReached_ = true;
+    emitDiagnostic(
+        sm,
+        &(DiagnosticInfo){
+            .kind = DIAG_KIND_NOTE,
+            .message = "diagnostic limit reached",
+            .primaryLoc = info->primaryLoc});
+    return;
   }
 
   emitDiagnostic(sm, info);

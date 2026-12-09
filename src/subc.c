@@ -34,7 +34,7 @@ static void debugToken(SourceMgr *sm, const Token *tok) {
     return;
   SourceBufferLineInfo lineInfo;
 
-  if (!SourceMgr_getLineInfo(sm, NULL, tok->range.start, &lineInfo)) {
+  if (!SourceMgr_getLineInfo(sm, tok->range.start, &lineInfo)) {
     fprintf(stderr, "tok %s at unknown location\n", TokenKind_str(tok->kind));
     return;
   }
@@ -47,7 +47,7 @@ static void debugToken(SourceMgr *sm, const Token *tok) {
       lineInfo.loc - lineInfo.lineContents.data + 1,
       (int)SMRange_size(tok->range),
       tok->range.start);
-  if (tok->macroInvocation && SourceMgr_getLineInfo(sm, NULL, tok->macroInvocation, &lineInfo)) {
+  if (tok->macroInvocation && SourceMgr_getLineInfo(sm, tok->macroInvocation, &lineInfo)) {
     fprintf(
         stderr,
         "  macro invocation at %s:%3zu:%3td\n",
@@ -243,7 +243,6 @@ static void preprocess(PP *pp) {
     SourceBufferLineInfo info;
     if (SourceMgr_getLineInfo(
             PP_getSourceMgr(pp),
-            NULL,
             tok->macroInvocation ? tok->macroInvocation : tok->range.start,
             &info)) {
       if (info.logicalFileName && info.logicalFileName != filename) {

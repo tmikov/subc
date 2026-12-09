@@ -90,7 +90,7 @@ static void Fixture_done(RenderFixture *f) {
 
 /// Change some of the fixture's diagnostic options.
 static void setOptions(RenderFixture *f, bool lineNumbers, bool sourceLine, bool carets) {
-  DiagnosticOptions opts = f->sm.diagnosticOptions;
+  DiagnosticOptions opts = *SourceMgr_getDiagnosticOptions(&f->sm);
   opts.showLineNumbers = lineNumbers;
   opts.showSourceLine = sourceLine;
   opts.showCarets = carets;
@@ -161,7 +161,7 @@ static void testMultiLineRange(void) {
 static void testTabs(void) {
   RenderFixture f;
   Fixture_init(&f, "\tx\t= 1;\n");
-  DiagnosticOptions opts = f.sm.diagnosticOptions;
+  DiagnosticOptions opts = *SourceMgr_getDiagnosticOptions(&f.sm);
   opts.tabWidth = 4;
   SourceMgr_setDiagnosticOptions(&f.sm, &opts);
 
@@ -363,7 +363,7 @@ renderOnPty(int columns, bool colors, const char *src, size_t locOffset, const c
 
   RenderFixture f;
   Fixture_init(&f, src);
-  DiagnosticOptions opts = f.sm.diagnosticOptions;
+  DiagnosticOptions opts = *SourceMgr_getDiagnosticOptions(&f.sm);
   opts.showColors = colors;
   SourceMgr_setDiagnosticOptions(&f.sm, &opts);
   SourceMgr_setDiagnosticStream(&f.sm, tty);
@@ -483,6 +483,44 @@ static void testMultiByte(void) {
       "     ^\n");
 }
 
+/// A location inside a multi-byte character is shown at the character, and a range ending inside
+/// one includes it.
+static void testInsideMultiByte(void) {
+  RenderFixture f;
+  Fixture_init(&f, "\xC3\xA9X \xE2\x82\xAC;\n");
+  SourceMgr_reportError(&f.sm, f.src + 1, "a");
+  SourceMgr_reportError(&f.sm, f.src + 6, "b");
+  SourceMgr_reportErrorWithRange(&f.sm, (SMRange){f.src + 2, f.src + 5}, "c");
+  EXPECT_OUTPUT(
+      &f,
+      "t.c:1:2: error: a\n"
+      "\xC3\xA9X \xE2\x82\xAC;\n"
+      "^\n"
+      "t.c:1:7: error: b\n"
+      "\xC3\xA9X \xE2\x82\xAC;\n"
+      "   ^\n"
+      "t.c:1:3: error: c\n"
+      "\xC3\xA9X \xE2\x82\xAC;\n"
+      " ^~~\n",
+      "locations inside multi-byte characters");
+  Fixture_done(&f);
+}
+
+/// Bytes 0xF8-0xFF are never valid UTF-8: they are shown as '?' and do not start a sequence, so
+/// a continuation byte after one is a column of its own (as PPLex makes it a token of its own).
+static void testInvalidLeadBytes(void) {
+  RenderFixture f;
+  Fixture_init(&f, "x = \xF8\x80;\n");
+  SourceMgr_reportError(&f.sm, f.src + 5, "m");
+  EXPECT_OUTPUT(
+      &f,
+      "t.c:1:6: error: m\n"
+      "x = ??;\n"
+      "     ^\n",
+      "0xF8 is not a lead byte");
+  Fixture_done(&f);
+}
+
 /// Malformed UTF-8: a continuation byte that does not continue a sequence is shown as '?'.
 static void testStrayContinuationBytes(void) {
   RenderFixture f;
@@ -544,6 +582,8 @@ int test_diagnostic_render_main(void) {
   testMultiByte();
   testControlChars();
   testStrayContinuationBytes();
+  testInsideMultiByte();
+  testInvalidLeadBytes();
 
   TEST_PASS();
   return 0;

@@ -32,7 +32,7 @@ static void test_stringify(void) {
   TEST_ASSERT(tok->kind == TOK_STRING && tok->flags == 0, "a string literal");
   TEST_ASSERT(tok->macroInvocation != NULL, "from a macro expansion");
   SourceBufferLineInfo info;
-  TEST_ASSERT(SourceMgr_getLineInfo(&f.tsm.sm, NULL, tok->range.start, &info), "located");
+  TEST_ASSERT(SourceMgr_getLineInfo(&f.tsm.sm, tok->range.start, &info), "located");
   TEST_ASSERT(strcmp(info.physicalFileName->data, "<scratch space>") == 0, "in scratch space");
   PP_next(&f.pp);
   tok = PP_next(&f.pp);

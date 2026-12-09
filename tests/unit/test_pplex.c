@@ -160,8 +160,7 @@ expectToken(LexFixture *f, TokenKind kind, const char *text, unsigned line, unsi
     TEST_FAIL("unexpected token");
   }
   SourceBufferLineInfo info;
-  TEST_ASSERT(
-      SourceMgr_getLineInfo(&f->tsm.sm, NULL, tok->range.start, &info), "token must be located");
+  TEST_ASSERT(SourceMgr_getLineInfo(&f->tsm.sm, tok->range.start, &info), "token must be located");
   unsigned actualColumn = (unsigned)(info.loc - info.lineContents.data) + 1;
   if (info.logicalLineNo != line || actualColumn != column) {
     printf(
@@ -417,8 +416,7 @@ static void test_line_mapping(void) {
   expectToken(&f, TOK_IDENT, "f", 202, 1);
 
   SourceBufferLineInfo info;
-  TEST_ASSERT(
-      SourceMgr_getLineInfo(&f.tsm.sm, NULL, f.lex.tok.range.start, &info), "must be located");
+  TEST_ASSERT(SourceMgr_getLineInfo(&f.tsm.sm, f.lex.tok.range.start, &info), "must be located");
   TEST_ASSERT(info.logicalFileName == file, "the file name applies after the splice");
   TEST_ASSERT(strcmp(info.physicalFileName->data, "test.c") == 0, "physical file name");
   Fixture_done(&f);

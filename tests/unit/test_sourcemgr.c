@@ -7,10 +7,11 @@
 #include "../src/xmalloc.h"
 #include "test_common.h"
 
+#include <limits.h>
 #include <string.h>
 
 /// Test basic buffer management.
-static void test_buffer_management() {
+static void test_buffer_management(void) {
   // Setup BumpAlloc and StringTable for filenames
   BumpAlloc alloc;
   BumpAlloc_init(&alloc, 4096, 65536, 1024);
@@ -56,10 +57,6 @@ static void test_buffer_management() {
   TEST_ASSERT(strcmp(retrieved1->filename->data, "test1.c") == 0, "Display name should match");
   TEST_ASSERT(strcmp(retrieved2->filename->data, "test2.c") == 0, "Display name should match");
 
-  // Test invalid ID - commented out as SourceMgr_getBuffer requires valid ID
-  // SourceBuffer *invalid = SourceMgr_getBuffer(&sm, 999);
-  // TEST_ASSERT(invalid == NULL, "Invalid ID should return NULL");
-
   SourceMgr_done(&sm);
 
   StringTable_done(&st);
@@ -67,14 +64,7 @@ static void test_buffer_management() {
 }
 
 /// Test SMLoc to buffer mapping.
-static void test_location_mapping() {
-  // Setup BumpAlloc and StringTable for filenames
-  BumpAlloc alloc;
-  BumpAlloc_init(&alloc, 4096, 65536, 1024);
-
-  StringTable st;
-  StringTable_init(&st, &alloc);
-
+static void test_location_mapping(void) {
   SourceMgr sm;
   SourceMgr_init(&sm);
 
@@ -121,13 +111,10 @@ static void test_location_mapping() {
   TEST_ASSERT(notFound == INVALID_BUFFER_ID, "Outside location should return invalid ID");
 
   SourceMgr_done(&sm);
-
-  StringTable_done(&st);
-  BumpAlloc_done(&alloc);
 }
 
 /// Test warning control.
-static void test_warning_control() {
+static void test_warning_control(void) {
   SourceMgr sm;
   SourceMgr_init(&sm);
 
@@ -198,7 +185,7 @@ static void testDiagHandler(const DiagnosticInfo *info, void *context) {
 }
 
 /// Test diagnostic reporting.
-static void test_diagnostic_reporting() {
+static void test_diagnostic_reporting(void) {
   // Setup BumpAlloc and StringTable for filenames
   BumpAlloc alloc;
   BumpAlloc_init(&alloc, 4096, 65536, 1024);
@@ -267,7 +254,7 @@ static void test_diagnostic_reporting() {
 }
 
 /// Test diagnostic statistics.
-static void test_diagnostic_statistics() {
+static void test_diagnostic_statistics(void) {
   SourceMgr sm;
   SourceMgr_init(&sm);
 
@@ -302,14 +289,7 @@ static void test_diagnostic_statistics() {
 }
 
 /// Test range-based diagnostics.
-static void test_range_diagnostics() {
-  // Setup BumpAlloc and StringTable for filenames
-  BumpAlloc alloc;
-  BumpAlloc_init(&alloc, 4096, 65536, 1024);
-
-  StringTable st;
-  StringTable_init(&st, &alloc);
-
+static void test_range_diagnostics(void) {
   SourceMgr sm;
   SourceMgr_init(&sm);
 
@@ -340,21 +320,21 @@ static void test_range_diagnostics() {
   TEST_ASSERT(ctx.warningCount == 1, "Should have one warning");
 
   SourceMgr_done(&sm);
-
-  StringTable_done(&st);
-  BumpAlloc_done(&alloc);
 }
 
 /// Test diagnostic options.
-static void test_diagnostic_options() {
+static void test_diagnostic_options(void) {
   SourceMgr sm;
   SourceMgr_init(&sm);
 
   // Test default options
-  TEST_ASSERT(sm.diagnosticOptions.showColors == true, "Colors should be on by default");
-  TEST_ASSERT(sm.diagnosticOptions.showCarets == true, "Carets should be on by default");
-  TEST_ASSERT(sm.diagnosticOptions.showLineNumbers == true, "Line numbers should be on by default");
-  TEST_ASSERT(sm.diagnosticOptions.tabWidth == 8, "Tab width should be 8 by default");
+  const DiagnosticOptions *opts = SourceMgr_getDiagnosticOptions(&sm);
+  TEST_ASSERT(opts->showColors == true, "Colors should be on by default");
+  TEST_ASSERT(opts->showCarets == true, "Carets should be on by default");
+  TEST_ASSERT(opts->showLineNumbers == true, "Line numbers should be on by default");
+  TEST_ASSERT(opts->showSourceLine == true, "Source lines should be on by default");
+  TEST_ASSERT(opts->tabWidth == 8, "Tab width should be 8 by default");
+  TEST_ASSERT(opts->maxDiagnostics == 0, "No diagnostic limit by default");
 
   // Test setting options
   DiagnosticOptions newOpts = {
@@ -366,15 +346,16 @@ static void test_diagnostic_options() {
 
   SourceMgr_setDiagnosticOptions(&sm, &newOpts);
 
-  TEST_ASSERT(sm.diagnosticOptions.showColors == false, "Colors should be off");
-  TEST_ASSERT(sm.diagnosticOptions.showCarets == false, "Carets should be off");
-  TEST_ASSERT(sm.diagnosticOptions.tabWidth == 4, "Tab width should be 4");
+  TEST_ASSERT(opts == SourceMgr_getDiagnosticOptions(&sm), "the options are stored in place");
+  TEST_ASSERT(opts->showColors == false, "Colors should be off");
+  TEST_ASSERT(opts->showCarets == false, "Carets should be off");
+  TEST_ASSERT(opts->tabWidth == 4, "Tab width should be 4");
 
   SourceMgr_done(&sm);
 }
 
 /// Ad-hoc (WARN_NONE) warnings follow setAllWarningsState like the others.
-static void test_warn_none_state() {
+static void test_warn_none_state(void) {
   SourceMgr sm;
   SourceMgr_init(&sm);
   TestDiagContext ctx = {0};
@@ -395,7 +376,7 @@ static void test_warn_none_state() {
 }
 
 /// An unknown warning ID is rejected.
-static void test_unknown_warning_id() {
+static void test_unknown_warning_id(void) {
 #ifndef NDEBUG
   SourceMgr sm;
   SourceMgr_init(&sm);
@@ -412,7 +393,7 @@ static void test_unknown_warning_id() {
 }
 
 /// Notes are reported after their diagnostic, and dropped with it.
-static void test_notes() {
+static void test_notes(void) {
   SourceMgr sm;
   SourceMgr_init(&sm);
   TestDiagContext ctx = {0};
@@ -433,12 +414,12 @@ static void test_notes() {
 }
 
 /// The diagnostic limit drops everything after a "diagnostic limit reached" note.
-static void test_diagnostic_limit() {
+static void test_diagnostic_limit(void) {
   SourceMgr sm;
   SourceMgr_init(&sm);
   TestDiagContext ctx = {0};
   SourceMgr_setDiagnosticHandler(&sm, testDiagHandler, &ctx);
-  DiagnosticOptions opts = sm.diagnosticOptions;
+  DiagnosticOptions opts = *SourceMgr_getDiagnosticOptions(&sm);
   opts.maxDiagnostics = 2;
   SourceMgr_setDiagnosticOptions(&sm, &opts);
 
@@ -453,15 +434,141 @@ static void test_diagnostic_limit() {
   TEST_ASSERT(
       ctx.errorCount == 1 && ctx.warningCount == 1 && ctx.noteCount == 2,
       "everything after the limit should be dropped");
-  TEST_ASSERT(SourceMgr_getErrorCount(&sm) == 1, "the dropped error is not counted");
+  TEST_ASSERT(SourceMgr_getErrorCount(&sm) == 2, "the dropped error is still counted");
 
   SourceMgr_done(&sm);
   // A second done is harmless.
   SourceMgr_done(&sm);
+
+  // Warnings reach the limit: the errors and fatal errors dropped after it still count.
+  SourceMgr_init(&sm);
+  ctx = (TestDiagContext){0};
+  SourceMgr_setDiagnosticHandler(&sm, testDiagHandler, &ctx);
+  SourceMgr_setDiagnosticOptions(&sm, &opts);
+  SourceMgr_reportWarning(&sm, NULL, WARN_NONE, "w1");
+  SourceMgr_reportWarning(&sm, NULL, WARN_NONE, "w2");
+  TEST_ASSERT(!SourceMgr_hasErrors(&sm), "only warnings so far");
+  SourceMgr_reportError(&sm, NULL, "e1");
+  TEST_ASSERT(SourceMgr_isDiagnosticLimitReached(&sm), "the error reaches the limit");
+  TEST_ASSERT(SourceMgr_hasErrors(&sm), "the dropped error should count");
+  SourceMgr_reportWarning(&sm, NULL, WARN_NONE, "w3");
+  SourceMgr_reportFatal(&sm, NULL, "f1");
+  TEST_ASSERT(
+      ctx.warningCount == 2 && ctx.errorCount == 0 && ctx.noteCount == 1,
+      "only the limit note should be delivered after the limit");
+  TEST_ASSERT(SourceMgr_getErrorCount(&sm) == 1, "one error counted");
+  TEST_ASSERT(SourceMgr_getWarningCount(&sm) == 3, "three warnings counted");
+  SourceMgr_done(&sm);
+
+  // A fatal error alone after the limit also counts.
+  SourceMgr_init(&sm);
+  SourceMgr_setDiagnosticHandler(&sm, testDiagHandler, &ctx);
+  SourceMgr_setDiagnosticOptions(&sm, &opts);
+  SourceMgr_reportWarning(&sm, NULL, WARN_NONE, "w1");
+  SourceMgr_reportWarning(&sm, NULL, WARN_NONE, "w2");
+  SourceMgr_reportWarning(&sm, NULL, WARN_NONE, "w3");
+  TEST_ASSERT(SourceMgr_isDiagnosticLimitReached(&sm), "the third warning reaches the limit");
+  SourceMgr_reportFatal(&sm, NULL, "f1");
+  TEST_ASSERT(SourceMgr_hasErrors(&sm), "the dropped fatal error should count");
+  TEST_ASSERT(SourceMgr_getErrorCount(&sm) == 0, "a fatal error is not an error");
+  SourceMgr_done(&sm);
+
+  // An ordinary error reported after warnings reached the limit also counts.
+  SourceMgr_init(&sm);
+  ctx = (TestDiagContext){0};
+  SourceMgr_setDiagnosticHandler(&sm, testDiagHandler, &ctx);
+  SourceMgr_setDiagnosticOptions(&sm, &opts);
+  SourceMgr_reportWarning(&sm, NULL, WARN_NONE, "w1");
+  SourceMgr_reportWarning(&sm, NULL, WARN_NONE, "w2");
+  SourceMgr_reportWarning(&sm, NULL, WARN_NONE, "w3");
+  TEST_ASSERT(SourceMgr_isDiagnosticLimitReached(&sm), "the third warning reaches the limit");
+  SourceMgr_reportError(&sm, NULL, "e1");
+  TEST_ASSERT(SourceMgr_hasErrors(&sm), "an error after the limit should count");
+  TEST_ASSERT(SourceMgr_getErrorCount(&sm) == 1, "one error counted");
+  TEST_ASSERT(ctx.errorCount == 0, "the error after the limit should not be delivered");
+  SourceMgr_done(&sm);
+
+  // The counters stop at UINT_MAX instead of wrapping to 0. Reaching it by reporting would take
+  // too long, so start just below it.
+  SourceMgr_init(&sm);
+  SourceMgr_setDiagnosticHandler(&sm, testDiagHandler, &ctx);
+  SourceMgr_setDiagnosticOptions(&sm, &opts);
+  sm.errorCount_ = UINT_MAX - 1;
+  SourceMgr_reportError(&sm, NULL, "e1");
+  SourceMgr_reportError(&sm, NULL, "e2");
+  TEST_ASSERT(SourceMgr_getErrorCount(&sm) == UINT_MAX, "the error count should saturate");
+  TEST_ASSERT(SourceMgr_hasErrors(&sm), "a saturated error count still means errors");
+  SourceMgr_done(&sm);
+}
+
+/// SourceMgr_getLineInfo() finds the buffer of a location; it fails (zeroing the info) for NULL
+/// and for a location outside every buffer.
+static void test_get_line_info(void) {
+  BumpAlloc alloc;
+  BumpAlloc_init(&alloc, 4096, 65536, 1024);
+  StringTable st;
+  StringTable_init(&st, &alloc);
+  UniqString *file1 = StringTable_getString(&st, StringRef_fromCString("a.c"));
+  UniqString *file2 = StringTable_getString(&st, StringRef_fromCString("b.c"));
+
+  SourceMgr sm;
+  SourceMgr_init(&sm);
+  const char *content1 = "one\ntwo\n";
+  const char *content2 = "x\ny\nz\n";
+  BufferZ bz1, bz2;
+  BufferZ_init(&bz1, content1, content1 + strlen(content1), NULL, NULL);
+  BufferZ_init(&bz2, content2, content2 + strlen(content2), NULL, NULL);
+  SourceBuffer *sb1 = xmalloc(sizeof(SourceBuffer));
+  SourceBuffer *sb2 = xmalloc(sizeof(SourceBuffer));
+  SourceBuffer_init(sb1, &bz1, file1, NULL);
+  SourceBuffer_init(sb2, &bz2, file2, NULL);
+  SourceMgr_addBuffer(&sm, sb1);
+  SourceMgr_addBuffer(&sm, sb2);
+
+  SourceBufferLineInfo info;
+  TEST_ASSERT(SourceMgr_getLineInfo(&sm, content1 + 5, &info), "in the first buffer");
+  TEST_ASSERT(info.logicalFileName == file1 && info.logicalLineNo == 2, "a.c line 2");
+  TEST_ASSERT(info.lineContents.data == content1 + 4, "the line of the location");
+  TEST_ASSERT(SourceMgr_getLineInfo(&sm, content2 + 4, &info), "in the second buffer");
+  TEST_ASSERT(info.logicalFileName == file2 && info.logicalLineNo == 3, "b.c line 3");
+
+  TEST_ASSERT(!SourceMgr_getLineInfo(&sm, NULL, &info), "NULL is in no buffer");
+  TEST_ASSERT(info.loc == NULL && info.logicalFileName == NULL, "the info should be zeroed");
+  TEST_ASSERT(SourceMgr_getLineInfo(&sm, content1, &info), "fill the info again");
+  TEST_ASSERT(!SourceMgr_getLineInfo(&sm, "elsewhere", &info), "outside every buffer");
+  TEST_ASSERT(info.loc == NULL && info.logicalFileName == NULL, "the info should be zeroed");
+
+  SourceMgr_done(&sm);
+  StringTable_done(&st);
+  BumpAlloc_done(&alloc);
+}
+
+/// A second buffer starting at the address of an added one is rejected.
+static void test_same_start_buffer(void) {
+#ifndef NDEBUG
+  SourceMgr sm;
+  SourceMgr_init(&sm);
+  const char *content = "text";
+  BufferZ bz1, bz2;
+  BufferZ_init(&bz1, content, content + strlen(content), NULL, NULL);
+  BufferZ_init(&bz2, content, content + strlen(content), NULL, NULL);
+  SourceBuffer *sb1 = xmalloc(sizeof(SourceBuffer));
+  SourceBuffer *sb2 = xmalloc(sizeof(SourceBuffer));
+  SourceBuffer_init(sb1, &bz1, NULL, NULL);
+  SourceBuffer_init(sb2, &bz2, NULL, NULL);
+  SourceMgr_addBuffer(&sm, sb1);
+  TEST_ASSERT_ABORTS_WITH(
+      SourceMgr_addBuffer(&sm, sb2),
+      "a buffer with the same start address was already added",
+      "a buffer with the same start should be rejected");
+  SourceBuffer_done(sb2);
+  free(sb2);
+  SourceMgr_done(&sm);
+#endif
 }
 
 /// Test with multiple buffers to ensure sorting works.
-static void test_multiple_buffers() {
+static void test_multiple_buffers(void) {
   // Setup BumpAlloc and StringTable for filenames
   BumpAlloc alloc;
   BumpAlloc_init(&alloc, 4096, 65536, 1024);
@@ -525,6 +632,8 @@ int test_sourcemgr_main(void) {
   test_unknown_warning_id();
   test_notes();
   test_diagnostic_limit();
+  test_get_line_info();
+  test_same_start_buffer();
 
   printf("All SourceMgr tests passed!\n");
   return 0;

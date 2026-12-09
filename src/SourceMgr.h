@@ -18,11 +18,13 @@
 ///
 /// The caret marks the primary location and tildes the rest of the primary range on that line.
 /// Columns in the source line are display columns: a tab extends to the next tab stop, a UTF-8
-/// multi-byte character takes one column, and a control character or a stray UTF-8
-/// continuation byte (one that does not follow a lead byte) is shown as '?'. (The column
-/// in "line:col" counts bytes.) If the stream is a terminal at least 7 columns wide and the
-/// lines are wider than it, they are cut to a window around the caret, with "..." marking the
-/// cut sides; a multi-byte character is never split. Secondary locations follow as notes.
+/// multi-byte character takes one column, and a control character, a byte 0xF8-0xFF or a stray
+/// UTF-8 continuation byte (one that does not continue a sequence started by a lead byte
+/// 0xC0-0xF7) is shown as '?'. A location inside a multi-byte character is shown at that character,
+/// and a range that ends inside one includes it. (The column in "line:col" counts bytes.) If the
+/// stream is a terminal at least 7 columns wide and the lines are wider than it, they are cut to a
+/// window around the caret, with "..." marking the cut sides; a multi-byte character is never
+/// split. Secondary locations follow as notes.
 
 #include "CompilerSupport.h"
 #include "RBTree.h"
@@ -144,8 +146,8 @@ static inline void DiagnosticInfo_addNote(DiagnosticInfo *info, const Diagnostic
 }
 
 /// Custom diagnostic handler function type. It receives every diagnostic that passes the
-/// warning filter (warnings promoted to errors arrive as errors) and is counted, plus the
-/// "diagnostic limit reached" note. It replaces the default rendering, so it is responsible for
+/// warning filter (warnings promoted to errors arrive as errors) and the diagnostic limit, plus
+/// the "diagnostic limit reached" note. It replaces the default rendering, so it is responsible for
 /// the secondary locations; the notes in \c info->notes are delivered as separate calls.
 ///
 /// \param info The diagnostic (valid only during the call)
@@ -160,11 +162,12 @@ typedef struct DiagnosticOptions {
   bool showLineNumbers; ///< Include line:column after the file name
   bool showSourceLine; ///< Display the source line
   unsigned int tabWidth; ///< Tab expansion width (usually 8, must be at least 1)
-  /// Maximum number of errors, warnings and fatal errors (0 = unlimited). When an error,
-  /// warning or fatal error is reported after this many have been counted, it is dropped and a
-  /// "diagnostic limit reached" note (at its location) is delivered instead; from then on every
-  /// diagnostic, including notes, is dropped. Notes reported before that are delivered as usual,
-  /// even after the count is reached.
+  /// Maximum number of errors, warnings and fatal errors delivered (0 = unlimited). When an
+  /// error, warning or fatal error is reported after this many have been counted, it is dropped
+  /// and a "diagnostic limit reached" note (at its location) is delivered instead; from then on
+  /// every diagnostic, including notes, is dropped. Dropped errors, warnings and fatal errors are
+  /// still counted, so SourceMgr_hasErrors() sees them. Notes reported before the limit is
+  /// reached are delivered as usual, even after the count is reached.
   unsigned int maxDiagnostics;
 } DiagnosticOptions;
 
@@ -175,37 +178,38 @@ typedef struct SourceMgr SourceMgr;
 /// Vector of SourceBuffer pointers.
 DECLARE_TYPED_PTR_VECTOR(SourceBuffer, SourceBufferVector)
 
-/// Source manager for buffer and diagnostic management.
+/// Source manager for buffer and diagnostic management. All fields are private: use the
+/// functions below.
 struct SourceMgr {
   /// All source buffers (owned), indexed by BufferID.
-  SourceBufferVector buffers;
+  SourceBufferVector buffers_;
 
   /// The buffers ordered by start address, for finding the buffer containing an SMLoc.
-  RBTree buffersTree;
+  RBTree buffersTree_;
 
   /// Warning state table indexed by WarningID.
-  WarningState warningStates[WARN_COUNT];
+  WarningState warningStates_[WARN_COUNT];
 
   /// Number of errors reported, including warnings promoted to errors.
-  unsigned int errorCount;
+  unsigned int errorCount_;
   /// Number of warnings reported.
-  unsigned int warningCount;
+  unsigned int warningCount_;
   /// Number of fatal errors reported.
-  unsigned int fatalCount;
+  unsigned int fatalCount_;
 
   /// Custom diagnostic handler (NULL for the default rendering).
-  DiagnosticHandler diagnosticHandler;
-  /// Context passed to \c diagnosticHandler.
-  void *diagnosticContext;
+  DiagnosticHandler diagnosticHandler_;
+  /// Context passed to \c diagnosticHandler_.
+  void *diagnosticContext_;
 
   /// Diagnostic presentation options.
-  DiagnosticOptions diagnosticOptions;
+  DiagnosticOptions diagnosticOptions_;
 
   /// Output stream of the default rendering.
-  FILE *diagnosticStream;
+  FILE *diagnosticStream_;
 
   /// Whether the diagnostic limit has been reached.
-  bool diagnosticLimitReached;
+  bool diagnosticLimitReached_;
 };
 
 // Buffer Management API
@@ -227,7 +231,8 @@ void SourceMgr_done(SourceMgr *sm);
 ///
 /// \param sm The SourceMgr (must not be NULL)
 /// \param buffer The SourceBuffer to add (must not be NULL, allocated with the malloc family,
-///   must not overlap a buffer already added)
+///   must not overlap a buffer already added; one starting at the same address as an added
+///   buffer is rejected with an assertion)
 /// \return The assigned buffer ID
 BufferID SourceMgr_addBuffer(SourceMgr *sm, SourceBuffer *buffer);
 
@@ -236,9 +241,9 @@ BufferID SourceMgr_addBuffer(SourceMgr *sm, SourceBuffer *buffer);
 /// \param sm The SourceMgr (must not be NULL)
 /// \param id Buffer ID to look up. It must be a valid BufferID.
 /// \return SourceBuffer pointer.
-static inline SourceBuffer *SourceMgr_getBuffer(SourceMgr *sm, BufferID id) {
+static inline SourceBuffer *SourceMgr_getBuffer(const SourceMgr *sm, BufferID id) {
   assert(sm != NULL && "sm cannot be NULL");
-  return SourceBufferVector_at(&sm->buffers, id);
+  return SourceBufferVector_at(&sm->buffers_, id);
 }
 
 /// Find buffer ID containing the given SMLoc. A location at a buffer's NUL terminator is in
@@ -247,17 +252,18 @@ static inline SourceBuffer *SourceMgr_getBuffer(SourceMgr *sm, BufferID id) {
 /// \param sm The SourceMgr (must not be NULL)
 /// \param loc Source location to search for (may be NULL)
 /// \return Buffer ID or INVALID_BUFFER_ID if \p loc is NULL or not in any buffer
-BufferID SourceMgr_findBufferContainingLoc(SourceMgr *sm, SMLoc loc);
+BufferID SourceMgr_findBufferContainingLoc(const SourceMgr *sm, SMLoc loc);
 
-/// Retrieve line information for a source location with SourceBuffer_getLineInfo(), finding
-/// the buffer containing it first if \p sb is NULL.
+/// Find the buffer containing a source location and retrieve the line information for it with
+/// SourceBuffer_getLineInfo(). A caller that already has the buffer can call
+/// SourceBuffer_getLineInfo() directly.
 ///
 /// \param sm The SourceMgr (must not be NULL)
-/// \param sb The SourceBuffer containing \p loc (if NULL, will be found by location)
-/// \param loc Source location to query
-/// \param info Output parameter for line information (must not be NULL)
-/// \return true if successful, false if no buffer contains \p loc
-bool SourceMgr_getLineInfo(SourceMgr *sm, SourceBuffer *sb, SMLoc loc, SourceBufferLineInfo *info);
+/// \param loc Source location to query (may be NULL)
+/// \param info Output parameter for line information (must not be NULL). It is zeroed if the
+///   function returns false.
+/// \return true if successful, false if \p loc is NULL or no buffer contains it
+bool SourceMgr_getLineInfo(const SourceMgr *sm, SMLoc loc, SourceBufferLineInfo *info);
 
 // Warning Control API
 
@@ -279,15 +285,15 @@ void SourceMgr_setAllWarningsState(SourceMgr *sm, WarningState state);
 /// \param sm The SourceMgr (must not be NULL)
 /// \param id Warning ID to check (must be less than WARN_COUNT)
 /// \return true if the warning is not disabled (it may be reported as an error)
-bool SourceMgr_shouldReportWarning(SourceMgr *sm, WarningID id);
+bool SourceMgr_shouldReportWarning(const SourceMgr *sm, WarningID id);
 
 // Diagnostic Reporting API
 
-/// Report a diagnostic with full information. A disabled warning is dropped; a warning in
-/// WARN_STATE_ERROR is reported as an error. An error, warning or fatal error that would exceed
-/// DiagnosticOptions::maxDiagnostics is replaced by a "diagnostic limit reached" note, after
-/// which everything is dropped. Otherwise the diagnostic is counted (unless it is a note),
-/// passed to the handler or rendered, and followed by its notes.
+/// Report a diagnostic with full information. A disabled warning is dropped without being
+/// counted; a warning in WARN_STATE_ERROR is reported as an error. Errors, warnings and fatal
+/// errors are counted. One that would exceed DiagnosticOptions::maxDiagnostics is replaced by a
+/// "diagnostic limit reached" note, after which everything is dropped (but still counted).
+/// Otherwise the diagnostic is passed to the handler or rendered, and followed by its notes.
 ///
 /// \param sm The SourceMgr (must not be NULL)
 /// \param info Complete diagnostic information (must not be NULL; \c info->warningId must be
@@ -361,6 +367,13 @@ void SourceMgr_setDiagnosticHandler(SourceMgr *sm, DiagnosticHandler handler, vo
 /// \param options New diagnostic options (copied, must not be NULL, tabWidth at least 1)
 void SourceMgr_setDiagnosticOptions(SourceMgr *sm, const DiagnosticOptions *options);
 
+/// Get the diagnostic presentation options, e.g. to change one of them with
+/// SourceMgr_setDiagnosticOptions().
+///
+/// \param sm The SourceMgr (must not be NULL)
+/// \return The options, stored in \p sm (SourceMgr_setDiagnosticOptions() changes them)
+const DiagnosticOptions *SourceMgr_getDiagnosticOptions(const SourceMgr *sm);
+
 /// Set output stream for diagnostics.
 ///
 /// \param sm The SourceMgr (must not be NULL)
@@ -372,28 +385,31 @@ void SourceMgr_setDiagnosticStream(SourceMgr *sm, FILE *stream);
 /// Get error count.
 ///
 /// \param sm The SourceMgr (must not be NULL)
-/// \return Number of errors reported, including warnings promoted to errors but not fatal errors
-unsigned int SourceMgr_getErrorCount(SourceMgr *sm);
+/// \return Number of errors reported, including warnings promoted to errors and errors dropped
+///   by the diagnostic limit, but not fatal errors. The count stops at UINT_MAX.
+unsigned int SourceMgr_getErrorCount(const SourceMgr *sm);
 
 /// Get warning count.
 ///
 /// \param sm The SourceMgr (must not be NULL)
-/// \return Number of warnings reported
-unsigned int SourceMgr_getWarningCount(SourceMgr *sm);
+/// \return Number of warnings reported, including those dropped by the diagnostic limit but not
+///   disabled ones or those promoted to errors. The count stops at UINT_MAX.
+unsigned int SourceMgr_getWarningCount(const SourceMgr *sm);
 
 /// Check if any errors have been reported.
 ///
 /// \param sm The SourceMgr (must not be NULL)
-/// \return true if errors or fatal errors have been reported
-bool SourceMgr_hasErrors(SourceMgr *sm);
+/// \return true if errors or fatal errors have been reported, including those dropped by the
+///   diagnostic limit
+bool SourceMgr_hasErrors(const SourceMgr *sm);
 
 /// Check if diagnostic limit has been reached.
 ///
 /// \param sm The SourceMgr (must not be NULL)
 /// \return true if diagnostic limit has been reached
-static inline bool SourceMgr_isDiagnosticLimitReached(SourceMgr *sm) {
+static inline bool SourceMgr_isDiagnosticLimitReached(const SourceMgr *sm) {
   assert(sm != NULL && "sm cannot be NULL");
-  return sm->diagnosticLimitReached;
+  return sm->diagnosticLimitReached_;
 }
 
 #endif // SOURCE_MGR_H

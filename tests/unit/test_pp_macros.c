@@ -118,7 +118,7 @@ checkInvocationLoc(const char *src, const char *spelling, unsigned line, unsigne
   TEST_ASSERT(tok->macroInvocation != NULL, "the token must come from an expansion");
   SourceBufferLineInfo info;
   TEST_ASSERT(
-      SourceMgr_getLineInfo(&f.tsm.sm, NULL, tok->macroInvocation, &info),
+      SourceMgr_getLineInfo(&f.tsm.sm, tok->macroInvocation, &info),
       "the invocation must be located");
   unsigned actualColumn = (unsigned)(info.loc - info.lineContents.data) + 1;
   if (info.logicalLineNo != line || actualColumn != column) {
@@ -254,7 +254,7 @@ static void test_line_directive(void) {
     if (tok->kind != TOK_IDENT)
       continue;
     SourceBufferLineInfo info;
-    TEST_ASSERT(SourceMgr_getLineInfo(&f.tsm.sm, NULL, tok->range.start, &info), "located");
+    TEST_ASSERT(SourceMgr_getLineInfo(&f.tsm.sm, tok->range.start, &info), "located");
     TEST_ASSERT(n < 4, "four identifiers");
     lines[n++] = (unsigned)info.logicalLineNo;
   }

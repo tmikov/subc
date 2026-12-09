@@ -27,7 +27,7 @@ static void captureDiagnostic(const DiagnosticInfo *info, void *context) {
   diag->column = 0;
 
   SourceBufferLineInfo lineInfo;
-  if (SourceMgr_getLineInfo(&tsm->sm, NULL, info->primaryLoc, &lineInfo)) {
+  if (SourceMgr_getLineInfo(&tsm->sm, info->primaryLoc, &lineInfo)) {
     size_t offset = (size_t)(info->primaryLoc - lineInfo.lineContents.data);
     if (offset > lineInfo.lineContents.length)
       offset = lineInfo.lineContents.length;
