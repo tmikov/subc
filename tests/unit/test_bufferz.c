@@ -10,14 +10,38 @@
 /// Number of times the custom destructor was called.
 static int destructorCalled = 0;
 
-/// Custom destructor for testing.
+/// The fields the custom destructor expects to see in the BufferZ being destroyed.
+static BufferZ expectedAtDestroy;
+
+/// Whether the BufferZ passed to the last custom destructor call matched expectedAtDestroy.
+static int fieldsIntactAtDestroy = 0;
+
+/// Custom destructor for testing. Records whether the fields match expectedAtDestroy (checked
+/// before freeing, so no freed pointer is compared), then frees the context.
 ///
 /// \param buffer The buffer being destroyed
 /// \param context Pointer to the data that needs to be freed
 static void testDestructor(const BufferZ *buffer, void *context) {
   ++destructorCalled;
   TEST_ASSERT_PTR_NE(buffer, NULL, "destructor received null buffer");
+  fieldsIntactAtDestroy = buffer->start == expectedAtDestroy.start &&
+      buffer->end == expectedAtDestroy.end && buffer->id == expectedAtDestroy.id &&
+      buffer->customDestroy == expectedAtDestroy.customDestroy &&
+      buffer->context == expectedAtDestroy.context && context == expectedAtDestroy.context;
   free(context);
+}
+
+/// Finalize \p buffer, which must use testDestructor, and check that the destructor ran once and
+/// saw the fields the buffer had before BufferZ_done().
+///
+/// \param buffer The buffer to finalize
+static void doneAndCheckDestructor(BufferZ *buffer) {
+  expectedAtDestroy = *buffer;
+  destructorCalled = 0;
+  fieldsIntactAtDestroy = 0;
+  BufferZ_done(buffer);
+  TEST_ASSERT_INT_EQ(destructorCalled, 1, "destructor should have been called once");
+  TEST_ASSERT(fieldsIntactAtDestroy, "destructor should see the fields intact");
 }
 
 /// Test basic BufferZ creation and accessor functions.
@@ -25,10 +49,7 @@ static void testBasicCreation(void) {
   const char *testStr = "Hello, World!";
   size_t len = strlen(testStr);
 
-  // Allocate and copy test string
-  char *ownedStr = malloc(len + 1);
-  TEST_ASSERT_PTR_NE(ownedStr, NULL, "failed to allocate test string");
-  strcpy(ownedStr, testStr);
+  char *ownedStr = xstrdup(testStr);
 
   // Create BufferZ on stack
   BufferZ buffer;
@@ -48,9 +69,7 @@ static void testBasicCreation(void) {
   TEST_ASSERT(strncmp(BufferZ_getStart(&buffer), testStr, len) == 0, "buffer content should match");
 
   // Clean up - should call destructor
-  destructorCalled = 0;
-  BufferZ_done(&buffer);
-  TEST_ASSERT_INT_EQ(destructorCalled, 1, "destructor should have been called");
+  doneAndCheckDestructor(&buffer);
 }
 
 /// Test BufferZ with NULL custom destructor.
@@ -58,10 +77,7 @@ static void testNullDestructor(void) {
   const char *testStr = "Test";
   size_t len = strlen(testStr);
 
-  // Allocate test string
-  char *ownedStr = malloc(len + 1);
-  TEST_ASSERT_PTR_NE(ownedStr, NULL, "failed to allocate test string");
-  strcpy(ownedStr, testStr);
+  char *ownedStr = xstrdup(testStr);
 
   // Create BufferZ with NULL destructor
   BufferZ buffer;
@@ -78,20 +94,45 @@ static void testNullDestructor(void) {
   free(ownedStr);
 }
 
-/// Test BufferZ with invalid parameters.
+/// Test that the standard malloc destructor frees the data (checked by the sanitizer build).
+static void testStandardMallocDestructor(void) {
+  char *data = xstrdup("malloced");
+  BufferZ buffer;
+  BufferZ_init(&buffer, data, data + 8, BufferZ_standardMallocDestructor, NULL);
+  BufferZ_done(&buffer);
+  TEST_ASSERT_PTR_EQ(BufferZ_getStart(&buffer), NULL, "done should leave the buffer empty");
+}
+
+/// Test that the asserted preconditions abort. Only when asserts are enabled.
 static void testInvalidParameters(void) {
-  // BufferZ_init now uses assertions for invalid parameters,
-  // so we can't test them in the same way. We'll skip this test
-  // as the assertions will catch programming errors at development time.
-  printf("  (Invalid parameters now caught by assertions)\n");
+#ifndef NDEBUG
+  static const char str[] = "abc";
+  BufferZ buffer;
+  TEST_ASSERT_ABORTS(
+      BufferZ_init(&buffer, NULL, str, NULL, NULL), "init should reject a NULL start");
+  TEST_ASSERT_ABORTS(BufferZ_init(&buffer, str, NULL, NULL, NULL), "init should reject a NULL end");
+  // Both pointers are at a zero byte, so only the ordering check can reject this.
+  static const char twoZeros[2] = {0, 0};
+  TEST_ASSERT_ABORTS(
+      BufferZ_init(&buffer, twoZeros + 1, twoZeros, NULL, NULL),
+      "init should reject end before start");
+  TEST_ASSERT_ABORTS(
+      BufferZ_init(&buffer, str, str + 2, NULL, NULL),
+      "init should reject an end that is not at a zero terminator");
+
+  BufferZ_init(&buffer, str, str + 3, NULL, NULL);
+  TEST_ASSERT_ABORTS(BufferZ_moveInit(&buffer, &buffer), "moveInit should reject dest == src");
+  TEST_ASSERT_ABORTS(
+      BufferZ_standardMallocDestructor(NULL, NULL),
+      "the malloc destructor should reject a NULL buffer");
+  BufferZ_done(&buffer);
+#endif
 }
 
 /// Test empty buffer (start == end).
 static void testEmptyBuffer(void) {
   // Create a buffer with just null terminator
-  char *emptyStr = malloc(1);
-  TEST_ASSERT_PTR_NE(emptyStr, NULL, "failed to allocate empty string");
-  emptyStr[0] = '\0';
+  char *emptyStr = xstrdup("");
 
   BufferZ buffer;
   BufferZ_init(&buffer, emptyStr, emptyStr, testDestructor, emptyStr);
@@ -110,9 +151,7 @@ static void testEmptyBuffer(void) {
       BufferZ_getEnd(&buffer),
       "start should equal end for empty buffer");
 
-  destructorCalled = 0;
-  BufferZ_done(&buffer);
-  TEST_ASSERT_INT_EQ(destructorCalled, 1, "destructor should be called for empty buffer");
+  doneAndCheckDestructor(&buffer);
 }
 
 /// Test that done leaves the buffer empty with an invalid id, and that a second done is harmless.
@@ -124,9 +163,7 @@ static void testDoneResetsState(void) {
   // 0 is a valid SourceMgr id; done must not leave it behind.
   BufferZ_setId(&buffer, 0);
 
-  destructorCalled = 0;
-  BufferZ_done(&buffer);
-  TEST_ASSERT_INT_EQ(destructorCalled, 1, "done should call the destructor");
+  doneAndCheckDestructor(&buffer);
   TEST_ASSERT_PTR_EQ(BufferZ_getStart(&buffer), NULL, "start should be NULL after done");
   TEST_ASSERT_PTR_EQ(BufferZ_getEnd(&buffer), NULL, "end should be NULL after done");
   TEST_ASSERT_INT_EQ(
@@ -160,8 +197,8 @@ static void testMoveInit(void) {
   destructorCalled = 0;
   BufferZ_done(&src);
   TEST_ASSERT_INT_EQ(destructorCalled, 0, "moved-from done should not call the destructor");
-  BufferZ_done(&dest);
-  TEST_ASSERT_INT_EQ(destructorCalled, 1, "dest done should call the destructor");
+  // The destructor sees the moved fields, including the id.
+  doneAndCheckDestructor(&dest);
 }
 
 int test_bufferz_main(void) {
@@ -172,6 +209,9 @@ int test_bufferz_main(void) {
 
   testNullDestructor();
   printf("✓ NULL destructor test passed\n");
+
+  testStandardMallocDestructor();
+  printf("✓ Standard malloc destructor test passed\n");
 
   testInvalidParameters();
   printf("✓ Invalid parameters test passed\n");

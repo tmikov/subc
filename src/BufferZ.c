@@ -18,6 +18,7 @@ static void BufferZ_clear(BufferZ *buffer) {
 }
 
 void BufferZ_standardMallocDestructor(const BufferZ *buffer, void *context) {
+  assert(buffer != NULL && "buffer cannot be NULL");
   (void)context;
   free((void *)buffer->start);
 }

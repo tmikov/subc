@@ -43,8 +43,8 @@ typedef void (*BufferZDestructor)(const BufferZ *buffer, void *context);
 /// Standard destructor for heap-allocated buffers. Calls free() on the start
 /// pointer of the buffer.
 ///
-/// \param buffer The BufferZ being destroyed, whose start was allocated with
-///   the malloc family (including xmalloc)
+/// \param buffer The BufferZ being destroyed, must not be NULL; its start was
+///   allocated with the malloc family (including xmalloc)
 /// \param context Unused
 void BufferZ_standardMallocDestructor(const BufferZ *buffer, void *context);
 
