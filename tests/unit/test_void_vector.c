@@ -11,7 +11,7 @@ static void testVectorCreation(void) {
 
   TEST_ASSERT(vector.size == 0, "New vector should be empty");
   TEST_ASSERT(vector.capacity >= 8, "New vector should have default capacity");
-  TEST_ASSERT(vector.size == 0, "New vector should report as empty");
+  TEST_ASSERT(vector.data != NULL, "New vector should have storage");
 
   VoidVector_done(&vector);
 
@@ -162,7 +162,7 @@ static void testCapacityManagement(void) {
   TEST_PASS();
 }
 
-/// Test shrinkToFit, including on an empty vector (which shrinks the allocation to zero bytes).
+/// Test shrinkToFit, including on an empty vector (which frees the storage).
 static void testShrinkToFit(void) {
   VoidVector vector;
   VoidVector_init(&vector);
@@ -177,14 +177,19 @@ static void testShrinkToFit(void) {
   VoidVector_clear(&vector);
   VoidVector_shrinkToFit(&vector);
   TEST_ASSERT(vector.capacity == 0, "Capacity should be 0 after shrinking an empty vector");
-  // xrealloc(p, 0) keeps a block rather than freeing and returning NULL.
-  TEST_ASSERT(vector.data != NULL, "Shrinking an empty vector should keep a block");
+  TEST_ASSERT(vector.data == NULL, "Shrinking an empty vector should free the storage");
 
   // The vector must remain usable.
   VoidVector_pushBack(&vector, (void *)0x3);
   TEST_ASSERT(vector.size == 1, "Size should be 1");
   TEST_ASSERT_PTR_EQ(*VoidVector_at(&vector, 0), (void *)0x3, "Element should be stored");
 
+  VoidVector_done(&vector);
+
+  // A vector that never had storage stays without storage.
+  VoidVector_initCapacity(&vector, 0);
+  VoidVector_shrinkToFit(&vector);
+  TEST_ASSERT(vector.data == NULL && vector.capacity == 0, "Empty vector should have no storage");
   VoidVector_done(&vector);
   TEST_PASS();
 }
@@ -253,6 +258,33 @@ static void testInsert(void) {
   TEST_PASS();
 }
 
+/// Test insert into a full vector, which must grow the storage and keep the elements in order.
+static void testInsertGrows(void) {
+  VoidVector vector;
+  VoidVector_initCapacity(&vector, 3);
+  VoidVector_pushBack(&vector, (void *)0x1);
+  VoidVector_pushBack(&vector, (void *)0x2);
+  VoidVector_pushBack(&vector, (void *)0x3);
+  TEST_ASSERT(vector.size == vector.capacity, "Vector should be full");
+
+  VoidVector_insert(&vector, 1, (void *)0x9);
+  TEST_ASSERT(vector.size == 4, "Size should be 4");
+  TEST_ASSERT(vector.capacity >= 4, "Capacity should have grown");
+  void *expected[] = {(void *)0x1, (void *)0x9, (void *)0x2, (void *)0x3};
+  for (size_t i = 0; i < 4; ++i)
+    TEST_ASSERT_PTR_EQ(*VoidVector_at(&vector, i), expected[i], "Element should match");
+
+  // Inserting an element read from the vector itself is safe even when it grows.
+  VoidVector_shrinkToFit(&vector);
+  VoidVector_insert(&vector, 0, *VoidVector_back(&vector));
+  TEST_ASSERT(vector.size == 5, "Size should be 5");
+  TEST_ASSERT_PTR_EQ(*VoidVector_at(&vector, 0), (void *)0x3, "Inserted copy should match");
+  TEST_ASSERT_PTR_EQ(*VoidVector_at(&vector, 4), (void *)0x3, "Last element should be kept");
+
+  VoidVector_done(&vector);
+  TEST_PASS();
+}
+
 /// Test erase functionality
 static void testErase(void) {
   VoidVector vector;
@@ -289,6 +321,31 @@ static void testErase(void) {
 
   // Test invalid erase
   TEST_ASSERT(!VoidVector_erase(&vector, 5, &erased), "Erase at invalid index should fail");
+
+  VoidVector_done(&vector);
+  TEST_PASS();
+}
+
+/// Test erase whose output points into the vector itself.
+static void testEraseIntoSelf(void) {
+  VoidVector vector;
+  VoidVector_init(&vector);
+  VoidVector_pushBack(&vector, (void *)0xA);
+  VoidVector_pushBack(&vector, (void *)0xB);
+  VoidVector_pushBack(&vector, (void *)0xC);
+
+  // Erase A into the last slot: C must be shifted down before A is stored there, giving [B, C]
+  // with A left in the slot past the end (storing first gave [B, A]).
+  TEST_ASSERT(VoidVector_erase(&vector, 0, &vector.data[2]), "Erase should succeed");
+  TEST_ASSERT(vector.size == 2, "Size should be 2");
+  TEST_ASSERT_PTR_EQ(*VoidVector_at(&vector, 0), (void *)0xB, "Element 0 should be B");
+  TEST_ASSERT_PTR_EQ(*VoidVector_at(&vector, 1), (void *)0xC, "Element 1 should be C");
+  TEST_ASSERT_PTR_EQ(vector.data[2], (void *)0xA, "The removed element should be stored");
+
+  // Erase B into the first slot: the shift gives [C], then B is stored over it.
+  TEST_ASSERT(VoidVector_erase(&vector, 0, VoidVector_front(&vector)), "Erase should succeed");
+  TEST_ASSERT(vector.size == 1, "Size should be 1");
+  TEST_ASSERT_PTR_EQ(*VoidVector_at(&vector, 0), (void *)0xB, "Output should get the element");
 
   VoidVector_done(&vector);
   TEST_PASS();
@@ -415,7 +472,9 @@ int test_void_vector_main(void) {
   testShrinkToFit();
   testClear();
   testInsert();
+  testInsertGrows();
   testErase();
+  testEraseIntoSelf();
   testEraseRange();
   testMove();
   testGrowth();

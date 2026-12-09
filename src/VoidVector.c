@@ -1,5 +1,5 @@
 /// Generated from vector.templ.c.
-/// hash: 34cdca799d9d8239e4dbf17133e5dbb1
+/// hash: 8b42159ead6e27acd275b07f9c07f480
 /// -DELEMENT_TYPE_DECL=
 /// -DVectorTempl=VoidVector
 /// -DELEMENT_TYPE=void *
@@ -81,7 +81,7 @@ void VoidVector_pushBackSlow(VoidVector *vector, void * value) {
   ensureCapacity(vector, vector->size + 1);
 
   vector->data[vector->size] = value;
-  vector->size++;
+  ++vector->size;
 }
 
 void * *VoidVector_popBack(VoidVector *vector) {
@@ -90,8 +90,7 @@ void * *VoidVector_popBack(VoidVector *vector) {
   if (vector->size == 0)
     return NULL;
 
-  vector->size--;
-
+  --vector->size;
   return &vector->data[vector->size];
 }
 
@@ -109,9 +108,8 @@ void VoidVector_resize(VoidVector *vector, size_t newSize, void * fillValue) {
     ensureCapacity(vector, newSize);
 
     // Fill new elements with fillValue
-    for (size_t i = vector->size; i < newSize; i++) {
+    for (size_t i = vector->size; i < newSize; ++i)
       vector->data[i] = fillValue;
-    }
   }
   // If shrinking, we just update the size (no reallocation needed)
 
@@ -123,7 +121,12 @@ void VoidVector_shrinkToFit(VoidVector *vector) {
 
   if (vector->size >= vector->capacity)
     return;
-  vector->data = xreallocArray(vector->data, vector->size, sizeof(void *));
+  if (vector->size == 0) {
+    free(vector->data);
+    vector->data = NULL;
+  } else {
+    vector->data = xreallocArray(vector->data, vector->size, sizeof(void *));
+  }
   vector->capacity = vector->size;
 }
 
@@ -149,18 +152,17 @@ void VoidVector_insert(VoidVector *vector, size_t index, void * value) {
   }
 
   vector->data[index] = value;
-  vector->size++;
+  ++vector->size;
 }
 
-bool VoidVector_erase(VoidVector *vector, size_t index, void * *value_out) {
+bool VoidVector_erase(VoidVector *vector, size_t index, void * *valueOut) {
   assert(vector != NULL && "vector cannot be NULL");
 
   if (index >= vector->size)
     return false;
 
-  if (value_out != NULL) {
-    *value_out = vector->data[index];
-  }
+  // Read the element before shifting and store it after, so valueOut may point into the vector.
+  void * erased = vector->data[index];
 
   // Shift elements to the left to fill the gap
   if (index < vector->size - 1) {
@@ -169,8 +171,10 @@ bool VoidVector_erase(VoidVector *vector, size_t index, void * *value_out) {
         &vector->data[index + 1],
         (vector->size - index - 1) * sizeof(void *));
   }
+  --vector->size;
 
-  vector->size--;
+  if (valueOut != NULL)
+    *valueOut = erased;
   return true;
 }
 
@@ -180,9 +184,8 @@ bool VoidVector_eraseRange(VoidVector *vector, size_t first, size_t last) {
   if (first > last || last > vector->size)
     return false;
 
-  if (first == last) {
+  if (first == last)
     return true; // Empty range, nothing to do
-  }
 
   size_t elementsToRemove = last - first;
 

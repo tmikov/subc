@@ -1,5 +1,5 @@
 /// Generated from vector.templ.h.
-/// hash: bf2dcee9f5961321a88f25ec87335357
+/// hash: e02c077494a925ffb5006e37778f2204
 /// -DELEMENT_TYPE_DECL=
 /// -DVectorTempl=VoidVector
 /// -DELEMENT_TYPE=void *
@@ -27,7 +27,8 @@
 /// Like xmalloc(), the functions never fail: running out of memory, or a capacity whose size in
 /// bytes does not fit in size_t, aborts the program.
 
-/// Element type for the vector
+//  expands to whatever the element type needs (e.g. an #include), or nothing.
+
 
 
 
@@ -36,7 +37,7 @@
 
 /// Dynamic array of void * elements
 typedef struct {
-  /// Array of void * elements. NULL when the capacity has never been non-zero.
+  /// Array of void * elements. NULL exactly when the capacity is 0.
   void * *data;
   /// Number of elements currently stored
   size_t size;
@@ -117,7 +118,7 @@ static inline void VoidVector_pushBack(VoidVector *vector, void * value) {
   if (vector->size < vector->capacity) {
     // Fast path - we have capacity
     vector->data[vector->size] = value;
-    vector->size++;
+    ++vector->size;
   } else {
     // Slow path - need to grow
     VoidVector_pushBackSlow(vector, value);
@@ -143,9 +144,9 @@ void VoidVector_reserve(VoidVector *vector, size_t newCapacity);
 /// \param fillValue Value to assign to the new elements if growing
 void VoidVector_resize(VoidVector *vector, size_t newSize, void * fillValue);
 
-/// Shrink the capacity to the current size, releasing unused memory. Reallocates, invalidating
-/// pointers into the vector. An empty vector is left with capacity 0 but still owns a (minimal)
-/// block, which done() frees.
+/// Shrink the capacity to the current size, releasing unused memory. May reallocate, invalidating
+/// pointers into the vector. An empty vector is left with no storage (\c data is NULL and the
+/// capacity is 0).
 /// \param vector Vector to modify (must not be NULL)
 void VoidVector_shrinkToFit(VoidVector *vector);
 
@@ -163,9 +164,10 @@ void VoidVector_insert(VoidVector *vector, size_t index, void * value);
 /// Remove the element at the specified position, shifting the following elements down.
 /// \param vector Vector to modify (must not be NULL)
 /// \param index Position to remove from
-/// \param value_out If not NULL, receives the removed element
+/// \param valueOut If not NULL, receives the removed element. It may point into the vector
+///   itself: the element is stored after the others have been shifted.
 /// \return true if the element was removed, false if \p index >= size (nothing is changed)
-bool VoidVector_erase(VoidVector *vector, size_t index, void * *value_out);
+bool VoidVector_erase(VoidVector *vector, size_t index, void * *valueOut);
 
 /// Remove the elements in the range [first, last), shifting the following elements down.
 /// \param vector Vector to modify (must not be NULL)

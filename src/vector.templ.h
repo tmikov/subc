@@ -17,16 +17,17 @@
 /// Like xmalloc(), the functions never fail: running out of memory, or a capacity whose size in
 /// bytes does not fit in size_t, aborts the program.
 
-/// Element type for the vector
+// ELEMENT_TYPE_DECL expands to whatever the element type needs (e.g. an #include), or nothing.
 #ifdef TEMPL_TOOL
 ELEMENT_TYPE_DECL
 #else
+/// Placeholder element type, used only when the template itself is compiled.
 typedef void *ELEMENT_TYPE;
 #endif
 
 /// Dynamic array of ELEMENT_TYPE elements
 typedef struct {
-  /// Array of ELEMENT_TYPE elements. NULL when the capacity has never been non-zero.
+  /// Array of ELEMENT_TYPE elements. NULL exactly when the capacity is 0.
   ELEMENT_TYPE *data;
   /// Number of elements currently stored
   size_t size;
@@ -107,7 +108,7 @@ static inline void VectorTempl_pushBack(VectorTempl *vector, ELEMENT_TYPE value)
   if (vector->size < vector->capacity) {
     // Fast path - we have capacity
     vector->data[vector->size] = value;
-    vector->size++;
+    ++vector->size;
   } else {
     // Slow path - need to grow
     VectorTempl_pushBackSlow(vector, value);
@@ -133,9 +134,9 @@ void VectorTempl_reserve(VectorTempl *vector, size_t newCapacity);
 /// \param fillValue Value to assign to the new elements if growing
 void VectorTempl_resize(VectorTempl *vector, size_t newSize, ELEMENT_TYPE fillValue);
 
-/// Shrink the capacity to the current size, releasing unused memory. Reallocates, invalidating
-/// pointers into the vector. An empty vector is left with capacity 0 but still owns a (minimal)
-/// block, which done() frees.
+/// Shrink the capacity to the current size, releasing unused memory. May reallocate, invalidating
+/// pointers into the vector. An empty vector is left with no storage (\c data is NULL and the
+/// capacity is 0).
 /// \param vector Vector to modify (must not be NULL)
 void VectorTempl_shrinkToFit(VectorTempl *vector);
 
@@ -153,9 +154,10 @@ void VectorTempl_insert(VectorTempl *vector, size_t index, ELEMENT_TYPE value);
 /// Remove the element at the specified position, shifting the following elements down.
 /// \param vector Vector to modify (must not be NULL)
 /// \param index Position to remove from
-/// \param value_out If not NULL, receives the removed element
+/// \param valueOut If not NULL, receives the removed element. It may point into the vector
+///   itself: the element is stored after the others have been shifted.
 /// \return true if the element was removed, false if \p index >= size (nothing is changed)
-bool VectorTempl_erase(VectorTempl *vector, size_t index, ELEMENT_TYPE *value_out);
+bool VectorTempl_erase(VectorTempl *vector, size_t index, ELEMENT_TYPE *valueOut);
 
 /// Remove the elements in the range [first, last), shifting the following elements down.
 /// \param vector Vector to modify (must not be NULL)

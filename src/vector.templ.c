@@ -71,7 +71,7 @@ void VectorTempl_pushBackSlow(VectorTempl *vector, ELEMENT_TYPE value) {
   ensureCapacity(vector, vector->size + 1);
 
   vector->data[vector->size] = value;
-  vector->size++;
+  ++vector->size;
 }
 
 ELEMENT_TYPE *VectorTempl_popBack(VectorTempl *vector) {
@@ -80,8 +80,7 @@ ELEMENT_TYPE *VectorTempl_popBack(VectorTempl *vector) {
   if (vector->size == 0)
     return NULL;
 
-  vector->size--;
-
+  --vector->size;
   return &vector->data[vector->size];
 }
 
@@ -99,9 +98,8 @@ void VectorTempl_resize(VectorTempl *vector, size_t newSize, ELEMENT_TYPE fillVa
     ensureCapacity(vector, newSize);
 
     // Fill new elements with fillValue
-    for (size_t i = vector->size; i < newSize; i++) {
+    for (size_t i = vector->size; i < newSize; ++i)
       vector->data[i] = fillValue;
-    }
   }
   // If shrinking, we just update the size (no reallocation needed)
 
@@ -113,7 +111,12 @@ void VectorTempl_shrinkToFit(VectorTempl *vector) {
 
   if (vector->size >= vector->capacity)
     return;
-  vector->data = xreallocArray(vector->data, vector->size, sizeof(ELEMENT_TYPE));
+  if (vector->size == 0) {
+    free(vector->data);
+    vector->data = NULL;
+  } else {
+    vector->data = xreallocArray(vector->data, vector->size, sizeof(ELEMENT_TYPE));
+  }
   vector->capacity = vector->size;
 }
 
@@ -139,18 +142,17 @@ void VectorTempl_insert(VectorTempl *vector, size_t index, ELEMENT_TYPE value) {
   }
 
   vector->data[index] = value;
-  vector->size++;
+  ++vector->size;
 }
 
-bool VectorTempl_erase(VectorTempl *vector, size_t index, ELEMENT_TYPE *value_out) {
+bool VectorTempl_erase(VectorTempl *vector, size_t index, ELEMENT_TYPE *valueOut) {
   assert(vector != NULL && "vector cannot be NULL");
 
   if (index >= vector->size)
     return false;
 
-  if (value_out != NULL) {
-    *value_out = vector->data[index];
-  }
+  // Read the element before shifting and store it after, so valueOut may point into the vector.
+  ELEMENT_TYPE erased = vector->data[index];
 
   // Shift elements to the left to fill the gap
   if (index < vector->size - 1) {
@@ -159,8 +161,10 @@ bool VectorTempl_erase(VectorTempl *vector, size_t index, ELEMENT_TYPE *value_ou
         &vector->data[index + 1],
         (vector->size - index - 1) * sizeof(ELEMENT_TYPE));
   }
+  --vector->size;
 
-  vector->size--;
+  if (valueOut != NULL)
+    *valueOut = erased;
   return true;
 }
 
@@ -170,9 +174,8 @@ bool VectorTempl_eraseRange(VectorTempl *vector, size_t first, size_t last) {
   if (first > last || last > vector->size)
     return false;
 
-  if (first == last) {
+  if (first == last)
     return true; // Empty range, nothing to do
-  }
 
   size_t elementsToRemove = last - first;
 
