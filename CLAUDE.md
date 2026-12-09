@@ -28,7 +28,7 @@ ctest --test-dir cmake-build-debug -R rbtree
 python3 utils/run-filecheck-tests.py --build-dir cmake-build-debug --source-dir . tests/filecheck
 
 # Compiler driver
-./cmake-build-debug/src/subc [-c | -E] [-D<macro>=<value>] [--debug] <source-file>
+./cmake-build-debug/src/subc [-c | -E] [-D<macro>[=<value>]] [--debug] <source-file>
 
 # Format modified/staged files (-a: all files, -i: interactive, -f: last commit)
 ./utils/format.sh
