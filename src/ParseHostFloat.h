@@ -2,9 +2,9 @@
 #define PARSEHOSTFLOAT_H
 
 /// \file ParseHostFloat.h
-/// Parsing of C99 floating-point literals.
+/// Parsing of C11 floating-point literals.
 ///
-/// This module parses C99 floating constants (C99 6.4.4.2) from source text:
+/// This module parses C11 floating constants (C11 6.4.4.2) from source text:
 /// - Decimal: digits with a decimal point and/or an exponent (e/E, optional sign, digits)
 /// - Hexadecimal: 0x/0X, hex digits with an optional point, and a mandatory binary exponent
 ///   (p/P, optional sign, decimal digits)
@@ -45,23 +45,25 @@ typedef struct ParsedFloat {
   ParsedFloatKind kind;
 } ParsedFloat;
 
-/// Parse a C99 floating-point literal from source text.
+/// Parse a C11 floating-point literal from source text.
 ///
-/// The literal must be a complete C99 floating constant (C99 6.4.4.2): a decimal literal needs a
+/// The literal must be a complete C11 floating constant (C11 6.4.4.2): a decimal literal needs a
 /// decimal point or an exponent, a hexadecimal literal needs a binary exponent (`0x1p3`, not
 /// `0x8`), and at most one f/F/l/L suffix may follow. Anything else is reported as an error.
-/// A value too large for its type (`1e999`, `1e39f`, `0x1p99999`) is reported as an error too.
-/// A value too small for its type is silently rounded (possibly to zero).
+/// A value too large for its type (`1e999`, `1e39f`, `0x1p99999`) is reported as an error too,
+/// in any rounding mode. A value too small for its type is silently rounded (possibly to zero).
 ///
-/// Uses the C locale for consistent parsing regardless of the current locale.
+/// The value is computed by strtof/strtod/strtold, so the decimal point of the process's
+/// LC_NUMERIC locale must be '.' (asserted). A program starts in the "C" locale, and subc never
+/// calls setlocale().
 ///
 /// \param sm Source manager for error reporting; must not be NULL
 /// \param range Source range containing exactly the floating-point literal
 /// \param pf Receives the parsed value; on error it is set to the double 0.0. Must not be NULL.
 /// \return true if parsing succeeded, false if an error was reported
 ///
-/// \note Currently uses strtof_l/strtod_l/strtold_l to compute the value. A future enhancement
-///       would be to use a custom implementation for better cross-platform consistency.
+/// \note A future enhancement would be to compute the value with a custom implementation instead
+///       of the host C library, for better cross-platform consistency.
 bool ParseHostFloat_parse(SourceMgr *sm, SMRange range, ParsedFloat *pf);
 
 #endif // PARSEHOSTFLOAT_H

@@ -42,6 +42,10 @@ add_executable(all_tests
 )
 # The template tests call the templates' placeholder functions directly.
 target_link_libraries(all_tests c99core template_check)
+# fesetround() (test_parsehostfloat.c) lives in libm.
+if(UNIX)
+    target_link_libraries(all_tests m)
+endif()
 
 # Add test for running all tests
 add_test(NAME all_tests COMMAND all_tests)

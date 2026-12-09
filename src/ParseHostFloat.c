@@ -1,14 +1,8 @@
 /// \file ParseHostFloat.c
-/// Implementation of C99 floating-point literal parsing.
+/// Implementation of C11 floating-point literal parsing.
 ///
-/// The syntax of the literal is validated here according to C99 6.4.4.2; the value is then
-/// computed by the C library (strtof_l/strtod_l/strtold_l in the "C" locale).
-
-// glibc only declares the *_l parsing functions with _GNU_SOURCE. It must be defined before the
-// first system header is included, so it goes ahead of everything.
-#if !defined(__APPLE__) && !defined(_GNU_SOURCE)
-#define _GNU_SOURCE
-#endif
+/// The syntax of the literal is validated here according to C11 6.4.4.2; the value is then
+/// computed by the C library (strtof/strtod/strtold).
 
 #include "ParseHostFloat.h"
 
@@ -17,24 +11,8 @@
 #include <assert.h>
 #include <errno.h>
 #include <locale.h>
-#include <math.h>
 #include <stdlib.h>
 #include <string.h>
-#ifdef __APPLE__
-#include <xlocale.h>
-#endif
-
-/// \return the "C" locale, so parsing does not depend on the process locale.
-static locale_t cLocale(void) {
-#ifdef __APPLE__
-  return LC_C_LOCALE;
-#else
-  static locale_t loc = (locale_t)0;
-  if (!loc)
-    loc = newlocale(LC_ALL_MASK, "C", (locale_t)0);
-  return loc;
-#endif
-}
 
 /// \return true if \p ch is a decimal digit.
 static bool isDecDigit(char ch) {
@@ -59,7 +37,7 @@ static void reportInvalid(SourceMgr *sm, SMRange r, const char *bad) {
       sm, (SMRange){r.start, bad < r.end ? bad + 1 : r.end}, "invalid floating-point constant");
 }
 
-/// Validate the syntax of a C99 floating constant (6.4.4.2) and report an error if it is invalid.
+/// Validate the syntax of a C11 floating constant (6.4.4.2) and report an error if it is invalid.
 ///
 /// \param sm the source manager for error reporting
 /// \param r the literal
@@ -68,7 +46,8 @@ static void reportInvalid(SourceMgr *sm, SMRange r, const char *bad) {
 static bool validateFloat(SourceMgr *sm, SMRange r, char *suffix) {
   const char *p = r.start;
   const char *end = r.end;
-  unsigned digits = 0;
+  // Whether the significand has at least one digit.
+  bool hasDigits = false;
   // The exponent letter: 'p' for hex, 'e' for decimal.
   char expChar;
 
@@ -78,12 +57,12 @@ static bool validateFloat(SourceMgr *sm, SMRange r, char *suffix) {
     expChar = 'p';
     p += 2;
     for (; p != end && isHexDigit(*p); ++p)
-      ++digits;
+      hasDigits = true;
     if (p != end && *p == '.') {
       for (++p; p != end && isHexDigit(*p); ++p)
-        ++digits;
+        hasDigits = true;
     }
-    if (!digits) {
+    if (!hasDigits) {
       reportInvalid(sm, r, p);
       return false;
     }
@@ -99,14 +78,14 @@ static bool validateFloat(SourceMgr *sm, SMRange r, char *suffix) {
     // Decimal: a decimal point or an exponent is mandatory.
     expChar = 'e';
     for (; p != end && isDecDigit(*p); ++p)
-      ++digits;
+      hasDigits = true;
     bool hasDot = false;
     if (p != end && *p == '.') {
       hasDot = true;
       for (++p; p != end && isDecDigit(*p); ++p)
-        ++digits;
+        hasDigits = true;
     }
-    if (!digits || (!hasDot && (p == end || (*p | 0x20) != expChar))) {
+    if (!hasDigits || (!hasDot && (p == end || (*p | 0x20) != expChar))) {
       reportInvalid(sm, r, p);
       return false;
     }
@@ -140,6 +119,9 @@ static bool validateFloat(SourceMgr *sm, SMRange r, char *suffix) {
 bool ParseHostFloat_parse(SourceMgr *sm, SMRange range, ParsedFloat *pf) {
   assert(sm != NULL && "sm must not be NULL");
   assert(pf != NULL && "pf must not be NULL");
+  assert(
+      strcmp(localeconv()->decimal_point, ".") == 0 &&
+      "the decimal point of the LC_NUMERIC locale must be '.'");
 
   // The result on error.
   memset(pf, 0, sizeof(ParsedFloat));
@@ -167,25 +149,28 @@ bool ParseHostFloat_parse(SourceMgr *sm, SMRange range, ParsedFloat *pf) {
   ParsedFloat res;
   memset(&res, 0, sizeof(res));
 
-  // A valid literal has no sign, so overflow always produces +HUGE_VAL*.
+  // ERANGE means overflow or underflow. Overflow returns HUGE_VAL* in the default rounding mode,
+  // but the largest finite value when rounding down or towards zero (C11 7.22.1.3p10), while
+  // underflow returns a value no larger than the smallest normalized one. A valid literal has no
+  // sign, so a result above 1 tells overflow apart.
   errno = 0;
   if (suffix == 'f') {
     res.kind = PARSED_FLOAT;
     typeName = "float";
-    float v = strtof_l(buf, &endPtr, cLocale());
-    overflow = errno == ERANGE && v == HUGE_VALF;
+    float v = strtof(buf, &endPtr);
+    overflow = errno == ERANGE && v > 1.0f;
     res.u.floatValue = host_float_from_float(v);
   } else if (suffix == 'l') {
     res.kind = PARSED_LDOUBLE;
     typeName = "long double";
-    long double v = strtold_l(buf, &endPtr, cLocale());
-    overflow = errno == ERANGE && v == HUGE_VALL;
+    long double v = strtold(buf, &endPtr);
+    overflow = errno == ERANGE && v > 1.0L;
     res.u.ldoubleValue = host_ldouble_from_ldouble(v);
   } else {
     res.kind = PARSED_DOUBLE;
     typeName = "double";
-    double v = strtod_l(buf, &endPtr, cLocale());
-    overflow = errno == ERANGE && v == HUGE_VAL;
+    double v = strtod(buf, &endPtr);
+    overflow = errno == ERANGE && v > 1.0;
     res.u.doubleValue = host_double_from_double(v);
   }
   assert(endPtr == buf + len && "a validated literal must be consumed entirely");
