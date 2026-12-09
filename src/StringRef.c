@@ -20,14 +20,12 @@ bool StringRef_equals(StringRef a, StringRef b) {
 }
 
 bool StringRef_equalsIgnoreCase(StringRef a, StringRef b) {
-  if (a.length != b.length) {
+  if (a.length != b.length)
     return false;
-  }
 
-  for (size_t i = 0; i < a.length; i++) {
-    if (tolower((unsigned char)a.data[i]) != tolower((unsigned char)b.data[i])) {
+  for (size_t i = 0; i < a.length; ++i) {
+    if (tolower((unsigned char)a.data[i]) != tolower((unsigned char)b.data[i]))
       return false;
-    }
   }
 
   return true;
@@ -38,88 +36,67 @@ int StringRef_compare(StringRef a, StringRef b) {
 
   if (minLen > 0) {
     int result = memcmp(a.data, b.data, minLen);
-    if (result != 0) {
+    if (result != 0)
       return result;
-    }
   }
 
   // If equal up to minLen, shorter string comes first
-  if (a.length < b.length) {
+  if (a.length < b.length)
     return -1;
-  } else if (a.length > b.length) {
+  if (a.length > b.length)
     return 1;
-  }
-
   return 0;
 }
 
 bool StringRef_startsWith(StringRef ref, StringRef prefix) {
-  if (prefix.length > ref.length) {
+  if (prefix.length > ref.length)
     return false;
-  }
-
-  if (prefix.length == 0) {
+  if (prefix.length == 0)
     return true;
-  }
-
   return memcmp(ref.data, prefix.data, prefix.length) == 0;
 }
 
 bool StringRef_endsWith(StringRef ref, StringRef suffix) {
-  if (suffix.length > ref.length) {
+  if (suffix.length > ref.length)
     return false;
-  }
-
-  if (suffix.length == 0) {
+  if (suffix.length == 0)
     return true;
-  }
-
   return memcmp(ref.data + ref.length - suffix.length, suffix.data, suffix.length) == 0;
 }
 
 size_t StringRef_find(StringRef ref, char ch, size_t from) {
-  if (from >= ref.length) {
+  if (from >= ref.length)
     return SIZE_MAX;
-  }
 
   const char *found = memchr(ref.data + from, ch, ref.length - from);
-  if (found == NULL) {
+  if (found == NULL)
     return SIZE_MAX;
-  }
 
   return found - ref.data;
 }
 
 size_t StringRef_findString(StringRef ref, StringRef needle, size_t from) {
-  if (needle.length == 0) {
+  if (needle.length == 0)
     return from <= ref.length ? from : SIZE_MAX;
-  }
 
   // Written so that from + needle.length cannot overflow.
-  if (from > ref.length || needle.length > ref.length - from) {
+  if (from > ref.length || needle.length > ref.length - from)
     return SIZE_MAX;
-  }
 
   // Simple brute force search - could be optimized with Boyer-Moore etc.
-  for (size_t i = from; i <= ref.length - needle.length; i++) {
-    if (memcmp(ref.data + i, needle.data, needle.length) == 0) {
+  for (size_t i = from; i <= ref.length - needle.length; ++i) {
+    if (memcmp(ref.data + i, needle.data, needle.length) == 0)
       return i;
-    }
   }
 
   return SIZE_MAX;
 }
 
 size_t StringRef_rfind(StringRef ref, char ch) {
-  if (ref.length == 0) {
-    return SIZE_MAX;
-  }
-
   // Search backwards
-  for (size_t i = ref.length; i > 0; i--) {
-    if (ref.data[i - 1] == ch) {
+  for (size_t i = ref.length; i > 0; --i) {
+    if (ref.data[i - 1] == ch)
       return i - 1;
-    }
   }
 
   return SIZE_MAX;
@@ -128,10 +105,9 @@ size_t StringRef_rfind(StringRef ref, char ch) {
 size_t StringRef_count(StringRef ref, char ch) {
   size_t count = 0;
 
-  for (size_t i = 0; i < ref.length; i++) {
-    if (ref.data[i] == ch) {
-      count++;
-    }
+  for (size_t i = 0; i < ref.length; ++i) {
+    if (ref.data[i] == ch)
+      ++count;
   }
 
   return count;
@@ -157,6 +133,8 @@ bool StringRef_split(StringRef ref, char separator, StringRef *first, StringRef 
 }
 
 /// Helper function to check if character is whitespace
+/// \param ch the character
+/// \return true if \p ch is a space, tab, newline or carriage return
 static inline bool isWhitespace(char ch) {
   return ch == ' ' || ch == '\t' || ch == '\n' || ch == '\r';
 }
@@ -164,40 +142,32 @@ static inline bool isWhitespace(char ch) {
 StringRef StringRef_trim(StringRef ref) {
   // Trim leading whitespace
   size_t start = 0;
-  while (start < ref.length && isWhitespace(ref.data[start])) {
-    start++;
-  }
-
-  // If all whitespace, return empty
-  if (start == ref.length) {
-    return StringRef_empty();
-  }
+  while (start < ref.length && isWhitespace(ref.data[start]))
+    ++start;
 
   // Trim trailing whitespace
   size_t end = ref.length;
-  while (end > start && isWhitespace(ref.data[end - 1])) {
-    end--;
-  }
+  while (end > start && isWhitespace(ref.data[end - 1]))
+    --end;
 
-  return StringRef_fromData(ref.data + start, end - start);
+  // dropFront() keeps the position even when nothing is left.
+  return StringRef_takeFront(StringRef_dropFront(ref, start), end - start);
 }
 
 size_t StringRef_copy(StringRef ref, char *buffer, size_t bufferSize) {
   assert(buffer != NULL && "buffer cannot be NULL");
 
-  if (bufferSize == 0) {
+  if (bufferSize == 0)
     return 0;
-  }
 
   // Copy up to bufferSize-1 characters
   size_t copyLen = ref.length;
-  if (copyLen >= bufferSize) {
+  if (copyLen >= bufferSize)
     copyLen = bufferSize - 1;
-  }
 
-  if (copyLen > 0) {
-    memcpy(buffer, ref.data, copyLen);
-  }
+  // The buffer may overlap the referenced data.
+  if (copyLen > 0)
+    memmove(buffer, ref.data, copyLen);
 
   // Null terminate
   buffer[copyLen] = '\0';
@@ -208,9 +178,8 @@ size_t StringRef_copy(StringRef ref, char *buffer, size_t bufferSize) {
 char *StringRef_toCString(StringRef ref) {
   char *result = xmalloc(ref.length + 1);
 
-  if (ref.length > 0) {
+  if (ref.length > 0)
     memcpy(result, ref.data, ref.length);
-  }
 
   result[ref.length] = '\0';
 

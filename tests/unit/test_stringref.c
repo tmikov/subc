@@ -228,6 +228,17 @@ static void testCountAndSplit(void) {
   TEST_ASSERT(StringRef_equals(first, ref2), "First part should be whole string");
   TEST_ASSERT(StringRef_isEmpty(second), "Second part should be empty");
 
+  // Separators at either end
+  StringRef leading = StringRef_fromCString(",abc");
+  TEST_ASSERT(StringRef_split(leading, ',', &first, &second), "Should find leading separator");
+  TEST_ASSERT(first.length == 0 && first.data == leading.data, "First part should be empty");
+  TEST_ASSERT(StringRef_equals(second, StringRef_fromCString("abc")), "Second part is 'abc'");
+  StringRef trailing = StringRef_fromCString("abc,");
+  TEST_ASSERT(StringRef_split(trailing, ',', &first, &second), "Should find trailing separator");
+  TEST_ASSERT(StringRef_equals(first, StringRef_fromCString("abc")), "First part is 'abc'");
+  TEST_ASSERT(
+      second.length == 0 && second.data == trailing.data + 4, "Second part is empty at the end");
+
   // Test split empty string
   StringRef empty = StringRef_empty();
   found = StringRef_split(empty, ',', &first, &second);
@@ -254,6 +265,7 @@ static void testTrim(void) {
   StringRef ref3 = StringRef_fromCString("   \t\n  ");
   StringRef trimmed3 = StringRef_trim(ref3);
   TEST_ASSERT(StringRef_isEmpty(trimmed3), "Should be empty after trimming all whitespace");
+  TEST_ASSERT(trimmed3.data == ref3.data + ref3.length, "All whitespace keeps the position");
 
   // Test trim empty string
   StringRef empty = StringRef_empty();
@@ -287,6 +299,20 @@ static void testCopyAndConversion(void) {
   copied = StringRef_copy(ref, buffer3, sizeof(buffer3));
   TEST_ASSERT(copied == 0, "Should copy 0 characters to size-1 buffer");
   TEST_ASSERT(buffer3[0] == '\0', "Should null-terminate");
+
+  // A zero-size buffer is not written
+  char untouched = 'X';
+  TEST_ASSERT(StringRef_copy(ref, &untouched, 0) == 0, "Should copy nothing to a 0-size buffer");
+  TEST_ASSERT(untouched == 'X', "Should not write to a 0-size buffer");
+
+  // The buffer may overlap the source, in either direction
+  char overlap[8] = "abcdef";
+  copied = StringRef_copy(StringRef_fromData(overlap + 1, 5), overlap, sizeof(overlap));
+  TEST_ASSERT(copied == 5 && strcmp(overlap, "bcdef") == 0, "Copy to an overlapping lower buffer");
+  memcpy(overlap, "abcdef", 7);
+  copied = StringRef_copy(StringRef_fromData(overlap, 5), overlap + 1, sizeof(overlap) - 1);
+  TEST_ASSERT(
+      copied == 5 && strcmp(overlap, "aabcde") == 0, "Copy to an overlapping higher buffer");
 
   // Test toCString
   char *cstr = StringRef_toCString(ref);
@@ -351,6 +377,57 @@ static void testEdgeCases(void) {
   TEST_ASSERT(StringRef_equals(sub, partial), "Substring should equal partial");
 }
 
+/// Test embedded NUL bytes and bytes >= 0x80, which must be ordinary unsigned characters.
+static void testBinaryData(void) {
+  StringRef anb = StringRef_fromData("a\0b", 3);
+  StringRef anc = StringRef_fromData("a\0c", 3);
+  StringRef high = StringRef_fromData("\x80", 1);
+  StringRef lowA = StringRef_fromData("a", 1);
+
+  TEST_ASSERT(!StringRef_equals(anb, anc), "Bytes after a NUL are compared");
+  TEST_ASSERT(!StringRef_equalsIgnoreCase(anb, anc), "Bytes after a NUL are compared, any case");
+  TEST_ASSERT(StringRef_compare(anb, anc) < 0, "Comparison continues past a NUL");
+  TEST_ASSERT(StringRef_compare(StringRef_fromData("a", 1), anb) < 0, "A prefix ending at NUL");
+  TEST_ASSERT(StringRef_compare(high, lowA) > 0, "0x80 compares above 'a' (unsigned)");
+  TEST_ASSERT(StringRef_compare(lowA, high) < 0, "'a' compares below 0x80 (unsigned)");
+  TEST_ASSERT(
+      !StringRef_equalsIgnoreCase(StringRef_fromData("\xC0", 1), StringRef_fromData("\xE0", 1)),
+      "Bytes >= 0x80 are not case-folded");
+
+  TEST_ASSERT(StringRef_find(anb, '\0', 0) == 1, "Find a NUL");
+  TEST_ASSERT(StringRef_find(anb, 'b', 0) == 2, "Find past a NUL");
+  TEST_ASSERT(StringRef_rfind(anb, '\0') == 1, "Rfind a NUL");
+  TEST_ASSERT(StringRef_count(StringRef_fromData("\0x\0", 3), '\0') == 2, "Count NULs");
+  TEST_ASSERT(
+      StringRef_findString(anb, StringRef_fromData("\0b", 2), 0) == 1, "Find a needle with NUL");
+  StringRef highs = StringRef_fromData("x\xff\xfey\xff", 5);
+  TEST_ASSERT(StringRef_find(highs, (char)0xff, 0) == 1, "Find a high byte");
+  TEST_ASSERT(StringRef_rfind(highs, (char)0xff) == 4, "Rfind a high byte");
+  TEST_ASSERT(
+      StringRef_findString(highs, StringRef_fromData("\xfey", 2), 0) == 2, "Find high bytes");
+  TEST_ASSERT(StringRef_startsWith(anb, StringRef_fromData("a\0", 2)), "Prefix with a NUL");
+  TEST_ASSERT(StringRef_endsWith(anb, StringRef_fromData("\0b", 2)), "Suffix with a NUL");
+  TEST_ASSERT(!StringRef_endsWith(anb, StringRef_fromData("\0c", 2)), "Suffix differs past NUL");
+}
+
+/// Test that the asserted preconditions abort.
+static void testPreconditions(void) {
+#ifndef NDEBUG
+  StringRef abc = StringRef_fromCString("abc");
+  StringRef empty = StringRef_empty();
+  StringRef first, second;
+  TEST_ASSERT_ABORTS((void)StringRef_at(abc, 3), "at() out of range");
+  TEST_ASSERT_ABORTS((void)StringRef_front(empty), "front() of empty");
+  TEST_ASSERT_ABORTS((void)StringRef_back(empty), "back() of empty");
+  TEST_ASSERT_ABORTS((void)StringRef_substr(abc, 4, 0), "substr() start > length");
+  TEST_ASSERT_ABORTS((void)StringRef_fromData(NULL, 1), "fromData(NULL, n > 0)");
+  TEST_ASSERT_ABORTS((void)StringRef_fromCString(NULL), "fromCString(NULL)");
+  TEST_ASSERT_ABORTS((void)StringRef_split(abc, 'b', NULL, &second), "split() NULL first");
+  TEST_ASSERT_ABORTS((void)StringRef_split(abc, 'b', &first, NULL), "split() NULL second");
+  TEST_ASSERT_ABORTS((void)StringRef_copy(abc, NULL, 4), "copy() NULL buffer");
+#endif
+}
+
 /// Main test runner
 int test_stringref_main(void) {
   testStringRefCreation();
@@ -363,6 +440,8 @@ int test_stringref_main(void) {
   testTrim();
   testCopyAndConversion();
   testEdgeCases();
+  testBinaryData();
+  testPreconditions();
 
   printf("All StringRef tests passed!\n");
   return 0;

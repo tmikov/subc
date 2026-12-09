@@ -134,9 +134,8 @@ static inline StringRef StringRef_substr(StringRef ref, size_t start, size_t len
 /// \param n Number of characters to remove (will be clamped to length)
 /// \return New StringRef with first n characters removed
 static inline StringRef StringRef_dropFront(StringRef ref, size_t n) {
-  if (n > ref.length) {
+  if (n > ref.length)
     n = ref.length;
-  }
   // Don't add an offset of 0 to NULL data: NULL + 0 is undefined.
   StringRef result = {n ? ref.data + n : ref.data, ref.length - n};
   return result;
@@ -148,9 +147,8 @@ static inline StringRef StringRef_dropFront(StringRef ref, size_t n) {
 /// \param n Number of characters to remove (will be clamped to length)
 /// \return New StringRef with last n characters removed
 static inline StringRef StringRef_dropBack(StringRef ref, size_t n) {
-  if (n > ref.length) {
+  if (n > ref.length)
     n = ref.length;
-  }
   StringRef result = {ref.data, ref.length - n};
   return result;
 }
@@ -161,9 +159,8 @@ static inline StringRef StringRef_dropBack(StringRef ref, size_t n) {
 /// \param n Number of characters to take (will be clamped to length)
 /// \return New StringRef with only first n characters
 static inline StringRef StringRef_takeFront(StringRef ref, size_t n) {
-  if (n > ref.length) {
+  if (n > ref.length)
     n = ref.length;
-  }
   StringRef result = {ref.data, n};
   return result;
 }
@@ -174,9 +171,8 @@ static inline StringRef StringRef_takeFront(StringRef ref, size_t n) {
 /// \param n Number of characters to take (will be clamped to length)
 /// \return New StringRef with only last n characters
 static inline StringRef StringRef_takeBack(StringRef ref, size_t n) {
-  if (n > ref.length) {
+  if (n > ref.length)
     n = ref.length;
-  }
   // Don't add an offset of 0 to NULL data: NULL + 0 is undefined.
   size_t start = ref.length - n;
   StringRef result = {start ? ref.data + start : ref.data, n};
@@ -197,7 +193,8 @@ bool StringRef_equals(StringRef a, StringRef b);
 /// \return true if equal ignoring case, false otherwise
 bool StringRef_equalsIgnoreCase(StringRef a, StringRef b);
 
-/// Compares two StringRefs lexicographically.
+/// Compares two StringRefs lexicographically, byte by byte as unsigned char (like memcmp).
+/// Embedded NUL bytes are ordinary characters.
 ///
 /// \param a First StringRef
 /// \param b Second StringRef
@@ -302,12 +299,14 @@ bool StringRef_split(StringRef ref, char separator, StringRef *first, StringRef 
 /// Whitespace is defined as space, tab, newline, and carriage return.
 ///
 /// \param ref StringRef to trim
-/// \return New StringRef with whitespace removed; StringRef_empty() if nothing is left
+/// \return New StringRef with whitespace removed, pointing into \p ref (NULL only if \p ref's
+///   data is NULL). If nothing is left, it is the empty reference just after the whitespace.
 StringRef StringRef_trim(StringRef ref);
 
 /// Copies StringRef content to a buffer.
 ///
-/// Copies up to bufferSize-1 characters and null-terminates the result.
+/// Copies up to bufferSize-1 characters and null-terminates the result. The buffer may
+/// overlap the referenced data.
 ///
 /// \param ref StringRef to copy
 /// \param buffer Destination buffer, must not be NULL
