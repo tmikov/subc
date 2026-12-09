@@ -6,7 +6,11 @@ it can eventually compile itself.
 
 ## General Principles
 
-- Keep source files small (under 1000 lines)
+- Aim to keep source files under about 1000 lines, so an agent can read a whole file in one go
+  along with its neighbours. When a file grows past that, split it along a natural seam (a
+  separate phase, data structure or group of entry points). Don't split a cohesive unit only to
+  meet the number; a file may run longer when splitting would just add a private header between
+  the pieces, but stay well under 2000 lines.
 - All source and include files go under the `src/` directory
 - Use the CMake build system with Ninja as the preferred generator
 - Code is written in C to enable self-compilation

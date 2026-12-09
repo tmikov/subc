@@ -44,7 +44,9 @@ cmake --build cmake-build-debug --target gen-templates
   naming and doc-comments.
 - Code must be plain C that subc itself will eventually be able to compile.
 - The build uses `-Wall -Wextra -Werror`; zero warnings.
-- Keep source files under 1000 lines. All sources and headers live in `src/` (test-only code in `tests/unit/`).
+- Prefer source files under ~1000 lines; this is a guideline, not a hard limit (see
+  `doc/CodingStyle.md`).
+- All sources and headers live in `src/` (test-only code in `tests/unit/`).
 - Allocate with `xmalloc`/`xcalloc`/`xrealloc`/`xstrdup` (they abort on failure, never return
   NULL); never call `malloc` directly and never check allocation results.
 - Object-like APIs take a pointer to caller-provided storage: `Type_init(Type *, ...)` and
