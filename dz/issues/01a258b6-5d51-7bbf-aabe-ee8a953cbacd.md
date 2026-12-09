@@ -3,8 +3,8 @@ id: 01a258b6-5d51-7bbf-aabe-ee8a953cbacd
 title: "driver: -E ignores write errors, truncates literals at NUL, emits lines
   that re-read as directives"
 type: bug
-status: open
-resolution: null
+status: closed
+resolution: fixed
 component: driver
 assignee: null
 created: 2026-12-09T02:51:16.177Z
@@ -24,3 +24,5 @@ Found by the second library audit (2026-12-09). (C) = Claude audit, (X) = Codex 
 ## Log
 
 - 2026-12-09T02:51:16.177Z  Tzvetan Mikov <tmikov@gmail.com>  created
+- 2026-12-09T08:33:26.199Z  Tzvetan Mikov <tmikov@gmail.com>  status: open -> closed (fixed)
+    1. main flushes stdout at exit and checks ferror; a failed write prints 'Error: cannot write the output: <errno>' and exits 1 (closed stdout, /dev/full, also for -h). 2. -E (and --debug) print token spellings with fwrite, so embedded NULs survive. 3. A '#'/'%:' (TOK_POUND) that would be first on an output line stays on the previous line; the rest of its source line starts a new output line after a line marker (with the file name), so re-reading gives the same tokens on the same lines without directives. '##' first on a line is not a directive and is left alone; a '#' that is the very first output token cannot be helped. Leading white space of a line is now printed with the line's first token. 4. A line ending in a backslash token gets a space before the new-line. 5. Each -D is its own '<command-line>' buffer and its value is followed by a space, so neither a final backslash nor an unterminated comment reaches the next -D. 6. --debug prints the logical file name with the logical line, and skips white space and new-lines in -E mode as in -c; -h describes it. 7. FileCheck tests: driver-options (empty -D, unknown option, two files, no file, -h, malformed -D at <command-line>:1:12), driver-output-error, driver-nul, driver-defines-separate, driver-debug, pp-output-pound (re-reads its output), pp-output-pound-lines, and a backslash case in pp-avoid-paste.

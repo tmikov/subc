@@ -31,3 +31,10 @@ F(L)"s" F(L)'c' F(u)"s" F(U)"s" F(u8)"s" F(a)L"s"
 // No space where the tokens stay apart.
 F(x)"s" F(1)+3 F(-)F(+) F(a)+F(b) F(.)F(.) F(++)F(+) F(->)F(>) F(&&)F(&) F(=)F(+) F(#)F(%:)
 // CHECK: {{^}}x"s" 1+3 -+ a+b .. +++ ->> &&& =+ #%:{{$}}
+
+// A backslash printed last on a line is followed by a space: read back, a backslash right before
+// the new-line would splice the two lines.
+F(a)F(\)
+b
+// CHECK: {{^}}a \ {{$}}
+// CHECK-NEXT: {{^}}b{{$}}

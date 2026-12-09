@@ -21,14 +21,22 @@ enum Mode {
   MODE_PREPROCESSOR,
 };
 
-/// Whether --debug was given: print every token to stderr.
+/// Whether --debug was given: print every token except white space and new-lines to stderr.
 static bool g_debug = false;
 
+/// \param info The line information of a location.
+/// \return the logical file name of the location, as in diagnostics.
+static const char *logicalFileName(const SourceBufferLineInfo *info) {
+  if (info->logicalFileName)
+    return info->logicalFileName->data;
+  return info->physicalFileName ? info->physicalFileName->data : "<unknown>";
+}
+
 /// With --debug, print a token and the location of its macro invocation, if any, to stderr.
-/// Columns are 1-based like those of diagnostics.
+/// Locations are logical, and columns are 1-based, like those of diagnostics.
 ///
 /// \param sm The source manager of the token's buffers.
-/// \param tok The token to print.
+/// \param tok The token to print (not white space or a new-line).
 static void debugToken(SourceMgr *sm, const Token *tok) {
   if (!g_debug)
     return;
@@ -40,18 +48,18 @@ static void debugToken(SourceMgr *sm, const Token *tok) {
   }
   fprintf(
       stderr,
-      "tok %-8s at %s:%3zu:%3td: '%.*s'\n",
+      "tok %-8s at %s:%3zu:%3td: '",
       TokenKind_str(tok->kind),
-      lineInfo.physicalFileName->data,
+      logicalFileName(&lineInfo),
       lineInfo.logicalLineNo,
-      lineInfo.loc - lineInfo.lineContents.data + 1,
-      (int)SMRange_size(tok->range),
-      tok->range.start);
+      lineInfo.loc - lineInfo.lineContents.data + 1);
+  fwrite(tok->range.start, 1, SMRange_size(tok->range), stderr);
+  fprintf(stderr, "'\n");
   if (tok->macroInvocation && SourceMgr_getLineInfo(sm, tok->macroInvocation, &lineInfo)) {
     fprintf(
         stderr,
         "  macro invocation at %s:%3zu:%3td\n",
-        lineInfo.physicalFileName->data,
+        logicalFileName(&lineInfo),
         lineInfo.logicalLineNo,
         lineInfo.loc - lineInfo.lineContents.data + 1);
   }
@@ -208,11 +216,40 @@ static void printQuotedFileName(UniqString *name) {
   putchar('"');
 }
 
+/// Print a line marker for line \p line of \p filename, or of the current file if \p filename is
+/// NULL.
+///
+/// \param line The logical line number.
+/// \param filename The logical file name, or NULL.
+static void printLineMarker(size_t line, UniqString *filename) {
+  printf("# %zu", line);
+  if (filename) {
+    putchar(' ');
+    printQuotedFileName(filename);
+  }
+  putchar('\n');
+}
+
+/// End the current output line.
+///
+/// \param last The token printed last on the line, if nothing was printed after it, or NULL.
+static void endOutputLine(const Token *last) {
+  // A backslash printed last would splice the line with the next one when the output is read
+  // back (it can only be a stray '\' or the end of an unterminated literal).
+  if (last && last->range.end[-1] == '\\')
+    putchar(' ');
+  putchar('\n');
+}
+
 /// Preprocess mode (-E): print the preprocessed tokens to stdout, with line markers where the
 /// output would otherwise not follow the logical source lines. White space is printed as as many
 /// spaces as it is wide up to its first new-line (so a comment becomes spaces), and a space is
-/// added between adjacent tokens that would otherwise be read back differently. The output ends
-/// with a new-line unless it is empty.
+/// added between adjacent tokens that would otherwise be read back differently. A '#' produced
+/// by a macro is not a directive (C11 6.10.3.4p3), but it would start one if it were printed
+/// first on a line, even after white space: so it stays on the previous output line, and the
+/// rest of its line follows on a new output line after a line marker (only a '#' that is the
+/// very first token of the output cannot be helped). The output ends with a new-line unless it
+/// is empty.
 ///
 /// \param pp The preprocessor, started on the source file.
 static void preprocess(PP *pp) {
@@ -225,6 +262,9 @@ static void preprocess(PP *pp) {
   bool atLineStart = true;
   // Whether a TOK_EOL was read since the last token was printed.
   bool sawEol = false;
+  // Whether a '#' was kept on the current output line, which belongs to an earlier logical
+  // line: the next token that is not a '#' starts a new output line with a line marker.
+  bool needMarker = false;
   // The last token printed on the current output line, if prevValid.
   Token prev;
   bool prevValid = false;
@@ -232,68 +272,99 @@ static void preprocess(PP *pp) {
   bool spaceAfterPrev = false;
   // The number of TOK_DOT tokens printed back to back, ending with prev.
   unsigned dotRun = 0;
+  // The width of the white space that starts a new line, printed with the line's first token
+  // if that is on logical line pendingWsLine.
+  size_t pendingWs = 0;
+  size_t pendingWsLine = 0;
 
   while ((tok = PP_next(pp))->kind != TOK_EOF) {
-    debugToken(PP_getSourceMgr(pp), tok);
     if (tok->kind == TOK_EOL) {
       sawEol = true;
+      pendingWs = 0;
       continue;
     }
 
     SourceBufferLineInfo info;
-    if (SourceMgr_getLineInfo(
-            PP_getSourceMgr(pp),
-            tok->macroInvocation ? tok->macroInvocation : tok->range.start,
-            &info)) {
-      if (info.logicalFileName && info.logicalFileName != filename) {
-        // New logical file, reset logical line number.
-        if (!atLineStart)
-          printf("\n");
-        filename = info.logicalFileName;
-        logicalLine = info.logicalLineNo;
-        printf("# %zu ", logicalLine);
-        printQuotedFileName(filename);
-        printf("\n");
-        atLineStart = true;
-      } else if (info.logicalLineNo != logicalLine || (sawEol && !atLineStart)) {
-        // A different logical line, or the same one again after a #line directive.
-        if (!atLineStart) {
-          printf("\n");
-          ++logicalLine;
-        }
-        if (!logicalLine || info.logicalLineNo < logicalLine ||
-            info.logicalLineNo - logicalLine > 10) {
-          logicalLine = info.logicalLineNo;
-          printf("# %zu\n", logicalLine);
-        } else {
-          for (; logicalLine < info.logicalLineNo; ++logicalLine)
-            printf("\n");
-        }
-        atLineStart = true;
-      }
-    }
-    sawEol = false;
-    if (atLineStart)
-      prevValid = false;
+    bool located = SourceMgr_getLineInfo(
+        PP_getSourceMgr(pp), tok->macroInvocation ? tok->macroInvocation : tok->range.start, &info);
+    // A new logical file, a different logical line, the same one again after a #line
+    // directive, or the rest of a line whose '#' was kept on the previous output line.
+    bool newFile = located && info.logicalFileName && info.logicalFileName != filename;
+    bool newLine = located &&
+        (newFile || info.logicalLineNo != logicalLine || (sawEol && !atLineStart) || needMarker);
 
     if (tok->kind == TOK_WHITESPACE) {
       const char *p = tok->range.start;
       while (p < tok->range.end && *p != '\n' && *p != '\r')
         ++p;
-      if (p == tok->range.start)
-        continue;
-      printf("%*s", (int)(p - tok->range.start), "");
-      atLineStart = false;
-      spaceAfterPrev = true;
+      if (newLine) {
+        // Wait for the first token of the line. An empty macro expansion can separate several
+        // white space tokens of the same line; add them up.
+        size_t width = (size_t)(p - tok->range.start);
+        if (pendingWs != 0 && pendingWsLine == info.logicalLineNo) {
+          pendingWs += width;
+        } else {
+          pendingWs = width;
+          pendingWsLine = info.logicalLineNo;
+        }
+      } else if (p != tok->range.start) {
+        printf("%*s", (int)(p - tok->range.start), "");
+        atLineStart = false;
+        spaceAfterPrev = true;
+      }
       continue;
     }
 
+    debugToken(PP_getSourceMgr(pp), tok);
+    if (newLine && !atLineStart && tok->kind == TOK_POUND) {
+      // Keep the '#' on the current line.
+      if (newFile)
+        filename = info.logicalFileName;
+      logicalLine = info.logicalLineNo;
+      needMarker = true;
+      if (!spaceAfterPrev) {
+        putchar(' ');
+        spaceAfterPrev = true;
+      }
+    } else if (newFile) {
+      if (!atLineStart)
+        endOutputLine(prevValid && !spaceAfterPrev ? &prev : NULL);
+      filename = info.logicalFileName;
+      logicalLine = info.logicalLineNo;
+      printLineMarker(logicalLine, filename);
+      needMarker = false;
+      atLineStart = true;
+    } else if (newLine) {
+      if (!atLineStart) {
+        endOutputLine(prevValid && !spaceAfterPrev ? &prev : NULL);
+        ++logicalLine;
+      }
+      if (needMarker || !logicalLine || info.logicalLineNo < logicalLine ||
+          info.logicalLineNo - logicalLine > 10) {
+        logicalLine = info.logicalLineNo;
+        printLineMarker(logicalLine, needMarker ? filename : NULL);
+        needMarker = false;
+      } else {
+        for (; logicalLine < info.logicalLineNo; ++logicalLine)
+          putchar('\n');
+      }
+      atLineStart = true;
+    }
+    sawEol = false;
+    if (atLineStart) {
+      prevValid = false;
+      if (pendingWs && pendingWsLine == logicalLine)
+        printf("%*s", (int)pendingWs, "");
+    }
+    pendingWs = 0;
+
     if (prevValid && !spaceAfterPrev && wouldPaste(&prev, tok, dotRun)) {
-      printf(" ");
+      putchar(' ');
       spaceAfterPrev = true;
     }
     dotRun = tok->kind != TOK_DOT ? 0 : prevValid && !spaceAfterPrev ? dotRun + 1 : 1;
-    printf("%.*s", (int)SMRange_size(tok->range), tok->range.start);
+    // The spelling may contain NUL characters.
+    fwrite(tok->range.start, 1, SMRange_size(tok->range), stdout);
     atLineStart = false;
     prev = *tok;
     prevValid = true;
@@ -301,19 +372,62 @@ static void preprocess(PP *pp) {
   }
 
   if (!atLineStart)
-    printf("\n");
+    endOutputLine(prevValid && !spaceAfterPrev ? &prev : NULL);
+}
+
+/// Add a buffer holding the #define directive of a -D option to \p sm and run it through \p pp.
+/// Each -D gets its own buffer, so that a value ending in a backslash or starting a comment
+/// cannot reach the next one.
+///
+/// \param pp The preprocessor, with no active buffer.
+/// \param sm Its source manager, which takes ownership of the buffer.
+/// \param name The file name of the buffer.
+/// \param def The text of the option after -D: MACRO or MACRO=VALUE.
+static void runCommandLineDefine(PP *pp, SourceMgr *sm, UniqString *name, const char *def) {
+  StringBuffer text;
+  StringBuffer_initFromCString(&text, "#define ");
+  const char *eq = strchr(def, '=');
+  if (eq) {
+    StringBuffer_appendSequence(&text, def, eq);
+    StringBuffer_pushBack(&text, ' ');
+    StringBuffer_append(&text, eq + 1);
+  } else {
+    // -DMACRO defines it as 1, like other C compilers.
+    StringBuffer_append(&text, def);
+    StringBuffer_append(&text, " 1");
+  }
+  // The space keeps a final backslash from splicing the new-line (C11 5.1.1.2p1 phase 2).
+  StringBuffer_append(&text, " \n");
+
+  size_t len;
+  char *data = StringBuffer_steal(&text, &len);
+  StringBuffer_done(&text);
+  BufferZ bufZ;
+  BufferZ_init(&bufZ, data, data + len, BufferZ_standardMallocDestructor, NULL);
+  SourceBuffer *sb = xmalloc(sizeof(SourceBuffer));
+  SourceBuffer_init(sb, &bufZ, name, NULL);
+  SourceMgr_addBuffer(sm, sb);
+
+  // The directive produces no tokens.
+  PP_start(pp, sb);
+  while (PP_next(pp)->kind != TOK_EOF) {
+  }
+  PP_stop(pp);
 }
 
 /// Compile or preprocess one source file, printing its diagnostics to stderr.
 ///
 /// \param mode Whether to compile or only preprocess.
 /// \param sourcePath The path of the source file.
-/// \param cmdLineDefines The #define directives made from the -D options, processed before the
-///   source file (may be empty). It is borrowed: the macros refer to its text, so it must not
-///   change until this function returns.
+/// \param defines The texts of the -D options after "-D", processed in order before the source
+///   file.
+/// \param defineCount The number of \p defines.
 /// \return true on success, false if the file could not be read or errors were reported.
-static bool
-processFile(enum Mode mode, const char *sourcePath, const StringBuffer *cmdLineDefines) {
+static bool processFile(
+    enum Mode mode,
+    const char *sourcePath,
+    const char *const *defines,
+    size_t defineCount) {
   BufferZ source;
   if (!FileReader_readPath(sourcePath, FILE_READER_DEFAULT, &source)) {
     fprintf(stderr, "Error: cannot read file '%s': %s\n", sourcePath, strerror(errno));
@@ -340,30 +454,9 @@ processFile(enum Mode mode, const char *sourcePath, const StringBuffer *cmdLineD
   PP pp;
   PP_init(&pp, &alloc, &sm, &identTable, &st);
 
-  if (cmdLineDefines->length) {
-    // A view of the caller's text, which outlives the SourceMgr.
-    BufferZ definesBuf;
-    BufferZ_init(
-        &definesBuf,
-        cmdLineDefines->data,
-        cmdLineDefines->data + cmdLineDefines->length,
-        NULL,
-        NULL);
-
-    SourceBuffer *definesSb = xmalloc(sizeof(SourceBuffer));
-    SourceBuffer_init(
-        definesSb,
-        &definesBuf,
-        StringTable_getString(&st, StringRef_fromCString("<command-line>")),
-        NULL);
-    SourceMgr_addBuffer(&sm, definesSb);
-
-    // The directives produce no tokens.
-    PP_start(&pp, definesSb);
-    while (PP_next(&pp)->kind != TOK_EOF) {
-    }
-    PP_stop(&pp);
-  }
+  UniqString *cmdLineName = StringTable_getString(&st, StringRef_fromCString("<command-line>"));
+  for (size_t i = 0; i < defineCount; ++i)
+    runCommandLineDefine(&pp, &sm, cmdLineName, defines[i]);
 
   PP_start(&pp, sb);
   if (mode == MODE_COMPILER)
@@ -383,18 +476,35 @@ processFile(enum Mode mode, const char *sourcePath, const StringBuffer *cmdLineD
   return ok;
 }
 
+/// Flush stdout and check that everything written to it was written successfully, reporting
+/// an error to stderr if not.
+///
+/// \return true if the output was written.
+static bool finishOutput(void) {
+  errno = 0;
+  if (fflush(stdout) == 0 && !ferror(stdout))
+    return true;
+  if (errno)
+    fprintf(stderr, "Error: cannot write the output: %s\n", strerror(errno));
+  else
+    fprintf(stderr, "Error: cannot write the output\n");
+  return false;
+}
+
 /// The driver: parse the options (see -h) and compile or preprocess the source file.
 ///
-/// \return 0 on success, 1 on a bad command line, an unreadable source file or any error.
+/// \return 0 on success, 1 on a bad command line, an unreadable source file, an output that
+///   could not be written or any error.
 int main(int argc, char *argv[]) {
   const char *filename = NULL;
   enum Mode mode = MODE_COMPILER;
 
-  // Use StringBuffer to collect command-line defines
-  StringBuffer cmdLineDefines;
-  StringBuffer_init(&cmdLineDefines);
+  // The texts of the -D options, after "-D".
+  const char **defines = xmallocArray((size_t)argc, sizeof(const char *));
+  size_t defineCount = 0;
+  int status = -1;
 
-  for (int arg = 1; arg < argc; ++arg) {
+  for (int arg = 1; arg < argc && status < 0; ++arg) {
     if (strcmp(argv[arg], "-h") == 0 || strcmp(argv[arg], "--help") == 0) {
       printf("Usage: %s [-c | -E] [-D<macro>[=<value>]] [--debug] <source-file>\n", argv[0]);
       printf("Options:\n");
@@ -402,9 +512,9 @@ int main(int argc, char *argv[]) {
       printf("  -E                  Preprocess the source file only, to stdout\n");
       printf("  -D<macro>           Define a macro as 1\n");
       printf("  -D<macro>=<value>   Define a macro as <value> (empty if <value> is empty)\n");
-      printf("  --debug             Print every token to stderr\n");
-      StringBuffer_done(&cmdLineDefines);
-      return 0;
+      printf("  --debug             Print each token (except white space and new-lines) and its\n");
+      printf("                      location to stderr\n");
+      status = 0;
     } else if (strcmp(argv[arg], "-c") == 0) {
       mode = MODE_COMPILER;
     } else if (strcmp(argv[arg], "-E") == 0) {
@@ -412,52 +522,32 @@ int main(int argc, char *argv[]) {
     } else if (strcmp(argv[arg], "--debug") == 0) {
       g_debug = true;
     } else if (strncmp(argv[arg], "-D", 2) == 0) {
-      // Parse -DMACRO or -DMACRO=VALUE
-      const char *def = argv[arg] + 2;
-      if (*def == '\0') {
+      if (argv[arg][2] == '\0') {
         fprintf(stderr, "Error: -D requires an argument\n");
-        StringBuffer_done(&cmdLineDefines);
-        return 1;
-      }
-
-      // Append as #define directive
-      StringBuffer_append(&cmdLineDefines, "#define ");
-
-      const char *eq = strchr(def, '=');
-      if (eq) {
-        // -DMACRO=VALUE
-        StringBuffer_appendSequence(&cmdLineDefines, def, eq);
-        StringBuffer_append(&cmdLineDefines, " ");
-        StringBuffer_append(&cmdLineDefines, eq + 1);
+        status = 1;
       } else {
-        // -DMACRO defines it as 1, like other C compilers.
-        StringBuffer_append(&cmdLineDefines, def);
-        StringBuffer_append(&cmdLineDefines, " 1");
+        defines[defineCount++] = argv[arg] + 2;
       }
-
-      StringBuffer_append(&cmdLineDefines, "\n");
     } else if (argv[arg][0] == '-') {
       fprintf(stderr, "Unknown option %s\n", argv[arg]);
       fprintf(stderr, "Use -h for help\n");
-      StringBuffer_done(&cmdLineDefines);
-      return 1;
+      status = 1;
+    } else if (filename != NULL) {
+      fprintf(stderr, "Error: multiple source files specified\n");
+      status = 1;
     } else {
-      if (filename != NULL) {
-        fprintf(stderr, "Error: multiple source files specified\n");
-        StringBuffer_done(&cmdLineDefines);
-        return 1;
-      }
       filename = argv[arg];
     }
   }
 
-  if (!filename) {
+  if (status < 0 && !filename) {
     fprintf(stderr, "Error: source file not specified\n");
-    StringBuffer_done(&cmdLineDefines);
-    return 1;
+    status = 1;
   }
-
-  bool ok = processFile(mode, filename, &cmdLineDefines);
-  StringBuffer_done(&cmdLineDefines);
-  return ok ? 0 : 1;
+  if (status < 0)
+    status = processFile(mode, filename, defines, defineCount) ? 0 : 1;
+  free(defines);
+  if (!finishOutput())
+    status = 1;
+  return status;
 }
