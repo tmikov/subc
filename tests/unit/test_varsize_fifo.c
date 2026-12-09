@@ -6,33 +6,61 @@
 #include "test_common.h"
 #include "xmalloc.h"
 
+#include <stdbool.h>
 #include <stdint.h>
 #include <string.h>
 
+/// Element used by most tests. The padding is filled by setElement() and checked by
+/// elementMatches(), so that copies of the whole element are verified.
 typedef struct TestElement {
+  /// The element's value.
   int value;
+  /// Bytes derived from \c value.
   char padding[12];
 } TestElement;
+
+/// Set \p elem to \p value, filling the padding with bytes derived from it.
+/// \param elem the element to set
+/// \param value the value to store
+static void setElement(TestElement *elem, int value) {
+  elem->value = value;
+  for (int i = 0; i < 12; ++i)
+    elem->padding[i] = (char)(value * 13 + i);
+}
+
+/// Check that \p elem holds \p value and the padding setElement() derives from it.
+/// \param elem the element to check
+/// \param value the expected value
+/// \return true if every byte of the element matches
+static bool elementMatches(const TestElement *elem, int value) {
+  if (elem->value != value)
+    return false;
+  for (int i = 0; i < 12; ++i) {
+    if (elem->padding[i] != (char)(value * 13 + i))
+      return false;
+  }
+  return true;
+}
 
 static void test_init_done(void) {
   VarSizeFifo fifo;
   VarSizeFifo_initCapacity(&fifo, sizeof(TestElement), 4);
 
   TEST_ASSERT(VarSizeFifo_size(&fifo) == 0, "initial size should be 0");
-  TEST_ASSERT(fifo.capacity == 4, "capacity should be 4");
+  TEST_ASSERT(fifo.capacity_ == 4, "capacity should be 4");
   TEST_ASSERT(VarSizeFifo_peekFront(&fifo, 0) == NULL, "front of empty fifo should be NULL");
   TEST_ASSERT(VarSizeFifo_peekBack(&fifo, 0) == NULL, "back of empty fifo should be NULL");
 
   VarSizeFifo_done(&fifo);
-  TEST_ASSERT(fifo.data == NULL, "data should be NULL after done");
-  TEST_ASSERT(fifo.capacity == 0, "capacity should be 0 after done");
+  TEST_ASSERT(fifo.data_ == NULL, "data should be NULL after done");
+  TEST_ASSERT(fifo.capacity_ == 0, "capacity should be 0 after done");
   // A second done is harmless.
   VarSizeFifo_done(&fifo);
 
   // The default init allocates a default capacity.
   VarSizeFifo_init(&fifo, sizeof(int));
-  TEST_ASSERT(fifo.capacity == 8, "default capacity should be 8");
-  TEST_ASSERT(fifo.elementWidth == sizeof(int), "element width should match");
+  TEST_ASSERT(fifo.capacity_ == 8, "default capacity should be 8");
+  TEST_ASSERT(fifo.elementWidth_ == sizeof(int), "element width should match");
   VarSizeFifo_done(&fifo);
 }
 
@@ -40,23 +68,23 @@ static void test_power_of_2_rounding(void) {
   VarSizeFifo fifo;
 
   VarSizeFifo_initCapacity(&fifo, sizeof(TestElement), 5);
-  TEST_ASSERT(fifo.capacity == 8, "capacity 5 should round up to 8");
+  TEST_ASSERT(fifo.capacity_ == 8, "capacity 5 should round up to 8");
   VarSizeFifo_done(&fifo);
 
   VarSizeFifo_initCapacity(&fifo, sizeof(TestElement), 8);
-  TEST_ASSERT(fifo.capacity == 8, "capacity 8 should stay 8");
+  TEST_ASSERT(fifo.capacity_ == 8, "capacity 8 should stay 8");
   VarSizeFifo_done(&fifo);
 
   VarSizeFifo_initCapacity(&fifo, sizeof(TestElement), 0);
-  TEST_ASSERT(fifo.capacity == 0, "capacity 0 should stay 0 for lazy allocation");
+  TEST_ASSERT(fifo.capacity_ == 0, "capacity 0 should stay 0 for lazy allocation");
   VarSizeFifo_done(&fifo);
 
   VarSizeFifo_initCapacity(&fifo, 1, 1);
-  TEST_ASSERT(fifo.capacity == 1, "capacity 1 should stay 1");
+  TEST_ASSERT(fifo.capacity_ == 1, "capacity 1 should stay 1");
   VarSizeFifo_done(&fifo);
 
   VarSizeFifo_initCapacity(&fifo, 1, 1025);
-  TEST_ASSERT(fifo.capacity == 2048, "capacity 1025 should round up to 2048");
+  TEST_ASSERT(fifo.capacity_ == 2048, "capacity 1025 should round up to 2048");
   VarSizeFifo_done(&fifo);
 }
 
@@ -192,7 +220,7 @@ static void test_wrap_around(void) {
   }
 
   TEST_ASSERT(VarSizeFifo_size(&fifo) == 7, "size should be 7");
-  TEST_ASSERT(fifo.capacity == 8, "capacity should still be 8");
+  TEST_ASSERT(fifo.capacity_ == 8, "capacity should still be 8");
 
   // Front should be at position 5 with value 5
   TestElement *front = (TestElement *)VarSizeFifo_peekFront(&fifo, 0);
@@ -231,7 +259,7 @@ static void test_grow_with_wrap(void) {
   // Fill capacity
   for (int i = 0; i < 4; ++i) {
     TestElement *elem = (TestElement *)VarSizeFifo_push(&fifo);
-    elem->value = i;
+    setElement(elem, i);
   }
 
   // Pop 2, head now at position 2
@@ -242,23 +270,23 @@ static void test_grow_with_wrap(void) {
   // Push 2 more to wrap around
   for (int i = 4; i < 6; ++i) {
     TestElement *elem = (TestElement *)VarSizeFifo_push(&fifo);
-    elem->value = i;
+    setElement(elem, i);
   }
 
   // Now: positions [4][5][2][3], head=2, size=4
   // Push one more to trigger growth
   TestElement *elem = (TestElement *)VarSizeFifo_push(&fifo);
-  elem->value = 6;
+  setElement(elem, 6);
 
-  TEST_ASSERT(fifo.capacity == 8, "capacity should have doubled to 8");
-  TEST_ASSERT(fifo.head == 0, "head should be reset to 0 after growth");
+  TEST_ASSERT(fifo.capacity_ == 8, "capacity should have doubled to 8");
+  TEST_ASSERT(fifo.head_ == 0, "head should be reset to 0 after growth");
   TEST_ASSERT(VarSizeFifo_size(&fifo) == 5, "size should be 5");
 
   // Verify order: 2,3,4,5,6
   int expected[] = {2, 3, 4, 5, 6};
   for (int i = 0; i < 5; ++i) {
     elem = (TestElement *)VarSizeFifo_pop(&fifo);
-    TEST_ASSERT(elem->value == expected[i], "value should match after growth");
+    TEST_ASSERT(elementMatches(elem, expected[i]), "element should match after growth");
   }
 
   VarSizeFifo_done(&fifo);
@@ -273,7 +301,7 @@ static void test_shrink_to_fit(void) {
     elem->value = i;
   }
 
-  TEST_ASSERT(fifo.capacity == 32, "capacity should be 32 after pushing 20");
+  TEST_ASSERT(fifo.capacity_ == 32, "capacity should be 32 after pushing 20");
 
   for (int i = 0; i < 15; ++i) {
     VarSizeFifo_pop(&fifo);
@@ -281,7 +309,7 @@ static void test_shrink_to_fit(void) {
 
   VarSizeFifo_shrinkToFit(&fifo);
 
-  TEST_ASSERT(fifo.capacity == 8, "capacity should be 8 after shrinking with 5 elements");
+  TEST_ASSERT(fifo.capacity_ == 8, "capacity should be 8 after shrinking with 5 elements");
   TEST_ASSERT(VarSizeFifo_size(&fifo) == 5, "size should remain 5 after shrinkToFit");
 
   TestElement *front = (TestElement *)VarSizeFifo_peekFront(&fifo, 0);
@@ -289,8 +317,8 @@ static void test_shrink_to_fit(void) {
 
   VarSizeFifo_clear(&fifo);
   VarSizeFifo_shrinkToFit(&fifo);
-  TEST_ASSERT(fifo.capacity == 0, "capacity should be 0 after shrinking empty fifo");
-  TEST_ASSERT(fifo.data == NULL, "data should be NULL after shrinking empty fifo");
+  TEST_ASSERT(fifo.capacity_ == 0, "capacity should be 0 after shrinking empty fifo");
+  TEST_ASSERT(fifo.data_ == NULL, "data should be NULL after shrinking empty fifo");
 
   VarSizeFifo_done(&fifo);
 }
@@ -299,15 +327,15 @@ static void test_lazy_allocation(void) {
   VarSizeFifo fifo;
   VarSizeFifo_initCapacity(&fifo, sizeof(TestElement), 0);
 
-  TEST_ASSERT(fifo.capacity == 0, "initial capacity should be 0");
-  TEST_ASSERT(fifo.data == NULL, "data should be NULL initially");
+  TEST_ASSERT(fifo.capacity_ == 0, "initial capacity should be 0");
+  TEST_ASSERT(fifo.data_ == NULL, "data should be NULL initially");
 
   // First push should trigger allocation
   TestElement *elem = (TestElement *)VarSizeFifo_push(&fifo);
   elem->value = 42;
 
-  TEST_ASSERT(fifo.capacity == 8, "capacity should be 8 after first push");
-  TEST_ASSERT(fifo.data != NULL, "data should be allocated after first push");
+  TEST_ASSERT(fifo.capacity_ == 8, "capacity should be 8 after first push");
+  TEST_ASSERT(fifo.data_ != NULL, "data should be allocated after first push");
   TEST_ASSERT(VarSizeFifo_size(&fifo) == 1, "size should be 1");
 
   TestElement *front = (TestElement *)VarSizeFifo_peekFront(&fifo, 0);
@@ -344,7 +372,7 @@ static void test_wrap_around_shrink(void) {
 
   // After shrink, size should be preserved
   TEST_ASSERT(VarSizeFifo_size(&fifo) == 6, "size should still be 6");
-  TEST_ASSERT(fifo.capacity == 8, "capacity should be 8 (next power of 2 for 6)");
+  TEST_ASSERT(fifo.capacity_ == 8, "capacity should be 8 (next power of 2 for 6)");
   // Note: head position doesn't matter - the FIFO should work correctly either way
 
   // Verify order is preserved
@@ -366,36 +394,93 @@ static void test_wrap_around_shrink_relocate(void) {
   // Advance head to 13 (pop() resets head when the fifo becomes empty, so keep one element),
   // then push 3 elements at positions 14, 15 and 0.
   for (int i = 0; i < 14; ++i)
-    ((TestElement *)VarSizeFifo_push(&fifo))->value = -1;
+    setElement(VarSizeFifo_push(&fifo), -1);
   for (int i = 0; i < 13; ++i)
     VarSizeFifo_pop(&fifo);
   for (int i = 0; i < 3; ++i)
-    ((TestElement *)VarSizeFifo_push(&fifo))->value = 100 + i;
+    setElement(VarSizeFifo_push(&fifo), 100 + i);
   // Elements: -1 at 13, 100 at 14, 101 at 15, 102 at 0.
-  TEST_ASSERT(fifo.head == 13, "head should be 13");
+  TEST_ASSERT(fifo.head_ == 13, "head should be 13");
   TEST_ASSERT(VarSizeFifo_size(&fifo) == 4, "size should be 4");
 
   VarSizeFifo_shrinkToFit(&fifo);
-  TEST_ASSERT(fifo.capacity == 4, "capacity should shrink to 4");
-  TEST_ASSERT(fifo.head == 0, "head should be 0 after relocation");
+  TEST_ASSERT(fifo.capacity_ == 4, "capacity should shrink to 4");
+  TEST_ASSERT(fifo.head_ == 0, "head should be 0 after relocation");
 
   int expected[] = {-1, 100, 101, 102};
   for (int i = 0; i < 4; ++i) {
     TestElement *elem = (TestElement *)VarSizeFifo_peekFront(&fifo, i);
-    TEST_ASSERT(elem->value == expected[i], "order should be preserved by shrinkToFit");
+    TEST_ASSERT(elementMatches(elem, expected[i]), "order should be preserved by shrinkToFit");
   }
   TEST_ASSERT(((TestElement *)VarSizeFifo_peekBack(&fifo, 0))->value == 102, "back is 102");
 
   // The fifo is full; growing it again must also preserve the order.
-  ((TestElement *)VarSizeFifo_push(&fifo))->value = 103;
-  TEST_ASSERT(fifo.capacity == 8, "capacity should grow to 8");
+  setElement(VarSizeFifo_push(&fifo), 103);
+  TEST_ASSERT(fifo.capacity_ == 8, "capacity should grow to 8");
   for (int i = 0; i < 4; ++i)
-    TEST_ASSERT(((TestElement *)VarSizeFifo_pop(&fifo))->value == expected[i], "pop order");
-  TEST_ASSERT(((TestElement *)VarSizeFifo_pop(&fifo))->value == 103, "last pop should be 103");
+    TEST_ASSERT(elementMatches(VarSizeFifo_pop(&fifo), expected[i]), "pop order");
+  TEST_ASSERT(elementMatches(VarSizeFifo_pop(&fifo), 103), "last pop should be 103");
 
   // Shrinking an empty fifo frees the buffer.
   VarSizeFifo_shrinkToFit(&fifo);
-  TEST_ASSERT(fifo.data == NULL && fifo.capacity == 0, "empty shrink should free the buffer");
+  TEST_ASSERT(fifo.data_ == NULL && fifo.capacity_ == 0, "empty shrink should free the buffer");
+
+  VarSizeFifo_done(&fifo);
+}
+
+/// Check that the element of width 7 at \p elem holds the bytes written by oddFill(\p elem, \p
+/// seed). \param elem the element to check \param seed the seed the element was filled with \return
+/// true if all 7 bytes match
+static bool oddMatches(const unsigned char *elem, int seed) {
+  for (int k = 0; k < 7; ++k) {
+    if (elem[k] != (unsigned char)(seed * 7 + k))
+      return false;
+  }
+  return true;
+}
+
+/// Fill the element of width 7 at \p elem with bytes derived from \p seed.
+/// \param elem the element to fill
+/// \param seed the seed
+static void oddFill(unsigned char *elem, int seed) {
+  for (int k = 0; k < 7; ++k)
+    elem[k] = (unsigned char)(seed * 7 + k);
+}
+
+/// Test an odd element width (7 bytes): every byte must survive growth and shrinking while the
+/// elements wrap around the end of the buffer.
+static void test_odd_width_relocation(void) {
+  VarSizeFifo fifo;
+  VarSizeFifo_initCapacity(&fifo, 7, 4);
+
+  // Elements 2..5 at positions 2, 3, 0, 1; pushing a fifth relocates them.
+  for (int i = 0; i < 4; ++i)
+    oddFill(VarSizeFifo_push(&fifo), i);
+  VarSizeFifo_pop(&fifo);
+  VarSizeFifo_pop(&fifo);
+  oddFill(VarSizeFifo_push(&fifo), 4);
+  oddFill(VarSizeFifo_push(&fifo), 5);
+  oddFill(VarSizeFifo_push(&fifo), 6);
+  TEST_ASSERT(VarSizeFifo_size(&fifo) == 5, "size should be 5");
+  for (int i = 0; i < 5; ++i)
+    TEST_ASSERT(oddMatches(VarSizeFifo_peekFront(&fifo, i), 2 + i), "growth should copy bytes");
+
+  // Wrap again in the capacity-8 buffer, then shrink to 4.
+  for (int i = 7; i < 10; ++i)
+    oddFill(VarSizeFifo_push(&fifo), i);
+  for (int i = 2; i < 7; ++i)
+    TEST_ASSERT(oddMatches(VarSizeFifo_pop(&fifo), i), "pop should return every byte");
+  for (int i = 10; i < 13; ++i)
+    oddFill(VarSizeFifo_push(&fifo), i);
+  VarSizeFifo_pop(&fifo);
+  VarSizeFifo_pop(&fifo);
+  // Elements 9..12 at positions 7, 0, 1, 2 wrap around; shrinking to 4 relocates them.
+  TEST_ASSERT(fifo.head_ == 7, "head should be 7");
+  VarSizeFifo_shrinkToFit(&fifo);
+  TEST_ASSERT(fifo.capacity_ == 4, "capacity should shrink to 4");
+  TEST_ASSERT(VarSizeFifo_size(&fifo) == 4, "size should be 4");
+  for (int i = 0; i < 4; ++i)
+    TEST_ASSERT(oddMatches(VarSizeFifo_peekFront(&fifo, i), 9 + i), "shrink should copy bytes");
 
   VarSizeFifo_done(&fifo);
 }
@@ -430,6 +515,7 @@ int test_varsize_fifo_main(void) {
   test_shrink_to_fit();
   test_wrap_around_shrink();
   test_wrap_around_shrink_relocate();
+  test_odd_width_relocation();
 
   TEST_PASS();
   test_capacity_overflow();

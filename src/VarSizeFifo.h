@@ -7,7 +7,10 @@
 /// The elements live in a ring buffer whose capacity is always a power of 2, so indices wrap with
 /// a mask. All functions require a non-NULL fifo pointer. Pointers to elements (returned by
 /// push(), pop(), peekFront() and peekBack()) are invalidated by push() when it grows the buffer,
-/// and by shrinkToFit() and done().
+/// and by shrinkToFit() and done(). Removing an element (pop() or clear()) frees its slot for
+/// reuse, so a pointer to a removed element, including the one pop() returns, is valid only until
+/// the next push(), clear(), shrinkToFit() or done(): a push() that does not grow the buffer may
+/// store the new element in that slot.
 ///
 /// Like xmalloc(), the functions never fail: running out of memory, or a capacity whose size in
 /// bytes does not fit in size_t, aborts the program.
@@ -15,18 +18,18 @@
 #include <assert.h>
 #include <stddef.h>
 
-/// FIFO queue for variable-width elements.
+/// FIFO queue for variable-width elements. All fields are private: use the functions below.
 typedef struct VarSizeFifo {
   /// Ring buffer containing the elements, NULL if nothing is allocated.
-  void *data;
+  void *data_;
   /// Width of each element in bytes.
-  size_t elementWidth;
+  size_t elementWidth_;
   /// Capacity of the buffer in elements (0 or a power of 2).
-  size_t capacity;
+  size_t capacity_;
   /// Index of the front element in the buffer.
-  size_t head;
+  size_t head_;
   /// Number of elements in the queue.
-  size_t size;
+  size_t size_;
 } VarSizeFifo;
 
 /// Initialize a VarSizeFifo with the specified capacity.
@@ -85,7 +88,7 @@ void *VarSizeFifo_peekBack(const VarSizeFifo *fifo, size_t offset);
 /// \return number of elements
 static inline size_t VarSizeFifo_size(const VarSizeFifo *fifo) {
   assert(fifo && "fifo must not be NULL");
-  return fifo->size;
+  return fifo->size_;
 }
 
 /// Remove all elements from the fifo, keeping its capacity.
