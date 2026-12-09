@@ -36,10 +36,11 @@
 /// - upperBound: a is the search value, b is an element pointer
 /// - binarySearch and equalRange: both orderings are used
 ///
-/// For lowerBound and upperBound individually, the types of a and b can
-/// differ as long as the comparison function handles both cases correctly.
-/// However, for binarySearch and equalRange, both parameters must be the
-/// same type since the comparison is performed in both directions.
+/// lowerBound and upperBound each call the function in only one order, so with
+/// them the search value may have a different type than the elements (for
+/// example a bare key), and the function only needs to handle that one order.
+/// binarySearch and equalRange call it in both orders, so the function must
+/// handle both; in practice the search value then has the element type.
 ///
 /// \param a First element to compare
 /// \param b Second element to compare
@@ -60,9 +61,10 @@ typedef struct AlgoRange {
 
 /// Finds the first element not less than the given value.
 ///
-/// Returns a pointer to the first element in the sorted range [base, base + nel)
-/// that is not less than (i.e., greater or equal to) value, or base + nel if
-/// no such element is found.
+/// Returns a pointer to the first element in the sorted range of \p nel elements
+/// starting at \p base that is not less than (i.e., greater or equal to) value,
+/// or the end of the range, (const char *)base + nel * width, if no such element
+/// is found. If nel is 0, returns base (which may be NULL).
 ///
 /// This is equivalent to std::lower_bound in C++.
 ///
@@ -89,8 +91,10 @@ const void *Algo_lowerBound(
 
 /// Finds the first element greater than the given value.
 ///
-/// Returns a pointer to the first element in the sorted range [base, base + nel)
-/// that is greater than value, or base + nel if no such element is found.
+/// Returns a pointer to the first element in the sorted range of \p nel elements
+/// starting at \p base that is greater than value, or the end of the range,
+/// (const char *)base + nel * width, if no such element is found. If nel is 0,
+/// returns base (which may be NULL).
 ///
 /// This is equivalent to std::upper_bound in C++.
 ///
@@ -120,7 +124,7 @@ const void *Algo_upperBound(
 ///
 /// Returns a range [first, last) containing all elements that compare equal
 /// to value. If no equal elements are found, returns an empty range where
-/// first == last == lower_bound(value).
+/// first == last == lower_bound(value). If nel is 0, both are base.
 ///
 /// This is equivalent to std::equal_range in C++.
 ///

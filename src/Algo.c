@@ -15,10 +15,10 @@ const void *Algo_lowerBound(
     const void *value,
     AlgoLessFunc less,
     void *context) {
-  assert(base != NULL || nel == 0);
-  assert(value != NULL);
-  assert(less != NULL);
-  assert(width > 0);
+  assert((base != NULL || nel == 0) && "base may be NULL only if nel is 0");
+  assert(value != NULL && "value must not be NULL");
+  assert(less != NULL && "less must not be NULL");
+  assert(width > 0 && "width must be greater than 0");
 
   // An empty array may have a NULL base, and NULL + 0 is undefined.
   if (nel == 0)
@@ -31,11 +31,10 @@ const void *Algo_lowerBound(
     size_t mid = left + (right - left) / 2;
     const void *midElement = ELEMENT_AT(base, mid, width);
 
-    if (less(midElement, value, context)) {
+    if (less(midElement, value, context))
       left = mid + 1;
-    } else {
+    else
       right = mid;
-    }
   }
 
   return ELEMENT_AT(base, left, width);
@@ -48,10 +47,10 @@ const void *Algo_upperBound(
     const void *value,
     AlgoLessFunc less,
     void *context) {
-  assert(base != NULL || nel == 0);
-  assert(value != NULL);
-  assert(less != NULL);
-  assert(width > 0);
+  assert((base != NULL || nel == 0) && "base may be NULL only if nel is 0");
+  assert(value != NULL && "value must not be NULL");
+  assert(less != NULL && "less must not be NULL");
+  assert(width > 0 && "width must be greater than 0");
 
   // An empty array may have a NULL base, and NULL + 0 is undefined.
   if (nel == 0)
@@ -64,11 +63,10 @@ const void *Algo_upperBound(
     size_t mid = left + (right - left) / 2;
     const void *midElement = ELEMENT_AT(base, mid, width);
 
-    if (!less(value, midElement, context)) {
+    if (!less(value, midElement, context))
       left = mid + 1;
-    } else {
+    else
       right = mid;
-    }
   }
 
   return ELEMENT_AT(base, left, width);
@@ -81,10 +79,10 @@ AlgoRange Algo_equalRange(
     const void *value,
     AlgoLessFunc less,
     void *context) {
-  assert(base != NULL || nel == 0);
-  assert(value != NULL);
-  assert(less != NULL);
-  assert(width > 0);
+  assert((base != NULL || nel == 0) && "base may be NULL only if nel is 0");
+  assert(value != NULL && "value must not be NULL");
+  assert(less != NULL && "less must not be NULL");
+  assert(width > 0 && "width must be greater than 0");
 
   AlgoRange range;
   range.first = Algo_lowerBound(base, nel, width, value, less, context);
@@ -100,10 +98,10 @@ const void *Algo_binarySearch(
     const void *value,
     AlgoLessFunc less,
     void *context) {
-  assert(base != NULL || nel == 0);
-  assert(value != NULL);
-  assert(less != NULL);
-  assert(width > 0);
+  assert((base != NULL || nel == 0) && "base may be NULL only if nel is 0");
+  assert(value != NULL && "value must not be NULL");
+  assert(less != NULL && "less must not be NULL");
+  assert(width > 0 && "width must be greater than 0");
 
   // An empty array may have a NULL base, and NULL + 0 is undefined.
   if (nel == 0)
@@ -112,15 +110,10 @@ const void *Algo_binarySearch(
   const void *pos = Algo_lowerBound(base, nel, width, value, less, context);
 
   // Check if we're past the end
-  if (pos == ELEMENT_AT(base, nel, width)) {
+  if (pos == ELEMENT_AT(base, nel, width))
     return NULL;
-  }
 
   // lower_bound found first element where !(element < value)
   // If !(value < element), then element == value
-  if (!less(value, pos, context)) {
-    return pos;
-  }
-
-  return NULL;
+  return !less(value, pos, context) ? pos : NULL;
 }
