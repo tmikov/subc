@@ -2,8 +2,8 @@
 id: 01a258b6-5b7d-7dfc-893b-dbb5cbdee8a2
 title: "HostTypes/CompilerSupport: LIKELY doc, _Noreturn, naming and doc nits"
 type: task
-status: open
-resolution: null
+status: closed
+resolution: fixed
 component: HostTypes
 assignee: null
 created: 2026-12-09T02:51:15.709Z
@@ -21,3 +21,5 @@ Found by the second library audit (2026-12-09). (C) = Claude audit, (X) = Codex 
 ## Log
 
 - 2026-12-09T02:51:15.709Z  Tzvetan Mikov <tmikov@gmail.com>  created
+- 2026-12-09T04:47:24.135Z  Tzvetan Mikov <tmikov@gmail.com>  status: open -> closed (fixed)
+    LIKELY/UNLIKELY fallback now (!!(expr)) and documented as returning 1 if expr is nonzero, else 0 (test with a non-boolean operand; fallback checked by hand with __GNUC__ undefined: 2 before, 1 after). HOSTMAX_DIV_OVERFLOW doc says INT64_MIN. COMPILER_NORETURN removed; StringBuffer.c uses C11 _Noreturn. Recorded the snake_case exception for the host*_t helpers in doc/CodingStyle.md instead of renaming. formatChecked in test_host_types.c has one doc-comment.

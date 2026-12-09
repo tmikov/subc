@@ -288,7 +288,7 @@ typedef enum {
   HOSTMAX_DIV_OK = 0,
   /// Division by zero.
   HOSTMAX_DIV_ZERO_ERROR = 1,
-  /// INT_MIN division by -1 overflow.
+  /// Overflow: INT64_MIN divided by -1 (or its remainder).
   HOSTMAX_DIV_OVERFLOW = 2,
 } hostmax_div_error_t;
 

@@ -26,7 +26,7 @@ static inline bool isUsingSSO(const StringBuffer *sb) {
 
 /// Reports a length or capacity that does not fit in size_t (with room for the null terminator)
 /// and aborts.
-static COMPILER_NORETURN void sizeOverflow(void) {
+static _Noreturn void sizeOverflow(void) {
   fprintf(stderr, "StringBuffer: size overflow\n");
   abort();
 }

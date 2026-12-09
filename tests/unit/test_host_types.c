@@ -29,9 +29,10 @@ COMPILER_ALWAYS_INLINE int alwaysInlineTwice(int x) {
 }
 
 /// A function declared with COMPILER_FORMAT, checked by the compiler.
+/// \param fmt the printf-style format
+/// \return the length of \p fmt
 static int formatChecked(const char *fmt, ...) COMPILER_FORMAT(1, 2);
 
-/// Implementation of formatChecked(): returns the length of the format.
 static int formatChecked(const char *fmt, ...) {
   int n = 0;
   while (fmt[n])
@@ -196,6 +197,12 @@ static void testConstantsAndCompilerSupport(void) {
   TEST_ASSERT(alwaysInlineTwice(4) == 8 && fn(5) == 10, "COMPILER_ALWAYS_INLINE links");
   TEST_ASSERT(formatChecked("%d", 1) == 2, "COMPILER_FORMAT");
   TEST_ASSERT(LIKELY(fn != NULL) && !UNLIKELY(fn == NULL), "LIKELY/UNLIKELY keep the value");
+  volatile int two = 2;
+  TEST_ASSERT(LIKELY(two) == 1 && UNLIKELY(two) == 1, "LIKELY/UNLIKELY of nonzero is 1");
+  TEST_ASSERT(LIKELY(two - 2) == 0 && UNLIKELY(two - 2) == 0, "LIKELY/UNLIKELY of zero is 0");
+  TEST_ASSERT(
+      _Generic(LIKELY(two), int: 1, default: 0) && _Generic(UNLIKELY(two), int: 1, default: 0),
+      "LIKELY/UNLIKELY yield an int");
 }
 
 int test_host_types_main(void) {

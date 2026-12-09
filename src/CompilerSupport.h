@@ -9,6 +9,8 @@
 /// and format string checking. The macros gracefully degrade to no-ops
 /// on compilers that don't support these features. It also provides
 /// COUNT_OF(), which needs no compiler support.
+///
+/// There is no macro for non-returning functions: use the C11 keyword _Noreturn.
 
 // Branch prediction hints
 
@@ -17,12 +19,12 @@
 ///
 /// Usage: if (LIKELY(ptr != NULL)) { ... }
 ///
-/// \param expr The boolean expression expected to be true
-/// \return The value of expr
+/// \param expr The scalar expression expected to be nonzero
+/// \return 1 if expr is nonzero, otherwise 0 (an int)
 #if defined(__GNUC__) || defined(__clang__)
-#define LIKELY(expr) __builtin_expect(!!(expr), 1)
+#define LIKELY(expr) ((int)__builtin_expect(!!(expr), 1))
 #else
-#define LIKELY(expr) (expr)
+#define LIKELY(expr) (!!(expr))
 #endif
 
 /// Provides a hint to the compiler that the expression is likely to be false.
@@ -30,12 +32,12 @@
 ///
 /// Usage: if (UNLIKELY(error != 0)) { ... }
 ///
-/// \param expr The boolean expression expected to be false
-/// \return The value of expr
+/// \param expr The scalar expression expected to be zero
+/// \return 1 if expr is nonzero, otherwise 0 (an int)
 #if defined(__GNUC__) || defined(__clang__)
-#define UNLIKELY(expr) __builtin_expect(!!(expr), 0)
+#define UNLIKELY(expr) ((int)__builtin_expect(!!(expr), 0))
 #else
-#define UNLIKELY(expr) (expr)
+#define UNLIKELY(expr) (!!(expr))
 #endif
 
 // Function inlining control
@@ -86,18 +88,6 @@
 #endif
 
 // Additional useful attributes
-
-/// Marks a function as not returning (e.g., exit, abort).
-/// Helps the compiler optimize code paths and eliminate dead code warnings.
-///
-/// Usage: COMPILER_NORETURN void fatalError(const char *msg);
-#if defined(__GNUC__) || defined(__clang__)
-#define COMPILER_NORETURN __attribute__((noreturn))
-#elif defined(_MSC_VER)
-#define COMPILER_NORETURN __declspec(noreturn)
-#else
-#define COMPILER_NORETURN
-#endif
 
 /// Marks a function as pure: it has no side effects, and its result depends only on its
 /// arguments and on memory it reads (through pointer arguments or globals).

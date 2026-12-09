@@ -72,6 +72,9 @@ typedef struct ParseNode ParseNode;
 
 ### Numeric Types
 - Use snake_case for numeric typedefs
+- The inline helpers that operate on the `host*_t` types in `HostTypes.h` (`hostmax_add`,
+  `hostmax_from_int`, `host8_from_max`, ...) are an exception to the camelCase rule: they are
+  named `<type>_<operation>` after the snake_case type they belong to
 - Examples: `number_t`, `size_t`, `offset_t`
 
 ### Function Prefixes
