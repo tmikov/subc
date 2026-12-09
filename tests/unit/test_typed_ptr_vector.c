@@ -1,28 +1,41 @@
+/// \file test_typed_ptr_vector.c
+/// Tests for TypedPtrVector.
+
 #include "TypedPtrVector.h"
+
 #include "test_common.h"
+#include "xmalloc.h"
 
 #include <stdlib.h>
 #include <string.h>
 
-// Test structure
+/// Element type of the test vectors.
 typedef struct TestNode {
+  /// A value to check.
   int value;
+  /// A name to check.
   const char *name;
 } TestNode;
 
-// Declare typed vector for TestNode pointers
 DECLARE_TYPED_PTR_VECTOR(TestNode, TestNodeVector)
 
-// Helper function to create test nodes
+// A vector of pointers to const objects must compile: the wrappers cast away the const to store
+// the pointers as void *, and add it back on access.
+DECLARE_TYPED_PTR_VECTOR(const TestNode, ConstTestNodeVector)
+
+/// Allocate a test node, which the caller must free.
+/// \param value the node's value
+/// \param name the node's name
+/// \return the new node
 static TestNode *createTestNode(int value, const char *name) {
-  TestNode *node = malloc(sizeof(TestNode));
+  TestNode *node = xmalloc(sizeof(TestNode));
   node->value = value;
   node->name = name;
   return node;
 }
 
-// Test basic typed operations
-static void test_typed_operations(void) {
+/// Test basic typed operations.
+static void testTypedOperations(void) {
   TestNodeVector vector;
   TestNodeVector_init(&vector);
 
@@ -55,8 +68,8 @@ static void test_typed_operations(void) {
   TestNodeVector_done(&vector);
 }
 
-// Test front/back operations
-static void test_front_back_operations(void) {
+/// Test front/back operations.
+static void testFrontBackOperations(void) {
   TestNodeVector vector;
   TestNodeVector_init(&vector);
 
@@ -82,8 +95,8 @@ static void test_front_back_operations(void) {
   TestNodeVector_done(&vector);
 }
 
-// Test pop and erase operations
-static void test_pop_erase_operations(void) {
+/// Test pop and erase operations.
+static void testPopEraseOperations(void) {
   TestNodeVector vector;
   TestNodeVector_init(&vector);
 
@@ -119,8 +132,8 @@ static void test_pop_erase_operations(void) {
   TestNodeVector_done(&vector);
 }
 
-// Test insert and resize operations
-static void test_insert_resize_operations(void) {
+/// Test insert and resize operations.
+static void testInsertResizeOperations(void) {
   TestNodeVector vector;
   TestNodeVector_init(&vector);
 
@@ -164,9 +177,9 @@ static void test_insert_resize_operations(void) {
   TestNodeVector_done(&vector);
 }
 
-// Test the remaining wrappers: initCapacity, reserve, shrinkToFit, clear, eraseRange, moveInit
-// and move.
-static void test_remaining_operations(void) {
+/// Test the remaining wrappers: initCapacity, reserve, shrinkToFit, clear, eraseRange, moveInit
+/// and move.
+static void testRemainingOperations(void) {
   TestNode nodes[4] = {{0, "a"}, {1, "b"}, {2, "c"}, {3, "d"}};
 
   TestNodeVector vector;
@@ -183,8 +196,11 @@ static void test_remaining_operations(void) {
   TEST_ASSERT_INT_EQ(TestNodeVector_size(&vector), 2, "Two elements should remain");
   TEST_ASSERT_PTR_EQ(TestNodeVector_back(&vector), &nodes[3], "Back should be node 3");
   TEST_ASSERT(!TestNodeVector_eraseRange(&vector, 1, 3), "Range beyond size should fail");
-  TEST_ASSERT(TestNodeVector_erase(&vector, 0, NULL), "Erase without value_out should succeed");
+  TEST_ASSERT(TestNodeVector_erase(&vector, 0, NULL), "Erase without valueOut should succeed");
   TEST_ASSERT(!TestNodeVector_erase(&vector, 1, NULL), "Erase at invalid index should fail");
+  TestNode *out = &nodes[0];
+  TEST_ASSERT(!TestNodeVector_erase(&vector, 1, &out), "Erase at invalid index should fail");
+  TEST_ASSERT_PTR_EQ(out, &nodes[0], "A failed erase should leave valueOut unchanged");
 
   TestNodeVector other;
   TestNodeVector_moveInit(&other, &vector);
@@ -208,12 +224,100 @@ static void test_remaining_operations(void) {
   TestNodeVector_done(&vector);
 }
 
+/// Test NULL elements: popping a stored NULL removes it but returns NULL, like an empty vector.
+static void testNullElements(void) {
+  TestNode node = {1, "one"};
+  TestNodeVector vector;
+  TestNodeVector_init(&vector);
+  TestNodeVector_pushBack(&vector, &node);
+  TestNodeVector_pushBack(&vector, NULL);
+
+  TEST_ASSERT(TestNodeVector_back(&vector) == NULL, "Back should be the stored NULL");
+  TEST_ASSERT(TestNodeVector_popBack(&vector) == NULL, "Popping a stored NULL returns NULL");
+  TEST_ASSERT_INT_EQ(TestNodeVector_size(&vector), 1, "The NULL element should be removed");
+  TEST_ASSERT_PTR_EQ(TestNodeVector_popBack(&vector), &node, "Pop should return the node");
+  TEST_ASSERT(TestNodeVector_popBack(&vector) == NULL, "Popping an empty vector returns NULL");
+
+  TestNodeVector_done(&vector);
+}
+
+/// Test a vector of pointers to const objects through every wrapper.
+static void testConstElements(void) {
+  static const TestNode nodes[3] = {{1, "one"}, {2, "two"}, {3, "three"}};
+  ConstTestNodeVector vector;
+  ConstTestNodeVector_initCapacity(&vector, 0);
+  ConstTestNodeVector_reserve(&vector, 4);
+  ConstTestNodeVector_pushBack(&vector, &nodes[2]);
+  ConstTestNodeVector_insert(&vector, 0, &nodes[0]);
+  ConstTestNodeVector_resize(&vector, 3, &nodes[1]);
+  ConstTestNodeVector_set(&vector, 1, &nodes[1]);
+  ConstTestNodeVector_shrinkToFit(&vector);
+
+  // [2] -> [0, 2] -> [0, 2, 1] -> [0, 1, 1]
+  const TestNode *expected[3] = {&nodes[0], &nodes[1], &nodes[1]};
+  TEST_ASSERT_INT_EQ(ConstTestNodeVector_size(&vector), 3, "Size should be 3");
+  for (size_t i = 0; i < 3; ++i)
+    TEST_ASSERT_PTR_EQ(ConstTestNodeVector_at(&vector, i), expected[i], "Element should match");
+  TEST_ASSERT_PTR_EQ(ConstTestNodeVector_back(&vector), &nodes[1], "Back should be node 1");
+
+  const TestNode *erased = NULL;
+  TEST_ASSERT(ConstTestNodeVector_erase(&vector, 0, &erased), "Erase should succeed");
+  TEST_ASSERT_PTR_EQ(erased, &nodes[0], "Erased element should be node 0");
+  TEST_ASSERT_INT_EQ(ConstTestNodeVector_front(&vector)->value, 2, "Front should be node 1");
+
+  ConstTestNodeVector other;
+  ConstTestNodeVector_moveInit(&other, &vector);
+  TEST_ASSERT_INT_EQ(ConstTestNodeVector_size(&other), 2, "moveInit should take the elements");
+  ConstTestNodeVector_done(&vector);
+  ConstTestNodeVector_init(&vector);
+  ConstTestNodeVector_pushBack(&vector, &nodes[2]);
+  ConstTestNodeVector_move(&other, &vector);
+  TEST_ASSERT_PTR_EQ(ConstTestNodeVector_popBack(&other), &nodes[2], "Pop should return node 2");
+
+  ConstTestNodeVector_pushBack(&other, &nodes[0]);
+  ConstTestNodeVector_pushBack(&other, &nodes[1]);
+  TEST_ASSERT(ConstTestNodeVector_eraseRange(&other, 0, 1), "Erase range should succeed");
+  TEST_ASSERT_PTR_EQ(ConstTestNodeVector_at(&other, 0), &nodes[1], "Node 1 should remain");
+  ConstTestNodeVector_clear(&other);
+  TEST_ASSERT_INT_EQ(ConstTestNodeVector_size(&other), 0, "clear should empty the vector");
+
+  ConstTestNodeVector_done(&other);
+  ConstTestNodeVector_done(&vector);
+}
+
+/// Test that the accessors that read the vector directly assert that it is not NULL.
+static void testNullVectorAsserts(void) {
+#ifndef NDEBUG
+  TEST_ASSERT_ABORTS(
+      {
+        TestNodeVector *volatile vector = NULL;
+        TestNodeVector_size(vector);
+      },
+      "size(NULL) should assert");
+  TEST_ASSERT_ABORTS(
+      {
+        TestNodeVector *volatile vector = NULL;
+        TestNodeVector_back(vector);
+      },
+      "back(NULL) should assert");
+  TEST_ASSERT_ABORTS(
+      {
+        TestNodeVector *volatile vector = NULL;
+        TestNodeVector_at(vector, 0);
+      },
+      "at(NULL) should assert");
+#endif
+}
+
 int test_typed_ptr_vector_main(void) {
-  test_typed_operations();
-  test_front_back_operations();
-  test_pop_erase_operations();
-  test_insert_resize_operations();
-  test_remaining_operations();
+  testTypedOperations();
+  testFrontBackOperations();
+  testPopEraseOperations();
+  testInsertResizeOperations();
+  testRemainingOperations();
+  testNullElements();
+  testConstElements();
+  testNullVectorAsserts();
 
   TEST_PASS();
   return 0;
