@@ -306,10 +306,24 @@ static void test_whitespace(void) {
   Fixture_done(&f);
 }
 
-/// Unterminated block comments.
+/// Unterminated block comments are reported, with a note at the start of the comment, and the
+/// white space token has the error flag.
 static void test_unterminated_comment(void) {
-  checkLexErrors("a /* x\ny", "IDENT(a) _", 1);
-  checkLexErrors("/*", "_", 1);
+  checkLexErrors("a /* x\ny", "IDENT(a) _E", 1);
+  checkLexErrors("/*", "_E", 1);
+
+  LexFixture f;
+  Fixture_init(&f, "a\n  /* x\ny");
+  PPLex_skipPastEOL(&f.lex);
+  PPLex_next(&f.lex);
+  TEST_ASSERT(f.lex.tok.flags & TOKEN_FLAG_ERROR, "the comment has the error flag");
+  TEST_ASSERT(TestSourceMgr_hasErrorAt(&f.tsm, 3, 2, "unterminated comment"), "the error");
+  const CapturedDiagnostic *note = TestSourceMgr_getDiagnostic(&f.tsm, 1);
+  TEST_ASSERT(
+      note != NULL && note->kind == DIAG_KIND_NOTE && note->line == 2 && note->column == 3 &&
+          strcmp(note->message, "start of comment") == 0,
+      "a note at the start of the comment");
+  Fixture_done(&f);
 }
 
 /// NUL characters in the buffer are white space, also in comments.
@@ -444,6 +458,22 @@ static void test_include_name(void) {
   TEST_ASSERT(f.lex.tok.kind == TOK_EOF, "EOF expected");
   TEST_ASSERT(TestSourceMgr_hasExactlyNErrors(&f.tsm, 3), "three errors expected");
   Fixture_done(&f);
+
+  // An empty header name is reported; the token covers the delimiters.
+  Fixture_init(&f, "<> \"\"x");
+  TEST_ASSERT(!PPLex_scanIncludeName(&f.lex), "<> is empty");
+  TEST_ASSERT(f.lex.tok.kind == TOK_HEADER_NAME, "HEADER_NAME expected");
+  TEST_ASSERT(f.lex.tok.flags & TOKEN_FLAG_ERROR, "error flag expected");
+  TEST_ASSERT(SMRange_size(f.lex.tok.range) == 2, "the range includes the delimiters");
+  TEST_ASSERT(TestSourceMgr_hasErrorAt(&f.tsm, 1, 1, "empty file name"), "<> error");
+  PPLex_next(&f.lex);
+  TEST_ASSERT(!PPLex_scanIncludeName(&f.lex), "\"\" is empty");
+  TEST_ASSERT(f.lex.tok.kind == TOK_Q_HEADER_NAME, "Q_HEADER_NAME expected");
+  TEST_ASSERT(f.lex.tok.flags & TOKEN_FLAG_ERROR, "error flag expected");
+  TEST_ASSERT(TestSourceMgr_hasErrorAt(&f.tsm, 1, 4, "empty file name"), "\"\" error");
+  expectToken(&f, TOK_IDENT, "x", 1, 6);
+  TEST_ASSERT(TestSourceMgr_hasExactlyNErrors(&f.tsm, 2), "two errors expected");
+  Fixture_done(&f);
 }
 
 /// Restarting, accessors and the lifecycle.
@@ -463,6 +493,25 @@ static void test_lifecycle(void) {
   Fixture_done(&f);
   // A second done is harmless.
   PPLex_done(&f.lex);
+
+#ifndef NDEBUG
+  // A buffer that was not added to the SourceMgr is rejected: the continuation buffers made from
+  // it would outlive it there.
+  Fixture_init(&f, "a");
+  PPLex_stopBuffer(&f.lex);
+  const char *text = "a\\\nb\n";
+  BufferZ bz;
+  BufferZ_init(&bz, text, text + strlen(text), NULL, NULL);
+  SourceBuffer sb;
+  SourceBuffer_init(&sb, &bz, NULL, NULL);
+  TEST_ASSERT_ABORTS_WITH(
+      PPLex_startBuffer(&f.lex, &sb),
+      "sb must have been added to the SourceMgr",
+      "a buffer not in the SourceMgr should be rejected");
+  SourceBuffer_done(&sb);
+  PPLex_startBuffer(&f.lex, f.sb);
+  Fixture_done(&f);
+#endif
 }
 
 int test_pplex_main(void) {

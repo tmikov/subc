@@ -18,7 +18,9 @@
 /// buffer) is deleted, splicing physical lines. The lexer copies each group of spliced physical
 /// lines into a new SourceBuffer (a "continuation buffer", ending with a new-line, registered
 /// with the SourceMgr and based at the first of the lines, see SourceBuffer_setBaseLocation())
-/// and lexes that instead, so token ranges are contiguous and diagnostics show the joined line.
+/// and lexes that instead, so token ranges are contiguous. The continuation buffer records where
+/// each physical line starts in it, so a diagnostic shows the part of the joined text that came
+/// from the physical line of its location, with that line's number, and the column in that part.
 /// Splices are found everywhere, including inside block comments.
 ///
 /// Phase 3: each run of white space and comments becomes one TOK_WHITESPACE token; a block
@@ -32,7 +34,6 @@
 #include "BumpAlloc.h"
 #include "SourceMgr.h"
 #include "StringTable.h"
-#include "VarSizeVector.h"
 
 #include <assert.h>
 #include <stdbool.h>
@@ -40,7 +41,6 @@
 /// Token kinds recognized by the preprocessor lexer.
 typedef enum TokenKind {
 #define DEF_TOKEN(name) TOK_##name,
-#define DEF_ALIAS(alias, existing) TOK_##alias = TOK_##existing,
 #include "TokenKinds.def"
 
   /// Number of token kinds (not a token kind).
@@ -129,8 +129,10 @@ struct PPLex {
   /// String table for identifiers.
   StringTable *identTable_;
 
-  /// vector<PPLexBuffer>: the saved source buffer while a continuation buffer is lexed.
-  VarSizeVector bufferStack_;
+  /// The position in the source buffer after the group of spliced lines, saved while their
+  /// continuation buffer is lexed (only valid while \c buf_ is a PPLEX_CONCAT_BUFFER).
+  /// Continuation buffers are not nested.
+  PPLexBuffer savedSource_;
 
   /// The token that was just lexed. Read-only for users.
   Token tok;
@@ -144,8 +146,9 @@ typedef struct PPLex PPLex;
 /// it can lex.
 ///
 /// \param plex The lexer to initialize (must not be NULL).
-/// \param alloc Allocator for the text of continuation buffers (must not be NULL, must outlive
-///   the tokens).
+/// \param alloc Allocator for the text of continuation buffers (must not be NULL). The SourceMgr
+///   keeps these buffers, so \p alloc must outlive the tokens and every use of their locations,
+///   such as a diagnostic reported at one.
 /// \param sm Source manager for diagnostics; continuation buffers are added to it (must not be
 ///   NULL).
 /// \param identTable String table for identifiers (must not be NULL).
@@ -166,8 +169,9 @@ static inline SourceMgr *PPLex_getSourceMgr(const PPLex *plex) {
 /// Start lexing a buffer from its beginning. No other buffer may be active.
 ///
 /// \param plex The lexer (must not be NULL).
-/// \param sb The buffer to lex (must not be NULL). It must stay valid until
-///   PPLex_stopBuffer().
+/// \param sb The buffer to lex (must not be NULL). It must have been added to the lexer's
+///   SourceMgr (asserted), which owns it: the continuation buffers made from it are added to the
+///   SourceMgr too and refer to it as their base, so it must live as long as they do.
 void PPLex_startBuffer(PPLex *plex, SourceBuffer *sb);
 
 /// Stop lexing the buffer started with PPLex_startBuffer(). Another buffer can be started
@@ -203,12 +207,13 @@ void PPLex_next(PPLex *plex);
 /// \param plex The lexer (must not be NULL, with an active buffer).
 void PPLex_skipPastEOL(PPLex *plex);
 
-/// Lex a header name (C11 6.4.7) after `#include`. It must be called when the next character
-/// is the opening '<' or '"', i.e. after the caller has lexed the `include` identifier and any
-/// white space after it. On success plex->tok is TOK_HEADER_NAME for <...> or TOK_Q_HEADER_NAME
-/// for "...", and its range includes the delimiters. On error (no opening delimiter, or no
-/// closing one on the line) an error is reported, the token has TOKEN_FLAG_ERROR, and lexing
-/// continues at the character where the error was found.
+/// Lex a header name (C11 6.4.7) after `#include`: call it after lexing the `include` identifier
+/// and any white space after it. On success plex->tok is TOK_HEADER_NAME for <...> or
+/// TOK_Q_HEADER_NAME for "...", and its range includes the delimiters. On error an error is
+/// reported and the token has TOKEN_FLAG_ERROR: if the next character is not '<' or '"', or there
+/// is no closing delimiter on the line, the token ends at the character where the error was
+/// found and lexing continues there; if the header name is empty (<> or ""), which C11 does not
+/// allow, the token covers the delimiters and lexing continues after them.
 ///
 /// \param plex The lexer (must not be NULL, with an active buffer).
 /// \return true if a valid header name was found, false on error.

@@ -88,8 +88,9 @@ typedef struct PP PP;
 /// PP_next() can be called.
 ///
 /// \param pp The preprocessor to initialize (must not be NULL).
-/// \param alloc Allocator for continuation and scratch buffers (must not be NULL, must outlive
-///   the tokens).
+/// \param alloc Allocator for continuation and scratch buffers (must not be NULL). The SourceMgr
+///   keeps these buffers, so \p alloc must outlive the tokens and every use of their locations,
+///   such as a diagnostic reported at one.
 /// \param sm Source manager for diagnostics; continuation and scratch buffers are added to it
 ///   (must not be NULL).
 /// \param identTable String table for identifiers (must not be NULL).
@@ -113,7 +114,8 @@ static inline SourceMgr *PP_getSourceMgr(const PP *pp) {
 /// defined by earlier buffers stay defined.
 ///
 /// \param pp The preprocessor (must not be NULL).
-/// \param sb The buffer (must not be NULL). It must stay valid until PP_stop().
+/// \param sb The buffer (must not be NULL). It must have been added to the preprocessor's
+///   SourceMgr, which owns it (see PPLex_startBuffer()).
 void PP_start(PP *pp, SourceBuffer *sb);
 
 /// Stop preprocessing the buffer started with PP_start(), discarding any macro expansion in

@@ -84,8 +84,8 @@ static inline bool isSpliced(StringRef line) {
 
 /// If the line starting at the current position of the current (source) buffer is spliced with
 /// the following lines, copy the group of spliced lines without the backslash-new-line pairs
-/// into a new continuation buffer, advance the source buffer past the group, save it on the
-/// buffer stack and continue lexing in the continuation buffer.
+/// into a new continuation buffer, advance the source buffer past the group, save it in
+/// savedSource_ and continue lexing in the continuation buffer.
 ///
 /// \param plex The lexer, positioned at the start of a line of a source buffer.
 static void concatNewLines(PPLex *plex) {
@@ -162,7 +162,7 @@ static void concatNewLines(PPLex *plex) {
   SourceBuffer_setBaseLocation(newSB, plex->buf_.sb, baseLocation);
   SourceMgr_addBuffer(plex->sm_, newSB);
 
-  *(PPLexBuffer *)VarSizeVector_pushBack(&plex->bufferStack_) = plex->buf_;
+  plex->savedSource_ = plex->buf_;
   PPLexBuffer_init(&plex->buf_, PPLEX_CONCAT_BUFFER, newSB);
 }
 
@@ -176,18 +176,16 @@ void PPLex_init(PPLex *plex, BumpAlloc *alloc, SourceMgr *sm, StringTable *ident
   plex->sm_ = sm;
   plex->identTable_ = identTable;
 
-  VarSizeVector_init(&plex->bufferStack_, sizeof(PPLexBuffer));
-
   memset(&plex->tok, 0, sizeof(plex->tok));
   plex->tok.kind = TOK_INVALID;
 
   memset(&plex->buf_, 0, sizeof(plex->buf_));
+  memset(&plex->savedSource_, 0, sizeof(plex->savedSource_));
 }
 
 void PPLex_done(PPLex *plex) {
   assert(plex != NULL && "plex cannot be NULL");
 
-  VarSizeVector_done(&plex->bufferStack_);
   memset(plex, 0, sizeof(PPLex));
 }
 
@@ -195,6 +193,12 @@ void PPLex_startBuffer(PPLex *plex, SourceBuffer *sb) {
   assert(plex != NULL && "plex cannot be NULL");
   assert(sb != NULL && "sb cannot be NULL");
   assert(plex->buf_.sb == NULL && "PPLex already started");
+#ifndef NDEBUG
+  BufferID id = SourceMgr_findBufferContainingLoc(plex->sm_, BufferZ_getStart(&sb->buffer));
+  assert(
+      id != INVALID_BUFFER_ID && SourceMgr_getBuffer(plex->sm_, id) == sb &&
+      "sb must have been added to the SourceMgr");
+#endif
 
   PPLexBuffer_init(&plex->buf_, PPLEX_SOURCE_BUFFER, sb);
   concatNewLines(plex);
@@ -203,7 +207,7 @@ void PPLex_startBuffer(PPLex *plex, SourceBuffer *sb) {
 void PPLex_stopBuffer(PPLex *plex) {
   assert(plex != NULL && "plex cannot be NULL");
   assert(plex->buf_.sb != NULL && "PPLex not started");
-  VarSizeVector_clear(&plex->bufferStack_);
+  memset(&plex->savedSource_, 0, sizeof(plex->savedSource_));
 
   memset(&plex->tok, 0, sizeof(plex->tok));
   plex->tok.kind = TOK_INVALID;
@@ -220,7 +224,7 @@ static void endLine(PPLex *plex) {
   if (plex->buf_.kind == PPLEX_CONCAT_BUFFER) {
     // A continuation buffer holds a single line.
     assert(isAtEOF(plex, plex->buf_.curChar) && "a continuation buffer has one line");
-    plex->buf_ = *(PPLexBuffer *)VarSizeVector_popBack(&plex->bufferStack_);
+    plex->buf_ = plex->savedSource_;
   }
   assert(plex->buf_.kind == PPLEX_SOURCE_BUFFER && "continuation buffers are not nested");
 
@@ -241,7 +245,7 @@ void PPLex_appendLogicalLineMapping(PPLex *plex, size_t logicalLine, UniqString 
   SMLoc loc = buf->curChar;
   if (buf->kind == PPLEX_CONCAT_BUFFER) {
     loc = SourceBuffer_getBaseLocation(buf->sb);
-    buf = VarSizeVector_back(&plex->bufferStack_);
+    buf = &plex->savedSource_;
     assert(buf->kind == PPLEX_SOURCE_BUFFER && "continuation buffers are not nested");
   }
 
@@ -283,6 +287,7 @@ static const char *skipBlockComment(PPLex *plex, const char *cur, const char **r
       };
       DiagnosticInfo_addSecondaryLoc(&info, commentStart, "start of comment");
       SourceMgr_reportDiagnostic(plex->sm_, &info);
+      plex->tok.flags |= TOKEN_FLAG_ERROR;
       return cur;
     } else {
       ++cur;
@@ -780,5 +785,11 @@ bool PPLex_scanIncludeName(PPLex *plex) {
   }
 
   finishToken(plex, plex->tok.kind, start, cur + 1);
+  // The character sequence of a header name is not empty (C11 6.4.7p1).
+  if (cur == start + 1) {
+    plex->tok.flags |= TOKEN_FLAG_ERROR;
+    SourceMgr_reportErrorWithRange(plex->sm_, plex->tok.range, "empty file name in #include");
+    return false;
+  }
   return true;
 }

@@ -1,9 +1,6 @@
 #ifndef DEF_TOKEN
 #define DEF_TOKEN(name)
 #endif
-#ifndef DEF_ALIAS
-#define DEF_ALIAS(alias, existing)
-#endif
 
 // Pre-processor only tokens.
 
@@ -24,7 +21,6 @@ DEF_TOKEN(PP_PLACEMARKER)
 DEF_TOKEN(WHITESPACE)
 /// A new-line.
 DEF_TOKEN(EOL)
-DEF_ALIAS(LAST_PP, EOL)
 // Pre-processor only tokens end.
 
 /// End of the buffer.
@@ -43,7 +39,6 @@ DEF_TOKEN(OTHER)
 
 // Punctuators.
 DEF_TOKEN(POUND)
-DEF_ALIAS(FIRST_PUNCT, POUND)
 DEF_TOKEN(DIV)
 DEF_TOKEN(DOT)
 DEF_TOKEN(DOTDOTDOT)
@@ -93,4 +88,3 @@ DEF_TOKEN(COMMA)
 DEF_TOKEN(POUNDPOUND)
 
 #undef DEF_TOKEN
-#undef DEF_ALIAS
