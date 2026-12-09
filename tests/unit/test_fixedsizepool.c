@@ -30,9 +30,15 @@ static void testBasicAllocation() {
   TEST_ASSERT(elem2 != elem3, "Elements should be different");
   TEST_ASSERT(elem1 != elem3, "Elements should be different");
 
-  // Elements should be properly spaced
-  size_t spacing = (char *)elem2 - (char *)elem1;
-  TEST_ASSERT(spacing >= 8, "Elements should be at least 8 bytes apart");
+  // Elements of a chunk are consecutive, each the adjusted element size apart.
+  TEST_ASSERT(pool.elementSize_ >= 8, "The element size should not shrink");
+  TEST_ASSERT(
+      pool.elementSize_ % _Alignof(max_align_t) == 0,
+      "The element size should be a multiple of the alignment");
+  TEST_ASSERT(
+      (char *)elem2 - (char *)elem1 == (ptrdiff_t)pool.elementSize_ &&
+          (char *)elem3 - (char *)elem2 == (ptrdiff_t)pool.elementSize_,
+      "Elements should be one element size apart");
 
   FixedSizePool_done(&pool);
 }
@@ -83,30 +89,45 @@ static void testFreeList() {
   FixedSizePool_done(&pool);
 }
 
-/// Test chunk allocation when current chunk is full.
+/// Test that a new chunk is allocated exactly when the current one is full and the free list is
+/// empty, and that elements of the old chunk keep their contents.
 static void testChunkOverflow() {
   FixedSizePool pool;
   FixedSizePool_init(&pool, 8, 3); // Small chunks of 3 elements
 
-  // Allocate elements to fill first chunk
-  void *chunk1_elem1 = FixedSizePool_alloc(&pool);
-  void *chunk1_elem2 = FixedSizePool_alloc(&pool);
-  void *chunk1_elem3 = FixedSizePool_alloc(&pool);
+  // Fill the first chunk: all three elements come from the chunk the first allocation added.
+  long *elems[4];
+  FixedSizePoolChunk *firstChunk = NULL;
+  for (int i = 0; i < 3; ++i) {
+    elems[i] = FixedSizePool_alloc(&pool);
+    *elems[i] = 100 + i;
+    if (i == 0) {
+      firstChunk = pool.lastChunk_;
+      TEST_ASSERT(firstChunk != NULL, "The first allocation should allocate a chunk");
+    }
+    TEST_ASSERT(pool.lastChunk_ == firstChunk, "A chunk with room should not get a successor");
+    TEST_ASSERT(pool.lastChunkUsed_ == (size_t)i + 1, "Each allocation should use the next element");
+  }
+  TEST_ASSERT(
+      elems[0] != elems[1] && elems[1] != elems[2] && elems[0] != elems[2],
+      "Elements should be distinct");
 
-  // Use the elements to avoid warnings
-  (void)chunk1_elem1;
-  (void)chunk1_elem2;
+  // The chunk is full, but a freed element is reused instead of allocating a new chunk.
+  FixedSizePool_free(&pool, elems[1]);
+  TEST_ASSERT(FixedSizePool_alloc(&pool) == elems[1], "A freed element should be reused");
+  TEST_ASSERT(pool.lastChunk_ == firstChunk, "Reusing a freed element should not add a chunk");
+  TEST_ASSERT(pool.lastChunkUsed_ == 3, "Reusing a freed element should not use a new element");
+  *elems[1] = 101;
 
-  // Next allocation should trigger new chunk
-  void *chunk2_elem1 = FixedSizePool_alloc(&pool);
-
-  TEST_ASSERT(chunk2_elem1 != NULL, "Allocation from new chunk should succeed");
-
-  // The new element should not be adjacent to the last element of first chunk
-  size_t gap = (char *)chunk2_elem1 > (char *)chunk1_elem3
-      ? (char *)chunk2_elem1 - (char *)chunk1_elem3
-      : (char *)chunk1_elem3 - (char *)chunk2_elem1;
-  TEST_ASSERT(gap > 8, "New chunk should not be immediately adjacent");
+  // The free list is empty now, so the next allocation needs a new chunk.
+  elems[3] = FixedSizePool_alloc(&pool);
+  *elems[3] = 103;
+  TEST_ASSERT(pool.lastChunk_ != firstChunk, "Allocation from a full chunk should add a chunk");
+  TEST_ASSERT(pool.lastChunkUsed_ == 1, "The new chunk should have one element in use");
+  for (int i = 0; i < 3; ++i)
+    TEST_ASSERT(elems[3] != elems[i], "The new element should be distinct from the old ones");
+  for (int i = 0; i < 4; ++i)
+    TEST_ASSERT(*elems[i] == 100 + i, "Elements should keep their contents");
 
   FixedSizePool_done(&pool);
 }
@@ -221,12 +242,6 @@ static void testAlignment() {
     TEST_ASSERT(
         ((uintptr_t)elem2 % _Alignof(max_align_t)) == 0,
         "Element should be aligned to max_align_t");
-
-    // Also check that they're at least aligned to sizeof(void*)
-    TEST_ASSERT(
-        ((uintptr_t)elem1 % sizeof(void *)) == 0, "Element should be aligned to pointer size");
-    TEST_ASSERT(
-        ((uintptr_t)elem2 % sizeof(void *)) == 0, "Element should be aligned to pointer size");
 
     FixedSizePool_done(&pool);
   }

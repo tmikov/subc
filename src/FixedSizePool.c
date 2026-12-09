@@ -19,13 +19,24 @@ struct FixedSizePoolChunk {
 };
 
 /// Allocate a new chunk for the pool.
-static FixedSizePoolChunk *allocateChunk(size_t elementSize, size_t elementsPerChunk) {
+///
+/// \param prev the chunk to link the new one to, the pool's current lastChunk_ (may be NULL)
+/// \param elementSize the pool's adjusted element size in bytes
+/// \param elementsPerChunk number of elements the chunk holds
+/// \return the new chunk (never NULL), with its elements uninitialized
+static FixedSizePoolChunk *
+allocateChunk(FixedSizePoolChunk *prev, size_t elementSize, size_t elementsPerChunk) {
   FixedSizePoolChunk *chunk = xmalloc(sizeof(FixedSizePoolChunk) + elementSize * elementsPerChunk);
-  chunk->prev = NULL;
+  chunk->prev = prev;
   return chunk;
 }
 
 /// Get an element at the given index within a chunk.
+///
+/// \param chunk the chunk containing the element
+/// \param elementSize the pool's adjusted element size in bytes
+/// \param index index of the element, less than the pool's elementsPerChunk_
+/// \return pointer to the element
 static inline void *getChunkElement(FixedSizePoolChunk *chunk, size_t elementSize, size_t index) {
   return chunk->data + index * elementSize;
 }
@@ -89,9 +100,7 @@ void *FixedSizePool_alloc(FixedSizePool *pool) {
 
   // Current chunk is full or doesn't exist. Allocate a new one, add it to the chunk list and
   // make it current.
-  FixedSizePoolChunk *newChunk = allocateChunk(pool->elementSize_, pool->elementsPerChunk_);
-  newChunk->prev = pool->lastChunk_;
-  pool->lastChunk_ = newChunk;
+  pool->lastChunk_ = allocateChunk(pool->lastChunk_, pool->elementSize_, pool->elementsPerChunk_);
   pool->lastChunkUsed_ = 0;
 
   // Allocate from current chunk
