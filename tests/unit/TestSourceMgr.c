@@ -10,32 +10,55 @@
 #include <stdlib.h>
 #include <string.h>
 
-/// Diagnostic handler that appends a copy of each diagnostic to the TestSourceMgr's list.
+/// Append a copy of a diagnostic to the TestSourceMgr's list.
+///
+/// \param tsm The TestSourceMgr
+/// \param kind The diagnostic kind
+/// \param warningId The warning ID
+/// \param message The message (copied)
+/// \param loc The location (may be NULL)
+/// \param range The range, or {NULL, NULL}
+static void captureOne(
+    TestSourceMgr *tsm,
+    DiagnosticKind kind,
+    WarningID warningId,
+    const char *message,
+    SMLoc loc,
+    SMRange range) {
+  CapturedDiagnostic *diag = xmalloc(sizeof(CapturedDiagnostic));
+  diag->kind = kind;
+  diag->warningId = warningId;
+  diag->message = xstrdup(message);
+  diag->primaryLoc = loc;
+  diag->primaryRange = range;
+  diag->line = 0;
+  diag->column = 0;
+
+  SourceBufferLineInfo lineInfo;
+  if (SourceMgr_getLineInfo(&tsm->sm, loc, &lineInfo)) {
+    size_t offset = (size_t)(loc - lineInfo.lineContents.data);
+    if (offset > lineInfo.lineContents.length)
+      offset = lineInfo.lineContents.length;
+    diag->line = lineInfo.logicalLineNo;
+    diag->column = offset + 1;
+  }
+
+  CapturedDiagnosticVector_pushBack(&tsm->diagnostics, diag);
+}
+
+/// Diagnostic handler that appends a copy of each diagnostic to the TestSourceMgr's list,
+/// followed by each of its secondary locations as a note (as the default rendering shows them).
 ///
 /// \param info The diagnostic
 /// \param context The TestSourceMgr
 static void captureDiagnostic(const DiagnosticInfo *info, void *context) {
   TestSourceMgr *tsm = (TestSourceMgr *)context;
 
-  CapturedDiagnostic *diag = xmalloc(sizeof(CapturedDiagnostic));
-  diag->kind = info->kind;
-  diag->warningId = info->warningId;
-  diag->message = xstrdup(info->message);
-  diag->primaryLoc = info->primaryLoc;
-  diag->primaryRange = info->primaryRange;
-  diag->line = 0;
-  diag->column = 0;
-
-  SourceBufferLineInfo lineInfo;
-  if (SourceMgr_getLineInfo(&tsm->sm, info->primaryLoc, &lineInfo)) {
-    size_t offset = (size_t)(info->primaryLoc - lineInfo.lineContents.data);
-    if (offset > lineInfo.lineContents.length)
-      offset = lineInfo.lineContents.length;
-    diag->line = (unsigned int)lineInfo.logicalLineNo;
-    diag->column = (unsigned int)offset + 1;
+  captureOne(tsm, info->kind, info->warningId, info->message, info->primaryLoc, info->primaryRange);
+  for (unsigned int i = 0; i < info->secondaryCount; ++i) {
+    const SecondaryLoc *sec = &info->secondaryLocs[i];
+    captureOne(tsm, DIAG_KIND_NOTE, WARN_NONE, sec->message, sec->loc, (SMRange){NULL, NULL});
   }
-
-  CapturedDiagnosticVector_pushBack(&tsm->diagnostics, diag);
 }
 
 /// Free all captured diagnostics and empty the list.
@@ -64,8 +87,8 @@ static bool matches(
     const CapturedDiagnostic *diag,
     bool anyKind,
     DiagnosticKind kind,
-    unsigned int line,
-    unsigned int column,
+    size_t line,
+    size_t column,
     const char *substring) {
   if (!anyKind && diag->kind != kind && !(kind == DIAG_KIND_ERROR && diag->kind == DIAG_KIND_FATAL))
     return false;
@@ -83,8 +106,8 @@ static CapturedDiagnostic *findFirst(
     TestSourceMgr *tsm,
     bool anyKind,
     DiagnosticKind kind,
-    unsigned int line,
-    unsigned int column,
+    size_t line,
+    size_t column,
     const char *substring) {
   assert(tsm != NULL && "tsm cannot be NULL");
 
@@ -202,8 +225,8 @@ bool TestSourceMgr_hasDiagnosticContaining(TestSourceMgr *tsm, const char *subst
 
 bool TestSourceMgr_hasErrorAt(
     TestSourceMgr *tsm,
-    unsigned int line,
-    unsigned int column,
+    size_t line,
+    size_t column,
     const char *expectedMsg) {
   assert(line != 0 && column != 0 && "line and column are 1-based");
   return findFirst(tsm, false, DIAG_KIND_ERROR, line, column, expectedMsg) != NULL;
@@ -211,8 +234,8 @@ bool TestSourceMgr_hasErrorAt(
 
 bool TestSourceMgr_hasWarningAt(
     TestSourceMgr *tsm,
-    unsigned int line,
-    unsigned int column,
+    size_t line,
+    size_t column,
     const char *expectedMsg) {
   assert(line != 0 && column != 0 && "line and column are 1-based");
   return findFirst(tsm, false, DIAG_KIND_WARNING, line, column, expectedMsg) != NULL;
@@ -261,7 +284,8 @@ void TestSourceMgr_dumpDiagnostics(TestSourceMgr *tsm) {
       kindStr = "FATAL";
       break;
     }
-    fprintf(stderr, "[%zu] %s at %u:%u: %s\n", i, kindStr, diag->line, diag->column, diag->message);
+    fprintf(
+        stderr, "[%zu] %s at %zu:%zu: %s\n", i, kindStr, diag->line, diag->column, diag->message);
   }
   fprintf(stderr, "=================================\n");
 }

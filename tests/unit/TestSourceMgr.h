@@ -5,9 +5,11 @@
 /// A SourceMgr for unit tests of components that report diagnostics.
 ///
 /// TestSourceMgr wraps a SourceMgr whose diagnostic handler captures every diagnostic instead of
-/// printing it, and provides queries over the captured diagnostics. Everywhere in this API an
-/// "error" is a diagnostic of kind DIAG_KIND_ERROR or DIAG_KIND_FATAL (warnings promoted to
-/// errors arrive as errors). All counts and queries are over the captured diagnostics.
+/// printing it, and provides queries over the captured diagnostics. Like the default rendering,
+/// it captures each secondary location of a diagnostic as a DIAG_KIND_NOTE right after the
+/// diagnostic. Everywhere in this API an "error" is a diagnostic of kind DIAG_KIND_ERROR or
+/// DIAG_KIND_FATAL (warnings promoted to errors arrive as errors). All counts and queries are
+/// over the captured diagnostics, including those notes.
 
 #include "SourceMgr.h"
 #include "StringTable.h"
@@ -17,20 +19,20 @@
 typedef struct CapturedDiagnostic {
   /// The diagnostic kind (error, warning, note, fatal)
   DiagnosticKind kind;
-  /// Warning ID if this is a warning
+  /// Warning ID if this is a warning (WARN_NONE for a captured secondary location)
   WarningID warningId;
   /// The diagnostic message (owned by this struct)
   char *message;
   /// Primary source location
   SMLoc primaryLoc;
-  /// Primary range if specified
+  /// Primary range if specified ({NULL, NULL} for a captured secondary location)
   SMRange primaryRange;
   /// Logical line number (1-based) of the location, or 0 if it is not in a buffer
-  unsigned int line;
-  /// Column number (1-based) of the location, or 0 if it is not in a buffer. A location past
-  /// the end of its line is at the column just past the last character, as in the rendered
-  /// diagnostics.
-  unsigned int column;
+  size_t line;
+  /// Column number (1-based, in bytes) of the location, or 0 if it is not in a buffer. A
+  /// location past the end of its line is at the column just past the last character, as in the
+  /// rendered diagnostics.
+  size_t column;
 } CapturedDiagnostic;
 
 /// Vector of CapturedDiagnostic pointers.
@@ -60,7 +62,8 @@ typedef struct TestSourceMgr {
 /// \param tsm The TestSourceMgr to initialize (must not be NULL)
 void TestSourceMgr_init(TestSourceMgr *tsm);
 
-/// Free all buffers and captured diagnostics. Calling it again is harmless.
+/// Free all buffers and captured diagnostics, invalidating the pointers returned by the
+/// diagnostic access functions. Calling it again is harmless.
 ///
 /// \param tsm The TestSourceMgr to finalize (must not be NULL)
 void TestSourceMgr_done(TestSourceMgr *tsm);
@@ -131,8 +134,8 @@ bool TestSourceMgr_hasDiagnosticContaining(TestSourceMgr *tsm, const char *subst
 /// \return true if an error exists at the location with a matching message
 bool TestSourceMgr_hasErrorAt(
     TestSourceMgr *tsm,
-    unsigned int line,
-    unsigned int column,
+    size_t line,
+    size_t column,
     const char *expectedMsg);
 
 /// \param tsm The TestSourceMgr (must not be NULL)
@@ -142,29 +145,34 @@ bool TestSourceMgr_hasErrorAt(
 /// \return true if a warning exists at the location with a matching message
 bool TestSourceMgr_hasWarningAt(
     TestSourceMgr *tsm,
-    unsigned int line,
-    unsigned int column,
+    size_t line,
+    size_t column,
     const char *expectedMsg);
 
 // Diagnostic access
+//
+// The returned diagnostics are owned by the TestSourceMgr and must not be freed. They stay valid
+// when more diagnostics are reported, until TestSourceMgr_clearDiagnostics() or
+// TestSourceMgr_done().
 
 /// \param tsm The TestSourceMgr (must not be NULL)
 /// \param index The diagnostic index (0-based)
-/// \return the captured diagnostic at \p index, or NULL if \p index is out of bounds
+/// \return the captured diagnostic at \p index (borrowed), or NULL if \p index is out of bounds
 CapturedDiagnostic *TestSourceMgr_getDiagnostic(TestSourceMgr *tsm, unsigned int index);
 
 /// \param tsm The TestSourceMgr (must not be NULL)
-/// \return the first error, or NULL if there are none
+/// \return the first error (borrowed), or NULL if there are none
 CapturedDiagnostic *TestSourceMgr_getFirstError(TestSourceMgr *tsm);
 
 /// \param tsm The TestSourceMgr (must not be NULL)
-/// \return the first warning, or NULL if there are none
+/// \return the first warning (borrowed), or NULL if there are none
 CapturedDiagnostic *TestSourceMgr_getFirstWarning(TestSourceMgr *tsm);
 
 // Test management
 
-/// Discard all captured diagnostics, so that the queries start from zero. The SourceMgr's own
-/// counters (SourceMgr_getErrorCount() and friends) are not reset.
+/// Discard all captured diagnostics, so that the queries start from zero, invalidating the
+/// pointers returned by the diagnostic access functions. The SourceMgr's own counters
+/// (SourceMgr_getErrorCount() and friends) are not reset.
 ///
 /// \param tsm The TestSourceMgr (must not be NULL)
 void TestSourceMgr_clearDiagnostics(TestSourceMgr *tsm);
