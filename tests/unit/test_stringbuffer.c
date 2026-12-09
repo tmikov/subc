@@ -563,6 +563,66 @@ static void testPrintfFormatting(void) {
   StringBuffer_done(&sb);
 }
 
+/// Debug builds catch some misuse: uninitialized buffers, by-value copies of a short string,
+/// and %n changing the second formatting pass.
+static void testDebugChecks(void) {
+#ifndef NDEBUG
+  // Fields that look valid, so that only the initialization check can catch it.
+  char storage[8] = "x";
+  StringBuffer uninit;
+  memset(&uninit, 0, sizeof(uninit));
+  uninit.length = 1;
+  uninit.capacity = sizeof(storage) - 1;
+  uninit.data = storage;
+  const char *notInit = "StringBuffer is not initialized";
+  TEST_ASSERT_ABORTS_WITH(
+      (void)StringBuffer_charAt(&uninit, 0), notInit, "charAt on an uninitialized buffer");
+  TEST_ASSERT_ABORTS_WITH(
+      StringBuffer_setCharAt(&uninit, 0, 'x'), notInit, "setCharAt on uninitialized");
+  TEST_ASSERT_ABORTS_WITH(
+      StringBuffer_pushBack(&uninit, 'x'), notInit, "pushBack on uninitialized");
+
+  // Each copy is made and misused in the forked child only.
+  const char *moved = "StringBuffer was copied or moved by value";
+  StringBuffer a;
+  StringBuffer_initFromCString(&a, "hi");
+  TEST_ASSERT_ABORTS_WITH(
+      {
+        StringBuffer b = a;
+        StringBuffer_append(&b, "XY");
+      },
+      moved,
+      "append to a by-value copy");
+  TEST_ASSERT_ABORTS_WITH(
+      {
+        StringBuffer b = a;
+        StringBuffer_pushBack(&b, 'X');
+      },
+      moved,
+      "pushBack to a by-value copy");
+  TEST_ASSERT_ABORTS_WITH(
+      {
+        StringBuffer b = a;
+        StringBuffer_done(&b);
+      },
+      moved,
+      "done of a by-value copy");
+  StringBuffer_done(&a);
+
+  // %n writes into text, which the second formatting pass of a long result reads, so the second
+  // result has a different length.
+  TEST_ASSERT_ABORTS_WITH(
+      {
+        StringBuffer sb;
+        StringBuffer_init(&sb);
+        char text[3] = "a";
+        StringBuffer_sprintf(&sb, "%s%hhn%300s", text, (signed char *)&text[1], "");
+      },
+      "the second formatting pass",
+      "%n changing the second formatting pass");
+#endif
+}
+
 /// Main test runner
 int test_stringbuffer_main(void) {
   testStringBufferCreation();
@@ -582,6 +642,7 @@ int test_stringbuffer_main(void) {
   testSearchOperations();
   testEdgeCases();
   testPrintfFormatting();
+  testDebugChecks();
 
   printf("All StringBuffer tests passed!\n");
   return 0;

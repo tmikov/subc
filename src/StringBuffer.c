@@ -121,6 +121,7 @@ static bool overlapsStorage(const StringBuffer *sb, const char *src, size_t len)
 /// \param src Characters to insert (may contain null bytes)
 /// \param len Number of characters to insert
 static void insertChars(StringBuffer *sb, size_t index, const char *src, size_t len) {
+  assert(StringBuffer_isNotMoved(sb) && "StringBuffer was copied or moved by value");
   assert(index <= sb->length && "Index out of bounds");
   if (len == 0)
     return;
@@ -177,6 +178,7 @@ void StringBuffer_initWithCapacity(StringBuffer *sb, size_t initialCapacity) {
 void StringBuffer_done(StringBuffer *sb) {
   assert(sb != NULL && "StringBuffer cannot be NULL");
   assert(StringBuffer_isInitialized(sb));
+  assert(StringBuffer_isNotMoved(sb) && "StringBuffer was copied or moved by value");
 
   if (!isUsingSSO(sb))
     free(sb->data);
@@ -186,6 +188,7 @@ void StringBuffer_done(StringBuffer *sb) {
 char *StringBuffer_steal(StringBuffer *sb, size_t *length) {
   assert(sb != NULL && "StringBuffer cannot be NULL");
   assert(StringBuffer_isInitialized(sb));
+  assert(StringBuffer_isNotMoved(sb) && "StringBuffer was copied or moved by value");
 
   if (length)
     *length = sb->length;
@@ -306,6 +309,7 @@ void StringBuffer_reserve(StringBuffer *sb, size_t newCapacity) {
 void StringBuffer_shrinkToFit(StringBuffer *sb) {
   assert(sb != NULL && "StringBuffer cannot be NULL");
   assert(StringBuffer_isInitialized(sb));
+  assert(StringBuffer_isNotMoved(sb) && "StringBuffer was copied or moved by value");
 
   if (!isUsingSSO(sb) && sb->capacity != sb->length)
     setCapacity(sb, sb->length);
@@ -408,10 +412,22 @@ static char *formatText(
   if (*resultLength < stackSize)
     return stackBuffer;
 
+  // Format again into a big enough buffer. The result can differ only if the first pass had side
+  // effects (the unsupported %n conversion); only a difference in length is detected.
   char *heapBuffer = xmalloc(*resultLength + 1);
   va_copy(argsCopy, args);
-  vsnprintf(heapBuffer, *resultLength + 1, format, argsCopy);
+  int second = vsnprintf(heapBuffer, *resultLength + 1, format, argsCopy);
   va_end(argsCopy);
+  assert(
+      second == result &&
+      "the second formatting pass has a different length (%n is not supported)");
+  if (second < 0) {
+    free(heapBuffer);
+    return NULL;
+  }
+  // A longer second result was truncated to the buffer; a shorter one fills only part of it.
+  if ((size_t)second < *resultLength)
+    *resultLength = (size_t)second;
   return heapBuffer;
 }
 

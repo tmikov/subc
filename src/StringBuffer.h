@@ -18,6 +18,12 @@
 /// - Functions that add characters accept a source pointing into the buffer itself.
 /// - Any operation that grows or shrinks the storage invalidates pointers into data.
 /// - StringBuffer pointers must not be NULL and must be initialized (asserted).
+/// - A StringBuffer must not be copied or moved by value (assigned, returned, passed by value,
+///   or relocated with memcpy/realloc, including as a field of a containing struct or an
+///   element of a container that relocates its elements): while the contents fit in the
+///   built-in buffer, data points into the struct itself, so the copy would alias the
+///   original. Pass pointers instead, and use StringBuffer_steal() to transfer the contents.
+///   Debug builds catch some copies of a short string (asserted).
 /// - A length or capacity that leaves no room in size_t for the null terminator
 ///   aborts the program.
 
@@ -36,7 +42,8 @@
 
 /// StringBuffer structure with small string optimization.
 ///
-/// The fields may be read directly; modify them only through the functions below.
+/// The fields may be read directly; modify them only through the functions below. The struct
+/// must not be copied or moved by value (see the file comment).
 typedef struct StringBuffer {
 #ifndef NDEBUG
   /// STRINGBUFFER_INIT_TAG once initialized; used to catch use of uninitialized buffers.
@@ -72,6 +79,17 @@ void StringBuffer_init(StringBuffer *sb);
 /// \return true if \p sb was initialized by one of the init functions
 static inline bool StringBuffer_isInitialized(const StringBuffer *sb) {
   return sb->_initTag_ == STRINGBUFFER_INIT_TAG;
+}
+
+/// Used to check, in debug builds, that a StringBuffer has not been copied or moved by value
+/// while its contents are in the built-in buffer. The built-in buffer is in use exactly when
+/// the capacity is STRINGBUFFER_SSO_SIZE - 1, and then data must point to this struct's own
+/// ssoBuffer. (A copy of a heap-allocated StringBuffer is not detected.)
+///
+/// \param sb StringBuffer to check (must not be NULL)
+/// \return false if \p sb is a by-value copy of a StringBuffer using its built-in buffer
+static inline bool StringBuffer_isNotMoved(const StringBuffer *sb) {
+  return (sb->data == sb->ssoBuffer) == (sb->capacity == STRINGBUFFER_SSO_SIZE - 1);
 }
 #endif
 
@@ -138,6 +156,7 @@ char *StringBuffer_steal(StringBuffer *sb, size_t *length);
 /// \return Character at the specified index
 static inline char StringBuffer_charAt(const StringBuffer *sb, size_t index) {
   assert(sb != NULL && "StringBuffer cannot be NULL");
+  assert(StringBuffer_isInitialized(sb) && "StringBuffer is not initialized");
   assert(index < sb->length && "Index out of bounds");
   return sb->data[index];
 }
@@ -149,6 +168,8 @@ static inline char StringBuffer_charAt(const StringBuffer *sb, size_t index) {
 /// \param ch Character to set
 static inline void StringBuffer_setCharAt(StringBuffer *sb, size_t index, char ch) {
   assert(sb != NULL && "StringBuffer cannot be NULL");
+  assert(StringBuffer_isInitialized(sb) && "StringBuffer is not initialized");
+  assert(StringBuffer_isNotMoved(sb) && "StringBuffer was copied or moved by value");
   assert(index < sb->length && "Index out of bounds");
   sb->data[index] = ch;
 }
@@ -181,6 +202,8 @@ void StringBuffer_pushBackSlow(StringBuffer *sb, char ch);
 /// \param ch Character to append (may be '\0')
 static inline void StringBuffer_pushBack(StringBuffer *sb, char ch) {
   assert(sb != NULL && "StringBuffer cannot be NULL");
+  assert(StringBuffer_isInitialized(sb) && "StringBuffer is not initialized");
+  assert(StringBuffer_isNotMoved(sb) && "StringBuffer was copied or moved by value");
 
   if (sb->length < sb->capacity) {
     // Fast path - we have capacity
@@ -312,6 +335,10 @@ size_t StringBuffer_lastIndexOf(const StringBuffer *sb, char ch);
 /// The arguments may point into \p sb: they are formatted before the contents are
 /// replaced. On a formatting error (vsnprintf fails) the StringBuffer is left empty.
 ///
+/// The %n conversion is not supported: a long result is formatted twice, so %n would be
+/// evaluated twice and its side effects could change the second result. Debug builds assert
+/// that both passes produce the same length.
+///
 /// \param sb StringBuffer instance (must not be NULL)
 /// \param format Printf-style format string (must not be NULL)
 /// \param args Variable argument list
@@ -330,6 +357,10 @@ void StringBuffer_sprintf(StringBuffer *sb, const char *format, ...) COMPILER_FO
 /// Uses vsnprintf internally with automatic buffer growth to handle any size output.
 /// The formatted string is appended to the existing content. The arguments may
 /// point into \p sb. On a formatting error (vsnprintf fails) nothing is appended.
+///
+/// The %n conversion is not supported: a long result is formatted twice, so %n would be
+/// evaluated twice and its side effects could change the second result. Debug builds assert
+/// that both passes produce the same length.
 ///
 /// \param sb StringBuffer instance (must not be NULL)
 /// \param format Printf-style format string (must not be NULL)

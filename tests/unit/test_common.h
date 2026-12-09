@@ -11,6 +11,7 @@
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -76,6 +77,49 @@
     int testStatus_;                                                                    \
     TEST_ASSERT(waitpid(testPid_, &testStatus_, 0) == testPid_, "waitpid failed");      \
     TEST_ASSERT(WIFSIGNALED(testStatus_) && WTERMSIG(testStatus_) == SIGABRT, message); \
+  } while (0)
+
+/// Assert that executing \p statement aborts the process (SIGABRT) and that it writes
+/// \p expected to stderr first, e.g. the text of the assertion that should fail. This tells
+/// the intended abort apart from an unrelated one (say, a failing free() in the C library).
+///
+/// The statement runs in a forked child like in TEST_ASSERT_ABORTS; at most 4 KiB of its stderr
+/// is examined.
+///
+/// \param statement Statement expected to abort
+/// \param expected String that the child's stderr must contain
+/// \param message String describing what the test expected
+#define TEST_ASSERT_ABORTS_WITH(statement, expected, message)                                      \
+  do {                                                                                             \
+    int testFds_[2];                                                                               \
+    TEST_ASSERT(pipe(testFds_) == 0, "pipe should succeed");                                       \
+    fflush(stdout);                                                                                \
+    pid_t testPid_ = fork();                                                                       \
+    TEST_ASSERT(testPid_ >= 0, "fork should succeed");                                             \
+    if (testPid_ == 0) {                                                                           \
+      close(testFds_[0]);                                                                          \
+      if (dup2(testFds_[1], STDERR_FILENO) < 0)                                                    \
+        _exit(2);                                                                                  \
+      alarm(TEST_ABORT_TIMEOUT);                                                                   \
+      statement;                                                                                   \
+      _exit(0);                                                                                    \
+    }                                                                                              \
+    close(testFds_[1]);                                                                            \
+    char testErr_[4096];                                                                           \
+    size_t testLen_ = 0;                                                                           \
+    ssize_t testN_;                                                                                \
+    while (testLen_ + 1 < sizeof(testErr_) &&                                                      \
+           (testN_ = read(testFds_[0], testErr_ + testLen_, sizeof(testErr_) - 1 - testLen_)) > 0) \
+      testLen_ += (size_t)testN_;                                                                  \
+    testErr_[testLen_] = '\0';                                                                     \
+    close(testFds_[0]);                                                                            \
+    int testStatus_;                                                                               \
+    TEST_ASSERT(waitpid(testPid_, &testStatus_, 0) == testPid_, "waitpid failed");                 \
+    if (!(WIFSIGNALED(testStatus_) && WTERMSIG(testStatus_) == SIGABRT) ||                         \
+        strstr(testErr_, (expected)) == NULL)                                                      \
+      printf("  child stderr: [%s]\n", testErr_);                                                  \
+    TEST_ASSERT(WIFSIGNALED(testStatus_) && WTERMSIG(testStatus_) == SIGABRT, message);            \
+    TEST_ASSERT(strstr(testErr_, (expected)) != NULL, message);                                    \
   } while (0)
 
 /// Helper macro for testing pointer equality.
