@@ -5,14 +5,11 @@
 
 #include "BumpAlloc.h"
 
-#include <signal.h>
 #include <stdint.h>
 #include <string.h>
-#include <sys/wait.h>
-#include <unistd.h>
 
 /// Test basic initialization and cleanup.
-static int testInit() {
+static void testInit(void) {
   BumpAlloc alloc;
   BumpAlloc_init(&alloc, 1024, 8192, 512);
 
@@ -26,11 +23,10 @@ static int testInit() {
 
   BumpAlloc_done(&alloc);
   TEST_PASS();
-  return 0;
 }
 
 /// Test basic allocation within a single segment.
-static int testBasicAllocation() {
+static void testBasicAllocation(void) {
   BumpAlloc alloc;
   BumpAlloc_init(&alloc, 1024, 8192, 512);
 
@@ -46,11 +42,10 @@ static int testBasicAllocation() {
 
   BumpAlloc_done(&alloc);
   TEST_PASS();
-  return 0;
 }
 
 /// Test alignment requirements.
-static int testAlignment() {
+static void testAlignment(void) {
   BumpAlloc alloc;
   BumpAlloc_init(&alloc, 1024, 8192, 512);
 
@@ -67,11 +62,10 @@ static int testAlignment() {
 
   BumpAlloc_done(&alloc);
   TEST_PASS();
-  return 0;
 }
 
 /// Test segment growth when current segment is full.
-static int testSegmentGrowth() {
+static void testSegmentGrowth(void) {
   BumpAlloc alloc;
   BumpAlloc_init(&alloc, 100, 1000, 50); // Small segments for testing
 
@@ -95,11 +89,10 @@ static int testSegmentGrowth() {
 
   BumpAlloc_done(&alloc);
   TEST_PASS();
-  return 0;
 }
 
 /// Test segment size cap at maxSegmentSize.
-static int testMaxSegmentSize() {
+static void testMaxSegmentSize(void) {
   BumpAlloc alloc;
   // Max segment size is 300. The threshold is equal to it and above every allocation below, so
   // none of them is allocated separately.
@@ -116,11 +109,10 @@ static int testMaxSegmentSize() {
 
   BumpAlloc_done(&alloc);
   TEST_PASS();
-  return 0;
 }
 
 /// Test separate allocation for large requests.
-static int testSeparateAllocation() {
+static void testSeparateAllocation(void) {
   BumpAlloc alloc;
   BumpAlloc_init(&alloc, 1000, 8000, 500);
 
@@ -142,11 +134,10 @@ static int testSeparateAllocation() {
 
   BumpAlloc_done(&alloc);
   TEST_PASS();
-  return 0;
 }
 
 /// Test allocation when the request is larger than the next segment but below the threshold.
-static int testOversizedAllocation() {
+static void testOversizedAllocation(void) {
   BumpAlloc alloc;
   BumpAlloc_init(&alloc, 100, 1000, 800);
 
@@ -163,13 +154,88 @@ static int testOversizedAllocation() {
 
   BumpAlloc_done(&alloc);
   TEST_PASS();
-  return 0;
+}
+
+/// Test that an allocation exactly filling the rest of the current segment is taken from it.
+static void testExactFit(void) {
+  const size_t alignment = _Alignof(max_align_t);
+  BumpAlloc alloc;
+  BumpAlloc_init(&alloc, 4 * alignment, 64 * alignment, 32 * alignment);
+
+  char *start = alloc.current_;
+  void *ptr1 = BumpAlloc_alloc(&alloc, alignment);
+  void *ptr2 = BumpAlloc_alloc(&alloc, 3 * alignment);
+  TEST_ASSERT(ptr1 == start, "the first allocation should start the segment");
+  TEST_ASSERT(ptr2 == start + alignment, "an exact fit should come from the current segment");
+  TEST_ASSERT(alloc.segments_.size == 1, "an exact fit should not add a segment");
+  TEST_ASSERT(alloc.current_ == alloc.end_, "the segment should now be full");
+
+  BumpAlloc_done(&alloc);
+  TEST_PASS();
+}
+
+/// Test the separate threshold boundaries: an allocation of exactly the threshold that doesn't fit
+/// gets a separate segment, while one at or above the threshold that fits is taken from the
+/// current segment.
+static void testThresholdBoundary(void) {
+  const size_t alignment = _Alignof(max_align_t);
+  const size_t threshold = 8 * alignment;
+  BumpAlloc alloc;
+  BumpAlloc_init(&alloc, 20 * alignment, 64 * alignment, threshold);
+
+  // Fits: taken from the current segment even though it is above the threshold.
+  char *start = alloc.current_;
+  void *ptr = BumpAlloc_alloc(&alloc, threshold + alignment);
+  TEST_ASSERT(ptr == start, "a large allocation that fits should come from the current segment");
+  TEST_ASSERT(alloc.segments_.size == 1, "a large allocation that fits should not add a segment");
+
+  // Fits: exactly the threshold.
+  ptr = BumpAlloc_alloc(&alloc, threshold);
+  TEST_ASSERT(ptr == start + threshold + alignment, "the threshold size should fit as well");
+  TEST_ASSERT(alloc.segments_.size == 1, "an allocation that fits should not add a segment");
+
+  // 3 * alignment bytes are left; exactly the threshold no longer fits and goes to a separate
+  // segment, leaving the current one alone.
+  char *current = alloc.current_;
+  ptr = BumpAlloc_alloc(&alloc, threshold);
+  TEST_ASSERT(alloc.segments_.size == 2, "the threshold size should get a separate segment");
+  TEST_ASSERT(alloc.current_ == current, "a separate segment should not replace the current one");
+  TEST_ASSERT(alloc.curSegmentSize_ == 20 * alignment, "the segment size should be unchanged");
+  TEST_ASSERT(
+      ptr == *VoidVector_at(&alloc.segments_, 1), "the result should be the separate segment");
+
+  BumpAlloc_done(&alloc);
+  TEST_PASS();
+}
+
+/// Test that both slow paths, a separate segment and a new regular segment, return aligned memory,
+/// and that allocations from the new regular segment stay aligned.
+static void testSlowPathAlignment(void) {
+  const size_t alignment = _Alignof(max_align_t);
+  BumpAlloc alloc;
+  // An initial size that is not a multiple of the alignment.
+  BumpAlloc_init(&alloc, 100, 1000, 500);
+
+  void *separate = BumpAlloc_alloc(&alloc, 777);
+  TEST_ASSERT(alloc.segments_.size == 2, "777 bytes should get a separate segment");
+  TEST_ASSERT((uintptr_t)separate % alignment == 0, "a separate segment should be aligned");
+
+  BumpAlloc_alloc(&alloc, 90);
+  void *regular = BumpAlloc_alloc(&alloc, 33);
+  TEST_ASSERT(alloc.segments_.size == 3, "33 bytes should need a new regular segment");
+  TEST_ASSERT((uintptr_t)regular % alignment == 0, "a new regular segment should be aligned");
+  void *next = BumpAlloc_alloc(&alloc, 1);
+  TEST_ASSERT(alloc.segments_.size == 3, "1 byte should fit in the new segment");
+  TEST_ASSERT((uintptr_t)next % alignment == 0, "the next allocation should be aligned");
+
+  BumpAlloc_done(&alloc);
+  TEST_PASS();
 }
 
 /// Test that an allocation larger than maxSegmentSize is allocated separately and leaves the
 /// current segment and the segment size alone. With separateThreshold <= maxSegmentSize, which
 /// BumpAlloc_init() asserts, this holds for every such allocation.
-static int testLargerThanMaxSegment() {
+static void testLargerThanMaxSegment(void) {
   BumpAlloc alloc;
   BumpAlloc_init(&alloc, 100, 500, 500);
 
@@ -182,35 +248,22 @@ static int testLargerThanMaxSegment() {
 
   BumpAlloc_done(&alloc);
   TEST_PASS();
-  return 0;
 }
 
 /// Test that BumpAlloc_init() rejects separateThreshold > maxSegmentSize. The check is an assert,
-/// so it is tested in a child process, and only when asserts are enabled.
-static int testThresholdAboveMaxRejected() {
+/// so it is only tested when asserts are enabled.
+static void testThresholdAboveMaxRejected(void) {
 #ifndef NDEBUG
-  fflush(stdout);
-  pid_t pid = fork();
-  TEST_ASSERT(pid >= 0, "fork should succeed");
-  if (pid == 0) {
-    // Silence the expected assertion message.
-    freopen("/dev/null", "w", stderr);
-    BumpAlloc alloc;
-    BumpAlloc_init(&alloc, 100, 500, 1000);
-    _exit(0);
-  }
-  int status;
-  TEST_ASSERT(waitpid(pid, &status, 0) == pid, "waitpid should succeed");
-  TEST_ASSERT(
-      WIFSIGNALED(status) && WTERMSIG(status) == SIGABRT,
+  BumpAlloc alloc;
+  TEST_ASSERT_ABORTS(
+      BumpAlloc_init(&alloc, 100, 500, 1000),
       "init should assert when separateThreshold > maxSegmentSize");
 #endif
   TEST_PASS();
-  return 0;
 }
 
 /// Test that done leaves the allocator empty, so a second done is harmless.
-static int testDoneTwice() {
+static void testDoneTwice(void) {
   BumpAlloc alloc;
   BumpAlloc_init(&alloc, 100, 1000, 500);
   BumpAlloc_alloc(&alloc, 90);
@@ -223,11 +276,10 @@ static int testDoneTwice() {
   TEST_ASSERT(alloc.curSegmentSize_ == 0, "done should reset the segment size");
   BumpAlloc_done(&alloc);
   TEST_PASS();
-  return 0;
 }
 
 /// Test memory integrity by writing to allocated memory.
-static int testMemoryIntegrity() {
+static void testMemoryIntegrity(void) {
   BumpAlloc alloc;
   BumpAlloc_init(&alloc, 1024, 8192, 512);
 
@@ -248,23 +300,22 @@ static int testMemoryIntegrity() {
 
   BumpAlloc_done(&alloc);
   TEST_PASS();
-  return 0;
 }
 
 int test_bumpallocator_main(void) {
-  int result = 0;
-
-  result |= testInit();
-  result |= testBasicAllocation();
-  result |= testAlignment();
-  result |= testSegmentGrowth();
-  result |= testMaxSegmentSize();
-  result |= testSeparateAllocation();
-  result |= testOversizedAllocation();
-  result |= testLargerThanMaxSegment();
-  result |= testDoneTwice();
-  result |= testThresholdAboveMaxRejected();
-  result |= testMemoryIntegrity();
-
-  return result;
+  testInit();
+  testBasicAllocation();
+  testAlignment();
+  testSegmentGrowth();
+  testMaxSegmentSize();
+  testSeparateAllocation();
+  testOversizedAllocation();
+  testExactFit();
+  testThresholdBoundary();
+  testSlowPathAlignment();
+  testLargerThanMaxSegment();
+  testDoneTwice();
+  testThresholdAboveMaxRejected();
+  testMemoryIntegrity();
+  return 0;
 }

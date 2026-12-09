@@ -17,7 +17,9 @@
 /// Bump pointer allocator with configurable segment management.
 ///
 /// Allocates memory using a bump pointer strategy within the current segment.
-/// Segments start at the initial segment size and double up to maxSegmentSize_.
+/// Segments start at the initial segment size and double up to maxSegmentSize_. When the doubled
+/// size is still too small for the allocation that needs the new segment, the segment is sized to
+/// that (aligned) allocation instead, and later segments double from there.
 /// Large allocations (>= separateThreshold_) that don't fit in the current segment get their own
 /// segments; the current segment stays in use for later allocations.
 /// No segment reuse - allocation only moves forward in the current segment.
