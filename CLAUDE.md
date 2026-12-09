@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-**subc** is a C compiler written in C, intended to eventually compile itself. So far only the
+**subc** is a C11 compiler written in C, intended to eventually compile itself. So far only the
 support libraries, the preprocessor lexer (`PPLex`) and part of the preprocessor (`PP`) exist.
 
 ## Working directory
@@ -54,14 +54,17 @@ cmake --build cmake-build-debug --target gen-templates
 
 ## Layout
 
-- `src/` - everything is built into the static library `c99core`; `subc.c` is the driver.
+- `src/` - everything is built into the static library `c99core`; `subc.c` is the driver. The
+  `*.templ.c` templates are compiled separately (`template_check`) and linked only into the unit
+  tests.
 - `tests/unit/` - unit tests, compiled into the single executable `all_tests`, and test-only
   helpers such as `TestSourceMgr` (a SourceMgr that captures diagnostics).
 - `tests/filecheck/` - `*.check.c` tests that run `subc` and match its output.
 - `utils/` - `templ.py` (template processor), `file-check.py` (FileCheck clone, see `--man`),
   `run-filecheck-tests.py`, `format.sh`.
 - `doc/` - `CodingStyle.md`, `templ.md`, `c99-spec.md` (the C99 standard; huge, search it
-  instead of reading it). SourceMgr is documented in `src/SourceMgr.h`.
+  instead of reading it; subc targets C11, so check where C11 differs). SourceMgr is documented
+  in `src/SourceMgr.h`.
 - `external/` - third-party code; do not modify.
 - `dz/` - issue tracker (ditz2). Use `dz list`, `dz show <id>`, `dz help agents`; one component
   per library.

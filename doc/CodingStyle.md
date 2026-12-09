@@ -1,6 +1,8 @@
-# C99 Coding Style Guide
+# Coding Style Guide
 
 This document outlines the coding standards and conventions for the subc compiler project.
+subc is a C11 compiler, and its own sources are written in C11 so that
+it can eventually compile itself.
 
 ## General Principles
 

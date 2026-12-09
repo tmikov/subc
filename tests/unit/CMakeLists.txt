@@ -40,7 +40,8 @@ add_executable(all_tests
     test_void_vector.c
     test_xmalloc.c
 )
-target_link_libraries(all_tests c99core)
+# The template tests call the templates' placeholder functions directly.
+target_link_libraries(all_tests c99core template_check)
 
 # Add test for running all tests
 add_test(NAME all_tests COMMAND all_tests)

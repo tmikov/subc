@@ -23,10 +23,6 @@ add_library(c99core STATIC
     SmallVoidVector.c SmallVoidVector.h
     xmalloc.c
 
-    vector.templ.c
-    small_vector.templ.c
-    HashTable.templ.c
-
     PPLex.c
     ParseHostInt.c
     ParseHostFloat.c
@@ -35,6 +31,15 @@ add_library(c99core STATIC
     PPDirective.c
     PPExpand.c
 
+)
+
+# The templates are compiled on their own so that errors in them show up even before the
+# generated files are regenerated, but they are not part of the library: only the template unit
+# tests link their placeholder symbols.
+add_library(template_check OBJECT
+    vector.templ.c
+    small_vector.templ.c
+    HashTable.templ.c
 )
 
 # Only the StringRef hash uses external/hashmap; keep it out of the public headers.
