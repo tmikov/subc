@@ -131,7 +131,7 @@ static bool internFileName(PP *pp, const Token *tok, UniqString **out) {
   StringRef name = {.data = tok->range.start + 1, .length = SMRange_size(tok->range) - 2};
   bool ok = true;
   if (tok->flags & TOKEN_FLAG_HAS_ESCAPE) {
-    ok = parseCString(PP_getSourceMgr(pp), tok->range, false, &strBuf);
+    ok = ParseString_parseLiteral(PP_getSourceMgr(pp), tok->range, false, &strBuf);
     name = (StringRef){.data = strBuf.data, .length = strBuf.length};
   }
   if (ok)

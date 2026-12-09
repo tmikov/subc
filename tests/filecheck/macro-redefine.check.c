@@ -25,4 +25,4 @@
 "\xT" // Force an error
 // CHECK-NEXT: {{.*}}.c:[[@LINE-1]]:2: error: \x used with no following hex digits in string literal
 // CHECK-NEXT: "\xT" // Force an error
-// CHECK-NEXT:  ^~~
+// CHECK-NEXT:  ^~

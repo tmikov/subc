@@ -54,6 +54,6 @@ typedef struct ParsedInt {
 ///
 /// \note The input range should contain only the numeric literal without
 ///       surrounding whitespace or operators.
-bool parseHostInt(SourceMgr *sm, SMRange r, ParsedInt *pi);
+bool ParseHostInt_parse(SourceMgr *sm, SMRange r, ParsedInt *pi);
 
 #endif // PARSEHOSTINT_H

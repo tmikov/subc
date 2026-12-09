@@ -62,6 +62,6 @@ typedef struct ParsedFloat {
 ///
 /// \note Currently uses strtof_l/strtod_l/strtold_l to compute the value. A future enhancement
 ///       would be to use a custom implementation for better cross-platform consistency.
-bool parseHostFloat(SourceMgr *sm, SMRange range, ParsedFloat *pf);
+bool ParseHostFloat_parse(SourceMgr *sm, SMRange range, ParsedFloat *pf);
 
 #endif // PARSEHOSTFLOAT_H

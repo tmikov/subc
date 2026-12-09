@@ -137,7 +137,7 @@ static bool validateFloat(SourceMgr *sm, SMRange r, char *suffix) {
   return true;
 }
 
-bool parseHostFloat(SourceMgr *sm, SMRange range, ParsedFloat *pf) {
+bool ParseHostFloat_parse(SourceMgr *sm, SMRange range, ParsedFloat *pf) {
   assert(sm != NULL && "sm must not be NULL");
   assert(pf != NULL && "pf must not be NULL");
 

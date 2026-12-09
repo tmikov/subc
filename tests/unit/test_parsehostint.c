@@ -17,8 +17,8 @@
     TestSourceMgr_setSource(&tsm, source, "test.c");                                               \
     SMRange range = TestSourceMgr_getSourceRange(&tsm);                                            \
     ParsedInt pi;                                                                                  \
-    bool result = parseHostInt(&tsm.sm, range, &pi);                                               \
-    TEST_ASSERT(result, "parseHostInt should succeed");                                            \
+    bool result = ParseHostInt_parse(&tsm.sm, range, &pi);                                         \
+    TEST_ASSERT(result, "ParseHostInt_parse should succeed");                                      \
     TEST_ASSERT(!TestSourceMgr_hasErrors(&tsm), "Should have no errors");                          \
     TEST_ASSERT(hostmax_eq(pi.value, hostmax_from_int(expected_value)), "Integer value mismatch"); \
     TEST_ASSERT(pi.u == expected_u, "Unsigned suffix mismatch");                                   \
@@ -34,8 +34,8 @@
     TestSourceMgr_setSource(&tsm, source, "test.c");                                            \
     SMRange range = TestSourceMgr_getSourceRange(&tsm);                                         \
     ParsedInt pi;                                                                               \
-    bool result = parseHostInt(&tsm.sm, range, &pi);                                            \
-    TEST_ASSERT(result, "parseHostInt should succeed");                                         \
+    bool result = ParseHostInt_parse(&tsm.sm, range, &pi);                                      \
+    TEST_ASSERT(result, "ParseHostInt_parse should succeed");                                   \
     TEST_ASSERT(!TestSourceMgr_hasErrors(&tsm), "Should have no errors");                       \
     TEST_ASSERT(                                                                                \
         hostmax_eq(pi.value, hostmax_from_unsigned(expected_value)), "Integer value mismatch"); \
@@ -52,8 +52,8 @@
     TestSourceMgr_setSource(&tsm, source, "test.c");                              \
     SMRange range = TestSourceMgr_getSourceRange(&tsm);                           \
     ParsedInt pi;                                                                 \
-    bool result = parseHostInt(&tsm.sm, range, &pi);                              \
-    TEST_ASSERT(result, "parseHostInt should succeed");                           \
+    bool result = ParseHostInt_parse(&tsm.sm, range, &pi);                        \
+    TEST_ASSERT(result, "ParseHostInt_parse should succeed");                     \
     TEST_ASSERT(!TestSourceMgr_hasErrors(&tsm), "Should have no errors");         \
     TEST_ASSERT(hostmax_eq(pi.value, expected_value), "Integer value mismatch");  \
     TEST_ASSERT(pi.u == expected_u, "Unsigned suffix mismatch");                  \
@@ -69,8 +69,8 @@
     TestSourceMgr_setSource(&tsm, source, "test.c");                  \
     SMRange range = TestSourceMgr_getSourceRange(&tsm);               \
     ParsedInt pi;                                                     \
-    bool result = parseHostInt(&tsm.sm, range, &pi);                  \
-    TEST_ASSERT(!result, "parseHostInt should fail");                 \
+    bool result = ParseHostInt_parse(&tsm.sm, range, &pi);            \
+    TEST_ASSERT(!result, "ParseHostInt_parse should fail");           \
     TEST_ASSERT(TestSourceMgr_hasErrors(&tsm), "Should have errors"); \
     if (!TestSourceMgr_hasErrorContaining(&tsm, error_substring)) {   \
       CapturedDiagnostic *diag = TestSourceMgr_getFirstError(&tsm);   \
@@ -86,16 +86,16 @@
   } while (0)
 
 /// Helper macro to test that parsing succeeds and records the expected radix.
-#define TEST_PARSE_INT_RADIX(source, expected_radix)                              \
-  do {                                                                            \
-    TestSourceMgr tsm;                                                            \
-    TestSourceMgr_init(&tsm);                                                     \
-    TestSourceMgr_setSource(&tsm, source, "test.c");                              \
-    ParsedInt pi;                                                                 \
-    bool result = parseHostInt(&tsm.sm, TestSourceMgr_getSourceRange(&tsm), &pi); \
-    TEST_ASSERT(result, "parseHostInt should succeed");                           \
-    TEST_ASSERT(pi.radix == (expected_radix), "Radix mismatch for " source);      \
-    TestSourceMgr_done(&tsm);                                                     \
+#define TEST_PARSE_INT_RADIX(source, expected_radix)                                    \
+  do {                                                                                  \
+    TestSourceMgr tsm;                                                                  \
+    TestSourceMgr_init(&tsm);                                                           \
+    TestSourceMgr_setSource(&tsm, source, "test.c");                                    \
+    ParsedInt pi;                                                                       \
+    bool result = ParseHostInt_parse(&tsm.sm, TestSourceMgr_getSourceRange(&tsm), &pi); \
+    TEST_ASSERT(result, "ParseHostInt_parse should succeed");                           \
+    TEST_ASSERT(pi.radix == (expected_radix), "Radix mismatch for " source);            \
+    TestSourceMgr_done(&tsm);                                                           \
   } while (0)
 
 /// Helper macro to test that a failed parse leaves the result zeroed.
@@ -106,8 +106,8 @@
     TestSourceMgr_setSource(&tsm, source, "test.c");                                       \
     ParsedInt pi;                                                                          \
     memset(&pi, 0xAA, sizeof(pi));                                                         \
-    bool result = parseHostInt(&tsm.sm, TestSourceMgr_getSourceRange(&tsm), &pi);          \
-    TEST_ASSERT(!result, "parseHostInt should fail");                                      \
+    bool result = ParseHostInt_parse(&tsm.sm, TestSourceMgr_getSourceRange(&tsm), &pi);    \
+    TEST_ASSERT(!result, "ParseHostInt_parse should fail");                                \
     TEST_ASSERT(                                                                           \
         TestSourceMgr_hasErrorContaining(&tsm, error_substring),                           \
         "Should have error containing: " error_substring);                                 \
@@ -332,8 +332,8 @@ static void test_partial_ranges(void) {
   SMRange range = {start, end};
 
   ParsedInt pi;
-  bool result = parseHostInt(&tsm.sm, range, &pi);
-  TEST_ASSERT(result, "parseHostInt should succeed on trimmed range");
+  bool result = ParseHostInt_parse(&tsm.sm, range, &pi);
+  TEST_ASSERT(result, "ParseHostInt_parse should succeed on trimmed range");
   TEST_ASSERT(hostmax_eq(pi.value, hostmax_from_int(42)), "Integer value should be 42");
   TEST_ASSERT(pi.u == true, "Should have unsigned suffix");
   TEST_ASSERT(pi.lc == 1, "Should have one long suffix");
@@ -351,9 +351,9 @@ static void test_error_locations(void) {
 
   SMRange range = TestSourceMgr_getSourceRange(&tsm);
   ParsedInt pi;
-  bool result = parseHostInt(&tsm.sm, range, &pi);
+  bool result = ParseHostInt_parse(&tsm.sm, range, &pi);
 
-  TEST_ASSERT(!result, "parseHostInt should fail");
+  TEST_ASSERT(!result, "ParseHostInt_parse should fail");
   TEST_ASSERT(TestSourceMgr_hasErrors(&tsm), "Should have errors");
 
   // The error should point to where parsing stopped

@@ -77,15 +77,15 @@ static void compile(PP *pp) {
     if (tok->kind == TOK_STRING) {
       StringBuffer strBuf;
       StringBuffer_init(&strBuf);
-      parseCString(PP_getSourceMgr(pp), tok->range, false, &strBuf);
+      ParseString_parseLiteral(PP_getSourceMgr(pp), tok->range, false, &strBuf);
       StringBuffer_done(&strBuf);
     } else if (tok->kind == TOK_NUMBER) {
       if (tok->flags & TOKEN_FLAG_FLOATING) {
         ParsedFloat num;
-        parseHostFloat(PP_getSourceMgr(pp), tok->range, &num);
+        ParseHostFloat_parse(PP_getSourceMgr(pp), tok->range, &num);
       } else {
         ParsedInt num;
-        parseHostInt(PP_getSourceMgr(pp), tok->range, &num);
+        ParseHostInt_parse(PP_getSourceMgr(pp), tok->range, &num);
       }
     } else if (tok->kind == TOK_OTHER) {
       SourceMgr_reportErrorWithRange(

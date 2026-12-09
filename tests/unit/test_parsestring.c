@@ -23,7 +23,7 @@ parseLiteral(const char *literal, StringBuffer *output, bool isChar, const char 
   TestSourceMgr_init(&sm);
   TestSourceMgr_setSource(&sm, literal, "test.c");
 
-  bool result = parseCString(&sm.sm, TestSourceMgr_getSourceRange(&sm), isChar, output);
+  bool result = ParseString_parseLiteral(&sm.sm, TestSourceMgr_getSourceRange(&sm), isChar, output);
 
   if (errorSubstring) {
     TEST_ASSERT(TestSourceMgr_hasExactlyNErrors(&sm, 1), "Expected exactly one error");
@@ -44,7 +44,7 @@ parseLiteral(const char *literal, StringBuffer *output, bool isChar, const char 
 /// \param isChar true for character constant, false for string
 /// \return true if parsing succeeded
 static bool parseHelper(const char *input, StringBuffer *output, bool isChar) {
-  // parseCString expects quotes, so add them.
+  // ParseString_parseLiteral expects quotes, so add them.
   const char quote = isChar ? '\'' : '"';
   StringBuffer buf;
   StringBuffer_init(&buf);
@@ -56,7 +56,7 @@ static bool parseHelper(const char *input, StringBuffer *output, bool isChar) {
   TestSourceMgr_init(&sm);
   TestSourceMgr_setSource(&sm, buf.data, "test.c");
 
-  bool result = parseCString(&sm.sm, TestSourceMgr_getSourceRange(&sm), isChar, output);
+  bool result = ParseString_parseLiteral(&sm.sm, TestSourceMgr_getSourceRange(&sm), isChar, output);
 
   TestSourceMgr_done(&sm);
   StringBuffer_done(&buf);
@@ -181,7 +181,7 @@ static void testHexEscapeRange(void) {
   TestSourceMgr_setSource(&sm, "\"ab\\x123g\"", "test.c");
   const char *start = sm.testBuffer->buffer.start;
   TEST_ASSERT(
-      !parseCString(&sm.sm, TestSourceMgr_getSourceRange(&sm), false, &output),
+      !ParseString_parseLiteral(&sm.sm, TestSourceMgr_getSourceRange(&sm), false, &output),
       "\\x123 should be out of range");
   CapturedDiagnostic *diag = TestSourceMgr_getFirstError(&sm);
   TEST_ASSERT(diag != NULL, "Missing diagnostic");
@@ -208,6 +208,15 @@ static void testUniversalCharNames(void) {
   TEST_ASSERT(output.length == 1, "Wrong length for \\u0024");
   TEST_ASSERT(output.data[0] == '$', "Wrong value for \\u0024");
 
+  // $, @ and ` are the only characters below 0xA0 that may be named; 0xA0 is the first other one.
+  TEST_ASSERT(parseLiteral("\"\\u0040\\u0060\"", &output, false, NULL), "Failed to parse @ and `");
+  TEST_ASSERT(output.length == 2, "Wrong length for \\u0040\\u0060");
+  TEST_ASSERT(output.data[0] == '@' && output.data[1] == '`', "Wrong value for \\u0040\\u0060");
+  TEST_ASSERT(parseLiteral("\"\\u00A0\"", &output, false, NULL), "Failed to parse \\u00A0");
+  TEST_ASSERT(output.length == 2, "Wrong length for \\u00A0");
+  TEST_ASSERT((unsigned char)output.data[0] == 0xC2, "Wrong UTF-8 byte 1 for \\u00A0");
+  TEST_ASSERT((unsigned char)output.data[1] == 0xA0, "Wrong UTF-8 byte 2 for \\u00A0");
+
   // Test \u with 2-byte UTF-8
   TEST_ASSERT(parseHelper("\\u00A9", &output, false), "Failed to parse \\u00A9");
   TEST_ASSERT(output.length == 2, "Wrong length for \\u00A9");
@@ -229,32 +238,129 @@ static void testUniversalCharNames(void) {
   TEST_ASSERT((unsigned char)output.data[2] == 0x98, "Wrong UTF-8 byte 3 for \\U0001F600");
   TEST_ASSERT((unsigned char)output.data[3] == 0x80, "Wrong UTF-8 byte 4 for \\U0001F600");
 
+  // The largest code point.
+  TEST_ASSERT(parseLiteral("\"\\U0010FFFF\"", &output, false, NULL), "Failed to parse \\U0010FFFF");
+  TEST_ASSERT(output.length == 4, "Wrong length for \\U0010FFFF");
+  TEST_ASSERT((unsigned char)output.data[0] == 0xF4, "Wrong UTF-8 byte 1 for \\U0010FFFF");
+  TEST_ASSERT((unsigned char)output.data[3] == 0xBF, "Wrong UTF-8 byte 4 for \\U0010FFFF");
+
   StringBuffer_done(&output);
 }
 
-/// Test error cases.
+/// Parse \p literal, which must fail with exactly one error containing \p message, and check that
+/// the error is at \p startOff with the range [\p startOff, \p endOff), both relative to the
+/// start of the literal. An \p endOff of -1 means that the error has no range.
+///
+/// \param literal the literal as it appears in the source
+/// \param isChar true for character constant, false for string
+/// \param message a substring of the expected error message
+/// \param startOff the expected offset of the start of the error range
+/// \param endOff the expected offset of the end of the error range, or -1 for no range
+static void
+expectErrorRange(const char *literal, bool isChar, const char *message, int startOff, int endOff) {
+  StringBuffer output;
+  StringBuffer_init(&output);
+  TestSourceMgr sm;
+  TestSourceMgr_init(&sm);
+  TestSourceMgr_setSource(&sm, literal, "test.c");
+  const char *start = sm.testBuffer->buffer.start;
+
+  TEST_ASSERT(
+      !ParseString_parseLiteral(&sm.sm, TestSourceMgr_getSourceRange(&sm), isChar, &output),
+      "Parsing should fail");
+  TEST_ASSERT(TestSourceMgr_hasExactlyNErrors(&sm, 1), "Expected exactly one error");
+  CapturedDiagnostic *diag = TestSourceMgr_getFirstError(&sm);
+  TEST_ASSERT(diag != NULL, "Missing diagnostic");
+  TEST_ASSERT(TestSourceMgr_hasErrorContaining(&sm, message), "Missing expected error message");
+  TEST_ASSERT(diag->primaryLoc == start + startOff, "Wrong error location");
+  if (endOff < 0) {
+    TEST_ASSERT(diag->primaryRange.start == NULL, "The error should have no range");
+  } else {
+    TEST_ASSERT(diag->primaryRange.start == start + startOff, "Wrong error range start");
+    TEST_ASSERT(diag->primaryRange.end == start + endOff, "Wrong error range end");
+  }
+
+  TestSourceMgr_done(&sm);
+  StringBuffer_done(&output);
+}
+
+/// Test error cases: messages, and the location of every kind of escape error (at the backslash,
+/// with a range over the escape).
 static void testErrors(void) {
+  // Invalid hex escapes
+  expectErrorRange("\"ab\\x\"", false, "\\x used with no following hex digits in string", 3, 5);
+  expectErrorRange("\"ab\\xg\"", false, "\\x used with no following hex digits in string", 3, 5);
+  expectErrorRange("\"ab\\x100\"", false, "hex escape sequence out of range in string", 3, 8);
+
+  // Octal out of range, in a string literal too
+  expectErrorRange("\"ab\\777\"", false, "octal escape sequence out of range in string", 3, 7);
+  expectErrorRange("'\\400'", true, "octal escape sequence out of range in character", 1, 5);
+
+  // Incomplete universal character names
+  expectErrorRange("\"ab\\u12\"", false, "incomplete universal character name in string", 3, 7);
+  expectErrorRange("\"ab\\u12g\"", false, "incomplete universal character name in string", 3, 7);
+  expectErrorRange("\"\\U1234567\"", false, "incomplete universal character name in string", 1, 10);
+
+  // Invalid universal character values
+  expectErrorRange(
+      "\"ab\\u0001\"", false, "universal character name specifies invalid character", 3, 9);
+  expectErrorRange(
+      "\"ab\\u009F\"", false, "universal character name specifies invalid character", 3, 9);
+  expectErrorRange(
+      "\"ab\\uD800\"", false, "universal character name specifies invalid Unicode character", 3, 9);
+  expectErrorRange(
+      "\"ab\\uDFFF\"", false, "universal character name specifies invalid Unicode character", 3, 9);
+  expectErrorRange(
+      "\"\\U00110000\"",
+      false,
+      "universal character name specifies invalid Unicode character",
+      1,
+      11);
+
+  // Unknown escapes
+  expectErrorRange("\"ab\\q\"", false, "unknown escape sequence '\\q' in string", 3, 5);
+  expectErrorRange("\"\\k\"", false, "unknown escape sequence '\\k' in string", 1, 3);
+
   StringBuffer output;
   StringBuffer_init(&output);
 
-  // Test invalid hex escape
-  TEST_ASSERT(!parseHelper("\\x", &output, false), "Should fail on \\x with no digits");
-  TEST_ASSERT(!parseHelper("\\xg", &output, false), "Should fail on \\x with non-hex");
+  // An invalid universal character name produces no bytes.
+  TEST_ASSERT(
+      !parseLiteral("\"\\U00110000Z\"", &output, false, "invalid Unicode character"),
+      "\\U00110000 should fail");
+  TEST_ASSERT(output.length == 1 && output.data[0] == 'Z', "Invalid UCN should produce no bytes");
 
-  // Test incomplete universal character names
-  TEST_ASSERT(!parseHelper("\\u12", &output, false), "Should fail on incomplete \\u");
-  TEST_ASSERT(!parseHelper("\\U1234567", &output, false), "Should fail on incomplete \\U");
+  // Only the first error is reported, and decoding continues after each error.
+  TEST_ASSERT(
+      !parseLiteral("\"\\q\\x100\\400Z\"", &output, false, "unknown escape sequence '\\q'"),
+      "Several errors should fail");
+  TEST_ASSERT(output.length == 3, "Wrong length after several errors");
+  TEST_ASSERT((unsigned char)output.data[0] == 0xFF, "\\x100 should clamp to 0xFF");
+  TEST_ASSERT((unsigned char)output.data[1] == 0xFF, "\\400 should clamp to 0xFF");
+  TEST_ASSERT(output.data[2] == 'Z', "Decoding should continue after the errors");
 
-  // Test invalid universal character values
-  TEST_ASSERT(!parseHelper("\\u0001", &output, false), "Should fail on \\u0001 (< 0xA0)");
-  TEST_ASSERT(!parseHelper("\\uD800", &output, false), "Should fail on surrogate \\uD800");
+  StringBuffer_done(&output);
+}
 
-  // Test unknown escape
-  TEST_ASSERT(!parseHelper("\\k", &output, false), "Should fail on unknown escape \\k");
+/// Test that a literal without an unescaped closing quote is reported as unterminated, at the
+/// end of the range, even when its last character is an escaped quote or a backslash.
+static void testUnterminated(void) {
+  expectErrorRange("\"abc", false, "unterminated string literal", 4, -1);
+  expectErrorRange("\"abc\\\"", false, "unterminated string literal", 6, -1);
+  expectErrorRange("\"test\\", false, "unterminated string literal", 6, -1);
+  expectErrorRange("\"", false, "unterminated string literal", 1, -1);
+  expectErrorRange("'a", true, "unterminated character constant", 2, -1);
+  expectErrorRange("'\\'", true, "unterminated character constant", 3, -1);
+  // A lone quote is unterminated, not empty.
+  expectErrorRange("'", true, "unterminated character constant", 1, -1);
+  expectErrorRange("''", true, "empty character constant", 0, 2);
 
-  // Test incomplete escape at end
-  TEST_ASSERT(!parseHelper("test\\", &output, false), "Should fail on incomplete escape");
-
+  // An earlier escape error is reported instead.
+  StringBuffer output;
+  StringBuffer_init(&output);
+  TEST_ASSERT(
+      !parseLiteral("\"\\qabc", &output, false, "unknown escape sequence '\\q'"),
+      "Unterminated literal with an escape error should fail");
   StringBuffer_done(&output);
 }
 
@@ -289,12 +395,6 @@ static void testCharConstants(void) {
   TEST_ASSERT(
       !parseLiteral("''", &output, true, "empty character constant"),
       "Empty character constant should fail");
-  TEST_ASSERT(
-      !parseLiteral("'a", &output, true, "unterminated char constant"),
-      "Unterminated character constant should fail");
-  TEST_ASSERT(
-      !parseLiteral("'\\400'", &output, true, "octal escape sequence out of range in character"),
-      "'\\400' should be out of range");
   TEST_ASSERT(
       !parseLiteral("'\\q'", &output, true, "unknown escape sequence '\\q' in character"),
       "Unknown escape should fail");
@@ -358,6 +458,7 @@ int test_parsestring_main(void) {
   testHighBytes();
   testUniversalCharNames();
   testErrors();
+  testUnterminated();
   testMixedContent();
 
   TEST_PASS();

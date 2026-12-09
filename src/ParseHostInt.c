@@ -13,7 +13,7 @@
 #include <assert.h>
 #include <string.h>
 
-bool parseHostInt(SourceMgr *sm, SMRange r, ParsedInt *pi) {
+bool ParseHostInt_parse(SourceMgr *sm, SMRange r, ParsedInt *pi) {
   assert(sm != NULL && "sm must not be NULL");
   assert(pi != NULL && "pi must not be NULL");
 

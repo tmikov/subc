@@ -3,10 +3,7 @@
 
 #include "ParseString.h"
 
-#include "xmalloc.h"
-
 #include <assert.h>
-#include <string.h>
 
 /// Convert a hex digit character to its numeric value.
 ///
@@ -56,14 +53,12 @@ static bool appendUTF8(unsigned int codePoint, StringBuffer *output) {
   return true;
 }
 
-bool parseCString(SourceMgr *sm, SMRange range, bool isChar, StringBuffer *output) {
+bool ParseString_parseLiteral(SourceMgr *sm, SMRange range, bool isChar, StringBuffer *output) {
   assert(output != NULL && "output cannot be NULL");
   assert(sm != NULL && "sm cannot be NULL");
+  assert(range.start < range.end && "the literal cannot be empty");
 
   StringBuffer_clear(output);
-
-  bool hasError = false;
-  const char quote = isChar ? '\'' : '"';
 
   if (*range.start == 'L') {
     SourceMgr_reportError(
@@ -73,23 +68,23 @@ bool parseCString(SourceMgr *sm, SMRange range, bool isChar, StringBuffer *outpu
         isChar ? "character constants" : "string literals");
     return false;
   }
+
+  const char quote = isChar ? '\'' : '"';
+  const char *what = isChar ? "character constant" : "string literal";
   assert(*range.start == quote && "Range must start with the opening quote");
 
+  bool hasError = false;
   const char *cur = range.start + 1;
   const char *end = range.end;
-
-  // If the range ends with a closing quote, we skip it. We will report an error if it is missing
-  // in the end.
-  if (end > cur && *(end - 1) == quote)
-    --end;
-
-  if (cur == end && isChar) {
-    // Empty character constant
-    SourceMgr_reportError(sm, (SMLoc)cur, "empty character constant");
-    return false;
-  }
+  // Becomes true when an unescaped closing quote is found.
+  bool terminated = false;
 
   while (cur < end) {
+    if (*cur == quote) {
+      assert(cur + 1 == end && "the closing quote must end the range");
+      terminated = true;
+      break;
+    }
     if (*cur != '\\') {
       // Regular character
       StringBuffer_pushBack(output, *cur);
@@ -97,19 +92,12 @@ bool parseCString(SourceMgr *sm, SMRange range, bool isChar, StringBuffer *outpu
       continue;
     }
 
-    // Escape sequence
+    // Escape sequence. Every error is reported at the backslash, with a range over the escape.
+    const char *escStart = cur;
     ++cur;
-    if (cur >= end) {
-      if (!hasError) {
-        SourceMgr_reportError(
-            sm,
-            (SMLoc)(cur - 1),
-            "incomplete escape sequence in %s",
-            isChar ? "character constant" : "string literal");
-        hasError = true;
-      }
+    // A backslash at the end of the range escapes the missing closing quote.
+    if (cur >= end)
       break;
-    }
 
     switch (*cur) {
     // Simple escape sequences
@@ -178,11 +166,8 @@ bool parseCString(SourceMgr *sm, SMRange range, bool isChar, StringBuffer *outpu
 
       if (value > 255) {
         if (!hasError) {
-          SourceMgr_reportError(
-              sm,
-              (SMLoc)(cur - 3),
-              "octal escape sequence out of range in %s",
-              isChar ? "character constant" : "string literal");
+          SourceMgr_reportErrorWithRange(
+              sm, (SMRange){escStart, cur}, "octal escape sequence out of range in %s", what);
           hasError = true;
         }
         value = 255; // Clamp to valid range
@@ -194,15 +179,11 @@ bool parseCString(SourceMgr *sm, SMRange range, bool isChar, StringBuffer *outpu
 
     // Hexadecimal escape sequences
     case 'x': {
-      const char *escStart = cur - 1;
       ++cur;
       if (cur >= end || hexDigitValue(*cur) < 0) {
         if (!hasError) {
           SourceMgr_reportErrorWithRange(
-              sm,
-              SMRange_toHere(cur - 2, cur),
-              "\\x used with no following hex digits in %s",
-              isChar ? "character constant" : "string literal");
+              sm, (SMRange){escStart, cur}, "\\x used with no following hex digits in %s", what);
           hasError = true;
         }
         break;
@@ -223,10 +204,7 @@ bool parseCString(SourceMgr *sm, SMRange range, bool isChar, StringBuffer *outpu
       if (overflow) {
         if (!hasError) {
           SourceMgr_reportErrorWithRange(
-              sm,
-              (SMRange){escStart, cur},
-              "hex escape sequence out of range in %s",
-              isChar ? "character constant" : "string literal");
+              sm, (SMRange){escStart, cur}, "hex escape sequence out of range in %s", what);
           hasError = true;
         }
         value = 255; // Clamp to valid range
@@ -239,86 +217,69 @@ bool parseCString(SourceMgr *sm, SMRange range, bool isChar, StringBuffer *outpu
     // Universal character names
     case 'u':
     case 'U': {
-      bool isShort = (*cur == 'u');
-      int expectedDigits = isShort ? 4 : 8;
+      int expectedDigits = *cur == 'u' ? 4 : 8;
       ++cur;
 
       unsigned int codePoint = 0;
       int i;
       for (i = 0; i < expectedDigits && cur < end; ++i) {
         int digit = hexDigitValue(*cur);
-        if (digit < 0) {
-          if (!hasError) {
-            SourceMgr_reportError(
-                sm,
-                (SMLoc)(cur - i - 1),
-                "incomplete universal character name in %s",
-                isChar ? "character constant" : "string literal");
-            hasError = true;
-          }
+        if (digit < 0)
           break;
-        }
-        codePoint = (codePoint << 4) | digit;
+        codePoint = (codePoint << 4) | (unsigned)digit;
         ++cur;
       }
 
-      // Check if we got too few digits (hit end of input)
-      if (i < expectedDigits && cur >= end) {
+      if (i < expectedDigits) {
         if (!hasError) {
-          SourceMgr_reportError(
-              sm,
-              (SMLoc)(cur - i - 1),
-              "incomplete universal character name in %s",
-              isChar ? "character constant" : "string literal");
+          SourceMgr_reportErrorWithRange(
+              sm, (SMRange){escStart, cur}, "incomplete universal character name in %s", what);
           hasError = true;
         }
-      } else if (i == expectedDigits) {
-        // Validate according to C99 constraints
-        if (codePoint < 0xA0 && codePoint != 0x24 && codePoint != 0x40 && codePoint != 0x60) {
-          if (!hasError) {
-            SourceMgr_reportError(
-                sm,
-                (SMLoc)(cur - expectedDigits - 1),
-                "universal character name specifies invalid character in %s",
-                isChar ? "character constant" : "string literal");
-            hasError = true;
-          }
-        } else if (!appendUTF8(codePoint, output)) {
-          if (!hasError) {
-            SourceMgr_reportError(
-                sm,
-                (SMLoc)(cur - expectedDigits - 1),
-                "universal character name specifies invalid Unicode character in %s",
-                isChar ? "character constant" : "string literal");
-            hasError = true;
-          }
+      } else if (codePoint < 0xA0 && codePoint != 0x24 && codePoint != 0x40 && codePoint != 0x60) {
+        // C11 6.4.3p2: only $, @ and ` may be named below 0xA0.
+        if (!hasError) {
+          SourceMgr_reportErrorWithRange(
+              sm,
+              (SMRange){escStart, cur},
+              "universal character name specifies invalid character in %s",
+              what);
+          hasError = true;
+        }
+      } else if (!appendUTF8(codePoint, output)) {
+        // A surrogate or a code point above 0x10FFFF.
+        if (!hasError) {
+          SourceMgr_reportErrorWithRange(
+              sm,
+              (SMRange){escStart, cur},
+              "universal character name specifies invalid Unicode character in %s",
+              what);
+          hasError = true;
         }
       }
       break;
     }
 
     default:
+      // Skip the unknown escape character.
+      ++cur;
       if (!hasError) {
-        SourceMgr_reportError(
-            sm,
-            (SMLoc)cur,
-            "unknown escape sequence '\\%c' in %s",
-            *cur,
-            isChar ? "character constant" : "string literal");
+        SourceMgr_reportErrorWithRange(
+            sm, (SMRange){escStart, cur}, "unknown escape sequence '\\%c' in %s", cur[-1], what);
         hasError = true;
       }
-      // Skip the unknown escape
-      ++cur;
       break;
     }
   }
 
-  // We adjusted `end` to skip the closing quote if it was present.
-  if (end == range.end) {
+  if (!terminated) {
     if (!hasError)
-      SourceMgr_reportError(
-          sm, end, "unterminated %s", isChar ? "char constant" : "string literal");
-    hasError = true;
+      SourceMgr_reportError(sm, range.end, "unterminated %s", what);
+    return false;
+  }
+  if (isChar && cur == range.start + 1) {
+    SourceMgr_reportErrorWithRange(sm, range, "empty character constant");
+    return false;
   }
 
   return !hasError;

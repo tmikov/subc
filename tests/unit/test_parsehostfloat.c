@@ -18,8 +18,8 @@
     TestSourceMgr_setSource(&tsm, source, "test.c");                                           \
     SMRange range = TestSourceMgr_getSourceRange(&tsm);                                        \
     ParsedFloat pf;                                                                            \
-    bool result = parseHostFloat(&tsm.sm, range, &pf);                                         \
-    TEST_ASSERT(result, "parseHostFloat should succeed");                                      \
+    bool result = ParseHostFloat_parse(&tsm.sm, range, &pf);                                   \
+    TEST_ASSERT(result, "ParseHostFloat_parse should succeed");                                \
     TEST_ASSERT(!TestSourceMgr_hasErrors(&tsm), "Should have no errors");                      \
     TEST_ASSERT(pf.kind == expected_kind, "Wrong float kind");                                 \
     switch (pf.kind) {                                                                         \
@@ -51,8 +51,8 @@
     TestSourceMgr_setSource(&tsm, source, "test.c");                  \
     SMRange range = TestSourceMgr_getSourceRange(&tsm);               \
     ParsedFloat pf;                                                   \
-    bool result = parseHostFloat(&tsm.sm, range, &pf);                \
-    TEST_ASSERT(!result, "parseHostFloat should fail");               \
+    bool result = ParseHostFloat_parse(&tsm.sm, range, &pf);          \
+    TEST_ASSERT(!result, "ParseHostFloat_parse should fail");         \
     TEST_ASSERT(TestSourceMgr_hasErrors(&tsm), "Should have errors"); \
     if (!TestSourceMgr_hasErrorContaining(&tsm, error_substring)) {   \
       CapturedDiagnostic *diag = TestSourceMgr_getFirstError(&tsm);   \
@@ -244,8 +244,8 @@ static void test_result_on_error(void) {
     ParsedFloat pf;
     memset(&pf, 0xAA, sizeof(pf));
     TEST_ASSERT(
-        !parseHostFloat(&tsm.sm, TestSourceMgr_getSourceRange(&tsm), &pf),
-        "parseHostFloat should fail");
+        !ParseHostFloat_parse(&tsm.sm, TestSourceMgr_getSourceRange(&tsm), &pf),
+        "ParseHostFloat_parse should fail");
     TEST_ASSERT(pf.kind == PARSED_DOUBLE, "Result kind should be double on error");
     TEST_ASSERT(host_double_to_double(pf.u.doubleValue) == 0.0, "Result should be 0.0 on error");
     TestSourceMgr_done(&tsm);
@@ -266,8 +266,8 @@ static void test_partial_ranges(void) {
   SMRange range = {start, end};
 
   ParsedFloat pf;
-  bool result = parseHostFloat(&tsm.sm, range, &pf);
-  TEST_ASSERT(result, "parseHostFloat should succeed on trimmed range");
+  bool result = ParseHostFloat_parse(&tsm.sm, range, &pf);
+  TEST_ASSERT(result, "ParseHostFloat_parse should succeed on trimmed range");
   TEST_ASSERT(pf.kind == PARSED_FLOAT, "Should parse as float");
   TEST_ASSERT(
       fabsf(host_float_to_float(pf.u.floatValue) - 3.14f) < 0.0001f, "Float value should be 3.14");
@@ -287,7 +287,7 @@ static void checkErrorRange(const char *source, size_t len, size_t rangeEnd) {
   TestSourceMgr_setSource(&tsm, source, "test.c");
   const char *start = tsm.testBuffer->buffer.start;
   ParsedFloat pf;
-  TEST_ASSERT(!parseHostFloat(&tsm.sm, (SMRange){start, start + len}, &pf), "Should fail");
+  TEST_ASSERT(!ParseHostFloat_parse(&tsm.sm, (SMRange){start, start + len}, &pf), "Should fail");
   CapturedDiagnostic *diag = TestSourceMgr_getFirstError(&tsm);
   TEST_ASSERT(diag != NULL, "Should have an error");
   TEST_ASSERT(diag->primaryRange.start == start, "Error range should start at the literal");
@@ -324,9 +324,9 @@ static void test_error_locations(void) {
 
   SMRange range = TestSourceMgr_getSourceRange(&tsm);
   ParsedFloat pf;
-  bool result = parseHostFloat(&tsm.sm, range, &pf);
+  bool result = ParseHostFloat_parse(&tsm.sm, range, &pf);
 
-  TEST_ASSERT(!result, "parseHostFloat should fail");
+  TEST_ASSERT(!result, "ParseHostFloat_parse should fail");
   TEST_ASSERT(TestSourceMgr_hasErrors(&tsm), "Should have errors");
 
   // The error range starts at the literal and ends after the first invalid character, the 'x'.
