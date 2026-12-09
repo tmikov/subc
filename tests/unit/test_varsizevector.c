@@ -29,6 +29,7 @@ static void testVectorCreation(void) {
   TEST_ASSERT(vector2.elementWidth == sizeof(int), "Element width should match");
 
   VarSizeVector_done(&vector2);
+  TEST_PASS();
 }
 
 /// Test push_back and basic access with single-byte elements
@@ -69,6 +70,7 @@ static void testPushBackAndAccessChar(void) {
   TEST_ASSERT(*retrieved == value3, "Back should return last element");
 
   VarSizeVector_done(&vector);
+  TEST_PASS();
 }
 
 /// Test push_back and basic access with struct elements
@@ -108,6 +110,7 @@ static void testPushBackAndAccessStruct(void) {
       memcmp(retrieved->padding, value3.padding, 6) == 0, "Third element padding should match");
 
   VarSizeVector_done(&vector);
+  TEST_PASS();
 }
 
 /// Test pop_back functionality
@@ -125,31 +128,27 @@ static void testPopBack(void) {
 
   TEST_ASSERT(vector.size == 3, "Size should be 3 before pop");
 
-  int popped = *(int *)VarSizeVector_back(&vector);
-  VarSizeVector_popBack(&vector);
-  bool result = true;
-  TEST_ASSERT(result == true, "Pop should succeed");
-  TEST_ASSERT(popped == value3, "Popped value should match last pushed");
+  // popBack returns a pointer to the removed element, just past the new end.
+  int *popped = VarSizeVector_popBack(&vector);
+  TEST_ASSERT(*popped == value3, "Popped value should match last pushed");
   TEST_ASSERT(vector.size == 2, "Size should be 2 after pop");
+  TEST_ASSERT(popped == VarSizeVector_end(&vector), "Popped element should be just past the end");
 
-  popped = *(int *)VarSizeVector_back(&vector);
-  VarSizeVector_popBack(&vector);
-  result = true;
-  TEST_ASSERT(result == true, "Second pop should succeed");
-  TEST_ASSERT(popped == value2, "Popped value should match");
+  popped = VarSizeVector_popBack(&vector);
+  TEST_ASSERT(*popped == value2, "Popped value should match");
   TEST_ASSERT(vector.size == 1, "Size should be 1 after second pop");
 
-  // Test pop without storing result
-  VarSizeVector_popBack(&vector);
-  result = true;
-  TEST_ASSERT(result == true, "Pop without storage should succeed");
+  popped = VarSizeVector_popBack(&vector);
+  TEST_ASSERT(*popped == value1, "Popped value should be the first element");
   TEST_ASSERT(vector.size == 0, "Vector should be empty after final pop");
 
-  // Test pop from empty vector
-  result = (vector.size > 0);
-  TEST_ASSERT(result == false, "Pop from empty vector should fail");
+#ifndef NDEBUG
+  // Popping an empty vector is a precondition violation.
+  TEST_ASSERT_ABORTS(VarSizeVector_popBack(&vector), "Pop from an empty vector should assert");
+#endif
 
   VarSizeVector_done(&vector);
+  TEST_PASS();
 }
 
 /// Test insert and erase functionality
@@ -191,7 +190,22 @@ static void testInsertAndErase(void) {
   retrieved = (char *)VarSizeVector_at(&vector, 2);
   TEST_ASSERT(*retrieved == 'C', "Element 2 should be C");
 
+  TEST_ASSERT(!VarSizeVector_erase(&vector, 3, &erased), "Erase past the end should fail");
+  TEST_ASSERT(VarSizeVector_erase(&vector, 2, NULL), "Erase without output should succeed");
+  TEST_ASSERT(vector.size == 2, "Size should be 2");
+
+#ifndef NDEBUG
+  // The output must not overlap the vector, not even its unused capacity.
+  TEST_ASSERT_ABORTS(
+      VarSizeVector_erase(&vector, 0, VarSizeVector_at(&vector, 1)),
+      "Erasing into an element should assert");
+  TEST_ASSERT_ABORTS(
+      VarSizeVector_erase(&vector, 0, VarSizeVector_end(&vector)),
+      "Erasing into the spare capacity should assert");
+#endif
+
   VarSizeVector_done(&vector);
+  TEST_PASS();
 }
 
 /// Test resize functionality
@@ -235,6 +249,7 @@ static void testResize(void) {
   TEST_ASSERT(*retrieved == 0, "New element should be zero-initialized");
 
   VarSizeVector_done(&vector);
+  TEST_PASS();
 }
 
 /// Test clear and reserve functionality
@@ -259,6 +274,7 @@ static void testClearAndReserve(void) {
   TEST_ASSERT(vector.size == 0, "Size should remain 0 after reserve");
 
   VarSizeVector_done(&vector);
+  TEST_PASS();
 }
 
 /// Test erase range functionality
@@ -267,7 +283,7 @@ static void testEraseRange(void) {
   VarSizeVector_init(&vector, sizeof(char));
 
   char values[] = {'A', 'B', 'C', 'D', 'E'};
-  for (int i = 0; i < 5; i++) {
+  for (int i = 0; i < 5; ++i) {
     memcpy(VarSizeVector_pushBack(&vector), &values[i], vector.elementWidth);
   }
 
@@ -284,6 +300,7 @@ static void testEraseRange(void) {
   TEST_ASSERT(*retrieved == 'E', "Element 2 should be E");
 
   VarSizeVector_done(&vector);
+  TEST_PASS();
 }
 
 /// Test inline storage initialization and basic operations
@@ -300,7 +317,7 @@ static void testInlineStorage(void) {
 
   // Add elements within inline capacity
   char values[] = {'A', 'B', 'C', 'D'};
-  for (int i = 0; i < 4; i++) {
+  for (int i = 0; i < 4; ++i) {
     memcpy(VarSizeVector_pushBack(&vector), &values[i], vector.elementWidth);
   }
 
@@ -308,7 +325,7 @@ static void testInlineStorage(void) {
   TEST_ASSERT(VarSizeVector_isInlineStorage(&vector), "Should still be using inline storage");
 
   // Verify elements
-  for (int i = 0; i < 4; i++) {
+  for (int i = 0; i < 4; ++i) {
     char *retrieved = (char *)VarSizeVector_at(&vector, i);
     TEST_ASSERT(*retrieved == values[i], "Element should match");
   }
@@ -316,6 +333,7 @@ static void testInlineStorage(void) {
   VarSizeVector_done(&vector);
   TEST_ASSERT(vector.size == 0, "Size should be 0 after done");
   TEST_ASSERT(vector.data == inlineStorage, "Should reset to inline storage");
+  TEST_PASS();
 }
 
 /// Test transition from inline to heap storage
@@ -325,7 +343,7 @@ static void testInlineToHeapTransition(void) {
   VarSizeVector_initInline(&vector, sizeof(int), inlineStorage, 4);
 
   // Fill inline storage
-  for (int i = 0; i < 4; i++) {
+  for (int i = 0; i < 4; ++i) {
     int value = i * 10;
     memcpy(VarSizeVector_pushBack(&vector), &value, vector.elementWidth);
   }
@@ -341,12 +359,13 @@ static void testInlineToHeapTransition(void) {
   TEST_ASSERT(vector.data != inlineStorage, "Data pointer should not be inline storage");
 
   // Verify all elements
-  for (int i = 0; i < 5; i++) {
+  for (int i = 0; i < 5; ++i) {
     int *retrieved = (int *)VarSizeVector_at(&vector, i);
     TEST_ASSERT(*retrieved == i * 10, "Element should match after transition");
   }
 
   VarSizeVector_done(&vector);
+  TEST_PASS();
 }
 
 /// Test shrinkToFit with inline storage
@@ -356,7 +375,7 @@ static void testShrinkToFitInline(void) {
   VarSizeVector_initInline(&vector, sizeof(double), inlineStorage, 3);
 
   // Add many elements to force heap allocation
-  for (int i = 0; i < 10; i++) {
+  for (int i = 0; i < 10; ++i) {
     double value = i * 1.5;
     memcpy(VarSizeVector_pushBack(&vector), &value, vector.elementWidth);
   }
@@ -379,10 +398,11 @@ static void testShrinkToFitInline(void) {
   TEST_ASSERT(*elem1 == 1.5, "Second element should be 1.5");
 
   VarSizeVector_done(&vector);
+  TEST_PASS();
 }
 
-/// Test moveInit with inline storage
-static void testMoveInitInline(void) {
+/// Test move() into a destination with inline storage.
+static void testMove(void) {
   // Test 1: Move from inline to inline (fits)
   {
     VarSizeVector src, dst;
@@ -392,7 +412,7 @@ static void testMoveInitInline(void) {
     VarSizeVector_initInline(&src, sizeof(char), srcInline, 4);
 
     char values[] = {'X', 'Y', 'Z'};
-    for (int i = 0; i < 3; i++) {
+    for (int i = 0; i < 3; ++i) {
       memcpy(VarSizeVector_pushBack(&src), &values[i], src.elementWidth);
     }
 
@@ -405,7 +425,7 @@ static void testMoveInitInline(void) {
     TEST_ASSERT(src.data == srcInline, "Src should reset to inline storage");
 
     // Verify data was copied
-    for (int i = 0; i < 3; i++) {
+    for (int i = 0; i < 3; ++i) {
       char *retrieved = (char *)VarSizeVector_at(&dst, i);
       TEST_ASSERT(*retrieved == values[i], "Element should match in dst");
     }
@@ -422,7 +442,7 @@ static void testMoveInitInline(void) {
     VarSizeVector_init(&src, sizeof(int));
 
     // Add many elements to ensure heap allocation
-    for (int i = 0; i < 10; i++) {
+    for (int i = 0; i < 10; ++i) {
       int value = i * 100;
       memcpy(VarSizeVector_pushBack(&src), &value, src.elementWidth);
     }
@@ -441,6 +461,103 @@ static void testMoveInitInline(void) {
     VarSizeVector_done(&src);
     VarSizeVector_done(&dst);
   }
+
+  // Test 3: Move from inline storage too large for dst's inline storage (heap copy), then a heap
+  // src that fits into dst, which is on the heap at that point. Leaks show up under ASan.
+  {
+    VarSizeVector src, dst;
+    int srcInline[3];
+    int dstInline[2];
+
+    VarSizeVector_initInline(&src, sizeof(int), srcInline, 3);
+    for (int i = 0; i < 3; ++i)
+      *(int *)VarSizeVector_pushBack(&src) = i + 1;
+    VarSizeVector_initInline(&dst, sizeof(int), dstInline, 2);
+    VarSizeVector_move(&dst, &src);
+
+    TEST_ASSERT(dst.data != dstInline && dst.data != srcInline, "Dst should get a heap copy");
+    TEST_ASSERT(dst.size == 3 && dst.capacity == 3, "Dst should hold exactly the elements");
+    for (int i = 0; i < 3; ++i)
+      TEST_ASSERT(*(int *)VarSizeVector_at(&dst, i) == i + 1, "Element should match in dst");
+    TEST_ASSERT(src.size == 0 && src.data == srcInline, "Src should be empty and inline");
+    TEST_ASSERT(src.capacity == 3, "Src capacity should be its inline capacity");
+
+    *(int *)VarSizeVector_pushBack(&src) = 7;
+    *(int *)VarSizeVector_pushBack(&src) = 8;
+    VarSizeVector_reserve(&src, 10);
+    TEST_ASSERT(!VarSizeVector_isInlineStorage(&src), "Src should be on the heap");
+    VarSizeVector_move(&dst, &src);
+
+    TEST_ASSERT(dst.data == dstInline, "Dst should copy into its inline storage");
+    TEST_ASSERT(dst.size == 2 && dst.capacity == 2, "Dst should be back to inline capacity");
+    TEST_ASSERT(*(int *)VarSizeVector_at(&dst, 0) == 7, "Element 0 should match in dst");
+    TEST_ASSERT(*(int *)VarSizeVector_at(&dst, 1) == 8, "Element 1 should match in dst");
+    TEST_ASSERT(src.size == 0 && src.data == srcInline, "Src should be empty and inline");
+    TEST_ASSERT(src.capacity == 3, "Src capacity should be its inline capacity");
+
+    VarSizeVector_done(&src);
+    VarSizeVector_done(&dst);
+  }
+  TEST_PASS();
+}
+
+/// Test that erase() rejects an output that only partly overlaps the vector's storage, and
+/// accepts outputs that end right before it or start right after it.
+static void testEraseOutputOverlap(void) {
+  // The vector's storage is the middle of a larger array, so the outputs around it are valid.
+  int backing[8] = {0};
+  VarSizeVector vector;
+  VarSizeVector_initInline(&vector, sizeof(int), &backing[2], 4);
+  *(int *)VarSizeVector_pushBack(&vector) = 1;
+  *(int *)VarSizeVector_pushBack(&vector) = 2;
+  *(int *)VarSizeVector_pushBack(&vector) = 3;
+
+#ifndef NDEBUG
+  // Starts two bytes before the storage and ends inside it.
+  TEST_ASSERT_ABORTS(
+      VarSizeVector_erase(&vector, 0, (char *)&backing[2] - 2),
+      "An output that ends inside the storage should assert");
+  // Starts inside the last slot and ends after the storage.
+  TEST_ASSERT_ABORTS(
+      VarSizeVector_erase(&vector, 0, (char *)&backing[6] - 2),
+      "An output that starts inside the storage should assert");
+#endif
+
+  // Adjacent outputs don't overlap.
+  TEST_ASSERT(VarSizeVector_erase(&vector, 0, &backing[1]), "Erase should succeed");
+  TEST_ASSERT(backing[1] == 1, "The output before the storage should receive the element");
+  TEST_ASSERT(VarSizeVector_erase(&vector, 0, &backing[6]), "Erase should succeed");
+  TEST_ASSERT(backing[6] == 2, "The output after the storage should receive the element");
+  TEST_ASSERT(vector.size == 1 && *(int *)VarSizeVector_at(&vector, 0) == 3, "3 should remain");
+
+  VarSizeVector_done(&vector);
+  TEST_PASS();
+}
+
+/// Test the preconditions of initInline() and end().
+static void testPreconditions(void) {
+#ifndef NDEBUG
+  TEST_ASSERT_ABORTS(
+      {
+        VarSizeVector v;
+        int storage[1];
+        VarSizeVector_initInline(&v, sizeof(int), storage, 0);
+      },
+      "Inline storage with capacity 0 should assert");
+  TEST_ASSERT_ABORTS(
+      {
+        VarSizeVector v;
+        VarSizeVector_initInline(&v, sizeof(int), NULL, 2);
+      },
+      "Capacity without inline storage should assert");
+  TEST_ASSERT_ABORTS(
+      {
+        VarSizeVector *volatile v = NULL;
+        VarSizeVector_end(v);
+      },
+      "end(NULL) should assert before dereferencing");
+#endif
+  TEST_PASS();
 }
 
 /// Test struct with inline storage
@@ -455,7 +572,7 @@ static void testStructInlineStorage(void) {
   VarSizeVector_initInline(&container.vector, sizeof(TestStruct), container.inlineStorage, 3);
 
   TestStruct values[] = {{100, "one"}, {200, "two"}};
-  for (int i = 0; i < 2; i++) {
+  for (int i = 0; i < 2; ++i) {
     memcpy(VarSizeVector_pushBack(&container.vector), &values[i], container.vector.elementWidth);
   }
 
@@ -466,6 +583,7 @@ static void testStructInlineStorage(void) {
   TEST_ASSERT(retrieved->value == 100, "First struct value should match");
 
   VarSizeVector_done(&container.vector);
+  TEST_PASS();
 }
 
 /// Read the int at \p index.
@@ -529,6 +647,7 @@ static void testInsertAliased(void) {
   TEST_ASSERT(first->bytes[0] == 'b' && first->bytes[99] == 'b', "Wide element should be copied");
   TEST_ASSERT(((Wide *)VarSizeVector_at(&vector, 1))->bytes[50] == 'a', "Element 0 moved up");
   VarSizeVector_done(&vector);
+  TEST_PASS();
 }
 
 /// Test resize() with a fill element that points into the vector itself.
@@ -551,6 +670,7 @@ static void testResizeAliased(void) {
   for (size_t i = 5; i < 8; ++i)
     TEST_ASSERT(intAt(&vector, i) == 5, "New elements should be copies of the popped element");
   VarSizeVector_done(&vector);
+  TEST_PASS();
 }
 
 /// Test a vector with no storage at all (data is NULL): iterators, growth, shrinking and moving
@@ -592,6 +712,7 @@ static void testNoStorage(void) {
   VarSizeVector_done(&vector);
   // A second done is harmless.
   VarSizeVector_done(&vector);
+  TEST_PASS();
 }
 
 /// Test that capacities whose size in bytes overflows abort instead of allocating a wrapped-around
@@ -618,6 +739,7 @@ static void testCapacityOverflow(void) {
         VarSizeVector_reserve(&v, SIZE_MAX / sizeof(int) + 1);
       },
       "reserve on the heap should abort when the size overflows");
+  TEST_PASS();
 }
 
 int test_varsizevector_main(void) {
@@ -626,17 +748,19 @@ int test_varsizevector_main(void) {
   testPushBackAndAccessStruct();
   testPopBack();
   testInsertAndErase();
+  testEraseOutputOverlap();
   testResize();
   testClearAndReserve();
   testEraseRange();
   testInlineStorage();
   testInlineToHeapTransition();
   testShrinkToFitInline();
-  testMoveInitInline();
+  testMove();
   testStructInlineStorage();
   testInsertAliased();
   testResizeAliased();
   testNoStorage();
+  testPreconditions();
 
   printf("All VarSizeVector tests passed!\n");
   testCapacityOverflow();

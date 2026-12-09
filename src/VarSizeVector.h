@@ -6,7 +6,6 @@
 #include <assert.h>
 #include <stdbool.h>
 #include <stddef.h>
-#include <string.h>
 
 /// \file VarSizeVector.h
 /// Dynamic array implementation for elements of variable width specified at construction time,
@@ -58,8 +57,9 @@ static inline void VarSizeVector_init(VarSizeVector *vector, size_t elementWidth
 /// reserve() afterwards to preallocate a larger capacity.
 /// \param vector Pointer to vector to initialize (must not be NULL)
 /// \param elementWidth Width of each element in bytes (must be > 0)
-/// \param inlineStorage Inline storage buffer of \p inlineCapacity elements. May be NULL only
-///   if \p inlineCapacity is 0, which is equivalent to initCapacity(vector, elementWidth, 0).
+/// \param inlineStorage Inline storage buffer of \p inlineCapacity elements, suitably aligned for
+///   the element type (e.g. an array of it). NULL if and only if \p inlineCapacity is 0, which is
+///   equivalent to initCapacity(vector, elementWidth, 0).
 /// \param inlineCapacity Number of elements that fit in \p inlineStorage
 void VarSizeVector_initInline(
     VarSizeVector *vector,
@@ -125,6 +125,7 @@ static inline void *VarSizeVector_begin(VarSizeVector *vector) {
 /// \param vector Vector to access (must not be NULL)
 /// \return Pointer one past the last element. May be NULL if the vector has no storage.
 static inline void *VarSizeVector_end(VarSizeVector *vector) {
+  assert(vector != NULL && "vector cannot be NULL");
   return VarSizeVector_atEnd(vector, vector->size);
 }
 
@@ -153,7 +154,10 @@ static inline void *VarSizeVector_pushBack(VarSizeVector *vector) {
   }
 }
 
-/// Pop the last element from the vector, which must not be empty.
+/// Pop the last element from the vector, which must not be empty. Unlike the popBack() of
+/// VoidVector and SmallVector, which return NULL for an empty vector, popping an empty
+/// VarSizeVector is a precondition violation: it asserts, and in release builds the result is
+/// undefined.
 /// \param vector Vector to modify (must not be NULL, must not be empty)
 /// \return a pointer to the popped element. It stays in the storage past the end of the vector,
 ///   so the pointer is valid only until the next operation that modifies the vector.
@@ -193,9 +197,10 @@ void VarSizeVector_insert(VarSizeVector *vector, size_t index, const void *eleme
 /// Remove the element at the specified position, shifting the following elements down.
 /// \param vector Vector to modify (must not be NULL)
 /// \param index Position to remove from
-/// \param element_out If not NULL, receives a copy of the removed element (\c elementWidth bytes)
+/// \param elementOut If not NULL, receives a copy of the removed element (\c elementWidth bytes).
+///   It must not overlap the vector's storage (asserted).
 /// \return true if the element was removed, false if \p index >= size (nothing is changed)
-bool VarSizeVector_erase(VarSizeVector *vector, size_t index, void *element_out);
+bool VarSizeVector_erase(VarSizeVector *vector, size_t index, void *elementOut);
 
 /// Remove the elements in the range [first, last), shifting the following elements down.
 /// \param vector Vector to modify (must not be NULL)
@@ -221,13 +226,12 @@ void VarSizeVector_shrinkToFit(VarSizeVector *vector);
 /// \param src Initialized vector to move from (must not be NULL, must not be \p dest)
 void VarSizeVector_move(VarSizeVector *dest, VarSizeVector *src);
 
-/// Check if vector is currently using inline storage
+/// Check whether the vector is not using heap storage.
 /// \param vector Vector to check (must not be NULL)
-/// \return true if using inline storage, false if using heap storage
+/// \return true if the vector uses its inline storage, or has neither inline storage nor a heap
+///   block (\c data is NULL); false if it uses heap storage
 static inline bool VarSizeVector_isInlineStorage(const VarSizeVector *vector) {
   assert(vector != NULL && "vector cannot be NULL");
-  // Note that this returns true for NULL inline storage, which is technically correct.
-  // An empty array is in inline storage by definition.
   return vector->data == vector->inlineStorage;
 }
 

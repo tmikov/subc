@@ -8,9 +8,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-// To save typing
-#define isInlineStorage(vector) VarSizeVector_isInlineStorage(vector)
-
 /// Check whether an element passed by pointer overlaps the storage of \p vector (all \c capacity
 /// elements, including the ones past \c size, such as an element returned by popBack()).
 /// \param vector the vector (must not be NULL)
@@ -60,7 +57,7 @@ static void ensureCapacity(VarSizeVector *vector, size_t minCapacity) {
   // NOTE: Since the capacity is insufficient and is at least inlineCapacity, then we must always
   // transition into dynamic storage.
 
-  if (isInlineStorage(vector)) {
+  if (VarSizeVector_isInlineStorage(vector)) {
     void *newData = xmallocArray(newCapacity, vector->elementWidth);
     // Without inline storage, data is NULL and size is 0; memcpy must not see a NULL pointer.
     if (vector->size)
@@ -98,7 +95,7 @@ void VarSizeVector_initInline(
   assert(elementWidth > 0 && "elementWidth must be greater than 0");
   assert(
       !inlineStorage == !inlineCapacity &&
-      "inlineStorage must be provided if inlineCapacity is non-zero");
+      "inlineStorage must be NULL if and only if inlineCapacity is 0");
 
   vector->size = 0;
   vector->elementWidth = elementWidth;
@@ -111,7 +108,7 @@ void VarSizeVector_initInline(
 void VarSizeVector_done(VarSizeVector *vector) {
   assert(vector != NULL && "vector cannot be NULL");
 
-  if (!isInlineStorage(vector))
+  if (!VarSizeVector_isInlineStorage(vector))
     free(vector->data);
 
   // Reset to an empty but valid state
@@ -150,7 +147,7 @@ void VarSizeVector_resize(VarSizeVector *vector, size_t newSize, const void *fil
 
     // Fill new elements with fillElement
     if (fillElement != NULL) {
-      for (size_t i = vector->size; i < newSize; i++) {
+      for (size_t i = vector->size; i < newSize; ++i) {
         void *dest = (char *)vector->data + (i * vector->elementWidth);
         memcpy(dest, fillElement, vector->elementWidth);
       }
@@ -197,19 +194,22 @@ void VarSizeVector_insert(VarSizeVector *vector, size_t index, const void *eleme
 
   void *insertDest = (char *)vector->data + (index * vector->elementWidth);
   memcpy(insertDest, element, vector->elementWidth);
-  vector->size++;
+  ++vector->size;
   free(elementCopy);
 }
 
-bool VarSizeVector_erase(VarSizeVector *vector, size_t index, void *element_out) {
+bool VarSizeVector_erase(VarSizeVector *vector, size_t index, void *elementOut) {
   assert(vector != NULL && "vector cannot be NULL");
+  assert(
+      (elementOut == NULL || !overlapsStorage(vector, elementOut)) &&
+      "elementOut must not overlap the vector");
 
   if (index >= vector->size)
     return false;
 
-  if (element_out != NULL) {
+  if (elementOut != NULL) {
     void *src = (char *)vector->data + (index * vector->elementWidth);
-    memcpy(element_out, src, vector->elementWidth);
+    memcpy(elementOut, src, vector->elementWidth);
   }
 
   // Shift elements to the left to fill the gap
@@ -220,7 +220,7 @@ bool VarSizeVector_erase(VarSizeVector *vector, size_t index, void *element_out)
     memmove(dest, src, bytesToMove);
   }
 
-  vector->size--;
+  --vector->size;
   return true;
 }
 
@@ -230,9 +230,8 @@ bool VarSizeVector_eraseRange(VarSizeVector *vector, size_t first, size_t last) 
   if (first > last || last > vector->size)
     return false;
 
-  if (first == last) {
+  if (first == last)
     return true; // Empty range, nothing to do
-  }
 
   size_t elementsToRemove = last - first;
 
@@ -254,7 +253,7 @@ void VarSizeVector_shrinkToFit(VarSizeVector *vector) {
   if (vector->size >= vector->capacity)
     return;
   // If we are using inline storage, it is already shrunk.
-  if (isInlineStorage(vector))
+  if (VarSizeVector_isInlineStorage(vector))
     return;
 
   // If the size is less than or equal to inline capacity, we can switch back to inline storage.
@@ -289,7 +288,7 @@ void VarSizeVector_move(VarSizeVector *dest, VarSizeVector *src) {
     dest->size = src->size;
   } else {
     // Source data is too large for dest's inline storage.
-    if (isInlineStorage(src)) {
+    if (VarSizeVector_isInlineStorage(src)) {
       dest->data = xmallocArray(src->size, src->elementWidth);
       memcpy(dest->data, src->data, src->size * src->elementWidth);
       dest->size = src->size;
