@@ -11,9 +11,14 @@
 ///
 /// A node pointer stays valid until that node is removed or the tree is cleared or destroyed;
 /// inserting or removing other nodes does not move it.
+///
+/// The payload of a node may be modified through RBTree_nodeData(), but only in ways that do not
+/// change how it compares with the other payloads: the tree is not re-sorted, so a change of the
+/// order breaks every later search and the iteration order.
 
 #include "FixedSizePool.h"
 
+#include <assert.h>
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -21,7 +26,8 @@
 /// Comparison function type for RBTree elements.
 ///
 /// The tree always passes the searched or inserted value as \p a and the payload of a node in the
-/// tree as \p b.
+/// tree as \p b. It must define a strict weak order, and the order of the payloads in the tree
+/// must not change while they are in it (see RBTree_nodeData()).
 ///
 /// \param a the value being searched for or inserted
 /// \param b the payload of a node in the tree
@@ -33,44 +39,46 @@ typedef int (*RBTreeCmp)(const void *a, const void *b, void *context);
 struct RBTreeNode;
 typedef struct RBTreeNode RBTreeNode;
 
-/// The Red-Black tree structure.
+/// The Red-Black tree structure. All fields are private: use the functions below.
 struct RBTree {
   /// Root of the tree.
-  RBTreeNode *root;
+  RBTreeNode *root_;
   /// Number of nodes in the tree.
-  size_t size;
+  size_t size_;
   /// Size of each payload in bytes.
-  size_t payloadSize;
+  size_t payloadSize_;
   /// Comparison function.
-  RBTreeCmp cmp;
+  RBTreeCmp cmp_;
   /// User context for comparison function.
-  void *cmpContext;
+  void *cmpContext_;
   /// Pool for node allocation.
-  FixedSizePool nodePool;
+  FixedSizePool nodePool_;
 };
 typedef struct RBTree RBTree;
 
 /// Color of a Red-Black tree node.
 typedef enum { RB_BLACK = 0, RB_RED = 1 } RBColor;
 
-/// A node in the Red-Black tree.
+/// A node in the Red-Black tree. All fields are private: use RBTree_nodeData() to reach the
+/// payload and RBTree_next()/RBTree_prev() to walk the tree.
 struct RBTreeNode {
-  /// Parent node.
-  RBTreeNode *parent;
+  /// Parent node, NULL for the root.
+  RBTreeNode *parent_;
   /// Left child.
-  RBTreeNode *left;
+  RBTreeNode *left_;
   /// Right child.
-  RBTreeNode *right;
+  RBTreeNode *right_;
   /// Node color (RED or BLACK).
-  RBColor color;
+  RBColor color_;
   /// Payload data follows immediately after this struct.
-  _Alignas(max_align_t) char data[];
+  _Alignas(max_align_t) char data_[];
 };
 
 /// Initialize a new, empty Red-Black tree. No memory is allocated until the first insertion.
 /// \param tree Pointer to the tree structure to initialize, must not be NULL
-/// \param payloadSize Size of each payload in bytes, must be greater than 0. A size too large to
-///   add a node header to aborts, like a failed allocation.
+/// \param payloadSize Size of each payload in bytes, must be greater than 0. A size so large that a
+///   chunk of nodes would not fit in half of the address space aborts, like a failed allocation
+///   (such a chunk could never be allocated).
 /// \param cmp Comparison function for ordering elements, must not be NULL
 /// \param cmpContext User context passed to comparison function
 void RBTree_init(RBTree *tree, size_t payloadSize, RBTreeCmp cmp, void *cmpContext);
@@ -154,10 +162,16 @@ RBTreeNode *RBTree_next(RBTreeNode *node);
 RBTreeNode *RBTree_prev(RBTreeNode *node);
 
 /// Get the payload from a node.
+///
+/// The payload may be modified, but only in ways that keep its order relative to the other
+/// payloads in the tree: the tree is not re-sorted, so for example changing a key breaks later
+/// searches and the iteration order.
+///
 /// \param node The node, must not be NULL
 /// \return Pointer to the payload, aligned to max_align_t.
 static inline void *RBTree_nodeData(RBTreeNode *node) {
-  return node->data;
+  assert(node && "node must not be NULL");
+  return node->data_;
 }
 
 /// Find the first element not less than the given value (lower bound).

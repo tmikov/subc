@@ -275,12 +275,228 @@ static void testContracts(void) {
   TEST_ASSERT_ABORTS(RBTree_removeNode(&tree, NULL), "removeNode(NULL node) should assert");
   TEST_ASSERT_ABORTS(RBTree_next(NULL), "next(NULL) should assert");
   TEST_ASSERT_ABORTS(RBTree_prev(NULL), "prev(NULL) should assert");
+  TEST_ASSERT_ABORTS(RBTree_nodeData(NULL), "nodeData(NULL) should assert");
   RBTree_done(&tree);
 #endif
 
   // Not an assert: works under NDEBUG too.
   TEST_ASSERT_ABORTS(
       RBTree_init(&tree, SIZE_MAX, intCmp, NULL), "a payload too large for a node should abort");
+  // The node size fits in size_t, but rounding it up to the alignment wraps.
+  TEST_ASSERT_ABORTS(
+      RBTree_init(&tree, SIZE_MAX - sizeof(RBTreeNode), intCmp, NULL),
+      "a payload whose rounded node size wraps should abort");
+  // The rounded node size fits, but a chunk of nodes does not.
+  TEST_ASSERT_ABORTS(
+      RBTree_init(&tree, SIZE_MAX / 8, intCmp, NULL),
+      "a payload too large for a chunk should abort");
+}
+
+/// State of the randomized invariant test.
+struct InvariantState {
+  /// xorshift state.
+  uint64_t seed;
+  /// The first invariant violation found by checkSubtree(), or NULL.
+  const char *broken;
+};
+typedef struct InvariantState InvariantState;
+
+/// Record an invariant violation, unless an earlier one is already recorded.
+/// \param st the test state
+/// \param what description of the violation
+static void reportBroken(InvariantState *st, const char *what) {
+  if (!st->broken)
+    st->broken = what;
+}
+
+/// Return the next pseudo-random number.
+/// \param st the test state
+/// \return a pseudo-random number
+static unsigned nextRandom(InvariantState *st) {
+  st->seed ^= st->seed << 13;
+  st->seed ^= st->seed >> 7;
+  st->seed ^= st->seed << 17;
+  return (unsigned)st->seed;
+}
+
+/// Check the red-black and search-tree invariants of a subtree, recording the first violation in
+/// \p st->broken.
+/// \param st the test state
+/// \param node root of the subtree, may be NULL
+/// \param parent the expected parent of \p node
+/// \param lo if not NULL, every value in the subtree must be greater than *lo
+/// \param hi if not NULL, every value in the subtree must be less than *hi
+/// \param count incremented for every node
+/// \return the black height of the subtree (counting the NULL leaves as 1)
+static int checkSubtree(
+    InvariantState *st,
+    const RBTreeNode *node,
+    const RBTreeNode *parent,
+    const int *lo,
+    const int *hi,
+    size_t *count) {
+  if (!node)
+    return 1;
+  if (node->parent_ != parent)
+    reportBroken(st, "wrong parent link");
+  int v = *(const int *)node->data_;
+  if ((lo && v <= *lo) || (hi && v >= *hi))
+    reportBroken(st, "values out of order");
+  if (node->color_ == RB_RED &&
+      ((node->left_ && node->left_->color_ == RB_RED) ||
+       (node->right_ && node->right_->color_ == RB_RED)))
+    reportBroken(st, "red node with a red child");
+  ++*count;
+  int left = checkSubtree(st, node->left_, node, lo, &v, count);
+  int right = checkSubtree(st, node->right_, node, &v, hi, count);
+  if (left != right)
+    reportBroken(st, "unequal black heights");
+  return left + (node->color_ == RB_BLACK);
+}
+
+/// Check the invariants of a whole tree of int payloads and its node count.
+/// \param st the test state
+/// \param tree the tree
+/// \param count the expected number of nodes
+/// \param when describes the moment of the check, printed with a violation
+static void checkTree(InvariantState *st, const RBTree *tree, size_t count, const char *when) {
+  TEST_ASSERT(!tree->root_ || tree->root_->color_ == RB_BLACK, "the root is black");
+  size_t seen = 0;
+  checkSubtree(st, tree->root_, NULL, NULL, NULL, &seen);
+  if (st->broken)
+    printf("%s: %s\n", when, st->broken);
+  TEST_ASSERT(st->broken == NULL, "red-black invariants hold");
+  TEST_ASSERT(seen == count && RBTree_size(tree) == count, "node count matches");
+}
+
+/// Check that a tree of int payloads is empty in every way it can be queried, and that it can be
+/// inserted into again.
+/// \param tree the tree
+static void checkEmptyAndReusable(RBTree *tree) {
+  int k = 5;
+  TEST_ASSERT(RBTree_isEmpty(tree) && RBTree_size(tree) == 0, "the tree is empty");
+  TEST_ASSERT(tree->root_ == NULL, "an empty tree has no root");
+  TEST_ASSERT(RBTree_first(tree) == NULL && RBTree_last(tree) == NULL, "no first or last node");
+  TEST_ASSERT(RBTree_find(tree, &k) == NULL, "find in an empty tree");
+  TEST_ASSERT(
+      RBTree_lowerBound(tree, &k) == NULL && RBTree_upperBound(tree, &k) == NULL,
+      "bounds in an empty tree");
+
+  bool inserted;
+  RBTreeNode *node = RBTree_insert(tree, &k, &inserted);
+  TEST_ASSERT(inserted && RBTree_size(tree) == 1, "insert into the emptied tree");
+  TEST_ASSERT(RBTree_find(tree, &k) == node && RBTree_first(tree) == node, "find it again");
+  TEST_ASSERT(node->parent_ == NULL && node->color_ == RB_BLACK, "it is the black root");
+}
+
+/// Remove the only node of a tree, then drain a larger tree node by node down to empty.
+static void testRemoveLast(void) {
+  RBTree tree;
+  RBTree_init(&tree, sizeof(int), intCmp, NULL);
+  int one = 1;
+  RBTree_removeNode(&tree, RBTree_insert(&tree, &one, NULL));
+  checkEmptyAndReusable(&tree);
+  RBTree_done(&tree);
+
+  InvariantState st = {12345, NULL};
+  RBTree_init(&tree, sizeof(int), intCmp, NULL);
+  enum { N = 200 };
+  for (int i = 0; i < N; ++i) {
+    int v = (i * 73) % N;
+    RBTree_insert(&tree, &v, NULL);
+  }
+  // Remove the first, the last or the root in turn, checking the tree after every removal.
+  for (size_t left = N; left > 0; --left) {
+    RBTreeNode *victim;
+    switch (nextRandom(&st) % 3) {
+    case 0:
+      victim = RBTree_first(&tree);
+      break;
+    case 1:
+      victim = RBTree_last(&tree);
+      break;
+    default:
+      victim = tree.root_;
+      break;
+    }
+    int v = *(int *)RBTree_nodeData(victim);
+    RBTree_removeNode(&tree, victim);
+    TEST_ASSERT(RBTree_find(&tree, &v) == NULL, "the removed value is gone");
+    checkTree(&st, &tree, left - 1, "draining");
+  }
+  checkEmptyAndReusable(&tree);
+  RBTree_done(&tree);
+}
+
+/// Randomized insertions, removals and bound searches against a reference set, checking the
+/// red-black invariants, the parent links, and that removing a node does not move the others.
+static void testInvariants(void) {
+  enum { M = 300, OPS = 60000 };
+  InvariantState st = {88172645463325252ULL, NULL};
+  bool present[M] = {false};
+  size_t count = 0;
+  RBTree tree;
+  RBTree_init(&tree, sizeof(int), intCmp, NULL);
+
+  for (int op = 0; op < OPS; ++op) {
+    int k = (int)(nextRandom(&st) % M);
+    unsigned what = nextRandom(&st) % 10;
+    if (what < 5) {
+      bool inserted;
+      RBTreeNode *node = RBTree_insert(&tree, &k, &inserted);
+      TEST_ASSERT(inserted == !present[k], "insert reports whether the key was new");
+      TEST_ASSERT(*(int *)RBTree_nodeData(node) == k, "insert returns the key's node");
+      if (inserted) {
+        present[k] = true;
+        ++count;
+      }
+    } else if (what < 9) {
+      RBTreeNode *node = RBTree_find(&tree, &k);
+      TEST_ASSERT((node != NULL) == present[k], "find agrees with the reference set");
+      if (!node)
+        continue;
+      // Removing a node must leave the other nodes where they are.
+      RBTreeNode *prev = RBTree_prev(node);
+      RBTreeNode *next = RBTree_next(node);
+      int prevValue = prev ? *(int *)RBTree_nodeData(prev) : -1;
+      int nextValue = next ? *(int *)RBTree_nodeData(next) : -1;
+      RBTree_removeNode(&tree, node);
+      present[k] = false;
+      --count;
+      TEST_ASSERT(!prev || RBTree_find(&tree, &prevValue) == prev, "prev node stays in place");
+      TEST_ASSERT(!next || RBTree_find(&tree, &nextValue) == next, "next node stays in place");
+      TEST_ASSERT(!prev || RBTree_next(prev) == next, "neighbours are linked after removal");
+    } else {
+      int lower = -1, upper = -1;
+      for (int j = M - 1; j >= k; --j) {
+        if (!present[j])
+          continue;
+        lower = j;
+        if (j > k)
+          upper = j;
+      }
+      RBTreeNode *lb = RBTree_lowerBound(&tree, &k);
+      RBTreeNode *ub = RBTree_upperBound(&tree, &k);
+      TEST_ASSERT((lb ? *(int *)RBTree_nodeData(lb) : -1) == lower, "lowerBound");
+      TEST_ASSERT((ub ? *(int *)RBTree_nodeData(ub) : -1) == upper, "upperBound");
+    }
+
+    if (op % 37 == 0)
+      checkTree(&st, &tree, count, "random operations");
+  }
+
+  // Walk backwards over everything that is left.
+  size_t seen = 0;
+  int prev = M;
+  for (RBTreeNode *node = RBTree_last(&tree); node; node = RBTree_prev(node)) {
+    int v = *(int *)RBTree_nodeData(node);
+    TEST_ASSERT(v < prev && present[v], "backward iteration is in order");
+    prev = v;
+    ++seen;
+  }
+  TEST_ASSERT(seen == count, "backward iteration visits every node");
+
+  RBTree_done(&tree);
 }
 
 /// Test with string payloads.
@@ -415,6 +631,8 @@ int test_rbtree_main(void) {
   testClear();
   testEmbedding();
   testStress();
+  testInvariants();
+  testRemoveLast();
 
   TEST_PASS();
   return 0;
