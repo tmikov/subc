@@ -10,7 +10,8 @@
 ///
 /// Key features:
 /// - String deduplication: identical strings share the same memory
-/// - O(1) lookup after initial interning
+/// - Lookup takes O(key length) on average: StringTable_getString() hashes the key and compares
+///   it with the stored strings, even for a string that was interned before
 /// - Uses external BumpAlloc for efficient memory allocation
 /// - Non-owning: does not manage the BumpAlloc lifetime
 ///
@@ -49,12 +50,12 @@ typedef struct UniqStringM {
 /// Consumers of this type should use const pointers to ensure immutability.
 typedef const UniqStringM UniqString;
 
-/// String interning table
+/// String interning table. All fields are private.
 typedef struct StringTable {
   /// Hash table mapping StringRef to UniqString*
-  StringRefVoidTable table;
+  StringRefVoidTable table_;
   /// External allocator for UniqString instances
-  BumpAlloc *allocator;
+  BumpAlloc *allocator_;
 } StringTable;
 
 /// Initialize a string table with default capacity.

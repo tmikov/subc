@@ -1,8 +1,13 @@
+/// \file test_string_table.c
+/// Unit tests for the string interning table.
+
+#include "StringTable.h"
+
+#include "BumpAlloc.h"
+#include "StringRefKey.h"
 #include "test_common.h"
 
 #include <string.h>
-#include "BumpAlloc.h"
-#include "StringTable.h"
 
 /// Test basic string interning
 static void testBasicInterning(void) {
@@ -359,6 +364,50 @@ static void testDone(void) {
   TEST_PASS();
 }
 
+/// Test that strings with embedded NUL bytes are compared over their whole length.
+static void testEmbeddedNul(void) {
+  BumpAlloc alloc;
+  BumpAlloc_init(&alloc, 1024, 64 * 1024, 4096);
+
+  StringTable table;
+  StringTable_init(&table, &alloc);
+
+  // Two keys of equal length that differ only after the NUL and share a bucket at the default
+  // capacity of 256, so that the table must compare them past the NUL.
+  const char k1[] = {'a', 0, 1, 2};
+  const char k2[] = {'a', 0, 1, 19};
+  StringRef r1 = StringRef_fromData(k1, 4);
+  StringRef r2 = StringRef_fromData(k2, 4);
+  TEST_ASSERT(
+      (StringRefKey_hashKey(&r1) & 255) == (StringRefKey_hashKey(&r2) & 255),
+      "the keys should share a bucket (pick new keys if the hash changed)");
+
+  const UniqString *s1 = StringTable_getString(&table, r1);
+  const UniqString *s2 = StringTable_getString(&table, r2);
+  TEST_ASSERT(s1 != s2, "Strings differing only after a NUL should be distinct");
+  TEST_ASSERT(s1->str.length == 4 && memcmp(s1->data, k1, 4) == 0, "All bytes are copied");
+  TEST_ASSERT(s2->str.length == 4 && memcmp(s2->data, k2, 4) == 0, "All bytes are copied");
+  TEST_ASSERT(s1->data[4] == '\0', "The copy is null-terminated after the length");
+
+  // Separate copies of each key find their own UniqString.
+  char k1Copy[] = {'a', 0, 1, 2};
+  char k2Copy[] = {'a', 0, 1, 19};
+  TEST_ASSERT(
+      StringTable_getString(&table, StringRef_fromData(k1Copy, 4)) == s1,
+      "A copy of the first key should give its UniqString");
+  TEST_ASSERT(
+      StringTable_getString(&table, StringRef_fromData(k2Copy, 4)) == s2,
+      "A copy of the second key should give its UniqString");
+
+  // A prefix ending before the NUL is a different string.
+  const UniqString *s3 = StringTable_getString(&table, StringRef_fromData(k1, 1));
+  TEST_ASSERT(s3 != s1 && s3 != s2, "A prefix ending before the NUL should be distinct");
+
+  StringTable_done(&table);
+  BumpAlloc_done(&alloc);
+  TEST_PASS();
+}
+
 int test_string_table_main(void) {
   testBasicInterning();
   testDifferentStrings();
@@ -371,6 +420,7 @@ int test_string_table_main(void) {
   testUnicodeStrings();
   testAllocatorOwnership();
   testDone();
+  testEmbeddedNul();
 
   return 0;
 }
