@@ -74,16 +74,6 @@ void VectorTempl_pushBackSlow(VectorTempl *vector, ELEMENT_TYPE value) {
   ++vector->size;
 }
 
-ELEMENT_TYPE *VectorTempl_popBack(VectorTempl *vector) {
-  assert(vector != NULL && "vector cannot be NULL");
-
-  if (vector->size == 0)
-    return NULL;
-
-  --vector->size;
-  return &vector->data[vector->size];
-}
-
 void VectorTempl_reserve(VectorTempl *vector, size_t newCapacity) {
   assert(vector != NULL && "vector cannot be NULL");
 

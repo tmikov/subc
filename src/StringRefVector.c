@@ -1,5 +1,5 @@
 /// Generated from small_vector.templ.c.
-/// hash: b94cd194f270f4f0fa79586529d151c5
+/// hash: 0c5c438eb6099c3681efcbec303b5077
 /// -DELEMENT_TYPE_DECL=#include "StringRef.h"
 /// -DSmallVectorTempl=StringRefVector
 /// -DELEMENT_TYPE=StringRef
@@ -91,15 +91,19 @@ void StringRefVector_move(StringRefVector *dest, StringRefVector *src) {
   // Free dest memory and reset it to inline storage.
   StringRefVector_done(dest);
 
-  // Can source data fit into dest's inline storage?
-  if (src->size <= dest->inlineCapacity) {
+  // Copy the elements into dest's inline storage if they fit. Without inline storage, dest takes
+  // over the heap block of src, even an empty one, like VoidVector_move(); if src has no heap
+  // block and is empty, there is nothing to take over or copy.
+  bool copyToInline = dest->inlineCapacity != 0 ? src->size <= dest->inlineCapacity
+                                                : src->size == 0 && isInlineStorage(src);
+  if (copyToInline) {
     // dest->inlineStorage may be NULL (with size 0); memcpy must not see a NULL pointer.
     if (src->size)
       memcpy(dest->inlineStorage, src->data, src->size * sizeof(StringRef));
     dest->data = dest->inlineStorage;
     dest->size = src->size;
   } else {
-    // Source data is too large for dest's inline storage.
+    // dest has no inline storage, or the elements don't fit in it.
     if (isInlineStorage(src)) {
       dest->data = xmallocArray(src->size, sizeof(StringRef));
       memcpy(dest->data, src->data, src->size * sizeof(StringRef));
@@ -142,16 +146,6 @@ void StringRefVector_pushBackSlow(StringRefVector *vector, StringRef value) {
 
   vector->data[vector->size] = value;
   ++vector->size;
-}
-
-StringRef *StringRefVector_popBack(StringRefVector *vector) {
-  assert(vector != NULL && "vector cannot be NULL");
-
-  if (vector->size == 0)
-    return NULL;
-
-  --vector->size;
-  return &vector->data[vector->size];
 }
 
 void StringRefVector_reserve(StringRefVector *vector, size_t newCapacity) {

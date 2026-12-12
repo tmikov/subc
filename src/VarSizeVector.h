@@ -15,9 +15,9 @@
 /// atEnd(), front(), back(), begin(), end(), pushBack() and popBack(), or taken from \c data) are
 /// invalidated by any operation that may reallocate or move the storage: pushBack(), insert(),
 /// reserve(), resize(), shrinkToFit(), move() and done(). insert() and resize() accept an element
-/// pointing into the vector itself; pushBack() returns uninitialized storage, so copying an
-/// element of the vector into it is NOT safe (the source may move when the vector grows): use
-/// insert() at index \c size instead.
+/// pointing into the vector itself, and erase() an output pointing into it; pushBack() returns
+/// uninitialized storage, so copying an element of the vector into it is NOT safe (the source may
+/// move when the vector grows): use insert() at index \c size instead.
 ///
 /// Like xmalloc(), the functions never fail: running out of memory, or a capacity whose size in
 /// bytes does not fit in size_t, aborts the program.
@@ -58,9 +58,8 @@ static inline void VarSizeVector_init(VarSizeVector *vector, size_t elementWidth
 /// \param vector Pointer to vector to initialize (must not be NULL)
 /// \param elementWidth Width of each element in bytes (must be > 0)
 /// \param inlineStorage Inline storage buffer of \p inlineCapacity elements, suitably aligned for
-///   the element type (e.g. an array of it). NULL if and only if \p inlineCapacity is 0, which is
-///   equivalent to initCapacity(vector, elementWidth, 0).
-/// \param inlineCapacity Number of elements that fit in \p inlineStorage
+///   the element type, e.g. an array of it (must not be NULL)
+/// \param inlineCapacity Number of elements that fit in \p inlineStorage (must be > 0)
 void VarSizeVector_initInline(
     VarSizeVector *vector,
     size_t elementWidth,
@@ -154,13 +153,10 @@ static inline void *VarSizeVector_pushBack(VarSizeVector *vector) {
   }
 }
 
-/// Pop the last element from the vector, which must not be empty. Unlike the popBack() of
-/// VoidVector and SmallVector, which return NULL for an empty vector, popping an empty
-/// VarSizeVector is a precondition violation: it asserts, and in release builds the result is
-/// undefined.
+/// Remove the last element and return a pointer to it. The element stays in the storage past the
+/// end of the vector, so the pointer is valid only until the next operation that modifies it.
 /// \param vector Vector to modify (must not be NULL, must not be empty)
-/// \return a pointer to the popped element. It stays in the storage past the end of the vector,
-///   so the pointer is valid only until the next operation that modifies the vector.
+/// \return pointer to the removed element
 static inline void *VarSizeVector_popBack(VarSizeVector *vector) {
   assert(vector != NULL && "vector cannot be NULL");
   assert(vector->size != 0 && "vector cannot be empty");
@@ -198,7 +194,8 @@ void VarSizeVector_insert(VarSizeVector *vector, size_t index, const void *eleme
 /// \param vector Vector to modify (must not be NULL)
 /// \param index Position to remove from
 /// \param elementOut If not NULL, receives a copy of the removed element (\c elementWidth bytes).
-///   It must not overlap the vector's storage (asserted).
+///   It may point into the vector itself: the element is stored after the others have been
+///   shifted.
 /// \return true if the element was removed, false if \p index >= size (nothing is changed)
 bool VarSizeVector_erase(VarSizeVector *vector, size_t index, void *elementOut);
 
@@ -219,9 +216,10 @@ void VarSizeVector_shrinkToFit(VarSizeVector *vector);
 /// Replace the contents of an initialized vector \p dest with those of \p src (similar to C++
 /// move assignment). \p dest keeps its own inline storage: the elements are copied into it if
 /// they fit, otherwise \p dest takes over the heap block of \p src (or a heap copy, if \p src
-/// was using its inline storage). The old heap storage of \p dest is freed, and \p src is left
-/// empty, as after done().
-/// \param dest Initialized vector to move into (must not be NULL). Its elementWidth must match
+/// was using its inline storage). Without inline storage, \p dest takes over the heap block of
+/// \p src even if \p src is empty, like VoidVector_move(). The old heap storage of \p dest is
+/// freed, and \p src is left empty, as after done(). \param dest Initialized vector to move into
+/// (must not be NULL). Its elementWidth must match
 ///   that of \p src.
 /// \param src Initialized vector to move from (must not be NULL, must not be \p dest)
 void VarSizeVector_move(VarSizeVector *dest, VarSizeVector *src);

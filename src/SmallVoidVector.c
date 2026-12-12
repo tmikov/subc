@@ -1,5 +1,5 @@
 /// Generated from small_vector.templ.c.
-/// hash: e9b63b8269b930ea313325090111b342
+/// hash: 961986bb3f0ee31ef644a0438a72d282
 /// -DELEMENT_TYPE_DECL=
 /// -DSmallVectorTempl=SmallVoidVector
 /// -DELEMENT_TYPE=void *
@@ -91,15 +91,19 @@ void SmallVoidVector_move(SmallVoidVector *dest, SmallVoidVector *src) {
   // Free dest memory and reset it to inline storage.
   SmallVoidVector_done(dest);
 
-  // Can source data fit into dest's inline storage?
-  if (src->size <= dest->inlineCapacity) {
+  // Copy the elements into dest's inline storage if they fit. Without inline storage, dest takes
+  // over the heap block of src, even an empty one, like VoidVector_move(); if src has no heap
+  // block and is empty, there is nothing to take over or copy.
+  bool copyToInline = dest->inlineCapacity != 0 ? src->size <= dest->inlineCapacity
+                                                : src->size == 0 && isInlineStorage(src);
+  if (copyToInline) {
     // dest->inlineStorage may be NULL (with size 0); memcpy must not see a NULL pointer.
     if (src->size)
       memcpy(dest->inlineStorage, src->data, src->size * sizeof(void *));
     dest->data = dest->inlineStorage;
     dest->size = src->size;
   } else {
-    // Source data is too large for dest's inline storage.
+    // dest has no inline storage, or the elements don't fit in it.
     if (isInlineStorage(src)) {
       dest->data = xmallocArray(src->size, sizeof(void *));
       memcpy(dest->data, src->data, src->size * sizeof(void *));
@@ -142,16 +146,6 @@ void SmallVoidVector_pushBackSlow(SmallVoidVector *vector, void * value) {
 
   vector->data[vector->size] = value;
   ++vector->size;
-}
-
-void * *SmallVoidVector_popBack(SmallVoidVector *vector) {
-  assert(vector != NULL && "vector cannot be NULL");
-
-  if (vector->size == 0)
-    return NULL;
-
-  --vector->size;
-  return &vector->data[vector->size];
 }
 
 void SmallVoidVector_reserve(SmallVoidVector *vector, size_t newCapacity) {

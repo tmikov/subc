@@ -1,5 +1,5 @@
 /// Generated from small_vector.templ.h.
-/// hash: a0207e8754511ebc7adcdf6677c82246
+/// hash: 0295eb2f9b9648dbdd2e70016a66bf61
 /// -DELEMENT_TYPE_DECL=#include "StringRef.h"
 /// -DSmallVectorTempl=StringRefVector
 /// -DELEMENT_TYPE=StringRef
@@ -88,10 +88,11 @@ void StringRefVector_initInline(
 /// Replace the contents of an initialized vector \p dest with those of \p src (similar to C++
 /// move assignment). \p dest keeps its own inline storage: the elements are copied into it if
 /// they fit, otherwise \p dest takes over the heap block of \p src (or a heap copy, if \p src
-/// was using its inline storage). The old heap storage of \p dest is freed, and \p src is left
-/// empty, as after done().
-/// \param dest Initialized vector to move into (must not be NULL)
-/// \param src Initialized vector to move from (must not be NULL, must not be \p dest)
+/// was using its inline storage). Without inline storage, \p dest takes over the heap block of
+/// \p src even if \p src is empty, like VoidVector_move(). The old heap storage of \p dest is
+/// freed, and \p src is left empty, as after done(). \param dest Initialized vector to move into
+/// (must not be NULL) \param src Initialized vector to move from (must not be NULL, must not be \p
+/// dest)
 void StringRefVector_move(StringRefVector *dest, StringRefVector *src);
 
 /// Finalize a vector and free its heap memory. The vector is left empty, using its inline
@@ -150,9 +151,14 @@ static inline void StringRefVector_pushBack(StringRefVector *vector, StringRef v
 
 /// Remove the last element and return a pointer to it. The element stays in the storage past the
 /// end of the vector, so the pointer is valid only until the next operation that modifies it.
-/// \param vector Vector to modify (must not be NULL)
-/// \return pointer to the removed element, or NULL if the vector is empty
-StringRef *StringRefVector_popBack(StringRefVector *vector);
+/// \param vector Vector to modify (must not be NULL, must not be empty)
+/// \return pointer to the removed element
+static inline StringRef *StringRefVector_popBack(StringRefVector *vector) {
+  assert(vector != NULL && "vector cannot be NULL");
+  assert(vector->size != 0 && "vector cannot be empty");
+  --vector->size;
+  return &vector->data[vector->size];
+}
 
 /// Reserve capacity for at least the specified number of elements. May reallocate, invalidating
 /// pointers into the vector.

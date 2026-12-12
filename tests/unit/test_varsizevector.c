@@ -194,16 +194,6 @@ static void testInsertAndErase(void) {
   TEST_ASSERT(VarSizeVector_erase(&vector, 2, NULL), "Erase without output should succeed");
   TEST_ASSERT(vector.size == 2, "Size should be 2");
 
-#ifndef NDEBUG
-  // The output must not overlap the vector, not even its unused capacity.
-  TEST_ASSERT_ABORTS(
-      VarSizeVector_erase(&vector, 0, VarSizeVector_at(&vector, 1)),
-      "Erasing into an element should assert");
-  TEST_ASSERT_ABORTS(
-      VarSizeVector_erase(&vector, 0, VarSizeVector_end(&vector)),
-      "Erasing into the spare capacity should assert");
-#endif
-
   VarSizeVector_done(&vector);
   TEST_PASS();
 }
@@ -402,6 +392,35 @@ static void testShrinkToFitInline(void) {
 }
 
 /// Test move() into a destination with inline storage.
+/// Test that moving into a vector without inline storage takes over the heap block of the source,
+/// even an empty one, like VoidVector_move().
+static void testMoveEmptyHeap(void) {
+  VarSizeVector src, dest;
+  VarSizeVector_init(&src, sizeof(int));
+  VarSizeVector_initCapacity(&dest, sizeof(int), 0);
+  void *block = src.data;
+  VarSizeVector_move(&dest, &src);
+  TEST_ASSERT(dest.data == block && dest.capacity == 8, "dest should take over the heap block");
+  TEST_ASSERT(src.data == NULL && src.capacity == 0, "src should have no storage");
+
+  // A source using its inline storage is copied to the heap; an empty one gives no storage.
+  int srcInline[2];
+  VarSizeVector inl;
+  VarSizeVector_initInline(&inl, sizeof(int), srcInline, 2);
+  VarSizeVector_move(&dest, &inl);
+  TEST_ASSERT(dest.data == NULL && dest.size == 0, "dest should have no storage");
+  *(int *)VarSizeVector_pushBack(&inl) = 1;
+  *(int *)VarSizeVector_pushBack(&inl) = 2;
+  VarSizeVector_move(&dest, &inl);
+  TEST_ASSERT(dest.size == 2 && dest.data != (void *)srcInline, "dest should get a heap copy");
+  TEST_ASSERT(
+      *(int *)VarSizeVector_at(&dest, 0) == 1 && *(int *)VarSizeVector_at(&dest, 1) == 2,
+      "Wrong elements");
+  TEST_ASSERT(inl.size == 0 && inl.data == (void *)srcInline, "src should be empty and inline");
+  VarSizeVector_done(&dest);
+  TEST_PASS();
+}
+
 static void testMove(void) {
   // Test 1: Move from inline to inline (fits)
   {
@@ -501,34 +520,82 @@ static void testMove(void) {
   TEST_PASS();
 }
 
-/// Test that erase() rejects an output that only partly overlaps the vector's storage, and
-/// accepts outputs that end right before it or start right after it.
+/// Read the int at \p index.
+static int intAt(VarSizeVector *vector, size_t index) {
+  return *(int *)VarSizeVector_at(vector, index);
+}
+
+/// Append an int.
+static void pushInt(VarSizeVector *vector, int value) {
+  *(int *)VarSizeVector_pushBack(vector) = value;
+}
+
+/// Test that erase() accepts an output that overlaps the vector's storage, as VoidVector and
+/// SmallVector do: the element is stored after the others have been shifted.
 static void testEraseOutputOverlap(void) {
   // The vector's storage is the middle of a larger array, so the outputs around it are valid.
   int backing[8] = {0};
   VarSizeVector vector;
   VarSizeVector_initInline(&vector, sizeof(int), &backing[2], 4);
-  *(int *)VarSizeVector_pushBack(&vector) = 1;
-  *(int *)VarSizeVector_pushBack(&vector) = 2;
-  *(int *)VarSizeVector_pushBack(&vector) = 3;
+  pushInt(&vector, 1);
+  pushInt(&vector, 2);
+  pushInt(&vector, 3);
 
-#ifndef NDEBUG
-  // Starts two bytes before the storage and ends inside it.
-  TEST_ASSERT_ABORTS(
-      VarSizeVector_erase(&vector, 0, (char *)&backing[2] - 2),
-      "An output that ends inside the storage should assert");
-  // Starts inside the last slot and ends after the storage.
-  TEST_ASSERT_ABORTS(
-      VarSizeVector_erase(&vector, 0, (char *)&backing[6] - 2),
-      "An output that starts inside the storage should assert");
-#endif
+  // Into an element: [1, 2, 3] -> [2, 3], then the erased 1 overwrites the 3.
+  TEST_ASSERT(
+      VarSizeVector_erase(&vector, 0, VarSizeVector_at(&vector, 1)), "Erase should succeed");
+  TEST_ASSERT(vector.size == 2, "Size should be 2");
+  TEST_ASSERT(intAt(&vector, 0) == 2 && intAt(&vector, 1) == 1, "Vector should be [2, 1]");
 
-  // Adjacent outputs don't overlap.
+  // Into the spare capacity: [2, 1] -> [1], and the erased 2 lands where the end was.
+  TEST_ASSERT(VarSizeVector_erase(&vector, 0, VarSizeVector_end(&vector)), "Erase should succeed");
+  TEST_ASSERT(vector.size == 1 && intAt(&vector, 0) == 1, "Vector should be [1]");
+  TEST_ASSERT(backing[4] == 2, "The output in the spare capacity should receive the element");
+
+  // Partly overlapping: starts two bytes before the storage and ends inside it.
+  pushInt(&vector, 7);
+  int erasedValue = 1;
+  char *straddling = (char *)&backing[2] - 2;
+  TEST_ASSERT(VarSizeVector_erase(&vector, 0, straddling), "Erase should succeed");
+  TEST_ASSERT(
+      memcmp(straddling, &erasedValue, sizeof(int)) == 0,
+      "The partly overlapping output should receive the element");
+  TEST_ASSERT(vector.size == 1, "Size should be 1");
+
+  // Partly overlapping the end of the storage: starts inside its last slot.
+  VarSizeVector_clear(&vector);
+  pushInt(&vector, 1);
+  pushInt(&vector, 2);
+  pushInt(&vector, 3);
+  straddling = (char *)&backing[6] - 2;
+  TEST_ASSERT(VarSizeVector_erase(&vector, 0, straddling), "Erase should succeed");
+  TEST_ASSERT(
+      memcmp(straddling, &erasedValue, sizeof(int)) == 0,
+      "The output straddling the end should receive the element");
+  TEST_ASSERT(intAt(&vector, 0) == 2 && intAt(&vector, 1) == 3, "Vector should be [2, 3]");
+
+  // Into the erased element itself: [2, 3, 4] -> [2, 4], then the erased 3 is stored where it
+  // was.
+  pushInt(&vector, 4);
+  TEST_ASSERT(
+      VarSizeVector_erase(&vector, 1, VarSizeVector_at(&vector, 1)), "Erase should succeed");
+  TEST_ASSERT(intAt(&vector, 0) == 2 && intAt(&vector, 1) == 3, "Vector should be [2, 3]");
+
+  // Erasing the last element (nothing is shifted) into the first.
+  TEST_ASSERT(
+      VarSizeVector_erase(&vector, 1, VarSizeVector_at(&vector, 0)), "Erase should succeed");
+  TEST_ASSERT(vector.size == 1 && intAt(&vector, 0) == 3, "Vector should be [3]");
+
+  // Adjacent outputs.
+  VarSizeVector_clear(&vector);
+  pushInt(&vector, 1);
+  pushInt(&vector, 2);
+  pushInt(&vector, 3);
   TEST_ASSERT(VarSizeVector_erase(&vector, 0, &backing[1]), "Erase should succeed");
   TEST_ASSERT(backing[1] == 1, "The output before the storage should receive the element");
   TEST_ASSERT(VarSizeVector_erase(&vector, 0, &backing[6]), "Erase should succeed");
   TEST_ASSERT(backing[6] == 2, "The output after the storage should receive the element");
-  TEST_ASSERT(vector.size == 1 && *(int *)VarSizeVector_at(&vector, 0) == 3, "3 should remain");
+  TEST_ASSERT(vector.size == 1 && intAt(&vector, 0) == 3, "3 should remain");
 
   VarSizeVector_done(&vector);
   TEST_PASS();
@@ -550,6 +617,12 @@ static void testPreconditions(void) {
         VarSizeVector_initInline(&v, sizeof(int), NULL, 2);
       },
       "Capacity without inline storage should assert");
+  TEST_ASSERT_ABORTS(
+      {
+        VarSizeVector v;
+        VarSizeVector_initInline(&v, sizeof(int), NULL, 0);
+      },
+      "initInline without inline storage should assert");
   TEST_ASSERT_ABORTS(
       {
         VarSizeVector *volatile v = NULL;
@@ -584,16 +657,6 @@ static void testStructInlineStorage(void) {
 
   VarSizeVector_done(&container.vector);
   TEST_PASS();
-}
-
-/// Read the int at \p index.
-static int intAt(VarSizeVector *vector, size_t index) {
-  return *(int *)VarSizeVector_at(vector, index);
-}
-
-/// Append an int.
-static void pushInt(VarSizeVector *vector, int value) {
-  *(int *)VarSizeVector_pushBack(vector) = value;
 }
 
 /// Test insert() with an element that points into the vector itself.
@@ -696,9 +759,8 @@ static void testNoStorage(void) {
   VarSizeVector_shrinkToFit(&vector);
   TEST_ASSERT(vector.data == NULL && vector.capacity == 0, "Shrinking an empty vector frees it");
 
-  // initInline without inline storage is the same as initCapacity(0).
   VarSizeVector dest;
-  VarSizeVector_initInline(&dest, sizeof(int), NULL, 0);
+  VarSizeVector_initCapacity(&dest, sizeof(int), 0);
   VarSizeVector_move(&dest, &vector);
   TEST_ASSERT(dest.data == NULL && dest.size == 0, "Moving an empty vector keeps dest empty");
 
@@ -756,6 +818,7 @@ int test_varsizevector_main(void) {
   testInlineToHeapTransition();
   testShrinkToFitInline();
   testMove();
+  testMoveEmptyHeap();
   testStructInlineStorage();
   testInsertAliased();
   testResizeAliased();

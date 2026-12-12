@@ -60,9 +60,8 @@
 /// - T *TypeName_front(const TypeName *vector): the first element (must not be empty)
 /// - T *TypeName_back(const TypeName *vector): the last element (must not be empty)
 /// - void TypeName_pushBack(TypeName *vector, T *value)
-/// - T *TypeName_popBack(TypeName *vector): remove and return the last element, or return NULL
-///   if the vector is empty. If the vector may hold NULL elements, NULL is ambiguous: check
-///   size() first.
+/// - T *TypeName_popBack(TypeName *vector): remove and return the last element (must not be
+///   empty)
 /// - void TypeName_reserve(TypeName *vector, size_t newCapacity)
 /// - void TypeName_resize(TypeName *vector, size_t newSize, T *fillValue)
 /// - void TypeName_shrinkToFit(TypeName *vector)
@@ -149,11 +148,10 @@
     VoidVector_pushBack(&vector->vec_, (void *)value);                                    \
   }                                                                                       \
                                                                                           \
-  /** Remove and return the last element; NULL if empty or if the element is NULL. */     \
+  /** Remove and return the last element. The vector must not be empty. */                \
   static inline T *TypeName##_popBack(TypeName *vector) {                                 \
     assert(vector != NULL && "vector cannot be NULL");                                    \
-    void **popped = VoidVector_popBack(&vector->vec_);                                    \
-    return popped ? (T *)*popped : NULL;                                                  \
+    return (T *)*VoidVector_popBack(&vector->vec_);                                       \
   }                                                                                       \
                                                                                           \
   /** Type-safe VoidVector_reserve. */                                                    \

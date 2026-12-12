@@ -215,7 +215,9 @@ static void testRemainingOperations(void) {
 
   TestNodeVector_popBack(&other);
   TestNodeVector_popBack(&other);
-  TEST_ASSERT(TestNodeVector_popBack(&other) == NULL, "popBack of an empty vector is NULL");
+#ifndef NDEBUG
+  TEST_ASSERT_ABORTS(TestNodeVector_popBack(&other), "popBack of an empty vector should assert");
+#endif
   TestNodeVector_pushBack(&other, &nodes[2]);
   TestNodeVector_clear(&other);
   TEST_ASSERT_INT_EQ(TestNodeVector_size(&other), 0, "clear should empty the vector");
@@ -224,7 +226,7 @@ static void testRemainingOperations(void) {
   TestNodeVector_done(&vector);
 }
 
-/// Test NULL elements: popping a stored NULL removes it but returns NULL, like an empty vector.
+/// Test NULL elements: popping a stored NULL removes it and returns NULL.
 static void testNullElements(void) {
   TestNode node = {1, "one"};
   TestNodeVector vector;
@@ -236,7 +238,7 @@ static void testNullElements(void) {
   TEST_ASSERT(TestNodeVector_popBack(&vector) == NULL, "Popping a stored NULL returns NULL");
   TEST_ASSERT_INT_EQ(TestNodeVector_size(&vector), 1, "The NULL element should be removed");
   TEST_ASSERT_PTR_EQ(TestNodeVector_popBack(&vector), &node, "Pop should return the node");
-  TEST_ASSERT(TestNodeVector_popBack(&vector) == NULL, "Popping an empty vector returns NULL");
+  TEST_ASSERT_INT_EQ(TestNodeVector_size(&vector), 0, "The vector should be empty");
 
   TestNodeVector_done(&vector);
 }

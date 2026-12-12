@@ -93,9 +93,8 @@ void VarSizeVector_initInline(
     size_t inlineCapacity) {
   assert(vector != NULL && "vector cannot be NULL");
   assert(elementWidth > 0 && "elementWidth must be greater than 0");
-  assert(
-      !inlineStorage == !inlineCapacity &&
-      "inlineStorage must be NULL if and only if inlineCapacity is 0");
+  assert(inlineCapacity != 0 && "inlineCapacity must be non-zero");
+  assert(inlineStorage && "inlineStorage must be provided");
 
   vector->size = 0;
   vector->elementWidth = elementWidth;
@@ -200,16 +199,21 @@ void VarSizeVector_insert(VarSizeVector *vector, size_t index, const void *eleme
 
 bool VarSizeVector_erase(VarSizeVector *vector, size_t index, void *elementOut) {
   assert(vector != NULL && "vector cannot be NULL");
-  assert(
-      (elementOut == NULL || !overlapsStorage(vector, elementOut)) &&
-      "elementOut must not overlap the vector");
 
   if (index >= vector->size)
     return false;
 
+  // If elementOut points into the vector, the shift may overwrite it: save the element and store
+  // it after the shift. Aliasing is rare, so the cost of the allocation does not matter.
+  void *erased = (char *)vector->data + (index * vector->elementWidth);
+  void *saved = NULL;
   if (elementOut != NULL) {
-    void *src = (char *)vector->data + (index * vector->elementWidth);
-    memcpy(elementOut, src, vector->elementWidth);
+    if (overlapsStorage(vector, elementOut)) {
+      saved = xmalloc(vector->elementWidth);
+      memcpy(saved, erased, vector->elementWidth);
+    } else {
+      memcpy(elementOut, erased, vector->elementWidth);
+    }
   }
 
   // Shift elements to the left to fill the gap
@@ -219,8 +223,12 @@ bool VarSizeVector_erase(VarSizeVector *vector, size_t index, void *elementOut) 
     size_t bytesToMove = (vector->size - index - 1) * vector->elementWidth;
     memmove(dest, src, bytesToMove);
   }
-
   --vector->size;
+
+  if (saved) {
+    memcpy(elementOut, saved, vector->elementWidth);
+    free(saved);
+  }
   return true;
 }
 
@@ -279,15 +287,20 @@ void VarSizeVector_move(VarSizeVector *dest, VarSizeVector *src) {
   // Free dest memory and reset it to inline storage.
   VarSizeVector_done(dest);
 
-  // Can source data fit into dest's inline storage?
-  if (src->size <= dest->inlineCapacity) {
+  // Copy the elements into dest's inline storage if they fit. Without inline storage, dest takes
+  // over the heap block of src, even an empty one, like VoidVector_move(); if src has no heap
+  // block and is empty, there is nothing to take over or copy.
+  bool copyToInline = dest->inlineCapacity != 0
+      ? src->size <= dest->inlineCapacity
+      : src->size == 0 && VarSizeVector_isInlineStorage(src);
+  if (copyToInline) {
     // dest->inlineStorage may be NULL (with size 0); memcpy must not see a NULL pointer.
     if (src->size)
       memcpy(dest->inlineStorage, src->data, src->size * src->elementWidth);
     dest->data = dest->inlineStorage;
     dest->size = src->size;
   } else {
-    // Source data is too large for dest's inline storage.
+    // dest has no inline storage, or the elements don't fit in it.
     if (VarSizeVector_isInlineStorage(src)) {
       dest->data = xmallocArray(src->size, src->elementWidth);
       memcpy(dest->data, src->data, src->size * src->elementWidth);

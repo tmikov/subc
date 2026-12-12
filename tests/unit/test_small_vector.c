@@ -204,9 +204,11 @@ static void testPopBack(void) {
 
   SmallVectorTempl_initInline(&vec, inlineStorage, 4);
 
-  // Test pop on empty vector
-  void **result = SmallVectorTempl_popBack(&vec);
-  TEST_ASSERT(result == NULL, "Pop on empty vector should return NULL");
+  void **result;
+#ifndef NDEBUG
+  // Popping an empty vector is a precondition violation.
+  TEST_ASSERT_ABORTS(SmallVectorTempl_popBack(&vec), "Pop from an empty vector should assert");
+#endif
 
   // Add elements and pop them
   void *elem1 = (void *)0x1001;
@@ -556,6 +558,33 @@ static void testEraseRange(void) {
 }
 
 /// Test move() into an empty inline destination, from an inline and from a heap source.
+/// Test that moving into a vector without inline storage takes over the heap block of the source,
+/// even an empty one, like VoidVector_move().
+static void testMoveEmptyHeap(void) {
+  SmallVectorTempl src, dest;
+  SmallVectorTempl_init(&src);
+  SmallVectorTempl_initCapacity(&dest, 0);
+  void **block = src.data;
+  SmallVectorTempl_move(&dest, &src);
+  TEST_ASSERT(dest.data == block && dest.capacity == 8, "dest should take over the heap block");
+  TEST_ASSERT(src.data == NULL && src.capacity == 0, "src should have no storage");
+
+  // A source using its inline storage is copied to the heap; an empty one gives no storage.
+  void *srcInline[2];
+  SmallVectorTempl inl;
+  SmallVectorTempl_initInline(&inl, srcInline, 2);
+  SmallVectorTempl_move(&dest, &inl);
+  TEST_ASSERT(dest.data == NULL && dest.size == 0, "dest should have no storage");
+  SmallVectorTempl_pushBack(&inl, (void *)0x1001);
+  SmallVectorTempl_pushBack(&inl, (void *)0x2002);
+  SmallVectorTempl_move(&dest, &inl);
+  TEST_ASSERT(dest.size == 2 && dest.data != srcInline, "dest should get a heap copy");
+  TEST_ASSERT(dest.data[0] == (void *)0x1001 && dest.data[1] == (void *)0x2002, "Wrong elements");
+  TEST_ASSERT(inl.size == 0 && inl.data == srcInline, "src should be empty and inline");
+  SmallVectorTempl_done(&dest);
+  TEST_PASS();
+}
+
 static void testMove(void) {
   SmallVectorTempl src;
   void *srcInlineStorage[3];
@@ -894,6 +923,7 @@ int test_small_vector_main(void) {
   testEraseIntoSelf();
   testEraseRange();
   testMove();
+  testMoveEmptyHeap();
   testMoveCopies();
   testLargeInlineStorage();
   testMinimalInlineStorage();

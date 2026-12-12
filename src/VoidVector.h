@@ -1,5 +1,5 @@
 /// Generated from vector.templ.h.
-/// hash: e02c077494a925ffb5006e37778f2204
+/// hash: 27cd6d2503c783f1f8b011cf1250f27e
 /// -DELEMENT_TYPE_DECL=
 /// -DVectorTempl=VoidVector
 /// -DELEMENT_TYPE=void *
@@ -127,9 +127,14 @@ static inline void VoidVector_pushBack(VoidVector *vector, void * value) {
 
 /// Remove the last element and return a pointer to it. The element stays in the storage past the
 /// end of the vector, so the pointer is valid only until the next operation that modifies it.
-/// \param vector Vector to modify (must not be NULL)
-/// \return pointer to the removed element, or NULL if the vector is empty
-void * *VoidVector_popBack(VoidVector *vector);
+/// \param vector Vector to modify (must not be NULL, must not be empty)
+/// \return pointer to the removed element
+static inline void * *VoidVector_popBack(VoidVector *vector) {
+  assert(vector != NULL && "vector cannot be NULL");
+  assert(vector->size != 0 && "vector cannot be empty");
+  --vector->size;
+  return &vector->data[vector->size];
+}
 
 /// Reserve capacity for at least the specified number of elements. May reallocate, invalidating
 /// pointers into the vector.

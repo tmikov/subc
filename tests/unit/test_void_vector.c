@@ -104,9 +104,11 @@ static void testPopBack(void) {
   void *value1 = (void *)0xAAAA;
   void *value2 = (void *)0xBBBB;
 
-  // Test pop on empty vector
   void **retrieved;
-  TEST_ASSERT((retrieved = VoidVector_popBack(&vector)) == NULL, "Pop should fail on empty vector");
+#ifndef NDEBUG
+  // Popping an empty vector is a precondition violation.
+  TEST_ASSERT_ABORTS(VoidVector_popBack(&vector), "Pop from an empty vector should assert");
+#endif
 
   // Add elements and test pop
   VoidVector_pushBack(&vector, value1);

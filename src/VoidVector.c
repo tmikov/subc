@@ -1,5 +1,5 @@
 /// Generated from vector.templ.c.
-/// hash: 8b42159ead6e27acd275b07f9c07f480
+/// hash: 7768920a447624f222142b59d6532ad3
 /// -DELEMENT_TYPE_DECL=
 /// -DVectorTempl=VoidVector
 /// -DELEMENT_TYPE=void *
@@ -82,16 +82,6 @@ void VoidVector_pushBackSlow(VoidVector *vector, void * value) {
 
   vector->data[vector->size] = value;
   ++vector->size;
-}
-
-void * *VoidVector_popBack(VoidVector *vector) {
-  assert(vector != NULL && "vector cannot be NULL");
-
-  if (vector->size == 0)
-    return NULL;
-
-  --vector->size;
-  return &vector->data[vector->size];
 }
 
 void VoidVector_reserve(VoidVector *vector, size_t newCapacity) {
