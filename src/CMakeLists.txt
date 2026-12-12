@@ -32,6 +32,15 @@ add_library(c99core STATIC
     PPExpand.c
 
 )
+# ParseHostFloat uses <fenv.h>, which lives in libm.
+if(UNIX)
+    target_link_libraries(c99core PUBLIC m)
+endif()
+# ParseHostFloat changes the floating-point environment; GCC needs this instead of
+# "#pragma STDC FENV_ACCESS ON", which it does not implement.
+if(CMAKE_C_COMPILER_ID STREQUAL "GNU")
+    set_source_files_properties(ParseHostFloat.c PROPERTIES COMPILE_OPTIONS -frounding-math)
+endif()
 
 # The templates are compiled on their own so that errors in them show up even before the
 # generated files are regenerated, but they are not part of the library: only the template unit

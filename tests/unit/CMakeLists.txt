@@ -42,9 +42,10 @@ add_executable(all_tests
 )
 # The template tests call the templates' placeholder functions directly.
 target_link_libraries(all_tests c99core template_check)
-# fesetround() (test_parsehostfloat.c) lives in libm.
-if(UNIX)
-    target_link_libraries(all_tests m)
+# test_parsehostfloat.c changes the floating-point environment; GCC needs this instead of
+# "#pragma STDC FENV_ACCESS ON", which it does not implement.
+if(CMAKE_C_COMPILER_ID STREQUAL "GNU")
+    set_source_files_properties(test_parsehostfloat.c PROPERTIES COMPILE_OPTIONS -frounding-math)
 endif()
 
 # Add test for running all tests

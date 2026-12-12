@@ -2,7 +2,13 @@
 /// Implementation of C11 floating-point literal parsing.
 ///
 /// The syntax of the literal is validated here according to C11 6.4.4.2; the value is then
-/// computed by the C library (strtof/strtod/strtold).
+/// computed by the C library (strtof_l/strtod_l/strtold_l in the "C" locale, rounding to nearest).
+
+// glibc only declares the *_l parsing functions with _GNU_SOURCE. It must be defined before the
+// first system header is included, so it goes ahead of everything.
+#if !defined(__APPLE__) && !defined(_GNU_SOURCE)
+#define _GNU_SOURCE
+#endif
 
 #include "ParseHostFloat.h"
 
@@ -10,9 +16,48 @@
 
 #include <assert.h>
 #include <errno.h>
+#include <fenv.h>
 #include <locale.h>
+#include <stdatomic.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#ifdef __APPLE__
+#include <xlocale.h>
+#endif
+
+// This file changes the floating-point environment, which C11 7.6.1 allows only with FENV_ACCESS
+// on. GCC does not implement the pragma; it gets -frounding-math instead (see CMakeLists.txt).
+#if !defined(__GNUC__) || defined(__clang__)
+#pragma STDC FENV_ACCESS ON
+#endif
+
+/// Return the "C" locale. Thread-safe. On Apple it is the predefined LC_C_LOCALE. Elsewhere the
+/// first call creates it (aborting on failure) and publishes it for later calls; if several threads
+/// race to create it, one locale is kept until the process exits and the others are freed.
+static locale_t getCLocale(void) {
+#ifdef __APPLE__
+  return LC_C_LOCALE;
+#else
+  static _Atomic(locale_t) cached;
+  locale_t loc = atomic_load(&cached);
+  if (loc)
+    return loc;
+
+  loc = newlocale(LC_ALL_MASK, "C", (locale_t)0);
+  if (!loc) {
+    perror("ParseHostFloat: newlocale");
+    abort();
+  }
+  locale_t expected = (locale_t)0;
+  if (!atomic_compare_exchange_strong(&cached, &expected, loc)) {
+    // Another thread was first; use its locale.
+    freelocale(loc);
+    loc = expected;
+  }
+  return loc;
+#endif
+}
 
 /// \return true if \p ch is a decimal digit.
 static bool isDecDigit(char ch) {
@@ -119,9 +164,6 @@ static bool validateFloat(SourceMgr *sm, SMRange r, char *suffix) {
 bool ParseHostFloat_parse(SourceMgr *sm, SMRange range, ParsedFloat *pf) {
   assert(sm != NULL && "sm must not be NULL");
   assert(pf != NULL && "pf must not be NULL");
-  assert(
-      strcmp(localeconv()->decimal_point, ".") == 0 &&
-      "the decimal point of the LC_NUMERIC locale must be '.'");
 
   // The result on error.
   memset(pf, 0, sizeof(ParsedFloat));
@@ -149,30 +191,41 @@ bool ParseHostFloat_parse(SourceMgr *sm, SMRange range, ParsedFloat *pf) {
   ParsedFloat res;
   memset(&res, 0, sizeof(res));
 
-  // ERANGE means overflow or underflow. Overflow returns HUGE_VAL* in the default rounding mode,
-  // but the largest finite value when rounding down or towards zero (C11 7.22.1.3p10), while
-  // underflow returns a value no larger than the smallest normalized one. A valid literal has no
-  // sign, so a result above 1 tells overflow apart.
+  // The process locale and the calling thread's locale and floating-point environment may have
+  // been changed by any code in the process, so don't depend on them. Convert in the "C" locale,
+  // rounding to nearest with exceptions masked (C11 F.7.2 asks for the same rounding as strtod
+  // in the default environment), and restore the caller's rounding mode and exception flags.
+  locale_t cLocale = getCLocale();
+  fenv_t savedEnv;
+  if (feholdexcept(&savedEnv) != 0 || fesetround(FE_TONEAREST) != 0) {
+    fputs("ParseHostFloat: cannot set the floating-point environment\n", stderr);
+    abort();
+  }
+
+  // ERANGE means overflow or underflow. When rounding to nearest, overflow returns HUGE_VAL*
+  // (C11 7.22.1.3p10), while underflow returns a value no larger than the smallest normalized
+  // one. A valid literal has no sign, so a result above 1 tells overflow apart.
   errno = 0;
   if (suffix == 'f') {
     res.kind = PARSED_FLOAT;
     typeName = "float";
-    float v = strtof(buf, &endPtr);
+    float v = strtof_l(buf, &endPtr, cLocale);
     overflow = errno == ERANGE && v > 1.0f;
     res.u.floatValue = host_float_from_float(v);
   } else if (suffix == 'l') {
     res.kind = PARSED_LDOUBLE;
     typeName = "long double";
-    long double v = strtold(buf, &endPtr);
+    long double v = strtold_l(buf, &endPtr, cLocale);
     overflow = errno == ERANGE && v > 1.0L;
     res.u.ldoubleValue = host_ldouble_from_ldouble(v);
   } else {
     res.kind = PARSED_DOUBLE;
     typeName = "double";
-    double v = strtod(buf, &endPtr);
+    double v = strtod_l(buf, &endPtr, cLocale);
     overflow = errno == ERANGE && v > 1.0;
     res.u.doubleValue = host_double_from_double(v);
   }
+  fesetenv(&savedEnv);
   assert(endPtr == buf + len && "a validated literal must be consumed entirely");
 
   if (buf != storage)

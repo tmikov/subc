@@ -43,6 +43,10 @@ cmake --build cmake-build-debug --target gen-templates
 - Follow [`doc/CodingStyle.md`](doc/CodingStyle.md); it is the single source of truth for style,
   naming and doc-comments.
 - Code must be plain C that subc itself will eventually be able to compile.
+- `c99core` may be embedded in another process: never depend on process-wide or thread state it
+  does not own (locale, signal handlers, floating-point environment, working directory,
+  environment variables), and never assume nobody else changes it. If such state must be changed
+  temporarily, restore it.
 - The build uses `-Wall -Wextra -Werror`; zero warnings.
 - Prefer source files under ~1000 lines; this is a guideline, not a hard limit (see
   `doc/CodingStyle.md`).

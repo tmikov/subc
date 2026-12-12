@@ -50,12 +50,12 @@ typedef struct ParsedFloat {
 /// The literal must be a complete C11 floating constant (C11 6.4.4.2): a decimal literal needs a
 /// decimal point or an exponent, a hexadecimal literal needs a binary exponent (`0x1p3`, not
 /// `0x8`), and at most one f/F/l/L suffix may follow. Anything else is reported as an error.
-/// A value too large for its type (`1e999`, `1e39f`, `0x1p99999`) is reported as an error too,
-/// in any rounding mode. A value too small for its type is silently rounded (possibly to zero).
+/// A value too large for its type (`1e999`, `1e39f`, `0x1p99999`) is reported as an error too.
+/// A value too small for its type is silently rounded (possibly to zero).
 ///
-/// The value is computed by strtof/strtod/strtold, so the decimal point of the process's
-/// LC_NUMERIC locale must be '.' (asserted). A program starts in the "C" locale, and subc never
-/// calls setlocale().
+/// The value is rounded to nearest. It does not depend on the locale of the process or the
+/// calling thread, nor on the calling thread's floating-point environment; the rounding mode and
+/// exception flags are left as they were.
 ///
 /// \param sm Source manager for error reporting; must not be NULL
 /// \param range Source range containing exactly the floating-point literal

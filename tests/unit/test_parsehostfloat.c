@@ -5,11 +5,18 @@
 
 #include "TestSourceMgr.h"
 #include "test_common.h"
+#include "xmalloc.h"
 
 #include <fenv.h>
 #include <locale.h>
 #include <stdio.h>
 #include <string.h>
+
+// This file changes the floating-point environment, which C11 7.6.1 allows only with FENV_ACCESS
+// on. GCC does not implement the pragma; it gets -frounding-math instead (see CMakeLists.txt).
+#if !defined(__GNUC__) || defined(__clang__)
+#pragma STDC FENV_ACCESS ON
+#endif
 
 /// Helper macro to test floating-point parsing with expected success. The value must be exactly
 /// \p expected_value, which the host compiler rounds correctly just like the C library.
@@ -340,8 +347,8 @@ static void test_error_locations(void) {
   TestSourceMgr_done(&tsm);
 }
 
-/// Test that overflow is detected in every rounding mode: rounding down or towards zero makes
-/// strto* return the largest finite value instead of infinity (C11 7.22.1.3p10).
+/// Test that overflow is detected, and the largest finite values and underflow are not errors,
+/// whatever the caller's rounding mode.
 static void test_overflow_any_rounding(void) {
   static const int modes[] = {FE_DOWNWARD, FE_TOWARDZERO, FE_UPWARD};
   for (unsigned i = 0; i < sizeof(modes) / sizeof(modes[0]); ++i) {
@@ -368,33 +375,78 @@ static void test_overflow_any_rounding(void) {
   TEST_ASSERT(fesetround(FE_TONEAREST) == 0, "fesetround should succeed");
 }
 
-/// Test that only '.' is a decimal point, and that a locale with another decimal point is
-/// rejected by an assertion (if such a locale is installed).
-static void test_locale(void) {
-  TEST_PARSE_FLOAT_FAIL("3,14", "invalid floating-point constant");
+/// Test that the value is rounded to nearest whatever the caller's rounding mode, and that the
+/// caller's rounding mode and exception flags are preserved.
+static void test_rounding_mode(void) {
+  static const int modes[] = {FE_TONEAREST, FE_DOWNWARD, FE_TOWARDZERO, FE_UPWARD};
+  for (unsigned i = 0; i < sizeof(modes) / sizeof(modes[0]); ++i) {
+    TEST_ASSERT(fesetround(modes[i]) == 0, "fesetround should succeed");
+    TEST_ASSERT(feclearexcept(FE_ALL_EXCEPT) == 0, "feclearexcept should succeed");
+    TEST_ASSERT(feraiseexcept(FE_DIVBYZERO) == 0, "feraiseexcept should succeed");
 
-#ifndef NDEBUG
-  static const char *const commaLocales[] = {"de_DE.UTF-8", "de_DE.utf8", "fr_FR.UTF-8", "fr_FR"};
-  for (unsigned i = 0; i < sizeof(commaLocales) / sizeof(commaLocales[0]); ++i) {
-    if (!setlocale(LC_NUMERIC, commaLocales[i]))
-      continue;
-    bool comma = strcmp(localeconv()->decimal_point, ",") == 0;
-    if (comma) {
-      TestSourceMgr tsm;
-      TestSourceMgr_init(&tsm);
-      TestSourceMgr_setSource(&tsm, "3.5", "test.c");
-      ParsedFloat pf;
-      TEST_ASSERT_ABORTS_WITH(
-          ParseHostFloat_parse(&tsm.sm, TestSourceMgr_getSourceRange(&tsm), &pf),
-          "decimal point of the LC_NUMERIC locale",
-          "A ',' decimal point should be rejected");
-      TestSourceMgr_done(&tsm);
-    }
-    setlocale(LC_NUMERIC, "C");
-    if (comma)
-      break;
+    // 0.1 is inexact, so a directed rounding mode would change the result.
+    TEST_PARSE_FLOAT_SUCCESS("0.1", PARSED_DOUBLE, 0.1);
+    TEST_PARSE_FLOAT_SUCCESS("0.1f", PARSED_FLOAT, 0.1f);
+    TEST_PARSE_FLOAT_SUCCESS("0.1L", PARSED_LDOUBLE, 0.1L);
+    TEST_PARSE_FLOAT_SUCCESS("1.7976931348623157e308", PARSED_DOUBLE, 1.7976931348623157e308);
+    TEST_PARSE_FLOAT_FAIL("1e999", "too large to be represented in type 'double'");
+
+    TEST_ASSERT(fegetround() == modes[i], "Parsing should preserve the rounding mode");
+    TEST_ASSERT(
+        fetestexcept(FE_ALL_EXCEPT) == FE_DIVBYZERO, "Parsing should preserve the exception flags");
   }
-#endif
+  TEST_ASSERT(fesetround(FE_TONEAREST) == 0, "fesetround should succeed");
+  TEST_ASSERT(feclearexcept(FE_ALL_EXCEPT) == 0, "feclearexcept should succeed");
+}
+
+/// Parse the literals of test_locale.
+static void parseInLocale(void) {
+  TEST_PARSE_FLOAT_SUCCESS("3.5", PARSED_DOUBLE, 3.5);
+  TEST_PARSE_FLOAT_SUCCESS(".5f", PARSED_FLOAT, .5f);
+  TEST_PARSE_FLOAT_SUCCESS("2.25e1L", PARSED_LDOUBLE, 2.25e1L);
+  TEST_PARSE_FLOAT_SUCCESS("0x1.8p1", PARSED_DOUBLE, 0x1.8p1);
+  TEST_PARSE_FLOAT_FAIL("3,14", "invalid floating-point constant");
+}
+
+/// Test that only '.' is a decimal point, even when the process locale or the calling thread's
+/// locale has another one (if such a locale is installed): any code in the process may change
+/// them.
+static void test_locale(void) {
+  parseInLocale();
+
+  static const char *const commaLocales[] = {"de_DE.UTF-8", "de_DE.utf8", "fr_FR.UTF-8", "fr_FR"};
+  const char *commaLocale = NULL;
+  for (unsigned i = 0; !commaLocale && i < sizeof(commaLocales) / sizeof(commaLocales[0]); ++i) {
+    locale_t loc = newlocale(LC_NUMERIC_MASK, commaLocales[i], (locale_t)0);
+    if (!loc)
+      continue;
+    locale_t old = uselocale(loc);
+    if (strcmp(localeconv()->decimal_point, ",") == 0)
+      commaLocale = commaLocales[i];
+    uselocale(old);
+    freelocale(loc);
+  }
+  if (!commaLocale) {
+    printf("No locale with a ',' decimal point is installed; skipping the locale tests\n");
+    return;
+  }
+
+  // The process locale.
+  char *saved = xstrdup(setlocale(LC_NUMERIC, NULL));
+  TEST_ASSERT(setlocale(LC_NUMERIC, commaLocale) != NULL, "setlocale should succeed");
+  parseInLocale();
+  TEST_ASSERT(
+      strcmp(localeconv()->decimal_point, ",") == 0, "Parsing should not change the locale");
+  TEST_ASSERT(setlocale(LC_NUMERIC, saved) != NULL, "setlocale should restore the locale");
+  free(saved);
+
+  // The calling thread's locale.
+  locale_t loc = newlocale(LC_NUMERIC_MASK, commaLocale, (locale_t)0);
+  TEST_ASSERT(loc != (locale_t)0, "newlocale should succeed");
+  locale_t old = uselocale(loc);
+  parseInLocale();
+  TEST_ASSERT(uselocale(old) == loc, "Parsing should not change the thread's locale");
+  freelocale(loc);
 }
 
 int test_parsehostfloat_main(void) {
@@ -414,6 +466,7 @@ int test_parsehostfloat_main(void) {
   test_partial_ranges();
   test_error_locations();
   test_overflow_any_rounding();
+  test_rounding_mode();
   test_locale();
 
   printf("All ParseHostFloat tests passed!\n");
