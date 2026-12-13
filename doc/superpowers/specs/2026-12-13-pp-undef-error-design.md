@@ -48,8 +48,16 @@ executes it. `#undef` of the macro being invoked must therefore be safe:
   on a copy of the definition, so that a redefinition among the arguments is safe.)
 - The record of an undefined macro is not freed and not reused before `PP_done()`. The
   expansion that is pushed after the arguments marks that record as disabled and enables it
-  again later; with a reused record that would hit another macro. The cost is one small record
-  per `#undef`.
+  again later; with a reused record that would hit another macro. The cost is what the
+  undefined macro held: its record, its replacement list and its parameter names stay
+  allocated (about 200 bytes for a macro with a two-token body).
+- A `#define` that changes an existing definition gets a new record in the same way, and the
+  old one is kept. Before, the new definition overwrote the record in place, so an expansion
+  of the old definition that was still in progress disabled the new one: with
+  `#define F(x) F(x)`, the lines `F(1`, `#define F(x) <x>`, `) F(2)` gave `F(1) <2>`, while
+  the same lines with `#undef F` before the `#define` gave `<1> <2>`. Both now give
+  `<1> <2>`, as in Clang. A `#define` that repeats the existing definition keeps the record;
+  only the location recorded for the definition moves to the latest one, as before.
 
 ### `#error`
 
@@ -68,13 +76,17 @@ of the directive (C11 6.10.5).
   to the end of the line, as it does everywhere, but silently: `#error this is "an error 'x`
   gives `this is "an error 'x` and nothing else. (English text in a `#error` often has an
   apostrophe.) The same goes for an empty character constant and an unterminated escape
-  sequence. The lexer's other diagnostics are reported as usual: an unterminated comment, and
-  the warning about a NUL character.
+  sequence. In a file with CR LF line endings the carriage return is not part of such a
+  token: the lexer ends an unterminated literal before the CR of a CR LF line ending, in
+  `#error` and everywhere else. (A lone CR at the end of the last line of a spliced group is
+  not a line ending and stays in the token.) The lexer's other diagnostics are reported as
+  usual: an unterminated comment, and the warning about a NUL character.
 - Macros are not expanded. Lines spliced with a backslash are joined first, as everywhere
   (translation phase 2).
 - A NUL character between tokens is white space, as everywhere, with the usual warning. One
-  inside a token (a string literal can hold one) is written to the message as a space, because
-  a message is a C string.
+  inside a token (a string literal can hold one) is written to the message as a space,
+  because a message is a C string. Other control characters inside a token are copied as they
+  are.
 - The error is located at the `error` identifier. It is an ordinary error: it is counted, and
   preprocessing continues with the next line. Among the arguments of a macro invocation it is
   reported and the collection of the arguments goes on.
@@ -134,6 +146,10 @@ says C99.)
     LF; a NUL character between tokens and one inside a string literal; among the arguments
     of a macro invocation; the lines after
     it are preprocessed normally and the lexer reports again.
+  - Redefinition among the arguments of the macro's own invocation, with and without a
+    `#undef` before it; a `#define` that repeats the definition.
+  - An unterminated literal at the end of a CR LF line: the token and the `#error` message
+    without the CR, and the lexer's own diagnostic for such a literal outside `#error`.
   - `#undef` and the record of the macro: the cases where reusing the record would show (the
     old expansion rescans to the same name, or to another macro defined after the `#undef`),
     and `PP_stop()` while an expansion of the undefined macro is in progress.
@@ -156,5 +172,7 @@ says C99.)
 - All 19 names of C11 6.10.8.1 to 6.10.8.3 are reserved, on every occurrence.
 - Redefining or undefining a predefined name is a warning and takes effect.
 - `#error` does not stop preprocessing.
-- The record of an undefined macro is kept until `PP_done()`.
+- The record of an undefined macro, and of a definition that is replaced, is kept until
+  `PP_done()`.
+- An unterminated literal no longer includes the CR of a CR LF line ending.
 - The white space diagnostic says "ISO C", not "ISO C11".

@@ -407,10 +407,24 @@ static void scanWhitespace(PPLex *plex, const char *start) {
   plex->buf_.curChar = cur;
 }
 
+/// \param plex The lexer.
+/// \param cur A position in the current buffer.
+/// \return true if an unterminated character constant or string literal ends at \p cur: at a
+///   new-line, at the end of the buffer, or, in a source buffer, at a CR directly followed by a
+///   new-line (the CR of a CR LF line ending is white space, not part of the token). A
+///   continuation buffer holds the contents of its lines without their line endings, and ends
+///   with a new-line of its own, so a CR before that new-line is a lone CR of the contents and
+///   belongs to the token.
+static inline bool isLiteralLineEnd(const PPLex *plex, const char *cur) {
+  return *cur == '\n' ||
+      (plex->buf_.kind == PPLEX_SOURCE_BUFFER && cur[0] == '\r' && cur[1] == '\n') ||
+      isAtEOF(plex, cur);
+}
+
 /// Lex a character constant or a string literal, with an optional 'L' prefix. Escape sequences
 /// are not interpreted here, a backslash just keeps the next character from ending the token.
-/// An unterminated token ends at the end of the line and is reported; so is a backslash at the
-/// end of a line (left by splicing "\\\\" + new-line + new-line).
+/// An unterminated token ends at the end of the line (before the CR of a CR LF) and is reported;
+/// so is a backslash at the end of a line (left by splicing "\\\\" + new-line + new-line).
 ///
 /// \param plex The lexer.
 /// \param start The first character: the opening quote or the 'L' prefix.
@@ -432,7 +446,7 @@ static void scanCharOrStrConstant(PPLex *plex, const char *start, char quote, To
     return;
   }
 
-  while (*cur != '\n' && !isAtEOF(plex, cur)) {
+  while (!isLiteralLineEnd(plex, cur)) {
     if (*cur == quote) {
       finishToken(plex, kind, start, cur + 1);
       return;

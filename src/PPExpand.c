@@ -702,7 +702,9 @@ substitute(PP *pp, const PPMacro *macro, PPArgs *args, const Token *name, VarSiz
 /// \param macro The macro.
 /// \param name The macro name token of the invocation.
 static void expandFunctionLike(PP *pp, PPMacro *macro, const Token *name) {
-  // A directive among the arguments may redefine the macro: keep using this definition.
+  // A directive among the arguments may redefine or undefine the macro: keep using this
+  // definition. The record stays allocated until PP_done() even then (see PP::macroPool_), so
+  // pushContext() below can still disable and later enable it.
   PPMacro def = *macro;
 
   PPArgs args;

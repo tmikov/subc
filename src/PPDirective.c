@@ -403,7 +403,13 @@ static bool equalMacros(PP *pp, const PPMacro *a, const PPMacro *b) {
   return true;
 }
 
-/// Define a macro, warning if it redefines a different macro.
+/// Define a macro, warning if it redefines a different macro. A new definition gets a new
+/// record from PP::macroPool_; the record of a definition it replaces stays allocated until
+/// PP_done(), like that of an undefined macro, because an expansion of the old definition may
+/// still be in progress: a directive among the arguments of an invocation runs before the
+/// expansion is pushed, and pushContext() disables and later enables that record. A definition
+/// that repeats the existing one keeps its record: only the locations change, so that a later
+/// diagnostic refers to the latest definition, as in GCC and Clang.
 ///
 /// \param pp The preprocessor.
 /// \param minfo The new definition.
@@ -411,16 +417,16 @@ static void defineMacro(PP *pp, const PPMacro *minfo) {
   bool inserted;
   UintptrVoidTableEntry *entry =
       UintptrVoidTable_insertKey(&pp->macros_, (uintptr_t)minfo->name, &inserted);
-  if (inserted) {
-    PPMacro *macro = FixedSizePool_alloc(&pp->macroPool_);
-    *macro = *minfo;
-    macro->disabled = false;
-    entry->value = macro;
-    return;
-  }
-
-  PPMacro *macro = entry->value;
-  if (!equalMacros(pp, macro, minfo)) {
+  if (!inserted) {
+    PPMacro *old = entry->value;
+    if (equalMacros(pp, old, minfo)) {
+      // Directives run only when the context stack is empty (only then does readToken() read
+      // the source), so the record in the table is not disabled. A record that a pending
+      // expansion will disable is that of the same definition.
+      assert(!old->disabled && "directives run with an empty context stack");
+      *old = *minfo;
+      return;
+    }
     StringBuffer msg;
     StringBuffer_init(&msg);
     StringBuffer_sprintf(&msg, "'%s' macro redefined", minfo->name->data);
@@ -430,16 +436,15 @@ static void defineMacro(PP *pp, const PPMacro *minfo) {
         .primaryLoc = minfo->nameLoc,
         .message = msg.data,
     };
-    DiagnosticInfo_addSecondaryLoc(&info, macro->nameLoc, "previous definition is here");
+    DiagnosticInfo_addSecondaryLoc(&info, old->nameLoc, "previous definition is here");
     SourceMgr_reportDiagnostic(PP_getSourceMgr(pp), &info);
     StringBuffer_done(&msg);
   }
 
-  // Directives run only when the context stack is empty (only then does readToken() read the
-  // source), so no macro is disabled. A directive among the arguments of an invocation runs
-  // before the expansion is pushed, and expandFunctionLike() keeps a copy of the definition.
-  assert(!macro->disabled && "directives run with an empty context stack");
+  PPMacro *macro = FixedSizePool_alloc(&pp->macroPool_);
   *macro = *minfo;
+  macro->disabled = false;
+  entry->value = macro;
 }
 
 /// Check the name of the macro of a #define or #undef directive: `defined` cannot be one, and

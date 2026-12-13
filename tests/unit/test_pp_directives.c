@@ -37,6 +37,54 @@ static void test_undef(void) {
       "#define F(x) F(x)\nF(1\n#undef F\n#define F(x) <x>\n) F(2)\n", "", "< 1 > < 2 > $");
   checkDiagsOutput(
       "#define F(x) G(x)\nF(1\n#undef F\n#define G(x) <x>\n) G(2)\n", "", "< 1 > < 2 > $");
+
+  // The rest of the line is skipped after an error or a warning.
+  checkDiagsOutput("#undef defined x\n", "error 1:8 'defined' cannot be used as a macro name", "");
+  checkDiagsOutput(
+      "#define FOO 1\n#undef FOO a b\nFOO\n",
+      "warning 2:12 extra tokens at end of #undef directive",
+      "FOO $");
+}
+
+/// Read the tokens of \p f up to the identifier \p name, which must come.
+///
+/// \param f The fixture.
+/// \param name The identifier.
+static void readTo(PPFixture *f, const char *name) {
+  const Token *tok;
+  do
+    tok = PP_next(&f->pp);
+  while (tok->kind != TOK_EOF &&
+         !(tok->kind == TOK_IDENT && strcmp(tok->u.ident->data, name) == 0));
+  TEST_ASSERT(tok->kind == TOK_IDENT, "the identifier is read");
+}
+
+/// A redefinition gets a new record: an expansion of the old definition in progress does not
+/// disable the new one. A definition that repeats the existing one keeps its record.
+static void test_redefine(void) {
+  checkDiagsOutput(
+      "#define F(x) F(x)\nF(1\n#define F(x) <x>\n) F(2)\n",
+      "warning 3:9 'F' macro redefined / note 1:9 previous definition is here",
+      "< 1 > < 2 > $");
+  checkDiagsOutput("#define F(x) F(x)\nF(1\n#define F(x) F(x)\n) F(2)\n", "", "F ( 1 ) F ( 2 ) $");
+  checkDiagsOutput(
+      "#define A 1\n#define A 2\nA\n",
+      "warning 2:9 'A' macro redefined / note 1:9 previous definition is here",
+      "2 $");
+
+  // The records themselves.
+  PPFixture f;
+  PPFixture_init(&f, "#define A 1\nx\n#define A 1\ny\n#define A 2\nz\n");
+  UniqString *nameA = StringTable_getString(&f.idents, StringRef_fromCString("A"));
+  readTo(&f, "x");
+  PPMacro *first = PP_findMacro(&f.pp, nameA);
+  TEST_ASSERT(first != NULL, "A is defined");
+  readTo(&f, "y");
+  TEST_ASSERT(PP_findMacro(&f.pp, nameA) == first, "a repeated definition keeps the record");
+  readTo(&f, "z");
+  PPMacro *second = PP_findMacro(&f.pp, nameA);
+  TEST_ASSERT(second != NULL && second != first, "a changing definition gets a new record");
+  PPFixture_done(&f);
 }
 
 /// PP_stop() while an expansion of a macro that has been undefined is in progress enables the
@@ -46,19 +94,11 @@ static void test_undef_stop(void) {
   PPFixture_init(&f, "#define F(x) a b c\nmarker\nF(1\n#undef F\n)\n");
   UniqString *nameF = StringTable_getString(&f.idents, StringRef_fromCString("F"));
 
-  const Token *tok;
-  do
-    tok = PP_next(&f.pp);
-  while (tok->kind != TOK_EOF &&
-         !(tok->kind == TOK_IDENT && strcmp(tok->u.ident->data, "marker") == 0));
-  TEST_ASSERT(tok->kind == TOK_IDENT, "marker is read");
+  readTo(&f, "marker");
   PPMacro *old = PP_findMacro(&f.pp, nameF);
   TEST_ASSERT(old != NULL, "F is defined");
 
-  do
-    tok = PP_next(&f.pp);
-  while (tok->kind != TOK_EOF && !(tok->kind == TOK_IDENT && strcmp(tok->u.ident->data, "a") == 0));
-  TEST_ASSERT(tok->kind == TOK_IDENT, "the expansion of F is read");
+  readTo(&f, "a");
   TEST_ASSERT(TestSourceMgr_getDiagnosticCount(&f.tsm) == 0, "no diagnostic");
   TEST_ASSERT(PP_findMacro(&f.pp, nameF) == NULL, "F is no longer defined");
   TEST_ASSERT(old->disabled, "the old record is disabled by its expansion");
@@ -94,6 +134,12 @@ static void test_error(void) {
   checkDiagsOutput(
       "#error 'x\n'y\n", "error 1:2 'x / error 2:3 unterminated character constant", "'y $");
   checkDiagsOutput("#error abc\r\nx\r\n", "error 1:2 abc", "x $");
+  // The CR of a CR LF is not part of an unterminated literal.
+  checkDiagsOutput("#error it's\r\nx\r\n", "error 1:2 it's", "x $");
+  // In a spliced line group, a lone CR at the end of the last line's contents is part of the
+  // token.
+  checkDiagsOutput("#error don't\\\n\r", "error 1:2 don't\r", "");
+  checkDiagsOutput("#error don't\\\r\n\r\r\n", "error 1:2 don't\r", "");
   // A NUL character between tokens is white space, with the lexer's warning; one inside a token
   // is written as a space.
   static const char nulBetween[] = "#error a\0b c\n";
@@ -174,36 +220,38 @@ static const char *const s_predefinedNames[] = {
     "__STDC_NO_VLA__",
 };
 
-/// Preprocess \p src with the state of WARN_BUILTIN_MACRO_REDEFINED set to \p state, and check
-/// the output and the diagnostics.
+/// Preprocess \p src with the state of the warning \p id set to \p state, and check the output
+/// and the diagnostics.
 ///
 /// \param src The source.
+/// \param id The warning ID.
 /// \param state The warning state.
 /// \param output The expected output (see PPFixture_run()).
-/// \param errors The expected number of errors.
-/// \param warnings The expected number of warnings.
+/// \param line The line of the one expected error, if \p message is not NULL.
+/// \param column Its 1-based column.
+/// \param message Its message, or NULL if no diagnostic is expected.
 static void checkWithWarningState(
     const char *src,
+    WarningID id,
     WarningState state,
     const char *output,
-    unsigned errors,
-    unsigned warnings) {
+    size_t line,
+    size_t column,
+    const char *message) {
   PPFixture f;
   PPFixture_init(&f, src);
-  SourceMgr_setWarningState(&f.tsm.sm, WARN_BUILTIN_MACRO_REDEFINED, state);
+  SourceMgr_setWarningState(&f.tsm.sm, id, state);
   StringBuffer out;
   StringBuffer_init(&out);
   PPFixture_run(&f, &out);
-  if (strcmp(out.data, output) != 0 || !TestSourceMgr_hasExactlyNErrors(&f.tsm, errors) ||
-      !TestSourceMgr_hasExactlyNWarnings(&f.tsm, warnings)) {
+  unsigned errors = message ? 1 : 0;
+  if (strcmp(out.data, output) != 0 || TestSourceMgr_getDiagnosticCount(&f.tsm) != errors ||
+      !TestSourceMgr_hasExactlyNErrors(&f.tsm, errors) ||
+      (message && !TestSourceMgr_hasErrorAt(&f.tsm, line, column, message))) {
     printf("  source:\n%s\n  output: '%s'\n", src, out.data);
     TestSourceMgr_dumpDiagnostics(&f.tsm);
     TEST_FAIL("unexpected output or diagnostics");
   }
-  if (errors)
-    TEST_ASSERT(
-        TestSourceMgr_hasErrorAt(&f.tsm, 1, 9, "redefining builtin macro"),
-        "the warning is reported as an error");
   StringBuffer_done(&out);
   PPFixture_done(&f);
 }
@@ -231,8 +279,36 @@ static void test_reserved_names(void) {
   }
   StringBuffer_done(&src);
 
-  checkWithWarningState("#define __LINE__ 3\n__LINE__\n", WARN_STATE_DISABLED, "3 $", 0, 0);
-  checkWithWarningState("#define __LINE__ 3\n__LINE__\n", WARN_STATE_ERROR, "3 $", 1, 0);
+  checkWithWarningState(
+      "#define __LINE__ 3\n__LINE__\n",
+      WARN_BUILTIN_MACRO_REDEFINED,
+      WARN_STATE_DISABLED,
+      "3 $",
+      0,
+      0,
+      NULL);
+  checkWithWarningState(
+      "#define __LINE__ 3\n__LINE__\n",
+      WARN_BUILTIN_MACRO_REDEFINED,
+      WARN_STATE_ERROR,
+      "3 $",
+      1,
+      9,
+      "redefining builtin macro");
+}
+
+/// The warning about extra tokens after #undef has the ID WARN_EXTRA_TOKENS.
+static void test_undef_warning_state(void) {
+  checkWithWarningState(
+      "#define A 1\n#undef A x\nA\n", WARN_EXTRA_TOKENS, WARN_STATE_DISABLED, "A $", 0, 0, NULL);
+  checkWithWarningState(
+      "#define A 1\n#undef A x\nA\n",
+      WARN_EXTRA_TOKENS,
+      WARN_STATE_ERROR,
+      "A $",
+      2,
+      10,
+      "extra tokens at end of #undef directive");
 }
 
 /// The diagnostics of #define and of the directives that are not implemented.
@@ -248,6 +324,8 @@ int test_pp_directives_main(void) {
   PPFixture_runIsolated(test_undef_stop, "#undef: PP_stop() during an expansion");
   PPFixture_runIsolated(test_error, "#error");
   PPFixture_runIsolated(test_error_quiet_ends, "#error: the lexer reports again");
+  PPFixture_runIsolated(test_undef_warning_state, "#undef: the warning ID of extra tokens");
+  PPFixture_runIsolated(test_redefine, "redefinition: a new record");
   PPFixture_runIsolated(test_reserved_names, "reserved names");
   PPFixture_runIsolated(test_other_directives, "other directives");
   TEST_PASS();

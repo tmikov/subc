@@ -101,7 +101,8 @@ struct PP {
   VarSizeVector replacements_;
   /// vector<UniqString *>: the parameter names of all macro definitions, back to back.
   VarSizeVector paramNames_;
-  /// Pool of PPMacro.
+  /// Pool of PPMacro. A record is not returned to the pool before PP_done(), also when its
+  /// macro is undefined or redefined: an expansion in progress may still refer to it.
   FixedSizePool macroPool_;
   /// Map from a macro name (UniqString *) to its PPMacro *.
   UintptrVoidTable macros_;

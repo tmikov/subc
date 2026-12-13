@@ -281,6 +281,37 @@ static void test_literal_errors(void) {
   checkLexErrors("'\\\\\n\nx", "CHAR_CONST('\\)EX $ IDENT(x)", 1);
   // A backslash at the end of the buffer is a splice, not an escape.
   checkLexErrors("\"a\\", "STRING(\"a)E $", 1);
+
+  // An unterminated literal ends before the CR of a CR LF, which is white space; a CR that is
+  // not followed by a new-line is part of the token.
+  checkLexErrors("'abc\r\nx", "CHAR_CONST('abc)E _ $ IDENT(x)", 1);
+  checkLexErrors("\"abc\r\nx", "STRING(\"abc)E _ $ IDENT(x)", 1);
+  checkLexErrors("\"a\rb\nx", "STRING(\"a\rb)E $ IDENT(x)", 1);
+  // In a continuation buffer, a CR before its final new-line is a lone CR of the last line's
+  // contents, not a line ending: it stays in the token.
+  checkLexErrors("'a\\\n\r", "CHAR_CONST('a\r)E $", 1);
+  checkLexErrors("\"a\\\n\r", "STRING(\"a\r)E $", 1);
+  checkLexErrors("'a\\\r\n\r\r\nx", "CHAR_CONST('a\r)E $ IDENT(x)", 1);
+  checkLexErrors("\"a\\\r\n\r\r\nx", "STRING(\"a\r)E $ IDENT(x)", 1);
+  // The diagnostic is at the CR (column 5 also when it was at the new-line, which is past the
+  // end of the line's contents), so check its offset.
+  LexFixture f;
+  Fixture_init(&f, "'abc\r\n\"abc\r\n");
+  StringBuffer out;
+  StringBuffer_init(&out);
+  lexRest(&f, false, &out);
+  const char *base = BufferZ_getStart(&f.sb->buffer);
+  const CapturedDiagnostic *d0 = TestSourceMgr_getDiagnostic(&f.tsm, 0);
+  const CapturedDiagnostic *d1 = TestSourceMgr_getDiagnostic(&f.tsm, 1);
+  TEST_ASSERT(TestSourceMgr_getDiagnosticCount(&f.tsm) == 2, "two diagnostics");
+  TEST_ASSERT(
+      d0->primaryLoc == base + 4 && strcmp(d0->message, "unterminated character constant") == 0,
+      "the character constant is reported at its CR");
+  TEST_ASSERT(
+      d1->primaryLoc == base + 10 && strcmp(d1->message, "unterminated string literal") == 0,
+      "the string literal is reported at its CR");
+  StringBuffer_done(&out);
+  Fixture_done(&f);
 }
 
 /// pp-numbers: the sign after an exponent letter, '_', and the FLOATING flag.
