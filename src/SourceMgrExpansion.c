@@ -1,8 +1,9 @@
 /// \file SourceMgrExpansion.c
 /// Resolution of locations in macro expansion buffers: the spelling, file and expansion locations
-/// of a location, and the spelling of a range. Each function is a loop over the records of the
-/// buffers (SourceBuffer_getExpansionInfo()); none recurses. Also the delivery of a diagnostic with
-/// its locations resolved and its "expanded from macro" and "expanded from here" notes.
+/// of a location, the end of its outermost invocation, and the spelling of a range. Each function
+/// is a loop over the records of the buffers (SourceBuffer_getExpansionInfo()); none recurses. Also
+/// the delivery of a diagnostic with its locations resolved and its "expanded from macro" and
+/// "expanded from here" notes.
 
 #include "SourceMgr.h"
 #include "SourceMgrInternal.h"
@@ -110,6 +111,17 @@ SMLoc SourceMgr_getExpansionLocAndBuffer(const SourceMgr *sm, SMLoc loc, SourceB
   return resolveFrom(sm, loc, sb, RESOLVE_EXPANSION, buffer, NULL);
 }
 
+SMLoc SourceMgr_getExpansionEndLoc(const SourceMgr *sm, SMLoc loc) {
+  assert(sm != NULL && "sm cannot be NULL");
+  for (;;) {
+    SourceBuffer *sb = findBuffer(sm, loc);
+    SMLoc end = sb ? SourceBuffer_getExpansionEnd(sb, loc) : NULL;
+    if (!end)
+      return loc;
+    loc = end;
+  }
+}
+
 SMRange SourceMgr_getSpellingRange(const SourceMgr *sm, SMRange range) {
   assert(sm != NULL && "sm cannot be NULL");
   if (!range.start || !range.end)
@@ -177,13 +189,28 @@ static bool needsResolution(const SourceMgr *sm, const DiagnosticInfo *info) {
   return false;
 }
 
+/// \return the operator location of the line that contains \p loc (see
+///   SourceMgr_getOperatorLoc()), or NULL; \p lineStart receives the start of that line, or NULL
+///   if \p loc is in no buffer.
+static SMLoc getOperatorLocAndLine(const SourceMgr *sm, SMLoc loc, SMLoc *lineStart) {
+  SourceBuffer *sb = findBuffer(sm, loc);
+  if (!sb) {
+    *lineStart = NULL;
+    return NULL;
+  }
+  *lineStart = SourceBuffer_getPhysicalLineStart(sb, SourceBuffer_getPhysicalLineNumber(sb, loc));
+  return SourceBuffer_getOperatorLoc(sb, loc);
+}
+
 /// Find the expansion notes of a diagnostic at \p loc: from a body token a note for
 /// its expansion, at the token's spelling, then on to the invocation; from an argument token on to
 /// its origin if that is in an expansion, and otherwise to the invocation, without a note. A body
 /// token spelled on a line made by an operator (see SourceMgr_getOperatorLoc()) gets two notes
 /// instead: "expanded from here" at its spelling, and the note for its expansion at the operator,
-/// without a range. The note at the spelling of the first token that gets one carries the range
-/// unless an invocation was reached before it.
+/// without a range. A body token spelled on a line that is its own operator location (the text of
+/// a predefined macro) gets only the note "expanded from here" at its spelling. The note at the
+/// spelling of the first token that gets one carries the range unless an invocation was reached
+/// before it.
 ///
 /// \param notes Receives the notes in the order they were found (the caller frees the array), or
 ///   NULL if there are none
@@ -201,8 +228,12 @@ static size_t collectNotes(const SourceMgr *sm, SMLoc loc, ExpansionNote **notes
     } else {
       SMLoc spelling = SourceMgr_getSpellingLoc(sm, loc);
       bool withRange = list.count == 0 && !invoked;
-      SMLoc operatorLoc = SourceMgr_getOperatorLoc(sm, spelling);
-      if (operatorLoc) {
+      SMLoc lineStart;
+      SMLoc operatorLoc = getOperatorLocAndLine(sm, spelling, &lineStart);
+      if (operatorLoc && operatorLoc == lineStart) {
+        // A text that stands for nothing written anywhere: no note for the macro.
+        addNote(&list, NULL, spelling, withRange);
+      } else if (operatorLoc) {
         // The notes are delivered in reverse: the one at the operator comes first.
         addNote(&list, NULL, spelling, withRange);
         addNote(&list, info.macroName, operatorLoc, false);

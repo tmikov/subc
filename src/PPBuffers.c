@@ -1,7 +1,8 @@
 /// \file PPBuffers.c
 /// The buffers the preprocessor writes: the "<scratch space>" buffers, where the tokens created
-/// by # and ## are spelled, and the "<macro expansion>" buffers, where the result of each macro
-/// expansion is written as a line.
+/// by # and ## and the texts of the predefined macros (each of which several tokens can share)
+/// are spelled, and the "<macro expansion>" buffers, where the result of each macro expansion is
+/// written as a line.
 
 #include "PPInternal.h"
 
@@ -55,7 +56,17 @@ void PP_endLine(PPLineBuffer *lb, size_t len) {
     SourceBuffer_appendPhysicalLine(lb->buf, lb->cur);
 }
 
-SMLoc PP_addScratchText(PP *pp, const char *text, size_t len, SMLoc operatorLoc) {
+/// Copy \p text to a new line of a scratch buffer, as PP_addScratchText() describes.
+///
+/// \param pp The preprocessor.
+/// \param text The text, without a new-line.
+/// \param len Its length (must not be 0).
+/// \param predefined Whether the line is its own operator location (the text of a predefined
+///   macro); if false, \p operatorLoc is.
+/// \param operatorLoc The operator location of the line when \p predefined is false.
+/// \return the start of the line.
+static SMLoc
+addScratchLine(PP *pp, const char *text, size_t len, bool predefined, SMLoc operatorLoc) {
   assert(pp != NULL && "pp cannot be NULL");
   assert(text != NULL && "text cannot be NULL");
   assert(len != 0 && "a scratch text cannot be empty");
@@ -64,10 +75,18 @@ SMLoc PP_addScratchText(PP *pp, const char *text, size_t len, SMLoc operatorLoc)
   char *start = PP_beginLine(pp, &pp->scratch_, len);
   // The line being written is the last physical line of the buffer: the locations recorded so
   // far are those of the lines before it.
-  SourceBuffer_addOperatorLoc(pp->scratch_.buf, operatorLoc);
+  SourceBuffer_addOperatorLoc(pp->scratch_.buf, predefined ? start : operatorLoc);
   memcpy(start, text, len);
   PP_endLine(&pp->scratch_, len);
   return start;
+}
+
+SMLoc PP_addScratchText(PP *pp, const char *text, size_t len, SMLoc operatorLoc) {
+  return addScratchLine(pp, text, len, false, operatorLoc);
+}
+
+SMLoc PP_addPredefinedText(PP *pp, const char *text, size_t len) {
+  return addScratchLine(pp, text, len, true, NULL);
 }
 
 /// How a token is placed in an expansion line.
@@ -187,10 +206,16 @@ static void addEntry(SourceBuffer *sb, char *line, const PPLineState *st) {
       sb, line + st->entryStart, st->entryLength, (SMLoc)st->entryOrigin, st->entryIsArgument);
 }
 
-bool PP_writeExpansionLine(PP *pp, const PPMacro *macro, const Token *name, VarSizeVector *toks) {
+bool PP_writeExpansionLine(
+    PP *pp,
+    const PPMacro *macro,
+    const Token *name,
+    SMLoc invocationEnd,
+    VarSizeVector *toks) {
   assert(pp != NULL && "pp cannot be NULL");
   assert(macro != NULL && "macro cannot be NULL");
   assert(name != NULL && "name cannot be NULL");
+  assert(invocationEnd != NULL && "invocationEnd cannot be NULL");
   assert(toks != NULL && toks->size != 0 && "an expansion line cannot be empty");
 
   // The length of the line, accumulated so that it cannot overflow: st.pos never exceeds the
@@ -215,7 +240,7 @@ bool PP_writeExpansionLine(PP *pp, const PPMacro *macro, const Token *name, VarS
 
   PPLineBuffer *lb = &pp->expansions_;
   char *line = PP_beginLine(pp, lb, len);
-  SourceBuffer_addExpansion(lb->buf, macro->name, name->range.start);
+  SourceBuffer_addExpansion(lb->buf, macro->name, name->range.start, invocationEnd);
   // Each origin entry is added when it is complete: when the next one starts, or at the end.
   memset(&st, 0, sizeof(st));
   for (size_t i = 0; i < toks->size; ++i) {

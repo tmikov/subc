@@ -9,83 +9,9 @@
 
 #include <string.h>
 
-/// A whole source and what it preprocesses to.
-typedef struct CondRow {
-  /// The name of the case, for the messages.
-  const char *name;
-  /// The source.
-  const char *src;
-  /// The expected diagnostics, described as PPFixture_describeDiags() does without ranges.
-  const char *diags;
-  /// The expected output, described as PPFixture_run() does.
-  const char *output;
-} CondRow;
-
-/// Preprocess the \p len characters at \p src and compare the diagnostics, without their
-/// ranges, and the output.
-///
-/// \param name The name of the case, for the messages.
-/// \param src The source.
-/// \param len Its length.
-/// \param diags The expected diagnostics (see PPFixture_describeDiags(), without ranges).
-/// \param output The expected output (see PPFixture_run()).
-/// \return true if both match; otherwise the details have been printed.
-static bool
-checkLen(const char *name, const char *src, size_t len, const char *diags, const char *output) {
-  PPFixture f;
-  PPFixture_initLen(&f, src, len);
-  StringBuffer out;
-  StringBuffer_init(&out);
-  PPFixture_run(&f, &out);
-  StringBuffer actual;
-  StringBuffer_init(&actual);
-  PPFixture_describeDiags(&f, false, &actual);
-  bool ok = strcmp(actual.data, diags) == 0 && strcmp(out.data, output) == 0;
-  if (!ok) {
-    printf(
-        "  %s: source:\n%s\n    expected: '%s' output '%s'\n    actual:   '%s' output '%s'\n",
-        name,
-        src,
-        diags,
-        output,
-        actual.data,
-        out.data);
-  }
-  StringBuffer_done(&actual);
-  StringBuffer_done(&out);
-  PPFixture_done(&f);
-  return ok;
-}
-
-/// checkLen() for the NUL-terminated source \p src.
-///
-/// \param name The name of the case, for the messages.
-/// \param src The NUL-terminated source.
-/// \param diags The expected diagnostics (see PPFixture_describeDiags(), without ranges).
-/// \param output The expected output (see PPFixture_run()).
-/// \return true if both match; otherwise the details have been printed.
-static bool check(const char *name, const char *src, const char *diags, const char *output) {
-  return checkLen(name, src, strlen(src), diags, output);
-}
-
-/// Check every case of \p rows; fail the test after printing all the failures.
-///
-/// \param rows The cases.
-/// \param count Their number.
-static void checkRows(const CondRow *rows, size_t count) {
-  size_t failures = 0;
-  for (size_t i = 0; i != count; ++i)
-    if (!check(rows[i].name, rows[i].src, rows[i].diags, rows[i].output))
-      ++failures;
-  if (failures) {
-    printf("  %zu of %zu cases failed\n", failures, count);
-    TEST_FAIL("unexpected results");
-  }
-}
-
 // clang-format off
 /// Whole sources: the six directives, nesting, structure errors, skipped groups.
-static const CondRow s_condRows[] = {
+static const PPRow s_condRows[] = {
     {"S1", "#ifdef A\na\n#endif\nb\n", "", "b $"},
     {"S2", "#define A\n#ifdef A\na\n#else\nx\n#endif\n", "", "a $"},
     {"S3", "#ifndef A\na\n#else\nx\n#endif\n", "", "a $"},
@@ -165,7 +91,7 @@ static const CondRow s_condRows[] = {
 
 /// Conditionals among the arguments of a function-like macro invocation, with an expression
 /// that is evaluated there.
-static const CondRow s_argRows[] = {
+static const PPRow s_argRows[] = {
     {"if 1", "#define F(x) [x]\nF(1\n#if 1\n2\n#endif\n)\n", "", "[ 1 2 ] $"},
     {"if defined", "#define F(x) [x]\nF(1\n#if defined F\n2\n#else\n3\n#endif\n)\n", "",
      "[ 1 2 ] $"},
@@ -193,7 +119,7 @@ static const CondRow s_argRows[] = {
 };
 
 /// Details of the directives that the whole sources above do not show.
-static const CondRow s_detailRows[] = {
+static const PPRow s_detailRows[] = {
     // The tokens of an #elif that is not evaluated are not checked, also by the lexer.
     {"elif not checked", "#if 1\na\n#elif 'x\n#endif\n", "", "a $"},
     // The expression of an #elif reached at the end of a skipped group is read with the
@@ -277,7 +203,7 @@ static const CondRow s_detailRows[] = {
 
 /// A sample of the evaluator's cases through #if: the expression, the lines before it, the
 /// branch ("T $" or "F $") and the diagnostics.
-static const CondRow s_exprRows[] = {
+static const PPRow s_exprRows[] = {
     {"E1", "#if 2 + 3 * 4 == 14\nT\n#else\nF\n#endif\n", "", "T $"},
     {"E27", "#if (1, 2)\nT\n#else\nF\n#endif\n", "", "T $"},
     {"E30", "#if 9223372036854775807 + 1\nT\n#else\nF\n#endif\n",
@@ -308,22 +234,22 @@ static const CondRow s_exprRows[] = {
 
 /// Whole sources.
 static void test_cond_table(void) {
-  checkRows(s_condRows, COUNT_OF(s_condRows));
+  checkPPRows(s_condRows, COUNT_OF(s_condRows));
 }
 
 /// Conditionals among the arguments of an invocation.
 static void test_cond_in_args(void) {
-  checkRows(s_argRows, COUNT_OF(s_argRows));
+  checkPPRows(s_argRows, COUNT_OF(s_argRows));
 }
 
 /// Details of the directives.
 static void test_cond_details(void) {
-  checkRows(s_detailRows, COUNT_OF(s_detailRows));
+  checkPPRows(s_detailRows, COUNT_OF(s_detailRows));
 }
 
 /// The evaluator through #if.
 static void test_cond_expr(void) {
-  checkRows(s_exprRows, COUNT_OF(s_exprRows));
+  checkPPRows(s_exprRows, COUNT_OF(s_exprRows));
 }
 
 /// The location of a few diagnostics, with their ranges: each is at the offending token.
@@ -372,11 +298,11 @@ static void startNext(PPFixture *f, const char *text) {
 /// one that runs to the end of the buffer.
 static void test_skip_restores_lexer(void) {
   TEST_ASSERT(
-      check(
+      checkSource(
           "closed", "#if 0\n'a\n#endif\n'b\n", "error 4:3 unterminated character constant", "'b $"),
       "after #endif");
   TEST_ASSERT(
-      check(
+      checkSource(
           "elif false",
           "#if 0\n'a\n#elif 0\n'b\n#else\n'c\n#endif\n",
           "error 6:3 unterminated character constant",
@@ -455,7 +381,7 @@ static void test_cond_deep(void) {
   repeat(&src, "#if 1\n", DEPTH);
   StringBuffer_append(&src, "a\n");
   repeat(&src, "#endif\n", DEPTH);
-  TEST_ASSERT(check("deep", src.data, "", "a $"), "processed");
+  TEST_ASSERT(checkSource("deep", src.data, "", "a $"), "processed");
 
   StringBuffer_clear(&src);
   StringBuffer_append(&src, "#if 0\n");
@@ -463,7 +389,7 @@ static void test_cond_deep(void) {
   StringBuffer_append(&src, "a\n");
   repeat(&src, "#endif\n", DEPTH);
   StringBuffer_append(&src, "#else\nb\n#endif\n");
-  TEST_ASSERT(check("deep skipped", src.data, "", "b $"), "skipped");
+  TEST_ASSERT(checkSource("deep skipped", src.data, "", "b $"), "skipped");
   StringBuffer_done(&src);
 }
 
@@ -471,7 +397,7 @@ static void test_cond_deep(void) {
 static void test_skip_nul(void) {
   static const char src[] = "#if 0\na\0b 'c\n#endif\nx\n";
   TEST_ASSERT(
-      checkLen("nul", src, sizeof(src) - 1, "warning 2:2 null character ignored", "x $"),
+      checkSourceLen("nul", src, sizeof(src) - 1, "warning 2:2 null character ignored", "x $"),
       "the NUL is reported");
 }
 

@@ -14,11 +14,28 @@
 
 #include "PP.h"
 
-/// A macro definition.
+/// How the preprocessor defines a predefined macro name (see pp-builtin.def).
+typedef enum PPPredefinedKind {
+  /// Reserved, not defined.
+  PP_PREDEF_NONE,
+  /// A constant: its expansion is the text given in pp-builtin.def.
+  PP_PREDEF_CONST,
+  /// __LINE__.
+  PP_PREDEF_LINE,
+  /// __FILE__.
+  PP_PREDEF_FILE,
+  /// __DATE__.
+  PP_PREDEF_DATE,
+  /// __TIME__.
+  PP_PREDEF_TIME,
+} PPPredefinedKind;
+
+/// A macro definition. A predefined macro (see PP_expandPredefinedText()) is an object-like macro
+/// with \c predefined set, an empty replacement list and no \c nameLoc.
 typedef struct PPMacro {
   /// The macro name.
   UniqString *name;
-  /// Location of the macro name in its definition.
+  /// Location of the macro name in its definition; NULL for a predefined macro.
   SMLoc nameLoc;
   /// True for a function-like macro.
   bool funcLike;
@@ -28,6 +45,8 @@ typedef struct PPMacro {
   /// True while a context holding an expansion of this macro is on the context stack: the
   /// macro must not be expanded again (C11 6.10.3.4p2).
   bool disabled;
+  /// For a predefined macro, 1 + its PP_BUILTIN_* index; 0 for a macro defined by #define.
+  uint8_t predefined;
   /// Number of named parameters (not counting '...').
   size_t paramCount;
   /// Index of the first parameter name in PP::paramNames_.
@@ -95,6 +114,9 @@ const Token *PP_readSource(PP *pp, bool stopAtDirective);
 /// meanwhile, from the line or from the expansion stack, is counted in PP::directiveBadTokens_,
 /// also if macro expansion drops it.
 ///
+/// The counters of macro expansion errors (PP::expandErrors_) and of malformed tokens
+/// (PP::directiveBadTokens_) are remembered, for PP_endDirectiveTokens().
+///
 /// \param pp The preprocessor (must not be NULL). Nothing may be pending and the expansion
 ///   stack must be empty.
 void PP_beginDirectiveTokens(PP *pp);
@@ -104,7 +126,10 @@ void PP_beginDirectiveTokens(PP *pp);
 /// that ends the directive, and nothing is pending.
 ///
 /// \param pp The preprocessor (must not be NULL), after PP_beginDirectiveTokens().
-void PP_endDirectiveTokens(PP *pp);
+/// \return true if the directive's tokens were read without an error of macro expansion and
+///   without a malformed token (also one that macro expansion dropped) since
+///   PP_beginDirectiveTokens().
+bool PP_endDirectiveTokens(PP *pp);
 
 /// Reserve a line of up to \p maxLen bytes and its new-line in the buffer \p lb fills, adding a
 /// new buffer to the SourceMgr if the current one has no room for it. The line is the last
@@ -138,23 +163,54 @@ void PP_endLine(PPLineBuffer *lb, size_t len);
 ///   follows it.
 SMLoc PP_addScratchText(PP *pp, const char *text, size_t len, SMLoc operatorLoc);
 
+/// Like PP_addScratchText() for a text that no operator made and that stands for nothing written
+/// anywhere (the token of a predefined macro): the line is recorded as its own operator location,
+/// which gives a diagnostic at the text the single note "expanded from here".
+///
+/// \param pp The preprocessor (must not be NULL).
+/// \param text The text (must not be NULL). It must not contain a new-line.
+/// \param len Its length in bytes (must not be 0).
+/// \return the location of the copy, the start of a physical line of PP::scratch_.buf. A new-line
+///   follows it.
+SMLoc PP_addPredefinedText(PP *pp, const char *text, size_t len);
+
+/// Get the text of the token that the predefined macro \p macro expands to at the macro name
+/// \p name, spelled in a scratch buffer with PP_addPredefinedText(). A text that does not change (a
+/// constant, the date, the time) is made once, and a file name or a line number is made again
+/// only if it differs from the last one made: otherwise the same scratch text is returned.
+///
+/// \param pp The preprocessor (must not be NULL).
+/// \param macro The predefined macro (must not be NULL, with PPMacro::predefined set).
+/// \param name The macro name token (must not be NULL).
+/// \param kind Receives the kind of the token: TOK_NUMBER or TOK_STRING.
+/// \return the range of the text.
+SMRange PP_expandPredefinedText(PP *pp, const PPMacro *macro, const Token *name, TokenKind *kind);
+
 /// Write the expansion line of \p toks to an expansion buffer and point their ranges into it: the
 /// spellings of the tokens in order (white space as spaces, as many as it has bytes before its
 /// first new-line or carriage return, at least one), then a new-line. A token that continues the
 /// origin entry of the token before it is written right after it, or after a filler space when its
 /// origin is one byte past the address the entry gives the write position; any other is written
 /// after a separator space. The filler is inside the entry's length, the separator is not. The
-/// buffer records an expansion of \p macro invoked at the macro name \p name, and the
-/// origin entries of the tokens. TOKEN_FLAG_PP_ARGUMENT marks the argument tokens; it is cleared on
-/// every token.
+/// buffer records an expansion of \p macro invoked at the macro name \p name and ending at
+/// \p invocationEnd, and the origin entries of the tokens. TOKEN_FLAG_PP_ARGUMENT marks the
+/// argument tokens; it is cleared on every token.
 ///
 /// \param pp The preprocessor (must not be NULL).
 /// \param macro The macro that was expanded (must not be NULL).
 /// \param name The macro name token of the invocation (must not be NULL).
+/// \param invocationEnd The start of the last token of the invocation: its ')' for a
+///   function-like macro, the start of \p name otherwise. It is recorded as given, also when it
+///   is in an expansion buffer.
 /// \param toks vector<Token>: the tokens of the expansion (not empty, without placemarkers).
 /// \return false if the line would be longer than PP::expansionLineLimit_: the error is
 ///   reported at \p name and \p toks is emptied.
-bool PP_writeExpansionLine(PP *pp, const PPMacro *macro, const Token *name, VarSizeVector *toks);
+bool PP_writeExpansionLine(
+    PP *pp,
+    const PPMacro *macro,
+    const Token *name,
+    SMLoc invocationEnd,
+    VarSizeVector *toks);
 
 /// For tests: set the largest length of an expansion line, not counting its new-line.
 ///

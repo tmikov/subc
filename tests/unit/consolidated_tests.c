@@ -47,7 +47,9 @@ extern int test_pplex_main(void);
 extern int test_pp_cond_main(void);
 extern int test_pp_directives_main(void);
 extern int test_pp_expr_main(void);
+extern int test_pp_line_main(void);
 extern int test_pp_locations_main(void);
+extern int test_pp_predefined_main(void);
 extern int test_pp_macros_main(void);
 extern int test_pp_ops_main(void);
 extern int test_small_vector_main(void);
@@ -87,7 +89,9 @@ static Test tests[] = {
     {"pp_cond", test_pp_cond_main},
     {"pp_directives", test_pp_directives_main},
     {"pp_expr", test_pp_expr_main},
+    {"pp_line", test_pp_line_main},
     {"pp_locations", test_pp_locations_main},
+    {"pp_predefined", test_pp_predefined_main},
     {"pp_macros", test_pp_macros_main},
     {"pp_ops", test_pp_ops_main},
     {"small_vector", test_small_vector_main},

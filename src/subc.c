@@ -9,9 +9,11 @@
 
 #include <errno.h>
 #include <stdbool.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 /// What the driver does with the source file.
 enum Mode {
@@ -243,7 +245,9 @@ static void endOutputLine(const Token *last) {
   putchar('\n');
 }
 
-/// The source line of the tokens of the last expansion line seen by findOutputLine().
+/// The source line of the tokens of an expansion line seen by findOutputLine(): usually the last
+/// one, except that a line that consists of one token and is invoked from the cached line leaves
+/// the cache alone (see findOutputLine()).
 typedef struct OutputLineCache {
   /// The bounds of the expansion line, as integers: they are compared with locations in other
   /// buffers. Both 0 if there is none.
@@ -255,16 +259,27 @@ typedef struct OutputLineCache {
 } OutputLineCache;
 
 /// Find the source line that a token is printed on: the line of its expansion location. All the
-/// tokens of one expansion line have the same expansion location, so the result for the last
-/// expansion line is kept in \p cache, and a token in that line costs no buffer lookup.
+/// tokens of one expansion line have the same expansion location, so the result for an expansion
+/// line is kept in \p cache, and a token in that line costs no buffer lookup.
+///
+/// An expansion line whose invocation lies in the cached line is printed on the same source line
+/// as the cached one (its expansion location resolves through the cached line), so it gets the
+/// cached line information without a lookup. If the token is that whole line (the token of a
+/// predefined macro, or of a macro that expands to one token), the cache is left as it is, so
+/// that the following tokens of the cached line still find it; otherwise the cache describes the
+/// new line from then on, with the same line information, so that its other tokens find it.
 ///
 /// \param sm The source manager.
-/// \param loc The start of the token.
-/// \param cache The result for the last expansion line seen.
+/// \param range The range of the token.
+/// \param cache The result for an expansion line seen earlier.
 /// \param info Receives the line information if the function returns true.
 /// \return false if the line is unknown.
-static bool
-findOutputLine(SourceMgr *sm, SMLoc loc, OutputLineCache *cache, SourceBufferLineInfo *info) {
+static bool findOutputLine(
+    SourceMgr *sm,
+    const SMRange *range,
+    OutputLineCache *cache,
+    SourceBufferLineInfo *info) {
+  SMLoc loc = range->start;
   if ((uintptr_t)loc >= cache->start && (uintptr_t)loc < cache->end) {
     *info = cache->info;
     return cache->located;
@@ -277,6 +292,16 @@ findOutputLine(SourceMgr *sm, SMLoc loc, OutputLineCache *cache, SourceBufferLin
   if (!SourceBuffer_hasExpansions(buffer) ||
       !SourceBuffer_getExpansionInfo(buffer, loc, &expansion))
     return SourceBuffer_getLineInfo(buffer, loc, info);
+
+  if ((uintptr_t)expansion.invocationLoc >= cache->start &&
+      (uintptr_t)expansion.invocationLoc < cache->end) {
+    if (range->start != expansion.line.start || range->end != expansion.line.end) {
+      cache->start = (uintptr_t)expansion.line.start;
+      cache->end = (uintptr_t)expansion.line.end;
+    }
+    *info = cache->info;
+    return cache->located;
+  }
 
   SMLoc expansionLoc = SourceMgr_getExpansionLocAndBuffer(sm, expansion.invocationLoc, &buffer);
   cache->start = (uintptr_t)expansion.line.start;
@@ -331,7 +356,7 @@ static void preprocess(PP *pp) {
     }
 
     SourceBufferLineInfo info;
-    bool located = findOutputLine(PP_getSourceMgr(pp), tok->range.start, &cache, &info);
+    bool located = findOutputLine(PP_getSourceMgr(pp), &tok->range, &cache, &info);
     // A new logical file, a different logical line, the same one again after a #line
     // directive, or the rest of a line whose '#' was kept on the previous output line.
     bool newFile = located && info.logicalFileName && info.logicalFileName != filename;
@@ -460,9 +485,141 @@ static void runCommandLineDefine(PP *pp, SourceMgr *sm, UniqString *name, const 
   PP_stop(pp);
 }
 
+/// The date and time of translation, as given to PP_setDateTime().
+typedef struct DateTime {
+  /// Whether the fields are set. If not, the preprocessor keeps its default date and time.
+  bool valid;
+  /// The year, 0 to 9999.
+  int year;
+  /// The month, 1 to 12.
+  int month;
+  /// The day of the month, from 1.
+  int day;
+  /// The hour, 0 to 23.
+  int hour;
+  /// The minute, 0 to 59.
+  int minute;
+  /// The second, 0 to 60.
+  int second;
+} DateTime;
+
+/// The largest value of SOURCE_DATE_EPOCH: 9999-12-31 23:59:59 UTC, the last second whose year
+/// __DATE__ can show in four digits.
+#define MAX_SOURCE_DATE_EPOCH UINT64_C(253402300799)
+
+/// \param year A year of the Gregorian calendar.
+/// \return true if \p year is a leap year.
+static bool isLeapYear(uint64_t year) {
+  return (year % 4 == 0 && year % 100 != 0) || year % 400 == 0;
+}
+
+/// Parse the value of SOURCE_DATE_EPOCH: one or more decimal digits and nothing else, with a
+/// value of at most MAX_SOURCE_DATE_EPOCH. The digits are tested one by one, so that no locale
+/// is involved.
+///
+/// \param text The value of the variable.
+/// \param seconds Receives the value if the function returns true.
+/// \return false if \p text is not a valid value.
+static bool parseSourceDateEpoch(const char *text, uint64_t *seconds) {
+  if (*text == '\0')
+    return false;
+  uint64_t value = 0;
+  for (const char *p = text; *p; ++p) {
+    if (*p < '0' || *p > '9')
+      return false;
+    unsigned digit = (unsigned)(*p - '0');
+    // value * 10 + digit must not exceed the maximum (value never exceeds it, so this cannot
+    // overflow).
+    if (value > (MAX_SOURCE_DATE_EPOCH - digit) / 10)
+      return false;
+    value = value * 10 + digit;
+  }
+  *seconds = value;
+  return true;
+}
+
+/// Convert a number of seconds since 1970-01-01 00:00:00 UTC to the date and time in UTC, by
+/// the rules of the Gregorian calendar (no leap seconds, as in POSIX time).
+///
+/// \param seconds The number of seconds, at most MAX_SOURCE_DATE_EPOCH.
+/// \param dt Receives the date and time.
+static void dateTimeFromEpoch(uint64_t seconds, DateTime *dt) {
+  static const unsigned monthDays[12] = {31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
+
+  uint64_t days = seconds / 86400;
+  unsigned secondOfDay = (unsigned)(seconds % 86400);
+
+  uint64_t year = 1970;
+  for (;;) {
+    unsigned yearDays = isLeapYear(year) ? 366 : 365;
+    if (days < yearDays)
+      break;
+    days -= yearDays;
+    ++year;
+  }
+  unsigned month = 0;
+  for (;;) {
+    unsigned len = monthDays[month] + (month == 1 && isLeapYear(year) ? 1 : 0);
+    if (days < len)
+      break;
+    days -= len;
+    ++month;
+  }
+
+  dt->valid = true;
+  dt->year = (int)year;
+  dt->month = (int)month + 1;
+  dt->day = (int)days + 1;
+  dt->hour = (int)(secondOfDay / 3600);
+  dt->minute = (int)(secondOfDay / 60 % 60);
+  dt->second = (int)(secondOfDay % 60);
+}
+
+/// Find the date and time of translation: the moment given by the environment variable
+/// SOURCE_DATE_EPOCH, in UTC, if it is set; otherwise the current local time. If the current
+/// time is not available, or its year is outside 0 to 9999, \p dt is left not valid.
+///
+/// \param dt Receives the date and time.
+/// \return false, after reporting the error to stderr, if SOURCE_DATE_EPOCH is set to an
+///   invalid value.
+static bool findDateTime(DateTime *dt) {
+  dt->valid = false;
+
+  const char *epoch = getenv("SOURCE_DATE_EPOCH");
+  if (epoch) {
+    uint64_t seconds;
+    if (!parseSourceDateEpoch(epoch, &seconds)) {
+      fprintf(
+          stderr,
+          "Error: environment variable 'SOURCE_DATE_EPOCH' ('%s') must be a non-negative "
+          "decimal integer <= 253402300799\n",
+          epoch);
+      return false;
+    }
+    dateTimeFromEpoch(seconds, dt);
+    return true;
+  }
+
+  time_t now = time(NULL);
+  if (now == (time_t)-1)
+    return true;
+  const struct tm *tm = localtime(&now);
+  if (!tm || tm->tm_year < -1900 || tm->tm_year > 9999 - 1900)
+    return true;
+  dt->valid = true;
+  dt->year = tm->tm_year + 1900;
+  dt->month = tm->tm_mon + 1;
+  dt->day = tm->tm_mday;
+  dt->hour = tm->tm_hour;
+  dt->minute = tm->tm_min;
+  dt->second = tm->tm_sec;
+  return true;
+}
+
 /// Compile or preprocess one source file, printing its diagnostics to stderr.
 ///
 /// \param mode Whether to compile or only preprocess.
+/// \param dateTime The date and time of translation.
 /// \param sourcePath The path of the source file.
 /// \param defines The texts of the -D options after "-D", processed in order before the source
 ///   file.
@@ -470,6 +627,7 @@ static void runCommandLineDefine(PP *pp, SourceMgr *sm, UniqString *name, const 
 /// \return true on success, false if the file could not be read or errors were reported.
 static bool processFile(
     enum Mode mode,
+    const DateTime *dateTime,
     const char *sourcePath,
     const char *const *defines,
     size_t defineCount) {
@@ -498,6 +656,17 @@ static bool processFile(
 
   PP pp;
   PP_init(&pp, &alloc, &sm, &identTable, &st);
+  // Before the first buffer, that of the first -D option.
+  if (dateTime->valid) {
+    PP_setDateTime(
+        &pp,
+        dateTime->year,
+        dateTime->month,
+        dateTime->day,
+        dateTime->hour,
+        dateTime->minute,
+        dateTime->second);
+  }
 
   UniqString *cmdLineName = StringTable_getString(&st, StringRef_fromCString("<command-line>"));
   for (size_t i = 0; i < defineCount; ++i)
@@ -538,8 +707,8 @@ static bool finishOutput(void) {
 
 /// The driver: parse the options (see -h) and compile or preprocess the source file.
 ///
-/// \return 0 on success, 1 on a bad command line, an unreadable source file, an output that
-///   could not be written or any error.
+/// \return 0 on success, 1 on a bad command line, an invalid SOURCE_DATE_EPOCH, an unreadable
+///   source file, an output that could not be written or any error.
 int main(int argc, char *argv[]) {
   const char *filename = NULL;
   enum Mode mode = MODE_COMPILER;
@@ -559,6 +728,9 @@ int main(int argc, char *argv[]) {
       printf("  -D<macro>=<value>   Define a macro as <value> (empty if <value> is empty)\n");
       printf("  --debug             Print each token (except white space and new-lines) and its\n");
       printf("                      location to stderr\n");
+      printf("Environment:\n");
+      printf("  SOURCE_DATE_EPOCH   Seconds since 1970-01-01 00:00:00 UTC: sets __DATE__ and\n");
+      printf("                      __TIME__, in UTC; an invalid value is an error\n");
       status = 0;
     } else if (strcmp(argv[arg], "-c") == 0) {
       mode = MODE_COMPILER;
@@ -589,8 +761,11 @@ int main(int argc, char *argv[]) {
     fprintf(stderr, "Error: source file not specified\n");
     status = 1;
   }
+  DateTime dateTime;
+  if (status < 0 && !findDateTime(&dateTime))
+    status = 1;
   if (status < 0)
-    status = processFile(mode, filename, defines, defineCount) ? 0 : 1;
+    status = processFile(mode, &dateTime, filename, defines, defineCount) ? 0 : 1;
   free(defines);
   if (!finishOutput())
     status = 1;

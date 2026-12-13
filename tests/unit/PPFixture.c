@@ -16,11 +16,22 @@ void PPFixture_init(PPFixture *f, const char *src) {
 }
 
 void PPFixture_initLen(PPFixture *f, const char *src, size_t len) {
+  PPFixture_initUnstarted(f);
+  PPFixture_startBuffer(f, src, len, "test.c");
+}
+
+void PPFixture_initUnstarted(PPFixture *f) {
   TestSourceMgr_init(&f->tsm);
   BumpAlloc_init(&f->alloc, 4096, 65536, 16384);
   StringTable_init(&f->idents, &f->alloc);
   StringTable_init(&f->strings, &f->alloc);
+  f->sb = NULL;
+  PP_init(&f->pp, &f->alloc, &f->tsm.sm, &f->idents, &f->strings);
+}
 
+void PPFixture_startBuffer(PPFixture *f, const char *src, size_t len, const char *name) {
+  if (f->sb)
+    PP_stop(&f->pp);
   char *data = xmalloc(len + 1);
   memcpy(data, src, len);
   data[len] = 0;
@@ -28,15 +39,17 @@ void PPFixture_initLen(PPFixture *f, const char *src, size_t len) {
   BufferZ_init(&bufZ, data, data + len, BufferZ_standardMallocDestructor, NULL);
   f->sb = xmalloc(sizeof(SourceBuffer));
   SourceBuffer_init(
-      f->sb, &bufZ, StringTable_getString(&f->tsm.st, StringRef_fromCString("test.c")), NULL);
+      f->sb,
+      &bufZ,
+      name ? StringTable_getString(&f->tsm.st, StringRef_fromCString(name)) : NULL,
+      NULL);
   SourceMgr_addBuffer(&f->tsm.sm, f->sb);
-
-  PP_init(&f->pp, &f->alloc, &f->tsm.sm, &f->idents, &f->strings);
   PP_start(&f->pp, f->sb);
 }
 
 void PPFixture_done(PPFixture *f) {
-  PP_stop(&f->pp);
+  if (f->sb)
+    PP_stop(&f->pp);
   PP_done(&f->pp);
   StringTable_done(&f->strings);
   StringTable_done(&f->idents);
@@ -163,6 +176,52 @@ void checkDiagsOutput(const char *src, const char *expected, const char *output)
 
 void checkDiags(const char *src, const char *expected) {
   checkDiagsOutput(src, expected, NULL);
+}
+
+bool checkSourceLen(
+    const char *name,
+    const char *src,
+    size_t len,
+    const char *diags,
+    const char *output) {
+  PPFixture f;
+  PPFixture_initLen(&f, src, len);
+  StringBuffer out, actual;
+  StringBuffer_init(&out);
+  StringBuffer_init(&actual);
+  PPFixture_run(&f, &out);
+  PPFixture_describeDiags(&f, false, &actual);
+  bool ok = strcmp(out.data, output) == 0 && strcmp(actual.data, diags) == 0;
+  if (!ok) {
+    printf(
+        "  %s: source:\n%s\n  expected output: '%s'\n  actual:          '%s'\n"
+        "  expected diagnostics: '%s'\n  actual:               '%s'\n",
+        name,
+        src,
+        output,
+        out.data,
+        diags,
+        actual.data);
+  }
+  StringBuffer_done(&actual);
+  StringBuffer_done(&out);
+  PPFixture_done(&f);
+  return ok;
+}
+
+bool checkSource(const char *name, const char *src, const char *diags, const char *output) {
+  return checkSourceLen(name, src, strlen(src), diags, output);
+}
+
+void checkPPRows(const PPRow *rows, size_t count) {
+  size_t failures = 0;
+  for (size_t i = 0; i != count; ++i)
+    if (!checkSource(rows[i].name, rows[i].src, rows[i].diags, rows[i].output))
+      ++failures;
+  if (failures) {
+    printf("  %zu of %zu cases failed\n", failures, count);
+    TEST_FAIL("unexpected results");
+  }
 }
 
 void PPFixture_runIsolated(void (*fn)(void), const char *name) {

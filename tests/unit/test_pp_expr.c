@@ -625,6 +625,11 @@ static const ExprRow s_macroRows[] = {
     {"M67", "#define CAT(a,b) a##b\n", "CAT(1,+) 2", F,
      "error 2:5 pasting formed '1+', an invalid preprocessing token / "
      "note 1:19 expanded from macro 'CAT'"},
+    {"M68", "#define A 1\n", "__LINE__ == 2", T, ""},
+    {"M69", "#define A 1\n", "defined __LINE__", T, ""},
+    {"M70", "#define A 1\n", "__FILE__", F,
+     "error 2:5 invalid token at start of a preprocessor expression / "
+     "note <scratch space>\"test.c\" expanded from here"},
 };
 // clang-format on
 

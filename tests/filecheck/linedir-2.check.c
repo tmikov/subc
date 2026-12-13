@@ -36,7 +36,7 @@
         "f3.c";
 "\xG";
 
-// CHECK-NEXT: f2.c:27:15: warning: extra tokens at end of line directive
+// CHECK-NEXT: f2.c:27:15: warning: extra tokens at end of #line directive
 // CHECK-NEXT:         "f3.c";
 // CHECK-NEXT:               ^
 // CHECK-NEXT: f3.c:33:2: error: \x used with no following hex digits in string literal

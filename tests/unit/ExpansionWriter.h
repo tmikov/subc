@@ -39,12 +39,13 @@ void ExpansionWriter_init(ExpansionWriter *w, SourceMgr *sm, StringTable *st, si
 /// \param w The writer (must not be NULL)
 void ExpansionWriter_done(ExpansionWriter *w);
 
-/// Begin an expansion line of macro \p name invoked at \p invocation.
+/// Begin an expansion line of macro \p name invoked at \p invocation and ending at \p end.
 ///
 /// \param w The writer (must not be NULL, at the start of a line)
 /// \param name The macro name (must not be NULL)
 /// \param invocation The start of the macro name token of the invocation
-void ExpansionWriter_lineBegin(ExpansionWriter *w, const char *name, SMLoc invocation);
+/// \param end The start of the last token of the invocation (see SourceBuffer_addExpansion())
+void ExpansionWriter_lineBegin(ExpansionWriter *w, const char *name, SMLoc invocation, SMLoc end);
 
 /// Append \p text as a new origin entry (after a separator space unless it is first in the
 /// line).

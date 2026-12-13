@@ -800,8 +800,6 @@ bool PP_evalCondition(PP *pp, bool *value) {
   assert(value != NULL && "value cannot be NULL");
 
   PPExprParser p = {.pp = pp, .sm = PP_getSourceMgr(pp), .depth = 0};
-  size_t expandErrors = pp->expandErrors_;
-  size_t badTokens = pp->directiveBadTokens_;
   PP_beginDirectiveTokens(pp);
   PPValue v = {0, false};
   bool ok = advance(&p) && parseCond(&p, true, &v);
@@ -814,9 +812,8 @@ bool PP_evalCondition(PP *pp, bool *value) {
   }
   // An error of macro expansion while the tokens were read makes the expression invalid, and so
   // does a malformed token, also one that macro expansion dropped.
-  if (pp->expandErrors_ != expandErrors || pp->directiveBadTokens_ != badTokens)
+  if (!PP_endDirectiveTokens(pp))
     ok = false;
-  PP_endDirectiveTokens(pp);
   *value = ok && v.bits != 0;
   return ok;
 }

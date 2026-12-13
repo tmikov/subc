@@ -25,6 +25,12 @@ struct SourceExpansionData {
   VarSizeVector lines;
   /// The SourceOriginEntry list of the whole buffer, in address order.
   VarSizeVector entries;
+  /// For each element of \c lines, the uint32_t (uintptr_t)invocationEnd -
+  /// (uintptr_t)invocationLoc, or END_IN_SIDE_TABLE if that does not fit below it.
+  VarSizeVector endDeltas;
+  /// The SourceFarEnd of each line whose element of \c endDeltas is END_IN_SIDE_TABLE, in line
+  /// order.
+  VarSizeVector farEnds;
 };
 
 /// What is recorded for one physical line that is an expansion.
@@ -34,6 +40,17 @@ typedef struct SourceExpansionLine {
   /// The start of the macro name token of the invocation.
   SMLoc invocationLoc;
 } SourceExpansionLine;
+
+/// The invocation end of a line that does not fit in SourceExpansionData::endDeltas.
+typedef struct SourceFarEnd {
+  /// The physical line number.
+  uint32_t line;
+  /// The invocation end.
+  SMLoc end;
+} SourceFarEnd;
+
+/// The value of SourceExpansionData::endDeltas that sends the lookup to the side table.
+#define END_IN_SIDE_TABLE ((uint32_t)0xFFFFFFFFu)
 
 /// An origin entry: see SourceBuffer_addOriginEntry(). It takes 16 bytes.
 typedef struct SourceOriginEntry {
@@ -132,6 +149,17 @@ static bool compareOffsetToEntry(const void *offsetPtr, const void *entryPtr, vo
   return *(const uint32_t *)offsetPtr < ((const SourceOriginEntry *)entryPtr)->start;
 }
 
+/// Less-than comparator for Algo_lowerBound() over the side table of invocation ends.
+///
+/// \param entryPtr Pointer to a SourceFarEnd
+/// \param linePtr Pointer to the line number (uint32_t) being searched for
+/// \param context Unused
+/// \return true if the entry's line is before the line searched for
+static bool compareFarEndToLine(const void *entryPtr, const void *linePtr, void *context) {
+  (void)context;
+  return ((const SourceFarEnd *)entryPtr)->line < *(const uint32_t *)linePtr;
+}
+
 /// Linear search for the physical line containing \p loc, starting at line \p from.
 ///
 /// \param sb The SourceBuffer
@@ -222,6 +250,8 @@ void SourceBuffer_done(SourceBuffer *sb) {
   if (sb->expansions_) {
     VarSizeVector_done(&sb->expansions_->lines);
     VarSizeVector_done(&sb->expansions_->entries);
+    VarSizeVector_done(&sb->expansions_->endDeltas);
+    VarSizeVector_done(&sb->expansions_->farEnds);
     free(sb->expansions_);
     sb->expansions_ = NULL;
   }
@@ -255,6 +285,8 @@ void SourceBuffer_shrinkToFit(SourceBuffer *sb) {
   if (sb->expansions_) {
     VarSizeVector_shrinkToFit(&sb->expansions_->lines);
     VarSizeVector_shrinkToFit(&sb->expansions_->entries);
+    VarSizeVector_shrinkToFit(&sb->expansions_->endDeltas);
+    VarSizeVector_shrinkToFit(&sb->expansions_->farEnds);
   }
   if (sb->operatorLocs_)
     VarSizeVector_shrinkToFit(sb->operatorLocs_);
@@ -406,17 +438,35 @@ void SourceBuffer_enableExpansions(SourceBuffer *sb) {
   sb->expansions_ = xmalloc(sizeof(*sb->expansions_));
   VarSizeVector_init(&sb->expansions_->lines, sizeof(SourceExpansionLine));
   VarSizeVector_init(&sb->expansions_->entries, sizeof(SourceOriginEntry));
+  VarSizeVector_init(&sb->expansions_->endDeltas, sizeof(uint32_t));
+  VarSizeVector_init(&sb->expansions_->farEnds, sizeof(SourceFarEnd));
 }
 
-void SourceBuffer_addExpansion(SourceBuffer *sb, UniqString *macroName, SMLoc invocationLoc) {
+void SourceBuffer_addExpansion(
+    SourceBuffer *sb,
+    UniqString *macroName,
+    SMLoc invocationLoc,
+    SMLoc invocationEnd) {
   assert(sb != NULL && "sb cannot be NULL");
   assert(sb->expansions_ != NULL && "the buffer has no expansion data");
   assert(macroName != NULL && "macroName cannot be NULL");
-  assert(
-      sb->expansions_->lines.size < sb->physicalLines_.size &&
-      "every line already has an expansion");
+  assert(invocationEnd != NULL && "invocationEnd cannot be NULL");
+  SourceExpansionData *data = sb->expansions_;
+  assert(data->lines.size < sb->physicalLines_.size && "every line already has an expansion");
 
-  SourceExpansionLine *line = VarSizeVector_pushBack(&sb->expansions_->lines);
+  // Compute on integers: the two locations may be in different buffers. An end before the
+  // invocation wraps around to a large difference.
+  uintptr_t delta = (uintptr_t)invocationEnd - (uintptr_t)invocationLoc;
+  if (LIKELY(delta < END_IN_SIDE_TABLE)) {
+    *(uint32_t *)VarSizeVector_pushBack(&data->endDeltas) = (uint32_t)delta;
+  } else {
+    *(uint32_t *)VarSizeVector_pushBack(&data->endDeltas) = END_IN_SIDE_TABLE;
+    // The buffer is at most SOURCEBUFFER_MAX_EXPANSION_SIZE bytes, so a line number fits.
+    *(SourceFarEnd *)VarSizeVector_pushBack(&data->farEnds) =
+        (SourceFarEnd){.line = (uint32_t)data->lines.size, .end = invocationEnd};
+  }
+
+  SourceExpansionLine *line = VarSizeVector_pushBack(&data->lines);
   line->macroName = macroName;
   line->invocationLoc = invocationLoc;
 }
@@ -505,6 +555,34 @@ bool SourceBuffer_getExpansionInfo(const SourceBuffer *sb, SMLoc loc, SourceExpa
   info->originLoc = (SMLoc)((uintptr_t)entry->origin + k);
   info->isArgument = (entry->lengthAndFlag & ORIGIN_ARGUMENT_FLAG) != 0;
   return true;
+}
+
+SMLoc SourceBuffer_getExpansionEnd(const SourceBuffer *sb, SMLoc loc) {
+  assert(sb != NULL && "sb cannot be NULL");
+  SourceExpansionData *data = sb->expansions_;
+  if (!data)
+    return NULL;
+  size_t lineNo = SourceBuffer_getPhysicalLineNumber(sb, loc);
+  if (lineNo >= data->lines.size)
+    return NULL;
+
+  uint32_t delta = ((const uint32_t *)data->endDeltas.data)[lineNo];
+  if (delta != END_IN_SIDE_TABLE) {
+    const SourceExpansionLine *line = (const SourceExpansionLine *)data->lines.data + lineNo;
+    return (SMLoc)((uintptr_t)line->invocationLoc + delta);
+  }
+  uint32_t key = (uint32_t)lineNo;
+  const SourceFarEnd *farEnd = Algo_lowerBound(
+      data->farEnds.data,
+      data->farEnds.size,
+      sizeof(SourceFarEnd),
+      &key,
+      compareFarEndToLine,
+      NULL);
+  assert(
+      farEnd != (const SourceFarEnd *)data->farEnds.data + data->farEnds.size &&
+      farEnd->line == key && "a line whose end is in the side table must have an entry there");
+  return farEnd->end;
 }
 
 void SourceBuffer_addOperatorLoc(SourceBuffer *sb, SMLoc operatorLoc) {

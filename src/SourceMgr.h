@@ -352,6 +352,18 @@ SMLoc SourceMgr_getExpansionLoc(const SourceMgr *sm, SMLoc loc);
 /// \return the expansion location of \p loc
 SMLoc SourceMgr_getExpansionLocAndBuffer(const SourceMgr *sm, SMLoc loc, SourceBuffer **buffer);
 
+/// Follow the invocation ends (see SourceBuffer_getExpansionEnd()) from \p loc until the location
+/// is not in an expansion buffer.
+/// The ends must lead out of the expansions: the end recorded for a line must not be in that
+/// line, nor in a line whose own ends lead back to it (the preprocessor records only tokens that
+/// existed before the line was written).
+///
+/// \param sm The SourceMgr (must not be NULL)
+/// \param loc The location to resolve (may be NULL)
+/// \return the end of the outermost macro invocation that \p loc came out of: the start of its
+///   ')', or of its name for an object-like macro; \p loc itself if it is not in an expansion.
+SMLoc SourceMgr_getExpansionEndLoc(const SourceMgr *sm, SMLoc loc);
+
 /// Resolve a range to its spelling. The start becomes the spelling of \p range.start. The end of
 /// a range that is not empty becomes the location after the spelling of its last byte (so that a
 /// range ending at the start of the next token does not jump to that token's origin), the end of
@@ -410,7 +422,9 @@ bool SourceMgr_shouldReportWarning(const SourceMgr *sm, WarningID id);
 /// an operator, spelled on a line that has an operator location (see
 /// SourceMgr_getOperatorLoc()), gets two notes instead of one: "expanded from macro 'NAME'" at
 /// the operator, without a range, followed by "expanded from here" at the token's spelling,
-/// which carries the range if the single note would have. DiagnosticOptions::macroBacktraceLimit
+/// which carries the range if the single note would have. A token spelled on a line that is its
+/// own operator location (the text of a predefined macro) gets only the "expanded from here"
+/// note, without a note for its macro. DiagnosticOptions::macroBacktraceLimit
 /// limits these notes, each of the two counting as one. Then come the notes in
 /// \c info->notes, each reported the same way. A diagnostic with no location in an expansion
 /// buffer is delivered as \p info itself (or as its copy, for a warning promoted to an error).

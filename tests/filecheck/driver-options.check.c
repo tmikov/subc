@@ -11,6 +11,7 @@
 // CHECK-NEXT: Usage: {{.*}}subc [-c | -E] [-D<macro>[=<value>]] [--debug] <source-file>
 // CHECK-NEXT: Options:
 // CHECK: --debug
+// CHECK: SOURCE_DATE_EPOCH
 
 // A malformed -D is an error at its own "<command-line>" buffer; the other ones still work.
 // CHECK: <command-line>:1:12: error: expected identifier or '...' in macro parameter list

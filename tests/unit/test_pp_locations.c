@@ -592,6 +592,116 @@ static void test_diagnostics_too_deep(void) {
   StringBuffer_done(&src);
 }
 
+/// \param sm The source manager.
+/// \param loc A location.
+/// \return the invocation end recorded for the expansion line that contains \p loc, or NULL.
+static SMLoc endOf(SourceMgr *sm, SMLoc loc) {
+  BufferID id = SourceMgr_findBufferContainingLoc(sm, loc);
+  return id == INVALID_BUFFER_ID ? NULL
+                                 : SourceBuffer_getExpansionEnd(SourceMgr_getBuffer(sm, id), loc);
+}
+
+/// \return whether \p loc is in an expansion buffer of \p sm.
+static bool inExpansionBuffer(SourceMgr *sm, SMLoc loc) {
+  BufferID id = SourceMgr_findBufferContainingLoc(sm, loc);
+  return id != INVALID_BUFFER_ID && SourceBuffer_hasExpansions(SourceMgr_getBuffer(sm, id));
+}
+
+/// Preprocess \p src and compare the description of its tokens with \p expected. The tokens
+/// that are not white space or new-lines are separated by single spaces, each "TEXT=E,R": E is
+/// the location of the spelling of the invocation end recorded for the token's expansion line
+/// (see appendLineCol()), followed by '*' if that end is itself in an expansion buffer, or "-"
+/// if the token is not in an expansion; R is SourceMgr_getExpansionEndLoc() of the token.
+///
+/// \param src The source.
+/// \param expected The expected description.
+static void checkEnds(const char *src, const char *expected) {
+  PPFixture f;
+  PPFixture_init(&f, src);
+  SourceMgr *sm = &f.tsm.sm;
+  StringBuffer out;
+  StringBuffer_init(&out);
+  for (const Token *tok; (tok = PP_next(&f.pp))->kind != TOK_EOF;) {
+    if (tok->kind == TOK_EOL || tok->kind == TOK_WHITESPACE)
+      continue;
+    if (out.length)
+      StringBuffer_pushBack(&out, ' ');
+    StringBuffer_appendSequence(&out, tok->range.start, tok->range.end);
+    StringBuffer_pushBack(&out, '=');
+    SMLoc end = endOf(sm, tok->range.start);
+    if (end) {
+      appendLineCol(sm, SourceMgr_getSpellingLoc(sm, end), &out);
+      if (inExpansionBuffer(sm, end))
+        StringBuffer_pushBack(&out, '*');
+    } else {
+      StringBuffer_pushBack(&out, '-');
+    }
+    StringBuffer_pushBack(&out, ',');
+    appendLineCol(sm, SourceMgr_getExpansionEndLoc(sm, tok->range.start), &out);
+  }
+  if (strcmp(out.data, expected) != 0 || TestSourceMgr_getDiagnosticCount(&f.tsm) != 0) {
+    printf("  source:\n%s\n  expected: '%s'\n  actual:   '%s'\n", src, expected, out.data);
+    TestSourceMgr_dumpDiagnostics(&f.tsm);
+    TEST_FAIL("unexpected invocation ends");
+  }
+  StringBuffer_done(&out);
+  PPFixture_done(&f);
+}
+
+/// The end of each invocation, recorded when its expansion line is written.
+static void test_invocation_ends(void) {
+  checkEnds("x\n", "x=-,1:1");
+  // An object-like macro ends at its name.
+  checkEnds("#define M x\n M\n", "x=2:2,2:2");
+  // A function-like macro ends at its ')'.
+  checkEnds("#define F(x) x\nF(a)\n", "a=2:4,2:4");
+  checkEnds("#define F(x) x\nF(\na\n)\n", "a=4:1,4:1");
+  // The name and the '(' come from G, the ')' from the file.
+  checkEnds("#define F(x) x\n#define G F(\nG 1\n)\n", "1=4:1,4:1");
+  // The ')' of F is an argument token of G: the end is in the expansion of G, which ends at its
+  // own ')'.
+  checkEnds("#define F(x) x\n#define G(y) F y\nG((1))\n", "1=3:5*,3:6");
+  // The name F comes from the expansion of OPEN, its ')' from the expansion of CALL, which was
+  // written before the expansion of F.
+  checkEnds(
+      "#define F(x) z\n#define OPEN F(\n#define CALL(x,y) x##y 1)\nCALL(OPEN,\n)\n", "z=3:25*,5:1");
+
+  // F(ID(x)): the ')' of ID is read while the argument of F is expanded.
+  PPFixture f;
+  PPFixture_init(&f, "#define F(a) a\n#define ID(x) x\nF(ID(x))\n");
+  SourceMgr *sm = &f.tsm.sm;
+  Token x = nextToken(&f.pp);
+  TEST_ASSERT(x.kind == TOK_IDENT, "x");
+  TEST_ASSERT(isAt(sm, endOf(sm, x.range.start), 3, 8), "F ends at its ')'");
+  SourceExpansionInfo info;
+  TEST_ASSERT(SourceMgr_getExpansionInfo(sm, x.range.start, &info), "x is in the line of F");
+  TEST_ASSERT(info.isArgument && inExpansionBuffer(sm, info.originLoc), "from the line of ID");
+  TEST_ASSERT(isAt(sm, endOf(sm, info.originLoc), 3, 7), "ID ends at its own ')'");
+  TEST_ASSERT(TestSourceMgr_getDiagnosticCount(&f.tsm) == 0, "no diagnostics");
+  PPFixture_done(&f);
+}
+
+/// A text added with PP_addPredefinedText() is a scratch line whose operator location is its start.
+static void test_predefined_text(void) {
+  PPFixture f;
+  PPFixture_init(&f, "");
+  SourceMgr *sm = &f.tsm.sm;
+  SMLoc op = PP_addScratchText(&f.pp, "ab", 2, f.sb->buffer.start);
+  SMLoc text = PP_addPredefinedText(&f.pp, "\"t.c\"", 5);
+  SMLoc after = PP_addScratchText(&f.pp, "cd", 2, NULL);
+  TEST_ASSERT(memcmp(text, "\"t.c\"\n", 6) == 0, "the text and its new-line");
+  BufferID id = SourceMgr_findBufferContainingLoc(sm, text);
+  TEST_ASSERT(id != INVALID_BUFFER_ID, "in a buffer");
+  TEST_ASSERT(
+      strcmp(SourceMgr_getBuffer(sm, id)->filename->data, "<scratch space>") == 0,
+      "in a scratch buffer");
+  TEST_ASSERT(SourceMgr_getOperatorLoc(sm, text) == text, "its own operator location");
+  TEST_ASSERT(SourceMgr_getOperatorLoc(sm, text + 3) == text, "also inside");
+  TEST_ASSERT(SourceMgr_getOperatorLoc(sm, op) == f.sb->buffer.start, "the line before");
+  TEST_ASSERT(SourceMgr_getOperatorLoc(sm, after) == NULL, "the line after");
+  PPFixture_done(&f);
+}
+
 int test_pp_locations_main(void) {
   printf("Running PP location tests...\n");
   PPFixture_runIsolated(test_locations, "locations");
@@ -603,6 +713,8 @@ int test_pp_locations_main(void) {
   PPFixture_runIsolated(test_diagnostics_too_deep, "diagnostics: nested too deeply");
   PPFixture_runIsolated(test_diagnostics_malformed_paste, "diagnostics: malformed paste");
   PPFixture_runIsolated(test_operator_locs, "operator locations");
+  PPFixture_runIsolated(test_invocation_ends, "invocation ends");
+  PPFixture_runIsolated(test_predefined_text, "scratch text of a predefined macro");
   TEST_PASS();
   return 0;
 }

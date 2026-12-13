@@ -3,8 +3,10 @@
 /// GNU line markers and #error (C11 6.10.5), and the dispatcher, which hands the conditional
 /// directives to PPCond.c. The other directives (#include, #pragma) are reported as invalid.
 ///
-/// The directives of this file are parsed straight from the lexer: their tokens are never
-/// macro-expanded.
+/// #define, #undef and #error are parsed straight from the lexer: their tokens are never
+/// macro-expanded. The operands of #line and of a line marker (after its number) are read
+/// through macro expansion first (C11 6.10.4p5), with the end of the line as the end of the
+/// input (PP_beginDirectiveTokens()), and then parsed.
 
 #include "PPInternal.h"
 
@@ -78,8 +80,9 @@ static bool parseLineNumber(PP *pp, const Token *tok, size_t *lineNo) {
 /// \param out Receives the interned file name.
 /// \return true on success.
 static bool internFileName(PP *pp, const Token *tok, UniqString **out) {
-  if (tok->flags & TOKEN_FLAG_ERROR)
-    return false; // Already reported.
+  // The tokens of the directive were read in directive mode, where a malformed token cancels the
+  // directive before anything is parsed.
+  assert(!(tok->flags & TOKEN_FLAG_ERROR) && "a malformed token cannot reach the parser");
   if (*tok->range.start != '"') {
     // C11 6.10.4p1: a wide string literal is not allowed.
     SourceMgr_reportError(
@@ -104,15 +107,16 @@ static bool internFileName(PP *pp, const Token *tok, UniqString **out) {
 /// Check the flags of a GNU line marker after its file name, which are otherwise ignored: 1
 /// (entering an included file) or 2 (returning to a file), then 3 (a system header), then 4
 /// (implicitly extern "C"), each optional but in this order, as GCC requires. Reports an error
-/// if they are invalid.
+/// at the first invalid one.
 ///
-/// \param pp The preprocessor. The current token is the first one after the file name that is
-///   not white space.
-/// \return true if the flags are valid, with the current token ending the directive; false
-///   after reporting an error and skipping the rest of the directive.
-static bool checkLineMarkerFlags(PP *pp) {
+/// \param pp The preprocessor.
+/// \param toks The tokens after the file name, without white space.
+/// \param count Their number.
+/// \return true if the flags are valid.
+static bool checkLineMarkerFlags(PP *pp, const Token *toks, size_t count) {
   unsigned last = 0;
-  for (const Token *tok = &pp->lex_.tok; !PP_isEndOfLine(tok);) {
+  for (size_t i = 0; i != count; ++i) {
+    const Token *tok = &toks[i];
     unsigned flag = 0;
     if (tok->kind == TOK_NUMBER && SMRange_size(tok->range) == 1 && *tok->range.start >= '1' &&
         *tok->range.start <= '4')
@@ -120,60 +124,87 @@ static bool checkLineMarkerFlags(PP *pp) {
     if (flag <= last || (last == 1 && flag == 2)) {
       SourceMgr_reportErrorWithRange(
           PP_getSourceMgr(pp), tok->range, "invalid flag in line marker directive");
-      PP_skipLine(pp);
       return false;
     }
     last = flag;
-    PP_nextTok(pp);
-    tok = PP_skipWs(pp);
   }
   return true;
 }
 
-/// Execute a #line directive or a GNU line marker. The current token is the first token after
-/// `line` (or after '#' for a line marker).
+/// Parse the operands of a #line directive or a GNU line marker, after macro expansion, and
+/// install the mapping they describe. Reports the errors and the warning.
 ///
-/// \param pp The preprocessor.
+/// \param pp The preprocessor. The directive has been read to its end.
+/// \param toks The tokens of the directive after `line` (after '#' for a line marker), macro
+///   expanded, without white space.
+/// \param count Their number.
+/// \param end The location of the end of the directive.
 /// \param lineMarker True for a line marker, which may have flags after the file name (extra
 ///   tokens are an error), false for #line (extra tokens are a warning).
-static void processLineDirective(PP *pp, bool lineMarker) {
-  size_t lineNo;
-  if (!parseLineNumber(pp, &pp->lex_.tok, &lineNo)) {
-    PP_skipLine(pp);
+static void
+applyLineDirective(PP *pp, const Token *toks, size_t count, SMLoc end, bool lineMarker) {
+  if (count == 0) {
+    SourceMgr_reportError(PP_getSourceMgr(pp), end, "invalid line directive: expected integer");
     return;
   }
+  size_t lineNo;
+  if (!parseLineNumber(pp, &toks[0], &lineNo))
+    return;
 
   // The optional file name.
   UniqString *fileName = NULL;
-  PP_nextTok(pp);
-  const Token *tok = PP_skipWs(pp);
-  if (!PP_isEndOfLine(tok)) {
-    if (tok->kind != TOK_STRING) {
-      errorAndSkip(pp, "invalid filename in line directive");
+  size_t i = 1;
+  if (i != count) {
+    if (toks[i].kind != TOK_STRING) {
+      SourceMgr_reportError(
+          PP_getSourceMgr(pp), toks[i].range.start, "invalid filename in line directive");
       return;
     }
-    if (!internFileName(pp, tok, &fileName)) {
-      PP_skipLine(pp);
+    if (!internFileName(pp, &toks[i], &fileName))
       return;
-    }
-    PP_nextTok(pp);
-    tok = PP_skipWs(pp);
+    ++i;
   }
 
   if (lineMarker) {
-    // Without a file name, the directive has ended already.
-    if (!checkLineMarkerFlags(pp))
+    if (!checkLineMarkerFlags(pp, toks + i, count - i))
       return;
-  } else if (!PP_isEndOfLine(tok)) {
+  } else if (i != count) {
     SourceMgr_reportWarning(
         PP_getSourceMgr(pp),
-        tok->range.start,
+        toks[i].range.start,
         WARN_EXTRA_TOKENS,
-        "extra tokens at end of line directive");
-    PP_skipLine(pp);
+        "extra tokens at end of #line directive");
   }
 
   PPLex_appendLogicalLineMapping(&pp->lex_, lineNo, fileName);
+}
+
+/// Execute a #line directive or a GNU line marker (C11 6.10.4). The tokens after `line` (after
+/// the number of a line marker) are read through macro expansion to the end of the line and
+/// kept; if macro expansion reported an error meanwhile, or a malformed token was read, the
+/// directive has no effect and nothing more is reported. Otherwise the tokens kept are parsed.
+///
+/// \param pp The preprocessor. The current token of the lexer is `line`, or the number of a
+///   line marker, which is not expanded. On return it is the end of the directive.
+/// \param lineMarker True for a line marker, false for #line.
+static void processLineDirective(PP *pp, bool lineMarker) {
+  Token inlineToks[4];
+  VarSizeVector toks;
+  VarSizeVector_initInline(&toks, sizeof(Token), inlineToks, COUNT_OF(inlineToks));
+  if (lineMarker)
+    *(Token *)VarSizeVector_pushBack(&toks) = pp->lex_.tok;
+
+  PP_beginDirectiveTokens(pp);
+  Token tok;
+  for (PP_expandNext(pp, &tok); tok.kind != TOK_EOF; PP_expandNext(pp, &tok)) {
+    if (tok.kind != TOK_WHITESPACE)
+      *(Token *)VarSizeVector_pushBack(&toks) = tok;
+  }
+  // The TOK_EOF is located at the end of the line.
+  SMLoc end = tok.range.start;
+  if (PP_endDirectiveTokens(pp))
+    applyLineDirective(pp, toks.data, toks.size, end, lineMarker);
+  VarSizeVector_done(&toks);
 }
 
 /// Parse the parameter list of a function-like macro definition into \p minfo, appending the
@@ -382,7 +413,8 @@ static bool equalMacros(PP *pp, const PPMacro *a, const PPMacro *b) {
 /// still be in progress: a directive among the arguments of an invocation runs before the
 /// expansion is pushed, and pushContext() disables and later enables that record. A definition
 /// that repeats the existing one keeps its record: only the locations change, so that a later
-/// diagnostic refers to the latest definition, as in GCC and Clang.
+/// diagnostic refers to the latest definition, as in GCC and Clang. A predefined macro is
+/// replaced without a comparison: the name has had its warning (see checkMacroName()).
 ///
 /// \param pp The preprocessor.
 /// \param minfo The new definition.
@@ -390,7 +422,7 @@ static void defineMacro(PP *pp, const PPMacro *minfo) {
   bool inserted;
   UintptrVoidTableEntry *entry =
       UintptrVoidTable_insertKey(&pp->macros_, (uintptr_t)minfo->name, &inserted);
-  if (!inserted) {
+  if (!inserted && !((PPMacro *)entry->value)->predefined) {
     PPMacro *old = entry->value;
     if (equalMacros(pp, old, minfo)) {
       // Directives run only when the context stack is empty (only then does PP_readToken() read
@@ -593,8 +625,6 @@ void PP_processDirective(PP *pp) {
       return;
     }
     if (tok->u.ident == pp->pp_line_) {
-      PP_nextTok(pp);
-      PP_skipWs(pp);
       processLineDirective(pp, false);
       return;
     }

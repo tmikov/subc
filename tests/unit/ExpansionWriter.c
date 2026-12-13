@@ -56,10 +56,10 @@ void ExpansionWriter_done(ExpansionWriter *w) {
   memset(w, 0, sizeof(*w));
 }
 
-void ExpansionWriter_lineBegin(ExpansionWriter *w, const char *name, SMLoc invocation) {
+void ExpansionWriter_lineBegin(ExpansionWriter *w, const char *name, SMLoc invocation, SMLoc end) {
   assert(w != NULL && name != NULL && "arguments cannot be NULL");
   SourceBuffer_addExpansion(
-      w->sb, StringTable_getString(w->st, StringRef_fromCString(name)), invocation);
+      w->sb, StringTable_getString(w->st, StringRef_fromCString(name)), invocation, end);
   w->lineEmpty = true;
 }
 
@@ -100,12 +100,12 @@ void ExpansionWriter_writeFoo(
   const char *line3 = strchr(line2, '\n') + 1;
   memset(locs, 0, sizeof(*locs));
 
-  ExpansionWriter_lineBegin(w0, "FOO", line3 + 1);
+  ExpansionWriter_lineBegin(w0, "FOO", line3 + 1, line3 + 1);
   locs->add = ExpansionWriter_lineAdd(w0, "ADD(", line2 + 19, false);
   locs->tt1 = ExpansionWriter_lineAdd(w0, "\"\\xTT\"", line3 + 5, true);
   locs->nn1 = ExpansionWriter_lineAdd(w0, ", \"\\xNN\")", line2 + 24, false) + 2;
   ExpansionWriter_lineEnd(w0);
-  ExpansionWriter_lineBegin(w1, "ADD", locs->add);
+  ExpansionWriter_lineBegin(w1, "ADD", locs->add, locs->add);
   locs->lp = ExpansionWriter_lineAdd(w1, "(", src + 19, false);
   locs->tt2 = ExpansionWriter_lineAdd(w1, "\"\\xTT\"", locs->tt1, true);
   locs->plus = ExpansionWriter_lineAdd(w1, "+", src + 22, false);

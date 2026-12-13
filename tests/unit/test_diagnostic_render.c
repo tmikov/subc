@@ -664,7 +664,7 @@ static void testBacktraceOverLimit(void) {
   for (unsigned i = 0; i < 8; ++i) {
     char name[3] = {'M', (char)('0' + i), '\0'};
     char body[3] = {'M', (char)('1' + i), '\0'};
-    ExpansionWriter_lineBegin(&w, name, invocation);
+    ExpansionWriter_lineBegin(&w, name, invocation, invocation);
     invocation = ExpansionWriter_lineAdd(&w, i == 7 ? "@" : body, f.src + 14 * i + 11, false);
     ExpansionWriter_lineEnd(&w);
   }
@@ -701,7 +701,7 @@ static void testMadeToken(void) {
   ExpansionWriter w;
   ExpansionWriter_init(&w, &f.sm, &f.st, 4096);
   // FOO invoked at line 3, column 2.
-  ExpansionWriter_lineBegin(&w, "FOO", line3 + 1);
+  ExpansionWriter_lineBegin(&w, "FOO", line3 + 1, line3 + 1);
   SMLoc m = ExpansionWriter_lineAdd(&w, "12zz", sc, false);
   ExpansionWriter_lineEnd(&w);
 

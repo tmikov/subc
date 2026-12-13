@@ -1,9 +1,13 @@
 /// \file PP.c
 /// The preprocessor's public API and its token source: reading the source buffer line by line,
-/// executing directives at the start of lines.
+/// executing directives at the start of lines. Also the predefined macros: their records and
+/// the texts they expand to.
 
 #include "PPInternal.h"
 
+#include "StringBuffer.h"
+
+#include <stdint.h>
 #include <string.h>
 
 /// Returned by PP_readSource() when it stops at a directive.
@@ -14,6 +18,21 @@ static const Token s_directiveTok = {.kind = TOK_EOF};
 
 /// The size of an expansion buffer, unless a line needs a larger one.
 #define PP_EXPANSION_BUFFER_SIZE 65536
+
+/// How each predefined macro name is defined, indexed by PP_BUILTIN_* (see pp-builtin.def).
+static const struct {
+  /// A PPPredefinedKind.
+  uint8_t how;
+  /// The expansion of a PP_PREDEF_CONST macro, NULL otherwise.
+  const char *text;
+} s_predefined[PP_BUILTIN_COUNT] = {
+#define PP_BUILTIN(id, str, how, text) {PP_PREDEF_##how, text},
+#include "pp-builtin.def"
+};
+
+/// The English abbreviations of the month names, as asctime() spells them.
+static const char s_monthNames[12][4] =
+    {"Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"};
 
 /// \param identTable The identifier table.
 /// \param str A NUL-terminated identifier.
@@ -69,7 +88,10 @@ void PP_init(PP *pp, BumpAlloc *alloc, SourceMgr *sm, StringTable *identTable, S
   VarSizeVector_initCapacity(&pp->replacements_, sizeof(Token), 128);
   VarSizeVector_initCapacity(&pp->paramNames_, sizeof(UniqString *), 32);
   FixedSizePool_init(&pp->macroPool_, sizeof(PPMacro), 32);
-  UintptrVoidTable_initWithCapacity(&pp->macros_, 32);
+  // Every identifier is looked up, and most are not macros: keep the table, which holds the
+  // predefined macros from the start, sparse enough that such a lookup usually stops at its
+  // first slot.
+  UintptrVoidTable_initWithCapacity(&pp->macros_, 256);
   UintptrVoidTable_initWithCapacity(&pp->params_, 16);
 
   pp->atLineStart_ = true;
@@ -77,6 +99,8 @@ void PP_init(PP *pp, BumpAlloc *alloc, SourceMgr *sm, StringTable *identTable, S
   pp->directiveTokens_ = false;
   memset(&pp->directiveEnd_, 0, sizeof(pp->directiveEnd_));
   pp->directiveBadTokens_ = 0;
+  pp->directiveStartExpandErrors_ = 0;
+  pp->directiveStartBadTokens_ = 0;
   memset(&pp->lineWs_, 0, sizeof(pp->lineWs_));
   memset(&pp->tok_, 0, sizeof(pp->tok_));
   VarSizeVector_init(&pp->conds_, sizeof(PPCond));
@@ -84,8 +108,205 @@ void PP_init(PP *pp, BumpAlloc *alloc, SourceMgr *sm, StringTable *identTable, S
 
 #define PP_KW(name, str) pp->name##_ = internIdent(identTable, str);
 #include "pp-kw.def"
-#define PP_BUILTIN(id, str) pp->builtinNames_[PP_BUILTIN_##id] = internIdent(identTable, str);
+#define PP_BUILTIN(id, str, how, text) \
+  pp->builtinNames_[PP_BUILTIN_##id] = internIdent(identTable, str);
 #include "pp-builtin.def"
+
+  pp->started_ = false;
+  PP_setDateTime(pp, 1970, 1, 1, 0, 0, 0);
+  memset(pp->predefinedText_, 0, sizeof(pp->predefinedText_));
+  pp->lastFileName_ = NULL;
+  pp->lastFileText_.start = pp->lastFileText_.end = NULL;
+  pp->lastLine_ = 0;
+  pp->lastLineText_.start = pp->lastLineText_.end = NULL;
+  // The records of the predefined macros, which nothing but #undef and #define removes.
+  for (size_t i = 0; i != PP_BUILTIN_COUNT; ++i) {
+    if (s_predefined[i].how == PP_PREDEF_NONE)
+      continue;
+    PPMacro *macro = FixedSizePool_alloc(&pp->macroPool_);
+    memset(macro, 0, sizeof(*macro));
+    macro->name = pp->builtinNames_[i];
+    macro->predefined = (uint8_t)(i + 1);
+    bool inserted;
+    UintptrVoidTable_insertKey(&pp->macros_, (uintptr_t)macro->name, &inserted)->value = macro;
+  }
+}
+
+/// \param year A year.
+/// \param month A month of it, 1 to 12.
+/// \return the number of days of the month in the Gregorian calendar.
+static int daysInMonth(int year, int month) {
+  static const int days[12] = {31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
+  if (month == 2 && year % 4 == 0 && (year % 100 != 0 || year % 400 == 0))
+    return 29;
+  return days[month - 1];
+}
+
+/// Write the two decimal digits of \p value.
+///
+/// \param p Where to write them.
+/// \param value A value from 0 to 99.
+static void putTwoDigits(char *p, int value) {
+  p[0] = (char)('0' + value / 10);
+  p[1] = (char)('0' + value % 10);
+}
+
+void PP_setDateTime(PP *pp, int year, int month, int day, int hour, int minute, int second) {
+  assert(pp != NULL && "pp cannot be NULL");
+  assert(!pp->started_ && "the date and time can be set only before the first buffer");
+  bool validDate = year >= 0 && year <= 9999 && month >= 1 && month <= 12 && day >= 1 &&
+      day <= daysInMonth(year, month);
+  assert(validDate && "invalid date");
+  (void)validDate;
+  assert(
+      hour >= 0 && hour <= 23 && minute >= 0 && minute <= 59 && second >= 0 && second <= 60 &&
+      "invalid time");
+
+  // "Mmm dd yyyy", the day padded with a space.
+  char *d = pp->date_;
+  d[0] = '"';
+  memcpy(d + 1, s_monthNames[month - 1], 3);
+  d[4] = ' ';
+  putTwoDigits(d + 5, day);
+  if (day < 10)
+    d[5] = ' ';
+  d[7] = ' ';
+  putTwoDigits(d + 8, year / 100);
+  putTwoDigits(d + 10, year % 100);
+  d[12] = '"';
+  d[13] = '\0';
+
+  // "hh:mm:ss".
+  char *t = pp->time_;
+  t[0] = '"';
+  putTwoDigits(t + 1, hour);
+  t[3] = ':';
+  putTwoDigits(t + 4, minute);
+  t[6] = ':';
+  putTwoDigits(t + 7, second);
+  t[9] = '"';
+  t[10] = '\0';
+}
+
+/// Copy \p len bytes of \p text to a scratch line made by a predefined macro.
+///
+/// \param pp The preprocessor.
+/// \param text The text, without a new-line.
+/// \param len Its length (must not be 0).
+/// \return the range of the copy.
+static SMRange predefinedTextRange(PP *pp, const char *text, size_t len) {
+  SMRange range;
+  range.start = PP_addPredefinedText(pp, text, len);
+  range.end = range.start + len;
+  return range;
+}
+
+/// \param pp The preprocessor.
+/// \param name The macro name token of __LINE__.
+/// \return the text of __LINE__ at \p name: the presumed line where the outermost invocation
+///   that produced \p name ends, or of \p name itself if it is written in the source.
+static SMRange lineText(PP *pp, const Token *name) {
+  SourceMgr *sm = PP_getSourceMgr(pp);
+  SourceBufferLineInfo info;
+  bool found =
+      SourceMgr_getLineInfo(sm, SourceMgr_getExpansionEndLoc(sm, name->range.start), &info);
+  assert(found && "the end of an invocation is in a buffer");
+  (void)found;
+  size_t line = info.logicalLineNo;
+  if (pp->lastLineText_.start && line == pp->lastLine_)
+    return pp->lastLineText_;
+
+  // The decimal digits, from the last one.
+  char buf[3 * sizeof(size_t)];
+  char *p = buf + sizeof(buf);
+  size_t value = line;
+  do {
+    *--p = (char)('0' + value % 10);
+    value /= 10;
+  } while (value);
+  pp->lastLine_ = line;
+  pp->lastLineText_ = predefinedTextRange(pp, p, (size_t)(buf + sizeof(buf) - p));
+  return pp->lastLineText_;
+}
+
+/// \param pp The preprocessor.
+/// \param name The macro name token of __FILE__.
+/// \return the text of __FILE__ at \p name: the presumed file name where the outermost
+///   invocation that produced \p name starts, or of \p name itself if it is written in the
+///   source, as a string literal that decodes to exactly its bytes.
+static SMRange fileText(PP *pp, const Token *name) {
+  SourceMgr *sm = PP_getSourceMgr(pp);
+  SourceBufferLineInfo info;
+  bool found = SourceMgr_getLineInfo(sm, SourceMgr_getExpansionLoc(sm, name->range.start), &info);
+  assert(found && "the start of an invocation is in a buffer");
+  (void)found;
+  UniqString *file = info.logicalFileName;
+  if (pp->lastFileText_.start && file == pp->lastFileName_)
+    return pp->lastFileText_;
+
+  // The name is counted: it may contain a NUL. At most four bytes for each of its bytes, and the
+  // quotes; a length past that limit leaves the buffer to grow, which aborts rather than wraps.
+  const char *data = file ? file->str.data : "";
+  size_t len = file ? file->str.length : 0;
+  StringBuffer str;
+  StringBuffer_initWithCapacity(&str, len <= (SIZE_MAX - 3) / 4 ? 4 * len + 3 : 0);
+  StringBuffer_pushBack(&str, '"');
+  for (size_t i = 0; i != len; ++i) {
+    unsigned char c = (unsigned char)data[i];
+    if (c == '"' || c == '\\') {
+      StringBuffer_pushBack(&str, '\\');
+      StringBuffer_pushBack(&str, (char)c);
+    } else if (c == '\n') {
+      StringBuffer_pushBack(&str, '\\');
+      StringBuffer_pushBack(&str, 'n');
+    } else if (c < 0x20 || c == 0x7F) {
+      // Three octal digits, so that a digit after the escape is not part of it.
+      StringBuffer_pushBack(&str, '\\');
+      StringBuffer_pushBack(&str, (char)('0' + (c >> 6)));
+      StringBuffer_pushBack(&str, (char)('0' + ((c >> 3) & 7)));
+      StringBuffer_pushBack(&str, (char)('0' + (c & 7)));
+    } else {
+      StringBuffer_pushBack(&str, (char)c);
+    }
+  }
+  StringBuffer_pushBack(&str, '"');
+  pp->lastFileName_ = file;
+  pp->lastFileText_ = predefinedTextRange(pp, str.data, str.length);
+  StringBuffer_done(&str);
+  return pp->lastFileText_;
+}
+
+SMRange PP_expandPredefinedText(PP *pp, const PPMacro *macro, const Token *name, TokenKind *kind) {
+  assert(pp != NULL && "pp cannot be NULL");
+  assert(macro != NULL && macro->predefined != 0 && "not a predefined macro");
+  assert(name != NULL && "name cannot be NULL");
+  assert(kind != NULL && "kind cannot be NULL");
+  size_t index = (size_t)macro->predefined - 1;
+  switch (s_predefined[index].how) {
+  case PP_PREDEF_LINE:
+    *kind = TOK_NUMBER;
+    return lineText(pp, name);
+  case PP_PREDEF_FILE:
+    *kind = TOK_STRING;
+    return fileText(pp, name);
+  case PP_PREDEF_DATE:
+  case PP_PREDEF_TIME:
+    *kind = TOK_STRING;
+    break;
+  default:
+    assert(s_predefined[index].how == PP_PREDEF_CONST && "a predefined macro is defined");
+    *kind = TOK_NUMBER;
+    break;
+  }
+
+  SMRange *text = &pp->predefinedText_[index];
+  if (!text->start) {
+    const char *str = s_predefined[index].how == PP_PREDEF_DATE ? pp->date_
+        : s_predefined[index].how == PP_PREDEF_TIME             ? pp->time_
+                                                                : s_predefined[index].text;
+    *text = predefinedTextRange(pp, str, strlen(str));
+  }
+  return *text;
 }
 
 void PP_done(PP *pp) {
@@ -104,6 +325,7 @@ void PP_done(PP *pp) {
 
 void PP_start(PP *pp, SourceBuffer *sb) {
   assert(pp != NULL && "pp cannot be NULL");
+  pp->started_ = true;
   PPLex_startBuffer(&pp->lex_, sb);
   pp->atLineStart_ = true;
   pp->lexPending_ = false;
@@ -164,19 +386,24 @@ void PP_beginDirectiveTokens(PP *pp) {
   assert(!pp->lexPending_ && "no token may be pending in a directive");
   assert(pp->ctx_ == NULL && "the expansion stack must be empty");
   pp->directiveTokens_ = true;
+  pp->directiveStartExpandErrors_ = pp->expandErrors_;
+  pp->directiveStartBadTokens_ = pp->directiveBadTokens_;
 }
 
-void PP_endDirectiveTokens(PP *pp) {
+bool PP_endDirectiveTokens(PP *pp) {
   assert(pp != NULL && "pp cannot be NULL");
   assert(pp->directiveTokens_ && "not reading the tokens of a directive");
+  bool clean = pp->expandErrors_ == pp->directiveStartExpandErrors_ &&
+      pp->directiveBadTokens_ == pp->directiveStartBadTokens_;
   PP_popAllContexts(pp);
   pp->directiveTokens_ = false;
   if (pp->lexPending_) {
     // The end of the directive has been reached: it is the current token of the lexer.
     pp->lexPending_ = false;
-    return;
+  } else {
+    PP_skipLine(pp);
   }
-  PP_skipLine(pp);
+  return clean;
 }
 
 /// The lexer has returned TOK_EOF outside of a directive: report the conditionals still open in

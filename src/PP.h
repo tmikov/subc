@@ -9,9 +9,10 @@
 /// PP_next().
 ///
 /// Implemented: object-like and function-like macros with the # and ## operators and
-/// __VA_ARGS__, #undef, #error, #line and GNU line markers (`# 33 "file" 1 3`; the flags after
-/// the file name are checked and ignored; unlike GCC, the line number must be at least 1 like
-/// that of #line, so GCC's `# 0 "<built-in>"` markers are rejected), and the conditional
+/// __VA_ARGS__, #undef, #error, #line and GNU line markers (`# 33 "file" 1 3`; their operands,
+/// after the number of a line marker, are macro-expanded first; the flags after the file name
+/// are checked and ignored; unlike GCC, the line number must be at least 1 like that of #line,
+/// so GCC's `# 0 "<built-in>"` markers are rejected), and the conditional
 /// directives #if, #ifdef, #ifndef, #elif, #else and #endif with the `defined` operator (C11
 /// 6.10.1). A conditional belongs to the buffer it was opened in: those still open at the end
 /// of the buffer are reported there, and PP_stop() discards them silently. In a skipped group
@@ -19,8 +20,20 @@
 /// conditional directives are recognized. The names of the predefined macros and `defined` are
 /// reserved (C11 6.10.8p2): #define or #undef of `defined` is an error, and of a predefined
 /// macro name a warning (WARN_BUILTIN_MACRO_REDEFINED). Not implemented yet: #include and
-/// #pragma (reported as invalid preprocessing directives, and ignored in a skipped group), the
-/// predefined macros themselves and _Pragma.
+/// #pragma (reported as invalid preprocessing directives, and ignored in a skipped group) and
+/// _Pragma.
+///
+/// The predefined macros of C11 6.10.8.1 and 6.10.8.2 are defined when the preprocessor is
+/// initialized: __LINE__, __FILE__, __DATE__, __TIME__ (see PP_setDateTime()), __STDC__,
+/// __STDC_HOSTED__ and __STDC_VERSION__ (201112L), __STDC_UTF_16__ and __STDC_UTF_32__; the
+/// conditional feature macros of C11 6.10.8.3 are not. Each expands to one token, spelled on a
+/// line of a "<scratch space>" buffer: the five constants, the date and the time once per
+/// preprocessor, a file name or line number when it differs from the last one made. __LINE__ is
+/// the presumed line where the outermost macro invocation that produced the name ends (for a
+/// name written in the source, the line of its first character), __FILE__ the presumed file name
+/// where that invocation starts, as a string literal that decodes to exactly the bytes of the
+/// name. #undef removes a predefined macro, and #define replaces it with an ordinary one, for
+/// every buffer that follows.
 ///
 /// The returned stream keeps white space: a TOK_WHITESPACE token stands for a run of white space
 /// and comments, and a TOK_EOL token ends each source line that produced any tokens. Blank
@@ -30,17 +43,18 @@
 /// The result of every macro expansion is written as a line of a "<macro expansion>" buffer
 /// added to the SourceMgr (an expansion buffer, see SourceBuffer.h), and the range of each of
 /// its tokens is its copy in that line. A token comes from a macro expansion exactly when its
-/// range is in an expansion buffer. The buffer records the macro and its invocation, and where
-/// each token was before it was copied: in the source, in a macro definition, in another
-/// expansion buffer, or, for a token created by # or ##, on its own line of a "<scratch space>"
-/// buffer added to the SourceMgr. Such a line records the location of the operator that made
-/// the token, the # or the ## in the macro definition (see SourceMgr_getOperatorLoc()). The text
-/// made by ## is re-lexed with a quiet lexer: a text that is not a single valid preprocessing
-/// token, including one the lexer finds malformed, is an invalid paste, reported at the macro
-/// name, and both operands are kept. SourceMgr resolves locations in expansion buffers
-/// (SourceMgr_getSpellingLoc() and the related functions) and reports diagnostics at them in
-/// the code the user wrote. White space in an expansion line is written as spaces. An
-/// identifier that must never be macro-expanded again (C11 6.10.3.4p2) has
+/// range is in an expansion buffer. The buffer records, for each expansion, the macro, its
+/// invocation and where the invocation ends, and where each token was before it was copied: in the
+/// source, in a macro definition, in another expansion buffer, or, for a token created by # or ##,
+/// on its own line of a "<scratch space>" buffer added to the SourceMgr. Such a line records the
+/// location of the operator that made the token, the # or the ## in the macro definition (see
+/// SourceMgr_getOperatorLoc()); the line of the text of a predefined macro records its own start
+/// instead (see PP_addPredefinedText()). The text made by ## is re-lexed with a quiet lexer: a text
+/// that is not a single valid preprocessing token, including one the lexer finds malformed, is an
+/// invalid paste, reported at the macro name, and both operands are kept. SourceMgr resolves
+/// locations in expansion buffers (SourceMgr_getSpellingLoc() and the related functions) and
+/// reports diagnostics at them in the code the user wrote. White space in an expansion line is
+/// written as spaces. An identifier that must never be macro-expanded again (C11 6.10.3.4p2) has
 /// TOKEN_FLAG_MACRO_PAINTED.
 ///
 /// All fields of PP are private: use the functions below.
@@ -64,7 +78,7 @@ typedef struct PPLineBuffer {
 
 /// The predefined macro names, in the order of pp-builtin.def.
 enum {
-#define PP_BUILTIN(id, str) PP_BUILTIN_##id,
+#define PP_BUILTIN(id, str, how, text) PP_BUILTIN_##id,
 #include "pp-builtin.def"
   /// The number of predefined macro names.
   PP_BUILTIN_COUNT
@@ -84,7 +98,7 @@ struct PP {
   /// String table for the file names of #line directives.
   StringTable *st_;
   /// The "<scratch space>" buffers: each token created by # or ## is spelled on a line of its
-  /// own.
+  /// own, and so is each text of a predefined macro, which several tokens can share.
   PPLineBuffer scratch_;
   /// The "<macro expansion>" buffers: the result of each macro expansion is a line of them.
   PPLineBuffer expansions_;
@@ -135,6 +149,10 @@ struct PP {
   /// error first). A token may be counted more than once. Compared before and after reading the
   /// tokens of a directive.
   size_t directiveBadTokens_;
+  /// The value of \c expandErrors_ when PP_beginDirectiveTokens() was called.
+  size_t directiveStartExpandErrors_;
+  /// The value of \c directiveBadTokens_ when PP_beginDirectiveTokens() was called.
+  size_t directiveStartBadTokens_;
   /// The white space at the start of a line, returned before lex_.tok when \c lexPending_.
   Token lineWs_;
   /// The token returned by PP_next().
@@ -151,11 +169,31 @@ struct PP {
 #include "pp-kw.def"
   /// The predefined macro names (see pp-builtin.def), indexed by PP_BUILTIN_*.
   UniqString *builtinNames_[PP_BUILTIN_COUNT];
+
+  /// True once PP_start() has been called: the date and time can no longer be set.
+  bool started_;
+  /// The text __DATE__ expands to, "\"Mmm dd yyyy\"", NUL-terminated.
+  char date_[14];
+  /// The text __TIME__ expands to, "\"hh:mm:ss\"", NUL-terminated.
+  char time_[11];
+  /// Indexed by PP_BUILTIN_*: the scratch text of a predefined constant, of __DATE__ or of
+  /// __TIME__ once it has been made; {NULL, NULL} before.
+  SMRange predefinedText_[PP_BUILTIN_COUNT];
+  /// The presumed file name (NULL included) whose __FILE__ text is \c lastFileText_. It means
+  /// nothing while \c lastFileText_.start is NULL (no text made yet).
+  UniqString *lastFileName_;
+  /// The scratch text of the last __FILE__ made, or {NULL, NULL} if none was.
+  SMRange lastFileText_;
+  /// The line number whose __LINE__ text is \c lastLineText_. It means nothing while
+  /// \c lastLineText_.start is NULL (no text made yet).
+  size_t lastLine_;
+  /// The scratch text of the last __LINE__ made, or {NULL, NULL} if none was.
+  SMRange lastLineText_;
 };
 typedef struct PP PP;
 
-/// Initialize a preprocessor with no macros. It must be given a buffer with PP_start() before
-/// PP_next() can be called.
+/// Initialize a preprocessor whose only macros are the predefined ones (see the file comment). It
+/// must be given a buffer with PP_start() before PP_next() can be called.
 ///
 /// \param pp The preprocessor to initialize (must not be NULL).
 /// \param alloc Allocator for the text of continuation, scratch and expansion buffers (must not
@@ -169,6 +207,18 @@ typedef struct PP PP;
 ///   an expansion buffer.
 /// \param st String table for the file names of #line directives (must not be NULL).
 void PP_init(PP *pp, BumpAlloc *alloc, SourceMgr *sm, StringTable *identTable, StringTable *st);
+
+/// Set the date and time of translation: what __DATE__ and __TIME__ expand to. May be called only
+/// before the first PP_start(). Without a call they are "Jan  1 1970" and "00:00:00".
+///
+/// \param pp The preprocessor (must not be NULL), never started.
+/// \param year The year, 0 to 9999.
+/// \param month The month, 1 to 12.
+/// \param day The day, from 1 to the length of the month in that year (Gregorian leap years).
+/// \param hour The hour, 0 to 23.
+/// \param minute The minute, 0 to 59.
+/// \param second The second, 0 to 60 (a leap second).
+void PP_setDateTime(PP *pp, int year, int month, int day, int hour, int minute, int second);
 
 /// Release the resources of the preprocessor, including its macro definitions. Calling it again
 /// is harmless. The buffers added to the SourceMgr stay there, and locations in them stay

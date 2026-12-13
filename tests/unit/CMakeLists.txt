@@ -26,7 +26,9 @@ add_executable(all_tests
     test_pp_cond.c
     test_pp_directives.c
     test_pp_expr.c
+    test_pp_line.c
     test_pp_locations.c
+    test_pp_predefined.c
     test_pp_macros.c
     test_pp_ops.c
     test_pplex.c
@@ -88,7 +90,9 @@ add_test(NAME pplex COMMAND all_tests pplex)
 add_test(NAME pp_cond COMMAND all_tests pp_cond)
 add_test(NAME pp_directives COMMAND all_tests pp_directives)
 add_test(NAME pp_expr COMMAND all_tests pp_expr)
+add_test(NAME pp_line COMMAND all_tests pp_line)
 add_test(NAME pp_locations COMMAND all_tests pp_locations)
+add_test(NAME pp_predefined COMMAND all_tests pp_predefined)
 add_test(NAME pp_macros COMMAND all_tests pp_macros)
 add_test(NAME pp_ops COMMAND all_tests pp_ops)
 add_test(NAME small_vector COMMAND all_tests small_vector)

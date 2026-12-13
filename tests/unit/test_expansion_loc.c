@@ -7,6 +7,8 @@
 #include "TestSourceMgr.h"
 #include "test_common.h"
 
+#include "xmalloc.h"
+
 #include <string.h>
 
 /// The source of t.c: a macro invoked from an argument of another.
@@ -274,10 +276,10 @@ static void testReportArgumentAfterInvocation(void) {
   ExpFixture f;
   ExpFixture_initSource(&f, "#define G F\n#define F(a) a\nG(@)\n");
   // G(@): G expands to F in buffer 0, and F(@) to the argument @ in buffer 1.
-  ExpansionWriter_lineBegin(&f.exp[0], "G", at(&f, 3, 1));
+  ExpansionWriter_lineBegin(&f.exp[0], "G", at(&f, 3, 1), at(&f, 3, 1));
   SMLoc fLoc = ExpansionWriter_lineAdd(&f.exp[0], "F", at(&f, 1, 11), false);
   ExpansionWriter_lineEnd(&f.exp[0]);
-  ExpansionWriter_lineBegin(&f.exp[1], "F", fLoc);
+  ExpansionWriter_lineBegin(&f.exp[1], "F", fLoc, fLoc);
   SMLoc atLoc = ExpansionWriter_lineAdd(&f.exp[1], "@", at(&f, 3, 3), true);
   ExpansionWriter_lineEnd(&f.exp[1]);
 
@@ -354,7 +356,7 @@ static SMLoc buildChain(ExpFixture *f) {
   for (unsigned i = 0; i < 8; ++i) {
     char name[3] = {'M', (char)('0' + i), '\0'};
     char body[3] = {'M', (char)('1' + i), '\0'};
-    ExpansionWriter_lineBegin(&f->exp[0], name, invocation);
+    ExpansionWriter_lineBegin(&f->exp[0], name, invocation, invocation);
     invocation = ExpansionWriter_lineAdd(&f->exp[0], i == 7 ? "@" : body, at(f, i + 1, 12), false);
     ExpansionWriter_lineEnd(&f->exp[0]);
   }
@@ -612,7 +614,7 @@ static void testReportMadeToken(void) {
   SMLoc sc = addScratch(&f);
   SourceMgr *sm = &f.tsm.sm;
 
-  ExpansionWriter_lineBegin(&f.exp[0], "FOO", at(&f, 3, 2));
+  ExpansionWriter_lineBegin(&f.exp[0], "FOO", at(&f, 3, 2), at(&f, 3, 2));
   SMLoc m = ExpansionWriter_lineAdd(&f.exp[0], "12zz", sc, false);
   SMLoc n = ExpansionWriter_lineAdd(&f.exp[0], "ab", sc + 5, false);
   ExpansionWriter_lineEnd(&f.exp[0]);
@@ -644,10 +646,10 @@ static void testReportMadeToken(void) {
   setBacktraceLimit(&f, 6);
 
   // The made token passed on as an argument twice.
-  ExpansionWriter_lineBegin(&f.exp[1], "ADD", at(&f, 3, 2));
+  ExpansionWriter_lineBegin(&f.exp[1], "ADD", at(&f, 3, 2), at(&f, 3, 2));
   SMLoc a = ExpansionWriter_lineAdd(&f.exp[1], "12zz", m, true);
   ExpansionWriter_lineEnd(&f.exp[1]);
-  ExpansionWriter_lineBegin(&f.exp[0], "ADD", at(&f, 3, 2));
+  ExpansionWriter_lineBegin(&f.exp[0], "ADD", at(&f, 3, 2), at(&f, 3, 2));
   SMLoc a2 = ExpansionWriter_lineAdd(&f.exp[0], "12zz", a, true);
   ExpansionWriter_lineEnd(&f.exp[0]);
   TestSourceMgr_clearDiagnostics(&f.tsm);
@@ -670,7 +672,7 @@ static void testReportMadeToken(void) {
   checkDiag(&f, 2, DIAG_KIND_NOTE, "expanded from here", sc, (SMRange){sc, sc + 3}, "a2 r text");
 
   // The made token is the name of a macro, BAD, whose body has the error.
-  ExpansionWriter_lineBegin(&f.exp[1], "BAD", m);
+  ExpansionWriter_lineBegin(&f.exp[1], "BAD", m, m);
   SMLoc z = ExpansionWriter_lineAdd(&f.exp[1], "12zz", at(&f, 1, 20), false);
   ExpansionWriter_lineEnd(&f.exp[1]);
   TestSourceMgr_clearDiagnostics(&f.tsm);
@@ -695,6 +697,169 @@ static void testReportMadeToken(void) {
   printf("  ✓ Error in a token made by an operator\n");
 }
 
+/// The end of the outermost invocation that a location came out of.
+static void testExpansionEndLoc(void) {
+  printf("Testing the end of the outermost invocation...\n");
+  ExpFixture f;
+  ExpFixture_init(&f);
+  const SourceMgr *sm = &f.tsm.sm;
+
+  // ;FOO("\xTT") on line 3: FOO ends at the ')' in column 12.
+  ExpansionWriter_lineBegin(&f.exp[0], "FOO", at(&f, 3, 2), at(&f, 3, 12));
+  SMLoc add = ExpansionWriter_lineAdd(&f.exp[0], "ADD(", at(&f, 2, 20), false);
+  SMLoc tt = ExpansionWriter_lineAdd(&f.exp[0], "\"\\xTT\"", at(&f, 3, 6), true);
+  SMLoc rp = ExpansionWriter_lineAdd(&f.exp[0], ")", at(&f, 2, 33), false);
+  ExpansionWriter_lineEnd(&f.exp[0]);
+  // ADD, invoked in the line of FOO, ends at the ')' of that line.
+  ExpansionWriter_lineBegin(&f.exp[1], "ADD", add, rp);
+  SMLoc lp = ExpansionWriter_lineAdd(&f.exp[1], "(", at(&f, 1, 20), false);
+  SMLoc plus = ExpansionWriter_lineAdd(&f.exp[1], "+", at(&f, 1, 23), false);
+  ExpansionWriter_lineEnd(&f.exp[1]);
+  // A third level, invoked at the '(' of the line of ADD and ending at its '+'.
+  ExpansionWriter_lineBegin(&f.exp[0], "IN", lp, plus);
+  SMLoc in = ExpansionWriter_lineAdd(&f.exp[0], "zz", f.other, false);
+  ExpansionWriter_lineEnd(&f.exp[0]);
+  // An expansion whose end is an argument token: the end of the line that contains it is
+  // followed, not the origin of the token.
+  ExpansionWriter_lineBegin(&f.exp[1], "ARG", at(&f, 1, 1), tt);
+  SMLoc arg = ExpansionWriter_lineAdd(&f.exp[1], "zz", f.other, false);
+  ExpansionWriter_lineEnd(&f.exp[1]);
+
+  TEST_ASSERT(SourceMgr_getExpansionEndLoc(sm, at(&f, 2, 5)) == at(&f, 2, 5), "a file location");
+  TEST_ASSERT(SourceMgr_getExpansionEndLoc(sm, add + 1) == at(&f, 3, 12), "one expansion");
+  TEST_ASSERT(SourceMgr_getExpansionEndLoc(sm, tt + 2) == at(&f, 3, 12), "an argument of FOO");
+  TEST_ASSERT(SourceMgr_getExpansionEndLoc(sm, plus) == at(&f, 3, 12), "two expansions");
+  TEST_ASSERT(SourceMgr_getExpansionEndLoc(sm, in + 1) == at(&f, 3, 12), "three expansions");
+  TEST_ASSERT(SourceMgr_getExpansionEndLoc(sm, arg) == at(&f, 3, 12), "an end in an argument");
+  char c;
+  TEST_ASSERT(SourceMgr_getExpansionEndLoc(sm, &c) == &c, "in no buffer");
+  TEST_ASSERT(SourceMgr_getExpansionEndLoc(sm, NULL) == NULL, "NULL");
+  // The other resolutions do not use the ends.
+  TEST_ASSERT(SourceMgr_getExpansionLoc(sm, in) == at(&f, 3, 2), "the expansion location");
+
+  ExpFixture_done(&f);
+  printf("  ✓ End of the outermost invocation\n");
+}
+
+/// The source of t.c for testReportPredefinedToken(): a predefined macro written in the source and
+/// in the body of FOO, and a stringified argument.
+static const char *const kPredefinedSource =
+    "#define S(x) #x\n"
+    "#define FOO(a) __FILE__ a\n"
+    ";__FILE__ FOO(1)\n"
+    "S(a)\n";
+
+/// The text of the buffer added by addPredefinedScratch().
+static const char kPredefinedScratch[] = "\"a\"\n\"t.c\"\nab\n";
+
+/// Add a buffer named "<scratch space>" with the text kPredefinedScratch to \p f: a token made by
+/// the # at(1, 14), a token made by a predefined macro (its line is its own operator location), and
+/// a line without an operator location. The text is static: it is not freed with the buffer.
+///
+/// \param f The fixture, whose t.c is kPredefinedSource.
+/// \return the start of the buffer.
+static SMLoc addPredefinedScratch(ExpFixture *f) {
+  BufferZ bz;
+  BufferZ_init(
+      &bz, kPredefinedScratch, kPredefinedScratch + sizeof(kPredefinedScratch) - 1, NULL, NULL);
+  SourceBuffer *sb = xmalloc(sizeof(SourceBuffer));
+  SourceBuffer_init(
+      sb, &bz, StringTable_getString(&f->tsm.st, StringRef_fromCString("<scratch space>")), NULL);
+  SourceBuffer_addOperatorLoc(sb, at(f, 1, 14));
+  SourceBuffer_addOperatorLoc(sb, kPredefinedScratch + 4);
+  SourceBuffer_addOperatorLoc(sb, NULL);
+  SourceMgr_addBuffer(&f->tsm.sm, sb);
+  return kPredefinedScratch;
+}
+
+/// A token spelled on a scratch line that is its own operator location (made by a predefined
+/// macro) has the single note "expanded from here", and no note for the macro whose expansion it
+/// is; inside another macro, the note of that macro comes first.
+static void testReportPredefinedToken(void) {
+  printf("Testing an error in a token of a predefined macro...\n");
+  ExpFixture f;
+  ExpFixture_initSource(&f, kPredefinedSource);
+  SMLoc sc = addPredefinedScratch(&f);
+  SMLoc file = sc + 4; // "t.c" with its quotes.
+  SourceMgr *sm = &f.tsm.sm;
+  SMRange name1 = {at(&f, 3, 2), at(&f, 3, 10)}; // The __FILE__ on line 3.
+  SMRange foo = {at(&f, 3, 11), at(&f, 3, 14)};
+
+  // The __FILE__ on line 3, and S(a) on line 4.
+  ExpansionWriter_lineBegin(&f.exp[0], "__FILE__", at(&f, 3, 2), at(&f, 3, 2));
+  SMLoc t = ExpansionWriter_lineAdd(&f.exp[0], "\"t.c\"", file, false);
+  ExpansionWriter_lineEnd(&f.exp[0]);
+  ExpansionWriter_lineBegin(&f.exp[0], "S", at(&f, 4, 1), at(&f, 4, 4));
+  SMLoc made = ExpansionWriter_lineAdd(&f.exp[0], "\"a\"", sc, false);
+  ExpansionWriter_lineEnd(&f.exp[0]);
+
+  SourceMgr_reportErrorWithRange(sm, (SMRange){t, t + 5}, "bad");
+  checkCount(&f, 2, "an error and one note");
+  checkDiag(&f, 0, DIAG_KIND_ERROR, "bad", at(&f, 3, 2), name1, "the error");
+  checkDiag(&f, 1, DIAG_KIND_NOTE, "expanded from here", file, (SMRange){file, file + 5}, "here");
+
+  // Inside the token: still one note, at the location inside the text.
+  TestSourceMgr_clearDiagnostics(&f.tsm);
+  SourceMgr_reportErrorWithRange(sm, (SMRange){t + 2, t + 3}, "bad");
+  checkCount(&f, 2, "inside the token: an error and one note");
+  checkDiag(&f, 0, DIAG_KIND_ERROR, "bad", at(&f, 3, 2), name1, "inside");
+  checkDiag(
+      &f, 1, DIAG_KIND_NOTE, "expanded from here", file + 2, (SMRange){file + 2, file + 3}, "in");
+
+  // A token of a line made by an operator, in the same scratch buffer, keeps its two notes.
+  TestSourceMgr_clearDiagnostics(&f.tsm);
+  SourceMgr_reportErrorWithRange(sm, (SMRange){made, made + 3}, "bad");
+  checkCount(&f, 3, "made by an operator: an error and two notes");
+  checkDiag(
+      &f, 0, DIAG_KIND_ERROR, "bad", at(&f, 4, 1), (SMRange){at(&f, 4, 1), at(&f, 4, 2)}, "op");
+  checkDiag(&f, 1, DIAG_KIND_NOTE, "expanded from macro 'S'", at(&f, 1, 14), NO_RANGE, "op");
+  checkDiag(&f, 2, DIAG_KIND_NOTE, "expanded from here", sc, (SMRange){sc, sc + 3}, "op text");
+
+  // With the limit 1 the single note is kept, without a skipping note.
+  TestSourceMgr_clearDiagnostics(&f.tsm);
+  setBacktraceLimit(&f, 1);
+  SourceMgr_reportErrorWithRange(sm, (SMRange){t, t + 5}, "bad");
+  checkCount(&f, 2, "limit 1: an error and one note");
+  checkDiag(&f, 1, DIAG_KIND_NOTE, "expanded from here", file, (SMRange){file, file + 5}, "l1");
+  setBacktraceLimit(&f, 6);
+
+  // The __FILE__ in the body of FOO: FOO(1) in buffer 1, the predefined macro invoked in its line.
+  ExpansionWriter_lineBegin(&f.exp[1], "FOO", at(&f, 3, 11), at(&f, 3, 16));
+  SMLoc name = ExpansionWriter_lineAdd(&f.exp[1], "__FILE__", at(&f, 2, 16), false);
+  ExpansionWriter_lineAdd(&f.exp[1], "1", at(&f, 3, 15), true);
+  ExpansionWriter_lineEnd(&f.exp[1]);
+  ExpansionWriter_lineBegin(&f.exp[0], "__FILE__", name, name);
+  SMLoc u = ExpansionWriter_lineAdd(&f.exp[0], "\"t.c\"", file, false);
+  ExpansionWriter_lineEnd(&f.exp[0]);
+
+  TestSourceMgr_clearDiagnostics(&f.tsm);
+  SourceMgr_reportErrorWithRange(sm, (SMRange){u + 1, u + 4}, "bad");
+  checkCount(&f, 3, "in a macro: an error and two notes");
+  checkDiag(&f, 0, DIAG_KIND_ERROR, "bad", at(&f, 3, 11), foo, "in a macro");
+  checkDiag(
+      &f, 1, DIAG_KIND_NOTE, "expanded from macro 'FOO'", at(&f, 2, 16), NO_RANGE, "FOO first");
+  checkDiag(
+      &f, 2, DIAG_KIND_NOTE, "expanded from here", file + 1, (SMRange){file + 1, file + 4}, "then");
+
+  // The limit 1 keeps the last note, the limit 2 both.
+  TestSourceMgr_clearDiagnostics(&f.tsm);
+  setBacktraceLimit(&f, 1);
+  SourceMgr_reportErrorWithRange(sm, (SMRange){u, u + 5}, "bad");
+  checkCount(&f, 3, "limit 1: an error, the skipping note and one note");
+  checkDiag(&f, 1, DIAG_KIND_NOTE, "(skipping 1 macro expansions)", NULL, NO_RANGE, "skipping");
+  checkDiag(&f, 2, DIAG_KIND_NOTE, "expanded from here", file, (SMRange){file, file + 5}, "kept");
+  TestSourceMgr_clearDiagnostics(&f.tsm);
+  setBacktraceLimit(&f, 2);
+  SourceMgr_reportErrorWithRange(sm, (SMRange){u, u + 5}, "bad");
+  checkCount(&f, 3, "limit 2: an error and two notes");
+  checkDiag(&f, 1, DIAG_KIND_NOTE, "expanded from macro 'FOO'", at(&f, 2, 16), NO_RANGE, "l2");
+  checkDiag(&f, 2, DIAG_KIND_NOTE, "expanded from here", file, (SMRange){file, file + 5}, "l2");
+  checkNoExpansionLocs(&f);
+
+  ExpFixture_done(&f);
+  printf("  ✓ Error in a token of a predefined macro\n");
+}
+
 int test_expansion_loc_main(void) {
   printf("Running expansion location tests...\n");
 
@@ -712,6 +877,8 @@ int test_expansion_loc_main(void) {
   testRangeInExpansionOnly();
   testOperatorLoc();
   testReportMadeToken();
+  testExpansionEndLoc();
+  testReportPredefinedToken();
 
   TEST_PASS();
   return 0;

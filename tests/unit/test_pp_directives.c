@@ -316,22 +316,8 @@ static void test_undef_warning_state(void) {
 /// \param f The fixture.
 /// \param src The NUL-terminated source.
 static void initUnnamed(PPFixture *f, const char *src) {
-  size_t len = strlen(src);
-  TestSourceMgr_init(&f->tsm);
-  BumpAlloc_init(&f->alloc, 4096, 65536, 16384);
-  StringTable_init(&f->idents, &f->alloc);
-  StringTable_init(&f->strings, &f->alloc);
-
-  char *data = xmalloc(len + 1);
-  memcpy(data, src, len + 1);
-  BufferZ bufZ;
-  BufferZ_init(&bufZ, data, data + len, BufferZ_standardMallocDestructor, NULL);
-  f->sb = xmalloc(sizeof(SourceBuffer));
-  SourceBuffer_init(f->sb, &bufZ, NULL, NULL);
-  SourceMgr_addBuffer(&f->tsm.sm, f->sb);
-
-  PP_init(&f->pp, &f->alloc, &f->tsm.sm, &f->idents, &f->strings);
-  PP_start(&f->pp, f->sb);
+  PPFixture_initUnstarted(f);
+  PPFixture_startBuffer(f, src, strlen(src), NULL);
 }
 
 /// Read the tokens of \p f up to the identifier \p name and check its presumed position.

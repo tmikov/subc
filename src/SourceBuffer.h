@@ -9,9 +9,9 @@
 /// and logical lines (affected by #line preprocessor directives).
 ///
 /// A buffer may also hold the text of macro expansions, one expansion per physical line (an
-/// "expansion buffer"): it then records, for each such line, the macro and the location of its
-/// invocation, and a list of origin entries saying where each run of tokens of the line came from.
-/// The data is absent in every other buffer.
+/// "expansion buffer"): it then records, for each such line, the macro, the locations where its
+/// invocation starts and ends, and a list of origin entries saying where each run of tokens of the
+/// line came from. The data is absent in every other buffer.
 ///
 /// An origin entry has a start, a length, an origin and a flag saying whether its tokens are
 /// argument tokens. SourceBuffer_getExpansionInfo() maps a location L in a line with the last
@@ -396,11 +396,28 @@ static inline bool SourceBuffer_hasExpansions(const SourceBuffer *sb) {
 /// where N is the number of expansions added so far. (The preprocessor calls it for the last
 /// physical line, the one it is about to write.)
 ///
+/// \p invocationEnd is stored as the difference of the two locations, computed on integers, when
+/// it is from 0 to 0xFFFFFFFE bytes after \p invocationLoc (4 bytes per line), and otherwise in a
+/// side table of the buffer. SourceBuffer_getExpansionInfo() does not read it.
+///
 /// \param sb The SourceBuffer (must not be NULL, must have expansion data, and N must be less
 ///   than its physical line count)
 /// \param macroName The macro that was expanded (borrowed, not copied, must not be NULL)
 /// \param invocationLoc The start of the macro name token of the invocation
-void SourceBuffer_addExpansion(SourceBuffer *sb, UniqString *macroName, SMLoc invocationLoc);
+/// \param invocationEnd The start of the last token of the invocation: the ')' of a function-like
+///   macro, \p invocationLoc itself otherwise (must not be NULL). It may be in any buffer and is
+///   stored as given.
+void SourceBuffer_addExpansion(
+    SourceBuffer *sb,
+    UniqString *macroName,
+    SMLoc invocationLoc,
+    SMLoc invocationEnd);
+
+/// \param sb The SourceBuffer (must not be NULL)
+/// \param loc The location to query (may be NULL or point into another object)
+/// \return the invocation end recorded for the expansion line of \p sb that contains \p loc (see
+///   SourceBuffer_addExpansion()), or NULL if \p loc is not in an expansion of this buffer.
+SMLoc SourceBuffer_getExpansionEnd(const SourceBuffer *sb, SMLoc loc);
 
 /// Add an origin entry to the line of the last added expansion: from \p start on, up to the next
 /// entry or the end of the line, locations map to \p origin, as SourceBuffer_getExpansionInfo()
@@ -436,7 +453,9 @@ bool SourceBuffer_getExpansionInfo(const SourceBuffer *sb, SMLoc loc, SourceExpa
 
 /// Record the location of the operator that made a physical line of \p sb: the line whose
 /// number is the count of locations recorded so far. NULL records that the line was not made
-/// by an operator.
+/// by an operator. The start of the line itself records that its text stands for nothing
+/// written anywhere (for the preprocessor, the token of a predefined macro): a diagnostic at it
+/// gets the single note `expanded from here`.
 ///
 /// \param sb The SourceBuffer (must not be NULL; the count of locations recorded so far must be
 ///   less than its physical line count)

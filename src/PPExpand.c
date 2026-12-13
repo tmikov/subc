@@ -1,7 +1,7 @@
 /// \file PPExpand.c
 /// Macro expansion (C11 6.10.3): the context stack, the invocation of function-like macros and
-/// the collection of their arguments, argument pre-expansion, the # and ## operators, and
-/// rescanning.
+/// the collection of their arguments, argument pre-expansion, the # and ## operators,
+/// rescanning, and the expansion of the predefined macros.
 
 #include "PPInternal.h"
 
@@ -31,6 +31,9 @@ typedef struct PPArgs {
   /// vector<PPArgRange>: for each argument, its range in \c expToks, or {SIZE_MAX, SIZE_MAX} if
   /// it has not been expanded yet.
   VarSizeVector expRanges;
+  /// The location of the ')' that ends the invocation, as the token had it when it was read (it
+  /// may be in an expansion buffer); NULL until it is read.
+  SMLoc rparenLoc;
 } PPArgs;
 
 /// A range of token indexes.
@@ -229,14 +232,13 @@ static void finishArg(PPArgs *args, size_t argStart) {
 /// \param pp The preprocessor.
 /// \param macro The macro.
 /// \param name The macro name token of the invocation.
-/// \param args Receives the arguments (initialized and empty).
+/// \param args Receives the arguments (initialized and empty) and the location of the ')'.
 /// \return true on success; on error, it is reported and the invocation must be dropped.
 static bool collectArgs(PP *pp, const PPMacro *macro, const Token *name, PPArgs *args) {
   size_t depth = 0;
   size_t argStart = 0;
   // The location of the first argument that has no parameter, if any.
   SMLoc excessLoc = NULL;
-  SMLoc rparenLoc = NULL;
 
   for (;;) {
     const Token *tok = PP_readToken(pp, false);
@@ -267,7 +269,7 @@ static bool collectArgs(PP *pp, const PPMacro *macro, const Token *name, PPArgs 
       ++depth;
     } else if (tok->kind == TOK_RPAREN) {
       if (depth == 0) {
-        rparenLoc = tok->range.start;
+        args->rparenLoc = tok->range.start;
         finishArg(args, argStart);
         break;
       }
@@ -295,7 +297,7 @@ static bool collectArgs(PP *pp, const PPMacro *macro, const Token *name, PPArgs 
     reportMacroError(
         pp,
         macro,
-        rparenLoc,
+        args->rparenLoc,
         (SMRange){NULL, NULL},
         "too few arguments provided to function-like macro invocation");
     return false;
@@ -313,7 +315,7 @@ static bool collectArgs(PP *pp, const PPMacro *macro, const Token *name, PPArgs 
     // C11 6.10.3p4 requires at least one argument for '...'. Accept an empty one.
     SourceMgr_reportWarning(
         PP_getSourceMgr(pp),
-        rparenLoc,
+        args->rparenLoc,
         WARN_NONE,
         "ISO C requires at least one argument for the \"...\" in a variadic macro");
     *(size_t *)VarSizeVector_pushBack(&args->ends) = args->toks.size;
@@ -392,7 +394,21 @@ static PPArgRange expandArg(PP *pp, PPArgs *args, size_t index) {
   return result;
 }
 
-/// Create a token spelled in a scratch buffer.
+/// Initialize a token spelled in a scratch buffer, with the flags a lexed token of its kind and
+/// text has: a string literal with a backslash has TOKEN_FLAG_HAS_ESCAPE.
+///
+/// \param kind The token kind: TOK_STRING or TOK_NUMBER (an integer constant).
+/// \param range The text of the token in a scratch buffer.
+/// \param tok Receives the token.
+static void initScratchToken(TokenKind kind, SMRange range, Token *tok) {
+  memset(tok, 0, sizeof(*tok));
+  tok->kind = kind;
+  tok->range = range;
+  if (kind == TOK_STRING && memchr(range.start, '\\', SMRange_size(range)))
+    tok->flags |= TOKEN_FLAG_HAS_ESCAPE;
+}
+
+/// Create a token spelled on a new line of a scratch buffer (see initScratchToken()).
 ///
 /// \param pp The preprocessor.
 /// \param kind The token kind.
@@ -407,10 +423,10 @@ static void makeScratchToken(
     size_t len,
     SMLoc operatorLoc,
     Token *tok) {
-  memset(tok, 0, sizeof(*tok));
-  tok->kind = kind;
-  tok->range.start = PP_addScratchText(pp, text, len, operatorLoc);
-  tok->range.end = tok->range.start + len;
+  SMRange range;
+  range.start = PP_addScratchText(pp, text, len, operatorLoc);
+  range.end = range.start + len;
+  initScratchToken(kind, range, tok);
 }
 
 /// Apply the # operator (C11 6.10.3.2p2): spell the tokens of an argument as a character string
@@ -464,8 +480,6 @@ static void stringify(
   StringBuffer_pushBack(&str, '"');
 
   makeScratchToken(pp, TOK_STRING, str.data, str.length, opLoc, out);
-  if (memchr(str.data, '\\', str.length))
-    out->flags |= TOKEN_FLAG_HAS_ESCAPE;
   StringBuffer_done(&str);
 }
 
@@ -657,7 +671,8 @@ static size_t pasteOperator(
 
 /// Build the expansion of a macro (C11 6.10.3.1-6.10.3.3): replace the parameters with their
 /// arguments (macro-expanded, unless they are operands of # or ##), apply # and ##, delete the
-/// placemarkers and write the result as an expansion line (see PP_writeExpansionLine()).
+/// placemarkers and write the result as an expansion line (see PP_writeExpansionLine()). The
+/// invocation ends at the ')' recorded in \p args, or at \p name for an object-like macro.
 ///
 /// \param pp The preprocessor.
 /// \param macro The macro.
@@ -703,7 +718,7 @@ substitute(PP *pp, const PPMacro *macro, PPArgs *args, const Token *name, VarSiz
   }
   VarSizeVector_resize(out, n, NULL);
   if (n)
-    PP_writeExpansionLine(pp, macro, name, out);
+    PP_writeExpansionLine(pp, macro, name, args ? args->rparenLoc : name->range.start, out);
 }
 
 /// Expand an invocation of a function-like macro whose '(' has just been read: collect and
@@ -723,6 +738,7 @@ static void expandFunctionLike(PP *pp, PPMacro *macro, const Token *name) {
   VarSizeVector_initCapacity(&args.ends, sizeof(size_t), 0);
   VarSizeVector_initCapacity(&args.expToks, sizeof(Token), 0);
   VarSizeVector_initCapacity(&args.expRanges, sizeof(PPArgRange), 0);
+  args.rparenLoc = NULL;
 
   if (collectArgs(pp, &def, name, &args)) {
     VarSizeVector out;
@@ -752,6 +768,29 @@ static void expandObjectLike(PP *pp, PPMacro *macro, const Token *name) {
   VarSizeVector_done(&out);
 }
 
+/// Expand a predefined macro: make its token (see PP_expandPredefinedText()) and write it as an
+/// expansion line of one token, invoked and ending at the name. No context is pushed and the
+/// macro is not disabled: the token is a number or a string literal, which is not rescanned.
+///
+/// \param pp The preprocessor.
+/// \param macro The predefined macro.
+/// \param tok The macro name token; receives the token of the expansion.
+/// \return false if the expansion line is too long: the error has been reported and \p tok is
+///   unchanged.
+static COMPILER_NEVER_INLINE bool expandPredefined(PP *pp, const PPMacro *macro, Token *tok) {
+  TokenKind kind;
+  SMRange text = PP_expandPredefinedText(pp, macro, tok, &kind);
+  VarSizeVector toks;
+  Token inlineToks[1];
+  VarSizeVector_initInline(&toks, sizeof(Token), inlineToks, COUNT_OF(inlineToks));
+  initScratchToken(kind, text, VarSizeVector_pushBack(&toks));
+  bool written = PP_writeExpansionLine(pp, macro, tok, tok->range.start, &toks);
+  if (written)
+    *tok = *(Token *)VarSizeVector_at(&toks, 0);
+  VarSizeVector_done(&toks);
+  return written;
+}
+
 void PP_expandNext(PP *pp, Token *out) {
   for (;;) {
     *out = *PP_readToken(pp, false);
@@ -767,6 +806,12 @@ void PP_expandNext(PP *pp, Token *out) {
     }
 
     if (!macro->funcLike) {
+      if (UNLIKELY(macro->predefined)) {
+        if (expandPredefined(pp, macro, out))
+          return;
+        // The expansion was too large: nothing is returned for the name.
+        continue;
+      }
       expandObjectLike(pp, macro, out);
     } else if (findLParen(pp)) {
       expandFunctionLike(pp, macro, out);
