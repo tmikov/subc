@@ -470,12 +470,9 @@ static bool checkMacroName(PP *pp, const Token *tok, bool define) {
 ///
 /// \param pp The preprocessor.
 static void processDefineDirective(PP *pp) {
-  PP_nextTok(pp);
-  const Token *tok = PP_skipWs(pp);
-  if (tok->kind != TOK_IDENT) {
-    errorAndSkip(pp, "macro name must be an identifier");
+  const Token *tok = PP_readMacroName(pp);
+  if (!tok)
     return;
-  }
   if (!checkMacroName(pp, tok, true)) {
     PP_skipLine(pp);
     return;

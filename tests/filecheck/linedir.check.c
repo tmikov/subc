@@ -37,7 +37,7 @@
 // CHECK: {{.*}}.c:[[@LINE-2]]:2: error: \x used with no following hex digits
 #define
 "\xH";
-// CHECK: {{.*}}.c:[[@LINE-2]]:8: error: macro name must be an identifier
+// CHECK: {{.*}}.c:[[@LINE-2]]:8: error: macro name missing
 // CHECK: {{.*}}.c:[[@LINE-2]]:2: error: \x used with no following hex digits
 
 #100 100

@@ -250,6 +250,9 @@ static void test_redefinition(void) {
 static void test_define_errors(void) {
   checkPPDiags("#define\nx\n", "x $", 1, 0);
   checkPPDiags("#define 1\nx\n", "x $", 1, 0);
+  checkDiagsOutput("#define\nx\n", "error 1:8 macro name missing", "x $");
+  checkDiagsOutput("#define", "error 1:8 macro name missing", "");
+  checkDiagsOutput("#define 1\nx\n", "error 1:9 macro name must be an identifier", "x $");
   checkPPDiags("#define F(x, x) x\nF(1)\n", "F ( 1 ) $", 1, 0);
   checkPPDiags("#define F(x\nF(1)\n", "F ( 1 ) $", 1, 0);
   checkPPDiags("#define F(1) x\nF(1)\n", "F ( 1 ) $", 1, 0);
