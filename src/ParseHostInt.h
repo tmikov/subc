@@ -61,4 +61,17 @@ typedef struct ParsedInt {
 /// \return true if parsing succeeded, false if an error was reported
 bool ParseHostInt_parse(SourceMgr *sm, SMRange r, ParsedInt *pi);
 
+/// Like ParseHostInt_parse(), except that a value above 2^64-1 is not an error: \p tooLarge is
+/// set, nothing is reported for it, and the value of the result is unspecified. The rest of the
+/// constant is still checked, so a constant that is malformed after the digit where the value
+/// overflows (`18446744073709551616abc`) is reported as malformed. Used where the value of a
+/// constant does not matter, such as an unevaluated operand of a #if expression.
+///
+/// \param sm Source manager for error reporting; must not be NULL
+/// \param r Source range covering exactly the pp-number of the constant
+/// \param pi Receives the parsed integer; zeroed on error. Must not be NULL.
+/// \param tooLarge Receives, on success, whether the value is above 2^64-1. Must not be NULL.
+/// \return true if parsing succeeded, false if an error was reported
+bool ParseHostInt_parseAllowTooLarge(SourceMgr *sm, SMRange r, ParsedInt *pi, bool *tooLarge);
+
 #endif // PARSEHOSTINT_H

@@ -63,6 +63,7 @@ void PP_init(PP *pp, BumpAlloc *alloc, SourceMgr *sm, StringTable *identTable, S
 
   pp->ctx_ = NULL;
   pp->argDepth_ = 0;
+  pp->expandErrors_ = 0;
   FixedSizePool_init(&pp->contextPool_, sizeof(PPContext), 16);
 
   VarSizeVector_initCapacity(&pp->replacements_, sizeof(Token), 128);
@@ -73,8 +74,13 @@ void PP_init(PP *pp, BumpAlloc *alloc, SourceMgr *sm, StringTable *identTable, S
 
   pp->atLineStart_ = true;
   pp->lexPending_ = false;
+  pp->directiveTokens_ = false;
+  memset(&pp->directiveEnd_, 0, sizeof(pp->directiveEnd_));
+  pp->directiveBadTokens_ = 0;
   memset(&pp->lineWs_, 0, sizeof(pp->lineWs_));
   memset(&pp->tok_, 0, sizeof(pp->tok_));
+  VarSizeVector_init(&pp->conds_, sizeof(PPCond));
+  pp->condBase_ = 0;
 
 #define PP_KW(name, str) pp->name##_ = internIdent(identTable, str);
 #include "pp-kw.def"
@@ -85,6 +91,7 @@ void PP_init(PP *pp, BumpAlloc *alloc, SourceMgr *sm, StringTable *identTable, S
 void PP_done(PP *pp) {
   assert(pp != NULL && "pp cannot be NULL");
   PP_popAllContexts(pp);
+  VarSizeVector_done(&pp->conds_);
   UintptrVoidTable_done(&pp->params_);
   UintptrVoidTable_done(&pp->macros_);
   FixedSizePool_done(&pp->macroPool_);
@@ -100,14 +107,20 @@ void PP_start(PP *pp, SourceBuffer *sb) {
   PPLex_startBuffer(&pp->lex_, sb);
   pp->atLineStart_ = true;
   pp->lexPending_ = false;
+  // With one buffer at a time, no conditional can be open here: PP_stop() and the end of the
+  // previous buffer have discarded them all.
+  assert(pp->conds_.size == 0 && "no conditional is open when a buffer starts");
+  pp->condBase_ = pp->conds_.size;
 }
 
 void PP_stop(PP *pp) {
   assert(pp != NULL && "pp cannot be NULL");
   PP_popAllContexts(pp);
+  PP_discardOpenConditionals(pp);
   PPLex_stopBuffer(&pp->lex_);
   pp->atLineStart_ = true;
   pp->lexPending_ = false;
+  pp->directiveTokens_ = false;
 }
 
 const Token *PP_next(PP *pp) {
@@ -138,18 +151,69 @@ void PP_warnVaArgs(PP *pp, SMLoc loc) {
 /// macro (C11 6.10.3p5).
 ///
 /// \param pp The preprocessor.
-/// \param tok A token from the source, outside of directives.
+/// \param tok A token from the source, outside of directives or in the rest of a directive read
+///   through the token source (see PP_beginDirectiveTokens()).
 static void checkVaArgs(PP *pp, const Token *tok) {
   if (tok->kind == TOK_IDENT && tok->u.ident == pp->pp_va_args_)
     PP_warnVaArgs(pp, tok->range.start);
 }
 
+void PP_beginDirectiveTokens(PP *pp) {
+  assert(pp != NULL && "pp cannot be NULL");
+  assert(!pp->directiveTokens_ && "already reading the tokens of a directive");
+  assert(!pp->lexPending_ && "no token may be pending in a directive");
+  assert(pp->ctx_ == NULL && "the expansion stack must be empty");
+  pp->directiveTokens_ = true;
+}
+
+void PP_endDirectiveTokens(PP *pp) {
+  assert(pp != NULL && "pp cannot be NULL");
+  assert(pp->directiveTokens_ && "not reading the tokens of a directive");
+  PP_popAllContexts(pp);
+  pp->directiveTokens_ = false;
+  if (pp->lexPending_) {
+    // The end of the directive has been reached: it is the current token of the lexer.
+    pp->lexPending_ = false;
+    return;
+  }
+  PP_skipLine(pp);
+}
+
+/// The lexer has returned TOK_EOF outside of a directive: report the conditionals still open in
+/// the buffer. They are discarded, so a further TOK_EOF reports nothing.
+///
+/// \param pp The preprocessor.
+static void endOfBuffer(PP *pp) {
+  if (pp->conds_.size > pp->condBase_)
+    PP_reportOpenConditionals(pp);
+}
+
 const Token *PP_readSource(PP *pp, bool stopAtDirective) {
+  if (pp->directiveTokens_) {
+    const Token *tok = lexNext(pp);
+    if (PP_isEndOfLine(tok)) {
+      // Leave it current and pending, so that every further read ends here too.
+      pp->lexPending_ = true;
+      pp->directiveEnd_.kind = TOK_EOF;
+      pp->directiveEnd_.flags = 0;
+      pp->directiveEnd_.range.start = pp->directiveEnd_.range.end = tok->range.start;
+      pp->directiveEnd_.u.ident = NULL;
+      return &pp->directiveEnd_;
+    }
+    // A malformed token of the directive's line: see PP::directiveBadTokens_.
+    if (tok->flags & TOKEN_FLAG_ERROR)
+      ++pp->directiveBadTokens_;
+    checkVaArgs(pp, tok);
+    return tok;
+  }
+
   for (;;) {
     const Token *tok = lexNext(pp);
     if (!pp->atLineStart_) {
       if (tok->kind == TOK_EOL)
         pp->atLineStart_ = true;
+      else if (tok->kind == TOK_EOF)
+        endOfBuffer(pp);
       checkVaArgs(pp, tok);
       return tok;
     }
@@ -164,8 +228,10 @@ const Token *PP_readSource(PP *pp, bool stopAtDirective) {
 
     if (tok->kind == TOK_EOL)
       continue;
-    if (tok->kind == TOK_EOF)
+    if (tok->kind == TOK_EOF) {
+      endOfBuffer(pp);
       return tok;
+    }
     if (tok->kind == TOK_POUND) {
       if (stopAtDirective) {
         pp->lexPending_ = true;

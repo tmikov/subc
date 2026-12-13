@@ -413,6 +413,73 @@ static void test_mixed_case_suffixes(void) {
   TEST_PARSE_INT_FAIL("0x1Llu", "invalid hex constant");
 }
 
+/// Check ParseHostInt_parseAllowTooLarge() on \p source.
+///
+/// \param source the literal
+/// \param ok whether it must succeed
+/// \param tooLarge whether the too-large flag must be set (when it succeeds)
+/// \param message the expected error message when it fails, NULL when it succeeds
+/// \param endOff the expected offset of the end of the error range (when it fails)
+static void
+expectAllowTooLarge(const char *source, bool ok, bool tooLarge, const char *message, int endOff) {
+  TestSourceMgr tsm;
+  TestSourceMgr_init(&tsm);
+  TestSourceMgr_setSource(&tsm, source, "test.c");
+  const char *start = tsm.testBuffer->buffer.start;
+
+  ParsedInt pi;
+  bool flag = !tooLarge;
+  bool result =
+      ParseHostInt_parseAllowTooLarge(&tsm.sm, TestSourceMgr_getSourceRange(&tsm), &pi, &flag);
+  if (result != ok) {
+    printf("  source: %s\n", source);
+    TestSourceMgr_dumpDiagnostics(&tsm);
+    TEST_FAIL("unexpected result of ParseHostInt_parseAllowTooLarge()");
+  }
+  if (ok) {
+    TEST_ASSERT(TestSourceMgr_getDiagnosticCount(&tsm) == 0, "Should report nothing");
+    TEST_ASSERT(flag == tooLarge, "Wrong too-large flag");
+    TEST_ASSERT(pi.radix == 10, "The radix is set");
+  } else {
+    TEST_ASSERT(TestSourceMgr_hasExactlyNErrors(&tsm, 1), "Expected exactly one error");
+    CapturedDiagnostic *diag = TestSourceMgr_getFirstError(&tsm);
+    TEST_ASSERT(strcmp(diag->message, message) == 0, "Wrong error message");
+    TEST_ASSERT(diag->primaryLoc == start, "Wrong error location");
+    TEST_ASSERT(diag->primaryRange.start == start, "Wrong error range start");
+    TEST_ASSERT(diag->primaryRange.end == start + endOff, "Wrong error range end");
+  }
+  TestSourceMgr_done(&tsm);
+}
+
+/// ParseHostInt_parseAllowTooLarge(): a value above 2^64-1 sets the flag instead of being an
+/// error; a malformed constant is reported as by ParseHostInt_parse(), also when it is malformed
+/// after the digit where the value overflows.
+static void test_allow_too_large(void) {
+  expectAllowTooLarge("18446744073709551616", true, true, NULL, 0);
+  expectAllowTooLarge("1844674407370955161500000", true, true, NULL, 0);
+  expectAllowTooLarge("18446744073709551616u", true, true, NULL, 0);
+  expectAllowTooLarge("18446744073709551615", true, false, NULL, 0);
+  expectAllowTooLarge("12", true, false, NULL, 0);
+  expectAllowTooLarge("12abc", false, false, "invalid integer constant", 3);
+  expectAllowTooLarge("18446744073709551616abc", false, false, "invalid integer constant", 21);
+  expectAllowTooLarge("1844674407370955161600abc", false, false, "invalid integer constant", 23);
+
+  TEST_PARSE_INT_FAIL("08", "invalid octal constant");
+  TestSourceMgr tsm;
+  TestSourceMgr_init(&tsm);
+  TestSourceMgr_setSource(&tsm, "08", "test.c");
+  ParsedInt pi;
+  bool flag = true;
+  TEST_ASSERT(
+      !ParseHostInt_parseAllowTooLarge(&tsm.sm, TestSourceMgr_getSourceRange(&tsm), &pi, &flag),
+      "08 is malformed");
+  TEST_ASSERT(TestSourceMgr_hasErrorContaining(&tsm, "invalid octal constant"), "octal error");
+  TestSourceMgr_done(&tsm);
+
+  // ParseHostInt_parse() reports the first error, the overflow, as before.
+  expectErrorRange("18446744073709551616abc", "integer literal is too large", 0, 20);
+}
+
 int test_parsehostint_main(void) {
   printf("Testing ParseHostInt...\n");
 
@@ -431,6 +498,7 @@ int test_parsehostint_main(void) {
   test_error_locations();
   test_control_bytes();
   test_mixed_case_suffixes();
+  test_allow_too_large();
 
   printf("All ParseHostInt tests passed!\n");
   return 0;

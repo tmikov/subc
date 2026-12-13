@@ -98,6 +98,36 @@ static bool isInTestBuffer(SourceMgr *sm, SMLoc loc, SourceBuffer *sb) {
   return buf == sb || SourceBuffer_getBaseBuffer(buf) == sb;
 }
 
+void PPFixture_describeDiags(PPFixture *f, bool withRanges, StringBuffer *out) {
+  SourceMgr *sm = &f->tsm.sm;
+  for (unsigned i = 0, e = TestSourceMgr_getDiagnosticCount(&f->tsm); i != e; ++i) {
+    CapturedDiagnostic *d = TestSourceMgr_getDiagnostic(&f->tsm, i);
+    if (out->length)
+      StringBuffer_append(out, " / ");
+    const char *kind = d->kind == DIAG_KIND_ERROR ? "error"
+        : d->kind == DIAG_KIND_WARNING            ? "warning"
+        : d->kind == DIAG_KIND_NOTE               ? "note"
+                                                  : "?";
+    BufferID id = SourceMgr_findBufferContainingLoc(sm, d->primaryLoc);
+    SourceBuffer *buf = id == INVALID_BUFFER_ID ? NULL : SourceMgr_getBuffer(sm, id);
+    if (!buf) {
+      StringBuffer_appendSprintf(out, "%s ?", kind);
+    } else if (buf != f->sb && SourceBuffer_getBaseBuffer(buf) != f->sb) {
+      const char *end = d->primaryRange.start ? d->primaryRange.end : d->primaryLoc;
+      if (!d->primaryRange.start)
+        while (*end != '\n' && end != buf->buffer.end)
+          ++end;
+      StringBuffer_appendSprintf(out, "%s %s", kind, buf->filename->data);
+      StringBuffer_appendSequence(out, d->primaryLoc, end);
+    } else {
+      StringBuffer_appendSprintf(out, "%s %zu:%zu", kind, d->line, d->column);
+      if (withRanges && d->primaryRange.start)
+        StringBuffer_appendSprintf(out, "+%zu", SMRange_size(d->primaryRange));
+    }
+    StringBuffer_appendSprintf(out, " %s", d->message);
+  }
+}
+
 void checkDiagsOutputLen(const char *src, size_t len, const char *expected, const char *output) {
   PPFixture f;
   PPFixture_initLen(&f, src, len);
@@ -117,17 +147,8 @@ void checkDiagsOutputLen(const char *src, size_t len, const char *expected, cons
       printf("  source:\n%s\n  diagnostic: %s\n", src, d->message);
       TEST_FAIL("a diagnostic is not located in the test buffer, at the start of its range");
     }
-    if (out.length)
-      StringBuffer_append(&out, " / ");
-    const char *kind = d->kind == DIAG_KIND_ERROR ? "error"
-        : d->kind == DIAG_KIND_WARNING            ? "warning"
-        : d->kind == DIAG_KIND_NOTE               ? "note"
-                                                  : "?";
-    StringBuffer_appendSprintf(&out, "%s %zu:%zu", kind, d->line, d->column);
-    if (d->primaryRange.start)
-      StringBuffer_appendSprintf(&out, "+%zu", SMRange_size(d->primaryRange));
-    StringBuffer_appendSprintf(&out, " %s", d->message);
   }
+  PPFixture_describeDiags(&f, true, &out);
   if (strcmp(out.data, expected) != 0) {
     printf("  source:\n%s\n  expected: '%s'\n  actual:   '%s'\n", src, expected, out.data);
     TEST_FAIL("unexpected diagnostics");

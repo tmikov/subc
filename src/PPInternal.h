@@ -3,8 +3,9 @@
 
 /// \file PPInternal.h
 /// Private declarations shared by the files of the preprocessor: PP.c (the token source and
-/// the public API), PPDirective.c (directives), PPExpand.c (macro expansion) and PPBuffers.c
-/// (the buffers the preprocessor writes).
+/// the public API), PPDirective.c (directives), PPCond.c (the conditional directives and
+/// skipped groups), PPExpr.c (the expressions of #if), PPExpand.c
+/// (macro expansion) and PPBuffers.c (the buffers the preprocessor writes).
 ///
 /// Tokens come from a stack of contexts. Each context holds a sequence of tokens: the result of
 /// a macro expansion, an argument being pre-expanded, or tokens pushed back after looking for
@@ -57,15 +58,53 @@ typedef struct PPContext {
   Token inlineTokens_[8];
 } PPContext;
 
+/// An open conditional: an entry of PP::conds_.
+typedef struct PPCond {
+  /// The location of the directive name that opened it: `if`, `ifdef` or `ifndef`.
+  SMLoc loc;
+  /// True once one of its groups has been taken, and from the start for a conditional nested in
+  /// a skipped group: no further group of it may be processed.
+  bool taken;
+  /// True once its #else has been seen.
+  bool sawElse;
+  /// True if it is nested in a skipped group: its #else and #endif do not warn about extra
+  /// tokens.
+  bool nested;
+} PPCond;
+
 /// Read the next token of the source buffer, executing the directives and skipping blank lines
 /// on the way. White space at the start of a line is returned only if the line produces tokens.
+/// At the end of the buffer the conditionals still open in it are reported (see
+/// PP_reportOpenConditionals()).
 ///
 /// \param pp The preprocessor (must not be NULL, with an active buffer).
 /// \param stopAtDirective If true and a directive comes next, do not execute it yet: return
 ///   TOK_EOF instead and execute it on the next call. Used when looking for the '(' of a macro
-///   invocation, which cannot be found past a directive.
+///   invocation, which cannot be found past a directive. Ignored while the rest of a directive
+///   is read (see PP_beginDirectiveTokens()), where no directive can come before the end of the
+///   line, which reads as TOK_EOF.
 /// \return the token, valid until the next call.
 const Token *PP_readSource(PP *pp, bool stopAtDirective);
+
+/// Start reading the rest of the current directive through the token source (PP_expandNext(),
+/// PP_readToken()): until PP_endDirectiveTokens(), PP_readSource() returns the lexer's tokens
+/// without its start-of-line work, and a TOK_EOF, located at the TOK_EOL or TOK_EOF that ends
+/// the line, when it reaches the end of the line, without consuming it. So a function-like
+/// macro name at the end of the line is not an invocation, and an invocation whose ')' is not
+/// on the line is unterminated. Each token marked as malformed by the lexer that is read
+/// meanwhile, from the line or from the expansion stack, is counted in PP::directiveBadTokens_,
+/// also if macro expansion drops it.
+///
+/// \param pp The preprocessor (must not be NULL). Nothing may be pending and the expansion
+///   stack must be empty.
+void PP_beginDirectiveTokens(PP *pp);
+
+/// Stop reading the rest of a directive through the token source: empty the expansion stack and
+/// skip the rest of the line. On return the current token of the lexer is the TOK_EOL or TOK_EOF
+/// that ends the directive, and nothing is pending.
+///
+/// \param pp The preprocessor (must not be NULL), after PP_beginDirectiveTokens().
+void PP_endDirectiveTokens(PP *pp);
 
 /// Reserve a line of up to \p maxLen bytes and its new-line in the buffer \p lb fills, adding a
 /// new buffer to the SourceMgr if the current one has no room for it. The line is the last
@@ -130,11 +169,85 @@ void PP_setExpansionLineLimit(PP *pp, size_t limit);
 /// \param loc The location of the identifier.
 void PP_warnVaArgs(PP *pp, SMLoc loc);
 
+/// Lex the next token of a directive straight from the lexer.
+///
+/// \param pp The preprocessor (must not be NULL, with an active buffer).
+/// \return the new current token of the lexer.
+static inline const Token *PP_nextTok(PP *pp) {
+  PPLex_next(&pp->lex_);
+  return &pp->lex_.tok;
+}
+
+/// \param pp The preprocessor (must not be NULL, with an active buffer).
+/// \return the current token of the lexer, or the one after it if it is white space.
+static inline const Token *PP_skipWs(PP *pp) {
+  const Token *tok = &pp->lex_.tok;
+  return tok->kind == TOK_WHITESPACE ? PP_nextTok(pp) : tok;
+}
+
+/// \param tok A token (must not be NULL).
+/// \return true if \p tok ends a line, and so a directive: TOK_EOL or TOK_EOF.
+static inline bool PP_isEndOfLine(const Token *tok) {
+  return tok->kind == TOK_EOL || tok->kind == TOK_EOF;
+}
+
+/// Skip the rest of the directive, unless the current token of the lexer already ends it.
+///
+/// \param pp The preprocessor (must not be NULL, with an active buffer).
+static inline void PP_skipLine(PP *pp) {
+  if (!PP_isEndOfLine(&pp->lex_.tok))
+    PPLex_skipPastEOL(&pp->lex_);
+}
+
+/// Read the macro name of a directive straight from the lexer: the token after the current one,
+/// skipping white space. The current token of the lexer is the directive name.
+///
+/// \param pp The preprocessor (must not be NULL, with an active buffer).
+/// \return the macro name, an identifier, which is the current token of the lexer; or NULL if
+///   there is none (the error `macro name missing`, at the end of the directive) or if the token
+///   is not an identifier (the error `macro name must be an identifier`, at the token): then the
+///   rest of the line has been skipped and the current token ends the directive.
+const Token *PP_readMacroName(PP *pp);
+
+/// Warn about tokens after the last one a directive takes (WARN_EXTRA_TOKENS, at the first of
+/// them) and skip the rest of the line. The current token of the lexer is the first one after
+/// the directive's last token, possibly white space; on return the current token ends the
+/// directive.
+///
+/// \param pp The preprocessor (must not be NULL, with an active buffer).
+/// \param name The directive name without '#', for the message
+///   "extra tokens at end of #NAME directive".
+void PP_checkEndOfDirective(PP *pp, const char *name);
+
 /// Execute a directive. The current token of the lexer must be the '#' starting it. On return
-/// the current token of the lexer is the TOK_EOL (or TOK_EOF) ending the directive.
+/// the current token of the lexer is the TOK_EOL (or TOK_EOF) ending the directive, or, after a
+/// conditional directive that skipped a group, ending the last line it read.
 ///
 /// \param pp The preprocessor (must not be NULL, with an active buffer).
 void PP_processDirective(PP *pp);
+
+/// Execute the directive whose name is the current token of the lexer, an identifier, if it is
+/// a conditional directive: #if, #ifdef, #ifndef, #elif, #else or #endif (C11 6.10.1). A group
+/// that is skipped is read here, up to the directive that makes a group processed or to the end
+/// of the buffer. The expansion stack must be empty and nothing pending.
+///
+/// \param pp The preprocessor (must not be NULL, with an active buffer).
+/// \return false if the directive is not a conditional one: nothing has been read. Otherwise
+///   true, and the current token of the lexer is the TOK_EOL or TOK_EOF that ends the last line
+///   read.
+bool PP_processConditional(PP *pp);
+
+/// At the end of the active buffer: report each conditional opened in it that is still open,
+/// the innermost first, at the directive name that opened it, and discard them.
+///
+/// \param pp The preprocessor (must not be NULL).
+void PP_reportOpenConditionals(PP *pp);
+
+/// Discard the conditionals opened in the active buffer that are still open, without reporting
+/// them.
+///
+/// \param pp The preprocessor (must not be NULL).
+void PP_discardOpenConditionals(PP *pp);
 
 /// \param pp The preprocessor (must not be NULL).
 /// \param name An identifier.
@@ -149,9 +262,28 @@ PPMacro *PP_findMacro(PP *pp, UniqString *name);
 /// \param out Receives the token (must not be NULL).
 void PP_expandNext(PP *pp, Token *out);
 
+/// Read the next token without macro-expanding it: from the innermost context that is not
+/// exhausted (popping the exhausted ones), or from the source.
+///
+/// \param pp The preprocessor (must not be NULL, with an active buffer).
+/// \param stopAtDirective See PP_readSource().
+/// \return the token, valid until the next read. TOK_EOF at the end of a barrier context.
+const Token *PP_readToken(PP *pp, bool stopAtDirective);
+
 /// Pop every context of the expansion stack, enabling their macros again.
 ///
 /// \param pp The preprocessor (must not be NULL).
 void PP_popAllContexts(PP *pp);
+
+/// Evaluate the rest of the current directive as the expression of #if or #elif (C11
+/// 6.10.1p4): macro-expand its tokens, evaluate `defined`, and compute the value.
+///
+/// \param pp The preprocessor. The current token of its lexer is the last token of the
+///   directive before the expression (the directive name). The expansion stack is empty.
+/// \param value Receives whether the value is not zero; false if the expression is invalid.
+/// \return true if the expression is valid; otherwise an error has been reported. In both
+///   cases the current token of the lexer is the TOK_EOL or TOK_EOF that ends the directive,
+///   and the expansion stack is empty.
+bool PP_evalCondition(PP *pp, bool *value);
 
 #endif // PP_INTERNAL_H

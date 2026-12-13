@@ -34,9 +34,19 @@ static const char *radixName(unsigned radix) {
   return radix == 16 ? "hex" : radix == 8 ? "octal" : "integer";
 }
 
-bool ParseHostInt_parse(SourceMgr *sm, SMRange r, ParsedInt *pi) {
+/// Parse an integer constant: ParseHostInt_parse() and ParseHostInt_parseAllowTooLarge().
+///
+/// \param sm Source manager for error reporting
+/// \param r Source range of the pp-number
+/// \param pi Receives the parsed integer; zeroed on error
+/// \param tooLarge NULL to report a value above 2^64-1 as an error; otherwise such a value is
+///   accepted, the rest of the constant is still checked, and *tooLarge says whether it was one
+/// \return true if parsing succeeded, false if an error was reported
+static bool parseInt(SourceMgr *sm, SMRange r, ParsedInt *pi, bool *tooLarge) {
   assert(sm != NULL && "sm must not be NULL");
   assert(pi != NULL && "pi must not be NULL");
+  if (tooLarge)
+    *tooLarge = false;
 
   // *pi stays zeroed on error. The result is built in `res` and only copied on success.
   memset(pi, 0, sizeof(ParsedInt));
@@ -119,6 +129,7 @@ bool ParseHostInt_parse(SourceMgr *sm, SMRange r, ParsedInt *pi) {
   const hostmax_t TH = hostmax_divu(HOSTMAX_MAX, radix, NULL);
   const unsigned RM = hostmax_to_unsigned(hostmax_modu(HOSTMAX_MAX, radix, NULL));
   hostmax_t tmp = hostmax_from_unsigned(0);
+  bool overflow = false;
 
   for (; cur != end; ++cur) {
     int d = digitValue(*cur, res.radix);
@@ -127,7 +138,15 @@ bool ParseHostInt_parse(SourceMgr *sm, SMRange r, ParsedInt *pi) {
           sm, SMRange_toHere(r.start, cur), "invalid %s constant", radixName(res.radix));
       return false;
     }
+    if (overflow)
+      continue;
     if (hostmax_gtu(tmp, TH) || (hostmax_eq(tmp, TH) && (unsigned)d > RM)) {
+      if (tooLarge) {
+        // Keep checking the digits; the value is no longer accumulated.
+        overflow = true;
+        *tooLarge = true;
+        continue;
+      }
       SourceMgr_reportErrorWithRange(
           sm,
           (SMRange){r.start, cur + 1},
@@ -141,4 +160,13 @@ bool ParseHostInt_parse(SourceMgr *sm, SMRange r, ParsedInt *pi) {
   res.value = tmp;
   *pi = res;
   return true;
+}
+
+bool ParseHostInt_parse(SourceMgr *sm, SMRange r, ParsedInt *pi) {
+  return parseInt(sm, r, pi, NULL);
+}
+
+bool ParseHostInt_parseAllowTooLarge(SourceMgr *sm, SMRange r, ParsedInt *pi, bool *tooLarge) {
+  assert(tooLarge != NULL && "tooLarge must not be NULL");
+  return parseInt(sm, r, pi, tooLarge);
 }

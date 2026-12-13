@@ -11,12 +11,16 @@
 /// Implemented: object-like and function-like macros with the # and ## operators and
 /// __VA_ARGS__, #undef, #error, #line and GNU line markers (`# 33 "file" 1 3`; the flags after
 /// the file name are checked and ignored; unlike GCC, the line number must be at least 1 like
-/// that of #line, so GCC's `# 0 "<built-in>"` markers are rejected). The names of the predefined
-/// macros and `defined` are reserved (C11 6.10.8p2): #define or #undef of `defined` is an
-/// error, and of a predefined macro name a warning (WARN_BUILTIN_MACRO_REDEFINED). Not
-/// implemented yet: #include, the conditional directives and #pragma (reported as invalid
-/// preprocessing directives), the predefined macros themselves, the `defined` operator and
-/// _Pragma.
+/// that of #line, so GCC's `# 0 "<built-in>"` markers are rejected), and the conditional
+/// directives #if, #ifdef, #ifndef, #elif, #else and #endif with the `defined` operator (C11
+/// 6.10.1). A conditional belongs to the buffer it was opened in: those still open at the end
+/// of the buffer are reported there, and PP_stop() discards them silently. In a skipped group
+/// malformed character constants and string literals are not reported, and only the
+/// conditional directives are recognized. The names of the predefined macros and `defined` are
+/// reserved (C11 6.10.8p2): #define or #undef of `defined` is an error, and of a predefined
+/// macro name a warning (WARN_BUILTIN_MACRO_REDEFINED). Not implemented yet: #include and
+/// #pragma (reported as invalid preprocessing directives, and ignored in a skipped group), the
+/// predefined macros themselves and _Pragma.
 ///
 /// The returned stream keeps white space: a TOK_WHITESPACE token stands for a run of white space
 /// and comments, and a TOK_EOL token ends each source line that produced any tokens. Blank
@@ -96,6 +100,10 @@ struct PP {
   FixedSizePool contextPool_;
   /// Number of macro arguments being pre-expanded, one inside the other.
   unsigned argDepth_;
+  /// Number of errors reported by macro expansion: an unterminated invocation, a wrong number of
+  /// arguments, arguments nested too deeply, an invalid paste, an expansion that is too large.
+  /// Compared before and after reading the tokens of a directive.
+  size_t expandErrors_;
 
   /// vector<Token>: the replacement lists of all macro definitions, back to back.
   VarSizeVector replacements_;
@@ -113,10 +121,30 @@ struct PP {
   bool atLineStart_;
   /// True if lex_.tok has been lexed but not returned yet.
   bool lexPending_;
+  /// True while the rest of a directive is read through macro expansion (see
+  /// PP_beginDirectiveTokens()): the end of the line is the end of the input.
+  bool directiveTokens_;
+  /// The end of the input while \c directiveTokens_: a TOK_EOF located at the TOK_EOL or TOK_EOF
+  /// that ends the directive.
+  Token directiveEnd_;
+  /// Number of tokens marked as malformed by the lexer (TOKEN_FLAG_ERROR) read while
+  /// \c directiveTokens_, from the line or from the expansion stack (a macro's replacement list,
+  /// an argument), whether the reader used them or macro expansion dropped them. Those of the
+  /// line are counted when PP_readSource() returns them, those of a context when it is pushed
+  /// (before the end of the directive all of them are read, unless the expression stopped at an
+  /// error first). A token may be counted more than once. Compared before and after reading the
+  /// tokens of a directive.
+  size_t directiveBadTokens_;
   /// The white space at the start of a line, returned before lex_.tok when \c lexPending_.
   Token lineWs_;
   /// The token returned by PP_next().
   Token tok_;
+
+  /// vector<PPCond>: the open conditionals, the innermost last (see PPInternal.h).
+  VarSizeVector conds_;
+  /// Index in \c conds_ of the first conditional opened in the active buffer: the ones before it
+  /// belong to other buffers.
+  size_t condBase_;
 
   /// Identifiers with a meaning to the preprocessor (see pp-kw.def), e.g. pp_define_.
 #define PP_KW(name, str) UniqString *name##_;

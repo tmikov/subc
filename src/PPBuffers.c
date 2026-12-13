@@ -205,6 +205,7 @@ bool PP_writeExpansionLine(PP *pp, const PPMacro *macro, const Token *name, VarS
     if (before > limit - st.pos || width > limit - st.pos - before) {
       SourceMgr_reportErrorWithRange(
           PP_getSourceMgr(pp), name->range, "macro expansion is too large");
+      ++pp->expandErrors_;
       VarSizeVector_clear(toks);
       return false;
     }

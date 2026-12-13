@@ -1,8 +1,10 @@
 /// \file PPDirective.c
 /// Preprocessing directives: #define (C11 6.10.3), #undef (C11 6.10.3.5), #line (C11 6.10.4),
-/// GNU line markers and #error (C11 6.10.5). The other directives are reported as invalid.
+/// GNU line markers and #error (C11 6.10.5), and the dispatcher, which hands the conditional
+/// directives to PPCond.c. The other directives (#include, #pragma) are reported as invalid.
 ///
-/// A directive is parsed straight from the lexer: its tokens are never macro-expanded.
+/// The directives of this file are parsed straight from the lexer: their tokens are never
+/// macro-expanded.
 
 #include "PPInternal.h"
 
@@ -14,42 +16,13 @@
 /// The largest line number allowed by #line (C11 6.10.4p3).
 #define PP_MAX_LINE_NUMBER 2147483647u
 
-/// Lex the next token of the directive.
-///
-/// \param pp The preprocessor.
-/// \return the new current token of the lexer.
-static const Token *nextTok(PP *pp) {
-  PPLex_next(&pp->lex_);
-  return &pp->lex_.tok;
-}
-
-/// \param pp The preprocessor.
-/// \return the current token of the lexer, or the one after it if it is white space.
-static const Token *skipWs(PP *pp) {
-  const Token *tok = &pp->lex_.tok;
-  return tok->kind == TOK_WHITESPACE ? nextTok(pp) : tok;
-}
-
-/// \return true if \p tok ends a directive.
-static inline bool isEndOfLine(const Token *tok) {
-  return tok->kind == TOK_EOL || tok->kind == TOK_EOF;
-}
-
-/// Skip the rest of the directive, unless the current token already ends it.
-///
-/// \param pp The preprocessor.
-static void skipLine(PP *pp) {
-  if (!isEndOfLine(&pp->lex_.tok))
-    PPLex_skipPastEOL(&pp->lex_);
-}
-
 /// Report an error at the current token and skip the rest of the directive.
 ///
 /// \param pp The preprocessor.
 /// \param message The error message.
 static void errorAndSkip(PP *pp, const char *message) {
   SourceMgr_reportError(PP_getSourceMgr(pp), pp->lex_.tok.range.start, "%s", message);
-  skipLine(pp);
+  PP_skipLine(pp);
 }
 
 /// Parse the digit sequence of a #line directive or a line marker (C11 6.10.4p3): decimal even
@@ -139,7 +112,7 @@ static bool internFileName(PP *pp, const Token *tok, UniqString **out) {
 ///   after reporting an error and skipping the rest of the directive.
 static bool checkLineMarkerFlags(PP *pp) {
   unsigned last = 0;
-  for (const Token *tok = &pp->lex_.tok; !isEndOfLine(tok);) {
+  for (const Token *tok = &pp->lex_.tok; !PP_isEndOfLine(tok);) {
     unsigned flag = 0;
     if (tok->kind == TOK_NUMBER && SMRange_size(tok->range) == 1 && *tok->range.start >= '1' &&
         *tok->range.start <= '4')
@@ -147,12 +120,12 @@ static bool checkLineMarkerFlags(PP *pp) {
     if (flag <= last || (last == 1 && flag == 2)) {
       SourceMgr_reportErrorWithRange(
           PP_getSourceMgr(pp), tok->range, "invalid flag in line marker directive");
-      skipLine(pp);
+      PP_skipLine(pp);
       return false;
     }
     last = flag;
-    nextTok(pp);
-    tok = skipWs(pp);
+    PP_nextTok(pp);
+    tok = PP_skipWs(pp);
   }
   return true;
 }
@@ -166,38 +139,38 @@ static bool checkLineMarkerFlags(PP *pp) {
 static void processLineDirective(PP *pp, bool lineMarker) {
   size_t lineNo;
   if (!parseLineNumber(pp, &pp->lex_.tok, &lineNo)) {
-    skipLine(pp);
+    PP_skipLine(pp);
     return;
   }
 
   // The optional file name.
   UniqString *fileName = NULL;
-  nextTok(pp);
-  const Token *tok = skipWs(pp);
-  if (!isEndOfLine(tok)) {
+  PP_nextTok(pp);
+  const Token *tok = PP_skipWs(pp);
+  if (!PP_isEndOfLine(tok)) {
     if (tok->kind != TOK_STRING) {
       errorAndSkip(pp, "invalid filename in line directive");
       return;
     }
     if (!internFileName(pp, tok, &fileName)) {
-      skipLine(pp);
+      PP_skipLine(pp);
       return;
     }
-    nextTok(pp);
-    tok = skipWs(pp);
+    PP_nextTok(pp);
+    tok = PP_skipWs(pp);
   }
 
   if (lineMarker) {
     // Without a file name, the directive has ended already.
     if (!checkLineMarkerFlags(pp))
       return;
-  } else if (!isEndOfLine(tok)) {
+  } else if (!PP_isEndOfLine(tok)) {
     SourceMgr_reportWarning(
         PP_getSourceMgr(pp),
         tok->range.start,
         WARN_EXTRA_TOKENS,
         "extra tokens at end of line directive");
-    skipLine(pp);
+    PP_skipLine(pp);
   }
 
   PPLex_appendLogicalLineMapping(&pp->lex_, lineNo, fileName);
@@ -217,10 +190,10 @@ static bool parseParameterList(PP *pp, PPMacro *minfo) {
   minfo->paramStart = pp->paramNames_.size;
   UintptrVoidTable_clear(&pp->params_);
 
-  nextTok(pp);
-  const Token *tok = skipWs(pp);
+  PP_nextTok(pp);
+  const Token *tok = PP_skipWs(pp);
   if (tok->kind == TOK_RPAREN) {
-    nextTok(pp);
+    PP_nextTok(pp);
     return true;
   }
 
@@ -241,12 +214,12 @@ static bool parseParameterList(PP *pp, PPMacro *minfo) {
       }
       entry->value = (void *)(uintptr_t)minfo->paramCount++;
       *(UniqString **)VarSizeVector_pushBack(&pp->paramNames_) = tok->u.ident;
-      nextTok(pp);
-      tok = skipWs(pp);
+      PP_nextTok(pp);
+      tok = PP_skipWs(pp);
     } else if (tok->kind == TOK_DOTDOTDOT) {
       minfo->variadic = true;
-      nextTok(pp);
-      tok = skipWs(pp);
+      PP_nextTok(pp);
+      tok = PP_skipWs(pp);
       if (tok->kind != TOK_RPAREN) {
         SourceMgr_reportError(
             PP_getSourceMgr(pp),
@@ -263,7 +236,7 @@ static bool parseParameterList(PP *pp, PPMacro *minfo) {
     }
 
     if (tok->kind == TOK_RPAREN) {
-      nextTok(pp);
+      PP_nextTok(pp);
       return true;
     }
     if (tok->kind != TOK_COMMA) {
@@ -271,13 +244,13 @@ static bool parseParameterList(PP *pp, PPMacro *minfo) {
           PP_getSourceMgr(pp), tok->range.start, "expected ',' or ')' in macro parameter list");
       goto fail;
     }
-    nextTok(pp);
-    tok = skipWs(pp);
+    PP_nextTok(pp);
+    tok = PP_skipWs(pp);
   }
 
 fail:
   VarSizeVector_resize(&pp->paramNames_, minfo->paramStart, NULL);
-  skipLine(pp);
+  PP_skipLine(pp);
   return false;
 }
 
@@ -321,13 +294,13 @@ static bool collectReplacementList(PP *pp, PPMacro *minfo) {
   minfo->replStart = pp->replacements_.size;
   minfo->replEnd = minfo->replStart;
 
-  const Token *tok = skipWs(pp);
+  const Token *tok = PP_skipWs(pp);
   if (tok->kind == TOK_POUNDPOUND) {
     errorAndSkip(pp, "'##' cannot appear at start of macro expansion");
     return false;
   }
 
-  for (; !isEndOfLine(tok); tok = nextTok(pp)) {
+  for (; !PP_isEndOfLine(tok); tok = PP_nextTok(pp)) {
     Token copy = *tok;
     if (copy.kind == TOK_IDENT) {
       UintptrVoidTableEntry *entry =
@@ -420,7 +393,7 @@ static void defineMacro(PP *pp, const PPMacro *minfo) {
   if (!inserted) {
     PPMacro *old = entry->value;
     if (equalMacros(pp, old, minfo)) {
-      // Directives run only when the context stack is empty (only then does readToken() read
+      // Directives run only when the context stack is empty (only then does PP_readToken() read
       // the source), so the record in the table is not disabled. A record that a pending
       // expansion will disable is that of the same definition.
       assert(!old->disabled && "directives run with an empty context stack");
@@ -445,6 +418,20 @@ static void defineMacro(PP *pp, const PPMacro *minfo) {
   *macro = *minfo;
   macro->disabled = false;
   entry->value = macro;
+}
+
+const Token *PP_readMacroName(PP *pp) {
+  PP_nextTok(pp);
+  const Token *tok = PP_skipWs(pp);
+  if (PP_isEndOfLine(tok)) {
+    errorAndSkip(pp, "macro name missing");
+    return NULL;
+  }
+  if (tok->kind != TOK_IDENT) {
+    errorAndSkip(pp, "macro name must be an identifier");
+    return NULL;
+  }
+  return tok;
 }
 
 /// Check the name of the macro of a #define or #undef directive: `defined` cannot be one, and
@@ -483,27 +470,27 @@ static bool checkMacroName(PP *pp, const Token *tok, bool define) {
 ///
 /// \param pp The preprocessor.
 static void processDefineDirective(PP *pp) {
-  nextTok(pp);
-  const Token *tok = skipWs(pp);
+  PP_nextTok(pp);
+  const Token *tok = PP_skipWs(pp);
   if (tok->kind != TOK_IDENT) {
     errorAndSkip(pp, "macro name must be an identifier");
     return;
   }
   if (!checkMacroName(pp, tok, true)) {
-    skipLine(pp);
+    PP_skipLine(pp);
     return;
   }
 
   PPMacro minfo = {.name = tok->u.ident, .nameLoc = tok->range.start};
   minfo.paramStart = pp->paramNames_.size;
 
-  tok = nextTok(pp);
+  tok = PP_nextTok(pp);
   if (tok->kind == TOK_LPAREN) {
     // No white space between the name and '(': a function-like macro.
     minfo.funcLike = true;
     if (!parseParameterList(pp, &minfo))
       return;
-  } else if (!isEndOfLine(tok) && tok->kind != TOK_WHITESPACE) {
+  } else if (!PP_isEndOfLine(tok) && tok->kind != TOK_WHITESPACE) {
     SourceMgr_reportWarning(
         PP_getSourceMgr(pp),
         tok->range.start,
@@ -513,7 +500,7 @@ static void processDefineDirective(PP *pp) {
 
   if (!collectReplacementList(pp, &minfo)) {
     VarSizeVector_resize(&pp->paramNames_, minfo.paramStart, NULL);
-    skipLine(pp);
+    PP_skipLine(pp);
     return;
   }
   defineMacro(pp, &minfo);
@@ -526,32 +513,17 @@ static void processDefineDirective(PP *pp) {
 ///
 /// \param pp The preprocessor.
 static void processUndefDirective(PP *pp) {
-  nextTok(pp);
-  const Token *tok = skipWs(pp);
-  if (isEndOfLine(tok)) {
-    errorAndSkip(pp, "macro name missing");
+  const Token *tok = PP_readMacroName(pp);
+  if (!tok)
     return;
-  }
-  if (tok->kind != TOK_IDENT) {
-    errorAndSkip(pp, "macro name must be an identifier");
-    return;
-  }
   if (!checkMacroName(pp, tok, false)) {
-    skipLine(pp);
+    PP_skipLine(pp);
     return;
   }
   UintptrVoidTable_remove(&pp->macros_, (uintptr_t)tok->u.ident);
 
-  nextTok(pp);
-  tok = skipWs(pp);
-  if (!isEndOfLine(tok)) {
-    SourceMgr_reportWarning(
-        PP_getSourceMgr(pp),
-        tok->range.start,
-        WARN_EXTRA_TOKENS,
-        "extra tokens at end of #undef directive");
-    skipLine(pp);
-  }
+  PP_nextTok(pp);
+  PP_checkEndOfDirective(pp, "undef");
 }
 
 /// Execute a #error directive: report an error at `error` whose message is the tokens of the
@@ -567,7 +539,7 @@ static void processErrorDirective(PP *pp) {
   StringBuffer_init(&msg);
   bool ws = false;
   PPLex_setQuietLiterals(&pp->lex_, true);
-  for (const Token *tok = nextTok(pp); !isEndOfLine(tok); tok = nextTok(pp)) {
+  for (const Token *tok = PP_nextTok(pp); !PP_isEndOfLine(tok); tok = PP_nextTok(pp)) {
     if (tok->kind == TOK_WHITESPACE) {
       ws = true;
       continue;
@@ -583,12 +555,25 @@ static void processErrorDirective(PP *pp) {
   StringBuffer_done(&msg);
 }
 
+void PP_checkEndOfDirective(PP *pp, const char *name) {
+  const Token *tok = PP_skipWs(pp);
+  if (PP_isEndOfLine(tok))
+    return;
+  SourceMgr_reportWarning(
+      PP_getSourceMgr(pp),
+      tok->range.start,
+      WARN_EXTRA_TOKENS,
+      "extra tokens at end of #%s directive",
+      name);
+  PPLex_skipPastEOL(&pp->lex_);
+}
+
 void PP_processDirective(PP *pp) {
   assert(pp->lex_.tok.kind == TOK_POUND && "a directive starts with '#'");
 
-  nextTok(pp);
-  const Token *tok = skipWs(pp);
-  if (isEndOfLine(tok))
+  PP_nextTok(pp);
+  const Token *tok = PP_skipWs(pp);
+  if (PP_isEndOfLine(tok))
     return; // The null directive.
 
   if (tok->kind == TOK_NUMBER) {
@@ -596,6 +581,8 @@ void PP_processDirective(PP *pp) {
     return;
   }
   if (tok->kind == TOK_IDENT) {
+    if (PP_processConditional(pp))
+      return;
     if (tok->u.ident == pp->pp_define_) {
       processDefineDirective(pp);
       return;
@@ -609,8 +596,8 @@ void PP_processDirective(PP *pp) {
       return;
     }
     if (tok->u.ident == pp->pp_line_) {
-      nextTok(pp);
-      skipWs(pp);
+      PP_nextTok(pp);
+      PP_skipWs(pp);
       processLineDirective(pp, false);
       return;
     }

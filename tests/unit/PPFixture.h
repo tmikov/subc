@@ -52,6 +52,19 @@ void PPFixture_done(PPFixture *f);
 /// \param out Receives the description (initialized, must not be NULL).
 void PPFixture_run(PPFixture *f, StringBuffer *out);
 
+/// Describe the captured diagnostics of \p f in \p out, separated by " / ", each
+/// "KIND L:C+N message", where KIND is "error", "warning" or "note", L and C are the line and
+/// the 1-based column of its location, and N is the size of its range; "+N" is left out if
+/// \p withRanges is false or the diagnostic has no range. A diagnostic located outside the test
+/// buffer and its continuation buffers is "KIND <buffer name>"TEXT" message", where TEXT is the
+/// text of its range (or of the rest of its line if it has none), or "KIND ? message" if it is in
+/// no buffer.
+///
+/// \param f The fixture (must not be NULL).
+/// \param withRanges Whether to describe the ranges.
+/// \param out Receives the description (initialized and empty, must not be NULL).
+void PPFixture_describeDiags(PPFixture *f, bool withRanges, StringBuffer *out);
+
 /// Check that \p src preprocesses to \p expected (see PPFixture_run()) with exactly \p errors
 /// errors and \p warnings warnings; on failure, print the details and fail the test.
 ///
@@ -68,10 +81,8 @@ void checkPPDiags(const char *src, const char *expected, unsigned errors, unsign
 void checkPP(const char *src, const char *expected);
 
 /// Preprocess the \p len characters at \p src, which may include NUL characters, and compare
-/// the description of the captured diagnostics with \p expected. The diagnostics are separated
-/// by " / ", and each is "KIND L:C+N message", where KIND is "error", "warning" or "note", L and
-/// C are the line and the 1-based column of its location, and N is the size of its range ("+N"
-/// is omitted when it has no range).
+/// the description of the captured diagnostics, with their ranges (see
+/// PPFixture_describeDiags()), with \p expected.
 ///
 /// Also check that every diagnostic is located in the test buffer, or in a continuation buffer
 /// whose base buffer is the test buffer (a line spliced with a backslash is lexed there), with

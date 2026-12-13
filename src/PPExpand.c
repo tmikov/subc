@@ -46,13 +46,26 @@ PPMacro *PP_findMacro(PP *pp, UniqString *name) {
   return entry ? entry->value : NULL;
 }
 
-/// Push a new context, moving the tokens of \p toks into it and disabling \p macro.
+/// Count the tokens of \p toks that the lexer marked as malformed in PP::directiveBadTokens_.
+///
+/// \param pp The preprocessor.
+/// \param toks vector<Token>.
+static COMPILER_NEVER_INLINE void countBadTokens(PP *pp, VarSizeVector *toks) {
+  for (size_t i = 0; i != toks->size; ++i)
+    if (((Token *)VarSizeVector_at(toks, i))->flags & TOKEN_FLAG_ERROR)
+      ++pp->directiveBadTokens_;
+}
+
+/// Push a new context, moving the tokens of \p toks into it and disabling \p macro. While the
+/// rest of a directive is read, its malformed tokens are counted (see PP::directiveBadTokens_).
 ///
 /// \param pp The preprocessor.
 /// \param macro The macro whose expansion this is, or NULL.
 /// \param toks vector<Token>; left empty.
 /// \return the new context.
 static PPContext *pushContext(PP *pp, PPMacro *macro, VarSizeVector *toks) {
+  if (UNLIKELY(pp->directiveTokens_))
+    countBadTokens(pp, toks);
   PPContext *ctx = FixedSizePool_alloc(&pp->contextPool_);
   ctx->parent = pp->ctx_;
   ctx->macro = macro;
@@ -85,13 +98,7 @@ void PP_popAllContexts(PP *pp) {
     popContext(pp);
 }
 
-/// Read the next token without macro-expanding it: from the innermost context that is not
-/// exhausted (popping the exhausted ones), or from the source.
-///
-/// \param pp The preprocessor.
-/// \param stopAtDirective See PP_readSource().
-/// \return the token, valid until the next read. TOK_EOF at the end of a barrier context.
-static const Token *readToken(PP *pp, bool stopAtDirective) {
+const Token *PP_readToken(PP *pp, bool stopAtDirective) {
   for (PPContext *ctx; (ctx = pp->ctx_) != NULL;) {
     if (ctx->cur < ctx->tokens.size)
       return VarSizeVector_at(&ctx->tokens, ctx->cur++);
@@ -128,7 +135,7 @@ static bool findLParen(PP *pp) {
 
   bool found = false;
   for (;;) {
-    const Token *tok = readToken(pp, true);
+    const Token *tok = PP_readToken(pp, true);
     if (tok->kind == TOK_LPAREN) {
       found = true;
       break;
@@ -166,6 +173,7 @@ reportMacroError(PP *pp, const PPMacro *macro, SMLoc loc, SMRange range, const c
   DiagnosticInfo_addNote(&info, &note);
   SourceMgr_reportDiagnostic(PP_getSourceMgr(pp), &info);
   StringBuffer_done(&noteMsg);
+  ++pp->expandErrors_;
 }
 
 /// Report a diagnostic found while building the expansion of an invocation of \p macro: at the
@@ -198,6 +206,8 @@ static void reportOperatorDiag(
   DiagnosticInfo_addNote(&info, &note);
   SourceMgr_reportDiagnostic(PP_getSourceMgr(pp), &info);
   StringBuffer_done(&noteMsg);
+  if (kind == DIAG_KIND_ERROR)
+    ++pp->expandErrors_;
 }
 
 /// Finish the current argument: drop its trailing white space and record its end.
@@ -229,7 +239,7 @@ static bool collectArgs(PP *pp, const PPMacro *macro, const Token *name, PPArgs 
   SMLoc rparenLoc = NULL;
 
   for (;;) {
-    const Token *tok = readToken(pp, false);
+    const Token *tok = PP_readToken(pp, false);
     if (tok->kind == TOK_EOF) {
       reportMacroError(
           pp, macro, name->range.start, name->range, "unterminated function-like macro invocation");
@@ -348,6 +358,7 @@ static PPArgRange expandArg(PP *pp, PPArgs *args, size_t index) {
           ((Token *)VarSizeVector_at(&args->toks, raw.start))->range.start,
           "macro arguments nested too deeply (the limit is %d)",
           PP_MAX_ARG_DEPTH);
+      ++pp->expandErrors_;
     }
     for (size_t i = raw.start; i < raw.end; ++i)
       VarSizeVector_insert(&args->expToks, args->expToks.size, VarSizeVector_at(&args->toks, i));
@@ -743,7 +754,7 @@ static void expandObjectLike(PP *pp, PPMacro *macro, const Token *name) {
 
 void PP_expandNext(PP *pp, Token *out) {
   for (;;) {
-    *out = *readToken(pp, false);
+    *out = *PP_readToken(pp, false);
     if (out->kind != TOK_IDENT || (out->flags & TOKEN_FLAG_MACRO_PAINTED))
       return;
     PPMacro *macro = PP_findMacro(pp, out->u.ident);

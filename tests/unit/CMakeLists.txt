@@ -23,7 +23,9 @@ add_executable(all_tests
     test_parsehostfloat.c
     test_parsehostint.c
     test_parsestring.c
+    test_pp_cond.c
     test_pp_directives.c
+    test_pp_expr.c
     test_pp_locations.c
     test_pp_macros.c
     test_pp_ops.c
@@ -83,7 +85,9 @@ add_test(NAME parsestring COMMAND all_tests parsestring)
 add_test(NAME parsehostfloat COMMAND all_tests parsehostfloat)
 add_test(NAME parsehostint COMMAND all_tests parsehostint)
 add_test(NAME pplex COMMAND all_tests pplex)
+add_test(NAME pp_cond COMMAND all_tests pp_cond)
 add_test(NAME pp_directives COMMAND all_tests pp_directives)
+add_test(NAME pp_expr COMMAND all_tests pp_expr)
 add_test(NAME pp_locations COMMAND all_tests pp_locations)
 add_test(NAME pp_macros COMMAND all_tests pp_macros)
 add_test(NAME pp_ops COMMAND all_tests pp_ops)

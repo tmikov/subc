@@ -83,6 +83,16 @@ typedef enum WarningID {
   WARN_MACRO_REDEFINED,
   /// #define or #undef of the name of a predefined macro.
   WARN_BUILTIN_MACRO_REDEFINED,
+  /// Signed overflow, or an out-of-range shift, in a preprocessor expression.
+  WARN_PP_OVERFLOW,
+  /// A negative operand converted to unsigned in a preprocessor expression.
+  WARN_PP_SIGN_CONVERSION,
+  /// A decimal integer constant without a 'u' suffix that only fits an unsigned type.
+  WARN_IMPLICITLY_UNSIGNED_LITERAL,
+  /// A character constant with more than one character.
+  WARN_MULTICHAR,
+  /// A macro expansion produced 'defined' in a #if expression.
+  WARN_EXPANSION_TO_DEFINED,
 
   WARN_COUNT ///< Total number of warning IDs
 } WarningID;

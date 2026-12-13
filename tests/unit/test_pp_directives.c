@@ -315,7 +315,8 @@ static void test_undef_warning_state(void) {
 static void test_other_directives(void) {
   checkDiagsOutput(
       "#define A+1\nA\n", "warning 1:10 ISO C requires whitespace after the macro name", "+ 1 $");
-  checkDiags("#if 1\n", "error 1:2 invalid preprocessing directive");
+  checkDiags("#if 1\n", "error 1:2 unterminated conditional directive");
+  checkDiags("#pragma once\n", "error 1:2 invalid preprocessing directive");
 }
 
 int test_pp_directives_main(void) {
