@@ -164,11 +164,11 @@ static inline void DiagnosticInfo_addNote(DiagnosticInfo *info, const Diagnostic
 /// Custom diagnostic handler function type. It receives every diagnostic that passes the
 /// warning filter (warnings promoted to errors arrive as errors) and the diagnostic limit, plus
 /// the "diagnostic limit reached" note. It replaces the default rendering, so it is responsible for
-/// the secondary locations; the notes in \c info->notes and the "expanded from macro" notes are
-/// delivered as separate calls. The locations of \p info are never in a macro expansion buffer:
-/// they are resolved as SourceMgr_reportDiagnostic() says. \c info->notes, however, still points
-/// at the caller's notes, which are not resolved; the handler must not read it, since each note
-/// is delivered to it separately, resolved.
+/// the secondary locations; the notes in \c info->notes and the "expanded from macro" and
+/// "expanded from here" notes are delivered as separate calls. The locations of \p info are never
+/// in a macro expansion buffer: they are resolved as SourceMgr_reportDiagnostic() says.
+/// \c info->notes, however, still points at the caller's notes, which are not resolved; the
+/// handler must not read it, since each note is delivered to it separately, resolved.
 ///
 /// \param info The diagnostic (valid only during the call)
 /// \param context The context passed to SourceMgr_setDiagnosticHandler()
@@ -185,15 +185,15 @@ typedef struct DiagnosticOptions {
   /// Maximum number of errors, warnings and fatal errors delivered (0 = unlimited). When an
   /// error, warning or fatal error is reported after this many have been counted, it is dropped
   /// and a "diagnostic limit reached" note (at the file location of its location, without
-  /// "expanded from macro" notes) is delivered instead; from then on every diagnostic, including
+  /// expansion notes) is delivered instead; from then on every diagnostic, including
   /// notes, is dropped. Dropped errors, warnings and fatal errors are
   /// still counted, so SourceMgr_hasErrors() sees them. Notes reported before the limit is
   /// reached are delivered as usual, even after the count is reached.
   unsigned int maxDiagnostics;
-  /// Maximum number of "expanded from macro" notes after a diagnostic in a macro expansion
-  /// (0 = unlimited). When there are more, the first half of this many and the last half (which
-  /// gets the extra one when it is odd) are delivered, with a "(skipping N macro expansions)"
-  /// note without a location between them.
+  /// Maximum number of "expanded from macro" and "expanded from here" notes after a diagnostic in
+  /// a macro expansion (0 = unlimited). When there are more, the first half of this many and the
+  /// last half (which gets the extra one when it is odd) are delivered, with a "(skipping N macro
+  /// expansions)" note without a location between them.
   unsigned int macroBacktraceLimit;
 } DiagnosticOptions;
 
@@ -351,6 +351,12 @@ SMLoc SourceMgr_getExpansionLocAndBuffer(const SourceMgr *sm, SMLoc loc, SourceB
 ///   is before its start
 SMRange SourceMgr_getSpellingRange(const SourceMgr *sm, SMRange range);
 
+/// \param sm The SourceMgr (must not be NULL)
+/// \param loc The location to query (may be NULL or point into another object)
+/// \return the operator location of the line that contains \p loc (see
+///   SourceBuffer_addOperatorLoc()), or NULL.
+SMLoc SourceMgr_getOperatorLoc(const SourceMgr *sm, SMLoc loc);
+
 // Warning Control API
 
 /// Set warning state for a specific warning.
@@ -388,8 +394,12 @@ bool SourceMgr_shouldReportWarning(const SourceMgr *sm, WarningID id);
 /// file locations. The diagnostic is then followed by "expanded from macro 'NAME'" notes, from
 /// the outermost expansion in, each at the spelling of the token in that macro's expansion; the
 /// note for the token of the diagnostic itself, if there is one, is the last and carries the
-/// spelling of the primary range. An argument passed on to a macro adds no note.
-/// DiagnosticOptions::macroBacktraceLimit limits these notes. Then come the notes in
+/// spelling of the primary range. An argument passed on to a macro adds no note. A token made by
+/// an operator, spelled on a line that has an operator location (see
+/// SourceMgr_getOperatorLoc()), gets two notes instead of one: "expanded from macro 'NAME'" at
+/// the operator, without a range, followed by "expanded from here" at the token's spelling,
+/// which carries the range if the single note would have. DiagnosticOptions::macroBacktraceLimit
+/// limits these notes, each of the two counting as one. Then come the notes in
 /// \c info->notes, each reported the same way. A diagnostic with no location in an expansion
 /// buffer is delivered as \p info itself (or as its copy, for a warning promoted to an error).
 ///

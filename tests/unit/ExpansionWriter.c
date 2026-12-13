@@ -12,6 +12,22 @@ static void freeText(const BufferZ *buffer, void *context) {
   free((void *)buffer->start);
 }
 
+/// The text of the buffer added by ExpansionWriter_addScratch().
+static const char kScratch[] = "12zz\nab\n";
+
+SMLoc ExpansionWriter_addScratch(SourceMgr *sm, StringTable *st, SMLoc operatorLoc) {
+  assert(sm != NULL && st != NULL && "arguments cannot be NULL");
+  BufferZ bz;
+  BufferZ_init(&bz, kScratch, kScratch + sizeof(kScratch) - 1, NULL, NULL);
+  SourceBuffer *sb = xmalloc(sizeof(SourceBuffer));
+  SourceBuffer_init(
+      sb, &bz, StringTable_getString(st, StringRef_fromCString("<scratch space>")), NULL);
+  SourceBuffer_addOperatorLoc(sb, operatorLoc);
+  SourceBuffer_addOperatorLoc(sb, NULL);
+  SourceMgr_addBuffer(sm, sb);
+  return kScratch;
+}
+
 void ExpansionWriter_init(ExpansionWriter *w, SourceMgr *sm, StringTable *st, size_t size) {
   assert(w != NULL && sm != NULL && st != NULL && "arguments cannot be NULL");
   assert(size != 0 && "the buffer cannot be empty");

@@ -23,6 +23,11 @@
 /// origin + length: the end of the spelling of the token before them. A location before the first
 /// entry of its line has no mapping. This file only stores and looks up the entries: the
 /// preprocessor's PP_writeExpansionLine() decides which bytes share an entry.
+///
+/// A buffer may also record, for each of its physical lines, the location of the operator that
+/// made the token spelled on it (the `#` or `##` in a macro definition, for the preprocessor's
+/// scratch buffers): see SourceBuffer_addOperatorLoc(). Like the expansion data, these locations
+/// are absent in a buffer that has none.
 
 #include "BufferZ.h"
 #include "SmallVoidVector.h"
@@ -134,6 +139,10 @@ struct SourceBuffer {
   /// The expansion data (see SourceBuffer_enableExpansions()), owned by this buffer, or NULL if
   /// the buffer is not an expansion buffer.
   SourceExpansionData *expansions_;
+
+  /// The operator location of each physical line, as SMLoc elements (see
+  /// SourceBuffer_addOperatorLoc()), owned by this buffer, or NULL if none was added.
+  VarSizeVector *operatorLocs_;
 };
 typedef struct SourceBuffer SourceBuffer;
 
@@ -247,9 +256,9 @@ static inline size_t SourceBuffer_getPhysicalLineCount(const SourceBuffer *sb) {
 ///   last line (and is the only new-line since that start), and before the end of the buffer
 void SourceBuffer_appendPhysicalLine(SourceBuffer *sb, SMLoc lineStart);
 
-/// Release the memory reserved for more physical lines, expansions and origin entries, for a
-/// buffer written later (see SourceBuffer_appendPhysicalLine()) that its writer has finished.
-/// Adding to the buffer afterwards still works, but may allocate again.
+/// Release the memory reserved for more physical lines, expansions, origin entries and operator
+/// locations, for a buffer written later (see SourceBuffer_appendPhysicalLine()) that its writer
+/// has finished. Adding to the buffer afterwards still works, but may allocate again.
 ///
 /// \param sb The SourceBuffer (must not be NULL)
 void SourceBuffer_shrinkToFit(SourceBuffer *sb);
@@ -421,5 +430,20 @@ size_t SourceBuffer_getOriginEntryCount(const SourceBuffer *sb);
 /// \return true if the buffer has expansion data, \p loc is in the buffer, and its physical line
 ///   has an expansion with an origin entry that starts at or before \p loc; false otherwise
 bool SourceBuffer_getExpansionInfo(const SourceBuffer *sb, SMLoc loc, SourceExpansionInfo *info);
+
+/// Record the location of the operator that made a physical line of \p sb: the line whose
+/// number is the count of locations recorded so far. NULL records that the line was not made
+/// by an operator.
+///
+/// \param sb The SourceBuffer (must not be NULL; the count of locations recorded so far must be
+///   less than its physical line count)
+/// \param operatorLoc The location of the operator, or NULL
+void SourceBuffer_addOperatorLoc(SourceBuffer *sb, SMLoc operatorLoc);
+
+/// \param sb The SourceBuffer (must not be NULL)
+/// \param loc The location to query (may be NULL or point into another object)
+/// \return the operator location recorded for the physical line of \p sb that contains
+///   \p loc; NULL if there is none, or \p loc is NULL or outside the buffer.
+SMLoc SourceBuffer_getOperatorLoc(const SourceBuffer *sb, SMLoc loc);
 
 #endif // SOURCE_BUFFER_H

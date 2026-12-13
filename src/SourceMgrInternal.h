@@ -16,7 +16,7 @@
 void SourceMgr_deliver(SourceMgr *sm, const DiagnosticInfo *info);
 
 /// Deliver a diagnostic that passed the warning filter and the diagnostic limit, with its
-/// locations resolved out of macro expansions, followed by its "expanded from macro" notes (but
+/// locations resolved out of macro expansions, followed by its expansion notes (but
 /// not by the notes in \c info->notes). The primary location becomes its file location; the
 /// primary range becomes its spelling range if the file location is the spelling location, and
 /// otherwise the macro name at the file location; the secondary locations become their file

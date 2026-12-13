@@ -85,15 +85,19 @@ char *PP_beginLine(PP *pp, PPLineBuffer *lb, size_t maxLen);
 void PP_endLine(PPLineBuffer *lb, size_t len);
 
 /// Copy \p len bytes of \p text to a new line of a "<scratch space>" buffer of the SourceMgr
-/// (PP::scratch_.buf on return), so that a token can be spelled there. The texts share large
-/// buffers, one per line; a new buffer is added to the SourceMgr when the current one is full.
+/// (PP::scratch_.buf on return), so that a token can be spelled there, and record \p operatorLoc
+/// as the operator location of the line (see SourceBuffer_addOperatorLoc()). The texts share
+/// large buffers, one per line; a new buffer is added to the SourceMgr when the current one is
+/// full.
 ///
 /// \param pp The preprocessor (must not be NULL).
 /// \param text The text (must not be NULL). It must not contain a new-line.
 /// \param len Its length in bytes (must not be 0).
+/// \param operatorLoc The location of the operator in a macro definition that made the text:
+///   the # of a stringified argument, the ## of a pasted text; NULL for a text no operator made.
 /// \return the location of the copy, the start of a physical line of PP::scratch_.buf. A new-line
 ///   follows it.
-SMLoc PP_addScratchText(PP *pp, const char *text, size_t len);
+SMLoc PP_addScratchText(PP *pp, const char *text, size_t len, SMLoc operatorLoc);
 
 /// Write the expansion line of \p toks to an expansion buffer and point their ranges into it: the
 /// spellings of the tokens in order (white space as spaces, as many as it has bytes before its

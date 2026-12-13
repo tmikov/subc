@@ -387,11 +387,18 @@ static PPArgRange expandArg(PP *pp, PPArgs *args, size_t index) {
 /// \param kind The token kind.
 /// \param text The text of the token, without a new-line.
 /// \param len Its length (must not be 0).
+/// \param operatorLoc The location of the operator that made the token.
 /// \param tok Receives the token.
-static void makeScratchToken(PP *pp, TokenKind kind, const char *text, size_t len, Token *tok) {
+static void makeScratchToken(
+    PP *pp,
+    TokenKind kind,
+    const char *text,
+    size_t len,
+    SMLoc operatorLoc,
+    Token *tok) {
   memset(tok, 0, sizeof(*tok));
   tok->kind = kind;
-  tok->range.start = PP_addScratchText(pp, text, len);
+  tok->range.start = PP_addScratchText(pp, text, len, operatorLoc);
   tok->range.end = tok->range.start + len;
 }
 
@@ -445,21 +452,25 @@ static void stringify(
   }
   StringBuffer_pushBack(&str, '"');
 
-  makeScratchToken(pp, TOK_STRING, str.data, str.length, out);
+  makeScratchToken(pp, TOK_STRING, str.data, str.length, opLoc, out);
   if (memchr(str.data, '\\', str.length))
     out->flags |= TOKEN_FLAG_HAS_ESCAPE;
   StringBuffer_done(&str);
 }
 
-/// Lex the concatenation of the spellings of \p lhs and \p rhs in a scratch buffer.
+/// Lex the concatenation of the spellings of \p lhs and \p rhs in a scratch buffer, with the
+/// quiet PP::scratchLex_: a malformed result is not reported by the lexer.
 ///
 /// \param pp The preprocessor.
+/// \param opLoc The location of the ##.
 /// \param lhs The left operand of ##.
 /// \param rhs The right operand of ##.
 /// \param text Receives the concatenation (initialized).
 /// \param out Receives the resulting token if it is valid.
-/// \return true if the concatenation is a single valid preprocessing token.
-static bool lexPasted(PP *pp, const Token *lhs, const Token *rhs, StringBuffer *text, Token *out) {
+/// \return true if the concatenation is a single valid preprocessing token: it covers the whole
+///   text and the lexer found no error in it.
+static bool
+lexPasted(PP *pp, SMLoc opLoc, const Token *lhs, const Token *rhs, StringBuffer *text, Token *out) {
   StringBuffer_appendSequence(text, lhs->range.start, lhs->range.end);
   StringBuffer_appendSequence(text, rhs->range.start, rhs->range.end);
   // "//" and "/*" would start a comment.
@@ -471,15 +482,16 @@ static bool lexPasted(PP *pp, const Token *lhs, const Token *rhs, StringBuffer *
   if (last == '\\' || last == '\r')
     return false;
 
-  SMLoc start = PP_addScratchText(pp, text->data, text->length);
+  SMLoc start = PP_addScratchText(pp, text->data, text->length, opLoc);
   PPLex_startBufferAt(&pp->scratchLex_, pp->scratch_.buf, start);
   PPLex_next(&pp->scratchLex_);
   *out = pp->scratchLex_.tok;
   PPLex_stopBuffer(&pp->scratchLex_);
 
-  // A single token must cover the whole text.
+  // A single valid token must cover the whole text.
   return out->kind != TOK_WHITESPACE && out->kind != TOK_EOL && out->kind != TOK_EOF &&
-      out->range.start == start && out->range.end == start + text->length;
+      (out->flags & TOKEN_FLAG_ERROR) == 0 && out->range.start == start &&
+      out->range.end == start + text->length;
 }
 
 /// Apply the ## operator (C11 6.10.3.3) to the last token of \p out and \p rhs. A placemarker
@@ -510,7 +522,7 @@ static void pasteTokens(
   StringBuffer text;
   StringBuffer_init(&text);
   Token result;
-  if (lexPasted(pp, lhs, rhs, &text, &result)) {
+  if (lexPasted(pp, opLoc, lhs, rhs, &text, &result)) {
     *lhs = result;
   } else {
     StringBuffer msg;

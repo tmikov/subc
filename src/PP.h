@@ -26,7 +26,11 @@
 /// range is in an expansion buffer. The buffer records the macro and its invocation, and where
 /// each token was before it was copied: in the source, in a macro definition, in another
 /// expansion buffer, or, for a token created by # or ##, on its own line of a "<scratch space>"
-/// buffer added to the SourceMgr. SourceMgr resolves locations in expansion buffers
+/// buffer added to the SourceMgr. Such a line records the location of the operator that made
+/// the token, the # or the ## in the macro definition (see SourceMgr_getOperatorLoc()). The text
+/// made by ## is re-lexed with a quiet lexer: a text that is not a single valid preprocessing
+/// token, including one the lexer finds malformed, is an invalid paste, reported at the macro
+/// name, and both operands are kept. SourceMgr resolves locations in expansion buffers
 /// (SourceMgr_getSpellingLoc() and the related functions) and reports diagnostics at them in
 /// the code the user wrote. White space in an expansion line is written as spaces. An
 /// identifier that must never be macro-expanded again (C11 6.10.3.4p2) has
@@ -58,7 +62,7 @@ struct PPContext;
 struct PP {
   /// The lexer of the source buffer.
   PPLex lex_;
-  /// A second lexer, used to re-lex the result of the ## operator.
+  /// A second lexer, quiet (see PPLex_setQuiet()), used to re-lex the result of the ## operator.
   PPLex scratchLex_;
   /// Allocator for the text of the scratch and expansion buffers.
   BumpAlloc *alloc_;

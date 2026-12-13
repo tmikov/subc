@@ -59,6 +59,35 @@ static inline void finishToken(PPLex *plex, TokenKind kind, const char *start, c
   plex->buf_.curChar = end;
 }
 
+/// Report a diagnostic unless the lexer is quiet (see PPLex_setQuiet()). Every diagnostic of the
+/// lexer is reported through here.
+///
+/// \param plex The lexer.
+/// \param info The diagnostic.
+static void report(PPLex *plex, const DiagnosticInfo *info) {
+  if (!plex->quiet_)
+    SourceMgr_reportDiagnostic(plex->sm_, info);
+}
+
+/// Report a diagnostic with no secondary location or note (see report()).
+///
+/// \param plex The lexer.
+/// \param kind DIAG_KIND_ERROR or DIAG_KIND_WARNING.
+/// \param loc The location.
+/// \param range The range to highlight, starting at \p loc, or {NULL, NULL}.
+/// \param message The message.
+static void
+reportAt(PPLex *plex, DiagnosticKind kind, SMLoc loc, SMRange range, const char *message) {
+  DiagnosticInfo info = {
+      .kind = kind,
+      .warningId = WARN_NONE,
+      .message = message,
+      .primaryLoc = loc,
+      .primaryRange = range,
+  };
+  report(plex, &info);
+}
+
 /// Initialize a buffer position at the start of \p sb.
 ///
 /// \param buf The position to initialize.
@@ -174,6 +203,7 @@ void PPLex_init(PPLex *plex, BumpAlloc *alloc, SourceMgr *sm, StringTable *ident
   plex->alloc_ = alloc;
   plex->sm_ = sm;
   plex->identTable_ = identTable;
+  plex->quiet_ = false;
 
   memset(&plex->tok, 0, sizeof(plex->tok));
   plex->tok.kind = TOK_INVALID;
@@ -226,6 +256,11 @@ void PPLex_stopBuffer(PPLex *plex) {
   plex->tok.kind = TOK_INVALID;
 
   memset(&plex->buf_, 0, sizeof(plex->buf_));
+}
+
+void PPLex_setQuiet(PPLex *plex, bool quiet) {
+  assert(plex != NULL && "plex cannot be NULL");
+  plex->quiet_ = quiet;
 }
 
 /// Called at the start of a line: if the current buffer is a finished continuation buffer,
@@ -299,7 +334,7 @@ static const char *skipBlockComment(PPLex *plex, const char *cur, const char **r
           .primaryLoc = cur,
       };
       DiagnosticInfo_addSecondaryLoc(&info, commentStart, "start of comment");
-      SourceMgr_reportDiagnostic(plex->sm_, &info);
+      report(plex, &info);
       plex->tok.flags |= TOKEN_FLAG_ERROR;
       return cur;
     } else {
@@ -325,7 +360,7 @@ static void scanWhitespace(PPLex *plex, const char *start) {
     } else if (*cur == '\0' && !isAtEOF(plex, cur)) {
       if (!reportedNul) {
         reportedNul = true;
-        SourceMgr_reportWarning(plex->sm_, cur, WARN_NONE, "null character ignored");
+        reportAt(plex, DIAG_KIND_WARNING, cur, (SMRange){NULL, NULL}, "null character ignored");
       }
       ++cur;
     } else if (cur[0] == '/' && cur[1] == '/') {
@@ -361,8 +396,8 @@ static void scanCharOrStrConstant(PPLex *plex, const char *start, char quote, To
 
   if (quote == '\'' && *cur == '\'') {
     plex->tok.flags |= TOKEN_FLAG_ERROR;
-    SourceMgr_reportErrorWithRange(
-        plex->sm_, SMRange_toHere(cur - 1, cur), "empty character constant");
+    SMRange range = SMRange_toHere(cur - 1, cur);
+    reportAt(plex, DIAG_KIND_ERROR, range.start, range, "empty character constant");
     finishToken(plex, kind, start, cur + 1);
     return;
   }
@@ -379,8 +414,8 @@ static void scanCharOrStrConstant(PPLex *plex, const char *start, char quote, To
       // backslash at the end of the line.
       if (*cur == '\n' || isAtEOF(plex, cur)) {
         plex->tok.flags |= TOKEN_FLAG_ERROR;
-        SourceMgr_reportErrorWithRange(
-            plex->sm_, SMRange_toHere(cur - 1, cur), "unterminated escape sequence");
+        SMRange range = SMRange_toHere(cur - 1, cur);
+        reportAt(plex, DIAG_KIND_ERROR, range.start, range, "unterminated escape sequence");
         finishToken(plex, kind, start, cur);
         return;
       }
@@ -389,9 +424,11 @@ static void scanCharOrStrConstant(PPLex *plex, const char *start, char quote, To
   }
 
   plex->tok.flags |= TOKEN_FLAG_ERROR;
-  SourceMgr_reportError(
-      plex->sm_,
+  reportAt(
+      plex,
+      DIAG_KIND_ERROR,
       cur,
+      (SMRange){NULL, NULL},
       quote == '"' ? "unterminated string literal" : "unterminated character constant");
   finishToken(plex, kind, start, cur);
 }
@@ -782,7 +819,7 @@ bool PPLex_scanIncludeName(PPLex *plex) {
     plex->tok.kind = TOK_Q_HEADER_NAME;
   } else {
     plex->tok.flags |= TOKEN_FLAG_ERROR;
-    SourceMgr_reportError(plex->sm_, cur, "expected < or \" after #include");
+    reportAt(plex, DIAG_KIND_ERROR, cur, (SMRange){NULL, NULL}, "expected < or \" after #include");
     finishToken(plex, TOK_HEADER_NAME, start, cur);
     return false;
   }
@@ -791,7 +828,12 @@ bool PPLex_scanIncludeName(PPLex *plex) {
   for (++cur; *cur != endChar; ++cur) {
     if (*cur == '\n' || isAtEOF(plex, cur)) {
       plex->tok.flags |= TOKEN_FLAG_ERROR;
-      SourceMgr_reportError(plex->sm_, cur, "missing terminating %c character", endChar);
+      reportAt(
+          plex,
+          DIAG_KIND_ERROR,
+          cur,
+          (SMRange){NULL, NULL},
+          endChar == '>' ? "missing terminating > character" : "missing terminating \" character");
       finishToken(plex, plex->tok.kind, start, cur);
       return false;
     }
@@ -801,7 +843,12 @@ bool PPLex_scanIncludeName(PPLex *plex) {
   // The character sequence of a header name is not empty (C11 6.4.7p1).
   if (cur == start + 1) {
     plex->tok.flags |= TOKEN_FLAG_ERROR;
-    SourceMgr_reportErrorWithRange(plex->sm_, plex->tok.range, "empty file name in #include");
+    reportAt(
+        plex,
+        DIAG_KIND_ERROR,
+        plex->tok.range.start,
+        plex->tok.range,
+        "empty file name in #include");
     return false;
   }
   return true;

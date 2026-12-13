@@ -13,6 +13,7 @@ add_executable(all_tests
     test_bufferz.c
     test_bumpallocator.c
     test_diagnostic_render.c
+    test_expansion_data.c
     test_expansion_loc.c
     test_file_reader.c
     test_fixedsizepool.c
@@ -60,6 +61,7 @@ add_test(NAME stringref COMMAND all_tests stringref)
 add_test(NAME growable_buffer COMMAND all_tests growable_buffer)
 add_test(NAME file_reader COMMAND all_tests file_reader)
 add_test(NAME sourcebuffer COMMAND all_tests sourcebuffer)
+add_test(NAME expansion_data COMMAND all_tests expansion_data)
 add_test(NAME sourcemgr COMMAND all_tests sourcemgr)
 add_test(NAME diagnostic_render COMMAND all_tests diagnostic_render)
 add_test(NAME expansion_loc COMMAND all_tests expansion_loc)

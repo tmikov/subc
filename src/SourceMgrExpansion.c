@@ -2,7 +2,7 @@
 /// Resolution of locations in macro expansion buffers: the spelling, file and expansion locations
 /// of a location, and the spelling of a range. Each function is a loop over the records of the
 /// buffers (SourceBuffer_getExpansionInfo()); none recurses. Also the delivery of a diagnostic with
-/// its locations resolved and its "expanded from macro" notes.
+/// its locations resolved and its "expanded from macro" and "expanded from here" notes.
 
 #include "SourceMgr.h"
 #include "SourceMgrInternal.h"
@@ -77,6 +77,12 @@ bool SourceMgr_getExpansionInfo(const SourceMgr *sm, SMLoc loc, SourceExpansionI
   return sb && SourceBuffer_getExpansionInfo(sb, loc, info);
 }
 
+SMLoc SourceMgr_getOperatorLoc(const SourceMgr *sm, SMLoc loc) {
+  assert(sm != NULL && "sm cannot be NULL");
+  SourceBuffer *sb = findBuffer(sm, loc);
+  return sb ? SourceBuffer_getOperatorLoc(sb, loc) : NULL;
+}
+
 SMLoc SourceMgr_getSpellingLoc(const SourceMgr *sm, SMLoc loc) {
   assert(sm != NULL && "sm cannot be NULL");
   return resolve(sm, loc, RESOLVE_SPELLING, NULL, NULL);
@@ -118,15 +124,40 @@ SMRange SourceMgr_getSpellingRange(const SourceMgr *sm, SMRange range) {
   return (SMRange){start, end};
 }
 
-/// An "expanded from macro" note found by collectNotes().
+/// An "expanded from macro" or "expanded from here" note found by collectNotes().
 typedef struct ExpansionNote {
-  /// The macro of the expansion (borrowed).
+  /// The macro of the expansion (borrowed), or NULL for an "expanded from here" note.
   UniqString *macroName;
-  /// The spelling location of the token in the expansion.
+  /// Where the note is: the spelling location of the token in the expansion, or the location of
+  /// the operator that made the token.
   SMLoc loc;
   /// Whether the note is for the token of the diagnostic itself, and carries its range.
   bool withRange;
 } ExpansionNote;
+
+/// The growing array of notes of collectNotes().
+typedef struct ExpansionNoteList {
+  /// The notes (heap-allocated), or NULL if there are none.
+  ExpansionNote *data;
+  /// The number of notes.
+  size_t count;
+  /// The number of notes \c data has room for.
+  size_t capacity;
+} ExpansionNoteList;
+
+/// Append a note to \p list.
+///
+/// \param list The list.
+/// \param macroName The name of the macro, or NULL for an "expanded from here" note.
+/// \param loc The location of the note.
+/// \param withRange Whether the note highlights the range of the token at \p loc.
+static void addNote(ExpansionNoteList *list, UniqString *macroName, SMLoc loc, bool withRange) {
+  if (list->count == list->capacity) {
+    list->capacity = list->capacity ? list->capacity * 2 : 8;
+    list->data = xreallocArray(list->data, list->capacity, sizeof(ExpansionNote));
+  }
+  list->data[list->count++] = (ExpansionNote){macroName, loc, withRange};
+}
 
 /// \return whether \p loc is in an expansion (see SourceMgr_getExpansionInfo()).
 static bool isInExpansion(const SourceMgr *sm, SMLoc loc) {
@@ -146,17 +177,19 @@ static bool needsResolution(const SourceMgr *sm, const DiagnosticInfo *info) {
   return false;
 }
 
-/// Find the "expanded from macro" notes of a diagnostic at \p loc: from a body token a note for
+/// Find the expansion notes of a diagnostic at \p loc: from a body token a note for
 /// its expansion, at the token's spelling, then on to the invocation; from an argument token on to
-/// its origin if that is in an expansion, and otherwise to the invocation, without a note. The
-/// first note carries the range unless an invocation was reached before it.
+/// its origin if that is in an expansion, and otherwise to the invocation, without a note. A body
+/// token spelled on a line made by an operator (see SourceMgr_getOperatorLoc()) gets two notes
+/// instead: "expanded from here" at its spelling, and the note for its expansion at the operator,
+/// without a range. The note at the spelling of the first token that gets one carries the range
+/// unless an invocation was reached before it.
 ///
 /// \param notes Receives the notes in the order they were found (the caller frees the array), or
 ///   NULL if there are none
 /// \return the number of notes
 static size_t collectNotes(const SourceMgr *sm, SMLoc loc, ExpansionNote **notes) {
-  ExpansionNote *array = NULL;
-  size_t count = 0, capacity = 0;
+  ExpansionNoteList list = {NULL, 0, 0};
   bool invoked = false;
   SourceExpansionInfo info;
   while (SourceMgr_getExpansionInfo(sm, loc, &info)) {
@@ -166,20 +199,22 @@ static size_t collectNotes(const SourceMgr *sm, SMLoc loc, ExpansionNote **notes
         continue;
       }
     } else {
-      if (count == capacity) {
-        capacity = capacity ? capacity * 2 : 8;
-        array = xreallocArray(array, capacity, sizeof(ExpansionNote));
+      SMLoc spelling = SourceMgr_getSpellingLoc(sm, loc);
+      bool withRange = list.count == 0 && !invoked;
+      SMLoc operatorLoc = SourceMgr_getOperatorLoc(sm, spelling);
+      if (operatorLoc) {
+        // The notes are delivered in reverse: the one at the operator comes first.
+        addNote(&list, NULL, spelling, withRange);
+        addNote(&list, info.macroName, operatorLoc, false);
+      } else {
+        addNote(&list, info.macroName, spelling, withRange);
       }
-      array[count].macroName = info.macroName;
-      array[count].loc = SourceMgr_getSpellingLoc(sm, loc);
-      array[count].withRange = count == 0 && !invoked;
-      ++count;
     }
     loc = info.invocationLoc;
     invoked = true;
   }
-  *notes = array;
-  return count;
+  *notes = list.data;
+  return list.count;
 }
 
 void SourceMgr_deliverResolved(SourceMgr *sm, const DiagnosticInfo *info) {
@@ -231,7 +266,10 @@ void SourceMgr_deliverResolved(SourceMgr *sm, const DiagnosticInfo *info) {
     if (i >= skipFrom && i < skipTo)
       continue;
     const ExpansionNote *note = &notes[count - 1 - i];
-    StringBuffer_sprintf(&message, "expanded from macro '%s'", note->macroName->data);
+    if (note->macroName)
+      StringBuffer_sprintf(&message, "expanded from macro '%s'", note->macroName->data);
+    else
+      StringBuffer_sprintf(&message, "expanded from here");
     SourceMgr_deliver(
         sm,
         &(DiagnosticInfo){

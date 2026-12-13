@@ -65,9 +65,27 @@ static void Fixture_done(LexFixture *f) {
   TestSourceMgr_done(&f->tsm);
 }
 
+/// \param f The fixture.
+/// \param tok A token of the lexer of \p f.
+/// \return the offset of the token from the start of the test buffer: a token in a continuation
+///     buffer is placed at the offset of the start of that buffer.
+static size_t tokenOffset(const LexFixture *f, const Token *tok) {
+  BufferID id = SourceMgr_findBufferContainingLoc(&f->tsm.sm, tok->range.start);
+  const SourceBuffer *sb = SourceMgr_getBuffer(&f->tsm.sm, id);
+  const char *start = BufferZ_getStart(&sb->buffer);
+  SMLoc base = SourceBuffer_getBaseLocation(sb);
+  return (size_t)((base ? base : start) - BufferZ_getStart(&f->sb->buffer)) +
+      (size_t)(tok->range.start - start);
+}
+
 /// Append a description of the current token to \p out: "_" for white space, "$" for a
-/// new-line, otherwise KIND(text), followed by the flags: E (error), X (escape), F (floating).
-static void describeToken(const Token *tok, StringBuffer *out) {
+/// new-line, otherwise KIND(text), followed by the flags: E (error), X (escape), F (floating) and,
+/// if \p f is not NULL, "@" and the offset of the token in the test buffer of \p f.
+///
+/// \param tok The token.
+/// \param f The fixture whose lexer made the token, or NULL for no offset.
+/// \param out Receives the description (appended).
+static void describeToken(const Token *tok, const LexFixture *f, StringBuffer *out) {
   if (tok->kind == TOK_WHITESPACE) {
     StringBuffer_append(out, "_");
   } else if (tok->kind == TOK_EOL) {
@@ -84,17 +102,26 @@ static void describeToken(const Token *tok, StringBuffer *out) {
     StringBuffer_pushBack(out, 'X');
   if (tok->flags & TOKEN_FLAG_FLOATING)
     StringBuffer_pushBack(out, 'F');
+  if (f) {
+    char offset[32];
+    snprintf(offset, sizeof offset, "@%zu", tokenOffset(f, tok));
+    StringBuffer_append(out, offset);
+  }
 }
 
 /// Lex the rest of the buffer and describe the tokens before TOK_EOF, separated by spaces.
-static void lexRest(LexFixture *f, StringBuffer *out) {
+///
+/// \param f The fixture.
+/// \param withOffsets Whether the descriptions have the offset of the token in the buffer.
+/// \param out Receives the description (appended).
+static void lexRest(LexFixture *f, bool withOffsets, StringBuffer *out) {
   for (;;) {
     PPLex_next(&f->lex);
     if (f->lex.tok.kind == TOK_EOF)
       break;
     if (out->length)
       StringBuffer_pushBack(out, ' ');
-    describeToken(&f->lex.tok, out);
+    describeToken(&f->lex.tok, withOffsets ? f : NULL, out);
   }
   // EOF is sticky.
   PPLex_next(&f->lex);
@@ -118,7 +145,7 @@ static void checkLexLen(
   Fixture_initLen(&f, src, len);
   StringBuffer out;
   StringBuffer_init(&out);
-  lexRest(&f, &out);
+  lexRest(&f, false, &out);
   if (out.length != expectedLen || memcmp(out.data, expected, expectedLen) != 0) {
     printf("  source:   '%s'\n  expected: '%s'\n  actual:   '%s'\n", src, expected, out.data);
     TEST_FAIL("unexpected tokens");
@@ -476,6 +503,112 @@ static void test_include_name(void) {
   Fixture_done(&f);
 }
 
+/// Lex \p f to the end, calling PPLex_scanIncludeName() first if \p includeName, and describe
+/// the tokens before TOK_EOF in \p out, separated by spaces, with the offsets of the tokens in the
+/// buffer (see describeToken()).
+///
+/// \param f The fixture.
+/// \param includeName Whether the buffer starts with a header name.
+/// \param out Receives the description (initialized).
+static void lexAll(LexFixture *f, bool includeName, StringBuffer *out) {
+  if (includeName) {
+    PPLex_scanIncludeName(&f->lex);
+    describeToken(&f->lex.tok, f, out);
+  }
+  lexRest(f, true, out);
+}
+
+/// Check that \p len bytes of \p src lex to the same tokens, with the same kinds and flags, with
+/// a quiet lexer as without, that the quiet lexer reports nothing, and that the lexer that is not
+/// quiet reports \p count diagnostics, the first of kind \p kind at \p line and \p column with
+/// the message \p message.
+///
+/// \param src The source.
+/// \param len Its length.
+/// \param includeName Whether to lex the start of the buffer as a header name.
+/// \param kind The kind of the diagnostic.
+/// \param line Its line.
+/// \param column Its 1-based column.
+/// \param message Its message.
+/// \param count The number of captured diagnostics, notes included.
+static void checkQuiet(
+    const char *src,
+    size_t len,
+    bool includeName,
+    DiagnosticKind kind,
+    size_t line,
+    size_t column,
+    const char *message,
+    unsigned count) {
+  LexFixture f;
+  Fixture_initLen(&f, src, len);
+  StringBuffer loud;
+  StringBuffer_init(&loud);
+  lexAll(&f, includeName, &loud);
+  const CapturedDiagnostic *d = TestSourceMgr_getDiagnostic(&f.tsm, 0);
+  if (TestSourceMgr_getDiagnosticCount(&f.tsm) != count || d == NULL || d->kind != kind ||
+      d->line != line || d->column != column || strcmp(d->message, message) != 0) {
+    printf("  source: '%s'\n  expected %u:%zu:%zu %s\n", src, kind, line, column, message);
+    TestSourceMgr_dumpDiagnostics(&f.tsm);
+    TEST_FAIL("unexpected diagnostics without quiet");
+  }
+  Fixture_done(&f);
+
+  Fixture_initLen(&f, src, len);
+  PPLex_setQuiet(&f.lex, true);
+  StringBuffer quiet;
+  StringBuffer_init(&quiet);
+  lexAll(&f, includeName, &quiet);
+  if (TestSourceMgr_getDiagnosticCount(&f.tsm) != 0) {
+    printf("  source: '%s'\n", src);
+    TestSourceMgr_dumpDiagnostics(&f.tsm);
+    TEST_FAIL("a quiet lexer reported a diagnostic");
+  }
+  if (strcmp(loud.data, quiet.data) != 0) {
+    printf("  source: '%s'\n  loud:  '%s'\n  quiet: '%s'\n", src, loud.data, quiet.data);
+    TEST_FAIL("quiet changed the tokens");
+  }
+  if (kind == DIAG_KIND_ERROR)
+    TEST_ASSERT(
+        strstr(quiet.data, ")E") != NULL || strstr(quiet.data, "_E") != NULL,
+        "a quiet lexer still sets the error flag");
+  StringBuffer_done(&quiet);
+  StringBuffer_done(&loud);
+  Fixture_done(&f);
+}
+
+/// A quiet lexer reports no diagnostic and lexes the same tokens.
+static void test_quiet(void) {
+  checkQuiet(LIT("''"), false, DIAG_KIND_ERROR, 1, 1, "empty character constant", 1);
+  checkQuiet(LIT("\"abc"), false, DIAG_KIND_ERROR, 1, 5, "unterminated string literal", 1);
+  checkQuiet(LIT("'a"), false, DIAG_KIND_ERROR, 1, 3, "unterminated character constant", 1);
+  checkQuiet(LIT("\"a\\\\\n\nx"), false, DIAG_KIND_ERROR, 1, 3, "unterminated escape sequence", 1);
+  // The error and the note at the start of the comment.
+  checkQuiet(LIT("/* x"), false, DIAG_KIND_ERROR, 1, 5, "unterminated comment", 2);
+  checkQuiet(LIT("a\0b"), false, DIAG_KIND_WARNING, 1, 2, "null character ignored", 1);
+  checkQuiet(LIT("x"), true, DIAG_KIND_ERROR, 1, 1, "expected < or \" after #include", 1);
+  checkQuiet(LIT("<d"), true, DIAG_KIND_ERROR, 1, 3, "missing terminating > character", 1);
+  checkQuiet(LIT("\"d"), true, DIAG_KIND_ERROR, 1, 3, "missing terminating \" character", 1);
+  checkQuiet(LIT("<>"), true, DIAG_KIND_ERROR, 1, 1, "empty file name in #include", 1);
+
+  // Quiet stays set across a new buffer, and can be turned off.
+  LexFixture f;
+  Fixture_init(&f, "'' ''");
+  PPLex_setQuiet(&f.lex, true);
+  PPLex_next(&f.lex);
+  PPLex_stopBuffer(&f.lex);
+  PPLex_startBuffer(&f.lex, f.sb);
+  PPLex_next(&f.lex);
+  TEST_ASSERT(f.lex.tok.flags & TOKEN_FLAG_ERROR, "the error flag");
+  TEST_ASSERT(TestSourceMgr_getDiagnosticCount(&f.tsm) == 0, "still quiet after a restart");
+  PPLex_setQuiet(&f.lex, false);
+  PPLex_next(&f.lex);
+  PPLex_next(&f.lex);
+  TEST_ASSERT(TestSourceMgr_hasErrorAt(&f.tsm, 1, 4, "empty character constant"), "reports again");
+  TEST_ASSERT(TestSourceMgr_getDiagnosticCount(&f.tsm) == 1, "one diagnostic");
+  Fixture_done(&f);
+}
+
 /// Restarting, accessors and the lifecycle.
 static void test_lifecycle(void) {
   TEST_ASSERT(strcmp(TokenKind_str(TOK_OTHER), "OTHER") == 0, "TokenKind_str");
@@ -525,14 +658,14 @@ static void test_start_at_line(void) {
   PPLex_startBufferAt(&f.lex, f.sb, start + 2);
   StringBuffer out;
   StringBuffer_init(&out);
-  lexRest(&f, &out);
+  lexRest(&f, false, &out);
   TEST_ASSERT(strcmp(out.data, "IDENT(b) _ IDENT(cd) $ $ IDENT(e)") == 0, "from line 2");
   PPLex_stopBuffer(&f.lex);
 
   // The last line.
   PPLex_startBufferAt(&f.lex, f.sb, start + 10);
   StringBuffer_clear(&out);
-  lexRest(&f, &out);
+  lexRest(&f, false, &out);
   TEST_ASSERT(strcmp(out.data, "IDENT(e)") == 0, "the last line");
   PPLex_stopBuffer(&f.lex);
 
@@ -567,6 +700,7 @@ int test_pplex_main(void) {
   runIsolated(test_skip_past_eol, "skipPastEOL");
   runIsolated(test_line_mapping, "#line mappings");
   runIsolated(test_include_name, "header names");
+  runIsolated(test_quiet, "quiet");
   runIsolated(test_start_at_line, "starting at a line");
   runIsolated(test_lifecycle, "lifecycle");
   TEST_PASS();

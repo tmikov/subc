@@ -166,6 +166,7 @@ static void initFields(SourceBuffer *sb, UniqString *filename) {
       sb->logicalLineDescriptorInlineStorage_,
       COUNT_OF(sb->logicalLineDescriptorInlineStorage_));
   sb->expansions_ = NULL;
+  sb->operatorLocs_ = NULL;
 }
 
 void SourceBuffer_init(
@@ -202,12 +203,14 @@ void SourceBuffer_moveInit(SourceBuffer *dest, SourceBuffer *src) {
   SmallVoidVector_move(&dest->physicalLines_, &src->physicalLines_);
   VarSizeVector_move(&dest->logicalLineDescriptors_, &src->logicalLineDescriptors_);
   dest->expansions_ = src->expansions_;
+  dest->operatorLocs_ = src->operatorLocs_;
 
   // The vectors of src are already empty; clear the rest.
   src->filename = NULL;
   src->baseBuffer_ = NULL;
   src->baseLocation_ = NULL;
   src->expansions_ = NULL;
+  src->operatorLocs_ = NULL;
 }
 
 void SourceBuffer_done(SourceBuffer *sb) {
@@ -221,6 +224,11 @@ void SourceBuffer_done(SourceBuffer *sb) {
     VarSizeVector_done(&sb->expansions_->entries);
     free(sb->expansions_);
     sb->expansions_ = NULL;
+  }
+  if (sb->operatorLocs_) {
+    VarSizeVector_done(sb->operatorLocs_);
+    free(sb->operatorLocs_);
+    sb->operatorLocs_ = NULL;
   }
   sb->baseBuffer_ = NULL;
   sb->baseLocation_ = NULL;
@@ -248,6 +256,8 @@ void SourceBuffer_shrinkToFit(SourceBuffer *sb) {
     VarSizeVector_shrinkToFit(&sb->expansions_->lines);
     VarSizeVector_shrinkToFit(&sb->expansions_->entries);
   }
+  if (sb->operatorLocs_)
+    VarSizeVector_shrinkToFit(sb->operatorLocs_);
 }
 
 void SourceBuffer_appendLogicalLineMapping(
@@ -493,4 +503,26 @@ bool SourceBuffer_getExpansionInfo(const SourceBuffer *sb, SMLoc loc, SourceExpa
   info->originLoc = (SMLoc)((uintptr_t)entry->origin + k);
   info->isArgument = (entry->lengthAndFlag & ORIGIN_ARGUMENT_FLAG) != 0;
   return true;
+}
+
+void SourceBuffer_addOperatorLoc(SourceBuffer *sb, SMLoc operatorLoc) {
+  assert(sb != NULL && "sb cannot be NULL");
+  if (!sb->operatorLocs_) {
+    sb->operatorLocs_ = xmalloc(sizeof(*sb->operatorLocs_));
+    VarSizeVector_init(sb->operatorLocs_, sizeof(SMLoc));
+  }
+  assert(
+      sb->operatorLocs_->size < sb->physicalLines_.size &&
+      "every line already has an operator location");
+  *(SMLoc *)VarSizeVector_pushBack(sb->operatorLocs_) = operatorLoc;
+}
+
+SMLoc SourceBuffer_getOperatorLoc(const SourceBuffer *sb, SMLoc loc) {
+  assert(sb != NULL && "sb cannot be NULL");
+  if (!sb->operatorLocs_)
+    return NULL;
+  size_t lineNo = SourceBuffer_getPhysicalLineNumber(sb, loc);
+  if (lineNo >= sb->operatorLocs_->size)
+    return NULL;
+  return ((const SMLoc *)sb->operatorLocs_->data)[lineNo];
 }

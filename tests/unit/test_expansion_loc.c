@@ -565,6 +565,136 @@ static void testRangeInExpansionOnly(void) {
   printf("  ✓ Range in an expansion at a location in the source\n");
 }
 
+/// Add the scratch buffer of ExpansionWriter_addScratch() to \p f, with the operator location
+/// at(2, 20) for its first line.
+///
+/// \param f The fixture.
+/// \return the start of the buffer.
+static SMLoc addScratch(ExpFixture *f) {
+  return ExpansionWriter_addScratch(&f->tsm.sm, &f->tsm.st, at(f, 2, 20));
+}
+
+/// The operator location of a line, and of locations that have none.
+static void testOperatorLoc(void) {
+  printf("Testing operator locations...\n");
+  ExpFixture f;
+  ExpFixture_init(&f);
+  SMLoc sc = addScratch(&f);
+  const SourceMgr *sm = &f.tsm.sm;
+
+  TEST_ASSERT(SourceMgr_getOperatorLoc(sm, sc + 2) == at(&f, 2, 20), "the first line");
+  TEST_ASSERT(SourceMgr_getOperatorLoc(sm, sc + 5) == NULL, "the second line has none");
+  TEST_ASSERT(SourceMgr_getOperatorLoc(sm, at(&f, 1, 1)) == NULL, "the source has none");
+  TEST_ASSERT(SourceMgr_getOperatorLoc(sm, NULL) == NULL, "NULL");
+  char c;
+  TEST_ASSERT(SourceMgr_getOperatorLoc(sm, &c) == NULL, "in no buffer");
+
+  ExpFixture_done(&f);
+  printf("  ✓ Operator locations\n");
+}
+
+/// Set the macro backtrace limit of \p f.
+///
+/// \param f The fixture.
+/// \param limit The new limit (0 = unlimited).
+static void setBacktraceLimit(ExpFixture *f, unsigned limit) {
+  DiagnosticOptions opts = *SourceMgr_getDiagnosticOptions(&f->tsm.sm);
+  opts.macroBacktraceLimit = limit;
+  SourceMgr_setDiagnosticOptions(&f->tsm.sm, &opts);
+}
+
+/// A token made by an operator has a note at the operator and one "expanded from here" at its
+/// text; a token in a scratch line without an operator location has one note.
+static void testReportMadeToken(void) {
+  printf("Testing an error in a token made by an operator...\n");
+  ExpFixture f;
+  ExpFixture_init(&f);
+  SMLoc sc = addScratch(&f);
+  SourceMgr *sm = &f.tsm.sm;
+
+  ExpansionWriter_lineBegin(&f.exp[0], "FOO", at(&f, 3, 2));
+  SMLoc m = ExpansionWriter_lineAdd(&f.exp[0], "12zz", sc, false);
+  SMLoc n = ExpansionWriter_lineAdd(&f.exp[0], "ab", sc + 5, false);
+  ExpansionWriter_lineEnd(&f.exp[0]);
+
+  SourceMgr_reportErrorWithRange(sm, (SMRange){m, m + 3}, "bad");
+  checkCount(&f, 3, "an error and two notes");
+  checkDiag(
+      &f, 0, DIAG_KIND_ERROR, "bad", at(&f, 3, 2), (SMRange){at(&f, 3, 2), at(&f, 3, 5)}, "error");
+  checkDiag(
+      &f, 1, DIAG_KIND_NOTE, "expanded from macro 'FOO'", at(&f, 2, 20), NO_RANGE, "operator");
+  checkDiag(&f, 2, DIAG_KIND_NOTE, "expanded from here", sc, (SMRange){sc, sc + 3}, "text");
+
+  TestSourceMgr_clearDiagnostics(&f.tsm);
+  SourceMgr_reportError(sm, n, "bad");
+  checkCount(&f, 2, "a line without an operator location: one note");
+  checkDiag(
+      &f, 0, DIAG_KIND_ERROR, "bad", at(&f, 3, 2), (SMRange){at(&f, 3, 2), at(&f, 3, 5)}, "n");
+  checkDiag(&f, 1, DIAG_KIND_NOTE, "expanded from macro 'FOO'", sc + 5, NO_RANGE, "note of n");
+
+  // Each of the two notes counts against the limit.
+  TestSourceMgr_clearDiagnostics(&f.tsm);
+  setBacktraceLimit(&f, 1);
+  SourceMgr_reportErrorWithRange(sm, (SMRange){m, m + 3}, "bad");
+  checkCount(&f, 3, "an error, the skipping note and one note");
+  checkDiag(
+      &f, 0, DIAG_KIND_ERROR, "bad", at(&f, 3, 2), (SMRange){at(&f, 3, 2), at(&f, 3, 5)}, "limit");
+  checkDiag(&f, 1, DIAG_KIND_NOTE, "(skipping 1 macro expansions)", NULL, NO_RANGE, "skipping");
+  checkDiag(&f, 2, DIAG_KIND_NOTE, "expanded from here", sc, (SMRange){sc, sc + 3}, "kept note");
+  setBacktraceLimit(&f, 6);
+
+  // The made token passed on as an argument twice.
+  ExpansionWriter_lineBegin(&f.exp[1], "ADD", at(&f, 3, 2));
+  SMLoc a = ExpansionWriter_lineAdd(&f.exp[1], "12zz", m, true);
+  ExpansionWriter_lineEnd(&f.exp[1]);
+  ExpansionWriter_lineBegin(&f.exp[0], "ADD", at(&f, 3, 2));
+  SMLoc a2 = ExpansionWriter_lineAdd(&f.exp[0], "12zz", a, true);
+  ExpansionWriter_lineEnd(&f.exp[0]);
+  TestSourceMgr_clearDiagnostics(&f.tsm);
+  SourceMgr_reportError(sm, a2, "bad");
+  checkCount(&f, 3, "through arguments: an error and two notes");
+  checkDiag(
+      &f, 0, DIAG_KIND_ERROR, "bad", at(&f, 3, 2), (SMRange){at(&f, 3, 2), at(&f, 3, 5)}, "a2");
+  checkDiag(
+      &f, 1, DIAG_KIND_NOTE, "expanded from macro 'FOO'", at(&f, 2, 20), NO_RANGE, "a2 operator");
+  checkDiag(&f, 2, DIAG_KIND_NOTE, "expanded from here", sc, NO_RANGE, "a2 text");
+  // With a range: the steps through arguments are not steps to an invocation, so the note of the
+  // text keeps the range.
+  TestSourceMgr_clearDiagnostics(&f.tsm);
+  SourceMgr_reportErrorWithRange(sm, (SMRange){a2, a2 + 3}, "bad");
+  checkCount(&f, 3, "through arguments with a range: an error and two notes");
+  checkDiag(
+      &f, 0, DIAG_KIND_ERROR, "bad", at(&f, 3, 2), (SMRange){at(&f, 3, 2), at(&f, 3, 5)}, "a2 r");
+  checkDiag(
+      &f, 1, DIAG_KIND_NOTE, "expanded from macro 'FOO'", at(&f, 2, 20), NO_RANGE, "a2 r operator");
+  checkDiag(&f, 2, DIAG_KIND_NOTE, "expanded from here", sc, (SMRange){sc, sc + 3}, "a2 r text");
+
+  // The made token is the name of a macro, BAD, whose body has the error.
+  ExpansionWriter_lineBegin(&f.exp[1], "BAD", m);
+  SMLoc z = ExpansionWriter_lineAdd(&f.exp[1], "12zz", at(&f, 1, 20), false);
+  ExpansionWriter_lineEnd(&f.exp[1]);
+  TestSourceMgr_clearDiagnostics(&f.tsm);
+  SourceMgr_reportErrorWithRange(sm, (SMRange){z, z + 2}, "bad");
+  checkCount(&f, 4, "a made macro name: an error and three notes");
+  checkDiag(
+      &f, 0, DIAG_KIND_ERROR, "bad", at(&f, 3, 2), (SMRange){at(&f, 3, 2), at(&f, 3, 5)}, "z");
+  checkDiag(
+      &f, 1, DIAG_KIND_NOTE, "expanded from macro 'FOO'", at(&f, 2, 20), NO_RANGE, "z operator");
+  checkDiag(&f, 2, DIAG_KIND_NOTE, "expanded from here", sc, NO_RANGE, "z text");
+  checkDiag(
+      &f,
+      3,
+      DIAG_KIND_NOTE,
+      "expanded from macro 'BAD'",
+      at(&f, 1, 20),
+      (SMRange){at(&f, 1, 20), at(&f, 1, 22)},
+      "note of BAD");
+  checkNoExpansionLocs(&f);
+
+  ExpFixture_done(&f);
+  printf("  ✓ Error in a token made by an operator\n");
+}
+
 int test_expansion_loc_main(void) {
   printf("Running expansion location tests...\n");
 
@@ -580,6 +710,8 @@ int test_expansion_loc_main(void) {
   testLimitReachedDuringDelivery();
   testUntouchedOutsideExpansion();
   testRangeInExpansionOnly();
+  testOperatorLoc();
+  testReportMadeToken();
 
   TEST_PASS();
   return 0;

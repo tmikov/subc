@@ -37,9 +37,6 @@ source location, once macros exist?
 
 These are left out on purpose. Each becomes an entry in `dz` when the work is done.
 
-- Context for an error the lexer reports while re-lexing the result of `##`.
-- A note pointing at the `#` or `##` operator that made a token. Clang prints one; here the
-  note for such a token shows its text in `<scratch space>` and names the macro.
 - Highlighting the whole invocation, up to its `)`, on the first line. Only the macro name is
   highlighted.
 - A driver option for the note limit.
@@ -52,7 +49,9 @@ These are left out on purpose. Each becomes an entry in `dz` when the work is do
 - No cost in the preprocessor for a token that does not come from a macro, and no added
   buffer lookup for such a token in the `-E` printer.
 - No change to the kind, flags or text of any token. The `-E` output stays byte-identical,
-  except for the one white space case described under "The expansion line".
+  except for the one white space case described under "The expansion line". A paste whose
+  result is malformed is the other exception: it now keeps both operands instead of the
+  malformed token (see "Tokens made by `#` and `##`").
 - No state outside `SourceMgr` and `PP`.
 
 ## Approaches
@@ -279,7 +278,8 @@ location in an expansion buffer.
 2. The secondary locations are replaced by their file locations. They get no notes.
 3. The diagnostic is delivered.
 4. The expansion notes follow, as diagnostics of kind `DIAG_KIND_NOTE` with the message
-   `expanded from macro 'NAME'`. They are delivered directly, not processed again.
+   `expanded from macro 'NAME'` (and `expanded from here` for a token made by `#` or `##`,
+   see below). They are delivered directly, not processed again.
 5. The diagnostic's own notes (`DiagnosticInfo::notes`) follow as before. Each goes through
    the same steps.
 
@@ -305,8 +305,8 @@ deliver the notes in reverse order
   notes for the macros the argument was passed to, and a token of one macro's body passed on
   to another macro has a note for the first macro only. This matches what Clang prints for
   errors found by its parser.
-- The note of a body token is at its spelling location: in the macro definition, or in
-  `<scratch space>` for a token made by `#` or `##`.
+- The note of a body token is at its spelling location in the macro definition. A token made
+  by `#` or `##` gets two notes; see "Tokens made by `#` and `##`".
 - The note for the reported token itself, which is the last one delivered when there is one,
   carries the spelling range of the diagnostic's primary range. The other notes have no range.
 - In one case this gives more than Clang. For a function-like macro whose name is passed as an
@@ -317,6 +317,35 @@ deliver the notes in reverse order
 more notes than that, the first half of the limit and the last half are delivered (the last
 half gets the extra one when the limit is odd), with one note
 `(skipping N macro expansions)` between them. That note has no location.
+
+### Tokens made by `#` and `##`
+
+A token made by `#` or `##` is spelled on its own line of a `<scratch space>` buffer. The
+buffer records, for each such line, the location of the operator in the macro definition that
+made it: the `#`, or the `##`. The line that holds the preprocessor's single space has none.
+
+- `SourceBuffer` stores the locations, one `SMLoc` per line, only for buffers that have any.
+  `SourceMgr_getOperatorLoc(sm, loc)` returns the operator location of the line that contains
+  `loc`, or `NULL`.
+- When the walk adds the note for a body token whose spelling location is in such a line, it
+  adds two. The first is `expanded from macro 'NAME'` at the operator, without a range. The
+  second, delivered after it, is `expanded from here` at the spelling location, where the
+  text of the token is shown. If the token is the reported one, the second carries the range.
+  Each of the two counts as one note for `macroBacktraceLimit`.
+- Clang prints the same two notes. It puts the first at the first operand of `##`, not at the
+  operator.
+
+The pasted text is re-lexed to see whether it is one token. That lexer now reports nothing:
+
+- Today an operand that is already malformed, such as an unterminated literal or an empty
+  character constant, can make the pasted text malformed too. The lexer then reports the
+  error a second time, at a location in `<scratch space>` and with no context.
+- A paste whose result has the lexer's error flag is an invalid paste. It is reported like
+  any other, `pasting formed '...', an invalid preprocessing token` at the macro name with
+  its notes, and both operands are kept. With `#define P(a, b) a ## b` and `P(L, '')`, the
+  errors are `empty character constant` at the `''` in the source and the invalid paste of
+  `L''`; today the second is `<scratch space>:2:2: error: empty character constant` and the
+  output is the single malformed token `L''`.
 
 ### Examples
 
@@ -370,13 +399,16 @@ Other cases, in words:
   the only note is the one for `A`: the walk leaves `F`'s expansion through the argument's
   origin and never reaches `G`. Clang does the same.
 
-A pasted token, with `#define NUM(s) 12 ## s` and `#define WRAP(x) x`:
+A pasted token, with `#define NUM(s) 12 ## s` on line 2 and `#define WRAP(x) x`:
 
 ```
 b.c:6:14: error: invalid integer constant
 int n = WRAP(NUM(zz));
              ^~~
-<scratch space>:2:1: note: expanded from macro 'NUM'
+b.c:2:19: note: expanded from macro 'NUM'
+#define NUM(s) 12 ## s
+                  ^
+<scratch space>:2:1: note: expanded from here
 12zz
 ^~~
 ```
@@ -436,6 +468,7 @@ a.c:1:23: note: expanded from macro 'PASTE'
   byte if it continues the entry of the token before it across a one-byte gap, and, if it does
   not continue that entry at all, a separator byte and a 16-byte origin entry.
 - Per expansion: a small record, a line pointer and a new-line byte.
+- Per token made by `#` or `##`: 8 bytes for the operator location.
 - A token passed as an argument through several macros is copied once per level.
 - A token that never passes through a macro costs nothing in the preprocessor, and `Token`
   shrinks from 40 to 32 bytes.
@@ -485,6 +518,15 @@ first, or any slowdown beyond noise on the second, is a finding to bring back.
   of every token byte stays exact (the checks of `checkLocs()`); and the spelling of a filler
   byte written after white space, and of a range that ends at it, is the byte before the
   token's origin.
+- Tokens made by `#` and `##`: unit tests of `SourceMgr_getOperatorLoc()` on a hand-built
+  buffer (a line with an operator location, a line without, another buffer, `NULL`) and
+  through the preprocessor (a pasted token, a stringified one, the single space); unit tests
+  of the two notes, their order, the range on the second, a made token whose line has no
+  operator location (one note, as before), and the limit counting both; a rendered test; the
+  FileCheck tests of a pasted and of a stringified token.
+- Re-lexing: preprocessor unit tests that a paste with a malformed operand (`P(L, '')`, and
+  `P(L, "abc` continued on the next line) gives the source error and the invalid paste and
+  nothing located in `<scratch space>`, and keeps both operands.
 - The existing `-E` tests must pass unchanged.
 - The full matrix as before: gcc and clang, Debug and Release, and the sanitizer build.
 
@@ -505,8 +547,11 @@ argument the user wrote. These details were not discussed and are open to correc
 
 - A step through an argument never adds a note, so the place where a parameter is replaced is
   not recorded. Clang shows that place only in cases this design does not have.
-- A token made by `#` or `##` gets one note, at its text in `<scratch space>`, where Clang
-  prints two.
+- The note for the macro of a token made by `#` or `##` is at the operator, where Clang puts
+  it at the first operand of `##`.
+- A paste whose result is malformed is an invalid paste, also when an operand was already
+  malformed and reported: one more error in code that already has one, in exchange for never
+  reporting from `<scratch space>` without context.
 - `CALL(BADF)` gets a note where Clang prints none.
 - The first line highlights the macro name only.
 - The note limit of 6 and its skipping note without a location, as in Clang.

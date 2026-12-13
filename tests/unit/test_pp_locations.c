@@ -340,6 +340,97 @@ static void test_location_after_done(void) {
   TestSourceMgr_done(&f.tsm);
 }
 
+/// \param sm The source manager.
+/// \param tok A token returned by the preprocessor.
+/// \return the operator location of the spelling of \p tok.
+static SMLoc opLoc(SourceMgr *sm, const Token *tok) {
+  return SourceMgr_getOperatorLoc(sm, SourceMgr_getSpellingLoc(sm, tok->range.start));
+}
+
+/// The number of lines of the source of the several-buffers case of test_operator_locs().
+#define OPERATOR_LOC_LINES 600
+
+/// Check that the operator location of each of the \p n locations \p locs is at line 1, column
+/// 14 for an even index and at line 2, column 14 for an odd index.
+///
+/// \param sm The source manager.
+/// \param locs The spelling locations.
+/// \param n Their number.
+static void checkAlternatingOperatorLocs(SourceMgr *sm, const SMLoc *locs, size_t n) {
+  for (size_t i = 0; i != n; ++i) {
+    if (!isAt(sm, SourceMgr_getOperatorLoc(sm, locs[i]), 1 + i % 2, 14)) {
+      printf("  string token %zu\n", i);
+      TEST_FAIL("unexpected operator location");
+    }
+  }
+}
+
+/// The scratch line of a token made by # or ## records the location of the operator.
+static void test_operator_locs(void) {
+  PPFixture f;
+  SourceMgr *sm = &f.tsm.sm;
+  PPFixture_init(&f, "#define NUM(s) 12 ## s\nNUM(zz)\n");
+  Token tok = nextToken(&f.pp);
+  TEST_ASSERT(tok.kind == TOK_NUMBER, "12zz");
+  TEST_ASSERT(isAt(sm, opLoc(sm, &tok), 1, 19), "the ##");
+  PPFixture_done(&f);
+
+  PPFixture_init(&f, "#define S(x) #x\nS(a)\n");
+  tok = nextToken(&f.pp);
+  TEST_ASSERT(tok.kind == TOK_STRING, "\"a\"");
+  TEST_ASSERT(isAt(sm, opLoc(sm, &tok), 1, 14), "the #");
+  PPFixture_done(&f);
+
+  PPFixture_init(&f, "#define EMPTY\n#define F(x) x\nF(EMPTY y)\n");
+  Token ws = nextToken(&f.pp), y = nextToken(&f.pp);
+  TEST_ASSERT(ws.kind == TOK_WHITESPACE && y.kind == TOK_IDENT, "white space, then y");
+  TEST_ASSERT(opLoc(sm, &ws) == NULL, "the single space has no operator");
+  TEST_ASSERT(opLoc(sm, &y) == NULL, "a source token has no operator");
+  PPFixture_done(&f);
+
+  // Several scratch buffers, the first one exactly full: the locations are asked for after the
+  // preprocessor has moved on, and after it is gone.
+  StringBuffer src;
+  StringBuffer_init(&src);
+  StringBuffer_append(&src, "#define S(x) #x\n#define T(x) # x\n");
+  for (int i = 0; i != OPERATOR_LOC_LINES; ++i)
+    StringBuffer_append(&src, i % 2 ? "T(aaaaaaaaaaaaaaaaaaaa)\n" : "S(aaaaaaaaaaaaaaaaaaaa)\n");
+  PPFixture_init(&f, src.data);
+  SMLoc locs[OPERATOR_LOC_LINES];
+  size_t n = 0;
+  for (const Token *t; (t = PP_next(&f.pp))->kind != TOK_EOF;) {
+    if (t->kind != TOK_STRING)
+      continue;
+    TEST_ASSERT(n < OPERATOR_LOC_LINES, "too many strings");
+    locs[n++] = SourceMgr_getSpellingLoc(sm, t->range.start);
+  }
+  TEST_ASSERT(n == OPERATOR_LOC_LINES, "one string per line");
+  TEST_ASSERT(
+      SourceMgr_findBufferContainingLoc(sm, locs[0]) !=
+          SourceMgr_findBufferContainingLoc(sm, locs[n - 1]),
+      "several scratch buffers");
+  // The case relies on the last line of the first buffer ending exactly at the end of the
+  // buffer: its new-line is the last byte before the terminator.
+  BufferID first = SourceMgr_findBufferContainingLoc(sm, locs[0]);
+  size_t last = 0;
+  while (last + 1 != n && SourceMgr_findBufferContainingLoc(sm, locs[last + 1]) == first)
+    ++last;
+  const SourceBuffer *firstBuf = SourceMgr_getBuffer(sm, first);
+  TEST_ASSERT(
+      locs[last] + strlen("\"aaaaaaaaaaaaaaaaaaaa\"") + 1 == BufferZ_getEnd(&firstBuf->buffer),
+      "the first scratch buffer is exactly full");
+  checkAlternatingOperatorLocs(sm, locs, n);
+  PP_stop(&f.pp);
+  checkAlternatingOperatorLocs(sm, locs, n);
+  PP_done(&f.pp);
+  checkAlternatingOperatorLocs(sm, locs, n);
+  StringTable_done(&f.strings);
+  StringTable_done(&f.idents);
+  BumpAlloc_done(&f.alloc);
+  TestSourceMgr_done(&f.tsm);
+  StringBuffer_done(&src);
+}
+
 /// Preprocess \p src with the expansion line limit \p limit, and check its output (see
 /// PPFixture_run()) and that it reports \p errors errors: if 1, "macro expansion is too large"
 /// at line 2, column 1, highlighting 1 byte.
@@ -393,17 +484,33 @@ static void test_expansion_too_large(void) {
 /// "error", "warning" or "note", L and C are the line and the 1-based column of its location,
 /// and N is the size of its range ("+N" is omitted when it has no range).
 ///
+/// Also check that every diagnostic is located in the test buffer, with its range, if it has
+/// one, starting at its location, and, unless \p output is NULL, that the output of the
+/// preprocessor (see PPFixture_run()) is \p output.
+///
 /// \param src The source.
 /// \param expected The expected description.
-static void checkDiags(const char *src, const char *expected) {
+/// \param output The expected output, or NULL.
+static void checkDiagsOutput(const char *src, const char *expected, const char *output) {
   PPFixture f;
   PPFixture_init(&f, src);
   StringBuffer out;
   StringBuffer_init(&out);
   PPFixture_run(&f, &out);
+  if (output && strcmp(out.data, output) != 0) {
+    printf("  source:\n%s\n  expected output: '%s'\n  actual:   '%s'\n", src, output, out.data);
+    TEST_FAIL("unexpected output");
+  }
   StringBuffer_clear(&out);
+  SourceMgr *sm = &f.tsm.sm;
+  BufferID testId = SourceMgr_findBufferContainingLoc(sm, BufferZ_getStart(&f.sb->buffer));
   for (unsigned i = 0, e = TestSourceMgr_getDiagnosticCount(&f.tsm); i != e; ++i) {
     CapturedDiagnostic *d = TestSourceMgr_getDiagnostic(&f.tsm, i);
+    if (SourceMgr_findBufferContainingLoc(sm, d->primaryLoc) != testId ||
+        (d->primaryRange.start && d->primaryRange.start != d->primaryLoc)) {
+      printf("  source:\n%s\n  diagnostic: %s\n", src, d->message);
+      TEST_FAIL("a diagnostic is not located in the test buffer, at the start of its range");
+    }
     if (out.length)
       StringBuffer_append(&out, " / ");
     const char *kind = d->kind == DIAG_KIND_ERROR ? "error"
@@ -421,6 +528,11 @@ static void checkDiags(const char *src, const char *expected) {
   }
   StringBuffer_done(&out);
   PPFixture_done(&f);
+}
+
+/// checkDiagsOutput() without checking the output.
+static void checkDiags(const char *src, const char *expected) {
+  checkDiagsOutput(src, expected, NULL);
 }
 
 /// The locations and notes of the diagnostics of the preprocessor about an invocation, with the
@@ -485,6 +597,24 @@ static void test_diagnostics(void) {
       "note 2:17 expanded from macro 'H' / note 3:9 macro 'F' defined here");
 }
 
+/// A pasted text that the lexer finds malformed is an invalid paste, reported once at the macro
+/// name, after the error the lexer reports at the operand in the source; both operands are kept.
+static void test_diagnostics_malformed_paste(void) {
+  checkDiagsOutput(
+      "#define P(a, b) a ## b\nP(L, \"abc\n)\n",
+      "error 2:10 unterminated string literal / "
+      "error 2:1+1 pasting formed 'L\"abc', an invalid preprocessing token / "
+      "note 1:19 expanded from macro 'P'",
+      "L \"abc $");
+  checkDiagsOutput(
+      "#define P(a, b) a ## b\nP(L, '')\n",
+      "error 2:6+2 empty character constant / "
+      "error 2:1+1 pasting formed 'L''', an invalid preprocessing token / "
+      "note 1:19 expanded from macro 'P'",
+      "L '' $");
+  checkDiagsOutput("#define P(a, b) a ## b\nP(L, 'x')\n", "", "L'x' $");
+}
+
 /// Append "F(" PP_MAX_ARG_DEPTH + 1 times, "1", then ")" as many times to \p out: the 1 is
 /// expanded one level too deep.
 ///
@@ -527,6 +657,8 @@ int test_pp_locations_main(void) {
   PPFixture_runIsolated(test_expansion_too_large, "expansion too large");
   PPFixture_runIsolated(test_diagnostics, "diagnostics");
   PPFixture_runIsolated(test_diagnostics_too_deep, "diagnostics: nested too deeply");
+  PPFixture_runIsolated(test_diagnostics_malformed_paste, "diagnostics: malformed paste");
+  PPFixture_runIsolated(test_operator_locs, "operator locations");
   TEST_PASS();
   return 0;
 }

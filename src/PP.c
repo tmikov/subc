@@ -51,12 +51,14 @@ void PP_init(PP *pp, BumpAlloc *alloc, SourceMgr *sm, StringTable *identTable, S
   // PPLex_init() checks sm and identTable.
   PPLex_init(&pp->lex_, alloc, sm, identTable);
   PPLex_init(&pp->scratchLex_, alloc, sm, identTable);
+  // An error in a pasted text makes the paste invalid, which is reported instead.
+  PPLex_setQuiet(&pp->scratchLex_, true);
   pp->alloc_ = alloc;
   pp->st_ = st;
   initLineBuffer(&pp->scratch_, st, "<scratch space>", PP_SCRATCH_BUFFER_SIZE, false);
   initLineBuffer(&pp->expansions_, st, "<macro expansion>", PP_EXPANSION_BUFFER_SIZE, true);
   pp->expansionLineLimit_ = SOURCEBUFFER_MAX_EXPANSION_SIZE - 1;
-  pp->space_.start = PP_addScratchText(pp, " ", 1);
+  pp->space_.start = PP_addScratchText(pp, " ", 1, NULL);
   pp->space_.end = pp->space_.start + 1;
 
   pp->ctx_ = NULL;

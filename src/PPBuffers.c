@@ -55,13 +55,16 @@ void PP_endLine(PPLineBuffer *lb, size_t len) {
     SourceBuffer_appendPhysicalLine(lb->buf, lb->cur);
 }
 
-SMLoc PP_addScratchText(PP *pp, const char *text, size_t len) {
+SMLoc PP_addScratchText(PP *pp, const char *text, size_t len, SMLoc operatorLoc) {
   assert(pp != NULL && "pp cannot be NULL");
   assert(text != NULL && "text cannot be NULL");
   assert(len != 0 && "a scratch text cannot be empty");
   assert(memchr(text, '\n', len) == NULL && "a scratch text cannot contain a new-line");
 
   char *start = PP_beginLine(pp, &pp->scratch_, len);
+  // The line being written is the last physical line of the buffer: the locations recorded so
+  // far are those of the lines before it.
+  SourceBuffer_addOperatorLoc(pp->scratch_.buf, operatorLoc);
   memcpy(start, text, len);
   PP_endLine(&pp->scratch_, len);
   return start;

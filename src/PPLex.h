@@ -53,7 +53,8 @@ const char *TokenKind_str(TokenKind kind);
 
 /// Bits of Token::flags.
 enum TokenFlag {
-  /// Set if an error was reported while lexing this token.
+  /// Set if an error was found while lexing this token; a quiet lexer (PPLex_setQuiet()) does not
+  /// report it.
   TOKEN_FLAG_ERROR = 1,
   /// Set if a string literal or character constant contains a backslash (an escape sequence).
   TOKEN_FLAG_HAS_ESCAPE = 2,
@@ -131,6 +132,8 @@ struct PPLex {
   SourceMgr *sm_;
   /// String table for identifiers.
   StringTable *identTable_;
+  /// Whether diagnostics are suppressed (see PPLex_setQuiet()).
+  bool quiet_;
 
   /// The position in the source buffer after the group of spliced lines, saved while their
   /// continuation buffer is lexed (only valid while \c buf_ is a PPLEX_CONCAT_BUFFER).
@@ -192,6 +195,13 @@ void PPLex_startBufferAt(PPLex *plex, SourceBuffer *sb, SMLoc lineStart);
 ///
 /// \param plex The lexer (must not be NULL, with an active buffer).
 void PPLex_stopBuffer(PPLex *plex);
+
+/// Make the lexer quiet or not. A quiet lexer reports no diagnostic; a malformed token still
+/// gets TOKEN_FLAG_ERROR. A new lexer is not quiet, and the setting stays across buffers.
+///
+/// \param plex The lexer (must not be NULL).
+/// \param quiet Whether the lexer is quiet.
+void PPLex_setQuiet(PPLex *plex, bool quiet);
 
 /// Add a logical line mapping for a #line directive. It must be called right after the
 /// directive's TOK_EOL (or TOK_EOF) token: the line after the directive gets the logical line

@@ -61,6 +61,16 @@ SMLoc ExpansionWriter_lineAdd(ExpansionWriter *w, const char *text, SMLoc origin
 /// \param w The writer (must not be NULL, with a line begun)
 void ExpansionWriter_lineEnd(ExpansionWriter *w);
 
+/// Add a buffer named "<scratch space>" with the text "12zz\nab\n" to \p sm: two tokens made
+/// by operators, with the operator location \p operatorLoc for the first line and none for the
+/// second. The text is static: it is not freed with the buffer.
+///
+/// \param sm The SourceMgr that gets the buffer (must not be NULL)
+/// \param st Interns the buffer name (must not be NULL)
+/// \param operatorLoc The operator location of the first line
+/// \return the start of the text of the buffer.
+SMLoc ExpansionWriter_addScratch(SourceMgr *sm, StringTable *st, SMLoc operatorLoc);
+
 /// The locations in the two expansion lines written by ExpansionWriter_writeFoo().
 typedef struct FooLocs {
   /// In the line of FOO: "ADD(", the argument "\"\\xTT\"" and the literal "\"\\xNN\"" of the body.

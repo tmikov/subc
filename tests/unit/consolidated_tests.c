@@ -23,6 +23,7 @@ extern int test_growable_buffer_main(void);
 extern int test_file_reader_main(void);
 extern int test_fixedsizepool_main(void);
 extern int test_sourcebuffer_main(void);
+extern int test_expansion_data_main(void);
 extern int test_sourcemgr_main(void);
 extern int test_diagnostic_render_main(void);
 extern int test_expansion_loc_main(void);
@@ -59,6 +60,7 @@ static Test tests[] = {
     {"file_reader", test_file_reader_main},
     {"fixedsizepool", test_fixedsizepool_main},
     {"sourcebuffer", test_sourcebuffer_main},
+    {"expansion_data", test_expansion_data_main},
     {"sourcemgr", test_sourcemgr_main},
     {"diagnostic_render", test_diagnostic_render_main},
     {"expansion_loc", test_expansion_loc_main},

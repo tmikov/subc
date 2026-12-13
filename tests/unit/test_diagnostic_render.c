@@ -690,6 +690,38 @@ static void testBacktraceOverLimit(void) {
   Fixture_done(&f);
 }
 
+/// A token made by an operator is shown with a note at the operator and one at its text.
+static void testMadeToken(void) {
+  RenderFixture f;
+  Fixture_init(&f, kMacroSource);
+  const char *line2 = strchr(f.src, '\n') + 1;
+  const char *line3 = strchr(line2, '\n') + 1;
+  // The operator of the first line is at line 2, column 20 of t.c.
+  SMLoc sc = ExpansionWriter_addScratch(&f.sm, &f.st, line2 + 19);
+  ExpansionWriter w;
+  ExpansionWriter_init(&w, &f.sm, &f.st, 4096);
+  // FOO invoked at line 3, column 2.
+  ExpansionWriter_lineBegin(&w, "FOO", line3 + 1);
+  SMLoc m = ExpansionWriter_lineAdd(&w, "12zz", sc, false);
+  ExpansionWriter_lineEnd(&w);
+
+  SourceMgr_reportErrorWithRange(&f.sm, (SMRange){m, m + 3}, "bad");
+  EXPECT_OUTPUT(
+      &f,
+      "t.c:3:2: error: bad\n"
+      ";FOO(\"\\xTT\")\n"
+      " ^~~\n"
+      "t.c:2:20: note: expanded from macro 'FOO'\n"
+      "#define FOO(a)     ADD(a, \"\\xNN\")\n"
+      "                   ^\n"
+      "<scratch space>:1:1: note: expanded from here\n"
+      "12zz\n"
+      "^~~\n",
+      "a token made by an operator");
+  ExpansionWriter_done(&w);
+  Fixture_done(&f);
+}
+
 int test_diagnostic_render_main(void) {
   printf("Running diagnostic rendering tests...\n");
 
@@ -712,6 +744,7 @@ int test_diagnostic_render_main(void) {
   testMacroExpansion();
   testLimitNoteInMacroExpansion();
   testBacktraceOverLimit();
+  testMadeToken();
 
   TEST_PASS();
   return 0;
