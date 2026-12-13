@@ -74,7 +74,8 @@ struct LogicalLineDescriptor {
   size_t physicalLineNo;
   /// Logical line number (1-based, from #line directive) of that physical line.
   size_t logicalLineNo;
-  /// Filename from #line directive (borrowed pointer, not owned).
+  /// Filename from #line directive (borrowed pointer, not owned). NULL only in a buffer without
+  /// a name.
   UniqString *filename;
 };
 typedef struct LogicalLineDescriptor LogicalLineDescriptor;
@@ -275,7 +276,9 @@ void SourceBuffer_shrinkToFit(SourceBuffer *sb);
 ///   start of the previous mapping
 /// \param logicalLine Logical line number from #line directive (1-based, at most
 ///   SOURCEBUFFER_MAX_LOGICAL_LINE)
-/// \param filename Filename from #line directive (borrowed, not copied, must not be NULL)
+/// \param filename Filename from #line directive (borrowed, not copied). It may be NULL only in
+///   a buffer without a name (\c filename NULL): the mapping then has no file name, and
+///   SourceBuffer_getLineInfo() reports a NULL logical file name for the locations it covers.
 void SourceBuffer_appendLogicalLineMapping(
     SourceBuffer *sb,
     SMLoc startLoc,

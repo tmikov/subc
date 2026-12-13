@@ -861,6 +861,47 @@ static void test_logical_line_limit(void) {
   printf("  ✓ Logical line limit\n");
 }
 
+/// Test a mapping without a file name: allowed only in a buffer without a name.
+static void test_mapping_without_name(void) {
+  printf("Testing a mapping without a file name...\n");
+
+  static const char data[] = "a\nb\nc\n";
+  BufferZ buffer;
+  BufferZ_init(&buffer, data, data + 6, NULL, NULL);
+  SourceBuffer sb;
+  SourceBuffer_init(&sb, &buffer, NULL, NULL);
+
+  SourceBufferLineInfo info;
+  SourceBuffer_appendLogicalLineMapping(&sb, data + 2, 5, NULL);
+  TEST_ASSERT(SourceBuffer_getLineInfo(&sb, data + 2, &info), "Line 1 lookup");
+  TEST_ASSERT(info.logicalLineNo == 5, "Line 1 should be logical line 5");
+  TEST_ASSERT(info.logicalFileName == NULL, "Line 1 should have no logical file name");
+  TEST_ASSERT(info.physicalFileName == NULL, "Line 1 should have no physical file name");
+  TEST_ASSERT(SourceBuffer_getLineInfo(&sb, data + 4, &info), "Line 2 lookup");
+  TEST_ASSERT(info.logicalLineNo == 6, "Line 2 should be logical line 6");
+  TEST_ASSERT(info.logicalFileName == NULL, "Line 2 should have no logical file name");
+  SourceBuffer_done(&sb);
+
+#ifndef NDEBUG
+  BumpAlloc alloc;
+  BumpAlloc_init(&alloc, 4096, 65536, 1024);
+  StringTable st;
+  StringTable_init(&st, &alloc);
+  UniqString *file = StringTable_getString(&st, StringRef_fromCString("f.c"));
+  BufferZ_init(&buffer, data, data + 6, NULL, NULL);
+  SourceBuffer_init(&sb, &buffer, file, NULL);
+  TEST_ASSERT_ABORTS_WITH(
+      SourceBuffer_appendLogicalLineMapping(&sb, data + 2, 5, NULL),
+      "filename can be NULL only in a buffer without a name",
+      "A mapping without a file name should be rejected in a buffer with a name");
+  SourceBuffer_done(&sb);
+  StringTable_done(&st);
+  BumpAlloc_done(&alloc);
+#endif
+
+  printf("  ✓ Mapping without a file name\n");
+}
+
 /// Test a buffer whose text is written after initialization, one line at a time.
 static void test_append_physical_line(void) {
   printf("Testing a buffer written after initialization...\n");
@@ -938,6 +979,7 @@ int test_sourcebuffer_main(void) {
   test_equal_line_pointers();
   test_foreign_location();
   test_logical_line_limit();
+  test_mapping_without_name();
   test_append_physical_line();
 
   printf("All SourceBuffer tests passed!\n");

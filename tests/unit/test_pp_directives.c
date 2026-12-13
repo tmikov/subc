@@ -1,6 +1,6 @@
 /// \file test_pp_directives.c
-/// Tests for the PP module: the #undef and #error directives, the reserved macro names, and the
-/// diagnostics of the other directives.
+/// Tests for the PP module: the #undef and #error directives, the reserved macro names, the
+/// diagnostics of the other directives, and #line in a buffer without a name.
 
 #include "PPFixture.h"
 #include "PPInternal.h"
@@ -311,6 +311,72 @@ static void test_undef_warning_state(void) {
       "extra tokens at end of #undef directive");
 }
 
+/// Initialize \p f like PPFixture_init(), but with a test buffer without a name.
+///
+/// \param f The fixture.
+/// \param src The NUL-terminated source.
+static void initUnnamed(PPFixture *f, const char *src) {
+  size_t len = strlen(src);
+  TestSourceMgr_init(&f->tsm);
+  BumpAlloc_init(&f->alloc, 4096, 65536, 16384);
+  StringTable_init(&f->idents, &f->alloc);
+  StringTable_init(&f->strings, &f->alloc);
+
+  char *data = xmalloc(len + 1);
+  memcpy(data, src, len + 1);
+  BufferZ bufZ;
+  BufferZ_init(&bufZ, data, data + len, BufferZ_standardMallocDestructor, NULL);
+  f->sb = xmalloc(sizeof(SourceBuffer));
+  SourceBuffer_init(f->sb, &bufZ, NULL, NULL);
+  SourceMgr_addBuffer(&f->tsm.sm, f->sb);
+
+  PP_init(&f->pp, &f->alloc, &f->tsm.sm, &f->idents, &f->strings);
+  PP_start(&f->pp, f->sb);
+}
+
+/// Read the tokens of \p f up to the identifier \p name and check its presumed position.
+///
+/// \param f The fixture.
+/// \param name The identifier, which must come.
+/// \param line The expected presumed line of the identifier.
+/// \param file The expected presumed file name, or NULL for none.
+static void checkPresumed(PPFixture *f, const char *name, size_t line, const char *file) {
+  const Token *tok;
+  do
+    tok = PP_next(&f->pp);
+  while (tok->kind != TOK_EOF &&
+         !(tok->kind == TOK_IDENT && strcmp(tok->u.ident->data, name) == 0));
+  TEST_ASSERT(tok->kind == TOK_IDENT, "the identifier is read");
+  SourceBufferLineInfo info;
+  TEST_ASSERT(SourceMgr_getLineInfo(&f->tsm.sm, tok->range.start, &info), "located");
+  TEST_ASSERT_INT_EQ(line, info.logicalLineNo, "the presumed line");
+  if (file) {
+    TEST_ASSERT(
+        info.logicalFileName && strcmp(info.logicalFileName->data, file) == 0,
+        "the presumed file name");
+  } else {
+    TEST_ASSERT(info.logicalFileName == NULL, "no presumed file name");
+  }
+}
+
+/// #line with only a number in a buffer without a name: the presumed file name stays absent, or
+/// stays the name of an earlier #line.
+static void test_line_unnamed_buffer(void) {
+  PPFixture f;
+  initUnnamed(&f, "#line 5\na b\n");
+  checkPresumed(&f, "a", 5, NULL);
+  checkPresumed(&f, "b", 5, NULL);
+  TEST_ASSERT(TestSourceMgr_getDiagnosticCount(&f.tsm) == 0, "no diagnostic");
+  PPFixture_done(&f);
+
+  initUnnamed(&f, "a\n#line 5 \"n.c\"\nb\n#line 9\nc\n");
+  checkPresumed(&f, "a", 1, NULL);
+  checkPresumed(&f, "b", 5, "n.c");
+  checkPresumed(&f, "c", 9, "n.c");
+  TEST_ASSERT(TestSourceMgr_getDiagnosticCount(&f.tsm) == 0, "no diagnostic");
+  PPFixture_done(&f);
+}
+
 /// The diagnostics of #define and of the directives that are not implemented.
 static void test_other_directives(void) {
   checkDiagsOutput(
@@ -329,6 +395,7 @@ int test_pp_directives_main(void) {
   PPFixture_runIsolated(test_redefine, "redefinition: a new record");
   PPFixture_runIsolated(test_reserved_names, "reserved names");
   PPFixture_runIsolated(test_other_directives, "other directives");
+  PPFixture_runIsolated(test_line_unnamed_buffer, "#line in a buffer without a name");
   TEST_PASS();
   return 0;
 }

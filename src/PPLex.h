@@ -227,7 +227,7 @@ void PPLex_setQuietLiterals(PPLex *plex, bool quiet);
 /// \param logicalLine Logical line number from the #line directive (1-based).
 /// \param logicalFilename File name from the #line directive (borrowed, not copied), or NULL
 ///   to keep the file name of the previous #line directive, or the buffer's file name if there
-///   was none (which must then not be NULL).
+///   was none (the mapping then has no file name if the buffer has none).
 void PPLex_appendLogicalLineMapping(PPLex *plex, size_t logicalLine, UniqString *logicalFilename);
 
 /// Lex the next preprocessing token into plex->tok. At the end of the buffer the token is

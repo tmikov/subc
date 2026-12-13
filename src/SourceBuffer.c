@@ -266,7 +266,9 @@ void SourceBuffer_appendLogicalLineMapping(
     size_t logicalLine,
     UniqString *filename) {
   assert(sb != NULL && "sb cannot be NULL");
-  assert(filename != NULL && "filename cannot be NULL");
+  assert(
+      (filename != NULL || sb->filename == NULL) &&
+      "filename can be NULL only in a buffer without a name");
   assert(logicalLine > 0 && "logical line must be 1-based");
   assert(logicalLine <= SOURCEBUFFER_MAX_LOGICAL_LINE && "logical line is too large");
   assert(
