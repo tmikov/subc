@@ -43,7 +43,6 @@ static inline bool isNondigit(char c) {
 /// Reset the attributes of the current token before lexing the next one.
 static inline void resetTok(PPLex *plex) {
   plex->tok.flags = 0;
-  plex->tok.macroInvocation = NULL;
   plex->tok.u.ident = NULL;
 }
 

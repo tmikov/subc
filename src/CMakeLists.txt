@@ -9,6 +9,7 @@ add_library(c99core STATIC
     RBTree.c
     SourceBuffer.c
     SourceMgr.c
+    SourceMgrExpansion.c
     StringBuffer.c
     StringRef.c
     StringRefKey.c
@@ -30,6 +31,7 @@ add_library(c99core STATIC
     PP.c
     PPDirective.c
     PPExpand.c
+    PPBuffers.c
 
 )
 # ParseHostFloat uses <fenv.h>, which lives in libm.

@@ -7,6 +7,21 @@
 /// SourceBuffer provides efficient source location tracking for C compiler
 /// error reporting. It manages both physical lines (actual newlines in the buffer)
 /// and logical lines (affected by #line preprocessor directives).
+///
+/// A buffer may also hold the text of macro expansions, one expansion per physical line (an
+/// "expansion buffer"): it then records, for each such line, the macro and the location of its
+/// invocation, and a list of origin entries saying where each run of tokens of the line came from.
+/// The data is absent in every other buffer.
+///
+/// An origin entry has a start, a length, an origin and a flag saying whether its tokens are
+/// argument tokens. SourceBuffer_getExpansionInfo() maps a location L in a line with the last
+/// entry of the line whose start is not after L: with k = L - start, limited to the entry's
+/// length, the result is the entry's origin + k. So every byte within the length maps to the byte
+/// it is a copy of, and the bytes after the length, up to the next entry or the end of the line
+/// (white space and separators), map to the entry's origin + length: the end of the spelling of
+/// the token before them. A location before the first entry of its line has no mapping. This file
+/// only stores and looks up the entries: the preprocessor's PP_writeExpansionLine() decides which
+/// bytes share an entry.
 
 #include "BufferZ.h"
 #include "SmallVoidVector.h"
@@ -62,6 +77,25 @@ typedef struct LogicalLineDescriptor LogicalLineDescriptor;
 /// line offset to it cannot overflow.
 #define SOURCEBUFFER_MAX_LOGICAL_LINE ((size_t)2147483647)
 
+/// The largest size of an expansion buffer and of an origin entry's length, so that offsets
+/// and lengths fit in 32 bits.
+#define SOURCEBUFFER_MAX_EXPANSION_SIZE ((size_t)INT32_MAX)
+
+/// What SourceBuffer_getExpansionInfo() reports about a location in an expansion.
+typedef struct SourceExpansionInfo {
+  UniqString *macroName; ///< The macro whose expansion contains the location (borrowed)
+  SMLoc invocationLoc; ///< The start of the macro name token of the invocation
+  /// Where the byte at the queried location was spelled before it was written here.
+  SMLoc originLoc;
+  bool isArgument; ///< Whether the location is in an argument token
+  /// The expansion line that contains the location: from its start to its new-line (excluded).
+  /// Every location in it has the same macro name and invocation location.
+  SMRange line;
+} SourceExpansionInfo;
+
+/// The expansion data of an expansion buffer (private to SourceBuffer.c).
+typedef struct SourceExpansionData SourceExpansionData;
+
 /// Source buffer with line tracking and #line directive support.
 ///
 /// The physical lines are known from initialization on (except in a buffer written later, see
@@ -95,6 +129,10 @@ struct SourceBuffer {
   VarSizeVector logicalLineDescriptors_;
   /// Inline storage for \c logicalLineDescriptors_ vector.
   LogicalLineDescriptor logicalLineDescriptorInlineStorage_[2];
+
+  /// The expansion data (see SourceBuffer_enableExpansions()), owned by this buffer, or NULL if
+  /// the buffer is not an expansion buffer.
+  SourceExpansionData *expansions_;
 };
 typedef struct SourceBuffer SourceBuffer;
 
@@ -208,6 +246,13 @@ static inline size_t SourceBuffer_getPhysicalLineCount(const SourceBuffer *sb) {
 ///   last line (and is the only new-line since that start), and before the end of the buffer
 void SourceBuffer_appendPhysicalLine(SourceBuffer *sb, SMLoc lineStart);
 
+/// Release the memory reserved for more physical lines, expansions and origin entries, for a
+/// buffer written later (see SourceBuffer_appendPhysicalLine()) that its writer has finished.
+/// Adding to the buffer afterwards still works, but may allocate again.
+///
+/// \param sb The SourceBuffer (must not be NULL)
+void SourceBuffer_shrinkToFit(SourceBuffer *sb);
+
 /// Add a logical line mapping from a #line directive. The mapping applies to all locations from
 /// \p startLoc up to the next mapping. The physical line containing \p startLoc gets the logical
 /// line number \p logicalLine and the following lines are numbered consecutively. If
@@ -284,6 +329,11 @@ typedef struct SourceBufferLineInfo SourceBufferLineInfo;
 /// file come from a #line mapping of this buffer if one covers \p loc, otherwise from the
 /// logical line of the base location, offset in the same way.
 ///
+/// For a location in an expansion buffer (see SourceBuffer_enableExpansions()), the information
+/// describes the expansion buffer itself (file name "<macro expansion>"). A caller that wants the
+/// position in the source resolves the location first with SourceMgr_getSpellingLoc(),
+/// SourceMgr_getFileLoc() or SourceMgr_getExpansionLoc().
+///
 /// \param sb The SourceBuffer containing \p loc (must not be NULL)
 /// \param loc Source location to query (may be NULL)
 /// \param info Output parameter for line information (must not be NULL). It is zeroed if the
@@ -312,5 +362,59 @@ static inline SMLoc SourceBuffer_getPhysicalLineStart(const SourceBuffer *sb, si
   assert(index < sb->physicalLines_.size && "line index out of range");
   return (SMLoc)sb->physicalLines_.data[index];
 }
+
+/// Make this buffer an expansion buffer: one whose physical lines are the texts of macro
+/// expansions. Its text is written after initialization, like SourceBuffer_appendPhysicalLine()
+/// describes.
+///
+/// \param sb The SourceBuffer (must not be NULL; at most SOURCEBUFFER_MAX_EXPANSION_SIZE bytes
+///   long, and without expansion data)
+void SourceBuffer_enableExpansions(SourceBuffer *sb);
+
+/// \param sb The SourceBuffer (must not be NULL)
+/// \return whether SourceBuffer_enableExpansions() was called on this buffer.
+static inline bool SourceBuffer_hasExpansions(const SourceBuffer *sb) {
+  assert(sb != NULL && "sb cannot be NULL");
+  return sb->expansions_ != NULL;
+}
+
+/// Record that the next physical line without an expansion is the text of an expansion of
+/// \p macroName. The expansions describe the physical lines in order: this one describes line N,
+/// where N is the number of expansions added so far. (The preprocessor calls it for the last
+/// physical line, the one it is about to write.)
+///
+/// \param sb The SourceBuffer (must not be NULL, must have expansion data, and N must be less
+///   than its physical line count)
+/// \param macroName The macro that was expanded (borrowed, not copied, must not be NULL)
+/// \param invocationLoc The start of the macro name token of the invocation
+void SourceBuffer_addExpansion(SourceBuffer *sb, UniqString *macroName, SMLoc invocationLoc);
+
+/// Add an origin entry to the line of the last added expansion: from \p start on, up to the next
+/// entry or the end of the line, locations map to \p origin, as SourceBuffer_getExpansionInfo()
+/// describes.
+///
+/// \param sb The SourceBuffer (must not be NULL, must have an expansion)
+/// \param start The start of the entry: a location in the line of the last added expansion,
+///   after the start of the previous entry
+/// \param length The length of the mapping, at most SOURCEBUFFER_MAX_EXPANSION_SIZE
+/// \param origin The location that \p start maps to
+/// \param isArgument Whether the entry's tokens are argument tokens
+void SourceBuffer_addOriginEntry(
+    SourceBuffer *sb,
+    SMLoc start,
+    size_t length,
+    SMLoc origin,
+    bool isArgument);
+
+/// Map a location in an expansion to its origin. The entry that applies is the last one of the
+/// location's line whose start is not after \p loc. With k = loc - start, limited to the
+/// entry's length, the origin is the entry's origin + k. The arithmetic is done on integers.
+///
+/// \param sb The SourceBuffer (must not be NULL)
+/// \param loc The location to resolve (may be NULL or point into another object)
+/// \param info Output parameter (must not be NULL), written only if the function returns true
+/// \return true if the buffer has expansion data, \p loc is in the buffer, and its physical line
+///   has an expansion with an origin entry that starts at or before \p loc; false otherwise
+bool SourceBuffer_getExpansionInfo(const SourceBuffer *sb, SMLoc loc, SourceExpansionInfo *info);
 
 #endif // SOURCE_BUFFER_H

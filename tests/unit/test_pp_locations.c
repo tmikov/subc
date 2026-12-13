@@ -1,0 +1,439 @@
+/// \file test_pp_locations.c
+/// Tests for the PP module: the locations of the tokens of macro expansions, which are written
+/// as lines of expansion buffers.
+
+#include "PPFixture.h"
+#include "PPInternal.h"
+#include "test_common.h"
+
+#include <string.h>
+
+/// Append "L:C" for \p loc to \p out: its logical line and 1-based column, prefixed with the
+/// file name and a colon when the file is not "test.c".
+///
+/// \param sm The source manager.
+/// \param loc The location (not in an expansion buffer).
+/// \param out Receives the text.
+static void appendLineCol(SourceMgr *sm, SMLoc loc, StringBuffer *out) {
+  SourceBufferLineInfo info;
+  if (!SourceMgr_getLineInfo(sm, loc, &info)) {
+    StringBuffer_append(out, "?");
+    return;
+  }
+  UniqString *file = info.logicalFileName ? info.logicalFileName : info.physicalFileName;
+  if (file && strcmp(file->data, "test.c") != 0)
+    StringBuffer_appendSprintf(out, "%s:", file->data);
+  StringBuffer_appendSprintf(
+      out, "%zu:%td", info.logicalLineNo, info.loc - info.lineContents.data + 1);
+}
+
+/// Check the spelling of the token \p tok: every location in its range, and the end of the
+/// range, maps to the same offset of its spelling, the spelling has the token's text, and the
+/// token does not carry TOKEN_FLAG_PP_ARGUMENT.
+///
+/// \param sm The source manager.
+/// \param tok The token (not white space or a new-line).
+static void checkSpelling(SourceMgr *sm, const Token *tok) {
+  SMLoc s = SourceMgr_getSpellingLoc(sm, tok->range.start);
+  size_t n = SMRange_size(tok->range);
+  for (size_t i = 0; i <= n; ++i) {
+    if (SourceMgr_getSpellingLoc(sm, tok->range.start + i) != s + i) {
+      printf("  token '%.*s', offset %zu\n", (int)n, tok->range.start, i);
+      TEST_FAIL("a location in the token does not map to its spelling");
+    }
+  }
+  TEST_ASSERT(memcmp(s, tok->range.start, n) == 0, "the spelling has the token's text");
+  TEST_ASSERT((tok->flags & TOKEN_FLAG_PP_ARGUMENT) == 0, "no argument flag is returned");
+}
+
+/// Preprocess \p src and compare the description of its tokens up to TOK_EOF with \p expected.
+/// The tokens are separated by single spaces: a TOK_EOL is "$", white space is
+/// "_W=S,F,E" where W is the size of its range, any other token is "TEXT=S,F,E", where S, F and
+/// E are the spelling, file and expansion locations of the start of the token (see
+/// appendLineCol()). Also check that exactly \p errors errors are reported.
+///
+/// \param src The source.
+/// \param expected The expected description.
+/// \param errors The expected number of errors.
+static void checkLocsErrors(const char *src, const char *expected, unsigned errors) {
+  PPFixture f;
+  PPFixture_init(&f, src);
+  SourceMgr *sm = &f.tsm.sm;
+  StringBuffer out;
+  StringBuffer_init(&out);
+  for (const Token *tok; (tok = PP_next(&f.pp))->kind != TOK_EOF;) {
+    if (out.length)
+      StringBuffer_pushBack(&out, ' ');
+    if (tok->kind == TOK_EOL) {
+      StringBuffer_pushBack(&out, '$');
+      continue;
+    }
+    if (tok->kind == TOK_WHITESPACE) {
+      StringBuffer_appendSprintf(&out, "_%zu", SMRange_size(tok->range));
+    } else {
+      StringBuffer_appendSequence(&out, tok->range.start, tok->range.end);
+      checkSpelling(sm, tok);
+    }
+    StringBuffer_pushBack(&out, '=');
+    appendLineCol(sm, SourceMgr_getSpellingLoc(sm, tok->range.start), &out);
+    StringBuffer_pushBack(&out, ',');
+    appendLineCol(sm, SourceMgr_getFileLoc(sm, tok->range.start), &out);
+    StringBuffer_pushBack(&out, ',');
+    appendLineCol(sm, SourceMgr_getExpansionLoc(sm, tok->range.start), &out);
+  }
+  if (strcmp(out.data, expected) != 0) {
+    printf("  source:\n%s\n  expected: '%s'\n  actual:   '%s'\n", src, expected, out.data);
+    TestSourceMgr_dumpDiagnostics(&f.tsm);
+    TEST_FAIL("unexpected locations");
+  }
+  if (!TestSourceMgr_hasExactlyNErrors(&f.tsm, errors)) {
+    printf("  source:\n%s\n", src);
+    TestSourceMgr_dumpDiagnostics(&f.tsm);
+    TEST_FAIL("unexpected number of errors");
+  }
+  StringBuffer_done(&out);
+  PPFixture_done(&f);
+}
+
+/// checkLocsErrors() with no errors.
+static void checkLocs(const char *src, const char *expected) {
+  checkLocsErrors(src, expected, 0);
+}
+
+/// The spelling, file and expansion locations of every token.
+static void test_locations(void) {
+  checkLocs("#define M x\n M\n", "_1=2:1,2:1,2:1 x=1:11,2:2,2:2 $");
+  checkLocs("#define ID(a) a\nID(y)\n", "y=2:4,2:4,2:1 $");
+  checkLocs(
+      "#define ADD(a, b) (a + b)\n#define FOO(a) ADD(a, 7)\nFOO(5)\n",
+      "(=1:19,3:1,3:1 5=3:5,3:5,3:1 _1=3:6,3:6,3:1 +=1:22,3:1,3:1 _1=1:23,3:1,3:1 "
+      "7=2:23,3:1,3:1 )=1:25,3:1,3:1 $");
+  // A token produced by one macro and passed to another.
+  checkLocs("#define A 1\n#define ID(x) x\nID(A)\n", "1=1:11,3:4,3:1 $");
+  // A macro name produced by another macro.
+  checkLocs("#define A B\n#define B 1\nA\n", "1=2:11,3:1,3:1 $");
+  // A macro name followed by arguments from the source.
+  checkLocs("#define G F\n#define F(a) a\nG(9)\n", "9=3:3,3:3,3:1 $");
+  // A pasted token.
+  checkLocs("#define NUM(s) 12 ## s\nNUM(zz)\n", "12zz=<scratch space>:2:1,2:1,2:1 $");
+  // An invocation spread over several lines.
+  checkLocs(
+      "#define F(a, b) a b\nF(1,\n  2) x\n",
+      "1=2:3,2:3,2:1 _1=2:4,2:4,2:1 2=3:3,3:3,2:1 _1=3:5,3:5,3:5 x=3:6,3:6,3:6 $");
+  // White space of the definition wider than the text between the arguments.
+  checkLocs(
+      "#define F(x,y) x                y\nF(a,b)\n",
+      "a=2:3,2:3,2:1 _16=2:4,2:4,2:1 b=2:5,2:5,2:1 $");
+  // The two arguments share an entry: the white space maps to the comma.
+  checkLocs("#define F(x,y) x y\nF(a,b)\n", "a=2:3,2:3,2:1 _1=2:4,2:4,2:1 b=2:5,2:5,2:1 $");
+  // Tokens pushed back when no '(' follows a function-like macro name.
+  checkLocs("#define F(a) a\n#define G F\nG x\n", "F=2:11,3:1,3:1 _1=3:2,3:2,3:2 x=3:3,3:3,3:3 $");
+  // A painted identifier.
+  checkLocs(
+      "#define A A + 1\nA\n",
+      "A=1:11,2:1,2:1 _1=1:12,2:1,2:1 +=1:13,2:1,2:1 _1=1:14,2:1,2:1 1=1:15,2:1,2:1 $");
+  // One operand of ## is kept because the other is empty.
+  checkLocs("#define C(a, b) a ## b\nC(, z)\n", "z=2:5,2:5,2:1 $");
+  // Both operands are kept after an invalid paste.
+  checkLocsErrors("#define C(a, b) a ## b\nC(-, +)\n", "-=2:3,2:3,2:1 +=2:6,2:6,2:1 $", 1);
+  // The name of the macro comes from a replacement list.
+  checkLocs(
+      "#define F(a) [a]\n#define G F\n G(1)\n",
+      "_1=3:1,3:1,3:1 [=1:14,3:2,3:2 1=3:4,3:4,3:2 ]=1:16,3:2,3:2 $");
+  // A pasted token passed to another macro.
+  checkLocs(
+      "#define NUM(s) 12 ## s\n#define WRAP(x) x\nWRAP(NUM(zz))\n",
+      "12zz=<scratch space>:2:1,3:6,3:1 $");
+  checkLocs("#define G F\n#define F(a) a\n#define A 1\nG(A)\n", "1=3:11,4:3,4:1 $");
+  // The tokens after the first of a multi-token right operand of ## are argument tokens.
+  checkLocs(
+      "#define C(a, b) a ## b\nC(x, y z)\n",
+      "xy=<scratch space>:2:1,2:1,2:1 _1=<scratch space>:2:3,2:1,2:1 z=2:8,2:8,2:1 $");
+  // A token made by # is a body token.
+  checkLocs("#define S(x) #x\nS(a)\n", "\"a\"=<scratch space>:2:1,2:1,2:1 $");
+  // A line that starts with white space.
+  checkLocs(
+      "#define EMPTY\n#define F(x) x\nF(EMPTY y)\n",
+      "_1=<scratch space>:1:1,<scratch space>:1:1,3:1 y=3:9,3:9,3:1 $");
+}
+
+/// Read the next token that is not a new-line.
+///
+/// \param pp The preprocessor.
+/// \return a copy of the token.
+static Token nextToken(PP *pp) {
+  const Token *tok;
+  while ((tok = PP_next(pp))->kind == TOK_EOL) {
+  }
+  return *tok;
+}
+
+/// \param sm The source manager.
+/// \param loc A location.
+/// \param line The expected logical line.
+/// \param column The expected 1-based column.
+/// \return true if \p loc is at \p line and \p column.
+static bool isAt(SourceMgr *sm, SMLoc loc, size_t line, size_t column) {
+  SourceBufferLineInfo info;
+  return SourceMgr_getLineInfo(sm, loc, &info) && info.logicalLineNo == line &&
+      (size_t)(info.loc - info.lineContents.data) + 1 == column;
+}
+
+/// The layout of an expansion line: tokens next to each other in their origin share an entry.
+static void test_shared_entry(void) {
+  PPFixture f;
+  // One entry: no separator.
+  PPFixture_init(&f, "#define F(x,y) x y\nF(a,b)\n");
+  Token a = nextToken(&f.pp), ws = nextToken(&f.pp), b = nextToken(&f.pp);
+  TEST_ASSERT(a.kind == TOK_IDENT && ws.kind == TOK_WHITESPACE && b.kind == TOK_IDENT, "a b");
+  TEST_ASSERT(b.range.start == a.range.start + 2, "no separator");
+  PPFixture_done(&f);
+
+  // Wider white space: a separator before b, and the white space after the mapped byte maps to
+  // the end of a's spelling.
+  PPFixture_init(&f, "#define F(x,y) x                y\nF(a,b)\n");
+  a = nextToken(&f.pp), ws = nextToken(&f.pp), b = nextToken(&f.pp);
+  TEST_ASSERT(SMRange_size(ws.range) == 16, "16 spaces");
+  TEST_ASSERT(b.range.start == a.range.start + 18, "a separator");
+  TEST_ASSERT(
+      isAt(&f.tsm.sm, SourceMgr_getSpellingLoc(&f.tsm.sm, ws.range.start + 5), 2, 4),
+      "limited to the length");
+  PPFixture_done(&f);
+
+  // White space inside the length maps byte by byte.
+  PPFixture_init(&f, "#define F(x,y) x  y\nF(a, b)\n");
+  a = nextToken(&f.pp), ws = nextToken(&f.pp), b = nextToken(&f.pp);
+  TEST_ASSERT(b.range.start == a.range.start + 3, "one entry");
+  TEST_ASSERT(
+      isAt(&f.tsm.sm, SourceMgr_getSpellingLoc(&f.tsm.sm, ws.range.start), 2, 4), "the comma");
+  TEST_ASSERT(
+      isAt(&f.tsm.sm, SourceMgr_getSpellingLoc(&f.tsm.sm, ws.range.start + 1), 2, 5), "the space");
+  PPFixture_done(&f);
+
+  // White space that starts a line maps no byte: its end, the separator before y, maps to the
+  // start of its spelling.
+  PPFixture_init(&f, "#define EMPTY\n#define F(x) x\nF(EMPTY y)\n");
+  ws = nextToken(&f.pp), b = nextToken(&f.pp);
+  TEST_ASSERT(ws.kind == TOK_WHITESPACE && b.kind == TOK_IDENT, "white space, then y");
+  TEST_ASSERT(b.range.start == ws.range.end + 1, "a separator before y");
+  TEST_ASSERT(
+      SourceMgr_getSpellingLoc(&f.tsm.sm, ws.range.end) ==
+          SourceMgr_getSpellingLoc(&f.tsm.sm, ws.range.start),
+      "leading white space has length 0");
+  PPFixture_done(&f);
+}
+
+/// Locations in expansion buffers stay usable after the preprocessor is gone.
+static void test_location_after_done(void) {
+  PPFixture f;
+  PPFixture_init(&f, "#define ADD(a, b) (a + b)\n#define FOO(a) ADD(a, 7)\nFOO(5)\n");
+  SMLoc seven = NULL;
+  for (const Token *tok; (tok = PP_next(&f.pp))->kind != TOK_EOF;) {
+    if (tok->kind == TOK_NUMBER && *tok->range.start == '7')
+      seven = tok->range.start;
+  }
+  TEST_ASSERT(seven != NULL, "the 7");
+  PP_stop(&f.pp);
+  PP_done(&f.pp);
+
+  SourceMgr *sm = &f.tsm.sm;
+  TEST_ASSERT(isAt(sm, SourceMgr_getSpellingLoc(sm, seven), 2, 23), "the spelling");
+  SourceExpansionInfo info;
+  TEST_ASSERT(SourceMgr_getExpansionInfo(sm, seven, &info), "in an expansion");
+  TEST_ASSERT(strcmp(info.macroName->data, "ADD") == 0, "of ADD");
+
+  StringTable_done(&f.strings);
+  StringTable_done(&f.idents);
+  BumpAlloc_done(&f.alloc);
+  TestSourceMgr_done(&f.tsm);
+}
+
+/// Preprocess \p src with the expansion line limit \p limit, and check its output (see
+/// PPFixture_run()) and that it reports \p errors errors: if 1, "macro expansion is too large"
+/// at line 2, column 1, highlighting 1 byte.
+///
+/// \param src The source.
+/// \param limit The limit.
+/// \param expected The expected output.
+/// \param errors The expected number of errors (0 or 1).
+static void checkLimit(const char *src, size_t limit, const char *expected, unsigned errors) {
+  PPFixture f;
+  PPFixture_init(&f, src);
+  PP_setExpansionLineLimit(&f.pp, limit);
+  StringBuffer out;
+  StringBuffer_init(&out);
+  PPFixture_run(&f, &out);
+  if (strcmp(out.data, expected) != 0 || !TestSourceMgr_hasExactlyNErrors(&f.tsm, errors) ||
+      TestSourceMgr_getDiagnosticCount(&f.tsm) != errors) {
+    printf(
+        "  source:\n%s\n  limit %zu, expected: '%s'\n  actual:   '%s'\n",
+        src,
+        limit,
+        expected,
+        out.data);
+    TestSourceMgr_dumpDiagnostics(&f.tsm);
+    TEST_FAIL("unexpected output or diagnostics");
+  }
+  if (errors) {
+    CapturedDiagnostic *d = TestSourceMgr_getDiagnostic(&f.tsm, 0);
+    TEST_ASSERT(strcmp(d->message, "macro expansion is too large") == 0, "the message");
+    TEST_ASSERT(d->line == 2 && d->column == 1, "at the macro name");
+    TEST_ASSERT(SMRange_size(d->primaryRange) == 1, "highlighting the macro name");
+  }
+  StringBuffer_done(&out);
+  PPFixture_done(&f);
+}
+
+/// An expansion line longer than the limit is rejected.
+static void test_expansion_too_large(void) {
+  checkLimit("#define M abcdefghij\nM x\n", 9, "x $", 1);
+  checkLimit("#define M abcdefghij\nM x\n", 10, "abcdefghij x $", 0);
+  // One entry: no separators.
+  checkLimit("#define M a+b+c\nM x\n", 5, "a + b + c x $", 0);
+  checkLimit("#define M a+b+c\nM x\n", 4, "x $", 1);
+  // A separator before b.
+  checkLimit("#define F(x,y) x y\nF(a, b) x\n", 4, "a b x $", 0);
+  checkLimit("#define F(x,y) x y\nF(a, b) x\n", 3, "x $", 1);
+}
+
+/// Preprocess \p src and compare the description of the captured diagnostics with \p expected.
+/// The diagnostics are separated by " / ", and each is "KIND L:C+N message", where KIND is
+/// "error", "warning" or "note", L and C are the line and the 1-based column of its location,
+/// and N is the size of its range ("+N" is omitted when it has no range).
+///
+/// \param src The source.
+/// \param expected The expected description.
+static void checkDiags(const char *src, const char *expected) {
+  PPFixture f;
+  PPFixture_init(&f, src);
+  StringBuffer out;
+  StringBuffer_init(&out);
+  PPFixture_run(&f, &out);
+  StringBuffer_clear(&out);
+  for (unsigned i = 0, e = TestSourceMgr_getDiagnosticCount(&f.tsm); i != e; ++i) {
+    CapturedDiagnostic *d = TestSourceMgr_getDiagnostic(&f.tsm, i);
+    if (out.length)
+      StringBuffer_append(&out, " / ");
+    const char *kind = d->kind == DIAG_KIND_ERROR ? "error"
+        : d->kind == DIAG_KIND_WARNING            ? "warning"
+        : d->kind == DIAG_KIND_NOTE               ? "note"
+                                                  : "?";
+    StringBuffer_appendSprintf(&out, "%s %zu:%zu", kind, d->line, d->column);
+    if (d->primaryRange.start)
+      StringBuffer_appendSprintf(&out, "+%zu", SMRange_size(d->primaryRange));
+    StringBuffer_appendSprintf(&out, " %s", d->message);
+  }
+  if (strcmp(out.data, expected) != 0) {
+    printf("  source:\n%s\n  expected: '%s'\n  actual:   '%s'\n", src, expected, out.data);
+    TEST_FAIL("unexpected diagnostics");
+  }
+  StringBuffer_done(&out);
+  PPFixture_done(&f);
+}
+
+/// The locations and notes of the diagnostics of the preprocessor about an invocation, with the
+/// invocation in the source and inside another macro.
+static void test_diagnostics(void) {
+  checkDiags(
+      "#define PASTE(a, b) a ## b\n#define INNER(x) PASTE(x, +)\nint v = INNER(-);\n",
+      "error 3:9+5 pasting formed '-+', an invalid preprocessing token / "
+      "note 2:18+5 expanded from macro 'INNER' / note 1:23 expanded from macro 'PASTE'");
+  checkDiags(
+      "#define PASTE(a, b) a ## b\nPASTE(-, +)\n",
+      "error 2:1+5 pasting formed '-+', an invalid preprocessing token / "
+      "note 1:23 expanded from macro 'PASTE'");
+  checkDiags(
+      "#define STR(x) # x\nSTR(\\)\n",
+      "warning 2:1+3 invalid string literal, ignoring final '\\' / "
+      "note 1:16 expanded from macro 'STR'");
+  checkDiags(
+      "#define G F\n#define F(a) a\n G(1\n",
+      "error 3:2+1 unterminated function-like macro invocation / "
+      "note 1:11+1 expanded from macro 'G' / note 2:9 macro 'F' defined here");
+  checkDiags(
+      "#define F(a) a\nF(1\n",
+      "error 2:1+1 unterminated function-like macro invocation / "
+      "note 1:9 macro 'F' defined here");
+  checkDiags(
+      "#define ID(x) x\n#define F(a) a\nID(F)(1\n",
+      "error 3:4+1 unterminated function-like macro invocation / "
+      "note 2:9 macro 'F' defined here");
+  checkDiags(
+      "#define F(a, b) a\n#define H F(1)\nH\n",
+      "error 3:1+1 too few arguments provided to function-like macro invocation / "
+      "note 2:14 expanded from macro 'H' / note 1:9 macro 'F' defined here");
+  checkDiags(
+      "#define V(a, ...) a\n#define H V(1)\nH\n",
+      "warning 3:1+1 ISO C requires at least one argument for the \"...\" in a variadic macro / "
+      "note 2:14 expanded from macro 'H'");
+  checkDiags(
+      "#define V(a, ...) a\nV(1)\n",
+      "warning 2:4 ISO C requires at least one argument for the \"...\" in a variadic macro");
+  checkDiags(
+      "#define F(a, b) a\nF(1)\n",
+      "error 2:4 too few arguments provided to function-like macro invocation / "
+      "note 1:9 macro 'F' defined here");
+  checkDiags(
+      "#define F(a) a\nF(1, 2)\n",
+      "error 2:6 too many arguments provided to function-like macro invocation / "
+      "note 1:9 macro 'F' defined here");
+  checkDiags(
+      "#define F(a) a\n#define H F(1, 2)\nH\n",
+      "error 3:1+1 too many arguments provided to function-like macro invocation / "
+      "note 2:16 expanded from macro 'H' / note 1:9 macro 'F' defined here");
+  checkDiags(
+      "#define STR(x) # x\n#define H STR(\\)\nH\n",
+      "warning 3:1+1 invalid string literal, ignoring final '\\' / "
+      "note 2:11+3 expanded from macro 'H' / note 1:16 expanded from macro 'STR'");
+  // The first line highlights the name of the last macro whose invocation the file location
+  // followed (H), not the macro of the argument step after it (CALL).
+  checkDiags(
+      "#define CALL(f) f(1)\n#define H(x) F(x)\n#define F(a,b) a\nCALL(H)\n",
+      "error 4:6+1 too few arguments provided to function-like macro invocation / "
+      "note 2:17 expanded from macro 'H' / note 3:9 macro 'F' defined here");
+}
+
+/// Append "F(" PP_MAX_ARG_DEPTH + 1 times, "1", then ")" as many times to \p out: the 1 is
+/// expanded one level too deep.
+///
+/// \param out Receives the text.
+static void appendTooDeep(StringBuffer *out) {
+  for (int i = 0; i != 1025; ++i)
+    StringBuffer_append(out, "F(");
+  StringBuffer_pushBack(out, '1');
+  for (int i = 0; i != 1025; ++i)
+    StringBuffer_pushBack(out, ')');
+}
+
+/// The error about arguments nested too deeply, with the invocation in the source and inside
+/// another macro.
+static void test_diagnostics_too_deep(void) {
+  StringBuffer src;
+  StringBuffer_init(&src);
+  StringBuffer_append(&src, "#define F(x) x\n");
+  appendTooDeep(&src);
+  StringBuffer_pushBack(&src, '\n');
+  checkDiags(src.data, "error 2:2051 macro arguments nested too deeply (the limit is 1024)");
+
+  StringBuffer_clear(&src);
+  StringBuffer_append(&src, "#define F(x) x\n#define H ");
+  appendTooDeep(&src);
+  StringBuffer_append(&src, "\nH\n");
+  checkDiags(
+      src.data,
+      "error 3:1+1 macro arguments nested too deeply (the limit is 1024) / "
+      "note 2:2061 expanded from macro 'H'");
+  StringBuffer_done(&src);
+}
+
+int test_pp_locations_main(void) {
+  printf("Running PP location tests...\n");
+  PPFixture_runIsolated(test_locations, "locations");
+  PPFixture_runIsolated(test_shared_entry, "shared entries");
+  PPFixture_runIsolated(test_location_after_done, "location after PP_done()");
+  PPFixture_runIsolated(test_expansion_too_large, "expansion too large");
+  PPFixture_runIsolated(test_diagnostics, "diagnostics");
+  PPFixture_runIsolated(test_diagnostics_too_deep, "diagnostics: nested too deeply");
+  TEST_PASS();
+  return 0;
+}

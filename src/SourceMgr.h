@@ -25,6 +25,22 @@
 /// stream is a terminal at least 7 columns wide and the lines are wider than it, they are cut to a
 /// window around the caret, with "..." marking the cut sides; a multi-byte character is never
 /// split. Secondary locations follow as notes.
+///
+/// A diagnostic without a location (one in no buffer) has no source line, and "<unknown>" stands
+/// for "file:line:col", except for a note, which has no prefix at all:
+///
+///     <unknown>: error: message
+///     note: (skipping 2 macro expansions)
+///
+/// A location in a macro expansion is first resolved to the code the user wrote, and the
+/// diagnostic is followed by notes leading into the macro definitions:
+///
+///     t.c:3:2: error: bad
+///     ;FOO("\xTT")
+///      ^~~
+///     t.c:2:28: note: expanded from macro 'FOO'
+///     #define FOO(a)     ADD(a, "\xNN")
+///                                ^~
 
 #include "CompilerSupport.h"
 #include "RBTree.h"
@@ -148,14 +164,18 @@ static inline void DiagnosticInfo_addNote(DiagnosticInfo *info, const Diagnostic
 /// Custom diagnostic handler function type. It receives every diagnostic that passes the
 /// warning filter (warnings promoted to errors arrive as errors) and the diagnostic limit, plus
 /// the "diagnostic limit reached" note. It replaces the default rendering, so it is responsible for
-/// the secondary locations; the notes in \c info->notes are delivered as separate calls.
+/// the secondary locations; the notes in \c info->notes and the "expanded from macro" notes are
+/// delivered as separate calls. The locations of \p info are never in a macro expansion buffer:
+/// they are resolved as SourceMgr_reportDiagnostic() says. \c info->notes, however, still points
+/// at the caller's notes, which are not resolved; the handler must not read it, since each note
+/// is delivered to it separately, resolved.
 ///
 /// \param info The diagnostic (valid only during the call)
 /// \param context The context passed to SourceMgr_setDiagnosticHandler()
 typedef void (*DiagnosticHandler)(const DiagnosticInfo *info, void *context);
 
-/// Diagnostic options. All but \c maxDiagnostics affect only the default rendering;
-/// \c maxDiagnostics also applies when a custom handler is set.
+/// Diagnostic options. All but \c maxDiagnostics and \c macroBacktraceLimit affect only the
+/// default rendering; those two also apply when a custom handler is set.
 typedef struct DiagnosticOptions {
   bool showColors; ///< Use ANSI colors when the stream is a terminal
   bool showCarets; ///< Show the ^ and ~~~ marker line under the source line
@@ -164,11 +184,17 @@ typedef struct DiagnosticOptions {
   unsigned int tabWidth; ///< Tab expansion width (usually 8, must be at least 1)
   /// Maximum number of errors, warnings and fatal errors delivered (0 = unlimited). When an
   /// error, warning or fatal error is reported after this many have been counted, it is dropped
-  /// and a "diagnostic limit reached" note (at its location) is delivered instead; from then on
-  /// every diagnostic, including notes, is dropped. Dropped errors, warnings and fatal errors are
+  /// and a "diagnostic limit reached" note (at the file location of its location, without
+  /// "expanded from macro" notes) is delivered instead; from then on every diagnostic, including
+  /// notes, is dropped. Dropped errors, warnings and fatal errors are
   /// still counted, so SourceMgr_hasErrors() sees them. Notes reported before the limit is
   /// reached are delivered as usual, even after the count is reached.
   unsigned int maxDiagnostics;
+  /// Maximum number of "expanded from macro" notes after a diagnostic in a macro expansion
+  /// (0 = unlimited). When there are more, the first half of this many and the last half (which
+  /// gets the extra one when it is odd) are delivered, with a "(skipping N macro expansions)"
+  /// note without a location between them.
+  unsigned int macroBacktraceLimit;
 } DiagnosticOptions;
 
 // Forward declaration
@@ -215,8 +241,8 @@ struct SourceMgr {
 // Buffer Management API
 
 /// Initialize SourceMgr with default settings: no buffers, all warnings in the default state,
-/// colors, carets, line numbers and source lines on, tab width 8, no diagnostic limit, output to
-/// stderr.
+/// colors, carets, line numbers and source lines on, tab width 8, no diagnostic limit, a macro
+/// backtrace limit of 6, output to stderr.
 ///
 /// \param sm The SourceMgr to initialize (must not be NULL)
 void SourceMgr_init(SourceMgr *sm);
@@ -258,12 +284,72 @@ BufferID SourceMgr_findBufferContainingLoc(const SourceMgr *sm, SMLoc loc);
 /// SourceBuffer_getLineInfo(). A caller that already has the buffer can call
 /// SourceBuffer_getLineInfo() directly.
 ///
+/// For a location in a macro expansion buffer, the information describes the expansion buffer
+/// itself (file name "<macro expansion>"). A caller that wants the position in the source
+/// resolves the location first with SourceMgr_getSpellingLoc(), SourceMgr_getFileLoc() or
+/// SourceMgr_getExpansionLoc().
+///
 /// \param sm The SourceMgr (must not be NULL)
 /// \param loc Source location to query (may be NULL)
 /// \param info Output parameter for line information (must not be NULL). It is zeroed if the
 ///   function returns false.
 /// \return true if successful, false if \p loc is NULL or no buffer contains it
 bool SourceMgr_getLineInfo(const SourceMgr *sm, SMLoc loc, SourceBufferLineInfo *info);
+
+// Locations in macro expansions
+//
+// A location in an expansion buffer (see SourceBuffer.h) is resolved by following the records of
+// the buffer. Each step of a chain costs one buffer lookup, so these functions are for
+// diagnostics and for the -E driver, not for per-token work. A location that is not in an
+// expansion buffer, NULL included, resolves to itself.
+
+/// Find the expansion that contains a location, with SourceBuffer_getExpansionInfo().
+///
+/// \param sm The SourceMgr (must not be NULL)
+/// \param loc The location to query (may be NULL or point into another object)
+/// \param info Output parameter (must not be NULL), written only if the function returns true
+/// \return true if \p loc is in an expansion buffer and has an origin entry, false otherwise
+bool SourceMgr_getExpansionInfo(const SourceMgr *sm, SMLoc loc, SourceExpansionInfo *info);
+
+/// \param sm The SourceMgr (must not be NULL)
+/// \param loc The location to resolve (may be NULL)
+/// \return the spelling location of \p loc: where the text of its token is. Origins are followed
+///   until the location is not in an expansion buffer.
+SMLoc SourceMgr_getSpellingLoc(const SourceMgr *sm, SMLoc loc);
+
+/// \param sm The SourceMgr (must not be NULL)
+/// \param loc The location to resolve (may be NULL)
+/// \return the file location of \p loc: the place in the code the user wrote. From an argument
+///   token the origin is followed, from any other token the invocation location, until the
+///   location is not in an expansion buffer.
+SMLoc SourceMgr_getFileLoc(const SourceMgr *sm, SMLoc loc);
+
+/// \param sm The SourceMgr (must not be NULL)
+/// \param loc The location to resolve (may be NULL)
+/// \return the expansion location of \p loc: the outermost invocation. Invocation locations are
+///   followed until the location is not in an expansion buffer.
+SMLoc SourceMgr_getExpansionLoc(const SourceMgr *sm, SMLoc loc);
+
+/// Like SourceMgr_getExpansionLoc(), and also give the buffer that contains the result. For a
+/// location that is not in an expansion buffer this does one buffer lookup.
+///
+/// \param sm The SourceMgr (must not be NULL)
+/// \param loc The location to resolve (may be NULL)
+/// \param buffer Output parameter (must not be NULL): the buffer containing the result, or NULL
+///   if none does
+/// \return the expansion location of \p loc
+SMLoc SourceMgr_getExpansionLocAndBuffer(const SourceMgr *sm, SMLoc loc, SourceBuffer **buffer);
+
+/// Resolve a range to its spelling. The start becomes the spelling of \p range.start. The end of
+/// a range that is not empty becomes the location after the spelling of its last byte (so that a
+/// range ending at the start of the next token does not jump to that token's origin), the end of
+/// an empty one the spelling of \p range.end.
+///
+/// \param sm The SourceMgr (must not be NULL)
+/// \param range The range to resolve; {NULL, NULL} stays so
+/// \return the spelling range, or {NULL, NULL} if its ends are not in the same buffer, or its end
+///   is before its start
+SMRange SourceMgr_getSpellingRange(const SourceMgr *sm, SMRange range);
 
 // Warning Control API
 
@@ -294,6 +380,18 @@ bool SourceMgr_shouldReportWarning(const SourceMgr *sm, WarningID id);
 /// errors are counted. One that would exceed DiagnosticOptions::maxDiagnostics is replaced by a
 /// "diagnostic limit reached" note, after which everything is dropped (but still counted).
 /// Otherwise the diagnostic is passed to the handler or rendered, and followed by its notes.
+///
+/// Locations in macro expansion buffers are resolved before the diagnostic is delivered. The
+/// primary location becomes its file location. If that is its spelling location (an argument as
+/// the user wrote it), the primary range becomes its spelling range; otherwise the primary range
+/// becomes the name of the macro invoked at the file location. Secondary locations become their
+/// file locations. The diagnostic is then followed by "expanded from macro 'NAME'" notes, from
+/// the outermost expansion in, each at the spelling of the token in that macro's expansion; the
+/// note for the token of the diagnostic itself, if there is one, is the last and carries the
+/// spelling of the primary range. An argument passed on to a macro adds no note.
+/// DiagnosticOptions::macroBacktraceLimit limits these notes. Then come the notes in
+/// \c info->notes, each reported the same way. A diagnostic with no location in an expansion
+/// buffer is delivered as \p info itself (or as its copy, for a warning promoted to an error).
 ///
 /// \param sm The SourceMgr (must not be NULL)
 /// \param info Complete diagnostic information (must not be NULL; \c info->warningId must be

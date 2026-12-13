@@ -2,6 +2,7 @@
 /// Implementation of source manager for buffer management and diagnostic reporting.
 
 #include "SourceMgr.h"
+#include "SourceMgrInternal.h"
 
 #include "StringBuffer.h"
 #include "Terminal.h"
@@ -58,6 +59,7 @@ void SourceMgr_init(SourceMgr *sm) {
   sm->diagnosticOptions_.showSourceLine = true;
   sm->diagnosticOptions_.tabWidth = 8;
   sm->diagnosticOptions_.maxDiagnostics = 0; // Unlimited by default
+  sm->diagnosticOptions_.macroBacktraceLimit = 6;
 
   sm->diagnosticLimitReached_ = false;
 }
@@ -495,10 +497,11 @@ static void printDefaultDiagnostic(SourceMgr *sm, const DiagnosticInfo *info) {
       size_t column = (size_t)(loc - lineInfo.lineContents.data) + 1;
       fprintf(stream, "%zu:%zu:", lineInfo.logicalLineNo, column);
     }
-  } else {
-    fputs("<unknown>:", stream);
+    fputc(' ', stream);
+  } else if (info->kind != DIAG_KIND_NOTE) {
+    // A note without a location (such as "(skipping N macro expansions)") has no prefix.
+    fputs("<unknown>: ", stream);
   }
-  fputc(' ', stream);
 
   if (useColor) {
     switch (info->kind) {
@@ -541,11 +544,9 @@ static void printDefaultDiagnostic(SourceMgr *sm, const DiagnosticInfo *info) {
   }
 }
 
-/// Pass a diagnostic to the custom handler, or render it if there is none.
-///
-/// \param sm The SourceMgr
-/// \param info The diagnostic
-static void emitDiagnostic(SourceMgr *sm, const DiagnosticInfo *info) {
+void SourceMgr_deliver(SourceMgr *sm, const DiagnosticInfo *info) {
+  assert(sm != NULL && "sm cannot be NULL");
+  assert(info != NULL && "info cannot be NULL");
   if (sm->diagnosticHandler_ != NULL)
     sm->diagnosticHandler_(info, sm->diagnosticContext_);
   else
@@ -603,16 +604,16 @@ void SourceMgr_reportDiagnostic(SourceMgr *sm, const DiagnosticInfo *info) {
   if (info->kind != DIAG_KIND_NOTE && sm->diagnosticOptions_.maxDiagnostics != 0 &&
       countedBefore >= sm->diagnosticOptions_.maxDiagnostics) {
     sm->diagnosticLimitReached_ = true;
-    emitDiagnostic(
+    SourceMgr_deliver(
         sm,
         &(DiagnosticInfo){
             .kind = DIAG_KIND_NOTE,
             .message = "diagnostic limit reached",
-            .primaryLoc = info->primaryLoc});
+            .primaryLoc = SourceMgr_getFileLoc(sm, info->primaryLoc)});
     return;
   }
 
-  emitDiagnostic(sm, info);
+  SourceMgr_deliverResolved(sm, info);
 
   for (unsigned int i = 0; i < info->noteCount; ++i)
     SourceMgr_reportDiagnostic(sm, info->notes[i]);

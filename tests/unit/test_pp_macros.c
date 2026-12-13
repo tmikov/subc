@@ -115,10 +115,14 @@ checkInvocationLoc(const char *src, const char *spelling, unsigned line, unsigne
       SMRange_size(tok->range) == strlen(spelling) &&
           memcmp(tok->range.start, spelling, strlen(spelling)) == 0,
       "unexpected first token");
-  TEST_ASSERT(tok->macroInvocation != NULL, "the token must come from an expansion");
+  SourceExpansionInfo expansion;
+  TEST_ASSERT(
+      SourceMgr_getExpansionInfo(&f.tsm.sm, tok->range.start, &expansion),
+      "the token must come from an expansion");
   SourceBufferLineInfo info;
   TEST_ASSERT(
-      SourceMgr_getLineInfo(&f.tsm.sm, tok->macroInvocation, &info),
+      SourceMgr_getLineInfo(
+          &f.tsm.sm, SourceMgr_getExpansionLoc(&f.tsm.sm, tok->range.start), &info),
       "the invocation must be located");
   unsigned actualColumn = (unsigned)(info.loc - info.lineContents.data) + 1;
   if (info.logicalLineNo != line || actualColumn != column) {
@@ -130,7 +134,7 @@ checkInvocationLoc(const char *src, const char *spelling, unsigned line, unsigne
   PPFixture_done(&f);
 }
 
-/// Token::macroInvocation is the location of the outermost invocation in the source.
+/// The expansion location of a token is the location of the outermost invocation in the source.
 static void test_invocation_location(void) {
   checkInvocationLoc("#define F(x) [x]\n  F(1)\n", "[", 2, 3);
   checkInvocationLoc("#define F(x) [x]\n#define G(x) F(x)\n G(1)\n", "[", 3, 2);
@@ -169,8 +173,8 @@ static void test_argument_count(void) {
   PPFixture_done(&f);
 }
 
-/// An unterminated invocation is reported at the invocation, even when the macro name comes
-/// from a replacement list.
+/// An unterminated invocation is reported at its macro name. When the name comes from a
+/// replacement list, its file location is the outermost invocation.
 static void test_unterminated_invocation(void) {
   PPFixture f;
   PPFixture_init(&f, "#define G F\n#define F(a) a\nint x;\n G(1\n");

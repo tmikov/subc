@@ -5,9 +5,11 @@
 
 #include "Algo.h"
 #include "CompilerSupport.h"
+#include "xmalloc.h"
 
 #include <assert.h>
 #include <stdint.h>
+#include <stdlib.h>
 #include <string.h>
 
 /// Number of lines up to which SourceBuffer_getPhysicalLineNumber() uses a linear search.
@@ -16,6 +18,36 @@
 /// SourceBuffer_getPhysicalLineNumberAfter() searches linearly from the previous location when the
 /// distance in bytes is less than this; otherwise it does a full search.
 #define NEARBY_SEARCH_MAX_DISTANCE 4096
+
+/// The expansion data of an expansion buffer.
+struct SourceExpansionData {
+  /// The SourceExpansionLine of each physical line that has an expansion, indexed by line number.
+  VarSizeVector lines;
+  /// The SourceOriginEntry list of the whole buffer, in address order.
+  VarSizeVector entries;
+};
+
+/// What is recorded for one physical line that is an expansion.
+typedef struct SourceExpansionLine {
+  /// The macro that was expanded (borrowed).
+  UniqString *macroName;
+  /// The start of the macro name token of the invocation.
+  SMLoc invocationLoc;
+} SourceExpansionLine;
+
+/// An origin entry: see SourceBuffer_addOriginEntry(). It takes 16 bytes.
+typedef struct SourceOriginEntry {
+  /// The offset of the start of the entry in the buffer.
+  uint32_t start;
+  /// The length of the mapping in the low 31 bits, and in the top bit whether the tokens are
+  /// argument tokens.
+  uint32_t lengthAndFlag;
+  /// The location that \c start maps to.
+  SMLoc origin;
+} SourceOriginEntry;
+
+/// The bit of SourceOriginEntry::lengthAndFlag that is set for argument tokens.
+#define ORIGIN_ARGUMENT_FLAG ((uint32_t)0x80000000u)
 
 /// Fill the empty physicalLines_ vector by scanning the buffer for newlines.
 ///
@@ -89,6 +121,17 @@ static const LogicalLineDescriptor *findLogicalLineDescriptor(const SourceBuffer
                                          sb->logicalLineDescriptors_.elementWidth);
 }
 
+/// Less-than comparator for Algo_upperBound() over the origin entries.
+///
+/// \param offsetPtr Pointer to the buffer offset (uint32_t) being searched for
+/// \param entryPtr Pointer to a SourceOriginEntry
+/// \param context Unused
+/// \return true if the offset is before the entry's start
+static bool compareOffsetToEntry(const void *offsetPtr, const void *entryPtr, void *context) {
+  (void)context;
+  return *(const uint32_t *)offsetPtr < ((const SourceOriginEntry *)entryPtr)->start;
+}
+
 /// Linear search for the physical line containing \p loc, starting at line \p from.
 ///
 /// \param sb The SourceBuffer
@@ -122,6 +165,7 @@ static void initFields(SourceBuffer *sb, UniqString *filename) {
       sizeof(LogicalLineDescriptor),
       sb->logicalLineDescriptorInlineStorage_,
       COUNT_OF(sb->logicalLineDescriptorInlineStorage_));
+  sb->expansions_ = NULL;
 }
 
 void SourceBuffer_init(
@@ -157,11 +201,13 @@ void SourceBuffer_moveInit(SourceBuffer *dest, SourceBuffer *src) {
   dest->baseLocation_ = src->baseLocation_;
   SmallVoidVector_move(&dest->physicalLines_, &src->physicalLines_);
   VarSizeVector_move(&dest->logicalLineDescriptors_, &src->logicalLineDescriptors_);
+  dest->expansions_ = src->expansions_;
 
   // The vectors of src are already empty; clear the rest.
   src->filename = NULL;
   src->baseBuffer_ = NULL;
   src->baseLocation_ = NULL;
+  src->expansions_ = NULL;
 }
 
 void SourceBuffer_done(SourceBuffer *sb) {
@@ -170,6 +216,12 @@ void SourceBuffer_done(SourceBuffer *sb) {
   BufferZ_done(&sb->buffer);
   SmallVoidVector_done(&sb->physicalLines_);
   VarSizeVector_done(&sb->logicalLineDescriptors_);
+  if (sb->expansions_) {
+    VarSizeVector_done(&sb->expansions_->lines);
+    VarSizeVector_done(&sb->expansions_->entries);
+    free(sb->expansions_);
+    sb->expansions_ = NULL;
+  }
   sb->baseBuffer_ = NULL;
   sb->baseLocation_ = NULL;
 }
@@ -187,6 +239,15 @@ void SourceBuffer_appendPhysicalLine(SourceBuffer *sb, SMLoc lineStart) {
       "the last line must end with the only new-line before the new line");
 #endif
   SmallVoidVector_pushBack(&sb->physicalLines_, (void *)lineStart);
+}
+
+void SourceBuffer_shrinkToFit(SourceBuffer *sb) {
+  assert(sb != NULL && "sb cannot be NULL");
+  SmallVoidVector_shrinkToFit(&sb->physicalLines_);
+  if (sb->expansions_) {
+    VarSizeVector_shrinkToFit(&sb->expansions_->lines);
+    VarSizeVector_shrinkToFit(&sb->expansions_->entries);
+  }
 }
 
 void SourceBuffer_appendLogicalLineMapping(
@@ -320,4 +381,111 @@ StringRef SourceBuffer_getPhysicalLineContents(const SourceBuffer *sb, size_t ph
   }
 
   return StringRef_fromData(lineStart, lineEnd - lineStart);
+}
+
+void SourceBuffer_enableExpansions(SourceBuffer *sb) {
+  assert(sb != NULL && "sb cannot be NULL");
+  assert(sb->expansions_ == NULL && "the buffer already has expansion data");
+  assert(
+      (size_t)(BufferZ_getEnd(&sb->buffer) - BufferZ_getStart(&sb->buffer)) <=
+          SOURCEBUFFER_MAX_EXPANSION_SIZE &&
+      "the buffer is too large for an expansion buffer");
+
+  sb->expansions_ = xmalloc(sizeof(*sb->expansions_));
+  VarSizeVector_init(&sb->expansions_->lines, sizeof(SourceExpansionLine));
+  VarSizeVector_init(&sb->expansions_->entries, sizeof(SourceOriginEntry));
+}
+
+void SourceBuffer_addExpansion(SourceBuffer *sb, UniqString *macroName, SMLoc invocationLoc) {
+  assert(sb != NULL && "sb cannot be NULL");
+  assert(sb->expansions_ != NULL && "the buffer has no expansion data");
+  assert(macroName != NULL && "macroName cannot be NULL");
+  assert(
+      sb->expansions_->lines.size < sb->physicalLines_.size &&
+      "every line already has an expansion");
+
+  SourceExpansionLine *line = VarSizeVector_pushBack(&sb->expansions_->lines);
+  line->macroName = macroName;
+  line->invocationLoc = invocationLoc;
+}
+
+void SourceBuffer_addOriginEntry(
+    SourceBuffer *sb,
+    SMLoc start,
+    size_t length,
+    SMLoc origin,
+    bool isArgument) {
+  assert(sb != NULL && "sb cannot be NULL");
+  assert(
+      sb->expansions_ != NULL && sb->expansions_->lines.size > 0 &&
+      "the buffer has no expansion to add an entry to");
+  assert(length <= SOURCEBUFFER_MAX_EXPANSION_SIZE && "the length is too large");
+  assert(
+      SourceBuffer_getPhysicalLineNumber(sb, start) == sb->expansions_->lines.size - 1 &&
+      "the entry must be in the line of the last expansion");
+
+  VarSizeVector *entries = &sb->expansions_->entries;
+  uint32_t offset = (uint32_t)((uintptr_t)start - (uintptr_t)BufferZ_getStart(&sb->buffer));
+  assert(
+      (entries->size == 0 ||
+       offset > ((const SourceOriginEntry *)VarSizeVector_back(entries))->start) &&
+      "the entry must start after the previous entry");
+
+  SourceOriginEntry *entry = VarSizeVector_pushBack(entries);
+  entry->start = offset;
+  entry->lengthAndFlag = (uint32_t)length | (isArgument ? ORIGIN_ARGUMENT_FLAG : 0);
+  entry->origin = origin;
+}
+
+bool SourceBuffer_getExpansionInfo(const SourceBuffer *sb, SMLoc loc, SourceExpansionInfo *info) {
+  assert(sb != NULL && "sb cannot be NULL");
+  assert(info != NULL && "info cannot be NULL");
+
+  SourceExpansionData *data = sb->expansions_;
+  if (!data || !SourceBuffer_isValidLocation(sb, loc))
+    return false;
+
+  size_t lineNo = SourceBuffer_getPhysicalLineNumber(sb, loc);
+  if (lineNo >= data->lines.size)
+    return false;
+
+  // Compute on integers: loc may be at the end of the buffer, and origins are in other buffers.
+  uintptr_t bufferStart = (uintptr_t)BufferZ_getStart(&sb->buffer);
+  uint32_t offset = (uint32_t)((uintptr_t)loc - bufferStart);
+  const SourceOriginEntry *upper = Algo_upperBound(
+      data->entries.data,
+      data->entries.size,
+      sizeof(SourceOriginEntry),
+      &offset,
+      compareOffsetToEntry,
+      NULL);
+  if (upper == data->entries.data)
+    return false;
+  const SourceOriginEntry *entry = upper - 1;
+
+  // The entry must belong to the line of loc: the line may have none before loc.
+  if ((uintptr_t)entry->start + bufferStart <
+      (uintptr_t)SourceBuffer_getPhysicalLineStart(sb, lineNo))
+    return false;
+
+  uint32_t k = offset - entry->start;
+  uint32_t length = entry->lengthAndFlag & ~ORIGIN_ARGUMENT_FLAG;
+  if (k > length)
+    k = length;
+
+  // The line ends at its new-line: the one before the next line, or the last byte of the buffer.
+  SMLoc lineEnd = lineNo + 1 < sb->physicalLines_.size
+      ? SourceBuffer_getPhysicalLineStart(sb, lineNo + 1) - 1
+      : BufferZ_getEnd(&sb->buffer);
+  if (lineNo + 1 == sb->physicalLines_.size && lineEnd[-1] == '\n')
+    --lineEnd;
+
+  const SourceExpansionLine *line = (const SourceExpansionLine *)data->lines.data + lineNo;
+  info->line.start = SourceBuffer_getPhysicalLineStart(sb, lineNo);
+  info->line.end = lineEnd;
+  info->macroName = line->macroName;
+  info->invocationLoc = line->invocationLoc;
+  info->originLoc = (SMLoc)((uintptr_t)entry->origin + k);
+  info->isArgument = (entry->lengthAndFlag & ORIGIN_ARGUMENT_FLAG) != 0;
+  return true;
 }

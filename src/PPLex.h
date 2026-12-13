@@ -64,6 +64,9 @@ enum TokenFlag {
   /// Reserved for the preprocessor, never set by the lexer: marks an identifier that must not
   /// be macro-expanded again ("painted blue", C11 6.10.3.4p2).
   TOKEN_FLAG_MACRO_PAINTED = 8,
+  /// Reserved for the preprocessor, never set on a token it returns: marks a token copied from a
+  /// macro argument while an expansion is being built.
+  TOKEN_FLAG_PP_ARGUMENT = 16,
 };
 
 /// A preprocessing token with its location and attributes.
@@ -75,11 +78,11 @@ typedef struct Token {
   /// The text of the token: [start, end) in a source or continuation buffer. A TOK_EOL token
   /// covers the new-line, a TOK_EOF token is empty at the end of the buffer. A TOK_WHITESPACE
   /// token that continues into another buffer (a block comment followed by spliced lines) covers
-  /// only its part in the buffer where it starts.
+  /// only its part in the buffer where it starts. A token returned by the preprocessor may
+  /// instead be spelled in a buffer the preprocessor writes: a "<scratch space>" buffer for a
+  /// token created by # or ##, or a "<macro expansion>" buffer for a token of a macro expansion
+  /// (see PP.h).
   SMRange range;
-  /// Set by the preprocessor: if this token comes from a macro expansion, the location of the
-  /// outermost macro invocation. The lexer sets it to NULL.
-  SMLoc macroInvocation;
 
   union {
     /// The identifier of a TOK_IDENT token (NULL for the other kinds made by the lexer).

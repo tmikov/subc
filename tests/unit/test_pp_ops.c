@@ -30,9 +30,15 @@ static void test_stringify(void) {
   PPFixture_init(&f, "#define S(x) #x\nS(a) S('\\0')\n");
   const Token *tok = PP_next(&f.pp);
   TEST_ASSERT(tok->kind == TOK_STRING && tok->flags == 0, "a string literal");
-  TEST_ASSERT(tok->macroInvocation != NULL, "from a macro expansion");
+  SourceExpansionInfo expansion;
+  TEST_ASSERT(
+      SourceMgr_getExpansionInfo(&f.tsm.sm, tok->range.start, &expansion),
+      "from a macro expansion");
   SourceBufferLineInfo info;
-  TEST_ASSERT(SourceMgr_getLineInfo(&f.tsm.sm, tok->range.start, &info), "located");
+  TEST_ASSERT(
+      SourceMgr_getLineInfo(
+          &f.tsm.sm, SourceMgr_getSpellingLoc(&f.tsm.sm, tok->range.start), &info),
+      "located");
   TEST_ASSERT(strcmp(info.physicalFileName->data, "<scratch space>") == 0, "in scratch space");
   PP_next(&f.pp);
   tok = PP_next(&f.pp);
@@ -72,15 +78,16 @@ static void test_scratch_buffers(void) {
                 memcmp(tok->range.start, expected, strlen(expected)) == 0,
             "the spelling");
       }
+      SMLoc spelling = SourceMgr_getSpellingLoc(sm, tok->range.start);
       SourceBufferLineInfo info;
-      TEST_ASSERT(SourceMgr_getLineInfo(sm, tok->range.start, &info), "located");
+      TEST_ASSERT(SourceMgr_getLineInfo(sm, spelling, &info), "located");
       TEST_ASSERT(strcmp(info.physicalFileName->data, "<scratch space>") == 0, "scratch space");
       // Each token is a whole line of its buffer.
       TEST_ASSERT(
-          info.lineContents.data == tok->range.start &&
+          info.lineContents.data == spelling &&
               info.lineContents.length == SMRange_size(tok->range),
           "a line of its own");
-      BufferID buf = SourceMgr_findBufferContainingLoc(sm, tok->range.start);
+      BufferID buf = SourceMgr_findBufferContainingLoc(sm, spelling);
       if (buf != prevBuf) {
         ++buffers;
         prevBuf = buf;

@@ -25,6 +25,7 @@ extern int test_fixedsizepool_main(void);
 extern int test_sourcebuffer_main(void);
 extern int test_sourcemgr_main(void);
 extern int test_diagnostic_render_main(void);
+extern int test_expansion_loc_main(void);
 extern int test_xmalloc_main(void);
 extern int test_uintptr_table_main(void);
 extern int test_stringbuffer_main(void);
@@ -42,6 +43,7 @@ extern int test_parsestring_main(void);
 extern int test_parsehostfloat_main(void);
 extern int test_parsehostint_main(void);
 extern int test_pplex_main(void);
+extern int test_pp_locations_main(void);
 extern int test_pp_macros_main(void);
 extern int test_pp_ops_main(void);
 extern int test_small_vector_main(void);
@@ -59,6 +61,7 @@ static Test tests[] = {
     {"sourcebuffer", test_sourcebuffer_main},
     {"sourcemgr", test_sourcemgr_main},
     {"diagnostic_render", test_diagnostic_render_main},
+    {"expansion_loc", test_expansion_loc_main},
     {"xmalloc", test_xmalloc_main},
     {"uintptr_table", test_uintptr_table_main},
     {"stringbuffer", test_stringbuffer_main},
@@ -76,6 +79,7 @@ static Test tests[] = {
     {"parsehostfloat", test_parsehostfloat_main},
     {"parsehostint", test_parsehostint_main},
     {"pplex", test_pplex_main},
+    {"pp_locations", test_pp_locations_main},
     {"pp_macros", test_pp_macros_main},
     {"pp_ops", test_pp_ops_main},
     {"small_vector", test_small_vector_main},

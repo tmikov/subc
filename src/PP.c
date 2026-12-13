@@ -4,8 +4,6 @@
 
 #include "PPInternal.h"
 
-#include "xmalloc.h"
-
 #include <string.h>
 
 /// Returned by PP_readSource() when it stops at a directive.
@@ -14,11 +12,35 @@ static const Token s_directiveTok = {.kind = TOK_EOF};
 /// The size of a scratch buffer, unless a text needs a larger one.
 #define PP_SCRATCH_BUFFER_SIZE 4096
 
+/// The size of an expansion buffer, unless a line needs a larger one.
+#define PP_EXPANSION_BUFFER_SIZE 65536
+
 /// \param identTable The identifier table.
 /// \param str A NUL-terminated identifier.
 /// \return the identifier \p str, interned in \p identTable.
 static UniqString *internIdent(StringTable *identTable, const char *str) {
   return StringTable_getString(identTable, StringRef_fromCString(str));
+}
+
+/// Initialize a line buffer that has no buffer yet.
+///
+/// \param lb The line buffer.
+/// \param st The string table for its file name.
+/// \param name The NUL-terminated file name of its buffers.
+/// \param chunkSize The size of a buffer, unless a line needs a larger one.
+/// \param expansions Whether the buffers record expansions.
+static void initLineBuffer(
+    PPLineBuffer *lb,
+    StringTable *st,
+    const char *name,
+    size_t chunkSize,
+    bool expansions) {
+  lb->name = StringTable_getString(st, StringRef_fromCString(name));
+  lb->chunkSize = chunkSize;
+  lb->expansions = expansions;
+  lb->buf = NULL;
+  lb->cur = NULL;
+  lb->left = 0;
 }
 
 void PP_init(PP *pp, BumpAlloc *alloc, SourceMgr *sm, StringTable *identTable, StringTable *st) {
@@ -31,10 +53,9 @@ void PP_init(PP *pp, BumpAlloc *alloc, SourceMgr *sm, StringTable *identTable, S
   PPLex_init(&pp->scratchLex_, alloc, sm, identTable);
   pp->alloc_ = alloc;
   pp->st_ = st;
-  pp->scratchName_ = StringTable_getString(st, StringRef_fromCString("<scratch space>"));
-  pp->scratchBuf_ = NULL;
-  pp->scratchCur_ = NULL;
-  pp->scratchLeft_ = 0;
+  initLineBuffer(&pp->scratch_, st, "<scratch space>", PP_SCRATCH_BUFFER_SIZE, false);
+  initLineBuffer(&pp->expansions_, st, "<macro expansion>", PP_EXPANSION_BUFFER_SIZE, true);
+  pp->expansionLineLimit_ = SOURCEBUFFER_MAX_EXPANSION_SIZE - 1;
   pp->space_.start = PP_addScratchText(pp, " ", 1);
   pp->space_.end = pp->space_.start + 1;
 
@@ -158,44 +179,4 @@ const Token *PP_readSource(PP *pp, bool stopAtDirective) {
     checkVaArgs(pp, tok);
     return tok;
   }
-}
-
-/// Add a new scratch buffer of \p size bytes, filled with spaces, to the SourceMgr and make it
-/// the current one.
-///
-/// \param pp The preprocessor.
-/// \param size The size of the buffer, not counting its NUL terminator (must not be 0).
-static void newScratchBuffer(PP *pp, size_t size) {
-  char *data = BumpAlloc_alloc(pp->alloc_, size + 1);
-  memset(data, ' ', size);
-  data[size] = '\0';
-
-  BufferZ bufZ;
-  BufferZ_init(&bufZ, data, data + size, NULL, NULL);
-  SourceBuffer *sb = xmalloc(sizeof(SourceBuffer));
-  SourceBuffer_init(sb, &bufZ, pp->scratchName_, NULL);
-  SourceMgr_addBuffer(PP_getSourceMgr(pp), sb);
-  pp->scratchBuf_ = sb;
-  pp->scratchCur_ = data;
-  pp->scratchLeft_ = size;
-}
-
-SMLoc PP_addScratchText(PP *pp, const char *text, size_t len) {
-  assert(pp != NULL && "pp cannot be NULL");
-  assert(text != NULL && "text cannot be NULL");
-  assert(len != 0 && "a scratch text cannot be empty");
-  assert(memchr(text, '\n', len) == NULL && "a scratch text cannot contain a new-line");
-
-  // The text and its new-line.
-  if (pp->scratchLeft_ <= len)
-    newScratchBuffer(pp, len < PP_SCRATCH_BUFFER_SIZE ? PP_SCRATCH_BUFFER_SIZE : len + 1);
-  char *start = pp->scratchCur_;
-  memcpy(start, text, len);
-  start[len] = '\n';
-  pp->scratchCur_ += len + 1;
-  pp->scratchLeft_ -= len + 1;
-  // A final new-line does not start a line.
-  if (pp->scratchLeft_)
-    SourceBuffer_appendPhysicalLine(pp->scratchBuf_, pp->scratchCur_);
-  return start;
 }

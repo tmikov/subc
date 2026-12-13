@@ -10,6 +10,7 @@
 
 #include "test_common.h"
 
+#include "ExpansionWriter.h"
 #include "SourceMgr.h"
 #include "xmalloc.h"
 
@@ -226,16 +227,20 @@ static void testNoSourceLine(void) {
   Fixture_done(&f);
 }
 
-/// A diagnostic without a known location.
+/// A diagnostic without a known location: only a note has no "<unknown>:" prefix.
 static void testNoLocation(void) {
   RenderFixture f;
   Fixture_init(&f, "x\n");
   SourceMgr_reportError(&f.sm, NULL, "none");
   SourceMgr_reportFatal(&f.sm, "elsewhere", "outside");
+  SourceMgr_reportWarning(&f.sm, NULL, WARN_NONE, "unplaced");
+  SourceMgr_reportNote(&f.sm, NULL, "nowhere");
   EXPECT_OUTPUT(
       &f,
       "<unknown>: error: none\n"
-      "<unknown>: fatal error: outside\n",
+      "<unknown>: fatal error: outside\n"
+      "<unknown>: warning: unplaced\n"
+      "note: nowhere\n",
       "no location");
   Fixture_done(&f);
 }
@@ -290,7 +295,7 @@ static void testSecondaryLocsAndNotes(void) {
       "t.c:1:1: note: first here\n"
       "int x = a + b;\n"
       "^\n"
-      "<unknown>: note: nowhere\n"
+      "note: nowhere\n"
       "t.c:1:5: note: see this\n"
       "int x = a + b;\n"
       "    ^\n",
@@ -565,6 +570,126 @@ static void testControlChars(void) {
   Fixture_done(&f);
 }
 
+/// The source of the macro expansion tests: a macro invoked from an argument of another.
+static const char *const kMacroSource =
+    "#define ADD(a, b)  (a + b)\n"
+    "#define FOO(a)     ADD(a, \"\\xNN\")\n"
+    ";FOO(\"\\xTT\")\n";
+
+/// A diagnostic in a macro expansion is shown at the macro name in the source, followed by a note
+/// at the definition.
+static void testMacroExpansion(void) {
+  RenderFixture f;
+  Fixture_init(&f, kMacroSource);
+  ExpansionWriter w;
+  ExpansionWriter_init(&w, &f.sm, &f.st, 4096);
+  FooLocs locs;
+  ExpansionWriter_writeFoo(&w, &w, f.src, NULL, &locs);
+  SMLoc nn2 = locs.nn2;
+
+  SourceMgr_reportErrorWithRange(&f.sm, (SMRange){nn2 + 1, nn2 + 3}, "bad");
+  EXPECT_OUTPUT(
+      &f,
+      "t.c:3:2: error: bad\n"
+      ";FOO(\"\\xTT\")\n"
+      " ^~~\n"
+      "t.c:2:28: note: expanded from macro 'FOO'\n"
+      "#define FOO(a)     ADD(a, \"\\xNN\")\n"
+      "                           ^~\n",
+      "a diagnostic in a macro expansion");
+  ExpansionWriter_done(&w);
+  Fixture_done(&f);
+}
+
+/// Report the error of testMacroExpansion() twice with a diagnostic limit of 1, the second time as
+/// a warning promoted to an error if \p warning is true, and check how the second is rendered.
+static void checkLimitNoteInMacroExpansion(bool warning) {
+  RenderFixture f;
+  Fixture_init(&f, kMacroSource);
+  ExpansionWriter w;
+  ExpansionWriter_init(&w, &f.sm, &f.st, 4096);
+  FooLocs locs;
+  ExpansionWriter_writeFoo(&w, &w, f.src, NULL, &locs);
+  SMLoc nn2 = locs.nn2;
+  DiagnosticOptions opts = *SourceMgr_getDiagnosticOptions(&f.sm);
+  opts.maxDiagnostics = 1;
+  SourceMgr_setDiagnosticOptions(&f.sm, &opts);
+  SourceMgr_setWarningState(&f.sm, WARN_NONE, WARN_STATE_ERROR);
+
+  SMRange range = {nn2 + 1, nn2 + 3};
+  SourceMgr_reportErrorWithRange(&f.sm, range, "bad");
+  size_t firstLength = strlen(Fixture_output(&f));
+  if (warning)
+    SourceMgr_reportWarningWithRange(&f.sm, range, WARN_NONE, "bad");
+  else
+    SourceMgr_reportErrorWithRange(&f.sm, range, "bad");
+  const char *expected =
+      "t.c:3:2: note: diagnostic limit reached\n"
+      ";FOO(\"\\xTT\")\n"
+      " ^\n";
+  const char *second = Fixture_output(&f) + firstLength;
+  if (strcmp(second, expected) != 0)
+    printf("Expected:\n[%s]\nActual:\n[%s]\n", expected, second);
+  TEST_ASSERT(strcmp(second, expected) == 0, "the limit note in a macro expansion");
+  ExpansionWriter_done(&w);
+  Fixture_done(&f);
+}
+
+/// The diagnostic limit note is shown at the macro name in the source, without notes.
+static void testLimitNoteInMacroExpansion(void) {
+  checkLimitNoteInMacroExpansion(false);
+  checkLimitNoteInMacroExpansion(true);
+}
+
+/// A backtrace longer than the macro backtrace limit shows the skipping note without a location
+/// prefix.
+static void testBacktraceOverLimit(void) {
+  // Each "#define Mi Mi+1" line is 14 bytes long, "#define M7 @" 13; the invocation is on line
+  // 9.
+  RenderFixture f;
+  Fixture_init(
+      &f,
+      "#define M0 M1\n"
+      "#define M1 M2\n"
+      "#define M2 M3\n"
+      "#define M3 M4\n"
+      "#define M4 M5\n"
+      "#define M5 M6\n"
+      "#define M6 M7\n"
+      "#define M7 @\n"
+      "M0\n");
+  ExpansionWriter w;
+  ExpansionWriter_init(&w, &f.sm, &f.st, 4096);
+  SMLoc invocation = f.src + 7 * 14 + 13;
+  for (unsigned i = 0; i < 8; ++i) {
+    char name[3] = {'M', (char)('0' + i), '\0'};
+    char body[3] = {'M', (char)('1' + i), '\0'};
+    ExpansionWriter_lineBegin(&w, name, invocation);
+    invocation = ExpansionWriter_lineAdd(&w, i == 7 ? "@" : body, f.src + 14 * i + 11, false);
+    ExpansionWriter_lineEnd(&w);
+  }
+  DiagnosticOptions opts = *SourceMgr_getDiagnosticOptions(&f.sm);
+  opts.macroBacktraceLimit = 2;
+  SourceMgr_setDiagnosticOptions(&f.sm, &opts);
+
+  SourceMgr_reportError(&f.sm, invocation, "bad");
+  EXPECT_OUTPUT(
+      &f,
+      "t.c:9:1: error: bad\n"
+      "M0\n"
+      "^~\n"
+      "t.c:1:12: note: expanded from macro 'M0'\n"
+      "#define M0 M1\n"
+      "           ^\n"
+      "note: (skipping 6 macro expansions)\n"
+      "t.c:8:12: note: expanded from macro 'M7'\n"
+      "#define M7 @\n"
+      "           ^\n",
+      "a backtrace over the limit");
+  ExpansionWriter_done(&w);
+  Fixture_done(&f);
+}
+
 int test_diagnostic_render_main(void) {
   printf("Running diagnostic rendering tests...\n");
 
@@ -584,6 +709,9 @@ int test_diagnostic_render_main(void) {
   testStrayContinuationBytes();
   testInsideMultiByte();
   testInvalidLeadBytes();
+  testMacroExpansion();
+  testLimitNoteInMacroExpansion();
+  testBacktraceOverLimit();
 
   TEST_PASS();
   return 0;

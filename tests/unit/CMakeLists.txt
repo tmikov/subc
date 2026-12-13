@@ -6,12 +6,14 @@ include_directories(${PROJECT_SOURCE_DIR}/src)
 # Consolidated test executable
 add_executable(all_tests
     consolidated_tests.c
+    ExpansionWriter.c
     PPFixture.c
     TestSourceMgr.c
     test_algo.c
     test_bufferz.c
     test_bumpallocator.c
     test_diagnostic_render.c
+    test_expansion_loc.c
     test_file_reader.c
     test_fixedsizepool.c
     test_growable_buffer.c
@@ -20,6 +22,7 @@ add_executable(all_tests
     test_parsehostfloat.c
     test_parsehostint.c
     test_parsestring.c
+    test_pp_locations.c
     test_pp_macros.c
     test_pp_ops.c
     test_pplex.c
@@ -59,6 +62,7 @@ add_test(NAME file_reader COMMAND all_tests file_reader)
 add_test(NAME sourcebuffer COMMAND all_tests sourcebuffer)
 add_test(NAME sourcemgr COMMAND all_tests sourcemgr)
 add_test(NAME diagnostic_render COMMAND all_tests diagnostic_render)
+add_test(NAME expansion_loc COMMAND all_tests expansion_loc)
 add_test(NAME testsourcemgr COMMAND all_tests testsourcemgr)
 add_test(NAME xmalloc COMMAND all_tests xmalloc)
 add_test(NAME uintptr_table COMMAND all_tests uintptr_table)
@@ -76,6 +80,7 @@ add_test(NAME parsestring COMMAND all_tests parsestring)
 add_test(NAME parsehostfloat COMMAND all_tests parsehostfloat)
 add_test(NAME parsehostint COMMAND all_tests parsehostint)
 add_test(NAME pplex COMMAND all_tests pplex)
+add_test(NAME pp_locations COMMAND all_tests pp_locations)
 add_test(NAME pp_macros COMMAND all_tests pp_macros)
 add_test(NAME pp_ops COMMAND all_tests pp_ops)
 add_test(NAME small_vector COMMAND all_tests small_vector)

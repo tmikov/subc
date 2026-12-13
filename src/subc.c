@@ -32,8 +32,9 @@ static const char *logicalFileName(const SourceBufferLineInfo *info) {
   return info->physicalFileName ? info->physicalFileName->data : "<unknown>";
 }
 
-/// With --debug, print a token and the location of its macro invocation, if any, to stderr.
-/// Locations are logical, and columns are 1-based, like those of diagnostics.
+/// With --debug, print a token, at the location of its spelling, and the location of its
+/// outermost macro invocation, if it comes from a macro expansion, to stderr. Locations are
+/// logical, and columns are 1-based, like those of diagnostics.
 ///
 /// \param sm The source manager of the token's buffers.
 /// \param tok The token to print (not white space or a new-line).
@@ -42,7 +43,7 @@ static void debugToken(SourceMgr *sm, const Token *tok) {
     return;
   SourceBufferLineInfo lineInfo;
 
-  if (!SourceMgr_getLineInfo(sm, tok->range.start, &lineInfo)) {
+  if (!SourceMgr_getLineInfo(sm, SourceMgr_getSpellingLoc(sm, tok->range.start), &lineInfo)) {
     fprintf(stderr, "tok %s at unknown location\n", TokenKind_str(tok->kind));
     return;
   }
@@ -55,7 +56,8 @@ static void debugToken(SourceMgr *sm, const Token *tok) {
       lineInfo.loc - lineInfo.lineContents.data + 1);
   fwrite(tok->range.start, 1, SMRange_size(tok->range), stderr);
   fprintf(stderr, "'\n");
-  if (tok->macroInvocation && SourceMgr_getLineInfo(sm, tok->macroInvocation, &lineInfo)) {
+  SMLoc invocation = SourceMgr_getExpansionLoc(sm, tok->range.start);
+  if (invocation != tok->range.start && SourceMgr_getLineInfo(sm, invocation, &lineInfo)) {
     fprintf(
         stderr,
         "  macro invocation at %s:%3zu:%3td\n",
@@ -241,6 +243,49 @@ static void endOutputLine(const Token *last) {
   putchar('\n');
 }
 
+/// The source line of the tokens of the last expansion line seen by findOutputLine().
+typedef struct OutputLineCache {
+  /// The bounds of the expansion line, as integers: they are compared with locations in other
+  /// buffers. Both 0 if there is none.
+  uintptr_t start, end;
+  /// Whether \c info is valid.
+  bool located;
+  /// The line of the expansion location of the expansion line.
+  SourceBufferLineInfo info;
+} OutputLineCache;
+
+/// Find the source line that a token is printed on: the line of its expansion location. All the
+/// tokens of one expansion line have the same expansion location, so the result for the last
+/// expansion line is kept in \p cache, and a token in that line costs no buffer lookup.
+///
+/// \param sm The source manager.
+/// \param loc The start of the token.
+/// \param cache The result for the last expansion line seen.
+/// \param info Receives the line information if the function returns true.
+/// \return false if the line is unknown.
+static bool
+findOutputLine(SourceMgr *sm, SMLoc loc, OutputLineCache *cache, SourceBufferLineInfo *info) {
+  if ((uintptr_t)loc >= cache->start && (uintptr_t)loc < cache->end) {
+    *info = cache->info;
+    return cache->located;
+  }
+  BufferID id = SourceMgr_findBufferContainingLoc(sm, loc);
+  if (id == INVALID_BUFFER_ID)
+    return false;
+  SourceBuffer *buffer = SourceMgr_getBuffer(sm, id);
+  SourceExpansionInfo expansion;
+  if (!SourceBuffer_hasExpansions(buffer) ||
+      !SourceBuffer_getExpansionInfo(buffer, loc, &expansion))
+    return SourceBuffer_getLineInfo(buffer, loc, info);
+
+  SMLoc expansionLoc = SourceMgr_getExpansionLocAndBuffer(sm, expansion.invocationLoc, &buffer);
+  cache->start = (uintptr_t)expansion.line.start;
+  cache->end = (uintptr_t)expansion.line.end;
+  cache->located = buffer && SourceBuffer_getLineInfo(buffer, expansionLoc, &cache->info);
+  *info = cache->info;
+  return cache->located;
+}
+
 /// Preprocess mode (-E): print the preprocessed tokens to stdout, with line markers where the
 /// output would otherwise not follow the logical source lines. White space is printed as as many
 /// spaces as it is wide up to its first new-line (so a comment becomes spaces), and a space is
@@ -276,6 +321,7 @@ static void preprocess(PP *pp) {
   // if that is on logical line pendingWsLine.
   size_t pendingWs = 0;
   size_t pendingWsLine = 0;
+  OutputLineCache cache = {0};
 
   while ((tok = PP_next(pp))->kind != TOK_EOF) {
     if (tok->kind == TOK_EOL) {
@@ -285,8 +331,7 @@ static void preprocess(PP *pp) {
     }
 
     SourceBufferLineInfo info;
-    bool located = SourceMgr_getLineInfo(
-        PP_getSourceMgr(pp), tok->macroInvocation ? tok->macroInvocation : tok->range.start, &info);
+    bool located = findOutputLine(PP_getSourceMgr(pp), tok->range.start, &cache, &info);
     // A new logical file, a different logical line, the same one again after a #line
     // directive, or the rest of a line whose '#' was kept on the previous output line.
     bool newFile = located && info.logicalFileName && info.logicalFileName != filename;

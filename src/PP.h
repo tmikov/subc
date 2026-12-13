@@ -20,11 +20,17 @@
 /// lines and directive lines produce no tokens at all, and new-lines inside a macro invocation
 /// are white space within it (C11 6.10.3p10).
 ///
-/// Every token produced by a macro expansion has Token::macroInvocation set to the location of
-/// the name of the outermost macro invocation in the source, while its range keeps its spelling
-/// (in the source, in a macro definition, or, for a token created by # or ##, on its own line
-/// of a "<scratch space>" buffer added to the SourceMgr). An identifier that must never be
-/// macro-expanded again (C11 6.10.3.4p2) has TOKEN_FLAG_MACRO_PAINTED.
+/// The result of every macro expansion is written as a line of a "<macro expansion>" buffer
+/// added to the SourceMgr (an expansion buffer, see SourceBuffer.h), and the range of each of
+/// its tokens is its copy in that line. A token comes from a macro expansion exactly when its
+/// range is in an expansion buffer. The buffer records the macro and its invocation, and where
+/// each token was before it was copied: in the source, in a macro definition, in another
+/// expansion buffer, or, for a token created by # or ##, on its own line of a "<scratch space>"
+/// buffer added to the SourceMgr. SourceMgr resolves locations in expansion buffers
+/// (SourceMgr_getSpellingLoc() and the related functions) and reports diagnostics at them in
+/// the code the user wrote. White space in an expansion line is written as spaces. An
+/// identifier that must never be macro-expanded again (C11 6.10.3.4p2) has
+/// TOKEN_FLAG_MACRO_PAINTED.
 ///
 /// All fields of PP are private: use the functions below.
 
@@ -32,6 +38,18 @@
 #include "PPLex.h"
 #include "StringTable.h"
 #include "UintptrVoidTable.h"
+
+/// A series of buffers of the SourceMgr that the preprocessor writes line by line. The part of
+/// a buffer after its last line is filled with spaces until a line is written there. Private to
+/// the PP implementation (see PPInternal.h).
+typedef struct PPLineBuffer {
+  UniqString *name; ///< The file name of the buffers
+  size_t chunkSize; ///< The size of a buffer, unless a line needs a larger one
+  bool expansions; ///< Whether the buffers record expansions
+  SourceBuffer *buf; ///< The buffer being filled, or NULL
+  char *cur; ///< Where the next line starts in \c buf
+  size_t left; ///< Number of bytes from \c cur to the end of \c buf
+} PPLineBuffer;
 
 /// A context of the macro expansion stack. Private to the PP implementation (see PPInternal.h).
 struct PPContext;
@@ -42,20 +60,17 @@ struct PP {
   PPLex lex_;
   /// A second lexer, used to re-lex the result of the ## operator.
   PPLex scratchLex_;
-  /// Allocator for the text of scratch buffers.
+  /// Allocator for the text of the scratch and expansion buffers.
   BumpAlloc *alloc_;
   /// String table for the file names of #line directives.
   StringTable *st_;
-  /// The file name of the scratch buffers holding tokens created by # and ##.
-  UniqString *scratchName_;
-  /// The scratch buffer being filled: the text of each token is a line of it, and the part
-  /// after the last line is filled with spaces.
-  SourceBuffer *scratchBuf_;
-  /// Where the next text goes in \c scratchBuf_: the start of its last physical line, or its
-  /// end when it is full.
-  char *scratchCur_;
-  /// Number of bytes from \c scratchCur_ to the end of \c scratchBuf_.
-  size_t scratchLeft_;
+  /// The "<scratch space>" buffers: each token created by # or ## is spelled on a line of its
+  /// own.
+  PPLineBuffer scratch_;
+  /// The "<macro expansion>" buffers: the result of each macro expansion is a line of them.
+  PPLineBuffer expansions_;
+  /// The largest length of an expansion line, not counting its new-line.
+  size_t expansionLineLimit_;
   /// A single space in a scratch buffer: the spelling of all white space inside macro
   /// arguments, so that a new-line there reads as a space to consumers of the tokens.
   SMRange space_;
@@ -97,18 +112,21 @@ typedef struct PP PP;
 /// PP_next() can be called.
 ///
 /// \param pp The preprocessor to initialize (must not be NULL).
-/// \param alloc Allocator for continuation and scratch buffers (must not be NULL). The SourceMgr
-///   keeps these buffers, so \p alloc must outlive the tokens and every use of their locations,
-///   such as a diagnostic reported at one.
-/// \param sm Source manager for diagnostics; continuation and scratch buffers are added to it
-///   (must not be NULL). The macro definitions refer to the text of the buffers it owns, so it
-///   must outlive the preprocessor.
-/// \param identTable String table for identifiers (must not be NULL).
+/// \param alloc Allocator for the text of continuation, scratch and expansion buffers (must not
+///   be NULL). The SourceMgr keeps these buffers, so \p alloc must outlive the tokens and every
+///   use of their locations, such as a diagnostic reported at one, also after PP_done().
+/// \param sm Source manager for diagnostics; continuation, scratch and expansion buffers are
+///   added to it (must not be NULL). The macro definitions refer to the text of the buffers it
+///   owns, so it must outlive the preprocessor.
+/// \param identTable String table for identifiers (must not be NULL). The expansion buffers
+///   borrow the macro names from it, so like \p alloc it must outlive every use of a location in
+///   an expansion buffer.
 /// \param st String table for the file names of #line directives (must not be NULL).
 void PP_init(PP *pp, BumpAlloc *alloc, SourceMgr *sm, StringTable *identTable, StringTable *st);
 
 /// Release the resources of the preprocessor, including its macro definitions. Calling it again
-/// is harmless.
+/// is harmless. The buffers added to the SourceMgr stay there, and locations in them stay
+/// usable.
 ///
 /// \param pp The preprocessor (must not be NULL).
 void PP_done(PP *pp);

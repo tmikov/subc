@@ -3,7 +3,8 @@
 
 /// \file PPInternal.h
 /// Private declarations shared by the files of the preprocessor: PP.c (the token source and
-/// the public API), PPDirective.c (directives) and PPExpand.c (macro expansion).
+/// the public API), PPDirective.c (directives), PPExpand.c (macro expansion) and PPBuffers.c
+/// (the buffers the preprocessor writes).
 ///
 /// Tokens come from a stack of contexts. Each context holds a sequence of tokens: the result of
 /// a macro expansion, an argument being pre-expanded, or tokens pushed back after looking for
@@ -66,16 +67,55 @@ typedef struct PPContext {
 /// \return the token, valid until the next call.
 const Token *PP_readSource(PP *pp, bool stopAtDirective);
 
+/// Reserve a line of up to \p maxLen bytes and its new-line in the buffer \p lb fills, adding a
+/// new buffer to the SourceMgr if the current one has no room for it. The line is the last
+/// physical line of the buffer (lb->buf on return) until PP_endLine() ends it.
+///
+/// \param pp The preprocessor (must not be NULL).
+/// \param lb The line buffer (must not be NULL).
+/// \param maxLen The largest length of the line, not counting its new-line.
+/// \return where to write it.
+char *PP_beginLine(PP *pp, PPLineBuffer *lb, size_t maxLen);
+
+/// End the line begun with PP_beginLine() after \p len bytes (at most the reserved ones): write
+/// its new-line and start the next physical line after it.
+///
+/// \param lb The line buffer (must not be NULL).
+/// \param len The length of the line, not counting its new-line.
+void PP_endLine(PPLineBuffer *lb, size_t len);
+
 /// Copy \p len bytes of \p text to a new line of a "<scratch space>" buffer of the SourceMgr
-/// (PP::scratchBuf_ on return), so that a token can be spelled there. The texts share large
+/// (PP::scratch_.buf on return), so that a token can be spelled there. The texts share large
 /// buffers, one per line; a new buffer is added to the SourceMgr when the current one is full.
 ///
 /// \param pp The preprocessor (must not be NULL).
 /// \param text The text (must not be NULL). It must not contain a new-line.
 /// \param len Its length in bytes (must not be 0).
-/// \return the location of the copy, the start of a physical line of PP::scratchBuf_. A new-line
+/// \return the location of the copy, the start of a physical line of PP::scratch_.buf. A new-line
 ///   follows it.
 SMLoc PP_addScratchText(PP *pp, const char *text, size_t len);
+
+/// Write the expansion line of \p toks to an expansion buffer and point their ranges into it: the
+/// spellings of the tokens in order (white space as spaces, as many as it has bytes before its
+/// first new-line or carriage return, at least one), then a new-line. A token that continues the
+/// origin entry of the token before it is written right after it, any other after a separator
+/// space. The buffer records an expansion of \p macro invoked at the macro name \p name, and the
+/// origin entries of the tokens. TOKEN_FLAG_PP_ARGUMENT marks the argument tokens; it is cleared on
+/// every token.
+///
+/// \param pp The preprocessor (must not be NULL).
+/// \param macro The macro that was expanded (must not be NULL).
+/// \param name The macro name token of the invocation (must not be NULL).
+/// \param toks vector<Token>: the tokens of the expansion (not empty, without placemarkers).
+/// \return false if the line would be longer than PP::expansionLineLimit_: the error is
+///   reported at \p name and \p toks is emptied.
+bool PP_writeExpansionLine(PP *pp, const PPMacro *macro, const Token *name, VarSizeVector *toks);
+
+/// For tests: set the largest length of an expansion line, not counting its new-line.
+///
+/// \param pp The preprocessor (must not be NULL).
+/// \param limit The limit, less than SOURCEBUFFER_MAX_EXPANSION_SIZE.
+void PP_setExpansionLineLimit(PP *pp, size_t limit);
 
 /// Warn about a use of __VA_ARGS__ outside the replacement list of a variadic macro (C11
 /// 6.10.3p5).
