@@ -155,6 +155,12 @@ static void test_locations(void) {
   checkLocs(
       "#define EMPTY\n#define F(x) x\nF(EMPTY y)\n",
       "_1=<scratch space>:1:1,<scratch space>:1:1,3:1 y=3:9,3:9,3:1 $");
+  // An argument that comes out of another expansion line, with separators.
+  checkLocs(
+      "#define ADD(a, b) ((a) + (b))\n#define ID(x) x\nID(ADD(1, 2))\n",
+      "(=1:19,3:4,3:1 (=1:20,3:4,3:1 1=3:8,3:8,3:1 )=1:22,3:4,3:1 _1=1:23,3:4,3:1 "
+      "+=1:24,3:4,3:1 _1=1:25,3:4,3:1 (=1:26,3:4,3:1 2=3:11,3:11,3:1 )=1:28,3:4,3:1 "
+      ")=1:29,3:4,3:1 $");
 }
 
 /// Read the next token that is not a new-line.
@@ -220,6 +226,92 @@ static void test_shared_entry(void) {
       SourceMgr_getSpellingLoc(&f.tsm.sm, ws.range.end) ==
           SourceMgr_getSpellingLoc(&f.tsm.sm, ws.range.start),
       "leading white space has length 0");
+  PPFixture_done(&f);
+}
+
+/// The most tokens checkEntries() reads.
+#define MAX_ENTRY_TOKENS 16
+
+/// Preprocess \p src, which must produce at most MAX_ENTRY_TOKENS tokens that are not new-lines,
+/// all in one expansion buffer, and check that the buffer has \p entries origin entries and that
+/// the token at index \p last starts \p distance bytes after the token at index \p first (the
+/// indexes count white space and not new-lines).
+///
+/// \param f Receives the preprocessor, still initialized on return, so that the caller can check
+///   more and must call PPFixture_done().
+/// \param src The source.
+/// \param toks Receives the tokens, at least MAX_ENTRY_TOKENS of them.
+/// \param entries The expected number of origin entries.
+/// \param first The index of the first token.
+/// \param last The index of the last token.
+/// \param distance The expected distance in bytes.
+static void checkEntries(
+    PPFixture *f,
+    const char *src,
+    Token *toks,
+    size_t entries,
+    size_t first,
+    size_t last,
+    ptrdiff_t distance) {
+  PPFixture_init(f, src);
+  size_t n = 0;
+  for (const Token *tok; (tok = PP_next(&f->pp))->kind != TOK_EOF;) {
+    if (tok->kind == TOK_EOL)
+      continue;
+    TEST_ASSERT(n < MAX_ENTRY_TOKENS, "too many tokens");
+    toks[n++] = *tok;
+  }
+  TEST_ASSERT(first < n && last < n, "enough tokens");
+  SourceMgr *sm = &f->tsm.sm;
+  BufferID id = SourceMgr_findBufferContainingLoc(sm, toks[first].range.start);
+  TEST_ASSERT(
+      id != INVALID_BUFFER_ID &&
+          SourceMgr_findBufferContainingLoc(sm, toks[last].range.start) == id,
+      "one buffer");
+  size_t count = SourceBuffer_getOriginEntryCount(SourceMgr_getBuffer(sm, id));
+  ptrdiff_t actual = toks[last].range.start - toks[first].range.start;
+  if (count != entries || actual != distance) {
+    printf(
+        "  source:\n%s\n  expected %zu entries, distance %td; actual %zu entries, distance %td\n",
+        src,
+        entries,
+        distance,
+        count,
+        actual);
+    TEST_FAIL("unexpected entries");
+  }
+}
+
+/// Tokens whose origin is one byte past where the current entry maps the write position
+/// continue the entry after a filler byte.
+static void test_entry_sharing(void) {
+  PPFixture f;
+  Token toks[MAX_ENTRY_TOKENS];
+  // The argument of ID comes out of the line of ADD, with separators: one entry for it.
+  checkEntries(
+      &f, "#define ADD(a, b) ((a) + (b))\n#define ID(x) x\nID(ADD(1, 2))\n", toks, 6, 0, 10, 14);
+  PPFixture_done(&f);
+  checkEntries(&f, "#define F(x,y) x y\nF(a,b)\n", toks, 1, 0, 2, 2);
+  PPFixture_done(&f);
+
+  // A filler after white space maps to the byte before the origin of b, the space after the
+  // comma; a separator would have mapped to the comma.
+  checkEntries(&f, "#define F(x,y) x y\nF(a, b)\n", toks, 1, 0, 2, 3);
+  SourceMgr *sm = &f.tsm.sm;
+  SMLoc a = toks[0].range.start, b = toks[2].range.start;
+  TEST_ASSERT(isAt(sm, SourceMgr_getSpellingLoc(sm, b - 1), 2, 5), "the filler");
+  SMRange range = SourceMgr_getSpellingRange(sm, (SMRange){a, b});
+  TEST_ASSERT(isAt(sm, range.start, 2, 3) && isAt(sm, range.end, 2, 6), "a range up to b");
+  PPFixture_done(&f);
+
+  // Two bytes past: a new entry.
+  checkEntries(&f, "#define F(x,y) x y\nF(a,  b)\n", toks, 2, 0, 2, 3);
+  PPFixture_done(&f);
+  // One byte before: a new entry after a separator, not a wrapped gap of one.
+  checkEntries(&f, "#define F(x,y) x  y\nF(a,b)\n", toks, 2, 0, 2, 4);
+  PPFixture_done(&f);
+  // Three bytes past, in the line of ID: a new entry.
+  checkEntries(&f, "#define ID(x) x\n#define CALL ID(a    b)\nCALL\n", toks, 3, 0, 2, 3);
   PPFixture_done(&f);
 }
 
@@ -291,7 +383,7 @@ static void test_expansion_too_large(void) {
   // One entry: no separators.
   checkLimit("#define M a+b+c\nM x\n", 5, "a + b + c x $", 0);
   checkLimit("#define M a+b+c\nM x\n", 4, "x $", 1);
-  // A separator before b.
+  // A filler before b: it counts towards the limit.
   checkLimit("#define F(x,y) x y\nF(a, b) x\n", 4, "a b x $", 0);
   checkLimit("#define F(x,y) x y\nF(a, b) x\n", 3, "x $", 1);
 }
@@ -430,6 +522,7 @@ int test_pp_locations_main(void) {
   printf("Running PP location tests...\n");
   PPFixture_runIsolated(test_locations, "locations");
   PPFixture_runIsolated(test_shared_entry, "shared entries");
+  PPFixture_runIsolated(test_entry_sharing, "entries continued across a filler");
   PPFixture_runIsolated(test_location_after_done, "location after PP_done()");
   PPFixture_runIsolated(test_expansion_too_large, "expansion too large");
   PPFixture_runIsolated(test_diagnostics, "diagnostics");

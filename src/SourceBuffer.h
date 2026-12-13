@@ -16,12 +16,13 @@
 /// An origin entry has a start, a length, an origin and a flag saying whether its tokens are
 /// argument tokens. SourceBuffer_getExpansionInfo() maps a location L in a line with the last
 /// entry of the line whose start is not after L: with k = L - start, limited to the entry's
-/// length, the result is the entry's origin + k. So every byte within the length maps to the byte
-/// it is a copy of, and the bytes after the length, up to the next entry or the end of the line
-/// (white space and separators), map to the entry's origin + length: the end of the spelling of
-/// the token before them. A location before the first entry of its line has no mapping. This file
-/// only stores and looks up the entries: the preprocessor's PP_writeExpansionLine() decides which
-/// bytes share an entry.
+/// length, the result is the entry's origin + k. So every byte of a token within the length maps to
+/// the byte it is a copy of; the bytes between two tokens within the length (white space and
+/// filler bytes) map to the bytes between them in their origin; and the bytes after the length, up
+/// to the next entry or the end of the line (white space and separators), map to the entry's
+/// origin + length: the end of the spelling of the token before them. A location before the first
+/// entry of its line has no mapping. This file only stores and looks up the entries: the
+/// preprocessor's PP_writeExpansionLine() decides which bytes share an entry.
 
 #include "BufferZ.h"
 #include "SmallVoidVector.h"
@@ -405,6 +406,10 @@ void SourceBuffer_addOriginEntry(
     size_t length,
     SMLoc origin,
     bool isArgument);
+
+/// \param sb The SourceBuffer (must not be NULL)
+/// \return the number of origin entries of \p sb; 0 if it is not an expansion buffer.
+size_t SourceBuffer_getOriginEntryCount(const SourceBuffer *sb);
 
 /// Map a location in an expansion to its origin. The entry that applies is the last one of the
 /// location's line whose start is not after \p loc. With k = loc - start, limited to the

@@ -974,9 +974,20 @@ static void test_expansion_data(void) {
   SourceExpansionInfo info;
   TEST_ASSERT(!SourceBuffer_hasExpansions(&sb), "No expansion data at first");
   TEST_ASSERT(!SourceBuffer_getExpansionInfo(&sb, text, &info), "No data, no info");
+  TEST_ASSERT(SourceBuffer_getOriginEntryCount(&sb) == 0, "No data, no entries");
+
+  char emptyText[] = "e\n";
+  BufferZ emptyBuffer;
+  BufferZ_init(&emptyBuffer, emptyText, emptyText + sizeof(emptyText) - 1, NULL, NULL);
+  SourceBuffer empty;
+  SourceBuffer_init(&empty, &emptyBuffer, NULL, NULL);
+  SourceBuffer_enableExpansions(&empty);
+  TEST_ASSERT(SourceBuffer_getOriginEntryCount(&empty) == 0, "Expansion data without entries");
+  SourceBuffer_done(&empty);
 
   buildExpansions(&sb, text, src, nameM, nameN);
   TEST_ASSERT(SourceBuffer_hasExpansions(&sb), "Expansion data after enabling");
+  TEST_ASSERT(SourceBuffer_getOriginEntryCount(&sb) == 3, "Three entries");
 
   const char *inv0 = src + 9;
   const char *inv1 = src + 8;

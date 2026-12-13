@@ -98,8 +98,10 @@ SMLoc PP_addScratchText(PP *pp, const char *text, size_t len);
 /// Write the expansion line of \p toks to an expansion buffer and point their ranges into it: the
 /// spellings of the tokens in order (white space as spaces, as many as it has bytes before its
 /// first new-line or carriage return, at least one), then a new-line. A token that continues the
-/// origin entry of the token before it is written right after it, any other after a separator
-/// space. The buffer records an expansion of \p macro invoked at the macro name \p name, and the
+/// origin entry of the token before it is written right after it, or after a filler space when its
+/// origin is one byte past the address the entry gives the write position; any other is written
+/// after a separator space. The filler is inside the entry's length, the separator is not. The
+/// buffer records an expansion of \p macro invoked at the macro name \p name, and the
 /// origin entries of the tokens. TOKEN_FLAG_PP_ARGUMENT marks the argument tokens; it is cleared on
 /// every token.
 ///

@@ -127,7 +127,7 @@ placemarkers are removed, and if the vector is not empty, it writes the line:
   visible change is a white space token that starts with a carriage return, which `-E` printed
   as nothing and now prints as one space.
 - Tokens are written back to back where the buffer's map allows it, and otherwise with one
-  separator byte, a space, between them. "What the buffer records" says when. The separator
+  separator or filler byte, a space, between them. "What the buffer records" says when. The separator
   belongs to no token. It makes the address just past a token different from the start of the
   next one, so that a location at the end of a token resolves to the end of that token's
   spelling. The new-line does the same for the last token.
@@ -165,13 +165,38 @@ A token is written under these rules, in this order:
 2. A white space token is written right after the previous token. The entry is not changed,
    so its bytes are not mapped: nothing is reported inside white space.
 3. Any other token continues the current entry when it has the entry's flag and its origin is
-   the address the entry would give the write position: `origin + (write position - start)`.
-   The token is written at the write position and the length grows to the end of the token.
-   White space written since the last mapped byte is then inside the length. Its bytes map
-   to whatever lies between the two tokens in their origin, which need not be white space:
-   with `#define F(x,y) x y`, the result of `F(a,b)` is one entry of three bytes, `a b`,
-   mapped to the `a,b` of the source.
+   the address the entry would give the write position, `origin + (write position - start)`,
+   or the address one byte after that. In the second case one filler byte, a space, is
+   written first, so that the token lands where the entry maps it. The token is then written
+   and the length grows to its end. White space and a filler byte written since the last
+   mapped byte are then inside the length. Their bytes map to whatever lies between the two
+   tokens in their origin, which need not be white space: with `#define F(x,y) x y`, the
+   result of `F(a,b)` is one entry of three bytes, `a b`, mapped to the `a,b` of the source.
 4. Otherwise a separator byte is written, and the token starts a new entry after it.
+
+The one-byte case of rule 3 is for an argument that comes out of another expansion line. Where
+that line has a separator between two tokens, their origins here are one byte apart. Without
+the filler each such token would start an entry of its own, again at every level the argument
+is passed through. With it they continue one entry, and the filler takes the place the
+separator would have taken, so the text does not grow. A filler byte belongs to no token, like
+a separator.
+
+What the one-byte case changes and what it does not:
+
+- Every byte of a token that is not white space, and the location at the end of such a token,
+  map exactly where they mapped before.
+- The bytes between tokens can map differently. A separator maps to the end of the entry
+  before it. A filler is inside the length, so it maps to the byte before the token's origin.
+  The two are the same place when the filler follows a token directly, and differ when white
+  space was written between. With `#define F(x,y) x y` and `F(a, b)`, the line is `a`, a
+  space, a filler, `b`: the filler maps to the space after the comma, where a separator would
+  have mapped to the comma. Only a location between two tokens can see this: the end of a
+  range that ends there, or a location inside white space, such as the start of a white space
+  token that follows another. Nothing reads those today; the `-E` printer uses the expansion
+  location, which does not change.
+
+Measured on the macro-heavy input of "Costs": 228 MiB without the filler, 177 MiB
+with it; allowing a gap of up to 16 bytes saved nothing more.
 
 All of this arithmetic is done on integers (`uintptr_t`), not on pointers: the test in rule 3
 compares addresses that may belong to different buffers, and no pointer past the end of a
@@ -180,16 +205,26 @@ limited to the length.
 
 Consequences:
 
-- Tokens that were written next to each other in their origin share one entry. An argument
-  takes one entry when it is passed through, if each white space in it is as wide in the
-  source as it is written in the line (one space).
-- A location at the end of a token (one past its last byte) is the separator byte, the
-  new-line, white space or the start of a token in the same entry. In each case it maps to
-  the end of the token's spelling. `ParseString.c` relies on this: it reports an unterminated
+- Tokens that were written next to each other in their origin, or one byte apart, share one
+  entry. An argument takes one entry when it is passed through, if each white space in it is
+  as wide in the source as it is written in the line (one space), or one byte wider. The
+  tokens of an argument that comes out of another expansion line continue one entry across
+  the separators of that line. They do not across a wider gap: with `#define ID(x) x` and
+  `#define CALL ID(a    b)`, the line of `CALL` keeps the four spaces, the argument of `ID`
+  has one, so `b` is three bytes past where the entry maps the write position and starts an
+  entry of its own.
+- A location at the end of a token (one past its last byte) is the separator byte, a filler
+  byte, the new-line, white space or the start of a token in the same entry. In each case it
+  maps to the end of the token's spelling. `ParseString.c` relies on this: it reports an unterminated
   literal at `range.end`. So will the parser, for "expected ';' after ...".
 - An entry should take 16 bytes: the start as a 32-bit offset in the buffer, the length and
   the flag in another 32 bits, and the origin. The writer must make it impossible for an
-  offset or a length to overflow silently.
+  offset or a length to overflow silently. A filler byte counts towards the length of the
+  line like any other byte.
+- `SourceBuffer_getOriginEntryCount()` returns the number of origin entries of a buffer, for
+  statistics and so that a test can see whether tokens share an entry: the mapping cannot
+  show it when a filler follows a token directly, because it then maps where a separator
+  would.
 
 Ownership and lifetime:
 
@@ -397,8 +432,9 @@ a.c:1:23: note: expanded from macro 'PASTE'
 
 ### Costs
 
-- Per token of every expansion, kept until the end of the compilation: its text and, unless it
-  continues the entry of the token before it, a separator byte and a 16-byte origin entry.
+- Per token of every expansion, kept until the end of the compilation: its text, one filler
+  byte if it continues the entry of the token before it across a one-byte gap, and, if it does
+  not continue that entry at all, a separator byte and a 16-byte origin entry.
 - Per expansion: a small record, a line pointer and a new-line byte.
 - A token passed as an argument through several macros is copied once per level.
 - A token that never passes through a macro costs nothing in the preprocessor, and `Token`
@@ -441,6 +477,14 @@ first, or any slowdown beyond noise on the second, is a finding to bring back.
   warning, the unterminated invocation, and `CALL(BADF)`.
 - A FileCheck test of `-E` for a macro whose replacement list has white space starting with a
   carriage return: the one case where the output changes.
+- Preprocessor unit tests of the one-byte case of rule 3, by the number of origin entries: an
+  argument that comes out of another expansion line with separators takes one entry; a token
+  whose origin is two bytes past the address the entry gives the write position starts a new
+  entry, also when white space was written before it; the `CALL ID(a    b)` case above takes
+  two entries for the line of `ID`; the filler byte is counted by the size limit; the mapping
+  of every token byte stays exact (the checks of `checkLocs()`); and the spelling of a filler
+  byte written after white space, and of a range that ends at it, is the byte before the
+  token's origin.
 - The existing `-E` tests must pass unchanged.
 - The full matrix as before: gcc and clang, Debug and Release, and the sanitizer build.
 
@@ -468,6 +512,8 @@ argument the user wrote. These details were not discussed and are open to correc
 - The note limit of 6 and its skipping note without a location, as in Clang.
 - A location at the end of a token resolves to the end of its spelling, at the price of a
   separator byte between tokens that do not share an entry.
+- A token continues an entry across a gap of exactly one byte, not more: a wider gap saved
+  nothing on the measured input.
 - White space in an expansion is written as spaces of the width `-E` printed before.
 - Errors found while building an expansion are reported at the invocation's macro name.
 - `macro 'X' defined here` becomes a note.

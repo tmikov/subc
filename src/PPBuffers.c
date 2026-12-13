@@ -75,6 +75,9 @@ typedef enum PPPlacement {
   PLACE_WHITESPACE,
   /// Written right after the previous token, continuing the current entry.
   PLACE_CONTINUE,
+  /// Written after a filler space, continuing the current entry: the token's origin is one byte
+  /// past the address the entry gives the write position.
+  PLACE_CONTINUE_AFTER_FILLER,
   /// Written after a separator space, starting a new entry.
   PLACE_NEW_ENTRY,
 } PPPlacement;
@@ -121,11 +124,23 @@ static PPPlacement placeToken(const PPLineState *st, bool first, const Token *to
   if (tok->kind == TOK_WHITESPACE)
     return PLACE_WHITESPACE;
   bool isArgument = (tok->flags & TOKEN_FLAG_PP_ARGUMENT) != 0;
-  // Unsigned arithmetic: the origins may be in different buffers.
-  if (isArgument == st->entryIsArgument &&
-      (uintptr_t)tok->range.start == st->entryOrigin + (st->pos - st->entryStart))
+  if (isArgument != st->entryIsArgument)
+    return PLACE_NEW_ENTRY;
+  // Unsigned arithmetic: the origins may be in different buffers. An origin before the mapped
+  // write position wraps around to a huge gap.
+  uintptr_t gap = (uintptr_t)tok->range.start - (st->entryOrigin + (st->pos - st->entryStart));
+  if (gap == 0)
     return PLACE_CONTINUE;
+  if (gap == 1)
+    return PLACE_CONTINUE_AFTER_FILLER;
   return PLACE_NEW_ENTRY;
+}
+
+/// \param placement A placement chosen by placeToken().
+/// \return the number of bytes, a separator or a filler, written before a token placed with
+///   \p placement.
+static size_t bytesBefore(PPPlacement placement) {
+  return placement == PLACE_NEW_ENTRY || placement == PLACE_CONTINUE_AFTER_FILLER ? 1 : 0;
 }
 
 /// Record in \p st that \p tok was placed with \p placement.
@@ -138,8 +153,7 @@ static PPPlacement placeToken(const PPLineState *st, bool first, const Token *to
 /// \return the offset of the token in the line.
 static size_t
 applyPlacement(PPLineState *st, PPPlacement placement, const Token *tok, size_t width) {
-  if (placement == PLACE_NEW_ENTRY)
-    ++st->pos;
+  st->pos += bytesBefore(placement);
   size_t start = st->pos;
   st->pos += width;
   switch (placement) {
@@ -151,6 +165,7 @@ applyPlacement(PPLineState *st, PPPlacement placement, const Token *tok, size_t 
     st->entryIsArgument = (tok->flags & TOKEN_FLAG_PP_ARGUMENT) != 0;
     break;
   case PLACE_CONTINUE:
+  case PLACE_CONTINUE_AFTER_FILLER:
     st->entryLength = st->pos - st->entryStart;
     break;
   case PLACE_WHITESPACE:
@@ -183,8 +198,8 @@ bool PP_writeExpansionLine(PP *pp, const PPMacro *macro, const Token *name, VarS
     const Token *tok = VarSizeVector_at(toks, i);
     size_t width = tokenWidth(tok);
     PPPlacement placement = placeToken(&st, i == 0, tok);
-    size_t sep = placement == PLACE_NEW_ENTRY ? 1 : 0;
-    if (sep > limit - st.pos || width > limit - st.pos - sep) {
+    size_t before = bytesBefore(placement);
+    if (before > limit - st.pos || width > limit - st.pos - before) {
       SourceMgr_reportErrorWithRange(
           PP_getSourceMgr(pp), name->range, "macro expansion is too large");
       VarSizeVector_clear(toks);
@@ -206,7 +221,7 @@ bool PP_writeExpansionLine(PP *pp, const PPMacro *macro, const Token *name, VarS
     if (placement == PLACE_NEW_ENTRY)
       addEntry(lb->buf, line, &st);
     char *dest = line + applyPlacement(&st, placement, tok, width);
-    if (placement == PLACE_NEW_ENTRY)
+    if (bytesBefore(placement))
       dest[-1] = ' ';
     if (tok->kind == TOK_WHITESPACE)
       memset(dest, ' ', width);

@@ -437,6 +437,11 @@ void SourceBuffer_addOriginEntry(
   entry->origin = origin;
 }
 
+size_t SourceBuffer_getOriginEntryCount(const SourceBuffer *sb) {
+  assert(sb != NULL && "sb cannot be NULL");
+  return sb->expansions_ ? sb->expansions_->entries.size : 0;
+}
+
 bool SourceBuffer_getExpansionInfo(const SourceBuffer *sb, SMLoc loc, SourceExpansionInfo *info) {
   assert(sb != NULL && "sb cannot be NULL");
   assert(info != NULL && "info cannot be NULL");
