@@ -3,6 +3,7 @@
 #endif
 
 PP_KW(pp_va_args, "__VA_ARGS__")
+PP_KW(pp_defined, "defined")
 PP_KW(pp_include, "include")
 PP_KW(pp_define, "define")
 PP_KW(pp_undef, "undef")

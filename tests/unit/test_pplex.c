@@ -518,14 +518,46 @@ static void lexAll(LexFixture *f, bool includeName, StringBuffer *out) {
   lexRest(f, true, out);
 }
 
+/// Check that the captured diagnostics of \p f are \p count diagnostics, the first of kind
+/// \p kind at \p line and \p column with the message \p message; otherwise fail the test with
+/// \p what.
+///
+/// \param f The fixture.
+/// \param src The source, for the message.
+/// \param kind The kind of the diagnostic.
+/// \param line Its line.
+/// \param column Its 1-based column.
+/// \param message Its message.
+/// \param count The number of captured diagnostics, notes included.
+/// \param what The failure message.
+static void checkFirstDiag(
+    LexFixture *f,
+    const char *src,
+    DiagnosticKind kind,
+    size_t line,
+    size_t column,
+    const char *message,
+    unsigned count,
+    const char *what) {
+  const CapturedDiagnostic *d = TestSourceMgr_getDiagnostic(&f->tsm, 0);
+  if (TestSourceMgr_getDiagnosticCount(&f->tsm) != count || d == NULL || d->kind != kind ||
+      d->line != line || d->column != column || strcmp(d->message, message) != 0) {
+    printf("  source: '%s'\n  expected %u:%zu:%zu %s\n", src, kind, line, column, message);
+    TestSourceMgr_dumpDiagnostics(&f->tsm);
+    TEST_FAIL(what);
+  }
+}
+
 /// Check that \p len bytes of \p src lex to the same tokens, with the same kinds and flags, with
-/// a quiet lexer as without, that the quiet lexer reports nothing, and that the lexer that is not
-/// quiet reports \p count diagnostics, the first of kind \p kind at \p line and \p column with
-/// the message \p message.
+/// a quiet lexer, with a lexer with quiet literals, and with neither; that the quiet lexer
+/// reports nothing; that the lexer that is not quiet reports \p count diagnostics, the first of
+/// kind \p kind at \p line and \p column with the message \p message; and that the lexer with
+/// quiet literals reports nothing if \p literal, otherwise the same diagnostics.
 ///
 /// \param src The source.
 /// \param len Its length.
 /// \param includeName Whether to lex the start of the buffer as a header name.
+/// \param literal Whether the diagnostic is about a malformed literal.
 /// \param kind The kind of the diagnostic.
 /// \param line Its line.
 /// \param column Its 1-based column.
@@ -535,6 +567,7 @@ static void checkQuiet(
     const char *src,
     size_t len,
     bool includeName,
+    bool literal,
     DiagnosticKind kind,
     size_t line,
     size_t column,
@@ -545,13 +578,34 @@ static void checkQuiet(
   StringBuffer loud;
   StringBuffer_init(&loud);
   lexAll(&f, includeName, &loud);
-  const CapturedDiagnostic *d = TestSourceMgr_getDiagnostic(&f.tsm, 0);
-  if (TestSourceMgr_getDiagnosticCount(&f.tsm) != count || d == NULL || d->kind != kind ||
-      d->line != line || d->column != column || strcmp(d->message, message) != 0) {
-    printf("  source: '%s'\n  expected %u:%zu:%zu %s\n", src, kind, line, column, message);
-    TestSourceMgr_dumpDiagnostics(&f.tsm);
-    TEST_FAIL("unexpected diagnostics without quiet");
+  checkFirstDiag(
+      &f, src, kind, line, column, message, count, "unexpected diagnostics without quiet");
+  Fixture_done(&f);
+
+  Fixture_initLen(&f, src, len);
+  PPLex_setQuietLiterals(&f.lex, true);
+  StringBuffer quietLiterals;
+  StringBuffer_init(&quietLiterals);
+  lexAll(&f, includeName, &quietLiterals);
+  if (literal) {
+    if (TestSourceMgr_getDiagnosticCount(&f.tsm) != 0) {
+      printf("  source: '%s'\n", src);
+      TestSourceMgr_dumpDiagnostics(&f.tsm);
+      TEST_FAIL("a lexer with quiet literals reported a malformed literal");
+    }
+  } else {
+    checkFirstDiag(
+        &f, src, kind, line, column, message, count, "quiet literals silenced another diagnostic");
   }
+  if (strcmp(loud.data, quietLiterals.data) != 0) {
+    printf(
+        "  source: '%s'\n  loud:  '%s'\n  quiet literals: '%s'\n",
+        src,
+        loud.data,
+        quietLiterals.data);
+    TEST_FAIL("quiet literals changed the tokens");
+  }
+  StringBuffer_done(&quietLiterals);
   Fixture_done(&f);
 
   Fixture_initLen(&f, src, len);
@@ -577,19 +631,21 @@ static void checkQuiet(
   Fixture_done(&f);
 }
 
-/// A quiet lexer reports no diagnostic and lexes the same tokens.
+/// A quiet lexer reports no diagnostic, a lexer with quiet literals reports only the diagnostics
+/// that are not about malformed literals, and both lex the same tokens.
 static void test_quiet(void) {
-  checkQuiet(LIT("''"), false, DIAG_KIND_ERROR, 1, 1, "empty character constant", 1);
-  checkQuiet(LIT("\"abc"), false, DIAG_KIND_ERROR, 1, 5, "unterminated string literal", 1);
-  checkQuiet(LIT("'a"), false, DIAG_KIND_ERROR, 1, 3, "unterminated character constant", 1);
-  checkQuiet(LIT("\"a\\\\\n\nx"), false, DIAG_KIND_ERROR, 1, 3, "unterminated escape sequence", 1);
+  checkQuiet(LIT("''"), false, true, DIAG_KIND_ERROR, 1, 1, "empty character constant", 1);
+  checkQuiet(LIT("\"abc"), false, true, DIAG_KIND_ERROR, 1, 5, "unterminated string literal", 1);
+  checkQuiet(LIT("'a"), false, true, DIAG_KIND_ERROR, 1, 3, "unterminated character constant", 1);
+  checkQuiet(
+      LIT("\"a\\\\\n\nx"), false, true, DIAG_KIND_ERROR, 1, 3, "unterminated escape sequence", 1);
   // The error and the note at the start of the comment.
-  checkQuiet(LIT("/* x"), false, DIAG_KIND_ERROR, 1, 5, "unterminated comment", 2);
-  checkQuiet(LIT("a\0b"), false, DIAG_KIND_WARNING, 1, 2, "null character ignored", 1);
-  checkQuiet(LIT("x"), true, DIAG_KIND_ERROR, 1, 1, "expected < or \" after #include", 1);
-  checkQuiet(LIT("<d"), true, DIAG_KIND_ERROR, 1, 3, "missing terminating > character", 1);
-  checkQuiet(LIT("\"d"), true, DIAG_KIND_ERROR, 1, 3, "missing terminating \" character", 1);
-  checkQuiet(LIT("<>"), true, DIAG_KIND_ERROR, 1, 1, "empty file name in #include", 1);
+  checkQuiet(LIT("/* x"), false, false, DIAG_KIND_ERROR, 1, 5, "unterminated comment", 2);
+  checkQuiet(LIT("a\0b"), false, false, DIAG_KIND_WARNING, 1, 2, "null character ignored", 1);
+  checkQuiet(LIT("x"), true, false, DIAG_KIND_ERROR, 1, 1, "expected < or \" after #include", 1);
+  checkQuiet(LIT("<d"), true, false, DIAG_KIND_ERROR, 1, 3, "missing terminating > character", 1);
+  checkQuiet(LIT("\"d"), true, false, DIAG_KIND_ERROR, 1, 3, "missing terminating \" character", 1);
+  checkQuiet(LIT("<>"), true, false, DIAG_KIND_ERROR, 1, 1, "empty file name in #include", 1);
 
   // Quiet stays set across a new buffer, and can be turned off.
   LexFixture f;
@@ -606,6 +662,25 @@ static void test_quiet(void) {
   PPLex_next(&f.lex);
   TEST_ASSERT(TestSourceMgr_hasErrorAt(&f.tsm, 1, 4, "empty character constant"), "reports again");
   TEST_ASSERT(TestSourceMgr_getDiagnosticCount(&f.tsm) == 1, "one diagnostic");
+  Fixture_done(&f);
+
+  // Quiet literals stay set across a new buffer, and can be turned off.
+  Fixture_init(&f, "'' ''");
+  PPLex_setQuietLiterals(&f.lex, true);
+  PPLex_next(&f.lex);
+  PPLex_stopBuffer(&f.lex);
+  PPLex_startBuffer(&f.lex, f.sb);
+  PPLex_next(&f.lex);
+  TEST_ASSERT(f.lex.tok.flags & TOKEN_FLAG_ERROR, "the error flag with quiet literals");
+  TEST_ASSERT(
+      TestSourceMgr_getDiagnosticCount(&f.tsm) == 0, "literals still quiet after a restart");
+  PPLex_setQuietLiterals(&f.lex, false);
+  PPLex_next(&f.lex);
+  PPLex_next(&f.lex);
+  TEST_ASSERT(
+      TestSourceMgr_hasErrorAt(&f.tsm, 1, 4, "empty character constant"),
+      "literals reported again");
+  TEST_ASSERT(TestSourceMgr_getDiagnosticCount(&f.tsm) == 1, "one diagnostic after quiet literals");
   Fixture_done(&f);
 }
 

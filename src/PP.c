@@ -78,6 +78,8 @@ void PP_init(PP *pp, BumpAlloc *alloc, SourceMgr *sm, StringTable *identTable, S
 
 #define PP_KW(name, str) pp->name##_ = internIdent(identTable, str);
 #include "pp-kw.def"
+#define PP_BUILTIN(id, str) pp->builtinNames_[PP_BUILTIN_##id] = internIdent(identTable, str);
+#include "pp-builtin.def"
 }
 
 void PP_done(PP *pp) {

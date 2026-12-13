@@ -75,12 +75,14 @@ typedef enum WarningID {
   WARN_SHADOW, ///< Variable shadows another variable
   WARN_UNINITIALIZED, ///< Use of uninitialized variable
 
-  /// Extra tokens at end of #line directive.
+  /// Extra tokens at end of a #line or #undef directive.
   WARN_EXTRA_TOKENS,
-  /// ISO C99 requires whitespace after the macro name
+  /// ISO C requires whitespace after the macro name.
   WARN_OBJMACRO_NO_SPACE,
   /// Macro redefined with different contents.
   WARN_MACRO_REDEFINED,
+  /// #define or #undef of the name of a predefined macro.
+  WARN_BUILTIN_MACRO_REDEFINED,
 
   WARN_COUNT ///< Total number of warning IDs
 } WarningID;

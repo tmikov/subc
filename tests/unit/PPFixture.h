@@ -2,9 +2,9 @@
 #define PPFIXTURE_H
 
 /// \file PPFixture.h
-/// Helpers for the unit tests of the preprocessor (test_pp_macros.c and test_pp_ops.c): a
-/// preprocessor over a test buffer, a compact description of its output, and a way to run a
-/// test function in a separate process.
+/// Helpers for the unit tests of the preprocessor: a preprocessor over a test buffer, compact
+/// descriptions of its output and of its diagnostics, and a way to run a test function in a
+/// separate process.
 
 #include "PP.h"
 #include "StringBuffer.h"
@@ -32,6 +32,14 @@ typedef struct PPFixture {
 /// \param src The NUL-terminated source (must not be NULL).
 void PPFixture_init(PPFixture *f, const char *src);
 
+/// Initialize \p f with a preprocessor started on a copy of the \p len characters at \p src,
+/// which may include NUL characters.
+///
+/// \param f The fixture (must not be NULL).
+/// \param src The source (must not be NULL).
+/// \param len The number of characters of the source.
+void PPFixture_initLen(PPFixture *f, const char *src, size_t len);
+
 /// Stop the preprocessor and release everything in \p f.
 ///
 /// \param f The fixture (must not be NULL).
@@ -58,6 +66,37 @@ void checkPPDiags(const char *src, const char *expected, unsigned errors, unsign
 /// \param src The source.
 /// \param expected The expected description.
 void checkPP(const char *src, const char *expected);
+
+/// Preprocess the \p len characters at \p src, which may include NUL characters, and compare
+/// the description of the captured diagnostics with \p expected. The diagnostics are separated
+/// by " / ", and each is "KIND L:C+N message", where KIND is "error", "warning" or "note", L and
+/// C are the line and the 1-based column of its location, and N is the size of its range ("+N"
+/// is omitted when it has no range).
+///
+/// Also check that every diagnostic is located in the test buffer, or in a continuation buffer
+/// whose base buffer is the test buffer (a line spliced with a backslash is lexed there), with
+/// its range, if it has one, starting at its location, and, unless \p output is NULL, that the
+/// output of the preprocessor (see PPFixture_run()) is \p output. On failure, print the details
+/// and fail the test.
+///
+/// \param src The source.
+/// \param len The number of characters of the source.
+/// \param expected The expected description.
+/// \param output The expected output, or NULL.
+void checkDiagsOutputLen(const char *src, size_t len, const char *expected, const char *output);
+
+/// checkDiagsOutputLen() for the NUL-terminated source \p src.
+///
+/// \param src The source.
+/// \param expected The expected description of the diagnostics.
+/// \param output The expected output, or NULL.
+void checkDiagsOutput(const char *src, const char *expected, const char *output);
+
+/// checkDiagsOutput() without checking the output.
+///
+/// \param src The source.
+/// \param expected The expected description of the diagnostics.
+void checkDiags(const char *src, const char *expected);
 
 /// Run \p fn in a forked child that must exit successfully within a few seconds, so a crash or
 /// a hang fails only that test function.

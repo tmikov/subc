@@ -1,5 +1,6 @@
 /// \file PPDirective.c
-/// Preprocessing directives: #define (C11 6.10.3), #line (C11 6.10.4) and GNU line markers.
+/// Preprocessing directives: #define (C11 6.10.3), #undef (C11 6.10.3.5), #line (C11 6.10.4),
+/// GNU line markers and #error (C11 6.10.5). The other directives are reported as invalid.
 ///
 /// A directive is parsed straight from the lexer: its tokens are never macro-expanded.
 
@@ -441,6 +442,38 @@ static void defineMacro(PP *pp, const PPMacro *minfo) {
   *macro = *minfo;
 }
 
+/// Check the name of the macro of a #define or #undef directive: `defined` cannot be one, and
+/// the names of the predefined macros and __VA_ARGS__ get a warning (C11 6.10.8p2, 6.10.3p5).
+///
+/// \param pp The preprocessor.
+/// \param tok The TOK_IDENT of the macro name.
+/// \param define True for #define, false for #undef.
+/// \return false if the name is `defined`: the error has been reported and the directive must
+///   be skipped; true if the directive goes on, possibly after a warning.
+static bool checkMacroName(PP *pp, const Token *tok, bool define) {
+  UniqString *name = tok->u.ident;
+  if (name == pp->pp_defined_) {
+    SourceMgr_reportError(
+        PP_getSourceMgr(pp), tok->range.start, "'defined' cannot be used as a macro name");
+    return false;
+  }
+  if (name == pp->pp_va_args_) {
+    PP_warnVaArgs(pp, tok->range.start);
+    return true;
+  }
+  for (size_t i = 0; i != PP_BUILTIN_COUNT; ++i) {
+    if (name == pp->builtinNames_[i]) {
+      SourceMgr_reportWarning(
+          PP_getSourceMgr(pp),
+          tok->range.start,
+          WARN_BUILTIN_MACRO_REDEFINED,
+          define ? "redefining builtin macro" : "undefining builtin macro");
+      break;
+    }
+  }
+  return true;
+}
+
 /// Execute a #define directive. The current token is `define`.
 ///
 /// \param pp The preprocessor.
@@ -451,8 +484,10 @@ static void processDefineDirective(PP *pp) {
     errorAndSkip(pp, "macro name must be an identifier");
     return;
   }
-  if (tok->u.ident == pp->pp_va_args_)
-    PP_warnVaArgs(pp, tok->range.start);
+  if (!checkMacroName(pp, tok, true)) {
+    skipLine(pp);
+    return;
+  }
 
   PPMacro minfo = {.name = tok->u.ident, .nameLoc = tok->range.start};
   minfo.paramStart = pp->paramNames_.size;
@@ -468,7 +503,7 @@ static void processDefineDirective(PP *pp) {
         PP_getSourceMgr(pp),
         tok->range.start,
         WARN_OBJMACRO_NO_SPACE,
-        "ISO C99 requires whitespace after the macro name");
+        "ISO C requires whitespace after the macro name");
   }
 
   if (!collectReplacementList(pp, &minfo)) {
@@ -477,6 +512,70 @@ static void processDefineDirective(PP *pp) {
     return;
   }
   defineMacro(pp, &minfo);
+}
+
+/// Execute a #undef directive. The current token is `undef`. The record of the macro stays
+/// allocated until PP_done(): an expansion of the macro in progress (a #undef can run among the
+/// arguments of an invocation of the macro) disables it and enables it again later, so it must
+/// not be handed to another macro.
+///
+/// \param pp The preprocessor.
+static void processUndefDirective(PP *pp) {
+  nextTok(pp);
+  const Token *tok = skipWs(pp);
+  if (isEndOfLine(tok)) {
+    errorAndSkip(pp, "macro name missing");
+    return;
+  }
+  if (tok->kind != TOK_IDENT) {
+    errorAndSkip(pp, "macro name must be an identifier");
+    return;
+  }
+  if (!checkMacroName(pp, tok, false)) {
+    skipLine(pp);
+    return;
+  }
+  UintptrVoidTable_remove(&pp->macros_, (uintptr_t)tok->u.ident);
+
+  nextTok(pp);
+  tok = skipWs(pp);
+  if (!isEndOfLine(tok)) {
+    SourceMgr_reportWarning(
+        PP_getSourceMgr(pp),
+        tok->range.start,
+        WARN_EXTRA_TOKENS,
+        "extra tokens at end of #undef directive");
+    skipLine(pp);
+  }
+}
+
+/// Execute a #error directive: report an error at `error` whose message is the tokens of the
+/// directive, each separated from the previous one by a space where white space or a comment
+/// separated them. The tokens are lexed with quiet literals (see PPLex_setQuietLiterals()): an
+/// unmatched quote is not reported, but an unterminated comment or a NUL character is. A NUL
+/// character inside a token is written to the message as a space. The current token is `error`.
+///
+/// \param pp The preprocessor.
+static void processErrorDirective(PP *pp) {
+  SMLoc loc = pp->lex_.tok.range.start;
+  StringBuffer msg;
+  StringBuffer_init(&msg);
+  bool ws = false;
+  PPLex_setQuietLiterals(&pp->lex_, true);
+  for (const Token *tok = nextTok(pp); !isEndOfLine(tok); tok = nextTok(pp)) {
+    if (tok->kind == TOK_WHITESPACE) {
+      ws = true;
+      continue;
+    }
+    if (ws && msg.length != 0)
+      StringBuffer_pushBack(&msg, ' ');
+    ws = false;
+    for (const char *p = tok->range.start; p != tok->range.end; ++p)
+      StringBuffer_pushBack(&msg, *p ? *p : ' ');
+  }
+  PPLex_setQuietLiterals(&pp->lex_, false);
+  SourceMgr_reportError(PP_getSourceMgr(pp), loc, "%s", msg.data);
+  StringBuffer_done(&msg);
 }
 
 void PP_processDirective(PP *pp) {
@@ -494,6 +593,14 @@ void PP_processDirective(PP *pp) {
   if (tok->kind == TOK_IDENT) {
     if (tok->u.ident == pp->pp_define_) {
       processDefineDirective(pp);
+      return;
+    }
+    if (tok->u.ident == pp->pp_undef_) {
+      processUndefDirective(pp);
+      return;
+    }
+    if (tok->u.ident == pp->pp_error_) {
+      processErrorDirective(pp);
       return;
     }
     if (tok->u.ident == pp->pp_line_) {

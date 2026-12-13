@@ -59,25 +59,42 @@ static inline void finishToken(PPLex *plex, TokenKind kind, const char *start, c
   plex->buf_.curChar = end;
 }
 
-/// Report a diagnostic unless the lexer is quiet (see PPLex_setQuiet()). Every diagnostic of the
-/// lexer is reported through here.
+/// What a diagnostic of the lexer is about, which decides whether a lexer with quiet literals
+/// reports it.
+typedef enum LexDiagGroup {
+  /// A malformed character constant or string literal: silenced by PPLex_setQuietLiterals().
+  LEX_DIAG_LITERAL,
+  /// Every other diagnostic.
+  LEX_DIAG_OTHER,
+} LexDiagGroup;
+
+/// Report a diagnostic unless the lexer is quiet (see PPLex_setQuiet()), or it is about a
+/// literal and the lexer has quiet literals (see PPLex_setQuietLiterals()). Every diagnostic of
+/// the lexer is reported through here.
 ///
 /// \param plex The lexer.
+/// \param group What the diagnostic is about.
 /// \param info The diagnostic.
-static void report(PPLex *plex, const DiagnosticInfo *info) {
-  if (!plex->quiet_)
+static void report(PPLex *plex, LexDiagGroup group, const DiagnosticInfo *info) {
+  if (!plex->quiet_ && !(group == LEX_DIAG_LITERAL && plex->quietLiterals_))
     SourceMgr_reportDiagnostic(plex->sm_, info);
 }
 
 /// Report a diagnostic with no secondary location or note (see report()).
 ///
 /// \param plex The lexer.
+/// \param group What the diagnostic is about.
 /// \param kind DIAG_KIND_ERROR or DIAG_KIND_WARNING.
 /// \param loc The location.
 /// \param range The range to highlight, starting at \p loc, or {NULL, NULL}.
 /// \param message The message.
-static void
-reportAt(PPLex *plex, DiagnosticKind kind, SMLoc loc, SMRange range, const char *message) {
+static void reportAt(
+    PPLex *plex,
+    LexDiagGroup group,
+    DiagnosticKind kind,
+    SMLoc loc,
+    SMRange range,
+    const char *message) {
   DiagnosticInfo info = {
       .kind = kind,
       .warningId = WARN_NONE,
@@ -85,7 +102,7 @@ reportAt(PPLex *plex, DiagnosticKind kind, SMLoc loc, SMRange range, const char 
       .primaryLoc = loc,
       .primaryRange = range,
   };
-  report(plex, &info);
+  report(plex, group, &info);
 }
 
 /// Initialize a buffer position at the start of \p sb.
@@ -204,6 +221,7 @@ void PPLex_init(PPLex *plex, BumpAlloc *alloc, SourceMgr *sm, StringTable *ident
   plex->sm_ = sm;
   plex->identTable_ = identTable;
   plex->quiet_ = false;
+  plex->quietLiterals_ = false;
 
   memset(&plex->tok, 0, sizeof(plex->tok));
   plex->tok.kind = TOK_INVALID;
@@ -261,6 +279,11 @@ void PPLex_stopBuffer(PPLex *plex) {
 void PPLex_setQuiet(PPLex *plex, bool quiet) {
   assert(plex != NULL && "plex cannot be NULL");
   plex->quiet_ = quiet;
+}
+
+void PPLex_setQuietLiterals(PPLex *plex, bool quiet) {
+  assert(plex != NULL && "plex cannot be NULL");
+  plex->quietLiterals_ = quiet;
 }
 
 /// Called at the start of a line: if the current buffer is a finished continuation buffer,
@@ -334,7 +357,7 @@ static const char *skipBlockComment(PPLex *plex, const char *cur, const char **r
           .primaryLoc = cur,
       };
       DiagnosticInfo_addSecondaryLoc(&info, commentStart, "start of comment");
-      report(plex, &info);
+      report(plex, LEX_DIAG_OTHER, &info);
       plex->tok.flags |= TOKEN_FLAG_ERROR;
       return cur;
     } else {
@@ -360,7 +383,13 @@ static void scanWhitespace(PPLex *plex, const char *start) {
     } else if (*cur == '\0' && !isAtEOF(plex, cur)) {
       if (!reportedNul) {
         reportedNul = true;
-        reportAt(plex, DIAG_KIND_WARNING, cur, (SMRange){NULL, NULL}, "null character ignored");
+        reportAt(
+            plex,
+            LEX_DIAG_OTHER,
+            DIAG_KIND_WARNING,
+            cur,
+            (SMRange){NULL, NULL},
+            "null character ignored");
       }
       ++cur;
     } else if (cur[0] == '/' && cur[1] == '/') {
@@ -397,7 +426,8 @@ static void scanCharOrStrConstant(PPLex *plex, const char *start, char quote, To
   if (quote == '\'' && *cur == '\'') {
     plex->tok.flags |= TOKEN_FLAG_ERROR;
     SMRange range = SMRange_toHere(cur - 1, cur);
-    reportAt(plex, DIAG_KIND_ERROR, range.start, range, "empty character constant");
+    reportAt(
+        plex, LEX_DIAG_LITERAL, DIAG_KIND_ERROR, range.start, range, "empty character constant");
     finishToken(plex, kind, start, cur + 1);
     return;
   }
@@ -415,7 +445,13 @@ static void scanCharOrStrConstant(PPLex *plex, const char *start, char quote, To
       if (*cur == '\n' || isAtEOF(plex, cur)) {
         plex->tok.flags |= TOKEN_FLAG_ERROR;
         SMRange range = SMRange_toHere(cur - 1, cur);
-        reportAt(plex, DIAG_KIND_ERROR, range.start, range, "unterminated escape sequence");
+        reportAt(
+            plex,
+            LEX_DIAG_LITERAL,
+            DIAG_KIND_ERROR,
+            range.start,
+            range,
+            "unterminated escape sequence");
         finishToken(plex, kind, start, cur);
         return;
       }
@@ -426,6 +462,7 @@ static void scanCharOrStrConstant(PPLex *plex, const char *start, char quote, To
   plex->tok.flags |= TOKEN_FLAG_ERROR;
   reportAt(
       plex,
+      LEX_DIAG_LITERAL,
       DIAG_KIND_ERROR,
       cur,
       (SMRange){NULL, NULL},
@@ -819,7 +856,13 @@ bool PPLex_scanIncludeName(PPLex *plex) {
     plex->tok.kind = TOK_Q_HEADER_NAME;
   } else {
     plex->tok.flags |= TOKEN_FLAG_ERROR;
-    reportAt(plex, DIAG_KIND_ERROR, cur, (SMRange){NULL, NULL}, "expected < or \" after #include");
+    reportAt(
+        plex,
+        LEX_DIAG_OTHER,
+        DIAG_KIND_ERROR,
+        cur,
+        (SMRange){NULL, NULL},
+        "expected < or \" after #include");
     finishToken(plex, TOK_HEADER_NAME, start, cur);
     return false;
   }
@@ -830,6 +873,7 @@ bool PPLex_scanIncludeName(PPLex *plex) {
       plex->tok.flags |= TOKEN_FLAG_ERROR;
       reportAt(
           plex,
+          LEX_DIAG_OTHER,
           DIAG_KIND_ERROR,
           cur,
           (SMRange){NULL, NULL},
@@ -845,6 +889,7 @@ bool PPLex_scanIncludeName(PPLex *plex) {
     plex->tok.flags |= TOKEN_FLAG_ERROR;
     reportAt(
         plex,
+        LEX_DIAG_OTHER,
         DIAG_KIND_ERROR,
         plex->tok.range.start,
         plex->tok.range,

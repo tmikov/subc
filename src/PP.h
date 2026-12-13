@@ -9,11 +9,14 @@
 /// PP_next().
 ///
 /// Implemented: object-like and function-like macros with the # and ## operators and
-/// __VA_ARGS__, #line and GNU line markers (`# 33 "file" 1 3`; the flags after the file name
-/// are checked and ignored; unlike GCC, the line number must be at least 1 like that of #line,
-/// so GCC's `# 0 "<built-in>"` markers are rejected). Not
-/// implemented yet: #include, #undef, the conditional directives, #error and #pragma (reported as
-/// invalid preprocessing directives), predefined macros, the `defined` operator and _Pragma.
+/// __VA_ARGS__, #undef, #error, #line and GNU line markers (`# 33 "file" 1 3`; the flags after
+/// the file name are checked and ignored; unlike GCC, the line number must be at least 1 like
+/// that of #line, so GCC's `# 0 "<built-in>"` markers are rejected). The names of the predefined
+/// macros and `defined` are reserved (C11 6.10.8p2): #define or #undef of `defined` is an
+/// error, and of a predefined macro name a warning (WARN_BUILTIN_MACRO_REDEFINED). Not
+/// implemented yet: #include, the conditional directives and #pragma (reported as invalid
+/// preprocessing directives), the predefined macros themselves, the `defined` operator and
+/// _Pragma.
 ///
 /// The returned stream keeps white space: a TOK_WHITESPACE token stands for a run of white space
 /// and comments, and a TOK_EOL token ends each source line that produced any tokens. Blank
@@ -54,6 +57,14 @@ typedef struct PPLineBuffer {
   char *cur; ///< Where the next line starts in \c buf
   size_t left; ///< Number of bytes from \c cur to the end of \c buf
 } PPLineBuffer;
+
+/// The predefined macro names, in the order of pp-builtin.def.
+enum {
+#define PP_BUILTIN(id, str) PP_BUILTIN_##id,
+#include "pp-builtin.def"
+  /// The number of predefined macro names.
+  PP_BUILTIN_COUNT
+};
 
 /// A context of the macro expansion stack. Private to the PP implementation (see PPInternal.h).
 struct PPContext;
@@ -109,6 +120,8 @@ struct PP {
   /// Identifiers with a meaning to the preprocessor (see pp-kw.def), e.g. pp_define_.
 #define PP_KW(name, str) UniqString *name##_;
 #include "pp-kw.def"
+  /// The predefined macro names (see pp-builtin.def), indexed by PP_BUILTIN_*.
+  UniqString *builtinNames_[PP_BUILTIN_COUNT];
 };
 typedef struct PP PP;
 

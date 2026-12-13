@@ -54,7 +54,8 @@ const char *TokenKind_str(TokenKind kind);
 /// Bits of Token::flags.
 enum TokenFlag {
   /// Set if an error was found while lexing this token; a quiet lexer (PPLex_setQuiet()) does not
-  /// report it.
+  /// report it, nor does a lexer with quiet literals (PPLex_setQuietLiterals()) if the token is
+  /// a malformed character constant or string literal.
   TOKEN_FLAG_ERROR = 1,
   /// Set if a string literal or character constant contains a backslash (an escape sequence).
   TOKEN_FLAG_HAS_ESCAPE = 2,
@@ -134,6 +135,9 @@ struct PPLex {
   StringTable *identTable_;
   /// Whether diagnostics are suppressed (see PPLex_setQuiet()).
   bool quiet_;
+  /// Whether the diagnostics about malformed character constants and string literals are
+  /// suppressed (see PPLex_setQuietLiterals()).
+  bool quietLiterals_;
 
   /// The position in the source buffer after the group of spliced lines, saved while their
   /// continuation buffer is lexed (only valid while \c buf_ is a PPLEX_CONCAT_BUFFER).
@@ -202,6 +206,16 @@ void PPLex_stopBuffer(PPLex *plex);
 /// \param plex The lexer (must not be NULL).
 /// \param quiet Whether the lexer is quiet.
 void PPLex_setQuiet(PPLex *plex, bool quiet);
+
+/// Make the literals of the lexer quiet or not. A lexer with quiet literals does not report a
+/// malformed character constant or string literal (an empty character constant, an unterminated
+/// one, an unterminated escape sequence); the token still gets TOKEN_FLAG_ERROR. Every other
+/// diagnostic is reported (unless the lexer is quiet, see PPLex_setQuiet()). A new lexer does not
+/// have quiet literals, and the setting stays across buffers.
+///
+/// \param plex The lexer (must not be NULL).
+/// \param quiet Whether the literals are quiet.
+void PPLex_setQuietLiterals(PPLex *plex, bool quiet);
 
 /// Add a logical line mapping for a #line directive. It must be called right after the
 /// directive's TOK_EOL (or TOK_EOF) token: the line after the directive gets the logical line

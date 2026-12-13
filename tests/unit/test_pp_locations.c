@@ -479,62 +479,6 @@ static void test_expansion_too_large(void) {
   checkLimit("#define F(x,y) x y\nF(a, b) x\n", 3, "x $", 1);
 }
 
-/// Preprocess \p src and compare the description of the captured diagnostics with \p expected.
-/// The diagnostics are separated by " / ", and each is "KIND L:C+N message", where KIND is
-/// "error", "warning" or "note", L and C are the line and the 1-based column of its location,
-/// and N is the size of its range ("+N" is omitted when it has no range).
-///
-/// Also check that every diagnostic is located in the test buffer, with its range, if it has
-/// one, starting at its location, and, unless \p output is NULL, that the output of the
-/// preprocessor (see PPFixture_run()) is \p output.
-///
-/// \param src The source.
-/// \param expected The expected description.
-/// \param output The expected output, or NULL.
-static void checkDiagsOutput(const char *src, const char *expected, const char *output) {
-  PPFixture f;
-  PPFixture_init(&f, src);
-  StringBuffer out;
-  StringBuffer_init(&out);
-  PPFixture_run(&f, &out);
-  if (output && strcmp(out.data, output) != 0) {
-    printf("  source:\n%s\n  expected output: '%s'\n  actual:   '%s'\n", src, output, out.data);
-    TEST_FAIL("unexpected output");
-  }
-  StringBuffer_clear(&out);
-  SourceMgr *sm = &f.tsm.sm;
-  BufferID testId = SourceMgr_findBufferContainingLoc(sm, BufferZ_getStart(&f.sb->buffer));
-  for (unsigned i = 0, e = TestSourceMgr_getDiagnosticCount(&f.tsm); i != e; ++i) {
-    CapturedDiagnostic *d = TestSourceMgr_getDiagnostic(&f.tsm, i);
-    if (SourceMgr_findBufferContainingLoc(sm, d->primaryLoc) != testId ||
-        (d->primaryRange.start && d->primaryRange.start != d->primaryLoc)) {
-      printf("  source:\n%s\n  diagnostic: %s\n", src, d->message);
-      TEST_FAIL("a diagnostic is not located in the test buffer, at the start of its range");
-    }
-    if (out.length)
-      StringBuffer_append(&out, " / ");
-    const char *kind = d->kind == DIAG_KIND_ERROR ? "error"
-        : d->kind == DIAG_KIND_WARNING            ? "warning"
-        : d->kind == DIAG_KIND_NOTE               ? "note"
-                                                  : "?";
-    StringBuffer_appendSprintf(&out, "%s %zu:%zu", kind, d->line, d->column);
-    if (d->primaryRange.start)
-      StringBuffer_appendSprintf(&out, "+%zu", SMRange_size(d->primaryRange));
-    StringBuffer_appendSprintf(&out, " %s", d->message);
-  }
-  if (strcmp(out.data, expected) != 0) {
-    printf("  source:\n%s\n  expected: '%s'\n  actual:   '%s'\n", src, expected, out.data);
-    TEST_FAIL("unexpected diagnostics");
-  }
-  StringBuffer_done(&out);
-  PPFixture_done(&f);
-}
-
-/// checkDiagsOutput() without checking the output.
-static void checkDiags(const char *src, const char *expected) {
-  checkDiagsOutput(src, expected, NULL);
-}
-
 /// The locations and notes of the diagnostics of the preprocessor about an invocation, with the
 /// invocation in the source and inside another macro.
 static void test_diagnostics(void) {

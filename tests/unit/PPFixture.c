@@ -12,14 +12,18 @@
 #define PP_TEST_TIMEOUT 5
 
 void PPFixture_init(PPFixture *f, const char *src) {
+  PPFixture_initLen(f, src, strlen(src));
+}
+
+void PPFixture_initLen(PPFixture *f, const char *src, size_t len) {
   TestSourceMgr_init(&f->tsm);
   BumpAlloc_init(&f->alloc, 4096, 65536, 16384);
   StringTable_init(&f->idents, &f->alloc);
   StringTable_init(&f->strings, &f->alloc);
 
-  size_t len = strlen(src);
   char *data = xmalloc(len + 1);
-  memcpy(data, src, len + 1);
+  memcpy(data, src, len);
+  data[len] = 0;
   BufferZ bufZ;
   BufferZ_init(&bufZ, data, data + len, BufferZ_standardMallocDestructor, NULL);
   f->sb = xmalloc(sizeof(SourceBuffer));
@@ -80,6 +84,64 @@ void checkPPDiags(const char *src, const char *expected, unsigned errors, unsign
 
 void checkPP(const char *src, const char *expected) {
   checkPPDiags(src, expected, 0, 0);
+}
+
+/// \param sm The source manager.
+/// \param loc A location.
+/// \param sb The test buffer.
+/// \return true if \p loc is in \p sb, or in a continuation buffer whose base buffer is \p sb.
+static bool isInTestBuffer(SourceMgr *sm, SMLoc loc, SourceBuffer *sb) {
+  BufferID id = SourceMgr_findBufferContainingLoc(sm, loc);
+  if (id == INVALID_BUFFER_ID)
+    return false;
+  SourceBuffer *buf = SourceMgr_getBuffer(sm, id);
+  return buf == sb || SourceBuffer_getBaseBuffer(buf) == sb;
+}
+
+void checkDiagsOutputLen(const char *src, size_t len, const char *expected, const char *output) {
+  PPFixture f;
+  PPFixture_initLen(&f, src, len);
+  StringBuffer out;
+  StringBuffer_init(&out);
+  PPFixture_run(&f, &out);
+  if (output && strcmp(out.data, output) != 0) {
+    printf("  source:\n%s\n  expected output: '%s'\n  actual:   '%s'\n", src, output, out.data);
+    TEST_FAIL("unexpected output");
+  }
+  StringBuffer_clear(&out);
+  SourceMgr *sm = &f.tsm.sm;
+  for (unsigned i = 0, e = TestSourceMgr_getDiagnosticCount(&f.tsm); i != e; ++i) {
+    CapturedDiagnostic *d = TestSourceMgr_getDiagnostic(&f.tsm, i);
+    if (!isInTestBuffer(sm, d->primaryLoc, f.sb) ||
+        (d->primaryRange.start && d->primaryRange.start != d->primaryLoc)) {
+      printf("  source:\n%s\n  diagnostic: %s\n", src, d->message);
+      TEST_FAIL("a diagnostic is not located in the test buffer, at the start of its range");
+    }
+    if (out.length)
+      StringBuffer_append(&out, " / ");
+    const char *kind = d->kind == DIAG_KIND_ERROR ? "error"
+        : d->kind == DIAG_KIND_WARNING            ? "warning"
+        : d->kind == DIAG_KIND_NOTE               ? "note"
+                                                  : "?";
+    StringBuffer_appendSprintf(&out, "%s %zu:%zu", kind, d->line, d->column);
+    if (d->primaryRange.start)
+      StringBuffer_appendSprintf(&out, "+%zu", SMRange_size(d->primaryRange));
+    StringBuffer_appendSprintf(&out, " %s", d->message);
+  }
+  if (strcmp(out.data, expected) != 0) {
+    printf("  source:\n%s\n  expected: '%s'\n  actual:   '%s'\n", src, expected, out.data);
+    TEST_FAIL("unexpected diagnostics");
+  }
+  StringBuffer_done(&out);
+  PPFixture_done(&f);
+}
+
+void checkDiagsOutput(const char *src, const char *expected, const char *output) {
+  checkDiagsOutputLen(src, strlen(src), expected, output);
+}
+
+void checkDiags(const char *src, const char *expected) {
+  checkDiagsOutput(src, expected, NULL);
 }
 
 void PPFixture_runIsolated(void (*fn)(void), const char *name) {
