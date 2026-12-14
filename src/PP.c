@@ -84,6 +84,7 @@ void PP_init(PP *pp, BumpAlloc *alloc, SourceMgr *sm, StringTable *identTable, S
   pp->argDepth_ = 0;
   pp->expandErrors_ = 0;
   FixedSizePool_init(&pp->contextPool_, sizeof(PPContext), 16);
+  pp->freeInvocations_ = NULL;
 
   VarSizeVector_initCapacity(&pp->replacements_, sizeof(Token), 128);
   VarSizeVector_initCapacity(&pp->paramNames_, sizeof(UniqString *), 32);
@@ -319,6 +320,7 @@ void PP_done(PP *pp) {
   VarSizeVector_done(&pp->paramNames_);
   VarSizeVector_done(&pp->replacements_);
   FixedSizePool_done(&pp->contextPool_);
+  PP_freeInvocations(pp);
   PPLex_done(&pp->scratchLex_);
   PPLex_done(&pp->lex_);
 }

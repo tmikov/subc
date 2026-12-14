@@ -77,6 +77,56 @@ typedef struct PPContext {
   Token inlineTokens_[8];
 } PPContext;
 
+/// The arguments of a function-like macro invocation.
+typedef struct PPArgs {
+  /// vector<Token>: the tokens of all arguments, back to back, as written (not macro-expanded).
+  /// White space, including new-lines, is a single TOK_WHITESPACE token between two other
+  /// tokens, spelled as PP::space_.
+  VarSizeVector toks;
+  /// vector<size_t>: for each argument, the index in \c toks just past its last token. It
+  /// starts at the end of the previous argument (or at 0).
+  VarSizeVector ends;
+  /// vector<Token>: the fully macro-expanded tokens of the arguments expanded so far.
+  VarSizeVector expToks;
+  /// vector<PPArgRange>: for each argument, its range in \c expToks, or {SIZE_MAX, SIZE_MAX} if
+  /// it has not been expanded yet.
+  VarSizeVector expRanges;
+  /// The location of the ')' that ends the invocation, as the token had it when it was read (it
+  /// may be in an expansion buffer); NULL until it is read.
+  SMLoc rparenLoc;
+} PPArgs;
+
+/// A range of token indexes.
+typedef struct PPArgRange {
+  /// The first index.
+  size_t start;
+  /// The index just past the last one.
+  size_t end;
+} PPArgRange;
+
+/// What the expansion of one function-like macro invocation needs from the collection of its
+/// arguments until its expansion is pushed. Invocations nest (one in an argument of another,
+/// up to a fixed depth), so this is kept out of the C stack. The records are reused: a released
+/// one waits in PP::freeInvocations_ with its vectors empty and their storage kept, so that an
+/// invocation usually allocates nothing for its arguments.
+typedef struct PPInvocation {
+  /// The next record of PP::freeInvocations_ while this one is not in use.
+  struct PPInvocation *next;
+  /// A copy of the definition the invocation started with: a directive among the arguments may
+  /// redefine or undefine the macro.
+  PPMacro def;
+  /// The arguments.
+  PPArgs args;
+  /// vector<Token>: the expansion while it is built; initialized and released for each
+  /// invocation that gets that far.
+  VarSizeVector out;
+} PPInvocation;
+
+/// Free the records of PP::freeInvocations_. No invocation may be in progress.
+///
+/// \param pp The preprocessor (must not be NULL).
+void PP_freeInvocations(PP *pp);
+
 /// An open conditional: an entry of PP::conds_.
 typedef struct PPCond {
   /// The location of the directive name that opened it: `if`, `ifdef` or `ifndef`.

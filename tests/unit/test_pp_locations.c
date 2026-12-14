@@ -659,6 +659,148 @@ static void test_diagnostics_too_deep(void) {
   StringBuffer_done(&src);
 }
 
+/// Store the address of a local variable of this function, as a number: where the stack is.
+///
+/// \param position Receives the address.
+static COMPILER_NEVER_INLINE void stackPosition(uintptr_t *position) {
+  volatile char here = 0;
+  *position = (uintptr_t)&here;
+}
+
+/// What stackProbeHandler() records.
+typedef struct StackProbe {
+  /// Whether the error about arguments nested too deeply was reported.
+  bool reported;
+  /// The stack position of the handler when it was.
+  uintptr_t position;
+} StackProbe;
+
+/// A diagnostic handler that records where the stack is when the error about arguments nested
+/// too deeply is reported: at the deepest level of the expansion.
+///
+/// \param info The diagnostic.
+/// \param context The StackProbe.
+static void stackProbeHandler(const DiagnosticInfo *info, void *context) {
+  StackProbe *probe = context;
+  if (!probe->reported && strstr(info->message, "nested too deeply")) {
+    probe->reported = true;
+    stackPosition(&probe->position);
+  }
+}
+
+/// The most stack, in bytes, that an optimized build may use for PP_MAX_ARG_DEPTH arguments
+/// expanded one inside the other: the library may run on a thread with a small stack.
+#define MAX_ARG_DEPTH_STACK (384u * 1024u)
+
+/// Whether the build is held to MAX_ARG_DEPTH_STACK: only one that the compiler optimizes (gcc
+/// and clang say so with __OPTIMIZE__; a compiler that does not say is not checked) and that
+/// has no address sanitizer. Without optimization, and with a sanitizer, the frames are several
+/// times larger.
+#if defined(__OPTIMIZE__) && !defined(__SANITIZE_ADDRESS__)
+#define CHECK_ARG_DEPTH_STACK 1
+#else
+#define CHECK_ARG_DEPTH_STACK 0
+#endif
+#if defined(__has_feature)
+#if __has_feature(address_sanitizer)
+#undef CHECK_ARG_DEPTH_STACK
+#define CHECK_ARG_DEPTH_STACK 0
+#endif
+#endif
+
+/// The stack used at the deepest level of argument expansion: what makes the limit on the depth
+/// a protection of the stack.
+static void test_arg_depth_stack(void) {
+  StringBuffer src;
+  StringBuffer_init(&src);
+  StringBuffer_append(&src, "#define F(x) x\n");
+  appendTooDeep(&src);
+  StringBuffer_pushBack(&src, '\n');
+
+  PPFixture f;
+  PPFixture_init(&f, src.data);
+  StackProbe probe = {0};
+  SourceMgr_setDiagnosticHandler(&f.tsm.sm, stackProbeHandler, &probe);
+  uintptr_t top;
+  stackPosition(&top);
+  while (PP_next(&f.pp)->kind != TOK_EOF) {
+  }
+  TEST_ASSERT(probe.reported, "the limit was reached");
+  size_t used = (size_t)(top > probe.position ? top - probe.position : probe.position - top);
+  printf("  stack used at the deepest level: %zu KB\n", used / 1024);
+  if (CHECK_ARG_DEPTH_STACK) {
+    TEST_ASSERT(
+        used <= MAX_ARG_DEPTH_STACK, "the expansion of nested arguments fits a small stack");
+  }
+  PPFixture_done(&f);
+  StringBuffer_done(&src);
+}
+
+/// \param pp The preprocessor.
+/// \return the number of invocation records waiting to be reused.
+static size_t freeInvocationCount(const PP *pp) {
+  size_t n = 0;
+  for (const PPInvocation *inv = pp->freeInvocations_; inv; inv = inv->next)
+    ++n;
+  return n;
+}
+
+/// The records of invocations are reused, with the storage of their arguments, by the next
+/// invocation: whatever the earlier one left must not show.
+static void test_invocation_reuse(void) {
+  // After an invocation with more arguments, with fewer, with an error, and nested ones.
+  checkDiagsOutput(
+      "#define F(a, b) [a|b]\n#define ID(x) x\n"
+      "F(1 2 3, 4 5 6) F(x, y) ID(F(p, q)) F(,) ID(ID(ID(z))) F(ID(m), ID(n))\n",
+      "",
+      "[ 1 2 3 | 4 5 6 ] [ x | y ] [ p | q ] [ | ] z [ m | n ] $");
+  checkDiagsOutput(
+      "#define F(a, b) [a|b]\nF(1)\nF(7, 8)\nF(1, 2, 3)\nF(9, 0)\n",
+      "error 2:4 too few arguments provided to function-like macro invocation / "
+      "note 1:9 macro 'F' defined here / "
+      "error 4:9 too many arguments provided to function-like macro invocation / "
+      "note 1:9 macro 'F' defined here",
+      "$ [ 7 | 8 ] $ $ [ 9 | 0 ] $");
+  // The ')' of an earlier invocation is not the end of a later one that has none of its own.
+  checkDiagsOutput(
+      "#define F(x) x\nF(a)\nF(b\n",
+      "error 3:1+1 unterminated function-like macro invocation / "
+      "note 1:9 macro 'F' defined here",
+      "a $");
+
+  // One record per level of nesting, kept after use; a small invocation keeps its storage.
+  PPFixture f;
+  PPFixture_init(&f, "#define ID(x) x\nID(ID(ID(a))) ID(b)\n");
+  TEST_ASSERT(freeInvocationCount(&f.pp) == 0, "none before the first invocation");
+  while (PP_next(&f.pp)->kind != TOK_EOF) {
+  }
+  TEST_ASSERT(freeInvocationCount(&f.pp) == 3, "three levels were open at once");
+  TEST_ASSERT(f.pp.freeInvocations_->args.toks.capacity != 0, "the storage is kept");
+  for (const PPInvocation *inv = f.pp.freeInvocations_; inv; inv = inv->next) {
+    TEST_ASSERT(
+        inv->args.toks.size == 0 && inv->args.ends.size == 0 && inv->args.expToks.size == 0 &&
+            inv->args.expRanges.size == 0,
+        "a record that waits is empty");
+  }
+  PPFixture_done(&f);
+
+  // An invocation with very many tokens does not keep its storage.
+  StringBuffer src;
+  StringBuffer_init(&src);
+  StringBuffer_append(&src, "#define DROP(x) done\nDROP(");
+  for (int i = 0; i != 3000; ++i)
+    StringBuffer_append(&src, "a ");
+  StringBuffer_append(&src, ")\n");
+  PPFixture_init(&f, src.data);
+  while (PP_next(&f.pp)->kind != TOK_EOF) {
+  }
+  TEST_ASSERT(freeInvocationCount(&f.pp) == 1, "one record");
+  TEST_ASSERT(f.pp.freeInvocations_->args.toks.capacity == 0, "the large storage was freed");
+  TEST_ASSERT(f.pp.freeInvocations_->args.ends.capacity != 0, "the small one is kept");
+  PPFixture_done(&f);
+  StringBuffer_done(&src);
+}
+
 /// \param sm The source manager.
 /// \param loc A location.
 /// \return the invocation end recorded for the expansion line that contains \p loc, or NULL.
@@ -778,6 +920,8 @@ int test_pp_locations_main(void) {
   PPFixture_runIsolated(test_expansion_too_large, "expansion too large");
   PPFixture_runIsolated(test_diagnostics, "diagnostics");
   PPFixture_runIsolated(test_diagnostics_too_deep, "diagnostics: nested too deeply");
+  PPFixture_runIsolated(test_arg_depth_stack, "the stack used by nested arguments");
+  PPFixture_runIsolated(test_invocation_reuse, "the reuse of invocation records");
   PPFixture_runIsolated(test_diagnostics_malformed_paste, "diagnostics: malformed paste");
   PPFixture_runIsolated(
       test_diagnostics_malformed_stringify, "diagnostics: malformed stringification");

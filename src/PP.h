@@ -87,6 +87,10 @@ enum {
 /// A context of the macro expansion stack. Private to the PP implementation (see PPInternal.h).
 struct PPContext;
 
+/// The state of a function-like macro invocation being expanded. Private to the PP
+/// implementation (see PPInternal.h).
+struct PPInvocation;
+
 /// Preprocessor state. All fields are private.
 struct PP {
   /// The lexer of the source buffer.
@@ -112,6 +116,9 @@ struct PP {
   struct PPContext *ctx_;
   /// Pool of PPContext.
   FixedSizePool contextPool_;
+  /// The PPInvocation records (see PPInternal.h) that are not in use, linked through their
+  /// \c next, or NULL.
+  struct PPInvocation *freeInvocations_;
   /// Number of macro arguments being pre-expanded, one inside the other.
   unsigned argDepth_;
   /// Number of errors reported by macro expansion: an unterminated invocation, a wrong number of

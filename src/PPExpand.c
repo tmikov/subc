@@ -6,43 +6,20 @@
 #include "PPInternal.h"
 
 #include "StringBuffer.h"
+#include "xmalloc.h"
 
 #include <stdint.h>
+#include <stdlib.h>
 #include <string.h>
 
 /// The maximum number of macro arguments pre-expanded one inside the other. Each level is a
-/// recursive call, so this protects the stack.
+/// cycle of recursive calls (see expandArg()), so this protects the stack: the frames of that
+/// cycle are kept small enough for all the levels to fit the stack of a thread with a small one
+/// (a few hundred kilobytes; a unit test measures it).
 #define PP_MAX_ARG_DEPTH 1024
 
 /// Returned when reading past the end of a barrier context.
 static const Token s_endTok = {.kind = TOK_EOF};
-
-/// The arguments of a function-like macro invocation.
-typedef struct PPArgs {
-  /// vector<Token>: the tokens of all arguments, back to back, as written (not macro-expanded).
-  /// White space, including new-lines, is a single TOK_WHITESPACE token between two other
-  /// tokens, spelled as PP::space_.
-  VarSizeVector toks;
-  /// vector<size_t>: for each argument, the index in \c toks just past its last token. It
-  /// starts at the end of the previous argument (or at 0).
-  VarSizeVector ends;
-  /// vector<Token>: the fully macro-expanded tokens of the arguments expanded so far.
-  VarSizeVector expToks;
-  /// vector<PPArgRange>: for each argument, its range in \c expToks, or {SIZE_MAX, SIZE_MAX} if
-  /// it has not been expanded yet.
-  VarSizeVector expRanges;
-  /// The location of the ')' that ends the invocation, as the token had it when it was read (it
-  /// may be in an expansion buffer); NULL until it is read.
-  SMLoc rparenLoc;
-} PPArgs;
-
-/// A range of token indexes.
-typedef struct PPArgRange {
-  /// The first index.
-  size_t start;
-  /// The index just past the last one.
-  size_t end;
-} PPArgRange;
 
 PPMacro *PP_findMacro(PP *pp, UniqString *name) {
   UintptrVoidTableEntry *entry = UintptrVoidTable_find(&pp->macros_, (uintptr_t)name);
@@ -131,7 +108,7 @@ static void paintIfDisabled(PP *pp, Token *tok) {
 ///
 /// \param pp The preprocessor.
 /// \return true if the '(' was found (and consumed).
-static bool findLParen(PP *pp) {
+static COMPILER_NEVER_INLINE bool findLParen(PP *pp) {
   VarSizeVector skipped;
   Token inlineSkipped[4];
   VarSizeVector_initInline(&skipped, sizeof(Token), inlineSkipped, COUNT_OF(inlineSkipped));
@@ -164,7 +141,7 @@ static bool findLParen(PP *pp) {
 /// \param loc The location of the error.
 /// \param range The range to highlight ({NULL, NULL} for none).
 /// \param message The message.
-static void
+static COMPILER_NEVER_INLINE void
 reportMacroError(PP *pp, const PPMacro *macro, SMLoc loc, SMRange range, const char *message) {
   StringBuffer noteMsg;
   StringBuffer_init(&noteMsg);
@@ -234,7 +211,8 @@ static void finishArg(PPArgs *args, size_t argStart) {
 /// \param name The macro name token of the invocation.
 /// \param args Receives the arguments (initialized and empty) and the location of the ')'.
 /// \return true on success; on error, it is reported and the invocation must be dropped.
-static bool collectArgs(PP *pp, const PPMacro *macro, const Token *name, PPArgs *args) {
+static COMPILER_NEVER_INLINE bool
+collectArgs(PP *pp, const PPMacro *macro, const Token *name, PPArgs *args) {
   size_t depth = 0;
   size_t argStart = 0;
   // The location of the first argument that has no parameter, if any.
@@ -338,8 +316,50 @@ static PPArgRange argRange(PPArgs *args, size_t index) {
   return r;
 }
 
+/// The argument is nested too deeply to be expanded: report it and use its tokens as they are.
+///
+/// \param pp The preprocessor.
+/// \param args The arguments.
+/// \param raw The range of the argument in PPArgs::toks.
+static COMPILER_NEVER_INLINE void useArgUnexpanded(PP *pp, PPArgs *args, PPArgRange raw) {
+  if (raw.start != raw.end) {
+    SourceMgr_reportError(
+        PP_getSourceMgr(pp),
+        ((Token *)VarSizeVector_at(&args->toks, raw.start))->range.start,
+        "macro arguments nested too deeply (the limit is %d)",
+        PP_MAX_ARG_DEPTH);
+    ++pp->expandErrors_;
+  }
+  for (size_t i = raw.start; i < raw.end; ++i)
+    VarSizeVector_insert(&args->expToks, args->expToks.size, VarSizeVector_at(&args->toks, i));
+}
+
+/// Push a barrier context holding a copy of the tokens of an argument, to expand them in
+/// isolation.
+///
+/// \param pp The preprocessor.
+/// \param args The arguments.
+/// \param raw The range of the argument in PPArgs::toks.
+/// \return the context.
+static COMPILER_NEVER_INLINE PPContext *pushArgBarrier(PP *pp, PPArgs *args, PPArgRange raw) {
+  VarSizeVector toks;
+  VarSizeVector_initCapacity(&toks, sizeof(Token), raw.end - raw.start);
+  for (size_t i = raw.start; i < raw.end; ++i)
+    *(Token *)VarSizeVector_pushBack(&toks) = *(Token *)VarSizeVector_at(&args->toks, i);
+  PPContext *barrier = pushContext(pp, NULL, &toks);
+  barrier->barrier = true;
+  VarSizeVector_done(&toks);
+  return barrier;
+}
+
 /// Fully macro-expand an argument in isolation, as if it formed the rest of the input (C11
 /// 6.10.3.1p1), the first time it is needed.
+///
+/// This function, substitute(), expandFunctionLike() and PP_expandNext() call each other once
+/// for every invocation nested in an argument, up to PP_MAX_ARG_DEPTH deep: their frames are
+/// kept small. What an invocation needs for as long as it is expanded is in a PPInvocation, not
+/// in a frame, and what is needed only before or after the nested expansion is in functions
+/// that are not inlined into these four.
 ///
 /// \param pp The preprocessor.
 /// \param args The arguments.
@@ -351,47 +371,28 @@ static PPArgRange expandArg(PP *pp, PPArgs *args, size_t index) {
     return *cached;
 
   PPArgRange raw = argRange(args, index);
-  PPArgRange result = {.start = args->expToks.size};
+  size_t start = args->expToks.size;
   if (pp->argDepth_ == PP_MAX_ARG_DEPTH) {
-    // Too deep: report it and use the argument as it is.
-    if (raw.start != raw.end) {
-      SourceMgr_reportError(
-          PP_getSourceMgr(pp),
-          ((Token *)VarSizeVector_at(&args->toks, raw.start))->range.start,
-          "macro arguments nested too deeply (the limit is %d)",
-          PP_MAX_ARG_DEPTH);
-      ++pp->expandErrors_;
+    useArgUnexpanded(pp, args, raw);
+  } else {
+    PPContext *barrier = pushArgBarrier(pp, args, raw);
+    ++pp->argDepth_;
+    // Each token is expanded straight into its place. Nothing else appends to this vector
+    // meanwhile: an invocation inside the argument has arguments of its own.
+    while (PP_expandNext(pp, VarSizeVector_pushBack(&args->expToks)),
+           ((Token *)VarSizeVector_back(&args->expToks))->kind != TOK_EOF) {
     }
-    for (size_t i = raw.start; i < raw.end; ++i)
-      VarSizeVector_insert(&args->expToks, args->expToks.size, VarSizeVector_at(&args->toks, i));
-    result.end = args->expToks.size;
-    *(PPArgRange *)VarSizeVector_at(&args->expRanges, index) = result;
-    return result;
+    VarSizeVector_popBack(&args->expToks);
+    --pp->argDepth_;
+    assert(pp->ctx_ == barrier && "the barrier context must be the innermost one");
+    (void)barrier;
+    popContext(pp);
   }
 
-  VarSizeVector toks;
-  VarSizeVector_initCapacity(&toks, sizeof(Token), raw.end - raw.start);
-  for (size_t i = raw.start; i < raw.end; ++i)
-    *(Token *)VarSizeVector_pushBack(&toks) = *(Token *)VarSizeVector_at(&args->toks, i);
-  PPContext *barrier = pushContext(pp, NULL, &toks);
-  barrier->barrier = true;
-  VarSizeVector_done(&toks);
-
-  ++pp->argDepth_;
-  for (;;) {
-    Token tok;
-    PP_expandNext(pp, &tok);
-    if (tok.kind == TOK_EOF)
-      break;
-    *(Token *)VarSizeVector_pushBack(&args->expToks) = tok;
-  }
-  --pp->argDepth_;
-  assert(pp->ctx_ == barrier && "the barrier context must be the innermost one");
-  popContext(pp);
-
-  result.end = args->expToks.size;
-  *(PPArgRange *)VarSizeVector_at(&args->expRanges, index) = result;
-  return result;
+  cached = VarSizeVector_at(&args->expRanges, index);
+  cached->start = start;
+  cached->end = args->expToks.size;
+  return *cached;
 }
 
 /// Initialize a token spelled in a scratch buffer, with the flags a lexed token of its kind and
@@ -657,7 +658,7 @@ static void appendRawArg(PPArgs *args, size_t index, VarSizeVector *out) {
 /// \param name The macro name token of the invocation.
 /// \param out vector<Token>: the expansion so far.
 /// \return the index of the last token of the right operand.
-static size_t pasteOperator(
+static COMPILER_NEVER_INLINE size_t pasteOperator(
     PP *pp,
     const PPMacro *macro,
     PPArgs *args,
@@ -724,9 +725,15 @@ substitute(PP *pp, const PPMacro *macro, PPArgs *args, const Token *name, VarSiz
     } else if (tok->kind == TOK_POUND && macro->funcLike) {
       SMLoc poundLoc = tok->range.start;
       i = nextNonWs(pp, macro, i);
-      Token str;
-      stringify(pp, macro, args, replAt(pp, i)->u.ppParamIndex, name, poundLoc, &str);
-      *(Token *)VarSizeVector_pushBack(out) = str;
+      // Straight into its place: stringify() does not append to the expansion.
+      stringify(
+          pp,
+          macro,
+          args,
+          replAt(pp, i)->u.ppParamIndex,
+          name,
+          poundLoc,
+          VarSizeVector_pushBack(out));
     } else if (isParam(tok)) {
       size_t index = tok->u.ppParamIndex;
       size_t next = nextNonWs(pp, macro, i);
@@ -757,6 +764,69 @@ substitute(PP *pp, const PPMacro *macro, PPArgs *args, const Token *name, VarSiz
     PP_writeExpansionLine(pp, macro, name, args ? args->rparenLoc : name->range.start, out);
 }
 
+/// The capacity, in elements, above which a vector of a PPInvocation is freed instead of kept
+/// when the record is released: one huge invocation must not hold its memory until PP_done().
+#define PP_INVOCATION_KEEP_CAPACITY 1024
+
+/// Get a record for a new invocation: one released earlier, with its vectors empty and their
+/// storage kept, or a new one.
+///
+/// \param pp The preprocessor.
+/// \return the record, with no arguments and no location of the ')'.
+static PPInvocation *acquireInvocation(PP *pp) {
+  PPInvocation *inv = pp->freeInvocations_;
+  if (inv) {
+    pp->freeInvocations_ = inv->next;
+  } else {
+    inv = xmalloc(sizeof(*inv));
+    VarSizeVector_initCapacity(&inv->args.toks, sizeof(Token), 0);
+    VarSizeVector_initCapacity(&inv->args.ends, sizeof(size_t), 0);
+    VarSizeVector_initCapacity(&inv->args.expToks, sizeof(Token), 0);
+    VarSizeVector_initCapacity(&inv->args.expRanges, sizeof(PPArgRange), 0);
+  }
+  inv->args.rparenLoc = NULL;
+  return inv;
+}
+
+/// Empty a vector of a released PPInvocation, keeping its storage unless it grew large.
+///
+/// \param vec The vector.
+static void recycleVector(VarSizeVector *vec) {
+  if (vec->capacity > PP_INVOCATION_KEEP_CAPACITY) {
+    size_t width = vec->elementWidth;
+    VarSizeVector_done(vec);
+    VarSizeVector_initCapacity(vec, width, 0);
+  } else {
+    VarSizeVector_clear(vec);
+  }
+}
+
+/// Give back a record of acquireInvocation().
+///
+/// \param pp The preprocessor.
+/// \param inv The record.
+static void releaseInvocation(PP *pp, PPInvocation *inv) {
+  recycleVector(&inv->args.toks);
+  recycleVector(&inv->args.ends);
+  recycleVector(&inv->args.expToks);
+  recycleVector(&inv->args.expRanges);
+  inv->next = pp->freeInvocations_;
+  pp->freeInvocations_ = inv;
+}
+
+void PP_freeInvocations(PP *pp) {
+  assert(pp != NULL && "pp cannot be NULL");
+  for (PPInvocation *inv = pp->freeInvocations_, *next; inv; inv = next) {
+    next = inv->next;
+    VarSizeVector_done(&inv->args.expRanges);
+    VarSizeVector_done(&inv->args.expToks);
+    VarSizeVector_done(&inv->args.ends);
+    VarSizeVector_done(&inv->args.toks);
+    free(inv);
+  }
+  pp->freeInvocations_ = NULL;
+}
+
 /// Expand an invocation of a function-like macro whose '(' has just been read: collect and
 /// substitute the arguments, and push the expansion as a context.
 ///
@@ -764,31 +834,22 @@ substitute(PP *pp, const PPMacro *macro, PPArgs *args, const Token *name, VarSiz
 /// \param macro The macro.
 /// \param name The macro name token of the invocation.
 static void expandFunctionLike(PP *pp, PPMacro *macro, const Token *name) {
+  PPInvocation *inv = acquireInvocation(pp);
   // A directive among the arguments may redefine or undefine the macro: keep using this
   // definition. The record stays allocated until PP_done() even then (see PP::macroPool_), so
   // pushContext() below can still disable and later enable it.
-  PPMacro def = *macro;
+  inv->def = *macro;
 
-  PPArgs args;
-  VarSizeVector_initCapacity(&args.toks, sizeof(Token), 0);
-  VarSizeVector_initCapacity(&args.ends, sizeof(size_t), 0);
-  VarSizeVector_initCapacity(&args.expToks, sizeof(Token), 0);
-  VarSizeVector_initCapacity(&args.expRanges, sizeof(PPArgRange), 0);
-  args.rparenLoc = NULL;
-
-  if (collectArgs(pp, &def, name, &args)) {
-    VarSizeVector out;
-    VarSizeVector_initCapacity(&out, sizeof(Token), 0);
+  if (collectArgs(pp, &inv->def, name, &inv->args)) {
+    VarSizeVector_initCapacity(&inv->out, sizeof(Token), 0);
     // The macro is still enabled here, so it is expanded in its arguments (C11 6.10.3.1).
-    substitute(pp, &def, &args, name, &out);
-    pushContext(pp, macro, &out);
-    VarSizeVector_done(&out);
+    substitute(pp, &inv->def, &inv->args, name, &inv->out);
+    // The context takes the tokens: the storage of this vector is not kept for reuse.
+    pushContext(pp, macro, &inv->out);
+    VarSizeVector_done(&inv->out);
   }
 
-  VarSizeVector_done(&args.expRanges);
-  VarSizeVector_done(&args.expToks);
-  VarSizeVector_done(&args.ends);
-  VarSizeVector_done(&args.toks);
+  releaseInvocation(pp, inv);
 }
 
 /// Expand an object-like macro: push its expansion as a context.
@@ -796,7 +857,7 @@ static void expandFunctionLike(PP *pp, PPMacro *macro, const Token *name) {
 /// \param pp The preprocessor.
 /// \param macro The macro.
 /// \param name The macro name token.
-static void expandObjectLike(PP *pp, PPMacro *macro, const Token *name) {
+static COMPILER_NEVER_INLINE void expandObjectLike(PP *pp, PPMacro *macro, const Token *name) {
   VarSizeVector out;
   VarSizeVector_initCapacity(&out, sizeof(Token), 0);
   substitute(pp, macro, NULL, name, &out);
