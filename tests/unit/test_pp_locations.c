@@ -559,6 +559,73 @@ static void test_diagnostics_malformed_paste(void) {
   checkDiagsOutput("#define P(a, b) a ## b\nP(L, 'x')\n", "", "L'x' $");
 }
 
+/// \param src A source whose first token that is not white space is made by #.
+/// \return whether that token is marked as malformed.
+static bool firstTokenIsMalformed(const char *src) {
+  PPFixture f;
+  PPFixture_init(&f, src);
+  Token tok = nextToken(&f.pp);
+  while (tok.kind == TOK_WHITESPACE || tok.kind == TOK_EOL)
+    tok = nextToken(&f.pp);
+  TEST_ASSERT(tok.kind == TOK_STRING, "a string literal");
+  bool malformed = (tok.flags & TOKEN_FLAG_ERROR) != 0;
+  PPFixture_done(&f);
+  return malformed;
+}
+
+/// The # operator can form a text that is not a string literal (C11 6.10.3.2p2: undefined
+/// behavior): a backslash outside a literal escapes the backslash that # puts before a quote.
+static void test_diagnostics_malformed_stringify(void) {
+  // A stray backslash before a string literal: the quote ends the literal early.
+  checkDiagsOutput(
+      "#define STR(x) # x\nSTR(\\\"x\")\n",
+      "error 2:1+3 '#' formed an invalid string literal / note 1:16 expanded from macro 'STR'",
+      "\"\\\\\"x\\\"\" $");
+  TEST_ASSERT(firstTokenIsMalformed("#define STR(x) # x\nSTR(\\\"x\")\n"), "marked");
+  checkDiagsOutput(
+      "#define STR(x) # x\n#define H STR(a \\\"x\" b)\nH\n",
+      "error 3:1+1 '#' formed an invalid string literal / "
+      "note 2:11+3 expanded from macro 'H' / note 1:16 expanded from macro 'STR'",
+      "\"a \\\\\"x\\\" b\" $");
+  // The argument has a token the lexer reported: the result is marked, and nothing more is
+  // reported, whether or not it is a string literal.
+  checkDiagsOutput(
+      "#define STR(x) # x\nSTR(\\\")\n)\n",
+      "error 2:8 unterminated string literal",
+      "\"\\\\\")\" $");
+  TEST_ASSERT(firstTokenIsMalformed("#define STR(x) # x\nSTR(\\\")\n)\n"), "marked");
+  checkDiagsOutput(
+      "#define STR(x) # x\nSTR(\"abc\n)\n",
+      "error 2:9 unterminated string literal",
+      "\"\\\"abc\" $");
+  TEST_ASSERT(firstTokenIsMalformed("#define STR(x) # x\nSTR(\"abc\n)\n"), "marked");
+  // Well-formed results: two backslashes, a backslash before something else, a character
+  // constant after a backslash.
+  checkDiagsOutput("#define STR(x) # x\nSTR(\\\\\"y\")\n", "", "\"\\\\\\\"y\\\"\" $");
+  TEST_ASSERT(!firstTokenIsMalformed("#define STR(x) # x\nSTR(\\\\\"y\")\n"), "not marked");
+  checkDiagsOutput("#define STR(x) # x\nSTR(a \\ \"z\")\n", "", "\"a \\ \\\"z\\\"\" $");
+  checkDiagsOutput("#define STR(x) # x\nSTR(\\'a')\n", "", "\"\\'a'\" $");
+  TEST_ASSERT(!firstTokenIsMalformed("#define STR(x) # x\nSTR(\\'a')\n"), "not marked");
+  // The final backslash is dropped first; what is left is checked.
+  checkDiagsOutput(
+      "#define STR(x) # x\nSTR(\\\"x\" \\)\n",
+      "warning 2:1+3 invalid string literal, ignoring final '\\' / "
+      "note 1:16 expanded from macro 'STR' / "
+      "error 2:1+3 '#' formed an invalid string literal / note 1:16 expanded from macro 'STR'",
+      "\"\\\\\"x\\\" \" $");
+  // The error counts also when the malformed result is dropped before anything reads it.
+  checkDiagsOutput(
+      "#define S(x) #x\n#define DROP(x) 1\n#define OUT(x) DROP(x)\n"
+      "#if OUT(S(\\\"x\"))\nyes\n#else\nno\n#endif\n",
+      "error 4:9+1 '#' formed an invalid string literal / note 1:14 expanded from macro 'S'",
+      "no $");
+  // A malformed result is not used: a #line with it has no effect, and reports nothing more.
+  checkDiagsOutput(
+      "#define STR(x) # x\n#line 50 STR(\\\"f\")\n__LINE__\n",
+      "error 2:10+3 '#' formed an invalid string literal / note 1:16 expanded from macro 'STR'",
+      "3 $");
+}
+
 /// Append "F(" PP_MAX_ARG_DEPTH + 1 times, "1", then ")" as many times to \p out: the 1 is
 /// expanded one level too deep.
 ///
@@ -712,6 +779,8 @@ int test_pp_locations_main(void) {
   PPFixture_runIsolated(test_diagnostics, "diagnostics");
   PPFixture_runIsolated(test_diagnostics_too_deep, "diagnostics: nested too deeply");
   PPFixture_runIsolated(test_diagnostics_malformed_paste, "diagnostics: malformed paste");
+  PPFixture_runIsolated(
+      test_diagnostics_malformed_stringify, "diagnostics: malformed stringification");
   PPFixture_runIsolated(test_operator_locs, "operator locations");
   PPFixture_runIsolated(test_invocation_ends, "invocation ends");
   PPFixture_runIsolated(test_predefined_text, "scratch text of a predefined macro");

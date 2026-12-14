@@ -429,9 +429,34 @@ static void makeScratchToken(
   initScratchToken(kind, range, tok);
 }
 
+/// Check where the closing quote of a text is. (Not a full check that the lexer would form one
+/// string literal of it: a new-line would end the literal for the lexer.)
+///
+/// \param text A text that starts with '"' and has no new-line.
+/// \param len Its length.
+/// \return whether the first '"' after the opening one that no backslash escapes is the last
+///   character of the text.
+static bool isStringLiteralText(const char *text, size_t len) {
+  for (size_t i = 1; i < len; ++i) {
+    if (text[i] == '\\')
+      ++i; // The escaped character, whatever it is.
+    else if (text[i] == '"')
+      return i == len - 1;
+  }
+  return false;
+}
+
 /// Apply the # operator (C11 6.10.3.2p2): spell the tokens of an argument as a character string
 /// literal, with a single space for each white space between them, and with a backslash
 /// inserted before each '"' and '\' of the string literals and character constants.
+///
+/// The result may not be a string literal (the behavior is then undefined): a backslash outside
+/// a literal is copied as is, and escapes whatever follows it. One that would escape the closing
+/// quote is dropped with a warning. If one escapes the backslash put before a quote, the quote
+/// ends the literal early: that is an error, and the token is marked as malformed
+/// (TOKEN_FLAG_ERROR), so that nothing parses it as a string literal. The token is also marked,
+/// without a diagnostic of its own, if a token of the argument is: the lexer has reported that
+/// one.
 ///
 /// \param pp The preprocessor.
 /// \param macro The macro being expanded.
@@ -452,8 +477,11 @@ static void stringify(
   StringBuffer str;
   StringBuffer_init(&str);
   StringBuffer_pushBack(&str, '"');
+  bool malformed = false;
   for (size_t i = raw.start; i < raw.end; ++i) {
     const Token *tok = VarSizeVector_at(&args->toks, i);
+    if (tok->flags & TOKEN_FLAG_ERROR)
+      malformed = true;
     if (tok->kind == TOK_WHITESPACE) {
       StringBuffer_pushBack(&str, ' ');
     } else if (tok->kind == TOK_STRING || tok->kind == TOK_CHAR_CONST) {
@@ -479,7 +507,15 @@ static void stringify(
   }
   StringBuffer_pushBack(&str, '"');
 
+  if (!malformed && !isStringLiteralText(str.data, str.length)) {
+    reportOperatorDiag(
+        pp, DIAG_KIND_ERROR, macro, name, opLoc, "'#' formed an invalid string literal");
+    malformed = true;
+  }
+
   makeScratchToken(pp, TOK_STRING, str.data, str.length, opLoc, out);
+  if (malformed)
+    out->flags |= TOKEN_FLAG_ERROR;
   StringBuffer_done(&str);
 }
 
