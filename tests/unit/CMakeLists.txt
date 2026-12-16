@@ -31,6 +31,7 @@ add_executable(all_tests
     test_pp_predefined.c
     test_pp_macros.c
     test_pp_ops.c
+    test_pp_include.c
     test_pplex.c
     test_rbtree.c
     test_small_vector.c
@@ -95,6 +96,7 @@ add_test(NAME pp_locations COMMAND all_tests pp_locations)
 add_test(NAME pp_predefined COMMAND all_tests pp_predefined)
 add_test(NAME pp_macros COMMAND all_tests pp_macros)
 add_test(NAME pp_ops COMMAND all_tests pp_ops)
+add_test(NAME pp_include COMMAND all_tests pp_include)
 add_test(NAME small_vector COMMAND all_tests small_vector)
 add_test(NAME hello COMMAND all_tests hello)
 add_test(NAME fixedsizepool COMMAND all_tests fixedsizepool)

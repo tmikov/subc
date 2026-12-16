@@ -255,6 +255,36 @@ static void test_move_init(void) {
   printf("  ✓ moveInit\n");
 }
 
+/// A new buffer has no include location and no system mark; both can be set and travel with
+/// SourceBuffer_moveInit().
+static void test_include_loc_and_system_mark(void) {
+  printf("Testing include location and system mark...\n");
+  const char *data = "x\n";
+  const char *includer = "#include \"x.h\"\n";
+  BufferZ buffer;
+  BufferZ_init(&buffer, data, data + strlen(data), NULL, NULL);
+  SourceBuffer src;
+  SourceBuffer_init(&src, &buffer, NULL, NULL);
+  TEST_ASSERT(SourceBuffer_getIncludeLoc(&src) == NULL, "no include location in a new buffer");
+  TEST_ASSERT(!SourceBuffer_isSystemHeader(&src), "no system mark in a new buffer");
+
+  SourceBuffer_setIncludeLoc(&src, includer + 9);
+  SourceBuffer_setSystemHeader(&src, true);
+  TEST_ASSERT(SourceBuffer_getIncludeLoc(&src) == includer + 9, "the include location is set");
+  TEST_ASSERT(SourceBuffer_isSystemHeader(&src), "the system mark is set");
+
+  SourceBuffer dest;
+  SourceBuffer_moveInit(&dest, &src);
+  TEST_ASSERT(SourceBuffer_getIncludeLoc(&dest) == includer + 9, "moveInit carries the location");
+  TEST_ASSERT(SourceBuffer_isSystemHeader(&dest), "moveInit carries the system mark");
+  SourceBuffer_setSystemHeader(&dest, false);
+  TEST_ASSERT(!SourceBuffer_isSystemHeader(&dest), "the system mark is cleared");
+
+  SourceBuffer_done(&dest);
+  SourceBuffer_done(&src);
+  printf("  ✓ Include location and system mark\n");
+}
+
 /// Test default logical line behavior (no mappings)
 static void test_default_logical_lines(void) {
   printf("Testing default logical line behavior...\n");
@@ -965,6 +995,7 @@ int test_sourcebuffer_main(void) {
   test_physical_line_discovery();
   test_logical_line_mappings();
   test_move_init();
+  test_include_loc_and_system_mark();
   test_default_logical_lines();
   test_location_queries();
   test_line_contents();

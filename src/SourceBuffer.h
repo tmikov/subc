@@ -28,6 +28,12 @@
 /// made the token spelled on it (the `#` or `##` in a macro definition, for the preprocessor's
 /// scratch buffers): see SourceBuffer_addOperatorLoc(). Like the expansion data, these locations
 /// are absent in a buffer that has none.
+///
+/// A buffer may also know where it was included from and whether it is a system header (see
+/// SourceBuffer_setIncludeLoc() and SourceBuffer_setSystemHeader()). Both facts are absent in a
+/// new buffer and travel with SourceBuffer_moveInit(). An include location is in the buffer of a
+/// file or in a continuation buffer of one (see SourceBuffer_setBaseLocation()), never in an
+/// expansion buffer: whoever sets it resolves it first.
 
 #include "BufferZ.h"
 #include "SmallVoidVector.h"
@@ -144,6 +150,12 @@ struct SourceBuffer {
   /// The operator location of each physical line, as SMLoc elements (see
   /// SourceBuffer_addOperatorLoc()), owned by this buffer, or NULL if none was added.
   VarSizeVector *operatorLocs_;
+
+  /// Where the #include that entered this buffer names it, or NULL (see
+  /// SourceBuffer_setIncludeLoc()).
+  SMLoc includeLoc_;
+  /// Whether this buffer is a system header (see SourceBuffer_setSystemHeader()).
+  bool isSystemHeader_;
 };
 typedef struct SourceBuffer SourceBuffer;
 
@@ -236,6 +248,41 @@ static inline SMLoc SourceBuffer_getBaseLocation(const SourceBuffer *sb) {
 static inline SourceBuffer *SourceBuffer_getBaseBuffer(const SourceBuffer *sb) {
   assert(sb != NULL && "sb cannot be NULL");
   return sb->baseBuffer_;
+}
+
+/// Record where this buffer was included from.
+///
+/// \param sb The SourceBuffer (must not be NULL)
+/// \param includeLoc Where the #include that entered this buffer names it: a location in the
+///   buffer of a file or in a continuation buffer of one, not in an expansion buffer (may be NULL
+///   for none)
+static inline void SourceBuffer_setIncludeLoc(SourceBuffer *sb, SMLoc includeLoc) {
+  assert(sb != NULL && "sb cannot be NULL");
+  sb->includeLoc_ = includeLoc;
+}
+
+/// \param sb The SourceBuffer (must not be NULL)
+/// \return where this buffer was included from (see SourceBuffer_setIncludeLoc()), or NULL if
+///   it was not.
+static inline SMLoc SourceBuffer_getIncludeLoc(const SourceBuffer *sb) {
+  assert(sb != NULL && "sb cannot be NULL");
+  return sb->includeLoc_;
+}
+
+/// Mark this buffer as a system header, or not.
+///
+/// \param sb The SourceBuffer (must not be NULL)
+/// \param isSystem Whether the buffer is a system header
+static inline void SourceBuffer_setSystemHeader(SourceBuffer *sb, bool isSystem) {
+  assert(sb != NULL && "sb cannot be NULL");
+  sb->isSystemHeader_ = isSystem;
+}
+
+/// \param sb The SourceBuffer (must not be NULL)
+/// \return whether this buffer is marked as a system header (see SourceBuffer_setSystemHeader()).
+static inline bool SourceBuffer_isSystemHeader(const SourceBuffer *sb) {
+  assert(sb != NULL && "sb cannot be NULL");
+  return sb->isSystemHeader_;
 }
 
 /// \param sb The SourceBuffer (must not be NULL)

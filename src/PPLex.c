@@ -276,6 +276,36 @@ void PPLex_stopBuffer(PPLex *plex) {
   memset(&plex->buf_, 0, sizeof(plex->buf_));
 }
 
+void PPLex_suspendBuffer(PPLex *plex, PPLexPosition *pos) {
+  assert(plex != NULL && "plex cannot be NULL");
+  assert(pos != NULL && "pos cannot be NULL");
+  assert(plex->buf_.sb != NULL && "PPLex not started");
+  pos->buf = plex->buf_;
+  pos->savedSource = plex->savedSource_;
+  PPLex_stopBuffer(plex);
+}
+
+void PPLex_resumeBuffer(PPLex *plex, const PPLexPosition *pos) {
+  assert(plex != NULL && "plex cannot be NULL");
+  assert(pos != NULL && "pos cannot be NULL");
+  assert(plex->buf_.sb == NULL && "PPLex already started");
+  assert(pos->buf.sb != NULL && "pos must be a saved position");
+  plex->buf_ = pos->buf;
+  plex->savedSource_ = pos->savedSource;
+
+  memset(&plex->tok, 0, sizeof(plex->tok));
+  plex->tok.kind = TOK_INVALID;
+}
+
+void PPLex_skipToEnd(PPLex *plex) {
+  assert(plex != NULL && "plex cannot be NULL");
+  assert(plex->buf_.sb != NULL && "PPLex not started");
+  if (plex->buf_.kind == PPLEX_CONCAT_BUFFER)
+    plex->buf_ = plex->savedSource_;
+  assert(plex->buf_.kind == PPLEX_SOURCE_BUFFER && "continuation buffers are not nested");
+  plex->buf_.curChar = plex->buf_.sb->buffer.end;
+}
+
 void PPLex_setQuiet(PPLex *plex, bool quiet) {
   assert(plex != NULL && "plex cannot be NULL");
   plex->quiet_ = quiet;
@@ -852,6 +882,19 @@ void PPLex_skipPastEOL(PPLex *plex) {
   while (plex->tok.kind != TOK_EOL && plex->tok.kind != TOK_EOF);
 }
 
+bool PPLex_skipWhitespace(PPLex *plex) {
+  assert(plex != NULL && "plex cannot be NULL");
+  assert(plex->buf_.sb && "PPLex not started");
+
+  const char *cur = plex->buf_.curChar;
+  if (!isHorizontalSpace(*cur) && !(*cur == '\0' && !isAtEOF(plex, cur)) &&
+      !(cur[0] == '/' && (cur[1] == '/' || cur[1] == '*')))
+    return false;
+  resetTok(plex);
+  scanWhitespace(plex, cur);
+  return true;
+}
+
 bool PPLex_scanIncludeName(PPLex *plex) {
   assert(plex != NULL && "plex cannot be NULL");
   assert(plex->buf_.sb && "PPLex not started");
@@ -876,7 +919,7 @@ bool PPLex_scanIncludeName(PPLex *plex) {
         DIAG_KIND_ERROR,
         cur,
         (SMRange){NULL, NULL},
-        "expected < or \" after #include");
+        "expected \"FILENAME\" or <FILENAME>");
     finishToken(plex, TOK_HEADER_NAME, start, cur);
     return false;
   }
@@ -885,13 +928,16 @@ bool PPLex_scanIncludeName(PPLex *plex) {
   for (++cur; *cur != endChar; ++cur) {
     if (*cur == '\n' || isAtEOF(plex, cur)) {
       plex->tok.flags |= TOKEN_FLAG_ERROR;
-      reportAt(
-          plex,
-          LEX_DIAG_OTHER,
-          DIAG_KIND_ERROR,
-          cur,
-          (SMRange){NULL, NULL},
-          endChar == '>' ? "missing terminating > character" : "missing terminating \" character");
+      DiagnosticInfo note = {
+          .kind = DIAG_KIND_NOTE, .message = "to match this '<'", .primaryLoc = start};
+      DiagnosticInfo info = {
+          .kind = DIAG_KIND_ERROR,
+          .message = endChar == '>' ? "expected '>'" : "missing terminating '\"' character",
+          .primaryLoc = cur,
+      };
+      if (endChar == '>')
+        DiagnosticInfo_addNote(&info, &note);
+      report(plex, LEX_DIAG_OTHER, &info);
       finishToken(plex, plex->tok.kind, start, cur);
       return false;
     }
@@ -907,7 +953,7 @@ bool PPLex_scanIncludeName(PPLex *plex) {
         DIAG_KIND_ERROR,
         plex->tok.range.start,
         plex->tok.range,
-        "empty file name in #include");
+        "empty filename");
     return false;
   }
   return true;

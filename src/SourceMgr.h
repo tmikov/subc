@@ -41,6 +41,30 @@
 ///     t.c:2:28: note: expanded from macro 'FOO'
 ///     #define FOO(a)     ADD(a, "\xNN")
 ///                                ^~
+///
+/// A buffer may record where it was included from and whether it is a system header (see
+/// SourceBuffer.h). SourceMgr_getIncludeLoc() and SourceMgr_isInSystemHeader() give these facts
+/// for the file that contains the expansion location of a location; a continuation buffer
+/// belongs to the file of its base buffer. A macro invocation never spans two files, so the
+/// location a diagnostic is delivered at and its expansion location give the same answers.
+///
+/// A warning whose primary location is in a system header is dropped, unless
+/// SourceMgr_setSystemHeaderWarnings() turned the dropping off: it is not promoted to an error,
+/// not counted, not checked against the limit, and its notes are not reported. Errors and fatal
+/// errors in system headers are reported as usual.
+///
+/// Before an error, a warning or a fatal error in an included file, the default rendering prints
+/// the chain of including files, outermost first, with the presumed file name and line of each
+/// include location (just the file name without line numbers):
+///
+///     In file included from a.c:1:
+///     In file included from b.h:3:
+///     c.h:2:9: error: message
+///
+/// The chain is printed only when the include location of the diagnostic differs from that of
+/// the last error, warning or fatal error rendered, so consecutive diagnostics in one file share
+/// it. Notes never print a chain and do not change what is remembered. A custom diagnostic
+/// handler receives no chain.
 
 #include "CompilerSupport.h"
 #include "RBTree.h"
@@ -248,13 +272,20 @@ struct SourceMgr {
 
   /// Whether the diagnostic limit has been reached.
   bool diagnosticLimitReached_;
+
+  /// Whether warnings in system headers are reported (see SourceMgr_setSystemHeaderWarnings()).
+  bool systemHeaderWarnings_;
+
+  /// The include location of the last error, warning or fatal error rendered by the default
+  /// rendering, or NULL: the include chain is printed only when it changes.
+  SMLoc lastIncludeLoc_;
 };
 
 // Buffer Management API
 
 /// Initialize SourceMgr with default settings: no buffers, all warnings in the default state,
-/// colors, carets, line numbers and source lines on, tab width 8, no diagnostic limit, a macro
-/// backtrace limit of 6, output to stderr.
+/// warnings in system headers dropped, colors, carets, line numbers and source lines on, tab width
+/// 8, no diagnostic limit, a macro backtrace limit of 6, output to stderr.
 ///
 /// \param sm The SourceMgr to initialize (must not be NULL)
 void SourceMgr_init(SourceMgr *sm);
@@ -381,6 +412,29 @@ SMRange SourceMgr_getSpellingRange(const SourceMgr *sm, SMRange range);
 ///   SourceBuffer_addOperatorLoc()), or NULL.
 SMLoc SourceMgr_getOperatorLoc(const SourceMgr *sm, SMLoc loc);
 
+// Included files
+
+/// Find the buffer of the file that contains the expansion location of \p loc (see
+/// SourceMgr_getExpansionLocAndBuffer()). A buffer with a base buffer (see
+/// SourceBuffer_setBaseLocation()) stands for its base.
+///
+/// \param sm The SourceMgr (must not be NULL)
+/// \param loc The location to query (may be NULL or point into another object)
+/// \return the buffer of the file, or NULL if \p loc is in no buffer.
+SourceBuffer *SourceMgr_getFileBuffer(const SourceMgr *sm, SMLoc loc);
+
+/// \param sm The SourceMgr (must not be NULL)
+/// \param loc The location to query (may be NULL or point into another object)
+/// \return the include location (see SourceBuffer_getIncludeLoc()) of the buffer that
+///   SourceMgr_getFileBuffer() finds for \p loc, or NULL if there is none.
+SMLoc SourceMgr_getIncludeLoc(const SourceMgr *sm, SMLoc loc);
+
+/// \param sm The SourceMgr (must not be NULL)
+/// \param loc The location to query (may be NULL or point into another object)
+/// \return whether the buffer that SourceMgr_getFileBuffer() finds for \p loc is a system header;
+///   false if \p loc is in no buffer.
+bool SourceMgr_isInSystemHeader(const SourceMgr *sm, SMLoc loc);
+
 // Warning Control API
 
 /// Set warning state for a specific warning.
@@ -396,6 +450,12 @@ void SourceMgr_setWarningState(SourceMgr *sm, WarningID id, WarningState state);
 /// \param state New warning state for all warnings
 void SourceMgr_setAllWarningsState(SourceMgr *sm, WarningState state);
 
+/// Turn the reporting of warnings in system headers on or off. They are dropped by default.
+///
+/// \param sm The SourceMgr (must not be NULL)
+/// \param report Whether warnings in system headers are reported
+void SourceMgr_setSystemHeaderWarnings(SourceMgr *sm, bool report);
+
 /// Check if a warning should be reported.
 ///
 /// \param sm The SourceMgr (must not be NULL)
@@ -406,9 +466,12 @@ bool SourceMgr_shouldReportWarning(const SourceMgr *sm, WarningID id);
 // Diagnostic Reporting API
 
 /// Report a diagnostic with full information. A disabled warning is dropped without being
-/// counted; a warning in WARN_STATE_ERROR is reported as an error. Errors, warnings and fatal
-/// errors are counted. One that would exceed DiagnosticOptions::maxDiagnostics is replaced by a
-/// "diagnostic limit reached" note, after which everything is dropped (but still counted).
+/// counted, and so is a warning whose primary location is in a system header (see
+/// SourceMgr_isInSystemHeader()), unless SourceMgr_setSystemHeaderWarnings() turned that off;
+/// the notes of a dropped warning are dropped with it. A warning in WARN_STATE_ERROR is reported
+/// as an error. Errors, warnings and fatal errors are counted. One that would exceed
+/// DiagnosticOptions::maxDiagnostics is replaced by a "diagnostic limit reached" note, after
+/// which everything is dropped (but still counted).
 /// Otherwise the diagnostic is passed to the handler or rendered, and followed by its notes.
 ///
 /// Locations in macro expansion buffers are resolved before the diagnostic is delivered. The

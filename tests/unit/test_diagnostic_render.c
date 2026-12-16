@@ -42,27 +42,46 @@ typedef struct RenderFixture {
   const char *src;
 } RenderFixture;
 
-/// Initialize a fixture with a buffer viewing \p src.
+/// Add a buffer viewing \p text, named \p name, to the fixture.
+///
+/// \param f The fixture
+/// \param text The source text (must outlive the fixture)
+/// \param name The file name
+/// \return the buffer.
+static SourceBuffer *Fixture_addFile(RenderFixture *f, const char *text, const char *name) {
+  BufferZ bz;
+  BufferZ_init(&bz, text, text + strlen(text), NULL, NULL);
+  SourceBuffer *sb = xmalloc(sizeof(SourceBuffer));
+  SourceBuffer_init(sb, &bz, StringTable_getString(&f->st, StringRef_fromCString(name)), NULL);
+  SourceMgr_addBuffer(&f->sm, sb);
+  return sb;
+}
+
+/// Initialize a fixture with a buffer viewing \p src, named \p name.
 ///
 /// \param f The fixture
 /// \param src The source text (must outlive the fixture)
-static void Fixture_init(RenderFixture *f, const char *src) {
+/// \param name The file name of the buffer
+static void Fixture_initNamed(RenderFixture *f, const char *src, const char *name) {
   BumpAlloc_init(&f->alloc, 4096, 65536, 16384);
   StringTable_init(&f->st, &f->alloc);
   SourceMgr_init(&f->sm);
   f->src = src;
-
-  BufferZ bz;
-  BufferZ_init(&bz, src, src + strlen(src), NULL, NULL);
-  SourceBuffer *sb = xmalloc(sizeof(SourceBuffer));
-  SourceBuffer_init(sb, &bz, StringTable_getString(&f->st, StringRef_fromCString("t.c")), NULL);
-  SourceMgr_addBuffer(&f->sm, sb);
+  Fixture_addFile(f, src, name);
 
   f->output = NULL;
   f->size = 0;
   f->stream = open_memstream(&f->output, &f->size);
   TEST_ASSERT(f->stream != NULL, "open_memstream failed");
   SourceMgr_setDiagnosticStream(&f->sm, f->stream);
+}
+
+/// Initialize a fixture with a buffer viewing \p src, named "t.c".
+///
+/// \param f The fixture
+/// \param src The source text (must outlive the fixture)
+static void Fixture_init(RenderFixture *f, const char *src) {
+  Fixture_initNamed(f, src, "t.c");
 }
 
 /// \return everything rendered so far.
@@ -722,6 +741,95 @@ static void testMadeToken(void) {
   Fixture_done(&f);
 }
 
+/// The text of a.c, which includes b.h on line 1.
+static const char kChainA[] = "#include \"b.h\"\nint a;\n";
+/// The text of b.h, which includes c.h on line 3.
+static const char kChainB[] = "int b;\n\n#include \"c.h\"\n";
+/// The text of c.h.
+static const char kChainC[] = "int c;\n";
+
+/// Initialize a fixture with \p a as a.c, b.h included from the header name of its #include, and
+/// c.h, without source lines.
+static void initChain(RenderFixture *f, const char *a) {
+  Fixture_initNamed(f, a, "a.c");
+  SourceBuffer *b = Fixture_addFile(f, kChainB, "b.h");
+  SourceBuffer_setIncludeLoc(b, strstr(a, "#include") + 9);
+  SourceBuffer *c = Fixture_addFile(f, kChainC, "c.h");
+  SourceBuffer_setIncludeLoc(c, kChainB + 17);
+  setOptions(f, true, false, true);
+}
+
+/// The include chain is printed before an error, warning or fatal error when the include
+/// location differs from that of the previous one; notes neither print it nor change it.
+static void testIncludeChain(void) {
+  RenderFixture f;
+  initChain(&f, kChainA);
+  const char *a = kChainA + 19, *b = kChainB + 4, *c = kChainC + 4;
+  SourceMgr_reportError(&f.sm, a, "in a");
+  SourceMgr_reportError(&f.sm, b, "in b");
+  SourceMgr_reportError(&f.sm, c, "in c");
+  SourceMgr_reportError(&f.sm, c, "in c again");
+  SourceMgr_reportError(&f.sm, a, "back in a");
+  SourceMgr_reportError(&f.sm, c, "c after a");
+  SourceMgr_reportNote(&f.sm, a, "a note in a");
+  SourceMgr_reportError(&f.sm, c, "c after the note");
+  SourceMgr_reportFatal(&f.sm, b, "fatal in b");
+  SourceMgr_reportWarning(&f.sm, c, WARN_NONE, "warning in c");
+  EXPECT_OUTPUT(
+      &f,
+      "a.c:2:5: error: in a\n"
+      "In file included from a.c:1:\n"
+      "b.h:1:5: error: in b\n"
+      "In file included from a.c:1:\n"
+      "In file included from b.h:3:\n"
+      "c.h:1:5: error: in c\n"
+      "c.h:1:5: error: in c again\n"
+      "a.c:2:5: error: back in a\n"
+      "In file included from a.c:1:\n"
+      "In file included from b.h:3:\n"
+      "c.h:1:5: error: c after a\n"
+      "a.c:2:5: note: a note in a\n"
+      "c.h:1:5: error: c after the note\n"
+      "In file included from a.c:1:\n"
+      "b.h:1:5: fatal error: fatal in b\n"
+      "In file included from a.c:1:\n"
+      "In file included from b.h:3:\n"
+      "c.h:1:5: warning: warning in c\n",
+      "include chain");
+  Fixture_done(&f);
+}
+
+/// The include chain shows the presumed file name and line, and no line without line numbers.
+static void testIncludeChainPresumed(void) {
+  static const char kLineA[] = "#line 100 \"x.c\"\n#include \"b.h\"\n";
+  RenderFixture f;
+  initChain(&f, kLineA);
+  SourceBuffer_appendLogicalLineMapping(
+      SourceMgr_getBuffer(&f.sm, 0),
+      kLineA + 16,
+      100,
+      StringTable_getString(&f.st, StringRef_fromCString("x.c")));
+  SourceMgr_reportError(&f.sm, kChainC + 4, "in c");
+  EXPECT_OUTPUT(
+      &f,
+      "In file included from x.c:100:\n"
+      "In file included from b.h:3:\n"
+      "c.h:1:5: error: in c\n",
+      "presumed include locations");
+  Fixture_done(&f);
+
+  initChain(&f, kChainA);
+  setOptions(&f, false, false, true);
+  SourceMgr_reportError(&f.sm, kChainC + 4, "in c");
+  EXPECT_OUTPUT(
+      &f,
+      "In file included from a.c:\n"
+      "In file included from b.h:\n"
+      "c.h: error: in c\n",
+      "include chain without line numbers");
+  Fixture_done(&f);
+}
+
 int test_diagnostic_render_main(void) {
   printf("Running diagnostic rendering tests...\n");
 
@@ -745,6 +853,8 @@ int test_diagnostic_render_main(void) {
   testLimitNoteInMacroExpansion();
   testBacktraceOverLimit();
   testMadeToken();
+  testIncludeChain();
+  testIncludeChainPresumed();
 
   TEST_PASS();
   return 0;

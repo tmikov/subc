@@ -4,8 +4,9 @@
 /// \file PPInternal.h
 /// Private declarations shared by the files of the preprocessor: PP.c (the token source and
 /// the public API), PPDirective.c (directives), PPCond.c (the conditional directives and
-/// skipped groups), PPExpr.c (the expressions of #if), PPExpand.c
-/// (macro expansion) and PPBuffers.c (the buffers the preprocessor writes).
+/// skipped groups), PPExpr.c (the expressions of #if), PPInclude.c (#include and the stack of
+/// open files), PPExpand.c (macro expansion) and PPBuffers.c (the buffers the preprocessor
+/// writes).
 ///
 /// Tokens come from a stack of contexts. Each context holds a sequence of tokens: the result of
 /// a macro expansion, an argument being pre-expanded, or tokens pushed back after looking for
@@ -141,10 +142,33 @@ typedef struct PPCond {
   bool nested;
 } PPCond;
 
+/// An entry of the stack of open files (PP::includeStack_): the state of the file that contains
+/// the #include of an included file being lexed, restored when that file ends.
+typedef struct PPIncludeEntry {
+  /// The lexer's position in the including file, after the directive.
+  PPLexPosition pos;
+  /// PP::condBase_ of the including file.
+  size_t condBase;
+  /// The handle of the including file (PP::fileHandle_).
+  uintptr_t handle;
+  /// The identity of the including file (PP::fileIdentity_).
+  uintptr_t identity;
+  /// The guard detection state of the including file (PP::guardState_).
+  PPGuardState guardState;
+  /// The guard macro of the including file (PP::guardMacro_).
+  UniqString *guardMacro;
+} PPIncludeEntry;
+
 /// Read the next token of the source buffer, executing the directives and skipping blank lines
 /// on the way. White space at the start of a line is returned only if the line produces tokens.
 /// At the end of the buffer the conditionals still open in it are reported (see
 /// PP_reportOpenConditionals()).
+///
+/// At the end of an included file, unless \p stopAtDirective is true or arguments of a macro
+/// invocation are being collected (PP::collecting_), the end is not returned: if the last line
+/// has tokens, a TOK_EOL located at the end of the buffer is returned first; then the including
+/// file is resumed (see PP_leaveFile()) and reading goes on there. Otherwise TOK_EOF is returned,
+/// as at the end of any buffer, and the next call comes back to the same end.
 ///
 /// \param pp The preprocessor (must not be NULL, with an active buffer).
 /// \param stopAtDirective If true and a directive comes next, do not execute it yet: return
@@ -327,10 +351,53 @@ void PP_checkEndOfDirective(PP *pp, const char *name);
 
 /// Execute a directive. The current token of the lexer must be the '#' starting it. On return
 /// the current token of the lexer is the TOK_EOL (or TOK_EOF) ending the directive, or, after a
-/// conditional directive that skipped a group, ending the last line it read.
+/// conditional directive that skipped a group, ending the last line it read; or, after an
+/// #include that entered a file or stopped the preprocessor, nothing has been lexed from the
+/// position where the lexer resumes.
 ///
 /// \param pp The preprocessor (must not be NULL, with an active buffer).
 void PP_processDirective(PP *pp);
+
+/// Execute an #include directive: read the header name, as written or, for any other operand,
+/// built from the rest of the line after macro expansion, and enter the file (see
+/// PP_enterInclude()). An invalid operand is reported and the line skipped; an expansion error or
+/// a malformed token in a macro-expanded operand cancels the directive without a further
+/// diagnostic. Among the arguments of a macro invocation (PP::collecting_) the directive is an
+/// error and its line is skipped: the file is not entered.
+///
+/// \param pp The preprocessor (must not be NULL, with an active buffer). The current token of
+///   the lexer is the directive name `include`.
+void PP_processInclude(PP *pp);
+
+/// Enter the file named by an #include directive whose line has been read to its end: ask the
+/// handler to find it; unless it is guarded by a macro that is defined, or it has been entered
+/// before and PP::includeLimitHit_ is set (then nothing else is done), load it, record it in
+/// PP::enteredFiles_ if it is new, add it to the SourceMgr as a new SourceBuffer (named by the
+/// handler, with the expansion location of \p loc as its include location, a system header if the
+/// handler says so or if the file of \p loc is one), push the state of the current file on the
+/// stack of open files and start lexing the new buffer at the start of a line, with the detection
+/// of its guard at PP_GUARD_START. If 199 included files are already open, the error "#include
+/// nested too deeply" is reported at \p loc, PP::includeLimitHit_ is set and nothing else is done.
+/// If the file cannot be found or loaded, a fatal error is reported at \p loc and the preprocessor
+/// stops: the open conditionals and the stack of open files are discarded without a report, and the
+/// lexer is moved to the end of its buffer, so that the end of the input comes next.
+///
+/// \param pp The preprocessor (must not be NULL, with an active buffer, nothing pending and the
+///   expansion stack empty).
+/// \param name The characters of the header name between its delimiters (not empty).
+/// \param form The form of the header name.
+/// \param loc The location of the header name, for the diagnostics and the include location.
+/// \param range The range of the header name, for the diagnostics.
+void PP_enterInclude(PP *pp, StringRef name, PPIncludeForm form, SMLoc loc, SMRange range);
+
+/// At the end of an included file: record its guard macro in PP::enteredFiles_ if the file is
+/// guarded (PP_GUARD_CLOSED), stop lexing it, pop the stack of open files and resume the including
+/// file where its #include ended, with its conditionals, handle, identity and guard detection
+/// state. The conditionals still open in the file that ends must have been reported already.
+///
+/// \param pp The preprocessor (must not be NULL).
+/// \return false if no included file is open: nothing has been done.
+bool PP_leaveFile(PP *pp);
 
 /// Execute the directive whose name is the current token of the lexer, an identifier, if it is
 /// a conditional directive: #if, #ifdef, #ifndef, #elif, #else or #endif (C11 6.10.1). A group

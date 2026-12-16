@@ -62,6 +62,8 @@ void SourceMgr_init(SourceMgr *sm) {
   sm->diagnosticOptions_.macroBacktraceLimit = 6;
 
   sm->diagnosticLimitReached_ = false;
+  sm->systemHeaderWarnings_ = false;
+  sm->lastIncludeLoc_ = NULL;
 }
 
 void SourceMgr_done(SourceMgr *sm) {
@@ -142,6 +144,11 @@ void SourceMgr_setAllWarningsState(SourceMgr *sm, WarningState state) {
     sm->warningStates_[i] = state;
 }
 
+void SourceMgr_setSystemHeaderWarnings(SourceMgr *sm, bool report) {
+  assert(sm != NULL && "sm cannot be NULL");
+  sm->systemHeaderWarnings_ = report;
+}
+
 bool SourceMgr_shouldReportWarning(const SourceMgr *sm, WarningID id) {
   assert(sm != NULL && "sm cannot be NULL");
   assert(id < WARN_COUNT && "invalid warning ID");
@@ -201,6 +208,25 @@ bool SourceMgr_getLineInfo(const SourceMgr *sm, SMLoc loc, SourceBufferLineInfo 
     return false;
   }
   return SourceBuffer_getLineInfo(SourceMgr_getBuffer(sm, bufferId), loc, info);
+}
+
+SourceBuffer *SourceMgr_getFileBuffer(const SourceMgr *sm, SMLoc loc) {
+  assert(sm != NULL && "sm cannot be NULL");
+  SourceBuffer *buffer;
+  SourceMgr_getExpansionLocAndBuffer(sm, loc, &buffer);
+  while (buffer != NULL && SourceBuffer_getBaseBuffer(buffer) != NULL)
+    buffer = SourceBuffer_getBaseBuffer(buffer);
+  return buffer;
+}
+
+SMLoc SourceMgr_getIncludeLoc(const SourceMgr *sm, SMLoc loc) {
+  SourceBuffer *buffer = SourceMgr_getFileBuffer(sm, loc);
+  return buffer != NULL ? SourceBuffer_getIncludeLoc(buffer) : NULL;
+}
+
+bool SourceMgr_isInSystemHeader(const SourceMgr *sm, SMLoc loc) {
+  SourceBuffer *buffer = SourceMgr_getFileBuffer(sm, loc);
+  return buffer != NULL && SourceBuffer_isSystemHeader(buffer);
 }
 
 /// \return the display name of a diagnostic kind.
@@ -544,13 +570,45 @@ static void printDefaultDiagnostic(SourceMgr *sm, const DiagnosticInfo *info) {
   }
 }
 
+/// Print one "In file included from" line for each file that includes the one containing
+/// \p includeLoc, then for \p includeLoc itself: outermost first.
+///
+/// \param sm The SourceMgr
+/// \param includeLoc An include location (must not be NULL)
+static void printIncludeChain(SourceMgr *sm, SMLoc includeLoc) {
+  SMLoc outer = SourceMgr_getIncludeLoc(sm, includeLoc);
+  if (outer != NULL)
+    printIncludeChain(sm, outer);
+
+  FILE *stream = sm->diagnosticStream_;
+  SourceBufferLineInfo lineInfo;
+  SourceMgr_getLineInfo(sm, includeLoc, &lineInfo);
+  fprintf(
+      stream,
+      "In file included from %s:",
+      lineInfo.logicalFileName ? lineInfo.logicalFileName->data : "<unknown>");
+  if (sm->diagnosticOptions_.showLineNumbers)
+    fprintf(stream, "%zu:", lineInfo.logicalLineNo);
+  fputc('\n', stream);
+}
+
 void SourceMgr_deliver(SourceMgr *sm, const DiagnosticInfo *info) {
   assert(sm != NULL && "sm cannot be NULL");
   assert(info != NULL && "info cannot be NULL");
-  if (sm->diagnosticHandler_ != NULL)
+  if (sm->diagnosticHandler_ != NULL) {
     sm->diagnosticHandler_(info, sm->diagnosticContext_);
-  else
-    printDefaultDiagnostic(sm, info);
+    return;
+  }
+  // Consecutive diagnostics in one file share the chain; notes never print it.
+  if (info->kind != DIAG_KIND_NOTE) {
+    SMLoc includeLoc = SourceMgr_getIncludeLoc(sm, info->primaryLoc);
+    if (includeLoc != sm->lastIncludeLoc_) {
+      sm->lastIncludeLoc_ = includeLoc;
+      if (includeLoc != NULL)
+        printIncludeChain(sm, includeLoc);
+    }
+  }
+  printDefaultDiagnostic(sm, info);
 }
 
 /// Increment a diagnostic counter, stopping at UINT_MAX so that it never wraps to 0.
@@ -573,6 +631,8 @@ void SourceMgr_reportDiagnostic(SourceMgr *sm, const DiagnosticInfo *info) {
   if (info->kind == DIAG_KIND_WARNING) {
     WarningState state = sm->warningStates_[info->warningId];
     if (state == WARN_STATE_DISABLED)
+      return;
+    if (!sm->systemHeaderWarnings_ && SourceMgr_isInSystemHeader(sm, info->primaryLoc))
       return;
     if (state == WARN_STATE_ERROR) {
       errorInfo = *info;

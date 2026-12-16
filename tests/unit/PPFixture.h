@@ -10,6 +10,16 @@
 #include "StringBuffer.h"
 #include "TestSourceMgr.h"
 
+/// A file the test handler knows. Its handle is its index + 1.
+typedef struct PPTestFile {
+  const char *name; ///< The name find() matches, and reports
+  const char *text; ///< The NUL-terminated content; load() returns a copy
+  uintptr_t identity; ///< 0: the handle is the identity
+  bool isSystem; ///< find() reports the file as a system header
+  bool unreadable; ///< load() fails
+  const char *error; ///< The reason load() gives when unreadable, or NULL
+} PPTestFile;
+
 /// A preprocessor started on a test buffer named "test.c", or not started yet (see
 /// PPFixture_initUnstarted()).
 typedef struct PPFixture {
@@ -25,7 +35,31 @@ typedef struct PPFixture {
   SourceBuffer *sb;
   /// The preprocessor, started on \c sb unless it is NULL.
   PP pp;
+  /// The files of the test handler (see PPFixture_setFiles()), or NULL.
+  const PPTestFile *files;
+  /// The number of \c files.
+  size_t fileCount;
+  /// What the test handler was asked, in order, separated by single spaces: `F"NAME"@H` or
+  /// `F<NAME>@H` for find() (H: the includer handle in decimal), `LN` for load() (N: the
+  /// handle).
+  StringBuffer includeLog;
+  /// The number of loads after which load() fails with the reason "too many loads"; 10,000
+  /// unless a test changes it.
+  size_t maxLoads;
+  /// The number of calls of load() so far.
+  size_t loads;
 } PPFixture;
+
+/// Set the files and install the test handler. \p files must outlive the fixture's use.
+///
+/// The handler's find() matches the name exactly, whatever the form and the includer, and fails
+/// the test if its flags are not 0; load() returns a copy of the text of the file. Both log what
+/// they were asked in \c includeLog. Must be called before the first buffer is started.
+///
+/// \param f The fixture (must not be NULL), initialized with PPFixture_initUnstarted().
+/// \param files The files.
+/// \param count Their number.
+void PPFixture_setFiles(PPFixture *f, const PPTestFile *files, size_t count);
 
 /// Initialize \p f with a preprocessor started on a copy of \p src.
 ///
@@ -69,12 +103,15 @@ void PPFixture_done(PPFixture *f);
 void PPFixture_run(PPFixture *f, StringBuffer *out);
 
 /// Describe the captured diagnostics of \p f in \p out, separated by " / ", each
-/// "KIND L:C+N message", where KIND is "error", "warning" or "note", L and C are the line and
-/// the 1-based column of its location, and N is the size of its range; "+N" is left out if
-/// \p withRanges is false or the diagnostic has no range. A diagnostic located outside the test
-/// buffer and its continuation buffers is "KIND <buffer name>"TEXT" message", where TEXT is the
-/// text of its range (or of the rest of its line if it has none), or "KIND ? message" if it is in
-/// no buffer.
+/// "KIND L:C+N message", where KIND is "error", "warning", "note" or "fatal", L and C are the
+/// line and the 1-based column of its location, and N is the size of its range; "+N" is left
+/// out if \p withRanges is false or the diagnostic has no range. A diagnostic located in an
+/// included file (a buffer with an include location, or a continuation buffer of one) is
+/// "KIND NAME:L:C message", with the presumed file name, line and column. A diagnostic located
+/// elsewhere outside the test buffer and its continuation buffers is
+/// "KIND <buffer name>"TEXT" message", where the buffer name is that of its file buffer (the base
+/// buffer of a continuation buffer), "?" if it has none, and TEXT is the text of its range (or of
+/// the rest of its line if it has none), or "KIND ? message" if it is in no buffer.
 ///
 /// \param f The fixture (must not be NULL).
 /// \param withRanges Whether to describe the ranges.

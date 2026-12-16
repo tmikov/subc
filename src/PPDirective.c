@@ -1,7 +1,8 @@
 /// \file PPDirective.c
 /// Preprocessing directives: #define (C11 6.10.3), #undef (C11 6.10.3.5), #line (C11 6.10.4),
 /// GNU line markers and #error (C11 6.10.5), and the dispatcher, which hands the conditional
-/// directives to PPCond.c. The other directives (#include, #pragma) are reported as invalid.
+/// directives to PPCond.c and #include to PPInclude.c. The other directives (#pragma) are
+/// reported as invalid.
 ///
 /// #define, #undef and #error are parsed straight from the lexer: their tokens are never
 /// macro-expanded. The operands of #line and of a line marker (after its number) are read
@@ -602,6 +603,13 @@ void PP_processDirective(PP *pp) {
 
   PP_nextTok(pp);
   const Token *tok = PP_skipWs(pp);
+  // Any directive before the guard's #ifndef or after its #endif, except the #ifndef itself,
+  // which processIf() checks further.
+  if (pp->guardState_ >= PP_GUARD_START &&
+      !(pp->guardState_ == PP_GUARD_START && tok->kind == TOK_IDENT &&
+        tok->u.ident == pp->pp_ifndef_)) {
+    pp->guardState_ = PP_GUARD_NONE;
+  }
   if (PP_isEndOfLine(tok))
     return; // The null directive.
 
@@ -626,6 +634,10 @@ void PP_processDirective(PP *pp) {
     }
     if (tok->u.ident == pp->pp_line_) {
       processLineDirective(pp, false);
+      return;
+    }
+    if (tok->u.ident == pp->pp_include_) {
+      PP_processInclude(pp);
       return;
     }
   }

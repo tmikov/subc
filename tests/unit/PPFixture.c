@@ -6,6 +6,7 @@
 #include "test_common.h"
 #include "xmalloc.h"
 
+#include <inttypes.h>
 #include <string.h>
 
 /// Seconds a test function may run before it counts as hanging.
@@ -27,6 +28,78 @@ void PPFixture_initUnstarted(PPFixture *f) {
   StringTable_init(&f->strings, &f->alloc);
   f->sb = NULL;
   PP_init(&f->pp, &f->alloc, &f->tsm.sm, &f->idents, &f->strings);
+  f->files = NULL;
+  f->fileCount = 0;
+  StringBuffer_init(&f->includeLog);
+  f->maxLoads = 10000;
+  f->loads = 0;
+}
+
+/// Append a space to \p log unless it is empty.
+///
+/// \param log The log.
+static void separateLogEntry(StringBuffer *log) {
+  if (log->length)
+    StringBuffer_pushBack(log, ' ');
+}
+
+/// The find() of the test handler (see PPFixture_setFiles()).
+static bool testFind(
+    void *context,
+    StringRef name,
+    PPIncludeForm form,
+    uintptr_t includer,
+    unsigned flags,
+    PPIncludeFile *file) {
+  PPFixture *f = context;
+  TEST_ASSERT(flags == 0, "find() is asked with no flags");
+  separateLogEntry(&f->includeLog);
+  StringBuffer_appendSprintf(
+      &f->includeLog,
+      form == PP_INCLUDE_QUOTED ? "F\"%.*s\"@%ju" : "F<%.*s>@%ju",
+      (int)name.length,
+      name.data,
+      (uintmax_t)includer);
+  for (size_t i = 0; i != f->fileCount; ++i) {
+    if (StringRef_equals(name, StringRef_fromCString(f->files[i].name))) {
+      file->handle = i + 1;
+      file->identity = f->files[i].identity ? f->files[i].identity : file->handle;
+      file->name = StringRef_fromCString(f->files[i].name);
+      file->isSystem = f->files[i].isSystem;
+      return true;
+    }
+  }
+  return false;
+}
+
+/// The load() of the test handler (see PPFixture_setFiles()).
+static bool
+testLoad(void *context, const PPIncludeFile *file, BufferZ *content, const char **error) {
+  PPFixture *f = context;
+  separateLogEntry(&f->includeLog);
+  StringBuffer_appendSprintf(&f->includeLog, "L%ju", (uintmax_t)file->handle);
+  TEST_ASSERT(file->handle >= 1 && file->handle <= f->fileCount, "load() gets a known handle");
+  if (f->loads++ >= f->maxLoads) {
+    *error = "too many loads";
+    return false;
+  }
+  const PPTestFile *tf = &f->files[file->handle - 1];
+  if (tf->unreadable) {
+    *error = tf->error;
+    return false;
+  }
+  size_t len = strlen(tf->text);
+  char *data = xmalloc(len + 1);
+  memcpy(data, tf->text, len + 1);
+  BufferZ_init(content, data, data + len, BufferZ_standardMallocDestructor, NULL);
+  return true;
+}
+
+void PPFixture_setFiles(PPFixture *f, const PPTestFile *files, size_t count) {
+  f->files = files;
+  f->fileCount = count;
+  PPIncludeHandler handler = {.context = f, .find = testFind, .load = testLoad};
+  PP_setIncludeHandler(&f->pp, &handler);
 }
 
 void PPFixture_startBuffer(PPFixture *f, const char *src, size_t len, const char *name) {
@@ -51,6 +124,7 @@ void PPFixture_done(PPFixture *f) {
   if (f->sb)
     PP_stop(&f->pp);
   PP_done(&f->pp);
+  StringBuffer_done(&f->includeLog);
   StringTable_done(&f->strings);
   StringTable_done(&f->idents);
   BumpAlloc_done(&f->alloc);
@@ -120,17 +194,34 @@ void PPFixture_describeDiags(PPFixture *f, bool withRanges, StringBuffer *out) {
     const char *kind = d->kind == DIAG_KIND_ERROR ? "error"
         : d->kind == DIAG_KIND_WARNING            ? "warning"
         : d->kind == DIAG_KIND_NOTE               ? "note"
+        : d->kind == DIAG_KIND_FATAL              ? "fatal"
                                                   : "?";
     BufferID id = SourceMgr_findBufferContainingLoc(sm, d->primaryLoc);
     SourceBuffer *buf = id == INVALID_BUFFER_ID ? NULL : SourceMgr_getBuffer(sm, id);
+    SourceBuffer *fileBuf =
+        buf && SourceBuffer_getBaseBuffer(buf) ? SourceBuffer_getBaseBuffer(buf) : buf;
     if (!buf) {
       StringBuffer_appendSprintf(out, "%s ?", kind);
+    } else if (SourceBuffer_getIncludeLoc(fileBuf)) {
+      SourceBufferLineInfo info;
+      SourceMgr_getLineInfo(sm, d->primaryLoc, &info);
+      StringBuffer_appendSprintf(
+          out,
+          "%s %s:%zu:%zu",
+          kind,
+          info.logicalFileName ? info.logicalFileName->data : "?",
+          d->line,
+          d->column);
+      if (withRanges && d->primaryRange.start)
+        StringBuffer_appendSprintf(out, "+%zu", SMRange_size(d->primaryRange));
     } else if (buf != f->sb && SourceBuffer_getBaseBuffer(buf) != f->sb) {
       const char *end = d->primaryRange.start ? d->primaryRange.end : d->primaryLoc;
       if (!d->primaryRange.start)
         while (*end != '\n' && end != buf->buffer.end)
           ++end;
-      StringBuffer_appendSprintf(out, "%s %s", kind, buf->filename->data);
+      // A continuation buffer has no name of its own: name the buffer of its file.
+      StringBuffer_appendSprintf(
+          out, "%s %s", kind, fileBuf->filename ? fileBuf->filename->data : "?");
       StringBuffer_appendSequence(out, d->primaryLoc, end);
     } else {
       StringBuffer_appendSprintf(out, "%s %zu:%zu", kind, d->line, d->column);

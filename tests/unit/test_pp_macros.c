@@ -265,7 +265,7 @@ static void test_define_errors(void) {
   checkPPDiags("#define X 1\n#define X ## 2\nX\n", "1 $", 1, 0);
   // An object-like macro needs white space after the name.
   checkPPDiags("#define X+1\nX\n", "+ 1 $", 0, 1);
-  checkPPDiags("#bad\n#include <x>\na\n", "a $", 2, 0);
+  checkPPDiags("#bad\n#pragma x\na\n", "a $", 2, 0);
 }
 
 /// #line and line markers (C11 6.10.4).

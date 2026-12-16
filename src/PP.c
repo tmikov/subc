@@ -120,6 +120,18 @@ void PP_init(PP *pp, BumpAlloc *alloc, SourceMgr *sm, StringTable *identTable, S
   pp->lastFileText_.start = pp->lastFileText_.end = NULL;
   pp->lastLine_ = 0;
   pp->lastLineText_.start = pp->lastLineText_.end = NULL;
+  memset(&pp->includeHandler_, 0, sizeof(pp->includeHandler_));
+  pp->fileHandle_ = 0;
+  VarSizeVector_init(&pp->includeStack_, sizeof(PPIncludeEntry));
+  memset(&pp->fileEndEol_, 0, sizeof(pp->fileEndEol_));
+  pp->collecting_ = NULL;
+  pp->collectingLoc_ = NULL;
+  pp->includeLimitHit_ = false;
+  UintptrVoidTable_init(&pp->enteredFiles_);
+  pp->fileIdentity_ = 0;
+  pp->guardState_ = PP_GUARD_NONE;
+  pp->guardMacro_ = NULL;
+  StringBuffer_init(&pp->includeName_);
   // The records of the predefined macros, which nothing but #undef and #define removes.
   for (size_t i = 0; i != PP_BUILTIN_COUNT; ++i) {
     if (s_predefined[i].how == PP_PREDEF_NONE)
@@ -313,6 +325,9 @@ SMRange PP_expandPredefinedText(PP *pp, const PPMacro *macro, const Token *name,
 void PP_done(PP *pp) {
   assert(pp != NULL && "pp cannot be NULL");
   PP_popAllContexts(pp);
+  StringBuffer_done(&pp->includeName_);
+  UintptrVoidTable_done(&pp->enteredFiles_);
+  VarSizeVector_done(&pp->includeStack_);
   VarSizeVector_done(&pp->conds_);
   UintptrVoidTable_done(&pp->params_);
   UintptrVoidTable_done(&pp->macros_);
@@ -325,21 +340,34 @@ void PP_done(PP *pp) {
   PPLex_done(&pp->lex_);
 }
 
-void PP_start(PP *pp, SourceBuffer *sb) {
+void PP_startFile(PP *pp, SourceBuffer *sb, uintptr_t handle) {
   assert(pp != NULL && "pp cannot be NULL");
   pp->started_ = true;
   PPLex_startBuffer(&pp->lex_, sb);
   pp->atLineStart_ = true;
   pp->lexPending_ = false;
-  // With one buffer at a time, no conditional can be open here: PP_stop() and the end of the
-  // previous buffer have discarded them all.
+  // With one top-level buffer at a time, no conditional and no included file can be open here:
+  // PP_stop() and the end of the previous buffer have discarded them all.
   assert(pp->conds_.size == 0 && "no conditional is open when a buffer starts");
+  assert(pp->includeStack_.size == 0 && "no included file is open when a buffer starts");
   pp->condBase_ = pp->conds_.size;
+  pp->fileHandle_ = handle;
+  pp->includeLimitHit_ = false;
+  pp->fileIdentity_ = 0;
+  pp->guardState_ = PP_GUARD_NONE;
+  pp->guardMacro_ = NULL;
+}
+
+void PP_start(PP *pp, SourceBuffer *sb) {
+  PP_startFile(pp, sb, 0);
 }
 
 void PP_stop(PP *pp) {
   assert(pp != NULL && "pp cannot be NULL");
   PP_popAllContexts(pp);
+  // The included files are dropped without resuming them: their conditionals go with the rest.
+  VarSizeVector_clear(&pp->includeStack_);
+  pp->condBase_ = 0;
   PP_discardOpenConditionals(pp);
   PPLex_stopBuffer(&pp->lex_);
   pp->atLineStart_ = true;
@@ -417,6 +445,19 @@ static void endOfBuffer(PP *pp) {
     PP_reportOpenConditionals(pp);
 }
 
+/// The lexer has returned TOK_EOF at the end of an included file whose last line has tokens:
+/// end the line. The next read comes back to the end of the buffer at the start of a line.
+///
+/// \param pp The preprocessor.
+/// \param eof The TOK_EOF.
+/// \return a TOK_EOL with the empty range of \p eof.
+static const Token *endIncludedLine(PP *pp, const Token *eof) {
+  pp->atLineStart_ = true;
+  pp->fileEndEol_ = *eof;
+  pp->fileEndEol_.kind = TOK_EOL;
+  return &pp->fileEndEol_;
+}
+
 const Token *PP_readSource(PP *pp, bool stopAtDirective) {
   if (pp->directiveTokens_) {
     const Token *tok = lexNext(pp);
@@ -439,10 +480,13 @@ const Token *PP_readSource(PP *pp, bool stopAtDirective) {
   for (;;) {
     const Token *tok = lexNext(pp);
     if (!pp->atLineStart_) {
-      if (tok->kind == TOK_EOL)
+      if (tok->kind == TOK_EOL) {
         pp->atLineStart_ = true;
-      else if (tok->kind == TOK_EOF)
+      } else if (tok->kind == TOK_EOF) {
+        if (pp->includeStack_.size && !stopAtDirective && !pp->collecting_)
+          return endIncludedLine(pp, tok);
         endOfBuffer(pp);
+      }
       checkVaArgs(pp, tok);
       return tok;
     }
@@ -459,6 +503,10 @@ const Token *PP_readSource(PP *pp, bool stopAtDirective) {
       continue;
     if (tok->kind == TOK_EOF) {
       endOfBuffer(pp);
+      // The end of an included file is not the end of the input, unless a macro invocation is
+      // looking for its '(' or collecting its arguments.
+      if (!stopAtDirective && !pp->collecting_ && PP_leaveFile(pp))
+        continue;
       return tok;
     }
     if (tok->kind == TOK_POUND) {
@@ -471,6 +519,9 @@ const Token *PP_readSource(PP *pp, bool stopAtDirective) {
     }
 
     pp->atLineStart_ = false;
+    // A token before the guard's #ifndef or after its #endif.
+    if (pp->guardState_ >= PP_GUARD_START)
+      pp->guardState_ = PP_GUARD_NONE;
     if (hasWs) {
       pp->lexPending_ = true;
       return &pp->lineWs_;

@@ -120,7 +120,9 @@ static COMPILER_NEVER_INLINE bool findLParen(PP *pp) {
       found = true;
       break;
     }
-    // TOK_EOF need not be pushed back: reading again returns it again.
+    // TOK_EOF need not be pushed back: the next read meets the same end of the buffer. (At the
+    // end of an included file, a read that does not stop at directives then ends the file's last
+    // line or continues in the including file.)
     if (tok->kind != TOK_EOF)
       *(Token *)VarSizeVector_pushBack(&skipped) = *tok;
     if (tok->kind != TOK_WHITESPACE && tok->kind != TOK_EOL)
@@ -204,7 +206,17 @@ static void finishArg(PPArgs *args, size_t argStart) {
 /// Collect the arguments of an invocation of \p macro up to the closing ')' (C11 6.10.3p10-12),
 /// after the '(' has been read, and check their number. The tokens are not macro-expanded;
 /// identifiers naming disabled macros are painted. New-lines are white space, and directives
-/// on the way are executed.
+/// on the way are executed. The end of an included file is the end of the input meanwhile.
+///
+/// \param pp The preprocessor.
+/// \param macro The macro.
+/// \param name The macro name token of the invocation.
+/// \param args Receives the arguments (initialized and empty) and the location of the ')'.
+/// \return true on success; on error, it is reported and the invocation must be dropped.
+static bool collectArgsUntracked(PP *pp, const PPMacro *macro, const Token *name, PPArgs *args);
+
+/// collectArgsUntracked(), recording in PP::collecting_ and PP::collectingLoc_ that the
+/// arguments of \p macro are being collected, and restoring their previous values on return.
 ///
 /// \param pp The preprocessor.
 /// \param macro The macro.
@@ -213,6 +225,17 @@ static void finishArg(PPArgs *args, size_t argStart) {
 /// \return true on success; on error, it is reported and the invocation must be dropped.
 static COMPILER_NEVER_INLINE bool
 collectArgs(PP *pp, const PPMacro *macro, const Token *name, PPArgs *args) {
+  const PPMacro *outerMacro = pp->collecting_;
+  SMLoc outerLoc = pp->collectingLoc_;
+  pp->collecting_ = macro;
+  pp->collectingLoc_ = name->range.start;
+  bool ok = collectArgsUntracked(pp, macro, name, args);
+  pp->collecting_ = outerMacro;
+  pp->collectingLoc_ = outerLoc;
+  return ok;
+}
+
+static bool collectArgsUntracked(PP *pp, const PPMacro *macro, const Token *name, PPArgs *args) {
   size_t depth = 0;
   size_t argStart = 0;
   // The location of the first argument that has no parameter, if any.

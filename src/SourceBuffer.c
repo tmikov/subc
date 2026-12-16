@@ -195,6 +195,8 @@ static void initFields(SourceBuffer *sb, UniqString *filename) {
       COUNT_OF(sb->logicalLineDescriptorInlineStorage_));
   sb->expansions_ = NULL;
   sb->operatorLocs_ = NULL;
+  sb->includeLoc_ = NULL;
+  sb->isSystemHeader_ = false;
 }
 
 void SourceBuffer_init(
@@ -232,6 +234,8 @@ void SourceBuffer_moveInit(SourceBuffer *dest, SourceBuffer *src) {
   VarSizeVector_move(&dest->logicalLineDescriptors_, &src->logicalLineDescriptors_);
   dest->expansions_ = src->expansions_;
   dest->operatorLocs_ = src->operatorLocs_;
+  dest->includeLoc_ = src->includeLoc_;
+  dest->isSystemHeader_ = src->isSystemHeader_;
 
   // The vectors of src are already empty; clear the rest.
   src->filename = NULL;
@@ -239,6 +243,8 @@ void SourceBuffer_moveInit(SourceBuffer *dest, SourceBuffer *src) {
   src->baseLocation_ = NULL;
   src->expansions_ = NULL;
   src->operatorLocs_ = NULL;
+  src->includeLoc_ = NULL;
+  src->isSystemHeader_ = false;
 }
 
 void SourceBuffer_done(SourceBuffer *sb) {
@@ -262,6 +268,8 @@ void SourceBuffer_done(SourceBuffer *sb) {
   }
   sb->baseBuffer_ = NULL;
   sb->baseLocation_ = NULL;
+  sb->includeLoc_ = NULL;
+  sb->isSystemHeader_ = false;
 }
 
 void SourceBuffer_appendPhysicalLine(SourceBuffer *sb, SMLoc lineStart) {

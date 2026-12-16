@@ -19,9 +19,39 @@
 /// malformed character constants and string literals are not reported, and only the
 /// conditional directives are recognized. The names of the predefined macros and `defined` are
 /// reserved (C11 6.10.8p2): #define or #undef of `defined` is an error, and of a predefined
-/// macro name a warning (WARN_BUILTIN_MACRO_REDEFINED). Not implemented yet: #include and
-/// #pragma (reported as invalid preprocessing directives, and ignored in a skipped group) and
-/// _Pragma.
+/// macro name a warning (WARN_BUILTIN_MACRO_REDEFINED). Not implemented yet: #pragma (reported
+/// as an invalid preprocessing directive, and ignored in a skipped group) and _Pragma.
+///
+/// #include asks the embedder for the file through the handler set with PP_setIncludeHandler() (see
+/// PPInclude.h). If the operand starts with '<' or '"', it is a header name as written in the
+/// source; otherwise the rest of the line is macro-expanded and must be a string literal without a
+/// prefix, whose spelling between the quotes is the name (no escape processing), or '<', tokens and
+/// '>', where the name is the spellings of the tokens up to the first '>', with one space wherever
+/// white space came before a token or before the '>'. In that form an expansion error or a
+/// malformed token on the line cancels the directive. Tokens after the header name are warned about
+/// (WARN_EXTRA_TOKENS) and the file is still included. An #include among the arguments of a macro
+/// invocation is an error and the file is not entered. The included file is lexed in place of the
+/// including one until its end, which ends its last line (a TOK_EOL is returned if that line has
+/// tokens and no new-line) and is the end of the input for a macro invocation in progress; then
+/// the including file continues after the directive. The end of an included file is never
+/// returned. A conditional still open at the end of an included file is reported there. At most
+/// 200 files are open at once, counting the top-level buffer: an #include beyond that is the error
+/// "#include nested too deeply", and the file is not entered. A file whose first directive is
+/// `#ifndef M`, with only white space and comments before it, whose conditional has no #elif and
+/// no #else, and after whose #endif there is only white space and comments, is guarded by M: once
+/// it has been read to its end, an #include of the same file (by the identity the handler reports)
+/// does nothing while M is defined. Any other directive, the null directive included, or token
+/// before the #ifndef or after the #endif means the file is not guarded; `#if !defined(M)` is not
+/// recognized. Once "#include nested too deeply" has been reported, an #include of a file entered
+/// before does nothing until the next top-level buffer, so a file that includes itself does not
+/// multiply. The files entered and their guard macros are remembered across top-level buffers,
+/// like the macros; whether the nesting error has been reported belongs to one top-level buffer.
+/// Each included file becomes a SourceBuffer of the SourceMgr, named by the handler, recording the
+/// header name as its include location and marked as a system header if the handler says so or if
+/// the including file is one. When the handler cannot find or load a file, a fatal error is
+/// reported and the preprocessor stops: the open conditionals and files are discarded silently, and
+/// PP_next() returns TOK_EOF until the next top-level buffer is started. #include in a skipped
+/// group is ignored.
 ///
 /// The predefined macros of C11 6.10.8.1 and 6.10.8.2 are defined when the preprocessor is
 /// initialized: __LINE__, __FILE__, __DATE__, __TIME__ (see PP_setDateTime()), __STDC__,
@@ -60,7 +90,9 @@
 /// All fields of PP are private: use the functions below.
 
 #include "FixedSizePool.h"
+#include "PPInclude.h"
 #include "PPLex.h"
+#include "StringBuffer.h"
 #include "StringTable.h"
 #include "UintptrVoidTable.h"
 
@@ -75,6 +107,20 @@ typedef struct PPLineBuffer {
   char *cur; ///< Where the next line starts in \c buf
   size_t left; ///< Number of bytes from \c cur to the end of \c buf
 } PPLineBuffer;
+
+/// How far the detection of an include guard has got in the file being lexed. Private to the PP
+/// implementation. PP_GUARD_START and PP_GUARD_CLOSED, the two states that any directive or a line
+/// starting with a token ends, come after the other two, so that one comparison finds them.
+typedef enum PPGuardState {
+  /// The file is not guarded.
+  PP_GUARD_NONE,
+  /// Inside the conditional opened by the #ifndef of the guard.
+  PP_GUARD_OPEN,
+  /// Only white space and comments so far.
+  PP_GUARD_START,
+  /// After the #endif of the guard, only white space and comments so far.
+  PP_GUARD_CLOSED,
+} PPGuardState;
 
 /// The predefined macro names, in the order of pp-builtin.def.
 enum {
@@ -91,6 +137,9 @@ struct PPContext;
 /// implementation (see PPInternal.h).
 struct PPInvocation;
 
+/// A macro definition. Private to the PP implementation (see PPInternal.h).
+struct PPMacro;
+
 /// Preprocessor state. All fields are private.
 struct PP {
   /// The lexer of the source buffer.
@@ -99,7 +148,8 @@ struct PP {
   PPLex scratchLex_;
   /// Allocator for the text of the scratch and expansion buffers.
   BumpAlloc *alloc_;
-  /// String table for the file names of #line directives.
+  /// String table for the file names of #line directives and of included buffers. The
+  /// SourceBuffers of included files borrow their names from it.
   StringTable *st_;
   /// The "<scratch space>" buffers: each token created by # or ## is spelled on a line of its
   /// own, and so is each text of a predefined macro, which several tokens can share.
@@ -177,7 +227,8 @@ struct PP {
   /// The predefined macro names (see pp-builtin.def), indexed by PP_BUILTIN_*.
   UniqString *builtinNames_[PP_BUILTIN_COUNT];
 
-  /// True once PP_start() has been called: the date and time can no longer be set.
+  /// True once PP_start() or PP_startFile() has been called: the date and time and the include
+  /// handler can no longer be set.
   bool started_;
   /// The text __DATE__ expands to, "\"Mmm dd yyyy\"", NUL-terminated.
   char date_[14];
@@ -196,11 +247,47 @@ struct PP {
   size_t lastLine_;
   /// The scratch text of the last __LINE__ made, or {NULL, NULL} if none was.
   SMRange lastLineText_;
+
+  /// The copy of the include handler; its \c find is NULL if none was set.
+  PPIncludeHandler includeHandler_;
+  /// The handle of the file being lexed: the includer passed to find() for its #include
+  /// directives, 0 if it has no file.
+  uintptr_t fileHandle_;
+  /// vector<PPIncludeEntry>: the stack of open files, one entry for each included file being
+  /// lexed, the innermost last. An entry holds what comes back when that file ends: the state of
+  /// the file that includes it (see PPInternal.h).
+  VarSizeVector includeStack_;
+  /// The TOK_EOL returned at the end of an included file whose last line has tokens and no
+  /// new-line: empty, at the end of the buffer.
+  Token fileEndEol_;
+  /// The macro whose arguments are being collected, or NULL: while it is not NULL, the end of an
+  /// included file is the end of the input.
+  const struct PPMacro *collecting_;
+  /// The location of the macro name of the invocation whose arguments are being collected; NULL
+  /// while \c collecting_ is NULL.
+  SMLoc collectingLoc_;
+  /// True once the error "#include nested too deeply" has been reported since the current
+  /// top-level buffer was started.
+  bool includeLimitHit_;
+  /// Map from the identity of every file entered so far, by any top-level buffer, to the
+  /// UniqString * of the macro that guards it, or NULL if it is not known to be guarded.
+  UintptrVoidTable enteredFiles_;
+  /// The identity of the file being lexed, or 0 if it has no entry in \c enteredFiles_ (a
+  /// top-level buffer).
+  uintptr_t fileIdentity_;
+  /// How far the detection of the guard of the file being lexed has got; PP_GUARD_NONE for a
+  /// top-level buffer.
+  PPGuardState guardState_;
+  /// The macro of the #ifndef of the guard of the file being lexed, in the states
+  /// PP_GUARD_OPEN and PP_GUARD_CLOSED; NULL otherwise.
+  UniqString *guardMacro_;
+  /// The header name of an #include whose operand comes from macro expansion, while it is built.
+  StringBuffer includeName_;
 };
-typedef struct PP PP;
+// The typedef PP is in PPInclude.h.
 
 /// Initialize a preprocessor whose only macros are the predefined ones (see the file comment). It
-/// must be given a buffer with PP_start() before PP_next() can be called.
+/// must be given a buffer with PP_start() or PP_startFile() before PP_next() can be called.
 ///
 /// \param pp The preprocessor to initialize (must not be NULL).
 /// \param alloc Allocator for the text of continuation, scratch and expansion buffers (must not
@@ -212,11 +299,15 @@ typedef struct PP PP;
 /// \param identTable String table for identifiers (must not be NULL). The expansion buffers
 ///   borrow the macro names from it, so like \p alloc it must outlive every use of a location in
 ///   an expansion buffer.
-/// \param st String table for the file names of #line directives (must not be NULL).
+/// \param st String table for the file names of #line directives and of included buffers (must
+///   not be NULL). The SourceBuffers of included files borrow their names from it, so it must
+///   outlive every use of those buffers, such as a diagnostic reported in one, also after
+///   PP_done().
 void PP_init(PP *pp, BumpAlloc *alloc, SourceMgr *sm, StringTable *identTable, StringTable *st);
 
 /// Set the date and time of translation: what __DATE__ and __TIME__ expand to. May be called only
-/// before the first PP_start(). Without a call they are "Jan  1 1970" and "00:00:00".
+/// before the first PP_start() or PP_startFile(). Without a call they are "Jan  1 1970" and
+/// "00:00:00".
 ///
 /// \param pp The preprocessor (must not be NULL), never started.
 /// \param year The year, 0 to 9999.
@@ -241,8 +332,9 @@ static inline SourceMgr *PP_getSourceMgr(const PP *pp) {
   return PPLex_getSourceMgr(&pp->lex_);
 }
 
-/// Start preprocessing a buffer from its beginning. No other buffer may be active. The macros
-/// defined by earlier buffers stay defined.
+/// Start preprocessing a buffer from its beginning, as a buffer that has no file:
+/// PP_startFile(pp, sb, 0). No other buffer may be active. The macros defined by earlier buffers
+/// stay defined.
 ///
 /// \param pp The preprocessor (must not be NULL).
 /// \param sb The buffer (must not be NULL). It must have been added to the preprocessor's
@@ -251,14 +343,16 @@ static inline SourceMgr *PP_getSourceMgr(const PP *pp) {
 ///   to it. This matters when the SourceBuffer is a view of memory it does not own.
 void PP_start(PP *pp, SourceBuffer *sb);
 
-/// Stop preprocessing the buffer started with PP_start(), discarding any macro expansion in
-/// progress. Another buffer can be started afterwards.
+/// Stop preprocessing the buffer started with PP_start() or PP_startFile(), discarding any macro
+/// expansion in progress, the conditionals still open and the included files still open,
+/// without reporting anything. Another buffer can be started afterwards.
 ///
 /// \param pp The preprocessor (must not be NULL, with an active buffer).
 void PP_stop(PP *pp);
 
 /// Return the next token of the preprocessed buffer: an expanded token, TOK_WHITESPACE,
-/// TOK_EOL, or TOK_EOF at the end of the buffer (and on every call after that).
+/// TOK_EOL, or TOK_EOF at the end of the buffer (and on every call after that), or after a fatal
+/// error that stopped the preprocessor.
 ///
 /// \param pp The preprocessor (must not be NULL, with an active buffer).
 /// \return the token. It stays valid until the next call of PP_next() or PP_stop().

@@ -5,6 +5,7 @@
 
 #include "../src/BufferZ.h"
 #include "../src/xmalloc.h"
+#include "ExpansionWriter.h"
 #include "test_common.h"
 
 #include <limits.h>
@@ -617,6 +618,160 @@ static void test_multiple_buffers(void) {
   BumpAlloc_done(&alloc);
 }
 
+/// The text of a.c, which includes b.h on line 1 and s.h on line 2.
+static const char kIncA[] = "#include \"b.h\"\n#include <s.h>\nint a;\n";
+/// The text of b.h.
+static const char kIncB[] = "int b;\n";
+/// The text of the system header s.h.
+static const char kIncS[] = "int s;\nint t;\n";
+/// The text of a continuation buffer based on line 2 of s.h.
+static const char kIncCont[] = "int t;";
+
+/// A SourceMgr with a.c, b.h, s.h, a continuation buffer of s.h and an expansion buffer, whose
+/// diagnostics are captured by testDiagHandler().
+typedef struct IncFixture {
+  /// Allocator of the string table.
+  BumpAlloc alloc;
+  /// Interns the file and macro names.
+  StringTable st;
+  /// The SourceMgr under test.
+  SourceMgr sm;
+  /// The captured diagnostics.
+  TestDiagContext ctx;
+  /// The buffers of a.c, b.h, s.h and the continuation buffer.
+  SourceBuffer *a, *b, *s, *cont;
+  /// A token of macro M invoked in a.c and spelled in s.h.
+  SMLoc fromSys;
+  /// A token of macro N invoked in s.h and spelled in a.c.
+  SMLoc inSys;
+} IncFixture;
+
+/// Add a buffer viewing \p text named \p name to \p f.
+static SourceBuffer *addIncBuffer(IncFixture *f, const char *text, const char *name) {
+  BufferZ bz;
+  BufferZ_init(&bz, text, text + strlen(text), NULL, NULL);
+  SourceBuffer *sb = xmalloc(sizeof(SourceBuffer));
+  SourceBuffer_init(sb, &bz, StringTable_getString(&f->st, StringRef_fromCString(name)), NULL);
+  SourceMgr_addBuffer(&f->sm, sb);
+  return sb;
+}
+
+/// Initialize the fixture.
+static void IncFixture_init(IncFixture *f) {
+  memset(f, 0, sizeof(*f));
+  BumpAlloc_init(&f->alloc, 4096, 65536, 1024);
+  StringTable_init(&f->st, &f->alloc);
+  SourceMgr_init(&f->sm);
+  SourceMgr_setDiagnosticHandler(&f->sm, testDiagHandler, &f->ctx);
+
+  f->a = addIncBuffer(f, kIncA, "a.c");
+  f->b = addIncBuffer(f, kIncB, "b.h");
+  SourceBuffer_setIncludeLoc(f->b, kIncA + 9);
+  f->s = addIncBuffer(f, kIncS, "s.h");
+  SourceBuffer_setIncludeLoc(f->s, kIncA + 24);
+  SourceBuffer_setSystemHeader(f->s, true);
+  f->cont = addIncBuffer(f, kIncCont, "s.h");
+  SourceBuffer_setBaseLocation(f->cont, f->s, kIncS + 7);
+
+  ExpansionWriter w;
+  ExpansionWriter_init(&w, &f->sm, &f->st, 64);
+  ExpansionWriter_lineBegin(&w, "M", kIncA + 34, kIncA + 34);
+  f->fromSys = ExpansionWriter_lineAdd(&w, "s", kIncS + 4, false);
+  ExpansionWriter_lineEnd(&w);
+  ExpansionWriter_lineBegin(&w, "N", kIncS + 11, kIncS + 11);
+  f->inSys = ExpansionWriter_lineAdd(&w, "a", kIncA + 34, false);
+  ExpansionWriter_lineEnd(&w);
+  ExpansionWriter_done(&w);
+}
+
+/// Finalize the fixture.
+static void IncFixture_done(IncFixture *f) {
+  SourceMgr_done(&f->sm);
+  StringTable_done(&f->st);
+  BumpAlloc_done(&f->alloc);
+}
+
+/// Check the three queries for \p loc.
+static void checkIncQueries(
+    IncFixture *f,
+    SMLoc loc,
+    const SourceBuffer *file,
+    SMLoc includeLoc,
+    bool isSystem,
+    const char *message) {
+  TEST_ASSERT(SourceMgr_getFileBuffer(&f->sm, loc) == file, message);
+  TEST_ASSERT(SourceMgr_getIncludeLoc(&f->sm, loc) == includeLoc, message);
+  TEST_ASSERT(SourceMgr_isInSystemHeader(&f->sm, loc) == isSystem, message);
+}
+
+/// The file buffer, include location and system mark of locations in files, in a continuation
+/// buffer, in expansions, and in no buffer.
+static void test_include_queries(void) {
+  IncFixture f;
+  IncFixture_init(&f);
+  char c;
+
+  checkIncQueries(&f, kIncA + 30, f.a, NULL, false, "a location in a.c");
+  checkIncQueries(&f, kIncB + 1, f.b, kIncA + 9, false, "a location in b.h");
+  checkIncQueries(&f, kIncS + 1, f.s, kIncA + 24, true, "a location in s.h");
+  checkIncQueries(&f, kIncCont + 1, f.s, kIncA + 24, true, "a continuation buffer of s.h");
+  checkIncQueries(&f, f.fromSys, f.a, NULL, false, "invoked in a.c, spelled in s.h");
+  checkIncQueries(&f, f.inSys, f.s, kIncA + 24, true, "invoked in s.h, spelled in a.c");
+  checkIncQueries(&f, NULL, NULL, NULL, false, "NULL");
+  checkIncQueries(&f, &c, NULL, NULL, false, "a location in no buffer");
+
+  IncFixture_done(&f);
+}
+
+/// Report a warning with an attached note at \p loc.
+/// \return whether the warning was delivered; the note must be delivered with it.
+static bool warnAt(IncFixture *f, SMLoc loc) {
+  int warnings = f->ctx.warningCount, errors = f->ctx.errorCount, notes = f->ctx.noteCount;
+  DiagnosticInfo note = {.kind = DIAG_KIND_NOTE, .message = "the note", .primaryLoc = loc};
+  DiagnosticInfo info = {
+      .kind = DIAG_KIND_WARNING, .warningId = WARN_SHADOW, .message = "w", .primaryLoc = loc};
+  DiagnosticInfo_addNote(&info, &note);
+  SourceMgr_reportDiagnostic(&f->sm, &info);
+  bool delivered = f->ctx.warningCount + f->ctx.errorCount != warnings + errors;
+  TEST_ASSERT((f->ctx.noteCount != notes) == delivered, "the note should go with its warning");
+  return delivered;
+}
+
+/// Warnings in system headers are dropped, before they are promoted or counted, with their notes;
+/// errors and fatal errors are not; the dropping can be turned off.
+static void test_system_header_warnings(void) {
+  IncFixture f;
+  IncFixture_init(&f);
+
+  TEST_ASSERT(warnAt(&f, kIncA + 30), "a warning in a.c is delivered");
+  TEST_ASSERT(warnAt(&f, kIncB + 1), "a warning in b.h is delivered");
+  TEST_ASSERT(warnAt(&f, f.fromSys), "a warning from a system macro used in a.c is delivered");
+  TEST_ASSERT(SourceMgr_getWarningCount(&f.sm) == 3, "three warnings counted");
+  TEST_ASSERT(!warnAt(&f, kIncS + 1), "a warning in s.h is dropped");
+  TEST_ASSERT(!warnAt(&f, kIncCont + 1), "a warning in a continuation of s.h is dropped");
+  TEST_ASSERT(!warnAt(&f, f.inSys), "a warning in an expansion invoked in s.h is dropped");
+  TEST_ASSERT(SourceMgr_getWarningCount(&f.sm) == 3, "a dropped warning is not counted");
+
+  SourceMgr_setWarningState(&f.sm, WARN_SHADOW, WARN_STATE_ERROR);
+  TEST_ASSERT(!warnAt(&f, kIncS + 1), "a warning promoted to an error in s.h is dropped");
+  TEST_ASSERT(SourceMgr_getErrorCount(&f.sm) == 0, "the dropped warning is not an error");
+  TEST_ASSERT(warnAt(&f, kIncA + 30), "a promoted warning in a.c is delivered");
+  TEST_ASSERT(SourceMgr_getErrorCount(&f.sm) == 1, "the promoted warning is an error");
+  SourceMgr_setWarningState(&f.sm, WARN_SHADOW, WARN_STATE_DEFAULT);
+
+  SourceMgr_reportError(&f.sm, kIncS + 1, "e");
+  TEST_ASSERT(f.ctx.lastKind == DIAG_KIND_ERROR, "an error in s.h is delivered");
+  SourceMgr_reportFatal(&f.sm, kIncS + 1, "f");
+  TEST_ASSERT(f.ctx.lastKind == DIAG_KIND_FATAL, "a fatal error in s.h is delivered");
+
+  SourceMgr_setSystemHeaderWarnings(&f.sm, true);
+  TEST_ASSERT(warnAt(&f, kIncS + 1), "a warning in s.h is delivered when turned on");
+  TEST_ASSERT(warnAt(&f, f.inSys), "so is one in an expansion invoked in s.h");
+  TEST_ASSERT(SourceMgr_getWarningCount(&f.sm) == 5, "and they are counted");
+
+  IncFixture_done(&f);
+}
+
 int test_sourcemgr_main(void) {
   printf("Running SourceMgr tests...\n");
 
@@ -634,6 +789,8 @@ int test_sourcemgr_main(void) {
   test_diagnostic_limit();
   test_get_line_info();
   test_same_start_buffer();
+  test_include_queries();
+  test_system_header_warnings();
 
   printf("All SourceMgr tests passed!\n");
   return 0;

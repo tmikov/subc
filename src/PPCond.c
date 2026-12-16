@@ -50,13 +50,15 @@ static void pushCond(PP *pp, SMLoc loc, bool taken, bool nested) {
 /// \param pp The preprocessor.
 /// \param name The directive name, for the messages.
 /// \param value Receives whether the name is defined as a macro.
+/// \param macroName Receives the name.
 /// \return false if the name is missing or is not an identifier: the error has been reported.
-static bool evalIfdef(PP *pp, const char *name, bool *value) {
+static bool evalIfdef(PP *pp, const char *name, bool *value, UniqString **macroName) {
   const Token *tok = PP_readMacroName(pp);
   if (!tok)
     return false;
   if (tok->u.ident == pp->pp_va_args_)
     PP_warnVaArgs(pp, tok->range.start);
+  *macroName = tok->u.ident;
   *value = PP_findMacro(pp, tok->u.ident) != NULL;
   PP_nextTok(pp);
   PP_checkEndOfDirective(pp, name);
@@ -89,6 +91,18 @@ static void checkEndOfSkippedDirective(PP *pp, const char *name) {
   PP_checkEndOfDirective(pp, name);
 }
 
+/// Update the guard detection state of the active buffer for an #elif, #else or #endif of a
+/// conditional of the buffer: if it belongs to the conditional opened by the #ifndef of the
+/// guard, its #endif closes the guard and its #elif or #else means there is no guard.
+///
+/// \param pp The preprocessor. The conditional of the directive is the innermost one, still
+///   open.
+/// \param ident The directive name.
+static void checkGuardEnd(PP *pp, UniqString *ident) {
+  if (pp->guardState_ == PP_GUARD_OPEN && pp->conds_.size == pp->condBase_ + 1)
+    pp->guardState_ = ident == pp->pp_endif_ ? PP_GUARD_CLOSED : PP_GUARD_NONE;
+}
+
 /// Handle a directive in a skipped group. The current token is its name, an identifier. Only an
 /// #elif whose expression is evaluated and the #else or #endif of a conditional that is not
 /// nested in a skipped group read the rest of their line; every other directive returns with its
@@ -113,6 +127,8 @@ static SkipResult skippedDirective(PP *pp) {
   PPCond *cond = innermost(pp);
   // The group being skipped belongs to a conditional of this buffer.
   assert(cond != NULL && "a skipped group is in an open conditional");
+  if (ident == pp->pp_elif_ || ident == pp->pp_else_ || ident == pp->pp_endif_)
+    checkGuardEnd(pp, ident);
 
   if (ident == pp->pp_elif_) {
     if (cond->sawElse) {
@@ -189,12 +205,22 @@ static void skipGroup(PP *pp) {
 static void processIf(PP *pp, UniqString *ident) {
   SMLoc loc = pp->lex_.tok.range.start;
   bool value = false;
+  UniqString *macroName = NULL;
   if (ident == pp->pp_if_) {
     value = evalExpression(pp);
-  } else if (evalIfdef(pp, ident->data, &value)) {
-    if (ident == pp->pp_ifndef_)
+  } else if (evalIfdef(pp, ident->data, &value, &macroName)) {
+    if (ident == pp->pp_ifndef_) {
       value = !value;
+      // The first directive of the file, a well-formed #ifndef: it may open a guard.
+      if (pp->guardState_ == PP_GUARD_START) {
+        pp->guardState_ = PP_GUARD_OPEN;
+        pp->guardMacro_ = macroName;
+      }
+    }
   }
+  // An #ifndef without a macro name.
+  if (pp->guardState_ == PP_GUARD_START)
+    pp->guardState_ = PP_GUARD_NONE;
   pushCond(pp, loc, value, false);
   if (!value)
     skipGroup(pp);
@@ -215,6 +241,7 @@ static void processElse(PP *pp, UniqString *ident) {
   }
   // The group that ends here was processed, so it was taken.
   assert(cond->taken && !cond->nested && "a processed group was taken");
+  checkGuardEnd(pp, ident);
 
   if (ident == pp->pp_endif_) {
     VarSizeVector_popBack(&pp->conds_);

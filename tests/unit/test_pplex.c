@@ -29,13 +29,11 @@ typedef struct LexFixture {
   PPLex lex;
 } LexFixture;
 
-/// Initialize \p f with a lexer started on a buffer named "test.c" holding \p len bytes of
-/// \p src, which may contain NUL characters.
-static void Fixture_initLen(LexFixture *f, const char *src, size_t len) {
-  TestSourceMgr_init(&f->tsm);
-  BumpAlloc_init(&f->alloc, 4096, 65536, 16384);
-  StringTable_init(&f->idents, &f->alloc);
-
+/// Add a buffer named \p name holding \p len bytes of \p src, which may contain NUL characters,
+/// to the SourceMgr of \p f.
+///
+/// \return the buffer (owned by the SourceMgr).
+static SourceBuffer *addBuffer(LexFixture *f, const char *name, const char *src, size_t len) {
   char *data = xmalloc(len + 1);
   memcpy(data, src, len);
   data[len] = '\0';
@@ -43,12 +41,22 @@ static void Fixture_initLen(LexFixture *f, const char *src, size_t len) {
   BufferZ_init(&bufZ, data, data + len, BufferZ_standardMallocDestructor, NULL);
   SourceBuffer *sb = xmalloc(sizeof(SourceBuffer));
   SourceBuffer_init(
-      sb, &bufZ, StringTable_getString(&f->tsm.st, StringRef_fromCString("test.c")), NULL);
+      sb, &bufZ, StringTable_getString(&f->tsm.st, StringRef_fromCString(name)), NULL);
   SourceMgr_addBuffer(&f->tsm.sm, sb);
-  f->sb = sb;
+  return sb;
+}
+
+/// Initialize \p f with a lexer started on a buffer named "test.c" holding \p len bytes of
+/// \p src, which may contain NUL characters.
+static void Fixture_initLen(LexFixture *f, const char *src, size_t len) {
+  TestSourceMgr_init(&f->tsm);
+  BumpAlloc_init(&f->alloc, 4096, 65536, 16384);
+  StringTable_init(&f->idents, &f->alloc);
+
+  f->sb = addBuffer(f, "test.c", src, len);
 
   PPLex_init(&f->lex, &f->alloc, &f->tsm.sm, &f->idents);
-  PPLex_startBuffer(&f->lex, sb);
+  PPLex_startBuffer(&f->lex, f->sb);
 }
 
 /// Initialize \p f with a lexer started on the NUL-terminated \p src.
@@ -523,15 +531,217 @@ static void test_include_name(void) {
   TEST_ASSERT(f.lex.tok.kind == TOK_HEADER_NAME, "HEADER_NAME expected");
   TEST_ASSERT(f.lex.tok.flags & TOKEN_FLAG_ERROR, "error flag expected");
   TEST_ASSERT(SMRange_size(f.lex.tok.range) == 2, "the range includes the delimiters");
-  TEST_ASSERT(TestSourceMgr_hasErrorAt(&f.tsm, 1, 1, "empty file name"), "<> error");
+  TEST_ASSERT(TestSourceMgr_hasErrorAt(&f.tsm, 1, 1, "empty filename"), "<> error");
   PPLex_next(&f.lex);
   TEST_ASSERT(!PPLex_scanIncludeName(&f.lex), "\"\" is empty");
   TEST_ASSERT(f.lex.tok.kind == TOK_Q_HEADER_NAME, "Q_HEADER_NAME expected");
   TEST_ASSERT(f.lex.tok.flags & TOKEN_FLAG_ERROR, "error flag expected");
-  TEST_ASSERT(TestSourceMgr_hasErrorAt(&f.tsm, 1, 4, "empty file name"), "\"\" error");
+  TEST_ASSERT(TestSourceMgr_hasErrorAt(&f.tsm, 1, 4, "empty filename"), "\"\" error");
   expectToken(&f, TOK_IDENT, "x", 1, 6);
   TEST_ASSERT(TestSourceMgr_hasExactlyNErrors(&f.tsm, 2), "two errors expected");
   Fixture_done(&f);
+
+  // A '<' without '>' is reported at the end of the line, with a note at the '<'.
+  Fixture_init(&f, "x <d\n");
+  PPLex_next(&f.lex);
+  PPLex_next(&f.lex);
+  TEST_ASSERT(!PPLex_scanIncludeName(&f.lex), "<d is unterminated");
+  TEST_ASSERT(TestSourceMgr_getDiagnosticCount(&f.tsm) == 2, "an error and a note");
+  TEST_ASSERT(TestSourceMgr_hasErrorAt(&f.tsm, 1, 5, "expected '>'"), "the error");
+  const CapturedDiagnostic *note = TestSourceMgr_getDiagnostic(&f.tsm, 1);
+  TEST_ASSERT(
+      note->kind == DIAG_KIND_NOTE && note->line == 1 && note->column == 3 &&
+          strcmp(note->message, "to match this '<'") == 0,
+      "the note at the '<'");
+  Fixture_done(&f);
+}
+
+/// Lex the rest of the buffer of \p f (see lexRest()) and check that it is \p expected.
+static void expectRest(LexFixture *f, bool withOffsets, const char *expected) {
+  StringBuffer out;
+  StringBuffer_init(&out);
+  lexRest(f, withOffsets, &out);
+  if (strcmp(out.data, expected) != 0) {
+    printf("  expected: '%s'\n  actual:   '%s'\n", expected, out.data);
+    TEST_FAIL("unexpected tokens");
+  }
+  StringBuffer_done(&out);
+}
+
+/// Check that the current token of \p f is TOK_EOF at the end of \p sb.
+static void expectEOFAt(const LexFixture *f, const SourceBuffer *sb) {
+  TEST_ASSERT(f->lex.tok.kind == TOK_EOF, "EOF expected");
+  TEST_ASSERT(f->lex.tok.range.start == sb->buffer.end, "EOF at the end of the buffer");
+}
+
+/// Lex the whole of a new buffer holding \p src in the lexer of \p f, which has no active buffer,
+/// check that it is \p expected (see lexRest()) and stop it.
+static void lexOtherBuffer(LexFixture *f, const char *src, const char *expected) {
+  SourceBuffer *sb = addBuffer(f, "other.h", src, strlen(src));
+  PPLex_startBuffer(&f->lex, sb);
+  expectRest(f, false, expected);
+  PPLex_stopBuffer(&f->lex);
+}
+
+/// A suspended buffer resumes with the token after the saved position, also in spliced lines.
+static void test_suspend_resume(void) {
+  LexFixture f;
+  PPLexPosition pos;
+  Fixture_init(&f, "a\nb c\n");
+  expectToken(&f, TOK_IDENT, "a", 1, 1);
+  expectToken(&f, TOK_EOL, "\n", 1, 2);
+  PPLex_suspendBuffer(&f.lex, &pos);
+  TEST_ASSERT(f.lex.tok.kind == TOK_INVALID, "no token while suspended");
+  lexOtherBuffer(&f, "x\\\ny\n", "IDENT(xy) $");
+  PPLex_resumeBuffer(&f.lex, &pos);
+  TEST_ASSERT(f.lex.tok.kind == TOK_INVALID, "no token until the next one is lexed");
+  expectRest(&f, true, "IDENT(b)@2 _@3 IDENT(c)@4 $@5");
+  expectEOFAt(&f, f.sb);
+  Fixture_done(&f);
+
+  // After the new-line of a spliced line.
+  Fixture_init(&f, "a \\\n x\nb\n");
+  PPLex_skipPastEOL(&f.lex);
+  PPLex_suspendBuffer(&f.lex, &pos);
+  lexOtherBuffer(&f, "y\\\nz\n", "IDENT(yz) $");
+  PPLex_resumeBuffer(&f.lex, &pos);
+  expectToken(&f, TOK_IDENT, "b", 3, 1);
+  TEST_ASSERT(f.lex.tok.range.start == BufferZ_getStart(&f.sb->buffer) + 7, "in the source");
+  Fixture_done(&f);
+
+  // Before a spliced line, and in the middle of one: the other buffer lexes a spliced line too.
+  Fixture_init(&f, "a\nb\\\nc d\ne\n");
+  expectToken(&f, TOK_IDENT, "a", 1, 1);
+  expectToken(&f, TOK_EOL, "\n", 1, 2);
+  PPLex_suspendBuffer(&f.lex, &pos);
+  lexOtherBuffer(&f, "y\\\nz\n", "IDENT(yz) $");
+  PPLex_resumeBuffer(&f.lex, &pos);
+  expectToken(&f, TOK_IDENT, "bc", 2, 1);
+  PPLex_suspendBuffer(&f.lex, &pos);
+  lexOtherBuffer(&f, "y\\\nz\n", "IDENT(yz) $");
+  PPLex_resumeBuffer(&f.lex, &pos);
+  expectRest(&f, true, "_@4 IDENT(d)@5 $@6 IDENT(e)@9 $@10");
+  expectEOFAt(&f, f.sb);
+  Fixture_done(&f);
+
+  // Nested: three buffers.
+  Fixture_init(&f, "a\nb\n");
+  PPLexPosition pos2;
+  PPLex_skipPastEOL(&f.lex);
+  PPLex_suspendBuffer(&f.lex, &pos);
+  SourceBuffer *sb2 = addBuffer(&f, "b.h", "c\nd\n", 4);
+  PPLex_startBuffer(&f.lex, sb2);
+  PPLex_skipPastEOL(&f.lex);
+  PPLex_suspendBuffer(&f.lex, &pos2);
+  lexOtherBuffer(&f, "e", "IDENT(e)");
+  PPLex_resumeBuffer(&f.lex, &pos2);
+  expectRest(&f, false, "IDENT(d) $");
+  expectEOFAt(&f, sb2);
+  PPLex_stopBuffer(&f.lex);
+  PPLex_resumeBuffer(&f.lex, &pos);
+  expectRest(&f, true, "IDENT(b)@2 $@3");
+  expectEOFAt(&f, f.sb);
+  TEST_ASSERT(TestSourceMgr_getDiagnosticCount(&f.tsm) == 0, "no diagnostics");
+  Fixture_done(&f);
+}
+
+/// Check that after lexing one token of \p src, PPLex_skipToEnd() makes the lexer return TOK_EOF
+/// at the end of the buffer, twice, with no diagnostic.
+static void checkSkipToEnd(const char *src) {
+  LexFixture f;
+  Fixture_init(&f, src);
+  PPLex_next(&f.lex);
+  PPLex_skipToEnd(&f.lex);
+  PPLex_next(&f.lex);
+  expectEOFAt(&f, f.sb);
+  PPLex_next(&f.lex);
+  expectEOFAt(&f, f.sb);
+  if (TestSourceMgr_getDiagnosticCount(&f.tsm) != 0) {
+    printf("  source: '%s'\n", src);
+    TestSourceMgr_dumpDiagnostics(&f.tsm);
+    TEST_FAIL("PPLex_skipToEnd() reported a diagnostic");
+  }
+  Fixture_done(&f);
+}
+
+/// PPLex_skipToEnd() in the middle of a line and of a spliced line.
+static void test_skip_to_end(void) {
+  checkSkipToEnd("a b\nc\n");
+  checkSkipToEnd("a \\\n b\nc\n");
+  checkSkipToEnd("a /* x\n");
+  checkSkipToEnd("a\\\n /* x\n");
+  checkSkipToEnd("a");
+}
+
+/// PPLex_peekChar() returns the next unread character.
+static void test_peek_char(void) {
+  LexFixture f;
+  Fixture_init(&f, "a<b");
+  PPLex_next(&f.lex);
+  TEST_ASSERT(PPLex_peekChar(&f.lex) == '<', "the character after a");
+  PPLex_next(&f.lex);
+  PPLex_next(&f.lex);
+  TEST_ASSERT(PPLex_peekChar(&f.lex) == 0, "0 at the end of the buffer");
+  Fixture_done(&f);
+
+  Fixture_init(&f, "a\\\n<b");
+  PPLex_next(&f.lex);
+  TEST_ASSERT(PPLex_peekChar(&f.lex) == '<', "the character after the splice");
+  Fixture_done(&f);
+}
+
+/// Check that after lexing the identifier at the start of the \p len bytes of \p src,
+/// PPLex_skipWhitespace() lexes white space spelled as the \p expectedLen bytes of \p expected,
+/// after which the next character is \p next, with \p warnings warnings; or, if \p expected is
+/// NULL, that it returns false and leaves the identifier in plex->tok and the position unchanged,
+/// and the next token is of kind \p next.
+static void checkSkipWhitespace(
+    const char *src,
+    size_t len,
+    const char *expected,
+    size_t expectedLen,
+    int next,
+    unsigned warnings) {
+  LexFixture f;
+  Fixture_initLen(&f, src, len);
+  PPLex_next(&f.lex);
+  Token ident = f.lex.tok;
+  TEST_ASSERT(ident.kind == TOK_IDENT, "an identifier first");
+  bool skipped = PPLex_skipWhitespace(&f.lex);
+  if (expected) {
+    if (!skipped || f.lex.tok.kind != TOK_WHITESPACE ||
+        SMRange_size(f.lex.tok.range) != expectedLen ||
+        memcmp(f.lex.tok.range.start, expected, expectedLen) != 0 ||
+        PPLex_peekChar(&f.lex) != next) {
+      printf("  source: '%s'\n", src);
+      TEST_FAIL("unexpected white space");
+    }
+  } else {
+    TEST_ASSERT(!skipped, "no white space");
+    TEST_ASSERT(
+        f.lex.tok.kind == ident.kind && f.lex.tok.range.start == ident.range.start &&
+            f.lex.tok.range.end == ident.range.end,
+        "the token is unchanged");
+    PPLex_next(&f.lex);
+    TEST_ASSERT(f.lex.tok.kind == (TokenKind)next, "the next token");
+  }
+  TEST_ASSERT(TestSourceMgr_hasExactlyNErrors(&f.tsm, 0), "no errors");
+  TEST_ASSERT(TestSourceMgr_hasExactlyNWarnings(&f.tsm, warnings), "warnings");
+  Fixture_done(&f);
+}
+
+/// PPLex_skipWhitespace() lexes only white space and comments.
+static void test_skip_whitespace(void) {
+  checkSkipWhitespace(LIT("x  /* c */ // d\ny"), LIT("  /* c */ // d"), '\n', 0);
+  checkSkipWhitespace(LIT("x/**/<x>"), LIT("/**/"), '<', 0);
+  checkSkipWhitespace(LIT("x\v\f<x>"), LIT("\v\f"), '<', 0);
+  // Only the carriage return of a CR LF.
+  checkSkipWhitespace(LIT("x\r\n"), LIT("\r"), '\n', 0);
+  checkSkipWhitespace(LIT("x\0<"), LIT("\0"), '<', 1);
+  checkSkipWhitespace(LIT("x/ x"), NULL, 0, TOK_DIV, 0);
+  checkSkipWhitespace(LIT("x<x>"), NULL, 0, TOK_LT, 0);
+  checkSkipWhitespace(LIT("x\n"), NULL, 0, TOK_EOL, 0);
+  checkSkipWhitespace(LIT("x"), NULL, 0, TOK_EOF, 0);
 }
 
 /// Lex \p f to the end, calling PPLex_scanIncludeName() first if \p includeName, and describe
@@ -673,10 +883,13 @@ static void test_quiet(void) {
   // The error and the note at the start of the comment.
   checkQuiet(LIT("/* x"), false, false, DIAG_KIND_ERROR, 1, 5, "unterminated comment", 2);
   checkQuiet(LIT("a\0b"), false, false, DIAG_KIND_WARNING, 1, 2, "null character ignored", 1);
-  checkQuiet(LIT("x"), true, false, DIAG_KIND_ERROR, 1, 1, "expected < or \" after #include", 1);
-  checkQuiet(LIT("<d"), true, false, DIAG_KIND_ERROR, 1, 3, "missing terminating > character", 1);
-  checkQuiet(LIT("\"d"), true, false, DIAG_KIND_ERROR, 1, 3, "missing terminating \" character", 1);
-  checkQuiet(LIT("<>"), true, false, DIAG_KIND_ERROR, 1, 1, "empty file name in #include", 1);
+  checkQuiet(
+      LIT("x"), true, false, DIAG_KIND_ERROR, 1, 1, "expected \"FILENAME\" or <FILENAME>", 1);
+  // The error and the note at the '<'.
+  checkQuiet(LIT("<d"), true, false, DIAG_KIND_ERROR, 1, 3, "expected '>'", 2);
+  checkQuiet(
+      LIT("\"d"), true, false, DIAG_KIND_ERROR, 1, 3, "missing terminating '\"' character", 1);
+  checkQuiet(LIT("<>"), true, false, DIAG_KIND_ERROR, 1, 1, "empty filename", 1);
 
   // Quiet stays set across a new buffer, and can be turned off.
   LexFixture f;
@@ -806,6 +1019,10 @@ int test_pplex_main(void) {
   runIsolated(test_skip_past_eol, "skipPastEOL");
   runIsolated(test_line_mapping, "#line mappings");
   runIsolated(test_include_name, "header names");
+  runIsolated(test_suspend_resume, "suspend and resume");
+  runIsolated(test_skip_to_end, "skipToEnd");
+  runIsolated(test_peek_char, "peekChar");
+  runIsolated(test_skip_whitespace, "skipWhitespace");
   runIsolated(test_quiet, "quiet");
   runIsolated(test_start_at_line, "starting at a line");
   runIsolated(test_lifecycle, "lifecycle");

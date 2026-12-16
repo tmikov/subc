@@ -30,6 +30,12 @@
 /// UTF-8 sequence counts as one character). Universal character names and the C11 encoding
 /// prefixes u8, u and U of string literals and character constants are not supported yet: they
 /// are lexed as separate tokens.
+///
+/// The lexer works on one buffer at a time, but a buffer can be suspended between two tokens
+/// (PPLex_suspendBuffer()), another one lexed, and the first resumed where it was
+/// (PPLex_resumeBuffer()); the preprocessor does so for an included file. The saved position
+/// (PPLexPosition) holds the whole state of the buffer: the position in it and, while a
+/// continuation buffer is being lexed, the position in the source buffer to return to after it.
 
 #include "BumpAlloc.h"
 #include "SourceMgr.h"
@@ -125,6 +131,15 @@ typedef struct PPLexBuffer {
   size_t cachedLineIndex;
 } PPLexBuffer;
 
+/// The whole lexing position of a buffer, saved by PPLex_suspendBuffer() and restored by
+/// PPLex_resumeBuffer(). Private to PPLex.
+typedef struct PPLexPosition {
+  /// The current buffer position.
+  PPLexBuffer buf;
+  /// The saved position in the source buffer while \c buf is a continuation buffer.
+  PPLexBuffer savedSource;
+} PPLexPosition;
+
 /// Preprocessing lexer state. The fields with a trailing underscore are private.
 struct PPLex {
   /// Allocator for the text of continuation buffers.
@@ -200,6 +215,39 @@ void PPLex_startBufferAt(PPLex *plex, SourceBuffer *sb, SMLoc lineStart);
 /// \param plex The lexer (must not be NULL, with an active buffer).
 void PPLex_stopBuffer(PPLex *plex);
 
+/// Save the whole position of the active buffer in \p pos and leave the lexer with no active
+/// buffer, as after PPLex_stopBuffer(). Another buffer can then be started, and the saved one
+/// resumed with PPLex_resumeBuffer() once that one is stopped. Call it between two tokens.
+///
+/// \param plex The lexer (must not be NULL, with an active buffer).
+/// \param pos Receives the position (must not be NULL).
+void PPLex_suspendBuffer(PPLex *plex, PPLexPosition *pos);
+
+/// Resume lexing a buffer at a position saved by PPLex_suspendBuffer(). No other buffer may be
+/// active. The next PPLex_next() returns the token that would have followed when the position
+/// was saved; plex->tok is TOK_INVALID until then.
+///
+/// \param plex The lexer (must not be NULL, with no active buffer).
+/// \param pos The saved position (must not be NULL).
+void PPLex_resumeBuffer(PPLex *plex, const PPLexPosition *pos);
+
+/// Move to the end of the source buffer, leaving a continuation buffer if one is being lexed:
+/// every further PPLex_next() returns TOK_EOF. The rest of the buffer is not lexed, so nothing
+/// in it is reported.
+///
+/// \param plex The lexer (must not be NULL, with an active buffer).
+void PPLex_skipToEnd(PPLex *plex);
+
+/// \param plex The lexer (must not be NULL, with an active buffer).
+/// \return the next unread character of the current buffer, 0 at its end (or at a NUL character
+///   in it). A spliced line is lexed from its continuation buffer, so the character is the one
+///   after any splices.
+static inline char PPLex_peekChar(const PPLex *plex) {
+  assert(plex != NULL && "plex cannot be NULL");
+  assert(plex->buf_.sb != NULL && "PPLex not started");
+  return *plex->buf_.curChar;
+}
+
 /// Make the lexer quiet or not. A quiet lexer reports no diagnostic; a malformed token still
 /// gets TOKEN_FLAG_ERROR. A new lexer is not quiet, and the setting stays across buffers.
 ///
@@ -244,13 +292,24 @@ void PPLex_next(PPLex *plex);
 /// \param plex The lexer (must not be NULL, with an active buffer).
 void PPLex_skipPastEOL(PPLex *plex);
 
+/// If white space or a comment starts at the current position (anything PPLex_next() makes part
+/// of a TOK_WHITESPACE token: space, tab, vertical tab, form feed, carriage return, a NUL
+/// character that is not the end of the buffer, a comment), lex the run of it into plex->tok as
+/// PPLex_next() would. Otherwise leave the position and plex->tok unchanged. It never lexes a
+/// token of another kind.
+///
+/// \param plex The lexer (must not be NULL, with an active buffer).
+/// \return true if a TOK_WHITESPACE token was lexed.
+bool PPLex_skipWhitespace(PPLex *plex);
+
 /// Lex a header name (C11 6.4.7) after `#include`: call it after lexing the `include` identifier
 /// and any white space after it. On success plex->tok is TOK_HEADER_NAME for <...> or
 /// TOK_Q_HEADER_NAME for "...", and its range includes the delimiters. On error an error is
 /// reported and the token has TOKEN_FLAG_ERROR: if the next character is not '<' or '"', or there
 /// is no closing delimiter on the line, the token ends at the character where the error was
-/// found and lexing continues there; if the header name is empty (<> or ""), which C11 does not
-/// allow, the token covers the delimiters and lexing continues after them.
+/// found and lexing continues there (a missing '>' gets a note at the '<'); if the header name is
+/// empty (<> or ""), which C11 does not allow, the token covers the delimiters and lexing continues
+/// after them.
 ///
 /// \param plex The lexer (must not be NULL, with an active buffer).
 /// \return true if a valid header name was found, false on error.
