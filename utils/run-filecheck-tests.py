@@ -127,7 +127,9 @@ class FileCheckTest:
                 for key, value in substitutions.items():
                     cmd = cmd.replace(key, value)
 
-                # Special substitutions
+                # Special substitutions. %S (the directory of the test file) goes before %s,
+                # and after %subc, which contains %s.
+                cmd = cmd.replace('%S', str(self.path.parent))
                 cmd = cmd.replace('%s', str(self.path))
                 cmd = cmd.replace('%t', temp_path)
 

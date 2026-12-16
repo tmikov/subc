@@ -7,6 +7,7 @@ include_directories(${PROJECT_SOURCE_DIR}/src)
 add_executable(all_tests
     consolidated_tests.c
     ExpansionWriter.c
+    MemFileAccess.c
     PPFixture.c
     TestSourceMgr.c
     test_algo.c
@@ -19,7 +20,9 @@ add_executable(all_tests
     test_fixedsizepool.c
     test_growable_buffer.c
     test_hello.c
+    test_host_file_access.c
     test_host_types.c
+    test_include_search.c
     test_parsehostfloat.c
     test_parsehostint.c
     test_parsestring.c
@@ -51,7 +54,7 @@ add_executable(all_tests
     test_xmalloc.c
 )
 # The template tests call the templates' placeholder functions directly.
-target_link_libraries(all_tests c99core template_check)
+target_link_libraries(all_tests incsearch c99core template_check)
 # test_parsehostfloat.c changes the floating-point environment; GCC needs this instead of
 # "#pragma STDC FENV_ACCESS ON", which it does not implement.
 if(CMAKE_C_COMPILER_ID STREQUAL "GNU")
@@ -102,3 +105,5 @@ add_test(NAME hello COMMAND all_tests hello)
 add_test(NAME fixedsizepool COMMAND all_tests fixedsizepool)
 add_test(NAME rbtree COMMAND all_tests rbtree)
 add_test(NAME host_types COMMAND all_tests host_types)
+add_test(NAME host_file_access COMMAND all_tests host_file_access)
+add_test(NAME include_search COMMAND all_tests include_search)

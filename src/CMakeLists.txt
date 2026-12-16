@@ -59,8 +59,16 @@ add_library(template_check OBJECT
 # Only the StringRef hash uses external/hashmap; keep it out of the public headers.
 set_source_files_properties(StringRefKey.c PROPERTIES INCLUDE_DIRECTORIES ${EXTERNAL_DIR}/hashmap)
 
-# Main executable links against the library
-add_executable(subc subc.c)
-target_link_libraries(subc c99core)
+# The include-search library: finding and reading the files named by #include, on top of
+# c99core. c99core does not depend on it.
+add_library(incsearch STATIC
+    HostFileAccess.c
+    IncludeSearch.c
+)
+target_link_libraries(incsearch PUBLIC c99core)
+
+# Main executable links against the libraries
+add_executable(subc subc.c PrintPreprocessed.c)
+target_link_libraries(subc incsearch c99core)
 
 # Template tool is now implemented in Python (utils/templ.py)

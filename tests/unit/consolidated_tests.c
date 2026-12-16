@@ -57,6 +57,8 @@ extern int test_small_vector_main(void);
 extern int test_hello_main(void);
 extern int test_rbtree_main(void);
 extern int test_host_types_main(void);
+extern int test_host_file_access_main(void);
+extern int test_include_search_main(void);
 
 // Array of all tests
 static Test tests[] = {
@@ -100,6 +102,8 @@ static Test tests[] = {
     {"hello", test_hello_main},
     {"rbtree", test_rbtree_main},
     {"host_types", test_host_types_main},
+    {"host_file_access", test_host_file_access_main},
+    {"include_search", test_include_search_main},
 };
 
 static const int num_tests = sizeof(tests) / sizeof(tests[0]);

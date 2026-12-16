@@ -401,8 +401,8 @@ Details:
   normalized: `inc/x.h` for `-I inc`, `sub/y.h` for a file next to `sub/a.c`, and plain `b.h`
   for a file next to `a.c`.
 
-**Duplicate directories** are removed when the lists are first used, by GCC's and Clang's
-rules:
+**Duplicate directories** are removed when the lists are first used, by Clang's rules (GCC
+differs in one case, see the decisions):
 
 1. A directory that does not exist, or is not a directory, is dropped.
 2. An angled (`-I`) directory that is the same directory as a system or after directory is
@@ -478,17 +478,31 @@ typedef struct FileAccess {
   # 4 "e.c" 2
   ```
 
-  The printer decides from the tokens it prints: when a token comes from a different file
-  buffer than the token before it, it follows the include locations of the two buffers to
-  their common including file and prints a return marker for every file left and an enter
-  marker (`# 1 "name" 1`) for every file entered. The markers are therefore balanced, which is
-  what a reader of the output relies on. A file that contributes no tokens, and is not on the
-  way to one that does, gets no markers (GCC and Clang print an enter and a return marker for
-  it). A return marker for a file that is only passed through carries the line of the header
-  name of its `#include` plus one; no token is printed under that marker, so the number is
-  never used. At the end of the output the printer returns to the main file the same way, with
-  a return marker for every file still entered, so the markers are balanced also when the last
-  token comes from an included file.
+  The printer decides from the tokens it prints. It keeps the *output file*: the file buffer
+  that the markers printed so far say the output is in. When a token that starts a new output
+  line comes from a different file buffer, the printer follows the include locations of the two
+  buffers to their common including file and prints a return marker for every file left and an
+  enter marker (`# 1 "name" 1`) for every file entered. The markers are therefore balanced,
+  which is what a reader of the output relies on.
+  - A reader of the output takes a return marker to name the file that was current when the
+    matching enter marker was printed. So before an enter marker, if the presumed name at the
+    `#include` differs from the name the output is under (a `#line` came in between, or nothing
+    was printed yet), a plain marker with the presumed line and name of the `#include` is
+    printed first. And a return marker names the file as it was called at the `#include`; if a
+    `#line` has renamed it since, a plain marker for the new name follows.
+  - A file that contributes no tokens, and is not on the way to one that does, gets no markers
+    (GCC and Clang print an enter and a return marker for it). White space alone is no token
+    here.
+  - A `#` produced by a macro is kept on the output line before it, as the printer does today
+    so that it cannot be read back as a directive. It causes no markers and does not change the
+    output file, also when it comes from another file: a header whose only token is such a `#`
+    gets none.
+  - A return marker for a file that is only passed through carries the line of the header name
+    of its `#include` plus one; no token is printed under that marker, so the number is never
+    used.
+  - At the end of the output, also after a fatal error, the printer returns to the main file
+    the same way, with a return marker for every file still entered, so the markers are
+    balanced also when the last token comes from an included file.
 
 ### What stage 2 adds, and where
 
@@ -632,7 +646,19 @@ where they differ or where the design does something else:
 - **The inherited system mark is applied by the preprocessor**, not by the search library, so
   every embedder gets the same rule.
 - **Duplicate directories are removed in stage 1**, because that is part of what `-I` and
-  `-isystem` mean in GCC and Clang.
+  `-isystem` mean in GCC and Clang. Where the two differ the design follows Clang: a quote
+  directory that is the same as a system directory is kept (GCC drops it, so with
+  `-iquote s -isystem s` the header found by `#include "x.h"` is a system header in GCC and
+  not in Clang or subc).
+- **Only a regular file is a header.** `#include "/dev/null"` is "file not found"; GCC and
+  Clang include it. A directory, a FIFO or a device with a header's name is passed over.
+- **A directory that cannot be searched reads as "not found"**: GCC and Clang report
+  "Permission denied" for a header in a search directory without permission. The file-access
+  layer reports only whether a path can be examined. Filed as dz 01a28025-f4d0.
+- **A line marker counts lines, not `#line` jumps, before an `#include`.** When a `#line` with
+  the same file name precedes an `#include`, no plain marker is printed before the enter
+  marker, so a compiler reading the output back names the physical line in "In file included
+  from". The nesting is right.
 - **`-Wsystem-headers`** is included, because the tests need a way to show that a dropped
   warning exists.
 - **The identity is a number assigned by the search library**, from the device and inode that
@@ -641,3 +667,9 @@ where they differ or where the design does something else:
 - **Every inclusion reads the file again**, a consequence of one buffer per inclusion.
 - **The lexer's messages for header names are reworded** to Clang's.
 - **The FileCheck runner gets `%S`.**
+- **The `-E` printer is a file of the driver**, `src/PrintPreprocessed.c`, linked into `subc`
+  only.
+- **Markers name the line of the header name.** For a directive spliced over two lines, the
+  first marker and a passed-through return marker count from the line of the header name,
+  where GCC and Clang count from the line of the `#`. No token is printed under either, so the
+  number is not used.

@@ -1,8 +1,12 @@
 #include "FileReader.h"
+#include "HostFileAccess.h"
+#include "IncludeSearch.h"
 #include "PP.h"
+#include "PPInclude.h"
 #include "ParseHostFloat.h"
 #include "ParseHostInt.h"
 #include "ParseString.h"
+#include "PrintPreprocessed.h"
 #include "SourceMgr.h"
 #include "StringBuffer.h"
 #include "xmalloc.h"
@@ -23,64 +27,21 @@ enum Mode {
   MODE_PREPROCESSOR,
 };
 
-/// Whether --debug was given: print every token except white space and new-lines to stderr.
-static bool g_debug = false;
-
-/// \param info The line information of a location.
-/// \return the logical file name of the location, as in diagnostics.
-static const char *logicalFileName(const SourceBufferLineInfo *info) {
-  if (info->logicalFileName)
-    return info->logicalFileName->data;
-  return info->physicalFileName ? info->physicalFileName->data : "<unknown>";
-}
-
-/// With --debug, print a token, at the location of its spelling, and the location of its
-/// outermost macro invocation, if it comes from a macro expansion, to stderr. Locations are
-/// logical, and columns are 1-based, like those of diagnostics.
-///
-/// \param sm The source manager of the token's buffers.
-/// \param tok The token to print (not white space or a new-line).
-static void debugToken(SourceMgr *sm, const Token *tok) {
-  if (!g_debug)
-    return;
-  SourceBufferLineInfo lineInfo;
-
-  if (!SourceMgr_getLineInfo(sm, SourceMgr_getSpellingLoc(sm, tok->range.start), &lineInfo)) {
-    fprintf(stderr, "tok %s at unknown location\n", TokenKind_str(tok->kind));
-    return;
-  }
-  fprintf(
-      stderr,
-      "tok %-8s at %s:%3zu:%3td: '",
-      TokenKind_str(tok->kind),
-      logicalFileName(&lineInfo),
-      lineInfo.logicalLineNo,
-      lineInfo.loc - lineInfo.lineContents.data + 1);
-  fwrite(tok->range.start, 1, SMRange_size(tok->range), stderr);
-  fprintf(stderr, "'\n");
-  SMLoc invocation = SourceMgr_getExpansionLoc(sm, tok->range.start);
-  if (invocation != tok->range.start && SourceMgr_getLineInfo(sm, invocation, &lineInfo)) {
-    fprintf(
-        stderr,
-        "  macro invocation at %s:%3zu:%3td\n",
-        logicalFileName(&lineInfo),
-        lineInfo.logicalLineNo,
-        lineInfo.loc - lineInfo.lineContents.data + 1);
-  }
-}
-
 /// Compile mode: there is no parser yet, so only check the tokens. String literals and numbers
 /// are parsed to report their errors, and a TOK_OTHER is an error (it is a valid pp-token, but
 /// not a token, C11 6.4p2).
 ///
 /// \param pp The preprocessor, started on the source file.
-static void compile(PP *pp) {
+/// \param debug Whether to print every token except white space and new-lines to stderr, with
+///   PrintPreprocessed_debugToken().
+static void compile(PP *pp, bool debug) {
   const Token *tok;
   while ((tok = PP_next(pp))->kind != TOK_EOF) {
     if (tok->kind == TOK_WHITESPACE || tok->kind == TOK_EOL)
       continue;
 
-    debugToken(PP_getSourceMgr(pp), tok);
+    if (debug)
+      PrintPreprocessed_debugToken(PP_getSourceMgr(pp), tok);
 
     // The lexer has already reported the error of a malformed token.
     if (tok->flags & TOKEN_FLAG_ERROR)
@@ -108,341 +69,6 @@ static void compile(PP *pp) {
           tok->range.start);
     }
   }
-}
-
-/// \param c A character of a token's spelling.
-/// \return true if \p c can continue an identifier or a pp-number: a letter, digit or '_', a
-///   byte of a UTF-8 sequence (other characters are allowed in identifiers by GCC and Clang,
-///   C11 6.4.2.1p1), or the backslash of a universal character name.
-static bool isWordChar(char c) {
-  return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' ||
-      (unsigned char)c >= 0x80 || c == '\\';
-}
-
-/// \param r A token's spelling.
-/// \param s A C string.
-/// \return true if \p r is spelled exactly \p s.
-static bool spelledAs(SMRange r, const char *s) {
-  size_t len = strlen(s);
-  return SMRange_size(r) == len && memcmp(r.start, s, len) == 0;
-}
-
-/// \param r A token's spelling.
-/// \param s A C string.
-/// \return true if \p r starts with \p s.
-static bool spellingStartsWith(SMRange r, const char *s) {
-  size_t len = strlen(s);
-  return SMRange_size(r) >= len && memcmp(r.start, s, len) == 0;
-}
-
-/// Decide whether two tokens printed with nothing between them would be read back as different
-/// tokens (C11 6.4p4: the longest sequence of characters that could form a pp-token is taken),
-/// or would start a comment. Only pairs are checked, except for '.' runs: ".." stays two tokens,
-/// but a third '.' turns them into "...".
-///
-/// \param prev The token printed last (not white space).
-/// \param cur The token to print after it (not white space).
-/// \param dotRun The number of TOK_DOT tokens printed back to back at the end of the output,
-///   ending with \p prev.
-/// \return true if a space must be printed between \p prev and \p cur.
-static bool wouldPaste(const Token *prev, const Token *cur, unsigned dotRun) {
-  char c = *cur->range.start;
-  char last = prev->range.end[-1];
-
-  switch (prev->kind) {
-  case TOK_IDENT:
-    // L"x" is a wide string literal; u, U and u8 are the C11 encoding prefixes.
-    if ((cur->kind == TOK_STRING || cur->kind == TOK_CHAR_CONST) &&
-        (spelledAs(prev->range, "L") || spelledAs(prev->range, "u") ||
-         spelledAs(prev->range, "U") || spelledAs(prev->range, "u8"))) {
-      return true;
-    }
-    return isWordChar(c);
-  case TOK_NUMBER:
-    // A pp-number continues with '.', a word character, or a sign after an exponent letter.
-    return isWordChar(c) || c == '.' ||
-        ((c == '+' || c == '-') && (last == 'e' || last == 'E' || last == 'p' || last == 'P'));
-  case TOK_OTHER:
-    return isWordChar(last) && isWordChar(c);
-  case TOK_DOT:
-    return (cur->kind == TOK_NUMBER && c >= '0' && c <= '9') ||
-        (c == '.' && (cur->kind == TOK_DOTDOTDOT || dotRun >= 2));
-  case TOK_PLUS:
-    return c == '+' || c == '=';
-  case TOK_MINUS:
-    return c == '-' || c == '=' || c == '>';
-  case TOK_DIV:
-    return c == '/' || c == '*' || c == '=';
-  case TOK_PERCENT:
-    return c == '=' || c == ':' || c == '>';
-  case TOK_LT:
-    return c == '<' || c == '=' || c == ':' || c == '%';
-  case TOK_GT:
-    return c == '>' || c == '=';
-  case TOK_AMP:
-    return c == '&' || c == '=';
-  case TOK_PIPE:
-    return c == '|' || c == '=';
-  case TOK_STAR:
-  case TOK_BANG:
-  case TOK_EQ:
-  case TOK_CARET:
-  case TOK_LTLT:
-  case TOK_GTGT:
-    return c == '=';
-  case TOK_COLON:
-    return c == '>';
-  case TOK_POUND:
-    if (last == '#')
-      return c == '#';
-    return spellingStartsWith(cur->range, "%:");
-  default:
-    return false;
-  }
-}
-
-/// Prints a file name as a string literal for a line marker, escaping the characters a string
-/// literal cannot contain as they are: `"`, `\` and control characters (as octal escapes), so
-/// that the marker reads back as the same name.
-///
-/// \param name The file name.
-static void printQuotedFileName(UniqString *name) {
-  putchar('"');
-  for (size_t i = 0; i < name->str.length; ++i) {
-    unsigned char c = (unsigned char)name->str.data[i];
-    if (c == '"' || c == '\\')
-      printf("\\%c", c);
-    else if (c < 0x20 || c == 0x7F)
-      printf("\\%03o", c);
-    else
-      putchar(c);
-  }
-  putchar('"');
-}
-
-/// Print a line marker for line \p line of \p filename, or of the current file if \p filename is
-/// NULL.
-///
-/// \param line The logical line number.
-/// \param filename The logical file name, or NULL.
-static void printLineMarker(size_t line, UniqString *filename) {
-  printf("# %zu", line);
-  if (filename) {
-    putchar(' ');
-    printQuotedFileName(filename);
-  }
-  putchar('\n');
-}
-
-/// End the current output line.
-///
-/// \param last The token printed last on the line, if nothing was printed after it, or NULL.
-static void endOutputLine(const Token *last) {
-  // A backslash printed last would splice the line with the next one when the output is read
-  // back (it can only be a stray '\' or the end of an unterminated literal).
-  if (last && last->range.end[-1] == '\\')
-    putchar(' ');
-  putchar('\n');
-}
-
-/// The source line of the tokens of an expansion line seen by findOutputLine(): usually the last
-/// one, except that a line that consists of one token and is invoked from the cached line leaves
-/// the cache alone (see findOutputLine()).
-typedef struct OutputLineCache {
-  /// The bounds of the expansion line, as integers: they are compared with locations in other
-  /// buffers. Both 0 if there is none.
-  uintptr_t start, end;
-  /// Whether \c info is valid.
-  bool located;
-  /// The line of the expansion location of the expansion line.
-  SourceBufferLineInfo info;
-} OutputLineCache;
-
-/// Find the source line that a token is printed on: the line of its expansion location. All the
-/// tokens of one expansion line have the same expansion location, so the result for an expansion
-/// line is kept in \p cache, and a token in that line costs no buffer lookup.
-///
-/// An expansion line whose invocation lies in the cached line is printed on the same source line
-/// as the cached one (its expansion location resolves through the cached line), so it gets the
-/// cached line information without a lookup. If the token is that whole line (the token of a
-/// predefined macro, or of a macro that expands to one token), the cache is left as it is, so
-/// that the following tokens of the cached line still find it; otherwise the cache describes the
-/// new line from then on, with the same line information, so that its other tokens find it.
-///
-/// \param sm The source manager.
-/// \param range The range of the token.
-/// \param cache The result for an expansion line seen earlier.
-/// \param info Receives the line information if the function returns true.
-/// \return false if the line is unknown.
-static bool findOutputLine(
-    SourceMgr *sm,
-    const SMRange *range,
-    OutputLineCache *cache,
-    SourceBufferLineInfo *info) {
-  SMLoc loc = range->start;
-  if ((uintptr_t)loc >= cache->start && (uintptr_t)loc < cache->end) {
-    *info = cache->info;
-    return cache->located;
-  }
-  BufferID id = SourceMgr_findBufferContainingLoc(sm, loc);
-  if (id == INVALID_BUFFER_ID)
-    return false;
-  SourceBuffer *buffer = SourceMgr_getBuffer(sm, id);
-  SourceExpansionInfo expansion;
-  if (!SourceBuffer_hasExpansions(buffer) ||
-      !SourceBuffer_getExpansionInfo(buffer, loc, &expansion))
-    return SourceBuffer_getLineInfo(buffer, loc, info);
-
-  if ((uintptr_t)expansion.invocationLoc >= cache->start &&
-      (uintptr_t)expansion.invocationLoc < cache->end) {
-    if (range->start != expansion.line.start || range->end != expansion.line.end) {
-      cache->start = (uintptr_t)expansion.line.start;
-      cache->end = (uintptr_t)expansion.line.end;
-    }
-    *info = cache->info;
-    return cache->located;
-  }
-
-  SMLoc expansionLoc = SourceMgr_getExpansionLocAndBuffer(sm, expansion.invocationLoc, &buffer);
-  cache->start = (uintptr_t)expansion.line.start;
-  cache->end = (uintptr_t)expansion.line.end;
-  cache->located = buffer && SourceBuffer_getLineInfo(buffer, expansionLoc, &cache->info);
-  *info = cache->info;
-  return cache->located;
-}
-
-/// Preprocess mode (-E): print the preprocessed tokens to stdout, with line markers where the
-/// output would otherwise not follow the logical source lines. White space is printed as as many
-/// spaces as it is wide up to its first new-line (so a comment becomes spaces), and a space is
-/// added between adjacent tokens that would otherwise be read back differently. A '#' produced
-/// by a macro is not a directive (C11 6.10.3.4p3), but it would start one if it were printed
-/// first on a line, even after white space: so it stays on the previous output line, and the
-/// rest of its line follows on a new output line after a line marker (only a '#' that is the
-/// very first token of the output cannot be helped). The output ends with a new-line unless it
-/// is empty.
-///
-/// \param pp The preprocessor, started on the source file.
-static void preprocess(PP *pp) {
-  const Token *tok;
-
-  UniqString *filename = NULL;
-  // The logical line number of the current output line.
-  size_t logicalLine = 0;
-  // Whether nothing has been printed on the current output line.
-  bool atLineStart = true;
-  // Whether a TOK_EOL was read since the last token was printed.
-  bool sawEol = false;
-  // Whether a '#' was kept on the current output line, which belongs to an earlier logical
-  // line: the next token that is not a '#' starts a new output line with a line marker.
-  bool needMarker = false;
-  // The last token printed on the current output line, if prevValid.
-  Token prev;
-  bool prevValid = false;
-  // Whether a space was printed after prev.
-  bool spaceAfterPrev = false;
-  // The number of TOK_DOT tokens printed back to back, ending with prev.
-  unsigned dotRun = 0;
-  // The width of the white space that starts a new line, printed with the line's first token
-  // if that is on logical line pendingWsLine.
-  size_t pendingWs = 0;
-  size_t pendingWsLine = 0;
-  OutputLineCache cache = {0};
-
-  while ((tok = PP_next(pp))->kind != TOK_EOF) {
-    if (tok->kind == TOK_EOL) {
-      sawEol = true;
-      pendingWs = 0;
-      continue;
-    }
-
-    SourceBufferLineInfo info;
-    bool located = findOutputLine(PP_getSourceMgr(pp), &tok->range, &cache, &info);
-    // A new logical file, a different logical line, the same one again after a #line
-    // directive, or the rest of a line whose '#' was kept on the previous output line.
-    bool newFile = located && info.logicalFileName && info.logicalFileName != filename;
-    bool newLine = located &&
-        (newFile || info.logicalLineNo != logicalLine || (sawEol && !atLineStart) || needMarker);
-
-    if (tok->kind == TOK_WHITESPACE) {
-      const char *p = tok->range.start;
-      while (p < tok->range.end && *p != '\n' && *p != '\r')
-        ++p;
-      if (newLine) {
-        // Wait for the first token of the line. An empty macro expansion can separate several
-        // white space tokens of the same line; add them up.
-        size_t width = (size_t)(p - tok->range.start);
-        if (pendingWs != 0 && pendingWsLine == info.logicalLineNo) {
-          pendingWs += width;
-        } else {
-          pendingWs = width;
-          pendingWsLine = info.logicalLineNo;
-        }
-      } else if (p != tok->range.start) {
-        printf("%*s", (int)(p - tok->range.start), "");
-        atLineStart = false;
-        spaceAfterPrev = true;
-      }
-      continue;
-    }
-
-    debugToken(PP_getSourceMgr(pp), tok);
-    if (newLine && !atLineStart && tok->kind == TOK_POUND) {
-      // Keep the '#' on the current line.
-      if (newFile)
-        filename = info.logicalFileName;
-      logicalLine = info.logicalLineNo;
-      needMarker = true;
-      if (!spaceAfterPrev) {
-        putchar(' ');
-        spaceAfterPrev = true;
-      }
-    } else if (newFile) {
-      if (!atLineStart)
-        endOutputLine(prevValid && !spaceAfterPrev ? &prev : NULL);
-      filename = info.logicalFileName;
-      logicalLine = info.logicalLineNo;
-      printLineMarker(logicalLine, filename);
-      needMarker = false;
-      atLineStart = true;
-    } else if (newLine) {
-      if (!atLineStart) {
-        endOutputLine(prevValid && !spaceAfterPrev ? &prev : NULL);
-        ++logicalLine;
-      }
-      if (needMarker || !logicalLine || info.logicalLineNo < logicalLine ||
-          info.logicalLineNo - logicalLine > 10) {
-        logicalLine = info.logicalLineNo;
-        printLineMarker(logicalLine, needMarker ? filename : NULL);
-        needMarker = false;
-      } else {
-        for (; logicalLine < info.logicalLineNo; ++logicalLine)
-          putchar('\n');
-      }
-      atLineStart = true;
-    }
-    sawEol = false;
-    if (atLineStart) {
-      prevValid = false;
-      if (pendingWs && pendingWsLine == logicalLine)
-        printf("%*s", (int)pendingWs, "");
-    }
-    pendingWs = 0;
-
-    if (prevValid && !spaceAfterPrev && wouldPaste(&prev, tok, dotRun)) {
-      putchar(' ');
-      spaceAfterPrev = true;
-    }
-    dotRun = tok->kind != TOK_DOT ? 0 : prevValid && !spaceAfterPrev ? dotRun + 1 : 1;
-    // The spelling may contain NUL characters.
-    fwrite(tok->range.start, 1, SMRange_size(tok->range), stdout);
-    atLineStart = false;
-    prev = *tok;
-    prevValid = true;
-    spaceAfterPrev = false;
-  }
-
-  if (!atLineStart)
-    endOutputLine(prevValid && !spaceAfterPrev ? &prev : NULL);
 }
 
 /// Add a buffer holding the #define directive of a -D option to \p sm and run it through \p pp.
@@ -616,21 +242,45 @@ static bool findDateTime(DateTime *dt) {
   return true;
 }
 
+/// A directory given by an option of the command line, to be searched by #include.
+typedef struct IncludeDirOption {
+  /// The group the option adds the directory to.
+  IncludeDirGroup group;
+  /// The path of the directory, as given.
+  const char *path;
+} IncludeDirOption;
+
+/// What the command line says about the search for included files.
+typedef struct IncludeOptions {
+  /// The directories, in the order of the command line.
+  const IncludeDirOption *dirs;
+  /// The number of \c dirs.
+  size_t dirCount;
+  /// Whether warnings in system headers are reported (-Wsystem-headers).
+  bool systemHeaderWarnings;
+} IncludeOptions;
+
 /// Compile or preprocess one source file, printing its diagnostics to stderr.
 ///
 /// \param mode Whether to compile or only preprocess.
+/// \param debug Whether --debug was given: print every token except white space and new-lines
+///   to stderr.
 /// \param dateTime The date and time of translation.
 /// \param sourcePath The path of the source file.
 /// \param defines The texts of the -D options after "-D", processed in order before the source
 ///   file.
 /// \param defineCount The number of \p defines.
+/// \param includeOptions The directories to search for included files, and how to report
+///   warnings in system headers.
 /// \return true on success, false if the file could not be read or errors were reported.
 static bool processFile(
     enum Mode mode,
+    bool debug,
     const DateTime *dateTime,
     const char *sourcePath,
     const char *const *defines,
-    size_t defineCount) {
+    size_t defineCount,
+    const IncludeOptions *includeOptions) {
   BufferZ source;
   if (!FileReader_readPath(sourcePath, FILE_READER_DEFAULT, &source)) {
     fprintf(stderr, "Error: cannot read file '%s': %s\n", sourcePath, strerror(errno));
@@ -648,6 +298,25 @@ static bool processFile(
 
   SourceMgr sm;
   SourceMgr_init(&sm);
+  SourceMgr_setSystemHeaderWarnings(&sm, includeOptions->systemHeaderWarnings);
+
+  // The search outlives the preprocessor, which uses its handler.
+  HostFileAccess hostFileAccess;
+  HostFileAccess_init(&hostFileAccess);
+  FileAccess fileAccess;
+  HostFileAccess_getFileAccess(&hostFileAccess, &fileAccess);
+  IncludeSearch includeSearch;
+  IncludeSearch_init(&includeSearch, &fileAccess);
+  for (size_t i = 0; i < includeOptions->dirCount; ++i) {
+    IncludeSearch_addDir(
+        &includeSearch,
+        includeOptions->dirs[i].group,
+        StringRef_fromCString(includeOptions->dirs[i].path));
+  }
+  uintptr_t mainHandle =
+      IncludeSearch_addMainFile(&includeSearch, StringRef_fromCString(sourcePath));
+  PPIncludeHandler includeHandler;
+  IncludeSearch_getHandler(&includeSearch, &includeHandler);
 
   SourceBuffer *sb = xmalloc(sizeof(SourceBuffer));
   SourceBuffer_init(
@@ -657,6 +326,7 @@ static bool processFile(
   PP pp;
   PP_init(&pp, &alloc, &sm, &identTable, &st);
   // Before the first buffer, that of the first -D option.
+  PP_setIncludeHandler(&pp, &includeHandler);
   if (dateTime->valid) {
     PP_setDateTime(
         &pp,
@@ -672,17 +342,19 @@ static bool processFile(
   for (size_t i = 0; i < defineCount; ++i)
     runCommandLineDefine(&pp, &sm, cmdLineName, defines[i]);
 
-  PP_start(&pp, sb);
+  PP_startFile(&pp, sb, mainHandle);
   if (mode == MODE_COMPILER)
-    compile(&pp);
+    compile(&pp, debug);
   else
-    preprocess(&pp);
+    PrintPreprocessed_run(&pp, debug);
   PP_stop(&pp);
 
   bool ok = !SourceMgr_hasErrors(&sm);
 
   PP_done(&pp);
   SourceMgr_done(&sm);
+  IncludeSearch_done(&includeSearch);
+  HostFileAccess_done(&hostFileAccess);
   StringTable_done(&st);
   StringTable_done(&identTable);
   BumpAlloc_done(&alloc);
@@ -705,6 +377,34 @@ static bool finishOutput(void) {
   return false;
 }
 
+/// An option that adds a directory to search for included files.
+typedef struct IncludeDirOptionName {
+  /// The option, such as "-I"; the directory is joined to it or is the next argument.
+  const char *name;
+  /// The group it adds the directory to.
+  IncludeDirGroup group;
+} IncludeDirOptionName;
+
+/// The options that add a directory to search for included files.
+static const IncludeDirOptionName s_includeDirOptionNames[] = {
+    {"-I", INCLUDE_DIR_ANGLED},
+    {"-iquote", INCLUDE_DIR_QUOTE},
+    {"-isystem", INCLUDE_DIR_SYSTEM},
+    {"-idirafter", INCLUDE_DIR_AFTER},
+};
+
+/// \param arg An argument of the command line.
+/// \return the option that adds a directory that \p arg starts with, or NULL if there is none.
+static const IncludeDirOptionName *findIncludeDirOption(const char *arg) {
+  size_t count = sizeof(s_includeDirOptionNames) / sizeof(s_includeDirOptionNames[0]);
+  for (size_t i = 0; i < count; ++i) {
+    const char *name = s_includeDirOptionNames[i].name;
+    if (strncmp(arg, name, strlen(name)) == 0)
+      return &s_includeDirOptionNames[i];
+  }
+  return NULL;
+}
+
 /// The driver: parse the options (see -h) and compile or preprocess the source file.
 ///
 /// \return 0 on success, 1 on a bad command line, an invalid SOURCE_DATE_EPOCH, an unreadable
@@ -712,20 +412,38 @@ static bool finishOutput(void) {
 int main(int argc, char *argv[]) {
   const char *filename = NULL;
   enum Mode mode = MODE_COMPILER;
+  // Whether --debug was given.
+  bool debug = false;
 
   // The texts of the -D options, after "-D".
   const char **defines = xmallocArray((size_t)argc, sizeof(const char *));
   size_t defineCount = 0;
+  // The directories of the -I, -iquote, -isystem and -idirafter options.
+  IncludeDirOption *includeDirs = xmallocArray((size_t)argc, sizeof(IncludeDirOption));
+  IncludeOptions includeOptions = {includeDirs, 0, false};
   int status = -1;
 
   for (int arg = 1; arg < argc && status < 0; ++arg) {
+    const IncludeDirOptionName *dirOption;
     if (strcmp(argv[arg], "-h") == 0 || strcmp(argv[arg], "--help") == 0) {
-      printf("Usage: %s [-c | -E] [-D<macro>[=<value>]] [--debug] <source-file>\n", argv[0]);
+      printf(
+          "Usage: %s [-c | -E] [-D<macro>[=<value>]] [-I<dir>]... [--debug] <source-file>\n",
+          argv[0]);
       printf("Options:\n");
       printf("  -c                  Compile the source file (default mode)\n");
       printf("  -E                  Preprocess the source file only, to stdout\n");
       printf("  -D<macro>           Define a macro as 1\n");
       printf("  -D<macro>=<value>   Define a macro as <value> (empty if <value> is empty)\n");
+      printf("  -I<dir>, -I <dir>   Search <dir> for #include \"...\" and #include <...>\n");
+      printf("  -iquote<dir>, -iquote <dir>\n");
+      printf("                      Search <dir> for #include \"...\" only, before the -I\n");
+      printf("                      directories\n");
+      printf("  -isystem<dir>, -isystem <dir>\n");
+      printf("                      Search <dir> after the -I directories; its headers are\n");
+      printf("                      system headers\n");
+      printf("  -idirafter<dir>, -idirafter <dir>\n");
+      printf("                      Search <dir> last; its headers are system headers\n");
+      printf("  -Wsystem-headers    Report warnings in system headers\n");
       printf("  --debug             Print each token (except white space and new-lines) and its\n");
       printf("                      location to stderr\n");
       printf("Environment:\n");
@@ -737,7 +455,22 @@ int main(int argc, char *argv[]) {
     } else if (strcmp(argv[arg], "-E") == 0) {
       mode = MODE_PREPROCESSOR;
     } else if (strcmp(argv[arg], "--debug") == 0) {
-      g_debug = true;
+      debug = true;
+    } else if (strcmp(argv[arg], "-Wsystem-headers") == 0) {
+      includeOptions.systemHeaderWarnings = true;
+    } else if ((dirOption = findIncludeDirOption(argv[arg])) != NULL) {
+      const char *path = argv[arg] + strlen(dirOption->name);
+      if (*path == '\0') {
+        if (arg + 1 == argc) {
+          fprintf(stderr, "Error: %s requires an argument\n", dirOption->name);
+          status = 1;
+          continue;
+        }
+        path = argv[++arg];
+      }
+      includeDirs[includeOptions.dirCount].group = dirOption->group;
+      includeDirs[includeOptions.dirCount].path = path;
+      ++includeOptions.dirCount;
     } else if (strncmp(argv[arg], "-D", 2) == 0) {
       if (argv[arg][2] == '\0') {
         fprintf(stderr, "Error: -D requires an argument\n");
@@ -765,7 +498,10 @@ int main(int argc, char *argv[]) {
   if (status < 0 && !findDateTime(&dateTime))
     status = 1;
   if (status < 0)
-    status = processFile(mode, &dateTime, filename, defines, defineCount) ? 0 : 1;
+    status = processFile(mode, debug, &dateTime, filename, defines, defineCount, &includeOptions)
+        ? 0
+        : 1;
+  free(includeDirs);
   free(defines);
   if (!finishOutput())
     status = 1;

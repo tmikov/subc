@@ -28,7 +28,8 @@ ctest --test-dir cmake-build-debug -R rbtree
 python3 utils/run-filecheck-tests.py --build-dir cmake-build-debug --source-dir . tests/filecheck
 
 # Compiler driver
-./cmake-build-debug/src/subc [-c | -E] [-D<macro>[=<value>]] [--debug] <source-file>
+./cmake-build-debug/src/subc [-c | -E] [-D<macro>[=<value>]] [-I<dir>] [-iquote <dir>] \
+    [-isystem <dir>] [-idirafter <dir>] [-Wsystem-headers] [--debug] <source-file>
 
 # Format modified/staged files (-a: all files, -i: interactive, -f: last commit)
 ./utils/format.sh
@@ -60,12 +61,19 @@ cmake --build cmake-build-debug --target gen-templates
 
 ## Layout
 
-- `src/` - everything is built into the static library `c99core`; `subc.c` is the driver. The
-  `*.templ.c` templates are compiled separately (`template_check`) and linked only into the unit
-  tests.
+- `src/` - two static libraries and the driver. `c99core` is the compiler proper. `incsearch`
+  finds included files for it: `IncludeSearch` (the lists of directories and the search rules),
+  `FileAccess` (the two functions through which it reaches files) and `HostFileAccess` (the
+  host's file system). `incsearch` uses `c99core`; `c99core` must never use `incsearch` or
+  touch the file system for `#include`: it asks its embedder through `PPIncludeHandler`. The
+  driver is `subc.c` with `PrintPreprocessed.c` (the `-E` printer). The `*.templ.c` templates
+  are compiled separately (`template_check`) and linked only into the unit tests.
 - `tests/unit/` - unit tests, compiled into the single executable `all_tests`, and test-only
-  helpers such as `TestSourceMgr` (a SourceMgr that captures diagnostics).
-- `tests/filecheck/` - `*.check.c` tests that run `subc` and match its output.
+  helpers such as `TestSourceMgr` (a SourceMgr that captures diagnostics) and `MemFileAccess`
+  (a file system in memory).
+- `tests/filecheck/` - `*.check.c` tests that run `subc` and match its output. Their input
+  files (headers, trees of directories) live under `tests/filecheck/Inputs/` and must not be
+  named `*.check.c`.
 - `utils/` - `templ.py` (template processor), `file-check.py` (FileCheck clone, see `--man`),
   `run-filecheck-tests.py`, `format.sh`.
 - `doc/` - `CodingStyle.md`, `templ.md`, `c99-spec.md` (the C99 standard; huge, search it
@@ -103,6 +111,6 @@ hand: edit the template and run the `gen-templates` target. The substitutions ar
 "\xZZ"; // CHECK: {{.*}}.c:[[@LINE]]:2: error: \x used with no following hex digits
 ```
 
-`%subc` is the compiler, `%filecheck` is `utils/file-check.py`, `%s` is the test file. Supported
-directives: `RUN`, `REQUIRES`, `XFAIL`, `CHECK`, `CHECK-NEXT`, `CHECK-NOT`. Matching is literal
-except for `{{regex}}` and `[[@LINE]]` / `[[@LINE+n]]` / `[[@LINE-n]]`.
+`%subc` is the compiler, `%filecheck` is `utils/file-check.py`, `%s` is the test file, `%S` its
+directory. Supported directives: `RUN`, `REQUIRES`, `XFAIL`, `CHECK`, `CHECK-NEXT`, `CHECK-NOT`.
+Matching is literal except for `{{regex}}` and `[[@LINE]]` / `[[@LINE+n]]` / `[[@LINE-n]]`.
