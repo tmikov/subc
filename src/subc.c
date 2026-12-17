@@ -1,6 +1,7 @@
 #include "DriverOptions.h"
 #include "FileReader.h"
 #include "HostFileAccess.h"
+#include "IncludeDefaults.h"
 #include "IncludeSearch.h"
 #include "PP.h"
 #include "PPInclude.h"
@@ -8,6 +9,7 @@
 #include "ParseHostInt.h"
 #include "ParseString.h"
 #include "PrintPreprocessed.h"
+#include "ResourceDir.h"
 #include "SourceMgr.h"
 #include "StringBuffer.h"
 #include "Target.h"
@@ -300,17 +302,106 @@ static bool findDateTime(DateTime *dt) {
   return true;
 }
 
+/// Add the directories of the command line to \p is, then the default directories of the
+/// target unless -nostdinc was given.
+///
+/// \param opts The options of the command line.
+/// \param argv0 argv[0] of the process, to find the resource directory.
+/// \param is The search, with no directories.
+/// \param missing With -v, receives the path of subc's own include directory if one was formed
+///   and does not exist; otherwise stays empty (initialized and empty).
+static void addIncludeDirs(
+    const DriverOptions *opts,
+    const char *argv0,
+    IncludeSearch *is,
+    StringBuffer *missing) {
+  const IncludeOptions *includeOptions = &opts->includeOptions;
+  for (size_t i = 0; i < includeOptions->dirCount; ++i) {
+    IncludeSearch_addDir(
+        is, includeOptions->dirs[i].group, StringRef_fromCString(includeOptions->dirs[i].path));
+  }
+  if (includeOptions->noStdInc)
+    return;
+
+  StringBuffer resourceDir;
+  StringBuffer_init(&resourceDir);
+  if (includeOptions->resourceDir)
+    StringBuffer_append(&resourceDir, includeOptions->resourceDir);
+  else
+    ResourceDir_find(argv0, &resourceDir);
+  StringRef resourceDirRef = StringRef_fromData(resourceDir.data, resourceDir.length);
+  if (opts->verbose && resourceDir.length && !ResourceDir_hasInclude(resourceDirRef)) {
+    StringBuffer_appendStringBuffer(missing, &resourceDir);
+    StringBuffer_append(missing, "/include");
+  }
+  IncludeDefaults_add(
+      is,
+      opts->target,
+      resourceDirRef,
+      StringRef_fromCString(includeOptions->sysroot),
+      includeOptions->noStdLibInc ? INCLUDE_DEFAULTS_OWN : INCLUDE_DEFAULTS_ALL);
+  StringBuffer_done(&resourceDir);
+}
+
+/// Print the directories that \p is searches to stderr, in the form GCC and Clang print for
+/// -v: the directory of subc's own headers if it does not exist, the quote directories after
+/// one line, the others in search order after another, each directory on its own line after
+/// one space, and a closing line.
+///
+/// \param is The search; this fixes its lists.
+/// \param missing The path of subc's own include directory if it does not exist, otherwise
+///   empty.
+static void printSearchList(IncludeSearch *is, const StringBuffer *missing) {
+  if (missing->length)
+    fprintf(stderr, "ignoring nonexistent directory \"%s\"\n", missing->data);
+  size_t count = IncludeSearch_getDirCount(is);
+  // The quote directories come first in the lists.
+  size_t i = 0;
+  IncludeDirGroup group;
+  fprintf(stderr, "#include \"...\" search starts here:\n");
+  for (; i < count; ++i) {
+    StringRef dir = IncludeSearch_getDir(is, i, &group);
+    if (group != INCLUDE_DIR_QUOTE)
+      break;
+    fprintf(stderr, " %.*s\n", (int)dir.length, dir.data);
+  }
+  fprintf(stderr, "#include <...> search starts here:\n");
+  for (; i < count; ++i) {
+    StringRef dir = IncludeSearch_getDir(is, i, NULL);
+    fprintf(stderr, " %.*s\n", (int)dir.length, dir.data);
+  }
+  fprintf(stderr, "End of search list.\n");
+}
+
 /// Compile or preprocess one source file, printing its diagnostics to stderr.
 ///
 /// \param opts The options of the command line.
+/// \param argv0 argv[0] of the process, to find the resource directory.
 /// \param dateTime The date and time of translation.
 /// \return true on success, false if the file could not be read or errors were reported.
-static bool processFile(const DriverOptions *opts, const DateTime *dateTime) {
+static bool processFile(const DriverOptions *opts, const char *argv0, const DateTime *dateTime) {
   const char *sourcePath = opts->filename;
   const IncludeOptions *includeOptions = &opts->includeOptions;
+
+  // The search outlives the preprocessor, which uses its handler.
+  HostFileAccess hostFileAccess;
+  HostFileAccess_init(&hostFileAccess);
+  FileAccess fileAccess;
+  HostFileAccess_getFileAccess(&hostFileAccess, &fileAccess);
+  IncludeSearch includeSearch;
+  IncludeSearch_init(&includeSearch, &fileAccess);
+  StringBuffer missing;
+  StringBuffer_init(&missing);
+  addIncludeDirs(opts, argv0, &includeSearch, &missing);
+  if (opts->verbose)
+    printSearchList(&includeSearch, &missing);
+  StringBuffer_done(&missing);
+
   BufferZ source;
   if (!FileReader_readPath(sourcePath, FILE_READER_DEFAULT, &source)) {
     fprintf(stderr, "Error: cannot read file '%s': %s\n", sourcePath, strerror(errno));
+    IncludeSearch_done(&includeSearch);
+    HostFileAccess_done(&hostFileAccess);
     return false;
   }
 
@@ -327,19 +418,6 @@ static bool processFile(const DriverOptions *opts, const DateTime *dateTime) {
   SourceMgr_init(&sm);
   SourceMgr_setSystemHeaderWarnings(&sm, includeOptions->systemHeaderWarnings);
 
-  // The search outlives the preprocessor, which uses its handler.
-  HostFileAccess hostFileAccess;
-  HostFileAccess_init(&hostFileAccess);
-  FileAccess fileAccess;
-  HostFileAccess_getFileAccess(&hostFileAccess, &fileAccess);
-  IncludeSearch includeSearch;
-  IncludeSearch_init(&includeSearch, &fileAccess);
-  for (size_t i = 0; i < includeOptions->dirCount; ++i) {
-    IncludeSearch_addDir(
-        &includeSearch,
-        includeOptions->dirs[i].group,
-        StringRef_fromCString(includeOptions->dirs[i].path));
-  }
   uintptr_t mainHandle =
       IncludeSearch_addMainFile(&includeSearch, StringRef_fromCString(sourcePath));
   PPIncludeHandler includeHandler;
@@ -427,7 +505,7 @@ int main(int argc, char *argv[]) {
   if (status < 0 && !findDateTime(&dateTime))
     status = 1;
   if (status < 0)
-    status = processFile(&opts, &dateTime) ? 0 : 1;
+    status = processFile(&opts, argv[0], &dateTime) ? 0 : 1;
   DriverOptions_done(&opts);
   if (!finishOutput())
     status = 1;

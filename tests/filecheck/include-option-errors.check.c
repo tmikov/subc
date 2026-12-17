@@ -1,4 +1,4 @@
-// RUN: { %subc -I; echo "status=$?"; %subc -iquote; echo "status=$?"; %subc -isystem; echo "status=$?"; %subc -idirafter; echo "status=$?"; } 2>&1 | %filecheck %s
+// RUN: { %subc -nostdinc -I; echo "status=$?"; %subc -nostdinc -iquote; echo "status=$?"; %subc -nostdinc -isystem; echo "status=$?"; %subc -nostdinc -idirafter; echo "status=$?"; } 2>&1 | %filecheck %s
 
 // A directory option as the last argument has no directory.
 // CHECK: {{^}}Error: -I requires an argument{{$}}

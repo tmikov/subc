@@ -1,7 +1,7 @@
 # CLAUDE.md
 
-**subc** is a C11 compiler written in C, intended to eventually compile itself. So far only the
-support libraries, the preprocessor lexer (`PPLex`) and part of the preprocessor (`PP`) exist.
+**subc** is a C11 compiler written in C, intended to eventually compile itself. So far its
+preprocessor reads the system headers of Linux as a plain C11 compiler; there is no parser yet.
 
 ## Working directory
 
@@ -27,26 +27,26 @@ ctest --test-dir cmake-build-debug -R rbtree
 # FileCheck tests directly
 python3 utils/run-filecheck-tests.py --build-dir cmake-build-debug --source-dir . tests/filecheck
 
+# Install bin/subc and its own headers, lib/subc/include, under <dir>
+cmake --install cmake-build-debug --prefix <dir>
+
 # Compiler driver
 ./cmake-build-debug/src/subc [-c | -E] [-dM] [-D<macro>[=<value>]] [-U<macro>] [-I<dir>] \
     [-iquote <dir>] [-isystem <dir>] [-idirafter <dir>] [-Wsystem-headers] \
-    [--target=<name>] [-undef] [--debug] <source-file>
+    [-nostdinc] [-nostdlibinc] [--sysroot=<dir>] [-isysroot <dir>] [-resource-dir <dir>] \
+    [--target=<name>] [-undef] [-v] [--debug] <source-file>
 
-# Sweep the system headers: compare `subc -E` with a reference compiler on each header (not
-# part of ctest; the script's own tests are, as `sweep_script`). The reference gets the
-# predefined macros of subc's target and both get the same directories; `--cc clang` works too.
-# For AArch64: `--subc-arg=--target=aarch64-linux-gnu`, `--cc aarch64-linux-gnu-gcc` (or
-# `--cc "clang --target=aarch64-linux-gnu"`), and `--dir "$(aarch64-linux-gnu-gcc
-# -print-file-name=include)" --dir /usr/aarch64-linux-gnu/include --scan
-# /usr/aarch64-linux-gnu/include`. `--predef-from-cc` gives the reference's own macros to both
-# sides instead (not with Clang: it does not define `__WCHAR_MIN__`, and glibc's `wchar.h` then
-# needs a wide character constant in `#if`). Without `--scan`, every `--dir` is swept; here the
-# `--scan` options leave GCC's own directory out.
-python3 -B utils/sweep-system-headers.py --subc cmake-build-debug/src/subc \
-    --subc-arg=--target=x86_64-linux-gnu --cc gcc --predef-from-subc \
-    --dir "$(gcc -print-file-name=include)" --dir /usr/local/include \
-    --dir /usr/include/x86_64-linux-gnu --dir /usr/include \
-    --scan /usr/local/include --scan /usr/include/x86_64-linux-gnu --scan /usr/include \
+# Sweep the system headers: compare `subc -E` with a reference compiler on each header of the
+# C library and the kernel (not part of ctest; the script's own tests are, as `sweep_script`).
+# `--native` runs subc with nothing but `-E`: its own macros and directories, which the
+# reference gets too (the directories from `subc -E -v`); `--cc clang` works too. For AArch64:
+# `--subc-arg=--target=aarch64-linux-gnu --cc aarch64-linux-gnu-gcc` (or `--cc "clang
+# --target=aarch64-linux-gnu"`). Instead of `--native`, `--dir` (repeated) and one of
+# `--predef-from-subc`, `--predef-from-cc` or `--predef FILE` give the directories and the
+# macros explicitly (`--predef-from-cc` not with Clang: it does not define `__WCHAR_MIN__`, and
+# glibc's `wchar.h` then needs a wide character constant in `#if`); `--scan` limits the
+# directories swept, `--glob` the names (`**` recurses).
+python3 -B utils/sweep-system-headers.py --subc cmake-build-debug/src/subc --native --cc gcc \
     --promised utils/sweep-promised.txt --expected utils/sweep-expected.txt
 
 # Format modified/staged files (-a: all files, -i: interactive, -f: last commit)
@@ -69,7 +69,9 @@ cmake --build cmake-build-debug --target gen-templates
 - The build uses `-Wall -Wextra -Werror`; zero warnings.
 - Prefer source files under ~1000 lines; this is a guideline, not a hard limit (see
   `doc/CodingStyle.md`).
-- All sources and headers live in `src/` (test-only code in `tests/unit/`).
+- All sources and headers live in `src/` (test-only code in `tests/unit/`), except the headers
+  subc ships, in `lib/include/`: a new one must be added to `SUBC_OWN_HEADERS` in
+  `src/CMakeLists.txt` to be copied and installed.
 - Allocate with `xmalloc`/`xcalloc`/`xrealloc`/`xstrdup` (they abort on failure, never return
   NULL); never call `malloc` directly and never check allocation results.
 - Object-like APIs take a pointer to caller-provided storage: `Type_init(Type *, ...)` and
@@ -82,12 +84,20 @@ cmake --build cmake-build-debug --target gen-templates
 - `src/` - two static libraries and the driver. `c99core` is the compiler proper, with
   `Target` (the description of a target machine and its predefined macros). `incsearch`
   finds included files for it: `IncludeSearch` (the lists of directories and the search rules),
-  `FileAccess` (the two functions through which it reaches files) and `HostFileAccess` (the
-  host's file system). `incsearch` uses `c99core`; `c99core` must never use `incsearch` or
-  touch the file system for `#include`: it asks its embedder through `PPIncludeHandler`. The
-  driver is `subc.c`, `DriverOptions.c` (the command line) and `PrintPreprocessed.c` (the `-E`
-  printer and `-dM`). The `*.templ.c` templates are compiled separately (`template_check`) and
-  linked only into the unit tests.
+  `FileAccess` (the two functions through which it reaches files), `HostFileAccess` (the
+  host's file system) and `IncludeDefaults` (the default directories of a target: subc's own
+  headers, then the C library's). `incsearch` uses `c99core`; `c99core` must never use
+  `incsearch` or touch the file system for `#include`: it asks its embedder through
+  `PPIncludeHandler`. The driver is `subc.c`, `DriverOptions.c` (the command line, with
+  `-resource-dir`), `ResourceDir.c` (finds the resource directory, `../lib/subc` next to the
+  executable, when `-resource-dir` is not given) and `PrintPreprocessed.c` (the `-E` printer
+  and `-dM`). The `*.templ.c` templates are compiled separately (`template_check`) and linked
+  only into the unit tests.
+- `lib/include/` - subc's own standard headers, the ones the C library expects from the compiler:
+  plain C11 for any compiler, no `#if` on the architecture, only the target's predefined macros
+  and the `__builtin_va_*` and `__builtin_offsetof` names. The build copies them to
+  `lib/subc/include/` next to the executable's directory. `tests/headers/probe.c` checks them
+  against the building compiler (the ctest test `own_headers_compile`).
 - `tests/unit/` - unit tests, compiled into the single executable `all_tests`, and test-only
   helpers such as `TestSourceMgr` (a SourceMgr that captures diagnostics) and `MemFileAccess`
   (a file system in memory).

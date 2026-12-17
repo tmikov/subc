@@ -1,4 +1,4 @@
-// RUN: %subc -E -idirafter%S/Inputs/include/order/after -isystem%S/Inputs/include/order/s -I%S/Inputs/include/order/i -iquote%S/Inputs/include/order/q %s | %filecheck %s
+// RUN: %subc -nostdinc -E -idirafter%S/Inputs/include/order/after -isystem%S/Inputs/include/order/s -I%S/Inputs/include/order/i -iquote%S/Inputs/include/order/q %s | %filecheck %s
 
 // The options with the directory joined to them: the same results as with separate arguments.
 #include "x.h"

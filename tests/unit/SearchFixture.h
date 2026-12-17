@@ -3,11 +3,12 @@
 
 /// \file SearchFixture.h
 /// Helpers for the unit tests of IncludeSearch: a search over a MemFileAccess, with its handler,
-/// and a check of the result of a lookup.
+/// a check of the result of a lookup and a description of the lists.
 
 #include "IncludeSearch.h"
 #include "MemFileAccess.h"
 #include "PPInclude.h"
+#include "StringBuffer.h"
 
 #include <stdbool.h>
 #include <stdint.h>
@@ -123,5 +124,12 @@ bool checkFind(
     const char *expected,
     bool isSystem,
     PPIncludeFile *file);
+
+/// Describe the lists of \p is: "PATH:GROUP" for each directory, separated by single spaces,
+/// where GROUP is "quote", "angled", "system" or "after".
+///
+/// \param is The search.
+/// \param out Receives the description (initialized and empty).
+void describeLists(IncludeSearch *is, StringBuffer *out);
 
 #endif // SEARCH_FIXTURE_H

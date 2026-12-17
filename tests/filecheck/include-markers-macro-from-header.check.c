@@ -1,4 +1,4 @@
-// RUN: { echo BEGIN; %subc -E %S/Inputs/include/markers/macro-from-header/m.c 2>&1; echo "status=$?"; echo END; } | %filecheck %s
+// RUN: { echo BEGIN; %subc -nostdinc -E %S/Inputs/include/markers/macro-from-header/m.c 2>&1; echo "status=$?"; echo END; } | %filecheck %s
 
 // A macro defined in a header and used in the main file: its tokens are in the main file.
 

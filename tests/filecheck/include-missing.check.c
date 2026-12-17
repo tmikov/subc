@@ -1,4 +1,4 @@
-// RUN: { echo BEGIN; %subc -E %s 2>&1 >/dev/null; echo "status=$?"; echo OUTPUT; %subc -E %s 2>/dev/null; echo "status=$?"; echo END; } | %filecheck %s
+// RUN: { echo BEGIN; %subc -nostdinc -E %s 2>&1 >/dev/null; echo "status=$?"; echo OUTPUT; %subc -nostdinc -E %s 2>/dev/null; echo "status=$?"; echo END; } | %filecheck %s
 
 // A header that is not found is a fatal error: nothing after it is preprocessed, and the output
 // before it is printed.

@@ -23,6 +23,7 @@ add_executable(all_tests
     test_hello.c
     test_host_file_access.c
     test_host_types.c
+    test_include_defaults.c
     test_include_next.c
     test_include_search.c
     test_parsehostfloat.c
@@ -41,6 +42,7 @@ add_executable(all_tests
     test_pp_pragma.c
     test_pplex.c
     test_rbtree.c
+    test_resource_dir.c
     test_small_vector.c
     test_sourcebuffer.c
     test_sourcemgr.c
@@ -57,6 +59,8 @@ add_executable(all_tests
     test_varsizevector.c
     test_void_vector.c
     test_xmalloc.c
+    # The driver's ResourceDir, which needs nothing else of the driver.
+    ${PROJECT_SOURCE_DIR}/src/ResourceDir.c
 )
 # The template tests call the templates' placeholder functions directly.
 target_link_libraries(all_tests incsearch c99core template_check)
@@ -115,4 +119,6 @@ add_test(NAME host_types COMMAND all_tests host_types)
 add_test(NAME host_file_access COMMAND all_tests host_file_access)
 add_test(NAME include_search COMMAND all_tests include_search)
 add_test(NAME include_next COMMAND all_tests include_next)
+add_test(NAME include_defaults COMMAND all_tests include_defaults)
 add_test(NAME target COMMAND all_tests target)
+add_test(NAME resource_dir COMMAND all_tests resource_dir)

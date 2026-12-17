@@ -1,4 +1,4 @@
-// RUN: %subc -E -idirafter %S/Inputs/include/order/after -isystem %S/Inputs/include/order/s -I %S/Inputs/include/order/i -iquote %S/Inputs/include/order/q %s | %filecheck %s
+// RUN: %subc -nostdinc -E -idirafter %S/Inputs/include/order/after -isystem %S/Inputs/include/order/s -I %S/Inputs/include/order/i -iquote %S/Inputs/include/order/q %s | %filecheck %s
 
 // <x.h> is in all four directories: the quote group is not searched, the angled group is next.
 #include <x.h>

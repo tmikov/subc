@@ -98,21 +98,36 @@ class Case:
         return root
 
     def fake_args(self, mode: str, std: str, target: str, clang: bool,
-                  preinclude: str = "") -> List[str]:
-        """Return the command line of a fake with the given macros."""
+                  preinclude: str = "", default_dirs: Optional[List[str]] = None,
+                  search_list: bool = True,
+                  quote_dirs: Optional[List[str]] = None) -> List[str]:
+        """Return the command line of a fake with the given macros and default directories.
+        Without search_list, its -v prints no search list; quote_dirs are the directories that
+        it lists for `#include "..."`."""
         return ([sys.executable, "-B", FAKE, f"--fake-mode={mode}",
                  "--fake-std=" + self.file(f"{mode}.std", std),
                  "--fake-target=" + self.file(f"{mode}.target", target),
                  "--fake-log=" + self.log] + (["--fake-clang"] if clang else [])
                 + ([f"--fake-preinclude={self.file(f'{mode}.pre', preinclude)}"]
-                   if preinclude else []))
+                   if preinclude else [])
+                + [f"--fake-default-dir={d}" for d in default_dirs or []]
+                + [f"--fake-quote-dir={d}" for d in quote_dirs or []]
+                + ([] if search_list else ["--fake-no-search-list"]))
 
-    def subc(self, std: str = STD_SUBC, target: str = TARGET_SUBC) -> str:
+    def subc(self, std: str = STD_SUBC, target: str = TARGET_SUBC,
+             default_dirs: Optional[List[str]] = None, search_list: bool = True,
+             quote_dirs: Optional[List[str]] = None) -> str:
         """Write the program that plays subc and return its path. It reports a missing header
-        the way Clang does, as subc does."""
+        the way Clang does, as subc does, and searches default_dirs, if given, in order, unless
+        it is given -nostdinc. Without search_list, its -v prints no search list; quote_dirs are
+        the directories that it lists for `#include "..."`."""
         path = os.path.join(self.tmp, "subc")
         with open(path, "w") as f:
-            f.write("#!/bin/sh\nexec " + shlex.join(self.fake_args("subc", std, target, True))
+            f.write("#!/bin/sh\nexec "
+                    + shlex.join(self.fake_args("subc", std, target, True,
+                                                default_dirs=default_dirs,
+                                                search_list=search_list,
+                                                quote_dirs=quote_dirs))
                     + ' "$@"\n')
         os.chmod(path, os.stat(path).st_mode | stat.S_IXUSR)
         return path
@@ -158,10 +173,14 @@ class Case:
             return [line[len(prefix):].rstrip("\n") for line in f if line.startswith(prefix)]
 
 
-def sweep(args: List[str]) -> Tuple[int, str]:
-    """Run the script and return its exit status and its output."""
-    p = subprocess.run([sys.executable, "-B", SCRIPT] + args, stdout=subprocess.PIPE,
-                       stderr=subprocess.STDOUT, text=True)
+def sweep(args: List[str], timeout: Optional[float] = None) -> Tuple[int, str]:
+    """Run the script and return its exit status and its output. A run that takes longer than
+    timeout seconds is killed and gives the status -1."""
+    try:
+        p = subprocess.run([sys.executable, "-B", SCRIPT] + args, stdout=subprocess.PIPE,
+                           stderr=subprocess.STDOUT, text=True, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        return -1, f"the run took more than {timeout} seconds"
     return p.returncode, p.stdout
 
 
@@ -283,6 +302,85 @@ def case_scan(c: Case) -> None:
           st == 0 and kinds(out) == {"odd.h": "same", "sys/x.h": "same"}, out)
 
 
+def case_recursive(c: Case) -> None:
+    """The default patterns reach the headers nested under the directories of the C library
+    and of the kernel, and nothing under another directory; a pattern without ** is shallow."""
+    inc = c.tree("inc", {"top.h": "int top;\n", "sys/a.h": "int a;\n",
+                         "sys/deep/b.h": "int b;\n", "linux/x/y/z.h": "int z;\n",
+                         "asm-generic/g.h": "int g;\n", "other/c.h": "int c;\n",
+                         "other/sys/d.h": "int d;\n"})
+    st, out = sweep(standard(c, ["--dir", inc], "--predef"))
+    check("recursive: the default patterns find the nested headers of the known directories",
+          st == 0 and kinds(out) == {"top.h": "same", "sys/a.h": "same", "sys/deep/b.h": "same",
+                                     "linux/x/y/z.h": "same", "asm-generic/g.h": "same"}, out)
+
+    st, out = sweep(standard(c, ["--dir", inc, "--glob", "sys/*.h"], "--predef"))
+    check("recursive: a pattern without ** does not find a nested header",
+          st == 0 and kinds(out) == {"sys/a.h": "same"}, out)
+
+    st, out = sweep(standard(c, ["--dir", inc, "--glob", "sys/**/*.h"], "--predef"))
+    check("recursive: a pattern with ** finds a nested header",
+          st == 0 and kinds(out) == {"sys/a.h": "same", "sys/deep/b.h": "same"}, out)
+
+
+def case_recursive_component(c: Case) -> None:
+    """Only a component that is exactly ** is recursive; inside another component the stars are
+    ordinary."""
+    inc = c.tree("inc", {"top.h": "int top;\n", "x.h": "int x;\n", "sys/a.h": "int a;\n",
+                         "sys/x.h": "int sx;\n", "sys/deep/b.h": "int b;\n",
+                         "other/deep/x.h": "int ox;\n", "amidb/m.h": "int m;\n",
+                         "amidb/deep/n.h": "int n;\n"})
+    st, out = sweep(standard(c, ["--dir", inc, "--glob", "**.h"], "--predef"))
+    check("recursive component: **.h matches the headers at the top only",
+          st == 0 and kinds(out) == {"top.h": "same", "x.h": "same"}, out)
+    st, out = sweep(standard(c, ["--dir", inc, "--glob", "sys/**/*.h"], "--predef"))
+    check("recursive component: sys/**/*.h matches every header under sys",
+          st == 0 and kinds(out) == {"sys/a.h": "same", "sys/x.h": "same",
+                                     "sys/deep/b.h": "same"}, out)
+    st, out = sweep(standard(c, ["--dir", inc, "--glob", "**/x.h"], "--predef"))
+    check("recursive component: **/x.h matches x.h at every depth",
+          st == 0 and kinds(out) == {"x.h": "same", "sys/x.h": "same",
+                                     "other/deep/x.h": "same"}, out)
+    st, out = sweep(standard(c, ["--dir", inc, "--glob", "a**b/*.h"], "--predef"))
+    check("recursive component: a**b/*.h matches one level under a directory a*b",
+          st == 0 and kinds(out) == {"amidb/m.h": "same"}, out)
+
+
+def case_recursive_final(c: Case) -> None:
+    """A final ** matches the files at any depth below, not only the directories; hidden files
+    and the contents of symbolic links to directories are left out; a trailing slash keeps it
+    directory-only."""
+    inc = c.tree("inc", {"top.h": "int top;\n", "sys/a.h": "int a;\n",
+                         "sys/deep/b.h": "int b;\n", "other/c.h": "int c;\n",
+                         "sys/.hid.h": "int h;\n", "sys/deep/.hid2.h": "int h2;\n",
+                         "real/r.h": "int r;\n"})
+    os.symlink("../real", os.path.join(inc, "sys", "lnk"))
+    st, out = sweep(standard(c, ["--dir", inc, "--glob", "**"], "--predef"), timeout=60)
+    check("recursive final: ** alone finds the headers at the top and nested ones",
+          st == 0 and kinds(out) == {"top.h": "same", "sys/a.h": "same", "sys/deep/b.h": "same",
+                                     "other/c.h": "same", "real/r.h": "same"}, out)
+    st, out = sweep(standard(c, ["--dir", inc, "--glob", "sys/**"], "--predef"), timeout=60)
+    check("recursive final: sys/** finds the headers at any depth under sys and none outside, "
+          "no hidden file and nothing through a link to a directory",
+          st == 0 and kinds(out) == {"sys/a.h": "same", "sys/deep/b.h": "same"}, out)
+    st, out = sweep(standard(c, ["--dir", inc, "--glob", "sys/**/"], "--predef"), timeout=60)
+    check("recursive final: sys/**/ with a trailing slash matches no header",
+          st != 0 and "no header to sweep" in out, out)
+
+
+def case_recursive_links(c: Case) -> None:
+    """** does not descend into a directory that is a symbolic link, so that links to an
+    ancestor do not make the scan endless; a header that is a symbolic link is swept."""
+    inc = c.tree("inc", {"sys/a.h": "int a;\n", "sys/deep/b.h": "int b;\n"})
+    os.symlink("..", os.path.join(inc, "sys", "up"))
+    os.symlink("..", os.path.join(inc, "sys", "deep", "up"))
+    os.symlink("a.h", os.path.join(inc, "sys", "link.h"))
+    st, out = sweep(standard(c, ["--dir", inc, "--glob", "sys/**/*.h"], "--predef"), timeout=60)
+    check("recursive links: links to directories are not followed, links to headers are",
+          st == 0 and kinds(out) == {"sys/a.h": "same", "sys/deep/b.h": "same",
+                                     "sys/link.h": "same"}, out)
+
+
 # --------------------------------------------------------------------------------------------
 # The results and how they are judged.
 
@@ -371,6 +469,21 @@ def case_absent_needs_subc(c: Case) -> None:
         check(f"results: subc failing on another file's error is not absent ({mode})",
               st == 1 and kinds(out).get("x.h") == "skipped"
               and "FAIL x.h: promised, but skipped" in out, out)
+
+
+def case_subc_default_dirs(c: Case) -> None:
+    """subc searches only the directories given with --dir: a header that only its default
+    directories have is absent."""
+    inc = c.tree("inc", {"good.h": "int good;\n"})
+    defaults = c.tree("defaults", {"only-default.h": "int only_default;\n"})
+    exp = c.file("exp", "only-default.h\tnot in the directories given\n")
+    for mode in ("--predef", "--predef-from-cc", "--predef-from-subc"):
+        st, out = sweep(standard(c, ["--dir", inc, "--expected", exp], mode,
+                                 subc=c.subc(default_dirs=[defaults])))
+        check(f"results: a header only in subc's default directories is absent ({mode})",
+              st == 0 and kinds(out).get("only-default.h") == "absent"
+              and all("-nostdinc" in r.split() for r in c.log_lines("subc", "argv")
+                      if "-dM" not in r.split()), out)
 
 
 def case_keep_and_parallel(c: Case) -> None:
@@ -502,6 +615,130 @@ def case_reference_constants_without_preinclude(c: Case) -> None:
               f"({mode})", st == 0 and kinds(out) == {"iec.h": "same"}, out)
 
 
+# --------------------------------------------------------------------------------------------
+# subc run natively.
+
+def isystem_dirs(run: str) -> List[str]:
+    """Return the directories of the -isystem options of a logged command line, in order."""
+    words = shlex.split(run)
+    return [words[i + 1] for i, w in enumerate(words[:-1]) if w == "-isystem"]
+
+
+def case_native(c: Case) -> None:
+    """--native: subc runs with its own macros and directories; the reference gets the macros
+    and, as -isystem in the same order, the directories that subc's -v lists."""
+    own = c.tree("own", {"own.h": "int own = FROM_TARGET + __subc__;\n"})
+    libc = c.tree("libc", {"libc.h": "#include <own.h>\nint libc;\n",
+                           "sys/deep/s.h": "int s;\n", "pkg/p.h": "int p;\n"})
+    subc = c.subc(default_dirs=[own, libc])
+    st, out = sweep(standard(c, ["--subc-arg=--target=x-linux-gnu"], "--native", subc=subc))
+    check("native: the headers of every directory listed by subc are same",
+          st == 0 and kinds(out) == {"own.h": "same", "libc.h": "same", "sys/deep/s.h": "same"}
+          and "SWEEP: OK" in out, out)
+    ref_runs = [r for r in c.log_lines("ref", "argv") if "-dM" not in r.split()]
+    check("native: the reference gets exactly subc's directories, in order",
+          len(ref_runs) == 3 and all(isystem_dirs(r) == [own, libc] for r in ref_runs),
+          "\n".join(ref_runs))
+    defines = c.log_lines("ref", "define")
+    check("native: the reference gets the macros of subc's target",
+          "__subc__ 1" in defines and "FROM_TARGET 7" in defines, "\n".join(defines))
+    subc_runs = c.log_lines("subc", "argv")
+    header_runs = [shlex.split(r) for r in subc_runs if "-dM" not in r.split()
+                   and "-v" not in r.split()]
+    check("native: subc preprocesses each header with no option but its own arguments",
+          len(header_runs) == 3
+          and all(r[:-1] == ["--target=x-linux-gnu", "-E"] for r in header_runs),
+          "\n".join(subc_runs))
+    list_runs = [shlex.split(r) for r in subc_runs if "-v" in r.split()]
+    check("native: subc lists its directories once, with its own arguments",
+          len(list_runs) == 1 and list_runs[0][:-1] == ["--target=x-linux-gnu", "-E", "-v"],
+          "\n".join(subc_runs))
+
+    st, out = sweep(standard(c, ["--scan", libc], "--native", subc=subc))
+    check("native: --scan limits the headers swept",
+          st == 0 and kinds(out) == {"libc.h": "same", "sys/deep/s.h": "same"}, out)
+
+    st, out = sweep(standard(c, ["--native"], "--predef-from-subc", subc=subc))
+    check("native: --predef-from-subc may be given too", st == 0 and "SWEEP: OK" in out, out)
+
+
+def case_native_list(c: Case) -> None:
+    """--native takes from subc's -v only the directories for `#include <...>`, each the whole
+    text after the one space that starts its line: a name that ends in a space keeps it."""
+    quote = c.tree("quote", {"q.h": "int q;\n"})
+    spaced = c.tree("with space ", {"s.h": "int s;\n"})
+    subc = c.subc(default_dirs=[spaced], quote_dirs=[quote])
+    st, out = sweep(standard(c, [], "--native", subc=subc))
+    check("native list: the quote directory is left out and the spaced name is kept whole",
+          st == 0 and kinds(out) == {"s.h": "same"} and "SWEEP: OK" in out, out)
+    ref_runs = [r for r in c.log_lines("ref", "argv") if "-dM" not in r.split()]
+    check("native list: the reference gets the directory with its spaces",
+          len(ref_runs) == 1 and isystem_dirs(ref_runs[0]) == [spaced], "\n".join(ref_runs))
+
+
+def case_native_quote(c: Case) -> None:
+    """--native gives the reference the directories that subc's -v lists for `#include "..."`
+    as -iquote, in order, so that a header that includes another with quotes finds it there;
+    they are not scanned."""
+    quote1 = c.tree("quote1", {"q.h": "int q1;\n"})
+    quote2 = c.tree("quote2", {"q.h": "int q2;\n", "only2.h": "int only2;\n"})
+    libc = c.tree("libc", {"uses.h": '#include "q.h"\n#include "only2.h"\nint uses;\n'})
+    subc = c.subc(default_dirs=[libc], quote_dirs=[quote1, quote2])
+    st, out = sweep(standard(c, [], "--native", subc=subc))
+    check("native quote: a quoted include found only in a quote directory is same",
+          st == 0 and kinds(out) == {"uses.h": "same"} and "SWEEP: OK" in out, out)
+    ref_runs = [shlex.split(r) for r in c.log_lines("ref", "argv") if "-dM" not in r.split()]
+    check("native quote: the reference gets the quote directories as -iquote, in order",
+          len(ref_runs) == 1
+          and [ref_runs[0][i + 1] for i, w in enumerate(ref_runs[0][:-1]) if w == "-iquote"]
+          == [quote1, quote2], "\n".join(shlex.join(r) for r in ref_runs))
+
+
+def case_native_usage(c: Case) -> None:
+    """--native takes the directories and the macros from subc: --dir and the other sources of
+    macros are errors of the command line, and so is a run with neither --dir nor --native."""
+    inc = c.tree("inc", {"t.h": "int t;\n"})
+    st, out = sweep(standard(c, ["--native", "--dir", inc]))
+    check("native usage: --dir with --native is an error of the command line",
+          st == 2 and "error: --dir is not allowed with --native" in out
+          and "Traceback" not in out, out)
+    for mode in ("--predef", "--predef-from-cc"):
+        st, out = sweep(standard(c, ["--native"], mode))
+        check(f"native usage: {mode} with --native is an error of the command line",
+              st == 2 and f"error: {mode} is not allowed with --native" in out
+              and "Traceback" not in out, out)
+    st, out = sweep(standard(c, []))
+    check("native usage: neither --dir nor --native is an error of the command line",
+          st == 2 and "error: --dir or --native is required" in out
+          and "Traceback" not in out, out)
+    st, out = sweep(["--subc", c.subc(), "--cc", c.cc(), "--dir", inc])
+    check("native usage: --dir without a source of macros is an error of the command line",
+          st == 2 and "error: one of --predef, --predef-from-cc, --predef-from-subc or --native "
+                      "is required" in out and "Traceback" not in out, out)
+
+
+def case_native_no_list(c: Case) -> None:
+    """A -v output without the search list, or a failing -v run, ends the run with a message."""
+    inc = c.tree("inc", {"t.h": "int t;\n"})
+    subc = c.subc(default_dirs=[inc], search_list=False)
+    st, out = sweep(standard(c, [], "--native", subc=subc))
+    check("native: a -v output without the search list ends the run",
+          st == 1 and re.search(r"no search list in the output of " + re.escape(subc)
+                                + r" -E -v \S+", out) is not None
+          and out.rstrip("\n").endswith("SWEEP: FAILED (no search list)")
+          and "Traceback" not in out and "t.h" not in out, out)
+
+    bad = os.path.join(c.tmp, "bad-v-subc")
+    with open(bad, "w") as f:
+        f.write("#!/bin/sh\n"
+                'for a in "$@"; do case "$a" in -v) echo "no -v here" >&2; exit 4;; esac; done\n'
+                f'exec {shlex.quote(c.subc(default_dirs=[inc]))} "$@"\n')
+    os.chmod(bad, os.stat(bad).st_mode | stat.S_IXUSR)
+    st, out = sweep(standard(c, [], "--native", subc=bad))
+    check("native: a failing -v run ends the run",
+          st == 1 and command_failed(out, bad, 4, "no -v here"), out)
+
+
 def command_failed(out: str, cmd: str, status: int, stderr: str) -> bool:
     """Tell whether out reports that the command cmd failed with an exit status and error
     output, and the failed run, without a Python traceback."""
@@ -621,12 +858,17 @@ def case_stop_early(c: Case) -> None:
 CASES = [
     ("lexer", case_lexer),
     ("scan", case_scan),
+    ("recursive", case_recursive),
+    ("recursive_component", case_recursive_component),
+    ("recursive_links", case_recursive_links),
+    ("recursive_final", case_recursive_final),
     ("promised_absent", case_promised_absent),
     ("expected", case_expected),
     ("subc_fails", case_subc_fails),
     ("nested_missing", case_nested_missing),
     ("absent_both_modes", case_absent_both_modes),
     ("absent_needs_subc", case_absent_needs_subc),
+    ("subc_default_dirs", case_subc_default_dirs),
     ("keep_and_parallel", case_keep_and_parallel),
     ("from_subc", case_from_subc),
     ("subc_arg", case_subc_arg),
@@ -640,6 +882,11 @@ CASES = [
     ("bad_cc", case_bad_cc),
     ("bad_expected", case_bad_expected),
     ("stop_early", case_stop_early),
+    ("native", case_native),
+    ("native_list", case_native_list),
+    ("native_quote", case_native_quote),
+    ("native_usage", case_native_usage),
+    ("native_no_list", case_native_no_list),
 ]
 
 

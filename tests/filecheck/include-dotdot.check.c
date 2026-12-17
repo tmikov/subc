@@ -1,4 +1,4 @@
-// RUN: %subc -E %s | %filecheck %s
+// RUN: %subc -nostdinc -E %s | %filecheck %s
 
 // A header in a subdirectory includes "../up.h": it is found next to the header, and its name,
 // as __FILE__ shows, keeps the ".." as written.

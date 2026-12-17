@@ -1,4 +1,4 @@
-// RUN: { echo BEGIN; %subc -E %S/Inputs/include/markers/line-before-nested-include/m.c 2>&1; echo "status=$?"; echo END; } | %filecheck %s
+// RUN: { echo BEGIN; %subc -nostdinc -E %S/Inputs/include/markers/line-before-nested-include/m.c 2>&1; echo "status=$?"; echo END; } | %filecheck %s
 
 // A #line directive with a file name just before an #include in a header: between the enter
 // markers, a plain marker gives the name of the #line.

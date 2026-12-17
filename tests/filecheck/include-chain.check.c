@@ -1,4 +1,4 @@
-// RUN: { echo BEGIN; %subc %s 2>&1; echo "status=$?"; echo END; } | %filecheck %s
+// RUN: { echo BEGIN; %subc -nostdinc %s 2>&1; echo "status=$?"; echo END; } | %filecheck %s
 
 // An error in a header nested two deep is preceded by the chain of including files, outermost
 // first; the next error in the same header shares it.

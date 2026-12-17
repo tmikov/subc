@@ -1,4 +1,4 @@
-// RUN: { echo BEGIN; %subc -E %S/Inputs/include/markers/whitespace-only-header/m.c 2>&1; echo "status=$?"; echo END; } | %filecheck %s
+// RUN: { echo BEGIN; %subc -nostdinc -E %S/Inputs/include/markers/whitespace-only-header/m.c 2>&1; echo "status=$?"; echo END; } | %filecheck %s
 
 // A header with only white space and an empty macro invocation gets no markers.
 

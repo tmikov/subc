@@ -1,4 +1,4 @@
-// RUN: { echo BEGIN; %subc -E -isystem %S/Inputs/include/sysroot/include %S/Inputs/include/sysroot/m.c 2>&1; echo "status=$?"; echo END; } | %filecheck %s
+// RUN: { echo BEGIN; %subc -nostdinc -E -isystem %S/Inputs/include/sysroot/include %S/Inputs/include/sysroot/m.c 2>&1; echo "status=$?"; echo END; } | %filecheck %s
 
 // An imitation of the headers of a C library, found through -isystem: guarded headers that
 // include each other, assert.h included twice with NDEBUG defined in between, a macro

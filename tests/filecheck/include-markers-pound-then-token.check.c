@@ -1,4 +1,4 @@
-// RUN: { echo BEGIN; %subc -E %S/Inputs/include/markers/pound-then-token/m.c 2>&1; echo "status=$?"; echo END; } | %filecheck %s
+// RUN: { echo BEGIN; %subc -nostdinc -E %S/Inputs/include/markers/pound-then-token/m.c 2>&1; echo "status=$?"; echo END; } | %filecheck %s
 
 // A # made by a macro first in a header: the header is entered at its next line.
 

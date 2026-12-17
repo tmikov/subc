@@ -1,4 +1,4 @@
-// RUN: { echo BEGIN; %subc -E %S/Inputs/include/markers/leading-space/m.c 2>&1; echo "status=$?"; echo END; } | %filecheck %s
+// RUN: { echo BEGIN; %subc -nostdinc -E %S/Inputs/include/markers/leading-space/m.c 2>&1; echo "status=$?"; echo END; } | %filecheck %s
 
 // White space before the first token of a header is printed after the enter marker.
 

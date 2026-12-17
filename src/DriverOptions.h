@@ -35,6 +35,17 @@ typedef struct IncludeOptions {
   size_t dirCount;
   /// Whether warnings in system headers are reported (-Wsystem-headers).
   bool systemHeaderWarnings;
+  /// Whether none of the default directories is searched (-nostdinc).
+  bool noStdInc;
+  /// Whether only subc's own directory of the default directories is searched (-nostdlibinc);
+  /// \c noStdInc wins over it.
+  bool noStdLibInc;
+  /// The sysroot: the directory of -isysroot if it was given, otherwise that of --sysroot, or
+  /// an empty string. Never NULL.
+  const char *sysroot;
+  /// The resource directory of -resource-dir, or NULL to use the one found next to the
+  /// executable.
+  const char *resourceDir;
 } IncludeOptions;
 
 /// A -D or -U option.
@@ -58,13 +69,16 @@ typedef struct DriverOptions {
   bool dumpMacros;
   /// Whether -undef was given: the macros of the target and __subc__ are not defined.
   bool undef;
+  /// Whether -v was given: print the search list to stderr before the source is read.
+  bool verbose;
   /// The target (--target=, or the host by default), or NULL if there is none.
   const Target *target;
   /// The -D and -U options, in the order of the command line.
   const MacroOption *macros;
   /// The number of \c macros.
   size_t macroCount;
-  /// The directories of the -I, -iquote, -isystem and -idirafter options, and -Wsystem-headers.
+  /// The directories of the -I, -iquote, -isystem and -idirafter options, -Wsystem-headers and
+  /// the options of the default directories.
   IncludeOptions includeOptions;
   /// The storage of \c includeOptions.dirs.
   IncludeDirOption *includeDirs_;

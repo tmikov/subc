@@ -66,12 +66,47 @@ set_source_files_properties(StringRefKey.c PROPERTIES INCLUDE_DIRECTORIES ${EXTE
 # c99core. c99core does not depend on it.
 add_library(incsearch STATIC
     HostFileAccess.c
+    IncludeDefaults.c
     IncludeSearch.c
 )
 target_link_libraries(incsearch PUBLIC c99core)
 
 # Main executable links against the libraries
-add_executable(subc subc.c DriverOptions.c PrintPreprocessed.c)
+add_executable(subc subc.c DriverOptions.c PrintPreprocessed.c ResourceDir.c)
 target_link_libraries(subc incsearch c99core)
+
+# subc's own standard headers are copied to ../lib/subc/include relative to the directory of
+# the executable, as in an installation. A new header must be added to this list.
+set(SUBC_OWN_HEADERS
+    float.h
+    iso646.h
+    stdalign.h
+    stdarg.h
+    stdbool.h
+    stddef.h
+    stdnoreturn.h
+)
+list(TRANSFORM SUBC_OWN_HEADERS PREPEND ${PROJECT_SOURCE_DIR}/lib/include/
+    OUTPUT_VARIABLE SUBC_OWN_HEADERS_SOURCES)
+# The list, one name per line, for the script that copies the headers.
+set(SUBC_OWN_HEADERS_LIST ${CMAKE_CURRENT_BINARY_DIR}/subc_own_headers.list)
+string(JOIN "\n" SUBC_OWN_HEADERS_LINES ${SUBC_OWN_HEADERS})
+file(CONFIGURE OUTPUT ${SUBC_OWN_HEADERS_LIST} CONTENT "${SUBC_OWN_HEADERS_LINES}\n")
+# The copy runs on every build, so that a copy that was deleted or changed comes back; it
+# writes only the headers whose contents differ, and removes every other file in the
+# directory.
+add_custom_target(subc_own_headers
+    COMMAND ${CMAKE_COMMAND}
+        -DSOURCE_DIR=${PROJECT_SOURCE_DIR}/lib/include
+        -DDEST_DIR=$<TARGET_FILE_DIR:subc>/../lib/subc/include
+        -DLIST_FILE=${SUBC_OWN_HEADERS_LIST}
+        -P ${PROJECT_SOURCE_DIR}/cmake/SyncFiles.cmake
+    COMMENT "Copying subc's own headers"
+    VERBATIM
+)
+add_dependencies(subc subc_own_headers)
+
+install(TARGETS subc RUNTIME DESTINATION bin)
+install(FILES ${SUBC_OWN_HEADERS_SOURCES} DESTINATION lib/subc/include)
 
 # Template tool is now implemented in Python (utils/templ.py)

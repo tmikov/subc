@@ -1,4 +1,4 @@
-// RUN: { echo BEGIN; %subc -E %S/Inputs/include/markers/fatal-in-header/m.c 2>/dev/null; echo "status=$?"; echo STDERR; %subc -E %S/Inputs/include/markers/fatal-in-header/m.c 2>&1 >/dev/null; echo END; } | %filecheck %s
+// RUN: { echo BEGIN; %subc -nostdinc -E %S/Inputs/include/markers/fatal-in-header/m.c 2>/dev/null; echo "status=$?"; echo STDERR; %subc -nostdinc -E %S/Inputs/include/markers/fatal-in-header/m.c 2>&1 >/dev/null; echo END; } | %filecheck %s
 
 // A fatal error in a header: the output still returns to the main file.
 

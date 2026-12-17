@@ -1,4 +1,4 @@
-// RUN: { echo BEGIN; %subc -E %S/Inputs/include/markers/pound-before-include/m.c 2>&1; echo "status=$?"; echo END; } | %filecheck %s
+// RUN: { echo BEGIN; %subc -nostdinc -E %S/Inputs/include/markers/pound-before-include/m.c 2>&1; echo "status=$?"; echo END; } | %filecheck %s
 
 // A # made by a macro after a #line directive with a file name stays on the previous output
 // line, which keeps the name it had: the name of the #line is given before the header is

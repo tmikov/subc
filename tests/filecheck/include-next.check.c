@@ -1,4 +1,4 @@
-// RUN: { echo BEGIN; %subc -E -I %S/Inputs/include/next/d1 -I %S/Inputs/include/next/d2 -I %S/Inputs/include/next/d3 %s 2>&1; echo "status=$?"; %subc -E -I %S/Inputs/include/next/once/d1 -I %S/Inputs/include/next/once/d2 %S/Inputs/include/next/once/m.c 2>&1; echo "status=$?"; echo END; } | %filecheck %s
+// RUN: { echo BEGIN; %subc -nostdinc -E -I %S/Inputs/include/next/d1 -I %S/Inputs/include/next/d2 -I %S/Inputs/include/next/d3 %s 2>&1; echo "status=$?"; %subc -nostdinc -E -I %S/Inputs/include/next/once/d1 -I %S/Inputs/include/next/once/d2 %S/Inputs/include/next/once/m.c 2>&1; echo "status=$?"; echo END; } | %filecheck %s
 
 // #include_next through a chain of three directories: d1/n.h asks for <n.h> after d1 and gets
 // d2/n.h, which asks for "n.h" after d2 and gets d3/n.h. Then once/m.c includes <n.h> twice:

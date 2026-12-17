@@ -1,4 +1,4 @@
-// RUN: { echo BEGIN; %subc -E %S/Inputs/include/markers/ends-nested/m.c 2>&1; echo "status=$?"; echo END; } | %filecheck %s
+// RUN: { echo BEGIN; %subc -nostdinc -E %S/Inputs/include/markers/ends-nested/m.c 2>&1; echo "status=$?"; echo END; } | %filecheck %s
 
 // The output ends two headers deep: a return marker for each at the end.
 

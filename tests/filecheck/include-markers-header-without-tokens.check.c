@@ -1,4 +1,4 @@
-// RUN: { echo BEGIN; %subc -E %S/Inputs/include/markers/header-without-tokens/m.c 2>&1; echo "status=$?"; echo END; } | %filecheck %s
+// RUN: { echo BEGIN; %subc -nostdinc -E %S/Inputs/include/markers/header-without-tokens/m.c 2>&1; echo "status=$?"; echo END; } | %filecheck %s
 
 // A header without tokens gets no markers.
 

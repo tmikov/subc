@@ -1,4 +1,4 @@
-// RUN: { echo BEGIN; %subc -E -isystem %S/Inputs/include/markers/line-directive-in-system-header/s %S/Inputs/include/markers/line-directive-in-system-header/m.c 2>&1; echo "status=$?"; echo END; } | %filecheck %s
+// RUN: { echo BEGIN; %subc -nostdinc -E -isystem %S/Inputs/include/markers/line-directive-in-system-header/s %S/Inputs/include/markers/line-directive-in-system-header/m.c 2>&1; echo "status=$?"; echo END; } | %filecheck %s
 
 // A #line directive in a system header: its marker ends with 3.
 

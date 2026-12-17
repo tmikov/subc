@@ -1,4 +1,4 @@
-// RUN: { echo BEGIN; %subc -c %s 2>&1; echo "status=$?"; echo SYSTEM; %subc -c -DSYSTEM -isystem %S/Inputs/float-range %s 2>&1; echo "status=$?"; echo END; } | %filecheck %s
+// RUN: { echo BEGIN; %subc -nostdinc -c %s 2>&1; echo "status=$?"; echo SYSTEM; %subc -nostdinc -c -DSYSTEM -isystem %S/Inputs/float-range %s 2>&1; echo "status=$?"; echo END; } | %filecheck %s
 
 // A floating constant out of the range of its type is a warning: glibc's <math.h> defines
 // HUGE_VAL as 1e10000 and INFINITY as 1e10000f when the compiler is not GCC. A constant rounded

@@ -37,12 +37,34 @@ static const IncludeDirOptionName *findIncludeDirOption(const char *arg) {
   return NULL;
 }
 
+/// Find the argument of an option that takes one, either joined to it or as the next argument.
+///
+/// \param argc The number of arguments.
+/// \param argv The arguments.
+/// \param arg The index of the option; advanced past the next argument if that is used.
+/// \param name The option, for the error message.
+/// \param joined The text after the option within its argument, or NULL if the argument can only
+///   be the next one.
+/// \return the argument, or NULL, after reporting the error to stderr, if \p joined is NULL or
+///   empty and there is no next argument.
+static const char *
+optionArgument(int argc, char *argv[], int *arg, const char *name, const char *joined) {
+  if (joined && *joined)
+    return joined;
+  if (*arg + 1 == argc) {
+    fprintf(stderr, "Error: %s requires an argument\n", name);
+    return NULL;
+  }
+  return argv[++*arg];
+}
+
 int DriverOptions_init(DriverOptions *opts, int argc, char *argv[]) {
   opts->filename = NULL;
   opts->mode = MODE_COMPILER;
   opts->debug = false;
   opts->dumpMacros = false;
   opts->undef = false;
+  opts->verbose = false;
   opts->target = Target_getHost();
   opts->macros_ = xmallocArray((size_t)argc, sizeof(MacroOption));
   opts->macros = opts->macros_;
@@ -51,6 +73,12 @@ int DriverOptions_init(DriverOptions *opts, int argc, char *argv[]) {
   opts->includeOptions.dirs = opts->includeDirs_;
   opts->includeOptions.dirCount = 0;
   opts->includeOptions.systemHeaderWarnings = false;
+  opts->includeOptions.noStdInc = false;
+  opts->includeOptions.noStdLibInc = false;
+  opts->includeOptions.resourceDir = NULL;
+  // -isysroot wins over --sysroot whatever their order, so both are kept until the end.
+  const char *sysroot = "";
+  const char *isysroot = NULL;
   int status = -1;
 
   for (int arg = 1; arg < argc && status < 0; ++arg) {
@@ -58,7 +86,8 @@ int DriverOptions_init(DriverOptions *opts, int argc, char *argv[]) {
     if (strcmp(argv[arg], "-h") == 0 || strcmp(argv[arg], "--help") == 0) {
       printf(
           "Usage: %s [-c | -E] [-dM] [-D<macro>[=<value>]] [-U<macro>] [-I<dir>]... "
-          "[--target=<name>] [-undef] [--debug] <source-file>\n",
+          "[-nostdinc] [-nostdlibinc] [--sysroot <dir>] [-isysroot <dir>] "
+          "[-resource-dir <dir>] [--target=<name>] [-undef] [-v] [--debug] <source-file>\n",
           argv[0]);
       printf("Options:\n");
       printf("  -c                  Compile the source file (default mode)\n");
@@ -82,10 +111,21 @@ int DriverOptions_init(DriverOptions *opts, int argc, char *argv[]) {
       printf("  -idirafter<dir>, -idirafter <dir>\n");
       printf("                      Search <dir> last; its headers are system headers\n");
       printf("  -Wsystem-headers    Report warnings in system headers\n");
+      printf("  -nostdinc           Do not search the default directories (subc's own headers\n");
+      printf("                      and the C library's)\n");
+      printf("  -nostdlibinc        Of the default directories, search only subc's own headers\n");
+      printf("  --sysroot=<dir>, --sysroot <dir>\n");
+      printf("                      Search the C library's default directories under <dir>\n");
+      printf("  -isysroot<dir>, -isysroot <dir>\n");
+      printf("                      Like --sysroot, which it overrides\n");
+      printf("  -resource-dir <dir>, -resource-dir=<dir>\n");
+      printf("                      Find subc's own headers in <dir>/include instead of\n");
+      printf("                      ../lib/subc/include relative to the directory of subc\n");
       printf("  --target=<name>     Preprocess for the target <name> (x86_64-linux-gnu,\n");
       printf("                      aarch64-linux-gnu); the default is the host, or no target\n");
       printf("                      on a host subc has no description of\n");
       printf("  -undef              Do not predefine the macros of the target and __subc__\n");
+      printf("  -v                  Print the directories #include searches to stderr\n");
       printf("  --debug             Print each token (except white space and new-lines) and its\n");
       printf("                      location to stderr\n");
       printf("Environment:\n");
@@ -102,6 +142,39 @@ int DriverOptions_init(DriverOptions *opts, int argc, char *argv[]) {
       opts->dumpMacros = true;
     } else if (strcmp(argv[arg], "-undef") == 0) {
       opts->undef = true;
+    } else if (strcmp(argv[arg], "-v") == 0) {
+      opts->verbose = true;
+    } else if (strcmp(argv[arg], "-nostdinc") == 0) {
+      opts->includeOptions.noStdInc = true;
+    } else if (strcmp(argv[arg], "-nostdlibinc") == 0) {
+      opts->includeOptions.noStdLibInc = true;
+    } else if (strncmp(argv[arg], "--sysroot=", 10) == 0) {
+      sysroot = argv[arg] + 10;
+    } else if (strcmp(argv[arg], "--sysroot") == 0) {
+      const char *dir = optionArgument(argc, argv, &arg, "--sysroot", NULL);
+      if (dir)
+        sysroot = dir;
+      else
+        status = 1;
+    } else if (strncmp(argv[arg], "-isysroot", 9) == 0) {
+      const char *dir = optionArgument(argc, argv, &arg, "-isysroot", argv[arg] + 9);
+      if (dir)
+        isysroot = dir;
+      else
+        status = 1;
+    } else if (strcmp(argv[arg], "-resource-dir") == 0) {
+      const char *dir = optionArgument(argc, argv, &arg, "-resource-dir", NULL);
+      if (dir)
+        opts->includeOptions.resourceDir = dir;
+      else
+        status = 1;
+    } else if (strncmp(argv[arg], "-resource-dir=", 14) == 0) {
+      if (argv[arg][14] != '\0') {
+        opts->includeOptions.resourceDir = argv[arg] + 14;
+      } else {
+        fprintf(stderr, "Error: -resource-dir requires an argument\n");
+        status = 1;
+      }
     } else if (strncmp(argv[arg], "--target=", 9) == 0) {
       const char *name = argv[arg] + 9;
       opts->target = Target_find(StringRef_fromCString(name));
@@ -162,6 +235,7 @@ int DriverOptions_init(DriverOptions *opts, int argc, char *argv[]) {
     }
   }
 
+  opts->includeOptions.sysroot = isysroot ? isysroot : sysroot;
   if (status < 0 && opts->dumpMacros && opts->mode != MODE_PREPROCESSOR) {
     fprintf(stderr, "Error: -dM requires -E\n");
     status = 1;

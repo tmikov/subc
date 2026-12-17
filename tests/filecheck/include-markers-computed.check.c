@@ -1,4 +1,4 @@
-// RUN: { echo BEGIN; %subc -E %S/Inputs/include/markers/computed/m.c 2>&1; echo "status=$?"; echo END; } | %filecheck %s
+// RUN: { echo BEGIN; %subc -nostdinc -E %S/Inputs/include/markers/computed/m.c 2>&1; echo "status=$?"; echo END; } | %filecheck %s
 
 // A header named by a macro, included on the way through another header: the return to the
 // including header comes back on the line after the #include.

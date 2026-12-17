@@ -9,10 +9,18 @@ lists of preprocessing tokens.
 
 Usage:
   sweep-system-headers.py --subc PATH [--subc-arg ARG ...] --cc COMMAND
-      --predef FILE | --predef-from-cc | --predef-from-subc
-      --dir DIR [--dir DIR ...]
+      (--native | (--predef FILE | --predef-from-cc | --predef-from-subc) --dir DIR ...)
       [--scan DIR ...] [--glob PATTERN ...]
       [--promised FILE] [--expected FILE] [--jobs N] [--keep DIR] [-v]
+
+subc run natively:
+  --native            subc preprocesses each header with its own macros and its own
+                      directories, as `subc <subc args> -E <file>`. The directories are the
+                      ones that `subc <subc args> -E -v` lists for an empty file; the reference
+                      gets the ones for `#include <...>` as -isystem and the ones for
+                      `#include "..."` only as -iquote, each in the same order, and the macros
+                      as with --predef-from-subc. --dir, --predef and --predef-from-cc are not
+                      allowed.
 
 The macros:
   --predef FILE       the #define lines of FILE are given to both sides, and subc is run with
@@ -22,10 +30,11 @@ The macros:
   --predef-from-subc  the predefined macros of subc's target (what `subc -E -dM` lists and
                       `subc -E -dM -undef` does not) are given to the reference; subc is run
                       as it is, without -undef and without the file.
-The reference preprocesses the headers with -undef and -nostdinc. In every mode the macros
-that subc keeps under -undef and the reference does not define under -undef and -nostdinc
-(`__STDC_NO_ATOMICS__`) are given to the reference too, in a file it includes first; a macro
-that both define there with different values stops the run. Each --subc-arg
+The reference preprocesses the headers with -undef and -nostdinc, and subc, unless --native is
+given, with -nostdinc, so that neither searches its default directories. In every mode the
+macros that subc keeps under -undef and the reference does not define under -undef and
+-nostdinc (`__STDC_NO_ATOMICS__`) are given to the reference too, in a file it includes first;
+a macro that both define there with different values stops the run. Each --subc-arg
 (`--subc-arg=--target=aarch64-linux-gnu`) is added to every run of subc.
 
 Each header ends in one result:
@@ -36,12 +45,17 @@ Each header ends in one result:
   skipped    the reference does not exit 0;
   absent     neither side finds the header.
 
-The headers swept are the files under each --scan directory (every --dir by default) that
-match a --glob pattern, and the promised and expected headers. The run fails when there is no
-header to sweep, on a crashed or timeout header, on a promised header that is not same, on a
-different header that is not in the list of expected differences, and on a listed header that
-is same or skipped. A command that cannot be run, or a run that lists macros and fails or does
-not end in time, stops the run, without running the headers that have not started yet.
+The headers swept are the files under each --scan directory (by default every --dir, or with
+--native every directory subc lists for `#include <...>`) that match a --glob pattern, and the
+promised and expected headers. A component of a pattern that is exactly `**` is recursive:
+`sys/**/*.h` matches `sys/a.h` and `sys/x/a.h`; inside another component, as in `**.h`, the
+stars are ordinary ones.
+The run fails when there is no header to sweep, on a crashed or timeout header, on a promised
+header that is not same, on a different header that is not in the list of expected
+differences, and on a listed header that is same or skipped. A command that cannot be run, a
+run that lists macros or directories and fails or does not end in time, and a -v output of
+subc without the search list stop the run, without running the headers that have not started
+yet.
 
 It needs Python 3.8 or later.
 """
@@ -59,8 +73,10 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from typing import Dict, List, Optional, Tuple
 
-DEFAULT_GLOBS = ["*.h", "sys/*.h", "net/*.h", "netinet/*.h", "arpa/*.h", "linux/*.h",
-                 "bits/*.h", "asm/*.h"]
+# The headers of the C library and of the kernel: the files at the top of a directory and
+# everything under the directories that they install. Other packages' directories are left out.
+DEFAULT_GLOBS = ["*.h"] + [f"{d}/**/*.h" for d in ("sys", "bits", "gnu", "net", "netinet", "arpa",
+                                                  "linux", "asm", "asm-generic")]
 
 # Macros of the reference compiler that are not given to both sides: the ones that name the
 # compiler, the ones each side defines itself, and the 128-bit integer type subc lacks.
@@ -168,14 +184,19 @@ def subc_base(args) -> List[str]:
 def reference_command(args, source: str) -> List[str]:
     """Return the command line with which the reference compiler preprocesses source."""
     cmd = args.cc_cmd + ["-std=gnu11", "-undef", "-nostdinc", "-E"]
+    for d in args.quote_dirs:
+        cmd += ["-iquote", d]
     for d in args.dir:
         cmd += ["-isystem", d]
     return cmd + [source]
 
 
 def subc_command(args, source: str) -> List[str]:
-    """Return the command line with which subc preprocesses source."""
-    cmd = subc_base(args) + ["-E"]
+    """Return the command line with which subc preprocesses source. Like the reference, it
+    searches only the directories given, not its default ones, unless it runs natively."""
+    if args.native:
+        return subc_base(args) + ["-E", source]
+    cmd = subc_base(args) + ["-E", "-nostdinc"]
     if not args.predef_from_subc:
         cmd.append("-undef")
     for d in args.dir:
@@ -209,8 +230,8 @@ def run_command(cmd: List[str], **kwargs) -> subprocess.CompletedProcess:
 DEFINE_RE = re.compile(r"#define\s+([A-Za-z_][0-9A-Za-z_]*)(\([^)]*\))?\s*(.*)")
 
 
-def macro_lines(cmd: List[str], timeout: float) -> List[str]:
-    """Run a command that lists macros with -dM and return its #define lines. The run stops if
+def run_listing(cmd: List[str], timeout: float) -> subprocess.CompletedProcess:
+    """Run a command that lists macros or directories and return what it did. The run stops if
     the command fails or takes longer than timeout seconds."""
     try:
         p = run_command(cmd, timeout=timeout)
@@ -225,7 +246,42 @@ def macro_lines(cmd: List[str], timeout: float) -> List[str]:
         raise SweepError(f"{how}: {shlex.join(cmd)}" + ("\n" + p.stderr.rstrip("\n")
                                                          if p.stderr.strip() else ""),
                          "command failed")
-    return [line for line in p.stdout.splitlines() if DEFINE_RE.match(line)]
+    return p
+
+
+def macro_lines(cmd: List[str], timeout: float) -> List[str]:
+    """Run a command that lists macros with -dM and return its #define lines. The run stops if
+    the command fails or takes longer than timeout seconds."""
+    return [line for line in run_listing(cmd, timeout).stdout.splitlines()
+            if DEFINE_RE.match(line)]
+
+
+# The lines of -v after which subc, as GCC and Clang, lists the directories searched for
+# `#include "..."` only and those searched for `#include <...>` too, one per line, and the line
+# that ends the list. The first block may be missing.
+QUOTE_LIST_START = '#include "..." search starts here:'
+SEARCH_LIST_START = "#include <...> search starts here:"
+SEARCH_LIST_END = "End of search list."
+
+
+def search_list(args, empty: str) -> Tuple[List[str], List[str]]:
+    """Return the directories that subc searches for `#include "..."` only and those that it
+    searches for `#include <...>`, each in order, as its -v prints them for the empty file
+    empty. The run stops if the output has no search list."""
+    cmd = subc_base(args) + ["-E", "-v", empty]
+    lines = run_listing(cmd, args.timeout).stderr.splitlines()
+    if SEARCH_LIST_START in lines:
+        start = lines.index(SEARCH_LIST_START) + 1
+        if SEARCH_LIST_END in lines[start:]:
+            # Each directory follows one space; the rest of the line is the path, whatever its
+            # characters.
+            angle = [line[1:] for line in lines[start:lines.index(SEARCH_LIST_END, start)]]
+            quote: List[str] = []
+            if QUOTE_LIST_START in lines[:start]:
+                quote_start = lines.index(QUOTE_LIST_START) + 1
+                quote = [line[1:] for line in lines[quote_start:start - 1]]
+            return quote, angle
+    raise SweepError(f"no search list in the output of {shlex.join(cmd)}", "no search list")
 
 
 def parse_define(line: str) -> Tuple[str, str]:
@@ -308,13 +364,44 @@ def read_expected(path: str) -> Dict[str, str]:
     return result
 
 
+def expand_pattern(d: str, pattern: str) -> List[str]:
+    """Return the paths under the directory d that match pattern, as glob.glob() does with
+    recursive=True: a component that is exactly ** is recursive, and ** inside another
+    component is an ordinary *. Unlike glob, ** does not descend into a directory that is a
+    symbolic link: one that points to an ancestor would make the expansion endless. A final **
+    matches the files at any depth below as well, and so does glob; hidden files are left out."""
+    parts = pattern.split("/")
+    if "**" not in parts:
+        return glob.glob(os.path.join(glob.escape(d), pattern))
+    split = parts.index("**")
+    head = "/".join(parts[:split])
+    tail = "/".join(parts[split + 1:])
+    # A trailing slash, as in `sys/**/`, leaves a final empty component: only directories match.
+    final = split == len(parts) - 1
+    bases = glob.glob(os.path.join(glob.escape(d), head)) if head else [d]
+    paths = []
+    for base in bases:
+        if not os.path.isdir(base):
+            continue
+        # ** matches the base itself and every directory under it, as glob's does; os.walk()
+        # does not follow symbolic links to directories. Hidden directories are left out, as
+        # glob leaves them out.
+        for root, subdirs, files in os.walk(base):
+            subdirs[:] = [s for s in subdirs if not s.startswith(".")]
+            paths.extend(expand_pattern(root, tail) if tail else [root])
+            if final:
+                # A final ** also matches every file below, but not a hidden one.
+                paths.extend(os.path.join(root, f) for f in files if not f.startswith("."))
+    return paths
+
+
 def scanned_names(scan_dirs: List[str], patterns: List[str]) -> List[str]:
     """Return the names, relative to each scanned directory, of the files matching patterns."""
     names = []
     for d in scan_dirs:
         prefix = os.path.join(d, "")
         for p in patterns:
-            for path in glob.glob(os.path.join(glob.escape(d), p)):
+            for path in expand_pattern(d, p):
                 if path.startswith(prefix) and os.path.isfile(path):
                     names.append(path[len(prefix):])
     return names
@@ -472,16 +559,20 @@ def parse_args(argv):
                     help="an argument added to every run of subc; one that starts with - "
                          "is given as --subc-arg=ARG")
     ap.add_argument("--cc", required=True, help="the reference compiler's command")
-    pre = ap.add_mutually_exclusive_group(required=True)
+    ap.add_argument("--native", action="store_true",
+                    help="run subc with its own macros and directories, which the reference "
+                         "gets too")
+    pre = ap.add_mutually_exclusive_group()
     pre.add_argument("--predef", metavar="FILE", help="a file of #define lines for both sides")
     pre.add_argument("--predef-from-cc", action="store_true",
                      help="make the predefined macros of both sides from the reference's own")
     pre.add_argument("--predef-from-subc", action="store_true",
                      help="give the predefined macros of subc's target to the reference")
-    ap.add_argument("--dir", action="append", required=True, metavar="DIR",
+    ap.add_argument("--dir", action="append", metavar="DIR",
                     help="a directory searched, in order, given to both sides as -isystem")
     ap.add_argument("--scan", action="append", metavar="DIR",
-                    help="a directory whose headers are swept (default: every --dir)")
+                    help="a directory whose headers are swept (default: every directory "
+                         "searched)")
     ap.add_argument("--glob", action="append", metavar="PATTERN",
                     help="a pattern of names relative to a scanned directory (default: "
                          + " ".join(DEFAULT_GLOBS) + ")")
@@ -494,6 +585,18 @@ def parse_args(argv):
     ap.add_argument("-v", "--verbose", action="store_true", help="list every header")
     ap.add_argument("--timeout", type=float, default=TIMEOUT, help=argparse.SUPPRESS)
     args = ap.parse_args(argv)
+    if args.native:
+        for name, given in (("--dir", args.dir), ("--predef", args.predef),
+                            ("--predef-from-cc", args.predef_from_cc)):
+            if given:
+                ap.error(f"{name} is not allowed with --native")
+        args.predef_from_subc = True
+    else:
+        if not args.dir:
+            ap.error("--dir or --native is required")
+        if not (args.predef or args.predef_from_cc or args.predef_from_subc):
+            ap.error("one of --predef, --predef-from-cc, --predef-from-subc or --native is "
+                     "required")
     try:
         args.cc_cmd = shlex.split(args.cc)
     except ValueError as e:
@@ -513,23 +616,25 @@ def main(argv) -> int:
 
 def sweep(args) -> int:
     """Run the sweep with the parsed command line args and return the exit status."""
-    args.dir = [os.path.abspath(d) for d in args.dir]
-    scan = args.scan if args.scan is not None else args.dir
     patterns = args.glob if args.glob is not None else DEFAULT_GLOBS
     promised = set(read_list(args.promised)) if args.promised else set()
     expected = read_expected(args.expected) if args.expected else {}
-    names = sorted(set(scanned_names(scan, patterns)) | promised | set(expected))
-    if not names:
-        print("no header to sweep: no file under the scanned directories matches the patterns, "
-              "and no promised or expected header is listed")
-        print("SWEEP: FAILED (no headers)")
-        return 1
-    if args.keep:
-        os.makedirs(args.keep, exist_ok=True)
 
     with tempfile.TemporaryDirectory(prefix="sweep-") as work:
         empty = os.path.join(work, "empty.c")
         write_lines(empty, [])
+        quote_dirs, dirs = search_list(args, empty) if args.native else ([], args.dir)
+        args.quote_dirs = [os.path.abspath(d) for d in quote_dirs]
+        args.dir = [os.path.abspath(d) for d in dirs]
+        scan = args.scan if args.scan is not None else args.dir
+        names = sorted(set(scanned_names(scan, patterns)) | promised | set(expected))
+        if not names:
+            print("no header to sweep: no file under the scanned directories matches the "
+                  "patterns, and no promised or expected header is listed")
+            print("SWEEP: FAILED (no headers)")
+            return 1
+        if args.keep:
+            os.makedirs(args.keep, exist_ok=True)
         constants = os.path.join(work, "constants.h")
         conflicts = make_constants(args, empty, constants)
         if conflicts:

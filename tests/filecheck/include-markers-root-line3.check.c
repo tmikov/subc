@@ -1,4 +1,4 @@
-// RUN: { echo BEGIN; %subc -E %S/Inputs/include/markers/root-line3/m.c 2>&1; echo "status=$?"; echo END; } | %filecheck %s
+// RUN: { echo BEGIN; %subc -nostdinc -E %S/Inputs/include/markers/root-line3/m.c 2>&1; echo "status=$?"; echo END; } | %filecheck %s
 
 // The output starts in a header included on line 3 of the main file: the first marker names
 // that line.

@@ -1,4 +1,4 @@
-// RUN: { echo BEGIN; %subc -E %S/Inputs/include/markers/pound-only-header/m.c 2>&1; echo "status=$?"; echo END; } | %filecheck %s
+// RUN: { echo BEGIN; %subc -nostdinc -E %S/Inputs/include/markers/pound-only-header/m.c 2>&1; echo "status=$?"; echo END; } | %filecheck %s
 
 // A header whose only token is a # made by a macro gets no markers.
 

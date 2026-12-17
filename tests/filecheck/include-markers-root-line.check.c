@@ -1,4 +1,4 @@
-// RUN: { echo BEGIN; %subc -E %S/Inputs/include/markers/root-line/m.c 2>&1; echo "status=$?"; echo END; } | %filecheck %s
+// RUN: { echo BEGIN; %subc -nostdinc -E %S/Inputs/include/markers/root-line/m.c 2>&1; echo "status=$?"; echo END; } | %filecheck %s
 
 // The output starts in a header included after a #line in the main file: the first marker
 // names the line and the file of the #include as #line gave them.

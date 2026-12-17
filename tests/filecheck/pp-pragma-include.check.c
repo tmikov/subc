@@ -1,4 +1,4 @@
-// RUN: { echo BEGIN; %subc -E %S/Inputs/include/pragma/m.c 2>&1; echo "status=$?"; echo END; } | %filecheck %s
+// RUN: { echo BEGIN; %subc -nostdinc -E %S/Inputs/include/pragma/m.c 2>&1; echo "status=$?"; echo END; } | %filecheck %s
 
 // A #pragma as the first and as the last line of a header: the first is printed after the marker
 // that enters the header, the last before the marker that returns from it.

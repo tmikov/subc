@@ -1,4 +1,4 @@
-// RUN: { echo BEGIN; %subc -E %S/Inputs/include/markers/backslash-at-end/m.c 2>&1; echo "status=$?"; echo END; } | %filecheck %s
+// RUN: { echo BEGIN; %subc -nostdinc -E %S/Inputs/include/markers/backslash-at-end/m.c 2>&1; echo "status=$?"; echo END; } | %filecheck %s
 
 // A header ending in a backslash without a new-line: the lexer takes the backslash for a
 // line splice, as in a single file, and it is not printed.

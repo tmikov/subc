@@ -1,4 +1,4 @@
-// RUN: { echo BEGIN; %subc -E %S/Inputs/include/markers/line-jump-in-header/m.c 2>&1; echo "status=$?"; echo END; } | %filecheck %s
+// RUN: { echo BEGIN; %subc -nostdinc -E %S/Inputs/include/markers/line-jump-in-header/m.c 2>&1; echo "status=$?"; echo END; } | %filecheck %s
 
 // The first token of a header far from its first line: a line marker without a name.
 

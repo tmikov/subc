@@ -1,4 +1,4 @@
-// RUN: { echo BEGIN; %subc -Wsystem-headers -isystem %S/Inputs/include/system/sys %s 2>&1; echo "status=$?"; echo END; } | %filecheck %s
+// RUN: { echo BEGIN; %subc -nostdinc -Wsystem-headers -isystem %S/Inputs/include/system/sys %s 2>&1; echo "status=$?"; echo END; } | %filecheck %s
 
 // With -Wsystem-headers, a macro redefined in a header found through -isystem is reported.
 #include <sw.h>

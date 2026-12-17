@@ -1,4 +1,4 @@
-// RUN: %subc -E -I %S/Inputs/include/group/i1 -I %S/Inputs/include/group/i2 -isystem %S/Inputs/include/group/s1 -isystem %S/Inputs/include/group/s2 %s | %filecheck %s
+// RUN: %subc -nostdinc -E -I %S/Inputs/include/group/i1 -I %S/Inputs/include/group/i2 -isystem %S/Inputs/include/group/s1 -isystem %S/Inputs/include/group/s2 %s | %filecheck %s
 
 // Two directories of one group are searched in the order of the command line, and both are
 // searched.

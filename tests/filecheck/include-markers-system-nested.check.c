@@ -1,4 +1,4 @@
-// RUN: { echo BEGIN; %subc -E -isystem %S/Inputs/include/markers/system-nested/s %S/Inputs/include/markers/system-nested/m.c 2>&1; echo "status=$?"; echo END; } | %filecheck %s
+// RUN: { echo BEGIN; %subc -nostdinc -E -isystem %S/Inputs/include/markers/system-nested/s %S/Inputs/include/markers/system-nested/m.c 2>&1; echo "status=$?"; echo END; } | %filecheck %s
 
 // Nested system headers: every marker while the output is in one ends with 3.
 

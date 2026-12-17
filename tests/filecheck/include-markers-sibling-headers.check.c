@@ -1,4 +1,4 @@
-// RUN: { echo BEGIN; %subc -E %S/Inputs/include/markers/sibling-headers/m.c 2>&1; echo "status=$?"; echo END; } | %filecheck %s
+// RUN: { echo BEGIN; %subc -nostdinc -E %S/Inputs/include/markers/sibling-headers/m.c 2>&1; echo "status=$?"; echo END; } | %filecheck %s
 
 // Two headers in a row: the return marker between them is one for a file passed through.
 

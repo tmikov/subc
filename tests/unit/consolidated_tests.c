@@ -62,7 +62,9 @@ extern int test_host_types_main(void);
 extern int test_host_file_access_main(void);
 extern int test_include_search_main(void);
 extern int test_include_next_main(void);
+extern int test_include_defaults_main(void);
 extern int test_target_main(void);
+extern int test_resource_dir_main(void);
 
 // Array of all tests
 static Test tests[] = {
@@ -111,7 +113,9 @@ static Test tests[] = {
     {"host_file_access", test_host_file_access_main},
     {"include_search", test_include_search_main},
     {"include_next", test_include_next_main},
+    {"include_defaults", test_include_defaults_main},
     {"target", test_target_main},
+    {"resource_dir", test_resource_dir_main},
 };
 
 static const int num_tests = sizeof(tests) / sizeof(tests[0]);

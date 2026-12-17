@@ -1,4 +1,4 @@
-// RUN: { echo BEGIN; head -c 3 %S/Inputs/include/bom/bad.h | od -An -tx1; %subc -E -I %S/Inputs/include/bom %s 2>&1 >/dev/null; echo "status=$?"; echo END; } | %filecheck %s
+// RUN: { echo BEGIN; head -c 3 %S/Inputs/include/bom/bad.h | od -An -tx1; %subc -nostdinc -E -I %S/Inputs/include/bom %s 2>&1 >/dev/null; echo "status=$?"; echo END; } | %filecheck %s
 
 // An error in a header that starts with a UTF-8 byte-order mark (its first bytes are printed):
 // the column counts the mark, and the source line leaves it out, so the caret is under the text.

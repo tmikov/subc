@@ -108,3 +108,15 @@ bool checkFind(
     PPIncludeFile *file) {
   return checkFindWithFlags(row, f, name, form, includer, 0, expected, isSystem, file);
 }
+
+void describeLists(IncludeSearch *is, StringBuffer *out) {
+  static const char *const groupNames[] = {"quote", "angled", "system", "after"};
+  for (size_t i = 0, e = IncludeSearch_getDirCount(is); i != e; ++i) {
+    IncludeDirGroup group;
+    StringRef path = IncludeSearch_getDir(is, i, &group);
+    if (out->length)
+      StringBuffer_pushBack(out, ' ');
+    StringBuffer_appendSprintf(
+        out, "%.*s:%s", (int)path.length, path.data ? path.data : "", groupNames[group]);
+  }
+}

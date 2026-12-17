@@ -1,4 +1,4 @@
-// RUN: %subc -E %s | %filecheck %s
+// RUN: %subc -nostdinc -E %s | %filecheck %s
 
 // A header next to the main file, which includes one next to itself: the tokens of the three
 // files in order, and __FILE__ in the header is the path it was found by.

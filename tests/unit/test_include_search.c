@@ -392,23 +392,6 @@ typedef struct DupRow {
   const char *lists; ///< The expected lists, as describeLists() describes them.
 } DupRow;
 
-/// Describe the lists of \p is: "PATH:GROUP" for each directory, separated by single spaces,
-/// where GROUP is "quote", "angled", "system" or "after".
-///
-/// \param is The search.
-/// \param out Receives the description (initialized and empty).
-static void describeLists(IncludeSearch *is, StringBuffer *out) {
-  static const char *const groupNames[] = {"quote", "angled", "system", "after"};
-  for (size_t i = 0, e = IncludeSearch_getDirCount(is); i != e; ++i) {
-    IncludeDirGroup group;
-    StringRef path = IncludeSearch_getDir(is, i, &group);
-    if (out->length)
-      StringBuffer_pushBack(out, ' ');
-    StringBuffer_appendSprintf(
-        out, "%.*s:%s", (int)path.length, path.data ? path.data : "", groupNames[group]);
-  }
-}
-
 /// Duplicate directories.
 static void test_duplicates(void) {
   printf("Testing the removal of duplicates...\n");

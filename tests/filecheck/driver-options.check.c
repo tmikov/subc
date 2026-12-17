@@ -1,4 +1,4 @@
-// RUN: { ! %subc %s -D && ! %subc -x %s && ! %subc %s %s && ! %subc -E && %subc -h && ! %subc '-DG(' -DH=1 -E %s && %subc -h | head -n 1 | grep -o '\[-I<dir>\]\.\.\. .*$'; } 2>&1 | %filecheck %s
+// RUN: { ! %subc %s -D && ! %subc -x %s && ! %subc %s %s && ! %subc -E && ! %subc %s -isysroot && ! %subc %s -resource-dir && ! %subc %s -resource-dir= && ! %subc %s --sysroot && %subc -h && ! %subc '-DG(' -DH=1 -E %s && %subc -h | head -n 1 | grep -o '\[-I<dir>\]\.\.\. .*$' | awk '{ i = index($0, " [-resource-dir"); print substr($0, 1, i - 1); print substr($0, i + 1) }'; } 2>&1 | %filecheck %s
 
 // Command-line errors: the exit code is not 0.
 // CHECK: Error: -D requires an argument
@@ -6,6 +6,10 @@
 // CHECK-NEXT: Use -h for help
 // CHECK-NEXT: Error: multiple source files specified
 // CHECK-NEXT: Error: source file not specified
+// CHECK-NEXT: Error: -isysroot requires an argument
+// CHECK-NEXT: Error: -resource-dir requires an argument
+// CHECK-NEXT: Error: -resource-dir requires an argument
+// CHECK-NEXT: Error: --sysroot requires an argument
 
 // -h prints the usage and succeeds.
 // The usage line, whose end is checked last.
@@ -32,10 +36,22 @@
 // CHECK-NEXT: {{^}}  -idirafter<dir>, -idirafter <dir>{{$}}
 // CHECK-NEXT: {{^}}                      Search <dir> last; its headers are system headers{{$}}
 // CHECK-NEXT: {{^}}  -Wsystem-headers    Report warnings in system headers{{$}}
+// The options of the default directories.
+// CHECK-NEXT: {{^}}  -nostdinc           Do not search the default directories (subc's own headers
+// CHECK-NEXT: {{^}}                      and the C library's){{$}}
+// CHECK-NEXT: {{^}}  -nostdlibinc        Of the default directories, search only subc's own headers
+// CHECK-NEXT: {{^}}  --sysroot=<dir>, --sysroot <dir>{{$}}
+// CHECK-NEXT: {{^}}                      Search the C library's default directories under <dir>
+// CHECK-NEXT: {{^}}  -isysroot<dir>, -isysroot <dir>{{$}}
+// CHECK-NEXT: {{^}}                      Like --sysroot, which it overrides{{$}}
+// CHECK-NEXT: {{^}}  -resource-dir <dir>, -resource-dir=<dir>{{$}}
+// CHECK-NEXT: {{^}}                      Find subc's own headers in <dir>/include instead of{{$}}
+// CHECK-NEXT: {{^}}                      ../lib/subc/include relative to the directory of subc{{$}}
 // CHECK-NEXT: {{^}}  --target=<name>     Preprocess for the target <name> (x86_64-linux-gnu,{{$}}
 // CHECK-NEXT: {{^}}                      aarch64-linux-gnu); the default is the host, or no target
 // CHECK-NEXT: {{^}}                      on a host subc has no description of{{$}}
 // CHECK-NEXT: {{^}}  -undef              Do not predefine the macros of the target and __subc__
+// CHECK-NEXT: {{^}}  -v                  Print the directories #include searches to stderr{{$}}
 // CHECK-NEXT: --debug
 // CHECK: SOURCE_DATE_EPOCH
 
@@ -45,4 +61,5 @@
 // CHECK: {{^}}[1]{{$}}
 [H]
 // The end of the usage line.
-// CHECK: {{^}}[-I<dir>]... [--target=<name>] [-undef] [--debug] <source-file>{{$}}
+// CHECK: {{^}}[-I<dir>]... [-nostdinc] [-nostdlibinc] [--sysroot <dir>] [-isysroot <dir>]{{$}}
+// CHECK-NEXT: [-resource-dir <dir>] [--target=<name>] [-undef] [-v] [--debug] <source-file>{{$}}

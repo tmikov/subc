@@ -5,7 +5,8 @@ the tests of utils/sweep-system-headers.py, so that they need no compiler.
 
 Usage:
   fake_pp.py --fake-mode=ref|subc [--fake-std=FILE] [--fake-target=FILE] [--fake-log=FILE]
-             [--fake-preinclude=FILE] [--fake-clang] <compiler options> <source>
+             [--fake-preinclude=FILE] [--fake-default-dir=DIR] [--fake-quote-dir=DIR]
+             [--fake-clang] [--fake-no-search-list] <compiler options> <source>
 
 Its own options:
   --fake-mode    which side it plays; only subc obeys the `#fake` directives;
@@ -14,12 +15,22 @@ Its own options:
   --fake-log     a file to which it appends its command line and each #define it processes;
   --fake-preinclude  #define lines of the macros it defines unless -nostdinc is given, as GCC
                  includes glibc's stdc-predef.h;
-  --fake-clang   report a missing header the way Clang does (the default is GCC's way).
+  --fake-default-dir  a directory it searches after the -isystem ones unless -nostdinc is
+                 given, as a compiler searches its default directories;
+  --fake-quote-dir  a directory that -v lists for `#include "..."` and that it searches, after
+                 the directory of the including file, for `#include "..."` only;
+  --fake-clang   report a missing header the way Clang does (the default is GCC's way);
+  --fake-no-search-list  leave the search list out of what -v prints.
 
-It understands -E, -dM, -undef, -nostdinc, -isystem DIR, -x LANG and the source file, and
-ignores the other options. It handles #include, #define and #undef of object-like macros,
-#ifdef, #ifndef, #else, #endif, #error and #pragma, and replaces each identifier that names a
-macro by the macro's replacement, once. A missing header and #error end the run with status 1.
+It understands -E, -dM, -undef, -nostdinc, -isystem DIR, -iquote DIR, -x LANG, -v and the
+source file, and ignores the other options. -iquote adds a directory that is listed and searched
+as the --fake-quote-dir ones are, before them. -v prints to stderr a line about the program and,
+as GCC and Clang do, the -iquote and --fake-quote-dir directories after
+`#include "..." search starts here:` and the directories searched for `#include <...>` between
+`#include <...> search starts here:` and `End of search list.` It handles #include, #define
+and #undef of object-like macros, #ifdef, #ifndef, #else, #endif, #error and #pragma, and
+replaces each identifier that names a macro by the macro's replacement, once. A missing header
+and #error end the run with status 1.
 
 `#fake subc-error` makes subc fail with an error, `#fake subc-signal` makes subc kill itself
 with a signal, and `#fake subc-token TEXT` makes subc print TEXT. The reference ignores them.
@@ -45,8 +56,10 @@ class Fail(Exception):
 class FakePP:
     """The state of one run: the options, the macros and the output."""
 
-    def __init__(self, mode: str, dirs: List[str], clang: bool, log: Optional[str]):
+    def __init__(self, mode: str, quote_dirs: List[str], dirs: List[str], clang: bool,
+                 log: Optional[str]):
         self.mode = mode
+        self.quote_dirs = quote_dirs
         self.dirs = dirs
         self.clang = clang
         self.log_path = log
@@ -78,6 +91,7 @@ class FakePP:
                 candidates.append(name)
             else:
                 candidates.append(os.path.join(os.path.dirname(cur), name))
+            candidates += [os.path.join(d, name) for d in self.quote_dirs]
         candidates += [os.path.join(d, name) for d in self.dirs]
         for c in candidates:
             if os.path.isfile(c):
@@ -147,12 +161,17 @@ def main(argv: List[str]) -> int:
     std: List[str] = []
     target: List[str] = []
     preinclude: List[str] = []
+    default_dirs: List[str] = []
+    quote_dirs: List[str] = []
     log = None
     clang = False
+    search_list = True
+    verbose = False
     undef = False
     nostdinc = False
     dump = False
     dirs: List[str] = []
+    iquote_dirs: List[str] = []
     source = None
     i = 0
     while i < len(argv):
@@ -165,26 +184,47 @@ def main(argv: List[str]) -> int:
             target.append(a.split("=", 1)[1])
         elif a.startswith("--fake-preinclude="):
             preinclude.append(a.split("=", 1)[1])
+        elif a.startswith("--fake-default-dir="):
+            default_dirs.append(a.split("=", 1)[1])
+        elif a.startswith("--fake-quote-dir="):
+            quote_dirs.append(a.split("=", 1)[1])
         elif a.startswith("--fake-log="):
             log = a.split("=", 1)[1]
         elif a == "--fake-clang":
             clang = True
+        elif a == "--fake-no-search-list":
+            search_list = False
+        elif a == "-v":
+            verbose = True
         elif a == "-undef":
             undef = True
         elif a == "-nostdinc":
             nostdinc = True
         elif a == "-dM":
             dump = True
-        elif a in ("-isystem", "-x"):
+        elif a in ("-isystem", "-iquote", "-x"):
             i += 1
             if a == "-isystem":
                 dirs.append(argv[i])
+            elif a == "-iquote":
+                iquote_dirs.append(argv[i])
         elif not a.startswith("-"):
             source = a
         i += 1
 
-    pp = FakePP(mode, dirs, clang, log)
+    quote_dirs = iquote_dirs + quote_dirs
+    pp = FakePP(mode, quote_dirs, dirs + ([] if nostdinc else default_dirs), clang, log)
     pp.log("argv: " + shlex.join(a for a in argv if not a.startswith("--fake-")))
+    if verbose:
+        print("fake_pp version 0", file=sys.stderr)
+        if search_list:
+            print('#include "..." search starts here:', file=sys.stderr)
+            for d in quote_dirs:
+                print(" " + d, file=sys.stderr)
+            print("#include <...> search starts here:", file=sys.stderr)
+            for d in pp.dirs:
+                print(" " + d, file=sys.stderr)
+            print("End of search list.", file=sys.stderr)
     for path in std + ([] if undef else target) + ([] if nostdinc else preinclude):
         pp.define_lines(path)
     try:

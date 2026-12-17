@@ -1,4 +1,4 @@
-// RUN: { echo BEGIN; %subc -isystem %S/Inputs/include/system/sys -I %S/Inputs/include/system/inc %s 2>&1; echo "status=$?"; echo END; } | %filecheck %s
+// RUN: { echo BEGIN; %subc -nostdinc -isystem %S/Inputs/include/system/sys -I %S/Inputs/include/system/inc %s 2>&1; echo "status=$?"; echo END; } | %filecheck %s
 
 // A macro redefined in a header found through -isystem: no warning.
 #include <sw.h>

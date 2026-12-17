@@ -1,4 +1,4 @@
-// RUN: { echo BEGIN; %subc -E %S/Inputs/include/markers/line-after-include/m.c 2>&1; echo "status=$?"; echo END; } | %filecheck %s
+// RUN: { echo BEGIN; %subc -nostdinc -E %S/Inputs/include/markers/line-after-include/m.c 2>&1; echo "status=$?"; echo END; } | %filecheck %s
 
 // A #line directive with a file name just after an #include: the return marker names the file
 // the header was included from, and a plain marker then gives the name of the #line.

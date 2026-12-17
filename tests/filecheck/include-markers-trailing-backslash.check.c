@@ -1,4 +1,4 @@
-// RUN: { echo BEGIN; %subc -E %S/Inputs/include/markers/trailing-backslash/m.c 2>&1; echo "status=$?"; echo END; } | %filecheck %s
+// RUN: { echo BEGIN; %subc -nostdinc -E %S/Inputs/include/markers/trailing-backslash/m.c 2>&1; echo "status=$?"; echo END; } | %filecheck %s
 
 // A stray backslash printed last in a header: a space keeps it from splicing the marker.
 

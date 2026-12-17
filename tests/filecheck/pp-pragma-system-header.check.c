@@ -1,4 +1,4 @@
-// RUN: { echo BEGIN; %subc -E -isystem %S/Inputs/include/pragma-system/sys %S/Inputs/include/pragma-system/m.c 2>&1; echo "status=$?"; echo END; } | %filecheck %s
+// RUN: { echo BEGIN; %subc -nostdinc -E -isystem %S/Inputs/include/pragma-system/sys %S/Inputs/include/pragma-system/m.c 2>&1; echo "status=$?"; echo END; } | %filecheck %s
 
 // A #pragma line and a _Pragma in the middle of a line in a system header: the marker that
 // enters the header has the flag 3, the pragmas are printed, and the markers that bring the
