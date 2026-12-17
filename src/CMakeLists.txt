@@ -35,6 +35,7 @@ add_library(c99core STATIC
     PPExpr.c
     PPCond.c
     PPInclude.c
+    PPPragma.c
 
 )
 # ParseHostFloat uses <fenv.h>, which lives in libm.

@@ -447,6 +447,41 @@ static bool findOutputLine(
   return cache->located;
 }
 
+/// Print the rest of a pragma run whose TOK_PRAGMA has just been read, as a line of its own:
+/// `#pragma`, then a space before the first token, a space for each TOK_WHITESPACE and the
+/// spelling of every other token, and a new-line. The tokens are not looked up for their file
+/// or line.
+///
+/// \param pp The preprocessor.
+/// \param debug Whether to print the tokens of the run, except white space, to stderr.
+static void printPragmaRun(PP *pp, bool debug) {
+  SourceMgr *sm = PP_getSourceMgr(pp);
+  fputs("#pragma", stdout);
+  bool first = true;
+  Token last;
+  bool lastValid = false;
+  for (;;) {
+    const Token *tok = PP_next(pp);
+    if (tok->kind == TOK_WHITESPACE) {
+      putchar(' ');
+      lastValid = false;
+      continue;
+    }
+    if (debug)
+      PrintPreprocessed_debugToken(sm, tok);
+    if (tok->kind == TOK_PRAGMA_END)
+      break;
+    if (first)
+      putchar(' ');
+    first = false;
+    // The spelling may contain NUL characters.
+    fwrite(tok->range.start, 1, SMRange_size(tok->range), stdout);
+    last = *tok;
+    lastValid = true;
+  }
+  endOutputLine(lastValid ? &last : NULL);
+}
+
 void PrintPreprocessed_run(PP *pp, bool debug) {
   SourceMgr *sm = PP_getSourceMgr(pp);
   const Token *tok;
@@ -491,8 +526,13 @@ void PrintPreprocessed_run(PP *pp, bool debug) {
     // A new logical file, a different logical line, the same one again after a #line
     // directive, or the rest of a line whose '#' was kept on the previous output line.
     bool newFile = located && info.logicalFileName && info.logicalFileName != filename;
+    // A pragma run is printed on a line of its own. The other terms do not see a run that
+    // _Pragma makes in the middle of a line, as in `x _Pragma("p") y`, which is on the line of
+    // the token before it.
+    bool pragma = tok->kind == TOK_PRAGMA;
     bool newLine = located &&
-        (newFile || info.logicalLineNo != logicalLine || (sawEol && !atLineStart) || needMarker);
+        (newFile || info.logicalLineNo != logicalLine || (sawEol && !atLineStart) || needMarker ||
+         pragma);
 
     if (tok->kind == TOK_WHITESPACE) {
       const char *p = tok->range.start;
@@ -561,11 +601,31 @@ void PrintPreprocessed_run(PP *pp, bool debug) {
       }
     }
     sawEol = false;
+    if (pragma) {
+      if (!atLineStart) {
+        // Only for a run whose line is unknown: the line has not been ended above.
+        endOutputLine(prevValid && !spaceAfterPrev ? &prev : NULL);
+        ++logicalLine;
+      }
+      printPragmaRun(pp, debug);
+      ++logicalLine;
+      atLineStart = true;
+      prevValid = false;
+      spaceAfterPrev = false;
+      dotRun = 0;
+      pendingWs = 0;
+      continue;
+    }
     if (atLineStart) {
       prevValid = false;
       // The end of each file clears pendingWs: the file test is a safeguard no input reaches.
       if (pendingWs && pendingWsLine == logicalLine && pendingWsFile == fileBuffer)
         printf("%*s", (int)pendingWs, "");
+      else if (tok->kind == TOK_POUND)
+        // A '#' that no earlier output line can keep (the first token of the output, or the
+        // first after a pragma run) must not be in the first column, where a reader of
+        // preprocessed text may take it for a directive.
+        putchar(' ');
     }
     pendingWs = 0;
 

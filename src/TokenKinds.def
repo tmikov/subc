@@ -11,7 +11,8 @@ DEF_TOKEN(INVALID)
 DEF_TOKEN(PP_POUNDPOUND)
 /// A macro parameter in a macro replacement list.
 DEF_TOKEN(PP_MACRO_PARAM)
-/// __VA_ARGS__ in a function-like macro replacement list
+/// The variable arguments in the replacement list of a variadic macro: __VA_ARGS__, or the name
+/// of a parameter written `name...` (a GNU extension).
 DEF_TOKEN(PP_MACRO_VA_ARGS)
 /// A placemarker (C11 6.10.3.3p2): stands for an empty macro argument operand of ## during a
 /// macro expansion.
@@ -22,6 +23,13 @@ DEF_TOKEN(WHITESPACE)
 /// A new-line.
 DEF_TOKEN(EOL)
 // Pre-processor only tokens end.
+
+/// Starts a pragma run, the tokens of a #pragma directive or of a _Pragma operator as PP_next()
+/// returns them: located at the word `pragma` of the directive, or at the `_Pragma` token.
+DEF_TOKEN(PRAGMA)
+/// Ends a pragma run: an empty range at the end of the directive's line, or at the start of the
+/// `_Pragma` token.
+DEF_TOKEN(PRAGMA_END)
 
 /// End of the buffer.
 DEF_TOKEN(EOF)

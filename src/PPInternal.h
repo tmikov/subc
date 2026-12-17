@@ -5,8 +5,8 @@
 /// Private declarations shared by the files of the preprocessor: PP.c (the token source and
 /// the public API), PPDirective.c (directives), PPCond.c (the conditional directives and
 /// skipped groups), PPExpr.c (the expressions of #if), PPInclude.c (#include and the stack of
-/// open files), PPExpand.c (macro expansion) and PPBuffers.c (the buffers the preprocessor
-/// writes).
+/// open files), PPPragma.c (#pragma, _Pragma and the delivery of pragma runs), PPExpand.c (macro
+/// expansion) and PPBuffers.c (the buffers the preprocessor writes).
 ///
 /// Tokens come from a stack of contexts. Each context holds a sequence of tokens: the result of
 /// a macro expansion, an argument being pre-expanded, or tokens pushed back after looking for
@@ -40,22 +40,27 @@ typedef struct PPMacro {
   SMLoc nameLoc;
   /// True for a function-like macro.
   bool funcLike;
-  /// True if the parameter list ends with '...'. The variadic parameter, __VA_ARGS__, comes
-  /// after the \c paramCount named ones.
+  /// True if the parameter list ends with '...'. The variadic parameter, __VA_ARGS__ or the
+  /// name of \c namedVariadic, comes after the \c paramCount named ones.
   bool variadic;
+  /// True if the variable arguments are named by a parameter written `name...` (a GNU
+  /// extension) instead of __VA_ARGS__. Implies \c variadic. The name is in PP::paramNames_ at
+  /// index \c paramStart + \c paramCount; nothing is stored there otherwise.
+  bool namedVariadic;
   /// True while a context holding an expansion of this macro is on the context stack: the
   /// macro must not be expanded again (C11 6.10.3.4p2).
   bool disabled;
   /// For a predefined macro, 1 + its PP_BUILTIN_* index; 0 for a macro defined by #define.
   uint8_t predefined;
-  /// Number of named parameters (not counting '...').
+  /// Number of named parameters (not counting '...', nor the name of \c namedVariadic).
   size_t paramCount;
   /// Index of the first parameter name in PP::paramNames_.
   size_t paramStart;
   /// Index of the first token of the replacement list in PP::replacements_. In the replacement
   /// list, white space is a single TOK_WHITESPACE token (never first or last), a parameter is
-  /// TOK_PP_MACRO_PARAM, __VA_ARGS__ is TOK_PP_MACRO_VA_ARGS (both with Token::u.ppParamIndex
-  /// set; __VA_ARGS__ has index \c paramCount) and the ## operator is TOK_PP_POUNDPOUND.
+  /// TOK_PP_MACRO_PARAM, the variable arguments (__VA_ARGS__, or the name of
+  /// \c namedVariadic) are TOK_PP_MACRO_VA_ARGS (both with Token::u.ppParamIndex set; the
+  /// variable arguments have index \c paramCount) and the ## operator is TOK_PP_POUNDPOUND.
   size_t replStart;
   /// Index just past the last token of the replacement list in PP::replacements_.
   size_t replEnd;
@@ -95,6 +100,16 @@ typedef struct PPArgs {
   /// The location of the ')' that ends the invocation, as the token had it when it was read (it
   /// may be in an expansion buffer); NULL until it is read.
   SMLoc rparenLoc;
+  /// True if the macro is variadic and the invocation has no argument for the variable
+  /// parameter: it stops after the last named parameter, or, without named parameters, has
+  /// nothing but white space between the parentheses. (An empty argument written after a comma
+  /// is not omitted.) Set by each collection of arguments.
+  bool vaOmitted;
+  /// True if the macro is variadic and white space came before the first token of the variable
+  /// arguments in the invocation. The collection drops that white space, like the white space at
+  /// the start of any argument; a comma kept by GNU's comma rule (see pasteOperator() in
+  /// PPExpand.c) puts it back. Set by each collection of arguments.
+  bool vaSpaceBefore;
 } PPArgs;
 
 /// A range of token indexes.
@@ -176,7 +191,9 @@ typedef struct PPIncludeEntry {
 ///   invocation, which cannot be found past a directive. Ignored while the rest of a directive
 ///   is read (see PP_beginDirectiveTokens()), where no directive can come before the end of the
 ///   line, which reads as TOK_EOF.
-/// \return the token, valid until the next call.
+/// \return the token, valid until the next call. After a #pragma directive that made a run ready
+///   (see PP_beginPragmaRun()), its TOK_PRAGMA, at once: the line has been read up to its
+///   new-line and the next call starts at the next line.
 const Token *PP_readSource(PP *pp, bool stopAtDirective);
 
 /// Start reading the rest of the current directive through the token source (PP_expandNext(),
@@ -236,6 +253,18 @@ void PP_endLine(PPLineBuffer *lb, size_t len);
 /// \return the location of the copy, the start of a physical line of PP::scratch_.buf. A new-line
 ///   follows it.
 SMLoc PP_addScratchText(PP *pp, const char *text, size_t len, SMLoc operatorLoc);
+
+/// Check whether lexing a text written with PP_addScratchText() could splice its line with the
+/// next one of the scratch buffer: whether it ends with a backslash, or with a carriage return
+/// (which forms one new-line with the line's own).
+///
+/// \param text The text (must not be NULL).
+/// \param len Its length in bytes (must not be 0).
+/// \return true if the last character of the text is a backslash or a carriage return.
+static inline bool PP_scratchTextSplices(const char *text, size_t len) {
+  char last = text[len - 1];
+  return last == '\\' || last == '\r';
+}
 
 /// Like PP_addScratchText() for a text that no operator made and that stands for nothing written
 /// anywhere (the token of a predefined macro): the line is recorded as its own operator location,
@@ -356,22 +385,83 @@ void PP_checkEndOfDirective(PP *pp, const char *name);
 /// position where the lexer resumes.
 ///
 /// \param pp The preprocessor (must not be NULL, with an active buffer).
-void PP_processDirective(PP *pp);
+/// \return true if the directive was a #pragma that made a run ready for delivery (see
+///   PP_beginPragmaRun()): its TOK_PRAGMA is PP::pragmaStart_.
+bool PP_processDirective(PP *pp);
 
-/// Execute an #include directive: read the header name, as written or, for any other operand,
-/// built from the rest of the line after macro expansion, and enter the file (see
+/// Report a directive among the arguments of the macro invocation PP::collecting_, which does not
+/// support it: the error "embedding a #NAME directive within macro arguments is not supported" at
+/// the directive name, with the note "expansion of macro 'M' requested here" at the macro name of
+/// the invocation.
+///
+/// \param pp The preprocessor (must not be NULL). The current token of the lexer is the
+///   directive name.
+/// \param directive The name of the directive without '#', for the message.
+void PP_reportDirectiveInArgs(PP *pp, const char *directive);
+
+/// Make the run whose tokens are in PP::pragmaToks_ ready for delivery.
+///
+/// \param pp The preprocessor.
+/// \param start The range of the TOK_PRAGMA token.
+/// \param end The location of the TOK_PRAGMA_END token.
+/// \return the TOK_PRAGMA token, valid until the run has been delivered.
+const Token *PP_beginPragmaRun(PP *pp, SMRange start, SMLoc end);
+
+/// Deliver the next token of the run that PP_next() is delivering (PP::pragmaActive_): the next
+/// token of PP::pragmaToks_, or, after the last one, the TOK_PRAGMA_END, which ends the delivery.
+///
+/// \param pp The preprocessor (must not be NULL), delivering a run.
+/// \return the token, valid until the next call of PP_next().
+const Token *PP_nextPragmaToken(PP *pp);
+
+/// Discard the run that is ready or being delivered, if any.
+///
+/// \param pp The preprocessor (must not be NULL).
+void PP_discardPragmaRun(PP *pp);
+
+/// Execute the _Pragma operator (C11 6.10.9) if PP::tok_, the token PP_expandNextTop() has just
+/// got, is the identifier `_Pragma` without TOKEN_FLAG_MACRO_PAINTED: read `(`, a string literal
+/// and `)` with PP_expandNext(), skipping white space and new-lines, and make the destringized
+/// contents of the literal, lexed quietly in a scratch buffer, a run ready (see
+/// PP_beginPragmaRun()), located at the `_Pragma` token. Its TOK_PRAGMA is then PP::tok_. If a
+/// token read is not the expected one, report the error at `_Pragma`, drop the tokens read before
+/// it and leave it in PP::tok_, where it is examined again: it may be another `_Pragma`.
+/// PP::pragmaToks_ is not touched until the operator has succeeded, so the offending token may
+/// be the TOK_PRAGMA of a directive's run. A run whose first token is `once` is executed instead
+/// of made ready (#pragma once, see the file comment of PP.h), once its `)` has been read, with
+/// its warnings at `_Pragma`; the next token of the stream is then read into PP::tok_ and
+/// examined in the same way.
+///
+/// \param pp The preprocessor (must not be NULL).
+void PP_pragmaOperator(PP *pp);
+
+/// Process a #pragma directive. The current token is the directive name. A run whose first token
+/// is `once` is executed (#pragma once, see the file comment of PP.h) and not delivered.
+///
+/// \param pp The preprocessor (must not be NULL, with an active buffer).
+/// \return true if a run is ready for delivery (see PP_beginPragmaRun()), false if the
+///   directive left nothing to deliver.
+bool PP_processPragmaDirective(PP *pp);
+
+/// Execute an #include or #include_next directive: read the header name, as written or, for any
+/// other operand, built from the rest of the line after macro expansion, and enter the file (see
 /// PP_enterInclude()). An invalid operand is reported and the line skipped; an expansion error or
 /// a malformed token in a macro-expanded operand cancels the directive without a further
 /// diagnostic. Among the arguments of a macro invocation (PP::collecting_) the directive is an
-/// error and its line is skipped: the file is not entered.
+/// error and its line is skipped: the file is not entered. #include_next asks find() with
+/// PP_INCLUDE_FLAG_NEXT in an included file; in the top-level buffer it is warned about
+/// (WARN_INCLUDE_NEXT_OUTSIDE_HEADER, at the directive name, before anything else is read) and
+/// asks find() with no flag, like #include.
 ///
 /// \param pp The preprocessor (must not be NULL, with an active buffer). The current token of
-///   the lexer is the directive name `include`.
-void PP_processInclude(PP *pp);
+///   the lexer is the directive name, `include` or `include_next`.
+/// \param next true for #include_next, false for #include.
+void PP_processInclude(PP *pp, bool next);
 
-/// Enter the file named by an #include directive whose line has been read to its end: ask the
-/// handler to find it; unless it is guarded by a macro that is defined, or it has been entered
-/// before and PP::includeLimitHit_ is set (then nothing else is done), load it, record it in
+/// Enter the file named by an #include or #include_next directive whose line has been read to its
+/// end: ask the handler to find it, with \p flags; unless it is marked read once (see
+/// PP_markFileOnce()), guarded by a macro that is defined, or entered before while
+/// PP::includeLimitHit_ is set (then nothing else is done), load it, record it in
 /// PP::enteredFiles_ if it is new, add it to the SourceMgr as a new SourceBuffer (named by the
 /// handler, with the expansion location of \p loc as its include location, a system header if the
 /// handler says so or if the file of \p loc is one), push the state of the current file on the
@@ -379,21 +469,37 @@ void PP_processInclude(PP *pp);
 /// of its guard at PP_GUARD_START. If 199 included files are already open, the error "#include
 /// nested too deeply" is reported at \p loc, PP::includeLimitHit_ is set and nothing else is done.
 /// If the file cannot be found or loaded, a fatal error is reported at \p loc and the preprocessor
-/// stops: the open conditionals and the stack of open files are discarded without a report, and the
-/// lexer is moved to the end of its buffer, so that the end of the input comes next.
+/// stops: the open conditionals and the stack of open files are discarded without a report, the
+/// lexer is moved to the end of its buffer, so that the end of the input comes next, and the stop
+/// is recorded in PP::stopped_.
 ///
 /// \param pp The preprocessor (must not be NULL, with an active buffer, nothing pending and the
 ///   expansion stack empty).
 /// \param name The characters of the header name between its delimiters (not empty).
 /// \param form The form of the header name.
+/// \param flags The flags for the handler's find() (PP_INCLUDE_FLAG_*).
 /// \param loc The location of the header name, for the diagnostics and the include location.
 /// \param range The range of the header name, for the diagnostics.
-void PP_enterInclude(PP *pp, StringRef name, PPIncludeForm form, SMLoc loc, SMRange range);
+void PP_enterInclude(
+    PP *pp,
+    StringRef name,
+    PPIncludeForm form,
+    unsigned flags,
+    SMLoc loc,
+    SMRange range);
+
+/// Mark the file being lexed read once in PP::enteredFiles_, for #pragma once: an #include of it
+/// does nothing from now on, by any top-level buffer.
+///
+/// \param pp The preprocessor (must not be NULL), lexing an included file (PP::fileIdentity_ is
+///   not 0).
+void PP_markFileOnce(PP *pp);
 
 /// At the end of an included file: record its guard macro in PP::enteredFiles_ if the file is
-/// guarded (PP_GUARD_CLOSED), stop lexing it, pop the stack of open files and resume the including
-/// file where its #include ended, with its conditionals, handle, identity and guard detection
-/// state. The conditionals still open in the file that ends must have been reported already.
+/// guarded (PP_GUARD_CLOSED) and not marked read once (see PP_markFileOnce()), stop lexing it,
+/// pop the stack of open files and resume the including file where its #include ended, with its
+/// conditionals, handle, identity and guard detection state. The conditionals still open in the
+/// file that ends must have been reported already.
 ///
 /// \param pp The preprocessor (must not be NULL).
 /// \return false if no included file is open: nothing has been done.
@@ -434,6 +540,15 @@ PPMacro *PP_findMacro(PP *pp, UniqString *name);
 /// \param pp The preprocessor (must not be NULL, with an active buffer).
 /// \param out Receives the token (must not be NULL).
 void PP_expandNext(PP *pp, Token *out);
+
+/// PP_expandNext() into PP::tok_, for PP_next(): an identifier `_Pragma` that comes up
+/// unpainted executes the _Pragma operator (see PP_pragmaOperator()). The operator is not
+/// executed in the arguments of a macro, which are read with PP_expandNext(): their tokens come
+/// up again when the replacement list is rescanned.
+///
+/// \param pp The preprocessor (must not be NULL, with an active buffer).
+/// \return PP::tok_.
+const Token *PP_expandNextTop(PP *pp);
 
 /// Read the next token without macro-expanding it: from the innermost context that is not
 /// exhausted (popping the exhausted ones), or from the source.

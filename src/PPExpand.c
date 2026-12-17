@@ -211,7 +211,8 @@ static void finishArg(PPArgs *args, size_t argStart) {
 /// \param pp The preprocessor.
 /// \param macro The macro.
 /// \param name The macro name token of the invocation.
-/// \param args Receives the arguments (initialized and empty) and the location of the ')'.
+/// \param args Receives the arguments (initialized and empty), the location of the ')' and
+///   PPArgs::vaOmitted.
 /// \return true on success; on error, it is reported and the invocation must be dropped.
 static bool collectArgsUntracked(PP *pp, const PPMacro *macro, const Token *name, PPArgs *args);
 
@@ -221,7 +222,8 @@ static bool collectArgsUntracked(PP *pp, const PPMacro *macro, const Token *name
 /// \param pp The preprocessor.
 /// \param macro The macro.
 /// \param name The macro name token of the invocation.
-/// \param args Receives the arguments (initialized and empty) and the location of the ')'.
+/// \param args Receives the arguments (initialized and empty), the location of the ')' and
+///   PPArgs::vaOmitted.
 /// \return true on success; on error, it is reported and the invocation must be dropped.
 static COMPILER_NEVER_INLINE bool
 collectArgs(PP *pp, const PPMacro *macro, const Token *name, PPArgs *args) {
@@ -240,6 +242,7 @@ static bool collectArgsUntracked(PP *pp, const PPMacro *macro, const Token *name
   size_t argStart = 0;
   // The location of the first argument that has no parameter, if any.
   SMLoc excessLoc = NULL;
+  args->vaSpaceBefore = false;
 
   for (;;) {
     const Token *tok = PP_readToken(pp, false);
@@ -249,9 +252,14 @@ static bool collectArgsUntracked(PP *pp, const PPMacro *macro, const Token *name
       return false;
     }
     if (tok->kind == TOK_WHITESPACE || tok->kind == TOK_EOL) {
-      // Drop white space at the start of an argument and merge runs of it.
-      if (args->toks.size == argStart ||
-          ((Token *)VarSizeVector_back(&args->toks))->kind == TOK_WHITESPACE)
+      // Drop white space at the start of an argument, remembering it for the variable arguments,
+      // and merge runs of it.
+      if (args->toks.size == argStart) {
+        if (macro->variadic && args->ends.size == macro->paramCount)
+          args->vaSpaceBefore = true;
+        continue;
+      }
+      if (((Token *)VarSizeVector_back(&args->toks))->kind == TOK_WHITESPACE)
         continue;
       // Spell it as a single space: a new-line, or a comment spanning lines, must not look like
       // a line break to the consumers of the expansion.
@@ -312,6 +320,10 @@ static bool collectArgsUntracked(PP *pp, const PPMacro *macro, const Token *name
         "too many arguments provided to function-like macro invocation");
     return false;
   }
+  // Without named parameters, the single argument is the variable one, and empty only if
+  // nothing but white space was written for it.
+  args->vaOmitted = macro->variadic &&
+      (argc == macro->paramCount || (macro->paramCount == 0 && args->toks.size == 0));
   if (macro->variadic && argc == macro->paramCount) {
     // C11 6.10.3p4 requires at least one argument for '...'. Accept an empty one.
     SourceMgr_reportWarning(
@@ -561,10 +573,8 @@ lexPasted(PP *pp, SMLoc opLoc, const Token *lhs, const Token *rhs, StringBuffer 
   // "//" and "/*" would start a comment.
   if (lhs->kind == TOK_DIV && (*rhs->range.start == '/' || *rhs->range.start == '*'))
     return false;
-  // No token of two or more characters ends with a backslash or a carriage return, and lexing
-  // the text would splice its line with the next one of the scratch buffer.
-  char last = text->data[text->length - 1];
-  if (last == '\\' || last == '\r')
+  // No token of two or more characters ends with a backslash or a carriage return.
+  if (PP_scratchTextSplices(text->data, text->length))
     return false;
 
   SMLoc start = PP_addScratchText(pp, text->data, text->length, opLoc);
@@ -638,7 +648,8 @@ static inline const Token *replAt(PP *pp, size_t i) {
   return VarSizeVector_at(&pp->replacements_, i);
 }
 
-/// \return true if \p tok is a parameter (or __VA_ARGS__) in a replacement list.
+/// \return true if \p tok is a parameter in a replacement list, the variable arguments
+///   (__VA_ARGS__ or their name) included.
 static inline bool isParam(const Token *tok) {
   return tok->kind == TOK_PP_MACRO_PARAM || tok->kind == TOK_PP_MACRO_VA_ARGS;
 }
@@ -671,8 +682,30 @@ static void appendRawArg(PPArgs *args, size_t index, VarSizeVector *out) {
     appendArgToken(out, VarSizeVector_at(&args->toks, i));
 }
 
+/// \param pp The preprocessor.
+/// \param macro The macro being expanded.
+/// \param args Its arguments (the macro is variadic).
+/// \param i The index in the replacement list of the variable arguments after `, ##`.
+/// \return true if GNU's comma rule removes the comma: the variable arguments are omitted (see
+///   PPArgs::vaOmitted) and no ## follows them.
+static bool commaRemoved(PP *pp, const PPMacro *macro, const PPArgs *args, size_t i) {
+  if (!args->vaOmitted)
+    return false;
+  size_t next = nextNonWs(pp, macro, i);
+  return next == macro->replEnd || replAt(pp, next)->kind != TOK_PP_POUNDPOUND;
+}
+
 /// Handle a ## operator of the replacement list: paste the last token of \p out with the
 /// operand after the ##, appending the rest of the operand if it is an argument.
+///
+/// A comma followed by ## and the variable arguments is not pasted (a GNU extension): if the
+/// arguments have tokens, they are appended after the comma, after one white space if white
+/// space came before them in the invocation (see PPArgs::vaSpaceBefore); if they are omitted
+/// (see PPArgs::vaOmitted) and no ## follows them, the comma is removed with the white space
+/// before it. Otherwise (empty arguments, or omitted ones followed by ##) the paste is the usual
+/// one, with a placemarker. A comma that is itself the right operand of ## and that this rule
+/// removes is not pasted either: the ##, the comma, the second ## and the variable arguments
+/// leave the left operand as it is, as in Clang.
 ///
 /// \param pp The preprocessor.
 /// \param macro The macro being expanded.
@@ -701,6 +734,26 @@ static COMPILER_NEVER_INLINE size_t pasteOperator(
   Token rhs;
   if (isParam(operand)) {
     PPArgRange raw = argRange(args, operand->u.ppParamIndex);
+    // GNU: `, ## __VA_ARGS__` is not a paste (see the file comment of PP.h).
+    if (operand->kind == TOK_PP_MACRO_VA_ARGS &&
+        ((Token *)VarSizeVector_back(out))->kind == TOK_COMMA) {
+      if (raw.start != raw.end) {
+        if (args->vaSpaceBefore) {
+          Token *ws = VarSizeVector_pushBack(out);
+          memset(ws, 0, sizeof(*ws));
+          ws->kind = TOK_WHITESPACE;
+          ws->range = pp->space_;
+        }
+        appendRawArg(args, operand->u.ppParamIndex, out);
+        return j;
+      }
+      if (commaRemoved(pp, macro, args, j)) {
+        VarSizeVector_popBack(out);
+        while (out->size && ((Token *)VarSizeVector_back(out))->kind == TOK_WHITESPACE)
+          VarSizeVector_popBack(out);
+        return j;
+      }
+    }
     if (raw.start == raw.end) {
       memset(&rhs, 0, sizeof(rhs));
       rhs.kind = TOK_PP_PLACEMARKER;
@@ -715,6 +768,15 @@ static COMPILER_NEVER_INLINE size_t pasteOperator(
     return j;
   }
 
+  if (operand->kind == TOK_COMMA && macro->variadic) {
+    // `x ## , ## __VA_ARGS__` with the comma removed: x is pasted with nothing.
+    size_t op2 = nextNonWs(pp, macro, j);
+    if (op2 < macro->replEnd && replAt(pp, op2)->kind == TOK_PP_POUNDPOUND) {
+      size_t va = nextNonWs(pp, macro, op2);
+      if (replAt(pp, va)->kind == TOK_PP_MACRO_VA_ARGS && commaRemoved(pp, macro, args, va))
+        return va;
+    }
+  }
   if (operand->kind == TOK_POUND && macro->funcLike) {
     SMLoc poundLoc = operand->range.start;
     j = nextNonWs(pp, macro, j);
@@ -911,14 +973,27 @@ static COMPILER_NEVER_INLINE bool expandPredefined(PP *pp, const PPMacro *macro,
   return written;
 }
 
-void PP_expandNext(PP *pp, Token *out) {
+/// The body of PP_expandNext() and PP_expandNextTop(), inlined into each so that the test of
+/// \p top costs nothing.
+///
+/// \param pp The preprocessor.
+/// \param out Receives the token: PP::tok_ if \p top.
+/// \param top Whether to execute the _Pragma operator (see PP_pragmaOperator()) on an identifier
+///   `_Pragma` that names no macro and is returned unpainted.
+COMPILER_ALWAYS_INLINE void expandNext(PP *pp, Token *out, bool top) {
   for (;;) {
     *out = *PP_readToken(pp, false);
     if (out->kind != TOK_IDENT || (out->flags & TOKEN_FLAG_MACRO_PAINTED))
       return;
     PPMacro *macro = PP_findMacro(pp, out->u.ident);
-    if (!macro)
+    if (!macro) {
+      // `_Pragma` is the operator only while no macro has its name and no #define or #undef has
+      // replaced or removed it (see PP::pragmaOpRemoved_), like a predefined macro. The token is
+      // an unpainted identifier here, so u.ident is its name.
+      if (top && UNLIKELY(out->u.ident == pp->pp_pragma_op_) && !pp->pragmaOpRemoved_)
+        PP_pragmaOperator(pp);
       return;
+    }
     if (macro->disabled) {
       // C11 6.10.3.4p2: never replace this token, even in another context.
       out->flags |= TOKEN_FLAG_MACRO_PAINTED;
@@ -940,4 +1015,13 @@ void PP_expandNext(PP *pp, Token *out) {
       return;
     }
   }
+}
+
+void PP_expandNext(PP *pp, Token *out) {
+  expandNext(pp, out, false);
+}
+
+const Token *PP_expandNextTop(PP *pp) {
+  expandNext(pp, &pp->tok_, true);
+  return &pp->tok_;
 }

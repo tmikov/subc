@@ -1,7 +1,7 @@
 /// \file PPInclude.c
-/// The #include directive (C11 6.10.2) and the stack of open files: entering a file through the
-/// embedder's handler (see PPInclude.h), leaving it at its end, and stopping the preprocessor
-/// after a fatal error.
+/// The #include directive (C11 6.10.2), GNU's #include_next, and the stack of open files: entering
+/// a file through the embedder's handler (see PPInclude.h), leaving it at its end, and stopping the
+/// preprocessor after a fatal error.
 
 #include "PPInternal.h"
 
@@ -13,6 +13,12 @@
 /// The largest number of included files open at once, not counting the main file.
 #define PP_MAX_INCLUDE_DEPTH 199
 
+/// The object whose address marks a file read once in PP::enteredFiles_ (see ONCE_MARK).
+static char s_onceMark;
+/// The value of the entry of PP::enteredFiles_ for a file marked by #pragma once: an address that
+/// no UniqString has.
+#define ONCE_MARK ((void *)&s_onceMark)
+
 void PP_setIncludeHandler(PP *pp, const PPIncludeHandler *handler) {
   assert(pp != NULL && "pp cannot be NULL");
   assert(handler != NULL && "handler cannot be NULL");
@@ -21,16 +27,20 @@ void PP_setIncludeHandler(PP *pp, const PPIncludeHandler *handler) {
   pp->includeHandler_ = *handler;
 }
 
-/// Stop the preprocessor after a fatal error: discard the open conditionals of every open file
-/// and the stack of open files without reporting or resuming anything, and move the lexer to the
-/// end of its buffer, so that the end of the input comes next and stays.
+/// Stop the preprocessor after a fatal error: discard the open conditionals of every open file and
+/// the stack of open files, without reporting or resuming anything, move the lexer to the end of
+/// its buffer, so that the end of the input comes next and stays, and record the stop in
+/// PP::stopped_. No pragma run can be ready or being delivered: a fatal error comes only from a
+/// directive, and no directive is processed while a run is delivered.
 ///
 /// \param pp The preprocessor.
 static void stopAtFatal(PP *pp) {
+  assert(!pp->pragmaActive_ && "no directive is processed while a run is delivered");
   VarSizeVector_clear(&pp->conds_);
   pp->condBase_ = 0;
   VarSizeVector_clear(&pp->includeStack_);
   PPLex_skipToEnd(&pp->lex_);
+  pp->stopped_ = true;
   pp->atLineStart_ = true;
   pp->lexPending_ = false;
 }
@@ -49,7 +59,13 @@ static void fatalAndStop(PP *pp, SMLoc loc, SMRange range, StringBuffer *message
   stopAtFatal(pp);
 }
 
-void PP_enterInclude(PP *pp, StringRef name, PPIncludeForm form, SMLoc loc, SMRange range) {
+void PP_enterInclude(
+    PP *pp,
+    StringRef name,
+    PPIncludeForm form,
+    unsigned flags,
+    SMLoc loc,
+    SMRange range) {
   assert(pp != NULL && "pp cannot be NULL");
   assert(name.length != 0 && "a header name is not empty");
   assert(!pp->lexPending_ && pp->ctx_ == NULL && "#include runs between lines");
@@ -58,7 +74,8 @@ void PP_enterInclude(PP *pp, StringRef name, PPIncludeForm form, SMLoc loc, SMRa
 
   PPIncludeFile file;
   memset(&file, 0, sizeof(file));
-  if (!handler->find || !handler->find(handler->context, name, form, pp->fileHandle_, 0, &file)) {
+  if (!handler->find ||
+      !handler->find(handler->context, name, form, pp->fileHandle_, flags, &file)) {
     StringBuffer msg;
     StringBuffer_init(&msg);
     StringBuffer_sprintf(&msg, "'%.*s' file not found", (int)name.length, name.data);
@@ -71,6 +88,9 @@ void PP_enterInclude(PP *pp, StringRef name, PPIncludeForm form, SMLoc loc, SMRa
       "an identity is never 0 or UINTPTR_MAX");
   UintptrVoidTableEntry *entered = UintptrVoidTable_find(&pp->enteredFiles_, file.identity);
   if (entered) {
+    // A file marked by #pragma once.
+    if (entered->value == ONCE_MARK)
+      return;
     // A guarded file whose guard macro is defined.
     UniqString *guard = entered->value;
     if (guard && PP_findMacro(pp, guard))
@@ -138,16 +158,26 @@ void PP_enterInclude(PP *pp, StringRef name, PPIncludeForm form, SMLoc loc, SMRa
   pp->atLineStart_ = true;
 }
 
+void PP_markFileOnce(PP *pp) {
+  assert(pp != NULL && "pp cannot be NULL");
+  assert(pp->fileIdentity_ != 0 && "the file being lexed has an identity");
+  UintptrVoidTableEntry *entered = UintptrVoidTable_find(&pp->enteredFiles_, pp->fileIdentity_);
+  assert(entered && "an included file has an entry");
+  entered->value = ONCE_MARK;
+}
+
 bool PP_leaveFile(PP *pp) {
   assert(pp != NULL && "pp cannot be NULL");
   if (pp->includeStack_.size == 0)
     return false;
-  // Only white space and comments after the #endif of the guard: the file is guarded.
+  // Only white space and comments after the #endif of the guard: the file is guarded, unless
+  // #pragma once has marked it already, which is stronger.
   if (pp->guardState_ == PP_GUARD_CLOSED) {
     UintptrVoidTableEntry *entered = UintptrVoidTable_find(&pp->enteredFiles_, pp->fileIdentity_);
     assert(entered && "an included file has an entry");
     // The table's values are not const; the name is only read back.
-    entered->value = (void *)pp->guardMacro_;
+    if (entered->value != ONCE_MARK)
+      entered->value = (void *)pp->guardMacro_;
   }
   PPIncludeEntry *entry = VarSizeVector_back(&pp->includeStack_);
   PPLex_stopBuffer(&pp->lex_);
@@ -163,27 +193,6 @@ bool PP_leaveFile(PP *pp) {
   return true;
 }
 
-/// Report an #include among the arguments of the macro invocation PP::collecting_, at the
-/// directive name, with a note at the macro name of the invocation.
-///
-/// \param pp The preprocessor. The current token of the lexer is the directive name.
-static COMPILER_NEVER_INLINE void reportIncludeInArgs(PP *pp) {
-  StringBuffer noteMsg;
-  StringBuffer_init(&noteMsg);
-  StringBuffer_sprintf(
-      &noteMsg, "expansion of macro '%s' requested here", pp->collecting_->name->data);
-  DiagnosticInfo note = {
-      .kind = DIAG_KIND_NOTE, .message = noteMsg.data, .primaryLoc = pp->collectingLoc_};
-  DiagnosticInfo info = {
-      .kind = DIAG_KIND_ERROR,
-      .message = "embedding a #include directive within macro arguments is not supported",
-      .primaryLoc = pp->lex_.tok.range.start,
-      .primaryRange = pp->lex_.tok.range};
-  DiagnosticInfo_addNote(&info, &note);
-  SourceMgr_reportDiagnostic(PP_getSourceMgr(pp), &info);
-  StringBuffer_done(&noteMsg);
-}
-
 /// How far the reading of an operand that comes from macro expansion has got.
 typedef enum IncludeOperandState {
   /// Before its first token.
@@ -196,13 +205,15 @@ typedef enum IncludeOperandState {
   OPERAND_INVALID,
 } IncludeOperandState;
 
-/// Execute an #include whose operand is not a header name as written: read the rest of the line
-/// through macro expansion and build the header name from the tokens (in PP::includeName_). An
-/// expansion error or a malformed token anywhere on the line cancels the directive without a
-/// further diagnostic.
+/// Execute an #include or #include_next whose operand is not a header name as written: read the
+/// rest of the line through macro expansion and build the header name from the tokens (in
+/// PP::includeName_). An expansion error or a malformed token anywhere on the line cancels the
+/// directive without a further diagnostic.
 ///
 /// \param pp The preprocessor. The current token of the lexer is the directive name.
-static void processExpandedInclude(PP *pp) {
+/// \param directive The name of the directive, "include" or "include_next", for the messages.
+/// \param flags The flags for the handler's find() (PP_INCLUDE_FLAG_*).
+static void processExpandedInclude(PP *pp, const char *directive, unsigned flags) {
   SourceMgr *sm = PP_getSourceMgr(pp);
   StringBuffer *name = &pp->includeName_;
   StringBuffer_clear(name);
@@ -281,29 +292,37 @@ static void processExpandedInclude(PP *pp) {
     return;
   }
   if (extra.start) {
-    SourceMgr_reportDiagnostic(
-        sm,
-        &(DiagnosticInfo){
-            .kind = DIAG_KIND_WARNING,
-            .warningId = WARN_EXTRA_TOKENS,
-            .message = "extra tokens at end of #include directive",
-            .primaryLoc = extra.start,
-            .primaryRange = extra});
+    SourceMgr_reportWarningWithRange(
+        sm, extra, WARN_EXTRA_TOKENS, "extra tokens at end of #%s directive", directive);
   }
   PP_enterInclude(
-      pp, StringRef_fromData(name->data, name->length), form, nameRange.start, nameRange);
+      pp, StringRef_fromData(name->data, name->length), form, flags, nameRange.start, nameRange);
 }
 
-void PP_processInclude(PP *pp) {
+void PP_processInclude(PP *pp, bool next) {
   assert(pp != NULL && "pp cannot be NULL");
   assert(
-      pp->lex_.tok.kind == TOK_IDENT && pp->lex_.tok.u.ident == pp->pp_include_ &&
-      "the current token is `include`");
+      pp->lex_.tok.kind == TOK_IDENT &&
+      pp->lex_.tok.u.ident == (next ? pp->pp_include_next_ : pp->pp_include_) &&
+      "the current token is the directive name");
+  const char *directive = next ? "include_next" : "include";
   // The file is not entered: the end of the input would come in the middle of the arguments.
   if (pp->collecting_) {
-    reportIncludeInArgs(pp);
+    PP_reportDirectiveInArgs(pp, directive);
     PP_skipLine(pp);
     return;
+  }
+  unsigned flags = 0;
+  if (next) {
+    if (pp->includeStack_.size != 0) {
+      flags = PP_INCLUDE_FLAG_NEXT;
+    } else {
+      SourceMgr_reportWarning(
+          PP_getSourceMgr(pp),
+          pp->lex_.tok.range.start,
+          WARN_INCLUDE_NEXT_OUTSIDE_HEADER,
+          "#include_next in primary source file; will search from start of include path");
+    }
   }
   // White space and comments are passed without lexing a token after them, so a header name
   // written after a comment is still lexed as one. A malformed comment cancels the directive.
@@ -313,7 +332,7 @@ void PP_processInclude(PP *pp) {
   }
   char c = PPLex_peekChar(&pp->lex_);
   if (c != '<' && c != '"') {
-    processExpandedInclude(pp);
+    processExpandedInclude(pp, directive, flags);
     return;
   }
 
@@ -326,6 +345,6 @@ void PP_processInclude(PP *pp) {
   SMRange range = tok->range;
   StringRef name = StringRef_fromData(range.start + 1, SMRange_size(range) - 2);
   PP_nextTok(pp);
-  PP_checkEndOfDirective(pp, "include");
-  PP_enterInclude(pp, name, form, range.start, range);
+  PP_checkEndOfDirective(pp, directive);
+  PP_enterInclude(pp, name, form, flags, range.start, range);
 }

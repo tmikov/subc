@@ -9,6 +9,7 @@ add_executable(all_tests
     ExpansionWriter.c
     MemFileAccess.c
     PPFixture.c
+    SearchFixture.c
     TestSourceMgr.c
     test_algo.c
     test_bufferz.c
@@ -22,6 +23,7 @@ add_executable(all_tests
     test_hello.c
     test_host_file_access.c
     test_host_types.c
+    test_include_next.c
     test_include_search.c
     test_parsehostfloat.c
     test_parsehostint.c
@@ -35,6 +37,7 @@ add_executable(all_tests
     test_pp_macros.c
     test_pp_ops.c
     test_pp_include.c
+    test_pp_pragma.c
     test_pplex.c
     test_rbtree.c
     test_small_vector.c
@@ -100,6 +103,7 @@ add_test(NAME pp_predefined COMMAND all_tests pp_predefined)
 add_test(NAME pp_macros COMMAND all_tests pp_macros)
 add_test(NAME pp_ops COMMAND all_tests pp_ops)
 add_test(NAME pp_include COMMAND all_tests pp_include)
+add_test(NAME pp_pragma COMMAND all_tests pp_pragma)
 add_test(NAME small_vector COMMAND all_tests small_vector)
 add_test(NAME hello COMMAND all_tests hello)
 add_test(NAME fixedsizepool COMMAND all_tests fixedsizepool)
@@ -107,3 +111,4 @@ add_test(NAME rbtree COMMAND all_tests rbtree)
 add_test(NAME host_types COMMAND all_tests host_types)
 add_test(NAME host_file_access COMMAND all_tests host_file_access)
 add_test(NAME include_search COMMAND all_tests include_search)
+add_test(NAME include_next COMMAND all_tests include_next)

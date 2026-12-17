@@ -306,6 +306,115 @@ static void test_va_args_misuse(void) {
   checkPPDiags("#define V(...) __VA_ARGS__\n#define W(...) V(__VA_ARGS__)\nW(1)\n", "1 $", 0, 0);
 }
 
+/// The warning for an invocation of a variadic macro without variable arguments.
+#define NO_VA_ARGS "ISO C requires at least one argument for the \"...\" in a variadic macro"
+
+/// The GNU comma rule: in a variadic macro, `, ## __VA_ARGS__` (or the named variable
+/// arguments) is not a paste. The comma is removed when the variable arguments are omitted, and
+/// kept, followed by the unexpanded arguments, otherwise.
+static void test_comma_paste(void) {
+  const char *defs =
+      "#define EMPTY\n"
+      "#define f(a, args...) k(a, ## args)\n"
+      "#define e(fmt, ...) p(fmt, ## __VA_ARGS__)\n"
+      "#define g(...) x(a, ## __VA_ARGS__)\n"
+      "#define h(args...) y(a,##args)\n"
+      "#define m(a, ...) q(a , ## __VA_ARGS__ , z)\n"
+      "#define n(a, b...) r(a ## b) s(b ## a) t(, ## a) u(a, ## b ## c)\n"
+      "#define c(a, args...) k(a, ## args ## _t)\n"
+      "#define R(...) __VA_ARGS__, ## __VA_ARGS__\n"
+      "#define STR(x) #x\n"
+      "#define XSTR(x) STR(x)\n"
+      "#define ew(fmt, ...) p(fmt , ## __VA_ARGS__)\n"
+      "#define gw(...) x(a , ## __VA_ARGS__)\n"
+      "#define U(x, ...) u(x ## , ## __VA_ARGS__)\n"
+      "#define N(x, args...) u(x ## , ## args)\n";
+  static const PPRow rows[] = {
+      {"named",
+       "f(1) f(1,) f(1, EMPTY) f(1, 2) f(1, 2, 3)\n",
+       "warning 1:4 " NO_VA_ARGS,
+       "k ( 1 ) k ( 1 , ) k ( 1 , ) k ( 1 , 2 ) k ( 1 , 2 , 3 ) $"},
+      {"__VA_ARGS__",
+       "e(1) e(1,) e(1, EMPTY) e(1, 2)\n",
+       "warning 1:4 " NO_VA_ARGS,
+       "p ( 1 ) p ( 1 , ) p ( 1 , ) p ( 1 , 2 ) $"},
+      {"only __VA_ARGS__",
+       "g() g( ) g(EMPTY) g(1) g(,)\n",
+       "",
+       "x ( a ) x ( a ) x ( a , ) x ( a , 1 ) x ( a , , ) $"},
+      {"only named", "h() h(EMPTY) h(1)\n", "", "y ( a ) y ( a , ) y ( a , 1 ) $"},
+      {"followed by more",
+       "m(1) m(1,) m(1,2)\n",
+       "warning 1:4 " NO_VA_ARGS,
+       "q ( 1 , z ) q ( 1 , , z ) q ( 1 , 2 , z ) $"},
+      {"not expanded before the rescan", "f(1, f(2))\n", "", "k ( 1 , f ( 2 ) ) $"},
+      {"expanded and unexpanded", "R(R(1))\n", "", "1 , 1 , R ( 1 ) $"},
+      {"other pastes, omitted",
+       "n(1)\n",
+       "warning 1:4 " NO_VA_ARGS " / "
+       "error 1:1 pasting formed ',1', an invalid preprocessing token / "
+       "note defs.c## a) u(a, ## b ## c) expanded from macro 'n' / "
+       "error 1:1 pasting formed ',c', an invalid preprocessing token / "
+       "note defs.c## c) expanded from macro 'n'",
+       "r ( 1 ) s ( 1 ) t ( , 1 ) u ( 1 , c ) $"},
+      {"other pastes",
+       "n(1,2)\n",
+       "error 1:1 pasting formed ',1', an invalid preprocessing token / "
+       "note defs.c## a) u(a, ## b ## c) expanded from macro 'n'",
+       "r ( 12 ) s ( 21 ) t ( , 1 ) u ( 1 , 2c ) $"},
+      {"other pastes, empty", "n(,2)\n", "", "r ( 2 ) s ( 2 ) t ( , ) u ( , 2c ) $"},
+      {"another paste after", "c(1,x) c(1,x y)\n", "", "k ( 1 , x_t ) k ( 1 , x y_t ) $"},
+      {"another paste after, omitted",
+       "c(1)\n",
+       "warning 1:4 " NO_VA_ARGS " / "
+       "error 1:1 pasting formed ',_t', an invalid preprocessing token / "
+       "note defs.c## _t) expanded from macro 'c'",
+       "k ( 1 , _t ) $"},
+      // The record of an invocation is reused: omission does not carry over to the next one.
+      {"one invocation after another",
+       "f(1) f(1,) f(1)\n",
+       "warning 1:4 " NO_VA_ARGS " / warning 1:15 " NO_VA_ARGS,
+       "k ( 1 ) k ( 1 , ) k ( 1 ) $"},
+      // Stringified, so that the white space is visible. A kept comma is followed by white space
+      // if the variable arguments were written after white space; a removed comma takes the
+      // white space before it along.
+      {"white space, __VA_ARGS__",
+       "XSTR(ew(a)) XSTR(ew(a, b)) XSTR(ew(a,b))\n",
+       "warning 1:10 " NO_VA_ARGS,
+       "\"p(a)\" \"p(a , b)\" \"p(a ,b)\" $"},
+      {"white space, named",
+       "XSTR(f(1)) XSTR(f(1, 2)) XSTR(f(1,2)) XSTR(f(1 , 2))\n",
+       "warning 1:9 " NO_VA_ARGS,
+       "\"k(1)\" \"k(1, 2)\" \"k(1,2)\" \"k(1, 2)\" $"},
+      {"white space, only __VA_ARGS__",
+       "XSTR(gw()) XSTR(gw(1)) XSTR(gw( 1 ))\n",
+       "",
+       "\"x(a)\" \"x(a ,1)\" \"x(a , 1)\" $"},
+      {"white space, another paste after", "XSTR(c(1, x y))\n", "", "\"k(1, x y_t)\" $"},
+      // `x ## , ## __VA_ARGS__`: with the variable arguments omitted, the comma is removed before
+      // it is pasted with x; otherwise x and the comma are pasted, which is invalid.
+      {"pasted before, __VA_ARGS__",
+       "U(b) U(b,c) U(,c) U() U(b,) U(,)\n",
+       "warning 1:4 " NO_VA_ARGS " / "
+       "error 1:6 pasting formed 'b,', an invalid preprocessing token / "
+       "note defs.c## , ## __VA_ARGS__) expanded from macro 'U' / "
+       "warning 1:21 " NO_VA_ARGS " / "
+       "error 1:23 pasting formed 'b,', an invalid preprocessing token / "
+       "note defs.c## , ## __VA_ARGS__) expanded from macro 'U'",
+       "u ( b ) u ( b , c ) u ( , c ) u ( ) u ( b , ) u ( , ) $"},
+      {"pasted before, named",
+       "N(b) N(b,c) N(,c) N() N(b,) N(,)\n",
+       "warning 1:4 " NO_VA_ARGS " / "
+       "error 1:6 pasting formed 'b,', an invalid preprocessing token / "
+       "note defs.c## , ## args) expanded from macro 'N' / "
+       "warning 1:21 " NO_VA_ARGS " / "
+       "error 1:23 pasting formed 'b,', an invalid preprocessing token / "
+       "note defs.c## , ## args) expanded from macro 'N'",
+       "u ( b ) u ( b , c ) u ( , c ) u ( ) u ( b , ) u ( , ) $"},
+  };
+  checkPPRowsAfterDefs(defs, rows, COUNT_OF(rows));
+}
+
 /// EXAMPLE 3 of C11 6.10.3.5, without the #undef (x is defined as 2 directly).
 static void test_example3(void) {
   checkPP(
@@ -404,6 +513,7 @@ int test_pp_ops_main(void) {
   PPFixture_runIsolated(test_paste_byte_order_mark, "a byte-order mark made by ##");
   PPFixture_runIsolated(test_va_args, "__VA_ARGS__");
   PPFixture_runIsolated(test_va_args_misuse, "__VA_ARGS__ misuse");
+  PPFixture_runIsolated(test_comma_paste, "the comma before ## __VA_ARGS__");
   PPFixture_runIsolated(test_example3, "C11 6.10.3.5 EXAMPLE 3");
   PPFixture_runIsolated(test_example4, "C11 6.10.3.5 EXAMPLE 4");
   PPFixture_runIsolated(test_example5, "C11 6.10.3.5 EXAMPLE 5");

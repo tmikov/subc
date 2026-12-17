@@ -1,6 +1,6 @@
 /// \file test_pp_directives.c
-/// Tests for the PP module: the #undef and #error directives, the reserved macro names, the
-/// diagnostics of the other directives, and #line in a buffer without a name.
+/// Tests for the PP module: the #undef, #error and #warning directives, the reserved macro names,
+/// the diagnostics of the other directives, and #line in a buffer without a name.
 
 #include "PPFixture.h"
 #include "PPInternal.h"
@@ -158,6 +158,20 @@ static void test_error(void) {
   // Among the arguments of an invocation.
   checkDiagsOutput(
       "#define F(x) [x]\nF(1\n#error trouble\n) F(2)\n", "error 3:2 trouble", "[ 1 ] [ 2 ] $");
+}
+
+/// #warning: the text is built as for #error; the warning is located at the directive name.
+static void test_warning(void) {
+  checkDiagsOutput(
+      "#warning this is   a \"warning\" text\nx\n",
+      "warning 1:2 this is a \"warning\" text",
+      "x $");
+  checkDiagsOutput("#warning\nx\n", "warning 1:2 ", "x $");
+  checkDiagsOutput("#if 0\n#warning no\n#endif\nx\n", "", "x $");
+  checkDiagsOutput("#warning 'unterminated", "warning 1:2 'unterminated", "");
+  // Directive names are not macro-expanded.
+  checkDiagsOutput("#define warning error\n#warning w\n", "warning 2:2 w", "");
+  checkDiagsOutput("#define M 5\n#warning M is M\n", "warning 2:2 M is M", "");
 }
 
 /// The lexer reports again after a #error that ends the buffer, and after one among the
@@ -368,7 +382,7 @@ static void test_other_directives(void) {
   checkDiagsOutput(
       "#define A+1\nA\n", "warning 1:10 ISO C requires whitespace after the macro name", "+ 1 $");
   checkDiags("#if 1\n", "error 1:2 unterminated conditional directive");
-  checkDiags("#pragma once\n", "error 1:2 invalid preprocessing directive");
+  checkDiags("#frobnicate x\n", "error 1:2 invalid preprocessing directive");
 }
 
 int test_pp_directives_main(void) {
@@ -376,6 +390,7 @@ int test_pp_directives_main(void) {
   PPFixture_runIsolated(test_undef, "#undef");
   PPFixture_runIsolated(test_undef_stop, "#undef: PP_stop() during an expansion");
   PPFixture_runIsolated(test_error, "#error");
+  PPFixture_runIsolated(test_warning, "#warning");
   PPFixture_runIsolated(test_error_quiet_ends, "#error: the lexer reports again");
   PPFixture_runIsolated(test_undef_warning_state, "#undef: the warning ID of extra tokens");
   PPFixture_runIsolated(test_redefine, "redefinition: a new record");

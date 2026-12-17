@@ -12,37 +12,6 @@
 
 #include <string.h>
 
-/// The files of a row, ending with an entry whose name is NULL.
-#define FILES(...) ((const PPTestFile[]){__VA_ARGS__, {NULL, NULL, 0, false, false, NULL}})
-
-/// A file with a name and a text.
-#define FILE_(name, text) \
-  { name, text, 0, false, false, NULL }
-
-/// A case of #include: the files the test handler knows, a source and what it gives.
-typedef struct IncludeRow {
-  /// The name of the case, for the messages.
-  const char *name;
-  /// The files, ending with an entry whose name is NULL; NULL for no handler at all.
-  const PPTestFile *files;
-  /// The NUL-terminated source of "test.c".
-  const char *src;
-  /// The expected diagnostics, described as PPFixture_describeDiags() does without ranges.
-  const char *diags;
-  /// The expected output (see PPFixture_run()).
-  const char *output;
-  /// The expected log of the handler (see PPFixture::includeLog), or NULL if it is not checked.
-  const char *log;
-} IncludeRow;
-
-/// A case of an include guard: like IncludeRow, with the number of loads instead of the log.
-typedef struct GuardRow {
-  /// The row; its log is NULL.
-  IncludeRow row;
-  /// The expected number of loads (see PPFixture::loads).
-  size_t loads;
-} GuardRow;
-
 // clang-format off
 /// Entering and leaving a file, and the forms of the operand and their diagnostics.
 static const IncludeRow s_rows[] = {
@@ -183,8 +152,8 @@ static const IncludeRow s_rows[] = {
 /// The files of a case of include guards with only b.h, whose identity is 1.
 #define B_FILE(text) FILES(FILE_ID("b.h", 1, text))
 
-/// Include guards.
-static const GuardRow s_guardRows[] = {
+/// Include guards: the number of loads is checked instead of the log.
+static const IncludeLoadsRow s_guardRows[] = {
     {{"G1", B_FILE(G1_TEXT), TWICE, "", "b $", NULL}, 1},
     {{"G2", B_FILE("/* c */\n\n # ifndef B_H // x\n#define B_H\nb\n# endif /* y */\n// tail\n\n"),
       TWICE, "", "b $", NULL}, 1},
@@ -236,67 +205,6 @@ static const GuardRow s_guardRows[] = {
 };
 // clang-format on
 
-/// \param files The files of a row, ending with an entry whose name is NULL.
-/// \return their number.
-static size_t countFiles(const PPTestFile *files) {
-  size_t count = 0;
-  while (files[count].name)
-    ++count;
-  return count;
-}
-
-/// Initialize \p f with a preprocessor that knows \p files (unless it is NULL: then no handler is
-/// set) and is started on \p src as "test.c".
-///
-/// \param f The fixture.
-/// \param files The files, ending with an entry whose name is NULL, or NULL.
-/// \param src The NUL-terminated source.
-static void initWithFiles(PPFixture *f, const PPTestFile *files, const char *src) {
-  PPFixture_initUnstarted(f);
-  if (files)
-    PPFixture_setFiles(f, files, countFiles(files));
-  PPFixture_startBuffer(f, src, strlen(src), "test.c");
-}
-
-/// Check a case of s_rows or s_guardRows.
-///
-/// \param row The row.
-/// \param loads The expected number of loads (see PPFixture::loads), or 0 if it is not checked.
-/// \return true if it gives the expected diagnostics, output and log; otherwise the details have
-///   been printed.
-static bool checkRow(const IncludeRow *row, size_t loads) {
-  PPFixture f;
-  initWithFiles(&f, row->files, row->src);
-  StringBuffer out, diags;
-  StringBuffer_init(&out);
-  StringBuffer_init(&diags);
-  PPFixture_run(&f, &out);
-  PPFixture_describeDiags(&f, false, &diags);
-  bool ok = strcmp(out.data, row->output) == 0 && strcmp(diags.data, row->diags) == 0 &&
-      (!row->log || strcmp(f.includeLog.data, row->log) == 0) && (!loads || f.loads == loads);
-  if (!ok) {
-    printf(
-        "  %s: source:\n%s\n  expected output: '%s'\n  actual:          '%s'\n"
-        "  expected diagnostics: '%s'\n  actual:               '%s'\n"
-        "  expected log: '%s'\n  actual:       '%s'\n"
-        "  expected loads: %zu (0: not checked)\n  actual:         %zu\n",
-        row->name,
-        row->src,
-        row->output,
-        out.data,
-        row->diags,
-        diags.data,
-        row->log ? row->log : "(not checked)",
-        f.includeLog.data,
-        loads,
-        f.loads);
-  }
-  StringBuffer_done(&diags);
-  StringBuffer_done(&out);
-  PPFixture_done(&f);
-  return ok;
-}
-
 /// Fail the test if any case of a table failed.
 ///
 /// \param failures The number of cases that failed; their details have been printed.
@@ -313,18 +221,14 @@ static void checkFailures(size_t failures, size_t count) {
 static void test_table(void) {
   size_t failures = 0;
   for (size_t i = 0; i != COUNT_OF(s_rows); ++i)
-    if (!checkRow(&s_rows[i], 0))
+    if (!checkIncludeRow(&s_rows[i], 0))
       ++failures;
   checkFailures(failures, COUNT_OF(s_rows));
 }
 
 /// The cases of s_guardRows: include guards.
 static void test_guard_table(void) {
-  size_t failures = 0;
-  for (size_t i = 0; i != COUNT_OF(s_guardRows); ++i)
-    if (!checkRow(&s_guardRows[i].row, s_guardRows[i].loads))
-      ++failures;
-  checkFailures(failures, COUNT_OF(s_guardRows));
+  checkFailures(checkIncludeLoadsRows(s_guardRows, COUNT_OF(s_guardRows)), COUNT_OF(s_guardRows));
 }
 
 /// Check that \p src preprocesses with \p files to \p output with the diagnostics \p diags.
@@ -336,7 +240,7 @@ static void test_guard_table(void) {
 static void
 checkInclude(const PPTestFile *files, const char *src, const char *diags, const char *output) {
   IncludeRow row = {"direct", files, src, diags, output, NULL};
-  TEST_ASSERT(checkRow(&row, 0), "unexpected results");
+  TEST_ASSERT(checkIncludeRow(&row, 0), "unexpected results");
 }
 
 /// \param f The fixture.
@@ -359,7 +263,7 @@ static size_t bufferCount(PPFixture *f) {
 /// #include, described after the next buffer was started.
 static void test_describe_earlier_continuation(void) {
   PPFixture f;
-  initWithFiles(&f, FILES(FILE_("b.h", "b\n")), "#include \\\n\"nope.h\"\n");
+  PPFixture_initWithFiles(&f, FILES(FILE_("b.h", "b\n")), "#include \\\n\"nope.h\"\n");
   StringBuffer out, diags;
   StringBuffer_init(&out);
   StringBuffer_init(&diags);
@@ -390,7 +294,7 @@ static void test_no_reason(void) {
 /// normally; PP_stop() with two files open.
 static void test_after_stop(void) {
   PPFixture f;
-  initWithFiles(&f, FILES(FILE_("b.h", "b\n")), "a\n#include \"nope.h\"\nb\n#error c\n");
+  PPFixture_initWithFiles(&f, FILES(FILE_("b.h", "b\n")), "a\n#include \"nope.h\"\nb\n#error c\n");
   StringBuffer out;
   StringBuffer_init(&out);
   PPFixture_run(&f, &out);
@@ -406,7 +310,7 @@ static void test_after_stop(void) {
   PPFixture_done(&f);
 
   // Stop while a.h and b.h are open, inside conditionals of each.
-  initWithFiles(
+  PPFixture_initWithFiles(
       &f,
       FILES(FILE_("a.h", "#if 1\n#include \"b.h\"\n#endif\n"), FILE_("b.h", "#if 1\nb c\n")),
       "#if 1\n#include \"a.h\"\n#endif\n");
@@ -422,6 +326,27 @@ static void test_after_stop(void) {
   PPFixture_done(&f);
 }
 
+/// A #warning in a system header is dropped; one in another header is reported.
+static void test_system_warning(void) {
+  static const PPTestFile files[] = {
+      {"s.h", "#warning sys\ns\n", 0, true, false, NULL},
+      {"m.h", "#warning mine\nm\n", 0, false, false, NULL},
+      {NULL, NULL, 0, false, false, NULL},
+  };
+  PPFixture f;
+  PPFixture_initWithFiles(&f, files, "#include \"s.h\"\n#include \"m.h\"\n");
+  StringBuffer out, diags;
+  StringBuffer_init(&out);
+  StringBuffer_init(&diags);
+  PPFixture_run(&f, &out);
+  PPFixture_describeDiags(&f, false, &diags);
+  TEST_ASSERT(strcmp(out.data, "s $ m $") == 0, "the tokens of both files");
+  TEST_ASSERT(strcmp(diags.data, "warning m.h:1:2 mine") == 0, "only the other header's warning");
+  StringBuffer_done(&diags);
+  StringBuffer_done(&out);
+  PPFixture_done(&f);
+}
+
 /// The system mark of included files, and warnings in a system header.
 static void test_system(void) {
   static const PPTestFile files[] = {
@@ -431,7 +356,7 @@ static void test_system(void) {
       {NULL, NULL, 0, false, false, NULL},
   };
   PPFixture f;
-  initWithFiles(&f, files, "#include \"s.h\"\n#include \"u.h\"\n#include \"m.h\"\nt\n");
+  PPFixture_initWithFiles(&f, files, "#include \"s.h\"\n#include \"u.h\"\n#include \"m.h\"\nt\n");
   SourceMgr *sm = &f.tsm.sm;
   static const struct {
     char text;
@@ -460,7 +385,7 @@ static void test_system(void) {
 /// The include location of the tokens of included files.
 static void test_include_loc(void) {
   PPFixture f;
-  initWithFiles(
+  PPFixture_initWithFiles(
       &f, FILES(FILE_("b.h", "b\n#include \"c.h\"\n"), FILE_("c.h", "c\n")), "#include \"b.h\"\n");
   SourceMgr *sm = &f.tsm.sm;
   Token b = nextToken(&f);
@@ -483,7 +408,7 @@ static void test_start_file(void) {
   PPFixture f;
   PPFixture_initUnstarted(&f);
   const PPTestFile *files = FILES(FILE_("b.h", "b\n"));
-  PPFixture_setFiles(&f, files, countFiles(files));
+  PPFixture_setFiles(&f, files, countTestFiles(files));
   const char *src = "#include \"b.h\"\n";
   size_t len = strlen(src);
   char *data = xmalloc(len + 1);
@@ -581,7 +506,7 @@ static void test_many_loads(void) {
   PPFixture f;
   PPFixture_initUnstarted(&f);
   const PPTestFile *files = FILES(FILE_("b.h", "b\n"));
-  PPFixture_setFiles(&f, files, countFiles(files));
+  PPFixture_setFiles(&f, files, countTestFiles(files));
   PPFixture_startBuffer(&f, src.data, src.length, "test.c");
   size_t before = bufferCount(&f);
   StringBuffer out;
@@ -604,7 +529,7 @@ static void test_many_loads(void) {
 /// \param notes The number of notes after it.
 static void checkOnlyError(const char *src, const char *error, unsigned notes) {
   PPFixture f;
-  initWithFiles(&f, FILES(FILE_("b.h", "b\n")), src);
+  PPFixture_initWithFiles(&f, FILES(FILE_("b.h", "b\n")), src);
   StringBuffer out;
   StringBuffer_init(&out);
   PPFixture_run(&f, &out);
@@ -644,7 +569,7 @@ static void test_cancelled(void) {
        ""},
   };
   for (size_t i = 0; i != COUNT_OF(rows); ++i)
-    TEST_ASSERT(checkRow(&rows[i], 0), "unexpected results");
+    TEST_ASSERT(checkIncludeRow(&rows[i], 0), "unexpected results");
 }
 
 /// Files c<FIRST>.h to c<LAST>.h, each but the last including the next one on its first line and
@@ -701,7 +626,7 @@ static void checkNested(int first, int last, const char *diags) {
   for (int n = last; n >= first; --n)
     StringBuffer_appendSprintf(&expected, "%st%d $", n == last ? "" : " ", n);
   IncludeRow row = {"nested", nf.files, src, diags, expected.data, NULL};
-  TEST_ASSERT(checkRow(&row, 0), "unexpected results");
+  TEST_ASSERT(checkIncludeRow(&row, 0), "unexpected results");
   StringBuffer_done(&expected);
   NestedFiles_done(&nf);
 }
@@ -716,7 +641,7 @@ static void test_nesting_limit(void) {
 /// again after it.
 static void test_recursive_include(void) {
   PPFixture f;
-  initWithFiles(
+  PPFixture_initWithFiles(
       &f,
       FILES(FILE_("r.h", "#include \"r.h\"\n#include \"r.h\"\nx\n"), FILE_("o.h", "o\n")),
       "#include \"r.h\"\n#include \"o.h\"\n");
@@ -755,7 +680,7 @@ static void checkLoads(
     const char *log,
     size_t loads) {
   IncludeRow row = {"direct", files, src, diags, output, log};
-  TEST_ASSERT(checkRow(&row, loads), "unexpected results");
+  TEST_ASSERT(checkIncludeRow(&row, loads), "unexpected results");
 }
 
 /// An unterminated string literal of one '"' as the first token of an operand that comes from
@@ -849,41 +774,23 @@ static void test_limit_flag_reset(void) {
   NestedFiles_done(&nf);
 }
 
-/// Start \p src as a new top-level buffer of \p f, run it and check its output and the log of
-/// the handler for it.
-///
-/// \param f The fixture.
-/// \param src The source.
-/// \param output The expected output.
-/// \param log The expected log of the handler for this buffer.
-static void checkNextBuffer(PPFixture *f, const char *src, const char *output, const char *log) {
-  StringBuffer_clear(&f->includeLog);
-  PPFixture_startBuffer(f, src, strlen(src), "next.c");
-  StringBuffer out;
-  StringBuffer_init(&out);
-  PPFixture_run(f, &out);
-  if (strcmp(out.data, output) != 0 || strcmp(f->includeLog.data, log) != 0)
-    printf("  source:\n%s\n  output: '%s'\n  log: '%s'\n", src, out.data, f->includeLog.data);
-  TEST_ASSERT(strcmp(out.data, output) == 0, "the output");
-  TEST_ASSERT(strcmp(f->includeLog.data, log) == 0, "the log of the handler");
-  StringBuffer_done(&out);
-}
-
 /// A guarded file entered in one top-level buffer is not loaded again in the next ones, also
 /// after a buffer that stopped at a fatal error.
 static void test_guard_across_buffers(void) {
+  static const char next1[] = "#include \"b.h\"\nx\n";
+  static const char next2[] = "#include \"nope.h\"\n";
+  static const char next3[] = "#include \"b.h\"\ny\n";
   PPFixture f;
-  initWithFiles(&f, B_FILE(G1_TEXT), "#include \"b.h\"\n");
-  StringBuffer out;
-  StringBuffer_init(&out);
-  PPFixture_run(&f, &out);
-  TEST_ASSERT(strcmp(out.data, "b $") == 0, "b.h is read in the first buffer");
-  TEST_ASSERT(strcmp(f.includeLog.data, "F\"b.h\"@0 L1") == 0, "b.h is loaded");
-  checkNextBuffer(&f, "#include \"b.h\"\nx\n", "x $", "F\"b.h\"@0");
-  checkNextBuffer(&f, "#include \"nope.h\"\n", "", "F\"nope.h\"@0");
-  checkNextBuffer(&f, "#include \"b.h\"\ny\n", "y $", "F\"b.h\"@0");
+  PPFixture_initWithFiles(&f, B_FILE(G1_TEXT), "#include \"b.h\"\n");
+  // b.h is read and loaded in the first buffer.
+  PPFixture_expectRest(&f, "b $", NULL, "F\"b.h\"@0 L1");
+  PPFixture_startBuffer(&f, next1, strlen(next1), "next.c");
+  PPFixture_expectRest(&f, "x $", NULL, "F\"b.h\"@0");
+  PPFixture_startBuffer(&f, next2, strlen(next2), "next.c");
+  PPFixture_expectRest(&f, "", NULL, "F\"nope.h\"@0");
+  PPFixture_startBuffer(&f, next3, strlen(next3), "next.c");
+  PPFixture_expectRest(&f, "y $", NULL, "F\"b.h\"@0");
   TEST_ASSERT(f.loads == 1, "one load");
-  StringBuffer_done(&out);
   PPFixture_done(&f);
 }
 
@@ -915,7 +822,8 @@ static void test_guard_diags_once(void) {
 /// \param line The line of test.c that the chain names.
 static void checkMacroIncludeLoc(const char *src, size_t qOffset, int line) {
   PPFixture f;
-  initWithFiles(&f, FILES(FILE_("b.h", "#include \"c.h\"\nb\n"), FILE_("c.h", "#error x\n")), src);
+  PPFixture_initWithFiles(
+      &f, FILES(FILE_("b.h", "#include \"c.h\"\nb\n"), FILE_("c.h", "#error x\n")), src);
   SourceMgr *sm = &f.tsm.sm;
   char *rendered = NULL;
   size_t renderedSize = 0;
@@ -974,11 +882,11 @@ static void test_byte_order_mark(void) {
       "",
       "7 $",
       "F\"g.h\"@0 L1 F\"g.h\"@0"};
-  TEST_ASSERT(checkRow(&guarded, 0), "the header is guarded");
+  TEST_ASSERT(checkIncludeRow(&guarded, 0), "the header is guarded");
 
   checkInclude(FILES(FILE_("e.h", BOM "@\n")), "#include \"e.h\"\nx\n", "", "@ $ x $");
   PPFixture f;
-  initWithFiles(&f, FILES(FILE_("e.h", BOM "@\n")), "#include \"e.h\"\nx\n");
+  PPFixture_initWithFiles(&f, FILES(FILE_("e.h", BOM "@\n")), "#include \"e.h\"\nx\n");
   Token tok = nextToken(&f);
   TEST_ASSERT(tok.kind == TOK_OTHER && *tok.range.start == '@', "the token of e.h");
   SourceBufferLineInfo info;
@@ -1019,6 +927,7 @@ int test_pp_include_main(void) {
   PPFixture_runIsolated(
       test_describe_earlier_continuation, "a diagnostic in an earlier continuation buffer");
   PPFixture_runIsolated(test_system, "system headers");
+  PPFixture_runIsolated(test_system_warning, "#warning in a system header");
   PPFixture_runIsolated(test_include_loc, "include locations");
   PPFixture_runIsolated(test_start_file, "PP_startFile()");
   PPFixture_runIsolated(test_handler_name, "the name reported by the handler");

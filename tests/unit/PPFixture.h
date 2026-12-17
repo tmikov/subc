@@ -40,8 +40,8 @@ typedef struct PPFixture {
   /// The number of \c files.
   size_t fileCount;
   /// What the test handler was asked, in order, separated by single spaces: `F"NAME"@H` or
-  /// `F<NAME>@H` for find() (H: the includer handle in decimal), `LN` for load() (N: the
-  /// handle).
+  /// `F<NAME>@H` for find() (H: the includer handle in decimal), with N in place of F if
+  /// find() is asked with PP_INCLUDE_FLAG_NEXT, `LN` for load() (N: the handle).
   StringBuffer includeLog;
   /// The number of loads after which load() fails with the reason "too many loads"; 10,000
   /// unless a test changes it.
@@ -52,14 +52,74 @@ typedef struct PPFixture {
 
 /// Set the files and install the test handler. \p files must outlive the fixture's use.
 ///
-/// The handler's find() matches the name exactly, whatever the form and the includer, and fails
-/// the test if its flags are not 0; load() returns a copy of the text of the file. Both log what
-/// they were asked in \c includeLog. Must be called before the first buffer is started.
+/// The handler's find() returns the first file whose name is the name asked, whatever the form;
+/// with PP_INCLUDE_FLAG_NEXT, the first one after the includer in \p files, so that two entries
+/// with the same name stand for files of that name in two directories. It fails the test if a
+/// flag other than PP_INCLUDE_FLAG_NEXT is set. load() returns a copy of the text of the file. Both
+/// log what they were asked in \c includeLog. Must be called before the first buffer is started.
 ///
 /// \param f The fixture (must not be NULL), initialized with PPFixture_initUnstarted().
 /// \param files The files.
 /// \param count Their number.
 void PPFixture_setFiles(PPFixture *f, const PPTestFile *files, size_t count);
+
+/// The files of a test, ending with an entry whose name is NULL.
+#define FILES(...) ((const PPTestFile[]){__VA_ARGS__, {NULL, NULL, 0, false, false, NULL}})
+
+/// A file with a name and a text.
+#define FILE_(name, text) \
+  { name, text, 0, false, false, NULL }
+
+/// A case of #include: the files the test handler knows, a source and what it gives.
+typedef struct IncludeRow {
+  /// The name of the case, for the messages.
+  const char *name;
+  /// The files, ending with an entry whose name is NULL; NULL for no handler at all.
+  const PPTestFile *files;
+  /// The NUL-terminated source of "test.c".
+  const char *src;
+  /// The expected diagnostics, described as PPFixture_describeDiags() does without ranges.
+  const char *diags;
+  /// The expected output (see PPFixture_run()).
+  const char *output;
+  /// The expected log of the handler (see PPFixture::includeLog), or NULL if it is not checked.
+  const char *log;
+} IncludeRow;
+
+/// \param files The files of a test, ending with an entry whose name is NULL.
+/// \return their number.
+size_t countTestFiles(const PPTestFile *files);
+
+/// Initialize \p f with a preprocessor that knows \p files (unless it is NULL: then no handler is
+/// set) and is started on \p src as "test.c".
+///
+/// \param f The fixture (must not be NULL).
+/// \param files The files, ending with an entry whose name is NULL, or NULL.
+/// \param src The NUL-terminated source.
+void PPFixture_initWithFiles(PPFixture *f, const PPTestFile *files, const char *src);
+
+/// Check a case of #include in a fixture of its own.
+///
+/// \param row The case.
+/// \param loads The expected number of loads (see PPFixture::loads), or 0 if it is not checked.
+/// \return true if it gives the expected diagnostics, output and log; otherwise the details have
+///   been printed.
+bool checkIncludeRow(const IncludeRow *row, size_t loads);
+
+/// A case of #include whose number of loads is checked.
+typedef struct IncludeLoadsRow {
+  /// The case.
+  IncludeRow row;
+  /// The expected number of loads (see PPFixture::loads).
+  size_t loads;
+} IncludeLoadsRow;
+
+/// Check every case of \p rows with checkIncludeRow() and its number of loads.
+///
+/// \param rows The cases.
+/// \param count Their number.
+/// \return the number of cases that failed; their details have been printed.
+size_t checkIncludeLoadsRows(const IncludeLoadsRow *rows, size_t count);
 
 /// Initialize \p f with a preprocessor started on a copy of \p src.
 ///
@@ -90,17 +150,40 @@ void PPFixture_initUnstarted(PPFixture *f);
 /// \param name The NUL-terminated name of the buffer, or NULL for a buffer without a name.
 void PPFixture_startBuffer(PPFixture *f, const char *src, size_t len, const char *name);
 
+/// Initialize \p f with a preprocessor that has run \p defs as a top-level buffer of its own,
+/// named "defs.c", and is started on \p src as a second one, "test.c", so that \p src starts
+/// at line 1 with the definitions in effect. Fail the test if the definitions produce output
+/// or diagnostics.
+///
+/// \param f The fixture (must not be NULL).
+/// \param defs The NUL-terminated definitions.
+/// \param src The NUL-terminated source.
+void PPFixture_initAfterDefs(PPFixture *f, const char *defs, const char *src);
+
 /// Stop the preprocessor and release everything in \p f.
 ///
 /// \param f The fixture (must not be NULL).
 void PPFixture_done(PPFixture *f);
 
 /// Preprocess the rest of the buffer and describe the output tokens in \p out, separated by
-/// single spaces: white space is dropped, a new-line is "$", every other token is its spelling.
+/// single spaces: white space is dropped, a new-line is "$", TOK_PRAGMA is "#pragma[",
+/// TOK_PRAGMA_END is "]", every other token is its spelling.
 ///
 /// \param f The fixture (must not be NULL).
 /// \param out Receives the description (initialized, must not be NULL).
 void PPFixture_run(PPFixture *f, StringBuffer *out);
+
+/// Preprocess the rest of the buffer of \p f and check its output (see PPFixture_run()), the
+/// diagnostics captured since the last check, without their ranges (see
+/// PPFixture_describeDiags()), and the log of the handler since the last check (see
+/// PPFixture::includeLog); on a mismatch, print the details and fail the test. Then clear the
+/// diagnostics and the log, so that the next check sees only what follows.
+///
+/// \param f The fixture (must not be NULL).
+/// \param output The expected output.
+/// \param diags The expected diagnostics, or NULL if they are not checked.
+/// \param log The expected log, or NULL if it is not checked.
+void PPFixture_expectRest(PPFixture *f, const char *output, const char *diags, const char *log);
 
 /// Describe the captured diagnostics of \p f in \p out, separated by " / ", each
 /// "KIND L:C+N message", where KIND is "error", "warning", "note" or "fatal", L and C are the
@@ -207,6 +290,16 @@ bool checkSource(const char *name, const char *src, const char *diags, const cha
 /// \param rows The cases.
 /// \param count Their number.
 void checkPPRows(const PPRow *rows, size_t count);
+
+/// Check each case of \p rows in a fresh fixture initialized with PPFixture_initAfterDefs(), so
+/// that the case starts at line 1 with the definitions in effect. Compare the output (see
+/// PPFixture_run()) and the diagnostics, without their ranges (see PPFixture_describeDiags()); fail
+/// the test after printing all the failures.
+///
+/// \param defs The definitions shared by the cases: they must produce no output or diagnostics.
+/// \param rows The cases.
+/// \param count Their number.
+void checkPPRowsAfterDefs(const char *defs, const PPRow *rows, size_t count);
 
 /// Run \p fn in a forked child that must exit successfully within a few seconds, so a crash or
 /// a hang fails only that test function.

@@ -52,15 +52,19 @@ static bool testFind(
     unsigned flags,
     PPIncludeFile *file) {
   PPFixture *f = context;
-  TEST_ASSERT(flags == 0, "find() is asked with no flags");
+  TEST_ASSERT((flags & ~(unsigned)PP_INCLUDE_FLAG_NEXT) == 0, "find() is asked with known flags");
   separateLogEntry(&f->includeLog);
   StringBuffer_appendSprintf(
       &f->includeLog,
-      form == PP_INCLUDE_QUOTED ? "F\"%.*s\"@%ju" : "F<%.*s>@%ju",
+      form == PP_INCLUDE_QUOTED ? "%c\"%.*s\"@%ju" : "%c<%.*s>@%ju",
+      flags & PP_INCLUDE_FLAG_NEXT ? 'N' : 'F',
       (int)name.length,
       name.data,
       (uintmax_t)includer);
-  for (size_t i = 0; i != f->fileCount; ++i) {
+  // The handle of a file is its index + 1: a search for the next file starts at the index of
+  // the includer + 1.
+  size_t first = flags & PP_INCLUDE_FLAG_NEXT ? (size_t)includer : 0;
+  for (size_t i = first; i < f->fileCount; ++i) {
     if (StringRef_equals(name, StringRef_fromCString(f->files[i].name))) {
       file->handle = i + 1;
       file->identity = f->files[i].identity ? f->files[i].identity : file->handle;
@@ -100,6 +104,99 @@ void PPFixture_setFiles(PPFixture *f, const PPTestFile *files, size_t count) {
   f->fileCount = count;
   PPIncludeHandler handler = {.context = f, .find = testFind, .load = testLoad};
   PP_setIncludeHandler(&f->pp, &handler);
+}
+
+size_t countTestFiles(const PPTestFile *files) {
+  size_t count = 0;
+  while (files[count].name)
+    ++count;
+  return count;
+}
+
+void PPFixture_initWithFiles(PPFixture *f, const PPTestFile *files, const char *src) {
+  PPFixture_initUnstarted(f);
+  if (files)
+    PPFixture_setFiles(f, files, countTestFiles(files));
+  PPFixture_startBuffer(f, src, strlen(src), "test.c");
+}
+
+bool checkIncludeRow(const IncludeRow *row, size_t loads) {
+  PPFixture f;
+  PPFixture_initWithFiles(&f, row->files, row->src);
+  StringBuffer out, diags;
+  StringBuffer_init(&out);
+  StringBuffer_init(&diags);
+  PPFixture_run(&f, &out);
+  PPFixture_describeDiags(&f, false, &diags);
+  bool ok = strcmp(out.data, row->output) == 0 && strcmp(diags.data, row->diags) == 0 &&
+      (!row->log || strcmp(f.includeLog.data, row->log) == 0) && (!loads || f.loads == loads);
+  if (!ok) {
+    printf(
+        "  %s: source:\n%s\n  expected output: '%s'\n  actual:          '%s'\n"
+        "  expected diagnostics: '%s'\n  actual:               '%s'\n"
+        "  expected log: '%s'\n  actual:       '%s'\n"
+        "  expected loads: %zu (0: not checked)\n  actual:         %zu\n",
+        row->name,
+        row->src,
+        row->output,
+        out.data,
+        row->diags,
+        diags.data,
+        row->log ? row->log : "(not checked)",
+        f.includeLog.data,
+        loads,
+        f.loads);
+  }
+  StringBuffer_done(&diags);
+  StringBuffer_done(&out);
+  PPFixture_done(&f);
+  return ok;
+}
+
+size_t checkIncludeLoadsRows(const IncludeLoadsRow *rows, size_t count) {
+  size_t failures = 0;
+  for (size_t i = 0; i != count; ++i)
+    if (!checkIncludeRow(&rows[i].row, rows[i].loads))
+      ++failures;
+  return failures;
+}
+
+void PPFixture_initAfterDefs(PPFixture *f, const char *defs, const char *src) {
+  PPFixture_initUnstarted(f);
+  PPFixture_startBuffer(f, defs, strlen(defs), "defs.c");
+  StringBuffer out;
+  StringBuffer_init(&out);
+  PPFixture_run(f, &out);
+  TEST_ASSERT(out.length == 0, "the definitions produce no output");
+  TEST_ASSERT(TestSourceMgr_getDiagnosticCount(&f->tsm) == 0, "the definitions are valid");
+  StringBuffer_done(&out);
+  PPFixture_startBuffer(f, src, strlen(src), "test.c");
+}
+
+void PPFixture_expectRest(PPFixture *f, const char *output, const char *diags, const char *log) {
+  StringBuffer out, d;
+  StringBuffer_init(&out);
+  StringBuffer_init(&d);
+  PPFixture_run(f, &out);
+  PPFixture_describeDiags(f, false, &d);
+  if (strcmp(out.data, output) != 0 || (diags && strcmp(d.data, diags) != 0) ||
+      (log && strcmp(f->includeLog.data, log) != 0)) {
+    printf(
+        "  expected output: '%s'\n  actual:          '%s'\n"
+        "  expected diagnostics: '%s'\n  actual:               '%s'\n"
+        "  expected log: '%s'\n  actual:       '%s'\n",
+        output,
+        out.data,
+        diags ? diags : "(not checked)",
+        d.data,
+        log ? log : "(not checked)",
+        f->includeLog.data);
+    TEST_FAIL("unexpected results");
+  }
+  TestSourceMgr_clearDiagnostics(&f->tsm);
+  StringBuffer_clear(&f->includeLog);
+  StringBuffer_done(&d);
+  StringBuffer_done(&out);
 }
 
 void PPFixture_startBuffer(PPFixture *f, const char *src, size_t len, const char *name) {
@@ -142,6 +239,10 @@ void PPFixture_run(PPFixture *f, StringBuffer *out) {
       StringBuffer_pushBack(out, ' ');
     if (tok->kind == TOK_EOL)
       StringBuffer_pushBack(out, '$');
+    else if (tok->kind == TOK_PRAGMA)
+      StringBuffer_append(out, "#pragma[");
+    else if (tok->kind == TOK_PRAGMA_END)
+      StringBuffer_pushBack(out, ']');
     else
       StringBuffer_appendSequence(out, tok->range.start, tok->range.end);
   }
@@ -309,6 +410,38 @@ void checkPPRows(const PPRow *rows, size_t count) {
   for (size_t i = 0; i != count; ++i)
     if (!checkSource(rows[i].name, rows[i].src, rows[i].diags, rows[i].output))
       ++failures;
+  if (failures) {
+    printf("  %zu of %zu cases failed\n", failures, count);
+    TEST_FAIL("unexpected results");
+  }
+}
+
+void checkPPRowsAfterDefs(const char *defs, const PPRow *rows, size_t count) {
+  size_t failures = 0;
+  for (size_t i = 0; i != count; ++i) {
+    PPFixture f;
+    PPFixture_initAfterDefs(&f, defs, rows[i].src);
+    StringBuffer out, diags;
+    StringBuffer_init(&out);
+    StringBuffer_init(&diags);
+    PPFixture_run(&f, &out);
+    PPFixture_describeDiags(&f, false, &diags);
+    if (strcmp(out.data, rows[i].output) != 0 || strcmp(diags.data, rows[i].diags) != 0) {
+      printf(
+          "  %s: source:\n%s\n  expected output: '%s'\n  actual:          '%s'\n"
+          "  expected diagnostics: '%s'\n  actual:               '%s'\n",
+          rows[i].name,
+          rows[i].src,
+          rows[i].output,
+          out.data,
+          rows[i].diags,
+          diags.data);
+      ++failures;
+    }
+    StringBuffer_done(&diags);
+    StringBuffer_done(&out);
+    PPFixture_done(&f);
+  }
   if (failures) {
     printf("  %zu of %zu cases failed\n", failures, count);
     TEST_FAIL("unexpected results");

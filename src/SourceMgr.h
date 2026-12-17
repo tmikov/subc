@@ -122,6 +122,12 @@ typedef enum WarningID {
   WARN_MULTICHAR,
   /// A macro expansion produced 'defined' in a #if expression.
   WARN_EXPANSION_TO_DEFINED,
+  /// A #warning directive.
+  WARN_PP_WARNING_DIRECTIVE,
+  /// #include_next in the top-level buffer, which searches like #include.
+  WARN_INCLUDE_NEXT_OUTSIDE_HEADER,
+  /// #pragma once in the top-level buffer, where it has no effect.
+  WARN_PRAGMA_ONCE_OUTSIDE_HEADER,
 
   WARN_COUNT ///< Total number of warning IDs
 } WarningID;

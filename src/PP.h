@@ -6,21 +6,34 @@
 ///
 /// PP reads the preprocessing tokens of a source buffer, executes the preprocessing directives
 /// and macro-expands the rest (C11 6.10.3), returning the resulting tokens one at a time from
-/// PP_next().
+/// PP_next(). Besides C11 it implements GNU line markers and the extensions of GCC and Clang
+/// that the system headers of Linux use: named variable arguments and the comma rule, #warning,
+/// #include_next and #pragma once.
 ///
-/// Implemented: object-like and function-like macros with the # and ## operators and
-/// __VA_ARGS__, #undef, #error, #line and GNU line markers (`# 33 "file" 1 3`; their operands,
-/// after the number of a line marker, are macro-expanded first; the flags after the file name
-/// are checked and ignored; unlike GCC, the line number must be at least 1 like that of #line,
-/// so GCC's `# 0 "<built-in>"` markers are rejected), and the conditional
-/// directives #if, #ifdef, #ifndef, #elif, #else and #endif with the `defined` operator (C11
-/// 6.10.1). A conditional belongs to the buffer it was opened in: those still open at the end
-/// of the buffer are reported there, and PP_stop() discards them silently. In a skipped group
-/// malformed character constants and string literals are not reported, and only the
-/// conditional directives are recognized. The names of the predefined macros and `defined` are
-/// reserved (C11 6.10.8p2): #define or #undef of `defined` is an error, and of a predefined
-/// macro name a warning (WARN_BUILTIN_MACRO_REDEFINED). Not implemented yet: #pragma (reported
-/// as an invalid preprocessing directive, and ignored in a skipped group) and _Pragma.
+/// Macros are object-like or function-like, with the # and ## operators and __VA_ARGS__, and
+/// #undef removes them. As a GNU extension, the variable arguments may be named by a last
+/// parameter written `name...`; __VA_ARGS__ in the replacement list of such a macro does not
+/// stand for them and is an ordinary identifier. In a variadic macro, a comma followed by ## and
+/// the variable arguments is not a paste (GNU's comma rule). If the invocation has no argument for
+/// them at all (`f(1)` for `f(a, ...)`, `g()` for `g(...)`; an empty argument after a comma is not
+/// omitted) and no ## follows them, the comma is removed, with the white space before it; a comma
+/// that is itself the right operand of ## is then not pasted either (`x ## , ## __VA_ARGS__` gives
+/// x, as in Clang). Otherwise the comma stays, followed by the arguments unexpanded (as any
+/// operand of ##), after one white space if white space came before them in the invocation, or by
+/// a placemarker if they are empty. The names of the predefined macros and `defined`
+/// are reserved (C11 6.10.8p2): #define or #undef of `defined` is an error, and of a predefined
+/// macro name a warning (WARN_BUILTIN_MACRO_REDEFINED).
+///
+/// #error reports an error and #warning a warning (WARN_PP_WARNING_DIRECTIVE) at the directive
+/// name; the message is the tokens of the rest of the line. #line and GNU line markers
+/// (`# 33 "file" 1 3`) set the presumed line and file; their operands, after the number of a line
+/// marker, are macro-expanded first; the flags after the file name are checked and ignored; unlike
+/// GCC, the line number must be at least 1 like that of #line, so GCC's `# 0 "<built-in>"` markers
+/// are rejected. The conditional directives are #if, #ifdef, #ifndef, #elif, #else and #endif, with
+/// the `defined` operator (C11 6.10.1). A conditional belongs to the buffer it was opened in:
+/// those still open at the end of the buffer are reported there, and PP_stop() discards them
+/// silently. In a skipped group malformed character constants and string literals are not
+/// reported, and only the conditional directives are recognized.
 ///
 /// #include asks the embedder for the file through the handler set with PP_setIncludeHandler() (see
 /// PPInclude.h). If the operand starts with '<' or '"', it is a header name as written in the
@@ -52,6 +65,66 @@
 /// reported and the preprocessor stops: the open conditionals and files are discarded silently, and
 /// PP_next() returns TOK_EOF until the next top-level buffer is started. #include in a skipped
 /// group is ignored.
+///
+/// GNU's #include_next has the operand forms, the diagnostics (with its own name in their
+/// messages) and the effects of #include. In an included file it asks the handler to search after
+/// the place where that file was found (PP_INCLUDE_FLAG_NEXT). In the top-level buffer it is
+/// warned about (WARN_INCLUDE_NEXT_OUTSIDE_HEADER) and searches like #include.
+///
+/// A #pragma directive (C11 6.10.6) is delivered by PP_next() as a pragma run:
+///
+///     TOK_PRAGMA   token token ...   TOK_PRAGMA_END
+///
+/// TOK_PRAGMA is located at the word `pragma` of the directive. The tokens between are those of
+/// the rest of the line, not macro-expanded, in the order written, with exactly one TOK_WHITESPACE
+/// between two tokens that white space or comments separated, and none before the first one or
+/// after the last; an empty pragma is a run without tokens. Its literals are lexed quietly, as for
+/// #error: a malformed one keeps TOKEN_FLAG_ERROR and is not reported. TOK_PRAGMA_END has an empty
+/// range at the end of the line (the start of its new-line, or the end of the buffer). The line
+/// produces no TOK_EOL. A consumer that does not care about pragmas skips from TOK_PRAGMA to
+/// TOK_PRAGMA_END. In a skipped group #pragma is ignored. Among the arguments of a macro
+/// invocation it is an error, located at the directive name, and the line is dropped. Like any
+/// directive, a #pragma before the #ifndef of an include guard or after its #endif means the file
+/// is not guarded.
+///
+/// The _Pragma operator (C11 6.10.9) is delivered as the same run. It is recognized on the tokens
+/// PP_next() returns, after macro expansion: an identifier `_Pragma` that is not painted (a
+/// `_Pragma` that a macro of that name produces itself is), never in the operand of a directive,
+/// where it is an ordinary identifier. It may come from a macro, its operand may be made by #, and
+/// it may sit among the arguments of a macro invocation. It is followed by `(`, one string literal
+/// and `)`, read after macro expansion, with any white space and new-lines between them, possibly
+/// from another file. An encoding prefix of the literal is dropped, its contents are destringized
+/// (`\"` becomes `"`, `\\` becomes `\`), written to a line of a "<scratch space>" buffer and lexed
+/// quietly, with white space as for #pragma: those are the tokens of the run. TOK_PRAGMA has the
+/// range of the `_Pragma` token, and TOK_PRAGMA_END an empty range at its start. Anything else
+/// after `_Pragma`, a malformed literal and the end of the input included, is the error "_Pragma
+/// takes a parenthesized string literal" at `_Pragma`: the tokens read before the offending one
+/// are dropped, and the offending one is returned as if it came next, or executed if it is itself
+/// the operator. A directive between `_Pragma` and the `)` that ends its operand is processed as
+/// anywhere else: a #define takes effect and the operand may use it, a #pragma once is consumed
+/// with its usual effect. Only a #pragma line that delivers a run ends the operator: that run is
+/// the next token of the stream, so it is such an offending token, delivered while the operator
+/// is not (GCC and Clang deliver the pragma and go on with the operand). After a fatal error has
+/// stopped the preprocessor, the end of the input is not reported as such an offending token. A
+/// comment that the destringized text leaves unterminated is the error "unterminated comment" at
+/// `_Pragma`, and the run holds the tokens before it. `_Pragma` is the operator like a predefined
+/// macro: while a macro of that name is defined, the identifier is that macro's, and once a
+/// #define or #undef of the name has run, it is an ordinary identifier for every buffer that
+/// follows. Neither directive is warned about.
+///
+/// A run whose first token is the identifier `once`, from #pragma or from _Pragma, is #pragma once
+/// (an extension of GCC and Clang): it is executed and not delivered; in a skipped group it is
+/// ignored like any #pragma. In an included file, the file is marked read once by its identity:
+/// from then on an #include of a file whose identity the handler reports to be the same does
+/// nothing, without a load, whatever its guard, in every top-level buffer, after a fatal error too.
+/// A file may be guarded and marked; either is enough. In the top-level buffer, which has no
+/// identity, #pragma once is the warning "#pragma once in main file"
+/// (WARN_PRAGMA_ONCE_OUTSIDE_HEADER) and has no effect; if that buffer's file is then included from
+/// itself, it is entered that one time, and its #pragma once counts there. Tokens after `once` are
+/// the warning "extra tokens at end of #pragma once directive" (WARN_EXTRA_TOKENS), and `once`
+/// still counts. For the directive, the warnings are located at the first extra token and at
+/// `once`; for the operator, both at `_Pragma`. The operator takes effect where its `)` is read,
+/// which may be in the file that includes the one with `_Pragma`.
 ///
 /// The predefined macros of C11 6.10.8.1 and 6.10.8.2 are defined when the preprocessor is
 /// initialized: __LINE__, __FILE__, __DATE__, __TIME__ (see PP_setDateTime()), __STDC__,
@@ -272,7 +345,10 @@ struct PP {
   /// top-level buffer was started.
   bool includeLimitHit_;
   /// Map from the identity of every file entered so far, by any top-level buffer, to the
-  /// UniqString * of the macro that guards it, or NULL if it is not known to be guarded.
+  /// UniqString * of the macro that guards it, NULL if it is not known to be guarded, or the mark
+  /// of a file read once (#pragma once; an address that no UniqString has, private to
+  /// PPInclude.c). An entry, whatever its value, also says that the file was entered before (see
+  /// \c includeLimitHit_).
   UintptrVoidTable enteredFiles_;
   /// The identity of the file being lexed, or 0 if it has no entry in \c enteredFiles_ (a
   /// top-level buffer).
@@ -285,6 +361,26 @@ struct PP {
   UniqString *guardMacro_;
   /// The header name of an #include whose operand comes from macro expansion, while it is built.
   StringBuffer includeName_;
+
+  /// vector<Token>: the tokens of the pragma run that is ready or being delivered, between its
+  /// TOK_PRAGMA and its TOK_PRAGMA_END (see the file comment).
+  VarSizeVector pragmaToks_;
+  /// The TOK_PRAGMA of the last run made ready.
+  Token pragmaStart_;
+  /// The TOK_PRAGMA_END of the last run made ready.
+  Token pragmaEnd_;
+  /// Index in \c pragmaToks_ of the next token PP_next() delivers.
+  size_t pragmaPos_;
+  /// True from the moment a run is made ready until PP_next() has returned its TOK_PRAGMA_END:
+  /// after returning the TOK_PRAGMA, PP_next() returns the tokens of the run without reading
+  /// the source.
+  bool pragmaActive_;
+  /// True once a #define or #undef of `_Pragma` has run: the identifier is no longer the
+  /// operator, in this buffer and every one that follows (see the file comment).
+  bool pragmaOpRemoved_;
+  /// True after a fatal error has stopped the preprocessor, until the next top-level buffer: the
+  /// end of the input that comes next is not the end of the user's source.
+  bool stopped_;
 };
 // The typedef PP is in PPInclude.h.
 
@@ -346,15 +442,17 @@ static inline SourceMgr *PP_getSourceMgr(const PP *pp) {
 void PP_start(PP *pp, SourceBuffer *sb);
 
 /// Stop preprocessing the buffer started with PP_start() or PP_startFile(), discarding any macro
-/// expansion in progress, the conditionals still open and the included files still open,
-/// without reporting anything. Another buffer can be started afterwards.
+/// expansion in progress, the conditionals still open, the included files still open and the
+/// rest of a pragma run being delivered, without reporting anything. Another buffer can be started
+/// afterwards.
 ///
 /// \param pp The preprocessor (must not be NULL, with an active buffer).
 void PP_stop(PP *pp);
 
 /// Return the next token of the preprocessed buffer: an expanded token, TOK_WHITESPACE,
-/// TOK_EOL, or TOK_EOF at the end of the buffer (and on every call after that), or after a fatal
-/// error that stopped the preprocessor.
+/// TOK_EOL, a token of a pragma run (TOK_PRAGMA, the tokens of the pragma, TOK_PRAGMA_END; see
+/// the file comment), or TOK_EOF at the end of the buffer (and on every call after that), or after
+/// a fatal error that stopped the preprocessor.
 ///
 /// \param pp The preprocessor (must not be NULL, with an active buffer).
 /// \return the token. It stays valid until the next call of PP_next() or PP_stop().

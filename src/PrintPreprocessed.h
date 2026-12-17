@@ -21,12 +21,23 @@ void PrintPreprocessed_debugToken(SourceMgr *sm, const Token *tok);
 /// Preprocess mode (-E): print the preprocessed tokens to stdout, with line markers where the
 /// output would otherwise not follow the logical source lines. White space is printed as as many
 /// spaces as it is wide up to its first new-line (so a comment becomes spaces), and a space is
-/// added between adjacent tokens that would otherwise be read back differently. A '#' produced
-/// by a macro is not a directive (C11 6.10.3.4p3), but it would start one if it were printed
-/// first on a line, even after white space: so it stays on the previous output line, and the
-/// rest of its line follows on a new output line after a line marker (only a '#' that is the
-/// very first token of the output cannot be helped). The output ends with a new-line unless it
-/// is empty.
+/// added between adjacent tokens that would otherwise be read back differently. The output ends
+/// with a new-line unless it is empty.
+///
+/// A pragma run (TOK_PRAGMA to TOK_PRAGMA_END, made by #pragma or by _Pragma) is printed on an
+/// output line of its own: `#pragma`, a space and the tokens of the run, with one space for each
+/// white space token. An output line that already has tokens is ended first. For its file and
+/// line the run counts as being at its TOK_PRAGMA; the tokens after it, even on the same source
+/// line, start a new output line, which a line marker brings back to their source line.
+///
+/// A '#' produced by a macro is not a directive (C11 6.10.3.4p3), but it would start one if it
+/// were printed first on a line, even after white space: so it stays on the previous output
+/// line, and the rest of its line follows on a new output line after a line marker. Where there
+/// is no previous output line to keep it on (it is the first token of the output, or the first
+/// after a pragma run), it starts its line after white space: its own, or else a space. A '#'
+/// token is then never in the first column, where a reader of preprocessed text (such as GCC's
+/// -fpreprocessed, which obeys `#define` there) may take it for a directive; only line markers
+/// and #pragma lines start there with '#'.
 ///
 /// When a token that starts a new output line comes from another file than the output is in,
 /// line markers leave the files from the output's up to the file the two have in common and

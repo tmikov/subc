@@ -13,6 +13,14 @@
 /// a regular file. The directory of the including file is the part of its path, as it was
 /// found, up to and including its last '/'. A name that contains a NUL byte names no file.
 ///
+/// With PP_INCLUDE_FLAG_NEXT (#include_next) the search starts after the place where the
+/// including file was found, in the whole order of the four groups, for both forms: the rest of
+/// its group, then the later groups. The directory of the including file is not searched. If
+/// the including file has no place (it was found in the directory of its includer or by an
+/// absolute name), or there is no including file, all four groups are searched from the start,
+/// for both forms; that search may find the including file itself again, through a directory of
+/// the lists. An absolute name is that path, as without the flag.
+///
 /// The lists are fixed at the first lookup, and duplicates are removed then, in three passes:
 /// a directory that does not exist or is not a directory is dropped; an angled directory that
 /// is the same directory as a system or after directory is dropped; within the quote group,

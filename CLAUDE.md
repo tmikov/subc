@@ -31,6 +31,17 @@ python3 utils/run-filecheck-tests.py --build-dir cmake-build-debug --source-dir 
 ./cmake-build-debug/src/subc [-c | -E] [-D<macro>[=<value>]] [-I<dir>] [-iquote <dir>] \
     [-isystem <dir>] [-idirafter <dir>] [-Wsystem-headers] [--debug] <source-file>
 
+# Sweep the system headers: compare `subc -E` with GCC on each header (not part of ctest). This
+# form uses GCC as the reference; with `--cc clang --predef-from-cc` some headers fail (the
+# promised `wchar.h` among them) because Clang does not define `__WCHAR_MIN__`, so the
+# reference's macros must then be given with `--predef`. Without `--scan`, every `--dir` is
+# swept; here the `--scan` options leave GCC's own directory out.
+python3 utils/sweep-system-headers.py --subc cmake-build-debug/src/subc --cc gcc --predef-from-cc \
+    --dir "$(gcc -print-file-name=include)" --dir /usr/local/include \
+    --dir /usr/include/x86_64-linux-gnu --dir /usr/include \
+    --scan /usr/local/include --scan /usr/include/x86_64-linux-gnu --scan /usr/include \
+    --promised utils/sweep-promised.txt --expected utils/sweep-expected.txt
+
 # Format modified/staged files (-a: all files, -i: interactive, -f: last commit)
 ./utils/format.sh
 
@@ -75,7 +86,10 @@ cmake --build cmake-build-debug --target gen-templates
   files (headers, trees of directories) live under `tests/filecheck/Inputs/` and must not be
   named `*.check.c`.
 - `utils/` - `templ.py` (template processor), `file-check.py` (FileCheck clone, see `--man`),
-  `run-filecheck-tests.py`, `format.sh`.
+  `run-filecheck-tests.py`, `format.sh`, `sweep-system-headers.py` (compares subc's
+  preprocessor with a reference compiler on the machine's system headers; the headers that must
+  match are in `sweep-promised.txt`, the known differences with their reasons in
+  `sweep-expected.txt`).
 - `doc/` - `CodingStyle.md`, `templ.md`, `c99-spec.md` (the C99 standard; huge, search it
   instead of reading it; subc targets C11, so check where C11 differs). SourceMgr is documented
   in `src/SourceMgr.h`.

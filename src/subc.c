@@ -29,7 +29,7 @@ enum Mode {
 
 /// Compile mode: there is no parser yet, so only check the tokens. String literals and numbers
 /// are parsed to report their errors, and a TOK_OTHER is an error (it is a valid pp-token, but
-/// not a token, C11 6.4p2).
+/// not a token, C11 6.4p2). Pragma runs are skipped without checking their tokens.
 ///
 /// \param pp The preprocessor, started on the source file.
 /// \param debug Whether to print every token except white space and new-lines to stderr, with
@@ -42,6 +42,17 @@ static void compile(PP *pp, bool debug) {
 
     if (debug)
       PrintPreprocessed_debugToken(PP_getSourceMgr(pp), tok);
+
+    // The pragmas are not checked: skip to the end of the run.
+    if (tok->kind == TOK_PRAGMA) {
+      while ((tok = PP_next(pp))->kind != TOK_PRAGMA_END) {
+        if (debug && tok->kind != TOK_WHITESPACE)
+          PrintPreprocessed_debugToken(PP_getSourceMgr(pp), tok);
+      }
+      if (debug)
+        PrintPreprocessed_debugToken(PP_getSourceMgr(pp), tok);
+      continue;
+    }
 
     // The lexer has already reported the error of a malformed token.
     if (tok->flags & TOKEN_FLAG_ERROR)

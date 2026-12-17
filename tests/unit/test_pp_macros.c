@@ -265,7 +265,61 @@ static void test_define_errors(void) {
   checkPPDiags("#define X 1\n#define X ## 2\nX\n", "1 $", 1, 0);
   // An object-like macro needs white space after the name.
   checkPPDiags("#define X+1\nX\n", "+ 1 $", 0, 1);
-  checkPPDiags("#bad\n#pragma x\na\n", "a $", 2, 0);
+  checkPPDiags("#bad\n#frobnicate x\na\n", "a $", 2, 0);
+}
+
+/// Variable arguments named by a parameter written `name...` (a GNU extension).
+static void test_named_variadic(void) {
+  static const PPRow rows[] = {
+      {"named and stringified",
+       "#define f(a, args...) g(a, args) h(#args)\nf(1) f(1, 2, 3) f(1,)\n",
+       "warning 2:4 ISO C requires at least one argument for the \"...\" in a variadic macro",
+       "g ( 1 , ) h ( \"\" ) g ( 1 , 2 , 3 ) h ( \"2, 3\" ) g ( 1 , ) h ( \"\" ) $"},
+      {"the only parameter",
+       "#define v(args...) args\nv() v(1,2) v((a,b),c)\n",
+       "",
+       "1 , 2 ( a , b ) , c $"},
+      {"white space before '...'", "#define w(args ...) [args]\nw(x)\n", "", "[ x ] $"},
+      {"__VA_ARGS__ is an ordinary identifier",
+       "#define v(args...) __VA_ARGS__ args\nv(1)\n",
+       "warning 1:20 __VA_ARGS__ can only appear in the expansion of a variadic macro",
+       "__VA_ARGS__ 1 $"},
+      {"not the last parameter",
+       "#define z(args..., b) args\n",
+       "error 1:18 expected ')' after '...' in macro parameter list",
+       ""},
+      {"duplicated name",
+       "#define r(a, a...) 1\n",
+       "error 1:14 duplicated macro parameter name 'a'",
+       ""},
+      {"the same definition", "#define s(x...) x\n#define s(x...) x\n", "", ""},
+      {"another name",
+       "#define s(x...) x\n#define s(y...) y\n",
+       "warning 2:9 's' macro redefined / note 1:9 previous definition is here",
+       ""},
+      {"another name, unused",
+       "#define s(x...) 1\n#define s(y...) 1\n",
+       "warning 2:9 's' macro redefined / note 1:9 previous definition is here",
+       ""},
+      {"named, then __VA_ARGS__",
+       "#define s(x...) 1\n#define s(...) 1\n",
+       "warning 2:9 's' macro redefined / note 1:9 previous definition is here",
+       ""},
+      {"__VA_ARGS__, then named",
+       "#define s(...) 1\n#define s(x...) 1\n",
+       "warning 2:9 's' macro redefined / note 1:9 previous definition is here",
+       ""},
+      {"named __VA_ARGS__",
+       "#define m(__VA_ARGS__...) [__VA_ARGS__]\nm(1, 2)\n",
+       "warning 1:11 __VA_ARGS__ can only appear in the expansion of a variadic macro",
+       "[ 1 , 2 ] $"},
+      {"pasted", "#define n(a, b...) a ## b\nn(x, y z)\n", "", "xy z $"},
+      {"stringified with a string",
+       "#define c(x...) #x\nc( a , \"b\" )\n",
+       "",
+       "\"a , \\\"b\\\"\" $"},
+  };
+  checkPPRows(rows, COUNT_OF(rows));
 }
 
 /// #line and line markers (C11 6.10.4).
@@ -405,6 +459,7 @@ int test_pp_macros_main(void) {
   PPFixture_runIsolated(test_unterminated_invocation, "unterminated invocation");
   PPFixture_runIsolated(test_redefinition, "redefinition");
   PPFixture_runIsolated(test_define_errors, "#define errors");
+  PPFixture_runIsolated(test_named_variadic, "named variadic parameters");
   PPFixture_runIsolated(test_line_directive, "#line");
   PPFixture_runIsolated(test_nesting_limit, "nesting limit");
   PPFixture_runIsolated(test_lifecycle, "lifecycle");

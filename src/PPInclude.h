@@ -43,6 +43,12 @@ typedef struct PPIncludeFile {
   bool isSystem;
 } PPIncludeFile;
 
+/// Bits of the \c flags argument of PPIncludeHandler::find.
+enum {
+  /// The directive is #include_next: search after the place where the including file was found.
+  PP_INCLUDE_FLAG_NEXT = 1,
+};
+
 /// How the preprocessor asks its embedder for files.
 typedef struct PPIncludeHandler {
   /// Passed to both functions.
@@ -56,7 +62,11 @@ typedef struct PPIncludeHandler {
   /// \param form The form of the header name.
   /// \param includer The handle of the file that contains the directive, or 0 if that
   ///   buffer has no file.
-  /// \param flags What kind of search is asked for. No flag is defined yet: always 0.
+  /// \param flags What kind of search is asked for: 0 for #include, PP_INCLUDE_FLAG_NEXT for
+  ///   #include_next in an included file. With the flag, the search starts after the place where
+  ///   the including file was found, in the handler's own order of places; what a place is, and
+  ///   where a file found without one starts the search, is up to the handler. #include_next in
+  ///   a buffer with no file above it (the top-level buffer) asks with 0.
   /// \param file Receives what the handler says about the file, if it is found.
   /// \return false if there is no such file.
   bool (*find)(

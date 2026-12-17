@@ -287,8 +287,8 @@ static bool searchFind(
     unsigned flags,
     PPIncludeFile *file) {
   IncludeSearch *is = context;
-  assert(flags == 0 && "no flag is defined");
-  (void)flags;
+  assert((flags & ~(unsigned)PP_INCLUDE_FLAG_NEXT) == 0 && "unknown flags");
+  bool next = (flags & PP_INCLUDE_FLAG_NEXT) != 0;
   assert(name.length && "the name must not be empty");
   fixLists(is);
   StringBuffer *cand = &is->candidate_;
@@ -309,8 +309,8 @@ static bool searchFind(
     return true;
   }
 
-  // The directory of the including file.
-  if (form == PP_INCLUDE_QUOTED && includer) {
+  // The directory of the including file; never for #include_next.
+  if (form == PP_INCLUDE_QUOTED && includer && !next) {
     StringRef incPath = getRecordByHandle(is, includer)->path;
     size_t slash = StringRef_rfind(incPath, '/');
     StringBuffer_clear(cand);
@@ -324,8 +324,13 @@ static bool searchFind(
     }
   }
 
-  // The lists.
+  // The lists. #include_next goes on after the place of the including file, for both forms, or
+  // searches them all if that file has no place.
   size_t start = form == PP_INCLUDE_QUOTED ? 0 : is->firstNonQuote_;
+  if (next) {
+    size_t place = includer ? getRecordByHandle(is, includer)->place : NO_PLACE;
+    start = place == NO_PLACE ? 0 : place + 1;
+  }
   for (size_t i = start; i != is->dirs_.size; ++i) {
     StringRef dir = ((IncludeDir *)VarSizeVector_at(&is->dirs_, i))->path;
     StringBuffer_clear(cand);

@@ -132,6 +132,13 @@ void PP_init(PP *pp, BumpAlloc *alloc, SourceMgr *sm, StringTable *identTable, S
   pp->guardState_ = PP_GUARD_NONE;
   pp->guardMacro_ = NULL;
   StringBuffer_init(&pp->includeName_);
+  VarSizeVector_init(&pp->pragmaToks_, sizeof(Token));
+  memset(&pp->pragmaStart_, 0, sizeof(pp->pragmaStart_));
+  memset(&pp->pragmaEnd_, 0, sizeof(pp->pragmaEnd_));
+  pp->pragmaPos_ = 0;
+  pp->pragmaActive_ = false;
+  pp->pragmaOpRemoved_ = false;
+  pp->stopped_ = false;
   // The records of the predefined macros, which nothing but #undef and #define removes.
   for (size_t i = 0; i != PP_BUILTIN_COUNT; ++i) {
     if (s_predefined[i].how == PP_PREDEF_NONE)
@@ -325,6 +332,8 @@ SMRange PP_expandPredefinedText(PP *pp, const PPMacro *macro, const Token *name,
 void PP_done(PP *pp) {
   assert(pp != NULL && "pp cannot be NULL");
   PP_popAllContexts(pp);
+  pp->pragmaActive_ = false;
+  VarSizeVector_done(&pp->pragmaToks_);
   StringBuffer_done(&pp->includeName_);
   UintptrVoidTable_done(&pp->enteredFiles_);
   VarSizeVector_done(&pp->includeStack_);
@@ -346,6 +355,7 @@ void PP_startFile(PP *pp, SourceBuffer *sb, uintptr_t handle) {
   PPLex_startBuffer(&pp->lex_, sb);
   pp->atLineStart_ = true;
   pp->lexPending_ = false;
+  PP_discardPragmaRun(pp);
   // With one top-level buffer at a time, no conditional and no included file can be open here:
   // PP_stop() and the end of the previous buffer have discarded them all.
   assert(pp->conds_.size == 0 && "no conditional is open when a buffer starts");
@@ -353,6 +363,7 @@ void PP_startFile(PP *pp, SourceBuffer *sb, uintptr_t handle) {
   pp->condBase_ = pp->conds_.size;
   pp->fileHandle_ = handle;
   pp->includeLimitHit_ = false;
+  pp->stopped_ = false;
   pp->fileIdentity_ = 0;
   pp->guardState_ = PP_GUARD_NONE;
   pp->guardMacro_ = NULL;
@@ -369,6 +380,7 @@ void PP_stop(PP *pp) {
   VarSizeVector_clear(&pp->includeStack_);
   pp->condBase_ = 0;
   PP_discardOpenConditionals(pp);
+  PP_discardPragmaRun(pp);
   PPLex_stopBuffer(&pp->lex_);
   pp->atLineStart_ = true;
   pp->lexPending_ = false;
@@ -377,8 +389,13 @@ void PP_stop(PP *pp) {
 
 const Token *PP_next(PP *pp) {
   assert(pp != NULL && "pp cannot be NULL");
-  PP_expandNext(pp, &pp->tok_);
-  return &pp->tok_;
+  // The rest of a run whose TOK_PRAGMA was returned by an earlier call.
+  if (UNLIKELY(pp->pragmaActive_))
+    return PP_nextPragmaToken(pp);
+  const Token *tok = PP_expandNextTop(pp);
+  // Only a run made ready by this call is announced by TOK_PRAGMA.
+  assert((tok->kind == TOK_PRAGMA) == pp->pragmaActive_ && "a run starts with TOK_PRAGMA");
+  return tok;
 }
 
 /// \return the current token of the lexer: the pending one if there is one, otherwise the next
@@ -514,7 +531,9 @@ const Token *PP_readSource(PP *pp, bool stopAtDirective) {
         pp->lexPending_ = true;
         return &s_directiveTok;
       }
-      PP_processDirective(pp);
+      // A #pragma's run is delivered at once: the TOK_PRAGMA goes up to PP_next() unchanged.
+      if (PP_processDirective(pp))
+        return &pp->pragmaStart_;
       continue;
     }
 

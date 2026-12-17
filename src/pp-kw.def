@@ -5,6 +5,7 @@
 PP_KW(pp_va_args, "__VA_ARGS__")
 PP_KW(pp_defined, "defined")
 PP_KW(pp_include, "include")
+PP_KW(pp_include_next, "include_next")
 PP_KW(pp_define, "define")
 PP_KW(pp_undef, "undef")
 PP_KW(pp_line, "line")
@@ -15,6 +16,9 @@ PP_KW(pp_else, "else")
 PP_KW(pp_elif, "elif")
 PP_KW(pp_endif, "endif")
 PP_KW(pp_error, "error")
+PP_KW(pp_warning, "warning")
 PP_KW(pp_pragma, "pragma")
+PP_KW(pp_pragma_op, "_Pragma")
+PP_KW(pp_once, "once")
 
 #undef PP_KW

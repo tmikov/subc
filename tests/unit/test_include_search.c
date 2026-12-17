@@ -7,138 +7,13 @@
 #include "IncludeSearch.h"
 #include "MemFileAccess.h"
 #include "PP.h"
+#include "SearchFixture.h"
 #include "StringBuffer.h"
 #include "xmalloc.h"
 
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-
-/// An IncludeSearch over a MemFileAccess, with its handler.
-typedef struct SearchFixture {
-  /// The file system; the test fills it in before SearchFixture_start().
-  MemFileAccess mfa;
-  /// The search, after SearchFixture_start().
-  IncludeSearch is;
-  /// The handler of \c is.
-  PPIncludeHandler handler;
-  /// The handle of the main file, or 0 if there is none.
-  uintptr_t main;
-} SearchFixture;
-
-/// Initialize the file system of \p f; the search is not initialized yet.
-///
-/// \param f The fixture.
-static void SearchFixture_init(SearchFixture *f) {
-  MemFileAccess_init(&f->mfa);
-  f->main = 0;
-}
-
-/// Initialize the search of \p f over its file system, and make \p mainPath its main file.
-///
-/// \param f The fixture.
-/// \param mainPath The path of the main file, or NULL for none.
-static void SearchFixture_start(SearchFixture *f, const char *mainPath) {
-  FileAccess fa;
-  MemFileAccess_getFileAccess(&f->mfa, &fa);
-  IncludeSearch_init(&f->is, &fa);
-  IncludeSearch_getHandler(&f->is, &f->handler);
-  if (mainPath)
-    f->main = IncludeSearch_addMainFile(&f->is, StringRef_fromCString(mainPath));
-}
-
-/// Add a directory to the search of \p f.
-///
-/// \param f The fixture.
-/// \param group The group.
-/// \param path The path.
-static void SearchFixture_addDir(SearchFixture *f, IncludeDirGroup group, const char *path) {
-  IncludeSearch_addDir(&f->is, group, StringRef_fromCString(path));
-}
-
-/// Release \p f.
-///
-/// \param f The fixture.
-static void SearchFixture_done(SearchFixture *f) {
-  IncludeSearch_done(&f->is);
-  MemFileAccess_done(&f->mfa);
-}
-
-/// Call the handler's find().
-///
-/// \param f The fixture.
-/// \param name The name between the delimiters.
-/// \param form The form.
-/// \param includer The handle of the including file, or 0.
-/// \param file Receives the result.
-/// \return what find() returns.
-static bool SearchFixture_find(
-    SearchFixture *f,
-    const char *name,
-    PPIncludeForm form,
-    uintptr_t includer,
-    PPIncludeFile *file) {
-  return f->handler.find(f->handler.context, StringRef_fromCString(name), form, includer, 0, file);
-}
-
-/// Check that find() of \p name finds \p expected, with the system mark \p isSystem, or that it
-/// finds nothing if \p expected is NULL; print the details on a mismatch.
-///
-/// \param row The name of the case.
-/// \param f The fixture.
-/// \param name The name between the delimiters.
-/// \param form The form.
-/// \param includer The handle of the including file, or 0.
-/// \param expected The expected name of the result, or NULL.
-/// \param isSystem The expected system mark.
-/// \param file Receives the result, unless it is NULL.
-/// \return true if the result is as expected.
-static bool checkFind(
-    const char *row,
-    SearchFixture *f,
-    const char *name,
-    PPIncludeForm form,
-    uintptr_t includer,
-    const char *expected,
-    bool isSystem,
-    PPIncludeFile *file) {
-  PPIncludeFile tmp;
-  if (!file)
-    file = &tmp;
-  bool found = SearchFixture_find(f, name, form, includer, file);
-  if (!expected) {
-    if (!found)
-      return true;
-    printf(
-        "  %s: %s: expected not found, found '%.*s'\n",
-        row,
-        name,
-        (int)file->name.length,
-        file->name.data);
-    return false;
-  }
-  if (!found) {
-    printf("  %s: %s: expected '%s', not found\n", row, name, expected);
-    return false;
-  }
-  if (!StringRef_equals(file->name, StringRef_fromCString(expected)) ||
-      file->isSystem != isSystem || file->handle == 0 || file->identity == 0 ||
-      file->identity == UINTPTR_MAX) {
-    printf(
-        "  %s: %s: expected '%s' system %d, found '%.*s' system %d handle %ju identity %ju\n",
-        row,
-        name,
-        expected,
-        isSystem,
-        (int)file->name.length,
-        file->name.data,
-        file->isSystem,
-        (uintmax_t)file->handle,
-        (uintmax_t)file->identity);
-    return false;
-  }
-  return true;
-}
 
 // MemFileAccess
 

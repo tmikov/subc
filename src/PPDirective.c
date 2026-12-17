@@ -1,8 +1,8 @@
 /// \file PPDirective.c
 /// Preprocessing directives: #define (C11 6.10.3), #undef (C11 6.10.3.5), #line (C11 6.10.4),
 /// GNU line markers and #error (C11 6.10.5), and the dispatcher, which hands the conditional
-/// directives to PPCond.c and #include to PPInclude.c. The other directives (#pragma) are
-/// reported as invalid.
+/// directives to PPCond.c, #include to PPInclude.c and #pragma to PPPragma.c. Other directives
+/// are reported as invalid.
 ///
 /// #define, #undef and #error are parsed straight from the lexer: their tokens are never
 /// macro-expanded. The operands of #line and of a line marker (after its number) are read
@@ -208,9 +208,20 @@ static void processLineDirective(PP *pp, bool lineMarker) {
   VarSizeVector_done(&toks);
 }
 
+/// Report the error for a token other than ')' after the '...' of a parameter list.
+///
+/// \param pp The preprocessor.
+/// \param tok The offending token.
+static void reportExpectedRParenAfterEllipsis(PP *pp, const Token *tok) {
+  SourceMgr_reportError(
+      PP_getSourceMgr(pp), tok->range.start, "expected ')' after '...' in macro parameter list");
+}
+
 /// Parse the parameter list of a function-like macro definition into \p minfo, appending the
-/// names to PP::paramNames_ and mapping them to their indexes in PP::params_. The current token
-/// is the '('. On success the current token is the one after the ')'.
+/// names to PP::paramNames_ and mapping them to their indexes in PP::params_. A last parameter
+/// written `name...` (a GNU extension) names the variable arguments: its name is appended and
+/// mapped to the index \c paramCount, and \c namedVariadic is set. The current token is the
+/// '('. On success the current token is the one after the ')'.
 ///
 /// \param pp The preprocessor.
 /// \param minfo The macro being defined.
@@ -219,6 +230,7 @@ static bool parseParameterList(PP *pp, PPMacro *minfo) {
   assert(pp->lex_.tok.kind == TOK_LPAREN);
   minfo->paramCount = 0;
   minfo->variadic = false;
+  minfo->namedVariadic = false;
   minfo->paramStart = pp->paramNames_.size;
   UintptrVoidTable_clear(&pp->params_);
 
@@ -244,19 +256,29 @@ static bool parseParameterList(PP *pp, PPMacro *minfo) {
             tok->u.ident->data);
         goto fail;
       }
-      entry->value = (void *)(uintptr_t)minfo->paramCount++;
+      entry->value = (void *)(uintptr_t)minfo->paramCount;
       *(UniqString **)VarSizeVector_pushBack(&pp->paramNames_) = tok->u.ident;
       PP_nextTok(pp);
       tok = PP_skipWs(pp);
+      if (tok->kind == TOK_DOTDOTDOT) {
+        // `name...`: the name, already mapped to index paramCount, is the variable arguments.
+        minfo->variadic = true;
+        minfo->namedVariadic = true;
+        PP_nextTok(pp);
+        tok = PP_skipWs(pp);
+        if (tok->kind != TOK_RPAREN) {
+          reportExpectedRParenAfterEllipsis(pp, tok);
+          goto fail;
+        }
+      } else {
+        ++minfo->paramCount;
+      }
     } else if (tok->kind == TOK_DOTDOTDOT) {
       minfo->variadic = true;
       PP_nextTok(pp);
       tok = PP_skipWs(pp);
       if (tok->kind != TOK_RPAREN) {
-        SourceMgr_reportError(
-            PP_getSourceMgr(pp),
-            tok->range.start,
-            "expected ')' after '...' in macro parameter list");
+        reportExpectedRParenAfterEllipsis(pp, tok);
         goto fail;
       }
     } else {
@@ -338,10 +360,12 @@ static bool collectReplacementList(PP *pp, PPMacro *minfo) {
       UintptrVoidTableEntry *entry =
           minfo->funcLike ? UintptrVoidTable_find(&pp->params_, (uintptr_t)copy.u.ident) : NULL;
       if (entry) {
-        copy.kind = TOK_PP_MACRO_PARAM;
-        copy.u.ppParamIndex = (size_t)(uintptr_t)entry->value;
+        size_t index = (size_t)(uintptr_t)entry->value;
+        // Only the name of the variable arguments has the index paramCount.
+        copy.kind = index == minfo->paramCount ? TOK_PP_MACRO_VA_ARGS : TOK_PP_MACRO_PARAM;
+        copy.u.ppParamIndex = index;
       } else if (copy.u.ident == pp->pp_va_args_) {
-        if (minfo->variadic) {
+        if (minfo->variadic && !minfo->namedVariadic) {
           copy.kind = TOK_PP_MACRO_VA_ARGS;
           copy.u.ppParamIndex = minfo->paramCount;
         } else {
@@ -379,16 +403,19 @@ fail:
 }
 
 /// Compare two macro definitions (C11 6.10.3p2): they must be of the same kind, with the same
-/// parameters spelled the same, and identical replacement lists, where any white space
-/// separation is equivalent to any other.
+/// parameters spelled the same, the variable arguments named the same way, and identical
+/// replacement lists, where any white space separation is equivalent to any other.
 ///
 /// \return true if the definitions are the same.
 static bool equalMacros(PP *pp, const PPMacro *a, const PPMacro *b) {
-  if (a->funcLike != b->funcLike || a->variadic != b->variadic || a->paramCount != b->paramCount ||
+  if (a->funcLike != b->funcLike || a->variadic != b->variadic ||
+      a->namedVariadic != b->namedVariadic || a->paramCount != b->paramCount ||
       a->replEnd - a->replStart != b->replEnd - b->replStart)
     return false;
 
-  for (size_t i = 0; i < a->paramCount; ++i) {
+  // The name of the variable arguments, if any, follows the paramCount named parameters.
+  size_t nameCount = a->paramCount + (a->namedVariadic ? 1 : 0);
+  for (size_t i = 0; i < nameCount; ++i) {
     if (*(UniqString **)VarSizeVector_at(&pp->paramNames_, a->paramStart + i) !=
         *(UniqString **)VarSizeVector_at(&pp->paramNames_, b->paramStart + i))
       return false;
@@ -415,7 +442,8 @@ static bool equalMacros(PP *pp, const PPMacro *a, const PPMacro *b) {
 /// expansion is pushed, and pushContext() disables and later enables that record. A definition
 /// that repeats the existing one keeps its record: only the locations change, so that a later
 /// diagnostic refers to the latest definition, as in GCC and Clang. A predefined macro is
-/// replaced without a comparison: the name has had its warning (see checkMacroName()).
+/// replaced without a comparison: the name has had its warning (see checkMacroName()). A
+/// definition of `_Pragma` ends the operator for good (see PP::pragmaOpRemoved_).
 ///
 /// \param pp The preprocessor.
 /// \param minfo The new definition.
@@ -451,6 +479,8 @@ static void defineMacro(PP *pp, const PPMacro *minfo) {
   *macro = *minfo;
   macro->disabled = false;
   entry->value = macro;
+  if (minfo->name == pp->pp_pragma_op_)
+    pp->pragmaOpRemoved_ = true;
 }
 
 const Token *PP_readMacroName(PP *pp) {
@@ -539,7 +569,8 @@ static void processDefineDirective(PP *pp) {
 /// Execute a #undef directive. The current token is `undef`. The record of the macro stays
 /// allocated until PP_done(): an expansion of the macro in progress (a #undef can run among the
 /// arguments of an invocation of the macro) disables it and enables it again later, so it must
-/// not be handed to another macro.
+/// not be handed to another macro. A #undef of `_Pragma` ends the operator for good, whether or
+/// not a macro of that name was defined (see PP::pragmaOpRemoved_).
 ///
 /// \param pp The preprocessor.
 static void processUndefDirective(PP *pp) {
@@ -551,19 +582,24 @@ static void processUndefDirective(PP *pp) {
     return;
   }
   UintptrVoidTable_remove(&pp->macros_, (uintptr_t)tok->u.ident);
+  if (tok->u.ident == pp->pp_pragma_op_)
+    pp->pragmaOpRemoved_ = true;
 
   PP_nextTok(pp);
   PP_checkEndOfDirective(pp, "undef");
 }
 
-/// Execute a #error directive: report an error at `error` whose message is the tokens of the
-/// directive, each separated from the previous one by a space where white space or a comment
+/// Execute a #error or #warning directive: report an error, or a warning
+/// (WARN_PP_WARNING_DIRECTIVE), at the directive name. The message is the tokens of the directive,
+/// each separated from the previous one by a space where white space or a comment
 /// separated them. The tokens are lexed with quiet literals (see PPLex_setQuietLiterals()): an
 /// unmatched quote is not reported, but an unterminated comment or a NUL character is. A NUL
-/// character inside a token is written to the message as a space. The current token is `error`.
+/// character inside a token is written to the message as a space. The current token is the
+/// directive name.
 ///
 /// \param pp The preprocessor.
-static void processErrorDirective(PP *pp) {
+/// \param warning true for #warning, false for #error.
+static void processErrorDirective(PP *pp, bool warning) {
   SMLoc loc = pp->lex_.tok.range.start;
   StringBuffer msg;
   StringBuffer_init(&msg);
@@ -581,8 +617,33 @@ static void processErrorDirective(PP *pp) {
       StringBuffer_pushBack(&msg, *p ? *p : ' ');
   }
   PPLex_setQuietLiterals(&pp->lex_, false);
-  SourceMgr_reportError(PP_getSourceMgr(pp), loc, "%s", msg.data);
+  if (warning)
+    SourceMgr_reportWarning(PP_getSourceMgr(pp), loc, WARN_PP_WARNING_DIRECTIVE, "%s", msg.data);
+  else
+    SourceMgr_reportError(PP_getSourceMgr(pp), loc, "%s", msg.data);
   StringBuffer_done(&msg);
+}
+
+COMPILER_NEVER_INLINE void PP_reportDirectiveInArgs(PP *pp, const char *directive) {
+  StringBuffer noteMsg;
+  StringBuffer_init(&noteMsg);
+  StringBuffer_sprintf(
+      &noteMsg, "expansion of macro '%s' requested here", pp->collecting_->name->data);
+  StringBuffer msg;
+  StringBuffer_init(&msg);
+  StringBuffer_sprintf(
+      &msg, "embedding a #%s directive within macro arguments is not supported", directive);
+  DiagnosticInfo note = {
+      .kind = DIAG_KIND_NOTE, .message = noteMsg.data, .primaryLoc = pp->collectingLoc_};
+  DiagnosticInfo info = {
+      .kind = DIAG_KIND_ERROR,
+      .message = msg.data,
+      .primaryLoc = pp->lex_.tok.range.start,
+      .primaryRange = pp->lex_.tok.range};
+  DiagnosticInfo_addNote(&info, &note);
+  SourceMgr_reportDiagnostic(PP_getSourceMgr(pp), &info);
+  StringBuffer_done(&msg);
+  StringBuffer_done(&noteMsg);
 }
 
 void PP_checkEndOfDirective(PP *pp, const char *name) {
@@ -598,7 +659,7 @@ void PP_checkEndOfDirective(PP *pp, const char *name) {
   PPLex_skipPastEOL(&pp->lex_);
 }
 
-void PP_processDirective(PP *pp) {
+bool PP_processDirective(PP *pp) {
   assert(pp->lex_.tok.kind == TOK_POUND && "a directive starts with '#'");
 
   PP_nextTok(pp);
@@ -611,35 +672,46 @@ void PP_processDirective(PP *pp) {
     pp->guardState_ = PP_GUARD_NONE;
   }
   if (PP_isEndOfLine(tok))
-    return; // The null directive.
+    return false; // The null directive.
 
   if (tok->kind == TOK_NUMBER) {
     processLineDirective(pp, true);
-    return;
+    return false;
   }
   if (tok->kind == TOK_IDENT) {
     if (PP_processConditional(pp))
-      return;
+      return false;
     if (tok->u.ident == pp->pp_define_) {
       processDefineDirective(pp);
-      return;
+      return false;
     }
     if (tok->u.ident == pp->pp_undef_) {
       processUndefDirective(pp);
-      return;
+      return false;
     }
     if (tok->u.ident == pp->pp_error_) {
-      processErrorDirective(pp);
-      return;
+      processErrorDirective(pp, false);
+      return false;
+    }
+    if (tok->u.ident == pp->pp_warning_) {
+      processErrorDirective(pp, true);
+      return false;
     }
     if (tok->u.ident == pp->pp_line_) {
       processLineDirective(pp, false);
-      return;
+      return false;
     }
     if (tok->u.ident == pp->pp_include_) {
-      PP_processInclude(pp);
-      return;
+      PP_processInclude(pp, false);
+      return false;
     }
+    if (tok->u.ident == pp->pp_include_next_) {
+      PP_processInclude(pp, true);
+      return false;
+    }
+    if (tok->u.ident == pp->pp_pragma_)
+      return PP_processPragmaDirective(pp);
   }
   errorAndSkip(pp, "invalid preprocessing directive");
+  return false;
 }
