@@ -752,9 +752,18 @@ static void testMmapFaultHandlerStaysInstalled(void) {
   unlink(path);
 
   status = runChild(childPrevResetHandlerOnce, NULL, out, sizeof(out));
+#ifdef __APPLE__
+  // sigaction() of macOS does not report SA_RESETHAND in the previous action, so FileReader
+  // cannot know that the handler was meant to run once: it is called again, and the child
+  // reports the second call with its exit status.
+  TEST_ASSERT(
+      WIFEXITED(status) && WEXITSTATUS(status) == 104,
+      "on macOS an SA_RESETHAND handler is called for the second SIGBUS too");
+#else
   TEST_ASSERT(
       WIFSIGNALED(status) && WTERMSIG(status) == SIGBUS,
       "SIGBUS after an SA_RESETHAND handler ran should get the default action");
+#endif
 
   fd = createPatternFile(40000, path);
   close(fd);

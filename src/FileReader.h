@@ -83,7 +83,9 @@ const char *FileReader_findMappedFile(const void *addr);
 /// calls _exit(1). Any other SIGBUS is passed on to the disposition that was in place before, as
 /// if this handler had never been installed:
 /// - A previous handler function is called directly with the original signal information. If it
-///   was installed with SA_RESETHAND, later signals get the default action instead.
+///   was installed with SA_RESETHAND, later signals get the default action instead. Not on
+///   macOS, where sigaction() does not report that flag of the previous action: the handler is
+///   called for every such signal.
 /// - An ignored signal is dropped. It is caught now rather than discarded by the kernel, so it
 ///   still interrupts the system call it arrives in: the handler is installed with SA_RESTART,
 ///   so most calls are restarted, but those that are never restarted (such as nanosleep() and
