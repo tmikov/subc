@@ -47,7 +47,7 @@ void IncludeDefaults_add(
     join(&buf, resourceDir, "include");
     addSystemDir(is, &buf);
   }
-  if (kind == INCLUDE_DEFAULTS_ALL && target && target->os == TARGET_OS_LINUX) {
+  if (kind == INCLUDE_DEFAULTS_ALL && target && target->os == TARGET_SYS_LINUX) {
     join(&buf, sysroot, "usr/local/include");
     addSystemDir(is, &buf);
     join(&buf, sysroot, "usr/");

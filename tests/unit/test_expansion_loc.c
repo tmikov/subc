@@ -94,7 +94,7 @@ static void testResolve(void) {
   TEST_ASSERT(SourceMgr_getSpellingLoc(sm, f.l.nn2 + 6) == at(&f, 2, 33), "end of the token");
   checkResolve(&f, at(&f, 2, 5), at(&f, 2, 5), at(&f, 2, 5), at(&f, 2, 5), "not in an expansion");
   checkResolve(&f, NULL, NULL, NULL, NULL, "NULL");
-  char c;
+  char c = 0;
   checkResolve(&f, &c, &c, &c, &c, "in no buffer");
 
   SourceExpansionInfo info;
@@ -588,7 +588,7 @@ static void testOperatorLoc(void) {
   TEST_ASSERT(SourceMgr_getOperatorLoc(sm, sc + 5) == NULL, "the second line has none");
   TEST_ASSERT(SourceMgr_getOperatorLoc(sm, at(&f, 1, 1)) == NULL, "the source has none");
   TEST_ASSERT(SourceMgr_getOperatorLoc(sm, NULL) == NULL, "NULL");
-  char c;
+  char c = 0;
   TEST_ASSERT(SourceMgr_getOperatorLoc(sm, &c) == NULL, "in no buffer");
 
   ExpFixture_done(&f);
@@ -731,7 +731,7 @@ static void testExpansionEndLoc(void) {
   TEST_ASSERT(SourceMgr_getExpansionEndLoc(sm, plus) == at(&f, 3, 12), "two expansions");
   TEST_ASSERT(SourceMgr_getExpansionEndLoc(sm, in + 1) == at(&f, 3, 12), "three expansions");
   TEST_ASSERT(SourceMgr_getExpansionEndLoc(sm, arg) == at(&f, 3, 12), "an end in an argument");
-  char c;
+  char c = 0;
   TEST_ASSERT(SourceMgr_getExpansionEndLoc(sm, &c) == &c, "in no buffer");
   TEST_ASSERT(SourceMgr_getExpansionEndLoc(sm, NULL) == NULL, "NULL");
   // The other resolutions do not use the ends.

@@ -438,7 +438,7 @@ static void testUserDataClaim(void) {
   StringTable table;
   StringTable_init(&table, &alloc);
 
-  int first, second;
+  int first = 0, second = 0;
   StringTable_claimUserData(&table, &first);
 #ifndef NDEBUG
   TEST_ASSERT_ABORTS_WITH(

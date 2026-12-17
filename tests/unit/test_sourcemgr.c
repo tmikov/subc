@@ -709,7 +709,7 @@ static void checkIncQueries(
 static void test_include_queries(void) {
   IncFixture f;
   IncFixture_init(&f);
-  char c;
+  char c = 0;
 
   checkIncQueries(&f, kIncA + 30, f.a, NULL, false, "a location in a.c");
   checkIncQueries(&f, kIncB + 1, f.b, kIncA + 9, false, "a location in b.h");

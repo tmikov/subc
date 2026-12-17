@@ -21,10 +21,11 @@ typedef enum TargetArch {
   TARGET_ARCH_AARCH64,
 } TargetArch;
 
-/// The operating system of a target.
+/// The operating system of a target. The enumerators are not named TARGET_OS_*: Apple's
+/// compilers predefine macros with such names (TARGET_OS_LINUX, TARGET_OS_MAC and more).
 typedef enum TargetOS {
   /// Linux with the GNU C library.
-  TARGET_OS_LINUX,
+  TARGET_SYS_LINUX,
 } TargetOS;
 
 /// An integer type of C, as a target assigns it to a typedef such as size_t.

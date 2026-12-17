@@ -12,7 +12,7 @@
 static const Target s_x86_64Linux = {
     .name = "x86_64-linux-gnu",
     .arch = TARGET_ARCH_X86_64,
-    .os = TARGET_OS_LINUX,
+    .os = TARGET_SYS_LINUX,
     .charSigned = true,
     .littleEndian = true,
     .shortSize = 2,
@@ -46,7 +46,7 @@ static const Target s_x86_64Linux = {
 static const Target s_aarch64Linux = {
     .name = "aarch64-linux-gnu",
     .arch = TARGET_ARCH_AARCH64,
-    .os = TARGET_OS_LINUX,
+    .os = TARGET_SYS_LINUX,
     .charSigned = false,
     .littleEndian = true,
     .shortSize = 2,
@@ -323,7 +323,7 @@ void Target_writePredefines(const Target *target, StringBuffer *out) {
     return;
 
   switch (target->os) {
-  case TARGET_OS_LINUX:
+  case TARGET_SYS_LINUX:
     defineText(out, "__linux__", "1");
     defineText(out, "__linux", "1");
     defineText(out, "__gnu_linux__", "1");
