@@ -13,10 +13,12 @@
 #include <stdbool.h>
 
 /// Find subc's resource directory: "../lib/subc" relative to the directory of the running
-/// executable. There are two candidates: on Linux the one of the path that
-/// ResourceDir_exeFromProcLink() takes from the text of the link /proc/self/exe, and the one of
-/// ResourceDir_resolveArgv0(\p argv0); ResourceDir_choose() picks one. The second matters when
-/// /proc/self/exe is not subc (subc started through the dynamic loader) or cannot be read.
+/// executable. There are two candidates. The first is the one of the path the system gives for
+/// the executable: on Linux the path that ResourceDir_exeFromProcLink() takes from the text of
+/// the link /proc/self/exe, on macOS the resolved path from _NSGetExecutablePath(); other
+/// systems have none. The second is the one of ResourceDir_resolveArgv0(\p argv0);
+/// ResourceDir_choose() picks one. The second matters when the first is not subc (subc started
+/// through the dynamic loader on Linux), cannot be found, or does not exist on the system.
 ///
 /// \param argv0 argv[0] of the process.
 /// \param out Receives the directory, or stays empty if the executable cannot be located

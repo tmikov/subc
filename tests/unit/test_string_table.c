@@ -373,14 +373,22 @@ static void testEmbeddedNul(void) {
   StringTable_init(&table, &alloc);
 
   // Two keys of equal length that differ only after the NUL and share a bucket at the default
-  // capacity of 256, so that the table must compare them past the NUL.
+  // capacity of 256, so that the table must compare them past the NUL. The second key is
+  // searched for: the hash function differs between hosts.
   const char k1[] = {'a', 0, 1, 2};
-  const char k2[] = {'a', 0, 1, 19};
+  char k2[] = {'a', 0, 1, 2};
   StringRef r1 = StringRef_fromData(k1, 4);
   StringRef r2 = StringRef_fromData(k2, 4);
-  TEST_ASSERT(
-      (StringRefKey_hashKey(&r1) & 255) == (StringRefKey_hashKey(&r2) & 255),
-      "the keys should share a bucket (pick new keys if the hash changed)");
+  bool found = false;
+  for (int b2 = 0; b2 < 256 && !found; ++b2) {
+    for (int b3 = 0; b3 < 256 && !found; ++b3) {
+      k2[2] = (char)b2;
+      k2[3] = (char)b3;
+      found = memcmp(k1, k2, 4) != 0 &&
+          (StringRefKey_hashKey(&r1) & 255) == (StringRefKey_hashKey(&r2) & 255);
+    }
+  }
+  TEST_ASSERT(found, "a second key should share a bucket with the first");
 
   const UniqString *s1 = StringTable_getString(&table, r1);
   const UniqString *s2 = StringTable_getString(&table, r2);

@@ -15,9 +15,10 @@
 /// Passing FILE_READER_ALLOW_MMAP lets large regular files be memory-mapped instead of copied.
 /// The mapping is private and the terminating zero lives in a private page, so a file that grows
 /// while mapped does not affect the buffer. A file that is *truncated* while mapped cannot be
-/// protected against: touching a page past the new end of the file raises SIGBUS. The same
-/// happens if the page cannot be read from disk. Page contents can also change if another
-/// process rewrites the file in place while it is mapped.
+/// protected against: on Linux, touching a page past the new end of the file raises SIGBUS
+/// (macOS was seen to keep the old contents readable in a private mapping instead). The same
+/// happens on any system if the page cannot be read from disk. Page contents can also change
+/// if another process rewrites the file in place while it is mapped.
 ///
 /// A process that passes FILE_READER_ALLOW_MMAP should therefore call
 /// FileReader_installMmapFaultHandler(), which turns such a SIGBUS into a fatal error naming the

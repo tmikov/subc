@@ -9,6 +9,7 @@
 #include <fcntl.h>
 #include <signal.h>
 #include <stdbool.h>
+#include <stdint.h>
 #include <string.h>
 #include <sys/mman.h>
 #include <sys/resource.h>
@@ -528,14 +529,36 @@ static int runChild(void (*fn)(const char *), const char *arg, char *out, size_t
   return status;
 }
 
+/// The kind of mapping in which a page past the end of a truncated file raises SIGBUS. On Linux
+/// a private mapping does, like the ones FileReader makes. On macOS (measured on macOS 27, APFS)
+/// a private mapping keeps the old contents of the file and only a shared one faults.
+#ifdef __APPLE__
+#define FAULTING_MAP_KIND MAP_SHARED
+#else
+#define FAULTING_MAP_KIND MAP_PRIVATE
+#endif
+
 /// Maps a file through FileReader, truncates it and touches a page past the new end. Exits the
 /// child if any step fails.
 ///
-/// \param path the file to map.
+/// On macOS the pages FileReader mapped are first replaced with a shared mapping of the same
+/// file at the same address, since its private mapping would not fault (see FAULTING_MAP_KIND):
+/// the fault is then in the range FileReader registered, which is all the handler looks at.
+///
+/// \param path the file to map, of 40000 bytes.
 static void touchTruncatedMappedFile(const char *path) {
   BufferZ buffer;
   if (!FileReader_readPath(path, FILE_READER_ALLOW_MMAP, &buffer))
     _exit(102);
+#ifdef __APPLE__
+  int fd = open(path, O_RDONLY);
+  if (fd < 0)
+    _exit(104);
+  void *start = (void *)(uintptr_t)BufferZ_getStart(&buffer);
+  if (mmap(start, 40000, PROT_READ, MAP_SHARED | MAP_FIXED, fd, 0) != start)
+    _exit(105);
+  close(fd);
+#endif
   if (truncate(path, 0) != 0)
     _exit(103);
   volatile char c = BufferZ_getStart(&buffer)[20000];
@@ -559,7 +582,7 @@ static void touchTruncatedForeignMapping(const char *path) {
   int fd = open(path, O_RDONLY);
   if (fd < 0)
     _exit(102);
-  volatile const char *p = mmap(NULL, 40000, PROT_READ, MAP_PRIVATE, fd, 0);
+  volatile const char *p = mmap(NULL, 40000, PROT_READ, FAULTING_MAP_KIND, fd, 0);
   if (p == MAP_FAILED)
     _exit(103);
   if (truncate(path, 0) != 0)
@@ -754,7 +777,8 @@ static void prevSigbusHandler(int sig, siginfo_t *info, void *ucontext) {
   (void)ucontext;
   if (info->si_code == SI_QUEUE)
     _exit(info->si_value.sival_int == 42 ? 0 : 110);
-  if (info->si_code == BUS_ADRERR || info->si_code == BUS_OBJERR)
+  // macOS reports such a fault as BUS_ADRALN.
+  if (info->si_code == BUS_ADRALN || info->si_code == BUS_ADRERR || info->si_code == BUS_OBJERR)
     _exit(info->si_addr == (void *)s_foreignAddr ? 0 : 111);
   _exit(112);
 }
@@ -843,7 +867,7 @@ static void childForeignFaultToPrevHandler(const char *path) {
   int fd = open(path, O_RDONLY);
   if (fd < 0)
     _exit(103);
-  const char *p = mmap(NULL, 40000, PROT_READ, MAP_PRIVATE, fd, 0);
+  const char *p = mmap(NULL, 40000, PROT_READ, FAULTING_MAP_KIND, fd, 0);
   if (p == MAP_FAILED)
     _exit(104);
   if (truncate(path, 0) != 0)

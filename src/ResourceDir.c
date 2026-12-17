@@ -11,6 +11,11 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#ifdef __APPLE__
+#include <mach-o/dyld.h>
+#include <stdint.h>
+#endif
+
 /// The size of the first buffer into which ResourceDir_readLink() reads; it doubles until the
 /// text fits.
 #define READ_LINK_FIRST_SIZE 256
@@ -51,6 +56,24 @@ void ResourceDir_find(const char *argv0, StringBuffer *out) {
     ResourceDir_fromExecutable(StringRef_fromData(exePath.data, exePath.length), &first);
   }
   StringBuffer_done(&linkText);
+#elif defined(__APPLE__)
+  // The dynamic loader gives the path the executable was started with, which may be relative
+  // or name a symbolic link: realpath() resolves it. When the buffer is too small, the call
+  // fails and stores the size it needs.
+  char fixed[1024];
+  uint32_t size = sizeof(fixed);
+  char *path = fixed;
+  if (_NSGetExecutablePath(path, &size) != 0) {
+    path = xmalloc(size);
+    if (_NSGetExecutablePath(path, &size) != 0)
+      path[0] = '\0';
+  }
+  if (path[0])
+    resolvePath(path, &exePath);
+  if (path != fixed)
+    free(path);
+  if (exePath.length)
+    ResourceDir_fromExecutable(StringRef_fromData(exePath.data, exePath.length), &first);
 #endif
   StringRef firstRef = StringRef_fromData(first.data, first.length);
   if (first.length && ResourceDir_hasInclude(firstRef)) {
