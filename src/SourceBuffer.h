@@ -364,7 +364,8 @@ struct SourceBufferLineInfo {
   /// Contents of the line of the queried buffer containing \c loc, excluding the newline. The
   /// column of \c loc is \c loc - \c lineContents.data. For a buffer with a base location this
   /// is a line of the buffer's own text (for a PPLex continuation buffer, the part of the joined
-  /// text that came from one physical line), not the text of the base buffer.
+  /// text that came from one physical line), not the text of the base buffer. The first line of
+  /// a file still contains its UTF-8 byte-order mark, if it has one.
   StringRef lineContents;
   /// Physical file name (borrowed pointer, not owned, may be NULL).
   /// This is the original buffer name, not affected by #line directives.

@@ -238,7 +238,13 @@ void PPLex_done(PPLex *plex) {
 
 void PPLex_startBuffer(PPLex *plex, SourceBuffer *sb) {
   assert(sb != NULL && "sb cannot be NULL");
-  PPLex_startBufferAt(plex, sb, BufferZ_getStart(&sb->buffer));
+  const char *start = BufferZ_getStart(&sb->buffer);
+  PPLex_startBufferAt(plex, sb, start);
+  // Skip a UTF-8 byte-order mark. The position is at the start of the first line, in sb or in
+  // the continuation buffer of the first group of spliced lines, which starts with the same
+  // bytes. The cached line start is left alone, so columns count the mark.
+  if (BufferZ_getEnd(&sb->buffer) - start >= 3 && memcmp(start, "\xEF\xBB\xBF", 3) == 0)
+    plex->buf_.curChar += 3;
 }
 
 void PPLex_startBufferAt(PPLex *plex, SourceBuffer *sb, SMLoc lineStart) {

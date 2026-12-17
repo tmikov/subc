@@ -188,6 +188,78 @@ static void test_invalid_paste(void) {
   PPFixture_done(&f);
 }
 
+/// \param f The fixture.
+/// \return the next token of the preprocessor of \p f that is not white space or a new-line.
+static const Token *nextSignificant(PPFixture *f) {
+  const Token *tok;
+  while ((tok = PP_next(&f->pp))->kind == TOK_WHITESPACE || tok->kind == TOK_EOL) {
+  }
+  return tok;
+}
+
+/// Check that the rest of the output of \p f is one TOK_OTHER token spelled as a byte-order mark.
+///
+/// \param f The fixture.
+/// \return the start of the spelling of the token.
+static SMLoc expectLastTokenBOM(PPFixture *f) {
+  const Token *tok = nextSignificant(f);
+  TEST_ASSERT(
+      tok->kind == TOK_OTHER && SMRange_size(tok->range) == 3 &&
+          memcmp(tok->range.start, BOM, 3) == 0,
+      "one TOK_OTHER spelled as a byte-order mark");
+  SMLoc spelling = SourceMgr_getSpellingLoc(&f->tsm.sm, tok->range.start);
+  TEST_ASSERT(nextSignificant(f)->kind == TOK_EOF, "a single token");
+  return spelling;
+}
+
+/// \param f The fixture.
+/// \param loc A location in a buffer of the SourceMgr of \p f.
+/// \return the buffer that contains \p loc.
+static const SourceBuffer *bufferOf(PPFixture *f, SMLoc loc) {
+  return SourceMgr_getBuffer(&f->tsm.sm, SourceMgr_findBufferContainingLoc(&f->tsm.sm, loc));
+}
+
+/// A byte-order mark made by ## is an ordinary character, also at the start of a scratch buffer.
+static void test_paste_byte_order_mark(void) {
+  const char *paste = "CAT(\xEF\xBB, \xBF)\n";
+  StringBuffer src;
+  StringBuffer_initFromCString(&src, "#define CAT(a, b) a ## b\n");
+  StringBuffer_append(&src, paste);
+  PPFixture f;
+  PPFixture_init(&f, src.data);
+  expectLastTokenBOM(&f);
+  TEST_ASSERT(TestSourceMgr_getDiagnosticCount(&f.tsm) == 0, "no diagnostics");
+  PPFixture_done(&f);
+
+  // Find the room left in the current scratch buffer after a first paste.
+  PPFixture_init(&f, "#define CAT(a, b) a ## b\nCAT(a, b)\n");
+  SMLoc first = SourceMgr_getSpellingLoc(&f.tsm.sm, nextSignificant(&f)->range.start);
+  const SourceBuffer *scratch = bufferOf(&f, first);
+  size_t left = (size_t)(BufferZ_getEnd(&scratch->buffer) - (first + 3)); // after "ab\n"
+  TEST_ASSERT(left > 4, "room for a filler");
+
+  // A paste of left - 3 characters and its new-line leave 2 bytes: the mark and its new-line
+  // do not fit and go to the start of a new scratch buffer.
+  StringBuffer_clear(&src);
+  StringBuffer_append(&src, "CAT(a, ");
+  for (size_t i = 1; i < left - 3; ++i)
+    StringBuffer_pushBack(&src, 'b');
+  StringBuffer_append(&src, ")\n");
+  StringBuffer_append(&src, paste);
+  PPFixture_startBuffer(&f, src.data, src.length, "test.c");
+  const Token *filler = nextSignificant(&f);
+  TEST_ASSERT(SMRange_size(filler->range) == left - 3, "the filler");
+  TEST_ASSERT(
+      bufferOf(&f, SourceMgr_getSpellingLoc(&f.tsm.sm, filler->range.start)) == scratch,
+      "the filler fills the same scratch buffer");
+  SMLoc bom = expectLastTokenBOM(&f);
+  TEST_ASSERT(
+      bom == BufferZ_getStart(&bufferOf(&f, bom)->buffer), "at the start of a scratch buffer");
+  TEST_ASSERT(TestSourceMgr_getDiagnosticCount(&f.tsm) == 0, "no diagnostics");
+  StringBuffer_done(&src);
+  PPFixture_done(&f);
+}
+
 /// Variadic macros (C11 6.10.3p12, 6.10.3.1p2).
 static void test_va_args(void) {
   const char *defs =
@@ -329,6 +401,7 @@ int test_pp_ops_main(void) {
   PPFixture_runIsolated(test_scratch_buffers, "scratch buffers");
   PPFixture_runIsolated(test_paste, "## operator");
   PPFixture_runIsolated(test_invalid_paste, "invalid ##");
+  PPFixture_runIsolated(test_paste_byte_order_mark, "a byte-order mark made by ##");
   PPFixture_runIsolated(test_va_args, "__VA_ARGS__");
   PPFixture_runIsolated(test_va_args_misuse, "__VA_ARGS__ misuse");
   PPFixture_runIsolated(test_example3, "C11 6.10.3.5 EXAMPLE 3");

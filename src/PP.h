@@ -68,7 +68,9 @@
 /// The returned stream keeps white space: a TOK_WHITESPACE token stands for a run of white space
 /// and comments, and a TOK_EOL token ends each source line that produced any tokens. Blank
 /// lines and directive lines produce no tokens at all, and new-lines inside a macro invocation
-/// are white space within it (C11 6.10.3p10).
+/// are white space within it (C11 6.10.3p10). A UTF-8 byte-order mark at the start of the
+/// top-level buffer or of an included file produces nothing, not even white space (see
+/// PPLex_startBuffer()), so a guarded header can start with one.
 ///
 /// The result of every macro expansion is written as a line of a "<macro expansion>" buffer
 /// added to the SourceMgr (an expansion buffer, see SourceBuffer.h), and the range of each of

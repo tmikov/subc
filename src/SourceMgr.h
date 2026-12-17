@@ -21,7 +21,12 @@
 /// multi-byte character takes one column, and a control character, a byte 0xF8-0xFF or a stray
 /// UTF-8 continuation byte (one that does not continue a sequence started by a lead byte
 /// 0xC0-0xF7) is shown as '?'. A location inside a multi-byte character is shown at that character,
-/// and a range that ends inside one includes it. (The column in "line:col" counts bytes.) If the
+/// and a range that ends inside one includes it. (The column in "line:col" counts bytes.) A UTF-8
+/// byte-order mark at the start of a file is left out of its first line and takes no column, also
+/// when that line is spliced with the next ones; "line:col" still counts its three bytes, and a
+/// location inside the mark is shown at the start of the line. The start of a file, for this rule,
+/// is the first line of a source buffer or of the continuation buffer of its first line, not of a
+/// buffer the preprocessor writes (macro expansions, the text made by an operator). If the
 /// stream is a terminal at least 7 columns wide and the lines are wider than it, they are cut to a
 /// window around the caret, with "..." marking the cut sides; a multi-byte character is never
 /// split. Secondary locations follow as notes.

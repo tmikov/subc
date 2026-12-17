@@ -11,6 +11,7 @@
 #include "test_common.h"
 
 #include "ExpansionWriter.h"
+#include "PPLex.h"
 #include "SourceMgr.h"
 #include "xmalloc.h"
 
@@ -830,6 +831,194 @@ static void testIncludeChainPresumed(void) {
   Fixture_done(&f);
 }
 
+/// Lex the buffer of \p f from its beginning, with PPLex_startBuffer(), up to the first token
+/// that starts with \p ch.
+///
+/// \param f The fixture
+/// \param lex An initialized lexer with no active buffer; the buffer is left active in it
+/// \param ch The first character of the token to find
+/// \return the location of the token.
+static SMLoc lexToToken(RenderFixture *f, PPLex *lex, char ch) {
+  PPLex_startBuffer(lex, SourceMgr_getBuffer(&f->sm, 0));
+  for (;;) {
+    PPLex_next(lex);
+    TEST_ASSERT(lex->tok.kind != TOK_EOF, "the token should be found");
+    if (*lex->tok.range.start == ch)
+      return lex->tok.range.start;
+  }
+}
+
+/// Report an error with the message "m" at the first token of the buffer of \p f that starts with
+/// \p ch, found by lexing the buffer, and check that \p expected is rendered.
+///
+/// \param f The fixture
+/// \param ch The first character of the token
+/// \param expected The expected rendering
+/// \param message Description of the check
+static void checkLexedError(RenderFixture *f, char ch, const char *expected, const char *message) {
+  PPLex lex;
+  PPLex_init(&lex, &f->alloc, &f->sm, &f->st);
+  SourceMgr_reportError(&f->sm, lexToToken(f, &lex, ch), "m");
+  EXPECT_OUTPUT(f, expected, message);
+  PPLex_stopBuffer(&lex);
+  PPLex_done(&lex);
+}
+
+/// A byte-order mark at the start of a file is left out of the source line, and takes no display
+/// column, also when the line is read from a continuation buffer; the column after "line:" still
+/// counts it. Anywhere else, or in a buffer of text made by an operator, it is shown.
+static void testByteOrderMark(void) {
+  RenderFixture f;
+  Fixture_init(&f, BOM "int x = @;\n");
+  SourceMgr_reportError(&f.sm, strchr(f.src, '@'), "m");
+  EXPECT_OUTPUT(
+      &f,
+      "t.c:1:12: error: m\n"
+      "int x = @;\n"
+      "        ^\n",
+      "the mark is left out of the first line");
+  Fixture_done(&f);
+
+  // A location in the mark is shown at the start of the line.
+  Fixture_init(&f, BOM "int x;\n");
+  SourceMgr_reportError(&f.sm, f.src + 1, "m");
+  EXPECT_OUTPUT(
+      &f,
+      "t.c:1:2: error: m\n"
+      "int x;\n"
+      "^\n",
+      "a location in the mark");
+  Fixture_done(&f);
+
+  // A range on the first line.
+  Fixture_init(&f, BOM "int x = @;\n");
+  SourceMgr_reportErrorWithRange(&f.sm, (SMRange){f.src + 7, f.src + 12}, "m");
+  EXPECT_OUTPUT(
+      &f,
+      "t.c:1:8: error: m\n"
+      "int x = @;\n"
+      "    ^~~~~\n",
+      "a range on the first line");
+  Fixture_done(&f);
+
+  // A range that starts at the first byte of the mark covers the mark and "int".
+  Fixture_init(&f, BOM "int x;\n");
+  SourceMgr_reportErrorWithRange(&f.sm, (SMRange){f.src, f.src + 6}, "m");
+  EXPECT_OUTPUT(
+      &f,
+      "t.c:1:1: error: m\n"
+      "int x;\n"
+      "^~~\n",
+      "a range that starts in the mark");
+  Fixture_done(&f);
+
+  // The @ is in the continuation buffer, on its second line.
+  Fixture_init(&f, BOM "int \\\nx = @;\n");
+  checkLexedError(
+      &f,
+      '@',
+      "t.c:2:5: error: m\n"
+      "x = @;\n"
+      "    ^\n",
+      "the second line of a continuation buffer");
+  Fixture_done(&f);
+
+  // The a is on the first line of the continuation buffer.
+  Fixture_init(&f, BOM "a\\\n@\n");
+  checkLexedError(
+      &f,
+      'a',
+      "t.c:1:4: error: m\n"
+      "a\n"
+      "^\n",
+      "the mark is left out of the first line of a continuation buffer");
+  Fixture_done(&f);
+
+  Fixture_init(&f, "a\n" BOM "@\n");
+  SourceMgr_reportError(&f.sm, strchr(f.src, '@'), "m");
+  EXPECT_OUTPUT(
+      &f,
+      "t.c:2:4: error: m\n" BOM
+      "@\n"
+      " ^\n",
+      "a mark after the first line is shown");
+  Fixture_done(&f);
+
+  // The b is on the first line of a continuation buffer of the second line.
+  Fixture_init(&f, "a\n" BOM "b\\\n@\n");
+  checkLexedError(
+      &f,
+      'b',
+      "t.c:2:4: error: m\n" BOM
+      "b\n"
+      " ^\n",
+      "a mark at the start of a later continuation buffer is shown");
+  Fixture_done(&f);
+
+  // A mark at the start of the second line is shown, with or without an empty spliced line before
+  // it, though the empty first line of the continuation buffer starts where the second one does.
+  static const char *const kMarkOnSecondLine[] = {"\n" BOM "\"bad\n", "\\\n" BOM "\"bad\n"};
+  for (size_t i = 0; i < sizeof(kMarkOnSecondLine) / sizeof(kMarkOnSecondLine[0]); ++i) {
+    Fixture_init(&f, kMarkOnSecondLine[i]);
+    PPLex lex;
+    PPLex_init(&lex, &f.alloc, &f.sm, &f.st);
+    lexToToken(&f, &lex, '"');
+    EXPECT_OUTPUT(
+        &f,
+        "t.c:2:8: error: unterminated string literal\n" BOM
+        "\"bad\n"
+        "     ^\n",
+        "a mark at the start of the second line is shown");
+    PPLex_stopBuffer(&lex);
+    PPLex_done(&lex);
+    Fixture_done(&f);
+  }
+
+  // The first mark is skipped and left out of the first line; the second, at the start of the
+  // second line of the same continuation buffer, is a token and is shown.
+  Fixture_init(&f, BOM "\\\n" BOM "x\n");
+  checkLexedError(
+      &f,
+      '\xEF',
+      "t.c:2:1: error: m\n" BOM
+      "x\n"
+      "^\n",
+      "a mark at the start of a spliced second line is shown");
+  Fixture_done(&f);
+
+  // A location at the start of the continuation buffer is in the first mark, on the first line.
+  Fixture_init(&f, BOM "\\\n" BOM "x\n");
+  {
+    PPLex lex;
+    PPLex_init(&lex, &f.alloc, &f.sm, &f.st);
+    SMLoc tok = lexToToken(&f, &lex, '\xEF');
+    BufferID id = SourceMgr_findBufferContainingLoc(&f.sm, tok);
+    SourceMgr_reportError(&f.sm, BufferZ_getStart(&SourceMgr_getBuffer(&f.sm, id)->buffer), "m");
+    EXPECT_OUTPUT(
+        &f,
+        "t.c:1:1: error: m\n"
+        "\n"
+        "^\n",
+        "the first mark is left out of the first line of a continuation buffer");
+    PPLex_stopBuffer(&lex);
+    PPLex_done(&lex);
+  }
+  Fixture_done(&f);
+
+  // A buffer whose first line has an operator location holds text made by an operator, here the
+  // text of a predefined macro.
+  Fixture_init(&f, BOM "@\n");
+  SourceBuffer_addOperatorLoc(SourceMgr_getBuffer(&f.sm, 0), f.src);
+  SourceMgr_reportError(&f.sm, f.src + 3, "m");
+  EXPECT_OUTPUT(
+      &f,
+      "t.c:1:4: error: m\n" BOM
+      "@\n"
+      " ^\n",
+      "a mark in text made by an operator is shown");
+  Fixture_done(&f);
+}
+
 int test_diagnostic_render_main(void) {
   printf("Running diagnostic rendering tests...\n");
 
@@ -855,6 +1044,7 @@ int test_diagnostic_render_main(void) {
   testMadeToken();
   testIncludeChain();
   testIncludeChainPresumed();
+  testByteOrderMark();
 
   TEST_PASS();
   return 0;

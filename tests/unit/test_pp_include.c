@@ -962,6 +962,33 @@ static void test_macro_include_loc(void) {
   checkMacroIncludeLoc("#define Q \"b.h\"\n#include Q \\\n\n", SIZE_MAX, 2);
 }
 
+/// A byte-order mark at the start of the main file and of an included file is skipped: a
+/// guarded header that starts with one is recognized as guarded, and columns count the mark.
+static void test_byte_order_mark(void) {
+  checkInclude(NULL, BOM "#define A 1\nA\n", "", "1 $");
+
+  IncludeRow guarded = {
+      "guarded, with a mark",
+      FILES(FILE_("g.h", BOM "#ifndef G_H\n#define G_H\n#define G 7\n#endif\n")),
+      "#include \"g.h\"\n#include \"g.h\"\nG\n",
+      "",
+      "7 $",
+      "F\"g.h\"@0 L1 F\"g.h\"@0"};
+  TEST_ASSERT(checkRow(&guarded, 0), "the header is guarded");
+
+  checkInclude(FILES(FILE_("e.h", BOM "@\n")), "#include \"e.h\"\nx\n", "", "@ $ x $");
+  PPFixture f;
+  initWithFiles(&f, FILES(FILE_("e.h", BOM "@\n")), "#include \"e.h\"\nx\n");
+  Token tok = nextToken(&f);
+  TEST_ASSERT(tok.kind == TOK_OTHER && *tok.range.start == '@', "the token of e.h");
+  SourceBufferLineInfo info;
+  TEST_ASSERT(SourceMgr_getLineInfo(&f.tsm.sm, tok.range.start, &info), "located");
+  TEST_ASSERT(strcmp(info.physicalFileName->data, "e.h") == 0, "in e.h");
+  TEST_ASSERT(info.physicalLineNo == 0, "line 1 (0-based)");
+  TEST_ASSERT(info.loc - info.lineContents.data + 1 == 4, "column 4");
+  PPFixture_done(&f);
+}
+
 #ifndef NDEBUG
 /// Call PP_setIncludeHandler() after the first buffer was started.
 static void setHandlerStarted(void) {
@@ -1008,6 +1035,7 @@ int test_pp_include_main(void) {
   PPFixture_runIsolated(test_guard_across_buffers, "a guarded file across top-level buffers");
   PPFixture_runIsolated(test_guard_diags_once, "diagnostics around a guard");
   PPFixture_runIsolated(test_macro_include_loc, "the include location of a macro operand");
+  PPFixture_runIsolated(test_byte_order_mark, "a byte-order mark");
   printf("Testing the checks of PP_setIncludeHandler()...\n");
   test_set_handler_checks();
   TEST_PASS();

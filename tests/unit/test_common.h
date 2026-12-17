@@ -15,6 +15,10 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
+/// A UTF-8 byte-order mark (the bytes EF BB BF), as a string literal to concatenate with source
+/// text.
+#define BOM "\xEF\xBB\xBF"
+
 /// Test assertion macro.
 ///
 /// Checks a condition and fails the test with a message if false.

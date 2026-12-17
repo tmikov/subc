@@ -1004,6 +1004,80 @@ static void test_start_at_line(void) {
   Fixture_done(&f);
 }
 
+/// Check that \p src, started with PPLex_startBufferAt() at the line starting \p offset bytes
+/// into it, lexes to \p expected without diagnostics.
+static void checkLexAt(const char *src, size_t offset, const char *expected) {
+  LexFixture f;
+  Fixture_init(&f, src);
+  PPLex_stopBuffer(&f.lex);
+  PPLex_startBufferAt(&f.lex, f.sb, BufferZ_getStart(&f.sb->buffer) + offset);
+  StringBuffer out;
+  StringBuffer_init(&out);
+  lexRest(&f, false, &out);
+  if (strcmp(out.data, expected) != 0) {
+    printf("  source:   '%s'\n  expected: '%s'\n  actual:   '%s'\n", src, expected, out.data);
+    TEST_FAIL("unexpected tokens");
+  }
+  TEST_ASSERT(TestSourceMgr_getDiagnosticCount(&f.tsm) == 0, "no diagnostics");
+  StringBuffer_done(&out);
+  Fixture_done(&f);
+}
+
+/// A byte-order mark at the start of a buffer given to PPLex_startBuffer() is skipped; anywhere
+/// else, or with PPLex_startBufferAt(), it is an ordinary character.
+static void test_byte_order_mark(void) {
+  checkLex(BOM "int x;\n", "IDENT(int) _ IDENT(x) SEMI(;) $");
+  LexFixture f;
+  Fixture_init(&f, BOM "int x;\n");
+  // Columns count the mark.
+  expectToken(&f, TOK_IDENT, "int", 1, 4);
+  expectToken(&f, TOK_WHITESPACE, " ", 1, 7);
+  expectToken(&f, TOK_IDENT, "x", 1, 8);
+  Fixture_done(&f);
+
+  checkLex(BOM, "");
+  checkLex(BOM "  \n", "_ $");
+
+  // The first line is spliced: the mark is skipped in the continuation buffer.
+  checkLex(
+      BOM "#de\\\nfine X 1\nX\n", "POUND(#) IDENT(define) _ IDENT(X) _ NUMBER(1) $ IDENT(X) $");
+  Fixture_init(&f, BOM "#de\\\nfine X 1\nX\n");
+  expectToken(&f, TOK_POUND, "#", 1, 4);
+  expectToken(&f, TOK_IDENT, "define", 1, 5);
+  expectToken(&f, TOK_WHITESPACE, " ", 2, 5);
+  expectToken(&f, TOK_IDENT, "X", 2, 6);
+  expectToken(&f, TOK_WHITESPACE, " ", 2, 7);
+  expectToken(&f, TOK_NUMBER, "1", 2, 8);
+  expectToken(&f, TOK_EOL, "\n", 2, 9);
+  expectToken(&f, TOK_IDENT, "X", 3, 1);
+  Fixture_done(&f);
+
+  checkLex(BOM "\\\nx\n", "IDENT(x) $");
+  Fixture_init(&f, BOM "\\\nx\n");
+  expectToken(&f, TOK_IDENT, "x", 2, 1);
+  Fixture_done(&f);
+  checkLex(BOM "\\\n", "$");
+
+  // Not at the start of the buffer.
+  checkLex("a\n" BOM "b\n", "IDENT(a) $ OTHER(" BOM ") IDENT(b) $");
+  // At the start of the text after a splice, but not of the buffer.
+  checkLex("\\\n" BOM "x\n", "OTHER(" BOM ") IDENT(x) $");
+
+  // Too short, or not the whole mark.
+  checkLex("", "");
+  checkLex("\xEF", "OTHER(\xEF)");
+  checkLex("\xEF\xBB", "OTHER(\xEF\xBB)");
+  checkLex(
+      "\xEF\xBB"
+      "x\n",
+      "OTHER(\xEF\xBB) IDENT(x) $");
+  checkLex("\xEF\xBB\x41\n", "OTHER(\xEF\xBB) IDENT(A) $");
+
+  // PPLex_startBufferAt() does not skip it.
+  checkLexAt("a\n" BOM "b\n", 2, "OTHER(" BOM ") IDENT(b) $");
+  checkLexAt(BOM "b\n", 0, "OTHER(" BOM ") IDENT(b) $");
+}
+
 int test_pplex_main(void) {
   printf("Running PPLex tests...\n");
   runIsolated(test_punctuators, "punctuators");
@@ -1025,6 +1099,7 @@ int test_pplex_main(void) {
   runIsolated(test_skip_whitespace, "skipWhitespace");
   runIsolated(test_quiet, "quiet");
   runIsolated(test_start_at_line, "starting at a line");
+  runIsolated(test_byte_order_mark, "byte-order mark");
   runIsolated(test_lifecycle, "lifecycle");
   TEST_PASS();
   return 0;

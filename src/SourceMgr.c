@@ -487,6 +487,40 @@ printSourceLine(SourceMgr *sm, bool useColor, StringRef line, SMLoc loc, SMRange
   ExpandedLine_done(&text);
 }
 
+/// Leave a UTF-8 byte-order mark (EF BB BF) out of a line about to be shown, if the line is the
+/// first line of a file that starts with the mark: the first line of a buffer, or the first line
+/// of a continuation buffer whose base location is the start of its base buffer. A buffer counts
+/// as a file unless the preprocessor writes it: an expansion buffer (see
+/// SourceBuffer_hasExpansions()) holds the text of macro expansions, and a buffer whose first line
+/// has an operator location (see SourceBuffer_getOperatorLoc()) holds text made by an operator.
+/// Those keep their mark, as does every other line.
+///
+/// \param buffer The buffer containing \p line
+/// \param line A line of \p buffer
+/// \return \p line without the mark, or \p line itself.
+static StringRef skipByteOrderMark(const SourceBuffer *buffer, StringRef line) {
+  if (line.data != BufferZ_getStart(&buffer->buffer))
+    return line;
+  const SourceBuffer *file = SourceBuffer_getBaseBuffer(buffer);
+  if (file == NULL)
+    file = buffer;
+  else if (SourceBuffer_getBaseLocation(buffer) != BufferZ_getStart(&file->buffer))
+    return line;
+  if (SourceBuffer_hasExpansions(file))
+    return line;
+  if (SourceBuffer_getOperatorLoc(file, BufferZ_getStart(&file->buffer)) != NULL)
+    return line;
+  // A file that starts with an empty spliced line has none: its continuation buffer starts the
+  // second line where it starts the first. A file that has one starts its first line with it, so
+  // no other line of the buffer starts there.
+  if (BufferZ_getEnd(&file->buffer) - BufferZ_getStart(&file->buffer) < 3 ||
+      memcmp(BufferZ_getStart(&file->buffer), "\xEF\xBB\xBF", 3) != 0)
+    return line;
+  if (line.length < 3 || memcmp(line.data, "\xEF\xBB\xBF", 3) != 0)
+    return line;
+  return StringRef_fromData(line.data + 3, line.length - 3);
+}
+
 /// Render a diagnostic and its secondary locations to the diagnostic stream.
 ///
 /// \param sm The SourceMgr
@@ -559,7 +593,9 @@ static void printDefaultDiagnostic(SourceMgr *sm, const DiagnosticInfo *info) {
     if (!SourceBuffer_isValidLocation(buffer, range.start) ||
         !SourceBuffer_isValidLocation(buffer, range.end))
       range = (SMRange){NULL, NULL};
-    printSourceLine(sm, useColor, lineInfo.lineContents, loc, range);
+    // A location inside a mark that is left out is shown at the start of the line.
+    StringRef shown = skipByteOrderMark(buffer, lineInfo.lineContents);
+    printSourceLine(sm, useColor, shown, loc > shown.data ? loc : shown.data, range);
   }
 
   for (unsigned int i = 0; i < info->secondaryCount; ++i) {

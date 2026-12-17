@@ -12,7 +12,10 @@
 ///
 /// Phase 1: source bytes are used as they are (UTF-8 passes through). A new-line is '\\n'; a
 /// carriage return is white space, so CR LF line endings work. Trigraphs are not supported: as
-/// with GCC's default, "??=" and the other trigraph sequences are left alone.
+/// with GCC's default, "??=" and the other trigraph sequences are left alone. A UTF-8 byte-order
+/// mark (the bytes EF BB BF) at the very start of a buffer started with PPLex_startBuffer() is
+/// skipped: it produces no token, but columns still count bytes from the start of the line, so
+/// a token right after it is at column 4. Anywhere else the mark is a TOK_OTHER token.
 ///
 /// Phase 2: a backslash immediately followed by a new-line (or by CR LF, or at the end of the
 /// buffer) is deleted, splicing physical lines. The lexer copies each group of spliced physical
@@ -191,7 +194,9 @@ static inline SourceMgr *PPLex_getSourceMgr(const PPLex *plex) {
   return plex->sm_;
 }
 
-/// Start lexing a buffer from its beginning. No other buffer may be active.
+/// Start lexing a buffer from its beginning. No other buffer may be active. A UTF-8 byte-order
+/// mark (EF BB BF) at the start of the buffer is skipped: it produces no token, not even white
+/// space, also when the first line is spliced. The columns of the first line still count it.
 ///
 /// \param plex The lexer (must not be NULL).
 /// \param sb The buffer to lex (must not be NULL). It must have been added to the lexer's
@@ -201,7 +206,8 @@ void PPLex_startBuffer(PPLex *plex, SourceBuffer *sb);
 
 /// Start lexing a buffer at the start of one of its physical lines instead of its beginning, as
 /// if the lines before it did not exist. No other buffer may be active. The preprocessor uses it
-/// to lex a line of a scratch buffer.
+/// to lex a line of a scratch buffer. Unlike PPLex_startBuffer(), it does not skip a byte-order
+/// mark, even at the start of the buffer: the mark is a TOK_OTHER token.
 ///
 /// \param plex The lexer (must not be NULL).
 /// \param sb The buffer to lex (must not be NULL), with the same requirements as for
