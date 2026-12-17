@@ -19,6 +19,7 @@ void StringTable_initWithCapacity(StringTable *table, BumpAlloc *allocator, size
 
   StringRefVoidTable_initWithCapacity(&table->table_, capacity);
   table->allocator_ = allocator;
+  table->userDataOwner_ = NULL;
 }
 
 void StringTable_done(StringTable *table) {
@@ -51,6 +52,7 @@ const UniqString *StringTable_getString(StringTable *table, StringRef key) {
     // Set up the StringRef to point to our copy
     uniqStr->str.data = uniqStr->data;
     uniqStr->str.length = key.length;
+    uniqStr->userData = NULL;
 
     // Update the hash table entry to use our interned string
     // This is the key trick: the hash table key now points to the interned data
@@ -59,4 +61,18 @@ const UniqString *StringTable_getString(StringTable *table, StringRef key) {
   }
 
   return (UniqString *)entry->value;
+}
+
+void StringTable_claimUserData(StringTable *table, const void *client) {
+  assert(table != NULL && "Table cannot be NULL");
+  assert(client != NULL && "client cannot be NULL");
+  assert(table->userDataOwner_ == NULL && "the user data of the table is claimed already");
+  table->userDataOwner_ = client;
+}
+
+void StringTable_releaseUserData(StringTable *table, const void *client) {
+  assert(table != NULL && "Table cannot be NULL");
+  assert(table->userDataOwner_ == client && "the client does not hold the claim");
+  (void)client;
+  table->userDataOwner_ = NULL;
 }

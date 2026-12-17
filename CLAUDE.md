@@ -17,7 +17,7 @@ cmake -S . -B cmake-build-debug -G Ninja -DCMAKE_BUILD_TYPE=Debug
 # Build everything, including tests
 cmake --build cmake-build-debug
 
-# Run all tests / one test (names are listed in tests/unit/CMakeLists.txt)
+# Run all tests / one test (names are in tests/unit/CMakeLists.txt and tests/CMakeLists.txt)
 ctest --test-dir cmake-build-debug --output-on-failure
 ctest --test-dir cmake-build-debug -R rbtree
 
@@ -28,15 +28,22 @@ ctest --test-dir cmake-build-debug -R rbtree
 python3 utils/run-filecheck-tests.py --build-dir cmake-build-debug --source-dir . tests/filecheck
 
 # Compiler driver
-./cmake-build-debug/src/subc [-c | -E] [-D<macro>[=<value>]] [-I<dir>] [-iquote <dir>] \
-    [-isystem <dir>] [-idirafter <dir>] [-Wsystem-headers] [--debug] <source-file>
+./cmake-build-debug/src/subc [-c | -E] [-dM] [-D<macro>[=<value>]] [-U<macro>] [-I<dir>] \
+    [-iquote <dir>] [-isystem <dir>] [-idirafter <dir>] [-Wsystem-headers] \
+    [--target=<name>] [-undef] [--debug] <source-file>
 
-# Sweep the system headers: compare `subc -E` with GCC on each header (not part of ctest). This
-# form uses GCC as the reference; with `--cc clang --predef-from-cc` some headers fail (the
-# promised `wchar.h` among them) because Clang does not define `__WCHAR_MIN__`, so the
-# reference's macros must then be given with `--predef`. Without `--scan`, every `--dir` is
-# swept; here the `--scan` options leave GCC's own directory out.
-python3 utils/sweep-system-headers.py --subc cmake-build-debug/src/subc --cc gcc --predef-from-cc \
+# Sweep the system headers: compare `subc -E` with a reference compiler on each header (not
+# part of ctest; the script's own tests are, as `sweep_script`). The reference gets the
+# predefined macros of subc's target and both get the same directories; `--cc clang` works too.
+# For AArch64: `--subc-arg=--target=aarch64-linux-gnu`, `--cc aarch64-linux-gnu-gcc` (or
+# `--cc "clang --target=aarch64-linux-gnu"`), and `--dir "$(aarch64-linux-gnu-gcc
+# -print-file-name=include)" --dir /usr/aarch64-linux-gnu/include --scan
+# /usr/aarch64-linux-gnu/include`. `--predef-from-cc` gives the reference's own macros to both
+# sides instead (not with Clang: it does not define `__WCHAR_MIN__`, and glibc's `wchar.h` then
+# needs a wide character constant in `#if`). Without `--scan`, every `--dir` is swept; here the
+# `--scan` options leave GCC's own directory out.
+python3 -B utils/sweep-system-headers.py --subc cmake-build-debug/src/subc \
+    --subc-arg=--target=x86_64-linux-gnu --cc gcc --predef-from-subc \
     --dir "$(gcc -print-file-name=include)" --dir /usr/local/include \
     --dir /usr/include/x86_64-linux-gnu --dir /usr/include \
     --scan /usr/local/include --scan /usr/include/x86_64-linux-gnu --scan /usr/include \
@@ -72,19 +79,23 @@ cmake --build cmake-build-debug --target gen-templates
 
 ## Layout
 
-- `src/` - two static libraries and the driver. `c99core` is the compiler proper. `incsearch`
+- `src/` - two static libraries and the driver. `c99core` is the compiler proper, with
+  `Target` (the description of a target machine and its predefined macros). `incsearch`
   finds included files for it: `IncludeSearch` (the lists of directories and the search rules),
   `FileAccess` (the two functions through which it reaches files) and `HostFileAccess` (the
   host's file system). `incsearch` uses `c99core`; `c99core` must never use `incsearch` or
   touch the file system for `#include`: it asks its embedder through `PPIncludeHandler`. The
-  driver is `subc.c` with `PrintPreprocessed.c` (the `-E` printer). The `*.templ.c` templates
-  are compiled separately (`template_check`) and linked only into the unit tests.
+  driver is `subc.c`, `DriverOptions.c` (the command line) and `PrintPreprocessed.c` (the `-E`
+  printer and `-dM`). The `*.templ.c` templates are compiled separately (`template_check`) and
+  linked only into the unit tests.
 - `tests/unit/` - unit tests, compiled into the single executable `all_tests`, and test-only
   helpers such as `TestSourceMgr` (a SourceMgr that captures diagnostics) and `MemFileAccess`
   (a file system in memory).
 - `tests/filecheck/` - `*.check.c` tests that run `subc` and match its output. Their input
   files (headers, trees of directories) live under `tests/filecheck/Inputs/` and must not be
   named `*.check.c`.
+- `tests/sweep/` - `test_sweep.py`, the tests of `utils/sweep-system-headers.py`, with
+  `fake_pp.py`, a small preprocessor that plays the reference compiler and subc.
 - `utils/` - `templ.py` (template processor), `file-check.py` (FileCheck clone, see `--man`),
   `run-filecheck-tests.py`, `format.sh`, `sweep-system-headers.py` (compares subc's
   preprocessor with a reference compiler on the machine's system headers; the headers that must

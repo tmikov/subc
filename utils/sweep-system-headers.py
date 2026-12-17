@@ -3,16 +3,30 @@
 sweep-system-headers.py - compare subc's preprocessor with a reference compiler on the
 system headers of this machine.
 
-Each header is included alone, after a file of predefined macros, in a file of its own. The
-file is preprocessed by the reference compiler and by subc with the same macros and the same
-directories, and the two outputs are compared as lists of preprocessing tokens.
+Each header is included alone in a file of its own, which the reference compiler and subc
+preprocess with the same macros and the same directories; the two outputs are compared as
+lists of preprocessing tokens.
 
 Usage:
-  sweep-system-headers.py --subc PATH --cc COMMAND
-      --predef FILE | --predef-from-cc
+  sweep-system-headers.py --subc PATH [--subc-arg ARG ...] --cc COMMAND
+      --predef FILE | --predef-from-cc | --predef-from-subc
       --dir DIR [--dir DIR ...]
       [--scan DIR ...] [--glob PATTERN ...]
       [--promised FILE] [--expected FILE] [--jobs N] [--keep DIR] [-v]
+
+The macros:
+  --predef FILE       the #define lines of FILE are given to both sides, and subc is run with
+                      -undef, so that it has none of its target's macros;
+  --predef-from-cc    the same with the reference's own predefined macros, less the ones that
+                      name the compiler (see EXCLUDED_MACROS);
+  --predef-from-subc  the predefined macros of subc's target (what `subc -E -dM` lists and
+                      `subc -E -dM -undef` does not) are given to the reference; subc is run
+                      as it is, without -undef and without the file.
+The reference preprocesses the headers with -undef and -nostdinc. In every mode the macros
+that subc keeps under -undef and the reference does not define under -undef and -nostdinc
+(`__STDC_NO_ATOMICS__`) are given to the reference too, in a file it includes first; a macro
+that both define there with different values stops the run. Each --subc-arg
+(`--subc-arg=--target=aarch64-linux-gnu`) is added to every run of subc.
 
 Each header ends in one result:
   crashed    subc is killed by a signal or times out, whatever the reference did;
@@ -26,7 +40,10 @@ The headers swept are the files under each --scan directory (every --dir by defa
 match a --glob pattern, and the promised and expected headers. The run fails when there is no
 header to sweep, on a crashed or timeout header, on a promised header that is not same, on a
 different header that is not in the list of expected differences, and on a listed header that
-is same or skipped.
+is same or skipped. A command that cannot be run, or a run that lists macros and fails or does
+not end in time, stops the run, without running the headers that have not started yet.
+
+It needs Python 3.8 or later.
 """
 
 import argparse
@@ -37,9 +54,10 @@ import shlex
 import subprocess
 import sys
 import tempfile
+import threading
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
-from typing import Dict, List, Optional
+from typing import Dict, List, Optional, Tuple
 
 DEFAULT_GLOBS = ["*.h", "sys/*.h", "net/*.h", "netinet/*.h", "arpa/*.h", "linux/*.h",
                  "bits/*.h", "asm/*.h"]
@@ -54,7 +72,8 @@ EXCLUDED_MACRO_PREFIXES = ("__clang", "__STDC", "__GXX", "__GNUC_")
 # The token that ends the tokens of a #pragma line. No other token contains a new-line.
 END_OF_PRAGMA = "\n"
 
-# Seconds one side may take to preprocess one header.
+# Seconds one side may take to preprocess one header or to list its macros. The hidden option
+# --timeout changes it, for the tests.
 TIMEOUT = 120
 
 # --------------------------------------------------------------------------------------------
@@ -141,9 +160,14 @@ def first_difference(ref: List[str], subc: List[str]) -> str:
 # --------------------------------------------------------------------------------------------
 # The two command lines.
 
+def subc_base(args) -> List[str]:
+    """Return subc and the arguments given to every run of it."""
+    return [args.subc] + args.subc_arg
+
+
 def reference_command(args, source: str) -> List[str]:
     """Return the command line with which the reference compiler preprocesses source."""
-    cmd = shlex.split(args.cc) + ["-std=gnu11", "-undef", "-nostdinc", "-E"]
+    cmd = args.cc_cmd + ["-std=gnu11", "-undef", "-nostdinc", "-E"]
     for d in args.dir:
         cmd += ["-isystem", d]
     return cmd + [source]
@@ -151,7 +175,9 @@ def reference_command(args, source: str) -> List[str]:
 
 def subc_command(args, source: str) -> List[str]:
     """Return the command line with which subc preprocesses source."""
-    cmd = [args.subc, "-E"]
+    cmd = subc_base(args) + ["-E"]
+    if not args.predef_from_subc:
+        cmd.append("-undef")
     for d in args.dir:
         cmd += ["-isystem", d]
     return cmd + [source]
@@ -160,21 +186,98 @@ def subc_command(args, source: str) -> List[str]:
 # --------------------------------------------------------------------------------------------
 # The inputs.
 
-def make_predef_from_cc(cc: str, path: str) -> None:
+class SweepError(Exception):
+    """A failure that stops the run: the message is printed, then the SWEEP: FAILED line with
+    the reason."""
+
+    def __init__(self, message: str, reason: str):
+        super().__init__(message)
+        self.reason = reason
+
+
+def run_command(cmd: List[str], **kwargs) -> subprocess.CompletedProcess:
+    """Run cmd with subprocess.run, its output captured as text. The run stops if cmd cannot be
+    run."""
+    try:
+        return subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                              **kwargs)
+    except OSError as e:
+        raise SweepError(f"cannot run {shlex.join(cmd)}: {e.strerror or e}", "command failed")
+
+
+# A line printed by -dM: the name, the parameters of a function-like macro and the replacement.
+DEFINE_RE = re.compile(r"#define\s+([A-Za-z_][0-9A-Za-z_]*)(\([^)]*\))?\s*(.*)")
+
+
+def macro_lines(cmd: List[str], timeout: float) -> List[str]:
+    """Run a command that lists macros with -dM and return its #define lines. The run stops if
+    the command fails or takes longer than timeout seconds."""
+    try:
+        p = run_command(cmd, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        raise SweepError(f"command timed out after {timeout:g} s: {shlex.join(cmd)}",
+                         "command failed")
+    if p.returncode != 0:
+        if p.returncode < 0:
+            how = f"command killed by signal {-p.returncode}"
+        else:
+            how = f"command failed with exit status {p.returncode}"
+        raise SweepError(f"{how}: {shlex.join(cmd)}" + ("\n" + p.stderr.rstrip("\n")
+                                                         if p.stderr.strip() else ""),
+                         "command failed")
+    return [line for line in p.stdout.splitlines() if DEFINE_RE.match(line)]
+
+
+def parse_define(line: str) -> Tuple[str, str]:
+    """Return the name of a #define line and its definition: the parameters, if any, and the
+    replacement with each run of white space made one space."""
+    m = DEFINE_RE.match(line)
+    return m.group(1), (m.group(2) or "") + " ".join(m.group(3).split())
+
+
+def write_lines(path: str, lines: List[str]) -> None:
+    """Write lines to the file path."""
+    with open(path, "w") as f:
+        f.write("".join(line + "\n" for line in lines))
+
+
+def make_predef_from_cc(args, path: str) -> None:
     """Write to path the predefined macros of the reference compiler, less the excluded ones."""
-    out = subprocess.run(shlex.split(cc) + ["-dM", "-E", "-x", "c", "/dev/null"],
-                         stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, check=True)
     lines = []
-    for line in out.stdout.splitlines():
-        m = re.match(r"#define\s+([A-Za-z_][0-9A-Za-z_]*)", line)
-        if not m:
-            continue
-        name = m.group(1)
+    for line in macro_lines(args.cc_cmd + ["-dM", "-E", "-x", "c", "/dev/null"], args.timeout):
+        name = parse_define(line)[0]
         if name in EXCLUDED_MACROS or name.startswith(EXCLUDED_MACRO_PREFIXES):
             continue
         lines.append(line)
-    with open(path, "w") as f:
-        f.write("\n".join(lines) + "\n")
+    write_lines(path, lines)
+
+
+def make_predef_from_subc(args, empty: str, path: str) -> None:
+    """Write to path the predefined macros of subc's target: the lines that subc lists for the
+    empty file empty without -undef and not with it."""
+    bare = set(macro_lines(subc_base(args) + ["-E", "-dM", "-undef", empty], args.timeout))
+    write_lines(path, [line for line in macro_lines(subc_base(args) + ["-E", "-dM", empty],
+                                                    args.timeout)
+                       if line not in bare])
+
+
+def make_constants(args, empty: str, path: str) -> List[str]:
+    """Write to path the macros that subc defines under -undef and the reference does not, as
+    both list them for the empty file empty. Return a description of each macro that both
+    define with different values."""
+    ref = dict(parse_define(line) for line in macro_lines(
+        args.cc_cmd + ["-std=gnu11", "-undef", "-nostdinc", "-dM", "-E", empty], args.timeout))
+    lines = []
+    conflicts = []
+    for line in macro_lines(subc_base(args) + ["-E", "-dM", "-undef", empty], args.timeout):
+        name, definition = parse_define(line)
+        if name not in ref:
+            lines.append(line)
+        elif ref[name] != definition:
+            conflicts.append(f"predefined macro {name} differs: subc: {definition}, "
+                             f"reference: {ref[name]}")
+    write_lines(path, lines)
+    return conflicts
 
 
 def read_list(path: str) -> List[str]:
@@ -189,7 +292,8 @@ def read_list(path: str) -> List[str]:
 
 
 def read_expected(path: str) -> Dict[str, str]:
-    """Return the expected differences of a file of `name<TAB>reason` lines."""
+    """Return the expected differences of a file of `name<TAB>reason` lines. The run stops on a
+    line of another form."""
     result = {}
     with open(path) as f:
         for n, line in enumerate(f, 1):
@@ -198,7 +302,8 @@ def read_expected(path: str) -> Dict[str, str]:
                 continue
             name, sep, reason = line.partition("\t")
             if not sep or not reason.strip():
-                sys.exit(f"{path}:{n}: expected `name<TAB>reason`")
+                raise SweepError(f"{path}:{n}: expected `name<TAB>reason`",
+                                 "bad list of expected differences")
             result[name.strip()] = reason.strip()
     return result
 
@@ -207,10 +312,11 @@ def scanned_names(scan_dirs: List[str], patterns: List[str]) -> List[str]:
     """Return the names, relative to each scanned directory, of the files matching patterns."""
     names = []
     for d in scan_dirs:
+        prefix = os.path.join(d, "")
         for p in patterns:
-            for name in glob.glob(p, root_dir=d):
-                if os.path.isfile(os.path.join(d, name)):
-                    names.append(name)
+            for path in glob.glob(os.path.join(glob.escape(d), p)):
+                if path.startswith(prefix) and os.path.isfile(path):
+                    names.append(path[len(prefix):])
     return names
 
 
@@ -241,14 +347,13 @@ class Result:
     failure: str = ""
 
 
-def run_side(cmd: List[str]) -> Side:
-    """Run one preprocessor and capture what it did."""
+def run_side(cmd: List[str], timeout: float) -> Side:
+    """Run one preprocessor, for at most timeout seconds, and capture what it did."""
     try:
-        p = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                           errors="surrogateescape", timeout=TIMEOUT)
+        p = run_command(cmd, errors="surrogateescape", timeout=timeout)
         return Side(p.returncode, p.stdout, p.stderr)
     except subprocess.TimeoutExpired:
-        return Side(-1, "", f"timed out after {TIMEOUT} s\n", timed_out=True)
+        return Side(-1, "", f"timed out after {timeout:g} s\n", timed_out=True)
 
 
 def describe_failure(side: Side) -> str:
@@ -265,32 +370,44 @@ def describe_failure(side: Side) -> str:
     return lines[0].strip() if lines else f"exit status {side.status}"
 
 
-# The line of the generated file that includes the header.
-INCLUDE_LINE = 2
+@dataclass
+class Inputs:
+    """The files of macros that each side's generated file includes before the header."""
+    ref: List[str]
+    subc: List[str]
 
 
-def is_not_found(source: str, name: str, stderr: str) -> bool:
-    """Tell whether a reference's error output says that the generated file source could not
-    find the header name: the error must be reported at the file's own #include line, not at
-    an #include inside a header."""
-    prefix = f"{source}:{INCLUDE_LINE}:"
-    for line in stderr.splitlines():
-        if line.startswith(prefix) and (f"{name}: No such file" in line
-                                        or f"'{name}' file not found" in line):
+def write_source(path: str, includes: List[str], name: str) -> int:
+    """Write the generated file path, which includes the files includes and then the header
+    name. Return the number of the line that includes the header."""
+    lines = [f'#include "{f}"' for f in includes] + [f"#include <{name}>"]
+    write_lines(path, lines)
+    return len(lines)
+
+
+def is_not_found(source: str, line: int, name: str, stderr: str) -> bool:
+    """Tell whether a preprocessor's error output says that the generated file source could
+    not find the header name: the error must be reported at the line of source that includes
+    the header, line, not at an #include inside a header."""
+    prefix = f"{source}:{line}:"
+    for text in stderr.splitlines():
+        if text.startswith(prefix) and (f"{name}: No such file" in text
+                                        or f"'{name}' file not found" in text):
             return True
     return False
 
 
-def sweep_one(args, work: str, predef: str, index: int, name: str) -> Result:
-    """Preprocess the file that includes name with both sides, and classify the result. The
-    file is named after index, the position of the name in the sorted list, so that no two
+def sweep_one(args, work: str, inputs: Inputs, index: int, name: str) -> Result:
+    """Preprocess the files that include name with both sides, and classify the result. The
+    files are named after index, the position of the name in the sorted list, so that no two
     names share a file."""
-    source = os.path.join(work, f"{index}.c")
-    with open(source, "w") as f:
-        f.write(f'#include "{predef}"\n#include <{name}>\n')
+    ref_source = os.path.join(work, f"{index}-ref.c")
+    subc_source = os.path.join(work, f"{index}-subc.c")
+    ref_line = write_source(ref_source, inputs.ref, name)
+    subc_line = write_source(subc_source, inputs.subc, name)
     r = Result(name)
-    r.ref = run_side(reference_command(args, source))
-    r.subc = run_side(subc_command(args, source))
+    r.ref = run_side(reference_command(args, ref_source), args.timeout)
+    r.subc = run_side(subc_command(args, subc_source), args.timeout)
     if r.subc.crashed():
         r.kind = "crashed"
         r.detail = "subc: " + describe_failure(r.subc)
@@ -298,7 +415,8 @@ def sweep_one(args, work: str, predef: str, index: int, name: str) -> Result:
         r.kind = "timeout"
         r.detail = "reference: timed out"
     elif r.ref.status != 0:
-        if is_not_found(source, name, r.ref.stderr) and r.subc.status != 0:
+        if (is_not_found(ref_source, ref_line, name, r.ref.stderr)
+                and is_not_found(subc_source, subc_line, name, r.subc.stderr)):
             r.kind = "absent"
         else:
             r.kind = "skipped"
@@ -350,11 +468,16 @@ def parse_args(argv):
     ap = argparse.ArgumentParser(
         description="Compare subc's preprocessor with a reference compiler on system headers.")
     ap.add_argument("--subc", required=True, help="the subc binary")
+    ap.add_argument("--subc-arg", action="append", default=[], metavar="ARG",
+                    help="an argument added to every run of subc; one that starts with - "
+                         "is given as --subc-arg=ARG")
     ap.add_argument("--cc", required=True, help="the reference compiler's command")
     pre = ap.add_mutually_exclusive_group(required=True)
     pre.add_argument("--predef", metavar="FILE", help="a file of #define lines for both sides")
     pre.add_argument("--predef-from-cc", action="store_true",
-                     help="make the predefined macros from the reference's own")
+                     help="make the predefined macros of both sides from the reference's own")
+    pre.add_argument("--predef-from-subc", action="store_true",
+                     help="give the predefined macros of subc's target to the reference")
     ap.add_argument("--dir", action="append", required=True, metavar="DIR",
                     help="a directory searched, in order, given to both sides as -isystem")
     ap.add_argument("--scan", action="append", metavar="DIR",
@@ -369,12 +492,27 @@ def parse_args(argv):
                     help="parallel processes (default: the number of CPUs)")
     ap.add_argument("--keep", metavar="DIR", help="keep the outputs of failing headers in DIR")
     ap.add_argument("-v", "--verbose", action="store_true", help="list every header")
-    return ap.parse_args(argv)
+    ap.add_argument("--timeout", type=float, default=TIMEOUT, help=argparse.SUPPRESS)
+    args = ap.parse_args(argv)
+    try:
+        args.cc_cmd = shlex.split(args.cc)
+    except ValueError as e:
+        ap.error(f"--cc: {e}")
+    return args
 
 
 def main(argv) -> int:
     """Run the sweep and return the exit status."""
-    args = parse_args(argv)
+    try:
+        return sweep(parse_args(argv))
+    except SweepError as e:
+        print(e)
+        print(f"SWEEP: FAILED ({e.reason})")
+        return 1
+
+
+def sweep(args) -> int:
+    """Run the sweep with the parsed command line args and return the exit status."""
     args.dir = [os.path.abspath(d) for d in args.dir]
     scan = args.scan if args.scan is not None else args.dir
     patterns = args.glob if args.glob is not None else DEFAULT_GLOBS
@@ -390,14 +528,40 @@ def main(argv) -> int:
         os.makedirs(args.keep, exist_ok=True)
 
     with tempfile.TemporaryDirectory(prefix="sweep-") as work:
-        if args.predef_from_cc:
-            predef = os.path.join(work, "predef.h")
-            make_predef_from_cc(args.cc, predef)
+        empty = os.path.join(work, "empty.c")
+        write_lines(empty, [])
+        constants = os.path.join(work, "constants.h")
+        conflicts = make_constants(args, empty, constants)
+        if conflicts:
+            for c in conflicts:
+                print(c)
+            print("SWEEP: FAILED (predefined macros differ)")
+            return 1
+        predef = os.path.join(work, "predef.h")
+        if args.predef_from_subc:
+            make_predef_from_subc(args, empty, predef)
+            inputs = Inputs([constants, predef], [])
         else:
-            predef = os.path.abspath(args.predef)
+            if args.predef_from_cc:
+                make_predef_from_cc(args, predef)
+            else:
+                predef = os.path.abspath(args.predef)
+            inputs = Inputs([constants, predef], [predef])
+        # Set when a header stops the run: the headers that have not started are not run.
+        stop = threading.Event()
+
+        def run_one(index: int, name: str) -> Optional[Result]:
+            """Sweep one header, unless the run has been stopped."""
+            if stop.is_set():
+                return None
+            try:
+                return sweep_one(args, work, inputs, index, name)
+            except SweepError:
+                stop.set()
+                raise
+
         with ThreadPoolExecutor(max_workers=max(1, args.jobs)) as pool:
-            results = list(pool.map(lambda e: sweep_one(args, work, predef, e[0], e[1]),
-                                    enumerate(names)))
+            results = list(pool.map(run_one, range(len(names)), names))
 
     counts = {"same": 0, "different": 0, "skipped": 0, "absent": 0, "crashed": 0, "timeout": 0}
     failed = 0

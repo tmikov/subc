@@ -16,6 +16,7 @@ add_library(c99core STATIC
     StringRefVector.c
     StringRefVoidTable.c
     StringTable.c
+    Target.c
     Terminal.c
     UintptrVoidTable.c
     VarSizeFifo.c
@@ -30,6 +31,7 @@ add_library(c99core STATIC
     ParseString.c
     PP.c
     PPDirective.c
+    PPDump.c
     PPExpand.c
     PPBuffers.c
     PPExpr.c
@@ -69,7 +71,7 @@ add_library(incsearch STATIC
 target_link_libraries(incsearch PUBLIC c99core)
 
 # Main executable links against the libraries
-add_executable(subc subc.c PrintPreprocessed.c)
+add_executable(subc subc.c DriverOptions.c PrintPreprocessed.c)
 target_link_libraries(subc incsearch c99core)
 
 # Template tool is now implemented in Python (utils/templ.py)

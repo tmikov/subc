@@ -1,5 +1,5 @@
 // RUN: SOURCE_DATE_EPOCH=0 %subc -E %s 2>&1 | %filecheck %s
-__STDC__ __STDC_HOSTED__ __STDC_VERSION__ __STDC_UTF_16__ __STDC_UTF_32__
+__STDC__ __STDC_HOSTED__ __STDC_VERSION__ __STDC_UTF_16__ __STDC_UTF_32__ __STDC_NO_ATOMICS__
 __DATE__
 __TIME__
 __LINE__
@@ -15,7 +15,7 @@ __FILE__
 // expansion is printed on the line of the name.
 // CHECK-NOT: {{^}}
 // CHECK: {{^}}# 2 "{{.*}}/pp-predefined.check.c"{{$}}
-// CHECK-NEXT: {{^}}1 1 201112L 1 1{{$}}
+// CHECK-NEXT: {{^}}1 1 201112L 1 1 1{{$}}
 // CHECK-NEXT: {{^}}"Jan  1 1970"{{$}}
 // CHECK-NEXT: {{^}}"00:00:00"{{$}}
 // CHECK-NEXT: {{^}}5{{$}}

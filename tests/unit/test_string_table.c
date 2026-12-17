@@ -408,6 +408,53 @@ static void testEmbeddedNul(void) {
   TEST_PASS();
 }
 
+/// A new string has no user data, and the user data set by a user stays with the string.
+static void testUserData(void) {
+  BumpAlloc alloc;
+  BumpAlloc_init(&alloc, 4096, 65536, 1024);
+  StringTable table;
+  StringTable_init(&table, &alloc);
+
+  int datum;
+  const UniqString *s1 = StringTable_getString(&table, StringRef_fromCString("data"));
+  TEST_ASSERT(s1->userData == NULL, "A new string should have no user data");
+  ((UniqStringM *)s1)->userData = &datum;
+  TEST_ASSERT(
+      StringTable_getString(&table, StringRef_fromCString("data"))->userData == &datum,
+      "The user data should stay with the string");
+  const UniqString *s2 = StringTable_getString(&table, StringRef_fromCString("other"));
+  TEST_ASSERT(s2->userData == NULL, "Another new string should have no user data");
+
+  StringTable_done(&table);
+  BumpAlloc_done(&alloc);
+  TEST_PASS();
+}
+
+/// One client at a time claims the user data of a table; after a release another one may claim
+/// it. A claim of a table that is already claimed is an assertion failure.
+static void testUserDataClaim(void) {
+  BumpAlloc alloc;
+  BumpAlloc_init(&alloc, 4096, 65536, 1024);
+  StringTable table;
+  StringTable_init(&table, &alloc);
+
+  int first, second;
+  StringTable_claimUserData(&table, &first);
+#ifndef NDEBUG
+  TEST_ASSERT_ABORTS_WITH(
+      StringTable_claimUserData(&table, &second),
+      "the user data of the table is claimed already",
+      "A second claim of a claimed table is rejected");
+#endif
+  StringTable_releaseUserData(&table, &first);
+  StringTable_claimUserData(&table, &second);
+  StringTable_releaseUserData(&table, &second);
+
+  StringTable_done(&table);
+  BumpAlloc_done(&alloc);
+  TEST_PASS();
+}
+
 int test_string_table_main(void) {
   testBasicInterning();
   testDifferentStrings();
@@ -421,6 +468,8 @@ int test_string_table_main(void) {
   testAllocatorOwnership();
   testDone();
   testEmbeddedNul();
+  testUserData();
+  testUserDataClaim();
 
   return 0;
 }

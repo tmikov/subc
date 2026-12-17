@@ -30,6 +30,7 @@
     bool result = ParseHostFloat_parse(&tsm.sm, range, &pf);                           \
     TEST_ASSERT(result, "ParseHostFloat_parse should succeed");                        \
     TEST_ASSERT(!TestSourceMgr_hasErrors(&tsm), "Should have no errors");              \
+    TEST_ASSERT(!TestSourceMgr_hasWarnings(&tsm), "Should have no warnings");          \
     TEST_ASSERT(pf.kind == expected_kind, "Wrong float kind");                         \
     switch (pf.kind) {                                                                 \
     case PARSED_FLOAT:                                                                 \
@@ -74,6 +75,90 @@
         "Should have error containing: " error_substring);            \
     TestSourceMgr_done(&tsm);                                         \
   } while (0)
+
+/// \param pf A parsed value.
+/// \return the value of \p pf, converted to long double.
+static long double parsedValue(const ParsedFloat *pf) {
+  switch (pf->kind) {
+  case PARSED_FLOAT:
+    return host_float_to_float(pf->u.floatValue);
+  case PARSED_DOUBLE:
+    return host_double_to_double(pf->u.doubleValue);
+  case PARSED_LDOUBLE:
+    return host_ldouble_to_ldouble(pf->u.ldoubleValue);
+  }
+  return 0;
+}
+
+/// Check that \p source, a literal whose value is out of the range of its type, parses
+/// successfully with one WARN_LITERAL_RANGE warning that covers the whole literal: its value is
+/// the infinity of the type if it is too large, otherwise zero.
+///
+/// \param source The literal.
+/// \param kind The expected kind.
+/// \param tooLarge Whether the value is too large (otherwise too small).
+/// \param message The expected message of the warning.
+static void
+checkRangeWarning(const char *source, ParsedFloatKind kind, bool tooLarge, const char *message) {
+  TestSourceMgr tsm;
+  TestSourceMgr_init(&tsm);
+  TestSourceMgr_setSource(&tsm, source, "test.c");
+  SMRange range = TestSourceMgr_getSourceRange(&tsm);
+  ParsedFloat pf;
+  bool result = ParseHostFloat_parse(&tsm.sm, range, &pf);
+  if (!result || TestSourceMgr_getDiagnosticCount(&tsm) != 1) {
+    printf("  Literal: \"%s\"\n", source);
+    TestSourceMgr_dumpDiagnostics(&tsm);
+  }
+  TEST_ASSERT(result, "ParseHostFloat_parse should succeed");
+  TEST_ASSERT(TestSourceMgr_getDiagnosticCount(&tsm) == 1, "Should report one diagnostic");
+  CapturedDiagnostic *diag = TestSourceMgr_getDiagnostic(&tsm, 0);
+  TEST_ASSERT(diag->kind == DIAG_KIND_WARNING, "The diagnostic should be a warning");
+  TEST_ASSERT(diag->warningId == WARN_LITERAL_RANGE, "The warning should be WARN_LITERAL_RANGE");
+  if (strcmp(diag->message, message) != 0)
+    printf("  Message: \"%s\"\n  Expected: \"%s\"\n", diag->message, message);
+  TEST_ASSERT(strcmp(diag->message, message) == 0, "Wrong warning message");
+  TEST_ASSERT(
+      diag->primaryRange.start == range.start && diag->primaryRange.end == range.end,
+      "The warning should cover the literal");
+  TEST_ASSERT(pf.kind == kind, "Wrong float kind");
+  long double value = parsedValue(&pf);
+  if (tooLarge)
+    TEST_ASSERT(value > 0 && value == value * 2, "The value should be the infinity of the type");
+  else
+    TEST_ASSERT(value == 0, "The value should be zero");
+  TestSourceMgr_done(&tsm);
+}
+
+/// Check that \p source is too large for type \p typeName.
+///
+/// \param source The literal.
+/// \param kind The expected kind.
+/// \param typeName The name of the type in the message.
+static void checkTooLarge(const char *source, ParsedFloatKind kind, const char *typeName) {
+  char message[100];
+  snprintf(
+      message,
+      sizeof(message),
+      "floating-point constant is too large to be represented in type '%s'",
+      typeName);
+  checkRangeWarning(source, kind, true, message);
+}
+
+/// Check that \p source is too small for type \p typeName: not zero, but rounded to zero.
+///
+/// \param source The literal.
+/// \param kind The expected kind.
+/// \param typeName The name of the type in the message.
+static void checkTooSmall(const char *source, ParsedFloatKind kind, const char *typeName) {
+  char message[100];
+  snprintf(
+      message,
+      sizeof(message),
+      "floating-point constant is too small to be represented in type '%s'",
+      typeName);
+  checkRangeWarning(source, kind, false, message);
+}
 
 /// Test basic decimal floating-point literals without suffixes.
 static void test_basic_doubles(void) {
@@ -223,14 +308,17 @@ static void test_hex_floats_need_exponent(void) {
   TEST_PARSE_FLOAT_FAIL("0x1pa", "invalid floating-point constant");
 }
 
-/// Test that values too large for their type are diagnosed (C99 6.4.4p2).
+/// Test that values too large for their type are a warning (C11 6.4.4p2) and become the
+/// infinity of the type, and that values rounded to zero are a warning too.
 static void test_overflow(void) {
-  TEST_PARSE_FLOAT_FAIL("1e999", "too large to be represented in type 'double'");
-  TEST_PARSE_FLOAT_FAIL("1e39f", "too large to be represented in type 'float'");
-  TEST_PARSE_FLOAT_FAIL("1e99999L", "too large to be represented in type 'long double'");
-  TEST_PARSE_FLOAT_FAIL("0x1p1024", "too large to be represented in type 'double'");
-  TEST_PARSE_FLOAT_FAIL("0x1p128f", "too large to be represented in type 'float'");
-  TEST_PARSE_FLOAT_FAIL("0x1p99999L", "too large to be represented in type 'long double'");
+  checkTooLarge("1e999", PARSED_DOUBLE, "double");
+  checkTooLarge("1e10000", PARSED_DOUBLE, "double");
+  checkTooLarge("1e39f", PARSED_FLOAT, "float");
+  checkTooLarge("1e10000f", PARSED_FLOAT, "float");
+  checkTooLarge("1e99999L", PARSED_LDOUBLE, "long double");
+  checkTooLarge("0x1p1024", PARSED_DOUBLE, "double");
+  checkTooLarge("0x1p128f", PARSED_FLOAT, "float");
+  checkTooLarge("0x1p99999L", PARSED_LDOUBLE, "long double");
 
   // The largest finite values are fine.
   TEST_PARSE_FLOAT_SUCCESS("1.7976931348623157e308", PARSED_DOUBLE, 1.7976931348623157e308);
@@ -238,14 +326,63 @@ static void test_overflow(void) {
   TEST_PARSE_FLOAT_SUCCESS("3.4028234e38f", PARSED_FLOAT, 3.4028234e38f);
   TEST_PARSE_FLOAT_SUCCESS("0x1.fffffep127f", PARSED_FLOAT, 0x1.fffffep127f);
 
-  // Underflow is not an error: the value is rounded.
-  TEST_PARSE_FLOAT_SUCCESS("1e-400", PARSED_DOUBLE, 0.0);
-  TEST_PARSE_FLOAT_SUCCESS("1e-50f", PARSED_FLOAT, 0.0f);
+  // A value rounded to zero is a warning.
+  checkTooSmall("1e-400", PARSED_DOUBLE, "double");
+  checkTooSmall("1e-50f", PARSED_FLOAT, "float");
+  checkTooSmall("1e-99999L", PARSED_LDOUBLE, "long double");
+  checkTooSmall("0x1p-1080", PARSED_DOUBLE, "double");
+  checkTooSmall("0x1p-1075", PARSED_DOUBLE, "double");
+
+  // A subnormal value, also one rounded up to the smallest subnormal, is silent; so is zero.
+  TEST_PARSE_FLOAT_SUCCESS("1e-310", PARSED_DOUBLE, 1e-310);
+  TEST_PARSE_FLOAT_SUCCESS("3e-324", PARSED_DOUBLE, 0x1p-1074);
+  TEST_PARSE_FLOAT_SUCCESS("4.9406564584124654e-324", PARSED_DOUBLE, 0x1p-1074);
+  TEST_PARSE_FLOAT_SUCCESS("1e-40f", PARSED_FLOAT, 1e-40f);
+  TEST_PARSE_FLOAT_SUCCESS("0e-99999", PARSED_DOUBLE, 0.0);
+  TEST_PARSE_FLOAT_SUCCESS("0x0p-99999f", PARSED_FLOAT, 0.0f);
+  TEST_PARSE_FLOAT_SUCCESS("0.000e99999L", PARSED_LDOUBLE, 0.0L);
+}
+
+/// Check ParseHostFloat_validate() on \p source.
+///
+/// \param source The literal.
+/// \param valid Whether it is well formed.
+/// \param kind The expected kind (PARSED_DOUBLE if it is not well formed).
+static void checkValidate(const char *source, bool valid, ParsedFloatKind kind) {
+  TestSourceMgr tsm;
+  TestSourceMgr_init(&tsm);
+  TestSourceMgr_setSource(&tsm, source, "test.c");
+  ParsedFloatKind actual = PARSED_LDOUBLE;
+  bool result = ParseHostFloat_validate(&tsm.sm, TestSourceMgr_getSourceRange(&tsm), &actual);
+  if (result != valid || actual != kind)
+    printf("  Literal: \"%s\"\n", source);
+  TEST_ASSERT(result == valid, "ParseHostFloat_validate should tell whether it is well formed");
+  TEST_ASSERT(actual == kind, "Wrong float kind");
+  TEST_ASSERT(
+      TestSourceMgr_getDiagnosticCount(&tsm) == (valid ? 0u : 1u),
+      "Only a malformed literal is diagnosed");
+  TEST_ASSERT(valid || TestSourceMgr_hasErrors(&tsm), "A malformed literal is an error");
+  TestSourceMgr_done(&tsm);
+}
+
+/// Test ParseHostFloat_validate(): it checks the form and the suffix, not the range.
+static void test_validate(void) {
+  checkValidate("1.5", true, PARSED_DOUBLE);
+  checkValidate("1.5f", true, PARSED_FLOAT);
+  checkValidate("0x1p3L", true, PARSED_LDOUBLE);
+  checkValidate("1e99999", true, PARSED_DOUBLE);
+  checkValidate("1e99999L", true, PARSED_LDOUBLE);
+  checkValidate("1e-99999l", true, PARSED_LDOUBLE);
+  checkValidate("1.18973149535723176508575932662800702e+4932L", true, PARSED_LDOUBLE);
+  checkValidate("1.0xL", false, PARSED_DOUBLE);
+  checkValidate("1L", false, PARSED_DOUBLE);
+  checkValidate("0x1.8L", false, PARSED_DOUBLE);
+  checkValidate("1e+L", false, PARSED_DOUBLE);
 }
 
 /// Test that a failed parse leaves the documented result: the double 0.0.
 static void test_result_on_error(void) {
-  static const char *const inputs[] = {"1.0x", "0xef", "1e39f", "1e99999L"};
+  static const char *const inputs[] = {"1.0x", "0xef", "1e", "0x1.8L"};
   for (unsigned i = 0; i < sizeof(inputs) / sizeof(inputs[0]); ++i) {
     TestSourceMgr tsm;
     TestSourceMgr_init(&tsm);
@@ -317,7 +454,6 @@ static void test_error_ranges(void) {
   checkErrorRange("1e+ 2;", 3, 3);
   // Whole-literal errors.
   checkErrorRange("0xef;", 4, 4);
-  checkErrorRange("1e999;", 5, 5);
   // A literal longer than the internal stack buffer.
   checkErrorRange("1.00000000000000000000000000000000000000000000x;", 47, 47);
 }
@@ -347,20 +483,22 @@ static void test_error_locations(void) {
   TestSourceMgr_done(&tsm);
 }
 
-/// Test that overflow is detected, and the largest finite values and underflow are not errors,
-/// whatever the caller's rounding mode.
+/// Test that overflow and underflow to zero are detected, and the largest finite values and
+/// the subnormal ones are silent, whatever the caller's rounding mode.
 static void test_overflow_any_rounding(void) {
   static const int modes[] = {FE_DOWNWARD, FE_TOWARDZERO, FE_UPWARD};
   for (unsigned i = 0; i < sizeof(modes) / sizeof(modes[0]); ++i) {
     TEST_ASSERT(fesetround(modes[i]) == 0, "fesetround should succeed");
-    TEST_PARSE_FLOAT_FAIL("1e999", "too large to be represented in type 'double'");
-    TEST_PARSE_FLOAT_FAIL("1e39f", "too large to be represented in type 'float'");
-    TEST_PARSE_FLOAT_FAIL("1e99999L", "too large to be represented in type 'long double'");
-    TEST_PARSE_FLOAT_FAIL("0x1p1024", "too large to be represented in type 'double'");
+    checkTooLarge("1e999", PARSED_DOUBLE, "double");
+    checkTooLarge("1e39f", PARSED_FLOAT, "float");
+    checkTooLarge("1e99999L", PARSED_LDOUBLE, "long double");
+    checkTooLarge("0x1p1024", PARSED_DOUBLE, "double");
+    checkTooSmall("1e-400", PARSED_DOUBLE, "double");
+    checkTooSmall("1e-50f", PARSED_FLOAT, "float");
 
-    // Neither the largest finite values nor underflow are errors.
+    // Neither the largest finite values nor the subnormal ones are diagnosed.
     static const char *const valid[] = {
-        "1.7976931348623157e308", "3.4028234e38f", "0x1.fffffffffffffp1023", "1e-400", "1e-50f"};
+        "1.7976931348623157e308", "3.4028234e38f", "0x1.fffffffffffffp1023", "1e-310", "1e-40f"};
     for (unsigned j = 0; j < sizeof(valid) / sizeof(valid[0]); ++j) {
       TestSourceMgr tsm;
       TestSourceMgr_init(&tsm);
@@ -369,6 +507,7 @@ static void test_overflow_any_rounding(void) {
       TEST_ASSERT(
           ParseHostFloat_parse(&tsm.sm, TestSourceMgr_getSourceRange(&tsm), &pf),
           "ParseHostFloat_parse should succeed");
+      TEST_ASSERT(TestSourceMgr_getDiagnosticCount(&tsm) == 0, "Should report nothing");
       TestSourceMgr_done(&tsm);
     }
   }
@@ -389,7 +528,8 @@ static void test_rounding_mode(void) {
     TEST_PARSE_FLOAT_SUCCESS("0.1f", PARSED_FLOAT, 0.1f);
     TEST_PARSE_FLOAT_SUCCESS("0.1L", PARSED_LDOUBLE, 0.1L);
     TEST_PARSE_FLOAT_SUCCESS("1.7976931348623157e308", PARSED_DOUBLE, 1.7976931348623157e308);
-    TEST_PARSE_FLOAT_FAIL("1e999", "too large to be represented in type 'double'");
+    checkTooLarge("1e999", PARSED_DOUBLE, "double");
+    checkTooSmall("1e-400", PARSED_DOUBLE, "double");
 
     TEST_ASSERT(fegetround() == modes[i], "Parsing should preserve the rounding mode");
     TEST_ASSERT(
@@ -461,6 +601,7 @@ int test_parsehostfloat_main(void) {
   test_hex_floats();
   test_hex_floats_need_exponent();
   test_overflow();
+  test_validate();
   test_result_on_error();
   test_error_ranges();
   test_partial_ranges();

@@ -448,11 +448,8 @@ static bool equalMacros(PP *pp, const PPMacro *a, const PPMacro *b) {
 /// \param pp The preprocessor.
 /// \param minfo The new definition.
 static void defineMacro(PP *pp, const PPMacro *minfo) {
-  bool inserted;
-  UintptrVoidTableEntry *entry =
-      UintptrVoidTable_insertKey(&pp->macros_, (uintptr_t)minfo->name, &inserted);
-  if (!inserted && !((PPMacro *)entry->value)->predefined) {
-    PPMacro *old = entry->value;
+  PPMacro *old = PP_findMacro(pp, minfo->name);
+  if (old && !old->predefined) {
     if (equalMacros(pp, old, minfo)) {
       // Directives run only when the context stack is empty (only then does PP_readToken() read
       // the source), so the record in the table is not disabled. A record that a pending
@@ -478,7 +475,7 @@ static void defineMacro(PP *pp, const PPMacro *minfo) {
   PPMacro *macro = FixedSizePool_alloc(&pp->macroPool_);
   *macro = *minfo;
   macro->disabled = false;
-  entry->value = macro;
+  PP_setMacro(pp, minfo->name, macro);
   if (minfo->name == pp->pp_pragma_op_)
     pp->pragmaOpRemoved_ = true;
 }
@@ -497,8 +494,18 @@ const Token *PP_readMacroName(PP *pp) {
   return tok;
 }
 
+/// Indexed by PP_BUILTIN_*: whether the name is reserved but the preprocessor does not define
+/// it (see pp-builtin.def).
+static const bool s_reservedOnly[PP_BUILTIN_COUNT] = {
+#define PP_BUILTIN(id, str, how, text) [PP_BUILTIN_##id] = PP_PREDEF_##how == PP_PREDEF_NONE,
+#include "pp-builtin.def"
+};
+
 /// Check the name of the macro of a #define or #undef directive: `defined` cannot be one, and
 /// the names of the predefined macros and __VA_ARGS__ get a warning (C11 6.10.8p2, 6.10.3p5).
+/// A reserved name that the preprocessor does not define gets none in a system header, whatever
+/// SourceMgr_setSystemHeaderWarnings() says: the C library defines some (glibc's stdc-predef.h
+/// defines __STDC_IEC_559__).
 ///
 /// \param pp The preprocessor.
 /// \param tok The TOK_IDENT of the macro name.
@@ -518,6 +525,8 @@ static bool checkMacroName(PP *pp, const Token *tok, bool define) {
   }
   for (size_t i = 0; i != PP_BUILTIN_COUNT; ++i) {
     if (name == pp->builtinNames_[i]) {
+      if (s_reservedOnly[i] && SourceMgr_isInSystemHeader(PP_getSourceMgr(pp), tok->range.start))
+        break;
       SourceMgr_reportWarning(
           PP_getSourceMgr(pp),
           tok->range.start,
@@ -581,7 +590,7 @@ static void processUndefDirective(PP *pp) {
     PP_skipLine(pp);
     return;
   }
-  UintptrVoidTable_remove(&pp->macros_, (uintptr_t)tok->u.ident);
+  PP_removeMacro(pp, tok->u.ident);
   if (tok->u.ident == pp->pp_pragma_op_)
     pp->pragmaOpRemoved_ = true;
 

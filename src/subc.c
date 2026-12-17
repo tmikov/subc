@@ -1,3 +1,4 @@
+#include "DriverOptions.h"
 #include "FileReader.h"
 #include "HostFileAccess.h"
 #include "IncludeSearch.h"
@@ -9,9 +10,11 @@
 #include "PrintPreprocessed.h"
 #include "SourceMgr.h"
 #include "StringBuffer.h"
+#include "Target.h"
 #include "xmalloc.h"
 
 #include <errno.h>
+#include <float.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -19,22 +22,52 @@
 #include <string.h>
 #include <time.h>
 
-/// What the driver does with the source file.
-enum Mode {
-  /// Check the tokens (-c, the default).
-  MODE_COMPILER,
-  /// Print the preprocessed source to stdout (-E).
-  MODE_PREPROCESSOR,
-};
+/// \param format A floating-point format.
+/// \return true if long double has the format \p format on the machine subc runs on.
+static bool isHostLongDoubleFormat(TargetFloatFormat format) {
+  switch (format) {
+  case TARGET_FLOAT_IEEE_SINGLE:
+    return LDBL_MANT_DIG == 24 && LDBL_MAX_EXP == 128;
+  case TARGET_FLOAT_IEEE_DOUBLE:
+    return LDBL_MANT_DIG == 53 && LDBL_MAX_EXP == 1024;
+  case TARGET_FLOAT_X87_EXTENDED:
+    return LDBL_MANT_DIG == 64 && LDBL_MAX_EXP == 16384;
+  case TARGET_FLOAT_IEEE_QUAD:
+    return LDBL_MANT_DIG == 113 && LDBL_MAX_EXP == 16384;
+  }
+  return false;
+}
+
+/// Check a floating constant. Its value is computed in the host's format of its type, so that
+/// one too large or too small for the type is diagnosed; float and double have the same format
+/// on every target. For long double, whose format may differ, only the form of the constant is
+/// checked unless \p checkLongDoubleRange.
+///
+/// \param sm The source manager.
+/// \param range The constant.
+/// \param checkLongDoubleRange Whether long double has the same format on the target as on the
+///   machine subc runs on.
+static void checkFloatingConstant(SourceMgr *sm, SMRange range, bool checkLongDoubleRange) {
+  ParsedFloatKind kind;
+  if (!checkLongDoubleRange &&
+      (!ParseHostFloat_validate(sm, range, &kind) || kind == PARSED_LDOUBLE))
+    return;
+  ParsedFloat num;
+  ParseHostFloat_parse(sm, range, &num);
+}
 
 /// Compile mode: there is no parser yet, so only check the tokens. String literals and numbers
 /// are parsed to report their errors, and a TOK_OTHER is an error (it is a valid pp-token, but
 /// not a token, C11 6.4p2). Pragma runs are skipped without checking their tokens.
 ///
 /// \param pp The preprocessor, started on the source file.
+/// \param target The target, or NULL.
 /// \param debug Whether to print every token except white space and new-lines to stderr, with
 ///   PrintPreprocessed_debugToken().
-static void compile(PP *pp, bool debug) {
+static void compile(PP *pp, const Target *target, bool debug) {
+  // The range of a long double constant is checked in the format of the machine subc runs on,
+  // which is meaningful only if the target's is the same.
+  bool checkLongDoubleRange = !target || isHostLongDoubleFormat(target->longDoubleFormat);
   const Token *tok;
   while ((tok = PP_next(pp))->kind != TOK_EOF) {
     if (tok->kind == TOK_WHITESPACE || tok->kind == TOK_EOL)
@@ -65,8 +98,7 @@ static void compile(PP *pp, bool debug) {
       StringBuffer_done(&strBuf);
     } else if (tok->kind == TOK_NUMBER) {
       if (tok->flags & TOKEN_FLAG_FLOATING) {
-        ParsedFloat num;
-        ParseHostFloat_parse(PP_getSourceMgr(pp), tok->range, &num);
+        checkFloatingConstant(PP_getSourceMgr(pp), tok->range, checkLongDoubleRange);
       } else {
         ParsedInt num;
         ParseHostInt_parse(PP_getSourceMgr(pp), tok->range, &num);
@@ -82,44 +114,59 @@ static void compile(PP *pp, bool debug) {
   }
 }
 
-/// Add a buffer holding the #define directive of a -D option to \p sm and run it through \p pp.
-/// Each -D gets its own buffer, so that a value ending in a backslash or starting a comment
-/// cannot reach the next one.
+/// Add a buffer holding \p text to \p sm and run it through \p pp. The text must consist of
+/// directives, which produce no tokens.
 ///
 /// \param pp The preprocessor, with no active buffer.
 /// \param sm Its source manager, which takes ownership of the buffer.
 /// \param name The file name of the buffer.
-/// \param def The text of the option after -D: MACRO or MACRO=VALUE.
-static void runCommandLineDefine(PP *pp, SourceMgr *sm, UniqString *name, const char *def) {
-  StringBuffer text;
-  StringBuffer_initFromCString(&text, "#define ");
-  const char *eq = strchr(def, '=');
-  if (eq) {
-    StringBuffer_appendSequence(&text, def, eq);
-    StringBuffer_pushBack(&text, ' ');
-    StringBuffer_append(&text, eq + 1);
-  } else {
-    // -DMACRO defines it as 1, like other C compilers.
-    StringBuffer_append(&text, def);
-    StringBuffer_append(&text, " 1");
-  }
-  // The space keeps a final backslash from splicing the new-line (C11 5.1.1.2p1 phase 2).
-  StringBuffer_append(&text, " \n");
-
+/// \param text The text; its contents are taken, leaving it empty.
+static void runDirectives(PP *pp, SourceMgr *sm, UniqString *name, StringBuffer *text) {
   size_t len;
-  char *data = StringBuffer_steal(&text, &len);
-  StringBuffer_done(&text);
+  char *data = StringBuffer_steal(text, &len);
   BufferZ bufZ;
   BufferZ_init(&bufZ, data, data + len, BufferZ_standardMallocDestructor, NULL);
   SourceBuffer *sb = xmalloc(sizeof(SourceBuffer));
   SourceBuffer_init(sb, &bufZ, name, NULL);
   SourceMgr_addBuffer(sm, sb);
 
-  // The directive produces no tokens.
   PP_start(pp, sb);
   while (PP_next(pp)->kind != TOK_EOF) {
   }
   PP_stop(pp);
+}
+
+/// Add a buffer holding the #define directive of a -D option, or the #undef directive of a -U
+/// option, to \p sm and run it through \p pp. Each option gets its own buffer, so that a value
+/// ending in a backslash or starting a comment cannot reach the next one.
+///
+/// \param pp The preprocessor, with no active buffer.
+/// \param sm Its source manager, which takes ownership of the buffer.
+/// \param name The file name of the buffer.
+/// \param option The option.
+static void
+runCommandLineMacro(PP *pp, SourceMgr *sm, UniqString *name, const MacroOption *option) {
+  StringBuffer text;
+  const char *def = option->text;
+  const char *eq;
+  if (option->undef) {
+    StringBuffer_initFromCString(&text, "#undef ");
+    StringBuffer_append(&text, def);
+  } else if ((eq = strchr(def, '=')) != NULL) {
+    StringBuffer_initFromCString(&text, "#define ");
+    StringBuffer_appendSequence(&text, def, eq);
+    StringBuffer_pushBack(&text, ' ');
+    StringBuffer_append(&text, eq + 1);
+  } else {
+    // -DMACRO defines it as 1, like other C compilers.
+    StringBuffer_initFromCString(&text, "#define ");
+    StringBuffer_append(&text, def);
+    StringBuffer_append(&text, " 1");
+  }
+  // The space keeps a final backslash from splicing the new-line (C11 5.1.1.2p1 phase 2).
+  StringBuffer_append(&text, " \n");
+  runDirectives(pp, sm, name, &text);
+  StringBuffer_done(&text);
 }
 
 /// The date and time of translation, as given to PP_setDateTime().
@@ -253,45 +300,14 @@ static bool findDateTime(DateTime *dt) {
   return true;
 }
 
-/// A directory given by an option of the command line, to be searched by #include.
-typedef struct IncludeDirOption {
-  /// The group the option adds the directory to.
-  IncludeDirGroup group;
-  /// The path of the directory, as given.
-  const char *path;
-} IncludeDirOption;
-
-/// What the command line says about the search for included files.
-typedef struct IncludeOptions {
-  /// The directories, in the order of the command line.
-  const IncludeDirOption *dirs;
-  /// The number of \c dirs.
-  size_t dirCount;
-  /// Whether warnings in system headers are reported (-Wsystem-headers).
-  bool systemHeaderWarnings;
-} IncludeOptions;
-
 /// Compile or preprocess one source file, printing its diagnostics to stderr.
 ///
-/// \param mode Whether to compile or only preprocess.
-/// \param debug Whether --debug was given: print every token except white space and new-lines
-///   to stderr.
+/// \param opts The options of the command line.
 /// \param dateTime The date and time of translation.
-/// \param sourcePath The path of the source file.
-/// \param defines The texts of the -D options after "-D", processed in order before the source
-///   file.
-/// \param defineCount The number of \p defines.
-/// \param includeOptions The directories to search for included files, and how to report
-///   warnings in system headers.
 /// \return true on success, false if the file could not be read or errors were reported.
-static bool processFile(
-    enum Mode mode,
-    bool debug,
-    const DateTime *dateTime,
-    const char *sourcePath,
-    const char *const *defines,
-    size_t defineCount,
-    const IncludeOptions *includeOptions) {
+static bool processFile(const DriverOptions *opts, const DateTime *dateTime) {
+  const char *sourcePath = opts->filename;
+  const IncludeOptions *includeOptions = &opts->includeOptions;
   BufferZ source;
   if (!FileReader_readPath(sourcePath, FILE_READER_DEFAULT, &source)) {
     fprintf(stderr, "Error: cannot read file '%s': %s\n", sourcePath, strerror(errno));
@@ -336,8 +352,9 @@ static bool processFile(
 
   PP pp;
   PP_init(&pp, &alloc, &sm, &identTable, &st);
-  // Before the first buffer, that of the first -D option.
+  // Before the first buffer.
   PP_setIncludeHandler(&pp, &includeHandler);
+  PP_setTarget(&pp, opts->target);
   if (dateTime->valid) {
     PP_setDateTime(
         &pp,
@@ -349,15 +366,26 @@ static bool processFile(
         dateTime->second);
   }
 
+  if (!opts->undef) {
+    StringBuffer predefines;
+    StringBuffer_init(&predefines);
+    Target_writePredefines(opts->target, &predefines);
+    runDirectives(
+        &pp, &sm, StringTable_getString(&st, StringRef_fromCString("<built-in>")), &predefines);
+    StringBuffer_done(&predefines);
+  }
+
   UniqString *cmdLineName = StringTable_getString(&st, StringRef_fromCString("<command-line>"));
-  for (size_t i = 0; i < defineCount; ++i)
-    runCommandLineDefine(&pp, &sm, cmdLineName, defines[i]);
+  for (size_t i = 0; i < opts->macroCount; ++i)
+    runCommandLineMacro(&pp, &sm, cmdLineName, &opts->macros[i]);
 
   PP_startFile(&pp, sb, mainHandle);
-  if (mode == MODE_COMPILER)
-    compile(&pp, debug);
+  if (opts->mode == MODE_COMPILER)
+    compile(&pp, opts->target, opts->debug);
+  else if (opts->dumpMacros)
+    PrintPreprocessed_macros(&pp, opts->debug);
   else
-    PrintPreprocessed_run(&pp, debug);
+    PrintPreprocessed_run(&pp, opts->debug);
   PP_stop(&pp);
 
   bool ok = !SourceMgr_hasErrors(&sm);
@@ -388,132 +416,19 @@ static bool finishOutput(void) {
   return false;
 }
 
-/// An option that adds a directory to search for included files.
-typedef struct IncludeDirOptionName {
-  /// The option, such as "-I"; the directory is joined to it or is the next argument.
-  const char *name;
-  /// The group it adds the directory to.
-  IncludeDirGroup group;
-} IncludeDirOptionName;
-
-/// The options that add a directory to search for included files.
-static const IncludeDirOptionName s_includeDirOptionNames[] = {
-    {"-I", INCLUDE_DIR_ANGLED},
-    {"-iquote", INCLUDE_DIR_QUOTE},
-    {"-isystem", INCLUDE_DIR_SYSTEM},
-    {"-idirafter", INCLUDE_DIR_AFTER},
-};
-
-/// \param arg An argument of the command line.
-/// \return the option that adds a directory that \p arg starts with, or NULL if there is none.
-static const IncludeDirOptionName *findIncludeDirOption(const char *arg) {
-  size_t count = sizeof(s_includeDirOptionNames) / sizeof(s_includeDirOptionNames[0]);
-  for (size_t i = 0; i < count; ++i) {
-    const char *name = s_includeDirOptionNames[i].name;
-    if (strncmp(arg, name, strlen(name)) == 0)
-      return &s_includeDirOptionNames[i];
-  }
-  return NULL;
-}
-
 /// The driver: parse the options (see -h) and compile or preprocess the source file.
 ///
 /// \return 0 on success, 1 on a bad command line, an invalid SOURCE_DATE_EPOCH, an unreadable
 ///   source file, an output that could not be written or any error.
 int main(int argc, char *argv[]) {
-  const char *filename = NULL;
-  enum Mode mode = MODE_COMPILER;
-  // Whether --debug was given.
-  bool debug = false;
-
-  // The texts of the -D options, after "-D".
-  const char **defines = xmallocArray((size_t)argc, sizeof(const char *));
-  size_t defineCount = 0;
-  // The directories of the -I, -iquote, -isystem and -idirafter options.
-  IncludeDirOption *includeDirs = xmallocArray((size_t)argc, sizeof(IncludeDirOption));
-  IncludeOptions includeOptions = {includeDirs, 0, false};
-  int status = -1;
-
-  for (int arg = 1; arg < argc && status < 0; ++arg) {
-    const IncludeDirOptionName *dirOption;
-    if (strcmp(argv[arg], "-h") == 0 || strcmp(argv[arg], "--help") == 0) {
-      printf(
-          "Usage: %s [-c | -E] [-D<macro>[=<value>]] [-I<dir>]... [--debug] <source-file>\n",
-          argv[0]);
-      printf("Options:\n");
-      printf("  -c                  Compile the source file (default mode)\n");
-      printf("  -E                  Preprocess the source file only, to stdout\n");
-      printf("  -D<macro>           Define a macro as 1\n");
-      printf("  -D<macro>=<value>   Define a macro as <value> (empty if <value> is empty)\n");
-      printf("  -I<dir>, -I <dir>   Search <dir> for #include \"...\" and #include <...>\n");
-      printf("  -iquote<dir>, -iquote <dir>\n");
-      printf("                      Search <dir> for #include \"...\" only, before the -I\n");
-      printf("                      directories\n");
-      printf("  -isystem<dir>, -isystem <dir>\n");
-      printf("                      Search <dir> after the -I directories; its headers are\n");
-      printf("                      system headers\n");
-      printf("  -idirafter<dir>, -idirafter <dir>\n");
-      printf("                      Search <dir> last; its headers are system headers\n");
-      printf("  -Wsystem-headers    Report warnings in system headers\n");
-      printf("  --debug             Print each token (except white space and new-lines) and its\n");
-      printf("                      location to stderr\n");
-      printf("Environment:\n");
-      printf("  SOURCE_DATE_EPOCH   Seconds since 1970-01-01 00:00:00 UTC: sets __DATE__ and\n");
-      printf("                      __TIME__, in UTC; an invalid value is an error\n");
-      status = 0;
-    } else if (strcmp(argv[arg], "-c") == 0) {
-      mode = MODE_COMPILER;
-    } else if (strcmp(argv[arg], "-E") == 0) {
-      mode = MODE_PREPROCESSOR;
-    } else if (strcmp(argv[arg], "--debug") == 0) {
-      debug = true;
-    } else if (strcmp(argv[arg], "-Wsystem-headers") == 0) {
-      includeOptions.systemHeaderWarnings = true;
-    } else if ((dirOption = findIncludeDirOption(argv[arg])) != NULL) {
-      const char *path = argv[arg] + strlen(dirOption->name);
-      if (*path == '\0') {
-        if (arg + 1 == argc) {
-          fprintf(stderr, "Error: %s requires an argument\n", dirOption->name);
-          status = 1;
-          continue;
-        }
-        path = argv[++arg];
-      }
-      includeDirs[includeOptions.dirCount].group = dirOption->group;
-      includeDirs[includeOptions.dirCount].path = path;
-      ++includeOptions.dirCount;
-    } else if (strncmp(argv[arg], "-D", 2) == 0) {
-      if (argv[arg][2] == '\0') {
-        fprintf(stderr, "Error: -D requires an argument\n");
-        status = 1;
-      } else {
-        defines[defineCount++] = argv[arg] + 2;
-      }
-    } else if (argv[arg][0] == '-') {
-      fprintf(stderr, "Unknown option %s\n", argv[arg]);
-      fprintf(stderr, "Use -h for help\n");
-      status = 1;
-    } else if (filename != NULL) {
-      fprintf(stderr, "Error: multiple source files specified\n");
-      status = 1;
-    } else {
-      filename = argv[arg];
-    }
-  }
-
-  if (status < 0 && !filename) {
-    fprintf(stderr, "Error: source file not specified\n");
-    status = 1;
-  }
+  DriverOptions opts;
+  int status = DriverOptions_init(&opts, argc, argv);
   DateTime dateTime;
   if (status < 0 && !findDateTime(&dateTime))
     status = 1;
   if (status < 0)
-    status = processFile(mode, debug, &dateTime, filename, defines, defineCount, &includeOptions)
-        ? 0
-        : 1;
-  free(includeDirs);
-  free(defines);
+    status = processFile(&opts, &dateTime) ? 0 : 1;
+  DriverOptions_done(&opts);
   if (!finishOutput())
     status = 1;
   return status;

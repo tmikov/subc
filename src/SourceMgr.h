@@ -128,6 +128,9 @@ typedef enum WarningID {
   WARN_INCLUDE_NEXT_OUTSIDE_HEADER,
   /// #pragma once in the top-level buffer, where it has no effect.
   WARN_PRAGMA_ONCE_OUTSIDE_HEADER,
+  /// A floating constant too large for its type (its value is the infinity of the type), or
+  /// rounded to zero.
+  WARN_LITERAL_RANGE,
 
   WARN_COUNT ///< Total number of warning IDs
 } WarningID;

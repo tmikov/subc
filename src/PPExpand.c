@@ -21,9 +21,16 @@
 /// Returned when reading past the end of a barrier context.
 static const Token s_endTok = {.kind = TOK_EOF};
 
-PPMacro *PP_findMacro(PP *pp, UniqString *name) {
-  UintptrVoidTableEntry *entry = UintptrVoidTable_find(&pp->macros_, (uintptr_t)name);
-  return entry ? entry->value : NULL;
+void PP_setMacro(PP *pp, UniqString *name, PPMacro *macro) {
+  assert(macro != NULL && "macro cannot be NULL");
+  ((UniqStringM *)name)->userData = macro;
+  bool inserted;
+  UintptrVoidTable_insertKey(&pp->macros_, (uintptr_t)name, &inserted)->value = macro;
+}
+
+void PP_removeMacro(PP *pp, UniqString *name) {
+  ((UniqStringM *)name)->userData = NULL;
+  UintptrVoidTable_remove(&pp->macros_, (uintptr_t)name);
 }
 
 /// Count the tokens of \p toks that the lexer marked as malformed in PP::directiveBadTokens_.

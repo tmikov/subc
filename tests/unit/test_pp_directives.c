@@ -115,6 +115,96 @@ static void test_undef_stop(void) {
   TestSourceMgr_done(&f.tsm);
 }
 
+/// \param f A fixture.
+/// \param name A NUL-terminated identifier.
+/// \return the definition that the identifier \p name holds.
+static const void *heldDefinition(PPFixture *f, const char *name) {
+  return StringTable_getString(&f->idents, StringRef_fromCString(name))->userData;
+}
+
+/// An identifier holds its definition while it names a macro, a predefined one included, and no
+/// definition otherwise. PP_done() takes the definitions out of the identifiers, so that a later
+/// preprocessor that uses the same identifier table finds none of the macros of the first.
+static void test_definition_in_identifier(void) {
+  PPFixture f;
+  PPFixture_init(&f, "#define A 1\nx\n#undef A\ny\n#define A 2\nz\n");
+  UniqString *nameA = StringTable_getString(&f.idents, StringRef_fromCString("A"));
+  UniqString *nameLine = StringTable_getString(&f.idents, StringRef_fromCString("__LINE__"));
+  TEST_ASSERT(nameLine->userData != NULL, "a predefined macro is held");
+  TEST_ASSERT(nameLine->userData == PP_findMacro(&f.pp, nameLine), "its definition");
+  TEST_ASSERT(nameA->userData == NULL, "A holds nothing before its #define");
+  readTo(&f, "x");
+  PPMacro *first = PP_findMacro(&f.pp, nameA);
+  TEST_ASSERT(first != NULL && nameA->userData == first, "A holds its definition");
+  TEST_ASSERT(heldDefinition(&f, "x") == NULL, "x holds nothing");
+  readTo(&f, "y");
+  TEST_ASSERT(nameA->userData == NULL, "#undef takes the definition out");
+  readTo(&f, "z");
+  PPMacro *second = PP_findMacro(&f.pp, nameA);
+  TEST_ASSERT(second != NULL && second != first, "a new definition");
+  TEST_ASSERT(nameA->userData == second, "A holds the new definition");
+
+  // A second preprocessor on the same identifier table.
+  PP_done(&f.pp);
+  TEST_ASSERT(nameA->userData == NULL, "PP_done() takes the definition of a macro out");
+  TEST_ASSERT(nameLine->userData == NULL, "PP_done() takes that of a predefined one out");
+  PP_init(&f.pp, &f.alloc, &f.tsm.sm, &f.idents, &f.strings);
+  TEST_ASSERT(PP_findMacro(&f.pp, nameA) == NULL, "A is not defined in the second one");
+  TEST_ASSERT(PP_findMacro(&f.pp, nameLine) != NULL, "the second one has the predefined macros");
+  // The second preprocessor was never started.
+  f.sb = NULL;
+  PPFixture_done(&f);
+}
+
+/// A second preprocessor on the identifier table of a live one is a mistake that an assertion
+/// catches, also when the first one has undefined every predefined macro, so that the identifiers
+/// of the predefined macros hold nothing.
+static void test_second_live_preprocessor(void) {
+#ifndef NDEBUG
+  PPFixture f;
+  PPFixture_init(&f, "x\n");
+  PP second;
+  TEST_ASSERT_ABORTS_WITH(
+      PP_init(&second, &f.alloc, &f.tsm.sm, &f.idents, &f.strings),
+      "the user data of the table is claimed already",
+      "PP_init() rejects the identifier table of a live preprocessor");
+  PPFixture_done(&f);
+
+  PPFixture_init(
+      &f,
+      "#undef __DATE__\n#undef __FILE__\n#undef __LINE__\n#undef __STDC__\n"
+      "#undef __STDC_HOSTED__\n#undef __STDC_VERSION__\n#undef __TIME__\n"
+      "#undef __STDC_UTF_16__\n#undef __STDC_UTF_32__\n#undef __STDC_NO_ATOMICS__\n"
+      "#define A 1\nx\n");
+  readTo(&f, "x");
+  for (size_t i = 0; i != PP_BUILTIN_COUNT; ++i)
+    TEST_ASSERT(f.pp.builtinNames_[i]->userData == NULL, "no predefined macro is held");
+  UniqString *nameA = StringTable_getString(&f.idents, StringRef_fromCString("A"));
+  TEST_ASSERT(nameA->userData != NULL, "A is held");
+  TEST_ASSERT_ABORTS_WITH(
+      PP_init(&second, &f.alloc, &f.tsm.sm, &f.idents, &f.strings),
+      "the user data of the table is claimed already",
+      "PP_init() rejects the identifier table of a live preprocessor without predefined macros");
+  PPFixture_done(&f);
+#endif
+}
+
+/// Calling PP_done() twice is harmless, and the identifier table then serves a new preprocessor.
+static void test_done_twice(void) {
+  PPFixture f;
+  PPFixture_init(&f, "#define A 1\nx\n");
+  readTo(&f, "x");
+  UniqString *nameA = StringTable_getString(&f.idents, StringRef_fromCString("A"));
+  PP_done(&f.pp);
+  PP_done(&f.pp);
+  TEST_ASSERT(nameA->userData == NULL, "A holds nothing");
+  PP_init(&f.pp, &f.alloc, &f.tsm.sm, &f.idents, &f.strings);
+  TEST_ASSERT(PP_findMacro(&f.pp, nameA) == NULL, "A is not defined in the new preprocessor");
+  // The new preprocessor was never started.
+  f.sb = NULL;
+  PPFixture_done(&f);
+}
+
 /// #error (C11 6.10.5).
 static void test_error(void) {
   // An unmatched quote is a token to the end of the line, without a diagnostic.
@@ -311,6 +401,53 @@ static void test_reserved_names(void) {
       "redefining builtin macro");
 }
 
+/// Check #define and #undef of reserved names in an included file \c r.h, marked as a system
+/// header if \p isSystem, with the warnings in system headers reported.
+///
+/// \param isSystem Whether r.h is a system header.
+/// \param expectedDiags The expected diagnostics (see PPFixture_describeDiags()).
+static void checkReservedNamesInHeader(bool isSystem, const char *expectedDiags) {
+  const PPTestFile files[] = {
+      {"r.h",
+       "#define __STDC_IEC_559__ 1\n#define __STDC_IEC_559_COMPLEX__ 1\n"
+       "#undef __STDC_ISO_10646__\n#define __STDC_ISO_10646__ 201706L\n"
+       "#undef __STDC_VERSION__\n#define __FILE__ \"f\"\n",
+       0,
+       isSystem,
+       false,
+       NULL},
+      {NULL, NULL, 0, false, false, NULL},
+  };
+  PPFixture f;
+  PPFixture_initWithFiles(&f, files, "#include \"r.h\"\n__STDC_IEC_559__ __STDC_ISO_10646__\n");
+  SourceMgr_setSystemHeaderWarnings(&f.tsm.sm, true);
+  StringBuffer out, diags;
+  StringBuffer_init(&out);
+  StringBuffer_init(&diags);
+  PPFixture_run(&f, &out);
+  PPFixture_describeDiags(&f, false, &diags);
+  if (strcmp(out.data, "1 201706L $") != 0 || strcmp(diags.data, expectedDiags) != 0) {
+    printf("  output: '%s'\n  diagnostics: '%s'\n", out.data, diags.data);
+    TEST_FAIL("unexpected output or diagnostics");
+  }
+  StringBuffer_done(&diags);
+  StringBuffer_done(&out);
+  PPFixture_done(&f);
+}
+
+/// In a system header, #define and #undef of a reserved name that the preprocessor does not
+/// define itself give no warning, even with the warnings in system headers reported (the C
+/// library defines some of them); the names it defines still give one.
+static void test_reserved_names_in_system_header(void) {
+  checkReservedNamesInHeader(
+      true, "warning r.h:5:8 undefining builtin macro / warning r.h:6:9 redefining builtin macro");
+  checkReservedNamesInHeader(
+      false,
+      "warning r.h:1:9 redefining builtin macro / warning r.h:2:9 redefining builtin macro / "
+      "warning r.h:3:8 undefining builtin macro / warning r.h:4:9 redefining builtin macro / "
+      "warning r.h:5:8 undefining builtin macro / warning r.h:6:9 redefining builtin macro");
+}
+
 /// The warning about extra tokens after #undef has the ID WARN_EXTRA_TOKENS.
 static void test_undef_warning_state(void) {
   checkWithWarningState(
@@ -394,7 +531,11 @@ int test_pp_directives_main(void) {
   PPFixture_runIsolated(test_error_quiet_ends, "#error: the lexer reports again");
   PPFixture_runIsolated(test_undef_warning_state, "#undef: the warning ID of extra tokens");
   PPFixture_runIsolated(test_redefine, "redefinition: a new record");
+  PPFixture_runIsolated(test_definition_in_identifier, "the definition in the identifier");
+  PPFixture_runIsolated(test_second_live_preprocessor, "a second live preprocessor");
+  PPFixture_runIsolated(test_done_twice, "PP_done() twice");
   PPFixture_runIsolated(test_reserved_names, "reserved names");
+  PPFixture_runIsolated(test_reserved_names_in_system_header, "reserved names in a system header");
   PPFixture_runIsolated(test_other_directives, "other directives");
   PPFixture_runIsolated(test_line_unnamed_buffer, "#line in a buffer without a name");
   TEST_PASS();

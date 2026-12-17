@@ -289,6 +289,11 @@ SMLoc PP_addPredefinedText(PP *pp, const char *text, size_t len);
 /// \return the range of the text.
 SMRange PP_expandPredefinedText(PP *pp, const PPMacro *macro, const Token *name, TokenKind *kind);
 
+/// \param macro A predefined macro (must not be NULL, with PPMacro::predefined set).
+/// \return the text a predefined constant expands to (see pp-builtin.def), or NULL for __LINE__,
+///   __FILE__, __DATE__ and __TIME__, whose expansion is computed.
+const char *PP_predefinedConstText(const PPMacro *macro);
+
 /// Write the expansion line of \p toks to an expansion buffer and point their ranges into it: the
 /// spellings of the tokens in order (white space as spaces, as many as it has bytes before its
 /// first new-line or carriage return, at least one), then a new-line. A token that continues the
@@ -528,10 +533,34 @@ void PP_reportOpenConditionals(PP *pp);
 /// \param pp The preprocessor (must not be NULL).
 void PP_discardOpenConditionals(PP *pp);
 
+/// Every identifier is looked up, and most are not macros: the definition is kept in the
+/// identifier itself (see PP::macros_), so that a lookup costs the same whatever the number of
+/// macros defined.
+///
+/// \p pp is not read: the identifier table belongs to one preprocessor at a time. It stays so
+/// that the call sites name the preprocessor whose macros they ask about, and so that a lookup
+/// that depends on the preprocessor can replace this one without changing them.
+///
 /// \param pp The preprocessor (must not be NULL).
 /// \param name An identifier.
 /// \return the definition of the macro \p name, or NULL if it is not defined.
-PPMacro *PP_findMacro(PP *pp, UniqString *name);
+static inline PPMacro *PP_findMacro(PP *pp, UniqString *name) {
+  (void)pp;
+  return name->userData;
+}
+
+/// Make \p macro the definition of \p name, in the identifier and in PP::macros_.
+///
+/// \param pp The preprocessor (must not be NULL).
+/// \param name An identifier.
+/// \param macro The definition (must not be NULL).
+void PP_setMacro(PP *pp, UniqString *name, PPMacro *macro);
+
+/// Remove the definition of \p name, if it has one.
+///
+/// \param pp The preprocessor (must not be NULL).
+/// \param name An identifier.
+void PP_removeMacro(PP *pp, UniqString *name);
 
 /// Read the next token from the context stack (or the source when it is empty) and macro-expand
 /// it: expansions are pushed as contexts and rescanned, until a token that is not expanded comes
@@ -564,7 +593,8 @@ const Token *PP_readToken(PP *pp, bool stopAtDirective);
 void PP_popAllContexts(PP *pp);
 
 /// Evaluate the rest of the current directive as the expression of #if or #elif (C11
-/// 6.10.1p4): macro-expand its tokens, evaluate `defined`, and compute the value.
+/// 6.10.1p4): macro-expand its tokens, evaluate `defined`, and compute the value. A character
+/// constant follows the target's signedness of plain char (see PP_setTarget()).
 ///
 /// \param pp The preprocessor. The current token of its lexer is the last token of the
 ///   directive before the expression (the directive name). The expansion stack is empty.

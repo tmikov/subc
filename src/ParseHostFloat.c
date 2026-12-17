@@ -161,6 +161,21 @@ static bool validateFloat(SourceMgr *sm, SMRange r, char *suffix) {
   return true;
 }
 
+bool ParseHostFloat_validate(SourceMgr *sm, SMRange range, ParsedFloatKind *kind) {
+  assert(sm != NULL && "sm must not be NULL");
+  assert(kind != NULL && "kind must not be NULL");
+
+  char suffix;
+  *kind = PARSED_DOUBLE;
+  if (!validateFloat(sm, range, &suffix))
+    return false;
+  if (suffix == 'f')
+    *kind = PARSED_FLOAT;
+  else if (suffix == 'l')
+    *kind = PARSED_LDOUBLE;
+  return true;
+}
+
 bool ParseHostFloat_parse(SourceMgr *sm, SMRange range, ParsedFloat *pf) {
   assert(sm != NULL && "sm must not be NULL");
   assert(pf != NULL && "pf must not be NULL");
@@ -187,6 +202,7 @@ bool ParseHostFloat_parse(SourceMgr *sm, SMRange range, ParsedFloat *pf) {
 
   char *endPtr;
   bool overflow;
+  bool underflow;
   const char *typeName;
   ParsedFloat res;
   memset(&res, 0, sizeof(res));
@@ -203,26 +219,30 @@ bool ParseHostFloat_parse(SourceMgr *sm, SMRange range, ParsedFloat *pf) {
   }
 
   // ERANGE means overflow or underflow. When rounding to nearest, overflow returns HUGE_VAL*
-  // (C11 7.22.1.3p10), while underflow returns a value no larger than the smallest normalized
-  // one. A valid literal has no sign, so a result above 1 tells overflow apart.
+  // (C11 7.22.1.3p10), the infinity of the type, while underflow returns a value no larger than
+  // the smallest normalized one. A valid literal has no sign, so a result above 1 tells overflow
+  // apart, and a result of zero tells an underflow to zero apart from a subnormal result.
   errno = 0;
   if (suffix == 'f') {
     res.kind = PARSED_FLOAT;
     typeName = "float";
     float v = strtof_l(buf, &endPtr, cLocale);
     overflow = errno == ERANGE && v > 1.0f;
+    underflow = errno == ERANGE && v == 0.0f;
     res.u.floatValue = host_float_from_float(v);
   } else if (suffix == 'l') {
     res.kind = PARSED_LDOUBLE;
     typeName = "long double";
     long double v = strtold_l(buf, &endPtr, cLocale);
     overflow = errno == ERANGE && v > 1.0L;
+    underflow = errno == ERANGE && v == 0.0L;
     res.u.ldoubleValue = host_ldouble_from_ldouble(v);
   } else {
     res.kind = PARSED_DOUBLE;
     typeName = "double";
     double v = strtod_l(buf, &endPtr, cLocale);
     overflow = errno == ERANGE && v > 1.0;
+    underflow = errno == ERANGE && v == 0.0;
     res.u.doubleValue = host_double_from_double(v);
   }
   fesetenv(&savedEnv);
@@ -232,9 +252,19 @@ bool ParseHostFloat_parse(SourceMgr *sm, SMRange range, ParsedFloat *pf) {
     free(buf);
 
   if (overflow) {
-    SourceMgr_reportErrorWithRange(
-        sm, range, "floating-point constant is too large to be represented in type '%s'", typeName);
-    return false;
+    SourceMgr_reportWarningWithRange(
+        sm,
+        range,
+        WARN_LITERAL_RANGE,
+        "floating-point constant is too large to be represented in type '%s'",
+        typeName);
+  } else if (underflow) {
+    SourceMgr_reportWarningWithRange(
+        sm,
+        range,
+        WARN_LITERAL_RANGE,
+        "floating-point constant is too small to be represented in type '%s'",
+        typeName);
   }
 
   *pf = res;

@@ -1,9 +1,11 @@
 /// \file test_pp_cond.c
 /// Tests for the conditional directives (C11 6.10.1): #if, #ifdef, #ifndef, #elif, #else and
-/// #endif, their structure errors, skipped groups, and conditionals at the end of a buffer.
+/// #endif, their structure errors, skipped groups, conditionals at the end of a buffer, and
+/// character constants in #if with the target's signedness of char.
 
 #include "PPFixture.h"
 #include "PPInternal.h"
+#include "Target.h"
 #include "test_common.h"
 #include "xmalloc.h"
 
@@ -393,6 +395,108 @@ static void test_cond_deep(void) {
   StringBuffer_done(&src);
 }
 
+/// A character constant in #if, whose value depends on the signedness of plain char.
+typedef struct CharRow {
+  /// The name of the case, for the messages.
+  const char *name;
+  /// The NUL-terminated source.
+  const char *src;
+  /// The expected diagnostics, described as PPFixture_describeDiags() does without ranges; the
+  /// same for both signednesses.
+  const char *diags;
+  /// The expected output (see PPFixture_run()) when char is signed.
+  const char *signedOutput;
+  /// The expected output when char is unsigned.
+  const char *unsignedOutput;
+} CharRow;
+
+// clang-format off
+/// Character constants in #if with a signed and an unsigned char. With an unsigned char, a
+/// character constant is an unsigned operand, and a multi-character one keeps its 32-bit value
+/// (of a constant too long, the last four characters), as in Clang.
+static const CharRow s_charRows[] = {
+    {"C1", "#if '\\xff' < 0\nneg\n#else\nnonneg\n#endif\n", "", "neg $", "nonneg $"},
+    {"C2", "#if 'a' - 'b' < 0\nneg\n#else\nnonneg\n#endif\n", "", "neg $", "nonneg $"},
+    {"C3", "#if '\\377' == 255\nT\n#else\nF\n#endif\n", "", "F $", "T $"},
+    {"C4", "#if 'a' == 97\nT\n#else\nF\n#endif\n", "", "T $", "T $"},
+    {"C5", "#if -'a' < 0\nneg\n#else\nnonneg\n#endif\n", "", "neg $", "nonneg $"},
+    {"C6", "#if 'ab' > 0\nT\n#else\nF\n#endif\n", "warning 1:5 multi-character character constant",
+     "T $", "T $"},
+    {"C7", "#if -'ab' < 0\nneg\n#else\nnonneg\n#endif\n",
+     "warning 1:6 multi-character character constant", "neg $", "nonneg $"},
+    {"C8", "#if '\\xff\\xff\\xff\\xff' < 0\nneg\n#else\nnonneg\n#endif\n", "", "neg $",
+     "nonneg $"},
+    {"C9", "#if '\\xff\\xff\\xff\\xff' == 4294967295\nT\n#else\nF\n#endif\n", "", "F $", "T $"},
+    {"C10", "#if 0\n#elif '\\xff' < 0\nneg\n#else\nnonneg\n#endif\n", "", "neg $", "nonneg $"},
+    {"C11", "#if '\\0' - 1 > 0\nT\n#else\nF\n#endif\n", "", "F $", "T $"},
+    {"C12", "#if '\\x80' == 128\nT\n#else\nF\n#endif\n", "", "F $", "T $"},
+    {"C13", "#if 'abcde' == 0x62636465\nT\n#else\nF\n#endif\n",
+     "warning 1:5 multi-character character constant / "
+     "warning 1:5 character constant too long for its type", "T $", "T $"},
+};
+// clang-format on
+
+/// Check \p row on a preprocessor given \p target with PP_setTarget() before its buffer, or not
+/// given one at all.
+///
+/// \param row The case.
+/// \param setTarget Whether PP_setTarget() is called.
+/// \param target The target passed to it, or NULL.
+/// \param config The name of the configuration, for the messages.
+/// \return true if the output and the diagnostics are the expected ones.
+static bool
+checkCharRow(const CharRow *row, bool setTarget, const Target *target, const char *config) {
+  PPFixture f;
+  PPFixture_initUnstarted(&f);
+  if (setTarget)
+    PP_setTarget(&f.pp, target);
+  PPFixture_startBuffer(&f, row->src, strlen(row->src), "test.c");
+  StringBuffer out, diags;
+  StringBuffer_init(&out);
+  StringBuffer_init(&diags);
+  PPFixture_run(&f, &out);
+  PPFixture_describeDiags(&f, false, &diags);
+  const char *output = target && !target->charSigned ? row->unsignedOutput : row->signedOutput;
+  bool ok = strcmp(out.data, output) == 0 && strcmp(diags.data, row->diags) == 0;
+  if (!ok) {
+    printf(
+        "  %s (%s): source:\n%s\n  expected output: '%s'\n  actual:          '%s'\n"
+        "  expected diagnostics: '%s'\n  actual:               '%s'\n",
+        row->name,
+        config,
+        row->src,
+        output,
+        out.data,
+        row->diags,
+        diags.data);
+  }
+  StringBuffer_done(&diags);
+  StringBuffer_done(&out);
+  PPFixture_done(&f);
+  return ok;
+}
+
+/// Character constants in #if follow the signedness of plain char of the target: signed without
+/// a target, with NULL and on x86-64, unsigned on AArch64.
+static void test_cond_char_target(void) {
+  const Target *x86 = Target_find(StringRef_fromCString("x86_64-linux-gnu"));
+  const Target *arm = Target_find(StringRef_fromCString("aarch64-linux-gnu"));
+  TEST_ASSERT(x86 && x86->charSigned, "x86-64 has a signed char");
+  TEST_ASSERT(arm && !arm->charSigned, "AArch64 has an unsigned char");
+  size_t failures = 0;
+  for (size_t i = 0; i != COUNT_OF(s_charRows); ++i) {
+    const CharRow *row = &s_charRows[i];
+    failures += !checkCharRow(row, false, NULL, "no target");
+    failures += !checkCharRow(row, true, NULL, "NULL target");
+    failures += !checkCharRow(row, true, x86, "x86_64-linux-gnu");
+    failures += !checkCharRow(row, true, arm, "aarch64-linux-gnu");
+  }
+  if (failures) {
+    printf("  %zu cases failed\n", failures);
+    TEST_FAIL("unexpected results");
+  }
+}
+
 /// A NUL character in a skipped group is reported by the lexer, a malformed literal is not.
 static void test_skip_nul(void) {
   static const char src[] = "#if 0\na\0b 'c\n#endif\nx\n";
@@ -407,6 +511,7 @@ int test_pp_cond_main(void) {
   PPFixture_runIsolated(test_cond_in_args, "conditionals among macro arguments");
   PPFixture_runIsolated(test_cond_details, "conditionals: details");
   PPFixture_runIsolated(test_cond_expr, "conditionals: expressions");
+  PPFixture_runIsolated(test_cond_char_target, "conditionals: character constants and the target");
   PPFixture_runIsolated(test_cond_ranges, "conditionals: ranges");
   PPFixture_runIsolated(test_cond_warning_id, "conditionals: warning ID");
   PPFixture_runIsolated(test_skip_restores_lexer, "skipped groups restore the lexer");

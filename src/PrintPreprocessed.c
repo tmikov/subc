@@ -3,8 +3,12 @@
 
 #include "PrintPreprocessed.h"
 
+#include "SmallVoidVector.h"
+#include "StringBuffer.h"
+
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 /// \param info The line information of a location.
@@ -361,9 +365,10 @@ static void endOutputLine(const Token *last) {
   putchar('\n');
 }
 
-/// The source line of the tokens of an expansion line seen by findOutputLine(): usually the last
-/// one, except that a line that consists of one token and is invoked from the cached line leaves
-/// the cache alone (see findOutputLine()).
+/// What findOutputLine() keeps from one token to the next: the source line of the tokens of an
+/// expansion line it has seen (usually the last one, except that a line that consists of one
+/// token and is invoked from the cached line leaves it alone, see findOutputLine()), and the
+/// buffer it found last.
 typedef struct OutputLineCache {
   /// The bounds of the expansion line, as integers: they are compared with locations in other
   /// buffers. Both 0 if there is none.
@@ -374,6 +379,10 @@ typedef struct OutputLineCache {
   SourceBufferLineInfo info;
   /// The buffer of the file that holds the expansion location, or NULL.
   SourceBuffer *fileBuffer;
+  /// The buffer that findBuffer() found last, or NULL. Consecutive tokens are nearly always in
+  /// the same buffer, so checking it first spares most lookups in the SourceMgr, whose cost grows
+  /// with the number of buffers.
+  SourceBuffer *lastBuffer;
 } OutputLineCache;
 
 /// \param buffer A buffer, or NULL.
@@ -382,6 +391,26 @@ static SourceBuffer *fileBufferOf(SourceBuffer *buffer) {
   while (buffer && SourceBuffer_getBaseBuffer(buffer))
     buffer = SourceBuffer_getBaseBuffer(buffer);
   return buffer;
+}
+
+/// Find the buffer that contains a location, checking first the one found last.
+///
+/// \param sm The source manager.
+/// \param loc The location.
+/// \param cache Holds the buffer found last; updated.
+/// \return the buffer, or NULL if no buffer contains \p loc.
+static SourceBuffer *findBuffer(SourceMgr *sm, SMLoc loc, OutputLineCache *cache) {
+  SourceBuffer *last = cache->lastBuffer;
+  // Compare as integers: relational comparisons of pointers into different objects are undefined.
+  // A location at a buffer's NUL terminator is in that buffer, as in the SourceMgr.
+  if (last && (uintptr_t)loc >= (uintptr_t)BufferZ_getStart(&last->buffer) &&
+      (uintptr_t)loc <= (uintptr_t)BufferZ_getEnd(&last->buffer))
+    return last;
+  BufferID id = SourceMgr_findBufferContainingLoc(sm, loc);
+  if (id == INVALID_BUFFER_ID)
+    return NULL;
+  cache->lastBuffer = SourceMgr_getBuffer(sm, id);
+  return cache->lastBuffer;
 }
 
 /// Find the source line that a token is printed on: the line of its expansion location. All the
@@ -415,10 +444,9 @@ static bool findOutputLine(
     return cache->located;
   }
   *fileBuffer = NULL;
-  BufferID id = SourceMgr_findBufferContainingLoc(sm, loc);
-  if (id == INVALID_BUFFER_ID)
+  SourceBuffer *buffer = findBuffer(sm, loc, cache);
+  if (!buffer)
     return false;
-  SourceBuffer *buffer = SourceMgr_getBuffer(sm, id);
   SourceExpansionInfo expansion;
   if (!SourceBuffer_hasExpansions(buffer) ||
       !SourceBuffer_getExpansionInfo(buffer, loc, &expansion)) {
@@ -649,4 +677,42 @@ void PrintPreprocessed_run(PP *pp, bool debug) {
        file = parent) {
     printPassThroughMarker(sm, file, parent, &filename, &logicalLine);
   }
+}
+
+/// Compare two macro names byte by byte, for qsort().
+///
+/// \param a Points to the first name (UniqString *).
+/// \param b Points to the second name (UniqString *).
+/// \return negative, 0 or positive as the first name sorts before, with or after the second.
+static int compareMacroNames(const void *a, const void *b) {
+  UniqString *nameA = *(UniqString *const *)a;
+  UniqString *nameB = *(UniqString *const *)b;
+  return StringRef_compare(nameA->str, nameB->str);
+}
+
+void PrintPreprocessed_macros(PP *pp, bool debug) {
+  const Token *tok;
+  while ((tok = PP_next(pp))->kind != TOK_EOF) {
+    if (debug && tok->kind != TOK_WHITESPACE && tok->kind != TOK_EOL)
+      PrintPreprocessed_debugToken(PP_getSourceMgr(pp), tok);
+  }
+
+  SmallVoidVector names;
+  SmallVoidVector_init(&names);
+  PP_getMacroNames(pp, &names);
+  if (names.size != 0)
+    qsort(names.data, names.size, sizeof(void *), compareMacroNames);
+
+  StringBuffer def;
+  StringBuffer_init(&def);
+  for (size_t i = 0; i != names.size; ++i) {
+    StringBuffer_clear(&def);
+    if (!PP_formatMacroDefinition(pp, (UniqString *)names.data[i], &def))
+      continue;
+    fputs("#define ", stdout);
+    fwrite(def.data, 1, def.length, stdout);
+    putchar('\n');
+  }
+  StringBuffer_done(&def);
+  SmallVoidVector_done(&names);
 }

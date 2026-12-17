@@ -22,7 +22,8 @@
 /// operand of ##), after one white space if white space came before them in the invocation, or by
 /// a placemarker if they are empty. The names of the predefined macros and `defined`
 /// are reserved (C11 6.10.8p2): #define or #undef of `defined` is an error, and of a predefined
-/// macro name a warning (WARN_BUILTIN_MACRO_REDEFINED).
+/// macro name a warning (WARN_BUILTIN_MACRO_REDEFINED); in a system header there is no warning
+/// for a reserved name that the preprocessor does not define (`__STDC_IEC_559__`).
 ///
 /// #error reports an error and #warning a warning (WARN_PP_WARNING_DIRECTIVE) at the directive
 /// name; the message is the tokens of the rest of the line. #line and GNU line markers
@@ -128,15 +129,23 @@
 ///
 /// The predefined macros of C11 6.10.8.1 and 6.10.8.2 are defined when the preprocessor is
 /// initialized: __LINE__, __FILE__, __DATE__, __TIME__ (see PP_setDateTime()), __STDC__,
-/// __STDC_HOSTED__ and __STDC_VERSION__ (201112L), __STDC_UTF_16__ and __STDC_UTF_32__; the
-/// conditional feature macros of C11 6.10.8.3 are not. Each expands to one token, spelled on a
-/// line of a "<scratch space>" buffer: the five constants, the date and the time once per
-/// preprocessor, a file name or line number when it differs from the last one made. __LINE__ is
-/// the presumed line where the outermost macro invocation that produced the name ends (for a
-/// name written in the source, the line of its first character), __FILE__ the presumed file name
-/// where that invocation starts, as a string literal that decodes to exactly the bytes of the
-/// name. #undef removes a predefined macro, and #define replaces it with an ordinary one, for
-/// every buffer that follows.
+/// __STDC_HOSTED__ and __STDC_VERSION__ (201112L), __STDC_UTF_16__ and __STDC_UTF_32__; of the
+/// conditional feature macros of C11 6.10.8.3, only __STDC_NO_ATOMICS__ (1) is, independent of
+/// the target. Each expands to one token, spelled on a line of a
+/// "<scratch space>" buffer: the six constants, the date and the time once per preprocessor, a
+/// file name or line number when it differs from the last one made. __LINE__ is the presumed
+/// line where the outermost macro invocation that produced the name ends (for a name written in
+/// the source, the line of its first character), __FILE__ the presumed file name where that
+/// invocation starts, as a string literal that decodes to exactly the bytes of the name. #undef
+/// removes a predefined macro, and #define replaces it with an ordinary one, for every buffer
+/// that follows.
+///
+/// The preprocessor does not know the macros that describe the target (`__x86_64__`,
+/// `__SIZE_TYPE__`, ...). The embedder writes them as #define lines with
+/// Target_writePredefines() and preprocesses that text as a buffer of its own before the source,
+/// so they are ordinary macros. The one thing the preprocessor takes from the target is whether
+/// plain char is signed, for the character constants of #if (see PP_setTarget()). The macros
+/// defined at any point can be listed with PP_getMacroNames() and PP_formatMacroDefinition().
 ///
 /// The returned stream keeps white space: a TOK_WHITESPACE token stands for a run of white space
 /// and comments, and a TOK_EOL token ends each source line that produced any tokens. Blank
@@ -167,8 +176,10 @@
 #include "FixedSizePool.h"
 #include "PPInclude.h"
 #include "PPLex.h"
+#include "SmallVoidVector.h"
 #include "StringBuffer.h"
 #include "StringTable.h"
+#include "Target.h"
 #include "UintptrVoidTable.h"
 
 /// A series of buffers of the SourceMgr that the preprocessor writes line by line. The part of
@@ -226,6 +237,9 @@ struct PP {
   /// String table for the file names of #line directives and of included buffers. The
   /// SourceBuffers of included files borrow their names from it.
   StringTable *st_;
+  /// The identifier table, whose UniqString::userData this preprocessor has claimed; NULL after
+  /// PP_done() has released it.
+  StringTable *identTable_;
   /// The "<scratch space>" buffers: each token created by # or ## is spelled on a line of its
   /// own, and so is each text of a predefined macro, which several tokens can share.
   PPLineBuffer scratch_;
@@ -258,7 +272,9 @@ struct PP {
   /// Pool of PPMacro. A record is not returned to the pool before PP_done(), also when its
   /// macro is undefined or redefined: an expansion in progress may still refer to it.
   FixedSizePool macroPool_;
-  /// Map from a macro name (UniqString *) to its PPMacro *.
+  /// Map from a macro name (UniqString *) to its PPMacro *, for going through the macros. The
+  /// UniqString::userData of a name in it is the same PPMacro *; that of every other identifier
+  /// is NULL (see PP_findMacro()).
   UintptrVoidTable macros_;
   /// Map from a parameter name (UniqString *) to its index, for the #define being parsed.
   UintptrVoidTable params_;
@@ -302,9 +318,11 @@ struct PP {
   /// The predefined macro names (see pp-builtin.def), indexed by PP_BUILTIN_*.
   UniqString *builtinNames_[PP_BUILTIN_COUNT];
 
-  /// True once PP_start() or PP_startFile() has been called: the date and time and the include
-  /// handler can no longer be set.
+  /// True once PP_start() or PP_startFile() has been called: the date and time, the target and
+  /// the include handler can no longer be set.
   bool started_;
+  /// Whether plain char is unsigned in the target (see PP_setTarget()).
+  bool charUnsigned_;
   /// The text __DATE__ expands to, "\"Mmm dd yyyy\"", NUL-terminated.
   char date_[14];
   /// The text __TIME__ expands to, "\"hh:mm:ss\"", NUL-terminated.
@@ -396,7 +414,12 @@ struct PP {
 ///   owns, so it must outlive the preprocessor.
 /// \param identTable String table for identifiers (must not be NULL). The expansion buffers
 ///   borrow the macro names from it, so like \p alloc it must outlive every use of a location in
-///   an expansion buffer.
+///   an expansion buffer. The identifiers hold the macro definitions in UniqString::userData, so
+///   PP_init() claims the table (StringTable_claimUserData()) and PP_done() releases it: no other
+///   preprocessor, or other client of the user data, may use the table in between, and a debug
+///   build asserts that the table is not claimed already. PP_done() writes into the identifiers
+///   to take the definitions out, so the table, and the allocator of its strings, must still be
+///   alive when it runs.
 /// \param st String table for the file names of #line directives and of included buffers (must
 ///   not be NULL). The SourceBuffers of included files borrow their names from it, so it must
 ///   outlive every use of those buffers, such as a diagnostic reported in one, also after
@@ -416,9 +439,23 @@ void PP_init(PP *pp, BumpAlloc *alloc, SourceMgr *sm, StringTable *identTable, S
 /// \param second The second, 0 to 60 (a leap second).
 void PP_setDateTime(PP *pp, int year, int month, int day, int hour, int minute, int second);
 
+/// Set the target the source is preprocessed for. May be called only before the first
+/// PP_start() or PP_startFile(). Without a call, or with NULL, plain char is signed.
+///
+/// The only use of the target is the signedness of plain char, for the character constants of
+/// #if and #elif: with an unsigned char, a single-character constant has the value of the
+/// character as an unsigned char, a multi-character constant keeps its 32-bit value, and both
+/// are unsigned operands of the expression.
+///
+/// \param pp The preprocessor (must not be NULL), never started.
+/// \param target The target, or NULL. It is read during the call and need not outlive it.
+void PP_setTarget(PP *pp, const Target *target);
+
 /// Release the resources of the preprocessor, including its macro definitions. Calling it again
 /// is harmless. The buffers added to the SourceMgr stay there, and locations in them stay
-/// usable.
+/// usable. It takes the macro definitions out of the identifiers (UniqString::userData), so the
+/// identifier table given to PP_init() and the allocator of its strings must still be alive, and
+/// releases the claim of the table, which another preprocessor may then use.
 ///
 /// \param pp The preprocessor (must not be NULL).
 void PP_done(PP *pp);
@@ -457,5 +494,29 @@ void PP_stop(PP *pp);
 /// \param pp The preprocessor (must not be NULL, with an active buffer).
 /// \return the token. It stays valid until the next call of PP_next() or PP_stop().
 const Token *PP_next(PP *pp);
+
+/// Append the names of all macros that are defined now to \p names (vector of UniqString *),
+/// in no particular order. The predefined macros are included. The names belong to the
+/// preprocessor's identifier table and must not be freed.
+///
+/// \param pp The preprocessor (must not be NULL).
+/// \param names Receives the names (initialized, must not be NULL).
+void PP_getMacroNames(PP *pp, SmallVoidVector *names);
+
+/// Append the definition of a macro to \p out in the form of a #define directive without the
+/// "#define " in front: the name, the parameter list if it is function-like, a space, and the
+/// replacement list. This is the form `clang -dM` prints: the parameters are separated by `,`
+/// without spaces, the variable arguments are `...` or `name...`, a single space follows the name
+/// or the `)` even when the replacement list is empty, and the tokens of the replacement list are
+/// spelled as written, without line splices, with one space wherever the definition has white
+/// space or a comment between two of them. A predefined constant is its name, a space and its
+/// value.
+///
+/// \param pp The preprocessor (must not be NULL).
+/// \param name The macro name (must not be NULL).
+/// \param out Receives the definition, appended (initialized, must not be NULL).
+/// \return false, appending nothing, if \p name is not defined as a macro, or if it is one of
+///   __FILE__, __LINE__, __DATE__ and __TIME__ in their predefined meaning.
+bool PP_formatMacroDefinition(PP *pp, UniqString *name, StringBuffer *out);
 
 #endif // PP_H

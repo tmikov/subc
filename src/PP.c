@@ -74,6 +74,9 @@ void PP_init(PP *pp, BumpAlloc *alloc, SourceMgr *sm, StringTable *identTable, S
   PPLex_setQuiet(&pp->scratchLex_, true);
   pp->alloc_ = alloc;
   pp->st_ = st;
+  // The identifiers hold the macro definitions of one preprocessor at a time.
+  StringTable_claimUserData(identTable, pp);
+  pp->identTable_ = identTable;
   initLineBuffer(&pp->scratch_, st, "<scratch space>", PP_SCRATCH_BUFFER_SIZE, false);
   initLineBuffer(&pp->expansions_, st, "<macro expansion>", PP_EXPANSION_BUFFER_SIZE, true);
   pp->expansionLineLimit_ = SOURCEBUFFER_MAX_EXPANSION_SIZE - 1;
@@ -89,9 +92,6 @@ void PP_init(PP *pp, BumpAlloc *alloc, SourceMgr *sm, StringTable *identTable, S
   VarSizeVector_initCapacity(&pp->replacements_, sizeof(Token), 128);
   VarSizeVector_initCapacity(&pp->paramNames_, sizeof(UniqString *), 32);
   FixedSizePool_init(&pp->macroPool_, sizeof(PPMacro), 32);
-  // Every identifier is looked up, and most are not macros: keep the table, which holds the
-  // predefined macros from the start, sparse enough that such a lookup usually stops at its
-  // first slot.
   UintptrVoidTable_initWithCapacity(&pp->macros_, 256);
   UintptrVoidTable_initWithCapacity(&pp->params_, 16);
 
@@ -114,6 +114,7 @@ void PP_init(PP *pp, BumpAlloc *alloc, SourceMgr *sm, StringTable *identTable, S
 #include "pp-builtin.def"
 
   pp->started_ = false;
+  pp->charUnsigned_ = false;
   PP_setDateTime(pp, 1970, 1, 1, 0, 0, 0);
   memset(pp->predefinedText_, 0, sizeof(pp->predefinedText_));
   pp->lastFileName_ = NULL;
@@ -147,8 +148,7 @@ void PP_init(PP *pp, BumpAlloc *alloc, SourceMgr *sm, StringTable *identTable, S
     memset(macro, 0, sizeof(*macro));
     macro->name = pp->builtinNames_[i];
     macro->predefined = (uint8_t)(i + 1);
-    bool inserted;
-    UintptrVoidTable_insertKey(&pp->macros_, (uintptr_t)macro->name, &inserted)->value = macro;
+    PP_setMacro(pp, macro->name, macro);
   }
 }
 
@@ -206,6 +206,12 @@ void PP_setDateTime(PP *pp, int year, int month, int day, int hour, int minute, 
   putTwoDigits(t + 7, second);
   t[9] = '"';
   t[10] = '\0';
+}
+
+void PP_setTarget(PP *pp, const Target *target) {
+  assert(pp != NULL && "pp cannot be NULL");
+  assert(!pp->started_ && "the target can be set only before the first buffer");
+  pp->charUnsigned_ = target && !target->charSigned;
 }
 
 /// Copy \p len bytes of \p text to a scratch line made by a predefined macro.
@@ -329,6 +335,11 @@ SMRange PP_expandPredefinedText(PP *pp, const PPMacro *macro, const Token *name,
   return *text;
 }
 
+const char *PP_predefinedConstText(const PPMacro *macro) {
+  assert(macro != NULL && macro->predefined != 0 && "not a predefined macro");
+  return s_predefined[macro->predefined - 1].text;
+}
+
 void PP_done(PP *pp) {
   assert(pp != NULL && "pp cannot be NULL");
   PP_popAllContexts(pp);
@@ -339,7 +350,17 @@ void PP_done(PP *pp) {
   VarSizeVector_done(&pp->includeStack_);
   VarSizeVector_done(&pp->conds_);
   UintptrVoidTable_done(&pp->params_);
+  // Take the definitions out of the identifiers: the identifier table may outlive this
+  // preprocessor and serve another one.
+  UintptrVoidTableIterator it;
+  UintptrVoidTable_createIterator(&pp->macros_, &it);
+  for (UintptrVoidTableEntry *entry; (entry = UintptrVoidTable_iteratorNext(&it)) != NULL;)
+    ((UniqStringM *)entry->key)->userData = NULL;
   UintptrVoidTable_done(&pp->macros_);
+  if (pp->identTable_ != NULL) {
+    StringTable_releaseUserData(pp->identTable_, pp);
+    pp->identTable_ = NULL;
+  }
   FixedSizePool_done(&pp->macroPool_);
   VarSizeVector_done(&pp->paramNames_);
   VarSizeVector_done(&pp->replacements_);

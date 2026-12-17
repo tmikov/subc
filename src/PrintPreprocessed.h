@@ -2,8 +2,9 @@
 #define PRINTPREPROCESSED_H
 
 /// \file PrintPreprocessed.h
-/// The printer of the driver's preprocess mode (-E): the preprocessed tokens as text, with line
-/// markers. Part of the driver, not of the c99core library.
+/// The printers of the driver's preprocess mode (-E): the preprocessed tokens as text, with line
+/// markers, or the definitions of the macros (-dM). Part of the driver, not of the c99core
+/// library.
 
 #include "PP.h"
 #include "SourceMgr.h"
@@ -58,5 +59,17 @@ void PrintPreprocessed_debugToken(SourceMgr *sm, const Token *tok);
 /// \param debug Whether to print every token except white space and new-lines to stderr too,
 ///   with PrintPreprocessed_debugToken().
 void PrintPreprocessed_run(PP *pp, bool debug);
+
+/// Print the macros (-E -dM): preprocess the rest of the input, discarding its tokens, then
+/// print to stdout one line `#define ` followed by the definition for every macro that is
+/// defined at the end, in the form of PP_formatMacroDefinition(), which leaves out __FILE__,
+/// __LINE__, __DATE__ and __TIME__ in their predefined meaning. The lines are sorted by the
+/// macro name, byte by byte. The definitions are printed also when the input had errors, after
+/// a fatal one too.
+///
+/// \param pp The preprocessor, started on the source file.
+/// \param debug Whether to print every token except white space and new-lines to stderr, with
+///   PrintPreprocessed_debugToken(), the tokens of pragma runs included.
+void PrintPreprocessed_macros(PP *pp, bool debug);
 
 #endif // PRINTPREPROCESSED_H

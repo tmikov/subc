@@ -50,8 +50,9 @@ typedef struct ParsedFloat {
 /// The literal must be a complete C11 floating constant (C11 6.4.4.2): a decimal literal needs a
 /// decimal point or an exponent, a hexadecimal literal needs a binary exponent (`0x1p3`, not
 /// `0x8`), and at most one f/F/l/L suffix may follow. Anything else is reported as an error.
-/// A value too large for its type (`1e999`, `1e39f`, `0x1p99999`) is reported as an error too.
-/// A value too small for its type is silently rounded (possibly to zero).
+/// A value too large for its type (`1e999`, `1e39f`, `0x1p99999`) is a warning
+/// (WARN_LITERAL_RANGE) and becomes the infinity of the type. A value too small for its type is
+/// rounded: to a subnormal value silently, to zero with a WARN_LITERAL_RANGE warning.
 ///
 /// The value is rounded to nearest. It does not depend on the locale of the process or the
 /// calling thread, nor on the calling thread's floating-point environment; the rounding mode and
@@ -60,10 +61,21 @@ typedef struct ParsedFloat {
 /// \param sm Source manager for error reporting; must not be NULL
 /// \param range Source range containing exactly the floating-point literal
 /// \param pf Receives the parsed value; on error it is set to the double 0.0. Must not be NULL.
-/// \return true if parsing succeeded, false if an error was reported
+/// \return true if parsing succeeded (perhaps with a warning), false if an error was reported
 ///
 /// \note A future enhancement would be to compute the value with a custom implementation instead
 ///       of the host C library, for better cross-platform consistency.
 bool ParseHostFloat_parse(SourceMgr *sm, SMRange range, ParsedFloat *pf);
+
+/// Check the form of a C11 floating-point literal, as ParseHostFloat_parse() does, without
+/// computing its value: a literal whose value is out of the range of its type in the host's
+/// format is not diagnosed. Use it for a type whose format on the target differs from the host's.
+///
+/// \param sm Source manager for error reporting; must not be NULL
+/// \param range Source range containing exactly the floating-point literal
+/// \param kind Receives the type of the literal, given by its suffix; on error PARSED_DOUBLE.
+///   Must not be NULL.
+/// \return true if the literal is well formed, false if an error was reported
+bool ParseHostFloat_validate(SourceMgr *sm, SMRange range, ParsedFloatKind *kind);
 
 #endif // PARSEHOSTFLOAT_H

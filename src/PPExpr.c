@@ -296,9 +296,10 @@ static size_t countChars(SMRange range) {
   return count;
 }
 
-/// Parse the character constant that is the current token. Its value is that of an int: one
-/// character is a signed char; several are the digits of a base-256 number, truncated to 32
-/// bits.
+/// Parse the character constant that is the current token. One character is a plain char;
+/// several are the digits of a base-256 number, truncated to 32 bits. With a signed char, the
+/// value is that of an int, sign-extended from 8 or 32 bits. With an unsigned char, as in Clang,
+/// it is not sign-extended and the operand is unsigned.
 ///
 /// \param p The parser.
 /// \param out Receives the value.
@@ -321,17 +322,17 @@ static COMPILER_NEVER_INLINE bool parseChar(PPExprParser *p, PPValue *out) {
   for (size_t i = 0; i != bytes.length; ++i)
     value = (value << 8) | (unsigned char)bytes.data[i];
   StringBuffer_done(&bytes);
+  bool charSigned = !p->pp->charUnsigned_;
   if (chars == 1) {
-    // char is signed.
-    out->bits = value & 0x80 ? value | ~(uint64_t)0xFF : value;
+    out->bits = charSigned && (value & 0x80) ? value | ~(uint64_t)0xFF : value;
   } else {
-    out->bits = value & 0x80000000u ? value | ~(uint64_t)0xFFFFFFFF : value;
+    out->bits = charSigned && (value & 0x80000000u) ? value | ~(uint64_t)0xFFFFFFFF : value;
     if (chars != 4)
       warning(p, WARN_MULTICHAR, tok, "multi-character character constant");
     if (chars > 4)
       warning(p, WARN_MULTICHAR, tok, "character constant too long for its type");
   }
-  out->isUnsigned = false;
+  out->isUnsigned = !charSigned;
   return advance(p);
 }
 

@@ -1,13 +1,15 @@
 /// \file test_pp_predefined.c
-/// Tests for the PP module: the predefined macros (C11 6.10.8.1 and 6.10.8.2), their expansion,
-/// #define and #undef of them, the spelling of __FILE__, __DATE__ and __TIME__, the reuse of
-/// their texts and the diagnostics at their tokens.
+/// Tests for the PP module: the predefined macros (C11 6.10.8.1 and 6.10.8.2, and
+/// __STDC_NO_ATOMICS__ of 6.10.8.3), their expansion, #define and #undef of them, the spelling
+/// of __FILE__, __DATE__ and __TIME__, the reuse of their texts and the diagnostics at their
+/// tokens; also the check of PP_setTarget().
 ///
 /// Every test function runs in a forked child (see PPFixture_runIsolated()).
 
 #include "PPFixture.h"
 #include "PPInternal.h"
 #include "ParseString.h"
+#include "Target.h"
 #include "test_common.h"
 
 #include <string.h>
@@ -38,13 +40,15 @@ static const PPRow s_rows[] = {
     {"P16", "#define M __FILE__\n#line 7 \"m.c\"\nM\n", "", "\"m.c\" $"},
     {"P17", "#define S(x) #x\n#define XS(x) S(x)\n#line 3 \"q.c\"\nS(__FILE__) XS(__FILE__)\n", "",
      "\"__FILE__\" \"\\\"q.c\\\"\" $"},
-    {"P18", "__STDC__ __STDC_VERSION__ __STDC_HOSTED__ __STDC_UTF_16__ __STDC_UTF_32__\n", "",
-     "1 201112L 1 1 1 $"},
+    {"P18",
+     "__STDC__ __STDC_VERSION__ __STDC_HOSTED__ __STDC_UTF_16__ __STDC_UTF_32__ "
+     "__STDC_NO_ATOMICS__\n",
+     "", "1 201112L 1 1 1 1 $"},
     {"P19",
      "#ifdef __LINE__\na\n#endif\n"
      "#if defined __FILE__ && defined(__DATE__) && defined __TIME__ && defined __STDC__ && "
      "defined __STDC_VERSION__ && defined __STDC_HOSTED__ && defined __STDC_UTF_16__ && "
-     "defined __STDC_UTF_32__\nb\n#endif\n"
+     "defined __STDC_UTF_32__ && defined __STDC_NO_ATOMICS__\nb\n#endif\n"
      "#ifdef __STDC_NO_VLA__\nc\n#endif\n",
      "", "a $ b $"},
     {"P20", "#undef __LINE__\n__LINE__\n#ifdef __LINE__\nd\n#endif\n",
@@ -237,6 +241,14 @@ static void setDateTimeStarted(void) {
   PP_setDateTime(&f.pp, 2026, 1, 1, 0, 0, 0);
   PPFixture_done(&f);
 }
+
+/// Call PP_setTarget() after PP_start().
+static void setTargetStarted(void) {
+  PPFixture f;
+  PPFixture_init(&f, "");
+  PP_setTarget(&f.pp, Target_find(StringRef_fromCString("aarch64-linux-gnu")));
+  PPFixture_done(&f);
+}
 #endif
 
 /// __DATE__ and __TIME__: the default, PP_setDateTime() and its checks.
@@ -300,6 +312,17 @@ static void test_date_time_checks(void) {
   TEST_ASSERT_ABORTS_WITH(setDateTimeUnstarted(2024, 1, 1, 24, 0, 0), "invalid time", "hour 24");
   TEST_ASSERT_ABORTS_WITH(setDateTimeUnstarted(2024, 1, 1, 0, 60, 0), "invalid time", "minute 60");
   TEST_ASSERT_ABORTS_WITH(setDateTimeUnstarted(2024, 1, 1, 0, 0, 61), "invalid time", "second 61");
+#endif
+}
+
+/// The check of PP_setTarget(). The death test forks a process of its own, so this function is
+/// not run in a forked child with a time limit.
+static void test_target_checks(void) {
+#ifndef NDEBUG
+  TEST_ASSERT_ABORTS_WITH(
+      setTargetStarted(),
+      "the target can be set only before the first buffer",
+      "PP_setTarget() after PP_start()");
 #endif
 }
 
@@ -472,7 +495,7 @@ static void test_painted(void) {
   checkPPDiags("#define ID(x) x\n#define __LINE__ ID(__LINE__\n__LINE__)\n", "__LINE__ $", 0, 1);
 }
 
-/// The names of the nine predefined macros.
+/// The names of the predefined macros that are defined.
 static const char *const s_names[] = {
     "__LINE__",
     "__FILE__",
@@ -483,6 +506,7 @@ static const char *const s_names[] = {
     "__STDC_VERSION__",
     "__STDC_UTF_16__",
     "__STDC_UTF_32__",
+    "__STDC_NO_ATOMICS__",
 };
 
 /// Check the predefined macro \p name in the ways every macro can be used.
@@ -526,8 +550,8 @@ static void checkOneName(const char *name) {
   StringBuffer_done(&src);
 }
 
-/// Each of the nine predefined macros.
-static void test_all_nine(void) {
+/// Each of the predefined macros that are defined.
+static void test_all_defined(void) {
   for (size_t i = 0; i != COUNT_OF(s_names); ++i)
     checkOneName(s_names[i]);
 }
@@ -539,12 +563,14 @@ int test_pp_predefined_main(void) {
   PPFixture_runIsolated(test_date_time, "__DATE__ and __TIME__");
   printf("Testing the checks of PP_setDateTime()...\n");
   test_date_time_checks();
+  printf("Testing the check of PP_setTarget()...\n");
+  test_target_checks();
   PPFixture_runIsolated(test_reuse, "the reuse of the texts");
   PPFixture_runIsolated(test_predefined_diags, "diagnostics at a predefined token");
   PPFixture_runIsolated(test_too_long, "__FILE__ too long for an expansion line");
   PPFixture_runIsolated(test_two_buffers, "two buffers");
   PPFixture_runIsolated(test_painted, "painted predefined names");
-  PPFixture_runIsolated(test_all_nine, "the nine predefined macros");
+  PPFixture_runIsolated(test_all_defined, "each defined predefined macro");
   TEST_PASS();
   return 0;
 }

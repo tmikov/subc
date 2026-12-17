@@ -1,0 +1,91 @@
+#ifndef DRIVEROPTIONS_H
+#define DRIVEROPTIONS_H
+
+/// \file DriverOptions.h
+/// The command line of the driver: what the options say, and the help text. Part of the
+/// driver, not of a library.
+
+#include "IncludeSearch.h"
+#include "Target.h"
+
+#include <stdbool.h>
+#include <stddef.h>
+
+/// What the driver does with the source file.
+enum Mode {
+  /// Check the tokens (-c, the default).
+  MODE_COMPILER,
+  /// Print the preprocessed source to stdout (-E).
+  MODE_PREPROCESSOR,
+};
+
+/// A directory given by an option of the command line, to be searched by #include.
+typedef struct IncludeDirOption {
+  /// The group the option adds the directory to.
+  IncludeDirGroup group;
+  /// The path of the directory, as given.
+  const char *path;
+} IncludeDirOption;
+
+/// What the command line says about the search for included files.
+typedef struct IncludeOptions {
+  /// The directories, in the order of the command line.
+  const IncludeDirOption *dirs;
+  /// The number of \c dirs.
+  size_t dirCount;
+  /// Whether warnings in system headers are reported (-Wsystem-headers).
+  bool systemHeaderWarnings;
+} IncludeOptions;
+
+/// A -D or -U option.
+typedef struct MacroOption {
+  /// Whether it is -U.
+  bool undef;
+  /// The argument of -D (MACRO or MACRO=VALUE), or the name of -U; joined to the option or
+  /// the next argument.
+  const char *text;
+} MacroOption;
+
+/// The options of the command line.
+typedef struct DriverOptions {
+  /// The path of the source file, or NULL if none was given.
+  const char *filename;
+  /// Whether to compile or only preprocess.
+  enum Mode mode;
+  /// Whether --debug was given.
+  bool debug;
+  /// Whether -dM was given: print the macros instead of the preprocessed text.
+  bool dumpMacros;
+  /// Whether -undef was given: the macros of the target and __subc__ are not defined.
+  bool undef;
+  /// The target (--target=, or the host by default), or NULL if there is none.
+  const Target *target;
+  /// The -D and -U options, in the order of the command line.
+  const MacroOption *macros;
+  /// The number of \c macros.
+  size_t macroCount;
+  /// The directories of the -I, -iquote, -isystem and -idirafter options, and -Wsystem-headers.
+  IncludeOptions includeOptions;
+  /// The storage of \c includeOptions.dirs.
+  IncludeDirOption *includeDirs_;
+  /// The storage of \c macros.
+  MacroOption *macros_;
+} DriverOptions;
+
+/// Parse the command line into \p opts. Errors of the command line are reported to stderr; -h
+/// and --help print the help text to stdout. DriverOptions_done() must be called whatever the
+/// result.
+///
+/// \param opts The storage to initialize (must not be NULL).
+/// \param argc The number of arguments, the program name included.
+/// \param argv The arguments; they must outlive \p opts.
+/// \return -1 if the driver goes on to process the source file; otherwise the exit status: 0
+///   after the help text, 1 after an error.
+int DriverOptions_init(DriverOptions *opts, int argc, char *argv[]);
+
+/// Free the storage of \p opts.
+///
+/// \param opts The options (must not be NULL).
+void DriverOptions_done(DriverOptions *opts);
+
+#endif // DRIVEROPTIONS_H

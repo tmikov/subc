@@ -50,6 +50,7 @@ extern int test_pp_expr_main(void);
 extern int test_pp_line_main(void);
 extern int test_pp_locations_main(void);
 extern int test_pp_predefined_main(void);
+extern int test_pp_dump_main(void);
 extern int test_pp_macros_main(void);
 extern int test_pp_ops_main(void);
 extern int test_pp_include_main(void);
@@ -61,6 +62,7 @@ extern int test_host_types_main(void);
 extern int test_host_file_access_main(void);
 extern int test_include_search_main(void);
 extern int test_include_next_main(void);
+extern int test_target_main(void);
 
 // Array of all tests
 static Test tests[] = {
@@ -97,6 +99,7 @@ static Test tests[] = {
     {"pp_line", test_pp_line_main},
     {"pp_locations", test_pp_locations_main},
     {"pp_predefined", test_pp_predefined_main},
+    {"pp_dump", test_pp_dump_main},
     {"pp_macros", test_pp_macros_main},
     {"pp_ops", test_pp_ops_main},
     {"pp_include", test_pp_include_main},
@@ -108,6 +111,7 @@ static Test tests[] = {
     {"host_file_access", test_host_file_access_main},
     {"include_search", test_include_search_main},
     {"include_next", test_include_next_main},
+    {"target", test_target_main},
 };
 
 static const int num_tests = sizeof(tests) / sizeof(tests[0]);
