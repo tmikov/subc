@@ -399,7 +399,8 @@ static void testEmbeddedNul(void) {
 
   // Separate copies of each key find their own UniqString.
   char k1Copy[] = {'a', 0, 1, 2};
-  char k2Copy[] = {'a', 0, 1, 19};
+  char k2Copy[4];
+  memcpy(k2Copy, k2, 4);
   TEST_ASSERT(
       StringTable_getString(&table, StringRef_fromData(k1Copy, 4)) == s1,
       "A copy of the first key should give its UniqString");

@@ -327,6 +327,12 @@ static void FileReader_passOnSigbus(int sig, siginfo_t *info, void *ucontext, bo
 static void FileReader_onSigbus(int sig, siginfo_t *info, void *ucontext) {
   bool isFault =
       info->si_code == BUS_ADRALN || info->si_code == BUS_ADRERR || info->si_code == BUS_OBJERR;
+#ifdef __APPLE__
+  // Darwin gives a SIGBUS sent with kill() or raise() the code of a fault, BUS_ADRALN; only its
+  // null address tells it apart. No fault has that address: an access to address 0 is a SIGSEGV.
+  if (!info->si_addr)
+    isFault = false;
+#endif
 
   if (isFault) {
     const char *name = FileReader_findMappedFile(info->si_addr);
