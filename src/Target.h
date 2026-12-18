@@ -26,6 +26,8 @@ typedef enum TargetArch {
 typedef enum TargetOS {
   /// Linux with the GNU C library.
   TARGET_SYS_LINUX,
+  /// macOS.
+  TARGET_SYS_MACOS,
 } TargetOS;
 
 /// An integer type of C, as a target assigns it to a typedef such as size_t.
@@ -66,7 +68,8 @@ typedef enum TargetFloatFormat {
 
 /// The description of a target machine.
 typedef struct Target {
-  /// The canonical name: "x86_64-linux-gnu" or "aarch64-linux-gnu".
+  /// The canonical name: "x86_64-linux-gnu", "aarch64-linux-gnu", "arm64-apple-macos" or
+  /// "x86_64-apple-macos".
   const char *name;
   /// The architecture.
   TargetArch arch;
@@ -128,19 +131,60 @@ typedef struct Target {
   TargetIntType int64Type;
 } Target;
 
-/// Look up a target by name: ARCH-linux-gnu or ARCH-VENDOR-linux-gnu, where ARCH is x86_64 or
-/// amd64 (x86-64), or aarch64 or arm64 (AArch64), and VENDOR is any non-empty run of characters
-/// without '-' (pc, unknown). A name that contains a NUL character is not known.
+/// A version of an operating system: one to three numbers (14, 12.3, 12.3.1). A part that is
+/// not written is 0.
+typedef struct TargetVersion {
+  /// The first number.
+  unsigned major;
+  /// The second number.
+  unsigned minor;
+  /// The third number.
+  unsigned patch;
+} TargetVersion;
+
+/// The deployment target of a macOS target when nothing gives one: 11.0.0, the first version
+/// of macOS that runs on both architectures.
+#define TARGET_MACOS_DEFAULT_VERSION ((TargetVersion){.major = 11, .minor = 0, .patch = 0})
+
+/// Parse a version of macOS: one to three decimal numbers separated by '.', the first at least
+/// 10, the second and third at most 99, and nothing else.
+///
+/// \param text The text.
+/// \param version Receives the version if the function returns true; a number that is not
+///   written is 0.
+/// \return false if \p text is not such a version; \p version is then unchanged.
+bool TargetVersion_parse(StringRef text, TargetVersion *version);
+
+/// Look up a target by name, where ARCH is x86_64 or amd64 (x86-64), or aarch64 or arm64
+/// (AArch64):
+/// - Linux: ARCH-linux-gnu or ARCH-VENDOR-linux-gnu, where VENDOR is any non-empty run of
+///   characters without '-' (pc, unknown);
+/// - macOS: ARCH-apple-macos and ARCH-apple-macosx, each optionally followed by a version that
+///   TargetVersion_parse() accepts (arm64-apple-macos14.2), and ARCH-apple-darwin, without one.
+///   The version is dropped (see Target_findWithVersion()).
+///
+/// The letters are lower case. A name that contains a NUL character is not known.
 ///
 /// \param name The name.
 /// \return the target with that name, or NULL if the name is not known.
 const Target *Target_find(StringRef name);
 
+/// Like Target_find(), and also report the version written in the name
+/// (arm64-apple-macos14.2).
+///
+/// \param name The name.
+/// \param version Receives the version if the name is known and has one; otherwise unchanged.
+/// \param hasVersion Receives whether the name has a version if the name is known; otherwise
+///   unchanged.
+/// \return the target with that name, or NULL if the name is not known.
+const Target *Target_findWithVersion(StringRef name, TargetVersion *version, bool *hasVersion);
+
 /// \return the target for the machine this program was compiled for, or NULL if it is not one
 ///   of the known ones (Android is not one: its x86-64 long double is binary128). It is decided
 ///   at compile time, from the macros of the compiler that builds subc. Those do not tell the C
 ///   libraries of Linux apart, so a Linux host with another C library than glibc (musl) gets the
-///   -linux-gnu description.
+///   -linux-gnu description. A build for macOS is recognized by
+///   __ENVIRONMENT_MAC_OS_X_VERSION_MIN_REQUIRED__, which only a macOS target defines.
 const Target *Target_getHost(void);
 
 /// Append the predefined macros of \p target as #define lines (one per line, each ending in a
@@ -148,12 +192,28 @@ const Target *Target_getHost(void);
 ///
 /// The values are spelled as Clang 18 spells them (`2147483647`, `long unsigned int`,
 /// `1.7976931348623157e+308`). __WCHAR_MIN__ and __FLT_EVAL_METHOD__, which Clang does not
-/// define as ordinary macros, have GCC's values. __GNUC__ and its family, __SIZEOF_INT128__, and
-/// the names `linux` and `unix` (which are not reserved) are deliberately not defined.
+/// define as ordinary macros, have GCC's values. __SIZEOF_INT128__ and the names `linux` and
+/// `unix` (which are not reserved) are deliberately not defined; so are __GNUC__ and its family
+/// on Linux. On macOS subc stands for GCC 4.2.1, as Apple's compilers do (__GNUC__ 4 and
+/// __APPLE_CC__), and the deployment target is TARGET_MACOS_DEFAULT_VERSION; no name of Clang
+/// is defined. A macOS target also defines __STDC_NO_THREADS__, which the preprocessor accepts
+/// only in a system header: the text must be run as one.
 ///
 /// \param target The target, or NULL.
 /// \param out Receives the lines (initialized, must not be NULL).
 void Target_writePredefines(const Target *target, StringBuffer *out);
+
+/// Like Target_writePredefines(), with the deployment target of a macOS target: the oldest
+/// version of the system the code is for.
+///
+/// \param target The target, or NULL.
+/// \param deploymentTarget The deployment target of a macOS target, or NULL for
+///   TARGET_MACOS_DEFAULT_VERSION. Ignored for a target that is not macOS.
+/// \param out Receives the lines (initialized, must not be NULL).
+void Target_writePredefinesFor(
+    const Target *target,
+    const TargetVersion *deploymentTarget,
+    StringBuffer *out);
 
 /// \param target The target (must not be NULL).
 /// \param type The integer type.

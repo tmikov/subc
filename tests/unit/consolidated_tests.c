@@ -66,6 +66,7 @@ extern int test_include_next_main(void);
 extern int test_include_defaults_main(void);
 extern int test_target_main(void);
 extern int test_resource_dir_main(void);
+extern int test_deployment_target_main(void);
 
 // Array of all tests
 static Test tests[] = {
@@ -118,6 +119,7 @@ static Test tests[] = {
     {"include_defaults", test_include_defaults_main},
     {"target", test_target_main},
     {"resource_dir", test_resource_dir_main},
+    {"deployment_target", test_deployment_target_main},
 };
 
 static const int num_tests = sizeof(tests) / sizeof(tests[0]);

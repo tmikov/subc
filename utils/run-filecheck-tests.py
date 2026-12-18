@@ -20,6 +20,20 @@ from dataclasses import dataclass
 from typing import List, Dict, Optional, Tuple
 
 
+# Variables of the environment that would change the result of a test (the deployment target
+# and the SDK of a macOS target). They are removed from the environment of every test; a test
+# that wants one sets it in its RUN line.
+REMOVED_ENVIRONMENT_VARIABLES = ('MACOSX_DEPLOYMENT_TARGET', 'SDKROOT')
+
+
+def test_environment() -> Dict[str, str]:
+    """The environment of the runner without REMOVED_ENVIRONMENT_VARIABLES"""
+    env = dict(os.environ)
+    for name in REMOVED_ENVIRONMENT_VARIABLES:
+        env.pop(name, None)
+    return env
+
+
 @dataclass
 class TestResult:
     """Results from a single test execution"""
@@ -146,6 +160,7 @@ class FileCheckTest:
                         full_cmd,
                         shell=True,
                         executable='/bin/bash',  # Ensure we use bash for pipefail
+                        env=test_environment(),
                         capture_output=True,
                         text=True,
                         timeout=30  # 30 second timeout per test

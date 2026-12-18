@@ -34,7 +34,7 @@ cmake --install cmake-build-debug --prefix <dir>
 ./cmake-build-debug/src/subc [-c | -E] [-dM] [-D<macro>[=<value>]] [-U<macro>] [-I<dir>] \
     [-iquote <dir>] [-isystem <dir>] [-idirafter <dir>] [-Wsystem-headers] \
     [-nostdinc] [-nostdlibinc] [--sysroot=<dir>] [-isysroot <dir>] [-resource-dir <dir>] \
-    [--target=<name>] [-undef] [-v] [--debug] <source-file>
+    [--target=<name>] [-mmacosx-version-min=<version>] [-undef] [-v] [--debug] <source-file>
 
 # Sweep the system headers: compare `subc -E` with a reference compiler on each header of the
 # C library and the kernel (not part of ctest; the script's own tests are, as `sweep_script`).
@@ -90,9 +90,10 @@ cmake --build cmake-build-debug --target gen-templates
   `incsearch` or touch the file system for `#include`: it asks its embedder through
   `PPIncludeHandler`. The driver is `subc.c`, `DriverOptions.c` (the command line, with
   `-resource-dir`), `ResourceDir.c` (finds the resource directory, `../lib/subc` next to the
-  executable, when `-resource-dir` is not given) and `PrintPreprocessed.c` (the `-E` printer
-  and `-dM`). The `*.templ.c` templates are compiled separately (`template_check`) and linked
-  only into the unit tests.
+  executable, when `-resource-dir` is not given), `DeploymentTarget.c` (decides the deployment
+  target of a macOS target from the target name, `-mmacosx-version-min=`, the environment and
+  the SDK) and `PrintPreprocessed.c` (the `-E` printer and `-dM`). The `*.templ.c` templates
+  are compiled separately (`template_check`) and linked only into the unit tests.
 - `lib/include/` - subc's own standard headers, the ones the C library expects from the compiler:
   plain C11 for any compiler, no `#if` on the architecture, only the target's predefined macros
   and the `__builtin_va_*` and `__builtin_offsetof` names. The build copies them to

@@ -1,3 +1,4 @@
+#include "DeploymentTarget.h"
 #include "DriverOptions.h"
 #include "FileReader.h"
 #include "HostFileAccess.h"
@@ -123,13 +124,17 @@ static void compile(PP *pp, const Target *target, bool debug) {
 /// \param sm Its source manager, which takes ownership of the buffer.
 /// \param name The file name of the buffer.
 /// \param text The text; its contents are taken, leaving it empty.
-static void runDirectives(PP *pp, SourceMgr *sm, UniqString *name, StringBuffer *text) {
+/// \param isSystemHeader Whether the buffer is a system header, as the <built-in> buffer is:
+///   there the predefined macros may define names the preprocessor reserves.
+static void
+runDirectives(PP *pp, SourceMgr *sm, UniqString *name, StringBuffer *text, bool isSystemHeader) {
   size_t len;
   char *data = StringBuffer_steal(text, &len);
   BufferZ bufZ;
   BufferZ_init(&bufZ, data, data + len, BufferZ_standardMallocDestructor, NULL);
   SourceBuffer *sb = xmalloc(sizeof(SourceBuffer));
   SourceBuffer_init(sb, &bufZ, name, NULL);
+  SourceBuffer_setSystemHeader(sb, isSystemHeader);
   SourceMgr_addBuffer(sm, sb);
 
   PP_start(pp, sb);
@@ -167,7 +172,7 @@ runCommandLineMacro(PP *pp, SourceMgr *sm, UniqString *name, const MacroOption *
   }
   // The space keeps a final backslash from splicing the new-line (C11 5.1.1.2p1 phase 2).
   StringBuffer_append(&text, " \n");
-  runDirectives(pp, sm, name, &text);
+  runDirectives(pp, sm, name, &text, false);
   StringBuffer_done(&text);
 }
 
@@ -302,6 +307,43 @@ static bool findDateTime(DateTime *dt) {
   return true;
 }
 
+/// Decide the deployment target of a macOS target from the command line and the environment
+/// variable MACOSX_DEPLOYMENT_TARGET, printing a warning or an error to stderr. For another
+/// target, or for none, the variable is not read, and a deployment target option is only warned
+/// about.
+///
+/// \param opts The options of the command line.
+/// \param version Receives the deployment target of a macOS target; otherwise unchanged.
+/// \return false, after reporting the error to stderr, if the source that decides is malformed.
+static bool resolveDeploymentTarget(const DriverOptions *opts, TargetVersion *version) {
+  StringBuffer warning;
+  StringBuffer_init(&warning);
+  bool ok = true;
+  if (opts->target && opts->target->os == TARGET_SYS_MACOS) {
+    DeploymentTargetSources sources;
+    sources.targetOption = opts->targetOption;
+    sources.hasNameVersion = opts->hasTargetVersion;
+    sources.nameVersion = opts->targetVersion;
+    sources.minVersionOption = opts->minVersionOption;
+    sources.environment = getenv("MACOSX_DEPLOYMENT_TARGET");
+    sources.hasSdkVersion = false;
+    sources.sdkVersion = TARGET_MACOS_DEFAULT_VERSION;
+    StringBuffer error;
+    StringBuffer_init(&error);
+    DeploymentTargetSource source = DEPLOYMENT_TARGET_FROM_DEFAULT;
+    ok = DeploymentTarget_resolve(&sources, version, &source, &warning, &error);
+    if (!ok)
+      fprintf(stderr, "Error: %s\n", error.data);
+    StringBuffer_done(&error);
+  } else if (opts->minVersionOption) {
+    DeploymentTarget_describeUnused(opts->minVersionOption, &warning);
+  }
+  if (warning.length)
+    fprintf(stderr, "Warning: %s\n", warning.data);
+  StringBuffer_done(&warning);
+  return ok;
+}
+
 /// Add the directories of the command line to \p is, then the default directories of the
 /// target unless -nostdinc was given.
 ///
@@ -377,9 +419,14 @@ static void printSearchList(IncludeSearch *is, const StringBuffer *missing) {
 ///
 /// \param opts The options of the command line.
 /// \param argv0 argv[0] of the process, to find the resource directory.
+/// \param deploymentTarget The deployment target, used only for a macOS target.
 /// \param dateTime The date and time of translation.
 /// \return true on success, false if the file could not be read or errors were reported.
-static bool processFile(const DriverOptions *opts, const char *argv0, const DateTime *dateTime) {
+static bool processFile(
+    const DriverOptions *opts,
+    const char *argv0,
+    const TargetVersion *deploymentTarget,
+    const DateTime *dateTime) {
   const char *sourcePath = opts->filename;
   const IncludeOptions *includeOptions = &opts->includeOptions;
 
@@ -447,9 +494,13 @@ static bool processFile(const DriverOptions *opts, const char *argv0, const Date
   if (!opts->undef) {
     StringBuffer predefines;
     StringBuffer_init(&predefines);
-    Target_writePredefines(opts->target, &predefines);
+    Target_writePredefinesFor(opts->target, deploymentTarget, &predefines);
     runDirectives(
-        &pp, &sm, StringTable_getString(&st, StringRef_fromCString("<built-in>")), &predefines);
+        &pp,
+        &sm,
+        StringTable_getString(&st, StringRef_fromCString("<built-in>")),
+        &predefines,
+        true);
     StringBuffer_done(&predefines);
   }
 
@@ -496,16 +547,22 @@ static bool finishOutput(void) {
 
 /// The driver: parse the options (see -h) and compile or preprocess the source file.
 ///
-/// \return 0 on success, 1 on a bad command line, an invalid SOURCE_DATE_EPOCH, an unreadable
-///   source file, an output that could not be written or any error.
+/// \return 0 on success, 1 on a bad command line, a malformed deployment target, an invalid
+///   SOURCE_DATE_EPOCH, an unreadable source file, an output that could not be written or any
+///   error.
 int main(int argc, char *argv[]) {
   DriverOptions opts;
   int status = DriverOptions_init(&opts, argc, argv);
+  // Before anything of the source is read, so that its warning comes before the
+  // preprocessor's diagnostics.
+  TargetVersion deploymentTarget = TARGET_MACOS_DEFAULT_VERSION;
+  if (status < 0 && !resolveDeploymentTarget(&opts, &deploymentTarget))
+    status = 1;
   DateTime dateTime;
   if (status < 0 && !findDateTime(&dateTime))
     status = 1;
   if (status < 0)
-    status = processFile(&opts, argv[0], &dateTime) ? 0 : 1;
+    status = processFile(&opts, argv[0], &deploymentTarget, &dateTime) ? 0 : 1;
   DriverOptions_done(&opts);
   if (!finishOutput())
     status = 1;

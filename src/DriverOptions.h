@@ -73,6 +73,15 @@ typedef struct DriverOptions {
   bool verbose;
   /// The target (--target=, or the host by default), or NULL if there is none.
   const Target *target;
+  /// The last --target= argument as written, or NULL if the target is the host's.
+  const char *targetOption;
+  /// Whether the name of the last --target= has a version (arm64-apple-macos14).
+  bool hasTargetVersion;
+  /// The version in the name of the last --target=, if \c hasTargetVersion.
+  TargetVersion targetVersion;
+  /// The last -mmacosx-version-min= or -mmacos-version-min= argument as written, or NULL if
+  /// there is none. Its value is not checked here.
+  const char *minVersionOption;
   /// The -D and -U options, in the order of the command line.
   const MacroOption *macros;
   /// The number of \c macros.

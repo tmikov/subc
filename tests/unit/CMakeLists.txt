@@ -14,6 +14,7 @@ add_executable(all_tests
     test_algo.c
     test_bufferz.c
     test_bumpallocator.c
+    test_deployment_target.c
     test_diagnostic_render.c
     test_expansion_data.c
     test_expansion_loc.c
@@ -60,7 +61,8 @@ add_executable(all_tests
     test_varsizevector.c
     test_void_vector.c
     test_xmalloc.c
-    # The driver's ResourceDir, which needs nothing else of the driver.
+    # The driver's DeploymentTarget and ResourceDir, which need nothing else of the driver.
+    ${PROJECT_SOURCE_DIR}/src/DeploymentTarget.c
     ${PROJECT_SOURCE_DIR}/src/ResourceDir.c
 )
 # The template tests call the templates' placeholder functions directly.
@@ -124,3 +126,4 @@ add_test(NAME include_next COMMAND all_tests include_next)
 add_test(NAME include_defaults COMMAND all_tests include_defaults)
 add_test(NAME target COMMAND all_tests target)
 add_test(NAME resource_dir COMMAND all_tests resource_dir)
+add_test(NAME deployment_target COMMAND all_tests deployment_target)

@@ -48,12 +48,26 @@
 // CHECK-NEXT: {{^}}                      Find subc's own headers in <dir>/include instead of{{$}}
 // CHECK-NEXT: {{^}}                      ../lib/subc/include relative to the directory of subc{{$}}
 // CHECK-NEXT: {{^}}  --target=<name>     Preprocess for the target <name> (x86_64-linux-gnu,{{$}}
-// CHECK-NEXT: {{^}}                      aarch64-linux-gnu); the default is the host, or no target
-// CHECK-NEXT: {{^}}                      on a host subc has no description of{{$}}
+// CHECK-NEXT: {{^}}                      aarch64-linux-gnu, arm64-apple-macos, x86_64-apple-macos);{{$}}
+// CHECK-NEXT: {{^}}                      the default is the host, or no target on a host subc has{{$}}
+// CHECK-NEXT: {{^}}                      no description of. A macOS name may end in a version, the{{$}}
+// CHECK-NEXT: {{^}}                      deployment target (arm64-apple-macos14.2){{$}}
+// CHECK-NEXT: {{^}}  -mmacosx-version-min=<version>, -mmacos-version-min=<version>{{$}}
+// CHECK-NEXT: {{^}}                      The deployment target of a macOS target, the oldest version{{$}}
+// CHECK-NEXT: {{^}}                      of macOS the code is for, unless the target name has one;{{$}}
+// CHECK-NEXT: {{^}}                      the default is 11.0. Ignored, with a warning, for another{{$}}
+// CHECK-NEXT: {{^}}                      target or none{{$}}
 // CHECK-NEXT: {{^}}  -undef              Do not predefine the macros of the target and __subc__
 // CHECK-NEXT: {{^}}  -v                  Print the directories #include searches to stderr{{$}}
-// CHECK-NEXT: --debug
-// CHECK: SOURCE_DATE_EPOCH
+// CHECK-NEXT: {{^}}  --debug             Print each token (except white space and new-lines) and its{{$}}
+// CHECK-NEXT: {{^}}                      location to stderr{{$}}
+// CHECK-NEXT: {{^}}Environment:{{$}}
+// CHECK-NEXT: {{^}}  SOURCE_DATE_EPOCH   Seconds since 1970-01-01 00:00:00 UTC: sets __DATE__ and{{$}}
+// CHECK-NEXT: {{^}}                      __TIME__, in UTC; an invalid value is an error{{$}}
+// CHECK-NEXT: {{^}}  MACOSX_DEPLOYMENT_TARGET{{$}}
+// CHECK-NEXT: {{^}}                      The deployment target of a macOS target when neither the{{$}}
+// CHECK-NEXT: {{^}}                      target name nor -mmacosx-version-min= gives one; ignored if{{$}}
+// CHECK-NEXT: {{^}}                      empty, and for another target{{$}}
 
 // A malformed -D is an error at its own "<command-line>" buffer; the other ones still work.
 // CHECK: <command-line>:1:12: error: expected identifier or '...' in macro parameter list
@@ -62,4 +76,4 @@
 [H]
 // The end of the usage line.
 // CHECK: {{^}}[-I<dir>]... [-nostdinc] [-nostdlibinc] [--sysroot <dir>] [-isysroot <dir>]{{$}}
-// CHECK-NEXT: [-resource-dir <dir>] [--target=<name>] [-undef] [-v] [--debug] <source-file>{{$}}
+// CHECK-NEXT: [-resource-dir <dir>] [--target=<name>] [-mmacosx-version-min=<version>] [-undef] [-v] [--debug] <source-file>{{$}}

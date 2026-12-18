@@ -66,6 +66,10 @@ int DriverOptions_init(DriverOptions *opts, int argc, char *argv[]) {
   opts->undef = false;
   opts->verbose = false;
   opts->target = Target_getHost();
+  opts->targetOption = NULL;
+  opts->hasTargetVersion = false;
+  opts->targetVersion = TARGET_MACOS_DEFAULT_VERSION;
+  opts->minVersionOption = NULL;
   opts->macros_ = xmallocArray((size_t)argc, sizeof(MacroOption));
   opts->macros = opts->macros_;
   opts->macroCount = 0;
@@ -87,7 +91,8 @@ int DriverOptions_init(DriverOptions *opts, int argc, char *argv[]) {
       printf(
           "Usage: %s [-c | -E] [-dM] [-D<macro>[=<value>]] [-U<macro>] [-I<dir>]... "
           "[-nostdinc] [-nostdlibinc] [--sysroot <dir>] [-isysroot <dir>] "
-          "[-resource-dir <dir>] [--target=<name>] [-undef] [-v] [--debug] <source-file>\n",
+          "[-resource-dir <dir>] [--target=<name>] [-mmacosx-version-min=<version>] [-undef] [-v] "
+          "[--debug] <source-file>\n",
           argv[0]);
       printf("Options:\n");
       printf("  -c                  Compile the source file (default mode)\n");
@@ -122,8 +127,15 @@ int DriverOptions_init(DriverOptions *opts, int argc, char *argv[]) {
       printf("                      Find subc's own headers in <dir>/include instead of\n");
       printf("                      ../lib/subc/include relative to the directory of subc\n");
       printf("  --target=<name>     Preprocess for the target <name> (x86_64-linux-gnu,\n");
-      printf("                      aarch64-linux-gnu); the default is the host, or no target\n");
-      printf("                      on a host subc has no description of\n");
+      printf("                      aarch64-linux-gnu, arm64-apple-macos, x86_64-apple-macos);\n");
+      printf("                      the default is the host, or no target on a host subc has\n");
+      printf("                      no description of. A macOS name may end in a version, the\n");
+      printf("                      deployment target (arm64-apple-macos14.2)\n");
+      printf("  -mmacosx-version-min=<version>, -mmacos-version-min=<version>\n");
+      printf("                      The deployment target of a macOS target, the oldest version\n");
+      printf("                      of macOS the code is for, unless the target name has one;\n");
+      printf("                      the default is 11.0. Ignored, with a warning, for another\n");
+      printf("                      target or none\n");
       printf("  -undef              Do not predefine the macros of the target and __subc__\n");
       printf("  -v                  Print the directories #include searches to stderr\n");
       printf("  --debug             Print each token (except white space and new-lines) and its\n");
@@ -131,6 +143,10 @@ int DriverOptions_init(DriverOptions *opts, int argc, char *argv[]) {
       printf("Environment:\n");
       printf("  SOURCE_DATE_EPOCH   Seconds since 1970-01-01 00:00:00 UTC: sets __DATE__ and\n");
       printf("                      __TIME__, in UTC; an invalid value is an error\n");
+      printf("  MACOSX_DEPLOYMENT_TARGET\n");
+      printf("                      The deployment target of a macOS target when neither the\n");
+      printf("                      target name nor -mmacosx-version-min= gives one; ignored if\n");
+      printf("                      empty, and for another target\n");
       status = 0;
     } else if (strcmp(argv[arg], "-c") == 0) {
       opts->mode = MODE_COMPILER;
@@ -177,11 +193,19 @@ int DriverOptions_init(DriverOptions *opts, int argc, char *argv[]) {
       }
     } else if (strncmp(argv[arg], "--target=", 9) == 0) {
       const char *name = argv[arg] + 9;
-      opts->target = Target_find(StringRef_fromCString(name));
+      bool hasVersion = false;
+      opts->target =
+          Target_findWithVersion(StringRef_fromCString(name), &opts->targetVersion, &hasVersion);
+      opts->targetOption = argv[arg];
+      opts->hasTargetVersion = hasVersion;
       if (!opts->target) {
         fprintf(stderr, "Error: unknown target '%s'\n", name);
         status = 1;
       }
+    } else if (
+        strncmp(argv[arg], "-mmacosx-version-min=", 21) == 0 ||
+        strncmp(argv[arg], "-mmacos-version-min=", 20) == 0) {
+      opts->minVersionOption = argv[arg];
     } else if (strcmp(argv[arg], "-Wsystem-headers") == 0) {
       opts->includeOptions.systemHeaderWarnings = true;
     } else if ((dirOption = findIncludeDirOption(argv[arg])) != NULL) {

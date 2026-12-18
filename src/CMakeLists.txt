@@ -73,7 +73,7 @@ add_library(incsearch STATIC
 target_link_libraries(incsearch PUBLIC c99core)
 
 # Main executable links against the libraries
-add_executable(subc subc.c DriverOptions.c PrintPreprocessed.c ResourceDir.c)
+add_executable(subc subc.c DeploymentTarget.c DriverOptions.c PrintPreprocessed.c ResourceDir.c)
 target_link_libraries(subc incsearch c99core)
 
 # subc's own standard headers are copied to ../lib/subc/include relative to the directory of

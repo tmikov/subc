@@ -4,6 +4,7 @@
 #include "Target.h"
 
 #include <assert.h>
+#include <limits.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -74,6 +75,74 @@ static const Target s_aarch64Linux = {
     .int16Type = TARGET_INT_SHORT,
     .int32Type = TARGET_INT_INT,
     .int64Type = TARGET_INT_LONG,
+};
+
+/// AArch64 macOS.
+static const Target s_arm64Macos = {
+    .name = "arm64-apple-macos",
+    .arch = TARGET_ARCH_AARCH64,
+    .os = TARGET_SYS_MACOS,
+    .charSigned = true,
+    .littleEndian = true,
+    .shortSize = 2,
+    .intSize = 4,
+    .longSize = 8,
+    .longLongSize = 8,
+    .pointerSize = 8,
+    .floatSize = 4,
+    .doubleSize = 8,
+    .longDoubleSize = 8,
+    .floatFormat = TARGET_FLOAT_IEEE_SINGLE,
+    .doubleFormat = TARGET_FLOAT_IEEE_DOUBLE,
+    .longDoubleFormat = TARGET_FLOAT_IEEE_DOUBLE,
+    .sizeType = TARGET_INT_ULONG,
+    .ptrdiffType = TARGET_INT_LONG,
+    .wcharType = TARGET_INT_INT,
+    .wintType = TARGET_INT_INT,
+    .intmaxType = TARGET_INT_LONG,
+    .uintmaxType = TARGET_INT_ULONG,
+    .intptrType = TARGET_INT_LONG,
+    .uintptrType = TARGET_INT_ULONG,
+    .char16Type = TARGET_INT_USHORT,
+    .char32Type = TARGET_INT_UINT,
+    .int8Type = TARGET_INT_SCHAR,
+    .int16Type = TARGET_INT_SHORT,
+    .int32Type = TARGET_INT_INT,
+    .int64Type = TARGET_INT_LLONG,
+};
+
+/// x86-64 macOS.
+static const Target s_x86_64Macos = {
+    .name = "x86_64-apple-macos",
+    .arch = TARGET_ARCH_X86_64,
+    .os = TARGET_SYS_MACOS,
+    .charSigned = true,
+    .littleEndian = true,
+    .shortSize = 2,
+    .intSize = 4,
+    .longSize = 8,
+    .longLongSize = 8,
+    .pointerSize = 8,
+    .floatSize = 4,
+    .doubleSize = 8,
+    .longDoubleSize = 16,
+    .floatFormat = TARGET_FLOAT_IEEE_SINGLE,
+    .doubleFormat = TARGET_FLOAT_IEEE_DOUBLE,
+    .longDoubleFormat = TARGET_FLOAT_X87_EXTENDED,
+    .sizeType = TARGET_INT_ULONG,
+    .ptrdiffType = TARGET_INT_LONG,
+    .wcharType = TARGET_INT_INT,
+    .wintType = TARGET_INT_INT,
+    .intmaxType = TARGET_INT_LONG,
+    .uintmaxType = TARGET_INT_ULONG,
+    .intptrType = TARGET_INT_LONG,
+    .uintptrType = TARGET_INT_ULONG,
+    .char16Type = TARGET_INT_USHORT,
+    .char32Type = TARGET_INT_UINT,
+    .int8Type = TARGET_INT_SCHAR,
+    .int16Type = TARGET_INT_SHORT,
+    .int32Type = TARGET_INT_INT,
+    .int64Type = TARGET_INT_LLONG,
 };
 
 /// What the predefined macros say about an integer type, apart from its size.
@@ -153,10 +222,71 @@ static const FloatFormatInfo s_floatFormats[] = {
 };
 // clang-format on
 
-const Target *Target_find(StringRef name) {
+/// Parse one number of a version: one or more decimal digits with a value that fits an
+/// unsigned. The digits are tested one by one, so that no locale is involved.
+///
+/// \param text The text; on success, the digits are dropped from its front.
+/// \param value Receives the value on success.
+/// \return false if \p text does not start with such a number.
+static bool parseVersionNumber(StringRef *text, unsigned *value) {
+  uint64_t v = 0;
+  size_t i = 0;
+  for (; i < text->length && text->data[i] >= '0' && text->data[i] <= '9'; ++i) {
+    v = v * 10 + (unsigned)(text->data[i] - '0');
+    if (v > UINT_MAX)
+      return false;
+  }
+  if (i == 0)
+    return false;
+  *text = StringRef_dropFront(*text, i);
+  *value = (unsigned)v;
+  return true;
+}
+
+bool TargetVersion_parse(StringRef text, TargetVersion *version) {
+  unsigned parts[3] = {0, 0, 0};
+  for (unsigned n = 0;; ++n) {
+    if (n == 3 || !parseVersionNumber(&text, &parts[n]))
+      return false;
+    if (StringRef_isEmpty(text))
+      break;
+    if (text.data[0] != '.')
+      return false;
+    text = StringRef_dropFront(text, 1);
+  }
+  if (parts[0] < 10 || parts[1] > 99 || parts[2] > 99)
+    return false;
+  version->major = parts[0];
+  version->minor = parts[1];
+  version->patch = parts[2];
+  return true;
+}
+
+/// Look up the architecture of a target name.
+///
+/// \param arch The architecture part of the name.
+/// \param result Receives the architecture if the function returns true.
+/// \return true if \p arch is x86_64 or amd64 (x86-64), or aarch64 or arm64 (AArch64).
+static bool findArch(StringRef arch, TargetArch *result) {
+  if (StringRef_equals(arch, StringRef_fromCString("x86_64")) ||
+      StringRef_equals(arch, StringRef_fromCString("amd64"))) {
+    *result = TARGET_ARCH_X86_64;
+    return true;
+  }
+  if (StringRef_equals(arch, StringRef_fromCString("aarch64")) ||
+      StringRef_equals(arch, StringRef_fromCString("arm64"))) {
+    *result = TARGET_ARCH_AARCH64;
+    return true;
+  }
+  return false;
+}
+
+/// Look up a Linux target: ARCH-linux-gnu or ARCH-VENDOR-linux-gnu.
+///
+/// \param name The name, without a NUL character.
+/// \return the target, or NULL if \p name is not such a name.
+static const Target *findLinux(StringRef name) {
   static const char osSuffix[] = "-linux-gnu";
-  if (StringRef_contains(name, '\0'))
-    return NULL;
   if (!StringRef_endsWithCString(name, osSuffix))
     return NULL;
   StringRef prefix = StringRef_dropBack(name, sizeof(osSuffix) - 1);
@@ -168,13 +298,61 @@ const Target *Target_find(StringRef name) {
       return NULL;
   }
 
-  if (StringRef_equals(arch, StringRef_fromCString("x86_64")) ||
-      StringRef_equals(arch, StringRef_fromCString("amd64")))
-    return &s_x86_64Linux;
-  if (StringRef_equals(arch, StringRef_fromCString("aarch64")) ||
-      StringRef_equals(arch, StringRef_fromCString("arm64")))
-    return &s_aarch64Linux;
-  return NULL;
+  TargetArch a;
+  if (!findArch(arch, &a))
+    return NULL;
+  return a == TARGET_ARCH_X86_64 ? &s_x86_64Linux : &s_aarch64Linux;
+}
+
+/// Look up a macOS target: ARCH-apple-macos, ARCH-apple-macosx, each optionally followed by a
+/// version, or ARCH-apple-darwin.
+///
+/// \param name The name, without a NUL character.
+/// \param version Receives the version written in the name, if it has one.
+/// \param hasVersion Receives whether the name has a version, if the function finds a target.
+/// \return the target, or NULL if \p name is not such a name.
+static const Target *findMacos(StringRef name, TargetVersion *version, bool *hasVersion) {
+  static const char vendor[] = "apple-";
+  StringRef arch, rest;
+  if (!StringRef_split(name, '-', &arch, &rest))
+    return NULL;
+  TargetArch a;
+  if (!findArch(arch, &a) || !StringRef_startsWithCString(rest, vendor))
+    return NULL;
+  StringRef os = StringRef_dropFront(rest, sizeof(vendor) - 1);
+
+  StringRef versionText;
+  if (StringRef_equals(os, StringRef_fromCString("darwin")))
+    versionText = StringRef_empty();
+  else if (StringRef_startsWithCString(os, "macosx"))
+    versionText = StringRef_dropFront(os, 6);
+  else if (StringRef_startsWithCString(os, "macos"))
+    versionText = StringRef_dropFront(os, 5);
+  else
+    return NULL;
+
+  bool has = !StringRef_isEmpty(versionText);
+  if (has && !TargetVersion_parse(versionText, version))
+    return NULL;
+  *hasVersion = has;
+  return a == TARGET_ARCH_X86_64 ? &s_x86_64Macos : &s_arm64Macos;
+}
+
+const Target *Target_findWithVersion(StringRef name, TargetVersion *version, bool *hasVersion) {
+  if (StringRef_contains(name, '\0'))
+    return NULL;
+  const Target *t = findLinux(name);
+  if (t) {
+    *hasVersion = false;
+    return t;
+  }
+  return findMacos(name, version, hasVersion);
+}
+
+const Target *Target_find(StringRef name) {
+  TargetVersion version = {.major = 0, .minor = 0, .patch = 0};
+  bool hasVersion = false;
+  return Target_findWithVersion(name, &version, &hasVersion);
 }
 
 const Target *Target_getHost(void) {
@@ -184,6 +362,12 @@ const Target *Target_getHost(void) {
     defined(__BYTE_ORDER__) && defined(__ORDER_LITTLE_ENDIAN__) &&                                \
     __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
   return &s_aarch64Linux;
+#elif defined(__APPLE__) && defined(__LP64__) && \
+    defined(__ENVIRONMENT_MAC_OS_X_VERSION_MIN_REQUIRED__) && defined(__aarch64__)
+  return &s_arm64Macos;
+#elif defined(__APPLE__) && defined(__LP64__) && \
+    defined(__ENVIRONMENT_MAC_OS_X_VERSION_MIN_REQUIRED__) && defined(__x86_64__)
+  return &s_x86_64Macos;
 #else
   return NULL;
 #endif
@@ -317,7 +501,24 @@ defineFloat(StringBuffer *out, const char *prefix, const char *suffix, TargetFlo
   StringBuffer_appendSprintf(out, "#define __%s_HAS_DENORM__ 1\n", prefix);
 }
 
+/// \param version A version of macOS.
+/// \return the value of the macros of the deployment target \p version:
+///   MAJOR * 10000 + MINOR * 100 + PATCH, or for 10.0 to 10.9 the four digits
+///   1000 + MINOR * 10 + min(PATCH, 9), as in Clang.
+static uint64_t macosVersionValue(const TargetVersion *version) {
+  if (version->major == 10 && version->minor <= 9)
+    return 1000 + version->minor * 10 + (version->patch < 9 ? version->patch : 9);
+  return (uint64_t)version->major * 10000 + (uint64_t)version->minor * 100 + version->patch;
+}
+
 void Target_writePredefines(const Target *target, StringBuffer *out) {
+  Target_writePredefinesFor(target, NULL, out);
+}
+
+void Target_writePredefinesFor(
+    const Target *target,
+    const TargetVersion *deploymentTarget,
+    StringBuffer *out) {
   defineText(out, "__subc__", "1");
   if (!target)
     return;
@@ -331,6 +532,28 @@ void Target_writePredefines(const Target *target, StringBuffer *out) {
     defineText(out, "__unix", "1");
     defineText(out, "__ELF__", "1");
     break;
+  case TARGET_SYS_MACOS: {
+    defineText(out, "__APPLE__", "1");
+    defineText(out, "__MACH__", "1");
+    // macOS has no <threads.h>.
+    defineText(out, "__STDC_NO_THREADS__", "1");
+    if (target->littleEndian)
+      defineText(out, "__LITTLE_ENDIAN__", "1");
+    TargetVersion defaultVersion = TARGET_MACOS_DEFAULT_VERSION;
+    unsigned long long value =
+        macosVersionValue(deploymentTarget ? deploymentTarget : &defaultVersion);
+    StringBuffer_appendSprintf(
+        out, "#define __ENVIRONMENT_MAC_OS_X_VERSION_MIN_REQUIRED__ %llu\n", value);
+    StringBuffer_appendSprintf(
+        out, "#define __ENVIRONMENT_OS_VERSION_MIN_REQUIRED__ %llu\n", value);
+    // The compiler subc stands for, as Apple's compilers do: GCC 4.2.1.
+    defineText(out, "__GNUC__", "4");
+    defineText(out, "__GNUC_MINOR__", "2");
+    defineText(out, "__GNUC_PATCHLEVEL__", "1");
+    defineText(out, "__GNUC_STDC_INLINE__", "1");
+    defineText(out, "__APPLE_CC__", "6000");
+    break;
+  }
   }
 
   switch (target->arch) {
@@ -344,6 +567,10 @@ void Target_writePredefines(const Target *target, StringBuffer *out) {
     defineText(out, "__aarch64__", "1");
     if (target->littleEndian)
       defineText(out, "__AARCH64EL__", "1");
+    if (target->os == TARGET_SYS_MACOS) {
+      defineText(out, "__arm64__", "1");
+      defineText(out, "__arm64", "1");
+    }
     break;
   }
 
