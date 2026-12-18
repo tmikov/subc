@@ -206,9 +206,10 @@ static void describeNames(PPFixture *f, StringBuffer *out) {
 }
 
 /// The predefined names, sorted.
-#define PREDEFINED_NAMES                                                            \
-  "__DATE__ __FILE__ __LINE__ __STDC_HOSTED__ __STDC_NO_ATOMICS__ __STDC_UTF_16__ " \
-  "__STDC_UTF_32__ __STDC_VERSION__ __STDC__ __TIME__ __has_extension __has_feature __has_include"
+#define PREDEFINED_NAMES                                                              \
+  "__DATE__ __FILE__ __LINE__ __STDC_HOSTED__ __STDC_NO_ATOMICS__ __STDC_UTF_16__ "   \
+  "__STDC_UTF_32__ __STDC_VERSION__ __STDC__ __TIME__ __has_attribute __has_builtin " \
+  "__has_extension __has_feature __has_include"
 
 /// A fresh preprocessor lists exactly the predefined macros; one that has run definitions lists
 /// those that are still defined, each once.
@@ -233,7 +234,8 @@ static void test_names(void) {
   describeNames(&f, &out);
   static const char expected[] =
       "B __DATE__ __FILE__ __LINE__ __STDC_HOSTED__ __STDC_NO_ATOMICS__ __STDC_UTF_16__ "
-      "__STDC_UTF_32__ __STDC_VERSION__ __STDC__ __has_extension __has_feature __has_include";
+      "__STDC_UTF_32__ __STDC_VERSION__ __STDC__ __has_attribute __has_builtin __has_extension "
+      "__has_feature __has_include";
   if (strcmp(out.data, expected) != 0)
     printf("  got '%s'\n", out.data);
   TEST_ASSERT(strcmp(out.data, expected) == 0, "the defined names, each once");

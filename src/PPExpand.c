@@ -2,7 +2,8 @@
 /// Macro expansion (C11 6.10.3): the context stack, the invocation of function-like macros and
 /// the collection of their arguments, argument pre-expansion, the # and ## operators,
 /// rescanning, and the expansion of the predefined macros. The built-in function-like macros,
-/// __has_feature, __has_extension and __has_include, are expanded in PPFeatureTest.c.
+/// __has_feature, __has_extension, __has_builtin, __has_attribute and __has_include, are expanded
+/// in PPFeatureTest.c.
 
 #include "PPInternal.h"
 

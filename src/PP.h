@@ -162,38 +162,50 @@
 /// removes a predefined macro, and #define replaces it with an ordinary one, for every buffer
 /// that follows.
 ///
-/// Clang's feature tests __has_feature(name) and __has_extension(name) are built-in function-like
-/// macros, defined like the predefined ones (for #ifdef and `defined` too) and expanded wherever
-/// a macro is, in #if and in text. An invocation expands to the preprocessing number `1` or `0`,
-/// spelled once per preprocessor in a scratch buffer: __has_feature to `1` if the name is one of
-/// the features given to PP_setFeatures(), __has_extension if it is one of the features or of the
-/// extensions; without a call both lists are empty. The operand is a single identifier and is
-/// not macro-expanded; a name written with two underscores in front and behind (`__name__`) is
-/// looked up without them. An invocation without '(', without an identifier, with more than one
-/// token or without its ')' is an error of macro expansion and expands to `0`. #undef removes
-/// either name and #define replaces it with an ordinary macro, with the warning of a predefined
-/// macro.
+/// Clang's feature tests __has_feature(name), __has_extension(name), __has_builtin(name) and
+/// __has_attribute(name) are built-in function-like macros, defined like the predefined ones (for
+/// #ifdef and `defined` too) and expanded wherever a macro is, in #if and in text. An invocation
+/// expands to the preprocessing number `1` or `0`, spelled once per preprocessor in a scratch
+/// buffer, after looking the name up in the four lists given to PP_setFeatures() (without a call
+/// all are empty): __has_feature to `1` if the name is one of the features, __has_extension if it
+/// is one of the features or of the extensions, __has_builtin if it is one of the built-in
+/// functions, __has_attribute if it is one of the attributes. Each looks only in its own lists. A
+/// name written with two underscores in front and behind (`__name__`) is looked up without them,
+/// except by __has_builtin, which looks the name up as written (`__builtin_expect`). The operand
+/// is a single identifier. It is not macro-expanded, except that of __has_attribute: its tokens up
+/// to the ')' that closes the invocation are macro-expanded first, as in Clang and GCC, and must
+/// then be one identifier; operands of __has_attribute nested in each other, directly or through
+/// macros, count against the limit of depth that nested macro arguments and operands of
+/// __has_include share (see below). An invocation without '(', without an identifier, with more
+/// than one token or without its ')' is an error of macro expansion and expands to `0`; so does
+/// one during whose reading another error of macro expansion is reported (in the operand of
+/// __has_attribute, which may have lost tokens to it, or in a directive among the lines of any of
+/// them), even if a valid operand is left. #undef removes any of the names and #define replaces it
+/// with an ordinary macro, with the warning of a predefined macro.
 ///
 /// Clang's __has_include("name") and __has_include(<name>) is a built-in function-like macro
 /// too, defined in the same way, with the same #define and #undef, and expanded only while the
 /// expression of #if or #elif is read: there it expands to `1` if the include handler's find()
 /// finds the file, asked as for an #include in the file that contains the directive and with no
 /// flag, and to `0` if it does not or if there is no handler; nothing is loaded. find() is called
-/// whenever the macro is expanded, also in an operand whose value is not used (`0 &&
-/// __has_include(<x.h>)`), but not in a skipped group or an #elif that is not evaluated. If the
-/// '(' comes from the source (not from a macro) and the next character, white space and comments
-/// aside, is '<' or '"', the operand is a header name as written, in which nothing is expanded;
-/// otherwise it is the tokens up to the ')' after macro expansion, put together into a header
-/// name as for #include, where a ')' between '<' and '>' is part of the name. The ')' after a
-/// header name as written may come from a macro. An invocation without '(', without a header
-/// name, with an empty one, with a '<' without its '>', or with anything but ')' after the name
-/// is an error of macro expansion and expands to `0`. The '(' is looked for without macro
+/// whenever the macro is expanded without an error, also in an operand whose value is not used
+/// (`0 && __has_include(<x.h>)`), but not in a skipped group or an #elif that is not evaluated. If
+/// the '(' comes from the source (not from a macro) and the next character, white space and
+/// comments aside, is '<' or '"', the operand is a header name as written, in which nothing is
+/// expanded; otherwise it is the tokens up to the ')' after macro expansion, put together into a
+/// header name as for #include, where a ')' between '<' and '>' is part of the name. The ')'
+/// after a header name as written may come from a macro. An invocation without '(', without a
+/// header name, with an empty one, with a '<' without its '>', or with anything but ')' after the
+/// name is an error of macro expansion and expands to `0`, as does one during whose reading another
+/// error of macro expansion is reported, even if a header name is left; find() is not called
+/// then. The '(' is looked for without macro
 /// expansion, as for every function-like macro: unlike in Clang, which expands macros there,
 /// `__has_include EMPTY (<a.h>)` with `EMPTY` defined empty, and `__has_include LP <a.h>)` with
 /// `LP` defined as `(`, have no '('. Operands of __has_include nested in each other, directly or
-/// through macros, count with the macro arguments pre-expanded one inside the other against one
-/// limit of depth: an invocation past it is an error of macro expansion, its operand is skipped
-/// without macro expansion, and it expands to `0`. Anywhere else (in text, in the operand of
+/// through macros, count with the macro arguments pre-expanded one inside the other and the
+/// operands of __has_attribute against one limit of depth: an invocation of __has_include or
+/// __has_attribute past it is an error of macro expansion, its operand is skipped without macro
+/// expansion, and it expands to `0`. Anywhere else (in text, in the operand of
 /// #include or #line) the name is the error "'__has_include' must be used within a
 /// preprocessing directive", an error of macro expansion, and is left as it is, with nothing
 /// after it read; an argument of a macro that is stringized or not used is not expanded and so
@@ -241,6 +253,26 @@
 #include "Target.h"
 #include "UintptrVoidTable.h"
 #include "VoidVector.h"
+
+/// The names for which the feature tests answer 1. A list that is empty may be NULL.
+typedef struct PPFeatureLists {
+  /// The language features: __has_feature(), and __has_extension() too.
+  const StringRef *features;
+  /// The number of \c features.
+  size_t featureCount;
+  /// The extensions offered beyond the features: __has_extension().
+  const StringRef *extensions;
+  /// The number of \c extensions.
+  size_t extensionCount;
+  /// The built-in functions: __has_builtin().
+  const StringRef *builtins;
+  /// The number of \c builtins.
+  size_t builtinCount;
+  /// The attributes of __attribute__: __has_attribute().
+  const StringRef *attributes;
+  /// The number of \c attributes.
+  size_t attributeCount;
+} PPFeatureLists;
 
 /// A series of buffers of the SourceMgr that the preprocessor writes line by line. The part of
 /// a buffer after its last line is filled with spaces until a line is written there. Private to
@@ -318,8 +350,8 @@ struct PP {
   /// The PPInvocation records (see PPInternal.h) that are not in use, linked through their
   /// \c next, or NULL.
   struct PPInvocation *freeInvocations_;
-  /// Number of macro arguments being pre-expanded and operands of __has_include being read, one
-  /// inside the other.
+  /// Number of macro arguments being pre-expanded and operands of __has_include and
+  /// __has_attribute being read, one inside the other.
   unsigned argDepth_;
   /// The records of the operands of __has_include (PPHasIncludeOperand, see PPFeatureTest.c), one
   /// for each level of nesting reached so far, outermost first: those below
@@ -329,8 +361,9 @@ struct PP {
   /// PP::hasIncludeOperands_ in use.
   size_t hasIncludeDepth_;
   /// Number of errors reported by macro expansion: an unterminated invocation, a wrong number of
-  /// arguments, arguments or operands of __has_include nested too deeply, an invalid paste, an
-  /// expansion that is too large. Compared before and after reading the tokens of a directive.
+  /// arguments, arguments or operands of __has_include or __has_attribute nested too deeply, an
+  /// invalid paste, an expansion that is too large. Compared before and after reading the tokens
+  /// of a directive.
   size_t expandErrors_;
 
   /// vector<Token>: the replacement lists of all macro definitions, back to back.
@@ -394,19 +427,11 @@ struct PP {
   bool started_;
   /// Whether plain char is unsigned in the target (see PP_setTarget()).
   bool charUnsigned_;
-  /// The names for which __has_feature() and __has_extension() answer 1 (see PP_setFeatures()),
-  /// \c featureCount_ of them; NULL if there are none.
-  const StringRef *features_;
-  /// The number of \c features_.
-  size_t featureCount_;
-  /// The names for which only __has_extension() answers 1 (see PP_setFeatures()),
-  /// \c extensionCount_ of them; NULL if there are none.
-  const StringRef *extensions_;
-  /// The number of \c extensions_.
-  size_t extensionCount_;
-  /// Indexed by the value 0 or 1: the scratch text of that number, the expansion of
-  /// __has_feature, __has_extension and __has_include, once it has been made; {NULL, NULL}
-  /// before.
+  /// The names for which the feature tests answer 1, a copy of what PP_setFeatures() was given;
+  /// every list empty without a call.
+  PPFeatureLists featureLists_;
+  /// Indexed by the value 0 or 1: the scratch text of that number, the expansion of the feature
+  /// tests, once it has been made; {NULL, NULL} before.
   SMRange featureTestText_[2];
   /// The text __DATE__ expands to, "\"Mmm dd yyyy\"", NUL-terminated.
   char date_[14];
@@ -536,21 +561,14 @@ void PP_setDateTime(PP *pp, int year, int month, int day, int hour, int minute, 
 /// \param target The target, or NULL. It is read during the call and need not outlive it.
 void PP_setTarget(PP *pp, const Target *target);
 
-/// Set the names for which __has_feature() and __has_extension() answer 1. May be called only
-/// before the first PP_start() or PP_startFile(). Without a call both lists are empty. The arrays
-/// and the characters of the names must stay valid until PP_done().
+/// Set the names for which __has_feature(), __has_extension(), __has_builtin() and
+/// __has_attribute() answer 1. May be called only before the first PP_start() or
+/// PP_startFile(). Without a call every list is empty. The structure is copied; the arrays and
+/// the characters of the names must stay valid until PP_done().
 ///
 /// \param pp The preprocessor (must not be NULL), never started.
-/// \param features The names of the language features; may be NULL if \p featureCount is 0.
-/// \param featureCount The number of \p features.
-/// \param extensions The names of the extensions offered beyond them; may be NULL likewise.
-/// \param extensionCount The number of \p extensions.
-void PP_setFeatures(
-    PP *pp,
-    const StringRef *features,
-    size_t featureCount,
-    const StringRef *extensions,
-    size_t extensionCount);
+/// \param lists The lists (must not be NULL).
+void PP_setFeatures(PP *pp, const PPFeatureLists *lists);
 
 /// Release the resources of the preprocessor, including its macro definitions. Calling it again
 /// is harmless. The buffers added to the SourceMgr stay there, and locations in them stay

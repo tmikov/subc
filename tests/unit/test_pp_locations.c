@@ -858,6 +858,101 @@ static void test_mixed_depth_stack(void) {
   StringBuffer_done(&src);
 }
 
+/// Append the definitions of a chain of invocations of __has_attribute, each in the operand of the
+/// next: `A0` is `noreturn` and `Ak` is `__has_attribute(<prefix>Ak-1)` for k = 1 .. \p count.
+///
+/// \param out Receives the definitions.
+/// \param count The number of invocations defined.
+/// \param prefix The NUL-terminated text written in each operand before the next invocation:
+///   empty for valid operands, or tokens that make each operand invalid, so that the next
+///   invocation is reached while the rest of the operand is skipped.
+static void appendHasAttributeChain(StringBuffer *out, unsigned count, const char *prefix) {
+  StringBuffer_append(out, "#define A0 noreturn\n");
+  for (unsigned k = 1; k <= count; ++k)
+    StringBuffer_appendSprintf(out, "#define A%u __has_attribute(%sA%u)\n", k, prefix, k - 1);
+}
+
+/// Measure the stack used at the deepest level of a chain of invocations of __has_attribute as
+/// deep as the limit allows, each in the operand of the next through a macro (see
+/// appendHasAttributeChain()).
+///
+/// \param what What is nested, for the messages.
+/// \param prefix The NUL-terminated text written in each operand before the next invocation.
+static void checkHasAttributeChainStack(const char *what, const char *prefix) {
+  StringBuffer src;
+  StringBuffer_init(&src);
+  appendHasAttributeChain(&src, PP_MAX_ARG_DEPTH, prefix);
+  StringBuffer_appendSprintf(&src, "__has_attribute(%sA%u)\n", prefix, PP_MAX_ARG_DEPTH);
+  checkStackAtDepthLimit(what, src.data);
+  StringBuffer_done(&src);
+}
+
+/// The stack used at the deepest level of a nesting of operands of __has_attribute, each invalid
+/// because a number comes first: the next invocation is reached while the rest of the operand is
+/// skipped. Every level reports an error with a note for each level outside it, which takes
+/// long in a build with sanitizers: each kind of invalid operand has its own time limit.
+static void test_has_attribute_number_depth_stack(void) {
+  checkHasAttributeChainStack("invalid operands of __has_attribute, a number first", "1 ");
+}
+
+/// The same with operands that are invalid because a second identifier follows the first.
+static void test_has_attribute_identifiers_depth_stack(void) {
+  checkHasAttributeChainStack("invalid operands of __has_attribute, two identifiers", "x y ");
+}
+
+/// The stack used at the deepest level of a nesting of operands of __has_attribute, which share
+/// the limit of the arguments: alone, through macros or written in the text.
+static void test_has_attribute_depth_stack(void) {
+  checkHasAttributeChainStack("operands of __has_attribute", "");
+
+  // The invocations written in the text, one per line.
+  StringBuffer src;
+  StringBuffer_init(&src);
+  for (unsigned i = 0; i != PP_MAX_ARG_DEPTH + 1; ++i)
+    StringBuffer_append(&src, "__has_attribute(\n");
+  StringBuffer_append(&src, "noreturn\n");
+  for (unsigned i = 0; i != PP_MAX_ARG_DEPTH + 1; ++i)
+    StringBuffer_append(&src, ")\n");
+  checkStackAtDepthLimit("operands of __has_attribute written in the text", src.data);
+  StringBuffer_done(&src);
+}
+
+/// The stack used at the deepest level of a nesting of operands of __has_attribute with one macro
+/// argument or one operand of __has_include outside or inside all the others.
+static void test_has_attribute_mixed_depth_stack(void) {
+  StringBuffer src;
+  StringBuffer_init(&src);
+  StringBuffer_append(&src, "#define F(x) x\n");
+  appendHasAttributeChain(&src, PP_MAX_ARG_DEPTH, "");
+  StringBuffer_appendSprintf(&src, "F(A%u)\n", PP_MAX_ARG_DEPTH);
+  checkStackAtDepthLimit("one argument outside, operands of __has_attribute inside", src.data);
+
+  StringBuffer_clear(&src);
+  StringBuffer_append(&src, "#define F(x) x\n__has_attribute(");
+  for (unsigned i = 0; i != PP_MAX_ARG_DEPTH; ++i)
+    StringBuffer_append(&src, "F(");
+  StringBuffer_append(&src, "noreturn");
+  for (unsigned i = 0; i != PP_MAX_ARG_DEPTH; ++i)
+    StringBuffer_pushBack(&src, ')');
+  StringBuffer_append(&src, ")\n");
+  checkStackAtDepthLimit("one operand of __has_attribute outside, arguments inside", src.data);
+
+  StringBuffer_clear(&src);
+  appendHasAttributeChain(&src, PP_MAX_ARG_DEPTH, "");
+  StringBuffer_appendSprintf(
+      &src, "#define H <A%u>\n#if __has_include(H)\n#endif\n", PP_MAX_ARG_DEPTH);
+  checkStackAtDepthLimit(
+      "one operand of __has_include outside, operands of __has_attribute inside", src.data);
+
+  StringBuffer_clear(&src);
+  appendHasIncludeChain(&src, PP_MAX_ARG_DEPTH, "a.h");
+  StringBuffer_appendSprintf(
+      &src, "#if __has_attribute(__has_include(N%u))\n#endif\n", PP_MAX_ARG_DEPTH);
+  checkStackAtDepthLimit(
+      "one operand of __has_attribute outside, operands of __has_include inside", src.data);
+  StringBuffer_done(&src);
+}
+
 /// \param pp The preprocessor.
 /// \return the number of invocation records waiting to be reused.
 static size_t freeInvocationCount(const PP *pp) {
@@ -1047,6 +1142,17 @@ int test_pp_locations_main(void) {
       test_has_include_depth_stack, "the stack used by nested operands of __has_include");
   PPFixture_runIsolated(
       test_mixed_depth_stack, "the stack used by nested arguments and operands of __has_include");
+  PPFixture_runIsolated(
+      test_has_attribute_depth_stack, "the stack used by nested operands of __has_attribute");
+  PPFixture_runIsolated(
+      test_has_attribute_number_depth_stack,
+      "the stack used by nested operands of __has_attribute, a number first");
+  PPFixture_runIsolated(
+      test_has_attribute_identifiers_depth_stack,
+      "the stack used by nested operands of __has_attribute, two identifiers");
+  PPFixture_runIsolated(
+      test_has_attribute_mixed_depth_stack,
+      "the stack used by nested arguments, operands of __has_include and of __has_attribute");
   PPFixture_runIsolated(test_invocation_reuse, "the reuse of invocation records");
   PPFixture_runIsolated(test_diagnostics_malformed_paste, "diagnostics: malformed paste");
   PPFixture_runIsolated(

@@ -118,10 +118,7 @@ void PP_init(PP *pp, BumpAlloc *alloc, SourceMgr *sm, StringTable *identTable, S
 
   pp->started_ = false;
   pp->charUnsigned_ = false;
-  pp->features_ = NULL;
-  pp->featureCount_ = 0;
-  pp->extensions_ = NULL;
-  pp->extensionCount_ = 0;
+  memset(&pp->featureLists_, 0, sizeof(pp->featureLists_));
   PP_setDateTime(pp, 1970, 1, 1, 0, 0, 0);
   memset(pp->predefinedText_, 0, sizeof(pp->predefinedText_));
   memset(pp->featureTestText_, 0, sizeof(pp->featureTestText_));
@@ -223,20 +220,15 @@ void PP_setTarget(PP *pp, const Target *target) {
   pp->charUnsigned_ = target && !target->charSigned;
 }
 
-void PP_setFeatures(
-    PP *pp,
-    const StringRef *features,
-    size_t featureCount,
-    const StringRef *extensions,
-    size_t extensionCount) {
+void PP_setFeatures(PP *pp, const PPFeatureLists *lists) {
   assert(pp != NULL && "pp cannot be NULL");
+  assert(lists != NULL && "lists cannot be NULL");
   assert(!pp->started_ && "the features can be set only before the first buffer");
-  assert((features != NULL || featureCount == 0) && "features cannot be NULL");
-  assert((extensions != NULL || extensionCount == 0) && "extensions cannot be NULL");
-  pp->features_ = features;
-  pp->featureCount_ = featureCount;
-  pp->extensions_ = extensions;
-  pp->extensionCount_ = extensionCount;
+  assert((lists->features != NULL || lists->featureCount == 0) && "features cannot be NULL");
+  assert((lists->extensions != NULL || lists->extensionCount == 0) && "extensions cannot be NULL");
+  assert((lists->builtins != NULL || lists->builtinCount == 0) && "builtins cannot be NULL");
+  assert((lists->attributes != NULL || lists->attributeCount == 0) && "attributes cannot be NULL");
+  pp->featureLists_ = *lists;
 }
 
 /// Copy \p len bytes of \p text to a scratch line made by a predefined macro.

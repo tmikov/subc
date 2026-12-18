@@ -16,12 +16,12 @@
 
 #include "PP.h"
 
-/// The maximum number of macro arguments pre-expanded and operands of __has_include read one
-/// inside the other, together (see PP::argDepth_). Each level is a cycle of recursive calls (see
-/// expandArg() in PPExpand.c and expandHasInclude() in PPFeatureTest.c), so this protects the
-/// stack: the frames of both cycles are kept small enough for all the levels, of either kind or
-/// mixed, to fit the stack of a thread with a small one (a few hundred kilobytes; unit tests
-/// measure it).
+/// The maximum number of macro arguments pre-expanded and operands of __has_include and
+/// __has_attribute read one inside the other, together (see PP::argDepth_). Each level is a cycle
+/// of recursive calls (see expandArg() in PPExpand.c, and expandHasInclude() and
+/// expandHasAttribute() in PPFeatureTest.c), so this protects the stack: the frames of the cycles
+/// are kept small enough for all the levels, of any kind or mixed, to fit the stack of a thread
+/// with a small one (a few hundred kilobytes; unit tests measure it).
 #define PP_MAX_ARG_DEPTH 1024
 
 /// How the preprocessor defines a predefined macro name (see pp-builtin.def). The kinds of the
@@ -45,14 +45,19 @@ typedef enum PPPredefinedKind {
   PP_PREDEF_HAS_FEATURE,
   /// __has_extension, a function-like macro.
   PP_PREDEF_HAS_EXTENSION,
+  /// __has_builtin, a function-like macro.
+  PP_PREDEF_HAS_BUILTIN,
+  /// __has_attribute, a function-like macro.
+  PP_PREDEF_HAS_ATTRIBUTE,
   /// __has_include, a function-like macro.
   PP_PREDEF_HAS_INCLUDE,
 } PPPredefinedKind;
 
 /// A macro definition. A predefined macro is a macro with \c predefined set, an empty
 /// replacement list, no parameters and no \c nameLoc: an object-like one (see
-/// PP_expandPredefinedText()), or the function-like __has_feature, __has_extension or
-/// __has_include, whose invocation the expander reads and replaces itself.
+/// PP_expandPredefinedText()), or one of the function-like feature tests (__has_feature,
+/// __has_extension, __has_builtin, __has_attribute, __has_include), whose invocation the expander
+/// reads and replaces itself.
 typedef struct PPMacro {
   /// The macro name.
   UniqString *name;
@@ -317,9 +322,10 @@ SMRange PP_expandPredefinedText(PP *pp, const PPMacro *macro, const Token *name,
 
 /// \param pp The preprocessor (must not be NULL).
 /// \param value The value.
-/// \return the text of the preprocessing number `0` or `1` that an invocation of __has_feature,
-///   __has_extension or __has_include expands to, spelled in a scratch buffer with
-///   PP_addPredefinedText() once per preprocessor.
+/// \return the text of the preprocessing number `0` or `1` that an invocation of a built-in
+///   function-like macro (__has_feature, __has_extension, __has_builtin, __has_attribute or
+///   __has_include) expands to, spelled in a scratch buffer with PP_addPredefinedText() once per
+///   preprocessor.
 SMRange PP_featureTestText(PP *pp, bool value);
 
 /// \param macro A predefined macro (must not be NULL, with PPMacro::predefined set).
@@ -735,10 +741,10 @@ bool PP_findLParen(PP *pp, SMLoc *lparenLoc);
 bool PP_writeFeatureTestResult(PP *pp, const PPMacro *macro, Token *tok, SMLoc end, bool value);
 
 /// Expand an invocation of the built-in function-like macro \p macro, __has_feature,
-/// __has_extension or __has_include (see the file comment of PP.h), by its kind
-/// (PP_predefinedKind()): read the '(', the operand and the ')', and replace the name by `0` or
-/// `1` (see PP_writeFeatureTestResult()). __has_include outside the expression of #if and #elif is
-/// an error and is left as it is.
+/// __has_extension, __has_builtin, __has_attribute or __has_include (see the file comment of
+/// PP.h), by its kind (PP_predefinedKind()): read the '(', the operand and the ')', and replace the
+/// name by `0` or `1` (see PP_writeFeatureTestResult()). __has_include outside the expression of
+/// #if and #elif is an error and is left as it is.
 ///
 /// \param pp The preprocessor (must not be NULL, with an active buffer).
 /// \param macro The macro (must not be NULL), not disabled.
