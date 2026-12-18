@@ -43,11 +43,20 @@ void IncludeDefaults_add(
   assert(is && "the search must not be NULL");
   StringBuffer buf;
   StringBuffer_init(&buf);
+  bool all = kind == INCLUDE_DEFAULTS_ALL && target;
+  if (all && target->os == TARGET_SYS_MACOS) {
+    join(&buf, sysroot, "usr/local/include");
+    addSystemDir(is, &buf);
+  }
   if (resourceDir.length) {
     join(&buf, resourceDir, "include");
     addSystemDir(is, &buf);
   }
-  if (kind == INCLUDE_DEFAULTS_ALL && target && target->os == TARGET_SYS_LINUX) {
+  if (all && target->os == TARGET_SYS_MACOS) {
+    join(&buf, sysroot, "usr/include");
+    addSystemDir(is, &buf);
+  }
+  if (all && target->os == TARGET_SYS_LINUX) {
     join(&buf, sysroot, "usr/local/include");
     addSystemDir(is, &buf);
     join(&buf, sysroot, "usr/");

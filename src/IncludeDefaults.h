@@ -12,6 +12,11 @@
 /// 4. <sysroot>/usr/include/NAME;
 /// 5. <sysroot>/usr/include.
 ///
+/// For a macOS target, in this order:
+/// 1. <sysroot>/usr/local/include;
+/// 2. <resourceDir>/include, if there is a resource directory;
+/// 3. <sysroot>/usr/include.
+///
 /// A path is joined to its prefix with one '/', which is not doubled when the prefix ends with
 /// one; an empty sysroot gives "/usr/...". The paths are added without looking at the file
 /// system: IncludeSearch drops the directories that do not exist, and the duplicates, by its
@@ -33,7 +38,8 @@ typedef enum IncludeDefaultsKind {
 /// after the directories of the command line have been added and before the first lookup.
 ///
 /// \param is The search (must not be NULL), whose lists are not fixed.
-/// \param target The target, or NULL for none: then only subc's own directory is added.
+/// \param target The target, or NULL for none: then only subc's own directory is added. For a
+///   target of another operating system than Linux or macOS, too, only subc's own directory.
 /// \param resourceDir subc's resource directory, whose "include" subdirectory holds its own
 ///   headers, or an empty string if there is none.
 /// \param sysroot The directory in front of the C library's directories; empty for none.

@@ -335,6 +335,146 @@ static void test_lookup(void) {
   }
 }
 
+/// The names of the macOS targets; their lists are the same.
+static const char *const s_macNames[] = {"arm64-apple-macos", "x86_64-apple-macos"};
+
+/// One call of IncludeDefaults_add() for a macOS target, over a file system where the
+/// directories of the sysroot /sr, of the machine root and of Linux's layout all exist.
+typedef struct MacRow {
+  /// The name of the case.
+  const char *name;
+  /// The resource directory.
+  const char *resourceDir;
+  /// The sysroot.
+  const char *sysroot;
+  /// Which directories to add.
+  IncludeDefaultsKind kind;
+  /// Whether the call is preceded by an -isystem directory, and followed by an -idirafter one.
+  bool withCommandLine;
+  /// The expected lists.
+  const char *lists;
+} MacRow;
+
+/// The directories of a macOS target, with every directory present.
+static void test_macos(void) {
+  printf("Testing the default directories of a macOS target...\n");
+  // clang-format off
+  static const MacRow rows[] = {
+      {"all", "/r", "/sr", INCLUDE_DEFAULTS_ALL, false,
+       "/sr/usr/local/include:system /r/include:system /sr/usr/include:system"},
+      {"sysroot with '/'", "/r", "/sr/", INCLUDE_DEFAULTS_ALL, false,
+       "/sr/usr/local/include:system /r/include:system /sr/usr/include:system"},
+      {"no resource directory", "", "/sr", INCLUDE_DEFAULTS_ALL, false,
+       "/sr/usr/local/include:system /sr/usr/include:system"},
+      {"no sysroot", "/r", "", INCLUDE_DEFAULTS_ALL, false,
+       "/usr/local/include:system /r/include:system /usr/include:system"},
+      {"own", "/r", "/sr", INCLUDE_DEFAULTS_OWN, false, "/r/include:system"},
+      {"own, no resource directory", "", "/sr", INCLUDE_DEFAULTS_OWN, false, ""},
+      {"command line", "/r", "/sr", INCLUDE_DEFAULTS_ALL, true,
+       "/pre:system /sr/usr/local/include:system /r/include:system /sr/usr/include:system "
+       "/post:after"},
+  };
+  // clang-format on
+  unsigned failures = 0;
+  for (size_t t = 0; t != COUNT_OF(s_macNames); ++t) {
+    const char *name = s_macNames[t];
+    for (size_t r = 0; r != COUNT_OF(rows); ++r) {
+      const MacRow *row = &rows[r];
+      SearchFixture f;
+      SearchFixture_init(&f);
+      MemFileAccess_addDir(&f.mfa, "/pre");
+      MemFileAccess_addDir(&f.mfa, "/post");
+      MemFileAccess_addDir(&f.mfa, "/r/include");
+      MemFileAccess_addDir(&f.mfa, "/include");
+      // Linux's directories exist too, and must not be used.
+      addLibcDirs(&f, "", name);
+      addLibcDirs(&f, "/sr", name);
+      SearchFixture_start(&f, NULL);
+      if (row->withCommandLine) {
+        SearchFixture_addDir(&f, INCLUDE_DIR_SYSTEM, "/pre");
+        SearchFixture_addDir(&f, INCLUDE_DIR_AFTER, "/post");
+      }
+      IncludeDefaults_add(
+          &f.is,
+          findTarget(name),
+          StringRef_fromCString(row->resourceDir),
+          StringRef_fromCString(row->sysroot),
+          row->kind);
+      if (!checkLists(row->name, name, &f, row->lists))
+        ++failures;
+      SearchFixture_done(&f);
+    }
+  }
+  if (failures) {
+    printf("  %u cases failed\n", failures);
+    TEST_FAIL("unexpected lists");
+  }
+}
+
+/// Only the directories that exist remain, in order, for a macOS target.
+static void test_macos_missing(void) {
+  printf("Testing missing default directories of a macOS target...\n");
+  for (size_t t = 0; t != COUNT_OF(s_macNames); ++t) {
+    const char *name = s_macNames[t];
+    SearchFixture f;
+    SearchFixture_init(&f);
+    MemFileAccess_addDir(&f.mfa, "/sr/usr/include");
+    MemFileAccess_addDir(&f.mfa, "/r/include");
+    SearchFixture_start(&f, NULL);
+    IncludeDefaults_add(
+        &f.is,
+        findTarget(name),
+        StringRef_fromCString("/r"),
+        StringRef_fromCString("/sr"),
+        INCLUDE_DEFAULTS_ALL);
+    TEST_ASSERT(
+        checkLists("missing", name, &f, "/r/include:system /sr/usr/include:system"),
+        "only the existing directories remain, in order");
+    SearchFixture_done(&f);
+    SearchFixture_init(&f);
+    MemFileAccess_addDir(&f.mfa, "/sr/usr/local/include");
+    SearchFixture_start(&f, NULL);
+    IncludeDefaults_add(
+        &f.is,
+        findTarget(name),
+        StringRef_fromCString("/r"),
+        StringRef_fromCString("/sr"),
+        INCLUDE_DEFAULTS_ALL);
+    TEST_ASSERT(
+        checkLists("only local", name, &f, "/sr/usr/local/include:system"),
+        "a lone existing directory remains");
+    SearchFixture_done(&f);
+  }
+}
+
+/// For a macOS target, /usr/local/include comes before subc's own headers.
+static void test_macos_lookup(void) {
+  printf("Testing lookups in the default directories of a macOS target...\n");
+  for (size_t t = 0; t != COUNT_OF(s_macNames); ++t) {
+    SearchFixture f;
+    SearchFixture_init(&f);
+    MemFileAccess_addFile(&f.mfa, "/sr/usr/local/include/x.h", "");
+    MemFileAccess_addFile(&f.mfa, "/r/include/x.h", "");
+    MemFileAccess_addFile(&f.mfa, "/r/include/y.h", "");
+    MemFileAccess_addFile(&f.mfa, "/sr/usr/include/y.h", "");
+    SearchFixture_start(&f, NULL);
+    IncludeDefaults_add(
+        &f.is,
+        findTarget(s_macNames[t]),
+        StringRef_fromCString("/r"),
+        StringRef_fromCString("/sr"),
+        INCLUDE_DEFAULTS_ALL);
+    TEST_ASSERT(
+        checkFind(
+            "<x.h>", &f, "x.h", PP_INCLUDE_ANGLED, 0, "/sr/usr/local/include/x.h", true, NULL),
+        "/usr/local/include comes first");
+    TEST_ASSERT(
+        checkFind("<y.h>", &f, "y.h", PP_INCLUDE_ANGLED, 0, "/r/include/y.h", true, NULL),
+        "subc's own headers come before /usr/include");
+    SearchFixture_done(&f);
+  }
+}
+
 int test_include_defaults_main(void) {
   printf("Running IncludeDefaults tests...\n");
   test_lists();
@@ -343,6 +483,9 @@ int test_include_defaults_main(void) {
   test_string_refs();
   test_duplicates();
   test_lookup();
+  test_macos();
+  test_macos_missing();
+  test_macos_lookup();
   TEST_PASS();
   return 0;
 }

@@ -9,6 +9,7 @@ compiler output against expected patterns.
 import os
 import sys
 import re
+import shlex
 import subprocess
 import tempfile
 import time
@@ -21,16 +22,24 @@ from typing import List, Dict, Optional, Tuple
 
 
 # Variables of the environment that would change the result of a test (the deployment target
-# and the SDK of a macOS target). They are removed from the environment of every test; a test
-# that wants one sets it in its RUN line.
-REMOVED_ENVIRONMENT_VARIABLES = ('MACOSX_DEPLOYMENT_TARGET', 'SDKROOT')
+# of a macOS target). They are removed from the environment of every test; a test that wants one
+# sets it in its RUN line.
+REMOVED_ENVIRONMENT_VARIABLES = ('MACOSX_DEPLOYMENT_TARGET',)
+
+# The constructed SDK, relative to the source directory, that SDKROOT names for every test: an
+# SDK without settings, so that a test of a macOS target that names no SDK gets the same search
+# list and deployment target on every host, and a macOS host does not ask xcrun for the
+# machine's SDK. A test that wants another value sets the variable in its RUN line.
+TEST_SDK = Path('tests') / 'filecheck' / 'Inputs' / 'macos-bare-sdk'
 
 
-def test_environment() -> Dict[str, str]:
-    """The environment of the runner without REMOVED_ENVIRONMENT_VARIABLES"""
+def test_environment(source_dir: Path) -> Dict[str, str]:
+    """The environment of the runner without REMOVED_ENVIRONMENT_VARIABLES, with SDKROOT set to
+    the absolute path of TEST_SDK under source_dir"""
     env = dict(os.environ)
     for name in REMOVED_ENVIRONMENT_VARIABLES:
         env.pop(name, None)
+    env['SDKROOT'] = str((source_dir / TEST_SDK).absolute())
     return env
 
 
@@ -117,8 +126,9 @@ class FileCheckTest:
 
         return False
 
-    def execute(self, substitutions: Dict[str, str], verbose: bool = False) -> TestResult:
-        """Run the test and return TestResult"""
+    def execute(self, substitutions: Dict[str, str], env: Dict[str, str],
+                verbose: bool = False) -> TestResult:
+        """Run the test in the environment env and return TestResult"""
         if not self.run_lines:
             return TestResult(
                 test=self,
@@ -141,9 +151,10 @@ class FileCheckTest:
                 for key, value in substitutions.items():
                     cmd = cmd.replace(key, value)
 
-                # Special substitutions. %S (the directory of the test file) goes before %s,
-                # and after %subc, which contains %s.
-                cmd = cmd.replace('%S', str(self.path.parent))
+                # Special substitutions. %S (the absolute path of the directory of the test
+                # file, so that a test can give it to SDKROOT, which must be absolute) goes
+                # before %s, and after %subc, which contains %s.
+                cmd = cmd.replace('%S', str(self.path.parent.absolute()))
                 cmd = cmd.replace('%s', str(self.path))
                 cmd = cmd.replace('%t', temp_path)
 
@@ -160,7 +171,7 @@ class FileCheckTest:
                         full_cmd,
                         shell=True,
                         executable='/bin/bash',  # Ensure we use bash for pipefail
-                        env=test_environment(),
+                        env=env,
                         capture_output=True,
                         text=True,
                         timeout=30  # 30 second timeout per test
@@ -243,7 +254,7 @@ def discover_tests(root_path: Path, filter_pattern: Optional[str] = None) -> Lis
     return tests
 
 
-def run_test_wrapper(test: FileCheckTest, substitutions: Dict[str, str],
+def run_test_wrapper(test: FileCheckTest, substitutions: Dict[str, str], env: Dict[str, str],
                     available_features: set, verbose: bool) -> TestResult:
     """Wrapper function for running a single test with all checks"""
     # Check if test should be skipped
@@ -259,7 +270,7 @@ def run_test_wrapper(test: FileCheckTest, substitutions: Dict[str, str],
         )
 
     # Run the test
-    result = test.execute(substitutions, verbose)
+    result = test.execute(substitutions, env, verbose)
 
     # Check if test was expected to fail
     if test.is_expected_to_fail():
@@ -271,7 +282,7 @@ def run_test_wrapper(test: FileCheckTest, substitutions: Dict[str, str],
 
 
 def run_tests(tests: List[FileCheckTest], parallelism: int, substitutions: Dict[str, str],
-              available_features: set, verbose: bool = False,
+              env: Dict[str, str], available_features: set, verbose: bool = False,
               show_progress: bool = True) -> List[TestResult]:
     """Execute tests with specified parallelism"""
     results = []
@@ -294,7 +305,7 @@ def run_tests(tests: List[FileCheckTest], parallelism: int, substitutions: Dict[
                 bar = '=' * progress + '-' * (50 - progress)
                 print(f'\r[{bar}] {i+1}/{total} {test.relative_path}', end='', flush=True)
 
-            result = run_test_wrapper(test, substitutions, available_features, verbose)
+            result = run_test_wrapper(test, substitutions, env, available_features, verbose)
             results.append(result)
             completed += 1
     else:
@@ -302,7 +313,7 @@ def run_tests(tests: List[FileCheckTest], parallelism: int, substitutions: Dict[
         with ThreadPoolExecutor(max_workers=parallelism) as executor:
             # Submit all tests
             future_to_test = {
-                executor.submit(run_test_wrapper, test, substitutions,
+                executor.submit(run_test_wrapper, test, substitutions, env,
                                available_features, verbose): test
                 for test in tests
             }
@@ -341,7 +352,8 @@ def create_substitutions(build_dir: Path, source_dir: Path) -> Dict[str, str]:
     """Create substitution dictionary for test RUN lines"""
     return {
         '%subc': str(build_dir / 'src' / 'subc'),
-        '%filecheck': str(source_dir / 'utils' / 'file-check.py'),
+        '%filecheck': shlex.quote(sys.executable) + ' '
+                      + str(source_dir / 'utils' / 'file-check.py'),
     }
 
 
@@ -509,12 +521,16 @@ def main():
     available_features = set()
     # Add basic features that are always available
     available_features.add('filecheck')
+    # The tests that only a Mac can run (the machine's SDK, xcrun)
+    if sys.platform == 'darwin':
+        available_features.add('macos')
 
     # Run tests
     results = run_tests(
         tests,
         args.parallel,
         substitutions,
+        test_environment(args.source_dir),
         available_features,
         verbose=args.verbose,
         show_progress=not args.no_progress and not args.verbose

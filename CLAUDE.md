@@ -1,7 +1,8 @@
 # CLAUDE.md
 
 **subc** is a C11 compiler written in C, intended to eventually compile itself. So far its
-preprocessor reads the system headers of Linux as a plain C11 compiler; there is no parser yet.
+preprocessor reads the system headers of Linux and of macOS as a plain C11 compiler (on macOS it
+says it is GCC 4.2.1 and answers "no" to every `__has_feature`); there is no parser yet.
 
 ## Working directory
 
@@ -45,9 +46,17 @@ cmake --install cmake-build-debug --prefix <dir>
 # `--predef-from-subc`, `--predef-from-cc` or `--predef FILE` give the directories and the
 # macros explicitly (`--predef-from-cc` not with Clang: it does not define `__WCHAR_MIN__`, and
 # glibc's `wchar.h` then needs a wide character constant in `#if`); `--scan` limits the
-# directories swept, `--glob` the names (`**` recurses).
+# directories swept, `--glob` the names (`**` recurses), `--exclude` (repeated, same syntax)
+# leaves names out. In every mode the reference is told to answer 0 to the feature tests
+# (`__has_feature`, `__has_builtin`, ...), as subc answers "no".
 python3 -B utils/sweep-system-headers.py --subc cmake-build-debug/src/subc --native --cc gcc \
     --promised utils/sweep-promised.txt --expected utils/sweep-expected.txt
+
+# Sweep the macOS SDK, on a Mac: every header of the SDK but the C++ ones, with its own lists.
+# For x86-64: `--subc-arg=--target=x86_64-apple-macos --cc "cc -arch x86_64"`.
+python3 -B utils/sweep-system-headers.py --subc cmake-build-debug/src/subc --native --cc cc \
+    --glob '**/*.h' --exclude 'c++/**' \
+    --promised utils/sweep-promised-macos.txt --expected utils/sweep-expected-macos.txt
 
 # Format modified/staged files (-a: all files, -i: interactive, -f: last commit)
 ./utils/format.sh
@@ -85,33 +94,41 @@ cmake --build cmake-build-debug --target gen-templates
   `Target` (the description of a target machine and its predefined macros). `incsearch`
   finds included files for it: `IncludeSearch` (the lists of directories and the search rules),
   `FileAccess` (the two functions through which it reaches files), `HostFileAccess` (the
-  host's file system) and `IncludeDefaults` (the default directories of a target: subc's own
-  headers, then the C library's). `incsearch` uses `c99core`; `c99core` must never use
+  host's file system) and `IncludeDefaults` (the default directories of a target: Linux's,
+  subc's own headers then the C library's; macOS's, `<sysroot>/usr/local/include`, subc's own,
+  `<sysroot>/usr/include`). `incsearch` uses `c99core`; `c99core` must never use
   `incsearch` or touch the file system for `#include`: it asks its embedder through
   `PPIncludeHandler`. The driver is `subc.c`, `DriverOptions.c` (the command line, with
   `-resource-dir`), `ResourceDir.c` (finds the resource directory, `../lib/subc` next to the
   executable, when `-resource-dir` is not given), `DeploymentTarget.c` (decides the deployment
   target of a macOS target from the target name, `-mmacosx-version-min=`, the environment and
-  the SDK) and `PrintPreprocessed.c` (the `-E` printer and `-dM`). The `*.templ.c` templates
-  are compiled separately (`template_check`) and linked only into the unit tests.
+  the SDK's default, which `subc.c` gives it once it has read the SDK's settings), `MacosSdk.c`
+  (runs `/usr/bin/xcrun --show-sdk-path` on a Mac and parses the text of the SDK's
+  `SDKSettings.json` for its default deployment target; `subc.c` reads the file, and takes the
+  SDK of a macOS target from `-isysroot`, `--sysroot`, `SDKROOT`, then `xcrun`) and
+  `PrintPreprocessed.c` (the `-E` printer and `-dM`). The `*.templ.c` templates are compiled
+  separately (`template_check`) and linked only into the unit tests.
 - `lib/include/` - subc's own standard headers, the ones the C library expects from the compiler:
-  plain C11 for any compiler, no `#if` on the architecture, only the target's predefined macros
-  and the `__builtin_va_*` and `__builtin_offsetof` names. The build copies them to
-  `lib/subc/include/` next to the executable's directory. `tests/headers/probe.c` checks them
-  against the building compiler (the ctest test `own_headers_compile`).
+  plain C11 for any compiler, no `#if` on the architecture (one `#ifdef __APPLE__`), only the
+  target's predefined macros and the `__builtin_va_*` and `__builtin_offsetof` names. The build
+  copies them to `lib/subc/include/` next to the executable's directory. `tests/headers/probe.c`
+  checks them against the building compiler (the ctest test `own_headers_compile`; on macOS
+  `own_headers_compile_arm64` and `own_headers_compile_x86_64`).
 - `tests/unit/` - unit tests, compiled into the single executable `all_tests`, and test-only
   helpers such as `TestSourceMgr` (a SourceMgr that captures diagnostics) and `MemFileAccess`
   (a file system in memory).
 - `tests/filecheck/` - `*.check.c` tests that run `subc` and match its output. Their input
   files (headers, trees of directories) live under `tests/filecheck/Inputs/` and must not be
-  named `*.check.c`.
+  named `*.check.c`. The runner sets `SDKROOT` to `Inputs/macos-bare-sdk` for every test and
+  removes `MACOSX_DEPLOYMENT_TARGET`; `REQUIRES: macos` runs a test only on a Mac.
 - `tests/sweep/` - `test_sweep.py`, the tests of `utils/sweep-system-headers.py`, with
   `fake_pp.py`, a small preprocessor that plays the reference compiler and subc.
 - `utils/` - `templ.py` (template processor), `file-check.py` (FileCheck clone, see `--man`),
   `run-filecheck-tests.py`, `format.sh`, `sweep-system-headers.py` (compares subc's
   preprocessor with a reference compiler on the machine's system headers; the headers that must
   match are in `sweep-promised.txt`, the known differences with their reasons in
-  `sweep-expected.txt`).
+  `sweep-expected.txt`, and for macOS in `sweep-promised-macos.txt` and
+  `sweep-expected-macos.txt`).
 - `doc/` - `CodingStyle.md`, `templ.md`, `c99-spec.md` (the C99 standard; huge, search it
   instead of reading it; subc targets C11, so check where C11 differs). SourceMgr is documented
   in `src/SourceMgr.h`.
@@ -147,6 +164,7 @@ hand: edit the template and run the `gen-templates` target. The substitutions ar
 "\xZZ"; // CHECK: {{.*}}.c:[[@LINE]]:2: error: \x used with no following hex digits
 ```
 
-`%subc` is the compiler, `%filecheck` is `utils/file-check.py`, `%s` is the test file, `%S` its
-directory. Supported directives: `RUN`, `REQUIRES`, `XFAIL`, `CHECK`, `CHECK-NEXT`, `CHECK-NOT`.
-Matching is literal except for `{{regex}}` and `[[@LINE]]` / `[[@LINE+n]]` / `[[@LINE-n]]`.
+`%subc` is the compiler, `%filecheck` is `utils/file-check.py` (run by the runner's Python),
+`%s` is the test file, `%S` its directory as an absolute path. Supported directives: `RUN`,
+`REQUIRES`, `XFAIL`, `CHECK`, `CHECK-NEXT`, `CHECK-NOT`. Matching is literal except for
+`{{regex}}` and `[[@LINE]]` / `[[@LINE+n]]` / `[[@LINE-n]]`.

@@ -64,4 +64,14 @@ if(CMAKE_C_COMPILER_ID MATCHES "^(GNU|Clang)$" AND CMAKE_SYSTEM_NAME STREQUAL "L
                 -isystem ${PROJECT_SOURCE_DIR}/lib/include
                 ${PROJECT_SOURCE_DIR}/tests/headers/probe.c
     )
+elseif(CMAKE_C_COMPILER_ID MATCHES "^(AppleClang|Clang)$" AND CMAKE_SYSTEM_NAME STREQUAL "Darwin")
+    # Clang checks the syntax for either architecture on any Mac.
+    foreach(arch arm64 x86_64)
+        add_test(
+            NAME own_headers_compile_${arch}
+            COMMAND ${CMAKE_C_COMPILER} -arch ${arch} -std=c11 -fsyntax-only -nostdinc
+                    -isystem ${PROJECT_SOURCE_DIR}/lib/include
+                    ${PROJECT_SOURCE_DIR}/tests/headers/probe.c
+        )
+    endforeach()
 endif()

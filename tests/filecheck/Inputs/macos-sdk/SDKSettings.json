@@ -1,0 +1,12 @@
+{
+  "CanonicalName": "macosx26.1",
+  "Version": "26.1",
+  "SupportedTargets": {
+    "macosx": {
+      "DefaultDeploymentTarget": "13.1",
+      "MinimumDeploymentTarget": "10.13"
+    }
+  },
+  "DefaultDeploymentTarget": "25.3",
+  "MaximumDeploymentTarget": "26.1.99"
+}

@@ -28,8 +28,11 @@ as the --fake-quote-dir ones are, before them. -v prints to stderr a line about 
 as GCC and Clang do, the -iquote and --fake-quote-dir directories after
 `#include "..." search starts here:` and the directories searched for `#include <...>` between
 `#include <...> search starts here:` and `End of search list.` It handles #include, #define
-and #undef of object-like macros, #ifdef, #ifndef, #else, #endif, #error and #pragma, and
-replaces each identifier that names a macro by the macro's replacement, once. A missing header
+and #undef of object-like macros, #ifdef, #ifndef, #if, #else, #endif, #error and #pragma, and
+replaces each identifier that names a macro by the macro's replacement, once. The operand of #if
+is a number or a macro that expands to one, or a feature test with one operand (FEATURE_TESTS):
+one that is defined as a function-like macro gives its replacement, one that is not is
+built in and answers 1 for the reference and 0 for subc, which answers "no". A missing header
 and #error end the run with status 1.
 
 `#fake subc-error` makes subc fail with an error, `#fake subc-signal` makes subc kill itself
@@ -47,6 +50,14 @@ from typing import Dict, List, Optional
 IDENT_RE = re.compile(r"[A-Za-z_][0-9A-Za-z_]*")
 DIRECTIVE_RE = re.compile(r"\s*#\s*([a-z_]+)\s*(.*)")
 DEFINE_RE = re.compile(r"([A-Za-z_][0-9A-Za-z_]*)\s*(.*)")
+# A feature test asked in #if, and the parameters that start the replacement of a function-like
+# macro.
+FEATURE_RE = re.compile(r"([A-Za-z_][0-9A-Za-z_]*)\s*\(\s*[A-Za-z_][0-9A-Za-z_]*\s*\)")
+PARAMS_RE = re.compile(r"\([^)]*\)")
+
+# The feature tests the fake has built in.
+FEATURE_TESTS = ("__has_feature", "__has_extension", "__has_builtin", "__has_attribute",
+                 "__has_cpp_attribute", "__has_c_attribute")
 
 
 class Fail(Exception):
@@ -104,6 +115,15 @@ class FakePP:
         """Replace each identifier of text that names a macro by its replacement."""
         return IDENT_RE.sub(lambda m: self.macros.get(m.group(), m.group()), text)
 
+    def evaluate(self, operand: str) -> bool:
+        """Return the value of the operand of #if, as the docstring of the module says."""
+        m = FEATURE_RE.fullmatch(operand)
+        if m and m.group(1) in FEATURE_TESTS:
+            if m.group(1) not in self.macros:
+                return self.mode == "ref"
+            operand = PARAMS_RE.sub("", self.macros[m.group(1)], count=1)
+        return int(self.expand(operand).strip()) != 0
+
     def run_file(self, path: str) -> None:
         """Preprocess the file path, appending its text to the output."""
         self.out.append(f'# 1 "{path}"')
@@ -121,6 +141,8 @@ class FakePP:
             word, rest = m.group(1), m.group(2).strip()
             if word in ("ifdef", "ifndef"):
                 conds.append((rest in self.macros) == (word == "ifdef"))
+            elif word == "if":
+                conds.append(active and self.evaluate(rest))
             elif word == "else":
                 conds[-1] = not conds[-1]
             elif word == "endif":

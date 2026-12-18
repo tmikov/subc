@@ -1,7 +1,8 @@
 // RUN: { e() { echo "== $1"; %subc -E --target=$1 -isysroot %S/Inputs/macos-bare-sdk -nostdlibinc %s 2>&1 | grep -v -e '^# [0-9]' -e '^ *$'; echo "status=${PIPESTATUS[0]}"; }; echo BEGIN; e arm64-apple-macos; e x86_64-apple-macos; echo END; } | %filecheck %s
 
 // subc's float.h and stddef.h for the macOS targets: the macros of the floating-point types and the
-// types of stddef.h, taken from the predefined macros of the target. max_align_t is not checked.
+// types of stddef.h, taken from the predefined macros of the target. max_align_t is long double
+// there, as in Clang; own-stddef.check.c pins the structure of the Linux targets.
 
 #include <float.h>
 #include <stddef.h>
@@ -26,8 +27,8 @@
 // CHECK-NEXT: {{^}}typedef long unsigned int size_t;{{$}}
 // CHECK-NEXT: {{^}}typedef long int ptrdiff_t;{{$}}
 // CHECK-NEXT: {{^}}typedef int wchar_t;{{$}}
-// The definition of max_align_t is not checked here.
-// CHECK: {{^}}"FLT_EVAL_METHOD" 0{{$}}
+// CHECK-NEXT: {{^}}typedef long double max_align_t;{{$}}
+// CHECK-NEXT: {{^}}"FLT_EVAL_METHOD" 0{{$}}
 // CHECK-NEXT: {{^}}"DECIMAL_DIG" 17{{$}}
 // CHECK-NEXT: {{^}}"LDBL_MANT_DIG" 53{{$}}
 // CHECK-NEXT: {{^}}"LDBL_DIG" 15{{$}}
@@ -46,8 +47,8 @@
 // CHECK-NEXT: {{^}}typedef long unsigned int size_t;{{$}}
 // CHECK-NEXT: {{^}}typedef long int ptrdiff_t;{{$}}
 // CHECK-NEXT: {{^}}typedef int wchar_t;{{$}}
-// The definition of max_align_t is not checked here.
-// CHECK: {{^}}"FLT_EVAL_METHOD" 0{{$}}
+// CHECK-NEXT: {{^}}typedef long double max_align_t;{{$}}
+// CHECK-NEXT: {{^}}"FLT_EVAL_METHOD" 0{{$}}
 // CHECK-NEXT: {{^}}"DECIMAL_DIG" 21{{$}}
 // CHECK-NEXT: {{^}}"LDBL_MANT_DIG" 64{{$}}
 // CHECK-NEXT: {{^}}"LDBL_DIG" 18{{$}}

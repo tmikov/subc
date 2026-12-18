@@ -41,9 +41,11 @@
 // CHECK-NEXT: {{^}}                      and the C library's){{$}}
 // CHECK-NEXT: {{^}}  -nostdlibinc        Of the default directories, search only subc's own headers
 // CHECK-NEXT: {{^}}  --sysroot=<dir>, --sysroot <dir>{{$}}
-// CHECK-NEXT: {{^}}                      Search the C library's default directories under <dir>
+// CHECK-NEXT: {{^}}                      Search the C library's default directories under <dir>;{{$}}
+// CHECK-NEXT: {{^}}                      for a macOS target, <dir> is the SDK{{$}}
 // CHECK-NEXT: {{^}}  -isysroot<dir>, -isysroot <dir>{{$}}
-// CHECK-NEXT: {{^}}                      Like --sysroot, which it overrides{{$}}
+// CHECK-NEXT: {{^}}                      Like --sysroot, which it overrides; for a macOS target, a{{$}}
+// CHECK-NEXT: {{^}}                      <dir> at which nothing exists gets a warning{{$}}
 // CHECK-NEXT: {{^}}  -resource-dir <dir>, -resource-dir=<dir>{{$}}
 // CHECK-NEXT: {{^}}                      Find subc's own headers in <dir>/include instead of{{$}}
 // CHECK-NEXT: {{^}}                      ../lib/subc/include relative to the directory of subc{{$}}
@@ -55,8 +57,8 @@
 // CHECK-NEXT: {{^}}  -mmacosx-version-min=<version>, -mmacos-version-min=<version>{{$}}
 // CHECK-NEXT: {{^}}                      The deployment target of a macOS target, the oldest version{{$}}
 // CHECK-NEXT: {{^}}                      of macOS the code is for, unless the target name has one;{{$}}
-// CHECK-NEXT: {{^}}                      the default is 11.0. Ignored, with a warning, for another{{$}}
-// CHECK-NEXT: {{^}}                      target or none{{$}}
+// CHECK-NEXT: {{^}}                      by default the one the SDK's SDKSettings.json names, or{{$}}
+// CHECK-NEXT: {{^}}                      11.0. Ignored, with a warning, for another target or none{{$}}
 // CHECK-NEXT: {{^}}  -undef              Do not predefine the macros of the target and __subc__
 // CHECK-NEXT: {{^}}  -v                  Print the directories #include searches to stderr{{$}}
 // CHECK-NEXT: {{^}}  --debug             Print each token (except white space and new-lines) and its{{$}}
@@ -68,6 +70,10 @@
 // CHECK-NEXT: {{^}}                      The deployment target of a macOS target when neither the{{$}}
 // CHECK-NEXT: {{^}}                      target name nor -mmacosx-version-min= gives one; ignored if{{$}}
 // CHECK-NEXT: {{^}}                      empty, and for another target{{$}}
+// CHECK-NEXT: {{^}}  SDKROOT             The SDK of a macOS target when neither --sysroot nor{{$}}
+// CHECK-NEXT: {{^}}                      -isysroot is given, if it is an absolute path other than /{{$}}
+// CHECK-NEXT: {{^}}                      to a directory; otherwise, on a macOS host, the one that{{$}}
+// CHECK-NEXT: {{^}}                      xcrun --show-sdk-path names. Ignored for another target{{$}}
 
 // A malformed -D is an error at its own "<command-line>" buffer; the other ones still work.
 // CHECK: <command-line>:1:12: error: expected identifier or '...' in macro parameter list

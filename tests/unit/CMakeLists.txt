@@ -27,6 +27,7 @@ add_executable(all_tests
     test_include_defaults.c
     test_include_next.c
     test_include_search.c
+    test_macos_sdk.c
     test_parsehostfloat.c
     test_parsehostint.c
     test_parsestring.c
@@ -61,8 +62,10 @@ add_executable(all_tests
     test_varsizevector.c
     test_void_vector.c
     test_xmalloc.c
-    # The driver's DeploymentTarget and ResourceDir, which need nothing else of the driver.
+    # The driver's DeploymentTarget, MacosSdk and ResourceDir, which need nothing else of the
+    # driver.
     ${PROJECT_SOURCE_DIR}/src/DeploymentTarget.c
+    ${PROJECT_SOURCE_DIR}/src/MacosSdk.c
     ${PROJECT_SOURCE_DIR}/src/ResourceDir.c
 )
 # The template tests call the templates' placeholder functions directly.
@@ -127,3 +130,6 @@ add_test(NAME include_defaults COMMAND all_tests include_defaults)
 add_test(NAME target COMMAND all_tests target)
 add_test(NAME resource_dir COMMAND all_tests resource_dir)
 add_test(NAME deployment_target COMMAND all_tests deployment_target)
+add_test(NAME macos_sdk COMMAND all_tests macos_sdk)
+# A backstop for a call of a tool that hangs where no forked child with an alarm guards it.
+set_tests_properties(macos_sdk PROPERTIES TIMEOUT 60)

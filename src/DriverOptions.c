@@ -82,6 +82,7 @@ int DriverOptions_init(DriverOptions *opts, int argc, char *argv[]) {
   opts->includeOptions.resourceDir = NULL;
   // -isysroot wins over --sysroot whatever their order, so both are kept until the end.
   const char *sysroot = "";
+  bool hasSysroot = false;
   const char *isysroot = NULL;
   int status = -1;
 
@@ -120,9 +121,11 @@ int DriverOptions_init(DriverOptions *opts, int argc, char *argv[]) {
       printf("                      and the C library's)\n");
       printf("  -nostdlibinc        Of the default directories, search only subc's own headers\n");
       printf("  --sysroot=<dir>, --sysroot <dir>\n");
-      printf("                      Search the C library's default directories under <dir>\n");
+      printf("                      Search the C library's default directories under <dir>;\n");
+      printf("                      for a macOS target, <dir> is the SDK\n");
       printf("  -isysroot<dir>, -isysroot <dir>\n");
-      printf("                      Like --sysroot, which it overrides\n");
+      printf("                      Like --sysroot, which it overrides; for a macOS target, a\n");
+      printf("                      <dir> at which nothing exists gets a warning\n");
       printf("  -resource-dir <dir>, -resource-dir=<dir>\n");
       printf("                      Find subc's own headers in <dir>/include instead of\n");
       printf("                      ../lib/subc/include relative to the directory of subc\n");
@@ -134,8 +137,8 @@ int DriverOptions_init(DriverOptions *opts, int argc, char *argv[]) {
       printf("  -mmacosx-version-min=<version>, -mmacos-version-min=<version>\n");
       printf("                      The deployment target of a macOS target, the oldest version\n");
       printf("                      of macOS the code is for, unless the target name has one;\n");
-      printf("                      the default is 11.0. Ignored, with a warning, for another\n");
-      printf("                      target or none\n");
+      printf("                      by default the one the SDK's SDKSettings.json names, or\n");
+      printf("                      11.0. Ignored, with a warning, for another target or none\n");
       printf("  -undef              Do not predefine the macros of the target and __subc__\n");
       printf("  -v                  Print the directories #include searches to stderr\n");
       printf("  --debug             Print each token (except white space and new-lines) and its\n");
@@ -147,6 +150,10 @@ int DriverOptions_init(DriverOptions *opts, int argc, char *argv[]) {
       printf("                      The deployment target of a macOS target when neither the\n");
       printf("                      target name nor -mmacosx-version-min= gives one; ignored if\n");
       printf("                      empty, and for another target\n");
+      printf("  SDKROOT             The SDK of a macOS target when neither --sysroot nor\n");
+      printf("                      -isysroot is given, if it is an absolute path other than /\n");
+      printf("                      to a directory; otherwise, on a macOS host, the one that\n");
+      printf("                      xcrun --show-sdk-path names. Ignored for another target\n");
       status = 0;
     } else if (strcmp(argv[arg], "-c") == 0) {
       opts->mode = MODE_COMPILER;
@@ -166,12 +173,15 @@ int DriverOptions_init(DriverOptions *opts, int argc, char *argv[]) {
       opts->includeOptions.noStdLibInc = true;
     } else if (strncmp(argv[arg], "--sysroot=", 10) == 0) {
       sysroot = argv[arg] + 10;
+      hasSysroot = true;
     } else if (strcmp(argv[arg], "--sysroot") == 0) {
       const char *dir = optionArgument(argc, argv, &arg, "--sysroot", NULL);
-      if (dir)
+      if (dir) {
         sysroot = dir;
-      else
+        hasSysroot = true;
+      } else {
         status = 1;
+      }
     } else if (strncmp(argv[arg], "-isysroot", 9) == 0) {
       const char *dir = optionArgument(argc, argv, &arg, "-isysroot", argv[arg] + 9);
       if (dir)
@@ -260,6 +270,8 @@ int DriverOptions_init(DriverOptions *opts, int argc, char *argv[]) {
   }
 
   opts->includeOptions.sysroot = isysroot ? isysroot : sysroot;
+  opts->includeOptions.hasSysroot = isysroot != NULL || hasSysroot;
+  opts->includeOptions.sysrootFromIsysroot = isysroot != NULL;
   if (status < 0 && opts->dumpMacros && opts->mode != MODE_PREPROCESSOR) {
     fprintf(stderr, "Error: -dM requires -E\n");
     status = 1;

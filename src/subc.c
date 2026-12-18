@@ -4,6 +4,7 @@
 #include "HostFileAccess.h"
 #include "IncludeDefaults.h"
 #include "IncludeSearch.h"
+#include "MacosSdk.h"
 #include "PP.h"
 #include "PPInclude.h"
 #include "ParseHostFloat.h"
@@ -16,14 +17,18 @@
 #include "Target.h"
 #include "xmalloc.h"
 
+#include <assert.h>
 #include <errno.h>
+#include <fcntl.h>
 #include <float.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <time.h>
+#include <unistd.h>
 
 /// \param format A floating-point format.
 /// \return true if long double has the format \p format on the machine subc runs on.
@@ -307,31 +312,44 @@ static bool findDateTime(DateTime *dt) {
   return true;
 }
 
+/// \param opts The options of the command line.
+/// \return true if the target is a macOS one.
+static bool isMacosTarget(const DriverOptions *opts) {
+  return opts->target && opts->target->os == TARGET_SYS_MACOS;
+}
+
 /// Decide the deployment target of a macOS target from the command line and the environment
-/// variable MACOSX_DEPLOYMENT_TARGET, printing a warning or an error to stderr. For another
-/// target, or for none, the variable is not read, and a deployment target option is only warned
-/// about.
+/// variable MACOSX_DEPLOYMENT_TARGET, before the SDK is looked at, printing a warning or an
+/// error to stderr. For another target, or for none, the variable is not read, and a deployment
+/// target option is only warned about.
 ///
 /// \param opts The options of the command line.
+/// \param sources Receives, for a macOS target, the sources that were looked at, without the
+///   SDK's default; otherwise unchanged.
 /// \param version Receives the deployment target of a macOS target; otherwise unchanged.
+/// \param source Receives the source that decided the deployment target of a macOS target;
+///   otherwise unchanged. DEPLOYMENT_TARGET_FROM_DEFAULT means that the SDK's default, if it has
+///   one, decides (see useSdkVersion()).
 /// \return false, after reporting the error to stderr, if the source that decides is malformed.
-static bool resolveDeploymentTarget(const DriverOptions *opts, TargetVersion *version) {
+static bool resolveDeploymentTarget(
+    const DriverOptions *opts,
+    DeploymentTargetSources *sources,
+    TargetVersion *version,
+    DeploymentTargetSource *source) {
   StringBuffer warning;
   StringBuffer_init(&warning);
   bool ok = true;
-  if (opts->target && opts->target->os == TARGET_SYS_MACOS) {
-    DeploymentTargetSources sources;
-    sources.targetOption = opts->targetOption;
-    sources.hasNameVersion = opts->hasTargetVersion;
-    sources.nameVersion = opts->targetVersion;
-    sources.minVersionOption = opts->minVersionOption;
-    sources.environment = getenv("MACOSX_DEPLOYMENT_TARGET");
-    sources.hasSdkVersion = false;
-    sources.sdkVersion = TARGET_MACOS_DEFAULT_VERSION;
+  if (isMacosTarget(opts)) {
+    sources->targetOption = opts->targetOption;
+    sources->hasNameVersion = opts->hasTargetVersion;
+    sources->nameVersion = opts->targetVersion;
+    sources->minVersionOption = opts->minVersionOption;
+    sources->environment = getenv("MACOSX_DEPLOYMENT_TARGET");
+    sources->hasSdkVersion = false;
+    sources->sdkVersion = TARGET_MACOS_DEFAULT_VERSION;
     StringBuffer error;
     StringBuffer_init(&error);
-    DeploymentTargetSource source = DEPLOYMENT_TARGET_FROM_DEFAULT;
-    ok = DeploymentTarget_resolve(&sources, version, &source, &warning, &error);
+    ok = DeploymentTarget_resolve(sources, version, source, &warning, &error);
     if (!ok)
       fprintf(stderr, "Error: %s\n", error.data);
     StringBuffer_done(&error);
@@ -344,17 +362,144 @@ static bool resolveDeploymentTarget(const DriverOptions *opts, TargetVersion *ve
   return ok;
 }
 
+/// Let the SDK's default deployment target decide, when no other source did.
+///
+/// \param sources The sources that resolveDeploymentTarget() looked at, which decided nothing
+///   but the fallback; receives the SDK's default.
+/// \param sdkVersion The SDK's default deployment target.
+/// \param version Receives the deployment target.
+/// \param source Receives DEPLOYMENT_TARGET_FROM_SDK.
+static void useSdkVersion(
+    DeploymentTargetSources *sources,
+    TargetVersion sdkVersion,
+    TargetVersion *version,
+    DeploymentTargetSource *source) {
+  sources->hasSdkVersion = true;
+  sources->sdkVersion = sdkVersion;
+  StringBuffer warning;
+  StringBuffer_init(&warning);
+  StringBuffer error;
+  StringBuffer_init(&error);
+  bool ok = DeploymentTarget_resolve(sources, version, source, &warning, &error);
+  assert(
+      ok && warning.length == 0 && *source == DEPLOYMENT_TARGET_FROM_SDK &&
+      "the sources before the SDK were resolved without a diagnostic and decided nothing");
+  (void)ok;
+  StringBuffer_done(&error);
+  StringBuffer_done(&warning);
+}
+
+/// \param path A path.
+/// \return true if \p path names a directory that exists (after symbolic links are followed).
+static bool isDirectory(const char *path) {
+  struct stat st;
+  return stat(path, &st) == 0 && S_ISDIR(st.st_mode);
+}
+
+/// Choose the sysroot: for a target that is not macOS, or none, what --sysroot and -isysroot
+/// say. For a macOS target, the directory of the option if one was given, with a warning
+/// printed to stderr if it is that of -isysroot and nothing exists at its path; if neither
+/// option was given, the SDK that SDKROOT names if it is an absolute path other than "/" to a
+/// directory that exists, otherwise on a macOS host the one that xcrun names if it is a
+/// directory that exists; if none is found, the sysroot is empty and, unless -nostdinc or
+/// -nostdlibinc was given, a warning is printed to stderr.
+///
+/// \param opts The options of the command line.
+/// \param sysroot Receives the sysroot (initialized and empty).
+static void chooseSysroot(const DriverOptions *opts, StringBuffer *sysroot) {
+  const IncludeOptions *includeOptions = &opts->includeOptions;
+  if (!isMacosTarget(opts) || includeOptions->hasSysroot) {
+    StringBuffer_append(sysroot, includeOptions->sysroot);
+    struct stat st;
+    if (isMacosTarget(opts) && includeOptions->sysrootFromIsysroot &&
+        stat(includeOptions->sysroot, &st) != 0)
+      fprintf(stderr, "Warning: no such sysroot directory: '%s'\n", includeOptions->sysroot);
+    return;
+  }
+  const char *environment = getenv("SDKROOT");
+  if (environment && environment[0] == '/' && environment[1] != '\0' && isDirectory(environment)) {
+    StringBuffer_append(sysroot, environment);
+    return;
+  }
+  if (MacosSdk_askXcrun(sysroot) && isDirectory(sysroot->data))
+    return;
+  StringBuffer_clear(sysroot);
+  if (!includeOptions->noStdInc && !includeOptions->noStdLibInc)
+    fprintf(stderr, "Warning: no macOS SDK found; use -isysroot or set SDKROOT\n");
+}
+
+/// Read a regular file to its end, if it holds no more than MACOS_SDK_SETTINGS_MAX bytes; at
+/// most one byte more than that is read.
+///
+/// \param fd The file, at its start.
+/// \param text Receives what was read (initialized and empty).
+/// \return false if a read failed or the file is larger than MACOS_SDK_SETTINGS_MAX bytes.
+static bool readSettingsText(int fd, StringBuffer *text) {
+  char chunk[4096];
+  for (;;) {
+    size_t room = (size_t)MACOS_SDK_SETTINGS_MAX + 1 - text->length;
+    if (room == 0)
+      return false;
+    ssize_t n = read(fd, chunk, room < sizeof(chunk) ? room : sizeof(chunk));
+    if (n == 0)
+      return true;
+    if (n < 0) {
+      if (errno == EINTR)
+        continue;
+      return false;
+    }
+    StringBuffer_appendSequence(text, chunk, chunk + n);
+  }
+}
+
+/// Read the default deployment target from the SDKSettings.json of an SDK. If the file exists
+/// but cannot be read, is larger than MACOS_SDK_SETTINGS_MAX bytes, or holds no such version
+/// (see MacosSdk_parseSettings()), a warning is printed to stderr.
+///
+/// \param sysroot The directory of the SDK (not empty).
+/// \param version Receives the SDK's default deployment target on success.
+/// \return true if the file names a default deployment target.
+static bool readSdkVersion(const char *sysroot, TargetVersion *version) {
+  StringBuffer path;
+  StringBuffer_init(&path);
+  StringBuffer_append(&path, sysroot);
+  if (path.data[path.length - 1] != '/')
+    StringBuffer_pushBack(&path, '/');
+  StringBuffer_append(&path, "SDKSettings.json");
+  bool found = false;
+  bool exists = true;
+  // Not blocking, so that a FIFO of that name is reported instead of waited for.
+  int fd = open(path.data, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+  if (fd < 0) {
+    exists = errno != ENOENT && errno != ENOTDIR;
+  } else {
+    struct stat st;
+    StringBuffer text;
+    StringBuffer_init(&text);
+    if (fstat(fd, &st) == 0 && S_ISREG(st.st_mode) && readSettingsText(fd, &text))
+      found = MacosSdk_parseSettings(StringRef_fromData(text.data, text.length), version);
+    StringBuffer_done(&text);
+    close(fd);
+  }
+  if (exists && !found)
+    fprintf(stderr, "Warning: SDK settings were ignored: '%s' could not be parsed\n", path.data);
+  StringBuffer_done(&path);
+  return found;
+}
+
 /// Add the directories of the command line to \p is, then the default directories of the
 /// target unless -nostdinc was given.
 ///
 /// \param opts The options of the command line.
 /// \param argv0 argv[0] of the process, to find the resource directory.
+/// \param sysroot The sysroot (see chooseSysroot()).
 /// \param is The search, with no directories.
 /// \param missing With -v, receives the path of subc's own include directory if one was formed
 ///   and does not exist; otherwise stays empty (initialized and empty).
 static void addIncludeDirs(
     const DriverOptions *opts,
     const char *argv0,
+    const char *sysroot,
     IncludeSearch *is,
     StringBuffer *missing) {
   const IncludeOptions *includeOptions = &opts->includeOptions;
@@ -380,7 +525,7 @@ static void addIncludeDirs(
       is,
       opts->target,
       resourceDirRef,
-      StringRef_fromCString(includeOptions->sysroot),
+      StringRef_fromCString(sysroot),
       includeOptions->noStdLibInc ? INCLUDE_DEFAULTS_OWN : INCLUDE_DEFAULTS_ALL);
   StringBuffer_done(&resourceDir);
 }
@@ -419,12 +564,14 @@ static void printSearchList(IncludeSearch *is, const StringBuffer *missing) {
 ///
 /// \param opts The options of the command line.
 /// \param argv0 argv[0] of the process, to find the resource directory.
+/// \param sysroot The sysroot (see chooseSysroot()).
 /// \param deploymentTarget The deployment target, used only for a macOS target.
 /// \param dateTime The date and time of translation.
 /// \return true on success, false if the file could not be read or errors were reported.
 static bool processFile(
     const DriverOptions *opts,
     const char *argv0,
+    const char *sysroot,
     const TargetVersion *deploymentTarget,
     const DateTime *dateTime) {
   const char *sourcePath = opts->filename;
@@ -439,7 +586,7 @@ static bool processFile(
   IncludeSearch_init(&includeSearch, &fileAccess);
   StringBuffer missing;
   StringBuffer_init(&missing);
-  addIncludeDirs(opts, argv0, &includeSearch, &missing);
+  addIncludeDirs(opts, argv0, sysroot, &includeSearch, &missing);
   if (opts->verbose)
     printSearchList(&includeSearch, &missing);
   StringBuffer_done(&missing);
@@ -553,16 +700,31 @@ static bool finishOutput(void) {
 int main(int argc, char *argv[]) {
   DriverOptions opts;
   int status = DriverOptions_init(&opts, argc, argv);
-  // Before anything of the source is read, so that its warning comes before the
+  // Before anything of the source is read, so that the warnings come before the
   // preprocessor's diagnostics.
+  DeploymentTargetSources deploymentSources = {0};
   TargetVersion deploymentTarget = TARGET_MACOS_DEFAULT_VERSION;
-  if (status < 0 && !resolveDeploymentTarget(&opts, &deploymentTarget))
+  DeploymentTargetSource deploymentSource = DEPLOYMENT_TARGET_FROM_DEFAULT;
+  if (status < 0 &&
+      !resolveDeploymentTarget(&opts, &deploymentSources, &deploymentTarget, &deploymentSource))
     status = 1;
   DateTime dateTime;
   if (status < 0 && !findDateTime(&dateTime))
     status = 1;
+  // The SDK is looked for only after everything else was decided without an error.
+  StringBuffer sysroot;
+  StringBuffer_init(&sysroot);
+  if (status < 0) {
+    chooseSysroot(&opts, &sysroot);
+    TargetVersion sdkVersion = TARGET_MACOS_DEFAULT_VERSION;
+    // Only a macOS target can have the fallback as its source.
+    if (isMacosTarget(&opts) && deploymentSource == DEPLOYMENT_TARGET_FROM_DEFAULT &&
+        sysroot.length && readSdkVersion(sysroot.data, &sdkVersion))
+      useSdkVersion(&deploymentSources, sdkVersion, &deploymentTarget, &deploymentSource);
+  }
   if (status < 0)
-    status = processFile(&opts, argv[0], &deploymentTarget, &dateTime) ? 0 : 1;
+    status = processFile(&opts, argv[0], sysroot.data, &deploymentTarget, &dateTime) ? 0 : 1;
+  StringBuffer_done(&sysroot);
   DriverOptions_done(&opts);
   if (!finishOutput())
     status = 1;

@@ -59,9 +59,14 @@ typedef __WINT_TYPE__ wint_t;
 
 #ifdef __subc_need_rest
 #undef __subc_need_rest
+#ifdef __APPLE__
+/* Clang's max_align_t on macOS is long double. */
+typedef long double max_align_t;
+#else
 typedef struct {
   long long __max_align_ll;
   long double __max_align_ld;
 } max_align_t;
+#endif
 #define offsetof(type, member) __builtin_offsetof(type, member)
 #endif

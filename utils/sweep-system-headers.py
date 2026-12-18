@@ -10,7 +10,7 @@ lists of preprocessing tokens.
 Usage:
   sweep-system-headers.py --subc PATH [--subc-arg ARG ...] --cc COMMAND
       (--native | (--predef FILE | --predef-from-cc | --predef-from-subc) --dir DIR ...)
-      [--scan DIR ...] [--glob PATTERN ...]
+      [--scan DIR ...] [--glob PATTERN ...] [--exclude PATTERN ...]
       [--promised FILE] [--expected FILE] [--jobs N] [--keep DIR] [-v]
 
 subc run natively:
@@ -33,9 +33,13 @@ The macros:
 The reference preprocesses the headers with -undef and -nostdinc, and subc, unless --native is
 given, with -nostdinc, so that neither searches its default directories. In every mode the
 macros that subc keeps under -undef and the reference does not define under -undef and
--nostdinc (`__STDC_NO_ATOMICS__`) are given to the reference too, in a file it includes first;
-a macro that both define there with different values stops the run. Each --subc-arg
-(`--subc-arg=--target=aarch64-linux-gnu`) is added to every run of subc.
+-nostdinc (`__STDC_NO_ATOMICS__`) are given to the reference too, in a file it includes before
+the predefined macros; a macro that both define there with different values stops the run.
+Before both, the reference includes a file that makes it answer 0 where subc answers "no": it
+undefines each feature test of FEATURE_TESTS and defines it as a function-like macro that
+expands to 0. A file of --predef that defines one of them comes after it and reaches both sides,
+which then answer what the file says. Each --subc-arg (`--subc-arg=--target=aarch64-linux-gnu`)
+is added to every run of subc.
 
 Each header ends in one result:
   crashed    subc is killed by a signal or times out, whatever the reference did;
@@ -49,7 +53,8 @@ The headers swept are the files under each --scan directory (by default every --
 --native every directory subc lists for `#include <...>`) that match a --glob pattern, and the
 promised and expected headers. A component of a pattern that is exactly `**` is recursive:
 `sys/**/*.h` matches `sys/a.h` and `sys/x/a.h`; inside another component, as in `**.h`, the
-stars are ordinary ones.
+stars are ordinary ones. A file that matches an --exclude pattern, in the same syntax and also
+relative to the scanned directory, is left out, unless it is promised or expected.
 The run fails when there is no header to sweep, on a crashed or timeout header, on a promised
 header that is not same, on a different header that is not in the list of expected
 differences, and on a listed header that is same or skipped. A command that cannot be run, a
@@ -77,6 +82,11 @@ from typing import Dict, List, Optional, Tuple
 # everything under the directories that they install. Other packages' directories are left out.
 DEFAULT_GLOBS = ["*.h"] + [f"{d}/**/*.h" for d in ("sys", "bits", "gnu", "net", "netinet", "arpa",
                                                   "linux", "asm", "asm-generic")]
+
+# The feature tests that the reference is told to answer 0 to: the ones that subc answers "no"
+# to, and the ones for attributes that the reference has and subc does not.
+FEATURE_TESTS = ("__has_feature", "__has_extension", "__has_builtin", "__has_attribute",
+                 "__has_cpp_attribute", "__has_c_attribute")
 
 # Macros of the reference compiler that are not given to both sides: the ones that name the
 # compiler, the ones each side defines itself, and the 128-bit integer type subc lacks.
@@ -336,6 +346,14 @@ def make_constants(args, empty: str, path: str) -> List[str]:
     return conflicts
 
 
+def make_no_features(path: str) -> None:
+    """Write to path the lines that make the reference answer 0 to each of FEATURE_TESTS."""
+    lines = []
+    for name in FEATURE_TESTS:
+        lines += [f"#undef {name}", f"#define {name}(x) 0"]
+    write_lines(path, lines)
+
+
 def read_list(path: str) -> List[str]:
     """Return the lines of a list file without comments, blank lines and edge white space."""
     result = []
@@ -395,14 +413,19 @@ def expand_pattern(d: str, pattern: str) -> List[str]:
     return paths
 
 
-def scanned_names(scan_dirs: List[str], patterns: List[str]) -> List[str]:
-    """Return the names, relative to each scanned directory, of the files matching patterns."""
+def scanned_names(scan_dirs: List[str], patterns: List[str],
+                  excludes: Optional[List[str]] = None) -> List[str]:
+    """Return the names, relative to each scanned directory, of the files matching patterns and
+    no pattern of excludes."""
     names = []
     for d in scan_dirs:
         prefix = os.path.join(d, "")
+        excluded = set()
+        for p in excludes or []:
+            excluded.update(expand_pattern(d, p))
         for p in patterns:
             for path in expand_pattern(d, p):
-                if path.startswith(prefix) and os.path.isfile(path):
+                if path.startswith(prefix) and os.path.isfile(path) and path not in excluded:
                     names.append(path[len(prefix):])
     return names
 
@@ -576,6 +599,9 @@ def parse_args(argv):
     ap.add_argument("--glob", action="append", metavar="PATTERN",
                     help="a pattern of names relative to a scanned directory (default: "
                          + " ".join(DEFAULT_GLOBS) + ")")
+    ap.add_argument("--exclude", action="append", default=[], metavar="PATTERN",
+                    help="a pattern, as for --glob, of headers that are not swept unless they "
+                         "are promised or expected")
     ap.add_argument("--promised", metavar="FILE", help="the headers that must be same")
     ap.add_argument("--expected", metavar="FILE",
                     help="the headers that must be different, as name<TAB>reason lines")
@@ -627,7 +653,8 @@ def sweep(args) -> int:
         args.quote_dirs = [os.path.abspath(d) for d in quote_dirs]
         args.dir = [os.path.abspath(d) for d in dirs]
         scan = args.scan if args.scan is not None else args.dir
-        names = sorted(set(scanned_names(scan, patterns)) | promised | set(expected))
+        names = sorted(set(scanned_names(scan, patterns, args.exclude)) | promised
+                       | set(expected))
         if not names:
             print("no header to sweep: no file under the scanned directories matches the "
                   "patterns, and no promised or expected header is listed")
@@ -642,16 +669,18 @@ def sweep(args) -> int:
                 print(c)
             print("SWEEP: FAILED (predefined macros differ)")
             return 1
+        no_features = os.path.join(work, "no-features.h")
+        make_no_features(no_features)
         predef = os.path.join(work, "predef.h")
         if args.predef_from_subc:
             make_predef_from_subc(args, empty, predef)
-            inputs = Inputs([constants, predef], [])
+            inputs = Inputs([no_features, constants, predef], [])
         else:
             if args.predef_from_cc:
                 make_predef_from_cc(args, predef)
             else:
                 predef = os.path.abspath(args.predef)
-            inputs = Inputs([constants, predef], [predef])
+            inputs = Inputs([no_features, constants, predef], [predef])
         # Set when a header stops the run: the headers that have not started are not run.
         stop = threading.Event()
 

@@ -21,8 +21,13 @@ static char *p;
 HAS_TYPE(sizeof(0), size_t);
 HAS_TYPE(p - p, ptrdiff_t);
 HAS_TYPE(L'a', wchar_t);
+#ifdef __APPLE__
+/* The size and the alignment are the compiler's own on both architectures. */
+HAS_TYPE((max_align_t)0, long double);
+#else
 _Static_assert(sizeof(max_align_t) == 32, "max_align_t size");
 _Static_assert(_Alignof(max_align_t) == 16, "max_align_t alignment");
+#endif
 struct two_ints {
   int a;
   int b;

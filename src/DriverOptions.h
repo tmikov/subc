@@ -43,6 +43,11 @@ typedef struct IncludeOptions {
   /// The sysroot: the directory of -isysroot if it was given, otherwise that of --sysroot, or
   /// an empty string. Never NULL.
   const char *sysroot;
+  /// Whether --sysroot or -isysroot was given, also with an empty directory.
+  bool hasSysroot;
+  /// Whether \c sysroot is the directory of -isysroot (which wins over --sysroot) rather than
+  /// that of --sysroot or empty for neither.
+  bool sysrootFromIsysroot;
   /// The resource directory of -resource-dir, or NULL to use the one found next to the
   /// executable.
   const char *resourceDir;

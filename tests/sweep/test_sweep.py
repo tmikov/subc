@@ -46,6 +46,12 @@ TARGET_REF = """#define __GNUC__ 13
 #define __STDC_IEC_559__ 1
 """
 
+# The feature tests that the reference is told to answer 0 to, as the fake logs their
+# definitions.
+FEATURE_TESTS = ["__has_feature", "__has_extension", "__has_builtin", "__has_attribute",
+                 "__has_cpp_attribute", "__has_c_attribute"]
+NO_FEATURES = [f"{name} (x) 0" for name in FEATURE_TESTS]
+
 # A header that is the same on both sides only if __STDC_NO_ATOMICS__ reached the reference.
 ATOMICS_H = """#ifdef __STDC_NO_ATOMICS__
 int no_atomics;
@@ -527,9 +533,10 @@ def case_from_subc(c: Case) -> None:
     st, out = sweep(standard(c, ["--dir", inc]))
     defines = c.log_lines("ref", "define")
     check("from subc: the header is same", st == 0 and kinds(out) == {"t.h": "same"}, out)
-    check("from subc: the reference gets exactly the difference and the constants",
-          sorted(defines) == ["FROM_TARGET 7", "__STDC_NO_ATOMICS__ 1", "__subc__ 1",
-                              "__x86_64__ 1"], "\n".join(defines))
+    check("from subc: the reference gets exactly the difference, the constants and the "
+          "feature tests",
+          sorted(defines) == sorted(["FROM_TARGET 7", "__STDC_NO_ATOMICS__ 1", "__subc__ 1",
+                                     "__x86_64__ 1"] + NO_FEATURES), "\n".join(defines))
     runs = c.log_lines("subc", "argv")
     header_runs = [r for r in runs if "-dM" not in r.split()]
     check("from subc: subc is asked for its macros with and without -undef",
@@ -571,10 +578,10 @@ def case_explicit_undef(c: Case) -> None:
         check(f"explicit: subc is run with -undef ({mode})",
               len(runs) == 2 and all("-undef" in r.split() for r in runs), "\n".join(runs))
         defines = c.log_lines("ref", "define")
-        check(f"explicit: the file of macros reaches both sides, the constants the reference "
-              f"({mode})",
+        check(f"explicit: the file of macros reaches both sides, the constants and the feature "
+              f"tests the reference ({mode})",
               st == 0 and kinds(out) == {"t.h": "same"}
-              and sorted(defines) == sorted(both[mode] + ["__STDC_NO_ATOMICS__ 1"])
+              and sorted(defines) == sorted(both[mode] + ["__STDC_NO_ATOMICS__ 1"] + NO_FEATURES)
               and sorted(c.log_lines("subc", "define")) == both[mode],
               out + "\n".join(defines))
 
@@ -855,6 +862,135 @@ def case_stop_early(c: Case) -> None:
           and len(header_runs) < 10, f"{len(header_runs)} of {count} headers run\n" + out)
 
 
+# --------------------------------------------------------------------------------------------
+# The feature tests.
+
+# The four ways of giving the macros: the arguments of standard() and the extra arguments.
+MODES = ("--predef", "--predef-from-cc", "--predef-from-subc", "--native")
+
+
+def mode_args(c: Case, inc: str, mode: str) -> Tuple[str, List[str], str]:
+    """Return the mode for standard(), the extra arguments and the subc for a run of the
+    headers of inc in one of MODES; --native finds them in subc's default directories."""
+    if mode == "--native":
+        return mode, [], c.subc(default_dirs=[inc])
+    return mode, ["--dir", inc], c.subc()
+
+
+def case_no_features(c: Case) -> None:
+    """In every mode the reference's input defines the feature tests as 0 first, before the
+    constants and the predefined macros; subc's input does not."""
+    inc = c.tree("inc", {"t.h": "int t;\n"})
+    for mode in MODES:
+        if os.path.exists(c.log):
+            os.remove(c.log)
+        std_mode, extra, subc = mode_args(c, inc, mode)
+        st, out = sweep(standard(c, extra, std_mode, subc=subc))
+        defines = c.log_lines("ref", "define")
+        others = [i for i, d in enumerate(defines) if d not in NO_FEATURES]
+        check(f"no features: the reference defines the feature tests as 0 before the other "
+              f"macros ({mode})",
+              st == 0 and kinds(out) == {"t.h": "same"}
+              and sorted(defines[:len(NO_FEATURES)]) == sorted(NO_FEATURES)
+              and "__STDC_NO_ATOMICS__ 1" in defines and len(others) >= 2
+              and others[0] == len(NO_FEATURES), out + "\n".join(defines))
+        subc_defines = c.log_lines("subc", "define")
+        check(f"no features: subc's input does not define the feature tests ({mode})",
+              not any(d.split()[0] in FEATURE_TESTS for d in subc_defines),
+              "\n".join(subc_defines))
+
+
+def run_fake(args: List[str]) -> str:
+    """Run the fake preprocessor and return what it printed."""
+    return subprocess.run([sys.executable, "-B", FAKE] + args, stdout=subprocess.PIPE,
+                          stderr=subprocess.STDOUT, text=True).stdout
+
+
+# Headers that ask a feature test: the result is the text they keep.
+FEATURE_HEADERS = {
+    "feature.h": "#if __has_feature(modules)\nint feature;\n#else\nint no_feature;\n#endif\n",
+    "builtin.h": "#if __has_builtin(__builtin_expect)\nint builtin;\n#else\nint no_builtin;\n"
+                 "#endif\n",
+}
+
+
+def case_feature_answers(c: Case) -> None:
+    """A header that asks __has_feature or __has_builtin is the same in every mode, although
+    the reference, by itself, would answer 1."""
+    inc = c.tree("inc", FEATURE_HEADERS)
+    alone = run_fake(["--fake-mode=ref", "-E", os.path.join(inc, "feature.h")])
+    check("feature answers: the fake reference by itself answers 1",
+          "int feature;" in alone and "no_feature" not in alone, alone)
+    for mode in MODES:
+        std_mode, extra, subc = mode_args(c, inc, mode)
+        st, out = sweep(standard(c, extra, std_mode, subc=subc))
+        check(f"feature answers: the headers that ask feature tests are same ({mode})",
+              st == 0 and kinds(out) == {"feature.h": "same", "builtin.h": "same"}, out)
+
+
+def case_feature_predef(c: Case) -> None:
+    """A --predef file that defines a feature test reaches both sides after the reference's
+    definitions as 0: both answer what the file says."""
+    inc = c.tree("inc", {"yes.h": "#if __has_feature(modules)\nint yes;\n#else\n#error no\n"
+                                  "#endif\n"})
+    predef = c.file("feature-predef.h", "#define __has_feature(x) 1\n")
+    st, out = sweep(["--subc", c.subc(), "--cc", c.cc(), "-v", "--jobs", "1", "--dir", inc,
+                     "--predef", predef])
+    check("feature predef: a header that needs __has_feature to be 1 is same with --predef",
+          st == 0 and kinds(out) == {"yes.h": "same"}, out)
+
+
+# --------------------------------------------------------------------------------------------
+# The headers left out, and the lists.
+
+def case_exclude(c: Case) -> None:
+    """--exclude leaves out the headers that match its pattern, unless they are promised or
+    expected."""
+    inc = c.tree("inc", {"top.h": "int top;\n", "c++/v.h": "int v;\n",
+                         "c++/deep/w.h": "int w;\n", "c++/prom.h": "int prom;\n",
+                         "c++/exp.h": "int exp;\n#fake subc-token changed\n",
+                         "sys/a.h": "int a;\n", "sys/deep/b.h": "int b;\n"})
+    every = ["--dir", inc, "--glob", "**/*.h"]
+
+    st, out = sweep(standard(c, every + ["--exclude", "c++/**"], "--predef"))
+    check("exclude: c++/** leaves out every header under c++",
+          st == 0 and kinds(out) == {"top.h": "same", "sys/a.h": "same",
+                                     "sys/deep/b.h": "same"}, out)
+
+    prom = c.file("prom", "c++/prom.h\n")
+    exp = c.file("exp", "c++/exp.h\tfake\n")
+    st, out = sweep(standard(c, every + ["--exclude", "c++/**", "--promised", prom,
+                                         "--expected", exp], "--predef"))
+    check("exclude: a promised or expected header is swept although it is excluded",
+          st == 0 and kinds(out) == {"top.h": "same", "sys/a.h": "same", "sys/deep/b.h": "same",
+                                     "c++/prom.h": "same", "c++/exp.h": "different"}, out)
+
+    st, out = sweep(standard(c, every + ["--exclude", "sys/*.h", "--expected", exp], "--predef"))
+    check("exclude: sys/*.h leaves out the headers at the top of sys only",
+          st == 0 and kinds(out) == {"top.h": "same", "sys/deep/b.h": "same", "c++/v.h": "same",
+                                     "c++/deep/w.h": "same", "c++/prom.h": "same",
+                                     "c++/exp.h": "different"}, out)
+
+    st, out = sweep(standard(c, every + ["--exclude", "c++/**", "--exclude", "sys/*.h"],
+                             "--predef"))
+    check("exclude: two --exclude options each leave out their headers",
+          st == 0 and kinds(out) == {"top.h": "same", "sys/deep/b.h": "same"}, out)
+
+
+def case_empty_lists(c: Case) -> None:
+    """A list file with only comments has no entry."""
+    inc = c.tree("inc", {"good.h": "int good;\n"})
+    prom = c.file("prom", "# The headers that must be same.\n# missing.h\n")
+    exp = c.file("exp", "# The expected differences.\n# gone.h\tnone\n")
+    st, out = sweep(standard(c, ["--dir", inc, "--promised", prom, "--expected", exp]))
+    check("lists: list files with only comments are empty",
+          st == 0 and kinds(out) == {"good.h": "same"} and "SWEEP: OK" in out, out)
+    st, out = sweep(standard(c, ["--dir", inc, "--glob", "*.nomatch", "--promised", prom,
+                                 "--expected", exp]))
+    check("lists: list files with only comments name no header to sweep",
+          st == 1 and "SWEEP: FAILED (no headers)" in out, out)
+
+
 CASES = [
     ("lexer", case_lexer),
     ("scan", case_scan),
@@ -887,6 +1023,11 @@ CASES = [
     ("native_quote", case_native_quote),
     ("native_usage", case_native_usage),
     ("native_no_list", case_native_no_list),
+    ("no_features", case_no_features),
+    ("feature_answers", case_feature_answers),
+    ("feature_predef", case_feature_predef),
+    ("exclude", case_exclude),
+    ("empty_lists", case_empty_lists),
 ]
 
 

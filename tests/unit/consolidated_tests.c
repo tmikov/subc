@@ -67,6 +67,7 @@ extern int test_include_defaults_main(void);
 extern int test_target_main(void);
 extern int test_resource_dir_main(void);
 extern int test_deployment_target_main(void);
+extern int test_macos_sdk_main(void);
 
 // Array of all tests
 static Test tests[] = {
@@ -120,6 +121,7 @@ static Test tests[] = {
     {"target", test_target_main},
     {"resource_dir", test_resource_dir_main},
     {"deployment_target", test_deployment_target_main},
+    {"macos_sdk", test_macos_sdk_main},
 };
 
 static const int num_tests = sizeof(tests) / sizeof(tests[0]);

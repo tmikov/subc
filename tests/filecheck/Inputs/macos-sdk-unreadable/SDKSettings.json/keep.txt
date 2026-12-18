@@ -1,0 +1,1 @@
+A directory where the SDK settings should be: they exist and cannot be read.

@@ -1,3 +1,2 @@
 # Headers that the sweep of the system headers expects to differ from the reference, as
 # name<TAB>reason.
-stdbit.h	the reference answers __has_builtin under -undef
