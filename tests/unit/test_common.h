@@ -12,8 +12,25 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/resource.h>
 #include <sys/wait.h>
 #include <unistd.h>
+
+#ifdef __linux__
+#include <sys/prctl.h>
+#endif
+
+/// Keep a forked child that is expected to die of a signal from dumping core. A limit of 0 on
+/// the size of a core file is not enough where the kernel pipes core files to a program (such as
+/// apport): it starts the program anyway and waits for it, which costs about a second per death
+/// and serializes test runs. On Linux the process is therefore also made not dumpable.
+static inline void testDisableCoreDumps(void) {
+#ifdef __linux__
+  prctl(PR_SET_DUMPABLE, 0, 0, 0, 0);
+#endif
+  struct rlimit rl = {0, 0};
+  setrlimit(RLIMIT_CORE, &rl);
+}
 
 /// A UTF-8 byte-order mark (the bytes EF BB BF), as a string literal to concatenate with source
 /// text.
@@ -59,9 +76,10 @@
 
 /// Assert that executing \p statement aborts the process (SIGABRT).
 ///
-/// The statement runs in a forked child with stderr silenced, so the test process survives and
-/// sees none of its side effects. Use it for fatal errors that are not assertions (they also
-/// abort with NDEBUG), and only for statements that fail before allocating much memory.
+/// The statement runs in a forked child with stderr silenced and no core dump (see
+/// testDisableCoreDumps()), so the test process survives and sees none of its side effects. Use it
+/// for fatal errors that are not assertions (they also abort with NDEBUG), and only for statements
+/// that fail before allocating much memory.
 ///
 /// \param statement Statement expected to abort
 /// \param message String describing what the test expected
@@ -73,6 +91,7 @@
     if (testPid_ == 0) {                                                                \
       if (!freopen("/dev/null", "w", stderr))                                           \
         _exit(2);                                                                       \
+      testDisableCoreDumps();                                                           \
       /* A hang is a failure too: SIGALRM is not SIGABRT. */                            \
       alarm(TEST_ABORT_TIMEOUT);                                                        \
       statement;                                                                        \
@@ -104,6 +123,7 @@
       close(testFds_[0]);                                                                          \
       if (dup2(testFds_[1], STDERR_FILENO) < 0)                                                    \
         _exit(2);                                                                                  \
+      testDisableCoreDumps();                                                                      \
       alarm(TEST_ABORT_TIMEOUT);                                                                   \
       statement;                                                                                   \
       _exit(0);                                                                                    \

@@ -44,6 +44,7 @@ static bool runCapturingStderr(void (*fn)(void), char *out, size_t outSize) {
     close(fds[0]);
     if (dup2(fds[1], STDERR_FILENO) < 0)
       _exit(2);
+    testDisableCoreDumps();
     alarm(TEST_ABORT_TIMEOUT);
     fn();
     _exit(0);

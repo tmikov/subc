@@ -12,7 +12,6 @@
 #include <stdint.h>
 #include <string.h>
 #include <sys/mman.h>
-#include <sys/resource.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
 #include <time.h>
@@ -483,12 +482,6 @@ static void testMmapFileGrows(void) {
   unlink(path);
 }
 
-/// Disables core dumps in a child process that is expected to die of a signal.
-static void disableCoreDumps(void) {
-  struct rlimit rl = {0, 0};
-  setrlimit(RLIMIT_CORE, &rl);
-}
-
 /// Runs a function in a child process with stderr captured.
 ///
 /// \param fn the function to run. It should not return normally.
@@ -507,7 +500,7 @@ static int runChild(void (*fn)(const char *), const char *arg, char *out, size_t
     close(pipefd[0]);
     dup2(pipefd[1], STDERR_FILENO);
     close(pipefd[1]);
-    disableCoreDumps();
+    testDisableCoreDumps();
     // A handler that re-executes a fault forever fails the test instead of hanging it.
     alarm(10);
     // Start from the default disposition, so the tests know what a passed-on signal does.
