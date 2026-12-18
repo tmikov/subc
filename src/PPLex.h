@@ -295,8 +295,21 @@ void PPLex_next(PPLex *plex);
 /// is lexed normally (so comments spanning lines are skipped as a whole), and lexical errors in
 /// it are reported.
 ///
-/// \param plex The lexer (must not be NULL, with an active buffer).
+/// \param plex The lexer (must not be NULL, with an active buffer). Its current token must be a
+///   token of the line to skip, not the TOK_EOL or TOK_EOF that ends it: the whole next line
+///   would be skipped.
 void PPLex_skipPastEOL(PPLex *plex);
+
+/// Skip the rest of the current line as text, without lexing it: nothing in it is a token, so a
+/// quote or the start of a comment means nothing and nothing is reported. A backslash followed
+/// by a new-line continues the line, as everywhere (C11 5.1.1.2p1 phase 2). Afterwards plex->tok
+/// is the TOK_EOL that ends the line, or TOK_EOF at the end of the buffer, as after
+/// PPLex_skipPastEOL().
+///
+/// \param plex The lexer (must not be NULL, with an active buffer). Its current token must be a
+///   token of the line to skip, not the TOK_EOL or TOK_EOF that ends it: the whole next line
+///   would be skipped.
+void PPLex_skipLineAsText(PPLex *plex);
 
 /// If white space or a comment starts at the current position (anything PPLex_next() makes part
 /// of a TOK_WHITESPACE token: space, tab, vertical tab, form feed, carriage return, a NUL

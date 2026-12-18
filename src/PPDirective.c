@@ -711,11 +711,15 @@ bool PP_processDirective(PP *pp) {
       return false;
     }
     if (tok->u.ident == pp->pp_include_) {
-      PP_processInclude(pp, false);
+      PP_processInclude(pp, PP_INCLUDE_DIRECTIVE_INCLUDE);
       return false;
     }
     if (tok->u.ident == pp->pp_include_next_) {
-      PP_processInclude(pp, true);
+      PP_processInclude(pp, PP_INCLUDE_DIRECTIVE_INCLUDE_NEXT);
+      return false;
+    }
+    if (tok->u.ident == pp->pp_import_) {
+      PP_processInclude(pp, PP_INCLUDE_DIRECTIVE_IMPORT);
       return false;
     }
     if (tok->u.ident == pp->pp_pragma_)

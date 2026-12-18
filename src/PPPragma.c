@@ -1,8 +1,9 @@
 /// \file PPPragma.c
 /// The #pragma directive (C11 6.10.6), the _Pragma operator (C11 6.10.9), #pragma once, which the
-/// preprocessor executes itself, and the delivery of the other pragma runs by PP_next(): the run is
-/// kept in PP::pragmaToks_ while its TOK_PRAGMA travels up the token source (or, for the operator,
-/// is made by PP_expandNextTop()), and PP_next() returns the rest of it from there.
+/// preprocessor executes itself, #pragma mark, which it consumes as a comment, and the delivery of
+/// the other pragma runs by PP_next(): the run is kept in PP::pragmaToks_ while its TOK_PRAGMA
+/// travels up the token source (or, for the operator, is made by PP_expandNextTop()), and PP_next()
+/// returns the rest of it from there.
 
 #include "PPInternal.h"
 
@@ -101,14 +102,33 @@ static bool executeOnce(PP *pp, SMLoc opLoc) {
   return true;
 }
 
+/// Consume the run in PP::pragmaToks_ if its first token is the identifier `mark`: the run is a
+/// comment, and is then empty.
+///
+/// \param pp The preprocessor.
+/// \return true if the run was `mark` and has been consumed; false if it is to be executed or
+///   delivered.
+static bool consumeMark(PP *pp) {
+  if (pp->pragmaToks_.size == 0)
+    return false;
+  const Token *mark = VarSizeVector_at(&pp->pragmaToks_, 0);
+  if (mark->kind != TOK_IDENT || mark->u.ident != pp->pp_mark_)
+    return false;
+  VarSizeVector_clear(&pp->pragmaToks_);
+  return true;
+}
+
 bool PP_processPragmaDirective(PP *pp) {
   assert(
       pp->lex_.tok.kind == TOK_IDENT && pp->lex_.tok.u.ident == pp->pp_pragma_ &&
       "the current token is the directive name");
-  // The line is dropped: the run would be delivered in the middle of the arguments.
+  // The line is dropped: the run would be delivered in the middle of the arguments. Its literals
+  // are lexed quietly, as those of any pragma line.
   if (pp->collecting_) {
     PP_reportDirectiveInArgs(pp, "pragma");
+    PPLex_setQuietLiterals(&pp->lex_, true);
     PP_skipLine(pp);
+    PPLex_setQuietLiterals(&pp->lex_, false);
     return false;
   }
 
@@ -117,9 +137,17 @@ bool PP_processPragmaDirective(PP *pp) {
   // White space between two tokens; its token is kept until a token follows it.
   bool ws = false;
   Token wsTok = {.kind = TOK_WHITESPACE};
-  const Token *tok;
   PPLex_setQuietLiterals(&pp->lex_, true);
-  for (tok = PP_nextTok(pp); !PP_isEndOfLine(tok); tok = PP_nextTok(pp))
+  // White space before the first token is not part of the run.
+  PP_nextTok(pp);
+  const Token *tok = PP_skipWs(pp);
+  // `#pragma mark` is a comment: the rest of its line is text, not tokens.
+  if (tok->kind == TOK_IDENT && tok->u.ident == pp->pp_mark_) {
+    PPLex_setQuietLiterals(&pp->lex_, false);
+    PPLex_skipLineAsText(&pp->lex_);
+    return false;
+  }
+  for (; !PP_isEndOfLine(tok); tok = PP_nextTok(pp))
     appendRunToken(pp, tok, &ws, &wsTok);
   PPLex_setQuietLiterals(&pp->lex_, false);
   if (executeOnce(pp, NULL))
@@ -158,14 +186,14 @@ static bool readOperand(PP *pp, Token *str) {
 }
 
 /// Destringize the string literal \p str (C11 6.10.9p1) and lex the result into
-/// PP::pragmaToks_ as the tokens of a run, on a line of a scratch buffer, quietly. A comment that
-/// the text leaves unterminated is reported at the operator, and the run holds the tokens before
-/// it.
+/// PP::pragmaToks_ as the tokens of a run, on a line of a scratch buffer, quietly. Nothing is
+/// reported: a comment that the text leaves unterminated is told to the caller, and the run holds
+/// the tokens before it.
 ///
 /// \param pp The preprocessor.
 /// \param str The string literal, without TOKEN_FLAG_ERROR.
-/// \param opRange The range of the `_Pragma` token.
-static void lexDestringized(PP *pp, const Token *str, SMRange opRange) {
+/// \param openComment Set to whether the text leaves a comment unterminated.
+static void lexDestringized(PP *pp, const Token *str, bool *openComment) {
   // An encoding prefix is dropped with the opening quote.
   const char *p = memchr(str->range.start, '"', SMRange_size(str->range));
   assert(p != NULL && "a string literal has a quote");
@@ -178,6 +206,7 @@ static void lexDestringized(PP *pp, const Token *str, SMRange opRange) {
     StringBuffer_pushBack(&text, *p);
   }
   VarSizeVector_clear(&pp->pragmaToks_);
+  *openComment = false;
   if (text.length != 0) {
     if (PP_scratchTextSplices(text.data, text.length))
       StringBuffer_pushBack(&text, ' ');
@@ -191,7 +220,7 @@ static void lexDestringized(PP *pp, const Token *str, SMRange opRange) {
       // scratch buffer, so nothing follows it.
       if (pp->scratchLex_.tok.kind == TOK_WHITESPACE &&
           (pp->scratchLex_.tok.flags & TOKEN_FLAG_ERROR))
-        SourceMgr_reportErrorWithRange(PP_getSourceMgr(pp), opRange, "unterminated comment");
+        *openComment = true;
       appendRunToken(pp, &pp->scratchLex_.tok, &ws, &wsTok);
     }
     PPLex_stopBuffer(&pp->scratchLex_);
@@ -208,10 +237,16 @@ void PP_pragmaOperator(PP *pp) {
     SMRange range = pp->tok_.range;
     Token str;
     if (readOperand(pp, &str)) {
-      lexDestringized(pp, &str, range);
-      if (!executeOnce(pp, range.start)) {
-        pp->tok_ = *PP_beginPragmaRun(pp, range, range.start);
-        return;
+      bool openComment = false;
+      lexDestringized(pp, &str, &openComment);
+      // A run of `mark` is dropped quietly, a comment it leaves unterminated included.
+      if (!consumeMark(pp)) {
+        if (openComment)
+          SourceMgr_reportErrorWithRange(PP_getSourceMgr(pp), range, "unterminated comment");
+        if (!executeOnce(pp, range.start)) {
+          pp->tok_ = *PP_beginPragmaRun(pp, range, range.start);
+          return;
+        }
       }
       // Nothing is delivered: the stream goes on, possibly with another `_Pragma`.
       PP_expandNext(pp, &pp->tok_);

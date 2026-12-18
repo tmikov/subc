@@ -1,7 +1,7 @@
 /// \file PPInclude.c
-/// The #include directive (C11 6.10.2), GNU's #include_next, and the stack of open files: entering
-/// a file through the embedder's handler (see PPInclude.h), leaving it at its end, and stopping the
-/// preprocessor after a fatal error.
+/// The #include directive (C11 6.10.2), GNU's #include_next, #import, and the stack of open files:
+/// entering a file through the embedder's handler (see PPInclude.h), leaving it at its end, and
+/// stopping the preprocessor after a fatal error.
 
 #include "PPInternal.h"
 
@@ -15,8 +15,8 @@
 
 /// The object whose address marks a file read once in PP::enteredFiles_ (see ONCE_MARK).
 static char s_onceMark;
-/// The value of the entry of PP::enteredFiles_ for a file marked by #pragma once: an address that
-/// no UniqString has.
+/// The value of the entry of PP::enteredFiles_ for a file marked by #pragma once or #import: an
+/// address that no UniqString has.
 #define ONCE_MARK ((void *)&s_onceMark)
 
 void PP_setIncludeHandler(PP *pp, const PPIncludeHandler *handler) {
@@ -86,6 +86,7 @@ void PP_enterInclude(
     StringRef name,
     PPIncludeForm form,
     unsigned flags,
+    bool import,
     SMLoc loc,
     SMRange range) {
   assert(pp != NULL && "pp cannot be NULL");
@@ -103,7 +104,12 @@ void PP_enterInclude(
   }
   UintptrVoidTableEntry *entered = UintptrVoidTable_find(&pp->enteredFiles_, file.identity);
   if (entered) {
-    // A file marked by #pragma once.
+    // #import of a file entered before: it is only marked.
+    if (import) {
+      entered->value = ONCE_MARK;
+      return;
+    }
+    // A file marked by #pragma once or #import.
     if (entered->value == ONCE_MARK)
       return;
     // A guarded file whose guard macro is defined.
@@ -150,12 +156,13 @@ void PP_enterInclude(
       sb, file.isSystem || (includer && SourceBuffer_isSystemHeader(includer)));
   SourceMgr_addBuffer(sm, sb);
 
-  // An entry that exists keeps its guard macro, which is merely not defined at the moment.
+  // An entry that exists keeps its guard macro, which is merely not defined at the moment. A new
+  // one is marked at once for #import, so that the file cannot enter itself.
   bool inserted;
   UintptrVoidTableEntry *newEntry =
       UintptrVoidTable_insertKey(&pp->enteredFiles_, file.identity, &inserted);
   if (inserted)
-    newEntry->value = NULL;
+    newEntry->value = import ? ONCE_MARK : NULL;
 
   PPIncludeEntry *entry = VarSizeVector_pushBack(&pp->includeStack_);
   entry->condBase = pp->condBase_;
@@ -275,15 +282,17 @@ void PP_readExpandedHeaderName(
   out->state = state;
 }
 
-/// Execute an #include or #include_next whose operand is not a header name as written: read the
-/// rest of the line through macro expansion and build the header name from the tokens (in
-/// PP::includeName_, see PP_readExpandedHeaderName()). An expansion error or a malformed token
+/// Execute an #include, #include_next or #import whose operand is not a header name as written:
+/// read the rest of the line through macro expansion and build the header name from the tokens
+/// (in PP::includeName_, see PP_readExpandedHeaderName()). An expansion error or a malformed token
 /// anywhere on the line cancels the directive without a further diagnostic.
 ///
 /// \param pp The preprocessor. The current token of the lexer is the directive name.
-/// \param directive The name of the directive, "include" or "include_next", for the messages.
+/// \param directive The name of the directive, "include", "include_next" or "import", for the
+///   messages.
 /// \param flags The flags for the handler's find() (PP_INCLUDE_FLAG_*).
-static void processExpandedInclude(PP *pp, const char *directive, unsigned flags) {
+/// \param import true for #import.
+static void processExpandedInclude(PP *pp, const char *directive, unsigned flags, bool import) {
   SourceMgr *sm = PP_getSourceMgr(pp);
   StringBuffer *name = &pp->includeName_;
   PPExpandedHeaderName operand;
@@ -320,6 +329,7 @@ static void processExpandedInclude(PP *pp, const char *directive, unsigned flags
       StringRef_fromData(name->data, name->length),
       operand.form,
       flags,
+      import,
       operand.first.start,
       operand.first);
 }
@@ -333,13 +343,16 @@ void PP_reportExpectedGt(PP *pp, SMLoc loc, SMLoc ltLoc) {
   SourceMgr_reportDiagnostic(PP_getSourceMgr(pp), &info);
 }
 
-void PP_processInclude(PP *pp, bool next) {
+void PP_processInclude(PP *pp, PPIncludeDirective kind) {
   assert(pp != NULL && "pp cannot be NULL");
+  bool next = kind == PP_INCLUDE_DIRECTIVE_INCLUDE_NEXT;
+  bool import = kind == PP_INCLUDE_DIRECTIVE_IMPORT;
+  UniqString *keyword = next ? pp->pp_include_next_ : import ? pp->pp_import_ : pp->pp_include_;
   assert(
-      pp->lex_.tok.kind == TOK_IDENT &&
-      pp->lex_.tok.u.ident == (next ? pp->pp_include_next_ : pp->pp_include_) &&
+      pp->lex_.tok.kind == TOK_IDENT && pp->lex_.tok.u.ident == keyword &&
       "the current token is the directive name");
-  const char *directive = next ? "include_next" : "include";
+  // The name of the directive, for the messages.
+  const char *directive = keyword->data;
   // The file is not entered: the end of the input would come in the middle of the arguments.
   if (pp->collecting_) {
     PP_reportDirectiveInArgs(pp, directive);
@@ -366,7 +379,7 @@ void PP_processInclude(PP *pp, bool next) {
   }
   char c = PPLex_peekChar(&pp->lex_);
   if (c != '<' && c != '"') {
-    processExpandedInclude(pp, directive, flags);
+    processExpandedInclude(pp, directive, flags, import);
     return;
   }
 
@@ -380,5 +393,5 @@ void PP_processInclude(PP *pp, bool next) {
   StringRef name = StringRef_fromData(range.start + 1, SMRange_size(range) - 2);
   PP_nextTok(pp);
   PP_checkEndOfDirective(pp, directive);
-  PP_enterInclude(pp, name, form, flags, range.start, range);
+  PP_enterInclude(pp, name, form, flags, import, range.start, range);
 }

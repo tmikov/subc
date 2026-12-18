@@ -471,34 +471,46 @@ void PP_discardPragmaRun(PP *pp);
 /// PP::pragmaToks_ is not touched until the operator has succeeded, so the offending token may
 /// be the TOK_PRAGMA of a directive's run. A run whose first token is `once` is executed instead
 /// of made ready (#pragma once, see the file comment of PP.h), once its `)` has been read, with
-/// its warnings at `_Pragma`; the next token of the stream is then read into PP::tok_ and
-/// examined in the same way.
+/// its warnings at `_Pragma`, and a run whose first token is `mark` is dropped quietly (#pragma
+/// mark); the next token of the stream is then read into PP::tok_ and examined in the same way.
 ///
 /// \param pp The preprocessor (must not be NULL).
 void PP_pragmaOperator(PP *pp);
 
 /// Process a #pragma directive. The current token is the directive name. A run whose first token
-/// is `once` is executed (#pragma once, see the file comment of PP.h) and not delivered.
+/// is `once` is executed (#pragma once, see the file comment of PP.h) and not delivered. If the
+/// first token is `mark` (#pragma mark), the rest of the line is skipped as text and no run is
+/// made.
 ///
 /// \param pp The preprocessor (must not be NULL, with an active buffer).
 /// \return true if a run is ready for delivery (see PP_beginPragmaRun()), false if the
 ///   directive left nothing to deliver.
 bool PP_processPragmaDirective(PP *pp);
 
-/// Execute an #include or #include_next directive: read the header name, as written or, for any
-/// other operand, built from the rest of the line after macro expansion, and enter the file (see
-/// PP_enterInclude()). An invalid operand is reported and the line skipped; an expansion error or
-/// a malformed token in a macro-expanded operand cancels the directive without a further
+/// The directives that enter a file (see PP_processInclude()).
+typedef enum PPIncludeDirective {
+  /// #include.
+  PP_INCLUDE_DIRECTIVE_INCLUDE,
+  /// GNU's #include_next.
+  PP_INCLUDE_DIRECTIVE_INCLUDE_NEXT,
+  /// #import: #include of a file that is read at most once.
+  PP_INCLUDE_DIRECTIVE_IMPORT,
+} PPIncludeDirective;
+
+/// Execute an #include, #include_next or #import directive: read the header name, as written or,
+/// for any other operand, built from the rest of the line after macro expansion, and enter the
+/// file (see PP_enterInclude()). An invalid operand is reported and the line skipped; an expansion
+/// error or a malformed token in a macro-expanded operand cancels the directive without a further
 /// diagnostic. Among the arguments of a macro invocation (PP::collecting_) the directive is an
 /// error and its line is skipped: the file is not entered. #include_next asks find() with
 /// PP_INCLUDE_FLAG_NEXT in an included file; in the top-level buffer it is warned about
 /// (WARN_INCLUDE_NEXT_OUTSIDE_HEADER, at the directive name, before anything else is read) and
-/// asks find() with no flag, like #include.
+/// asks find() with no flag, like #include. #import asks find() with no flag.
 ///
 /// \param pp The preprocessor (must not be NULL, with an active buffer). The current token of
-///   the lexer is the directive name, `include` or `include_next`.
-/// \param next true for #include_next, false for #include.
-void PP_processInclude(PP *pp, bool next);
+///   the lexer is the directive name, `include`, `include_next` or `import`.
+/// \param kind The directive.
+void PP_processInclude(PP *pp, PPIncludeDirective kind);
 
 /// How far the reading of a macro-expanded header name has got (see PP_readExpandedHeaderName()),
 /// and, once it is over, how it ended.
@@ -575,16 +587,20 @@ bool PP_findIncludeFile(
     unsigned flags,
     PPIncludeFile *file);
 
-/// Enter the file named by an #include or #include_next directive whose line has been read to its
-/// end: ask the handler to find it, with \p flags (see PP_findIncludeFile()); unless it is marked
-/// read once (see PP_markFileOnce()), guarded by a macro that is defined, or entered before while
+/// Enter the file named by an #include, #include_next or #import directive whose line has been
+/// read to its end: ask the handler to find it, with \p flags (see PP_findIncludeFile()). For
+/// #import, a file that has an entry in PP::enteredFiles_ (it has been entered before) is marked
+/// read once there (see PP_markFileOnce()) and nothing else is done. Otherwise, unless it is
+/// marked read once, guarded by a macro that is defined, or entered before while
 /// PP::includeLimitHit_ is set (then nothing else is done), load it, record it in
-/// PP::enteredFiles_ if it is new, add it to the SourceMgr as a new SourceBuffer (named by the
-/// handler, with the expansion location of \p loc as its include location, a system header if the
-/// handler says so or if the file of \p loc is one), push the state of the current file on the
-/// stack of open files and start lexing the new buffer at the start of a line, with the detection
-/// of its guard at PP_GUARD_START. If 199 included files are already open, the error "#include
-/// nested too deeply" is reported at \p loc, PP::includeLimitHit_ is set and nothing else is done.
+/// PP::enteredFiles_ if it is new (for #import, marked read once, before its first line is read),
+/// add it to the SourceMgr as a new SourceBuffer (named by the handler, with the expansion
+/// location of \p loc as its include location, a system header if the handler says so or if the
+/// file of \p loc is one), push the state of the current file on the stack of open files and start
+/// lexing the new buffer at the start of a line, with the detection of its guard at
+/// PP_GUARD_START. If 199 included files are already open, the error "#include nested too deeply"
+/// is reported at \p loc, PP::includeLimitHit_ is set and nothing else is done: the file is not
+/// recorded.
 /// If the file cannot be found or loaded, a fatal error is reported at \p loc and the preprocessor
 /// stops: the open conditionals and the stack of open files are discarded without a report, the
 /// lexer is moved to the end of its buffer, so that the end of the input comes next, and the stop
@@ -595,6 +611,7 @@ bool PP_findIncludeFile(
 /// \param name The characters of the header name between its delimiters (not empty).
 /// \param form The form of the header name.
 /// \param flags The flags for the handler's find() (PP_INCLUDE_FLAG_*).
+/// \param import true for #import.
 /// \param loc The location of the header name, for the diagnostics and the include location.
 /// \param range The range of the header name, for the diagnostics.
 void PP_enterInclude(
@@ -602,11 +619,13 @@ void PP_enterInclude(
     StringRef name,
     PPIncludeForm form,
     unsigned flags,
+    bool import,
     SMLoc loc,
     SMRange range);
 
-/// Mark the file being lexed read once in PP::enteredFiles_, for #pragma once: an #include of it
-/// does nothing from now on, by any top-level buffer.
+/// Mark the file being lexed read once in PP::enteredFiles_, for #pragma once (PP_enterInclude()
+/// sets the same mark for #import): an #include of it does nothing from now on, by any top-level
+/// buffer.
 ///
 /// \param pp The preprocessor (must not be NULL), lexing an included file (PP::fileIdentity_ is
 ///   not 0).

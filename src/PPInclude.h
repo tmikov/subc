@@ -67,7 +67,8 @@ typedef struct PPIncludeHandler {
   ///   #include_next in an included file. With the flag, the search starts after the place where
   ///   the including file was found, in the handler's own order of places; what a place is, and
   ///   where a file found without one starts the search, is up to the handler. #include_next in
-  ///   a buffer with no file above it (the top-level buffer) asks with 0.
+  ///   a buffer with no file above it (the top-level buffer) asks with 0. #import asks with 0, as
+  ///   #include does: the handler is not told that a file is imported.
   /// \param file Receives what the handler says about the file, if it is found.
   /// \return false if there is no such file.
   bool (*find)(

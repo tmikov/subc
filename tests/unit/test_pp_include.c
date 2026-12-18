@@ -1,8 +1,8 @@
 /// \file test_pp_include.c
 /// Tests for the PP module: #include through the embedder's handler, the stack of open files,
 /// the end of an included file, the system mark and include location of an included buffer,
-/// stopping after a fatal error, include guards and the rule that stops a file that includes
-/// itself.
+/// stopping after a fatal error, include guards, the rule that stops a file that includes itself,
+/// and #import.
 ///
 /// Every test function runs in a forked child (see PPFixture_runIsolated()).
 
@@ -203,6 +203,87 @@ static const IncludeLoadsRow s_guardRows[] = {
     {{"G21", FILES(FILE_ID("b.h", 1, G1_TEXT "#include \"e.h\"\n"), FILE_ID("e.h", 3, "e\n")),
       TWICE, "", "b $ e $ e $", NULL}, 4},
 };
+
+/// The files of most cases of #import: a.h alone.
+#define A_FILE FILES(FILE_("a.h", "a\n"))
+
+/// The files of the cases of #import of a guarded file: g.h, guarded by G.
+#define G_FILE FILES(FILE_("g.h", "#ifndef G\n#define G\ng\n#endif\n"))
+
+/// #import: the log and the number of loads are checked.
+static const IncludeLoadsRow s_importRows[] = {
+    {{"M1", A_FILE, "#import \"a.h\"\n#import \"a.h\"\nx\n", "", "a $ x $",
+      "F\"a.h\"@0 L1 F\"a.h\"@0"}, 1},
+    {{"M2", A_FILE, "#import <a.h>\nx\n", "", "a $ x $", "F<a.h>@0 L1"}, 1},
+    {{"M3", A_FILE, "#include \"a.h\"\n#import \"a.h\"\n#include \"a.h\"\nx\n", "", "a $ x $",
+      "F\"a.h\"@0 L1 F\"a.h\"@0 F\"a.h\"@0"}, 1},
+    {{"M4", A_FILE, "#import \"a.h\"\n#include \"a.h\"\nx\n", "", "a $ x $",
+      "F\"a.h\"@0 L1 F\"a.h\"@0"}, 1},
+    {{"M5", A_FILE,
+      "#include \"a.h\"\n#include \"a.h\"\n#import \"a.h\"\ns\n#include \"a.h\"\n", "",
+      "a $ a $ s $", NULL}, 2},
+    // The mark of #import is stronger than the guard.
+    {{"M6", G_FILE, "#import \"g.h\"\n#undef G\n#import \"g.h\"\n#include \"g.h\"\nx\n", "",
+      "g $ x $", NULL}, 1},
+    // The entry holds the guard when the #import marks it.
+    {{"M7", G_FILE, "#include \"g.h\"\n#import \"g.h\"\n#undef G\n#include \"g.h\"\nx\n", "",
+      "g $ x $", NULL}, 1},
+    // The mark survives the end of the guarded file.
+    {{"M8", G_FILE, "#import \"g.h\"\n#undef G\n#include \"g.h\"\nx\n", "", "g $ x $", NULL}, 1},
+    // The guard is no longer defined when the #import marks the entry.
+    {{"M9", G_FILE, "#include \"g.h\"\n#undef G\n#import \"g.h\"\n#include \"g.h\"\nx\n", "",
+      "g $ x $", NULL}, 1},
+    // One file under two names.
+    {{"M10", FILES(FILE_ID("a.h", 1, "a\n"), FILE_ID("b.h", 1, "b\n")),
+      "#import \"a.h\"\n#import \"b.h\"\n#include \"b.h\"\nx\n", "", "a $ x $", NULL}, 1},
+    {{"M11", A_FILE, "#define H \"a.h\"\n#import H\n#import H\nx\n", "", "a $ x $", NULL}, 1},
+    // A file that imports itself.
+    {{"M12", FILES(FILE_("s.h", "#import \"s.h\"\ns\n")), "#import \"s.h\"\nx\n", "", "s $ x $",
+      "F\"s.h\"@0 L1 F\"s.h\"@1"}, 1},
+    // The file is marked before its first line is read: its #include of itself does nothing.
+    {{"M13", FILES(FILE_("s.h", "#include \"s.h\"\ns\n")), "#import \"s.h\"\nx\n", "", "s $ x $",
+      "F\"s.h\"@0 L1 F\"s.h\"@1"}, 1},
+    // The top-level buffer has no identity: the file of its name is entered once. self.h, which
+    // is not marked, is read twice; its second #import does nothing.
+    {{"M14", FILES(FILE_("self.c", "v\n#include \"self.h\"\n"),
+                   FILE_("self.h", "#import \"self.c\"\n")),
+      "v\n#include \"self.h\"\n", "", "v $ v $",
+      "F\"self.h\"@0 L2 F\"self.c\"@2 L1 F\"self.h\"@1 L2 F\"self.c\"@2"}, 3},
+    // Two files that import each other.
+    {{"M15", FILES(FILE_("p.h", "#import \"q.h\"\np\n"), FILE_("q.h", "#import \"p.h\"\nq\n")),
+      "#import \"p.h\"\nx\n", "", "q $ p $ x $", NULL}, 2},
+    {{"M16", FILES(FILE_("o.h", "#pragma once\no\n")),
+      "#import \"o.h\"\n#import \"o.h\"\n#include \"o.h\"\nx\n", "", "o $ x $", NULL}, 1},
+    // An #import from an included file asks find() with that file's handle.
+    {{"M17", FILES(FILE_("a.h", "a\n"), FILE_("inc.h", "#import \"a.h\"\ni\n")),
+      "#include \"inc.h\"\n#import \"a.h\"\nx\n", "", "a $ i $ x $",
+      "F\"inc.h\"@0 L2 F\"a.h\"@2 L1 F\"a.h\"@0"}, 2},
+    {{"M18", A_FILE, "#import \"a.h\" extra\nx\n",
+      "warning 1:15 extra tokens at end of #import directive", "a $ x $", "F\"a.h\"@0 L1"}, 1},
+    {{"M19", A_FILE, "#import\nx\n", "error 1:8 expected \"FILENAME\" or <FILENAME>", "x $", ""},
+     0},
+    {{"M20", A_FILE, "#import \"nosuch.h\"\nx\n", "fatal 1:9 'nosuch.h' file not found", "",
+      "F\"nosuch.h\"@0"}, 0},
+    {{"M21", A_FILE, "#define ID(x) x\nID(1\n#import \"a.h\"\n2)\n",
+      "error 3:2 embedding a #import directive within macro arguments is not supported / "
+      "note 2:1 expansion of macro 'ID' requested here",
+      "1 2 $", ""}, 0},
+    {{"M22", A_FILE, "#if 0\n#import \"nosuch.h\"\n#import\n#endif\nx\n", "", "x $", ""}, 0},
+    {{"M23", A_FILE, "#import_next \"a.h\"\nx\n", "error 1:2 invalid preprocessing directive",
+      "x $", ""}, 0},
+    {{"M24", A_FILE, "#import __has_include(\"a.h\")\nx\n",
+      "error 1:9 '__has_include' must be used within a preprocessing directive", "x $", ""}, 0},
+    // Asking __has_include about a file is not entering it.
+    {{"M25", A_FILE, "#if __has_include(\"a.h\")\n#endif\n#import \"a.h\"\nx\n", "", "a $ x $",
+      "F\"a.h\"@0 F\"a.h\"@0 L1"}, 1},
+    // A file reached by #include_next and then imported is read once, and in the reverse order.
+    {{"M26", FILES(FILE_("a.h", "#include_next <b.h>\na\n"), FILE_("b.h", "b\n")),
+      "#include \"a.h\"\n#import \"b.h\"\nx\n", "", "b $ a $ x $",
+      "F\"a.h\"@0 L1 N<b.h>@1 L2 F\"b.h\"@0"}, 2},
+    {{"M27", FILES(FILE_("a.h", "#include_next <b.h>\na\n"), FILE_("b.h", "b\n")),
+      "#import \"b.h\"\n#include \"a.h\"\nx\n", "", "b $ a $ x $",
+      "F\"b.h\"@0 L2 F\"a.h\"@0 L1 N<b.h>@1"}, 2},
+};
 // clang-format on
 
 /// Fail the test if any case of a table failed.
@@ -229,6 +310,12 @@ static void test_table(void) {
 /// The cases of s_guardRows: include guards.
 static void test_guard_table(void) {
   checkFailures(checkIncludeLoadsRows(s_guardRows, COUNT_OF(s_guardRows)), COUNT_OF(s_guardRows));
+}
+
+/// The cases of s_importRows: #import.
+static void test_import_table(void) {
+  checkFailures(
+      checkIncludeLoadsRows(s_importRows, COUNT_OF(s_importRows)), COUNT_OF(s_importRows));
 }
 
 /// Check that \p src preprocesses with \p files to \p output with the diagnostics \p diags.
@@ -637,6 +724,62 @@ static void test_nesting_limit(void) {
   checkNested(1, 199, "error c199.h:1:10 #include nested too deeply");
 }
 
+/// Preprocess \p src with c1.h to c199.h, where c199.h holds `#import "e.h"` and then the line
+/// t199, d.h (the line d) and e.h (the line e), and check the output, the diagnostics and the
+/// number of loads. In "#include \"c1.h\"" the #import of c199.h runs at the deepest level allowed.
+///
+/// \param src The source of "test.c".
+/// \param before The expected output before the lines of c1.h to c199.h.
+/// \param after The expected output after them.
+/// \param diags The expected diagnostics, without ranges.
+/// \param loads The expected number of loads.
+static void checkNestedImport(
+    const char *src,
+    const char *before,
+    const char *after,
+    const char *diags,
+    size_t loads) {
+  NestedFiles nf;
+  NestedFiles_init(&nf, 199);
+  PPTestFile *last = &nf.files[nf.count - 1];
+  free((char *)last->text);
+  last->text = xstrdup("#import \"e.h\"\nt199\n");
+  // d.h, e.h and the terminating entry.
+  TEST_ASSERT(nf.count + 2 < COUNT_OF(nf.files), "d.h and e.h fit before the terminator");
+  nf.files[nf.count] = (PPTestFile)FILE_("d.h", "d\n");
+  nf.files[nf.count + 1] = (PPTestFile)FILE_("e.h", "e\n");
+  StringBuffer expected;
+  StringBuffer_init(&expected);
+  StringBuffer_append(&expected, before);
+  for (int n = 199; n >= 1; --n)
+    StringBuffer_appendSprintf(&expected, "%st%d $", expected.length ? " " : "", n);
+  StringBuffer_append(&expected, after);
+  IncludeRow row = {"nested #import", nf.files, src, diags, expected.data, NULL};
+  TEST_ASSERT(checkIncludeRow(&row, loads), "unexpected results");
+  StringBuffer_done(&expected);
+  // d.h and e.h are not allocated.
+  NestedFiles_done(&nf);
+}
+
+/// #import at the deepest level allowed: of a file entered before, it does nothing; of another
+/// file, it is the nesting error, and the file is not recorded as entered. After the error, a file
+/// entered before is entered neither by #include nor by #import.
+static void test_nesting_limit_import(void) {
+  checkNestedImport("#include \"e.h\"\n#include \"c1.h\"\n", "e $", "", "", 200);
+  checkNestedImport(
+      "#include \"c1.h\"\n#import \"e.h\"\n#include \"e.h\"\n",
+      "",
+      " e $",
+      "error c199.h:1:9 #include nested too deeply",
+      200);
+  checkNestedImport(
+      "#include \"d.h\"\n#include \"c1.h\"\n#include \"d.h\"\n#import \"d.h\"\n",
+      "d $",
+      "",
+      "error c199.h:1:9 #include nested too deeply",
+      200);
+}
+
 /// A file that includes itself twice reports the nesting error once and is not entered
 /// again after it.
 static void test_recursive_include(void) {
@@ -772,6 +915,37 @@ static void test_limit_flag_reset(void) {
   StringBuffer_done(&out);
   PPFixture_done(&f);
   NestedFiles_done(&nf);
+}
+
+/// A file entered in one top-level buffer is not loaded again by an #import in the next one.
+static void test_import_across_buffers(void) {
+  static const char next[] = "#import \"a.h\"\nx\n";
+  PPFixture f;
+  PPFixture_initWithFiles(&f, A_FILE, "#include \"a.h\"\n");
+  PPFixture_expectRest(&f, "a $", NULL, "F\"a.h\"@0 L1");
+  PPFixture_startBuffer(&f, next, strlen(next), "next.c");
+  PPFixture_expectRest(&f, "x $", NULL, "F\"a.h\"@0");
+  TEST_ASSERT(f.loads == 1, "one load");
+  PPFixture_done(&f);
+}
+
+/// An #import whose file is found but cannot be loaded records nothing: once the file can be
+/// loaded, an #import of it in the next top-level buffer enters it, and an #include after that
+/// does nothing.
+static void test_failed_import_unrecorded(void) {
+  static const char next[] = "#import \"u.h\"\n#include \"u.h\"\nx\n";
+  // load() fails until the entry is made readable.
+  PPTestFile files[] = {
+      {"u.h", "u\n", 0, false, true, "Permission denied"}, {NULL, NULL, 0, false, false, NULL}};
+  PPFixture f;
+  PPFixture_initWithFiles(&f, files, "#import \"u.h\"\nx\n");
+  PPFixture_expectRest(
+      &f, "", "fatal 1:9 cannot open file 'u.h': Permission denied", "F\"u.h\"@0 L1");
+  files[0].unreadable = false;
+  PPFixture_startBuffer(&f, next, strlen(next), "next.c");
+  PPFixture_expectRest(&f, "u $ x $", "", "F\"u.h\"@0 L1 F\"u.h\"@0");
+  TEST_ASSERT(f.loads == 2, "one more load");
+  PPFixture_done(&f);
 }
 
 /// A guarded file entered in one top-level buffer is not loaded again in the next ones, also
@@ -935,13 +1109,17 @@ int test_pp_include_main(void) {
   PPFixture_runIsolated(test_cancelled, "a cancelled #include");
   PPFixture_runIsolated(test_lone_quote_operand, "a lone quote as the operand");
   PPFixture_runIsolated(test_nesting_limit, "the nesting limit");
+  PPFixture_runIsolated(test_nesting_limit_import, "#import at the nesting limit");
   PPFixture_runIsolated(test_recursive_include, "a file that includes itself twice");
   PPFixture_runIsolated(test_guard_table, "include guards");
+  PPFixture_runIsolated(test_import_table, "#import");
   PPFixture_runIsolated(test_guard_nested, "the guard state across a nested file");
   PPFixture_runIsolated(test_guard_no_newline, "a guard without a final new-line");
   PPFixture_runIsolated(test_guarded_recursive_include, "a guarded file that includes itself");
   PPFixture_runIsolated(test_limit_flag_reset, "the nesting flag ends with its buffer");
   PPFixture_runIsolated(test_guard_across_buffers, "a guarded file across top-level buffers");
+  PPFixture_runIsolated(test_import_across_buffers, "#import across top-level buffers");
+  PPFixture_runIsolated(test_failed_import_unrecorded, "a failed #import records nothing");
   PPFixture_runIsolated(test_guard_diags_once, "diagnostics around a guard");
   PPFixture_runIsolated(test_macro_include_loc, "the include location of a macro operand");
   PPFixture_runIsolated(test_byte_order_mark, "a byte-order mark");

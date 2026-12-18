@@ -888,6 +888,19 @@ void PPLex_skipPastEOL(PPLex *plex) {
   while (plex->tok.kind != TOK_EOL && plex->tok.kind != TOK_EOF);
 }
 
+void PPLex_skipLineAsText(PPLex *plex) {
+  assert(plex != NULL && "plex cannot be NULL");
+  assert(plex->buf_.sb && "PPLex not started");
+
+  // A spliced line is lexed from its continuation buffer, which holds the whole line: the rest
+  // of the line ends at the first new-line of the current buffer, or at its end.
+  const char *cur = plex->buf_.curChar;
+  while (*cur != '\n' && !isAtEOF(plex, cur))
+    ++cur;
+  plex->buf_.curChar = cur;
+  PPLex_next(plex);
+}
+
 bool PPLex_skipWhitespace(PPLex *plex) {
   assert(plex != NULL && "plex cannot be NULL");
   assert(plex->buf_.sb && "PPLex not started");

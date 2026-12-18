@@ -476,6 +476,75 @@ static void test_skip_past_eol(void) {
   Fixture_done(&f);
 }
 
+/// Lex the first token of \p src, the identifier `a`, skip the rest of its line with
+/// PPLex_skipLineAsText() and check that the token left is \p end, and that the next token is the
+/// identifier `z` at line \p zLine, column 1, or TOK_EOF if \p zLine is 0. No diagnostic.
+///
+/// \param src The source, which may contain NUL characters.
+/// \param len The length of \p src.
+/// \param end TOK_EOL or TOK_EOF.
+/// \param zLine The line of `z`, or 0 if the buffer ends after the line.
+static void checkSkipLineAsTextLen(const char *src, size_t len, TokenKind end, unsigned zLine) {
+  LexFixture f;
+  Fixture_initLen(&f, src, len);
+  PPLex_next(&f.lex);
+  TEST_ASSERT(f.lex.tok.kind == TOK_IDENT && *f.lex.tok.range.start == 'a', "a expected");
+  PPLex_skipLineAsText(&f.lex);
+  if (f.lex.tok.kind != end) {
+    printf(
+        "  source: '%s'\n  expected %s, got %s\n",
+        src,
+        TokenKind_str(end),
+        TokenKind_str(f.lex.tok.kind));
+    TEST_FAIL("unexpected end of the line");
+  }
+  if (end == TOK_EOL)
+    TEST_ASSERT(*f.lex.tok.range.start == '\n', "TOK_EOL covers the new-line");
+  if (zLine != 0) {
+    expectToken(&f, TOK_IDENT, "z", zLine, 1);
+  } else {
+    PPLex_next(&f.lex);
+    TEST_ASSERT(f.lex.tok.kind == TOK_EOF, "the end of the buffer expected");
+  }
+  if (TestSourceMgr_getDiagnosticCount(&f.tsm) != 0) {
+    printf("  source: '%s'\n", src);
+    TestSourceMgr_dumpDiagnostics(&f.tsm);
+    TEST_FAIL("unexpected diagnostics");
+  }
+  Fixture_done(&f);
+}
+
+/// checkSkipLineAsTextLen() for a NUL-terminated source.
+///
+/// \param src The NUL-terminated source.
+/// \param end TOK_EOL or TOK_EOF.
+/// \param zLine The line of `z`, or 0 if the buffer ends after the line.
+static void checkSkipLineAsText(const char *src, TokenKind end, unsigned zLine) {
+  checkSkipLineAsTextLen(src, strlen(src), end, zLine);
+}
+
+/// PPLex_skipLineAsText() skips the rest of a line without lexing it.
+static void test_skip_line_as_text(void) {
+  checkSkipLineAsText("a\nz\n", TOK_EOL, 2);
+  checkSkipLineAsText("a b c\nz\n", TOK_EOL, 2);
+  checkSkipLineAsText("a it's\nz\n", TOK_EOL, 2);
+  checkSkipLineAsText("a \"open\nz\n", TOK_EOL, 2);
+  checkSkipLineAsText("a /* open\nz */\n", TOK_EOL, 2);
+  checkSkipLineAsText("a // c\nz\n", TOK_EOL, 2);
+  checkSkipLineAsText("a b\\\nc 'd\nz\n", TOK_EOL, 3);
+  checkSkipLineAsText("a b\\\r\nc\nz\n", TOK_EOL, 3);
+  checkSkipLineAsText("a b \\\n\\\n/* c\nz\n", TOK_EOL, 4);
+  checkSkipLineAsText("a x\r\nz\n", TOK_EOL, 2);
+  checkSkipLineAsText("a b", TOK_EOF, 0);
+  checkSkipLineAsText("a 'b", TOK_EOF, 0);
+  checkSkipLineAsText("a", TOK_EOF, 0);
+  // A final backslash splices the line with nothing: its continuation buffer ends with a new-line.
+  checkSkipLineAsText("a b\\", TOK_EOL, 0);
+  // A NUL character that is not the end of the buffer is text like any other.
+  static const char nul[] = "a b\0'c\nz\n";
+  checkSkipLineAsTextLen(nul, sizeof(nul) - 1, TOK_EOL, 2);
+}
+
 /// #line mappings, also when the line after the directive is spliced.
 static void test_line_mapping(void) {
   LexFixture f;
@@ -1091,6 +1160,7 @@ int test_pplex_main(void) {
   runIsolated(test_splices, "line splices");
   runIsolated(test_locations, "locations");
   runIsolated(test_skip_past_eol, "skipPastEOL");
+  runIsolated(test_skip_line_as_text, "skipLineAsText");
   runIsolated(test_line_mapping, "#line mappings");
   runIsolated(test_include_name, "header names");
   runIsolated(test_suspend_resume, "suspend and resume");

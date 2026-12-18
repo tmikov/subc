@@ -8,7 +8,7 @@
 /// and macro-expands the rest (C11 6.10.3), returning the resulting tokens one at a time from
 /// PP_next(). Besides C11 it implements GNU line markers and the extensions of GCC and Clang
 /// that the system headers of Linux use: named variable arguments and the comma rule, #warning,
-/// #include_next and #pragma once.
+/// #include_next and #pragma once; and #import and #pragma mark, which those of macOS use.
 ///
 /// Macros are object-like or function-like, with the # and ## operators and __VA_ARGS__, and
 /// #undef removes them. As a GNU extension, the variable arguments may be named by a last
@@ -126,6 +126,28 @@
 /// still counts. For the directive, the warnings are located at the first extra token and at
 /// `once`; for the operator, both at `_Pragma`. The operator takes effect where its `)` is read,
 /// which may be in the file that includes the one with `_Pragma`.
+///
+/// #pragma mark (an extension of Clang, which Apple's headers use to name sections of a file) is a
+/// comment, consumed and not delivered. When the first token after `pragma` is the identifier
+/// `mark` (not macro-expanded, case-sensitive), the rest of the line is skipped as text, without
+/// being lexed: a quote or the start of a comment in it means nothing and nothing is reported; a
+/// backslash at its end continues it, as everywhere. In a skipped group, and among the arguments
+/// of a macro invocation, it is like any #pragma; and like any directive, a #pragma mark before
+/// the #ifndef of an include guard or after its #endif means the file is not guarded. A run of the
+/// _Pragma operator whose first token is `mark` is dropped quietly: nothing about its text is
+/// reported, a comment it leaves unterminated included.
+///
+/// #import (an extension of Clang and GCC) has the operand forms, the diagnostics (with its own
+/// name in their messages; the nesting error stays "#include nested too deeply") and the effects
+/// of #include, and asks the handler like #include, but reads a file at most once. If the file
+/// the handler finds has been entered before, by any directive, in any top-level buffer, #import
+/// does nothing; otherwise it enters the file. Either way the file is then marked read once, as
+/// by #pragma once, before its first line is read: an #include or #import of it does nothing from
+/// then on, whatever its guard, also from the file itself. The test is the identity the handler
+/// reports, so a file reached under two names is one file. The top-level buffer has no identity:
+/// a header that imports the main file enters it once (Clang does not enter it). A file that the
+/// nesting error keeps out is not entered, and so neither recorded nor marked. There is no
+/// #import_next.
 ///
 /// The predefined macros of C11 6.10.8.1 and 6.10.8.2 are defined when the preprocessor is
 /// initialized: __LINE__, __FILE__, __DATE__, __TIME__ (see PP_setDateTime()), __STDC__,

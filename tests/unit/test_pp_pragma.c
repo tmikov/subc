@@ -29,6 +29,37 @@ static const PPRow s_rows[] = {
     {"ends the search for '('", "#define F(x) [x]\nF\n#pragma p\n(1)\n", "",
      "F $ #pragma[ p ] ( 1 ) $"},
     {"no new-line at the end of the buffer", "#pragma last", "", "#pragma[ last ]"},
+    {"mark with text", "#pragma mark foo\nx\n", "", "x $"},
+    {"mark alone", "#pragma mark\nx\n", "", "x $"},
+    {"mark with quotes", "#pragma mark - it's \"unterminated\nx\n", "", "x $"},
+    {"mark with the start of a comment", "#pragma mark /* x\nint d;\n", "", "int d ; $"},
+    {"mark after white space and comments", "# pragma /* c */ mark // d\nx\n", "", "x $"},
+    {"mark continued by a backslash", "#pragma mark a \\\nb\nc __LINE__\n", "", "c 3 $"},
+    {"mark without a new-line at the end of the buffer", "#pragma mark last", "", ""},
+    {"marks around a pragma", "#pragma mark a\n#pragma pack(1)\n#pragma mark b\nx\n", "",
+     "#pragma[ pack ( 1 ) ] x $"},
+    {"names that only start like mark", "#pragma marker\n#pragma mark2\n#pragma MARK x\n", "",
+     "#pragma[ marker ] #pragma[ mark2 ] #pragma[ MARK x ]"},
+    {"a macro expanding to mark", "#define M mark\n#pragma M z\n", "", "#pragma[ M z ]"},
+    {"mark defined as a macro", "#define mark other\n#pragma mark it's\nx\n", "", "x $"},
+    {"mark in a skipped group", "#if 0\n#pragma mark it's /*\n#endif\nx\n", "", "x $"},
+    {"mark among macro arguments", "#define ID(x) x\nID(1\n#pragma mark x\n2)\n",
+     "error 3:2 embedding a #pragma directive within macro arguments is not supported / "
+     "note 2:1 expansion of macro 'ID' requested here",
+     "1 2 $"},
+    {"mark with an apostrophe among macro arguments",
+     "#define ID(x) x\nint v = ID(1 +\n#pragma mark - Don't\n2);\n",
+     "error 3:2 embedding a #pragma directive within macro arguments is not supported / "
+     "note 2:9 expansion of macro 'ID' requested here",
+     "int v = 1 + 2 ; $"},
+    {"an apostrophe among macro arguments",
+     "#define ID(x) x\nint v = ID(1 +\n#pragma foo it's\n2);\n",
+     "error 3:2 embedding a #pragma directive within macro arguments is not supported / "
+     "note 2:9 expansion of macro 'ID' requested here",
+     "int v = 1 + 2 ; $"},
+    {"the line after mark", "#pragma mark x\n#error here\n", "error 2:2 here", ""},
+    {"the line after a continued mark", "#pragma mark a \\\nb\n#error here\n",
+     "error 3:2 here", ""},
 };
 
 /// #pragma in included files.
@@ -39,6 +70,9 @@ static const IncludeRow s_includeRows[] = {
     {"delivered whole before a fatal error", NULL,
      "#pragma a\n#include \"nope.h\"\nx\n", "fatal 2:10 'nope.h' file not found",
      "#pragma[ a ]", NULL},
+    {"mark in a header without a final new-line",
+     FILES(FILE_("p.h", "#pragma mark end")),
+     "#include \"p.h\"\nm\n", "", "m $", NULL},
 };
 
 /// A #pragma and the detection of include guards.
@@ -52,6 +86,15 @@ static const IncludeLoadsRow s_guardRows[] = {
     {{"inside the conditional",
       FILES(FILE_("g.h", "#ifndef G\n#define G\n#pragma x\ng\n#endif\n")),
       "#include \"g.h\"\n#include \"g.h\"\n", "", "#pragma[ x ] g $", NULL}, 1},
+    {{"mark before the #ifndef",
+      FILES(FILE_("g.h", "#pragma mark x\n#ifndef G\n#define G\ng\n#endif\n")),
+      "#include \"g.h\"\n#include \"g.h\"\n", "", "g $", NULL}, 2},
+    {{"mark after the #endif",
+      FILES(FILE_("g.h", "#ifndef G\n#define G\ng\n#endif\n#pragma mark x\n")),
+      "#include \"g.h\"\n#include \"g.h\"\n", "", "g $", NULL}, 2},
+    {{"mark inside the conditional",
+      FILES(FILE_("g.h", "#ifndef G\n#define G\n#pragma mark x\ng\n#endif\n")),
+      "#include \"g.h\"\n#include \"g.h\"\n", "", "g $", NULL}, 1},
 };
 /// The macros shared by the cases of the _Pragma operator.
 static const char s_opDefs[] = "#define S \"pack(1)\"\n"
@@ -124,6 +167,12 @@ static const PPRow s_opRows[] = {
      "_Pragma(\"once\") _Pragma(\"x\") _Pragma(\"once\")",
      "warning 1:1 #pragma once in main file / warning 1:30 #pragma once in main file",
      "#pragma[ x ]"},
+    {"mark", "a _Pragma(\"mark x\") b\n", "", "a b $"},
+    {"mark with the start of a comment and mark alone",
+     "a _Pragma(\"mark /* open\") b _Pragma(\"mark\") c\n", "", "a b c $"},
+    {"mark with a quote", "a _Pragma(\"mark \\\"\") b\n", "", "a b $"},
+    {"marker with the start of a comment", "_Pragma(\"marker /* open\")\n",
+     "error 1:1 unterminated comment", "#pragma[ marker ] $"},
     {"in a macro with a named variadic parameter",
      "#define W(name, args...) _Pragma(#name) f(args)\nW(p, 1, 2) a\nW(q) b\n",
      "warning 3:4 ISO C requires at least one argument for the \"...\" in a variadic macro",
