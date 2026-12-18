@@ -88,6 +88,8 @@ void PP_init(PP *pp, BumpAlloc *alloc, SourceMgr *sm, StringTable *identTable, S
   pp->expandErrors_ = 0;
   FixedSizePool_init(&pp->contextPool_, sizeof(PPContext), 16);
   pp->freeInvocations_ = NULL;
+  VoidVector_initCapacity(&pp->hasIncludeOperands_, 0);
+  pp->hasIncludeDepth_ = 0;
 
   VarSizeVector_initCapacity(&pp->replacements_, sizeof(Token), 128);
   VarSizeVector_initCapacity(&pp->paramNames_, sizeof(UniqString *), 32);
@@ -98,6 +100,7 @@ void PP_init(PP *pp, BumpAlloc *alloc, SourceMgr *sm, StringTable *identTable, S
   pp->atLineStart_ = true;
   pp->lexPending_ = false;
   pp->directiveTokens_ = false;
+  pp->condExpr_ = false;
   memset(&pp->directiveEnd_, 0, sizeof(pp->directiveEnd_));
   pp->directiveBadTokens_ = 0;
   pp->directiveStartExpandErrors_ = 0;
@@ -115,8 +118,13 @@ void PP_init(PP *pp, BumpAlloc *alloc, SourceMgr *sm, StringTable *identTable, S
 
   pp->started_ = false;
   pp->charUnsigned_ = false;
+  pp->features_ = NULL;
+  pp->featureCount_ = 0;
+  pp->extensions_ = NULL;
+  pp->extensionCount_ = 0;
   PP_setDateTime(pp, 1970, 1, 1, 0, 0, 0);
   memset(pp->predefinedText_, 0, sizeof(pp->predefinedText_));
+  memset(pp->featureTestText_, 0, sizeof(pp->featureTestText_));
   pp->lastFileName_ = NULL;
   pp->lastFileText_.start = pp->lastFileText_.end = NULL;
   pp->lastLine_ = 0;
@@ -148,6 +156,7 @@ void PP_init(PP *pp, BumpAlloc *alloc, SourceMgr *sm, StringTable *identTable, S
     memset(macro, 0, sizeof(*macro));
     macro->name = pp->builtinNames_[i];
     macro->predefined = (uint8_t)(i + 1);
+    macro->funcLike = s_predefined[i].how >= PP_PREDEF_HAS_FEATURE;
     PP_setMacro(pp, macro->name, macro);
   }
 }
@@ -212,6 +221,22 @@ void PP_setTarget(PP *pp, const Target *target) {
   assert(pp != NULL && "pp cannot be NULL");
   assert(!pp->started_ && "the target can be set only before the first buffer");
   pp->charUnsigned_ = target && !target->charSigned;
+}
+
+void PP_setFeatures(
+    PP *pp,
+    const StringRef *features,
+    size_t featureCount,
+    const StringRef *extensions,
+    size_t extensionCount) {
+  assert(pp != NULL && "pp cannot be NULL");
+  assert(!pp->started_ && "the features can be set only before the first buffer");
+  assert((features != NULL || featureCount == 0) && "features cannot be NULL");
+  assert((extensions != NULL || extensionCount == 0) && "extensions cannot be NULL");
+  pp->features_ = features;
+  pp->featureCount_ = featureCount;
+  pp->extensions_ = extensions;
+  pp->extensionCount_ = extensionCount;
 }
 
 /// Copy \p len bytes of \p text to a scratch line made by a predefined macro.
@@ -307,6 +332,7 @@ SMRange PP_expandPredefinedText(PP *pp, const PPMacro *macro, const Token *name,
   assert(macro != NULL && macro->predefined != 0 && "not a predefined macro");
   assert(name != NULL && "name cannot be NULL");
   assert(kind != NULL && "kind cannot be NULL");
+  assert(!macro->funcLike && "a function-like predefined macro has no predefined text");
   size_t index = (size_t)macro->predefined - 1;
   switch (s_predefined[index].how) {
   case PP_PREDEF_LINE:
@@ -333,6 +359,19 @@ SMRange PP_expandPredefinedText(PP *pp, const PPMacro *macro, const Token *name,
     *text = predefinedTextRange(pp, str, strlen(str));
   }
   return *text;
+}
+
+SMRange PP_featureTestText(PP *pp, bool value) {
+  assert(pp != NULL && "pp cannot be NULL");
+  SMRange *text = &pp->featureTestText_[value];
+  if (!text->start)
+    *text = predefinedTextRange(pp, value ? "1" : "0", 1);
+  return *text;
+}
+
+PPPredefinedKind PP_predefinedKind(const PPMacro *macro) {
+  assert(macro != NULL && macro->predefined != 0 && "not a predefined macro");
+  return (PPPredefinedKind)s_predefined[macro->predefined - 1].how;
 }
 
 const char *PP_predefinedConstText(const PPMacro *macro) {
@@ -366,6 +405,7 @@ void PP_done(PP *pp) {
   VarSizeVector_done(&pp->replacements_);
   FixedSizePool_done(&pp->contextPool_);
   PP_freeInvocations(pp);
+  PP_freeHasIncludeOperands(pp);
   PPLex_done(&pp->scratchLex_);
   PPLex_done(&pp->lex_);
 }
@@ -406,6 +446,7 @@ void PP_stop(PP *pp) {
   pp->atLineStart_ = true;
   pp->lexPending_ = false;
   pp->directiveTokens_ = false;
+  pp->condExpr_ = false;
 }
 
 const Token *PP_next(PP *pp) {

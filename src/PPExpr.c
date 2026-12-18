@@ -802,6 +802,7 @@ bool PP_evalCondition(PP *pp, bool *value) {
 
   PPExprParser p = {.pp = pp, .sm = PP_getSourceMgr(pp), .depth = 0};
   PP_beginDirectiveTokens(pp);
+  pp->condExpr_ = true;
   PPValue v = {0, false};
   bool ok = advance(&p) && parseCond(&p, true, &v);
   if (ok && p.tok.kind != TOK_EOF) {
@@ -815,6 +816,7 @@ bool PP_evalCondition(PP *pp, bool *value) {
   // does a malformed token, also one that macro expansion dropped.
   if (!PP_endDirectiveTokens(pp))
     ok = false;
+  pp->condExpr_ = false;
   *value = ok && v.bits != 0;
   return ok;
 }

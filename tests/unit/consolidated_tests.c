@@ -51,6 +51,7 @@ extern int test_pp_line_main(void);
 extern int test_pp_locations_main(void);
 extern int test_pp_predefined_main(void);
 extern int test_pp_dump_main(void);
+extern int test_pp_feature_tests_main(void);
 extern int test_pp_macros_main(void);
 extern int test_pp_ops_main(void);
 extern int test_pp_include_main(void);
@@ -102,6 +103,7 @@ static Test tests[] = {
     {"pp_locations", test_pp_locations_main},
     {"pp_predefined", test_pp_predefined_main},
     {"pp_dump", test_pp_dump_main},
+    {"pp_feature_tests", test_pp_feature_tests_main},
     {"pp_macros", test_pp_macros_main},
     {"pp_ops", test_pp_ops_main},
     {"pp_include", test_pp_include_main},

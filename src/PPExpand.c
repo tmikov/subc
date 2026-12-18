@@ -1,7 +1,8 @@
 /// \file PPExpand.c
 /// Macro expansion (C11 6.10.3): the context stack, the invocation of function-like macros and
 /// the collection of their arguments, argument pre-expansion, the # and ## operators,
-/// rescanning, and the expansion of the predefined macros.
+/// rescanning, and the expansion of the predefined macros. The built-in function-like macros,
+/// __has_feature, __has_extension and __has_include, are expanded in PPFeatureTest.c.
 
 #include "PPInternal.h"
 
@@ -11,12 +12,6 @@
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
-
-/// The maximum number of macro arguments pre-expanded one inside the other. Each level is a
-/// cycle of recursive calls (see expandArg()), so this protects the stack: the frames of that
-/// cycle are kept small enough for all the levels to fit the stack of a thread with a small one
-/// (a few hundred kilobytes; a unit test measures it).
-#define PP_MAX_ARG_DEPTH 1024
 
 /// Returned when reading past the end of a barrier context.
 static const Token s_endTok = {.kind = TOK_EOF};
@@ -114,8 +109,9 @@ static void paintIfDisabled(PP *pp, Token *tok) {
 /// were read are pushed back.
 ///
 /// \param pp The preprocessor.
+/// \param lparenLoc Receives the location of the '(' if it was found; may be NULL.
 /// \return true if the '(' was found (and consumed).
-static COMPILER_NEVER_INLINE bool findLParen(PP *pp) {
+static COMPILER_NEVER_INLINE bool findLParen(PP *pp, SMLoc *lparenLoc) {
   VarSizeVector skipped;
   Token inlineSkipped[4];
   VarSizeVector_initInline(&skipped, sizeof(Token), inlineSkipped, COUNT_OF(inlineSkipped));
@@ -124,6 +120,8 @@ static COMPILER_NEVER_INLINE bool findLParen(PP *pp) {
   for (;;) {
     const Token *tok = PP_readToken(pp, true);
     if (tok->kind == TOK_LPAREN) {
+      if (lparenLoc)
+        *lparenLoc = tok->range.start;
       found = true;
       break;
     }
@@ -140,6 +138,10 @@ static COMPILER_NEVER_INLINE bool findLParen(PP *pp) {
     pushContext(pp, NULL, &skipped);
   VarSizeVector_done(&skipped);
   return found;
+}
+
+bool PP_findLParen(PP *pp, SMLoc *lparenLoc) {
+  return findLParen(pp, lparenLoc);
 }
 
 /// Report an error about an invocation of \p macro, followed by the note "macro 'X' defined
@@ -957,9 +959,41 @@ static COMPILER_NEVER_INLINE void expandObjectLike(PP *pp, PPMacro *macro, const
   VarSizeVector_done(&out);
 }
 
-/// Expand a predefined macro: make its token (see PP_expandPredefinedText()) and write it as an
-/// expansion line of one token, invoked and ending at the name. No context is pushed and the
-/// macro is not disabled: the token is a number or a string literal, which is not rescanned.
+/// Replace \p tok, the name token of an invocation of the predefined macro \p macro, by the
+/// token of kind \p kind spelled at \p text, written as an expansion line of one token that
+/// starts at the name and ends at \p end. No context is pushed and the macro is not disabled: the
+/// token is a number or a string literal, which is not rescanned.
+///
+/// \param pp The preprocessor.
+/// \param macro The predefined macro.
+/// \param tok The macro name token; receives the token of the expansion.
+/// \param kind The kind of the token: TOK_NUMBER or TOK_STRING.
+/// \param text Its text, in a scratch buffer.
+/// \param end The location where the invocation ends: the start of the name for an object-like
+///   macro.
+/// \return false if the expansion line is too long: the error has been reported and \p tok is
+///   unchanged.
+static bool writePredefinedToken(
+    PP *pp,
+    const PPMacro *macro,
+    Token *tok,
+    TokenKind kind,
+    SMRange text,
+    SMLoc end) {
+  VarSizeVector toks;
+  Token inlineToks[1];
+  VarSizeVector_initInline(&toks, sizeof(Token), inlineToks, COUNT_OF(inlineToks));
+  initScratchToken(kind, text, VarSizeVector_pushBack(&toks));
+  bool written = PP_writeExpansionLine(pp, macro, tok, end, &toks);
+  if (written)
+    *tok = *(Token *)VarSizeVector_at(&toks, 0);
+  VarSizeVector_done(&toks);
+  return written;
+}
+
+/// Expand an object-like predefined macro: make its token (see PP_expandPredefinedText()) and
+/// write it as an expansion line of one token, invoked and ending at the name (see
+/// writePredefinedToken()).
 ///
 /// \param pp The preprocessor.
 /// \param macro The predefined macro.
@@ -969,15 +1003,11 @@ static COMPILER_NEVER_INLINE void expandObjectLike(PP *pp, PPMacro *macro, const
 static COMPILER_NEVER_INLINE bool expandPredefined(PP *pp, const PPMacro *macro, Token *tok) {
   TokenKind kind;
   SMRange text = PP_expandPredefinedText(pp, macro, tok, &kind);
-  VarSizeVector toks;
-  Token inlineToks[1];
-  VarSizeVector_initInline(&toks, sizeof(Token), inlineToks, COUNT_OF(inlineToks));
-  initScratchToken(kind, text, VarSizeVector_pushBack(&toks));
-  bool written = PP_writeExpansionLine(pp, macro, tok, tok->range.start, &toks);
-  if (written)
-    *tok = *(Token *)VarSizeVector_at(&toks, 0);
-  VarSizeVector_done(&toks);
-  return written;
+  return writePredefinedToken(pp, macro, tok, kind, text, tok->range.start);
+}
+
+bool PP_writeFeatureTestResult(PP *pp, const PPMacro *macro, Token *tok, SMLoc end, bool value) {
+  return writePredefinedToken(pp, macro, tok, TOK_NUMBER, PP_featureTestText(pp, value), end);
 }
 
 /// The body of PP_expandNext() and PP_expandNextTop(), inlined into each so that the test of
@@ -1015,7 +1045,12 @@ COMPILER_ALWAYS_INLINE void expandNext(PP *pp, Token *out, bool top) {
         continue;
       }
       expandObjectLike(pp, macro, out);
-    } else if (findLParen(pp)) {
+    } else if (UNLIKELY(macro->predefined)) {
+      if (PP_expandBuiltinFunction(pp, macro, out))
+        return;
+      // The expansion was too large: nothing is returned for the invocation.
+      continue;
+    } else if (findLParen(pp, NULL)) {
       expandFunctionLike(pp, macro, out);
     } else {
       // Not an invocation: just an identifier.

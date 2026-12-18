@@ -6,7 +6,8 @@
 /// the public API), PPDirective.c (directives), PPCond.c (the conditional directives and
 /// skipped groups), PPExpr.c (the expressions of #if), PPInclude.c (#include and the stack of
 /// open files), PPPragma.c (#pragma, _Pragma and the delivery of pragma runs), PPExpand.c (macro
-/// expansion) and PPBuffers.c (the buffers the preprocessor writes).
+/// expansion), PPFeatureTest.c (the built-in function-like macros) and PPBuffers.c (the buffers
+/// the preprocessor writes).
 ///
 /// Tokens come from a stack of contexts. Each context holds a sequence of tokens: the result of
 /// a macro expansion, an argument being pre-expanded, or tokens pushed back after looking for
@@ -15,7 +16,18 @@
 
 #include "PP.h"
 
-/// How the preprocessor defines a predefined macro name (see pp-builtin.def).
+/// The maximum number of macro arguments pre-expanded and operands of __has_include read one
+/// inside the other, together (see PP::argDepth_). Each level is a cycle of recursive calls (see
+/// expandArg() in PPExpand.c and expandHasInclude() in PPFeatureTest.c), so this protects the
+/// stack: the frames of both cycles are kept small enough for all the levels, of either kind or
+/// mixed, to fit the stack of a thread with a small one (a few hundred kilobytes; unit tests
+/// measure it).
+#define PP_MAX_ARG_DEPTH 1024
+
+/// How the preprocessor defines a predefined macro name (see pp-builtin.def). The kinds of the
+/// built-in function-like macros come last, from PP_PREDEF_HAS_FEATURE on: they make the macro
+/// function-like (see PP_init()), and PP_expandBuiltinFunction() expands an invocation by its
+/// kind.
 typedef enum PPPredefinedKind {
   /// Reserved, not defined.
   PP_PREDEF_NONE,
@@ -29,10 +41,18 @@ typedef enum PPPredefinedKind {
   PP_PREDEF_DATE,
   /// __TIME__.
   PP_PREDEF_TIME,
+  /// __has_feature, a function-like macro.
+  PP_PREDEF_HAS_FEATURE,
+  /// __has_extension, a function-like macro.
+  PP_PREDEF_HAS_EXTENSION,
+  /// __has_include, a function-like macro.
+  PP_PREDEF_HAS_INCLUDE,
 } PPPredefinedKind;
 
-/// A macro definition. A predefined macro (see PP_expandPredefinedText()) is an object-like macro
-/// with \c predefined set, an empty replacement list and no \c nameLoc.
+/// A macro definition. A predefined macro is a macro with \c predefined set, an empty
+/// replacement list, no parameters and no \c nameLoc: an object-like one (see
+/// PP_expandPredefinedText()), or the function-like __has_feature, __has_extension or
+/// __has_include, whose invocation the expander reads and replaces itself.
 typedef struct PPMacro {
   /// The macro name.
   UniqString *name;
@@ -142,6 +162,11 @@ typedef struct PPInvocation {
 ///
 /// \param pp The preprocessor (must not be NULL).
 void PP_freeInvocations(PP *pp);
+
+/// Free the records of PP::hasIncludeOperands_, those in use included.
+///
+/// \param pp The preprocessor (must not be NULL).
+void PP_freeHasIncludeOperands(PP *pp);
 
 /// An open conditional: an entry of PP::conds_.
 typedef struct PPCond {
@@ -283,15 +308,27 @@ SMLoc PP_addPredefinedText(PP *pp, const char *text, size_t len);
 /// only if it differs from the last one made: otherwise the same scratch text is returned.
 ///
 /// \param pp The preprocessor (must not be NULL).
-/// \param macro The predefined macro (must not be NULL, with PPMacro::predefined set).
+/// \param macro The predefined macro (must not be NULL, with PPMacro::predefined set), an
+///   object-like one.
 /// \param name The macro name token (must not be NULL).
 /// \param kind Receives the kind of the token: TOK_NUMBER or TOK_STRING.
 /// \return the range of the text.
 SMRange PP_expandPredefinedText(PP *pp, const PPMacro *macro, const Token *name, TokenKind *kind);
 
+/// \param pp The preprocessor (must not be NULL).
+/// \param value The value.
+/// \return the text of the preprocessing number `0` or `1` that an invocation of __has_feature,
+///   __has_extension or __has_include expands to, spelled in a scratch buffer with
+///   PP_addPredefinedText() once per preprocessor.
+SMRange PP_featureTestText(PP *pp, bool value);
+
+/// \param macro A predefined macro (must not be NULL, with PPMacro::predefined set).
+/// \return how the preprocessor defines it.
+PPPredefinedKind PP_predefinedKind(const PPMacro *macro);
+
 /// \param macro A predefined macro (must not be NULL, with PPMacro::predefined set).
 /// \return the text a predefined constant expands to (see pp-builtin.def), or NULL for __LINE__,
-///   __FILE__, __DATE__ and __TIME__, whose expansion is computed.
+///   __FILE__, __DATE__, __TIME__ and the function-like ones, whose expansion is computed.
 const char *PP_predefinedConstText(const PPMacro *macro);
 
 /// Write the expansion line of \p toks to an expansion buffer and point their ranges into it: the
@@ -463,9 +500,84 @@ bool PP_processPragmaDirective(PP *pp);
 /// \param next true for #include_next, false for #include.
 void PP_processInclude(PP *pp, bool next);
 
+/// How far the reading of a macro-expanded header name has got (see PP_readExpandedHeaderName()),
+/// and, once it is over, how it ended.
+typedef enum PPHeaderNameState {
+  /// Before its first token; at the end: there was no token at all.
+  PP_HEADER_NAME_START,
+  /// After a '<', before the '>' that closes it; at the end: the '>' is missing.
+  PP_HEADER_NAME_ANGLED,
+  /// After a complete header name.
+  PP_HEADER_NAME_DONE,
+  /// After a first token that cannot start a header name.
+  PP_HEADER_NAME_INVALID,
+} PPHeaderNameState;
+
+/// What PP_readExpandedHeaderName() has read.
+typedef struct PPExpandedHeaderName {
+  /// How the reading ended.
+  PPHeaderNameState state;
+  /// The form of the header name: PP_INCLUDE_ANGLED if its first token is '<'.
+  PPIncludeForm form;
+  /// The range of the first token: the string literal or the '<' of the header name, or the
+  /// token that cannot start one; {NULL, NULL} if there was no token.
+  SMRange first;
+  /// The range of the first token after a complete header name, or {NULL, NULL} if there was
+  /// none.
+  SMRange extra;
+  /// The token the reading stopped at: the TOK_EOF of the end of the input, or the ')' that
+  /// closes an invocation.
+  Token stop;
+} PPExpandedHeaderName;
+
+/// Read a header name made by macro expansion: read tokens with PP_expandNext() up to the end of
+/// the input and build the header name from them. It is a string literal without a prefix, whose
+/// spelling between the quotes is the name (no escape processing), or '<', tokens and '>', where
+/// the name is the spellings of the tokens up to the first '>', with one space wherever white
+/// space came before a token or before the '>'. Nothing is reported, no file is entered, and the
+/// reading of a directive's tokens is neither begun nor ended here.
+///
+/// \param pp The preprocessor (must not be NULL).
+/// \param stopAtRParen If true, also stop at the ')' that closes an invocation of __has_include:
+///   a ')' where the header name should start, after it, or after a first token that cannot start
+///   one, unless it matches a '(' read since. Between '<' and '>' a ')' is part of the name.
+/// \param name Receives the header name (must not be NULL); cleared first.
+/// \param out Receives what was read (must not be NULL).
+void PP_readExpandedHeaderName(
+    PP *pp,
+    bool stopAtRParen,
+    StringBuffer *name,
+    PPExpandedHeaderName *out);
+
+/// Report the error "expected '>'" at \p loc, with the note "to match this '<'" at \p ltLoc.
+///
+/// \param pp The preprocessor (must not be NULL).
+/// \param loc The location of the error.
+/// \param ltLoc The location of the '<'.
+void PP_reportExpectedGt(PP *pp, SMLoc loc, SMLoc ltLoc);
+
+/// Ask the include handler's find() for the header name \p name of the form \p form, from the
+/// file being lexed (PP::fileHandle_), with \p flags. Nothing is loaded.
+///
+/// \param pp The preprocessor (must not be NULL).
+/// \param name The characters of the header name between its delimiters (not empty: the lexer
+///   rejects a header name as written that is empty, and the readers of one built by macro
+///   expansion report it).
+/// \param form The form of the header name.
+/// \param flags The flags for find() (PP_INCLUDE_FLAG_*).
+/// \param file Receives what find() gives (must not be NULL): a handle that is not 0 and an
+///   identity that is neither 0 nor UINTPTR_MAX, which is asserted. Zeroed first.
+/// \return true if the handler finds the file; false if it does not, or if there is no handler.
+bool PP_findIncludeFile(
+    PP *pp,
+    StringRef name,
+    PPIncludeForm form,
+    unsigned flags,
+    PPIncludeFile *file);
+
 /// Enter the file named by an #include or #include_next directive whose line has been read to its
-/// end: ask the handler to find it, with \p flags; unless it is marked read once (see
-/// PP_markFileOnce()), guarded by a macro that is defined, or entered before while
+/// end: ask the handler to find it, with \p flags (see PP_findIncludeFile()); unless it is marked
+/// read once (see PP_markFileOnce()), guarded by a macro that is defined, or entered before while
 /// PP::includeLimitHit_ is set (then nothing else is done), load it, record it in
 /// PP::enteredFiles_ if it is new, add it to the SourceMgr as a new SourceBuffer (named by the
 /// handler, with the expansion location of \p loc as its include location, a system header if the
@@ -578,6 +690,43 @@ void PP_expandNext(PP *pp, Token *out);
 /// \param pp The preprocessor (must not be NULL, with an active buffer).
 /// \return PP::tok_.
 const Token *PP_expandNextTop(PP *pp);
+
+/// Look for the '(' of a function-like macro invocation after its name, skipping white space
+/// and new-lines. The search may leave contexts (enabling their macros), but not a barrier
+/// context, and does not go past a directive. If the next token is not '(', the tokens that
+/// were read are pushed back.
+///
+/// \param pp The preprocessor (must not be NULL, with an active buffer).
+/// \param lparenLoc Receives the location of the '(' if it was found; may be NULL.
+/// \return true if the '(' was found (and consumed).
+bool PP_findLParen(PP *pp, SMLoc *lparenLoc);
+
+/// Replace \p tok, the name token of an invocation of the built-in function-like macro \p macro,
+/// by the preprocessing number `0` or `1` (see PP_featureTestText()), written as an expansion line
+/// of one token that starts at the name and ends at \p end (see PP_writeExpansionLine()). No
+/// context is pushed and the macro is not disabled.
+///
+/// \param pp The preprocessor (must not be NULL).
+/// \param macro The macro (must not be NULL).
+/// \param tok The macro name token (must not be NULL); receives the number.
+/// \param end The location where the invocation ends.
+/// \param value The value.
+/// \return false if the expansion line is too long: the error has been reported and \p tok is
+///   unchanged.
+bool PP_writeFeatureTestResult(PP *pp, const PPMacro *macro, Token *tok, SMLoc end, bool value);
+
+/// Expand an invocation of the built-in function-like macro \p macro, __has_feature,
+/// __has_extension or __has_include (see the file comment of PP.h), by its kind
+/// (PP_predefinedKind()): read the '(', the operand and the ')', and replace the name by `0` or
+/// `1` (see PP_writeFeatureTestResult()). __has_include outside the expression of #if and #elif is
+/// an error and is left as it is.
+///
+/// \param pp The preprocessor (must not be NULL, with an active buffer).
+/// \param macro The macro (must not be NULL), not disabled.
+/// \param tok The macro name token (must not be NULL); receives the result.
+/// \return false if the expansion line is too long: the error has been reported, \p tok is
+///   unchanged and nothing is returned for the invocation.
+bool PP_expandBuiltinFunction(PP *pp, const PPMacro *macro, Token *tok);
 
 /// Read the next token without macro-expanding it: from the innermost context that is not
 /// exhausted (popping the exhausted ones), or from the source.

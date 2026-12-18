@@ -1,11 +1,15 @@
 /// \file pp-builtin.def
 /// The names of the predefined macros (C11 6.10.8.1 to 6.10.8.3), which may not be the subject
-/// of a #define or #undef (C11 6.10.8p2), and whether the preprocessor defines them.
+/// of a #define or #undef (C11 6.10.8p2), and whether the preprocessor defines them; also the
+/// built-in function-like macros __has_feature, __has_extension and __has_include, whose #define
+/// and #undef get the same warning.
 /// PP_BUILTIN(id, str, how, text): \c id names the entry, \c str is the macro name, \c how says
 /// whether and how the macro is defined (PP_PREDEF_##how, see PPPredefinedKind in PPInternal.h):
 /// NONE for a name that is reserved but not defined, CONST for a constant whose expansion is
-/// \c text, or LINE, FILE, DATE or TIME for one whose expansion is computed. \c text is NULL
-/// unless \c how is CONST.
+/// \c text, LINE, FILE, DATE or TIME for one whose expansion is computed, HAS_FEATURE or
+/// HAS_EXTENSION for a function-like macro that expands to `0` or `1` after looking its operand
+/// up in the names given to PP_setFeatures(), or HAS_INCLUDE for one that expands to `0` or `1`
+/// after asking the include handler for its header name. \c text is NULL unless \c how is CONST.
 
 #ifndef PP_BUILTIN
 #define PP_BUILTIN(id, str, how, text)
@@ -30,5 +34,8 @@ PP_BUILTIN(STDC_NO_ATOMICS, "__STDC_NO_ATOMICS__", CONST, "1")
 PP_BUILTIN(STDC_NO_COMPLEX, "__STDC_NO_COMPLEX__", NONE, NULL)
 PP_BUILTIN(STDC_NO_THREADS, "__STDC_NO_THREADS__", NONE, NULL)
 PP_BUILTIN(STDC_NO_VLA, "__STDC_NO_VLA__", NONE, NULL)
+PP_BUILTIN(HAS_FEATURE, "__has_feature", HAS_FEATURE, NULL)
+PP_BUILTIN(HAS_EXTENSION, "__has_extension", HAS_EXTENSION, NULL)
+PP_BUILTIN(HAS_INCLUDE, "__has_include", HAS_INCLUDE, NULL)
 
 #undef PP_BUILTIN

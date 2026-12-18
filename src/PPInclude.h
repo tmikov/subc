@@ -55,13 +55,14 @@ typedef struct PPIncludeHandler {
   void *context;
   /// Find the file named by an #include directive, without reading it. A find() is not
   /// necessarily followed by a load(): the preprocessor may decide from the result not to read
-  /// the file at all.
+  /// the file at all. It is also called, with the flags 0 and never followed by a load(), for
+  /// each expansion of __has_include (see PP.h).
   /// \param context The handler's context.
   /// \param name The characters between the delimiters, never empty. Valid only during the
   ///   call: it may point into a buffer of the preprocessor.
   /// \param form The form of the header name.
-  /// \param includer The handle of the file that contains the directive, or 0 if that
-  ///   buffer has no file.
+  /// \param includer The handle of the file that contains the directive (for __has_include, the
+  ///   #if or #elif), or 0 if that buffer has no file.
   /// \param flags What kind of search is asked for: 0 for #include, PP_INCLUDE_FLAG_NEXT for
   ///   #include_next in an included file. With the flag, the search starts after the place where
   ///   the including file was found, in the handler's own order of places; what a place is, and

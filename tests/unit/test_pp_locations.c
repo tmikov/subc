@@ -736,6 +736,128 @@ static void test_arg_depth_stack(void) {
   StringBuffer_done(&src);
 }
 
+/// Preprocess \p src and check the stack used where the first error about a nesting too deep is
+/// reported, as test_arg_depth_stack() does: the levels of the nesting there share the limit of
+/// the arguments, and their stack must fit the same budget.
+///
+/// \param what The nesting, for the messages.
+/// \param src The NUL-terminated source; it must reach the limit.
+static void checkStackAtDepthLimit(const char *what, const char *src) {
+  PPFixture f;
+  PPFixture_init(&f, src);
+  StackProbe probe = {0};
+  SourceMgr_setDiagnosticHandler(&f.tsm.sm, stackProbeHandler, &probe);
+  uintptr_t top;
+  stackPosition(&top);
+  while (PP_next(&f.pp)->kind != TOK_EOF) {
+  }
+  TEST_ASSERT(probe.reported, "the limit was reached");
+  size_t used = (size_t)(top > probe.position ? top - probe.position : probe.position - top);
+  printf("  %s: stack used at the deepest level: %zu bytes\n", what, used);
+  if (CHECK_ARG_DEPTH_STACK)
+    TEST_ASSERT(used <= MAX_ARG_DEPTH_STACK, "the nesting fits a small stack");
+  PPFixture_done(&f);
+}
+
+/// Append the definitions of a chain of invocations of __has_include, each in the header name of
+/// the next: `N0` is `<first>` and `Nk` is `<__has_include(Nk-1)>` for k = 1 .. \p count.
+///
+/// \param out Receives the definitions.
+/// \param count The number of invocations defined.
+/// \param first The NUL-terminated header name of `N0`, between its delimiters.
+static void appendHasIncludeChain(StringBuffer *out, unsigned count, const char *first) {
+  StringBuffer_appendSprintf(out, "#define N0 <%s>\n", first);
+  for (unsigned k = 1; k <= count; ++k)
+    StringBuffer_appendSprintf(out, "#define N%u <__has_include(N%u)>\n", k, k - 1);
+}
+
+/// The stack used at the deepest level of invocations of __has_include nested in the operands of
+/// each other, through macro-expanded header names and through header names as written: they
+/// count in the limit of the arguments, so they must fit its budget.
+static void test_has_include_depth_stack(void) {
+  StringBuffer src;
+  StringBuffer_init(&src);
+  appendHasIncludeChain(&src, PP_MAX_ARG_DEPTH + 1, "a.h");
+  StringBuffer_appendSprintf(&src, "#if __has_include(N%u)\n#endif\n", PP_MAX_ARG_DEPTH + 1);
+  checkStackAtDepthLimit("macro-expanded header names", src.data);
+
+  // The ')' after a header name as written is read with macro expansion.
+  StringBuffer_clear(&src);
+  StringBuffer_append(&src, "#if ");
+  for (unsigned i = 0; i != PP_MAX_ARG_DEPTH + 1; ++i)
+    StringBuffer_append(&src, "__has_include(<a.h> ");
+  for (unsigned i = 0; i != PP_MAX_ARG_DEPTH + 1; ++i)
+    StringBuffer_pushBack(&src, ')');
+  StringBuffer_append(&src, "\n#endif\n");
+  checkStackAtDepthLimit("header names as written", src.data);
+  StringBuffer_done(&src);
+}
+
+/// Check the stack at the limit (see checkStackAtDepthLimit()) for \p outer macro arguments
+/// nested one inside the other, around invocations of __has_include nested in the operands of
+/// each other up to the limit.
+///
+/// \param what The nesting, for the messages.
+/// \param outer The number of arguments outside.
+static void checkArgsAroundHasInclude(const char *what, unsigned outer) {
+  StringBuffer src;
+  StringBuffer_init(&src);
+  StringBuffer_append(&src, "#define F(x) x\n");
+  appendHasIncludeChain(&src, PP_MAX_ARG_DEPTH, "a.h");
+  StringBuffer_append(&src, "#if ");
+  for (unsigned i = 0; i != outer; ++i)
+    StringBuffer_append(&src, "F(");
+  StringBuffer_appendSprintf(&src, "__has_include(N%u)", PP_MAX_ARG_DEPTH);
+  for (unsigned i = 0; i != outer; ++i)
+    StringBuffer_pushBack(&src, ')');
+  StringBuffer_append(&src, "\n#endif\n");
+  checkStackAtDepthLimit(what, src.data);
+  StringBuffer_done(&src);
+}
+
+/// Check the stack at the limit (see checkStackAtDepthLimit()) for \p outer + 1 invocations of
+/// __has_include nested in the operands of each other, around macro arguments nested one inside
+/// the other up to the limit.
+///
+/// \param what The nesting, for the messages.
+/// \param outer The number of invocations outside, besides the one in the expression.
+static void checkHasIncludeAroundArgs(const char *what, unsigned outer) {
+  StringBuffer src;
+  StringBuffer_init(&src);
+  StringBuffer_append(&src, "#define F(x) x\n#define N0 <");
+  for (unsigned i = 0; i != PP_MAX_ARG_DEPTH; ++i)
+    StringBuffer_append(&src, "F(");
+  StringBuffer_append(&src, "a.h");
+  for (unsigned i = 0; i != PP_MAX_ARG_DEPTH; ++i)
+    StringBuffer_pushBack(&src, ')');
+  StringBuffer_append(&src, ">\n");
+  for (unsigned k = 1; k <= outer; ++k)
+    StringBuffer_appendSprintf(&src, "#define N%u <__has_include(N%u)>\n", k, k - 1);
+  StringBuffer_appendSprintf(&src, "#if __has_include(N%u)\n#endif\n", outer);
+  checkStackAtDepthLimit(what, src.data);
+  StringBuffer_done(&src);
+}
+
+/// The stack used at the deepest level of a nesting of macro arguments and operands of
+/// __has_include, which share the limit: arguments outside and operands inside, the reverse, each
+/// half and half and with a single level outside, and the two alternating.
+static void test_mixed_depth_stack(void) {
+  const unsigned half = PP_MAX_ARG_DEPTH / 2;
+  checkArgsAroundHasInclude("arguments outside, operands of __has_include inside", half);
+  checkArgsAroundHasInclude("one argument outside, operands of __has_include inside", 1);
+  checkHasIncludeAroundArgs("operands of __has_include outside, arguments inside", half);
+  checkHasIncludeAroundArgs("one operand of __has_include outside, arguments inside", 0);
+
+  StringBuffer src;
+  StringBuffer_init(&src);
+  StringBuffer_append(&src, "#define F(x) x\n#define N0 <a.h>\n");
+  for (unsigned k = 1; k <= half + 1; ++k)
+    StringBuffer_appendSprintf(&src, "#define N%u <__has_include(F(N%u))>\n", k, k - 1);
+  StringBuffer_appendSprintf(&src, "#if __has_include(F(N%u))\n#endif\n", half + 1);
+  checkStackAtDepthLimit("alternating", src.data);
+  StringBuffer_done(&src);
+}
+
 /// \param pp The preprocessor.
 /// \return the number of invocation records waiting to be reused.
 static size_t freeInvocationCount(const PP *pp) {
@@ -921,6 +1043,10 @@ int test_pp_locations_main(void) {
   PPFixture_runIsolated(test_diagnostics, "diagnostics");
   PPFixture_runIsolated(test_diagnostics_too_deep, "diagnostics: nested too deeply");
   PPFixture_runIsolated(test_arg_depth_stack, "the stack used by nested arguments");
+  PPFixture_runIsolated(
+      test_has_include_depth_stack, "the stack used by nested operands of __has_include");
+  PPFixture_runIsolated(
+      test_mixed_depth_stack, "the stack used by nested arguments and operands of __has_include");
   PPFixture_runIsolated(test_invocation_reuse, "the reuse of invocation records");
   PPFixture_runIsolated(test_diagnostics_malformed_paste, "diagnostics: malformed paste");
   PPFixture_runIsolated(

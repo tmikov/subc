@@ -33,6 +33,7 @@ add_library(c99core STATIC
     PPDirective.c
     PPDump.c
     PPExpand.c
+    PPFeatureTest.c
     PPBuffers.c
     PPExpr.c
     PPCond.c

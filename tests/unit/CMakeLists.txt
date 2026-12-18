@@ -32,6 +32,7 @@ add_executable(all_tests
     test_pp_cond.c
     test_pp_directives.c
     test_pp_dump.c
+    test_pp_feature_tests.c
     test_pp_expr.c
     test_pp_line.c
     test_pp_locations.c
@@ -107,6 +108,7 @@ add_test(NAME pp_line COMMAND all_tests pp_line)
 add_test(NAME pp_locations COMMAND all_tests pp_locations)
 add_test(NAME pp_predefined COMMAND all_tests pp_predefined)
 add_test(NAME pp_dump COMMAND all_tests pp_dump)
+add_test(NAME pp_feature_tests COMMAND all_tests pp_feature_tests)
 add_test(NAME pp_macros COMMAND all_tests pp_macros)
 add_test(NAME pp_ops COMMAND all_tests pp_ops)
 add_test(NAME pp_include COMMAND all_tests pp_include)

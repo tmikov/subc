@@ -59,6 +59,28 @@ static void fatalAndStop(PP *pp, SMLoc loc, SMRange range, StringBuffer *message
   stopAtFatal(pp);
 }
 
+bool PP_findIncludeFile(
+    PP *pp,
+    StringRef name,
+    PPIncludeForm form,
+    unsigned flags,
+    PPIncludeFile *file) {
+  assert(pp != NULL && "pp cannot be NULL");
+  assert(file != NULL && "file cannot be NULL");
+  // A header name as written is never empty: the lexer rejects `<>` and `""`. One built by macro
+  // expansion is checked by its reader.
+  assert(name.length != 0 && "a header name is not empty");
+  const PPIncludeHandler *handler = &pp->includeHandler_;
+  memset(file, 0, sizeof(*file));
+  if (!handler->find || !handler->find(handler->context, name, form, pp->fileHandle_, flags, file))
+    return false;
+  assert(file->handle != 0 && "a handle is never 0");
+  assert(
+      file->identity != 0 && file->identity != UINTPTR_MAX &&
+      "an identity is never 0 or UINTPTR_MAX");
+  return true;
+}
+
 void PP_enterInclude(
     PP *pp,
     StringRef name,
@@ -67,25 +89,18 @@ void PP_enterInclude(
     SMLoc loc,
     SMRange range) {
   assert(pp != NULL && "pp cannot be NULL");
-  assert(name.length != 0 && "a header name is not empty");
   assert(!pp->lexPending_ && pp->ctx_ == NULL && "#include runs between lines");
   SourceMgr *sm = PP_getSourceMgr(pp);
   const PPIncludeHandler *handler = &pp->includeHandler_;
 
   PPIncludeFile file;
-  memset(&file, 0, sizeof(file));
-  if (!handler->find ||
-      !handler->find(handler->context, name, form, pp->fileHandle_, flags, &file)) {
+  if (!PP_findIncludeFile(pp, name, form, flags, &file)) {
     StringBuffer msg;
     StringBuffer_init(&msg);
     StringBuffer_sprintf(&msg, "'%.*s' file not found", (int)name.length, name.data);
     fatalAndStop(pp, loc, range, &msg);
     return;
   }
-  assert(file.handle != 0 && "a handle is never 0");
-  assert(
-      file.identity != 0 && file.identity != UINTPTR_MAX &&
-      "an identity is never 0 or UINTPTR_MAX");
   UintptrVoidTableEntry *entered = UintptrVoidTable_find(&pp->enteredFiles_, file.identity);
   if (entered) {
     // A file marked by #pragma once.
@@ -193,22 +208,77 @@ bool PP_leaveFile(PP *pp) {
   return true;
 }
 
-/// How far the reading of an operand that comes from macro expansion has got.
-typedef enum IncludeOperandState {
-  /// Before its first token.
-  OPERAND_START,
-  /// After a '<', before the '>' that closes it.
-  OPERAND_ANGLED,
-  /// After the header name.
-  OPERAND_DONE,
-  /// After a first token that cannot start a header name.
-  OPERAND_INVALID,
-} IncludeOperandState;
+void PP_readExpandedHeaderName(
+    PP *pp,
+    bool stopAtRParen,
+    StringBuffer *name,
+    PPExpandedHeaderName *out) {
+  assert(pp != NULL && "pp cannot be NULL");
+  assert(name != NULL && "name cannot be NULL");
+  assert(out != NULL && "out cannot be NULL");
+  StringBuffer_clear(name);
+  PPHeaderNameState state = PP_HEADER_NAME_START;
+  out->form = PP_INCLUDE_QUOTED;
+  out->first.start = out->first.end = NULL;
+  out->extra.start = out->extra.end = NULL;
+  bool wsBefore = false;
+  // The '(' read outside '<'...'>' that no ')' has matched yet.
+  size_t depth = 0;
+
+  Token *tok = &out->stop;
+  for (PP_expandNext(pp, tok); tok->kind != TOK_EOF; PP_expandNext(pp, tok)) {
+    if (tok->kind == TOK_WHITESPACE) {
+      wsBefore = true;
+      continue;
+    }
+    if (stopAtRParen && state != PP_HEADER_NAME_ANGLED) {
+      if (tok->kind == TOK_LPAREN) {
+        ++depth;
+      } else if (tok->kind == TOK_RPAREN) {
+        if (depth == 0)
+          break;
+        --depth;
+      }
+    }
+    switch (state) {
+    case PP_HEADER_NAME_START:
+      out->first = tok->range;
+      if (tok->kind == TOK_STRING && *tok->range.start == '"' && !(tok->flags & TOKEN_FLAG_ERROR)) {
+        // The spelling between the quotes, without escape processing. A malformed literal (which
+        // may be a lone '"') cannot start a name.
+        StringBuffer_appendSequence(name, tok->range.start + 1, tok->range.end - 1);
+        state = PP_HEADER_NAME_DONE;
+      } else if (tok->kind == TOK_LT) {
+        out->form = PP_INCLUDE_ANGLED;
+        state = PP_HEADER_NAME_ANGLED;
+      } else {
+        state = PP_HEADER_NAME_INVALID;
+      }
+      break;
+    case PP_HEADER_NAME_ANGLED:
+      if (wsBefore)
+        StringBuffer_pushBack(name, ' ');
+      if (tok->kind == TOK_GT)
+        state = PP_HEADER_NAME_DONE;
+      else
+        StringBuffer_appendSequence(name, tok->range.start, tok->range.end);
+      break;
+    case PP_HEADER_NAME_DONE:
+      if (!out->extra.start)
+        out->extra = tok->range;
+      break;
+    case PP_HEADER_NAME_INVALID:
+      break;
+    }
+    wsBefore = false;
+  }
+  out->state = state;
+}
 
 /// Execute an #include or #include_next whose operand is not a header name as written: read the
 /// rest of the line through macro expansion and build the header name from the tokens (in
-/// PP::includeName_). An expansion error or a malformed token anywhere on the line cancels the
-/// directive without a further diagnostic.
+/// PP::includeName_, see PP_readExpandedHeaderName()). An expansion error or a malformed token
+/// anywhere on the line cancels the directive without a further diagnostic.
 ///
 /// \param pp The preprocessor. The current token of the lexer is the directive name.
 /// \param directive The name of the directive, "include" or "include_next", for the messages.
@@ -216,87 +286,51 @@ typedef enum IncludeOperandState {
 static void processExpandedInclude(PP *pp, const char *directive, unsigned flags) {
   SourceMgr *sm = PP_getSourceMgr(pp);
   StringBuffer *name = &pp->includeName_;
-  StringBuffer_clear(name);
-  IncludeOperandState state = OPERAND_START;
-  PPIncludeForm form = PP_INCLUDE_QUOTED;
-  // The header name: its first token ('<' or the string literal); or the invalid token.
-  SMRange nameRange = {NULL, NULL};
-  // The first token after the header name, if any.
-  SMRange extra = {NULL, NULL};
-  bool wsBefore = false;
-
+  PPExpandedHeaderName operand;
   PP_beginDirectiveTokens(pp);
-  Token tok;
-  for (PP_expandNext(pp, &tok); tok.kind != TOK_EOF; PP_expandNext(pp, &tok)) {
-    if (tok.kind == TOK_WHITESPACE) {
-      wsBefore = true;
-      continue;
-    }
-    switch (state) {
-    case OPERAND_START:
-      nameRange = tok.range;
-      if (tok.kind == TOK_STRING && *tok.range.start == '"' && !(tok.flags & TOKEN_FLAG_ERROR)) {
-        // The spelling between the quotes, without escape processing. A malformed literal (which
-        // may be a lone '"') cancels the directive and is left to OPERAND_INVALID.
-        StringBuffer_appendSequence(name, tok.range.start + 1, tok.range.end - 1);
-        state = OPERAND_DONE;
-      } else if (tok.kind == TOK_LT) {
-        form = PP_INCLUDE_ANGLED;
-        state = OPERAND_ANGLED;
-      } else {
-        state = OPERAND_INVALID;
-      }
-      break;
-    case OPERAND_ANGLED:
-      if (wsBefore)
-        StringBuffer_pushBack(name, ' ');
-      if (tok.kind == TOK_GT)
-        state = OPERAND_DONE;
-      else
-        StringBuffer_appendSequence(name, tok.range.start, tok.range.end);
-      break;
-    case OPERAND_DONE:
-      if (!extra.start)
-        extra = tok.range;
-      break;
-    case OPERAND_INVALID:
-      break;
-    }
-    wsBefore = false;
-  }
+  PP_readExpandedHeaderName(pp, false, name, &operand);
   // The TOK_EOF is located at the end of the line.
-  SMLoc end = tok.range.start;
+  SMLoc end = operand.stop.range.start;
   if (!PP_endDirectiveTokens(pp))
     return;
 
-  switch (state) {
-  case OPERAND_START:
+  switch (operand.state) {
+  case PP_HEADER_NAME_START:
     SourceMgr_reportError(sm, end, "expected \"FILENAME\" or <FILENAME>");
     return;
-  case OPERAND_INVALID:
-    SourceMgr_reportError(sm, nameRange.start, "expected \"FILENAME\" or <FILENAME>");
+  case PP_HEADER_NAME_INVALID:
+    SourceMgr_reportError(sm, operand.first.start, "expected \"FILENAME\" or <FILENAME>");
     return;
-  case OPERAND_ANGLED: {
-    DiagnosticInfo note = {
-        .kind = DIAG_KIND_NOTE, .message = "to match this '<'", .primaryLoc = nameRange.start};
-    DiagnosticInfo info = {.kind = DIAG_KIND_ERROR, .message = "expected '>'", .primaryLoc = end};
-    DiagnosticInfo_addNote(&info, &note);
-    SourceMgr_reportDiagnostic(sm, &info);
+  case PP_HEADER_NAME_ANGLED:
+    PP_reportExpectedGt(pp, end, operand.first.start);
     return;
-  }
-  case OPERAND_DONE:
+  case PP_HEADER_NAME_DONE:
     break;
   }
   if (name->length == 0) {
-    SourceMgr_reportError(sm, nameRange.start, "empty filename");
+    SourceMgr_reportError(sm, operand.first.start, "empty filename");
     return;
   }
-  if (extra.start) {
+  if (operand.extra.start) {
     SourceMgr_reportWarningWithRange(
-        sm, extra, WARN_EXTRA_TOKENS, "extra tokens at end of #%s directive", directive);
+        sm, operand.extra, WARN_EXTRA_TOKENS, "extra tokens at end of #%s directive", directive);
   }
   PP_enterInclude(
-      pp, StringRef_fromData(name->data, name->length), form, flags, nameRange.start, nameRange);
+      pp,
+      StringRef_fromData(name->data, name->length),
+      operand.form,
+      flags,
+      operand.first.start,
+      operand.first);
+}
+
+void PP_reportExpectedGt(PP *pp, SMLoc loc, SMLoc ltLoc) {
+  assert(pp != NULL && "pp cannot be NULL");
+  DiagnosticInfo note = {
+      .kind = DIAG_KIND_NOTE, .message = "to match this '<'", .primaryLoc = ltLoc};
+  DiagnosticInfo info = {.kind = DIAG_KIND_ERROR, .message = "expected '>'", .primaryLoc = loc};
+  DiagnosticInfo_addNote(&info, &note);
+  SourceMgr_reportDiagnostic(PP_getSourceMgr(pp), &info);
 }
 
 void PP_processInclude(PP *pp, bool next) {
