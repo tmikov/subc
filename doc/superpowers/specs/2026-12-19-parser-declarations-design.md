@@ -62,7 +62,9 @@ meets them in the system headers: in stage 1, the extensions specified in goal 6
    GCC allows them, asm labels `__asm("name")` / `__asm__("name")` on declarations, and the
    alternative keywords `__inline`, `__inline__`, `__restrict`, `__restrict__`,
    `__extension__`, `__const`, `__signed`, `__signed__`, `__volatile`, `__volatile__`,
-   `__typeof__`, `__alignof__`. From the Linux kernel headers (most of the native sweep's
+   `__typeof__`, `__alignof__`, and binary integer constants (`0b111`, in the `Spatial/`
+   headers), accepted as Clang accepts them (silently by default; Clang's `-pedantic` warns
+   `binary integer literals are a GNU extension` at the constant). From the Linux kernel headers (most of the native sweep's
    headers): zero-length arrays (`T a[0]`), empty structures and unions (size 0, as GCC), a
    structure ending in a flexible array member as a member of another structure, and enumeration
    constants beyond `int`. And GNU folding: an expression that is not an integer constant
