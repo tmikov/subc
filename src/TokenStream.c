@@ -119,29 +119,40 @@ void TokenStream_done(TokenStream *ts) {
   GrowableBuffer_done(&ts->run_);
 }
 
-/// Convert an integer constant into \p out: report its errors, and Clang's warning for a decimal
-/// constant without `u` too large for every signed type (C11 6.4.4.1p5 gives it no type; Clang
-/// takes it as unsigned long long).
+/// Parse an integer constant: report its errors, and Clang's warning for a decimal constant
+/// without `u` too large for every signed type (C11 6.4.4.1p5 gives it no type; Clang takes it as
+/// unsigned long long).
+///
+/// \param ts The stream.
+/// \param range The pp-number.
+/// \param pi Receives the constant as ParseHostInt_parse() gives it.
+/// \return false if an error was reported.
+static bool parseInt(TokenStream *ts, SMRange range, ParsedInt *pi) {
+  bool ok = ParseHostInt_parse(ts->sm_, range, pi);
+  if (pi->radix == 10 && !pi->u && hostmax_to_uintmax_t(pi->value) > ts->llongMax_) {
+    SourceMgr_reportWarningWithRange(
+        ts->sm_,
+        range,
+        WARN_IMPLICITLY_UNSIGNED_LITERAL,
+        "integer literal is too large to be represented in a signed integer type, interpreting "
+        "as unsigned");
+  }
+  return ok;
+}
+
+/// Convert an integer constant into \p out (see parseInt()).
 ///
 /// \param ts The stream.
 /// \param tok The pp-number.
 /// \param out The token being converted.
 static void convertInt(TokenStream *ts, const Token *tok, CToken *out) {
   ParsedInt pi;
-  if (!ParseHostInt_parse(ts->sm_, tok->range, &pi))
+  if (!parseInt(ts, tok->range, &pi))
     out->flags |= CTOKEN_FLAG_ERROR;
   out->u.intConst.value = pi.value;
   out->u.intConst.radix = pi.radix;
   out->u.intConst.u = pi.u;
   out->u.intConst.lc = pi.lc;
-  if (pi.radix == 10 && !pi.u && hostmax_to_uintmax_t(pi.value) > ts->llongMax_) {
-    SourceMgr_reportWarningWithRange(
-        ts->sm_,
-        tok->range,
-        WARN_IMPLICITLY_UNSIGNED_LITERAL,
-        "integer literal is too large to be represented in a signed integer type, interpreting "
-        "as unsigned");
-  }
 }
 
 /// Convert a floating constant into \p out: check it (see checkFloatingConstant())
@@ -240,7 +251,9 @@ static void warnPack(TokenStream *ts, const Token *pragma, const Token *tok, con
   SourceMgr_reportWarning(ts->sm_, runDiagLoc(pragma, tok), WARN_NONE, "%s", msg);
 }
 
-/// Read the value N of a #pragma pack: an integer constant 0, 1, 2, 4, 8 or 16.
+/// Read the value N of a #pragma pack: an integer constant 0, 1, 2, 4, 8 or 16. The constant is
+/// checked as one outside a pragma is, with its errors and warnings (see parseInt() and
+/// checkFloatingConstant()); after an error it is dropped without another word, as in Clang.
 ///
 /// \param ts The stream.
 /// \param pragma The TOK_PRAGMA of the run.
@@ -255,10 +268,13 @@ static bool packValue(
     const Token *name,
     const Token *tok,
     unsigned *value) {
-  if (!(tok->flags & TOKEN_FLAG_FLOATING)) {
+  if (tok->flags & TOKEN_FLAG_FLOATING) {
+    ParsedFloatKind kind = PARSED_DOUBLE;
+    if (!checkFloatingConstant(ts->sm_, tok->range, ts->checkLongDoubleRange_, &kind))
+      return false;
+  } else {
     ParsedInt pi;
-    // Clang drops a malformed constant after its error, without another word.
-    if (!ParseHostInt_parse(ts->sm_, tok->range, &pi))
+    if (!parseInt(ts, tok->range, &pi))
       return false;
     uintmax_t v = hostmax_to_uintmax_t(pi.value);
     if (v <= 16 && (v & (v - 1)) == 0) {
@@ -359,11 +375,15 @@ static bool consumeRun(TokenStream *ts, const Token *pragma) {
       GrowableBuffer_append(&ts->run_, tok, sizeof(Token));
   } while (tok->kind != TOK_PRAGMA_END);
 
+  // The run ends with its TOK_PRAGMA_END, which no test reads past.
   const Token *first = (const Token *)ts->run_.data;
   if (isNamed(first, "pack"))
     return interpretPack(ts, &start);
   if (isNamed(first, "ms_struct"))
     SourceMgr_reportError(ts->sm_, runDiagLoc(&start, first), "#pragma ms_struct is not supported");
+  else if (isNamed(first, "options") && isNamed(first + 1, "align"))
+    SourceMgr_reportError(
+        ts->sm_, runDiagLoc(&start, first), "#pragma options align is not supported");
   return false;
 }
 
@@ -436,7 +456,8 @@ decodePiece(TokenStream *ts, SMRange range, LiteralEncoding encoding, StringBuff
 static void convertString(TokenStream *ts, const Token *first, TokenStreamSlot *slot) {
   CToken *out = &slot->tok_;
   // A piece malformed in the lexer has been reported: nothing is decoded.
-  bool failed = collectPieces(ts, first, slot);
+  bool lexError = collectPieces(ts, first, slot);
+  bool failed = lexError;
   const SMRange *pieces = (const SMRange *)slot->pieces_.data;
   size_t count = slot->pieces_.used / sizeof(SMRange);
 
@@ -454,17 +475,19 @@ static void convertString(TokenStream *ts, const Token *first, TokenStreamSlot *
     out->flags |= CTOKEN_FLAG_ERROR;
   }
 
-  // One piece is decoded in place; several one by one, each appended.
+  // One piece is decoded in place; several one by one, each appended. A piece that fails does
+  // not stop the others, so that each reports its own error, as in Clang.
   StringBuffer_clear(&slot->data_);
-  for (size_t i = 0; i != count && !failed; ++i) {
+  for (size_t i = 0; i != count && !lexError; ++i) {
     LiteralEncoding e = ParseString_getEncoding(pieces[i], NULL);
     if (e != LITERAL_ENCODING_ORDINARY && e != encoding)
       continue;
     if (count == 1) {
       failed = !decodePiece(ts, pieces[i], encoding, &slot->data_);
-    } else {
-      failed = !decodePiece(ts, pieces[i], encoding, &ts->piece_);
+    } else if (decodePiece(ts, pieces[i], encoding, &ts->piece_)) {
       StringBuffer_appendStringBuffer(&slot->data_, &ts->piece_);
+    } else {
+      failed = true;
     }
   }
   if (failed) {

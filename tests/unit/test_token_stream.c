@@ -404,9 +404,17 @@ static const StreamRow s_concatRows[] = {
     {"an invalid escape in the second piece", NULL, "\"a\" \"\\q\"",
      "STRING \"a\" pieces=2 error",
      "error 1:6 unknown escape sequence '\\q' in string literal"},
-    {"only the first invalid piece is reported", NULL, "\"\\xfff\" \"\\x1ff\"",
+    {"every invalid piece is reported", NULL, "\"\\xfff\" \"\\x1ff\"",
      "STRING \"\\xfff\" pieces=2 error",
-     "error 1:2 hex escape sequence out of range in string literal"},
+     "error 1:2 hex escape sequence out of range in string literal / "
+     "error 1:10 hex escape sequence out of range in string literal"},
+    {"two pieces with the same error", NULL, "\"\\x\" \"\\x\"", "STRING \"\\x\" pieces=2 error",
+     "error 1:2 \\x used with no following hex digits in string literal / "
+     "error 1:7 \\x used with no following hex digits in string literal"},
+    {"errors in the first and the third piece", NULL, "\"\\x\" \"a\" \"\\x\"",
+     "STRING \"\\x\" pieces=3 error",
+     "error 1:2 \\x used with no following hex digits in string literal / "
+     "error 1:11 \\x used with no following hex digits in string literal"},
     {"a piece malformed in the lexer", NULL, "\"\\q\" \"b", "STRING \"\\q\" pieces=2 error",
      "error 1:8 unterminated string literal"},
 };
@@ -468,6 +476,24 @@ static const StreamRow s_pragmaRows[] = {
      "warning 1:9 " BAD_VALUE},
     {"an invalid value with pop", NULL, "#pragma pack(pop, 0x3)\n", "", "warning 1:9 " BAD_VALUE},
     {"a malformed value", NULL, "#pragma pack(12a)\n", "", "error 1:14 invalid integer constant"},
+    {"a malformed hexadecimal value", NULL, "#pragma pack(0x)\n", "",
+     "error 1:14 invalid hex constant"},
+    {"a malformed floating value", NULL, "#pragma pack(1e)\n", "",
+     "error 1:14 invalid floating-point constant"},
+    {"a malformed floating value in a _Pragma", NULL, "_Pragma(\"pack(1e)\")", "",
+     "error 1:1 invalid floating-point constant / note <scratch space>1e expanded from here"},
+    {"a malformed floating value with push", NULL, "#pragma pack(push, 1e)\n", "",
+     "error 1:20 invalid floating-point constant"},
+    {"a malformed floating value with pop and an identifier", NULL,
+     "#pragma pack(pop, x, 1e)\n", "", "error 1:22 invalid floating-point constant"},
+    {"a value too large for any type", NULL, "#pragma pack(18446744073709551616)\n", "",
+     "error 1:14 integer literal is too large to be represented in any integer type"},
+    {"a value only unsigned", NULL, "#pragma pack(9223372036854775808)\n", "",
+     "warning 1:14 integer literal is too large to be represented in a signed integer type, "
+     "interpreting as unsigned / warning 1:9 " BAD_VALUE},
+    {"a floating value out of range", NULL, "#pragma pack(1e999)\n", "",
+     "warning 1:14 floating-point constant is too large to be represented in type 'double' / "
+     "warning 1:9 " BAD_VALUE},
     {"no ')' after a value", NULL, "#pragma pack(push, 4\n", "", "warning 1:21 " NO_RPAREN},
     {"no ',' after push", NULL, "#pragma pack(push 4)\n", "", "warning 1:19 " NO_RPAREN},
     {"nothing after the second ','", NULL, "#pragma pack(push, x, )\n", "",
@@ -517,6 +543,18 @@ static const StreamRow s_pragmaRows[] = {
      "error 2:9 #pragma ms_struct is not supported"},
     {"ms_struct in a _Pragma", NULL, "a _Pragma(\"ms_struct on\")", "IDENT a",
      "error 1:3 #pragma ms_struct is not supported"},
+    {"options align=packed", NULL, "#pragma options align=packed\nx\n", "IDENT x",
+     "error 1:9 #pragma options align is not supported"},
+    {"options align=natural, mac68k and reset", NULL,
+     "#pragma options align=natural\n#pragma options align=mac68k\n"
+     "#pragma options align=reset\n", "",
+     "error 1:9 #pragma options align is not supported / "
+     "error 2:9 #pragma options align is not supported / "
+     "error 3:9 #pragma options align is not supported"},
+    {"options align in a _Pragma", NULL, "a _Pragma(\"options align=packed\")", "IDENT a",
+     "error 1:3 #pragma options align is not supported"},
+    {"other options are dropped", NULL, "#pragma options\n#pragma options foo\n"
+     "#pragma options alignment=packed\nx\n", "IDENT x", ""},
     {"GCC system_header is dropped", NULL, "#pragma GCC system_header\nx\n", "IDENT x", ""},
     {"clang diagnostic push is dropped", NULL, "#pragma clang diagnostic push\nx\n", "IDENT x",
      ""},

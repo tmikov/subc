@@ -32,11 +32,14 @@
 /// integer or identifier in '#pragma pack' - ignored", "missing ')' after '#pragma pack' -
 /// ignoring", "extra tokens at end of '#pragma pack' - ignored", or, for any other value of N
 /// (a floating constant included), "expected #pragma pack parameter to be '1', '2', '4', '8', or
-/// '16'"; an integer constant with an error of its own reports that error only. A run whose first
-/// token is `ms_struct` is the error "#pragma ms_struct is not supported": subc does not lay out
-/// structures as Microsoft does, and ignoring it would change the layout silently. Every other run
-/// is dropped without a diagnostic. The diagnostics of a #pragma line are located at the token
-/// they are about; those of a _Pragma operator at `_Pragma`, as Clang does.
+/// '16'". The constant is checked as one outside a pragma is, with its errors and warnings; one
+/// with an error reports that error only. A run whose first token is `ms_struct` is the error
+/// "#pragma ms_struct is not supported": subc does not lay out structures as Microsoft does, and
+/// ignoring it would change the layout silently. For the same reason a run that begins with
+/// `options align` is the error "#pragma options align is not supported" (Clang lays out
+/// structures by it, on Linux too). Every other run is dropped without a diagnostic. The
+/// diagnostics of a #pragma line are located at the token they are about; those of a _Pragma
+/// operator at `_Pragma`, as Clang does.
 ///
 /// The lookahead stops at a CTOK_PRAGMA_PACK: until it is consumed, nothing after it is read
 /// from the preprocessor, converted or reported, so that the parser acts on it before what
@@ -143,8 +146,9 @@ typedef struct CToken {
     /// first prefixed piece; the token is then flagged, and its contents are those of the other
     /// pieces. Each piece is decoded in the encoding of the whole (an escape sequence never spans
     /// two pieces, and the characters of an unprefixed piece are converted to the encoding), and
-    /// the contents are their concatenation; after the first piece whose decoding fails, or if a
-    /// piece was malformed in the lexer, the rest are not decoded and the contents are empty.
+    /// the contents are their concatenation. If a piece was malformed in the lexer, none is
+    /// decoded; otherwise each is, also after one whose decoding fails, so that each reports its
+    /// own error; the contents are empty if one fails.
     /// The contents are owned by the stream and valid as long as the token.
     struct {
       /// The contents, without a terminating NUL: for LITERAL_ENCODING_ORDINARY and
