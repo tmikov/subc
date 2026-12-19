@@ -965,17 +965,20 @@ static bool expandFunctionLike(PP *pp, PPMacro *macro, const Token *name) {
   inv->def = *macro;
 
   PPArgsStatus status = collectArgs(pp, &inv->def, name, &inv->args);
-  if (status == ARGS_OK) {
-    VarSizeVector_initCapacity(&inv->out, sizeof(Token), 0);
-    // The macro is still enabled here, so it is expanded in its arguments (C11 6.10.3.1).
-    substitute(pp, &inv->def, &inv->args, name, &inv->out);
-    // The context takes the tokens: the storage of this vector is not kept for reuse.
-    pushContext(pp, macro, &inv->out);
-    VarSizeVector_done(&inv->out);
+  // The status is not kept across substitute(), which recurses: the frame stays as small as it
+  // was before it existed.
+  if (UNLIKELY(status != ARGS_OK)) {
+    releaseInvocation(pp, inv);
+    return status != ARGS_WRONG_COUNT || !pp->expandingPragmaOperand_;
   }
-
+  VarSizeVector_initCapacity(&inv->out, sizeof(Token), 0);
+  // The macro is still enabled here, so it is expanded in its arguments (C11 6.10.3.1).
+  substitute(pp, &inv->def, &inv->args, name, &inv->out);
+  // The context takes the tokens: the storage of this vector is not kept for reuse.
+  pushContext(pp, macro, &inv->out);
+  VarSizeVector_done(&inv->out);
   releaseInvocation(pp, inv);
-  return !(status == ARGS_WRONG_COUNT && UNLIKELY(pp->expandingPragmaOperand_));
+  return true;
 }
 
 /// Expand an object-like macro: push its expansion as a context.
