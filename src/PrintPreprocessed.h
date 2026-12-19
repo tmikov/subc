@@ -3,11 +3,12 @@
 
 /// \file PrintPreprocessed.h
 /// The printers of the driver's preprocess mode (-E): the preprocessed tokens as text, with line
-/// markers, or the definitions of the macros (-dM). Part of the driver, not of the c99core
-/// library.
+/// markers, or the definitions of the macros (-dM); and the --debug lines of the preprocessor's
+/// tokens and of the token stream's. Part of the driver, not of the c99core library.
 
 #include "PP.h"
 #include "SourceMgr.h"
+#include "TokenStream.h"
 
 #include <stdbool.h>
 
@@ -18,6 +19,15 @@
 /// \param sm The source manager of the token's buffers.
 /// \param tok The token to print (not white space or a new-line).
 void PrintPreprocessed_debugToken(SourceMgr *sm, const Token *tok);
+
+/// Print a C token of the token stream to stderr (for --debug in the compile modes), as
+/// PrintPreprocessed_debugToken() prints a token, with `ctok` and CToken_kindName() instead of
+/// `tok` and TokenKind_str(). A string of several pieces is printed at its first piece, followed
+/// by a line `  piece` with the location and spelling of each further piece.
+///
+/// \param sm The source manager of the token's buffers.
+/// \param tok The token to print (not TOK_EOF).
+void PrintPreprocessed_debugCToken(SourceMgr *sm, const CToken *tok);
 
 /// Preprocess mode (-E): print the preprocessed tokens to stdout, with line markers where the
 /// output would otherwise not follow the logical source lines. White space is printed as as many

@@ -13,10 +13,12 @@
 
 // -h prints the usage and succeeds.
 // The usage line, whose end is checked last.
-// CHECK-NEXT: Usage: {{.*}}subc [-c | -E] [-dM] [-D<macro>[=<value>]] [-U<macro>] [-I<dir>]...
+// CHECK-NEXT: Usage: {{.*}}subc [-c | -E | -fsyntax-only] [-dM] [-D<macro>[=<value>]] [-U<macro>] [-I<dir>]...
 // CHECK-NEXT: Options:
-// The macro and target options.
-// CHECK: {{^}}  -dM                 With -E, print a #define for every macro defined at the end
+// The modes, the macro and target options.
+// CHECK: {{^}}  -fsyntax-only       Check the source file and produce no output; it overrides{{$}}
+// CHECK-NEXT: {{^}}                      -c, and is ignored with -E, with a warning{{$}}
+// CHECK-NEXT: {{^}}  -dM                 With -E, print a #define for every macro defined at the end
 // CHECK-NEXT: {{^}}                      of the input, sorted by name, instead of the preprocessed
 // CHECK-NEXT: {{^}}                      text{{$}}
 // CHECK: {{^}}  -D<macro>, -D <macro>{{$}}

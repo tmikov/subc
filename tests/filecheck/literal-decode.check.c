@@ -4,8 +4,9 @@
 // clang-format off
 
 // CHECK: {{^}}BEGIN{{$}}
+// The string literals are separated, since literals with different prefixes cannot be joined.
 #if CASE == 1
-u"a" U"b" L"c" u8"d" u'e' U'f' L'g' 'h'
+u"a"; U"b"; L"c"; u8"d"; u'e' U'f' L'g' 'h'
 #endif
 // CHECK-NEXT: {{^}}== 1 x86_64-linux-gnu{{$}}
 // CHECK-NEXT: {{^}}status=0{{$}}
@@ -96,13 +97,19 @@ u"abc
 // CHECK-NEXT: {{^}}     ^{{$}}
 // CHECK-NEXT: {{^}}status=1{{$}}
 
-// A multi-character ordinary character constant is not diagnosed.
+// A multi-character ordinary character constant is a warning.
 #if CASE == 8
 'ab'
 #endif
 // CHECK-NEXT: {{^}}== 8 x86_64-linux-gnu{{$}}
+// CHECK-NEXT: {{.*}}literal-decode.check.c:[[@LINE-3]]:1: warning: multi-character character constant
+// CHECK-NEXT: {{^}}'ab'{{$}}
+// CHECK-NEXT: {{^}}^~~~{{$}}
 // CHECK-NEXT: {{^}}status=0{{$}}
 // CHECK-NEXT: {{^}}== 8 arm64-apple-macos{{$}}
+// CHECK-NEXT: {{.*}}literal-decode.check.c:[[@LINE-8]]:1: warning: multi-character character constant
+// CHECK-NEXT: {{^}}'ab'{{$}}
+// CHECK-NEXT: {{^}}^~~~{{$}}
 // CHECK-NEXT: {{^}}status=0{{$}}
 
 // wchar_t has 4 bytes on both targets.

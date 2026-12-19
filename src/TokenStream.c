@@ -5,6 +5,7 @@
 
 #include "TokenStream.h"
 
+#include "ParseHostFloat.h"
 #include "ParseHostInt.h"
 
 #include <assert.h>
@@ -30,11 +31,24 @@ static bool isHostLongDoubleFormat(TargetFloatFormat format) {
   return false;
 }
 
-bool TokenStream_canCheckLongDoubleRange(const Target *target) {
+/// \param target The target, or NULL.
+/// \return whether the range of a long double constant can be checked for \p target: true if
+///   long double has the same format on it as on the machine subc runs on, or if it is NULL.
+static bool canCheckLongDoubleRange(const Target *target) {
   return !target || isHostLongDoubleFormat(target->longDoubleFormat);
 }
 
-bool TokenStream_checkFloatingConstant(
+/// Check a floating constant, reporting its errors. Its value is computed in the host's format
+/// of its type, so that one too large or too small for the type is diagnosed; float and double
+/// have the same format on every target. For long double, whose format may differ, only the form
+/// of the constant is checked unless \p checkLongDoubleRange.
+///
+/// \param sm The source manager.
+/// \param range The constant: a pp-number.
+/// \param checkLongDoubleRange See canCheckLongDoubleRange().
+/// \param kind Receives the type its suffix gives (PARSED_DOUBLE on error).
+/// \return false if an error was reported.
+static bool checkFloatingConstant(
     SourceMgr *sm,
     SMRange range,
     bool checkLongDoubleRange,
@@ -51,13 +65,28 @@ bool TokenStream_checkFloatingConstant(
   return ok;
 }
 
+const char *CToken_kindName(int kind) {
+  switch (kind) {
+  case CTOK_KEYWORD:
+    return "KEYWORD";
+  case CTOK_INT_CONST:
+    return "INT_CONST";
+  case CTOK_FLOAT_CONST:
+    return "FLOAT_CONST";
+  case CTOK_PRAGMA_PACK:
+    return "PRAGMA_PACK";
+  default:
+    return TokenKind_str((TokenKind)kind);
+  }
+}
+
 void TokenStream_init(TokenStream *ts, PP *pp, IdentTable *idents, const Target *target) {
   assert(ts && pp && idents);
   ts->pp_ = pp;
   ts->sm_ = PP_getSourceMgr(pp);
   ts->idents_ = idents;
   ts->charSigned_ = !target || target->charSigned;
-  ts->checkLongDoubleRange_ = TokenStream_canCheckLongDoubleRange(target);
+  ts->checkLongDoubleRange_ = canCheckLongDoubleRange(target);
   // ParseHostInt_parse() accepts up to 2^64-1, the largest value of unsigned long long, which
   // has 64 bits on every target: no constant it accepts is too large for every type.
   assert((!target || target->longLongSize == 8) && "long long has 64 bits");
@@ -115,7 +144,7 @@ static void convertInt(TokenStream *ts, const Token *tok, CToken *out) {
   }
 }
 
-/// Convert a floating constant into \p out: check it (see TokenStream_checkFloatingConstant())
+/// Convert a floating constant into \p out: check it (see checkFloatingConstant())
 /// and record its suffix.
 ///
 /// \param ts The stream.
@@ -123,7 +152,7 @@ static void convertInt(TokenStream *ts, const Token *tok, CToken *out) {
 /// \param out The token being converted.
 static void convertFloat(TokenStream *ts, const Token *tok, CToken *out) {
   ParsedFloatKind kind = PARSED_DOUBLE;
-  if (!TokenStream_checkFloatingConstant(ts->sm_, tok->range, ts->checkLongDoubleRange_, &kind)) {
+  if (!checkFloatingConstant(ts->sm_, tok->range, ts->checkLongDoubleRange_, &kind)) {
     out->flags |= CTOKEN_FLAG_ERROR;
     kind = PARSED_DOUBLE;
   }

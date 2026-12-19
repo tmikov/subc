@@ -84,20 +84,25 @@ int DriverOptions_init(DriverOptions *opts, int argc, char *argv[]) {
   const char *sysroot = "";
   bool hasSysroot = false;
   const char *isysroot = NULL;
+  // -E wins over -fsyntax-only, and -fsyntax-only over -c, whatever their order: it is applied
+  // at the end.
+  bool syntaxOnly = false;
   int status = -1;
 
   for (int arg = 1; arg < argc && status < 0; ++arg) {
     const IncludeDirOptionName *dirOption;
     if (strcmp(argv[arg], "-h") == 0 || strcmp(argv[arg], "--help") == 0) {
       printf(
-          "Usage: %s [-c | -E] [-dM] [-D<macro>[=<value>]] [-U<macro>] [-I<dir>]... "
-          "[-nostdinc] [-nostdlibinc] [--sysroot <dir>] [-isysroot <dir>] "
+          "Usage: %s [-c | -E | -fsyntax-only] [-dM] [-D<macro>[=<value>]] [-U<macro>] "
+          "[-I<dir>]... [-nostdinc] [-nostdlibinc] [--sysroot <dir>] [-isysroot <dir>] "
           "[-resource-dir <dir>] [--target=<name>] [-mmacosx-version-min=<version>] [-undef] [-v] "
           "[--debug] <source-file>\n",
           argv[0]);
       printf("Options:\n");
       printf("  -c                  Compile the source file (default mode)\n");
       printf("  -E                  Preprocess the source file only, to stdout\n");
+      printf("  -fsyntax-only       Check the source file and produce no output; it overrides\n");
+      printf("                      -c, and is ignored with -E, with a warning\n");
       printf("  -dM                 With -E, print a #define for every macro defined at the end\n");
       printf("                      of the input, sorted by name, instead of the preprocessed\n");
       printf("                      text\n");
@@ -159,6 +164,8 @@ int DriverOptions_init(DriverOptions *opts, int argc, char *argv[]) {
       opts->mode = MODE_COMPILER;
     } else if (strcmp(argv[arg], "-E") == 0) {
       opts->mode = MODE_PREPROCESSOR;
+    } else if (strcmp(argv[arg], "-fsyntax-only") == 0) {
+      syntaxOnly = true;
     } else if (strcmp(argv[arg], "--debug") == 0) {
       opts->debug = true;
     } else if (strcmp(argv[arg], "-dM") == 0) {
@@ -279,6 +286,12 @@ int DriverOptions_init(DriverOptions *opts, int argc, char *argv[]) {
   if (status < 0 && !opts->filename) {
     fprintf(stderr, "Error: source file not specified\n");
     status = 1;
+  }
+  if (syntaxOnly) {
+    if (opts->mode != MODE_PREPROCESSOR)
+      opts->mode = MODE_SYNTAX_ONLY;
+    else if (status < 0)
+      fprintf(stderr, "Warning: argument unused during compilation: '-fsyntax-only'\n");
   }
   return status;
 }

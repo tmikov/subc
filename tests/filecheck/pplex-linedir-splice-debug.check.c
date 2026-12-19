@@ -17,5 +17,5 @@ int c;
 // numbers are logical: the #line above made the line of the #define 21.
 #define M x
   M;
-// CHECK: tok IDENT    at {{.*}}pplex-linedir-splice-debug.check.c: 21: 11: 'x'
+// CHECK: {{^}}ctok IDENT    at {{.*}}pplex-linedir-splice-debug.check.c: 21: 11: 'x'
 // CHECK-NEXT: macro invocation at {{.*}}pplex-linedir-splice-debug.check.c: 22:  3

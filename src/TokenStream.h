@@ -46,7 +46,6 @@
 #include "HostTypes.h"
 #include "IdentTable.h"
 #include "PP.h"
-#include "ParseHostFloat.h"
 #include "ParseString.h"
 #include "StringBuffer.h"
 #include "Target.h"
@@ -234,6 +233,11 @@ typedef struct TokenStream {
   CToken pack_;
 } TokenStream;
 
+/// \param kind A value of CToken::kind.
+/// \return the name of \p kind: TokenKind_str() of a TokenKind ("IDENT", "SEMI"...), otherwise
+///   "KEYWORD", "INT_CONST", "FLOAT_CONST" or "PRAGMA_PACK".
+const char *CToken_kindName(int kind);
+
 /// Start a stream on \p pp, which must have been started on the source.
 ///
 /// \param ts The stream to initialize (must not be NULL).
@@ -280,26 +284,5 @@ int TokenStream_depth(const TokenStream *ts, TokenKind opener);
 /// \param opener TOK_LPAREN, TOK_LBRACKET or TOK_LBRACE.
 /// \param depth The new depth of \p opener.
 void TokenStream_setDepth(TokenStream *ts, TokenKind opener, int depth);
-
-/// \param target The target, or NULL.
-/// \return whether the range of a long double constant can be checked for \p target: true if
-///   long double has the same format on it as on the machine subc runs on, or if it is NULL.
-bool TokenStream_canCheckLongDoubleRange(const Target *target);
-
-/// Check a floating constant, reporting its errors. Its value is computed in the host's format
-/// of its type, so that one too large or too small for the type is diagnosed; float and double
-/// have the same format on every target. For long double, whose format may differ, only the form
-/// of the constant is checked unless \p checkLongDoubleRange.
-///
-/// \param sm The source manager (must not be NULL).
-/// \param range The constant: a pp-number.
-/// \param checkLongDoubleRange See TokenStream_canCheckLongDoubleRange().
-/// \param kind Receives the type its suffix gives (PARSED_DOUBLE on error); must not be NULL.
-/// \return false if an error was reported.
-bool TokenStream_checkFloatingConstant(
-    SourceMgr *sm,
-    SMRange range,
-    bool checkLongDoubleRange,
-    ParsedFloatKind *kind);
 
 #endif // TOKENSTREAM_H
