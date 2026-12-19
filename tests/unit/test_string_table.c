@@ -417,30 +417,35 @@ static void testEmbeddedNul(void) {
   TEST_PASS();
 }
 
-/// A new string has no user data, and the user data set by a user stays with the string.
+/// A new string has both user slots NULL, and each slot keeps its own value.
 static void testUserData(void) {
   BumpAlloc alloc;
   BumpAlloc_init(&alloc, 4096, 65536, 1024);
   StringTable table;
   StringTable_init(&table, &alloc);
 
-  int datum;
+  int datum0, datum1;
   const UniqString *s1 = StringTable_getString(&table, StringRef_fromCString("data"));
-  TEST_ASSERT(s1->userData == NULL, "A new string should have no user data");
-  ((UniqStringM *)s1)->userData = &datum;
-  TEST_ASSERT(
-      StringTable_getString(&table, StringRef_fromCString("data"))->userData == &datum,
-      "The user data should stay with the string");
+  for (unsigned i = 0; i < STRING_TABLE_USER_SLOTS; ++i)
+    TEST_ASSERT(s1->userData[i] == NULL, "A new string should have no user data");
+  ((UniqStringM *)s1)->userData[0] = &datum0;
+  TEST_ASSERT(s1->userData[1] == NULL, "Writing slot 0 leaves slot 1 alone");
+  ((UniqStringM *)s1)->userData[1] = &datum1;
+  const UniqString *again = StringTable_getString(&table, StringRef_fromCString("data"));
+  TEST_ASSERT(again->userData[0] == &datum0, "Slot 0 should stay with the string");
+  TEST_ASSERT(again->userData[1] == &datum1, "Slot 1 should stay with the string");
   const UniqString *s2 = StringTable_getString(&table, StringRef_fromCString("other"));
-  TEST_ASSERT(s2->userData == NULL, "Another new string should have no user data");
+  for (unsigned i = 0; i < STRING_TABLE_USER_SLOTS; ++i)
+    TEST_ASSERT(s2->userData[i] == NULL, "Another new string should have no user data");
 
   StringTable_done(&table);
   BumpAlloc_done(&alloc);
   TEST_PASS();
 }
 
-/// One client at a time claims the user data of a table; after a release another one may claim
-/// it. A claim of a table that is already claimed is an assertion failure.
+/// One client at a time claims a slot of a table; the slots are independent; after a release
+/// another client may claim the slot. A claim of a claimed slot, or a release by a client that
+/// does not hold the claim, is an assertion failure.
 static void testUserDataClaim(void) {
   BumpAlloc alloc;
   BumpAlloc_init(&alloc, 4096, 65536, 1024);
@@ -448,16 +453,32 @@ static void testUserDataClaim(void) {
   StringTable_init(&table, &alloc);
 
   int first = 0, second = 0;
-  StringTable_claimUserData(&table, &first);
+  StringTable_claimUserData(&table, 0, &first);
+  StringTable_claimUserData(&table, 1, &second);
 #ifndef NDEBUG
   TEST_ASSERT_ABORTS_WITH(
-      StringTable_claimUserData(&table, &second),
+      StringTable_claimUserData(&table, 0, &second),
       "the user data of the table is claimed already",
-      "A second claim of a claimed table is rejected");
+      "A second claim of a claimed slot is rejected");
+  TEST_ASSERT_ABORTS_WITH(
+      StringTable_claimUserData(&table, 1, &first),
+      "the user data of the table is claimed already",
+      "A second claim of slot 1 is rejected");
+  TEST_ASSERT_ABORTS_WITH(
+      StringTable_releaseUserData(&table, 0, &second),
+      "the client does not hold the claim",
+      "A release by another client is rejected");
 #endif
-  StringTable_releaseUserData(&table, &first);
-  StringTable_claimUserData(&table, &second);
-  StringTable_releaseUserData(&table, &second);
+  StringTable_releaseUserData(&table, 0, &first);
+  StringTable_claimUserData(&table, 0, &second);
+#ifndef NDEBUG
+  TEST_ASSERT_ABORTS_WITH(
+      StringTable_claimUserData(&table, 1, &first),
+      "the user data of the table is claimed already",
+      "Releasing slot 0 does not release slot 1");
+#endif
+  StringTable_releaseUserData(&table, 0, &second);
+  StringTable_releaseUserData(&table, 1, &second);
 
   StringTable_done(&table);
   BumpAlloc_done(&alloc);

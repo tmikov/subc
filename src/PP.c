@@ -84,7 +84,7 @@ void PP_init(PP *pp, BumpAlloc *alloc, SourceMgr *sm, StringTable *identTable, S
   pp->alloc_ = alloc;
   pp->st_ = st;
   // The identifiers hold the macro definitions of one preprocessor at a time.
-  StringTable_claimUserData(identTable, pp);
+  StringTable_claimUserData(identTable, PP_IDENT_SLOT, pp);
   pp->identTable_ = identTable;
   initLineBuffer(&pp->scratch_, st, "<scratch space>", PP_SCRATCH_BUFFER_SIZE, false);
   initLineBuffer(&pp->expansions_, st, "<macro expansion>", PP_EXPANSION_BUFFER_SIZE, true);
@@ -402,10 +402,10 @@ void PP_done(PP *pp) {
   UintptrVoidTableIterator it;
   UintptrVoidTable_createIterator(&pp->macros_, &it);
   for (UintptrVoidTableEntry *entry; (entry = UintptrVoidTable_iteratorNext(&it)) != NULL;)
-    ((UniqStringM *)entry->key)->userData = NULL;
+    ((UniqStringM *)entry->key)->userData[PP_IDENT_SLOT] = NULL;
   UintptrVoidTable_done(&pp->macros_);
   if (pp->identTable_ != NULL) {
-    StringTable_releaseUserData(pp->identTable_, pp);
+    StringTable_releaseUserData(pp->identTable_, PP_IDENT_SLOT, pp);
     pp->identTable_ = NULL;
   }
   FixedSizePool_done(&pp->macroPool_);

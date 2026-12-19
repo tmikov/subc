@@ -256,6 +256,9 @@
 #include "UintptrVoidTable.h"
 #include "VoidVector.h"
 
+/// The slot of UniqString::userData that the preprocessor claims: its macro definitions.
+#define PP_IDENT_SLOT 0
+
 /// The names for which the feature tests answer 1. A list that is empty may be NULL.
 typedef struct PPFeatureLists {
   /// The language features: __has_feature(), and __has_extension() too.
@@ -331,8 +334,8 @@ struct PP {
   /// String table for the file names of #line directives and of included buffers. The
   /// SourceBuffers of included files borrow their names from it.
   StringTable *st_;
-  /// The identifier table, whose UniqString::userData this preprocessor has claimed; NULL after
-  /// PP_done() has released it.
+  /// The identifier table, whose slot PP_IDENT_SLOT of UniqString::userData this preprocessor has
+  /// claimed; NULL after PP_done() has released it.
   StringTable *identTable_;
   /// The "<scratch space>" buffers: each token created by # or ## is spelled on a line of its
   /// own, and so is each text of a predefined macro, which several tokens can share.
@@ -376,8 +379,8 @@ struct PP {
   /// macro is undefined or redefined: an expansion in progress may still refer to it.
   FixedSizePool macroPool_;
   /// Map from a macro name (UniqString *) to its PPMacro *, for going through the macros. The
-  /// UniqString::userData of a name in it is the same PPMacro *; that of every other identifier
-  /// is NULL (see PP_findMacro()).
+  /// slot PP_IDENT_SLOT of UniqString::userData of a name in it is the same PPMacro *; that of
+  /// every other identifier is NULL (see PP_findMacro()).
   UintptrVoidTable macros_;
   /// Map from a parameter name (UniqString *) to its index, for the #define being parsed.
   UintptrVoidTable params_;
@@ -531,12 +534,12 @@ struct PP {
 ///   owns, so it must outlive the preprocessor.
 /// \param identTable String table for identifiers (must not be NULL). The expansion buffers
 ///   borrow the macro names from it, so like \p alloc it must outlive every use of a location in
-///   an expansion buffer. The identifiers hold the macro definitions in UniqString::userData, so
-///   PP_init() claims the table (StringTable_claimUserData()) and PP_done() releases it: no other
-///   preprocessor, or other client of the user data, may use the table in between, and a debug
-///   build asserts that the table is not claimed already. PP_done() writes into the identifiers
-///   to take the definitions out, so the table, and the allocator of its strings, must still be
-///   alive when it runs.
+///   an expansion buffer. The identifiers hold the macro definitions in slot PP_IDENT_SLOT of
+///   UniqString::userData, so PP_init() claims the table (StringTable_claimUserData()) and
+///   PP_done() releases it: no other preprocessor, or other client of the user data, may use the
+///   table in between, and a debug build asserts that the table is not claimed already. PP_done()
+///   writes into the identifiers to take the definitions out, so the table, and the allocator of
+///   its strings, must still be alive when it runs.
 /// \param st String table for the file names of #line directives and of included buffers (must
 ///   not be NULL). The SourceBuffers of included files borrow their names from it, so it must
 ///   outlive every use of those buffers, such as a diagnostic reported in one, also after
@@ -584,9 +587,10 @@ void PP_setFeatures(PP *pp, const PPFeatureLists *lists);
 
 /// Release the resources of the preprocessor, including its macro definitions. Calling it again
 /// is harmless. The buffers added to the SourceMgr stay there, and locations in them stay
-/// usable. It takes the macro definitions out of the identifiers (UniqString::userData), so the
-/// identifier table given to PP_init() and the allocator of its strings must still be alive, and
-/// releases the claim of the table, which another preprocessor may then use.
+/// usable. It takes the macro definitions out of the identifiers (slot PP_IDENT_SLOT of
+/// UniqString::userData), so the identifier table given to PP_init() and the allocator of its
+/// strings must still be alive, and releases the claim of the table, which another preprocessor may
+/// then use.
 ///
 /// \param pp The preprocessor (must not be NULL).
 void PP_done(PP *pp);

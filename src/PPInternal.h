@@ -683,7 +683,7 @@ void PP_discardOpenConditionals(PP *pp);
 /// \return the definition of the macro \p name, or NULL if it is not defined.
 static inline PPMacro *PP_findMacro(PP *pp, UniqString *name) {
   (void)pp;
-  return name->userData;
+  return name->userData[PP_IDENT_SLOT];
 }
 
 /// Make \p macro the definition of \p name, in the identifier and in PP::macros_.

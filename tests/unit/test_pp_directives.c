@@ -119,7 +119,7 @@ static void test_undef_stop(void) {
 /// \param name A NUL-terminated identifier.
 /// \return the definition that the identifier \p name holds.
 static const void *heldDefinition(PPFixture *f, const char *name) {
-  return StringTable_getString(&f->idents, StringRef_fromCString(name))->userData;
+  return StringTable_getString(&f->idents, StringRef_fromCString(name))->userData[PP_IDENT_SLOT];
 }
 
 /// An identifier holds its definition while it names a macro, a predefined one included, and no
@@ -130,24 +130,26 @@ static void test_definition_in_identifier(void) {
   PPFixture_init(&f, "#define A 1\nx\n#undef A\ny\n#define A 2\nz\n");
   UniqString *nameA = StringTable_getString(&f.idents, StringRef_fromCString("A"));
   UniqString *nameLine = StringTable_getString(&f.idents, StringRef_fromCString("__LINE__"));
-  TEST_ASSERT(nameLine->userData != NULL, "a predefined macro is held");
-  TEST_ASSERT(nameLine->userData == PP_findMacro(&f.pp, nameLine), "its definition");
-  TEST_ASSERT(nameA->userData == NULL, "A holds nothing before its #define");
+  TEST_ASSERT(nameLine->userData[PP_IDENT_SLOT] != NULL, "a predefined macro is held");
+  TEST_ASSERT(nameLine->userData[PP_IDENT_SLOT] == PP_findMacro(&f.pp, nameLine), "its definition");
+  TEST_ASSERT(nameA->userData[PP_IDENT_SLOT] == NULL, "A holds nothing before its #define");
   readTo(&f, "x");
   PPMacro *first = PP_findMacro(&f.pp, nameA);
-  TEST_ASSERT(first != NULL && nameA->userData == first, "A holds its definition");
+  TEST_ASSERT(first != NULL && nameA->userData[PP_IDENT_SLOT] == first, "A holds its definition");
   TEST_ASSERT(heldDefinition(&f, "x") == NULL, "x holds nothing");
   readTo(&f, "y");
-  TEST_ASSERT(nameA->userData == NULL, "#undef takes the definition out");
+  TEST_ASSERT(nameA->userData[PP_IDENT_SLOT] == NULL, "#undef takes the definition out");
   readTo(&f, "z");
   PPMacro *second = PP_findMacro(&f.pp, nameA);
   TEST_ASSERT(second != NULL && second != first, "a new definition");
-  TEST_ASSERT(nameA->userData == second, "A holds the new definition");
+  TEST_ASSERT(nameA->userData[PP_IDENT_SLOT] == second, "A holds the new definition");
 
   // A second preprocessor on the same identifier table.
   PP_done(&f.pp);
-  TEST_ASSERT(nameA->userData == NULL, "PP_done() takes the definition of a macro out");
-  TEST_ASSERT(nameLine->userData == NULL, "PP_done() takes that of a predefined one out");
+  TEST_ASSERT(
+      nameA->userData[PP_IDENT_SLOT] == NULL, "PP_done() takes the definition of a macro out");
+  TEST_ASSERT(
+      nameLine->userData[PP_IDENT_SLOT] == NULL, "PP_done() takes that of a predefined one out");
   PP_init(&f.pp, &f.alloc, &f.tsm.sm, &f.idents, &f.strings);
   TEST_ASSERT(PP_findMacro(&f.pp, nameA) == NULL, "A is not defined in the second one");
   TEST_ASSERT(PP_findMacro(&f.pp, nameLine) != NULL, "the second one has the predefined macros");
@@ -179,9 +181,10 @@ static void test_second_live_preprocessor(void) {
       "#undef __has_builtin\n#undef __has_attribute\n#define A 1\nx\n");
   readTo(&f, "x");
   for (size_t i = 0; i != PP_BUILTIN_COUNT; ++i)
-    TEST_ASSERT(f.pp.builtinNames_[i]->userData == NULL, "no predefined macro is held");
+    TEST_ASSERT(
+        f.pp.builtinNames_[i]->userData[PP_IDENT_SLOT] == NULL, "no predefined macro is held");
   UniqString *nameA = StringTable_getString(&f.idents, StringRef_fromCString("A"));
-  TEST_ASSERT(nameA->userData != NULL, "A is held");
+  TEST_ASSERT(nameA->userData[PP_IDENT_SLOT] != NULL, "A is held");
   TEST_ASSERT_ABORTS_WITH(
       PP_init(&second, &f.alloc, &f.tsm.sm, &f.idents, &f.strings),
       "the user data of the table is claimed already",
@@ -198,7 +201,7 @@ static void test_done_twice(void) {
   UniqString *nameA = StringTable_getString(&f.idents, StringRef_fromCString("A"));
   PP_done(&f.pp);
   PP_done(&f.pp);
-  TEST_ASSERT(nameA->userData == NULL, "A holds nothing");
+  TEST_ASSERT(nameA->userData[PP_IDENT_SLOT] == NULL, "A holds nothing");
   PP_init(&f.pp, &f.alloc, &f.tsm.sm, &f.idents, &f.strings);
   TEST_ASSERT(PP_findMacro(&f.pp, nameA) == NULL, "A is not defined in the new preprocessor");
   // The new preprocessor was never started.

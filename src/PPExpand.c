@@ -19,13 +19,13 @@ static const Token s_endTok = {.kind = TOK_EOF};
 
 void PP_setMacro(PP *pp, UniqString *name, PPMacro *macro) {
   assert(macro != NULL && "macro cannot be NULL");
-  ((UniqStringM *)name)->userData = macro;
+  ((UniqStringM *)name)->userData[PP_IDENT_SLOT] = macro;
   bool inserted;
   UintptrVoidTable_insertKey(&pp->macros_, (uintptr_t)name, &inserted)->value = macro;
 }
 
 void PP_removeMacro(PP *pp, UniqString *name) {
-  ((UniqStringM *)name)->userData = NULL;
+  ((UniqStringM *)name)->userData[PP_IDENT_SLOT] = NULL;
   UintptrVoidTable_remove(&pp->macros_, (uintptr_t)name);
 }
 
