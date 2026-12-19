@@ -39,7 +39,7 @@ python3 -B utils/measure-layout.py tests/layout/fixtures.txt --expect /tmp/expec
 
 - **The one ABI rule that differs between the four targets:** unnamed bit-fields (zero-width or not) contribute their type's alignment to the record only on Linux AArch64 (`struct { char a; int :0; char b; }` is 8/4 there and 5/1 on the other three; a zero-width field keeps its alignment there even under `packed` or `#pragma pack(1)`). Task 5.
 - **`#pragma pack` against `packed` and `aligned`:** `#pragma pack` caps `aligned` and `_Alignas` on members but not `aligned` on the record; inside a `packed` record a member's `aligned(N)` is honoured and can lower an `int` to 2; any `#pragma pack(N)`, even 8 or 16, turns off the bit-field straddle rule. Tasks 4 and 5.
-- **Typedefs that change alignment:** `typedef int T __attribute__((aligned(1)))` makes `struct { char a; T b; }` 5/1; a raised typedef bit-field is placed at its alignment by GCC (Linux) but not by Clang (macOS); the typedef sugar is kept for diagnostics while the canonical type is the underlying one. Tasks 2, 4, 5.
+- **Typedefs that change alignment:** `typedef int T __attribute__((aligned(1)))` makes `struct { char a; T b; }` 5/1; a raised typedef bit-field is placed at its alignment by GCC (Linux) but not by Clang (macOS); the typedef sugar is kept for diagnostics, and the canonical type keeps the alignment (TY_ALIGNED). Tasks 2, 4, 5.
 - **Compatibility of the types the system headers redeclare:** arrays of unknown and known size, unprototyped and prototyped functions (with default argument promotions), parameters adjusted from arrays and functions, qualifiers on parameters, enums and their compatible integer type, the composite type of each. Task 3.
 - **Records that are empty, end in a flexible array, contain zero-length arrays or nest a record with a flexible array:** sizes 0, offsets without size, a flexible-array record inside another counted by its size. Task 4.
 
@@ -60,8 +60,8 @@ python3 -B utils/measure-layout.py tests/layout/fixtures.txt --expect /tmp/expec
   - `unsigned char defaultAttributeAligned` (16 on all four: `aligned` without an argument).
 - `utils/measure-layout.py` keeps the research script's behaviour: it reads the fixture format of the facts document (section 6.1), generates C, compiles for the four targets with Clang and the two Linux ones with GCC, reads the data from the assembler output, cross-checks Clang's bit-fields against its record dump in a separate run, and writes the expectation file. It is a developer tool (not run by `ctest`: it needs the cross compilers); `CLAUDE.md` says how to run it and that `tests/layout/expected.txt` is its output, never edited by hand.
 - **Hardening.** The research script turns any exception into an expected "error" (with `PATH=/nonexistent` it exits 0 and writes `expect … error`). The imported one tells apart: a fixture the compilers reject (an `error` expectation, only when every compiler that ran printed a diagnostic for the fixture's source and returned non-zero), a tool failure (compiler missing or crashing), missing or malformed assembler data, a non-contiguous bit-field, and a mismatch with Clang's record dump; any of the last four ends the run with a non-zero status and no output file. Rows (a test of the script with `python3 -B`, run by hand or by a small ctest test that needs only Python and a fake compiler: your call, documented): a missing compiler, a compiler that prints nothing, a fixture both compilers reject.
-- **The fixture format grows** (and the generator and the reader with it, the same attachment rules on both sides): `pack ...` lines may appear **inside** a record, between members (GCC applies the state at each member, Clang the state at the record's opening; the expectations record each compiler's result per target as usual); attributes on a nested record's `end` line are split: those written before the member name attach to the anonymous record type (C: after its closing brace), those after the name to the member (`end [TYPEATTR...] [NAME[DIM]... [MEMBERATTR...]]`); `enum TAG [packed] [aligned(N)] V...` (an aligned enumeration: Clang 18 gives `enum E { A = 1 } __attribute__((aligned(16)))` 4/16 and `struct { char a; enum E b; }` 32 bytes, GCC 4/4 and 8); `object` lines keep their attributes.
-- **New fixtures** (added to `tests/layout/fixtures.txt`, measured): a packed record with `unsigned char a:6; unsigned char b:4` (b at bit 6); `#pragma pack(2)` with a packed record `{ char a; unsigned int b:3; }` (2/2 in both); a packed record with a raised typedef bit-field `{ char a; T b:3; char c; }`, `T` = `int aligned(8)` (3/1, `c@2` in both); `pack(1)` at the opening and `pack()` before the second member (GCC 8/4, Clang 5/1), and the reverse direction, and inside a nested record; the anonymous member `struct { char x; int b; } __attribute__((packed));` (6/1, `b@2`) against the same with `packed` on the member after its name; an aligned enumeration as an ordinary member and as a bit-field type; and whatever else the review of the algorithm in Task 5 shows to be missing.
+- **The fixture format grows** (and the generator and the reader with it, the same attachment rules on both sides): `pack ...` lines may appear **inside** a record, between members (GCC uses the state at the record's closing brace, Clang the state at its opening; the expectations record each compiler's result per target as usual); attributes on a nested record's `end` line are split: `packed` and `aligned` written before the member name attach to the anonymous record type (C: after its closing brace), those after the name to the member (`end [TYPEATTR...] [NAME[DIM]... [MEMBERATTR...]]`); `alignas(N)` always attaches to the member, named or anonymous (C: `_Alignas(8) struct { char b; };` is a member specifier: `char a; _Alignas(8) struct { char b; }; char c` is 16/8, `b@8`, **`c@9`** in both compilers, a new fixture); `enum TAG [packed] [aligned(N)] V...` (an aligned enumeration: Clang 18 gives `enum E { A = 1 } __attribute__((aligned(16)))` 4/16 and `struct { char a; enum E b; }` 32 bytes, GCC 4/4 and 8); `object` lines keep their attributes.
+- **New fixtures** (added to `tests/layout/fixtures.txt`, measured): a packed record with `unsigned char a:6; unsigned char b:4` (b at bit 6); `#pragma pack(2)` with a packed record `{ char a; unsigned int b:3; }` (2/2 in both); a packed record with a raised typedef bit-field `{ char a; T b:3; char c; }`, `T` = `int aligned(8)` (3/1, `c@2` in both); `pack(1)` at the opening and `pack()` before the second member (GCC 8/4, Clang 5/1), and the reverse direction; `char a; pack(1) int b; pack() char c` (GCC 12/4 `b@4 c@8`: the closing state decides, not each member's); the same inside a nested record; the anonymous member `struct { char x; int b; } __attribute__((packed));` (6/1, `b@2`) against the same with `packed` on the member after its name; an aligned enumeration as an ordinary member and as a bit-field type; and whatever else the review of the algorithm in Task 5 shows to be missing.
 
 **Rows:** `test_target.c` asserts the new fields for each of the four targets. Run the hardened script on the imported fixtures and show that its output for them equals the imported `expected.txt` (`diff`), that it reports the three GCC/Clang differences of the facts (section 4.4), and the new fixtures' results; then commit the regenerated `expected.txt` with every fixture. The reader of Task 4 checks the number of fixtures and the exact set of fixtures expected to be errors, so a fixture silently turned into an error fails the tests.
 
@@ -209,12 +209,12 @@ QualType TypeTable_composite(TypeTable *tt, QualType a, QualType b);
 - Arrays: compatible elements; sizes equal when both are known; unknown (or variable) size is compatible with any size. Composite: the known size.
 - Functions: compatible return types; both prototyped: same count, same variadic, each parameter compatible after adjustment, ignoring top-level qualifiers; one unprototyped (`T f()`) and the other prototyped: compatible iff the prototype is not variadic and each parameter type is compatible with its default argument promotion (C11 6.7.6.3p15: `float` and `char`, `short` parameters are not); both unprototyped: compatible returns. Composite: the prototype, with composite parameter types.
 - Enumerations: an enumeration type is compatible with its compatible integer type; two different enumerations are not compatible with each other. (The enumeration rows are in Task 4, which completes enumerations.)
-- TY_ALIGNED is looked through: `int` and an aligned typedef of `int` are compatible; their composite keeps the TY_ALIGNED of whichever operand has it (Clang's behaviour; the composite is used for the declared type of a redeclared object, part 5).
+- TY_ALIGNED is looked through: `int` and an aligned typedef of `int` are compatible. `TypeTable_composite(tt, old, new)` is ordered (the earlier declaration's type, then the later one's): the result has the alignment of the **later** declaration's type (Clang 18 on all four targets: `typedef int T __attribute__((aligned(1)));` / `extern T x; extern int x;` gives `_Alignof(__typeof__(x)) == 4`, and `extern int y; extern T y;` gives 1); the rest of the composite as C11 says. Part 5 calls it with the earlier declaration first.
 - Arrays with a VLA bound: compatible with any array of compatible element type (C11 6.7.6.2p6: the behaviour is undefined if the sizes differ at run time); the composite of a VLA and a constant bound is the constant bound; of two VLAs, the first; `[*]` is compatible with any bound.
 - Records and enumerations: compatible only with themselves within one translation unit.
 - `char`, `signed char`, `unsigned char` are three incompatible types; `int` and `signed int` are one.
 
-**Rows** (each pair, both directions; composite where compatible):
+**Rows** (each pair, both directions for compatibility; composite where compatible, in the order given, earlier first):
 
 | a | b | Compatible | Composite |
 |---|---|---|---|
@@ -233,7 +233,9 @@ QualType TypeTable_composite(TypeTable *tt, QualType a, QualType b);
 | `long` | `long long` | no (distinct types, though the same size) | |
 | `size_t` (typedef) | `unsigned long` | yes | the typedef's canonical type |
 | `void (*)(void)` | `void (*)()` | yes | `void (*)(void)` |
-| `int` | aligned typedef of `int` | yes | the TY_ALIGNED type |
+| `int` (earlier) | aligned(1) typedef of `int` (later) | yes | the TY_ALIGNED type (alignment 1) |
+| aligned(1) typedef of `int` (earlier) | `int` (later) | yes | `int` (alignment 4) |
+| aligned(1) typedef (earlier) | aligned(2) typedef of `int` (later) | yes | alignment 2 |
 | `int[e]` (VLA) | `int[3]` | yes | `int[3]` |
 | `int (*)[e]` | `int (*)[*]` | yes | |
 
@@ -260,16 +262,17 @@ typedef struct RecordMember {
                              // for `aligned` without an argument)
   unsigned alignas;          // 0, or the _Alignas value
   bool packed;               // packed on the member
-  unsigned pragmaPack;       // the #pragma pack value in effect at this member (0: none)
 } RecordMember;
 
-/// Attributes of a record definition, and the #pragma pack state in effect at its opening
-/// brace; each RecordMember also carries the pack state in effect at its own declaration
-/// (`unsigned pragmaPack` in RecordMember). Which one decides a member's packing is the
-/// target's rule: on the Linux targets the member's (GCC), on the macOS targets the opening
-/// brace's (Clang): Linux `#pragma pack(1)` / `struct T { char a; #pragma pack() int b; }`
-/// is 8/4, macOS 5/1.
-typedef struct RecordAttrs { bool packed; unsigned alignedAttr; unsigned pragmaPack; } RecordAttrs;
+/// Attributes of a record definition, and the #pragma pack state at its opening brace and at
+/// its closing brace. Which one decides is the target's rule (measured): on the Linux targets
+/// the closing brace's (GCC lays the record out at its end: `struct S { char a; #pragma
+/// pack(1) int b; #pragma pack() char c; }` is 12/4 there, and `#pragma pack(1)` / `struct T
+/// { char a; #pragma pack() int b; }` is 8/4), on the macOS targets the opening brace's
+/// (Clang packs both by the opening state: T is 5/1; measure S with Clang and pin it).
+typedef struct RecordAttrs {
+  bool packed; unsigned alignedAttr; unsigned pragmaPackAtOpen; unsigned pragmaPackAtClose;
+} RecordAttrs;
 
 /// Lay out and complete a record made by TypeTable_newRecord() (Task 2). The members are
 /// copied into the table's arena; the caller's array need not outlive the call.
@@ -291,16 +294,21 @@ bool RecordType_findMember(QualType record, const UniqString *name, size_t *path
 /// complement, and whether its type is unsigned.
 typedef struct EnumValue { uint64_t lo, hi; bool isUnsigned; } EnumValue;
 /// Complete an enumeration made by TypeTable_newEnum() (Task 2) with the constants' values;
-/// \p packed and \p alignedAttr for its attributes. Sets the compatible integer type (facts
-/// section 5) and gives back each constant's type (Clang's rule) in \p constTypes. Returns
-/// false, setting nothing, if the values do not fit one integer type the rules allow: a
-/// value outside [LLONG_MIN, ULLONG_MAX], or a negative value with one above LLONG_MAX (Clang
-/// 18: `enumeration values exceed range of largest integer` for `{-1, 0xffffffffffffffffUL}`;
-/// GCC chooses `__int128` there: subc follows Clang and rejects, a named deviation, since the
-/// enumeration's type is not layout of a valid program in both compilers). Part 5 reports the
-/// error.
-bool TypeTable_completeEnum(TypeTable *tt, QualType en, const EnumValue *values, size_t count,
-                            bool packed, unsigned alignedAttr, QualType *constTypes);
+/// \p packed and \p alignedAttr for its attributes. Sets the compatible integer type and gives
+/// back each constant's type in \p constTypes. Values beyond 64 bits are accepted, as both
+/// compilers accept them, with the layout policy applied explicitly: the compatible type is
+/// chosen as GCC chooses it on the Linux targets (with no negative value the first of
+/// `unsigned int`, `unsigned long`, `unsigned __int128` holding all values; with a negative
+/// value `int`, `long`, `__int128`: `{-1, 0xffffffffffffffffUL}` is `__int128`, 16/16) and as
+/// Clang chooses it on the macOS targets (`long long` or `unsigned long long` beyond `long`'s
+/// range, the values then truncated to 64 bits: measure each boundary row with Clang 18 and pin
+/// its type and values). Each constant's type: `int` if its value fits `int`, else the
+/// compatible type (Clang's rule, on every target). \p warning receives Clang's warning text
+/// when Clang gives one (`enumeration values exceed range of largest integer` for a negative
+/// value with one above LLONG_MAX), empty otherwise; part 5 reports it.
+void TypeTable_completeEnum(TypeTable *tt, QualType en, const EnumValue *values, size_t count,
+                            bool packed, unsigned alignedAttr, QualType *constTypes,
+                            StringBuffer *warning);
 QualType EnumType_compatibleType(QualType en);
 /// The alignment of an enumeration type: its compatible type's, raised by `aligned` on the
 /// definition on the macOS targets (Clang: 4/16 for `aligned(16)`); on the Linux targets GCC
@@ -319,7 +327,7 @@ unsigned TypeTable_objectAlign(TypeTable *tt, QualType t, unsigned alignedAttr,
 void PragmaPack_init(PragmaPack *pp);
 void PragmaPack_done(PragmaPack *pp);
 /// Apply one action (TokenStream's PragmaPackAction with its value and label); reports Clang's
-/// warnings through \p sm at \p loc (pop on an empty stack, pop to a label not pushed, a value
+/// warnings through \p sm at \p loc (pop on an empty stack, a value
 /// not 1/2/4/8/16, and `show`'s `value of #pragma pack(show) == N`).
 void PragmaPack_apply(PragmaPack *pp, SourceMgr *sm, SMLoc loc, PragmaPackAction action,
                       bool hasValue, unsigned value, const UniqString *label);
@@ -335,7 +343,7 @@ unsigned PragmaPack_current(const PragmaPack *pp);   // 0: no packing
 
 **The fixture reader.** `LayoutFixture` reads `tests/layout/expected.txt` (format: facts section 6.1 as Task 1 extended it): it builds each fixture's typedefs, enums, records and objects through the API above (objects through `TypeTable_objectAlign()`, never by reproducing the expected answer), with the pack state of its `pack` lines (also between members), the attributes of a nested record's `end` line attached as the format says, and for each `expect` line whose targets include the target under test compares the size, alignment, member offsets and bit-field positions (`bB:W`) with what was built. `test_record_layout.c` runs every fixture without bit-fields for each of the four targets and fails listing each mismatching fixture, target and value. It asserts the total number of fixtures in the file and the exact list of fixtures expected to be errors (both compilers reject them; part 5's sema reports them), so a fixture that silently became an error, or disappeared, fails the test.
 
-**Rows:** besides the fixture file, unit rows for: the enum table of facts section 5 (each row: compatible type and each constant's type); the enumeration boundaries: `{-1, 0xffffffffffffffffUL}` and a value of `1 << 100` rejected (false), `{0, 0xffffffffffffffffUL}` unsigned long; an aligned enumeration's alignment per target; the compatibility rows moved here from Task 3: `enum E` (compatible type `unsigned int`) with `unsigned int` (compatible) and with `int` (not); `PragmaPack`: push/pop/nested/labels/a label never pushed/reset/0/invalid values/pop on empty with Clang's texts; `RecordType_findMember` through two levels of anonymous members, with the path; member traversal in declaration order including unnamed bit-fields and anonymous members, after completion and after the caller's member array was freed; a record's identity (two records with the same members are different types); `TypeTable_objectAlign()` with `aligned` raising and lowering and `_Alignas` raising.
+**Rows:** besides the fixture file, unit rows for: the enum table of facts section 5 (each row: compatible type and each constant's type); the enumeration boundaries, per target, with their compatible type, size, constants' types and the warning: `{-1, 0xffffffffffffffffUL}` (Linux `__int128` 16/16; macOS as Clang 18 gives it, with the warning), a value of `1 << 100` (Linux `unsigned __int128`; macOS as Clang 18 gives it), `{0, 0xffffffffffffffffUL}` (unsigned long everywhere); an aligned enumeration's alignment per target; the compatibility rows moved here from Task 3: `enum E` (compatible type `unsigned int`) with `unsigned int` (compatible) and with `int` (not); `PragmaPack`: push/pop/nested/labels/a label never pushed/reset/0/invalid values/pop on empty with Clang's texts; `RecordType_findMember` through two levels of anonymous members, with the path; member traversal in declaration order including anonymous members, after completion and after the caller's member array was freed (unnamed bit-fields: Task 5); a record's identity (two records with the same members are different types); `TypeTable_objectAlign()` with `aligned` raising and lowering and `_Alignas` raising.
 
 - [ ] **Step 1:** Write the reader and the rows; see them fail.
 - [ ] **Step 2:** Implement; replace Task 2's internal helper for the `__builtin_va_list` records with this API if Task 2 used one.
@@ -347,9 +355,9 @@ unsigned PragmaPack_current(const PragmaPack *pp);   // 0: no packing
 **Files:**
 - Modify: the layout code of Task 4; `tests/unit/test_record_layout.c` (all fixtures now, bit-fields included)
 
-**The algorithm** (facts section 4.1 with its unit corrected, Clang 18 = GCC 13 except section 4.4; the fixtures decide where the prose is silent or wrong): the field's alignment from its declared type (an attributed typedef's alignment; an aligned enumeration's alignment on macOS), 1 **bit** if packed (record or field) and the width is not zero, raised by `aligned(N)` on the field, capped by `#pragma pack` when the width is not zero (the pragma is ignored for zero-width fields); placement: a zero-width field, or a field that would straddle an aligned unit of its type when no `#pragma pack` is in effect, moves to the next multiple of its alignment, otherwise it continues at the next free bit (an explicit `aligned(N)` on the field still aligns it); the record's alignment gets the field's alignment, except that an unnamed bit-field contributes 1 unless `Target::unnamedBitFieldAffectsAlign` (Linux AArch64, where a zero-width field contributes its type's alignment even under `packed` or `pack(1)`); data size rounds to the byte, a following ordinary member starts at the next suitably aligned byte, inside the bit-field's unit if it fits; in a union every bit-field is at 0. **On the Linux targets, a bit-field whose declared type is a typedef with a raised `aligned` is placed at a multiple of that alignment (GCC, facts section 4.4), except in a packed record, where both compilers pack it (`packed { char a; T b:3; char c; }` with `T` = `int aligned(8)` is 3/1, `c@2`); on the macOS targets it is not (Clang).** The combination of `packed` with `#pragma pack` follows the fixtures (`pack(2)` with packed `{ char a; unsigned int b:3; }` is 2/2 in both compilers). Enum bit-fields take the enumeration's compatible type for their unit and alignment (and an aligned enumeration's alignment on macOS).
+**The algorithm** (facts section 4.1 with its unit corrected, Clang 18 = GCC 13 except section 4.4; the fixtures decide where the prose is silent or wrong): the field's alignment from its declared type (an attributed typedef's alignment; an aligned enumeration's alignment on macOS), 1 **bit** if packed (record or field) and the width is not zero, raised by `aligned(N)` on the field, capped by `#pragma pack` when the width is not zero (the pragma is ignored for zero-width fields); placement: a zero-width field, or a field that would straddle an aligned unit of its type when no `#pragma pack` is in effect, moves to the next multiple of its alignment, otherwise it continues at the next free bit (an explicit `aligned(N)` on the field still aligns it); the record's alignment gets the field's alignment, except that an unnamed bit-field contributes 1 unless `Target::unnamedBitFieldAffectsAlign` (Linux AArch64, where a zero-width field contributes its type's alignment even under `packed` or `pack(1)`); data size rounds to the byte, a following ordinary member starts at the next suitably aligned byte, inside the bit-field's unit if it fits; in a union every bit-field is at 0. **On the Linux targets, a bit-field whose declared type is a typedef with a raised `aligned` is placed at a multiple of that alignment (GCC, facts section 4.4), unless its effective alignment is lowered: by `packed` on the record or on the field, or by `#pragma pack`, where GCC uses the effective (packed or capped) alignment instead (`T` = `int aligned(8)`: `packed { char a; T b:3; char c; }` is 3/1 `c@2`; `{ char a; T b:3 packed; char c; }` 3/1 `c@2`; `{ char a; T b:3; char c; }` under `pack(2)` 4/2 `c@2`; all three are new fixtures); on the macOS targets it is not (Clang).** The combination of `packed` with `#pragma pack` follows the fixtures (`pack(2)` with packed `{ char a; unsigned int b:3; }` is 2/2 in both compilers). Enum bit-fields take the enumeration's compatible type for their unit and alignment (and an aligned enumeration's alignment on macOS).
 
-**Rows:** every fixture of `expected.txt` on the four targets, zero mismatches (the three of section 4.4 included, with GCC's result on Linux and Clang's on macOS); and unit rows for a bit-field's signedness as the type table reports it (plain `char` per `charSigned`, enum per its compatible type, `_Bool` unsigned).
+**Rows:** every fixture of `expected.txt` on the four targets, zero mismatches (the three of section 4.4 included, with GCC's result on Linux and Clang's on macOS); member traversal of a record with unnamed and zero-width bit-fields (they are members, in order, with their bit offsets); and unit rows for a bit-field's signedness as the type table reports it (plain `char` per `charSigned`, enum per its compatible type, `_Bool` unsigned).
 
 - [ ] **Step 1:** Enable the bit-field fixtures; see them fail.
 - [ ] **Step 2:** Implement.
