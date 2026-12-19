@@ -1,0 +1,3 @@
+same      a.out.h
+same      aio.h
+same      aliases.h
