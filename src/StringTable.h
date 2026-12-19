@@ -51,7 +51,8 @@ typedef struct UniqStringM {
   /// serves one client at a time, for all the strings of a table: the client claims it with
   /// StringTable_claimUserData() and gives it back with StringTable_releaseUserData(). The
   /// preprocessor claims slot PP_IDENT_SLOT, whose identifiers hold the macro definitions (see
-  /// PP_init()).
+  /// PP_init()); the compiler proper's identifier table claims slot IDENT_TABLE_SLOT, whose
+  /// identifiers lead to their records (see IdentTable_init()).
   void *userData[STRING_TABLE_USER_SLOTS];
   /// Flexible array member containing the null-terminated string data
   char data[];

@@ -39,6 +39,7 @@ extern int test_bumpallocator_main(void);
 extern int test_terminal_main(void);
 extern int test_testsourcemgr_main(void);
 extern int test_string_table_main(void);
+extern int test_ident_table_main(void);
 extern int test_stringref_void_table_main(void);
 extern int test_parsestring_main(void);
 extern int test_parsehostfloat_main(void);
@@ -93,6 +94,7 @@ static Test tests[] = {
     {"terminal", test_terminal_main},
     {"testsourcemgr", test_testsourcemgr_main},
     {"string_table", test_string_table_main},
+    {"ident_table", test_ident_table_main},
     {"stringref_void_table", test_stringref_void_table_main},
     {"parsestring", test_parsestring_main},
     {"parsehostfloat", test_parsehostfloat_main},

@@ -24,6 +24,7 @@ add_executable(all_tests
     test_hello.c
     test_host_file_access.c
     test_host_types.c
+    test_ident_table.c
     test_include_defaults.c
     test_include_next.c
     test_include_search.c
@@ -101,6 +102,7 @@ add_test(NAME algo COMMAND all_tests algo)
 add_test(NAME bumpallocator COMMAND all_tests bumpallocator)
 add_test(NAME terminal COMMAND all_tests terminal)
 add_test(NAME string_table COMMAND all_tests string_table)
+add_test(NAME ident_table COMMAND all_tests ident_table)
 add_test(NAME stringref_void_table COMMAND all_tests stringref_void_table)
 add_test(NAME parsestring COMMAND all_tests parsestring)
 add_test(NAME parsehostfloat COMMAND all_tests parsehostfloat)
