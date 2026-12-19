@@ -41,6 +41,12 @@ static const Target s_x86_64Linux = {
     .int16Type = TARGET_INT_SHORT,
     .int32Type = TARGET_INT_INT,
     .int64Type = TARGET_INT_LONG,
+    .longDoubleAlign = 16,
+    .int128Size = 16,
+    .int128Align = 16,
+    .vaListKind = TARGET_VA_LIST_X86_64_SYSV,
+    .unnamedBitFieldAffectsAlign = false,
+    .defaultAttributeAligned = 16,
 };
 
 /// AArch64 Linux, little-endian.
@@ -75,6 +81,12 @@ static const Target s_aarch64Linux = {
     .int16Type = TARGET_INT_SHORT,
     .int32Type = TARGET_INT_INT,
     .int64Type = TARGET_INT_LONG,
+    .longDoubleAlign = 16,
+    .int128Size = 16,
+    .int128Align = 16,
+    .vaListKind = TARGET_VA_LIST_AAPCS64,
+    .unnamedBitFieldAffectsAlign = true,
+    .defaultAttributeAligned = 16,
 };
 
 /// AArch64 macOS.
@@ -109,6 +121,12 @@ static const Target s_arm64Macos = {
     .int16Type = TARGET_INT_SHORT,
     .int32Type = TARGET_INT_INT,
     .int64Type = TARGET_INT_LLONG,
+    .longDoubleAlign = 8,
+    .int128Size = 16,
+    .int128Align = 16,
+    .vaListKind = TARGET_VA_LIST_CHAR_PTR,
+    .unnamedBitFieldAffectsAlign = false,
+    .defaultAttributeAligned = 16,
 };
 
 /// x86-64 macOS.
@@ -143,6 +161,12 @@ static const Target s_x86_64Macos = {
     .int16Type = TARGET_INT_SHORT,
     .int32Type = TARGET_INT_INT,
     .int64Type = TARGET_INT_LLONG,
+    .longDoubleAlign = 16,
+    .int128Size = 16,
+    .int128Align = 16,
+    .vaListKind = TARGET_VA_LIST_X86_64_SYSV,
+    .unnamedBitFieldAffectsAlign = false,
+    .defaultAttributeAligned = 16,
 };
 
 /// What the predefined macros say about an integer type, apart from its size.

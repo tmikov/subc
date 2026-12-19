@@ -1,0 +1,128 @@
+#ifndef TYPEINTERNAL_H
+#define TYPEINTERNAL_H
+
+/// \file TypeInternal.h
+/// The representation of the types of a TypeTable, shared by the files that implement Type.h.
+/// Nothing else may include it, but the unit tests (for TypeTable_setDegenerateHash()).
+
+#include "Type.h"
+
+/// A type. Made only by the table; never changed once made, except a record or an enumeration
+/// when it is completed.
+typedef struct Type {
+  /// The kind; selects the member of \c u.
+  TypeKind kind;
+  /// The next type made with the same structure hash (see TypeTable::unique_), or NULL.
+  const struct Type *hashNext;
+  /// The canonical form: {this type, 0} for a canonical type.
+  QualType canon;
+  /// The size in bytes of a built-in, complex or pointer type, and of a complete record or
+  /// enumeration; 0 for the others, whose size is computed from their parts.
+  uint64_t size;
+  /// The alignment in bytes, for the same types as \c size.
+  unsigned align;
+  /// What the kind needs.
+  union {
+    /// TY_COMPLEX.
+    struct {
+      /// The built-in real or integer element type.
+      const struct Type *elem;
+    } complex;
+    /// TY_POINTER.
+    struct {
+      /// The type pointed to, sugar and qualifiers kept.
+      QualType pointee;
+    } pointer;
+    /// TY_ARRAY.
+    struct {
+      /// The table that made it, to make its qualified forms.
+      TypeTable *table;
+      /// The element type, sugar and qualifiers kept.
+      QualType elem;
+      /// The kind of bound.
+      ArrayBound bound;
+      /// The number of elements of an ARRAY_BOUND_CONSTANT array; 0 for the others.
+      uint64_t size;
+      /// The size expression of an ARRAY_BOUND_VARIABLE array; NULL for the others.
+      const void *sizeExpr;
+      /// For an ARRAY_BOUND_VARIABLE array: the one made by TypeTable_array() that this one is
+      /// a form of (itself, or the one whose qualified or canonical form it is); NULL for the
+      /// other bounds.
+      const struct Type *vlaOrigin;
+    } array;
+    /// TY_FUNCTION.
+    struct {
+      /// The return type, sugar and qualifiers kept.
+      QualType ret;
+      /// The adjusted parameter types, in the arena; NULL if there are none.
+      const QualType *params;
+      /// The number of parameters.
+      size_t count;
+      /// Whether the parameters end in `...`.
+      bool variadic;
+      /// Whether it has a prototype.
+      bool prototyped;
+    } function;
+    /// TY_STRUCT, TY_UNION and TY_ENUM.
+    struct {
+      /// The tag, or NULL for an anonymous one.
+      const UniqString *tag;
+      /// Whether it is complete.
+      bool complete;
+      /// Whether a complete record is too large (see QualType_isTooLarge()).
+      bool tooLarge;
+      /// The members of a complete record, in the arena.
+      const RecordMember *members;
+      /// The offset of each member, in bits.
+      const uint64_t *bitOffsets;
+      /// The number of members.
+      size_t memberCount;
+      /// The compatible integer type of a complete enumeration, a built-in type; NULL for a
+      /// record or an incomplete enumeration.
+      const struct Type *compatible;
+    } tag;
+    /// TY_ALIGNED.
+    struct {
+      /// The table that made it, to make its qualified forms.
+      TypeTable *table;
+      /// The canonical, unqualified type it gives an alignment, never itself TY_ALIGNED.
+      const struct Type *underlying;
+      /// The alignment in bytes.
+      unsigned align;
+    } aligned;
+    /// TY_TYPEDEF.
+    struct {
+      /// The name.
+      const UniqString *name;
+      /// The type it stands for, sugar and qualifiers kept.
+      QualType underlying;
+      /// 0, or the alignment its `aligned` attribute gave it.
+      unsigned align;
+      /// Whether it is the table's __builtin_va_list, which diagnostics do not look through.
+      bool isBuiltinVaList;
+    } typedef_;
+  } u;
+} Type;
+
+/// \param tt The table.
+/// \param underlying A canonical, unqualified type, not TY_ALIGNED.
+/// \param align The alignment.
+/// \return the TY_ALIGNED type of \p underlying with \p align, unique per type and alignment.
+const Type *TypeTable_alignedType(TypeTable *tt, const Type *underlying, unsigned align);
+
+/// \param tt The table.
+/// \param vla A variable length array type.
+/// \param elem An element type.
+/// \return the form of \p vla with the element \p elem: the same variable length array, with
+///   its size expression, of another element type; unique per array and element. It is \p vla
+///   itself if \p elem is its element.
+const Type *TypeTable_vlaForm(TypeTable *tt, const Type *vla, QualType elem);
+
+/// For tests: make every type that the table makes unique by its structure share one key of
+/// TypeTable::unique_, so that every lookup compares structures (see sameStructure() in
+/// Type.c). Call it right after TypeTable_init().
+///
+/// \param tt The table, which has made no such type yet.
+void TypeTable_setDegenerateHash(TypeTable *tt);
+
+#endif // TYPEINTERNAL_H

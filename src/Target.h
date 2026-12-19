@@ -66,7 +66,26 @@ typedef enum TargetFloatFormat {
   TARGET_FLOAT_IEEE_QUAD,
 } TargetFloatFormat;
 
+/// The shape of __builtin_va_list on a target. Its layout follows from the kind.
+typedef enum TargetVaListKind {
+  /// The x86-64 System V ABI: an array of one struct __va_list_tag of 24 bytes, aligned to 8
+  /// (unsigned int gp_offset at 0, unsigned int fp_offset at 4, void *overflow_arg_area at 8,
+  /// void *reg_save_area at 16).
+  TARGET_VA_LIST_X86_64_SYSV,
+  /// The AAPCS64 ABI of AArch64: a struct __va_list of 32 bytes, aligned to 8 (void *__stack at
+  /// 0, void *__gr_top at 8, void *__vr_top at 16, int __gr_offs at 24, int __vr_offs at 28).
+  TARGET_VA_LIST_AAPCS64,
+  /// char *, as on Apple's arm64.
+  TARGET_VA_LIST_CHAR_PTR,
+} TargetVaListKind;
+
 /// The description of a target machine.
+///
+/// The alignment of every scalar type but long double equals its size on all the targets
+/// (_Bool, the character types, short, int, long, long long, __int128, float, double and
+/// pointers), so there is no field for those alignments, except int128Align, which goes with
+/// int128Size; longDoubleAlign gives that of long double. A complex type has twice the size of
+/// its real type and the same alignment.
 typedef struct Target {
   /// The canonical name: "x86_64-linux-gnu", "aarch64-linux-gnu", "arm64-apple-macos" or
   /// "x86_64-apple-macos".
@@ -129,6 +148,25 @@ typedef struct Target {
   TargetIntType int32Type;
   /// The type of int64_t; uint64_t is its unsigned counterpart.
   TargetIntType int64Type;
+  /// The alignment of long double in bytes: 16 on x86_64-linux-gnu, aarch64-linux-gnu and
+  /// x86_64-apple-macos, 8 on arm64-apple-macos (where long double is double).
+  unsigned char longDoubleAlign;
+  /// The size of __int128 and unsigned __int128 in bytes: 16 on all four targets.
+  unsigned char int128Size;
+  /// The alignment of __int128 and unsigned __int128 in bytes: 16 on all four targets.
+  unsigned char int128Align;
+  /// The shape of __builtin_va_list: TARGET_VA_LIST_X86_64_SYSV on x86_64-linux-gnu and
+  /// x86_64-apple-macos, TARGET_VA_LIST_AAPCS64 on aarch64-linux-gnu, TARGET_VA_LIST_CHAR_PTR
+  /// on arm64-apple-macos.
+  TargetVaListKind vaListKind;
+  /// Whether an unnamed bit-field, zero-width or not, contributes the alignment of its declared
+  /// type to the alignment of its record (a zero-width one even in a packed record or under
+  /// #pragma pack): true on aarch64-linux-gnu, false on the other three targets. On all four a
+  /// zero-width bit-field moves the next member to a boundary of its type.
+  bool unnamedBitFieldAffectsAlign;
+  /// The alignment in bytes that __attribute__((aligned)) without an argument gives: 16 on all
+  /// four targets (also on arm64-apple-macos, where __BIGGEST_ALIGNMENT__ is 8).
+  unsigned char defaultAttributeAligned;
 } Target;
 
 /// A version of an operating system: one to three numbers (14, 12.3, 12.3.1). A part that is

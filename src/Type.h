@@ -1,0 +1,729 @@
+#ifndef TYPE_H
+#define TYPE_H
+
+/// \file Type.h
+/// The types of C11 and of the extensions subc accepts, with their sizes and alignments on a
+/// target.
+///
+/// A TypeTable belongs to one compilation. It owns unique Type objects in an arena: every
+/// distinct type structure exists once, so asking twice for "pointer to const int" gives the
+/// same object. Structures, unions and enumerations are the exception: each is unique by
+/// identity, not by structure. A variable length array is never shared either: each one holds
+/// its own size expression.
+///
+/// A QualType is a type with its qualifiers, passed by value and accessed only through the
+/// functions below. A typedef is sugar: a named alias over its underlying type, kept so that
+/// diagnostics can name `size_t`. The canonical form of a QualType removes that sugar, except
+/// what changes layout: a typedef with an `aligned` attribute has as canonical type a TY_ALIGNED
+/// type over its underlying type, which keeps the alignment through arrays, pointees,
+/// qualifiers and members. Two QualTypes are the same type iff their canonical forms are equal.
+///
+/// A qualifier on an array type belongs to its element type (C11 6.7.3p9): QualType_withQuals()
+/// and QualType_canonical() move it there.
+///
+/// Types stay valid as long as the arena given to TypeTable_init(). The table itself must stay
+/// where TypeTable_init() put it, neither moved nor copied: array and aligned types hold its
+/// address. A function given a qualified array type (or an array type and qualifiers) may make
+/// the array type of the qualified element with the table that made the array, so that table
+/// must still be alive, and queries that look read-only (QualType_withQuals(),
+/// QualType_canonical(), ArrayType_element(), ...) may allocate in its arena. The UniqString
+/// names given to TypeTable_typedef(), TypeTable_newRecord(), TypeTable_newEnum() and in a
+/// RecordMember are kept by pointer: they must outlive the types.
+
+#include "BumpAlloc.h"
+#include "StringBuffer.h"
+#include "StringTable.h"
+#include "Target.h"
+#include "UintptrVoidTable.h"
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+/// The kind of a type. The integer kinds are in rank order.
+typedef enum TypeKind {
+  /// void.
+  TY_VOID,
+  /// _Bool.
+  TY_BOOL,
+  /// char, a type of its own whether signed or not (Target::charSigned).
+  TY_CHAR,
+  /// signed char.
+  TY_SCHAR,
+  /// unsigned char.
+  TY_UCHAR,
+  /// short.
+  TY_SHORT,
+  /// unsigned short.
+  TY_USHORT,
+  /// int.
+  TY_INT,
+  /// unsigned int.
+  TY_UINT,
+  /// long.
+  TY_LONG,
+  /// unsigned long.
+  TY_ULONG,
+  /// long long.
+  TY_LLONG,
+  /// unsigned long long.
+  TY_ULLONG,
+  /// __int128.
+  TY_INT128,
+  /// unsigned __int128.
+  TY_UINT128,
+  /// float.
+  TY_FLOAT,
+  /// double.
+  TY_DOUBLE,
+  /// long double.
+  TY_LDOUBLE,
+  /// _Complex of a real floating type, or (GNU) of an integer type.
+  TY_COMPLEX,
+  /// A pointer.
+  TY_POINTER,
+  /// An array, of any bound (ArrayBound).
+  TY_ARRAY,
+  /// A function, prototyped or not.
+  TY_FUNCTION,
+  /// A structure.
+  TY_STRUCT,
+  /// A union.
+  TY_UNION,
+  /// An enumeration.
+  TY_ENUM,
+  /// Canonical: a type with the alignment an `aligned` attribute on a typedef gave it.
+  TY_ALIGNED,
+  /// Sugar: a named alias.
+  TY_TYPEDEF,
+} TypeKind;
+
+/// The qualifier bits of a QualType.
+enum {
+  /// const.
+  QUAL_CONST = 1,
+  /// volatile.
+  QUAL_VOLATILE = 2,
+  /// restrict.
+  QUAL_RESTRICT = 4,
+};
+
+struct Type;
+
+/// A type with its qualifiers, passed by value. Accessed only through the functions below.
+typedef struct QualType {
+  /// The type, sugar included.
+  const struct Type *type;
+  /// The qualifiers written on it (QUAL_*), beside those a typedef in \c type may carry.
+  unsigned quals;
+} QualType;
+
+/// The bound of an array type.
+typedef enum ArrayBound {
+  /// T[N].
+  ARRAY_BOUND_CONSTANT,
+  /// T[]: incomplete.
+  ARRAY_BOUND_UNKNOWN,
+  /// T[*]: a variable length array of unspecified size, in prototype scope only.
+  ARRAY_BOUND_STAR,
+  /// T[e], e not an integer constant expression: a variable length array.
+  ARRAY_BOUND_VARIABLE,
+} ArrayBound;
+
+/// The largest alignment in bytes an attribute may give (`aligned(N)`, `_Alignas(N)`, on a
+/// record, a member, a typedef, an enumeration or an object): 2^28. Layout holds alignments in
+/// bits in an `unsigned`. GCC 13 rejects more (`requested alignment '536870912' exceeds object
+/// file maximum 268435456`); Clang 18 accepts 2^29 without honouring it. Sema caps the values
+/// it gives the table; the table asserts it.
+#define TYPE_MAX_ALIGN (1u << 28)
+
+/// A member of a structure or a union, as written in its definition.
+typedef struct RecordMember {
+  /// The name; NULL for an unnamed bit-field or an anonymous structure or union member.
+  const UniqString *name;
+  /// The type; for an anonymous member, its structure or union type.
+  QualType type;
+  /// The width of a bit-field; -1 if the member is not a bit-field.
+  int bitWidth;
+  /// 0, or the N of `aligned(N)` on the member (Target::defaultAttributeAligned for `aligned`
+  /// without an argument); the largest of several; at most TYPE_MAX_ALIGN.
+  unsigned alignedAttr;
+  /// 0, or the value of `_Alignas` on the member; the largest of several; at most
+  /// TYPE_MAX_ALIGN.
+  unsigned alignAs;
+  /// Whether the member has the `packed` attribute.
+  bool packed;
+} RecordMember;
+
+/// The attributes of a structure or union definition, and the `#pragma pack` state at its
+/// opening and at its closing brace (0: no packing). Which state lays the record out is the
+/// target's rule, measured: on the Linux targets the closing brace's, as GCC lays a record out
+/// at its end (`struct S { char a; #pragma pack(1) int b; #pragma pack() char c; }` is 12/4,
+/// and after `#pragma pack(1)`, `struct T { char a; #pragma pack() int b; }` is 8/4); on the
+/// macOS targets the opening brace's, as Clang does (S is 12/4, T 5/1).
+typedef struct RecordAttrs {
+  /// Whether the definition has the `packed` attribute.
+  bool packed;
+  /// 0, or the N of `aligned(N)` on the definition (Target::defaultAttributeAligned for
+  /// `aligned` without an argument); of several, as the target combines them (see
+  /// TypeTable_typeAligned()); at most TYPE_MAX_ALIGN.
+  unsigned alignedAttr;
+  /// The value of `#pragma pack` at the opening brace; 0 for none.
+  unsigned pragmaPackAtOpen;
+  /// The value of `#pragma pack` at the closing brace; 0 for none.
+  unsigned pragmaPackAtClose;
+} RecordAttrs;
+
+/// The value of an enumeration constant: 128 bits in two's complement, and whether its type
+/// is unsigned (the value of a signed type is negative if bit 127 is set).
+typedef struct EnumValue {
+  /// The low 64 bits.
+  uint64_t lo;
+  /// The high 64 bits.
+  uint64_t hi;
+  /// Whether the type of the value is unsigned.
+  bool isUnsigned;
+} EnumValue;
+
+/// The types of one compilation. All fields are private.
+typedef struct TypeTable {
+  /// The target whose sizes and alignments the types have.
+  const Target *target_;
+  /// The compilation's identifiers, where the names of the built-in records' members are.
+  StringTable *strings_;
+  /// Holds the types; owned by the caller.
+  BumpAlloc *alloc_;
+  /// The hash of a type's structure -> the last type made with that hash, whose
+  /// Type::hashNext leads to the others: the unique types other than the built-in ones, the
+  /// complex ones, records and enumerations.
+  UintptrVoidTable unique_;
+  /// The built-in types, indexed by kind, TY_VOID to TY_LDOUBLE.
+  const struct Type *builtin_[TY_LDOUBLE + 1];
+  /// The complex types made so far, indexed by the kind of their element; NULL for none yet.
+  const struct Type *complex_[TY_LDOUBLE + 1];
+  /// The typedef __builtin_va_list; its type is NULL until it is first asked for.
+  QualType vaList_;
+  /// The typedefs __int128_t and __uint128_t; NULL types until first asked for.
+  QualType int128T_, uint128T_;
+  /// For tests: whether every structure hash is the same key of \c unique_ (see
+  /// TypeTable_setDegenerateHash()).
+  bool degenerateHash_;
+} TypeTable;
+
+/// Initialize a table with the built-in types of \p target.
+///
+/// \param tt The table to initialize (must not be NULL).
+/// \param target The target (must not be NULL); it must outlive the table.
+/// \param alloc Holds the types (must not be NULL); it must outlive the types.
+/// \param strings The compilation's identifiers (must not be NULL), where the table puts the
+///   names of the members of the built-in records (see TypeTable_vaList()); it must outlive the
+///   table.
+void TypeTable_init(TypeTable *tt, const Target *target, BumpAlloc *alloc, StringTable *strings);
+
+/// Free the table's own memory. The types stay valid as long as the arena, but no function may
+/// make a type with the table any more.
+///
+/// \param tt The table (must not be NULL).
+void TypeTable_done(TypeTable *tt);
+
+/// \param tt The table (must not be NULL).
+/// \return the target of the table.
+const Target *TypeTable_target(const TypeTable *tt);
+
+/// \param tt The table (must not be NULL).
+/// \param kind A kind from TY_VOID to TY_LDOUBLE.
+/// \return the built-in type of that kind, unqualified.
+QualType TypeTable_builtin(TypeTable *tt, TypeKind kind);
+
+/// \param tt The table (must not be NULL).
+/// \param elementKind A real floating kind, or (GNU) an integer kind other than TY_BOOL.
+/// \return the complex type of that element type, unqualified.
+QualType TypeTable_complex(TypeTable *tt, TypeKind elementKind);
+
+/// \param tt The table (must not be NULL).
+/// \param pointee The type pointed to; its sugar and qualifiers are kept.
+/// \return the pointer type, unqualified.
+QualType TypeTable_pointer(TypeTable *tt, QualType pointee);
+
+/// An array type. A constant, unknown or star bound array is unique like every other type. A
+/// variable length array is not: each call with ARRAY_BOUND_VARIABLE makes a new type holding
+/// \p sizeExpr, and two such types are never the same type. The qualifiers of \p elem stay on
+/// the element.
+///
+/// \param tt The table (must not be NULL).
+/// \param elem The element type, a complete object type; its sugar and qualifiers are kept.
+/// \param bound The kind of bound.
+/// \param size The number of elements of an ARRAY_BOUND_CONSTANT array; ignored for the others.
+/// \param sizeExpr An opaque pointer the caller owns (its expression for the bound) for
+///   ARRAY_BOUND_VARIABLE; ignored for the others.
+/// \return the array type, unqualified.
+QualType TypeTable_array(
+    TypeTable *tt,
+    QualType elem,
+    ArrayBound bound,
+    uint64_t size,
+    const void *sizeExpr);
+
+/// A function type. \p params are the parameter types as written; the type stores them
+/// adjusted (C11 6.7.6.3p7-8, 6.7.6.3p15): an array becomes a pointer to its element (the
+/// array's qualifiers on the element), a function a pointer to it, and the top-level qualifiers
+/// are dropped (with any typedef that carries them, but not the sugar under it, nor the
+/// alignment an `aligned` typedef gave the type: `typedef size_t *const SP;` gives `int (SP)`
+/// the parameter `size_t *`). Parameter names and qualifiers that matter only to a declaration
+/// are not part of a function type.
+///
+/// \param tt The table (must not be NULL).
+/// \param ret The return type; its sugar and qualifiers are kept.
+/// \param params The parameter types; may be NULL if \p count is 0.
+/// \param count The number of parameters; 0 for `T (void)` and for an unprototyped function.
+/// \param variadic Whether the parameters end in `...` (only with \p prototyped).
+/// \param prototyped false for `T ()`: no parameter information (then \p count is 0).
+/// \return the function type, unqualified.
+QualType TypeTable_function(
+    TypeTable *tt,
+    QualType ret,
+    const QualType *params,
+    size_t count,
+    bool variadic,
+    bool prototyped);
+
+/// A typedef named \p name of \p underlying. When \p align is not 0, an `aligned` attribute
+/// gave the typedef that alignment (raising or lowering): its canonical type is then the
+/// TY_ALIGNED type of the canonical type of \p underlying with that alignment, unique per type
+/// and alignment, whose size is that of \p underlying and whose alignment is \p align.
+///
+/// The table makes one typedef per name, underlying type (sugar and qualifiers included) and
+/// alignment: asking again gives the same object.
+///
+/// \param tt The table (must not be NULL).
+/// \param name The name (must not be NULL); it must outlive the types.
+/// \param underlying The type it stands for; its sugar and qualifiers are kept.
+/// \param align 0, or a power of two: the alignment in bytes the attribute gave; of several
+///   `aligned` attributes, as the target combines them (see TypeTable_typeAligned()); at most
+///   TYPE_MAX_ALIGN.
+/// \return the typedef type, unqualified.
+QualType
+TypeTable_typedef(TypeTable *tt, const UniqString *name, QualType underlying, unsigned align);
+
+/// Combine the `aligned` attributes of one structure or union definition, or of one typedef,
+/// as the target's reference compiler does: call it for each attribute in the order given
+/// below, starting from 0, and give the result to RecordAttrs::alignedAttr or
+/// TypeTable_typedef().
+///
+/// On the Linux targets GCC sets the alignment at each attribute, so the last one it applies
+/// wins, raising or lowering: `struct __attribute__((aligned(8))) A { char c; }
+/// __attribute__((aligned(4)));` is aligned to 4, `typedef int T __attribute__((aligned(16),
+/// aligned(8)));` to 8. It applies those of a definition in source order (after `struct`, then
+/// after the closing brace); those of a typedef declarator first, then those among the
+/// declaration specifiers after the type specifier, then those before it, each group in source
+/// order (`typedef __attribute__((aligned(16))) int U __attribute__((aligned(2)));` is aligned to
+/// 16, `typedef int __attribute__((aligned(2))) V __attribute__((aligned(16)));` to 2). On the
+/// macOS targets Clang takes the largest (8, 16, 16 and 16). On a member or an object both take
+/// the largest (see RecordMember::alignedAttr and TypeTable_objectAlign()), and on an
+/// enumeration Clang does (see TypeTable_completeEnum()).
+///
+/// \param tt The table (must not be NULL).
+/// \param sofar 0, or what the attributes before \p next give.
+/// \param next The N of the next `aligned(N)` (Target::defaultAttributeAligned for `aligned`
+///   without an argument), a power of two, at most TYPE_MAX_ALIGN.
+/// \return what the attributes up to \p next give.
+unsigned TypeTable_typeAligned(const TypeTable *tt, unsigned sofar, unsigned next);
+
+/// \param tt The table (must not be NULL).
+/// \return the built-in typedef __builtin_va_list of the target: on x86-64 an array of one
+///   `struct __va_list_tag`, on Linux AArch64 a `struct __va_list`, on Apple's arm64 `char *`.
+///   The names of the records' members (`gp_offset`, `__stack`, ...) are strings of the
+///   table's StringTable, so that a program finds them (`ap->gp_offset`, as GCC and Clang
+///   accept it); the tags and the name of the typedef are strings of no StringTable.
+QualType TypeTable_vaList(TypeTable *tt);
+
+/// \param tt The table (must not be NULL).
+/// \param isUnsigned Whether to give __uint128_t rather than __int128_t.
+/// \return the built-in typedef __int128_t of __int128, or __uint128_t of unsigned __int128.
+QualType TypeTable_int128Typedef(TypeTable *tt, bool isUnsigned);
+
+/// A new structure or union type, incomplete. Two calls give two types, whatever the tags.
+///
+/// \param tt The table (must not be NULL).
+/// \param isUnion Whether it is a union.
+/// \param tag The tag, or NULL for an anonymous one.
+/// \return the record type, unqualified.
+QualType TypeTable_newRecord(TypeTable *tt, bool isUnion, const UniqString *tag);
+
+/// A new enumeration type, incomplete. Two calls give two types, whatever the tags.
+///
+/// \param tt The table (must not be NULL).
+/// \param tag The tag, or NULL for an anonymous one.
+/// \return the enumeration type, unqualified.
+QualType TypeTable_newEnum(TypeTable *tt, const UniqString *tag);
+
+/// \param t A type.
+/// \param quals Qualifier bits to add.
+/// \return \p t with \p quals added. On an array type (or a TY_ALIGNED one over an array) they
+///   go to the element type.
+QualType QualType_withQuals(QualType t, unsigned quals);
+
+/// \param t A type.
+/// \return the canonical form of \p t: typedef sugar removed (a TY_ALIGNED type kept), the
+///   qualifiers merged and moved from an array type to its element type.
+QualType QualType_canonical(QualType t);
+
+/// \param a A type.
+/// \param b A type.
+/// \return whether \p a and \p b are the same QualType, sugar included.
+bool QualType_equals(QualType a, QualType b);
+
+/// \param a A type.
+/// \param b A type.
+/// \return whether \p a and \p b are the same type: their canonical forms are equal.
+bool QualType_isSame(QualType a, QualType b);
+
+/// Whether \p a and \p b are compatible types (C11 6.2.7). Their qualifiers must be the same
+/// set, at every level. Typedef sugar is looked through, and so is the alignment an `aligned`
+/// attribute gave a typedef: an aligned typedef of `int` is compatible with `int`. Otherwise:
+/// - pointers: compatible pointees;
+/// - arrays: compatible elements, and the same number of elements when both bounds are
+///   constant; an unknown, `[*]` or variable bound is compatible with any bound;
+/// - functions: compatible return types, and when both have prototypes, the same number of
+///   parameters, both variadic or neither, each parameter compatible after adjustment (its
+///   top-level qualifiers ignored); a prototype and a function without one are compatible when
+///   the prototype is not variadic and no parameter type is changed by the default argument
+///   promotions (`char`, `short`, `_Bool`, `float` and their kin are; an enumeration parameter
+///   is judged by its compatible integer type, and an incomplete one makes them incompatible,
+///   as in Clang);
+/// - structures and unions: each only with itself;
+/// - an enumeration: with itself, and when complete with its compatible integer type (see
+///   EnumType_compatibleType());
+/// - other types: only the same type (`char`, `signed char` and `unsigned char` are three;
+///   `long` and `long long` two, even of one size).
+///
+/// \param a A type.
+/// \param b A type.
+/// \return whether they are compatible; the order does not matter.
+bool QualType_compatible(QualType a, QualType b);
+
+/// The composite type of two compatible types (C11 6.2.7p3), canonical (without typedef
+/// sugar), with \p b preferred where C11 leaves a choice, as Clang 18 merges types. An array
+/// has the constant bound of either, else the variable bound of either (\p b's of two), else
+/// `[*]` if either has it; a function has the prototype of either, with the composite parameter
+/// types; the parts are composite types; of an enumeration and its compatible integer type, the
+/// integer type.
+///
+/// The order decides alignment, which Clang keeps as sugar and so takes from the side it keeps:
+/// when \p a and \p b are the same type apart from the alignment `aligned` typedefs gave them,
+/// \p b; otherwise, at each pointer, array and function, the side whose part already is the
+/// composite part apart from alignment (\p b first; for an array, among the sides with the
+/// bound the composite takes; for a function, every part), with all its alignment; else a new
+/// type of the composite parts, without an alignment of its own. Clang prefers the later
+/// declaration's type for an object and the earlier one's for a function: after
+/// `typedef int T1 __attribute__((aligned(1)));`, `extern T1 x[3]; extern int x[];` gives `x`
+/// the type `T1[3]` (alignment 1), `extern int y; extern T1 y;` gives `T1` and
+/// `void f(T1 *); void f(int *);` gives `void (T1 *)`.
+///
+/// A pointer type made anew keeps the qualifiers of the two, as C11 and GCC have it; Clang 18
+/// drops them there: after `extern void (*const p)(int (*)[], int (*)[3]);` and `extern void
+/// (*const p)(int (*)[3], int (*)[]);` it lets the program assign to `p`.
+///
+/// \param tt The table (must not be NULL).
+/// \param a A type: of two declarations of an object, the earlier one's; of a function, the
+///   later one's.
+/// \param b The type preferred, compatible with \p a (see QualType_compatible()): of two
+///   declarations of an object, the later one's; of a function, the earlier one's.
+/// \return the composite type.
+QualType TypeTable_composite(TypeTable *tt, QualType a, QualType b);
+
+/// \param t A type.
+/// \return the kind of the type object of \p t itself: TY_TYPEDEF for a typedef, TY_ALIGNED
+///   for an aligned type.
+TypeKind QualType_typeKind(QualType t);
+
+/// \param t A type.
+/// \return the kind of the canonical type of \p t, looking through a TY_ALIGNED type: never
+///   TY_TYPEDEF or TY_ALIGNED.
+TypeKind QualType_kind(QualType t);
+
+/// \param t A type.
+/// \return the qualifiers of the canonical form of \p t (none on an array type).
+unsigned QualType_quals(QualType t);
+
+/// \param t A type.
+/// \return the alignment an `aligned` attribute on a typedef gave the canonical type of \p t
+///   (its TY_ALIGNED type), or 0 if none did.
+unsigned QualType_alignedAttr(QualType t);
+
+/// \param t A type.
+/// \return whether \p t is a complete object type; false for an incomplete type (void, an array
+///   of unknown bound, a structure, union or enumeration not completed) and for a function
+///   type. A variable length array is complete.
+bool QualType_isComplete(QualType t);
+
+/// \param t A type.
+/// \return whether \p t is a complete object type whose size is known at compile time: false
+///   for a variable length array (of either bound) or an array of them, and wherever
+///   QualType_isComplete() is false.
+bool QualType_hasConstantSize(QualType t);
+
+/// \param tt The table that made \p t (must not be NULL).
+/// \param t An integer type or a complete enumeration type, perhaps under typedefs, qualifiers
+///   and an `aligned` attribute.
+/// \return whether it is signed: plain `char` per Target::charSigned, an enumeration as its
+///   compatible integer type (see EnumType_compatibleType()), `_Bool` unsigned. A bit-field is
+///   signed or not as its declared type is.
+bool TypeTable_isSignedInteger(const TypeTable *tt, QualType t);
+
+/// The size in bytes from which a type is too large (see QualType_isTooLarge()): 2^61. Sizes
+/// and offsets are kept in bits in 64 bits, so no type has a size of 2^61 bytes or more. Clang
+/// 18 has the same limit for an array on the four targets: `char c[(1ULL << 61) - 1]` is
+/// accepted, `char a[1ULL << 61]` and `__int128 b[1ULL << 57]` are errors.
+#define TYPE_SIZE_LIMIT (UINT64_C(1) << 61)
+
+/// Whether \p t is too large: its size in bytes would be TYPE_SIZE_LIMIT or more. That is
+/// - an array of constant bound whose element's size times its bound reaches the limit (an
+///   element of size 0 never does), or an array of any bound whose element is too large: Clang
+///   18 reports `array is too large (N elements)`, N being the bound, and sema reports it so;
+/// - a structure or union that TypeTable_completeRecord() found too large;
+/// - a typedef, an aligned type or a qualified form of one of these.
+///
+/// A too large type has no size: QualType_sizeOf() must not be asked for it, and a record with
+/// a member of that type is too large itself.
+///
+/// \param t A type.
+/// \return whether it is too large; false for an incomplete type and a function type.
+bool QualType_isTooLarge(QualType t);
+
+/// \param t A complete object type of constant size (see QualType_hasConstantSize()), not too
+///   large (see QualType_isTooLarge()).
+/// \return its size in bytes, below TYPE_SIZE_LIMIT.
+uint64_t QualType_sizeOf(QualType t);
+
+/// \param t A complete object type, or an array of unknown bound.
+/// \return its alignment in bytes; that of a TY_ALIGNED type is its attribute's.
+unsigned QualType_alignOf(QualType t);
+
+/// \param t A type whose canonical type is a pointer type (a TY_ALIGNED one looked through).
+/// \return the canonical type pointed to.
+QualType PointerType_pointee(QualType t);
+
+/// \param t A type whose canonical type is an array type (a TY_ALIGNED one looked through).
+/// \return the canonical element type, with the qualifiers of \p t.
+QualType ArrayType_element(QualType t);
+
+/// \param t A type whose canonical type is an array type (a TY_ALIGNED one looked through).
+/// \return the kind of its bound.
+ArrayBound ArrayType_bound(QualType t);
+
+/// \param t A type whose canonical type is an array type (a TY_ALIGNED one looked through).
+/// \return the number of elements of an ARRAY_BOUND_CONSTANT array; 0 for the other bounds.
+uint64_t ArrayType_size(QualType t);
+
+/// \param t A type whose canonical type is an array type (a TY_ALIGNED one looked through).
+/// \return the size expression of an ARRAY_BOUND_VARIABLE array; NULL for the other bounds.
+const void *ArrayType_sizeExpr(QualType t);
+
+/// \param t A type whose canonical type is a function type.
+/// \return the canonical return type.
+QualType FunctionType_return(QualType t);
+
+/// \param t A type whose canonical type is a function type.
+/// \return the number of parameters; 0 for an unprototyped function.
+size_t FunctionType_paramCount(QualType t);
+
+/// \param t A type whose canonical type is a function type.
+/// \param i The index of a parameter, below FunctionType_paramCount().
+/// \return the canonical, adjusted type of the parameter.
+QualType FunctionType_param(QualType t, size_t i);
+
+/// \param t A type whose canonical type is a function type.
+/// \return whether its parameters end in `...`.
+bool FunctionType_isVariadic(QualType t);
+
+/// \param t A type whose canonical type is a function type.
+/// \return whether it has a prototype (false for `T ()`).
+bool FunctionType_isPrototyped(QualType t);
+
+/// \param t A type whose canonical type is a structure, union or enumeration type (a TY_ALIGNED
+///   one looked through).
+/// \return its tag, or NULL for an anonymous one.
+const UniqString *TagType_tag(QualType t);
+
+/// Lay out and complete a structure or union made by TypeTable_newRecord(). Each member is
+/// placed at the next offset that is a multiple of its alignment (every member of a union at
+/// 0): the alignment of its type (an `aligned` typedef's own), lowered to 1 by `packed` on the
+/// member or on the record, then raised by `aligned(N)` and `_Alignas` on the member (so that
+/// in a packed record `aligned(2)` places an `int` at a multiple of 2; without `packed`, lowering
+/// by `aligned` is ignored), then capped by `#pragma pack` (which caps `aligned` and `_Alignas`
+/// on members too). The record's alignment is the largest of its members', raised, never
+/// capped, by `aligned` on the definition; its size the end of its last member (the largest
+/// member of a union) rounded up to its alignment. A flexible array member or a zero-length
+/// array has its element's alignment and no size; an empty record is 0 bytes aligned to 1.
+///
+/// A record is too large (see QualType_isTooLarge()) when a member's type is too large, or when
+/// its size would be TYPE_SIZE_LIMIT bytes or more, so that its size or a member's offset in
+/// bits would not fit 64 bits. It is completed all the same, and its members are recorded, but
+/// it has no size and the offsets of its members are unspecified. Neither compiler rejects such
+/// a record (Clang wraps its size silently, GCC accepts one below 2^63 bytes); sema reports it.
+///
+/// Bit-fields are placed in bits, as the target's reference compiler places them (GCC on the
+/// Linux targets, Clang on the macOS targets): each at the next free bit unless it must move
+/// to a multiple of its alignment (a zero-width field always does; without `#pragma pack`, a
+/// field that would straddle a unit of its type's alignment does), packed ones aligned to 1
+/// bit; an ordinary member after them at the next byte that suits it, perhaps inside the last
+/// bit-field's unit; in a union every bit-field at 0, taking its width rounded up to the byte.
+/// An unnamed bit-field gives its record no alignment, except on a target where
+/// Target::unnamedBitFieldAffectsAlign. Where the compilers differ: GCC always moves a field
+/// whose type an `aligned` typedef aligned beyond its size (unless packed, under `#pragma
+/// pack`, or of a width that is that of an integer type at a multiple of that width:
+/// `typedef int T aligned(8); struct { char x[4]; T b:32; char c; }` has `b` at bit 32, `c` at
+/// 8), aligns a field with `aligned(N)` to the pragma's value when N is above it, checks the
+/// straddle after moving a field to its `aligned(N)`, and aligns a field whose width is that of
+/// an integer type, at a multiple of that width, to the width (raising the record's alignment
+/// above that of a type a typedef lowered).
+///
+/// \param tt The table that made \p record (must not be NULL).
+/// \param record A structure or union type made by TypeTable_newRecord() and not completed
+///   (sugar and qualifiers are looked through).
+/// \param members The members in declaration order, with complete types of constant size but
+///   for a flexible array member last; copied into the table's arena, so the array need not
+///   outlive the call. A bit-field has a width no greater than its type's and no `_Alignas`.
+///   May be NULL if \p count is 0.
+/// \param count The number of members.
+/// \param attrs The attributes of the definition and the `#pragma pack` state (must not be
+///   NULL).
+void TypeTable_completeRecord(
+    TypeTable *tt,
+    QualType record,
+    const RecordMember *members,
+    size_t count,
+    const RecordAttrs *attrs);
+
+/// \param t A type whose canonical type is a complete structure or union type (a TY_ALIGNED one
+///   looked through).
+/// \return the number of its members, unnamed bit-fields and anonymous members included.
+size_t RecordType_memberCount(QualType t);
+
+/// \param t A type whose canonical type is a complete structure or union type (a TY_ALIGNED one
+///   looked through).
+/// \param i The index of a member, below RecordType_memberCount(), in declaration order.
+/// \return the member, with its attributes, as given to TypeTable_completeRecord().
+const RecordMember *RecordType_member(QualType t, size_t i);
+
+/// \param t A type whose canonical type is a complete structure or union type (a TY_ALIGNED one
+///   looked through).
+/// \param i The index of a member, below RecordType_memberCount().
+/// \return the offset of the member from the start of the record, in bits.
+uint64_t RecordType_memberBitOffset(QualType t, size_t i);
+
+/// Find the member named \p name, also among the members of anonymous members (to any depth
+/// within \p maxDepth); the first one in declaration order.
+///
+/// \param t A type whose canonical type is a complete structure or union type (a TY_ALIGNED one
+///   looked through).
+/// \param name The name (must not be NULL).
+/// \param path Receives the indices of the members from \p t to the one found: path[0] is a
+///   member of \p t, path[1] a member of its type (an anonymous member's), and so on (must not
+///   be NULL; room for \p maxDepth indices).
+/// \param maxDepth The most members a path may have (at least 1).
+/// \param depth Receives the number of indices in \p path (must not be NULL).
+/// \param bitOffset Receives the offset of the member from the start of \p t, in bits (must not
+///   be NULL).
+/// \return false if there is no such member within \p maxDepth; then the outputs are
+///   unspecified.
+bool RecordType_findMember(
+    QualType t,
+    const UniqString *name,
+    size_t *path,
+    size_t maxDepth,
+    size_t *depth,
+    uint64_t *bitOffset);
+
+/// Complete an enumeration made by TypeTable_newEnum() with the values of its constants: set
+/// its compatible integer type, size and alignment, and give back the type and value of each
+/// constant.
+///
+/// The compatible type: with no negative value, the first of `unsigned int` and `unsigned long`
+/// that holds every value, even if all fit `int`; with a negative value, the first of `int` and
+/// `long`; a packed enumeration takes the first of the character type, `short`, `int` and
+/// `long` (signed if a value is negative, unsigned otherwise). Beyond `long` the target decides,
+/// as its reference compiler does: on the Linux targets `unsigned __int128` or `__int128`
+/// (GCC: `{-1, 0xffffffffffffffffUL}` is `__int128`, 16/16), on the macOS targets `unsigned long
+/// long` or `long long` (Clang: 8/8).
+///
+/// The constants' types and values are Clang's on every target, whatever the compatible type:
+/// `int` if the value fits `int`, else the type Clang chooses for the enumeration (`long long`
+/// or `unsigned long long` beyond `long`), with the value converted to it, so truncated to 64
+/// bits beyond them (`enum E { A = -1, B = 0xffffffffffffffffUL }` gives `B` type `long long`,
+/// value -1; `enum F { C = (__int128)1 << 100 }` gives `C` type `unsigned long long`, value 0).
+///
+/// \param tt The table that made \p en (must not be NULL).
+/// \param en An enumeration type made by TypeTable_newEnum() and not completed (sugar and
+///   qualifiers are looked through).
+/// \param values The values of the constants, in order; may be NULL if \p count is 0.
+/// \param count The number of constants.
+/// \param packed Whether the enumeration has the `packed` attribute.
+/// \param alignedAttr 0, or the N of `aligned(N)` on the definition, the largest of several (see
+///   EnumType_align()); at most TYPE_MAX_ALIGN.
+/// \param constTypes Receives the type of each constant (\p count of them; may be NULL if
+///   \p count is 0).
+/// \param constValues Receives the value of each constant, converted to its type (\p count of
+///   them; may be NULL if \p count is 0).
+/// \param warning Receives the text of the warning Clang gives, if it gives one, `enumeration
+///   values exceed range of largest integer` (a negative value with one above the range of
+///   `long long`); nothing is appended otherwise (initialized, must not be NULL).
+void TypeTable_completeEnum(
+    TypeTable *tt,
+    QualType en,
+    const EnumValue *values,
+    size_t count,
+    bool packed,
+    unsigned alignedAttr,
+    QualType *constTypes,
+    EnumValue *constValues,
+    StringBuffer *warning);
+
+/// \param t A type whose canonical type is a complete enumeration type (a TY_ALIGNED one looked
+///   through).
+/// \return its compatible integer type, a built-in type, unqualified.
+QualType EnumType_compatibleType(QualType t);
+
+/// \param t A type whose canonical type is a complete enumeration type (a TY_ALIGNED one looked
+///   through).
+/// \return the alignment of the enumeration type (not of a TY_ALIGNED type over it): that of its
+///   compatible type, except that on the macOS targets `aligned(N)` on the definition sets it to
+///   N, raising or lowering, as Clang does (4/16 for `aligned(16)`, 4/1 for `aligned(1)`); GCC,
+///   the reference of the Linux targets, ignores the attribute there (4/4), and so does subc.
+unsigned EnumType_align(QualType t);
+
+/// The alignment of an object (a variable) of type \p t with the given attributes on its
+/// declaration: `aligned(N)` sets it, raising or lowering (`int o __attribute__((aligned(1)))`
+/// has alignment 1 in both GCC and Clang); `_Alignas(N)` raises it, the type's or the
+/// attribute's, never lowers it (lowering is a constraint violation that is not reported here).
+///
+/// \param tt The table (must not be NULL).
+/// \param t A complete object type, or an array of unknown bound.
+/// \param alignedAttr 0, or the N of `aligned(N)` (Target::defaultAttributeAligned for
+///   `aligned` without an argument); the largest of several; at most TYPE_MAX_ALIGN.
+/// \param alignAs 0, or the value of `_Alignas`; the largest of several; at most
+///   TYPE_MAX_ALIGN.
+/// \return the alignment in bytes.
+unsigned TypeTable_objectAlign(TypeTable *tt, QualType t, unsigned alignedAttr, unsigned alignAs);
+
+/// Append \p t to \p out, spelled as Clang spells it in diagnostics, without the quotes:
+/// `const int *`, `size_t`, `int (*)(char)`, `struct S`, `int[3]`, `_Complex float`. A TY_ALIGNED
+/// type is spelled as its underlying type. An anonymous record or enumeration is
+/// `struct (unnamed struct)` (Clang adds where it was declared). The bound of a variable length
+/// array is spelled `*`, as the table does not know its expression.
+///
+/// \param t A type.
+/// \param out Receives the text (initialized, must not be NULL).
+void QualType_print(QualType t, StringBuffer *out);
+
+/// Append \p t to \p out quoted as Clang quotes a type in diagnostics: `'int'`, and when typedef
+/// sugar hides a different spelling, the type without it: `'size_t' (aka 'unsigned long')`,
+/// `'size_t *' (aka 'unsigned long *')`. As in Clang, __builtin_va_list is not looked through,
+/// nor a typedef directly of an anonymous record or enumeration.
+///
+/// \param t A type.
+/// \param out Receives the text (initialized, must not be NULL).
+void QualType_printQuoted(QualType t, StringBuffer *out);
+
+#endif // TYPE_H

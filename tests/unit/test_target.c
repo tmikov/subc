@@ -1,6 +1,6 @@
 /// \file test_target.c
 /// Tests for the Target module: the lookup of a target by name, the host target, the sizes of
-/// the integer types and the predefined macros.
+/// the integer types, the facts that layout needs and the predefined macros.
 
 #include "CompilerSupport.h"
 #include "PPFixture.h"
@@ -1140,6 +1140,7 @@ static void testHost(void) {
   TEST_ASSERT(host->longSize == sizeof(long), "the size of long");
   TEST_ASSERT(host->pointerSize == sizeof(void *), "the size of a pointer");
   TEST_ASSERT(host->longDoubleSize == sizeof(long double), "the size of long double");
+  TEST_ASSERT(host->longDoubleAlign == _Alignof(long double), "the alignment of long double");
   TEST_ASSERT(Target_getIntSize(host, host->wcharType) == sizeof(wchar_t), "the size of wchar_t");
   TEST_ASSERT(host->charSigned == (CHAR_MIN < 0), "the signedness of char");
   TEST_ASSERT(
@@ -1230,6 +1231,40 @@ static void testMacosDescriptions(void) {
       "long double is x87 extended on x86_64-apple-macos");
 }
 
+/// The layout facts of one target, as GCC and Clang measure them.
+typedef struct LayoutFactsRow {
+  /// The canonical name of the target.
+  const char *name;
+  /// The expected Target::longDoubleAlign.
+  unsigned longDoubleAlign;
+  /// The expected Target::vaListKind.
+  TargetVaListKind vaListKind;
+  /// The expected Target::unnamedBitFieldAffectsAlign.
+  bool unnamedBitFieldAffectsAlign;
+} LayoutFactsRow;
+
+/// Test the facts of the targets that the layout of types needs beyond the sizes.
+static void testLayoutFacts(void) {
+  static const LayoutFactsRow rows[] = {
+      {"x86_64-linux-gnu", 16, TARGET_VA_LIST_X86_64_SYSV, false},
+      {"aarch64-linux-gnu", 16, TARGET_VA_LIST_AAPCS64, true},
+      {"arm64-apple-macos", 8, TARGET_VA_LIST_CHAR_PTR, false},
+      {"x86_64-apple-macos", 16, TARGET_VA_LIST_X86_64_SYSV, false},
+  };
+  for (size_t i = 0; i < COUNT_OF(rows); ++i) {
+    const Target *t = Target_find(StringRef_fromCString(rows[i].name));
+    TEST_ASSERT(t != NULL, "the target is known");
+    TEST_ASSERT(t->longDoubleAlign == rows[i].longDoubleAlign, "the alignment of long double");
+    TEST_ASSERT(t->int128Size == 16, "the size of __int128");
+    TEST_ASSERT(t->int128Align == 16, "the alignment of __int128");
+    TEST_ASSERT(t->vaListKind == rows[i].vaListKind, "the kind of __builtin_va_list");
+    TEST_ASSERT(
+        t->unnamedBitFieldAffectsAlign == rows[i].unnamedBitFieldAffectsAlign,
+        "whether an unnamed bit-field affects the alignment of its record");
+    TEST_ASSERT(t->defaultAttributeAligned == 16, "the alignment of aligned without an argument");
+  }
+}
+
 int test_target_main(void) {
   testFind();
   testFindMacos();
@@ -1241,6 +1276,7 @@ int test_target_main(void) {
   testHost();
   testIntSizes();
   testIntSigned();
+  testLayoutFacts();
 
   TEST_PASS();
   return 0;

@@ -1,0 +1,561 @@
+/// \file test_type_compat.c
+/// Unit tests for compatible types and composite types: arrays of each bound, pointers,
+/// prototyped and unprototyped functions with the default argument promotions, qualifiers,
+/// the distinct integer types, typedefs, aligned typedefs and records, on the four targets.
+
+#include "Type.h"
+
+#include "test_common.h"
+
+#include <string.h>
+
+/// The four targets.
+static const char *const kTargetNames[4] = {
+    "x86_64-linux-gnu",
+    "aarch64-linux-gnu",
+    "arm64-apple-macos",
+    "x86_64-apple-macos",
+};
+
+/// A type table over one target, with a string table for the names the tests give.
+typedef struct CompatFixture {
+  /// Holds the strings and the types.
+  BumpAlloc alloc;
+  /// The names of typedefs and tags.
+  StringTable strings;
+  /// The table under test.
+  TypeTable tt;
+} CompatFixture;
+
+/// Start a fixture on the target named \p targetName.
+///
+/// \param f The fixture to initialize.
+/// \param targetName The name of a known target.
+static void CompatFixture_init(CompatFixture *f, const char *targetName) {
+  const Target *target = Target_find(StringRef_fromCString(targetName));
+  TEST_ASSERT(target, "the target is known");
+  BumpAlloc_init(&f->alloc, 4096, 65536, 1024);
+  StringTable_init(&f->strings, &f->alloc);
+  TypeTable_init(&f->tt, target, &f->alloc, &f->strings);
+}
+
+/// Free a fixture.
+///
+/// \param f The fixture.
+static void CompatFixture_done(CompatFixture *f) {
+  TypeTable_done(&f->tt);
+  StringTable_done(&f->strings);
+  BumpAlloc_done(&f->alloc);
+}
+
+/// \param f The fixture.
+/// \param text A NUL-terminated name.
+/// \return \p text interned in the fixture's string table.
+static const UniqString *name(CompatFixture *f, const char *text) {
+  return StringTable_getString(&f->strings, StringRef_fromCString(text));
+}
+
+/// \param f The fixture.
+/// \param kind A built-in kind.
+/// \return the built-in type of that kind.
+static QualType builtin(CompatFixture *f, TypeKind kind) {
+  return TypeTable_builtin(&f->tt, kind);
+}
+
+/// \param f The fixture.
+/// \return the type void.
+static QualType voidT(CompatFixture *f) {
+  return TypeTable_builtin(&f->tt, TY_VOID);
+}
+
+/// \param f The fixture.
+/// \param elem The element type.
+/// \param size The number of elements.
+/// \return the array type `elem[size]`.
+static QualType arrayOf(CompatFixture *f, QualType elem, uint64_t size) {
+  return TypeTable_array(&f->tt, elem, ARRAY_BOUND_CONSTANT, size, NULL);
+}
+
+/// \param f The fixture.
+/// \param elem The element type.
+/// \return the array type `elem[]`.
+static QualType arrayUnknown(CompatFixture *f, QualType elem) {
+  return TypeTable_array(&f->tt, elem, ARRAY_BOUND_UNKNOWN, 0, NULL);
+}
+
+/// \param f The fixture.
+/// \param pointee The pointee.
+/// \return the pointer type `pointee *`.
+static QualType ptr(CompatFixture *f, QualType pointee) {
+  return TypeTable_pointer(&f->tt, pointee);
+}
+
+/// \param f The fixture.
+/// \param ret The return type.
+/// \param params The parameter types.
+/// \param count The number of parameters.
+/// \param variadic Whether the parameters end in `...`.
+/// \return the prototyped function type.
+static QualType
+proto(CompatFixture *f, QualType ret, const QualType *params, size_t count, bool variadic) {
+  return TypeTable_function(&f->tt, ret, params, count, variadic, true);
+}
+
+/// \param f The fixture.
+/// \param ret The return type.
+/// \return the unprototyped function type `ret ()`.
+static QualType noProto(CompatFixture *f, QualType ret) {
+  return TypeTable_function(&f->tt, ret, NULL, 0, false, false);
+}
+
+/// \param f The fixture.
+/// \param ret The return type.
+/// \param param The type of the one parameter.
+/// \return the function type `ret (param)`.
+static QualType proto1(CompatFixture *f, QualType ret, QualType param) {
+  return proto(f, ret, &param, 1, false);
+}
+
+/// Spell \p t for a failure message.
+///
+/// \param t The type.
+/// \param sb Receives the spelling (initialized).
+/// \return the spelling.
+static const char *spell(QualType t, StringBuffer *sb) {
+  QualType_print(t, sb);
+  return sb->data;
+}
+
+/// Check that QualType_compatible() says \p expected for \p a and \p b, in both directions.
+///
+/// \param a A type.
+/// \param b A type.
+/// \param expected Whether they are compatible.
+static void expectCompatible(QualType a, QualType b, bool expected) {
+  if (QualType_compatible(a, b) != expected || QualType_compatible(b, a) != expected) {
+    StringBuffer sa, sbb;
+    StringBuffer_init(&sa);
+    StringBuffer_init(&sbb);
+    printf(
+        "  '%s' and '%s': expected %s\n",
+        spell(a, &sa),
+        spell(b, &sbb),
+        expected ? "compatible" : "incompatible");
+    StringBuffer_done(&sa);
+    StringBuffer_done(&sbb);
+    TEST_FAIL("QualType_compatible");
+  }
+}
+
+/// Check that the composite type of \p a and \p b (the one preferred) is \p expected, the
+/// same QualType, and that \p a and \p b are compatible in both directions.
+///
+/// \param tt The table.
+/// \param a A type: of an object, the earlier declaration's.
+/// \param b The type preferred: of an object, the later declaration's.
+/// \param expected The composite type.
+static void expectComposite(TypeTable *tt, QualType a, QualType b, QualType expected) {
+  expectCompatible(a, b, true);
+  QualType c = TypeTable_composite(tt, a, b);
+  if (!QualType_equals(c, expected)) {
+    StringBuffer sc, se;
+    StringBuffer_init(&sc);
+    StringBuffer_init(&se);
+    printf(
+        "  composite '%s', expected '%s' (alignments %u and %u)\n",
+        spell(c, &sc),
+        spell(expected, &se),
+        QualType_alignedAttr(c),
+        QualType_alignedAttr(expected));
+    StringBuffer_done(&sc);
+    StringBuffer_done(&se);
+    TEST_FAIL("TypeTable_composite");
+  }
+}
+
+/// Arrays: an unknown bound is compatible with any bound, two known bounds must be equal, and
+/// the composite has the known bound.
+///
+/// \param f The fixture.
+static void testArrays(CompatFixture *f) {
+  QualType intT = builtin(f, TY_INT);
+  QualType i3 = arrayOf(f, intT, 3);
+  QualType iu = arrayUnknown(f, intT);
+  expectComposite(&f->tt, iu, i3, i3);
+  expectComposite(&f->tt, i3, iu, i3);
+  expectCompatible(arrayOf(f, intT, 2), i3, false);
+  expectComposite(&f->tt, ptr(f, iu), ptr(f, arrayOf(f, intT, 5)), ptr(f, arrayOf(f, intT, 5)));
+  expectComposite(&f->tt, ptr(f, arrayOf(f, intT, 5)), ptr(f, iu), ptr(f, arrayOf(f, intT, 5)));
+  expectComposite(&f->tt, iu, iu, iu);
+
+  // The element types must be compatible, qualifiers included.
+  expectCompatible(arrayUnknown(f, builtin(f, TY_UINT)), i3, false);
+  expectCompatible(QualType_withQuals(iu, QUAL_CONST), i3, false);
+  expectComposite(
+      &f->tt,
+      QualType_withQuals(iu, QUAL_CONST),
+      QualType_withQuals(i3, QUAL_CONST),
+      QualType_withQuals(i3, QUAL_CONST));
+  // Of arrays: the composite of the elements.
+  expectComposite(
+      &f->tt, arrayOf(f, iu, 2), arrayUnknown(f, arrayOf(f, intT, 3)), arrayOf(f, i3, 2));
+}
+
+/// Variable length arrays: compatible with any array of a compatible element; the composite
+/// prefers a constant bound, then a variable one (the one preferred of two), then `[*]`.
+///
+/// \param f The fixture.
+static void testVla(CompatFixture *f) {
+  QualType intT = builtin(f, TY_INT);
+  int e1 = 0, e2 = 0;
+  QualType v1 = TypeTable_array(&f->tt, intT, ARRAY_BOUND_VARIABLE, 0, &e1);
+  QualType v2 = TypeTable_array(&f->tt, intT, ARRAY_BOUND_VARIABLE, 0, &e2);
+  QualType star = TypeTable_array(&f->tt, intT, ARRAY_BOUND_STAR, 0, NULL);
+  QualType i3 = arrayOf(f, intT, 3);
+  QualType iu = arrayUnknown(f, intT);
+  expectComposite(&f->tt, v1, i3, i3);
+  expectComposite(&f->tt, i3, v1, i3);
+  expectCompatible(ptr(f, v1), ptr(f, star), true);
+  expectComposite(&f->tt, ptr(f, v1), ptr(f, star), ptr(f, v1));
+  expectComposite(&f->tt, ptr(f, star), ptr(f, v1), ptr(f, v1));
+  expectComposite(&f->tt, v1, v2, v2);
+  expectComposite(&f->tt, v2, v1, v1);
+  expectComposite(&f->tt, v1, iu, v1);
+  expectComposite(&f->tt, iu, star, star);
+  expectComposite(&f->tt, star, iu, star);
+  expectComposite(&f->tt, star, i3, i3);
+  expectCompatible(
+      TypeTable_array(&f->tt, builtin(f, TY_LONG), ARRAY_BOUND_VARIABLE, 0, &e1), v1, false);
+
+  // Two VLAs whose elements differ in alignment: the one preferred, whole.
+  QualType t1 = TypeTable_typedef(&f->tt, name(f, "T1"), intT, 1);
+  QualType vt = TypeTable_array(&f->tt, t1, ARRAY_BOUND_VARIABLE, 0, &e2);
+  QualType c = TypeTable_composite(&f->tt, v1, vt);
+  TEST_ASSERT(ArrayType_bound(c) == ARRAY_BOUND_VARIABLE, "two VLAs: a VLA");
+  TEST_ASSERT(QualType_equals(c, QualType_canonical(vt)), "two VLAs: the one preferred");
+  QualType c2 = TypeTable_composite(&f->tt, vt, v1);
+  TEST_ASSERT(QualType_equals(c2, v1), "two VLAs: the one preferred, the other order");
+  // When the composite element is neither side's, the preferred VLA of that element.
+  QualType vpu = TypeTable_array(&f->tt, ptr(f, iu), ARRAY_BOUND_VARIABLE, 0, &e1);
+  QualType vp3 = TypeTable_array(&f->tt, ptr(f, i3), ARRAY_BOUND_UNKNOWN, 0, NULL);
+  QualType vpt = TypeTable_array(&f->tt, ptr(f, arrayUnknown(f, t1)), ARRAY_BOUND_VARIABLE, 0, &e2);
+  QualType c3 = TypeTable_composite(&f->tt, vp3, vpu);
+  TEST_ASSERT(QualType_equals(c3, TypeTable_composite(&f->tt, vpu, vp3)), "either order");
+  TEST_ASSERT(
+      ArrayType_bound(c3) == ARRAY_BOUND_VARIABLE && ArrayType_sizeExpr(c3) == &e1,
+      "the VLA's expression");
+  TEST_ASSERT(
+      QualType_equals(ArrayType_element(c3), ptr(f, i3)), "the composite element, int (*)[3]");
+  QualType c4 = TypeTable_composite(&f->tt, vp3, vpt);
+  TEST_ASSERT(ArrayType_sizeExpr(c4) == &e2, "the VLA's expression, aligned element");
+  TEST_ASSERT(
+      QualType_equals(ArrayType_element(c4), ptr(f, i3)), "an element built anew has no alignment");
+}
+
+/// Functions: prototyped against prototyped, prototyped against unprototyped (with the default
+/// argument promotions), unprototyped against unprototyped.
+///
+/// \param f The fixture.
+static void testFunctions(CompatFixture *f) {
+  QualType intT = builtin(f, TY_INT);
+  QualType charT = builtin(f, TY_CHAR);
+  QualType voidT = builtin(f, TY_VOID);
+  QualType fInt = proto1(f, intT, intT);
+  expectComposite(&f->tt, noProto(f, intT), fInt, fInt);
+  expectComposite(&f->tt, fInt, noProto(f, intT), fInt);
+  expectCompatible(noProto(f, intT), proto1(f, intT, charT), false);
+  expectCompatible(noProto(f, intT), proto1(f, intT, builtin(f, TY_FLOAT)), false);
+  QualType intVar = proto(f, intT, &intT, 1, true);
+  expectCompatible(noProto(f, intT), intVar, false);
+  expectComposite(&f->tt, fInt, proto1(f, intT, QualType_withQuals(intT, QUAL_CONST)), fInt);
+  expectComposite(
+      &f->tt,
+      proto1(f, intT, arrayUnknown(f, intT)),
+      proto1(f, intT, ptr(f, intT)),
+      proto1(f, intT, ptr(f, intT)));
+  QualType fP4 = proto1(f, intT, ptr(f, arrayOf(f, intT, 4)));
+  expectComposite(&f->tt, proto1(f, intT, ptr(f, arrayUnknown(f, intT))), fP4, fP4);
+  expectComposite(&f->tt, fP4, proto1(f, intT, ptr(f, arrayUnknown(f, intT))), fP4);
+  QualType fVoid = proto(f, voidT, NULL, 0, false);
+  expectComposite(&f->tt, ptr(f, fVoid), ptr(f, noProto(f, voidT)), ptr(f, fVoid));
+  expectComposite(&f->tt, ptr(f, noProto(f, voidT)), ptr(f, fVoid), ptr(f, fVoid));
+
+  // Each type changed by the default argument promotions; those that are not.
+  static const TypeKind promoted[] = {
+      TY_BOOL, TY_CHAR, TY_SCHAR, TY_UCHAR, TY_SHORT, TY_USHORT, TY_FLOAT};
+  for (size_t i = 0; i < sizeof(promoted) / sizeof(promoted[0]); ++i)
+    expectCompatible(noProto(f, intT), proto1(f, intT, builtin(f, promoted[i])), false);
+  static const TypeKind unchanged[] = {TY_INT, TY_UINT, TY_LONG, TY_ULLONG, TY_DOUBLE, TY_LDOUBLE};
+  for (size_t i = 0; i < sizeof(unchanged) / sizeof(unchanged[0]); ++i)
+    expectCompatible(noProto(f, intT), proto1(f, intT, builtin(f, unchanged[i])), true);
+  expectCompatible(noProto(f, intT), proto1(f, intT, TypeTable_complex(&f->tt, TY_FLOAT)), true);
+  expectCompatible(noProto(f, intT), proto1(f, intT, ptr(f, charT)), true);
+
+  // Two prototypes: the same number of parameters, both variadic or neither, each parameter
+  // compatible.
+  QualType two[2] = {intT, intT};
+  expectCompatible(fInt, proto(f, intT, two, 2, false), false);
+  expectCompatible(fInt, intVar, false);
+  expectCompatible(fVoid, proto1(f, voidT, intT), false);
+  expectCompatible(fInt, proto1(f, intT, builtin(f, TY_LONG)), false);
+  expectComposite(&f->tt, intVar, intVar, intVar);
+  // More parameters than the composite builds in its local array.
+  QualType manyU[10], many4[10];
+  for (size_t i = 0; i < 10; ++i) {
+    manyU[i] = ptr(f, arrayUnknown(f, intT));
+    many4[i] = i == 9 ? ptr(f, arrayOf(f, intT, 4)) : manyU[i];
+  }
+  expectComposite(
+      &f->tt,
+      proto(f, intT, manyU, 10, true),
+      proto(f, intT, many4, 10, true),
+      proto(f, intT, many4, 10, true));
+  expectComposite(
+      &f->tt,
+      proto(f, intT, many4, 10, true),
+      proto(f, intT, manyU, 10, true),
+      proto(f, intT, many4, 10, true));
+  expectCompatible(proto(f, intT, manyU, 10, true), proto(f, intT, manyU, 10, false), false);
+
+  // The return types must be compatible, qualifiers included.
+  expectCompatible(noProto(f, intT), noProto(f, builtin(f, TY_LONG)), false);
+  expectCompatible(
+      proto(f, QualType_withQuals(intT, QUAL_CONST), NULL, 0, false),
+      proto(f, intT, NULL, 0, false),
+      false);
+  expectComposite(&f->tt, noProto(f, intT), noProto(f, intT), noProto(f, intT));
+  QualType retU = noProto(f, ptr(f, arrayUnknown(f, intT)));
+  QualType ret3 = noProto(f, ptr(f, arrayOf(f, intT, 3)));
+  expectComposite(&f->tt, retU, ret3, ret3);
+  expectComposite(&f->tt, ret3, retU, ret3);
+  // A prototype and no prototype: the prototype, with the composite return type.
+  QualType protoRetU = proto1(f, ptr(f, arrayUnknown(f, intT)), intT);
+  expectComposite(&f->tt, protoRetU, ret3, proto1(f, ptr(f, arrayOf(f, intT, 3)), intT));
+  expectComposite(&f->tt, ret3, protoRetU, proto1(f, ptr(f, arrayOf(f, intT, 3)), intT));
+
+  // When neither side is the composite, a new function type keeps `...`, and a new pointer
+  // type the qualifiers.
+  QualType pu = ptr(f, arrayUnknown(f, intT));
+  QualType p3 = ptr(f, arrayOf(f, intT, 3));
+  const QualType u3[2] = {pu, p3}, threeU[2] = {p3, pu}, threeThree[2] = {p3, p3};
+  expectComposite(
+      &f->tt,
+      proto(f, voidT, u3, 2, true),
+      proto(f, voidT, threeU, 2, true),
+      proto(f, voidT, threeThree, 2, true));
+  expectComposite(
+      &f->tt,
+      QualType_withQuals(ptr(f, proto(f, voidT, u3, 2, false)), QUAL_CONST),
+      QualType_withQuals(ptr(f, proto(f, voidT, threeU, 2, false)), QUAL_CONST),
+      QualType_withQuals(ptr(f, proto(f, voidT, threeThree, 2, false)), QUAL_CONST));
+}
+
+/// Qualifiers, the distinct integer types, typedefs, pointers and records.
+///
+/// \param f The fixture.
+static void testScalars(CompatFixture *f) {
+  QualType intT = builtin(f, TY_INT);
+  QualType constInt = QualType_withQuals(intT, QUAL_CONST);
+  expectCompatible(constInt, intT, false);
+  expectCompatible(QualType_withQuals(intT, QUAL_VOLATILE), constInt, false);
+  expectComposite(&f->tt, constInt, constInt, constInt);
+  expectCompatible(builtin(f, TY_CHAR), builtin(f, TY_SCHAR), false);
+  expectCompatible(builtin(f, TY_CHAR), builtin(f, TY_UCHAR), false);
+  expectCompatible(builtin(f, TY_SCHAR), builtin(f, TY_UCHAR), false);
+  expectCompatible(builtin(f, TY_LONG), builtin(f, TY_LLONG), false);
+  expectCompatible(builtin(f, TY_INT), builtin(f, TY_UINT), false);
+  expectCompatible(builtin(f, TY_DOUBLE), builtin(f, TY_LDOUBLE), false);
+  expectCompatible(TypeTable_complex(&f->tt, TY_FLOAT), builtin(f, TY_FLOAT), false);
+  expectComposite(
+      &f->tt,
+      TypeTable_complex(&f->tt, TY_DOUBLE),
+      TypeTable_complex(&f->tt, TY_DOUBLE),
+      TypeTable_complex(&f->tt, TY_DOUBLE));
+
+  // size_t is the type it stands for; the composite has no sugar.
+  QualType ulong = builtin(f, TY_ULONG);
+  QualType sizeT = TypeTable_typedef(&f->tt, name(f, "size_t"), ulong, 0);
+  expectComposite(&f->tt, sizeT, ulong, ulong);
+  expectComposite(&f->tt, ulong, sizeT, ulong);
+  expectComposite(&f->tt, sizeT, sizeT, ulong);
+  expectComposite(&f->tt, ptr(f, sizeT), ptr(f, ulong), ptr(f, ulong));
+  expectComposite(
+      &f->tt,
+      QualType_withQuals(sizeT, QUAL_CONST),
+      TypeTable_typedef(&f->tt, name(f, "CU"), QualType_withQuals(ulong, QUAL_CONST), 0),
+      QualType_withQuals(ulong, QUAL_CONST));
+
+  // Pointers: compatible pointees with the same qualifiers.
+  expectCompatible(ptr(f, intT), ptr(f, constInt), false);
+  expectCompatible(ptr(f, intT), ptr(f, builtin(f, TY_UINT)), false);
+  expectCompatible(QualType_withQuals(ptr(f, intT), QUAL_CONST), ptr(f, intT), false);
+  expectComposite(
+      &f->tt,
+      QualType_withQuals(ptr(f, sizeT), QUAL_RESTRICT),
+      QualType_withQuals(ptr(f, ulong), QUAL_RESTRICT),
+      QualType_withQuals(ptr(f, ulong), QUAL_RESTRICT));
+  expectCompatible(ptr(f, builtin(f, TY_VOID)), ptr(f, intT), false);
+
+  // Records and enumerations: each only with itself.
+  QualType s1 = TypeTable_newRecord(&f->tt, false, name(f, "S"));
+  QualType s2 = TypeTable_newRecord(&f->tt, false, name(f, "S"));
+  QualType u1 = TypeTable_newRecord(&f->tt, true, name(f, "S"));
+  QualType e1 = TypeTable_newEnum(&f->tt, name(f, "E"));
+  expectComposite(&f->tt, s1, s1, s1);
+  expectComposite(&f->tt, ptr(f, s1), ptr(f, s1), ptr(f, s1));
+  expectCompatible(s1, s2, false);
+  expectCompatible(s1, u1, false);
+  expectCompatible(e1, TypeTable_newEnum(&f->tt, name(f, "E")), false);
+  expectComposite(&f->tt, e1, e1, e1);
+  expectComposite(&f->tt, TypeTable_typedef(&f->tt, name(f, "TS"), s1, 0), s1, s1);
+}
+
+/// An aligned typedef is compatible with its underlying type. Of two types the same apart from
+/// alignment, the composite is the one preferred; otherwise, at each level, the side whose part
+/// already is the composite, the preferred first, with its alignment (Clang 18, measured with
+/// `_Alignof(__typeof__(x))` after two declarations of an object `x`, the later preferred).
+///
+/// \param f The fixture.
+static void testAligned(CompatFixture *f) {
+  QualType intT = builtin(f, TY_INT);
+  QualType t1 = TypeTable_typedef(&f->tt, name(f, "T1"), intT, 1);
+  QualType t2 = TypeTable_typedef(&f->tt, name(f, "T2"), intT, 2);
+  QualType c1 = QualType_canonical(t1);
+  QualType c2 = QualType_canonical(t2);
+  expectComposite(&f->tt, intT, t1, c1);
+  TEST_ASSERT(QualType_alignOf(TypeTable_composite(&f->tt, intT, t1)) == 1, "int, T1: 1");
+  expectComposite(&f->tt, t1, intT, intT);
+  TEST_ASSERT(QualType_alignOf(TypeTable_composite(&f->tt, t1, intT)) == 4, "T1, int: 4");
+  expectComposite(&f->tt, t1, t2, c2);
+  TEST_ASSERT(QualType_alignOf(TypeTable_composite(&f->tt, t1, t2)) == 2, "T1, T2: 2");
+  expectCompatible(t1, builtin(f, TY_UINT), false);
+  expectCompatible(QualType_withQuals(t1, QUAL_CONST), intT, false);
+  expectComposite(
+      &f->tt,
+      QualType_withQuals(intT, QUAL_CONST),
+      QualType_withQuals(t1, QUAL_CONST),
+      QualType_withQuals(c1, QUAL_CONST));
+
+  // Inside pointers and arrays, too.
+  expectComposite(&f->tt, ptr(f, intT), ptr(f, t1), ptr(f, c1));
+  expectComposite(&f->tt, ptr(f, t1), ptr(f, intT), ptr(f, intT));
+  expectComposite(
+      &f->tt, ptr(f, arrayUnknown(f, intT)), ptr(f, arrayOf(f, t1, 3)), ptr(f, arrayOf(f, c1, 3)));
+  expectComposite(
+      &f->tt,
+      ptr(f, arrayUnknown(f, t1)),
+      ptr(f, arrayOf(f, intT, 3)),
+      ptr(f, arrayOf(f, intT, 3)));
+  expectComposite(&f->tt, proto1(f, intT, t1), proto1(f, t2, intT), proto1(f, c2, intT));
+
+  // The side that already is the composite keeps its alignment, even the earlier one:
+  // `extern int x3[3]; extern T1 x3[];` is 4, `extern T1 x4[3]; extern int x4[];` is 1;
+  // `extern int (*p1)[3]; extern T1 (*p1)[];` 4; `extern T1 (*p2)[3]; extern int (*p2)[];` 1.
+  expectComposite(&f->tt, arrayOf(f, intT, 3), arrayUnknown(f, t1), arrayOf(f, intT, 3));
+  expectComposite(&f->tt, arrayOf(f, t1, 3), arrayUnknown(f, intT), arrayOf(f, c1, 3));
+  expectComposite(
+      &f->tt,
+      ptr(f, arrayOf(f, intT, 3)),
+      ptr(f, arrayUnknown(f, t1)),
+      ptr(f, arrayOf(f, intT, 3)));
+  expectComposite(
+      &f->tt, ptr(f, arrayOf(f, t1, 3)), ptr(f, arrayUnknown(f, intT)), ptr(f, arrayOf(f, c1, 3)));
+  // `extern int x5[]; extern T1 x5[3];` is 1; `extern T1 *q1; extern int *q1;` 4.
+  expectComposite(&f->tt, arrayUnknown(f, intT), arrayOf(f, t1, 3), arrayOf(f, c1, 3));
+
+  // Functions: the preferred side if all its parts are the composite's, else the other side
+  // if all of its are, else a new type of the composite parts. Clang prefers, of two
+  // declarations of a function, the earlier one's type: `void f3(int (*)[], T1 *);
+  // void f3(T1 (*)[3], int *);` names `void (T1 (*)[3], int *)`; `T1 *g3(int (*)[]);
+  // int *g3(int (*)[3]);` names `int *(int (*)[3])`; `void f1(T1 *); void f1(int *);` names
+  // `void (T1 *)`. Of an object, the later one's: `extern void (*v3)(int (*)[], T1 *);
+  // extern void (*v3)(int (*)[3], int *);` names `void (*)(int (*)[3], int *)`, and
+  // `extern T1 *(*v4)(void); extern int *(*v4)();` makes `*v4()` aligned to 1.
+  QualType pu = ptr(f, arrayUnknown(f, intT));
+  QualType pt3 = ptr(f, arrayOf(f, t1, 3));
+  QualType f3Old[2] = {pu, ptr(f, t1)};
+  QualType f3New[2] = {pt3, ptr(f, intT)};
+  QualType f3NewCanon[2] = {ptr(f, arrayOf(f, c1, 3)), ptr(f, intT)};
+  expectComposite(
+      &f->tt,
+      proto(f, voidT(f), f3New, 2, false),
+      proto(f, voidT(f), f3Old, 2, false),
+      proto(f, voidT(f), f3NewCanon, 2, false));
+  expectComposite(
+      &f->tt,
+      proto1(f, ptr(f, intT), ptr(f, arrayOf(f, intT, 3))),
+      proto1(f, ptr(f, t1), pu),
+      proto1(f, ptr(f, intT), ptr(f, arrayOf(f, intT, 3))));
+  expectComposite(
+      &f->tt,
+      proto1(f, voidT(f), ptr(f, intT)),
+      proto1(f, voidT(f), ptr(f, t1)),
+      proto1(f, voidT(f), ptr(f, c1)));
+  QualType v3Old[2] = {pu, ptr(f, t1)};
+  QualType v3New[2] = {ptr(f, arrayOf(f, intT, 3)), ptr(f, intT)};
+  expectComposite(
+      &f->tt,
+      ptr(f, proto(f, voidT(f), v3Old, 2, false)),
+      ptr(f, proto(f, voidT(f), v3New, 2, false)),
+      ptr(f, proto(f, voidT(f), v3New, 2, false)));
+  expectComposite(
+      &f->tt,
+      ptr(f, proto(f, ptr(f, t1), NULL, 0, false)),
+      ptr(f, noProto(f, ptr(f, intT))),
+      ptr(f, proto(f, ptr(f, c1), NULL, 0, false)));
+  // Neither side all composite: a new type of the composite parts, the parameters' alignment
+  // that of the side each came from.
+  QualType mixB[2] = {ptr(f, arrayOf(f, intT, 3)), ptr(f, arrayUnknown(f, intT))};
+  QualType mixA2[2] = {pu, ptr(f, arrayOf(f, t1, 3))};
+  QualType mixC[2] = {ptr(f, arrayOf(f, intT, 3)), ptr(f, arrayOf(f, c1, 3))};
+  expectComposite(
+      &f->tt,
+      proto(f, voidT(f), mixA2, 2, false),
+      proto(f, voidT(f), mixB, 2, false),
+      proto(f, voidT(f), mixC, 2, false));
+
+  // An aligned array typedef.
+  QualType a4 = TypeTable_typedef(&f->tt, name(f, "A4"), arrayOf(f, intT, 4), 32);
+  expectComposite(&f->tt, arrayUnknown(f, intT), a4, QualType_canonical(a4));
+  // `extern A4 y; extern int y[];` is 32: A4 already is the composite. `extern A4 y3;
+  // extern int y3[4];` is 4: the same apart from alignment, the later.
+  expectComposite(&f->tt, a4, arrayUnknown(f, intT), QualType_canonical(a4));
+  expectComposite(&f->tt, a4, arrayOf(f, intT, 4), arrayOf(f, intT, 4));
+  expectComposite(
+      &f->tt,
+      QualType_withQuals(arrayUnknown(f, intT), QUAL_CONST),
+      QualType_withQuals(a4, QUAL_CONST),
+      QualType_canonical(QualType_withQuals(a4, QUAL_CONST)));
+  expectCompatible(arrayOf(f, intT, 3), a4, false);
+
+  // An aligned pointer typedef: `typedef int (*PA)[3] __attribute__((aligned(16)));`
+  // `extern PA z1; extern int (*z1)[];` is 16 (PA already is the composite), so is
+  // `extern int (*z2)[]; extern PA z2;`; `extern PA z3; extern int (*z3)[3];` is 8.
+  QualType pa = TypeTable_typedef(&f->tt, name(f, "PA"), ptr(f, arrayOf(f, intT, 3)), 16);
+  expectComposite(&f->tt, pa, ptr(f, arrayUnknown(f, intT)), QualType_canonical(pa));
+  expectComposite(&f->tt, ptr(f, arrayUnknown(f, intT)), pa, QualType_canonical(pa));
+  expectComposite(&f->tt, pa, ptr(f, arrayOf(f, intT, 3)), ptr(f, arrayOf(f, intT, 3)));
+  TEST_ASSERT(
+      QualType_alignOf(TypeTable_composite(&f->tt, pa, ptr(f, arrayUnknown(f, intT)))) == 16,
+      "PA, int (*)[]: 16");
+}
+
+/// The rows of each kind, on one target.
+///
+/// \param targetName The target.
+static void testTarget(const char *targetName) {
+  CompatFixture f;
+  CompatFixture_init(&f, targetName);
+  testArrays(&f);
+  testVla(&f);
+  testFunctions(&f);
+  testScalars(&f);
+  testAligned(&f);
+  CompatFixture_done(&f);
+}
+
+int test_type_compat_main(void) {
+  for (unsigned i = 0; i < 4; ++i)
+    testTarget(kTargetNames[i]);
+  return 0;
+}

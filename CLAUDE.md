@@ -58,6 +58,13 @@ python3 -B utils/sweep-system-headers.py --subc cmake-build-debug/src/subc --nat
     --glob '**/*.h' --exclude 'c++/**' \
     --promised utils/sweep-promised-macos.txt --expected utils/sweep-expected-macos.txt
 
+# Measure the layout fixtures with GCC and Clang and regenerate their expectations (x86-64
+# Linux only: needs gcc, aarch64-linux-gnu-gcc and clang; not part of ctest; its tests, with a
+# fake compiler, are, as `measure_script`). It writes nothing if anything fails. `--only NAME...`
+# measures some fixtures (not with `--expect`), `--c NAME` prints one fixture's C, `--md`/`--json`
+# write the report and the raw results.
+python3 -B utils/measure-layout.py tests/layout/fixtures.txt --expect tests/layout/expected.txt
+
 # Format modified/staged files (-a: all files, -i: interactive, -f: last commit)
 ./utils/format.sh
 
@@ -94,27 +101,31 @@ cmake --build cmake-build-debug --target gen-templates
   (the description of a target machine and its predefined macros), `IdentTable` (the compiler
   proper's record of each identifier, and the keywords, listed in `c-kw.def`) and `TokenStream`
   (the C tokens between the preprocessor and the parser: keywords, converted constants, joined
-  strings, `#pragma pack` as a token). Each `UniqString` of the string table has two user slots:
-  slot 0 (`PP_IDENT_SLOT`) is claimed by the preprocessor for the macro definitions, slot 1
-  (`IDENT_TABLE_SLOT`) by the identifier table for its records. `incsearch` finds included files
-  for `c99core`: `IncludeSearch` (the lists of directories and the search rules), `FileAccess`
-  (the two functions through which it reaches files), `HostFileAccess` (the host's file system)
-  and `IncludeDefaults` (the default directories of a target: Linux's, subc's own headers then
-  the C library's; macOS's, `<sysroot>/usr/local/include`, subc's own, `<sysroot>/usr/include`).
-  `incsearch` uses `c99core`; `c99core` must never use `incsearch` or touch the file system for
-  `#include`: it asks its embedder through `PPIncludeHandler`. The driver is `subc.c` (`-c` and
-  `-fsyntax-only` run the token stream to the end of the file), `DriverOptions.c` (the command
-  line, with `-resource-dir`), `ResourceDir.c` (finds the resource directory, `../lib/subc` next
-  to the executable, when `-resource-dir` is not given), `DeploymentTarget.c` (decides the
-  deployment target of a macOS target from the target name, `-mmacosx-version-min=`, the
-  environment and the SDK's default, which `subc.c` gives it once it has read the SDK's
-  settings), `MacosSdk.c` (runs `/usr/bin/xcrun --show-sdk-path` on a Mac and parses the text of
-  the SDK's `SDKSettings.json` for its default deployment target; `subc.c` reads the file, and
-  takes the SDK of a macOS target from `-isysroot`, `--sysroot`, `SDKROOT`, then `xcrun`) and
-  `PrintPreprocessed.c` (the `-E` printer and `-dM`; with `--debug`, the printing of every token
-  to stderr: the preprocessor's with `-E`, the token stream's with `-c` and `-fsyntax-only`).
-  The `*.templ.c` templates are compiled separately (`template_check`) and linked only into the
-  unit tests.
+  strings, `#pragma pack` as a token), `Type` (the `TypeTable` of a compilation: unique types,
+  typedef sugar, sizes and alignments; `TypeCompat.c` compatible and composite types,
+  `TypePrint.c` the spellings of Clang's diagnostics, `RecordLayout.c` the layout of records and
+  enumerations, GCC's on Linux and Clang's on macOS, `TypeInternal.h` the representation they
+  share) and `PragmaPack` (the `#pragma pack` value and stack). Each `UniqString` of the string
+  table has two user slots: slot 0 (`PP_IDENT_SLOT`) is claimed by the preprocessor for the macro
+  definitions, slot 1 (`IDENT_TABLE_SLOT`) by the identifier table for its records. `incsearch`
+  finds included files for `c99core`: `IncludeSearch` (the lists of directories and the search
+  rules), `FileAccess` (the two functions through which it reaches files), `HostFileAccess` (the
+  host's file system) and `IncludeDefaults` (the default directories of a target: Linux's, subc's
+  own headers then the C library's; macOS's, `<sysroot>/usr/local/include`, subc's own,
+  `<sysroot>/usr/include`). `incsearch` uses `c99core`; `c99core` must never use `incsearch` or
+  touch the file system for `#include`: it asks its embedder through `PPIncludeHandler`. The driver
+  is `subc.c` (`-c` and `-fsyntax-only` run the token stream to the end of the file),
+  `DriverOptions.c` (the command line, with `-resource-dir`), `ResourceDir.c` (finds the resource
+  directory, `../lib/subc` next to the executable, when `-resource-dir` is not given),
+  `DeploymentTarget.c` (decides the deployment target of a macOS target from the target name,
+  `-mmacosx-version-min=`, the environment and the SDK's default, which `subc.c` gives it once it
+  has read the SDK's settings), `MacosSdk.c` (runs `/usr/bin/xcrun --show-sdk-path` on a Mac and
+  parses the text of the SDK's `SDKSettings.json` for its default deployment target; `subc.c` reads
+  the file, and takes the SDK of a macOS target from `-isysroot`, `--sysroot`, `SDKROOT`, then
+  `xcrun`) and `PrintPreprocessed.c` (the `-E` printer and `-dM`; with `--debug`, the printing of
+  every token to stderr: the preprocessor's with `-E`, the token stream's with `-c` and
+  `-fsyntax-only`). The `*.templ.c` templates are compiled separately (`template_check`) and linked
+  only into the unit tests.
 - `lib/include/` - subc's own standard headers, the ones the C library expects from the compiler:
   plain C11 for any compiler, no `#if` on the architecture (one `#ifdef __APPLE__`), only the
   target's predefined macros and the `__builtin_va_*` and `__builtin_offsetof` names. The build
@@ -122,20 +133,29 @@ cmake --build cmake-build-debug --target gen-templates
   checks them against the building compiler (the ctest test `own_headers_compile`; on macOS
   `own_headers_compile_arm64` and `own_headers_compile_x86_64`).
 - `tests/unit/` - unit tests, compiled into the single executable `all_tests`, and test-only
-  helpers such as `TestSourceMgr` (a SourceMgr that captures diagnostics) and `MemFileAccess`
-  (a file system in memory).
+  helpers such as `TestSourceMgr` (a SourceMgr that captures diagnostics), `MemFileAccess` (a
+  file system in memory) and `LayoutFixture` (builds the layout fixtures of
+  `tests/layout/expected.txt` with a `TypeTable` and compares them with their expectations).
 - `tests/filecheck/` - `*.check.c` tests that run `subc` and match its output. Their input
   files (headers, trees of directories) live under `tests/filecheck/Inputs/` and must not be
   named `*.check.c`. The runner sets `SDKROOT` to `Inputs/macos-bare-sdk` for every test and
   removes `MACOSX_DEPLOYMENT_TARGET`; `REQUIRES: macos` runs a test only on a Mac.
 - `tests/sweep/` - `test_sweep.py`, the tests of `utils/sweep-system-headers.py`, with
   `fake_pp.py`, a small preprocessor that plays the reference compiler and subc.
+- `tests/layout/` - `fixtures.txt`, records, typedefs, enumerations and objects in a line-based
+  format (described in `utils/measure-layout.py`), and `expected.txt`, the same fixtures with
+  the layouts GCC and Clang give them on the four targets (GCC's on Linux where the two differ,
+  Clang's on macOS). `expected.txt` is the output of `utils/measure-layout.py`: never edit it by
+  hand; edit `fixtures.txt` and regenerate it.
+- `tests/measure/` - `test_measure.py`, the tests of `utils/measure-layout.py`, with
+  `fake_cc.py`, a fake compiler that plays Clang and GCC.
 - `utils/` - `templ.py` (template processor), `file-check.py` (FileCheck clone, see `--man`),
   `run-filecheck-tests.py`, `format.sh`, `sweep-system-headers.py` (compares subc's
   preprocessor with a reference compiler on the machine's system headers; the headers that must
   match are in `sweep-promised.txt`, the known differences with their reasons in
   `sweep-expected.txt`, and for macOS in `sweep-promised-macos.txt` and
-  `sweep-expected-macos.txt`).
+  `sweep-expected-macos.txt`), `measure-layout.py` (measures the layout fixtures with GCC and
+  Clang and writes `tests/layout/expected.txt`).
 - `doc/` - `CodingStyle.md`, `templ.md`, `c99-spec.md` (the C99 standard; huge, search it
   instead of reading it; subc targets C11, so check where C11 differs). SourceMgr is documented
   in `src/SourceMgr.h`.

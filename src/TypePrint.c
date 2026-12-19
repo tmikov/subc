@@ -1,0 +1,244 @@
+/// \file TypePrint.c
+/// Printing types as Clang prints them in diagnostics.
+
+#include "TypeInternal.h"
+
+#include <assert.h>
+
+/// The spelling of each built-in kind.
+static const char *const kBuiltinNames[TY_LDOUBLE + 1] = {
+    [TY_VOID] = "void",
+    [TY_BOOL] = "_Bool",
+    [TY_CHAR] = "char",
+    [TY_SCHAR] = "signed char",
+    [TY_UCHAR] = "unsigned char",
+    [TY_SHORT] = "short",
+    [TY_USHORT] = "unsigned short",
+    [TY_INT] = "int",
+    [TY_UINT] = "unsigned int",
+    [TY_LONG] = "long",
+    [TY_ULONG] = "unsigned long",
+    [TY_LLONG] = "long long",
+    [TY_ULLONG] = "unsigned long long",
+    [TY_INT128] = "__int128",
+    [TY_UINT128] = "unsigned __int128",
+    [TY_FLOAT] = "float",
+    [TY_DOUBLE] = "double",
+    [TY_LDOUBLE] = "long double",
+};
+
+/// The state of printing one type.
+typedef struct Printer {
+  /// Whether to print the typedefs as the types they stand for, as Clang does after "aka".
+  bool desugar;
+  /// Set when a typedef was printed as the type it stands for.
+  bool lookedThrough;
+} Printer;
+
+/// \param p The printer.
+/// \param t A typedef.
+/// \return whether \p p prints \p t as the type it stands for.
+static bool looksThrough(const Printer *p, const Type *t) {
+  if (!p->desugar || t->u.typedef_.isBuiltinVaList)
+    return false;
+  // Clang keeps a typedef that names an anonymous record or enumeration.
+  QualType u = t->u.typedef_.underlying;
+  bool anonymousTag =
+      (u.type->kind == TY_STRUCT || u.type->kind == TY_UNION || u.type->kind == TY_ENUM) &&
+      !u.type->u.tag.tag;
+  return !(anonymousTag && u.quals == 0);
+}
+
+/// \param p The printer.
+/// \param t A type.
+/// \param record Whether to record in \p p that a typedef was looked through.
+/// \return \p t without what \p p does not show: a TY_ALIGNED type, and the typedefs \p p
+///   prints as what they stand for.
+static QualType printedType(Printer *p, QualType t, bool record) {
+  for (;;) {
+    if (t.type->kind == TY_ALIGNED) {
+      t = (QualType){t.type->u.aligned.underlying, t.quals};
+    } else if (t.type->kind == TY_TYPEDEF && looksThrough(p, t.type)) {
+      if (record)
+        p->lookedThrough = true;
+      QualType u = t.type->u.typedef_.underlying;
+      t = (QualType){u.type, u.quals | t.quals};
+    } else {
+      return t;
+    }
+  }
+}
+
+/// Append the qualifiers \p quals, separated by spaces.
+///
+/// \param quals Qualifier bits.
+/// \param out Receives the text.
+static void printQuals(unsigned quals, StringBuffer *out) {
+  static const char *const names[3] = {"const", "volatile", "restrict"};
+  bool first = true;
+  for (unsigned i = 0; i < 3; ++i) {
+    if (!(quals & (1u << i)))
+      continue;
+    if (!first)
+      StringBuffer_pushBack(out, ' ');
+    StringBuffer_append(out, names[i]);
+    first = false;
+  }
+}
+
+/// Append the name of a type that is not built from another by a declarator: a built-in,
+/// complex, tag or typedef type.
+///
+/// \param t The type.
+/// \param out Receives the text.
+static void printName(const Type *t, StringBuffer *out) {
+  switch (t->kind) {
+  case TY_COMPLEX:
+    StringBuffer_append(out, "_Complex ");
+    StringBuffer_append(out, kBuiltinNames[t->u.complex.elem->kind]);
+    return;
+  case TY_STRUCT:
+  case TY_UNION:
+  case TY_ENUM: {
+    const char *keyword = t->kind == TY_STRUCT ? "struct" : t->kind == TY_UNION ? "union" : "enum";
+    StringBuffer_append(out, keyword);
+    StringBuffer_pushBack(out, ' ');
+    if (t->u.tag.tag) {
+      StringBuffer_append(out, t->u.tag.tag->data);
+    } else {
+      StringBuffer_append(out, "(unnamed ");
+      StringBuffer_append(out, keyword);
+      StringBuffer_pushBack(out, ')');
+    }
+    return;
+  }
+  case TY_TYPEDEF:
+    StringBuffer_append(out, t->u.typedef_.name->data);
+    return;
+  default:
+    assert(t->kind <= TY_LDOUBLE && "not a named type");
+    StringBuffer_append(out, kBuiltinNames[t->kind]);
+    return;
+  }
+}
+
+/// Append \p t to \p out as the type of the declarator \p decl, inside out: a pointer adds to
+/// the front of the declarator, an array or a function to its end, until a named type ends it.
+///
+/// \param p The printer.
+/// \param t The type.
+/// \param decl The declarator so far (empty for an abstract one); changed.
+/// \param out Receives the text.
+static void printType(Printer *p, QualType t, StringBuffer *decl, StringBuffer *out);
+
+/// Append to \p decl the parameter list of the function type \p f.
+///
+/// \param p The printer.
+/// \param f A function type.
+/// \param decl The declarator being built.
+static void printParams(Printer *p, const Type *f, StringBuffer *decl) {
+  StringBuffer_pushBack(decl, '(');
+  for (size_t i = 0; i < f->u.function.count; ++i) {
+    if (i)
+      StringBuffer_append(decl, ", ");
+    StringBuffer paramDecl;
+    StringBuffer_init(&paramDecl);
+    printType(p, f->u.function.params[i], &paramDecl, decl);
+    StringBuffer_done(&paramDecl);
+  }
+  if (f->u.function.variadic)
+    StringBuffer_append(decl, f->u.function.count ? ", ..." : "...");
+  else if (f->u.function.prototyped && f->u.function.count == 0)
+    StringBuffer_append(decl, "void");
+  StringBuffer_pushBack(decl, ')');
+}
+
+static void printType(Printer *p, QualType t, StringBuffer *decl, StringBuffer *out) {
+  for (;;) {
+    t = printedType(p, t, true);
+    switch (t.type->kind) {
+    case TY_POINTER: {
+      StringBuffer prefix;
+      StringBuffer_initFromCString(&prefix, "*");
+      printQuals(t.quals, &prefix);
+      if (t.quals && decl->length)
+        StringBuffer_pushBack(&prefix, ' ');
+      StringBuffer_prepend(decl, prefix.data);
+      StringBuffer_done(&prefix);
+      QualType pointee = t.type->u.pointer.pointee;
+      TypeKind shown = printedType(p, pointee, false).type->kind;
+      if (shown == TY_ARRAY || shown == TY_FUNCTION) {
+        StringBuffer_prepend(decl, "(");
+        StringBuffer_pushBack(decl, ')');
+      }
+      t = pointee;
+      continue;
+    }
+    case TY_ARRAY: {
+      const Type *a = t.type;
+      if (a->u.array.bound == ARRAY_BOUND_CONSTANT)
+        StringBuffer_appendSprintf(decl, "[%llu]", (unsigned long long)a->u.array.size);
+      else if (a->u.array.bound == ARRAY_BOUND_UNKNOWN)
+        StringBuffer_append(decl, "[]");
+      else
+        StringBuffer_append(decl, "[*]");
+      // A qualifier of an array type (from a typedef) belongs to the element.
+      t = (QualType){a->u.array.elem.type, a->u.array.elem.quals | t.quals};
+      continue;
+    }
+    case TY_FUNCTION:
+      printParams(p, t.type, decl);
+      t = t.type->u.function.ret;
+      continue;
+    default:
+      if (t.quals) {
+        printQuals(t.quals, out);
+        StringBuffer_pushBack(out, ' ');
+      }
+      printName(t.type, out);
+      if (decl->length) {
+        if (decl->data[0] != '[')
+          StringBuffer_pushBack(out, ' ');
+        StringBuffer_appendStringBuffer(out, decl);
+      }
+      return;
+    }
+  }
+}
+
+/// Append \p t to \p out.
+///
+/// \param p The printer.
+/// \param t The type.
+/// \param out Receives the text.
+static void printWith(Printer *p, QualType t, StringBuffer *out) {
+  StringBuffer decl;
+  StringBuffer_init(&decl);
+  printType(p, t, &decl, out);
+  StringBuffer_done(&decl);
+}
+
+void QualType_print(QualType t, StringBuffer *out) {
+  Printer p = {.desugar = false, .lookedThrough = false};
+  printWith(&p, t, out);
+}
+
+void QualType_printQuoted(QualType t, StringBuffer *out) {
+  StringBuffer plain, desugared;
+  StringBuffer_init(&plain);
+  StringBuffer_init(&desugared);
+  Printer p = {.desugar = false, .lookedThrough = false};
+  printWith(&p, t, &plain);
+  Printer d = {.desugar = true, .lookedThrough = false};
+  printWith(&d, t, &desugared);
+  StringBuffer_pushBack(out, '\'');
+  StringBuffer_appendStringBuffer(out, &plain);
+  StringBuffer_pushBack(out, '\'');
+  if (d.lookedThrough && !StringBuffer_equals(&plain, &desugared)) {
+    StringBuffer_append(out, " (aka '");
+    StringBuffer_appendStringBuffer(out, &desugared);
+    StringBuffer_append(out, "')");
+  }
+  StringBuffer_done(&plain);
+  StringBuffer_done(&desugared);
+}

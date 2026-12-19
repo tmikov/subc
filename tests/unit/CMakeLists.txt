@@ -7,6 +7,7 @@ include_directories(${PROJECT_SOURCE_DIR}/src)
 add_executable(all_tests
     consolidated_tests.c
     ExpansionWriter.c
+    LayoutFixture.c
     MemFileAccess.c
     PPFixture.c
     SearchFixture.c
@@ -44,8 +45,10 @@ add_executable(all_tests
     test_pp_ops.c
     test_pp_include.c
     test_pp_pragma.c
+    test_pragma_pack.c
     test_pplex.c
     test_rbtree.c
+    test_record_layout.c
     test_resource_dir.c
     test_small_vector.c
     test_sourcebuffer.c
@@ -57,6 +60,9 @@ add_executable(all_tests
     test_target.c
     test_terminal.c
     test_token_stream.c
+    test_type.c
+    test_type_compat.c
+    test_type_size_limit.c
     test_testsourcemgr.c
     test_typed_ptr_vector.c
     test_uintptr_table.c
@@ -77,6 +83,10 @@ target_link_libraries(all_tests incsearch c99core template_check)
 if(CMAKE_C_COMPILER_ID STREQUAL "GNU")
     set_source_files_properties(test_parsehostfloat.c PROPERTIES COMPILE_OPTIONS -frounding-math)
 endif()
+
+# The measured layout fixtures that test_record_layout.c reads.
+set_source_files_properties(test_record_layout.c PROPERTIES COMPILE_DEFINITIONS
+    LAYOUT_EXPECTED_PATH="${PROJECT_SOURCE_DIR}/tests/layout/expected.txt")
 
 # Add test for running all tests
 add_test(NAME all_tests COMMAND all_tests)
@@ -105,6 +115,11 @@ add_test(NAME terminal COMMAND all_tests terminal)
 add_test(NAME string_table COMMAND all_tests string_table)
 add_test(NAME ident_table COMMAND all_tests ident_table)
 add_test(NAME token_stream COMMAND all_tests token_stream)
+add_test(NAME type_table COMMAND all_tests type_table)
+add_test(NAME type_compat COMMAND all_tests type_compat)
+add_test(NAME type_size_limit COMMAND all_tests type_size_limit)
+add_test(NAME record_layout COMMAND all_tests record_layout)
+add_test(NAME pragma_pack COMMAND all_tests pragma_pack)
 add_test(NAME stringref_void_table COMMAND all_tests stringref_void_table)
 add_test(NAME parsestring COMMAND all_tests parsestring)
 add_test(NAME parsehostfloat COMMAND all_tests parsehostfloat)

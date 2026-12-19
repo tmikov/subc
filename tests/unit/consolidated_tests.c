@@ -41,6 +41,11 @@ extern int test_testsourcemgr_main(void);
 extern int test_string_table_main(void);
 extern int test_ident_table_main(void);
 extern int test_token_stream_main(void);
+extern int test_type_main(void);
+extern int test_type_compat_main(void);
+extern int test_type_size_limit_main(void);
+extern int test_record_layout_main(void);
+extern int test_pragma_pack_main(void);
 extern int test_stringref_void_table_main(void);
 extern int test_parsestring_main(void);
 extern int test_parsehostfloat_main(void);
@@ -97,6 +102,11 @@ static Test tests[] = {
     {"string_table", test_string_table_main},
     {"ident_table", test_ident_table_main},
     {"token_stream", test_token_stream_main},
+    {"type_table", test_type_main},
+    {"type_compat", test_type_compat_main},
+    {"type_size_limit", test_type_size_limit_main},
+    {"record_layout", test_record_layout_main},
+    {"pragma_pack", test_pragma_pack_main},
     {"stringref_void_table", test_stringref_void_table_main},
     {"parsestring", test_parsestring_main},
     {"parsehostfloat", test_parsehostfloat_main},

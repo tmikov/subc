@@ -1,0 +1,1589 @@
+# Layout fixtures: records, typedefs, enumerations and objects whose layout GCC and Clang
+# measure on the four targets. `python3 -B utils/measure-layout.py tests/layout/fixtures.txt
+# --expect tests/layout/expected.txt` writes them with their measured layouts; the format is
+# described in that script.
+
+# ---------------------------------------------------------------- ordinary records
+fixture basic
+struct S
+  char a
+  int b
+  char c
+end
+
+fixture scalars_ld_i128
+struct S
+  char a
+  ldouble ld
+  char b
+  int128 i
+  char c
+  cldouble cld
+  char d
+  cdouble cd
+end
+
+fixture union_basic
+union U
+  char a
+  int b
+  double c
+  char d[13]
+end
+
+fixture array_members
+struct S
+  char a
+  short arr[3]
+  char b
+  ldouble x[2]
+end
+
+# ---------------------------------------------------------------- flexible / zero-length / empty
+fixture fam_char
+struct S
+  int n
+  char d[]
+end
+
+fixture fam_int_after_char
+struct S
+  char c
+  int d[]
+end
+
+fixture fam_double
+struct S
+  char c
+  double d[]
+end
+
+fixture fam_ldouble
+struct S
+  int n
+  ldouble d[]
+end
+
+fixture zero_len_array
+struct S
+  char c
+  int z[0]
+end
+
+fixture zero_len_array_middle
+struct S
+  char c
+  double z[0]
+  char d
+end
+
+fixture empty_struct
+struct E
+end
+
+fixture empty_union
+union U
+end
+
+fixture empty_member
+struct E
+end
+struct S
+  char a
+  struct:E e
+  char b
+  struct:E e2[4]
+  char c
+end
+
+fixture only_zero_len
+struct S
+  int z[0]
+end
+
+fixture fam_nested_end
+struct F
+  int n
+  char d[]
+end
+struct S
+  int x
+  struct:F f
+end
+
+fixture fam_nested_middle
+struct F
+  int n
+  char d[]
+end
+struct S
+  struct:F f
+  char x
+end
+
+fixture fam_in_union
+union U
+  int a
+  char d[]
+end
+
+# ---------------------------------------------------------------- anonymous members
+fixture anon_struct
+struct S
+  char a
+  struct
+    int b
+    char c
+  end
+  char d
+end
+
+fixture anon_union
+struct S
+  char a
+  union
+    short b
+    double c
+  end
+  char d
+end
+
+fixture anon_struct_packed_type
+struct S
+  char a
+  struct packed
+    char b
+    int c
+  end
+  char d
+end
+
+fixture named_nested
+struct S
+  char a
+  struct
+    char b
+    long c
+  end n
+  char d
+end
+
+# ---------------------------------------------------------------- _Alignas / aligned
+fixture alignas_member
+struct S
+  char a
+  char b alignas(16)
+  char c
+end
+
+fixture alignas_member_lower
+struct S
+  char a
+  int b alignas(1)
+end
+
+fixture aligned_member_raise
+struct S
+  char a
+  int b aligned(16)
+end
+
+fixture aligned_member_lower
+struct S
+  char a
+  int b aligned(1)
+  char c
+end
+
+fixture aligned_member_noarg
+struct S
+  char a aligned
+end
+
+fixture aligned_struct_raise
+struct S aligned(16)
+  char a
+end
+
+fixture aligned_struct_lower
+struct S aligned(1)
+  int a
+  char b
+end
+
+fixture aligned_union
+union U aligned(8)
+  char a[5]
+end
+
+fixture typedef_aligned_raise
+typedef T int aligned(16)
+struct S
+  char a
+  T b
+end
+
+fixture typedef_aligned_lower
+typedef T int aligned(1)
+struct S
+  char a
+  T b
+end
+
+fixture typedef_aligned_lower_record
+struct In
+  int a
+  char b
+end
+typedef TI struct:In aligned(1)
+struct S
+  char a
+  TI b
+end
+
+fixture typedef_packed_ignored
+struct In
+  char c
+  int i
+end
+typedef TP struct:In packed
+struct S
+  char a
+  TP b
+end
+
+fixture typedef_aligned_array_error
+typedef T char aligned(2)
+struct S
+  T arr[3]
+end
+
+fixture object_aligned
+object o1 int aligned(32)
+object o2 char alignas(16)
+object o3 int aligned(1)
+typedef T int aligned(1)
+object o4 T
+
+# ---------------------------------------------------------------- packed
+fixture packed_struct
+struct S packed
+  char a
+  int b
+  short c
+end
+
+fixture packed_member
+struct S
+  char a
+  int b packed
+  char c
+end
+
+fixture packed_member_record
+struct In
+  int x
+end
+struct S
+  char a
+  struct:In i packed
+end
+
+fixture packed_struct_with_record
+struct In
+  char c
+  int x
+end
+struct S packed
+  char a
+  struct:In i
+end
+
+fixture packed_aligned_struct
+struct S packed aligned(4)
+  char a
+  int b
+end
+
+fixture packed_struct_aligned_member
+struct S packed
+  char a
+  int b aligned(4)
+  char c
+end
+
+fixture packed_struct_alignas_member
+struct S packed
+  char a
+  int b alignas(8)
+end
+
+fixture packed_union
+union U packed
+  char a
+  int b
+end
+
+# ---------------------------------------------------------------- #pragma pack
+fixture pragma_pack1
+pack 1
+struct S
+  char a
+  int b
+end
+
+fixture pragma_pack2
+pack 2
+struct S
+  char a
+  int b
+  char c
+end
+
+fixture pragma_pack4_double
+pack 4
+struct S
+  char a
+  double d
+  ldouble ld
+end
+
+fixture pragma_pack8_ldouble
+pack 8
+struct S
+  char a
+  ldouble x
+  int128 i
+end
+
+fixture pragma_pack16
+pack 16
+struct S
+  char a
+  int b
+end
+
+fixture pragma_pack1_aligned_member
+pack 1
+struct S
+  char a
+  int b aligned(8)
+end
+
+fixture pragma_pack2_aligned_struct
+pack 2
+struct S aligned(8)
+  char a
+  int b
+end
+
+fixture pragma_pack1_alignas_member
+pack 1
+struct S
+  char a
+  int b alignas(8)
+end
+
+fixture pragma_pack2_nested
+struct In
+  char c
+  int x
+end
+pack 2
+struct S
+  char a
+  struct:In i
+end
+
+fixture pragma_pack_push_pop
+pack push 1
+struct A
+  char a
+  int b
+end
+pack pop
+struct B
+  char a
+  int b
+end
+
+fixture pragma_pack_push_nested
+pack 2
+pack push 1
+struct A
+  char a
+  int b
+end
+pack pop
+struct B
+  char a
+  int b
+end
+
+fixture pragma_pack1_packed_typedef
+pack 1
+typedef T int aligned(8)
+struct S
+  char a
+  T b
+end
+
+fixture pragma_pack4_aligned16_member
+pack 4
+struct S
+  char a
+  int b aligned(16)
+end
+
+# ---------------------------------------------------------------- bit-fields: basics
+fixture bf_basic
+struct S
+  int a :3
+  int b :5
+  int c :24
+end
+
+fixture bf_straddle_int
+struct S
+  int a :30
+  int b :4
+end
+
+fixture bf_char_then_int30
+struct S
+  char a :3
+  int b :30
+end
+
+fixture bf_after_char_fits
+struct S
+  char a
+  int b :24
+end
+
+fixture bf_after_char_nofit
+struct S
+  char a
+  int b :32
+end
+
+fixture bf_short_straddle
+struct S
+  char a
+  short b :9
+end
+
+fixture bf_align_contrib
+struct S
+  char a
+  int b :1
+end
+
+fixture bf_mixed_pack
+struct S
+  char a :4
+  short b :6
+  int c :10
+end
+
+fixture bf_int_then_char
+struct S
+  int a :4
+  char b :6
+end
+
+fixture bf_after_members
+struct S
+  char a
+  char b
+  int c :16
+end
+
+fixture bf_after_array
+struct S
+  char a[3]
+  int b :9
+end
+
+fixture bf_char_pair
+struct S
+  char a :7
+  char b :2
+end
+
+fixture bf_short_pair
+struct S
+  short a :10
+  short b :10
+end
+
+fixture bf_full_width
+struct S
+  int a :32
+  int b :1
+end
+
+fixture bf_then_member
+struct S
+  int a :3
+  char b
+  int c :3
+end
+
+fixture bf_llong_first
+struct S
+  llong a :1
+  char b
+end
+
+fixture bf_long
+struct S
+  char a
+  long b :40
+end
+
+fixture bf_llong_fits
+struct S
+  char a
+  llong b :40
+end
+
+fixture bf_llong_straddle
+struct S
+  int a :30
+  llong b :40
+end
+
+fixture bf_int128_fits
+struct S
+  char a
+  int128 b :100
+end
+
+fixture bf_int128_straddle
+struct S
+  llong a :60
+  uint128 b :70
+end
+
+fixture bf_bool
+struct S
+  bool a :1
+  bool b :1
+  int c :3
+  bool d :1
+end
+
+fixture bf_signedness
+enum EU 0 3
+enum EN -1 3
+struct S
+  char c :4
+  schar sc :4
+  uchar uc :4
+  int i :4
+  sint si :4
+  uint ui :4
+  long l :4
+  enum:EU eu :4
+  enum:EN en :4
+end
+
+fixture bf_enum_uint
+enum E 0 3
+struct S
+  enum:E e :2
+  char c
+end
+
+fixture bf_enum_big
+enum E 0 0x100000000
+struct S
+  char c
+  enum:E e :40
+end
+
+fixture bf_enum_packed
+enum E packed 0 3
+struct S
+  char c
+  enum:E e :3
+end
+
+fixture bf_typedef_aligned
+typedef TA int aligned(8)
+struct S
+  char a
+  TA b :3
+end
+
+fixture bf_typedef_aligned_lower
+typedef T1 int aligned(1)
+struct S
+  char a
+  T1 b :20
+end
+
+# ---------------------------------------------------------------- unnamed and zero-width bit-fields
+fixture bf_unnamed_align
+struct S
+  char a
+  int :1
+end
+
+fixture bf_unnamed_llong
+struct S
+  char a
+  llong :3
+  char b
+end
+
+fixture bf_unnamed_between
+struct S
+  int a :3
+  int :5
+  int b :3
+end
+
+fixture bf_only_unnamed
+struct S
+  int :3
+end
+
+fixture bf_zw_char_int_char
+struct S
+  char a
+  int :0
+  char b
+end
+
+fixture bf_zw_char_int_char_packed
+struct S packed
+  char a
+  int :0
+  char b
+end
+
+fixture bf_zw_pragma_pack1
+pack 1
+struct S
+  char a
+  int :0
+  char b
+end
+
+fixture bf_zw_first
+struct S
+  int :0
+  char b
+end
+
+fixture bf_zw_trailing
+struct S
+  char a
+  int :0
+end
+
+fixture bf_zw_only
+struct S
+  int :0
+end
+
+fixture bf_zw_after_bf
+struct S
+  char a :3
+  int :0
+  char b :3
+end
+
+fixture bf_zw_same_unit
+struct S
+  int a :3
+  int :0
+  int b :3
+end
+
+fixture bf_zw_char_type
+struct S
+  int a :3
+  char :0
+  int b :3
+end
+
+fixture bf_zw_llong
+struct S
+  char a
+  llong :0
+  char b
+end
+
+fixture bf_zw_int128
+struct S
+  char a
+  int128 :0
+  char b
+end
+
+fixture bf_zw_short_llong
+struct S
+  short a :3
+  llong :0
+  short b :3
+end
+
+fixture bf_unnamed_then_zw
+struct S
+  char a
+  int :1
+  int :0
+  char b
+end
+
+fixture bf_zw_in_union
+union U
+  char a
+  int :0
+end
+
+fixture bf_unnamed_in_union
+union U
+  char a
+  int :5
+end
+
+fixture bf_zw_aligned_member_after
+struct S
+  char a
+  int :0
+  char b
+  short c
+end
+
+fixture bf_zw_in_anon
+struct S
+  char a
+  struct
+    char b
+    int :0
+  end
+  char c
+end
+
+# ---------------------------------------------------------------- bit-fields with packed / pragma pack / aligned
+fixture bf_packed_straddle
+struct S packed
+  char a :3
+  int b :30
+end
+
+fixture bf_packed_mixed
+struct S packed
+  char a
+  int b :9
+  char c
+end
+
+fixture bf_packed_member
+struct S
+  char a :3
+  int b :30 packed
+  char c
+end
+
+fixture bf_packed_llong
+struct S packed
+  char a
+  llong b :60
+  char c
+end
+
+fixture bf_pragma_pack1
+pack 1
+struct S
+  char a :3
+  int b :30
+end
+
+fixture bf_pragma_pack2
+pack 2
+struct S
+  char a :3
+  int b :30
+  char c
+end
+
+fixture bf_pragma_pack4_llong
+pack 4
+struct S
+  char a
+  llong b :60
+end
+
+fixture bf_pragma_pack1_llong_align
+pack 1
+struct S
+  char a
+  llong b :3
+end
+
+fixture bf_aligned_member
+struct S
+  char a
+  int b :3 aligned(8)
+end
+
+fixture bf_aligned_unnamed
+struct S
+  char a
+  int :3 aligned(8)
+  char b
+end
+
+fixture bf_pragma_pack1_aligned
+pack 1
+struct S
+  char a
+  int b :3 aligned(8)
+end
+
+fixture bf_packed_struct_aligned_bf
+struct S packed
+  char a
+  int b :3 aligned(4)
+end
+
+fixture bf_union
+union U
+  int a :3
+  char b
+  llong c :40
+end
+
+fixture bf_union_packed
+union U packed
+  int a :3
+  llong c :40
+end
+
+fixture bf_anon_struct_then_bf
+struct S
+  struct
+    int a :3
+  end
+  int b :3
+end
+
+fixture bf_named_nested
+struct S
+  char x
+  struct
+    short p :3
+    short q :9
+  end n
+  int y :5
+end
+
+# ---------------------------------------------------------------- more: pack vs straddling, unnamed under packing
+fixture bf_pragma_pack8_straddle
+pack 8
+struct S
+  int a :30
+  int b :4
+end
+
+fixture bf_pragma_pack16_straddle
+pack 16
+struct S
+  int a :30
+  int b :4
+end
+
+fixture bf_pragma_pack_reset_straddle
+pack 1
+pack reset
+struct S
+  int a :30
+  int b :4
+end
+
+fixture bf_pragma_pack4_llong_straddle
+pack 4
+struct S
+  int a :30
+  llong b :40
+end
+
+fixture bf_pragma_pack2_align
+pack 2
+struct S
+  char a
+  int b :3
+end
+
+fixture bf_packed_member_char_straddle
+struct S
+  char a :6
+  char b :4 packed
+end
+
+fixture bf_packed_member_short_straddle
+struct S
+  char a :6
+  short b :12 packed
+end
+
+fixture bf_unnamed_packed
+struct S packed
+  char a
+  int :1
+end
+
+fixture bf_unnamed_pragma_pack1
+pack 1
+struct S
+  char a
+  int :1
+end
+
+fixture bf_zw_pragma_pack2
+pack 2
+struct S
+  char a
+  int :0
+  char b
+end
+
+fixture bf_zw_llong_pragma_pack4
+pack 4
+struct S
+  char a
+  llong :0
+  char b
+end
+
+fixture bf_zw_then_named
+struct S
+  char a
+  int :0
+  int b :3
+end
+
+fixture bf_zw_aligned
+struct S
+  char a
+  int :0 aligned(8)
+  char b
+end
+
+fixture bf_unnamed_straddle
+struct S
+  int a :30
+  int :4
+  int b :2
+end
+
+fixture bf_char_then_llong
+struct S
+  char a :4
+  llong b :60
+end
+
+fixture bf_short_then_int17
+struct S
+  short a
+  int b :17
+end
+
+fixture bf_three_chars_int9
+struct S
+  char a
+  char b
+  char c
+  int d :9
+end
+
+fixture bf_aligned_struct_lower
+struct S aligned(1)
+  char a
+  int b :4
+end
+
+fixture bf_packed_struct_llong_first
+struct S packed
+  char a
+  llong b :3
+end
+
+fixture bf_packed_aligned_struct_bf
+struct S packed aligned(2)
+  char a :3
+  int b :20
+end
+
+fixture bf_enum_signed_packed
+enum E packed -1 100
+struct S
+  char c
+  enum:E e :7
+end
+
+fixture bf_int128_after_char_packed
+struct S packed
+  char a
+  int128 b :100
+end
+
+fixture bf_union_aligned_member
+union U
+  char a :3
+  int b :5 aligned(16)
+end
+
+fixture bf_union_pragma1
+pack 1
+union U
+  char a
+  llong c :40
+end
+
+# ---------------------------------------------------------------- more: attributes and pack on ordinary members
+fixture packed_struct_aligned2_member
+struct S packed
+  char a
+  int b aligned(2)
+end
+
+fixture packed_member_aligned2
+struct S
+  char a
+  int b packed aligned(2)
+  char c
+end
+
+fixture pragma_pack2_packed_struct
+pack 2
+struct S packed
+  char a
+  int b
+end
+
+fixture pragma_pack1_aligned_struct
+pack 1
+struct S aligned(4)
+  char a
+  int b
+end
+
+fixture pragma_pack4_overaligned_member_type
+struct In aligned(16)
+  char c
+end
+pack 4
+struct S
+  char a
+  struct:In i
+end
+
+fixture pragma_pack1_union
+pack 1
+union U
+  char a[5]
+  int b
+end
+
+fixture union_alignas
+union U
+  char a alignas(8)
+  short b
+end
+
+fixture typedef_aligned_struct_raise
+struct In
+  char c
+end
+typedef TI struct:In aligned(8)
+struct S
+  char a
+  TI b
+  char c
+end
+
+fixture alignas_on_anon_member
+struct S
+  char a
+  struct
+    char b
+  end alignas(8)
+end
+
+fixture packed_anon_member
+struct S
+  char a
+  struct
+    int b
+  end packed
+end
+
+fixture fam_packed
+struct S packed
+  char c
+  int d[]
+end
+
+fixture fam_aligned
+struct S
+  char c
+  int d[] aligned(8)
+end
+
+fixture bf_typedef_aligned_after_bf
+typedef TA int aligned(8)
+struct S
+  int a :3
+  TA b :3
+end
+
+fixture bf_typedef_aligned_lower_straddle
+typedef T1 int aligned(1)
+struct S
+  char a :7
+  T1 b :30
+end
+
+fixture bf_typedef_aligned2_short
+typedef T2 short aligned(4)
+struct S
+  char a
+  T2 b :3
+  char c
+end
+
+# ---------------------------------------------------------------- packed bit-fields and raised typedefs
+fixture bf_packed_uchar_straddle
+struct S packed
+  uchar a :6
+  uchar b :4
+end
+
+fixture bf_pragma_pack2_packed
+pack 2
+struct S packed
+  char a
+  uint b :3
+end
+
+fixture bf_typedef_aligned_packed_record
+typedef T int aligned(8)
+struct S packed
+  char a
+  T b :3
+  char c
+end
+
+fixture bf_typedef_aligned_packed_field
+typedef T int aligned(8)
+struct S
+  char a
+  T b :3 packed
+  char c
+end
+
+fixture bf_typedef_aligned_pragma_pack2
+typedef T int aligned(8)
+pack 2
+struct S
+  char a
+  T b :3
+  char c
+end
+
+# ---------------------------------------------------------------- #pragma pack between members
+fixture pack_inside_open1_close_reset
+pack 1
+struct S
+  char a
+  pack reset
+  int b
+end
+
+fixture pack_inside_open_reset_close1
+struct S
+  char a
+  pack 1
+  int b
+end
+
+fixture pack_inside_restored
+struct S
+  char a
+  pack 1
+  int b
+  pack reset
+  char c
+end
+
+fixture pack_inside_push_pop
+struct S
+  char a
+  pack push 1
+  int b
+  pack pop
+  char c
+end
+
+fixture pack_inside_nested_restored
+struct S
+  char x
+  struct
+    char a
+    pack 1
+    int b
+    pack reset
+    char c
+  end n
+  char y
+end
+
+fixture pack_inside_nested_close1
+struct S
+  char x
+  struct
+    char a
+    pack 1
+    int b
+  end n
+  pack reset
+  char y
+end
+
+fixture pack_inside_nested_open1
+struct S
+  char x
+  pack 1
+  struct
+    char a
+    pack reset
+    int b
+  end n
+  char y
+end
+
+# ---------------------------------------------------------------- attributes on a nested record's end
+fixture packed_anon_member_type
+struct S
+  char a
+  struct
+    char x
+    int b
+  end packed
+end
+
+fixture packed_named_member
+struct S
+  char a
+  struct
+    char x
+    int b
+  end n packed
+end
+
+fixture packed_named_member_type
+struct S
+  char a
+  struct
+    char x
+    int b
+  end packed n
+end
+
+fixture aligned_named_member_type
+struct S
+  char a
+  struct
+    char b
+  end aligned(8) n
+  char c
+end
+
+fixture aligned_named_member
+struct S
+  char a
+  struct
+    char b
+  end n aligned(8)
+  char c
+end
+
+fixture alignas_anon_member_then_char
+struct S
+  char a
+  struct
+    char b
+  end alignas(8)
+  char c
+end
+
+fixture alignas_named_member_before_name
+struct S
+  char a
+  struct
+    char b
+  end alignas(4) n
+  char c
+end
+
+fixture alignas_packed_anon_member
+struct S
+  char a
+  struct
+    char x
+    int b
+  end packed alignas(2)
+  char c
+end
+
+# ---------------------------------------------------------------- aligned enumerations
+fixture enum_aligned_member
+enum E aligned(16) 1
+struct S
+  char a
+  enum:E b
+end
+
+fixture enum_aligned_bitfield
+enum E aligned(16) 1
+struct S
+  char a
+  enum:E b :3
+  char c
+end
+
+fixture enum_packed_aligned
+enum E packed aligned(4) 1
+struct S
+  char a
+  enum:E b
+end
+
+# ---------------------------------------------------------------- where GCC places bit-fields as Clang does not
+fixture bf_typedef_aligned_unnamed
+typedef TA int aligned(8)
+struct S
+  char a
+  TA :3
+  char b
+end
+
+fixture bf_typedef_aligned_of_typedef
+typedef TA int aligned(8)
+typedef TB TA
+struct S
+  char a
+  TB b :3
+end
+
+fixture bf_typedef_aligned_field_aligned_lower
+typedef TA int aligned(8)
+struct S
+  char a
+  TA b :3 aligned(2)
+end
+
+fixture bf_typedef_aligned_beyond_offset_unit
+typedef T int128 aligned(32)
+struct S
+  T a
+  short b :16
+  T c :38
+end
+
+fixture bf_typedef_aligned_beyond_offset_unit_record_aligned
+typedef T int128 aligned(32)
+struct S aligned(32)
+  T a
+  short b :16
+  T c :38
+end
+
+fixture bf_aligned_lower_straddle
+struct S
+  short a :10
+  int b :20 aligned(2)
+end
+
+fixture bf_pragma_pack2_aligned4
+pack 2
+struct S
+  char a
+  int b :3 aligned(4)
+end
+
+fixture bf_pragma_pack2_packed_aligned4
+pack 2
+struct S
+  char a
+  int b :3 packed aligned(4)
+end
+
+fixture bf_typedef_aligned_lower_int_width
+typedef T1 int aligned(1)
+struct S
+  T1 b :32
+end
+
+fixture bf_typedef_aligned_lower_int_width_after
+typedef T1 int aligned(1)
+struct S
+  char x[4]
+  T1 b :32
+end
+
+fixture bf_typedef_aligned_lower_int_width_misaligned
+typedef T1 int aligned(1)
+struct S
+  char a
+  T1 b :32
+end
+
+fixture bf_typedef_aligned_lower_int_width_union
+typedef T1 int aligned(1)
+union U
+  char a
+  T1 b :32
+end
+
+fixture bf_typedef_aligned_lower_int_width_unnamed
+typedef T1 int aligned(1)
+struct S
+  T1 :32
+  char c
+end
+
+fixture bf_typedef_aligned_lower_int_width_packed
+typedef T1 int aligned(1)
+struct S
+  T1 b :32 packed
+end
+
+fixture bf_typedef_aligned_beyond_offset_unit_after_aligned
+typedef T int aligned(32)
+struct S
+  char x[9]
+  T b :3 aligned(8)
+  char c
+end
+
+fixture bf_typedef_aligned_short_beyond_offset_unit_after_aligned
+typedef T short aligned(64)
+struct S
+  char x[13]
+  T b :5 aligned(4)
+  char c
+end
+
+fixture bf_typedef_aligned_int_width
+typedef T int aligned(8)
+struct S
+  char x[4]
+  T b :32
+  char c
+end
+
+# ---------------------------------------------------------------- several aligned on one entity
+# GCC takes the last on a record definition or a typedef, Clang the largest; on a member or an
+# object both take the largest.
+fixture aligned_several_record_lower
+struct S aligned(8) aligned(4)
+  char c
+end
+
+fixture aligned_several_record_raise
+struct S aligned(4) aligned(16)
+  char c
+end
+
+fixture aligned_several_nested_open_end
+struct S
+  char c
+  struct aligned(8)
+    char x
+  end aligned(4) m
+  char d
+end
+
+fixture aligned_several_typedef
+typedef T int aligned(16) aligned(8)
+struct S
+  char c
+  T t
+end
+
+fixture aligned_several_typedef_bare
+typedef T int aligned(2) aligned
+typedef U int aligned aligned(2)
+
+fixture aligned_several_member_object
+struct S
+  char c
+  int m aligned(16) aligned(8)
+end
+object o int aligned(16) aligned(8)
+
+# ---------------------------------------------------------------- bit-fields in nested records
+fixture bf_nested_same_name
+struct S
+  struct
+    uint x :3
+  end a
+  struct
+    char pad
+    uint x :5
+  end b
+end
+
+fixture bf_nested_packed_end
+struct S
+  struct
+    uint x :3
+  end packed n
+  uint y :5
+end
+
+fixture bf_nested_packed_end_anon
+struct S
+  char c
+  struct
+    uint a :3
+    uint b :7
+  end packed
+  uint y :5
+end
+
+fixture bf_nested_aligned_end
+struct S
+  struct
+    char c
+    uint x :3
+  end aligned(8) n
+  uint y :5
+end
+
+# ---------------------------------------------------------------- more of GCC's bit-field rules
+fixture bf_typedef_aligned_lower_int128_width
+typedef T int128 aligned(1)
+struct S
+  T b :128
+end
+
+fixture bf_packed_aligned1_int_width
+struct S
+  char c[4]
+  int b :32 packed aligned(1)
+end
+
+fixture bf_zero_width_aligned_lower
+struct S
+  char a
+  int :0 aligned(2)
+  char b
+end
