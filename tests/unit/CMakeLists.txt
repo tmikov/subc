@@ -30,6 +30,7 @@ add_executable(all_tests
     test_float_conv.c
     test_float_env.c
     test_float_format.c
+    test_float_literal.c
     test_growable_buffer.c
     test_hello.c
     test_host_file_access.c
@@ -141,6 +142,7 @@ add_test(NAME const_complex COMMAND all_tests const_complex)
 add_test(NAME float_conv COMMAND all_tests float_conv)
 add_test(NAME float_format COMMAND all_tests float_format)
 add_test(NAME float_env COMMAND all_tests float_env)
+add_test(NAME float_literal COMMAND all_tests float_literal)
 add_test(NAME type_size_limit COMMAND all_tests type_size_limit)
 add_test(NAME record_layout COMMAND all_tests record_layout)
 add_test(NAME pragma_pack COMMAND all_tests pragma_pack)

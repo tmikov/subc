@@ -17,12 +17,28 @@
 /// NaN with payload 0.
 
 #include "ConstValue.h"
+#include "ParseHostFloat.h"
 
 #include <stdbool.h>
 
 /// \param format A format.
 /// \return whether this host has a floating type of exactly that format.
 bool ConstFloatHost_hasFormat(TargetFloatFormat format);
+
+/// \param format A format.
+/// \param kind Receives the host type of exactly that format, which a literal of a type of
+///   that format is parsed into (see ParseHostFloat_parseAs()): binary64 is `double` even where
+///   `long double` is binary64 too. Must not be NULL.
+/// \return whether this host has a floating type of exactly that format.
+bool ConstFloatHost_parsedKind(TargetFloatFormat format, ParsedFloatKind *kind);
+
+/// Decode a parsed literal.
+///
+/// \param pf The value, of the host type ConstFloatHost_parsedKind() gives for \p format, not
+///   a NaN (must not be NULL).
+/// \param format The format of the value.
+/// \param out Receives the value (must not be NULL).
+void ConstFloatHost_fromParsed(const ParsedFloat *pf, TargetFloatFormat format, ConstFloat *out);
 
 /// a + b in the host type of their format.
 ///

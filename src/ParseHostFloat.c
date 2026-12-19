@@ -2,7 +2,8 @@
 /// Implementation of C11 floating-point literal parsing.
 ///
 /// The syntax of the literal is validated here according to C11 6.4.4.2; the value is then
-/// computed by the C library (strtof_l/strtod_l/strtold_l in the "C" locale, rounding to nearest).
+/// computed by the C library (strtof_l/strtod_l/strtold_l in the "C" locale), in the
+/// floating-point environment FloatEnv_enter() sets: rounding to nearest, subnormals kept.
 
 // glibc only declares the *_l parsing functions with _GNU_SOURCE. It must be defined before the
 // first system header is included, so it goes ahead of everything.
@@ -12,11 +13,12 @@
 
 #include "ParseHostFloat.h"
 
+#include "FloatEnv.h"
 #include "xmalloc.h"
 
 #include <assert.h>
 #include <errno.h>
-#include <fenv.h>
+#include <float.h>
 #include <locale.h>
 #include <stdatomic.h>
 #include <stdio.h>
@@ -26,8 +28,9 @@
 #include <xlocale.h>
 #endif
 
-// This file changes the floating-point environment, which C11 7.6.1 allows only with FENV_ACCESS
-// on. GCC does not implement the pragma; it gets -frounding-math instead (see CMakeLists.txt).
+// This file runs in the floating-point environment FloatEnv_enter() sets, which C11 7.6.1 allows
+// only with FENV_ACCESS on. GCC does not implement the pragma; it gets -frounding-math instead
+// (see CMakeLists.txt).
 #if !defined(__GNUC__) || defined(__clang__)
 #pragma STDC FENV_ACCESS ON
 #endif
@@ -74,17 +77,19 @@ static bool isHexDigit(char ch) {
 /// just after \p bad, the first invalid character (or at the end of the literal if \p bad is its
 /// end).
 ///
-/// \param sm the source manager
+/// \param sm the source manager, or NULL to report nothing
 /// \param r the literal
 /// \param bad the first invalid character, within [r.start, r.end]
 static void reportInvalid(SourceMgr *sm, SMRange r, const char *bad) {
+  if (!sm)
+    return;
   SourceMgr_reportErrorWithRange(
       sm, (SMRange){r.start, bad < r.end ? bad + 1 : r.end}, "invalid floating-point constant");
 }
 
 /// Validate the syntax of a C11 floating constant (6.4.4.2) and report an error if it is invalid.
 ///
-/// \param sm the source manager for error reporting
+/// \param sm the source manager for error reporting, or NULL to report nothing
 /// \param r the literal
 /// \param suffix receives the lowercased suffix character ('f' or 'l'), or 0 if there is none
 /// \return true if the literal is valid
@@ -113,7 +118,9 @@ static bool validateFloat(SourceMgr *sm, SMRange r, char *suffix) {
     }
     if (p == end || (*p | 0x20) != expChar) {
       if (p == end || (*p | 0x20) == 'f' || (*p | 0x20) == 'l') {
-        SourceMgr_reportErrorWithRange(sm, r, "hexadecimal floating constant requires an exponent");
+        if (sm)
+          SourceMgr_reportErrorWithRange(
+              sm, r, "hexadecimal floating constant requires an exponent");
       } else {
         reportInvalid(sm, r, p);
       }
@@ -176,15 +183,65 @@ bool ParseHostFloat_validate(SourceMgr *sm, SMRange range, ParsedFloatKind *kind
   return true;
 }
 
-bool ParseHostFloat_parse(SourceMgr *sm, SMRange range, ParsedFloat *pf) {
-  assert(sm != NULL && "sm must not be NULL");
-  assert(pf != NULL && "pf must not be NULL");
+/// The limits of the formats in Clang's literal-range warnings, indexed by TargetFloatFormat:
+/// the largest finite value, then the smallest subnormal one, with `2 + precision * 59 / 196`
+/// significant digits (ConstFloat_format() prints them so; a unit test checks them).
+static const char *const kRangeLimits[][2] = {
+    [TARGET_FLOAT_IEEE_SINGLE] = {"3.40282347E+38", "1.40129846E-45"},
+    [TARGET_FLOAT_IEEE_DOUBLE] = {"1.7976931348623157E+308", "4.9406564584124654E-324"},
+    [TARGET_FLOAT_X87_EXTENDED] = {"1.18973149535723176502E+4932", "3.64519953188247460253E-4951"},
+    [TARGET_FLOAT_IEEE_QUAD] =
+        {"1.18973149535723176508575932662800702E+4932",
+         "6.47517511943802511092443895822764655E-4966"},
+};
 
-  // The result on error.
+const char *ParseHostFloat_rangeLimit(TargetFloatFormat format, bool largest) {
+  assert((unsigned)format < sizeof(kRangeLimits) / sizeof(kRangeLimits[0]) && "a format");
+  return kRangeLimits[format][largest ? 0 : 1];
+}
+
+/// \param kind A host type.
+/// \return its format, which must be one of the four of TargetFloatFormat (float and double are
+///   binary32 and binary64 on every host subc runs on).
+static TargetFloatFormat hostFormat(ParsedFloatKind kind) {
+  switch (kind) {
+  case PARSED_FLOAT:
+    return TARGET_FLOAT_IEEE_SINGLE;
+  case PARSED_DOUBLE:
+    return TARGET_FLOAT_IEEE_DOUBLE;
+  case PARSED_LDOUBLE:
+    break;
+  }
+  assert(
+      (LDBL_MANT_DIG == 53 || LDBL_MANT_DIG == 64 || LDBL_MANT_DIG == 113) &&
+      "long double has one of the formats");
+  return LDBL_MANT_DIG == 53 ? TARGET_FLOAT_IEEE_DOUBLE
+      : LDBL_MANT_DIG == 64  ? TARGET_FLOAT_X87_EXTENDED
+                             : TARGET_FLOAT_IEEE_QUAD;
+}
+
+/// Set \p pf to the result of a malformed literal: the double 0.0.
+///
+/// \param pf The result.
+static void setErrorResult(ParsedFloat *pf) {
   memset(pf, 0, sizeof(ParsedFloat));
   pf->kind = PARSED_DOUBLE;
   pf->u.doubleValue = host_double_from_double(0.0);
+}
 
+bool ParseHostFloat_parseAs(
+    SourceMgr *sm,
+    SMRange range,
+    ParsedFloatKind hostKind,
+    const char *typeName,
+    bool report,
+    ParsedFloat *pf) {
+  assert((!report || sm != NULL) && "sm must not be NULL");
+  assert(pf != NULL && "pf must not be NULL");
+  if (!report)
+    sm = NULL;
+
+  setErrorResult(pf);
   char suffix;
   if (!validateFloat(sm, range, &suffix))
     return false;
@@ -200,73 +257,81 @@ bool ParseHostFloat_parse(SourceMgr *sm, SMRange range, ParsedFloat *pf) {
   memcpy(buf, range.start, len);
   buf[len] = 0;
 
-  char *endPtr;
-  bool overflow;
-  bool underflow;
-  const char *typeName;
+  char *endPtr = NULL;
+  bool overflow = false;
+  bool underflow = false;
   ParsedFloat res;
   memset(&res, 0, sizeof(res));
+  res.kind = hostKind;
 
   // The process locale and the calling thread's locale and floating-point environment may have
   // been changed by any code in the process, so don't depend on them. Convert in the "C" locale,
-  // rounding to nearest with exceptions masked (C11 F.7.2 asks for the same rounding as strtod
-  // in the default environment), and restore the caller's rounding mode and exception flags.
+  // in subc's environment (C11 F.7.2 asks for the same rounding as strtod in the default
+  // environment); classify the result there too, since a caller's denormals-are-zero would
+  // make a subnormal result compare equal to zero. The caller's environment and errno are
+  // restored before anything is reported.
   locale_t cLocale = getCLocale();
-  fenv_t savedEnv;
-  if (feholdexcept(&savedEnv) != 0 || fesetround(FE_TONEAREST) != 0) {
-    fputs("ParseHostFloat: cannot set the floating-point environment\n", stderr);
-    abort();
-  }
+  FloatEnvSaved saved;
+  FloatEnv_enter(&saved);
 
   // ERANGE means overflow or underflow. When rounding to nearest, overflow returns HUGE_VAL*
   // (C11 7.22.1.3p10), the infinity of the type, while underflow returns a value no larger than
   // the smallest normalized one. A valid literal has no sign, so a result above 1 tells overflow
   // apart, and a result of zero tells an underflow to zero apart from a subnormal result.
   errno = 0;
-  if (suffix == 'f') {
-    res.kind = PARSED_FLOAT;
-    typeName = "float";
+  switch (hostKind) {
+  case PARSED_FLOAT: {
     float v = strtof_l(buf, &endPtr, cLocale);
     overflow = errno == ERANGE && v > 1.0f;
     underflow = errno == ERANGE && v == 0.0f;
     res.u.floatValue = host_float_from_float(v);
-  } else if (suffix == 'l') {
-    res.kind = PARSED_LDOUBLE;
-    typeName = "long double";
-    long double v = strtold_l(buf, &endPtr, cLocale);
-    overflow = errno == ERANGE && v > 1.0L;
-    underflow = errno == ERANGE && v == 0.0L;
-    res.u.ldoubleValue = host_ldouble_from_ldouble(v);
-  } else {
-    res.kind = PARSED_DOUBLE;
-    typeName = "double";
+    break;
+  }
+  case PARSED_DOUBLE: {
     double v = strtod_l(buf, &endPtr, cLocale);
     overflow = errno == ERANGE && v > 1.0;
     underflow = errno == ERANGE && v == 0.0;
     res.u.doubleValue = host_double_from_double(v);
+    break;
   }
-  fesetenv(&savedEnv);
+  case PARSED_LDOUBLE: {
+    long double v = strtold_l(buf, &endPtr, cLocale);
+    overflow = errno == ERANGE && v > 1.0L;
+    underflow = errno == ERANGE && v == 0.0L;
+    res.u.ldoubleValue = host_ldouble_from_ldouble(v);
+    break;
+  }
+  }
+  FloatEnv_leave(&saved);
   assert(endPtr == buf + len && "a validated literal must be consumed entirely");
 
   if (buf != storage)
     free(buf);
 
-  if (overflow) {
+  if (sm && (overflow || underflow)) {
     SourceMgr_reportWarningWithRange(
         sm,
         range,
         WARN_LITERAL_RANGE,
-        "floating-point constant is too large to be represented in type '%s'",
-        typeName);
-  } else if (underflow) {
-    SourceMgr_reportWarningWithRange(
-        sm,
-        range,
-        WARN_LITERAL_RANGE,
-        "floating-point constant is too small to be represented in type '%s'",
-        typeName);
+        "magnitude of floating-point constant too %s for type '%s'; %s is %s",
+        overflow ? "large" : "small",
+        typeName,
+        overflow ? "maximum" : "minimum",
+        ParseHostFloat_rangeLimit(hostFormat(hostKind), overflow));
   }
 
   *pf = res;
   return true;
+}
+
+bool ParseHostFloat_parse(SourceMgr *sm, SMRange range, ParsedFloat *pf) {
+  assert(sm != NULL && "sm must not be NULL");
+  ParsedFloatKind kind;
+  if (!ParseHostFloat_validate(sm, range, &kind)) {
+    setErrorResult(pf);
+    return false;
+  }
+  static const char *const typeNames[] = {
+      [PARSED_FLOAT] = "float", [PARSED_DOUBLE] = "double", [PARSED_LDOUBLE] = "long double"};
+  return ParseHostFloat_parseAs(sm, range, kind, typeNames[kind], true, pf);
 }

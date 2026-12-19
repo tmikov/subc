@@ -14,13 +14,13 @@ double d = 1e-310;
 #endif
 
 // CHECK: {{^}}BEGIN{{$}}
-// CHECK-NEXT: {{.*}}.c:[[@LINE-7]]:12: warning: {{.*}} too large {{.*}} type 'double'{{$}}
+// CHECK-NEXT: {{.*}}.c:[[@LINE-7]]:12: warning: {{.*}} too large {{.*}} type 'double'; maximum is 1.7976931348623157E+308{{$}}
 // CHECK-NEXT: {{^}}double a = 1e10000;{{$}}
 // CHECK-NEXT: {{^}}           ^~~~~~~{{$}}
-// CHECK-NEXT: {{.*}}.c:[[@LINE-9]]:11: warning: {{.*}} too large {{.*}} type 'float'{{$}}
+// CHECK-NEXT: {{.*}}.c:[[@LINE-9]]:11: warning: {{.*}} too large {{.*}} type 'float'; maximum is 3.40282347E+38{{$}}
 // CHECK-NEXT: {{^}}float b = 1e10000f;{{$}}
 // CHECK-NEXT: {{^}}          ^~~~~~~~{{$}}
-// CHECK-NEXT: {{.*}}.c:[[@LINE-11]]:12: warning: {{.*}} too small {{.*}} type 'double'{{$}}
+// CHECK-NEXT: {{.*}}.c:[[@LINE-11]]:12: warning: {{.*}} too small {{.*}} type 'double'; minimum is 4.9406564584124654E-324{{$}}
 // CHECK-NEXT: {{^}}double c = 1e-400;{{$}}
 // CHECK-NEXT: {{^}}           ^~~~~~{{$}}
 // CHECK-NEXT: {{^}}status=0{{$}}

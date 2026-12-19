@@ -33,6 +33,7 @@
 /// saturation of a conversion to an integer type.
 
 #include "Int128.h"
+#include "SourceMgr.h"
 #include "StringBuffer.h"
 #include "Target.h"
 #include "Type.h"
@@ -511,6 +512,29 @@ void ConstValue_initFloat(ConstValue *v, TypeTable *tt, QualType type, const Con
 /// \param v A real floating value, known.
 /// \return its value.
 const ConstFloat *ConstValue_float(const ConstValue *v);
+
+/// Initialize \p out as the value of a floating literal of type \p type: the literal parsed
+/// once into the target's format of \p type, rounded to nearest, as Clang computes it (an
+/// out-of-range value is an infinity or a zero), whatever the calling thread's floating-point
+/// environment. It is unknown (see ConstValue::known), its cause \p type, where this host has
+/// no type of that format (see ConstFloat_canFold()).
+///
+/// It reports nothing: the token stream has checked the literal and reported its errors and
+/// its range warnings already, with the same parse.
+///
+/// \param tt The table that made \p type (must not be NULL).
+/// \param sm The source manager of the literal (must not be NULL); nothing is reported to it.
+/// \param range The literal, a well-formed floating constant (a CTOK_FLOAT_CONST without
+///   CTOKEN_FLAG_ERROR); a malformed one gives a zero.
+/// \param type The type of the literal, `float`, `double` or `long double`, as its suffix
+///   gives it.
+/// \param out Receives the value (must not be NULL).
+void ConstValue_fromFloatLiteral(
+    TypeTable *tt,
+    SourceMgr *sm,
+    SMRange range,
+    QualType type,
+    ConstValue *out);
 
 /// \param tt The table that made \p type (must not be NULL).
 /// \param type A real floating type.

@@ -196,6 +196,50 @@ bool ConstFloatHost_hasFormat(TargetFloatFormat format) {
   return hostType(format) != HOST_NONE;
 }
 
+bool ConstFloatHost_parsedKind(TargetFloatFormat format, ParsedFloatKind *kind) {
+  switch (hostType(format)) {
+  case HOST_FLOAT:
+    *kind = PARSED_FLOAT;
+    return true;
+  case HOST_DOUBLE:
+    *kind = PARSED_DOUBLE;
+    return true;
+  case HOST_LDOUBLE:
+    *kind = PARSED_LDOUBLE;
+    return true;
+  case HOST_NONE:
+    break;
+  }
+  return false;
+}
+
+void ConstFloatHost_fromParsed(const ParsedFloat *pf, TargetFloatFormat format, ConstFloat *out) {
+  ParsedFloatKind kind = PARSED_DOUBLE;
+  bool has = ConstFloatHost_parsedKind(format, &kind);
+  assert(has && kind == pf->kind && "the host type of the format");
+  (void)has;
+  switch (kind) {
+#if HOST_FLOAT_IS_BINARY32
+  case PARSED_FLOAT:
+    hostFloat_to(host_float_to_float(pf->u.floatValue), format, out);
+    return;
+#endif
+#if HOST_DOUBLE_IS_BINARY64
+  case PARSED_DOUBLE:
+    hostDouble_to(host_double_to_double(pf->u.doubleValue), format, out);
+    return;
+#endif
+#if HOST_LDOUBLE_IS_X87 || HOST_LDOUBLE_IS_BINARY128 || HOST_LDOUBLE_IS_BINARY64
+  case PARSED_LDOUBLE:
+    hostLdouble_to(host_ldouble_to_ldouble(pf->u.ldoubleValue), format, out);
+    return;
+#endif
+  default:
+    break;
+  }
+  assert(false && "a host type of the format");
+}
+
 /// The arithmetic operators.
 typedef enum HostOp {
   /// `+`.

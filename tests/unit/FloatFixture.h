@@ -7,6 +7,8 @@
 
 #include "ConstValue.h"
 
+#include <fenv.h>
+
 /// A type table over one target.
 typedef struct FloatFixture {
   /// Holds the strings and the types.
@@ -83,5 +85,21 @@ void FloatFixture_expectUnknown(
 /// \param d Its detail.
 /// \return the text of the note, in a static buffer.
 const char *FloatFixture_note(FloatFixture *f, ConstProblem p, const ConstDetail *d);
+
+/// Save the calling thread's floating-point environment into \p saved and set a hostile one, as
+/// an embedder might: rounding toward zero and, where this host's `fenv_t` layout is known,
+/// subnormal inputs and results flushed to zero (FTZ and DAZ on x86, FZ on AArch64). Restore
+/// the environment with `fesetenv(saved)`.
+///
+/// \param saved Receives the environment (must not be NULL).
+/// \return whether subnormals are flushed: the environment read back has the bits set.
+bool FloatFixture_enterFlushing(fenv_t *saved);
+
+/// \param a An environment (must not be NULL).
+/// \param b Another one (must not be NULL).
+/// \return whether their controls and exception flags are the same, as far as this host's
+///   `fenv_t` layout is known: on x86 MXCSR, the x87 control word and the exception flags of
+///   the x87 status word; on AArch64 FPCR and FPSR. Elsewhere true.
+bool FloatFixture_sameEnv(const fenv_t *a, const fenv_t *b);
 
 #endif // FLOATFIXTURE_H

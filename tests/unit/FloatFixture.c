@@ -99,3 +99,45 @@ void FloatFixture_expectUnknown(
   if (QualType_isRealFloatingType(ConstValue_type(out)))
     TEST_ASSERT(out->u.f.cls == CONST_FLOAT_UNKNOWN, "an unknown floating value");
 }
+
+bool FloatFixture_enterFlushing(fenv_t *saved) {
+  fegetenv(saved);
+  fesetround(FE_TOWARDZERO);
+  fenv_t e;
+  fegetenv(&e);
+#if defined(__GLIBC__) && defined(__x86_64__)
+  e.__mxcsr |= 0x8040; // FTZ and DAZ
+  fesetenv(&e);
+  fegetenv(&e);
+  return (e.__mxcsr & 0x8040) == 0x8040;
+#elif defined(__APPLE__) && defined(__x86_64__)
+  e.__mxcsr |= 0x8040;
+  fesetenv(&e);
+  fegetenv(&e);
+  return (e.__mxcsr & 0x8040) == 0x8040;
+#elif (defined(__GLIBC__) && defined(__aarch64__)) || (defined(__APPLE__) && defined(__arm64__))
+  e.__fpcr |= 1u << 24; // FZ
+  fesetenv(&e);
+  fegetenv(&e);
+  return (e.__fpcr & (1u << 24)) != 0;
+#else
+  (void)e;
+  return false;
+#endif
+}
+
+bool FloatFixture_sameEnv(const fenv_t *a, const fenv_t *b) {
+#if defined(__GLIBC__) && defined(__x86_64__)
+  return a->__mxcsr == b->__mxcsr && a->__control_word == b->__control_word &&
+      (a->__status_word & 0x3f) == (b->__status_word & 0x3f);
+#elif defined(__APPLE__) && defined(__x86_64__)
+  return a->__mxcsr == b->__mxcsr && a->__control == b->__control &&
+      (a->__status & 0x3f) == (b->__status & 0x3f);
+#elif (defined(__GLIBC__) && defined(__aarch64__)) || (defined(__APPLE__) && defined(__arm64__))
+  return a->__fpcr == b->__fpcr && a->__fpsr == b->__fpsr;
+#else
+  (void)a;
+  (void)b;
+  return true;
+#endif
+}

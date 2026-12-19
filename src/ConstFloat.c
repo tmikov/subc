@@ -12,6 +12,7 @@
 
 #include "ConstFloatHost.h"
 #include "FloatEnv.h"
+#include "ParseHostFloat.h"
 
 #include <assert.h>
 #include <limits.h>
@@ -705,4 +706,30 @@ void ConstFloat_complexDiv(const ConstFloat *a, const ConstFloat *b, ConstFloat 
   FloatEnv_leave(&saved);
   out[0] = r;
   out[1] = i;
+}
+
+void ConstValue_fromFloatLiteral(
+    TypeTable *tt,
+    SourceMgr *sm,
+    SMRange range,
+    QualType type,
+    ConstValue *out) {
+  TargetFloatFormat format = ConstValue_floatFormat(tt, type);
+  ParsedFloatKind hostKind;
+  ConstFloat f;
+  if (!ConstFloatHost_parsedKind(format, &hostKind)) {
+    makeClass(&f, format, CONST_FLOAT_UNKNOWN, false);
+  } else {
+    // The parse switches the environment itself; the decoding needs it too: a caller's
+    // denormals-are-zero would read a subnormal value as zero.
+    FloatEnvSaved saved;
+    FloatEnv_enter(&saved);
+    ParsedFloat pf;
+    if (ParseHostFloat_parseAs(sm, range, hostKind, NULL, false, &pf))
+      ConstFloatHost_fromParsed(&pf, format, &f);
+    else
+      makeClass(&f, format, CONST_FLOAT_ZERO, false);
+    FloatEnv_leave(&saved);
+  }
+  ConstValue_initFloat(out, tt, type, &f);
 }

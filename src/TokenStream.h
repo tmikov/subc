@@ -53,6 +53,7 @@
 #include "HostTypes.h"
 #include "IdentTable.h"
 #include "PP.h"
+#include "ParseHostFloat.h"
 #include "ParseString.h"
 #include "StringBuffer.h"
 #include "Target.h"
@@ -209,9 +210,12 @@ typedef struct TokenStream {
   IdentTable *idents_;
   /// Whether plain char is signed on the target.
   bool charSigned_;
-  /// Whether long double has the same format on the target as on the machine subc runs on, so
-  /// that the range of a long double constant can be checked.
-  bool checkLongDoubleRange_;
+  /// Indexed by ParsedFloatKind, the type of a floating constant: whether this host has a type
+  /// of exactly the target's format of it, so that the constant's range is checked.
+  bool floatChecked_[PARSED_LDOUBLE + 1];
+  /// Indexed by ParsedFloatKind, where \c floatChecked_: the host type of exactly the target's
+  /// format of the type, which a constant of the type is parsed into.
+  ParsedFloatKind floatHostKinds_[PARSED_LDOUBLE + 1];
   /// The largest value of long long on the target.
   uint64_t llongMax_;
   /// Indexed by LiteralEncoding: the size in bytes of a code unit on the target.
@@ -261,9 +265,10 @@ void TokenStream_registerPragmas(PP *pp);
 /// \param pp The preprocessor (must not be NULL); it must outlive the stream.
 /// \param idents The identifier table over the preprocessor's identifiers (must not be NULL); it
 ///   must outlive the stream.
-/// \param target The target, or NULL: plain char is then signed, long long has 64 bits and the
-///   code units have the sizes ParseString_getUnitSize() gives without a target. It is read
-///   during the call and need not outlive it.
+/// \param target The target, or NULL: plain char is then signed, long long has 64 bits, the
+///   floating types have the host's formats and the code units have the sizes
+///   ParseString_getUnitSize() gives without a target. It is read during the call and need not
+///   outlive it.
 void TokenStream_init(TokenStream *ts, PP *pp, IdentTable *idents, const Target *target);
 
 /// Release the storage of the stream. The preprocessor is left as it is.

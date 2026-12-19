@@ -334,7 +334,8 @@ static const StreamRow s_numberRows[] = {
     {"a malformed floating constant", NULL, "1e+", "FLOAT_CONST 1e+ 0 error",
      "error 1:1 invalid floating-point constant"},
     {"a floating constant out of range", NULL, "1e999", "FLOAT_CONST 1e999 0",
-     "warning 1:1 floating-point constant is too large to be represented in type 'double'"},
+     "warning 1:1 magnitude of floating-point constant too large for type 'double'; maximum is "
+     "1.7976931348623157E+308"},
 };
 
 /// Character constants and string literals.
@@ -552,8 +553,8 @@ static const StreamRow s_pragmaRows[] = {
      "warning 1:14 integer literal is too large to be represented in a signed integer type, "
      "interpreting as unsigned / warning 1:9 " BAD_VALUE},
     {"a floating value out of range", NULL, "#pragma pack(1e999)\n", "",
-     "warning 1:14 floating-point constant is too large to be represented in type 'double' / "
-     "warning 1:9 " BAD_VALUE},
+     "warning 1:14 magnitude of floating-point constant too large for type 'double'; maximum is "
+     "1.7976931348623157E+308 / warning 1:9 " BAD_VALUE},
     {"no ')' after a value", NULL, "#pragma pack(push, 4\n", "", "warning 1:21 " NO_RPAREN},
     {"no ',' after push", NULL, "#pragma pack(push 4)\n", "", "warning 1:19 " NO_RPAREN},
     {"nothing after the second ','", NULL, "#pragma pack(push, x, )\n", "",
@@ -640,23 +641,40 @@ static void test_tables(void) {
 }
 
 /// \param format A floating-point format.
-/// \return the number of digits of its significand.
-static int significandDigits(TargetFloatFormat format) {
+/// \return the largest finite value of the format, as Clang prints it in its range warnings.
+static const char *largestValue(TargetFloatFormat format) {
   switch (format) {
   case TARGET_FLOAT_IEEE_SINGLE:
-    return 24;
+    return "3.40282347E+38";
   case TARGET_FLOAT_IEEE_DOUBLE:
-    return 53;
+    return "1.7976931348623157E+308";
   case TARGET_FLOAT_X87_EXTENDED:
-    return 64;
+    return "1.18973149535723176502E+4932";
   case TARGET_FLOAT_IEEE_QUAD:
-    return 113;
+    return "1.18973149535723176508575932662800702E+4932";
   }
-  return 0;
+  return "";
 }
 
-/// The range of a long double constant is checked only for a target whose long double has the
-/// format of the host's; for the others, only its form is.
+/// \param format A floating-point format.
+/// \return whether the machine subc runs on has a floating type of exactly that format.
+static bool isHostFormat(TargetFloatFormat format) {
+  switch (format) {
+  case TARGET_FLOAT_IEEE_SINGLE:
+    return FLT_MANT_DIG == 24;
+  case TARGET_FLOAT_IEEE_DOUBLE:
+    return DBL_MANT_DIG == 53 || LDBL_MANT_DIG == 53;
+  case TARGET_FLOAT_X87_EXTENDED:
+    return LDBL_MANT_DIG == 64;
+  case TARGET_FLOAT_IEEE_QUAD:
+    return LDBL_MANT_DIG == 113;
+  }
+  return false;
+}
+
+/// The range of a long double constant is checked, with the limit of the target's format, only
+/// for a target whose long double has a format of one of the host's types (binary64 is the
+/// host's double); for the others, only its form is.
 static void test_long_double_range(void) {
   static const char *const names[] = {
       "x86_64-linux-gnu", "aarch64-linux-gnu", "arm64-apple-macos", "x86_64-apple-macos"};
@@ -664,19 +682,27 @@ static void test_long_double_range(void) {
   for (size_t i = 0; i != sizeof(names) / sizeof(names[0]); ++i) {
     const Target *target = Target_find(StringRef_fromCString(names[i]));
     TEST_ASSERT(target, "the target is known");
-    bool hostFormat = significandDigits(target->longDoubleFormat) == LDBL_MANT_DIG;
+    bool hostFormat = isHostFormat(target->longDoubleFormat);
     ++*(hostFormat ? &same : &other);
+    char diags[300];
+    snprintf(
+        diags,
+        sizeof(diags),
+        "%s%s%serror 1:10 invalid floating-point constant",
+        hostFormat ? "warning 1:1 magnitude of floating-point constant too large for type "
+                     "'long double'; maximum is "
+                   : "",
+        hostFormat ? largestValue(target->longDoubleFormat) : "",
+        hostFormat ? " / " : "");
     StreamRow row = {
         "a long double constant out of range",
         NULL,
         "1e99999L 1e+L",
         "FLOAT_CONST 1e99999L L | FLOAT_CONST 1e+L 0 error",
-        hostFormat ? "warning 1:1 floating-point constant is too large to be represented in type "
-                     "'long double' / error 1:10 invalid floating-point constant"
-                   : "error 1:10 invalid floating-point constant"};
+        diags};
     failures += !checkRowOn(&row, names[i]);
   }
-  TEST_ASSERT(failures == 0, "the range is checked for the host's format only");
+  TEST_ASSERT(failures == 0, "the range is checked for the host's formats only");
   TEST_ASSERT(same && other, "both kinds of targets are seen");
   TEST_PASS();
 }

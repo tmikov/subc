@@ -52,6 +52,7 @@ extern int test_const_complex_main(void);
 extern int test_float_conv_main(void);
 extern int test_float_format_main(void);
 extern int test_float_env_main(void);
+extern int test_float_literal_main(void);
 extern int test_type_size_limit_main(void);
 extern int test_record_layout_main(void);
 extern int test_pragma_pack_main(void);
@@ -122,6 +123,7 @@ static Test tests[] = {
     {"float_conv", test_float_conv_main},
     {"float_format", test_float_format_main},
     {"float_env", test_float_env_main},
+    {"float_literal", test_float_literal_main},
     {"type_size_limit", test_type_size_limit_main},
     {"record_layout", test_record_layout_main},
     {"pragma_pack", test_pragma_pack_main},

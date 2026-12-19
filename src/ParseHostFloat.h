@@ -10,14 +10,18 @@
 ///   (p/P, optional sign, decimal digits)
 /// - An optional suffix: f/F for float, l/L for long double
 ///
-/// Errors are reported through SourceMgr.
+/// A literal is parsed into a host type of exactly the target's format of its type (see
+/// ParseHostFloat_parseAs()), once, so that its value is rounded once. Errors and the warnings
+/// of a value out of range, with Clang's texts, are reported through SourceMgr.
 
 #include "HostTypes.h"
 #include "SourceMgr.h"
+#include "Target.h"
 
-/// Kinds of parsed floating-point values.
+/// Kinds of parsed floating-point values: the host floating types.
 ///
-/// Indicates the type of floating-point literal based on its suffix:
+/// The type of a literal, given by its suffix, or the host type a literal is parsed into (see
+/// ParseHostFloat_parseAs()):
 /// - No suffix: double
 /// - f/F suffix: float
 /// - l/L suffix: long double
@@ -45,31 +49,67 @@ typedef struct ParsedFloat {
   ParsedFloatKind kind;
 } ParsedFloat;
 
-/// Parse a C11 floating-point literal from source text.
+/// Parse a C11 floating-point literal from source text into a given host type, whatever its
+/// suffix, naming a given C type in the warnings. The caller picks the host type of exactly the
+/// target's format of the literal's type (see ConstFloatHost_parsedKind()), so that the value
+/// is rounded once: a `long double` literal of a target whose long double is binary64 (arm64
+/// macOS) is parsed as a `double`, never as a wider host `long double` then rounded.
 ///
 /// The literal must be a complete C11 floating constant (C11 6.4.4.2): a decimal literal needs a
 /// decimal point or an exponent, a hexadecimal literal needs a binary exponent (`0x1p3`, not
-/// `0x8`), and at most one f/F/l/L suffix may follow. Anything else is reported as an error.
-/// A value too large for its type (`1e999`, `1e39f`, `0x1p99999`) is a warning
-/// (WARN_LITERAL_RANGE) and becomes the infinity of the type. A value too small for its type is
-/// rounded: to a subnormal value silently, to zero with a WARN_LITERAL_RANGE warning.
+/// `0x8`), and at most one f/F/l/L suffix may follow. Anything else is an error. A value too
+/// large for the host type (`1e999` as a `double`) is a warning (WARN_LITERAL_RANGE), Clang's
+/// `magnitude of floating-point constant too large for type 'double'; maximum is
+/// 1.7976931348623157E+308`, and becomes the infinity of the type. A value too small is rounded:
+/// to a subnormal value silently, to zero with the warning `magnitude of floating-point constant
+/// too small for type 'double'; minimum is 4.9406564584124654E-324`. The limits are those of
+/// the host type's format (see ParseHostFloat_rangeLimit()).
 ///
 /// The value is rounded to nearest. It does not depend on the locale of the process or the
-/// calling thread, nor on the calling thread's floating-point environment; the rounding mode and
-/// exception flags are left as they were.
+/// calling thread, nor on the calling thread's floating-point environment (rounding mode,
+/// flush-to-zero, denormals-are-zero, traps; see FloatEnv.h), which is left as it was, flags
+/// and `errno` included.
+///
+/// \param sm Source manager for error reporting; must not be NULL if \p report
+/// \param range Source range containing exactly the floating-point literal
+/// \param hostKind The host type to parse into, a type of exactly one of the four formats of
+///   TargetFloatFormat on this host
+/// \param typeName The name of the literal's type in the warnings (`long double`); may be NULL
+///   if not \p report
+/// \param report Whether to report anything: if false, neither errors nor warnings are reported
+///   and \p sm is not used, for a literal already checked
+/// \param pf Receives the parsed value, of kind \p hostKind; on error it is set to the double
+///   0.0. Must not be NULL.
+/// \return true if parsing succeeded (perhaps with a warning), false if the literal is malformed
+bool ParseHostFloat_parseAs(
+    SourceMgr *sm,
+    SMRange range,
+    ParsedFloatKind hostKind,
+    const char *typeName,
+    bool report,
+    ParsedFloat *pf);
+
+/// Parse a C11 floating-point literal into the host type its suffix names, as
+/// ParseHostFloat_parseAs() does, reporting errors and warnings; the host type must be of one of
+/// the four formats of TargetFloatFormat.
 ///
 /// \param sm Source manager for error reporting; must not be NULL
 /// \param range Source range containing exactly the floating-point literal
 /// \param pf Receives the parsed value; on error it is set to the double 0.0. Must not be NULL.
 /// \return true if parsing succeeded (perhaps with a warning), false if an error was reported
-///
-/// \note A future enhancement would be to compute the value with a custom implementation instead
-///       of the host C library, for better cross-platform consistency.
 bool ParseHostFloat_parse(SourceMgr *sm, SMRange range, ParsedFloat *pf);
 
+/// \param format A format.
+/// \param largest Whether to give the largest finite value, else the smallest subnormal one.
+/// \return the limit of \p format as Clang prints it in its literal-range warnings, with
+///   `2 + precision * 59 / 196` significant digits: `1.7976931348623157E+308` and
+///   `4.9406564584124654E-324` for binary64.
+const char *ParseHostFloat_rangeLimit(TargetFloatFormat format, bool largest);
+
 /// Check the form of a C11 floating-point literal, as ParseHostFloat_parse() does, without
-/// computing its value: a literal whose value is out of the range of its type in the host's
-/// format is not diagnosed. Use it for a type whose format on the target differs from the host's.
+/// computing its value: a literal whose value is out of the range of its type is not diagnosed.
+/// Use it to learn the literal's type, and alone for a type whose format on the target this host
+/// has no type of.
 ///
 /// \param sm Source manager for error reporting; must not be NULL
 /// \param range Source range containing exactly the floating-point literal
