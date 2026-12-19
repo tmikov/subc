@@ -77,13 +77,14 @@
 ///     TOK_PRAGMA   token token ...   TOK_PRAGMA_END
 ///
 /// TOK_PRAGMA is located at the word `pragma` of the directive. The tokens between are those of
-/// the rest of the line, not macro-expanded, in the order written, with exactly one TOK_WHITESPACE
-/// between two tokens that white space or comments separated, and none before the first one or
-/// after the last; an empty pragma is a run without tokens. Its literals are lexed quietly, as for
-/// #error: a malformed one keeps TOKEN_FLAG_ERROR and is not reported. TOK_PRAGMA_END has an empty
-/// range at the end of the line (the start of its new-line, or the end of the buffer). The line
-/// produces no TOK_EOL. A consumer that does not care about pragmas skips from TOK_PRAGMA to
-/// TOK_PRAGMA_END. In a skipped group #pragma is ignored. Among the arguments of a macro
+/// the rest of the line, not macro-expanded (unless PP_setExpandedPragma() names the pragma, see
+/// below), in the order written, with exactly one TOK_WHITESPACE between two tokens that white
+/// space or comments separated, and none before the first one or after the last; an empty pragma
+/// is a run without tokens. Its literals are lexed quietly, as for #error: a malformed one keeps
+/// TOKEN_FLAG_ERROR and is not reported. TOK_PRAGMA_END has an empty range at the end of the line
+/// (the start of its new-line, or the end of the buffer). The line produces no TOK_EOL. A consumer
+/// that does not care about pragmas skips from TOK_PRAGMA to TOK_PRAGMA_END. In a skipped group
+/// #pragma is ignored. Among the arguments of a macro
 /// invocation it is an error, located at the directive name, and the line is dropped. Like any
 /// directive, a #pragma before the #ifndef of an include guard or after its #endif means the file
 /// is not guarded.
@@ -112,6 +113,20 @@
 /// macro: while a macro of that name is defined, the identifier is that macro's, and once a
 /// #define or #undef of the name has run, it is an ordinary identifier for every buffer that
 /// follows. Neither directive is warned about.
+///
+/// A run whose first token is an identifier given to PP_setExpandedPragma() (not macro-expanded)
+/// is delivered with the tokens after it macro-expanded, with the macros defined where the pragma
+/// is: those of a #pragma line as the operand of #line is, up to the end of the line; those of a
+/// _Pragma operator on their own, as if they were the rest of the input, so that an invocation
+/// cannot reach past them, inside the macro expansion the operator may sit in, which goes on after
+/// the run. The tokens of a _Pragma operator are located at the operator, as an expansion of
+/// `_Pragma` invoked at it and ending at its `)`: __LINE__ among them is the line of that `)`,
+/// __FILE__ the file of `_Pragma`, and a diagnostic is located at `_Pragma` with the note
+/// "expanded from here" at the destringized text. An invocation with too many or too few
+/// arguments among the tokens gives its macro name after the error, rather than nothing; an
+/// unterminated one gives nothing. Their white space is as for any run, and `_Pragma` among them
+/// is an ordinary identifier. Clang expands the operand of `#pragma pack` so (and prints it
+/// unexpanded with -E).
 ///
 /// A run whose first token is the identifier `once`, from #pragma or from _Pragma, is #pragma once
 /// (an extension of GCC and Clang): it is executed and not delivered; in a skipped group it is
@@ -256,6 +271,9 @@
 #include "UintptrVoidTable.h"
 #include "VoidVector.h"
 
+/// The slot of UniqString::userData that the preprocessor claims: its macro definitions.
+#define PP_IDENT_SLOT 0
+
 /// The names for which the feature tests answer 1. A list that is empty may be NULL.
 typedef struct PPFeatureLists {
   /// The language features: __has_feature(), and __has_extension() too.
@@ -331,8 +349,8 @@ struct PP {
   /// String table for the file names of #line directives and of included buffers. The
   /// SourceBuffers of included files borrow their names from it.
   StringTable *st_;
-  /// The identifier table, whose UniqString::userData this preprocessor has claimed; NULL after
-  /// PP_done() has released it.
+  /// The identifier table, whose slot PP_IDENT_SLOT of UniqString::userData this preprocessor has
+  /// claimed; NULL after PP_done() has released it.
   StringTable *identTable_;
   /// The "<scratch space>" buffers: each token created by # or ## is spelled on a line of its
   /// own, and so is each text of a predefined macro, which several tokens can share.
@@ -376,8 +394,8 @@ struct PP {
   /// macro is undefined or redefined: an expansion in progress may still refer to it.
   FixedSizePool macroPool_;
   /// Map from a macro name (UniqString *) to its PPMacro *, for going through the macros. The
-  /// UniqString::userData of a name in it is the same PPMacro *; that of every other identifier
-  /// is NULL (see PP_findMacro()).
+  /// slot PP_IDENT_SLOT of UniqString::userData of a name in it is the same PPMacro *; that of
+  /// every other identifier is NULL (see PP_findMacro()).
   UintptrVoidTable macros_;
   /// Map from a parameter name (UniqString *) to its index, for the #define being parsed.
   UintptrVoidTable params_;
@@ -513,6 +531,12 @@ struct PP {
   /// True once a #define or #undef of `_Pragma` has run: the identifier is no longer the
   /// operator, in this buffer and every one that follows (see the file comment).
   bool pragmaOpRemoved_;
+  /// vector<const UniqString *>: the names given to PP_setExpandedPragma().
+  VarSizeVector expandedPragmas_;
+  /// True while the operand of a pragma named by PP_setExpandedPragma() is macro-expanded: an
+  /// invocation with too many or too few arguments then gives its macro name, after the error,
+  /// as in Clang, rather than nothing (an unterminated one still gives nothing).
+  bool expandingPragmaOperand_;
   /// True after a fatal error has stopped the preprocessor, until the next top-level buffer: the
   /// end of the input that comes next is not the end of the user's source.
   bool stopped_;
@@ -531,12 +555,12 @@ struct PP {
 ///   owns, so it must outlive the preprocessor.
 /// \param identTable String table for identifiers (must not be NULL). The expansion buffers
 ///   borrow the macro names from it, so like \p alloc it must outlive every use of a location in
-///   an expansion buffer. The identifiers hold the macro definitions in UniqString::userData, so
-///   PP_init() claims the table (StringTable_claimUserData()) and PP_done() releases it: no other
-///   preprocessor, or other client of the user data, may use the table in between, and a debug
-///   build asserts that the table is not claimed already. PP_done() writes into the identifiers
-///   to take the definitions out, so the table, and the allocator of its strings, must still be
-///   alive when it runs.
+///   an expansion buffer. The identifiers hold the macro definitions in slot PP_IDENT_SLOT of
+///   UniqString::userData, so PP_init() claims the table (StringTable_claimUserData()) and
+///   PP_done() releases it: no other preprocessor, or other client of the user data, may use the
+///   table in between, and a debug build asserts that the table is not claimed already. PP_done()
+///   writes into the identifiers to take the definitions out, so the table, and the allocator of
+///   its strings, must still be alive when it runs.
 /// \param st String table for the file names of #line directives and of included buffers (must
 ///   not be NULL). The SourceBuffers of included files borrow their names from it, so it must
 ///   outlive every use of those buffers, such as a diagnostic reported in one, also after
@@ -582,11 +606,21 @@ void PP_setTarget(PP *pp, const Target *target);
 /// \param lists The lists (must not be NULL).
 void PP_setFeatures(PP *pp, const PPFeatureLists *lists);
 
+/// Have the runs whose first token is the identifier \p name delivered with the tokens after it
+/// macro-expanded (see the file comment). May be called only before the first PP_start() or
+/// PP_startFile(), any number of times. Without a call no run is expanded.
+///
+/// \param pp The preprocessor (must not be NULL), never started.
+/// \param name An identifier of the identifier table given to PP_init() (must not be NULL), not
+///   `once` or `mark`, which the preprocessor consumes itself.
+void PP_setExpandedPragma(PP *pp, const UniqString *name);
+
 /// Release the resources of the preprocessor, including its macro definitions. Calling it again
 /// is harmless. The buffers added to the SourceMgr stay there, and locations in them stay
-/// usable. It takes the macro definitions out of the identifiers (UniqString::userData), so the
-/// identifier table given to PP_init() and the allocator of its strings must still be alive, and
-/// releases the claim of the table, which another preprocessor may then use.
+/// usable. It takes the macro definitions out of the identifiers (slot PP_IDENT_SLOT of
+/// UniqString::userData), so the identifier table given to PP_init() and the allocator of its
+/// strings must still be alive, and releases the claim of the table, which another preprocessor may
+/// then use.
 ///
 /// \param pp The preprocessor (must not be NULL).
 void PP_done(PP *pp);
@@ -596,6 +630,13 @@ void PP_done(PP *pp);
 static inline SourceMgr *PP_getSourceMgr(const PP *pp) {
   assert(pp != NULL && "pp cannot be NULL");
   return PPLex_getSourceMgr(&pp->lex_);
+}
+
+/// \param pp The preprocessor (must not be NULL), not done.
+/// \return the identifier table given to PP_init().
+static inline StringTable *PP_getIdentTable(const PP *pp) {
+  assert(pp != NULL && "pp cannot be NULL");
+  return pp->identTable_;
 }
 
 /// Start preprocessing a buffer from its beginning, as a buffer that has no file:

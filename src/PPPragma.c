@@ -1,9 +1,9 @@
 /// \file PPPragma.c
 /// The #pragma directive (C11 6.10.6), the _Pragma operator (C11 6.10.9), #pragma once, which the
-/// preprocessor executes itself, #pragma mark, which it consumes as a comment, and the delivery of
-/// the other pragma runs by PP_next(): the run is kept in PP::pragmaToks_ while its TOK_PRAGMA
-/// travels up the token source (or, for the operator, is made by PP_expandNextTop()), and PP_next()
-/// returns the rest of it from there.
+/// preprocessor executes itself, #pragma mark, which it consumes as a comment, the expansion of the
+/// pragmas named by PP_setExpandedPragma(), and the delivery of the other pragma runs by PP_next():
+/// the run is kept in PP::pragmaToks_ while its TOK_PRAGMA travels up the token source (or, for the
+/// operator, is made by PP_expandNextTop()), and PP_next() returns the rest of it from there.
 
 #include "PPInternal.h"
 
@@ -118,6 +118,59 @@ static bool consumeMark(PP *pp) {
   return true;
 }
 
+/// \param pp The preprocessor.
+/// \param tok A token, not macro-expanded.
+/// \return true if \p tok is an identifier given to PP_setExpandedPragma().
+static bool isExpandedPragma(PP *pp, const Token *tok) {
+  if (tok->kind != TOK_IDENT)
+    return false;
+  for (size_t i = 0; i != pp->expandedPragmas_.size; ++i)
+    if (*(const UniqString **)VarSizeVector_at(&pp->expandedPragmas_, i) == tok->u.ident)
+      return true;
+  return false;
+}
+
+/// Append to PP::pragmaToks_ the tokens PP_expandNext() returns up to TOK_EOF, as appendRunToken()
+/// does.
+///
+/// \param pp The preprocessor.
+/// \return the TOK_EOF.
+static Token appendExpandedTokens(PP *pp) {
+  bool ws = false;
+  Token wsTok = {.kind = TOK_WHITESPACE};
+  Token tok;
+  for (PP_expandNext(pp, &tok); tok.kind != TOK_EOF; PP_expandNext(pp, &tok))
+    appendRunToken(pp, &tok, &ws, &wsTok);
+  return tok;
+}
+
+/// Macro-expand the tokens after the first one of the run in PP::pragmaToks_, made by the _Pragma
+/// operator, on their own (see PP_pushBarrier()), within the expansion the operator may sit in.
+/// They are first written as an expansion line of `_Pragma` invoked at \p op and ending at
+/// \p rparen, so that their location is the operator's: __LINE__ among them is the line of the
+/// `)`, __FILE__ the file of `_Pragma`, and a diagnostic is located at `_Pragma`, with the note
+/// "expanded from here" at the destringized text, as in Clang.
+///
+/// \param pp The preprocessor.
+/// \param op The `_Pragma` token.
+/// \param rparen The start of the `)` of the operator.
+static void expandOperatorRun(PP *pp, const Token *op, SMLoc rparen) {
+  VarSizeVector toks;
+  VarSizeVector_init(&toks, sizeof(Token));
+  for (size_t i = 1; i != pp->pragmaToks_.size; ++i)
+    *(Token *)VarSizeVector_pushBack(&toks) = *(const Token *)VarSizeVector_at(&pp->pragmaToks_, i);
+  VarSizeVector_resize(&pp->pragmaToks_, 1, NULL);
+  // A line that would be too long is reported at `_Pragma`, and the operand is then empty.
+  if (PP_writeExpansionLine(pp, pp->pp_pragma_op_, op, rparen, &toks)) {
+    PP_pushBarrier(pp, &toks);
+    pp->expandingPragmaOperand_ = true;
+    appendExpandedTokens(pp);
+    pp->expandingPragmaOperand_ = false;
+    PP_popBarrier(pp);
+  }
+  VarSizeVector_done(&toks);
+}
+
 bool PP_processPragmaDirective(PP *pp) {
   assert(
       pp->lex_.tok.kind == TOK_IDENT && pp->lex_.tok.u.ident == pp->pp_pragma_ &&
@@ -147,6 +200,20 @@ bool PP_processPragmaDirective(PP *pp) {
     PPLex_skipLineAsText(&pp->lex_);
     return false;
   }
+  // The rest of the line is expanded as the operand of #line is.
+  if (isExpandedPragma(pp, tok)) {
+    appendRunToken(pp, tok, &ws, &wsTok);
+    PP_beginDirectiveTokens(pp);
+    pp->expandingPragmaOperand_ = true;
+    SMLoc end = appendExpandedTokens(pp).range.start;
+    pp->expandingPragmaOperand_ = false;
+    // An error of macro expansion has been reported, and the run holds what Clang delivers after
+    // it (see PP::expandingPragmaOperand_): its consumer reads it as it is.
+    (void)PP_endDirectiveTokens(pp);
+    PPLex_setQuietLiterals(&pp->lex_, false);
+    PP_beginPragmaRun(pp, start, end);
+    return true;
+  }
   for (; !PP_isEndOfLine(tok); tok = PP_nextTok(pp))
     appendRunToken(pp, tok, &ws, &wsTok);
   PPLex_setQuietLiterals(&pp->lex_, false);
@@ -172,9 +239,10 @@ static const Token *nextOperandToken(PP *pp) {
 ///
 /// \param pp The preprocessor.
 /// \param str Receives the string literal.
+/// \param rparen Receives the start of the `)`.
 /// \return true if all three were read; false if a token read is not the expected one: it is
 ///   PP::tok_.
-static bool readOperand(PP *pp, Token *str) {
+static bool readOperand(PP *pp, Token *str, SMLoc *rparen) {
   if (nextOperandToken(pp)->kind != TOK_LPAREN)
     return false;
   const Token *tok = nextOperandToken(pp);
@@ -182,13 +250,16 @@ static bool readOperand(PP *pp, Token *str) {
   if (tok->kind != TOK_STRING || (tok->flags & TOKEN_FLAG_ERROR))
     return false;
   *str = *tok;
-  return nextOperandToken(pp)->kind == TOK_RPAREN;
+  if (nextOperandToken(pp)->kind != TOK_RPAREN)
+    return false;
+  *rparen = pp->tok_.range.start;
+  return true;
 }
 
 /// Destringize the string literal \p str (C11 6.10.9p1) and lex the result into
-/// PP::pragmaToks_ as the tokens of a run, on a line of a scratch buffer, quietly. Nothing is
-/// reported: a comment that the text leaves unterminated is told to the caller, and the run holds
-/// the tokens before it.
+/// PP::pragmaToks_ as the tokens of a run, on a line of a scratch buffer that stands for nothing
+/// written anywhere (see PP_addPredefinedText()), quietly. Nothing is reported: a comment that the
+/// text leaves unterminated is told to the caller, and the run holds the tokens before it.
 ///
 /// \param pp The preprocessor.
 /// \param str The string literal, without TOKEN_FLAG_ERROR.
@@ -210,7 +281,7 @@ static void lexDestringized(PP *pp, const Token *str, bool *openComment) {
   if (text.length != 0) {
     if (PP_scratchTextSplices(text.data, text.length))
       StringBuffer_pushBack(&text, ' ');
-    SMLoc start = PP_addScratchText(pp, text.data, text.length, NULL);
+    SMLoc start = PP_addPredefinedText(pp, text.data, text.length);
     bool ws = false;
     Token wsTok = {.kind = TOK_WHITESPACE};
     PPLex_startBufferAt(&pp->scratchLex_, pp->scratch_.buf, start);
@@ -234,9 +305,11 @@ void PP_pragmaOperator(PP *pp) {
   // #undef of `_Pragma` has run meanwhile.
   while (pp->tok_.kind == TOK_IDENT && !(pp->tok_.flags & TOKEN_FLAG_MACRO_PAINTED) &&
          pp->tok_.u.ident == pp->pp_pragma_op_ && !pp->pragmaOpRemoved_) {
-    SMRange range = pp->tok_.range;
+    Token op = pp->tok_;
+    SMRange range = op.range;
     Token str;
-    if (readOperand(pp, &str)) {
+    SMLoc rparen = NULL;
+    if (readOperand(pp, &str, &rparen)) {
       bool openComment = false;
       lexDestringized(pp, &str, &openComment);
       // A run of `mark` is dropped quietly, a comment it leaves unterminated included.
@@ -244,6 +317,9 @@ void PP_pragmaOperator(PP *pp) {
         if (openComment)
           SourceMgr_reportErrorWithRange(PP_getSourceMgr(pp), range, "unterminated comment");
         if (!executeOnce(pp, range.start)) {
+          if (pp->pragmaToks_.size > 1 &&
+              isExpandedPragma(pp, VarSizeVector_at(&pp->pragmaToks_, 0)))
+            expandOperatorRun(pp, &op, rparen);
           pp->tok_ = *PP_beginPragmaRun(pp, range, range.start);
           return;
         }

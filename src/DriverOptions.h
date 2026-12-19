@@ -13,8 +13,12 @@
 
 /// What the driver does with the source file.
 enum Mode {
-  /// Check the tokens (-c, the default).
+  /// Run the compiler proper (-c, the default): for now, the token stream to the end of the
+  /// file.
   MODE_COMPILER,
+  /// Run the compiler proper and produce no output (-fsyntax-only); for now the same as
+  /// MODE_COMPILER.
+  MODE_SYNTAX_ONLY,
   /// Print the preprocessed source to stdout (-E).
   MODE_PREPROCESSOR,
 };
@@ -66,7 +70,8 @@ typedef struct MacroOption {
 typedef struct DriverOptions {
   /// The path of the source file, or NULL if none was given.
   const char *filename;
-  /// Whether to compile or only preprocess.
+  /// Whether to compile, only check or only preprocess. -fsyntax-only wins over -c, and -E over
+  /// both, whatever their order.
   enum Mode mode;
   /// Whether --debug was given.
   bool debug;

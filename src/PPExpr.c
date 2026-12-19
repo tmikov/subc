@@ -262,42 +262,6 @@ static COMPILER_NEVER_INLINE bool parseNumber(PPExprParser *p, bool evaluated, P
   return advance(p);
 }
 
-/// Count the characters of a character constant that has been parsed without error: an escape
-/// sequence is one character, and so is a multi-byte UTF-8 character.
-///
-/// \param range The range of the constant, including the quotes.
-/// \return the number of characters between the quotes.
-static size_t countChars(SMRange range) {
-  const char *cur = range.start;
-  while (*cur != '\'')
-    ++cur;
-  ++cur;
-  const char *end = range.end - 1;
-  size_t count = 0;
-  while (cur < end) {
-    ++count;
-    unsigned char c = (unsigned char)*cur++;
-    if (c == '\\') {
-      c = (unsigned char)*cur++;
-      if (c >= '0' && c <= '7') {
-        for (int i = 1; i < 3 && cur < end && *cur >= '0' && *cur <= '7'; ++i)
-          ++cur;
-      } else if (c == 'x' || c == 'u' || c == 'U') {
-        size_t max = c == 'x' ? SIZE_MAX : c == 'u' ? 4 : 8;
-        for (size_t i = 0; i < max && cur < end &&
-             ((*cur >= '0' && *cur <= '9') || ((*cur | 0x20) >= 'a' && (*cur | 0x20) <= 'f'));
-             ++i)
-          ++cur;
-      }
-    } else if (c >= 0xC0) {
-      // A UTF-8 lead byte: its continuation bytes belong to the same character.
-      while (cur < end && ((unsigned char)*cur & 0xC0) == 0x80)
-        ++cur;
-    }
-  }
-  return count;
-}
-
 /// Parse the `L`, `u` or `U` character constant that is the current token: its one code unit, as
 /// a wchar_t of the target (sign-extended from its width and a signed operand if it is signed),
 /// a char16_t or a char32_t (zero-extended, an unsigned operand).
@@ -331,11 +295,12 @@ parseWideChar(PPExprParser *p, LiteralEncoding encoding, PPValue *out) {
   return advance(p);
 }
 
-/// Parse the character constant that is the current token. An unprefixed one with one character
-/// is a plain char; with several, they are the digits of a base-256 number, truncated to 32 bits.
-/// With a signed char, the value is that of an int, sign-extended from 8 or 32 bits. With an
-/// unsigned char, as in Clang, it is not sign-extended and the operand is unsigned. A prefixed
-/// one is parsed by parseWideChar().
+/// Parse the character constant that is the current token. An unprefixed one is decoded and its
+/// characters checked by ParseString_parseCharConstant(); with one character it is a plain char;
+/// with several, they are the digits of a base-256 number, truncated to 32 bits. With a signed
+/// char, the value is that of an int, sign-extended from 8 or 32 bits. With an unsigned char, as in
+/// Clang, it is not sign-extended and the operand is unsigned. A prefixed one is parsed by
+/// parseWideChar().
 ///
 /// \param p The parser.
 /// \param out Receives the value.
@@ -348,14 +313,10 @@ static COMPILER_NEVER_INLINE bool parseChar(PPExprParser *p, PPValue *out) {
 
   StringBuffer bytes;
   StringBuffer_init(&bytes);
-  if (!ParseString_parseLiteral(p->sm, tok->range, true, encoding, &bytes)) {
+  size_t chars = 0;
+  if (!ParseString_parseCharConstant(p->sm, tok->range, &bytes, &chars)) {
     StringBuffer_done(&bytes);
     return false;
-  }
-  size_t chars = countChars(tok->range);
-  if (bytes.length > chars) {
-    StringBuffer_done(&bytes);
-    return error(p, tok, "character too large for enclosing character literal type");
   }
 
   uint32_t value = 0;
@@ -363,15 +324,10 @@ static COMPILER_NEVER_INLINE bool parseChar(PPExprParser *p, PPValue *out) {
     value = (value << 8) | (unsigned char)bytes.data[i];
   StringBuffer_done(&bytes);
   bool charSigned = !p->pp->charUnsigned_;
-  if (chars == 1) {
+  if (chars == 1)
     out->bits = charSigned && (value & 0x80) ? value | ~(uint64_t)0xFF : value;
-  } else {
+  else
     out->bits = charSigned && (value & 0x80000000u) ? value | ~(uint64_t)0xFFFFFFFF : value;
-    if (chars != 4)
-      warning(p, WARN_MULTICHAR, tok, "multi-character character constant");
-    if (chars > 4)
-      warning(p, WARN_MULTICHAR, tok, "character constant too long for its type");
-  }
   out->isUnsigned = !charSigned;
   return advance(p);
 }

@@ -19,7 +19,8 @@ void StringTable_initWithCapacity(StringTable *table, BumpAlloc *allocator, size
 
   StringRefVoidTable_initWithCapacity(&table->table_, capacity);
   table->allocator_ = allocator;
-  table->userDataOwner_ = NULL;
+  for (unsigned i = 0; i < STRING_TABLE_USER_SLOTS; ++i)
+    table->userDataOwner_[i] = NULL;
 }
 
 void StringTable_done(StringTable *table) {
@@ -52,7 +53,8 @@ const UniqString *StringTable_getString(StringTable *table, StringRef key) {
     // Set up the StringRef to point to our copy
     uniqStr->str.data = uniqStr->data;
     uniqStr->str.length = key.length;
-    uniqStr->userData = NULL;
+    for (unsigned i = 0; i < STRING_TABLE_USER_SLOTS; ++i)
+      uniqStr->userData[i] = NULL;
 
     // Update the hash table entry to use our interned string
     // This is the key trick: the hash table key now points to the interned data
@@ -63,16 +65,18 @@ const UniqString *StringTable_getString(StringTable *table, StringRef key) {
   return (UniqString *)entry->value;
 }
 
-void StringTable_claimUserData(StringTable *table, const void *client) {
+void StringTable_claimUserData(StringTable *table, unsigned slot, const void *client) {
   assert(table != NULL && "Table cannot be NULL");
+  assert(slot < STRING_TABLE_USER_SLOTS && "slot out of range");
   assert(client != NULL && "client cannot be NULL");
-  assert(table->userDataOwner_ == NULL && "the user data of the table is claimed already");
-  table->userDataOwner_ = client;
+  assert(table->userDataOwner_[slot] == NULL && "the user data of the table is claimed already");
+  table->userDataOwner_[slot] = client;
 }
 
-void StringTable_releaseUserData(StringTable *table, const void *client) {
+void StringTable_releaseUserData(StringTable *table, unsigned slot, const void *client) {
   assert(table != NULL && "Table cannot be NULL");
-  assert(table->userDataOwner_ == client && "the client does not hold the claim");
+  assert(slot < STRING_TABLE_USER_SLOTS && "slot out of range");
+  assert(table->userDataOwner_[slot] == client && "the client does not hold the claim");
   (void)client;
-  table->userDataOwner_ = NULL;
+  table->userDataOwner_[slot] = NULL;
 }

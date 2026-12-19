@@ -95,6 +95,32 @@ bool ParseString_parseLiteral(
     LiteralEncoding encoding,
     StringBuffer *output);
 
+/// Decode an ordinary character constant (one without a prefix) with ParseString_parseLiteral()
+/// and count its characters: an escape sequence is one character, and so is a source character
+/// of several UTF-8 bytes. After the errors of the decoder, these are reported, located at the
+/// start of \p range and highlighting it:
+/// - the error `character too large for enclosing character literal type` if a character needs
+///   more than one byte (`'é'`, `'\u00e9'`); nothing else is reported then;
+/// - the warning `multi-character character constant` (WARN_MULTICHAR) for two, three, or more
+///   than four characters (not for exactly four);
+/// - and the warning `character constant too long for its type` (WARN_MULTICHAR) after it for
+///   more than four.
+///
+/// What the characters are worth is the caller's business: `#if` and the compiler proper differ.
+///
+/// \param sm The source manager used for error reporting; must not be NULL.
+/// \param range The whole constant, including the quotes, without a prefix; it must not have been
+///   marked TOKEN_FLAG_ERROR by the lexer.
+/// \param bytes Receives the decoded bytes (initialized; cleared first); on success, one byte per
+///   character. \p range must not point into its storage.
+/// \param chars Receives the number of characters on success; must not be NULL.
+/// \return true on success, false if an error was reported.
+bool ParseString_parseCharConstant(
+    SourceMgr *sm,
+    SMRange range,
+    StringBuffer *bytes,
+    size_t *chars);
+
 /// Decode a string literal or character constant into the code units of \p encoding:
 /// LITERAL_ENCODING_WIDE, LITERAL_ENCODING_UTF16 or LITERAL_ENCODING_UTF32.
 ///
@@ -132,5 +158,35 @@ bool ParseString_parseWideLiteral(
     LiteralEncoding encoding,
     unsigned unitSize,
     StringBuffer *units);
+
+/// Decode one piece of a string literal of several pieces (C11 6.4.5p5) in the encoding of the
+/// whole, with ParseString_parseLiteral() or ParseString_parseWideLiteral(), keeping across the
+/// pieces the state by which Clang decides which errors to report. Clang reports an out-of-range
+/// hex escape only if the string has had none of these errors before, in an earlier piece or
+/// earlier in the same one: an out-of-range hex escape, an invalid universal character name
+/// (incomplete, naming a character below 0xA0 other than `$`, `@` and the grave accent, a
+/// surrogate or a value above 0x10FFFF), a source byte that is not valid UTF-8, or prefixes that
+/// cannot be joined. Every other error is reported whatever came before (`\x` without digits, an
+/// out-of-range octal escape, an unknown escape sequence), and does not stop a later
+/// out-of-range hex escape from being reported. Only the first error of the piece is reported,
+/// as for the other decoders.
+///
+/// \param sm The source manager used for error reporting; must not be NULL.
+/// \param range The piece, as for ParseString_parseLiteral(); a string literal.
+/// \param encoding The encoding of the whole string; a prefix of \p range must name it.
+/// \param unitSize The size of a code unit of \p encoding (see ParseString_getUnitSize()).
+/// \param groupError Whether the string has had one of the errors above (must not be NULL):
+///   false before the first piece, or true if its prefixes cannot be joined; set when the piece
+///   has one.
+/// \param out Receives the bytes or the code units, as the decoder of \p encoding gives them;
+///   cleared first.
+/// \return false if the piece has an error, reported or not.
+bool ParseString_parsePiece(
+    SourceMgr *sm,
+    SMRange range,
+    LiteralEncoding encoding,
+    unsigned unitSize,
+    bool *groupError,
+    StringBuffer *out);
 
 #endif // PARSESTRING_H

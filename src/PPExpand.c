@@ -19,13 +19,13 @@ static const Token s_endTok = {.kind = TOK_EOF};
 
 void PP_setMacro(PP *pp, UniqString *name, PPMacro *macro) {
   assert(macro != NULL && "macro cannot be NULL");
-  ((UniqStringM *)name)->userData = macro;
+  ((UniqStringM *)name)->userData[PP_IDENT_SLOT] = macro;
   bool inserted;
   UintptrVoidTable_insertKey(&pp->macros_, (uintptr_t)name, &inserted)->value = macro;
 }
 
 void PP_removeMacro(PP *pp, UniqString *name) {
-  ((UniqStringM *)name)->userData = NULL;
+  ((UniqStringM *)name)->userData[PP_IDENT_SLOT] = NULL;
   UintptrVoidTable_remove(&pp->macros_, (uintptr_t)name);
 }
 
@@ -79,6 +79,19 @@ void PP_popAllContexts(PP *pp) {
   assert(pp != NULL && "pp cannot be NULL");
   while (pp->ctx_)
     popContext(pp);
+}
+
+void PP_pushBarrier(PP *pp, VarSizeVector *toks) {
+  assert(pp != NULL && "pp cannot be NULL");
+  pushContext(pp, NULL, toks)->barrier = true;
+}
+
+void PP_popBarrier(PP *pp) {
+  assert(pp != NULL && "pp cannot be NULL");
+  assert(
+      pp->ctx_ && pp->ctx_->barrier && pp->ctx_->cur == pp->ctx_->tokens.size &&
+      "the barrier context is the innermost one, read to its end");
+  popContext(pp);
 }
 
 const Token *PP_readToken(PP *pp, bool stopAtDirective) {
@@ -213,6 +226,16 @@ static void finishArg(PPArgs *args, size_t argStart) {
   *(size_t *)VarSizeVector_pushBack(&args->ends) = args->toks.size;
 }
 
+/// How the collection of the arguments of an invocation ended.
+typedef enum PPArgsStatus {
+  /// The arguments were collected.
+  ARGS_OK,
+  /// There are too many or too few: the error has been reported.
+  ARGS_WRONG_COUNT,
+  /// The input or the directive ended before the ')': the error has been reported.
+  ARGS_UNTERMINATED,
+} PPArgsStatus;
+
 /// Collect the arguments of an invocation of \p macro up to the closing ')' (C11 6.10.3p10-12),
 /// after the '(' has been read, and check their number. The tokens are not macro-expanded;
 /// identifiers naming disabled macros are painted. New-lines are white space, and directives
@@ -223,8 +246,10 @@ static void finishArg(PPArgs *args, size_t argStart) {
 /// \param name The macro name token of the invocation.
 /// \param args Receives the arguments (initialized and empty), the location of the ')' and
 ///   PPArgs::vaOmitted.
-/// \return true on success; on error, it is reported and the invocation must be dropped.
-static bool collectArgsUntracked(PP *pp, const PPMacro *macro, const Token *name, PPArgs *args);
+/// \return ARGS_OK on success; otherwise the error has been reported and the invocation must be
+///   dropped.
+static PPArgsStatus
+collectArgsUntracked(PP *pp, const PPMacro *macro, const Token *name, PPArgs *args);
 
 /// collectArgsUntracked(), recording in PP::collecting_ and PP::collectingLoc_ that the
 /// arguments of \p macro are being collected, and restoring their previous values on return.
@@ -234,20 +259,22 @@ static bool collectArgsUntracked(PP *pp, const PPMacro *macro, const Token *name
 /// \param name The macro name token of the invocation.
 /// \param args Receives the arguments (initialized and empty), the location of the ')' and
 ///   PPArgs::vaOmitted.
-/// \return true on success; on error, it is reported and the invocation must be dropped.
-static COMPILER_NEVER_INLINE bool
+/// \return ARGS_OK on success; otherwise the error has been reported and the invocation must be
+///   dropped.
+static COMPILER_NEVER_INLINE PPArgsStatus
 collectArgs(PP *pp, const PPMacro *macro, const Token *name, PPArgs *args) {
   const PPMacro *outerMacro = pp->collecting_;
   SMLoc outerLoc = pp->collectingLoc_;
   pp->collecting_ = macro;
   pp->collectingLoc_ = name->range.start;
-  bool ok = collectArgsUntracked(pp, macro, name, args);
+  PPArgsStatus status = collectArgsUntracked(pp, macro, name, args);
   pp->collecting_ = outerMacro;
   pp->collectingLoc_ = outerLoc;
-  return ok;
+  return status;
 }
 
-static bool collectArgsUntracked(PP *pp, const PPMacro *macro, const Token *name, PPArgs *args) {
+static PPArgsStatus
+collectArgsUntracked(PP *pp, const PPMacro *macro, const Token *name, PPArgs *args) {
   size_t depth = 0;
   size_t argStart = 0;
   // The location of the first argument that has no parameter, if any.
@@ -259,7 +286,7 @@ static bool collectArgsUntracked(PP *pp, const PPMacro *macro, const Token *name
     if (tok->kind == TOK_EOF) {
       reportMacroError(
           pp, macro, name->range.start, name->range, "unterminated function-like macro invocation");
-      return false;
+      return ARGS_UNTERMINATED;
     }
     if (tok->kind == TOK_WHITESPACE || tok->kind == TOK_EOL) {
       // Drop white space at the start of an argument, remembering it for the variable arguments,
@@ -319,7 +346,7 @@ static bool collectArgsUntracked(PP *pp, const PPMacro *macro, const Token *name
         args->rparenLoc,
         (SMRange){NULL, NULL},
         "too few arguments provided to function-like macro invocation");
-    return false;
+    return ARGS_WRONG_COUNT;
   }
   if (!macro->variadic && argc > macro->paramCount) {
     reportMacroError(
@@ -328,7 +355,7 @@ static bool collectArgsUntracked(PP *pp, const PPMacro *macro, const Token *name
         excessLoc,
         (SMRange){NULL, NULL},
         "too many arguments provided to function-like macro invocation");
-    return false;
+    return ARGS_WRONG_COUNT;
   }
   // Without named parameters, the single argument is the variable one, and empty only if
   // nothing but white space was written for it.
@@ -346,7 +373,7 @@ static bool collectArgsUntracked(PP *pp, const PPMacro *macro, const Token *name
 
   PPArgRange notExpanded = {SIZE_MAX, SIZE_MAX};
   VarSizeVector_resize(&args->expRanges, args->ends.size, &notExpanded);
-  return true;
+  return ARGS_OK;
 }
 
 /// Get the range of an argument in PPArgs::toks.
@@ -856,7 +883,7 @@ substitute(PP *pp, const PPMacro *macro, PPArgs *args, const Token *name, VarSiz
   }
   VarSizeVector_resize(out, n, NULL);
   if (n)
-    PP_writeExpansionLine(pp, macro, name, args ? args->rparenLoc : name->range.start, out);
+    PP_writeExpansionLine(pp, macro->name, name, args ? args->rparenLoc : name->range.start, out);
 }
 
 /// The capacity, in elements, above which a vector of a PPInvocation is freed instead of kept
@@ -922,29 +949,49 @@ void PP_freeInvocations(PP *pp) {
   pp->freeInvocations_ = NULL;
 }
 
+/// Finish an invocation of a function-like macro whose arguments could not be collected. It is
+/// not inlined into expandFunctionLike(): the status would then stay live across the call of
+/// releaseInvocation() and cost a register save in the frame of every level of recursion.
+///
+/// \param pp The preprocessor.
+/// \param inv The record of the invocation; given back.
+/// \param status What collectArgs() returned; not ARGS_OK.
+/// \return false if the invocation failed and gives its macro name (see
+///   PP::expandingPragmaOperand_).
+static COMPILER_NEVER_INLINE bool failInvocation(PP *pp, PPInvocation *inv, PPArgsStatus status) {
+  bool result = status != ARGS_WRONG_COUNT || !pp->expandingPragmaOperand_;
+  releaseInvocation(pp, inv);
+  return result;
+}
+
 /// Expand an invocation of a function-like macro whose '(' has just been read: collect and
 /// substitute the arguments, and push the expansion as a context.
 ///
 /// \param pp The preprocessor.
 /// \param macro The macro.
 /// \param name The macro name token of the invocation.
-static void expandFunctionLike(PP *pp, PPMacro *macro, const Token *name) {
+/// \return false if the invocation failed and gives its macro name (see
+///   PP::expandingPragmaOperand_): nothing was pushed.
+static bool expandFunctionLike(PP *pp, PPMacro *macro, const Token *name) {
   PPInvocation *inv = acquireInvocation(pp);
   // A directive among the arguments may redefine or undefine the macro: keep using this
   // definition. The record stays allocated until PP_done() even then (see PP::macroPool_), so
   // pushContext() below can still disable and later enable it.
   inv->def = *macro;
 
-  if (collectArgs(pp, &inv->def, name, &inv->args)) {
-    VarSizeVector_initCapacity(&inv->out, sizeof(Token), 0);
-    // The macro is still enabled here, so it is expanded in its arguments (C11 6.10.3.1).
-    substitute(pp, &inv->def, &inv->args, name, &inv->out);
-    // The context takes the tokens: the storage of this vector is not kept for reuse.
-    pushContext(pp, macro, &inv->out);
-    VarSizeVector_done(&inv->out);
-  }
-
+  PPArgsStatus status = collectArgs(pp, &inv->def, name, &inv->args);
+  // The status is not kept across substitute(), which recurses, nor across a call on this path:
+  // the frame stays as small as it was before it existed.
+  if (UNLIKELY(status != ARGS_OK))
+    return failInvocation(pp, inv, status);
+  VarSizeVector_initCapacity(&inv->out, sizeof(Token), 0);
+  // The macro is still enabled here, so it is expanded in its arguments (C11 6.10.3.1).
+  substitute(pp, &inv->def, &inv->args, name, &inv->out);
+  // The context takes the tokens: the storage of this vector is not kept for reuse.
+  pushContext(pp, macro, &inv->out);
+  VarSizeVector_done(&inv->out);
   releaseInvocation(pp, inv);
+  return true;
 }
 
 /// Expand an object-like macro: push its expansion as a context.
@@ -985,7 +1032,7 @@ static bool writePredefinedToken(
   Token inlineToks[1];
   VarSizeVector_initInline(&toks, sizeof(Token), inlineToks, COUNT_OF(inlineToks));
   initScratchToken(kind, text, VarSizeVector_pushBack(&toks));
-  bool written = PP_writeExpansionLine(pp, macro, tok, end, &toks);
+  bool written = PP_writeExpansionLine(pp, macro->name, tok, end, &toks);
   if (written)
     *tok = *(Token *)VarSizeVector_at(&toks, 0);
   VarSizeVector_done(&toks);
@@ -1052,7 +1099,8 @@ COMPILER_ALWAYS_INLINE void expandNext(PP *pp, Token *out, bool top) {
       // The expansion was too large: nothing is returned for the invocation.
       continue;
     } else if (findLParen(pp, NULL)) {
-      expandFunctionLike(pp, macro, out);
+      if (!expandFunctionLike(pp, macro, out))
+        return;
     } else {
       // Not an invocation: just an identifier.
       return;

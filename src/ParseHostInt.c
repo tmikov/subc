@@ -11,7 +11,7 @@
 /// Return the value of the digit \p c in base \p radix.
 ///
 /// \param c the character to convert
-/// \param radix 8, 10 or 16
+/// \param radix 2, 8, 10 or 16
 /// \return the value of the digit, or -1 if \p c is not a digit of \p radix
 static int digitValue(char c, unsigned radix) {
   int value;
@@ -28,10 +28,10 @@ static int digitValue(char c, unsigned radix) {
 
 /// Return the name of the literal kind used in the diagnostics.
 ///
-/// \param radix 8, 10 or 16
-/// \return "octal", "integer" or "hex"
+/// \param radix 2, 8, 10 or 16
+/// \return "binary", "octal", "integer" or "hex"
 static const char *radixName(unsigned radix) {
-  return radix == 16 ? "hex" : radix == 8 ? "octal" : "integer";
+  return radix == 16 ? "hex" : radix == 8 ? "octal" : radix == 2 ? "binary" : "integer";
 }
 
 /// Parse an integer constant: ParseHostInt_parse() and ParseHostInt_parseAllowTooLarge().
@@ -111,6 +111,14 @@ static bool parseInt(SourceMgr *sm, SMRange r, ParsedInt *pi, bool *tooLarge) {
     cur += 2;
     if (cur == end) {
       SourceMgr_reportErrorWithRange(sm, (SMRange){r.start, cur}, "invalid hex constant");
+      return false;
+    }
+  } else if (*cur == '0' && cur + 1 != end && (cur[1] == 'b' || cur[1] == 'B')) {
+    // A binary constant: a GNU extension (C23 6.4.4.1), accepted as Clang accepts it.
+    res.radix = 2;
+    cur += 2;
+    if (cur == end) {
+      SourceMgr_reportErrorWithRange(sm, (SMRange){r.start, cur}, "invalid binary constant");
       return false;
     }
   } else if (*cur == '0') {

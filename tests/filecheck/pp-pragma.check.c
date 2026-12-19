@@ -1,7 +1,7 @@
 // RUN: { echo BEGIN; %subc -E %s 2>&1; echo "status=$?"; echo COMPILE; %subc -c %s 2>&1; echo "status=$?"; echo DEBUG; %subc -c --debug %s 2>&1; echo "status=$?"; echo EDEBUG; %subc -E --debug %s 2>&1 >/dev/null; echo END; } | %filecheck %s
 
 // #pragma lines are printed unexpanded, with one space wherever the pragma has white space, each
-// on its source line. Compile mode skips them; --debug prints their tokens.
+// on its source line. Compile mode makes #pragma pack a token and drops the others.
 #define N 4
 #pragma   pack(push,   N)
 int a;
@@ -24,17 +24,13 @@ int b;
 // CHECK-NEXT: {{^}}COMPILE{{$}}
 // CHECK-NEXT: {{^}}status=0{{$}}
 // CHECK-NEXT: {{^}}DEBUG{{$}}
-// CHECK-NEXT: {{^}}tok PRAGMA   at {{.*}}pp-pragma.check.c:  6:  2: 'pragma'{{$}}
-// CHECK-NEXT: {{^}}tok IDENT    at {{.*}}pp-pragma.check.c:  6: 11: 'pack'{{$}}
-// CHECK-NEXT: {{^}}tok LPAREN   at {{.*}}pp-pragma.check.c:  6: 15: '('{{$}}
-// CHECK-NEXT: {{^}}tok IDENT    at {{.*}}pp-pragma.check.c:  6: 16: 'push'{{$}}
-// CHECK-NEXT: {{^}}tok COMMA    at {{.*}}pp-pragma.check.c:  6: 20: ','{{$}}
-// CHECK-NEXT: {{^}}tok IDENT    at {{.*}}pp-pragma.check.c:  6: 24: 'N'{{$}}
-// CHECK-NEXT: {{^}}tok RPAREN   at {{.*}}pp-pragma.check.c:  6: 25: ')'{{$}}
-// CHECK-NEXT: {{^}}tok PRAGMA_END at {{.*}}pp-pragma.check.c:  6: 26: ''{{$}}
-// CHECK-NEXT: {{^}}tok IDENT    at {{.*}}pp-pragma.check.c:  7:  1: 'int'{{$}}
-// CHECK: {{^}}tok PRAGMA   at {{.*}}pp-pragma.check.c: 12:  2: 'pragma'{{$}}
-// CHECK-NEXT: {{^}}tok PRAGMA_END at {{.*}}pp-pragma.check.c: 12:  8: ''{{$}}
+// CHECK-NEXT: {{^}}ctok PRAGMA_PACK at {{.*}}pp-pragma.check.c:  6: 11: 'pack'{{$}}
+// CHECK-NEXT: {{^}}ctok KEYWORD  at {{.*}}pp-pragma.check.c:  7:  1: 'int'{{$}}
+// CHECK-NEXT: {{^}}ctok IDENT    at {{.*}}pp-pragma.check.c:  7:  5: 'a'{{$}}
+// CHECK-NEXT: {{^}}ctok SEMI     at {{.*}}pp-pragma.check.c:  7:  6: ';'{{$}}
+// CHECK-NEXT: {{^}}ctok KEYWORD  at {{.*}}pp-pragma.check.c: 11:  1: 'int'{{$}}
+// CHECK-NEXT: {{^}}ctok IDENT    at {{.*}}pp-pragma.check.c: 11:  5: 'b'{{$}}
+// CHECK-NEXT: {{^}}ctok SEMI     at {{.*}}pp-pragma.check.c: 11:  6: ';'{{$}}
 // CHECK-NEXT: {{^}}status=0{{$}}
 // CHECK-NEXT: {{^}}EDEBUG{{$}}
 // CHECK-NEXT: {{^}}tok PRAGMA   at {{.*}}pp-pragma.check.c:  6:  2: 'pragma'{{$}}

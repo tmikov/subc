@@ -1,0 +1,86 @@
+/// \file c-kw.def
+/// The keywords of the compiler proper: C11's (6.4.1), alternative spellings of some of them
+/// and the GNU keywords that the system headers use. The alternative spellings are in the
+/// implementation's name space, so they are keywords on every target. `typeof` and `asm` are
+/// not keywords.
+/// C_KW(name, spelling, canonical): \c name names the keyword (KW_##name), \c spelling is its
+/// spelling, \c canonical names the keyword it stands for: \c name itself, but for an alternative
+/// spelling of another keyword.
+
+#ifndef C_KW
+#define C_KW(name, spelling, canonical)
+#endif
+
+// C11 6.4.1.
+C_KW(auto, "auto", auto)
+C_KW(break, "break", break)
+C_KW(case, "case", case)
+C_KW(char, "char", char)
+C_KW(const, "const", const)
+C_KW(continue, "continue", continue)
+C_KW(default, "default", default)
+C_KW(do, "do", do)
+C_KW(double, "double", double)
+C_KW(else, "else", else)
+C_KW(enum, "enum", enum)
+C_KW(extern, "extern", extern)
+C_KW(float, "float", float)
+C_KW(for, "for", for)
+C_KW(goto, "goto", goto)
+C_KW(if, "if", if)
+C_KW(inline, "inline", inline)
+C_KW(int, "int", int)
+C_KW(long, "long", long)
+C_KW(register, "register", register)
+C_KW(restrict, "restrict", restrict)
+C_KW(return, "return", return)
+C_KW(short, "short", short)
+C_KW(signed, "signed", signed)
+C_KW(sizeof, "sizeof", sizeof)
+C_KW(static, "static", static)
+C_KW(struct, "struct", struct)
+C_KW(switch, "switch", switch)
+C_KW(typedef, "typedef", typedef)
+C_KW(union, "union", union)
+C_KW(unsigned, "unsigned", unsigned)
+C_KW(void, "void", void)
+C_KW(volatile, "volatile", volatile)
+C_KW(while, "while", while)
+C_KW(_Alignas, "_Alignas", _Alignas)
+C_KW(_Alignof, "_Alignof", _Alignof)
+C_KW(_Atomic, "_Atomic", _Atomic)
+C_KW(_Bool, "_Bool", _Bool)
+C_KW(_Complex, "_Complex", _Complex)
+C_KW(_Generic, "_Generic", _Generic)
+C_KW(_Imaginary, "_Imaginary", _Imaginary)
+C_KW(_Noreturn, "_Noreturn", _Noreturn)
+C_KW(_Static_assert, "_Static_assert", _Static_assert)
+C_KW(_Thread_local, "_Thread_local", _Thread_local)
+
+// Alternative spellings of C11 keywords.
+C_KW(__inline, "__inline", inline)
+C_KW(__inline__, "__inline__", inline)
+C_KW(__restrict, "__restrict", restrict)
+C_KW(__restrict__, "__restrict__", restrict)
+C_KW(__const, "__const", const)
+C_KW(__const__, "__const__", const)
+C_KW(__signed, "__signed", signed)
+C_KW(__signed__, "__signed__", signed)
+C_KW(__volatile, "__volatile", volatile)
+C_KW(__volatile__, "__volatile__", volatile)
+C_KW(__alignof, "__alignof", _Alignof)
+C_KW(__alignof__, "__alignof__", _Alignof)
+
+// GNU keywords; the spellings of one keyword stand for the one with two trailing underscores.
+C_KW(__attribute, "__attribute", __attribute__)
+C_KW(__attribute__, "__attribute__", __attribute__)
+C_KW(__asm, "__asm", __asm__)
+C_KW(__asm__, "__asm__", __asm__)
+C_KW(__extension__, "__extension__", __extension__)
+C_KW(__typeof, "__typeof", __typeof__)
+C_KW(__typeof__, "__typeof__", __typeof__)
+C_KW(__int128, "__int128", __int128)
+C_KW(__builtin_va_arg, "__builtin_va_arg", __builtin_va_arg)
+C_KW(__builtin_offsetof, "__builtin_offsetof", __builtin_offsetof)
+
+#undef C_KW

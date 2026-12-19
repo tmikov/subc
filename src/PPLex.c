@@ -542,8 +542,15 @@ static void scanPPNumber(PPLex *plex, const char *start) {
       break;
   }
 
-  // It is floating if it has a '.' or an exponent. In a hex number 'e' is a digit.
+  // It is floating if it has a '.' or an exponent. In a hex number 'e' is a digit. A binary
+  // number (`0b` and a binary digit, a GNU extension) is never floating: as in Clang, anything
+  // after its digits is an invalid digit or suffix.
   bool hex = start[0] == '0' && (start[1] == 'x' || start[1] == 'X');
+  if (start[0] == '0' && (start[1] == 'b' || start[1] == 'B') && cur - start > 2 &&
+      (start[2] == '0' || start[2] == '1')) {
+    finishToken(plex, TOK_NUMBER, start, cur);
+    return;
+  }
   for (const char *p = hex ? start + 2 : start; p < cur; ++p) {
     if (*p == '.' || (hex ? *p == 'p' || *p == 'P' : *p == 'e' || *p == 'E')) {
       plex->tok.flags |= TOKEN_FLAG_FLOATING;

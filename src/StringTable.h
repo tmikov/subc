@@ -38,18 +38,22 @@
 
 #include <stddef.h>
 
+/// The number of user slots of a UniqString.
+#define STRING_TABLE_USER_SLOTS 2
+
 /// Unique interned string structure.
 /// The actual string data follows immediately after this struct in memory.
 typedef struct UniqStringM {
   /// StringRef pointing to the data array below
   StringRef str;
-  /// A pointer that the user of the table may set, through a UniqStringM pointer, and read.
-  /// StringTable sets it to NULL when it creates the string and never reads it. One client at a
-  /// time may use it, for all the strings of a table: the client claims it with
+  /// Pointers that the users of the table may set, through a UniqStringM pointer, and read.
+  /// StringTable sets them to NULL when it creates the string and never reads them. Each slot
+  /// serves one client at a time, for all the strings of a table: the client claims it with
   /// StringTable_claimUserData() and gives it back with StringTable_releaseUserData(). The
-  /// preprocessor claims its identifier table, whose identifiers hold the macro definitions (see
-  /// PP_init()).
-  void *userData;
+  /// preprocessor claims slot PP_IDENT_SLOT, whose identifiers hold the macro definitions (see
+  /// PP_init()); the compiler proper's identifier table claims slot IDENT_TABLE_SLOT, whose
+  /// identifiers lead to their records (see IdentTable_init()).
+  void *userData[STRING_TABLE_USER_SLOTS];
   /// Flexible array member containing the null-terminated string data
   char data[];
 } UniqStringM;
@@ -63,8 +67,8 @@ typedef struct StringTable {
   StringRefVoidTable table_;
   /// External allocator for UniqString instances
   BumpAlloc *allocator_;
-  /// The client that uses UniqString::userData of the strings, or NULL if none does.
-  const void *userDataOwner_;
+  /// For each slot of UniqString::userData, the client that uses it, or NULL if none does.
+  const void *userDataOwner_[STRING_TABLE_USER_SLOTS];
 } StringTable;
 
 /// Initialize a string table with default capacity.
@@ -94,18 +98,20 @@ void StringTable_done(StringTable *table);
 /// \return Pointer to the interned UniqString (never NULL)
 const UniqString *StringTable_getString(StringTable *table, StringRef key);
 
-/// Record that \p client uses UniqString::userData of the strings of \p table, until
-/// StringTable_releaseUserData(). The table must not be claimed already: a debug build asserts
-/// it. The record is only checked by these assertions; it does not keep anything else from
-/// writing the user data.
-/// \param table String table (must not be NULL), not claimed.
-/// \param client Any pointer that identifies the client (must not be NULL).
-void StringTable_claimUserData(StringTable *table, const void *client);
-
-/// Release the claim that \p client made with StringTable_claimUserData(), so that another client
-/// may claim the table. A debug build asserts that \p client holds the claim.
+/// Record that \p client uses slot \p slot of UniqString::userData of the strings of \p table,
+/// until StringTable_releaseUserData(). The slot must not be claimed already: a debug build
+/// asserts it. The record is only checked by these assertions; it does not keep anything else
+/// from writing the user data.
 /// \param table String table (must not be NULL).
-/// \param client The client that claimed the table.
-void StringTable_releaseUserData(StringTable *table, const void *client);
+/// \param slot The slot, below STRING_TABLE_USER_SLOTS, not claimed.
+/// \param client Any pointer that identifies the client (must not be NULL).
+void StringTable_claimUserData(StringTable *table, unsigned slot, const void *client);
+
+/// Release the claim that \p client made on slot \p slot with StringTable_claimUserData(), so
+/// that another client may claim the slot. A debug build asserts that \p client holds the claim.
+/// \param table String table (must not be NULL).
+/// \param slot The slot, below STRING_TABLE_USER_SLOTS.
+/// \param client The client that claimed the slot.
+void StringTable_releaseUserData(StringTable *table, unsigned slot, const void *client);
 
 #endif // STRINGTABLE_H

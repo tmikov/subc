@@ -2,25 +2,23 @@
 #include "DriverOptions.h"
 #include "FileReader.h"
 #include "HostFileAccess.h"
+#include "IdentTable.h"
 #include "IncludeDefaults.h"
 #include "IncludeSearch.h"
 #include "MacosSdk.h"
 #include "PP.h"
 #include "PPInclude.h"
-#include "ParseHostFloat.h"
-#include "ParseHostInt.h"
-#include "ParseString.h"
 #include "PrintPreprocessed.h"
 #include "ResourceDir.h"
 #include "SourceMgr.h"
 #include "StringBuffer.h"
 #include "Target.h"
+#include "TokenStream.h"
 #include "xmalloc.h"
 
 #include <assert.h>
 #include <errno.h>
 #include <fcntl.h>
-#include <float.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -30,115 +28,28 @@
 #include <time.h>
 #include <unistd.h>
 
-/// \param format A floating-point format.
-/// \return true if long double has the format \p format on the machine subc runs on.
-static bool isHostLongDoubleFormat(TargetFloatFormat format) {
-  switch (format) {
-  case TARGET_FLOAT_IEEE_SINGLE:
-    return LDBL_MANT_DIG == 24 && LDBL_MAX_EXP == 128;
-  case TARGET_FLOAT_IEEE_DOUBLE:
-    return LDBL_MANT_DIG == 53 && LDBL_MAX_EXP == 1024;
-  case TARGET_FLOAT_X87_EXTENDED:
-    return LDBL_MANT_DIG == 64 && LDBL_MAX_EXP == 16384;
-  case TARGET_FLOAT_IEEE_QUAD:
-    return LDBL_MANT_DIG == 113 && LDBL_MAX_EXP == 16384;
-  }
-  return false;
-}
-
-/// Check a floating constant. Its value is computed in the host's format of its type, so that
-/// one too large or too small for the type is diagnosed; float and double have the same format
-/// on every target. For long double, whose format may differ, only the form of the constant is
-/// checked unless \p checkLongDoubleRange.
-///
-/// \param sm The source manager.
-/// \param range The constant.
-/// \param checkLongDoubleRange Whether long double has the same format on the target as on the
-///   machine subc runs on.
-static void checkFloatingConstant(SourceMgr *sm, SMRange range, bool checkLongDoubleRange) {
-  ParsedFloatKind kind;
-  if (!checkLongDoubleRange &&
-      (!ParseHostFloat_validate(sm, range, &kind) || kind == PARSED_LDOUBLE))
-    return;
-  ParsedFloat num;
-  ParseHostFloat_parse(sm, range, &num);
-}
-
-/// Decode a string literal or character constant to report its errors, in the encoding its
-/// prefix names (a multi-character ordinary character constant is not diagnosed).
-///
-/// \param sm The source manager.
-/// \param tok The literal, without TOKEN_FLAG_ERROR.
-/// \param target The target, or NULL (see ParseString_getUnitSize()).
-/// \param buf A buffer for the decoded literal (initialized); its contents are replaced.
-static void checkLiteral(SourceMgr *sm, const Token *tok, const Target *target, StringBuffer *buf) {
-  bool isChar = tok->kind == TOK_CHAR_CONST;
-  LiteralEncoding encoding = ParseString_getEncoding(tok->range, NULL);
-  if (encoding == LITERAL_ENCODING_ORDINARY || encoding == LITERAL_ENCODING_UTF8) {
-    ParseString_parseLiteral(sm, tok->range, isChar, encoding, buf);
-  } else {
-    ParseString_parseWideLiteral(
-        sm, tok->range, isChar, encoding, ParseString_getUnitSize(encoding, target), buf);
-  }
-}
-
-/// Compile mode: there is no parser yet, so only check the tokens. String literals, character
-/// constants and numbers are parsed to report their errors (see checkLiteral()), and a TOK_OTHER
-/// is an error (it is a valid pp-token, but not a token, C11 6.4p2). Pragma runs are skipped
-/// without checking their tokens.
+/// The compile modes (-c and -fsyntax-only): there is no parser yet, so only run the token
+/// stream to the end of the file, which reports the errors of the tokens.
 ///
 /// \param pp The preprocessor, started on the source file.
+/// \param identStrings The identifier table of the preprocessor.
+/// \param alloc The allocator of the identifiers' records.
 /// \param target The target, or NULL.
-/// \param debug Whether to print every token except white space and new-lines to stderr, with
-///   PrintPreprocessed_debugToken().
-static void compile(PP *pp, const Target *target, bool debug) {
-  // The range of a long double constant is checked in the format of the machine subc runs on,
-  // which is meaningful only if the target's is the same.
-  bool checkLongDoubleRange = !target || isHostLongDoubleFormat(target->longDoubleFormat);
-  StringBuffer literal;
-  StringBuffer_init(&literal);
-  const Token *tok;
-  while ((tok = PP_next(pp))->kind != TOK_EOF) {
-    if (tok->kind == TOK_WHITESPACE || tok->kind == TOK_EOL)
-      continue;
-
+/// \param debug Whether to print every token of the stream to stderr, with
+///   PrintPreprocessed_debugCToken().
+static void
+compile(PP *pp, StringTable *identStrings, BumpAlloc *alloc, const Target *target, bool debug) {
+  IdentTable idents;
+  IdentTable_init(&idents, identStrings, alloc);
+  TokenStream ts;
+  TokenStream_init(&ts, pp, &idents, target);
+  const CToken *tok;
+  while ((tok = TokenStream_next(&ts))->kind != TOK_EOF) {
     if (debug)
-      PrintPreprocessed_debugToken(PP_getSourceMgr(pp), tok);
-
-    // The pragmas are not checked: skip to the end of the run.
-    if (tok->kind == TOK_PRAGMA) {
-      while ((tok = PP_next(pp))->kind != TOK_PRAGMA_END) {
-        if (debug && tok->kind != TOK_WHITESPACE)
-          PrintPreprocessed_debugToken(PP_getSourceMgr(pp), tok);
-      }
-      if (debug)
-        PrintPreprocessed_debugToken(PP_getSourceMgr(pp), tok);
-      continue;
-    }
-
-    // The lexer has already reported the error of a malformed token.
-    if (tok->flags & TOKEN_FLAG_ERROR)
-      continue;
-
-    if (tok->kind == TOK_STRING || tok->kind == TOK_CHAR_CONST) {
-      checkLiteral(PP_getSourceMgr(pp), tok, target, &literal);
-    } else if (tok->kind == TOK_NUMBER) {
-      if (tok->flags & TOKEN_FLAG_FLOATING) {
-        checkFloatingConstant(PP_getSourceMgr(pp), tok->range, checkLongDoubleRange);
-      } else {
-        ParsedInt num;
-        ParseHostInt_parse(PP_getSourceMgr(pp), tok->range, &num);
-      }
-    } else if (tok->kind == TOK_OTHER) {
-      SourceMgr_reportErrorWithRange(
-          PP_getSourceMgr(pp),
-          tok->range,
-          "stray '%.*s' in program",
-          (int)SMRange_size(tok->range),
-          tok->range.start);
-    }
+      PrintPreprocessed_debugCToken(PP_getSourceMgr(pp), tok);
   }
-  StringBuffer_done(&literal);
+  TokenStream_done(&ts);
+  IdentTable_done(&idents);
 }
 
 /// Add a buffer holding \p text to \p sm and run it through \p pp. The text must consist of
@@ -646,6 +557,11 @@ static bool processFile(
   // Before the first buffer.
   PP_setIncludeHandler(&pp, &includeHandler);
   PP_setTarget(&pp, opts->target);
+  bool compileMode = opts->mode != MODE_PREPROCESSOR;
+  // The token stream interprets #pragma pack with its operand macro-expanded; -E prints it as
+  // written.
+  if (compileMode)
+    TokenStream_registerPragmas(&pp);
   if (dateTime->valid) {
     PP_setDateTime(
         &pp,
@@ -675,8 +591,8 @@ static bool processFile(
     runCommandLineMacro(&pp, &sm, cmdLineName, &opts->macros[i]);
 
   PP_startFile(&pp, sb, mainHandle);
-  if (opts->mode == MODE_COMPILER)
-    compile(&pp, opts->target, opts->debug);
+  if (compileMode)
+    compile(&pp, &identTable, &alloc, opts->target, opts->debug);
   else if (opts->dumpMacros)
     PrintPreprocessed_macros(&pp, opts->debug);
   else

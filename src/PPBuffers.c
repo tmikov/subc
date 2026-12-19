@@ -208,12 +208,12 @@ static void addEntry(SourceBuffer *sb, char *line, const PPLineState *st) {
 
 bool PP_writeExpansionLine(
     PP *pp,
-    const PPMacro *macro,
+    UniqString *macroName,
     const Token *name,
     SMLoc invocationEnd,
     VarSizeVector *toks) {
   assert(pp != NULL && "pp cannot be NULL");
-  assert(macro != NULL && "macro cannot be NULL");
+  assert(macroName != NULL && "macroName cannot be NULL");
   assert(name != NULL && "name cannot be NULL");
   assert(invocationEnd != NULL && "invocationEnd cannot be NULL");
   assert(toks != NULL && toks->size != 0 && "an expansion line cannot be empty");
@@ -240,7 +240,7 @@ bool PP_writeExpansionLine(
 
   PPLineBuffer *lb = &pp->expansions_;
   char *line = PP_beginLine(pp, lb, len);
-  SourceBuffer_addExpansion(lb->buf, macro->name, name->range.start, invocationEnd);
+  SourceBuffer_addExpansion(lb->buf, macroName, name->range.start, invocationEnd);
   // Each origin entry is added when it is complete: when the next one starts, or at the end.
   memset(&st, 0, sizeof(st));
   for (size_t i = 0; i < toks->size; ++i) {

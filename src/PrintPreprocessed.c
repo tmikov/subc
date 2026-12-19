@@ -19,30 +19,54 @@ static const char *logicalFileName(const SourceBufferLineInfo *info) {
   return info->physicalFileName ? info->physicalFileName->data : "<unknown>";
 }
 
-void PrintPreprocessed_debugToken(SourceMgr *sm, const Token *tok) {
+/// Print a line of --debug to stderr: \p head, then \p kind if it is not NULL, padded, the
+/// location of the spelling of \p range and the spelling; then, if the spelling comes from a
+/// macro expansion, a line with the location of the outermost invocation.
+///
+/// \param sm The source manager of the spelling's buffer.
+/// \param head The start of the line: "tok", "ctok" or "  piece".
+/// \param kind The name of the token's kind, or NULL.
+/// \param range The spelling.
+static void printDebugLine(SourceMgr *sm, const char *head, const char *kind, SMRange range) {
   SourceBufferLineInfo lineInfo;
 
-  if (!SourceMgr_getLineInfo(sm, SourceMgr_getSpellingLoc(sm, tok->range.start), &lineInfo)) {
-    fprintf(stderr, "tok %s at unknown location\n", TokenKind_str(tok->kind));
+  if (!SourceMgr_getLineInfo(sm, SourceMgr_getSpellingLoc(sm, range.start), &lineInfo)) {
+    fprintf(stderr, "%s%s%s at unknown location\n", head, kind ? " " : "", kind ? kind : "");
     return;
   }
+  if (kind)
+    fprintf(stderr, "%s %-8s", head, kind);
+  else
+    fprintf(stderr, "%s", head);
   fprintf(
       stderr,
-      "tok %-8s at %s:%3zu:%3td: '",
-      TokenKind_str(tok->kind),
+      " at %s:%3zu:%3td: '",
       logicalFileName(&lineInfo),
       lineInfo.logicalLineNo,
       lineInfo.loc - lineInfo.lineContents.data + 1);
-  fwrite(tok->range.start, 1, SMRange_size(tok->range), stderr);
+  fwrite(range.start, 1, SMRange_size(range), stderr);
   fprintf(stderr, "'\n");
-  SMLoc invocation = SourceMgr_getExpansionLoc(sm, tok->range.start);
-  if (invocation != tok->range.start && SourceMgr_getLineInfo(sm, invocation, &lineInfo)) {
+  SMLoc invocation = SourceMgr_getExpansionLoc(sm, range.start);
+  if (invocation != range.start && SourceMgr_getLineInfo(sm, invocation, &lineInfo)) {
     fprintf(
         stderr,
         "  macro invocation at %s:%3zu:%3td\n",
         logicalFileName(&lineInfo),
         lineInfo.logicalLineNo,
         lineInfo.loc - lineInfo.lineContents.data + 1);
+  }
+}
+
+void PrintPreprocessed_debugToken(SourceMgr *sm, const Token *tok) {
+  printDebugLine(sm, "tok", TokenKind_str(tok->kind), tok->range);
+}
+
+void PrintPreprocessed_debugCToken(SourceMgr *sm, const CToken *tok) {
+  // The range of a string is that of its first piece.
+  printDebugLine(sm, "ctok", CToken_kindName(tok->kind), tok->range);
+  if (tok->kind == TOK_STRING) {
+    for (size_t i = 1; i < tok->u.string.pieceCount; ++i)
+      printDebugLine(sm, "  piece", NULL, tok->u.string.pieces[i]);
   }
 }
 

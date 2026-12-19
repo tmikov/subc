@@ -288,7 +288,111 @@ static const IncludeLoadsRow s_onceIncludeRows[] = {
       "#include \"n.h\"\n#include \"n.h\"\n", "", "n2 $ n1 $",
       "F\"n.h\"@0 L1 N<n.h>@1 L2 F\"n.h\"@0"}, 2},
 };
+
+/// Pragmas named by PP_setExpandedPragma(): here `pack`.
+static const PPRow s_expandedRows[] = {
+    {"an object-like macro", "#define N 4\n#pragma pack(push, N)\n", "",
+     "#pragma[ pack ( push , 4 ) ]"},
+    {"a function-like macro", "#define P(x) x\n#pragma pack(P(2))\n", "",
+     "#pragma[ pack ( 2 ) ]"},
+    {"a macro giving the parentheses", "#define LP (\n#pragma pack LP 2)\nx\n", "",
+     "#pragma[ pack ( 2 ) ] x $"},
+    {"another pragma is not expanded", "#define N 4\n#pragma other(N)\n", "",
+     "#pragma[ other ( N ) ]"},
+    {"the name is not expanded", "#define pack other\n#define N 4\n#pragma pack(N)\n", "",
+     "#pragma[ pack ( 4 ) ]"},
+    {"a function-like macro name at the end of the line", "#define F(x) x\n#pragma pack F\n(1)\n",
+     "", "#pragma[ pack F ] ( 1 ) $"},
+    {"_Pragma is an identifier there", "#pragma pack(_Pragma(\"x\"))\n", "",
+     "#pragma[ pack ( _Pragma ( \"x\" ) ) ]"},
+    {"in a skipped group", "#define N 4\n#if 0\n#pragma pack(N)\n#endif\nx\n", "", "x $"},
+    {"among macro arguments", "#define ID(x) x\nID(1\n#pragma pack(1)\n2)\n",
+     "error 3:2 embedding a #pragma directive within macro arguments is not supported / "
+     "note 2:1 expansion of macro 'ID' requested here",
+     "1 2 $"},
+    {"_Pragma", "#define N 4\n_Pragma(\"pack(push, N)\") x\n", "",
+     "#pragma[ pack ( push , 4 ) ] x $"},
+    {"_Pragma in a macro", "#define N 4\n#define M _Pragma(\"pack(push, N)\") int x;\nM y\n", "",
+     "#pragma[ pack ( push , 4 ) ] int x ; y $"},
+    {"_Pragma in a macro: an invocation does not reach past the run",
+     "#define F(x) [x]\n#define M _Pragma(\"pack(F\") (1)\nM\n", "",
+     "#pragma[ pack ( F ] ( 1 ) $"},
+    {"_Pragma in a macro: the macro is disabled in the run",
+     "#define M _Pragma(\"pack(M)\") M\nM\n", "", "#pragma[ pack ( M ) ] M $"},
+    {"_Pragma as a macro argument", "#define N 4\n#define ID(x) x\nID(_Pragma(\"pack(N)\") a) b\n",
+     "", "#pragma[ pack ( 4 ) ] a b $"},
+    {"_Pragma with another pragma", "#define N 4\n_Pragma(\"other(N)\") x\n", "",
+     "#pragma[ other ( N ) ] x $"},
+    {"_Pragma of the name alone", "_Pragma(\"pack\") x\n", "", "#pragma[ pack ] x $"},
+    {"_Pragma: __LINE__ is the line of _Pragma", "#line 3 \"t.c\"\n_Pragma(\"pack(__LINE__)\")\n",
+     "", "#pragma[ pack ( 3 ) ] $"},
+    {"_Pragma: __LINE__ is the line of its ')'", "#line 3\n_Pragma(\n\"pack(__LINE__)\"\n)\n", "",
+     "#pragma[ pack ( 5 ) ] $"},
+    {"_Pragma: __FILE__ is the file of _Pragma", "#line 3 \"t.c\"\n_Pragma(\"pack(__FILE__)\")\n",
+     "", "#pragma[ pack ( \"t.c\" ) ] $"},
+    {"_Pragma in a macro: __LINE__ is the line of the invocation",
+     "#define G _Pragma(\"pack(__LINE__)\")\n\nG\n", "", "#pragma[ pack ( 3 ) ] $"},
+    {"_Pragma: an unterminated invocation is reported at _Pragma",
+     "#define F(x) x\n_Pragma(\"pack(F(\")\n",
+     "error 2:1 unterminated function-like macro invocation / "
+     "note <scratch space>F expanded from here / note 1:9 macro 'F' defined here",
+     "#pragma[ pack ( ] $"},
+    {"an unterminated invocation leaves nothing", "#define F(x) x\n#pragma pack(F(\n",
+     "error 2:14 unterminated function-like macro invocation / note 1:9 macro 'F' defined here",
+     "#pragma[ pack ( ]"},
+    {"too many arguments leave the macro name", "#define F(x) x\n#pragma pack(F(1,2))\n",
+     "error 2:18 too many arguments provided to function-like macro invocation / "
+     "note 1:9 macro 'F' defined here",
+     "#pragma[ pack ( F ) ]"},
+    {"too few arguments leave the macro name", "#define G(x,y) x\n#pragma pack(push, G(1))\n",
+     "error 2:23 too few arguments provided to function-like macro invocation / "
+     "note 1:9 macro 'G' defined here",
+     "#pragma[ pack ( push , G ) ]"},
+    {"a failed invocation in a macro leaves the macro name",
+     "#define F(x) x\n#define H F(1,2)\n#pragma pack(H)\n",
+     "error 3:14 too many arguments provided to function-like macro invocation / "
+     "note 2:15 expanded from macro 'H' / note 1:9 macro 'F' defined here",
+     "#pragma[ pack ( F ) ]"},
+    {"_Pragma: too many arguments leave the macro name", "#define F(x) x\n_Pragma(\"pack(F(1,2))\")\n",
+     "error 2:1 too many arguments provided to function-like macro invocation / "
+     "note <scratch space>2)) expanded from here / note 1:9 macro 'F' defined here",
+     "#pragma[ pack ( F ) ] $"},
+};
 // clang-format on
+
+/// Check the cases of s_expandedRows, with `pack` given to PP_setExpandedPragma().
+///
+/// \return the number of cases that failed; the details have been printed.
+static size_t checkExpandedRows(void) {
+  size_t failures = 0;
+  for (size_t i = 0; i != COUNT_OF(s_expandedRows); ++i) {
+    const PPRow *row = &s_expandedRows[i];
+    PPFixture f;
+    PPFixture_initUnstarted(&f);
+    PP_setExpandedPragma(&f.pp, StringTable_getString(&f.idents, StringRef_fromCString("pack")));
+    PPFixture_startBuffer(&f, row->src, strlen(row->src), "test.c");
+    StringBuffer out, diags;
+    StringBuffer_init(&out);
+    StringBuffer_init(&diags);
+    PPFixture_run(&f, &out);
+    PPFixture_describeDiags(&f, false, &diags);
+    if (strcmp(out.data, row->output) != 0 || strcmp(diags.data, row->diags) != 0) {
+      printf(
+          "  %s:\n  expected output: '%s'\n  actual:          '%s'\n"
+          "  expected diagnostics: '%s'\n  actual:               '%s'\n",
+          row->name,
+          row->output,
+          out.data,
+          row->diags,
+          diags.data);
+      ++failures;
+    }
+    StringBuffer_done(&diags);
+    StringBuffer_done(&out);
+    PPFixture_done(&f);
+  }
+  return failures;
+}
 
 /// The cases of the tables.
 static void test_tables(void) {
@@ -304,6 +408,7 @@ static void test_tables(void) {
   failures += checkIncludeLoadsRows(s_guardRows, COUNT_OF(s_guardRows));
   failures += checkIncludeLoadsRows(s_onceIncludeRows, COUNT_OF(s_onceIncludeRows));
   checkPPRows(s_onceRows, COUNT_OF(s_onceRows));
+  failures += checkExpandedRows();
   TEST_ASSERT(failures == 0, "unexpected results");
 }
 

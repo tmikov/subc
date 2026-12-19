@@ -32,8 +32,8 @@ python3 utils/run-filecheck-tests.py --build-dir cmake-build-debug --source-dir 
 cmake --install cmake-build-debug --prefix <dir>
 
 # Compiler driver
-./cmake-build-debug/src/subc [-c | -E] [-dM] [-D<macro>[=<value>]] [-U<macro>] [-I<dir>] \
-    [-iquote <dir>] [-isystem <dir>] [-idirafter <dir>] [-Wsystem-headers] \
+./cmake-build-debug/src/subc [-c | -E | -fsyntax-only] [-dM] [-D<macro>[=<value>]] [-U<macro>] \
+    [-I<dir>] [-iquote <dir>] [-isystem <dir>] [-idirafter <dir>] [-Wsystem-headers] \
     [-nostdinc] [-nostdlibinc] [--sysroot=<dir>] [-isysroot <dir>] [-resource-dir <dir>] \
     [--target=<name>] [-mmacosx-version-min=<version>] [-undef] [-v] [--debug] <source-file>
 
@@ -90,24 +90,31 @@ cmake --build cmake-build-debug --target gen-templates
 
 ## Layout
 
-- `src/` - two static libraries and the driver. `c99core` is the compiler proper, with
-  `Target` (the description of a target machine and its predefined macros). `incsearch`
-  finds included files for it: `IncludeSearch` (the lists of directories and the search rules),
-  `FileAccess` (the two functions through which it reaches files), `HostFileAccess` (the
-  host's file system) and `IncludeDefaults` (the default directories of a target: Linux's,
-  subc's own headers then the C library's; macOS's, `<sysroot>/usr/local/include`, subc's own,
-  `<sysroot>/usr/include`). `incsearch` uses `c99core`; `c99core` must never use
-  `incsearch` or touch the file system for `#include`: it asks its embedder through
-  `PPIncludeHandler`. The driver is `subc.c`, `DriverOptions.c` (the command line, with
-  `-resource-dir`), `ResourceDir.c` (finds the resource directory, `../lib/subc` next to the
-  executable, when `-resource-dir` is not given), `DeploymentTarget.c` (decides the deployment
-  target of a macOS target from the target name, `-mmacosx-version-min=`, the environment and
-  the SDK's default, which `subc.c` gives it once it has read the SDK's settings), `MacosSdk.c`
-  (runs `/usr/bin/xcrun --show-sdk-path` on a Mac and parses the text of the SDK's
-  `SDKSettings.json` for its default deployment target; `subc.c` reads the file, and takes the
-  SDK of a macOS target from `-isysroot`, `--sysroot`, `SDKROOT`, then `xcrun`) and
-  `PrintPreprocessed.c` (the `-E` printer and `-dM`). The `*.templ.c` templates are compiled
-  separately (`template_check`) and linked only into the unit tests.
+- `src/` - two static libraries and the driver. `c99core` is the compiler proper, with `Target`
+  (the description of a target machine and its predefined macros), `IdentTable` (the compiler
+  proper's record of each identifier, and the keywords, listed in `c-kw.def`) and `TokenStream`
+  (the C tokens between the preprocessor and the parser: keywords, converted constants, joined
+  strings, `#pragma pack` as a token). Each `UniqString` of the string table has two user slots:
+  slot 0 (`PP_IDENT_SLOT`) is claimed by the preprocessor for the macro definitions, slot 1
+  (`IDENT_TABLE_SLOT`) by the identifier table for its records. `incsearch` finds included files
+  for `c99core`: `IncludeSearch` (the lists of directories and the search rules), `FileAccess`
+  (the two functions through which it reaches files), `HostFileAccess` (the host's file system)
+  and `IncludeDefaults` (the default directories of a target: Linux's, subc's own headers then
+  the C library's; macOS's, `<sysroot>/usr/local/include`, subc's own, `<sysroot>/usr/include`).
+  `incsearch` uses `c99core`; `c99core` must never use `incsearch` or touch the file system for
+  `#include`: it asks its embedder through `PPIncludeHandler`. The driver is `subc.c` (`-c` and
+  `-fsyntax-only` run the token stream to the end of the file), `DriverOptions.c` (the command
+  line, with `-resource-dir`), `ResourceDir.c` (finds the resource directory, `../lib/subc` next
+  to the executable, when `-resource-dir` is not given), `DeploymentTarget.c` (decides the
+  deployment target of a macOS target from the target name, `-mmacosx-version-min=`, the
+  environment and the SDK's default, which `subc.c` gives it once it has read the SDK's
+  settings), `MacosSdk.c` (runs `/usr/bin/xcrun --show-sdk-path` on a Mac and parses the text of
+  the SDK's `SDKSettings.json` for its default deployment target; `subc.c` reads the file, and
+  takes the SDK of a macOS target from `-isysroot`, `--sysroot`, `SDKROOT`, then `xcrun`) and
+  `PrintPreprocessed.c` (the `-E` printer and `-dM`; with `--debug`, the printing of every token
+  to stderr: the preprocessor's with `-E`, the token stream's with `-c` and `-fsyntax-only`).
+  The `*.templ.c` templates are compiled separately (`template_check`) and linked only into the
+  unit tests.
 - `lib/include/` - subc's own standard headers, the ones the C library expects from the compiler:
   plain C11 for any compiler, no `#if` on the architecture (one `#ifdef __APPLE__`), only the
   target's predefined macros and the `__builtin_va_*` and `__builtin_offsetof` names. The build
