@@ -1,4 +1,4 @@
-// RUN: { ! %subc %s -D && ! %subc -x %s && ! %subc %s %s && ! %subc -E && ! %subc %s -isysroot && ! %subc %s -resource-dir && ! %subc %s -resource-dir= && ! %subc %s --sysroot && %subc -h && ! %subc '-DG(' -DH=1 -E %s && %subc -h | head -n 1 | grep -o '\[-I<dir>\]\.\.\. .*$' | awk '{ i = index($0, " [-resource-dir"); print substr($0, 1, i - 1); print substr($0, i + 1) }'; } 2>&1 | %filecheck %s
+// RUN: { ! %subc %s -D && ! %subc -x %s && ! %subc %s %s && ! %subc -E && ! %subc %s -isysroot && ! %subc %s -resource-dir && ! %subc %s -resource-dir= && ! %subc %s --sysroot && %subc -h && ! %subc '-DG(' -DH=1 -E %s && h=$(%subc -h) && echo "$h" | sed -n 1p | grep -o '\[-I<dir>\]\.\.\. .*$' | awk '{ i = index($0, " [-resource-dir"); print substr($0, 1, i - 1); print substr($0, i + 1) }'; } 2>&1 | %filecheck %s
 
 // Command-line errors: the exit code is not 0.
 // CHECK: Error: -D requires an argument
