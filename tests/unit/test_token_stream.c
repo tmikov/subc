@@ -1,6 +1,7 @@
 /// \file test_token_stream.c
 /// Unit tests for the token stream: keywords, converted constants and their diagnostics, the
-/// tokens that are dropped, the lookahead and the bracket depths.
+/// concatenation of string literals, the tokens that are dropped, the lookahead and the bracket
+/// depths.
 ///
 /// Every test function runs in a forked child (see PPFixture_runIsolated()).
 
@@ -23,6 +24,32 @@ typedef struct StreamFixture {
   TokenStream ts;
 } StreamFixture;
 
+/// Start a stream on \p src, with \p files for its #include directives.
+///
+/// \param f The fixture to initialize.
+/// \param targetName The name of the target given to the preprocessor and to the stream, or NULL
+///   for none.
+/// \param files The files (see PPFixture_setFiles()), or NULL for no handler.
+/// \param fileCount The number of \p files.
+/// \param src The NUL-terminated source.
+static void StreamFixture_initWithFiles(
+    StreamFixture *f,
+    const char *targetName,
+    const PPTestFile *files,
+    size_t fileCount,
+    const char *src) {
+  const Target *target = targetName ? Target_find(StringRef_fromCString(targetName)) : NULL;
+  TEST_ASSERT(!targetName || target, "the target is known");
+  PPFixture_initUnstarted(&f->pp);
+  if (files)
+    PPFixture_setFiles(&f->pp, files, fileCount);
+  if (target)
+    PP_setTarget(&f->pp.pp, target);
+  PPFixture_startBuffer(&f->pp, src, strlen(src), "test.c");
+  IdentTable_init(&f->idents, &f->pp.idents, &f->pp.alloc);
+  TokenStream_init(&f->ts, &f->pp.pp, &f->idents, target);
+}
+
 /// Start a stream on \p src.
 ///
 /// \param f The fixture to initialize.
@@ -30,14 +57,7 @@ typedef struct StreamFixture {
 ///   for none.
 /// \param src The NUL-terminated source.
 static void StreamFixture_init(StreamFixture *f, const char *targetName, const char *src) {
-  const Target *target = targetName ? Target_find(StringRef_fromCString(targetName)) : NULL;
-  TEST_ASSERT(!targetName || target, "the target is known");
-  PPFixture_initUnstarted(&f->pp);
-  if (target)
-    PP_setTarget(&f->pp.pp, target);
-  PPFixture_startBuffer(&f->pp, src, strlen(src), "test.c");
-  IdentTable_init(&f->idents, &f->pp.idents, &f->pp.alloc);
-  TokenStream_init(&f->ts, &f->pp.pp, &f->idents, target);
+  StreamFixture_initWithFiles(f, targetName, NULL, 0, src);
 }
 
 /// Release everything in \p f.
@@ -323,6 +343,55 @@ static const StreamRow s_literalRows[] = {
     {"a string malformed in the lexer", NULL, "\"abc", "STRING \"abc error",
      "error 1:5 unterminated string literal"},
 };
+/// Adjacent string literals.
+static const StreamRow s_concatRows[] = {
+    {"two ordinary pieces", NULL, "\"a\" \"b\"", "STRING \"a\" 61 62 pieces=2", ""},
+    {"an ordinary piece and a UTF-8 one", NULL, "\"a\" u8\"b\"",
+     "STRING \"a\" utf8 61 62 pieces=2", ""},
+    {"a wide piece and an ordinary one", NULL, "L\"a\" \"b\"",
+     "STRING L\"a\" wide x4 61 62 pieces=2", ""},
+    {"the escapes of an ordinary piece give wide units", NULL, "\"\\xff\\x1234\" L\"b\"",
+     "STRING \"\\xff\\x1234\" wide x4 ff 1234 62 pieces=2", ""},
+    {"an ordinary piece before a wide one", NULL, "\"\\xff\" L\"x\"",
+     "STRING \"\\xff\" wide x4 ff 78 pieces=2", ""},
+    {"the characters of an ordinary piece are converted", NULL, "\"\xc3\xa9\" u\"x\"",
+     "STRING \"\xc3\xa9\" utf16 x2 e9 78 pieces=2", ""},
+    {"an ordinary piece converted to surrogates", NULL, "\"\xf0\x9f\x98\x80\" u\"\"",
+     "STRING \"\xf0\x9f\x98\x80\" utf16 x2 d83d de00 pieces=2", ""},
+    {"an ordinary piece that is not UTF-8 in a wide string", NULL, "\"\xff\" L\"x\"",
+     "STRING \"\xff\" wide x4 pieces=2 error",
+     "error 1:2 illegal character encoding in string literal"},
+    {"UTF-16 and UTF-32 pieces", NULL, "u\"a\" U\"b\"", "STRING u\"a\" utf16 x2 61 pieces=2 error",
+     "error 1:6 unsupported non-standard concatenation of string literals"},
+    {"UTF-8 and wide pieces", NULL, "u8\"a\" L\"b\"", "STRING u8\"a\" utf8 61 pieces=2 error",
+     "error 1:7 unsupported non-standard concatenation of string literals"},
+    {"wide and UTF-16 pieces", NULL, "L\"a\" u\"b\"", "STRING L\"a\" wide x4 61 pieces=2 error",
+     "error 1:6 unsupported non-standard concatenation of string literals"},
+    {"every piece with another prefix is reported", NULL, "\"x\" u\"a\" U\"b\" L\"c\" u\"d\"",
+     "STRING \"x\" utf16 x2 78 61 64 pieces=5 error",
+     "error 1:10 unsupported non-standard concatenation of string literals / "
+     "error 1:15 unsupported non-standard concatenation of string literals"},
+    {"no escape spans two pieces", NULL, "\"a\" \"\\x4\" \"1\"",
+     "STRING \"a\" 61 04 31 pieces=3", ""},
+    {"a piece from a macro", NULL, "#define M \"m\"\n\"a\" M \"b\"\n",
+     "STRING \"a\" 61 6d 62 pieces=3", ""},
+    {"pieces on two lines with a directive between", NULL, "\"a\"\n#define X\n\"b\"\n",
+     "STRING \"a\" 61 62 pieces=2", ""},
+    {"an ignored pragma between two pieces", NULL, "\"a\" _Pragma(\"vendor }\") \"b\"",
+     "STRING \"a\" 61 62 pieces=2", ""},
+    {"a string and the next token", NULL, "\"a\" x \"b\"",
+     "STRING \"a\" 61 | IDENT x | STRING \"b\" 62", ""},
+    {"a stray character separates two strings", NULL, "\"a\" @ \"b\"",
+     "STRING \"a\" 61 | STRING \"b\" 62", "error 1:5 stray '@' in program"},
+    {"an invalid escape in the second piece", NULL, "\"a\" \"\\q\"",
+     "STRING \"a\" pieces=2 error",
+     "error 1:6 unknown escape sequence '\\q' in string literal"},
+    {"only the first invalid piece is reported", NULL, "\"\\xfff\" \"\\x1ff\"",
+     "STRING \"\\xfff\" pieces=2 error",
+     "error 1:2 hex escape sequence out of range in string literal"},
+    {"a piece malformed in the lexer", NULL, "\"\\q\" \"b", "STRING \"\\q\" pieces=2 error",
+     "error 1:8 unterminated string literal"},
+};
 // clang-format on
 
 /// Test the tables.
@@ -330,6 +399,7 @@ static void test_tables(void) {
   checkRows(s_wordRows, sizeof(s_wordRows) / sizeof(s_wordRows[0]));
   checkRows(s_numberRows, sizeof(s_numberRows) / sizeof(s_numberRows[0]));
   checkRows(s_literalRows, sizeof(s_literalRows) / sizeof(s_literalRows[0]));
+  checkRows(s_concatRows, sizeof(s_concatRows) / sizeof(s_concatRows[0]));
   TEST_PASS();
 }
 
@@ -509,6 +579,133 @@ static void test_depth_pragma(void) {
   TEST_PASS();
 }
 
+/// \param f The fixture.
+/// \param range A range in one of its buffers.
+/// \return the name of the buffer that holds \p range.
+static const char *bufferName(StreamFixture *f, SMRange range) {
+  SourceMgr *sm = PP_getSourceMgr(&f->pp.pp);
+  SourceBuffer *sb = SourceMgr_getBuffer(sm, SourceMgr_findBufferContainingLoc(sm, range.start));
+  return sb->filename->data;
+}
+
+/// \return true if \p range is spelled \p text, in the buffer named \p buffer.
+static bool isPiece(StreamFixture *f, SMRange range, const char *text, const char *buffer) {
+  return SMRange_size(range) == strlen(text) && memcmp(range.start, text, strlen(text)) == 0 &&
+      strcmp(bufferName(f, range), buffer) == 0;
+}
+
+/// A string's first or last piece may come from a macro: each piece's range is where it is
+/// spelled, and the token's range is that of its first piece.
+static void test_concat_pieces_from_macro(void) {
+  StreamFixture f;
+  StreamFixture_init(&f, NULL, "#define F \"f\"\nF \"x\" ; \"x\" F\n");
+  const CToken *tok = TokenStream_next(&f.ts);
+  TEST_ASSERT(tok->kind == TOK_STRING && tok->u.string.pieceCount == 2, "F \"x\" is one string");
+  TEST_ASSERT(
+      isPiece(&f, tok->u.string.pieces[0], "\"f\"", "<macro expansion>"),
+      "its first piece is the macro's");
+  TEST_ASSERT(isPiece(&f, tok->u.string.pieces[1], "\"x\"", "test.c"), "its second the source's");
+  TEST_ASSERT(isPiece(&f, tok->range, "\"f\"", "<macro expansion>"), "its range is the first's");
+  TEST_ASSERT(
+      tok->u.string.length == 2 && memcmp(tok->u.string.data, "fx", 2) == 0, "its units are fx");
+  TEST_ASSERT(TokenStream_next(&f.ts)->kind == TOK_SEMI, "then ;");
+  tok = TokenStream_next(&f.ts);
+  TEST_ASSERT(tok->kind == TOK_STRING && tok->u.string.pieceCount == 2, "\"x\" F is one string");
+  TEST_ASSERT(
+      isPiece(&f, tok->u.string.pieces[0], "\"x\"", "test.c"), "its first piece the source's");
+  TEST_ASSERT(
+      isPiece(&f, tok->u.string.pieces[1], "\"f\"", "<macro expansion>"), "its second the macro's");
+  TEST_ASSERT(
+      tok->u.string.length == 2 && memcmp(tok->u.string.data, "xf", 2) == 0, "its units are xf");
+  TEST_ASSERT(TokenStream_next(&f.ts)->kind == TOK_EOF, "then the end");
+  StreamFixture_done(&f);
+  TEST_PASS();
+}
+
+/// A piece at the end of an included file joins the first one after the #include line.
+static void test_concat_across_include(void) {
+  static const PPTestFile files[] = {{"inc.h", "\"a\"\n", 0, false, false, NULL}};
+  StreamFixture f;
+  StreamFixture_initWithFiles(&f, NULL, files, 1, "#include \"inc.h\"\n\"b\"\n");
+  const CToken *tok = TokenStream_next(&f.ts);
+  TEST_ASSERT(tok->kind == TOK_STRING && tok->u.string.pieceCount == 2, "one string");
+  TEST_ASSERT(isPiece(&f, tok->u.string.pieces[0], "\"a\"", "inc.h"), "its first piece in inc.h");
+  TEST_ASSERT(isPiece(&f, tok->u.string.pieces[1], "\"b\"", "test.c"), "its second in test.c");
+  TEST_ASSERT(
+      tok->u.string.length == 2 && memcmp(tok->u.string.data, "ab", 2) == 0, "its units are ab");
+  TEST_ASSERT(TokenStream_next(&f.ts)->kind == TOK_EOF, "then the end");
+  TEST_ASSERT(TestSourceMgr_getDiagnosticCount(&f.pp.tsm) == 0, "nothing is reported");
+  StreamFixture_done(&f);
+  TEST_PASS();
+}
+
+/// The braces of an ignored pragma between two pieces are not counted.
+static void test_concat_pragma_depth(void) {
+  StreamFixture f;
+  StreamFixture_init(&f, NULL, "\"a\" _Pragma(\"vendor }\") \"b\"");
+  const CToken *tok = TokenStream_next(&f.ts);
+  TEST_ASSERT(tok->kind == TOK_STRING && tok->u.string.pieceCount == 2, "one string");
+  TEST_ASSERT(TokenStream_depth(&f.ts, TOK_LBRACE) == 0, "the depth of { is unchanged");
+  TEST_ASSERT(TokenStream_next(&f.ts)->kind == TOK_EOF, "then the end");
+  TEST_ASSERT(TokenStream_depth(&f.ts, TOK_LBRACE) == 0, "and still unchanged");
+  StreamFixture_done(&f);
+  TEST_PASS();
+}
+
+/// A joined string peeked, then consumed, is the same token with the same units.
+static void test_concat_peek_then_next(void) {
+  StreamFixture f;
+  StreamFixture_init(&f, NULL, "\"a\" \"b\" x");
+  const CToken *peeked = TokenStream_peek(&f.ts, 0);
+  TEST_ASSERT(
+      peeked->kind == TOK_STRING && peeked->u.string.pieceCount == 2, "peek(0): one string");
+  TEST_ASSERT(isIdent(TokenStream_peek(&f.ts, 1), "x"), "peek(1) is x");
+  const char *data = peeked->u.string.data;
+  const CToken *tok = TokenStream_next(&f.ts);
+  TEST_ASSERT(tok == peeked, "next() gives the same token");
+  TEST_ASSERT(
+      tok->u.string.data == data && tok->u.string.length == 2 && memcmp(data, "ab", 2) == 0,
+      "with the same units");
+  TEST_ASSERT(isIdent(TokenStream_next(&f.ts), "x"), "then x");
+  StreamFixture_done(&f);
+  TEST_PASS();
+}
+
+/// \return true if \p tok is a string of the ordinary characters \p text.
+static bool isString(const CToken *tok, const char *text) {
+  return tok->kind == TOK_STRING && tok->u.string.length == strlen(text) &&
+      memcmp(tok->u.string.data, text, strlen(text)) == 0;
+}
+
+/// Two strings in the lookahead at once keep their contents, there and after being consumed.
+///
+/// \param src The source: a string, `;`, a string, `;`.
+/// \param first The characters of the first string.
+/// \param second The characters of the second string.
+static void checkStringsInLookahead(const char *src, const char *first, const char *second) {
+  StreamFixture f;
+  StreamFixture_init(&f, NULL, src);
+  const CToken *s1 = TokenStream_peek(&f.ts, 0);
+  TEST_ASSERT(TokenStream_peek(&f.ts, 1)->kind == TOK_SEMI, "peek(1) is ;");
+  const CToken *s2 = TokenStream_peek(&f.ts, 2);
+  TEST_ASSERT(TokenStream_peek(&f.ts, 3)->kind == TOK_SEMI, "peek(3) is ;");
+  TEST_ASSERT(isString(s1, first) && isString(s2, second), "both strings are intact");
+  TEST_ASSERT(TokenStream_next(&f.ts) == s1 && isString(s1, first), "the first is consumed");
+  TEST_ASSERT(isString(s2, second), "the second is intact");
+  TEST_ASSERT(TokenStream_next(&f.ts)->kind == TOK_SEMI && isString(s2, second), "after ;");
+  TEST_ASSERT(TokenStream_next(&f.ts) == s2 && isString(s2, second), "the second is consumed");
+  TEST_ASSERT(TokenStream_next(&f.ts)->kind == TOK_SEMI, "then ;");
+  TEST_ASSERT(TokenStream_next(&f.ts)->kind == TOK_EOF, "then the end");
+  StreamFixture_done(&f);
+}
+
+/// Two strings, of one piece and of two, in the lookahead at once.
+static void test_concat_strings_in_lookahead(void) {
+  checkStringsInLookahead("\"a\"; \"b\";", "a", "b");
+  checkStringsInLookahead("\"a\" \"c\"; \"b\" \"d\";", "ac", "bd");
+  TEST_PASS();
+}
+
 int test_token_stream_main(void) {
   printf("Running token stream tests...\n");
   PPFixture_runIsolated(test_tables, "the tables");
@@ -520,6 +717,11 @@ int test_token_stream_main(void) {
   PPFixture_runIsolated(test_depth, "the depths");
   PPFixture_runIsolated(test_depth_peek_and_set, "the depths: peek and set");
   PPFixture_runIsolated(test_depth_pragma, "the depths: pragmas");
+  PPFixture_runIsolated(test_concat_pieces_from_macro, "string pieces from a macro");
+  PPFixture_runIsolated(test_concat_across_include, "string pieces in two files");
+  PPFixture_runIsolated(test_concat_pragma_depth, "a pragma between string pieces");
+  PPFixture_runIsolated(test_concat_peek_then_next, "a joined string peeked, then consumed");
+  PPFixture_runIsolated(test_concat_strings_in_lookahead, "two joined strings in the lookahead");
   printf("All token stream tests passed!\n");
   return 0;
 }

@@ -8,9 +8,10 @@
 /// (CToken): white space and new-lines are dropped, and so is every pragma run (TOK_PRAGMA ...
 /// TOK_PRAGMA_END), whole, before any of its tokens is looked at; an identifier that is a keyword
 /// becomes CTOK_KEYWORD (after macro expansion, so a keyword spelled by a macro or by `##` is
-/// one); pp-numbers, character constants and string literals are converted, their errors
-/// reported through the preprocessor's SourceMgr; a TOK_OTHER is reported and dropped (it is a
-/// pp-token but not a token, C11 6.4p2).
+/// one); adjacent string literals are joined into one TOK_STRING (C11 6.4.5p5, see
+/// CToken::u.string); pp-numbers, character constants and string literals are converted, their
+/// errors reported through the preprocessor's SourceMgr; a TOK_OTHER is reported and dropped (it
+/// is a pp-token but not a token, C11 6.4p2).
 ///
 /// A token is converted, and its diagnostics reported, once: when it enters the lookahead, which
 /// holds up to TOKEN_STREAM_LOOKAHEAD tokens. The stream also counts the depth of `(`, `[` and
@@ -46,7 +47,8 @@ typedef enum CTokenKind {
 /// Bits of CToken::flags.
 enum CTokenFlag {
   /// An error was reported for the token, by the lexer or by the stream (a warning does not set
-  /// it): its value is not meaningful (0, or an empty string).
+  /// it): its value is not meaningful (0, or an empty string; for the contents of a string
+  /// whose pieces have different prefixes, see CToken::u.string).
   CTOKEN_FLAG_ERROR = 1,
 };
 
@@ -59,7 +61,8 @@ typedef struct CToken {
   /// A combination of CTokenFlag bits.
   uint8_t flags;
   /// The spelling of the token, as the preprocessor gives it (in a source buffer or a buffer of
-  /// the preprocessor, see Token::range).
+  /// the preprocessor, see Token::range). For a TOK_STRING of several string literals, that of
+  /// the first: they may be in different buffers, so no range spans them.
   SMRange range;
 
   /// The value of the token, by kind.
@@ -95,7 +98,17 @@ typedef struct CToken {
       /// Whether an ordinary constant has more than one character.
       bool multiChar;
     } charConst;
-    /// TOK_STRING: the decoded contents, owned by the stream, valid as long as the token.
+    /// TOK_STRING: adjacent string literal tokens (the pieces), with nothing but white space,
+    /// new-lines, directives and ignored pragma runs between them, joined. Their encoding is
+    /// that of their prefixes: ordinary if none has one, otherwise the prefix the prefixed pieces
+    /// share. Prefixed pieces with different prefixes are an error, `unsupported non-standard
+    /// concatenation of string literals`, reported at each piece whose prefix is not that of the
+    /// first prefixed piece; the token is then flagged, and its contents are those of the other
+    /// pieces. Each piece is decoded in the encoding of the whole (an escape sequence never spans
+    /// two pieces, and the characters of an unprefixed piece are converted to the encoding), and
+    /// the contents are their concatenation; after the first piece whose decoding fails, or if a
+    /// piece was malformed in the lexer, the rest are not decoded and the contents are empty.
+    /// The contents are owned by the stream and valid as long as the token.
     struct {
       /// The contents, without a terminating NUL: for LITERAL_ENCODING_ORDINARY and
       /// LITERAL_ENCODING_UTF8 \c length bytes; for the other encodings \c length code units,
@@ -152,6 +165,14 @@ typedef struct TokenStream {
   unsigned count_;
   /// The depths of `(`, `[` and `{` among the consumed tokens.
   int depths_[3];
+  /// Whether \c pending_ holds a token.
+  bool hasPending_;
+  /// The token read from the preprocessor after a string literal, to see whether another one
+  /// follows, when it was not one: the next token to convert. Never white space, a new-line or
+  /// part of a pragma run.
+  Token pending_;
+  /// The decoding of one piece of a string of several pieces, before it is appended.
+  StringBuffer piece_;
 } TokenStream;
 
 /// Start a stream on \p pp, which must have been started on the source.
