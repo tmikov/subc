@@ -56,6 +56,7 @@ add_executable(all_tests
     test_stringref_void_table.c
     test_target.c
     test_terminal.c
+    test_token_stream.c
     test_testsourcemgr.c
     test_typed_ptr_vector.c
     test_uintptr_table.c
@@ -103,6 +104,7 @@ add_test(NAME bumpallocator COMMAND all_tests bumpallocator)
 add_test(NAME terminal COMMAND all_tests terminal)
 add_test(NAME string_table COMMAND all_tests string_table)
 add_test(NAME ident_table COMMAND all_tests ident_table)
+add_test(NAME token_stream COMMAND all_tests token_stream)
 add_test(NAME stringref_void_table COMMAND all_tests stringref_void_table)
 add_test(NAME parsestring COMMAND all_tests parsestring)
 add_test(NAME parsehostfloat COMMAND all_tests parsehostfloat)

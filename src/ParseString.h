@@ -95,6 +95,32 @@ bool ParseString_parseLiteral(
     LiteralEncoding encoding,
     StringBuffer *output);
 
+/// Decode an ordinary character constant (one without a prefix) with ParseString_parseLiteral()
+/// and count its characters: an escape sequence is one character, and so is a source character
+/// of several UTF-8 bytes. After the errors of the decoder, these are reported, located at the
+/// start of \p range and highlighting it:
+/// - the error `character too large for enclosing character literal type` if a character needs
+///   more than one byte (`'é'`, `'é'`); nothing else is reported then;
+/// - the warning `multi-character character constant` (WARN_MULTICHAR) for two, three, or more
+///   than four characters (not for exactly four);
+/// - and the warning `character constant too long for its type` (WARN_MULTICHAR) after it for
+///   more than four.
+///
+/// What the characters are worth is the caller's business: `#if` and the compiler proper differ.
+///
+/// \param sm The source manager used for error reporting; must not be NULL.
+/// \param range The whole constant, including the quotes, without a prefix; it must not have been
+///   marked TOKEN_FLAG_ERROR by the lexer.
+/// \param bytes Receives the decoded bytes (initialized; cleared first); on success, one byte per
+///   character. \p range must not point into its storage.
+/// \param chars Receives the number of characters on success; must not be NULL.
+/// \return true on success, false if an error was reported.
+bool ParseString_parseCharConstant(
+    SourceMgr *sm,
+    SMRange range,
+    StringBuffer *bytes,
+    size_t *chars);
+
 /// Decode a string literal or character constant into the code units of \p encoding:
 /// LITERAL_ENCODING_WIDE, LITERAL_ENCODING_UTF16 or LITERAL_ENCODING_UTF32.
 ///

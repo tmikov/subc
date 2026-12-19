@@ -1,0 +1,525 @@
+/// \file test_token_stream.c
+/// Unit tests for the token stream: keywords, converted constants and their diagnostics, the
+/// tokens that are dropped, the lookahead and the bracket depths.
+///
+/// Every test function runs in a forked child (see PPFixture_runIsolated()).
+
+#include "TokenStream.h"
+
+#include "PPFixture.h"
+#include "test_common.h"
+
+#include <float.h>
+#include <inttypes.h>
+#include <string.h>
+
+/// A token stream over a preprocessor fixture.
+typedef struct StreamFixture {
+  /// The preprocessor, started on "test.c".
+  PPFixture pp;
+  /// The identifier table over the preprocessor's identifiers.
+  IdentTable idents;
+  /// The stream.
+  TokenStream ts;
+} StreamFixture;
+
+/// Start a stream on \p src.
+///
+/// \param f The fixture to initialize.
+/// \param targetName The name of the target given to the preprocessor and to the stream, or NULL
+///   for none.
+/// \param src The NUL-terminated source.
+static void StreamFixture_init(StreamFixture *f, const char *targetName, const char *src) {
+  const Target *target = targetName ? Target_find(StringRef_fromCString(targetName)) : NULL;
+  TEST_ASSERT(!targetName || target, "the target is known");
+  PPFixture_initUnstarted(&f->pp);
+  if (target)
+    PP_setTarget(&f->pp.pp, target);
+  PPFixture_startBuffer(&f->pp, src, strlen(src), "test.c");
+  IdentTable_init(&f->idents, &f->pp.idents, &f->pp.alloc);
+  TokenStream_init(&f->ts, &f->pp.pp, &f->idents, target);
+}
+
+/// Release everything in \p f.
+///
+/// \param f The fixture.
+static void StreamFixture_done(StreamFixture *f) {
+  TokenStream_done(&f->ts);
+  IdentTable_done(&f->idents);
+  PPFixture_done(&f->pp);
+}
+
+/// \param kind A CToken::kind.
+/// \return its name: that of a CTokenKind without CTOK_, or TokenKind_str().
+static const char *kindName(int kind) {
+  switch (kind) {
+  case CTOK_KEYWORD:
+    return "KEYWORD";
+  case CTOK_INT_CONST:
+    return "INT_CONST";
+  case CTOK_FLOAT_CONST:
+    return "FLOAT_CONST";
+  default:
+    return TokenKind_str((TokenKind)kind);
+  }
+}
+
+/// \param encoding An encoding.
+/// \return its name in the descriptions of tokens, " utf8", " wide" ..., empty for ordinary.
+static const char *encodingName(LiteralEncoding encoding) {
+  switch (encoding) {
+  case LITERAL_ENCODING_ORDINARY:
+    return "";
+  case LITERAL_ENCODING_UTF8:
+    return " utf8";
+  case LITERAL_ENCODING_WIDE:
+    return " wide";
+  case LITERAL_ENCODING_UTF16:
+    return " utf16";
+  case LITERAL_ENCODING_UTF32:
+    return " utf32";
+  }
+  return " ?";
+}
+
+/// Describe \p tok in \p out (appended): its kind's name, its spelling and its value:
+/// - a keyword: the canonical keyword if it is another one, and `kw=SPELLING` if the keyword of
+///   its record is not spelled as the token;
+/// - an integer constant: the value, `rRADIX`, ` u` if unsigned, ` lN` for N `l`s;
+/// - a floating constant: the suffix, `0` for none;
+/// - a character constant: the value (that of an int if ordinary, of the code unit otherwise),
+///   ` multi` for several characters, the encoding;
+/// - a string: the encoding, the size of a unit unless it is 1, the units in hex, and
+///   ` pieces=N` unless its one piece is its range;
+/// - ` error` with CTOKEN_FLAG_ERROR.
+///
+/// \param tok The token.
+/// \param out Receives the description.
+static void describeToken(const CToken *tok, StringBuffer *out) {
+  StringBuffer_appendSprintf(
+      out, "%s %.*s", kindName(tok->kind), (int)SMRange_size(tok->range), tok->range.start);
+  switch (tok->kind) {
+  case CTOK_KEYWORD: {
+    Keyword kw = tok->u.ident->keyword;
+    const char *spelling = Keyword_spelling(kw);
+    if (strlen(spelling) != SMRange_size(tok->range) ||
+        memcmp(spelling, tok->range.start, strlen(spelling)) != 0)
+      StringBuffer_appendSprintf(out, " kw=%s", spelling);
+    if (Keyword_canonical(kw) != kw)
+      StringBuffer_appendSprintf(out, " %s", Keyword_spelling(Keyword_canonical(kw)));
+    break;
+  }
+  case CTOK_INT_CONST:
+    StringBuffer_appendSprintf(
+        out,
+        " %" PRIuMAX " r%u%s",
+        hostmax_to_uintmax_t(tok->u.intConst.value),
+        tok->u.intConst.radix,
+        tok->u.intConst.u ? " u" : "");
+    if (tok->u.intConst.lc)
+      StringBuffer_appendSprintf(out, " l%u", tok->u.intConst.lc);
+    break;
+  case CTOK_FLOAT_CONST:
+    if (tok->u.floatConst.suffix)
+      StringBuffer_appendSprintf(out, " %c", tok->u.floatConst.suffix);
+    else
+      StringBuffer_append(out, " 0");
+    break;
+  case TOK_CHAR_CONST:
+    if (tok->u.charConst.encoding == LITERAL_ENCODING_ORDINARY)
+      StringBuffer_appendSprintf(out, " %" PRId32, (int32_t)tok->u.charConst.value);
+    else
+      StringBuffer_appendSprintf(out, " %" PRIu32, tok->u.charConst.value);
+    StringBuffer_appendSprintf(
+        out,
+        "%s%s",
+        tok->u.charConst.multiChar ? " multi" : "",
+        encodingName(tok->u.charConst.encoding));
+    break;
+  case TOK_STRING:
+    StringBuffer_append(out, encodingName(tok->u.string.encoding));
+    if (tok->u.string.unitSize != 1)
+      StringBuffer_appendSprintf(out, " x%u", tok->u.string.unitSize);
+    for (size_t i = 0; i != tok->u.string.length; ++i) {
+      uint32_t unit;
+      if (tok->u.string.unitSize == 1) {
+        unit = (unsigned char)tok->u.string.data[i];
+      } else {
+        memcpy(&unit, tok->u.string.data + i * sizeof(uint32_t), sizeof(unit));
+      }
+      StringBuffer_appendSprintf(out, " %02" PRIx32, unit);
+    }
+    if (tok->u.string.pieceCount != 1 || tok->u.string.pieces[0].start != tok->range.start ||
+        tok->u.string.pieces[0].end != tok->range.end)
+      StringBuffer_appendSprintf(out, " pieces=%zu", tok->u.string.pieceCount);
+    break;
+  default:
+    break;
+  }
+  if (tok->flags & CTOKEN_FLAG_ERROR)
+    StringBuffer_append(out, " error");
+}
+
+/// A case of the stream: a source, the tokens and the diagnostics.
+typedef struct StreamRow {
+  /// The name of the case, for the messages.
+  const char *name;
+  /// The names of the targets to run it on, separated by single spaces, or NULL for no target.
+  const char *targets;
+  /// The NUL-terminated source.
+  const char *src;
+  /// The tokens up to TOK_EOF, each described by describeToken(), separated by " | ".
+  const char *tokens;
+  /// The expected diagnostics, described as PPFixture_describeDiags() does without ranges.
+  const char *diags;
+} StreamRow;
+
+/// Run \p row on one target and compare.
+///
+/// \param row The case.
+/// \param target The name of the target, or NULL.
+/// \return true if the tokens and the diagnostics are the expected ones; otherwise the details
+///   have been printed.
+static bool checkRowOn(const StreamRow *row, const char *target) {
+  StreamFixture f;
+  StreamFixture_init(&f, target, row->src);
+  StringBuffer tokens, diags;
+  StringBuffer_init(&tokens);
+  StringBuffer_init(&diags);
+  const CToken *tok;
+  while ((tok = TokenStream_next(&f.ts))->kind != TOK_EOF) {
+    if (tokens.length)
+      StringBuffer_append(&tokens, " | ");
+    describeToken(tok, &tokens);
+  }
+  PPFixture_describeDiags(&f.pp, false, &diags);
+  bool ok = strcmp(tokens.data, row->tokens) == 0 && strcmp(diags.data, row->diags) == 0;
+  if (!ok) {
+    printf("FAIL: %s (%s)\n", row->name, target ? target : "no target");
+    printf("  tokens:   expected [%s]\n            got      [%s]\n", row->tokens, tokens.data);
+    printf("  diags:    expected [%s]\n            got      [%s]\n", row->diags, diags.data);
+  }
+  StringBuffer_done(&diags);
+  StringBuffer_done(&tokens);
+  StreamFixture_done(&f);
+  return ok;
+}
+
+/// Check every case of \p rows on each of its targets; fail the test after printing all the
+/// failures.
+///
+/// \param rows The cases.
+/// \param count Their number.
+static void checkRows(const StreamRow *rows, size_t count) {
+  size_t failures = 0;
+  for (size_t i = 0; i != count; ++i) {
+    const StreamRow *row = &rows[i];
+    if (!row->targets) {
+      failures += !checkRowOn(row, NULL);
+      continue;
+    }
+    StringBuffer targets;
+    StringBuffer_initFromCString(&targets, row->targets);
+    for (char *name = strtok(targets.data, " "); name; name = strtok(NULL, " "))
+      failures += !checkRowOn(row, name);
+    StringBuffer_done(&targets);
+  }
+  TEST_ASSERT(failures == 0, "every case gives its tokens and diagnostics");
+}
+
+/// The two Linux targets: plain char signed, then unsigned.
+#define LINUX_TARGETS "x86_64-linux-gnu aarch64-linux-gnu"
+
+// clang-format off
+/// Keywords, identifiers and the tokens that are dropped.
+static const StreamRow s_wordRows[] = {
+    {"a keyword, an identifier, a punctuator", NULL, "int x;",
+     "KEYWORD int | IDENT x | SEMI ;", ""},
+    {"alternative spellings", NULL, "__inline__ __signed__ x",
+     "KEYWORD __inline__ inline | KEYWORD __signed__ signed | IDENT x", ""},
+    {"a macro expanding to a keyword", NULL, "#define inline __inline__\ninline\n",
+     "KEYWORD __inline__ inline", ""},
+    {"a keyword made by ##", NULL, "#define CAT(a,b) a##b\nCAT(un,signed)\n",
+     "KEYWORD unsigned", ""},
+    {"a keyword is an identifier in #if", NULL, "#define int 1\n#if defined(int)\nyes\n#endif\n",
+     "IDENT yes", ""},
+    {"names that are not keywords", NULL, "typeof asm __func__",
+     "IDENT typeof | IDENT asm | IDENT __func__", ""},
+    {"white space, new-lines and comments", NULL, "  a /* c */\n\n  b // d\n",
+     "IDENT a | IDENT b", ""},
+    {"a stray character", NULL, "@", "", "error 1:1 stray '@' in program"},
+    {"a stray character between tokens", NULL, "a ` b", "IDENT a | IDENT b",
+     "error 1:3 stray '`' in program"},
+    {"a pragma directive is dropped", NULL, "#pragma vendor }\nx\n", "IDENT x", ""},
+    {"a _Pragma is dropped", NULL, "a _Pragma(\"vendor { 'q\") b", "IDENT a | IDENT b", ""},
+    {"the end", NULL, "", "", ""},
+};
+
+/// Integer and floating constants.
+static const StreamRow s_numberRows[] = {
+    {"radixes and suffixes", NULL, "0x10 017 42u 42ull",
+     "INT_CONST 0x10 16 r16 | INT_CONST 017 15 r8 | INT_CONST 42u 42 r10 u | "
+     "INT_CONST 42ull 42 r10 u l2", ""},
+    {"long", NULL, "7L 0", "INT_CONST 7L 7 r10 l1 | INT_CONST 0 0 r8", ""},
+    {"too large for any type", NULL, "18446744073709551616",
+     "INT_CONST 18446744073709551616 0 r0 error",
+     "error 1:1 integer literal is too large to be represented in any integer type"},
+    {"a malformed integer", NULL, "12a", "INT_CONST 12a 0 r0 error",
+     "error 1:1 invalid integer constant"},
+    {"decimal, only unsigned", "x86_64-linux-gnu", "9223372036854775808",
+     "INT_CONST 9223372036854775808 9223372036854775808 r10",
+     "warning 1:1 integer literal is too large to be represented in a signed integer type, "
+     "interpreting as unsigned"},
+    {"decimal, only unsigned, with l", "x86_64-linux-gnu", "9223372036854775808l",
+     "INT_CONST 9223372036854775808l 9223372036854775808 r10 l1",
+     "warning 1:1 integer literal is too large to be represented in a signed integer type, "
+     "interpreting as unsigned"},
+    {"the largest signed decimal", "x86_64-linux-gnu", "9223372036854775807",
+     "INT_CONST 9223372036854775807 9223372036854775807 r10", ""},
+    {"unsigned decimal", "x86_64-linux-gnu", "9223372036854775808u",
+     "INT_CONST 9223372036854775808u 9223372036854775808 r10 u", ""},
+    {"hexadecimal, only unsigned", "x86_64-linux-gnu", "0x8000000000000000",
+     "INT_CONST 0x8000000000000000 9223372036854775808 r16", ""},
+    {"floating suffixes", NULL, "1.5 1e10f 0x1p3L 2.F 3.l",
+     "FLOAT_CONST 1.5 0 | FLOAT_CONST 1e10f f | FLOAT_CONST 0x1p3L L | FLOAT_CONST 2.F f | "
+     "FLOAT_CONST 3.l L", ""},
+    {"a malformed floating constant", NULL, "1e+", "FLOAT_CONST 1e+ 0 error",
+     "error 1:1 invalid floating-point constant"},
+    {"a floating constant out of range", NULL, "1e999", "FLOAT_CONST 1e999 0",
+     "warning 1:1 floating-point constant is too large to be represented in type 'double'"},
+};
+
+/// Character constants and string literals.
+static const StreamRow s_literalRows[] = {
+    {"plain char signed", "x86_64-linux-gnu", "'a' 'ab' '\\377'",
+     "CHAR_CONST 'a' 97 | CHAR_CONST 'ab' 24930 multi | CHAR_CONST '\\377' -1",
+     "warning 1:5 multi-character character constant"},
+    {"no target: plain char signed", NULL, "'\\377'", "CHAR_CONST '\\377' -1", ""},
+    {"plain char unsigned", "aarch64-linux-gnu", "'\\377'", "CHAR_CONST '\\377' 255", ""},
+    {"four characters", LINUX_TARGETS, "'abcd'", "CHAR_CONST 'abcd' 1633837924 multi", ""},
+    {"four characters, an int on every target", LINUX_TARGETS, "'\\377\\377\\377\\377'",
+     "CHAR_CONST '\\377\\377\\377\\377' -1 multi", ""},
+    {"five characters", LINUX_TARGETS, "'abcde'", "CHAR_CONST 'abcde' 1650680933 multi",
+     "warning 1:1 multi-character character constant / "
+     "warning 1:1 character constant too long for its type"},
+    {"a character of two bytes", NULL, "'\xc3\xa9'", "CHAR_CONST '\xc3\xa9' 0 error",
+     "error 1:1 character too large for enclosing character literal type"},
+    {"an invalid escape", NULL, "'\\xfff'", "CHAR_CONST '\\xfff' 0 error",
+     "error 1:2 hex escape sequence out of range in character constant"},
+    {"prefixed", NULL, "u'a' L'b' U'c'",
+     "CHAR_CONST u'a' 97 utf16 | CHAR_CONST L'b' 98 wide | CHAR_CONST U'c' 99 utf32", ""},
+    {"a wide code unit", "x86_64-linux-gnu", "L'\\xffffffff'",
+     "CHAR_CONST L'\\xffffffff' 4294967295 wide", ""},
+    {"malformed in the lexer", NULL, "'a", "CHAR_CONST 'a 0 error",
+     "error 1:3 unterminated character constant"},
+    {"a string", NULL, "\"x\\n\"", "STRING \"x\\n\" 78 0a", ""},
+    {"an empty string", NULL, "\"\"", "STRING \"\"", ""},
+    {"a UTF-8 string", NULL, "u8\"\xc3\xa9\"", "STRING u8\"\xc3\xa9\" utf8 c3 a9", ""},
+    {"a wide string", "x86_64-linux-gnu", "L\"ab\"", "STRING L\"ab\" wide x4 61 62", ""},
+    {"a UTF-16 string", NULL, "u\"\xf0\x9f\x98\x80\"",
+     "STRING u\"\xf0\x9f\x98\x80\" utf16 x2 d83d de00", ""},
+    {"a string with an invalid escape", NULL, "\"\\q\"", "STRING \"\\q\" error",
+     "error 1:2 unknown escape sequence '\\q' in string literal"},
+    {"a string malformed in the lexer", NULL, "\"abc", "STRING \"abc error",
+     "error 1:5 unterminated string literal"},
+};
+// clang-format on
+
+/// Test the tables.
+static void test_tables(void) {
+  checkRows(s_wordRows, sizeof(s_wordRows) / sizeof(s_wordRows[0]));
+  checkRows(s_numberRows, sizeof(s_numberRows) / sizeof(s_numberRows[0]));
+  checkRows(s_literalRows, sizeof(s_literalRows) / sizeof(s_literalRows[0]));
+  TEST_PASS();
+}
+
+/// \param format A floating-point format.
+/// \return the number of digits of its significand.
+static int significandDigits(TargetFloatFormat format) {
+  switch (format) {
+  case TARGET_FLOAT_IEEE_SINGLE:
+    return 24;
+  case TARGET_FLOAT_IEEE_DOUBLE:
+    return 53;
+  case TARGET_FLOAT_X87_EXTENDED:
+    return 64;
+  case TARGET_FLOAT_IEEE_QUAD:
+    return 113;
+  }
+  return 0;
+}
+
+/// The range of a long double constant is checked only for a target whose long double has the
+/// format of the host's; for the others, only its form is.
+static void test_long_double_range(void) {
+  static const char *const names[] = {
+      "x86_64-linux-gnu", "aarch64-linux-gnu", "arm64-apple-macos", "x86_64-apple-macos"};
+  size_t failures = 0, same = 0, other = 0;
+  for (size_t i = 0; i != sizeof(names) / sizeof(names[0]); ++i) {
+    const Target *target = Target_find(StringRef_fromCString(names[i]));
+    TEST_ASSERT(target, "the target is known");
+    bool hostFormat = significandDigits(target->longDoubleFormat) == LDBL_MANT_DIG;
+    ++*(hostFormat ? &same : &other);
+    StreamRow row = {
+        "a long double constant out of range",
+        NULL,
+        "1e99999L 1e+L",
+        "FLOAT_CONST 1e99999L L | FLOAT_CONST 1e+L 0 error",
+        hostFormat ? "warning 1:1 floating-point constant is too large to be represented in type "
+                     "'long double' / error 1:10 invalid floating-point constant"
+                   : "error 1:10 invalid floating-point constant"};
+    failures += !checkRowOn(&row, names[i]);
+  }
+  TEST_ASSERT(failures == 0, "the range is checked for the host's format only");
+  TEST_ASSERT(same && other, "both kinds of targets are seen");
+  TEST_PASS();
+}
+
+/// \return true if \p tok is the identifier \p name.
+static bool isIdent(const CToken *tok, const char *name) {
+  return tok->kind == TOK_IDENT && strcmp(tok->u.ident->name->data, name) == 0;
+}
+
+/// Lookahead: up to four tokens, TOK_EOF past the end, and next() gives what peek() showed.
+static void test_peek(void) {
+  StreamFixture f;
+  StreamFixture_init(&f, NULL, "a b");
+  const CToken *p0 = TokenStream_peek(&f.ts, 0);
+  const CToken *p1 = TokenStream_peek(&f.ts, 1);
+  const CToken *p2 = TokenStream_peek(&f.ts, 2);
+  const CToken *p3 = TokenStream_peek(&f.ts, 3);
+  TEST_ASSERT(isIdent(p0, "a"), "peek(0) is a");
+  TEST_ASSERT(isIdent(p1, "b"), "peek(1) is b");
+  TEST_ASSERT(p2->kind == TOK_EOF, "peek(2) is the end");
+  TEST_ASSERT(p3->kind == TOK_EOF, "peek(3) is the end");
+  TEST_ASSERT(TokenStream_peek(&f.ts, 0) == p0, "peek(0) again is the same token");
+  TEST_ASSERT(isIdent(TokenStream_next(&f.ts), "a"), "next() gives a");
+  TEST_ASSERT(isIdent(TokenStream_peek(&f.ts, 0), "b"), "then peek(0) is b");
+  TEST_ASSERT(TokenStream_peek(&f.ts, 3)->kind == TOK_EOF, "and peek(3) the end");
+  TEST_ASSERT(isIdent(TokenStream_next(&f.ts), "b"), "next() gives b");
+  for (int i = 0; i != 3; ++i)
+    TEST_ASSERT(TokenStream_next(&f.ts)->kind == TOK_EOF, "next() keeps giving the end");
+  TEST_ASSERT(TokenStream_peek(&f.ts, 3)->kind == TOK_EOF, "and so does peek()");
+  StreamFixture_done(&f);
+  TEST_PASS();
+}
+
+/// peek() past the lookahead asserts.
+static void test_peek_too_far(void) {
+#ifndef NDEBUG
+  StreamFixture f;
+  StreamFixture_init(&f, NULL, "a b c d e");
+  TEST_ASSERT_ABORTS_WITH(
+      TokenStream_peek(&f.ts, TOKEN_STREAM_LOOKAHEAD),
+      "the lookahead holds TOKEN_STREAM_LOOKAHEAD tokens",
+      "peek(4) asserts");
+  StreamFixture_done(&f);
+#endif
+  TEST_PASS();
+}
+
+/// A consumed string keeps its contents while the lookahead fills behind it.
+static void test_consumed_string_survives_peek(void) {
+  StreamFixture f;
+  StreamFixture_init(&f, NULL, "\"x\" a b c");
+  const CToken *str = TokenStream_next(&f.ts);
+  TEST_ASSERT(str->kind == TOK_STRING, "next() gives the string");
+  const char *data = str->u.string.data;
+  TEST_ASSERT(TokenStream_peek(&f.ts, 3)->kind == TOK_EOF, "peek(3) is the end");
+  TEST_ASSERT(isIdent(TokenStream_peek(&f.ts, 2), "c"), "peek(2) is c");
+  TEST_ASSERT(str->kind == TOK_STRING, "the consumed token is still the string");
+  TEST_ASSERT(
+      str->u.string.data == data && str->u.string.length == 1 && data[0] == 'x',
+      "its contents are intact");
+  TEST_ASSERT(isIdent(TokenStream_next(&f.ts), "a"), "next() gives a");
+  StreamFixture_done(&f);
+  TEST_PASS();
+}
+
+/// A token's diagnostics are reported when it enters the lookahead, once.
+static void test_converted_once(void) {
+  StreamFixture f;
+  StreamFixture_init(&f, NULL, "'ab' x");
+  TestSourceMgr *tsm = &f.pp.tsm;
+  TEST_ASSERT(TokenStream_peek(&f.ts, 0)->kind == TOK_CHAR_CONST, "peek(0) is the constant");
+  TEST_ASSERT(
+      TestSourceMgr_getDiagnosticCount(tsm) == 1, "its warning is reported when it is peeked");
+  TokenStream_peek(&f.ts, 0);
+  const CToken *tok = TokenStream_next(&f.ts);
+  TEST_ASSERT(tok->kind == TOK_CHAR_CONST && tok->u.charConst.value == 24930, "next() gives it");
+  TEST_ASSERT(isIdent(TokenStream_next(&f.ts), "x"), "then x");
+  TEST_ASSERT(TestSourceMgr_getDiagnosticCount(tsm) == 1, "the warning is reported once");
+  StreamFixture_done(&f);
+  TEST_PASS();
+}
+
+/// The depths count consumed openers and closers, one by one.
+static void test_depth(void) {
+  StreamFixture f;
+  StreamFixture_init(&f, NULL, "( [ { ) ] }");
+  static const int expected[6][3] = {
+      {1, 0, 0},
+      {1, 1, 0},
+      {1, 1, 1},
+      {0, 1, 1},
+      {0, 0, 1},
+      {0, 0, 0},
+  };
+  for (int i = 0; i != 6; ++i) {
+    TokenStream_next(&f.ts);
+    TEST_ASSERT(TokenStream_depth(&f.ts, TOK_LPAREN) == expected[i][0], "the depth of (");
+    TEST_ASSERT(TokenStream_depth(&f.ts, TOK_LBRACKET) == expected[i][1], "the depth of [");
+    TEST_ASSERT(TokenStream_depth(&f.ts, TOK_LBRACE) == expected[i][2], "the depth of {");
+  }
+  StreamFixture_done(&f);
+  TEST_PASS();
+}
+
+/// Peeked tokens are not counted; an unmatched closer goes below zero; the depths can be set.
+static void test_depth_peek_and_set(void) {
+  StreamFixture f;
+  StreamFixture_init(&f, NULL, "( ( ] ]");
+  TEST_ASSERT(TokenStream_peek(&f.ts, 2)->kind == TOK_RBRACKET, "peek(2) is ]");
+  TEST_ASSERT(TokenStream_depth(&f.ts, TOK_LPAREN) == 0, "peeked openers are not counted");
+  TokenStream_next(&f.ts);
+  TEST_ASSERT(TokenStream_depth(&f.ts, TOK_LPAREN) == 1, "a consumed opener is");
+  TokenStream_next(&f.ts);
+  TokenStream_next(&f.ts);
+  TokenStream_next(&f.ts);
+  TEST_ASSERT(TokenStream_depth(&f.ts, TOK_LBRACKET) == -2, "unmatched closers go below zero");
+  TokenStream_setDepth(&f.ts, TOK_LBRACKET, 0);
+  TokenStream_setDepth(&f.ts, TOK_LBRACE, 5);
+  TEST_ASSERT(TokenStream_depth(&f.ts, TOK_LBRACKET) == 0, "the depth of [ is set");
+  TEST_ASSERT(TokenStream_depth(&f.ts, TOK_LBRACE) == 5, "the depth of { is set");
+  TEST_ASSERT(TokenStream_depth(&f.ts, TOK_LPAREN) == 2, "the depth of ( is left alone");
+  StreamFixture_done(&f);
+  TEST_PASS();
+}
+
+/// The braces of a pragma are never counted.
+static void test_depth_pragma(void) {
+  StreamFixture f;
+  StreamFixture_init(&f, NULL, "_Pragma(\"vendor }\") {\n#pragma vendor ( [\n");
+  TEST_ASSERT(TokenStream_next(&f.ts)->kind == TOK_LBRACE, "the pragma is dropped");
+  TEST_ASSERT(TokenStream_next(&f.ts)->kind == TOK_EOF, "and so is the directive");
+  TEST_ASSERT(TokenStream_depth(&f.ts, TOK_LBRACE) == 1, "the depth of { is 1");
+  TEST_ASSERT(TokenStream_depth(&f.ts, TOK_LPAREN) == 0, "the depth of ( is 0");
+  TEST_ASSERT(TokenStream_depth(&f.ts, TOK_LBRACKET) == 0, "the depth of [ is 0");
+  StreamFixture_done(&f);
+  TEST_PASS();
+}
+
+int test_token_stream_main(void) {
+  printf("Running token stream tests...\n");
+  PPFixture_runIsolated(test_tables, "the tables");
+  PPFixture_runIsolated(test_long_double_range, "the range of long double constants");
+  PPFixture_runIsolated(test_peek, "lookahead");
+  PPFixture_runIsolated(test_peek_too_far, "peek past the lookahead");
+  PPFixture_runIsolated(test_consumed_string_survives_peek, "a consumed string and peek");
+  PPFixture_runIsolated(test_converted_once, "converted once");
+  PPFixture_runIsolated(test_depth, "the depths");
+  PPFixture_runIsolated(test_depth_peek_and_set, "the depths: peek and set");
+  PPFixture_runIsolated(test_depth_pragma, "the depths: pragmas");
+  printf("All token stream tests passed!\n");
+  return 0;
+}

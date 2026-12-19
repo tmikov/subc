@@ -7,7 +7,6 @@
 #include "MacosSdk.h"
 #include "PP.h"
 #include "PPInclude.h"
-#include "ParseHostFloat.h"
 #include "ParseHostInt.h"
 #include "ParseString.h"
 #include "PrintPreprocessed.h"
@@ -15,12 +14,12 @@
 #include "SourceMgr.h"
 #include "StringBuffer.h"
 #include "Target.h"
+#include "TokenStream.h"
 #include "xmalloc.h"
 
 #include <assert.h>
 #include <errno.h>
 #include <fcntl.h>
-#include <float.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -29,40 +28,6 @@
 #include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
-
-/// \param format A floating-point format.
-/// \return true if long double has the format \p format on the machine subc runs on.
-static bool isHostLongDoubleFormat(TargetFloatFormat format) {
-  switch (format) {
-  case TARGET_FLOAT_IEEE_SINGLE:
-    return LDBL_MANT_DIG == 24 && LDBL_MAX_EXP == 128;
-  case TARGET_FLOAT_IEEE_DOUBLE:
-    return LDBL_MANT_DIG == 53 && LDBL_MAX_EXP == 1024;
-  case TARGET_FLOAT_X87_EXTENDED:
-    return LDBL_MANT_DIG == 64 && LDBL_MAX_EXP == 16384;
-  case TARGET_FLOAT_IEEE_QUAD:
-    return LDBL_MANT_DIG == 113 && LDBL_MAX_EXP == 16384;
-  }
-  return false;
-}
-
-/// Check a floating constant. Its value is computed in the host's format of its type, so that
-/// one too large or too small for the type is diagnosed; float and double have the same format
-/// on every target. For long double, whose format may differ, only the form of the constant is
-/// checked unless \p checkLongDoubleRange.
-///
-/// \param sm The source manager.
-/// \param range The constant.
-/// \param checkLongDoubleRange Whether long double has the same format on the target as on the
-///   machine subc runs on.
-static void checkFloatingConstant(SourceMgr *sm, SMRange range, bool checkLongDoubleRange) {
-  ParsedFloatKind kind;
-  if (!checkLongDoubleRange &&
-      (!ParseHostFloat_validate(sm, range, &kind) || kind == PARSED_LDOUBLE))
-    return;
-  ParsedFloat num;
-  ParseHostFloat_parse(sm, range, &num);
-}
 
 /// Decode a string literal or character constant to report its errors, in the encoding its
 /// prefix names (a multi-character ordinary character constant is not diagnosed).
@@ -94,7 +59,7 @@ static void checkLiteral(SourceMgr *sm, const Token *tok, const Target *target, 
 static void compile(PP *pp, const Target *target, bool debug) {
   // The range of a long double constant is checked in the format of the machine subc runs on,
   // which is meaningful only if the target's is the same.
-  bool checkLongDoubleRange = !target || isHostLongDoubleFormat(target->longDoubleFormat);
+  bool checkLongDoubleRange = TokenStream_canCheckLongDoubleRange(target);
   StringBuffer literal;
   StringBuffer_init(&literal);
   const Token *tok;
@@ -124,7 +89,9 @@ static void compile(PP *pp, const Target *target, bool debug) {
       checkLiteral(PP_getSourceMgr(pp), tok, target, &literal);
     } else if (tok->kind == TOK_NUMBER) {
       if (tok->flags & TOKEN_FLAG_FLOATING) {
-        checkFloatingConstant(PP_getSourceMgr(pp), tok->range, checkLongDoubleRange);
+        ParsedFloatKind kind;
+        TokenStream_checkFloatingConstant(
+            PP_getSourceMgr(pp), tok->range, checkLongDoubleRange, &kind);
       } else {
         ParsedInt num;
         ParseHostInt_parse(PP_getSourceMgr(pp), tok->range, &num);

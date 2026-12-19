@@ -648,3 +648,63 @@ bool ParseString_parseWideLiteral(
       "a valid character constant has one code unit");
   return true;
 }
+
+/// Count the characters of a character constant that has been decoded without error: an escape
+/// sequence is one character, and so is a multi-byte UTF-8 character.
+///
+/// \param range The range of the constant, including the quotes.
+/// \return the number of characters between the quotes.
+static size_t countChars(SMRange range) {
+  const char *cur = range.start;
+  while (*cur != '\'')
+    ++cur;
+  ++cur;
+  const char *end = range.end - 1;
+  size_t count = 0;
+  while (cur < end) {
+    ++count;
+    unsigned char c = (unsigned char)*cur++;
+    if (c == '\\') {
+      c = (unsigned char)*cur++;
+      if (c >= '0' && c <= '7') {
+        for (int i = 1; i < 3 && cur < end && *cur >= '0' && *cur <= '7'; ++i)
+          ++cur;
+      } else if (c == 'x' || c == 'u' || c == 'U') {
+        size_t max = c == 'x' ? SIZE_MAX : c == 'u' ? 4 : 8;
+        for (size_t i = 0; i < max && cur < end &&
+             ((*cur >= '0' && *cur <= '9') || ((*cur | 0x20) >= 'a' && (*cur | 0x20) <= 'f'));
+             ++i)
+          ++cur;
+      }
+    } else if (c >= 0xC0) {
+      // A UTF-8 lead byte: its continuation bytes belong to the same character.
+      while (cur < end && ((unsigned char)*cur & 0xC0) == 0x80)
+        ++cur;
+    }
+  }
+  return count;
+}
+
+bool ParseString_parseCharConstant(
+    SourceMgr *sm,
+    SMRange range,
+    StringBuffer *bytes,
+    size_t *chars) {
+  assert(chars != NULL && "chars cannot be NULL");
+  if (!ParseString_parseLiteral(sm, range, true, LITERAL_ENCODING_ORDINARY, bytes))
+    return false;
+  size_t count = countChars(range);
+  if (bytes->length > count) {
+    SourceMgr_reportErrorWithRange(
+        sm, range, "character too large for enclosing character literal type");
+    return false;
+  }
+  if (count > 1 && count != 4)
+    SourceMgr_reportWarningWithRange(
+        sm, range, WARN_MULTICHAR, "multi-character character constant");
+  if (count > 4)
+    SourceMgr_reportWarningWithRange(
+        sm, range, WARN_MULTICHAR, "character constant too long for its type");
+  *chars = count;
+  return true;
+}

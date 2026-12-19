@@ -1,0 +1,224 @@
+#ifndef TOKENSTREAM_H
+#define TOKENSTREAM_H
+
+/// \file TokenStream.h
+/// TokenStream - the C tokens of a translation unit, between the preprocessor and the parser.
+///
+/// The stream reads the preprocessor's tokens with PP_next() and turns them into C tokens
+/// (CToken): white space and new-lines are dropped, and so is every pragma run (TOK_PRAGMA ...
+/// TOK_PRAGMA_END), whole, before any of its tokens is looked at; an identifier that is a keyword
+/// becomes CTOK_KEYWORD (after macro expansion, so a keyword spelled by a macro or by `##` is
+/// one); pp-numbers, character constants and string literals are converted, their errors
+/// reported through the preprocessor's SourceMgr; a TOK_OTHER is reported and dropped (it is a
+/// pp-token but not a token, C11 6.4p2).
+///
+/// A token is converted, and its diagnostics reported, once: when it enters the lookahead, which
+/// holds up to TOKEN_STREAM_LOOKAHEAD tokens. The stream also counts the depth of `(`, `[` and
+/// `{` among the consumed tokens, for the parser's error recovery.
+
+#include "GrowableBuffer.h"
+#include "HostTypes.h"
+#include "IdentTable.h"
+#include "PP.h"
+#include "ParseHostFloat.h"
+#include "ParseString.h"
+#include "StringBuffer.h"
+#include "Target.h"
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+/// The number of tokens TokenStream_peek() can see ahead.
+#define TOKEN_STREAM_LOOKAHEAD 4
+
+/// The kinds of C tokens that the preprocessor does not have. They follow the values of
+/// TokenKind, so that CToken::kind holds either.
+typedef enum CTokenKind {
+  /// A keyword: Ident::keyword of CToken::u.ident tells which.
+  CTOK_KEYWORD = TOK_NUM_KINDS,
+  /// An integer constant: a pp-number without TOKEN_FLAG_FLOATING.
+  CTOK_INT_CONST,
+  /// A floating constant: a pp-number with TOKEN_FLAG_FLOATING, also when it is malformed.
+  CTOK_FLOAT_CONST,
+} CTokenKind;
+
+/// Bits of CToken::flags.
+enum CTokenFlag {
+  /// An error was reported for the token, by the lexer or by the stream (a warning does not set
+  /// it): its value is not meaningful (0, or an empty string).
+  CTOKEN_FLAG_ERROR = 1,
+};
+
+/// A C token.
+typedef struct CToken {
+  /// A TokenKind (a punctuator, TOK_IDENT, TOK_CHAR_CONST, TOK_STRING or TOK_EOF) or a
+  /// CTokenKind. An int rather than either enum, so that both kinds of values can be compared
+  /// with it and switched on without warnings.
+  int kind;
+  /// A combination of CTokenFlag bits.
+  uint8_t flags;
+  /// The spelling of the token, as the preprocessor gives it (in a source buffer or a buffer of
+  /// the preprocessor, see Token::range).
+  SMRange range;
+
+  /// The value of the token, by kind.
+  union {
+    /// TOK_IDENT and CTOK_KEYWORD: the record of the identifier.
+    Ident *ident;
+    /// CTOK_INT_CONST: the constant as ParseHostInt_parse() gives it (all 0 on error). The type
+    /// is chosen from it later.
+    struct {
+      /// The value.
+      hostmax_t value;
+      /// 10, 8 or 16 (0 on error).
+      uint8_t radix;
+      /// Whether the suffix has `u` or `U`.
+      bool u;
+      /// The number of `l` or `L` of the suffix: 0, 1 or 2.
+      uint8_t lc;
+    } intConst;
+    /// CTOK_FLOAT_CONST. The value is computed later, from CToken::range.
+    struct {
+      /// The suffix: 0 (double), 'f' (float) or 'L' (long double); 0 on error.
+      char suffix;
+    } floatConst;
+    /// TOK_CHAR_CONST (0 on error).
+    struct {
+      /// For an ordinary constant, the 32 bits of its value as an int (C11 6.4.4.4p10): one
+      /// character is its byte converted to the target's plain char, then to int; several are
+      /// the base-256 number of their bytes, truncated to 32 bits. For a prefixed one, its code
+      /// unit.
+      uint32_t value;
+      /// The encoding its prefix names.
+      LiteralEncoding encoding;
+      /// Whether an ordinary constant has more than one character.
+      bool multiChar;
+    } charConst;
+    /// TOK_STRING: the decoded contents, owned by the stream, valid as long as the token.
+    struct {
+      /// The contents, without a terminating NUL: for LITERAL_ENCODING_ORDINARY and
+      /// LITERAL_ENCODING_UTF8 \c length bytes; for the other encodings \c length code units,
+      /// each stored as a uint32_t in host byte order.
+      const char *data;
+      /// The number of bytes or code units of \c data.
+      size_t length;
+      /// The encoding.
+      LiteralEncoding encoding;
+      /// The size in bytes of a code unit of \c encoding on the target (see
+      /// ParseString_getUnitSize()).
+      unsigned unitSize;
+      /// The ranges of the string literal tokens that make the string, in order.
+      const SMRange *pieces;
+      /// The number of \c pieces.
+      size_t pieceCount;
+    } string;
+  } u;
+} CToken;
+
+/// A token of the lookahead, with the storage of its value. Private to TokenStream.
+typedef struct TokenStreamSlot {
+  /// The token.
+  CToken tok_;
+  /// The contents of a TOK_STRING token (CToken::u.string.data).
+  StringBuffer data_;
+  /// SMRange[]: the pieces of a TOK_STRING token (CToken::u.string.pieces).
+  GrowableBuffer pieces_;
+} TokenStreamSlot;
+
+/// The C tokens of one translation unit. All fields private.
+typedef struct TokenStream {
+  /// The preprocessor the tokens come from.
+  PP *pp_;
+  /// Its source manager, which reports the diagnostics.
+  SourceMgr *sm_;
+  /// The records of the identifiers.
+  IdentTable *idents_;
+  /// Whether plain char is signed on the target.
+  bool charSigned_;
+  /// Whether long double has the same format on the target as on the machine subc runs on, so
+  /// that the range of a long double constant can be checked.
+  bool checkLongDoubleRange_;
+  /// The largest value of long long on the target.
+  uint64_t llongMax_;
+  /// Indexed by LiteralEncoding: the size in bytes of a code unit on the target.
+  unsigned unitSizes_[LITERAL_ENCODING_UTF32 + 1];
+  /// A ring: the last consumed token, then up to TOKEN_STREAM_LOOKAHEAD converted ones. The
+  /// consumed token keeps its slot while the lookahead fills the others.
+  TokenStreamSlot slots_[TOKEN_STREAM_LOOKAHEAD + 1];
+  /// The slot of the next token (the first of the lookahead).
+  unsigned head_;
+  /// The number of converted tokens not consumed yet.
+  unsigned count_;
+  /// The depths of `(`, `[` and `{` among the consumed tokens.
+  int depths_[3];
+} TokenStream;
+
+/// Start a stream on \p pp, which must have been started on the source.
+///
+/// \param ts The stream to initialize (must not be NULL).
+/// \param pp The preprocessor (must not be NULL); it must outlive the stream.
+/// \param idents The identifier table over the preprocessor's identifiers (must not be NULL); it
+///   must outlive the stream.
+/// \param target The target, or NULL: plain char is then signed, long long has 64 bits and the
+///   code units have the sizes ParseString_getUnitSize() gives without a target. It is read
+///   during the call and need not outlive it.
+void TokenStream_init(TokenStream *ts, PP *pp, IdentTable *idents, const Target *target);
+
+/// Release the storage of the stream. The preprocessor is left as it is.
+///
+/// \param ts The stream (must not be NULL).
+void TokenStream_done(TokenStream *ts);
+
+/// Consume the next token.
+///
+/// \param ts The stream (must not be NULL).
+/// \return the token, valid until the next call of TokenStream_next(). At the end, TOK_EOF, on
+///   every call.
+const CToken *TokenStream_next(TokenStream *ts);
+
+/// Look ahead without consuming.
+///
+/// \param ts The stream (must not be NULL).
+/// \param n The position of the token: 0 is the one the next TokenStream_next() returns. Must be
+///   less than TOKEN_STREAM_LOOKAHEAD (a debug build asserts it).
+/// \return the token, valid until it is consumed and then until the next TokenStream_next(). Past
+///   the end, TOK_EOF.
+const CToken *TokenStream_peek(TokenStream *ts, unsigned n);
+
+/// \param ts The stream (must not be NULL).
+/// \param opener TOK_LPAREN, TOK_LBRACKET or TOK_LBRACE.
+/// \return the number of \p opener among the consumed tokens minus the number of its closers. A
+///   closer is counted whether or not it matches, so the depth goes below zero after an
+///   unmatched closer; the stream does not diagnose that.
+int TokenStream_depth(const TokenStream *ts, TokenKind opener);
+
+/// Set a depth, as error recovery does to restore it.
+///
+/// \param ts The stream (must not be NULL).
+/// \param opener TOK_LPAREN, TOK_LBRACKET or TOK_LBRACE.
+/// \param depth The new depth of \p opener.
+void TokenStream_setDepth(TokenStream *ts, TokenKind opener, int depth);
+
+/// \param target The target, or NULL.
+/// \return whether the range of a long double constant can be checked for \p target: true if
+///   long double has the same format on it as on the machine subc runs on, or if it is NULL.
+bool TokenStream_canCheckLongDoubleRange(const Target *target);
+
+/// Check a floating constant, reporting its errors. Its value is computed in the host's format
+/// of its type, so that one too large or too small for the type is diagnosed; float and double
+/// have the same format on every target. For long double, whose format may differ, only the form
+/// of the constant is checked unless \p checkLongDoubleRange.
+///
+/// \param sm The source manager (must not be NULL).
+/// \param range The constant: a pp-number.
+/// \param checkLongDoubleRange See TokenStream_canCheckLongDoubleRange().
+/// \param kind Receives the type its suffix gives (PARSED_DOUBLE on error); must not be NULL.
+/// \return false if an error was reported.
+bool TokenStream_checkFloatingConstant(
+    SourceMgr *sm,
+    SMRange range,
+    bool checkLongDoubleRange,
+    ParsedFloatKind *kind);
+
+#endif // TOKENSTREAM_H
