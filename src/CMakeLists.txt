@@ -41,9 +41,15 @@ add_library(c99core STATIC
     PPInclude.c
     PPPragma.c
     PragmaPack.c
+    Int128.c
+    ConstFloat.c
+    ConstFormat.c
+    ConstValue.c
+    FloatEnv.c
     TokenStream.c
     RecordLayout.c
     Type.c
+    TypeArith.c
     TypeCompat.c
     TypePrint.c
 
@@ -57,6 +63,19 @@ endif()
 if(CMAKE_C_COMPILER_ID STREQUAL "GNU")
     set_source_files_properties(ParseHostFloat.c PROPERTIES COMPILE_OPTIONS -frounding-math)
 endif()
+
+# ConstFloatHost.c folds floating constants with the host's arithmetic, which must give the
+# results Clang's APFloat gives in the environment FloatEnv sets: no contraction into fused
+# multiply-adds (-ffp-contract=off, for every compiler), no assumption of the default rounding
+# mode (-frounding-math for GCC, which ignores "#pragma STDC FENV_ACCESS ON"), and no
+# interprocedural optimization: inlined into the code that switches the environment, GCC moves a
+# division past the switch back. So it is an object library of its own, never optimized across
+# translation units even if the project enables it.
+add_library(c99core_float_host OBJECT ConstFloatHost.c)
+set_target_properties(c99core_float_host PROPERTIES INTERPROCEDURAL_OPTIMIZATION OFF)
+target_compile_options(c99core_float_host PRIVATE
+    -ffp-contract=off -fno-lto $<$<C_COMPILER_ID:GNU>:-frounding-math>)
+target_sources(c99core PRIVATE $<TARGET_OBJECTS:c99core_float_host>)
 
 # The templates are compiled on their own so that errors in them show up even before the
 # generated files are regenerated, but they are not part of the library: only the template unit

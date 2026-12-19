@@ -64,6 +64,17 @@ if(EXISTS ${PROJECT_SOURCE_DIR}/tests/measure/test_measure.py)
     set_tests_properties(measure_script PROPERTIES TIMEOUT 300)
 endif()
 
+# The tests of utils/measure-consteval.py, with a fake compiler
+if(EXISTS ${PROJECT_SOURCE_DIR}/tests/measure/test_measure_consteval.py)
+    find_package(Python3 3.8 REQUIRED COMPONENTS Interpreter)
+    add_test(
+        NAME measure_consteval_script
+        COMMAND ${Python3_EXECUTABLE} -B
+                ${PROJECT_SOURCE_DIR}/tests/measure/test_measure_consteval.py
+    )
+    set_tests_properties(measure_consteval_script PROPERTIES TIMEOUT 300)
+endif()
+
 # subc's own headers compiled by the compiler that builds subc, which must agree with them on
 # every type and value. Only where that compiler is GCC or Clang on a target subc describes.
 if(CMAKE_C_COMPILER_ID MATCHES "^(GNU|Clang)$" AND CMAKE_SYSTEM_NAME STREQUAL "Linux"

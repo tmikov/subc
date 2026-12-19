@@ -6,7 +6,9 @@ include_directories(${PROJECT_SOURCE_DIR}/src)
 # Consolidated test executable
 add_executable(all_tests
     consolidated_tests.c
+    ConstCases.c
     ExpansionWriter.c
+    FloatFixture.c
     LayoutFixture.c
     MemFileAccess.c
     PPFixture.c
@@ -15,12 +17,19 @@ add_executable(all_tests
     test_algo.c
     test_bufferz.c
     test_bumpallocator.c
+    test_const_cases.c
+    test_const_complex.c
+    test_const_float.c
+    test_const_int.c
     test_deployment_target.c
     test_diagnostic_render.c
     test_expansion_data.c
     test_expansion_loc.c
     test_file_reader.c
     test_fixedsizepool.c
+    test_float_conv.c
+    test_float_env.c
+    test_float_format.c
     test_growable_buffer.c
     test_hello.c
     test_host_file_access.c
@@ -29,6 +38,7 @@ add_executable(all_tests
     test_include_defaults.c
     test_include_next.c
     test_include_search.c
+    test_int128.c
     test_macos_sdk.c
     test_parsehostfloat.c
     test_parsehostint.c
@@ -61,6 +71,7 @@ add_executable(all_tests
     test_terminal.c
     test_token_stream.c
     test_type.c
+    test_type_arith.c
     test_type_compat.c
     test_type_size_limit.c
     test_testsourcemgr.c
@@ -87,6 +98,10 @@ endif()
 # The measured layout fixtures that test_record_layout.c reads.
 set_source_files_properties(test_record_layout.c PROPERTIES COMPILE_DEFINITIONS
     LAYOUT_EXPECTED_PATH="${PROJECT_SOURCE_DIR}/tests/layout/expected.txt")
+
+# The measured constant cases that test_const_cases.c reads.
+set_source_files_properties(test_const_cases.c PROPERTIES COMPILE_DEFINITIONS
+    CONSTEVAL_EXPECTED_PATH="${PROJECT_SOURCE_DIR}/tests/consteval/expected.txt")
 
 # Add test for running all tests
 add_test(NAME all_tests COMMAND all_tests)
@@ -117,6 +132,15 @@ add_test(NAME ident_table COMMAND all_tests ident_table)
 add_test(NAME token_stream COMMAND all_tests token_stream)
 add_test(NAME type_table COMMAND all_tests type_table)
 add_test(NAME type_compat COMMAND all_tests type_compat)
+add_test(NAME type_arith COMMAND all_tests type_arith)
+add_test(NAME int128 COMMAND all_tests int128)
+add_test(NAME const_int COMMAND all_tests const_int)
+add_test(NAME const_cases COMMAND all_tests const_cases)
+add_test(NAME const_float COMMAND all_tests const_float)
+add_test(NAME const_complex COMMAND all_tests const_complex)
+add_test(NAME float_conv COMMAND all_tests float_conv)
+add_test(NAME float_format COMMAND all_tests float_format)
+add_test(NAME float_env COMMAND all_tests float_env)
 add_test(NAME type_size_limit COMMAND all_tests type_size_limit)
 add_test(NAME record_layout COMMAND all_tests record_layout)
 add_test(NAME pragma_pack COMMAND all_tests pragma_pack)

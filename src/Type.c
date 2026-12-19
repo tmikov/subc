@@ -787,6 +787,12 @@ QualType ArrayType_element(QualType t) {
   return QualType_withQuals(canonArray(t)->u.array.elem, t.type->canon.quals | t.quals);
 }
 
+QualType ComplexType_element(QualType t) {
+  const Type *c = canonBase(t);
+  assert(c->kind == TY_COMPLEX && "not a complex type");
+  return (QualType){c->u.complex.elem, 0};
+}
+
 ArrayBound ArrayType_bound(QualType t) {
   return canonArray(t)->u.array.bound;
 }

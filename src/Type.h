@@ -471,6 +471,105 @@ bool QualType_hasConstantSize(QualType t);
 ///   signed or not as its declared type is.
 bool TypeTable_isSignedInteger(const TypeTable *tt, QualType t);
 
+/// \param tt The table (must not be NULL).
+/// \param kind An integer kind, TY_BOOL to TY_UINT128.
+/// \return the width in bits of the type of that kind on the table's target: the number of its
+///   value bits and of its sign bit. That of `_Bool` is 1 (its storage is a byte).
+unsigned TypeTable_intWidth(const TypeTable *tt, TypeKind kind);
+
+/// \param tt The table (must not be NULL).
+/// \param kind An integer kind, TY_BOOL to TY_UINT128.
+/// \return whether the type of that kind is unsigned: `_Bool` is, plain `char` per
+///   Target::charSigned.
+bool TypeTable_isUnsignedKind(const TypeTable *tt, TypeKind kind);
+
+/// \param t A type.
+/// \return whether \p t is an integer type (C11 6.2.5p17): `_Bool`, a character type, a signed
+///   or unsigned integer type, `__int128` and its unsigned form, or a complete enumeration; an
+///   incomplete enumeration is not one (as in Clang). Typedefs, qualifiers and an `aligned`
+///   attribute are looked through.
+bool QualType_isIntegerType(QualType t);
+
+/// \param t A type.
+/// \return whether \p t is a real floating type: `float`, `double` or `long double`.
+bool QualType_isRealFloatingType(QualType t);
+
+/// \param t A type.
+/// \return whether \p t is an arithmetic type: an integer type (see QualType_isIntegerType()), a
+///   real floating type or a complex type (of a floating or, GNU, of an integer element).
+bool QualType_isArithmeticType(QualType t);
+
+/// The integer promotions (C11 6.3.1.1p2), with `__int128` ranked above `long long`. A type of
+/// rank below `int` (`_Bool`, the character types, `short`, `unsigned short`, an enumeration
+/// whose compatible type is one of these) becomes `int` if `int` can represent all its values,
+/// else `unsigned int`; an enumeration of rank `int` or above becomes its compatible type (see
+/// EnumType_compatibleType()); any other type is unchanged.
+///
+/// An unchanged type is \p t itself, its typedef sugar and qualifiers kept, as Clang keeps the
+/// sugar: after `typedef int I;` an operand of type `I` stays `I`, and Clang reports an overflow
+/// in `(I)2147483647 + (I)1` `with type 'I' (aka 'int')`. A changed type is a built-in type,
+/// unqualified.
+///
+/// \param tt The table that made \p t (must not be NULL).
+/// \param t A type; an enumeration must be complete.
+/// \return the promoted type.
+QualType TypeTable_promote(TypeTable *tt, QualType t);
+
+/// The integer promotion of a bit-field operand, as Clang 18 does it on the four targets
+/// (measured with `_Generic` on `+s.f`): a bit-field narrower than `int` becomes `int`, whatever
+/// its declared type, `_Bool`, `long`, `long long`, `__int128`, their unsigned forms and any
+/// enumeration included (C11 promotes only the types of rank up to `int`).
+/// A bit-field exactly as wide as `int` becomes `int` if its declared type is signed and
+/// `unsigned int` if it is unsigned, whatever its rank (`long f:32` is `int`, `unsigned long
+/// f:32` and an enumeration of compatible type `unsigned int` are `unsigned int`). A wider
+/// bit-field has the promoted declared type (see TypeTable_promote()): `long f:33` is `long`,
+/// an enumeration bit-field its compatible type.
+///
+/// When the result is the declared type, \p t is given back itself, its typedef sugar and
+/// qualifiers kept, as in TypeTable_promote(): Clang gives `I f:5` and `I f:32` the type `I`.
+///
+/// \param tt The table that made \p t (must not be NULL).
+/// \param t The declared type of the bit-field, an integer type or a complete enumeration.
+/// \param width The width of the bit-field, from 1 to that of its type.
+/// \return the promoted type.
+QualType TypeTable_promoteBitField(TypeTable *tt, QualType t, unsigned width);
+
+/// The usual arithmetic conversions (C11 6.3.1.8) of two operands, after their integer
+/// promotions (see TypeTable_promote(); a bit-field operand must be given promoted, see
+/// TypeTable_promoteBitField()), as Clang 18 does them on the four targets:
+/// - two operands of the same type have it;
+/// - with a complex floating operand, the complex type of the common real type: with an integer
+///   or GNU complex integer operand, the complex floating operand's type; else, of the operand
+///   of greater precision (\p a if the two have the same), its type if it is complex, else the
+///   complex type of its real type;
+/// - else with a real floating operand, the larger one; a GNU complex integer operand makes it
+///   complex;
+/// - else with a GNU complex integer operand, the complex type of the integer conversion of the
+///   element types, which are not promoted (`_Complex unsigned char + _Complex signed char` is
+///   `_Complex unsigned char`), while a real integer operand is;
+/// - else for two integer types: of the same signedness the one of greater rank; else the
+///   unsigned one if its rank is not below that of the signed one; else the signed one if it is
+///   wider; else the unsigned type corresponding to the signed one. Ranks: `_Bool`, the character
+///   types, `short`, `int`, `long`, `long long`, `__int128`. So `long + long long` is `long long`,
+///   `unsigned long + long long` is `unsigned long long` and `unsigned long long + __int128` is
+///   `__int128`.
+///
+/// The result has no qualifiers. Its typedef sugar is Clang's: the result is the type of the
+/// operand whose type it is, its sugar kept (after `typedef long L;`, `1 + (L)1` is `L`); of
+/// two operands of the same type, the outermost typedef of the one in the other's chain of
+/// typedefs, if any (`I + I` is `I`, `I + J` is `I` after `typedef I J;`, `I + int` is `int`). A
+/// qualifier written on a typedef drops that typedef as qualifiers are removed (after `typedef
+/// const int CI;`, `CI + CI` is `int`). A complex type made from a real operand, and the result of
+/// a GNU complex integer operand with another type, have no sugar; Clang spells the complex type of
+/// `D + (_Complex double)1` `_Complex D` after `typedef double D;`, a type the table cannot make,
+/// and subc `_Complex double`.
+///
+/// \param tt The table that made \p a and \p b (must not be NULL).
+/// \param a An arithmetic type (see QualType_isArithmeticType()).
+/// \param b An arithmetic type.
+/// \return the common type. The order of the operands matters only to the sugar of the result.
+QualType TypeTable_usualArithmetic(TypeTable *tt, QualType a, QualType b);
+
 /// The size in bytes from which a type is too large (see QualType_isTooLarge()): 2^61. Sizes
 /// and offsets are kept in bits in 64 bits, so no type has a size of 2^61 bytes or more. Clang
 /// 18 has the same limit for an array on the four targets: `char c[(1ULL << 61) - 1]` is
@@ -507,6 +606,10 @@ QualType PointerType_pointee(QualType t);
 /// \param t A type whose canonical type is an array type (a TY_ALIGNED one looked through).
 /// \return the canonical element type, with the qualifiers of \p t.
 QualType ArrayType_element(QualType t);
+
+/// \param t A type whose canonical type is a complex type (a TY_ALIGNED one looked through).
+/// \return its element type, a built-in real floating or integer type, unqualified.
+QualType ComplexType_element(QualType t);
 
 /// \param t A type whose canonical type is an array type (a TY_ALIGNED one looked through).
 /// \return the kind of its bound.

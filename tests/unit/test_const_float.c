@@ -1,0 +1,963 @@
+/// \file test_const_float.c
+/// Unit tests for floating constants, with the values Clang 18 gives (the rows' bits were taken
+/// from Clang's static initializers): each operator on each format this host folds at zeros of
+/// both signs, subnormals, the smallest normal value, the largest, infinities and NaNs with
+/// payloads (Clang's NaN rules row by row), with the problems; comparisons; the encodings; the
+/// values this host cannot compute, which are unknown; and the helpers of complex division.
+
+#include "ConstValue.h"
+
+#include "ConstCases.h"
+#include "FloatFixture.h"
+#include "test_common.h"
+
+#include <limits.h>
+#include <string.h>
+
+/// Where the rows of a format run: binary32, binary64 and x87 on x86-64 Linux (`float`,
+/// `double`, `long double`), binary128 on AArch64 Linux (`long double`).
+///
+/// \param format A format.
+/// \param kind Receives the kind of the type that has it there.
+/// \return the name of the target.
+static const char *formatHome(TargetFloatFormat format, TypeKind *kind) {
+  switch (format) {
+  case TARGET_FLOAT_IEEE_SINGLE:
+    *kind = TY_FLOAT;
+    return "x86_64-linux-gnu";
+  case TARGET_FLOAT_IEEE_DOUBLE:
+    *kind = TY_DOUBLE;
+    return "x86_64-linux-gnu";
+  case TARGET_FLOAT_X87_EXTENDED:
+    *kind = TY_LDOUBLE;
+    return "x86_64-linux-gnu";
+  case TARGET_FLOAT_IEEE_QUAD:
+    *kind = TY_LDOUBLE;
+    return "aarch64-linux-gnu";
+  }
+  *kind = TY_VOID;
+  return NULL;
+}
+
+/// An arithmetic operation on floating values and what Clang 18 gives for it.
+typedef struct ArithRow {
+  /// The format of the operands.
+  TargetFloatFormat format;
+  /// The operation, for failure messages: `tmin` is the smallest subnormal, `min` the smallest
+  /// normal value, `nan5` a NaN of payload 5, `snan3` a signaling NaN of payload 3.
+  const char *expr;
+  /// The operator.
+  ConstOp op;
+  /// The left operand's encoding.
+  const char *a;
+  /// The right operand's encoding.
+  const char *b;
+  /// The result's encoding.
+  const char *result;
+  /// The problem.
+  ConstProblem problem;
+  /// Whether the operation is undefined behaviour.
+  bool undefined;
+} ArithRow;
+
+// clang-format off
+static const ArithRow kArithRows[] = {
+    {TARGET_FLOAT_IEEE_SINGLE, "0 + -0", CONST_OP_ADD, "00000000", "80000000", "00000000",
+     CONST_PROBLEM_NONE, false},
+    {TARGET_FLOAT_IEEE_SINGLE, "-0 + -0", CONST_OP_ADD, "80000000", "80000000", "80000000",
+     CONST_PROBLEM_NONE, false},
+    {TARGET_FLOAT_IEEE_SINGLE, "tmin + tmin", CONST_OP_ADD, "00000001", "00000001", "00000002",
+     CONST_PROBLEM_NONE, false},
+    {TARGET_FLOAT_IEEE_SINGLE, "max + max", CONST_OP_ADD, "7f7fffff", "7f7fffff", "7f800000",
+     CONST_PROBLEM_NONE, false},
+    {TARGET_FLOAT_IEEE_SINGLE, "max + -max", CONST_OP_ADD, "7f7fffff", "ff7fffff", "00000000",
+     CONST_PROBLEM_NONE, false},
+    {TARGET_FLOAT_IEEE_SINGLE, "inf + -inf", CONST_OP_ADD, "7f800000", "ff800000", "7fc00000",
+     CONST_PROBLEM_FLOAT_NAN, true},
+    {TARGET_FLOAT_IEEE_SINGLE, "inf + 1", CONST_OP_ADD, "7f800000", "3f800000", "7f800000",
+     CONST_PROBLEM_NONE, false},
+    {TARGET_FLOAT_IEEE_SINGLE, "1 + tmin", CONST_OP_ADD, "3f800000", "00000001", "3f800000",
+     CONST_PROBLEM_NONE, false},
+    {TARGET_FLOAT_IEEE_SINGLE, "nan5 + 1", CONST_OP_ADD, "7fc00005", "3f800000", "7fc00005",
+     CONST_PROBLEM_FLOAT_NAN, true},
+    {TARGET_FLOAT_IEEE_SINGLE, "1 + nan5", CONST_OP_ADD, "3f800000", "7fc00005", "7fc00005",
+     CONST_PROBLEM_FLOAT_NAN, true},
+    {TARGET_FLOAT_IEEE_SINGLE, "-nan7 + nan5", CONST_OP_ADD, "ffc00007", "7fc00005", "ffc00007",
+     CONST_PROBLEM_FLOAT_NAN, true},
+    {TARGET_FLOAT_IEEE_SINGLE, "snan3 + 1", CONST_OP_ADD, "7f800003", "3f800000", "7fc00003",
+     CONST_PROBLEM_FLOAT_NAN, true},
+    {TARGET_FLOAT_IEEE_SINGLE, "-0 - 0", CONST_OP_SUB, "80000000", "00000000", "80000000",
+     CONST_PROBLEM_NONE, false},
+    {TARGET_FLOAT_IEEE_SINGLE, "0 - 0", CONST_OP_SUB, "00000000", "00000000", "00000000",
+     CONST_PROBLEM_NONE, false},
+    {TARGET_FLOAT_IEEE_SINGLE, "min - tmin", CONST_OP_SUB, "00800000", "00000001", "007fffff",
+     CONST_PROBLEM_NONE, false},
+    {TARGET_FLOAT_IEEE_SINGLE, "1 - -nan7", CONST_OP_SUB, "3f800000", "ffc00007", "ffc00007",
+     CONST_PROBLEM_FLOAT_NAN, true},
+    {TARGET_FLOAT_IEEE_SINGLE, "nan5 - -nan7", CONST_OP_SUB, "7fc00005", "ffc00007", "7fc00005",
+     CONST_PROBLEM_FLOAT_NAN, true},
+    {TARGET_FLOAT_IEEE_SINGLE, "inf - inf", CONST_OP_SUB, "7f800000", "7f800000", "7fc00000",
+     CONST_PROBLEM_FLOAT_NAN, true},
+    {TARGET_FLOAT_IEEE_SINGLE, "-max - max", CONST_OP_SUB, "ff7fffff", "7f7fffff", "ff800000",
+     CONST_PROBLEM_NONE, false},
+    {TARGET_FLOAT_IEEE_SINGLE, "0 * -1", CONST_OP_MUL, "00000000", "bf800000", "80000000",
+     CONST_PROBLEM_NONE, false},
+    {TARGET_FLOAT_IEEE_SINGLE, "min * 0.5", CONST_OP_MUL, "00800000", "3f000000", "00400000",
+     CONST_PROBLEM_NONE, false},
+    {TARGET_FLOAT_IEEE_SINGLE, "tmin * 1.5", CONST_OP_MUL, "00000001", "3fc00000", "00000002",
+     CONST_PROBLEM_NONE, false},
+    {TARGET_FLOAT_IEEE_SINGLE, "tmin * 0.5", CONST_OP_MUL, "00000001", "3f000000", "00000000",
+     CONST_PROBLEM_NONE, false},
+    {TARGET_FLOAT_IEEE_SINGLE, "max * 2", CONST_OP_MUL, "7f7fffff", "40000000", "7f800000",
+     CONST_PROBLEM_NONE, false},
+    {TARGET_FLOAT_IEEE_SINGLE, "0 * inf", CONST_OP_MUL, "00000000", "7f800000", "7fc00000",
+     CONST_PROBLEM_FLOAT_NAN, true},
+    {TARGET_FLOAT_IEEE_SINGLE, "-nan7 * 2", CONST_OP_MUL, "ffc00007", "40000000", "ffc00007",
+     CONST_PROBLEM_FLOAT_NAN, true},
+    {TARGET_FLOAT_IEEE_SINGLE, "2 * -nan7", CONST_OP_MUL, "40000000", "ffc00007", "ffc00007",
+     CONST_PROBLEM_FLOAT_NAN, true},
+    {TARGET_FLOAT_IEEE_SINGLE, "nan5 * -nan7", CONST_OP_MUL, "7fc00005", "ffc00007", "7fc00005",
+     CONST_PROBLEM_FLOAT_NAN, true},
+    {TARGET_FLOAT_IEEE_SINGLE, "-1 * snan3", CONST_OP_MUL, "bf800000", "7f800003", "7fc00003",
+     CONST_PROBLEM_FLOAT_NAN, true},
+    {TARGET_FLOAT_IEEE_SINGLE, "1 / 3", CONST_OP_DIV, "3f800000", "40400000", "3eaaaaab",
+     CONST_PROBLEM_NONE, false},
+    {TARGET_FLOAT_IEEE_SINGLE, "1 / -0", CONST_OP_DIV, "3f800000", "80000000", "ff800000",
+     CONST_PROBLEM_FLOAT_DIV_BY_ZERO, false},
+    {TARGET_FLOAT_IEEE_SINGLE, "-1 / 0", CONST_OP_DIV, "bf800000", "00000000", "ff800000",
+     CONST_PROBLEM_FLOAT_DIV_BY_ZERO, false},
+    {TARGET_FLOAT_IEEE_SINGLE, "0 / 0", CONST_OP_DIV, "00000000", "00000000", "7fc00000",
+     CONST_PROBLEM_FLOAT_DIV_BY_ZERO, true},
+    {TARGET_FLOAT_IEEE_SINGLE, "nan5 / 0", CONST_OP_DIV, "7fc00005", "00000000", "7fc00005",
+     CONST_PROBLEM_FLOAT_DIV_BY_ZERO, true},
+    {TARGET_FLOAT_IEEE_SINGLE, "inf / inf", CONST_OP_DIV, "7f800000", "7f800000", "7fc00000",
+     CONST_PROBLEM_FLOAT_NAN, true},
+    {TARGET_FLOAT_IEEE_SINGLE, "1 / inf", CONST_OP_DIV, "3f800000", "7f800000", "00000000",
+     CONST_PROBLEM_NONE, false},
+    {TARGET_FLOAT_IEEE_SINGLE, "tmin / 2", CONST_OP_DIV, "00000001", "40000000", "00000000",
+     CONST_PROBLEM_NONE, false},
+    {TARGET_FLOAT_IEEE_SINGLE, "min / max", CONST_OP_DIV, "00800000", "7f7fffff", "00000000",
+     CONST_PROBLEM_NONE, false},
+    {TARGET_FLOAT_IEEE_SINGLE, "max / 0.5", CONST_OP_DIV, "7f7fffff", "3f000000", "7f800000",
+     CONST_PROBLEM_NONE, false},
+    {TARGET_FLOAT_IEEE_SINGLE, "-0 / inf", CONST_OP_DIV, "80000000", "7f800000", "80000000",
+     CONST_PROBLEM_NONE, false},
+    {TARGET_FLOAT_IEEE_DOUBLE, "0 + -0", CONST_OP_ADD, "0000000000000000", "8000000000000000",
+     "0000000000000000", CONST_PROBLEM_NONE, false},
+    {TARGET_FLOAT_IEEE_DOUBLE, "-0 + -0", CONST_OP_ADD, "8000000000000000", "8000000000000000",
+     "8000000000000000", CONST_PROBLEM_NONE, false},
+    {TARGET_FLOAT_IEEE_DOUBLE, "tmin + tmin", CONST_OP_ADD, "0000000000000001", "0000000000000001",
+     "0000000000000002", CONST_PROBLEM_NONE, false},
+    {TARGET_FLOAT_IEEE_DOUBLE, "max + max", CONST_OP_ADD, "7fefffffffffffff", "7fefffffffffffff",
+     "7ff0000000000000", CONST_PROBLEM_NONE, false},
+    {TARGET_FLOAT_IEEE_DOUBLE, "max + -max", CONST_OP_ADD, "7fefffffffffffff", "ffefffffffffffff",
+     "0000000000000000", CONST_PROBLEM_NONE, false},
+    {TARGET_FLOAT_IEEE_DOUBLE, "inf + -inf", CONST_OP_ADD, "7ff0000000000000", "fff0000000000000",
+     "7ff8000000000000", CONST_PROBLEM_FLOAT_NAN, true},
+    {TARGET_FLOAT_IEEE_DOUBLE, "inf + 1", CONST_OP_ADD, "7ff0000000000000", "3ff0000000000000",
+     "7ff0000000000000", CONST_PROBLEM_NONE, false},
+    {TARGET_FLOAT_IEEE_DOUBLE, "1 + tmin", CONST_OP_ADD, "3ff0000000000000", "0000000000000001",
+     "3ff0000000000000", CONST_PROBLEM_NONE, false},
+    {TARGET_FLOAT_IEEE_DOUBLE, "nan5 + 1", CONST_OP_ADD, "7ff8000000000005", "3ff0000000000000",
+     "7ff8000000000005", CONST_PROBLEM_FLOAT_NAN, true},
+    {TARGET_FLOAT_IEEE_DOUBLE, "1 + nan5", CONST_OP_ADD, "3ff0000000000000", "7ff8000000000005",
+     "7ff8000000000005", CONST_PROBLEM_FLOAT_NAN, true},
+    {TARGET_FLOAT_IEEE_DOUBLE, "-nan7 + nan5", CONST_OP_ADD, "fff8000000000007", "7ff8000000000005",
+     "fff8000000000007", CONST_PROBLEM_FLOAT_NAN, true},
+    {TARGET_FLOAT_IEEE_DOUBLE, "snan3 + 1", CONST_OP_ADD, "7ff0000000000003", "3ff0000000000000",
+     "7ff8000000000003", CONST_PROBLEM_FLOAT_NAN, true},
+    {TARGET_FLOAT_IEEE_DOUBLE, "-0 - 0", CONST_OP_SUB, "8000000000000000", "0000000000000000",
+     "8000000000000000", CONST_PROBLEM_NONE, false},
+    {TARGET_FLOAT_IEEE_DOUBLE, "0 - 0", CONST_OP_SUB, "0000000000000000", "0000000000000000",
+     "0000000000000000", CONST_PROBLEM_NONE, false},
+    {TARGET_FLOAT_IEEE_DOUBLE, "min - tmin", CONST_OP_SUB, "0010000000000000", "0000000000000001",
+     "000fffffffffffff", CONST_PROBLEM_NONE, false},
+    {TARGET_FLOAT_IEEE_DOUBLE, "1 - -nan7", CONST_OP_SUB, "3ff0000000000000", "fff8000000000007",
+     "fff8000000000007", CONST_PROBLEM_FLOAT_NAN, true},
+    {TARGET_FLOAT_IEEE_DOUBLE, "nan5 - -nan7", CONST_OP_SUB, "7ff8000000000005", "fff8000000000007",
+     "7ff8000000000005", CONST_PROBLEM_FLOAT_NAN, true},
+    {TARGET_FLOAT_IEEE_DOUBLE, "inf - inf", CONST_OP_SUB, "7ff0000000000000", "7ff0000000000000",
+     "7ff8000000000000", CONST_PROBLEM_FLOAT_NAN, true},
+    {TARGET_FLOAT_IEEE_DOUBLE, "-max - max", CONST_OP_SUB, "ffefffffffffffff", "7fefffffffffffff",
+     "fff0000000000000", CONST_PROBLEM_NONE, false},
+    {TARGET_FLOAT_IEEE_DOUBLE, "0 * -1", CONST_OP_MUL, "0000000000000000", "bff0000000000000",
+     "8000000000000000", CONST_PROBLEM_NONE, false},
+    {TARGET_FLOAT_IEEE_DOUBLE, "min * 0.5", CONST_OP_MUL, "0010000000000000", "3fe0000000000000",
+     "0008000000000000", CONST_PROBLEM_NONE, false},
+    {TARGET_FLOAT_IEEE_DOUBLE, "tmin * 1.5", CONST_OP_MUL, "0000000000000001", "3ff8000000000000",
+     "0000000000000002", CONST_PROBLEM_NONE, false},
+    {TARGET_FLOAT_IEEE_DOUBLE, "tmin * 0.5", CONST_OP_MUL, "0000000000000001", "3fe0000000000000",
+     "0000000000000000", CONST_PROBLEM_NONE, false},
+    {TARGET_FLOAT_IEEE_DOUBLE, "max * 2", CONST_OP_MUL, "7fefffffffffffff", "4000000000000000",
+     "7ff0000000000000", CONST_PROBLEM_NONE, false},
+    {TARGET_FLOAT_IEEE_DOUBLE, "0 * inf", CONST_OP_MUL, "0000000000000000", "7ff0000000000000",
+     "7ff8000000000000", CONST_PROBLEM_FLOAT_NAN, true},
+    {TARGET_FLOAT_IEEE_DOUBLE, "-nan7 * 2", CONST_OP_MUL, "fff8000000000007", "4000000000000000",
+     "fff8000000000007", CONST_PROBLEM_FLOAT_NAN, true},
+    {TARGET_FLOAT_IEEE_DOUBLE, "2 * -nan7", CONST_OP_MUL, "4000000000000000", "fff8000000000007",
+     "fff8000000000007", CONST_PROBLEM_FLOAT_NAN, true},
+    {TARGET_FLOAT_IEEE_DOUBLE, "nan5 * -nan7", CONST_OP_MUL, "7ff8000000000005", "fff8000000000007",
+     "7ff8000000000005", CONST_PROBLEM_FLOAT_NAN, true},
+    {TARGET_FLOAT_IEEE_DOUBLE, "-1 * snan3", CONST_OP_MUL, "bff0000000000000", "7ff0000000000003",
+     "7ff8000000000003", CONST_PROBLEM_FLOAT_NAN, true},
+    {TARGET_FLOAT_IEEE_DOUBLE, "1 / 3", CONST_OP_DIV, "3ff0000000000000", "4008000000000000",
+     "3fd5555555555555", CONST_PROBLEM_NONE, false},
+    {TARGET_FLOAT_IEEE_DOUBLE, "1 / -0", CONST_OP_DIV, "3ff0000000000000", "8000000000000000",
+     "fff0000000000000", CONST_PROBLEM_FLOAT_DIV_BY_ZERO, false},
+    {TARGET_FLOAT_IEEE_DOUBLE, "-1 / 0", CONST_OP_DIV, "bff0000000000000", "0000000000000000",
+     "fff0000000000000", CONST_PROBLEM_FLOAT_DIV_BY_ZERO, false},
+    {TARGET_FLOAT_IEEE_DOUBLE, "0 / 0", CONST_OP_DIV, "0000000000000000", "0000000000000000",
+     "7ff8000000000000", CONST_PROBLEM_FLOAT_DIV_BY_ZERO, true},
+    {TARGET_FLOAT_IEEE_DOUBLE, "nan5 / 0", CONST_OP_DIV, "7ff8000000000005", "0000000000000000",
+     "7ff8000000000005", CONST_PROBLEM_FLOAT_DIV_BY_ZERO, true},
+    {TARGET_FLOAT_IEEE_DOUBLE, "inf / inf", CONST_OP_DIV, "7ff0000000000000", "7ff0000000000000",
+     "7ff8000000000000", CONST_PROBLEM_FLOAT_NAN, true},
+    {TARGET_FLOAT_IEEE_DOUBLE, "1 / inf", CONST_OP_DIV, "3ff0000000000000", "7ff0000000000000",
+     "0000000000000000", CONST_PROBLEM_NONE, false},
+    {TARGET_FLOAT_IEEE_DOUBLE, "tmin / 2", CONST_OP_DIV, "0000000000000001", "4000000000000000",
+     "0000000000000000", CONST_PROBLEM_NONE, false},
+    {TARGET_FLOAT_IEEE_DOUBLE, "min / max", CONST_OP_DIV, "0010000000000000", "7fefffffffffffff",
+     "0000000000000000", CONST_PROBLEM_NONE, false},
+    {TARGET_FLOAT_IEEE_DOUBLE, "max / 0.5", CONST_OP_DIV, "7fefffffffffffff", "3fe0000000000000",
+     "7ff0000000000000", CONST_PROBLEM_NONE, false},
+    {TARGET_FLOAT_IEEE_DOUBLE, "-0 / inf", CONST_OP_DIV, "8000000000000000", "7ff0000000000000",
+     "8000000000000000", CONST_PROBLEM_NONE, false},
+    {TARGET_FLOAT_X87_EXTENDED, "0 + -0", CONST_OP_ADD, "00000000000000000000",
+     "80000000000000000000", "00000000000000000000", CONST_PROBLEM_NONE, false},
+    {TARGET_FLOAT_X87_EXTENDED, "-0 + -0", CONST_OP_ADD, "80000000000000000000",
+     "80000000000000000000", "80000000000000000000", CONST_PROBLEM_NONE, false},
+    {TARGET_FLOAT_X87_EXTENDED, "tmin + tmin", CONST_OP_ADD, "00000000000000000001",
+     "00000000000000000001", "00000000000000000002", CONST_PROBLEM_NONE, false},
+    {TARGET_FLOAT_X87_EXTENDED, "max + max", CONST_OP_ADD, "7ffeffffffffffffffff",
+     "7ffeffffffffffffffff", "7fff8000000000000000", CONST_PROBLEM_NONE, false},
+    {TARGET_FLOAT_X87_EXTENDED, "max + -max", CONST_OP_ADD, "7ffeffffffffffffffff",
+     "fffeffffffffffffffff", "00000000000000000000", CONST_PROBLEM_NONE, false},
+    {TARGET_FLOAT_X87_EXTENDED, "inf + -inf", CONST_OP_ADD, "7fff8000000000000000",
+     "ffff8000000000000000", "7fffc000000000000000", CONST_PROBLEM_FLOAT_NAN, true},
+    {TARGET_FLOAT_X87_EXTENDED, "inf + 1", CONST_OP_ADD, "7fff8000000000000000",
+     "3fff8000000000000000", "7fff8000000000000000", CONST_PROBLEM_NONE, false},
+    {TARGET_FLOAT_X87_EXTENDED, "1 + tmin", CONST_OP_ADD, "3fff8000000000000000",
+     "00000000000000000001", "3fff8000000000000000", CONST_PROBLEM_NONE, false},
+    {TARGET_FLOAT_X87_EXTENDED, "nan5 + 1", CONST_OP_ADD, "7fffc000000000000005",
+     "3fff8000000000000000", "7fffc000000000000005", CONST_PROBLEM_FLOAT_NAN, true},
+    {TARGET_FLOAT_X87_EXTENDED, "1 + nan5", CONST_OP_ADD, "3fff8000000000000000",
+     "7fffc000000000000005", "7fffc000000000000005", CONST_PROBLEM_FLOAT_NAN, true},
+    {TARGET_FLOAT_X87_EXTENDED, "-nan7 + nan5", CONST_OP_ADD, "ffffc000000000000007",
+     "7fffc000000000000005", "ffffc000000000000007", CONST_PROBLEM_FLOAT_NAN, true},
+    {TARGET_FLOAT_X87_EXTENDED, "snan3 + 1", CONST_OP_ADD, "7fff8000000000000003",
+     "3fff8000000000000000", "7fffc000000000000003", CONST_PROBLEM_FLOAT_NAN, true},
+    {TARGET_FLOAT_X87_EXTENDED, "-0 - 0", CONST_OP_SUB, "80000000000000000000",
+     "00000000000000000000", "80000000000000000000", CONST_PROBLEM_NONE, false},
+    {TARGET_FLOAT_X87_EXTENDED, "0 - 0", CONST_OP_SUB, "00000000000000000000",
+     "00000000000000000000", "00000000000000000000", CONST_PROBLEM_NONE, false},
+    {TARGET_FLOAT_X87_EXTENDED, "min - tmin", CONST_OP_SUB, "00018000000000000000",
+     "00000000000000000001", "00007fffffffffffffff", CONST_PROBLEM_NONE, false},
+    {TARGET_FLOAT_X87_EXTENDED, "1 - -nan7", CONST_OP_SUB, "3fff8000000000000000",
+     "ffffc000000000000007", "ffffc000000000000007", CONST_PROBLEM_FLOAT_NAN, true},
+    {TARGET_FLOAT_X87_EXTENDED, "nan5 - -nan7", CONST_OP_SUB, "7fffc000000000000005",
+     "ffffc000000000000007", "7fffc000000000000005", CONST_PROBLEM_FLOAT_NAN, true},
+    {TARGET_FLOAT_X87_EXTENDED, "inf - inf", CONST_OP_SUB, "7fff8000000000000000",
+     "7fff8000000000000000", "7fffc000000000000000", CONST_PROBLEM_FLOAT_NAN, true},
+    {TARGET_FLOAT_X87_EXTENDED, "-max - max", CONST_OP_SUB, "fffeffffffffffffffff",
+     "7ffeffffffffffffffff", "ffff8000000000000000", CONST_PROBLEM_NONE, false},
+    {TARGET_FLOAT_X87_EXTENDED, "0 * -1", CONST_OP_MUL, "00000000000000000000",
+     "bfff8000000000000000", "80000000000000000000", CONST_PROBLEM_NONE, false},
+    {TARGET_FLOAT_X87_EXTENDED, "min * 0.5", CONST_OP_MUL, "00018000000000000000",
+     "3ffe8000000000000000", "00004000000000000000", CONST_PROBLEM_NONE, false},
+    {TARGET_FLOAT_X87_EXTENDED, "tmin * 1.5", CONST_OP_MUL, "00000000000000000001",
+     "3fffc000000000000000", "00000000000000000002", CONST_PROBLEM_NONE, false},
+    {TARGET_FLOAT_X87_EXTENDED, "tmin * 0.5", CONST_OP_MUL, "00000000000000000001",
+     "3ffe8000000000000000", "00000000000000000000", CONST_PROBLEM_NONE, false},
+    {TARGET_FLOAT_X87_EXTENDED, "max * 2", CONST_OP_MUL, "7ffeffffffffffffffff",
+     "40008000000000000000", "7fff8000000000000000", CONST_PROBLEM_NONE, false},
+    {TARGET_FLOAT_X87_EXTENDED, "0 * inf", CONST_OP_MUL, "00000000000000000000",
+     "7fff8000000000000000", "7fffc000000000000000", CONST_PROBLEM_FLOAT_NAN, true},
+    {TARGET_FLOAT_X87_EXTENDED, "-nan7 * 2", CONST_OP_MUL, "ffffc000000000000007",
+     "40008000000000000000", "ffffc000000000000007", CONST_PROBLEM_FLOAT_NAN, true},
+    {TARGET_FLOAT_X87_EXTENDED, "2 * -nan7", CONST_OP_MUL, "40008000000000000000",
+     "ffffc000000000000007", "ffffc000000000000007", CONST_PROBLEM_FLOAT_NAN, true},
+    {TARGET_FLOAT_X87_EXTENDED, "nan5 * -nan7", CONST_OP_MUL, "7fffc000000000000005",
+     "ffffc000000000000007", "7fffc000000000000005", CONST_PROBLEM_FLOAT_NAN, true},
+    {TARGET_FLOAT_X87_EXTENDED, "-1 * snan3", CONST_OP_MUL, "bfff8000000000000000",
+     "7fff8000000000000003", "7fffc000000000000003", CONST_PROBLEM_FLOAT_NAN, true},
+    {TARGET_FLOAT_X87_EXTENDED, "1 / 3", CONST_OP_DIV, "3fff8000000000000000",
+     "4000c000000000000000", "3ffdaaaaaaaaaaaaaaab", CONST_PROBLEM_NONE, false},
+    {TARGET_FLOAT_X87_EXTENDED, "1 / -0", CONST_OP_DIV, "3fff8000000000000000",
+     "80000000000000000000", "ffff8000000000000000", CONST_PROBLEM_FLOAT_DIV_BY_ZERO, false},
+    {TARGET_FLOAT_X87_EXTENDED, "-1 / 0", CONST_OP_DIV, "bfff8000000000000000",
+     "00000000000000000000", "ffff8000000000000000", CONST_PROBLEM_FLOAT_DIV_BY_ZERO, false},
+    {TARGET_FLOAT_X87_EXTENDED, "0 / 0", CONST_OP_DIV, "00000000000000000000",
+     "00000000000000000000", "7fffc000000000000000", CONST_PROBLEM_FLOAT_DIV_BY_ZERO, true},
+    {TARGET_FLOAT_X87_EXTENDED, "nan5 / 0", CONST_OP_DIV, "7fffc000000000000005",
+     "00000000000000000000", "7fffc000000000000005", CONST_PROBLEM_FLOAT_DIV_BY_ZERO, true},
+    {TARGET_FLOAT_X87_EXTENDED, "inf / inf", CONST_OP_DIV, "7fff8000000000000000",
+     "7fff8000000000000000", "7fffc000000000000000", CONST_PROBLEM_FLOAT_NAN, true},
+    {TARGET_FLOAT_X87_EXTENDED, "1 / inf", CONST_OP_DIV, "3fff8000000000000000",
+     "7fff8000000000000000", "00000000000000000000", CONST_PROBLEM_NONE, false},
+    {TARGET_FLOAT_X87_EXTENDED, "tmin / 2", CONST_OP_DIV, "00000000000000000001",
+     "40008000000000000000", "00000000000000000000", CONST_PROBLEM_NONE, false},
+    {TARGET_FLOAT_X87_EXTENDED, "min / max", CONST_OP_DIV, "00018000000000000000",
+     "7ffeffffffffffffffff", "00000000000000000000", CONST_PROBLEM_NONE, false},
+    {TARGET_FLOAT_X87_EXTENDED, "max / 0.5", CONST_OP_DIV, "7ffeffffffffffffffff",
+     "3ffe8000000000000000", "7fff8000000000000000", CONST_PROBLEM_NONE, false},
+    {TARGET_FLOAT_X87_EXTENDED, "-0 / inf", CONST_OP_DIV, "80000000000000000000",
+     "7fff8000000000000000", "80000000000000000000", CONST_PROBLEM_NONE, false},
+    {TARGET_FLOAT_IEEE_QUAD, "0 + -0", CONST_OP_ADD, "00000000000000000000000000000000",
+     "80000000000000000000000000000000", "00000000000000000000000000000000", CONST_PROBLEM_NONE,
+     false},
+    {TARGET_FLOAT_IEEE_QUAD, "-0 + -0", CONST_OP_ADD, "80000000000000000000000000000000",
+     "80000000000000000000000000000000", "80000000000000000000000000000000", CONST_PROBLEM_NONE,
+     false},
+    {TARGET_FLOAT_IEEE_QUAD, "tmin + tmin", CONST_OP_ADD, "00000000000000000000000000000001",
+     "00000000000000000000000000000001", "00000000000000000000000000000002", CONST_PROBLEM_NONE,
+     false},
+    {TARGET_FLOAT_IEEE_QUAD, "max + max", CONST_OP_ADD, "7ffeffffffffffffffffffffffffffff",
+     "7ffeffffffffffffffffffffffffffff", "7fff0000000000000000000000000000", CONST_PROBLEM_NONE,
+     false},
+    {TARGET_FLOAT_IEEE_QUAD, "max + -max", CONST_OP_ADD, "7ffeffffffffffffffffffffffffffff",
+     "fffeffffffffffffffffffffffffffff", "00000000000000000000000000000000", CONST_PROBLEM_NONE,
+     false},
+    {TARGET_FLOAT_IEEE_QUAD, "inf + -inf", CONST_OP_ADD, "7fff0000000000000000000000000000",
+     "ffff0000000000000000000000000000", "7fff8000000000000000000000000000",
+     CONST_PROBLEM_FLOAT_NAN, true},
+    {TARGET_FLOAT_IEEE_QUAD, "inf + 1", CONST_OP_ADD, "7fff0000000000000000000000000000",
+     "3fff0000000000000000000000000000", "7fff0000000000000000000000000000", CONST_PROBLEM_NONE,
+     false},
+    {TARGET_FLOAT_IEEE_QUAD, "1 + tmin", CONST_OP_ADD, "3fff0000000000000000000000000000",
+     "00000000000000000000000000000001", "3fff0000000000000000000000000000", CONST_PROBLEM_NONE,
+     false},
+    {TARGET_FLOAT_IEEE_QUAD, "nan5 + 1", CONST_OP_ADD, "7fff8000000000000000000000000005",
+     "3fff0000000000000000000000000000", "7fff8000000000000000000000000005",
+     CONST_PROBLEM_FLOAT_NAN, true},
+    {TARGET_FLOAT_IEEE_QUAD, "1 + nan5", CONST_OP_ADD, "3fff0000000000000000000000000000",
+     "7fff8000000000000000000000000005", "7fff8000000000000000000000000005",
+     CONST_PROBLEM_FLOAT_NAN, true},
+    {TARGET_FLOAT_IEEE_QUAD, "-nan7 + nan5", CONST_OP_ADD, "ffff8000000000000000000000000007",
+     "7fff8000000000000000000000000005", "ffff8000000000000000000000000007",
+     CONST_PROBLEM_FLOAT_NAN, true},
+    {TARGET_FLOAT_IEEE_QUAD, "snan3 + 1", CONST_OP_ADD, "7fff0000000000000000000000000003",
+     "3fff0000000000000000000000000000", "7fff8000000000000000000000000003",
+     CONST_PROBLEM_FLOAT_NAN, true},
+    {TARGET_FLOAT_IEEE_QUAD, "-0 - 0", CONST_OP_SUB, "80000000000000000000000000000000",
+     "00000000000000000000000000000000", "80000000000000000000000000000000", CONST_PROBLEM_NONE,
+     false},
+    {TARGET_FLOAT_IEEE_QUAD, "0 - 0", CONST_OP_SUB, "00000000000000000000000000000000",
+     "00000000000000000000000000000000", "00000000000000000000000000000000", CONST_PROBLEM_NONE,
+     false},
+    {TARGET_FLOAT_IEEE_QUAD, "min - tmin", CONST_OP_SUB, "00010000000000000000000000000000",
+     "00000000000000000000000000000001", "0000ffffffffffffffffffffffffffff", CONST_PROBLEM_NONE,
+     false},
+    {TARGET_FLOAT_IEEE_QUAD, "1 - -nan7", CONST_OP_SUB, "3fff0000000000000000000000000000",
+     "ffff8000000000000000000000000007", "ffff8000000000000000000000000007",
+     CONST_PROBLEM_FLOAT_NAN, true},
+    {TARGET_FLOAT_IEEE_QUAD, "nan5 - -nan7", CONST_OP_SUB, "7fff8000000000000000000000000005",
+     "ffff8000000000000000000000000007", "7fff8000000000000000000000000005",
+     CONST_PROBLEM_FLOAT_NAN, true},
+    {TARGET_FLOAT_IEEE_QUAD, "inf - inf", CONST_OP_SUB, "7fff0000000000000000000000000000",
+     "7fff0000000000000000000000000000", "7fff8000000000000000000000000000",
+     CONST_PROBLEM_FLOAT_NAN, true},
+    {TARGET_FLOAT_IEEE_QUAD, "-max - max", CONST_OP_SUB, "fffeffffffffffffffffffffffffffff",
+     "7ffeffffffffffffffffffffffffffff", "ffff0000000000000000000000000000", CONST_PROBLEM_NONE,
+     false},
+    {TARGET_FLOAT_IEEE_QUAD, "0 * -1", CONST_OP_MUL, "00000000000000000000000000000000",
+     "bfff0000000000000000000000000000", "80000000000000000000000000000000", CONST_PROBLEM_NONE,
+     false},
+    {TARGET_FLOAT_IEEE_QUAD, "min * 0.5", CONST_OP_MUL, "00010000000000000000000000000000",
+     "3ffe0000000000000000000000000000", "00008000000000000000000000000000", CONST_PROBLEM_NONE,
+     false},
+    {TARGET_FLOAT_IEEE_QUAD, "tmin * 1.5", CONST_OP_MUL, "00000000000000000000000000000001",
+     "3fff8000000000000000000000000000", "00000000000000000000000000000002", CONST_PROBLEM_NONE,
+     false},
+    {TARGET_FLOAT_IEEE_QUAD, "tmin * 0.5", CONST_OP_MUL, "00000000000000000000000000000001",
+     "3ffe0000000000000000000000000000", "00000000000000000000000000000000", CONST_PROBLEM_NONE,
+     false},
+    {TARGET_FLOAT_IEEE_QUAD, "max * 2", CONST_OP_MUL, "7ffeffffffffffffffffffffffffffff",
+     "40000000000000000000000000000000", "7fff0000000000000000000000000000", CONST_PROBLEM_NONE,
+     false},
+    {TARGET_FLOAT_IEEE_QUAD, "0 * inf", CONST_OP_MUL, "00000000000000000000000000000000",
+     "7fff0000000000000000000000000000", "7fff8000000000000000000000000000",
+     CONST_PROBLEM_FLOAT_NAN, true},
+    {TARGET_FLOAT_IEEE_QUAD, "-nan7 * 2", CONST_OP_MUL, "ffff8000000000000000000000000007",
+     "40000000000000000000000000000000", "ffff8000000000000000000000000007",
+     CONST_PROBLEM_FLOAT_NAN, true},
+    {TARGET_FLOAT_IEEE_QUAD, "2 * -nan7", CONST_OP_MUL, "40000000000000000000000000000000",
+     "ffff8000000000000000000000000007", "ffff8000000000000000000000000007",
+     CONST_PROBLEM_FLOAT_NAN, true},
+    {TARGET_FLOAT_IEEE_QUAD, "nan5 * -nan7", CONST_OP_MUL, "7fff8000000000000000000000000005",
+     "ffff8000000000000000000000000007", "7fff8000000000000000000000000005",
+     CONST_PROBLEM_FLOAT_NAN, true},
+    {TARGET_FLOAT_IEEE_QUAD, "-1 * snan3", CONST_OP_MUL, "bfff0000000000000000000000000000",
+     "7fff0000000000000000000000000003", "7fff8000000000000000000000000003",
+     CONST_PROBLEM_FLOAT_NAN, true},
+    {TARGET_FLOAT_IEEE_QUAD, "1 / 3", CONST_OP_DIV, "3fff0000000000000000000000000000",
+     "40008000000000000000000000000000", "3ffd5555555555555555555555555555", CONST_PROBLEM_NONE,
+     false},
+    {TARGET_FLOAT_IEEE_QUAD, "1 / -0", CONST_OP_DIV, "3fff0000000000000000000000000000",
+     "80000000000000000000000000000000", "ffff0000000000000000000000000000",
+     CONST_PROBLEM_FLOAT_DIV_BY_ZERO, false},
+    {TARGET_FLOAT_IEEE_QUAD, "-1 / 0", CONST_OP_DIV, "bfff0000000000000000000000000000",
+     "00000000000000000000000000000000", "ffff0000000000000000000000000000",
+     CONST_PROBLEM_FLOAT_DIV_BY_ZERO, false},
+    {TARGET_FLOAT_IEEE_QUAD, "0 / 0", CONST_OP_DIV, "00000000000000000000000000000000",
+     "00000000000000000000000000000000", "7fff8000000000000000000000000000",
+     CONST_PROBLEM_FLOAT_DIV_BY_ZERO, true},
+    {TARGET_FLOAT_IEEE_QUAD, "nan5 / 0", CONST_OP_DIV, "7fff8000000000000000000000000005",
+     "00000000000000000000000000000000", "7fff8000000000000000000000000005",
+     CONST_PROBLEM_FLOAT_DIV_BY_ZERO, true},
+    {TARGET_FLOAT_IEEE_QUAD, "inf / inf", CONST_OP_DIV, "7fff0000000000000000000000000000",
+     "7fff0000000000000000000000000000", "7fff8000000000000000000000000000",
+     CONST_PROBLEM_FLOAT_NAN, true},
+    {TARGET_FLOAT_IEEE_QUAD, "1 / inf", CONST_OP_DIV, "3fff0000000000000000000000000000",
+     "7fff0000000000000000000000000000", "00000000000000000000000000000000", CONST_PROBLEM_NONE,
+     false},
+    {TARGET_FLOAT_IEEE_QUAD, "tmin / 2", CONST_OP_DIV, "00000000000000000000000000000001",
+     "40000000000000000000000000000000", "00000000000000000000000000000000", CONST_PROBLEM_NONE,
+     false},
+    {TARGET_FLOAT_IEEE_QUAD, "min / max", CONST_OP_DIV, "00010000000000000000000000000000",
+     "7ffeffffffffffffffffffffffffffff", "00000000000000000000000000000000", CONST_PROBLEM_NONE,
+     false},
+    {TARGET_FLOAT_IEEE_QUAD, "max / 0.5", CONST_OP_DIV, "7ffeffffffffffffffffffffffffffff",
+     "3ffe0000000000000000000000000000", "7fff0000000000000000000000000000", CONST_PROBLEM_NONE,
+     false},
+    {TARGET_FLOAT_IEEE_QUAD, "-0 / inf", CONST_OP_DIV, "80000000000000000000000000000000",
+     "7fff0000000000000000000000000000", "80000000000000000000000000000000", CONST_PROBLEM_NONE,
+     false},
+};
+// clang-format on
+
+/// A comparison of floating values and what Clang 18 gives for it.
+typedef struct CompareRow {
+  /// The format of the operands.
+  TargetFloatFormat format;
+  /// The comparison, for failure messages.
+  const char *expr;
+  /// The operator.
+  ConstOp op;
+  /// The left operand's encoding.
+  const char *a;
+  /// The right operand's encoding.
+  const char *b;
+  /// The result.
+  int result;
+} CompareRow;
+
+// clang-format off
+static const CompareRow kCompareRows[] = {
+    {TARGET_FLOAT_IEEE_SINGLE, "nan5 == nan5", CONST_OP_EQ, "7fc00005", "7fc00005", 0},
+    {TARGET_FLOAT_IEEE_SINGLE, "nan5 != nan5", CONST_OP_NE, "7fc00005", "7fc00005", 1},
+    {TARGET_FLOAT_IEEE_SINGLE, "-0 == 0", CONST_OP_EQ, "80000000", "00000000", 1},
+    {TARGET_FLOAT_IEEE_SINGLE, "nan5 < 1", CONST_OP_LT, "7fc00005", "3f800000", 0},
+    {TARGET_FLOAT_IEEE_SINGLE, "1 >= nan5", CONST_OP_GE, "3f800000", "7fc00005", 0},
+    {TARGET_FLOAT_IEEE_SINGLE, "tmin > 0", CONST_OP_GT, "00000001", "00000000", 1},
+    {TARGET_FLOAT_IEEE_SINGLE, "-inf < -max", CONST_OP_LT, "ff800000", "ff7fffff", 1},
+    {TARGET_FLOAT_IEEE_SINGLE, "1 <= 2", CONST_OP_LE, "3f800000", "40000000", 1},
+    {TARGET_FLOAT_IEEE_SINGLE, "max > inf", CONST_OP_GT, "7f7fffff", "7f800000", 0},
+    {TARGET_FLOAT_IEEE_SINGLE, "-nan7 != 1", CONST_OP_NE, "ffc00007", "3f800000", 1},
+    {TARGET_FLOAT_IEEE_SINGLE, "-0 <= 0", CONST_OP_LE, "80000000", "00000000", 1},
+    {TARGET_FLOAT_IEEE_SINGLE, "min >= tmin", CONST_OP_GE, "00800000", "00000001", 1},
+    {TARGET_FLOAT_IEEE_DOUBLE, "nan5 == nan5", CONST_OP_EQ, "7ff8000000000005", "7ff8000000000005",
+     0},
+    {TARGET_FLOAT_IEEE_DOUBLE, "nan5 != nan5", CONST_OP_NE, "7ff8000000000005", "7ff8000000000005",
+     1},
+    {TARGET_FLOAT_IEEE_DOUBLE, "-0 == 0", CONST_OP_EQ, "8000000000000000", "0000000000000000", 1},
+    {TARGET_FLOAT_IEEE_DOUBLE, "nan5 < 1", CONST_OP_LT, "7ff8000000000005", "3ff0000000000000", 0},
+    {TARGET_FLOAT_IEEE_DOUBLE, "1 >= nan5", CONST_OP_GE, "3ff0000000000000", "7ff8000000000005", 0},
+    {TARGET_FLOAT_IEEE_DOUBLE, "tmin > 0", CONST_OP_GT, "0000000000000001", "0000000000000000", 1},
+    {TARGET_FLOAT_IEEE_DOUBLE, "-inf < -max", CONST_OP_LT, "fff0000000000000", "ffefffffffffffff",
+     1},
+    {TARGET_FLOAT_IEEE_DOUBLE, "1 <= 2", CONST_OP_LE, "3ff0000000000000", "4000000000000000", 1},
+    {TARGET_FLOAT_IEEE_DOUBLE, "max > inf", CONST_OP_GT, "7fefffffffffffff", "7ff0000000000000", 0},
+    {TARGET_FLOAT_IEEE_DOUBLE, "-nan7 != 1", CONST_OP_NE, "fff8000000000007", "3ff0000000000000",
+     1},
+    {TARGET_FLOAT_IEEE_DOUBLE, "-0 <= 0", CONST_OP_LE, "8000000000000000", "0000000000000000", 1},
+    {TARGET_FLOAT_IEEE_DOUBLE, "min >= tmin", CONST_OP_GE, "0010000000000000", "0000000000000001",
+     1},
+    {TARGET_FLOAT_X87_EXTENDED, "nan5 == nan5", CONST_OP_EQ, "7fffc000000000000005",
+     "7fffc000000000000005", 0},
+    {TARGET_FLOAT_X87_EXTENDED, "nan5 != nan5", CONST_OP_NE, "7fffc000000000000005",
+     "7fffc000000000000005", 1},
+    {TARGET_FLOAT_X87_EXTENDED, "-0 == 0", CONST_OP_EQ, "80000000000000000000",
+     "00000000000000000000", 1},
+    {TARGET_FLOAT_X87_EXTENDED, "nan5 < 1", CONST_OP_LT, "7fffc000000000000005",
+     "3fff8000000000000000", 0},
+    {TARGET_FLOAT_X87_EXTENDED, "1 >= nan5", CONST_OP_GE, "3fff8000000000000000",
+     "7fffc000000000000005", 0},
+    {TARGET_FLOAT_X87_EXTENDED, "tmin > 0", CONST_OP_GT, "00000000000000000001",
+     "00000000000000000000", 1},
+    {TARGET_FLOAT_X87_EXTENDED, "-inf < -max", CONST_OP_LT, "ffff8000000000000000",
+     "fffeffffffffffffffff", 1},
+    {TARGET_FLOAT_X87_EXTENDED, "1 <= 2", CONST_OP_LE, "3fff8000000000000000",
+     "40008000000000000000", 1},
+    {TARGET_FLOAT_X87_EXTENDED, "max > inf", CONST_OP_GT, "7ffeffffffffffffffff",
+     "7fff8000000000000000", 0},
+    {TARGET_FLOAT_X87_EXTENDED, "-nan7 != 1", CONST_OP_NE, "ffffc000000000000007",
+     "3fff8000000000000000", 1},
+    {TARGET_FLOAT_X87_EXTENDED, "-0 <= 0", CONST_OP_LE, "80000000000000000000",
+     "00000000000000000000", 1},
+    {TARGET_FLOAT_X87_EXTENDED, "min >= tmin", CONST_OP_GE, "00018000000000000000",
+     "00000000000000000001", 1},
+    {TARGET_FLOAT_IEEE_QUAD, "nan5 == nan5", CONST_OP_EQ, "7fff8000000000000000000000000005",
+     "7fff8000000000000000000000000005", 0},
+    {TARGET_FLOAT_IEEE_QUAD, "nan5 != nan5", CONST_OP_NE, "7fff8000000000000000000000000005",
+     "7fff8000000000000000000000000005", 1},
+    {TARGET_FLOAT_IEEE_QUAD, "-0 == 0", CONST_OP_EQ, "80000000000000000000000000000000",
+     "00000000000000000000000000000000", 1},
+    {TARGET_FLOAT_IEEE_QUAD, "nan5 < 1", CONST_OP_LT, "7fff8000000000000000000000000005",
+     "3fff0000000000000000000000000000", 0},
+    {TARGET_FLOAT_IEEE_QUAD, "1 >= nan5", CONST_OP_GE, "3fff0000000000000000000000000000",
+     "7fff8000000000000000000000000005", 0},
+    {TARGET_FLOAT_IEEE_QUAD, "tmin > 0", CONST_OP_GT, "00000000000000000000000000000001",
+     "00000000000000000000000000000000", 1},
+    {TARGET_FLOAT_IEEE_QUAD, "-inf < -max", CONST_OP_LT, "ffff0000000000000000000000000000",
+     "fffeffffffffffffffffffffffffffff", 1},
+    {TARGET_FLOAT_IEEE_QUAD, "1 <= 2", CONST_OP_LE, "3fff0000000000000000000000000000",
+     "40000000000000000000000000000000", 1},
+    {TARGET_FLOAT_IEEE_QUAD, "max > inf", CONST_OP_GT, "7ffeffffffffffffffffffffffffffff",
+     "7fff0000000000000000000000000000", 0},
+    {TARGET_FLOAT_IEEE_QUAD, "-nan7 != 1", CONST_OP_NE, "ffff8000000000000000000000000007",
+     "3fff0000000000000000000000000000", 1},
+    {TARGET_FLOAT_IEEE_QUAD, "-0 <= 0", CONST_OP_LE, "80000000000000000000000000000000",
+     "00000000000000000000000000000000", 1},
+    {TARGET_FLOAT_IEEE_QUAD, "min >= tmin", CONST_OP_GE, "00010000000000000000000000000000",
+     "00000000000000000000000000000001", 1},
+};
+// clang-format on
+
+/// Each arithmetic row on the target that has its format, where this host folds the format;
+/// elsewhere the operation gives an unknown value.
+static void testArithmetic(void) {
+  unsigned run = 0, unknown = 0;
+  for (size_t i = 0; i < COUNT_OF(kArithRows); ++i) {
+    const ArithRow *r = &kArithRows[i];
+    TypeKind kind;
+    FloatFixture f;
+    FloatFixture_init(&f, formatHome(r->format, &kind));
+    ConstValue a = FloatFixture_float(&f, kind, r->a), b = FloatFixture_float(&f, kind, r->b), out;
+    ConstDetail d;
+    ConstProblem p = ConstValue_binary(&f.tt, r->op, &a, &b, &out, &d);
+    if (!ConstFloat_canFold(r->format)) {
+      FloatFixture_expectUnknown(p, &d, &out, kind, kind, r->expr);
+      ++unknown;
+      FloatFixture_done(&f);
+      continue;
+    }
+    ++run;
+    TEST_ASSERT(
+        Int128_ucmp(FloatFixture_bitsOf(&a), FloatFixture_hex(r->a)) == 0,
+        "the left operand encodes back");
+    TEST_ASSERT(
+        Int128_ucmp(FloatFixture_bitsOf(&b), FloatFixture_hex(r->b)) == 0,
+        "the right operand encodes back");
+    bool ok = p == r->problem && d.problem == p && d.hasValue && d.undefined == r->undefined &&
+        ConstValue_isKnown(&out) && QualType_kind(ConstValue_type(&out)) == kind &&
+        Int128_ucmp(FloatFixture_bitsOf(&out), FloatFixture_hex(r->result)) == 0;
+    if (!ok) {
+      char got[40];
+      FloatFixture_writeHex(
+          ConstValue_isKnown(&out) ? FloatFixture_bitsOf(&out) : Int128_fromU64(0), got);
+      printf(
+          "  format %d, %s: got %s problem %d%s; expected %s problem %d%s\n",
+          (int)r->format,
+          r->expr,
+          got,
+          (int)p,
+          d.undefined ? " ub" : "",
+          r->result,
+          (int)r->problem,
+          r->undefined ? " ub" : "");
+    }
+    TEST_ASSERT(ok, "the operation gives Clang's value and problem");
+    // The result may replace an operand.
+    ConstValue_binary(&f.tt, r->op, &a, &b, &a, &d);
+    TEST_ASSERT(
+        Int128_ucmp(FloatFixture_bitsOf(&a), FloatFixture_hex(r->result)) == 0,
+        "the result over an operand");
+    FloatFixture_done(&f);
+  }
+  printf("  %u arithmetic rows run, %u not foldable on this host\n", run, unknown);
+  TEST_ASSERT(run > 0, "this host folds some formats");
+}
+
+/// Each comparison row, as the arithmetic rows.
+static void testComparisons(void) {
+  for (size_t i = 0; i < COUNT_OF(kCompareRows); ++i) {
+    const CompareRow *r = &kCompareRows[i];
+    TypeKind kind;
+    FloatFixture f;
+    FloatFixture_init(&f, formatHome(r->format, &kind));
+    ConstValue a = FloatFixture_float(&f, kind, r->a), b = FloatFixture_float(&f, kind, r->b), out;
+    ConstDetail d;
+    ConstProblem p = ConstValue_binary(&f.tt, r->op, &a, &b, &out, &d);
+    if (!ConstFloat_canFold(r->format)) {
+      FloatFixture_expectUnknown(p, &d, &out, TY_INT, kind, r->expr);
+    } else {
+      bool ok = p == CONST_PROBLEM_NONE && !d.undefined && QualType_kind(out.type) == TY_INT &&
+          Int128_ucmp(ConstValue_int(&out), Int128_fromU64((uint64_t)r->result)) == 0;
+      if (!ok)
+        printf("  format %d, %s: expected %d\n", (int)r->format, r->expr, r->result);
+      TEST_ASSERT(ok, "the comparison gives Clang's value");
+    }
+    FloatFixture_done(&f);
+  }
+}
+
+/// `0.0 / 0.0` is a positive quiet NaN of payload 0 in every floating type of every target
+/// whose format this host folds, whatever the host's own NaN.
+static void testDefaultNaN(void) {
+  static const char *const kNaN[] = {
+      [TARGET_FLOAT_IEEE_SINGLE] = "7fc00000",
+      [TARGET_FLOAT_IEEE_DOUBLE] = "7ff8000000000000",
+      [TARGET_FLOAT_X87_EXTENDED] = "7fffc000000000000000",
+      [TARGET_FLOAT_IEEE_QUAD] = "7fff8000000000000000000000000000",
+  };
+  for (unsigned t = 0; t < CONST_CASE_TARGET_COUNT; ++t) {
+    FloatFixture f;
+    FloatFixture_init(&f, kConstCaseTargets[t]);
+    for (TypeKind kind = TY_FLOAT; kind <= TY_LDOUBLE; ++kind) {
+      TargetFloatFormat format = ConstValue_floatFormat(&f.tt, TypeTable_builtin(&f.tt, kind));
+      if (!ConstFloat_canFold(format))
+        continue;
+      ConstValue zero = FloatFixture_float(&f, kind, "0"), out;
+      ConstDetail d;
+      ConstProblem p = ConstValue_binary(&f.tt, CONST_OP_DIV, &zero, &zero, &out, &d);
+      TEST_ASSERT(p == CONST_PROBLEM_FLOAT_DIV_BY_ZERO && d.undefined, "0/0 is undefined");
+      TEST_ASSERT(
+          Int128_ucmp(FloatFixture_bitsOf(&out), FloatFixture_hex(kNaN[format])) == 0,
+          "+qNaN, payload 0");
+    }
+    FloatFixture_done(&f);
+  }
+}
+
+/// Negation flips the sign of a NaN and keeps it signaling, without a problem; `!` of a zero
+/// of either sign is 1, of a NaN 0; a NaN is true; `__real__` and `__imag__` of a real value.
+static void testUnary(void) {
+  FloatFixture f;
+  FloatFixture_init(&f, "x86_64-linux-gnu");
+  static const struct {
+    ConstOp op;
+    const char *a;
+    const char *result;
+  } kRows[] = {
+      {CONST_OP_NEG, "7ff8000000000005", "fff8000000000005"},
+      {CONST_OP_NEG, "fff0000000000003", "7ff0000000000003"},
+      {CONST_OP_NEG, "8000000000000000", "0000000000000000"},
+      {CONST_OP_NEG, "0000000000000001", "8000000000000001"},
+      {CONST_OP_NEG, "7ff0000000000000", "fff0000000000000"},
+      {CONST_OP_REAL, "fff8000000000005", "fff8000000000005"},
+      {CONST_OP_IMAG, "bff0000000000000", "0000000000000000"},
+  };
+  for (size_t i = 0; i < COUNT_OF(kRows); ++i) {
+    ConstValue a = FloatFixture_float(&f, TY_DOUBLE, kRows[i].a), out;
+    ConstDetail d;
+    ConstProblem p = ConstValue_unary(&f.tt, kRows[i].op, &a, &out, &d);
+    TEST_ASSERT(p == CONST_PROBLEM_NONE && !d.undefined, "no problem");
+    TEST_ASSERT(QualType_kind(out.type) == TY_DOUBLE, "a double");
+    TEST_ASSERT(
+        Int128_ucmp(FloatFixture_bitsOf(&out), FloatFixture_hex(kRows[i].result)) == 0,
+        "the value");
+  }
+  static const struct {
+    const char *a;
+    int lnot;
+  } kLnot[] = {
+      {"8000000000000000", 1},
+      {"0000000000000000", 1},
+      {"7ff8000000000000", 0},
+      {"0000000000000001", 0},
+      {"fff0000000000000", 0},
+  };
+  for (size_t i = 0; i < COUNT_OF(kLnot); ++i) {
+    ConstValue a = FloatFixture_float(&f, TY_DOUBLE, kLnot[i].a), out;
+    ConstDetail d;
+    TEST_ASSERT(
+        ConstValue_unary(&f.tt, CONST_OP_LNOT, &a, &out, &d) == CONST_PROBLEM_NONE, "no problem");
+    TEST_ASSERT(QualType_kind(out.type) == TY_INT, "an int");
+    TEST_ASSERT(
+        Int128_ucmp(ConstValue_int(&out), Int128_fromU64((uint64_t)kLnot[i].lnot)) == 0, "!");
+    bool truth;
+    TEST_ASSERT(ConstValue_isTrue(&a, &truth) == CONST_PROBLEM_NONE, "no problem");
+    TEST_ASSERT(truth == !kLnot[i].lnot, "the truth");
+  }
+  FloatFixture_done(&f);
+}
+
+/// The encodings decode and encode back; x87's pseudo-denormals decode by their value, and its
+/// pseudo-infinities, pseudo-NaNs and unnormals as NaNs, as APFloat decodes them; signaling NaNs
+/// keep their payload.
+static void testEncodings(void) {
+  ConstFloat f = FloatFixture_decode(TARGET_FLOAT_X87_EXTENDED, "00008000000000000000");
+  TEST_ASSERT(f.cls == CONST_FLOAT_FINITE && f.exponent == -16382, "a pseudo-denormal");
+  TEST_ASSERT(
+      Int128_ucmp(ConstFloat_toBits(&f), FloatFixture_hex("00018000000000000000")) == 0,
+      "it encodes as the smallest normal value");
+  f = FloatFixture_decode(TARGET_FLOAT_X87_EXTENDED, "ffff0000000000000000");
+  TEST_ASSERT(f.cls == CONST_FLOAT_NAN && f.negative, "a pseudo-infinity is a NaN");
+  TEST_ASSERT(!f.quiet && Int128_isZero(f.payload), "signaling, of payload 0");
+  TEST_ASSERT(
+      Int128_ucmp(ConstFloat_toBits(&f), FloatFixture_hex("ffff0000000000000000")) == 0,
+      "it encodes back as the pseudo-infinity");
+  f = FloatFixture_decode(TARGET_FLOAT_X87_EXTENDED, "7fff4000000000000005");
+  TEST_ASSERT(f.cls == CONST_FLOAT_NAN && f.quiet && f.payload.lo == 5, "a pseudo-NaN");
+  f = FloatFixture_decode(TARGET_FLOAT_X87_EXTENDED, "3fff4000000000000000");
+  TEST_ASSERT(f.cls == CONST_FLOAT_NAN && f.quiet && !f.negative, "an unnormal is a NaN");
+  TEST_ASSERT(Int128_isZero(f.payload), "of the significand's bits below the quiet bit");
+  f = FloatFixture_decode(TARGET_FLOAT_X87_EXTENDED, "80010000000000000003");
+  TEST_ASSERT(f.cls == CONST_FLOAT_NAN && !f.quiet && f.negative, "a signaling unnormal");
+  TEST_ASSERT(f.payload.lo == 3, "its payload");
+  if (ConstFloat_canFold(TARGET_FLOAT_X87_EXTENDED)) {
+    // An operation quiets the pseudo-infinity like any signaling NaN.
+    ConstFloat one = FloatFixture_decode(TARGET_FLOAT_X87_EXTENDED, "3fff8000000000000000"), r;
+    ConstFloat pseudoInf = FloatFixture_decode(TARGET_FLOAT_X87_EXTENDED, "7fff0000000000000000");
+    ConstFloat_add(&pseudoInf, &one, &r);
+    TEST_ASSERT(
+        Int128_ucmp(ConstFloat_toBits(&r), FloatFixture_hex("7fffc000000000000000")) == 0,
+        "pseudo-infinity + 1 is the quiet NaN of payload 0");
+  }
+  f = FloatFixture_decode(TARGET_FLOAT_X87_EXTENDED, "7fff8000000000000001");
+  TEST_ASSERT(f.cls == CONST_FLOAT_NAN && !f.quiet && f.payload.lo == 1, "a signaling NaN");
+  f = FloatFixture_decode(TARGET_FLOAT_IEEE_QUAD, "ffff4000000000000000000000000001");
+  TEST_ASSERT(f.cls == CONST_FLOAT_NAN && !f.quiet && f.negative, "a signaling NaN");
+  TEST_ASSERT(f.payload.hi == UINT64_C(0x400000000000) && f.payload.lo == 1, "its payload");
+  f = FloatFixture_decode(TARGET_FLOAT_IEEE_SINGLE, "80000001");
+  TEST_ASSERT(f.cls == CONST_FLOAT_FINITE && f.negative && f.exponent == -149, "-tmin");
+  f = FloatFixture_decode(TARGET_FLOAT_IEEE_DOUBLE, "3ff8000000000000");
+  TEST_ASSERT(f.significand.lo == 3 && f.exponent == -1, "1.5: an odd significand");
+  static const struct {
+    TargetFloatFormat format;
+    const char *bits;
+  } kRoundTrip[] = {
+      {TARGET_FLOAT_IEEE_SINGLE, "7f7fffff"},
+      {TARGET_FLOAT_IEEE_SINGLE, "007fffff"},
+      {TARGET_FLOAT_IEEE_SINGLE, "ff800001"},
+      {TARGET_FLOAT_IEEE_DOUBLE, "800fffffffffffff"},
+      {TARGET_FLOAT_IEEE_DOUBLE, "7ff7ffffffffffff"},
+      {TARGET_FLOAT_X87_EXTENDED, "7ffeffffffffffffffff"},
+      {TARGET_FLOAT_X87_EXTENDED, "00007fffffffffffffff"},
+      {TARGET_FLOAT_X87_EXTENDED, "ffffffffffffffffffff"},
+      {TARGET_FLOAT_IEEE_QUAD, "0000ffffffffffffffffffffffffffff"},
+      {TARGET_FLOAT_IEEE_QUAD, "c0000123456789abcdef0123456789ab"},
+      {TARGET_FLOAT_IEEE_QUAD, "7fffffffffffffffffffffffffffffff"},
+  };
+  for (size_t i = 0; i < COUNT_OF(kRoundTrip); ++i) {
+    f = FloatFixture_decode(kRoundTrip[i].format, kRoundTrip[i].bits);
+    TEST_ASSERT(
+        Int128_ucmp(ConstFloat_toBits(&f), FloatFixture_hex(kRoundTrip[i].bits)) == 0,
+        "encodes back");
+  }
+}
+
+/// \return the name of a target whose `long double` this host cannot fold.
+static const char *unfoldableTarget(void) {
+  for (unsigned t = 0; t < CONST_CASE_TARGET_COUNT; ++t) {
+    const Target *target = Target_find(StringRef_fromCString(kConstCaseTargets[t]));
+    if (!ConstFloat_canFold(target->longDoubleFormat))
+      return kConstCaseTargets[t];
+  }
+  return NULL;
+}
+
+/// On a target whose `long double` this host cannot fold, every operation on such a value, and
+/// every conversion to that type, gives an unknown value naming `long double`, never a value;
+/// an unknown result passes the cause on; the problem ranks between those that keep a value and
+/// the failures.
+static void testNotEvaluable(void) {
+  const char *name = unfoldableTarget();
+  TEST_ASSERT(name, "every host lacks some target's long double");
+  printf("  long double not foldable on %s\n", name);
+  FloatFixture f;
+  FloatFixture_init(&f, name);
+  ConstValue v = FloatFixture_float(&f, TY_LDOUBLE, "1"), out, unknownInt;
+  TEST_ASSERT(!ConstValue_isKnown(&v) && v.u.f.cls == CONST_FLOAT_UNKNOWN, "an unknown value");
+  ConstDetail d;
+  ConstProblem p = ConstValue_unary(&f.tt, CONST_OP_NEG, &v, &out, &d);
+  FloatFixture_expectUnknown(p, &d, &out, TY_LDOUBLE, TY_LDOUBLE, "-x");
+  p = ConstValue_unary(&f.tt, CONST_OP_LNOT, &v, &out, &d);
+  FloatFixture_expectUnknown(p, &d, &out, TY_INT, TY_LDOUBLE, "!x");
+  p = ConstValue_binary(&f.tt, CONST_OP_ADD, &v, &v, &out, &d);
+  FloatFixture_expectUnknown(p, &d, &out, TY_LDOUBLE, TY_LDOUBLE, "x + x");
+  p = ConstValue_binary(&f.tt, CONST_OP_LT, &v, &v, &out, &d);
+  FloatFixture_expectUnknown(p, &d, &out, TY_INT, TY_LDOUBLE, "x < x");
+  p = ConstValue_convert(&f.tt, &v, TypeTable_builtin(&f.tt, TY_DOUBLE), &out, &d);
+  FloatFixture_expectUnknown(p, &d, &out, TY_DOUBLE, TY_LDOUBLE, "(double)x");
+  p = ConstValue_convert(&f.tt, &v, TypeTable_builtin(&f.tt, TY_BOOL), &out, &d);
+  FloatFixture_expectUnknown(p, &d, &out, TY_BOOL, TY_LDOUBLE, "(_Bool)x");
+  p = ConstValue_convert(&f.tt, &v, TypeTable_builtin(&f.tt, TY_INT), &unknownInt, &d);
+  FloatFixture_expectUnknown(p, &d, &unknownInt, TY_INT, TY_LDOUBLE, "(int)x");
+  TEST_ASSERT(
+      strcmp(
+          FloatFixture_note(&f, p, &d),
+          "cannot compute a value of type 'long double' on this host, whose format for it differs "
+          "from the target's") == 0,
+      "the note names the operand's type");
+  ConstDetail first = d;
+
+  // An unknown integer passes its cause on.
+  ConstValue one = FloatFixture_value(&f, TY_INT, "1");
+  p = ConstValue_binary(&f.tt, CONST_OP_SHL, &one, &unknownInt, &out, &d);
+  FloatFixture_expectUnknown(p, &d, &out, TY_INT, TY_LDOUBLE, "1 << (int)x");
+  p = ConstValue_convert(&f.tt, &unknownInt, TypeTable_builtin(&f.tt, TY_FLOAT), &out, &d);
+  FloatFixture_expectUnknown(p, &d, &out, TY_FLOAT, TY_LDOUBLE, "(float)(int)x");
+  bool truth;
+  TEST_ASSERT(ConstValue_isTrue(&v, &truth) == CONST_PROBLEM_NOT_EVALUABLE, "x as a condition");
+
+  // A known value converted to the type: the destination is the type named.
+  p = ConstValue_convert(&f.tt, &one, TypeTable_builtin(&f.tt, TY_LDOUBLE), &out, &d);
+  FloatFixture_expectUnknown(p, &d, &out, TY_LDOUBLE, TY_LDOUBLE, "(long double)1");
+  ConstValue half = FloatFixture_float(&f, TY_DOUBLE, "3fe0000000000000");
+  p = ConstValue_convert(&f.tt, &half, TypeTable_builtin(&f.tt, TY_LDOUBLE), &out, &d);
+  FloatFixture_expectUnknown(p, &d, &out, TY_LDOUBLE, TY_LDOUBLE, "(long double)0.5");
+  ConstDetail second = d;
+
+  // The primitives give the unknown class.
+  ConstFloat r;
+  ConstFloat_add(&v.u.f, &v.u.f, &r);
+  TEST_ASSERT(r.cls == CONST_FLOAT_UNKNOWN, "x + x");
+  ConstFloat_convert(&half.u.f, v.u.f.format, &r);
+  TEST_ASSERT(r.cls == CONST_FLOAT_UNKNOWN && r.format == v.u.f.format, "a conversion to it");
+  ConstFloat_fromInt(Int128_fromU64(1), true, v.u.f.format, &r);
+  TEST_ASSERT(r.cls == CONST_FLOAT_UNKNOWN, "an integer converted to it");
+
+  // It replaces a problem that keeps a value, is not replaced by the next one, and a failure
+  // replaces it.
+  ConstValue big = FloatFixture_value(&f, TY_INT, "32");
+  p = ConstValue_binary(&f.tt, CONST_OP_SHL, &one, &big, &out, &d);
+  TEST_ASSERT(p == CONST_PROBLEM_SHIFT_COUNT_TOO_LARGE, "1 << 32");
+  ConstEvalState s;
+  ConstEvalState_init(&s);
+  ConstEvalState_record(&s, p, &d);
+  ConstEvalState_record(&s, first.problem, &first);
+  TEST_ASSERT(s.problem == CONST_PROBLEM_NOT_EVALUABLE && !s.failed, "it replaces the shift");
+  ConstEvalState_record(&s, second.problem, &second);
+  TEST_ASSERT(QualType_kind(s.detail.type) == TY_INT, "the first one is kept");
+  ConstValue zero = FloatFixture_value(&f, TY_INT, "0");
+  p = ConstValue_binary(&f.tt, CONST_OP_DIV, &one, &zero, &out, &d);
+  ConstEvalState_record(&s, p, &d);
+  TEST_ASSERT(s.problem == CONST_PROBLEM_DIV_BY_ZERO && s.failed, "a failure replaces it");
+  ConstEvalState_init(&s);
+  ConstEvalState_record(&s, first.problem, &first);
+  ConstEvalState_recordFailure(&s);
+  TEST_ASSERT(s.problem == CONST_PROBLEM_NONE && s.failed, "so does an operand not constant");
+  FloatFixture_done(&f);
+}
+
+/// The helpers of Clang's complex division: `scalbn` rounds once, to nearest, and quiets a
+/// NaN; `ilogb` of every class; the sign operations keep a NaN's payload; `maxnum` prefers the
+/// operand that is not a NaN, and of two zeros the left one.
+static void testHelpers(void) {
+  const TargetFloatFormat d = TARGET_FLOAT_IEEE_DOUBLE;
+  static const struct {
+    const char *a;
+    int n;
+    const char *result;
+  } kScalbn[] = {
+      {"3ff0000000000000", -1074, "0000000000000001"},
+      {"3ff8000000000000", -1074, "0000000000000002"},
+      {"3ff8000000000000", -1075, "0000000000000001"},
+      {"7fefffffffffffff", 1, "7ff0000000000000"},
+      {"0000000000000001", 1074, "3ff0000000000000"},
+      {"7ff0000000000003", 5, "7ff8000000000003"},
+      {"fff0000000000000", -3, "fff0000000000000"},
+      {"8000000000000000", 9, "8000000000000000"},
+  };
+  for (size_t i = 0; i < COUNT_OF(kScalbn); ++i) {
+    ConstFloat a = FloatFixture_decode(d, kScalbn[i].a), r;
+    ConstFloat_scalbn(&a, kScalbn[i].n, &r);
+    TEST_ASSERT(
+        Int128_ucmp(ConstFloat_toBits(&r), FloatFixture_hex(kScalbn[i].result)) == 0, "scalbn");
+  }
+  if (ConstFloat_canFold(TARGET_FLOAT_X87_EXTENDED)) {
+    ConstFloat a = FloatFixture_decode(TARGET_FLOAT_X87_EXTENDED, "3fffc000000000000000"), r;
+    ConstFloat_scalbn(&a, -16445, &r);
+    TEST_ASSERT(
+        Int128_ucmp(ConstFloat_toBits(&r), FloatFixture_hex("00000000000000000002")) == 0,
+        "scalbn of x87's 1.5 to its subnormals rounds to even");
+  }
+
+  static const struct {
+    const char *a;
+    int result;
+  } kIlogb[] = {
+      {"0000000000000001", -1074},
+      {"0010000000000000", -1022},
+      {"3ff8000000000000", 0},
+      {"7fefffffffffffff", 1023},
+      {"8000000000000000", INT_MIN + 1},
+      {"fff0000000000000", INT_MAX},
+      {"7ff8000000000000", INT_MIN},
+  };
+  for (size_t i = 0; i < COUNT_OF(kIlogb); ++i) {
+    ConstFloat a = FloatFixture_decode(d, kIlogb[i].a);
+    TEST_ASSERT(ConstFloat_ilogb(&a) == kIlogb[i].result, "ilogb");
+  }
+
+  ConstFloat nan5 = FloatFixture_decode(d, "7ff8000000000005"),
+             negNan7 = FloatFixture_decode(d, "fff8000000000007");
+  ConstFloat one = FloatFixture_decode(d, "3ff0000000000000"),
+             two = FloatFixture_decode(d, "4000000000000000");
+  ConstFloat negOne = FloatFixture_decode(d, "bff0000000000000");
+  ConstFloat zero = FloatFixture_decode(d, "0000000000000000"),
+             negZero = FloatFixture_decode(d, "8000000000000000");
+  ConstFloat r;
+  ConstFloat_copySign(&nan5, &negOne, &r);
+  TEST_ASSERT(
+      Int128_ucmp(ConstFloat_toBits(&r), FloatFixture_hex("fff8000000000005")) == 0, "copysign");
+  ConstFloat_copySign(&negOne, &zero, &r);
+  TEST_ASSERT(
+      Int128_ucmp(ConstFloat_toBits(&r), FloatFixture_hex("3ff0000000000000")) == 0, "copysign");
+  ConstFloat_abs(&negNan7, &r);
+  TEST_ASSERT(
+      Int128_ucmp(ConstFloat_toBits(&r), FloatFixture_hex("7ff8000000000007")) == 0, "fabs");
+
+  const struct {
+    const ConstFloat *a;
+    const ConstFloat *b;
+    const char *result;
+  } kMaxnum[] = {
+      {&nan5, &one, "3ff0000000000000"},
+      {&one, &nan5, "3ff0000000000000"},
+      {&nan5, &negNan7, "fff8000000000007"},
+      {&negZero, &zero, "8000000000000000"},
+      {&zero, &negZero, "0000000000000000"},
+      {&one, &two, "4000000000000000"},
+      {&two, &one, "4000000000000000"},
+  };
+  for (size_t i = 0; i < COUNT_OF(kMaxnum); ++i) {
+    ConstFloat_maxnum(kMaxnum[i].a, kMaxnum[i].b, &r);
+    TEST_ASSERT(
+        Int128_ucmp(ConstFloat_toBits(&r), FloatFixture_hex(kMaxnum[i].result)) == 0, "maxnum");
+  }
+
+#ifndef NDEBUG
+  // The sign operations and maxnum take known operands of one format.
+  ConstFloat unknown;
+  memset(&unknown, 0, sizeof(unknown));
+  unknown.format = d;
+  unknown.cls = CONST_FLOAT_UNKNOWN;
+  ConstFloat floatNan = FloatFixture_decode(TARGET_FLOAT_IEEE_SINGLE, "7fc00000");
+  TEST_ASSERT_ABORTS_WITH(
+      ConstFloat_copySign(&unknown, &one, &r), "known operands", "copysign of an unknown value");
+  TEST_ASSERT_ABORTS_WITH(
+      ConstFloat_copySign(&one, &unknown, &r), "known operands", "copysign from an unknown value");
+  TEST_ASSERT_ABORTS_WITH(
+      ConstFloat_copySign(&one, &floatNan, &r), "known operands", "copysign across formats");
+  TEST_ASSERT_ABORTS_WITH(
+      ConstFloat_abs(&unknown, &r), "a known value", "fabs of an unknown value");
+  TEST_ASSERT_ABORTS_WITH(
+      ConstFloat_maxnum(&nan5, &unknown, &r), "foldable operands", "maxnum of a NaN and unknown");
+  TEST_ASSERT_ABORTS_WITH(
+      ConstFloat_maxnum(&floatNan, &one, &r), "foldable operands", "maxnum across formats");
+#endif
+}
+
+int test_const_float_main(void) {
+  testEncodings();
+  testArithmetic();
+  testComparisons();
+  testDefaultNaN();
+  testUnary();
+  testNotEvaluable();
+  testHelpers();
+  TEST_PASS();
+  return 0;
+}
