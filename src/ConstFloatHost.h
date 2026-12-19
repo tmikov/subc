@@ -17,22 +17,38 @@
 /// NaN with payload 0.
 
 #include "ConstValue.h"
+#include "HostTypes.h"
 #include "ParseHostFloat.h"
 
 #include <stdbool.h>
+
+/// A decimal literal converted by the C library into a host type (see ParseHostFloat.c).
+typedef struct ParsedFloat {
+  /// The value; \c kind selects the valid member.
+  union {
+    /// Value for PARSED_FLOAT
+    host_float_t floatValue;
+    /// Value for PARSED_DOUBLE
+    host_double_t doubleValue;
+    /// Value for PARSED_LDOUBLE
+    host_ldouble_t ldoubleValue;
+  } u;
+  /// The host type of the value, the member of \c u that holds it.
+  ParsedFloatKind kind;
+} ParsedFloat;
 
 /// \param format A format.
 /// \return whether this host has a floating type of exactly that format.
 bool ConstFloatHost_hasFormat(TargetFloatFormat format);
 
 /// \param format A format.
-/// \param kind Receives the host type of exactly that format, which a literal of a type of
-///   that format is parsed into (see ParseHostFloat_parseAs()): binary64 is `double` even where
-///   `long double` is binary64 too. Must not be NULL.
+/// \param kind Receives the host type of exactly that format, which a decimal literal is
+///   converted in (see ParseHostFloat_parseAs()): binary64 is `double` even where `long double`
+///   is binary64 too. Must not be NULL.
 /// \return whether this host has a floating type of exactly that format.
 bool ConstFloatHost_parsedKind(TargetFloatFormat format, ParsedFloatKind *kind);
 
-/// Decode a parsed literal.
+/// Decode a decimal literal converted by the C library.
 ///
 /// \param pf The value, of the host type ConstFloatHost_parsedKind() gives for \p format, not
 ///   a NaN (must not be NULL).

@@ -13,6 +13,7 @@
 #include <fenv.h>
 #include <float.h>
 #include <locale.h>
+#include <math.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -22,77 +23,9 @@
 #pragma STDC FENV_ACCESS ON
 #endif
 
-/// Helper macro to test floating-point parsing with expected success. The value must be exactly
-/// \p expected_value, which the host compiler rounds correctly just like the C library.
-#define TEST_PARSE_FLOAT_SUCCESS(source, expected_kind, expected_value)                \
-  do {                                                                                 \
-    TestSourceMgr tsm;                                                                 \
-    TestSourceMgr_init(&tsm);                                                          \
-    TestSourceMgr_setSource(&tsm, source, "test.c");                                   \
-    SMRange range = TestSourceMgr_getSourceRange(&tsm);                                \
-    ParsedFloat pf;                                                                    \
-    bool result = ParseHostFloat_parse(&tsm.sm, range, &pf);                           \
-    TEST_ASSERT(result, "ParseHostFloat_parse should succeed");                        \
-    TEST_ASSERT(!TestSourceMgr_hasErrors(&tsm), "Should have no errors");              \
-    TEST_ASSERT(!TestSourceMgr_hasWarnings(&tsm), "Should have no warnings");          \
-    TEST_ASSERT(pf.kind == expected_kind, "Wrong float kind");                         \
-    switch (pf.kind) {                                                                 \
-    case PARSED_FLOAT:                                                                 \
-      TEST_ASSERT(                                                                     \
-          host_float_to_float(pf.u.floatValue) == (float)(expected_value),             \
-          "Float value mismatch");                                                     \
-      break;                                                                           \
-    case PARSED_DOUBLE:                                                                \
-      TEST_ASSERT(                                                                     \
-          host_double_to_double(pf.u.doubleValue) == (double)(expected_value),         \
-          "Double value mismatch");                                                    \
-      break;                                                                           \
-    case PARSED_LDOUBLE:                                                               \
-      TEST_ASSERT(                                                                     \
-          host_ldouble_to_ldouble(pf.u.ldoubleValue) == (long double)(expected_value), \
-          "Long double value mismatch");                                               \
-      break;                                                                           \
-    }                                                                                  \
-    TestSourceMgr_done(&tsm);                                                          \
-  } while (0)
-
-/// Helper macro to test floating-point parsing with expected failure.
-#define TEST_PARSE_FLOAT_FAIL(source, error_substring)                \
-  do {                                                                \
-    TestSourceMgr tsm;                                                \
-    TestSourceMgr_init(&tsm);                                         \
-    TestSourceMgr_setSource(&tsm, source, "test.c");                  \
-    SMRange range = TestSourceMgr_getSourceRange(&tsm);               \
-    ParsedFloat pf;                                                   \
-    bool result = ParseHostFloat_parse(&tsm.sm, range, &pf);          \
-    TEST_ASSERT(!result, "ParseHostFloat_parse should fail");         \
-    TEST_ASSERT(TestSourceMgr_hasErrors(&tsm), "Should have errors"); \
-    if (!TestSourceMgr_hasErrorContaining(&tsm, error_substring)) {   \
-      CapturedDiagnostic *diag = TestSourceMgr_getFirstError(&tsm);   \
-      if (diag) {                                                     \
-        printf("  Actual error: \"%s\"\n", diag->message);            \
-        printf("  Expected substring: \"%s\"\n", error_substring);    \
-      }                                                               \
-    }                                                                 \
-    TEST_ASSERT(                                                      \
-        TestSourceMgr_hasErrorContaining(&tsm, error_substring),      \
-        "Should have error containing: " error_substring);            \
-    TestSourceMgr_done(&tsm);                                         \
-  } while (0)
-
-/// \param pf A parsed value.
-/// \return the value of \p pf, converted to long double.
-static long double parsedValue(const ParsedFloat *pf) {
-  switch (pf->kind) {
-  case PARSED_FLOAT:
-    return host_float_to_float(pf->u.floatValue);
-  case PARSED_DOUBLE:
-    return host_double_to_double(pf->u.doubleValue);
-  case PARSED_LDOUBLE:
-    return host_ldouble_to_ldouble(pf->u.ldoubleValue);
-  }
-  return 0;
-}
+/// The names of the floating types, indexed by ParsedFloatKind.
+static const char *const kTypeNames[] =
+    {[PARSED_FLOAT] = "float", [PARSED_DOUBLE] = "double", [PARSED_LDOUBLE] = "long double"};
 
 /// The limits of the formats in Clang's literal-range warnings, indexed by TargetFloatFormat:
 /// the largest finite value, then the smallest subnormal one.
@@ -116,21 +49,110 @@ static TargetFloatFormat hostFormatOf(ParsedFloatKind kind) {
   return LDBL_MANT_DIG == 64 ? TARGET_FLOAT_X87_EXTENDED : TARGET_FLOAT_IEEE_QUAD;
 }
 
-/// Check that \p source, a literal whose value is out of the range of the host type \p kind,
-/// parses successfully with one WARN_LITERAL_RANGE warning, Clang's text naming \p typeName and
-/// the limit of the format of \p kind, that covers the whole literal: its value is the infinity
-/// of the type if it is too large, otherwise zero.
+/// Parse a literal into the host's format of the type its suffix gives, as the token stream
+/// does: its form checked first, then its value parsed, reporting errors and warnings once.
+///
+/// \param sm The source manager.
+/// \param range The literal.
+/// \param kind Receives the type of its suffix (PARSED_DOUBLE on error).
+/// \param out Receives the value; +0 of binary64 on error.
+/// \return whether the parse succeeded.
+static bool parseBySuffix(SourceMgr *sm, SMRange range, ParsedFloatKind *kind, ConstFloat *out) {
+  if (!ParseHostFloat_validate(sm, range, kind))
+    return ParseHostFloat_parseAs(sm, range, TARGET_FLOAT_IEEE_DOUBLE, NULL, false, out);
+  return ParseHostFloat_parseAs(sm, range, hostFormatOf(*kind), kTypeNames[*kind], true, out);
+}
+
+/// \param f A zero, a finite value or an infinity, of the host's format of a host type.
+/// \return its value in the host's `long double`, which holds it exactly.
+static long double hostValue(const ConstFloat *f) {
+  long double v = 0;
+  switch (f->cls) {
+  case CONST_FLOAT_ZERO:
+    break;
+  case CONST_FLOAT_INF:
+    v = (long double)INFINITY;
+    break;
+  case CONST_FLOAT_FINITE:
+    // Each half fits the precision, and so does their sum.
+    v = ldexpl(
+        ldexpl((long double)f->significand.hi, 64) + (long double)f->significand.lo, f->exponent);
+    break;
+  default:
+    TEST_ASSERT(false, "a zero, a finite value or an infinity");
+  }
+  return f->negative ? -v : v;
+}
+
+/// Helper macro to test floating-point parsing with expected success: the literal is parsed into
+/// the host's format of the type of its suffix, and its value must be exactly \p expected_value
+/// converted to that type, which the host compiler rounds correctly just like the C library.
+#define TEST_PARSE_FLOAT_SUCCESS(source, expected_kind, expected_value)                   \
+  do {                                                                                    \
+    TestSourceMgr tsm;                                                                    \
+    TestSourceMgr_init(&tsm);                                                             \
+    TestSourceMgr_setSource(&tsm, source, "test.c");                                      \
+    SMRange range = TestSourceMgr_getSourceRange(&tsm);                                   \
+    ParsedFloatKind kind;                                                                 \
+    ConstFloat cf;                                                                        \
+    bool result = parseBySuffix(&tsm.sm, range, &kind, &cf);                              \
+    TEST_ASSERT(result, "the parse should succeed");                                      \
+    TEST_ASSERT(!TestSourceMgr_hasErrors(&tsm), "Should have no errors");                 \
+    TEST_ASSERT(!TestSourceMgr_hasWarnings(&tsm), "Should have no warnings");             \
+    TEST_ASSERT(kind == expected_kind, "Wrong float kind");                               \
+    TEST_ASSERT(cf.format == hostFormatOf(kind), "the value has the format of its type"); \
+    long double expected = (long double)(expected_value);                                 \
+    if (kind == PARSED_FLOAT)                                                             \
+      expected = (float)(expected_value);                                                 \
+    else if (kind == PARSED_DOUBLE)                                                       \
+      expected = (double)(expected_value);                                                \
+    TEST_ASSERT(hostValue(&cf) == expected, "Value mismatch");                            \
+    TestSourceMgr_done(&tsm);                                                             \
+  } while (0)
+
+/// Helper macro to test floating-point parsing with expected failure.
+#define TEST_PARSE_FLOAT_FAIL(source, error_substring)                                         \
+  do {                                                                                         \
+    TestSourceMgr tsm;                                                                         \
+    TestSourceMgr_init(&tsm);                                                                  \
+    TestSourceMgr_setSource(&tsm, source, "test.c");                                           \
+    SMRange range = TestSourceMgr_getSourceRange(&tsm);                                        \
+    ConstFloat cf;                                                                             \
+    bool result =                                                                              \
+        ParseHostFloat_parseAs(&tsm.sm, range, TARGET_FLOAT_IEEE_DOUBLE, "double", true, &cf); \
+    TEST_ASSERT(!result, "ParseHostFloat_parseAs should fail");                                \
+    TEST_ASSERT(TestSourceMgr_hasErrors(&tsm), "Should have errors");                          \
+    if (!TestSourceMgr_hasErrorContaining(&tsm, error_substring)) {                            \
+      CapturedDiagnostic *diag = TestSourceMgr_getFirstError(&tsm);                            \
+      if (diag) {                                                                              \
+        printf("  Actual error: \"%s\"\n", diag->message);                                     \
+        printf("  Expected substring: \"%s\"\n", error_substring);                             \
+      }                                                                                        \
+    }                                                                                          \
+    TEST_ASSERT(                                                                               \
+        TestSourceMgr_hasErrorContaining(&tsm, error_substring),                               \
+        "Should have error containing: " error_substring);                                     \
+    TestSourceMgr_done(&tsm);                                                                  \
+  } while (0)
+
+/// Check that \p source, a literal whose value is out of the range of \p format, parses
+/// successfully with one WARN_LITERAL_RANGE warning, Clang's text naming \p typeName and the
+/// limit of \p format, that covers the whole literal: its value is the positive infinity of the
+/// format if it is too large, otherwise +0.
 ///
 /// \param source The literal.
-/// \param bySuffix Whether to parse it with ParseHostFloat_parse(), into the type of its suffix,
-///   which must be \p kind; else with ParseHostFloat_parseAs() into \p kind.
-/// \param kind The host type.
+/// \param bySuffix Whether to parse it with parseBySuffix(), into the host's format of the type
+///   of its suffix, which must be \p kind of format \p format; else with
+///   ParseHostFloat_parseAs() into \p format.
+/// \param kind The type of the suffix, if \p bySuffix.
+/// \param format The format.
 /// \param typeName The name of the type in the message.
 /// \param tooLarge Whether the value is too large (otherwise too small).
 static void checkRange(
     const char *source,
     bool bySuffix,
     ParsedFloatKind kind,
+    TargetFloatFormat format,
     const char *typeName,
     bool tooLarge) {
   char message[200];
@@ -141,14 +163,15 @@ static void checkRange(
       tooLarge ? "large" : "small",
       typeName,
       tooLarge ? "maximum" : "minimum",
-      kLimits[hostFormatOf(kind)][tooLarge ? 0 : 1]);
+      kLimits[format][tooLarge ? 0 : 1]);
   TestSourceMgr tsm;
   TestSourceMgr_init(&tsm);
   TestSourceMgr_setSource(&tsm, source, "test.c");
   SMRange range = TestSourceMgr_getSourceRange(&tsm);
-  ParsedFloat pf;
-  bool result = bySuffix ? ParseHostFloat_parse(&tsm.sm, range, &pf)
-                         : ParseHostFloat_parseAs(&tsm.sm, range, kind, typeName, true, &pf);
+  ConstFloat cf;
+  ParsedFloatKind parsedKind = kind;
+  bool result = bySuffix ? parseBySuffix(&tsm.sm, range, &parsedKind, &cf)
+                         : ParseHostFloat_parseAs(&tsm.sm, range, format, typeName, true, &cf);
   if (!result || TestSourceMgr_getDiagnosticCount(&tsm) != 1) {
     printf("  Literal: \"%s\"\n", source);
     TestSourceMgr_dumpDiagnostics(&tsm);
@@ -164,12 +187,13 @@ static void checkRange(
   TEST_ASSERT(
       diag->primaryRange.start == range.start && diag->primaryRange.end == range.end,
       "The warning should cover the literal");
-  TEST_ASSERT(pf.kind == kind, "Wrong float kind");
-  long double value = parsedValue(&pf);
+  TEST_ASSERT(parsedKind == kind, "Wrong float kind");
+  TEST_ASSERT(cf.format == format, "the value has the format asked");
   if (tooLarge)
-    TEST_ASSERT(value > 0 && value == value * 2, "The value should be the infinity of the type");
+    TEST_ASSERT(
+        cf.cls == CONST_FLOAT_INF && !cf.negative, "The value should be the infinity of the type");
   else
-    TEST_ASSERT(value == 0, "The value should be zero");
+    TEST_ASSERT(cf.cls == CONST_FLOAT_ZERO && !cf.negative, "The value should be zero");
   TestSourceMgr_done(&tsm);
 }
 
@@ -179,7 +203,7 @@ static void checkRange(
 /// \param kind The expected kind.
 /// \param typeName The name of the type in the message.
 static void checkTooLarge(const char *source, ParsedFloatKind kind, const char *typeName) {
-  checkRange(source, true, kind, typeName, true);
+  checkRange(source, true, kind, hostFormatOf(kind), typeName, true);
 }
 
 /// Check that \p source is too small for type \p typeName: not zero, but rounded to zero.
@@ -188,7 +212,7 @@ static void checkTooLarge(const char *source, ParsedFloatKind kind, const char *
 /// \param kind The expected kind.
 /// \param typeName The name of the type in the message.
 static void checkTooSmall(const char *source, ParsedFloatKind kind, const char *typeName) {
-  checkRange(source, true, kind, typeName, false);
+  checkRange(source, true, kind, hostFormatOf(kind), typeName, false);
 }
 
 /// Test basic decimal floating-point literals without suffixes.
@@ -321,6 +345,153 @@ static void test_hex_floats(void) {
   TEST_PARSE_FLOAT_SUCCESS("0x1.8p1L", PARSED_LDOUBLE, 3.0L);
 }
 
+/// A hexadecimal literal rounded exactly into a format, the value Clang gives it.
+typedef struct HexRow {
+  /// The format.
+  TargetFloatFormat format;
+  /// The literal.
+  const char *literal;
+  /// The encoding of its value, in hexadecimal.
+  const char *bits;
+  /// The warning: 'N' none, 'L' too large, 'S' too small.
+  char warning;
+} HexRow;
+
+// clang-format off
+/// The rows, measured with Clang 18 (`-emit-llvm`). The first one of each format lies just above
+/// half the smallest subnormal value, which glibc's `strtof`, `strtod` and x87 `strtold` round
+/// to zero.
+static const HexRow kHexRows[] = {
+#define S TARGET_FLOAT_IEEE_SINGLE
+#define D TARGET_FLOAT_IEEE_DOUBLE
+#define X TARGET_FLOAT_X87_EXTENDED
+#define Q TARGET_FLOAT_IEEE_QUAD
+    // above half the smallest subnormal
+    {S, "0x1.000001p-150f", "00000001", 'N'},
+    // half of it: a tie, to even, zero
+    {S, "0x1p-150f", "00000000", 'S'},
+    // 1.5 times it: a tie, to even, 2
+    {S, "0x1.8p-149f", "00000002", 'N'},
+    // half of it and a digit beyond 128 bits
+    {S, "0x1.0000000000000000000000000000000000000001p-150f", "00000001", 'N'},
+    // 1 + 2^-24: a tie, to even, 1
+    {S, "0x1.000001p0f", "3f800000", 'N'},
+    // and a digit beyond 128 bits
+    {S, "0x1.0000010000000000000000000000000000000001p0f", "3f800001", 'N'},
+    // 1 + 3 * 2^-24: a tie, to even, up
+    {S, "0x1.000003p0f", "3f800002", 'N'},
+    // the largest finite value
+    {S, "0x1.fffffep127f", "7f7fffff", 'N'},
+    // below the first overflowing one
+    {S, "0x1.fffffeffffffffffffffffffffffffffffffffffp127f", "7f7fffff", 'N'},
+    // the first overflowing one: a tie, up
+    {S, "0x1.ffffffp127f", "7f800000", 'L'},
+    // above half the smallest subnormal
+    {D, "0x1.00000000000008p-1075", "0000000000000001", 'N'},
+    // half of it: a tie, to even, zero
+    {D, "0x1p-1075", "0000000000000000", 'S'},
+    // 1.5 times it: a tie, to even, 2
+    {D, "0x1.8p-1074", "0000000000000002", 'N'},
+    // half of it and a digit beyond 128 bits
+    {D, "0x1.0000000000000000000000000000000000000001p-1075", "0000000000000001", 'N'},
+    // 1 + 2^-53: a tie, to even, 1
+    {D, "0x1.00000000000008p0", "3ff0000000000000", 'N'},
+    // and a digit beyond 128 bits
+    {D, "0x1.0000000000000800000000000000000000000001p0", "3ff0000000000001", 'N'},
+    // the largest finite value
+    {D, "0x1.fffffffffffffp1023", "7fefffffffffffff", 'N'},
+    // below the first overflowing one
+    {D, "0x1.fffffffffffff7ffffffffffffffffffffffffffffffp1023", "7fefffffffffffff", 'N'},
+    // the first overflowing one: a tie, up
+    {D, "0x1.fffffffffffff8p1023", "7ff0000000000000", 'L'},
+    // leading zeros after the point
+    {D, "0x0.0000000000000000000000000000000000000001p160", "3ff0000000000000", 'N'},
+    // zeros beyond 128 bits before the point
+    {D, "0x10000000000000000000000000000000000000000p-160", "3ff0000000000000", 'N'},
+    // an exponent beyond any range
+    {D, "0x1p99999999999999999999", "7ff0000000000000", 'L'},
+    // a negative one
+    {D, "0x1p-99999999999999999999", "0000000000000000", 'S'},
+    // above half the smallest subnormal
+    {X, "0x1.0000000000000001p-16446L", "00000000000000000001", 'N'},
+    // half of it: a tie, to even, zero
+    {X, "0x1p-16446L", "00000000000000000000", 'S'},
+    // 1 + 2^-64: a tie, to even, 1
+    {X, "0x1.0000000000000001p0L", "3fff8000000000000000", 'N'},
+    // and a digit beyond 128 bits
+    {X, "0x1.0000000000000001000000000000000000000001p0L", "3fff8000000000000001", 'N'},
+    // the largest finite value
+    {X, "0x1.fffffffffffffffep16383L", "7ffeffffffffffffffff", 'N'},
+    // the first overflowing one: a tie, up
+    {X, "0x1.ffffffffffffffffp16383L", "7fff8000000000000000", 'L'},
+    // above half the smallest subnormal
+    {Q, "0x1.0000000000000000000000000001p-16495L", "00000000000000000000000000000001", 'N'},
+    // half of it: a tie, to even, zero
+    {Q, "0x1p-16495L", "00000000000000000000000000000000", 'S'},
+    // 1 + 2^-113: a tie, to even, 1
+    {Q, "0x1.00000000000000000000000000008p0L", "3fff0000000000000000000000000000", 'N'},
+    // and a digit beyond 128 bits
+    {Q, "0x1.0000000000000000000000000000800000000001p0L", "3fff0000000000000000000000000001", 'N'},
+    // the largest finite value
+    {Q, "0x1.ffffffffffffffffffffffffffffp16383L", "7ffeffffffffffffffffffffffffffff", 'N'},
+    // the first overflowing one: a tie, up
+    {Q, "0x1.ffffffffffffffffffffffffffff8p16383L", "7fff0000000000000000000000000000", 'L'},
+    // rounded up
+    {Q, "0x1.123456789abcdef0123456789abcdp0L", "3fff123456789abcdef0123456789abd", 'N'},
+#undef S
+#undef D
+#undef X
+#undef Q
+};
+// clang-format on
+
+/// Hexadecimal literals are rounded exactly, once, into every format, whether this host has it
+/// or not, ties to even, with the range warnings of the format.
+static void test_hex_exact(void) {
+  static const char *const names[] = {
+      [TARGET_FLOAT_IEEE_SINGLE] = "float",
+      [TARGET_FLOAT_IEEE_DOUBLE] = "double",
+      [TARGET_FLOAT_X87_EXTENDED] = "long double",
+      [TARGET_FLOAT_IEEE_QUAD] = "long double",
+  };
+  for (unsigned i = 0; i != COUNT_OF(kHexRows); ++i) {
+    const HexRow *r = &kHexRows[i];
+    TestSourceMgr tsm;
+    TestSourceMgr_init(&tsm);
+    TestSourceMgr_setSource(&tsm, r->literal, "test.c");
+    ConstFloat cf;
+    bool result = ParseHostFloat_parseAs(
+        &tsm.sm, TestSourceMgr_getSourceRange(&tsm), r->format, names[r->format], true, &cf);
+    char message[200] = "";
+    if (r->warning != 'N')
+      snprintf(
+          message,
+          sizeof(message),
+          "magnitude of floating-point constant too %s for type '%s'; %s is %s",
+          r->warning == 'L' ? "large" : "small",
+          names[r->format],
+          r->warning == 'L' ? "maximum" : "minimum",
+          kLimits[r->format][r->warning == 'L' ? 0 : 1]);
+    CapturedDiagnostic *d = TestSourceMgr_getFirstWarning(&tsm);
+    bool diagsOk = r->warning == 'N' ? TestSourceMgr_getDiagnosticCount(&tsm) == 0
+                                     : TestSourceMgr_getDiagnosticCount(&tsm) == 1 && d &&
+            d->warningId == WARN_LITERAL_RANGE && strcmp(d->message, message) == 0;
+    bool known = cf.cls != CONST_FLOAT_UNKNOWN && cf.cls != CONST_FLOAT_NAN;
+    bool bitsOk = known && Int128_ucmp(ConstFloat_toBits(&cf), FloatFixture_hex(r->bits)) == 0;
+    if (!result || !diagsOk || !bitsOk) {
+      char buf[40] = "?";
+      if (known)
+        FloatFixture_writeHex(ConstFloat_toBits(&cf), buf);
+      printf("  Literal: \"%s\": %s, expected %s\n", r->literal, buf, r->bits);
+      TestSourceMgr_dumpDiagnostics(&tsm);
+    }
+    TEST_ASSERT(result, "the parse should succeed");
+    TEST_ASSERT(diagsOk, "the warning expected");
+    TEST_ASSERT(bitsOk, "the value Clang gives");
+    TestSourceMgr_done(&tsm);
+  }
+}
+
 /// Test that hexadecimal floating constants require a binary exponent (C99 6.4.4.2).
 static void test_hex_floats_need_exponent(void) {
   // The f/e are hex digits, not a suffix or an exponent (PPLex classifies 0xef as an integer).
@@ -411,21 +582,31 @@ static void test_validate(void) {
   checkValidate("1e+L", false, PARSED_DOUBLE);
 }
 
-/// Test that a failed parse leaves the documented result: the double 0.0.
+/// Test that a failed parse leaves the documented result: +0 of the format asked.
 static void test_result_on_error(void) {
   static const char *const inputs[] = {"1.0x", "0xef", "1e", "0x1.8L"};
   for (unsigned i = 0; i < sizeof(inputs) / sizeof(inputs[0]); ++i) {
-    TestSourceMgr tsm;
-    TestSourceMgr_init(&tsm);
-    TestSourceMgr_setSource(&tsm, inputs[i], "test.c");
-    ParsedFloat pf;
-    memset(&pf, 0xAA, sizeof(pf));
-    TEST_ASSERT(
-        !ParseHostFloat_parse(&tsm.sm, TestSourceMgr_getSourceRange(&tsm), &pf),
-        "ParseHostFloat_parse should fail");
-    TEST_ASSERT(pf.kind == PARSED_DOUBLE, "Result kind should be double on error");
-    TEST_ASSERT(host_double_to_double(pf.u.doubleValue) == 0.0, "Result should be 0.0 on error");
-    TestSourceMgr_done(&tsm);
+    for (int format = TARGET_FLOAT_IEEE_SINGLE; format <= TARGET_FLOAT_IEEE_QUAD; ++format) {
+      TestSourceMgr tsm;
+      TestSourceMgr_init(&tsm);
+      TestSourceMgr_setSource(&tsm, inputs[i], "test.c");
+      ConstFloat cf;
+      memset(&cf, 0xAA, sizeof(cf));
+      TEST_ASSERT(
+          !ParseHostFloat_parseAs(
+              &tsm.sm,
+              TestSourceMgr_getSourceRange(&tsm),
+              (TargetFloatFormat)format,
+              "double",
+              true,
+              &cf),
+          "ParseHostFloat_parseAs should fail");
+      TEST_ASSERT(TestSourceMgr_hasExactlyNErrors(&tsm, 1), "the error is reported");
+      TEST_ASSERT(
+          cf.format == (TargetFloatFormat)format && cf.cls == CONST_FLOAT_ZERO && !cf.negative,
+          "Result should be +0 on error");
+      TestSourceMgr_done(&tsm);
+    }
   }
 }
 
@@ -442,11 +623,12 @@ static void test_partial_ranges(void) {
   const char *end = start + 5; // "3.14f"
   SMRange range = {start, end};
 
-  ParsedFloat pf;
-  bool result = ParseHostFloat_parse(&tsm.sm, range, &pf);
-  TEST_ASSERT(result, "ParseHostFloat_parse should succeed on trimmed range");
-  TEST_ASSERT(pf.kind == PARSED_FLOAT, "Should parse as float");
-  TEST_ASSERT(host_float_to_float(pf.u.floatValue) == 3.14f, "Float value should be 3.14");
+  ParsedFloatKind kind;
+  ConstFloat cf;
+  bool result = parseBySuffix(&tsm.sm, range, &kind, &cf);
+  TEST_ASSERT(result, "the parse should succeed on trimmed range");
+  TEST_ASSERT(kind == PARSED_FLOAT, "Should parse as float");
+  TEST_ASSERT(hostValue(&cf) == 3.14f, "Float value should be 3.14");
 
   TestSourceMgr_done(&tsm);
 }
@@ -462,8 +644,11 @@ static void checkErrorRange(const char *source, size_t len, size_t rangeEnd) {
   TestSourceMgr_init(&tsm);
   TestSourceMgr_setSource(&tsm, source, "test.c");
   const char *start = tsm.testBuffer->buffer.start;
-  ParsedFloat pf;
-  TEST_ASSERT(!ParseHostFloat_parse(&tsm.sm, (SMRange){start, start + len}, &pf), "Should fail");
+  ConstFloat cf;
+  TEST_ASSERT(
+      !ParseHostFloat_parseAs(
+          &tsm.sm, (SMRange){start, start + len}, TARGET_FLOAT_IEEE_DOUBLE, "double", true, &cf),
+      "Should fail");
   CapturedDiagnostic *diag = TestSourceMgr_getFirstError(&tsm);
   TEST_ASSERT(diag != NULL, "Should have an error");
   TEST_ASSERT(diag->primaryRange.start == start, "Error range should start at the literal");
@@ -498,10 +683,11 @@ static void test_error_locations(void) {
   TestSourceMgr_setSource(&tsm, "123.456e+xyz", "test.c");
 
   SMRange range = TestSourceMgr_getSourceRange(&tsm);
-  ParsedFloat pf;
-  bool result = ParseHostFloat_parse(&tsm.sm, range, &pf);
+  ConstFloat cf;
+  bool result =
+      ParseHostFloat_parseAs(&tsm.sm, range, TARGET_FLOAT_IEEE_DOUBLE, "double", true, &cf);
 
-  TEST_ASSERT(!result, "ParseHostFloat_parse should fail");
+  TEST_ASSERT(!result, "ParseHostFloat_parseAs should fail");
   TEST_ASSERT(TestSourceMgr_hasErrors(&tsm), "Should have errors");
 
   // The error range starts at the literal and ends after the first invalid character, the 'x'.
@@ -534,10 +720,11 @@ static void test_overflow_any_rounding(void) {
       TestSourceMgr tsm;
       TestSourceMgr_init(&tsm);
       TestSourceMgr_setSource(&tsm, valid[j], "test.c");
-      ParsedFloat pf;
+      ParsedFloatKind kind;
+      ConstFloat cf;
       TEST_ASSERT(
-          ParseHostFloat_parse(&tsm.sm, TestSourceMgr_getSourceRange(&tsm), &pf),
-          "ParseHostFloat_parse should succeed");
+          parseBySuffix(&tsm.sm, TestSourceMgr_getSourceRange(&tsm), &kind, &cf),
+          "the parse should succeed");
       TEST_ASSERT(TestSourceMgr_getDiagnosticCount(&tsm) == 0, "Should report nothing");
       TestSourceMgr_done(&tsm);
     }
@@ -625,38 +812,36 @@ static void test_locale(void) {
 /// double rounds it to, and the halfway point then rounds to even, down to 1.
 #define ABOVE_HALFWAY "1.00000000000000011102230246251565404236316680908203125000001"
 
-/// \param pf A parsed double.
-/// \return its encoding.
-static uint64_t doubleBits(const ParsedFloat *pf) {
-  double d = host_double_to_double(pf->u.doubleValue);
-  uint64_t bits;
-  memcpy(&bits, &d, sizeof(bits));
-  return bits;
-}
-
-/// Parse \p source into \p kind with ParseHostFloat_parseAs(), reporting, and check that it
+/// Parse \p source into \p format with ParseHostFloat_parseAs(), reporting, and check that it
 /// succeeds with nothing reported.
 ///
 /// \param source The literal.
-/// \param kind The host type.
+/// \param format The format.
 /// \param typeName The name of its type.
 /// \return the value.
-static ParsedFloat parseAsSilently(const char *source, ParsedFloatKind kind, const char *typeName) {
+static ConstFloat
+parseAsSilently(const char *source, TargetFloatFormat format, const char *typeName) {
   TestSourceMgr tsm;
   TestSourceMgr_init(&tsm);
   TestSourceMgr_setSource(&tsm, source, "test.c");
-  ParsedFloat pf;
+  ConstFloat cf;
   bool result = ParseHostFloat_parseAs(
-      &tsm.sm, TestSourceMgr_getSourceRange(&tsm), kind, typeName, true, &pf);
+      &tsm.sm, TestSourceMgr_getSourceRange(&tsm), format, typeName, true, &cf);
   if (!result || TestSourceMgr_getDiagnosticCount(&tsm) != 0) {
     printf("  Literal: \"%s\"\n", source);
     TestSourceMgr_dumpDiagnostics(&tsm);
   }
   TEST_ASSERT(result, "ParseHostFloat_parseAs should succeed");
   TEST_ASSERT(TestSourceMgr_getDiagnosticCount(&tsm) == 0, "Should report nothing");
-  TEST_ASSERT(pf.kind == kind, "the value has the host type asked");
+  TEST_ASSERT(cf.format == format, "the value has the format asked");
   TestSourceMgr_done(&tsm);
-  return pf;
+  return cf;
+}
+
+/// \param cf A value.
+/// \return its encoding, as 64 bits.
+static uint64_t bitsOf(const ConstFloat *cf) {
+  return ConstFloat_toBits(cf).lo;
 }
 
 /// The limits in the warnings are the ones ConstFloat_format() prints with its default digits
@@ -684,37 +869,42 @@ static void test_range_limits(void) {
   }
 }
 
-/// A literal is parsed into the host type asked, whatever its suffix, naming the type given:
-/// a `long double` literal of a target whose long double is binary64 is parsed once, as a
-/// `double`, with the limits of binary64.
+/// A literal is parsed into the format asked, whatever its suffix, naming the type given: a
+/// `long double` literal of a target whose long double is binary64 is parsed once, into
+/// binary64, with the limits of binary64.
 static void test_parse_as(void) {
-  checkRange("1e999L", false, PARSED_DOUBLE, "long double", true);
-  checkRange("1e-400L", false, PARSED_DOUBLE, "long double", false);
-  checkRange("1e39", false, PARSED_FLOAT, "double", true);
-  ParsedFloat pf = parseAsSilently("1e-310L", PARSED_DOUBLE, "long double");
-  TEST_ASSERT(doubleBits(&pf) == 0x12688b70e62bu, "a subnormal long double of binary64");
-  pf = parseAsSilently("0x1.8p1f", PARSED_LDOUBLE, "float");
-  TEST_ASSERT(host_ldouble_to_ldouble(pf.u.ldoubleValue) == 3.0L, "a float literal as long double");
+  checkRange("1e999L", false, PARSED_LDOUBLE, TARGET_FLOAT_IEEE_DOUBLE, "long double", true);
+  checkRange("1e-400L", false, PARSED_LDOUBLE, TARGET_FLOAT_IEEE_DOUBLE, "long double", false);
+  checkRange("1e39", false, PARSED_DOUBLE, TARGET_FLOAT_IEEE_SINGLE, "double", true);
+  ConstFloat cf = parseAsSilently("1e-310L", TARGET_FLOAT_IEEE_DOUBLE, "long double");
+  TEST_ASSERT(bitsOf(&cf) == 0x12688b70e62bu, "a subnormal long double of binary64");
+  cf = parseAsSilently("0x1.8p1f", hostFormatOf(PARSED_LDOUBLE), "float");
+  TEST_ASSERT(hostValue(&cf) == 3.0L, "a float literal as long double");
 
   // One rounding, to binary64, whatever the host's long double.
-  pf = parseAsSilently(ABOVE_HALFWAY "L", PARSED_DOUBLE, "long double");
-  TEST_ASSERT(doubleBits(&pf) == 0x3ff0000000000001u, "rounded up, once");
+  cf = parseAsSilently(ABOVE_HALFWAY "L", TARGET_FLOAT_IEEE_DOUBLE, "long double");
+  TEST_ASSERT(bitsOf(&cf) == 0x3ff0000000000001u, "rounded up, once");
   if (LDBL_MANT_DIG == 64) {
     // Through x87's format the value would round twice, the other way.
-    pf = parseAsSilently(ABOVE_HALFWAY "L", PARSED_LDOUBLE, "long double");
-    double twice = (double)host_ldouble_to_ldouble(pf.u.ldoubleValue);
+    cf = parseAsSilently(ABOVE_HALFWAY "L", TARGET_FLOAT_X87_EXTENDED, "long double");
+    double twice = (double)hostValue(&cf);
     TEST_ASSERT(twice == 1.0, "rounded twice, the halfway point rounds to even");
   }
 
   // Without reports nothing is said, not even of a malformed literal.
-  static const char *const sources[] = {"1e999", "1e-400L", "1e+"};
+  static const char *const sources[] = {"1e999", "1e-400L", "0x1p-99999", "1e+"};
   for (unsigned i = 0; i != COUNT_OF(sources); ++i) {
     TestSourceMgr tsm;
     TestSourceMgr_init(&tsm);
     TestSourceMgr_setSource(&tsm, sources[i], "test.c");
     bool result = ParseHostFloat_parseAs(
-        &tsm.sm, TestSourceMgr_getSourceRange(&tsm), PARSED_DOUBLE, "double", false, &pf);
-    TEST_ASSERT(result == (i != 2), "only the malformed literal fails");
+        &tsm.sm,
+        TestSourceMgr_getSourceRange(&tsm),
+        TARGET_FLOAT_IEEE_DOUBLE,
+        "double",
+        false,
+        &cf);
+    TEST_ASSERT(result == (i != 3), "only the malformed literal fails");
     TEST_ASSERT(TestSourceMgr_getDiagnosticCount(&tsm) == 0, "nothing is reported");
     TestSourceMgr_done(&tsm);
   }
@@ -727,7 +917,7 @@ static void test_errno_kept(void) {
   TEST_ASSERT(errno == 4242, "errno is kept by a parse that overflows");
   checkTooSmall("1e-400", PARSED_DOUBLE, "double");
   TEST_ASSERT(errno == 4242, "errno is kept by a parse that underflows to zero");
-  parseAsSilently("1e-310", PARSED_DOUBLE, "double");
+  parseAsSilently("1e-310", TARGET_FLOAT_IEEE_DOUBLE, "double");
   TEST_ASSERT(errno == 4242, "errno is kept by a parse with a subnormal result");
   errno = 0;
 }
@@ -739,20 +929,19 @@ static void test_flushing_environment(void) {
   bool flushing = FloatFixture_enterFlushing(&original);
   fenv_t before;
   fegetenv(&before);
-  ParsedFloat d = parseAsSilently("1e-310", PARSED_DOUBLE, "double");
-  ParsedFloat f = parseAsSilently("1e-40f", PARSED_FLOAT, "float");
-  ParsedFloat tmin = parseAsSilently("4.9406564584124654e-324", PARSED_DOUBLE, "double");
+  ConstFloat d = parseAsSilently("1e-310", TARGET_FLOAT_IEEE_DOUBLE, "double");
+  ConstFloat f = parseAsSilently("1e-40f", TARGET_FLOAT_IEEE_SINGLE, "float");
+  ConstFloat tmin = parseAsSilently("4.9406564584124654e-324", TARGET_FLOAT_IEEE_DOUBLE, "double");
+  ConstFloat hex = parseAsSilently("0x1.00000000000008p-1075", TARGET_FLOAT_IEEE_DOUBLE, "double");
   fenv_t after;
   fegetenv(&after);
   fesetenv(&original);
   if (!flushing)
     printf("  This host's environment cannot be set to flush subnormals\n");
-  float fv = host_float_to_float(f.u.floatValue);
-  uint32_t fbits;
-  memcpy(&fbits, &fv, sizeof(fbits));
-  TEST_ASSERT(doubleBits(&d) == 0x12688b70e62bu, "1e-310 keeps its subnormal value");
-  TEST_ASSERT(fbits == 0x116c2u, "1e-40f keeps its subnormal value");
-  TEST_ASSERT(doubleBits(&tmin) == 1, "the smallest subnormal keeps its value");
+  TEST_ASSERT(bitsOf(&d) == 0x12688b70e62bu, "1e-310 keeps its subnormal value");
+  TEST_ASSERT(bitsOf(&f) == 0x116c2u, "1e-40f keeps its subnormal value");
+  TEST_ASSERT(bitsOf(&tmin) == 1, "the smallest subnormal keeps its value");
+  TEST_ASSERT(bitsOf(&hex) == 1, "a hexadecimal subnormal keeps its value");
   TEST_ASSERT(FloatFixture_sameEnv(&before, &after), "the environment is restored");
 }
 
@@ -766,6 +955,7 @@ int test_parsehostfloat_main(void) {
   test_edge_cases();
   test_invalid_literals();
   test_hex_floats();
+  test_hex_exact();
   test_hex_floats_need_exponent();
   test_overflow();
   test_validate();

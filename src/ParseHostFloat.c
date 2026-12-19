@@ -1,9 +1,12 @@
 /// \file ParseHostFloat.c
 /// Implementation of C11 floating-point literal parsing.
 ///
-/// The syntax of the literal is validated here according to C11 6.4.4.2; the value is then
-/// computed by the C library (strtof_l/strtod_l/strtold_l in the "C" locale), in the
-/// floating-point environment FloatEnv_enter() sets: rounding to nearest, subnormals kept.
+/// The syntax of the literal is validated here according to C11 6.4.4.2. The value of a
+/// hexadecimal literal is then computed in integer code: its digits as an integer significand
+/// with a sticky bit for the digits beyond 128 bits, and its binary exponent, rounded once by
+/// ConstFloat_round(). That of a decimal literal is computed by the C library
+/// (strtof_l/strtod_l/strtold_l in the "C" locale), in the floating-point environment
+/// FloatEnv_enter() sets: rounding to nearest, subnormals kept.
 
 // glibc only declares the *_l parsing functions with _GNU_SOURCE. It must be defined before the
 // first system header is included, so it goes ahead of everything.
@@ -13,12 +16,11 @@
 
 #include "ParseHostFloat.h"
 
+#include "ConstFloatHost.h"
 #include "FloatEnv.h"
 #include "xmalloc.h"
 
 #include <assert.h>
-#include <errno.h>
-#include <float.h>
 #include <locale.h>
 #include <stdatomic.h>
 #include <stdio.h>
@@ -73,6 +75,12 @@ static bool isHexDigit(char ch) {
   return isDecDigit(ch) || (lower >= 'a' && lower <= 'f');
 }
 
+/// \param r A literal.
+/// \return whether it starts as a hexadecimal one, with `0x` or `0X`.
+static bool isHexLiteral(SMRange r) {
+  return SMRange_size(r) >= 2 && r.start[0] == '0' && (r.start[1] | 0x20) == 'x';
+}
+
 /// Report an "invalid floating-point constant" error for the literal \p r, with the range ending
 /// just after \p bad, the first invalid character (or at the end of the literal if \p bad is its
 /// end).
@@ -102,7 +110,7 @@ static bool validateFloat(SourceMgr *sm, SMRange r, char *suffix) {
   char expChar;
 
   *suffix = 0;
-  if (end - p >= 2 && p[0] == '0' && (p[1] | 0x20) == 'x') {
+  if (isHexLiteral(r)) {
     // Hexadecimal: the binary exponent is mandatory.
     expChar = 'p';
     p += 2;
@@ -200,114 +208,170 @@ const char *ParseHostFloat_rangeLimit(TargetFloatFormat format, bool largest) {
   return kRangeLimits[format][largest ? 0 : 1];
 }
 
-/// \param kind A host type.
-/// \return its format, which must be one of the four of TargetFloatFormat (float and double are
-///   binary32 and binary64 on every host subc runs on).
-static TargetFloatFormat hostFormat(ParsedFloatKind kind) {
-  switch (kind) {
-  case PARSED_FLOAT:
-    return TARGET_FLOAT_IEEE_SINGLE;
-  case PARSED_DOUBLE:
-    return TARGET_FLOAT_IEEE_DOUBLE;
-  case PARSED_LDOUBLE:
-    break;
-  }
-  assert(
-      (LDBL_MANT_DIG == 53 || LDBL_MANT_DIG == 64 || LDBL_MANT_DIG == 113) &&
-      "long double has one of the formats");
-  return LDBL_MANT_DIG == 53 ? TARGET_FLOAT_IEEE_DOUBLE
-      : LDBL_MANT_DIG == 64  ? TARGET_FLOAT_X87_EXTENDED
-                             : TARGET_FLOAT_IEEE_QUAD;
+/// \param ch A hexadecimal digit.
+/// \return its value.
+static unsigned hexDigitValue(char ch) {
+  return isDecDigit(ch) ? (unsigned)(ch - '0') : (unsigned)((ch | 0x20) - 'a' + 10);
 }
 
-/// Set \p pf to the result of a malformed literal: the double 0.0.
+/// The largest magnitude of a binary exponent that is read: any larger one gives an infinity or
+/// a zero just the same, whatever the digits.
+#define MAX_HEX_EXPONENT 0x40000000
+
+/// Compute the value of a well-formed hexadecimal literal, rounded once into \p format.
 ///
-/// \param pf The result.
-static void setErrorResult(ParsedFloat *pf) {
-  memset(pf, 0, sizeof(ParsedFloat));
-  pf->kind = PARSED_DOUBLE;
-  pf->u.doubleValue = host_double_from_double(0.0);
+/// \param r The literal, validated.
+/// \param format The format.
+/// \param out Receives the value.
+static void parseHex(SMRange r, TargetFloatFormat format, ConstFloat *out) {
+  const char *p = r.start + 2;
+  // The value is significand * 2^exponent, plus less than 2^exponent if sticky.
+  Int128 significand = Int128_fromU64(0);
+  bool sticky = false;
+  int64_t exponent = 0;
+  bool point = false;
+  for (;; ++p) {
+    if (*p == '.') {
+      point = true;
+      continue;
+    }
+    if ((*p | 0x20) == 'p')
+      break;
+    unsigned digit = hexDigitValue(*p);
+    if (Int128_isZero(significand) && digit == 0) {
+      // A leading zero adds no significant bit.
+      if (point)
+        exponent -= 4;
+    } else if (!(significand.hi >> 60)) {
+      significand = Int128_or(Int128_shl(significand, 4), Int128_fromU64(digit));
+      if (point)
+        exponent -= 4;
+    } else {
+      // Beyond 124 bits the digits only break ties.
+      sticky = sticky || digit != 0;
+      if (!point)
+        exponent += 4;
+    }
+  }
+  ++p;
+  bool negative = *p == '-';
+  if (*p == '+' || *p == '-')
+    ++p;
+  int64_t binary = 0;
+  for (; p != r.end && isDecDigit(*p); ++p) {
+    if (binary < MAX_HEX_EXPONENT)
+      binary = binary * 10 + (*p - '0');
+  }
+  exponent += negative ? -binary : binary;
+  ConstFloat_round(format, significand, sticky, exponent, out);
 }
 
-bool ParseHostFloat_parseAs(
-    SourceMgr *sm,
-    SMRange range,
-    ParsedFloatKind hostKind,
-    const char *typeName,
-    bool report,
-    ParsedFloat *pf) {
-  assert((!report || sm != NULL) && "sm must not be NULL");
-  assert(pf != NULL && "pf must not be NULL");
-  if (!report)
-    sm = NULL;
-
-  setErrorResult(pf);
-  char suffix;
-  if (!validateFloat(sm, range, &suffix))
-    return false;
-
+/// Convert a well-formed decimal literal into the host type of exactly \p format with the C
+/// library, and decode it.
+///
+/// \param r The literal, validated.
+/// \param suffix Whether it has a suffix.
+/// \param kind The host type of exactly \p format.
+/// \param format The format.
+/// \param out Receives the value.
+static void parseDecimal(
+    SMRange r,
+    bool suffix,
+    ParsedFloatKind kind,
+    TargetFloatFormat format,
+    ConstFloat *out) {
   // Create a null-terminated copy without the suffix for the standard library parsing functions.
   // Use a small stack buffer for typical literals to avoid heap allocation.
-  // TODO: Replace with custom floating-point parsing for better portability.
-  size_t len = SMRange_size(range) - (suffix != 0);
+  size_t len = SMRange_size(r) - suffix;
   char storage[32];
   char *buf = storage;
   if (len > sizeof(storage) - 1)
     buf = xmalloc(len + 1);
-  memcpy(buf, range.start, len);
+  memcpy(buf, r.start, len);
   buf[len] = 0;
 
   char *endPtr = NULL;
-  bool overflow = false;
-  bool underflow = false;
   ParsedFloat res;
   memset(&res, 0, sizeof(res));
-  res.kind = hostKind;
+  res.kind = kind;
 
   // The process locale and the calling thread's locale and floating-point environment may have
   // been changed by any code in the process, so don't depend on them. Convert in the "C" locale,
   // in subc's environment (C11 F.7.2 asks for the same rounding as strtod in the default
-  // environment); classify the result there too, since a caller's denormals-are-zero would
-  // make a subnormal result compare equal to zero. The caller's environment and errno are
-  // restored before anything is reported.
+  // environment); decode the result there too, since a caller's denormals-are-zero would make a
+  // subnormal result read as zero. The caller's environment and errno are restored before
+  // anything is reported. An out-of-range value is told by the decoded result: the C library
+  // returns HUGE_VAL* for an overflow when rounding to nearest (C11 7.22.1.3p10), the infinity
+  // of the type.
   locale_t cLocale = getCLocale();
   FloatEnvSaved saved;
   FloatEnv_enter(&saved);
-
-  // ERANGE means overflow or underflow. When rounding to nearest, overflow returns HUGE_VAL*
-  // (C11 7.22.1.3p10), the infinity of the type, while underflow returns a value no larger than
-  // the smallest normalized one. A valid literal has no sign, so a result above 1 tells overflow
-  // apart, and a result of zero tells an underflow to zero apart from a subnormal result.
-  errno = 0;
-  switch (hostKind) {
-  case PARSED_FLOAT: {
-    float v = strtof_l(buf, &endPtr, cLocale);
-    overflow = errno == ERANGE && v > 1.0f;
-    underflow = errno == ERANGE && v == 0.0f;
-    res.u.floatValue = host_float_from_float(v);
+  switch (kind) {
+  case PARSED_FLOAT:
+    res.u.floatValue = host_float_from_float(strtof_l(buf, &endPtr, cLocale));
+    break;
+  case PARSED_DOUBLE:
+    res.u.doubleValue = host_double_from_double(strtod_l(buf, &endPtr, cLocale));
+    break;
+  case PARSED_LDOUBLE:
+    res.u.ldoubleValue = host_ldouble_from_ldouble(strtold_l(buf, &endPtr, cLocale));
     break;
   }
-  case PARSED_DOUBLE: {
-    double v = strtod_l(buf, &endPtr, cLocale);
-    overflow = errno == ERANGE && v > 1.0;
-    underflow = errno == ERANGE && v == 0.0;
-    res.u.doubleValue = host_double_from_double(v);
-    break;
-  }
-  case PARSED_LDOUBLE: {
-    long double v = strtold_l(buf, &endPtr, cLocale);
-    overflow = errno == ERANGE && v > 1.0L;
-    underflow = errno == ERANGE && v == 0.0L;
-    res.u.ldoubleValue = host_ldouble_from_ldouble(v);
-    break;
-  }
-  }
+  ConstFloatHost_fromParsed(&res, format, out);
   FloatEnv_leave(&saved);
   assert(endPtr == buf + len && "a validated literal must be consumed entirely");
 
   if (buf != storage)
     free(buf);
+}
 
+/// \param r A well-formed literal.
+/// \return whether its significand has a digit other than zero.
+static bool hasNonZeroDigit(SMRange r) {
+  const char *p = r.start;
+  bool hex = isHexLiteral(r);
+  if (hex)
+    p += 2;
+  for (; p != r.end; ++p) {
+    if (*p == '.')
+      continue;
+    if (hex ? !isHexDigit(*p) : !isDecDigit(*p))
+      break;
+    if (*p != '0')
+      return true;
+  }
+  return false;
+}
+
+bool ParseHostFloat_parseAs(
+    SourceMgr *sm,
+    SMRange range,
+    TargetFloatFormat format,
+    const char *typeName,
+    bool report,
+    ConstFloat *out) {
+  assert((!report || sm != NULL) && "sm must not be NULL");
+  assert(out != NULL && "out must not be NULL");
+  if (!report)
+    sm = NULL;
+
+  memset(out, 0, sizeof(*out));
+  out->format = format;
+  out->cls = CONST_FLOAT_ZERO;
+  char suffix;
+  if (!validateFloat(sm, range, &suffix))
+    return false;
+
+  ParsedFloatKind kind;
+  if (isHexLiteral(range))
+    parseHex(range, format, out);
+  else if (ConstFloatHost_parsedKind(format, &kind))
+    parseDecimal(range, suffix != 0, kind, format, out);
+  else
+    out->cls = CONST_FLOAT_UNKNOWN;
+
+  bool overflow = out->cls == CONST_FLOAT_INF;
+  bool underflow = out->cls == CONST_FLOAT_ZERO && hasNonZeroDigit(range);
   if (sm && (overflow || underflow)) {
     SourceMgr_reportWarningWithRange(
         sm,
@@ -317,21 +381,7 @@ bool ParseHostFloat_parseAs(
         overflow ? "large" : "small",
         typeName,
         overflow ? "maximum" : "minimum",
-        ParseHostFloat_rangeLimit(hostFormat(hostKind), overflow));
+        ParseHostFloat_rangeLimit(format, overflow));
   }
-
-  *pf = res;
   return true;
-}
-
-bool ParseHostFloat_parse(SourceMgr *sm, SMRange range, ParsedFloat *pf) {
-  assert(sm != NULL && "sm must not be NULL");
-  ParsedFloatKind kind;
-  if (!ParseHostFloat_validate(sm, range, &kind)) {
-    setErrorResult(pf);
-    return false;
-  }
-  static const char *const typeNames[] = {
-      [PARSED_FLOAT] = "float", [PARSED_DOUBLE] = "double", [PARSED_LDOUBLE] = "long double"};
-  return ParseHostFloat_parseAs(sm, range, kind, typeNames[kind], true, pf);
 }

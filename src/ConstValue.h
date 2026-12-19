@@ -299,6 +299,24 @@ bool ConstFloat_canFold(TargetFloatFormat format);
 ///   (24, 53, 64, 113).
 unsigned ConstFloat_precision(TargetFloatFormat format);
 
+/// Round a positive value once into a format, to nearest, ties to even, in integer code, for
+/// every format whether this host has it or not: a value below the smallest subnormal one but
+/// above half of it gives the smallest subnormal value, one no greater than half of it +0, and
+/// one that rounds above the largest finite value +infinity.
+///
+/// \param format The format.
+/// \param significand The significand of the value; 0 gives +0.
+/// \param sticky Whether the value exceeds significand * 2^exponent by less than 2^exponent: it
+///   breaks a tie. Only with a significand of more than 124 bits.
+/// \param exponent The exponent of the least significant bit of \p significand.
+/// \param out Receives the value (must not be NULL).
+void ConstFloat_round(
+    TargetFloatFormat format,
+    Int128 significand,
+    bool sticky,
+    int64_t exponent,
+    ConstFloat *out);
+
 /// Decode the encoding of a value. Any encoding is accepted, signaling NaNs included. x87's
 /// pseudo-denormals are decoded by their value; its encodings that lack the integer bit outside
 /// the zeros and subnormals are NaNs, as APFloat decodes them: the pseudo-infinity (the signaling
@@ -514,10 +532,11 @@ void ConstValue_initFloat(ConstValue *v, TypeTable *tt, QualType type, const Con
 const ConstFloat *ConstValue_float(const ConstValue *v);
 
 /// Initialize \p out as the value of a floating literal of type \p type: the literal parsed
-/// once into the target's format of \p type, rounded to nearest, as Clang computes it (an
-/// out-of-range value is an infinity or a zero), whatever the calling thread's floating-point
-/// environment. It is unknown (see ConstValue::known), its cause \p type, where this host has
-/// no type of that format (see ConstFloat_canFold()).
+/// once into the target's format of \p type by ParseHostFloat_parseAs(), rounded to nearest, as
+/// Clang computes it (an out-of-range value is an infinity or a zero), whatever the calling
+/// thread's floating-point environment. It is unknown (see ConstValue::known), its cause
+/// \p type, where this host has no type of that format (see ConstFloat_canFold()), as every
+/// value of that format is, even that of a hexadecimal literal, which the parse computes.
 ///
 /// It reports nothing: the token stream has checked the literal and reported its errors and
 /// its range warnings already, with the same parse.

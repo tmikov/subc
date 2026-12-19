@@ -120,6 +120,67 @@ bool ConstFloat_canFold(TargetFloatFormat format) {
   return ConstFloatHost_hasFormat(format);
 }
 
+void ConstFloat_round(
+    TargetFloatFormat format,
+    Int128 significand,
+    bool sticky,
+    int64_t exponent,
+    ConstFloat *out) {
+  const FormatInfo *fi = formatInfo(format);
+  unsigned len = bitLength(significand);
+  assert((!sticky || len > 124) && "a sticky bit only below more than 124 bits");
+  if (len == 0) {
+    makeClass(out, format, CONST_FLOAT_ZERO, false);
+    return;
+  }
+  int64_t emax = fi->bias, emin = 1 - fi->bias, p = fi->precision;
+  // The exponent of the most significant bit; well above the largest finite value or well below
+  // the smallest subnormal one the result is known without rounding (and the shifts below stay
+  // small).
+  int64_t top = exponent + (int64_t)len - 1;
+  if (top > emax + 1) {
+    makeClass(out, format, CONST_FLOAT_INF, false);
+    return;
+  }
+  if (top < emin - p - 1) {
+    makeClass(out, format, CONST_FLOAT_ZERO, false);
+    return;
+  }
+  // The exponent of the least significant bit the result keeps: of a normal value, precision
+  // bits down from the top; of a subnormal one, that of the smallest subnormal value.
+  int64_t lsb = top - (p - 1) > emin - (p - 1) ? top - (p - 1) : emin - (p - 1);
+  int64_t shift = lsb - exponent;
+  Int128 kept = significand;
+  if (shift > 0) {
+    // At most 129 after the checks above. The bit below the kept ones decides, with the bits
+    // below it and the sticky bit to tell a tie apart.
+    unsigned n = (unsigned)shift;
+    kept = n >= 128 ? Int128_fromU64(0) : Int128_lshr(significand, n);
+    bool half = false, below = sticky;
+    if (n <= 128) {
+      half = (Int128_lshr(significand, n - 1).lo & 1) != 0;
+      if (n > 1)
+        below = below || !Int128_isZero(Int128_and(significand, lowMask(n - 1)));
+    }
+    // Rounding up may carry into a bit above the precision: the value is then a power of two.
+    if (half && (below || (kept.lo & 1)))
+      kept = Int128_add(kept, Int128_fromU64(1));
+  } else {
+    // Exact: every bit is kept.
+    assert(!sticky && "a sticky bit below the kept bits");
+    lsb = exponent;
+  }
+  if (Int128_isZero(kept)) {
+    makeClass(out, format, CONST_FLOAT_ZERO, false);
+    return;
+  }
+  if (lsb + (int64_t)bitLength(kept) - 1 > emax) {
+    makeClass(out, format, CONST_FLOAT_INF, false);
+    return;
+  }
+  makeFinite(out, format, false, kept, (int32_t)lsb);
+}
+
 unsigned ConstFloat_precision(TargetFloatFormat format) {
   return formatInfo(format)->precision;
 }
@@ -714,22 +775,8 @@ void ConstValue_fromFloatLiteral(
     SMRange range,
     QualType type,
     ConstValue *out) {
-  TargetFloatFormat format = ConstValue_floatFormat(tt, type);
-  ParsedFloatKind hostKind;
   ConstFloat f;
-  if (!ConstFloatHost_parsedKind(format, &hostKind)) {
-    makeClass(&f, format, CONST_FLOAT_UNKNOWN, false);
-  } else {
-    // The parse switches the environment itself; the decoding needs it too: a caller's
-    // denormals-are-zero would read a subnormal value as zero.
-    FloatEnvSaved saved;
-    FloatEnv_enter(&saved);
-    ParsedFloat pf;
-    if (ParseHostFloat_parseAs(sm, range, hostKind, NULL, false, &pf))
-      ConstFloatHost_fromParsed(&pf, format, &f);
-    else
-      makeClass(&f, format, CONST_FLOAT_ZERO, false);
-    FloatEnv_leave(&saved);
-  }
+  // A malformed literal gives +0.
+  ParseHostFloat_parseAs(sm, range, ConstValue_floatFormat(tt, type), NULL, false, &f);
   ConstValue_initFloat(out, tt, type, &f);
 }

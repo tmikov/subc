@@ -5,7 +5,6 @@
 
 #include "TokenStream.h"
 
-#include "ConstFloatHost.h"
 #include "ParseHostFloat.h"
 #include "ParseHostInt.h"
 
@@ -19,10 +18,10 @@
 static const char *const kFloatTypeNames[] =
     {[PARSED_FLOAT] = "float", [PARSED_DOUBLE] = "double", [PARSED_LDOUBLE] = "long double"};
 
-/// Check a floating constant, reporting its errors. Its value is computed in the host type of
-/// exactly the target's format of its type, as ConstValue_fromFloatLiteral() computes it, so
-/// that one too large or too small for the type is diagnosed. Where this host has no type of
-/// that format, only the form of the constant is checked.
+/// Check a floating constant, reporting its errors. Its value is computed in the target's
+/// format of its type, as ConstValue_fromFloatLiteral() computes it, so that one too large or
+/// too small for the type is diagnosed; a decimal one only where this host has a type of that
+/// format (see ParseHostFloat_parseAs()), elsewhere only its form is checked.
 ///
 /// \param ts The stream.
 /// \param range The constant: a pp-number.
@@ -31,11 +30,9 @@ static const char *const kFloatTypeNames[] =
 static bool checkFloatingConstant(TokenStream *ts, SMRange range, ParsedFloatKind *kind) {
   if (!ParseHostFloat_validate(ts->sm_, range, kind))
     return false;
-  if (!ts->floatChecked_[*kind])
-    return true;
-  ParsedFloat num;
+  ConstFloat value;
   return ParseHostFloat_parseAs(
-      ts->sm_, range, ts->floatHostKinds_[*kind], kFloatTypeNames[*kind], true, &num);
+      ts->sm_, range, ts->floatFormats_[*kind], kFloatTypeNames[*kind], true, &value);
 }
 
 const char *CToken_kindName(int kind) {
@@ -65,18 +62,11 @@ void TokenStream_init(TokenStream *ts, PP *pp, IdentTable *idents, const Target 
   ts->sm_ = PP_getSourceMgr(pp);
   ts->idents_ = idents;
   ts->charSigned_ = !target || target->charSigned;
-  for (int k = PARSED_FLOAT; k <= PARSED_LDOUBLE; ++k) {
-    if (!target) {
-      ts->floatChecked_[k] = true;
-      ts->floatHostKinds_[k] = (ParsedFloatKind)k;
-      continue;
-    }
-    TargetFloatFormat format = k == PARSED_FLOAT ? target->floatFormat
-        : k == PARSED_DOUBLE                     ? target->doubleFormat
-                                                 : target->longDoubleFormat;
-    ts->floatHostKinds_[k] = PARSED_DOUBLE;
-    ts->floatChecked_[k] = ConstFloatHost_parsedKind(format, &ts->floatHostKinds_[k]);
-  }
+  const Target *formats = target ? target : Target_getHost();
+  ts->floatFormats_[PARSED_FLOAT] = formats ? formats->floatFormat : TARGET_FLOAT_IEEE_SINGLE;
+  ts->floatFormats_[PARSED_DOUBLE] = formats ? formats->doubleFormat : TARGET_FLOAT_IEEE_DOUBLE;
+  ts->floatFormats_[PARSED_LDOUBLE] =
+      formats ? formats->longDoubleFormat : TARGET_FLOAT_IEEE_DOUBLE;
   // ParseHostInt_parse() accepts up to 2^64-1, the largest value of unsigned long long, which
   // has 64 bits on every target: no constant it accepts is too large for every type.
   assert((!target || target->longLongSize == 8) && "long long has 64 bits");

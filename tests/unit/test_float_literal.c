@@ -9,6 +9,7 @@
 
 #include "FloatFixture.h"
 #include "PPFixture.h"
+#include "ParseHostFloat.h"
 #include "TokenStream.h"
 #include "test_common.h"
 
@@ -183,11 +184,85 @@ static void test_flushing_environment(void) {
   LiteralFixture_done(&f);
 }
 
+/// A hexadecimal literal just above half the smallest subnormal value of a format, which the C
+/// library rounds to zero, and the encoding of the smallest subnormal value Clang gives it.
+typedef struct HalfMinRow {
+  /// The target.
+  const char *target;
+  /// The literals of `float`, `double` and `long double`.
+  const char *source;
+  /// The encodings of their values.
+  const char *bits[3];
+} HalfMinRow;
+
+/// Hexadecimal literals are rounded exactly into the target's formats, on every target, and the
+/// token stream checks their range with the same parse, so it says nothing of them; where this
+/// host lacks the format, the value of the parse is known all the same, though the constant is
+/// not (see ConstValue::known).
+static void test_hex_half_min(void) {
+  static const HalfMinRow rows[] = {
+      {"x86_64-linux-gnu",
+       "0x1.000001p-150f 0x1.00000000000008p-1075 0x1.0000000000000001p-16446L",
+       {"00000001", "0000000000000001", "00000000000000000001"}},
+      {"x86_64-apple-macos",
+       "0x1.000001p-150f 0x1.00000000000008p-1075 0x1.0000000000000001p-16446L",
+       {"00000001", "0000000000000001", "00000000000000000001"}},
+      {"arm64-apple-macos",
+       "0x1.000001p-150f 0x1.00000000000008p-1075 0x1.00000000000008p-1075L",
+       {"00000001", "0000000000000001", "0000000000000001"}},
+      {"aarch64-linux-gnu",
+       "0x1.000001p-150f 0x1.00000000000008p-1075 0x1.0000000000000000000000000001p-16495L",
+       {"00000001", "0000000000000001", "00000000000000000000000000000001"}},
+  };
+  for (unsigned i = 0; i != COUNT_OF(rows); ++i) {
+    LiteralFixture f;
+    LiteralFixture_init(&f, rows[i].target, rows[i].source);
+    for (unsigned k = 0; k != 3; ++k) {
+      const CToken *tok = TokenStream_peek(&f.ts, 0);
+      ConstFloat parsed;
+      TargetFloatFormat format = k == 0 ? TypeTable_target(&f.types.tt)->floatFormat
+          : k == 1                      ? TypeTable_target(&f.types.tt)->doubleFormat
+                                        : TypeTable_target(&f.types.tt)->longDoubleFormat;
+      bool ok = ParseHostFloat_parseAs(NULL, tok->range, format, NULL, false, &parsed);
+      TEST_ASSERT(ok && parsed.cls == CONST_FLOAT_FINITE, "the parse knows the value");
+      TEST_ASSERT(
+          Int128_ucmp(ConstFloat_toBits(&parsed), FloatFixture_hex(rows[i].bits[k])) == 0,
+          "the parse gives the smallest subnormal value");
+      ConstValue v = nextLiteral(&f);
+      TEST_ASSERT(
+          ConstValue_isKnown(&v) == ConstFloat_canFold(format), "known where this host folds");
+      if (ConstValue_isKnown(&v))
+        TEST_ASSERT(hasBits(&v, rows[i].bits[k]), "the smallest subnormal value");
+    }
+    expectWarning(&f, NULL);
+    LiteralFixture_done(&f);
+  }
+}
+
+/// A hexadecimal literal out of the range of AArch64 Linux's binary128 long double is reported,
+/// with the limit of binary128, whether this host has that format or not; a decimal one only
+/// where it has.
+static void test_hex_range_any_host(void) {
+  LiteralFixture f;
+  LiteralFixture_init(&f, "aarch64-linux-gnu", "0x1.ffffffffffffffffffffffffffff8p16383L");
+  ConstValue v = nextLiteral(&f);
+  TEST_ASSERT(
+      ConstValue_isKnown(&v) == ConstFloat_canFold(TARGET_FLOAT_IEEE_QUAD),
+      "known where this host folds");
+  expectWarning(
+      &f,
+      "magnitude of floating-point constant too large for type 'long double'; maximum is "
+      "1.18973149535723176508575932662800702E+4932");
+  LiteralFixture_done(&f);
+}
+
 int test_float_literal_main(void) {
   test_binary64_long_double();
   test_binary128_long_double();
   test_one_warning();
   test_flushing_environment();
+  test_hex_half_min();
+  test_hex_range_any_host();
   TEST_PASS();
   return 0;
 }
