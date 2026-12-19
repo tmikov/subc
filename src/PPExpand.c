@@ -949,6 +949,21 @@ void PP_freeInvocations(PP *pp) {
   pp->freeInvocations_ = NULL;
 }
 
+/// Finish an invocation of a function-like macro whose arguments could not be collected. It is
+/// not inlined into expandFunctionLike(): the status would then stay live across the call of
+/// releaseInvocation() and cost a register save in the frame of every level of recursion.
+///
+/// \param pp The preprocessor.
+/// \param inv The record of the invocation; given back.
+/// \param status What collectArgs() returned; not ARGS_OK.
+/// \return false if the invocation failed and gives its macro name (see
+///   PP::expandingPragmaOperand_).
+static COMPILER_NEVER_INLINE bool failInvocation(PP *pp, PPInvocation *inv, PPArgsStatus status) {
+  bool result = status != ARGS_WRONG_COUNT || !pp->expandingPragmaOperand_;
+  releaseInvocation(pp, inv);
+  return result;
+}
+
 /// Expand an invocation of a function-like macro whose '(' has just been read: collect and
 /// substitute the arguments, and push the expansion as a context.
 ///
@@ -965,12 +980,10 @@ static bool expandFunctionLike(PP *pp, PPMacro *macro, const Token *name) {
   inv->def = *macro;
 
   PPArgsStatus status = collectArgs(pp, &inv->def, name, &inv->args);
-  // The status is not kept across substitute(), which recurses: the frame stays as small as it
-  // was before it existed.
-  if (UNLIKELY(status != ARGS_OK)) {
-    releaseInvocation(pp, inv);
-    return status != ARGS_WRONG_COUNT || !pp->expandingPragmaOperand_;
-  }
+  // The status is not kept across substitute(), which recurses, nor across a call on this path:
+  // the frame stays as small as it was before it existed.
+  if (UNLIKELY(status != ARGS_OK))
+    return failInvocation(pp, inv, status);
   VarSizeVector_initCapacity(&inv->out, sizeof(Token), 0);
   // The macro is still enabled here, so it is expanded in its arguments (C11 6.10.3.1).
   substitute(pp, &inv->def, &inv->args, name, &inv->out);
