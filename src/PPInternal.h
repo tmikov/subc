@@ -768,7 +768,8 @@ void PP_popAllContexts(PP *pp);
 
 /// Evaluate the rest of the current directive as the expression of #if or #elif (C11
 /// 6.10.1p4): macro-expand its tokens, evaluate `defined`, and compute the value. A character
-/// constant follows the target's signedness of plain char (see PP_setTarget()).
+/// constant follows the target's signedness of plain char or its type of wchar_t (see
+/// PP_setTarget()).
 ///
 /// \param pp The preprocessor. The current token of its lexer is the last token of the
 ///   directive before the expression (the directive name). The expansion stack is empty.

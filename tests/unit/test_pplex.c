@@ -322,6 +322,67 @@ static void test_literal_errors(void) {
   Fixture_done(&f);
 }
 
+/// Check that the NUL-terminated \p src has exactly one diagnostic, the error \p message at
+/// \p offset bytes from its start.
+static void checkErrorAtOffset(const char *src, size_t offset, const char *message) {
+  LexFixture f;
+  Fixture_init(&f, src);
+  StringBuffer out;
+  StringBuffer_init(&out);
+  lexRest(&f, false, &out);
+  const char *base = BufferZ_getStart(&f.sb->buffer);
+  const CapturedDiagnostic *d = TestSourceMgr_getDiagnostic(&f.tsm, 0);
+  if (TestSourceMgr_getDiagnosticCount(&f.tsm) != 1 || d->primaryLoc != base + offset ||
+      strcmp(d->message, message) != 0) {
+    printf("  source: '%s'\n", src);
+    TestSourceMgr_dumpDiagnostics(&f.tsm);
+    TEST_FAIL("unexpected diagnostic");
+  }
+  StringBuffer_done(&out);
+  Fixture_done(&f);
+}
+
+/// The encoding prefixes of C11: a prefix immediately followed by a quote is part of the literal;
+/// anything else is an identifier followed by whatever follows it.
+static void test_prefixed_literals(void) {
+  checkLex(
+      "u8\"a\" u\"b\" U\"c\" L\"d\"",
+      "STRING(u8\"a\") _ STRING(u\"b\") _ STRING(U\"c\") _ STRING(L\"d\")");
+  checkLex("u'a' U'b' L'c'", "CHAR_CONST(u'a') _ CHAR_CONST(U'b') _ CHAR_CONST(L'c')");
+  // C11 has no u8 character constant.
+  checkLex("u8'a'", "IDENT(u8) CHAR_CONST('a')");
+  checkLex("u \"a\"", "IDENT(u) _ STRING(\"a\")");
+  checkLex("U8\"a\"", "IDENT(U8) STRING(\"a\")");
+  checkLex("l\"a\"", "IDENT(l) STRING(\"a\")");
+  checkLex("uu\"a\"", "IDENT(uu) STRING(\"a\")");
+  checkLex("Lu\"a\"", "IDENT(Lu) STRING(\"a\")");
+  checkLex("u8x\"a\"", "IDENT(u8x) STRING(\"a\")");
+  checkLex("u8 'a'", "IDENT(u8) _ CHAR_CONST('a')");
+  // A prefix at the end of the buffer, and before a splice.
+  checkLex("u", "IDENT(u)");
+  checkLex("U", "IDENT(U)");
+  checkLex("u8", "IDENT(u8)");
+  checkLex("u\\\n\"x\"", "STRING(u\"x\") $");
+  checkLex("u8\\\n\"x\"", "STRING(u8\"x\") $");
+  checkLex("U\\\n'x'", "CHAR_CONST(U'x') $");
+  // The flags are those of the unprefixed literal.
+  checkLex(
+      "u8\"\\n\" u'\\'' U\"a\\\"b\"",
+      "STRING(u8\"\\n\")X _ CHAR_CONST(u'\\'')X _ STRING(U\"a\\\"b\")X");
+  checkLexErrors("u''x", "CHAR_CONST(u'')E IDENT(x)", 1);
+  checkLexErrors("L\"abc\nx", "STRING(L\"abc)E $ IDENT(x)", 1);
+  checkLexErrors("u8\"abc\nx", "STRING(u8\"abc)E $ IDENT(x)", 1);
+  checkLexErrors("U'a\nx", "CHAR_CONST(U'a)E $ IDENT(x)", 1);
+  // The errors are at the same place relative to the quote as for the unprefixed literal.
+  checkErrorAtOffset("\"abc\n", 4, "unterminated string literal");
+  checkErrorAtOffset("L\"abc\n", 5, "unterminated string literal");
+  checkErrorAtOffset("u8\"abc\n", 6, "unterminated string literal");
+  checkErrorAtOffset("u'a\n", 3, "unterminated character constant");
+  // Reported at the start of the token, as Clang does.
+  checkErrorAtOffset("U''", 0, "empty character constant");
+  checkErrorAtOffset("''", 0, "empty character constant");
+}
+
 /// pp-numbers: the sign after an exponent letter, '_', and the FLOATING flag.
 static void test_pp_numbers(void) {
   // The sign is only taken right after the exponent letter, and nothing after it is swallowed.
@@ -1152,6 +1213,7 @@ int test_pplex_main(void) {
   runIsolated(test_punctuators, "punctuators");
   runIsolated(test_identifiers_and_literals, "identifiers and literals");
   runIsolated(test_literal_errors, "literal errors");
+  runIsolated(test_prefixed_literals, "prefixed literals");
   runIsolated(test_pp_numbers, "pp-numbers");
   runIsolated(test_whitespace, "white space");
   runIsolated(test_unterminated_comment, "unterminated comment");

@@ -20,8 +20,10 @@
 #include "ParseString.h"
 #include "StringBuffer.h"
 
+#include <assert.h>
 #include <inttypes.h>
 #include <stdint.h>
+#include <string.h>
 
 /// The largest nesting of an expression. A level is a parenthesis, a unary operator or an arm of
 /// `?:`. Each level is one recursive call of the parser and each counts, so this bounds the depth
@@ -296,19 +298,57 @@ static size_t countChars(SMRange range) {
   return count;
 }
 
-/// Parse the character constant that is the current token. One character is a plain char;
-/// several are the digits of a base-256 number, truncated to 32 bits. With a signed char, the
-/// value is that of an int, sign-extended from 8 or 32 bits. With an unsigned char, as in Clang,
-/// it is not sign-extended and the operand is unsigned.
+/// Parse the `L`, `u` or `U` character constant that is the current token: its one code unit, as
+/// a wchar_t of the target (sign-extended from its width and a signed operand if it is signed),
+/// a char16_t or a char32_t (zero-extended, an unsigned operand).
+///
+/// \param p The parser.
+/// \param encoding The encoding of the constant: LITERAL_ENCODING_WIDE, LITERAL_ENCODING_UTF16
+///   or LITERAL_ENCODING_UTF32.
+/// \param out Receives the value.
+/// \return false on error.
+static COMPILER_NEVER_INLINE bool
+parseWideChar(PPExprParser *p, LiteralEncoding encoding, PPValue *out) {
+  const Token *tok = &p->tok;
+  unsigned unitSize = p->pp->unitSizes_[encoding];
+  bool isSigned = encoding == LITERAL_ENCODING_WIDE && !p->pp->wcharUnsigned_;
+  StringBuffer units;
+  StringBuffer_init(&units);
+  if (!ParseString_parseWideLiteral(p->sm, tok->range, true, encoding, unitSize, &units)) {
+    StringBuffer_done(&units);
+    return false;
+  }
+  assert(units.length == sizeof(uint32_t) && "a valid character constant has one code unit");
+  uint32_t unit = 0;
+  memcpy(&unit, units.data, sizeof(unit));
+  StringBuffer_done(&units);
+
+  out->bits = unit;
+  uint64_t signBit = (uint64_t)1 << (unitSize * 8 - 1);
+  if (isSigned && (out->bits & signBit))
+    out->bits |= ~(signBit - 1);
+  out->isUnsigned = !isSigned;
+  return advance(p);
+}
+
+/// Parse the character constant that is the current token. An unprefixed one with one character
+/// is a plain char; with several, they are the digits of a base-256 number, truncated to 32 bits.
+/// With a signed char, the value is that of an int, sign-extended from 8 or 32 bits. With an
+/// unsigned char, as in Clang, it is not sign-extended and the operand is unsigned. A prefixed
+/// one is parsed by parseWideChar().
 ///
 /// \param p The parser.
 /// \param out Receives the value.
 /// \return false on error.
 static COMPILER_NEVER_INLINE bool parseChar(PPExprParser *p, PPValue *out) {
   const Token *tok = &p->tok;
+  LiteralEncoding encoding = ParseString_getEncoding(tok->range, NULL);
+  if (encoding != LITERAL_ENCODING_ORDINARY)
+    return parseWideChar(p, encoding, out);
+
   StringBuffer bytes;
   StringBuffer_init(&bytes);
-  if (!ParseString_parseLiteral(p->sm, tok->range, true, &bytes)) {
+  if (!ParseString_parseLiteral(p->sm, tok->range, true, encoding, &bytes)) {
     StringBuffer_done(&bytes);
     return false;
   }

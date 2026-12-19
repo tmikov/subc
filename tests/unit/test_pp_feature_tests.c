@@ -567,6 +567,15 @@ static const HasIncludeRow s_hasIncludeRows[] = {
     {"a macro that gives a number", s_files, "#define H 1\n", YES_NO("__has_include(H)"),
      "error 1:19 expected \"FILENAME\" or <FILENAME> / note defs.c1 expanded from macro 'H'",
      "no $", ""},
+    {"a macro that gives a prefixed string", s_files, "#define H u\"a.h\"\n",
+     YES_NO("__has_include(H)"),
+     "error 1:19 expected \"FILENAME\" or <FILENAME> / note defs.cu\"a.h\" expanded from macro 'H'",
+     "no $", ""},
+    {"prefixed strings", s_files, NULL,
+     YES_NO("__has_include(L\"a.h\") || __has_include(u8\"a.h\") || __has_include(U\"a.h\")"),
+     "error 1:19 expected \"FILENAME\" or <FILENAME> / "
+     "error 1:44 expected \"FILENAME\" or <FILENAME> / "
+     "error 1:70 expected \"FILENAME\" or <FILENAME>", "no $", ""},
     {"a feature test in the operand", s_files, NULL, YES_NO("__has_include(__has_feature(alpha))"),
      "error 1:19 expected \"FILENAME\" or <FILENAME> / note <scratch space>0 expanded from here",
      "no $", ""},

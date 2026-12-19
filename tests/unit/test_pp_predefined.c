@@ -131,7 +131,9 @@ checkFileName(const char *lit, const char *text, size_t textLen, const char *nam
       ((tok.flags & TOKEN_FLAG_HAS_ESCAPE) != 0) == escape, "the escape flag of a string literal");
   StringBuffer decoded;
   StringBuffer_init(&decoded);
-  TEST_ASSERT(ParseString_parseLiteral(&f.tsm.sm, tok.range, false, &decoded), "it decodes");
+  TEST_ASSERT(
+      ParseString_parseLiteral(&f.tsm.sm, tok.range, false, LITERAL_ENCODING_ORDINARY, &decoded),
+      "it decodes");
   TEST_ASSERT(
       decoded.length == nameLen && memcmp(decoded.data, name, nameLen) == 0,
       "it decodes to the name");

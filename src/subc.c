@@ -64,9 +64,28 @@ static void checkFloatingConstant(SourceMgr *sm, SMRange range, bool checkLongDo
   ParseHostFloat_parse(sm, range, &num);
 }
 
-/// Compile mode: there is no parser yet, so only check the tokens. String literals and numbers
-/// are parsed to report their errors, and a TOK_OTHER is an error (it is a valid pp-token, but
-/// not a token, C11 6.4p2). Pragma runs are skipped without checking their tokens.
+/// Decode a string literal or character constant to report its errors, in the encoding its
+/// prefix names (a multi-character ordinary character constant is not diagnosed).
+///
+/// \param sm The source manager.
+/// \param tok The literal, without TOKEN_FLAG_ERROR.
+/// \param target The target, or NULL (see ParseString_getUnitSize()).
+/// \param buf A buffer for the decoded literal (initialized); its contents are replaced.
+static void checkLiteral(SourceMgr *sm, const Token *tok, const Target *target, StringBuffer *buf) {
+  bool isChar = tok->kind == TOK_CHAR_CONST;
+  LiteralEncoding encoding = ParseString_getEncoding(tok->range, NULL);
+  if (encoding == LITERAL_ENCODING_ORDINARY || encoding == LITERAL_ENCODING_UTF8) {
+    ParseString_parseLiteral(sm, tok->range, isChar, encoding, buf);
+  } else {
+    ParseString_parseWideLiteral(
+        sm, tok->range, isChar, encoding, ParseString_getUnitSize(encoding, target), buf);
+  }
+}
+
+/// Compile mode: there is no parser yet, so only check the tokens. String literals, character
+/// constants and numbers are parsed to report their errors (see checkLiteral()), and a TOK_OTHER
+/// is an error (it is a valid pp-token, but not a token, C11 6.4p2). Pragma runs are skipped
+/// without checking their tokens.
 ///
 /// \param pp The preprocessor, started on the source file.
 /// \param target The target, or NULL.
@@ -76,6 +95,8 @@ static void compile(PP *pp, const Target *target, bool debug) {
   // The range of a long double constant is checked in the format of the machine subc runs on,
   // which is meaningful only if the target's is the same.
   bool checkLongDoubleRange = !target || isHostLongDoubleFormat(target->longDoubleFormat);
+  StringBuffer literal;
+  StringBuffer_init(&literal);
   const Token *tok;
   while ((tok = PP_next(pp))->kind != TOK_EOF) {
     if (tok->kind == TOK_WHITESPACE || tok->kind == TOK_EOL)
@@ -99,11 +120,8 @@ static void compile(PP *pp, const Target *target, bool debug) {
     if (tok->flags & TOKEN_FLAG_ERROR)
       continue;
 
-    if (tok->kind == TOK_STRING) {
-      StringBuffer strBuf;
-      StringBuffer_init(&strBuf);
-      ParseString_parseLiteral(PP_getSourceMgr(pp), tok->range, false, &strBuf);
-      StringBuffer_done(&strBuf);
+    if (tok->kind == TOK_STRING || tok->kind == TOK_CHAR_CONST) {
+      checkLiteral(PP_getSourceMgr(pp), tok, target, &literal);
     } else if (tok->kind == TOK_NUMBER) {
       if (tok->flags & TOKEN_FLAG_FLOATING) {
         checkFloatingConstant(PP_getSourceMgr(pp), tok->range, checkLongDoubleRange);
@@ -120,6 +138,7 @@ static void compile(PP *pp, const Target *target, bool debug) {
           tok->range.start);
     }
   }
+  StringBuffer_done(&literal);
 }
 
 /// Add a buffer holding \p text to \p sm and run it through \p pp. The text must consist of
