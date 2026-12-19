@@ -146,7 +146,7 @@ const char *Keyword_spelling(Keyword kw);
 - Modify: `src/ParseString.h` and `src/ParseString.c` (a shared helper for character constants, below), `src/PPExpr.c` (`parseChar()`/`parseWideChar()` use the helper; `countChars()` moves into it), `src/subc.c` (`checkFloatingConstant()` and its helper move to the stream, keeping their behaviour; `compile()` keeps working until Task 6)
 
 **Interfaces:**
-- Consumes: Task 2's `IdentTable`; `PP_next()`; `ParseHostInt_parse()`, `ParseHostFloat` (validation only, as `compile()` does today in `src/subc.c`: `checkFloatingConstant()`), part 1's `ParseString_*`.
+- Consumes: Task 2's `IdentTable`; `PP_next()`; `ParseHostInt_parse()`, `ParseHostFloat` (as `compile()` uses it today in `src/subc.c`: `checkFloatingConstant()`), part 1's `ParseString_*`.
 - Produces, in `src/TokenStream.h`:
 
 ```c
@@ -219,7 +219,7 @@ The exact field layout is the builder's call; the information each kind carries 
 | `0x10 017 42u 42ull` | four integer constants: 16 radix 16, 15 radix 8, 42 u, 42 u lc 2 |
 | `18446744073709551616` | error `integer literal is too large to be represented in any integer type` (ParseHostInt's existing text, which is Clang's), the token flagged |
 | `9223372036854775808` (x86-64) | Clang's warning `integer literal is too large to be represented in a signed integer type, interpreting as unsigned` |
-| `1.5 1e10f 0x1p3L` | three floating constants, `isFloat`, suffixes `\0`, `f`, `L` |
+| `1.5 1e10f 0x1p3L` | three `CTOK_FLOAT_CONST`, suffixes `\0`, `f`, `L` |
 | `'a' 'ab' '\377'` (x86_64-linux-gnu, signed char) | char values 97, 24930 with the multi-character warning, -1 |
 | `'\377'` (aarch64-linux-gnu, unsigned char) | 255 |
 | `'abcd'` (both targets) | 1633837924, no warning |
@@ -268,7 +268,7 @@ The exact field layout is the builder's call; the information each kind carries 
 | `#define F "f"` / `F "x"` and `"x" F` | one string each; its pieces' ranges are the macro's and the source's |
 | a piece at the end of an included file and the next one after the `#include` line in the includer | one string; two pieces in two buffers |
 | `"a" "b"` as `peek(0)` then `next()` | one token in both, its units the same |
-| `"a" "b" "c" "d"` with peek(0..3) holding four strings, then next() four times | each string's contents intact |
+| `"a"; "b";` with peek(0..3) holding `"a"`, `;`, `"b"`, `;`, then next() four times | both strings' contents intact while all four are in the lookahead and after each is consumed |
 
 - [ ] **Step 1:** Write the rows; see them fail.
 - [ ] **Step 2:** Implement.
@@ -280,7 +280,7 @@ The exact field layout is the builder's call; the information each kind carries 
 **Files:**
 - Modify: `src/TokenStream.h`, `src/TokenStream.c`; `src/PP.h`, `src/PPPragma.c` and the other preprocessor files the expansion needs; `tests/unit/test_token_stream.c`, the preprocessor's pragma tests (new rows only)
 
-**Macros in `pack` operands.** Clang expands macros in the operand of `#pragma pack` when it compiles (`#define N 1` / `#pragma pack(push, N)` / `#pragma pack(show)` reports 1; with `#define P(x) x`, `pack(P(2))` sets 2), while `-E` prints the directive unexpanded. The preprocessor gets `void PP_setExpandedPragma(PP *pp, const UniqString *name)` (only before it starts; any number of names): a run whose first token is such a name is delivered with the tokens after the name macro-expanded, with the macros defined at the directive, as the operand of `#line` is (the preprocessor's directive-token reading, `PP_beginDirectiveTokens()`); `_Pragma` runs alike. The token stream registers `pack`; the `-E` printer registers nothing, so `-E` is unchanged. The stream interprets a run as soon as it receives it, before reading any token after it.
+**Macros in `pack` operands.** Clang expands macros in the operand of `#pragma pack` when it compiles (`#define N 1` / `#pragma pack(push, N)` / `#pragma pack(show)` reports 1; with `#define P(x) x`, `pack(P(2))` sets 2), while `-E` prints the directive unexpanded. The preprocessor gets `void PP_setExpandedPragma(PP *pp, const UniqString *name)`, callable only before the first `PP_start()`/`PP_startFile()` (any number of names): a run whose first token is such a name is delivered with the tokens after the name macro-expanded, with the macros defined at the directive. For a `#pragma` line this is the expansion the operand of `#line` gets. For a `_Pragma` run the destringized tokens are expanded in a bounded way that keeps any macro expansion the `_Pragma` sits in (`PP_beginDirectiveTokens()` asserts an empty expansion stack, so it cannot be used as is there): the run's tokens are expanded as a separate token list, and the outer expansion continues after the run. The driver registers `pack` before the first `PP_start()` when it will run the token stream (Task 6 does that; until then the stream's unit tests register it on their fixture before starting it); the `-E` printer registers nothing, so `-E` is unchanged. The stream interprets a run as soon as it receives it, before reading any token after it.
 
 **The rules.** A pragma run (`TOK_PRAGMA` … `TOK_PRAGMA_END`, see `src/PP.h`) is consumed whole by the stream when it reaches it, before any of its tokens is converted (so its braces are never counted and its literals never decoded). Then:
 
@@ -309,6 +309,7 @@ typedef enum PragmaPackAction {
 | `pack(2)`, `pack()` | SET 2, RESET |
 | `pack(0)`, `pack(push, 0)`, `pack(pop, 0)` | SET with value 0, PUSH with value 0, POP with value 0 (the value present) |
 | `#define N 1` / `pack(push, N)`; `#define P(x) x` / `pack(P(2))` | PUSH 1; SET 2 (expanded) |
+| `#define N 1` / `#define M _Pragma("pack(push, N)") int x;` / `M` / `#pragma pack(pop)` | PUSH 1, then `KEYWORD int`, `IDENT x`, `SEMI` (the rest of `M`'s expansion), then POP |
 | `pack(show)` | SHOW |
 | `pack 4` | Clang's warning `missing '(' after '#pragma pack' - ignoring` |
 | `pack(3)` | Clang's warning `expected #pragma pack parameter to be '1', '2', '4', '8', or '16'` |
@@ -329,7 +330,7 @@ typedef enum PragmaPackAction {
 ### Task 6: The driver runs the token stream
 
 **Files:**
-- Modify: `src/subc.c` (`compile()` becomes a loop over the stream; a new mode for `-fsyntax-only`), `src/DriverOptions.h`, `src/DriverOptions.c` (the option, its help text), `src/PrintPreprocessed.c` and `.h` or `src/TokenStream.c` (printing a `CToken` for `--debug`)
+- Modify: `src/subc.c` (`compile()` becomes a loop over the stream; a new mode for `-fsyntax-only`; the registration of `pack` with `PP_setExpandedPragma()` before the first `PP_start()` in the compile modes), `src/DriverOptions.h`, `src/DriverOptions.c` (the option, its help text), `src/PrintPreprocessed.c` and `.h` or `src/TokenStream.c` (printing a `CToken` for `--debug`)
 - Test: `tests/filecheck/driver-options.check.c` (the help text); `tests/filecheck/driver-debug.check.c`, `tests/filecheck/pp-pragma.check.c` and `tests/filecheck/pplex-linedir-splice-debug.check.c` where they pin `-c --debug` output (their locations kept, their `-E` lines unchanged); `tests/filecheck/literal-decode.check.c` (its first case puts incompatible prefixed strings side by side and expects nothing: separate them with `;` so they are not joined; its `'ab'` case now gets the multi-character warning); a new `tests/filecheck/token-stream.check.c`. Before editing, run the FileCheck suite on the new driver and list every test that fails; any failing test not named here is a question to report, not a test to change.
 
 **The rules.**
