@@ -167,6 +167,28 @@ static void test_octal(void) {
   TEST_PARSE_INT_SUCCESS_I("01234567", 01234567, false, 0);
 }
 
+/// Test binary integer literals (a GNU extension, C23 6.4.4.1), accepted as Clang accepts them.
+static void test_binary(void) {
+  TEST_PARSE_INT_SUCCESS_I("0b0", 0, false, 0);
+  TEST_PARSE_INT_SUCCESS_I("0b1", 1, false, 0);
+  TEST_PARSE_INT_SUCCESS_I("0b101", 5, false, 0);
+  TEST_PARSE_INT_SUCCESS_I("0B11u", 3, true, 0);
+  TEST_PARSE_INT_SUCCESS_I("0b111ULL", 7, true, 2);
+  TEST_PARSE_INT_SUCCESS_I("0b0010l", 2, false, 1);
+  hostmax_t top = {UINT64_C(0x8000000000000000)};
+  TEST_PARSE_INT_SUCCESS_H(
+      "0b1000000000000000000000000000000000000000000000000000000000000000", top, false, 0);
+  TEST_PARSE_INT_FAIL("0b", "invalid binary constant");
+  TEST_PARSE_INT_FAIL("0B", "invalid binary constant");
+  TEST_PARSE_INT_FAIL("0bu", "invalid binary constant");
+  TEST_PARSE_INT_FAIL("0b12", "invalid binary constant");
+  TEST_PARSE_INT_FAIL("0b2", "invalid binary constant");
+  TEST_PARSE_INT_FAIL("0b1e1", "invalid binary constant");
+  TEST_PARSE_INT_FAIL(
+      "0b10000000000000000000000000000000000000000000000000000000000000000",
+      "binary literal is too large to be represented in any integer type");
+}
+
 /// Test unsigned suffix (u/U).
 static void test_unsigned_suffix(void) {
   // Decimal with u/U
@@ -308,6 +330,8 @@ static void test_radix(void) {
   TEST_PARSE_INT_RADIX("0xFFFFFFFF", 16);
   TEST_PARSE_INT_RADIX("0X0", 16);
   TEST_PARSE_INT_RADIX("0xffLLU", 16);
+  TEST_PARSE_INT_RADIX("0b1", 2);
+  TEST_PARSE_INT_RADIX("0B10u", 2);
 }
 
 /// Test that a failed parse leaves the result zeroed, as documented.
@@ -386,6 +410,9 @@ static void test_error_locations(void) {
   expectErrorRange("0x1\x19", "invalid hex constant", 0, 3);
   expectErrorRange("0x", "invalid hex constant", 0, 2);
   expectErrorRange("0xu", "invalid hex constant", 0, 2);
+  expectErrorRange("0b", "invalid binary constant", 0, 2);
+  expectErrorRange("0bu", "invalid binary constant", 0, 2);
+  expectErrorRange("0b12", "invalid binary constant", 0, 4);
   expectErrorRange("ul", "invalid integer constant", 0, 2);
   expectErrorRange("abc", "invalid integer constant", 0, -1);
   expectErrorRange("18446744073709551616", "integer literal is too large", 0, 20);
@@ -486,6 +513,7 @@ int test_parsehostint_main(void) {
   test_basic_decimals();
   test_hexadecimal();
   test_octal();
+  test_binary();
   test_unsigned_suffix();
   test_long_suffix();
   test_combined_suffixes();

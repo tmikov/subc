@@ -1,4 +1,4 @@
-// RUN: { c() { for m in -fsyntax-only -c; do echo "== $1 $m"; %subc $m $2 -DCASE=$1 %s 2>&1; echo "status=$?"; done; }; echo BEGIN; c 1; c 2; c 3; c 4; c 5; c 6 --debug; c 7 --debug; c 8; echo END; } | %filecheck %s
+// RUN: { c() { for m in -fsyntax-only -c; do echo "== $1 $m"; %subc $m $2 -DCASE=$1 %s 2>&1; echo "status=$?"; done; }; echo BEGIN; c 1; c 2; c 3; c 4; c 5; c 6 --debug; c 7 --debug; c 8; c 9; echo END; } | %filecheck %s
 
 // -fsyntax-only and -c run the token stream to the end of the file and print only its
 // diagnostics; --debug prints the tokens it delivers.
@@ -115,5 +115,21 @@ T x = 1;
 // CHECK-NEXT: {{^}}status=0{{$}}
 // CHECK-NEXT: {{^}}== 8 -c{{$}}
 // CHECK-NEXT: {{^}}status=0{{$}}
+
+// Binary constants are accepted silently; a malformed one is an error.
+#if CASE == 9
+int a = 0b101, b = 0B11u;
+int c = 0b12;
+#endif
+// CHECK-NEXT: {{^}}== 9 -fsyntax-only{{$}}
+// CHECK-NEXT: {{.*}}token-stream.check.c:[[@LINE-3]]:9: error: invalid binary constant
+// CHECK-NEXT: {{^}}int c = 0b12;{{$}}
+// CHECK-NEXT: {{^}}        ^~~~{{$}}
+// CHECK-NEXT: {{^}}status=1{{$}}
+// CHECK-NEXT: {{^}}== 9 -c{{$}}
+// CHECK-NEXT: {{.*}}token-stream.check.c:[[@LINE-8]]:9: error: invalid binary constant
+// CHECK-NEXT: {{^}}int c = 0b12;{{$}}
+// CHECK-NEXT: {{^}}        ^~~~{{$}}
+// CHECK-NEXT: {{^}}status=1{{$}}
 
 // CHECK-NEXT: {{^}}END{{$}}

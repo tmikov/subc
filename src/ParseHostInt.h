@@ -9,6 +9,8 @@
 /// - Decimal integers
 /// - Hexadecimal integers (0x/0X prefix)
 /// - Octal integers (0 prefix)
+/// - Binary integers (0b/0B prefix), a GNU extension that C23 adopted, accepted as Clang accepts
+///   it in C11, without a diagnostic
 /// - Integer suffixes (u/U for unsigned, l/L for long, ll/LL for long long)
 ///
 /// The parser validates integer literals and reports errors through SourceMgr,
@@ -21,12 +23,12 @@
 ///
 /// Contains the parsed integer value along with the radix and suffix information needed to
 /// determine the C type of the constant (C11 6.4.4.1p5: decimal constants without a `u` suffix
-/// only take signed types, while octal and hexadecimal ones may also take unsigned types).
+/// only take signed types, while octal, hexadecimal and binary ones may also take unsigned types).
 typedef struct ParsedInt {
   /// The parsed integer value
   hostmax_t value;
-  /// The radix of the literal: 10 (decimal), 8 (octal) or 16 (hexadecimal). A lone "0" is an
-  /// octal constant. 0 only after a failed parse.
+  /// The radix of the literal: 10 (decimal), 8 (octal), 16 (hexadecimal) or 2 (binary). A lone
+  /// "0" is an octal constant. 0 only after a failed parse.
   uint8_t radix;
   /// true if unsigned suffix (u/U) was present
   bool u;
@@ -36,7 +38,8 @@ typedef struct ParsedInt {
 
 /// Parse an integer constant (C11 6.4.4.1) from source text.
 ///
-/// Parses decimal, hexadecimal (0x/0X prefix), and octal (0 prefix) integer literals with an
+/// Parses decimal, hexadecimal (0x/0X prefix), binary (0b/0B prefix) and octal (0 prefix)
+/// integer literals with an
 /// optional suffix: u/U, l/L, ll/LL (both letters in the same case), or a combination of u/U
 /// with l/L or ll/LL in either order (ul, ull, lu, llu, ...).
 ///
@@ -47,8 +50,9 @@ typedef struct ParsedInt {
 ///
 /// These are reported as errors through \p sm:
 /// - an empty range, a range that is only a suffix (`ul`), or one that doesn't start with a digit
-/// - a hex prefix without digits (`0x`, `0xu`)
-/// - a character that is not a digit of the radix (`12a`, `089`, `0x1g`), including an invalid
+/// - a hex or binary prefix without digits (`0x`, `0xu`, `0b`)
+/// - a character that is not a digit of the radix (`12a`, `089`, `0x1g`, `0b12`), including an
+///   invalid
 ///   or repeated suffix (`42lL`, `42uu`, `42lll`); the error highlights the literal up to and
 ///   including that character, unless it is a control byte (below 0x20), which is left out
 /// - a value above 2^64-1; the error highlights the literal up to and including the first digit
