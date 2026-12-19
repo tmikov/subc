@@ -101,8 +101,7 @@ int DriverOptions_init(DriverOptions *opts, int argc, char *argv[]) {
           argv[0]);
       printf("Options:\n");
       printf("  -c                  Compile the source file (default mode)\n");
-      printf("  -E                  Preprocess the source file only, to stdout; it overrides\n");
-      printf("                      -c and -fsyntax-only, whatever their order\n");
+      printf("  -E                  Preprocess the source file only, to stdout\n");
       printf("  -fsyntax-only       Check the source file and produce no output; it overrides\n");
       printf("                      -c, and is ignored with -E, with a warning\n");
       printf("  -dM                 With -E, print a #define for every macro defined at the end\n");
