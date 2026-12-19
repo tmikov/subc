@@ -56,7 +56,7 @@ const char *FloatFixture_note(FloatFixture *f, ConstProblem p, const ConstDetail
   static char buf[256];
   StringBuffer sb;
   StringBuffer_init(&sb);
-  ConstProblem_formatNote(&f->tt, p, d, &sb);
+  ConstProblem_formatNote(p, d, &sb);
   snprintf(buf, sizeof(buf), "%s", sb.data);
   StringBuffer_done(&sb);
   return buf;

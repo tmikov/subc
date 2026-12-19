@@ -51,21 +51,6 @@ static Int128 lowMask(unsigned n) {
   return Int128_sub(Int128_shl(Int128_fromU64(1), n), Int128_fromU64(1));
 }
 
-/// \param v A value.
-/// \return the number of its significant bits: 0 for 0, 128 if bit 127 is set.
-static unsigned bitLength(Int128 v) {
-  unsigned n = 0;
-  if (v.hi) {
-    n = 64;
-    v.lo = v.hi;
-  }
-  while (v.lo) {
-    ++n;
-    v.lo >>= 1;
-  }
-  return n;
-}
-
 /// Set \p out to a value of class \p cls, its other fields zero.
 ///
 /// \param out The value.
@@ -127,7 +112,7 @@ void ConstFloat_round(
     int64_t exponent,
     ConstFloat *out) {
   const FormatInfo *fi = formatInfo(format);
-  unsigned len = bitLength(significand);
+  unsigned len = Int128_bitLength(significand);
   assert((!sticky || len > 124) && "a sticky bit only below more than 124 bits");
   if (len == 0) {
     makeClass(out, format, CONST_FLOAT_ZERO, false);
@@ -136,7 +121,15 @@ void ConstFloat_round(
   int64_t emax = fi->bias, emin = 1 - fi->bias, p = fi->precision;
   // The exponent of the most significant bit; well above the largest finite value or well below
   // the smallest subnormal one the result is known without rounding (and the shifts below stay
-  // small).
+  // small). The exponent alone decides first, so that adding the length cannot overflow.
+  if (exponent > emax + 1) {
+    makeClass(out, format, CONST_FLOAT_INF, false);
+    return;
+  }
+  if (exponent < emin - p - 1 - 128) {
+    makeClass(out, format, CONST_FLOAT_ZERO, false);
+    return;
+  }
   int64_t top = exponent + (int64_t)len - 1;
   if (top > emax + 1) {
     makeClass(out, format, CONST_FLOAT_INF, false);
@@ -174,7 +167,7 @@ void ConstFloat_round(
     makeClass(out, format, CONST_FLOAT_ZERO, false);
     return;
   }
-  if (lsb + (int64_t)bitLength(kept) - 1 > emax) {
+  if (lsb + (int64_t)Int128_bitLength(kept) - 1 > emax) {
     makeClass(out, format, CONST_FLOAT_INF, false);
     return;
   }
@@ -246,7 +239,7 @@ Int128 ConstFloat_toBits(const ConstFloat *f) {
       frac = Int128_or(frac, intBit);
     break;
   case CONST_FLOAT_FINITE: {
-    unsigned len = bitLength(f->significand);
+    unsigned len = Int128_bitLength(f->significand);
     assert(len <= fi->precision && "a significand within the precision");
     int32_t top = f->exponent + (int32_t)len - 1;
     int32_t emin = 1 - fi->bias;
@@ -383,7 +376,9 @@ void ConstFloat_neg(const ConstFloat *a, ConstFloat *out) {
 }
 
 ConstFloatCmp ConstFloat_compare(const ConstFloat *a, const ConstFloat *b) {
-  assert(isFoldable(a) && isFoldable(b) && a->format == b->format && "foldable operands");
+  assert(a->format == b->format && "operands of one format");
+  if (!isFoldable(a) || !isFoldable(b))
+    return CONST_FLOAT_NOT_COMPARED;
   if (a->cls == CONST_FLOAT_NAN || b->cls == CONST_FLOAT_NAN)
     return CONST_FLOAT_UNORDERED;
   FloatEnvSaved saved;
@@ -459,7 +454,7 @@ bool ConstFloat_toInt(const ConstFloat *a, unsigned width, bool isSigned, Int128
     break;
   case CONST_FLOAT_FINITE:
     if (a->exponent >= 0) {
-      if (bitLength(a->significand) + (unsigned)a->exponent > 128)
+      if (Int128_bitLength(a->significand) + (unsigned)a->exponent > 128)
         inRange = false;
       else
         magnitude = Int128_shl(a->significand, (unsigned)a->exponent);
@@ -521,7 +516,7 @@ int ConstFloat_ilogb(const ConstFloat *a) {
   case CONST_FLOAT_INF:
     return INT_MAX;
   case CONST_FLOAT_FINITE:
-    return a->exponent + (int)bitLength(a->significand) - 1;
+    return a->exponent + (int)Int128_bitLength(a->significand) - 1;
   case CONST_FLOAT_NAN:
     return INT_MIN;
   case CONST_FLOAT_UNKNOWN:
@@ -564,7 +559,11 @@ static void maxnumInEnv(const ConstFloat *a, const ConstFloat *b, ConstFloat *ou
 }
 
 void ConstFloat_maxnum(const ConstFloat *a, const ConstFloat *b, ConstFloat *out) {
-  assert(isFoldable(a) && isFoldable(b) && a->format == b->format && "foldable operands");
+  assert(a->format == b->format && "operands of one format");
+  if (!isFoldable(a) || !isFoldable(b)) {
+    makeClass(out, a->format, CONST_FLOAT_UNKNOWN, false);
+    return;
+  }
   FloatEnvSaved saved;
   FloatEnv_enter(&saved);
   maxnumInEnv(a, b, out);
@@ -769,14 +768,9 @@ void ConstFloat_complexDiv(const ConstFloat *a, const ConstFloat *b, ConstFloat 
   out[1] = i;
 }
 
-void ConstValue_fromFloatLiteral(
-    TypeTable *tt,
-    SourceMgr *sm,
-    SMRange range,
-    QualType type,
-    ConstValue *out) {
+void ConstValue_fromFloatLiteral(TypeTable *tt, SMRange range, QualType type, ConstValue *out) {
   ConstFloat f;
   // A malformed literal gives +0.
-  ParseHostFloat_parseAs(sm, range, ConstValue_floatFormat(tt, type), NULL, false, &f);
+  ParseHostFloat_parseAs(NULL, range, ConstValue_floatFormat(tt, type), NULL, false, &f);
   ConstValue_initFloat(out, tt, type, &f);
 }

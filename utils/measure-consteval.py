@@ -126,8 +126,9 @@ complex ones as `(_Complex int)RE + IM * 1i` (a GNU imaginary constant).
 
 Anything unexpected ends the run with status 1 and writes no output file: a compiler that is
 missing, is not for its target or not Clang 18, crashes, prints a diagnostic not located in the
-generated source or a fatal error, refuses a value with another error, or writes no data or
-data of the wrong size; a note it cannot map to a problem, more than one note, any other
+generated source or a fatal error (also in a run that succeeds), exits with a status other than
+0 or 1 (1 with an error, 0 without one), refuses a value with another error, or writes no data
+or data of the wrong size; a note it cannot map to a problem, more than one note, any other
 diagnostic but a few known extension warnings, and a case refused without a problem. A
 malformed case file ends it with status 2.
 """
@@ -733,6 +734,21 @@ def check_compiler(target):
                            f"{CLANG_MAJOR}: the expectations are Clang {CLANG_MAJOR}'s")
 
 
+def check_status(p, diags, what):
+    """Check a compile's exit status against its diagnostics: Clang exits with 1 when it reports
+    an error and with 0 otherwise; any other status, or an error in a run that succeeds, is a
+    MeasureError."""
+    errors = any(d[1] == "error" for d in diags)
+    if p.returncode not in (0, 1):
+        raise MeasureError(f"{what}: clang returned {p.returncode}, not 0 or 1\n" +
+                           stderr_tail(p.stderr))
+    if p.returncode == 1 and not errors:
+        raise MeasureError(f"{what}: clang returned 1 without an error\n" +
+                           stderr_tail(p.stderr))
+    if p.returncode == 0 and errors:
+        raise MeasureError(f"{what}: clang returned 0 with an error\n" + stderr_tail(p.stderr))
+
+
 def diagnostics(stderr, cfile, what):
     """The diagnostics of a run as (line, severity, message without its flag). Anything not
     located in cfile, and a fatal error, is a MeasureError."""
@@ -774,13 +790,12 @@ def measure_values(cases, target, workdir, tag):
                 lines.append(value_line(c))
                 by_line[len(lines)] = c
         p = compile_file(lines, VALUE_FLAGS, cfile, target, what, sfile)
+        # A run that succeeds is checked too: its standard error must hold nothing unexpected.
+        diags = diagnostics(p.stderr, cfile, what)
+        check_status(p, diags, what)
         if p.returncode == 0:
             break
-        diags = diagnostics(p.stderr, cfile, what)
         errors = [d for d in diags if d[1] == "error"]
-        if not errors:
-            raise MeasureError(f"{what}: clang returned {p.returncode} without an error\n" +
-                               stderr_tail(p.stderr))
         if attempt == 2:
             raise MeasureError(f"{what}: refused again without the refused cases\n" +
                                stderr_tail(p.stderr))
@@ -858,9 +873,7 @@ def measure_problems(cases, target, workdir, tag):
             by_line[len(lines)] = (c, kind)
     p = compile_file(lines, PROBLEM_FLAGS, cfile, target, what)
     diags = diagnostics(p.stderr, cfile, what)
-    if p.returncode != 0 and not any(d[1] == "error" for d in diags):
-        raise MeasureError(f"{what}: clang returned {p.returncode} without an error\n" +
-                           stderr_tail(p.stderr))
+    check_status(p, diags, what)
     heads = {(c.name, k): [] for c in cases for k in ("enum", "array")}
     notes = {c.name: [] for c in cases}
     for line, sev, msg in diags:

@@ -723,17 +723,6 @@ static int32_t formatBias(TargetFloatFormat format) {
   return 0;
 }
 
-/// \param v A value.
-/// \return the number of its significant bits.
-static unsigned bitLength(Int128 v) {
-  unsigned n = 0;
-  while (!Int128_isZero(v)) {
-    v = Int128_lshr(v, 1);
-    ++n;
-  }
-  return n;
-}
-
 void ConstCaseScalar_toFloat(const ConstCaseScalar *s, TargetFloatFormat format, ConstFloat *out) {
   memset(out, 0, sizeof(*out));
   out->format = format;
@@ -776,7 +765,7 @@ void ConstCaseScalar_toFloat(const ConstCaseScalar *s, TargetFloatFormat format,
   // limit.
   Int128 sig = s->significand;
   int32_t exp = s->exponent;
-  int32_t top = exp + (int32_t)bitLength(sig) - 1;
+  int32_t top = exp + (int32_t)Int128_bitLength(sig) - 1;
   int32_t lsb = (top < emin ? emin : top) - (int32_t)p + 1;
   if (lsb > exp) {
     int32_t shift = lsb - exp;

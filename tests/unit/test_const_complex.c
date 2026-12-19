@@ -79,115 +79,115 @@ typedef struct ComplexRow {
   const char *r[2];
 } ComplexRow;
 
-#define X86 "x86_64-linux-gnu"
-#define A64 "aarch64-linux-gnu"
-#define MAC "arm64-apple-macos"
-#define INF "7ff0000000000000"
-#define NINF "fff0000000000000"
-#define QNAN "7ff8000000000000"
-#define ONE "3ff0000000000000"
-#define ZERO "0000000000000000"
-#define NZERO "8000000000000000"
-#define E300 "7e37e43c8800759c"
-#define EM300 "01a56e1fc2f8f359"
+#define CX_X86 "x86_64-linux-gnu"
+#define CX_A64 "aarch64-linux-gnu"
+#define CX_MAC "arm64-apple-macos"
+#define CX_INF "7ff0000000000000"
+#define CX_NINF "fff0000000000000"
+#define CX_QNAN "7ff8000000000000"
+#define CX_ONE "3ff0000000000000"
+#define CX_ZERO "0000000000000000"
+#define CX_NZERO "8000000000000000"
+#define CX_E300 "7e37e43c8800759c"
+#define CX_EM300 "01a56e1fc2f8f359"
 
 // clang-format off
 static const ComplexRow kRows[] = {
     // The values of the float facts.
-    {X86, TY_DOUBLE, "(1+2i)*(3-4i)", CONST_OP_MUL, {ONE, "4000000000000000"},
+    {CX_X86, TY_DOUBLE, "(1+2i)*(3-4i)", CONST_OP_MUL, {CX_ONE, "4000000000000000"},
      {"4008000000000000", "c010000000000000"}, {"4026000000000000", "4000000000000000"}},
-    {X86, TY_DOUBLE, "(1+2i)/(3-4i)", CONST_OP_DIV, {ONE, "4000000000000000"},
+    {CX_X86, TY_DOUBLE, "(1+2i)/(3-4i)", CONST_OP_DIV, {CX_ONE, "4000000000000000"},
      {"4008000000000000", "c010000000000000"}, {"bfc999999999999a", "3fd999999999999a"}},
-    {X86, TY_DOUBLE, "(inf+1i)*(1+1i)", CONST_OP_MUL, {INF, ONE}, {ONE, ONE}, {INF, INF}},
-    {X86, TY_DOUBLE, "(1e300+1e300i)*(1e300+1e300i)", CONST_OP_MUL, {E300, E300}, {E300, E300},
-     {QNAN, INF}},
-    {X86, TY_DOUBLE, "(1e300+1e300i)/(1e-300+1e-300i)", CONST_OP_DIV, {E300, E300},
-     {EM300, EM300}, {INF, ZERO}},
-    {X86, TY_DOUBLE, "1/(1e-310+1e-310i)", CONST_OP_DIV, {ONE, NULL},
-     {"000012688b70e62b", "000012688b70e62b"}, {INF, NINF}},
-    {X86, TY_FLOAT, "(1+2i)/(3-4i)", CONST_OP_DIV, {"3f800000", "40000000"},
+    {CX_X86, TY_DOUBLE, "(inf+1i)*(1+1i)", CONST_OP_MUL, {CX_INF, CX_ONE}, {CX_ONE, CX_ONE}, {CX_INF, CX_INF}},
+    {CX_X86, TY_DOUBLE, "(1e300+1e300i)*(1e300+1e300i)", CONST_OP_MUL, {CX_E300, CX_E300}, {CX_E300, CX_E300},
+     {CX_QNAN, CX_INF}},
+    {CX_X86, TY_DOUBLE, "(1e300+1e300i)/(1e-300+1e-300i)", CONST_OP_DIV, {CX_E300, CX_E300},
+     {CX_EM300, CX_EM300}, {CX_INF, CX_ZERO}},
+    {CX_X86, TY_DOUBLE, "1/(1e-310+1e-310i)", CONST_OP_DIV, {CX_ONE, NULL},
+     {"000012688b70e62b", "000012688b70e62b"}, {CX_INF, CX_NINF}},
+    {CX_X86, TY_FLOAT, "(1+2i)/(3-4i)", CONST_OP_DIV, {"3f800000", "40000000"},
      {"40400000", "c0800000"}, {"be4ccccd", "3ecccccd"}},
-    {X86, TY_FLOAT, "(1e30+1e30i)*(1e30+1e30i)", CONST_OP_MUL, {"7149f2ca", "7149f2ca"},
+    {CX_X86, TY_FLOAT, "(1e30+1e30i)*(1e30+1e30i)", CONST_OP_MUL, {"7149f2ca", "7149f2ca"},
      {"7149f2ca", "7149f2ca"}, {"7fc00000", "7f800000"}},
-    {X86, TY_LDOUBLE, "1/(3+1i)", CONST_OP_DIV, {"3fff8000000000000000", NULL},
+    {CX_X86, TY_LDOUBLE, "1/(3+1i)", CONST_OP_DIV, {"3fff8000000000000000", NULL},
      {"4000c000000000000000", "3fff8000000000000000"},
      {"3ffd999999999999999a", "bffbcccccccccccccccd"}},
-    {A64, TY_LDOUBLE, "1/(3+1i)", CONST_OP_DIV, {"3fff0000000000000000000000000000", NULL},
+    {CX_A64, TY_LDOUBLE, "1/(3+1i)", CONST_OP_DIV, {"3fff0000000000000000000000000000", NULL},
      {"40008000000000000000000000000000", "3fff0000000000000000000000000000"},
      {"3ffd3333333333333333333333333333", "bffb999999999999999999999999999a"}},
-    {MAC, TY_LDOUBLE, "1/(3+1i)", CONST_OP_DIV, {ONE, NULL}, {"4008000000000000", ONE},
+    {CX_MAC, TY_LDOUBLE, "1/(3+1i)", CONST_OP_DIV, {CX_ONE, NULL}, {"4008000000000000", CX_ONE},
      {"3fd3333333333333", "bfb999999999999a"}},
 
     // NaN payloads and signs: the left NaN of an operation, quieted, its sign kept.
-    {X86, TY_DOUBLE, "(nan:0x123+0i)*(nan:0x456+0i)", CONST_OP_MUL, {"7ff8000000000123", ZERO},
-     {"7ff8000000000456", ZERO}, {"7ff8000000000123", "7ff8000000000123"}},
-    {X86, TY_DOUBLE, "(-nan:0x5+0i)*(nan:0x6+0i)", CONST_OP_MUL, {"fff8000000000005", ZERO},
-     {"7ff8000000000006", ZERO}, {"fff8000000000005", "fff8000000000005"}},
-    {X86, TY_DOUBLE, "(-nan:0x2+nan:0x3i)/(0+0i)", CONST_OP_DIV, {"fff8000000000002",
-     "7ff8000000000003"}, {ZERO, ZERO}, {"fff8000000000002", "7ff8000000000003"}},
-    {X86, TY_DOUBLE, "(inf+1i)+(-inf-nan:0x4i)", CONST_OP_ADD, {INF, ONE},
-     {NINF, "fff8000000000004"}, {QNAN, "fff8000000000004"}},
-    {X86, TY_DOUBLE, "(1-0i)-(1+0i)", CONST_OP_SUB, {ONE, NZERO}, {ONE, ZERO}, {ZERO, NZERO}},
-    {X86, TY_DOUBLE, "(snan:0x1+1i)-(1+1i)", CONST_OP_SUB, {"7ff0000000000001", ONE},
-     {ONE, ONE}, {"7ff8000000000001", ZERO}},
+    {CX_X86, TY_DOUBLE, "(nan:0x123+0i)*(nan:0x456+0i)", CONST_OP_MUL, {"7ff8000000000123", CX_ZERO},
+     {"7ff8000000000456", CX_ZERO}, {"7ff8000000000123", "7ff8000000000123"}},
+    {CX_X86, TY_DOUBLE, "(-nan:0x5+0i)*(nan:0x6+0i)", CONST_OP_MUL, {"fff8000000000005", CX_ZERO},
+     {"7ff8000000000006", CX_ZERO}, {"fff8000000000005", "fff8000000000005"}},
+    {CX_X86, TY_DOUBLE, "(-nan:0x2+nan:0x3i)/(0+0i)", CONST_OP_DIV, {"fff8000000000002",
+     "7ff8000000000003"}, {CX_ZERO, CX_ZERO}, {"fff8000000000002", "7ff8000000000003"}},
+    {CX_X86, TY_DOUBLE, "(inf+1i)+(-inf-nan:0x4i)", CONST_OP_ADD, {CX_INF, CX_ONE},
+     {CX_NINF, "fff8000000000004"}, {CX_QNAN, "fff8000000000004"}},
+    {CX_X86, TY_DOUBLE, "(1-0i)-(1+0i)", CONST_OP_SUB, {CX_ONE, CX_NZERO}, {CX_ONE, CX_ZERO}, {CX_ZERO, CX_NZERO}},
+    {CX_X86, TY_DOUBLE, "(snan:0x1+1i)-(1+1i)", CONST_OP_SUB, {"7ff0000000000001", CX_ONE},
+     {CX_ONE, CX_ONE}, {"7ff8000000000001", CX_ZERO}},
 
     // Multiplication: both parts NaN, without a recovery.
-    {X86, TY_DOUBLE, "(-nan:0x5+1i)*(1+1i)", CONST_OP_MUL, {"fff8000000000005", ONE}, {ONE, ONE},
+    {CX_X86, TY_DOUBLE, "(-nan:0x5+1i)*(1+1i)", CONST_OP_MUL, {"fff8000000000005", CX_ONE}, {CX_ONE, CX_ONE},
      {"fff8000000000005", "fff8000000000005"}},
-    {X86, TY_DOUBLE, "(inf+0i)*(0+0i)", CONST_OP_MUL, {INF, ZERO}, {ZERO, ZERO}, {QNAN, QNAN}},
+    {CX_X86, TY_DOUBLE, "(inf+0i)*(0+0i)", CONST_OP_MUL, {CX_INF, CX_ZERO}, {CX_ZERO, CX_ZERO}, {CX_QNAN, CX_QNAN}},
     // An infinite left part, with a NaN partner on either side.
-    {X86, TY_DOUBLE, "(inf+nan i)*(1+0i)", CONST_OP_MUL, {INF, QNAN}, {ONE, ZERO}, {INF, QNAN}},
-    {X86, TY_DOUBLE, "(inf+1i)*(nan+1i)", CONST_OP_MUL, {INF, ONE}, {QNAN, ONE}, {QNAN, INF}},
-    {X86, TY_DOUBLE, "(inf-nan:0x9i)*(-1+0i)", CONST_OP_MUL, {INF, "fff8000000000009"},
-     {"bff0000000000000", ZERO}, {NINF, QNAN}},
-    {X86, TY_LDOUBLE, "(inf+nan i)*(1+0i)", CONST_OP_MUL,
+    {CX_X86, TY_DOUBLE, "(inf+nan i)*(1+0i)", CONST_OP_MUL, {CX_INF, CX_QNAN}, {CX_ONE, CX_ZERO}, {CX_INF, CX_QNAN}},
+    {CX_X86, TY_DOUBLE, "(inf+1i)*(nan+1i)", CONST_OP_MUL, {CX_INF, CX_ONE}, {CX_QNAN, CX_ONE}, {CX_QNAN, CX_INF}},
+    {CX_X86, TY_DOUBLE, "(inf-nan:0x9i)*(-1+0i)", CONST_OP_MUL, {CX_INF, "fff8000000000009"},
+     {"bff0000000000000", CX_ZERO}, {CX_NINF, CX_QNAN}},
+    {CX_X86, TY_LDOUBLE, "(inf+nan i)*(1+0i)", CONST_OP_MUL,
      {"7fff8000000000000000", "7fffc000000000000000"},
      {"3fff8000000000000000", "00000000000000000000"},
      {"7fff8000000000000000", "7fffc000000000000000"}},
     // An infinite right part.
-    {X86, TY_DOUBLE, "(nan+inf i)*(nan+inf i)", CONST_OP_MUL, {QNAN, INF}, {QNAN, INF},
-     {NINF, QNAN}},
-    {X86, TY_DOUBLE, "(nan:0x3+1i)*(inf+1i)", CONST_OP_MUL, {"7ff8000000000003", ONE}, {INF, ONE},
-     {QNAN, INF}},
+    {CX_X86, TY_DOUBLE, "(nan+inf i)*(nan+inf i)", CONST_OP_MUL, {CX_QNAN, CX_INF}, {CX_QNAN, CX_INF},
+     {CX_NINF, CX_QNAN}},
+    {CX_X86, TY_DOUBLE, "(nan:0x3+1i)*(inf+1i)", CONST_OP_MUL, {"7ff8000000000003", CX_ONE}, {CX_INF, CX_ONE},
+     {CX_QNAN, CX_INF}},
     // An infinite product of finite parts.
-    {X86, TY_DOUBLE, "(1e300+nan i)*(1e300+1e300i)", CONST_OP_MUL, {E300, QNAN}, {E300, E300},
-     {INF, INF}},
+    {CX_X86, TY_DOUBLE, "(1e300+nan i)*(1e300+1e300i)", CONST_OP_MUL, {CX_E300, CX_QNAN}, {CX_E300, CX_E300},
+     {CX_INF, CX_INF}},
 
     // Division by a zero denominator, of either sign, which skips the scaling.
-    {X86, TY_DOUBLE, "(1+1i)/(0+0i)", CONST_OP_DIV, {ONE, ONE}, {ZERO, ZERO}, {INF, INF}},
-    {X86, TY_DOUBLE, "(1+1i)/(-0+0i)", CONST_OP_DIV, {ONE, ONE}, {NZERO, ZERO}, {NINF, NINF}},
-    {X86, TY_DOUBLE, "(nan:0x7+1i)/(0+0i)", CONST_OP_DIV, {"7ff8000000000007", ONE}, {ZERO, ZERO},
-     {"7ff8000000000007", INF}},
-    {X86, TY_FLOAT, "(1+1i)/(0+0i)", CONST_OP_DIV, {"3f800000", "3f800000"},
+    {CX_X86, TY_DOUBLE, "(1+1i)/(0+0i)", CONST_OP_DIV, {CX_ONE, CX_ONE}, {CX_ZERO, CX_ZERO}, {CX_INF, CX_INF}},
+    {CX_X86, TY_DOUBLE, "(1+1i)/(-0+0i)", CONST_OP_DIV, {CX_ONE, CX_ONE}, {CX_NZERO, CX_ZERO}, {CX_NINF, CX_NINF}},
+    {CX_X86, TY_DOUBLE, "(nan:0x7+1i)/(0+0i)", CONST_OP_DIV, {"7ff8000000000007", CX_ONE}, {CX_ZERO, CX_ZERO},
+     {"7ff8000000000007", CX_INF}},
+    {CX_X86, TY_FLOAT, "(1+1i)/(0+0i)", CONST_OP_DIV, {"3f800000", "3f800000"},
      {"00000000", "00000000"}, {"7f800000", "7f800000"}},
     // An infinite dividend by finite parts.
-    {X86, TY_DOUBLE, "(inf+nan i)/(1+1i)", CONST_OP_DIV, {INF, QNAN}, {ONE, ONE}, {INF, NINF}},
+    {CX_X86, TY_DOUBLE, "(inf+nan i)/(1+1i)", CONST_OP_DIV, {CX_INF, CX_QNAN}, {CX_ONE, CX_ONE}, {CX_INF, CX_NINF}},
     // An infinite MaxCD by finite parts.
-    {X86, TY_DOUBLE, "(1+1i)/(inf+inf i)", CONST_OP_DIV, {ONE, ONE}, {INF, INF}, {ZERO, ZERO}},
-    {X86, TY_DOUBLE, "(1+1i)/(nan+inf i)", CONST_OP_DIV, {ONE, ONE}, {QNAN, INF}, {ZERO, NZERO}},
+    {CX_X86, TY_DOUBLE, "(1+1i)/(inf+inf i)", CONST_OP_DIV, {CX_ONE, CX_ONE}, {CX_INF, CX_INF}, {CX_ZERO, CX_ZERO}},
+    {CX_X86, TY_DOUBLE, "(1+1i)/(nan+inf i)", CONST_OP_DIV, {CX_ONE, CX_ONE}, {CX_QNAN, CX_INF}, {CX_ZERO, CX_NZERO}},
 
     // One real operand: Clang's forms, which keep -0.0 and a NaN's sign.
-    {X86, TY_DOUBLE, "1+(1-0i)", CONST_OP_ADD, {ONE, NULL}, {ONE, NZERO},
-     {"4000000000000000", NZERO}},
-    {X86, TY_DOUBLE, "(1-0i)+1", CONST_OP_ADD, {ONE, NZERO}, {ONE, NULL},
-     {"4000000000000000", NZERO}},
-    {X86, TY_DOUBLE, "1-(1+0i)", CONST_OP_SUB, {ONE, NULL}, {ONE, ZERO}, {ZERO, NZERO}},
-    {X86, TY_DOUBLE, "1-(1+nan:0x5i)", CONST_OP_SUB, {ONE, NULL}, {ONE, "7ff8000000000005"},
-     {ZERO, "fff8000000000005"}},
-    {X86, TY_DOUBLE, "1+(1+snan:0x5i)", CONST_OP_ADD, {ONE, NULL}, {ONE, "7ff0000000000005"},
+    {CX_X86, TY_DOUBLE, "1+(1-0i)", CONST_OP_ADD, {CX_ONE, NULL}, {CX_ONE, CX_NZERO},
+     {"4000000000000000", CX_NZERO}},
+    {CX_X86, TY_DOUBLE, "(1-0i)+1", CONST_OP_ADD, {CX_ONE, CX_NZERO}, {CX_ONE, NULL},
+     {"4000000000000000", CX_NZERO}},
+    {CX_X86, TY_DOUBLE, "1-(1+0i)", CONST_OP_SUB, {CX_ONE, NULL}, {CX_ONE, CX_ZERO}, {CX_ZERO, CX_NZERO}},
+    {CX_X86, TY_DOUBLE, "1-(1+nan:0x5i)", CONST_OP_SUB, {CX_ONE, NULL}, {CX_ONE, "7ff8000000000005"},
+     {CX_ZERO, "fff8000000000005"}},
+    {CX_X86, TY_DOUBLE, "1+(1+snan:0x5i)", CONST_OP_ADD, {CX_ONE, NULL}, {CX_ONE, "7ff0000000000005"},
      {"4000000000000000", "7ff0000000000005"}},
-    {X86, TY_DOUBLE, "(1-0i)-1", CONST_OP_SUB, {ONE, NZERO}, {ONE, NULL}, {ZERO, NZERO}},
-    {X86, TY_DOUBLE, "nan:0x2*(nan:0x1+1i)", CONST_OP_MUL, {"7ff8000000000002", NULL},
-     {"7ff8000000000001", ONE}, {"7ff8000000000002", "7ff8000000000002"}},
-    {X86, TY_DOUBLE, "(nan:0x1+1i)*nan:0x2", CONST_OP_MUL, {"7ff8000000000001", ONE},
+    {CX_X86, TY_DOUBLE, "(1-0i)-1", CONST_OP_SUB, {CX_ONE, CX_NZERO}, {CX_ONE, NULL}, {CX_ZERO, CX_NZERO}},
+    {CX_X86, TY_DOUBLE, "nan:0x2*(nan:0x1+1i)", CONST_OP_MUL, {"7ff8000000000002", NULL},
+     {"7ff8000000000001", CX_ONE}, {"7ff8000000000002", "7ff8000000000002"}},
+    {CX_X86, TY_DOUBLE, "(nan:0x1+1i)*nan:0x2", CONST_OP_MUL, {"7ff8000000000001", CX_ONE},
      {"7ff8000000000002", NULL}, {"7ff8000000000002", "7ff8000000000002"}},
-    {X86, TY_DOUBLE, "1*(inf+nan:0x7i)", CONST_OP_MUL, {ONE, NULL}, {INF, "7ff8000000000007"},
-     {INF, "7ff8000000000007"}},
-    {X86, TY_DOUBLE, "(nan:0x3+1i)/-0", CONST_OP_DIV, {"7ff8000000000003", ONE}, {NZERO, NULL},
-     {"7ff8000000000003", NINF}},
-    {X86, TY_DOUBLE, "1/(0+0i)", CONST_OP_DIV, {ONE, NULL}, {ZERO, ZERO}, {INF, QNAN}},
-    {X86, TY_DOUBLE, "1/(-0+0i)", CONST_OP_DIV, {ONE, NULL}, {NZERO, ZERO}, {NINF, QNAN}},
-    {X86, TY_FLOAT, "(nan:0x1+nan:0x3i)*-nan:0x2", CONST_OP_MUL, {"7fc00001", "7fc00003"},
+    {CX_X86, TY_DOUBLE, "1*(inf+nan:0x7i)", CONST_OP_MUL, {CX_ONE, NULL}, {CX_INF, "7ff8000000000007"},
+     {CX_INF, "7ff8000000000007"}},
+    {CX_X86, TY_DOUBLE, "(nan:0x3+1i)/-0", CONST_OP_DIV, {"7ff8000000000003", CX_ONE}, {CX_NZERO, NULL},
+     {"7ff8000000000003", CX_NINF}},
+    {CX_X86, TY_DOUBLE, "1/(0+0i)", CONST_OP_DIV, {CX_ONE, NULL}, {CX_ZERO, CX_ZERO}, {CX_INF, CX_QNAN}},
+    {CX_X86, TY_DOUBLE, "1/(-0+0i)", CONST_OP_DIV, {CX_ONE, NULL}, {CX_NZERO, CX_ZERO}, {CX_NINF, CX_QNAN}},
+    {CX_X86, TY_FLOAT, "(nan:0x1+nan:0x3i)*-nan:0x2", CONST_OP_MUL, {"7fc00001", "7fc00003"},
      {"ffc00002", NULL}, {"ffc00002", "ffc00002"}},
 };
 // clang-format on
@@ -248,20 +248,20 @@ static void testRows(void) {
 /// and give unknown parts for an unknown operand.
 static void testPrimitives(void) {
   const TargetFloatFormat fmt = TARGET_FLOAT_IEEE_DOUBLE;
-  ConstFloat a[2] = {FloatFixture_decode(fmt, INF), FloatFixture_decode(fmt, QNAN)};
-  ConstFloat b[2] = {FloatFixture_decode(fmt, ONE), FloatFixture_decode(fmt, ZERO)};
+  ConstFloat a[2] = {FloatFixture_decode(fmt, CX_INF), FloatFixture_decode(fmt, CX_QNAN)};
+  ConstFloat b[2] = {FloatFixture_decode(fmt, CX_ONE), FloatFixture_decode(fmt, CX_ZERO)};
   ConstFloat out[2];
   ConstFloat_complexMul(a, b, out);
   TEST_ASSERT(
-      Int128_ucmp(ConstFloat_toBits(&out[0]), FloatFixture_hex(INF)) == 0 &&
-          Int128_ucmp(ConstFloat_toBits(&out[1]), FloatFixture_hex(QNAN)) == 0,
+      Int128_ucmp(ConstFloat_toBits(&out[0]), FloatFixture_hex(CX_INF)) == 0 &&
+          Int128_ucmp(ConstFloat_toBits(&out[1]), FloatFixture_hex(CX_QNAN)) == 0,
       "(inf+nan i)*(1+0i)");
-  ConstFloat c[2] = {FloatFixture_decode(fmt, ONE), FloatFixture_decode(fmt, ONE)};
-  ConstFloat z[2] = {FloatFixture_decode(fmt, NZERO), FloatFixture_decode(fmt, ZERO)};
+  ConstFloat c[2] = {FloatFixture_decode(fmt, CX_ONE), FloatFixture_decode(fmt, CX_ONE)};
+  ConstFloat z[2] = {FloatFixture_decode(fmt, CX_NZERO), FloatFixture_decode(fmt, CX_ZERO)};
   ConstFloat_complexDiv(c, z, c);
   TEST_ASSERT(
-      Int128_ucmp(ConstFloat_toBits(&c[0]), FloatFixture_hex(NINF)) == 0 &&
-          Int128_ucmp(ConstFloat_toBits(&c[1]), FloatFixture_hex(NINF)) == 0,
+      Int128_ucmp(ConstFloat_toBits(&c[0]), FloatFixture_hex(CX_NINF)) == 0 &&
+          Int128_ucmp(ConstFloat_toBits(&c[1]), FloatFixture_hex(CX_NINF)) == 0,
       "(1+1i)/(-0+0i) over its left operand");
   ConstFloat unknown[2];
   memset(unknown, 0, sizeof(unknown));
@@ -276,17 +276,17 @@ static void testPrimitives(void) {
 /// `__real__` and `__imag__` give the element type.
 static void testFloatUnary(void) {
   FloatFixture f;
-  FloatFixture_init(&f, X86);
-  ConstValue v = complexFloat(&f, TY_DOUBLE, ZERO, NZERO), out;
+  FloatFixture_init(&f, CX_X86);
+  ConstValue v = complexFloat(&f, TY_DOUBLE, CX_ZERO, CX_NZERO), out;
   ConstDetail d;
   TEST_ASSERT(
       ConstValue_unary(&f.tt, CONST_OP_NEG, &v, &out, &d) == CONST_PROBLEM_NONE &&
-          hasParts(&out, NZERO, ZERO),
+          hasParts(&out, CX_NZERO, CX_ZERO),
       "-(0-0i)");
-  v = complexFloat(&f, TY_DOUBLE, ONE, "7ff0000000000003");
+  v = complexFloat(&f, TY_DOUBLE, CX_ONE, "7ff0000000000003");
   TEST_ASSERT(
       ConstValue_unary(&f.tt, CONST_OP_CONJ, &v, &out, &d) == CONST_PROBLEM_NONE &&
-          hasParts(&out, ONE, "fff0000000000003"),
+          hasParts(&out, CX_ONE, "fff0000000000003"),
       "~(1+snan:0x3i) keeps the NaN signaling");
   ConstValue_unary(&f.tt, CONST_OP_IMAG, &v, &out, &d);
   TEST_ASSERT(
@@ -296,7 +296,7 @@ static void testFloatUnary(void) {
   ConstValue_unary(&f.tt, CONST_OP_REAL, &v, &out, &d);
   TEST_ASSERT(
       QualType_isSame(ConstValue_type(&out), ComplexType_element(v.type)) &&
-          Int128_ucmp(FloatFixture_bitsOf(&out), FloatFixture_hex(ONE)) == 0,
+          Int128_ucmp(FloatFixture_bitsOf(&out), FloatFixture_hex(CX_ONE)) == 0,
       "__real__");
 
   static const struct {
@@ -304,10 +304,10 @@ static void testFloatUnary(void) {
     const char *im;
     int lnot;
   } kLnot[] = {
-      {ZERO, NZERO, 1},
-      {NZERO, ONE, 0},
-      {ZERO, QNAN, 0},
-      {"0000000000000001", ZERO, 0},
+      {CX_ZERO, CX_NZERO, 1},
+      {CX_NZERO, CX_ONE, 0},
+      {CX_ZERO, CX_QNAN, 0},
+      {"0000000000000001", CX_ZERO, 0},
   };
   for (size_t i = 0; i < COUNT_OF(kLnot); ++i) {
     v = complexFloat(&f, TY_DOUBLE, kLnot[i].re, kLnot[i].im);
@@ -317,7 +317,8 @@ static void testFloatUnary(void) {
             Int128_ucmp(ConstValue_int(&out), Int128_fromU64((uint64_t)kLnot[i].lnot)) == 0,
         "! of either part");
     bool truth;
-    TEST_ASSERT(ConstValue_isTrue(&v, &truth) == CONST_PROBLEM_NONE, "no problem");
+    ConstDetail td;
+    TEST_ASSERT(ConstValue_isTrue(&v, &truth, &td) == CONST_PROBLEM_NONE, "no problem");
     TEST_ASSERT(truth == !kLnot[i].lnot, "the truth of either part");
   }
 
@@ -327,19 +328,21 @@ static void testFloatUnary(void) {
     const char *b[2];
     int result;
   } kCompare[] = {
-      {CONST_OP_EQ, {ONE, ZERO}, {ONE, NZERO}, 1},
-      {CONST_OP_EQ, {ONE, QNAN}, {ONE, QNAN}, 0},
-      {CONST_OP_NE, {ONE, QNAN}, {ONE, QNAN}, 1},
-      {CONST_OP_NE, {ONE, "4000000000000000"}, {ONE, "4000000000000000"}, 0},
-      {CONST_OP_EQ, {ONE, NULL}, {ONE, NZERO}, 1},
-      {CONST_OP_EQ, {ONE, "0000000000000001"}, {ONE, NULL}, 0},
-      {CONST_OP_NE, {ONE, QNAN}, {ONE, NULL}, 1},
+      {CONST_OP_EQ, {CX_ONE, CX_ZERO}, {CX_ONE, CX_NZERO}, 1},
+      {CONST_OP_EQ, {CX_ONE, CX_QNAN}, {CX_ONE, CX_QNAN}, 0},
+      {CONST_OP_NE, {CX_ONE, CX_QNAN}, {CX_ONE, CX_QNAN}, 1},
+      {CONST_OP_NE, {CX_ONE, "4000000000000000"}, {CX_ONE, "4000000000000000"}, 0},
+      {CONST_OP_EQ, {CX_ONE, NULL}, {CX_ONE, CX_NZERO}, 1},
+      {CONST_OP_EQ, {CX_ONE, "0000000000000001"}, {CX_ONE, NULL}, 0},
+      {CONST_OP_NE, {CX_ONE, CX_QNAN}, {CX_ONE, NULL}, 1},
   };
   for (size_t i = 0; i < COUNT_OF(kCompare); ++i) {
-    ConstValue a = kCompare[i].a[1] ? complexFloat(&f, TY_DOUBLE, kCompare[i].a[0], kCompare[i].a[1])
-                                    : FloatFixture_float(&f, TY_DOUBLE, kCompare[i].a[0]);
-    ConstValue b = kCompare[i].b[1] ? complexFloat(&f, TY_DOUBLE, kCompare[i].b[0], kCompare[i].b[1])
-                                    : FloatFixture_float(&f, TY_DOUBLE, kCompare[i].b[0]);
+    ConstValue a = kCompare[i].a[1]
+        ? complexFloat(&f, TY_DOUBLE, kCompare[i].a[0], kCompare[i].a[1])
+        : FloatFixture_float(&f, TY_DOUBLE, kCompare[i].a[0]);
+    ConstValue b = kCompare[i].b[1]
+        ? complexFloat(&f, TY_DOUBLE, kCompare[i].b[0], kCompare[i].b[1])
+        : FloatFixture_float(&f, TY_DOUBLE, kCompare[i].b[0]);
     ConstProblem p = ConstValue_binary(&f.tt, kCompare[i].op, &a, &b, &out, &d);
     TEST_ASSERT(p == CONST_PROBLEM_NONE && QualType_kind(out.type) == TY_INT, "an int");
     TEST_ASSERT(
@@ -354,7 +357,7 @@ static void testFloatUnary(void) {
 /// that wraps to zero (which crashes Clang 18), it has no value.
 static void testIntegers(void) {
   FloatFixture f;
-  FloatFixture_init(&f, X86);
+  FloatFixture_init(&f, CX_X86);
   static const struct {
     TypeKind kind;
     const char *expr;
@@ -366,24 +369,52 @@ static void testIntegers(void) {
       {TY_INT, "(1+2i)*(3-4i)", CONST_OP_MUL, {"1", "2"}, {"3", "-4"}, {"11", "2"}},
       {TY_INT, "(7+3i)/(2+1i)", CONST_OP_DIV, {"7", "3"}, {"2", "1"}, {"3", "0"}},
       {TY_INT, "(-7+3i)/(2-1i)", CONST_OP_DIV, {"-7", "3"}, {"2", "-1"}, {"-3", "0"}},
-      {TY_INT, "(MIN+2i)/(-1+0i)", CONST_OP_DIV, {"-2147483648", "2"}, {"-1", "0"},
+      {TY_INT,
+       "(MIN+2i)/(-1+0i)",
+       CONST_OP_DIV,
+       {"-2147483648", "2"},
+       {"-1", "0"},
        {"-2147483648", "-2"}},
       {TY_INT, "(100000+0i)/(46341+0i)", CONST_OP_DIV, {"100000", "0"}, {"46341", "0"}, {"0", "0"}},
-      {TY_INT, "(MAX+MAXi)/(2+1i)", CONST_OP_DIV, {"2147483647", "2147483647"}, {"2", "1"},
+      {TY_INT,
+       "(MAX+MAXi)/(2+1i)",
+       CONST_OP_DIV,
+       {"2147483647", "2147483647"},
+       {"2", "1"},
        {"429496729", "429496729"}},
-      {TY_INT, "(MIN+0i)*(-1+0i)", CONST_OP_MUL, {"-2147483648", "0"}, {"-1", "0"},
+      {TY_INT,
+       "(MIN+0i)*(-1+0i)",
+       CONST_OP_MUL,
+       {"-2147483648", "0"},
+       {"-1", "0"},
        {"-2147483648", "0"}},
-      {TY_INT, "(65536+65536i)*(65536-65536i)", CONST_OP_MUL, {"65536", "65536"},
-       {"65536", "-65536"}, {"0", "0"}},
-      {TY_INT, "(MAX+0i)+(1+0i)", CONST_OP_ADD, {"2147483647", "0"}, {"1", "0"},
+      {TY_INT,
+       "(65536+65536i)*(65536-65536i)",
+       CONST_OP_MUL,
+       {"65536", "65536"},
+       {"65536", "-65536"},
+       {"0", "0"}},
+      {TY_INT,
+       "(MAX+0i)+(1+0i)",
+       CONST_OP_ADD,
+       {"2147483647", "0"},
+       {"1", "0"},
        {"-2147483648", "0"}},
-      {TY_INT, "(1+MINi)-(0+1i)", CONST_OP_SUB, {"1", "-2147483648"}, {"0", "1"},
+      {TY_INT,
+       "(1+MINi)-(0+1i)",
+       CONST_OP_SUB,
+       {"1", "-2147483648"},
+       {"0", "1"},
        {"1", "2147483647"}},
       {TY_SCHAR, "(100+0i)*(3+0i)", CONST_OP_MUL, {"100", "0"}, {"3", "0"}, {"44", "0"}},
       {TY_UINT, "1/(0+1i)", CONST_OP_DIV, {"1", "0"}, {"0", "1"}, {"0", "4294967295"}},
       {TY_UINT, "(10+4i)/(2+0i)", CONST_OP_DIV, {"10", "4"}, {"2", "0"}, {"5", "2"}},
-      {TY_INT128, "(MIN+0i)/(-1+0i)", CONST_OP_DIV, {"-170141183460469231731687303715884105728", "0"},
-       {"-1", "0"}, {"-170141183460469231731687303715884105728", "0"}},
+      {TY_INT128,
+       "(MIN+0i)/(-1+0i)",
+       CONST_OP_DIV,
+       {"-170141183460469231731687303715884105728", "0"},
+       {"-1", "0"},
+       {"-170141183460469231731687303715884105728", "0"}},
   };
   for (size_t i = 0; i < COUNT_OF(kRows); ++i) {
     ConstValue a = complexInt(&f, kRows[i].kind, kRows[i].a[0], kRows[i].a[1]);
@@ -431,7 +462,8 @@ static void testIntegers(void) {
   ConstValue_unary(&f.tt, CONST_OP_LNOT, &v, &out, &d);
   TEST_ASSERT(Int128_ucmp(ConstValue_int(&out), Int128_fromU64(1)) == 0, "!(0+0i)");
   bool truth = true;
-  TEST_ASSERT(ConstValue_isTrue(&v, &truth) == CONST_PROBLEM_NONE && !truth, "0+0i is false");
+  ConstDetail td;
+  TEST_ASSERT(ConstValue_isTrue(&v, &truth, &td) == CONST_PROBLEM_NONE && !truth, "0+0i is false");
   ConstValue a = complexInt(&f, TY_INT, "1", "2"), b = complexInt(&f, TY_INT, "1", "3");
   ConstValue_binary(&f.tt, CONST_OP_EQ, &a, &b, &out, &d);
   TEST_ASSERT(Int128_isZero(ConstValue_int(&out)), "(1+2i) == (1+3i)");
@@ -447,25 +479,24 @@ static void testIntegers(void) {
 /// names the element type.
 static void testConversions(void) {
   FloatFixture f;
-  FloatFixture_init(&f, X86);
+  FloatFixture_init(&f, CX_X86);
   QualType cflt = TypeTable_complex(&f.tt, TY_FLOAT), cdbl = TypeTable_complex(&f.tt, TY_DOUBLE);
   QualType cint = TypeTable_complex(&f.tt, TY_INT);
   ConstValue out;
   ConstDetail d;
 
-  ConstValue v = complexFloat(&f, TY_DOUBLE, E300, EM300);
+  ConstValue v = complexFloat(&f, TY_DOUBLE, CX_E300, CX_EM300);
   TEST_ASSERT(
       ConstValue_convert(&f.tt, &v, cflt, &out, &d) == CONST_PROBLEM_NONE &&
           QualType_isSame(out.type, cflt) && hasParts(&out, "7f800000", "00000000"),
       "(_Complex float)(1e300+1e-300i)");
 
-  v = complexFloat(&f, TY_DOUBLE, "4202a05f20000000", ONE);
+  v = complexFloat(&f, TY_DOUBLE, "4202a05f20000000", CX_ONE);
   ConstProblem p = ConstValue_convert(&f.tt, &v, TypeTable_builtin(&f.tt, TY_INT), &out, &d);
   TEST_ASSERT(p == CONST_PROBLEM_FLOAT_RANGE && d.undefined, "(int)(1e10+1i) is out of range");
-  TEST_ASSERT(
-      Int128_ucmp(ConstValue_int(&out), Int128_fromU64(2147483647)) == 0, "it saturates");
+  TEST_ASSERT(Int128_ucmp(ConstValue_int(&out), Int128_fromU64(2147483647)) == 0, "it saturates");
 
-  v = complexFloat(&f, TY_DOUBLE, ONE, "c270000000000000");
+  v = complexFloat(&f, TY_DOUBLE, CX_ONE, "c270000000000000");
   p = ConstValue_convert(&f.tt, &v, cint, &out, &d);
   TEST_ASSERT(p == CONST_PROBLEM_FLOAT_RANGE && d.undefined && d.hasValue, "the imaginary part");
   TEST_ASSERT(hasIntParts(&out, "1", "-2147483648"), "(_Complex int)(1-2^40 i) saturates");
@@ -475,16 +506,17 @@ static void testConversions(void) {
           FloatFixture_note(&f, p, &d),
           "value -1099511627776 is outside the range of representable values of type 'int'") == 0,
       "the note names the element type");
-  v = complexFloat(&f, TY_DOUBLE, QNAN, INF);
+  v = complexFloat(&f, TY_DOUBLE, CX_QNAN, CX_INF);
   p = ConstValue_convert(&f.tt, &v, cint, &out, &d);
-  TEST_ASSERT(p == CONST_PROBLEM_FLOAT_RANGE && hasIntParts(&out, "0", "2147483647"), "(nan+inf i)");
+  TEST_ASSERT(
+      p == CONST_PROBLEM_FLOAT_RANGE && hasIntParts(&out, "0", "2147483647"), "(nan+inf i)");
   TEST_ASSERT(d.floatValue.cls == CONST_FLOAT_NAN, "the real part is noted first");
 
   static const struct {
     const char *re;
     const char *im;
     int result;
-  } kBool[] = {{ZERO, QNAN, 1}, {NZERO, NZERO, 0}, {ZERO, "0000000000000001", 1}};
+  } kBool[] = {{CX_ZERO, CX_QNAN, 1}, {CX_NZERO, CX_NZERO, 0}, {CX_ZERO, "0000000000000001", 1}};
   for (size_t i = 0; i < COUNT_OF(kBool); ++i) {
     v = complexFloat(&f, TY_DOUBLE, kBool[i].re, kBool[i].im);
     p = ConstValue_convert(&f.tt, &v, TypeTable_builtin(&f.tt, TY_BOOL), &out, &d);
@@ -509,11 +541,11 @@ static void testConversions(void) {
   ConstValue three = FloatFixture_value(&f, TY_INT, "3");
   TEST_ASSERT(
       ConstValue_convert(&f.tt, &three, cdbl, &out, &d) == CONST_PROBLEM_NONE &&
-          hasParts(&out, "4008000000000000", ZERO),
+          hasParts(&out, "4008000000000000", CX_ZERO),
       "(_Complex double)3");
   ConstValue_convert(&f.tt, &three, cint, &out, &d);
   TEST_ASSERT(hasIntParts(&out, "3", "0"), "(_Complex int)3");
-  ConstValue negZero = FloatFixture_float(&f, TY_DOUBLE, NZERO);
+  ConstValue negZero = FloatFixture_float(&f, TY_DOUBLE, CX_NZERO);
   ConstValue_convert(&f.tt, &negZero, cflt, &out, &d);
   TEST_ASSERT(hasParts(&out, "80000000", "00000000"), "(_Complex float)-0.0");
   ConstValue big = FloatFixture_float(&f, TY_DOUBLE, "4202a05f20000000");
@@ -526,7 +558,7 @@ static void testConversions(void) {
 /// On a target whose `long double` this host cannot fold, every operation on a complex value of
 /// it, and every conversion to its complex type, gives an unknown value naming `long double`.
 static void testNotEvaluable(void) {
-  static const char *const kCandidates[] = {X86, A64};
+  static const char *const kCandidates[] = {CX_X86, CX_A64};
   const char *name = NULL;
   for (size_t t = 0; t < COUNT_OF(kCandidates); ++t) {
     const Target *target = Target_find(StringRef_fromCString(kCandidates[t]));
@@ -538,7 +570,8 @@ static void testNotEvaluable(void) {
   FloatFixture_init(&f, name);
   ConstValue v = complexFloat(&f, TY_LDOUBLE, "0", "0"), out;
   TEST_ASSERT(!ConstValue_isKnown(&v) && v.kind == CONST_VALUE_COMPLEX_FLOAT, "unknown");
-  TEST_ASSERT(v.u.cf[0].cls == CONST_FLOAT_UNKNOWN && v.u.cf[1].cls == CONST_FLOAT_UNKNOWN, "parts");
+  TEST_ASSERT(
+      v.u.cf[0].cls == CONST_FLOAT_UNKNOWN && v.u.cf[1].cls == CONST_FLOAT_UNKNOWN, "parts");
   ConstDetail d;
   ConstProblem p = ConstValue_binary(&f.tt, CONST_OP_MUL, &v, &v, &out, &d);
   FloatFixture_expectUnknown(p, &d, &out, TY_COMPLEX, TY_LDOUBLE, "z * z");
@@ -552,12 +585,14 @@ static void testNotEvaluable(void) {
   FloatFixture_expectUnknown(p, &d, &out, TY_COMPLEX, TY_LDOUBLE, "(_Complex int)z");
   TEST_ASSERT(out.kind == CONST_VALUE_COMPLEX_INT, "an unknown complex integer");
   bool truth;
-  TEST_ASSERT(ConstValue_isTrue(&v, &truth) == CONST_PROBLEM_NOT_EVALUABLE, "z as a condition");
+  ConstDetail td;
+  TEST_ASSERT(
+      ConstValue_isTrue(&v, &truth, &td) == CONST_PROBLEM_NOT_EVALUABLE, "z as a condition");
   ConstValue one = FloatFixture_value(&f, TY_INT, "1");
   p = ConstValue_convert(&f.tt, &one, TypeTable_complex(&f.tt, TY_LDOUBLE), &out, &d);
   FloatFixture_expectUnknown(p, &d, &out, TY_COMPLEX, TY_LDOUBLE, "(_Complex long double)1");
   ConstValue x = FloatFixture_float(&f, TY_LDOUBLE, "0");
-  ConstValue c = complexFloat(&f, TY_DOUBLE, ONE, ONE);
+  ConstValue c = complexFloat(&f, TY_DOUBLE, CX_ONE, CX_ONE);
   p = ConstValue_convert(&f.tt, &c, TypeTable_complex(&f.tt, TY_LDOUBLE), &out, &d);
   FloatFixture_expectUnknown(p, &d, &out, TY_COMPLEX, TY_LDOUBLE, "(_Complex long double)(1+1i)");
   p = ConstValue_binary(&f.tt, CONST_OP_ADD, &x, &v, &out, &d);

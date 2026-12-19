@@ -104,6 +104,13 @@ typedef struct Type {
   } u;
 } Type;
 
+/// \param t A type.
+/// \return the canonical type of \p t, looking through a TY_ALIGNED type, without qualifiers.
+static inline const Type *QualType_canonBase(QualType t) {
+  const Type *c = t.type->canon.type;
+  return c->kind == TY_ALIGNED ? c->u.aligned.underlying : c;
+}
+
 /// \param tt The table.
 /// \param underlying A canonical, unqualified type, not TY_ALIGNED.
 /// \param align The alignment.

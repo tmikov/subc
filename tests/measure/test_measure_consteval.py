@@ -203,6 +203,36 @@ def case_refused_without_problem(c: Case) -> None:
                      "case div0: refused without a problem")
 
 
+def case_late_error(c: Case) -> None:
+    c.expect_failure("an error after a value probe that succeeds", "late-error",
+                     "a diagnostic not located in the generated source: clang: error: injected")
+
+
+def case_error_status0(c: Case) -> None:
+    c.expect_failure("a located error in a value probe that succeeds", "error-status0",
+                     "value probe, x86_64-linux-gnu: clang returned 0 with an error")
+
+
+def case_exit_70(c: Case) -> None:
+    c.expect_failure("a value probe that exits with 70", "exit-70",
+                     "value probe, x86_64-linux-gnu: clang returned 70, not 0 or 1")
+
+
+def case_exit_70_problem(c: Case) -> None:
+    c.expect_failure("a problem probe that exits with 70", "exit-70-problem",
+                     "problem probe, x86_64-linux-gnu: clang returned 70, not 0 or 1")
+
+
+def case_unexpected_error(c: Case) -> None:
+    c.expect_failure("a value refused with an unexpected error", "bad-error",
+                     "case div0: an error the script does not expect: fake: an unexpected error")
+
+
+def case_unknown_warning(c: Case) -> None:
+    c.expect_failure("an unknown warning in the problem probe", "unknown-warning",
+                     "a diagnostic the script cannot map: warning: a warning nobody has seen")
+
+
 def case_only_with_expect(c: Case) -> None:
     p = c.run(extra=["--only", "ovf"])
     detail = f"status {p.returncode}\nstderr:\n{p.stderr}"
@@ -424,6 +454,12 @@ CASES = [
     ("no_data", case_no_data),
     ("unknown_note", case_unknown_note),
     ("refused_without_problem", case_refused_without_problem),
+    ("late_error", case_late_error),
+    ("error_status0", case_error_status0),
+    ("exit_70", case_exit_70),
+    ("exit_70_problem", case_exit_70_problem),
+    ("unexpected_error", case_unexpected_error),
+    ("unknown_warning", case_unknown_warning),
     ("only_with_expect", case_only_with_expect),
     ("generated_c", case_generated_c),
     ("bad_cases", case_bad_cases),

@@ -33,16 +33,9 @@ static Type *tagToComplete(QualType t) {
 }
 
 /// \param t A type.
-/// \return the canonical type of \p t, looking through a TY_ALIGNED type.
-static const Type *canonBase(QualType t) {
-  const Type *c = t.type->canon.type;
-  return c->kind == TY_ALIGNED ? c->u.aligned.underlying : c;
-}
-
-/// \param t A type.
 /// \return the canonical complete record type of \p t.
 static const Type *canonRecord(QualType t) {
-  const Type *c = canonBase(t);
+  const Type *c = QualType_canonBase(t);
   assert(
       (c->kind == TY_STRUCT || c->kind == TY_UNION) && c->u.tag.complete &&
       "not a complete structure or union type");
@@ -52,7 +45,7 @@ static const Type *canonRecord(QualType t) {
 /// \param t A type.
 /// \return the canonical complete enumeration type of \p t.
 static const Type *canonEnum(QualType t) {
-  const Type *c = canonBase(t);
+  const Type *c = QualType_canonBase(t);
   assert(c->kind == TY_ENUM && c->u.tag.complete && "not a complete enumeration type");
   return c;
 }

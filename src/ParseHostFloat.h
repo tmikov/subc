@@ -15,6 +15,11 @@
 /// every format; a decimal literal by the C library, in the host type of exactly that format,
 /// where this host has one. Errors and the warnings of a value out of range, with Clang's
 /// texts, are reported through SourceMgr.
+///
+/// A hexadecimal literal's value is exact however many digits it has. Clang 18 clamps its
+/// exponent, adjusted by the digits after the point, to +-32767, so for a literal of thousands of
+/// digits whose exponent makes up for them it gives an infinity or zero with a warning where subc
+/// gives the value: `0x.` with 10000 zeros and `1p40000` is 0.0625 here, infinity for Clang.
 
 #include "ConstValue.h"
 #include "SourceMgr.h"

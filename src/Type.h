@@ -508,7 +508,9 @@ bool QualType_isArithmeticType(QualType t);
 /// An unchanged type is \p t itself, its typedef sugar and qualifiers kept, as Clang keeps the
 /// sugar: after `typedef int I;` an operand of type `I` stays `I`, and Clang reports an overflow
 /// in `(I)2147483647 + (I)1` `with type 'I' (aka 'int')`. A changed type is a built-in type,
-/// unqualified.
+/// unqualified. Sema gives the operand's type after the lvalue conversion (C11 6.3.2.1p2), which
+/// drops the qualifiers: a `const int` operand promoted as such would be named `'const int'` in
+/// a note where Clang names `'int'`.
 ///
 /// \param tt The table that made \p t (must not be NULL).
 /// \param t A type; an enumeration must be complete.
@@ -526,7 +528,8 @@ QualType TypeTable_promote(TypeTable *tt, QualType t);
 /// an enumeration bit-field its compatible type.
 ///
 /// When the result is the declared type, \p t is given back itself, its typedef sugar and
-/// qualifiers kept, as in TypeTable_promote(): Clang gives `I f:5` and `I f:32` the type `I`.
+/// qualifiers kept, as in TypeTable_promote(), so sema drops the qualifiers first: Clang gives
+/// `I f:5` and `I f:32` the type `I`.
 ///
 /// \param tt The table that made \p t (must not be NULL).
 /// \param t The declared type of the bit-field, an integer type or a complete enumeration.

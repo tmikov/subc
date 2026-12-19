@@ -1,9 +1,9 @@
 /// \file test_float_literal.c
 /// Unit tests for floating literals in the target's format: the token stream checks each one
-/// with a parse into the host type of exactly the target's format of its type, reporting
-/// Clang's range warnings, and ConstValue_fromFloatLiteral() gives its value from the same
-/// parse, reporting nothing more; where this host has no type of the format, the literal is not
-/// range-checked and its value is unknown.
+/// with a parse into the target's format of its type, reporting Clang's range warnings, and
+/// ConstValue_fromFloatLiteral() gives its value from the same parse, reporting nothing more;
+/// where this host has no type of the format, a decimal literal is not range-checked, and the
+/// value of every literal is unknown.
 
 #include "ConstValue.h"
 
@@ -68,8 +68,7 @@ static ConstValue nextLiteral(LiteralFixture *f) {
   char suffix = tok->u.floatConst.suffix;
   TypeKind kind = suffix == 'f' ? TY_FLOAT : suffix == 'L' ? TY_LDOUBLE : TY_DOUBLE;
   ConstValue v;
-  ConstValue_fromFloatLiteral(
-      &f->types.tt, &f->pp.tsm.sm, tok->range, TypeTable_builtin(&f->types.tt, kind), &v);
+  ConstValue_fromFloatLiteral(&f->types.tt, tok->range, TypeTable_builtin(&f->types.tt, kind), &v);
   TEST_ASSERT(QualType_kind(ConstValue_type(&v)) == kind, "the value has the literal's type");
   return v;
 }

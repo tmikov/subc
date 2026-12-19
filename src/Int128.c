@@ -281,6 +281,20 @@ bool Int128_isNegative(Int128 a) {
   return (a.hi >> 63) != 0;
 }
 
+unsigned Int128_bitLength(Int128 a) {
+  unsigned n = 0;
+  uint64_t top = a.lo;
+  if (a.hi) {
+    n = 64;
+    top = a.hi;
+  }
+  while (top) {
+    ++n;
+    top >>= 1;
+  }
+  return n;
+}
+
 Int128 Int128_truncate(Int128 v, unsigned width, bool isSigned) {
   assert(width >= 1 && width <= 128 && "width out of range");
   if (width == 128)

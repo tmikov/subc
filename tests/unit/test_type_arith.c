@@ -340,6 +340,18 @@ static void testPromoteBitField(ArithFixture *f) {
   EXPECT_TYPE(f, TypeTable_promoteBitField(tt, u, 31), intT, "U:31");
   EXPECT_TYPE(f, TypeTable_promoteBitField(tt, l, 40), l, "L:40");
   EXPECT_TYPE(f, TypeTable_promoteBitField(tt, l, 10), intT, "L:10");
+
+#ifndef NDEBUG
+  // The width is from 1 to that of the type, an enumeration's compatible type's.
+  TEST_ASSERT_ABORTS_WITH(
+      TypeTable_promoteBitField(tt, intT, 0), "a width from 1", "int f:0 is not a bit-field");
+  TEST_ASSERT_ABORTS_WITH(
+      TypeTable_promoteBitField(tt, intT, 33), "a width from 1", "int f:33 is too wide");
+  TEST_ASSERT_ABORTS_WITH(
+      TypeTable_promoteBitField(tt, B(f, TY_BOOL), 2), "a width from 1", "_Bool f:2 is too wide");
+  TEST_ASSERT_ABORTS_WITH(
+      TypeTable_promoteBitField(tt, ep, 9), "a width from 1", "packed enum {1}:9 is too wide");
+#endif
 }
 
 /// TypeTable_usualArithmetic() of pairs of the arithmetic kinds.

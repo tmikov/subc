@@ -106,6 +106,12 @@ cmake --build cmake-build-debug --target gen-templates
   `Type_done(Type *)`, rather than returning heap-allocated objects.
 - Private struct fields have a trailing underscore (`curFrame_`).
 - Write unit tests alongside new functionality.
+- No host `__int128` anywhere: 128-bit integers are `Int128`. Host floating arithmetic only in
+  `src/ConstFloatHost.c` (and the literal parse in `src/ParseHostFloat.c`); everything else
+  handles floating values as decoded integers (`ConstFloat`).
+- The calling thread's floating-point environment and `errno` are changed only through
+  `FloatEnv` (`FloatEnv_enter()`, `FloatEnv_leave()`), always restored before returning, with
+  nothing reported or called back in between.
 
 ## Layout
 
@@ -116,10 +122,22 @@ cmake --build cmake-build-debug --target gen-templates
   strings, `#pragma pack` as a token), `Type` (the `TypeTable` of a compilation: unique types,
   typedef sugar, sizes and alignments; `TypeCompat.c` compatible and composite types,
   `TypePrint.c` the spellings of Clang's diagnostics, `RecordLayout.c` the layout of records and
-  enumerations, GCC's on Linux and Clang's on macOS, `TypeInternal.h` the representation they
-  share) and `PragmaPack` (the `#pragma pack` value and stack). Each `UniqString` of the string
-  table has two user slots: slot 0 (`PP_IDENT_SLOT`) is claimed by the preprocessor for the macro
-  definitions, slot 1 (`IDENT_TABLE_SLOT`) by the identifier table for its records. `incsearch`
+  enumerations, GCC's on Linux and Clang's on macOS, `TypeArith.c` the integer promotions and the
+  usual arithmetic conversions, `TypeInternal.h` the representation they share), `PragmaPack`
+  (the `#pragma pack` value and stack), `Int128` (128-bit integers, and the 256-bit exact results
+  of their operations), `ConstValue` (typed constant values and the operators of C on them,
+  exact for the target, each reporting the problem Clang's evaluator notes, gathered by
+  `ConstEvalState`; `ConstComplex.c` the complex values, `ConstFloat.c` the floating values,
+  decoded into integers in the target's formats (`ConstFloat`), `ConstFormat.c` their texts in
+  Clang's diagnostics, `ConstValueInternal.h` what they share; a value of a format the host has
+  no type of is unknown: valid, not computed), `ConstFloatHost` (the host's floating arithmetic
+  on decoded values, a translation unit compiled apart, without contraction, LTO or fast-math),
+  `FloatEnv` (a floating-point environment of subc's own around each host operation, the
+  caller's and `errno` restored after it) and `ParseHostFloat` (floating literals in the target's
+  format: hexadecimal ones exactly in integer code, decimal ones by the C library's `strto*_l`
+  where the host has the format). Each `UniqString` of the string table has two user slots: slot
+  0 (`PP_IDENT_SLOT`) is claimed by the preprocessor for the macro definitions, slot 1
+  (`IDENT_TABLE_SLOT`) by the identifier table for its records. `incsearch`
   finds included files for `c99core`: `IncludeSearch` (the lists of directories and the search
   rules), `FileAccess` (the two functions through which it reaches files), `HostFileAccess` (the
   host's file system) and `IncludeDefaults` (the default directories of a target: Linux's, subc's
@@ -146,8 +164,11 @@ cmake --build cmake-build-debug --target gen-templates
   `own_headers_compile_arm64` and `own_headers_compile_x86_64`).
 - `tests/unit/` - unit tests, compiled into the single executable `all_tests`, and test-only
   helpers such as `TestSourceMgr` (a SourceMgr that captures diagnostics), `MemFileAccess` (a
-  file system in memory) and `LayoutFixture` (builds the layout fixtures of
-  `tests/layout/expected.txt` with a `TypeTable` and compares them with their expectations).
+  file system in memory), `LayoutFixture` (builds the layout fixtures of
+  `tests/layout/expected.txt` with a `TypeTable` and compares them with their expectations),
+  `ConstCases` (reads the cases of `tests/consteval/expected.txt`) and `FloatFixture` (a
+  `TypeTable` over one target, floating values written as their encodings, and a hostile
+  floating-point environment).
 - `tests/filecheck/` - `*.check.c` tests that run `subc` and match its output. Their input
   files (headers, trees of directories) live under `tests/filecheck/Inputs/` and must not be
   named `*.check.c`. The runner sets `SDKROOT` to `Inputs/macos-bare-sdk` for every test and

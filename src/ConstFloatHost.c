@@ -41,6 +41,12 @@
 #error "floating constants must not be folded by code compiled with fast-math options"
 #endif
 
+// The formats are recognized by the C11 macros of <float.h>; without the `*_HAS_SUBNORM` ones
+// every `#if` below would be false, and every format silently unfoldable.
+#if !defined(FLT_HAS_SUBNORM) || !defined(DBL_HAS_SUBNORM) || !defined(LDBL_HAS_SUBNORM)
+#error "<float.h> must define the C11 macros FLT_HAS_SUBNORM, DBL_HAS_SUBNORM and LDBL_HAS_SUBNORM"
+#endif
+
 #if FLT_RADIX == 2 && FLT_MANT_DIG == 24 && FLT_MAX_EXP == 128 && FLT_MIN_EXP == -125 && \
     FLT_HAS_SUBNORM == 1
 /// Whether `float` is binary32.
@@ -418,21 +424,6 @@ void ConstFloatHost_convert(const ConstFloat *a, TargetFloatFormat to, ConstFloa
   assert(false && "a format the host has");
 }
 
-/// \param v A value.
-/// \return the number of its significant bits: 0 for 0, 128 if bit 127 is set.
-static unsigned bitLength(Int128 v) {
-  unsigned n = 0;
-  if (v.hi) {
-    n = 64;
-    v.lo = v.hi;
-  }
-  while (v.lo) {
-    ++n;
-    v.lo >>= 1;
-  }
-  return n;
-}
-
 /// Shift an unsigned magnitude right so that it fits in 63 bits, rounding to odd: the bits
 /// shifted out, if any is set, set the least significant bit. Rounding the result to a
 /// precision of at most 61 bits then gives the rounding of the magnitude itself.
@@ -441,7 +432,7 @@ static unsigned bitLength(Int128 v) {
 /// \param shift Receives the number of bits shifted out.
 /// \return the shifted magnitude, below 2^63.
 static uint64_t roundToOdd63(Int128 magnitude, int *shift) {
-  unsigned bits = bitLength(magnitude);
+  unsigned bits = Int128_bitLength(magnitude);
   if (bits <= 63) {
     *shift = 0;
     return magnitude.lo;

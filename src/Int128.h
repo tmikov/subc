@@ -137,6 +137,10 @@ bool Int128_isZero(Int128 a);
 /// \return whether bit 127 of \p a is set: whether it is negative as a signed value.
 bool Int128_isNegative(Int128 a);
 
+/// \param a A value, unsigned.
+/// \return the number of its significant bits: 0 for 0, 128 if bit 127 is set.
+unsigned Int128_bitLength(Int128 a);
+
 /// Convert \p v to an integer type of \p width bits: keep its low \p width bits, then sign- or
 /// zero-extend them back to 128 bits.
 ///

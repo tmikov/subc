@@ -492,6 +492,25 @@ static void test_hex_exact(void) {
   }
 }
 
+/// ConstFloat_round() at the extreme exponents: +infinity and +0 in every format, without an
+/// overflow of the exponent.
+static void test_round_extreme_exponents(void) {
+  Int128 sigs[] = {Int128_fromU64(1), Int128_fromU64(2), Int128_not(Int128_fromU64(0))};
+  for (int format = TARGET_FLOAT_IEEE_SINGLE; format <= TARGET_FLOAT_IEEE_QUAD; ++format) {
+    for (unsigned i = 0; i != COUNT_OF(sigs); ++i) {
+      ConstFloat f;
+      ConstFloat_round((TargetFloatFormat)format, sigs[i], false, INT64_MAX, &f);
+      TEST_ASSERT(f.cls == CONST_FLOAT_INF && !f.negative, "2^INT64_MAX is +infinity");
+      ConstFloat_round((TargetFloatFormat)format, sigs[i], false, INT64_MAX - 200, &f);
+      TEST_ASSERT(f.cls == CONST_FLOAT_INF && !f.negative, "near it too");
+      ConstFloat_round((TargetFloatFormat)format, sigs[i], false, INT64_MIN, &f);
+      TEST_ASSERT(f.cls == CONST_FLOAT_ZERO && !f.negative, "2^INT64_MIN is +0");
+      ConstFloat_round((TargetFloatFormat)format, sigs[i], false, INT64_MIN + 200, &f);
+      TEST_ASSERT(f.cls == CONST_FLOAT_ZERO && !f.negative, "near it too");
+    }
+  }
+}
+
 /// Test that hexadecimal floating constants require a binary exponent (C99 6.4.4.2).
 static void test_hex_floats_need_exponent(void) {
   // The f/e are hex digits, not a suffix or an exponent (PPLex classifies 0xef as an integer).
@@ -844,6 +863,29 @@ static uint64_t bitsOf(const ConstFloat *cf) {
   return ConstFloat_toBits(cf).lo;
 }
 
+/// A hexadecimal literal of thousands of digits whose exponent makes up for them has its exact
+/// value, without a warning; Clang 18 clamps the adjusted exponent and gives infinity or zero.
+static void test_hex_many_digits(void) {
+  static const struct {
+    const char *head;
+    const char *tail;
+    uint64_t bits;
+  } rows[] = {
+      {"0x.", "1p40000", UINT64_C(0x3fb0000000000000)}, // 2^-40004 * 2^40000 = 0.0625
+      {"0x1", "p-40000", UINT64_C(0x3ff0000000000000)}, // 2^40000 * 2^-40000 = 1
+  };
+  for (unsigned i = 0; i != COUNT_OF(rows); ++i) {
+    size_t len = strlen(rows[i].head) + 10000 + strlen(rows[i].tail);
+    char *source = xmalloc(len + 1);
+    strcpy(source, rows[i].head);
+    memset(source + strlen(rows[i].head), '0', 10000);
+    strcpy(source + strlen(rows[i].head) + 10000, rows[i].tail);
+    ConstFloat cf = parseAsSilently(source, TARGET_FLOAT_IEEE_DOUBLE, "double");
+    TEST_ASSERT(bitsOf(&cf) == rows[i].bits, "the exact value");
+    free(source);
+  }
+}
+
 /// The limits in the warnings are the ones ConstFloat_format() prints with its default digits
 /// for the largest finite value and the smallest subnormal one of each format.
 static void test_range_limits(void) {
@@ -956,6 +998,8 @@ int test_parsehostfloat_main(void) {
   test_invalid_literals();
   test_hex_floats();
   test_hex_exact();
+  test_round_extreme_exponents();
+  test_hex_many_digits();
   test_hex_floats_need_exponent();
   test_overflow();
   test_validate();

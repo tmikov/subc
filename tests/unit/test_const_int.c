@@ -95,7 +95,7 @@ static const char *fmtNote(IntFixture *f, ConstProblem p, const ConstDetail *d) 
   static char buf[256];
   StringBuffer sb;
   StringBuffer_init(&sb);
-  ConstProblem_formatNote(&f->tt, p, d, &sb);
+  ConstProblem_formatNote(p, d, &sb);
   snprintf(buf, sizeof(buf), "%s", sb.data);
   StringBuffer_done(&sb);
   return buf;
@@ -595,7 +595,7 @@ static void testShiftOverflowWarning(void) {
     TEST_ASSERT_INT_EQ(CONST_PROBLEM_SHIFT_DISCARDS_BITS, p, "the shift discards bits");
     StringBuffer sb;
     StringBuffer_init(&sb);
-    ConstProblem_formatShiftOverflowWarning(&f.tt, &d, &sb);
+    ConstProblem_formatShiftOverflowWarning(&d, &sb);
     if (strcmp(sb.data, kRows[i].text) != 0)
       printf("  got \"%s\"\n", sb.data);
     TEST_ASSERT(strcmp(sb.data, kRows[i].text) == 0, "the text of the shift overflow warning");
@@ -804,7 +804,8 @@ static void testLnotAndTruth(void) {
   for (size_t i = 0; i < sizeof(kRows) / sizeof(kRows[0]); ++i) {
     ConstValue v = mkInt(&f, kRows[i].type, kRows[i].value);
     bool truth = !kRows[i].isTrue;
-    TEST_ASSERT_INT_EQ(CONST_PROBLEM_NONE, ConstValue_isTrue(&v, &truth), "no problem");
+    ConstDetail td;
+    TEST_ASSERT_INT_EQ(CONST_PROBLEM_NONE, ConstValue_isTrue(&v, &truth, &td), "no problem");
     TEST_ASSERT(truth == kRows[i].isTrue, "the truth of a value");
     ConstValue out;
     ConstDetail d;

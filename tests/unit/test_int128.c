@@ -340,6 +340,15 @@ static void testBitsAndCompare(void) {
   TEST_ASSERT(Int128_isNegative(kOnes), "-1 is negative");
   TEST_ASSERT(!Int128_isNegative(kMax), "2^127-1 is not negative");
   TEST_ASSERT(!Int128_isNegative(mk(0, TOP)), "2^63 is not negative");
+
+  TEST_ASSERT_INT_EQ(0u, Int128_bitLength(mk(0, 0)), "0 has no significant bit");
+  TEST_ASSERT_INT_EQ(1u, Int128_bitLength(mk(0, 1)), "1 has one");
+  TEST_ASSERT_INT_EQ(64u, Int128_bitLength(mk(0, TOP)), "2^63 has 64");
+  TEST_ASSERT_INT_EQ(64u, Int128_bitLength(mk(0, ONES)), "2^64-1 has 64");
+  TEST_ASSERT_INT_EQ(65u, Int128_bitLength(mk(1, 0)), "2^64 has 65");
+  TEST_ASSERT_INT_EQ(66u, Int128_bitLength(mk(2, ONES)), "2^66-1 has 66");
+  TEST_ASSERT_INT_EQ(128u, Int128_bitLength(kMin), "2^127 has 128");
+  TEST_ASSERT_INT_EQ(128u, Int128_bitLength(kOnes), "2^128-1 has 128");
 }
 
 /// Int128_truncate() at the widths of the integer types, 127 and 128.

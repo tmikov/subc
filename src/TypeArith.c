@@ -8,13 +8,6 @@
 
 #include <assert.h>
 
-/// \param t A type.
-/// \return the canonical type of \p t, looking through a TY_ALIGNED type, without qualifiers.
-static const Type *canonBase(QualType t) {
-  const Type *c = t.type->canon.type;
-  return c->kind == TY_ALIGNED ? c->u.aligned.underlying : c;
-}
-
 /// \param kind A kind.
 /// \return whether it is an integer kind, TY_BOOL to TY_UINT128.
 static bool isIntegerKind(TypeKind kind) {
@@ -71,7 +64,7 @@ bool TypeTable_isUnsignedKind(const TypeTable *tt, TypeKind kind) {
 }
 
 bool QualType_isIntegerType(QualType t) {
-  const Type *c = canonBase(t);
+  const Type *c = QualType_canonBase(t);
   if (c->kind == TY_ENUM)
     return c->u.tag.complete;
   return isIntegerKind(c->kind);
@@ -111,6 +104,12 @@ QualType TypeTable_promote(TypeTable *tt, QualType t) {
 
 QualType TypeTable_promoteBitField(TypeTable *tt, QualType t, unsigned width) {
   assert(QualType_isIntegerType(t) && "an integer type or a complete enumeration");
+#ifndef NDEBUG
+  QualType base = QualType_kind(t) == TY_ENUM ? EnumType_compatibleType(t) : t;
+  assert(
+      width >= 1 && width <= TypeTable_intWidth(tt, QualType_kind(base)) &&
+      "a width from 1 to that of the type");
+#endif
   unsigned intWidth = TypeTable_intWidth(tt, TY_INT);
   TypeKind result;
   if (width < intWidth)
@@ -155,7 +154,7 @@ static QualType commonSugar(QualType a, QualType b) {
     if (x->kind != TY_TYPEDEF)
       break;
   }
-  return (QualType){canonBase(a), 0};
+  return (QualType){QualType_canonBase(a), 0};
 }
 
 /// The integer conversion of two integer kinds, the last step of the usual arithmetic
@@ -198,7 +197,7 @@ QualType TypeTable_usualArithmetic(TypeTable *tt, QualType a, QualType b) {
   assert(QualType_isArithmeticType(a) && QualType_isArithmeticType(b) && "arithmetic types");
   a = unqualified(TypeTable_promote(tt, a));
   b = unqualified(TypeTable_promote(tt, b));
-  const Type *ca = canonBase(a), *cb = canonBase(b);
+  const Type *ca = QualType_canonBase(a), *cb = QualType_canonBase(b);
   if (ca == cb)
     return commonSugar(a, b);
 
@@ -209,7 +208,7 @@ QualType TypeTable_usualArithmetic(TypeTable *tt, QualType a, QualType b) {
     if (!isComplexFloating(ca) && !QualType_isRealFloatingType(a))
       return b;
     QualType longer = realKind(ca) < realKind(cb) ? b : a;
-    const Type *cl = canonBase(longer);
+    const Type *cl = QualType_canonBase(longer);
     return cl->kind == TY_COMPLEX ? longer : TypeTable_complex(tt, cl->kind);
   }
 

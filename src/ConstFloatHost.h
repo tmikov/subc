@@ -11,8 +11,10 @@
 ///
 /// The functions are the only floating arithmetic of `c99core` besides `ParseHostFloat.c`, in a
 /// translation unit of their own, compiled so that the compiler can neither contract, reorder
-/// nor fold it (see the file). They must be called in the environment FloatEnv_enter() sets, out
-/// of line, with operands and results in memory. They do not handle NaN operands or results:
+/// nor fold it (see the file). The ones that compute must be called in the environment
+/// FloatEnv_enter() sets, out of line, with operands and results in memory; the queries of the
+/// host's types, ConstFloatHost_hasFormat() and ConstFloatHost_parsedKind(), compute nothing and
+/// may be called anywhere. They do not handle NaN operands or results:
 /// subc decides those itself (see `ConstFloat.c`); a NaN result is decoded as a positive quiet
 /// NaN with payload 0.
 

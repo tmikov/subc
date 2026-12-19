@@ -281,17 +281,13 @@ void ConstValue_format(TypeTable *tt, const ConstValue *v, StringBuffer *out) {
     ConstFloat_format(&v->u.f, ConstFloat_noteDigits(v->u.f.format), out);
     return;
   }
-  assert(v->kind == CONST_VALUE_INT && "complex values are not printed yet");
+  assert(v->kind == CONST_VALUE_INT && "complex values are not formatted");
   char buf[INT128_DECIMAL_SIZE];
   Int128_toDecimal(v->u.i, TypeTable_isSignedInteger(tt, v->type), buf);
   StringBuffer_append(out, buf);
 }
 
-void ConstProblem_formatNote(
-    TypeTable *tt,
-    ConstProblem p,
-    const ConstDetail *d,
-    StringBuffer *out) {
+void ConstProblem_formatNote(ConstProblem p, const ConstDetail *d, StringBuffer *out) {
   char buf[INT256_DECIMAL_SIZE];
   switch (p) {
   case CONST_PROBLEM_OVERFLOW:
@@ -344,10 +340,7 @@ void ConstProblem_formatNote(
   assert(false && "a problem");
 }
 
-void ConstProblem_formatShiftOverflowWarning(
-    TypeTable *tt,
-    const ConstDetail *d,
-    StringBuffer *out) {
+void ConstProblem_formatShiftOverflowWarning(const ConstDetail *d, StringBuffer *out) {
   assert(d->problem == CONST_PROBLEM_SHIFT_DISCARDS_BITS && "a shift that discards bits");
   char hex[INT256_HEX_SIZE];
   Int256_toHex(d->exact, hex);

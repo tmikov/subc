@@ -676,7 +676,8 @@ static void testUnary(void) {
     TEST_ASSERT(
         Int128_ucmp(ConstValue_int(&out), Int128_fromU64((uint64_t)kLnot[i].lnot)) == 0, "!");
     bool truth;
-    TEST_ASSERT(ConstValue_isTrue(&a, &truth) == CONST_PROBLEM_NONE, "no problem");
+    ConstDetail td;
+    TEST_ASSERT(ConstValue_isTrue(&a, &truth, &td) == CONST_PROBLEM_NONE, "no problem");
     TEST_ASSERT(truth == !kLnot[i].lnot, "the truth");
   }
   FloatFixture_done(&f);
@@ -706,7 +707,10 @@ static void testEncodings(void) {
   TEST_ASSERT(f.cls == CONST_FLOAT_NAN && !f.quiet && f.negative, "a signaling unnormal");
   TEST_ASSERT(f.payload.lo == 3, "its payload");
   if (ConstFloat_canFold(TARGET_FLOAT_X87_EXTENDED)) {
-    // An operation quiets the pseudo-infinity like any signaling NaN.
+    // An operation quiets the pseudo-infinity like any signaling NaN. Clang 18 gives
+    // 7fff4000000000000000, its integer bit still clear (APFloat keeps it, and
+    // `__builtin_bit_cast` reaches it); subc does not keep x87's integer bit of a NaN, and no C
+    // constant expression makes a pseudo encoding.
     ConstFloat one = FloatFixture_decode(TARGET_FLOAT_X87_EXTENDED, "3fff8000000000000000"), r;
     ConstFloat pseudoInf = FloatFixture_decode(TARGET_FLOAT_X87_EXTENDED, "7fff0000000000000000");
     ConstFloat_add(&pseudoInf, &one, &r);
@@ -799,7 +803,34 @@ static void testNotEvaluable(void) {
   p = ConstValue_convert(&f.tt, &unknownInt, TypeTable_builtin(&f.tt, TY_FLOAT), &out, &d);
   FloatFixture_expectUnknown(p, &d, &out, TY_FLOAT, TY_LDOUBLE, "(float)(int)x");
   bool truth;
-  TEST_ASSERT(ConstValue_isTrue(&v, &truth) == CONST_PROBLEM_NOT_EVALUABLE, "x as a condition");
+  ConstDetail td;
+  TEST_ASSERT(
+      ConstValue_isTrue(&v, &truth, &td) == CONST_PROBLEM_NOT_EVALUABLE, "x as a condition");
+  TEST_ASSERT(
+      td.problem == CONST_PROBLEM_NOT_EVALUABLE && td.hasValue && !td.undefined &&
+          QualType_kind(td.type) == TY_LDOUBLE && QualType_kind(td.floatType) == TY_LDOUBLE,
+      "the condition's detail names long double");
+  // Recorded, the condition of `x ? 1 : 2` keeps it not evaluable, not a failure; its result is
+  // an unknown int, whose cause is passed on.
+  ConstEvalState cond;
+  ConstEvalState_init(&cond);
+  ConstEvalState_record(&cond, td.problem, &td);
+  TEST_ASSERT(cond.problem == CONST_PROBLEM_NOT_EVALUABLE && !cond.failed, "not a failure");
+  ConstValue selected;
+  ConstValue_initUnknown(&selected, &f.tt, TypeTable_builtin(&f.tt, TY_INT), v.type);
+  TEST_ASSERT(
+      !ConstValue_isKnown(&selected) && selected.kind == CONST_VALUE_INT &&
+          QualType_kind(selected.type) == TY_INT &&
+          QualType_kind(selected.unknownCause) == TY_LDOUBLE,
+      "an unknown int caused by long double");
+  p = ConstValue_binary(&f.tt, CONST_OP_ADD, &selected, &one, &out, &d);
+  FloatFixture_expectUnknown(p, &d, &out, TY_INT, TY_LDOUBLE, "(x ? 1 : 2) + 1");
+  ConstValue_initUnknown(&selected, &f.tt, TypeTable_builtin(&f.tt, TY_DOUBLE), v.type);
+  TEST_ASSERT(
+      !ConstValue_isKnown(&selected) && selected.kind == CONST_VALUE_FLOAT &&
+          selected.u.f.cls == CONST_FLOAT_UNKNOWN &&
+          selected.u.f.format == TypeTable_target(&f.tt)->doubleFormat,
+      "an unknown double");
 
   // A known value converted to the type: the destination is the type named.
   p = ConstValue_convert(&f.tt, &one, TypeTable_builtin(&f.tt, TY_LDOUBLE), &out, &d);
@@ -817,6 +848,15 @@ static void testNotEvaluable(void) {
   TEST_ASSERT(r.cls == CONST_FLOAT_UNKNOWN && r.format == v.u.f.format, "a conversion to it");
   ConstFloat_fromInt(Int128_fromU64(1), true, v.u.f.format, &r);
   TEST_ASSERT(r.cls == CONST_FLOAT_UNKNOWN, "an integer converted to it");
+  // Comparisons and maxnum, also of a decoded value of the format, are not computed either.
+  ConstFloat decoded = FloatFixture_decode(v.u.f.format, "1");
+  TEST_ASSERT(decoded.cls == CONST_FLOAT_FINITE, "a decoded value");
+  TEST_ASSERT(ConstFloat_compare(&v.u.f, &v.u.f) == CONST_FLOAT_NOT_COMPARED, "x < x");
+  TEST_ASSERT(ConstFloat_compare(&decoded, &decoded) == CONST_FLOAT_NOT_COMPARED, "d < d");
+  ConstFloat_maxnum(&v.u.f, &v.u.f, &r);
+  TEST_ASSERT(r.cls == CONST_FLOAT_UNKNOWN && r.format == v.u.f.format, "maxnum(x, x)");
+  ConstFloat_maxnum(&decoded, &decoded, &r);
+  TEST_ASSERT(r.cls == CONST_FLOAT_UNKNOWN && r.format == v.u.f.format, "maxnum(d, d)");
 
   // It replaces a problem that keeps a value, is not replaced by the next one, and a failure
   // replaces it.
@@ -928,12 +968,17 @@ static void testHelpers(void) {
         Int128_ucmp(ConstFloat_toBits(&r), FloatFixture_hex(kMaxnum[i].result)) == 0, "maxnum");
   }
 
-#ifndef NDEBUG
-  // The sign operations and maxnum take known operands of one format.
+  // maxnum of an unknown operand is unknown, even with a NaN, in every build.
   ConstFloat unknown;
   memset(&unknown, 0, sizeof(unknown));
   unknown.format = d;
   unknown.cls = CONST_FLOAT_UNKNOWN;
+  ConstFloat_maxnum(&nan5, &unknown, &r);
+  TEST_ASSERT(r.cls == CONST_FLOAT_UNKNOWN && r.format == d, "maxnum of a NaN and unknown");
+  TEST_ASSERT(ConstFloat_compare(&one, &unknown) == CONST_FLOAT_NOT_COMPARED, "1 < unknown");
+
+#ifndef NDEBUG
+  // The sign operations take known operands of one format, and maxnum operands of one format.
   ConstFloat floatNan = FloatFixture_decode(TARGET_FLOAT_IEEE_SINGLE, "7fc00000");
   TEST_ASSERT_ABORTS_WITH(
       ConstFloat_copySign(&unknown, &one, &r), "known operands", "copysign of an unknown value");
@@ -944,9 +989,7 @@ static void testHelpers(void) {
   TEST_ASSERT_ABORTS_WITH(
       ConstFloat_abs(&unknown, &r), "a known value", "fabs of an unknown value");
   TEST_ASSERT_ABORTS_WITH(
-      ConstFloat_maxnum(&nan5, &unknown, &r), "foldable operands", "maxnum of a NaN and unknown");
-  TEST_ASSERT_ABORTS_WITH(
-      ConstFloat_maxnum(&floatNan, &one, &r), "foldable operands", "maxnum across formats");
+      ConstFloat_maxnum(&floatNan, &one, &r), "operands of one format", "maxnum across formats");
 #endif
 }
 

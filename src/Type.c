@@ -605,23 +605,16 @@ QualType TypeTable_newEnum(TypeTable *tt, const UniqString *tag) {
 // ---------------------------------------------------------------------------------------------
 // Queries
 
-/// \param t A type.
-/// \return the canonical type of \p t, looking through a TY_ALIGNED type, without qualifiers.
-static const Type *canonBase(QualType t) {
-  const Type *c = t.type->canon.type;
-  return c->kind == TY_ALIGNED ? c->u.aligned.underlying : c;
-}
-
 TypeKind QualType_typeKind(QualType t) {
   return t.type->kind;
 }
 
 TypeKind QualType_kind(QualType t) {
-  return canonBase(t)->kind;
+  return QualType_canonBase(t)->kind;
 }
 
 unsigned QualType_quals(QualType t) {
-  if (canonBase(t)->kind == TY_ARRAY)
+  if (QualType_canonBase(t)->kind == TY_ARRAY)
     return 0;
   return t.type->canon.quals | t.quals;
 }
@@ -632,7 +625,7 @@ unsigned QualType_alignedAttr(QualType t) {
 }
 
 bool TypeTable_isSignedInteger(const TypeTable *tt, QualType t) {
-  const Type *c = canonBase(t);
+  const Type *c = QualType_canonBase(t);
   if (c->kind == TY_ENUM) {
     assert(c->u.tag.complete && "a complete enumeration type");
     c = c->u.tag.compatible;
@@ -770,7 +763,7 @@ unsigned QualType_alignOf(QualType t) {
 }
 
 QualType PointerType_pointee(QualType t) {
-  const Type *p = canonBase(t);
+  const Type *p = QualType_canonBase(t);
   assert(p->kind == TY_POINTER && "not a pointer type");
   return p->u.pointer.pointee;
 }
@@ -778,7 +771,7 @@ QualType PointerType_pointee(QualType t) {
 /// \param t A type.
 /// \return the canonical array type of \p t, looking through a TY_ALIGNED type.
 static const Type *canonArray(QualType t) {
-  const Type *a = canonBase(t);
+  const Type *a = QualType_canonBase(t);
   assert(a->kind == TY_ARRAY && "not an array type");
   return a;
 }
@@ -788,7 +781,7 @@ QualType ArrayType_element(QualType t) {
 }
 
 QualType ComplexType_element(QualType t) {
-  const Type *c = canonBase(t);
+  const Type *c = QualType_canonBase(t);
   assert(c->kind == TY_COMPLEX && "not a complex type");
   return (QualType){c->u.complex.elem, 0};
 }
@@ -808,7 +801,7 @@ const void *ArrayType_sizeExpr(QualType t) {
 /// \param t A type.
 /// \return the canonical function type of \p t.
 static const Type *canonFunction(QualType t) {
-  const Type *f = canonBase(t);
+  const Type *f = QualType_canonBase(t);
   assert(f->kind == TY_FUNCTION && "not a function type");
   return f;
 }
@@ -836,7 +829,7 @@ bool FunctionType_isPrototyped(QualType t) {
 }
 
 const UniqString *TagType_tag(QualType t) {
-  const Type *c = canonBase(t);
+  const Type *c = QualType_canonBase(t);
   assert(
       (c->kind == TY_STRUCT || c->kind == TY_UNION || c->kind == TY_ENUM) &&
       "not a structure, union or enumeration type");

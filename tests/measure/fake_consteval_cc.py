@@ -22,7 +22,13 @@ The environment variable FAKE_CC_MODE chooses what it does (the default is `good
   short-data      the value of every `int` case is written as a .short;
   no-data         the value probe writes no data for its first case;
   unknown-note    every problem probe carries a note the script cannot map;
-  no-note         no problem probe carries a note.
+  no-note         no problem probe carries a note;
+  late-error      the value probe succeeds, then prints an error of the driver;
+  error-status0   the value probe succeeds with an error located in the source;
+  exit-70         the value probe exits with 70 instead of 1 when it refuses a case;
+  exit-70-problem the problem probe exits with 70 instead of 1;
+  bad-error       the value probe refuses a case with an error the script does not expect;
+  unknown-warning every problem probe carries a warning the script does not know.
 """
 
 import os
@@ -75,8 +81,9 @@ MACHINES = {
 }
 
 
-def report(diags, errors):
-    """Print the diagnostics and Clang's count line; return the status."""
+def report(diags, errors, status=1):
+    """Print the diagnostics and Clang's count line; return the status: `status` if there are
+    errors."""
     for d in diags:
         print(d, file=sys.stderr)
     nw = sum(1 for d in diags if ": warning: " in d)
@@ -87,7 +94,7 @@ def report(diags, errors):
         parts.append(f"{errors} error{'s' if errors > 1 else ''}")
     if parts:
         print(" and ".join(parts) + " generated.", file=sys.stderr)
-    return 1 if errors else 0
+    return status if errors else 0
 
 
 def value_probe(mode, target, source, lines, out):
@@ -112,7 +119,8 @@ def value_probe(mode, target, source, lines, out):
             errors += 1
             continue
         if case[5]:
-            diags.append(f"{source}:{n}:{len(ctype) + len(name) + 6}: {INITE}")
+            error = "error: fake: an unexpected error" if mode == "bad-error" else INITE
+            diags.append(f"{source}:{n}:{len(ctype) + len(name) + 6}: {error}")
             errors += 1
             continue
         directives = case[1][target] if isinstance(case[1], dict) else case[1]
@@ -122,7 +130,7 @@ def value_probe(mode, target, source, lines, out):
             continue
         data.append((name, directives))
     if errors:
-        return report(diags, errors)
+        return report(diags, errors, 70 if mode == "exit-70" else 1)
     prefix = "_" if "apple" in target else ""
     text = ["\t.data"]
     for name, directives in data:
@@ -131,6 +139,10 @@ def value_probe(mode, target, source, lines, out):
         text.extend(directives)
     with open(out, "w") as f:
         f.write("".join(t + "\n" for t in text))
+    if mode == "late-error":
+        print("clang: error: injected infrastructure failure", file=sys.stderr)
+    if mode == "error-status0":
+        print(f"{source}:1:1: error: injected error", file=sys.stderr)
     return 0
 
 
@@ -150,6 +162,8 @@ def problem_probe(mode, source, lines):
         _, _, note, enum_fails, array_fails, _, shovf = case
         if shovf:
             diags.append(f"{source}:{n}:30: {SHOVF}")
+        if mode == "unknown-warning":
+            diags.append(f"{source}:{n}:1: warning: a warning nobody has seen [-Wfake]")
         if line.startswith("enum"):
             diags.append(f"{source}:{n}:13: {ICEE if enum_fails else GF}")
             errors += enum_fails
@@ -162,7 +176,7 @@ def problem_probe(mode, source, lines):
         else:
             diags.append(f"{source}:{n}:5: {VLAE if array_fails else VLAF}")
             errors += array_fails
-    return report(diags, errors)
+    return report(diags, errors, 70 if mode == "exit-70-problem" else 1)
 
 
 def main(argv):

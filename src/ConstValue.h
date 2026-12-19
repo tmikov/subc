@@ -287,6 +287,9 @@ typedef enum ConstFloatCmp {
   CONST_FLOAT_GREATER,
   /// An operand is a NaN.
   CONST_FLOAT_UNORDERED,
+  /// Not compared: an operand is of class CONST_FLOAT_UNKNOWN or of a format this host cannot
+  /// fold.
+  CONST_FLOAT_NOT_COMPARED,
 } ConstFloatCmp;
 
 /// \param format A format.
@@ -321,7 +324,10 @@ void ConstFloat_round(
 /// pseudo-denormals are decoded by their value; its encodings that lack the integer bit outside
 /// the zeros and subnormals are NaNs, as APFloat decodes them: the pseudo-infinity (the signaling
 /// NaN of payload 0, which no IEEE format can encode), the pseudo-NaNs and the unnormals, their
-/// quiet bit and payload those of the significand.
+/// quiet bit and payload those of the significand. Unlike APFloat, which keeps the integer bit
+/// clear in the NaN an operation makes of them, subc does not keep it: the pseudo-infinity plus
+/// 1 encodes as 7fffc000000000000000, where Clang gives 7fff4000000000000000 (only
+/// `__builtin_bit_cast` makes such an encoding).
 ///
 /// \param format The format.
 /// \param bits The encoding, in the low bits (32, 64, 80 or 128).
@@ -377,9 +383,10 @@ void ConstFloat_div(const ConstFloat *a, const ConstFloat *b, ConstFloat *out);
 /// \param out Receives the result (must not be NULL; may be \p a).
 void ConstFloat_neg(const ConstFloat *a, ConstFloat *out);
 
-/// \param a The left operand, not of class CONST_FLOAT_UNKNOWN, in a format this host folds.
-/// \param b The right operand, of the same format, likewise.
-/// \return how \p a compares with \p b.
+/// \param a The left operand (must not be NULL).
+/// \param b The right operand, of the same format (must not be NULL).
+/// \return how \p a compares with \p b; CONST_FLOAT_NOT_COMPARED if an operand is of class
+///   CONST_FLOAT_UNKNOWN or of a format this host cannot fold.
 ConstFloatCmp ConstFloat_compare(const ConstFloat *a, const ConstFloat *b);
 
 /// Convert \p a to the format \p to, rounding to nearest, ties to even. A NaN keeps its sign
@@ -467,10 +474,11 @@ void ConstFloat_copySign(const ConstFloat *a, const ConstFloat *sign, ConstFloat
 void ConstFloat_abs(const ConstFloat *a, ConstFloat *out);
 
 /// Clang's `maxnum`: the other operand if one is a NaN (\p b if both are), else \p b if
-/// \p a < \p b, else \p a (of two zeros, \p a).
+/// \p a < \p b, else \p a (of two zeros, \p a). As for ConstFloat_add(), an operand of class
+/// CONST_FLOAT_UNKNOWN, or of a format this host cannot fold, gives a result of that class.
 ///
-/// \param a The left operand, not of class CONST_FLOAT_UNKNOWN, in a format this host folds.
-/// \param b The right operand, of the same format, likewise.
+/// \param a The left operand (must not be NULL).
+/// \param b The right operand, of the same format (must not be NULL).
 /// \param out Receives the result (must not be NULL; may be \p a or \p b).
 void ConstFloat_maxnum(const ConstFloat *a, const ConstFloat *b, ConstFloat *out);
 
@@ -504,6 +512,17 @@ unsigned ConstFloat_noteDigits(TargetFloatFormat format);
 ///   width bits kept, sign- or zero-extended (so a `_Bool` keeps bit 0; ConstValue_convert()
 ///   gives `!= 0`).
 void ConstValue_initInt(ConstValue *v, TypeTable *tt, QualType type, Int128 value);
+
+/// Initialize \p v as an unknown value of type \p type (see ConstValue::known): the result of
+/// an expression that depends on a value this host cannot compute, such as a `?:` whose
+/// condition is unknown.
+///
+/// \param v The value to initialize (must not be NULL).
+/// \param tt The table that made \p type (must not be NULL).
+/// \param type An arithmetic type.
+/// \param cause The floating type whose format this host lacks, which made the value unknown
+///   (see ConstValue::unknownCause).
+void ConstValue_initUnknown(ConstValue *v, TypeTable *tt, QualType type, QualType cause);
 
 /// \param v An integer value, known.
 /// \return its value, sign- or zero-extended to 128 bits as its type is signed or not.
@@ -542,18 +561,12 @@ const ConstFloat *ConstValue_float(const ConstValue *v);
 /// its range warnings already, with the same parse.
 ///
 /// \param tt The table that made \p type (must not be NULL).
-/// \param sm The source manager of the literal (must not be NULL); nothing is reported to it.
 /// \param range The literal, a well-formed floating constant (a CTOK_FLOAT_CONST without
 ///   CTOKEN_FLAG_ERROR); a malformed one gives a zero.
 /// \param type The type of the literal, `float`, `double` or `long double`, as its suffix
 ///   gives it.
 /// \param out Receives the value (must not be NULL).
-void ConstValue_fromFloatLiteral(
-    TypeTable *tt,
-    SourceMgr *sm,
-    SMRange range,
-    QualType type,
-    ConstValue *out);
+void ConstValue_fromFloatLiteral(TypeTable *tt, SMRange range, QualType type, ConstValue *out);
 
 /// \param tt The table that made \p type (must not be NULL).
 /// \param type A real floating type.
@@ -634,7 +647,10 @@ ConstProblem ConstValue_unary(
 /// For the arithmetic, bitwise and comparison operators both operands have the same type (the
 /// same canonical type; the caller converted them to their common type), and the result has the
 /// type of \p a, its sugar kept, except that a comparison gives an `int`. For a shift each
-/// operand has a promoted integer type of its own, and the result has the type of \p a.
+/// operand has a promoted integer type of its own, and the result has the type of \p a. The
+/// operands' types are unqualified: the caller drops the qualifiers (the lvalue conversion, C11
+/// 6.3.2.1p2) before it promotes, which keeps them on a type it leaves unchanged (see
+/// TypeTable_promote()); else a note would name `'const int'` where Clang names `'int'`.
 ///
 /// On floating operands: `+`, `-`, `*` and `/` as ConstFloat_add() and the others do, with
 /// CONST_PROBLEM_FLOAT_DIV_BY_ZERO for a division by zero and CONST_PROBLEM_FLOAT_NAN for any
@@ -707,20 +723,24 @@ ConstProblem ConstValue_convert(
 
 /// Whether \p v is true as a condition, an operand of `&&` or `||`, or the first operand of
 /// `?:`: whether it is not zero (a NaN is true); a complex value, whether either part is not
-/// zero.
+/// zero. An unknown value gives CONST_PROBLEM_NOT_EVALUABLE with a value, as the other operations
+/// do, so that ConstEvalState_record() keeps it apart from a failure; the unknown result of the
+/// `?:`, `&&` or `||` it decides is made with ConstValue_initUnknown().
 ///
 /// \param v The value.
 /// \param result Receives whether \p v is true (must not be NULL); meaningless for an unknown
 ///   value.
+/// \param detail Receives what the test reports (must not be NULL); its type is that of \p v.
 /// \return the problem: CONST_PROBLEM_NOT_EVALUABLE for an unknown value, else none.
-ConstProblem ConstValue_isTrue(const ConstValue *v, bool *result);
+ConstProblem ConstValue_isTrue(const ConstValue *v, bool *result, ConstDetail *detail);
 
 /// Append \p v to \p out as Clang prints a value in its diagnostics: an integer in decimal, a
 /// floating value as ConstFloat_format() does with the digits of Clang's notes (see
-/// ConstFloat_noteDigits()).
+/// ConstFloat_noteDigits()). Complex values are not formatted: none of the notes subc gives
+/// names one (a debug build asserts).
 ///
 /// \param tt The table that made the type of \p v (must not be NULL).
-/// \param v The value, known.
+/// \param v The value, known, real.
 /// \param out Receives the text (initialized, must not be NULL).
 void ConstValue_format(TypeTable *tt, const ConstValue *v, StringBuffer *out);
 
@@ -732,30 +752,21 @@ void ConstValue_format(TypeTable *tt, const ConstValue *v, StringBuffer *out);
 /// produces a NaN`, and subc's own `cannot compute a value of type 'long double' on this host,
 /// whose format for it differs from the target's`.
 ///
-/// \param tt The table that made the type in \p d (must not be NULL).
 /// \param p A problem other than CONST_PROBLEM_NONE.
 /// \param d The detail the operation gave with \p p (must not be NULL); the type of the
 ///   operation's result in it is quoted as Clang quotes it, typedef sugar and all:
 ///   `'I' (aka 'int')`.
 /// \param out Receives the text (initialized, must not be NULL).
-void ConstProblem_formatNote(
-    TypeTable *tt,
-    ConstProblem p,
-    const ConstDetail *d,
-    StringBuffer *out);
+void ConstProblem_formatNote(ConstProblem p, const ConstDetail *d, StringBuffer *out);
 
 /// Append the text of Clang's warning for a left shift that discards bits to \p out, without
 /// the `warning: ` and the flag: `signed shift result (0x100000000) requires 34 bits to
 /// represent, but 'int' only has 32 bits`, naming the type of the shift (that of its left
 /// operand). Clang gives it, on by default, in every context.
 ///
-/// \param tt The table that made the type in \p d (must not be NULL).
 /// \param d The detail of a CONST_PROBLEM_SHIFT_DISCARDS_BITS (must not be NULL).
 /// \param out Receives the text (initialized, must not be NULL).
-void ConstProblem_formatShiftOverflowWarning(
-    TypeTable *tt,
-    const ConstDetail *d,
-    StringBuffer *out);
+void ConstProblem_formatShiftOverflowWarning(const ConstDetail *d, StringBuffer *out);
 
 /// Initialize \p s with nothing recorded.
 ///

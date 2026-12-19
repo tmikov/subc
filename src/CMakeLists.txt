@@ -42,6 +42,7 @@ add_library(c99core STATIC
     PPPragma.c
     PragmaPack.c
     Int128.c
+    ConstComplex.c
     ConstFloat.c
     ConstFormat.c
     ConstValue.c
