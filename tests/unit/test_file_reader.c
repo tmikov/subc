@@ -639,6 +639,21 @@ static void prevResetHandler(int sig) {
   ++s_prevResetCalls;
 }
 
+/// Tells whether sigaction() reports SA_RESETHAND in the previous action after a handler was
+/// installed with it. Linux does, and so does macOS on x86-64 (under Rosetta); macOS on arm64
+/// does not. SIGBUS's disposition is restored.
+static bool sigactionReportsResetHand(void) {
+  struct sigaction sa, saved, probed;
+  memset(&sa, 0, sizeof(sa));
+  sa.sa_handler = prevResetHandler;
+  sa.sa_flags = SA_RESETHAND;
+  sigemptyset(&sa.sa_mask);
+  TEST_ASSERT(sigaction(SIGBUS, &sa, &saved) == 0, "installing a SIGBUS handler should work");
+  TEST_ASSERT(sigaction(SIGBUS, NULL, &probed) == 0, "querying SIGBUS should work");
+  TEST_ASSERT(sigaction(SIGBUS, &saved, NULL) == 0, "restoring SIGBUS should work");
+  return (probed.sa_flags & SA_RESETHAND) != 0;
+}
+
 /// Installs prevResetHandler() with SA_RESETHAND, then FileReader's handler, and sends SIGBUS
 /// once, which must reach prevResetHandler(). Exits the child if any step fails.
 static void installPrevResetHandlerAndRaise(void) {
@@ -745,18 +760,18 @@ static void testMmapFaultHandlerStaysInstalled(void) {
   unlink(path);
 
   status = runChild(childPrevResetHandlerOnce, NULL, out, sizeof(out));
-#ifdef __APPLE__
-  // sigaction() of macOS does not report SA_RESETHAND in the previous action, so FileReader
-  // cannot know that the handler was meant to run once: it is called again, and the child
-  // reports the second call with its exit status.
-  TEST_ASSERT(
-      WIFEXITED(status) && WEXITSTATUS(status) == 104,
-      "on macOS an SA_RESETHAND handler is called for the second SIGBUS too");
-#else
-  TEST_ASSERT(
-      WIFSIGNALED(status) && WTERMSIG(status) == SIGBUS,
-      "SIGBUS after an SA_RESETHAND handler ran should get the default action");
-#endif
+  if (!sigactionReportsResetHand()) {
+    // This sigaction() (macOS on arm64) does not report SA_RESETHAND in the previous action, so
+    // FileReader cannot know that the handler was meant to run once: it is called again, and the
+    // child reports the second call with its exit status.
+    TEST_ASSERT(
+        WIFEXITED(status) && WEXITSTATUS(status) == 104,
+        "without SA_RESETHAND in the previous action the handler is called for the second SIGBUS");
+  } else {
+    TEST_ASSERT(
+        WIFSIGNALED(status) && WTERMSIG(status) == SIGBUS,
+        "SIGBUS after an SA_RESETHAND handler ran should get the default action");
+  }
 
   fd = createPatternFile(40000, path);
   close(fd);
