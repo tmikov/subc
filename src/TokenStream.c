@@ -440,19 +440,22 @@ static bool collectPieces(TokenStream *ts, const Token *first, TokenStreamSlot *
   return lexError;
 }
 
-/// Decode one piece of a string in \p encoding into \p out.
+/// Decode one piece of a string in \p encoding into \p out (see ParseString_parsePiece()).
 ///
 /// \param ts The stream.
 /// \param range The piece.
 /// \param encoding The encoding of the whole string.
+/// \param groupError See ParseString_parsePiece().
 /// \param out Receives the bytes or units (cleared first).
-/// \return false if an error was reported.
-static bool
-decodePiece(TokenStream *ts, SMRange range, LiteralEncoding encoding, StringBuffer *out) {
-  if (encoding == LITERAL_ENCODING_ORDINARY || encoding == LITERAL_ENCODING_UTF8)
-    return ParseString_parseLiteral(ts->sm_, range, false, encoding, out);
-  return ParseString_parseWideLiteral(
-      ts->sm_, range, false, encoding, ts->unitSizes_[encoding], out);
+/// \return false if the piece has an error.
+static bool decodePiece(
+    TokenStream *ts,
+    SMRange range,
+    LiteralEncoding encoding,
+    bool *groupError,
+    StringBuffer *out) {
+  return ParseString_parsePiece(
+      ts->sm_, range, encoding, ts->unitSizes_[encoding], groupError, out);
 }
 
 /// Convert a string literal and the ones that follow it into \p slot (see CToken::u.string):
@@ -484,15 +487,17 @@ static void convertString(TokenStream *ts, const Token *first, TokenStreamSlot *
   }
 
   // One piece is decoded in place; several one by one, each appended. A piece that fails does
-  // not stop the others, so that each reports its own error, as in Clang.
+  // not stop the others: each reports its own error, but for the errors Clang does not report
+  // after some others (see ParseString_parsePiece()).
+  bool groupError = (out->flags & CTOKEN_FLAG_ERROR) != 0;
   StringBuffer_clear(&slot->data_);
   for (size_t i = 0; i != count && !lexError; ++i) {
     LiteralEncoding e = ParseString_getEncoding(pieces[i], NULL);
     if (e != LITERAL_ENCODING_ORDINARY && e != encoding)
       continue;
     if (count == 1) {
-      failed = !decodePiece(ts, pieces[i], encoding, &slot->data_);
-    } else if (decodePiece(ts, pieces[i], encoding, &ts->piece_)) {
+      failed = !decodePiece(ts, pieces[i], encoding, &groupError, &slot->data_);
+    } else if (decodePiece(ts, pieces[i], encoding, &groupError, &ts->piece_)) {
       StringBuffer_appendStringBuffer(&slot->data_, &ts->piece_);
     } else {
       failed = true;

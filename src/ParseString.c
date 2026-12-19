@@ -22,6 +22,15 @@ typedef struct LiteralDecoder {
   const char *end;
   /// True once an error has been reported: only the first error of a literal is reported.
   bool hasError;
+  /// True if an out-of-range hex escape was found and not reported (see \c groupError): the
+  /// literal has failed all the same.
+  bool quietError;
+  /// For a piece of a string of several pieces, whether the string has had an error after which
+  /// Clang does not report an out-of-range hex escape: an out-of-range hex escape, an invalid
+  /// universal character name, an invalid UTF-8 byte, or an incompatible prefix (set by the
+  /// caller). Set by the decoder when it finds one of the first three; NULL for a literal on its
+  /// own.
+  bool *groupError;
   /// True once the unescaped closing quote has been found.
   bool terminated;
 } LiteralDecoder;
@@ -160,6 +169,15 @@ static bool firstError(LiteralDecoder *d) {
   return true;
 }
 
+/// Note that the decoder found an error after which Clang reports no out-of-range hex escape in
+/// the rest of the string (see LiteralDecoder::groupError), whether or not it was reported.
+///
+/// \param d the decoder
+static void markGroupError(LiteralDecoder *d) {
+  if (d->groupError)
+    *d->groupError = true;
+}
+
 /// Report, unless an error has already been reported in the literal of \p d, that the character
 /// constant \p range has a character too large for its code unit, at the start of the token, as
 /// Clang does.
@@ -181,13 +199,15 @@ static void reportTooLarge(LiteralDecoder *d, SMRange range) {
 /// \param prefixLength the number of characters before the opening quote
 /// \param isChar true for a character constant, false for a string literal
 /// \param maxUnit the largest value of an octal or hexadecimal escape
+/// \param groupError see LiteralDecoder::groupError
 static void LiteralDecoder_init(
     LiteralDecoder *d,
     SourceMgr *sm,
     SMRange range,
     size_t prefixLength,
     bool isChar,
-    uint32_t maxUnit) {
+    uint32_t maxUnit,
+    bool *groupError) {
   assert(range.start[prefixLength] == (isChar ? '\'' : '"') && "wrong opening quote");
   d->sm = sm;
   d->what = isChar ? "character constant" : "string literal";
@@ -195,6 +215,8 @@ static void LiteralDecoder_init(
   d->cur = range.start + prefixLength + 1;
   d->end = range.end;
   d->hasError = false;
+  d->quietError = false;
+  d->groupError = groupError;
   d->terminated = false;
 }
 
@@ -329,10 +351,14 @@ static EscapeValue LiteralDecoder_escape(LiteralDecoder *d, uint32_t *value) {
       ++cur;
     }
     if (overflow) {
-      if (firstError(d)) {
+      // Clang reports it only if the string has had no such error before.
+      if (d->groupError && *d->groupError) {
+        d->quietError = true;
+      } else if (firstError(d)) {
         SourceMgr_reportErrorWithRange(
             d->sm, (SMRange){escStart, cur}, "hex escape sequence out of range in %s", d->what);
       }
+      markGroupError(d);
       hex = d->maxUnit;
     }
     *value = hex;
@@ -356,6 +382,10 @@ static EscapeValue LiteralDecoder_escape(LiteralDecoder *d, uint32_t *value) {
     }
 
     result = ESCAPE_NOTHING;
+    if (i < expectedDigits ||
+        (codePoint < 0xA0 && codePoint != 0x24 && codePoint != 0x40 && codePoint != 0x60) ||
+        !isScalarValue(codePoint))
+      markGroupError(d);
     if (i < expectedDigits) {
       if (firstError(d)) {
         SourceMgr_reportErrorWithRange(
@@ -423,7 +453,7 @@ LiteralDecoder_finish(LiteralDecoder *d, SMRange range, size_t prefixLength, boo
     SourceMgr_reportErrorWithRange(d->sm, range, "empty character constant");
     return false;
   }
-  return !d->hasError;
+  return !d->hasError && !d->quietError;
 }
 
 LiteralEncoding ParseString_getEncoding(SMRange range, size_t *prefixLength) {
@@ -494,11 +524,15 @@ static size_t checkedPrefixLength(SMRange range, LiteralEncoding encoding) {
   return prefixLength;
 }
 
-bool ParseString_parseLiteral(
+/// ParseString_parseLiteral(), and for a piece of a string, ParseString_parsePiece().
+///
+/// \param groupError see LiteralDecoder::groupError
+static bool parseLiteral(
     SourceMgr *sm,
     SMRange range,
     bool isChar,
     LiteralEncoding encoding,
+    bool *groupError,
     StringBuffer *output) {
   assert(output != NULL && "output cannot be NULL");
   assert(sm != NULL && "sm cannot be NULL");
@@ -514,7 +548,7 @@ bool ParseString_parseLiteral(
 
   const char quote = isChar ? '\'' : '"';
   LiteralDecoder d;
-  LiteralDecoder_init(&d, sm, range, prefixLength, isChar, 0xFF);
+  LiteralDecoder_init(&d, sm, range, prefixLength, isChar, 0xFF, groupError);
 
   while (LiteralDecoder_more(&d, quote)) {
     if (*d.cur == '\\') {
@@ -545,6 +579,7 @@ bool ParseString_parseLiteral(
     if (length == 0) {
       if (firstError(&d))
         SourceMgr_reportError(sm, d.cur, "illegal character encoding in string literal");
+      markGroupError(&d);
       length = 1;
     }
     for (size_t i = 0; i != length; ++i)
@@ -555,12 +590,16 @@ bool ParseString_parseLiteral(
   return LiteralDecoder_finish(&d, range, prefixLength, isChar);
 }
 
-bool ParseString_parseWideLiteral(
+/// ParseString_parseWideLiteral(), and for a piece of a string, ParseString_parsePiece().
+///
+/// \param groupError see LiteralDecoder::groupError
+static bool parseWideLiteral(
     SourceMgr *sm,
     SMRange range,
     bool isChar,
     LiteralEncoding encoding,
     unsigned unitSize,
+    bool *groupError,
     StringBuffer *units) {
   assert(units != NULL && "units cannot be NULL");
   assert(sm != NULL && "sm cannot be NULL");
@@ -577,7 +616,8 @@ bool ParseString_parseWideLiteral(
 
   const char quote = isChar ? '\'' : '"';
   LiteralDecoder d;
-  LiteralDecoder_init(&d, sm, range, prefixLength, isChar, unitSize == 2 ? 0xFFFF : 0xFFFFFFFF);
+  LiteralDecoder_init(
+      &d, sm, range, prefixLength, isChar, unitSize == 2 ? 0xFFFF : 0xFFFFFFFF, groupError);
   // The number of characters of the contents: each raw character and each escape sequence.
   size_t numChars = 0;
   // In a character constant, whether the current run of source characters (up to the next escape
@@ -620,6 +660,7 @@ bool ParseString_parseWideLiteral(
           SourceMgr_reportError(sm, d.cur, "illegal character encoding in string literal");
         }
       }
+      markGroupError(&d);
       ++d.cur;
       continue;
     }
@@ -647,6 +688,38 @@ bool ParseString_parseWideLiteral(
       (!isChar || units->length == sizeof(uint32_t)) &&
       "a valid character constant has one code unit");
   return true;
+}
+
+bool ParseString_parseLiteral(
+    SourceMgr *sm,
+    SMRange range,
+    bool isChar,
+    LiteralEncoding encoding,
+    StringBuffer *output) {
+  return parseLiteral(sm, range, isChar, encoding, NULL, output);
+}
+
+bool ParseString_parseWideLiteral(
+    SourceMgr *sm,
+    SMRange range,
+    bool isChar,
+    LiteralEncoding encoding,
+    unsigned unitSize,
+    StringBuffer *units) {
+  return parseWideLiteral(sm, range, isChar, encoding, unitSize, NULL, units);
+}
+
+bool ParseString_parsePiece(
+    SourceMgr *sm,
+    SMRange range,
+    LiteralEncoding encoding,
+    unsigned unitSize,
+    bool *groupError,
+    StringBuffer *out) {
+  assert(groupError != NULL && "groupError cannot be NULL");
+  if (encoding == LITERAL_ENCODING_ORDINARY || encoding == LITERAL_ENCODING_UTF8)
+    return parseLiteral(sm, range, false, encoding, groupError, out);
+  return parseWideLiteral(sm, range, false, encoding, unitSize, groupError, out);
 }
 
 /// Count the characters of a character constant that has been decoded without error: an escape

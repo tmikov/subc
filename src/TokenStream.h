@@ -151,8 +151,9 @@ typedef struct CToken {
     /// pieces. Each piece is decoded in the encoding of the whole (an escape sequence never spans
     /// two pieces, and the characters of an unprefixed piece are converted to the encoding), and
     /// the contents are their concatenation. If a piece was malformed in the lexer, none is
-    /// decoded; otherwise each is, also after one whose decoding fails, so that each reports its
-    /// own error; the contents are empty if one fails.
+    /// decoded; otherwise each is, also after one whose decoding fails, and reports its own
+    /// error, except an out-of-range hex escape after the errors that Clang does not report it
+    /// after (see ParseString_parsePiece()); the contents are empty if one fails.
     /// The contents are owned by the stream and valid as long as the token.
     struct {
       /// The contents, without a terminating NUL: for LITERAL_ENCODING_ORDINARY and
