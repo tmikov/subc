@@ -1,7 +1,7 @@
 /// \file test_token_stream.c
 /// Unit tests for the token stream: keywords, converted constants and their diagnostics, the
-/// concatenation of string literals, the tokens that are dropped, the lookahead and the bracket
-/// depths.
+/// concatenation of string literals, the tokens that are dropped, pragma runs and #pragma pack,
+/// the lookahead and the bracket depths.
 ///
 /// Every test function runs in a forked child (see PPFixture_runIsolated()).
 
@@ -31,12 +31,15 @@ typedef struct StreamFixture {
 ///   for none.
 /// \param files The files (see PPFixture_setFiles()), or NULL for no handler.
 /// \param fileCount The number of \p files.
+/// \param expandPack Whether to have the preprocessor expand the operand of #pragma pack (see
+///   PP_setExpandedPragma()), as the driver does.
 /// \param src The NUL-terminated source.
 static void StreamFixture_initWithFiles(
     StreamFixture *f,
     const char *targetName,
     const PPTestFile *files,
     size_t fileCount,
+    bool expandPack,
     const char *src) {
   const Target *target = targetName ? Target_find(StringRef_fromCString(targetName)) : NULL;
   TEST_ASSERT(!targetName || target, "the target is known");
@@ -45,19 +48,22 @@ static void StreamFixture_initWithFiles(
     PPFixture_setFiles(&f->pp, files, fileCount);
   if (target)
     PP_setTarget(&f->pp.pp, target);
+  if (expandPack)
+    PP_setExpandedPragma(
+        &f->pp.pp, StringTable_getString(&f->pp.idents, StringRef_fromCString("pack")));
   PPFixture_startBuffer(&f->pp, src, strlen(src), "test.c");
   IdentTable_init(&f->idents, &f->pp.idents, &f->pp.alloc);
   TokenStream_init(&f->ts, &f->pp.pp, &f->idents, target);
 }
 
-/// Start a stream on \p src.
+/// Start a stream on \p src, the operand of #pragma pack expanded.
 ///
 /// \param f The fixture to initialize.
 /// \param targetName The name of the target given to the preprocessor and to the stream, or NULL
 ///   for none.
 /// \param src The NUL-terminated source.
 static void StreamFixture_init(StreamFixture *f, const char *targetName, const char *src) {
-  StreamFixture_initWithFiles(f, targetName, NULL, 0, src);
+  StreamFixture_initWithFiles(f, targetName, NULL, 0, true, src);
 }
 
 /// Release everything in \p f.
@@ -79,6 +85,8 @@ static const char *kindName(int kind) {
     return "INT_CONST";
   case CTOK_FLOAT_CONST:
     return "FLOAT_CONST";
+  case CTOK_PRAGMA_PACK:
+    return "PRAGMA_PACK";
   default:
     return TokenKind_str((TokenKind)kind);
   }
@@ -111,6 +119,7 @@ static const char *encodingName(LiteralEncoding encoding) {
 ///   ` multi` for several characters, the encoding;
 /// - a string: the encoding, the size of a unit unless it is 1, the units in hex, and
 ///   ` pieces=N` unless its one piece is its range;
+/// - a #pragma pack: the action, the value if one was written, `id=NAME` for an identifier;
 /// - ` error` with CTOKEN_FLAG_ERROR.
 ///
 /// \param tok The token.
@@ -173,6 +182,15 @@ static void describeToken(const CToken *tok, StringBuffer *out) {
         tok->u.string.pieces[0].end != tok->range.end)
       StringBuffer_appendSprintf(out, " pieces=%zu", tok->u.string.pieceCount);
     break;
+  case CTOK_PRAGMA_PACK: {
+    static const char *const actions[] = {"SET", "RESET", "PUSH", "POP", "SHOW"};
+    StringBuffer_appendSprintf(out, " %s", actions[tok->u.pragmaPack.action]);
+    if (tok->u.pragmaPack.hasValue)
+      StringBuffer_appendSprintf(out, " %u", tok->u.pragmaPack.value);
+    if (tok->u.pragmaPack.ident)
+      StringBuffer_appendSprintf(out, " id=%s", tok->u.pragmaPack.ident->name->data);
+    break;
+  }
   default:
     break;
   }
@@ -392,6 +410,105 @@ static const StreamRow s_concatRows[] = {
     {"a piece malformed in the lexer", NULL, "\"\\q\" \"b", "STRING \"\\q\" pieces=2 error",
      "error 1:8 unterminated string literal"},
 };
+
+/// The texts of Clang's warnings about a malformed #pragma pack.
+#define NO_LPAREN "missing '(' after '#pragma pack' - ignoring"
+#define NO_RPAREN "missing ')' after '#pragma pack' - ignoring"
+#define BAD_ACTION "unknown action for '#pragma pack' - ignored"
+#define MALFORMED "expected integer or identifier in '#pragma pack' - ignored"
+#define EXTRA "extra tokens at end of '#pragma pack' - ignored"
+#define BAD_VALUE "expected #pragma pack parameter to be '1', '2', '4', '8', or '16'"
+
+/// Pragma runs: #pragma pack, #pragma ms_struct and the others.
+static const StreamRow s_pragmaRows[] = {
+    {"push with a value", NULL, "#pragma pack(push, 4)\n", "PRAGMA_PACK pack PUSH 4", ""},
+    {"push alone", NULL, "#pragma pack(push)\n", "PRAGMA_PACK pack PUSH", ""},
+    {"push with an identifier", NULL, "#pragma pack(push, x)\n", "PRAGMA_PACK pack PUSH id=x",
+     ""},
+    {"push with an identifier and a value", NULL, "#pragma pack(push, x, 8)\n",
+     "PRAGMA_PACK pack PUSH 8 id=x", ""},
+    {"pop alone", NULL, "#pragma pack(pop)\n", "PRAGMA_PACK pack POP", ""},
+    {"pop with an identifier", NULL, "#pragma pack(pop, x)\n", "PRAGMA_PACK pack POP id=x", ""},
+    {"pop with a value", NULL, "#pragma pack(pop, 2)\n", "PRAGMA_PACK pack POP 2", ""},
+    // Clang warns that this is undefined when it acts on it, not when it reads it.
+    {"pop with an identifier and a value", NULL, "#pragma pack(pop, x, 4)\n",
+     "PRAGMA_PACK pack POP 4 id=x", ""},
+    {"a value", NULL, "#pragma pack(2)\n", "PRAGMA_PACK pack SET 2", ""},
+    {"no value", NULL, "#pragma pack()\n", "PRAGMA_PACK pack RESET", ""},
+    {"the value 0", NULL, "#pragma pack(0)\n", "PRAGMA_PACK pack SET 0", ""},
+    {"push with the value 0", NULL, "#pragma pack(push, 0)\n", "PRAGMA_PACK pack PUSH 0", ""},
+    {"pop with the value 0", NULL, "#pragma pack(pop, 0)\n", "PRAGMA_PACK pack POP 0", ""},
+    {"the values of integer constants", NULL,
+     "#pragma pack(1)\n#pragma pack(4u)\n#pragma pack(0x8)\n#pragma pack(16)\n",
+     "PRAGMA_PACK pack SET 1 | PRAGMA_PACK pack SET 4 | PRAGMA_PACK pack SET 8 | "
+     "PRAGMA_PACK pack SET 16", ""},
+    {"show", NULL, "#pragma pack(show)\n", "PRAGMA_PACK pack SHOW", ""},
+    {"a macro in the operand", NULL, "#define N 1\n#pragma pack(push, N)\n",
+     "PRAGMA_PACK pack PUSH 1", ""},
+    {"a function-like macro in the operand", NULL, "#define P(x) x\n#pragma pack(P(2))\n",
+     "PRAGMA_PACK pack SET 2", ""},
+    {"a _Pragma in a macro", NULL,
+     "#define N 1\n#define M _Pragma(\"pack(push, N)\") int x;\nM\n#pragma pack(pop)\n",
+     "PRAGMA_PACK _Pragma PUSH 1 | KEYWORD int | IDENT x | SEMI ; | PRAGMA_PACK pack POP", ""},
+    {"between two declarations", NULL, "int a; _Pragma(\"pack(1)\") int b;",
+     "KEYWORD int | IDENT a | SEMI ; | PRAGMA_PACK _Pragma SET 1 | KEYWORD int | IDENT b | "
+     "SEMI ;", ""},
+    {"in the middle of a declaration", NULL, "int _Pragma(\"pack(1)\") x;",
+     "KEYWORD int | PRAGMA_PACK _Pragma SET 1 | IDENT x | SEMI ;", ""},
+    {"between two string pieces", NULL, "\"a\" _Pragma(\"pack(1)\") \"b\"",
+     "STRING \"a\" 61 | PRAGMA_PACK _Pragma SET 1 | STRING \"b\" 62", ""},
+    {"a directive between two string pieces", NULL, "\"a\"\n#pragma pack(1)\n\"b\"\n",
+     "STRING \"a\" 61 | PRAGMA_PACK pack SET 1 | STRING \"b\" 62", ""},
+    {"no '('", NULL, "#pragma pack 4\n", "", "warning 1:14 " NO_LPAREN},
+    {"nothing after pack", NULL, "#pragma pack\nx\n", "IDENT x", "warning 1:13 " NO_LPAREN},
+    {"an invalid value", NULL, "#pragma pack(3)\n", "", "warning 1:9 " BAD_VALUE},
+    {"a value too large", NULL, "#pragma pack(32)\n", "", "warning 1:9 " BAD_VALUE},
+    {"a floating value", NULL, "#pragma pack(4.0)\n", "", "warning 1:9 " BAD_VALUE},
+    {"an invalid value with push", NULL, "#pragma pack(push, x, 3)\n", "",
+     "warning 1:9 " BAD_VALUE},
+    {"an invalid value with pop", NULL, "#pragma pack(pop, 0x3)\n", "", "warning 1:9 " BAD_VALUE},
+    {"a malformed value", NULL, "#pragma pack(12a)\n", "", "error 1:14 invalid integer constant"},
+    {"no ')' after a value", NULL, "#pragma pack(push, 4\n", "", "warning 1:21 " NO_RPAREN},
+    {"no ',' after push", NULL, "#pragma pack(push 4)\n", "", "warning 1:19 " NO_RPAREN},
+    {"nothing after the second ','", NULL, "#pragma pack(push, x, )\n", "",
+     "warning 1:23 " MALFORMED},
+    {"an identifier after the second ','", NULL, "#pragma pack(push, x, y)\n", "",
+     "warning 1:23 " MALFORMED},
+    {"nothing after the first ','", NULL, "#pragma pack(push, )\n", "", "warning 1:20 " MALFORMED},
+    {"a value after a value", NULL, "#pragma pack(push, 4, 8)\n", "", "warning 1:21 " NO_RPAREN},
+    {"an unknown action", NULL, "#pragma pack(foo)\n", "", "warning 1:14 " BAD_ACTION},
+    {"extra tokens", NULL, "#pragma pack(2) x\n", "", "warning 1:17 " EXTRA},
+    {"no ')' after a single value", NULL, "#pragma pack(2\n", "", "warning 1:15 " NO_RPAREN},
+    {"nothing after '('", NULL, "#pragma pack(\n", "", "warning 1:14 " NO_RPAREN},
+    {"no ')' after show", NULL, "#pragma pack(show\n", "", "warning 1:18 " NO_RPAREN},
+    {"a value after show", NULL, "#pragma pack(show, 4)\n", "", "warning 1:18 " NO_RPAREN},
+    {"a negative value", NULL, "#pragma pack(-1)\n", "", "warning 1:14 " NO_RPAREN},
+    {"a keyword as the action", NULL, "#pragma pack(int)\n", "", "warning 1:14 " NO_RPAREN},
+    {"a keyword as the identifier", NULL, "#pragma pack(push, int)\n", "",
+     "warning 1:20 " MALFORMED},
+    {"a malformed _Pragma is reported at _Pragma", NULL, "x _Pragma(\"pack(3)\") y",
+     "IDENT x | IDENT y", "warning 1:3 " BAD_VALUE},
+    {"a malformed _Pragma without '('", NULL, "_Pragma(\"pack\")", "",
+     "warning 1:1 " NO_LPAREN},
+    {"ms_struct on", NULL, "#pragma ms_struct on\nx\n", "IDENT x",
+     "error 1:9 #pragma ms_struct is not supported"},
+    {"ms_struct off and reset", NULL, "#pragma ms_struct off\n#pragma ms_struct reset\n", "",
+     "error 1:9 #pragma ms_struct is not supported / "
+     "error 2:9 #pragma ms_struct is not supported"},
+    {"ms_struct in a _Pragma", NULL, "a _Pragma(\"ms_struct on\")", "IDENT a",
+     "error 1:3 #pragma ms_struct is not supported"},
+    {"GCC system_header is dropped", NULL, "#pragma GCC system_header\nx\n", "IDENT x", ""},
+    {"clang diagnostic push is dropped", NULL, "#pragma clang diagnostic push\nx\n", "IDENT x",
+     ""},
+    {"an empty pragma is dropped", NULL, "#pragma\nx\n", "IDENT x", ""},
+};
+
+#undef NO_LPAREN
+#undef NO_RPAREN
+#undef BAD_ACTION
+#undef MALFORMED
+#undef EXTRA
+#undef BAD_VALUE
 // clang-format on
 
 /// Test the tables.
@@ -400,6 +517,7 @@ static void test_tables(void) {
   checkRows(s_numberRows, sizeof(s_numberRows) / sizeof(s_numberRows[0]));
   checkRows(s_literalRows, sizeof(s_literalRows) / sizeof(s_literalRows[0]));
   checkRows(s_concatRows, sizeof(s_concatRows) / sizeof(s_concatRows[0]));
+  checkRows(s_pragmaRows, sizeof(s_pragmaRows) / sizeof(s_pragmaRows[0]));
   TEST_PASS();
 }
 
@@ -626,7 +744,7 @@ static void test_concat_pieces_from_macro(void) {
 static void test_concat_across_include(void) {
   static const PPTestFile files[] = {{"inc.h", "\"a\"\n", 0, false, false, NULL}};
   StreamFixture f;
-  StreamFixture_initWithFiles(&f, NULL, files, 1, "#include \"inc.h\"\n\"b\"\n");
+  StreamFixture_initWithFiles(&f, NULL, files, 1, true, "#include \"inc.h\"\n\"b\"\n");
   const CToken *tok = TokenStream_next(&f.ts);
   TEST_ASSERT(tok->kind == TOK_STRING && tok->u.string.pieceCount == 2, "one string");
   TEST_ASSERT(isPiece(&f, tok->u.string.pieces[0], "\"a\"", "inc.h"), "its first piece in inc.h");
@@ -706,6 +824,90 @@ static void test_concat_strings_in_lookahead(void) {
   TEST_PASS();
 }
 
+/// The lookahead stops at a #pragma pack: nothing after it is read or reported until it is
+/// consumed.
+static void test_pragma_pack_stops_peek(void) {
+  StreamFixture f;
+  StreamFixture_init(&f, NULL, "#pragma pack(1)\n'ab' x\n");
+  TestSourceMgr *tsm = &f.pp.tsm;
+  const CToken *pack = TokenStream_peek(&f.ts, 0);
+  TEST_ASSERT(pack->kind == CTOK_PRAGMA_PACK, "peek(0) is the pack token");
+  TEST_ASSERT(TokenStream_peek(&f.ts, 1) == pack, "peek(1) is the pack token too");
+  TEST_ASSERT(TokenStream_peek(&f.ts, 3) == pack, "and so is peek(3)");
+  TEST_ASSERT(TestSourceMgr_getDiagnosticCount(tsm) == 0, "the constant is not converted yet");
+  TEST_ASSERT(TokenStream_next(&f.ts) == pack, "next() gives the pack token");
+  TEST_ASSERT(
+      pack->u.pragmaPack.action == PRAGMA_PACK_SET && pack->u.pragmaPack.value == 1, "pack(1)");
+  TEST_ASSERT(TestSourceMgr_getDiagnosticCount(tsm) == 0, "nothing reported when it is consumed");
+  TEST_ASSERT(TokenStream_peek(&f.ts, 1)->kind == TOK_IDENT, "then peek(1) is x");
+  TEST_ASSERT(
+      TestSourceMgr_getDiagnosticCount(tsm) == 1, "the multi-character warning is reported now");
+  TEST_ASSERT(TokenStream_next(&f.ts)->kind == TOK_CHAR_CONST, "next() gives the constant");
+  StreamFixture_done(&f);
+
+  // The pack token ends a string: the token after the string is the pack token, then nothing.
+  StreamFixture_init(&f, NULL, "\"a\" _Pragma(\"pack(2)\") 'ab'");
+  TEST_ASSERT(TokenStream_peek(&f.ts, 0)->kind == TOK_STRING, "peek(0) is the string");
+  pack = TokenStream_peek(&f.ts, 1);
+  TEST_ASSERT(pack->kind == CTOK_PRAGMA_PACK, "peek(1) is the pack token");
+  TEST_ASSERT(TokenStream_peek(&f.ts, 3) == pack, "peek(3) is the pack token");
+  TEST_ASSERT(TestSourceMgr_getDiagnosticCount(tsm) == 0, "the constant is not converted yet");
+  StreamFixture_done(&f);
+  TEST_PASS();
+}
+
+/// The braces of a pragma run between two consumed braces are never counted.
+static void test_pragma_braces_one_by_one(void) {
+  StreamFixture f;
+  StreamFixture_init(&f, NULL, "{ _Pragma(\"vendor }\") }");
+  TEST_ASSERT(TokenStream_next(&f.ts)->kind == TOK_LBRACE, "{");
+  TEST_ASSERT(TokenStream_depth(&f.ts, TOK_LBRACE) == 1, "the depth is 1 after {");
+  TEST_ASSERT(TokenStream_next(&f.ts)->kind == TOK_RBRACE, "then } (no token for the pragma)");
+  TEST_ASSERT(TokenStream_depth(&f.ts, TOK_LBRACE) == 0, "the depth is 0 after }");
+  TEST_ASSERT(TokenStream_next(&f.ts)->kind == TOK_EOF, "then the end");
+  TEST_ASSERT(TestSourceMgr_getDiagnosticCount(&f.pp.tsm) == 0, "nothing is reported");
+  StreamFixture_done(&f);
+  TEST_PASS();
+}
+
+/// #pragma once in an included file is consumed by the preprocessor: nothing of it reaches the
+/// stream.
+static void test_pragma_once_in_header(void) {
+  static const PPTestFile files[] = {{"o.h", "#pragma once\no\n", 0, false, false, NULL}};
+  StreamFixture f;
+  StreamFixture_initWithFiles(&f, NULL, files, 1, true, "#include \"o.h\"\n#include \"o.h\"\nx\n");
+  const CToken *tok = TokenStream_next(&f.ts);
+  TEST_ASSERT(isIdent(tok, "o"), "the header's token");
+  TEST_ASSERT(isIdent(TokenStream_next(&f.ts), "x"), "then x: the header is not read again");
+  TEST_ASSERT(TokenStream_next(&f.ts)->kind == TOK_EOF, "then the end");
+  TEST_ASSERT(TestSourceMgr_getDiagnosticCount(&f.pp.tsm) == 0, "nothing is reported");
+  StreamFixture_done(&f);
+  TEST_PASS();
+}
+
+/// Without PP_setExpandedPragma() the operand of #pragma pack is taken as written.
+static void test_pragma_pack_unexpanded(void) {
+  StreamFixture f;
+  StreamFixture_initWithFiles(
+      &f, NULL, NULL, 0, false, "#define N 1\n#pragma pack(N)\n#pragma pack(push, N)\n");
+  const CToken *tok = TokenStream_next(&f.ts);
+  TEST_ASSERT(
+      tok->kind == CTOK_PRAGMA_PACK && tok->u.pragmaPack.action == PRAGMA_PACK_PUSH &&
+          !tok->u.pragmaPack.hasValue && tok->u.pragmaPack.ident &&
+          strcmp(tok->u.pragmaPack.ident->name->data, "N") == 0,
+      "pack(push, N) pushes with the identifier N");
+  TEST_ASSERT(TokenStream_next(&f.ts)->kind == TOK_EOF, "then the end");
+  StringBuffer diags;
+  StringBuffer_init(&diags);
+  PPFixture_describeDiags(&f.pp, false, &diags);
+  TEST_ASSERT(
+      strcmp(diags.data, "warning 2:14 unknown action for '#pragma pack' - ignored") == 0,
+      "N is an unknown action in pack(N)");
+  StringBuffer_done(&diags);
+  StreamFixture_done(&f);
+  TEST_PASS();
+}
+
 int test_token_stream_main(void) {
   printf("Running token stream tests...\n");
   PPFixture_runIsolated(test_tables, "the tables");
@@ -722,6 +924,10 @@ int test_token_stream_main(void) {
   PPFixture_runIsolated(test_concat_pragma_depth, "a pragma between string pieces");
   PPFixture_runIsolated(test_concat_peek_then_next, "a joined string peeked, then consumed");
   PPFixture_runIsolated(test_concat_strings_in_lookahead, "two joined strings in the lookahead");
+  PPFixture_runIsolated(test_pragma_pack_stops_peek, "the lookahead stops at #pragma pack");
+  PPFixture_runIsolated(test_pragma_braces_one_by_one, "the braces of a pragma run");
+  PPFixture_runIsolated(test_pragma_once_in_header, "#pragma once in a header");
+  PPFixture_runIsolated(test_pragma_pack_unexpanded, "#pragma pack not expanded");
   printf("All token stream tests passed!\n");
   return 0;
 }

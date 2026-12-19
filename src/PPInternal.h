@@ -761,6 +761,20 @@ bool PP_expandBuiltinFunction(PP *pp, const PPMacro *macro, Token *tok);
 /// \return the token, valid until the next read. TOK_EOF at the end of a barrier context.
 const Token *PP_readToken(PP *pp, bool stopAtDirective);
 
+/// Push a barrier context holding \p toks, so that PP_expandNext() expands them in isolation, as
+/// if they were the rest of the input: an invocation cannot reach past them, and TOK_EOF comes
+/// after the last. The contexts below it stay as they are, their macros disabled.
+///
+/// \param pp The preprocessor (must not be NULL).
+/// \param toks vector<Token>: the tokens, moved into the context; left empty.
+void PP_pushBarrier(PP *pp, VarSizeVector *toks);
+
+/// Pop the barrier context pushed by PP_pushBarrier(), once PP_expandNext() has returned the
+/// TOK_EOF at its end.
+///
+/// \param pp The preprocessor (must not be NULL); the barrier is the innermost context.
+void PP_popBarrier(PP *pp);
+
 /// Pop every context of the expansion stack, enabling their macros again.
 ///
 /// \param pp The preprocessor (must not be NULL).

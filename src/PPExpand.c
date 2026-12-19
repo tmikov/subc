@@ -81,6 +81,19 @@ void PP_popAllContexts(PP *pp) {
     popContext(pp);
 }
 
+void PP_pushBarrier(PP *pp, VarSizeVector *toks) {
+  assert(pp != NULL && "pp cannot be NULL");
+  pushContext(pp, NULL, toks)->barrier = true;
+}
+
+void PP_popBarrier(PP *pp) {
+  assert(pp != NULL && "pp cannot be NULL");
+  assert(
+      pp->ctx_ && pp->ctx_->barrier && pp->ctx_->cur == pp->ctx_->tokens.size &&
+      "the barrier context is the innermost one, read to its end");
+  popContext(pp);
+}
+
 const Token *PP_readToken(PP *pp, bool stopAtDirective) {
   for (PPContext *ctx; (ctx = pp->ctx_) != NULL;) {
     if (ctx->cur < ctx->tokens.size)

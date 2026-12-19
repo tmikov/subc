@@ -5,17 +5,42 @@
 /// TokenStream - the C tokens of a translation unit, between the preprocessor and the parser.
 ///
 /// The stream reads the preprocessor's tokens with PP_next() and turns them into C tokens
-/// (CToken): white space and new-lines are dropped, and so is every pragma run (TOK_PRAGMA ...
-/// TOK_PRAGMA_END), whole, before any of its tokens is looked at; an identifier that is a keyword
-/// becomes CTOK_KEYWORD (after macro expansion, so a keyword spelled by a macro or by `##` is
-/// one); adjacent string literals are joined into one TOK_STRING (C11 6.4.5p5, see
-/// CToken::u.string); pp-numbers, character constants and string literals are converted, their
-/// errors reported through the preprocessor's SourceMgr; a TOK_OTHER is reported and dropped (it
-/// is a pp-token but not a token, C11 6.4p2).
+/// (CToken): white space and new-lines are dropped; every pragma run (TOK_PRAGMA ...
+/// TOK_PRAGMA_END) is consumed whole, before any of its tokens is converted or counted, and
+/// interpreted at once (see "Pragmas" below); an identifier that is a keyword becomes
+/// CTOK_KEYWORD (after macro expansion, so a keyword spelled by a macro or by `##` is one);
+/// adjacent string literals are joined into one TOK_STRING (C11 6.4.5p5, see CToken::u.string);
+/// pp-numbers, character constants and string literals are converted, their errors reported
+/// through the preprocessor's SourceMgr; a TOK_OTHER is reported and dropped (it is a pp-token but
+/// not a token, C11 6.4p2).
 ///
 /// A token is converted, and its diagnostics reported, once: when it enters the lookahead, which
 /// holds up to TOKEN_STREAM_LOOKAHEAD tokens. The stream also counts the depth of `(`, `[` and
 /// `{` among the consumed tokens, for the parser's error recovery.
+///
+/// Pragmas. A run whose first token is the identifier `pack` (`#pragma pack` or
+/// `_Pragma("pack ...")`) becomes one CTOK_PRAGMA_PACK token at the place of the run, also in
+/// the middle of a construct or between two string literals, which it separates. Its operand is
+/// macro-expanded if the preprocessor has been told to (PP_setExpandedPragma(), before it was
+/// started); otherwise it is taken as written. Its forms are Clang's:
+///
+///     pack(N)  pack()  pack(show)  pack(push[, id][, N])  pack(pop[, id][, N])
+///
+/// where N is an integer constant: 0 (the default), 1, 2, 4, 8 or 16; and id an identifier that is
+/// not a keyword. A malformed one is a warning, with Clang's text, and produces no token: "missing
+/// '(' after '#pragma pack' - ignoring", "unknown action for '#pragma pack' - ignored", "expected
+/// integer or identifier in '#pragma pack' - ignored", "missing ')' after '#pragma pack' -
+/// ignoring", "extra tokens at end of '#pragma pack' - ignored", or, for any other value of N
+/// (a floating constant included), "expected #pragma pack parameter to be '1', '2', '4', '8', or
+/// '16'"; an integer constant with an error of its own reports that error only. A run whose first
+/// token is `ms_struct` is the error "#pragma ms_struct is not supported": subc does not lay out
+/// structures as Microsoft does, and ignoring it would change the layout silently. Every other run
+/// is dropped without a diagnostic. The diagnostics of a #pragma line are located at the token
+/// they are about; those of a _Pragma operator at `_Pragma`, as Clang does.
+///
+/// The lookahead stops at a CTOK_PRAGMA_PACK: until it is consumed, nothing after it is read
+/// from the preprocessor, converted or reported, so that the parser acts on it before what
+/// follows it is seen.
 
 #include "GrowableBuffer.h"
 #include "HostTypes.h"
@@ -42,7 +67,18 @@ typedef enum CTokenKind {
   CTOK_INT_CONST,
   /// A floating constant: a pp-number with TOKEN_FLAG_FLOATING, also when it is malformed.
   CTOK_FLOAT_CONST,
+  /// A well-formed `#pragma pack` (see the file comment): CToken::u.pragmaPack.
+  CTOK_PRAGMA_PACK,
 } CTokenKind;
+
+/// What a #pragma pack does.
+typedef enum PragmaPackAction {
+  PRAGMA_PACK_SET, ///< pack(N): the current alignment is N
+  PRAGMA_PACK_RESET, ///< pack(): the default
+  PRAGMA_PACK_PUSH, ///< pack(push[, id][, N]): push the current one, then set N if given
+  PRAGMA_PACK_POP, ///< pack(pop[, id][, N]): pop (to id if given), then set N if given
+  PRAGMA_PACK_SHOW, ///< pack(show): report the current alignment (sema acts on it)
+} PragmaPackAction;
 
 /// Bits of CToken::flags.
 enum CTokenFlag {
@@ -62,7 +98,9 @@ typedef struct CToken {
   uint8_t flags;
   /// The spelling of the token, as the preprocessor gives it (in a source buffer or a buffer of
   /// the preprocessor, see Token::range). For a TOK_STRING of several string literals, that of
-  /// the first: they may be in different buffers, so no range spans them.
+  /// the first: they may be in different buffers, so no range spans them. For a
+  /// CTOK_PRAGMA_PACK, where the diagnostics about the pragma go: the word `pack` of a #pragma
+  /// line, the `_Pragma` of an operator.
   SMRange range;
 
   /// The value of the token, by kind.
@@ -126,6 +164,20 @@ typedef struct CToken {
       /// The number of \c pieces.
       size_t pieceCount;
     } string;
+    /// CTOK_PRAGMA_PACK: the action, whether a value was written and the value N (an explicit 0
+    /// is a value: pack(0) and pack(push, 0) reset to the default, as in Clang), and the
+    /// identifier (NULL if none).
+    struct {
+      /// The action.
+      PragmaPackAction action;
+      /// Whether N was written (always for PRAGMA_PACK_SET, never for PRAGMA_PACK_RESET and
+      /// PRAGMA_PACK_SHOW).
+      bool hasValue;
+      /// N: 0, 1, 2, 4, 8 or 16; 0 if not written.
+      unsigned value;
+      /// The record of the identifier of push or pop, or NULL.
+      Ident *ident;
+    } pragmaPack;
   } u;
 } CToken;
 
@@ -173,6 +225,13 @@ typedef struct TokenStream {
   Token pending_;
   /// The decoding of one piece of a string of several pieces, before it is appended.
   StringBuffer piece_;
+  /// Token[]: the tokens of the pragma run being interpreted, without white space, its
+  /// TOK_PRAGMA_END last.
+  GrowableBuffer run_;
+  /// The CTOK_PRAGMA_PACK of the last `pack` run interpreted, until it is converted: it is the
+  /// next token when the pending token or the next significant one is a TOK_PRAGMA (the mark of
+  /// such a run, see nextSignificant()).
+  CToken pack_;
 } TokenStream;
 
 /// Start a stream on \p pp, which must have been started on the source.
@@ -204,7 +263,8 @@ const CToken *TokenStream_next(TokenStream *ts);
 /// \param n The position of the token: 0 is the one the next TokenStream_next() returns. Must be
 ///   less than TOKEN_STREAM_LOOKAHEAD (a debug build asserts it).
 /// \return the token, valid until it is consumed and then until the next TokenStream_next(). Past
-///   the end, TOK_EOF.
+///   the end, TOK_EOF. Past a CTOK_PRAGMA_PACK, that token: nothing after it is read until it is
+///   consumed.
 const CToken *TokenStream_peek(TokenStream *ts, unsigned n);
 
 /// \param ts The stream (must not be NULL).

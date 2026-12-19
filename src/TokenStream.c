@@ -1,6 +1,7 @@
 /// \file TokenStream.c
 /// The token stream: the conversion of the preprocessor's tokens into C tokens, the
-/// concatenation of string literals, the ring of lookahead slots and the bracket depths.
+/// concatenation of string literals, pragma runs and #pragma pack, the ring of lookahead slots
+/// and the bracket depths.
 
 #include "TokenStream.h"
 
@@ -76,6 +77,8 @@ void TokenStream_init(TokenStream *ts, PP *pp, IdentTable *idents, const Target 
   ts->hasPending_ = false;
   memset(&ts->pending_, 0, sizeof(ts->pending_));
   StringBuffer_init(&ts->piece_);
+  ts->run_ = (GrowableBuffer){NULL, 0, 0};
+  memset(&ts->pack_, 0, sizeof(ts->pack_));
 }
 
 void TokenStream_done(TokenStream *ts) {
@@ -84,6 +87,7 @@ void TokenStream_done(TokenStream *ts) {
     GrowableBuffer_done(&ts->slots_[i].pieces_);
   }
   StringBuffer_done(&ts->piece_);
+  GrowableBuffer_done(&ts->run_);
 }
 
 /// Convert an integer constant into \p out: report its errors, and Clang's warning for a decimal
@@ -161,10 +165,184 @@ static void convertChar(TokenStream *ts, const Token *tok, StringBuffer *buf, CT
   out->u.charConst.multiChar = chars > 1;
 }
 
+/// The mark nextSignificant() returns for a `pack` run: the token is TokenStream::pack_.
+static const Token s_packMark = {.kind = TOK_PRAGMA};
+
+/// \param tok A token.
+/// \param name A NUL-terminated name.
+/// \return true if \p tok is the identifier \p name.
+static bool isNamed(const Token *tok, const char *name) {
+  return tok->kind == TOK_IDENT && strcmp(tok->u.ident->data, name) == 0;
+}
+
+/// \param ts The stream.
+/// \param tok A token of a run.
+/// \return the record of \p tok if it is an identifier that is not a keyword (as Clang reads a
+///   pragma, a keyword is not an identifier), otherwise NULL.
+static Ident *plainIdent(TokenStream *ts, const Token *tok) {
+  if (tok->kind != TOK_IDENT)
+    return NULL;
+  Ident *ident = IdentTable_get(ts->idents_, tok->u.ident);
+  return ident->keyword == KW_NONE ? ident : NULL;
+}
+
+/// \param pragma The TOK_PRAGMA of a run.
+/// \return true if the run was made by the _Pragma operator: its TOK_PRAGMA is the `_Pragma`
+///   token, while that of a #pragma line is the word `pragma`.
+static bool isOperatorRun(const Token *pragma) {
+  return *pragma->range.start == '_';
+}
+
+/// \param pragma The TOK_PRAGMA of a run.
+/// \param tok A token of the run.
+/// \return where a diagnostic about \p tok goes: \p tok itself in a #pragma line; `_Pragma` in a
+///   run of the operator.
+static SMLoc runDiagLoc(const Token *pragma, const Token *tok) {
+  return isOperatorRun(pragma) ? pragma->range.start : tok->range.start;
+}
+
+/// Warn about a malformed #pragma pack (with Clang's texts).
+///
+/// \param ts The stream.
+/// \param pragma The TOK_PRAGMA of the run.
+/// \param tok The offending token.
+/// \param msg The text.
+static void warnPack(TokenStream *ts, const Token *pragma, const Token *tok, const char *msg) {
+  SourceMgr_reportWarning(ts->sm_, runDiagLoc(pragma, tok), WARN_NONE, "%s", msg);
+}
+
+/// Read the value N of a #pragma pack: an integer constant 0, 1, 2, 4, 8 or 16.
+///
+/// \param ts The stream.
+/// \param pragma The TOK_PRAGMA of the run.
+/// \param name The token `pack`, where an invalid value is reported.
+/// \param tok The pp-number.
+/// \param value Receives the value.
+/// \return false if an error of the constant, or the warning that the value is invalid, was
+///   reported.
+static bool packValue(
+    TokenStream *ts,
+    const Token *pragma,
+    const Token *name,
+    const Token *tok,
+    unsigned *value) {
+  if (!(tok->flags & TOKEN_FLAG_FLOATING)) {
+    ParsedInt pi;
+    // Clang drops a malformed constant after its error, without another word.
+    if (!ParseHostInt_parse(ts->sm_, tok->range, &pi))
+      return false;
+    uintmax_t v = hostmax_to_uintmax_t(pi.value);
+    if (v <= 16 && (v & (v - 1)) == 0) {
+      *value = (unsigned)v;
+      return true;
+    }
+  }
+  warnPack(ts, pragma, name, "expected #pragma pack parameter to be '1', '2', '4', '8', or '16'");
+  return false;
+}
+
+/// Interpret the `pack` run in TokenStream::run_ into TokenStream::pack_, as Clang reads it.
+///
+/// \param ts The stream.
+/// \param pragma The TOK_PRAGMA of the run.
+/// \return true if it is well-formed; otherwise it has been warned about.
+static bool interpretPack(TokenStream *ts, const Token *pragma) {
+  // The run ends with its TOK_PRAGMA_END, which no rule reads past.
+  const Token *toks = (const Token *)ts->run_.data;
+  const Token *name = toks;
+  const Token *tok = toks + 1;
+  if (tok->kind != TOK_LPAREN) {
+    warnPack(ts, pragma, tok, "missing '(' after '#pragma pack' - ignoring");
+    return false;
+  }
+  ++tok;
+  CToken *out = &ts->pack_;
+  memset(out, 0, sizeof(*out));
+  out->kind = CTOK_PRAGMA_PACK;
+  out->range = isOperatorRun(pragma) ? pragma->range : name->range;
+  out->u.pragmaPack.action = PRAGMA_PACK_RESET;
+  const Token *value = NULL;
+  if (tok->kind == TOK_NUMBER) {
+    out->u.pragmaPack.action = PRAGMA_PACK_SET;
+    value = tok++;
+  } else if (plainIdent(ts, tok)) {
+    if (isNamed(tok, "show")) {
+      out->u.pragmaPack.action = PRAGMA_PACK_SHOW;
+      ++tok;
+    } else {
+      if (isNamed(tok, "push")) {
+        out->u.pragmaPack.action = PRAGMA_PACK_PUSH;
+      } else if (isNamed(tok, "pop")) {
+        out->u.pragmaPack.action = PRAGMA_PACK_POP;
+      } else {
+        warnPack(ts, pragma, tok, "unknown action for '#pragma pack' - ignored");
+        return false;
+      }
+      if ((++tok)->kind == TOK_COMMA) {
+        ++tok;
+        if (tok->kind == TOK_NUMBER) {
+          value = tok++;
+        } else if ((out->u.pragmaPack.ident = plainIdent(ts, tok)) != NULL) {
+          if ((++tok)->kind == TOK_COMMA) {
+            if ((++tok)->kind != TOK_NUMBER) {
+              warnPack(
+                  ts, pragma, tok, "expected integer or identifier in '#pragma pack' - ignored");
+              return false;
+            }
+            value = tok++;
+          }
+        } else {
+          warnPack(ts, pragma, tok, "expected integer or identifier in '#pragma pack' - ignored");
+          return false;
+        }
+      }
+    }
+  }
+  if (tok->kind != TOK_RPAREN) {
+    warnPack(ts, pragma, tok, "missing ')' after '#pragma pack' - ignoring");
+    return false;
+  }
+  if ((++tok)->kind != TOK_PRAGMA_END) {
+    warnPack(ts, pragma, tok, "extra tokens at end of '#pragma pack' - ignored");
+    return false;
+  }
+  if (value) {
+    out->u.pragmaPack.hasValue = true;
+    if (!packValue(ts, pragma, name, value, &out->u.pragmaPack.value))
+      return false;
+  }
+  return true;
+}
+
+/// Consume a pragma run whole, before any of its tokens is converted or counted, and interpret
+/// it (see the file comment of TokenStream.h).
+///
+/// \param ts The stream.
+/// \param pragma The TOK_PRAGMA of the run, just read.
+/// \return true if the run is a well-formed #pragma pack: its token is TokenStream::pack_.
+static bool consumeRun(TokenStream *ts, const Token *pragma) {
+  Token start = *pragma;
+  GrowableBuffer_clear(&ts->run_);
+  const Token *tok;
+  do {
+    tok = PP_next(ts->pp_);
+    if (tok->kind != TOK_WHITESPACE)
+      GrowableBuffer_append(&ts->run_, tok, sizeof(Token));
+  } while (tok->kind != TOK_PRAGMA_END);
+
+  const Token *first = (const Token *)ts->run_.data;
+  if (isNamed(first, "pack"))
+    return interpretPack(ts, &start);
+  if (isNamed(first, "ms_struct"))
+    SourceMgr_reportError(ts->sm_, runDiagLoc(&start, first), "#pragma ms_struct is not supported");
+  return false;
+}
+
 /// \param ts The stream.
 /// \return the next token of the preprocessor that is not white space, a new-line or part of a
-///   pragma run (skipped whole, before any of its tokens is converted or counted): the pending
-///   token if there is one. It stays valid until the next call.
+///   pragma run (consumed whole, before any of its tokens is converted or counted; a well-formed
+///   `pack` run is s_packMark): the pending token if there is one. It stays valid until the next
+///   call.
 static const Token *nextSignificant(TokenStream *ts) {
   if (ts->hasPending_) {
     ts->hasPending_ = false;
@@ -175,8 +353,8 @@ static const Token *nextSignificant(TokenStream *ts) {
     if (tok->kind == TOK_WHITESPACE || tok->kind == TOK_EOL)
       continue;
     if (tok->kind == TOK_PRAGMA) {
-      while (PP_next(ts->pp_)->kind != TOK_PRAGMA_END) {
-      }
+      if (consumeRun(ts, tok))
+        return &s_packMark;
       continue;
     }
     return tok;
@@ -184,7 +362,8 @@ static const Token *nextSignificant(TokenStream *ts) {
 }
 
 /// Collect the pieces of a string into the slot: \p first and the string literals that follow
-/// it. The token after them is kept as the pending token.
+/// it. The token after them is kept as the pending token (s_packMark if it is a #pragma pack,
+/// which separates two strings).
 ///
 /// \param ts The stream; it has no pending token.
 /// \param first The first string literal.
@@ -275,7 +454,8 @@ static void convertString(TokenStream *ts, const Token *first, TokenStreamSlot *
 }
 
 /// Read the next C token from the preprocessor and convert it into \p slot, reporting its
-/// diagnostics. White space, new-lines, pragma runs and TOK_OTHER (reported) are dropped.
+/// diagnostics. White space, new-lines, pragma runs other than a #pragma pack, and TOK_OTHER
+/// (reported) are dropped.
 ///
 /// \param ts The stream.
 /// \param slot The slot to fill.
@@ -289,6 +469,12 @@ static void fill(TokenStream *ts, TokenStreamSlot *slot) {
         "stray '%.*s' in program",
         (int)SMRange_size(tok->range),
         tok->range.start);
+  }
+
+  if (tok->kind == TOK_PRAGMA) {
+    // s_packMark, or its copy as the pending token.
+    *out = ts->pack_;
+    return;
   }
 
   memset(out, 0, sizeof(*out));
@@ -339,6 +525,9 @@ static inline TokenStreamSlot *slotAt(TokenStream *ts, unsigned n) {
 const CToken *TokenStream_peek(TokenStream *ts, unsigned n) {
   assert(n < TOKEN_STREAM_LOOKAHEAD && "the lookahead holds TOKEN_STREAM_LOOKAHEAD tokens");
   while (ts->count_ <= n) {
+    // Nothing after a #pragma pack is read until it is consumed: it is the last token filled.
+    if (ts->count_ && slotAt(ts, ts->count_ - 1)->tok_.kind == CTOK_PRAGMA_PACK)
+      return &slotAt(ts, ts->count_ - 1)->tok_;
     fill(ts, slotAt(ts, ts->count_));
     ++ts->count_;
   }

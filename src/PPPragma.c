@@ -1,9 +1,9 @@
 /// \file PPPragma.c
 /// The #pragma directive (C11 6.10.6), the _Pragma operator (C11 6.10.9), #pragma once, which the
-/// preprocessor executes itself, #pragma mark, which it consumes as a comment, and the delivery of
-/// the other pragma runs by PP_next(): the run is kept in PP::pragmaToks_ while its TOK_PRAGMA
-/// travels up the token source (or, for the operator, is made by PP_expandNextTop()), and PP_next()
-/// returns the rest of it from there.
+/// preprocessor executes itself, #pragma mark, which it consumes as a comment, the expansion of the
+/// pragmas named by PP_setExpandedPragma(), and the delivery of the other pragma runs by PP_next():
+/// the run is kept in PP::pragmaToks_ while its TOK_PRAGMA travels up the token source (or, for the
+/// operator, is made by PP_expandNextTop()), and PP_next() returns the rest of it from there.
 
 #include "PPInternal.h"
 
@@ -118,6 +118,48 @@ static bool consumeMark(PP *pp) {
   return true;
 }
 
+/// \param pp The preprocessor.
+/// \param tok A token, not macro-expanded.
+/// \return true if \p tok is an identifier given to PP_setExpandedPragma().
+static bool isExpandedPragma(PP *pp, const Token *tok) {
+  if (tok->kind != TOK_IDENT)
+    return false;
+  for (size_t i = 0; i != pp->expandedPragmas_.size; ++i)
+    if (*(const UniqString **)VarSizeVector_at(&pp->expandedPragmas_, i) == tok->u.ident)
+      return true;
+  return false;
+}
+
+/// Append to PP::pragmaToks_ the tokens PP_expandNext() returns up to TOK_EOF, as appendRunToken()
+/// does.
+///
+/// \param pp The preprocessor.
+/// \return the TOK_EOF.
+static Token appendExpandedTokens(PP *pp) {
+  bool ws = false;
+  Token wsTok = {.kind = TOK_WHITESPACE};
+  Token tok;
+  for (PP_expandNext(pp, &tok); tok.kind != TOK_EOF; PP_expandNext(pp, &tok))
+    appendRunToken(pp, &tok, &ws, &wsTok);
+  return tok;
+}
+
+/// Macro-expand the tokens after the first one of the run in PP::pragmaToks_, made by the _Pragma
+/// operator, on their own (see PP_pushBarrier()), within the expansion the operator may sit in.
+///
+/// \param pp The preprocessor.
+static void expandOperatorRun(PP *pp) {
+  VarSizeVector toks;
+  VarSizeVector_init(&toks, sizeof(Token));
+  for (size_t i = 1; i != pp->pragmaToks_.size; ++i)
+    *(Token *)VarSizeVector_pushBack(&toks) = *(const Token *)VarSizeVector_at(&pp->pragmaToks_, i);
+  VarSizeVector_resize(&pp->pragmaToks_, 1, NULL);
+  PP_pushBarrier(pp, &toks);
+  appendExpandedTokens(pp);
+  PP_popBarrier(pp);
+  VarSizeVector_done(&toks);
+}
+
 bool PP_processPragmaDirective(PP *pp) {
   assert(
       pp->lex_.tok.kind == TOK_IDENT && pp->lex_.tok.u.ident == pp->pp_pragma_ &&
@@ -146,6 +188,16 @@ bool PP_processPragmaDirective(PP *pp) {
     PPLex_setQuietLiterals(&pp->lex_, false);
     PPLex_skipLineAsText(&pp->lex_);
     return false;
+  }
+  // The rest of the line is expanded as the operand of #line is.
+  if (isExpandedPragma(pp, tok)) {
+    appendRunToken(pp, tok, &ws, &wsTok);
+    PP_beginDirectiveTokens(pp);
+    SMLoc end = appendExpandedTokens(pp).range.start;
+    (void)PP_endDirectiveTokens(pp);
+    PPLex_setQuietLiterals(&pp->lex_, false);
+    PP_beginPragmaRun(pp, start, end);
+    return true;
   }
   for (; !PP_isEndOfLine(tok); tok = PP_nextTok(pp))
     appendRunToken(pp, tok, &ws, &wsTok);
@@ -244,6 +296,9 @@ void PP_pragmaOperator(PP *pp) {
         if (openComment)
           SourceMgr_reportErrorWithRange(PP_getSourceMgr(pp), range, "unterminated comment");
         if (!executeOnce(pp, range.start)) {
+          if (pp->pragmaToks_.size > 1 &&
+              isExpandedPragma(pp, VarSizeVector_at(&pp->pragmaToks_, 0)))
+            expandOperatorRun(pp);
           pp->tok_ = *PP_beginPragmaRun(pp, range, range.start);
           return;
         }

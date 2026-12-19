@@ -155,6 +155,7 @@ void PP_init(PP *pp, BumpAlloc *alloc, SourceMgr *sm, StringTable *identTable, S
   pp->pragmaPos_ = 0;
   pp->pragmaActive_ = false;
   pp->pragmaOpRemoved_ = false;
+  VarSizeVector_init(&pp->expandedPragmas_, sizeof(const UniqString *));
   pp->stopped_ = false;
   // The records of the predefined macros, which nothing but #undef and #define removes.
   for (size_t i = 0; i != PP_BUILTIN_COUNT; ++i) {
@@ -245,6 +246,14 @@ void PP_setFeatures(PP *pp, const PPFeatureLists *lists) {
   assert((lists->builtins != NULL || lists->builtinCount == 0) && "builtins cannot be NULL");
   assert((lists->attributes != NULL || lists->attributeCount == 0) && "attributes cannot be NULL");
   pp->featureLists_ = *lists;
+}
+
+void PP_setExpandedPragma(PP *pp, const UniqString *name) {
+  assert(pp != NULL && "pp cannot be NULL");
+  assert(name != NULL && "name cannot be NULL");
+  assert(!pp->started_ && "the expanded pragmas can be set only before the first buffer");
+  assert(name != pp->pp_once_ && name != pp->pp_mark_ && "once and mark are consumed");
+  *(const UniqString **)VarSizeVector_pushBack(&pp->expandedPragmas_) = name;
 }
 
 /// Copy \p len bytes of \p text to a scratch line made by a predefined macro.
@@ -392,6 +401,7 @@ void PP_done(PP *pp) {
   PP_popAllContexts(pp);
   pp->pragmaActive_ = false;
   VarSizeVector_done(&pp->pragmaToks_);
+  VarSizeVector_done(&pp->expandedPragmas_);
   StringBuffer_done(&pp->includeName_);
   UintptrVoidTable_done(&pp->enteredFiles_);
   VarSizeVector_done(&pp->includeStack_);
