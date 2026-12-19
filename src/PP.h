@@ -119,8 +119,14 @@
 /// is: those of a #pragma line as the operand of #line is, up to the end of the line; those of a
 /// _Pragma operator on their own, as if they were the rest of the input, so that an invocation
 /// cannot reach past them, inside the macro expansion the operator may sit in, which goes on after
-/// the run. Their white space is as for any run, and `_Pragma` among them is an ordinary
-/// identifier. Clang expands the operand of `#pragma pack` so (and prints it unexpanded with -E).
+/// the run. The tokens of a _Pragma operator are located at the operator, as an expansion of
+/// `_Pragma` invoked at it and ending at its `)`: __LINE__ among them is the line of that `)`,
+/// __FILE__ the file of `_Pragma`, and a diagnostic is located at `_Pragma` with the note
+/// "expanded from here" at the destringized text. An invocation with too many or too few
+/// arguments among the tokens gives its macro name after the error, rather than nothing; an
+/// unterminated one gives nothing. Their white space is as for any run, and `_Pragma` among them
+/// is an ordinary identifier. Clang expands the operand of `#pragma pack` so (and prints it
+/// unexpanded with -E).
 ///
 /// A run whose first token is the identifier `once`, from #pragma or from _Pragma, is #pragma once
 /// (an extension of GCC and Clang): it is executed and not delivered; in a skipped group it is
@@ -527,6 +533,10 @@ struct PP {
   bool pragmaOpRemoved_;
   /// vector<const UniqString *>: the names given to PP_setExpandedPragma().
   VarSizeVector expandedPragmas_;
+  /// True while the operand of a pragma named by PP_setExpandedPragma() is macro-expanded: an
+  /// invocation with too many or too few arguments then gives its macro name, after the error,
+  /// as in Clang, rather than nothing (an unterminated one still gives nothing).
+  bool expandingPragmaOperand_;
   /// True after a fatal error has stopped the preprocessor, until the next top-level buffer: the
   /// end of the input that comes next is not the end of the user's source.
   bool stopped_;

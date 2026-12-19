@@ -324,6 +324,39 @@ static const PPRow s_expandedRows[] = {
     {"_Pragma with another pragma", "#define N 4\n_Pragma(\"other(N)\") x\n", "",
      "#pragma[ other ( N ) ] x $"},
     {"_Pragma of the name alone", "_Pragma(\"pack\") x\n", "", "#pragma[ pack ] x $"},
+    {"_Pragma: __LINE__ is the line of _Pragma", "#line 3 \"t.c\"\n_Pragma(\"pack(__LINE__)\")\n",
+     "", "#pragma[ pack ( 3 ) ] $"},
+    {"_Pragma: __LINE__ is the line of its ')'", "#line 3\n_Pragma(\n\"pack(__LINE__)\"\n)\n", "",
+     "#pragma[ pack ( 5 ) ] $"},
+    {"_Pragma: __FILE__ is the file of _Pragma", "#line 3 \"t.c\"\n_Pragma(\"pack(__FILE__)\")\n",
+     "", "#pragma[ pack ( \"t.c\" ) ] $"},
+    {"_Pragma in a macro: __LINE__ is the line of the invocation",
+     "#define G _Pragma(\"pack(__LINE__)\")\n\nG\n", "", "#pragma[ pack ( 3 ) ] $"},
+    {"_Pragma: an unterminated invocation is reported at _Pragma",
+     "#define F(x) x\n_Pragma(\"pack(F(\")\n",
+     "error 2:1 unterminated function-like macro invocation / "
+     "note <scratch space>F expanded from here / note 1:9 macro 'F' defined here",
+     "#pragma[ pack ( ] $"},
+    {"an unterminated invocation leaves nothing", "#define F(x) x\n#pragma pack(F(\n",
+     "error 2:14 unterminated function-like macro invocation / note 1:9 macro 'F' defined here",
+     "#pragma[ pack ( ]"},
+    {"too many arguments leave the macro name", "#define F(x) x\n#pragma pack(F(1,2))\n",
+     "error 2:18 too many arguments provided to function-like macro invocation / "
+     "note 1:9 macro 'F' defined here",
+     "#pragma[ pack ( F ) ]"},
+    {"too few arguments leave the macro name", "#define G(x,y) x\n#pragma pack(push, G(1))\n",
+     "error 2:23 too few arguments provided to function-like macro invocation / "
+     "note 1:9 macro 'G' defined here",
+     "#pragma[ pack ( push , G ) ]"},
+    {"a failed invocation in a macro leaves the macro name",
+     "#define F(x) x\n#define H F(1,2)\n#pragma pack(H)\n",
+     "error 3:14 too many arguments provided to function-like macro invocation / "
+     "note 2:15 expanded from macro 'H' / note 1:9 macro 'F' defined here",
+     "#pragma[ pack ( F ) ]"},
+    {"_Pragma: too many arguments leave the macro name", "#define F(x) x\n_Pragma(\"pack(F(1,2))\")\n",
+     "error 2:1 too many arguments provided to function-like macro invocation / "
+     "note <scratch space>2)) expanded from here / note 1:9 macro 'F' defined here",
+     "#pragma[ pack ( F ) ] $"},
 };
 // clang-format on
 

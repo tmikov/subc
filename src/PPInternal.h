@@ -297,8 +297,9 @@ static inline bool PP_scratchTextSplices(const char *text, size_t len) {
 }
 
 /// Like PP_addScratchText() for a text that no operator made and that stands for nothing written
-/// anywhere (the token of a predefined macro): the line is recorded as its own operator location,
-/// which gives a diagnostic at the text the single note "expanded from here".
+/// anywhere (the token of a predefined macro, the destringized operand of _Pragma): the line is
+/// recorded as its own operator location, which gives a diagnostic at the text the single note
+/// "expanded from here".
 ///
 /// \param pp The preprocessor (must not be NULL).
 /// \param text The text (must not be NULL). It must not contain a new-line.
@@ -343,13 +344,15 @@ const char *PP_predefinedConstText(const PPMacro *macro);
 /// origin entry of the token before it is written right after it, or after a filler space when its
 /// origin is one byte past the address the entry gives the write position; any other is written
 /// after a separator space. The filler is inside the entry's length, the separator is not. The
-/// buffer records an expansion of \p macro invoked at the macro name \p name and ending at
+/// buffer records an expansion of \p macroName invoked at the macro name \p name and ending at
 /// \p invocationEnd, and the origin entries of the tokens. TOKEN_FLAG_PP_ARGUMENT marks the
 /// argument tokens; it is cleared on every token.
 ///
 /// \param pp The preprocessor (must not be NULL).
-/// \param macro The macro that was expanded (must not be NULL).
-/// \param name The macro name token of the invocation (must not be NULL).
+/// \param macroName The name of the macro that was expanded, or `_Pragma` for the operand of
+///   the operator (must not be NULL).
+/// \param name The macro name token of the invocation, or the `_Pragma` token (must not be
+///   NULL).
 /// \param invocationEnd The start of the last token of the invocation: its ')' for a
 ///   function-like macro, the start of \p name otherwise. It is recorded as given, also when it
 ///   is in an expansion buffer.
@@ -358,7 +361,7 @@ const char *PP_predefinedConstText(const PPMacro *macro);
 ///   reported at \p name and \p toks is emptied.
 bool PP_writeExpansionLine(
     PP *pp,
-    const PPMacro *macro,
+    UniqString *macroName,
     const Token *name,
     SMLoc invocationEnd,
     VarSizeVector *toks);

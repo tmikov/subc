@@ -490,6 +490,26 @@ static const StreamRow s_pragmaRows[] = {
      "IDENT x | IDENT y", "warning 1:3 " BAD_VALUE},
     {"a malformed _Pragma without '('", NULL, "_Pragma(\"pack\")", "",
      "warning 1:1 " NO_LPAREN},
+    {"__LINE__ in a _Pragma is the line of _Pragma", NULL,
+     "#line 3\n_Pragma(\"pack(__LINE__)\")\n#line 2\n_Pragma(\"pack(__LINE__)\")\n",
+     "PRAGMA_PACK _Pragma SET 2", "warning 3:1 " BAD_VALUE},
+    {"__FILE__ in a _Pragma is a string", NULL, "#line 3 \"t.c\"\n_Pragma(\"pack(__FILE__)\")\n",
+     "", "warning 3:1 " NO_RPAREN},
+    {"an unterminated invocation in a _Pragma", NULL, "#define F(x) x\n_Pragma(\"pack(F(\")\n", "",
+     "error 2:1 unterminated function-like macro invocation / "
+     "note <scratch space>F expanded from here / note 1:9 macro 'F' defined here / "
+     "warning 2:1 " NO_RPAREN},
+    {"a failed invocation in the operand", NULL,
+     "#define F(x) x\n#pragma pack(1)\n#pragma pack(F(1,2))\n#pragma pack(show)\n",
+     "PRAGMA_PACK pack SET 1 | PRAGMA_PACK pack SHOW",
+     "error 3:18 too many arguments provided to function-like macro invocation / "
+     "note 1:9 macro 'F' defined here / warning 3:14 " BAD_ACTION},
+    {"a failed invocation in a _Pragma", NULL,
+     "#define F(x) x\n#pragma pack(1)\n_Pragma(\"pack(F(1,2))\")\n#pragma pack(show)\n",
+     "PRAGMA_PACK pack SET 1 | PRAGMA_PACK pack SHOW",
+     "error 3:1 too many arguments provided to function-like macro invocation / "
+     "note <scratch space>2)) expanded from here / note 1:9 macro 'F' defined here / "
+     "warning 3:1 " BAD_ACTION},
     {"ms_struct on", NULL, "#pragma ms_struct on\nx\n", "IDENT x",
      "error 1:9 #pragma ms_struct is not supported"},
     {"ms_struct off and reset", NULL, "#pragma ms_struct off\n#pragma ms_struct reset\n", "",

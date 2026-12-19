@@ -155,6 +155,7 @@ void PP_init(PP *pp, BumpAlloc *alloc, SourceMgr *sm, StringTable *identTable, S
   pp->pragmaPos_ = 0;
   pp->pragmaActive_ = false;
   pp->pragmaOpRemoved_ = false;
+  pp->expandingPragmaOperand_ = false;
   VarSizeVector_init(&pp->expandedPragmas_, sizeof(const UniqString *));
   pp->stopped_ = false;
   // The records of the predefined macros, which nothing but #undef and #define removes.
