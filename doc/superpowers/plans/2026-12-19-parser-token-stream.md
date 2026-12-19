@@ -39,9 +39,9 @@ python3 utils/run-filecheck-tests.py --build-dir cmake-build-debug --source-dir 
 ## Review Focus
 
 - **Keywords that are macros or come from macros:** `#define inline __inline__` and then `inline` gives the keyword `__inline__` (macro expansion first, keyword after), a keyword spelled by `##` (`CAT(un,signed)`) is the keyword, and a keyword in a `#if` stays an identifier there (the preprocessor never sees keywords). Task 3.
-- **String concatenation across macros, lines and files:** `"a" M "b"` with `M` expanding to a string, pieces on several lines with directives between them, an ordinary piece before a prefixed one (`"\xff" L"x"` decodes the first piece as wide, Clang: units `ff 78`), and a pragma run between two pieces (the pieces are not joined across it, since the run is consumed where it stands). Task 4.
-- **A pragma inside a construct:** `_Pragma("pack(1)")` in the middle of a declaration, between two string pieces, inside a function body; a pragma whose text has an unbalanced brace (`_Pragma("vendor }")`) never changes the bracket depth. Task 5.
-- **Lookahead and the end of the file:** peeking past `TOK_EOF` keeps returning it, and the depth counters and pragma tokens are those of consumed tokens only. Task 3.
+- **String concatenation across macros, lines and files:** `"a" M "b"` with `M` expanding to a string, a first or last piece from a macro, pieces from two included files, pieces on several lines with directives between them, an ordinary piece before a prefixed one (`"\xff" L"x"` decodes the first piece as wide, Clang: units `ff 78`); an ignored pragma between two pieces does not separate them (Clang: `"a" _Pragma("vendor }") "b"` is `"ab"`), a `#pragma pack` does. Task 4.
+- **A pragma inside a construct, and its macros:** `_Pragma("pack(1)")` in the middle of a declaration, between two string pieces, inside a function body; a pragma whose text has an unbalanced brace (`_Pragma("vendor }")`) never changes the bracket depth; a macro in a `pack` operand is expanded with the macros defined at the directive (Clang: `#define N 1` / `#pragma pack(push, N)` packs to 1), while `-E` prints the directive unexpanded. Task 5.
+- **Lookahead and the end of the file:** peeking past `TOK_EOF` keeps returning it, the depth counters are those of consumed tokens only, and lookahead stops at an unconsumed `#pragma pack` token (nothing after it is read or converted until it is consumed). Tasks 3 and 5.
 - **Two compilations at once:** two identifier tables over two string tables, alive together, and a second claim of a claimed slot asserting. Tasks 1 and 2.
 
 ---
@@ -143,6 +143,7 @@ const char *Keyword_spelling(Keyword kw);
 
 **Files:**
 - Create: `src/TokenStream.h`, `src/TokenStream.c` (split by concern if it passes about 1000 lines), `tests/unit/test_token_stream.c` (registered in the three places)
+- Modify: `src/ParseString.h` and `src/ParseString.c` (a shared helper for character constants, below), `src/PPExpr.c` (`parseChar()`/`parseWideChar()` use the helper; `countChars()` moves into it), `src/subc.c` (`checkFloatingConstant()` and its helper move to the stream, keeping their behaviour; `compile()` keeps working until Task 6)
 
 **Interfaces:**
 - Consumes: Task 2's `IdentTable`; `PP_next()`; `ParseHostInt_parse()`, `ParseHostFloat` (validation only, as `compile()` does today in `src/subc.c`: `checkFloatingConstant()`), part 1's `ParseString_*`.
@@ -150,22 +151,29 @@ const char *Keyword_spelling(Keyword kw);
 
 ```c
 /// The kind of a C token: the punctuators of TokenKind (the same names, TOK_LBRACE...),
-/// TOK_IDENT, TOK_NUMBER (split below), TOK_CHAR_CONST, TOK_STRING, TOK_EOF, and two kinds of
-/// the stream: CTOK_KEYWORD (Ident::keyword tells which) and CTOK_PRAGMA_PACK (Task 5).
-/// Use the TokenKind values for the preprocessor's kinds; CTOK_* extend them.
+/// TOK_IDENT, TOK_CHAR_CONST, TOK_STRING, TOK_EOF, and kinds of the stream: CTOK_KEYWORD
+/// (Ident::keyword tells which), CTOK_INT_CONST and CTOK_FLOAT_CONST (a pp-number, told apart
+/// by the lexer's TOKEN_FLAG_FLOATING, also when malformed), CTOK_PRAGMA_PACK (Task 5). Use the
+/// TokenKind values for the preprocessor's kinds; CTOK_* extend them.
 
 /// A C token.
 typedef struct CToken {
   TokenKind kind;           // or a CTOK_* value
-  SMRange range;            // the spelling of the token (for a joined string: the first piece
-                            // to the end of the last)
+  SMRange range;            // the spelling of the token; for a joined string, the first piece
+                            // (the pieces may be in different buffers: no range spans them)
   union {
     Ident *ident;           // TOK_IDENT, CTOK_KEYWORD
-    struct { hostmax_t value; uint8_t radix; bool u; uint8_t lc; bool tooLarge; } intConst;
-    struct { bool isFloat; char suffix; } floatConst;   // value computed in part 4 from range
+    struct { hostmax_t value; uint8_t radix; bool u; uint8_t lc; } intConst;  // CTOK_INT_CONST
+    struct { char suffix; } floatConst;   // CTOK_FLOAT_CONST: suffix 0, 'f' or 'L'; the value
+                                          // is computed in part 4 from range
     struct { uint32_t value; LiteralEncoding encoding; bool multiChar; } charConst;
-    struct { const uint8_t *data; size_t length; LiteralEncoding encoding; unsigned unitSize; }
-        string;             // the joined code units, TokenStream-owned, NUL unit not included
+    struct { const char *data; size_t length; LiteralEncoding encoding; unsigned unitSize;
+             const SMRange *pieces; size_t pieceCount; }
+        string;             // the joined contents, owned by the stream, the terminating NUL not
+                            // included: for ordinary and UTF-8, `length` bytes; for the wide
+                            // encodings, `length` code units stored as uint32_t in host order
+                            // (the decoder's representation, not repacked); `pieces` are the
+                            // ranges of the joined tokens in order
     /* CTOK_PRAGMA_PACK: Task 5 */
   } u;
   uint8_t flags;            // CTOKEN_FLAG_ERROR when a diagnostic was reported for the token
@@ -176,7 +184,8 @@ void TokenStream_done(TokenStream *ts);
 /// The next token, consumed: it stays valid until the next TokenStream_next().
 const CToken *TokenStream_next(TokenStream *ts);
 /// The token \p n positions ahead without consuming (0 is the next one); n < TOKEN_STREAM_LOOKAHEAD
-/// (4). Past the end, TOK_EOF.
+/// (4, asserted). Past the end, TOK_EOF. Lookahead stops at an unconsumed CTOK_PRAGMA_PACK
+/// (Task 5): a position past it gives that token again, and nothing after it is read.
 const CToken *TokenStream_peek(TokenStream *ts, unsigned n);
 /// The depth of `(`, `[` and `{` among the consumed tokens (closers not matched are counted as
 /// they come: the depth may go below zero only by an unmatched closer, which the stream does not
@@ -192,8 +201,8 @@ The exact field layout is the builder's call; the information each kind carries 
 - White space and new-lines are dropped. `TOK_OTHER` is the error `stray '%.*s' in program`, as `compile()` reports it today; the token is dropped.
 - An identifier whose `Ident::keyword` is not `KW_NONE` is `CTOK_KEYWORD`; macro expansion is the preprocessor's, so a keyword from a macro or from `##` is a keyword.
 - Integer constants: `ParseHostInt_parse()`, its errors reported; on error the token carries `CTOKEN_FLAG_ERROR` and value 0. A value too large for every type its suffix and radix allow is the error Clang gives: `integer literal is too large to be represented in any integer type` (the stream knows the target's sizes; C11 6.4.4.1p6); one that only fits an unsigned type where the rules give a signed one is Clang's warning `integer literal is too large to be represented in a signed integer type, interpreting as unsigned`. The type itself is chosen by sema in part 5.
-- Floating constants: validated as `compile()` does today (its long double check included); value from the spelling in part 4.
-- Character constants: ordinary ones have the value C11 gives with the target's plain `char` (one character: that char's value as int; several: the base-256 number truncated to 32 bits, with Clang's warnings `multi-character character constant` and, for more than four, `character constant too long for its type`; one source character of several bytes, `'é'`: Clang's error `character too large for enclosing character literal type`), exactly as `#if` does in `src/PPExpr.c` (share the code); prefixed ones the code unit (part 1's decoder, unit size from `ParseString_getUnitSize()`).
+- Floating constants: checked exactly as `compile()` does today, with `checkFloatingConstant()` moved into the stream (its range warnings and the long double check depending on the target's format included); the value is computed in part 4 from the spelling.
+- Character constants. A shared helper in `ParseString` (your name and signature, documented) decodes an ordinary character constant and reports what `#if` reports today: the characters counted, `character too large for enclosing character literal type` for one source character of several bytes (`'é'`), `multi-character character constant` for two, three or more than four characters (not for exactly four, as Clang), and `character constant too long for its type` for more than four; it returns the bytes and the character count. `#if` (`src/PPExpr.c`) uses it and keeps its own arithmetic (its tests unchanged). The stream gives the C value, which is an `int` (C11 6.4.4.4p10): one character is that byte converted to the target's plain `char` and then to `int` (sign-extended where `char` is signed); several characters are the base-256 number of their bytes truncated to 32 bits and taken as a two's-complement `int` on every target (Clang: `'\377\377\377\377'` is -1 also on Linux AArch64, where `#if` sees it as unsigned). Prefixed constants are their code unit (part 1's decoder, unit size from `ParseString_getUnitSize()`).
 - A token whose literal the lexer marked `TOKEN_FLAG_ERROR` is passed on with `CTOKEN_FLAG_ERROR` and not decoded again.
 - Lookahead holds up to four tokens; a token is converted (and its diagnostics reported) when it enters the lookahead, never twice. The depths count consumed tokens only.
 
@@ -205,18 +214,24 @@ The exact field layout is the builder's call; the information each kind carries 
 | `__inline__ __signed__ x` | `KEYWORD __inline__` (canonical `inline`), `KEYWORD __signed__` (canonical `signed`), `IDENT x` |
 | `#define inline __inline__` / `inline` | `KEYWORD __inline__` |
 | `#define CAT(a,b) a##b` / `CAT(un,signed)` | `KEYWORD unsigned` |
-| `#if defined(int)` / `yes` / `#endif` | `IDENT yes` (the preprocessor treats `int` as an identifier) |
+| `#define int 1` / `#if defined(int)` / `yes` / `#endif` | `IDENT yes` (the preprocessor treats `int` as an identifier) |
 | `typeof asm __func__` | three `IDENT` |
 | `0x10 017 42u 42ull` | four integer constants: 16 radix 16, 15 radix 8, 42 u, 42 u lc 2 |
 | `18446744073709551616` | error `integer literal is too large to be represented in any integer type` (ParseHostInt's existing text, which is Clang's), the token flagged |
 | `9223372036854775808` (x86-64) | Clang's warning `integer literal is too large to be represented in a signed integer type, interpreting as unsigned` |
 | `1.5 1e10f 0x1p3L` | three floating constants, `isFloat`, suffixes `\0`, `f`, `L` |
-| `'a' 'ab' '\377'` (signed char target) | char values 97, 24930 with the multi-character warning, -1 |
+| `'a' 'ab' '\377'` (x86_64-linux-gnu, signed char) | char values 97, 24930 with the multi-character warning, -1 |
 | `'\377'` (aarch64-linux-gnu, unsigned char) | 255 |
+| `'abcd'` (both targets) | 1633837924, no warning |
+| `'\377\377\377\377'` (both targets) | -1, no warning |
+| `'abcde'` (both targets) | 1650680933, the multi-character warning and `character constant too long for its type` |
 | `'é'` | Clang's error `character too large for enclosing character literal type` |
 | `u'a' L'b' U'c'` | 97, 98, 99 with their encodings |
 | `@` | error `stray '@' in program`; no token |
-| peek(0..5) on `a b` | `a`, `b`, `EOF`, `EOF`, `EOF`, `EOF` (n up to 3; asking 4 or more asserts) |
+| peek(0..3) on `a b` | `a`, `b`, `EOF`, `EOF` |
+| peek(4) | asserts (`TEST_ASSERT_ABORTS_WITH`) |
+| `"x" a b c`: next() gives the string; then peek(3) | the string's contents are still valid after the peeks |
+| `'ab' x` with peek(0) twice, then next() | the multi-character warning is reported once |
 | `( [ { ) ] }` consumed one by one | depths after each: `(`1, `[`1, `{`1, then 0, 0, 0 |
 | peek(2) on `( (`, without consuming | depth of `(` is 0 |
 
@@ -230,7 +245,7 @@ The exact field layout is the builder's call; the information each kind carries 
 **Files:**
 - Modify: `src/TokenStream.c`; `tests/unit/test_token_stream.c`
 
-**The rule (C11 6.4.5p5, Clang's choices).** Adjacent string literal tokens (with nothing but white space, new-lines and directives between them; a pragma run between two pieces separates them) form one `TOK_STRING`. The group's encoding: if every piece is ordinary, ordinary; otherwise the one prefix the prefixed pieces share; prefixed pieces with different prefixes are Clang's error `unsupported non-standard concatenation of string literals`, located at the first piece whose prefix differs from the first prefixed piece, and the group is then the first prefixed piece's encoding with the other pieces dropped from its units (the token is flagged). Each piece is decoded in the group's encoding (part 1's `ParseString_parseLiteral()` / `ParseString_parseWideLiteral()` with the group's encoding), so an escape never spans pieces and an ordinary piece is converted, not widened byte by byte. The units are the concatenation; the terminating NUL unit is not included (part 6 adds it to the array type). The units live as long as the token (until the next `TokenStream_next()` after it is consumed; the stream may keep a buffer per lookahead slot).
+**The rule (C11 6.4.5p5, Clang's choices).** Adjacent string literal tokens (with nothing but white space, new-lines, directives and ignored pragma runs between them; a `#pragma pack` run, which becomes a token, separates them) form one `TOK_STRING`. The group's encoding: if every piece is ordinary, ordinary; otherwise the one prefix the prefixed pieces share; prefixed pieces with different prefixes are Clang's error `unsupported non-standard concatenation of string literals`, located at the first piece whose prefix differs from the first prefixed piece, and the group is then the first prefixed piece's encoding with the other pieces dropped from its units (the token is flagged). Each piece is decoded in the group's encoding (part 1's `ParseString_parseLiteral()` / `ParseString_parseWideLiteral()` with the group's encoding), so an escape never spans pieces and an ordinary piece is converted, not widened byte by byte. The units are the concatenation; the terminating NUL unit is not included (part 6 adds it to the array type). The units live as long as the token (until the next `TokenStream_next()` after it is consumed; the stream may keep a buffer per lookahead slot).
 
 **Rows** (units in hex):
 
@@ -248,8 +263,12 @@ The exact field layout is the builder's call; the information each kind carries 
 | `"a" "\x4" "1"` | ordinary, `61 04 31` (no escape spans pieces) |
 | `#define M "m"` / `"a" M "b"` | ordinary, `61 6d 62` |
 | `"a"` new-line `#define X` new-line `"b"` | one token, `61 62` |
-| `"a" _Pragma("pack(1)") "b"` | two `TOK_STRING` and a `CTOK_PRAGMA_PACK` between (after Task 5; in this task the run is skipped and the row asserts two strings) |
+| `"a" _Pragma("pack(1)") "b"` | after Task 5: two `TOK_STRING` and a `CTOK_PRAGMA_PACK` between (Task 5 adds this row) |
+| `"a" _Pragma("vendor }") "b"` | one string, `61 62`, depth unchanged (Clang: `"ab"`) |
+| `#define F "f"` / `F "x"` and `"x" F` | one string each; its pieces' ranges are the macro's and the source's |
+| a piece at the end of an included file and the next one after the `#include` line in the includer | one string; two pieces in two buffers |
 | `"a" "b"` as `peek(0)` then `next()` | one token in both, its units the same |
+| `"a" "b" "c" "d"` with peek(0..3) holding four strings, then next() four times | each string's contents intact |
 
 - [ ] **Step 1:** Write the rows; see them fail.
 - [ ] **Step 2:** Implement.
@@ -259,7 +278,9 @@ The exact field layout is the builder's call; the information each kind carries 
 ### Task 5: Pragma runs
 
 **Files:**
-- Modify: `src/TokenStream.h`, `src/TokenStream.c`; `tests/unit/test_token_stream.c`
+- Modify: `src/TokenStream.h`, `src/TokenStream.c`; `src/PP.h`, `src/PPPragma.c` and the other preprocessor files the expansion needs; `tests/unit/test_token_stream.c`, the preprocessor's pragma tests (new rows only)
+
+**Macros in `pack` operands.** Clang expands macros in the operand of `#pragma pack` when it compiles (`#define N 1` / `#pragma pack(push, N)` / `#pragma pack(show)` reports 1; with `#define P(x) x`, `pack(P(2))` sets 2), while `-E` prints the directive unexpanded. The preprocessor gets `void PP_setExpandedPragma(PP *pp, const UniqString *name)` (only before it starts; any number of names): a run whose first token is such a name is delivered with the tokens after the name macro-expanded, with the macros defined at the directive, as the operand of `#line` is (the preprocessor's directive-token reading, `PP_beginDirectiveTokens()`); `_Pragma` runs alike. The token stream registers `pack`; the `-E` printer registers nothing, so `-E` is unchanged. The stream interprets a run as soon as it receives it, before reading any token after it.
 
 **The rules.** A pragma run (`TOK_PRAGMA` … `TOK_PRAGMA_END`, see `src/PP.h`) is consumed whole by the stream when it reaches it, before any of its tokens is converted (so its braces are never counted and its literals never decoded). Then:
 
@@ -274,7 +295,9 @@ typedef enum PragmaPackAction {
   PRAGMA_PACK_POP,    // pack(pop[, id][, N]): pop (to id if given), then set N if given
   PRAGMA_PACK_SHOW,   // pack(show): report the current alignment (part 3 acts on it)
 } PragmaPackAction;
-/// CToken::u for CTOK_PRAGMA_PACK: the action, the value N (0 if none) and the identifier (NULL).
+/// CToken::u for CTOK_PRAGMA_PACK: the action, whether a value was written and the value N (an
+/// explicit 0 is a value: pack(0) and pack(push, 0) reset to the default, as in Clang), and the
+/// identifier (NULL if none).
 ```
 
   The forms and diagnostics follow Clang 18 (each a warning; the run then produces no token):
@@ -284,6 +307,8 @@ typedef enum PragmaPackAction {
 | `pack(push, 4)`, `pack(push)`, `pack(push, x)`, `pack(push, x, 8)` | PUSH with value and identifier as written |
 | `pack(pop)`, `pack(pop, x)`, `pack(pop, 2)` | POP |
 | `pack(2)`, `pack()` | SET 2, RESET |
+| `pack(0)`, `pack(push, 0)`, `pack(pop, 0)` | SET with value 0, PUSH with value 0, POP with value 0 (the value present) |
+| `#define N 1` / `pack(push, N)`; `#define P(x) x` / `pack(P(2))` | PUSH 1; SET 2 (expanded) |
 | `pack(show)` | SHOW |
 | `pack 4` | Clang's warning `missing '(' after '#pragma pack' - ignoring` |
 | `pack(3)` | Clang's warning `expected #pragma pack parameter to be '1', '2', '4', '8', or '16'` |
@@ -292,9 +317,9 @@ typedef enum PragmaPackAction {
 - `ms_struct` runs (`#pragma ms_struct on`, `off`, `reset`) are the error `#pragma ms_struct is not supported` (subc's text: Clang implements it; subc does not, and an ignored one would change layout silently).
 - Every other run is dropped without a diagnostic.
 - A run that `_Pragma` makes in the middle of a construct is treated the same: the token appears where the run was.
-- The peek rule: a `CTOK_PRAGMA_PACK` is a token like any other for `peek()`; nothing acts on it until the parser consumes it (part 5).
+- The peek rule: lookahead stops at an unconsumed `CTOK_PRAGMA_PACK` (see `TokenStream_peek()`): nothing after it is read from the preprocessor, converted or reported until it is consumed; part 5 acts on it when it is consumed.
 
-**Rows:** each row of the table above; `_Pragma("pack(1)")` between two declarations and in the middle of one (`int _Pragma("pack(1)") x;` gives `KEYWORD int`, `PRAGMA_PACK SET 1`, `IDENT x`, `SEMI`); `{ _Pragma("vendor }") }` consumed one by one gives depth 1 after `{` and 0 after `}`, with no token for the vendor run; `#pragma once` in an included file (consumed by the preprocessor already: nothing reaches the stream); `#pragma GCC system_header` and `#pragma clang diagnostic push` (dropped); `#pragma ms_struct on` (the error).
+**Rows:** each row of the table above; with `pack(1)` followed by `'ab'`: peek(0) is the pack token, peek(1) and peek(3) are the pack token too, and the multi-character warning is not reported until the pack token is consumed; `"a" _Pragma("pack(1)") "b"` gives two strings with the pack token between; `-E` of `#define N 1` / `#pragma pack(push, N)` prints `#pragma pack(push, N)`; `_Pragma("pack(1)")` between two declarations and in the middle of one (`int _Pragma("pack(1)") x;` gives `KEYWORD int`, `PRAGMA_PACK SET 1`, `IDENT x`, `SEMI`); `{ _Pragma("vendor }") }` consumed one by one gives depth 1 after `{` and 0 after `}`, with no token for the vendor run; `#pragma once` in an included file (consumed by the preprocessor already: nothing reaches the stream); `#pragma GCC system_header` and `#pragma clang diagnostic push` (dropped); `#pragma ms_struct on` (the error).
 
 - [ ] **Step 1:** Write the rows; see them fail (measure the malformed forms with Clang first and put Clang's texts in the rows).
 - [ ] **Step 2:** Implement.
@@ -305,11 +330,11 @@ typedef enum PragmaPackAction {
 
 **Files:**
 - Modify: `src/subc.c` (`compile()` becomes a loop over the stream; a new mode for `-fsyntax-only`), `src/DriverOptions.h`, `src/DriverOptions.c` (the option, its help text), `src/PrintPreprocessed.c` and `.h` or `src/TokenStream.c` (printing a `CToken` for `--debug`)
-- Test: `tests/filecheck/driver-options.check.c` (the help text), `tests/filecheck/driver-debug.check.c` and `tests/filecheck/driver-dM.check.c` and `tests/filecheck/pp-pragma.check.c` where they pin `-c --debug` output (their `-E` lines unchanged), a new `tests/filecheck/token-stream.check.c`
+- Test: `tests/filecheck/driver-options.check.c` (the help text); `tests/filecheck/driver-debug.check.c`, `tests/filecheck/pp-pragma.check.c` and `tests/filecheck/pplex-linedir-splice-debug.check.c` where they pin `-c --debug` output (their locations kept, their `-E` lines unchanged); `tests/filecheck/literal-decode.check.c` (its first case puts incompatible prefixed strings side by side and expects nothing: separate them with `;` so they are not joined; its `'ab'` case now gets the multi-character warning); a new `tests/filecheck/token-stream.check.c`. Before editing, run the FileCheck suite on the new driver and list every test that fails; any failing test not named here is a question to report, not a test to change.
 
 **The rules.**
 - `-fsyntax-only` is a new option (Clang's name): like `-c`, it runs the compiler proper; today both run the token stream to `TOK_EOF` and print nothing but diagnostics; the status is 1 if an error was reported. With `-c`, `-fsyntax-only` wins silently, in either order. With `-E`, `-E` wins, in either order, and `-fsyntax-only` gets the warning `Warning: argument unused during compilation: '-fsyntax-only'` (Clang 18 does this; the text is the one subc already uses for an unused option).
-- `--debug` in `-c` and `-fsyntax-only` prints each token the stream delivers to stderr, one line each: `ctok KIND at FILE:LINE:COL: 'SPELLING'` with KIND the token kind's name (`KEYWORD`, `IDENT`, `NUMBER`, `CHAR_CONST`, `STRING`, `PRAGMA_PACK`, the punctuator names), and for a keyword its name, the location as `PrintPreprocessed_debugToken()` prints it (with its `macro invocation at` line). `-E --debug` is unchanged (preprocessor tokens).
+- `--debug` in `-c` and `-fsyntax-only` prints each token the stream delivers to stderr, one line each: `ctok KIND at FILE:LINE:COL: 'SPELLING'` with KIND the token kind's name (`KEYWORD`, `IDENT`, `INT_CONST`, `FLOAT_CONST`, `CHAR_CONST`, `STRING`, `PRAGMA_PACK`, the punctuator names), the location as `PrintPreprocessed_debugToken()` prints it (with its `macro invocation at` line). A joined string prints its first piece's line and then one line `  piece at FILE:LINE:COL: 'SPELLING'` for each further piece. `-E --debug` is unchanged (preprocessor tokens).
 - The token check's existing diagnostics (malformed numbers, escape errors, stray characters) are now the stream's, with the same texts and locations; concatenation adds its own.
 
 **Rows** (`tests/filecheck/token-stream.check.c`, `-fsyntax-only` and `-c`, stderr and status pinned):
@@ -321,7 +346,8 @@ typedef enum PragmaPackAction {
 | `'ab'` | the multi-character warning, status 0 |
 | `_Pragma("ms_struct on")` | the ms_struct error, status 1 |
 | `#pragma pack(3)` | the pack warning, status 0 |
-| `--debug` on `#define T int` / `T x = 1;` | five `ctok` lines (`KEYWORD int` with its invocation line, `IDENT x`, `EQ`, `NUMBER 1`, `SEMI`) |
+| `--debug` on `#define T int` / `T x = 1;` | five `ctok` lines (`KEYWORD int` with its invocation line, `IDENT x`, `EQ`, `INT_CONST 1`, `SEMI`) |
+| `--debug` on `"a"` new-line `"b"` | one `ctok STRING` line and one `piece` line |
 
 - [ ] **Step 1:** Write the rows; update the named tests where `-c --debug` output changes; see the new ones fail.
 - [ ] **Step 2:** Implement.
