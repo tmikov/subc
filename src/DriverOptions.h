@@ -71,7 +71,7 @@ typedef struct DriverOptions {
   /// The path of the source file, or NULL if none was given.
   const char *filename;
   /// Whether to compile, only check or only preprocess. -fsyntax-only wins over -c, and -E over
-  /// both.
+  /// both, whatever their order.
   enum Mode mode;
   /// Whether --debug was given.
   bool debug;

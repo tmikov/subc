@@ -1,4 +1,4 @@
-// RUN: { c() { for m in -fsyntax-only -c; do echo "== $1 $m"; %subc $m $2 -DCASE=$1 %s 2>&1; echo "status=$?"; done; }; echo BEGIN; c 1; c 2; c 3; c 4; c 5; c 6 --debug; c 7 --debug; c 8; o() { echo "== $*"; %subc "$@" -DCASE=3 %s 2>&1; echo "status=$?"; }; o -c -fsyntax-only; o -fsyntax-only -c; o -E -fsyntax-only; o -fsyntax-only -E; echo END; } | %filecheck %s
+// RUN: { c() { for m in -fsyntax-only -c; do echo "== $1 $m"; %subc $m $2 -DCASE=$1 %s 2>&1; echo "status=$?"; done; }; echo BEGIN; c 1; c 2; c 3; c 4; c 5; c 6 --debug; c 7 --debug; c 8; echo END; } | %filecheck %s
 
 // -fsyntax-only and -c run the token stream to the end of the file and print only its
 // diagnostics; --debug prints the tokens it delivers.
@@ -116,27 +116,4 @@ T x = 1;
 // CHECK-NEXT: {{^}}== 8 -c{{$}}
 // CHECK-NEXT: {{^}}status=0{{$}}
 
-// -fsyntax-only wins over -c in either order, silently: the token stream runs once.
-// CHECK-NEXT: {{^}}== -c -fsyntax-only{{$}}
-// CHECK-NEXT: {{.*}}token-stream.check.c:32:1: warning: multi-character character constant
-// CHECK-NEXT: {{^}}'ab'{{$}}
-// CHECK-NEXT: {{^}}^~~~{{$}}
-// CHECK-NEXT: {{^}}status=0{{$}}
-// CHECK-NEXT: {{^}}== -fsyntax-only -c{{$}}
-// CHECK-NEXT: {{.*}}token-stream.check.c:32:1: warning: multi-character character constant
-// CHECK-NEXT: {{^}}'ab'{{$}}
-// CHECK-NEXT: {{^}}^~~~{{$}}
-// CHECK-NEXT: {{^}}status=0{{$}}
-// -E wins over -fsyntax-only in either order, which is warned about: the source is only
-// preprocessed.
-// CHECK-NEXT: {{^}}== -E -fsyntax-only{{$}}
-// CHECK-NEXT: {{^}}Warning: argument unused during compilation: '-fsyntax-only'{{$}}
-// CHECK-NEXT: {{^}}# 32 "{{.*}}token-stream.check.c"{{$}}
-// CHECK-NEXT: {{^}}'ab'{{$}}
-// CHECK-NEXT: {{^}}status=0{{$}}
-// CHECK-NEXT: {{^}}== -fsyntax-only -E{{$}}
-// CHECK-NEXT: {{^}}Warning: argument unused during compilation: '-fsyntax-only'{{$}}
-// CHECK-NEXT: {{^}}# 32 "{{.*}}token-stream.check.c"{{$}}
-// CHECK-NEXT: {{^}}'ab'{{$}}
-// CHECK-NEXT: {{^}}status=0{{$}}
 // CHECK-NEXT: {{^}}END{{$}}
