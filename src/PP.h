@@ -214,9 +214,10 @@
 /// The preprocessor does not know the macros that describe the target (`__x86_64__`,
 /// `__SIZE_TYPE__`, ...). The embedder writes them as #define lines with
 /// Target_writePredefines() and preprocesses that text as a buffer of its own before the source,
-/// so they are ordinary macros. The one thing the preprocessor takes from the target is whether
-/// plain char is signed, for the character constants of #if (see PP_setTarget()). The macros
-/// defined at any point can be listed with PP_getMacroNames() and PP_formatMacroDefinition().
+/// so they are ordinary macros. The two things the preprocessor takes from the target are
+/// whether plain char is signed and the type of wchar_t, for the character constants of #if (see
+/// PP_setTarget()). The macros defined at any point can be listed with PP_getMacroNames() and
+/// PP_formatMacroDefinition().
 ///
 /// The returned stream keeps white space: a TOK_WHITESPACE token stands for a run of white space
 /// and comments, and a TOK_EOL token ends each source line that produced any tokens. Blank
@@ -247,6 +248,7 @@
 #include "FixedSizePool.h"
 #include "PPInclude.h"
 #include "PPLex.h"
+#include "ParseString.h"
 #include "SmallVoidVector.h"
 #include "StringBuffer.h"
 #include "StringTable.h"
@@ -427,6 +429,11 @@ struct PP {
   bool started_;
   /// Whether plain char is unsigned in the target (see PP_setTarget()).
   bool charUnsigned_;
+  /// Whether wchar_t is unsigned in the target (see PP_setTarget()).
+  bool wcharUnsigned_;
+  /// Indexed by LiteralEncoding: the size in bytes of a code unit of the encoding in the target
+  /// (see PP_setTarget()).
+  unsigned char unitSizes_[LITERAL_ENCODING_UTF32 + 1];
   /// The names for which the feature tests answer 1, a copy of what PP_setFeatures() was given;
   /// every list empty without a call.
   PPFeatureLists featureLists_;
@@ -550,12 +557,17 @@ void PP_init(PP *pp, BumpAlloc *alloc, SourceMgr *sm, StringTable *identTable, S
 void PP_setDateTime(PP *pp, int year, int month, int day, int hour, int minute, int second);
 
 /// Set the target the source is preprocessed for. May be called only before the first
-/// PP_start() or PP_startFile(). Without a call, or with NULL, plain char is signed.
+/// PP_start() or PP_startFile(). Without a call, or with NULL, plain char is signed and wchar_t
+/// is a signed 4-byte type.
 ///
-/// The only use of the target is the signedness of plain char, for the character constants of
-/// #if and #elif: with an unsigned char, a single-character constant has the value of the
-/// character as an unsigned char, a multi-character constant keeps its 32-bit value, and both
-/// are unsigned operands of the expression.
+/// The target is used for the character constants of #if and #elif only: the signedness of plain
+/// char and the type of wchar_t (Target::wcharType). With an unsigned char, an unprefixed
+/// single-character constant has the value of the character as an unsigned char, a
+/// multi-character constant keeps its 32-bit value, and both are unsigned operands of the
+/// expression. An `L` constant has the value of its code unit as a wchar_t: sign-extended from
+/// the width of wchar_t when it is signed, zero-extended and an unsigned operand when it is
+/// unsigned. (The `u` and `U` constants, char16_t and char32_t, are zero-extended and unsigned
+/// operands on every target.)
 ///
 /// \param pp The preprocessor (must not be NULL), never started.
 /// \param target The target, or NULL. It is read during the call and need not outlive it.

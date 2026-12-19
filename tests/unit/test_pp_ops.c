@@ -17,6 +17,9 @@ static void test_stringify(void) {
   checkPP(
       "#define S(x) #x\nS(\"a\\n\" '\\\\' '\"' \\n L\"w\")\n",
       "\"\\\"a\\\\n\\\" '\\\\\\\\' '\\\"' \\n L\\\"w\\\"\" $");
+  checkPP(
+      "#define S(x) #x\nS(u\"a\\n\" u8\"b\" L'c' U'\\'')\n",
+      "\"u\\\"a\\\\n\\\" u8\\\"b\\\" L'c' U'\\\\''\" $");
   // The argument is not macro-expanded.
   checkPP("#define S(x) #x\n#define X 1\nS(X)\n", "\"X\" $");
   checkPP("#define S(x) #x\n#define XS(x) S(x)\n#define X 1\nXS(X)\n", "\"1\" $");
@@ -116,6 +119,8 @@ static void test_paste(void) {
       {"CAT(x,) CAT(, y) CAT(,)", "x y"},
       {"CAT(+, +) CAT(<, <=) CAT(-, >) CAT(%:, %:)", "++ <<= -> %:%:"},
       {"CAT(L, 'a') CAT(L, \"s\")", "L'a' L\"s\""},
+      {"CAT(u, 'a') CAT(U, 'b') CAT(u, \"s\") CAT(U, \"t\") CAT(u8, \"v\")",
+       "u'a' U'b' u\"s\" U\"t\" u8\"v\""},
       {"CAT(a b, c d) CAT(1 2,) CAT(, 3 4)", "a bc d 1 2 3 4"},
       // An argument is not macro-expanded as an operand.
       {"CAT(ONE, 2) XCAT(ONE, 2)", "ONE2 12"},
@@ -159,6 +164,9 @@ static void test_invalid_paste(void) {
       {"CAT(a, \\)", "a \\"},
       {"CAT(\\, \\)", "\\ \\"},
       {"CAT(1, ##)", "1 ##"},
+      // C11 has no u8 character constant, and a prefix is not an identifier.
+      {"CAT(u8, 'a')", "u8 'a'"},
+      {"CAT(u, u8\"x\")", "u u8\"x\""},
   };
   for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); ++i) {
     StringBuffer src;

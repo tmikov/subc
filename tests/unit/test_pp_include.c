@@ -98,6 +98,14 @@ static const IncludeRow s_rows[] = {
      "error 2:10 empty filename / note 1:11 expanded from macro 'Z'", "", ""},
     {"D13", FILES(FILE_("b.h", "b\n")), "#include L\"b.h\"\n",
      "error 1:10 expected \"FILENAME\" or <FILENAME>", "", ""},
+    {"D13b", FILES(FILE_("b.h", "b\n")),
+     "#include u\"b.h\"\n#include U\"b.h\"\n#include u8\"b.h\"\n",
+     "error 1:10 expected \"FILENAME\" or <FILENAME> / "
+     "error 2:10 expected \"FILENAME\" or <FILENAME> / "
+     "error 3:10 expected \"FILENAME\" or <FILENAME>", "", ""},
+    {"D13c", FILES(FILE_("x.h", "x\n")), "#define H u\"x.h\"\n#include H\n",
+     "error 2:10 expected \"FILENAME\" or <FILENAME> / note 1:11 expanded from macro 'H'", "",
+     ""},
     {"D14", FILES(FILE_("b.h", "b\n")), "#include \"b.h\" \"c.h\"\n",
      "warning 1:16 extra tokens at end of #include directive", "b $", "F\"b.h\"@0 L1"},
     {"D15", FILES(FILE_("b.h", "b\n")), "#define Q \"b.h\" \"c.h\"\n#include Q\n",

@@ -85,6 +85,15 @@ static const PPRow s_rows[] = {
     {"L32", "#define N 7\n#line N \\\n\"s.c\"\n__LINE__ __FILE__\n", "", "7 \"s.c\" $"},
     {"L33", "#line \\\n\\\n7\n__LINE__\n", "", "7 $"},
     {"L34", "#line \\\n\\\n__LINE__\na __LINE__\n", "", "a 3 $"},
+    {"L35", "#line 5 u\"x.c\"\n__LINE__\n", "error 1:9 invalid filename in line directive", "2 $"},
+    {"L36", "#line 5 U\"x.c\"\n__LINE__\n", "error 1:9 invalid filename in line directive", "2 $"},
+    {"L37", "#line 5 u8\"x.c\"\n__LINE__\n", "error 1:9 invalid filename in line directive",
+     "2 $"},
+    {"L38", "#line 5 L\"x.c\"\n__LINE__\n", "error 1:9 invalid filename in line directive", "2 $"},
+    {"L39", "#define CAT(a,b) a##b\n#line 7 CAT(u8,\"x\")\n__LINE__\n",
+     "error 2:9 invalid filename in line directive / note 1:19 expanded from macro 'CAT' / "
+     "note <scratch space>u8\"x\" expanded from here",
+     "3 $"},
 };
 // clang-format on
 

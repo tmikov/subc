@@ -27,6 +27,10 @@ F(.)5 F(.)F(.)F(.) F(.)F(...) F(...)F(.) F(.)F(.)F(.5)
 // Encoding prefixes.
 F(L)"s" F(L)'c' F(u)"s" F(U)"s" F(u8)"s" F(a)L"s"
 // CHECK: {{^}}L "s" L 'c' u "s" U "s" u8 "s" a L"s"{{$}}
+// An identifier spelled as a prefix stays apart from a literal it was apart from (in C, Clang
+// does so only after L). C11 has no u8 character constant, so u8 needs no space before one.
+F(u)'c' F(U)'c' F(u8)'c' u E"s" U E's' L E's' u8 E"s" F(U8)"s" F(l)"s" F(uu)"s" F(u8x)'c'
+// CHECK: {{^}}u 'c' U 'c' u8'c' u "s" U 's' L 's' u8 "s" U8"s" l"s" uu"s" u8x'c'{{$}}
 
 // No space where the tokens stay apart.
 F(x)"s" F(1)+3 F(-)F(+) F(a)+F(b) F(.)F(.) F(++)F(+) F(->)F(>) F(&&)F(&) F(=)F(+) F(#)F(%:)

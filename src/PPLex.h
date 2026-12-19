@@ -30,9 +30,14 @@
 /// comment may span lines and does not produce TOK_EOL tokens. A NUL character that is not the
 /// end of the buffer is ignored as white space with a warning. Every
 /// non-white-space character that cannot start another pp-token becomes a TOK_OTHER token (a
-/// UTF-8 sequence counts as one character). Universal character names and the C11 encoding
-/// prefixes u8, u and U of string literals and character constants are not supported yet: they
-/// are lexed as separate tokens.
+/// UTF-8 sequence counts as one character). Universal character names in identifiers are not
+/// supported yet.
+///
+/// An encoding prefix of C11 immediately followed by a quote is part of the literal: `u8`, `u`,
+/// `U` or `L` followed by '"' starts a TOK_STRING, and `u`, `U` or `L` followed by '\'' a
+/// TOK_CHAR_CONST. C11 has no `u8` character constant: `u8'a'` is the identifier `u8` and the
+/// character constant `'a'`. Anything else (`U8"a"`, a prefix followed by white space) is an
+/// identifier followed by whatever follows it.
 ///
 /// The lexer works on one buffer at a time, but a buffer can be suspended between two tokens
 /// (PPLex_suspendBuffer()), another one lexed, and the first resumed where it was

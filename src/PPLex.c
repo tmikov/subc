@@ -457,25 +457,31 @@ static inline bool isLiteralLineEnd(const PPLex *plex, const char *cur) {
       isAtEOF(plex, cur);
 }
 
-/// Lex a character constant or a string literal, with an optional 'L' prefix. Escape sequences
-/// are not interpreted here, a backslash just keeps the next character from ending the token.
-/// An unterminated token ends at the end of the line (before the CR of a CR LF) and is reported;
-/// so is a backslash at the end of a line (left by splicing "\\\\" + new-line + new-line).
+/// Lex a character constant or a string literal, with an optional encoding prefix (`L`, `u` or
+/// `U`, or `u8` for a string literal). Escape sequences are not interpreted here, a backslash
+/// just keeps the next character from ending the token. An unterminated token ends at the end of
+/// the line (before the CR of a CR LF) and is reported; so is a backslash at the end of a line
+/// (left by splicing "\\\\" + new-line + new-line).
 ///
 /// \param plex The lexer.
-/// \param start The first character: the opening quote or the 'L' prefix.
+/// \param start The first character: the opening quote or the prefix.
+/// \param prefixLength The length of the prefix (0, 1 or 2).
 /// \param quote The quote character (' or ").
 /// \param kind TOK_CHAR_CONST or TOK_STRING.
-static void scanCharOrStrConstant(PPLex *plex, const char *start, char quote, TokenKind kind) {
-  const char *cur = start;
-  if (*cur == 'L')
-    ++cur;
+static void scanCharOrStrConstant(
+    PPLex *plex,
+    const char *start,
+    size_t prefixLength,
+    char quote,
+    TokenKind kind) {
+  const char *cur = start + prefixLength;
   assert(*cur == quote && "expected an opening quote");
   ++cur;
 
   if (quote == '\'' && *cur == '\'') {
     plex->tok.flags |= TOKEN_FLAG_ERROR;
-    SMRange range = SMRange_toHere(cur - 1, cur);
+    // Reported at the start of the token, the prefix if there is one, as Clang does.
+    SMRange range = SMRange_toHere(start, cur);
     reportAt(
         plex, LEX_DIAG_LITERAL, DIAG_KIND_ERROR, range.start, range, "empty character constant");
     finishToken(plex, kind, start, cur + 1);
@@ -561,6 +567,27 @@ static void scanIdentifier(PPLex *plex, const char *start) {
       plex->identTable_, (StringRef){.data = start, .length = (size_t)(cur - start)});
 }
 
+/// Lex a token that starts with `u` or `U`: a literal with an encoding prefix (u'x', u"x", U'x',
+/// U"x" or u8"x"; C11 has no u8 character constant), otherwise an identifier.
+///
+/// \param plex The lexer.
+/// \param start The first character, `u` or `U`.
+static void scanUPrefixOrIdentifier(PPLex *plex, const char *start) {
+  if (start[1] == '\'') {
+    scanCharOrStrConstant(plex, start, 1, '\'', TOK_CHAR_CONST);
+    return;
+  }
+  if (start[1] == '"') {
+    scanCharOrStrConstant(plex, start, 1, '"', TOK_STRING);
+    return;
+  }
+  if (start[0] == 'u' && start[1] == '8' && start[2] == '"') {
+    scanCharOrStrConstant(plex, start, 2, '"', TOK_STRING);
+    return;
+  }
+  scanIdentifier(plex, start);
+}
+
 /// Lex a single character that cannot start any other pp-token into a TOK_OTHER token. A UTF-8
 /// lead byte is taken together with the continuation bytes that follow it, up to the number its
 /// sequence length allows; any other byte is a character by itself.
@@ -633,33 +660,40 @@ void PPLex_next(PPLex *plex) {
     }
     break;
 
+  // L and the u prefixes are separate cases: with one case for the three, GCC lowers the switch
+  // to two jump tables and bit tests, which costs every token.
   case 'L':
     // L'x' or L"x", otherwise an identifier.
     if (cur[1] == '\'') {
-      scanCharOrStrConstant(plex, cur, '\'', TOK_CHAR_CONST);
+      scanCharOrStrConstant(plex, cur, 1, '\'', TOK_CHAR_CONST);
       return;
     }
     if (cur[1] == '"') {
-      scanCharOrStrConstant(plex, cur, '"', TOK_STRING);
+      scanCharOrStrConstant(plex, cur, 1, '"', TOK_STRING);
       return;
     }
     scanIdentifier(plex, cur);
     return;
 
+  case 'u':
+  case 'U':
+    scanUPrefixOrIdentifier(plex, cur);
+    return;
+
     // clang-format off
   case '_':
-  case 'a': case 'b': case 'c': case 'd': case 'e': case 'f': case 'g': case 'h': case 'i': case 'j': case 'k': case 'l': case 'm': case 'n': case 'o': case 'p': case 'q': case 'r': case 's': case 't': case 'u': case 'v': case 'w': case 'x': case 'y': case 'z':
-  case 'A': case 'B': case 'C': case 'D': case 'E': case 'F': case 'G': case 'H': case 'I': case 'J': case 'K': case 'M': case 'N': case 'O': case 'P': case 'Q': case 'R': case 'S': case 'T': case 'U': case 'V': case 'W': case 'X': case 'Y': case 'Z':
+  case 'a': case 'b': case 'c': case 'd': case 'e': case 'f': case 'g': case 'h': case 'i': case 'j': case 'k': case 'l': case 'm': case 'n': case 'o': case 'p': case 'q': case 'r': case 's': case 't': case 'v': case 'w': case 'x': case 'y': case 'z':
+  case 'A': case 'B': case 'C': case 'D': case 'E': case 'F': case 'G': case 'H': case 'I': case 'J': case 'K': case 'M': case 'N': case 'O': case 'P': case 'Q': case 'R': case 'S': case 'T': case 'V': case 'W': case 'X': case 'Y': case 'Z':
     // clang-format on
     scanIdentifier(plex, cur);
     return;
 
   case '\'':
-    scanCharOrStrConstant(plex, cur, '\'', TOK_CHAR_CONST);
+    scanCharOrStrConstant(plex, cur, 0, '\'', TOK_CHAR_CONST);
     return;
 
   case '"':
-    scanCharOrStrConstant(plex, cur, '"', TOK_STRING);
+    scanCharOrStrConstant(plex, cur, 0, '"', TOK_STRING);
     return;
 
     // clang-format off

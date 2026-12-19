@@ -87,10 +87,11 @@ static bool wouldPaste(const Token *prev, const Token *cur, unsigned dotRun) {
 
   switch (prev->kind) {
   case TOK_IDENT:
-    // L"x" is a wide string literal; u, U and u8 are the C11 encoding prefixes.
-    if ((cur->kind == TOK_STRING || cur->kind == TOK_CHAR_CONST) &&
+    // An encoding prefix and the opening quote of a literal right after it would form one token
+    // (C11 has no u8 character constant).
+    if ((c == '"' || c == '\'') &&
         (spelledAs(prev->range, "L") || spelledAs(prev->range, "u") ||
-         spelledAs(prev->range, "U") || spelledAs(prev->range, "u8"))) {
+         spelledAs(prev->range, "U") || (c == '"' && spelledAs(prev->range, "u8")))) {
       return true;
     }
     return isWordChar(c);

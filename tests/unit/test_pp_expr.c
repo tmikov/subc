@@ -4,6 +4,7 @@
 
 #include "PPFixture.h"
 #include "PPInternal.h"
+#include "Target.h"
 #include "test_common.h"
 
 #include <string.h>
@@ -55,21 +56,27 @@ static bool nextIs(PPFixture *f, TokenKind kind, const char *text) {
 ///
 /// \param f Receives the fixture (initialized here; the caller releases it).
 /// \param src Receives the source (initialized).
+/// \param target The target given to PP_setTarget() before the buffer is started, or NULL for no
+///   call.
 /// \param before The lines before, or NULL.
 /// \param expr The expression.
 /// \param limit The expansion line limit (see PP_setExpansionLineLimit()), or 0 for the default.
 /// \param value Receives the value.
 /// \return the result of PP_evalCondition().
-static bool runExpr(
+static bool runExprOn(
     PPFixture *f,
     StringBuffer *src,
+    const Target *target,
     const char *before,
     const char *expr,
     size_t limit,
     bool *value) {
   StringBuffer_appendSprintf(
       src, "%sXXX %s\n#define ZZZ 1\n  ZZZ after\n", before ? before : "", expr);
-  PPFixture_init(f, src->data);
+  PPFixture_initUnstarted(f);
+  if (target)
+    PP_setTarget(&f->pp, target);
+  PPFixture_startBuffer(f, src->data, src->length, "test.c");
   if (limit)
     PP_setExpansionLineLimit(&f->pp, limit);
   const Token *tok;
@@ -81,6 +88,17 @@ static bool runExpr(
   f->pp.atLineStart_ = true;
   *value = true;
   return PP_evalCondition(&f->pp, value);
+}
+
+/// runExprOn() without a target; the other parameters are those of runExprOn().
+static bool runExpr(
+    PPFixture *f,
+    StringBuffer *src,
+    const char *before,
+    const char *expr,
+    size_t limit,
+    bool *value) {
+  return runExprOn(f, src, NULL, before, expr, limit, value);
 }
 
 /// Check that, after PP_evalCondition(), the state of \p f is that of the end of a directive and
@@ -104,13 +122,16 @@ static bool checkAfter(PPFixture *f) {
 ///
 /// \param row The case.
 /// \param limit The expansion line limit (see PP_setExpansionLineLimit()), or 0 for the default.
+/// \param target The target (see runExprOn()), or NULL.
+/// \param config The name of the target or of its absence, for the messages.
 /// \return true if it passes.
-static bool checkExprLimit(const ExprRow *row, size_t limit) {
+static bool
+checkExprOn(const ExprRow *row, size_t limit, const Target *target, const char *config) {
   PPFixture f;
   StringBuffer src;
   StringBuffer_init(&src);
   bool value;
-  bool valid = runExpr(&f, &src, row->before, row->expr, limit, &value);
+  bool valid = runExprOn(&f, &src, target, row->before, row->expr, limit, &value);
   StringBuffer diags;
   StringBuffer_init(&diags);
   PPFixture_describeDiags(&f, false, &diags);
@@ -125,9 +146,10 @@ static bool checkExprLimit(const ExprRow *row, size_t limit) {
       strcmp(diags.data, row->diags) == 0 && after;
   if (!ok) {
     printf(
-        "  %s: before '%s' expr '%s'\n    expected: %c valid=%d '%s'\n    actual:   %c valid=%d "
-        "'%s'%s\n",
+        "  %s (%s): before '%s' expr '%s'\n    expected: %c valid=%d '%s'\n    actual:   %c "
+        "valid=%d '%s'%s\n",
         row->name,
+        config,
         row->before ? row->before : "",
         row->expr,
         row->branch == T ? 'T' : 'F',
@@ -142,6 +164,15 @@ static bool checkExprLimit(const ExprRow *row, size_t limit) {
   StringBuffer_done(&src);
   PPFixture_done(&f);
   return ok;
+}
+
+/// checkExprOn() without a target.
+///
+/// \param row The case.
+/// \param limit The expansion line limit (see PP_setExpansionLineLimit()), or 0 for the default.
+/// \return true if it passes.
+static bool checkExprLimit(const ExprRow *row, size_t limit) {
+  return checkExprOn(row, limit, NULL, "no target");
 }
 
 /// checkExprLimit() with the default expansion line limit.
@@ -325,7 +356,7 @@ static const ExprRow s_exprRows[] = {
      "warning 1:5 character constant too long for its type"},
     {"E124", NULL, "'\\q'", F, "error 1:6 unknown escape sequence '\\q' in character constant"},
     {"E125", NULL, "''", F, "error 1:5 empty character constant"},
-    {"E126", NULL, "L'a' == 97", F, "error 1:5 wide character constants are not supported"},
+    {"E126", NULL, "L'a' == 97", T, ""},
     {"E127", NULL, "'a' + 1 == 'b'", T, ""},
     {"E128", NULL, "undefined", F, ""},
     {"E129", NULL, "undefined == 0", T, ""},
@@ -633,6 +664,110 @@ static const ExprRow s_macroRows[] = {
 };
 // clang-format on
 
+/// A case of the evaluator on some targets.
+typedef struct TargetExprRow {
+  /// The names of the targets, separated by single spaces; "none" stands for no call of
+  /// PP_setTarget().
+  const char *targets;
+  /// The case, the same on each of them.
+  ExprRow row;
+} TargetExprRow;
+
+/// The four targets.
+#define ALL_TARGETS "x86_64-linux-gnu aarch64-linux-gnu arm64-apple-macos x86_64-apple-macos"
+
+// clang-format off
+/// The prefixed character constants: the type of wchar_t is the target's (signed and 4 bytes
+/// without a target; unsigned on Linux AArch64), char16_t and char32_t are unsigned.
+static const TargetExprRow s_targetRows[] = {
+    {"none " ALL_TARGETS, {"W1", NULL, "L'a' == 97 && u'b' == 98 && U'c' == 99", T, ""}},
+    {"none x86_64-linux-gnu arm64-apple-macos x86_64-apple-macos",
+     {"W2", NULL, "L'\\xffffffff' < 0", T, ""}},
+    {"aarch64-linux-gnu", {"W3", NULL, "L'\\xffffffff' < 0", F, ""}},
+    {"aarch64-linux-gnu", {"W4", NULL, "L'\\0' - 1 < 0", F, ""}},
+    {"none x86_64-linux-gnu", {"W5", NULL, "L'\\0' - 1 < 0", T, ""}},
+    {"none " ALL_TARGETS, {"W6", NULL, "u'\\0' - 1 < 0", F, ""}},
+    {"none " ALL_TARGETS, {"W7", NULL, "U'\\0' - 1 < 0", F, ""}},
+    {"none " ALL_TARGETS, {"W8", NULL, "U'\\xffffffff' == 0xffffffff", T, ""}},
+    {"none " ALL_TARGETS, {"W9", NULL, "u'\\xffff' == 65535 && u'\\xffff' > 0", T, ""}},
+    {"none " ALL_TARGETS, {"W10", NULL, "u'ab'", F,
+     "error 1:5 Unicode character literals may not contain multiple characters"}},
+    {"none " ALL_TARGETS, {"W11", NULL, "L'ab' == 0", F,
+     "error 1:5 wide character literals may not contain multiple characters"}},
+    {"none " ALL_TARGETS, {"W12", NULL, "u'\\x10000'", F,
+     "error 1:7 hex escape sequence out of range in character constant"}},
+    {"none " ALL_TARGETS, {"W13", NULL, "u8\"x\"", F,
+     "error 1:5 invalid token at start of a preprocessor expression"}},
+    {"none " ALL_TARGETS, {"W14", NULL, "0 && u'ab'", F,
+     "error 1:10 Unicode character literals may not contain multiple characters"}},
+};
+// clang-format on
+
+/// Check \p row on a copy of the x86-64 Linux target whose wchar_t is \p wcharType.
+///
+/// \param row The case.
+/// \param wcharType The type of wchar_t.
+/// \param config The name of the configuration, for the messages.
+/// \return true if it passes.
+static bool checkExprWchar(const ExprRow *row, TargetIntType wcharType, const char *config) {
+  Target target = *Target_find(StringRef_fromCString("x86_64-linux-gnu"));
+  target.wcharType = wcharType;
+  return checkExprOn(row, 0, &target, config);
+}
+
+/// The prefixed character constants in #if on the targets, and with a 2-byte wchar_t.
+static void test_expr_targets(void) {
+  size_t failures = 0;
+  for (size_t i = 0; i != COUNT_OF(s_targetRows); ++i) {
+    const TargetExprRow *t = &s_targetRows[i];
+    const char *p = t->targets;
+    while (*p) {
+      const char *end = strchr(p, ' ');
+      if (!end)
+        end = p + strlen(p);
+      char name[64];
+      size_t len = (size_t)(end - p);
+      TEST_ASSERT(len < sizeof name, "target name too long");
+      memcpy(name, p, len);
+      name[len] = '\0';
+      const Target *target = NULL;
+      if (strcmp(name, "none") != 0) {
+        target = Target_find(StringRef_fromCString(name));
+        TEST_ASSERT(target != NULL, "the target exists");
+      }
+      failures += !checkExprOn(&t->row, 0, target, name);
+      p = *end ? end + 1 : end;
+    }
+  }
+
+  // A 2-byte wchar_t, signed and unsigned: the value is sign- or zero-extended from 16 bits.
+  static const ExprRow shortRows[] = {
+      {"S1", NULL, "L'\\xffff' == -1 && L'\\x7fff' == 32767", T, ""},
+      {"S2",
+       NULL,
+       "L'\\x10000'",
+       F,
+       "error 1:7 hex escape sequence out of range in character constant"},
+      {"S3", NULL, "L'\\0' - 1 < 0", T, ""},
+  };
+  static const ExprRow ushortRows[] = {
+      {"U1", NULL, "L'\\xffff' == 65535 && L'\\0' - 1 > 0", T, ""},
+      {"U2",
+       NULL,
+       "L'\\x10000'",
+       F,
+       "error 1:7 hex escape sequence out of range in character constant"},
+  };
+  for (size_t i = 0; i != COUNT_OF(shortRows); ++i)
+    failures += !checkExprWchar(&shortRows[i], TARGET_INT_SHORT, "2-byte signed wchar_t");
+  for (size_t i = 0; i != COUNT_OF(ushortRows); ++i)
+    failures += !checkExprWchar(&ushortRows[i], TARGET_INT_USHORT, "2-byte unsigned wchar_t");
+  if (failures) {
+    printf("  %zu cases failed\n", failures);
+    TEST_FAIL("unexpected results");
+  }
+}
+
 /// The expressions on their own.
 static void test_expr_table(void) {
   checkRows(s_exprRows, COUNT_OF(s_exprRows));
@@ -885,6 +1020,7 @@ int test_pp_expr_main(void) {
   printf("Running PP expression tests...\n");
   PPFixture_runIsolated(test_expr_table, "#if expressions");
   PPFixture_runIsolated(test_expr_macros, "#if expressions with macros");
+  PPFixture_runIsolated(test_expr_targets, "#if expressions: prefixed character constants");
   PPFixture_runIsolated(test_expr_depth, "#if expressions: nesting");
   PPFixture_runIsolated(test_expr_warning_ids, "#if expressions: warning IDs");
   PPFixture_runIsolated(test_expr_ranges, "#if expressions: ranges");

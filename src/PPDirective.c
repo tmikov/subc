@@ -85,7 +85,7 @@ static bool internFileName(PP *pp, const Token *tok, UniqString **out) {
   // directive before anything is parsed.
   assert(!(tok->flags & TOKEN_FLAG_ERROR) && "a malformed token cannot reach the parser");
   if (*tok->range.start != '"') {
-    // C11 6.10.4p1: a wide string literal is not allowed.
+    // C11 6.10.4p4: a character string literal; one with an encoding prefix is not allowed.
     SourceMgr_reportError(
         PP_getSourceMgr(pp), tok->range.start, "invalid filename in line directive");
     return false;
@@ -96,7 +96,8 @@ static bool internFileName(PP *pp, const Token *tok, UniqString **out) {
   StringRef name = {.data = tok->range.start + 1, .length = SMRange_size(tok->range) - 2};
   bool ok = true;
   if (tok->flags & TOKEN_FLAG_HAS_ESCAPE) {
-    ok = ParseString_parseLiteral(PP_getSourceMgr(pp), tok->range, false, &strBuf);
+    ok = ParseString_parseLiteral(
+        PP_getSourceMgr(pp), tok->range, false, LITERAL_ENCODING_ORDINARY, &strBuf);
     name = (StringRef){.data = strBuf.data, .length = strBuf.length};
   }
   if (ok)

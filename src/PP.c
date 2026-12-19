@@ -41,6 +41,15 @@ static UniqString *internIdent(StringTable *identTable, const char *str) {
   return StringTable_getString(identTable, StringRef_fromCString(str));
 }
 
+/// Set PP::unitSizes_ to the sizes of the code units of every encoding on \p target.
+///
+/// \param pp The preprocessor.
+/// \param target The target, or NULL.
+static void setUnitSizes(PP *pp, const Target *target) {
+  for (int e = LITERAL_ENCODING_ORDINARY; e <= LITERAL_ENCODING_UTF32; ++e)
+    pp->unitSizes_[e] = (unsigned char)ParseString_getUnitSize((LiteralEncoding)e, target);
+}
+
 /// Initialize a line buffer that has no buffer yet.
 ///
 /// \param lb The line buffer.
@@ -118,6 +127,8 @@ void PP_init(PP *pp, BumpAlloc *alloc, SourceMgr *sm, StringTable *identTable, S
 
   pp->started_ = false;
   pp->charUnsigned_ = false;
+  pp->wcharUnsigned_ = false;
+  setUnitSizes(pp, NULL);
   memset(&pp->featureLists_, 0, sizeof(pp->featureLists_));
   PP_setDateTime(pp, 1970, 1, 1, 0, 0, 0);
   memset(pp->predefinedText_, 0, sizeof(pp->predefinedText_));
@@ -218,6 +229,11 @@ void PP_setTarget(PP *pp, const Target *target) {
   assert(pp != NULL && "pp cannot be NULL");
   assert(!pp->started_ && "the target can be set only before the first buffer");
   pp->charUnsigned_ = target && !target->charSigned;
+  pp->wcharUnsigned_ = target && !Target_isIntTypeSigned(target->wcharType);
+  setUnitSizes(pp, target);
+  assert(
+      (pp->unitSizes_[LITERAL_ENCODING_WIDE] == 2 || pp->unitSizes_[LITERAL_ENCODING_WIDE] == 4) &&
+      "wchar_t has 2 or 4 bytes");
 }
 
 void PP_setFeatures(PP *pp, const PPFeatureLists *lists) {
