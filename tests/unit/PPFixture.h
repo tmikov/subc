@@ -35,6 +35,8 @@ typedef struct PPFixture {
   SourceBuffer *sb;
   /// The preprocessor, started on \c sb unless it is NULL.
   PP pp;
+  /// Whether PPFixture_donePreprocessor() has released \c pp already.
+  bool ppDone;
   /// The files of the test handler (see PPFixture_setFiles()), or NULL.
   const PPTestFile *files;
   /// The number of \c files.
@@ -159,6 +161,12 @@ void PPFixture_startBuffer(PPFixture *f, const char *src, size_t len, const char
 /// \param defs The NUL-terminated definitions.
 /// \param src The NUL-terminated source.
 void PPFixture_initAfterDefs(PPFixture *f, const char *defs, const char *src);
+
+/// Stop the preprocessor and release it (PP_done()), keeping the rest of \p f (the string
+/// tables and their allocator) alive until PPFixture_done().
+///
+/// \param f The fixture (must not be NULL), whose preprocessor has not been released yet.
+void PPFixture_donePreprocessor(PPFixture *f);
 
 /// Stop the preprocessor and release everything in \p f.
 ///

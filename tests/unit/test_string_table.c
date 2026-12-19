@@ -423,6 +423,8 @@ static void testUserData(void) {
   BumpAlloc_init(&alloc, 4096, 65536, 1024);
   StringTable table;
   StringTable_init(&table, &alloc);
+  // Dirty the memory the strings will take, so that a slot left unset is not NULL by chance.
+  memset(alloc.current_, 0xA5, (size_t)(alloc.end_ - alloc.current_));
 
   int datum0, datum1;
   const UniqString *s1 = StringTable_getString(&table, StringRef_fromCString("data"));

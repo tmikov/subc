@@ -34,8 +34,10 @@ typedef struct Ident {
   /// The identifier.
   const UniqString *name;
   /// The keyword it is, or KW_NONE. An alternative spelling (`__inline__`) has its own value;
-  /// Keyword_canonical() gives the keyword it stands for (KW_inline).
+  /// \c canonical is the keyword it stands for (KW_inline).
   Keyword keyword;
+  /// Keyword_canonical() of \c keyword: the keyword the parser acts on, KW_NONE if it is none.
+  Keyword canonical;
   /// The innermost visible declaration in the name space of ordinary identifiers, of tags and of
   /// labels; NULL until something is declared (the type is only declared here).
   struct Decl *ordinary, *tag, *label;

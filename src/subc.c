@@ -561,7 +561,7 @@ static bool processFile(
   // The token stream interprets #pragma pack with its operand macro-expanded; -E prints it as
   // written.
   if (compileMode)
-    PP_setExpandedPragma(&pp, StringTable_getString(&identTable, StringRef_fromCString("pack")));
+    TokenStream_registerPragmas(&pp);
   if (dateTime->valid) {
     PP_setDateTime(
         &pp,

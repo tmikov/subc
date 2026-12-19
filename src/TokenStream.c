@@ -80,6 +80,12 @@ const char *CToken_kindName(int kind) {
   }
 }
 
+void TokenStream_registerPragmas(PP *pp) {
+  assert(pp != NULL && "pp cannot be NULL");
+  PP_setExpandedPragma(
+      pp, StringTable_getString(PP_getIdentTable(pp), StringRef_fromCString("pack")));
+}
+
 void TokenStream_init(TokenStream *ts, PP *pp, IdentTable *idents, const Target *target) {
   assert(ts && pp && idents);
   ts->pp_ = pp;
@@ -98,7 +104,7 @@ void TokenStream_init(TokenStream *ts, PP *pp, IdentTable *idents, const Target 
     memset(&slot->tok_, 0, sizeof(slot->tok_));
     slot->tok_.kind = TOK_EOF;
     StringBuffer_init(&slot->data_);
-    slot->pieces_ = (GrowableBuffer){NULL, 0, 0};
+    GrowableBuffer_init(&slot->pieces_, 4 * sizeof(SMRange));
   }
   ts->head_ = 0;
   ts->count_ = 0;
@@ -106,7 +112,7 @@ void TokenStream_init(TokenStream *ts, PP *pp, IdentTable *idents, const Target 
   ts->hasPending_ = false;
   memset(&ts->pending_, 0, sizeof(ts->pending_));
   StringBuffer_init(&ts->piece_);
-  ts->run_ = (GrowableBuffer){NULL, 0, 0};
+  GrowableBuffer_init(&ts->run_, 16 * sizeof(Token));
   memset(&ts->pack_, 0, sizeof(ts->pack_));
 }
 
@@ -387,11 +393,13 @@ static bool consumeRun(TokenStream *ts, const Token *pragma) {
   return false;
 }
 
+/// Read the next significant token: the pending token if there is one, otherwise the next token
+/// of the preprocessor that is not white space, a new-line or part of a pragma run. Each pragma
+/// run on the way is consumed whole and interpreted (see consumeRun()), before any of its tokens
+/// is converted or counted; a well-formed `pack` run is returned as s_packMark.
+///
 /// \param ts The stream.
-/// \return the next token of the preprocessor that is not white space, a new-line or part of a
-///   pragma run (consumed whole, before any of its tokens is converted or counted; a well-formed
-///   `pack` run is s_packMark): the pending token if there is one. It stays valid until the next
-///   call.
+/// \return the token, valid until the next call.
 static const Token *nextSignificant(TokenStream *ts) {
   if (ts->hasPending_) {
     ts->hasPending_ = false;

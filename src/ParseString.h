@@ -100,7 +100,7 @@ bool ParseString_parseLiteral(
 /// of several UTF-8 bytes. After the errors of the decoder, these are reported, located at the
 /// start of \p range and highlighting it:
 /// - the error `character too large for enclosing character literal type` if a character needs
-///   more than one byte (`'é'`, `'é'`); nothing else is reported then;
+///   more than one byte (`'é'`, `'\u00e9'`); nothing else is reported then;
 /// - the warning `multi-character character constant` (WARN_MULTICHAR) for two, three, or more
 ///   than four characters (not for exactly four);
 /// - and the warning `character constant too long for its type` (WARN_MULTICHAR) after it for

@@ -31,7 +31,9 @@ void IdentTable_init(IdentTable *table, StringTable *strings, BumpAlloc *alloc) 
   VoidVector_initCapacity(&table->idents_, 128);
   for (unsigned kw = KW_NONE + 1; kw < KW_NUM_KEYWORDS; ++kw) {
     const UniqString *name = StringTable_getString(strings, StringRef_fromCString(kSpellings[kw]));
-    IdentTable_get(table, name)->keyword = (Keyword)kw;
+    Ident *ident = IdentTable_get(table, name);
+    ident->keyword = (Keyword)kw;
+    ident->canonical = kCanonical[kw];
   }
 }
 
@@ -55,6 +57,7 @@ Ident *IdentTable_get(IdentTable *table, const UniqString *name) {
   ident = BumpAlloc_alloc(table->alloc_, sizeof(Ident));
   ident->name = name;
   ident->keyword = KW_NONE;
+  ident->canonical = KW_NONE;
   ident->ordinary = NULL;
   ident->tag = NULL;
   ident->label = NULL;

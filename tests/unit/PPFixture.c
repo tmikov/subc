@@ -6,6 +6,7 @@
 #include "test_common.h"
 #include "xmalloc.h"
 
+#include <assert.h>
 #include <inttypes.h>
 #include <string.h>
 
@@ -28,6 +29,7 @@ void PPFixture_initUnstarted(PPFixture *f) {
   StringTable_init(&f->strings, &f->alloc);
   f->sb = NULL;
   PP_init(&f->pp, &f->alloc, &f->tsm.sm, &f->idents, &f->strings);
+  f->ppDone = false;
   f->files = NULL;
   f->fileCount = 0;
   StringBuffer_init(&f->includeLog);
@@ -217,10 +219,17 @@ void PPFixture_startBuffer(PPFixture *f, const char *src, size_t len, const char
   PP_start(&f->pp, f->sb);
 }
 
-void PPFixture_done(PPFixture *f) {
+void PPFixture_donePreprocessor(PPFixture *f) {
+  assert(!f->ppDone && "the preprocessor is released once");
   if (f->sb)
     PP_stop(&f->pp);
   PP_done(&f->pp);
+  f->ppDone = true;
+}
+
+void PPFixture_done(PPFixture *f) {
+  if (!f->ppDone)
+    PPFixture_donePreprocessor(f);
   StringBuffer_done(&f->includeLog);
   StringTable_done(&f->strings);
   StringTable_done(&f->idents);

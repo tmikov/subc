@@ -129,7 +129,8 @@ static const UniqString *str(Strings *s, const char *text) {
   return StringTable_getString(&s->table, StringRef_fromCString(text));
 }
 
-/// Every keyword's spelling gives its keyword, the keyword it stands for and its spelling back;
+/// Every keyword's spelling gives its keyword, the keyword it stands for (also recorded in its
+/// Ident) and its spelling back;
 /// there is no keyword beyond those; the identifiers that are not keywords give KW_NONE.
 static void testKeywords(void) {
   Strings s;
@@ -144,12 +145,14 @@ static void testKeywords(void) {
     const UniqString *name = str(&s, row->spelling);
     Ident *ident = IdentTable_get(&table, name);
     if (ident->keyword != row->keyword || Keyword_canonical(row->keyword) != row->canonical ||
+        ident->canonical != row->canonical ||
         strcmp(Keyword_spelling(row->keyword), row->spelling) != 0) {
       printf(
-          "  keyword %s: got %d, canonical %d, spelling %s\n",
+          "  keyword %s: got %d, canonical %d, recorded canonical %d, spelling %s\n",
           row->spelling,
           (int)ident->keyword,
           (int)Keyword_canonical(row->keyword),
+          (int)ident->canonical,
           Keyword_spelling(row->keyword));
       TEST_FAIL("a keyword gives a wrong value");
     }
@@ -162,8 +165,12 @@ static void testKeywords(void) {
 
   for (size_t i = 0; i < sizeof(kNotKeywords) / sizeof(kNotKeywords[0]); ++i) {
     Ident *ident = IdentTable_get(&table, str(&s, kNotKeywords[i]));
-    if (ident->keyword != KW_NONE) {
-      printf("  %s gives %d\n", kNotKeywords[i], (int)ident->keyword);
+    if (ident->keyword != KW_NONE || ident->canonical != KW_NONE) {
+      printf(
+          "  %s gives %d, canonical %d\n",
+          kNotKeywords[i],
+          (int)ident->keyword,
+          (int)ident->canonical);
       TEST_FAIL("an identifier that is not a keyword gives a keyword");
     }
   }
@@ -265,6 +272,31 @@ static void testWithPreprocessor(void) {
   TEST_PASS();
 }
 
+/// PP_done() takes the macro definitions out of slot PP_IDENT_SLOT and leaves the records of an
+/// identifier table in slot IDENT_TABLE_SLOT alone.
+static void testPreprocessorDone(void) {
+  PPFixture f;
+  PPFixture_init(&f, "#define foo 1\n#define while 2\nfoo while\n");
+  IdentTable table;
+  IdentTable_init(&table, &f.idents, &f.alloc);
+  const UniqString *foo = StringTable_getString(&f.idents, StringRef_fromCString("foo"));
+  const UniqString *kw = StringTable_getString(&f.idents, StringRef_fromCString("while"));
+  Ident *fooIdent = IdentTable_get(&table, foo);
+  Ident *kwIdent = IdentTable_get(&table, kw);
+  PPFixture_expectRest(&f, "1 2 $", "", NULL);
+
+  PPFixture_donePreprocessor(&f);
+  TEST_ASSERT(foo->userData[PP_IDENT_SLOT] == NULL, "The definition of foo is gone");
+  TEST_ASSERT(kw->userData[PP_IDENT_SLOT] == NULL, "The definition of while is gone");
+  TEST_ASSERT(foo->userData[IDENT_TABLE_SLOT] == fooIdent, "The record of foo is kept");
+  TEST_ASSERT(kw->userData[IDENT_TABLE_SLOT] == kwIdent, "The record of while is kept");
+  TEST_ASSERT(IdentTable_get(&table, kw)->keyword == KW_while, "It is still the keyword");
+
+  IdentTable_done(&table);
+  PPFixture_done(&f);
+  TEST_PASS();
+}
+
 /// After IdentTable_done() the slot of every string that had a record is NULL and the claim is
 /// released, so that a new table may be made over the same strings.
 static void testDone(void) {
@@ -326,6 +358,7 @@ int test_ident_table_main(void) {
   testOrdinaryIdentifier();
   testTwoTables();
   testWithPreprocessor();
+  testPreprocessorDone();
   testDone();
   testSecondClaim();
   return 0;

@@ -32,7 +32,7 @@ typedef struct StreamFixture {
 /// \param files The files (see PPFixture_setFiles()), or NULL for no handler.
 /// \param fileCount The number of \p files.
 /// \param expandPack Whether to have the preprocessor expand the operand of #pragma pack (see
-///   PP_setExpandedPragma()), as the driver does.
+///   TokenStream_registerPragmas()), as the driver does.
 /// \param src The NUL-terminated source.
 static void StreamFixture_initWithFiles(
     StreamFixture *f,
@@ -49,8 +49,7 @@ static void StreamFixture_initWithFiles(
   if (target)
     PP_setTarget(&f->pp.pp, target);
   if (expandPack)
-    PP_setExpandedPragma(
-        &f->pp.pp, StringTable_getString(&f->pp.idents, StringRef_fromCString("pack")));
+    TokenStream_registerPragmas(&f->pp.pp);
   PPFixture_startBuffer(&f->pp, src, strlen(src), "test.c");
   IdentTable_init(&f->idents, &f->pp.idents, &f->pp.alloc);
   TokenStream_init(&f->ts, &f->pp.pp, &f->idents, target);
@@ -111,8 +110,8 @@ static const char *encodingName(LiteralEncoding encoding) {
 }
 
 /// Describe \p tok in \p out (appended): its kind's name, its spelling and its value:
-/// - a keyword: the canonical keyword if it is another one, and `kw=SPELLING` if the keyword of
-///   its record is not spelled as the token;
+/// - a keyword: the canonical keyword of its record if it is another one, and `kw=SPELLING` if
+///   the keyword of its record is not spelled as the token;
 /// - an integer constant: the value, `rRADIX`, ` u` if unsigned, ` lN` for N `l`s;
 /// - a floating constant: the suffix, `0` for none;
 /// - a character constant: the value (that of an int if ordinary, of the code unit otherwise),
@@ -134,8 +133,8 @@ static void describeToken(const CToken *tok, StringBuffer *out) {
     if (strlen(spelling) != SMRange_size(tok->range) ||
         memcmp(spelling, tok->range.start, strlen(spelling)) != 0)
       StringBuffer_appendSprintf(out, " kw=%s", spelling);
-    if (Keyword_canonical(kw) != kw)
-      StringBuffer_appendSprintf(out, " %s", Keyword_spelling(Keyword_canonical(kw)));
+    if (tok->u.ident->canonical != kw)
+      StringBuffer_appendSprintf(out, " %s", Keyword_spelling(tok->u.ident->canonical));
     break;
   }
   case CTOK_INT_CONST:
@@ -342,6 +341,8 @@ static const StreamRow s_literalRows[] = {
      "warning 1:1 character constant too long for its type"},
     {"a character of two bytes", NULL, "'\xc3\xa9'", "CHAR_CONST '\xc3\xa9' 0 error",
      "error 1:1 character too large for enclosing character literal type"},
+    {"a universal character name of two bytes", NULL, "'\\u00e9'", "CHAR_CONST '\\u00e9' 0 error",
+     "error 1:1 character too large for enclosing character literal type"},
     {"an invalid escape", NULL, "'\\xfff'", "CHAR_CONST '\\xfff' 0 error",
      "error 1:2 hex escape sequence out of range in character constant"},
     {"prefixed", NULL, "u'a' L'b' U'c'",
@@ -397,6 +398,11 @@ static const StreamRow s_concatRows[] = {
      "STRING \"a\" 61 62 pieces=2", ""},
     {"an ignored pragma between two pieces", NULL, "\"a\" _Pragma(\"vendor }\") \"b\"",
      "STRING \"a\" 61 62 pieces=2", ""},
+    {"a malformed pack between two pieces", NULL, "\"a\" _Pragma(\"pack(3)\") \"b\"",
+     "STRING \"a\" 61 62 pieces=2",
+     "warning 1:5 expected #pragma pack parameter to be '1', '2', '4', '8', or '16'"},
+    {"an unsupported pragma between two pieces", NULL, "\"a\"\n#pragma ms_struct on\n\"b\"\n",
+     "STRING \"a\" 61 62 pieces=2", "error 2:9 #pragma ms_struct is not supported"},
     {"a string and the next token", NULL, "\"a\" x \"b\"",
      "STRING \"a\" 61 | IDENT x | STRING \"b\" 62", ""},
     {"a stray character separates two strings", NULL, "\"a\" @ \"b\"",
@@ -943,7 +949,7 @@ static void test_pragma_once_in_header(void) {
   TEST_PASS();
 }
 
-/// Without PP_setExpandedPragma() the operand of #pragma pack is taken as written.
+/// Without TokenStream_registerPragmas() the operand of #pragma pack is taken as written.
 static void test_pragma_pack_unexpanded(void) {
   StreamFixture f;
   StreamFixture_initWithFiles(

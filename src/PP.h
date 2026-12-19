@@ -632,6 +632,13 @@ static inline SourceMgr *PP_getSourceMgr(const PP *pp) {
   return PPLex_getSourceMgr(&pp->lex_);
 }
 
+/// \param pp The preprocessor (must not be NULL), not done.
+/// \return the identifier table given to PP_init().
+static inline StringTable *PP_getIdentTable(const PP *pp) {
+  assert(pp != NULL && "pp cannot be NULL");
+  return pp->identTable_;
+}
+
 /// Start preprocessing a buffer from its beginning, as a buffer that has no file:
 /// PP_startFile(pp, sb, 0). No other buffer may be active. The macros defined by earlier buffers
 /// stay defined.

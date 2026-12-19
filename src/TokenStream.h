@@ -15,14 +15,18 @@
 /// not a token, C11 6.4p2).
 ///
 /// A token is converted, and its diagnostics reported, once: when it enters the lookahead, which
-/// holds up to TOKEN_STREAM_LOOKAHEAD tokens. The stream also counts the depth of `(`, `[` and
-/// `{` among the consumed tokens, for the parser's error recovery.
+/// holds up to TOKEN_STREAM_LOOKAHEAD tokens. Converting a string literal reads the next
+/// significant preprocessor token too, to see whether another piece follows: the directives
+/// after the last piece run then, and the preprocessor's diagnostics about that token come before
+/// those of the string. A pragma run between two pieces does not separate them, a malformed or
+/// unsupported one included; only a well-formed `pack` run does. The stream also counts the depth
+/// of `(`, `[` and `{` among the consumed tokens, for the parser's error recovery.
 ///
 /// Pragmas. A run whose first token is the identifier `pack` (`#pragma pack` or
 /// `_Pragma("pack ...")`) becomes one CTOK_PRAGMA_PACK token at the place of the run, also in
 /// the middle of a construct or between two string literals, which it separates. Its operand is
-/// macro-expanded if the preprocessor has been told to (PP_setExpandedPragma(), before it was
-/// started); otherwise it is taken as written. Its forms are Clang's:
+/// macro-expanded if the preprocessor has been told to (TokenStream_registerPragmas(), before it
+/// was started); otherwise it is taken as written. Its forms are Clang's:
 ///
 ///     pack(N)  pack()  pack(show)  pack(push[, id][, N])  pack(pop[, id][, N])
 ///
@@ -222,9 +226,10 @@ typedef struct TokenStream {
   int depths_[3];
   /// Whether \c pending_ holds a token.
   bool hasPending_;
-  /// The token read from the preprocessor after a string literal, to see whether another one
+  /// The token read after a string literal by nextSignificant(), to see whether another one
   /// follows, when it was not one: the next token to convert. Never white space, a new-line or
-  /// part of a pragma run.
+  /// a token of a pragma run, but it may be the copy of the mark of a `pack` run (a TOK_PRAGMA:
+  /// the token is then \c pack_).
   Token pending_;
   /// The decoding of one piece of a string of several pieces, before it is appended.
   StringBuffer piece_;
@@ -241,6 +246,13 @@ typedef struct TokenStream {
 /// \return the name of \p kind: TokenKind_str() of a TokenKind ("IDENT", "SEMI"...), otherwise
 ///   "KEYWORD", "INT_CONST", "FLOAT_CONST" or "PRAGMA_PACK".
 const char *CToken_kindName(int kind);
+
+/// Name to the preprocessor the pragmas whose operand the stream reads macro-expanded (see
+/// PP_setExpandedPragma()): `pack`. Called before the preprocessor is started, by whoever runs
+/// the stream; without it the operand is taken as written.
+///
+/// \param pp The preprocessor (must not be NULL), never started.
+void TokenStream_registerPragmas(PP *pp);
 
 /// Start a stream on \p pp, which must have been started on the source.
 ///
