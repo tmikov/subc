@@ -21,7 +21,8 @@ typedef struct PPTestFile {
 } PPTestFile;
 
 /// A preprocessor started on a test buffer named "test.c", or not started yet (see
-/// PPFixture_initUnstarted()).
+/// PPFixture_initUnstarted()). Its SourceMgr reports the extensions as -pedantic does
+/// (SourceMgr_setPedantic()), so that the diagnostics off by default are seen too.
 typedef struct PPFixture {
   /// Captures the diagnostics.
   TestSourceMgr tsm;

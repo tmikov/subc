@@ -80,6 +80,8 @@ typedef struct Type {
       /// The compatible integer type of a complete enumeration, a built-in type; NULL for a
       /// record or an incomplete enumeration.
       const struct Type *compatible;
+      /// The declaration that made it (see TagType_setDecl()); NULL until one is set.
+      struct Decl *decl;
     } tag;
     /// TY_ALIGNED.
     struct {

@@ -35,7 +35,8 @@ cmake --install cmake-build-debug --prefix <dir>
 ./cmake-build-debug/src/subc [-c | -E | -fsyntax-only] [-dM] [-D<macro>[=<value>]] [-U<macro>] \
     [-I<dir>] [-iquote <dir>] [-isystem <dir>] [-idirafter <dir>] [-Wsystem-headers] \
     [-nostdinc] [-nostdlibinc] [--sysroot=<dir>] [-isysroot <dir>] [-resource-dir <dir>] \
-    [--target=<name>] [-mmacosx-version-min=<version>] [-undef] [-v] [--debug] <source-file>
+    [--target=<name>] [-mmacosx-version-min=<version>] [-undef] [-pedantic] [-pedantic-errors] \
+    [-w] [-ferror-limit=<n>] [-v] [--debug] <source-file>
 
 # Sweep the system headers: compare `subc -E` with a reference compiler on each header of the
 # C library and the kernel (not part of ctest; the script's own tests are, as `sweep_script`).
@@ -137,7 +138,12 @@ cmake --build cmake-build-debug --target gen-templates
   format: hexadecimal ones exactly in integer code, decimal ones by the C library's `strto*_l`
   where the host has the format). Each `UniqString` of the string table has two user slots: slot
   0 (`PP_IDENT_SLOT`) is claimed by the preprocessor for the macro definitions, slot 1
-  (`IDENT_TABLE_SLOT`) by the identifier table for its records. `incsearch`
+  (`IDENT_TABLE_SLOT`) by the identifier table for its records. `SourceMgr` gives each warning
+  Clang's kind, listed in `warnings.def` (on by default, off by default, extension warning,
+  extension, default error: what `-pedantic`, `-pedantic-errors`, `-w` and `__extension__` make
+  of it), and silences every diagnostic after a fatal error, such as the one that replaces the
+  error past the error limit (`-ferror-limit=`, 19 by default); the work goes on, as in Clang.
+  `incsearch`
   finds included files for `c99core`: `IncludeSearch` (the lists of directories and the search
   rules), `FileAccess` (the two functions through which it reaches files), `HostFileAccess` (the
   host's file system) and `IncludeDefaults` (the default directories of a target: Linux's, subc's

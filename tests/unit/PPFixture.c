@@ -24,6 +24,8 @@ void PPFixture_initLen(PPFixture *f, const char *src, size_t len) {
 
 void PPFixture_initUnstarted(PPFixture *f) {
   TestSourceMgr_init(&f->tsm);
+  // The extensions that are off by default are reported too, as under -pedantic.
+  SourceMgr_setPedantic(&f->tsm.sm, true, false);
   BumpAlloc_init(&f->alloc, 4096, 65536, 16384);
   StringTable_init(&f->idents, &f->alloc);
   StringTable_init(&f->strings, &f->alloc);

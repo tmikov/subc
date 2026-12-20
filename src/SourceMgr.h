@@ -8,9 +8,10 @@
 /// keeps them in a tree ordered by address, so the buffer containing any SMLoc can be found.
 ///
 /// Diagnostics are reported with SourceMgr_reportDiagnostic() or the printf-style wrappers.
-/// Warnings are filtered and possibly promoted to errors according to the per-warning
-/// WarningState; the remaining diagnostics are counted and passed to the custom handler, if one
-/// is set, or rendered to the diagnostic stream (stderr by default):
+/// Warnings are filtered and possibly promoted to errors according to their kind (see
+/// WarningKind) and the per-warning WarningState; the remaining diagnostics are counted, checked
+/// against the error limit (see SourceMgr_setErrorLimit()) and passed to the custom handler, if
+/// one is set, or rendered to the diagnostic stream (stderr by default):
 ///
 ///     file:line:col: error: message
 ///     the source line
@@ -32,10 +33,13 @@
 /// split. Secondary locations follow as notes.
 ///
 /// A diagnostic without a location (one in no buffer) has no source line, and "<unknown>" stands
-/// for "file:line:col", except for a note, which has no prefix at all:
+/// for "file:line:col", except for a note and a diagnostic marked
+/// DiagnosticInfo::noLocationPrefix (the fatal error of the error limit), which have no prefix at
+/// all:
 ///
 ///     <unknown>: error: message
 ///     note: (skipping 2 macro expansions)
+///     fatal error: too many errors emitted, stopping now
 ///
 /// A location in a macro expansion is first resolved to the code the user wrote, and the
 /// diagnostic is followed by notes leading into the macro definitions:
@@ -86,58 +90,54 @@ typedef enum DiagnosticKind {
   DIAG_KIND_WARNING, ///< A warning that may indicate a problem
   DIAG_KIND_NOTE, ///< Additional information for a preceding error or warning
   /// An error after which compilation cannot continue. SourceMgr only reports and counts it;
-  /// stopping is up to the caller.
+  /// stopping is up to the caller. As in Clang, nothing is reported after it but the notes that
+  /// follow it at once.
   DIAG_KIND_FATAL
 } DiagnosticKind;
 
-/// Warning identifiers for specific warning control.
+/// Warning identifiers for specific warning control, listed with their kinds in warnings.def.
 typedef enum WarningID {
-  /// Ad-hoc warnings without a specific ID. They share one WarningState, which is set by
-  /// SourceMgr_setAllWarningsState() like the others.
-  WARN_NONE = 0,
-  WARN_UNUSED_VARIABLE, ///< Unused variable warning
-  WARN_IMPLICIT_CONVERSION, ///< Implicit type conversion
-  WARN_MISSING_PROTOTYPE, ///< Function without prototype
-  WARN_MISSING_RETURN, ///< Missing return statement
-  WARN_UNREACHABLE_CODE, ///< Code that cannot be reached
-  WARN_SIGN_COMPARE, ///< Comparison between signed and unsigned
-  WARN_SHADOW, ///< Variable shadows another variable
-  WARN_UNINITIALIZED, ///< Use of uninitialized variable
-
-  /// Extra tokens at end of a #line or #undef directive.
-  WARN_EXTRA_TOKENS,
-  /// ISO C requires whitespace after the macro name.
-  WARN_OBJMACRO_NO_SPACE,
-  /// Macro redefined with different contents.
-  WARN_MACRO_REDEFINED,
-  /// #define or #undef of the name of a predefined macro.
-  WARN_BUILTIN_MACRO_REDEFINED,
-  /// Signed overflow, or an out-of-range shift, in a preprocessor expression.
-  WARN_PP_OVERFLOW,
-  /// A negative operand converted to unsigned in a preprocessor expression.
-  WARN_PP_SIGN_CONVERSION,
-  /// A decimal integer constant without a 'u' suffix that only fits an unsigned type.
-  WARN_IMPLICITLY_UNSIGNED_LITERAL,
-  /// A character constant with more than one character.
-  WARN_MULTICHAR,
-  /// A macro expansion produced 'defined' in a #if expression.
-  WARN_EXPANSION_TO_DEFINED,
-  /// A #warning directive.
-  WARN_PP_WARNING_DIRECTIVE,
-  /// #include_next in the top-level buffer, which searches like #include.
-  WARN_INCLUDE_NEXT_OUTSIDE_HEADER,
-  /// #pragma once in the top-level buffer, where it has no effect.
-  WARN_PRAGMA_ONCE_OUTSIDE_HEADER,
-  /// A floating constant too large for its type (its value is the infinity of the type), or
-  /// rounded to zero.
-  WARN_LITERAL_RANGE,
-
+#define WARNING_KIND(name, kind) name,
+#include "warnings.def"
   WARN_COUNT ///< Total number of warning IDs
 } WarningID;
 
+/// The kinds of warning, Clang's: what a warning becomes by default, under -pedantic
+/// (SourceMgr_setPedantic() with \c warn), -pedantic-errors (with \c errors), -w
+/// (SourceMgr_setIgnoreAllWarnings()) and inside `__extension__`
+/// (SourceMgr_pushExtensionsSilenced()). warnings.def gives each WarningID its kind. In a system
+/// header every kind is dropped (see SourceMgr_setSystemHeaderWarnings()).
+///
+/// | Kind         | Default | -pedantic | -pedantic-errors | -w      | `__extension__` |
+/// |--------------|---------|-----------|------------------|---------|-----------------|
+/// | WARNING      | warning | warning   | warning          | dropped | warning         |
+/// | WARNING_OFF  | dropped | dropped   | dropped          | dropped | dropped         |
+/// | EXT_WARN     | warning | warning   | error            | dropped | warning         |
+/// | EXTENSION    | dropped | warning   | error            | dropped | dropped         |
+/// | DEFAULT_ERROR| error   | error     | error            | error   | error           |
+///
+/// A WarningState other than WARN_STATE_DEFAULT is the user's choice for that warning, which
+/// -pedantic and -pedantic-errors leave alone: WARN_STATE_ENABLED makes it a warning,
+/// WARN_STATE_ERROR an error, WARN_STATE_DISABLED drops it. `__extension__` drops an EXTENSION
+/// whatever its state. -w drops whatever is a warning then, and also an error that is not one by
+/// default: only DEFAULT_ERROR keeps its error (also if WARN_STATE_ERROR asks for one).
+typedef enum WarningKind {
+  /// Clang's Warning: a warning, on by default.
+  WARN_KIND_WARNING,
+  /// Clang's Warning marked DefaultIgnore: off by default.
+  WARN_KIND_WARNING_OFF,
+  /// Clang's ExtWarn: an extension warning, on by default; an error under -pedantic-errors.
+  WARN_KIND_EXT_WARN,
+  /// Clang's Extension: off by default; a warning under -pedantic, an error under
+  /// -pedantic-errors; dropped inside `__extension__`.
+  WARN_KIND_EXTENSION,
+  /// Clang's ExtWarn marked DefaultError (implicit int): an error by default, not lowered by -w.
+  WARN_KIND_DEFAULT_ERROR,
+} WarningKind;
+
 /// Warning state control.
 typedef enum WarningState {
-  WARN_STATE_DEFAULT, ///< Use default behavior (currently the same as enabled)
+  WARN_STATE_DEFAULT, ///< What the warning's kind gives (see WarningKind)
   WARN_STATE_ENABLED, ///< Force enabled
   WARN_STATE_DISABLED, ///< Force disabled
   WARN_STATE_ERROR ///< Report as an error
@@ -161,6 +161,9 @@ typedef struct DiagnosticInfo {
   DiagnosticKind kind; ///< Severity of the diagnostic
   WarningID warningId; ///< Warning ID of a warning (WARN_NONE for ad-hoc warnings and the rest)
   const char *message; ///< Primary diagnostic message (not owned, must not be NULL)
+  /// Whether the default rendering leaves out the "<unknown>: " of a diagnostic without a
+  /// location: one about no place at all, such as the fatal error of the error limit.
+  bool noLocationPrefix;
 
   SMLoc primaryLoc; ///< Primary source location (may be NULL)
   /// Optional range to highlight ({NULL, NULL} for none). It is shown only on the line of
@@ -232,7 +235,9 @@ typedef struct DiagnosticOptions {
   bool showLineNumbers; ///< Include line:column after the file name
   bool showSourceLine; ///< Display the source line
   unsigned int tabWidth; ///< Tab expansion width (usually 8, must be at least 1)
-  /// Maximum number of errors, warnings and fatal errors delivered (0 = unlimited). When an
+  /// Maximum number of errors, warnings and fatal errors delivered (0 = unlimited). Unlike the
+  /// error limit (SourceMgr_setErrorLimit()), it counts warnings too, and the driver does not
+  /// use it. When an
   /// error, warning or fatal error is reported after this many have been counted, it is dropped
   /// and a "diagnostic limit reached" note (at the file location of its location, without
   /// expansion notes) is delivered instead; from then on every diagnostic, including
@@ -289,6 +294,26 @@ struct SourceMgr {
 
   /// Whether warnings in system headers are reported (see SourceMgr_setSystemHeaderWarnings()).
   bool systemHeaderWarnings_;
+
+  /// Whether extensions are warnings (-pedantic, see SourceMgr_setPedantic()).
+  bool pedanticWarn_;
+  /// Whether extensions are errors (-pedantic-errors, see SourceMgr_setPedantic()).
+  bool pedanticErrors_;
+  /// Whether every warning is dropped (-w, see SourceMgr_setIgnoreAllWarnings()).
+  bool ignoreAllWarnings_;
+  /// The depth of `__extension__` (see SourceMgr_pushExtensionsSilenced()).
+  unsigned int extensionsSilenced_;
+
+  /// The largest number of errors reported before the rest are silenced (see
+  /// SourceMgr_setErrorLimit()); 0 for no limit.
+  unsigned int errorLimit_;
+  /// Whether the error limit has been reached: its fatal error has been reported.
+  bool errorLimitReached_;
+  /// Whether a fatal error has been reported: from the next diagnostic that is not a note on,
+  /// nothing is reported.
+  bool fatalReported_;
+  /// Whether every diagnostic is dropped, after a fatal error (see \c fatalReported_).
+  bool silenced_;
 
   /// The include location of the last error, warning or fatal error rendered by the default
   /// rendering, or NULL: the include chain is printed only when it changes.
@@ -470,22 +495,73 @@ void SourceMgr_setAllWarningsState(SourceMgr *sm, WarningState state);
 /// \param report Whether warnings in system headers are reported
 void SourceMgr_setSystemHeaderWarnings(SourceMgr *sm, bool report);
 
+/// Make extensions (WARN_KIND_EXT_WARN, WARN_KIND_EXTENSION) warnings or errors: -pedantic and
+/// -pedantic-errors (see WarningKind). Neither by default.
+///
+/// \param sm The SourceMgr (must not be NULL)
+/// \param warn Whether a WARN_KIND_EXTENSION is a warning (-pedantic)
+/// \param errors Whether both are errors (-pedantic-errors); it wins over \p warn
+void SourceMgr_setPedantic(SourceMgr *sm, bool warn, bool errors);
+
+/// Drop every warning, and every error that is not one by default (-w, see WarningKind). Off by
+/// default.
+///
+/// \param sm The SourceMgr (must not be NULL)
+/// \param ignore Whether the warnings are dropped
+void SourceMgr_setIgnoreAllWarnings(SourceMgr *sm, bool ignore);
+
+/// Enter `__extension__`: until the matching SourceMgr_popExtensionsSilenced(), every
+/// WARN_KIND_EXTENSION is dropped, whatever its state. The calls nest.
+///
+/// \param sm The SourceMgr (must not be NULL)
+void SourceMgr_pushExtensionsSilenced(SourceMgr *sm);
+
+/// Leave the `__extension__` entered by the last SourceMgr_pushExtensionsSilenced().
+///
+/// \param sm The SourceMgr (must not be NULL), inside `__extension__` (a debug build asserts it)
+void SourceMgr_popExtensionsSilenced(SourceMgr *sm);
+
+/// \param id A warning ID (must be less than WARN_COUNT)
+/// \return the kind of \p id (see warnings.def)
+WarningKind SourceMgr_getWarningKind(WarningID id);
+
+/// Decide what a warning of a kind in a state becomes now, outside a system header: the rules of
+/// WarningKind, with the settings of \p sm.
+///
+/// \param sm The SourceMgr (must not be NULL)
+/// \param kind The kind of the warning
+/// \param state Its state
+/// \param out Receives DIAG_KIND_WARNING or DIAG_KIND_ERROR if the warning is reported
+/// \return false if the warning is dropped
+bool SourceMgr_resolveWarning(
+    const SourceMgr *sm,
+    WarningKind kind,
+    WarningState state,
+    DiagnosticKind *out);
+
 /// Check if a warning should be reported.
 ///
 /// \param sm The SourceMgr (must not be NULL)
 /// \param id Warning ID to check (must be less than WARN_COUNT)
-/// \return true if the warning is not disabled (it may be reported as an error)
+/// \return true if SourceMgr_resolveWarning() reports the warning (as a warning or an error) now
+///   outside a system header
 bool SourceMgr_shouldReportWarning(const SourceMgr *sm, WarningID id);
 
 // Diagnostic Reporting API
 
-/// Report a diagnostic with full information. A disabled warning is dropped without being
-/// counted, and so is a warning whose primary location is in a system header (see
+/// Report a diagnostic with full information. After a fatal error, and the notes that follow it
+/// at once, every diagnostic is dropped without being counted, as in Clang; after the fatal error
+/// of the error limit (see SourceMgr_setErrorLimit()), its notes too. A warning is
+/// resolved with SourceMgr_resolveWarning(): one it drops is dropped without being counted, and
+/// so is a warning whose primary location is in a system header (see
 /// SourceMgr_isInSystemHeader()), unless SourceMgr_setSystemHeaderWarnings() turned that off;
-/// the notes of a dropped warning are dropped with it. A warning in WARN_STATE_ERROR is reported
-/// as an error. Errors, warnings and fatal errors are counted. One that would exceed
-/// DiagnosticOptions::maxDiagnostics is replaced by a "diagnostic limit reached" note, after
-/// which everything is dropped (but still counted).
+/// the notes of a dropped warning are dropped with it. One it makes an error is reported as an
+/// error. An error that would go past the error limit is replaced by the fatal error "too many
+/// errors emitted, stopping now", without a location (and marked
+/// DiagnosticInfo::noLocationPrefix), which reaches the limit. Errors, warnings
+/// and fatal errors are counted. One that would exceed DiagnosticOptions::maxDiagnostics is
+/// replaced by a "diagnostic limit reached" note, after which everything is dropped (but still
+/// counted).
 /// Otherwise the diagnostic is passed to the handler or rendered, and followed by its notes.
 ///
 /// Locations in macro expansion buffers are resolved before the diagnostic is delivered. The
@@ -597,14 +673,16 @@ void SourceMgr_setDiagnosticStream(SourceMgr *sm, FILE *stream);
 ///
 /// \param sm The SourceMgr (must not be NULL)
 /// \return Number of errors reported, including warnings promoted to errors and errors dropped
-///   by the diagnostic limit, but not fatal errors. The count stops at UINT_MAX.
+///   by the diagnostic limit, but not fatal errors nor anything silenced after a fatal
+///   error. The count stops at UINT_MAX.
 unsigned int SourceMgr_getErrorCount(const SourceMgr *sm);
 
 /// Get warning count.
 ///
 /// \param sm The SourceMgr (must not be NULL)
 /// \return Number of warnings reported, including those dropped by the diagnostic limit but not
-///   disabled ones or those promoted to errors. The count stops at UINT_MAX.
+///   dropped ones (see SourceMgr_resolveWarning()), those promoted to errors or those silenced
+///   after a fatal error. The count stops at UINT_MAX.
 unsigned int SourceMgr_getWarningCount(const SourceMgr *sm);
 
 /// Check if any errors have been reported.
@@ -613,6 +691,22 @@ unsigned int SourceMgr_getWarningCount(const SourceMgr *sm);
 /// \return true if errors or fatal errors have been reported, including those dropped by the
 ///   diagnostic limit
 bool SourceMgr_hasErrors(const SourceMgr *sm);
+
+/// Set the error limit: when an error is reported after \p limit errors and fatal errors, the
+/// fatal error "too many errors emitted, stopping now" takes its place, and nothing is reported
+/// after it (see SourceMgr_reportDiagnostic()). Warnings do not count. As in Clang, the work goes
+/// on: only the diagnostics are silenced. No limit by default.
+///
+/// \param sm The SourceMgr (must not be NULL)
+/// \param limit The number of errors allowed, or 0 for no limit
+void SourceMgr_setErrorLimit(SourceMgr *sm, unsigned int limit);
+
+/// \param sm The SourceMgr (must not be NULL)
+/// \return true once the error limit has been reached: every diagnostic is dropped.
+static inline bool SourceMgr_errorLimitReached(const SourceMgr *sm) {
+  assert(sm != NULL && "sm cannot be NULL");
+  return sm->errorLimitReached_;
+}
 
 /// Check if diagnostic limit has been reached.
 ///

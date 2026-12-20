@@ -124,11 +124,7 @@ bool QualType_compatible(QualType a, QualType b) {
   }
 }
 
-/// \param a A type.
-/// \param b A type.
-/// \return whether \p a and \p b are the same type once every TY_ALIGNED type in them is
-///   looked through: the same type for Clang, which keeps that alignment as sugar.
-static bool sameIgnoringAlignment(QualType a, QualType b) {
+bool QualType_isSameIgnoringAlignment(QualType a, QualType b) {
   QualType ca = canonicalBase(a);
   QualType cb = canonicalBase(b);
   if (ca.quals != cb.quals)
@@ -141,19 +137,19 @@ static bool sameIgnoringAlignment(QualType a, QualType b) {
   const Type *tb = cb.type;
   switch (ta->kind) {
   case TY_POINTER:
-    return sameIgnoringAlignment(ta->u.pointer.pointee, tb->u.pointer.pointee);
+    return QualType_isSameIgnoringAlignment(ta->u.pointer.pointee, tb->u.pointer.pointee);
   case TY_ARRAY:
     return ta->u.array.bound == tb->u.array.bound && ta->u.array.size == tb->u.array.size &&
         ta->u.array.vlaOrigin == tb->u.array.vlaOrigin &&
-        sameIgnoringAlignment(ta->u.array.elem, tb->u.array.elem);
+        QualType_isSameIgnoringAlignment(ta->u.array.elem, tb->u.array.elem);
   case TY_FUNCTION:
     if (ta->u.function.prototyped != tb->u.function.prototyped ||
         ta->u.function.variadic != tb->u.function.variadic ||
         ta->u.function.count != tb->u.function.count ||
-        !sameIgnoringAlignment(ta->u.function.ret, tb->u.function.ret))
+        !QualType_isSameIgnoringAlignment(ta->u.function.ret, tb->u.function.ret))
       return false;
     for (size_t i = 0; i < ta->u.function.count; ++i) {
-      if (!sameIgnoringAlignment(ta->u.function.params[i], tb->u.function.params[i]))
+      if (!QualType_isSameIgnoringAlignment(ta->u.function.params[i], tb->u.function.params[i]))
         return false;
     }
     return true;
@@ -198,9 +194,9 @@ compositeArray(TypeTable *tt, const Type *a, const Type *b, QualType wholeA, Qua
   QualType elem = composite(tt, a->u.array.elem, b->u.array.elem);
   unsigned rankA = boundRank(a->u.array.bound);
   unsigned rankB = boundRank(b->u.array.bound);
-  if (rankB >= rankA && sameIgnoringAlignment(b->u.array.elem, elem))
+  if (rankB >= rankA && QualType_isSameIgnoringAlignment(b->u.array.elem, elem))
     return wholeB;
-  if (rankA >= rankB && sameIgnoringAlignment(a->u.array.elem, elem))
+  if (rankA >= rankB && QualType_isSameIgnoringAlignment(a->u.array.elem, elem))
     return wholeA;
   const Type *pick = rankB >= rankA ? b : a;
   if (pick->u.array.bound == ARRAY_BOUND_VARIABLE)
@@ -219,8 +215,8 @@ compositeArray(TypeTable *tt, const Type *a, const Type *b, QualType wholeA, Qua
 static QualType
 compositeFunction(TypeTable *tt, const Type *a, const Type *b, QualType wholeA, QualType wholeB) {
   QualType ret = composite(tt, a->u.function.ret, b->u.function.ret);
-  bool allA = sameIgnoringAlignment(a->u.function.ret, ret);
-  bool allB = sameIgnoringAlignment(b->u.function.ret, ret);
+  bool allA = QualType_isSameIgnoringAlignment(a->u.function.ret, ret);
+  bool allB = QualType_isSameIgnoringAlignment(b->u.function.ret, ret);
   if (!a->u.function.prototyped || !b->u.function.prototyped) {
     // The prototype, if either has one, with its own parameter types: the side without one
     // is not the composite.
@@ -246,8 +242,8 @@ compositeFunction(TypeTable *tt, const Type *a, const Type *b, QualType wholeA, 
   QualType *params = count <= LOCAL_PARAMS ? local : xmalloc(count * sizeof(QualType));
   for (size_t i = 0; i < count; ++i) {
     params[i] = composite(tt, a->u.function.params[i], b->u.function.params[i]);
-    allA = allA && sameIgnoringAlignment(a->u.function.params[i], params[i]);
-    allB = allB && sameIgnoringAlignment(b->u.function.params[i], params[i]);
+    allA = allA && QualType_isSameIgnoringAlignment(a->u.function.params[i], params[i]);
+    allB = allB && QualType_isSameIgnoringAlignment(b->u.function.params[i], params[i]);
   }
   QualType result;
   if (allB) {
@@ -266,7 +262,7 @@ compositeFunction(TypeTable *tt, const Type *a, const Type *b, QualType wholeA, 
 static QualType composite(TypeTable *tt, QualType a, QualType b) {
   QualType wholeA = QualType_canonical(a);
   QualType wholeB = QualType_canonical(b);
-  if (sameIgnoringAlignment(wholeA, wholeB))
+  if (QualType_isSameIgnoringAlignment(wholeA, wholeB))
     return wholeB;
   QualType ca = canonicalBase(a);
   QualType cb = canonicalBase(b);
@@ -280,9 +276,9 @@ static QualType composite(TypeTable *tt, QualType a, QualType b) {
   switch (ca.type->kind) {
   case TY_POINTER: {
     QualType pointee = composite(tt, ca.type->u.pointer.pointee, cb.type->u.pointer.pointee);
-    if (sameIgnoringAlignment(cb.type->u.pointer.pointee, pointee))
+    if (QualType_isSameIgnoringAlignment(cb.type->u.pointer.pointee, pointee))
       return wholeB;
-    if (sameIgnoringAlignment(ca.type->u.pointer.pointee, pointee))
+    if (QualType_isSameIgnoringAlignment(ca.type->u.pointer.pointee, pointee))
       return wholeA;
     return QualType_withQuals(TypeTable_pointer(tt, pointee), cb.quals);
   }

@@ -1,0 +1,73 @@
+/// \file warnings.def
+/// The warnings that have an identifier (WarningID) and the kind of each (WarningKind): how it is
+/// reported by default and under -pedantic, -pedantic-errors, -w and `__extension__` (see
+/// SourceMgr.h). The kinds are Clang's, measured with Clang 18.
+/// WARNING_KIND(name, kind): \c name names the warning (a WarningID), \c kind its kind without the
+/// WARN_KIND_ prefix. WARN_NONE comes first, so that it is 0.
+
+#ifndef WARNING_KIND
+#define WARNING_KIND(name, kind)
+#endif
+
+/// Ad-hoc warnings without a specific ID. They share one WarningState, which is set by
+/// SourceMgr_setAllWarningsState() like the others.
+WARNING_KIND(WARN_NONE, WARNING)
+
+// Placeholders for diagnostics not written yet: plain warnings until they are.
+
+/// Unused variable warning
+WARNING_KIND(WARN_UNUSED_VARIABLE, WARNING)
+/// Implicit type conversion
+WARNING_KIND(WARN_IMPLICIT_CONVERSION, WARNING)
+/// Function without prototype
+WARNING_KIND(WARN_MISSING_PROTOTYPE, WARNING)
+/// Missing return statement
+WARNING_KIND(WARN_MISSING_RETURN, WARNING)
+/// Code that cannot be reached
+WARNING_KIND(WARN_UNREACHABLE_CODE, WARNING)
+/// Comparison between signed and unsigned
+WARNING_KIND(WARN_SIGN_COMPARE, WARNING)
+/// Variable shadows another variable
+WARNING_KIND(WARN_SHADOW, WARNING)
+/// Use of uninitialized variable
+WARNING_KIND(WARN_UNINITIALIZED, WARNING)
+
+/// Extra tokens at end of a directive.
+WARNING_KIND(WARN_EXTRA_TOKENS, EXT_WARN)
+/// ISO C requires whitespace after the macro name.
+WARNING_KIND(WARN_OBJMACRO_NO_SPACE, EXT_WARN)
+/// Macro redefined with different contents.
+WARNING_KIND(WARN_MACRO_REDEFINED, EXT_WARN)
+/// #define or #undef of the name of a predefined macro.
+WARNING_KIND(WARN_BUILTIN_MACRO_REDEFINED, EXT_WARN)
+/// Signed overflow, or an out-of-range shift, in a preprocessor expression.
+WARNING_KIND(WARN_PP_OVERFLOW, WARNING)
+/// A negative operand converted to unsigned in a preprocessor expression.
+WARNING_KIND(WARN_PP_SIGN_CONVERSION, WARNING)
+/// A decimal integer constant without a 'u' suffix that only fits an unsigned type.
+WARNING_KIND(WARN_IMPLICITLY_UNSIGNED_LITERAL, EXT_WARN)
+/// A character constant with more than one character.
+WARNING_KIND(WARN_MULTICHAR, WARNING)
+/// The expansion of an object-like macro, or a macro argument, produced 'defined' in a #if
+/// expression.
+WARNING_KIND(WARN_EXPANSION_TO_DEFINED, WARNING)
+/// The expansion of a function-like macro produced 'defined' in a #if expression.
+WARNING_KIND(WARN_FUNCTION_EXPANSION_TO_DEFINED, EXTENSION)
+/// A #warning directive.
+WARNING_KIND(WARN_PP_WARNING_DIRECTIVE, WARNING)
+/// #include_next in the top-level buffer, which searches like #include.
+WARNING_KIND(WARN_INCLUDE_NEXT_OUTSIDE_HEADER, WARNING)
+/// #pragma once in the top-level buffer, where it has no effect.
+WARNING_KIND(WARN_PRAGMA_ONCE_OUTSIDE_HEADER, WARNING)
+/// A floating constant too large for its type (its value is the infinity of the type), or
+/// rounded to zero.
+WARNING_KIND(WARN_LITERAL_RANGE, WARNING)
+/// __VA_ARGS__ outside the replacement list of a variadic macro.
+WARNING_KIND(WARN_VA_ARGS_OUTSIDE_VARIADIC, EXTENSION)
+/// No argument at all for the '...' of a variadic macro.
+WARNING_KIND(WARN_ZERO_VARIADIC_ARGS, EXTENSION)
+/// A function declared without a prototype and with one that has parameters (Clang's
+/// -Wdeprecated-non-prototype, on by default).
+WARNING_KIND(WARN_DEPRECATED_NON_PROTOTYPE, WARNING)
+
+#undef WARNING_KIND

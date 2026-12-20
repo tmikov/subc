@@ -25,6 +25,8 @@ extern int test_fixedsizepool_main(void);
 extern int test_sourcebuffer_main(void);
 extern int test_expansion_data_main(void);
 extern int test_sourcemgr_main(void);
+extern int test_warning_kinds_main(void);
+extern int test_error_limit_main(void);
 extern int test_diagnostic_render_main(void);
 extern int test_expansion_loc_main(void);
 extern int test_xmalloc_main(void);
@@ -43,6 +45,9 @@ extern int test_ident_table_main(void);
 extern int test_token_stream_main(void);
 extern int test_type_main(void);
 extern int test_type_compat_main(void);
+extern int test_decl_main(void);
+extern int test_scope_main(void);
+extern int test_sema_types_main(void);
 extern int test_type_arith_main(void);
 extern int test_int128_main(void);
 extern int test_const_int_main(void);
@@ -96,6 +101,8 @@ static Test tests[] = {
     {"sourcebuffer", test_sourcebuffer_main},
     {"expansion_data", test_expansion_data_main},
     {"sourcemgr", test_sourcemgr_main},
+    {"warning_kinds", test_warning_kinds_main},
+    {"error_limit", test_error_limit_main},
     {"diagnostic_render", test_diagnostic_render_main},
     {"expansion_loc", test_expansion_loc_main},
     {"xmalloc", test_xmalloc_main},
@@ -114,6 +121,9 @@ static Test tests[] = {
     {"token_stream", test_token_stream_main},
     {"type_table", test_type_main},
     {"type_compat", test_type_compat_main},
+    {"decl", test_decl_main},
+    {"scope", test_scope_main},
+    {"sema_types", test_sema_types_main},
     {"type_arith", test_type_arith_main},
     {"int128", test_int128_main},
     {"const_int", test_const_int_main},

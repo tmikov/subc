@@ -1,4 +1,4 @@
-// RUN: { ! %subc %s 2>&1; } | %filecheck %s
+// RUN: { ! %subc -ferror-limit=0 %s 2>&1; } | %filecheck %s
 
 // Line directives errors
 // clang-format off

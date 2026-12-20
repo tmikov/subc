@@ -761,13 +761,15 @@ static void test_system_header_warnings(void) {
 
   SourceMgr_reportError(&f.sm, kIncS + 1, "e");
   TEST_ASSERT(f.ctx.lastKind == DIAG_KIND_ERROR, "an error in s.h is delivered");
-  SourceMgr_reportFatal(&f.sm, kIncS + 1, "f");
-  TEST_ASSERT(f.ctx.lastKind == DIAG_KIND_FATAL, "a fatal error in s.h is delivered");
 
   SourceMgr_setSystemHeaderWarnings(&f.sm, true);
   TEST_ASSERT(warnAt(&f, kIncS + 1), "a warning in s.h is delivered when turned on");
   TEST_ASSERT(warnAt(&f, f.inSys), "so is one in an expansion invoked in s.h");
   TEST_ASSERT(SourceMgr_getWarningCount(&f.sm) == 5, "and they are counted");
+
+  // Last: nothing is reported after a fatal error.
+  SourceMgr_reportFatal(&f.sm, kIncS + 1, "f");
+  TEST_ASSERT(f.ctx.lastKind == DIAG_KIND_FATAL, "a fatal error in s.h is delivered");
 
   IncFixture_done(&f);
 }

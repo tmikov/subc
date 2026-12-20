@@ -63,6 +63,14 @@ void SourceMgr_init(SourceMgr *sm) {
 
   sm->diagnosticLimitReached_ = false;
   sm->systemHeaderWarnings_ = false;
+  sm->pedanticWarn_ = false;
+  sm->pedanticErrors_ = false;
+  sm->ignoreAllWarnings_ = false;
+  sm->extensionsSilenced_ = 0;
+  sm->errorLimit_ = 0;
+  sm->errorLimitReached_ = false;
+  sm->fatalReported_ = false;
+  sm->silenced_ = false;
   sm->lastIncludeLoc_ = NULL;
 }
 
@@ -149,11 +157,98 @@ void SourceMgr_setSystemHeaderWarnings(SourceMgr *sm, bool report) {
   sm->systemHeaderWarnings_ = report;
 }
 
+void SourceMgr_setPedantic(SourceMgr *sm, bool warn, bool errors) {
+  assert(sm != NULL && "sm cannot be NULL");
+  sm->pedanticWarn_ = warn;
+  sm->pedanticErrors_ = errors;
+}
+
+void SourceMgr_setIgnoreAllWarnings(SourceMgr *sm, bool ignore) {
+  assert(sm != NULL && "sm cannot be NULL");
+  sm->ignoreAllWarnings_ = ignore;
+}
+
+void SourceMgr_pushExtensionsSilenced(SourceMgr *sm) {
+  assert(sm != NULL && "sm cannot be NULL");
+  ++sm->extensionsSilenced_;
+}
+
+void SourceMgr_popExtensionsSilenced(SourceMgr *sm) {
+  assert(sm != NULL && "sm cannot be NULL");
+  assert(sm->extensionsSilenced_ != 0 && "not inside __extension__");
+  if (sm->extensionsSilenced_ != 0)
+    --sm->extensionsSilenced_;
+}
+
+/// The kind of each warning, indexed by WarningID.
+static const unsigned char kWarningKinds[WARN_COUNT] = {
+#define WARNING_KIND(name, kind) WARN_KIND_##kind,
+#include "warnings.def"
+};
+
+WarningKind SourceMgr_getWarningKind(WarningID id) {
+  assert(id < WARN_COUNT && "invalid warning ID");
+  return (WarningKind)kWarningKinds[id];
+}
+
+bool SourceMgr_resolveWarning(
+    const SourceMgr *sm,
+    WarningKind kind,
+    WarningState state,
+    DiagnosticKind *out) {
+  assert(sm != NULL && "sm cannot be NULL");
+  assert(out != NULL && "out cannot be NULL");
+  // The order of Clang's DiagnosticIDs::getDiagnosticSeverity().
+  if (state == WARN_STATE_DISABLED)
+    return false;
+  if (kind == WARN_KIND_EXTENSION && sm->extensionsSilenced_ != 0)
+    return false;
+
+  bool report;
+  bool error;
+  switch (state) {
+  case WARN_STATE_ENABLED:
+    report = true;
+    error = false;
+    break;
+  case WARN_STATE_ERROR:
+    report = true;
+    error = true;
+    break;
+  case WARN_STATE_DEFAULT:
+  default:
+    report = kind != WARN_KIND_WARNING_OFF && kind != WARN_KIND_EXTENSION;
+    error = kind == WARN_KIND_DEFAULT_ERROR;
+    // -pedantic and -pedantic-errors raise the extensions the user did not set.
+    if (kind == WARN_KIND_EXT_WARN || kind == WARN_KIND_EXTENSION ||
+        kind == WARN_KIND_DEFAULT_ERROR) {
+      if (sm->pedanticErrors_)
+        report = error = true;
+      else if (sm->pedanticWarn_)
+        report = true;
+    }
+    break;
+  }
+  if (!report)
+    return false;
+  // -w keeps only the errors that are errors by default.
+  if (sm->ignoreAllWarnings_ && !(error && kind == WARN_KIND_DEFAULT_ERROR))
+    return false;
+  *out = error ? DIAG_KIND_ERROR : DIAG_KIND_WARNING;
+  return true;
+}
+
 bool SourceMgr_shouldReportWarning(const SourceMgr *sm, WarningID id) {
   assert(sm != NULL && "sm cannot be NULL");
   assert(id < WARN_COUNT && "invalid warning ID");
 
-  return sm->warningStates_[id] != WARN_STATE_DISABLED;
+  DiagnosticKind kind;
+  return SourceMgr_resolveWarning(sm, SourceMgr_getWarningKind(id), sm->warningStates_[id], &kind);
+}
+
+void SourceMgr_setErrorLimit(SourceMgr *sm, unsigned int limit) {
+  assert(sm != NULL && "sm cannot be NULL");
+  sm->errorLimit_ = limit;
 }
 
 void SourceMgr_setDiagnosticHandler(SourceMgr *sm, DiagnosticHandler handler, void *context) {
@@ -558,8 +653,9 @@ static void printDefaultDiagnostic(SourceMgr *sm, const DiagnosticInfo *info) {
       fprintf(stream, "%zu:%zu:", lineInfo.logicalLineNo, column);
     }
     fputc(' ', stream);
-  } else if (info->kind != DIAG_KIND_NOTE) {
-    // A note without a location (such as "(skipping N macro expansions)") has no prefix.
+  } else if (info->kind != DIAG_KIND_NOTE && !info->noLocationPrefix) {
+    // A note without a location (such as "(skipping N macro expansions)") has no prefix, nor
+    // has a diagnostic about no place at all.
     fputs("<unknown>: ", stream);
   }
 
@@ -662,19 +758,46 @@ void SourceMgr_reportDiagnostic(SourceMgr *sm, const DiagnosticInfo *info) {
   assert(info->secondaryCount <= DIAG_MAX_SECONDARY_LOCS && "too many secondary locations");
   assert(info->noteCount <= DIAG_MAX_NOTES && "too many notes");
 
+  // After a fatal error, nothing is reported but the notes that follow it at once, as in Clang's
+  // DiagnosticIDs::ProcessDiag().
+  if (sm->silenced_)
+    return;
+  if (sm->fatalReported_ && info->kind != DIAG_KIND_NOTE) {
+    sm->silenced_ = true;
+    return;
+  }
+
   // A copy in case a warning is promoted to an error.
   DiagnosticInfo errorInfo;
   if (info->kind == DIAG_KIND_WARNING) {
-    WarningState state = sm->warningStates_[info->warningId];
-    if (state == WARN_STATE_DISABLED)
+    DiagnosticKind kind;
+    if (!SourceMgr_resolveWarning(
+            sm,
+            SourceMgr_getWarningKind(info->warningId),
+            sm->warningStates_[info->warningId],
+            &kind))
       return;
     if (!sm->systemHeaderWarnings_ && SourceMgr_isInSystemHeader(sm, info->primaryLoc))
       return;
-    if (state == WARN_STATE_ERROR) {
+    if (kind == DIAG_KIND_ERROR) {
       errorInfo = *info;
       errorInfo.kind = DIAG_KIND_ERROR;
       info = &errorInfo;
     }
+  }
+
+  // The error after the last one allowed is replaced by a fatal error, which silences the rest,
+  // the notes of the error included. As in Clang, the fatal errors reported before count.
+  DiagnosticInfo fatalInfo;
+  if (info->kind == DIAG_KIND_ERROR && sm->errorLimit_ != 0 &&
+      (unsigned long long)sm->errorCount_ + sm->fatalCount_ >= sm->errorLimit_) {
+    sm->errorLimitReached_ = true;
+    sm->silenced_ = true;
+    fatalInfo = (DiagnosticInfo){
+        .kind = DIAG_KIND_FATAL,
+        .message = "too many errors emitted, stopping now",
+        .noLocationPrefix = true};
+    info = &fatalInfo;
   }
 
   // Count before checking the limit, so that a dropped error still fails the compilation. The
@@ -690,6 +813,7 @@ void SourceMgr_reportDiagnostic(SourceMgr *sm, const DiagnosticInfo *info) {
     break;
   case DIAG_KIND_FATAL:
     incrementCount(&sm->fatalCount_);
+    sm->fatalReported_ = true;
     break;
   case DIAG_KIND_NOTE:
     break;

@@ -541,6 +541,9 @@ static bool processFile(
   SourceMgr sm;
   SourceMgr_init(&sm);
   SourceMgr_setSystemHeaderWarnings(&sm, includeOptions->systemHeaderWarnings);
+  SourceMgr_setPedantic(&sm, opts->pedantic, opts->pedanticErrors);
+  SourceMgr_setIgnoreAllWarnings(&sm, opts->noWarnings);
+  SourceMgr_setErrorLimit(&sm, opts->errorLimit);
 
   uintptr_t mainHandle =
       IncludeSearch_addMainFile(&includeSearch, StringRef_fromCString(sourcePath));

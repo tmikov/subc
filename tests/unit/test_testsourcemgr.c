@@ -34,19 +34,18 @@ static void testQueries(void) {
   TestSourceMgr_setSource(&tsm, "int a;\nint b;\n", NULL);
   const char *s = tsm.testBuffer->buffer.start;
 
-  SourceMgr_reportFatal(&tsm.sm, s + 4, "fatal one");
-  TEST_ASSERT(TestSourceMgr_hasErrors(&tsm), "a fatal error is an error");
-  TEST_ASSERT(TestSourceMgr_hasExactlyNErrors(&tsm, 1), "one error");
-  TEST_ASSERT(TestSourceMgr_hasErrorContaining(&tsm, "one"), "fatal message");
-  TEST_ASSERT(TestSourceMgr_hasErrorAt(&tsm, 1, 5, "fatal"), "fatal location");
-  TEST_ASSERT(TestSourceMgr_getFirstError(&tsm)->kind == DIAG_KIND_FATAL, "first error");
-
   TEST_ASSERT(!TestSourceMgr_hasWarnings(&tsm), "no warnings yet");
   SourceMgr_reportWarning(&tsm.sm, s + 11, WARN_NONE, "warn two");
   TEST_ASSERT(TestSourceMgr_hasWarnings(&tsm), "a warning");
   SourceMgr_reportNote(&tsm.sm, NULL, "note three");
   SourceMgr_reportError(&tsm.sm, s + 14, "error at end");
-  TEST_ASSERT(TestSourceMgr_hasExactlyNErrors(&tsm, 2), "two errors");
+  TEST_ASSERT(TestSourceMgr_hasExactlyNErrors(&tsm, 1), "one error");
+  // The fatal error comes last: nothing is reported after it.
+  SourceMgr_reportFatal(&tsm.sm, s + 4, "fatal one");
+  TEST_ASSERT(TestSourceMgr_hasExactlyNErrors(&tsm, 2), "a fatal error is an error");
+  TEST_ASSERT(TestSourceMgr_hasErrorContaining(&tsm, "one"), "fatal message");
+  TEST_ASSERT(TestSourceMgr_hasErrorAt(&tsm, 1, 5, "fatal"), "fatal location");
+  TEST_ASSERT(TestSourceMgr_getFirstError(&tsm)->kind == DIAG_KIND_ERROR, "first error");
   TEST_ASSERT(TestSourceMgr_hasExactlyNWarnings(&tsm, 1), "one warning");
   TEST_ASSERT(TestSourceMgr_getDiagnosticCount(&tsm) == 4, "four diagnostics");
   TEST_ASSERT(TestSourceMgr_hasWarningAt(&tsm, 2, 5, "two"), "warning location");
@@ -55,8 +54,9 @@ static void testQueries(void) {
   TEST_ASSERT(TestSourceMgr_hasDiagnosticContaining(&tsm, "three"), "notes are searched");
   // The end of the buffer is just past the end of the last line.
   TEST_ASSERT(TestSourceMgr_hasErrorAt(&tsm, 2, 7, "end"), "location at the end of the buffer");
-  CapturedDiagnostic *note = TestSourceMgr_getDiagnostic(&tsm, 2);
+  CapturedDiagnostic *note = TestSourceMgr_getDiagnostic(&tsm, 1);
   TEST_ASSERT(note->line == 0 && note->column == 0, "a note without a location");
+  TEST_ASSERT(TestSourceMgr_getDiagnostic(&tsm, 3)->kind == DIAG_KIND_FATAL, "the fatal error");
   TEST_ASSERT(TestSourceMgr_getDiagnostic(&tsm, 4) == NULL, "index out of range");
   TEST_ASSERT(TestSourceMgr_getFirstWarning(&tsm)->line == 2, "first warning");
 

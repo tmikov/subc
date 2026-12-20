@@ -219,9 +219,12 @@ static COMPILER_NEVER_INLINE bool parseDefined(PPExprParser *p, PPValue *out) {
 
   SourceExpansionInfo info;
   if (SourceMgr_getExpansionInfo(p->sm, def.range.start, &info)) {
+    // As in Clang, `defined` written by a function-like macro, rather than by an object-like one
+    // or in an argument, is only an extension.
+    const PPMacro *macro = info.isArgument ? NULL : PP_findMacro(p->pp, info.macroName);
     warning(
         p,
-        WARN_EXPANSION_TO_DEFINED,
+        macro && macro->funcLike ? WARN_FUNCTION_EXPANSION_TO_DEFINED : WARN_EXPANSION_TO_DEFINED,
         &def,
         "macro expansion producing 'defined' has undefined behavior");
   }

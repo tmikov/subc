@@ -5,6 +5,7 @@
 
 #include "xmalloc.h"
 
+#include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -58,6 +59,30 @@ optionArgument(int argc, char *argv[], int *arg, const char *name, const char *j
   return argv[++*arg];
 }
 
+/// The error limit when -ferror-limit= is not given: the one Clang's driver passes.
+#define DEFAULT_ERROR_LIMIT 19
+
+/// Parse a decimal number that fits an unsigned int.
+///
+/// \param text The text: one or more decimal digits and nothing else.
+/// \param value Receives the number.
+/// \return false, leaving \p value unchanged, if \p text is not such a number.
+static bool parseUnsigned(const char *text, unsigned *value) {
+  if (*text == '\0')
+    return false;
+  unsigned result = 0;
+  for (; *text; ++text) {
+    if (*text < '0' || *text > '9')
+      return false;
+    unsigned digit = (unsigned)(*text - '0');
+    if (result > (UINT_MAX - digit) / 10)
+      return false;
+    result = result * 10 + digit;
+  }
+  *value = result;
+  return true;
+}
+
 int DriverOptions_init(DriverOptions *opts, int argc, char *argv[]) {
   opts->filename = NULL;
   opts->mode = MODE_COMPILER;
@@ -65,6 +90,10 @@ int DriverOptions_init(DriverOptions *opts, int argc, char *argv[]) {
   opts->dumpMacros = false;
   opts->undef = false;
   opts->verbose = false;
+  opts->pedantic = false;
+  opts->pedanticErrors = false;
+  opts->noWarnings = false;
+  opts->errorLimit = DEFAULT_ERROR_LIMIT;
   opts->target = Target_getHost();
   opts->targetOption = NULL;
   opts->hasTargetVersion = false;
@@ -96,8 +125,9 @@ int DriverOptions_init(DriverOptions *opts, int argc, char *argv[]) {
       printf(
           "Usage: %s [-c | -E | -fsyntax-only] [-dM] [-D<macro>[=<value>]] [-U<macro>] "
           "[-I<dir>]... [-nostdinc] [-nostdlibinc] [--sysroot <dir>] [-isysroot <dir>] "
-          "[-resource-dir <dir>] [--target=<name>] [-mmacosx-version-min=<version>] [-undef] [-v] "
-          "[--debug] <source-file>\n",
+          "[-resource-dir <dir>] [--target=<name>] [-mmacosx-version-min=<version>] [-undef] "
+          "[-pedantic] [-pedantic-errors] [-w] [-ferror-limit=<n>] [-v] [--debug] "
+          "<source-file>\n",
           argv[0]);
       printf("Options:\n");
       printf("  -c                  Compile the source file (default mode)\n");
@@ -123,6 +153,12 @@ int DriverOptions_init(DriverOptions *opts, int argc, char *argv[]) {
       printf("  -idirafter<dir>, -idirafter <dir>\n");
       printf("                      Search <dir> last; its headers are system headers\n");
       printf("  -Wsystem-headers    Report warnings in system headers\n");
+      printf("  -pedantic           Warn about every extension, also those not warned about by\n");
+      printf("                      default\n");
+      printf("  -pedantic-errors    Like -pedantic, but the extensions are errors\n");
+      printf("  -w                  Report no warnings, nor the errors of -pedantic-errors\n");
+      printf("  -ferror-limit=<n>   After <n> errors, report a fatal error and nothing more\n");
+      printf("                      (default 19; 0: no limit)\n");
       printf("  -nostdinc           Do not search the default directories (subc's own headers\n");
       printf("                      and the C library's)\n");
       printf("  -nostdlibinc        Of the default directories, search only subc's own headers\n");
@@ -226,6 +262,17 @@ int DriverOptions_init(DriverOptions *opts, int argc, char *argv[]) {
       opts->minVersionOption = argv[arg];
     } else if (strcmp(argv[arg], "-Wsystem-headers") == 0) {
       opts->includeOptions.systemHeaderWarnings = true;
+    } else if (strcmp(argv[arg], "-pedantic") == 0) {
+      opts->pedantic = true;
+    } else if (strcmp(argv[arg], "-pedantic-errors") == 0) {
+      opts->pedanticErrors = true;
+    } else if (strcmp(argv[arg], "-w") == 0) {
+      opts->noWarnings = true;
+    } else if (strncmp(argv[arg], "-ferror-limit=", 14) == 0) {
+      if (!parseUnsigned(argv[arg] + 14, &opts->errorLimit)) {
+        fprintf(stderr, "Error: invalid integral value '%s' in '%s'\n", argv[arg] + 14, argv[arg]);
+        status = 1;
+      }
     } else if ((dirOption = findIncludeDirOption(argv[arg])) != NULL) {
       const char *path = argv[arg] + strlen(dirOption->name);
       if (*path == '\0') {

@@ -81,6 +81,15 @@ typedef struct DriverOptions {
   bool undef;
   /// Whether -v was given: print the search list to stderr before the source is read.
   bool verbose;
+  /// Whether -pedantic was given: the extensions are warnings.
+  bool pedantic;
+  /// Whether -pedantic-errors was given: the extensions are errors.
+  bool pedanticErrors;
+  /// Whether -w was given: no warnings.
+  bool noWarnings;
+  /// The number of errors after which the diagnostics are silenced (-ferror-limit=N; 19 by
+  /// default, as Clang's driver), or 0 for no limit.
+  unsigned errorLimit;
   /// The target (--target=, or the host by default), or NULL if there is none.
   const Target *target;
   /// The last --target= argument as written, or NULL if the target is the host's.

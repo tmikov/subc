@@ -366,7 +366,7 @@ collectArgsUntracked(PP *pp, const PPMacro *macro, const Token *name, PPArgs *ar
     SourceMgr_reportWarning(
         PP_getSourceMgr(pp),
         args->rparenLoc,
-        WARN_NONE,
+        WARN_ZERO_VARIADIC_ARGS,
         "ISO C requires at least one argument for the \"...\" in a variadic macro");
     *(size_t *)VarSizeVector_pushBack(&args->ends) = args->toks.size;
   }

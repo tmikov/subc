@@ -493,7 +493,7 @@ void PP_warnVaArgs(PP *pp, SMLoc loc) {
   SourceMgr_reportWarning(
       PP_getSourceMgr(pp),
       loc,
-      WARN_NONE,
+      WARN_VA_ARGS_OUTSIDE_VARIADIC,
       "__VA_ARGS__ can only appear in the expansion of a variadic macro");
 }
 

@@ -39,7 +39,8 @@ typedef struct Ident {
   /// Keyword_canonical() of \c keyword: the keyword the parser acts on, KW_NONE if it is none.
   Keyword canonical;
   /// The innermost visible declaration in the name space of ordinary identifiers, of tags and of
-  /// labels; NULL until something is declared (the type is only declared here).
+  /// labels (Decl.h); NULL when none is. Each heads a chain through Decl::shadowed, which the
+  /// scopes maintain (Scope.h).
   struct Decl *ordinary, *tag, *label;
 } Ident;
 

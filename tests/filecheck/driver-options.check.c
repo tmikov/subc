@@ -38,6 +38,13 @@
 // CHECK-NEXT: {{^}}  -idirafter<dir>, -idirafter <dir>{{$}}
 // CHECK-NEXT: {{^}}                      Search <dir> last; its headers are system headers{{$}}
 // CHECK-NEXT: {{^}}  -Wsystem-headers    Report warnings in system headers{{$}}
+// The options of the diagnostics.
+// CHECK-NEXT: {{^}}  -pedantic           Warn about every extension, also those not warned about by{{$}}
+// CHECK-NEXT: {{^}}                      default{{$}}
+// CHECK-NEXT: {{^}}  -pedantic-errors    Like -pedantic, but the extensions are errors{{$}}
+// CHECK-NEXT: {{^}}  -w                  Report no warnings, nor the errors of -pedantic-errors{{$}}
+// CHECK-NEXT: {{^}}  -ferror-limit=<n>   After <n> errors, report a fatal error and nothing more{{$}}
+// CHECK-NEXT: {{^}}                      (default 19; 0: no limit){{$}}
 // The options of the default directories.
 // CHECK-NEXT: {{^}}  -nostdinc           Do not search the default directories (subc's own headers
 // CHECK-NEXT: {{^}}                      and the C library's){{$}}
@@ -84,4 +91,4 @@
 [H]
 // The end of the usage line.
 // CHECK: {{^}}[-I<dir>]... [-nostdinc] [-nostdlibinc] [--sysroot <dir>] [-isysroot <dir>]{{$}}
-// CHECK-NEXT: [-resource-dir <dir>] [--target=<name>] [-mmacosx-version-min=<version>] [-undef] [-v] [--debug] <source-file>{{$}}
+// CHECK-NEXT: [-resource-dir <dir>] [--target=<name>] [-mmacosx-version-min=<version>] [-undef] [-pedantic] [-pedantic-errors] [-w] [-ferror-limit=<n>] [-v] [--debug] <source-file>{{$}}

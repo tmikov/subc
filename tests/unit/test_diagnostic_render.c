@@ -252,15 +252,16 @@ static void testNoLocation(void) {
   RenderFixture f;
   Fixture_init(&f, "x\n");
   SourceMgr_reportError(&f.sm, NULL, "none");
-  SourceMgr_reportFatal(&f.sm, "elsewhere", "outside");
   SourceMgr_reportWarning(&f.sm, NULL, WARN_NONE, "unplaced");
   SourceMgr_reportNote(&f.sm, NULL, "nowhere");
+  // Last: nothing is reported after a fatal error.
+  SourceMgr_reportFatal(&f.sm, "elsewhere", "outside");
   EXPECT_OUTPUT(
       &f,
       "<unknown>: error: none\n"
-      "<unknown>: fatal error: outside\n"
       "<unknown>: warning: unplaced\n"
-      "note: nowhere\n",
+      "note: nowhere\n"
+      "<unknown>: fatal error: outside\n",
       "no location");
   Fixture_done(&f);
 }
@@ -774,8 +775,10 @@ static void testIncludeChain(void) {
   SourceMgr_reportError(&f.sm, c, "c after a");
   SourceMgr_reportNote(&f.sm, a, "a note in a");
   SourceMgr_reportError(&f.sm, c, "c after the note");
-  SourceMgr_reportFatal(&f.sm, b, "fatal in b");
+  SourceMgr_reportError(&f.sm, b, "back in b");
   SourceMgr_reportWarning(&f.sm, c, WARN_NONE, "warning in c");
+  // Last: nothing is reported after a fatal error.
+  SourceMgr_reportFatal(&f.sm, b, "fatal in b");
   EXPECT_OUTPUT(
       &f,
       "a.c:2:5: error: in a\n"
@@ -792,10 +795,12 @@ static void testIncludeChain(void) {
       "a.c:2:5: note: a note in a\n"
       "c.h:1:5: error: c after the note\n"
       "In file included from a.c:1:\n"
-      "b.h:1:5: fatal error: fatal in b\n"
+      "b.h:1:5: error: back in b\n"
       "In file included from a.c:1:\n"
       "In file included from b.h:3:\n"
-      "c.h:1:5: warning: warning in c\n",
+      "c.h:1:5: warning: warning in c\n"
+      "In file included from a.c:1:\n"
+      "b.h:1:5: fatal error: fatal in b\n",
       "include chain");
   Fixture_done(&f);
 }

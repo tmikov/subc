@@ -1,0 +1,63 @@
+/// \file Decl.c
+/// The declarations of the compiler proper.
+
+#include "Decl.h"
+
+#include <assert.h>
+#include <string.h>
+
+Decl *Decl_create(
+    BumpAlloc *alloc,
+    DeclKind kind,
+    Ident *ident,
+    SMRange nameRange,
+    SMRange range,
+    QualType type) {
+  Decl *d = BumpAlloc_alloc(alloc, sizeof(Decl));
+  memset(d, 0, sizeof(*d));
+  d->kind = kind;
+  d->ident = ident;
+  d->nameRange = nameRange;
+  d->range = range;
+  d->type = type;
+  d->first = d;
+  if (kind == DECL_TYPEDEF)
+    d->storage = SC_TYPEDEF;
+  return d;
+}
+
+void Decl_setParams(
+    Decl *fn,
+    BumpAlloc *alloc,
+    Decl *const *params,
+    size_t count,
+    bool hasPrototype) {
+  assert(fn->kind == DECL_FUNCTION && "not a function");
+  assert((hasPrototype || count == 0) && "parameters without a parameter type list");
+  fn->u.function.params = NULL;
+  if (count) {
+    fn->u.function.params = BumpAlloc_alloc(alloc, count * sizeof(Decl *));
+    memcpy(fn->u.function.params, params, count * sizeof(Decl *));
+  }
+  fn->u.function.paramCount = count;
+  fn->u.function.hasPrototype = hasPrototype;
+}
+
+void Decl_setParamType(
+    Decl *param,
+    TypeTable *tt,
+    QualType written,
+    unsigned bracketQuals,
+    bool bracketStatic,
+    struct Expr *bound) {
+  assert(param->kind == DECL_PARAM && "not a parameter");
+  param->type = TypeTable_paramType(tt, written, bracketQuals);
+  param->u.param.writtenType = written;
+  param->u.param.bracketStatic = bracketStatic;
+  param->u.param.bound = bound;
+}
+
+const char *Decl_name(const Decl *d) {
+  assert(d->ident && "an unnamed declaration");
+  return d->ident->name->data;
+}

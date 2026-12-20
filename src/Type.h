@@ -109,6 +109,7 @@ enum {
 };
 
 struct Type;
+struct Decl;
 
 /// A type with its qualifiers, passed by value. Accessed only through the functions below.
 typedef struct QualType {
@@ -153,6 +154,9 @@ typedef struct RecordMember {
   unsigned alignAs;
   /// Whether the member has the `packed` attribute.
   bool packed;
+  /// The member's declaration (see Decl.h), which the table does not look at; NULL for a member
+  /// of a built-in record.
+  struct Decl *decl;
 } RecordMember;
 
 /// The attributes of a structure or union definition, and the `#pragma pack` state at its
@@ -287,6 +291,21 @@ QualType TypeTable_function(
     bool variadic,
     bool prototyped);
 
+/// The type a parameter declared with type \p t has in its own declaration (C11 6.7.6.3p7-8,
+/// as Clang's AST gives it): an array becomes a pointer to its element (the element's sugar
+/// kept, the array's qualifiers on the element), qualified with \p bracketQuals, the qualifiers
+/// written in the brackets (`int a[const static 4]` is `int *const`, `const int b[restrict 5]`
+/// `const int *restrict`); a function becomes a pointer to it; any other type stays as it is,
+/// its top-level qualifiers kept. The function type has the parameter without them (see
+/// TypeTable_function()).
+///
+/// \param tt The table (must not be NULL).
+/// \param t The parameter's type as written.
+/// \param bracketQuals The qualifiers (QUAL_*) written in the brackets of an array; 0 for a type
+///   that is not an array.
+/// \return the adjusted type.
+QualType TypeTable_paramType(TypeTable *tt, QualType t, unsigned bracketQuals);
+
 /// A typedef named \p name of \p underlying. When \p align is not 0, an `aligned` attribute
 /// gave the typedef that alignment (raising or lowering): its canonical type is then the
 /// TY_ALIGNED type of the canonical type of \p underlying with that alignment, unique per type
@@ -377,6 +396,14 @@ bool QualType_equals(QualType a, QualType b);
 /// \param b A type.
 /// \return whether \p a and \p b are the same type: their canonical forms are equal.
 bool QualType_isSame(QualType a, QualType b);
+
+/// \param a A type.
+/// \param b A type.
+/// \return whether \p a and \p b are the same type once the alignment `aligned` typedefs gave
+///   their parts is looked through: the same type for Clang, which keeps that alignment as
+///   sugar (so `typedef int Y; typedef int Y __attribute__((aligned(8)));` is a valid
+///   redefinition).
+bool QualType_isSameIgnoringAlignment(QualType a, QualType b);
 
 /// Whether \p a and \p b are compatible types (C11 6.2.7). Their qualifiers must be the same
 /// set, at every level. Typedef sugar is looked through, and so is the alignment an `aligned`
@@ -651,6 +678,24 @@ bool FunctionType_isPrototyped(QualType t);
 ///   one looked through).
 /// \return its tag, or NULL for an anonymous one.
 const UniqString *TagType_tag(QualType t);
+
+/// \param t A type whose canonical type is a structure, union or enumeration type (a TY_ALIGNED
+///   one looked through).
+/// \return the declaration TagType_setDecl() gave it, or NULL.
+struct Decl *TagType_decl(QualType t);
+
+/// Give a structure, union or enumeration type the declaration that made it (see Decl.h), so
+/// that the type leads back to it. The table does not look at it.
+///
+/// \param t A type whose canonical type is a structure, union or enumeration type (a TY_ALIGNED
+///   one looked through).
+/// \param decl The declaration.
+void TagType_setDecl(QualType t, struct Decl *decl);
+
+/// \param t A type whose type object is a typedef (QualType_typeKind() is TY_TYPEDEF).
+/// \return the type the typedef stands for, as given to TypeTable_typedef(), its sugar and
+///   qualifiers kept, without the qualifiers of \p t itself.
+QualType TypedefType_underlying(QualType t);
 
 /// Lay out and complete a structure or union made by TypeTable_newRecord(). Each member is
 /// placed at the next offset that is a multiple of its alignment (every member of a union at

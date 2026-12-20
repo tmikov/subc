@@ -370,6 +370,19 @@ static QualType desugarTop(QualType t) {
   return t;
 }
 
+QualType TypeTable_paramType(TypeTable *tt, QualType t, unsigned bracketQuals) {
+  QualType bare = desugarTop(t);
+  const Type *base = bare.type->kind == TY_ALIGNED ? bare.type->u.aligned.underlying : bare.type;
+  if (base->kind == TY_ARRAY) {
+    QualType p = TypeTable_pointer(tt, QualType_withQuals(base->u.array.elem, bare.quals));
+    return QualType_withQuals(p, bracketQuals);
+  }
+  assert(bracketQuals == 0 && "qualifiers in brackets on a type that is not an array");
+  if (base->kind == TY_FUNCTION)
+    return TypeTable_pointer(tt, (QualType){t.type, 0});
+  return t;
+}
+
 /// \param tt The table.
 /// \param param A parameter type as written.
 /// \return \p param adjusted: an array to a pointer to its element, a function to a pointer to
@@ -377,10 +390,8 @@ static QualType desugarTop(QualType t) {
 static QualType adjustParam(TypeTable *tt, QualType param) {
   QualType bare = desugarTop(param);
   const Type *base = bare.type->kind == TY_ALIGNED ? bare.type->u.aligned.underlying : bare.type;
-  if (base->kind == TY_ARRAY)
-    return TypeTable_pointer(tt, QualType_withQuals(base->u.array.elem, bare.quals));
-  if (base->kind == TY_FUNCTION)
-    return TypeTable_pointer(tt, (QualType){param.type, 0});
+  if (base->kind == TY_ARRAY || base->kind == TY_FUNCTION)
+    return TypeTable_paramType(tt, param, 0);
   // When a typedef carries qualifiers, dropping them drops the typedef too, but not the sugar
   // inside it, nor the alignment an `aligned` typedef gave the type.
   if (desugarTop((QualType){param.type, 0}).quals == 0)
@@ -834,4 +845,29 @@ const UniqString *TagType_tag(QualType t) {
       (c->kind == TY_STRUCT || c->kind == TY_UNION || c->kind == TY_ENUM) &&
       "not a structure, union or enumeration type");
   return c->u.tag.tag;
+}
+
+/// \param t A type.
+/// \return the canonical structure, union or enumeration type of \p t, writable.
+static Type *tagType(QualType t) {
+  const Type *c = QualType_canonBase(t);
+  assert(
+      (c->kind == TY_STRUCT || c->kind == TY_UNION || c->kind == TY_ENUM) &&
+      "not a structure, union or enumeration type");
+  // Records and enumerations are made by newTagType(), writable, and changed after they are
+  // made (completed, given their declaration).
+  return (Type *)c;
+}
+
+struct Decl *TagType_decl(QualType t) {
+  return tagType(t)->u.tag.decl;
+}
+
+void TagType_setDecl(QualType t, struct Decl *decl) {
+  tagType(t)->u.tag.decl = decl;
+}
+
+QualType TypedefType_underlying(QualType t) {
+  assert(t.type->kind == TY_TYPEDEF && "not a typedef");
+  return t.type->u.typedef_.underlying;
 }

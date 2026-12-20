@@ -1,0 +1,125 @@
+#ifndef SCOPE_H
+#define SCOPE_H
+
+/// \file Scope.h
+/// Scope - the scopes of C11 6.2.1 and the declarations visible in them.
+///
+/// Declarations hang on the identifiers: each Ident heads a chain per name space (Ident::ordinary,
+/// Ident::tag, Ident::label) whose first declaration is the innermost visible one, so a lookup is
+/// one load. The scopes form a stack. Declaring a name in the current scope pushes the
+/// declaration on its identifier's chain (Decl::shadowed leads to the one it hides) and records
+/// it in the scope; leaving the scope takes off the chains what it recorded, which makes the
+/// outer declarations visible again. A redeclaration in the same scope is found at the head of
+/// the chain (Scope_lookupCurrent()).
+///
+/// The file scope also keeps every declaration made in it, in order, the hidden ones included
+/// (see Scope_recordHidden()).
+
+#include "Decl.h"
+#include "IdentTable.h"
+#include "VoidVector.h"
+
+#include <stddef.h>
+
+/// The kind of a scope (C11 6.2.1p2).
+typedef enum ScopeKind {
+  /// The file scope, the outermost one.
+  SCOPE_FILE,
+  /// A block, or the parameters of a function definition.
+  SCOPE_BLOCK,
+  /// The parameters of a function declarator that is not part of a definition.
+  SCOPE_PROTOTYPE,
+  /// A function's scope, for its labels.
+  SCOPE_FUNCTION,
+} ScopeKind;
+
+/// One open scope. All fields are private.
+typedef struct ScopeFrame {
+  /// The kind.
+  ScopeKind kind_;
+  /// The index in Scopes::visible_ of the first declaration the scope made visible.
+  size_t start_;
+} ScopeFrame;
+
+/// The stack of open scopes of one compilation. All fields are private.
+typedef struct Scopes {
+  /// The open scopes, the outermost first; xmalloc'ed.
+  ScopeFrame *frames_;
+  /// The number of open scopes.
+  size_t depth_;
+  /// The room in \c frames_.
+  size_t capacity_;
+  /// vector<Decl *>: the declarations made visible in the open scopes, in order; each scope's
+  /// begin at its ScopeFrame::start_.
+  VoidVector visible_;
+  /// vector<Decl *>: the declarations of the file scope, in order, the hidden ones included.
+  VoidVector fileDecls_;
+} Scopes;
+
+/// Initialize a stack with no scope open.
+///
+/// \param scopes The stack to initialize (must not be NULL).
+void Scopes_init(Scopes *scopes);
+
+/// Close every open scope (see Scope_pop()) and free the stack's own memory. The declarations
+/// stay valid as long as their arena.
+///
+/// \param scopes The stack (must not be NULL).
+void Scopes_done(Scopes *scopes);
+
+/// Open a scope inside the current one. The first one opened must be the file scope, and only
+/// that one.
+///
+/// \param scopes The stack (must not be NULL).
+/// \param kind The kind of the new scope.
+void Scope_push(Scopes *scopes, ScopeKind kind);
+
+/// Close the current scope: every declaration it made visible leaves its identifier's chain, so
+/// that the one it shadowed is visible again.
+///
+/// \param scopes The stack, with a scope open (must not be NULL).
+void Scope_pop(Scopes *scopes);
+
+/// \param scopes The stack, with a scope open (must not be NULL).
+/// \return the kind of the current scope.
+ScopeKind Scope_currentKind(const Scopes *scopes);
+
+/// Make \p d visible in the current scope: push it on its identifier's chain in \p ns, hiding
+/// the declaration visible there until now (Decl::shadowed), and record it in the scope.
+///
+/// \param scopes The stack, with a scope open (must not be NULL).
+/// \param d A named declaration not yet made visible (must not be NULL).
+/// \param ns The name space of its name.
+void Scope_declare(Scopes *scopes, Decl *d, NameSpace ns);
+
+/// Record \p d among the declarations of the file scope without making its name visible: an
+/// unnamed declaration (`_Static_assert`), or a conflicting redeclaration that lookup must not
+/// find. In another scope nothing is recorded: only the file scope keeps its declarations.
+///
+/// \param scopes The stack, with a scope open (must not be NULL).
+/// \param d A declaration not made visible (must not be NULL).
+void Scope_recordHidden(Scopes *scopes, Decl *d);
+
+/// \param id An identifier (must not be NULL).
+/// \param ns A name space.
+/// \return the innermost visible declaration of \p id in \p ns, or NULL.
+Decl *Scope_lookup(const Ident *id, NameSpace ns);
+
+/// \param scopes The stack, with a scope open (must not be NULL).
+/// \param id An identifier (must not be NULL).
+/// \param ns A name space.
+/// \return the visible declaration of \p id in \p ns if the current scope made it visible (a
+///   declaration that a new one would redeclare), else NULL.
+Decl *Scope_lookupCurrent(const Scopes *scopes, const Ident *id, NameSpace ns);
+
+/// \param scopes The stack (must not be NULL).
+/// \return the number of declarations of the file scope (see Scope_fileDecl()).
+size_t Scope_fileDeclCount(const Scopes *scopes);
+
+/// \param scopes The stack (must not be NULL).
+/// \param i An index below Scope_fileDeclCount().
+/// \return the declaration of the file scope at \p i, in the order they were made, hidden ones
+///   included.
+Decl *Scope_fileDecl(const Scopes *scopes, size_t i);
+
+#endif // SCOPE_H

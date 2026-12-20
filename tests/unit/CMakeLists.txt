@@ -13,6 +13,7 @@ add_executable(all_tests
     MemFileAccess.c
     PPFixture.c
     SearchFixture.c
+    SemaFixture.c
     TestSourceMgr.c
     test_algo.c
     test_bufferz.c
@@ -64,6 +65,8 @@ add_executable(all_tests
     test_small_vector.c
     test_sourcebuffer.c
     test_sourcemgr.c
+    test_error_limit.c
+    test_warning_kinds.c
     test_string_table.c
     test_stringbuffer.c
     test_stringref.c
@@ -74,6 +77,9 @@ add_executable(all_tests
     test_type.c
     test_type_arith.c
     test_type_compat.c
+    test_decl.c
+    test_scope.c
+    test_sema_types.c
     test_type_size_limit.c
     test_testsourcemgr.c
     test_typed_ptr_vector.c
@@ -115,6 +121,8 @@ add_test(NAME file_reader COMMAND all_tests file_reader)
 add_test(NAME sourcebuffer COMMAND all_tests sourcebuffer)
 add_test(NAME expansion_data COMMAND all_tests expansion_data)
 add_test(NAME sourcemgr COMMAND all_tests sourcemgr)
+add_test(NAME warning_kinds COMMAND all_tests warning_kinds)
+add_test(NAME error_limit COMMAND all_tests error_limit)
 add_test(NAME diagnostic_render COMMAND all_tests diagnostic_render)
 add_test(NAME expansion_loc COMMAND all_tests expansion_loc)
 add_test(NAME testsourcemgr COMMAND all_tests testsourcemgr)
@@ -133,6 +141,9 @@ add_test(NAME ident_table COMMAND all_tests ident_table)
 add_test(NAME token_stream COMMAND all_tests token_stream)
 add_test(NAME type_table COMMAND all_tests type_table)
 add_test(NAME type_compat COMMAND all_tests type_compat)
+add_test(NAME decl COMMAND all_tests decl)
+add_test(NAME scope COMMAND all_tests scope)
+add_test(NAME sema_types COMMAND all_tests sema_types)
 add_test(NAME type_arith COMMAND all_tests type_arith)
 add_test(NAME int128 COMMAND all_tests int128)
 add_test(NAME const_int COMMAND all_tests const_int)
