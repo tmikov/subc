@@ -376,8 +376,22 @@ static void parseArraySuffix(Parser *p, Declarator *d) {
   } else {
     // The bound is evaluated, also in the type name of `sizeof`.
     unsigned unevaluated = Sema_setUnevaluated(p->sema_, 0);
+    unsigned bad = p->badNumbers_;
     c.u.array.size = Parser_parseAssignmentExpression(p);
     Sema_setUnevaluated(p->sema_, unevaluated);
+    // A malformed constant (reported) makes Clang's bound invalid; alone, it leaves the array
+    // without a bound.
+    if (c.u.array.size && p->badNumbers_ != bad) {
+      ExprKind k = c.u.array.size->kind;
+      bool alone = k == EXPR_INT_LITERAL || k == EXPR_FLOAT_LITERAL;
+      c.u.array.size = NULL;
+      if (alone) {
+        Parser_closeBracket(p, &br);
+        c.end = p->prevEnd_;
+        ParserStack_push(&p->chunks_, &c, sizeof(c));
+        return;
+      }
+    }
     if (!c.u.array.size) {
       d->invalid = true;
       Parser_skipUntil(p, TOK_RBRACKET, 0, PARSER_SKIP_STOP_AT_SEMI);

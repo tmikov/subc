@@ -37,9 +37,7 @@ static void extendRange(DeclSpec *ds, SMRange range) {
   ds->range.end = range.end;
 }
 
-/// \param tst A type specifier.
-/// \return its name in Clang's diagnostics (DeclSpec::getSpecifierName()).
-static const char *typeSpecName(TypeSpecType tst) {
+const char *TypeSpecType_name(TypeSpecType tst) {
   switch (tst) {
   case TST_UNSPECIFIED:
     return "unspecified";
@@ -145,7 +143,7 @@ static bool setTypeSpec(Sema *s, DeclSpec *ds, TypeSpecType tst, SMLoc loc) {
   if (ds->type == TST_ERROR)
     return false;
   if (ds->type != TST_UNSPECIFIED) {
-    badSpecifier(s, loc, typeSpecName(ds->type), false, false);
+    badSpecifier(s, loc, TypeSpecType_name(ds->type), false, false);
     return false;
   }
   ds->type = tst;
@@ -393,7 +391,7 @@ void Sema_finishDeclSpec(Sema *s, DeclSpec *ds) {
       ds->type = TST_INT;
     } else if (ds->type != TST_INT && ds->type != TST_INT128 && ds->type != TST_CHAR) {
       SourceMgr_reportError(
-          s->sm, ds->signLoc, "'%s' cannot be signed or unsigned", typeSpecName(ds->type));
+          s->sm, ds->signLoc, "'%s' cannot be signed or unsigned", TypeSpecType_name(ds->type));
       ds->sign = TSS_NONE;
     }
   }
@@ -408,7 +406,11 @@ void Sema_finishDeclSpec(Sema *s, DeclSpec *ds) {
       ds->type = TST_INT;
     } else if (ds->type != TST_INT) {
       SourceMgr_reportError(
-          s->sm, ds->widthLoc, "'%s %s' is invalid", widthName(ds->width), typeSpecName(ds->type));
+          s->sm,
+          ds->widthLoc,
+          "'%s %s' is invalid",
+          widthName(ds->width),
+          TypeSpecType_name(ds->type));
       ds->type = TST_INT;
     }
     break;
@@ -416,7 +418,8 @@ void Sema_finishDeclSpec(Sema *s, DeclSpec *ds) {
     if (ds->type == TST_UNSPECIFIED) {
       ds->type = TST_INT;
     } else if (ds->type != TST_INT && ds->type != TST_DOUBLE) {
-      SourceMgr_reportError(s->sm, ds->widthLoc, "'long %s' is invalid", typeSpecName(ds->type));
+      SourceMgr_reportError(
+          s->sm, ds->widthLoc, "'long %s' is invalid", TypeSpecType_name(ds->type));
       ds->type = TST_INT;
     }
     break;
@@ -440,7 +443,7 @@ void Sema_finishDeclSpec(Sema *s, DeclSpec *ds) {
       }
     } else if (ds->type != TST_FLOAT && ds->type != TST_DOUBLE) {
       SourceMgr_reportError(
-          s->sm, ds->complexLoc, "'_Complex %s' is invalid", typeSpecName(ds->type));
+          s->sm, ds->complexLoc, "'_Complex %s' is invalid", TypeSpecType_name(ds->type));
       ds->complex = TSC_NONE;
     }
   }
@@ -499,17 +502,13 @@ void DeclSpec_setInvalid(DeclSpec *ds, SMRange range) {
 /// \param name Its name.
 /// \param t The function type.
 static void functionQualifierWarning(Sema *s, SMLoc loc, const char *name, QualType t) {
-  StringBuffer sb;
-  StringBuffer_init(&sb);
-  QualType_printQuoted(t, &sb);
-  SourceMgr_reportWarning(
-      s->sm,
+  Sema_warning(
+      s,
       loc,
       WARN_FUNCTION_QUALIFIERS,
-      "'%s' qualifier on function type %s has unspecified behavior",
+      "'%s' qualifier on function type %T has unspecified behavior",
       name,
-      sb.data);
-  StringBuffer_done(&sb);
+      t);
 }
 
 /// Add qualifiers to \p t as Clang's BuildQualifiedType() does: `restrict` only on a pointer to
@@ -532,17 +531,11 @@ qualify(Sema *s, QualType t, unsigned quals, SMLoc restrictLoc, const QualType *
   QualType shown = !pointer ? t : pointee ? *pointee : PointerType_pointeeAsWritten(t);
   if (pointer && QualType_kind(shown) != TY_FUNCTION)
     return QualType_withQuals(t, quals);
-  StringBuffer sb;
-  StringBuffer_init(&sb);
-  QualType_printQuoted(shown, &sb);
-  if (pointer) {
-    SourceMgr_reportError(
-        s->sm, restrictLoc, "pointer to function type %s may not be 'restrict' qualified", sb.data);
-  } else {
-    SourceMgr_reportError(
-        s->sm, restrictLoc, "restrict requires a pointer or reference (%s is invalid)", sb.data);
-  }
-  StringBuffer_done(&sb);
+  if (pointer)
+    Sema_error(
+        s, restrictLoc, "pointer to function type %T may not be 'restrict' qualified", shown);
+  else
+    Sema_error(s, restrictLoc, "restrict requires a pointer or reference (%T is invalid)", shown);
   return QualType_withQuals(t, quals & ~(unsigned)QUAL_RESTRICT);
 }
 
@@ -649,22 +642,6 @@ static void appendEntityName(const Declarator *d, StringBuffer *out) {
     StringBuffer_append(out, "type name");
 }
 
-/// Report an error about a type: \p format with one `%s`, which is replaced by \p t quoted as
-/// Clang quotes it.
-///
-/// \param s The state.
-/// \param loc Where.
-/// \param prefix The text before the type.
-/// \param t The type.
-static void errorWithType(Sema *s, SMLoc loc, const char *prefix, QualType t) {
-  StringBuffer sb;
-  StringBuffer_init(&sb);
-  StringBuffer_append(&sb, prefix);
-  QualType_printQuoted(t, &sb);
-  SourceMgr_reportError(s->sm, loc, "%s", sb.data);
-  StringBuffer_done(&sb);
-}
-
 /// The type of an array derivation of \p elem, as Clang's BuildArrayType() checks it.
 ///
 /// \param s The state.
@@ -688,41 +665,33 @@ static QualType arrayType(Sema *s, Declarator *d, const DeclChunk *c, QualType e
     return TypeTable_builtin(tt, TY_INT);
   }
   if (!QualType_isComplete(elem)) {
-    errorWithType(s, c->loc, "array has incomplete element type ", elem);
+    Sema_error(s, c->loc, "array has incomplete element type %T", elem);
     Sema_noteIncompleteType(s, elem);
     d->invalid = true;
     return TypeTable_builtin(tt, TY_INT);
   }
   if (Sema_hasFlexibleArray(elem)) {
-    StringBuffer sb;
-    StringBuffer_init(&sb);
-    QualType_printQuoted(elem, &sb);
-    SourceMgr_reportWarning(
-        s->sm,
+    Sema_warning(
+        s,
         c->loc,
         WARN_FLEXIBLE_ARRAY_EXTENSION,
-        "%s may not be used as an array element due to flexible array member",
-        sb.data);
-    StringBuffer_done(&sb);
+        "%T may not be used as an array element due to flexible array member",
+        elem);
   }
   // Clang's checkArrayElementAlignment(): only an `aligned` typedef can make the size of an
-  // element no multiple of its alignment.
+  // element no multiple of its alignment. An element that is an array passed it when it was made
+  // (its own innermost element is this one's), so only a non-array element is checked.
   QualType base = elem;
-  while (QualType_kind(base) == TY_ARRAY)
-    base = ArrayType_element(base);
-  if (QualType_hasConstantSize(base) && !QualType_isTooLarge(base) &&
-      QualType_sizeOf(base) % QualType_alignOf(base) != 0) {
-    StringBuffer sb;
-    StringBuffer_init(&sb);
-    QualType_printQuoted(base, &sb);
-    SourceMgr_reportError(
-        s->sm,
+  if (QualType_kind(base) != TY_ARRAY && QualType_hasConstantSize(base) &&
+      !QualType_isTooLarge(base) && QualType_sizeOf(base) % QualType_alignOf(base) != 0) {
+    Sema_error(
+        s,
         c->loc,
-        "size of array element of type %s (%llu bytes) isn't a multiple of its alignment (%u bytes)",
-        sb.data,
+        "size of array element of type %T (%llu bytes) isn't a multiple of its alignment "
+        "(%u bytes)",
+        base,
         (unsigned long long)QualType_sizeOf(base),
         QualType_alignOf(base));
-    StringBuffer_done(&sb);
     d->invalid = true;
     return TypeTable_builtin(tt, TY_INT);
   }
@@ -820,27 +789,23 @@ static QualType functionType(Sema *s, Declarator *d, const DeclChunk *c, QualTyp
   TypeTable *tt = s->types;
   TypeKind rk = QualType_kind(ret);
   if (rk == TY_FUNCTION || rk == TY_ARRAY) {
-    errorWithType(
+    Sema_error(
         s,
         c->loc,
-        rk == TY_FUNCTION ? "function cannot return function type "
-                          : "function cannot return array type ",
+        rk == TY_FUNCTION ? "function cannot return function type %T"
+                          : "function cannot return array type %T",
         ret);
     d->invalid = true;
     ret = TypeTable_builtin(tt, TY_INT);
   }
   // C11 6.9.1p3: a definition does not return a qualified void.
   if (rk == TY_VOID && QualType_quals(ret) && d->isDefinition) {
-    StringBuffer sb;
-    StringBuffer_init(&sb);
-    QualType_printQuoted(ret, &sb);
-    SourceMgr_reportWarning(
-        s->sm,
+    Sema_warning(
+        s,
         c->loc,
         WARN_QUALIFIED_VOID_RETURN,
-        "function cannot return qualified void type %s",
-        sb.data);
-    StringBuffer_done(&sb);
+        "function cannot return qualified void type %T",
+        ret);
   }
   // Clang allows `...` alone on an `overloadable` function.
   if (c->u.function.variadic && c->u.function.paramCount == 0 && !d->overloadable) {

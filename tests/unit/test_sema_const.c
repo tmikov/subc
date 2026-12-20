@@ -11,6 +11,7 @@
 /// `-Xclang -ast-dump`.
 
 #include "ParserFixture.h"
+#include "SemaExpr.h"
 #include "test_common.h"
 
 #include <string.h>

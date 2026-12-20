@@ -148,9 +148,9 @@ cmake --build cmake-build-debug --target gen-templates
   declarations declarators make and the constraints on their specifiers, `SemaAttr.c` what
   attributes give declarations, `SemaTag.c` tags, the members of structures and unions and their
   layout at the closing brace, `SemaEnum.c` enumeration constants and their types,
-  `SemaStaticAssert.c` `_Static_assert`, `SemaExpr.c` the typed
-  expression trees of `Expr`, implicit conversions as nodes, `SemaExprWarn.c` Clang's warnings
-  about operators) and `Parser` (recursive descent over the token stream: `Parser.c` the one
+  `SemaStaticAssert.c` `_Static_assert`, `SemaExpr.c` (declared in `SemaExpr.h`) the typed
+  expression trees of `Expr`, implicit conversions as nodes, `SemaConst.c` constant
+  expressions in each declaration context, `SemaExprWarn.c` Clang's warnings about operators) and `Parser` (recursive descent over the token stream: `Parser.c` the one
   consumption function, `#pragma pack` applied where Clang applies it, the bracket limit per
   kind and skipping, `ParseDecl.c` declaration specifiers and declarators, `ParseAttr.c` GNU
   attribute lists and asm labels, `ParseTag.c` structure, union and enumeration specifiers and
@@ -207,7 +207,9 @@ cmake --build cmake-build-debug --target gen-templates
   format (described in `utils/measure-layout.py`), and `expected.txt`, the same fixtures with
   the layouts GCC and Clang give them on the four targets (GCC's on Linux where the two differ,
   Clang's on macOS). `expected.txt` is the output of `utils/measure-layout.py`: never edit it by
-  hand; edit `fixtures.txt` and regenerate it.
+  hand; edit `fixtures.txt` and regenerate it. `check_parser_layouts.py` turns every fixture
+  into C with `_Static_assert`s on its layout and checks it with `subc -fsyntax-only` on the
+  four targets (the ctest test `layout_fixtures_parsed`).
 - `tests/consteval/` - `cases.txt`, constant operations (an operator, its operand type and its
   operands) in a line-based format (described in `utils/measure-consteval.py`), hand-written
   from the facts first, then generated; and `expected.txt`, the same cases with the value, the

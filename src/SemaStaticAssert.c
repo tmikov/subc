@@ -4,6 +4,7 @@
 /// printPretty() prints it and, for a comparison, the values of its operands.
 
 #include "SemaExprInternal.h"
+#include "SemaTag.h"
 
 #include "GrowableBuffer.h"
 #include "StringBuffer.h"
@@ -68,7 +69,7 @@ static void printCharLiteral(const Expr *e, StringBuffer *out) {
   bool ordinary = first == '\'';
   if (!ordinary)
     StringBuffer_pushBack(out, first);
-  uint32_t value = (uint32_t)ConstValue_int(&e->u.literal.value).lo;
+  uint32_t value = (uint32_t)e->u.intLiteral.value.lo;
   // A sign-extended ordinary constant.
   if (ordinary && (value & ~0xFFu) == ~0xFFu)
     value &= 0xFFu;
@@ -92,7 +93,9 @@ static void printCharLiteral(const Expr *e, StringBuffer *out) {
 /// \param e The literal.
 /// \param out Receives the text.
 static void printIntLiteral(Sema *s, const Expr *e, StringBuffer *out) {
-  ConstValue_format(s->types, &e->u.literal.value, out);
+  ConstValue v;
+  Expr_constValue(e, s->types, &v);
+  ConstValue_format(s->types, &v, out);
   switch (QualType_kind(e->type)) {
   case TY_UINT:
     StringBuffer_append(out, "U");
@@ -121,7 +124,7 @@ static void printIntLiteral(Sema *s, const Expr *e, StringBuffer *out) {
 /// \param e The literal.
 /// \param out Receives the text.
 static void printFloatLiteral(const Expr *e, StringBuffer *out) {
-  const ConstValue *v = &e->u.literal.value;
+  const ConstValue *v = e->u.floatLiteral.value;
   if (!ConstValue_isKnown(v)) {
     StringBuffer_appendSequence(out, e->range.start, e->range.end);
     return;
@@ -282,7 +285,7 @@ static bool isLiteral(const Expr *e) {
 static bool evaluateCondition(Sema *s, const Expr *e, bool *result) {
   ConstValue v;
   ConstDetail detail;
-  return SemaConst_evaluate(s, e, &v) &&
+  return Sema_evaluateConstant(s, e, &v) &&
       ConstValue_isTrue(&v, result, &detail) == CONST_PROBLEM_NONE;
 }
 
@@ -404,7 +407,7 @@ static void noteDetails(Sema *s, const Expr *e) {
   if (!usefulToPrint(lhs) && !usefulToPrint(rhs))
     return;
   ConstValue lv, rv;
-  if (!SemaConst_evaluate(s, lhs, &lv) || !SemaConst_evaluate(s, rhs, &rv) ||
+  if (!Sema_evaluateConstant(s, lhs, &lv) || !Sema_evaluateConstant(s, rhs, &rv) ||
       (lv.kind != CONST_VALUE_INT && lv.kind != CONST_VALUE_FLOAT) ||
       (rv.kind != CONST_VALUE_INT && rv.kind != CONST_VALUE_FLOAT))
     return;
@@ -476,6 +479,7 @@ void Sema_actOnStaticAssert(Sema *s, SMLoc kwLoc, Expr *cond, const StringBuffer
       s->alloc, DECL_STATIC_ASSERT, NULL, name, range, TypeTable_builtin(s->types, TY_VOID));
   d->u.staticAssert.cond = cond;
   Scope_recordHidden(&s->scopes, d);
+  Sema_addTagChild(s, d);
 
   ConstValue v;
   ConstStatus status = Sema_checkConstant(s, Sema_convertToBool(s, cond), CONST_STATIC_ASSERT, &v);

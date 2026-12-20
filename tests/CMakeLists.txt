@@ -64,6 +64,18 @@ if(EXISTS ${PROJECT_SOURCE_DIR}/tests/measure/test_measure.py)
     set_tests_properties(measure_script PROPERTIES TIMEOUT 300)
 endif()
 
+# The measured layout fixtures through subc's parser: `_Static_assert`s on the size and alignment
+# of each fixture's types, on each target
+if(EXISTS ${PROJECT_SOURCE_DIR}/tests/layout/check_parser_layouts.py)
+    find_package(Python3 3.8 REQUIRED COMPONENTS Interpreter)
+    add_test(
+        NAME layout_fixtures_parsed
+        COMMAND ${Python3_EXECUTABLE} -B ${PROJECT_SOURCE_DIR}/tests/layout/check_parser_layouts.py
+                --subc $<TARGET_FILE:subc>
+    )
+    set_tests_properties(layout_fixtures_parsed PROPERTIES TIMEOUT 300)
+endif()
+
 # The tests of utils/measure-consteval.py, with a fake compiler
 if(EXISTS ${PROJECT_SOURCE_DIR}/tests/measure/test_measure_consteval.py)
     find_package(Python3 3.8 REQUIRED COMPONENTS Interpreter)

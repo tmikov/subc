@@ -2,7 +2,7 @@
 /// Clang's warnings on by default about the operators of expressions: precedence, `!` on the
 /// left of a comparison, a constant operand of `&&` and `||`, `2 ^ N`, the condition of `?:`,
 /// unused left operands of commas, and a signed `<<` of constants that loses bits; some of them
-/// fold an operand (SemaConst_fold()).
+/// fold an operand (Sema_foldConstant()).
 
 #include "SemaExprInternal.h"
 
@@ -75,7 +75,7 @@ static bool isBinary(const Expr *e, ExprOp op) {
   return e->kind == EXPR_BINARY && e->u.binary.op == op;
 }
 
-void SemaExprWarn_precedence(Sema *s, ExprOp op, SMLoc opLoc, const Expr *lhs, const Expr *rhs) {
+void Sema_warnPrecedence(Sema *s, ExprOp op, SMLoc opLoc, const Expr *lhs, const Expr *rhs) {
   StringBuffer msg, note1, note2;
   StringBuffer_init(&msg);
   StringBuffer_init(&note1);
@@ -122,7 +122,7 @@ void SemaExprWarn_precedence(Sema *s, ExprOp op, SMLoc opLoc, const Expr *lhs, c
   StringBuffer_done(&note2);
 }
 
-void SemaExprWarn_logicalNot(Sema *s, ExprOp op, const Expr *lhs, const Expr *rhs) {
+void Sema_warnLogicalNot(Sema *s, ExprOp op, const Expr *lhs, const Expr *rhs) {
   const Expr *ln = lhs;
   while (ln->kind == EXPR_IMPLICIT_CAST)
     ln = ln->u.cast.operand;
@@ -153,7 +153,7 @@ void SemaExprWarn_logicalNot(Sema *s, ExprOp op, const Expr *lhs, const Expr *rh
   StringBuffer_done(&note);
 }
 
-void SemaExprWarn_constantLogicalOperand(
+void Sema_warnConstantLogicalOperand(
     Sema *s,
     ExprOp op,
     SMLoc opLoc,
@@ -163,7 +163,7 @@ void SemaExprWarn_constantLogicalOperand(
     const Expr *e = side == 0 ? lhs : rhs;
     if (e->kind != EXPR_ENUM_CONST)
       continue;
-    Int128 v = ConstValue_int(&e->u.enumConst.value);
+    Int128 v = e->u.enumConst.value;
     if (!Int128_isZero(v) && Int128_scmp(v, Int128_fromS64(1)) != 0)
       return;
   }
@@ -171,7 +171,7 @@ void SemaExprWarn_constantLogicalOperand(
       !QualType_isIntegerType(rhs->type) || inMacro(s, opLoc))
     return;
   ConstValue v;
-  if (!SemaConst_fold(s, rhs, &v))
+  if (!Sema_foldConstant(s, rhs, &v))
     return;
   Int128 value = ConstValue_int(&v);
   if (Int128_isZero(value) || Int128_scmp(value, Int128_fromS64(1)) == 0)
@@ -217,7 +217,7 @@ static bool appendWrittenText(Sema *s, SMRange range, StringBuffer *out) {
   return true;
 }
 
-void SemaExprWarn_xorAsPow(Sema *s, SMLoc opLoc, const Expr *lhs, const Expr *rhs) {
+void Sema_warnXorAsPow(Sema *s, SMLoc opLoc, const Expr *lhs, const Expr *rhs) {
   if (inMacro(s, opLoc) || (inMacro(s, lhs->loc) && inMacro(s, rhs->loc)))
     return;
   if (lhs->kind != EXPR_INT_LITERAL)
@@ -231,7 +231,7 @@ void SemaExprWarn_xorAsPow(Sema *s, SMLoc opLoc, const Expr *lhs, const Expr *rh
   }
   if (lit->kind != EXPR_INT_LITERAL)
     return;
-  uint64_t base = ConstValue_int(&lhs->u.literal.value).lo;
+  uint64_t base = lhs->u.intLiteral.value.lo;
   unsigned width = TypeTable_intWidth(s->types, QualType_kind(lhs->type));
   if ((base != 2 && base != 10) || width != TypeTable_intWidth(s->types, QualType_kind(lit->type)))
     return;
@@ -251,7 +251,7 @@ void SemaExprWarn_xorAsPow(Sema *s, SMLoc opLoc, const Expr *lhs, const Expr *rh
     ok = false;
   if (ok && (r[0] == '0' && rhsText.length > 1))
     ok = false;
-  Int128 n = ConstValue_int(&lit->u.literal.value);
+  Int128 n = lit->u.intLiteral.value;
   if (*sign == '-')
     n = Int128_neg(n);
   n = Int128_truncate(n, width, true);
@@ -292,7 +292,7 @@ void SemaExprWarn_xorAsPow(Sema *s, SMLoc opLoc, const Expr *lhs, const Expr *rh
   StringBuffer_done(&note);
 }
 
-void SemaExprWarn_condition(Sema *s, const Expr *cond) {
+void Sema_warnCondition(Sema *s, const Expr *cond) {
   const Expr *e = ignoreParenImpCasts(cond);
   // A floating literal, or its negation, that is not 0 or 1 changes value as a boolean.
   const Expr *lit = e;
@@ -302,8 +302,8 @@ void SemaExprWarn_condition(Sema *s, const Expr *cond) {
     lit = e->u.unary.operand;
     negative = true;
   }
-  if (lit->kind == EXPR_FLOAT_LITERAL && ConstValue_isKnown(&lit->u.literal.value)) {
-    ConstFloat f = *ConstValue_float(&lit->u.literal.value);
+  if (lit->kind == EXPR_FLOAT_LITERAL && ConstValue_isKnown(lit->u.floatLiteral.value)) {
+    ConstFloat f = *ConstValue_float(lit->u.floatLiteral.value);
     if (negative)
       ConstFloat_neg(&f, &f);
     ConstValue one;
@@ -336,7 +336,7 @@ void SemaExprWarn_condition(Sema *s, const Expr *cond) {
     const Expr *r = ignoreParenImpCasts(e->u.binary.rhs);
     if (l->kind != EXPR_INT_LITERAL)
       return;
-    if (Int128_isZero(ConstValue_int(&l->u.literal.value))) {
+    if (Int128_isZero(l->u.intLiteral.value)) {
       SourceMgr_reportWarning(
           s->sm,
           e->loc,
@@ -345,8 +345,8 @@ void SemaExprWarn_condition(Sema *s, const Expr *cond) {
       return;
     }
     ConstValue v;
-    if (r->kind == EXPR_INT_LITERAL && !Int128_isNegative(ConstValue_int(&r->u.literal.value)) &&
-        SemaConst_fold(s, e, &v)) {
+    if (r->kind == EXPR_INT_LITERAL && !Int128_isNegative(r->u.intLiteral.value) &&
+        Sema_foldConstant(s, e, &v)) {
       SourceMgr_reportWarning(
           s->sm,
           e->loc,
@@ -362,7 +362,7 @@ void SemaExprWarn_condition(Sema *s, const Expr *cond) {
   const Expr *f = ignoreParenImpCasts(e->u.conditional.rhs);
   if (t->kind != EXPR_INT_LITERAL || f->kind != EXPR_INT_LITERAL)
     return;
-  Int128 tv = ConstValue_int(&t->u.literal.value), fv = ConstValue_int(&f->u.literal.value);
+  Int128 tv = t->u.intLiteral.value, fv = f->u.intLiteral.value;
   Int128 one = Int128_fromS64(1);
   if ((Int128_isZero(tv) || Int128_scmp(tv, one) == 0) &&
       (Int128_isZero(fv) || Int128_scmp(fv, one) == 0))
@@ -377,7 +377,7 @@ void SemaExprWarn_condition(Sema *s, const Expr *cond) {
   }
 }
 
-void SemaExprWarn_unusedLeft(Sema *s, const Expr *lhs) {
+void Sema_warnUnusedLeft(Sema *s, const Expr *lhs) {
   if (s->unevaluated || Expr_hasFlag(lhs, EXPR_FLAG_UNUSED_QUIET))
     return;
   if (lhs->kind == EXPR_BINARY && ExprOp_isComparison(lhs->u.binary.op) &&
@@ -414,10 +414,10 @@ void SemaExprWarn_unusedLeft(Sema *s, const Expr *lhs) {
       s->sm, e->loc, WARN_UNUSED_VALUE, "left operand of comma operator has no effect");
 }
 
-void SemaExprWarn_shiftOverflow(Sema *s, SMLoc opLoc, const Expr *lhs, const Expr *rhs) {
+void Sema_warnShiftOverflow(Sema *s, SMLoc opLoc, const Expr *lhs, const Expr *rhs) {
   ConstValue left, right, result;
   ConstDetail detail;
-  if (!SemaConst_fold(s, rhs, &right) || !SemaConst_fold(s, lhs, &left))
+  if (!Sema_foldConstant(s, rhs, &right) || !Sema_foldConstant(s, lhs, &left))
     return;
   // The operation's own problem says whether bits beyond the sign bit are lost: only for a
   // count in range and a signed left operand that is not negative.

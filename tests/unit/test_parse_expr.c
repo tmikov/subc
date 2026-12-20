@@ -422,7 +422,7 @@ static void testEnumConstant(void) {
   Decl *d =
       Decl_create(&f.pp.alloc, DECL_ENUM_CONST, IdentTable_get(&f.idents, s), none, none, longType);
   d->implicit = true;
-  ConstValue_initInt(&d->u.enumConst.value, &f.types, longType, Int128_fromS64(42));
+  Decl_setEnumValue(d, &f.types, longType, Int128_fromS64(42));
   TEST_ASSERT(Sema_declare(&f.sema, d), "the constant is declared");
   Expr *e = ParserFixture_parseExpr(&f);
   ParserFixture_expectDiags(&f, "");
@@ -430,7 +430,7 @@ static void testEnumConstant(void) {
   ParserFixture_expectTypeSpelled(e->type, "long");
   const Expr *ref = e->u.binary.lhs;
   TEST_ASSERT(ref->kind == EXPR_ENUM_CONST && ref->u.enumConst.decl == d, "a reference to E");
-  TEST_ASSERT(Int128_scmp(ConstValue_int(&ref->u.enumConst.value), Int128_fromS64(42)) == 0, "42");
+  TEST_ASSERT(Int128_scmp(ref->u.enumConst.value, Int128_fromS64(42)) == 0, "42");
   ParserFixture_done(&f);
 }
 

@@ -2,8 +2,8 @@
 /// The tags of structures, unions and enumerations (Clang's ActOnTag()), the members of
 /// structures and unions (its HandleField(), CheckFieldDecl(), VerifyBitField() and the anonymous
 /// members of BuildAnonymousStructOrUnion()), their completion and layout at the closing brace
-/// (ActOnFields()), and the tentative definitions left at the end of the translation unit, with
-/// Clang 18's diagnostics and recovery. Enumerations' constants are in SemaEnum.c.
+/// (ActOnFields()), with Clang 18's diagnostics and recovery. Enumerations' constants are in
+/// SemaEnum.c.
 
 #include "SemaTagInternal.h"
 
@@ -11,6 +11,7 @@
 #include "xmalloc.h"
 
 #include <assert.h>
+#include <limits.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -25,45 +26,63 @@ typedef struct MemberName {
 } MemberName;
 
 void Sema_initTags(Sema *s) {
-  SemaTags *t = xmalloc(sizeof(SemaTags));
+  SemaTags *t = &s->tags_;
   GrowableBuffer_init(&t->frames_, 8 * sizeof(TagFrame));
   GrowableBuffer_init(&t->members_, 32 * sizeof(RecordMember));
   GrowableBuffer_init(&t->names_, 32 * sizeof(MemberName));
   UintptrVoidTable_init(&t->index_);
   GrowableBuffer_init(&t->enumConsts_, 32 * sizeof(Decl *));
-  s->tags_ = t;
+  GrowableBuffer_init(&t->children_, 32 * sizeof(Decl *));
 }
 
 void Sema_doneTags(Sema *s) {
-  SemaTags *t = s->tags_;
+  SemaTags *t = &s->tags_;
   GrowableBuffer_done(&t->frames_);
   GrowableBuffer_done(&t->members_);
   GrowableBuffer_done(&t->names_);
   UintptrVoidTable_done(&t->index_);
   GrowableBuffer_done(&t->enumConsts_);
-  free(t);
-  s->tags_ = NULL;
+  GrowableBuffer_done(&t->children_);
 }
 
-TagFrame *SemaTags_top(Sema *s) {
-  GrowableBuffer *gb = &s->tags_->frames_;
+void Sema_addTagChild(Sema *s, Decl *d) {
+  GrowableBuffer *gb = &s->tags_.frames_;
+  if (!gb->used)
+    return;
+  const TagFrame *f = Sema_tagFrame(s);
+  if (QualType_kind(f->type) != TY_ENUM)
+    GrowableBuffer_append(&s->tags_.children_, &d, sizeof(d));
+}
+
+void Sema_setTagChildren(Sema *s, Decl *tag, Decl *const *children, size_t count) {
+  assert(count <= UINT_MAX && "too many children");
+  tag->u.tag.children = NULL;
+  tag->u.tag.childCount = (unsigned)count;
+  if (count) {
+    tag->u.tag.children = BumpAlloc_alloc(s->alloc, count * sizeof(Decl *));
+    memcpy(tag->u.tag.children, children, count * sizeof(Decl *));
+  }
+}
+
+TagFrame *Sema_tagFrame(Sema *s) {
+  GrowableBuffer *gb = &s->tags_.frames_;
   assert(gb->used >= sizeof(TagFrame) && "a definition is being parsed");
   return (TagFrame *)(gb->data + gb->used - sizeof(TagFrame));
 }
 
-void SemaTags_push(Sema *s, const TagFrame *frame) {
-  GrowableBuffer_append(&s->tags_->frames_, frame, sizeof(*frame));
+void Sema_pushTagFrame(Sema *s, const TagFrame *frame) {
+  GrowableBuffer_append(&s->tags_.frames_, frame, sizeof(*frame));
 }
 
-void SemaTags_pop(Sema *s) {
-  s->tags_->frames_.used -= sizeof(TagFrame);
+void Sema_popTagFrame(Sema *s) {
+  s->tags_.frames_.used -= sizeof(TagFrame);
 }
 
 /// \param s The state.
 /// \param t A structure, union or enumeration type.
 /// \return the declaration of its definition being parsed, or NULL if it is not being defined.
 static Decl *beingDefined(Sema *s, QualType t) {
-  GrowableBuffer *gb = &s->tags_->frames_;
+  GrowableBuffer *gb = &s->tags_.frames_;
   size_t count = gb->used / sizeof(TagFrame);
   for (size_t i = count; i-- > 0;) {
     const TagFrame *f = &((const TagFrame *)gb->data)[i];
@@ -73,29 +92,34 @@ static Decl *beingDefined(Sema *s, QualType t) {
   return NULL;
 }
 
-void Sema_noteIncompleteType(Sema *s, QualType t) {
+bool Sema_makeIncompleteTypeNote(Sema *s, QualType t, StringBuffer *text, DiagnosticInfo *note) {
   while (QualType_kind(t) == TY_ARRAY)
     t = ArrayType_element(t);
   TypeKind k = QualType_kind(t);
   if ((k != TY_STRUCT && k != TY_UNION && k != TY_ENUM) || QualType_isComplete(t))
-    return;
+    return false;
   Decl *tag = TagType_decl(t);
   if (!tag)
-    return;
-  StringBuffer sb;
-  StringBuffer_init(&sb);
-  QualType_printQuoted(tag->type, &sb);
+    return false;
   Decl *def = beingDefined(s, t);
-  if (def) {
-    SourceMgr_reportNote(
-        s->sm,
-        def->nameRange.start,
-        "definition of %s is not complete until the closing '}'",
-        sb.data);
-  } else {
-    SourceMgr_reportNote(s->sm, tag->nameRange.start, "forward declaration of %s", sb.data);
-  }
-  StringBuffer_done(&sb);
+  StringBuffer_append(text, def ? "definition of " : "forward declaration of ");
+  QualType_printQuoted(tag->type, text);
+  if (def)
+    StringBuffer_append(text, " is not complete until the closing '}'");
+  memset(note, 0, sizeof(*note));
+  note->kind = DIAG_KIND_NOTE;
+  note->message = text->data;
+  note->primaryLoc = def ? def->nameRange.start : tag->nameRange.start;
+  return true;
+}
+
+void Sema_noteIncompleteType(Sema *s, QualType t) {
+  StringBuffer text;
+  StringBuffer_init(&text);
+  DiagnosticInfo note;
+  if (Sema_makeIncompleteTypeNote(s, t, &text, &note))
+    SourceMgr_reportDiagnostic(s->sm, &note);
+  StringBuffer_done(&text);
 }
 
 bool Sema_hasFlexibleArray(QualType t) {
@@ -154,19 +178,12 @@ checkEnumRedeclaration(Sema *s, const TagHead *head, QualType fixedType, const D
     QualType old = EnumType_fixedType(prev->type);
     if (QualType_isSame(QualType_unqualified(fixedType), old))
       return true;
-    StringBuffer now, was;
-    StringBuffer_init(&now);
-    StringBuffer_init(&was);
-    QualType_printQuoted(fixedType, &now);
-    QualType_printQuoted(old, &was);
-    SourceMgr_reportError(
-        s->sm,
+    Sema_error(
+        s,
         head->nameRange.start,
-        "enumeration redeclared with different underlying type %s (was %s)",
-        now.data,
-        was.data);
-    StringBuffer_done(&now);
-    StringBuffer_done(&was);
+        "enumeration redeclared with different underlying type %T (was %T)",
+        fixedType,
+        old);
   } else if (head->fixed != prevFixed) {
     SourceMgr_reportError(
         s->sm,
@@ -274,12 +291,8 @@ static QualType checkUnderlyingType(Sema *s, const TagHead *head) {
   TypeKind k = QualType_kind(head->fixedType);
   if (k >= TY_BOOL && k <= TY_UINT128)
     return head->fixedType;
-  StringBuffer sb;
-  StringBuffer_init(&sb);
-  QualType_printQuoted(head->fixedType, &sb);
-  SourceMgr_reportError(
-      s->sm, head->fixedLoc, "non-integral type %s is an invalid underlying type", sb.data);
-  StringBuffer_done(&sb);
+  Sema_error(
+      s, head->fixedLoc, "non-integral type %T is an invalid underlying type", head->fixedType);
   return TypeTable_builtin(s->types, TY_INT);
 }
 
@@ -297,7 +310,8 @@ static void appendTagTypeQuoted(Sema *s, QualType type, SMLoc loc, StringBuffer 
     return;
   }
   TypeKind k = QualType_kind(type);
-  StringBuffer_append(out, k == TY_ENUM ? "'enum" : k == TY_UNION ? "'union" : "'struct");
+  StringBuffer_pushBack(out, '\'');
+  StringBuffer_append(out, TypeKind_tagKeyword(k));
   StringBuffer_append(out, " (unnamed at ");
   StringBuffer_append(out, where);
   StringBuffer_append(out, ")'");
@@ -338,8 +352,14 @@ Decl *Sema_actOnTag(Sema *s, const TagHead *head) {
     if (!checkEnumRedeclaration(s, head, fixedType, prev))
       return head->use == TAG_DECLARATION ? prev : NULL;
   }
-  if (prev && head->use == TAG_REFERENCE)
+  if (prev && head->use == TAG_REFERENCE) {
+    // A structure or union takes the attributes as a declaration does (an enumeration returned
+    // above, ignoring them, as in Clang).
+    if (head->attrs.first)
+      Sema_processTagDeclarationAttrs(
+          s, &head->attrs, prev->type, !QualType_isComplete(prev->type));
     return prev;
+  }
   if (prev && head->use == TAG_DEFINITION) {
     Decl *nested = beingDefined(s, prev->type);
     Decl *def = nested ? NULL : definitionOf(prev);
@@ -393,12 +413,25 @@ Decl *Sema_actOnTag(Sema *s, const TagHead *head) {
     Scope_declare(&s->scopes, d, NS_TAG);
   else
     Scope_recordHidden(&s->scopes, d);
+  // C has no scope for members: a tag declared in a member's type is declared where the record
+  // is, and is one of the record's children (but in a prototype, which is a scope of its own).
+  if (Scope_currentKind(&s->scopes) != SCOPE_PROTOTYPE)
+    Sema_addTagChild(s, d);
   // Those of a definition are taken when its body starts.
   if (head->use != TAG_DEFINITION && head->attrs.first) {
-    DeclAttrs attrs;
-    Sema_processTagAttrs(s, &head->attrs, type, &attrs);
-    if (kind == TY_ENUM && EnumType_isFixed(type) && attrs.alignedAttr)
-      TypeTable_alignFixedEnum(s->types, type, attrs.alignedAttr);
+    Decl *first = TagType_decl(type);
+    if (kind == TY_ENUM && EnumType_isFixed(type) && !(first && first->u.tag.definition)) {
+      DeclAttrs attrs;
+      Sema_processTagAttrs(s, &head->attrs, type, &attrs);
+      if (attrs.alignedAttr)
+        TypeTable_alignFixedEnum(s->types, type, attrs.alignedAttr);
+      // What the definition then has, which a declaration after it does not report.
+      if (first)
+        first->u.tag.attrBits |= DeclAttrs_tagBits(&attrs);
+    } else {
+      Sema_processTagDeclarationAttrs(
+          s, &head->attrs, type, !QualType_isComplete(type) && !invalid);
+    }
   }
   return d;
 }
@@ -411,12 +444,12 @@ Decl *Sema_actOnTag(Sema *s, const TagHead *head) {
 /// \return the member of that name of the record being defined (perhaps of one of its anonymous
 ///   members), or NULL.
 static Decl *lookupMember(Sema *s, const Ident *id) {
-  SemaTags *t = s->tags_;
+  SemaTags *t = &s->tags_;
   UintptrVoidTableEntry *e = UintptrVoidTable_find(&t->index_, (uintptr_t)id);
   if (!e)
     return NULL;
   size_t i = (uintptr_t)e->value - 1;
-  if (i < SemaTags_top(s)->nameStart)
+  if (i < Sema_tagFrame(s)->nameStart)
     return NULL;
   return ((MemberName *)t->names_.data)[i].decl;
 }
@@ -427,7 +460,7 @@ static Decl *lookupMember(Sema *s, const Ident *id) {
 /// \param id The name.
 /// \param decl The member.
 static void addMemberName(Sema *s, Ident *id, Decl *decl) {
-  SemaTags *t = s->tags_;
+  SemaTags *t = &s->tags_;
   UintptrVoidTableEntry *e = UintptrVoidTable_find(&t->index_, (uintptr_t)id);
   MemberName n = {id, decl, e ? (uintptr_t)e->value : 0};
   size_t i = t->names_.used / sizeof(MemberName);
@@ -441,7 +474,7 @@ static void addMemberName(Sema *s, Ident *id, Decl *decl) {
 /// \param s The state.
 /// \param start The index of its first name.
 static void popMemberNames(Sema *s, size_t start) {
-  SemaTags *t = s->tags_;
+  SemaTags *t = &s->tags_;
   size_t count = t->names_.used / sizeof(MemberName);
   for (size_t i = count; i-- > start;) {
     const MemberName *n = &((const MemberName *)t->names_.data)[i];
@@ -462,12 +495,15 @@ void Sema_startRecord(Sema *s, Decl *tag, const TagHead *head) {
   f.tag = tag;
   f.type = QualType_unqualified(tag->type);
   f.kwLoc = head->kwLoc;
-  f.memberStart = s->tags_->members_.used / sizeof(RecordMember);
-  f.nameStart = s->tags_->names_.used / sizeof(MemberName);
+  f.memberStart = s->tags_.members_.used / sizeof(RecordMember);
+  f.nameStart = s->tags_.names_.used / sizeof(MemberName);
+  f.childStart = s->tags_.children_.used / sizeof(Decl *);
   f.packAtOpen = PragmaPack_current(&s->pack);
   f.invalid = tag->invalid;
   Sema_processTagAttrs(s, &head->attrs, tag->type, &f.keywordAttrs);
-  SemaTags_push(s, &f);
+  Sema_takeForwardAttrs(s, tag->type, &f.keywordAttrs);
+  f.keywordTransparent = AttrList_find(&head->attrs, ATTR_TRANSPARENT_UNION);
+  Sema_pushTagFrame(s, &f);
 }
 
 /// \param s The state.
@@ -489,28 +525,24 @@ static unsigned intWidthOf(Sema *s, QualType t) {
 /// \return the width, or -1 after an error, which makes the member invalid.
 static int verifyBitField(Sema *s, const Declarator *d, SMLoc loc, QualType type, Expr *width) {
   const char *name = d->ident ? d->ident->name->str.data : NULL;
-  StringBuffer sb;
-  StringBuffer_init(&sb);
-  int result = -1;
   if (!QualType_isIntegerType(type)) {
-    QualType_printQuoted(type, &sb);
     if (!QualType_isComplete(type) && QualType_kind(type) != TY_FUNCTION) {
-      SourceMgr_reportError(s->sm, loc, "field has incomplete type %s", sb.data);
+      Sema_error(s, loc, "field has incomplete type %T", type);
       Sema_noteIncompleteType(s, type);
     } else if (name) {
-      SourceMgr_reportError(s->sm, loc, "bit-field '%s' has non-integral type %s", name, sb.data);
+      Sema_error(s, loc, "bit-field '%s' has non-integral type %T", name, type);
     } else {
-      SourceMgr_reportError(s->sm, loc, "anonymous bit-field has non-integral type %s", sb.data);
+      Sema_error(s, loc, "anonymous bit-field has non-integral type %T", type);
     }
-    StringBuffer_done(&sb);
     return -1;
   }
   ConstValue v;
   ConstStatus status = Sema_checkConstant(s, width, CONST_BIT_WIDTH, &v);
-  if (status != CONST_STATUS_ICE && status != CONST_STATUS_FOLDED) {
-    StringBuffer_done(&sb);
+  if (status != CONST_STATUS_ICE && status != CONST_STATUS_FOLDED)
     return -1;
-  }
+  StringBuffer sb;
+  StringBuffer_init(&sb);
+  int result = -1;
   Int128 n = ConstValue_int(&v);
   bool isSigned = TypeTable_isSignedInteger(s->types, v.type);
   ConstValue_format(s->types, &v, &sb);
@@ -560,11 +592,7 @@ static bool checkFieldType(Sema *s, SMLoc loc, QualType *type) {
   while (QualType_kind(elem) == TY_ARRAY)
     elem = ArrayType_element(elem);
   if (QualType_kind(elem) != TY_FUNCTION && !QualType_isComplete(elem)) {
-    StringBuffer sb;
-    StringBuffer_init(&sb);
-    QualType_printQuoted(elem, &sb);
-    SourceMgr_reportError(s->sm, loc, "field has incomplete type %s", sb.data);
-    StringBuffer_done(&sb);
+    Sema_error(s, loc, "field has incomplete type %T", elem);
     Sema_noteIncompleteType(s, elem);
     return false;
   }
@@ -623,9 +651,10 @@ static void addMember(Sema *s, Decl *decl, int bitWidth, const DeclAttrs *a) {
   m.alignAs = a->alignAs;
   m.packed = a->packed;
   m.decl = decl;
-  GrowableBuffer_append(&s->tags_->members_, &m, sizeof(m));
+  GrowableBuffer_append(&s->tags_.members_, &m, sizeof(m));
+  Sema_addTagChild(s, decl);
   if (decl->invalid)
-    SemaTags_top(s)->invalid = true;
+    Sema_tagFrame(s)->invalid = true;
 }
 
 Decl *Sema_actOnField(Sema *s, const DeclSpec *spec, Declarator *d, Expr *bitWidth) {
@@ -662,7 +691,7 @@ Decl *Sema_actOnField(Sema *s, const DeclSpec *spec, Declarator *d, Expr *bitWid
   SMRange range = {ds.any ? ds.range.start : d->range.start, d->range.end};
   SMRange nameRange = d->ident ? d->nameRange : (SMRange){loc, loc};
   Decl *decl = Decl_create(s->alloc, DECL_FIELD, d->ident, nameRange, range, type);
-  Sema_applyDeclAttrs(decl, &attrs, d);
+  Sema_applyDeclAttrs(s, decl, &attrs, d);
   decl->packed = attrs.packed;
   if (invalid)
     decl->invalid = true;
@@ -719,14 +748,14 @@ static bool injectAnonymousMembers(Sema *s, QualType type) {
           s->sm,
           member->nameRange.start,
           "member of anonymous %s redeclares '%s'",
-          QualType_kind(type) == TY_UNION ? "union" : "struct",
+          TypeKind_tagKeyword(QualType_kind(type)),
           id->name->str.data);
       SourceMgr_reportNote(s->sm, prev->nameRange.start, "previous declaration is here");
       ok = false;
       continue;
     }
     addMemberName(s, id, member);
-    ++SemaTags_top(s)->injectedNames;
+    ++Sema_tagFrame(s)->injectedNames;
   }
   GrowableBuffer_done(&stack);
   return ok;
@@ -751,7 +780,7 @@ void Sema_actOnMemberNoDeclarators(Sema *s, const DeclSpec *ds) {
     DeclAttrs attrs;
     Sema_processDeclAttrs(s, DECL_FIELD, ds, &d, false, &type, &attrs);
     Decl *decl = Decl_create(s->alloc, DECL_FIELD, NULL, d.nameRange, ds->range, type);
-    Sema_applyDeclAttrs(decl, &attrs, &d);
+    Sema_applyDeclAttrs(s, decl, &attrs, &d);
     decl->packed = attrs.packed;
     if (!injectAnonymousMembers(s, type) || attrs.invalid)
       decl->invalid = true;
@@ -812,19 +841,15 @@ static bool checkMembers(Sema *s, TagFrame *f, RecordMember *members, size_t cou
       continue;
     }
     if (k == TY_ARRAY && ArrayType_bound(t) == ARRAY_BOUND_UNKNOWN) {
-      StringBuffer sb;
-      StringBuffer_init(&sb);
-      QualType_printQuoted(t, &sb);
       if (!isUnion && !last) {
-        SourceMgr_reportError(
-            s->sm,
+        Sema_error(
+            s,
             memberLoc(d),
-            "flexible array member '%s' with type %s is not at the end of struct",
+            "flexible array member '%s' with type %T is not at the end of struct",
             memberName(d),
-            sb.data);
+            t);
         SourceMgr_reportNote(
             s->sm, memberLoc(members[i + 1].decl), "next field declaration is here");
-        StringBuffer_done(&sb);
         d->invalid = f->invalid = true;
         continue;
       }
@@ -841,23 +866,18 @@ static bool checkMembers(Sema *s, TagFrame *f, RecordMember *members, size_t cou
             "flexible array member '%s' not allowed in otherwise empty struct",
             memberName(d));
       }
-      StringBuffer_done(&sb);
       flexible = true;
     } else if (Sema_hasFlexibleArray(t)) {
       flexible = true;
       if (!isUnion && !last) {
-        StringBuffer sb;
-        StringBuffer_init(&sb);
-        QualType_printQuoted(t, &sb);
-        SourceMgr_reportWarning(
-            s->sm,
+        Sema_warning(
+            s,
             memberLoc(d),
             WARN_VARIABLE_SIZED_TYPE_NOT_AT_END,
-            "field '%s' with variable sized type %s not at the end of a struct or class is a GNU "
+            "field '%s' with variable sized type %T not at the end of a struct or class is a GNU "
             "extension",
             memberName(d),
-            sb.data);
-        StringBuffer_done(&sb);
+            t);
       } else if (!isUnion) {
         SourceMgr_reportWarning(
             s->sm,
@@ -885,15 +905,15 @@ static bool layoutTakes(const RecordMember *m, bool last) {
 }
 
 void Sema_finishRecord(Sema *s, Decl *tag, const AttrList *attrs) {
-  SemaTags *tags = s->tags_;
-  TagFrame *f = SemaTags_top(s);
+  SemaTags *tags = &s->tags_;
+  TagFrame *f = Sema_tagFrame(s);
   assert(f->tag == tag && "the record being defined");
   RecordMember *members = (RecordMember *)tags->members_.data + f->memberStart;
   size_t count = tags->members_.used / sizeof(RecordMember) - f->memberStart;
   bool flexible = checkMembers(s, f, members, count);
 
   DeclAttrs after;
-  Sema_processTagAttrs(s, attrs, tag->type, &after);
+  Sema_processTagAttrsAt(s, attrs, tag->type, TAG_ATTRS_AFTER_BRACE, members, count, &after);
   RecordAttrs ra;
   memset(&ra, 0, sizeof(ra));
   ra.packed = f->keywordAttrs.packed || after.packed;
@@ -930,7 +950,7 @@ void Sema_finishRecord(Sema *s, Decl *tag, const AttrList *attrs) {
       ++nonBitFields;
   }
   if (!nonBitFields) {
-    const char *what = QualType_kind(f->type) == TY_UNION ? "union" : "struct";
+    const char *what = TypeKind_tagKeyword(QualType_kind(f->type));
     if (!count) {
       SourceMgr_reportWarning(
           s->sm, f->kwLoc, WARN_EMPTY_STRUCT, "empty %s is a GNU extension", what);
@@ -940,78 +960,22 @@ void Sema_finishRecord(Sema *s, Decl *tag, const AttrList *attrs) {
     }
   }
 
+  if (after.transparentUnion)
+    RecordType_setTransparentUnion(tag->type);
+  if (f->keywordTransparent)
+    Sema_recheckTransparentUnion(s, f->keywordTransparent, tag->type, true, members, count);
+  if (first) {
+    first->u.tag.attrBits |= DeclAttrs_tagBits(&f->keywordAttrs) | DeclAttrs_tagBits(&after);
+    first->u.tag.definition = tag;
+  }
+
   popMemberNames(s, f->nameStart);
   tags->members_.used = f->memberStart * sizeof(RecordMember);
-  SemaTags_pop(s);
-}
-
-// ---------------------------------------------------------------------------------------------
-// The end of the translation unit
-
-/// The state of an object at the end of the translation unit, by its first declaration: bits.
-enum {
-  /// One of its declarations is a definition.
-  TENTATIVE_DEFINED = 1,
-  /// A tentative definition of it was seen (walking the declarations backwards): the earlier
-  /// ones do not act as its definition.
-  TENTATIVE_SEEN = 2,
-};
-
-void Sema_actOnEndOfTranslationUnit(Sema *s) {
-  size_t count = Scope_fileDeclCount(&s->scopes);
-  // Linear: the state of each object, keyed by its first declaration.
-  UintptrVoidTable state;
-  UintptrVoidTable_init(&state);
-  for (size_t i = 0; i < count; ++i) {
-    const Decl *d = Scope_fileDecl(&s->scopes, i);
-    if (d->kind == DECL_VAR && d->definition == DEF_FULL)
-      UintptrVoidTable_set(&state, (uintptr_t)d->first, (void *)(uintptr_t)TENTATIVE_DEFINED);
-  }
-  // The last tentative definition of each object without a definition acts as one: found
-  // backwards, checked in order.
-  GrowableBuffer acting;
-  GrowableBuffer_init(&acting, 16 * sizeof(Decl *));
-  for (size_t i = count; i-- > 0;) {
-    Decl *d = Scope_fileDecl(&s->scopes, i);
-    if (d->kind != DECL_VAR || d->definition != DEF_TENTATIVE)
-      continue;
-    UintptrVoidTableEntry *e = UintptrVoidTable_find(&state, (uintptr_t)d->first);
-    uintptr_t bits = e ? (uintptr_t)e->value : 0;
-    UintptrVoidTable_set(&state, (uintptr_t)d->first, (void *)(bits | TENTATIVE_SEEN));
-    if (!bits && !d->invalid)
-      GrowableBuffer_append(&acting, &d, sizeof(d));
-  }
-  UintptrVoidTable_done(&state);
-  for (size_t i = acting.used / sizeof(Decl *); i-- > 0;) {
-    Decl *d = ((Decl **)acting.data)[i];
-    QualType t = d->type;
-    if (QualType_kind(t) == TY_ARRAY && ArrayType_bound(t) == ARRAY_BOUND_UNKNOWN) {
-      SourceMgr_reportWarning(
-          s->sm,
-          d->nameRange.start,
-          WARN_TENTATIVE_INCOMPLETE_ARRAY,
-          "tentative array definition assumed to have one element");
-      d->type = TypeTable_array(s->types, ArrayType_element(t), ARRAY_BOUND_CONSTANT, 1, NULL);
-      continue;
-    }
-    if (QualType_isComplete(t))
-      continue;
-    d->invalid = true;
-    // The type of an invalid tag (a recovery) was reported already.
-    TypeKind k = QualType_kind(t);
-    if ((k == TY_STRUCT || k == TY_UNION || k == TY_ENUM) && TagType_decl(t) &&
-        TagType_decl(t)->invalid)
-      continue;
-    StringBuffer sb;
-    StringBuffer_init(&sb);
-    QualType_printQuoted(t, &sb);
-    SourceMgr_reportError(
-        s->sm,
-        d->nameRange.start,
-        "tentative definition has type %s that is never completed",
-        sb.data);
-    StringBuffer_done(&sb);
-    Sema_noteIncompleteType(s, t);
-  }
-  GrowableBuffer_done(&acting);
+  Sema_setTagChildren(
+      s,
+      tag,
+      (Decl **)tags->children_.data + f->childStart,
+      tags->children_.used / sizeof(Decl *) - f->childStart);
+  tags->children_.used = f->childStart * sizeof(Decl *);
+  Sema_popTagFrame(s);
 }

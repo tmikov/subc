@@ -26,11 +26,11 @@ struct Decl;
 
 /// The kind of an expression node.
 typedef enum ExprKind {
-  /// An integer constant (C11 6.4.4.1): Expr::u.literal.
+  /// An integer constant (C11 6.4.4.1): Expr::u.intLiteral.
   EXPR_INT_LITERAL,
-  /// A floating constant (C11 6.4.4.2): Expr::u.literal.
+  /// A floating constant (C11 6.4.4.2): Expr::u.floatLiteral.
   EXPR_FLOAT_LITERAL,
-  /// A character constant (C11 6.4.4.4): Expr::u.literal.
+  /// A character constant (C11 6.4.4.4): Expr::u.intLiteral.
   EXPR_CHAR_LITERAL,
   /// A reference to an enumeration constant: Expr::u.enumConst.
   EXPR_ENUM_CONST,
@@ -162,18 +162,25 @@ typedef struct Expr {
   SMLoc loc;
   /// What the kind needs.
   union {
-    /// EXPR_INT_LITERAL, EXPR_FLOAT_LITERAL, EXPR_CHAR_LITERAL.
+    /// EXPR_INT_LITERAL, EXPR_CHAR_LITERAL.
     struct {
-      /// The value, of the literal's type.
-      ConstValue value;
-    } literal;
+      /// The value, of the literal's type (Expr::type), as ConstValue_int() gives it (see
+      /// Expr_constValue()).
+      Int128 value;
+    } intLiteral;
+    /// EXPR_FLOAT_LITERAL.
+    struct {
+      /// The value, of the literal's type, in the compilation's arena.
+      const ConstValue *value;
+    } floatLiteral;
     /// EXPR_ENUM_CONST.
     struct {
       /// The enumeration constant (DECL_ENUM_CONST).
       struct Decl *decl;
-      /// Its value when the reference was made: an expression keeps the type and the value the
-      /// constant had then, also after its enumeration is completed.
-      ConstValue value;
+      /// Its value when the reference was made, of the type it had then (Expr::type): an
+      /// expression keeps them, also after its enumeration is completed (see
+      /// Expr_constValue()).
+      Int128 value;
     } enumConst;
     /// EXPR_PAREN.
     struct {
@@ -237,6 +244,21 @@ typedef struct Expr {
 static inline bool Expr_hasFlag(const Expr *e, unsigned flag) {
   return e && (e->flags & flag);
 }
+
+/// \param e An integer or character literal, or a reference to an enumeration constant (must not
+///   be NULL).
+/// \return its value, of its type, as ConstValue_int() gives it.
+static inline Int128 Expr_intValue(const Expr *e) {
+  return e->kind == EXPR_ENUM_CONST ? e->u.enumConst.value : e->u.intLiteral.value;
+}
+
+/// The value of a literal or of a reference to an enumeration constant.
+///
+/// \param e An integer, floating or character literal, or a reference to an enumeration
+///   constant (must not be NULL).
+/// \param tt The compilation's types (must not be NULL).
+/// \param out Receives the value, of the type of \p e (must not be NULL).
+void Expr_constValue(const Expr *e, TypeTable *tt, ConstValue *out);
 
 /// \param op A binary operator.
 /// \return whether it is a comparison: `<`, `>`, `<=`, `>=`, `==` or `!=`.

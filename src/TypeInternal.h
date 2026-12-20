@@ -5,7 +5,7 @@
 /// The representation of the types of a TypeTable, shared by the files that implement Type.h.
 /// Nothing else may include it, but the unit tests (for TypeTable_setDegenerateHash()).
 
-#include "Type.h"
+#include "RecordLayout.h"
 
 /// A type. Made only by the table; never changed once made, except a record or an enumeration
 /// when it is completed, an enumeration with a fixed underlying type by `aligned` (see
@@ -50,6 +50,11 @@ typedef struct Type {
       /// a form of (itself, or the one whose qualified or canonical form it is); NULL for the
       /// other bounds.
       const struct Type *vlaOrigin;
+      /// Of a canonical array, what is known of its size (ArraySizeState), computed when first
+      /// asked for, so that a query on N nested arrays costs O(N) once and O(1) after.
+      unsigned char sizeState;
+      /// Of a canonical array whose ArraySizeState is ARRAY_SIZE_KNOWN, its size in bytes.
+      uint64_t byteSize;
     } array;
     /// TY_FUNCTION.
     struct {
@@ -89,9 +94,14 @@ typedef struct Type {
       unsigned fixedAligned;
       /// Whether a complete record is invalid (see TypeTable_completeInvalidRecord()).
       bool invalid;
+      /// Whether a complete union is transparent (see RecordType_setTransparentUnion()).
+      bool transparent;
       /// Where an anonymous tag is declared, as diagnostics print it (see TagType_setWhere());
       /// NULL if not given.
       const char *where;
+      /// The typedef name that names an anonymous tag (see TagType_setTypedefName()); NULL for
+      /// none.
+      const UniqString *typedefName;
       /// The declaration that made it (see TagType_setDecl()); NULL until one is set.
       struct Decl *decl;
     } tag;

@@ -175,9 +175,13 @@ static void parseStructDeclaration(Parser *p) {
       }
       Expr *width = NULL;
       if (Parser_tryConsume(p, TOK_COLON)) {
+        unsigned bad = p->badNumbers_;
         width = Parser_parseConstantExpression(p);
         if (!width)
           Parser_skipUntil(p, TOK_SEMI, 0, PARSER_SKIP_STOP_BEFORE_MATCH);
+        // A malformed constant (reported) drops Clang's width: the member is not a bit-field.
+        else if (p->badNumbers_ != bad)
+          width = NULL;
       }
       Parser_parseDeclaratorAttributes(p, d);
       Parser_finishDeclarator(p, d, base);
@@ -223,7 +227,7 @@ static SMLoc parseRecordBody(Parser *p, Decl *tag, const TagHead *head) {
   if (!Parser_openBracket(p, &br))
     return p->prevEnd_;
   Sema_startRecord(p->sema_, tag, head);
-  const char *kind = head->keyword == KW_union ? "union" : "struct";
+  const char *kind = Keyword_spelling(head->keyword);
   while (Parser_kind(p) != TOK_RBRACE && Parser_kind(p) != TOK_EOF) {
     if (Parser_kind(p) == TOK_SEMI) {
       extraSemi(p, kind);
@@ -301,9 +305,13 @@ static COMPILER_NEVER_INLINE SMLoc parseEnumBody(Parser *p, Decl *tag, const Tag
     Expr *value = NULL;
     bool hasEqual = Parser_tryConsume(p, TOK_EQ);
     if (hasEqual) {
+      unsigned bad = p->badNumbers_;
       value = Parser_parseConstantExpression(p);
       if (!value)
         Parser_skipUntil(p, TOK_COMMA, TOK_RBRACE, PARSER_SKIP_STOP_BEFORE_MATCH);
+      // A malformed constant (reported) drops Clang's value: the constant takes the next one.
+      else if (p->badNumbers_ != bad)
+        value = NULL;
     }
     Sema_actOnEnumerator(p->sema_, id, range, value, &attrs);
     if (Parser_kind(p) == TOK_IDENT) {
@@ -388,7 +396,7 @@ static void parseTagSpecifier(Parser *p, DeclSpec *ds, DeclaratorContext context
   AttrList_init(&head->attrs);
   Parser_parseAttributes(p, &head->attrs, 0);
   bool isEnum = head->keyword == KW_enum;
-  const char *kindName = isEnum ? "enum" : head->keyword == KW_union ? "union" : "struct";
+  const char *kindName = Keyword_spelling(head->keyword);
   TypeSpecType tst = isEnum ? TST_ENUM : head->keyword == KW_union ? TST_UNION : TST_STRUCT;
   int kind = Parser_kind(p);
   if (isEnum && kind != TOK_IDENT && kind != TOK_LBRACE && kind != TOK_COLON) {

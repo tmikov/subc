@@ -4,7 +4,7 @@
 /// offsets in bits would not fit 64 bits, at the largest size accepted and the smallest
 /// rejected.
 
-#include "Type.h"
+#include "RecordLayout.h"
 
 #include "test_common.h"
 

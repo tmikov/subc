@@ -137,6 +137,12 @@ WARNING_KIND(WARN_TYPEDEF_WITHOUT_NAME, EXT_WARN)
 WARNING_KIND(WARN_STATIC_MAIN, WARNING)
 /// `main` declared `_Noreturn`.
 WARNING_KIND(WARN_NORETURN_MAIN, EXT_WARN)
+/// `main` declared with `...`.
+WARNING_KIND(WARN_VARIADIC_MAIN, EXT_WARN)
+/// `main` declared with one parameter.
+WARNING_KIND(WARN_MAIN_ONE_ARG, WARNING)
+/// An object named `main` with external linkage.
+WARNING_KIND(WARN_MAIN_VARIABLE, WARNING)
 /// An attribute Clang does not know (on the target).
 WARNING_KIND(WARN_UNKNOWN_ATTRIBUTE, WARNING)
 /// An attribute that has no effect where it is written (Clang's -Wignored-attributes).
@@ -182,5 +188,8 @@ WARNING_KIND(WARN_VARIABLE_SIZED_TYPE_NOT_AT_END, EXT_WARN)
 WARNING_KIND(WARN_DECL_IN_PARAM_LIST, WARNING)
 /// `tentative array definition assumed to have one element`.
 WARNING_KIND(WARN_TENTATIVE_INCOMPLETE_ARRAY, WARNING)
+/// A tentative definition with `static` of an incomplete type other than an array (C11 6.9.2p3),
+/// which GCC accepts and Clang reports with an extension warning.
+WARNING_KIND(WARN_TENTATIVE_INCOMPLETE_TYPE, EXT_WARN)
 
 #undef WARNING_KIND

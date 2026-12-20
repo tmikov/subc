@@ -422,7 +422,7 @@ static void testConstantLogicalWithEnum(void) {
       Decl *d = Decl_create(
           &f.pp.alloc, DECL_ENUM_CONST, IdentTable_get(&f.idents, name), none, none, intType);
       d->implicit = true;
-      ConstValue_initInt(&d->u.enumConst.value, &f.types, intType, Int128_fromS64(2 - k));
+      Decl_setEnumValue(d, &f.types, intType, Int128_fromS64(2 - k));
       TEST_ASSERT(Sema_declare(&f.sema, d), "the constant is declared");
     }
     ParserFixture_parseExpr(&f);

@@ -363,7 +363,22 @@ static void skipMalformedDecl(Parser *p) {
   }
 }
 
+/// Give the parentheses and the square brackets the depths they had before a skipped body, whose
+/// own may be left open (see Parser_skipFunctionBody()).
+///
+/// \param p The parser.
+/// \param parens The depth of the parentheses before the body.
+/// \param squares The depth of the square brackets before the body.
+static void restoreDepths(Parser *p, int parens, int squares) {
+  if (p->cutOff_)
+    return;
+  TokenStream_setDepth(p->ts_, TOK_LPAREN, parens);
+  TokenStream_setDepth(p->ts_, TOK_LBRACKET, squares);
+}
+
 void Parser_skipFunctionBody(Parser *p) {
+  int parens = TokenStream_depth(p->ts_, TOK_LPAREN);
+  int squares = TokenStream_depth(p->ts_, TOK_LBRACKET);
   ParserBracket body;
   if (!Parser_openBracket(p, &body))
     return;
@@ -372,12 +387,14 @@ void Parser_skipFunctionBody(Parser *p) {
     case TOK_RBRACE:
       if (TokenStream_depth(p->ts_, TOK_LBRACE) == body.depth) {
         Parser_consume(p);
+        restoreDepths(p, parens, squares);
         return;
       }
       Parser_consume(p);
       continue;
     case TOK_EOF:
       Parser_closeBracket(p, &body);
+      restoreDepths(p, parens, squares);
       return;
     case CTOK_PRAGMA_PACK:
       Parser_applyPragma(p);

@@ -699,6 +699,21 @@ bool TypeTable_isSignedInteger(const TypeTable *tt, QualType t) {
   }
 }
 
+/// What is known of the size of a canonical array type (Type::u.array.sizeState). Only what
+/// cannot change is recorded: an incomplete element type can be completed later.
+enum ArraySizeState {
+  /// Not known yet, or not constant because an element type is incomplete for now.
+  ARRAY_SIZE_UNKNOWN,
+  /// Constant and not too large: Type::u.array.byteSize holds it.
+  ARRAY_SIZE_KNOWN,
+  /// Constant, but too large (see QualType_isTooLarge()).
+  ARRAY_SIZE_TOO_LARGE,
+  /// Not constant: the bound of the array, or of an array element, is not constant.
+  ARRAY_SIZE_NOT_CONSTANT,
+};
+
+static unsigned arraySizeState(const Type *t);
+
 /// \param t A canonical type, unqualified.
 /// \return whether it is a complete object type.
 static bool typeIsComplete(const Type *t) {
@@ -706,9 +721,15 @@ static bool typeIsComplete(const Type *t) {
   case TY_VOID:
   case TY_FUNCTION:
     return false;
-  case TY_ARRAY:
-    return t->u.array.bound != ARRAY_BOUND_UNKNOWN &&
-        typeIsComplete(t->u.array.elem.type->canon.type);
+  case TY_ARRAY: {
+    if (t->u.array.bound == ARRAY_BOUND_UNKNOWN)
+      return false;
+    // A constant size known means complete, without walking the elements again.
+    unsigned state = arraySizeState(t);
+    if (state == ARRAY_SIZE_KNOWN || state == ARRAY_SIZE_TOO_LARGE)
+      return true;
+    return typeIsComplete(t->u.array.elem.type->canon.type);
+  }
   case TY_STRUCT:
   case TY_UNION:
   case TY_ENUM:
@@ -724,14 +745,63 @@ bool QualType_isComplete(QualType t) {
   return typeIsComplete(t.type->canon.type);
 }
 
+static bool typeIsTooLarge(const Type *t);
+static uint64_t typeSize(const Type *t);
+
 /// \param t A canonical type, unqualified.
 /// \return whether it is a complete object type of constant size.
+static bool typeHasConstantSize(const Type *t);
+
+/// Compute what is known of the size of a canonical array type, and record what cannot change.
+///
+/// \param t A canonical array type, unqualified.
+/// \return its ArraySizeState.
+static unsigned arraySizeState(const Type *t) {
+  Type *a = (Type *)t;
+  if (a->u.array.sizeState != ARRAY_SIZE_UNKNOWN)
+    return a->u.array.sizeState;
+  if (t->u.array.bound != ARRAY_BOUND_CONSTANT) {
+    a->u.array.sizeState = ARRAY_SIZE_NOT_CONSTANT;
+    return ARRAY_SIZE_NOT_CONSTANT;
+  }
+  const Type *elem = t->u.array.elem.type->canon.type;
+  if (elem->kind == TY_ALIGNED)
+    elem = elem->u.aligned.underlying;
+  uint64_t elemSize;
+  if (elem->kind == TY_ARRAY) {
+    unsigned es = arraySizeState(elem);
+    if (es != ARRAY_SIZE_KNOWN) {
+      // The state of an element still unknown (incomplete) is not recorded.
+      if (es != ARRAY_SIZE_UNKNOWN)
+        a->u.array.sizeState = (unsigned char)es;
+      return es;
+    }
+    elemSize = elem->u.array.byteSize;
+  } else {
+    if (!typeIsComplete(elem))
+      return ARRAY_SIZE_UNKNOWN;
+    if (typeIsTooLarge(elem)) {
+      a->u.array.sizeState = ARRAY_SIZE_TOO_LARGE;
+      return ARRAY_SIZE_TOO_LARGE;
+    }
+    elemSize = typeSize(elem);
+  }
+  // size * elemSize >= TYPE_SIZE_LIMIT, without overflow.
+  if (elemSize != 0 && t->u.array.size > (TYPE_SIZE_LIMIT - 1) / elemSize) {
+    a->u.array.sizeState = ARRAY_SIZE_TOO_LARGE;
+  } else {
+    a->u.array.byteSize = t->u.array.size * elemSize;
+    a->u.array.sizeState = ARRAY_SIZE_KNOWN;
+  }
+  return a->u.array.sizeState;
+}
+
 static bool typeHasConstantSize(const Type *t) {
   if (t->kind == TY_ALIGNED)
     t = t->u.aligned.underlying;
   if (t->kind == TY_ARRAY) {
-    return t->u.array.bound == ARRAY_BOUND_CONSTANT &&
-        typeHasConstantSize(t->u.array.elem.type->canon.type);
+    unsigned state = arraySizeState(t);
+    return state == ARRAY_SIZE_KNOWN || state == ARRAY_SIZE_TOO_LARGE;
   }
   return typeIsComplete(t);
 }
@@ -744,9 +814,12 @@ bool QualType_hasConstantSize(QualType t) {
 /// \return its size in bytes.
 static uint64_t typeSize(const Type *t) {
   switch (t->kind) {
-  case TY_ARRAY:
-    assert(t->u.array.bound == ARRAY_BOUND_CONSTANT && "the array has no constant size");
-    return t->u.array.size * typeSize(t->u.array.elem.type->canon.type);
+  case TY_ARRAY: {
+    unsigned state = arraySizeState(t);
+    assert(state == ARRAY_SIZE_KNOWN && "the array has no constant size");
+    (void)state;
+    return t->u.array.byteSize;
+  }
   case TY_ALIGNED:
     return typeSize(t->u.aligned.underlying);
   default:
@@ -760,14 +833,11 @@ static uint64_t typeSize(const Type *t) {
 static bool typeIsTooLarge(const Type *t) {
   switch (t->kind) {
   case TY_ARRAY: {
-    const Type *elem = t->u.array.elem.type->canon.type;
-    if (typeIsTooLarge(elem))
-      return true;
-    if (t->u.array.bound != ARRAY_BOUND_CONSTANT || !typeHasConstantSize(elem))
-      return false;
-    // size * elemSize >= TYPE_SIZE_LIMIT, without overflow.
-    uint64_t elemSize = typeSize(elem);
-    return elemSize != 0 && t->u.array.size > (TYPE_SIZE_LIMIT - 1) / elemSize;
+    unsigned state = arraySizeState(t);
+    if (state == ARRAY_SIZE_KNOWN || state == ARRAY_SIZE_TOO_LARGE)
+      return state == ARRAY_SIZE_TOO_LARGE;
+    // Without a constant size, too large only through its element.
+    return typeIsTooLarge(t->u.array.elem.type->canon.type);
   }
   case TY_ALIGNED:
     return typeIsTooLarge(t->u.aligned.underlying);
@@ -860,6 +930,13 @@ static const Type *canonFunction(QualType t) {
 
 QualType FunctionType_return(QualType t) {
   return canonFunction(t)->u.function.ret;
+}
+
+QualType FunctionType_returnAsWritten(QualType t) {
+  QualType bare = desugarTop(t);
+  if (bare.type->kind != TY_FUNCTION)
+    return FunctionType_return(t);
+  return bare.type->u.function.ret;
 }
 
 size_t FunctionType_paramCount(QualType t) {

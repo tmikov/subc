@@ -6,7 +6,8 @@
 /// acts on gives a declaration, with Clang 18's checks and diagnostics, and the attributes of
 /// type names and of structures, unions and enumerations.
 
-#include "Sema.h"
+#include "RecordLayout.h"
+#include "SemaExpr.h"
 
 /// What the attributes of one declaration give it (see Sema_processDeclAttrs()).
 typedef struct DeclAttrs {
@@ -42,7 +43,7 @@ typedef struct DeclAttrs {
   /// Whether an attribute subc rejects (ATTR_REJECT, a mode it does not support) makes the
   /// declaration invalid.
   bool invalid;
-  /// The attributes Clang keeps on the declaration (see Decl::attrs), in the compilation's
+  /// The attributes Clang keeps on the declaration (see DeclExtra::attrs), in the compilation's
   /// arena; NULL if none.
   const Attr **kept;
   /// The number of \c kept.
@@ -76,7 +77,9 @@ typedef struct DeclAttrs {
 ///   to be marked 'inline', attribute ignored`; `overloadable` on what is not a function the
 ///   error `'overloadable' attribute only applies to functions`;
 /// - `transparent_union` on what is not a typedef of a union is `'transparent_union' attribute
-///   only applies to unions`;
+///   only applies to unions`; on a typedef of a union not defined `transparent_union attribute can
+///   only be applied to a union definition; attribute ignored`; a union defined is checked (see
+///   Sema_checkTransparentUnion()) and becomes transparent (see RecordType_setTransparentUnion());
 /// - `mode` on a function is `'mode' attribute only applies to variables, enums, typedefs, and
 ///   non-static data members`; an integer mode (`QI`, `HI`, `SI`, `DI`, `TI`, `word`, `byte`,
 ///   `pointer`, `unwind_word`, spelled with or without `__`) gives the integer type of its width
@@ -107,10 +110,11 @@ void Sema_processDeclAttrs(
 
 /// Record on \p decl what its attributes give, and its asm label (on an object or a function).
 ///
+/// \param s The state, whose arena takes the rarer data (see DeclExtra) (must not be NULL).
 /// \param decl The declaration (must not be NULL).
 /// \param a What Sema_processDeclAttrs() gave (must not be NULL).
 /// \param d Its declarator (must not be NULL).
-void Sema_applyDeclAttrs(Decl *decl, const DeclAttrs *a, const Declarator *d);
+void Sema_applyDeclAttrs(Sema *s, Decl *decl, const DeclAttrs *a, const Declarator *d);
 
 /// The check of Clang's CheckAlignasUnderalignment() on an object with `_Alignas` and a complete
 /// type: the largest of its `_Alignas` and `aligned` values, unless 0, must not be less than the
@@ -145,11 +149,86 @@ void Sema_checkTypeNameAttrs(Sema *s, const DeclSpec *ds, const Declarator *d, Q
 /// structure or union is subc's error `'ms_struct' attribute is not supported` (invalid), on an
 /// enumeration Clang's warning; unknown and other-language attributes as on a declaration.
 ///
+/// `transparent_union` on a union is taken as after the keyword of its definition (see
+/// Sema_processTagAttrsAt()).
+///
 /// \param s The state (must not be NULL).
 /// \param attrs The attributes, in the order written (must not be NULL).
 /// \param tag The structure, union or enumeration type.
 /// \param out Receives what they give (must not be NULL); DeclAttrs::kept is not set.
 void Sema_processTagAttrs(Sema *s, const AttrList *attrs, QualType tag, DeclAttrs *out);
+
+/// Where the attributes of a structure, union or enumeration are written.
+typedef enum TagAttrPlace {
+  /// After the keyword of a definition.
+  TAG_ATTRS_HEAD,
+  /// After the keyword of a declaration or a reference, which is not a definition.
+  TAG_ATTRS_DECLARATION,
+  /// After the closing brace of a definition, its members known.
+  TAG_ATTRS_AFTER_BRACE,
+} TagAttrPlace;
+
+/// Take the attributes of a structure, union or enumeration as Sema_processTagAttrs() does,
+/// `transparent_union` on a union as Clang's handleTransparentUnionAttr() takes it where it is
+/// written: after the keyword of a definition it is recorded (DeclAttrs::transparentUnion) and
+/// checked at the closing brace (see Sema_recheckTransparentUnion()); on a declaration that is
+/// not a definition it is `transparent_union attribute can only be applied to a union definition;
+/// attribute ignored`; after the closing brace the union is checked (see
+/// Sema_checkTransparentUnion()).
+///
+/// \param s The state (must not be NULL).
+/// \param attrs The attributes, in the order written (must not be NULL).
+/// \param tag The structure, union or enumeration type.
+/// \param place Where they are written.
+/// \param members For TAG_ATTRS_AFTER_BRACE, the members of the record; NULL otherwise.
+/// \param count The number of \p members.
+/// \param out Receives what they give (must not be NULL); DeclAttrs::kept is not set.
+void Sema_processTagAttrsAt(
+    Sema *s,
+    const AttrList *attrs,
+    QualType tag,
+    TagAttrPlace place,
+    const RecordMember *members,
+    size_t count,
+    DeclAttrs *out);
+
+/// Check that a union can be transparent, as Clang's handleTransparentUnionAttr() does, each
+/// failure a warning that ends in `transparent_union attribute ignored`: at least one member
+/// (`transparent union definition must contain at least one field; ...` at \p a); a first member
+/// not of a floating type (`first field of a transparent union cannot have floating point type
+/// 'T'; ...` at it); then, if the first member's type is complete, every other member of a
+/// complete type of the same size and of an alignment no larger (`size of field 'c' (8 bits) does
+/// not match the size of the first field in transparent union; ...`, `alignment of field ...`,
+/// with the note `size of first field is 32 bits` at the first member).
+///
+/// \param s The state (must not be NULL).
+/// \param a The attribute (must not be NULL).
+/// \param members The members of the union, with their declarations.
+/// \param count Their number.
+/// \return whether the union can be transparent: no failure, and a first member of complete type.
+bool Sema_checkTransparentUnion(Sema *s, const Attr *a, const RecordMember *members, size_t count);
+
+/// Clang takes the first `transparent_union` after the keyword of a structure or union a second
+/// time, without its arguments: at the end of the declaration, or for a definition at the end of
+/// its closing brace (after the record's own warnings). On a structure it is `'transparent_union'
+/// attribute only applies to unions` again; on a union declared without a definition
+/// `transparent_union attribute can only be applied to a union definition; attribute ignored`
+/// again; a union defined is checked (see Sema_checkTransparentUnion()) and made transparent (see
+/// RecordType_setTransparentUnion()).
+///
+/// \param s The state (must not be NULL).
+/// \param a The attribute (must not be NULL).
+/// \param tag The structure or union type, complete for a definition.
+/// \param definition Whether the declaration is a definition.
+/// \param members For a definition, its members; NULL otherwise.
+/// \param count The number of \p members.
+void Sema_recheckTransparentUnion(
+    Sema *s,
+    const Attr *a,
+    QualType tag,
+    bool definition,
+    const RecordMember *members,
+    size_t count);
 
 /// The type the `mode` attribute of an enumeration gives it, as Clang's AddModeAttr() does for
 /// an enumeration without a fixed underlying type: the integer type of the mode's width, signed
@@ -160,5 +239,55 @@ void Sema_processTagAttrs(Sema *s, const AttrList *attrs, QualType tag, DeclAttr
 /// \param type Receives the type (must not be NULL).
 /// \return false after an error: the enumeration keeps the type it would have without it.
 bool Sema_enumModeType(Sema *s, const Attr *mode, QualType *type);
+
+/// The attributes of a tag that a declaration after its definition reports if the definition
+/// does not have them (Decl::u.tag.attrBits).
+enum {
+  /// `packed`.
+  TAG_ATTR_PACKED = 1,
+  /// `aligned`.
+  TAG_ATTR_ALIGNED = 2,
+  /// `deprecated`.
+  TAG_ATTR_DEPRECATED = 4,
+  /// `unused`.
+  TAG_ATTR_UNUSED = 8,
+  /// `may_alias`.
+  TAG_ATTR_MAY_ALIAS = 16,
+  /// `mode` on an enumeration.
+  TAG_ATTR_MODE = 32,
+  /// `ms_struct` on a structure or union.
+  TAG_ATTR_MS_STRUCT = 64,
+};
+
+/// \param a What the attributes of a tag give.
+/// \return the TAG_ATTR_* bits of what they give.
+unsigned DeclAttrs_tagBits(const DeclAttrs *a);
+
+/// Take the attributes after the keyword of a declaration of, or a reference to, a structure,
+/// union or enumeration that is not a definition (see Sema_processTagAttrsAt()), then, on a
+/// structure or union, the first `transparent_union` again, as Clang does (see
+/// Sema_recheckTransparentUnion()). For one not defined yet, on the macOS targets, where the
+/// definition takes them as Clang has it, `packed` and the largest `aligned` are recorded on the
+/// first declaration of the tag (see Sema_takeForwardAttrs()); GCC drops them, and so do the
+/// Linux targets. Each kept attribute is recorded on the first declaration (Decl::u.tag.attrBits).
+///
+/// After the definition, the attributes cannot change the tag: each that Clang keeps on a tag
+/// (TAG_ATTR_*), once its own checks pass, is the warning `attribute declaration must precede
+/// definition` with the note `previous definition is here`, unless the definition has it (as
+/// in Clang, `ms_struct` then is not subc's error); the others give their own diagnostics.
+///
+/// \param s The state (must not be NULL).
+/// \param attrs The attributes after the keyword (must not be NULL).
+/// \param type The tag's type.
+/// \param forward Whether the tag is not defined yet (and the declaration valid).
+void Sema_processTagDeclarationAttrs(Sema *s, const AttrList *attrs, QualType type, bool forward);
+
+/// Add to what the attributes after the keyword of a definition give those its earlier
+/// declarations recorded (see Sema_actOnTag()): `packed`, and the largest `aligned`.
+///
+/// \param s The state (must not be NULL).
+/// \param type The type of the tag being defined.
+/// \param a What the attributes after its keyword give; updated (must not be NULL).
+void Sema_takeForwardAttrs(Sema *s, QualType type, DeclAttrs *a);
 
 #endif // SEMAATTR_H

@@ -346,8 +346,126 @@ static void testOther(void) {
   ParserFixture_done(&f);
 }
 
+/// \param f The fixture, parsed.
+/// \param name A tag.
+/// \return the visible declaration of the tag \p name.
+static Decl *lookupTag(ParserFixture *f, const char *name) {
+  const UniqString *s = StringTable_getString(&f->pp.idents, StringRef_fromCString(name));
+  return Scope_lookup(IdentTable_get(&f->idents, s), NS_TAG);
+}
+
+/// \param d A declaration.
+/// \param kind The kind it must have.
+/// \param name Its name, or NULL for an unnamed one.
+/// \return whether \p d is of \p kind and named \p name.
+static bool isDecl(const Decl *d, DeclKind kind, const char *name) {
+  if (d->kind != kind)
+    return false;
+  return name ? d->ident && strcmp(Decl_name(d), name) == 0 : !d->ident;
+}
+
+/// The children of a tag's definition, in order, as in Clang 18's AST: a record's members
+/// (anonymous ones and invalid ones included), the tags declared in them, its `_Static_assert`s;
+/// an enumeration's constants, one declared in a prototype included, a dropped one left out.
+static void testTagChildren(void) {
+  ParserFixture f;
+  ParserFixture_init(
+      &f,
+      "x86_64-linux-gnu",
+      "struct A {\n"
+      "  int a;\n"
+      "  struct B { int b; } bb;\n"
+      "  _Static_assert(1, \"m\");\n"
+      "  struct { int c; };\n"
+      "  enum E { X, Y, X } e;\n"
+      "  struct Inc i;\n"
+      "};\n"
+      "void f(enum P { Q, R } p);\n");
+  ParserFixture_parse(&f);
+  ParserFixture_expectDiags(
+      &f,
+      "error 6:18 redefinition of enumerator 'X' / note 6:12 previous definition is here / "
+      "error 7:14 field has incomplete type 'struct Inc' / note 7:10 forward declaration of "
+      "'struct Inc' / "
+      "warning 9:13 declaration of 'enum P' will not be visible outside of this function");
+  const Decl *a = lookupTag(&f, "A");
+  TEST_ASSERT(a->definition == DEF_FULL && a->u.tag.childCount == 10, "A has 10 children");
+  Decl *const *c = a->u.tag.children;
+  TEST_ASSERT(isDecl(c[0], DECL_FIELD, "a"), "a");
+  TEST_ASSERT(isDecl(c[1], DECL_TAG, "B") && c[1] == lookupTag(&f, "B"), "the tag B");
+  TEST_ASSERT(isDecl(c[2], DECL_FIELD, "bb"), "bb");
+  TEST_ASSERT(isDecl(c[3], DECL_STATIC_ASSERT, NULL), "the assertion");
+  TEST_ASSERT(isDecl(c[4], DECL_TAG, NULL) && isDecl(c[5], DECL_FIELD, NULL), "anonymous");
+  TEST_ASSERT(isDecl(c[6], DECL_TAG, "E") && isDecl(c[7], DECL_FIELD, "e"), "E and e");
+  TEST_ASSERT(isDecl(c[8], DECL_TAG, "Inc"), "the tag Inc, declared there");
+  TEST_ASSERT(isDecl(c[9], DECL_FIELD, "i") && c[9]->invalid, "the invalid member");
+  const Decl *b = c[1];
+  TEST_ASSERT(b->u.tag.childCount == 1 && isDecl(b->u.tag.children[0], DECL_FIELD, "b"), "b");
+  const Decl *anon = c[4];
+  TEST_ASSERT(anon->u.tag.childCount == 1, "the anonymous structure's member");
+  const Decl *e = c[6];
+  TEST_ASSERT(e->u.tag.childCount == 2, "the dropped constant left out");
+  TEST_ASSERT(
+      isDecl(e->u.tag.children[0], DECL_ENUM_CONST, "X") &&
+          isDecl(e->u.tag.children[1], DECL_ENUM_CONST, "Y"),
+      "X and Y");
+  // Declared in a prototype, closed since: reachable through the function's parameter.
+  const Decl *fn = lastDecl(&f, "f");
+  const Decl *p = TagType_decl(fn->u.function.params[0]->type);
+  TEST_ASSERT(p && p->u.tag.childCount == 2, "the constants of P");
+  TEST_ASSERT(isDecl(p->u.tag.children[1], DECL_ENUM_CONST, "R"), "R");
+  ParserFixture_done(&f);
+}
+
+/// The definitions of an entity, kept on its first declaration: the latest, the latest valid
+/// one (a redefinition is linked but invalid), the latest tentative one.
+static void testDefinitions(void) {
+  ParserFixture f;
+  ParserFixture_init(
+      &f,
+      "x86_64-linux-gnu",
+      "void f(void);\n"
+      "void f(void) {}\n"
+      "void f(void) {}\n"
+      "int x;\n"
+      "extern int x;\n"
+      "int x;\n"
+      "extern int x;\n");
+  ParserFixture_parse(&f);
+  ParserFixture_expectDiags(
+      &f, "error 3:6 redefinition of 'f' / note 2:6 previous definition is here");
+  Decl *f3 = lastDecl(&f, "f");
+  Decl *f2 = f3->prev;
+  const DeclDefs *fd = Decl_defs(f3);
+  TEST_ASSERT(f3->invalid && fd->last == f3 && fd->lastValid == f2, "f: the redefinition last");
+  Decl *x4 = lastDecl(&f, "x");
+  TEST_ASSERT(x4->prev && x4->prev->prev, "x linked");
+  const DeclDefs *xd = Decl_defs(x4);
+  TEST_ASSERT(!xd->last && xd->lastTentative == x4->prev, "x: the second tentative definition");
+  ParserFixture_done(&f);
+}
+
+/// A definition made invalid once declared (an incomplete result type) is no longer the latest
+/// valid definition of its function.
+static void testLateInvalidDefinition(void) {
+  ParserFixture f;
+  ParserFixture_init(&f, "x86_64-linux-gnu", "struct S;\nstruct S f(void) {}\n");
+  ParserFixture_parse(&f);
+  ParserFixture_expectDiags(
+      &f,
+      "error 2:10 incomplete result type 'struct S' in function definition / "
+      "note 1:8 forward declaration of 'struct S'");
+  Decl *fn = lastDecl(&f, "f");
+  TEST_ASSERT(fn->invalid && Decl_defs(fn)->last == fn, "f is invalid, the last definition");
+  TEST_ASSERT(Decl_defs(fn)->lastValid == NULL, "no valid definition");
+  ParserFixture_done(&f);
+}
+
 int test_sema_decl_main(void) {
   testStates();
   testOther();
+  testTagChildren();
+  testDefinitions();
+  testLateInvalidDefinition();
   return 0;
 }

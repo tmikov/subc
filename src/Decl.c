@@ -4,6 +4,7 @@
 #include "Decl.h"
 
 #include <assert.h>
+#include <limits.h>
 #include <string.h>
 
 Decl *Decl_create(
@@ -39,7 +40,8 @@ void Decl_setParams(
     fn->u.function.params = BumpAlloc_alloc(alloc, count * sizeof(Decl *));
     memcpy(fn->u.function.params, params, count * sizeof(Decl *));
   }
-  fn->u.function.paramCount = count;
+  assert(count <= UINT_MAX && "too many parameters");
+  fn->u.function.paramCount = (unsigned)count;
   fn->u.function.hasPrototype = hasPrototype;
 }
 
@@ -60,4 +62,30 @@ void Decl_setParamType(
 const char *Decl_name(const Decl *d) {
   assert(d->ident && "an unnamed declaration");
   return d->ident->name->data;
+}
+
+const DeclExtra *Decl_extra(const Decl *d) {
+  static const DeclExtra kNone = {{NULL, 0}, {NULL, 0}, NULL, NULL, NULL, 0, NULL, 0};
+  return d->extra ? d->extra : &kNone;
+}
+
+DeclExtra *Decl_extraForWrite(Decl *d, BumpAlloc *alloc) {
+  if (!d->extra) {
+    d->extra = BumpAlloc_alloc(alloc, sizeof(DeclExtra));
+    memset(d->extra, 0, sizeof(*d->extra));
+  }
+  return d->extra;
+}
+
+void Decl_enumValue(const Decl *d, TypeTable *tt, ConstValue *out) {
+  assert(d->kind == DECL_ENUM_CONST && "not an enumeration constant");
+  ConstValue_initInt(out, tt, d->type, d->u.enumConst.value);
+}
+
+void Decl_setEnumValue(Decl *d, TypeTable *tt, QualType type, Int128 value) {
+  assert(d->kind == DECL_ENUM_CONST && "not an enumeration constant");
+  ConstValue v;
+  ConstValue_initInt(&v, tt, type, value);
+  d->type = type;
+  d->u.enumConst.value = ConstValue_int(&v);
 }

@@ -7,6 +7,7 @@
 /// call. Not part of the parser's interface.
 
 #include "Parser.h"
+#include "SemaExpr.h"
 
 #include <stdbool.h>
 #include <stddef.h>

@@ -4,9 +4,9 @@
 /// \file SemaExprInternal.h
 /// What the files of sema's expressions share (SemaExpr.c, SemaExprWarn.c, SemaConst.c): the
 /// warnings about operators, called as the nodes are made, and the folding they need. Not part
-/// of sema's interface.
+/// of sema's interface; named `Sema_*` as it is (see Sema.h).
 
-#include "Sema.h"
+#include "SemaExpr.h"
 
 /// Clang's DiagnoseBinOpPrecedence() for the warnings on by default: a comparison as an operand
 /// of `&`, `^` or `|` (`& has lower precedence than ==; == will be evaluated first`, with two
@@ -19,7 +19,7 @@
 /// \param opLoc Where it is.
 /// \param lhs The left operand, before its conversions.
 /// \param rhs The right operand, before its conversions.
-void SemaExprWarn_precedence(Sema *s, ExprOp op, SMLoc opLoc, const Expr *lhs, const Expr *rhs);
+void Sema_warnPrecedence(Sema *s, ExprOp op, SMLoc opLoc, const Expr *lhs, const Expr *rhs);
 
 /// Clang's diagnoseLogicalNotOnLHSofCheck(): `!x` as the left operand of a comparison or of
 /// `&`, where neither x nor the right operand is known to be 0 or 1: `logical not is only
@@ -29,7 +29,7 @@ void SemaExprWarn_precedence(Sema *s, ExprOp op, SMLoc opLoc, const Expr *lhs, c
 /// \param op The operator: a comparison or EXPR_OP_AND.
 /// \param lhs The left operand.
 /// \param rhs The right operand.
-void SemaExprWarn_logicalNot(Sema *s, ExprOp op, const Expr *lhs, const Expr *rhs);
+void Sema_warnLogicalNot(Sema *s, ExprOp op, const Expr *lhs, const Expr *rhs);
 
 /// Clang's warning for `&&` or `||` whose left operand is an integer (not `_Bool`) and whose
 /// right operand folds to a value other than 0 and 1: `use of logical '&&' with constant
@@ -42,7 +42,7 @@ void SemaExprWarn_logicalNot(Sema *s, ExprOp op, const Expr *lhs, const Expr *rh
 /// \param opLoc The operator.
 /// \param lhs The left operand, before its conversions.
 /// \param rhs The right operand, before its conversions.
-void SemaExprWarn_constantLogicalOperand(
+void Sema_warnConstantLogicalOperand(
     Sema *s,
     ExprOp op,
     SMLoc opLoc,
@@ -60,7 +60,7 @@ void SemaExprWarn_constantLogicalOperand(
 /// \param opLoc The `^`.
 /// \param lhs The converted left operand.
 /// \param rhs The converted right operand.
-void SemaExprWarn_xorAsPow(Sema *s, SMLoc opLoc, const Expr *lhs, const Expr *rhs);
+void Sema_warnXorAsPow(Sema *s, SMLoc opLoc, const Expr *lhs, const Expr *rhs);
 
 /// Clang's checks of the conversion of the condition of `?:` to a boolean (its
 /// CheckImplicitConversion() to `_Bool`): a floating literal (or its negation) other than 0 and
@@ -74,7 +74,7 @@ void SemaExprWarn_xorAsPow(Sema *s, SMLoc opLoc, const Expr *lhs, const Expr *rh
 ///
 /// \param s The state.
 /// \param cond The condition, before its conversion.
-void SemaExprWarn_condition(Sema *s, const Expr *cond);
+void Sema_warnCondition(Sema *s, const Expr *cond);
 
 /// Clang's DiagnoseUnusedExprResult() for the left operand of a comma, whose value is unused: a
 /// comparison is `relational comparison result unused` (`equality`, `inequality`) at its
@@ -87,10 +87,10 @@ void SemaExprWarn_condition(Sema *s, const Expr *cond);
 ///
 /// \param s The state.
 /// \param lhs The left operand.
-void SemaExprWarn_unusedLeft(Sema *s, const Expr *lhs);
+void Sema_warnUnusedLeft(Sema *s, const Expr *lhs);
 
 /// Clang's DiagnoseBadShiftValues() for its warning on by default in every context: a `<<`
-/// whose operands both fold (see SemaConst_fold()), the right one to a count below the width of
+/// whose operands both fold (see Sema_foldConstant()), the right one to a count below the width of
 /// the left one's type, the left one to a value that is signed and not negative, whose result
 /// loses bits beyond the sign bit: `signed shift result (0x200000000) requires 35 bits to
 /// represent, but 'int' only has 32 bits`. Its other warnings are given only where Clang's
@@ -101,7 +101,7 @@ void SemaExprWarn_unusedLeft(Sema *s, const Expr *lhs);
 /// \param opLoc The `<<`.
 /// \param lhs The promoted left operand.
 /// \param rhs The promoted right operand.
-void SemaExprWarn_shiftOverflow(Sema *s, SMLoc opLoc, const Expr *lhs, const Expr *rhs);
+void Sema_warnShiftOverflow(Sema *s, SMLoc opLoc, const Expr *lhs, const Expr *rhs);
 
 /// Fold \p e to an integer as Clang's EvaluateAsInt() folds an operand for a warning: without a
 /// diagnostic, evaluated as Sema_checkConstant() evaluates it, failing if the evaluation fails
@@ -113,7 +113,7 @@ void SemaExprWarn_shiftOverflow(Sema *s, SMLoc opLoc, const Expr *lhs, const Exp
 /// \param e An expression.
 /// \param out Receives the value, an integer.
 /// \return whether \p e folded.
-bool SemaConst_fold(Sema *s, const Expr *e, ConstValue *out);
+bool Sema_foldConstant(Sema *s, const Expr *e, ConstValue *out);
 
 /// Evaluate \p e as Clang's EvaluateAsRValue() does for a note: without a diagnostic, as
 /// Sema_checkConstant() evaluates it, failing if the evaluation fails (an operand that is not a
@@ -124,6 +124,6 @@ bool SemaConst_fold(Sema *s, const Expr *e, ConstValue *out);
 /// \param e An expression.
 /// \param out Receives the value, an integer or a floating value.
 /// \return whether \p e has a value.
-bool SemaConst_evaluate(Sema *s, const Expr *e, ConstValue *out);
+bool Sema_evaluateConstant(Sema *s, const Expr *e, ConstValue *out);
 
 #endif // SEMAEXPRINTERNAL_H

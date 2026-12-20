@@ -62,6 +62,8 @@ void Scope_pop(Scopes *scopes) {
     Decl **head = chainOf(d->ident, d->ns_);
     assert(*head == d && "a declaration leaves its chain in the reverse order");
     *head = d->shadowed;
+    // Not visible any more: it may be made visible again in another scope.
+    d->scopeDepth_ = 0;
   }
   VoidVector_resize(&scopes->visible_, start, NULL);
   --scopes->depth_;

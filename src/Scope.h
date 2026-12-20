@@ -75,7 +75,8 @@ void Scopes_done(Scopes *scopes);
 void Scope_push(Scopes *scopes, ScopeKind kind);
 
 /// Close the current scope: every declaration it made visible leaves its identifier's chain, so
-/// that the one it shadowed is visible again.
+/// that the one it shadowed is visible again, and may be made visible again in another scope (the
+/// parameters of a definition, in the scope of its body).
 ///
 /// \param scopes The stack, with a scope open (must not be NULL).
 void Scope_pop(Scopes *scopes);

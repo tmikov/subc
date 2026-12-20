@@ -3,6 +3,7 @@
 /// redeclarations, the declared types of parameters against the function type's parameter
 /// types, and a tag's type and a member leading back to their declarations.
 
+#include "RecordLayout.h"
 #include "Sema.h"
 
 #include "SemaFixture.h"

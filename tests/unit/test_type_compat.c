@@ -5,7 +5,7 @@
 /// sugar that is the same type as what it stands for: `__typeof__` and the qualifiers written on
 /// parameters; and enumerations with a fixed underlying type.
 
-#include "Type.h"
+#include "RecordLayout.h"
 
 #include "test_common.h"
 

@@ -64,7 +64,7 @@ static const AttrInfo kAttrs[] = {
     {"assert_shared_lock", ATTR_OTHER, ATTR_DROP, ATTR_FLAG_KEPT_FUNCTION},
     {"assume", ATTR_OTHER, ATTR_DROP, ATTR_FLAG_KEPT_FUNCTION},
     {"assume_aligned", ATTR_OTHER, ATTR_DROP, ATTR_FLAG_GCC | ATTR_FLAG_KEPT_FUNCTION},
-    {"availability", ATTR_OTHER, ATTR_DROP, 0},
+    {"availability", ATTR_OTHER, ATTR_DROP, ATTR_FLAG_KEPT_FUNCTION | ATTR_FLAG_KEPT_OBJECT},
     {"available_only_in_default_eval_method", ATTR_OTHER, ATTR_DROP, 0},
     {"blocks", ATTR_OTHER, ATTR_DROP, 0},
     {"bounded", ATTR_OTHER, ATTR_DROP, ATTR_FLAG_TYPE},
@@ -492,11 +492,15 @@ void AttrList_appendList(AttrList *list, AttrList *other) {
 }
 
 bool AttrList_has(const AttrList *list, AttrKind kind) {
+  return AttrList_find(list, kind) != NULL;
+}
+
+const Attr *AttrList_find(const AttrList *list, AttrKind kind) {
   for (const Attr *a = list->first; a; a = a->next) {
     if (a->kind == kind)
-      return true;
+      return a;
   }
-  return false;
+  return NULL;
 }
 
 bool AttrList_hasRejected(const AttrList *list) {

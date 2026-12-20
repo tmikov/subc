@@ -1,4 +1,4 @@
-// RUN: { o() { echo "== $*"; %subc -fsyntax-only -ferror-limit=0 "$@" %s 2>&1 | grep -E '^[^ ]+:[0-9]+:[0-9]+: '; }; echo BEGIN; o; o --target=aarch64-linux-gnu; echo END; } | %filecheck %s
+// RUN: { o() { echo "== $*"; %subc -fsyntax-only -ferror-limit=0 "$@" %s 2>&1 | grep -E '^[^ ]+:[0-9]+:[0-9]+: '; }; echo BEGIN; o --target=x86_64-linux-gnu; o --target=aarch64-linux-gnu; echo END; } | %filecheck %s
 
 // GNU attributes through the parser, with Clang 18's diagnostics: each position GCC allows
 // (before, among and after the specifiers, after a `*`, in parentheses, after a declarator and
@@ -198,7 +198,7 @@ int s3 = 1e;
 int s4 = (0x) + [1e];
 
 // CHECK: {{^}}BEGIN{{$}}
-// CHECK-NEXT: {{^}}== {{$}}
+// CHECK-NEXT: {{^}}== --target=x86_64-linux-gnu{{$}}
 // CHECK-NEXT: {{.*}}.c:16:23: warning: unknown attribute 'foo' ignored
 // CHECK-NEXT: {{.*}}.c:17:23: warning: unknown attribute 'foo' ignored
 // CHECK-NEXT: {{.*}}.c:18:23: warning: unknown attribute 'algned' ignored

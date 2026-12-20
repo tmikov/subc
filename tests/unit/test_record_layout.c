@@ -4,7 +4,7 @@
 /// constants (GCC 13 and Clang 18), their compatibility, member lookup through anonymous
 /// members, member traversal, the identity of records and the alignment of objects.
 
-#include "Type.h"
+#include "RecordLayout.h"
 
 #include "LayoutFixture.h"
 #include "test_common.h"

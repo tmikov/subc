@@ -212,15 +212,18 @@ Expr *Sema_actOnLiteral(Sema *s, const CToken *tok) {
   case CTOK_INT_CONST: {
     QualType t = intLiteralType(s, tok);
     e = Expr_create(s->alloc, EXPR_INT_LITERAL, t, tok->range, tok->range.start);
-    ConstValue_initInt(
-        &e->u.literal.value, tt, t, Int128_fromU64(hostmax_to_uintmax_t(tok->u.intConst.value)));
+    ConstValue v;
+    ConstValue_initInt(&v, tt, t, Int128_fromU64(hostmax_to_uintmax_t(tok->u.intConst.value)));
+    e->u.intLiteral.value = ConstValue_int(&v);
     return finish(e);
   }
   case CTOK_FLOAT_CONST: {
     char suffix = tok->u.floatConst.suffix;
     QualType t = builtin(s, suffix == 'f' ? TY_FLOAT : suffix == 'L' ? TY_LDOUBLE : TY_DOUBLE);
     e = Expr_create(s->alloc, EXPR_FLOAT_LITERAL, t, tok->range, tok->range.start);
-    ConstValue_fromFloatLiteral(tt, tok->range, t, &e->u.literal.value);
+    ConstValue *v = BumpAlloc_alloc(s->alloc, sizeof(ConstValue));
+    ConstValue_fromFloatLiteral(tt, tok->range, t, v);
+    e->u.floatLiteral.value = v;
     return finish(e);
   }
   case TOK_CHAR_CONST: {
@@ -231,7 +234,9 @@ Expr *Sema_actOnLiteral(Sema *s, const CToken *tok) {
     Int128 value =
         encoding == LITERAL_ENCODING_ORDINARY ? Int128_fromS64((int32_t)v) : Int128_fromU64(v);
     e = Expr_create(s->alloc, EXPR_CHAR_LITERAL, t, tok->range, tok->range.start);
-    ConstValue_initInt(&e->u.literal.value, tt, t, value);
+    ConstValue cv;
+    ConstValue_initInt(&cv, tt, t, value);
+    e->u.intLiteral.value = ConstValue_int(&cv);
     return finish(e);
   }
   default:
@@ -244,7 +249,7 @@ bool Sema_literalValue(const Expr *e, uint64_t *value) {
   e = Expr_ignoreParens(e);
   if (e->kind != EXPR_INT_LITERAL)
     return false;
-  *value = ConstValue_int(&e->u.literal.value).lo;
+  *value = e->u.intLiteral.value.lo;
   return true;
 }
 
@@ -370,11 +375,7 @@ Expr *Sema_actOnUnary(Sema *s, ExprOp op, SMLoc opLoc, Expr *operand) {
     break;
   case EXPR_OP_NOT:
     if (!QualType_isIntegerType(operand->type)) {
-      StringBuffer sb;
-      StringBuffer_init(&sb);
-      QualType_printQuoted(operand->type, &sb);
-      SourceMgr_reportError(s->sm, opLoc, "invalid argument type %s to unary expression", sb.data);
-      StringBuffer_done(&sb);
+      Sema_error(s, opLoc, "invalid argument type %T to unary expression", operand->type);
       return NULL;
     }
     operand = promote(s, operand);
@@ -407,15 +408,7 @@ Expr *Sema_actOnUnary(Sema *s, ExprOp op, SMLoc opLoc, Expr *operand) {
 /// \param lhs The left operand.
 /// \param rhs The right operand.
 static void invalidOperands(Sema *s, SMLoc loc, const Expr *lhs, const Expr *rhs) {
-  StringBuffer a, b;
-  StringBuffer_init(&a);
-  StringBuffer_init(&b);
-  QualType_printQuoted(lhs->type, &a);
-  QualType_printQuoted(rhs->type, &b);
-  SourceMgr_reportError(
-      s->sm, loc, "invalid operands to binary expression (%s and %s)", a.data, b.data);
-  StringBuffer_done(&a);
-  StringBuffer_done(&b);
+  Sema_error(s, loc, "invalid operands to binary expression (%T and %T)", lhs->type, rhs->type);
 }
 
 Expr *Sema_actOnBinary(Sema *s, ExprOp op, SMLoc opLoc, Expr *lhs, Expr *rhs) {
@@ -426,7 +419,7 @@ Expr *Sema_actOnBinary(Sema *s, ExprOp op, SMLoc opLoc, Expr *lhs, Expr *rhs) {
       "arithmetic operands");
   SMRange range = spanning(lhs, rhs);
   QualType type;
-  SemaExprWarn_precedence(s, op, opLoc, lhs, rhs);
+  Sema_warnPrecedence(s, op, opLoc, lhs, rhs);
   switch (op) {
   case EXPR_OP_MUL:
   case EXPR_OP_DIV:
@@ -439,14 +432,14 @@ Expr *Sema_actOnBinary(Sema *s, ExprOp op, SMLoc opLoc, Expr *lhs, Expr *rhs) {
   case EXPR_OP_XOR:
   case EXPR_OP_OR:
     if (op == EXPR_OP_AND)
-      SemaExprWarn_logicalNot(s, op, lhs, rhs);
+      Sema_warnLogicalNot(s, op, lhs, rhs);
     if (!QualType_isIntegerType(lhs->type) || !QualType_isIntegerType(rhs->type)) {
       invalidOperands(s, opLoc, lhs, rhs);
       return NULL;
     }
     type = usualArithmetic(s, &lhs, &rhs);
     if (op == EXPR_OP_XOR)
-      SemaExprWarn_xorAsPow(s, opLoc, lhs, rhs);
+      Sema_warnXorAsPow(s, opLoc, lhs, rhs);
     break;
   case EXPR_OP_SHL:
   case EXPR_OP_SHR:
@@ -458,7 +451,7 @@ Expr *Sema_actOnBinary(Sema *s, ExprOp op, SMLoc opLoc, Expr *lhs, Expr *rhs) {
     rhs = promote(s, rhs);
     type = lhs->type;
     if (op == EXPR_OP_SHL)
-      SemaExprWarn_shiftOverflow(s, opLoc, lhs, rhs);
+      Sema_warnShiftOverflow(s, opLoc, lhs, rhs);
     break;
   case EXPR_OP_LT:
   case EXPR_OP_GT:
@@ -466,19 +459,19 @@ Expr *Sema_actOnBinary(Sema *s, ExprOp op, SMLoc opLoc, Expr *lhs, Expr *rhs) {
   case EXPR_OP_GE:
   case EXPR_OP_EQ:
   case EXPR_OP_NE:
-    SemaExprWarn_logicalNot(s, op, lhs, rhs);
+    Sema_warnLogicalNot(s, op, lhs, rhs);
     usualArithmetic(s, &lhs, &rhs);
     type = builtin(s, TY_INT);
     break;
   case EXPR_OP_LAND:
   case EXPR_OP_LOR:
-    SemaExprWarn_constantLogicalOperand(s, op, opLoc, lhs, rhs);
+    Sema_warnConstantLogicalOperand(s, op, opLoc, lhs, rhs);
     lhs = promote(s, lhs);
     rhs = promote(s, rhs);
     type = builtin(s, TY_INT);
     break;
   case EXPR_OP_COMMA:
-    SemaExprWarn_unusedLeft(s, lhs);
+    Sema_warnUnusedLeft(s, lhs);
     type = rhs->type;
     break;
   default:
@@ -504,7 +497,7 @@ Expr *Sema_actOnConditional(
   assert(
       QualType_isArithmeticType(cond->type) && QualType_isArithmeticType(lhs->type) &&
       QualType_isArithmeticType(rhs->type) && "arithmetic operands");
-  SemaExprWarn_condition(s, cond);
+  Sema_warnCondition(s, cond);
   cond = promote(s, cond);
   QualType type = usualArithmetic(s, &lhs, &rhs);
   Expr *e = Expr_create(s->alloc, EXPR_CONDITIONAL, type, spanning(cond, rhs), questionLoc);
@@ -594,16 +587,8 @@ static bool checkTraitOperand(Sema *s, Keyword spelling, SMLoc loc, QualType t) 
     return true;
   }
   if (!QualType_isComplete(t)) {
-    StringBuffer sb;
-    StringBuffer_init(&sb);
-    QualType_printQuoted(t, &sb);
-    SourceMgr_reportError(
-        s->sm,
-        loc,
-        "invalid application of '%s' to an incomplete type %s",
-        traitName(spelling),
-        sb.data);
-    StringBuffer_done(&sb);
+    Sema_error(
+        s, loc, "invalid application of '%s' to an incomplete type %T", traitName(spelling), t);
     Sema_noteIncompleteType(s, t);
     return false;
   }

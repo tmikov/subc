@@ -197,6 +197,11 @@ void AttrList_appendList(AttrList *list, AttrList *other);
 bool AttrList_has(const AttrList *list, AttrKind kind);
 
 /// \param list A list (must not be NULL).
+/// \param kind A kind.
+/// \return the first attribute of \p list of kind \p kind, or NULL.
+const Attr *AttrList_find(const AttrList *list, AttrKind kind);
+
+/// \param list A list (must not be NULL).
 /// \return whether an attribute of \p list is one subc rejects where it is written (see
 ///   ATTR_REJECT).
 bool AttrList_hasRejected(const AttrList *list);

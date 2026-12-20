@@ -5,6 +5,7 @@
 #include "LayoutFixture.h"
 
 #include "PragmaPack.h"
+#include "RecordLayout.h"
 #include "TestSourceMgr.h"
 #include "Type.h"
 #include "xmalloc.h"

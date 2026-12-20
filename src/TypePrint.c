@@ -105,10 +105,17 @@ static void printName(Printer *p, const Type *t, StringBuffer *out) {
   case TY_STRUCT:
   case TY_UNION:
   case TY_ENUM: {
-    const char *keyword = t->kind == TY_STRUCT ? "struct" : t->kind == TY_UNION ? "union" : "enum";
+    const char *keyword = TypeKind_tagKeyword(t->kind);
+    // Named by a typedef: `struct T` as written, `T` as Clang prints the canonical type.
+    if (!t->u.tag.tag && t->u.tag.typedefName && p->desugar) {
+      StringBuffer_append(out, t->u.tag.typedefName->data);
+      return;
+    }
     StringBuffer_append(out, keyword);
     StringBuffer_pushBack(out, ' ');
-    if (t->u.tag.tag) {
+    if (!t->u.tag.tag && t->u.tag.typedefName) {
+      StringBuffer_append(out, t->u.tag.typedefName->data);
+    } else if (t->u.tag.tag) {
       StringBuffer_append(out, t->u.tag.tag->data);
     } else {
       StringBuffer_append(out, "(unnamed ");
@@ -230,6 +237,11 @@ static void printWith(Printer *p, QualType t, StringBuffer *out) {
   StringBuffer_init(&decl);
   printType(p, t, &decl, out);
   StringBuffer_done(&decl);
+}
+
+const char *TypeKind_tagKeyword(TypeKind kind) {
+  assert((kind == TY_STRUCT || kind == TY_UNION || kind == TY_ENUM) && "not a tag kind");
+  return kind == TY_STRUCT ? "struct" : kind == TY_UNION ? "union" : "enum";
 }
 
 void QualType_print(QualType t, StringBuffer *out) {

@@ -3,7 +3,8 @@
 
 /// \file SemaTagInternal.h
 /// What the parts of sema that take structures, unions and enumerations share (SemaTag.c,
-/// SemaEnum.c): the frame of a definition being parsed. Not part of sema's interface.
+/// SemaEnum.c): the frame of a definition being parsed. Not part of sema's interface; named
+/// `Sema_*` as it is (see Sema.h).
 
 #include "SemaTag.h"
 
@@ -20,6 +21,8 @@ typedef struct TagFrame {
   size_t memberStart;
   /// The index of its first name in SemaTags::names_.
   size_t nameStart;
+  /// For a structure or union, the index of its first child in SemaTags::children_.
+  size_t childStart;
   /// The number of the names of its anonymous members' members that it took.
   unsigned injectedNames;
   /// The `#pragma pack` value at its opening brace.
@@ -36,22 +39,48 @@ typedef struct TagFrame {
   QualType headType;
   /// Whether an enumeration was completed at its head by `mode` (it has no fixed type).
   bool modeAtHead;
+  /// For a structure or union, the first `transparent_union` after its keyword, checked again at
+  /// its closing brace (see Sema_recheckTransparentUnion()); NULL for none.
+  const Attr *keywordTransparent;
 } TagFrame;
 
 /// \param s The state, with a definition being parsed.
 /// \return the frame of the innermost definition being parsed.
-TagFrame *SemaTags_top(Sema *s);
+TagFrame *Sema_tagFrame(Sema *s);
 
 /// Start a definition.
 ///
 /// \param s The state.
 /// \param frame Its frame, copied.
-void SemaTags_push(Sema *s, const TagFrame *frame);
+void Sema_pushTagFrame(Sema *s, const TagFrame *frame);
 
 /// End the innermost definition.
 ///
 /// \param s The state, with a definition being parsed.
-void SemaTags_pop(Sema *s);
+void Sema_popTagFrame(Sema *s);
+
+/// Give the declaration that defines a tag its children (Decl::u.tag.children), copied to the
+/// compilation's arena.
+///
+/// \param s The state.
+/// \param tag The declaration.
+/// \param children Its children, in order.
+/// \param count Their number.
+void Sema_setTagChildren(Sema *s, Decl *tag, Decl *const *children, size_t count);
+
+/// Record whether the name of a function made visible at file scope is an overload set there
+/// (Decl::overloadSet), from its own `overloadable` (but for an entity whose first declaration is
+/// invalid) and the functions it hides.
+///
+/// \param d The function.
+void Sema_updateOverloadSet(Decl *d);
+
+/// Make a definition invalid after it was declared (an incomplete result type), so that the
+/// state of its entity (see DeclDefs) and of its name (Decl::overloadSet) no longer counts it as
+/// valid.
+///
+/// \param d The definition, of an object or a function.
+void Sema_invalidateDefinition(Decl *d);
 
 /// The specifiers of a declaration of a tag alone that apply to nothing (Clang's
 /// ParsedFreeStandingDeclSpec(), SemaDecl.c): `'static' ignored on this declaration` for each

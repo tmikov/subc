@@ -152,24 +152,27 @@ static void testDeclarations(void) {
       "note 8:5 previous overload of function is here");
   Decl *fn = ParserFixture_lookup(&f, "f");
   TEST_ASSERT(
-      StringRef_equals(fn->asmLabel, StringRef_fromCString("renamed")) && fn->ownAsmLabel &&
-          fn->unused,
+      StringRef_equals(Decl_extra(fn)->asmLabel, StringRef_fromCString("renamed")) &&
+          fn->ownAsmLabel && fn->unused,
       "a label after the attributes");
   TEST_ASSERT(
       StringRef_equals(
-          ParserFixture_lookup(&f, "fstat")->asmLabel, StringRef_fromCString("_fstat$INODE64")),
+          Decl_extra(ParserFixture_lookup(&f, "fstat"))->asmLabel,
+          StringRef_fromCString("_fstat$INODE64")),
       "the pieces of the label joined");
   Decl *g = ParserFixture_lookup(&f, "g");
   TEST_ASSERT(
-      g->prev && !g->ownAsmLabel && StringRef_equals(g->asmLabel, StringRef_fromCString("gg")),
+      g->prev && !g->ownAsmLabel &&
+          StringRef_equals(Decl_extra(g)->asmLabel, StringRef_fromCString("gg")),
       "the label inherited");
   TEST_ASSERT(g->noreturn && !g->prev->noreturn, "noreturn on the redeclaration");
   TEST_ASSERT(
-      g->deprecated && StringRef_equals(g->deprecatedMessage, StringRef_fromCString("use h")),
+      g->deprecated &&
+          StringRef_equals(Decl_extra(g)->deprecatedMessage, StringRef_fromCString("use h")),
       "deprecated with its message");
   TEST_ASSERT(ParserFixture_lookup(&f, "x")->alignedAttr == 16, "an object takes the largest");
   TEST_ASSERT(ParserFixture_lookup(&f, "y")->alignedAttr == 1, "lowering");
-  TEST_ASSERT(!ParserFixture_lookup(&f, "T")->asmLabel.data, "no label on a typedef");
+  TEST_ASSERT(!Decl_extra(ParserFixture_lookup(&f, "T"))->asmLabel.data, "no label on a typedef");
   Decl *i = ParserFixture_lookup(&f, "i");
   TEST_ASSERT(i->gnuInline && i->isInline && (i->storage & SC_EXTERN), "a GNU89 inline body");
   Decl *j = ParserFixture_lookup(&f, "j");
@@ -177,7 +180,7 @@ static void testDeclarations(void) {
   ParserFixture_expectType(&f, "k", "void (signed char)");
   Decl *z = ParserFixture_lookup(&f, "z");
   TEST_ASSERT(z->alignAs == 16 && z->hasAlignAs && z->alignedAttr == 4, "_Alignas and aligned");
-  TEST_ASSERT(z->attrCount == 3, "three attributes kept on z");
+  TEST_ASSERT(Decl_extra(z)->attrCount == 3, "three attributes kept on z");
   ParserFixture_done(&f);
 }
 
@@ -275,8 +278,11 @@ static void testTagAlignment(void) {
 /// \param kind TY_STRUCT, TY_UNION or TY_ENUM.
 /// \param diags The expected diagnostics (Clang 18's, measured on `struct __attribute__((...)) T
 ///   { int a; };` and its union and enumeration forms).
-/// \param out Receives what they give.
-static void tagRow(const char *src, TypeKind kind, const char *diags, DeclAttrs *out) {
+/// \param message The message of `deprecated` they must give, checked while the arena that holds
+///   it is alive; NULL for none.
+/// \param out Receives what they give; its message, which points into the arena, is cleared.
+static void
+tagRow(const char *src, TypeKind kind, const char *diags, const char *message, DeclAttrs *out) {
   ParserFixture f;
   ParserFixture_init(&f, "x86_64-linux-gnu", src);
   AttrList list;
@@ -287,6 +293,11 @@ static void tagRow(const char *src, TypeKind kind, const char *diags, DeclAttrs 
   Sema_processTagAttrs(&f.sema, &list, tag, out);
   printf("  row: %s\n", src);
   ParserFixture_expectDiags(&f, diags);
+  if (message) {
+    TEST_ASSERT(
+        StringRef_equals(out->deprecatedMessage, StringRef_fromCString(message)), "the message");
+  }
+  out->deprecatedMessage = StringRef_empty();
   ParserFixture_done(&f);
 }
 
@@ -307,17 +318,18 @@ static void testTagDiagnostics(void) {
       "error 1:61 'overloadable' attribute only applies to functions / "
       "warning 1:75 'transparent_union' attribute only applies to unions / "
       "error 1:94 'ms_struct' attribute is not supported",
+      "m",
       &out);
   TEST_ASSERT(
       out.invalid && out.deprecated && out.mayAlias && out.unused && !out.transparentUnion,
       "a struct: ms_struct rejected, deprecated, may_alias, unused");
-  TEST_ASSERT(StringRef_equals(out.deprecatedMessage, StringRef_fromCString("m")), "the message");
-  tagRow("__attribute__((transparent_union))\n", TY_UNION, "", &out);
+  tagRow("__attribute__((transparent_union))\n", TY_UNION, "", NULL, &out);
   TEST_ASSERT(out.transparentUnion, "a transparent union");
   tagRow(
       "__attribute__((mode(QI), ms_struct, packed))\n",
       TY_ENUM,
       "warning 1:26 'ms_struct' attribute only applies to structs, unions, and classes",
+      NULL,
       &out);
   TEST_ASSERT(
       out.mode && out.packed && !out.invalid, "an enumeration: its mode for its code, packed");
@@ -361,7 +373,7 @@ static void testManyAttrs(void) {
   ParserFixture_parse(&f);
   ParserFixture_expectDiags(&f, "");
   Decl *x = ParserFixture_lookup(&f, "x");
-  TEST_ASSERT(x->alignedAttr == 32 && x->attrCount == 80, "every attribute is taken");
+  TEST_ASSERT(x->alignedAttr == 32 && Decl_extra(x)->attrCount == 80, "every attribute is taken");
   ParserFixture_done(&f);
   StringBuffer_done(&src);
 }

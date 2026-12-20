@@ -19,10 +19,11 @@ void Sema_startEnum(Sema *s, Decl *tag, const TagHead *head) {
   f.tag = tag;
   f.type = QualType_unqualified(tag->type);
   f.kwLoc = head->kwLoc;
-  f.memberStart = s->tags_->enumConsts_.used / sizeof(Decl *);
+  f.memberStart = s->tags_.enumConsts_.used / sizeof(Decl *);
   f.packAtOpen = PragmaPack_current(&s->pack);
   f.invalid = tag->invalid;
   Sema_processTagAttrs(s, &head->attrs, tag->type, &f.keywordAttrs);
+  Sema_takeForwardAttrs(s, tag->type, &f.keywordAttrs);
   QualType modeType;
   if (EnumType_isFixed(f.type)) {
     f.headType = EnumType_fixedType(f.type);
@@ -35,7 +36,7 @@ void Sema_startEnum(Sema *s, Decl *tag, const TagHead *head) {
     f.headType = modeType;
     f.modeAtHead = true;
   }
-  SemaTags_push(s, &f);
+  Sema_pushTagFrame(s, &f);
 }
 
 /// \param s The state.
@@ -92,7 +93,7 @@ static QualType nextLargerType(Sema *s, QualType t) {
 /// \return the value.
 static Int128 nextValue(Sema *s, SMLoc loc, const Decl *last, bool fixed, QualType *type) {
   QualType lastType = last->type;
-  Int128 lastValue = ConstValue_int(&last->u.enumConst.value);
+  Int128 lastValue = last->u.enumConst.value;
   unsigned width = widthOf(s, lastType);
   bool isSigned = TypeTable_isSignedInteger(s->types, lastType);
   Int128 next = Int128_truncate(Int128_add(lastValue, Int128_fromU64(1)), width, isSigned);
@@ -109,16 +110,12 @@ static Int128 nextValue(Sema *s, SMLoc loc, const Decl *last, bool fixed, QualTy
     char digits[INT256_DECIMAL_SIZE];
     Int256_toDecimal(wide, false, digits);
     if (fixed) {
-      StringBuffer sb;
-      StringBuffer_init(&sb);
-      QualType_printQuoted(lastType, &sb);
-      SourceMgr_reportError(
-          s->sm,
+      Sema_error(
+          s,
           loc,
-          "enumerator value %s is not representable in the underlying type %s",
+          "enumerator value %s is not representable in the underlying type %T",
           digits,
-          sb.data);
-      StringBuffer_done(&sb);
+          lastType);
     } else {
       SourceMgr_reportWarning(
           s->sm,
@@ -157,12 +154,8 @@ static Int128 valueOf(Sema *s, SMLoc loc, const ConstValue *v, QualType fixedTyp
   if (fixedType.type) {
     *type = fixedType;
     if (!representable(s, value, isSigned, fixedType)) {
-      StringBuffer sb;
-      StringBuffer_init(&sb);
-      QualType_printQuoted(fixedType, &sb);
-      SourceMgr_reportError(
-          s->sm, loc, "enumerator value is not representable in the underlying type %s", sb.data);
-      StringBuffer_done(&sb);
+      Sema_error(
+          s, loc, "enumerator value is not representable in the underlying type %T", fixedType);
     }
     return value;
   }
@@ -186,33 +179,8 @@ static Int128 valueOf(Sema *s, SMLoc loc, const ConstValue *v, QualType fixedTyp
   return value;
 }
 
-/// Declare an enumeration constant in the current scope, as Clang's ActOnEnumConstant() does: a
-/// name the scope declares already is an error, and the constant is dropped.
-///
-/// \param s The state.
-/// \param d The constant.
-/// \return false if it is dropped.
-static bool declareConstant(Sema *s, Decl *d) {
-  if (Scope_currentKind(&s->scopes) == SCOPE_FILE)
-    return Sema_declare(s, d);
-  const Decl *prev = Scope_lookupCurrent(&s->scopes, d->ident, NS_ORDINARY);
-  if (!prev) {
-    Scope_declare(&s->scopes, d, NS_ORDINARY);
-    return true;
-  }
-  SourceMgr_reportError(
-      s->sm,
-      d->nameRange.start,
-      prev->kind == DECL_ENUM_CONST ? "redefinition of enumerator '%s'" : "redefinition of '%s'",
-      Decl_name(d));
-  if (!prev->implicit)
-    SourceMgr_reportNote(s->sm, prev->nameRange.start, "previous definition is here");
-  d->invalid = true;
-  return false;
-}
-
 void Sema_actOnEnumerator(Sema *s, Ident *id, SMRange range, Expr *value, const AttrList *attrs) {
-  TagFrame *f = SemaTags_top(s);
+  TagFrame *f = Sema_tagFrame(s);
   bool fixed = EnumType_isFixed(f->type);
   QualType headType = f->headType;
   SMLoc loc = range.start;
@@ -232,8 +200,8 @@ void Sema_actOnEnumerator(Sema *s, Ident *id, SMRange range, Expr *value, const 
     type = fixed ? headType : TypeTable_builtin(s->types, TY_INT);
 
   Decl *d = Decl_create(s->alloc, DECL_ENUM_CONST, id, range, range, type);
-  ConstValue_initInt(&d->u.enumConst.value, s->types, type, v);
-  if (!declareConstant(s, d)) {
+  Decl_setEnumValue(d, s->types, type, v);
+  if (!Sema_declare(s, d)) {
     f->lastConst = NULL;
     return;
   }
@@ -252,21 +220,25 @@ void Sema_actOnEnumerator(Sema *s, Ident *id, SMRange range, Expr *value, const 
     QualType t = type;
     DeclAttrs da;
     Sema_processDeclAttrs(s, DECL_ENUM_CONST, &ds, &dc, false, &t, &da);
-    Sema_applyDeclAttrs(d, &da, &dc);
+    Sema_applyDeclAttrs(s, d, &da, &dc);
   }
-  GrowableBuffer_append(&s->tags_->enumConsts_, &d, sizeof(d));
+  GrowableBuffer_append(&s->tags_.enumConsts_, &d, sizeof(d));
   f->lastConst = d;
 }
 
 void Sema_finishEnum(Sema *s, Decl *tag, const AttrList *attrs) {
-  SemaTags *tags = s->tags_;
-  TagFrame *f = SemaTags_top(s);
+  SemaTags *tags = &s->tags_;
+  TagFrame *f = Sema_tagFrame(s);
   assert(f->tag == tag && "the enumeration being defined");
   Decl **consts = (Decl **)tags->enumConsts_.data + f->memberStart;
   size_t count = tags->enumConsts_.used / sizeof(Decl *) - f->memberStart;
   DeclAttrs after;
   Sema_processTagAttrs(s, attrs, tag->type, &after);
   if (EnumType_isFixed(f->type)) {
+    // A deviation from Clang, which fixes the alignment of an enumeration with a fixed underlying
+    // type when it is first asked for: after `enum __attribute__((aligned(8))) K : char { A =
+    // _Alignof(enum K) } __attribute__((aligned(16)));` Clang's `_Alignof(enum K)` is 8, subc's
+    // 16, as the attribute after the brace still raises it here.
     if (after.alignedAttr)
       TypeTable_alignFixedEnum(s->types, f->type, after.alignedAttr);
   } else if (f->modeAtHead) {
@@ -274,13 +246,11 @@ void Sema_finishEnum(Sema *s, Decl *tag, const AttrList *attrs) {
     QualType intType = TypeTable_builtin(s->types, TY_INT);
     for (size_t i = 0; i < count; ++i) {
       Decl *d = consts[i];
-      const ConstValue *cv = &d->u.enumConst.value;
-      Int128 v = ConstValue_int(cv);
-      QualType t = representable(s, v, TypeTable_isSignedInteger(s->types, cv->type), intType)
+      Int128 v = d->u.enumConst.value;
+      QualType t = representable(s, v, TypeTable_isSignedInteger(s->types, d->type), intType)
           ? intType
           : f->headType;
-      d->type = t;
-      ConstValue_initInt(&d->u.enumConst.value, s->types, t, v);
+      Decl_setEnumValue(d, s->types, t, v);
     }
   } else {
     bool packed = f->keywordAttrs.packed || after.packed;
@@ -292,11 +262,10 @@ void Sema_finishEnum(Sema *s, Decl *tag, const AttrList *attrs) {
     QualType *types = count ? xmallocArray(count, sizeof(QualType)) : NULL;
     EnumValue *converted = count ? xmallocArray(count, sizeof(EnumValue)) : NULL;
     for (size_t i = 0; i < count; ++i) {
-      const ConstValue *cv = &consts[i]->u.enumConst.value;
-      Int128 v = ConstValue_int(cv);
+      Int128 v = consts[i]->u.enumConst.value;
       values[i].lo = v.lo;
       values[i].hi = v.hi;
-      values[i].isUnsigned = !TypeTable_isSignedInteger(s->types, cv->type);
+      values[i].isUnsigned = !TypeTable_isSignedInteger(s->types, consts[i]->type);
     }
     QualType modeType;
     if (mode && Sema_enumModeType(s, mode, &modeType)) {
@@ -313,10 +282,7 @@ void Sema_finishEnum(Sema *s, Decl *tag, const AttrList *attrs) {
       StringBuffer_done(&warning);
     }
     for (size_t i = 0; i < count; ++i) {
-      Decl *d = consts[i];
-      d->type = types[i];
-      ConstValue_initInt(
-          &d->u.enumConst.value, s->types, types[i], (Int128){converted[i].lo, converted[i].hi});
+      Decl_setEnumValue(consts[i], s->types, types[i], (Int128){converted[i].lo, converted[i].hi});
     }
     free(values);
     free(types);
@@ -324,6 +290,12 @@ void Sema_finishEnum(Sema *s, Decl *tag, const AttrList *attrs) {
   }
   if (f->invalid)
     tag->invalid = true;
+  Sema_setTagChildren(s, tag, consts, count);
+  Decl *first = TagType_decl(tag->type);
+  if (first) {
+    first->u.tag.attrBits |= DeclAttrs_tagBits(&f->keywordAttrs) | DeclAttrs_tagBits(&after);
+    first->u.tag.definition = tag;
+  }
   tags->enumConsts_.used = f->memberStart * sizeof(Decl *);
-  SemaTags_pop(s);
+  Sema_popTagFrame(s);
 }

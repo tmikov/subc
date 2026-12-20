@@ -54,6 +54,38 @@ static bool survivesPromotions(QualType param) {
   }
 }
 
+/// \param u The type of a parameter.
+/// \param t The type of the parameter of another function type at the same place.
+/// \param member Receives, when the function returns true, the type of the member, unqualified
+///   (may be NULL).
+/// \return whether \p u is a transparent union one of whose members has a type compatible with
+///   \p t, qualifiers aside (the GNU rule Clang's mergeTransparentUnionType() applies); the first
+///   such member.
+static bool transparentMember(QualType u, QualType t, QualType *member) {
+  if (!RecordType_isTransparentUnion(u))
+    return false;
+  QualType target = QualType_unqualified(t);
+  size_t count = RecordType_memberCount(u);
+  for (size_t i = 0; i < count; ++i) {
+    QualType m = QualType_unqualified(RecordType_member(u, i)->type);
+    if (QualType_compatible(m, target)) {
+      if (member)
+        *member = m;
+      return true;
+    }
+  }
+  return false;
+}
+
+/// \param a The type of a parameter.
+/// \param b The type of the parameter of another function type at the same place.
+/// \return whether they are compatible as parameters: compatible types, or a transparent union
+///   and the type of one of its members (see transparentMember()).
+static bool compatibleParams(QualType a, QualType b) {
+  return QualType_compatible(a, b) || transparentMember(a, b, NULL) ||
+      transparentMember(b, a, NULL);
+}
+
 /// \param a A canonical array type.
 /// \param b A canonical array type.
 /// \return whether they are compatible.
@@ -94,7 +126,7 @@ static bool compatibleFunctions(const Type *a, const Type *b) {
       a->u.function.variadic != b->u.function.variadic)
     return false;
   for (size_t i = 0; i < a->u.function.count; ++i) {
-    if (!QualType_compatible(a->u.function.params[i], b->u.function.params[i]))
+    if (!compatibleParams(a->u.function.params[i], b->u.function.params[i]))
       return false;
   }
   return true;
@@ -205,6 +237,24 @@ compositeArray(TypeTable *tt, const Type *a, const Type *b, QualType wholeA, Qua
 }
 
 /// \param tt The table.
+/// \param a The type of a parameter.
+/// \param b The type of the parameter preferred, compatible with \p a as a parameter (see
+///   compatibleParams()).
+/// \return their composite type: for a transparent union and another type, the composite of that
+///   type and the union's member compatible with it, as in Clang.
+static QualType compositeParam(TypeTable *tt, QualType a, QualType b) {
+  if (QualType_compatible(a, b))
+    return composite(tt, a, b);
+  QualType member;
+  if (transparentMember(a, b, &member))
+    return composite(tt, member, QualType_unqualified(b));
+  bool found = transparentMember(b, a, &member);
+  assert(found && "the parameters are not compatible");
+  (void)found;
+  return composite(tt, QualType_unqualified(a), member);
+}
+
+/// \param tt The table.
 /// \param a A canonical function type, its TY_ALIGNED type looked through.
 /// \param b The canonical function type preferred, its TY_ALIGNED type looked through.
 /// \param wholeA \p a with its TY_ALIGNED type and qualifiers.
@@ -241,7 +291,7 @@ compositeFunction(TypeTable *tt, const Type *a, const Type *b, QualType wholeA, 
   QualType local[LOCAL_PARAMS];
   QualType *params = count <= LOCAL_PARAMS ? local : xmalloc(count * sizeof(QualType));
   for (size_t i = 0; i < count; ++i) {
-    params[i] = composite(tt, a->u.function.params[i], b->u.function.params[i]);
+    params[i] = compositeParam(tt, a->u.function.params[i], b->u.function.params[i]);
     allA = allA && QualType_isSameIgnoringAlignment(a->u.function.params[i], params[i]);
     allB = allB && QualType_isSameIgnoringAlignment(b->u.function.params[i], params[i]);
   }

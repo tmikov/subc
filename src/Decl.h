@@ -22,6 +22,7 @@
 #include "StringRef.h"
 #include "Type.h"
 
+#include <assert.h>
 #include <stdbool.h>
 #include <stddef.h>
 
@@ -101,10 +102,111 @@ typedef enum DefKind {
   DEF_FULL,
 } DefKind;
 
+/// The definitions of an object or a function, as sema keeps them on its first declaration (see
+/// Decl::first, Decl_defs()), so that no redeclaration walks the declarations before it. Only the
+/// declarations linked to the first one (see Decl::prev) count.
+typedef struct DeclDefs {
+  /// The latest declaration that is a definition (DEF_FULL), an invalid one (a redefinition)
+  /// included; NULL for none.
+  struct Decl *last;
+  /// The latest valid declaration that is a definition; NULL for none.
+  struct Decl *lastValid;
+  /// For an object, the latest declaration that was a tentative definition when it was declared
+  /// (an initializer may make it a definition since); NULL for none.
+  struct Decl *lastTentative;
+  /// The latest declaration made visible at file scope, the one Clang's lookup finds for the
+  /// entity; NULL for none.
+  struct Decl *latest;
+} DeclDefs;
+
+/// The data of the attributes that few declarations have, kept out of Decl (see Decl::extra) to
+/// keep it small; in the compilation's arena.
+typedef struct DeclExtra {
+  /// The message of the `deprecated` attribute, in the compilation's arena; {NULL, 0} for none.
+  StringRef deprecatedMessage;
+  /// The asm label (`__asm__("name")`), in the compilation's arena, written on the declaration or
+  /// inherited from an earlier declaration of the same entity; {NULL, 0} for none.
+  StringRef asmLabel;
+  /// The string literal of \c asmLabel.
+  SMLoc asmLabelLoc;
+  /// Where the `_Alignas` that sema refers to is (see Decl::alignAs): the last one written on the
+  /// declaration, or the earlier declaration's whose alignment it inherits.
+  SMLoc alignAsLoc;
+  /// The attributes written on the declaration that Clang keeps on it (`_Alignas`, `aligned`,
+  /// `deprecated`, `unused`, `may_alias`, `gnu_inline`, `mode`, and those subc drops that Clang
+  /// keeps on a function or an object, see ATTR_FLAG_KEPT_FUNCTION), in the order sema took them,
+  /// in the compilation's arena; NULL if none. A redeclaration after a definition reports those
+  /// the definition does not have.
+  const struct Attr *const *attrs;
+  /// The number of \c attrs.
+  size_t attrCount;
+  /// The attributes the earlier declarations of the same entity keep (their \c attrs), each kind
+  /// once, in the compilation's arena (shared with the earlier declaration when it adds none):
+  /// what Clang finds inherited on the declaration. NULL if none.
+  const struct Attr *const *inherited;
+  /// The number of \c inherited.
+  size_t inheritedCount;
+} DeclExtra;
+
 /// A declaration.
 typedef struct Decl {
   /// The kind; selects the member of \c u.
   DeclKind kind;
+  /// The storage-class specifiers written (SC_*).
+  unsigned storage : 6;
+  /// The linkage (a Linkage), decided by sema (see Sema_declare()).
+  unsigned linkage : 2;
+  /// Whether it is a definition (a DefKind). The parser sets DEF_FULL for a function with a body
+  /// and an object with an initializer; sema sets DEF_TENTATIVE (see Sema_declare()).
+  unsigned definition : 2;
+  /// The name space (a NameSpace) Scope_declare() made it visible in. Private to Scope.
+  unsigned ns_ : 2;
+  /// Whether it is invalid: a diagnosed error made it so. It is kept, with the type it was given.
+  bool invalid : 1;
+  /// Whether sema made it itself (the built-in typedefs), with no location.
+  bool implicit : 1;
+  /// Whether it has `_Alignas`, written on it (even `_Alignas(0)`, the natural alignment) or
+  /// inherited from an earlier declaration of the same object (see Sema_declare()).
+  bool hasAlignAs : 1;
+  /// Whether `_Alignas` is written on it.
+  bool ownAlignAs : 1;
+  /// Whether it has the `packed` attribute. On the first declaration of a tag, whether one of its
+  /// declarations before its definition has it, as for \c alignedAttr.
+  bool packed : 1;
+  /// Whether it has `_Noreturn` or the `noreturn` attribute.
+  bool noreturn : 1;
+  /// Whether it has the `inline` specifier.
+  bool isInline : 1;
+  /// Whether it has the `deprecated` attribute: Clang warns where the name is used.
+  bool deprecated : 1;
+  /// Whether its asm label (see DeclExtra::asmLabel) is written on it.
+  bool ownAsmLabel : 1;
+  /// Whether a function has the `gnu_inline` attribute (written on an `inline` declaration, or
+  /// inherited): with `extern` and `inline` written on a definition, the body is not an
+  /// external definition (GNU89), and another definition may follow it.
+  bool gnuInline : 1;
+  /// Whether a function has the `overloadable` attribute, written or given by sema (Clang's
+  /// implicit one): it is one of an overload set whose members differ in their parameters.
+  bool overloadable : 1;
+  /// Whether sema gave it \c overloadable, which is not written on it.
+  bool implicitOverloadable : 1;
+  /// Whether it has the `unused` attribute.
+  bool unused : 1;
+  /// Whether it has the `may_alias` attribute.
+  bool mayAlias : 1;
+  /// Whether a typedef of a union has the `transparent_union` attribute.
+  bool transparentUnion : 1;
+  /// Whether a structure or union, once complete, has a flexible array member or a member of a
+  /// type that has one (Clang's hasFlexibleArrayMember()); set on the first declaration of its
+  /// tag, the one its type leads to (see TagType_decl()).
+  bool hasFlexibleArray : 1;
+  /// For a function made visible at file scope, whether its name is an overload set there: it
+  /// or a function it hides (see \c shadowed) has the `overloadable` attribute (Clang's
+  /// AllowOverloadingOfFunction()).
+  bool overloadSet : 1;
+  /// On the first declaration of an object, whether the end of the translation unit has looked at
+  /// its tentative definitions (see Sema_actOnEndOfTranslationUnit()). Private to sema.
+  bool tentativeChecked_ : 1;
   /// The name; NULL for an unnamed declaration (an unnamed parameter or bit-field, an anonymous
   /// tag or member, a `_Static_assert`).
   Ident *ident;
@@ -121,74 +223,19 @@ typedef struct Decl {
   /// union or enumeration type; of a member, its type. Sema gives a redeclaration the composite
   /// type (see Sema_declare()).
   QualType type;
-  /// The storage-class specifiers written (SC_*).
-  unsigned storage;
-  /// The linkage, decided by sema (see Sema_declare()).
-  Linkage linkage;
-  /// Whether it is a definition. The parser sets DEF_FULL for a function with a body and an
-  /// object with an initializer; sema sets DEF_TENTATIVE (see Sema_declare()).
-  DefKind definition;
-  /// Whether it is invalid: a diagnosed error made it so. It is kept, with the type it was given.
-  bool invalid;
-  /// Whether sema made it itself (the built-in typedefs), with no location.
-  bool implicit;
   /// 0, or the value of `_Alignas`; the largest of several.
   unsigned alignAs;
-  /// Whether it has `_Alignas`, written on it (even `_Alignas(0)`, the natural alignment) or
-  /// inherited from an earlier declaration of the same object (see Sema_declare()).
-  bool hasAlignAs;
-  /// Whether `_Alignas` is written on it.
-  bool ownAlignAs;
-  /// Where the `_Alignas` that sema refers to is: the last one written on it, or the earlier
-  /// declaration's whose alignment it inherits.
-  SMLoc alignAsLoc;
   /// 0, or the N of the `aligned(N)` attributes, combined as the declaration's kind wants (see
-  /// TypeTable_typeAligned() and TypeTable_objectAlign()).
+  /// TypeTable_typeAligned() and TypeTable_objectAlign()). On the first declaration of a tag, the
+  /// largest of those its declarations before its definition have, which the definition takes on
+  /// the macOS targets (see Sema_actOnTag()).
   unsigned alignedAttr;
-  /// Whether it has the `packed` attribute.
-  bool packed;
-  /// Whether it has `_Noreturn` or the `noreturn` attribute.
-  bool noreturn;
-  /// Whether it has the `inline` specifier.
-  bool isInline;
-  /// Whether it has the `deprecated` attribute: Clang warns where the name is used.
-  bool deprecated;
-  /// The message of the `deprecated` attribute, in the compilation's arena; {NULL, 0} for none.
-  StringRef deprecatedMessage;
-  /// The asm label (`__asm__("name")`), in the compilation's arena, written on it or inherited
-  /// from an earlier declaration of the same entity; {NULL, 0} for none.
-  StringRef asmLabel;
-  /// The string literal of \c asmLabel.
-  SMLoc asmLabelLoc;
-  /// Whether \c asmLabel is written on it.
-  bool ownAsmLabel;
-  /// Whether a function has the `gnu_inline` attribute (written on an `inline` declaration, or
-  /// inherited): with `extern` and `inline` written on a definition, the body is not an
-  /// external definition (GNU89), and another definition may follow it.
-  bool gnuInline;
-  /// Whether a function has the `overloadable` attribute, written or given by sema (Clang's
-  /// implicit one): it is one of an overload set whose members differ in their parameters.
-  bool overloadable;
-  /// Whether sema gave it \c overloadable, which is not written on it.
-  bool implicitOverloadable;
-  /// Whether it has the `unused` attribute.
-  bool unused;
-  /// Whether it has the `may_alias` attribute.
-  bool mayAlias;
-  /// Whether a typedef of a union has the `transparent_union` attribute.
-  bool transparentUnion;
-  /// Whether a structure or union, once complete, has a flexible array member or a member of a
-  /// type that has one (Clang's hasFlexibleArrayMember()); set on the first declaration of its
-  /// tag, the one its type leads to (see TagType_decl()).
-  bool hasFlexibleArray;
-  /// The attributes written on it that Clang keeps on a declaration (`_Alignas`, `aligned`,
-  /// `deprecated`, `unused`, `may_alias`, `gnu_inline`, `mode`, and those subc drops that Clang
-  /// keeps on a function or an object, see ATTR_FLAG_KEPT_FUNCTION), in the order sema took them,
-  /// in the compilation's arena; NULL if none. A redeclaration after a definition reports
-  /// those the definition does not have.
-  const struct Attr *const *attrs;
-  /// The number of \c attrs.
-  size_t attrCount;
+  /// The depth of the scope Scope_declare() made it visible in, from 1 for the file scope; 0 if
+  /// it is not visible (never made visible, or its scope is closed). Private to Scope.
+  unsigned scopeDepth_;
+  /// The data of the attributes few declarations have; NULL if it has none of them. Read it with
+  /// Decl_extra(), write it with Decl_extraForWrite().
+  DeclExtra *extra;
   /// The previous declaration of the same entity, to which sema linked this one; NULL for the
   /// first one, and for a redeclaration sema did not link because it conflicts.
   struct Decl *prev;
@@ -197,25 +244,24 @@ typedef struct Decl {
   /// The declaration of the same name in the same name space that this one hides while it is
   /// visible (an outer one, or an earlier one of the same scope); set by Scope_declare().
   struct Decl *shadowed;
-  /// The name space Scope_declare() made it visible in. Private to Scope.
-  NameSpace ns_;
-  /// The depth of the scope Scope_declare() made it visible in, from 1 for the file scope; 0 if
-  /// it has not been made visible. Private to Scope.
-  unsigned scopeDepth_;
   /// What the kind needs.
   union {
     /// DECL_VAR.
     struct {
+      /// On the first declaration, the definitions of the object (see Decl_defs()).
+      DeclDefs defs;
       /// The initializer, or NULL.
       struct Expr *init;
     } var;
     /// DECL_FUNCTION.
     struct {
+      /// On the first declaration, the definitions of the function (see Decl_defs()).
+      DeclDefs defs;
       /// The parameters as declared (DECL_PARAM), in the compilation's arena; NULL if there are
       /// none.
       struct Decl **params;
       /// The number of parameters.
-      size_t paramCount;
+      unsigned paramCount;
       /// Whether this declaration has a parameter type list. Its type may still have a
       /// prototype without it, from an earlier declaration (see Sema_declare()).
       bool hasPrototype;
@@ -225,16 +271,34 @@ typedef struct Decl {
       /// The type as written, before the adjustment of Decl_setParamType(): `int[4]` for
       /// `int a[const static 4]`.
       QualType writtenType;
-      /// Whether `static` is written in the brackets of an array.
-      bool bracketStatic;
       /// The expression of the bound of an array as written, or NULL.
       struct Expr *bound;
+      /// Whether `static` is written in the brackets of an array.
+      bool bracketStatic;
     } param;
     /// DECL_ENUM_CONST.
     struct {
-      /// The value, of the constant's type.
-      ConstValue value;
+      /// The value, of the constant's type (Decl::type), as ConstValue_int() gives it (see
+      /// Decl_enumValue()).
+      Int128 value;
     } enumConst;
+    /// DECL_TAG.
+    struct {
+      /// For the declaration that defines a tag, at its closing brace: what was declared in its
+      /// body, in order, in the compilation's arena: of a structure or union its members
+      /// (DECL_FIELD, anonymous ones included), the tags declared in them and its
+      /// `_Static_assert`s; of an enumeration its constants (those not dropped). NULL if none.
+      struct Decl **children;
+      /// The number of \c children.
+      unsigned childCount;
+      /// On the first declaration of a tag: the TAG_ATTR_* bits of the attributes its definition
+      /// has, its own or those of its declarations before it, which a declaration after the
+      /// definition does not report (see Sema_processTagDeclarationAttrs()).
+      unsigned attrBits;
+      /// On the first declaration of a tag: the declaration that defines it, once its body is
+      /// complete; NULL before.
+      struct Decl *definition;
+    } tag;
     /// DECL_STATIC_ASSERT.
     struct {
       /// The condition.
@@ -297,5 +361,52 @@ void Decl_setParamType(
 /// \param d A named declaration (must not be NULL).
 /// \return its name, NUL-terminated.
 const char *Decl_name(const Decl *d);
+
+/// \param d A declaration (must not be NULL).
+/// \return the data of its rarely used attributes, all empty if it has none (never NULL).
+const DeclExtra *Decl_extra(const Decl *d);
+
+/// \param d A declaration (must not be NULL).
+/// \param alloc The compilation's arena, where it is made if \p d has none yet (must not be
+///   NULL).
+/// \return the data of its rarely used attributes (Decl::extra), to change.
+DeclExtra *Decl_extraForWrite(Decl *d, BumpAlloc *alloc);
+
+/// \param d A DECL_ENUM_CONST declaration (must not be NULL).
+/// \param tt The compilation's types (must not be NULL).
+/// \param out Receives its value, of its type (must not be NULL).
+void Decl_enumValue(const Decl *d, TypeTable *tt, ConstValue *out);
+
+/// Give an enumeration constant its type and value.
+///
+/// \param d A DECL_ENUM_CONST declaration (must not be NULL).
+/// \param tt The compilation's types (must not be NULL).
+/// \param type Its type, an integer type.
+/// \param value Its value, taken in the width of \p type (see ConstValue_initInt()).
+void Decl_setEnumValue(Decl *d, TypeTable *tt, QualType type, Int128 value);
+
+/// \param d A DECL_VAR or DECL_FUNCTION declaration (must not be NULL).
+/// \return the definitions of its entity, kept on its first declaration.
+static inline DeclDefs *Decl_defs(const Decl *d) {
+  Decl *first = d->first;
+  assert((first->kind == DECL_VAR || first->kind == DECL_FUNCTION) && "not an object or function");
+  return first->kind == DECL_VAR ? &first->u.var.defs : &first->u.function.defs;
+}
+
+/// Record \p d among the definitions of its entity (see DeclDefs) as what it is now: a
+/// definition, a tentative definition, or neither.
+///
+/// \param d A DECL_VAR or DECL_FUNCTION declaration linked to the earlier declarations of its
+///   entity, if any (must not be NULL).
+static inline void Decl_recordDefinition(Decl *d) {
+  DeclDefs *defs = Decl_defs(d);
+  if (d->definition == DEF_FULL) {
+    defs->last = d;
+    if (!d->invalid)
+      defs->lastValid = d;
+  } else if (d->definition == DEF_TENTATIVE) {
+    defs->lastTentative = d;
+  }
+}
 
 #endif // DECL_H

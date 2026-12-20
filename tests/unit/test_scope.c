@@ -259,6 +259,24 @@ static void testDoneClearsChains(void) {
   ScopeFixture_done(&f);
 }
 
+/// A declaration made visible in a scope that is closed since can be made visible again: the
+/// parameters of a definition, declared in its prototype, then in the scope of its body.
+static void testRedeclareAfterPop(void) {
+  ScopeFixture f;
+  ScopeFixture_init(&f);
+  Ident *a = ident(&f, "a");
+  Decl *p = decl(&f, DECL_PARAM, "a");
+  Scope_push(&f.scopes, SCOPE_PROTOTYPE);
+  Scope_declare(&f.scopes, p, NS_ORDINARY);
+  Scope_pop(&f.scopes);
+  TEST_ASSERT(Scope_lookup(a, NS_ORDINARY) == NULL, "a has left with its scope");
+  Scope_push(&f.scopes, SCOPE_BLOCK);
+  Scope_declare(&f.scopes, p, NS_ORDINARY);
+  TEST_ASSERT(Scope_lookupCurrent(&f.scopes, a, NS_ORDINARY) == p, "a is visible in the block");
+  Scope_pop(&f.scopes);
+  ScopeFixture_done(&f);
+}
+
 int test_scope_main(void) {
   testDeclare();
   testUndeclared();
@@ -268,5 +286,6 @@ int test_scope_main(void) {
   testRedeclarationInScope();
   testRecordHidden();
   testDoneClearsChains();
+  testRedeclareAfterPop();
   return 0;
 }

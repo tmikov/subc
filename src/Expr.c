@@ -12,9 +12,10 @@ static size_t payloadSize(ExprKind kind) {
   Expr *e = NULL;
   switch (kind) {
   case EXPR_INT_LITERAL:
-  case EXPR_FLOAT_LITERAL:
   case EXPR_CHAR_LITERAL:
-    return sizeof(e->u.literal);
+    return sizeof(e->u.intLiteral);
+  case EXPR_FLOAT_LITERAL:
+    return sizeof(e->u.floatLiteral);
   case EXPR_ENUM_CONST:
     return sizeof(e->u.enumConst);
   case EXPR_PAREN:
@@ -46,6 +47,17 @@ Expr *Expr_create(BumpAlloc *alloc, ExprKind kind, QualType type, SMRange range,
   e->range = range;
   e->loc = loc;
   return e;
+}
+
+void Expr_constValue(const Expr *e, TypeTable *tt, ConstValue *out) {
+  if (e->kind == EXPR_FLOAT_LITERAL) {
+    *out = *e->u.floatLiteral.value;
+    return;
+  }
+  assert(
+      (e->kind == EXPR_INT_LITERAL || e->kind == EXPR_CHAR_LITERAL || e->kind == EXPR_ENUM_CONST) &&
+      "not a literal");
+  ConstValue_initInt(out, tt, e->type, Expr_intValue(e));
 }
 
 const char *ExprOp_spelling(ExprOp op) {

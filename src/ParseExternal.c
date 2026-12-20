@@ -156,6 +156,8 @@ static bool parseDeclarationAfterDeclarator(Parser *p, const DeclSpec *ds, Decla
   if (Parser_tryConsume(p, TOK_EQ)) {
     skipInitializer(p);
     Sema_actOnInitializer(p->sema_, decl);
+  } else {
+    Sema_actOnUninitializedDecl(p->sema_, decl);
   }
   return true;
 }
@@ -238,8 +240,7 @@ static bool missingSemiAfterTagDefinition(Parser *p, DeclSpec *ds) {
   int next = Parser_peekNext(p)->kind;
   if (next != TOK_IDENT && next != TOK_STAR && next != TOK_AMP && next != TOK_AMPAMP)
     return false;
-  const char *kind = ds->type == TST_STRUCT ? "struct" : ds->type == TST_UNION ? "union" : "enum";
-  SourceMgr_reportError(p->sm_, ds->tagEnd, "expected ';' after %s", kind);
+  SourceMgr_reportError(p->sm_, ds->tagEnd, "expected ';' after %s", TypeSpecType_name(ds->type));
   DeclSpec_clearTypeSpec(ds);
   return true;
 }
@@ -499,9 +500,12 @@ void Parser_parseStaticAssert(Parser *p) {
   ParserBracket br;
   if (!Parser_openBracket(p, &br))
     return;
+  unsigned bad = p->badNumbers_;
   Expr *cond = Parser_parseConstantExpression(p);
-  if (!cond) {
+  // A malformed constant (reported) makes Clang's condition invalid.
+  if (!cond || p->badNumbers_ != bad) {
     Parser_skipMalformedDecl(p);
+    Parser_abandonBracket(p, &br);
     return;
   }
   StringBuffer message;
@@ -516,6 +520,7 @@ void Parser_parseStaticAssert(Parser *p) {
   } else if (!Parser_tryConsume(p, TOK_COMMA)) {
     SourceMgr_reportError(p->sm_, p->prevEnd_, "expected ','");
     Parser_skipUntil(p, TOK_SEMI, 0, 0);
+    Parser_abandonBracket(p, &br);
     StringBuffer_done(&message);
     return;
   } else if (Parser_kind(p) != TOK_STRING) {
@@ -524,10 +529,12 @@ void Parser_parseStaticAssert(Parser *p) {
         Parser_tokLoc(p),
         "expected string literal for diagnostic message in static_assert");
     Parser_skipMalformedDecl(p);
+    Parser_abandonBracket(p, &br);
     StringBuffer_done(&message);
     return;
   } else if (!Parser_parseUnevaluatedString(p, &message)) {
     Parser_skipMalformedDecl(p);
+    Parser_abandonBracket(p, &br);
     StringBuffer_done(&message);
     return;
   } else {

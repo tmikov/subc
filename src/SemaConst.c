@@ -1,19 +1,18 @@
 /// \file SemaConst.c
 /// Constant expressions where declarations need them (Sema_checkConstant()): the evaluation of
 /// a typed tree, its integer-constant-expression status and what each context makes of them,
-/// with Clang 18's diagnostics; the folding that Clang's warnings need (SemaConst_fold()); the
+/// with Clang 18's diagnostics; the folding that Clang's warnings need (Sema_foldConstant()); the
 /// folding of the variably modified types of declarations that cannot have one; the alignment
 /// of `_Alignas`.
 ///
 /// One walk of the tree computes, for every node, whether it is an integer constant expression
 /// as Clang's CheckICE() decides it, which looks into the operands that are not evaluated too,
-/// and its value, with part 4's operations (ConstValue.h). The problems of the operations that
+/// and its value, with ConstValue's operations (ConstValue.h). The problems of the operations that
 /// are evaluated go to a ConstEvalState, which keeps Clang's note, and the overflows to a list,
 /// reported once the whole is known to be an integer constant expression. The walk does not
 /// recurse: it keeps the nodes on the path from the root and the results of their children on
 /// stacks of the Sema, so a chain of operators of any length costs no machine stack.
 
-#include "Sema.h"
 #include "SemaExprInternal.h"
 #include "StringBuffer.h"
 
@@ -441,12 +440,21 @@ castNode(Evaluation *ev, const Expr *e, bool evaluated, const NodeResult *a, Nod
     break;
   }
   if (e->kind == EXPR_CAST && QualType_isIntegerType(e->type)) {
-    // A floating literal cast to an integer type that can represent it is one (C11 6.6p6).
+    // A floating literal cast to an integer type that can represent it is one (C11 6.6p6),
+    // through parentheses, conversions and `__extension__`, as Clang looks through them.
     const Expr *lit = e->u.cast.operand;
-    while (lit->kind == EXPR_PAREN || lit->kind == EXPR_IMPLICIT_CAST)
-      lit = lit->kind == EXPR_PAREN ? lit->u.paren.sub : lit->u.cast.operand;
+    for (;;) {
+      if (lit->kind == EXPR_PAREN)
+        lit = lit->u.paren.sub;
+      else if (lit->kind == EXPR_IMPLICIT_CAST)
+        lit = lit->u.cast.operand;
+      else if (lit->kind == EXPR_UNARY && lit->u.unary.op == EXPR_OP_EXTENSION)
+        lit = lit->u.unary.operand;
+      else
+        break;
+    }
     if (lit->kind == EXPR_FLOAT_LITERAL) {
-      const ConstValue *v = &lit->u.literal.value;
+      const ConstValue *v = lit->u.floatLiteral.value;
       r->ice = ConstValue_isKnown(v) && ConstValue_floatLiteralFitsInteger(tt, v, e->type) ? ICE_YES
                                                                                            : ICE_NO;
     }
@@ -534,14 +542,10 @@ nodeResult(Evaluation *ev, const Expr *e, bool evaluated, const NodeResult *kids
   case EXPR_INT_LITERAL:
   case EXPR_FLOAT_LITERAL:
   case EXPR_CHAR_LITERAL:
-    r->ice = ICE_YES;
-    r->hasValue = true;
-    r->value = e->u.literal.value;
-    break;
   case EXPR_ENUM_CONST:
     r->ice = ICE_YES;
     r->hasValue = true;
-    r->value = e->u.enumConst.value;
+    Expr_constValue(e, ev->s->types, &r->value);
     break;
   case EXPR_PAREN:
     *r = kids[0];
@@ -678,24 +682,20 @@ static void reportNotIce(
 static void reportOverflows(Sema *s) {
   const OverflowWarning *w = (const OverflowWarning *)s->evalOverflows_.data;
   size_t count = s->evalOverflows_.used / sizeof(OverflowWarning);
-  StringBuffer value, type;
+  StringBuffer value;
   StringBuffer_init(&value);
-  StringBuffer_init(&type);
   for (size_t i = 0; i < count; ++i) {
     StringBuffer_clear(&value);
-    StringBuffer_clear(&type);
     ConstValue_format(s->types, &w[i].value, &value);
-    QualType_printQuoted(w[i].type, &type);
-    SourceMgr_reportWarning(
-        s->sm,
+    Sema_warning(
+        s,
         w[i].loc,
         WARN_INTEGER_OVERFLOW,
-        "overflow in expression; result is %s with type %s",
+        "overflow in expression; result is %s with type %T",
         value.data,
-        type.data);
+        w[i].type);
   }
   StringBuffer_done(&value);
-  StringBuffer_done(&type);
 }
 
 /// Report an expression of another type than an integer type where \p ctx needs one.
@@ -704,23 +704,16 @@ static void reportOverflows(Sema *s) {
 /// \param e The expression.
 /// \param ctx The context.
 static void reportNotInteger(Sema *s, const Expr *e, ConstContext ctx) {
-  StringBuffer type;
-  StringBuffer_init(&type);
-  QualType_printQuoted(e->type, &type);
   switch (ctx) {
   case CONST_ARRAY_SIZE_FILE:
   case CONST_ARRAY_SIZE_FIELD:
-    SourceMgr_reportError(
-        s->sm, e->range.start, "size of array has non-integer type %s", type.data);
+    Sema_error(s, e->range.start, "size of array has non-integer type %T", e->type);
     break;
   case CONST_ENUMERATOR:
   case CONST_BIT_WIDTH:
   case CONST_STATIC_ASSERT:
-    SourceMgr_reportError(
-        s->sm,
-        e->range.start,
-        "integer constant expression must have integer type, not %s",
-        type.data);
+    Sema_error(
+        s, e->range.start, "integer constant expression must have integer type, not %T", e->type);
     break;
   case CONST_ALIGNMENT:
     SourceMgr_reportError(s->sm, e->range.start, "'aligned' attribute requires integer constant");
@@ -728,7 +721,6 @@ static void reportNotInteger(Sema *s, const Expr *e, ConstContext ctx) {
   case CONST_ATTRIBUTE_ARG:
     break;
   }
-  StringBuffer_done(&type);
 }
 
 /// Report an expression whose value depends on one this host cannot compute, where its value
@@ -823,7 +815,7 @@ ConstStatus Sema_checkConstant(Sema *s, Expr *e, ConstContext ctx, ConstValue *o
   return status;
 }
 
-bool SemaConst_fold(Sema *s, const Expr *e, ConstValue *out) {
+bool Sema_foldConstant(Sema *s, const Expr *e, ConstValue *out) {
   Evaluation ev;
   NodeResult r;
   startEvaluation(&ev, s);
@@ -836,7 +828,7 @@ bool SemaConst_fold(Sema *s, const Expr *e, ConstValue *out) {
   return true;
 }
 
-bool SemaConst_evaluate(Sema *s, const Expr *e, ConstValue *out) {
+bool Sema_evaluateConstant(Sema *s, const Expr *e, ConstValue *out) {
   Evaluation ev;
   NodeResult r;
   startEvaluation(&ev, s);
@@ -948,7 +940,7 @@ VMFold Sema_foldVariablyModified(Sema *s, QualType t, QualType *fixed, ConstValu
       continue;
     }
     ConstValue v;
-    if (!SemaConst_fold(s, (const Expr *)ArrayType_sizeExpr(type), &v)) {
+    if (!Sema_foldConstant(s, (const Expr *)ArrayType_sizeExpr(type), &v)) {
       result = VM_FOLD_NOT_CONSTANT;
       break;
     }

@@ -13,25 +13,8 @@
 /// join the enclosing record's) on stacks of its own until each closing brace.
 
 #include "SemaAttr.h"
-#include "UintptrVoidTable.h"
 
-/// The state of the definitions being parsed. All fields are private.
-typedef struct SemaTags {
-  /// The structures, unions and enumerations being defined, the innermost last.
-  GrowableBuffer frames_;
-  /// RecordMember[]: the members of the structures and unions being defined, each one's after
-  /// those of the one it is nested in.
-  GrowableBuffer members_;
-  /// The names of the members of the structures and unions being defined, those of their
-  /// anonymous members' members included, each one's after those of the one it is nested in.
-  GrowableBuffer names_;
-  /// Ident * -> 1 + the index in \c names_ of the innermost entry of that name.
-  UintptrVoidTable index_;
-  /// Decl *[]: the constants of the enumerations being defined.
-  GrowableBuffer enumConsts_;
-} SemaTags;
-
-/// Allocate and initialize sema's state of definitions (Sema::tags_), with none being parsed.
+/// Initialize sema's state of definitions (Sema::tags_), with none being parsed.
 ///
 /// \param s The state (must not be NULL).
 void Sema_initTags(Sema *s);
@@ -125,7 +108,10 @@ typedef struct TagHead {
 ///   is here`; a declaration then gives the earlier tag, a definition nothing.
 ///
 /// The attributes after the keyword are taken (see Sema_processTagAttrs()); those of a definition
-/// apply at its closing brace.
+/// apply at its closing brace. Those of a declaration of, or a reference to, a structure, union or
+/// enumeration (without a fixed underlying type) not defined yet apply at its definition on the
+/// macOS targets, as in Clang: `packed`, and the largest `aligned`; GCC drops them, and so do the
+/// Linux targets. A reference to an enumeration declared already ignores them, as in Clang.
 ///
 /// \param s The state (must not be NULL).
 /// \param head The head (must not be NULL).
@@ -239,6 +225,14 @@ void Sema_actOnEnumerator(Sema *s, Ident *id, SMRange range, Expr *value, const 
 /// \param attrs The GNU attributes after the closing brace (must not be NULL).
 void Sema_finishEnum(Sema *s, Decl *tag, const AttrList *attrs);
 
+/// Record \p d among the children of the innermost structure or union being defined (see
+/// Decl::u.tag.children): a member, a tag declared in a member's type, a `_Static_assert`.
+/// Nothing when no structure or union is the innermost definition being parsed.
+///
+/// \param s The state (must not be NULL).
+/// \param d The declaration (must not be NULL).
+void Sema_addTagChild(Sema *s, Decl *d);
+
 /// After an error about the incomplete type \p t (or an array of it), Clang's note on its tag:
 /// `definition of 'struct S' is not complete until the closing '}'` for a structure, union or
 /// enumeration being defined, else `forward declaration of 'struct S'`; nothing for any other
@@ -248,18 +242,19 @@ void Sema_finishEnum(Sema *s, Decl *tag, const AttrList *attrs);
 /// \param t The incomplete type.
 void Sema_noteIncompleteType(Sema *s, QualType t);
 
+/// Make the note of Sema_noteIncompleteType() without reporting it, to attach it to a warning
+/// (see DiagnosticInfo_addNote()), which drops it with itself.
+///
+/// \param s The state (must not be NULL).
+/// \param t The incomplete type.
+/// \param text Receives the text of the note (must not be NULL); it must outlive \p note.
+/// \param note Receives the note (must not be NULL).
+/// \return whether \p t has such a note.
+bool Sema_makeIncompleteTypeNote(Sema *s, QualType t, StringBuffer *text, DiagnosticInfo *note);
+
 /// \param t A type.
 /// \return whether it is a structure or union that has a flexible array member, or a member of
 ///   such a type (Clang's hasFlexibleArrayMember()).
 bool Sema_hasFlexibleArray(QualType t);
-
-/// At the end of the translation unit, the tentative definitions of objects (C11 6.9.2p2), as
-/// Clang's ActOnEndOfTranslationUnit() checks them: for each object with one and no definition,
-/// its last one: an array of unknown bound is `tentative array definition assumed to have one
-/// element` and gets one; an incomplete type is `tentative definition has type 'T' that is never
-/// completed`, with the note of Sema_noteIncompleteType(), and the object is invalid.
-///
-/// \param s The state, with only the file scope open (must not be NULL).
-void Sema_actOnEndOfTranslationUnit(Sema *s);
 
 #endif // SEMATAG_H

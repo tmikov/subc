@@ -6,7 +6,7 @@
 /// Where GCC and Clang lay out differently, a target follows its reference compiler: GCC on the
 /// Linux targets, Clang on the macOS targets (see followsGcc()).
 
-#include "Type.h"
+#include "RecordLayout.h"
 
 #include "TypeInternal.h"
 
@@ -403,6 +403,31 @@ void TypeTable_completeInvalidRecord(
 
 bool RecordType_isInvalid(QualType t) {
   return canonRecord(t)->u.tag.invalid;
+}
+
+void TagType_setTypedefName(QualType t, const UniqString *name) {
+  Type *c = (Type *)QualType_canonBase(t);
+  assert(
+      (c->kind == TY_STRUCT || c->kind == TY_UNION || c->kind == TY_ENUM) && !c->u.tag.tag &&
+      "an anonymous tag");
+  c->u.tag.typedefName = name;
+}
+
+const UniqString *TagType_typedefName(QualType t) {
+  const Type *c = QualType_canonBase(t);
+  assert((c->kind == TY_STRUCT || c->kind == TY_UNION || c->kind == TY_ENUM) && "not a tag type");
+  return c->u.tag.typedefName;
+}
+
+void RecordType_setTransparentUnion(QualType t) {
+  Type *c = (Type *)canonRecord(t);
+  assert(c->kind == TY_UNION && "not a union");
+  c->u.tag.transparent = true;
+}
+
+bool RecordType_isTransparentUnion(QualType t) {
+  const Type *c = QualType_canonBase(t);
+  return c->kind == TY_UNION && c->u.tag.transparent;
 }
 
 size_t RecordType_memberCount(QualType t) {
