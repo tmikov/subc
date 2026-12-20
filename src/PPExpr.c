@@ -237,7 +237,8 @@ static COMPILER_NEVER_INLINE bool parseDefined(PPExprParser *p, PPValue *out) {
 ///
 /// \param p The parser.
 /// \param evaluated Whether the operand is evaluated: if not, a value too large for any type
-///   is accepted silently, and the implicitly-unsigned warning is not given.
+///   is accepted silently, and the implicitly-unsigned warning is not given; if it is, such a
+///   value is Clang's error, after which the constant is its low 64 bits, unsigned, as in Clang.
 /// \param out Receives the value.
 /// \return false on error.
 static COMPILER_NEVER_INLINE bool parseNumber(PPExprParser *p, bool evaluated, PPValue *out) {
@@ -247,11 +248,13 @@ static COMPILER_NEVER_INLINE bool parseNumber(PPExprParser *p, bool evaluated, P
 
   ParsedInt pi;
   bool tooLarge = false;
-  if (evaluated ? !ParseHostInt_parse(p->sm, tok->range, &pi)
-                : !ParseHostInt_parseAllowTooLarge(p->sm, tok->range, &pi, &tooLarge))
+  if (!ParseHostInt_parseAllowTooLarge(p->sm, tok->range, &pi, &tooLarge))
     return false;
+  // Clang's error, after which the constant keeps its low 64 bits, unsigned.
+  if (tooLarge && evaluated)
+    error(p, tok, "integer literal is too large to be represented in any integer type");
 
-  out->bits = tooLarge ? 0 : hostmax_to_uintmax_t(pi.value);
+  out->bits = hostmax_to_uintmax_t(pi.value);
   bool big = !tooLarge && (out->bits & PP_SIGN_BIT);
   out->isUnsigned = pi.u || tooLarge || big;
   if (evaluated && big && !pi.u && pi.radix == 10) {

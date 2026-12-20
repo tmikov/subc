@@ -55,8 +55,9 @@ typedef struct ParsedInt {
 ///   invalid
 ///   or repeated suffix (`42lL`, `42uu`, `42lll`); the error highlights the literal up to and
 ///   including that character, unless it is a control byte (below 0x20), which is left out
-/// - a value above 2^64-1; the error highlights the literal up to and including the first digit
-///   that doesn't fit
+/// - a value above 2^64-1, Clang's `integer literal is too large to be represented in any
+///   integer type` (whatever the radix); the error highlights the literal up to and including
+///   the first digit that doesn't fit
 ///
 /// \param sm Source manager for error reporting; must not be NULL
 /// \param r Source range covering exactly the pp-number of the constant, without surrounding
@@ -66,10 +67,11 @@ typedef struct ParsedInt {
 bool ParseHostInt_parse(SourceMgr *sm, SMRange r, ParsedInt *pi);
 
 /// Like ParseHostInt_parse(), except that a value above 2^64-1 is not an error: \p tooLarge is
-/// set, nothing is reported for it, and the value of the result is unspecified. The rest of the
-/// constant is still checked, so a constant that is malformed after the digit where the value
-/// overflows (`18446744073709551616abc`) is reported as malformed. Used where the value of a
-/// constant does not matter, such as an unevaluated operand of a #if expression.
+/// set, nothing is reported for it, and the value of the result is its low 64 bits, as Clang
+/// takes it after its error. The rest of the constant is still checked, so a constant that is
+/// malformed after the digit where the value overflows (`18446744073709551616abc`) is reported
+/// as malformed. Used where the caller reports the error itself, or where the value does not
+/// matter (an unevaluated operand of a #if expression).
 ///
 /// \param sm Source manager for error reporting; must not be NULL
 /// \param r Source range covering exactly the pp-number of the constant

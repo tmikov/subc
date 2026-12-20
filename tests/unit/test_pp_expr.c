@@ -328,7 +328,11 @@ static const ExprRow s_exprRows[] = {
     {"E102", NULL, "18446744073709551615 > 0", T,
      "warning 1:5 integer literal is too large to be represented in a signed integer type, "
      "interpreting as unsigned"},
-    {"E103", NULL, "18446744073709551616", F,
+    // As in Clang, the error does not make the expression invalid: the constant is its low 64
+    // bits, unsigned.
+    {"E103", NULL, "18446744073709551616 == 0", T,
+     "error 1:5 integer literal is too large to be represented in any integer type"},
+    {"E103b", NULL, "0x10000000000000001 == 1", T,
      "error 1:5 integer literal is too large to be represented in any integer type"},
     {"E104", NULL, "0xFFFFFFFFFFFFFFFF == -1", T,
      "warning 1:24 right side of operator converted from negative value to unsigned: -1 to "

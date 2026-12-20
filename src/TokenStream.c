@@ -105,14 +105,21 @@ void TokenStream_done(TokenStream *ts) {
 
 /// Parse an integer constant: report its errors, and Clang's warning for a decimal constant
 /// without `u` too large for every signed type (C11 6.4.4.1p5 gives it no type; Clang takes it as
-/// unsigned long long).
+/// unsigned long long). One above 2^64-1 is Clang's error `integer literal is too large to be
+/// represented in any integer type`, after which it keeps its low 64 bits, as in Clang.
 ///
 /// \param ts The stream.
 /// \param range The pp-number.
-/// \param pi Receives the constant as ParseHostInt_parse() gives it.
-/// \return false if an error was reported.
-static bool parseInt(TokenStream *ts, SMRange range, ParsedInt *pi) {
-  bool ok = ParseHostInt_parse(ts->sm_, range, pi);
+/// \param pi Receives the constant as ParseHostInt_parseAllowTooLarge() gives it.
+/// \param tooLarge Receives whether it is above 2^64-1 (reported).
+/// \return false if an error was reported, but that of a constant too large.
+static bool parseInt(TokenStream *ts, SMRange range, ParsedInt *pi, bool *tooLarge) {
+  bool ok = ParseHostInt_parseAllowTooLarge(ts->sm_, range, pi, tooLarge);
+  if (ok && *tooLarge) {
+    SourceMgr_reportErrorWithRange(
+        ts->sm_, range, "integer literal is too large to be represented in any integer type");
+    return true;
+  }
   if (pi->radix == 10 && !pi->u && hostmax_to_uintmax_t(pi->value) > ts->llongMax_) {
     SourceMgr_reportWarningWithRange(
         ts->sm_,
@@ -131,8 +138,10 @@ static bool parseInt(TokenStream *ts, SMRange range, ParsedInt *pi) {
 /// \param out The token being converted.
 static void convertInt(TokenStream *ts, SMRange range, CToken *out) {
   ParsedInt pi;
-  if (!parseInt(ts, range, &pi))
+  bool tooLarge = false;
+  if (!parseInt(ts, range, &pi, &tooLarge))
     out->flags |= CTOKEN_FLAG_ERROR;
+  out->u.intConst.tooLarge = tooLarge;
   out->u.intConst.value = pi.value;
   out->u.intConst.radix = pi.radix;
   out->u.intConst.u = pi.u;
@@ -270,7 +279,8 @@ static bool packValue(
       return false;
   } else {
     ParsedInt pi;
-    if (!parseInt(ts, tok->range, &pi))
+    bool tooLarge = false;
+    if (!parseInt(ts, tok->range, &pi, &tooLarge) || tooLarge)
       return false;
     uintmax_t v = hostmax_to_uintmax_t(pi.value);
     if (v <= 16 && (v & (v - 1)) == 0) {

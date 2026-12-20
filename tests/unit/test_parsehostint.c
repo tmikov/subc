@@ -186,7 +186,7 @@ static void test_binary(void) {
   TEST_PARSE_INT_FAIL("0b1e1", "invalid binary constant");
   TEST_PARSE_INT_FAIL(
       "0b10000000000000000000000000000000000000000000000000000000000000000",
-      "binary literal is too large to be represented in any integer type");
+      "integer literal is too large to be represented in any integer type");
 }
 
 /// Test unsigned suffix (u/U).
@@ -300,14 +300,14 @@ static void test_overflow(void) {
 
   // Hex overflow - exceeds 64 bits
   TEST_PARSE_INT_FAIL(
-      "0x10000000000000000", "hex literal is too large to be represented in any integer type");
+      "0x10000000000000000", "integer literal is too large to be represented in any integer type");
   TEST_PARSE_INT_FAIL(
-      "0xFFFFFFFFFFFFFFFF0", "hex literal is too large to be represented in any integer type");
+      "0xFFFFFFFFFFFFFFFF0", "integer literal is too large to be represented in any integer type");
 
   // Octal overflow
   TEST_PARSE_INT_FAIL(
       "02000000000000000000000",
-      "octal literal is too large to be represented in any integer type");
+      "integer literal is too large to be represented in any integer type");
 
   // Overflow with suffixes
   TEST_PARSE_INT_FAIL(
@@ -417,8 +417,8 @@ static void test_error_locations(void) {
   expectErrorRange("abc", "invalid integer constant", 0, -1);
   expectErrorRange("18446744073709551616", "integer literal is too large", 0, 20);
   expectErrorRange("184467440737095516150", "integer literal is too large", 0, 21);
-  expectErrorRange("0x123456789abcdef01", "hex literal is too large", 0, 19);
-  expectErrorRange("02000000000000000000000", "octal literal is too large", 0, 23);
+  expectErrorRange("0x123456789abcdef01", "integer literal is too large", 0, 19);
+  expectErrorRange("02000000000000000000000", "integer literal is too large", 0, 23);
 }
 
 /// Test that control bytes are not taken for hex digits: OR-ing 0x20 into 0x10-0x19 used to map
@@ -479,8 +479,8 @@ expectAllowTooLarge(const char *source, bool ok, bool tooLarge, const char *mess
 }
 
 /// ParseHostInt_parseAllowTooLarge(): a value above 2^64-1 sets the flag instead of being an
-/// error; a malformed constant is reported as by ParseHostInt_parse(), also when it is malformed
-/// after the digit where the value overflows.
+/// error, and keeps its low 64 bits; a malformed constant is reported as by ParseHostInt_parse(),
+/// also when it is malformed after the digit where the value overflows.
 static void test_allow_too_large(void) {
   expectAllowTooLarge("18446744073709551616", true, true, NULL, 0);
   expectAllowTooLarge("1844674407370955161500000", true, true, NULL, 0);
@@ -490,6 +490,29 @@ static void test_allow_too_large(void) {
   expectAllowTooLarge("12abc", false, false, "invalid integer constant", 3);
   expectAllowTooLarge("18446744073709551616abc", false, false, "invalid integer constant", 21);
   expectAllowTooLarge("1844674407370955161600abc", false, false, "invalid integer constant", 23);
+
+  // The value of one too large is its low 64 bits, as Clang takes it after its error.
+  static const struct {
+    const char *src;
+    uint64_t low;
+  } lows[] = {
+      {"0x10000000000000001", 1},
+      {"0xFFFFFFFFFFFFFFFF0", UINT64_C(0xFFFFFFFFFFFFFFF0)},
+      {"18446744073709551626", 10},
+      {"0b100000000000000000000000000000000000000000000000000000000000000011", 3},
+  };
+  for (size_t i = 0; i < sizeof(lows) / sizeof(lows[0]); ++i) {
+    TestSourceMgr low;
+    TestSourceMgr_init(&low);
+    TestSourceMgr_setSource(&low, lows[i].src, "test.c");
+    ParsedInt v;
+    bool big = false;
+    TEST_ASSERT(
+        ParseHostInt_parseAllowTooLarge(&low.sm, TestSourceMgr_getSourceRange(&low), &v, &big) &&
+            big && hostmax_to_uintmax_t(v.value) == lows[i].low,
+        "the low 64 bits");
+    TestSourceMgr_done(&low);
+  }
 
   TEST_PARSE_INT_FAIL("08", "invalid octal constant");
   TestSourceMgr tsm;

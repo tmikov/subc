@@ -187,11 +187,15 @@ static void parseTypeof(Parser *p, DeclSpec *ds) {
   QualType t = {NULL, 0};
   bool ok = false;
   if (Parser_isTypeNameStart(p, Parser_tok(p))) {
-    ok = parseTypeName(p, &t);
+    // As in Clang, the type is made once the `)` is matched.
+    ParsedTypeName tn;
+    Parser_beginTypeName(p, &tn);
+    Parser_closeBracket(p, &br);
+    ok = Parser_endTypeName(p, &tn, &t);
   } else {
     Parser_unsupportedExpr(p, Parser_tokLoc(p), UNSUPPORTED_EXPRESSION);
+    Parser_closeBracket(p, &br);
   }
-  Parser_closeBracket(p, &br);
   range.end = p->prevEnd_;
   if (ok)
     t = TypeTable_typeof(p->sema_->types, t);
@@ -451,7 +455,9 @@ static Decl *parseParameter(Parser *p, AttrList *firstAttrs) {
 
 /// Parse the parentheses of a function derivation (C11 6.7.6.3), whose `(` is consumed: nothing,
 /// an identifier list, or a parameter type list, declared in a prototype scope of their own. The
-/// derivation has a prototype when it has a parameter or `...`. A parameter type list nested in
+/// derivation has a prototype when it has a parameter or `...`; `...` right after a parameter
+/// is Clang's `C requires a comma prior to the ellipsis in a variadic function type`, the
+/// function variadic all the same. A parameter type list nested in
 /// more than PARSER_MAX_PROTOTYPE_DEPTH others is Clang's fatal error.
 ///
 /// \param p The parser.
@@ -488,6 +494,16 @@ static void parseFunctionParams(Parser *p, ParserBracket *br, AttrList *firstAtt
       firstAttrs = NULL;
       if (param)
         ParserStack_push(&p->params_, &param, sizeof(param));
+      // `int ...`: Clang's error, and the function is variadic all the same.
+      if (Parser_kind(p) == TOK_DOTDOTDOT) {
+        c.u.function.ellipsisLoc = Parser_consume(p).start;
+        c.u.function.variadic = true;
+        SourceMgr_reportError(
+            p->sm_,
+            c.u.function.ellipsisLoc,
+            "C requires a comma prior to the ellipsis in a variadic function type");
+        break;
+      }
     } while (Parser_tryConsume(p, TOK_COMMA));
   }
   Parser_closeBracket(p, br);
@@ -623,27 +639,35 @@ static void parseDeclaratorLevel(Parser *p, Declarator *d) {
 // ---------------------------------------------------------------------------------------------
 // Type names
 
-/// Parse a type name (C11 6.7.7): a specifier-qualifier list and an abstract declarator. Their
-/// attributes have no effect (see Sema_checkTypeNameAttrs()).
+void Parser_beginTypeName(Parser *p, ParsedTypeName *tn) {
+  DeclSpec_init(&tn->ds, Parser_tokLoc(p));
+  Parser_parseDeclarationSpecifiers(p, &tn->ds, DECLARATOR_TYPE_NAME);
+  Sema_finishDeclSpec(p->sema_, &tn->ds);
+  Sema_checkTypeNameSpecifiers(p->sema_, &tn->ds);
+  tn->base = Parser_parseDeclarator(p, &tn->d, DECLARATOR_TYPE_NAME);
+}
+
+bool Parser_endTypeName(Parser *p, ParsedTypeName *tn, QualType *type) {
+  DeclSpec *ds = &tn->ds;
+  Declarator *d = &tn->d;
+  Parser_finishDeclarator(p, d, tn->base);
+  *type = Sema_typeForDeclarator(p->sema_, Sema_declSpecToType(p->sema_, ds, ds->range.start), d);
+  Sema_checkTypeNameAttrs(p->sema_, ds, d, *type);
+  Parser_popChunks(p, tn->base);
+  // A type subc cannot represent (see ATTR_REJECT).
+  bool rejected = AttrList_hasRejected(&ds->attrs) || AttrList_hasRejected(&d->chunkAttrs);
+  return !ds->invalid && !d->invalid && !rejected;
+}
+
+/// Parse a type name (C11 6.7.7) and give its type at once (see Parser_beginTypeName()).
 ///
 /// \param p The parser.
 /// \param type Receives the type.
 /// \return false if the type name is invalid.
 static bool parseTypeName(Parser *p, QualType *type) {
-  DeclSpec ds;
-  DeclSpec_init(&ds, Parser_tokLoc(p));
-  Parser_parseDeclarationSpecifiers(p, &ds, DECLARATOR_TYPE_NAME);
-  Sema_finishDeclSpec(p->sema_, &ds);
-  Sema_checkTypeNameSpecifiers(p->sema_, &ds);
-  Declarator d;
-  size_t base = Parser_parseDeclarator(p, &d, DECLARATOR_TYPE_NAME);
-  Parser_finishDeclarator(p, &d, base);
-  *type = Sema_typeForDeclarator(p->sema_, Sema_declSpecToType(p->sema_, &ds, ds.range.start), &d);
-  Sema_checkTypeNameAttrs(p->sema_, &ds, &d, *type);
-  Parser_popChunks(p, base);
-  // A type subc cannot represent (see ATTR_REJECT).
-  bool rejected = AttrList_hasRejected(&ds.attrs) || AttrList_hasRejected(&d.chunkAttrs);
-  return !ds.invalid && !d.invalid && !rejected;
+  ParsedTypeName tn;
+  Parser_beginTypeName(p, &tn);
+  return Parser_endTypeName(p, &tn, type);
 }
 
 bool Parser_parseTypeName(Parser *p, QualType *type) {

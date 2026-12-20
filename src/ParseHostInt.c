@@ -146,21 +146,18 @@ static bool parseInt(SourceMgr *sm, SMRange r, ParsedInt *pi, bool *tooLarge) {
           sm, SMRange_toHere(r.start, cur), "invalid %s constant", radixName(res.radix));
       return false;
     }
-    if (overflow)
-      continue;
-    if (hostmax_gtu(tmp, TH) || (hostmax_eq(tmp, TH) && (unsigned)d > RM)) {
-      if (tooLarge) {
-        // Keep checking the digits; the value is no longer accumulated.
-        overflow = true;
-        *tooLarge = true;
-        continue;
+    if (!overflow && (hostmax_gtu(tmp, TH) || (hostmax_eq(tmp, TH) && (unsigned)d > RM))) {
+      if (!tooLarge) {
+        // Clang's text, whatever the radix.
+        SourceMgr_reportErrorWithRange(
+            sm,
+            (SMRange){r.start, cur + 1},
+            "integer literal is too large to be represented in any integer type");
+        return false;
       }
-      SourceMgr_reportErrorWithRange(
-          sm,
-          (SMRange){r.start, cur + 1},
-          "%s literal is too large to be represented in any integer type",
-          radixName(res.radix));
-      return false;
+      // Keep checking the digits; the value keeps its low 64 bits, as Clang's.
+      overflow = true;
+      *tooLarge = true;
     }
     tmp = hostmax_add(hostmax_mul(tmp, radix), hostmax_from_unsigned((unsigned)d));
   }

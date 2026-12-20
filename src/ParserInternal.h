@@ -232,6 +232,35 @@ size_t Parser_parseDeclarator(Parser *p, Declarator *d, DeclaratorContext contex
 /// \param base What Parser_parseDeclarator() returned.
 void Parser_finishDeclarator(Parser *p, Declarator *d, size_t base);
 
+/// A type name parsed, whose type is not made yet (see Parser_beginTypeName()).
+typedef struct ParsedTypeName {
+  /// The specifier-qualifier list.
+  DeclSpec ds;
+  /// The abstract declarator, its derivations on the parser's stack.
+  Declarator d;
+  /// Where its derivations start on the stack.
+  size_t base;
+} ParsedTypeName;
+
+/// Parse a type name (C11 6.7.7), a specifier-qualifier list (checked as Clang's
+/// ParseSpecifierQualifierList() does) and an abstract declarator, without making its type yet:
+/// Clang makes the type of a parenthesized type name (of `sizeof`, a cast, `__typeof__`) once
+/// its `)` is matched, which orders the diagnostics. Nothing else may be parsed that is left on
+/// the stack of derivations before Parser_endTypeName().
+///
+/// \param p The parser.
+/// \param tn Receives the parse.
+void Parser_beginTypeName(Parser *p, ParsedTypeName *tn);
+
+/// Make the type of a type name parsed by Parser_beginTypeName(), with its diagnostics; its
+/// attributes have no effect (see Sema_checkTypeNameAttrs()). Its derivations leave the stack.
+///
+/// \param p The parser.
+/// \param tn The parse.
+/// \param type Receives the type.
+/// \return false if the type name is invalid.
+bool Parser_endTypeName(Parser *p, ParsedTypeName *tn, QualType *type);
+
 /// Drop the derivations of a declarator from the stack.
 ///
 /// \param p The parser.

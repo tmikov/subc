@@ -236,8 +236,8 @@ static const StreamRow s_numberRows[] = {
      "INT_CONST 0x10 16 r16 | INT_CONST 017 15 r8 | INT_CONST 42u 42 r10 u | "
      "INT_CONST 42ull 42 r10 u l2", ""},
     {"long", NULL, "7L 0", "INT_CONST 7L 7 r10 l1 | INT_CONST 0 0 r8", ""},
-    {"too large for any type", NULL, "18446744073709551616",
-     "INT_CONST 18446744073709551616 0 r0 error",
+    {"too large for any type: its low 64 bits", NULL, "18446744073709551616",
+     "INT_CONST 18446744073709551616 0 r10",
      "error 1:1 integer literal is too large to be represented in any integer type"},
     {"a malformed integer", NULL, "12a", "INT_CONST 12a 0 r0 error",
      "error 1:1 invalid integer constant"},

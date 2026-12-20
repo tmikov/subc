@@ -90,7 +90,8 @@ typedef enum PragmaPackAction {
 /// Bits of CToken::flags.
 enum CTokenFlag {
   /// An error was reported for the token, by the lexer or by the stream (a warning does not set
-  /// it): its value is not meaningful (0, or an empty string; for the contents of a string
+  /// it, nor the error of an integer constant too large, see CToken::u.intConst): its value is
+  /// not meaningful (0, or an empty string; for the contents of a string
   /// whose pieces have different prefixes, see CToken::u.string).
   CTOKEN_FLAG_ERROR = 1,
   /// The token is the first of its line, as Clang's Token::isAtStartOfLine() says: a new-line
@@ -131,6 +132,10 @@ typedef struct CToken {
       bool u;
       /// The number of `l` or `L` of the suffix: 0, 1 or 2.
       uint8_t lc;
+      /// Whether the value is above 2^64-1: Clang's error `integer literal is too large to be
+      /// represented in any integer type` was reported, and, as in Clang, the constant is the
+      /// low 64 bits of its value, of type `unsigned long long` (CTOKEN_FLAG_ERROR is not set).
+      bool tooLarge;
     } intConst;
     /// CTOK_FLOAT_CONST. The value is computed later, from CToken::range.
     struct {

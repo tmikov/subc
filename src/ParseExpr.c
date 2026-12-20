@@ -520,14 +520,18 @@ static Expr *parsePostfixExpression(Parser *p) {
 /// \param openLoc Receives the `(`.
 /// \param compound Receives whether a compound literal was reported and skipped.
 /// \return false after an error (the type is then not to be used).
-static bool parseParenTypeName(Parser *p, QualType *type, SMLoc *openLoc, bool *compound) {
+static COMPILER_NEVER_INLINE bool
+parseParenTypeName(Parser *p, QualType *type, SMLoc *openLoc, bool *compound) {
   *compound = false;
   ParserBracket br;
   if (!Parser_openBracket(p, &br))
     return false;
   *openLoc = br.openLoc;
-  bool ok = Parser_parseTypeName(p, type);
+  // As in Clang, the type is made once the `)` is matched (its ParseParenExpression()).
+  ParsedTypeName tn;
+  Parser_beginTypeName(p, &tn);
   Parser_closeBracket(p, &br);
+  bool ok = Parser_endTypeName(p, &tn, type);
   if (Parser_kind(p) == TOK_LBRACE) {
     Parser_unsupportedExpr(p, br.openLoc, UNSUPPORTED_OPERAND);
     *compound = true;

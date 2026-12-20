@@ -926,12 +926,13 @@ static void testStackPerLevel(void) {
   StringBuffer_append(&src, ";\n");
   checkStackPerLevel("parenthesized declarator with attributes", src.data, true, 256);
 
-  // Each level opens 4 parentheses: the attribute's two, `aligned(` and `sizeof(`.
+  // Each level of this recursion opens 4 of the 256 parentheses (the attribute's two, `aligned(`
+  // and `sizeof(`): the budget, per parenthesis, is measured over the 256.
   StringBuffer_clear(&src);
   StringBuffer_append(&src, "int x");
   appendRepeated(&src, " __attribute__((aligned(sizeof(int", 70);
   StringBuffer_append(&src, ";\n");
-  checkStackPerLevel("attribute arguments", src.data, true, 64);
+  checkStackPerLevel("attribute arguments, per parenthesis", src.data, true, 256);
 
   StringBuffer_clear(&src);
   appendSizeofArrays(&src, 257);

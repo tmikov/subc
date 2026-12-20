@@ -154,12 +154,15 @@ static bool fitsKind(Sema *s, TypeKind kind, uint64_t value) {
 
 /// The type of an integer constant (C11 6.4.4.1p5): the first of the list for its suffix and
 /// radix that can represent its value; for a decimal constant without `u` too large for each,
-/// `unsigned long long`, as Clang takes it.
+/// and for one too large for every type, `unsigned long long`, as Clang takes it.
 ///
 /// \param s The state.
 /// \param tok The constant.
 /// \return its type.
 static QualType intLiteralType(Sema *s, const CToken *tok) {
+  // Clang's type after its error for a constant too large for every type.
+  if (tok->u.intConst.tooLarge)
+    return builtin(s, TY_ULLONG);
   static const TypeKind decimal[] = {TY_INT, TY_LONG, TY_LLONG};
   static const TypeKind other[] = {TY_INT, TY_UINT, TY_LONG, TY_ULONG, TY_LLONG, TY_ULLONG};
   uint64_t value = hostmax_to_uintmax_t(tok->u.intConst.value);
