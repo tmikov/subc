@@ -1,0 +1,148 @@
+#ifndef PARSER_H
+#define PARSER_H
+
+/// \file Parser.h
+/// Parser - the recursive-descent parser of the compiler proper, over the token stream.
+///
+/// The parser has one function per construct of C11's grammar (Annex A) that needs one, and
+/// calls sema (Sema.h) for every decision that needs the symbol table or the types: whether an
+/// identifier names a type, what a declaration means, what an expression's type is. It knows the
+/// grammar and nothing else.
+///
+/// Every token passes through one consumption function. A `#pragma pack` token
+/// (CTOK_PRAGMA_PACK) is applied to sema's PragmaPack where Clang applies it: between external
+/// declarations, among declaration specifiers (so at the start of a parameter declaration and
+/// of a type name too), and while a function body is skipped. Anywhere else it is a token the
+/// grammar does not expect, with Clang's error (`expected expression`, `expected identifier or
+/// '('` ...), and skipping a malformed construct consumes it without applying it, as Clang does.
+///
+/// Recursion is bounded. The parser recurses only into brackets: a parenthesized declarator or
+/// expression, the parameters of a function declarator, the bound of an array, a type name in
+/// parentheses. Each kind of bracket may be nested PARSER_MAX_BRACKET_DEPTH deep, as in Clang
+/// (the depths are the token stream's, see TokenStream_depth()); the next opener is the fatal
+/// error `bracket nesting level exceeded maximum of 256`, after which the parser reads nothing
+/// more and every token is the end of the file. Parameter lists have Clang's own limit too
+/// (PARSER_MAX_PROTOTYPE_DEPTH). Chains without brackets (`!!!...x`, `a ? b : c ?
+/// ...`, `1 + 1 + ...`, `****p`) are parsed iteratively, on stacks of the parser's own.
+///
+/// The error limit (SourceMgr_setErrorLimit()) only silences the diagnostics, as in Clang: the
+/// parser goes on to the end.
+
+#include "GrowableBuffer.h"
+#include "Sema.h"
+#include "TokenStream.h"
+
+#include <stdbool.h>
+
+/// How deep each kind of bracket, `(`, `[` and `{`, may be nested: Clang's default
+/// `-fbracket-depth`.
+#define PARSER_MAX_BRACKET_DEPTH 256
+
+/// How deep the parameter lists of function declarators may be nested, as in Clang (its
+/// ParmVarDecl's limit): a parameter type list nested deeper is the fatal error `function scope
+/// depth exceeded maximum of 127`, after which the parser reads nothing more.
+#define PARSER_MAX_PROTOTYPE_DEPTH 127
+
+/// A function the parser calls with every token it consumes, in order, `#pragma pack` tokens
+/// included (the driver prints them with `--debug`).
+///
+/// \param context The context given to Parser_setTokenObserver().
+/// \param tok The token, valid only during the call.
+typedef void (*ParserTokenObserver)(void *context, const CToken *tok);
+
+/// The state of the parser of one translation unit. All fields are private.
+typedef struct Parser {
+  /// The tokens.
+  TokenStream *ts_;
+  /// The semantic layer the parser reports to.
+  Sema *sema_;
+  /// Sema's source manager.
+  SourceMgr *sm_;
+  /// The end of the last token consumed: where Clang puts the caret of a missing `;`.
+  SMLoc prevEnd_;
+  /// Whether a fatal error cut the parse off: every token is then \c eof_.
+  bool cutOff_;
+  /// The number of parameter lists of function declarators being parsed, one inside the other.
+  unsigned prototypeDepth_;
+  /// Above 0 while tokens are skipped as Clang's SkipUntil() skips them: a numeric constant met
+  /// is not converted, nor diagnosed (see TokenStream_setDeferNumbers()).
+  unsigned skipping_;
+  /// The number of malformed numeric constants consumed (flagged CTOKEN_FLAG_ERROR once
+  /// converted): Clang's expression with one is invalid.
+  unsigned badNumbers_;
+  /// The end of the file, given after a cut-off.
+  CToken eof_;
+  /// Called with every token consumed, or NULL.
+  ParserTokenObserver observer_;
+  /// The context of \c observer_.
+  void *observerContext_;
+  /// DeclChunk[]: the derivations of the declarators being parsed, the innermost declarator's
+  /// last.
+  GrowableBuffer chunks_;
+  /// DeclChunk[]: the pointer derivations of the levels of declarators being parsed, each level's
+  /// waiting for the end of its direct declarator.
+  GrowableBuffer pointers_;
+  /// Decl *[]: the parameters of the function declarators being parsed; Ident *[] for the
+  /// identifiers of an identifier list being parsed.
+  GrowableBuffer params_;
+  /// Expr *[]: the operands of the binary operators being parsed.
+  GrowableBuffer operands_;
+  /// The operators being parsed, waiting for their right operands (ParseExpr.c).
+  GrowableBuffer operators_;
+  /// The prefix operators and casts being parsed, waiting for their operand (ParseExpr.c).
+  GrowableBuffer prefixes_;
+  /// The closing tokens that skipping waits for, innermost last (Parser.c).
+  GrowableBuffer skipFrames_;
+  /// ParserBracket[]: the brackets open in an expression being skipped as not supported yet,
+  /// innermost last (ParseExpr.c).
+  GrowableBuffer skipBrackets_;
+} Parser;
+
+/// Start a parser on \p ts, reporting to \p sema. The stream converts a numeric constant only
+/// when it becomes the parser's current token outside a skip (see Parser_skipUntil()), as Clang
+/// converts one only when it parses it.
+///
+/// \param p The parser to initialize (must not be NULL).
+/// \param ts The tokens of the translation unit (must not be NULL), none read yet; they must
+///   outlive the parser.
+/// \param sema The semantic state, with its file scope open (must not be NULL); it must outlive
+///   the parser.
+void Parser_init(Parser *p, TokenStream *ts, Sema *sema);
+
+/// Free the parser's memory. The declarations and expressions it made stay valid as long as
+/// sema's arena.
+///
+/// \param p The parser (must not be NULL).
+void Parser_done(Parser *p);
+
+/// Call \p observer with every token consumed from now on.
+///
+/// \param p The parser (must not be NULL).
+/// \param observer The function, or NULL for none.
+/// \param context Passed to \p observer.
+void Parser_setTokenObserver(Parser *p, ParserTokenObserver observer, void *context);
+
+/// Parse the translation unit to its end (C11 6.9): each external declaration is declared
+/// through sema; the body of a function definition is skipped.
+///
+/// \param p The parser (must not be NULL).
+void Parser_parseTranslationUnit(Parser *p);
+
+/// Parse an expression (C11 6.5.17), as the parser does where the grammar has one.
+///
+/// \param p The parser (must not be NULL).
+/// \return the expression, or NULL after an error.
+Expr *Parser_parseExpression(Parser *p);
+
+/// Parse a type name (C11 6.7.7), as the parser does in a cast or `sizeof`.
+///
+/// \param p The parser (must not be NULL).
+/// \param type Receives the type (must not be NULL); `int` after an error.
+/// \return false if the type name had an error that made it invalid.
+bool Parser_parseTypeName(Parser *p, QualType *type);
+
+/// \param p The parser (must not be NULL).
+/// \return whether the parser is at the end of the file (or cut off).
+bool Parser_atEnd(Parser *p);
+
+#endif // PARSER_H

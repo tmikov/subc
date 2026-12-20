@@ -1,0 +1,715 @@
+/// \file test_sema_const.c
+/// Unit tests for the constant expressions declarations need (Sema_checkConstant()): the
+/// integer-constant-expression status of each operator, the values, the overflow warnings of an
+/// integer constant expression, GNU folding and its notes, the errors of each context, the
+/// folding of the variably modified types of declarations at file scope, the alignment of
+/// `_Alignas`, and the values this host cannot compute.
+///
+/// The expected values, statuses and diagnostics are Clang 18's (`clang -std=c11 -fsyntax-only
+/// [-pedantic] --target=x86_64-linux-gnu`): the expression in an enumerator, a bit-field width,
+/// `_Static_assert` or `_Alignas`, its columns counted from its start; the types from
+/// `-Xclang -ast-dump`.
+
+#include "ParserFixture.h"
+#include "test_common.h"
+
+#include <string.h>
+
+/// An expression checked in a context, and what each mode gives.
+typedef struct ConstRow {
+  /// The context.
+  ConstContext ctx;
+  /// The expression.
+  const char *src;
+  /// What Sema_checkConstant() returns.
+  ConstStatus status;
+  /// The value in decimal, for CONST_STATUS_ICE and CONST_STATUS_FOLDED.
+  const char *value;
+  /// The diagnostics of the expression as it is built (in every mode).
+  const char *built;
+  /// The diagnostics of the check by default.
+  const char *diags;
+  /// The diagnostics of the check under -pedantic.
+  const char *pedantic;
+} ConstRow;
+
+/// Check \p v against \p expected.
+///
+/// \param f The fixture that made \p v.
+/// \param v An integer value.
+/// \param expected Its expected value in decimal.
+static void expectValue(ParserFixture *f, const ConstValue *v, const char *expected) {
+  TEST_ASSERT(ConstValue_isKnown(v) && v->kind == CONST_VALUE_INT, "an integer value");
+  char got[INT128_DECIMAL_SIZE];
+  Int128_toDecimal(ConstValue_int(v), TypeTable_isSignedInteger(&f->types, v->type), got);
+  bool same = strcmp(got, expected) == 0;
+  if (!same)
+    printf("  value %s, expected %s\n", got, expected);
+  TEST_ASSERT(same, "the value is Clang's");
+}
+
+/// Parse each row as an expression on \p target, check it in its context by default and under
+/// -pedantic, and compare the status, the value and the diagnostics.
+///
+/// \param target The name of the target.
+/// \param rows The rows.
+/// \param count Their number.
+static void checkConstRows(const char *target, const ConstRow *rows, size_t count) {
+  for (size_t i = 0; i < count; ++i) {
+    const ConstRow *row = &rows[i];
+    for (unsigned pedantic = 0; pedantic < 2; ++pedantic) {
+      ParserFixture f;
+      Expr *e = ParserFixture_parseExprIn(
+          &f, target, row->src, pedantic ? PARSER_FIXTURE_PEDANTIC : 0, row->built);
+      TEST_ASSERT(e, "the expression is built");
+      ConstValue v;
+      memset(&v, 0, sizeof(v));
+      ConstStatus status = Sema_checkConstant(&f.sema, e, row->ctx, &v);
+      if (status != row->status)
+        printf("  status %d, expected %d\n", (int)status, (int)row->status);
+      TEST_ASSERT(status == row->status, "the status is Clang's");
+      if (status == CONST_STATUS_ICE || status == CONST_STATUS_FOLDED)
+        expectValue(&f, &v, row->value);
+      ParserFixture_expectDiags(&f, pedantic ? row->pedantic : row->diags);
+      ParserFixture_done(&f);
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Each context
+
+/// The contexts that report: an enumerator, a bit-field width and `_Static_assert` fold what
+/// is not an integer constant expression (Clang's GNU extension, off by default, with the
+/// evaluator's note), `_Alignas` does not; the overflow warnings of an integer constant
+/// expression, at each evaluated operation, in order; operands not evaluated; the culprit of a
+/// fold that fails on an operand that is not a constant.
+static void testReportingContexts(void) {
+  static const ConstRow rows[] = {
+      {CONST_ENUMERATOR,
+       "2147483647 + 1",
+       CONST_STATUS_ICE,
+       "-2147483648",
+       "",
+       "warning 1:12 overflow in expression; result is -2147483648 with type 'int'",
+       "warning 1:12 overflow in expression; result is -2147483648 with type 'int'"},
+      {CONST_ENUMERATOR,
+       "(2147483647 + 1) + (2147483647 + 1)",
+       CONST_STATUS_ICE,
+       "0",
+       "",
+       "warning 1:13 overflow in expression; result is -2147483648 with type 'int' / warning 1:32 "
+       "overflow in expression; result is -2147483648 with type 'int' / warning 1:18 overflow in "
+       "expression; result is 0 with type 'int'",
+       "warning 1:13 overflow in expression; result is -2147483648 with type 'int' / warning "
+       "1:32 overflow in expression; result is -2147483648 with type 'int' / warning 1:18 "
+       "overflow in expression; result is 0 with type 'int'"},
+      {CONST_ENUMERATOR,
+       "-(-2147483647 - 1)",
+       CONST_STATUS_ICE,
+       "-2147483648",
+       "",
+       "warning 1:1 overflow in expression; result is -2147483648 with type 'int'",
+       "warning 1:1 overflow in expression; result is -2147483648 with type 'int'"},
+      {CONST_ENUMERATOR,
+       "(2147483647 + 1) * 0",
+       CONST_STATUS_ICE,
+       "0",
+       "",
+       "warning 1:13 overflow in expression; result is -2147483648 with type 'int'",
+       "warning 1:13 overflow in expression; result is -2147483648 with type 'int'"},
+      {CONST_ENUMERATOR, "1 ? 0 : 2147483647 + 1", CONST_STATUS_ICE, "0", "", "", ""},
+      {CONST_ENUMERATOR,
+       "(2147483647 + 1) ? 1 : 0",
+       CONST_STATUS_ICE,
+       "1",
+       "",
+       "warning 1:13 overflow in expression; result is -2147483648 with type 'int'",
+       "warning 1:13 overflow in expression; result is -2147483648 with type 'int'"},
+      {CONST_ENUMERATOR, "0 && (2147483647 + 1)", CONST_STATUS_ICE, "0", "", "", ""},
+      {CONST_ENUMERATOR, "1 << 32", CONST_STATUS_ICE, "-2147483648", "", "", ""},
+      {CONST_ENUMERATOR,
+       "2 << 31",
+       CONST_STATUS_ICE,
+       "0",
+       "warning 1:3 signed shift result (0x100000000) requires 34 bits to represent, but 'int' "
+       "only has 32 bits",
+       "",
+       ""},
+      {CONST_ENUMERATOR, "(char)300", CONST_STATUS_ICE, "44", "", "", ""},
+      {CONST_ENUMERATOR, "(int)1.5", CONST_STATUS_ICE, "1", "", "", ""},
+      {CONST_ENUMERATOR, "(int)2147483647.5", CONST_STATUS_ICE, "2147483647", "", "", ""},
+      {CONST_ENUMERATOR, "sizeof(int) * 2u", CONST_STATUS_ICE, "8", "", "", ""},
+      {CONST_ENUMERATOR, "0 && 1 / 0", CONST_STATUS_ICE, "0", "", "", ""},
+      {CONST_ENUMERATOR, "1 || 1 / 0", CONST_STATUS_ICE, "1", "", "", ""},
+      {CONST_ENUMERATOR, "1 ? 2 : 1 / 0", CONST_STATUS_ICE, "2", "", "", ""},
+      {CONST_ENUMERATOR, "0 ? 1 / 0 : 2", CONST_STATUS_ICE, "2", "", "", ""},
+      {CONST_ENUMERATOR,
+       "0 ? (1, 2) : 3",
+       CONST_STATUS_ICE,
+       "3",
+       "warning 1:6 left operand of comma operator has no effect",
+       "",
+       ""},
+      {CONST_ENUMERATOR,
+       "(int)(1.0 + 1.0)",
+       CONST_STATUS_FOLDED,
+       "2",
+       "",
+       "",
+       "warning 1:1 expression is not an integer constant expression; folding it to a constant "
+       "is a GNU extension"},
+      {CONST_ENUMERATOR,
+       "(int)1e10",
+       CONST_STATUS_FOLDED,
+       "2147483647",
+       "",
+       "",
+       "warning 1:1 expression is not an integer constant expression; folding it to a constant "
+       "is a GNU extension / note 1:1 value 1.0E+10 is outside the range of representable values "
+       "of type 'int'"},
+      {CONST_ENUMERATOR,
+       "(unsigned)-0.5",
+       CONST_STATUS_FOLDED,
+       "0",
+       "",
+       "",
+       "warning 1:1 expression is not an integer constant expression; folding it to a constant "
+       "is a GNU extension"},
+      {CONST_ENUMERATOR,
+       "(_Bool)2.0",
+       CONST_STATUS_FOLDED,
+       "1",
+       "",
+       "",
+       "warning 1:1 expression is not an integer constant expression; folding it to a constant "
+       "is a GNU extension"},
+      {CONST_ENUMERATOR,
+       "(int)(1 ? 1.5 : 2)",
+       CONST_STATUS_FOLDED,
+       "1",
+       "",
+       "",
+       "warning 1:1 expression is not an integer constant expression; folding it to a constant "
+       "is a GNU extension"},
+      {CONST_ENUMERATOR,
+       "1 ? 2 : (int)1e10",
+       CONST_STATUS_FOLDED,
+       "2",
+       "",
+       "",
+       "warning 1:1 expression is not an integer constant expression; folding it to a constant "
+       "is a GNU extension"},
+      {CONST_ENUMERATOR,
+       "(int)(0.0 / 0.0)",
+       CONST_STATUS_FOLDED,
+       "0",
+       "",
+       "",
+       "warning 1:1 expression is not an integer constant expression; folding it to a constant "
+       "is a GNU extension / note 1:11 division by zero"},
+      {CONST_ENUMERATOR,
+       "(int)(1.0 + 1.0) + (4 << 31)",
+       CONST_STATUS_FOLDED,
+       "2",
+       "warning 1:23 signed shift result (0x200000000) requires 35 bits to represent, but 'int' "
+       "only has 32 bits",
+       "",
+       "warning 1:1 expression is not an integer constant expression; folding it to a constant "
+       "is a GNU extension / note 1:23 signed left shift discards bits"},
+      {CONST_ENUMERATOR,
+       "(int)(1.0 + 1.0) + 2147483647 + 2147483647",
+       CONST_STATUS_FOLDED,
+       "0",
+       "",
+       "",
+       "warning 1:1 expression is not an integer constant expression; folding it to a constant "
+       "is a GNU extension / note 1:18 value 2147483649 is outside the range of representable "
+       "values of type 'int'"},
+      {CONST_ENUMERATOR,
+       "(-2147483647 - 1) / -1",
+       CONST_STATUS_FOLDED,
+       "-2147483648",
+       "",
+       "",
+       "warning 1:1 expression is not an integer constant expression; folding it to a constant "
+       "is a GNU extension / note 1:19 value 2147483648 is outside the range of representable "
+       "values of type 'int'"},
+      {CONST_ENUMERATOR,
+       "(int)1e10 + (2147483647 + 1)",
+       CONST_STATUS_FOLDED,
+       "-1",
+       "",
+       "",
+       "warning 1:1 expression is not an integer constant expression; folding it to a constant "
+       "is a GNU extension / note 1:1 value 1.0E+10 is outside the range of representable values "
+       "of type 'int'"},
+      {CONST_ENUMERATOR,
+       "(1, 2)",
+       CONST_STATUS_FOLDED,
+       "2",
+       "warning 1:2 left operand of comma operator has no effect",
+       "",
+       "warning 1:1 expression is not an integer constant expression; folding it to a constant "
+       "is a GNU extension"},
+      {CONST_ENUMERATOR,
+       "0 && 1.0 == 1.0",
+       CONST_STATUS_FOLDED,
+       "0",
+       "",
+       "",
+       "warning 1:1 expression is not an integer constant expression; folding it to a constant "
+       "is a GNU extension"},
+      {CONST_ENUMERATOR,
+       "1 / 0",
+       CONST_STATUS_NOT_CONSTANT,
+       "",
+       "",
+       "error 1:1 expression is not an integer constant expression / note 1:3 division by zero",
+       "error 1:1 expression is not an integer constant expression / note 1:3 division by zero"},
+      {CONST_ENUMERATOR,
+       "(1 << 32) + 1 / 0",
+       CONST_STATUS_NOT_CONSTANT,
+       "",
+       "",
+       "error 1:1 expression is not an integer constant expression / note 1:15 division by zero",
+       "error 1:1 expression is not an integer constant expression / note 1:15 division by zero"},
+      {CONST_ENUMERATOR,
+       "1 && 1 / 0",
+       CONST_STATUS_NOT_CONSTANT,
+       "",
+       "",
+       "error 1:1 expression is not an integer constant expression / note 1:8 division by zero",
+       "error 1:1 expression is not an integer constant expression / note 1:8 division by zero"},
+      {CONST_ENUMERATOR,
+       "(1 / 0, 2)",
+       CONST_STATUS_NOT_CONSTANT,
+       "",
+       "warning 1:4 left operand of comma operator has no effect",
+       "error 1:1 expression is not an integer constant expression / note 1:4 division by zero",
+       "error 1:1 expression is not an integer constant expression / note 1:4 division by zero"},
+      {CONST_ENUMERATOR,
+       "1 + sizeof(int[(int)(1.0 + 1.0)])",
+       CONST_STATUS_NOT_CONSTANT,
+       "",
+       "",
+       "error 1:5 expression is not an integer constant expression",
+       "error 1:5 expression is not an integer constant expression"},
+      {CONST_ENUMERATOR,
+       "1.5",
+       CONST_STATUS_INVALID,
+       "",
+       "",
+       "error 1:1 integer constant expression must have integer type, not 'double'",
+       "error 1:1 integer constant expression must have integer type, not 'double'"},
+      {CONST_BIT_WIDTH, "3", CONST_STATUS_ICE, "3", "", "", ""},
+      {CONST_BIT_WIDTH,
+       "(int)(1.0 + 1.0)",
+       CONST_STATUS_FOLDED,
+       "2",
+       "",
+       "",
+       "warning 1:1 expression is not an integer constant expression; folding it to a constant "
+       "is a GNU extension"},
+      {CONST_BIT_WIDTH,
+       "1 / 0",
+       CONST_STATUS_NOT_CONSTANT,
+       "",
+       "",
+       "error 1:1 expression is not an integer constant expression / note 1:3 division by zero",
+       "error 1:1 expression is not an integer constant expression / note 1:3 division by zero"},
+      {CONST_BIT_WIDTH,
+       "1.5",
+       CONST_STATUS_INVALID,
+       "",
+       "",
+       "error 1:1 integer constant expression must have integer type, not 'double'",
+       "error 1:1 integer constant expression must have integer type, not 'double'"},
+      {CONST_STATIC_ASSERT,
+       "2147483647 + 1",
+       CONST_STATUS_ICE,
+       "-2147483648",
+       "",
+       "warning 1:12 overflow in expression; result is -2147483648 with type 'int'",
+       "warning 1:12 overflow in expression; result is -2147483648 with type 'int'"},
+      {CONST_STATIC_ASSERT,
+       "(int)(1.0 + 1.0)",
+       CONST_STATUS_FOLDED,
+       "2",
+       "",
+       "",
+       "warning 1:1 expression is not an integer constant expression; folding it to a constant "
+       "is a GNU extension"},
+      {CONST_STATIC_ASSERT,
+       "(1, 2)",
+       CONST_STATUS_FOLDED,
+       "2",
+       "warning 1:2 left operand of comma operator has no effect",
+       "",
+       "warning 1:1 expression is not an integer constant expression; folding it to a constant "
+       "is a GNU extension"},
+      {CONST_STATIC_ASSERT,
+       "1 / 0",
+       CONST_STATUS_NOT_CONSTANT,
+       "",
+       "",
+       "error 1:1 static assertion expression is not an integral constant expression / note 1:3 "
+       "division by zero",
+       "error 1:1 static assertion expression is not an integral constant expression / note 1:3 "
+       "division by zero"},
+      {CONST_STATIC_ASSERT,
+       "1 + sizeof(int[(int)(1.0 + 1.0)])",
+       CONST_STATUS_NOT_CONSTANT,
+       "",
+       "",
+       "error 1:5 static assertion expression is not an integral constant expression",
+       "error 1:5 static assertion expression is not an integral constant expression"},
+      {CONST_ALIGNMENT,
+       "2147483647 + 1",
+       CONST_STATUS_ICE,
+       "-2147483648",
+       "",
+       "warning 1:12 overflow in expression; result is -2147483648 with type 'int'",
+       "warning 1:12 overflow in expression; result is -2147483648 with type 'int'"},
+      {CONST_ALIGNMENT,
+       "(int)(1.0 + 1.0)",
+       CONST_STATUS_NOT_CONSTANT,
+       "",
+       "",
+       "error 1:1 'aligned' attribute requires integer constant",
+       "error 1:1 'aligned' attribute requires integer constant"},
+      {CONST_ALIGNMENT,
+       "1 / 0",
+       CONST_STATUS_NOT_CONSTANT,
+       "",
+       "",
+       "error 1:1 'aligned' attribute requires integer constant / note 1:3 division by zero",
+       "error 1:1 'aligned' attribute requires integer constant / note 1:3 division by zero"},
+      {CONST_ALIGNMENT,
+       "(-2147483647 - 1) / -1",
+       CONST_STATUS_NOT_CONSTANT,
+       "",
+       "",
+       "error 1:1 'aligned' attribute requires integer constant / note 1:19 value 2147483648 is "
+       "outside the range of representable values of type 'int'",
+       "error 1:1 'aligned' attribute requires integer constant / note 1:19 value 2147483648 is "
+       "outside the range of representable values of type 'int'"},
+      {CONST_ALIGNMENT,
+       "1.5",
+       CONST_STATUS_INVALID,
+       "",
+       "",
+       "error 1:1 'aligned' attribute requires integer constant",
+       "error 1:1 'aligned' attribute requires integer constant"},
+  };
+  checkConstRows("x86_64-linux-gnu", rows, sizeof(rows) / sizeof(rows[0]));
+}
+
+/// The contexts that report nothing about a size or an argument that is not an integer
+/// constant expression: an array bound (a variable length array, which a declaration folds
+/// without undefined behaviour; the sign is the declaration's to check) and the argument of an
+/// attribute other than `aligned` (the attribute reports it, with its name). An array bound has
+/// its overflow warnings and Clang's error for a type that is not an integer type.
+static void testQuietContexts(void) {
+  static const ConstRow rows[] = {
+      {CONST_ARRAY_SIZE_FIELD, "(int)(1.0 + 1.0)", CONST_STATUS_FOLDED, "2", "", "", ""},
+      {CONST_ARRAY_SIZE_FIELD, "(int)(1.0 + 1.0) - 5", CONST_STATUS_FOLDED, "-3", "", "", ""},
+      {CONST_ARRAY_SIZE_FIELD,
+       "(int)(1.0 + 1.0) + (1 << -1)",
+       CONST_STATUS_FOLDED,
+       "2",
+       "",
+       "",
+       ""},
+      {CONST_ARRAY_SIZE_FIELD,
+       "(1, 2)",
+       CONST_STATUS_FOLDED,
+       "2",
+       "warning 1:2 left operand of comma operator has no effect",
+       "",
+       ""},
+      {CONST_ARRAY_SIZE_FIELD, "1 / 0", CONST_STATUS_NOT_CONSTANT, "", "", "", ""},
+      {CONST_ARRAY_SIZE_FIELD, "(int)1e10", CONST_STATUS_NOT_CONSTANT, "", "", "", ""},
+      {CONST_ARRAY_SIZE_FIELD, "(-2147483647 - 1) / -1", CONST_STATUS_NOT_CONSTANT, "", "", "", ""},
+      {CONST_ARRAY_SIZE_FIELD,
+       "(int)(1.0 + 1.0) + 2147483647",
+       CONST_STATUS_NOT_CONSTANT,
+       "",
+       "",
+       "",
+       ""},
+      {CONST_ARRAY_SIZE_FIELD,
+       "2147483647 + 1",
+       CONST_STATUS_ICE,
+       "-2147483648",
+       "",
+       "warning 1:12 overflow in expression; result is -2147483648 with type 'int'",
+       "warning 1:12 overflow in expression; result is -2147483648 with type 'int'"},
+      {CONST_ARRAY_SIZE_FIELD,
+       "1.5",
+       CONST_STATUS_INVALID,
+       "",
+       "",
+       "error 1:1 size of array has non-integer type 'double'",
+       "error 1:1 size of array has non-integer type 'double'"},
+      {CONST_ARRAY_SIZE_FILE, "(int)(1.0 + 1.0)", CONST_STATUS_FOLDED, "2", "", "", ""},
+      {CONST_ARRAY_SIZE_FILE,
+       "1 + sizeof(int[(int)(1.0 + 1.0)])",
+       CONST_STATUS_NOT_CONSTANT,
+       "",
+       "",
+       "",
+       ""},
+      {CONST_ARRAY_SIZE_FILE, "0 ? 1 : 2", CONST_STATUS_ICE, "2", "", "", ""},
+      {CONST_ATTRIBUTE_ARG, "2147483647 + 1", CONST_STATUS_ICE, "-2147483648", "", "", ""},
+      {CONST_ATTRIBUTE_ARG, "(int)(1.0 + 1.0)", CONST_STATUS_NOT_CONSTANT, "", "", "", ""},
+      {CONST_ATTRIBUTE_ARG, "1 / 0", CONST_STATUS_NOT_CONSTANT, "", "", "", ""},
+      {CONST_ATTRIBUTE_ARG, "1.5", CONST_STATUS_INVALID, "", "", "", ""},
+  };
+  checkConstRows("x86_64-linux-gnu", rows, sizeof(rows) / sizeof(rows[0]));
+}
+
+// ---------------------------------------------------------------------------------------------
+// Declarations
+
+/// A declaration and what it gives.
+typedef struct DeclRow {
+  /// The source.
+  const char *src;
+  /// PARSER_FIXTURE_* bits.
+  unsigned flags;
+  /// The type of `a`, as QualType_print() spells it (`*` for a variable bound).
+  const char *type;
+  /// Whether the declaration of `a` is invalid.
+  bool invalid;
+  /// The diagnostics.
+  const char *diags;
+} DeclRow;
+
+/// Array bounds of declarations at file scope: a constant array of an integer constant
+/// expression, Clang's errors for a negative size and the zero-size extension; a variable
+/// length array folded once per declaration, at its name, for an object, a typedef name or a
+/// pointer to one; Clang's errors when it cannot be folded, by kind of declaration; a function
+/// whose type is variably modified; a parameter's bound left variable.
+static void testArrayDeclarations(void) {
+  static const DeclRow rows[] = {
+      {"int a[(int)(1.0 + 1.0)];",
+       0,
+       "int[2]",
+       false,
+       "warning 1:5 variable length array folded to constant array as an extension"},
+      {"int a[1 / 0];",
+       0,
+       "int[*]",
+       true,
+       "error 1:5 variable length array declaration not allowed at file scope"},
+      {"int a[-1];", 0, "int", true, "error 1:7 'a' declared as an array with a negative size"},
+      {"int a[2147483647 + 1];",
+       0,
+       "int",
+       true,
+       "warning 1:18 overflow in expression; result is -2147483648 with type 'int' / error 1:7 'a' "
+       "declared as an array with a negative size"},
+      {"int a[0];", 0, "int[0]", false, ""},
+      {"int a[0];",
+       PARSER_FIXTURE_PEDANTIC,
+       "int[0]",
+       false,
+       "warning 1:7 zero size arrays are an extension"},
+      {"int a[0 ? 1 : 2];", 0, "int[2]", false, ""},
+      {"int a[sizeof(1 / 0)];", 0, "int[4]", false, ""},
+      {"int a[1.5];", 0, "int", true, "error 1:7 size of array has non-integer type 'double'"},
+      {"typedef int a[(int)(1.0 + 1.0)];",
+       0,
+       "int[2]",
+       false,
+       "warning 1:13 variable length array folded to constant array as an extension"},
+      {"typedef int a[(int)(1.0 + 1.0) - 5];",
+       0,
+       "int[*]",
+       true,
+       "error 1:13 array size is negative"},
+      {"typedef int a[1 / 0];",
+       0,
+       "int[*]",
+       true,
+       "error 1:13 variable length array declaration not allowed at file scope"},
+      {"int (*a)[(int)(1.0 + 1.0)];",
+       0,
+       "int (*)[2]",
+       false,
+       "warning 1:7 variable length array folded to constant array as an extension"},
+      {"int (*a)[1 / 0];",
+       0,
+       "int (*)[*]",
+       true,
+       "error 1:7 variably modified type declaration not allowed at file scope"},
+      {"int a[2][(int)(1.0 + 1.0)];",
+       0,
+       "int[2][2]",
+       false,
+       "warning 1:5 variable length array folded to constant array as an extension"},
+      {"int a[(int)(1.0 + 1.0)][(int)(1.0 + 1.0)];",
+       PARSER_FIXTURE_PEDANTIC,
+       "int[2][2]",
+       false,
+       "warning 1:5 variable length array folded to constant array as an extension"},
+      {"int a[(int)(0.5 + 0.5) - 1];",
+       PARSER_FIXTURE_PEDANTIC,
+       "int[0]",
+       false,
+       "warning 1:5 variable length array folded to constant array as an extension"},
+      {"int a[(1, 2)];",
+       0,
+       "int[2]",
+       false,
+       "warning 1:8 left operand of comma operator has no effect / warning 1:5 variable length "
+       "array folded to constant array as an extension"},
+      {"int a[2][1 / 0];",
+       0,
+       "int[2][*]",
+       true,
+       "error 1:5 variable length array declaration not allowed at file scope"},
+      {"int (*a[2])[1 / 0];",
+       0,
+       "int (*[2])[*]",
+       true,
+       "error 1:7 variably modified type declaration not allowed at file scope"},
+      {"extern int a[2]; int a[(int)(1.0 + 1.0)];",
+       0,
+       "int[2]",
+       false,
+       "warning 1:22 variable length array folded to constant array as an extension"},
+      {"int (*a(void))[(int)(1.0 + 1.0)];",
+       0,
+       "int (*(void))[*]",
+       true,
+       "error 1:7 function declaration cannot have variably modified type"},
+      {"void a(int p[(int)(1.0 + 1.0)][1 / 0]);", 0, "void (int (*)[*])", false, ""},
+      {"int a[sizeof(int[(int)(1.0 + 1.0)])];",
+       0,
+       "int[*]",
+       true,
+       "error 1:5 variable length array declaration not allowed at file scope"},
+  };
+  for (size_t i = 0; i < sizeof(rows) / sizeof(rows[0]); ++i) {
+    ParserFixture f;
+    ParserFixture_initWith(&f, "x86_64-linux-gnu", rows[i].src, rows[i].flags);
+    ParserFixture_parse(&f);
+    printf("  row: %s\n", rows[i].src);
+    ParserFixture_expectDiags(&f, rows[i].diags);
+    ParserFixture_expectType(&f, "a", rows[i].type);
+    TEST_ASSERT(
+        ParserFixture_lookup(&f, "a")->invalid == rows[i].invalid,
+        "the declaration is invalid as in Clang");
+    ParserFixture_done(&f);
+  }
+}
+
+/// The alignment `_Alignas` of an expression records: that of an integer constant expression
+/// whose value is a power of two (as Clang reads it: `2147483647 + 1` is 2^31), capped at
+/// TYPE_MAX_ALIGN; nothing for a value that is not one, for 0, or for an operand that is not
+/// an integer constant expression (Clang's error).
+static void testAlignAs(void) {
+  static const struct {
+    /// The declaration of `a`.
+    const char *src;
+    /// The alignment recorded.
+    unsigned align;
+    /// The diagnostics.
+    const char *diags;
+  } rows[] = {
+      {"_Alignas(1 ? 8 : 1 / 0) int a;", 8, ""},
+      {"_Alignas(2147483647 + 1) int a;",
+       TYPE_MAX_ALIGN,
+       "warning 1:21 overflow in expression; result is -2147483648 with type 'int'"},
+      {"_Alignas(4294967296) int a;", TYPE_MAX_ALIGN, ""},
+      {"_Alignas(0) int a;", 0, ""},
+      {"_Alignas((int)(1.0 + 1.0)) int a;",
+       0,
+       "error 1:10 'aligned' attribute requires integer constant"},
+      {"_Alignas(16) _Alignas(sizeof(int) * 8) int a;", 32, ""},
+  };
+  for (size_t i = 0; i < sizeof(rows) / sizeof(rows[0]); ++i) {
+    ParserFixture f;
+    ParserFixture_init(&f, "x86_64-linux-gnu", rows[i].src);
+    ParserFixture_parse(&f);
+    printf("  row: %s\n", rows[i].src);
+    ParserFixture_expectDiags(&f, rows[i].diags);
+    Decl *d = ParserFixture_lookup(&f, "a");
+    TEST_ASSERT(d && !d->invalid, "a is declared");
+    if (d->alignAs != rows[i].align)
+      printf("  alignment %u, expected %u\n", d->alignAs, rows[i].align);
+    TEST_ASSERT(d->alignAs == rows[i].align, "the alignment is Clang's");
+    ParserFixture_done(&f);
+  }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Values this host cannot compute
+
+/// \return the name of a target whose `long double` this host cannot fold, or NULL.
+static const char *unfoldableTarget(void) {
+  static const char *const targets[] = {
+      "x86_64-linux-gnu", "aarch64-linux-gnu", "arm64-apple-macos", "x86_64-apple-macos"};
+  for (size_t i = 0; i < sizeof(targets) / sizeof(targets[0]); ++i) {
+    const Target *target = Target_find(StringRef_fromCString(targets[i]));
+    if (!ConstFloat_canFold(target->longDoubleFormat))
+      return targets[i];
+  }
+  return NULL;
+}
+
+/// On a target whose `long double` this host cannot fold, a value that depends on one is an
+/// error where it is required, with the reason; not where it is not evaluated, nor in `sizeof`.
+static void testNotEvaluable(void) {
+  const char *target = unfoldableTarget();
+  TEST_ASSERT(target, "every host lacks some target's long double");
+  printf("  long double not foldable on %s\n", target);
+  const char *note =
+      "note 1:1 cannot compute a value of type 'long double' on this host, whose "
+      "format for it differs from the target's";
+  StringBuffer sb;
+  StringBuffer_init(&sb);
+  StringBuffer_appendSprintf(
+      &sb, "error 1:1 constant expression cannot be evaluated on this host / %s", note);
+  ConstRow rows[] = {
+      {CONST_ENUMERATOR, "(int)1.0L", CONST_STATUS_INVALID, "", "", sb.data, sb.data},
+      {CONST_ALIGNMENT, "(int)1.0L", CONST_STATUS_INVALID, "", "", sb.data, sb.data},
+      {CONST_ARRAY_SIZE_FILE, "(int)1.0L", CONST_STATUS_INVALID, "", "", sb.data, sb.data},
+      {CONST_ENUMERATOR, "sizeof(1.0L) == sizeof(long double)", CONST_STATUS_ICE, "1", "", "", ""},
+      {CONST_ENUMERATOR,
+       "1 || 1.0L == 2.0L",
+       CONST_STATUS_FOLDED,
+       "1",
+       "",
+       "",
+       "warning 1:1 expression is not an integer constant expression; folding it to a constant "
+       "is a GNU extension"},
+  };
+  checkConstRows(target, rows, sizeof(rows) / sizeof(rows[0]));
+
+  // The declaration is kept, invalid.
+  ParserFixture f;
+  ParserFixture_init(&f, target, "int a[(int)1.0L];");
+  ParserFixture_parse(&f);
+  StringBuffer_clear(&sb);
+  StringBuffer_appendSprintf(
+      &sb,
+      "error 1:7 constant expression cannot be evaluated on this host / note 1:7 cannot compute a "
+      "value of type 'long double' on this host, whose format for it differs from the target's");
+  ParserFixture_expectDiags(&f, sb.data);
+  ParserFixture_expectType(&f, "a", "int");
+  TEST_ASSERT(ParserFixture_lookup(&f, "a")->invalid, "a is invalid");
+  ParserFixture_done(&f);
+  StringBuffer_done(&sb);
+}
+
+int test_sema_const_main(void) {
+  testReportingContexts();
+  testQuietContexts();
+  testArrayDeclarations();
+  testAlignAs();
+  testNotEvaluable();
+  return 0;
+}

@@ -75,6 +75,9 @@ typedef struct DriverOptions {
   enum Mode mode;
   /// Whether --debug was given.
   bool debug;
+  /// Whether -Xsubc-parse was given: the compile modes run the parser over the source file
+  /// instead of only the token stream. A hidden option for the tests, not in the help text.
+  bool parse;
   /// Whether -dM was given: print the macros instead of the preprocessed text.
   bool dumpMacros;
   /// Whether -undef was given: the macros of the target and __subc__ are not defined.

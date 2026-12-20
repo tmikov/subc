@@ -87,6 +87,7 @@ int DriverOptions_init(DriverOptions *opts, int argc, char *argv[]) {
   opts->filename = NULL;
   opts->mode = MODE_COMPILER;
   opts->debug = false;
+  opts->parse = false;
   opts->dumpMacros = false;
   opts->undef = false;
   opts->verbose = false;
@@ -205,6 +206,9 @@ int DriverOptions_init(DriverOptions *opts, int argc, char *argv[]) {
       syntaxOnly = true;
     } else if (strcmp(argv[arg], "--debug") == 0) {
       opts->debug = true;
+    } else if (strcmp(argv[arg], "-Xsubc-parse") == 0) {
+      // Hidden, for the tests: not in the help text.
+      opts->parse = true;
     } else if (strcmp(argv[arg], "-dM") == 0) {
       opts->dumpMacros = true;
     } else if (strcmp(argv[arg], "-undef") == 0) {

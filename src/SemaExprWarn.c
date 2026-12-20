@@ -1,0 +1,432 @@
+/// \file SemaExprWarn.c
+/// Clang's warnings on by default about the operators of expressions: precedence, `!` on the
+/// left of a comparison, a constant operand of `&&` and `||`, `2 ^ N`, the condition of `?:`,
+/// unused left operands of commas, and a signed `<<` of constants that loses bits; some of them
+/// fold an operand (SemaConst_fold()).
+
+#include "SemaExprInternal.h"
+
+#include "StringBuffer.h"
+
+#include <assert.h>
+
+/// Report a warning with notes at the same location, all dropped together.
+///
+/// \param s The state.
+/// \param id The warning.
+/// \param loc Where.
+/// \param message The warning's text.
+/// \param note1 The first note's text, or NULL.
+/// \param note2 The second note's text, or NULL.
+static void warnWithNotes(
+    Sema *s,
+    WarningID id,
+    SMLoc loc,
+    const char *message,
+    const char *note1,
+    const char *note2) {
+  DiagnosticInfo notes[2] = {
+      {.kind = DIAG_KIND_NOTE, .message = note1, .primaryLoc = loc},
+      {.kind = DIAG_KIND_NOTE, .message = note2, .primaryLoc = loc}};
+  DiagnosticInfo info = {
+      .kind = DIAG_KIND_WARNING, .warningId = id, .message = message, .primaryLoc = loc};
+  if (note1)
+    DiagnosticInfo_addNote(&info, &notes[0]);
+  if (note2)
+    DiagnosticInfo_addNote(&info, &notes[1]);
+  SourceMgr_reportDiagnostic(s->sm, &info);
+}
+
+/// \param s The state.
+/// \param loc A location.
+/// \return whether \p loc is in a macro expansion (Clang's SourceLocation::isMacroID()).
+static bool inMacro(Sema *s, SMLoc loc) {
+  SourceExpansionInfo info;
+  return SourceMgr_getExpansionInfo(s->sm, loc, &info);
+}
+
+/// \param s The state.
+/// \param loc A location.
+/// \return whether \p loc comes from the replacement list of a macro, not from one of its
+///   arguments (Clang's isMacroBodyExpansion()).
+static bool inMacroBody(Sema *s, SMLoc loc) {
+  SourceExpansionInfo info;
+  return SourceMgr_getExpansionInfo(s->sm, loc, &info) && !info.isArgument;
+}
+
+/// \param e An expression.
+/// \return \p e with its parentheses and implicit conversions looked through.
+static const Expr *ignoreParenImpCasts(const Expr *e) {
+  for (;;) {
+    if (e->kind == EXPR_PAREN)
+      e = e->u.paren.sub;
+    else if (e->kind == EXPR_IMPLICIT_CAST)
+      e = e->u.cast.operand;
+    else
+      return e;
+  }
+}
+
+/// \param e An expression.
+/// \param op A binary operator.
+/// \return whether \p e, as written (no parentheses looked through), is the binary operator
+///   \p op.
+static bool isBinary(const Expr *e, ExprOp op) {
+  return e->kind == EXPR_BINARY && e->u.binary.op == op;
+}
+
+void SemaExprWarn_precedence(Sema *s, ExprOp op, SMLoc opLoc, const Expr *lhs, const Expr *rhs) {
+  StringBuffer msg, note1, note2;
+  StringBuffer_init(&msg);
+  StringBuffer_init(&note1);
+  StringBuffer_init(&note2);
+  if (op == EXPR_OP_AND || op == EXPR_OP_XOR || op == EXPR_OP_OR) {
+    bool leftComp = lhs->kind == EXPR_BINARY && ExprOp_isComparison(lhs->u.binary.op);
+    bool rightComp = rhs->kind == EXPR_BINARY && ExprOp_isComparison(rhs->u.binary.op);
+    // Bitwise operators are sometimes used as eager logical ones: no warning then.
+    bool bitwise = isBinary(lhs, EXPR_OP_AND) || isBinary(lhs, EXPR_OP_XOR) ||
+        isBinary(lhs, EXPR_OP_OR) || isBinary(rhs, EXPR_OP_AND) || isBinary(rhs, EXPR_OP_XOR) ||
+        isBinary(rhs, EXPR_OP_OR);
+    if (leftComp != rightComp && !bitwise) {
+      const char *bop = ExprOp_spelling(op);
+      const char *cop = ExprOp_spelling(leftComp ? lhs->u.binary.op : rhs->u.binary.op);
+      StringBuffer_appendSprintf(
+          &msg, "%s has lower precedence than %s; %s will be evaluated first", bop, cop, cop);
+      StringBuffer_appendSprintf(
+          &note1, "place parentheses around the '%s' expression to silence this warning", cop);
+      StringBuffer_appendSprintf(
+          &note2, "place parentheses around the %s expression to evaluate it first", bop);
+      warnWithNotes(s, WARN_PARENTHESES, opLoc, msg.data, note1.data, note2.data);
+    }
+  }
+  bool shift = (op == EXPR_OP_SHL && QualType_isIntegerType(lhs->type)) || op == EXPR_OP_SHR;
+  for (int side = 0; shift && side < 2; ++side) {
+    const Expr *operand = side == 0 ? lhs : rhs;
+    if (!isBinary(operand, EXPR_OP_ADD) && !isBinary(operand, EXPR_OP_SUB))
+      continue;
+    const char *aop = ExprOp_spelling(operand->u.binary.op);
+    StringBuffer_clear(&msg);
+    StringBuffer_clear(&note1);
+    StringBuffer_appendSprintf(
+        &msg,
+        "operator '%s' has lower precedence than '%s'; '%s' will be evaluated first",
+        ExprOp_spelling(op),
+        aop,
+        aop);
+    StringBuffer_appendSprintf(
+        &note1, "place parentheses around the '%s' expression to silence this warning", aop);
+    warnWithNotes(s, WARN_SHIFT_OP_PARENTHESES, operand->loc, msg.data, note1.data, NULL);
+  }
+  StringBuffer_done(&msg);
+  StringBuffer_done(&note1);
+  StringBuffer_done(&note2);
+}
+
+void SemaExprWarn_logicalNot(Sema *s, ExprOp op, const Expr *lhs, const Expr *rhs) {
+  const Expr *ln = lhs;
+  while (ln->kind == EXPR_IMPLICIT_CAST)
+    ln = ln->u.cast.operand;
+  if (ln->kind != EXPR_UNARY || ln->u.unary.op != EXPR_OP_LNOT)
+    return;
+  if (Expr_hasFlag(rhs, EXPR_FLAG_BOOLEAN))
+    return;
+  const Expr *sub = ln->u.unary.operand;
+  while (sub->kind == EXPR_IMPLICIT_CAST)
+    sub = sub->u.cast.operand;
+  if (Expr_hasFlag(sub, EXPR_FLAG_BOOLEAN))
+    return;
+  const char *what = op == EXPR_OP_AND ? "bitwise operator" : "comparison";
+  StringBuffer msg, note;
+  StringBuffer_init(&msg);
+  StringBuffer_init(&note);
+  StringBuffer_appendSprintf(
+      &msg, "logical not is only applied to the left hand side of this %s", what);
+  StringBuffer_appendSprintf(&note, "add parentheses after the '!' to evaluate the %s first", what);
+  warnWithNotes(
+      s,
+      WARN_LOGICAL_NOT_PARENTHESES,
+      ln->loc,
+      msg.data,
+      note.data,
+      "add parentheses around left hand side expression to silence this warning");
+  StringBuffer_done(&msg);
+  StringBuffer_done(&note);
+}
+
+void SemaExprWarn_constantLogicalOperand(
+    Sema *s,
+    ExprOp op,
+    SMLoc opLoc,
+    const Expr *lhs,
+    const Expr *rhs) {
+  for (int side = 0; side < 2; ++side) {
+    const Expr *e = side == 0 ? lhs : rhs;
+    if (e->kind != EXPR_ENUM_CONST)
+      continue;
+    Int128 v = ConstValue_int(&e->u.enumConst.value);
+    if (!Int128_isZero(v) && Int128_scmp(v, Int128_fromS64(1)) != 0)
+      return;
+  }
+  if (!QualType_isIntegerType(lhs->type) || QualType_kind(lhs->type) == TY_BOOL ||
+      !QualType_isIntegerType(rhs->type) || inMacro(s, opLoc))
+    return;
+  ConstValue v;
+  if (!SemaConst_fold(s, rhs, &v))
+    return;
+  Int128 value = ConstValue_int(&v);
+  if (Int128_isZero(value) || Int128_scmp(value, Int128_fromS64(1)) == 0)
+    return;
+  bool land = op == EXPR_OP_LAND;
+  warnWithNotes(
+      s,
+      WARN_CONSTANT_LOGICAL_OPERAND,
+      opLoc,
+      land ? "use of logical '&&' with constant operand"
+           : "use of logical '||' with constant operand",
+      land ? "use '&' for a bitwise operation" : "use '|' for a bitwise operation",
+      land ? "remove constant to silence this warning" : NULL);
+}
+
+/// Append the source text that \p range came from as Clang shows it in a message: the text the
+/// user wrote, a macro invocation whole (`TWO`, `X(2)`) for a range that comes out of one.
+///
+/// \param s The state.
+/// \param range The range of one or more tokens, in one file once resolved.
+/// \param out Receives the text.
+/// \return false if the text could not be found (the ends are in different buffers).
+static bool appendWrittenText(Sema *s, SMRange range, StringBuffer *out) {
+  SMLoc begin = SourceMgr_getExpansionLoc(s->sm, range.start);
+  SMLoc end = range.end;
+  if (inMacro(s, range.start) || inMacro(s, range.end - 1)) {
+    // The end of the last token's macro invocation: the start of its `)` or of its name.
+    end = SourceMgr_getExpansionEndLoc(s->sm, range.end - 1);
+    if (*end == ')') {
+      ++end;
+    } else {
+      while ((*end >= 'a' && *end <= 'z') || (*end >= 'A' && *end <= 'Z') ||
+             (*end >= '0' && *end <= '9') || *end == '_')
+        ++end;
+    }
+  }
+  SourceBuffer *b1 = NULL, *b2 = NULL;
+  SourceMgr_getExpansionLocAndBuffer(s->sm, begin, &b1);
+  SourceMgr_getExpansionLocAndBuffer(s->sm, end, &b2);
+  if (!b1 || b1 != b2 || end < begin)
+    return false;
+  StringBuffer_appendSprintf(out, "%.*s", (int)(end - begin), begin);
+  return true;
+}
+
+void SemaExprWarn_xorAsPow(Sema *s, SMLoc opLoc, const Expr *lhs, const Expr *rhs) {
+  if (inMacro(s, opLoc) || (inMacro(s, lhs->loc) && inMacro(s, rhs->loc)))
+    return;
+  if (lhs->kind != EXPR_INT_LITERAL)
+    return;
+  const Expr *lit = rhs;
+  const char *sign = "";
+  if (rhs->kind == EXPR_UNARY &&
+      (rhs->u.unary.op == EXPR_OP_MINUS || rhs->u.unary.op == EXPR_OP_PLUS)) {
+    lit = rhs->u.unary.operand;
+    sign = rhs->u.unary.op == EXPR_OP_MINUS ? "-" : "+";
+  }
+  if (lit->kind != EXPR_INT_LITERAL)
+    return;
+  uint64_t base = ConstValue_int(&lhs->u.literal.value).lo;
+  unsigned width = TypeTable_intWidth(s->types, QualType_kind(lhs->type));
+  if ((base != 2 && base != 10) || width != TypeTable_intWidth(s->types, QualType_kind(lit->type)))
+    return;
+  StringBuffer expr, lhsText, rhsText, msg, note;
+  StringBuffer_init(&expr);
+  StringBuffer_init(&lhsText);
+  StringBuffer_init(&rhsText);
+  StringBuffer_init(&msg);
+  StringBuffer_init(&note);
+  SMRange exprRange = {lhs->range.start, lit->range.end};
+  StringBuffer_append(&rhsText, sign);
+  bool ok = appendWrittenText(s, exprRange, &expr) && appendWrittenText(s, lhs->range, &lhsText) &&
+      appendWrittenText(s, lit->range, &rhsText);
+  // Not for literals in another radix.
+  const char *l = lhsText.data, *r = rhsText.data;
+  if (ok && (l[0] == '0' && lhsText.length > 1))
+    ok = false;
+  if (ok && (r[0] == '0' && rhsText.length > 1))
+    ok = false;
+  Int128 n = ConstValue_int(&lit->u.literal.value);
+  if (*sign == '-')
+    n = Int128_neg(n);
+  n = Int128_truncate(n, width, true);
+  int64_t count = (int64_t)n.lo;
+  // The value of the `^`, signed in the literals' width.
+  char value[INT128_DECIMAL_SIZE];
+  Int128_toDecimal(Int128_truncate(Int128_xor(Int128_fromU64(base), n), width, true), true, value);
+  if (ok && base == 2 && count >= 0) {
+    if ((uint64_t)count < width - 1) {
+      StringBuffer_appendSprintf(
+          &msg,
+          "result of '%s' is %s; did you mean '1 << %s' (%llu)?",
+          expr.data,
+          value,
+          r,
+          (unsigned long long)(UINT64_C(1) << count));
+    } else if (count < 64) {
+      StringBuffer_appendSprintf(
+          &msg, "result of '%s' is %s; did you mean '1LL << %s'?", expr.data, value, r);
+    } else if (count == 64) {
+      StringBuffer_appendSprintf(
+          &msg, "result of '%s' is %s; did you mean exponentiation?", expr.data, value);
+    }
+    StringBuffer_appendSprintf(
+        &note, "replace expression with '0x2 ^ %s' to silence this warning", r);
+  } else if (ok && base == 10) {
+    StringBuffer_appendSprintf(
+        &msg, "result of '%s' is %s; did you mean '1e%lld'?", expr.data, value, (long long)count);
+    StringBuffer_appendSprintf(
+        &note, "replace expression with '0xA ^ %s' to silence this warning", r);
+  }
+  if (msg.length)
+    warnWithNotes(s, WARN_XOR_USED_AS_POW, opLoc, msg.data, note.data, NULL);
+  StringBuffer_done(&expr);
+  StringBuffer_done(&lhsText);
+  StringBuffer_done(&rhsText);
+  StringBuffer_done(&msg);
+  StringBuffer_done(&note);
+}
+
+void SemaExprWarn_condition(Sema *s, const Expr *cond) {
+  const Expr *e = ignoreParenImpCasts(cond);
+  // A floating literal, or its negation, that is not 0 or 1 changes value as a boolean.
+  const Expr *lit = e;
+  bool negative = false;
+  if (e->kind == EXPR_UNARY && e->u.unary.op == EXPR_OP_MINUS &&
+      e->u.unary.operand->kind == EXPR_FLOAT_LITERAL) {
+    lit = e->u.unary.operand;
+    negative = true;
+  }
+  if (lit->kind == EXPR_FLOAT_LITERAL && ConstValue_isKnown(&lit->u.literal.value)) {
+    ConstFloat f = *ConstValue_float(&lit->u.literal.value);
+    if (negative)
+      ConstFloat_neg(&f, &f);
+    ConstValue one;
+    ConstValue_initInt(&one, s->types, TypeTable_builtin(s->types, TY_INT), Int128_fromS64(1));
+    ConstDetail detail;
+    ConstValue oneF;
+    ConstValue_convert(s->types, &one, lit->type, &oneF, &detail);
+    if (ConstFloat_isZero(&f) ||
+        ConstFloat_compare(&f, ConstValue_float(&oneF)) == CONST_FLOAT_EQUAL)
+      return;
+    unsigned precision = ConstFloat_precision(ConstValue_floatFormat(s->types, lit->type));
+    StringBuffer type, value;
+    StringBuffer_init(&type);
+    StringBuffer_init(&value);
+    QualType_print(e->type, &type);
+    ConstFloat_format(&f, (precision * 59 + 195) / 196, &value);
+    SourceMgr_reportWarning(
+        s->sm,
+        e->loc,
+        WARN_LITERAL_CONVERSION,
+        "implicit conversion from '%s' to '_Bool' changes value from %s to true",
+        type.data,
+        value.data);
+    StringBuffer_done(&type);
+    StringBuffer_done(&value);
+    return;
+  }
+  if (e->kind == EXPR_BINARY && e->u.binary.op == EXPR_OP_SHL) {
+    const Expr *l = ignoreParenImpCasts(e->u.binary.lhs);
+    const Expr *r = ignoreParenImpCasts(e->u.binary.rhs);
+    if (l->kind != EXPR_INT_LITERAL)
+      return;
+    if (Int128_isZero(ConstValue_int(&l->u.literal.value))) {
+      SourceMgr_reportWarning(
+          s->sm,
+          e->loc,
+          WARN_TAUTOLOGICAL_CONSTANT_COMPARE,
+          "converting the result of '<<' to a boolean always evaluates to false");
+      return;
+    }
+    ConstValue v;
+    if (r->kind == EXPR_INT_LITERAL && !Int128_isNegative(ConstValue_int(&r->u.literal.value)) &&
+        SemaConst_fold(s, e, &v)) {
+      SourceMgr_reportWarning(
+          s->sm,
+          e->loc,
+          WARN_TAUTOLOGICAL_CONSTANT_COMPARE,
+          "converting the result of '<<' to a boolean always evaluates to %s",
+          Int128_isZero(ConstValue_int(&v)) ? "false" : "true");
+    }
+    return;
+  }
+  if (e->kind != EXPR_CONDITIONAL || !e->u.conditional.lhs)
+    return;
+  const Expr *t = ignoreParenImpCasts(e->u.conditional.lhs);
+  const Expr *f = ignoreParenImpCasts(e->u.conditional.rhs);
+  if (t->kind != EXPR_INT_LITERAL || f->kind != EXPR_INT_LITERAL)
+    return;
+  Int128 tv = ConstValue_int(&t->u.literal.value), fv = ConstValue_int(&f->u.literal.value);
+  Int128 one = Int128_fromS64(1);
+  if ((Int128_isZero(tv) || Int128_scmp(tv, one) == 0) &&
+      (Int128_isZero(fv) || Int128_scmp(fv, one) == 0))
+    return;
+  if (!Int128_isZero(tv) && !Int128_isZero(fv)) {
+    SourceMgr_reportWarning(
+        s->sm,
+        e->range.start,
+        WARN_TAUTOLOGICAL_CONSTANT_COMPARE,
+        "converting the result of '?:' with integer constants to a boolean always evaluates to "
+        "'true'");
+  }
+}
+
+void SemaExprWarn_unusedLeft(Sema *s, const Expr *lhs) {
+  if (s->unevaluated || Expr_hasFlag(lhs, EXPR_FLAG_UNUSED_QUIET))
+    return;
+  if (lhs->kind == EXPR_BINARY && ExprOp_isComparison(lhs->u.binary.op) &&
+      !inMacroBody(s, lhs->loc)) {
+    ExprOp op = lhs->u.binary.op;
+    SourceMgr_reportWarning(
+        s->sm,
+        lhs->loc,
+        WARN_UNUSED_COMPARISON,
+        "%s comparison result unused",
+        op == EXPR_OP_EQ       ? "equality"
+            : op == EXPR_OP_NE ? "inequality"
+                               : "relational");
+    return;
+  }
+  if (inMacroBody(s, ignoreParenImpCasts(lhs)->loc))
+    return;
+  const Expr *e = lhs;
+  for (;;) {
+    if (e->kind == EXPR_PAREN)
+      e = e->u.paren.sub;
+    else if (e->kind == EXPR_IMPLICIT_CAST)
+      e = e->u.cast.operand;
+    else if (e->kind == EXPR_UNARY && e->u.unary.op == EXPR_OP_EXTENSION)
+      e = e->u.unary.operand;
+    else if (e->kind == EXPR_BINARY && e->u.binary.op == EXPR_OP_COMMA)
+      e = e->u.binary.rhs;
+    else if (e->kind == EXPR_CONDITIONAL)
+      e = e->u.conditional.rhs;
+    else
+      break;
+  }
+  SourceMgr_reportWarning(
+      s->sm, e->loc, WARN_UNUSED_VALUE, "left operand of comma operator has no effect");
+}
+
+void SemaExprWarn_shiftOverflow(Sema *s, SMLoc opLoc, const Expr *lhs, const Expr *rhs) {
+  ConstValue left, right, result;
+  ConstDetail detail;
+  if (!SemaConst_fold(s, rhs, &right) || !SemaConst_fold(s, lhs, &left))
+    return;
+  // The operation's own problem says whether bits beyond the sign bit are lost: only for a
+  // count in range and a signed left operand that is not negative.
+  if (ConstValue_binary(s->types, CONST_OP_SHL, &left, &right, &result, &detail) !=
+      CONST_PROBLEM_SHIFT_DISCARDS_BITS)
+    return;
+  StringBuffer msg;
+  StringBuffer_init(&msg);
+  ConstProblem_formatShiftOverflowWarning(&detail, &msg);
+  SourceMgr_reportWarning(s->sm, opLoc, WARN_SHIFT_OVERFLOW, "%s", msg.data);
+  StringBuffer_done(&msg);
+}

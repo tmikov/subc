@@ -93,6 +93,12 @@ enum CTokenFlag {
   /// it): its value is not meaningful (0, or an empty string; for the contents of a string
   /// whose pieces have different prefixes, see CToken::u.string).
   CTOKEN_FLAG_ERROR = 1,
+  /// The token is the first of its line, as Clang's Token::isAtStartOfLine() says: a new-line
+  /// separates it from the token before it in the preprocessor's output (or it is the first).
+  CTOKEN_FLAG_LINE_START = 2,
+  /// A numeric constant not converted yet (see TokenStream_setDeferNumbers()): its value is not
+  /// meaningful, and its errors are not reported yet.
+  CTOKEN_FLAG_UNCONVERTED = 4,
 };
 
 /// A C token.
@@ -226,6 +232,13 @@ typedef struct TokenStream {
   unsigned count_;
   /// The depths of `(`, `[` and `{` among the consumed tokens.
   int depths_[3];
+  /// Whether a new-line came after the last token nextSignificant() returned (or no token was
+  /// returned yet).
+  bool afterNewLine_;
+  /// Whether a new-line came before the token nextSignificant() returned last.
+  bool lineStart_;
+  /// Whether a new-line came before \c pending_.
+  bool pendingLineStart_;
   /// Whether \c pending_ holds a token.
   bool hasPending_;
   /// The token read after a string literal by nextSignificant(), to see whether another one
@@ -238,6 +251,8 @@ typedef struct TokenStream {
   /// Token[]: the tokens of the pragma run being interpreted, without white space, its
   /// TOK_PRAGMA_END last.
   GrowableBuffer run_;
+  /// Whether numeric constants are converted only when asked (TokenStream_convertNumber()).
+  bool deferNumbers_;
   /// The CTOK_PRAGMA_PACK of the last `pack` run interpreted, until it is converted: it is the
   /// next token when the pending token or the next significant one is a TOK_PRAGMA (the mark of
   /// such a run, see nextSignificant()).
@@ -290,6 +305,25 @@ const CToken *TokenStream_next(TokenStream *ts);
 ///   the end, TOK_EOF. Past a CTOK_PRAGMA_PACK, that token: nothing after it is read until it is
 ///   consumed.
 const CToken *TokenStream_peek(TokenStream *ts, unsigned n);
+
+/// Convert the numeric constants only when asked, as Clang converts one only when the parser
+/// takes it as a constant: a numeric constant (CTOK_INT_CONST, CTOK_FLOAT_CONST) enters the
+/// lookahead flagged CTOKEN_FLAG_UNCONVERTED, its errors not reported, until
+/// TokenStream_convertNumber() converts it. One consumed so is never diagnosed: Clang's
+/// skipping, which never converts, is silent about a malformed one (a version `10.12.1` in
+/// `availability`). By default each is converted, and diagnosed, when it enters the lookahead.
+///
+/// \param ts The stream (must not be NULL), before any token is read.
+/// \param defer Whether to convert them only when asked.
+void TokenStream_setDeferNumbers(TokenStream *ts, bool defer);
+
+/// Convert the next token if it is a numeric constant not converted yet (see
+/// TokenStream_setDeferNumbers()), reporting its errors and warnings as the conversion does when
+/// it enters the lookahead.
+///
+/// \param ts The stream (must not be NULL).
+/// \return the next token (see TokenStream_peek()).
+const CToken *TokenStream_convertNumber(TokenStream *ts);
 
 /// \param ts The stream (must not be NULL).
 /// \param opener TOK_LPAREN, TOK_LBRACKET or TOK_LBRACE.

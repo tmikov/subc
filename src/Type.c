@@ -86,6 +86,8 @@ static bool sameStructure(const Type *a, const Type *b) {
     return a->u.typedef_.name == b->u.typedef_.name &&
         QualType_equals(a->u.typedef_.underlying, b->u.typedef_.underlying) &&
         a->u.typedef_.align == b->u.typedef_.align;
+  case TY_TYPEOF:
+    return QualType_equals(a->u.typeof_.underlying, b->u.typeof_.underlying);
   default:
     assert(false && "the kind is not made unique by structure");
     return false;
@@ -360,11 +362,11 @@ QualType TypeTable_array(
 }
 
 /// \param t A type.
-/// \return \p t with the typedef sugar at its top removed, the qualifiers merged; a TY_ALIGNED
-///   type is not looked through.
+/// \return \p t with the typedef and typeof sugar at its top removed, the qualifiers merged; a
+///   TY_ALIGNED type is not looked through.
 static QualType desugarTop(QualType t) {
-  while (t.type->kind == TY_TYPEDEF) {
-    QualType u = t.type->u.typedef_.underlying;
+  while (Type_isNamingSugar(t.type)) {
+    QualType u = Type_namedType(t.type);
     t = (QualType){u.type, u.quals | t.quals};
   }
   return t;
@@ -386,20 +388,13 @@ QualType TypeTable_paramType(TypeTable *tt, QualType t, unsigned bracketQuals) {
 /// \param tt The table.
 /// \param param A parameter type as written.
 /// \return \p param adjusted: an array to a pointer to its element, a function to a pointer to
-///   it, the top-level qualifiers dropped.
+///   it; any other type as it is, its sugar and top-level qualifiers kept.
 static QualType adjustParam(TypeTable *tt, QualType param) {
   QualType bare = desugarTop(param);
   const Type *base = bare.type->kind == TY_ALIGNED ? bare.type->u.aligned.underlying : bare.type;
   if (base->kind == TY_ARRAY || base->kind == TY_FUNCTION)
     return TypeTable_paramType(tt, param, 0);
-  // When a typedef carries qualifiers, dropping them drops the typedef too, but not the sugar
-  // inside it, nor the alignment an `aligned` typedef gave the type.
-  if (desugarTop((QualType){param.type, 0}).quals == 0)
-    return (QualType){param.type, 0};
-  QualType c = QualType_canonical(param);
-  if (c.type->kind == TY_ALIGNED)
-    return (QualType){c.type, 0};
-  return (QualType){bare.type, 0};
+  return param;
 }
 
 /// Make a function type from adjusted parameters.
@@ -440,7 +435,9 @@ static const Type *makeFunction(
   QualType canonRet = QualType_canonical(ret);
   bool canonical = QualType_equals(canonRet, ret);
   for (size_t i = 0; i < count; ++i) {
-    canonParams[i] = QualType_canonical(params[i]);
+    // The top-level qualifiers of a parameter are not part of the type (C11 6.7.6.3p15); the
+    // alignment an `aligned` typedef gave it, in its TY_ALIGNED type, is.
+    canonParams[i] = (QualType){QualType_canonical(params[i]).type, 0};
     canonical = canonical && QualType_equals(canonParams[i], params[i]);
   }
   if (!canonical) {
@@ -505,6 +502,19 @@ TypeTable_typedef(TypeTable *tt, const UniqString *name, QualType underlying, un
   if (found)
     return (QualType){found, 0};
   probe.canon = typedefCanonical(tt, underlying, align);
+  return (QualType){insertUnique(tt, key, &probe), 0};
+}
+
+QualType TypeTable_typeof(TypeTable *tt, QualType underlying) {
+  Type probe;
+  memset(&probe, 0, sizeof(probe));
+  probe.kind = TY_TYPEOF;
+  probe.u.typeof_.underlying = underlying;
+  uintptr_t key = hashKey(tt, hashQualType(hashMix(0, TY_TYPEOF), underlying));
+  const Type *found = findUnique(tt, key, &probe);
+  if (found)
+    return (QualType){found, 0};
+  probe.canon = QualType_canonical(underlying);
   return (QualType){insertUnique(tt, key, &probe), 0};
 }
 
@@ -771,6 +781,13 @@ static unsigned typeAlign(const Type *t) {
 
 unsigned QualType_alignOf(QualType t) {
   return typeAlign(t.type->canon.type);
+}
+
+QualType PointerType_pointeeAsWritten(QualType t) {
+  QualType bare = desugarTop(t);
+  if (bare.type->kind != TY_POINTER)
+    return PointerType_pointee(t);
+  return bare.type->u.pointer.pointee;
 }
 
 QualType PointerType_pointee(QualType t) {

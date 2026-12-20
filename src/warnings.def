@@ -69,5 +69,83 @@ WARNING_KIND(WARN_ZERO_VARIADIC_ARGS, EXTENSION)
 /// A function declared without a prototype and with one that has parameters (Clang's
 /// -Wdeprecated-non-prototype, on by default).
 WARNING_KIND(WARN_DEPRECATED_NON_PROTOTYPE, WARNING)
+/// A qualifier, `inline` or `_Noreturn` written twice in one declaration, which C11 allows.
+WARNING_KIND(WARN_DUPLICATE_DECL_SPEC, WARNING)
+/// Another declaration specifier written twice (`signed signed`, `static static`).
+WARNING_KIND(WARN_DUPLICATE_DECL_SPEC_EXT, EXT_WARN)
+/// `_Complex` without a type: `_Complex double` is assumed.
+WARNING_KIND(WARN_PLAIN_COMPLEX, EXT_WARN)
+/// `_Complex` of an integer type (GNU).
+WARNING_KIND(WARN_COMPLEX_INTEGER, EXTENSION)
+/// A declaration without a type specifier: implicit int.
+WARNING_KIND(WARN_IMPLICIT_INT, DEFAULT_ERROR)
+/// A declaration that declares nothing (`int;`).
+WARNING_KIND(WARN_NO_DECLARATORS, EXT_WARN)
+/// A `;` at file scope that ends no declaration.
+WARNING_KIND(WARN_EXTRA_SEMI, EXTENSION)
+/// `_Alignof` of an expression (GNU).
+WARNING_KIND(WARN_ALIGNOF_EXPR, EXT_WARN)
+/// `sizeof` or `_Alignof` of `void` or of a function type (GNU).
+WARNING_KIND(WARN_POINTER_ARITH, EXTENSION)
+/// A comparison as an operand of `&`, `^` or `|` without parentheses.
+WARNING_KIND(WARN_PARENTHESES, WARNING)
+/// `+` or `-` as an operand of a shift without parentheses.
+WARNING_KIND(WARN_SHIFT_OP_PARENTHESES, WARNING)
+/// `!x` as the left operand of a comparison or of `&`.
+WARNING_KIND(WARN_LOGICAL_NOT_PARENTHESES, WARNING)
+/// `&&` or `||` with a constant right operand other than 0 and 1.
+WARNING_KIND(WARN_CONSTANT_LOGICAL_OPERAND, WARNING)
+/// The left operand of a comma has no effect.
+WARNING_KIND(WARN_UNUSED_VALUE, WARNING)
+/// A comparison whose result is unused.
+WARNING_KIND(WARN_UNUSED_COMPARISON, WARNING)
+/// `2 ^ N` or `10 ^ N`, which may have meant a power.
+WARNING_KIND(WARN_XOR_USED_AS_POW, WARNING)
+/// A condition of `?:` whose value as a boolean is known from integer constants.
+WARNING_KIND(WARN_TAUTOLOGICAL_CONSTANT_COMPARE, WARNING)
+/// A floating literal converted to a type that cannot represent its value.
+WARNING_KIND(WARN_LITERAL_CONVERSION, WARNING)
+/// GNU `a ?: b`.
+WARNING_KIND(WARN_GNU_CONDITIONAL_OMITTED, EXTENSION)
+/// An operation of an integer constant expression whose result overflows its type.
+WARNING_KIND(WARN_INTEGER_OVERFLOW, WARNING)
+/// A signed left shift of constants that loses bits beyond the sign bit.
+WARNING_KIND(WARN_SHIFT_OVERFLOW, WARNING)
+/// An expression that is not an integer constant expression, folded to a constant.
+WARNING_KIND(WARN_GNU_FOLDING_CONSTANT, EXTENSION)
+/// A variable length array at file scope, folded to a constant array.
+WARNING_KIND(WARN_VLA_FOLDED, EXT_WARN)
+/// An array of size zero.
+WARNING_KIND(WARN_ZERO_LENGTH_ARRAY, EXTENSION)
+/// A `const` or `volatile` qualifier on a function type.
+WARNING_KIND(WARN_FUNCTION_QUALIFIERS, WARNING)
+/// A function declarator without a prototype (Clang's -Wstrict-prototypes).
+WARNING_KIND(WARN_STRICT_PROTOTYPES, EXTENSION)
+/// A function definition returning a qualified void.
+WARNING_KIND(WARN_QUALIFIED_VOID_RETURN, EXT_WARN)
+/// An unnamed parameter in a function definition, a C23 feature.
+WARNING_KIND(WARN_PARAM_NAME_OMITTED, EXT_WARN)
+/// `_Static_assert` without a message, a C23 feature.
+WARNING_KIND(WARN_STATIC_ASSERT_NO_MESSAGE, EXT_WARN)
+/// An encoding prefix on the message of `_Static_assert`.
+WARNING_KIND(WARN_UNEVALUATED_STRING_PREFIX, WARNING)
+/// An object declared `extern` with an initializer.
+WARNING_KIND(WARN_EXTERN_INITIALIZER, WARNING)
+/// `typedef` without a declarator.
+WARNING_KIND(WARN_TYPEDEF_WITHOUT_NAME, EXT_WARN)
+/// `main` declared `static`.
+WARNING_KIND(WARN_STATIC_MAIN, WARNING)
+/// `main` declared `_Noreturn`.
+WARNING_KIND(WARN_NORETURN_MAIN, EXT_WARN)
+/// An attribute Clang does not know (on the target).
+WARNING_KIND(WARN_UNKNOWN_ATTRIBUTE, WARNING)
+/// An attribute that has no effect where it is written (Clang's -Wignored-attributes).
+WARNING_KIND(WARN_IGNORED_ATTRIBUTE, WARNING)
+/// An attribute on a redeclaration after the definition, which does not have it.
+WARNING_KIND(WARN_ATTRIBUTE_AFTER_DEFINITION, WARNING)
+/// An attribute after the declarator of a function definition, where GCC does not allow it.
+WARNING_KIND(WARN_GCC_COMPAT_ATTRIBUTE, WARNING)
+/// A declaration attribute in a type name, which no declaration takes.
+WARNING_KIND(WARN_ATTRIBUTE_NOT_ON_DECL, WARNING)
 
 #undef WARNING_KIND

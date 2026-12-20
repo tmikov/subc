@@ -123,15 +123,10 @@ QualType TypeTable_promoteBitField(TypeTable *tt, QualType t, unsigned width) {
   return TypeTable_builtin(tt, result);
 }
 
-/// \param t A type.
-/// \return \p t without qualifiers, as Clang removes them: those written on \p t go, and a
-///   typedef whose underlying type carries qualifiers is looked through, down to the type under
-///   the last qualifiers of the chain (after `typedef const int CI;` `CI` gives `int`; after
-///   `typedef const I CJ;` `CJ` gives `I`).
-static QualType unqualified(QualType t) {
+QualType QualType_unqualified(QualType t) {
   const Type *result = t.type;
-  for (const Type *cur = t.type; cur->kind == TY_TYPEDEF;) {
-    QualType next = cur->u.typedef_.underlying;
+  for (const Type *cur = t.type; Type_isNamingSugar(cur);) {
+    QualType next = Type_namedType(cur);
     if (next.quals)
       result = next.type;
     cur = next.type;
@@ -144,14 +139,14 @@ static QualType unqualified(QualType t) {
 /// \return the first type of the typedef chain of \p a that is in that of \p b too, without
 ///   qualifiers: the sugar the two share.
 static QualType commonSugar(QualType a, QualType b) {
-  for (const Type *x = a.type;; x = x->u.typedef_.underlying.type) {
-    for (const Type *y = b.type;; y = y->u.typedef_.underlying.type) {
+  for (const Type *x = a.type;; x = Type_namedType(x).type) {
+    for (const Type *y = b.type;; y = Type_namedType(y).type) {
       if (x == y)
         return (QualType){x, 0};
-      if (y->kind != TY_TYPEDEF)
+      if (!Type_isNamingSugar(y))
         break;
     }
-    if (x->kind != TY_TYPEDEF)
+    if (!Type_isNamingSugar(x))
       break;
   }
   return (QualType){QualType_canonBase(a), 0};
@@ -195,8 +190,8 @@ static TypeKind realKind(const Type *t) {
 
 QualType TypeTable_usualArithmetic(TypeTable *tt, QualType a, QualType b) {
   assert(QualType_isArithmeticType(a) && QualType_isArithmeticType(b) && "arithmetic types");
-  a = unqualified(TypeTable_promote(tt, a));
-  b = unqualified(TypeTable_promote(tt, b));
+  a = QualType_unqualified(TypeTable_promote(tt, a));
+  b = QualType_unqualified(TypeTable_promote(tt, b));
   const Type *ca = QualType_canonBase(a), *cb = QualType_canonBase(b);
   if (ca == cb)
     return commonSugar(a, b);

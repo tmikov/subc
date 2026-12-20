@@ -1,0 +1,343 @@
+#ifndef PARSERINTERNAL_H
+#define PARSERINTERNAL_H
+
+/// \file ParserInternal.h
+/// What the parts of the parser share: the token layer, brackets and skipping (Parser.c), and
+/// the entry points of declarations (ParseDecl.c) and expressions (ParseExpr.c) that the others
+/// call. Not part of the parser's interface.
+
+#include "Parser.h"
+
+#include <stdbool.h>
+#include <stddef.h>
+
+// ---------------------------------------------------------------------------------------------
+// Stacks on GrowableBuffers
+
+/// \param gb A buffer holding an array of elements of \p size bytes.
+/// \param size The size of an element.
+/// \return the number of elements.
+static inline size_t ParserStack_count(const GrowableBuffer *gb, size_t size) {
+  return gb->used / size;
+}
+
+/// Append an element.
+///
+/// \param gb A buffer holding an array of elements of \p size bytes.
+/// \param elem The element, not in the buffer.
+/// \param size The size of an element.
+static inline void ParserStack_push(GrowableBuffer *gb, const void *elem, size_t size) {
+  GrowableBuffer_append(gb, elem, size);
+}
+
+/// Drop the elements from \p count on.
+///
+/// \param gb A buffer holding an array of elements of \p size bytes.
+/// \param count The number of elements to keep, at most their number.
+/// \param size The size of an element.
+static inline void ParserStack_truncate(GrowableBuffer *gb, size_t count, size_t size) {
+  gb->used = count * size;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Tokens (Parser.c)
+
+/// \param p The parser.
+/// \return the current token: the next one to consume, a `#pragma pack` token included. After a
+///   cut-off, the end of the file.
+const CToken *Parser_tok(Parser *p);
+
+/// Apply the current token, a `#pragma pack`, to sema's PragmaPack, and consume it.
+///
+/// \param p The parser.
+void Parser_applyPragma(Parser *p);
+
+/// \param p The parser.
+/// \return the kind of the current token (see CToken::kind).
+static inline int Parser_kind(Parser *p) {
+  return Parser_tok(p)->kind;
+}
+
+/// \param p The parser.
+/// \return the canonical keyword of the current token (see Ident::canonical), or KW_NONE if it
+///   is not a keyword.
+Keyword Parser_keyword(Parser *p);
+
+/// \param p The parser.
+/// \return where the current token starts.
+static inline SMLoc Parser_tokLoc(Parser *p) {
+  return Parser_tok(p)->range.start;
+}
+
+/// \param p The parser.
+/// \return the token after the current one, without consuming anything. It may be a `#pragma
+///   pack` token: nothing after one is read until it is consumed.
+const CToken *Parser_peekNext(Parser *p);
+
+/// Consume the current token (never the end of the file). A `#pragma pack` token consumed so is
+/// not applied.
+///
+/// \param p The parser.
+/// \return its range.
+SMRange Parser_consume(Parser *p);
+
+/// Consume the current token if it is of kind \p kind.
+///
+/// \param p The parser.
+/// \param kind A token kind.
+/// \return whether it was.
+bool Parser_tryConsume(Parser *p, int kind);
+
+/// Report an error at the current token: `expected X`, X given.
+///
+/// \param p The parser.
+/// \param what What was expected, as Clang spells it: `')'`, `identifier or '('`.
+void Parser_errorExpected(Parser *p, const char *what);
+
+// ---------------------------------------------------------------------------------------------
+// Brackets (Parser.c)
+
+/// An open bracket that the parser expects to be closed.
+typedef struct ParserBracket {
+  /// The kind of the opener: TOK_LPAREN, TOK_LBRACKET or TOK_LBRACE.
+  int open;
+  /// The kind of the closer.
+  int close;
+  /// Where the opener is.
+  SMLoc openLoc;
+  /// The depth of the opener's kind once it was consumed.
+  int depth;
+} ParserBracket;
+
+/// Consume the current token, an opener, after checking the bracket limit: when
+/// PARSER_MAX_BRACKET_DEPTH openers of its kind are open already, it is the fatal error `bracket
+/// nesting level exceeded maximum of 256` with the note `use -fbracket-depth=N to increase
+/// maximum nesting level`, the opener is not consumed and the parse is cut off.
+///
+/// \param p The parser.
+/// \param br Receives the bracket (set also when the parse is cut off).
+/// \return false if the parse was cut off.
+bool Parser_openBracket(Parser *p, ParserBracket *br);
+
+/// Consume the closer of \p br. If it is not the current token: Clang's `expected ')'` (or
+/// `']'`, `'}'`) with the note `to match this '('` at the opener; then, unless the current token
+/// is a closer of any kind, skip to the closer, stopping at a `;`, and consume it if it is found.
+/// A bracket that stays open is given up: the depth of its kind goes back to what it was before
+/// the opener.
+///
+/// \param p The parser.
+/// \param br The bracket.
+/// \return whether the closer was the current token.
+bool Parser_closeBracket(Parser *p, const ParserBracket *br);
+
+/// Cut the parse off after a fatal error: from then on every token is the end of the file.
+///
+/// \param p The parser.
+/// \param loc Where the end of the file is said to be: where the fatal error is.
+void Parser_cutOff(Parser *p, SMLoc loc);
+
+/// Give up \p br after an error, if it is still open: the depth of its kind goes back to what
+/// it was before the opener, so that brackets never closed do not count against the limit.
+///
+/// \param p The parser.
+/// \param br The bracket.
+void Parser_abandonBracket(Parser *p, const ParserBracket *br);
+
+// ---------------------------------------------------------------------------------------------
+// Skipping (Parser.c)
+
+/// Flags of Parser_skipUntil().
+enum {
+  /// Stop before a `;` that is not one of the tokens looked for.
+  PARSER_SKIP_STOP_AT_SEMI = 1,
+  /// Stop before the token looked for instead of consuming it.
+  PARSER_SKIP_STOP_BEFORE_MATCH = 2,
+  /// The tokens skipped are ones Clang parses (an initializer, a declaration list, the arguments
+  /// of an attribute): the numeric constants among them are converted and diagnosed, which a
+  /// skip does not do otherwise (see TokenStream_setDeferNumbers()).
+  PARSER_SKIP_CONVERT_NUMBERS = 4,
+};
+
+/// Skip tokens until one of kind \p kind1 or \p kind2, as Clang's Parser::SkipUntil() does:
+/// brackets and `? :` pairs are skipped as units; a closer is skipped unless an opener of its
+/// kind is open outside and it is not the first token skipped (it then belongs to that opener:
+/// skipping stops before it); the end of the file stops it. The numeric constants skipped are
+/// not converted, nor diagnosed, as in Clang, unless PARSER_SKIP_CONVERT_NUMBERS.
+///
+/// \param p The parser.
+/// \param kind1 A token kind.
+/// \param kind2 Another token kind, or 0 for none.
+/// \param flags PARSER_SKIP_* bits.
+/// \return whether a token of kind \p kind1 or \p kind2 was found.
+bool Parser_skipUntil(Parser *p, int kind1, int kind2, unsigned flags);
+
+/// Skip what is left of a declaration that cannot be parsed, as Clang's SkipMalformedDecl()
+/// does, without converting the numeric constants (see Parser_skipUntil()): up to and including the
+/// next `;`, skipping brackets as units; after a braced block, only an optional `;` more unless a
+/// `,` or `{` follows it; stopping before an unmatched `}` and at the end of the file.
+///
+/// \param p The parser.
+void Parser_skipMalformedDecl(Parser *p);
+
+/// Skip the body of a function definition, the current token being its `{`, to its matching
+/// `}`, applying the `#pragma pack` tokens in it. Its brackets are subject to the bracket limit,
+/// as Clang parses them. At the end of the
+/// file Clang's `expected '}'` with its note.
+///
+/// \param p The parser.
+void Parser_skipFunctionBody(Parser *p);
+
+// ---------------------------------------------------------------------------------------------
+// Declarations (ParseDecl.c)
+
+/// \param p The parser.
+/// \param tok A token.
+/// \return whether \p tok can start a type name: a type specifier or qualifier keyword, or a
+///   typedef name.
+bool Parser_isTypeNameStart(Parser *p, const CToken *tok);
+
+/// \param p The parser.
+/// \param tok A token.
+/// \return whether \p tok can start declaration specifiers: a type name, a storage class,
+///   `_Thread_local`, a function specifier or `_Alignas`.
+bool Parser_isDeclarationSpecifier(Parser *p, const CToken *tok);
+
+/// Parse declaration specifiers (C11 6.7.1-6.7.5), as many as there are, applying a `#pragma
+/// pack` among them, as Clang does. An identifier is a
+/// typedef name only when no type specifier is written yet and a typedef of that name is
+/// visible; otherwise it is the declarator's name, unless no type specifier is written yet and
+/// the token after it cannot follow a declarator's name (or this is a type name): it is then a
+/// type name that is not declared, Clang's `unknown type name 'x'` (`_Float16`: `_Float16 is not
+/// supported`), and the specifiers are invalid.
+///
+/// \param p The parser.
+/// \param ds The specifiers, initialized.
+/// \param context Where the declaration is.
+void Parser_parseDeclarationSpecifiers(Parser *p, DeclSpec *ds, DeclaratorContext context);
+
+/// Parse a declarator, its derivations appended to the parser's stack of derivations.
+///
+/// \param p The parser.
+/// \param d Receives the declarator; its chunks are set by Parser_finishDeclarator().
+/// \param context Where it is parsed.
+/// \return where its derivations start on the stack: give it to Parser_finishDeclarator(), then
+///   to Parser_popChunks().
+size_t Parser_parseDeclarator(Parser *p, Declarator *d, DeclaratorContext context);
+
+/// Point \p d at its derivations, the elements of the stack from \p base on. The pointer stays
+/// valid until the stack grows.
+///
+/// \param p The parser.
+/// \param d The declarator.
+/// \param base What Parser_parseDeclarator() returned.
+void Parser_finishDeclarator(Parser *p, Declarator *d, size_t base);
+
+/// Drop the derivations of a declarator from the stack.
+///
+/// \param p The parser.
+/// \param base What Parser_parseDeclarator() returned.
+void Parser_popChunks(Parser *p, size_t base);
+
+// ---------------------------------------------------------------------------------------------
+// Attributes and asm labels (ParseAttr.c)
+
+/// \param p The parser.
+/// \return whether the current token is `__attribute__` (or `__attribute`).
+bool Parser_isAttributeStart(Parser *p);
+
+/// Parse GNU attribute lists, `__attribute__((...))`, as many as follow one another (Clang's
+/// ParseGNUAttributes()), and append their attributes to \p list, in order. Each attribute is
+/// an identifier or a keyword, with or without arguments; commas may be repeated. Those subc acts
+/// on have their arguments parsed: `mode` an identifier, then expressions; `deprecated` string
+/// literals; the others expressions (a string literal alone is not parsed as one); the
+/// arguments of the others are skipped as balanced tokens. One that subc rejects is reported
+/// here (see ATTR_REJECT). Clang's syntax errors: `expected '(' after 'attribute'` and `expected
+/// '(' after '('` at the end of the previous token, after which the rest is skipped to the next
+/// `)` (not past a `;`) and no more attributes are parsed; `expected ')'` at the end of the
+/// previous token for each `)` missing, after which the rest is skipped to the next `)`; after
+/// an error in its arguments, an attribute is dropped. Nothing is reported about what the
+/// attributes mean: sema does that for the declaration that has them.
+///
+/// \param p The parser.
+/// \param list Receives the attributes.
+/// \param batch The number to give each attribute parsed (see Attr::batch).
+void Parser_parseAttributes(Parser *p, AttrList *list, unsigned batch);
+
+/// Parse GNU attribute lists after a declarator, if any, into its attributes
+/// (Declarator::attrs), as one more list of them.
+///
+/// \param p The parser.
+/// \param d The declarator.
+void Parser_parseDeclaratorAttributes(Parser *p, Declarator *d);
+
+/// Parse an asm label, the current token being `__asm__` or `__asm`, as Clang's ParseSimpleAsm()
+/// does for one, and record it on \p d: `( string-literal )`, the adjacent string literals
+/// joined. One asm qualifier (`volatile`, `inline`, `goto`) before the `(` is Clang's
+/// `meaningless 'volatile' on asm outside function`, and dropped. Clang's errors: no `(` is
+/// `expected '(' after 'asm'`, no string literal `expected string literal in 'asm'`, both at the
+/// current token; a wide one is `cannot use wide string literal in 'asm'`, one with another prefix
+/// `cannot use unicode string literal in 'asm'`, an empty one `cannot use an empty string literal
+/// in 'asm'`, at the token after it; after any of these the rest is skipped up to the next `;`,
+/// which is not consumed, and nothing is recorded. A missing `)` is Clang's `expected ')'` with its
+/// note (see Parser_closeBracket()), the label recorded all the same.
+///
+/// \param p The parser.
+/// \param d The declarator.
+/// \return false after an error that leaves no label.
+bool Parser_parseAsmLabel(Parser *p, Declarator *d);
+
+/// Parse a string literal, the current token, as an unevaluated string (the message of
+/// `_Static_assert`, of `deprecated`), as Clang decodes one: an encoding prefix has no effect
+/// (Clang's warning at it), simple escape sequences and universal character names are allowed
+/// (the latter appended in UTF-8), and any other escape sequence is `invalid escape sequence
+/// '\101' in an unevaluated string literal` at it.
+///
+/// \param p The parser.
+/// \param out Receives the contents.
+/// \return false if it is invalid: after an invalid escape sequence, or a malformed string
+///   already reported.
+bool Parser_parseUnevaluatedString(Parser *p, StringBuffer *out);
+
+// ---------------------------------------------------------------------------------------------
+// Expressions (ParseExpr.c)
+
+/// Parse an assignment-expression (C11 6.5.16).
+///
+/// \param p The parser.
+/// \return the expression, or NULL after an error.
+Expr *Parser_parseAssignmentExpression(Parser *p);
+
+/// Parse a constant-expression (C11 6.6): a conditional-expression.
+///
+/// \param p The parser.
+/// \return the expression, or NULL after an error.
+Expr *Parser_parseConstantExpression(Parser *p);
+
+/// What is left to skip of an expression form that is not supported yet.
+typedef enum UnsupportedSkip {
+  /// A cast-expression from the current token: a prefix operator (`&`, unary `*`, `++`, `--`)
+  /// and its operand, the operand of a cast whose type name was parsed, a primary expression
+  /// (a string literal, `_Generic`, a builtin, a statement expression, the braces of a compound
+  /// literal) with its postfix operators.
+  UNSUPPORTED_OPERAND,
+  /// The postfix operators from the current token: after an identifier, or a postfix operator
+  /// after an operand.
+  UNSUPPORTED_POSTFIX,
+  /// The current token, an assignment operator, and the assignment-expression after it.
+  UNSUPPORTED_ASSIGNMENT,
+  /// An expression, to the closer after it (the operand of `__typeof__`).
+  UNSUPPORTED_EXPRESSION,
+} UnsupportedSkip;
+
+/// Report an expression form that subc does not support yet, once, with the fixed error
+/// `expressions of this kind are not supported yet` (see Sema_reportUnsupportedExpr()), and skip
+/// what is left of it as a unit, without another diagnostic but for brackets that do not match
+/// (Clang's `expected ')'`) and the bracket limit.
+///
+/// \param p The parser.
+/// \param start Where the form starts.
+/// \param skip What is left of it.
+/// \return NULL, the expression of the form.
+Expr *Parser_unsupportedExpr(Parser *p, SMLoc start, UnsupportedSkip skip);
+
+#endif // PARSERINTERNAL_H

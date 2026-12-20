@@ -1,7 +1,9 @@
 /// \file test_type_compat.c
 /// Unit tests for compatible types and composite types: arrays of each bound, pointers,
 /// prototyped and unprototyped functions with the default argument promotions, qualifiers,
-/// the distinct integer types, typedefs, aligned typedefs and records, on the four targets.
+/// the distinct integer types, typedefs, aligned typedefs and records, on the four targets; and
+/// the sugar that is the same type as what it stands for: `__typeof__` and the qualifiers
+/// written on parameters.
 
 #include "Type.h"
 
@@ -540,6 +542,70 @@ static void testAligned(CompatFixture *f) {
       "PA, int (*)[]: 16");
 }
 
+/// \param t A type.
+/// \param expected How QualType_printQuoted() spells it.
+static void expectQuoted(QualType t, const char *expected) {
+  StringBuffer sb;
+  StringBuffer_init(&sb);
+  QualType_printQuoted(t, &sb);
+  if (strcmp(sb.data, expected) != 0) {
+    printf("  printed %s, expected %s\n", sb.data, expected);
+    TEST_FAIL("QualType_printQuoted spells the type as Clang does");
+  }
+  StringBuffer_done(&sb);
+}
+
+/// `__typeof__` of a type name is sugar, spelled as Clang spells it (`typeof(int *)`, its
+/// qualifiers outside or inside), unique per type named, and the same type as the type named;
+/// so is a function type whose parameters keep the qualifiers written on them.
+///
+/// \param f The fixture.
+static void testSugar(CompatFixture *f) {
+  QualType intT = builtin(f, TY_INT);
+  QualType constInt = QualType_withQuals(intT, QUAL_CONST);
+  QualType intPtr = ptr(f, intT);
+  QualType toIntPtr = TypeTable_typeof(&f->tt, intPtr);
+  TEST_ASSERT(QualType_typeKind(toIntPtr) == TY_TYPEOF, "a typeof type");
+  TEST_ASSERT(QualType_kind(toIntPtr) == TY_POINTER, "whose canonical type is int *");
+  TEST_ASSERT(QualType_equals(toIntPtr, TypeTable_typeof(&f->tt, intPtr)), "unique");
+  TEST_ASSERT(QualType_isSame(toIntPtr, intPtr), "the same type as int *");
+  expectCompatible(toIntPtr, intPtr, true);
+  expectComposite(&f->tt, toIntPtr, intPtr, intPtr);
+  expectQuoted(toIntPtr, "'typeof(int *)' (aka 'int *')");
+  expectQuoted(TypeTable_typeof(&f->tt, constInt), "'typeof(const int)' (aka 'const int')");
+  expectQuoted(
+      QualType_withQuals(TypeTable_typeof(&f->tt, intT), QUAL_CONST),
+      "'const typeof(int)' (aka 'const int')");
+  expectQuoted(ptr(f, TypeTable_typeof(&f->tt, intT)), "'typeof(int) *' (aka 'int *')");
+  expectQuoted(
+      TypeTable_typeof(&f->tt, TypeTable_typeof(&f->tt, builtin(f, TY_CHAR))),
+      "'typeof(typeof(char))' (aka 'char')");
+  expectQuoted(TypeTable_typeof(&f->tt, arrayOf(f, intT, 3)), "'typeof(int[3])' (aka 'int[3]')");
+  QualType sizeT = TypeTable_typedef(&f->tt, name(f, "size_t"), builtin(f, TY_ULONG), 0);
+  expectQuoted(TypeTable_typeof(&f->tt, sizeT), "'typeof(size_t)' (aka 'unsigned long')");
+  QualType fn = proto1(f, voidT(f), TypeTable_typeof(&f->tt, intT));
+  expectQuoted(ptr(f, fn), "'void (*)(typeof(int))' (aka 'void (*)(int)')");
+  expectCompatible(fn, proto1(f, voidT(f), intT), true);
+  // Qualifiers go as Clang removes them: through a typeof whose type carries them.
+  TEST_ASSERT(
+      QualType_equals(QualType_unqualified(TypeTable_typeof(&f->tt, constInt)), intT),
+      "typeof(const int) unqualified is int");
+  QualType toInt = TypeTable_typeof(&f->tt, intT);
+  TEST_ASSERT(
+      QualType_equals(QualType_unqualified(QualType_withQuals(toInt, QUAL_CONST)), toInt),
+      "const typeof(int) unqualified is typeof(int)");
+
+  // `void (int *const)` and `void (const int)` keep the qualifiers as sugar only.
+  QualType constPtr = QualType_withQuals(intPtr, QUAL_CONST);
+  QualType withConst = proto1(f, voidT(f), constPtr);
+  expectQuoted(withConst, "'void (int *const)'");
+  TEST_ASSERT(QualType_isSame(withConst, proto1(f, voidT(f), intPtr)), "void (int *)");
+  expectCompatible(proto1(f, voidT(f), constInt), proto1(f, voidT(f), intT), true);
+  expectCompatible(proto1(f, voidT(f), constInt), noProto(f, voidT(f)), true);
+  expectComposite(
+      &f->tt, proto1(f, voidT(f), constInt), proto1(f, voidT(f), intT), proto1(f, voidT(f), intT));
+}
+
 /// The rows of each kind, on one target.
 ///
 /// \param targetName The target.
@@ -551,6 +617,7 @@ static void testTarget(const char *targetName) {
   testFunctions(&f);
   testScalars(&f);
   testAligned(&f);
+  testSugar(&f);
   CompatFixture_done(&f);
 }
 

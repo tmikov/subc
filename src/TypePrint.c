@@ -51,17 +51,19 @@ static bool looksThrough(const Printer *p, const Type *t) {
 
 /// \param p The printer.
 /// \param t A type.
-/// \param record Whether to record in \p p that a typedef was looked through.
-/// \return \p t without what \p p does not show: a TY_ALIGNED type, and the typedefs \p p
-///   prints as what they stand for.
+/// \param record Whether to record in \p p that sugar was looked through.
+/// \return \p t without what \p p does not show: a TY_ALIGNED type, and the typedefs and
+///   typeofs \p p prints as what they stand for.
 static QualType printedType(Printer *p, QualType t, bool record) {
   for (;;) {
     if (t.type->kind == TY_ALIGNED) {
       t = (QualType){t.type->u.aligned.underlying, t.quals};
-    } else if (t.type->kind == TY_TYPEDEF && looksThrough(p, t.type)) {
+    } else if (
+        (t.type->kind == TY_TYPEDEF && looksThrough(p, t.type)) ||
+        (t.type->kind == TY_TYPEOF && p->desugar)) {
       if (record)
         p->lookedThrough = true;
-      QualType u = t.type->u.typedef_.underlying;
+      QualType u = Type_namedType(t.type);
       t = (QualType){u.type, u.quals | t.quals};
     } else {
       return t;
@@ -86,12 +88,15 @@ static void printQuals(unsigned quals, StringBuffer *out) {
   }
 }
 
+static void printWith(Printer *p, QualType t, StringBuffer *out);
+
 /// Append the name of a type that is not built from another by a declarator: a built-in,
-/// complex, tag or typedef type.
+/// complex, tag, typedef or typeof type.
 ///
+/// \param p The printer.
 /// \param t The type.
 /// \param out Receives the text.
-static void printName(const Type *t, StringBuffer *out) {
+static void printName(Printer *p, const Type *t, StringBuffer *out) {
   switch (t->kind) {
   case TY_COMPLEX:
     StringBuffer_append(out, "_Complex ");
@@ -114,6 +119,11 @@ static void printName(const Type *t, StringBuffer *out) {
   }
   case TY_TYPEDEF:
     StringBuffer_append(out, t->u.typedef_.name->data);
+    return;
+  case TY_TYPEOF:
+    StringBuffer_append(out, "typeof(");
+    printWith(p, t->u.typeof_.underlying, out);
+    StringBuffer_pushBack(out, ')');
     return;
   default:
     assert(t->kind <= TY_LDOUBLE && "not a named type");
@@ -195,7 +205,7 @@ static void printType(Printer *p, QualType t, StringBuffer *decl, StringBuffer *
         printQuals(t.quals, out);
         StringBuffer_pushBack(out, ' ');
       }
-      printName(t.type, out);
+      printName(p, t.type, out);
       if (decl->length) {
         if (decl->data[0] != '[')
           StringBuffer_pushBack(out, ' ');

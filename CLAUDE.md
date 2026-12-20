@@ -37,6 +37,8 @@ cmake --install cmake-build-debug --prefix <dir>
     [-nostdinc] [-nostdlibinc] [--sysroot=<dir>] [-isysroot <dir>] [-resource-dir <dir>] \
     [--target=<name>] [-mmacosx-version-min=<version>] [-undef] [-pedantic] [-pedantic-errors] \
     [-w] [-ferror-limit=<n>] [-v] [--debug] <source-file>
+# Test-only, hidden (not in --help): with -Xsubc-parse, -c and -fsyntax-only run the parser
+# instead of the token stream alone (the parser's FileCheck tests use it).
 
 # Sweep the system headers: compare `subc -E` with a reference compiler on each header of the
 # C library and the kernel (not part of ctest; the script's own tests are, as `sweep_script`).
@@ -136,7 +138,20 @@ cmake --build cmake-build-debug --target gen-templates
   `FloatEnv` (a floating-point environment of subc's own around each host operation, the
   caller's and `errno` restored after it) and `ParseHostFloat` (floating literals in the target's
   format: hexadecimal ones exactly in integer code, decimal ones by the C library's `strto*_l`
-  where the host has the format). Each `UniqString` of the string table has two user slots: slot
+  where the host has the format), `Attr` (the GNU attribute names Clang 18 knows, extracted from
+  its `Attr.td`, what subc does with each, and the parsed attributes of a declaration), `Decl`,
+  `Scope` and `Sema` (the declarations, the scopes, and the semantic layer the parser calls:
+  `SemaType.c` the declaration specifiers and declarators to types, `SemaDecl.c` the
+  declarations declarators make and the constraints on their specifiers, `SemaAttr.c` what
+  attributes give declarations, `SemaStaticAssert.c` `_Static_assert`, `SemaExpr.c` the typed
+  expression trees of `Expr`, implicit conversions as nodes, `SemaExprWarn.c` Clang's warnings
+  about operators) and `Parser` (recursive descent over the token stream: `Parser.c` the one
+  consumption function, `#pragma pack` applied where Clang applies it, the bracket limit per
+  kind and skipping, `ParseDecl.c` declaration specifiers and declarators, `ParseAttr.c` GNU
+  attribute lists and asm labels, `ParseExternal.c` external declarations, initializers
+  (skipped) and Clang's recovery after a declarator, `ParseExpr.c` expressions,
+  `ParserInternal.h` what they share).
+  Each `UniqString` of the string table has two user slots: slot
   0 (`PP_IDENT_SLOT`) is claimed by the preprocessor for the macro definitions, slot 1
   (`IDENT_TABLE_SLOT`) by the identifier table for its records. `SourceMgr` gives each warning
   Clang's kind, listed in `warnings.def` (on by default, off by default, extension warning,

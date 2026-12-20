@@ -83,7 +83,11 @@ void TokenStream_init(TokenStream *ts, PP *pp, IdentTable *idents, const Target 
   ts->head_ = 0;
   ts->count_ = 0;
   memset(ts->depths_, 0, sizeof(ts->depths_));
+  ts->afterNewLine_ = true;
+  ts->lineStart_ = false;
+  ts->pendingLineStart_ = false;
   ts->hasPending_ = false;
+  ts->deferNumbers_ = false;
   memset(&ts->pending_, 0, sizeof(ts->pending_));
   StringBuffer_init(&ts->piece_);
   GrowableBuffer_init(&ts->run_, 16 * sizeof(Token));
@@ -123,11 +127,11 @@ static bool parseInt(TokenStream *ts, SMRange range, ParsedInt *pi) {
 /// Convert an integer constant into \p out (see parseInt()).
 ///
 /// \param ts The stream.
-/// \param tok The pp-number.
+/// \param range The pp-number.
 /// \param out The token being converted.
-static void convertInt(TokenStream *ts, const Token *tok, CToken *out) {
+static void convertInt(TokenStream *ts, SMRange range, CToken *out) {
   ParsedInt pi;
-  if (!parseInt(ts, tok->range, &pi))
+  if (!parseInt(ts, range, &pi))
     out->flags |= CTOKEN_FLAG_ERROR;
   out->u.intConst.value = pi.value;
   out->u.intConst.radix = pi.radix;
@@ -139,15 +143,27 @@ static void convertInt(TokenStream *ts, const Token *tok, CToken *out) {
 /// and record its suffix.
 ///
 /// \param ts The stream.
-/// \param tok The pp-number.
+/// \param range The pp-number.
 /// \param out The token being converted.
-static void convertFloat(TokenStream *ts, const Token *tok, CToken *out) {
+static void convertFloat(TokenStream *ts, SMRange range, CToken *out) {
   ParsedFloatKind kind = PARSED_DOUBLE;
-  if (!checkFloatingConstant(ts, tok->range, &kind)) {
+  if (!checkFloatingConstant(ts, range, &kind)) {
     out->flags |= CTOKEN_FLAG_ERROR;
     kind = PARSED_DOUBLE;
   }
   out->u.floatConst.suffix = kind == PARSED_FLOAT ? 'f' : kind == PARSED_LDOUBLE ? 'L' : 0;
+}
+
+/// Convert the numeric constant \p out, whose kind and range are set (see convertInt() and
+/// convertFloat()).
+///
+/// \param ts The stream.
+/// \param out The token being converted.
+static void convertNumber(TokenStream *ts, CToken *out) {
+  if (out->kind == CTOK_FLOAT_CONST)
+    convertFloat(ts, out->range, out);
+  else
+    convertInt(ts, out->range, out);
 }
 
 /// Convert a character constant into \p out (see CToken::u.charConst).
@@ -370,25 +386,30 @@ static bool consumeRun(TokenStream *ts, const Token *pragma) {
 /// Read the next significant token: the pending token if there is one, otherwise the next token
 /// of the preprocessor that is not white space, a new-line or part of a pragma run. Each pragma
 /// run on the way is consumed whole and interpreted (see consumeRun()), before any of its tokens
-/// is converted or counted; a well-formed `pack` run is returned as s_packMark.
+/// is converted or counted; a well-formed `pack` run is returned as s_packMark. Whether a
+/// new-line came before it is left in TokenStream::lineStart_.
 ///
 /// \param ts The stream.
 /// \return the token, valid until the next call.
 static const Token *nextSignificant(TokenStream *ts) {
   if (ts->hasPending_) {
     ts->hasPending_ = false;
+    ts->lineStart_ = ts->pendingLineStart_;
     return &ts->pending_;
   }
   for (;;) {
     const Token *tok = PP_next(ts->pp_);
+    if (tok->kind == TOK_EOL)
+      ts->afterNewLine_ = true;
     if (tok->kind == TOK_WHITESPACE || tok->kind == TOK_EOL)
       continue;
-    if (tok->kind == TOK_PRAGMA) {
-      if (consumeRun(ts, tok))
-        return &s_packMark;
+    // The run's tokens replace the token read: its kind is looked at before.
+    bool pack = tok->kind == TOK_PRAGMA;
+    if (pack && !consumeRun(ts, tok))
       continue;
-    }
-    return tok;
+    ts->lineStart_ = ts->afterNewLine_;
+    ts->afterNewLine_ = false;
+    return pack ? &s_packMark : tok;
   }
 }
 
@@ -410,6 +431,7 @@ static bool collectPieces(TokenStream *ts, const Token *first, TokenStreamSlot *
     GrowableBuffer_append(&slot->pieces_, &tok->range, sizeof(SMRange));
   }
   ts->pending_ = *tok;
+  ts->pendingLineStart_ = ts->lineStart_;
   ts->hasPending_ = true;
   return lexError;
 }
@@ -522,6 +544,8 @@ static void fill(TokenStream *ts, TokenStreamSlot *slot) {
   // The lexer has reported the error of a malformed token: it is not decoded again.
   if (tok->flags & TOKEN_FLAG_ERROR)
     out->flags |= CTOKEN_FLAG_ERROR;
+  if (ts->lineStart_)
+    out->flags |= CTOKEN_FLAG_LINE_START;
 
   switch (tok->kind) {
   case TOK_IDENT:
@@ -530,15 +554,13 @@ static void fill(TokenStream *ts, TokenStreamSlot *slot) {
       out->kind = CTOK_KEYWORD;
     break;
   case TOK_NUMBER:
-    if (tok->flags & TOKEN_FLAG_FLOATING) {
-      out->kind = CTOK_FLOAT_CONST;
-      if (!(out->flags & CTOKEN_FLAG_ERROR))
-        convertFloat(ts, tok, out);
-    } else {
-      out->kind = CTOK_INT_CONST;
-      if (!(out->flags & CTOKEN_FLAG_ERROR))
-        convertInt(ts, tok, out);
-    }
+    out->kind = tok->flags & TOKEN_FLAG_FLOATING ? CTOK_FLOAT_CONST : CTOK_INT_CONST;
+    if (out->flags & CTOKEN_FLAG_ERROR)
+      break;
+    if (ts->deferNumbers_)
+      out->flags |= CTOKEN_FLAG_UNCONVERTED;
+    else
+      convertNumber(ts, out);
     break;
   case TOK_CHAR_CONST:
     if (out->flags & CTOKEN_FLAG_ERROR)
@@ -571,6 +593,21 @@ const CToken *TokenStream_peek(TokenStream *ts, unsigned n) {
     ++ts->count_;
   }
   return &slotAt(ts, n)->tok_;
+}
+
+void TokenStream_setDeferNumbers(TokenStream *ts, bool defer) {
+  assert(!ts->count_ && "no token read yet");
+  ts->deferNumbers_ = defer;
+}
+
+const CToken *TokenStream_convertNumber(TokenStream *ts) {
+  TokenStream_peek(ts, 0);
+  CToken *tok = &slotAt(ts, 0)->tok_;
+  if (tok->flags & CTOKEN_FLAG_UNCONVERTED) {
+    tok->flags &= ~(unsigned)CTOKEN_FLAG_UNCONVERTED;
+    convertNumber(ts, tok);
+  }
+  return tok;
 }
 
 /// \param opener TOK_LPAREN, TOK_LBRACKET or TOK_LBRACE.

@@ -36,6 +36,11 @@ void Sema_init(
   s->alloc = alloc;
   Scopes_init(&s->scopes);
   Scope_push(&s->scopes, SCOPE_FILE);
+  PragmaPack_init(&s->pack, TypeTable_target(types));
+  s->unevaluated = 0;
+  GrowableBuffer_init(&s->evalFrames_, 64 * sizeof(void *));
+  GrowableBuffer_init(&s->evalResults_, 4096);
+  GrowableBuffer_init(&s->evalOverflows_, 4 * sizeof(void *));
   // Clang declares these first, in this order (`-ast-dump`).
   declareBuiltinTypedef(s, "__int128_t", TypeTable_int128Typedef(types, false));
   declareBuiltinTypedef(s, "__uint128_t", TypeTable_int128Typedef(types, true));
@@ -43,6 +48,10 @@ void Sema_init(
 }
 
 void Sema_done(Sema *s) {
+  GrowableBuffer_done(&s->evalFrames_);
+  GrowableBuffer_done(&s->evalResults_);
+  GrowableBuffer_done(&s->evalOverflows_);
+  PragmaPack_done(&s->pack);
   Scopes_done(&s->scopes);
 }
 
@@ -133,8 +142,41 @@ static void keepConflicting(Sema *s, Decl *d) {
   Scope_recordHidden(&s->scopes, d);
 }
 
-/// Link \p d to \p old, whose redeclaration it is, give it the composite type \p type and
-/// \p old's linkage, make it the visible declaration, and report a second definition.
+/// \param fn A function declaration.
+/// \return whether its body is a GNU89 inline definition (Clang's canRedefineFunction()):
+///   `extern` and `inline` written on it, and the `gnu_inline` attribute; such a body is not an
+///   external definition, and another definition may follow it.
+static bool isGnuInlineDefinition(const Decl *fn) {
+  return fn->kind == DECL_FUNCTION && fn->gnuInline && fn->isInline && (fn->storage & SC_EXTERN);
+}
+
+/// Give \p d the attributes of \p old, the earlier declaration of its entity, that it does not
+/// have (Clang's inherited attributes).
+///
+/// \param d The new declaration.
+/// \param old The earlier one.
+static void inheritAttrs(Decl *d, const Decl *old) {
+  if (!d->asmLabel.data) {
+    d->asmLabel = old->asmLabel;
+    d->asmLabelLoc = old->asmLabelLoc;
+  }
+  if (!d->deprecated) {
+    d->deprecated = old->deprecated;
+    d->deprecatedMessage = old->deprecatedMessage;
+  }
+  // The larger alignment wins, as in Clang's mergeAlignedAttrs().
+  if (old->alignedAttr > d->alignedAttr)
+    d->alignedAttr = old->alignedAttr;
+  d->noreturn = d->noreturn || old->noreturn;
+  d->unused = d->unused || old->unused;
+  d->mayAlias = d->mayAlias || old->mayAlias;
+  d->gnuInline = d->gnuInline || old->gnuInline;
+  d->transparentUnion = d->transparentUnion || old->transparentUnion;
+}
+
+/// Link \p d to \p old, whose redeclaration it is, give it the composite type \p type,
+/// \p old's linkage and the attributes it inherits, make it the visible declaration, and
+/// report a second definition, unless the earlier one is a GNU89 inline definition.
 ///
 /// \param s The state.
 /// \param d The new declaration.
@@ -145,11 +187,14 @@ static void linkRedeclaration(Sema *s, Decl *d, Decl *old, QualType type) {
   d->first = old->first;
   d->type = type;
   d->linkage = old->linkage;
+  inheritAttrs(d, old);
   if (d->definition == DEF_FULL) {
     for (const Decl *p = old; p; p = p->prev) {
       // An invalid definition (an earlier redefinition) does not count, as in Clang.
       if (p->definition != DEF_FULL || p->invalid)
         continue;
+      if (isGnuInlineDefinition(p))
+        break;
       // Clang links a redefinition but marks it invalid.
       errorNamed(s, d, "redefinition of '%s'");
       notePrevious(s, p, true);
@@ -158,6 +203,141 @@ static void linkRedeclaration(Sema *s, Decl *d, Decl *old, QualType type) {
     }
   }
   Scope_declare(&s->scopes, d, NS_ORDINARY);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Attributes of redeclarations
+
+/// \param a An attribute.
+/// \param b Another.
+/// \return whether they are the same attribute for Clang: of the same kind, or of the same name
+///   among those subc does not act on; `aligned` and `_Alignas` are one, as in Clang.
+static bool sameAttr(const Attr *a, const Attr *b) {
+  bool alignA = a->kind == ATTR_ALIGNED || a->kind == ATTR_ALIGNAS;
+  bool alignB = b->kind == ATTR_ALIGNED || b->kind == ATTR_ALIGNAS;
+  if (alignA || alignB)
+    return alignA == alignB;
+  return a->kind == b->kind && (a->kind != ATTR_OTHER || a->info == b->info);
+}
+
+/// \param d A declaration.
+/// \param a An attribute.
+/// \return whether \p d or an earlier declaration of its entity keeps the attribute \p a is
+///   (Decl::attrs, see sameAttr()), as Clang's hasAttr() finds one on a declaration or inherited
+///   by it.
+static bool chainHasAttr(const Decl *d, const Attr *a) {
+  for (const Decl *p = d; p; p = p->prev) {
+    for (size_t i = 0; i < p->attrCount; ++i) {
+      if (sameAttr(p->attrs[i], a))
+        return true;
+    }
+  }
+  return false;
+}
+
+/// Undo what an attribute dropped from \p d gave it.
+///
+/// \param d The declaration.
+/// \param kind The kind of the attribute.
+static void dropAttrEffect(Decl *d, AttrKind kind) {
+  switch (kind) {
+  case ATTR_ALIGNAS:
+    d->alignAs = 0;
+    d->hasAlignAs = d->ownAlignAs = false;
+    break;
+  case ATTR_ALIGNED:
+    d->alignedAttr = 0;
+    break;
+  case ATTR_DEPRECATED:
+    d->deprecated = false;
+    d->deprecatedMessage = StringRef_empty();
+    break;
+  case ATTR_UNUSED:
+    d->unused = false;
+    break;
+  case ATTR_MAY_ALIAS:
+    d->mayAlias = false;
+    break;
+  case ATTR_GNU_INLINE:
+    d->gnuInline = false;
+    break;
+  default:
+    // `mode` has changed the type, which stays.
+    break;
+  }
+}
+
+/// The attributes \p d adds after the definition of its entity, which Clang drops (its
+/// checkNewAttributesAfterDef()): the asm label first, then each attribute \p d keeps that the
+/// definition (an object's with an initializer, a function's with a body) does not have, in
+/// order, is the warning `attribute declaration must precede definition` at it with the note
+/// `previous definition is here`; `_Alignas` is the error `'_Alignas' must be specified on
+/// definition if it is specified on any declaration` at the definition, with the note
+/// `declared with '_Alignas' attribute here`.
+///
+/// \param s The state.
+/// \param d The new declaration.
+/// \param old The visible declaration of its entity.
+static void checkAttrsAfterDefinition(Sema *s, Decl *d, const Decl *old) {
+  const Decl *def = old;
+  while (def && def->definition != DEF_FULL)
+    def = def->prev;
+  if (!def)
+    return;
+  if (d->ownAsmLabel && !def->asmLabel.data) {
+    SourceMgr_reportWarning(
+        s->sm,
+        d->asmLabelLoc,
+        WARN_ATTRIBUTE_AFTER_DEFINITION,
+        "attribute declaration must precede definition");
+    notePrevious(s, def, true);
+    d->asmLabel = StringRef_empty();
+    d->ownAsmLabel = false;
+  }
+  size_t kept = 0;
+  const Attr **attrs = NULL;
+  for (size_t i = 0; i < d->attrCount; ++i) {
+    const Attr *a = d->attrs[i];
+    if (chainHasAttr(def, a)) {
+      if (!attrs)
+        attrs = BumpAlloc_alloc(s->alloc, d->attrCount * sizeof(*attrs));
+      attrs[kept++] = a;
+      continue;
+    }
+    if (a->kind == ATTR_ALIGNAS) {
+      SourceMgr_reportError(
+          s->sm,
+          def->nameRange.start,
+          "'_Alignas' must be specified on definition if it is specified on any declaration");
+      SourceMgr_reportNote(s->sm, a->loc, "declared with '_Alignas' attribute here");
+    } else {
+      SourceMgr_reportWarning(
+          s->sm,
+          a->loc,
+          WARN_ATTRIBUTE_AFTER_DEFINITION,
+          "attribute declaration must precede definition");
+      notePrevious(s, def, true);
+    }
+    dropAttrEffect(d, a->kind);
+  }
+  d->attrs = kept ? attrs : NULL;
+  d->attrCount = kept;
+}
+
+/// Merge the attributes of a redeclaration as Clang's mergeDeclAttributes() does: those added
+/// after the definition (see checkAttrsAfterDefinition()), then an asm label that differs from
+/// the earlier one's, `conflicting asm label` at the name, with the note `previous declaration
+/// is here` at the earlier label; the new one keeps its own.
+///
+/// \param s The state.
+/// \param d The new declaration.
+/// \param old The visible declaration of its entity.
+static void mergeAttrs(Sema *s, Decl *d, const Decl *old) {
+  checkAttrsAfterDefinition(s, d, old);
+  if (d->ownAsmLabel && old->asmLabel.data && !StringRef_equals(d->asmLabel, old->asmLabel)) {
+    SourceMgr_reportError(s->sm, d->nameRange.start, "conflicting asm label");
+    SourceMgr_reportNote(s->sm, old->asmLabelLoc, "previous declaration is here");
+  }
 }
 
 /// Redeclare a typedef name (Clang's MergeTypedefNameDecl): C11 allows it with the same type.
@@ -182,12 +362,64 @@ static void redeclareTypedef(Sema *s, Decl *d, Decl *old) {
   linkRedeclaration(s, d, old, d->type);
 }
 
+/// \param d An object declaration with `_Alignas`.
+/// \return the alignment its `_Alignas` requires: the value, or for `_Alignas(0)` that of its
+///   type, as Clang reads it.
+static unsigned requiredAlignment(const Decl *d) {
+  if (d->alignAs || !QualType_isComplete(d->type))
+    return d->alignAs;
+  return QualType_alignOf(d->type);
+}
+
+/// Merge the `_Alignas` of an object's redeclaration with the earlier declaration's, as Clang's
+/// mergeAlignedAttrs() does (C11 6.7.5p7): when both have one, the alignments must be the same,
+/// else `redeclaration has different alignment requirement (N vs M)` at the new one's last
+/// `_Alignas`, with the note `previous declaration is here` at the earlier one's; a definition
+/// (a tentative one included) without one after a declaration with one is `'_Alignas' must be
+/// specified on definition if it is specified on any declaration` at its name, with the note
+/// `declared with '_Alignas' attribute here`. The new declaration then inherits the earlier
+/// one's `_Alignas` if it has none or a weaker one.
+///
+/// \param s The state.
+/// \param d The new declaration.
+/// \param old The earlier declaration of the same object.
+static void mergeAlignAs(Sema *s, Decl *d, const Decl *old) {
+  if (!old->hasAlignAs)
+    return;
+  if (d->ownAlignAs) {
+    unsigned oldAlign = old->alignAs ? old->alignAs : requiredAlignment(d);
+    unsigned newAlign = requiredAlignment(d);
+    if (oldAlign != newAlign) {
+      SourceMgr_reportError(
+          s->sm,
+          d->alignAsLoc,
+          "redeclaration has different alignment requirement (%u vs %u)",
+          newAlign,
+          oldAlign);
+      SourceMgr_reportNote(s->sm, old->alignAsLoc, "previous declaration is here");
+    }
+  } else if (d->definition != DEF_NONE) {
+    SourceMgr_reportError(
+        s->sm,
+        d->nameRange.start,
+        "'_Alignas' must be specified on definition if it is specified on any declaration");
+    SourceMgr_reportNote(s->sm, old->alignAsLoc, "declared with '_Alignas' attribute here");
+  }
+  if (!d->hasAlignAs || old->alignAs > d->alignAs)
+    d->alignAsLoc = old->alignAsLoc;
+  if (old->alignAs > d->alignAs)
+    d->alignAs = old->alignAs;
+  d->hasAlignAs = true;
+}
+
 /// Redeclare an object (Clang's MergeVarDecl).
 ///
 /// \param s The state.
 /// \param d The new declaration.
 /// \param old The visible declaration of the same object.
 static void redeclareVar(Sema *s, Decl *d, Decl *old) {
+  mergeAttrs(s, d, old);
+  mergeAlignAs(s, d, old);
   QualType type = d->type;
   // Clang compares no type with an invalid declaration's, and keeps the new one's.
   if (!old->invalid) {
@@ -258,6 +490,28 @@ static void redeclareFunction(Sema *s, Decl *d, Decl *old) {
     keepConflicting(s, d);
     return;
   }
+  if (old->overloadable != d->overloadable) {
+    // Clang's note goes to a declaration that has the attribute written, if any.
+    const Decl *noted = old;
+    if (old->overloadable) {
+      while (noted && (!noted->overloadable || noted->implicitOverloadable))
+        noted = noted->prev;
+    }
+    errorNamed(
+        s,
+        d,
+        old->overloadable ? "redeclaration of '%s' must have the 'overloadable' attribute"
+                          : "redeclaration of '%s' must not have the 'overloadable' attribute");
+    if (noted) {
+      SourceMgr_reportNote(
+          s->sm,
+          noted->nameRange.start,
+          old->overloadable ? "previous overload of function is here"
+                            : "previous unmarked overload of function is here");
+    }
+    d->overloadable = old->overloadable;
+    d->implicitOverloadable = old->overloadable;
+  }
   bool newProto = d->u.function.hasPrototype;
   bool oldProto = old->u.function.hasPrototype;
   // A definition without a parameter type list must have as many parameters as an earlier
@@ -308,8 +562,83 @@ static void redeclareFunction(Sema *s, Decl *d, Decl *old) {
     keepConflicting(s, d);
     return;
   }
+  mergeAttrs(s, d, old);
   // Functions: the earlier declaration's type is preferred.
   linkRedeclaration(s, d, old, TypeTable_composite(s->types, d->type, old->type));
+}
+
+/// \param a A parameter type.
+/// \param b Another.
+/// \return whether they are the same for overloading: the same type without its qualifiers,
+///   the alignment of `aligned` typedefs looked through (Clang's sugar).
+static bool sameParamType(QualType a, QualType b) {
+  return QualType_isSameIgnoringAlignment(QualType_unqualified(a), QualType_unqualified(b));
+}
+
+/// \param a A function type.
+/// \param b Another.
+/// \return whether two functions of these types are one overload (Clang's IsOverload(), false,
+///   in C): either has no prototype, or their parameters are the same in number and types and
+///   both or neither are variadic. The return types do not count.
+static bool sameOverload(QualType a, QualType b) {
+  if (!FunctionType_isPrototyped(a) || !FunctionType_isPrototyped(b))
+    return true;
+  size_t count = FunctionType_paramCount(a);
+  if (count != FunctionType_paramCount(b) ||
+      FunctionType_isVariadic(a) != FunctionType_isVariadic(b))
+    return false;
+  for (size_t i = 0; i < count; ++i) {
+    if (!sameParamType(FunctionType_param(a, i), FunctionType_param(b, i)))
+      return false;
+  }
+  return true;
+}
+
+/// \param head The visible declaration of a name at file scope, a function.
+/// \return whether a function of the name has the `overloadable` attribute: the name is then
+///   an overload set (Clang's AllowOverloadingOfFunction()).
+static bool isOverloadSet(const Decl *head) {
+  for (const Decl *p = head; p; p = p->shadowed) {
+    if (p->kind == DECL_FUNCTION && p->overloadable)
+      return true;
+  }
+  return false;
+}
+
+/// Declare a function of a name that is an overload set, or that has the `overloadable`
+/// attribute (Clang's CheckOverload() in C): it redeclares the function of the set that it is
+/// one overload with (see sameOverload(), the latest such declaration), as any function
+/// redeclares another; otherwise it is a new function of the set, visible beside the others,
+/// and without the attribute itself, when another function of the set lacks it too, Clang's
+/// `at most one overload for a given name may lack the 'overloadable' attribute` with the note
+/// `previous unmarked overload of function is here`, after which it has the attribute.
+///
+/// \param s The state.
+/// \param d The new function.
+/// \param head The visible declaration of its name, a function.
+static void declareOverload(Sema *s, Decl *d, Decl *head) {
+  const Decl *unmarked = NULL;
+  // Only the file scope is open: every declaration of the chain is at file scope.
+  for (Decl *p = head; p; p = p->shadowed) {
+    if (p->kind != DECL_FUNCTION)
+      continue;
+    if (sameOverload(p->type, d->type)) {
+      redeclareFunction(s, d, p);
+      return;
+    }
+    if (!p->overloadable && !unmarked)
+      unmarked = p;
+  }
+  if (!d->overloadable && unmarked) {
+    SourceMgr_reportError(
+        s->sm,
+        d->nameRange.start,
+        "at most one overload for a given name may lack the 'overloadable' attribute");
+    SourceMgr_reportNote(
+        s->sm, unmarked->nameRange.start, "previous unmarked overload of function is here");
+    d->overloadable = d->implicitOverloadable = true;
+  }
+  Scope_declare(&s->scopes, d, NS_ORDINARY);
 }
 
 bool Sema_declare(Sema *s, Decl *d) {
@@ -361,11 +690,30 @@ bool Sema_declare(Sema *s, Decl *d) {
     redeclareVar(s, d, old);
     break;
   case DECL_FUNCTION:
-    redeclareFunction(s, d, old);
+    if (d->overloadable || isOverloadSet(old))
+      declareOverload(s, d, old);
+    else
+      redeclareFunction(s, d, old);
     break;
   default:
     assert(false && "not reached");
     break;
   }
   return true;
+}
+
+unsigned Sema_setUnevaluated(Sema *s, unsigned depth) {
+  unsigned before = s->unevaluated;
+  s->unevaluated = depth;
+  return before;
+}
+
+void Sema_pushScope(Sema *s, ScopeKind kind) {
+  assert(kind != SCOPE_FILE && "the file scope is opened by Sema_init()");
+  Scope_push(&s->scopes, kind);
+}
+
+void Sema_popScope(Sema *s) {
+  assert(Scope_currentKind(&s->scopes) != SCOPE_FILE && "the file scope stays open");
+  Scope_pop(&s->scopes);
 }

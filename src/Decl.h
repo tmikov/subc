@@ -25,6 +25,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 
+struct Attr;
 struct Expr;
 
 /// The kind of a declaration.
@@ -133,6 +134,14 @@ typedef struct Decl {
   bool implicit;
   /// 0, or the value of `_Alignas`; the largest of several.
   unsigned alignAs;
+  /// Whether it has `_Alignas`, written on it (even `_Alignas(0)`, the natural alignment) or
+  /// inherited from an earlier declaration of the same object (see Sema_declare()).
+  bool hasAlignAs;
+  /// Whether `_Alignas` is written on it.
+  bool ownAlignAs;
+  /// Where the `_Alignas` that sema refers to is: the last one written on it, or the earlier
+  /// declaration's whose alignment it inherits.
+  SMLoc alignAsLoc;
   /// 0, or the N of the `aligned(N)` attributes, combined as the declaration's kind wants (see
   /// TypeTable_typeAligned() and TypeTable_objectAlign()).
   unsigned alignedAttr;
@@ -146,8 +155,36 @@ typedef struct Decl {
   bool deprecated;
   /// The message of the `deprecated` attribute, in the compilation's arena; {NULL, 0} for none.
   StringRef deprecatedMessage;
-  /// The asm label (`__asm__("name")`), in the compilation's arena; {NULL, 0} for none.
+  /// The asm label (`__asm__("name")`), in the compilation's arena, written on it or inherited
+  /// from an earlier declaration of the same entity; {NULL, 0} for none.
   StringRef asmLabel;
+  /// The string literal of \c asmLabel.
+  SMLoc asmLabelLoc;
+  /// Whether \c asmLabel is written on it.
+  bool ownAsmLabel;
+  /// Whether a function has the `gnu_inline` attribute (written on an `inline` declaration, or
+  /// inherited): with `extern` and `inline` written on a definition, the body is not an
+  /// external definition (GNU89), and another definition may follow it.
+  bool gnuInline;
+  /// Whether a function has the `overloadable` attribute, written or given by sema (Clang's
+  /// implicit one): it is one of an overload set whose members differ in their parameters.
+  bool overloadable;
+  /// Whether sema gave it \c overloadable, which is not written on it.
+  bool implicitOverloadable;
+  /// Whether it has the `unused` attribute.
+  bool unused;
+  /// Whether it has the `may_alias` attribute.
+  bool mayAlias;
+  /// Whether a typedef of a union has the `transparent_union` attribute.
+  bool transparentUnion;
+  /// The attributes written on it that Clang keeps on a declaration (`_Alignas`, `aligned`,
+  /// `deprecated`, `unused`, `may_alias`, `gnu_inline`, `mode`, and those subc drops that Clang
+  /// keeps on a function or an object, see ATTR_FLAG_KEPT_FUNCTION), in the order sema took them,
+  /// in the compilation's arena; NULL if none. A redeclaration after a definition reports
+  /// those the definition does not have.
+  const struct Attr *const *attrs;
+  /// The number of \c attrs.
+  size_t attrCount;
   /// The previous declaration of the same entity, to which sema linked this one; NULL for the
   /// first one, and for a redeclaration sema did not link because it conflicts.
   struct Decl *prev;

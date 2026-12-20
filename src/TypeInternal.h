@@ -103,8 +103,25 @@ typedef struct Type {
       /// Whether it is the table's __builtin_va_list, which diagnostics do not look through.
       bool isBuiltinVaList;
     } typedef_;
+    /// TY_TYPEOF.
+    struct {
+      /// The type named, sugar and qualifiers kept.
+      QualType underlying;
+    } typeof_;
   } u;
 } Type;
+
+/// \param t A type.
+/// \return whether \p t is sugar that names another type: a typedef or `__typeof__`.
+static inline bool Type_isNamingSugar(const Type *t) {
+  return t->kind == TY_TYPEDEF || t->kind == TY_TYPEOF;
+}
+
+/// \param t A typedef or `__typeof__` type (see Type_isNamingSugar()).
+/// \return the type it names, sugar and qualifiers kept.
+static inline QualType Type_namedType(const Type *t) {
+  return t->kind == TY_TYPEDEF ? t->u.typedef_.underlying : t->u.typeof_.underlying;
+}
 
 /// \param t A type.
 /// \return the canonical type of \p t, looking through a TY_ALIGNED type, without qualifiers.

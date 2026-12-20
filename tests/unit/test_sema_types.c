@@ -193,7 +193,8 @@ static void testParamTypes(void) {
   QualType params[2] = {a->type, b->type};
   QualType fType = proto(&f, builtin(&f, TY_VOID), params, 2);
   TEST_ASSERT(
-      SemaFixture_spelled(fType, "void (int *, const int *)"), "the function type drops them");
+      SemaFixture_spelled(fType, "void (int *const, const int *restrict)"),
+      "the function type spells them");
   TEST_ASSERT(QualType_isSame(FunctionType_param(fType, 0), ptr(&f, intT)), "int *");
   TEST_ASSERT(QualType_isSame(FunctionType_param(fType, 1), ptr(&f, constInt)), "const int *");
 
@@ -210,7 +211,9 @@ static void testParamTypes(void) {
       SemaFixture_spelled(e->type, "const int"), "a qualified parameter keeps its qualifier");
   QualType gParams[3] = {c->type, d->type, e->type};
   QualType gType = proto(&f, builtin(&f, TY_VOID), gParams, 3);
-  TEST_ASSERT(SemaFixture_spelled(gType, "void (L *, int (*)(void), int)"), "g's type");
+  TEST_ASSERT(SemaFixture_spelled(gType, "void (L *, int (*)(void), const int)"), "g's type");
+  TEST_ASSERT(
+      QualType_isSame(FunctionType_param(gType, 2), intT), "whose last parameter is an int");
 
   // A function declaration keeps its parameters.
   Decl *fn = SemaFixture_make(&f, DECL_FUNCTION, "f", 1, 6, fType, SC_NONE);

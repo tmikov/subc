@@ -8,8 +8,10 @@
 #include "MacosSdk.h"
 #include "PP.h"
 #include "PPInclude.h"
+#include "Parser.h"
 #include "PrintPreprocessed.h"
 #include "ResourceDir.h"
+#include "Sema.h"
 #include "SourceMgr.h"
 #include "StringBuffer.h"
 #include "Target.h"
@@ -28,25 +30,57 @@
 #include <time.h>
 #include <unistd.h>
 
-/// The compile modes (-c and -fsyntax-only): there is no parser yet, so only run the token
-/// stream to the end of the file, which reports the errors of the tokens.
+/// Print a token the parser consumed to stderr (--debug with -Xsubc-parse).
+///
+/// \param context The source manager of the token's buffers.
+/// \param tok The token.
+static void debugParsedToken(void *context, const CToken *tok) {
+  PrintPreprocessed_debugCToken(context, tok);
+}
+
+/// The compile modes (-c and -fsyntax-only): run the token stream to the end of the file, which
+/// reports the errors of the tokens; with -Xsubc-parse, run the parser over it instead.
 ///
 /// \param pp The preprocessor, started on the source file.
 /// \param identStrings The identifier table of the preprocessor.
-/// \param alloc The allocator of the identifiers' records.
+/// \param alloc The allocator of the identifiers' records and of the compiler proper.
 /// \param target The target, or NULL.
 /// \param debug Whether to print every token of the stream to stderr, with
-///   PrintPreprocessed_debugCToken().
-static void
-compile(PP *pp, StringTable *identStrings, BumpAlloc *alloc, const Target *target, bool debug) {
+///   PrintPreprocessed_debugCToken(), as it is consumed.
+/// \param parse Whether to run the parser.
+static void compile(
+    PP *pp,
+    StringTable *identStrings,
+    BumpAlloc *alloc,
+    const Target *target,
+    bool debug,
+    bool parse) {
+  SourceMgr *sm = PP_getSourceMgr(pp);
   IdentTable idents;
   IdentTable_init(&idents, identStrings, alloc);
   TokenStream ts;
   TokenStream_init(&ts, pp, &idents, target);
-  const CToken *tok;
-  while ((tok = TokenStream_next(&ts))->kind != TOK_EOF) {
+  if (parse && target) {
+    TypeTable types;
+    TypeTable_init(&types, target, alloc, identStrings);
+    Sema sema;
+    Sema_init(&sema, sm, &types, &idents, identStrings, alloc);
+    Parser parser;
+    Parser_init(&parser, &ts, &sema);
     if (debug)
-      PrintPreprocessed_debugCToken(PP_getSourceMgr(pp), tok);
+      Parser_setTokenObserver(&parser, debugParsedToken, sm);
+    Parser_parseTranslationUnit(&parser);
+    Parser_done(&parser);
+    Sema_done(&sema);
+    TypeTable_done(&types);
+  } else {
+    if (parse)
+      SourceMgr_reportError(sm, NULL, "no target to parse for");
+    const CToken *tok;
+    while ((tok = TokenStream_next(&ts))->kind != TOK_EOF) {
+      if (debug)
+        PrintPreprocessed_debugCToken(sm, tok);
+    }
   }
   TokenStream_done(&ts);
   IdentTable_done(&idents);
@@ -595,7 +629,7 @@ static bool processFile(
 
   PP_startFile(&pp, sb, mainHandle);
   if (compileMode)
-    compile(&pp, &identTable, &alloc, opts->target, opts->debug);
+    compile(&pp, &identTable, &alloc, opts->target, opts->debug, opts->parse);
   else if (opts->dumpMacros)
     PrintPreprocessed_macros(&pp, opts->debug);
   else

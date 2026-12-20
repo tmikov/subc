@@ -237,7 +237,8 @@ static void testArrayQualifiers(void) {
   TypeFixture_done(&f);
 }
 
-/// Parameters are adjusted, top-level qualifiers dropped.
+/// Parameters are adjusted; their top-level qualifiers are kept as sugar and are not part of the
+/// canonical type.
 static void testFunctionParams(void) {
   TypeFixture f;
   TypeFixture_init(&f, "x86_64-linux-gnu");
@@ -258,12 +259,28 @@ static void testFunctionParams(void) {
   TEST_ASSERT(
       QualType_equals(FunctionType_param(fn, 2), TypeTable_pointer(&f.tt, intVoid)),
       "int (void) is stored as int (*)(void)");
-  expectPrint(fn, "int (int *, char, int (*)(void), ...)");
+  // Clang spells the qualifier the parameter was written with.
+  expectPrint(fn, "int (int *, const char, int (*)(void), ...)");
+  QualType plainParams[3] = {TypeTable_pointer(&f.tt, intT), charT, intVoid};
+  QualType plain = TypeTable_function(&f.tt, intT, plainParams, 3, true, true);
+  expectPrint(plain, "int (int *, char, int (*)(void), ...)");
+  TEST_ASSERT(!QualType_equals(fn, plain), "the sugar differs");
+  TEST_ASSERT(QualType_isSame(fn, plain), "but the two are the same type");
+  TEST_ASSERT(QualType_compatible(fn, plain), "and compatible");
+  TEST_ASSERT(
+      QualType_equals(QualType_canonical(fn), plain), "the canonical type drops the qualifier");
+  // A parameter's own type, adjusted with the qualifiers of its brackets, is kept as it is.
+  QualType constPtr = QualType_withQuals(TypeTable_pointer(&f.tt, intT), QUAL_CONST);
+  QualType bracket = TypeTable_function(&f.tt, intT, &constPtr, 1, false, true);
+  expectPrint(bracket, "int (int *const)");
+  TEST_ASSERT(
+      QualType_equals(FunctionType_param(bracket, 0), TypeTable_pointer(&f.tt, intT)),
+      "int *const is stored as int *");
 
   // The same parameters as adjusted give the same type.
   QualType adjusted[3] = {
       TypeTable_pointer(&f.tt, intT),
-      charT,
+      QualType_withQuals(charT, QUAL_CONST),
       TypeTable_pointer(&f.tt, intVoid),
   };
   TEST_ASSERT(
@@ -274,7 +291,7 @@ static void testFunctionParams(void) {
       "variadic and not variadic differ");
 
   // An array parameter's qualifiers go to the pointed-to element; a typedef carrying a
-  // qualifier is dropped with it; a function typedef is kept under the pointer.
+  // qualifier is kept; a function typedef is kept under the pointer.
   QualType constA = QualType_withQuals(
       TypeTable_typedef(
           &f.tt, name(&f, "A"), TypeTable_array(&f.tt, intT, ARRAY_BOUND_CONSTANT, 3, NULL), 0),
@@ -283,9 +300,10 @@ static void testFunctionParams(void) {
   QualType fnT = TypeTable_typedef(&f.tt, name(&f, "Fn"), intVoid, 0);
   QualType sugared[3] = {constA, ci, fnT};
   QualType fn2 = TypeTable_function(&f.tt, builtin(&f, TY_VOID), sugared, 3, false, true);
-  expectPrint(fn2, "void (const int *, int, Fn *)");
+  expectPrint(fn2, "void (const int *, CI, Fn *)");
   expectQuoted(
-      fn2, "'void (const int *, int, Fn *)' (aka 'void (const int *, int, int (*)(void))')");
+      fn2, "'void (const int *, CI, Fn *)' (aka 'void (const int *, const int, int (*)(void))')");
+  TEST_ASSERT(QualType_equals(FunctionType_param(fn2, 1), intT), "CI is stored as int");
 
   // Unprototyped and prototyped without parameters.
   QualType noProto = TypeTable_function(&f.tt, intT, NULL, 0, false, false);
@@ -375,12 +393,17 @@ static void testTypedefSizeT(void) {
         TypeTable_pointer(&f.tt, sizeFn),
         "'size_t (*)(size_t)' (aka 'unsigned long (*)(unsigned long)')");
     expectQuoted(ulong, "'unsigned long'");
-    // A parameter of a qualified typedef loses the typedef and its qualifier, not the sugar
-    // inside it: `typedef size_t *const SP;` gives `int (SP)` the parameter `size_t *`.
+    // A parameter of a qualified typedef keeps it, as Clang spells it: `typedef size_t *const
+    // SP;` gives `int (SP)`, `'int (SP)' (aka 'int (unsigned long *const)')`.
     QualType sp = TypeTable_typedef(
         &f.tt, name(&f, "SP"), QualType_withQuals(TypeTable_pointer(&f.tt, sizeT), QUAL_CONST), 0);
     QualType intT = builtin(&f, TY_INT);
-    expectPrint(TypeTable_function(&f.tt, intT, &sp, 1, false, true), "int (size_t *)");
+    QualType spFn = TypeTable_function(&f.tt, intT, &sp, 1, false, true);
+    expectPrint(spFn, "int (SP)");
+    expectQuoted(spFn, "'int (SP)' (aka 'int (unsigned long *const)')");
+    TEST_ASSERT(
+        QualType_equals(FunctionType_param(spFn, 0), TypeTable_pointer(&f.tt, ulong)),
+        "the canonical parameter is unsigned long *");
 
     // A typedef of a tag gets an aka; one directly of an anonymous record does not.
     QualType s = TypeTable_newRecord(&f.tt, false, name(&f, "S"));

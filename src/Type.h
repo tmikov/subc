@@ -13,10 +13,12 @@
 ///
 /// A QualType is a type with its qualifiers, passed by value and accessed only through the
 /// functions below. A typedef is sugar: a named alias over its underlying type, kept so that
-/// diagnostics can name `size_t`. The canonical form of a QualType removes that sugar, except
-/// what changes layout: a typedef with an `aligned` attribute has as canonical type a TY_ALIGNED
-/// type over its underlying type, which keeps the alignment through arrays, pointees,
-/// qualifiers and members. Two QualTypes are the same type iff their canonical forms are equal.
+/// diagnostics can name `size_t`; so is `__typeof__` of a type name, and the parameter types of
+/// a function type as they are written (see TypeTable_function()). The canonical form of a QualType
+/// removes that sugar, except what changes layout: a typedef with an `aligned` attribute has as
+/// canonical type a TY_ALIGNED type over its underlying type, which keeps the alignment through
+/// arrays, pointees, qualifiers and members. Two QualTypes are the same type iff their canonical
+/// forms are equal.
 ///
 /// A qualifier on an array type belongs to its element type (C11 6.7.3p9): QualType_withQuals()
 /// and QualType_canonical() move it there.
@@ -96,6 +98,8 @@ typedef enum TypeKind {
   TY_ALIGNED,
   /// Sugar: a named alias.
   TY_TYPEDEF,
+  /// Sugar: `__typeof__` of a type name, which Clang spells `typeof(T)`.
+  TY_TYPEOF,
 } TypeKind;
 
 /// The qualifier bits of a QualType.
@@ -269,16 +273,18 @@ QualType TypeTable_array(
     const void *sizeExpr);
 
 /// A function type. \p params are the parameter types as written; the type stores them
-/// adjusted (C11 6.7.6.3p7-8, 6.7.6.3p15): an array becomes a pointer to its element (the
-/// array's qualifiers on the element), a function a pointer to it, and the top-level qualifiers
-/// are dropped (with any typedef that carries them, but not the sugar under it, nor the
-/// alignment an `aligned` typedef gave the type: `typedef size_t *const SP;` gives `int (SP)`
-/// the parameter `size_t *`). Parameter names and qualifiers that matter only to a declaration
-/// are not part of a function type.
+/// adjusted (C11 6.7.6.3p7-8): an array becomes a pointer to its element (the array's qualifiers
+/// on the element), a function a pointer to it. Their top-level qualifiers and sugar are kept, as
+/// Clang keeps them for diagnostics (`void (int *const)`, `void (SP)` after `typedef size_t
+/// *const SP;`), but they are not part of the type (C11 6.7.6.3p15): its canonical form has each
+/// parameter canonical and unqualified (keeping the alignment an `aligned` typedef gave it), so
+/// that `void (const int)` and `void (int)` are the same type.
 ///
 /// \param tt The table (must not be NULL).
 /// \param ret The return type; its sugar and qualifiers are kept.
-/// \param params The parameter types; may be NULL if \p count is 0.
+/// \param params The parameter types, as written or already adjusted (an adjusted type is left
+///   as it is, so a parameter's type in its own declaration, see TypeTable_paramType(), keeps the
+///   qualifiers written in its brackets); may be NULL if \p count is 0.
 /// \param count The number of parameters; 0 for `T (void)` and for an unprototyped function.
 /// \param variadic Whether the parameters end in `...` (only with \p prototyped).
 /// \param prototyped false for `T ()`: no parameter information (then \p count is 0).
@@ -296,7 +302,7 @@ QualType TypeTable_function(
 /// kept, the array's qualifiers on the element), qualified with \p bracketQuals, the qualifiers
 /// written in the brackets (`int a[const static 4]` is `int *const`, `const int b[restrict 5]`
 /// `const int *restrict`); a function becomes a pointer to it; any other type stays as it is,
-/// its top-level qualifiers kept. The function type has the parameter without them (see
+/// its top-level qualifiers kept. The canonical function type has the parameter without them (see
 /// TypeTable_function()).
 ///
 /// \param tt The table (must not be NULL).
@@ -323,6 +329,16 @@ QualType TypeTable_paramType(TypeTable *tt, QualType t, unsigned bracketQuals);
 /// \return the typedef type, unqualified.
 QualType
 TypeTable_typedef(TypeTable *tt, const UniqString *name, QualType underlying, unsigned align);
+
+/// The type `__typeof__ ( type-name )`: sugar over \p underlying, spelled `typeof(T)` in
+/// diagnostics as Clang spells it (`typeof(int *)`, quoted `'typeof(int *)' (aka 'int *')`),
+/// whose canonical type is that of \p underlying. The table makes one per underlying type,
+/// sugar and qualifiers included.
+///
+/// \param tt The table (must not be NULL).
+/// \param underlying The type named; its sugar and qualifiers are kept.
+/// \return the typeof type, unqualified.
+QualType TypeTable_typeof(TypeTable *tt, QualType underlying);
 
 /// Combine the `aligned` attributes of one structure or union definition, or of one typedef,
 /// as the target's reference compiler does: call it for each attribute in the order given
@@ -381,6 +397,13 @@ QualType TypeTable_newEnum(TypeTable *tt, const UniqString *tag);
 /// \return \p t with \p quals added. On an array type (or a TY_ALIGNED one over an array) they
 ///   go to the element type.
 QualType QualType_withQuals(QualType t, unsigned quals);
+
+/// \param t A type.
+/// \return \p t without qualifiers, as Clang removes them: those written on \p t go, and a
+///   typedef (or `__typeof__`) whose underlying type carries qualifiers is looked through, down
+///   to the type under the last qualifiers of the chain (after `typedef const int CI;` `CI`
+///   gives `int`; after `typedef const I CJ;` `CJ` gives `I`). Other sugar is kept.
+QualType QualType_unqualified(QualType t);
 
 /// \param t A type.
 /// \return the canonical form of \p t: typedef sugar removed (a TY_ALIGNED type kept), the
@@ -460,13 +483,13 @@ bool QualType_compatible(QualType a, QualType b);
 QualType TypeTable_composite(TypeTable *tt, QualType a, QualType b);
 
 /// \param t A type.
-/// \return the kind of the type object of \p t itself: TY_TYPEDEF for a typedef, TY_ALIGNED
-///   for an aligned type.
+/// \return the kind of the type object of \p t itself: TY_TYPEDEF for a typedef, TY_TYPEOF for
+///   `__typeof__`, TY_ALIGNED for an aligned type.
 TypeKind QualType_typeKind(QualType t);
 
 /// \param t A type.
 /// \return the kind of the canonical type of \p t, looking through a TY_ALIGNED type: never
-///   TY_TYPEDEF or TY_ALIGNED.
+///   TY_TYPEDEF, TY_TYPEOF or TY_ALIGNED.
 TypeKind QualType_kind(QualType t);
 
 /// \param t A type.
@@ -632,6 +655,12 @@ unsigned QualType_alignOf(QualType t);
 /// \param t A type whose canonical type is a pointer type (a TY_ALIGNED one looked through).
 /// \return the canonical type pointed to.
 QualType PointerType_pointee(QualType t);
+
+/// \param t A type whose canonical type is a pointer type (a TY_ALIGNED one looked through).
+/// \return the type pointed to with its sugar, as Clang's getPointeeType() gives it: the typedefs
+///   and typeofs that name the pointer type are looked through, those of the pointee kept
+///   (`'Fn'` after `typedef Fn *FP;`).
+QualType PointerType_pointeeAsWritten(QualType t);
 
 /// \param t A type whose canonical type is an array type (a TY_ALIGNED one looked through).
 /// \return the canonical element type, with the qualifiers of \p t.
