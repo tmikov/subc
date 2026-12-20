@@ -1,9 +1,9 @@
 /// \file test_type_compat.c
 /// Unit tests for compatible types and composite types: arrays of each bound, pointers,
 /// prototyped and unprototyped functions with the default argument promotions, qualifiers,
-/// the distinct integer types, typedefs, aligned typedefs and records, on the four targets; and
-/// the sugar that is the same type as what it stands for: `__typeof__` and the qualifiers
-/// written on parameters.
+/// the distinct integer types, typedefs, aligned typedefs and records, on the four targets; the
+/// sugar that is the same type as what it stands for: `__typeof__` and the qualifiers written on
+/// parameters; and enumerations with a fixed underlying type.
 
 #include "Type.h"
 
@@ -606,6 +606,112 @@ static void testSugar(CompatFixture *f) {
       &f->tt, proto1(f, voidT(f), constInt), proto1(f, voidT(f), intT), proto1(f, voidT(f), intT));
 }
 
+/// Enumerations with a fixed underlying type: complete at once, with the size and alignment of
+/// their underlying type (a typedef's sugar kept, its qualifiers dropped), compatible with it
+/// and with no other integer type, distinct from each other; `_Bool` and a complete enumeration
+/// as underlying types. And the completion of an enumeration that `mode` gives a type: the
+/// constants that fit `int` are `int`, the others of that type, converted to it.
+///
+/// \param f The fixture.
+static void testFixedEnum(CompatFixture *f) {
+  TypeTable *tt = &f->tt;
+  QualType ushortT = TypeTable_builtin(tt, TY_USHORT);
+  QualType e = TypeTable_newFixedEnum(tt, name(f, "E"), ushortT);
+  TEST_ASSERT(QualType_isComplete(e), "complete at once");
+  TEST_ASSERT(QualType_sizeOf(e) == 2 && QualType_alignOf(e) == 2, "the size of unsigned short");
+  TEST_ASSERT(EnumType_isFixed(e), "fixed");
+  TEST_ASSERT(QualType_isSame(EnumType_fixedType(e), ushortT), "its underlying type");
+  TEST_ASSERT(QualType_isSame(EnumType_compatibleType(e), ushortT), "compatible type");
+  expectCompatible(e, ushortT, true);
+  expectCompatible(e, TypeTable_builtin(tt, TY_SHORT), false);
+  expectCompatible(e, TypeTable_builtin(tt, TY_UINT), false);
+  QualType e2 = TypeTable_newFixedEnum(tt, name(f, "E"), ushortT);
+  expectCompatible(e, e2, false);
+  expectQuoted(e, "'enum E'");
+
+  QualType u64 = TypeTable_typedef(tt, name(f, "uint64_t"), TypeTable_builtin(tt, TY_ULONG), 0);
+  QualType f64 = TypeTable_newFixedEnum(tt, name(f, "F"), QualType_withQuals(u64, QUAL_CONST));
+  TEST_ASSERT(QualType_sizeOf(f64) == 8 && QualType_alignOf(f64) == 8, "8/8");
+  expectQuoted(EnumType_fixedType(f64), "'uint64_t' (aka 'unsigned long')");
+  TEST_ASSERT(QualType_quals(EnumType_fixedType(f64)) == 0, "unqualified");
+  TEST_ASSERT(
+      QualType_isSame(EnumType_compatibleType(f64), TypeTable_builtin(tt, TY_ULONG)),
+      "compatible with unsigned long");
+
+  QualType b = TypeTable_newFixedEnum(tt, NULL, TypeTable_builtin(tt, TY_BOOL));
+  TEST_ASSERT(QualType_sizeOf(b) == 1, "a _Bool enumeration");
+  QualType g = TypeTable_newFixedEnum(tt, name(f, "G"), e);
+  TEST_ASSERT(QualType_isSame(EnumType_compatibleType(g), ushortT), "over a fixed enumeration");
+
+  // `aligned` on a fixed enumeration: Clang's largest on macOS, ignored on Linux as GCC does.
+  QualType al = TypeTable_newFixedEnum(tt, name(f, "AL"), TypeTable_builtin(tt, TY_INT));
+  TypeTable_alignFixedEnum(tt, al, 8);
+  TypeTable_alignFixedEnum(tt, al, 2);
+  bool macos = TypeTable_target(tt)->os != TARGET_SYS_LINUX;
+  TEST_ASSERT(QualType_alignOf(al) == (macos ? 8u : 4u), "the largest aligned, on macOS");
+  TEST_ASSERT(QualType_sizeOf(al) == 4, "the size does not change");
+  QualType low = TypeTable_newFixedEnum(tt, name(f, "LO"), TypeTable_builtin(tt, TY_INT));
+  TypeTable_alignFixedEnum(tt, low, 1);
+  TEST_ASSERT(QualType_alignOf(low) == (macos ? 1u : 4u), "lowering, on macOS");
+
+  QualType plain = TypeTable_newEnum(tt, name(f, "P"));
+  TEST_ASSERT(!EnumType_isFixed(plain), "an incomplete enumeration is not fixed");
+
+  // `mode(QI)`: signed char; 200 does not fit it and wraps, -1 fits int.
+  QualType m = TypeTable_newEnum(tt, name(f, "M"));
+  EnumValue values[3] = {
+      {200, 0, false}, {~UINT64_C(0), ~UINT64_C(0), false}, {0x80000000, 0, true}};
+  QualType types[3];
+  EnumValue converted[3];
+  TypeTable_completeEnumWithType(
+      tt, m, TypeTable_builtin(tt, TY_SCHAR), values, 3, 0, types, converted);
+  TEST_ASSERT(QualType_sizeOf(m) == 1 && QualType_alignOf(m) == 1, "1/1");
+  TEST_ASSERT(QualType_kind(types[0]) == TY_INT && converted[0].lo == 200, "200 fits int");
+  TEST_ASSERT(
+      QualType_kind(types[1]) == TY_INT && converted[1].lo == ~UINT64_C(0) &&
+          converted[1].hi == ~UINT64_C(0),
+      "-1 fits int");
+  TEST_ASSERT(QualType_kind(types[2]) == TY_SCHAR, "0x80000000 takes the mode's type");
+  TEST_ASSERT(
+      converted[2].lo == 0 && converted[2].hi == 0 && !converted[2].isUnsigned, "wraps to 0");
+  QualType m2 = TypeTable_newEnum(tt, name(f, "M2"));
+  EnumValue big = {0x1ff, 0, true};
+  TypeTable_completeEnumWithType(
+      tt, m2, TypeTable_builtin(tt, TY_SHORT), &big, 1, 16, types, converted);
+  TEST_ASSERT(QualType_sizeOf(m2) == 2, "2 bytes");
+  // Clang (the macOS targets) takes `aligned`; GCC ignores it.
+  bool clang = TypeTable_target(tt)->os != TARGET_SYS_LINUX;
+  TEST_ASSERT(QualType_alignOf(m2) == (clang ? 16u : 2u), "aligned as the target's compiler");
+  TEST_ASSERT(QualType_kind(types[0]) == TY_INT && converted[0].lo == 0x1ff, "fits int");
+}
+
+/// An invalid record is complete, of size 1 and alignment 1, its members recorded; an anonymous
+/// tag is spelled with the place TagType_setWhere() gave it.
+///
+/// \param f The fixture.
+static void testInvalidRecordAndWhere(CompatFixture *f) {
+  TypeTable *tt = &f->tt;
+  QualType r = TypeTable_newRecord(tt, false, name(f, "R"));
+  RecordMember m[2];
+  memset(m, 0, sizeof(m));
+  m[0].name = name(f, "a");
+  m[0].type = TypeTable_builtin(tt, TY_DOUBLE);
+  m[0].bitWidth = -1;
+  m[1] = m[0];
+  TypeTable_completeInvalidRecord(tt, r, m, 2);
+  TEST_ASSERT(QualType_isComplete(r) && RecordType_isInvalid(r), "complete and invalid");
+  TEST_ASSERT(QualType_sizeOf(r) == 1 && QualType_alignOf(r) == 1, "1/1");
+  TEST_ASSERT(RecordType_memberCount(r) == 2, "the members are recorded");
+  QualType arr = TypeTable_array(tt, r, ARRAY_BOUND_CONSTANT, 3, NULL);
+  TEST_ASSERT(QualType_sizeOf(arr) == 3, "an array of it");
+
+  QualType anon = TypeTable_newRecord(tt, true, NULL);
+  expectQuoted(anon, "'union (unnamed union)'");
+  TagType_setWhere(anon, "t.c:1:8");
+  expectQuoted(anon, "'union (unnamed union at t.c:1:8)'");
+  expectQuoted(TypeTable_pointer(tt, anon), "'union (unnamed union at t.c:1:8) *'");
+}
+
 /// The rows of each kind, on one target.
 ///
 /// \param targetName The target.
@@ -618,6 +724,8 @@ static void testTarget(const char *targetName) {
   testScalars(&f);
   testAligned(&f);
   testSugar(&f);
+  testFixedEnum(&f);
+  testInvalidRecordAndWhere(&f);
   CompatFixture_done(&f);
 }
 

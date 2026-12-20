@@ -1,4 +1,4 @@
-// RUN: { ! %subc -Xsubc-parse -ferror-limit=0 %s 2>&1; } | grep -E '^[^ ]+:[0-9]+:[0-9]+: ' | %filecheck %s
+// RUN: { ! %subc -fsyntax-only -ferror-limit=0 %s 2>&1; } | grep -E '^[^ ]+:[0-9]+:[0-9]+: ' | %filecheck %s
 
 // Each expression form outside the subset subc evaluates is reported once, at its start, and
 // skipped as a unit: nothing else is said about it, and the declarations after it are parsed.

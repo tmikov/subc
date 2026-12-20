@@ -1,4 +1,4 @@
-// RUN: { ! %subc -c %s 2>&1; } | %filecheck %s
+// RUN: { ! %subc -Xsubc-token-stream -c %s 2>&1; } | %filecheck %s
 
 // An invalid paste, reported at the outermost invocation, with a note at the ##.
 #define PASTE(a, b) a ## b

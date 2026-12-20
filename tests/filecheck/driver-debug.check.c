@@ -5,9 +5,10 @@
 // preprocessor's (tok) other than white space and new-lines, with -c the token stream's (ctok).
 // CHECK-NOT: WHITESPACE
 // CHECK-NOT: EOL
-// CHECK: {{^c?}}tok IDENT    at {{.*}}driver-debug.check.c: 11:  1: 'a'
+// CHECK: {{^c?}}tok IDENT    at {{.*}}driver-debug.check.c: 12:  1: 'a'
 // CHECK-NEXT: {{^c?}}tok IDENT    at foo.c: 20:  1: 'b'
 // CHECK-NOT: WHITESPACE
+typedef int a;
 a
 #line 20 "foo.c"
-b /* c */
+b /* c */;

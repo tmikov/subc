@@ -392,6 +392,19 @@ QualType TypeTable_newRecord(TypeTable *tt, bool isUnion, const UniqString *tag)
 /// \return the enumeration type, unqualified.
 QualType TypeTable_newEnum(TypeTable *tt, const UniqString *tag);
 
+/// A new enumeration type with a fixed underlying type (`enum E : unsigned char`, Clang's
+/// extension in C), complete at once: its compatible integer type is \p underlying, so it has
+/// that type's size and alignment, and it is never given to TypeTable_completeEnum() (its
+/// constants have the underlying type, which sema gives them). Two calls give two types.
+///
+/// \param tt The table (must not be NULL).
+/// \param tag The tag, or NULL for an anonymous one.
+/// \param underlying The underlying type: an integer type, `_Bool` included, or a complete
+///   enumeration type (whose compatible type is then the compatible type), perhaps under
+///   typedefs, whose sugar is kept (see EnumType_fixedType()); its qualifiers are dropped.
+/// \return the enumeration type, unqualified.
+QualType TypeTable_newFixedEnum(TypeTable *tt, const UniqString *tag, QualType underlying);
+
 /// \param t A type.
 /// \param quals Qualifier bits to add.
 /// \return \p t with \p quals added. On an array type (or a TY_ALIGNED one over an array) they
@@ -708,6 +721,13 @@ bool FunctionType_isPrototyped(QualType t);
 /// \return its tag, or NULL for an anonymous one.
 const UniqString *TagType_tag(QualType t);
 
+/// Record where an anonymous structure, union or enumeration is declared, as Clang prints it in
+/// the spelling of its type: `struct (unnamed struct at t.c:1:8)` (see QualType_print()).
+///
+/// \param t A type whose canonical type is an anonymous structure, union or enumeration type.
+/// \param where The place, `file:line:column`; it must outlive the type.
+void TagType_setWhere(QualType t, const char *where);
+
 /// \param t A type whose canonical type is a structure, union or enumeration type (a TY_ALIGNED
 ///   one looked through).
 /// \return the declaration TagType_setDecl() gave it, or NULL.
@@ -775,6 +795,24 @@ void TypeTable_completeRecord(
     const RecordMember *members,
     size_t count,
     const RecordAttrs *attrs);
+
+/// Complete an invalid structure or union made by TypeTable_newRecord(), as Clang gives one: of
+/// size 1 and alignment 1, whatever its members. The members are recorded, their offsets 0.
+///
+/// \param tt The table that made \p record (must not be NULL).
+/// \param record A structure or union type made by TypeTable_newRecord() and not completed.
+/// \param members The members in declaration order, copied; may be NULL if \p count is 0.
+/// \param count The number of members.
+void TypeTable_completeInvalidRecord(
+    TypeTable *tt,
+    QualType record,
+    const RecordMember *members,
+    size_t count);
+
+/// \param t A type whose canonical type is a complete structure or union type (a TY_ALIGNED one
+///   looked through).
+/// \return whether it was completed by TypeTable_completeInvalidRecord().
+bool RecordType_isInvalid(QualType t);
 
 /// \param t A type whose canonical type is a complete structure or union type (a TY_ALIGNED one
 ///   looked through).
@@ -860,10 +898,55 @@ void TypeTable_completeEnum(
     EnumValue *constValues,
     StringBuffer *warning);
 
+/// Complete an enumeration made by TypeTable_newEnum() whose `mode` attribute gives its
+/// compatible integer type, as Clang does: the type has the size and alignment of
+/// \p compatible (raised or lowered on the macOS targets by `aligned`, see EnumType_align());
+/// a constant whose value fits `int` has type `int`, any other the type \p compatible, its value
+/// converted to it.
+///
+/// \param tt The table that made \p en (must not be NULL).
+/// \param en An enumeration type made by TypeTable_newEnum() and not completed.
+/// \param compatible A built-in integer type other than `_Bool`, unqualified.
+/// \param values The values of the constants, in order; may be NULL if \p count is 0.
+/// \param count The number of constants.
+/// \param alignedAttr As for TypeTable_completeEnum().
+/// \param constTypes Receives the type of each constant (\p count of them).
+/// \param constValues Receives the value of each constant, converted to its type.
+void TypeTable_completeEnumWithType(
+    TypeTable *tt,
+    QualType en,
+    QualType compatible,
+    const EnumValue *values,
+    size_t count,
+    unsigned alignedAttr,
+    QualType *constTypes,
+    EnumValue *constValues);
+
 /// \param t A type whose canonical type is a complete enumeration type (a TY_ALIGNED one looked
 ///   through).
 /// \return its compatible integer type, a built-in type, unqualified.
 QualType EnumType_compatibleType(QualType t);
+
+/// Give an enumeration with a fixed underlying type an `aligned(N)` attribute (written after
+/// `enum` or after its body, on any of its declarations): on the macOS targets, as Clang does,
+/// its alignment becomes the largest N given so far, raising or lowering that of its underlying
+/// type; GCC, the reference of the Linux targets, ignores the attribute there ("type attributes
+/// ignored after type is already defined"), and so does subc.
+///
+/// \param tt The table that made \p en (must not be NULL).
+/// \param en An enumeration type made by TypeTable_newFixedEnum().
+/// \param alignedAttr The N, a power of two, at most TYPE_MAX_ALIGN.
+void TypeTable_alignFixedEnum(TypeTable *tt, QualType en, unsigned alignedAttr);
+
+/// \param t A type whose canonical type is an enumeration type (a TY_ALIGNED one looked
+///   through).
+/// \return whether it has a fixed underlying type (see TypeTable_newFixedEnum()).
+bool EnumType_isFixed(QualType t);
+
+/// \param t A type whose canonical type is an enumeration type with a fixed underlying type (a
+///   TY_ALIGNED one looked through).
+/// \return the underlying type as given to TypeTable_newFixedEnum(), its sugar kept, unqualified.
+QualType EnumType_fixedType(QualType t);
 
 /// \param t A type whose canonical type is a complete enumeration type (a TY_ALIGNED one looked
 ///   through).
@@ -889,8 +972,9 @@ unsigned TypeTable_objectAlign(TypeTable *tt, QualType t, unsigned alignedAttr, 
 
 /// Append \p t to \p out, spelled as Clang spells it in diagnostics, without the quotes:
 /// `const int *`, `size_t`, `int (*)(char)`, `struct S`, `int[3]`, `_Complex float`. A TY_ALIGNED
-/// type is spelled as its underlying type. An anonymous record or enumeration is
-/// `struct (unnamed struct)` (Clang adds where it was declared). The bound of a variable length
+/// type is spelled as its underlying type. An anonymous record or enumeration is `struct (unnamed
+/// struct at t.c:1:8)` where TagType_setWhere() gave it a place, else `struct (unnamed struct)`.
+/// The bound of a variable length
 /// array is spelled `*`, as the table does not know its expression.
 ///
 /// \param t A type.

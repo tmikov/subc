@@ -24,6 +24,7 @@ void Parser_init(Parser *p, TokenStream *ts, Sema *sema) {
   GrowableBuffer_init(&p->prefixes_, 256);
   GrowableBuffer_init(&p->skipFrames_, 256);
   GrowableBuffer_init(&p->skipBrackets_, 256);
+  FixedSizePool_init(&p->frames_, Parser_frameSize(), 16);
 }
 
 void Parser_done(Parser *p) {
@@ -35,6 +36,7 @@ void Parser_done(Parser *p) {
   GrowableBuffer_done(&p->prefixes_);
   GrowableBuffer_done(&p->skipFrames_);
   GrowableBuffer_done(&p->skipBrackets_);
+  FixedSizePool_done(&p->frames_);
 }
 
 void Parser_setTokenObserver(Parser *p, ParserTokenObserver observer, void *context) {
@@ -63,6 +65,8 @@ static const CToken *consumeRaw(Parser *p) {
 const CToken *Parser_tok(Parser *p) {
   if (p->cutOff_)
     return &p->eof_;
+  if (p->synthesized_)
+    return &p->synthSemi_;
   const CToken *tok = TokenStream_peek(p->ts_, 0);
   if ((tok->flags & CTOKEN_FLAG_UNCONVERTED) && !p->skipping_)
     tok = TokenStream_convertNumber(p->ts_);
@@ -92,7 +96,15 @@ Keyword Parser_keyword(Parser *p) {
 const CToken *Parser_peekNext(Parser *p) {
   if (Parser_tok(p)->kind == TOK_EOF)
     return Parser_tok(p);
-  return TokenStream_peek(p->ts_, 1);
+  return TokenStream_peek(p->ts_, p->synthesized_ ? 0 : 1);
+}
+
+void Parser_synthesizeSemi(Parser *p) {
+  if (p->cutOff_)
+    return;
+  p->synthSemi_ = *Parser_tok(p);
+  p->synthSemi_.kind = TOK_SEMI;
+  p->synthesized_ = true;
 }
 
 /// \param kind A closer: TOK_RPAREN, TOK_RBRACKET or TOK_RBRACE.
@@ -106,6 +118,11 @@ SMRange Parser_consume(Parser *p) {
   SMRange range = tok->range;
   if (tok->kind == TOK_EOF)
     return range;
+  if (p->synthesized_) {
+    p->synthesized_ = false;
+    p->prevEnd_ = range.end;
+    return range;
+  }
   if ((tok->kind == CTOK_INT_CONST || tok->kind == CTOK_FLOAT_CONST) &&
       (tok->flags & CTOKEN_FLAG_ERROR))
     ++p->badNumbers_;

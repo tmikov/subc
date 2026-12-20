@@ -1,4 +1,4 @@
-// RUN: { c() { echo "== $1 x86_64-linux-gnu"; %subc -c --target=x86_64-linux-gnu -DCASE=$1 %s 2>&1; echo "status=$?"; echo "== $1 arm64-apple-macos"; %subc -c --target=arm64-apple-macos -nostdinc -isysroot %S/Inputs/macos-bare-sdk -DCASE=$1 %s 2>&1; echo "status=$?"; }; echo BEGIN; c 1; c 2; c 3; c 4; c 5; c 6; c 7; c 8; c 9; echo END; } | %filecheck %s
+// RUN: { c() { echo "== $1 x86_64-linux-gnu"; %subc -Xsubc-token-stream -c --target=x86_64-linux-gnu -DCASE=$1 %s 2>&1; echo "status=$?"; echo "== $1 arm64-apple-macos"; %subc -Xsubc-token-stream -c --target=arm64-apple-macos -nostdinc -isysroot %S/Inputs/macos-bare-sdk -DCASE=$1 %s 2>&1; echo "status=$?"; }; echo BEGIN; c 1; c 2; c 3; c 4; c 5; c 6; c 7; c 8; c 9; echo END; } | %filecheck %s
 
 // -c decodes every string literal and character constant, with the target's wchar_t for L.
 // clang-format off

@@ -62,7 +62,9 @@ add_library(c99core STATIC
     SemaExpr.c
     SemaExprWarn.c
     SemaDecl.c
+    SemaEnum.c
     SemaStaticAssert.c
+    SemaTag.c
     SemaType.c
     Expr.c
     Parser.c
@@ -70,6 +72,7 @@ add_library(c99core STATIC
     ParseDecl.c
     ParseExternal.c
     ParseExpr.c
+    ParseTag.c
 
 )
 # ParseHostFloat uses <fenv.h>, which lives in libm.

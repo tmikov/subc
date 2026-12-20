@@ -623,6 +623,30 @@ QualType TypeTable_newEnum(TypeTable *tt, const UniqString *tag) {
   return (QualType){newTagType(tt, TY_ENUM, tag), 0};
 }
 
+void TagType_setWhere(QualType t, const char *where) {
+  Type *c = (Type *)QualType_canonBase(t);
+  assert(
+      (c->kind == TY_STRUCT || c->kind == TY_UNION || c->kind == TY_ENUM) && !c->u.tag.tag &&
+      "an anonymous tag");
+  c->u.tag.where = where;
+}
+
+QualType TypeTable_newFixedEnum(TypeTable *tt, const UniqString *tag, QualType underlying) {
+  const Type *c = QualType_canonBase(underlying);
+  if (c->kind == TY_ENUM) {
+    assert(c->u.tag.complete && "a complete enumeration type");
+    c = c->u.tag.compatible;
+  }
+  assert(c->kind >= TY_BOOL && c->kind <= TY_UINT128 && "an integer type");
+  Type *t = newTagType(tt, TY_ENUM, tag);
+  t->u.tag.fixed = QualType_unqualified(underlying);
+  t->u.tag.compatible = c;
+  t->size = c->size;
+  t->align = c->align;
+  t->u.tag.complete = true;
+  return (QualType){t, 0};
+}
+
 // ---------------------------------------------------------------------------------------------
 // Queries
 

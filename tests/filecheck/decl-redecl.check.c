@@ -1,4 +1,4 @@
-// RUN: { o() { echo "== $*"; %subc -Xsubc-parse -ferror-limit=0 "$@" %s 2>&1 | grep -E '^[^ ]+:[0-9]+:[0-9]+: '; }; echo BEGIN; o; o -pedantic; o -pedantic-errors; echo END; } | %filecheck %s
+// RUN: { o() { echo "== $*"; %subc -fsyntax-only -ferror-limit=0 "$@" %s 2>&1 | grep -E '^[^ ]+:[0-9]+:[0-9]+: '; }; echo BEGIN; o; o -pedantic; o -pedantic-errors; echo END; } | %filecheck %s
 
 // Redeclarations at file scope through the parser, with Clang's texts and notes: conflicting
 // types of objects and functions, a different kind of symbol, linkage, definitions, typedef

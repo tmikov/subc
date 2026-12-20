@@ -8,7 +8,8 @@
 #include "Type.h"
 
 /// A type. Made only by the table; never changed once made, except a record or an enumeration
-/// when it is completed.
+/// when it is completed, an enumeration with a fixed underlying type by `aligned` (see
+/// TypeTable_alignFixedEnum()), and where an anonymous tag is declared (TagType_setWhere()).
 typedef struct Type {
   /// The kind; selects the member of \c u.
   TypeKind kind;
@@ -80,6 +81,17 @@ typedef struct Type {
       /// The compatible integer type of a complete enumeration, a built-in type; NULL for a
       /// record or an incomplete enumeration.
       const struct Type *compatible;
+      /// The fixed underlying type of an enumeration made by TypeTable_newFixedEnum(), its
+      /// sugar kept; a NULL type for any other.
+      QualType fixed;
+      /// 0, or the largest `aligned(N)` given to an enumeration with a fixed underlying type
+      /// (see TypeTable_alignFixedEnum()).
+      unsigned fixedAligned;
+      /// Whether a complete record is invalid (see TypeTable_completeInvalidRecord()).
+      bool invalid;
+      /// Where an anonymous tag is declared, as diagnostics print it (see TagType_setWhere());
+      /// NULL if not given.
+      const char *where;
       /// The declaration that made it (see TagType_setDecl()); NULL until one is set.
       struct Decl *decl;
     } tag;

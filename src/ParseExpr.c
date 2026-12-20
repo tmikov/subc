@@ -527,11 +527,13 @@ parseParenTypeName(Parser *p, QualType *type, SMLoc *openLoc, bool *compound) {
   if (!Parser_openBracket(p, &br))
     return false;
   *openLoc = br.openLoc;
-  // As in Clang, the type is made once the `)` is matched (its ParseParenExpression()).
-  ParsedTypeName tn;
-  Parser_beginTypeName(p, &tn);
+  // As in Clang, the type is made once the `)` is matched (its ParseParenExpression()). The
+  // parse is kept off the stack: a type name may recurse (`sizeof(int[sizeof(...)])`).
+  ParsedTypeName *tn = FixedSizePool_alloc(&p->frames_);
+  Parser_beginTypeName(p, tn);
   Parser_closeBracket(p, &br);
-  bool ok = Parser_endTypeName(p, &tn, type);
+  bool ok = Parser_endTypeName(p, tn, type);
+  FixedSizePool_free(&p->frames_, tn);
   if (Parser_kind(p) == TOK_LBRACE) {
     Parser_unsupportedExpr(p, br.openLoc, UNSUPPORTED_OPERAND);
     *compound = true;

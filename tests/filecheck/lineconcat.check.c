@@ -1,4 +1,4 @@
-// RUN: { ! %subc %s 2>&1 ;} | %filecheck %s
+// RUN: { ! %subc -Xsubc-token-stream %s 2>&1 ;} | %filecheck %s
 
 // Check error line numbers in line concatenation.
 // clang-format off

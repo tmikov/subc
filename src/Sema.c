@@ -3,7 +3,7 @@
 /// scope: linkage (C11 6.2.2), composite types (6.2.7), definitions (6.9) and the diagnostics
 /// Clang 18 gives for redeclarations.
 
-#include "Sema.h"
+#include "SemaTag.h"
 
 #include "StringBuffer.h"
 
@@ -41,6 +41,7 @@ void Sema_init(
   GrowableBuffer_init(&s->evalFrames_, 64 * sizeof(void *));
   GrowableBuffer_init(&s->evalResults_, 4096);
   GrowableBuffer_init(&s->evalOverflows_, 4 * sizeof(void *));
+  Sema_initTags(s);
   // Clang declares these first, in this order (`-ast-dump`).
   declareBuiltinTypedef(s, "__int128_t", TypeTable_int128Typedef(types, false));
   declareBuiltinTypedef(s, "__uint128_t", TypeTable_int128Typedef(types, true));
@@ -48,6 +49,7 @@ void Sema_init(
 }
 
 void Sema_done(Sema *s) {
+  Sema_doneTags(s);
   GrowableBuffer_done(&s->evalFrames_);
   GrowableBuffer_done(&s->evalResults_);
   GrowableBuffer_done(&s->evalOverflows_);

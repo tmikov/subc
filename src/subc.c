@@ -30,7 +30,7 @@
 #include <time.h>
 #include <unistd.h>
 
-/// Print a token the parser consumed to stderr (--debug with -Xsubc-parse).
+/// Print a token the parser consumed to stderr (--debug in the compile modes).
 ///
 /// \param context The source manager of the token's buffers.
 /// \param tok The token.
@@ -38,29 +38,31 @@ static void debugParsedToken(void *context, const CToken *tok) {
   PrintPreprocessed_debugCToken(context, tok);
 }
 
-/// The compile modes (-c and -fsyntax-only): run the token stream to the end of the file, which
-/// reports the errors of the tokens; with -Xsubc-parse, run the parser over it instead.
+/// The compile modes (-c and -fsyntax-only): run the parser over the translation unit; with
+/// -Xsubc-token-stream, or without a target, run only the token stream to the end of the file,
+/// which reports the errors of the tokens.
 ///
 /// \param pp The preprocessor, started on the source file.
 /// \param identStrings The identifier table of the preprocessor.
 /// \param alloc The allocator of the identifiers' records and of the compiler proper.
-/// \param target The target, or NULL.
+/// \param target The target, or NULL: then there is nothing to parse for, which is an error
+///   unless \p tokenStreamOnly.
 /// \param debug Whether to print every token of the stream to stderr, with
 ///   PrintPreprocessed_debugCToken(), as it is consumed.
-/// \param parse Whether to run the parser.
+/// \param tokenStreamOnly Whether to run the token stream alone, without the parser.
 static void compile(
     PP *pp,
     StringTable *identStrings,
     BumpAlloc *alloc,
     const Target *target,
     bool debug,
-    bool parse) {
+    bool tokenStreamOnly) {
   SourceMgr *sm = PP_getSourceMgr(pp);
   IdentTable idents;
   IdentTable_init(&idents, identStrings, alloc);
   TokenStream ts;
   TokenStream_init(&ts, pp, &idents, target);
-  if (parse && target) {
+  if (!tokenStreamOnly && target) {
     TypeTable types;
     TypeTable_init(&types, target, alloc, identStrings);
     Sema sema;
@@ -74,7 +76,7 @@ static void compile(
     Sema_done(&sema);
     TypeTable_done(&types);
   } else {
-    if (parse)
+    if (!tokenStreamOnly)
       SourceMgr_reportError(sm, NULL, "no target to parse for");
     const CToken *tok;
     while ((tok = TokenStream_next(&ts))->kind != TOK_EOF) {
@@ -629,7 +631,7 @@ static bool processFile(
 
   PP_startFile(&pp, sb, mainHandle);
   if (compileMode)
-    compile(&pp, &identTable, &alloc, opts->target, opts->debug, opts->parse);
+    compile(&pp, &identTable, &alloc, opts->target, opts->debug, opts->tokenStreamOnly);
   else if (opts->dumpMacros)
     PrintPreprocessed_macros(&pp, opts->debug);
   else

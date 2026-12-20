@@ -113,6 +113,10 @@ static void printName(Printer *p, const Type *t, StringBuffer *out) {
     } else {
       StringBuffer_append(out, "(unnamed ");
       StringBuffer_append(out, keyword);
+      if (t->u.tag.where) {
+        StringBuffer_append(out, " at ");
+        StringBuffer_append(out, t->u.tag.where);
+      }
       StringBuffer_pushBack(out, ')');
     }
     return;

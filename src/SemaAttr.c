@@ -638,6 +638,13 @@ void Sema_checkTypeNameAttrs(Sema *s, const DeclSpec *ds, const Declarator *d, Q
   checkUnusedAttrs(s, &d->chunkAttrs);
 }
 
+bool Sema_enumModeType(Sema *s, const Attr *mode, QualType *type) {
+  DeclAttrs out;
+  memset(&out, 0, sizeof(out));
+  *type = TypeTable_builtin(s->types, TY_INT);
+  return actOnMode(s, DECL_VAR, mode, type, &out);
+}
+
 void Sema_processTagAttrs(Sema *s, const AttrList *attrs, QualType tag, DeclAttrs *out) {
   memset(out, 0, sizeof(*out));
   QualType type = tag;

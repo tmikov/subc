@@ -1,4 +1,4 @@
-// RUN: { ! %subc %s 2>&1; } | %filecheck %s
+// RUN: { ! %subc -E %s 2>&1 >/dev/null; } | %filecheck %s
 
 #define FOO 1
 #define FOO 1
@@ -22,7 +22,7 @@
 #define BAZ(a,  b)   a   +   b
 #define BAZ(a,b)   a + b
 
-"\xT" // Force an error
-// CHECK-NEXT: {{.*}}.c:[[@LINE-1]]:2: error: \x used with no following hex digits in string literal
-// CHECK-NEXT: "\xT" // Force an error
-// CHECK-NEXT:  ^~
+#error end // Force an error
+// CHECK-NEXT: {{.*}}.c:[[@LINE-1]]:2: error: end{{$}}
+// CHECK-NEXT: #error end // Force an error
+// CHECK-NEXT:  ^

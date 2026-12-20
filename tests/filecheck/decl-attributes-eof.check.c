@@ -1,4 +1,4 @@
-// RUN: { ! %subc -Xsubc-parse %s 2>&1; } | %filecheck %s
+// RUN: { ! %subc -fsyntax-only %s 2>&1; } | %filecheck %s
 
 // GNU attributes with nothing after them at the end of the file: Clang's `expected external
 // declaration` at the end of the file (its last new-line).

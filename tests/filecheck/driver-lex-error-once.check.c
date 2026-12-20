@@ -1,4 +1,4 @@
-// RUN: { ! %subc %s 2>&1; } | %filecheck %s
+// RUN: { ! %subc -Xsubc-token-stream %s 2>&1; } | %filecheck %s
 
 // The driver does not parse a literal the lexer has already reported, so its error is printed
 // only once.

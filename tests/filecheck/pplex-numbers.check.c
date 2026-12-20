@@ -1,4 +1,4 @@
-// RUN: { ! %subc %s 2>&1; } | %filecheck %s
+// RUN: { ! %subc -Xsubc-token-stream %s 2>&1; } | %filecheck %s
 
 // pp-numbers (C11 6.4.8) and their classification as integer or floating constants.
 // clang-format off

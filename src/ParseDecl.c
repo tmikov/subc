@@ -39,6 +39,9 @@ static bool isTypeKeyword(Keyword kw) {
   case KW_restrict:
   case KW__Atomic:
   case KW___typeof__:
+  case KW_struct:
+  case KW_union:
+  case KW_enum:
   // As in Clang, GNU attributes may start a specifier-qualifier list.
   case KW___attribute__:
     return true;
@@ -118,7 +121,7 @@ static bool parseTypeName(Parser *p, QualType *type);
 ///
 /// \param p The parser.
 /// \param ds The specifiers.
-static void parseAlignAs(Parser *p, DeclSpec *ds) {
+static COMPILER_NEVER_INLINE void parseAlignAs(Parser *p, DeclSpec *ds) {
   SMRange range = Parser_consume(p);
   if (Parser_kind(p) != TOK_LPAREN) {
     SourceMgr_reportError(p->sm_, range.end, "expected '('");
@@ -148,7 +151,7 @@ static void parseAlignAs(Parser *p, DeclSpec *ds) {
 ///
 /// \param p The parser.
 /// \param ds The specifiers.
-static void parseAtomic(Parser *p, DeclSpec *ds) {
+static COMPILER_NEVER_INLINE void parseAtomic(Parser *p, DeclSpec *ds) {
   SMRange range = Parser_consume(p);
   SourceMgr_reportError(p->sm_, range.start, "_Atomic is not supported");
   DeclSpec_setInvalid(ds, range);
@@ -167,13 +170,14 @@ static void parseAtomic(Parser *p, DeclSpec *ds) {
 
 /// Parse `__typeof__ ( type-name )`, the current token being `__typeof__`: the type is the
 /// typeof sugar of the type name (see TypeTable_typeof()). The form with an expression is reported
-/// as an expression subc does not support yet and skipped. Without its
+/// as an expression subc does not support yet and skipped, as is a type name followed by `{`,
+/// which Clang takes for a compound literal. Without its
 /// `(`, Clang's `expected '(' after '__typeof__'` (the keyword as written), and the type
 /// specifier is an error.
 ///
 /// \param p The parser.
 /// \param ds The specifiers.
-static void parseTypeof(Parser *p, DeclSpec *ds) {
+static COMPILER_NEVER_INLINE void parseTypeof(Parser *p, DeclSpec *ds) {
   const char *spelling = Parser_tok(p)->u.ident->name->str.data;
   SMRange range = Parser_consume(p);
   if (Parser_kind(p) != TOK_LPAREN) {
@@ -187,11 +191,18 @@ static void parseTypeof(Parser *p, DeclSpec *ds) {
   QualType t = {NULL, 0};
   bool ok = false;
   if (Parser_isTypeNameStart(p, Parser_tok(p))) {
-    // As in Clang, the type is made once the `)` is matched.
-    ParsedTypeName tn;
-    Parser_beginTypeName(p, &tn);
+    // As in Clang, the type is made once the `)` is matched; the parse is kept off the stack (a
+    // type name may recurse).
+    ParsedTypeName *tn = FixedSizePool_alloc(&p->frames_);
+    Parser_beginTypeName(p, tn);
     Parser_closeBracket(p, &br);
-    ok = Parser_endTypeName(p, &tn, &t);
+    ok = Parser_endTypeName(p, tn, &t);
+    FixedSizePool_free(&p->frames_, tn);
+    // `(T) {`: Clang takes the operand for a compound literal, an expression.
+    if (Parser_kind(p) == TOK_LBRACE) {
+      Parser_unsupportedExpr(p, br.openLoc, UNSUPPORTED_OPERAND);
+      ok = false;
+    }
   } else {
     Parser_unsupportedExpr(p, Parser_tokLoc(p), UNSUPPORTED_EXPRESSION);
     Parser_closeBracket(p, &br);
@@ -221,6 +232,11 @@ void Parser_parseDeclarationSpecifiers(Parser *p, DeclSpec *ds, DeclaratorContex
         continue;
       case KW___typeof__:
         parseTypeof(p, ds);
+        continue;
+      case KW_struct:
+      case KW_union:
+      case KW_enum:
+        Parser_parseTagSpecifier(p, ds, context);
         continue;
       case KW___attribute__: {
         AttrList attrs;
@@ -547,7 +563,7 @@ static void parseParenWithAttributes(Parser *p, Declarator *d) {
   AttrList_init(&attrs);
   Parser_parseAttributes(p, &attrs, 0);
   const CToken *tok = Parser_tok(p);
-  if (d->context == DECLARATOR_FILE ||
+  if (d->context == DECLARATOR_FILE || d->context == DECLARATOR_MEMBER ||
       (tok->kind != TOK_RPAREN && !Parser_isDeclarationSpecifier(p, tok))) {
     parseDeclaratorLevel(p, d);
     Parser_closeBracket(p, &br);
@@ -559,9 +575,10 @@ static void parseParenWithAttributes(Parser *p, Declarator *d) {
 }
 
 /// Parse a direct declarator (C11 6.7.6): the name, or a declarator in parentheses, or nothing
-/// for an abstract one; then its array and function derivations. At file scope a declarator
-/// must have a name: anything else is Clang's `expected identifier or '('`, and the declarator
-/// is invalid.
+/// for an abstract one; then its array and function derivations. At file scope and in a member
+/// a declarator must have a name: anything else is Clang's `expected identifier or '('` (in a
+/// member `expected member name or ';' after declaration specifiers`), and the declarator is
+/// invalid.
 ///
 /// \param p The parser.
 /// \param d The declarator.
@@ -578,7 +595,7 @@ static void parseDirectDeclarator(Parser *p, Declarator *d) {
     // In a declarator that may be abstract, `(` starts the parameters of a function when what
     // follows is `)` or a declaration specifier (C11 6.7.6.3p11); otherwise it groups.
     const CToken *next = Parser_peekNext(p);
-    bool grouping = d->context == DECLARATOR_FILE ||
+    bool grouping = d->context == DECLARATOR_FILE || d->context == DECLARATOR_MEMBER ||
         (next->kind != TOK_RPAREN && !Parser_isDeclarationSpecifier(p, next));
     if (grouping) {
       ParserBracket br;
@@ -591,6 +608,11 @@ static void parseDirectDeclarator(Parser *p, Declarator *d) {
     }
   } else if (d->context == DECLARATOR_FILE) {
     Parser_errorExpected(p, "identifier or '('");
+    d->invalid = true;
+    return;
+  } else if (d->context == DECLARATOR_MEMBER) {
+    SourceMgr_reportError(
+        p->sm_, tok->range.start, "expected member name or ';' after declaration specifiers");
     d->invalid = true;
     return;
   } else {
@@ -642,6 +664,12 @@ static void parseDeclaratorLevel(Parser *p, Declarator *d) {
 void Parser_beginTypeName(Parser *p, ParsedTypeName *tn) {
   DeclSpec_init(&tn->ds, Parser_tokLoc(p));
   Parser_parseDeclarationSpecifiers(p, &tn->ds, DECLARATOR_TYPE_NAME);
+  // Nothing left of the specifiers (after an anonymous structure that is not a definition).
+  if (!tn->ds.any && !tn->ds.attrs.first) {
+    SMLoc loc = Parser_tokLoc(p);
+    SourceMgr_reportError(p->sm_, loc, "type name requires a specifier or qualifier");
+    Sema_declSpecType(p->sema_, &tn->ds, TST_ERROR, (QualType){NULL, 0}, (SMRange){loc, loc});
+  }
   Sema_finishDeclSpec(p->sema_, &tn->ds);
   Sema_checkTypeNameSpecifiers(p->sema_, &tn->ds);
   tn->base = Parser_parseDeclarator(p, &tn->d, DECLARATOR_TYPE_NAME);
@@ -651,7 +679,8 @@ bool Parser_endTypeName(Parser *p, ParsedTypeName *tn, QualType *type) {
   DeclSpec *ds = &tn->ds;
   Declarator *d = &tn->d;
   Parser_finishDeclarator(p, d, tn->base);
-  *type = Sema_typeForDeclarator(p->sema_, Sema_declSpecToType(p->sema_, ds, ds->range.start), d);
+  *type =
+      Sema_typeForDeclarator(p->sema_, Sema_declSpecToType(p->sema_, ds, d->nameRange.start), d);
   Sema_checkTypeNameAttrs(p->sema_, ds, d, *type);
   Parser_popChunks(p, tn->base);
   // A type subc cannot represent (see ATTR_REJECT).

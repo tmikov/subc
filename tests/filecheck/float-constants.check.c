@@ -1,4 +1,4 @@
-// RUN: { ! %subc %s 2>&1; echo ARM64_MACOS; %subc -c --target=arm64-apple-macos -DARM64_MACOS %s 2>&1; echo "status=$?"; echo END; } | %filecheck %s
+// RUN: { ! %subc -Xsubc-token-stream %s 2>&1; echo ARM64_MACOS; %subc -Xsubc-token-stream -c --target=arm64-apple-macos -DARM64_MACOS %s 2>&1; echo "status=$?"; echo END; } | %filecheck %s
 
 // Floating constant diagnostics (C99 6.4.4.2, 6.4.4p2), with Clang's texts for the values out of
 // range.

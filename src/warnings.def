@@ -148,4 +148,39 @@ WARNING_KIND(WARN_GCC_COMPAT_ATTRIBUTE, WARNING)
 /// A declaration attribute in a type name, which no declaration takes.
 WARNING_KIND(WARN_ATTRIBUTE_NOT_ON_DECL, WARNING)
 
+/// A missing `;` before the `}` of a structure or union (Clang's ext_expected_semi_decl_list).
+WARNING_KIND(WARN_EXPECTED_SEMI_DECL_LIST, EXT_WARN)
+/// A storage class or qualifier on a declaration of a tag alone: `'static' ignored on this
+/// declaration` (Clang's warn_standalone_specifier).
+WARNING_KIND(WARN_STANDALONE_SPECIFIER, WARNING)
+/// `enumeration types with a fixed underlying type are a Clang extension`.
+WARNING_KIND(WARN_FIXED_ENUM_EXTENSION, EXTENSION)
+/// A fixed underlying type on an enumeration that is neither defined nor declared alone
+/// (Clang's ext_enum_base_in_type_specifier, an error by default).
+WARNING_KIND(WARN_ENUM_BASE_IN_TYPE_SPECIFIER, DEFAULT_ERROR)
+/// `ISO C forbids forward references to 'enum' types` and `redeclaration of already-defined
+/// enum 'E' is a GNU extension`.
+WARNING_KIND(WARN_FORWARD_REF_ENUM, EXTENSION)
+/// `ISO C restricts enumerator values to range of 'int' (N is too large)`.
+WARNING_KIND(WARN_ENUM_VALUE_NOT_INT, EXTENSION)
+/// `overflow in enumeration value`: an implicit value that does not fit the type of the one
+/// before it.
+WARNING_KIND(WARN_ENUM_VALUE_OVERFLOW, WARNING)
+/// `incremented enumerator value N is not representable in the largest integer type`.
+WARNING_KIND(WARN_ENUMERATOR_INCREMENT_TOO_LARGE, EXT_WARN)
+/// `enumeration values exceed range of largest integer`.
+WARNING_KIND(WARN_ENUM_TOO_LARGE, EXT_WARN)
+/// An empty structure or union, or one without named members (GNU).
+WARNING_KIND(WARN_EMPTY_STRUCT, EXTENSION)
+/// A structure ending in a flexible array member as the last member of a structure or as an
+/// array element (Clang's -Wflexible-array-extensions).
+WARNING_KIND(WARN_FLEXIBLE_ARRAY_EXTENSION, EXTENSION)
+/// A member of a type ending in a flexible array member not at the end of a structure (GNU).
+WARNING_KIND(WARN_VARIABLE_SIZED_TYPE_NOT_AT_END, EXT_WARN)
+/// A tag declared in the parameters of a function declarator: `declaration of 'struct S' will
+/// not be visible outside of this function`.
+WARNING_KIND(WARN_DECL_IN_PARAM_LIST, WARNING)
+/// `tentative array definition assumed to have one element`.
+WARNING_KIND(WARN_TENTATIVE_INCOMPLETE_ARRAY, WARNING)
+
 #undef WARNING_KIND

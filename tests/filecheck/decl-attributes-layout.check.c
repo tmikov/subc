@@ -1,4 +1,4 @@
-// RUN: { o() { echo "== $*"; %subc -Xsubc-parse "$@" %s 2>&1 | grep -E '^[^ ]+:[0-9]+:[0-9]+: '; }; echo BEGIN; o --target=x86_64-linux-gnu -DA8V=8 -DA10V=2 -DA16V=2 -DCQI=SC; o --target=aarch64-linux-gnu -DA8V=8 -DA10V=2 -DA16V=2 -DCQI=UC; o --target=arm64-apple-macos -DA8V=16 -DA10V=16 -DA16V=16 -DCQI=SC; o --target=x86_64-apple-macos -DA8V=16 -DA10V=16 -DA16V=16 -DCQI=SC; echo END; } | %filecheck %s
+// RUN: { o() { echo "== $*"; %subc -fsyntax-only "$@" %s 2>&1 | grep -E '^[^ ]+:[0-9]+:[0-9]+: '; }; echo BEGIN; o --target=x86_64-linux-gnu -DA8V=8 -DA10V=2 -DA16V=2 -DCQI=SC; o --target=aarch64-linux-gnu -DA8V=8 -DA10V=2 -DA16V=2 -DCQI=UC; o --target=arm64-apple-macos -DA8V=16 -DA10V=16 -DA16V=16 -DCQI=SC; o --target=x86_64-apple-macos -DA8V=16 -DA10V=16 -DA16V=16 -DCQI=SC; echo END; } | %filecheck %s
 
 // What attributes do to types, checked with _Static_assert and typedef redefinitions (which
 // need the same type) on the four targets; nothing is reported. `aligned` on a typedef in each

@@ -1,4 +1,4 @@
-// RUN: { o() { echo "== $*"; %subc -Xsubc-parse "$@" %s 2>&1 | grep -E 'error|warning'; }; echo BEGIN; o; o -ferror-limit=3; echo END; } | %filecheck %s
+// RUN: { o() { echo "== $*"; %subc -fsyntax-only "$@" %s 2>&1 | grep -E 'error|warning'; }; echo BEGIN; o; o -ferror-limit=3; echo END; } | %filecheck %s
 
 // The error limit in declarations, 19 by default as in Clang: the 20th error is replaced by a
 // fatal error without a location, after which nothing is reported.

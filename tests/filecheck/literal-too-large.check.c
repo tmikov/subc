@@ -1,4 +1,4 @@
-// RUN: { o() { echo "== $*"; %subc -Xsubc-parse -ferror-limit=0 "$@" %s 2>&1 | grep -E '^[^ ]+:[0-9]+:[0-9]+: '; }; echo BEGIN; o; o -E; echo END; } | %filecheck %s
+// RUN: { o() { echo "== $*"; %subc -fsyntax-only -ferror-limit=0 "$@" %s 2>&1 | grep -E '^[^ ]+:[0-9]+:[0-9]+: '; }; echo BEGIN; o; o -E; echo END; } | %filecheck %s
 
 // An integer constant too large for every type, in each radix: Clang's `integer literal is too
 // large to be represented in any integer type`, after which the constant is the low 64 bits of

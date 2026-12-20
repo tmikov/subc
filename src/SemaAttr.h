@@ -151,4 +151,14 @@ void Sema_checkTypeNameAttrs(Sema *s, const DeclSpec *ds, const Declarator *d, Q
 /// \param out Receives what they give (must not be NULL); DeclAttrs::kept is not set.
 void Sema_processTagAttrs(Sema *s, const AttrList *attrs, QualType tag, DeclAttrs *out);
 
+/// The type the `mode` attribute of an enumeration gives it, as Clang's AddModeAttr() does for
+/// an enumeration without a fixed underlying type: the integer type of the mode's width, signed
+/// as `int` is, with the diagnostics of Sema_processDeclAttrs() for a mode that gives none.
+///
+/// \param s The state (must not be NULL).
+/// \param mode The attribute, of kind ATTR_MODE (must not be NULL).
+/// \param type Receives the type (must not be NULL).
+/// \return false after an error: the enumeration keeps the type it would have without it.
+bool Sema_enumModeType(Sema *s, const Attr *mode, QualType *type);
+
 #endif // SEMAATTR_H

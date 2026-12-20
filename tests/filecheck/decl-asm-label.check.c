@@ -1,4 +1,4 @@
-// RUN: { o() { echo "== $*"; %subc -Xsubc-parse -ferror-limit=0 "$@" %s 2>&1 | grep -E '^[^ ]+:[0-9]+:[0-9]+: '; }; echo BEGIN; o; o -pedantic; o -pedantic-errors; o --target=aarch64-linux-gnu -pedantic-errors; o --target=arm64-apple-macos -pedantic-errors; o --target=x86_64-apple-macos -pedantic-errors; echo END; } | %filecheck %s
+// RUN: { o() { echo "== $*"; %subc -fsyntax-only -ferror-limit=0 "$@" %s 2>&1 | grep -E '^[^ ]+:[0-9]+:[0-9]+: '; }; echo BEGIN; o; o -pedantic; o -pedantic-errors; o --target=aarch64-linux-gnu -pedantic-errors; o --target=arm64-apple-macos -pedantic-errors; o --target=x86_64-apple-macos -pedantic-errors; echo END; } | %filecheck %s
 
 // Asm labels (`__asm__("name")`, `__asm("name")`; `asm` is an identifier) after a declarator,
 // before its GNU attributes, and after the attributes of a function declarator: adjacent string

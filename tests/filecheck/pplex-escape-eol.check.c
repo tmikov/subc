@@ -1,4 +1,4 @@
-// RUN: { ! %subc %s 2>&1; } | %filecheck %s
+// RUN: { ! %subc -Xsubc-token-stream %s 2>&1; } | %filecheck %s
 
 // A backslash left at the end of a line by splicing "\\" + new-line + new-line (C11 5.1.1.2p1
 // phase 2 removes only one backslash-new-line) ends the literal with an error.

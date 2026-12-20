@@ -2,7 +2,9 @@
 
 **subc** is a C11 compiler written in C, intended to eventually compile itself. So far its
 preprocessor reads the system headers of Linux and of macOS as a plain C11 compiler (on macOS it
-says it is GCC 4.2.1 and answers "no" to every `__has_feature`); there is no parser yet.
+says it is GCC 4.2.1 and answers "no" to every `__has_feature`); its parser takes file-scope
+declarations (records, enumerations, attributes, `_Static_assert`, constant expressions), with
+Clang's diagnostics; it skips function bodies, and initializers are not supported yet.
 
 ## Working directory
 
@@ -37,8 +39,9 @@ cmake --install cmake-build-debug --prefix <dir>
     [-nostdinc] [-nostdlibinc] [--sysroot=<dir>] [-isysroot <dir>] [-resource-dir <dir>] \
     [--target=<name>] [-mmacosx-version-min=<version>] [-undef] [-pedantic] [-pedantic-errors] \
     [-w] [-ferror-limit=<n>] [-v] [--debug] <source-file>
-# Test-only, hidden (not in --help): with -Xsubc-parse, -c and -fsyntax-only run the parser
-# instead of the token stream alone (the parser's FileCheck tests use it).
+# Test-only, hidden (not in --help): with -Xsubc-token-stream, -c and -fsyntax-only run the
+# token stream alone to the end of the file, without the parser (FileCheck tests of the token
+# stream's diagnostics on bare tokens use it).
 
 # Sweep the system headers: compare `subc -E` with a reference compiler on each header of the
 # C library and the kernel (not part of ctest; the script's own tests are, as `sweep_script`).
@@ -143,12 +146,15 @@ cmake --build cmake-build-debug --target gen-templates
   `Scope` and `Sema` (the declarations, the scopes, and the semantic layer the parser calls:
   `SemaType.c` the declaration specifiers and declarators to types, `SemaDecl.c` the
   declarations declarators make and the constraints on their specifiers, `SemaAttr.c` what
-  attributes give declarations, `SemaStaticAssert.c` `_Static_assert`, `SemaExpr.c` the typed
+  attributes give declarations, `SemaTag.c` tags, the members of structures and unions and their
+  layout at the closing brace, `SemaEnum.c` enumeration constants and their types,
+  `SemaStaticAssert.c` `_Static_assert`, `SemaExpr.c` the typed
   expression trees of `Expr`, implicit conversions as nodes, `SemaExprWarn.c` Clang's warnings
   about operators) and `Parser` (recursive descent over the token stream: `Parser.c` the one
   consumption function, `#pragma pack` applied where Clang applies it, the bracket limit per
   kind and skipping, `ParseDecl.c` declaration specifiers and declarators, `ParseAttr.c` GNU
-  attribute lists and asm labels, `ParseExternal.c` external declarations, initializers
+  attribute lists and asm labels, `ParseTag.c` structure, union and enumeration specifiers and
+  their bodies, `ParseExternal.c` external declarations, initializers
   (skipped) and Clang's recovery after a declarator, `ParseExpr.c` expressions,
   `ParserInternal.h` what they share).
   Each `UniqString` of the string table has two user slots: slot
@@ -165,7 +171,8 @@ cmake --build cmake-build-debug --target gen-templates
   own headers then the C library's; macOS's, `<sysroot>/usr/local/include`, subc's own,
   `<sysroot>/usr/include`). `incsearch` uses `c99core`; `c99core` must never use `incsearch` or
   touch the file system for `#include`: it asks its embedder through `PPIncludeHandler`. The driver
-  is `subc.c` (`-c` and `-fsyntax-only` run the token stream to the end of the file),
+  is `subc.c` (`-c` and `-fsyntax-only` parse the translation unit; `-Xsubc-token-stream` runs
+  the token stream alone),
   `DriverOptions.c` (the command line, with `-resource-dir`), `ResourceDir.c` (finds the resource
   directory, `../lib/subc` next to the executable, when `-resource-dir` is not given),
   `DeploymentTarget.c` (decides the deployment target of a macOS target from the target name,
@@ -174,9 +181,9 @@ cmake --build cmake-build-debug --target gen-templates
   parses the text of the SDK's `SDKSettings.json` for its default deployment target; `subc.c` reads
   the file, and takes the SDK of a macOS target from `-isysroot`, `--sysroot`, `SDKROOT`, then
   `xcrun`) and `PrintPreprocessed.c` (the `-E` printer and `-dM`; with `--debug`, the printing of
-  every token to stderr: the preprocessor's with `-E`, the token stream's with `-c` and
-  `-fsyntax-only`). The `*.templ.c` templates are compiled separately (`template_check`) and linked
-  only into the unit tests.
+  every token to stderr: the preprocessor's with `-E`, the token stream's, as the parser consumes
+  them, with `-c` and `-fsyntax-only`). The `*.templ.c` templates are compiled separately
+  (`template_check`) and linked only into the unit tests.
 - `lib/include/` - subc's own standard headers, the ones the C library expects from the compiler:
   plain C11 for any compiler, no `#if` on the architecture (one `#ifdef __APPLE__`), only the
   target's predefined macros and the `__builtin_va_*` and `__builtin_offsetof` names. The build

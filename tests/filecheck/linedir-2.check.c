@@ -1,4 +1,4 @@
-// RUN: { ! %subc %s 2>&1; } | %filecheck %s
+// RUN: { ! %subc -Xsubc-token-stream %s 2>&1; } | %filecheck %s
 
 // Test whether line directives actually work
 

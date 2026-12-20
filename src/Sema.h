@@ -59,6 +59,8 @@ typedef struct Sema {
   /// The overflow warnings of the constant expression being evaluated, given once it is known
   /// to be an integer constant expression (SemaConst.c).
   GrowableBuffer evalOverflows_;
+  /// The structures, unions and enumerations being defined (see SemaTag.h); xmalloc'ed.
+  struct SemaTags *tags_;
 } Sema;
 
 /// Open the file scope and declare the built-in typedefs in it; start the `#pragma pack` state
@@ -208,6 +210,12 @@ typedef enum TypeSpecType {
   TST_TYPENAME,
   /// `__typeof__(type-name)`: DeclSpec::typeName.
   TST_TYPEOF,
+  /// A structure: DeclSpec::typeName, DeclSpec::tagDecl.
+  TST_STRUCT,
+  /// A union: DeclSpec::typeName, DeclSpec::tagDecl.
+  TST_UNION,
+  /// An enumeration: DeclSpec::typeName, DeclSpec::tagDecl.
+  TST_ENUM,
   /// A type specifier that was reported as an error (an unknown type name, an unsupported
   /// type); the declaration is invalid and its type is `int`.
   TST_ERROR,
@@ -268,8 +276,14 @@ typedef struct DeclSpec {
   TypeSpecType type;
   /// Where \c type was written.
   SMLoc typeLoc;
-  /// The type of TST_TYPENAME and TST_TYPEOF.
+  /// The type of TST_TYPENAME, TST_TYPEOF, TST_STRUCT, TST_UNION and TST_ENUM.
   QualType typeName;
+  /// The declaration of the tag of TST_STRUCT, TST_UNION and TST_ENUM.
+  struct Decl *tagDecl;
+  /// Whether the specifier of TST_STRUCT, TST_UNION or TST_ENUM has a body: it defines its tag.
+  bool tagDefinition;
+  /// The end of the closing brace of a specifier with a body.
+  SMLoc tagEnd;
   /// short, long, long long.
   TypeSpecWidth width;
   /// Where the first word of \c width was written.
@@ -491,6 +505,8 @@ typedef enum DeclaratorContext {
   DECLARATOR_PARAM,
   /// A type name (C11 6.7.7): it has no name.
   DECLARATOR_TYPE_NAME,
+  /// A member of a structure or union: it must have a name, but for a bit-field.
+  DECLARATOR_MEMBER,
 } DeclaratorContext;
 
 /// A declarator, parsed: its name and its derivations.
@@ -647,11 +663,11 @@ Decl *Sema_actOnDeclarator(Sema *s, const DeclSpec *ds, Declarator *d, DefKind d
 /// \return the declaration.
 Decl *Sema_actOnParam(Sema *s, const DeclSpec *ds, Declarator *d);
 
-/// A declaration with specifiers and no declarator (`int;`, `T;`), as Clang's
-/// ParsedFreeStandingDeclSpec() checks it: `inline`, `restrict` (`restrict requires a pointer or
-/// reference`) and `_Noreturn` are errors; then, unless its type specifier was an error (`foo
-/// const;`), the extension warning `typedef requires a name` with `typedef`, else `declaration
-/// does not declare anything`, at its start.
+/// A declaration without a declarator (`int;`, `struct S;`), as Clang's
+/// ParsedFreeStandingDeclSpec() checks it outside a record (nothing after an invalid tag):
+/// `inline`, `restrict`, `_Noreturn` are errors; `typedef requires a name`; `declaration does not
+/// declare anything` without a tag (but after an error) or for an anonymous record; for a tag,
+/// `'static' ignored on this declaration` and `attribute 'x' is ignored, place it after...`.
 ///
 /// \param s The state (must not be NULL).
 /// \param ds The specifiers, finished (must not be NULL).

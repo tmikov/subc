@@ -88,6 +88,14 @@ SMRange Parser_consume(Parser *p);
 /// \return whether it was.
 bool Parser_tryConsume(Parser *p, int kind);
 
+/// Make the current token a synthesized `;` (Clang's recovery after a structure, union or
+/// enumeration specifier that a `;` should follow): Parser_tok() gives a `;` at the place of the
+/// current token, whose consumption reads nothing; the current token follows it. Nothing happens
+/// after a cut-off.
+///
+/// \param p The parser.
+void Parser_synthesizeSemi(Parser *p);
+
 /// Report an error at the current token: `expected X`, X given.
 ///
 /// \param p The parser.
@@ -214,6 +222,27 @@ bool Parser_isDeclarationSpecifier(Parser *p, const CToken *tok);
 /// \param ds The specifiers, initialized.
 /// \param context Where the declaration is.
 void Parser_parseDeclarationSpecifiers(Parser *p, DeclSpec *ds, DeclaratorContext context);
+
+/// Parse a structure, union or enumeration specifier (C11 6.7.2.1-6.7.2.3), the current token
+/// being its keyword, and add it to \p ds: its head (GNU attributes, the tag, an enumeration's
+/// fixed underlying type), its body if it has one, and Clang's recovery when a `;` is missing
+/// after it (see ParseTag.c).
+///
+/// \param p The parser.
+/// \param ds The specifiers.
+/// \param context Where the declaration is.
+void Parser_parseTagSpecifier(Parser *p, DeclSpec *ds, DeclaratorContext context);
+
+/// \return the size of the elements of Parser::frames_: large enough for a ParsedTypeName and
+///   for what ParseTag.c keeps there.
+size_t Parser_frameSize(void);
+
+/// Parse `_Static_assert ( constant-expression , string-literal ) ;`, the current token being
+/// `_Static_assert`, at file scope or among the members of a structure or union, as Clang's
+/// ParseStaticAssertDeclaration() does, and act on it (see Sema_actOnStaticAssert()).
+///
+/// \param p The parser.
+void Parser_parseStaticAssert(Parser *p);
 
 /// Parse a declarator, its derivations appended to the parser's stack of derivations.
 ///

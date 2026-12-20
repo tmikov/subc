@@ -1,4 +1,4 @@
-// RUN: { ! %subc -Xsubc-parse %s 2>&1; } | %filecheck %s
+// RUN: { ! %subc -fsyntax-only %s 2>&1; } | %filecheck %s
 
 // The body of a function definition is skipped by counting braces; an unbalanced body at the
 // end of the file is Clang's `expected '}'`, at the file's last new-line, with its note.

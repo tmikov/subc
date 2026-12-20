@@ -1,4 +1,4 @@
-// RUN: { o() { echo "== $*"; %subc -Xsubc-parse "$@" %s 2>&1; echo "status=$?"; }; echo BEGIN; o; o -pedantic; echo END; } | %filecheck %s
+// RUN: { o() { echo "== $*"; %subc -fsyntax-only "$@" %s 2>&1; echo "status=$?"; }; echo BEGIN; o; o -pedantic; echo END; } | %filecheck %s
 
 // Expressions in array bounds through the driver: the diagnostics of operand types and of
 // `sizeof` and `_Alignof`, by default and under -pedantic (`__alignof__` of an expression is

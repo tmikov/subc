@@ -852,10 +852,11 @@ static void stackProbeHandler(const DiagnosticInfo *info, void *context) {
 }
 
 /// The most stack, in bytes, that one level of the parser's recursion may use in an optimized
-/// build: PARSER_MAX_BRACKET_DEPTH levels of it, each opening a `(`, must fit the 384 KB the
-/// preprocessor's nesting gets (see test_pp_locations.c), a small thread stack. A `[` cannot be
-/// nested without a `(` around it (only `sizeof` and casts bring a type name into an
-/// expression), and `{` does not recurse, so the levels of `(` bound the depth.
+/// build: PARSER_MAX_BRACKET_DEPTH levels of it, each opening a `(` or a `{`, must fit the 384 KB
+/// the preprocessor's nesting gets (see test_pp_locations.c), a small thread stack. A `[` cannot
+/// be nested without a `(` around it (only `sizeof` and casts bring a type name into an
+/// expression), and a `{` recurses only for the body of a structure or union, so the levels of
+/// `(` and `{` bound the depth.
 #define MAX_STACK_PER_LEVEL 1400u
 
 /// Whether the build is held to MAX_STACK_PER_LEVEL: only one that the compiler optimizes and
@@ -901,8 +902,9 @@ static void checkStackPerLevel(const char *what, const char *src, bool unit, uns
 /// The stack each recursion of the parser costs per level, measured at the bracket limit: the
 /// parenthesized expression, the parenthesized declarator (also with GNU attributes after its
 /// `(`), the type name of `sizeof` with an array bound, `__typeof__` of a type name, the
-/// arguments of an attribute (through `sizeof` of a type name with attributes), and the
-/// parameters of a function declarator in a parameter.
+/// arguments of an attribute (through `sizeof` of a type name with attributes), records defined
+/// in members (also through `sizeof` in a member's bound), the fixed underlying type of an
+/// enumeration through `__typeof__`, and the parameters of a function declarator in a parameter.
 static void testStackPerLevel(void) {
   StringBuffer src;
   StringBuffer_init(&src);
@@ -944,6 +946,33 @@ static void testStackPerLevel(void) {
   appendRepeated(&src, ")", 257);
   StringBuffer_append(&src, " x;\n");
   checkStackPerLevel("typeof of a type name", src.data, true, 256);
+
+  // Records defined in the type of a member, one inside the other: each level opens a `{`.
+  StringBuffer_clear(&src);
+  StringBuffer_append(&src, "struct S ");
+  appendRepeated(&src, "{ struct ", 257);
+  StringBuffer_append(&src, "{ int x; }");
+  appendRepeated(&src, " m; }", 257);
+  StringBuffer_append(&src, ";\n");
+  checkStackPerLevel("records in members", src.data, true, 256);
+
+  // A record in `sizeof` in the bound of a member array, each level opening a `[`, a `(` and a
+  // `{`: the heaviest recursion through records.
+  StringBuffer_clear(&src);
+  appendRepeated(&src, "struct { int a[sizeof(", 257);
+  StringBuffer_append(&src, "int");
+  appendRepeated(&src, ")]; }", 257);
+  StringBuffer_append(&src, " v;\n");
+  checkStackPerLevel("records in sizeof in member bounds", src.data, true, 256);
+
+  // The fixed underlying type of an enumeration holding another through `__typeof__`, each level
+  // opening a `(`.
+  StringBuffer_clear(&src);
+  appendRepeated(&src, "enum E0 : __typeof__(", 257);
+  StringBuffer_append(&src, "int");
+  appendRepeated(&src, ")", 257);
+  StringBuffer_append(&src, " x;\n");
+  checkStackPerLevel("fixed underlying types through typeof", src.data, true, 256);
 
   // Parameter lists reach their own limit first, at the 129th.
   StringBuffer_clear(&src);

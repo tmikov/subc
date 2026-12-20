@@ -4,7 +4,7 @@
 /// derivations of a declarator (Clang's GetFullTypeForDeclarator()), with Clang 18's
 /// diagnostics and recovery.
 
-#include "Sema.h"
+#include "SemaTag.h"
 
 #include "StringBuffer.h"
 #include "xmalloc.h"
@@ -61,6 +61,12 @@ static const char *typeSpecName(TypeSpecType tst) {
     return "type-name";
   case TST_TYPEOF:
     return "typeof";
+  case TST_STRUCT:
+    return "struct";
+  case TST_UNION:
+    return "union";
+  case TST_ENUM:
+    return "enum";
   case TST_ERROR:
     return "(error)";
   }
@@ -321,6 +327,32 @@ void Sema_declSpecType(Sema *s, DeclSpec *ds, TypeSpecType tst, QualType type, S
     ds->typeName = type;
 }
 
+void Sema_declSpecTag(
+    Sema *s,
+    DeclSpec *ds,
+    TypeSpecType tst,
+    Decl *tag,
+    SMRange range,
+    SMLoc braceEnd) {
+  assert((tst == TST_STRUCT || tst == TST_UNION || tst == TST_ENUM) && "a tag specifier");
+  extendRange(ds, range);
+  if (!setTypeSpec(s, ds, tst, range.start))
+    return;
+  ds->typeName = tag->type;
+  ds->tagDecl = tag;
+  ds->tagDefinition = braceEnd != NULL;
+  ds->tagEnd = braceEnd;
+}
+
+void DeclSpec_clearTypeSpec(DeclSpec *ds) {
+  ds->type = TST_UNSPECIFIED;
+  ds->typeLoc = NULL;
+  ds->typeName = (QualType){NULL, 0};
+  ds->tagDecl = NULL;
+  ds->tagDefinition = false;
+  ds->tagEnd = NULL;
+}
+
 void Sema_declSpecAlignAs(
     Sema *s,
     DeclSpec *ds,
@@ -570,9 +602,13 @@ QualType Sema_declSpecToType(Sema *s, const DeclSpec *ds, SMLoc declLoc) {
     break;
   case TST_TYPENAME:
   case TST_TYPEOF:
+  case TST_STRUCT:
+  case TST_UNION:
+  case TST_ENUM:
     break;
   }
-  if (ds->type == TST_TYPENAME || ds->type == TST_TYPEOF)
+  if (ds->type == TST_TYPENAME || ds->type == TST_TYPEOF || ds->type == TST_STRUCT ||
+      ds->type == TST_UNION || ds->type == TST_ENUM)
     t = ds->typeName;
   else if (ds->complex == TSC_COMPLEX && kind != TY_VOID && kind != TY_BOOL)
     t = TypeTable_complex(tt, kind);
@@ -653,6 +689,40 @@ static QualType arrayType(Sema *s, Declarator *d, const DeclChunk *c, QualType e
   }
   if (!QualType_isComplete(elem)) {
     errorWithType(s, c->loc, "array has incomplete element type ", elem);
+    Sema_noteIncompleteType(s, elem);
+    d->invalid = true;
+    return TypeTable_builtin(tt, TY_INT);
+  }
+  if (Sema_hasFlexibleArray(elem)) {
+    StringBuffer sb;
+    StringBuffer_init(&sb);
+    QualType_printQuoted(elem, &sb);
+    SourceMgr_reportWarning(
+        s->sm,
+        c->loc,
+        WARN_FLEXIBLE_ARRAY_EXTENSION,
+        "%s may not be used as an array element due to flexible array member",
+        sb.data);
+    StringBuffer_done(&sb);
+  }
+  // Clang's checkArrayElementAlignment(): only an `aligned` typedef can make the size of an
+  // element no multiple of its alignment.
+  QualType base = elem;
+  while (QualType_kind(base) == TY_ARRAY)
+    base = ArrayType_element(base);
+  if (QualType_hasConstantSize(base) && !QualType_isTooLarge(base) &&
+      QualType_sizeOf(base) % QualType_alignOf(base) != 0) {
+    StringBuffer sb;
+    StringBuffer_init(&sb);
+    QualType_printQuoted(base, &sb);
+    SourceMgr_reportError(
+        s->sm,
+        c->loc,
+        "size of array element of type %s (%llu bytes) isn't a multiple of its alignment (%u bytes)",
+        sb.data,
+        (unsigned long long)QualType_sizeOf(base),
+        QualType_alignOf(base));
+    StringBuffer_done(&sb);
     d->invalid = true;
     return TypeTable_builtin(tt, TY_INT);
   }
@@ -691,7 +761,10 @@ static QualType arrayType(Sema *s, Declarator *d, const DeclChunk *c, QualType e
     SourceMgr_reportWarning(
         s->sm, size->range.start, WARN_ZERO_LENGTH_ARRAY, "zero size arrays are an extension");
   }
-  // A bound beyond 64 bits makes an array too large anyway, unless its element has no size.
+  // A bound beyond 64 bits makes an array too large anyway, unless its element has no size. An
+  // element that is a record too large to have a size (see QualType_isTooLarge()) makes any array
+  // too large; Clang, which wraps the size of such a record modulo 2^64 bits, may accept the
+  // array (silently, with the wrapped size): a deviation, as that size is meaningless.
   QualType t = TypeTable_array(tt, elem, ARRAY_BOUND_CONSTANT, n.hi ? UINT64_MAX : n.lo, NULL);
   if (QualType_isTooLarge(t)) {
     StringBuffer sb;

@@ -177,6 +177,10 @@ typedef struct Decl {
   bool mayAlias;
   /// Whether a typedef of a union has the `transparent_union` attribute.
   bool transparentUnion;
+  /// Whether a structure or union, once complete, has a flexible array member or a member of a
+  /// type that has one (Clang's hasFlexibleArrayMember()); set on the first declaration of its
+  /// tag, the one its type leads to (see TagType_decl()).
+  bool hasFlexibleArray;
   /// The attributes written on it that Clang keeps on a declaration (`_Alignas`, `aligned`,
   /// `deprecated`, `unused`, `may_alias`, `gnu_inline`, `mode`, and those subc drops that Clang
   /// keeps on a function or an object, see ATTR_FLAG_KEPT_FUNCTION), in the order sema took them,

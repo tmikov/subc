@@ -1,4 +1,4 @@
-// RUN: %subc -Xsubc-parse -pedantic %s 2>&1 | %filecheck %s
+// RUN: %subc -fsyntax-only -pedantic %s 2>&1 | %filecheck %s
 
 // Clang's warnings on by default for the operators, and GNU `?:` under -pedantic.
 // clang-format off

@@ -1,4 +1,4 @@
-// RUN: %subc -Xsubc-parse -pedantic %s 2>&1 | %filecheck %s
+// RUN: %subc -fsyntax-only -pedantic %s 2>&1 | %filecheck %s
 
 // `__extension__` silences the extensions of its declaration under -pedantic, and only of its
 // declaration: those of the tokens the parser reads for it included.

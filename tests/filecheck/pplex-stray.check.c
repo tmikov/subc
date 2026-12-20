@@ -1,4 +1,4 @@
-// RUN: { ! timeout 10 %subc -c %s 2>&1; } | %filecheck %s
+// RUN: { ! timeout 10 %subc -Xsubc-token-stream -c %s 2>&1; } | %filecheck %s
 
 // Characters that cannot start another pp-token are pp-tokens by themselves (C11 6.4p3); they
 // are only errors after preprocessing.

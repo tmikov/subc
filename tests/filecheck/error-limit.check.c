@@ -35,7 +35,7 @@ int before;
 #error e24
 #error e25
 #define LATE 1
-int after = LATE;
+int after[LATE];
 #include "error-limit-missing.h"
 
 // CHECK: {{^}}BEGIN{{$}}
@@ -89,7 +89,7 @@ int after = LATE;
 // CHECK-NEXT: {{^}}== -E -ferror-limit=2{{$}}
 // CHECK: {{^}}int before;{{$}}
 // CHECK: {{^}}int in_header;{{$}}
-// CHECK: {{^}}int after = 1;{{$}}
+// CHECK: {{^}}int after[1];{{$}}
 // CHECK: {{^}}status=1{{$}}
 // CHECK-NEXT: {{^}}STDERR{{$}}
 // CHECK-NEXT: {{.*}}error-limit.check.c:{{[0-9]+}}:2: warning: w1{{$}}

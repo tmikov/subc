@@ -1,4 +1,4 @@
-// RUN: { echo AARCH64; %subc -c --target=aarch64-linux-gnu %s 2>&1; echo "status=$?"; echo X86_64; %subc -c --target=x86_64-linux-gnu %s 2>&1; echo "status=$?"; echo END; } | %filecheck %s
+// RUN: { echo AARCH64; %subc -Xsubc-token-stream -c --target=aarch64-linux-gnu %s 2>&1; echo "status=$?"; echo X86_64; %subc -Xsubc-token-stream -c --target=x86_64-linux-gnu %s 2>&1; echo "status=$?"; echo END; } | %filecheck %s
 
 // The limits of the floating types of each target are valid constants of the target, also
 // where its long double is not the one of the machine subc runs on (AArch64's binary128 on

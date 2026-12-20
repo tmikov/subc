@@ -1,4 +1,4 @@
-// RUN: { ! %subc -Xsubc-parse %s 2>&1; } | %filecheck %s
+// RUN: { ! %subc -fsyntax-only %s 2>&1; } | %filecheck %s
 
 // Each kind of bracket may be nested 256 deep, as in Clang: 256 `(` are accepted, the 257th is
 // fatal, with its note, and nothing after it is reported.

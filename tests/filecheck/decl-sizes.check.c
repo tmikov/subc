@@ -1,4 +1,4 @@
-// RUN: { o() { echo "== $*"; %subc -Xsubc-parse "$@" %s 2>&1 | grep -E '^[^ ]+:[0-9]+:[0-9]+: '; }; echo BEGIN; o --target=x86_64-linux-gnu -DLD=16 -DLDA=16; o --target=aarch64-linux-gnu -DLD=16 -DLDA=16; o --target=arm64-apple-macos -DLD=8 -DLDA=8; o --target=x86_64-apple-macos -DLD=16 -DLDA=16; echo END; } | %filecheck %s
+// RUN: { o() { echo "== $*"; %subc -fsyntax-only "$@" %s 2>&1 | grep -E '^[^ ]+:[0-9]+:[0-9]+: '; }; echo BEGIN; o --target=x86_64-linux-gnu -DLD=16 -DLDA=16; o --target=aarch64-linux-gnu -DLD=16 -DLDA=16; o --target=arm64-apple-macos -DLD=8 -DLDA=8; o --target=x86_64-apple-macos -DLD=16 -DLDA=16; echo END; } | %filecheck %s
 
 // The types declarations build, measured with _Static_assert on the four targets: arrays of
 // typedefs, pointers to functions and to arrays, typeof, the qualifiers of parameters (which are

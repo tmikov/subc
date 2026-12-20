@@ -5,7 +5,7 @@
 /// of a function definition's parameters, initializers (whose expressions are not supported
 /// yet), and declarations without a declarator.
 
-#include "SemaAttr.h"
+#include "SemaTagInternal.h"
 
 #include "StringBuffer.h"
 
@@ -419,24 +419,100 @@ Decl *Sema_actOnParam(Sema *s, const DeclSpec *spec, Declarator *d) {
   return decl;
 }
 
+/// The storage class, `_Thread_local` and qualifiers of a declaration of a tag alone: Clang's
+/// `'static' ignored on this declaration` at each. As in Clang, `volatile` is reported where
+/// `const` is, so without a location when there is no `const`.
+///
+/// \param s The state.
+/// \param ds The specifiers.
+static void warnStandaloneSpecifiers(Sema *s, const DeclSpec *ds) {
+  static const char kText[] = "'%s' ignored on this declaration";
+  if (ds->storageClass != SC_NONE && ds->storageClass != SC_TYPEDEF) {
+    const char *name = ds->storageClass == SC_EXTERN ? "extern"
+        : ds->storageClass == SC_STATIC              ? "static"
+        : ds->storageClass == SC_AUTO                ? "auto"
+                                                     : "register";
+    SourceMgr_reportWarning(s->sm, ds->storageLoc, WARN_STANDALONE_SPECIFIER, kText, name);
+  }
+  if (ds->threadLocal) {
+    SourceMgr_reportWarning(
+        s->sm, ds->threadLoc, WARN_STANDALONE_SPECIFIER, kText, "_Thread_local");
+  }
+  if (ds->quals & QUAL_CONST)
+    SourceMgr_reportWarning(s->sm, ds->constLoc, WARN_STANDALONE_SPECIFIER, kText, "const");
+  if (ds->quals & QUAL_VOLATILE) {
+    DiagnosticInfo info = {
+        .kind = DIAG_KIND_WARNING,
+        .warningId = WARN_STANDALONE_SPECIFIER,
+        .message = "'volatile' ignored on this declaration",
+        .primaryLoc = ds->quals & QUAL_CONST ? ds->constLoc : NULL,
+        .noLocationPrefix = true};
+    SourceMgr_reportDiagnostic(s->sm, &info);
+  }
+}
+
+/// The GNU attributes and `_Alignas` among the specifiers of a declaration of a tag alone, which
+/// apply to nothing: Clang's `attribute 'x' is ignored, place it after "struct" to apply
+/// attribute to type declaration` at each (`'_Alignas' attribute ignored` for `_Alignas`).
+///
+/// \param s The state.
+/// \param ds The specifiers, of TST_STRUCT, TST_UNION or TST_ENUM.
+static void warnTagDeclAttrs(Sema *s, const DeclSpec *ds) {
+  const char *kind = ds->type == TST_STRUCT ? "struct" : ds->type == TST_UNION ? "union" : "enum";
+  for (const Attr *a = ds->attrs.first; a; a = a->next) {
+    if (a->kind == ATTR_ALIGNAS) {
+      SourceMgr_reportWarning(
+          s->sm, a->loc, WARN_IGNORED_ATTRIBUTE, "'_Alignas' attribute ignored");
+      continue;
+    }
+    SourceMgr_reportWarning(
+        s->sm,
+        a->loc,
+        WARN_IGNORED_ATTRIBUTE,
+        "attribute '%s' is ignored, place it after \"%s\" to apply attribute to type declaration",
+        a->name->name->str.data,
+        kind);
+  }
+}
+
 void Sema_actOnNoDeclarators(Sema *s, const DeclSpec *ds) {
-  // As Clang's ParsedFreeStandingDeclSpec(), in its order.
+  bool isTag = ds->type == TST_STRUCT || ds->type == TST_UNION || ds->type == TST_ENUM;
+  // As Clang's ParsedFreeStandingDeclSpec(), in its order: an invalid tag says nothing more.
+  if (isTag && ds->tagDecl->invalid)
+    return;
   if (ds->isInline)
     SourceMgr_reportError(s->sm, ds->inlineLoc, "'inline' can only appear on functions");
   if (ds->quals & QUAL_RESTRICT)
     SourceMgr_reportError(s->sm, ds->restrictLoc, "restrict requires a pointer or reference");
   if (ds->isNoreturn)
     SourceMgr_reportError(s->sm, ds->noreturnLoc, "'_Noreturn' can only appear on functions");
+  // The definition of an anonymous structure or union declares nothing outside a record.
+  bool declaresAnything =
+      !((ds->type == TST_STRUCT || ds->type == TST_UNION) && !ds->tagDecl->ident &&
+        ds->tagDefinition && ds->storageClass != SC_TYPEDEF);
   // After a type specifier reported as an error, Clang says nothing more.
   if (ds->type == TST_ERROR)
     return;
-  if (ds->storageClass == SC_TYPEDEF) {
+  if (!isTag || ds->storageClass == SC_TYPEDEF) {
+    if (ds->storageClass == SC_TYPEDEF) {
+      SourceMgr_reportWarningWithRange(
+          s->sm, ds->range, WARN_TYPEDEF_WITHOUT_NAME, "typedef requires a name");
+    } else {
+      declaresAnything = false;
+    }
+  }
+  if (!declaresAnything) {
     SourceMgr_reportWarningWithRange(
-        s->sm, ds->range, WARN_TYPEDEF_WITHOUT_NAME, "typedef requires a name");
+        s->sm, ds->range, WARN_NO_DECLARATORS, "declaration does not declare anything");
     return;
   }
-  SourceMgr_reportWarningWithRange(
-      s->sm, ds->range, WARN_NO_DECLARATORS, "declaration does not declare anything");
+  Sema_warnTagDeclSpecifiers(s, ds);
+}
+
+void Sema_warnTagDeclSpecifiers(Sema *s, const DeclSpec *ds) {
+  warnStandaloneSpecifiers(s, ds);
+  if (ds->type == TST_STRUCT || ds->type == TST_UNION || ds->type == TST_ENUM)
+    warnTagDeclAttrs(s, ds);
 }
 
 void Sema_actOnInitializer(Sema *s, Decl *decl) {
@@ -459,6 +535,7 @@ void Sema_actOnInitializer(Sema *s, Decl *decl) {
     QualType_printQuoted(base, &sb);
     SourceMgr_reportError(s->sm, decl->nameRange.start, "variable has incomplete type %s", sb.data);
     StringBuffer_done(&sb);
+    Sema_noteIncompleteType(s, base);
     decl->invalid = true;
     return;
   }

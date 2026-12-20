@@ -12,22 +12,25 @@
 /// Every token passes through one consumption function. A `#pragma pack` token
 /// (CTOK_PRAGMA_PACK) is applied to sema's PragmaPack where Clang applies it: between external
 /// declarations, among declaration specifiers (so at the start of a parameter declaration and
-/// of a type name too), and while a function body is skipped. Anywhere else it is a token the
+/// of a type name too), between the members of a structure or union, and while a function body
+/// is skipped. Anywhere else it is a token the
 /// grammar does not expect, with Clang's error (`expected expression`, `expected identifier or
 /// '('` ...), and skipping a malformed construct consumes it without applying it, as Clang does.
 ///
 /// Recursion is bounded. The parser recurses only into brackets: a parenthesized declarator or
 /// expression, the parameters of a function declarator, the bound of an array, a type name in
-/// parentheses. Each kind of bracket may be nested PARSER_MAX_BRACKET_DEPTH deep, as in Clang
-/// (the depths are the token stream's, see TokenStream_depth()); the next opener is the fatal
-/// error `bracket nesting level exceeded maximum of 256`, after which the parser reads nothing
-/// more and every token is the end of the file. Parameter lists have Clang's own limit too
-/// (PARSER_MAX_PROTOTYPE_DEPTH). Chains without brackets (`!!!...x`, `a ? b : c ?
+/// parentheses, the body of a structure or union. Each kind of bracket may be nested
+/// PARSER_MAX_BRACKET_DEPTH deep, as in Clang (the depths are the token stream's, see
+/// TokenStream_depth()); the next opener is the fatal error `bracket nesting level exceeded maximum
+/// of 256`, after which the parser reads nothing more and every token is the end of the file.
+/// Parameter lists have Clang's own limit too (PARSER_MAX_PROTOTYPE_DEPTH). Chains without brackets
+/// (`!!!...x`, `a ? b : c ?
 /// ...`, `1 + 1 + ...`, `****p`) are parsed iteratively, on stacks of the parser's own.
 ///
 /// The error limit (SourceMgr_setErrorLimit()) only silences the diagnostics, as in Clang: the
 /// parser goes on to the end.
 
+#include "FixedSizePool.h"
 #include "GrowableBuffer.h"
 #include "Sema.h"
 #include "TokenStream.h"
@@ -72,6 +75,10 @@ typedef struct Parser {
   unsigned badNumbers_;
   /// The end of the file, given after a cut-off.
   CToken eof_;
+  /// Whether the current token is \c synthSemi_ (see Parser_synthesizeSemi()).
+  bool synthesized_;
+  /// The `;` synthesized before the current token of the stream.
+  CToken synthSemi_;
   /// Called with every token consumed, or NULL.
   ParserTokenObserver observer_;
   /// The context of \c observer_.
@@ -96,6 +103,10 @@ typedef struct Parser {
   /// ParserBracket[]: the brackets open in an expression being skipped as not supported yet,
   /// innermost last (ParseExpr.c).
   GrowableBuffer skipBrackets_;
+  /// The state of constructs being parsed that recurse through brackets, kept off the stack:
+  /// parenthesized type names (ParseExpr.c), structure, union and enumeration specifiers and
+  /// member declarations (ParseTag.c); each element of Parser_frameSize() bytes.
+  FixedSizePool frames_;
 } Parser;
 
 /// Start a parser on \p ts, reporting to \p sema. The stream converts a numeric constant only

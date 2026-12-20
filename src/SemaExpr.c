@@ -4,7 +4,7 @@
 /// casts to integer types, and `sizeof` and `_Alignof`, with Clang 18's diagnostics. Their
 /// evaluation is SemaConst.c's.
 
-#include "Sema.h"
+#include "SemaTag.h"
 
 #include "HostTypes.h"
 #include "SemaExprInternal.h"
@@ -604,6 +604,7 @@ static bool checkTraitOperand(Sema *s, Keyword spelling, SMLoc loc, QualType t) 
         traitName(spelling),
         sb.data);
     StringBuffer_done(&sb);
+    Sema_noteIncompleteType(s, t);
     return false;
   }
   return true;

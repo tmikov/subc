@@ -5,6 +5,7 @@
 
 #include "ParserInternal.h"
 
+#include "SemaTag.h"
 #include "StringBuffer.h"
 
 #include <string.h>
@@ -222,6 +223,27 @@ static void misplacedNoreturn(Parser *p, DeclSpec *ds, Declarator *d) {
   SourceMgr_reportError(p->sm_, loc, "'_Noreturn' keyword must precede function declarator");
 }
 
+/// After the specifiers of a declaration that defines a structure, union or enumeration, the
+/// tokens that cannot be its declarator, as Clang's DiagnoseMissingSemiAfterTagDefinition()
+/// finds them: an identifier followed by an identifier or a `*` (`struct S {...}` then `foo
+/// y;`). That is `expected ';' after struct` (union, enum) at the end of its `}`, and the type
+/// specifier is forgotten, so that the tokens are parsed as the specifiers of the declaration.
+///
+/// \param p The parser.
+/// \param ds The specifiers, with a tag definition.
+/// \return whether the specifiers must be parsed on.
+static bool missingSemiAfterTagDefinition(Parser *p, DeclSpec *ds) {
+  if (Parser_kind(p) != TOK_IDENT)
+    return false;
+  int next = Parser_peekNext(p)->kind;
+  if (next != TOK_IDENT && next != TOK_STAR && next != TOK_AMP && next != TOK_AMPAMP)
+    return false;
+  const char *kind = ds->type == TST_STRUCT ? "struct" : ds->type == TST_UNION ? "union" : "enum";
+  SourceMgr_reportError(p->sm_, ds->tagEnd, "expected ';' after %s", kind);
+  DeclSpec_clearTypeSpec(ds);
+  return true;
+}
+
 /// Parse a declaration or a function definition at file scope (C11 6.7, 6.9.1) and declare each
 /// of its declarators through sema, with Clang's recovery (its ParseDeclGroup()):
 /// - a first declarator without a name gives up the declaration (Parser_skipMalformedDecl());
@@ -251,6 +273,8 @@ static void parseDeclaration(Parser *p, AttrList *leading, SMRange leadingRange)
   if (leading->first)
     DeclSpec_addAttributes(&ds, leading, leadingRange);
   Parser_parseDeclarationSpecifiers(p, &ds, DECLARATOR_FILE);
+  if (ds.tagDefinition && missingSemiAfterTagDefinition(p, &ds))
+    Parser_parseDeclarationSpecifiers(p, &ds, DECLARATOR_FILE);
   Sema_finishDeclSpec(p->sema_, &ds);
   if (Parser_kind(p) == TOK_SEMI) {
     Parser_consume(p);
@@ -453,8 +477,9 @@ bool Parser_parseUnevaluatedString(Parser *p, StringBuffer *out) {
   return ok;
 }
 
-/// Parse `_Static_assert ( constant-expression , string-literal ) ;` at file scope, the current
-/// token being `_Static_assert`, as Clang's ParseStaticAssertDeclaration() does, and act on it
+/// Parse `_Static_assert ( constant-expression , string-literal ) ;`, at file scope or among the
+/// members of a record, the current token being `_Static_assert`, as Clang's
+/// ParseStaticAssertDeclaration() does, and act on it
 /// (see Sema_actOnStaticAssert()). Without its `(`, Clang's `expected '('` at the next token;
 /// without the message, the C23 extension `'_Static_assert' with no message is a C23 extension`
 /// at the `)`; without the comma, `expected ','` at the end of the condition, after which the
@@ -464,7 +489,7 @@ bool Parser_parseUnevaluatedString(Parser *p, StringBuffer *out) {
 /// rest of the declaration is skipped (Parser_skipMalformedDecl()) and nothing is checked.
 ///
 /// \param p The parser.
-static void parseStaticAssert(Parser *p) {
+void Parser_parseStaticAssert(Parser *p) {
   SMLoc kwLoc = Parser_consume(p).start;
   if (Parser_kind(p) != TOK_LPAREN) {
     Parser_errorExpected(p, "'('");
@@ -569,7 +594,7 @@ static void parseExternalDeclaration(Parser *p) {
     }
     if (leading.first)
       SourceMgr_reportError(p->sm_, leadingRange.start, "an attribute list cannot appear here");
-    parseStaticAssert(p);
+    Parser_parseStaticAssert(p);
     break;
   }
   // As in Clang, whose lookahead has read the token after the declaration by then, that token
@@ -583,4 +608,5 @@ static void parseExternalDeclaration(Parser *p) {
 void Parser_parseTranslationUnit(Parser *p) {
   while (Parser_kind(p) != TOK_EOF)
     parseExternalDeclaration(p);
+  Sema_actOnEndOfTranslationUnit(p->sema_);
 }

@@ -1,4 +1,4 @@
-// RUN: %subc -E %s > %t && { ! %subc %t 2>&1; } | %filecheck %s
+// RUN: %subc -E %s > %t && { ! %subc -Xsubc-token-stream %t 2>&1; } | %filecheck %s
 
 // When -E keeps a '#' produced by a macro on the previous output line (see
 // pp-output-pound.check.c), the line markers it prints keep the lines right: compiling the

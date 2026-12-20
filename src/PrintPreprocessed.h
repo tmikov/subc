@@ -20,7 +20,8 @@
 /// \param tok The token to print (not white space or a new-line).
 void PrintPreprocessed_debugToken(SourceMgr *sm, const Token *tok);
 
-/// Print a C token of the token stream to stderr (for --debug in the compile modes), as
+/// Print a C token of the token stream to stderr (for --debug in the compile modes, as the
+/// parser consumes it, or as the token stream delivers it with -Xsubc-token-stream), as
 /// PrintPreprocessed_debugToken() prints a token, with `ctok` and CToken_kindName() instead of
 /// `tok` and TokenKind_str(). A string of several pieces is printed at its first piece, followed
 /// by a line `  piece` with the location and spelling of each further piece.

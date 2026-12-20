@@ -1,7 +1,7 @@
-// RUN: { c() { for m in -fsyntax-only -c; do echo "== $1 $m"; %subc $m $2 -DCASE=$1 %s 2>&1; echo "status=$?"; done; }; echo BEGIN; c 1; c 2; c 3; c 4; c 5; c 6 --debug; c 7 --debug; c 8; c 9; echo END; } | %filecheck %s
+// RUN: { c() { for m in -fsyntax-only -c; do echo "== $1 $m"; %subc -Xsubc-token-stream $m $2 -DCASE=$1 %s 2>&1; echo "status=$?"; done; }; echo BEGIN; c 1; c 2; c 3; c 4; c 5; c 6 --debug; c 7 --debug; c 8; c 9; echo END; } | %filecheck %s
 
-// -fsyntax-only and -c run the token stream to the end of the file and print only its
-// diagnostics; --debug prints the tokens it delivers.
+// With -Xsubc-token-stream, -fsyntax-only and -c run the token stream alone to the end of the
+// file and print only its diagnostics; --debug prints the tokens it delivers.
 // clang-format off
 
 // CHECK: {{^}}BEGIN{{$}}

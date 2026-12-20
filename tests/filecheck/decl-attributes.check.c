@@ -1,4 +1,4 @@
-// RUN: { o() { echo "== $*"; %subc -Xsubc-parse -ferror-limit=0 "$@" %s 2>&1 | grep -E '^[^ ]+:[0-9]+:[0-9]+: '; }; echo BEGIN; o; o --target=aarch64-linux-gnu; echo END; } | %filecheck %s
+// RUN: { o() { echo "== $*"; %subc -fsyntax-only -ferror-limit=0 "$@" %s 2>&1 | grep -E '^[^ ]+:[0-9]+:[0-9]+: '; }; echo BEGIN; o; o --target=aarch64-linux-gnu; echo END; } | %filecheck %s
 
 // GNU attributes through the parser, with Clang 18's diagnostics: each position GCC allows
 // (before, among and after the specifiers, after a `*`, in parentheses, after a declarator and

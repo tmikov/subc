@@ -1,4 +1,4 @@
-// RUN: { ! %subc -c %s 2>&1; } | %filecheck %s
+// RUN: { ! %subc -Xsubc-token-stream -c %s 2>&1; } | %filecheck %s
 
 // A token of the replacement list.
 #define BAD "\q"

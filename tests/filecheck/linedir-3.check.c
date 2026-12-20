@@ -1,4 +1,4 @@
-// RUN: { ! %subc %s 2>&1; } | %filecheck %s
+// RUN: { ! %subc -Xsubc-token-stream %s 2>&1; } | %filecheck %s
 
 // The digit sequence of #line is decimal even with leading zeros (C11 6.10.4p3).
 

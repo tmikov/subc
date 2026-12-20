@@ -1,4 +1,4 @@
-// RUN: { ! %subc -c %s 2>&1; } | %filecheck %s
+// RUN: { ! %subc -Xsubc-token-stream -c %s 2>&1; } | %filecheck %s
 
 #define ADD(a, b)  (a + b)
 #define FOO(a)     ADD(a, "\xNN")

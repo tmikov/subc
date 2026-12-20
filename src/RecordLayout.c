@@ -377,6 +377,34 @@ void TypeTable_completeRecord(
   rec->u.tag.complete = true;
 }
 
+void TypeTable_completeInvalidRecord(
+    TypeTable *tt,
+    QualType record,
+    const RecordMember *members,
+    size_t count) {
+  Type *rec = tagToComplete(record);
+  assert(rec->kind != TY_ENUM && "not a structure or union type");
+  RecordMember *copy = NULL;
+  uint64_t *offsets = NULL;
+  if (count) {
+    copy = BumpAlloc_alloc(tt->alloc_, count * sizeof(RecordMember));
+    memcpy(copy, members, count * sizeof(RecordMember));
+    offsets = BumpAlloc_alloc(tt->alloc_, count * sizeof(uint64_t));
+    memset(offsets, 0, count * sizeof(uint64_t));
+  }
+  rec->size = 1;
+  rec->align = 1;
+  rec->u.tag.members = copy;
+  rec->u.tag.bitOffsets = offsets;
+  rec->u.tag.memberCount = count;
+  rec->u.tag.invalid = true;
+  rec->u.tag.complete = true;
+}
+
+bool RecordType_isInvalid(QualType t) {
+  return canonRecord(t)->u.tag.invalid;
+}
+
 size_t RecordType_memberCount(QualType t) {
   return canonRecord(t)->u.tag.memberCount;
 }
@@ -610,8 +638,89 @@ void TypeTable_completeEnum(
   e->u.tag.complete = true;
 }
 
+/// Convert a value to an integer type of any width as an integer conversion does.
+///
+/// \param tt The table.
+/// \param v The value.
+/// \param kind The integer kind of the type, not TY_BOOL nor TY_CHAR.
+/// \return the converted value.
+static EnumValue truncateEnumValue(TypeTable *tt, EnumValue v, TypeKind kind) {
+  unsigned width = kindWidth(tt, kind);
+  if (width == 32 || width >= 64)
+    return convertEnumValue(tt, v, kind);
+  bool isUnsigned = kindIsUnsigned(kind);
+  uint64_t mask = (UINT64_C(1) << width) - 1;
+  EnumValue r = {v.lo & mask, 0, isUnsigned};
+  if (!isUnsigned && ((r.lo >> (width - 1)) & 1) != 0) {
+    r.lo |= ~mask;
+    r.hi = ~UINT64_C(0);
+  }
+  return r;
+}
+
+void TypeTable_completeEnumWithType(
+    TypeTable *tt,
+    QualType en,
+    QualType compatible,
+    const EnumValue *values,
+    size_t count,
+    unsigned alignedAttr,
+    QualType *constTypes,
+    EnumValue *constValues) {
+  Type *e = tagToComplete(en);
+  assert(e->kind == TY_ENUM && "not an enumeration type");
+  assert(alignedAttr <= TYPE_MAX_ALIGN && "the alignment is at most TYPE_MAX_ALIGN");
+  const Type *ct = QualType_canonBase(compatible);
+  assert(ct->kind > TY_BOOL && ct->kind <= TY_UINT128 && "an integer type");
+  // Plain char converts as the character type of its signedness.
+  TypeKind kind = ct->kind;
+  if (kind == TY_CHAR)
+    kind = tt->target_->charSigned ? TY_SCHAR : TY_UCHAR;
+  for (size_t i = 0; i < count; ++i) {
+    bool isInt = fitsInt(&values[i]);
+    constTypes[i] = isInt ? TypeTable_builtin(tt, TY_INT) : (QualType){ct, 0};
+    constValues[i] = truncateEnumValue(tt, values[i], isInt ? TY_INT : kind);
+  }
+  e->u.tag.compatible = ct;
+  e->size = ct->size;
+  e->align = ct->align;
+  if (alignedAttr && !followsGcc(tt->target_))
+    e->align = alignedAttr;
+  e->u.tag.complete = true;
+}
+
 QualType EnumType_compatibleType(QualType t) {
   return (QualType){canonEnum(t)->u.tag.compatible, 0};
+}
+
+/// \param t A type.
+/// \return the canonical enumeration type of \p t, complete or not.
+static const Type *canonAnyEnum(QualType t) {
+  const Type *c = QualType_canonBase(t);
+  assert(c->kind == TY_ENUM && "not an enumeration type");
+  return c;
+}
+
+void TypeTable_alignFixedEnum(TypeTable *tt, QualType en, unsigned alignedAttr) {
+  Type *e = (Type *)canonAnyEnum(en);
+  assert(e->u.tag.fixed.type && "an enumeration with a fixed underlying type");
+  assert(
+      alignedAttr && (alignedAttr & (alignedAttr - 1)) == 0 && alignedAttr <= TYPE_MAX_ALIGN &&
+      "a power of two, at most TYPE_MAX_ALIGN");
+  if (followsGcc(tt->target_))
+    return;
+  e->u.tag.fixedAligned = maxU(e->u.tag.fixedAligned, alignedAttr);
+  e->align = e->u.tag.fixedAligned;
+}
+
+bool EnumType_isFixed(QualType t) {
+  return canonAnyEnum(t)->u.tag.fixed.type != NULL;
+}
+
+QualType EnumType_fixedType(QualType t) {
+  const Type *c = canonAnyEnum(t);
+  assert(c->u.tag.fixed.type && "an enumeration with a fixed underlying type");
+  return c->u.tag.fixed;
 }
 
 unsigned EnumType_align(QualType t) {

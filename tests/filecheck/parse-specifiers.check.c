@@ -1,4 +1,4 @@
-// RUN: { ! %subc -Xsubc-parse -ferror-limit=0 %s 2>&1; } | %filecheck %s
+// RUN: { ! %subc -fsyntax-only -ferror-limit=0 %s 2>&1; } | %filecheck %s
 
 // The declaration specifiers through the driver: the combinations Clang rejects, with the
 // specifier it drops; an identifier taken as a typedef name, an unknown type name or the name

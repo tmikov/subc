@@ -1,4 +1,4 @@
-// RUN: { %subc -c %s 2>&1; echo "status=$?"; } | %filecheck %s
+// RUN: { %subc -Xsubc-token-stream -c %s 2>&1; echo "status=$?"; } | %filecheck %s
 #define S(x) #x
 S(\"x")
 S(\")
