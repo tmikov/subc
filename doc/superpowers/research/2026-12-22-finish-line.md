@@ -72,7 +72,7 @@ A first count, made with a scratch script before the sweep could do this, had 30
 lines of assertions. It counted the marker line of each clean header (1180 and 1148) and the 244
 lines of `linux/usb/audio.h`, which both references reject. Without them it is the numbers above.
 
-"No warning" is not empty: with `-Wsystem-headers` subc reports one, the `#warning` of
+"No warning" is not empty: with `-Wsystem-headers` subc reports the two `#warning` lines of
 `linux/cyclades.h`.
 
 The design asks that GCC's bit-fields be measured natively also by running a program. The sweep
