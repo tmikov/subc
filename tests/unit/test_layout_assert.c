@@ -1,0 +1,257 @@
+/// \file test_layout_assert.c
+/// Unit tests for the layout assertions (LayoutAssert.h): the exact text for records, typedefs,
+/// enumeration types and constants, nothing after an error, and each type asserted once.
+
+#include "LayoutAssert.h"
+#include "ParserFixture.h"
+#include "test_common.h"
+
+#include <string.h>
+
+/// The first line of every output.
+#define MARKER "# 1 \"subc-assertions\"\n"
+
+/// Parse \p src on \p target and write its assertions.
+///
+/// \param target The name of the target.
+/// \param src The translation unit.
+/// \param diags The expected diagnostics, as ParserFixture_expectDiags() takes them; NULL to
+///   leave them unchecked.
+/// \param out Receives the assertions (initialized).
+static void
+assertSource(const char *target, const char *src, const char *diags, StringBuffer *out) {
+  ParserFixture f;
+  ParserFixture_init(&f, target, src);
+  ParserFixture_parse(&f);
+  LayoutAssert_print(&f.sema, out);
+  if (diags)
+    ParserFixture_expectDiags(&f, diags);
+  ParserFixture_done(&f);
+}
+
+/// Check the assertions of \p src on \p target.
+///
+/// \param target The name of the target.
+/// \param src The translation unit.
+/// \param diags The expected diagnostics.
+/// \param expected The expected text.
+static void
+checkAsserts(const char *target, const char *src, const char *diags, const char *expected) {
+  StringBuffer out;
+  StringBuffer_init(&out);
+  printf("  row: %s\n", src);
+  assertSource(target, src, diags, &out);
+  bool same = strcmp(out.data, expected) == 0;
+  if (!same)
+    printf("--- assertions:\n%s--- expected:\n%s---\n", out.data, expected);
+  TEST_ASSERT(same, "the assertions");
+  StringBuffer_done(&out);
+}
+
+/// A record: an anonymous union crossed by its members' names, a bit-field without an offset,
+/// named members of unnamed record types by their paths (an array at element 0), a flexible
+/// array member's offset; a redeclaration after the definition and an incomplete tag add
+/// nothing.
+static void testRecords(void) {
+  checkAsserts(
+      "x86_64-linux-gnu",
+      "struct S {\n"
+      "  char c;\n"
+      "  union { int i; float f; };\n"
+      "  int b : 3;\n"
+      "  struct { int a; } m;\n"
+      "  struct { int a; } n[3];\n"
+      "  int fam[];\n"
+      "};\n"
+      "struct S;\n"
+      "struct X;\n",
+      "",
+      MARKER
+      "_Static_assert(sizeof(struct S) == 28, \"sizeof struct S\");\n"
+      "_Static_assert(_Alignof(struct S) == 4, \"_Alignof struct S\");\n"
+      "_Static_assert(__builtin_offsetof(struct S, c) == 0, \"offsetof struct S c\");\n"
+      "_Static_assert(__builtin_offsetof(struct S, i) == 4, \"offsetof struct S i\");\n"
+      "_Static_assert(__builtin_offsetof(struct S, f) == 4, \"offsetof struct S f\");\n"
+      "_Static_assert(__builtin_offsetof(struct S, m) == 12, \"offsetof struct S m\");\n"
+      "_Static_assert(__builtin_offsetof(struct S, m.a) == 12, \"offsetof struct S m.a\");\n"
+      "_Static_assert(__builtin_offsetof(struct S, n) == 16, \"offsetof struct S n\");\n"
+      "_Static_assert(__builtin_offsetof(struct S, n[0].a) == 16, \"offsetof struct S n[0].a\");\n"
+      "_Static_assert(__builtin_offsetof(struct S, fam) == 28, \"offsetof struct S fam\");\n");
+  // Nested unnamed records, arrays of arrays, and a union.
+  checkAsserts(
+      "x86_64-linux-gnu",
+      "union U { struct { char x; struct { short y; } q[2][2]; } p; long l; };",
+      "",
+      MARKER
+      "_Static_assert(sizeof(union U) == 16, \"sizeof union U\");\n"
+      "_Static_assert(_Alignof(union U) == 8, \"_Alignof union U\");\n"
+      "_Static_assert(__builtin_offsetof(union U, p) == 0, \"offsetof union U p\");\n"
+      "_Static_assert(__builtin_offsetof(union U, p.x) == 0, \"offsetof union U p.x\");\n"
+      "_Static_assert(__builtin_offsetof(union U, p.q) == 2, \"offsetof union U p.q\");\n"
+      "_Static_assert(__builtin_offsetof(union U, p.q[0][0].y) == 2, "
+      "\"offsetof union U p.q[0][0].y\");\n"
+      "_Static_assert(__builtin_offsetof(union U, l) == 0, \"offsetof union U l\");\n");
+}
+
+/// Typedefs: an unnamed record through its typedef name, once; an over-aligned typedef; a
+/// typedef of a named record, its members asserted through the tag only; no built-in typedef.
+static void testTypedefs(void) {
+  checkAsserts(
+      "x86_64-linux-gnu",
+      "typedef struct { int a; } T;\n"
+      "typedef T T2;\n"
+      "typedef int A16 __attribute__((aligned(16)));\n"
+      "struct R { char r; };\n"
+      "typedef struct R RT;\n"
+      "typedef const struct { short s; } CV;\n"
+      "typedef void V;\n"
+      "typedef int F(void);\n"
+      "typedef int IA[];\n"
+      "typedef struct { T t; } W;\n",
+      "",
+      MARKER
+      "_Static_assert(sizeof(T) == 4, \"sizeof T\");\n"
+      "_Static_assert(_Alignof(T) == 4, \"_Alignof T\");\n"
+      "_Static_assert(__builtin_offsetof(T, a) == 0, \"offsetof T a\");\n"
+      "_Static_assert(sizeof(T2) == 4, \"sizeof T2\");\n"
+      "_Static_assert(_Alignof(T2) == 4, \"_Alignof T2\");\n"
+      "_Static_assert(sizeof(A16) == 4, \"sizeof A16\");\n"
+      "_Static_assert(_Alignof(A16) == 16, \"_Alignof A16\");\n"
+      "_Static_assert(sizeof(struct R) == 1, \"sizeof struct R\");\n"
+      "_Static_assert(_Alignof(struct R) == 1, \"_Alignof struct R\");\n"
+      "_Static_assert(__builtin_offsetof(struct R, r) == 0, \"offsetof struct R r\");\n"
+      "_Static_assert(sizeof(RT) == 1, \"sizeof RT\");\n"
+      "_Static_assert(_Alignof(RT) == 1, \"_Alignof RT\");\n"
+      "_Static_assert(sizeof(CV) == 2, \"sizeof CV\");\n"
+      "_Static_assert(_Alignof(CV) == 2, \"_Alignof CV\");\n"
+      "_Static_assert(__builtin_offsetof(CV, s) == 0, \"offsetof CV s\");\n"
+      "_Static_assert(sizeof(W) == 4, \"sizeof W\");\n"
+      "_Static_assert(_Alignof(W) == 4, \"_Alignof W\");\n"
+      "_Static_assert(__builtin_offsetof(W, t) == 0, \"offsetof W t\");\n");
+}
+
+/// Enumeration types and constants: the value as its low 64 bits and its sign, the type for
+/// Clang only; the constants of an unnamed enumeration too.
+static void testEnums(void) {
+  checkAsserts(
+      "x86_64-linux-gnu",
+      "enum F { B = -1, C = 0xffffffff };\n"
+      "enum M { M0 = -0x7fffffffffffffffL - 1, M1 = 0xffffffffffffffffUL };\n"
+      "enum { A = 1 };\n",
+      "warning 2:6 enumeration values exceed range of largest integer",
+      MARKER
+      "_Static_assert(sizeof(enum F) == 8, \"sizeof enum F\");\n"
+      "_Static_assert(_Alignof(enum F) == 8, \"_Alignof enum F\");\n"
+      "_Static_assert((unsigned long long)(B) == 0xffffffffffffffffULL && ((B) <= 0) == 1, "
+      "\"value B\");\n"
+      "_Static_assert(_Generic(B, int: 1, default: 0), \"clang: type B\");\n"
+      "_Static_assert((unsigned long long)(C) == 0xffffffffULL && ((C) <= 0) == 0, "
+      "\"value C\");\n"
+      "_Static_assert(_Generic(C, long: 1, default: 0), \"clang: type C\");\n"
+      "_Static_assert(sizeof(enum M) == 16, \"sizeof enum M\");\n"
+      "_Static_assert(_Alignof(enum M) == 16, \"_Alignof enum M\");\n"
+      "_Static_assert((unsigned long long)(M0) == 0x8000000000000000ULL && ((M0) <= 0) == 1, "
+      "\"clang: value M0\");\n"
+      "_Static_assert(_Generic(M0, long long: 1, default: 0), \"clang: type M0\");\n"
+      "_Static_assert((unsigned long long)(M1) == 0xffffffffffffffffULL && ((M1) <= 0) == 1, "
+      "\"clang: value M1\");\n"
+      "_Static_assert(_Generic(M1, long long: 1, default: 0), \"clang: type M1\");\n"
+      "_Static_assert((unsigned long long)(A) == 0x1ULL && ((A) <= 0) == 0, \"value A\");\n"
+      "_Static_assert(_Generic(A, int: 1, default: 0), \"clang: type A\");\n");
+  checkAsserts(
+      "x86_64-linux-gnu",
+      "enum L { L0 = -0x7fffffffffffffffL - 1 };\n"
+      "enum U { U0 = 0xffffffffffffffffUL };\n"
+      "enum P { P0 = (__int128)1 << 100 };\n",
+      "",
+      MARKER
+      "_Static_assert(sizeof(enum L) == 8, \"sizeof enum L\");\n"
+      "_Static_assert(_Alignof(enum L) == 8, \"_Alignof enum L\");\n"
+      "_Static_assert((unsigned long long)(L0) == 0x8000000000000000ULL && ((L0) <= 0) == 1, "
+      "\"value L0\");\n"
+      "_Static_assert(_Generic(L0, long: 1, default: 0), \"clang: type L0\");\n"
+      "_Static_assert(sizeof(enum U) == 8, \"sizeof enum U\");\n"
+      "_Static_assert(_Alignof(enum U) == 8, \"_Alignof enum U\");\n"
+      "_Static_assert((unsigned long long)(U0) == 0xffffffffffffffffULL && ((U0) <= 0) == 0, "
+      "\"value U0\");\n"
+      "_Static_assert(_Generic(U0, unsigned long: 1, default: 0), \"clang: type U0\");\n"
+      "_Static_assert(sizeof(enum P) == 16, \"sizeof enum P\");\n"
+      "_Static_assert(_Alignof(enum P) == 16, \"_Alignof enum P\");\n"
+      "_Static_assert((unsigned long long)(P0) == 0x0ULL && ((P0) <= 0) == 1, "
+      "\"clang: value P0\");\n"
+      "_Static_assert(_Generic(P0, unsigned long long: 1, default: 0), \"clang: type P0\");\n");
+  // On macOS the same enumeration is 64 bits wide: its values are asserted for both.
+  checkAsserts(
+      "arm64-apple-macos",
+      "enum M { M0 = -1, M1 = 0xffffffffffffffffUL };\n",
+      "warning 1:6 enumeration values exceed range of largest integer",
+      MARKER
+      "_Static_assert(sizeof(enum M) == 8, \"sizeof enum M\");\n"
+      "_Static_assert(_Alignof(enum M) == 8, \"_Alignof enum M\");\n"
+      "_Static_assert((unsigned long long)(M0) == 0xffffffffffffffffULL && ((M0) <= 0) == 1, "
+      "\"value M0\");\n"
+      "_Static_assert(_Generic(M0, int: 1, default: 0), \"clang: type M0\");\n"
+      "_Static_assert((unsigned long long)(M1) == 0xffffffffffffffffULL && ((M1) <= 0) == 1, "
+      "\"value M1\");\n"
+      "_Static_assert(_Generic(M1, long long: 1, default: 0), \"clang: type M1\");\n");
+}
+
+/// Nothing after an error; warnings do not stop the assertions.
+static void testErrors(void) {
+  checkAsserts(
+      "x86_64-linux-gnu",
+      "struct S { int a; };\nint y = undeclared;\n",
+      "error 2:9 use of undeclared identifier 'undeclared'",
+      "");
+  checkAsserts(
+      "x86_64-linux-gnu",
+      "struct S { int a; };\nint a[];\n",
+      "warning 2:5 tentative array definition assumed to have one element",
+      MARKER
+      "_Static_assert(sizeof(struct S) == 4, \"sizeof struct S\");\n"
+      "_Static_assert(_Alignof(struct S) == 4, \"_Alignof struct S\");\n"
+      "_Static_assert(__builtin_offsetof(struct S, a) == 0, \"offsetof struct S a\");\n");
+}
+
+/// \param text A text.
+/// \return its number of lines.
+static size_t lineCount(const char *text) {
+  size_t n = 0;
+  for (; *text; ++text)
+    n += *text == '\n';
+  return n;
+}
+
+/// A record type is asserted once, however many typedefs and members use it: the text is
+/// linear in the source.
+static void testLinear(void) {
+  StringBuffer src, out;
+  StringBuffer_init(&src);
+  StringBuffer_init(&out);
+  StringBuffer_append(&src, "typedef struct {");
+  for (int i = 0; i < 100; ++i)
+    StringBuffer_appendSprintf(&src, " int a%d;", i);
+  StringBuffer_append(&src, " } T;\nstruct S {");
+  for (int i = 0; i < 100; ++i)
+    StringBuffer_appendSprintf(&src, " T m%d;", i);
+  StringBuffer_append(&src, " };\n");
+  for (int i = 0; i < 100; ++i)
+    StringBuffer_appendSprintf(&src, "typedef T T%d;\n", i);
+  assertSource("x86_64-linux-gnu", src.data, "", &out);
+  // T: 2 + 100; struct S: 2 + 100; each typedef: 2.
+  printf("  %zu lines\n", lineCount(out.data));
+  TEST_ASSERT(lineCount(out.data) == 1 + 102 + 102 + 200, "each record asserted once");
+  StringBuffer_done(&out);
+  StringBuffer_done(&src);
+}
+
+int test_layout_assert_main(void) {
+  printf("=== LayoutAssert Unit Tests ===\n\n");
+  testRecords();
+  testTypedefs();
+  testEnums();
+  testErrors();
+  testLinear();
+  printf("\nAll LayoutAssert tests passed!\n");
+  return 0;
+}

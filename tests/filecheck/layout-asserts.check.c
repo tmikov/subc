@@ -1,0 +1,138 @@
+// RUN: %subc --target=x86_64-linux-gnu -fsyntax-only -Xsubc-layout-asserts %s | %filecheck %s
+
+// The layout assertions: `_Static_assert`s on the size and alignment of each tag and typedef, the
+// offset of each named member that is not a bit-field, and the value and type of each
+// enumeration constant. tests/layout/check_layout_assertions.py compiles them after this file's
+// preprocessed text with GCC and Clang, which must accept every one except those named here,
+// where Clang differs from GCC, subc's reference on Linux (Clang makes the enumeration 8 bytes):
+// LAYOUT-DIFFERS: x86_64-linux-gnu sizeof enum N
+// LAYOUT-DIFFERS: x86_64-linux-gnu _Alignof enum N
+
+struct A {
+  char c;
+  struct { int x; int y; };
+  union { int u; float f; };
+  struct { int b; int c4[4]; } m;
+  struct { short s; } arr[3];
+};
+struct A;
+struct Incomplete;
+struct P {
+  char c;
+  int i __attribute__((packed));
+  long l __attribute__((aligned(16)));
+} __attribute__((packed));
+#pragma pack(push, 2)
+struct Q { char c; double d; };
+#pragma pack(pop)
+struct Z { int n; char zero[0]; };
+struct Empty {};
+struct F { int n; char data[]; };
+struct B { int a : 3; int : 0; char c; int bb : 5; _Bool flag; };
+typedef struct { int a; } T;
+typedef T T2;
+typedef const struct { char a; short b; } CV;
+typedef struct { int a; } *PT;
+typedef int A16 __attribute__((aligned(16)));
+typedef struct F FA __attribute__((aligned(16)));
+typedef __builtin_va_list VL;
+typedef int Arr[3];
+typedef volatile long VLong;
+typedef void Void;
+typedef int Fn(int);
+enum G { G0 = 0, G1 = 0x80000000 };
+enum K { K0 = -1, K1 = 0x100000000 };
+enum __attribute__((packed)) Q8 { Q0 = 1, Q1 = 200 };
+enum N { N0 = -1, N1 = 0x7fffffffffffffffL + 1UL };
+enum { H0 = -0x7fffffffffffffffL - 1, H1 = 0x7fffffffffffffffL };
+typedef enum { TE0 } TE;
+
+// CHECK: # 1 "subc-assertions"
+// CHECK-NEXT: _Static_assert(sizeof(struct A) == 44, "sizeof struct A");
+// CHECK-NEXT: _Static_assert(_Alignof(struct A) == 4, "_Alignof struct A");
+// CHECK-NEXT: _Static_assert(__builtin_offsetof(struct A, c) == 0, "offsetof struct A c");
+// CHECK-NEXT: _Static_assert(__builtin_offsetof(struct A, x) == 4, "offsetof struct A x");
+// CHECK-NEXT: _Static_assert(__builtin_offsetof(struct A, y) == 8, "offsetof struct A y");
+// CHECK-NEXT: _Static_assert(__builtin_offsetof(struct A, u) == 12, "offsetof struct A u");
+// CHECK-NEXT: _Static_assert(__builtin_offsetof(struct A, f) == 12, "offsetof struct A f");
+// CHECK-NEXT: _Static_assert(__builtin_offsetof(struct A, m) == 16, "offsetof struct A m");
+// CHECK-NEXT: _Static_assert(__builtin_offsetof(struct A, m.b) == 16, "offsetof struct A m.b");
+// CHECK-NEXT: _Static_assert(__builtin_offsetof(struct A, m.c4) == 20, "offsetof struct A m.c4");
+// CHECK-NEXT: _Static_assert(__builtin_offsetof(struct A, arr) == 36, "offsetof struct A arr");
+// CHECK-NEXT: _Static_assert(__builtin_offsetof(struct A, arr[0].s) == 36, "offsetof struct A arr[0].s");
+// CHECK-NEXT: _Static_assert(sizeof(struct P) == 32, "sizeof struct P");
+// CHECK-NEXT: _Static_assert(_Alignof(struct P) == 16, "_Alignof struct P");
+// CHECK-NEXT: _Static_assert(__builtin_offsetof(struct P, c) == 0, "offsetof struct P c");
+// CHECK-NEXT: _Static_assert(__builtin_offsetof(struct P, i) == 1, "offsetof struct P i");
+// CHECK-NEXT: _Static_assert(__builtin_offsetof(struct P, l) == 16, "offsetof struct P l");
+// CHECK-NEXT: _Static_assert(sizeof(struct Q) == 10, "sizeof struct Q");
+// CHECK-NEXT: _Static_assert(_Alignof(struct Q) == 2, "_Alignof struct Q");
+// CHECK-NEXT: _Static_assert(__builtin_offsetof(struct Q, c) == 0, "offsetof struct Q c");
+// CHECK-NEXT: _Static_assert(__builtin_offsetof(struct Q, d) == 2, "offsetof struct Q d");
+// CHECK-NEXT: _Static_assert(sizeof(struct Z) == 4, "sizeof struct Z");
+// CHECK-NEXT: _Static_assert(_Alignof(struct Z) == 4, "_Alignof struct Z");
+// CHECK-NEXT: _Static_assert(__builtin_offsetof(struct Z, n) == 0, "offsetof struct Z n");
+// CHECK-NEXT: _Static_assert(__builtin_offsetof(struct Z, zero) == 4, "offsetof struct Z zero");
+// CHECK-NEXT: _Static_assert(sizeof(struct Empty) == 0, "sizeof struct Empty");
+// CHECK-NEXT: _Static_assert(_Alignof(struct Empty) == 1, "_Alignof struct Empty");
+// CHECK-NEXT: _Static_assert(sizeof(struct F) == 4, "sizeof struct F");
+// CHECK-NEXT: _Static_assert(_Alignof(struct F) == 4, "_Alignof struct F");
+// CHECK-NEXT: _Static_assert(__builtin_offsetof(struct F, n) == 0, "offsetof struct F n");
+// CHECK-NEXT: _Static_assert(__builtin_offsetof(struct F, data) == 4, "offsetof struct F data");
+// CHECK-NEXT: _Static_assert(sizeof(struct B) == 8, "sizeof struct B");
+// CHECK-NEXT: _Static_assert(_Alignof(struct B) == 4, "_Alignof struct B");
+// CHECK-NEXT: _Static_assert(__builtin_offsetof(struct B, c) == 4, "offsetof struct B c");
+// CHECK-NEXT: _Static_assert(__builtin_offsetof(struct B, flag) == 6, "offsetof struct B flag");
+// CHECK-NEXT: _Static_assert(sizeof(T) == 4, "sizeof T");
+// CHECK-NEXT: _Static_assert(_Alignof(T) == 4, "_Alignof T");
+// CHECK-NEXT: _Static_assert(__builtin_offsetof(T, a) == 0, "offsetof T a");
+// CHECK-NEXT: _Static_assert(sizeof(T2) == 4, "sizeof T2");
+// CHECK-NEXT: _Static_assert(_Alignof(T2) == 4, "_Alignof T2");
+// CHECK-NEXT: _Static_assert(sizeof(CV) == 4, "sizeof CV");
+// CHECK-NEXT: _Static_assert(_Alignof(CV) == 2, "_Alignof CV");
+// CHECK-NEXT: _Static_assert(__builtin_offsetof(CV, a) == 0, "offsetof CV a");
+// CHECK-NEXT: _Static_assert(__builtin_offsetof(CV, b) == 2, "offsetof CV b");
+// CHECK-NEXT: _Static_assert(sizeof(PT) == 8, "sizeof PT");
+// CHECK-NEXT: _Static_assert(_Alignof(PT) == 8, "_Alignof PT");
+// CHECK-NEXT: _Static_assert(sizeof(A16) == 4, "sizeof A16");
+// CHECK-NEXT: _Static_assert(_Alignof(A16) == 16, "_Alignof A16");
+// CHECK-NEXT: _Static_assert(sizeof(FA) == 4, "sizeof FA");
+// CHECK-NEXT: _Static_assert(_Alignof(FA) == 16, "_Alignof FA");
+// CHECK-NEXT: _Static_assert(sizeof(VL) == 24, "sizeof VL");
+// CHECK-NEXT: _Static_assert(_Alignof(VL) == 8, "_Alignof VL");
+// CHECK-NEXT: _Static_assert(sizeof(Arr) == 12, "sizeof Arr");
+// CHECK-NEXT: _Static_assert(_Alignof(Arr) == 4, "_Alignof Arr");
+// CHECK-NEXT: _Static_assert(sizeof(VLong) == 8, "sizeof VLong");
+// CHECK-NEXT: _Static_assert(_Alignof(VLong) == 8, "_Alignof VLong");
+// CHECK-NEXT: _Static_assert(sizeof(enum G) == 4, "sizeof enum G");
+// CHECK-NEXT: _Static_assert(_Alignof(enum G) == 4, "_Alignof enum G");
+// CHECK-NEXT: _Static_assert((unsigned long long)(G0) == 0x0ULL && ((G0) <= 0) == 1, "value G0");
+// CHECK-NEXT: _Static_assert(_Generic(G0, int: 1, default: 0), "clang: type G0");
+// CHECK-NEXT: _Static_assert((unsigned long long)(G1) == 0x80000000ULL && ((G1) <= 0) == 0, "value G1");
+// CHECK-NEXT: _Static_assert(_Generic(G1, unsigned int: 1, default: 0), "clang: type G1");
+// CHECK-NEXT: _Static_assert(sizeof(enum K) == 8, "sizeof enum K");
+// CHECK-NEXT: _Static_assert(_Alignof(enum K) == 8, "_Alignof enum K");
+// CHECK-NEXT: _Static_assert((unsigned long long)(K0) == 0xffffffffffffffffULL && ((K0) <= 0) == 1, "value K0");
+// CHECK-NEXT: _Static_assert(_Generic(K0, int: 1, default: 0), "clang: type K0");
+// CHECK-NEXT: _Static_assert((unsigned long long)(K1) == 0x100000000ULL && ((K1) <= 0) == 0, "value K1");
+// CHECK-NEXT: _Static_assert(_Generic(K1, long: 1, default: 0), "clang: type K1");
+// CHECK-NEXT: _Static_assert(sizeof(enum Q8) == 1, "sizeof enum Q8");
+// CHECK-NEXT: _Static_assert(_Alignof(enum Q8) == 1, "_Alignof enum Q8");
+// CHECK-NEXT: _Static_assert((unsigned long long)(Q0) == 0x1ULL && ((Q0) <= 0) == 0, "value Q0");
+// CHECK-NEXT: _Static_assert(_Generic(Q0, int: 1, default: 0), "clang: type Q0");
+// CHECK-NEXT: _Static_assert((unsigned long long)(Q1) == 0xc8ULL && ((Q1) <= 0) == 0, "value Q1");
+// CHECK-NEXT: _Static_assert(_Generic(Q1, int: 1, default: 0), "clang: type Q1");
+// CHECK-NEXT: _Static_assert(sizeof(enum N) == 16, "sizeof enum N");
+// CHECK-NEXT: _Static_assert(_Alignof(enum N) == 16, "_Alignof enum N");
+// CHECK-NEXT: _Static_assert((unsigned long long)(N0) == 0xffffffffffffffffULL && ((N0) <= 0) == 1, "clang: value N0");
+// CHECK-NEXT: _Static_assert(_Generic(N0, int: 1, default: 0), "clang: type N0");
+// CHECK-NEXT: _Static_assert((unsigned long long)(N1) == 0x8000000000000000ULL && ((N1) <= 0) == 1, "clang: value N1");
+// CHECK-NEXT: _Static_assert(_Generic(N1, long long: 1, default: 0), "clang: type N1");
+// CHECK-NEXT: _Static_assert((unsigned long long)(H0) == 0x8000000000000000ULL && ((H0) <= 0) == 1, "value H0");
+// CHECK-NEXT: _Static_assert(_Generic(H0, long: 1, default: 0), "clang: type H0");
+// CHECK-NEXT: _Static_assert((unsigned long long)(H1) == 0x7fffffffffffffffULL && ((H1) <= 0) == 0, "value H1");
+// CHECK-NEXT: _Static_assert(_Generic(H1, long: 1, default: 0), "clang: type H1");
+// CHECK-NEXT: _Static_assert((unsigned long long)(TE0) == 0x0ULL && ((TE0) <= 0) == 1, "value TE0");
+// CHECK-NEXT: _Static_assert(_Generic(TE0, int: 1, default: 0), "clang: type TE0");
+// CHECK-NEXT: _Static_assert(sizeof(TE) == 4, "sizeof TE");
+// CHECK-NEXT: _Static_assert(_Alignof(TE) == 4, "_Alignof TE");
