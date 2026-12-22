@@ -22,7 +22,12 @@ assertions whose message starts with `clang: ` go to Clang alone.
 
 The inputs: each fixture of the expectation file, as utils/measure-layout.py writes its C (its
 declarations, without the measurements), on each target it has expectations for; and each C
-file of --inputs, on the target its `RUN:` lines name with `--target=`.
+file of --inputs, once for each `%subc` of its `RUN:` lines, on the target it names with
+`--target=` and with the options of it that can change a layout passed on to both runs of subc
+(`-D`, `-U`, `-I`, `-iquote`, `-isystem`, `-idirafter`, `-nostdinc`, `-nostdlibinc`, `-undef`,
+`--sysroot=`, `-isysroot`, `-mmacosx-version-min=`; `%S` is the file's directory). Its options
+that change nothing the check sees (`-fsyntax-only`, `-c`, `-Xsubc-layout-asserts`, `-w`,
+`-pedantic`, `-Wsystem-headers`, `-ferror-limit=`) are left out; any other fails the check.
 - A negative input (a fixture expected to be an error; a file whose `RUN:` line runs `! %subc`)
   must give an error from subc and no assertion. Nothing is compiled.
 - A positive input must give no error from subc, and assertions: for a fixture, the `sizeof` and
@@ -43,10 +48,16 @@ from it on a layout as the expectation file records it (its comment `# TARGET: G
 disagree; Clang gives ...`) or a file of --inputs does (its lines `LAYOUT-DIFFERS: TARGET
 MESSAGE`): such a failed assertion is reported as a disagreement. Any other failure, an error
 outside the assertions (in the preprocessed text), a line of subc's output that is no
-assertion, a process that fails or exceeds its time limit, fails the check.
+assertion, a process that fails or exceeds its time limit, fails the check; so does a
+`LAYOUT-DIFFERS:` line that excused no failure of the other compiler, when that compiler is there.
 
-Each process runs with a time limit and, on Linux, an address space of 4 GB at most; but a subc
-built with a sanitizer, which reserves terabytes of address space, runs without that limit.
+Each process runs with a time limit, in a session of its own that is killed whole when the limit
+is exceeded (so that no `cc1` outlives its driver), and, on Linux, with an address space of 4 GB
+at most; but a subc built with a sanitizer, which reserves terabytes of address space, runs
+without that limit. The inputs are checked by worker processes, each with one thread, which
+start the processes. subc runs with SDKROOT set to the constructed SDK of the FileCheck tests and
+without MACOSX_DEPLOYMENT_TARGET, as the FileCheck tests run it; the compilers get the caller's
+environment.
 Prints the compilers of each target, one line per disagreement and per failure, and a summary;
 exits 1 if anything failed, 2 on bad arguments.
 """
@@ -55,9 +66,12 @@ import argparse
 import concurrent.futures
 import glob
 import importlib.util
+import multiprocessing
 import os
 import platform
 import re
+import shlex
+import signal
 import subprocess
 import sys
 import tempfile
@@ -117,34 +131,49 @@ def limit_child():
 
 
 class Runner:
-    """Runs processes with the time limit and, on Linux, the address space limit."""
+    """Runs processes with the time limit and, on Linux, the address space limit; subc with the
+    environment of the FileCheck tests, the compilers with the caller's."""
 
     def __init__(self, timeout):
         self.timeout = timeout
         self.limit = limit_child if resource is not None and sys.platform.startswith("linux") \
             else None
-        self.env = dict(os.environ)
-        self.env.pop("MACOSX_DEPLOYMENT_TARGET", None)
-        self.env["SDKROOT"] = TEST_SDK
+        self.subc_env = dict(os.environ)
+        self.subc_env.pop("MACOSX_DEPLOYMENT_TARGET", None)
+        self.subc_env["SDKROOT"] = TEST_SDK
 
-    def run(self, cmd, limit_memory=True):
+    def run(self, cmd, limit_memory=True, subc=False):
         """Run cmd; return (status, stdout, stderr), status None if it could not run or ran out
         of time, with the reason in stderr. Without limit_memory, its address space is not
-        limited."""
+        limited; with subc, it gets subc's environment. On a timeout its whole session is
+        killed."""
         try:
-            p = subprocess.run(cmd, capture_output=True, text=True, errors="replace",
-                               timeout=self.timeout, env=self.env,
-                               preexec_fn=self.limit if limit_memory else None)
+            p = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                 stderr=subprocess.PIPE, text=True, errors="replace",
+                                 env=self.subc_env if subc else None, start_new_session=True,
+                                 preexec_fn=self.limit if limit_memory else None)
         except FileNotFoundError:
             return None, "", f"cannot run {cmd[0]!r}"
-        except subprocess.TimeoutExpired:
-            return None, "", f"`{' '.join(cmd)}` ran out of time ({self.timeout} s)"
         except OSError as e:
             return None, "", f"cannot run {cmd[0]!r}: {e}"
+        try:
+            out, err = p.communicate(timeout=self.timeout)
+        except subprocess.TimeoutExpired:
+            kill_session(p)
+            p.communicate()
+            return None, "", f"`{' '.join(cmd)}` ran out of time ({self.timeout} s)"
         if p.returncode < 0:
-            return None, p.stdout, f"`{' '.join(cmd)}` was killed by signal {-p.returncode}" + \
-                (f"\n{p.stderr.strip()}" if p.stderr.strip() else "")
-        return p.returncode, p.stdout, p.stderr
+            return None, out, f"`{' '.join(cmd)}` was killed by signal {-p.returncode}" + \
+                (f"\n{err.strip()}" if err.strip() else "")
+        return p.returncode, out, err
+
+
+def kill_session(p):
+    """Kill the process p and every process of its session (p leads it)."""
+    try:
+        os.killpg(p.pid, signal.SIGKILL)
+    except (ProcessLookupError, PermissionError, AttributeError):
+        p.kill()
 
 
 # ---------------------------------------------------------------------------------------------
@@ -230,13 +259,17 @@ def compiler_report(chosen, host_os):
 class Input:
     """A C source to check on one target."""
 
-    def __init__(self, name, target, source, negative, required, differs):
+    def __init__(self, name, target, source, negative, required, differs, options=(),
+                 problem=None, stale_check=False):
         self.name = name  # for the messages
         self.target = target  # None if a file names none
         self.source = source  # the C text of a fixture, or the path of a file
         self.negative = negative  # whether subc must report an error
         self.required = required  # a fixture's messages that must be among the assertions
         self.differs = differs  # messages the other compiler than the reference may fail
+        self.options = list(options)  # passed to both runs of subc
+        self.problem = problem  # why the input cannot be checked, or None
+        self.stale_check = stale_check  # whether each of differs must excuse a failure
 
 
 def parse_fields(tokens):
@@ -320,6 +353,58 @@ def fixture_inputs(mod, text):
     return out
 
 
+# The options of a `%subc` of a RUN: line that are passed on, with their argument in the next
+# token; those that are passed on as one token, exactly or by their prefix; and those left out.
+PASSED_WITH_ARG = {"-D", "-U", "-I", "-iquote", "-isystem", "-idirafter", "-isysroot"}
+PASSED_EXACT = {"-nostdinc", "-nostdlibinc", "-undef"}
+PASSED_PREFIX = ("-D", "-U", "-I", "--sysroot=", "-mmacosx-version-min=")
+IGNORED_EXACT = {"-fsyntax-only", "-c", "-Xsubc-layout-asserts", "-w", "-pedantic",
+                 "-Wsystem-headers"}
+IGNORED_PREFIX = ("-ferror-limit=",)
+
+
+def end_of_command(token):
+    """Whether a token of a RUN: line ends the command it is in."""
+    return token in ("|", "||", "&&", ";", "}", ")") or token.startswith((">", "2>", "<")) or \
+        token.endswith(";")
+
+
+def subc_commands(run, directory):
+    """[(target or None, [options passed on], problem or None)] of each `%subc` of a RUN: line,
+    `%S` replaced by directory."""
+    try:
+        tokens = shlex.split(run.replace("%S", directory))
+    except ValueError as e:
+        return [(None, [], f"the RUN: line cannot be read: {e}")]
+    out = []
+    for i, tok in enumerate(tokens):
+        if tok != "%subc":
+            continue
+        target, options, problem = None, [], None
+        j = i + 1
+        while j < len(tokens) and not end_of_command(tokens[j]) and problem is None:
+            t = tokens[j]
+            j += 1
+            if t == "%s":
+                continue
+            if t.startswith("--target="):
+                target = t.split("=", 1)[1]
+            elif t in PASSED_WITH_ARG:
+                if j == len(tokens) or end_of_command(tokens[j]):
+                    problem = f"the RUN: option {t!r} has no argument"
+                else:
+                    options += [t, tokens[j]]
+                    j += 1
+            elif t in PASSED_EXACT or t.startswith(PASSED_PREFIX):
+                options.append(t)
+            elif t in IGNORED_EXACT or t.startswith(IGNORED_PREFIX):
+                pass
+            else:
+                problem = f"the RUN: option {t!r} is not one the check passes on or leaves out"
+        out.append((target, options, problem))
+    return out
+
+
 def file_inputs(paths):
     """The Inputs of the C files of --inputs."""
     out = []
@@ -327,20 +412,23 @@ def file_inputs(paths):
         with open(path) as f:
             text = f.read()
         runs = re.findall(r"RUN:(.*)", text)
-        targets = []
+        directory = os.path.dirname(os.path.abspath(path))
+        commands = []
         for r in runs:
-            for t in re.findall(r"--target=(\S+)", r):
-                if t not in targets:
-                    targets.append(t)
+            for c in subc_commands(r, directory):
+                if c not in commands:
+                    commands.append(c)
         negative = any(re.search(r"!\s*%subc", r) for r in runs)
         differs = {}
         for t, msg in re.findall(r"LAYOUT-DIFFERS:\s*(\S+)\s+(.*?)\s*$", text, re.M):
             differs.setdefault(t, set()).add(msg)
         inside = os.path.abspath(path).startswith(ROOT + os.sep)
         name = os.path.relpath(path, ROOT) if inside else path
-        for t in targets:
-            out.append(Input(name, t, path, negative, None, differs.get(t, set())))
-        if not targets:
+        targeted = [c for c in commands if c[0] is not None or c[2] is not None]
+        for t, options, problem in targeted:
+            out.append(Input(name, t, path, negative, None, differs.get(t, set()), options,
+                             problem, stale_check=True))
+        if not targeted:
             out.append(Input(name, None, path, negative, None, set()))
     return out
 
@@ -369,8 +457,8 @@ def errors_of(stderr):
 
 
 def compile_with(runner, c, inp, preprocessed, asserts, workdir, tag):
-    """Compile the preprocessed text and the assertions for c; return ([disagreements],
-    [failures])."""
+    """Compile the preprocessed text and the assertions for c; return ([(who, message) of each
+    disagreement], [failures])."""
     mine = [(line, msg) for line, msg in asserts
             if c.family == "clang" or not msg.startswith("clang: ")]
     path = os.path.join(workdir, f"{tag}.{c.family}.i")
@@ -399,7 +487,7 @@ def compile_with(runner, c, inp, preprocessed, asserts, workdir, tag):
                 and 1 <= line <= len(mine)):
             msg = mine[line - 1][1]
             if msg in inp.differs and c.family != reference_family(inp.target):
-                agreed.append(f"{who}: {msg}")
+                agreed.append((who, msg))
             else:
                 failures.append(f"{who}: assertion failed: {msg}")
         else:
@@ -415,14 +503,16 @@ def sanitized(runner, subc, workdir):
     if runner.limit is None:
         return False
     empty = os.path.join(workdir, "empty.c")
-    status, _, err = runner.run([subc, "-fsyntax-only", "--target=x86_64-linux-gnu", empty])
-    return status != 0 and "Sanitizer" in err and \
-        runner.run([subc, "-fsyntax-only", "--target=x86_64-linux-gnu", empty], False)[0] == 0
+    cmd = [subc, "-fsyntax-only", "--target=x86_64-linux-gnu", empty]
+    status, _, err = runner.run(cmd, subc=True)
+    return status != 0 and "Sanitizer" in err and runner.run(cmd, False, subc=True)[0] == 0
 
 
 def check_input(runner, subc, limit_subc, chosen, inp, workdir, index):
     """Check one input on its target; return ([disagreements], [failures], assertion count).
     Without limit_subc, subc runs without the address space limit."""
+    if inp.problem is not None:
+        return [], [f"{inp.name}: {inp.problem}"], 0
     if inp.target is None:
         return [], [f"{inp.name}: no --target= on its RUN: lines"], 0
     tag = f"{index}"
@@ -433,7 +523,8 @@ def check_input(runner, subc, limit_subc, chosen, inp, workdir, index):
             f.write(inp.source)
     who = f"{inp.name} --target={inp.target}"
     status, out, err = runner.run([subc, "-fsyntax-only", "-Xsubc-layout-asserts",
-                                   f"--target={inp.target}", src], limit_subc)
+                                   f"--target={inp.target}"] + inp.options + [src], limit_subc,
+                                  subc=True)
     if status is None:
         return [], [f"{who}: subc: {err}"], 0
     errors = errors_of(err)
@@ -457,8 +548,8 @@ def check_input(runner, subc, limit_subc, chosen, inp, workdir, index):
         failures.append(f"{who}: no assertion")
     if failures:
         return [], failures, len(asserts)
-    status, preprocessed, err = runner.run([subc, "-E", f"--target={inp.target}", src],
-                                           limit_subc)
+    status, preprocessed, err = runner.run([subc, "-E", f"--target={inp.target}"] +
+                                           inp.options + [src], limit_subc, subc=True)
     if status != 0:
         return [], [f"{who}: subc -E: {err.strip() or f'status {status}'}"], len(asserts)
     agreed = []
@@ -466,7 +557,18 @@ def check_input(runner, subc, limit_subc, chosen, inp, workdir, index):
         a, f = compile_with(runner, c, inp, preprocessed, asserts, workdir, tag)
         agreed += a
         failures += f
-    return agreed, failures, len(asserts)
+    # A recorded difference that the other compiler, if it is there, no longer shows.
+    others = [c for c in chosen[inp.target] if c.family != reference_family(inp.target)]
+    if inp.stale_check and others:
+        excused = {msg for _, msg in agreed}
+        failures += [f"{who}, {others[0].name()}: LAYOUT-DIFFERS: {inp.target} {msg}: excused no "
+                     f"failure" for msg in sorted(inp.differs - excused)]
+    return [f"{w}: {msg}" for w, msg in agreed], failures, len(asserts)
+
+
+def check_task(task):
+    """check_input() of a tuple of its arguments, for the worker processes."""
+    return check_input(*task)
 
 
 def main(argv=None):
@@ -506,11 +608,16 @@ def main(argv=None):
         limit_subc = not sanitized(runner, args.subc, workdir)
         if not limit_subc:
             print("subc is built with a sanitizer: it runs without the address space limit")
-        with concurrent.futures.ThreadPoolExecutor(max_workers=args.jobs) as pool:
-            results = list(pool.map(
-                lambda ij: check_input(runner, args.subc, limit_subc, chosen, ij[1], workdir,
-                                       ij[0]),
-                enumerate(inputs)))
+        # Processes, not threads: each worker has one thread, so that the address space limit
+        # is set safely between fork and exec. On Linux they are forked, all before the pool
+        # starts its own thread; elsewhere started afresh.
+        tasks = [(runner, args.subc, limit_subc, chosen, inp, workdir, i)
+                 for i, inp in enumerate(inputs)]
+        context = "fork" if sys.platform.startswith("linux") else "spawn"
+        with concurrent.futures.ProcessPoolExecutor(
+                max_workers=max(1, min(args.jobs, len(tasks))),
+                mp_context=multiprocessing.get_context(context)) as pool:
+            results = list(pool.map(check_task, tasks))
 
     agreed = [a for r in results for a in r[0]]
     failures = [f for r in results for f in r[1]]

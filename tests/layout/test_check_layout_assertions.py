@@ -15,6 +15,7 @@ import shlex
 import subprocess
 import sys
 import tempfile
+import time
 from typing import Dict, List, Optional
 
 sys.dont_write_bytecode = True
@@ -85,13 +86,19 @@ class Case:
 
     def run(self, env: Optional[Dict[str, str]] = None, inputs: Optional[List[str]] = None,
             host: str = "linux", extra: Optional[List[str]] = None):
+        """Run the script; the result has its pid as `pid`."""
         e = {k: v for k, v in os.environ.items() if not k.startswith("FAKE_")}
         e["PATH"] = self.bin
         e["FAKE_LOG"] = self.log
         e.update(env or {})
         cmd = [sys.executable, "-B", SCRIPT, "--subc", self.subc, "--expected", self.expected,
                "--host-os", host, "--inputs"] + (inputs or []) + (extra or [])
-        return subprocess.run(cmd, capture_output=True, text=True, env=e)
+        with subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                              env=e) as proc:
+            out, err = proc.communicate()
+        p = subprocess.CompletedProcess(cmd, proc.returncode, out, err)
+        p.pid = proc.pid
+        return p
 
     def compiled(self) -> List[str]:
         """The compilations logged: `NAME TARGET FAMILY`, sorted, each once."""
@@ -293,6 +300,92 @@ def case_input_file_without_target(c: Case) -> None:
     expect_failed(c, "an input without a target", p, "no --target= on its RUN: lines")
 
 
+def case_input_options(c: Case) -> None:
+    # The options of the RUN: line that can change a layout reach both runs of subc, `%S` the
+    # file's directory; those that change nothing the check sees are left out.
+    path = c.write_input(
+        "// RUN: %subc --target=x86_64-linux-gnu -DX=1 -I %S/inc -isystem %S/sys -nostdinc "
+        "-fsyntax-only -w -ferror-limit=0 -Xsubc-layout-asserts %s 2>&1 | %filecheck %s\n"
+        "struct S { int a; };\n")
+    log = os.path.join(c.tmp, "subc.txt")
+    p = c.run({"FAKE_SUBC_LOG": log}, inputs=[path])
+    expect_ok(c, "the options of the RUN: line", p)
+    with open(log) as f:
+        runs = [l.split()[1:] for l in f.read().splitlines() if l.split()[-1] == path]
+    options = ["-DX=1", "-I", f"{c.tmp}/inc", "-isystem", f"{c.tmp}/sys", "-nostdinc"]
+    for what in ("-E", "-Xsubc-layout-asserts"):
+        run = next((r for r in runs if what in r), None)
+        check(run is not None and run[-1 - len(options):-1] == options and "-w" not in run and
+              not any(a.startswith("-ferror-limit") for a in run),
+              f"the options of the RUN: line: subc {what} gets them", repr(runs))
+
+
+def case_input_unsupported_option(c: Case) -> None:
+    path = c.write_input(
+        "// RUN: %subc --target=x86_64-linux-gnu -pedantic-errors -fsyntax-only "
+        "-Xsubc-layout-asserts %s | %filecheck %s\n"
+        "struct S { int a; };\n")
+    p = c.run(inputs=[path])
+    expect_failed(c, "an option the check does not pass on", p,
+                  f"FAIL {path}: the RUN: option '-pedantic-errors' is not one the check passes "
+                  "on or leaves out\n")
+
+
+def case_stale_layout_differs(c: Case) -> None:
+    path = c.write_input(
+        "// RUN: %subc --target=x86_64-linux-gnu -fsyntax-only -Xsubc-layout-asserts %s\n"
+        "// LAYOUT-DIFFERS: x86_64-linux-gnu sizeof struct S\n"
+        "struct S { int a; };\n")
+    p = c.run(inputs=[path])
+    expect_failed(c, "a recorded difference that excuses nothing", p,
+                  f"FAIL {path} --target=x86_64-linux-gnu, clang --target=x86_64-linux-gnu: "
+                  "LAYOUT-DIFFERS: x86_64-linux-gnu sizeof struct S: excused no failure\n")
+    # Without the other compiler it cannot be told.
+    c.remove("clang")
+    p = c.run(inputs=[path])
+    expect_ok(c, "a recorded difference without the other compiler", p)
+
+
+def case_environments(c: Case) -> None:
+    # subc gets the environment of the FileCheck tests, the compilers the caller's.
+    p = c.run({"FAKE_MODE": "check-env", "SDKROOT": "caller-sdk",
+               "MACOSX_DEPLOYMENT_TARGET": "10.9"})
+    expect_ok(c, "the environments of subc and of the compilers", p,
+              "x86_64-linux-gnu: gcc, clang --target=x86_64-linux-gnu\n")
+
+
+def case_session_killed(c: Case) -> None:
+    # A compiler out of time is killed with the processes it started.
+    pid_file = os.path.join(c.tmp, "child.pid")
+    p = c.run({"FAKE_MODE": "hang-child", "FAKE_CHILD_PID": pid_file},
+              extra=["--timeout", "2"])
+    expect_failed(c, "a compiler out of time, with a child", p, "ran out of time (2.0 s)")
+    with open(pid_file) as f:
+        pid = int(f.read())
+    alive = True
+    for _ in range(50):
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            alive = False
+            break
+        time.sleep(0.1)
+    if alive:
+        os.kill(pid, 9)
+    check(not alive, "the child of a compiler out of time is killed")
+
+
+def case_worker_processes(c: Case) -> None:
+    # The inputs are checked by worker processes, not by the script's own process.
+    log = os.path.join(c.tmp, "subc.txt")
+    p = c.run({"FAKE_SUBC_LOG": log})
+    expect_ok(c, "worker processes", p)
+    with open(log) as f:
+        parents = {l.split()[0] for l in f.read().splitlines() if "-Xsubc-layout-asserts" in l}
+    check(bool(parents) and str(p.pid) not in parents,
+          "worker processes: subc is started by a worker", f"{p.pid} {parents}")
+
+
 def case_address_limit(c: Case) -> None:
     if not sys.platform.startswith("linux"):
         print("address_limit: skipped, the limit applies on Linux only")
@@ -332,6 +425,12 @@ CASES = [
     ("input_file", case_input_file),
     ("input_file_negative", case_input_file_negative),
     ("input_file_without_target", case_input_file_without_target),
+    ("input_options", case_input_options),
+    ("input_unsupported_option", case_input_unsupported_option),
+    ("stale_layout_differs", case_stale_layout_differs),
+    ("environments", case_environments),
+    ("session_killed", case_session_killed),
+    ("worker_processes", case_worker_processes),
     ("address_limit", case_address_limit),
     ("sanitized_subc", case_sanitized_subc),
 ]

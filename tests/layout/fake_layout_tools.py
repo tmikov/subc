@@ -25,17 +25,26 @@ FAKE_MODE changes what the compilers do when they compile (not when they are pro
   error-before  an error at line 2 of the file, before the assertions, status 1;
   fail-quiet    status 1 without an error;
   crash         kills itself with SIGKILL;
-  hang          sleeps 30 seconds.
+  hang          sleeps 30 seconds;
+  hang-child    the first compilation to create the file FAKE_CHILD_PID starts a process that
+                sleeps 30 seconds, writes its pid to that file, and sleeps 30 seconds; the
+                others are as in good.
 and what subc does: subc-malformed adds a line that is no assertion; subc-no-error accepts a
 source that holds `fixture bad`; subc-asserts-after-error prints its assertions after that
 error; subc-sanitized aborts as a subc built with AddressSanitizer does under a limit of its
 address space. In the mode require-limit, subc and the compilers report an error if their
-address space is not limited.
+address space is not limited; in the mode check-env, subc reports an error unless SDKROOT names
+the constructed SDK of the FileCheck tests and MACOSX_DEPLOYMENT_TARGET is not set, and the
+compilers (probed or compiling) fail unless SDKROOT is `caller-sdk`.
+
+subc appends a line `PPID ARGS...` (the pid of its parent and its arguments) to the file
+FAKE_SUBC_LOG if it is set.
 """
 
 import os
 import resource
 import signal
+import subprocess
 import sys
 import time
 
@@ -80,6 +89,14 @@ def subc(args):
     with open(path) as f:
         text = f.read()
     mode = os.environ.get("FAKE_MODE", "good")
+    if os.environ.get("FAKE_SUBC_LOG"):
+        with open(os.environ["FAKE_SUBC_LOG"], "a") as f:
+            f.write(" ".join([str(os.getppid())] + args) + "\n")
+    if mode == "check-env" and (
+            not os.environ.get("SDKROOT", "").endswith("macos-bare-sdk") or
+            "MACOSX_DEPLOYMENT_TARGET" in os.environ):
+        sys.stderr.write(f"{path}:1:1: error: not the environment of the FileCheck tests\n")
+        return 1
     if mode == "subc-sanitized" and limited():
         sys.stderr.write("==1==ERROR: AddressSanitizer failed to allocate 0xdfff0001000 bytes\n")
         sys.stderr.flush()
@@ -127,6 +144,9 @@ def identity(name, args):
 def compiler(name, args):
     arch, system, family = identity(name, args)
     target = TARGETS[(arch, system)]
+    if os.environ.get("FAKE_MODE") == "check-env" and os.environ.get("SDKROOT") != "caller-sdk":
+        sys.stderr.write("error: not the caller's environment\n")
+        return 1
     if "-dM" in args:
         print("#define __GNUC__ 4")
         print(f"#define __{arch}__ 1")
@@ -148,6 +168,16 @@ def compiler(name, args):
         os.kill(os.getpid(), signal.SIGKILL)
     if mode == "hang":
         time.sleep(30)
+    if mode == "hang-child":
+        try:
+            fd = os.open(os.environ["FAKE_CHILD_PID"], os.O_WRONLY | os.O_CREAT | os.O_EXCL)
+        except FileExistsError:
+            fd = None
+        if fd is not None:
+            child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
+            os.write(fd, str(child.pid).encode())
+            os.close(fd)
+            time.sleep(30)
     fail = set()
     for item in os.environ.get("FAKE_FAIL", "").split("|"):
         if "=" in item:
