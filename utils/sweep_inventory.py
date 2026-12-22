@@ -58,10 +58,14 @@ OPAQUE_TYPES = {"BlockPointerType", "FunctionProtoType", "FunctionNoProtoType", 
 VA_LIST_TAG = "struct __va_list_tag"
 # What Clang adds to the type of a function that does not return; subc's types do not have it.
 NORETURN = " __attribute__((noreturn))"
+# The same of a parameter, a block that its function does not keep.
+NOESCAPE = "__attribute__((noescape)) "
 # A `typeof` in the spelling of a type, which stands for a type that it does not tell.
 TYPEOF_RE = re.compile(r"\b(?:__)?typeof(?:__|_unqual)? ?\(")
 # An unnamed structure, union or enumeration in the spelling of a type, but for the keyword.
 PLACE_RE = re.compile(r"(?:[^() ]+::)*" + UNNAMED + r"[^\n]*?:\d+:\d+\)")
+# Where parentheses of a declarator open in the spelling of a type: no parameter starts so.
+DECLARATOR_RE = re.compile(r"(?<![\w$])\((?=[(\[*^])")
 # A tag in the spelling of a type.
 TAG_RE = re.compile(r"\b(struct|union|enum) [\w$]+")
 # The words and the punctuation of the spelling of a type.
@@ -133,6 +137,26 @@ def with_known_bounds(text):
     return "".join(out) + text[start:]
 
 
+def without_parentheses(text):
+    """The spelling of a type without the parentheses of a declarator that change nothing, which
+    the AST keeps and subc does not: `char (*)` is `char *`."""
+    at = 0
+    while True:
+        m = DECLARATOR_RE.search(text, at)
+        if not m:
+            return text
+        start, at = m.start(), m.start() + 1
+        depth = 0
+        for end in range(start, len(text)):
+            depth += (text[end] == "(") - (text[end] == ")")
+            if depth == 0:
+                break
+        # Those around a pointer are needed before the bound or the parameters that follow.
+        if text[start + 1] in "([" or text[end + 1:].lstrip()[:1] not in ("(", "["):
+            text = text[:start] + text[start + 1:end] + text[end + 1:]
+            at = start
+
+
 def spelling(spelled):
     """The type of a declaration, from its spelling in the AST, as subc writes types: `struct
     (unnamed)` for a structure without a tag. A `typeof` that the AST does not resolve, one inside
@@ -141,7 +165,9 @@ def spelling(spelled):
     text = spelled["qualType"]
     if TYPEOF_RE.search(text):
         text = spelled.get("desugaredQualType", text)
-    text = with_known_bounds(PLACE_RE.sub("(unnamed)", text.replace(NORETURN, "")))
+    text = with_known_bounds(PLACE_RE.sub("(unnamed)", text.replace(NORETURN, "")
+                                               .replace(NOESCAPE, "")))
+    text = without_parentheses(text)
     return text.replace(VA_LIST_TAG, rc.reached("__builtin_va_list", "[0]", True))
 
 

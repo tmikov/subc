@@ -301,6 +301,15 @@ def case_inventory(c: Case) -> None:
             ("int (*)[n[0] + 1]", "int (*)[*]"), ("int[*]", "int[*]"), ("char[]", "char[]"),
             ("void (int) __attribute__((noreturn))", "void (int)"),
             ("void (*(int))(void) __attribute__((noreturn))", "void (*(int))(void)"),
+            ("void (int, __attribute__((noescape)) void (^)(int))", "void (int, void (^)(int))"),
+            ("char (*)", "char *"), ("char (*const)", "char *const"), ("char (*(*))", "char **"),
+            ("int (*[3])", "int *[3]"), ("int ([3])", "int [3]"), ("char ((*))[3]", "char (*)[3]"),
+            ("int ((*)[2])[3]", "int (*)[2][3]"), ("int ((*[2])(void))", "int (*[2])(void)"),
+            ("int ((int))", "int (int)"), ("int (*(*))[2]", "int (**)[2]"),
+            ("int (char (*), int (*)(int))", "int (char *, int (*)(int))"),
+            ("void (*(*)(int))(int)", "void (*(*)(int))(int)"), ("int ()", "int ()"),
+            ("int (^(*))(void)", "int (^*)(void)"), ("void () __attribute__((ms_abi))",
+                                                     "void () __attribute__((ms_abi))"),
             ("struct __va_list_tag *", VA_LIST), ("enum R::" + unnamed("u1")[7:], "enum (unnamed)"),
             ("typeof (x) *", "typeof (x) *"), ("struct typeof_s", "struct typeof_s")):
         found = sweep_inventory.spelling({"qualType": spelled})
