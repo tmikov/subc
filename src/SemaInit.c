@@ -86,8 +86,8 @@ Init *Sema_stringInit(Sema *s, Expr *literal, QualType *type) {
   uint64_t length = str->u.string.length;
   uint64_t copied = length + 1;
   if (ArrayType_bound(*type) == ARRAY_BOUND_UNKNOWN) {
-    *type =
-        TypeTable_array(s->types, ArrayType_element(*type), ARRAY_BOUND_CONSTANT, length + 1, NULL);
+    *type = TypeTable_array(
+        s->types, ArrayType_elementAsWritten(*type), ARRAY_BOUND_CONSTANT, length + 1, NULL);
   } else {
     uint64_t size = ArrayType_size(*type);
     if (length > size) {
@@ -370,7 +370,11 @@ static Init *arrayInitializer(Sema *s, Decl *decl, Expr *init) {
         type,
         from);
     decl->type = TypeTable_array(
-        s->types, ArrayType_element(type), ARRAY_BOUND_CONSTANT, ArrayType_size(from), NULL);
+        s->types,
+        ArrayType_elementAsWritten(type),
+        ARRAY_BOUND_CONSTANT,
+        ArrayType_size(from),
+        NULL);
     return Sema_exprInit(s, init, decl->type);
   }
   if (!error) {

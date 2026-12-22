@@ -748,6 +748,12 @@ QualType PointerType_pointeeAsWritten(QualType t);
 /// \return the canonical element type, with the qualifiers of \p t.
 QualType ArrayType_element(QualType t);
 
+/// \param t A type whose canonical type is an array type (a TY_ALIGNED one looked through).
+/// \return the element type with its sugar, and with the qualifiers of \p t: the typedefs and
+///   typeofs that name the array type are looked through, those of the element kept (`'const T'`
+///   after `typedef T A[]; const A a;`).
+QualType ArrayType_elementAsWritten(QualType t);
+
 /// \param t A type whose canonical type is a complex type (a TY_ALIGNED one looked through).
 /// \return its element type, a built-in real floating or integer type, unqualified.
 QualType ComplexType_element(QualType t);
