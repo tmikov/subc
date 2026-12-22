@@ -272,8 +272,10 @@ void Sema_finishEnum(Sema *s, Decl *tag, const AttrList *attrs) {
     EnumValue *converted = count ? xmallocArray(count, sizeof(EnumValue)) : NULL;
     // GCC's values are known only while implicit increments follow the first wrapped constant:
     // a value written after it may be computed from it (`K2 = K1`) and is Clang's. Then the
-    // layout is counted with Clang's values throughout, which never gives a size neither
-    // compiler gives.
+    // layout is counted with Clang's values throughout, as before wrapped constants were
+    // marked. That can still give a size neither compiler gives: with a written
+    // ULLONG_MAX after a wrapped constant, the Linux rules see Clang's negative value and
+    // pick 128 bits, where GCC (whose value is not negative) and Clang both give 8 bytes.
     bool gccValues = true;
     for (size_t i = 0, wrapped = 0; i < count; ++i) {
       if (consts[i]->u.enumConst.wrapped)
