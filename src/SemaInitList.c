@@ -650,7 +650,8 @@ void InitChecker_checkArray(
       SourceMgr_reportWarning(
           c->s->sm, il->lbrace, WARN_ZERO_LENGTH_ARRAY, "zero size arrays are an extension");
     }
-    *type = TypeTable_array(c->s->types, elemType, ARRAY_BOUND_CONSTANT, max, NULL);
+    *type = TypeTable_array(
+        c->s->types, ArrayType_elementAsWritten(*type), ARRAY_BOUND_CONSTANT, max, NULL);
   }
 }
 

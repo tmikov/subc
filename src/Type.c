@@ -848,6 +848,13 @@ QualType ArrayType_element(QualType t) {
   return QualType_withQuals(canonArray(t)->u.array.elem, t.type->canon.quals | t.quals);
 }
 
+QualType ArrayType_elementAsWritten(QualType t) {
+  QualType bare = desugarTop(t);
+  if (bare.type->kind != TY_ARRAY)
+    return ArrayType_element(t);
+  return QualType_withQuals(bare.type->u.array.elem, bare.quals);
+}
+
 QualType ComplexType_element(QualType t) {
   const Type *c = QualType_canonBase(t);
   assert(c->kind == TY_COMPLEX && "not a complex type");
