@@ -167,9 +167,10 @@ static void assertConstant(Asserter *a, const Decl *c) {
   Int128 v = c->u.enumConst.value;
   bool atMostZero = Int128_isZero(v) ||
       (TypeTable_isSignedInteger(a->s_->types, c->type) && Int128_isNegative(v));
-  // Beyond 64 bits GCC keeps the values that Clang truncates.
+  // Beyond 64 bits GCC keeps the values that Clang truncates; past the largest type it keeps
+  // incrementing where Clang wraps.
   QualType compatible = EnumType_compatibleType(c->u.enumConst.enumType);
-  const char *prefix = QualType_sizeOf(compatible) > 8 ? "clang: " : "";
+  const char *prefix = QualType_sizeOf(compatible) > 8 || c->u.enumConst.wrapped ? "clang: " : "";
   StringBuffer_appendSprintf(
       a->out_,
       "_Static_assert((unsigned long long)(%s) == 0x%" PRIx64

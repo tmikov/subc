@@ -90,8 +90,11 @@ static QualType nextLargerType(Sema *s, QualType t) {
 /// \param last The constant before it.
 /// \param fixed Whether the enumeration has a fixed underlying type.
 /// \param type Receives the type.
+/// \param wrapped Receives whether the value is Clang's wrap of the increment at 64 bits, or
+///   follows one (GCC's value is 2^64 more).
 /// \return the value.
-static Int128 nextValue(Sema *s, SMLoc loc, const Decl *last, bool fixed, QualType *type) {
+static Int128
+nextValue(Sema *s, SMLoc loc, const Decl *last, bool fixed, QualType *type, bool *wrapped) {
   QualType lastType = last->type;
   Int128 lastValue = last->u.enumConst.value;
   unsigned width = widthOf(s, lastType);
@@ -99,6 +102,7 @@ static Int128 nextValue(Sema *s, SMLoc loc, const Decl *last, bool fixed, QualTy
   Int128 next = Int128_truncate(Int128_add(lastValue, Int128_fromU64(1)), width, isSigned);
   bool overflow = isSigned ? Int128_scmp(next, lastValue) < 0 : Int128_ucmp(next, lastValue) < 0;
   *type = lastType;
+  *wrapped = last->u.enumConst.wrapped;
   if (!overflow)
     return next;
   QualType larger = nextLargerType(s, lastType);
@@ -117,6 +121,8 @@ static Int128 nextValue(Sema *s, SMLoc loc, const Decl *last, bool fixed, QualTy
           digits,
           lastType);
     } else {
+      // GCC goes on in a wider type, up to 128 bits.
+      *wrapped = width == 64;
       SourceMgr_reportWarning(
           s->sm,
           loc,
@@ -188,6 +194,7 @@ void Sema_actOnEnumerator(Sema *s, Ident *id, SMRange range, Expr *value, const 
   Int128 v = Int128_fromU64(0);
   ConstValue cv;
   bool hasValue = false;
+  bool wrapped = false;
   if (value) {
     ConstStatus status = Sema_checkConstant(s, value, CONST_ENUMERATOR, &cv);
     hasValue = status == CONST_STATUS_ICE || status == CONST_STATUS_FOLDED;
@@ -195,13 +202,14 @@ void Sema_actOnEnumerator(Sema *s, Ident *id, SMRange range, Expr *value, const 
   if (hasValue)
     v = valueOf(s, loc, &cv, headType, &type);
   else if (f->lastConst)
-    v = nextValue(s, loc, f->lastConst, fixed, &type);
+    v = nextValue(s, loc, f->lastConst, fixed, &type, &wrapped);
   else
     type = fixed ? headType : TypeTable_builtin(s->types, TY_INT);
 
   Decl *d = Decl_create(s->alloc, DECL_ENUM_CONST, id, range, range, type);
   Decl_setEnumValue(d, s->types, type, v);
   d->u.enumConst.enumType = f->type;
+  d->u.enumConst.wrapped = wrapped;
   if (!Sema_declare(s, d)) {
     f->lastConst = NULL;
     return;
@@ -267,6 +275,7 @@ void Sema_finishEnum(Sema *s, Decl *tag, const AttrList *attrs) {
       values[i].lo = v.lo;
       values[i].hi = v.hi;
       values[i].isUnsigned = !TypeTable_isSignedInteger(s->types, consts[i]->type);
+      values[i].wrapped = consts[i]->u.enumConst.wrapped;
     }
     QualType modeType;
     if (mode && Sema_enumModeType(s, mode, &modeType)) {

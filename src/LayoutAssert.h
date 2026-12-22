@@ -38,7 +38,8 @@
 /// Clang's rule, which GCC does not follow: the message of the type assertion starts with
 /// `clang: `, for Clang alone. So does the message of the value of a constant of an enumeration
 /// whose compatible type is wider than 64 bits (on the Linux targets, where GCC keeps the values
-/// that Clang, and subc, truncate to 64 bits).
+/// that Clang, and subc, truncate to 64 bits), and of a constant whose implicit increment Clang
+/// wrapped past the largest type, or that follows one (GCC's value is 2^64 more).
 ///
 /// Nothing at all is written for a translation unit with an error; warnings do not matter.
 

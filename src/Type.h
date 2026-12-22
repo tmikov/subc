@@ -156,6 +156,9 @@ typedef struct EnumValue {
   uint64_t hi;
   /// Whether the type of the value is unsigned.
   bool isUnsigned;
+  /// Whether the value is Clang's wrap, at 64 bits, of an implicit increment past the largest
+  /// type (`incremented enumerator value ... is not representable`): GCC's value is 2^64 more.
+  bool wrapped;
 } EnumValue;
 
 /// Append the size expression of a variable length array to \p out, as Clang prints it in the
@@ -850,7 +853,9 @@ QualType TypedefType_underlying(QualType t);
 /// `long` (signed if a value is negative, unsigned otherwise). Beyond `long` the target decides,
 /// as its reference compiler does: on the Linux targets `unsigned __int128` or `__int128`
 /// (GCC: `{-1, 0xffffffffffffffffUL}` is `__int128`, 16/16), on the macOS targets `unsigned long
-/// long` or `long long` (Clang: 8/8).
+/// long` or `long long` (Clang: 8/8). On the Linux targets the type is chosen for GCC's values,
+/// which differ from Clang's for a wrapped value (EnumValue::wrapped): after
+/// `0xffffffffffffffffUL`, GCC's 2^64 makes the enumeration `unsigned __int128`.
 ///
 /// The constants' types and values are Clang's on every target, whatever the compatible type:
 /// `int` if the value fits `int`, else the type Clang chooses for the enumeration (`long long`
