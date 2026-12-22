@@ -855,7 +855,8 @@ QualType TypedefType_underlying(QualType t);
 /// (GCC: `{-1, 0xffffffffffffffffUL}` is `__int128`, 16/16), on the macOS targets `unsigned long
 /// long` or `long long` (Clang: 8/8). On the Linux targets the type is chosen for GCC's values,
 /// which differ from Clang's for a wrapped value (EnumValue::wrapped): after
-/// `0xffffffffffffffffUL`, GCC's 2^64 makes the enumeration `unsigned __int128`.
+/// `0xffffffffffffffffUL`, GCC's 2^64 makes the enumeration `unsigned __int128`. (Sema marks
+/// the values wrapped only when implicit increments alone follow the first of them.)
 ///
 /// The constants' types and values are Clang's on every target, whatever the compatible type:
 /// `int` if the value fits `int`, else the type Clang chooses for the enumeration (`long long`

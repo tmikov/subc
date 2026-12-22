@@ -284,6 +284,47 @@ static void testEnumsIncremented(void) {
   checkAsserts("arm64-apple-macos", kSrc, kWarnings, expected);
 }
 
+/// An enumerator with a value written after a wrapped constant may be computed from it (`K2 =
+/// K1`), with Clang's value where GCC's differs: the enumeration's layout is then counted with
+/// Clang's values, which give the size of both compilers here (8: GCC's values are 2^63, Clang's
+/// -2^63). The wrapped constant's value is still for Clang alone; `value K2`, whose GCC value
+/// is 2^63 too, is not marked (GCC's value is not carried through expressions).
+static void testEnumsIncrementedThenWritten(void) {
+  static const char kSrc[] =
+      "enum K { K0 = 0x7fffffffffffffffL, K1, K2 = K1 };\n"
+      "enum Q { Q0 = 0x7fffffffffffffffL, Q1, Q2 = Q1 + 1 };\n";
+  static const char kWarnings[] =
+      "warning 1:36 incremented enumerator value 9223372036854775808 is not representable in "
+      "the largest integer type / "
+      "warning 2:36 incremented enumerator value 9223372036854775808 is not representable in "
+      "the largest integer type";
+  static const char kExpected[] = MARKER
+      "_Static_assert(sizeof(enum K) == 8, \"sizeof enum K\");\n"
+      "_Static_assert(_Alignof(enum K) == 8, \"_Alignof enum K\");\n"
+      "_Static_assert((unsigned long long)(K0) == 0x7fffffffffffffffULL && ((K0) <= 0) == 0, "
+      "\"value K0\");\n"
+      "_Static_assert(_Generic(K0, long: 1, default: 0), \"clang: type K0\");\n"
+      "_Static_assert((unsigned long long)(K1) == 0x8000000000000000ULL && ((K1) <= 0) == 1, "
+      "\"clang: value K1\");\n"
+      "_Static_assert(_Generic(K1, long: 1, default: 0), \"clang: type K1\");\n"
+      "_Static_assert((unsigned long long)(K2) == 0x8000000000000000ULL && ((K2) <= 0) == 1, "
+      "\"value K2\");\n"
+      "_Static_assert(_Generic(K2, long: 1, default: 0), \"clang: type K2\");\n"
+      "_Static_assert(sizeof(enum Q) == 8, \"sizeof enum Q\");\n"
+      "_Static_assert(_Alignof(enum Q) == 8, \"_Alignof enum Q\");\n"
+      "_Static_assert((unsigned long long)(Q0) == 0x7fffffffffffffffULL && ((Q0) <= 0) == 0, "
+      "\"value Q0\");\n"
+      "_Static_assert(_Generic(Q0, long: 1, default: 0), \"clang: type Q0\");\n"
+      "_Static_assert((unsigned long long)(Q1) == 0x8000000000000000ULL && ((Q1) <= 0) == 1, "
+      "\"clang: value Q1\");\n"
+      "_Static_assert(_Generic(Q1, long: 1, default: 0), \"clang: type Q1\");\n"
+      "_Static_assert((unsigned long long)(Q2) == 0x8000000000000001ULL && ((Q2) <= 0) == 1, "
+      "\"value Q2\");\n"
+      "_Static_assert(_Generic(Q2, long: 1, default: 0), \"clang: type Q2\");\n";
+  checkAsserts("x86_64-linux-gnu", kSrc, kWarnings, kExpected);
+  checkAsserts("aarch64-linux-gnu", kSrc, kWarnings, kExpected);
+}
+
 /// Nothing after an error; warnings do not stop the assertions.
 static void testErrors(void) {
   checkAsserts(
@@ -340,6 +381,7 @@ int test_layout_assert_main(void) {
   testEnums();
   testEnumsFixed();
   testEnumsIncremented();
+  testEnumsIncrementedThenWritten();
   testErrors();
   testLinear();
   printf("\nAll LayoutAssert tests passed!\n");

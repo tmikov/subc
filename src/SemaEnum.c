@@ -270,12 +270,23 @@ void Sema_finishEnum(Sema *s, Decl *tag, const AttrList *attrs) {
     EnumValue *values = count ? xmallocArray(count, sizeof(EnumValue)) : NULL;
     QualType *types = count ? xmallocArray(count, sizeof(QualType)) : NULL;
     EnumValue *converted = count ? xmallocArray(count, sizeof(EnumValue)) : NULL;
+    // GCC's values are known only while implicit increments follow the first wrapped constant:
+    // a value written after it may be computed from it (`K2 = K1`) and is Clang's. Then the
+    // layout is counted with Clang's values throughout, which never gives a size neither
+    // compiler gives.
+    bool gccValues = true;
+    for (size_t i = 0, wrapped = 0; i < count; ++i) {
+      if (consts[i]->u.enumConst.wrapped)
+        wrapped = 1;
+      else if (wrapped)
+        gccValues = false;
+    }
     for (size_t i = 0; i < count; ++i) {
       Int128 v = consts[i]->u.enumConst.value;
       values[i].lo = v.lo;
       values[i].hi = v.hi;
       values[i].isUnsigned = !TypeTable_isSignedInteger(s->types, consts[i]->type);
-      values[i].wrapped = consts[i]->u.enumConst.wrapped;
+      values[i].wrapped = gccValues && consts[i]->u.enumConst.wrapped;
     }
     QualType modeType;
     if (mode && Sema_enumModeType(s, mode, &modeType)) {
