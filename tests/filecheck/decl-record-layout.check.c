@@ -1,4 +1,4 @@
-// RUN: { o() { echo "== $*"; %subc -fsyntax-only -ferror-limit=0 "$@" %s 2>&1 | grep -E '^[^ ]+:[0-9]+:[0-9]+: '; }; echo BEGIN; o --target=x86_64-linux-gnu -DP3A=4 -DPE2A=4 -DK6S=8 -DK6A=4 -DB1S=5 -DB1A=1 -DLD=16 -DFGA_=1 -DFSS=2 -DFHA_=2 -DFS2S=6 -DFKA_=1 -DFMA_=4 -DFNA_=4; o --target=aarch64-linux-gnu -DP3A=4 -DPE2A=4 -DK6S=8 -DK6A=4 -DB1S=8 -DB1A=4 -DLD=16 -DFGA_=1 -DFSS=2 -DFHA_=2 -DFS2S=6 -DFKA_=1 -DFMA_=4 -DFNA_=4; o --target=arm64-apple-macos -DP3A=8 -DPE2A=16 -DK6S=5 -DK6A=1 -DB1S=5 -DB1A=1 -DLD=8 -DFGA_=8 -DFSS=16 -DFHA_=4 -DFS2S=8 -DFKA_=16 -DFMA_=1 -DFNA_=2; o --target=x86_64-apple-macos -DP3A=8 -DPE2A=16 -DK6S=5 -DK6A=1 -DB1S=5 -DB1A=1 -DLD=16 -DFGA_=8 -DFSS=16 -DFHA_=4 -DFS2S=8 -DFKA_=16 -DFMA_=1 -DFNA_=2; echo END; } | %filecheck %s
+// RUN: { o() { echo "== $*"; out=$(%subc -fsyntax-only -ferror-limit=0 "$@" %s 2>&1); status=$?; echo "$out" | grep -E '^[^ ]+:[0-9]+:[0-9]+: '; echo "status=$status"; }; echo BEGIN; o --target=x86_64-linux-gnu -DP3A=4 -DPE2A=4 -DK6S=8 -DK6A=4 -DB1S=5 -DB1A=1 -DLD=16 -DFGA_=1 -DFSS=2 -DFHA_=2 -DFS2S=6 -DFKA_=1 -DFMA_=4 -DFNA_=4; o --target=aarch64-linux-gnu -DP3A=4 -DPE2A=4 -DK6S=8 -DK6A=4 -DB1S=8 -DB1A=4 -DLD=16 -DFGA_=1 -DFSS=2 -DFHA_=2 -DFS2S=6 -DFKA_=1 -DFMA_=4 -DFNA_=4; o --target=arm64-apple-macos -DP3A=8 -DPE2A=16 -DK6S=5 -DK6A=1 -DB1S=5 -DB1A=1 -DLD=8 -DFGA_=8 -DFSS=16 -DFHA_=4 -DFS2S=8 -DFKA_=16 -DFMA_=1 -DFNA_=2; o --target=x86_64-apple-macos -DP3A=8 -DPE2A=16 -DK6S=5 -DK6A=1 -DB1S=5 -DB1A=1 -DLD=16 -DFGA_=8 -DFSS=16 -DFHA_=4 -DFS2S=8 -DFKA_=16 -DFMA_=1 -DFNA_=2; echo END; } | %filecheck %s
 
 // The layout of structures, unions and enumerations through the parser, on the four targets:
 // `packed` and `aligned` on a record (after the keyword and after the body), on members (after a
@@ -101,7 +101,11 @@ _Static_assert(sizeof(enum FP) == 4 && sizeof(enum FM) == 4, "packed: no effect 
 
 // CHECK: {{^}}BEGIN{{$}}
 // CHECK-NEXT: {{^}}== --target=x86_64-linux-gnu -DP3A=4 -DPE2A=4 -DK6S=8 -DK6A=4 -DB1S=5 -DB1A=1 -DLD=16 -DFGA_=1 -DFSS=2 -DFHA_=2 -DFS2S=6 -DFKA_=1 -DFMA_=4 -DFNA_=4{{$}}
+// CHECK-NEXT: {{^}}status=0{{$}}
 // CHECK-NEXT: {{^}}== --target=aarch64-linux-gnu -DP3A=4 -DPE2A=4 -DK6S=8 -DK6A=4 -DB1S=8 -DB1A=4 -DLD=16 -DFGA_=1 -DFSS=2 -DFHA_=2 -DFS2S=6 -DFKA_=1 -DFMA_=4 -DFNA_=4{{$}}
+// CHECK-NEXT: {{^}}status=0{{$}}
 // CHECK-NEXT: {{^}}== --target=arm64-apple-macos -DP3A=8 -DPE2A=16 -DK6S=5 -DK6A=1 -DB1S=5 -DB1A=1 -DLD=8 -DFGA_=8 -DFSS=16 -DFHA_=4 -DFS2S=8 -DFKA_=16 -DFMA_=1 -DFNA_=2{{$}}
+// CHECK-NEXT: {{^}}status=0{{$}}
 // CHECK-NEXT: {{^}}== --target=x86_64-apple-macos -DP3A=8 -DPE2A=16 -DK6S=5 -DK6A=1 -DB1S=5 -DB1A=1 -DLD=16 -DFGA_=8 -DFSS=16 -DFHA_=4 -DFS2S=8 -DFKA_=16 -DFMA_=1 -DFNA_=2{{$}}
+// CHECK-NEXT: {{^}}status=0{{$}}
 // CHECK-NEXT: {{^}}END{{$}}

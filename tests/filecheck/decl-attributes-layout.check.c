@@ -1,4 +1,4 @@
-// RUN: { o() { echo "== $*"; %subc -fsyntax-only "$@" %s 2>&1 | grep -E '^[^ ]+:[0-9]+:[0-9]+: '; }; echo BEGIN; o --target=x86_64-linux-gnu -DA8V=8 -DA10V=2 -DA16V=2 -DCQI=SC; o --target=aarch64-linux-gnu -DA8V=8 -DA10V=2 -DA16V=2 -DCQI=UC; o --target=arm64-apple-macos -DA8V=16 -DA10V=16 -DA16V=16 -DCQI=SC; o --target=x86_64-apple-macos -DA8V=16 -DA10V=16 -DA16V=16 -DCQI=SC; echo END; } | %filecheck %s
+// RUN: { o() { echo "== $*"; out=$(%subc -fsyntax-only "$@" %s 2>&1); status=$?; echo "$out" | grep -E '^[^ ]+:[0-9]+:[0-9]+: '; echo "status=$status"; }; echo BEGIN; o --target=x86_64-linux-gnu -DA8V=8 -DA10V=2 -DA16V=2 -DCQI=SC; o --target=aarch64-linux-gnu -DA8V=8 -DA10V=2 -DA16V=2 -DCQI=UC; o --target=arm64-apple-macos -DA8V=16 -DA10V=16 -DA16V=16 -DCQI=SC; o --target=x86_64-apple-macos -DA8V=16 -DA10V=16 -DA16V=16 -DCQI=SC; echo END; } | %filecheck %s
 
 // What attributes do to types, checked with _Static_assert and typedef redefinitions (which
 // need the same type) on the four targets; nothing is reported. `aligned` on a typedef in each
@@ -85,7 +85,11 @@ _Static_assert(sizeof(ti) == 16 && sizeof(w) == 8 && sizeof(pm) == 8 && sizeof(u
 
 // CHECK: {{^}}BEGIN{{$}}
 // CHECK-NEXT: {{^}}== --target=x86_64-linux-gnu -DA8V=8 -DA10V=2 -DA16V=2 -DCQI=SC{{$}}
+// CHECK-NEXT: {{^}}status=0{{$}}
 // CHECK-NEXT: {{^}}== --target=aarch64-linux-gnu -DA8V=8 -DA10V=2 -DA16V=2 -DCQI=UC{{$}}
+// CHECK-NEXT: {{^}}status=0{{$}}
 // CHECK-NEXT: {{^}}== --target=arm64-apple-macos -DA8V=16 -DA10V=16 -DA16V=16 -DCQI=SC{{$}}
+// CHECK-NEXT: {{^}}status=0{{$}}
 // CHECK-NEXT: {{^}}== --target=x86_64-apple-macos -DA8V=16 -DA10V=16 -DA16V=16 -DCQI=SC{{$}}
+// CHECK-NEXT: {{^}}status=0{{$}}
 // CHECK-NEXT: {{^}}END{{$}}

@@ -512,7 +512,7 @@ bool Sema_checkStaticInit(Sema *s, Init *init, bool cacheValues) {
         // A scalar in braces (a complex number's parts): Clang evaluates the list, the culprit
         // at its `{`.
         for (uint64_t i = 0; i < Init_entryCount(n) && ok; ++i) {
-          Init *value = Init_entry(n, i, NULL, NULL);
+          Init *value = SemaConst_unbracedPart(Init_entry(n, i, NULL, NULL));
           ConstValue v;
           if (!value || value->kind != INIT_EXPR)
             continue;

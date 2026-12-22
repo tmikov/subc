@@ -1,4 +1,4 @@
-// RUN: { o() { echo "== $*"; %subc -fsyntax-only -ferror-limit=0 "$@" %s 2>&1 | grep -E '^[^ ]+:[0-9]+:[0-9]+: '; }; echo BEGIN; o --target=x86_64-linux-gnu; o --target=aarch64-linux-gnu; o --target=arm64-apple-macos; o --target=x86_64-apple-macos; echo END; } | %filecheck %s
+// RUN: { o() { echo "== $*"; out=$(%subc -fsyntax-only -ferror-limit=0 "$@" %s 2>&1); status=$?; echo "$out" | grep -E '^[^ ]+:[0-9]+:[0-9]+: '; echo "status=$status"; }; echo BEGIN; o --target=x86_64-linux-gnu; o --target=aarch64-linux-gnu; o --target=arm64-apple-macos; o --target=x86_64-apple-macos; echo END; } | %filecheck %s
 
 // The attributes of the declarations of a structure, union or enumeration before its
 // definition: Clang 18 applies `packed` and the largest `aligned` at the definition (the macOS
@@ -49,7 +49,11 @@ _Static_assert(sizeof(enum E17) == M(1, 4), "E17");
 
 // CHECK: {{^}}BEGIN{{$}}
 // CHECK-NEXT: {{^}}== --target=x86_64-linux-gnu{{$}}
+// CHECK-NEXT: {{^}}status=0{{$}}
 // CHECK-NEXT: {{^}}== --target=aarch64-linux-gnu{{$}}
+// CHECK-NEXT: {{^}}status=0{{$}}
 // CHECK-NEXT: {{^}}== --target=arm64-apple-macos{{$}}
+// CHECK-NEXT: {{^}}status=0{{$}}
 // CHECK-NEXT: {{^}}== --target=x86_64-apple-macos{{$}}
+// CHECK-NEXT: {{^}}status=0{{$}}
 // CHECK-NEXT: {{^}}END{{$}}
