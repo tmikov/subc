@@ -43,11 +43,31 @@
 ///
 /// Each enumeration constant, whether its enumeration has a name or not, gets its value (its low
 /// 64 bits and whether it is at most 0, which together tell every value of up to 64 bits apart)
-/// and its type, one of the built-in integer types. The type of an enumeration constant is
-/// Clang's rule, which GCC does not follow: the message of the type assertion starts with
-/// `clang: `, for Clang alone. So does the message of the value of a constant of an enumeration
+/// and its type, one of the built-in integer types. That type is Clang's, which GCC does not
+/// follow, so the message of the type assertion starts with a mark that says which Clangs it is
+/// for. Clang has had two rules for an enumeration without a fixed underlying type; both give
+/// `int` to the constants if all of them fit `int`, and otherwise:
+///
+/// - Clang 18 gives a constant that fits `int` that type, and any other the type it chooses for
+///   the enumeration, its compatible type;
+/// - the rule of C23, which newer Clangs follow in every mode, gives them all that type.
+///
+/// Where the two agree there is one assertion, marked `clang: `, for every Clang; where they
+/// differ, on a constant that fits `int` beside one that does not, two, each for the Clangs of
+/// its rule alone:
+///
+///     _Static_assert(_Generic(C, type: 1, default: 0), "clang: type C");
+///
+///     _Static_assert(_Generic(C, int: 1, default: 0), "clang18: type C");
+///     _Static_assert(_Generic(C, type: 1, default: 0), "clang23: type C");
+///
+/// The second type is Clang's compatible type of the enumeration also on the Linux targets where
+/// the layout asserted is GCC's (`long long` for an enumeration that GCC, and subc, make an
+/// `__int128`). A fixed underlying type is the type of the constants under both rules.
+///
+/// The message of the value assertion starts with `clang: ` too for a constant of an enumeration
 /// whose compatible type is wider than 64 bits (on the Linux targets, where GCC keeps the values
-/// that Clang, and subc, truncate to 64 bits), and of a constant whose implicit increment Clang
+/// that Clang, and subc, truncate to 64 bits), and for a constant whose implicit increment Clang
 /// wrapped past the largest type, or that follows one (GCC's value is 2^64 more).
 ///
 /// Nothing at all is written for a translation unit with an error; warnings do not matter.

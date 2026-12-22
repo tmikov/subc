@@ -18,7 +18,8 @@ layout it gives each type and on the value and type of each enumeration constant
 src/LayoutAssert.h). For each input and target, they are appended to the input's text
 preprocessed by `subc -E --target=TARGET` and compiled by each reference compiler available for
 the target as `-std=c11 -fsyntax-only -x cpp-output -w` (Clang also `-ferror-limit=0`); the
-assertions whose message starts with `clang: ` go to Clang alone.
+assertions whose message starts with `clang: `, `clang18: ` or `clang23: ` go to Clang alone,
+those with `clang18: ` or `clang23: ` to the Clangs of that typing rule (below).
 
 The inputs: each fixture of the expectation file, as utils/measure-layout.py writes its C (its
 declarations, without the measurements), on each target it has expectations for; and each C
@@ -47,17 +48,18 @@ targets of the host system with its reference is a failure.
 
 subc types enumeration constants as Clang 18 does. A newer Clang (Apple clang 21) gives every
 constant the enumeration's type when some value does not fit in `int`, as C23 does, also under
-`-std=c11`. Each Clang chosen is asked, all of them at once, by two probes on a constant whose
-type tells the two apart (`int` for Clang 18, `unsigned int` for C23), exactly one of which must
-hold. For one with C23's typing, the assertions on types for Clang alone (`clang: type ...`) are
-left out, which the report says; its other assertions are compiled as usual. A Clang that does
-not answer (out of time, killed, or neither or both probes holding) fails the check, with what it
-printed.
+`-std=c11`. For a constant whose type the two rules differ on, subc writes both assertions,
+`clang18: type ...` and `clang23: type ...`. Each Clang chosen is asked, all of them at once, by
+two probes on a constant whose type tells the two apart (`int` for Clang 18, `unsigned int` for
+C23), exactly one of which must hold, and gets the assertions of its rule. The report says how
+many `clang23: type` lines each Clang with C23's typing was given. A Clang that does not answer
+(out of time, killed, or neither or both probes holding) fails the check, with what it printed.
 
 Every assertion must hold, except where the other compiler than the target's reference differs
 from it on a layout as the expectation file records it (its comment `# TARGET: GCC and Clang
 disagree; Clang gives ...`) or a file of --inputs does (its lines `LAYOUT-DIFFERS: TARGET
-MESSAGE`): such a failed assertion is reported as a disagreement. Any other failure, an error
+MESSAGE`): such a failed assertion is reported as a disagreement. An assertion for Clang alone
+has no reference to differ from: its failure is never excused. Any other failure, an error
 outside the assertions (in the preprocessed text), a line of subc's output that is no
 assertion, a process that fails or exceeds its time limit, fails the check; so does a
 `LAYOUT-DIFFERS:` line that excused no failure of the other compiler in any run of its file on
@@ -113,6 +115,9 @@ MARKER = '# 1 "subc-assertions"'
 ASSERT_FILE = "subc-assertions"
 ASSERT_RE = re.compile(r'^_Static_assert\((.*), "([^"\\]*)"\);$')
 DIAG_RE = re.compile(r"^(.*?):(\d+):(?:\d+:)? (error|fatal error): (.*)$")
+# The start of the messages of the assertions for Clang alone: for every Clang, for those that
+# type enumeration constants as Clang 18, and for those that do as C23.
+CLANG_MARKS = ("clang: ", "clang18: ", "clang23: ")
 # The constructed SDK the FileCheck tests give subc, so that it looks for no SDK of the host.
 TEST_SDK = os.path.join(ROOT, "tests", "filecheck", "Inputs", "macos-bare-sdk")
 ADDRESS_SPACE_LIMIT = 4 * 1000 * 1000 * 1000
@@ -326,9 +331,19 @@ def compiler_report(chosen, host_os):
             text += f" (no {'Clang' if ref == 'clang' else 'GCC'}, the reference: checked by " \
                     f"{'Clang' if ref == 'gcc' else 'GCC'} alone)"
         lines.append(text)
-        lines += [f"{t}: `clang: type` lines not checked: {c.name()} types enumeration "
-                  f"constants as C23" for c in cs if c.c23_enums]
     return lines, has_reference(chosen, host_os)
+
+
+def c23_report(chosen, inputs, results):
+    """A line for each Clang that types enumeration constants as C23: the number of
+    `clang23: type` lines it was given, over the results of the inputs."""
+    given = {t: 0 for t in TARGETS}
+    for inp, r in zip(inputs, results):
+        if inp.target in given:
+            given[inp.target] += r[4]
+    return [f"{t}: {c.name()} types enumeration constants as C23: given {given[t]} "
+            f"`clang23: type` lines instead of `clang18: type` ones"
+            for t in TARGETS for c in chosen[t] if c.c23_enums]
 
 
 def has_reference(chosen, host_os):
@@ -545,12 +560,18 @@ def errors_of(stderr):
     return [l for l in stderr.splitlines() if DIAG_RE.match(l)]
 
 
+def is_for(c, msg):
+    """Whether the assertion with the message msg is for the compiler c."""
+    if not msg.startswith(CLANG_MARKS):
+        return True
+    return c.family == "clang" and \
+        not msg.startswith("clang18: " if c.c23_enums else "clang23: ")
+
+
 def compile_with(runner, c, inp, preprocessed, asserts, workdir, tag):
     """Compile the preprocessed text and the assertions for c; return ([(who, message) of each
     disagreement], [failures])."""
-    mine = [(line, msg) for line, msg in asserts
-            if (c.family == "clang" or not msg.startswith("clang: ")) and
-            not (c.c23_enums and msg.startswith("clang: type "))]
+    mine = [(line, msg) for line, msg in asserts if is_for(c, msg)]
     path = os.path.join(workdir, f"{tag}.{c.family}.i")
     with open(path, "w") as f:
         f.write(preprocessed)
@@ -576,7 +597,8 @@ def compile_with(runner, c, inp, preprocessed, asserts, workdir, tag):
         if (os.path.basename(m.group(1)) == ASSERT_FILE and "static assertion failed" in m.group(4)
                 and 1 <= line <= len(mine)):
             msg = mine[line - 1][1]
-            if msg in inp.differs and c.family != reference_family(inp.target):
+            if msg in inp.differs and not msg.startswith(CLANG_MARKS) and \
+                    c.family != reference_family(inp.target):
                 agreed.append((who, msg))
             else:
                 failures.append(f"{who}: assertion failed: {msg}")
@@ -599,13 +621,14 @@ def sanitized(runner, subc, workdir):
 
 
 def check_input(runner, subc, limit_subc, chosen, inp, workdir, index):
-    """Check one input on its target; return ([disagreements], [failures], assertion count) and,
-    if its assertions were compiled, the set of messages its recorded differences excused (else
-    None). Without limit_subc, subc runs without the address space limit."""
+    """Check one input on its target; return ([disagreements], [failures], assertion count, the
+    set of messages its recorded differences excused, or None if its assertions were not
+    compiled, the number of `clang23: type` lines given to a Clang). Without limit_subc, subc
+    runs without the address space limit."""
     if inp.problem is not None:
-        return [], [f"{inp.name}: {inp.problem}"], 0, None
+        return [], [f"{inp.name}: {inp.problem}"], 0, None, 0
     if inp.target is None:
-        return [], [f"{inp.name}: no --target= on its RUN: lines"], 0, None
+        return [], [f"{inp.name}: no --target= on its RUN: lines"], 0, None, 0
     tag = f"{index}"
     src = inp.source
     if inp.required is not None:  # a fixture: its C is written to a file
@@ -617,20 +640,20 @@ def check_input(runner, subc, limit_subc, chosen, inp, workdir, index):
                                    f"--target={inp.target}"] + inp.options + [src], limit_subc,
                                   subc=True)
     if status is None:
-        return [], [f"{who}: subc: {err}"], 0, None
+        return [], [f"{who}: subc: {err}"], 0, None, 0
     errors = errors_of(err)
     if inp.negative:
         if status == 0 or not errors:
-            return [], [f"{who}: subc reports no error where one is expected"], 0, None
+            return [], [f"{who}: subc reports no error where one is expected"], 0, None, 0
         if out.strip():
-            return [], [f"{who}: subc writes assertions after an error"], 0, None
-        return [], [], 0, None
+            return [], [f"{who}: subc writes assertions after an error"], 0, None, 0
+        return [], [], 0, None, 0
     if status != 0 or errors:
         detail = "; ".join(errors) if errors else f"status {status}"
-        return [], [f"{who}: subc: {detail}"], 0, None
+        return [], [f"{who}: subc: {detail}"], 0, None, 0
     asserts, bad = parse_assertions(out)
     if asserts is None:
-        return [], [f"{who}: subc's output does not start with {MARKER!r}: {bad[0]!r}"], 0, None
+        return [], [f"{who}: subc's output does not start with {MARKER!r}: {bad[0]!r}"], 0, None, 0
     failures = [f"{who}: a line of subc's output is no assertion: {l!r}" for l in bad]
     messages = {msg for _, msg in asserts}
     if inp.required is not None:
@@ -638,17 +661,21 @@ def check_input(runner, subc, limit_subc, chosen, inp, workdir, index):
     elif not asserts:
         failures.append(f"{who}: no assertion")
     if failures:
-        return [], failures, len(asserts), None
+        return [], failures, len(asserts), None, 0
     status, preprocessed, err = runner.run([subc, "-E", f"--target={inp.target}"] +
                                            inp.options + [src], limit_subc, subc=True)
     if status != 0:
-        return [], [f"{who}: subc -E: {err.strip() or f'status {status}'}"], len(asserts), None
+        return [], [f"{who}: subc -E: {err.strip() or f'status {status}'}"], len(asserts), None, 0
     agreed = []
+    c23_lines = 0
     for c in chosen[inp.target]:
         a, f = compile_with(runner, c, inp, preprocessed, asserts, workdir, tag)
         agreed += a
         failures += f
-    return [f"{w}: {msg}" for w, msg in agreed], failures, len(asserts), {m for _, m in agreed}
+        if c.c23_enums:
+            c23_lines += sum(1 for _, m in asserts if m.startswith("clang23: type "))
+    return [f"{w}: {msg}" for w, msg in agreed], failures, len(asserts), \
+        {m for _, m in agreed}, c23_lines
 
 
 def stale_differences(inputs, results, chosen):
@@ -731,6 +758,8 @@ def main(argv=None):
 
     agreed = [a for r in results for a in r[0]]
     failures = [f for r in results for f in r[1]] + stale_differences(inputs, results, chosen)
+    for l in c23_report(chosen, inputs, results):
+        print(l)
     for a in agreed:
         print(f"DISAGREE (recorded) {a}")
     for f in failures:
