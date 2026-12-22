@@ -346,6 +346,43 @@ def case_stale_layout_differs(c: Case) -> None:
     expect_ok(c, "a recorded difference without the other compiler", p)
 
 
+def case_stale_over_runs(c: Case) -> None:
+    # Two runs on one target with their own options: an entry excused by one of them only is
+    # not stale; one excused by neither is.
+    path = c.write_input(
+        "// RUN: %subc --target=x86_64-linux-gnu -DONE -fsyntax-only -Xsubc-layout-asserts %s\n"
+        "// RUN: %subc --target=x86_64-linux-gnu -DTWO -fsyntax-only -Xsubc-layout-asserts %s\n"
+        "// LAYOUT-DIFFERS: x86_64-linux-gnu sizeof struct S\n"
+        "struct S { int a; };\n")
+    env = {"FAKE_FAIL": "clang@x86_64-linux-gnu=sizeof struct S", "FAKE_FAIL_IF": "// -DONE"}
+    p = c.run(env, inputs=[path])
+    expect_ok(c, "an entry excused by one run of two", p,
+              "10 inputs (4 expected errors)", "1 recorded disagreements: OK")
+    p = c.run({"FAKE_FAIL_IF": "// -DONE"}, inputs=[path])
+    expect_failed(c, "an entry excused by neither run", p,
+                  f"FAIL {path} --target=x86_64-linux-gnu, clang --target=x86_64-linux-gnu: "
+                  "LAYOUT-DIFFERS: x86_64-linux-gnu sizeof struct S: excused no failure\n")
+    check(p.stdout.count("excused no failure") == 1, "an entry excused by neither run: once",
+          detail(p))
+
+
+def case_joined_options(c: Case) -> None:
+    # The joined forms of the options with a directory are passed on too.
+    path = c.write_input(
+        "// RUN: %subc --target=x86_64-linux-gnu -isystem%S/s -iquote%S/q -idirafter%S/a "
+        "-isysroot%S/r --sysroot %S/t -fsyntax-only -Xsubc-layout-asserts %s\n"
+        "struct S { int a; };\n")
+    log = os.path.join(c.tmp, "subc.txt")
+    p = c.run({"FAKE_SUBC_LOG": log}, inputs=[path])
+    expect_ok(c, "joined options", p)
+    with open(log) as f:
+        runs = [l.split()[1:] for l in f.read().splitlines() if l.split()[-1] == path]
+    options = [f"-isystem{c.tmp}/s", f"-iquote{c.tmp}/q", f"-idirafter{c.tmp}/a",
+               f"-isysroot{c.tmp}/r", "--sysroot", f"{c.tmp}/t"]
+    check(len(runs) == 2 and all(r[-1 - len(options):-1] == options for r in runs),
+          "joined options: both runs of subc get them", repr(runs))
+
+
 def case_environments(c: Case) -> None:
     # subc gets the environment of the FileCheck tests, the compilers the caller's.
     p = c.run({"FAKE_MODE": "check-env", "SDKROOT": "caller-sdk",
@@ -428,6 +465,8 @@ CASES = [
     ("input_options", case_input_options),
     ("input_unsupported_option", case_input_unsupported_option),
     ("stale_layout_differs", case_stale_layout_differs),
+    ("stale_over_runs", case_stale_over_runs),
+    ("joined_options", case_joined_options),
     ("environments", case_environments),
     ("session_killed", case_session_killed),
     ("worker_processes", case_worker_processes),

@@ -5,7 +5,8 @@ tests/layout/check_layout_assertions.py, so that they need neither.
 
 Usage: fake_layout_tools.py --fake-name=NAME <options> FILE
 
-NAME `subc`: with -E it prints FILE after a line marker; with -Xsubc-layout-asserts it prints the
+NAME `subc`: with -E it prints FILE after a line marker, then a line `// -DNAME` for each -D
+option; with -Xsubc-layout-asserts it prints the
 assertions' marker and the lines of FAKE_ASSERTS (by default those of DEFAULT_ASSERTS), status 0;
 but for a source that holds `fixture bad` an error and nothing else, status 1.
 
@@ -17,7 +18,8 @@ its --target= names; `-arch ARCH` makes it an ARCH-apple compiler of its family.
 prints the macros that tell what it is. With -fsyntax-only it fails each assertion after the
 assertions' marker whose message FAKE_FAIL names for it (`FAMILY@TARGET=MESSAGE|...`, FAMILY
 `gcc` or `clang`, TARGET a target name or `*`), and as GCC each one whose message starts with
-`clang: `, printing the error as GCC or Clang does; status 1 if it printed an error. Each
+`clang: `, printing the error as GCC or Clang does; status 1 if it printed an error. If
+FAKE_FAIL_IF is set, FAKE_FAIL applies only to a file that holds its text. Each
 compilation is logged as `NAME TARGET FAMILY` to the file FAKE_LOG if it is set.
 
 FAKE_MODE changes what the compilers do when they compile (not when they are probed):
@@ -104,7 +106,8 @@ def subc(args):
     if require_limit(path):
         return 1
     if "-E" in args:
-        sys.stdout.write(f'# 1 "{path}"\n{text}')
+        defines = "".join(f"// {a}\n" for a in args if a.startswith("-D"))
+        sys.stdout.write(f'# 1 "{path}"\n{text}{defines}')
         return 0
     asserts = os.environ.get("FAKE_ASSERTS")
     lines = asserts.split("\n") if asserts is not None else DEFAULT_ASSERTS
@@ -178,8 +181,12 @@ def compiler(name, args):
             os.write(fd, str(child.pid).encode())
             os.close(fd)
             time.sleep(30)
+    with open(path) as f:
+        compiled = f.read()
     fail = set()
-    for item in os.environ.get("FAKE_FAIL", "").split("|"):
+    fail_if = os.environ.get("FAKE_FAIL_IF")
+    for item in os.environ.get("FAKE_FAIL", "").split("|") if fail_if in (None, "") or \
+            fail_if in compiled else []:
         if "=" in item:
             who, msg = item.split("=", 1)
             fam, tgt = who.split("@", 1)

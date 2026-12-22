@@ -24,8 +24,9 @@ The inputs: each fixture of the expectation file, as utils/measure-layout.py wri
 declarations, without the measurements), on each target it has expectations for; and each C
 file of --inputs, once for each `%subc` of its `RUN:` lines, on the target it names with
 `--target=` and with the options of it that can change a layout passed on to both runs of subc
-(`-D`, `-U`, `-I`, `-iquote`, `-isystem`, `-idirafter`, `-nostdinc`, `-nostdlibinc`, `-undef`,
-`--sysroot=`, `-isysroot`, `-mmacosx-version-min=`; `%S` is the file's directory). Its options
+(`-D`, `-U`, `-I`, `-iquote`, `-isystem`, `-idirafter`, `-isysroot` and `--sysroot`, each with
+its argument joined or separate, `--sysroot=`, `-nostdinc`, `-nostdlibinc`, `-undef`,
+`-mmacosx-version-min=`; `%S` is the file's directory). Its options
 that change nothing the check sees (`-fsyntax-only`, `-c`, `-Xsubc-layout-asserts`, `-w`,
 `-pedantic`, `-Wsystem-headers`, `-ferror-limit=`) are left out; any other fails the check.
 - A negative input (a fixture expected to be an error; a file whose `RUN:` line runs `! %subc`)
@@ -49,7 +50,8 @@ disagree; Clang gives ...`) or a file of --inputs does (its lines `LAYOUT-DIFFER
 MESSAGE`): such a failed assertion is reported as a disagreement. Any other failure, an error
 outside the assertions (in the preprocessed text), a line of subc's output that is no
 assertion, a process that fails or exceeds its time limit, fails the check; so does a
-`LAYOUT-DIFFERS:` line that excused no failure of the other compiler, when that compiler is there.
+`LAYOUT-DIFFERS:` line that excused no failure of the other compiler in any run of its file on
+its target, when that compiler is there.
 
 Each process runs with a time limit, in a session of its own that is killed whole when the limit
 is exceeded (so that no `cc1` outlives its driver), and, on Linux, with an address space of 4 GB
@@ -355,9 +357,11 @@ def fixture_inputs(mod, text):
 
 # The options of a `%subc` of a RUN: line that are passed on, with their argument in the next
 # token; those that are passed on as one token, exactly or by their prefix; and those left out.
-PASSED_WITH_ARG = {"-D", "-U", "-I", "-iquote", "-isystem", "-idirafter", "-isysroot"}
+PASSED_WITH_ARG = {"-D", "-U", "-I", "-iquote", "-isystem", "-idirafter", "-isysroot",
+                   "--sysroot"}
 PASSED_EXACT = {"-nostdinc", "-nostdlibinc", "-undef"}
-PASSED_PREFIX = ("-D", "-U", "-I", "--sysroot=", "-mmacosx-version-min=")
+PASSED_PREFIX = ("-D", "-U", "-I", "-iquote", "-isystem", "-idirafter", "-isysroot", "--sysroot=",
+                 "-mmacosx-version-min=")
 IGNORED_EXACT = {"-fsyntax-only", "-c", "-Xsubc-layout-asserts", "-w", "-pedantic",
                  "-Wsystem-headers"}
 IGNORED_PREFIX = ("-ferror-limit=",)
@@ -509,12 +513,13 @@ def sanitized(runner, subc, workdir):
 
 
 def check_input(runner, subc, limit_subc, chosen, inp, workdir, index):
-    """Check one input on its target; return ([disagreements], [failures], assertion count).
-    Without limit_subc, subc runs without the address space limit."""
+    """Check one input on its target; return ([disagreements], [failures], assertion count) and,
+    if its assertions were compiled, the set of messages its recorded differences excused (else
+    None). Without limit_subc, subc runs without the address space limit."""
     if inp.problem is not None:
-        return [], [f"{inp.name}: {inp.problem}"], 0
+        return [], [f"{inp.name}: {inp.problem}"], 0, None
     if inp.target is None:
-        return [], [f"{inp.name}: no --target= on its RUN: lines"], 0
+        return [], [f"{inp.name}: no --target= on its RUN: lines"], 0, None
     tag = f"{index}"
     src = inp.source
     if inp.required is not None:  # a fixture: its C is written to a file
@@ -526,20 +531,20 @@ def check_input(runner, subc, limit_subc, chosen, inp, workdir, index):
                                    f"--target={inp.target}"] + inp.options + [src], limit_subc,
                                   subc=True)
     if status is None:
-        return [], [f"{who}: subc: {err}"], 0
+        return [], [f"{who}: subc: {err}"], 0, None
     errors = errors_of(err)
     if inp.negative:
         if status == 0 or not errors:
-            return [], [f"{who}: subc reports no error where one is expected"], 0
+            return [], [f"{who}: subc reports no error where one is expected"], 0, None
         if out.strip():
-            return [], [f"{who}: subc writes assertions after an error"], 0
-        return [], [], 0
+            return [], [f"{who}: subc writes assertions after an error"], 0, None
+        return [], [], 0, None
     if status != 0 or errors:
         detail = "; ".join(errors) if errors else f"status {status}"
-        return [], [f"{who}: subc: {detail}"], 0
+        return [], [f"{who}: subc: {detail}"], 0, None
     asserts, bad = parse_assertions(out)
     if asserts is None:
-        return [], [f"{who}: subc's output does not start with {MARKER!r}: {bad[0]!r}"], 0
+        return [], [f"{who}: subc's output does not start with {MARKER!r}: {bad[0]!r}"], 0, None
     failures = [f"{who}: a line of subc's output is no assertion: {l!r}" for l in bad]
     messages = {msg for _, msg in asserts}
     if inp.required is not None:
@@ -547,23 +552,36 @@ def check_input(runner, subc, limit_subc, chosen, inp, workdir, index):
     elif not asserts:
         failures.append(f"{who}: no assertion")
     if failures:
-        return [], failures, len(asserts)
+        return [], failures, len(asserts), None
     status, preprocessed, err = runner.run([subc, "-E", f"--target={inp.target}"] +
                                            inp.options + [src], limit_subc, subc=True)
     if status != 0:
-        return [], [f"{who}: subc -E: {err.strip() or f'status {status}'}"], len(asserts)
+        return [], [f"{who}: subc -E: {err.strip() or f'status {status}'}"], len(asserts), None
     agreed = []
     for c in chosen[inp.target]:
         a, f = compile_with(runner, c, inp, preprocessed, asserts, workdir, tag)
         agreed += a
         failures += f
-    # A recorded difference that the other compiler, if it is there, no longer shows.
-    others = [c for c in chosen[inp.target] if c.family != reference_family(inp.target)]
-    if inp.stale_check and others:
-        excused = {msg for _, msg in agreed}
-        failures += [f"{who}, {others[0].name()}: LAYOUT-DIFFERS: {inp.target} {msg}: excused no "
-                     f"failure" for msg in sorted(inp.differs - excused)]
-    return [f"{w}: {msg}" for w, msg in agreed], failures, len(asserts)
+    return [f"{w}: {msg}" for w, msg in agreed], failures, len(asserts), {m for _, m in agreed}
+
+
+def stale_differences(inputs, results, chosen):
+    """The failures of the `LAYOUT-DIFFERS:` entries that excused no failure: per file and
+    target, over all its runs on that target (each may have its own options), when every one of
+    them was compiled and the other compiler than the reference is there."""
+    groups = {}
+    for inp, r in zip(inputs, results):
+        if inp.stale_check:
+            groups.setdefault((inp.name, inp.target), (inp.differs, []))[1].append(r[3])
+    out = []
+    for (name, target), (differs, excused) in groups.items():
+        others = [c for c in chosen.get(target, []) if c.family != reference_family(target)]
+        if not others or any(e is None for e in excused):
+            continue
+        done = set().union(*excused)
+        out += [f"{name} --target={target}, {others[0].name()}: LAYOUT-DIFFERS: {target} {msg}: "
+                f"excused no failure" for msg in sorted(differs - done)]
+    return out
 
 
 def check_task(task):
@@ -620,7 +638,7 @@ def main(argv=None):
             results = list(pool.map(check_task, tasks))
 
     agreed = [a for r in results for a in r[0]]
-    failures = [f for r in results for f in r[1]]
+    failures = [f for r in results for f in r[1]] + stale_differences(inputs, results, chosen)
     for a in agreed:
         print(f"DISAGREE (recorded) {a}")
     for f in failures:
