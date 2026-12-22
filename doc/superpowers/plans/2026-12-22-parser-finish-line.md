@@ -25,11 +25,15 @@
 On the Mac, with subc and Apple clang through the channel: arm64 1226 headers and x86-64 1221 parse clean, 181 and 183 are rejected by Apple clang too; the assertions of the first 150 of each hold, and the run over all of them is on its way. So the parser is not expected to need work; the bit-fields of headers are unmeasured. If Task 3 finds a difference, it is fixed in subc, in a commit of its own, with a test that does not need the header.
 
 **Decided before planning** (rulings):
-- **GCC's `_FloatN` keywords.** glibc's `bits/floatn-common.h` declares `typedef float _Float32;` for a compiler that is not GCC, which subc says it is not; the text is then not C to GCC, where `_Float32` is a keyword. For GCC only, the identifiers `_Float16`, `_Float32`, `_Float64`, `_Float128`, `_Float32x`, `_Float64x`, `_Float128x` are renamed (prefix `subc_`) in the text and in what is appended to it, outside string and character literals. Without this GCC would reject every header that includes them, which would leave the corpus for a reason that is not theirs. The prototype did this; Clang gets the text unchanged.
-- **A reference "rejects" a header** when it fails on the preprocessed text alone. The corpus is what every reference accepts (GCC and Clang on Linux, Apple clang on macOS).
+- **GCC's `_FloatN` keywords.** glibc's `bits/floatn-common.h` declares `typedef float _Float32;` for a compiler that is not GCC, which subc says it is not; the text is then not C to GCC, where `_Float32` is a keyword. For GCC only, each of `_Float32`, `_Float64`, `_Float128`, `_Float32x`, `_Float64x`, `_Float128x` **that the text declares as a typedef name** is renamed (`subc_renamed_Float32`) in the text and in what is appended to it, outside string and character literals. `_Float16` is never renamed: it is a keyword to subc too. Without this GCC would reject every header that includes them, which would leave the corpus for a reason that is not theirs. Clang gets the text unchanged.
+- **A reference "rejects" a header** when, run on the preprocessed text alone with `-fsyntax-only`, it exits non-zero by itself after printing an error located in the text that is not a fatal one. A crash, a signal, a timeout, an exit without such an error is a failure of the oracle, never a rejection. The corpus is what every reference accepts (GCC and Clang on Linux, Apple clang on macOS).
 - **Rejections are recorded** in `utils/sweep-rejected.txt` (Linux) and `utils/sweep-rejected-macos.txt`, per target and per compiler version. A run whose target and compiler have no recorded line fails, and says how to record them; it is not skipped in silence.
 - **Clang-only differences on Linux.** An assertion or a bit-field that Clang refutes and GCC confirms is an oracle disagreement: printed and counted, not a failure (subc follows GCC there). What GCC refutes is a failure, and so is what only Clang checks (`clang: ` messages).
-- **The two values of a field.** All ones, and 1. The bits of all ones must be contiguous and as many as the width; 1 must set the lowest of them. That is what `utils/measure-layout.py` measures for the fixtures.
+- **The values of a field**, as the design says: all ones, and each one-hot value. Only the bits subc says the field occupies are looked at: all ones sets every one of them, and the value `1 << i` sets the `i`-th of them and no other of them. Bits outside them (padding, other members) are not looked at, so nothing is assumed of padding. A field that is elsewhere, or in another order, fails one of these.
+- **Bit-fields in arrays of unnamed records** are measured in the element, named `__typeof__(((T *)0)->path[0])`, not in `T`: an initializer cannot designate an element of `a[0]` nor, for every compiler, of `a[]`. The element's place in `T` is what the `offsetof` assertions check.
+- **An inventory that is not subc's.** What must have been asserted comes from Clang's own AST of the same text (`-Xclang -ast-dump=json`; 2 MB and 0.02 s for the header with the most assertions): the tags defined at file scope, the enumeration constants, the typedef names, the named bit-fields. Something of it that subc's output lacks fails the run.
+- **Enumeration constants under C23's typing.** Apple clang 21 gives every constant of an enumeration that does not fit `int` the enumeration's compatible type, where Clang 18, and subc, give each constant its own (dz 01a29d32, open for the user). The part 7 check leaves all type assertions out for such a compiler; that is more than needed. The type assertion is now marked `clang: type` where the two rules agree (all enumerations whose constants fit `int`, and the constants whose own type is the compatible one), and `clang18: type` with a second assertion `clang23: type`, of the compatible type, where they differ. Each Clang gets the lines of its rule. So on the Mac every constant's type is checked: by the shared rule, or, for the constants of wide enumerations, as the compatible type subc gives the enumeration. That Clang 18's types for those are not Apple clang 21's is the recorded deviation; the document says how many constants of the SDK it touches.
+- **All references or nothing.** `--parse` needs GCC and Clang for a Linux target and a Clang for a macOS one, else it stops before the first header. There is no partial mode.
 - **The benchmarks' inputs stay outside the repository**, as those of the preprocessor; the numbers go into the research document.
 
 ## Global Constraints
@@ -59,18 +63,19 @@ python3 -B tests/sweep/test_sweep.py          # see tests/CMakeLists.txt for its
 
 ## Review Focus
 
-- **A check that passes because it checked nothing:** no assertion or object written, the wrong section of the output parsed, the reference stopping before the appended text, an object missing from the assembler output, a reference that is not for the target. Each must be a failure, and the totals (headers, assertions, bit-fields) are printed.
+- **A check that passes because it checked nothing:** no assertion or object written, the wrong section of the output parsed, the reference stopping before the appended text, one declaration or bit-field left out of one header, an object missing from the assembler output, a reference that is not for the target. Each must be a failure, and the totals (headers, assertions, bit-fields) are printed.
 - **A header that changes how the appended text compiles:** a `#pragma GCC poison` of a name the appended text uses, `#pragma GCC diagnostic error`, a deprecated or unavailable type (`__attribute__((unavailable))` makes a use an error), a declaration named like an appended object. An error that is not a failed assertion, in the appended text, is an *oracle failure* reported apart, never taken for a layout difference nor for a rejection.
-- **Bit-fields the objects must reach or leave out:** in anonymous members, in members of unnamed record type and arrays of them, `_Bool`, enumeration-typed, `__int128`, one bit wide and signed, in packed records, in unions, in a record with a flexible array member, in an over-aligned one; unnamed and zero-width ones left out.
+- **Bit-fields the objects must reach or leave out:** in anonymous members, in members of unnamed record type and arrays of them, `_Bool`, enumeration-typed, `__int128`, one bit wide and signed, in packed records, in unions, in a record with a flexible array member, in an over-aligned one, in the elements of a zero-length and of a flexible array of unnamed records; unnamed and zero-width ones left out.
 - **Versions:** a recorded rejection for another compiler version is ignored; for this one it must still be rejected (a stale line fails); a promised header that is rejected fails even if it is recorded.
 - **Failure of subc on a header** (an error, a warning, a crash, a timeout, both streams used at once) is a failure of the run with subc's first diagnostic, even where the reference's own run would have been fine or slow.
 
 ---
 
-### Task 1: The bit-field objects
+### Task 1: The bit-field objects, and the types of enumeration constants
 
 **Files:**
 - Modify: `src/LayoutAssert.h`, `src/LayoutAssert.c`, `src/DriverOptions.h`, `src/DriverOptions.c`, `src/subc.c`, `CLAUDE.md` (the test-only options)
+- Modify: `tests/layout/check_layout_assertions.py`, `tests/layout/test_check_layout_assertions.py`, the `layout-asserts*` FileCheck tests (the marks of the type assertions)
 - Test: `tests/filecheck/bit-field-objects.check.c`, rows in the unit test of the driver options if there is one for `-Xsubc-layout-asserts`
 
 **Interfaces:**
@@ -80,16 +85,21 @@ python3 -B tests/sweep/test_sweep.py          # see tests/CMakeLists.txt for its
 ```
 # 1 "subc-bit-fields"
 const struct S subc_ones_0 = {.a.b = -1}; /* 35 3 struct S a.b */
-const struct S subc_one_0 = {.a.b = 1};
+const struct S subc_bit_0_0 = {.a.b = (unsigned __int128)1 << 0};
+const struct S subc_bit_0_1 = {.a.b = (unsigned __int128)1 << 1};
+const struct S subc_bit_0_2 = {.a.b = (unsigned __int128)1 << 2};
+const __typeof__(((struct S *)0)->m[0]) subc_ones_1 = {.c = -1}; /* 2 4 struct S m[0].c */
 ```
 
-  One pair of lines per named bit-field, numbered from 0; in the comment the offset of its lowest bit from the start of the type named, in bits, its width, then the type's name and the path, as the assertions spell them. The bit-fields are those of the records whose members the assertions reach, by the same names and paths (through anonymous members by their own names; `m[0].a` through arrays of unnamed records), in the same order. Unnamed bit-fields have none. The marker line is written even when there is no bit-field, so that a reader can tell an empty output from a missing one.
+  One group per named bit-field, numbered from 0: all ones, then one line per bit of the width. In the comment: the offset of its lowest bit, in bits, from the start of **the object declared**, its width, then the type's name and the full path, as the assertions spell them. The type of the object is the type named; where the path goes through arrays of unnamed records, the element at the last `[0]` before the field, through `__typeof__`, and the designator is the rest of the path. The bit-fields are those of the records whose members the assertions reach, in the same order; unnamed bit-fields have none. The marker line is written even when there is no bit-field, so that an empty output differs from a missing one.
+- Produces: the marks `clang: type`, `clang18: type`, `clang23: type` of the rulings, documented in `LayoutAssert.h`. An enumeration with a fixed underlying type keeps `clang: type` if both rules give its constants that type (measure with Clang 18; the Mac round confirms for 21).
 
-- [ ] **Step 1: Write the failing test** `bit-field-objects.check.c`, for `x86_64-linux-gnu` and `arm64-apple-macos`: a plain structure with `int a:3; unsigned b:5; int :4; int :0; _Bool c:1;`, an anonymous union member with bit-fields, a member of unnamed structure type and an array of one, a typedef-named structure, an enumeration-typed field, a packed record whose field crosses a byte, `unsigned __int128 w:70`, a union, a structure with a flexible array member, a record without bit-fields. CHECK-NEXT lines for the whole output. A second RUN with an error in the file (`-DBAD`) expects no output on stdout and the exit status 1. A third with both options expects the assertions, then the objects.
+- [ ] **Step 1: Write the failing test** `bit-field-objects.check.c`, for `x86_64-linux-gnu` and `arm64-apple-macos`: a plain structure with `int a:3; unsigned b:5; int :4; int :0; _Bool c:1;`, an anonymous union member with bit-fields, a member of unnamed structure type, arrays of one (`[2]`, `[2][3]`, `[0]`, `[]`, and one inside another), a typedef-named structure, an enumeration-typed field, a packed record whose field crosses a byte, `unsigned __int128 w:70`, a union, a structure with a flexible array member, a record without bit-fields. CHECK-NEXT lines for the whole output. A second RUN with an error in the file (`-DBAD`) expects no output on stdout and the exit status 1. A third with both options expects the assertions, then the objects. Extend `layout-asserts.check.c` with an enumeration that has `0` and `0x80000000`, and one with `0` and `1L << 40`.
 - [ ] **Step 2: Run it; it fails** (unknown option).
 - [ ] **Step 3: Implement.** One walk serves both outputs; do not copy it. The doc-comment of `LayoutAssert.h` describes the format above.
-- [ ] **Step 4: Compile the test's output by hand** with `gcc`, `aarch64-linux-gnu-gcc` and `clang` for the Linux targets, and `clang --target=` for the macOS ones (`subc -E` text, then the objects, `-x cpp-output -std=gnu11 -w -S -O0`): all must accept it. Report the bits measured for the `__int128` and the packed field against the comments.
-- [ ] **Step 5: Run all tests, update `CLAUDE.md`, commit** (`Sema, driver: Bit-field objects of the translation unit`).
+- [ ] **Step 4: Compile the test's output by hand** with `gcc`, `aarch64-linux-gnu-gcc` and `clang` for the Linux targets, and `clang --target=` for the macOS ones (`subc -E` text, then the objects, `-x cpp-output -std=gnu11 -w -S -O0`): all must accept it. Report the bits measured for the `__int128`, the packed and the `[0]` fields against the comments.
+- [ ] **Step 5: `check_layout_assertions.py`:** a Clang gets the lines of its typing rule, by the probe it already makes; its report says how many `clang23: type` lines a C23 Clang was given instead of `clang18: type` ones, where it said that none was checked. Its tests that pin the old message are the ones this task edits.
+- [ ] **Step 6: Run all tests, update `CLAUDE.md`, commit** (`Sema, driver: Bit-field objects of the translation unit`; the types of the constants in a commit of their own).
 
 ### Task 2: The sweep's acceptance and layout paths
 
@@ -99,10 +109,10 @@ const struct S subc_one_0 = {.a.b = 1};
 - Create: `tests/sweep/test_sweep_parse.py`, registered in `tests/CMakeLists.txt` as `sweep_parse_script`
 
 **Interfaces:**
-- Consumes: `-Xsubc-layout-asserts -Xsubc-bit-field-objects` (Task 1); `read_symbols()` and `bits_of()` of `utils/measure-layout.py`, loaded as `check_layout_assertions.py` loads that file; `sweep_one()`'s `Result` (the reference's preprocessed text is `Result.ref.stdout`).
+- Consumes: `-Xsubc-layout-asserts -Xsubc-bit-field-objects` (Task 1); `read_symbols()` of `utils/measure-layout.py`, loaded as `check_layout_assertions.py` loads that file; `sweep_one()`'s `Result` (the reference's preprocessed text is `Result.ref.stdout`).
 - Produces, for Task 3:
   - `--parse`: turn the two paths on, for every header that is `same`.
-  - `--parse-cc COMMAND` (repeated): the reference compilers of the two paths; default the one of `--cc`. Each is identified by its predefined macros (family, architecture, system, `__VERSION__` or the Clang version macros), must be for subc's target (`--subc-arg=--target=`, else the host's), and for a Clang is asked how it types enumeration constants, as `check_layout_assertions.py` does; a `clang: type` line does not go to a Clang with C23's typing.
+  - `--parse-cc COMMAND` (repeated): the reference compilers of the two paths; default for a Linux target: the one of `--cc`, and none for the other family, which stops the run (see the rulings); for a macOS target the one of `--cc`. Each is identified by its predefined macros (family, architecture, system, `__VERSION__` or the Clang version macros), must be for subc's target (`--subc-arg=--target=`, else the host's), and for a Clang is asked how it types enumeration constants, as `check_layout_assertions.py` does, and given the lines of its rule.
   - `--rejected FILE`: the recorded rejections, lines `TARGET<TAB>COMPILER<TAB>HEADER<TAB>REASON`, `#` comments; TARGET as subc names it, COMPILER `gcc 13.3.0` or `clang 18.1.3` or `apple-clang 21.0.0`, REASON the compiler's first error without the file's directory.
   - `--write-rejected FILE`: replace the lines of this run's target and compilers in FILE (created if missing) and keep all others, sorted; the run is then judged against the new lines. Nothing is written if anything else failed.
 
@@ -110,25 +120,35 @@ const struct S subc_one_0 = {.a.b = 1};
 
 | result | when | the run |
 |---|---|---|
-| `rejected` | a reference exits non-zero on the text alone | fails if the header is promised, or not recorded for that target and compiler |
-| `refused` | subc exits non-zero, writes to stderr, crashes or times out | fails |
+| `rejected` | a reference rejects the text alone (see the rulings) | fails if the header is promised, or not recorded for that target and compiler |
+| `refused` | subc exits non-zero, writes to stderr, crashes or times out, or its output lacks one of the two marker lines | fails |
 | `layout` | the family that decides refutes an assertion or a bit-field | fails |
-| `oracle` | the text alone is accepted, but with the appended text the compiler reports an error that is not a failed assertion, dies, times out, or an object is missing or malformed | fails |
+| `oracle` | a reference crashes, is killed, times out or fails without an error in the text, at any step; or accepts the text alone, but with the appended text reports an error that is not a failed assertion of a line of `subc-assertions`, or an object is missing or malformed in its output | fails |
+| `omitted` | the inventory has a tag, an enumeration constant, a typedef name or a named bit-field that subc's output lacks | fails |
 | `disagreement` | Clang refutes what GCC confirms, on Linux, not a `clang: ` line | printed, counted |
 | `clean` | none of these | |
 
 A recorded rejection that no longer happens fails the run (a stale line). The other rows are judged only for headers that every reference accepts; what subc says about a rejected header is not judged. After the existing summary line, one more:
 
 ```
-parsed: 1180 clean, 32 rejected, 0 refused, 0 layout, 0 oracle, 0 disagreements; 308045 assertions, 790 bit-fields
+parsed: 1180 clean, 32 rejected, 0 refused, 0 layout, 0 oracle, 0 omitted, 0 disagreements; 308045 assertions, 790 bit-fields
 ```
 
 A run in which no header was clean, or with 0 assertions, fails.
 
-**How a header is compiled:** the text (renamed for GCC, see the rulings), a new-line, the assertions for that compiler, the objects, as one file, `-x cpp-output -std=gnu11 -w -O0 -S -o FILE`, with no limit on the number of errors (`-fmax-errors=0`, `-ferror-limit=0`); on success the assembler output gives the bits. A failed assertion stops the assembler output, so after a failure whose errors are all failed assertions the objects are compiled without the assertions. Only when the first compilation fails with another error is the text compiled alone, to tell `rejected` from `oracle`.
+**How a header is compiled,** by each reference, all with `-x cpp-output -std=gnu11 -w` and no limit on the number of errors (`-fmax-errors=0`, `-ferror-limit=0`):
+1. the text alone (renamed for GCC, see the rulings), `-fsyntax-only`: accepted, rejected, or a failure of the oracle;
+2. if every reference accepts it, the text, a new-line and the assertions for that compiler, `-fsyntax-only`: the failed assertions are the errors located in `subc-assertions`, by line;
+3. if there are bit-fields, the text, a new-line and the objects, `-O0 -S -o FILE`: the bits. Code generation of the header's own functions happens only here, so it can never put a header outside the corpus.
+
+**The inventory,** from Clang's JSON AST of the text alone (for a macOS target Apple clang's), its declarations at file scope and the ones inside their records:
+- every `struct`, `union` and `enum` tag with a complete definition has its `sizeof` assertion; every enumeration constant its value;
+- every typedef name has its `sizeof` assertion, or `sizeof` of it is an error to Clang under `-pedantic-errors` (a function type, `void`, an incomplete type): the ones without an assertion are asked in one more run;
+- every named bit-field of a record that a tag, a typedef name or a path of members reaches has its group of objects, counted by record and name. The ones in records that nothing names (the exceptions `LayoutAssert.h` documents) are counted and printed as `unnameable`, not failed.
+Declarations in prototypes and function bodies are not in it, nor the ones Clang makes itself (`isImplicit`).
 
 - [ ] **Step 1: Move the shared part** (the identification of a compiler by its macros, the enumeration probe, the run with a timeout and a memory limit) into `utils/reference_compilers.py`; `check_layout_assertions.py` uses it; its tests pass unedited. Commit.
-- [ ] **Step 2: Write `tests/sweep/test_sweep_parse.py`**, with `fake_pp.py` extended to play the references' `-S` and subc's two outputs, driven by the environment as in the existing tests. Cases, each asserting the status and the printed lines: clean with the totals; each row of the judgement table; both references on Linux and Apple clang alone; rejected and recorded, not recorded, recorded for another version only, recorded but accepted, recorded and promised; `--write-rejected` creating, replacing its own lines and keeping the others, and writing nothing after another failure; a `clang: ` assertion refuted by Clang (fails) and not sent to GCC; a plain one refuted by Clang alone (disagreement) and by GCC (fails); a `clang: type` line with a C23 Clang; wrong offset, wrong width, non-contiguous bits, a missing object; no assertions at all; a reference for another target; `_Float32` renamed for GCC, in the text and in the assertions, not inside a string literal, and not for Clang; without `--parse` nothing of this runs.
+- [ ] **Step 2: Write `tests/sweep/test_sweep_parse.py`**, with `fake_pp.py` extended to play the references' `-S` and subc's two outputs, driven by the environment as in the existing tests. Cases, each asserting the status and the printed lines: clean with the totals; each row of the judgement table; both references on Linux and Apple clang alone; rejected and recorded, not recorded, recorded for another version only, recorded but accepted, recorded and promised; `--write-rejected` creating, replacing its own lines and keeping the others, and writing nothing after another failure; a `clang: ` assertion refuted by Clang (fails) and not sent to GCC; a plain one refuted by Clang alone (disagreement) and by GCC (fails); the `clang: type`, `clang18: type` and `clang23: type` lines with each kind of Clang; a bit-field at a wrong offset, its bits reversed, set bits outside the field (accepted: padding), a missing object; no assertions at all; each marker line missing; one tag, one enumeration constant, one typedef name and one bit-field omitted, each alone; a typedef of an incomplete type (accepted); a reference that crashes, is killed, times out, prints a fatal error or exits 1 silently on the text alone (`oracle`, and nothing written to the rejections); a failing `_Static_assert` of the header's own (`rejected`); only one family for a Linux target; a reference for another target; `_Float32` renamed for GCC where the text declares it, in the text and in the assertions, not inside a string literal, not for Clang, and not where the text does not declare it; `_Float16` never; without `--parse` nothing of this runs.
 - [ ] **Step 3: Run it; it fails.**
 - [ ] **Step 4: Implement `utils/sweep_parse.py`** and the options. subc runs once per header for both paths.
 - [ ] **Step 5: Bit-fields in `check_layout_assertions.py`:** it also asks for the objects and checks the bits of every input with each compiler (the matrix of `tests/layout/fixtures.txt` with the host's compilers, Apple clang on the Mac included), with the recorded differences of `expected.txt` applied to bit-fields as to offsets. Its summary counts them.
@@ -146,9 +166,9 @@ A run in which no header was clean, or with 0 assertions, fails.
 
 - [ ] **Step 1: Run both Linux sweeps** with `--parse` and both references (`--parse-cc gcc --parse-cc clang`; AArch64: `--subc-arg=--target=aarch64-linux-gnu --cc aarch64-linux-gnu-gcc --parse-cc aarch64-linux-gnu-gcc --parse-cc "clang --target=aarch64-linux-gnu"`), a gcc Release subc, `--write-rejected utils/sweep-rejected.txt`. Expected: 1180 and 1148 clean, 32 and 33 rejected, nothing else.
 - [ ] **Step 2: Look at every rejection.** Each must be the header's own (a fragment, a missing declaration); a rejection that the sweep's environment or subc's answers cause (a macro subc does not define, a feature it denies) is listed apart in the document with what it would take. A promised header among them is investigated and reported before anything else.
-- [ ] **Step 3: Prove the sweep sees a difference:** with a scratch subc whose bit-field allocation is wrong by one bit for fields after an unnamed one, and another whose alignment of `long long` is 4, the sweep fails and names the header and the field. Report the lines; commit nothing of it.
+- [ ] **Step 3: Prove the sweep sees a difference:** with a scratch subc that leaves out the last bit-field of each record, with a scratch subc whose bit-field allocation is wrong by one bit for fields after an unnamed one, and with one whose alignment of `long long` is 4, the sweep fails each time and names the header and the field. Report the lines; commit nothing of it.
 - [ ] **Step 4: Any difference found is fixed in subc**, each in a commit of its own with a unit, layout or FileCheck test that does not need the header.
-- [ ] **Step 5: Write the document:** the table of goal 8 per target (headers swept, same, rejected with the reasons grouped, clean, assertions, bit-fields, versions of the compilers and of glibc and the kernel headers), the macOS columns left for the Mac round's numbers. Commit (`utils, doc: The corpus of the parser on Linux`).
+- [ ] **Step 5: Write the document:** the table of goal 8 per target (headers swept, same, rejected with the reasons grouped, clean, assertions, bit-fields, unnameable ones, constants under `clang18: type`, versions of the compilers and of glibc and the kernel headers), the macOS columns left for the Mac round's numbers. Commit (`utils, doc: The corpus of the parser on Linux`).
 
 ### Task 4: The benchmarks
 
@@ -161,4 +181,4 @@ A run in which no header was clean, or with 0 assertions, fails.
 
 ### After the tasks
 
-The Mac round runs the two macOS sweeps with `--parse --cc cc` (arm64) and `--cc "cc -arch x86_64"`, writes `utils/sweep-rejected-macos.txt` and returns it; that file and the macOS columns of the document are committed here. The spec's goal 8 is met when all four sweeps end in `SWEEP: OK` with the rejections recorded.
+The Mac round, first run right after Task 2 so that Apple clang meets the objects and the inventory early, runs the two macOS sweeps with `--parse --cc cc` (arm64) and `--cc "cc -arch x86_64"`, writes `utils/sweep-rejected-macos.txt` and returns it; that file and the macOS columns of the document are committed here. The spec's goal 8 is met when all four sweeps end in `SWEEP: OK` with the rejections recorded.
