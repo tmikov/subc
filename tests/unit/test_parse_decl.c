@@ -1158,6 +1158,56 @@ static void testPragmaPack(void) {
   }
 }
 
+/// Counts the events of the observer of included files set before the parser.
+typedef struct OuterObserver {
+  /// The files entered.
+  unsigned entered;
+  /// The files left.
+  unsigned left;
+} OuterObserver;
+
+/// PPIncludeObserver::entered of testIncludeObserverChained().
+static void outerEntered(void *context) {
+  ++((OuterObserver *)context)->entered;
+}
+
+/// PPIncludeObserver::left of testIncludeObserverChained().
+static void outerLeft(void *context, SMLoc includeLoc) {
+  (void)includeLoc;
+  ++((OuterObserver *)context)->left;
+}
+
+/// The parser compares `#pragma pack` around each #include, and tells the observer of included
+/// files set before it of each event; Parser_done() sets that observer again.
+static void testIncludeObserverChained(void) {
+  OuterObserver counts = {0, 0};
+  PPIncludeObserver outer = {.context = &counts, .entered = outerEntered, .left = outerLeft};
+  ParserFixture f;
+  ParserFixture_initFiles(
+      &f,
+      "x86_64-linux-gnu",
+      "#include \"a.h\"\n#include \"b.h\"\nint x;\n",
+      0,
+      FILES(FILE_("a.h", "#pragma pack(2)\n"), FILE_("b.h", "int b;\n")),
+      &outer);
+  ParserFixture_parse(&f);
+  ParserFixture_expectDiags(
+      &f,
+      "warning 1:10 the current #pragma pack alignment value is modified in the included file / "
+      "note a.h:1:9 previous '#pragma pack' directive that modifies alignment is here");
+  TEST_ASSERT(counts.entered == 2 && counts.left == 2, "the outer observer is told");
+  PP *pp = &f.pp.pp;
+  Parser_done(&f.parser);
+  const PPIncludeObserver *restored = PP_getIncludeObserver(pp);
+  TEST_ASSERT(restored && restored->context == &counts, "the outer observer is set again");
+  // The rest of ParserFixture_done().
+  Sema_done(&f.sema);
+  TypeTable_done(&f.types);
+  TokenStream_done(&f.ts);
+  IdentTable_done(&f.idents);
+  PPFixture_done(&f.pp);
+}
+
 int test_parse_decl_main(void) {
   testSpecifiers();
   testSpecifiersPedantic();
@@ -1173,5 +1223,6 @@ int test_parse_decl_main(void) {
   testIdentifierListsAndSpecifierErrors();
   testExtension();
   testPragmaPack();
+  testIncludeObserverChained();
   return 0;
 }

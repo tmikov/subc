@@ -27,14 +27,16 @@ void PragmaPack_done(PragmaPack *pp) {
 /// Push the current value with \p label.
 ///
 /// \param pp The state.
+/// \param loc Where the pragma is.
 /// \param label The label, or NULL.
-static void push(PragmaPack *pp, const UniqString *label) {
+static void push(PragmaPack *pp, SMLoc loc, const UniqString *label) {
   if (pp->count_ == pp->capacity_) {
     pp->capacity_ = pp->capacity_ ? 2 * pp->capacity_ : 8;
     pp->stack_ = xrealloc(pp->stack_, pp->capacity_ * sizeof(PragmaPackSlot));
   }
   PragmaPackSlot *slot = &pp->stack_[pp->count_++];
   slot->label = label;
+  slot->pushLoc = loc;
   slot->state = pp->current_;
 }
 
@@ -110,7 +112,7 @@ void PragmaPack_apply(
         pp->current_.value ? pp->current_.value : SHOW_DEFAULT);
     return;
   case PRAGMA_PACK_PUSH:
-    push(pp, label);
+    push(pp, loc, label);
     break;
   case PRAGMA_PACK_POP:
     if (hasValue && label) {
@@ -136,7 +138,9 @@ void PragmaPack_includeEntered(PragmaPack *pp) {
 }
 
 void PragmaPack_includeLeft(PragmaPack *pp, SourceMgr *sm, SMLoc includeLoc) {
-  assert(pp->includeCount_ != 0 && "an included file was entered");
+  // A file entered before the parser set its observer was never noted: nothing to compare.
+  if (pp->includeCount_ == 0)
+    return;
   const PragmaPackState *before = &pp->includes_[--pp->includeCount_];
   if (before->set == pp->current_.set && before->value == pp->current_.value)
     return;
@@ -148,6 +152,23 @@ void PragmaPack_includeLeft(PragmaPack *pp, SourceMgr *sm, SMLoc includeLoc) {
   DiagnosticInfo_addSecondaryLoc(
       &info, pp->current_.loc, "previous '#pragma pack' directive that modifies alignment is here");
   SourceMgr_reportDiagnostic(sm, &info);
+}
+
+void PragmaPack_reportUnterminated(const PragmaPack *pp, SourceMgr *sm) {
+  for (size_t i = pp->count_; i > 0; --i) {
+    DiagnosticInfo info = {
+        .kind = DIAG_KIND_WARNING,
+        .warningId = WARN_PRAGMA_PACK,
+        .message = "unterminated '#pragma pack (push, ...)' at end of file",
+        .primaryLoc = pp->stack_[i - 1].pushLoc};
+    if (i == pp->count_ && !pp->current_.set) {
+      DiagnosticInfo_addSecondaryLoc(
+          &info,
+          pp->current_.loc,
+          "did you intend to use '#pragma pack (pop)' instead of '#pragma pack()'?");
+    }
+    SourceMgr_reportDiagnostic(sm, &info);
+  }
 }
 
 unsigned PragmaPack_current(const PragmaPack *pp) {

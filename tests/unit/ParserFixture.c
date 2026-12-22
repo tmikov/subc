@@ -18,9 +18,26 @@ void ParserFixture_initWith(
     const char *targetName,
     const char *src,
     unsigned flags) {
+  ParserFixture_initFiles(f, targetName, src, flags, NULL, NULL);
+}
+
+void ParserFixture_initFiles(
+    ParserFixture *f,
+    const char *targetName,
+    const char *src,
+    unsigned flags,
+    const PPTestFile *files,
+    const PPIncludeObserver *observer) {
   const Target *target = Target_find(StringRef_fromCString(targetName));
   TEST_ASSERT(target, "the target is known");
   PPFixture_initUnstarted(&f->pp);
+  if (files) {
+    size_t count = 0;
+    while (files[count].name)
+      ++count;
+    PPFixture_setFiles(&f->pp, files, count);
+  }
+  PP_setIncludeObserver(&f->pp.pp, observer);
   SourceMgr_setPedantic(&f->pp.tsm.sm, (flags & PARSER_FIXTURE_PEDANTIC) != 0, false);
   PP_setTarget(&f->pp.pp, target);
   TokenStream_registerPragmas(&f->pp.pp);

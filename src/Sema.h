@@ -901,8 +901,9 @@ void Sema_actOnUninitializedDecl(Sema *s, Decl *decl);
 /// \param message The message, decoded; NULL for none.
 void Sema_actOnStaticAssert(Sema *s, SMLoc kwLoc, Expr *cond, const StringBuffer *message);
 
-/// At the end of the translation unit, the tentative definitions of objects (C11 6.9.2p2), as
-/// Clang's ActOnEndOfTranslationUnit() checks them: for each object with one and no definition,
+/// At the end of the translation unit, as Clang's ActOnEndOfTranslationUnit(): the `#pragma
+/// pack` pushes left on the stack (PragmaPack_reportUnterminated()), then the tentative
+/// definitions of objects (C11 6.9.2p2): for each object with one and no definition,
 /// its last one: an array of unknown bound is `tentative array definition assumed to have one
 /// element` and gets one; an incomplete type is `tentative definition has type 'T' that is never
 /// completed`, with the note of Sema_noteIncompleteType(), and the object is invalid.
