@@ -721,6 +721,12 @@ QualType TypeTable_usualArithmetic(TypeTable *tt, QualType a, QualType b);
 /// \return whether it is too large; false for an incomplete type and a function type.
 bool QualType_isTooLarge(QualType t);
 
+/// \param t A type.
+/// \return whether it is variably modified: a variable length array, or a pointer to or an array
+///   of a variably modified type. Known when the type is made: however long the chain of
+///   pointers and arrays, the question costs the same.
+bool QualType_isVariablyModified(QualType t);
+
 /// \param t A complete object type of constant size (see QualType_hasConstantSize()), not too
 ///   large (see QualType_isTooLarge()).
 /// \return its size in bytes, below TYPE_SIZE_LIMIT.

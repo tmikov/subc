@@ -22,6 +22,9 @@ typedef struct Type {
   uint64_t size;
   /// The alignment in bytes, for the same types as \c size.
   unsigned align;
+  /// Of a pointer or array type, whether it is variably modified (see
+  /// QualType_isVariablyModified()); false for the others.
+  bool variablyModified;
   /// What the kind needs.
   union {
     /// TY_COMPLEX.
