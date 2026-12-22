@@ -196,6 +196,34 @@ static void testEnums(void) {
       "_Static_assert(_Generic(M1, long long: 1, default: 0), \"clang: type M1\");\n");
 }
 
+/// A constant of an enumeration with a fixed underlying type has that type, which may be one no
+/// enumeration takes otherwise (`short`, `_Bool`): its name is spelled as the type prints, a
+/// typedef looked through.
+static void testEnumsFixed(void) {
+  checkAsserts(
+      "x86_64-linux-gnu",
+      "enum E : short { E0 = 1 };\n"
+      "typedef unsigned char UC;\n"
+      "enum G : UC { G0 };\n"
+      "enum H : _Bool { H0 };\n",
+      "",
+      MARKER
+      "_Static_assert(sizeof(enum E) == 2, \"sizeof enum E\");\n"
+      "_Static_assert(_Alignof(enum E) == 2, \"_Alignof enum E\");\n"
+      "_Static_assert((unsigned long long)(E0) == 0x1ULL && ((E0) <= 0) == 0, \"value E0\");\n"
+      "_Static_assert(_Generic(E0, short: 1, default: 0), \"clang: type E0\");\n"
+      "_Static_assert(sizeof(UC) == 1, \"sizeof UC\");\n"
+      "_Static_assert(_Alignof(UC) == 1, \"_Alignof UC\");\n"
+      "_Static_assert(sizeof(enum G) == 1, \"sizeof enum G\");\n"
+      "_Static_assert(_Alignof(enum G) == 1, \"_Alignof enum G\");\n"
+      "_Static_assert((unsigned long long)(G0) == 0x0ULL && ((G0) <= 0) == 1, \"value G0\");\n"
+      "_Static_assert(_Generic(G0, unsigned char: 1, default: 0), \"clang: type G0\");\n"
+      "_Static_assert(sizeof(enum H) == 1, \"sizeof enum H\");\n"
+      "_Static_assert(_Alignof(enum H) == 1, \"_Alignof enum H\");\n"
+      "_Static_assert((unsigned long long)(H0) == 0x0ULL && ((H0) <= 0) == 1, \"value H0\");\n"
+      "_Static_assert(_Generic(H0, _Bool: 1, default: 0), \"clang: type H0\");\n");
+}
+
 /// An enumeration constant whose implicit value wraps past the largest type (Clang's warning
 /// `incremented enumerator value ... is not representable`): its value and the ones after it are
 /// Clang's, GCC's being 2^64 more, so their value lines are for Clang alone; on the Linux
@@ -310,6 +338,7 @@ int test_layout_assert_main(void) {
   testRecords();
   testTypedefs();
   testEnums();
+  testEnumsFixed();
   testEnumsIncremented();
   testErrors();
   testLinear();
