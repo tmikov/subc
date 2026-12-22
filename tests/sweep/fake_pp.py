@@ -45,7 +45,7 @@ file has an object for each header, under an identifier that the header's text c
   asserts    the lines of subc's assertions, after their marker;
   objects    the lines of its bit-field objects;
   subc       {"stdout": TEXT, "stderr": TEXT, "status": N, "do": ACTION}, each optional: what it
-             writes instead, its exit status, and what it does first;
+             writes instead, its exit status, and what it does after stderr;
   ast        the declarations of Clang's AST. The place of a node with "at": WORD is that of WORD
              in the text, and `@WORD@` in a type is replaced by its FILE:LINE:COL;
   gcc, clang {STEP: ACTION, "refutes": [MESSAGE], "unknown": {WORD: ERROR}, "bits": {SYMBOL:
@@ -61,9 +61,10 @@ read the text) and `garbage` (status 0, and an output that is not what it should
 A compiler is a Clang if its macros have __clang__, and is for macOS if they have __APPLE__. It
 fails each assertion of 0 and those that are not for it: a GCC those with a mark of Clang, a
 Clang those of the other rule of typing enumeration constants, C23's if its macros have
-FAKE_C23. A GCC rejects a typedef that declares _Float32 or _Float128. The environment variable
-FAKE_KEEP names a directory for a copy of what is compiled, `FAMILY-STEP-IDENTIFIER.i`, and of
-the arguments of each compilation, in the file `argv`.
+FAKE_C23. A Clang does not report the size of a function type or of `void` if the last pragma on
+-Wpointer-arith or -Weverything ignores it. A GCC rejects a typedef that declares _Float32 or
+_Float128. The environment variable FAKE_KEEP names a directory for a copy of what is compiled,
+`FAMILY-STEP-IDENTIFIER.i`, and of the arguments of each compilation, in the file `argv`.
 """
 
 import json
@@ -242,8 +243,9 @@ def subc_parse(pp: "FakePP", argv: List[str]) -> int:
     ident, config = parse_config(text)
     keep("subc", "parse", ident, text, argv)
     own = config.get("subc", {})
-    die(own.get("do", ""))
     sys.stderr.write(own.get("stderr", ""))
+    sys.stderr.flush()
+    die(own.get("do", ""))
     out = []
     if "-Xsubc-layout-asserts" in argv:
         out += ['# 1 "subc-assertions"'] + config.get("asserts", [])
@@ -319,22 +321,39 @@ def reference_parse(macros: Dict[str, str], argv: List[str], source: str) -> int
                     assembly(text.split('# 1 "subc-bit-fields"')[1], own.get("bits", {}), apple))
     elif step in ("assertions", "questions"):
         file = f"subc-{step}"
-        return failed_lines(text.split(f'# 1 "{file}"\n')[1], file, own, clang, c23)
+        before, lines = text.split(f'# 1 "{file}"\n')
+        said = re.findall(r'#pragma clang diagnostic (\w+) "-W(?:pointer-arith|everything)"',
+                          before)
+        return failed_lines(lines, file, own, clang, c23, said[-1:] == ["ignored"])
     return 0
 
 
-def failed_lines(lines: str, file: str, own: dict, clang: bool, c23: bool) -> int:
-    """Report the assertions of lines, the end of the text, that the compiler fails. Return its
-    exit status."""
+def message_of(line: str) -> str:
+    """Return the message of an assertion, or of a declaration that is one; "" if it has none."""
+    m = re.search(r'"(.*)"|/\* (.*) \*/', line)
+    return (m.group(1) or m.group(2) or "") if m else ""
+
+
+def failure(line: str, message: str) -> str:
+    """Return what a compiler says of an assertion that fails, or of a declaration whose type
+    conflicts with the one before it."""
+    return f"conflicting types for '{message.split()[-1]}'" if line.startswith("extern ") else \
+        f"static assertion failed: {message}"
+
+
+def failed_lines(lines: str, file: str, own: dict, clang: bool, c23: bool, quiet: bool) -> int:
+    """Report the assertions of lines, the end of the text, that the compiler fails; if quiet,
+    without the errors that are warnings of -Wpointer-arith. Return its exit status."""
     status = 0
     others = ("clang18: " if c23 else "clang23: ") if clang else ("clang: ", "clang18: ",
                                                                   "clang23: ")
     for n, line in enumerate(lines.splitlines(), 1):
-        message = line.split('"')[1]
-        errors = [e for word, e in own.get("unknown", {}).items() if word in line]
+        message = message_of(line)
+        errors = [e for word, e in own.get("unknown", {}).items() if word in line
+                  and not (quiet and re.search("a (function|void) type", e))]
         if "_Static_assert(0," in line or message in own.get("refutes", []) or \
                 message.startswith(others):
-            errors.append(f"static assertion failed: {message}")
+            errors.append(failure(line, message))
         for e in errors:
             print(f"{file}:{n}:16: error: {e}", file=sys.stderr)
             status = 1

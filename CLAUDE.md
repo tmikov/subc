@@ -46,15 +46,16 @@ cmake --install cmake-build-debug --prefix <dir>
 # Test-only, hidden too: with -Xsubc-dump-decls, -c and -fsyntax-only write the dump of the
 # file-scope declarations (the format is in src/DeclDump.h) to stdout after the parse, even after
 # errors. With -Xsubc-layout-asserts, they write the layout assertions (src/LayoutAssert.h:
-# `_Static_assert`s on the layout of each type and the value and type of each enumeration
-# constant, for a reference compiler to check after the preprocessed text) to stdout after the
-# parse, nothing after an error. With -Xsubc-bit-field-objects, they write the bit-field objects
+# `_Static_assert`s on the layout of each type, the value and type of each enumeration constant
+# and the types of members and typedef names, and each object and function declared once more,
+# for a reference compiler to check after the preprocessed text) to stdout after the parse,
+# nothing after an error. With -Xsubc-bit-field-objects, they write the bit-field objects
 # (src/LayoutAssert.h too: constant objects of each named bit-field, with all its bits and with
 # each one set, for a reference compiler to compile), after the assertions if both are given.
 
 # Sweep the system headers: compare `subc -E` with a reference compiler on each header of the
-# C library and the kernel (not part of ctest; the script's own tests are, as `sweep_script` and
-# `sweep_parse_script`).
+# C library and the kernel (not part of ctest; the script's own tests are, as `sweep_script`,
+# `sweep_parse_script` and `sweep_inventory_script`).
 # `--native` runs subc with nothing but `-E`: its own macros and directories, which the
 # reference gets too (the directories from `subc -E -v`); `--cc clang` works too. For AArch64:
 # `--subc-arg=--target=aarch64-linux-gnu --cc aarch64-linux-gnu-gcc` (or `--cc "clang
@@ -75,16 +76,21 @@ python3 -B utils/sweep-system-headers.py --subc cmake-build-debug/src/subc --nat
     --promised utils/sweep-promised-macos.txt --expected utils/sweep-expected-macos.txt
 
 # The same sweeps with the parser: `--parse` makes subc parse each header that is `same`, and the
-# reference compilers check the sizes, offsets, bit-fields and enumeration constants it gives it,
-# and that nothing is left out. A Linux target needs GCC (`--cc`) and Clang (`--parse-cc`), a macOS
-# one Clang alone. To each of the four sweeps above add:
+# reference compilers check the sizes, offsets, bit-fields, enumeration constants and declared
+# types it gives it, and that nothing is left out. A Linux target needs GCC (`--cc`) and Clang
+# (`--parse-cc`), a macOS one Clang alone. To each of the four sweeps above add:
 #   x86-64 Linux    --parse --parse-cc clang --rejected utils/sweep-rejected.txt
 #   AArch64 Linux   --parse --parse-cc "clang --target=aarch64-linux-gnu"
 #                   --rejected utils/sweep-rejected.txt (with `--cc aarch64-linux-gnu-gcc`)
 #   macOS, both     --parse --rejected utils/sweep-rejected-macos.txt
-# The list has the headers that a reference rejects, per target and compiler version; with
-# `--write-rejected FILE` in the place of `--rejected FILE` a run in which nothing else fails
-# writes its lines of FILE anew. `--keep DIR` keeps what was compiled for a header that fails.
+# The list has the headers that a reference rejects, with the first error, per target and compiler
+# version, and the totals of the run (the lines with `*`): fewer clean headers, assertions or
+# bit-fields fail. With `--write-rejected FILE` in the place of `--rejected FILE` a run in which
+# nothing else fails writes its lines of FILE anew, but for those of headers that exist and that
+# it did not sweep. A run of some of the headers (`--glob`, `--scan`) needs `--partial`: its totals
+# are neither judged nor written.
+# `--keep DIR` keeps what was compiled for a header that fails; `-v` also names the members that
+# nothing can name, which are not checked.
 python3 -B utils/sweep-system-headers.py --subc cmake-build-debug/src/subc --native --cc gcc \
     --promised utils/sweep-promised.txt --expected utils/sweep-expected.txt \
     --parse --parse-cc clang --rejected utils/sweep-rejected.txt
@@ -207,17 +213,17 @@ cmake --build cmake-build-debug --target gen-templates
   of a brace-enclosed list (Clang's InitListChecker: brace elision, overrides, GNU ranges),
   `SemaInitDesig.c` designators, `SemaInitInternal.h` what they share), `DeclDump` (the text
   dump of the file-scope declarations with their layouts and initializers, a test output of the
-  driver), `LayoutAssert` (the layout assertions of the translation unit, `_Static_assert`s
-  for a reference compiler, and its bit-field objects, two test outputs of the driver),
-  `DiagRecorder` (a `SourceMgr` observer that records diagnostics and reports them again, for the
-  elements of a GNU range) and `Parser` (recursive descent over the token stream: `Parser.c` the one
-  consumption function, `#pragma pack` applied where Clang applies it, the bracket limit per
-  kind and skipping, `ParseDecl.c` declaration specifiers and declarators, `ParseAttr.c` GNU
-  attribute lists and asm labels, `ParseTag.c` structure, union and enumeration specifiers and
-  their bodies, `ParseExternal.c` external declarations (function bodies skipped) and Clang's
-  recovery after a declarator, `ParseInit.c` initializers and compound literals, `ParseExpr.c`
-  expressions by precedence climbing, `ParsePostfix.c` primary and postfix expressions and the
-  keyword builtins, `ParserInternal.h` what they share).
+  driver), `LayoutAssert` (the assertions on the layouts and the declared types of the
+  translation unit, for a reference compiler, and its bit-field objects, two test outputs of the
+  driver), `DiagRecorder` (a `SourceMgr` observer that records diagnostics and reports them again,
+  for the elements of a GNU range) and `Parser` (recursive descent over the token stream:
+  `Parser.c` the one consumption function, `#pragma pack` applied where Clang applies it, the
+  bracket limit per kind and skipping, `ParseDecl.c` declaration specifiers and declarators,
+  `ParseAttr.c` GNU attribute lists and asm labels, `ParseTag.c` structure, union and enumeration
+  specifiers and their bodies, `ParseExternal.c` external declarations (function bodies skipped)
+  and Clang's recovery after a declarator, `ParseInit.c` initializers and compound literals,
+  `ParseExpr.c` expressions by precedence climbing, `ParsePostfix.c` primary and postfix
+  expressions and the keyword builtins, `ParserInternal.h` what they share).
   Each `UniqString` of the string table has two user slots: slot
   0 (`PP_IDENT_SLOT`) is claimed by the preprocessor for the macro definitions, slot 1
   (`IDENT_TABLE_SLOT`) by the identifier table for its records. `SourceMgr` gives each warning
@@ -262,9 +268,11 @@ cmake --build cmake-build-debug --target gen-templates
   files (headers, trees of directories) live under `tests/filecheck/Inputs/` and must not be
   named `*.check.c`. The runner sets `SDKROOT` to `Inputs/macos-bare-sdk` for every test and
   removes `MACOSX_DEPLOYMENT_TARGET`; `REQUIRES: macos` runs a test only on a Mac.
-- `tests/sweep/` - `test_sweep.py`, the tests of `utils/sweep-system-headers.py`, and
-  `test_sweep_parse.py`, those of its `--parse` mode, with `fake_pp.py`, a small preprocessor
-  that plays the reference compiler and subc, and for `--parse` compiles as a JSON file says.
+- `tests/sweep/` - `test_sweep.py`, the tests of `utils/sweep-system-headers.py`, and those of
+  its `--parse` mode: `test_sweep_parse.py`, how it runs and what it reports, and
+  `test_sweep_inventory.py`, what it wants from subc's output (`parse_case.py` is what the two
+  share). `fake_pp.py`, a small preprocessor, plays the reference compiler and subc, and for
+  `--parse` compiles as a JSON file says.
 - `tests/layout/` - `fixtures.txt`, records, typedefs, enumerations and objects in a line-based
   format (described in `utils/measure-layout.py`), and `expected.txt`, the same fixtures with
   the layouts GCC and Clang give them on the four targets (GCC's on Linux where the two differ,
@@ -290,8 +298,8 @@ cmake --build cmake-build-debug --target gen-templates
   `fake_cc.py`, a fake compiler that plays Clang and GCC; `test_measure_consteval.py`, the tests
   of `utils/measure-consteval.py`, with `fake_consteval_cc.py`, which plays Clang.
 - `utils/` - `reference_compilers.py` (what the scripts that run GCC and Clang on subc's output
-  share: the processes with their limits, what a compiler is by its macros, the bit-field
-  objects and the bits they set),
+  share: the processes with their limits, what a compiler is by its macros, the parts of subc's
+  output, the compilation of the assertions and of the bit-field objects after a text),
   `templ.py` (template processor), `gen-builtins.py` (writes `src/builtins.def` from
   Clang 18's `Builtins.def`), `file-check.py` (FileCheck clone, see `--man`),
   `run-filecheck-tests.py`, `format.sh`, `sweep-system-headers.py` (compares subc's
@@ -299,9 +307,9 @@ cmake --build cmake-build-debug --target gen-templates
   match are in `sweep-promised.txt`, the known differences with their reasons in
   `sweep-expected.txt`, and for macOS in `sweep-promised-macos.txt` and
   `sweep-expected-macos.txt`), `sweep_parse.py` (its `--parse` mode: how a header is checked, the
-  results, the recorded rejections), `sweep_inventory.py` (what subc must have asserted of a
-  header, from Clang's JSON AST), `measure-layout.py` (measures the layout fixtures with GCC and
-  Clang and writes `tests/layout/expected.txt`), `measure-consteval.py` (measures the constant
+  results, the recorded rejections and totals), `sweep_inventory.py` (what subc must have asserted
+  of a header, from Clang's JSON AST), `measure-layout.py` (measures the layout fixtures with GCC
+  and Clang and writes `tests/layout/expected.txt`), `measure-consteval.py` (measures the constant
   cases with Clang 18 and writes `tests/consteval/expected.txt`; its header lists the problem
   names shared with the constant evaluator).
 - `doc/` - `CodingStyle.md`, `templ.md`, `c99-spec.md` (the C99 standard; huge, search it

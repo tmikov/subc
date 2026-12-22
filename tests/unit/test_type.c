@@ -865,6 +865,21 @@ static void testAccessors(void) {
   TEST_ASSERT(
       QualType_equals(PointerType_pointee(pt), PointerType_pointee(p)), "through a typedef");
 
+  QualType sizes = TypeTable_array(&f.tt, sizeT, ARRAY_BOUND_UNKNOWN, 0, NULL);
+  QualType named = TypeTable_typedef(&f.tt, name(&f, "Sizes"), sizes, 0);
+  QualType constNamed = {named.type, QUAL_CONST};
+  TEST_ASSERT(
+      QualType_equals(ArrayType_element(sizes), builtin(&f, TY_ULONG)), "the element, canonical");
+  TEST_ASSERT(QualType_equals(ArrayType_elementAsWritten(sizes), sizeT), "the element as written");
+  TEST_ASSERT(
+      QualType_equals(ArrayType_elementAsWritten(constNamed), constSizeT),
+      "the element as written, through a qualified typedef");
+  TEST_ASSERT(
+      QualType_equals(
+          ArrayType_elementAsWritten(TypeTable_typedef(&f.tt, name(&f, "Al"), constNamed, 64)),
+          constSizeT),
+      "the element as written, through an aligned typedef");
+
   QualType fn = TypeTable_function(&f.tt, sizeT, &constSizeT, 1, true, true);
   TEST_ASSERT(QualType_kind(fn) == TY_FUNCTION, "a function");
   TEST_ASSERT(QualType_equals(FunctionType_return(fn), builtin(&f, TY_ULONG)), "the return type");

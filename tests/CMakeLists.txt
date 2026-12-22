@@ -64,6 +64,16 @@ if(EXISTS ${PROJECT_SOURCE_DIR}/tests/sweep/test_sweep_parse.py)
     set_tests_properties(sweep_parse_script PROPERTIES TIMEOUT 600)
 endif()
 
+# The tests of what that mode wants from subc's output
+if(EXISTS ${PROJECT_SOURCE_DIR}/tests/sweep/test_sweep_inventory.py)
+    find_package(Python3 3.8 REQUIRED COMPONENTS Interpreter)
+    add_test(
+        NAME sweep_inventory_script
+        COMMAND ${Python3_EXECUTABLE} -B ${PROJECT_SOURCE_DIR}/tests/sweep/test_sweep_inventory.py
+    )
+    set_tests_properties(sweep_inventory_script PROPERTIES TIMEOUT 600)
+endif()
+
 # The tests of utils/measure-layout.py, with a fake compiler
 if(EXISTS ${PROJECT_SOURCE_DIR}/tests/measure/test_measure.py)
     find_package(Python3 3.8 REQUIRED COMPONENTS Interpreter)

@@ -4,6 +4,7 @@
 #include "TypeInternal.h"
 
 #include <assert.h>
+#include <string.h>
 
 /// The spelling of each built-in kind.
 static const char *const kBuiltinNames[TY_LDOUBLE + 1] = {
@@ -34,6 +35,11 @@ typedef struct Printer {
   bool desugar;
   /// Set when a typedef was printed as the type it stands for.
   bool lookedThrough;
+  /// To print a type name of C (see QualType_printTypeName()), tells whether a tag can be named;
+  /// NULL to print as Clang does.
+  TagNameTest isNamed;
+  /// Set, with \c isNamed, when the type has a tag that cannot be named: the text is of no use.
+  bool unnamed;
 } Printer;
 
 /// \param p The printer.
@@ -61,7 +67,7 @@ static QualType printedType(Printer *p, QualType t, bool record) {
       t = (QualType){t.type->u.aligned.underlying, t.quals};
     } else if (
         (t.type->kind == TY_TYPEDEF && looksThrough(p, t.type)) ||
-        (t.type->kind == TY_TYPEOF && p->desugar)) {
+        (t.type->kind == TY_TYPEOF && (p->desugar || p->isNamed))) {
       if (record)
         p->lookedThrough = true;
       QualType u = Type_namedType(t.type);
@@ -91,6 +97,27 @@ static void printQuals(unsigned quals, StringBuffer *out) {
 
 static void printWith(Printer *p, QualType t, StringBuffer *out);
 
+/// Append the name of a structure, union or enumeration type for a type name of C, or set
+/// Printer::unnamed if there is none.
+///
+/// \param p The printer, with \c isNamed.
+/// \param t The type.
+/// \param out Receives the text.
+static void printTagName(Printer *p, const Type *t, StringBuffer *out) {
+  const UniqString *tag = t->u.tag.tag;
+  if (tag && !t->u.tag.decl) {
+    // The structure of the target's __builtin_va_list, whose tag no declaration made: that type,
+    // or the element of that array.
+    bool isElement = strcmp(tag->data, "__va_list_tag") == 0;
+    StringBuffer_append(
+        out, isElement ? "__typeof__((*(__builtin_va_list *)0)[0])" : "__builtin_va_list");
+  } else if (tag && p->isNamed(t->u.tag.decl)) {
+    StringBuffer_appendSprintf(out, "%s %s", TypeKind_tagKeyword(t->kind), tag->data);
+  } else {
+    p->unnamed = true;
+  }
+}
+
 /// Append the name of a type that is not built from another by a declarator: a built-in,
 /// complex, tag, typedef or typeof type.
 ///
@@ -106,6 +133,10 @@ static void printName(Printer *p, const Type *t, StringBuffer *out) {
   case TY_STRUCT:
   case TY_UNION:
   case TY_ENUM: {
+    if (p->isNamed) {
+      printTagName(p, t, out);
+      return;
+    }
     const char *keyword = TypeKind_tagKeyword(t->kind);
     // Named by a typedef: `struct T` as written, `T` as Clang prints the canonical type.
     if (!t->u.tag.tag && t->u.tag.typedefName && p->desugar) {
@@ -182,13 +213,16 @@ static void printParams(Printer *p, const Type *f, StringBuffer *decl) {
 }
 
 /// Append the brackets of a `[*]` array or a variable length array to \p decl: `[*]`, or the
-/// size expression as the table's printer spells it (see TypeTable_setSizeExprPrinter()).
+/// size expression as the table's printer spells it (see TypeTable_setSizeExprPrinter()), but not
+/// in a type name of C, where the parameters that the expression may use are not declared.
 ///
+/// \param p The printer.
 /// \param a An ARRAY_BOUND_STAR or ARRAY_BOUND_VARIABLE array type.
 /// \param decl Receives the text.
-static void printVariableBound(const Type *a, StringBuffer *decl) {
+static void printVariableBound(const Printer *p, const Type *a, StringBuffer *decl) {
   const TypeTable *tt = a->u.array.table;
-  if (a->u.array.bound != ARRAY_BOUND_VARIABLE || !a->u.array.sizeExpr || !tt->sizeExprPrinter_) {
+  if (p->isNamed || a->u.array.bound != ARRAY_BOUND_VARIABLE || !a->u.array.sizeExpr ||
+      !tt->sizeExprPrinter_) {
     StringBuffer_append(decl, "[*]");
     return;
   }
@@ -226,7 +260,7 @@ static void printType(Printer *p, QualType t, StringBuffer *decl, StringBuffer *
       else if (a->u.array.bound == ARRAY_BOUND_UNKNOWN)
         StringBuffer_append(decl, "[]");
       else
-        printVariableBound(a, decl);
+        printVariableBound(p, a, decl);
       // A qualifier of an array type (from a typedef) belongs to the element.
       t = (QualType){a->u.array.elem.type, a->u.array.elem.quals | t.quals};
       continue;
@@ -269,17 +303,26 @@ const char *TypeKind_tagKeyword(TypeKind kind) {
 }
 
 void QualType_print(QualType t, StringBuffer *out) {
-  Printer p = {.desugar = false, .lookedThrough = false};
+  Printer p = {.desugar = false};
   printWith(&p, t, out);
+}
+
+bool QualType_printTypeName(QualType t, TagNameTest isNamed, StringBuffer *out) {
+  size_t length = out->length;
+  Printer p = {.isNamed = isNamed};
+  printWith(&p, t, out);
+  if (p.unnamed)
+    StringBuffer_remove(out, length, out->length - length);
+  return !p.unnamed;
 }
 
 void QualType_printQuoted(QualType t, StringBuffer *out) {
   StringBuffer plain, desugared;
   StringBuffer_init(&plain);
   StringBuffer_init(&desugared);
-  Printer p = {.desugar = false, .lookedThrough = false};
+  Printer p = {.desugar = false};
   printWith(&p, t, &plain);
-  Printer d = {.desugar = true, .lookedThrough = false};
+  Printer d = {.desugar = true};
   printWith(&d, t, &desugared);
   StringBuffer_pushBack(out, '\'');
   StringBuffer_appendStringBuffer(out, &plain);

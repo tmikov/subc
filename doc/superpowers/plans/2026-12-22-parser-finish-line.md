@@ -182,6 +182,37 @@ Declarations in prototypes and function bodies are not in it, nor the ones Clang
 - [ ] **Step 2: Judge.** `-E` within 1% of `master`'s instructions; `-fsyntax-only` on the include benchmark no more instructions than Clang's. Over either: find the cause with `perf`, report, and fix it if the fix is local.
 - [ ] **Step 3: Write the table and commit** (`doc: The parser's cost against Clang's`).
 
+### Task 5: Declared types, and the records only `__typeof__` names
+
+Both final reviews found the same gap: a declaration that subc drops, or gives another type of the same size, passes the sweep. The second: an unnamed record reached only through a typedef of an array or of a pointer, or as the type of an object, has no member checked, though `__typeof__` can name it.
+
+**Files:**
+- Modify: `src/LayoutAssert.{h,c}`, `utils/reference_compilers.py`, `utils/sweep_inventory.py`, `utils/sweep_parse.py`, `tests/layout/check_layout_assertions.py`, their tests and fakes, `utils/sweep-rejected.txt`, `CLAUDE.md`, `doc/superpowers/research/2026-12-22-finish-line.md`, dz 01a29f23-cfd6 (closed as fixed)
+
+**Interfaces:** new lines among the assertions of `-Xsubc-layout-asserts`, compiled as GNU C (all measured with both GCCs, Clang 18 for Linux and macOS):
+
+```
+extern __typeof__(int (int, const char *restrict, ...)) f; /* type f */
+_Static_assert(__builtin_types_compatible_p(size_t, unsigned long), "type size_t");
+_Static_assert(__builtin_types_compatible_p(__typeof__(((struct S *)0)->g), int (*)(long)), "type struct S g");
+_Static_assert(((enum E)-1 < 0) == 0, "signedness enum E");
+_Static_assert(__builtin_offsetof(__typeof__((*(A *)0)[0]), k) == 4, "offsetof A [0].k");
+```
+
+- An object or a function is declared once more: C itself then requires a compatible type, qualifiers included, and the declaration is no use of the name, which an `unavailable` one does not allow. One line per name, with the type of its last declaration (composite, completed). Not for an `overloadable` function, whose every declaration needs the attribute.
+- A typedef name and each named member (bit-fields too, by their declared type: `__typeof__` of a bit-field is not allowed, so those have no line and the inventory compares their spelled type with the AST's instead, if that is cheap; else say so in the document) get a `type` assertion.
+- TYPE is the type as declared, spelled with the typedef names it was declared with: each of those is asserted itself, so the chain ends at built-in types and tags. A type whose spelling contains an unnamed structure, union or enumeration has no line.
+- `signedness` for each enumeration with a tag.
+- A record reached only through `typedef ... A[2][3];`, `typedef ... *P;` or an object is named `__typeof__((*(A *)0)[0][0])`, `__typeof__(*(P)0)`, `__typeof__(var)` (`var[0]` for an array), its members and bit-fields then treated like any other record's. The message names the path from the typedef or object name: `A [0].k`, `P *.q` is acceptable if one spelling serves both outputs and the inventory; choose it once and document it in `LayoutAssert.h`.
+- In the inventory: every object and function at file scope that is not implicit has its line, or is `overloadable`, or has a type with an unnamed record; every typedef name and member likewise. After this `unnameable` is expected to be 0 in the Linux corpus (it is 1: `linux/cxl_mem.h`); what remains unnameable is documented.
+- A failed declaration is an error at its line of `subc-assertions`, mapped to the message in its comment, with the same verdicts as a failed assertion (`layout`; a disagreement if only Clang refuses it on Linux).
+
+- [ ] **Step 1: Failing tests first:** the FileCheck tests of the output (each form above, with a prototype-less function, a function pointer returning one, qualified arrays, `static inline`, a redeclaration that completes an array, a type through an unnamed record, `overloadable`, a block pointer for macOS), the unit rows, the script tests: an object, a function, a member's type and a typedef's type wrong or omitted, each alone; signedness wrong; a bit-field of `typedef struct { unsigned b:3; } A[2];` omitted.
+- [ ] **Step 2: Implement in subc; compile the FileCheck tests' output by hand** with both GCCs and Clang for the four targets.
+- [ ] **Step 3: Implement in the scripts.** A damaged subc that turns one `long` member into `unsigned long`, and one that drops the last function of the file, must fail the sweep, on a real header each.
+- [ ] **Step 4: Run both Linux sweeps;** a difference is a bug of subc (fixed in its own commit with a test of its own) or of the check. `--write-rejected`, then `--rejected`.
+- [ ] **Step 5: The document:** "Declared types" now says that the sweep checks them; the one-time comparison is dropped or reduced to a sentence; the totals. Commit.
+
 ### After the tasks
 
 The Mac round, first run right after Task 2 so that Apple clang meets the objects and the inventory early, runs the two macOS sweeps with `--parse --cc cc` (arm64) and `--cc "cc -arch x86_64"`, writes `utils/sweep-rejected-macos.txt` and returns it; that file and the macOS columns of the document are committed here. The spec's goal 8 is met when all four sweeps end in `SWEEP: OK` with the rejections recorded, **with one exception the owner has to decide** (dz 01a29d32): on macOS, the types of the constants of enumerations that do not fit `int` are Clang 18's, not those of the platform's Apple clang 21. Until then the document and the final report state goal 8 as met except for those constants, with their number, and not as met.

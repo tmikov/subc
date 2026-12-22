@@ -1,280 +1,24 @@
 #!/usr/bin/env python3
 """
-test_sweep_parse.py - tests of the --parse mode of utils/sweep-system-headers.py.
-
-subc and the reference compilers are played by tests/sweep/fake_pp.py, so no compiler is needed.
-Each case builds a tree of headers in a temporary directory and says, in the JSON file that the
-fakes read, what subc writes for each header, what Clang's AST of it is and what each compiler
-does with it; then it runs the script and checks its status and what it printed.
+test_sweep_parse.py - tests of the --parse mode of utils/sweep-system-headers.py: how it runs subc
+and the compilers, what it reports and the list of rejections. The ones of what it wants from
+subc's output are in test_sweep_inventory.py; parse_case.py says how a case works.
 
 Usage: test_sweep_parse.py [PATTERN]   (runs the cases whose names contain PATTERN)
 """
 
-import copy
-import json
 import os
-import shlex
-import subprocess
+import re
 import sys
-import tempfile
-from concurrent.futures import ThreadPoolExecutor
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, Optional, Tuple
 
-sys.dont_write_bytecode = True
-os.environ["PYTHONDONTWRITEBYTECODE"] = "1"
+import parse_case
+from parse_case import (A, APPLE, ARM_LINUX, A_ASSERTS, B, B_H, C23, CLANG, CLEAN, Case, GCC, LINUX,
+                        MACOS, OOPS, X86, bits, check, config, enum, expect, expect_kind, field,
+                        named, record, size, typed, typedef, value)
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-UTILS = os.path.join(os.path.dirname(os.path.dirname(HERE)), "utils")
-SCRIPT = os.path.join(UTILS, "sweep-system-headers.py")
-FAKE = os.path.join(HERE, "fake_pp.py")
-sys.path.append(UTILS)
-
-import sweep_inventory
 import sweep_parse
 
-STD = "#define __STDC__ 1\n"
-LINUX = "#define __x86_64__ 1\n#define __linux__ 1\n"
-ARM_LINUX = "#define __aarch64__ 1\n#define __linux__ 1\n"
-MACOS = "#define __aarch64__ 1\n#define __APPLE__ 1\n"
-GCC = "#define __GNUC__ 13\n#define __GNUC_MINOR__ 3\n#define __GNUC_PATCHLEVEL__ 0\n"
-CLANG = ("#define __GNUC__ 4\n#define __clang__ 1\n#define __clang_major__ 18\n"
-         "#define __clang_minor__ 1\n#define __clang_patchlevel__ 3\n")
-APPLE = CLANG.replace("18", "21").replace("minor__ 1", "minor__ 0").replace(
-    "level__ 3", "level__ 0") + "#define __apple_build_version__ 21000099\n"
-C23 = "#define FAKE_C23 1\n"
-X86 = "x86_64-linux-gnu"
-
-FAILED: List[str] = []
-
-
-def check(name: str, cond: bool, context: str = "") -> None:
-    """Report one check; remember it if it failed and show the context."""
-    text = ("PASS " if cond else "FAIL ") + name
-    if not cond:
-        FAILED.append(name)
-        if context:
-            text += "\n  | " + context.rstrip("\n").replace("\n", "\n  | ")
-    sys.stdout.write(text + "\n")  # at once: the cases run in threads
-
-
-# --------------------------------------------------------------------------------------------
-# What subc writes.
-
-def size(name: str) -> List[str]:
-    """Return the assertions on the size and the alignment of a type."""
-    return [f'_Static_assert({op}({name}) == 4, "{op} {name}");' for op in ("sizeof", "_Alignof")]
-
-
-def offset(name: str, path: str) -> str:
-    """Return the assertion on the offset of a member."""
-    return (f'_Static_assert(__builtin_offsetof({name}, {path}) == 0, '
-            f'"offsetof {name} {path}");')
-
-
-def value(name: str, mark: str = "") -> str:
-    """Return the assertion on the value of an enumeration constant."""
-    return (f'_Static_assert((unsigned long long)({name}) == 0x1ULL && (({name}) <= 0) == 0, '
-            f'"{mark}value {name}");')
-
-
-def typed(name: str, mark: str = "clang: ") -> str:
-    """Return an assertion on the type of an enumeration constant."""
-    return f'_Static_assert(_Generic({name}, int: 1, default: 0), "{mark}type {name}");'
-
-
-def group(n: int, ty: str, path: str, at: int, width: int, declared: str = "",
-          designator: str = "") -> List[str]:
-    """Return the objects of a bit-field, of the type declared if that is not ty."""
-    start, end = f"const {declared or ty} subc_", f" = {{.{designator or path} = "
-    return ([f"{start}ones_{n}{end}-1}}; /* {at} {width} {ty} {path} */"]
-            + [f"{start}bit_{n}_{i}{end}(unsigned __int128)1 << {i}}};" for i in range(width)])
-
-
-# --------------------------------------------------------------------------------------------
-# Clang's AST.
-
-def field(name: Optional[str], ty: str = "int") -> dict:
-    """Return the node of a member; without a name, of an anonymous one."""
-    node = {"kind": "FieldDecl", "type": {"qualType": ty}}
-    return {**node, "name": name} if name else {**node, "isImplicit": True}
-
-
-def bits(name: Optional[str], width: int) -> dict:
-    """Return the node of a bit-field."""
-    return {**field(name or "x"), "isBitfield": True, "name": name,
-            "inner": [{"kind": "ConstantExpr", "value": str(width)}]} if name else \
-        {"kind": "FieldDecl", "isBitfield": True, "type": {"qualType": "int"},
-         "inner": [{"kind": "ConstantExpr", "value": str(width)}]}
-
-
-def record(name: Optional[str], members: List[dict], at: str = "h_", ty: str = "struct") -> dict:
-    """Return the node of the definition of a record; without a name, it is at the word at."""
-    node = {"id": name or at, "kind": "RecordDecl", "tagUsed": ty, "completeDefinition": True,
-            "at": at, "inner": members}
-    return {**node, "name": name} if name else node
-
-
-def enum(name: Optional[str], constants: List[str]) -> dict:
-    """Return the node of an enumeration."""
-    node = {"id": f"enum {name}", "kind": "EnumDecl",
-            "inner": [{"kind": "EnumConstantDecl", "name": c, "type": {"qualType": "int"}}
-                      for c in constants]}
-    return {**node, "name": name} if name else node
-
-
-def typedef(name: str, ty: Optional[dict] = None) -> dict:
-    """Return the node of a typedef name of the type with the node ty."""
-    return {"kind": "TypedefDecl", "name": name, "type": {"qualType": "?"},
-            "inner": [ty or {"kind": "BuiltinType"}]}
-
-
-def of(ident: str) -> dict:
-    """Return the node of the type of the record with the id ident."""
-    return {"kind": "ElaboratedType", "inner": [{"kind": "RecordType", "decl": {"id": ident}}]}
-
-
-def array(ty: dict) -> dict:
-    """Return the node of the type of an array."""
-    return {"kind": "ConstantArrayType", "inner": [ty]}
-
-
-# A header with one of each thing that subc asserts, and what the fakes say of it. The words u1,
-# u2 mark the places of the records without a tag.
-A_H = """int h_a;
-struct S { int a; int b : 3; struct /*u1*/ { int c; int : 2; int d : 4; } m[2]; };
-typedef struct /*u2*/ { int e; } T;
-enum E { C1 };
-enum { W1, W2 = 0x80000000 };
-"""
-A = {
-    "asserts": size("struct S") + [offset("struct S", "a"), offset("struct S", "m"),
-                                   offset("struct S", "m[0].c")]
-    + size("T") + [offset("T", "e")] + size("enum E") + [value("C1"), typed("C1")]
-    + [value("W1"), typed("W1", "clang18: "), typed("W1", "clang23: "),
-       value("W2", "clang: "), typed("W2")],
-    "objects": group(0, "struct S", "b", 32, 3)
-    + group(1, "struct S", "m[0].d", 34, 4, "__typeof__(((struct S *)0)->m[0])", "d"),
-    "ast": [
-        {"kind": "TypedefDecl", "isImplicit": True, "name": "__int128_t"},
-        record("S", [field("a"), bits("b", 3),
-                     record(None, [field("c"), bits(None, 2), bits("d", 4)], "u1"),
-                     field("m", "struct (unnamed struct at @u1@)[2]")]),
-        record(None, [field("e")], "u2"), typedef("T", of("u2")),
-        enum("E", ["C1"]), enum(None, ["W1", "W2"]),
-        {"kind": "FunctionDecl", "name": "f", "inner": [record("Local", [field("l")])]}],
-}
-A_ASSERTS = len(A["asserts"])
-CLEAN = ("parsed: 1 clean, 0 rejected, 0 refused, 0 layout, 0 oracle, 0 omitted, "
-         f"0 disagreements; {A_ASSERTS} assertions, 2 bit-fields")
-# A header with one constant, clean everywhere, and what the fakes say of it.
-B_H = "int h_b;\nenum { K };\n"
-B = {"asserts": [value("K"), typed("K")], "objects": [], "ast": [enum(None, ["K"])]}
-# An error of the fakes, as a recorded reason.
-OOPS = "h.h:3:1: error: unknown type name 'oops'"
-
-
-def config(base: dict, **changes) -> dict:
-    """Return a copy of what the fakes say of a header, with some of it changed."""
-    return {**copy.deepcopy(base), **changes}
-
-
-def dropped(lines: List[str], text: str) -> List[str]:
-    """Return the lines without those that contain text; there must be some."""
-    kept = [line for line in lines if text not in line]
-    assert len(kept) < len(lines), text
-    return kept
-
-
-class Case:
-    """A temporary directory with headers, the fakes and what they say."""
-
-    def __init__(self, tmp: str):
-        self.tmp = tmp
-        self.kept = os.path.join(tmp, "kept")
-        os.mkdir(self.kept)
-        os.mkdir(os.path.join(tmp, "inc"))
-        self.header("a.h", A_H)
-
-    def file(self, rel: str, text: str) -> str:
-        """Write a file under the case's directory and return its path."""
-        path = os.path.join(self.tmp, rel)
-        with open(path, "w") as f:
-            f.write(text)
-        return path
-
-    def header(self, name: str, text: str) -> None:
-        """Write a header."""
-        self.file(os.path.join("inc", name), text)
-
-    def fake(self, name: str, mode: str, macros: str) -> str:
-        """Return the command of a fake with the given macros."""
-        return shlex.join([sys.executable, "-B", FAKE, f"--fake-mode={mode}",
-                           "--fake-std=" + self.file(f"{name}.std", STD),
-                           "--fake-target=" + self.file(f"{name}.target", macros)])
-
-    def subc(self, macros: str) -> str:
-        """Write the program that plays subc and return its path."""
-        path = self.file("subc", f"#!/bin/sh\nexec {self.fake('subc', 'subc', macros)} \"$@\"\n")
-        os.chmod(path, 0o755)
-        return path
-
-    def run(self, headers: Optional[Dict[str, dict]] = None, extra: Optional[List[str]] = None,
-            subc: str = LINUX, cc: str = LINUX + GCC,
-            parse_cc: Optional[List[str]] = None, parse: bool = True) -> Tuple[int, str]:
-        """Run the script; headers says what the fakes do with each. Return its status and its
-        output."""
-        ccs = [LINUX + CLANG] if parse_cc is None else parse_cc
-        args = ["--subc", self.subc(subc), "--cc", self.fake("cc", "ref", cc),
-                "--predef-from-subc", "--dir", os.path.join(self.tmp, "inc"), "--jobs", "2"]
-        if parse:
-            args.append("--parse")
-            for i, macros in enumerate(ccs):
-                args += ["--parse-cc", self.fake(f"cc{i}", "ref", macros)]
-        env = dict(os.environ, FAKE_KEEP=self.kept, FAKE_PARSE=self.file(
-            "parse.json", json.dumps({"h_a": A} if headers is None else headers)))
-        p = subprocess.run([sys.executable, "-B", SCRIPT] + args + (extra or []),
-                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=env)
-        return p.returncode, p.stdout
-
-    def compiled(self, name: str) -> str:
-        """Return a file that a fake compiled, or "" if it did not."""
-        path = os.path.join(self.kept, name)
-        if not os.path.exists(path):
-            return ""
-        with open(path) as f:
-            return f.read()
-
-
-def expect(what: str, result: Tuple[int, str], status: int, *lines: str,
-           absent: Tuple[str, ...] = ()) -> None:
-    """Check the status of a run and that it printed each of the lines, whole, and no line that
-    contains one of absent."""
-    st, out = result
-    printed = out.splitlines()
-    check(f"{what}: status {status}", st == status, out)
-    check(f"{what}: says {'OK' if status == 0 else 'FAILED'}",
-          bool(printed) and printed[-1].startswith("SWEEP: OK" if status == 0
-                                                   else "SWEEP: FAILED"), out)
-    for line in lines:
-        check(f"{what}: prints {line!r}", line in printed, out)
-    for text in absent:
-        check(f"{what}: does not print {text!r}", text not in out, out)
-
-
-def totals(kind: str) -> str:
-    """Return the start of the summary of a run of one header that ends in kind."""
-    kinds = ["clean", "rejected", "refused", "layout", "oracle", "omitted", "disagreements"]
-    return "parsed: " + ", ".join(f"{int(k == kind)} {k}" for k in kinds) + ";"
-
-
-def expect_kind(what: str, result: Tuple[int, str], kind: str, *lines: str) -> None:
-    """Check a run of one header that ends in kind, which fails the run, and prints the lines."""
-    expect(what, result, 1, *lines)
-    check(f"{what}: counted as {kind}", totals(kind) in result[1], result[1])
-
-
-# --------------------------------------------------------------------------------------------
-# The cases.
 
 def case_clean(c: Case) -> None:
     """A clean header, with GCC and Clang."""
@@ -359,13 +103,14 @@ def case_layout(c: Case) -> None:
                 "FAIL a.h: layout: clang 18.1.3: assertion failed: clang23: type W1")
     expect("Clang alone refutes", run(clang={"refutes": ["_Alignof struct S"]}), 1,
            "DISAGREE a.h: clang 18.1.3: assertion failed: _Alignof struct S", "no header is clean",
+           "SWEEP: FAILED (no header is clean)",
            absent=("FAIL ",))
     c.header("b.h", B_H)
     expect("a disagreement beside a clean header",
            c.run({"h_a": config(A, clang={"refutes": ["_Alignof struct S"]}), "h_b": B}), 0,
            "DISAGREE a.h: clang 18.1.3: assertion failed: _Alignof struct S",
            "parsed: 1 clean, 0 rejected, 0 refused, 0 layout, 0 oracle, 0 omitted, "
-           f"1 disagreements; {A_ASSERTS + 2} assertions, 2 bit-fields")
+           f"1 disagreements; {A_ASSERTS + 2} assertions (1 for other compilers), 2 bit-fields")
 
 
 def case_bits(c: Case) -> None:
@@ -460,14 +205,25 @@ def case_refused(c: Case) -> None:
                 "FAIL a.h: refused: exit status 3")
     expect_kind("subc warns", run(stderr="/x/a.h:3:2: warning: hm\n"), "refused",
                 "FAIL a.h: refused: /x/a.h:3:2: warning: hm")
-    expect_kind("subc crashes", run(do="kill"), "refused")
+    for stderr, more in (("", ""), ("/x/a.h:3:2: error: bad\n", ": /x/a.h:3:2: error: bad")):
+        st, out = run(do="kill", stderr=stderr)
+        expect_kind(f"subc crashes{more}", (st, out), "refused")
+        check(f"subc crashes{more}: says how it ended", re.search(
+            f"^FAIL a.h: refused: `.*` was killed by signal 9{re.escape(more)}$", out, re.M)
+            is not None, out)
+    expect_kind("subc ends with another status after an error",
+                run(status=4, stderr="/x/a.h:3:2: error: bad\n"), "refused",
+                "FAIL a.h: refused: exit status 4: /x/a.h:3:2: error: bad")
     expect_kind("no marker of the assertions",
                 run(stdout=text.replace('# 1 "subc-assertions"\n', "")), "refused",
-                'FAIL a.h: refused: its output does not start with # 1 "subc-assertions"')
+                'FAIL a.h: refused: its output does not start with # 1 "subc-assertions": its '
+                f'first line is {A["asserts"][0]}')
     expect_kind("no marker of the objects",
                 run(stdout=text.replace('# 1 "subc-bit-fields"\n', "")), "refused",
                 'FAIL a.h: refused: its output has no line # 1 "subc-bit-fields"')
-    expect_kind("no output", run(stdout=""), "refused")
+    expect_kind("no output", run(stdout=""), "refused",
+                'FAIL a.h: refused: its output does not start with # 1 "subc-assertions": it '
+                'is empty')
     for line in ("int x;", '_Static_assert(1, "sizeof struct S");',
                  '_Static_assert(sizeof(struct S) == 4, "sizeof struct R");'):
         expect_kind(f"`{line}` among the assertions",
@@ -479,100 +235,31 @@ def case_refused(c: Case) -> None:
                     "refused")
 
 
-def case_omitted(c: Case) -> None:
-    """What subc's output lacks."""
-    def run(asserts: Optional[List[str]] = None, objects: Optional[List[str]] = None):
-        return c.run({"h_a": config(A, asserts=A["asserts"] if asserts is None else asserts,
-                                    objects=A["objects"] if objects is None else objects)})
-
-    for message in ("sizeof struct S", "_Alignof struct S", "sizeof T", "_Alignof T",
-                    "sizeof enum E", "_Alignof enum E", "offsetof struct S a",
-                    "offsetof struct S m", "offsetof struct S m[0].c", "offsetof T e", "value C1",
-                    "clang: type C1", "clang18: type W1", "clang23: type W1", "clang: type W2"):
-        expect_kind(f"no `{message}`", run(dropped(A["asserts"], f'"{message}"')), "omitted",
-                    f"FAIL a.h: omitted: no assertion {message}")
-    expect_kind("no value for Clang alone", run(dropped(A["asserts"], '"clang: value W2"')),
-                "omitted", "FAIL a.h: omitted: no assertion value W2")
-    for n, name in ((0, "struct S b"), (1, "struct S m[0].d")):
-        kept = [l for l in A["objects"] if f"_{n} =" not in l and f"bit_{n}_" not in l]
-        expect_kind(f"no group of {name}", run(objects=kept), "omitted",
-                    f"FAIL a.h: omitted: no objects of the bit-field {name}")
-    expect_kind("no object of the last value", run(objects=dropped(A["objects"], "bit_1_3 ")),
-                "omitted",
-                "FAIL a.h: omitted: bit-field struct S m[0].d: no object of its value 1 << 3")
-    expect_kind("no object of the first value", run(objects=dropped(A["objects"], "bit_0_0 ")),
-                "omitted")
-    for width in (2, 4):
-        objects = group(0, "struct S", "b", 32, width) + A["objects"][4:]
-        expect_kind(f"a width of {width} for 3", run(objects=objects), "omitted",
-                    f"FAIL a.h: omitted: bit-field struct S b: subc gives it {width} bits, "
-                    "Clang's AST 3")
-    expect_kind("nothing at all", run([], []), "omitted")
-    # A layout that is wrong as well is the result.
-    expect_kind("a refuted assertion and one missing",
-                c.run({"h_a": config(A, asserts=dropped(A["asserts"], '"sizeof T"'),
-                                     gcc={"refutes": ["_Alignof T"]})}), "layout")
-    # Something that the AST does not have is a failure of the check itself.
-    expect_kind("an assertion of an unknown type", run(A["asserts"] + size("struct Unknown")),
-                "oracle", "FAIL a.h: oracle: clang 18.1.3: subc names what its AST has not: "
-                          "sizeof struct Unknown")
-    expect_kind("an assertion of an unknown member",
-                run(A["asserts"] + [offset("struct S", "zz")]), "oracle")
-
-
-def case_excused(c: Case) -> None:
-    """What nothing can name at the end of the text needs no assertion, if Clang says so."""
-    ast = A["ast"] + [typedef("Inc", of("no such record")), typedef("Fn"),
-                      record("Proto", [field("p"), bits("q", 2)]), enum("Hidden", ["H1"])]
-    unknown = {"sizeof(Inc)": "invalid application of 'sizeof' to an incomplete type 'Inc'",
-               "sizeof(Fn)": "invalid application of 'sizeof' to a function type",
-               "sizeof(struct Proto)": "invalid application of 'sizeof' to an incomplete type 'x'",
-               "offsetof(struct Proto": "offsetof of incomplete type 'struct Proto'",
-               "sizeof(enum Hidden)": "invalid application of 'sizeof' to an incomplete type 'x'",
-               "(H1)": "use of undeclared identifier 'H1'"}
-    expect("incomplete types and names of prototypes",
-           c.run({"h_a": config(A, ast=ast, clang={"unknown": unknown})}), 0, CLEAN)
-    argv = [l for l in c.compiled("argv").splitlines() if " questions " in l]
-    check("the questions: with -pedantic-errors and without -w",
-          len(argv) == 1 and "-pedantic-errors" in argv[0] and " -w " not in argv[0],
-          "\n".join(argv))
-    lacking = {"sizeof(Inc)": "no assertion sizeof Inc", "sizeof(Fn)": "no assertion _Alignof Fn",
-               "sizeof(struct Proto)": "no assertion sizeof struct Proto",
-               "offsetof(struct Proto": "no objects of the bit-field struct Proto q",
-               "sizeof(enum Hidden)": "no assertion sizeof enum Hidden",
-               "(H1)": "no assertion clang: type H1"}
-    for word, line in lacking.items():
-        some = {k: v for k, v in unknown.items() if k != word}
-        expect_kind(f"Clang can name {word}",
-                    c.run({"h_a": config(A, ast=ast, clang={"unknown": some})}), "omitted",
-                    f"FAIL a.h: omitted: {line}")
-        some[word] = "attempt to use a poisoned identifier"
-        expect_kind(f"another error for {word}",
-                    c.run({"h_a": config(A, ast=ast, clang={"unknown": some})}), "omitted")
-    for action in ("kill", "tool", "early", "quiet"):
-        expect_kind(f"the questions: {action}", c.run({"h_a": config(
-            A, ast=ast, clang={"unknown": unknown, "questions": action})}), "oracle")
-
-
-def case_unnameable(c: Case) -> None:
-    """The members of records that nothing names are counted."""
-    ast = A["ast"] + [record(None, [field("x"), field("y"), bits("z", 2)], "h_a"),
-                      {"kind": "VarDecl", "name": "v"}]
-    expect("records nothing names", c.run({"h_a": config(A, ast=ast)}), 0, CLEAN,
-           "unnameable: 2 members and 1 bit-fields are in records that nothing names")
-
-
 def case_nothing(c: Case) -> None:
     """A run that checks nothing fails."""
     c.header("a.h", "int h_e;\n")
     empty = {"asserts": [], "objects": [], "ast": []}
     expect("no assertions at all", c.run({"h_e": empty}), 1, "no assertion was checked",
+           "SWEEP: FAILED (no assertion was checked)",
            "parsed: 1 clean, 0 rejected, 0 refused, 0 layout, 0 oracle, 0 omitted, "
            "0 disagreements; 0 assertions, 0 bit-fields")
+    expect("assertions for other compilers only",
+           c.run({"h_e": {"asserts": [value("K"), typed("K", "clang18: "), typed("K", "clang23: ")],
+                          "objects": [], "ast": [enum(None, ["K"])]}}), 0,
+           "parsed: 1 clean, 0 rejected, 0 refused, 0 layout, 0 oracle, 0 omitted, "
+           "0 disagreements; 2 assertions (1 for other compilers), 0 bit-fields")
     line = f"{X86}\tgcc 13.3.0\ta.h\t{OOPS}\n"
     expect("every header rejected", c.run({"h_e": {**empty, "gcc": {"alone": "reject"}}},
                                           extra=["--rejected", c.file("r.txt", line)]), 1,
            "no header is clean", absent=("FAIL ",))
+
+
+def totals_line(clean: int = 1, assertions: int = A_ASSERTS, bit_fields: int = 2,
+                disagreements: int = 0, unnameable: int = 0, target: str = X86,
+                compilers: str = "gcc 13.3.0 + clang 18.1.3") -> str:
+    """Return the line of the totals of a run, by default of one of a.h."""
+    return (f"{target}\t{compilers}\t*\tclean={clean} assertions={assertions} "
+            f"bit-fields={bit_fields} disagreements={disagreements} unnameable={unnameable}\n")
 
 
 def rejecting(c: Case, *families: str) -> Dict[str, dict]:
@@ -588,7 +275,7 @@ def case_rejected(c: Case) -> None:
     summary = CLEAN.replace("0 rejected", "1 rejected")
 
     def run(says: Dict[str, dict], text: str, *extra: str) -> Tuple[int, str]:
-        return c.run(says, extra=["--rejected", c.file("r.txt", text)] + list(extra))
+        return c.run(says, extra=["--partial", "--rejected", c.file("r.txt", text)] + list(extra))
 
     expect("rejected and recorded", run(both, "# why\n\n" + gcc + clang), 0, summary,
            absent=("FAIL ",))
@@ -614,6 +301,17 @@ def case_rejected(c: Case) -> None:
            "FAIL r.h: recorded as rejected, but not rejected: clang 18.1.3")
     expect("recorded but absent", run(both, gcc + clang + gcc.replace("\tr.h", "\tgone.h")), 1,
            "FAIL gone.h: recorded as rejected, but not rejected: gcc 13.3.0")
+    another = f"{X86}\tgcc 13.3.0\tr.h\th.h:3:1: error: unknown type name 'size_t'\n"
+    expect("rejected for another reason", run(both, another + clang), 1,
+           "FAIL r.h: rejected for another reason than recorded: gcc 13.3.0: "
+           f"{OOPS}; recorded: h.h:3:1: error: unknown type name 'size_t'", summary,
+           absent=("clang 18.1.3: h.h",))
+    for old, new, status in (("h.h:3:1:", "h.h:77:12:", 0), ("h.h:3:1:", "h.h:77:", 0),
+                             ("h.h:3:1:", "i.h:3:1:", 1), (" error:", " fatal error:", 1)):
+        st, out = run(both, gcc.replace(old, new) + clang)
+        expect(f"recorded with `{new}` for `{old}`", (st, out), status, summary)
+        check(f"recorded with `{new}` for `{old}`: said to be another reason or not",
+              ("for another reason" in out) == bool(status), out)
     expect("recorded and outside the patterns", run(both, gcc + clang, "--glob", "a.h"), 0,
            summary)
     expect("recorded and promised",
@@ -621,6 +319,11 @@ def case_rejected(c: Case) -> None:
            f"FAIL r.h: promised, but rejected: gcc 13.3.0: {OOPS}", summary)
     st, out = run(both, f"{X86} gcc 13.3.0 r.h {OOPS}\n")
     expect("a malformed list", (st, out), 1, "SWEEP: FAILED (bad list of rejections)")
+    gone = os.path.join(c.tmp, "none.txt")
+    st, out = c.run(both, extra=["--rejected", gone])
+    expect("no such list", (st, out), 1, "SWEEP: FAILED (no list of rejections)",
+           f"--rejected: cannot read {gone}: No such file or directory; --write-rejected {gone} "
+           "records the rejections of a run", absent=("Traceback",))
     # What subc says of a rejected header is not judged, nor is a rejection a failure of subc.
     broken = config(both["h_r"], subc={"status": 1, "stderr": "x\n"})
     expect("rejected, and subc fails", run({"h_a": A, "h_r": broken}, gcc + clang), 0, summary)
@@ -638,7 +341,8 @@ def case_write_rejected(c: Case) -> None:
             return f.read()
 
     expect("a list created", c.run(both, extra=extra), 0, absent=("FAIL ",))
-    check("a list created: its lines", read() == clang + gcc, read())
+    totals = totals_line()
+    check("a list created: its lines", read() == clang + gcc + totals, read())
     expect("a list created: the next run", c.run(both, extra=["--rejected", path]), 0)
     others = [gcc.replace("13.3.0", "12.1.0"), gcc.replace("x86_64", "aarch64"),
               "arm64-apple-macos\tapple-clang 21.0.0\tz.h\twhy\n"]
@@ -646,7 +350,22 @@ def case_write_rejected(c: Case) -> None:
            + others[1])
     expect("a list replaced", c.run(both, extra=extra), 0)
     check("a list replaced: its own lines alone",
-          read() == "# comment\n" + "".join(sorted(others + [gcc, clang])), read())
+          read() == "# comment\n" + "".join(sorted(others + [gcc, clang, totals])), read())
+    # A run of some headers keeps the lines of the others, unless they are gone.
+    c.header("b.h", B_H)
+    kept = "".join(gcc.replace("r.h", h) for h in ("q.h", "sub/p.h"))
+    c.header("q.h", "int h_q;\n")
+    os.mkdir(os.path.join(c.tmp, "inc", "sub"))
+    c.header("sub/p.h", "int h_p;\n")
+    c.file("new.txt", kept + gcc.replace("r.h", "b.h") + gcc.replace("r.h", "gone.h") + others[0])
+    expect("a list written by a run of some headers",
+           c.run({**both, "h_b": B},
+                 extra=extra + ["--partial", "--glob", "b.h", "--glob", "r.h"]), 0,
+           absent=("FAIL ",))
+    check("a list written by a run of some headers: its lines",
+          read() == "".join(sorted([others[0], gcc, clang] + kept.splitlines(True))), read())
+    for name in ("b.h", "q.h", "sub/p.h"):
+        os.remove(os.path.join(c.tmp, "inc", name))
     before = read()
     bad = {"h_a": config(A, gcc={"refutes": ["sizeof T"]}), "h_r": rejecting(c, "gcc")["h_r"]}
     expect("a failed run", c.run(bad, extra=extra), 1,
@@ -664,12 +383,105 @@ def case_write_rejected(c: Case) -> None:
     check("a promised header is rejected: the list is as it was", read() == before, read())
 
 
+def case_totals(c: Case) -> None:
+    """The recorded totals."""
+    def run(text: str, *extra: str, says: Optional[Dict[str, dict]] = None) -> Tuple[int, str]:
+        return c.run(says, extra=["--rejected", c.file("r.txt", text)] + list(extra))
+
+    expect("the totals recorded", run(totals_line()), 0, CLEAN, absent=("totals",))
+    for what, line, says in (
+            ("clean headers", totals_line(clean=3), "clean 1, fewer than the 3 recorded"),
+            ("assertions", totals_line(assertions=99),
+             f"assertions {A_ASSERTS}, fewer than the 99 recorded"),
+            ("bit-fields", totals_line(bit_fields=3), "bit-fields 2, fewer than the 3 recorded")):
+        expect(f"fewer {what}", run(line), 1, f"FAIL totals: {says}", CLEAN,
+               "SWEEP: FAILED (totals)", absent=("note totals",))
+    for what, line, says in (
+            ("clean headers", totals_line(clean=0), "clean 1, more than the 0 recorded"),
+            ("assertions", totals_line(assertions=9),
+             f"assertions {A_ASSERTS}, more than the 9 recorded"),
+            ("bit-fields", totals_line(bit_fields=1), "bit-fields 2, more than the 1 recorded"),
+            ("disagreements recorded", totals_line(disagreements=1),
+             "disagreements 0, fewer than the 1 recorded")):
+        expect(f"more {what}", run(line), 0, f"note totals: {says}", absent=("FAIL",))
+    expect("nothing recorded", run("# none\n"), 1,
+           f"FAIL totals: not recorded for {X86} and gcc 13.3.0 + clang 18.1.3: record them with "
+           "--write-rejected FILE", "SWEEP: FAILED (totals)")
+    for what, line in (("another target", totals_line(target="aarch64-linux-gnu")),
+                       ("another version", totals_line(compilers="gcc 13.3.0 + clang 19.1.0")),
+                       ("one compiler", totals_line(compilers="gcc 13.3.0"))):
+        st, out = run(line)
+        expect(f"recorded for {what}", (st, out), 1, "SWEEP: FAILED (totals)")
+        check(f"recorded for {what}: says so", "FAIL totals: not recorded for " in out, out)
+    expect("no list", c.run(), 0, "totals: not judged: there is no --rejected FILE")
+    # A run of some of the headers.
+    for text in ("", totals_line(clean=1180)):
+        expect(f"a partial run, recorded {text!r}", run(text, "--partial"), 0,
+               "totals: neither judged nor recorded: the run is --partial",
+               absent=("FAIL", "note totals"))
+    st, out = c.run(parse=False, extra=["--partial"])
+    check("--partial without --parse is an error", st == 2 and "--partial" in out, out)
+    # Another header fails as well.
+    st, out = run(totals_line(), says={"h_a": config(A, gcc={"refutes": ["sizeof T"]})})
+    expect("a header fails", (st, out), 1, "FAIL a.h: layout: gcc 13.3.0: assertion failed: "
+           "sizeof T")
+    c.header("b.h", B_H)
+    says = {"h_a": config(A, clang={"refutes": ["sizeof T"]},
+                          ast=A["ast"] + [record(None, [field("x"), bits("z", 2)], "h_a")]),
+            "h_b": B}
+    st, out = run(totals_line(assertions=A_ASSERTS + 2), says=says)
+    expect("more disagreements and unnameable members", (st, out), 1,
+           "FAIL totals: disagreements 1, more than the 0 recorded",
+           "FAIL totals: unnameable 2, more than the 0 recorded", "SWEEP: FAILED (totals)")
+    st, out = run(totals_line(clean=2, assertions=A_ASSERTS + 2),
+                  says={"h_a": config(A, gcc={"refutes": ["sizeof T"]}), "h_b": B})
+    expect("a header and the totals", (st, out), 1,
+           "FAIL totals: clean 1, fewer than the 2 recorded", "SWEEP: FAILED (1 headers, totals)")
+    # Written: in the place of those of the same target and compilers.
+    others = [totals_line(target="aarch64-linux-gnu"), totals_line(compilers="gcc 13.3.0")]
+    path = c.file("new.txt", others[0] + totals_line(clean=1180) + others[1])
+
+    def written() -> str:
+        with open(path) as f:
+            return f.read()
+
+    before = written()
+    expect("the totals of a partial run", c.run({**says}, extra=[
+        "--partial", "--write-rejected", path]), 0)
+    check("the totals of a partial run: not written", sorted(written().splitlines())
+          == sorted(before.splitlines()), written())
+    new = totals_line(assertions=A_ASSERTS + 2, disagreements=1, unnameable=2)
+    expect("the totals written", c.run(says, extra=["--write-rejected", path]), 0,
+           "note totals: written though worse than those recorded: "
+           + totals_line(clean=1180).split("\t")[3].strip() + " -> " + new.split("\t")[3].strip())
+    check("the totals written: the lines", written() == "".join(sorted(others + [new])), written())
+    for what, old in (("the same", new), ("fewer", totals_line(
+            clean=0, assertions=1, bit_fields=1, disagreements=2, unnameable=3))):
+        c.file("new.txt", old)
+        expect(f"the totals written in the place of {what}",
+               c.run(says, extra=["--write-rejected", path]), 0, absent=("totals",))
+    for line in (totals_line().replace("clean=1 ", ""), totals_line().replace("clean=1", "clean=x"),
+                 totals_line().replace("clean=1", "cleaner=1"),
+                 totals_line().replace("unnameable=0", "unnameable=0 unnameable=0")):
+        expect(f"malformed: {line.split(chr(9))[3].strip()}", run(line), 1,
+               "SWEEP: FAILED (bad list of rejections)", absent=("Traceback",))
+    # With one compiler, whose rejections have the same second field.
+    os.remove(os.path.join(c.tmp, "inc", "b.h"))
+    apple = {"subc": MACOS, "cc": MACOS + APPLE, "parse_cc": []}
+    line = totals_line(target="arm64-apple-macos", compilers="apple-clang 21.0.0")
+    path = c.file("mac.txt", "")
+    expect("one compiler: written", c.run(extra=["--write-rejected", path], **apple), 0)
+    check("one compiler: the line", written() == line, written())
+    expect("one compiler: judged", c.run(extra=["--rejected", path], **apple), 0,
+           absent=("FAIL", "totals"))
+
+
 def case_own_assertion(c: Case) -> None:
     """A `_Static_assert` of the header's own that fails is a rejection."""
     c.header("r.h", "int h_r;\n")
-    line = f"{X86}\tgcc 13.3.0\tr.h\twhatever\n"
+    line = f'{X86}\tgcc 13.3.0\tr.h\th.h:3:1: error: static assertion failed: "its own"\n'
     st, out = c.run({"h_a": A, "h_r": {"gcc": {"alone": "assert"}}},
-                    extra=["--rejected", c.file("r.txt", line)])
+                    extra=["--partial", "--rejected", c.file("r.txt", line)])
     expect("a failed assertion of the header", (st, out), 0,
            CLEAN.replace("0 rejected", "1 rejected"))
 
@@ -707,11 +519,12 @@ def case_float_keywords(c: Case) -> None:
     """The names that are keywords to GCC."""
     c.header("a.h", "int h_f;\ntypedef float _Float32;\ntypedef _Float32 F;\n"
                     "extern _Float64 g;\nconst char *s = \"_Float32\";\nextern _Float16 h;\n")
-    says = {"h_f": {"asserts": size("_Float32") + size("F"), "objects": [],
-                    "ast": [typedef("_Float32"), typedef("F")]}}
+    says = {"h_f": {"asserts": size("_Float32") + [named("_Float32", "float")] + size("F")
+                    + [named("F", "_Float32")], "objects": [],
+                    "ast": [typedef("_Float32", text="float"), typedef("F", text="_Float32")]}}
     expect("_Float32 declared", c.run(says), 0,
            "parsed: 1 clean, 0 rejected, 0 refused, 0 layout, 0 oracle, 0 omitted, "
-           "0 disagreements; 4 assertions, 0 bit-fields")
+           "0 disagreements; 6 assertions, 0 bit-fields")
     gcc, clang = (c.compiled(f"{f}-assertions-h_f.i") for f in ("gcc", "clang"))
     for line in ("typedef float subc_renamed_Float32;", "typedef subc_renamed_Float32 F;",
                  "extern _Float64 g;", 'const char *s = "_Float32";', "extern _Float16 h;",
@@ -754,73 +567,6 @@ def case_keep(c: Case) -> None:
           repr(os.listdir(kept)) if os.path.isdir(kept) else "no directory")
 
 
-def case_inventory(c: Case) -> None:
-    """The inventory of an AST: what reaches the members."""
-    text = b"int h_a;\nu1 u2 u3 u4 u5 u6 u7 u8 u9\n"
-
-    def record_at(word: str, members: List[dict], name: Optional[str] = None) -> dict:
-        node = record(name, members, word)
-        del node["at"]
-        return {**node, "loc": {"offset": text.index(word.encode())}}
-
-    def unnamed(word: str) -> str:
-        return f"struct (unnamed struct at x(y).h:2:{text.index(word.encode()) - 8})"
-
-    ast = [
-        record_at("u1", [field("a1")]), typedef("Arr", array(of("u1"))),
-        record_at("u2", [field("a2"), bits("b2", 1)]), typedef("Ptr", {
-            "kind": "PointerType", "inner": [of("u2")]}),
-        record_at("u3", [
-            record_at("u4", [record_at("u5", [field("deep")]), field(None, unnamed("u5")),
-                             field("a4")]),
-            field(None, unnamed("u4").replace("unnamed", "anonymous")),
-            record_at("u6", [field("a6"), bits("b6", 5)]),
-            field("p", unnamed("u6")), field("q", unnamed("u6")),
-            field("arr", "const Arr[3]"),
-            record_at("u7", [field("a7")]), field("ptr", unnamed("u7") + " *"),
-            record_at("u8", [field("a8")]), field("grid", "volatile " + unnamed("u8") + "[2][3]"),
-            {**field("typeof", "typeof(x)"), "type": {
-                "qualType": "typeof(x)", "desugaredQualType": "struct R::(unnamed at t:2:4)"}},
-        ], "R"),
-        typedef("First", {"kind": "TypedefType", "inner": [of("u9")]}),
-    ]
-    ast.insert(0, record_at("u9", [field("a9")]))
-    inv = sweep_inventory.Inventory(json.dumps({"inner": ast}), text)
-    places = {" ".join(p) for p in inv.places.values()}
-    wanted = {"struct R deep", "struct R a4", "struct R p", "struct R q", "struct R p.a6",
-              "struct R p.b6", "struct R arr", "struct R arr[0][0].a1", "struct R ptr",
-              "struct R grid", "struct R grid[0][0].a8", "struct R typeof", "First a9",
-              "struct R typeof.a2", "struct R typeof.b2"}
-    check("inventory: the members and what names them", places == wanted,
-          f"{sorted(places - wanted)}\n{sorted(wanted - places)}")
-    check("inventory: those that nothing names", inv.unnameable() == (1, 0),
-          repr(inv.unnameable()))
-    # Any path to the member will do.
-    for path, name in (("q.a6", "a6"), ("p.a6", "a6"), ("arr[0][0].a1", "a1")):
-        found = [f.name for f in inv.find("struct R", path)]
-        check(f"inventory: {path} is {name}", found == [name], repr(found))
-    # Two structures with one tag, one of them of a prototype: a member of either is known.
-    two = [record("P", [field("x")]), {**record("P", [field("y")]), "id": "other"}]
-    inv = sweep_inventory.Inventory(json.dumps({"inner": two}), text)
-    missing, wrong, unknown = inv.compare(["sizeof struct P", "_Alignof struct P",
-                                           "offsetof struct P x"], [])
-    check("inventory: two definitions of a tag",
-          [m.text for m in missing] == ["no assertion offsetof struct P y"]
-          and not wrong and not unknown, repr([m.text for m in missing]))
-    for what, nodes in (("no width", [record("S", [{**bits("b", 1), "inner": []}])]),
-                        ("no record at a place", [record("S", [field("m", unnamed("u1"))])]),
-                        ("no type of an anonymous member", [record("S", [field(None, "?")])])):
-        try:
-            sweep_inventory.Inventory(json.dumps({"inner": nodes}), text)
-            check(f"inventory: {what} is an error", False)
-        except sweep_inventory.InventoryError:
-            check(f"inventory: {what} is an error", True)
-    # The lines of a text get numbers of their own, and keep being a system header's.
-    text = sweep_inventory.renumbered('# 1 "/a \\"b.h" 1 3 4\nint x;\n# 7 "c.h" 2\ny\n# 9\nz')
-    check("inventory: the text renumbered",
-          text == '# 2 "text" 3\nint x;\n# 4 "text"\ny\n\nz', text)
-
-
 CASES = [
     ("clean", case_clean),
     ("apple", case_apple),
@@ -831,38 +577,16 @@ CASES = [
     ("oracle", case_oracle),
     ("hang", case_hang),
     ("refused", case_refused),
-    ("omitted", case_omitted),
-    ("excused", case_excused),
-    ("unnameable", case_unnameable),
     ("nothing", case_nothing),
     ("rejected", case_rejected),
     ("write_rejected", case_write_rejected),
+    ("totals", case_totals),
     ("own_assertion", case_own_assertion),
     ("compilers", case_compilers),
     ("float_keywords", case_float_keywords),
     ("keep", case_keep),
-    ("inventory", case_inventory),
 ]
 
 
-def main(argv: List[str]) -> int:
-    """Run the cases whose names contain the pattern given, or all of them."""
-    pattern = argv[0] if argv else ""
-
-    def run_case(fn) -> None:
-        """Run a case in a directory of its own."""
-        with tempfile.TemporaryDirectory(prefix="sweep-parse-test-") as tmp:
-            fn(Case(tmp))
-
-    # They mostly wait for the script.
-    with ThreadPoolExecutor(max_workers=os.cpu_count() or 1) as pool:
-        list(pool.map(run_case, [fn for name, fn in CASES if pattern in name]))
-    if FAILED:
-        print(f"{len(FAILED)} checks failed")
-        return 1
-    print("all checks passed")
-    return 0
-
-
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    sys.exit(parse_case.run_cases(CASES, sys.argv[1:]))

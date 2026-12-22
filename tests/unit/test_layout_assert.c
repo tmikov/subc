@@ -1,7 +1,7 @@
 /// \file test_layout_assert.c
 /// Unit tests for the layout assertions and the bit-field objects (LayoutAssert.h): the exact text
-/// for records, typedefs, enumeration types and constants, nothing after an error, and each type
-/// asserted once.
+/// for records, typedefs, enumeration types and constants, the declared types, nothing after an
+/// error, and each type asserted once.
 
 #include "LayoutAssert.h"
 #include "ParserFixture.h"
@@ -30,7 +30,62 @@ assertSource(const char *target, const char *src, const char *diags, StringBuffe
   ParserFixture_done(&f);
 }
 
-/// Check the assertions of \p src on \p target.
+/// \param line A line of the assertions.
+/// \param length Its length.
+/// \return whether it is about a declared type or the signedness of an enumeration.
+static bool isTypeLine(const char *line, size_t length) {
+  static const char *const kStarts[] = {
+      "extern ", "_Static_assert(__builtin_types_compatible_p(", "_Static_assert(((enum "};
+  for (size_t i = 0; i < sizeof(kStarts) / sizeof(kStarts[0]); ++i) {
+    size_t n = strlen(kStarts[i]);
+    if (length > n && memcmp(line, kStarts[i], n) == 0)
+      return true;
+  }
+  return false;
+}
+
+/// Remove the lines of one of the two kinds from the assertions.
+///
+/// \param out The assertions; changed.
+/// \param types Whether to keep the lines of isTypeLine(), or else the others.
+static void keepLines(StringBuffer *out, bool types) {
+  size_t at = 0;
+  while (at < out->length) {
+    size_t length = (size_t)(strchr(out->data + at, '\n') - (out->data + at)) + 1;
+    if (isTypeLine(out->data + at, length) == types)
+      at += length;
+    else
+      StringBuffer_remove(out, at, length);
+  }
+}
+
+/// Check the assertions of \p src on \p target of one of the two kinds: the declared types and
+/// the signedness, or all the others.
+///
+/// \param types Which (see keepLines()).
+/// \param target The name of the target.
+/// \param src The translation unit.
+/// \param diags The expected diagnostics.
+/// \param expected The expected text.
+static void checkLines(
+    bool types,
+    const char *target,
+    const char *src,
+    const char *diags,
+    const char *expected) {
+  StringBuffer out;
+  StringBuffer_init(&out);
+  printf("  row: %s\n", src);
+  assertSource(target, src, diags, &out);
+  keepLines(&out, types);
+  bool same = strcmp(out.data, expected) == 0;
+  if (!same)
+    printf("--- assertions:\n%s--- expected:\n%s---\n", out.data, expected);
+  TEST_ASSERT(same, "the assertions");
+  StringBuffer_done(&out);
+}
+
+/// Check the assertions of \p src on \p target but those of the declared types.
 ///
 /// \param target The name of the target.
 /// \param src The translation unit.
@@ -38,15 +93,111 @@ assertSource(const char *target, const char *src, const char *diags, StringBuffe
 /// \param expected The expected text.
 static void
 checkAsserts(const char *target, const char *src, const char *diags, const char *expected) {
-  StringBuffer out;
-  StringBuffer_init(&out);
-  printf("  row: %s\n", src);
-  assertSource(target, src, diags, &out);
-  bool same = strcmp(out.data, expected) == 0;
-  if (!same)
-    printf("--- assertions:\n%s--- expected:\n%s---\n", out.data, expected);
-  TEST_ASSERT(same, "the assertions");
-  StringBuffer_done(&out);
+  checkLines(false, target, src, diags, expected);
+}
+
+/// The type assertion of a type name.
+#define TYPE_NAME(name, type) \
+  "_Static_assert(__builtin_types_compatible_p(" name ", " type "), \"type " name "\");\n"
+
+/// The type assertion of the member \p path of the type \p in, called \p name in the message.
+#define TYPE_IN(in, path, type, name)                                                      \
+  "_Static_assert(__builtin_types_compatible_p(__typeof__(((" in " *)0)->" path "), " type \
+  "), "                                                                                    \
+  "\"type " name "\");\n"
+
+/// The type assertion of the member \p path of a type with a name.
+#define TYPE_MEMBER(name, path, type) TYPE_IN(name, path, type, name " " path)
+
+/// The declaration of an object or a function once more.
+#define AGAIN(name, type) "extern __typeof__(" type ") " name "; /* type " name " */\n"
+
+/// The declared types of typedef names and members: as declared, by the typedef names; none with
+/// an unnamed structure, union or enumeration in it, directly or behind a pointer or a function,
+/// but one with a typedef name of it; a bit-field none; each typedef name once.
+static void testMemberTypes(void) {
+  checkLines(
+      true,
+      "x86_64-linux-gnu",
+      "typedef unsigned long size_t;\n"
+      "typedef struct { size_t a; } T;\n"
+      "typedef T *PT, T2;\n"
+      "typedef T T2;\n"
+      "typedef struct { int b; } *PU;\n"
+      "typedef enum { E0 } FE(void);\n"
+      "struct S { const T *t[2]; int b : 2; enum { K } k; union { PU u; }; struct { void *w; } v; "
+      "};\n",
+      "",
+      TYPE_NAME("size_t", "unsigned long") TYPE_MEMBER("T", "a", "size_t") TYPE_NAME("PT", "T *")
+          TYPE_NAME("T2", "T") TYPE_MEMBER("struct S", "t", "const T *[2]")
+              TYPE_MEMBER("struct S", "u", "PU") TYPE_MEMBER("struct S", "v.w", "void *")
+                  TYPE_IN("__typeof__(*(PU)0)", "b", "int", "PU *.b"));
+}
+
+/// The objects and the functions: once, with the type of the last declaration; not an
+/// `overloadable` function; not with a tag of the prototype, even if a tag of the same name is
+/// declared later, nor with an unnamed structure; the array of `va_list` by its element.
+static void testObjectTypes(void) {
+  checkLines(
+      true,
+      "x86_64-linux-gnu",
+      "int a[];\nint f();\nint f(int, const int *);\nextern int a[3];\n"
+      "void o(int) __attribute__((overloadable));\n"
+      "void o(char) __attribute__((overloadable));\n"
+      "void p(struct Q *);\nstruct Q { int q; };\nvoid p2(struct Q *);\n"
+      "struct { int u; } var;\n"
+      "int print(const char *, __builtin_va_list);\n"
+      "extern _Thread_local int t;\n"
+      "enum E { E0 = -1 } e;\n",
+      NULL,
+      AGAIN("f", "int (int, const int *)") AGAIN("a", "int[3]") TYPE_MEMBER("struct Q", "q", "int")
+          AGAIN("p2", "void (struct Q *)") AGAIN(
+              "print", "int (const char *, __typeof__((*(__builtin_va_list *)0)[0]) *)")
+              "extern _Thread_local __typeof__(int) t; /* type t */\n"
+              "_Static_assert(((enum E)-1 < 0) == 1, \"signedness enum E\");\n" AGAIN("e", "enum E")
+                  TYPE_IN("__typeof__(var)", "u", "int", "var u"));
+  checkLines(
+      true,
+      "aarch64-linux-gnu",
+      "int print(const char *, __builtin_va_list);\n__typeof__(*(__builtin_va_list *)0) ap;\n",
+      "",
+      AGAIN("print", "int (const char *, __builtin_va_list)") AGAIN("ap", "__builtin_va_list"));
+  checkLines(
+      true,
+      "arm64-apple-macos",
+      "typedef void (^Block)(int);\nvoid run(Block, int (^)(void));\n",
+      "",
+      TYPE_NAME("Block", "void (^)(int)") AGAIN("run", "void (Block, int (^)(void))"));
+}
+
+/// The records that only a typedef name of an array or a pointer, or an object, reaches: after
+/// everything else, each once, by the first of them; not where a typedef name or a member that
+/// comes later reaches it.
+static void testThroughDecls(void) {
+#define OFFSET(in, path, at, name) \
+  "_Static_assert(__builtin_offsetof(" in ", " path ") == " at ", \"offsetof " name "\");\n"
+  checkAsserts(
+      "x86_64-linux-gnu",
+      "typedef struct { int a; } A[2][3];\n"
+      "typedef struct { int p; } *const *P;\n"
+      "typedef struct { int late; } Array[2], Named;\n"
+      "struct { char x; struct { int y; } in[2]; } var, *pvar;\n",
+      "",
+      MARKER
+      "_Static_assert(sizeof(A) == 24, \"sizeof A\");\n"
+      "_Static_assert(_Alignof(A) == 4, \"_Alignof A\");\n"
+      "_Static_assert(sizeof(P) == 8, \"sizeof P\");\n"
+      "_Static_assert(_Alignof(P) == 8, \"_Alignof P\");\n"
+      "_Static_assert(sizeof(Array) == 8, \"sizeof Array\");\n"
+      "_Static_assert(_Alignof(Array) == 4, \"_Alignof Array\");\n"
+      "_Static_assert(sizeof(Named) == 4, \"sizeof Named\");\n"
+      "_Static_assert(_Alignof(Named) == 4, \"_Alignof Named\");\n" OFFSET(
+          "Named", "late", "0", "Named late")
+          OFFSET("__typeof__((*(A *)0)[0][0])", "a", "0", "A [0][0].a") OFFSET(
+              "__typeof__(**(P)0)", "p", "0", "P **.p") OFFSET("__typeof__(var)", "x", "0", "var x")
+              OFFSET("__typeof__(var)", "in", "4", "var in")
+                  OFFSET("__typeof__(var)", "in[0].y", "4", "var in[0].y"));
+#undef OFFSET
 }
 
 /// A record: an anonymous union crossed by its members' names, a bit-field without an offset,
@@ -328,6 +479,23 @@ static void testEnumsIncremented(void) {
   checkAsserts("arm64-apple-macos", kSrc, kWarnings, expected);
 }
 
+/// The signedness of an enumeration: of its compatible type or its fixed underlying type; none
+/// with a constant that wrapped, nor without a tag.
+static void testEnumsSignedness(void) {
+  checkLines(
+      true,
+      "x86_64-linux-gnu",
+      "enum U { U0 };\nenum S { S0 = -1 };\nenum W { W0 = 0x7fffffffffffffffL, W1 };\n"
+      "enum F : signed char { F0 };\nenum B : _Bool { B0 };\nenum { N0 = -1 };\n"
+      "enum __attribute__((packed)) P { P0 = -1 };\n",
+      NULL,
+      "_Static_assert(((enum U)-1 < 0) == 0, \"signedness enum U\");\n"
+      "_Static_assert(((enum S)-1 < 0) == 1, \"signedness enum S\");\n"
+      "_Static_assert(((enum F)-1 < 0) == 1, \"signedness enum F\");\n"
+      "_Static_assert(((enum B)-1 < 0) == 0, \"signedness enum B\");\n"
+      "_Static_assert(((enum P)-1 < 0) == 1, \"signedness enum P\");\n");
+}
+
 /// An enumerator with a value written after a wrapped constant may be computed from it (`K2 =
 /// K1`), with Clang's value where GCC's differs: the enumeration's layout is then counted with
 /// Clang's values, which give the size of both compilers here (8: GCC's values are 2^63, Clang's
@@ -410,9 +578,10 @@ static void checkBitFields(const char *src, const char *diags, const char *expec
 
 /// The bit-field objects: a record through its tag and not again through its typedefs; an unnamed
 /// record through its first typedef name only; an element of an array and the field after it, whose
-/// object is of the outer type again; enumeration constants and records without bit-fields give
-/// nothing; the marker line alone without a bit-field; nothing after an error, but after a
-/// warning all of it.
+/// object is of the outer type again; a record that only a typedef name of arrays leads to, a
+/// bit-field of an enumeration type without a tag, which has no name; enumeration constants and
+/// records without bit-fields give nothing; the marker line alone without a bit-field; nothing
+/// after an error, but after a warning all of it.
 static void testBitFields(void) {
   checkBitFields(
       "struct S { int k; struct { char c; int a : 1; } m[2]; int : 3; int b : 2; };\n"
@@ -421,17 +590,24 @@ static void testBitFields(void) {
       "typedef T T2;\n"
       "struct U { T t; int n; };\n"
       "enum E { E0 };\n"
-      "int w[];\n",
+      "int w[];\n"
+      "typedef struct { enum { Z } z : 1; struct { int : 7; unsigned n : 1; } in[2]; } A[2];\n",
       "warning 7:5 tentative array definition assumed to have one element",
       "# 1 \"subc-bit-fields\"\n"
       "const __typeof__(((struct S *)0)->m[0]) subc_ones_0 = {.a = -1}; "
-      "/* 8 1 struct S m[0].a */\n"
+      "/* 8 1 struct S m[0].a: int */\n"
       "const __typeof__(((struct S *)0)->m[0]) subc_bit_0_0 = {.a = (unsigned __int128)1 << 0};\n"
-      "const struct S subc_ones_1 = {.b = -1}; /* 99 2 struct S b */\n"
+      "const struct S subc_ones_1 = {.b = -1}; /* 99 2 struct S b: int */\n"
       "const struct S subc_bit_1_0 = {.b = (unsigned __int128)1 << 0};\n"
       "const struct S subc_bit_1_1 = {.b = (unsigned __int128)1 << 1};\n"
-      "const T subc_ones_2 = {.t = -1}; /* 0 1 T t */\n"
-      "const T subc_bit_2_0 = {.t = (unsigned __int128)1 << 0};\n");
+      "const T subc_ones_2 = {.t = -1}; /* 0 1 T t: _Bool */\n"
+      "const T subc_bit_2_0 = {.t = (unsigned __int128)1 << 0};\n"
+      "const __typeof__((*(A *)0)[0]) subc_ones_3 = {.z = -1}; /* 0 1 A [0].z */\n"
+      "const __typeof__((*(A *)0)[0]) subc_bit_3_0 = {.z = (unsigned __int128)1 << 0};\n"
+      "const __typeof__(((__typeof__((*(A *)0)[0]) *)0)->in[0]) subc_ones_4 = {.n = -1}; "
+      "/* 7 1 A [0].in[0].n: unsigned int */\n"
+      "const __typeof__(((__typeof__((*(A *)0)[0]) *)0)->in[0]) subc_bit_4_0 = "
+      "{.n = (unsigned __int128)1 << 0};\n");
   checkBitFields("struct S { int a; int : 3; };\n", "", "# 1 \"subc-bit-fields\"\n");
   checkBitFields(
       "struct S { int a : 3; };\nint y = undeclared;\n",
@@ -464,9 +640,9 @@ static void testLinear(void) {
   for (int i = 0; i < 100; ++i)
     StringBuffer_appendSprintf(&src, "typedef T T%d;\n", i);
   assertSource("x86_64-linux-gnu", src.data, "", &out);
-  // T: 2 + 100; struct S: 2 + 100; each typedef: 2.
+  // T: 2 + 200; struct S: 2 + 200; each typedef: 3.
   printf("  %zu lines\n", lineCount(out.data));
-  TEST_ASSERT(lineCount(out.data) == 1 + 102 + 102 + 200, "each record asserted once");
+  TEST_ASSERT(lineCount(out.data) == 1 + 202 + 202 + 300, "each record asserted once");
   StringBuffer_done(&out);
   StringBuffer_done(&src);
 }
@@ -475,10 +651,14 @@ int test_layout_assert_main(void) {
   printf("=== LayoutAssert Unit Tests ===\n\n");
   testRecords();
   testTypedefs();
+  testMemberTypes();
+  testObjectTypes();
+  testThroughDecls();
   testEnums();
   testEnumsFixed();
   testEnumTypingRules();
   testEnumsIncremented();
+  testEnumsSignedness();
   testEnumsIncrementedThenWritten();
   testErrors();
   testBitFields();

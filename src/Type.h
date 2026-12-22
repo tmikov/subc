@@ -748,6 +748,12 @@ QualType PointerType_pointeeAsWritten(QualType t);
 /// \return the canonical element type, with the qualifiers of \p t.
 QualType ArrayType_element(QualType t);
 
+/// \param t A type whose canonical type is an array type (a TY_ALIGNED one looked through).
+/// \return the element type with its sugar, and with the qualifiers of \p t: the typedefs and
+///   typeofs that name the array type are looked through, those of the element kept (`'const T'`
+///   after `typedef T A[]; const A a;`).
+QualType ArrayType_elementAsWritten(QualType t);
+
 /// \param t A type whose canonical type is a complex type (a TY_ALIGNED one looked through).
 /// \return its element type, a built-in real floating or integer type, unqualified.
 QualType ComplexType_element(QualType t);
@@ -972,6 +978,24 @@ unsigned TypeTable_objectAlign(TypeTable *tt, QualType t, unsigned alignedAttr, 
 /// \param t A type.
 /// \param out Receives the text (initialized, must not be NULL).
 void QualType_print(QualType t, StringBuffer *out);
+
+/// \param decl The first declaration of a tag (see TagType_decl(); never NULL).
+/// \return whether the tag still names its type where a type name is to be used.
+typedef bool (*TagNameTest)(const struct Decl *decl);
+
+/// Append \p t to \p out as a type name of GNU C that names the same type: spelled as
+/// QualType_print() does, with the typedef names it was declared with, but with `__typeof__` looked
+/// through, a variable bound as `[*]` (which only a parameter may have), and the structure of the
+/// target's `__builtin_va_list`, which has no name in C, by that name. Alignments given by typedefs
+/// are in their names alone, and `noreturn` and other attributes of function types, which the
+/// types do not have, are not written.
+///
+/// \param t A type.
+/// \param isNamed Tells which tags can be named (must not be NULL).
+/// \param out Receives the text (initialized, must not be NULL).
+/// \return false, with nothing appended, if the spelling has a structure, union or enumeration
+///   without a tag or with one that \p isNamed refuses.
+bool QualType_printTypeName(QualType t, TagNameTest isNamed, StringBuffer *out);
 
 /// Append \p t to \p out quoted as Clang quotes a type in diagnostics: `'int'`, and when typedef
 /// sugar hides a different spelling, the type without it: `'size_t' (aka 'unsigned long')`,

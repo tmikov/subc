@@ -12,7 +12,7 @@ Usage:
       (--native | (--predef FILE | --predef-from-cc | --predef-from-subc) --dir DIR ...)
       [--scan DIR ...] [--glob PATTERN ...] [--exclude PATTERN ...]
       [--promised FILE] [--expected FILE] [--jobs N] [--keep DIR] [-v]
-      [--parse [--parse-cc COMMAND ...] [--rejected FILE] [--write-rejected FILE]]
+      [--parse [--parse-cc COMMAND ...] [--rejected FILE] [--write-rejected FILE] [--partial]]
 
 subc run natively:
   --native            subc preprocesses each header with its own macros and its own
@@ -73,14 +73,24 @@ The parser (utils/sweep_parse.py says how a header is checked and what its resul
   --rejected FILE     the headers that a reference rejects, one per line:
                       TARGET<TAB>COMPILER<TAB>HEADER<TAB>REASON, COMPILER with its version, as in
                       `gcc 13.3.0`. The lines of other targets and compilers do not count;
-                      the headers of those that do are swept, whatever the patterns;
-  --write-rejected FILE  write the rejections of this run to FILE, in the place of the lines
-                      of its target and compilers, unless anything else failed, and judge the
-                      run by them.
+                      the headers of those that do are swept, whatever the patterns. The reason
+                      is the first error; its line and its column do not count. The line with `*`
+                      as the header has the totals of the run that wrote the file, for all the
+                      compilers of it, as in `gcc 13.3.0 + clang 18.1.3`;
+  --write-rejected FILE  write the rejections and the totals of this run to FILE, in the place of
+                      the lines of its target and compilers, unless anything else failed. The
+                      lines of headers that this run did not sweep stay, unless the header is
+                      gone;
+  --partial           the run is of some of the headers by intent (a --glob or a --scan of a few):
+                      its totals are neither judged nor written.
 After the summary, one more line has the numbers of headers by result, of assertions and of
-bit-fields. The run fails also on a header that a reference rejects and that is promised or not
-recorded, on one recorded that is not rejected, on every other result but `clean` and
-`disagreement`, and if no header is clean or there was no assertion.
+bit-fields; assertions that are for none of the compilers are apart. With -v the members that
+nothing can name, and so no assertion, are listed. The run fails also on a header that a reference
+rejects and that is promised, not recorded or recorded for another reason, on one recorded that is
+not rejected, on every other result but `clean` and `disagreement`, and if no header is clean or
+there was no assertion. With --rejected it fails if there are fewer clean headers, assertions or
+bit-fields than recorded, or more disagreements or members that nothing can name, or if no totals
+are recorded for its target and compilers; a difference the other way is a note.
 
 It needs Python 3.8 or later.
 """
@@ -101,8 +111,6 @@ from typing import Dict, List, Optional, Tuple
 sys.dont_write_bytecode = True
 # For the tests, which load this file as a module, and for the worker processes of --parse.
 sys.path.append(os.path.dirname(os.path.abspath(__file__)))
-
-import sweep_parse
 
 # The headers of the C library and of the kernel: the files at the top of a directory and
 # everything under the directories that they install. Other packages' directories are left out.
@@ -653,7 +661,9 @@ def parse_args(argv):
                     help="the headers that the references of --parse reject, as "
                          "target<TAB>compiler<TAB>header<TAB>reason lines")
     ap.add_argument("--write-rejected", metavar="FILE",
-                    help="record the rejections of this run in FILE")
+                    help="record the rejections and the totals of this run in FILE")
+    ap.add_argument("--partial", action="store_true",
+                    help="the run is of some of the headers: neither judge nor record its totals")
     ap.add_argument("-v", "--verbose", action="store_true", help="list every header")
     ap.add_argument("--timeout", type=float, default=TIMEOUT, help=argparse.SUPPRESS)
     args = ap.parse_args(argv)
@@ -671,7 +681,8 @@ def parse_args(argv):
                      "required")
     if not args.parse:
         for name, given in (("--parse-cc", args.parse_cc), ("--rejected", args.rejected),
-                            ("--write-rejected", args.write_rejected)):
+                            ("--write-rejected", args.write_rejected),
+                            ("--partial", args.partial)):
             if given:
                 ap.error(f"{name} is allowed with --parse only")
     try:
@@ -687,16 +698,24 @@ def parse_args(argv):
 
 def main(argv) -> int:
     """Run the sweep and return the exit status."""
+    args = parse_args(argv)
+    parser_mode = None
+    stops: Tuple[type, ...] = (SweepError,)
+    if args.parse:
+        # Only here: it loads utils/measure-layout.py too, and nothing else needs them.
+        import sweep_parse as parser_mode
+        stops += (parser_mode.SetupError,)
     try:
-        return sweep(parse_args(argv))
-    except (SweepError, sweep_parse.SetupError) as e:
+        return sweep(args, parser_mode)
+    except stops as e:
         print(e)
         print(f"SWEEP: FAILED ({e.reason})")
         return 1
 
 
-def sweep(args) -> int:
-    """Run the sweep with the parsed command line args and return the exit status."""
+def sweep(args, parser_mode) -> int:
+    """Run the sweep with the parsed command line args and return the exit status. parser_mode
+    is the module sweep_parse, or None without --parse."""
     patterns = args.glob if args.glob is not None else DEFAULT_GLOBS
     promised = set(read_list(args.promised)) if args.promised else set()
     expected = read_expected(args.expected) if args.expected else {}
@@ -707,7 +726,7 @@ def sweep(args) -> int:
         quote_dirs, dirs = search_list(args, empty) if args.native else ([], args.dir)
         args.quote_dirs = [os.path.abspath(d) for d in quote_dirs]
         args.dir = [os.path.abspath(d) for d in dirs]
-        parse = sweep_parse.ParseSweep(args, subc_base(args), empty, work) if args.parse else None
+        parse = parser_mode.ParseSweep(args, subc_base(args), empty, work) if parser_mode else None
         scan = args.scan if args.scan is not None else args.dir
         names = sorted(set(scanned_names(scan, patterns, args.exclude)) | promised
                        | set(expected) | (parse.recorded_headers() if parse else set()))
@@ -774,7 +793,7 @@ def sweep(args) -> int:
             print(f"note {r.name}: listed as an expected difference, but absent")
 
     if parse:
-        outcome = parse.judge(verdicts, promised, failed)
+        outcome = parse.judge(verdicts, promised, failed, names)
         failed |= outcome.failed
         for line in outcome.lines:
             print(line)
@@ -785,11 +804,14 @@ def sweep(args) -> int:
         print(outcome.summary)
         if outcome.empty:
             print(outcome.empty)
-    if failed:
-        print(f"SWEEP: FAILED ({len(failed)} headers)")
+    reasons = [f"{len(failed)} headers"] if failed else []
+    if parse and outcome.totals_failed:
+        reasons.append("totals")
+    if reasons:
+        print(f"SWEEP: FAILED ({', '.join(reasons)})")
         return 1
     if parse and outcome.empty:
-        print("SWEEP: FAILED (nothing was checked)")
+        print(f"SWEEP: FAILED ({outcome.empty})")
         return 1
     print("SWEEP: OK")
     return 0

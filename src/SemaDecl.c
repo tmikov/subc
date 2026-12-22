@@ -724,7 +724,8 @@ void Sema_actOnEndOfTranslationUnit(Sema *s) {
           d->nameRange.start,
           WARN_TENTATIVE_INCOMPLETE_ARRAY,
           "tentative array definition assumed to have one element");
-      d->type = TypeTable_array(s->types, ArrayType_element(t), ARRAY_BOUND_CONSTANT, 1, NULL);
+      d->type =
+          TypeTable_array(s->types, ArrayType_elementAsWritten(t), ARRAY_BOUND_CONSTANT, 1, NULL);
       continue;
     }
     if (QualType_isComplete(t))
