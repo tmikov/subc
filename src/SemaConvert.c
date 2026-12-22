@@ -1,0 +1,396 @@
+/// \file SemaConvert.c
+/// The conversions of operands (C11 6.3): the default conversions of a value (decay and lvalue
+/// conversion), the integer promotions and the usual arithmetic conversions, the conversions of
+/// scalar values and their kinds as Clang names them, null pointer constants. Each conversion is
+/// an implicit conversion node.
+
+#include "SemaExprInternal.h"
+#include "SemaTag.h"
+
+#include <assert.h>
+
+QualType Sema_targetIntType(Sema *s, TargetIntType t) {
+  static const TypeKind kinds[] = {
+      [TARGET_INT_SCHAR] = TY_SCHAR,
+      [TARGET_INT_UCHAR] = TY_UCHAR,
+      [TARGET_INT_SHORT] = TY_SHORT,
+      [TARGET_INT_USHORT] = TY_USHORT,
+      [TARGET_INT_INT] = TY_INT,
+      [TARGET_INT_UINT] = TY_UINT,
+      [TARGET_INT_LONG] = TY_LONG,
+      [TARGET_INT_ULONG] = TY_ULONG,
+      [TARGET_INT_LLONG] = TY_LLONG,
+      [TARGET_INT_ULLONG] = TY_ULLONG,
+  };
+  return Sema_builtinType(s, kinds[t]);
+}
+
+bool Sema_isScalarType(QualType t) {
+  return QualType_isArithmeticType(t) || QualType_kind(t) == TY_POINTER;
+}
+
+QualType Sema_pointerTo(Sema *s, QualType t) {
+  return TypeTable_pointer(s->types, t);
+}
+
+QualType Sema_pointee(Sema *s, QualType t) {
+  (void)s;
+  return PointerType_pointeeAsWritten(t);
+}
+
+/// \param kind A cast kind.
+/// \return whether a conversion of that kind is made even between types that are the same: it
+///   changes the value category, or decays.
+static bool keepsSameType(CastKind kind) {
+  switch (kind) {
+  case CAST_LVALUE_TO_RVALUE:
+  case CAST_ARRAY_TO_POINTER_DECAY:
+  case CAST_FUNCTION_TO_POINTER_DECAY:
+  case CAST_BUILTIN_FN_TO_FN_PTR:
+  case CAST_NULL_TO_POINTER:
+  case CAST_TO_VOID:
+  case CAST_TO_UNION:
+    return true;
+  default:
+    return false;
+  }
+}
+
+Expr *Sema_implicitCast(Sema *s, Expr *e, QualType to, CastKind kind) {
+  if (!keepsSameType(kind) && QualType_isSame(e->type, to))
+    return e;
+  Expr *c = Expr_create(s->alloc, EXPR_IMPLICIT_CAST, to, e->range, e->range.start);
+  c->u.cast.castKind = kind;
+  c->u.cast.operand = e;
+  return Sema_finishExpr(c);
+}
+
+// ---------------------------------------------------------------------------------------------
+// The default conversions
+
+Expr *Sema_defaultConversion(Sema *s, Expr *e) {
+  if (!e)
+    return NULL;
+  const Expr *ovl = Sema_overloadPlaceholder(e);
+  if (ovl) {
+    Sema_reportUnresolvedOverload(s, ovl, e->range.start);
+    return NULL;
+  }
+  TypeKind k = QualType_kind(e->type);
+  if (e->category == VALUE_FUNCTION) {
+    const Expr *ref = Expr_ignoreParens(e);
+    if (ref->kind == EXPR_DECL_REF && Sema_builtinId(ref->u.declRef.decl) != BUILTIN_NONE) {
+      SourceMgr_reportError(s->sm, e->range.start, "builtin functions must be directly called");
+      return NULL;
+    }
+    return Sema_implicitCast(s, e, Sema_pointerTo(s, e->type), CAST_FUNCTION_TO_POINTER_DECAY);
+  }
+  if (k == TY_ARRAY) {
+    QualType elem = ArrayType_element(e->type);
+    return Sema_implicitCast(s, e, Sema_pointerTo(s, elem), CAST_ARRAY_TO_POINTER_DECAY);
+  }
+  if (e->category == VALUE_LVALUE && k != TY_VOID)
+    return Sema_implicitCast(s, e, QualType_unqualified(e->type), CAST_LVALUE_TO_RVALUE);
+  return e;
+}
+
+Expr *Sema_usualUnaryConversion(Sema *s, Expr *e) {
+  e = Sema_defaultConversion(s, e);
+  if (!e || !QualType_isIntegerType(e->type))
+    return e;
+  const RecordMember *bf = Expr_bitField(e);
+  QualType t = QualType_unqualified(e->type);
+  QualType promoted = bf && bf->bitWidth > 0
+      ? TypeTable_promoteBitField(s->types, t, (unsigned)bf->bitWidth)
+      : TypeTable_promote(s->types, t);
+  return Sema_implicitCast(s, e, promoted, CAST_INTEGRAL);
+}
+
+/// \param t An arithmetic type.
+/// \return whether it is a complex type.
+static bool isComplex(QualType t) {
+  return QualType_kind(t) == TY_COMPLEX;
+}
+
+QualType Sema_usualArithmetic(Sema *s, Expr **lhs, Expr **rhs) {
+  QualType common = TypeTable_usualArithmetic(s->types, (*lhs)->type, (*rhs)->type);
+  // A real operand of a complex operation keeps its domain: it is converted to the element
+  // type.
+  QualType real = isComplex(common) ? ComplexType_element(common) : common;
+  QualType toL = isComplex((*lhs)->type) ? common : real;
+  QualType toR = isComplex((*rhs)->type) ? common : real;
+  if (!QualType_isSame((*lhs)->type, toL))
+    *lhs = Sema_implicitCast(s, *lhs, toL, Sema_prepareScalarCast(s, lhs, toL));
+  if (!QualType_isSame((*rhs)->type, toR))
+    *rhs = Sema_implicitCast(s, *rhs, toR, Sema_prepareScalarCast(s, rhs, toR));
+  return common;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Scalar conversions
+
+/// The classes of scalar types that decide the kind of a conversion (Clang's ScalarTypeKind).
+typedef enum ScalarClass {
+  /// A pointer.
+  SCALAR_POINTER,
+  /// `_Bool`.
+  SCALAR_BOOL,
+  /// An integer type other than `_Bool`, an enumeration included.
+  SCALAR_INTEGRAL,
+  /// A real floating type.
+  SCALAR_FLOATING,
+  /// A complex integer type (GNU).
+  SCALAR_INTEGRAL_COMPLEX,
+  /// A complex floating type.
+  SCALAR_FLOATING_COMPLEX,
+} ScalarClass;
+
+/// \param t A scalar type.
+/// \return its class.
+static ScalarClass scalarClass(QualType t) {
+  switch (QualType_kind(t)) {
+  case TY_POINTER:
+    return SCALAR_POINTER;
+  case TY_BOOL:
+    return SCALAR_BOOL;
+  case TY_FLOAT:
+  case TY_DOUBLE:
+  case TY_LDOUBLE:
+    return SCALAR_FLOATING;
+  case TY_COMPLEX:
+    return QualType_isRealFloatingType(ComplexType_element(t)) ? SCALAR_FLOATING_COMPLEX
+                                                               : SCALAR_INTEGRAL_COMPLEX;
+  default:
+    return SCALAR_INTEGRAL;
+  }
+}
+
+/// \param a A pointer type.
+/// \param b A pointer type.
+/// \return whether they are the same but for the qualifiers at each level of pointers (Clang's
+///   hasCvrSimilarType()).
+static bool cvrSimilar(QualType a, QualType b) {
+  for (;;) {
+    a = QualType_unqualified(QualType_canonical(a));
+    b = QualType_unqualified(QualType_canonical(b));
+    if (QualType_kind(a) != TY_POINTER || QualType_kind(b) != TY_POINTER)
+      return QualType_isSame(a, b);
+    a = PointerType_pointee(a);
+    b = PointerType_pointee(b);
+  }
+}
+
+CastKind Sema_prepareScalarCast(Sema *s, Expr **e, QualType to) {
+  QualType from = (*e)->type;
+  ScalarClass src = scalarClass(from);
+  ScalarClass dst = scalarClass(to);
+  QualType toElem = dst >= SCALAR_INTEGRAL_COMPLEX ? ComplexType_element(to) : to;
+  QualType fromElem = src >= SCALAR_INTEGRAL_COMPLEX ? ComplexType_element(from) : from;
+  switch (src) {
+  case SCALAR_POINTER:
+    if (dst == SCALAR_POINTER)
+      return cvrSimilar(from, to) ? CAST_NOOP : CAST_BITCAST;
+    if (dst == SCALAR_BOOL)
+      return CAST_POINTER_TO_BOOLEAN;
+    return CAST_POINTER_TO_INTEGRAL;
+  case SCALAR_BOOL:
+  case SCALAR_INTEGRAL:
+    switch (dst) {
+    case SCALAR_POINTER:
+      return Sema_isNullPointerConstant(s, *e) ? CAST_NULL_TO_POINTER : CAST_INTEGRAL_TO_POINTER;
+    case SCALAR_BOOL:
+      return CAST_INTEGRAL_TO_BOOLEAN;
+    case SCALAR_INTEGRAL:
+      return CAST_INTEGRAL;
+    case SCALAR_FLOATING:
+      return CAST_INTEGRAL_TO_FLOATING;
+    case SCALAR_INTEGRAL_COMPLEX:
+      *e = Sema_implicitCast(s, *e, toElem, CAST_INTEGRAL);
+      return CAST_INTEGRAL_REAL_TO_COMPLEX;
+    case SCALAR_FLOATING_COMPLEX:
+      *e = Sema_implicitCast(s, *e, toElem, CAST_INTEGRAL_TO_FLOATING);
+      return CAST_FLOATING_REAL_TO_COMPLEX;
+    }
+    break;
+  case SCALAR_FLOATING:
+    switch (dst) {
+    case SCALAR_BOOL:
+      return CAST_FLOATING_TO_BOOLEAN;
+    case SCALAR_INTEGRAL:
+      return CAST_FLOATING_TO_INTEGRAL;
+    case SCALAR_FLOATING:
+      return CAST_FLOATING;
+    case SCALAR_FLOATING_COMPLEX:
+      *e = Sema_implicitCast(s, *e, toElem, CAST_FLOATING);
+      return CAST_FLOATING_REAL_TO_COMPLEX;
+    case SCALAR_INTEGRAL_COMPLEX:
+      *e = Sema_implicitCast(s, *e, toElem, CAST_FLOATING_TO_INTEGRAL);
+      return CAST_INTEGRAL_REAL_TO_COMPLEX;
+    case SCALAR_POINTER:
+      break;
+    }
+    break;
+  case SCALAR_FLOATING_COMPLEX:
+    switch (dst) {
+    case SCALAR_BOOL:
+      return CAST_FLOATING_COMPLEX_TO_BOOLEAN;
+    case SCALAR_FLOATING_COMPLEX:
+      return CAST_FLOATING_COMPLEX;
+    case SCALAR_INTEGRAL_COMPLEX:
+      return CAST_FLOATING_COMPLEX_TO_INTEGRAL_COMPLEX;
+    case SCALAR_FLOATING:
+      if (QualType_isSame(fromElem, to))
+        return CAST_FLOATING_COMPLEX_TO_REAL;
+      *e = Sema_implicitCast(s, *e, fromElem, CAST_FLOATING_COMPLEX_TO_REAL);
+      return CAST_FLOATING;
+    case SCALAR_INTEGRAL:
+      *e = Sema_implicitCast(s, *e, fromElem, CAST_FLOATING_COMPLEX_TO_REAL);
+      return CAST_FLOATING_TO_INTEGRAL;
+    case SCALAR_POINTER:
+      break;
+    }
+    break;
+  case SCALAR_INTEGRAL_COMPLEX:
+    switch (dst) {
+    case SCALAR_BOOL:
+      return CAST_INTEGRAL_COMPLEX_TO_BOOLEAN;
+    case SCALAR_INTEGRAL_COMPLEX:
+      return CAST_INTEGRAL_COMPLEX;
+    case SCALAR_FLOATING_COMPLEX:
+      return CAST_INTEGRAL_COMPLEX_TO_FLOATING_COMPLEX;
+    case SCALAR_INTEGRAL:
+      if (QualType_isSame(fromElem, to))
+        return CAST_INTEGRAL_COMPLEX_TO_REAL;
+      *e = Sema_implicitCast(s, *e, fromElem, CAST_INTEGRAL_COMPLEX_TO_REAL);
+      return CAST_INTEGRAL;
+    case SCALAR_FLOATING:
+      *e = Sema_implicitCast(s, *e, fromElem, CAST_INTEGRAL_COMPLEX_TO_REAL);
+      return CAST_INTEGRAL_TO_FLOATING;
+    case SCALAR_POINTER:
+      break;
+    }
+    break;
+  }
+  assert(false && "not a conversion between scalar types");
+  return CAST_NOOP;
+}
+
+Expr *Sema_convertImplicitly(Sema *s, Expr *e, QualType to) {
+  if (QualType_isSame(e->type, to))
+    return e;
+  if (QualType_kind(to) == TY_VOID)
+    return Sema_implicitCast(s, e, to, CAST_TO_VOID);
+  if (!Sema_isScalarType(to) || !Sema_isScalarType(e->type))
+    return e;
+  // Neither a pointer to and from a floating value nor a complex value to a pointer converts.
+  bool toPtr = QualType_kind(to) == TY_POINTER, fromPtr = QualType_kind(e->type) == TY_POINTER;
+  if ((toPtr && !fromPtr && !QualType_isIntegerType(e->type)) ||
+      (fromPtr && !toPtr && !QualType_isIntegerType(to)))
+    return e;
+  CastKind kind = Sema_prepareScalarCast(s, &e, to);
+  return Sema_implicitCast(s, e, to, kind);
+}
+
+bool Sema_isNullPointerConstant(Sema *s, const Expr *e) {
+  e = Expr_ignoreParens(e);
+  // `(void *)0`: the cast of an integer constant expression of value 0 to an unqualified
+  // `void *`.
+  if (e->kind == EXPR_CAST && QualType_kind(e->type) == TY_POINTER &&
+      QualType_kind(PointerType_pointee(e->type)) == TY_VOID &&
+      QualType_quals(PointerType_pointee(e->type)) == 0)
+    e = Expr_ignoreParens(e->u.cast.operand);
+  if (!QualType_isIntegerType(e->type))
+    return false;
+  ConstValue v;
+  return Sema_isIntegerConstantExpr(s, e, &v) && ConstValue_isKnown(&v) &&
+      Int128_isZero(ConstValue_int(&v));
+}
+
+// ---------------------------------------------------------------------------------------------
+// Casts
+
+/// \param s The state.
+/// \param u A complete union type.
+/// \param t The type of a value.
+/// \return whether a member of \p u has a type compatible with \p t, qualifiers aside: a cast
+///   of the value to \p u initializes that member (GNU).
+static bool unionHasMemberOfType(Sema *s, QualType u, QualType t) {
+  (void)s;
+  size_t n = RecordType_memberCount(u);
+  for (size_t i = 0; i < n; ++i) {
+    const RecordMember *m = RecordType_member(u, i);
+    if (QualType_compatible(QualType_unqualified(m->type), QualType_unqualified(t)))
+      return true;
+  }
+  return false;
+}
+
+Expr *Sema_actOnCast(Sema *s, SMLoc lparenLoc, QualType type, Expr *operand) {
+  if (!operand)
+    return NULL;
+  QualType to = QualType_unqualified(type);
+  TypeKind k = QualType_kind(to);
+  CastKind kind;
+  if (k == TY_ARRAY || k == TY_FUNCTION) {
+    Sema_error(s, lparenLoc, "used type %T where arithmetic or pointer type is required", type);
+    return NULL;
+  }
+  if (k != TY_VOID && !QualType_isComplete(to)) {
+    Sema_error(s, lparenLoc, "cast to incomplete type %T", type);
+    Sema_noteIncompleteType(s, to);
+    return NULL;
+  }
+  operand = Sema_defaultConversion(s, operand);
+  if (!operand)
+    return NULL;
+  QualType from = operand->type;
+  if (k == TY_VOID) {
+    kind = CAST_TO_VOID;
+  } else if (k == TY_STRUCT || k == TY_UNION) {
+    if (QualType_isSame(QualType_unqualified(from), to)) {
+      Sema_warning(
+          s,
+          lparenLoc,
+          WARN_CAST_NONSCALAR,
+          "C99 forbids casting nonscalar type %T to the same type",
+          type);
+      kind = CAST_NOOP;
+    } else if (k == TY_UNION && unionHasMemberOfType(s, to, from)) {
+      SourceMgr_reportWarning(
+          s->sm, lparenLoc, WARN_GNU_UNION_CAST, "cast to union type is a GNU extension");
+      kind = CAST_TO_UNION;
+    } else if (k == TY_UNION) {
+      Sema_error(s, lparenLoc, "cast to union type from type %T not present in union", from);
+      return NULL;
+    } else {
+      Sema_error(s, lparenLoc, "used type %T where arithmetic or pointer type is required", type);
+      return NULL;
+    }
+  } else {
+    if (!Sema_isScalarType(from)) {
+      Sema_error(
+          s,
+          operand->range.start,
+          "operand of type %T where arithmetic or pointer type is required",
+          from);
+      return NULL;
+    }
+    bool toPtr = k == TY_POINTER, fromPtr = QualType_kind(from) == TY_POINTER;
+    if (fromPtr && !toPtr && !QualType_isIntegerType(to)) {
+      Sema_error(s, operand->range.start, "pointer cannot be cast to type %T", type);
+      return NULL;
+    }
+    if (toPtr && !fromPtr && !QualType_isIntegerType(from)) {
+      Sema_error(
+          s, operand->range.start, "operand of type %T cannot be cast to a pointer type", from);
+      return NULL;
+    }
+    kind = QualType_isSame(from, to) ? CAST_NOOP : Sema_prepareScalarCast(s, &operand, to);
+  }
+  SMRange range = {lparenLoc, operand->range.end};
+  Expr *e = Expr_create(s->alloc, EXPR_CAST, to, range, lparenLoc);
+  e->u.cast.castKind = kind;
+  e->u.cast.operand = operand;
+  e->u.cast.writtenType = type;
+  return Sema_finishExpr(e);
+}

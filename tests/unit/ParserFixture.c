@@ -6,6 +6,7 @@
 #include "test_common.h"
 
 #include <inttypes.h>
+#include <stdint.h>
 #include <string.h>
 
 void ParserFixture_init(ParserFixture *f, const char *targetName, const char *src) {
@@ -85,7 +86,11 @@ void ParserFixture_describeExpr(const Expr *e, bool implicit, StringBuffer *out)
     StringBuffer_append(out, ")");
     return;
   case EXPR_UNARY:
-    StringBuffer_appendSprintf(out, "(%s ", ExprOp_spelling(e->u.unary.op));
+    StringBuffer_appendSprintf(
+        out,
+        "(%s%s ",
+        e->u.unary.op == EXPR_OP_POST_INC || e->u.unary.op == EXPR_OP_POST_DEC ? "post" : "",
+        ExprOp_spelling(e->u.unary.op));
     ParserFixture_describeExpr(e->u.unary.operand, implicit, out);
     StringBuffer_append(out, ")");
     return;
@@ -133,6 +138,90 @@ void ParserFixture_describeExpr(const Expr *e, bool implicit, StringBuffer *out)
       QualType_print(e->u.trait.argType, out);
     else
       ParserFixture_describeExpr(e->u.trait.argExpr, implicit, out);
+    StringBuffer_append(out, ")");
+    return;
+  case EXPR_DECL_REF:
+  case EXPR_OVERLOAD_REF:
+  case EXPR_STRING_LITERAL:
+  case EXPR_PREDEFINED:
+    appendRange(e->range, out);
+    return;
+  case EXPR_SUBSCRIPT:
+    StringBuffer_append(out, "([] ");
+    ParserFixture_describeExpr(e->u.subscript.lhs, implicit, out);
+    StringBuffer_append(out, " ");
+    ParserFixture_describeExpr(e->u.subscript.rhs, implicit, out);
+    StringBuffer_append(out, ")");
+    return;
+  case EXPR_CALL:
+    StringBuffer_append(out, "(call ");
+    ParserFixture_describeExpr(e->u.call.callee, implicit, out);
+    for (unsigned i = 0; i < e->u.call.argCount; ++i) {
+      StringBuffer_append(out, " ");
+      ParserFixture_describeExpr(e->u.call.args[i], implicit, out);
+    }
+    StringBuffer_append(out, ")");
+    return;
+  case EXPR_MEMBER: {
+    const RecordMember *m = RecordType_member(e->u.member.record, e->u.member.memberIndex);
+    StringBuffer_appendSprintf(out, "(%s ", e->u.member.arrow ? "->" : ".");
+    ParserFixture_describeExpr(e->u.member.base, implicit, out);
+    StringBuffer_appendSprintf(out, " %s)", m->name ? m->name->data : "<anonymous>");
+    return;
+  }
+  case EXPR_ASSIGN:
+    StringBuffer_appendSprintf(out, "(%s ", ExprOp_spelling(e->u.assign.op));
+    ParserFixture_describeExpr(e->u.assign.lhs, implicit, out);
+    StringBuffer_append(out, " ");
+    ParserFixture_describeExpr(e->u.assign.rhs, implicit, out);
+    StringBuffer_append(out, ")");
+    return;
+  case EXPR_GENERIC:
+    StringBuffer_append(out, "(_Generic ");
+    if (e->u.generic.control)
+      ParserFixture_describeExpr(e->u.generic.control, implicit, out);
+    else
+      QualType_print(e->u.generic.controlType, out);
+    StringBuffer_appendSprintf(out, " #%u ", e->u.generic.selected);
+    ParserFixture_describeExpr(e->u.generic.assocs[e->u.generic.selected].expr, implicit, out);
+    StringBuffer_append(out, ")");
+    return;
+  case EXPR_CHOOSE:
+    StringBuffer_append(out, "(choose ");
+    ParserFixture_describeExpr(e->u.choose.cond, implicit, out);
+    StringBuffer_append(out, e->u.choose.chooseLhs ? " [" : " ");
+    ParserFixture_describeExpr(e->u.choose.lhs, implicit, out);
+    StringBuffer_append(out, e->u.choose.chooseLhs ? "] " : " [");
+    ParserFixture_describeExpr(e->u.choose.rhs, implicit, out);
+    StringBuffer_append(out, e->u.choose.chooseLhs ? ")" : "])");
+    return;
+  case EXPR_OFFSETOF:
+    StringBuffer_append(out, "(offsetof ");
+    QualType_print(e->u.offsetOf.type, out);
+    for (unsigned i = 0; i < e->u.offsetOf.count; ++i) {
+      const OffsetOfComponent *c = &e->u.offsetOf.comps[i];
+      if (c->kind == OFFSETOF_ARRAY) {
+        StringBuffer_append(out, " [");
+        ParserFixture_describeExpr(c->index, implicit, out);
+        StringBuffer_append(out, "]");
+      } else {
+        StringBuffer_appendSprintf(out, " .%s", c->name ? c->name->data : "<anonymous>");
+      }
+    }
+    StringBuffer_append(out, ")");
+    return;
+  case EXPR_TYPES_COMPATIBLE:
+    StringBuffer_append(out, "(types_compatible_p ");
+    QualType_print(e->u.typesCompatible.a, out);
+    StringBuffer_append(out, ", ");
+    QualType_print(e->u.typesCompatible.b, out);
+    StringBuffer_append(out, ")");
+    return;
+  case EXPR_VA_ARG:
+    StringBuffer_append(out, "(va_arg ");
+    ParserFixture_describeExpr(e->u.vaArg.list, implicit, out);
+    StringBuffer_append(out, " ");
+    QualType_print(e->type, out);
     StringBuffer_append(out, ")");
     return;
   }
@@ -200,4 +289,82 @@ void ParserFixture_expectTypeSpelled(QualType t, const char *expected) {
     printf("  type '%s', expected '%s'\n", sb.data, expected);
   StringBuffer_done(&sb);
   TEST_ASSERT(same, "the type is Clang's");
+}
+
+// ---------------------------------------------------------------------------------------------
+// The stack per level of recursion
+
+/// Store the address of a local variable of this function, as a number: where the stack is.
+///
+/// \param position Receives the address.
+static COMPILER_NEVER_INLINE void stackPosition(uintptr_t *position) {
+  volatile char here = 0;
+  *position = (uintptr_t)&here;
+}
+
+/// What stackProbeHandler() records.
+typedef struct StackProbe {
+  /// Whether a limit was reached.
+  bool reported;
+  /// The stack position of the handler when it was.
+  uintptr_t position;
+} StackProbe;
+
+/// A diagnostic handler that records where the stack is when a limit of the parser is reached
+/// (its fatal error): at the deepest level of the recursion.
+///
+/// \param info The diagnostic.
+/// \param context The StackProbe.
+static void stackProbeHandler(const DiagnosticInfo *info, void *context) {
+  StackProbe *probe = context;
+  if (!probe->reported && info->kind == DIAG_KIND_FATAL) {
+    probe->reported = true;
+    stackPosition(&probe->position);
+  }
+}
+
+/// The most stack, in bytes, that one level of the parser's recursion may use in an optimized
+/// build: PARSER_MAX_BRACKET_DEPTH levels of it, each opening a `(` or a `{`, must fit the 384 KB
+/// the preprocessor's nesting gets (see test_pp_locations.c), a small thread stack. A `[` cannot
+/// be nested without a `(` around it (only `sizeof` and casts bring a type name into an
+/// expression), and a `{` recurses only for the body of a structure or union, so the levels of
+/// `(` and `{` bound the depth.
+#define MAX_STACK_PER_LEVEL 1400u
+
+/// Whether the build is held to MAX_STACK_PER_LEVEL: only one that the compiler optimizes and
+/// that has no address sanitizer (see test_pp_locations.c).
+#if defined(__OPTIMIZE__) && !defined(__SANITIZE_ADDRESS__)
+#define CHECK_PARSER_STACK 1
+#else
+#define CHECK_PARSER_STACK 0
+#endif
+#if defined(__has_feature)
+#if __has_feature(address_sanitizer)
+#undef CHECK_PARSER_STACK
+#define CHECK_PARSER_STACK 0
+#endif
+#endif
+
+void ParserFixture_checkStackPerLevel(
+    const char *what,
+    const char *src,
+    bool unit,
+    unsigned levels) {
+  ParserFixture f;
+  ParserFixture_init(&f, "x86_64-linux-gnu", src);
+  StackProbe probe = {false, 0};
+  SourceMgr_setDiagnosticHandler(&f.pp.tsm.sm, stackProbeHandler, &probe);
+  uintptr_t top;
+  stackPosition(&top);
+  if (unit)
+    ParserFixture_parse(&f);
+  else
+    Parser_parseExpression(&f.parser);
+  TEST_ASSERT(probe.reported, "the limit was reached");
+  size_t used = (size_t)(top > probe.position ? top - probe.position : probe.position - top);
+  printf(
+      "  %s: %zu bytes per level (%zu bytes for %u levels)\n", what, used / levels, used, levels);
+  if (CHECK_PARSER_STACK)
+    TEST_ASSERT(used / levels <= MAX_STACK_PER_LEVEL, "a level of recursion fits its budget");
+  ParserFixture_done(&f);
 }

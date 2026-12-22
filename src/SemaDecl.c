@@ -677,7 +677,22 @@ void Sema_actOnUninitializedDecl(Sema *s, Decl *decl) {
   StringBuffer_done(&noteText);
 }
 
-void Sema_actOnInitializer(Sema *s, Decl *decl) {
+void Sema_actOnInitializerError(Sema *s, Decl *decl) {
+  // As Clang's ActOnInitializerError(): the object stays as declared, but its type must be
+  // complete.
+  if (decl->invalid || decl->kind != DECL_VAR)
+    return;
+  QualType base = decl->type;
+  while (QualType_kind(base) == TY_ARRAY)
+    base = ArrayType_element(base);
+  if (!QualType_isComplete(base)) {
+    Sema_error(s, decl->nameRange.start, "variable has incomplete type %T", base);
+    Sema_noteIncompleteType(s, base);
+    decl->invalid = true;
+  }
+}
+
+void Sema_actOnInitializer(Sema *s, Decl *decl, Expr *init) {
   // As Clang's AddInitializerToDecl(): an invalid declaration ignores it.
   if (decl->invalid)
     return;
@@ -713,6 +728,7 @@ void Sema_actOnInitializer(Sema *s, Decl *decl) {
         "'extern' variable has an initializer");
   }
   decl->definition = DEF_FULL;
+  decl->u.var.init = init;
   Decl_recordDefinition(decl);
 }
 

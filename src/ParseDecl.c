@@ -168,12 +168,13 @@ static COMPILER_NEVER_INLINE void parseAtomic(Parser *p, DeclSpec *ds) {
   DeclSpec_setInvalid(ds, range);
 }
 
-/// Parse `__typeof__ ( type-name )`, the current token being `__typeof__`: the type is the
-/// typeof sugar of the type name (see TypeTable_typeof()). The form with an expression is reported
-/// as an expression subc does not support yet and skipped, as is a type name followed by `{`,
-/// which Clang takes for a compound literal. Without its
-/// `(`, Clang's `expected '(' after '__typeof__'` (the keyword as written), and the type
-/// specifier is an error.
+/// Parse `__typeof__ ( type-name )` or `__typeof__ ( expression )`, the current token being
+/// `__typeof__`, as Clang's ParseTypeofSpecifier() does: of a type name, the typeof sugar of the
+/// type name (see TypeTable_typeof()); a type name followed by `{`, which Clang takes for a
+/// compound literal, is reported as an expression subc does not support yet and skipped. Of an
+/// expression, an unevaluated operand: the parenthesized expression and the postfix operators
+/// after it, whose type is that of Sema_actOnTypeofExpr(). Without its `(`, Clang's `expected
+/// '(' after '__typeof__'` (the keyword as written), and the type specifier is an error.
 ///
 /// \param p The parser.
 /// \param ds The specifiers.
@@ -185,27 +186,32 @@ static COMPILER_NEVER_INLINE void parseTypeof(Parser *p, DeclSpec *ds) {
     Sema_declSpecType(p->sema_, ds, TST_ERROR, (QualType){NULL, 0}, range);
     return;
   }
+  QualType t = {NULL, 0};
+  bool ok = false;
+  if (!Parser_isTypeNameStart(p, Parser_peekNext(p))) {
+    SMLoc lparenLoc = Parser_tokLoc(p);
+    unsigned depth = Sema_setUnevaluated(p->sema_, p->sema_->unevaluated + 1);
+    Expr *e = Parser_parsePostfixOperators(p, Parser_parseParenExpression(p));
+    Sema_setUnevaluated(p->sema_, depth);
+    t = Sema_actOnTypeofExpr(p->sema_, e, lparenLoc);
+    range.end = p->prevEnd_;
+    Sema_declSpecType(p->sema_, ds, t.type ? TST_TYPEOF : TST_ERROR, t, range);
+    return;
+  }
   ParserBracket br;
   if (!Parser_openBracket(p, &br))
     return;
-  QualType t = {NULL, 0};
-  bool ok = false;
-  if (Parser_isTypeNameStart(p, Parser_tok(p))) {
-    // As in Clang, the type is made once the `)` is matched; the parse is kept off the stack (a
-    // type name may recurse).
-    ParsedTypeName *tn = FixedSizePool_alloc(&p->frames_);
-    Parser_beginTypeName(p, tn);
-    Parser_closeBracket(p, &br);
-    ok = Parser_endTypeName(p, tn, &t);
-    FixedSizePool_free(&p->frames_, tn);
-    // `(T) {`: Clang takes the operand for a compound literal, an expression.
-    if (Parser_kind(p) == TOK_LBRACE) {
-      Parser_unsupportedExpr(p, br.openLoc, UNSUPPORTED_OPERAND);
-      ok = false;
-    }
-  } else {
-    Parser_unsupportedExpr(p, Parser_tokLoc(p), UNSUPPORTED_EXPRESSION);
-    Parser_closeBracket(p, &br);
+  // As in Clang, the type is made once the `)` is matched; the parse is kept off the stack (a
+  // type name may recurse).
+  ParsedTypeName *tn = FixedSizePool_alloc(&p->frames_);
+  Parser_beginTypeName(p, tn);
+  Parser_closeBracket(p, &br);
+  ok = Parser_endTypeName(p, tn, &t);
+  FixedSizePool_free(&p->frames_, tn);
+  // `(T) {`: Clang takes the operand for a compound literal, an expression.
+  if (Parser_kind(p) == TOK_LBRACE) {
+    Parser_unsupportedExpr(p, br.openLoc);
+    ok = false;
   }
   range.end = p->prevEnd_;
   if (ok)

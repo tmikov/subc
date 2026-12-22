@@ -60,6 +60,10 @@ typedef struct SemaTags {
   GrowableBuffer children_;
 } SemaTags;
 
+/// The room for the declarations of the builtin functions sema declares itself (see
+/// SemaExprInternal.h).
+#define SEMA_MAX_BUILTINS 32
+
 /// The semantic state of one compilation. The fields may be read; they are set by Sema_init().
 typedef struct Sema {
   /// Receives the diagnostics.
@@ -89,6 +93,9 @@ typedef struct Sema {
   GrowableBuffer evalOverflows_;
   /// The structures, unions and enumerations being defined.
   SemaTags tags_;
+  /// By BuiltinId: the declarations of the builtin functions sema declared, once their name was
+  /// first used; NULL for the others.
+  struct Decl *builtins_[SEMA_MAX_BUILTINS];
 } Sema;
 
 /// Open the file scope and declare the built-in typedefs in it; start the `#pragma pack` state
@@ -744,18 +751,29 @@ Decl *Sema_actOnParam(Sema *s, const DeclSpec *ds, Declarator *d);
 /// \param ds The specifiers, finished (must not be NULL).
 void Sema_actOnNoDeclarators(Sema *s, const DeclSpec *ds);
 
-/// An initializer after the declarator of \p decl, whose expression is not supported yet (the
-/// parser reports and skips it), as Clang's AddInitializerToDecl() takes it: an invalid
-/// declaration ignores it; a typedef name or a function is `illegal initializer (only variables
-/// can be initialized)` at its name, invalid; an object of incomplete type (but an array of
-/// unknown bound of a complete element type) is `variable has incomplete type 'T'`, invalid; an
-/// object with an earlier definition is `redefinition of 'x'` with the note `previous definition
-/// is here`, invalid. Otherwise the object becomes a definition, with Clang's warning `'extern'
-/// variable has an initializer` if it is declared `extern`.
+/// An initializer after the declarator of \p decl, parsed after the declaration was made (its
+/// name is in scope in it), as Clang's AddInitializerToDecl() takes it: an invalid declaration
+/// ignores it; a typedef name or a function is `illegal initializer (only variables can be
+/// initialized)` at its name, invalid; an object of incomplete type (but an array of unknown
+/// bound of a complete element type) is `variable has incomplete type 'T'`, invalid; an object
+/// with an earlier definition is `redefinition of 'x'` with the note `previous definition is
+/// here`, invalid. Otherwise the object becomes a definition, its initializer kept as parsed
+/// (Decl::u.var.init), with Clang's warning `'extern' variable has an initializer` if it is
+/// declared `extern`.
 ///
 /// \param s The state (must not be NULL).
 /// \param decl The declaration just made by Sema_actOnDeclarator() (must not be NULL).
-void Sema_actOnInitializer(Sema *s, Decl *decl);
+/// \param init The initializer, an assignment-expression; NULL for a brace-enclosed one, or one
+///   with a form that is not supported yet (the parser reports and skips them).
+void Sema_actOnInitializer(Sema *s, Decl *decl, Expr *init);
+
+/// An initializer after the declarator of \p decl that had an error, as Clang's
+/// ActOnInitializerError() takes it: the object stays as it was declared, but an object whose
+/// type, its arrays' elements, is incomplete is `variable has incomplete type 'T'`, invalid.
+///
+/// \param s The state (must not be NULL).
+/// \param decl The declaration just made by Sema_actOnDeclarator() (must not be NULL).
+void Sema_actOnInitializerError(Sema *s, Decl *decl);
 
 /// The end of the declarator of \p decl without an initializer, as Clang's
 /// ActOnUninitializedDecl() takes it: the first declaration of an object, a tentative definition

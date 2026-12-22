@@ -89,6 +89,10 @@ static const KeywordRow kKeywordRows[] = {
     {"__int128", KW___int128, KW___int128},
     {"__builtin_va_arg", KW___builtin_va_arg, KW___builtin_va_arg},
     {"__builtin_offsetof", KW___builtin_offsetof, KW___builtin_offsetof},
+    {"__builtin_types_compatible_p",
+     KW___builtin_types_compatible_p,
+     KW___builtin_types_compatible_p},
+    {"__builtin_choose_expr", KW___builtin_choose_expr, KW___builtin_choose_expr},
 };
 
 /// Identifiers that look like keywords but are not.

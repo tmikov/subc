@@ -2,11 +2,300 @@
 #define SEMAEXPRINTERNAL_H
 
 /// \file SemaExprInternal.h
-/// What the files of sema's expressions share (SemaExpr.c, SemaExprWarn.c, SemaConst.c): the
-/// warnings about operators, called as the nodes are made, and the folding they need. Not part
-/// of sema's interface; named `Sema_*` as it is (see Sema.h).
+/// What the files of sema's expressions share (SemaExpr.c, SemaExprRef.c, SemaConvert.c,
+/// SemaBuiltin.c, SemaExprWarn.c, SemaConst.c): the conversions of operands, the builtin
+/// functions, the warnings about operators, called as the nodes are made, and the folding they
+/// need. Not part of sema's interface; named `Sema_*` as it is (see Sema.h).
 
 #include "SemaExpr.h"
+
+// ---------------------------------------------------------------------------------------------
+// Builtin functions (SemaBuiltin.c)
+
+/// The builtin functions sema knows, which it declares itself when their name is first used
+/// (see Sema_lookupBuiltin()); their declarations carry the id (DeclExtra::builtinId).
+typedef enum BuiltinId {
+  /// Not a builtin.
+  BUILTIN_NONE,
+  /// `int __builtin_constant_p()`: whether its operand folds to a constant.
+  BUILTIN_CONSTANT_P,
+  /// `int __builtin_classify_type()`: GCC's class of its operand's type.
+  BUILTIN_CLASSIFY_TYPE,
+  /// `long __builtin_expect(long, long)`: its first argument.
+  BUILTIN_EXPECT,
+  /// `size_t __builtin_strlen(const char *)`.
+  BUILTIN_STRLEN,
+  /// `double __builtin_huge_val(void)`: infinity.
+  BUILTIN_HUGE_VAL,
+  /// `float __builtin_huge_valf(void)`.
+  BUILTIN_HUGE_VALF,
+  /// `long double __builtin_huge_vall(void)`.
+  BUILTIN_HUGE_VALL,
+  /// `double __builtin_inf(void)`.
+  BUILTIN_INF,
+  /// `float __builtin_inff(void)`.
+  BUILTIN_INFF,
+  /// `long double __builtin_infl(void)`.
+  BUILTIN_INFL,
+  /// `double __builtin_nan(const char *)`: a quiet NaN whose payload the string gives.
+  BUILTIN_NAN,
+  /// `float __builtin_nanf(const char *)`.
+  BUILTIN_NANF,
+  /// `long double __builtin_nanl(const char *)`.
+  BUILTIN_NANL,
+  /// `double __builtin_nans(const char *)`: a signaling NaN.
+  BUILTIN_NANS,
+  /// `float __builtin_nansf(const char *)`.
+  BUILTIN_NANSF,
+  /// `long double __builtin_nansl(const char *)`.
+  BUILTIN_NANSL,
+  /// The number of ids.
+  BUILTIN_COUNT,
+} BuiltinId;
+
+/// \param d A declaration (must not be NULL).
+/// \return the builtin function it declares, or BUILTIN_NONE.
+BuiltinId Sema_builtinId(const Decl *d);
+
+/// The declaration of the builtin function named \p id, if it is one sema knows: made the first
+/// time, as Clang declares a builtin when its name is first used, with its type; not visible in
+/// any scope (an identifier that finds no declaration finds it).
+///
+/// \param s The state.
+/// \param id An identifier.
+/// \return the declaration, or NULL if \p id names no builtin function.
+Decl *Sema_lookupBuiltin(Sema *s, const Ident *id);
+
+/// Check the arguments of a call to a builtin function whose arguments are not checked against
+/// a prototype (`__builtin_constant_p`, `__builtin_classify_type`): one argument, which takes
+/// only its default conversion (see Sema_defaultConversion()) for `__builtin_constant_p` and
+/// none for `__builtin_classify_type`, as in Clang; else Clang's `too few arguments to function
+/// call, expected 1, have 0` at the `)`, `too many arguments to function call, expected 1, have
+/// N` at the second argument.
+///
+/// \param s The state.
+/// \param id The builtin.
+/// \param callee The reference to it.
+/// \param args The arguments, not converted; converted in place.
+/// \param count Their number.
+/// \param rparenLoc The `)`.
+/// \return false after an error.
+bool Sema_checkCustomBuiltinCall(
+    Sema *s,
+    BuiltinId id,
+    const Expr *callee,
+    Expr **args,
+    unsigned count,
+    SMLoc rparenLoc);
+
+/// \param id A builtin whose arguments are checked apart (see Sema_checkCustomBuiltinCall()).
+/// \return whether it is one.
+bool Sema_isCustomBuiltin(BuiltinId id);
+
+/// Fold a call to a builtin function: `__builtin_constant_p` from its operand's folding (\p
+/// operandFolds), `__builtin_classify_type` from its operand's type, `__builtin_expect` its
+/// first argument's value (\p first), `__builtin_strlen` of a string literal, the floating
+/// constants (`__builtin_huge_val`, `__builtin_inf`, `__builtin_nan` with an integer payload).
+///
+/// \param s The state.
+/// \param e The call.
+/// \param id Its builtin (not BUILTIN_NONE).
+/// \param operandFolds For BUILTIN_CONSTANT_P, whether the operand folds.
+/// \param first For BUILTIN_EXPECT, the value of the first argument.
+/// \param out Receives the value, of the type of \p e.
+/// \return whether the call has a value.
+bool Sema_foldBuiltinCall(
+    Sema *s,
+    const Expr *e,
+    BuiltinId id,
+    bool operandFolds,
+    const ConstValue *first,
+    ConstValue *out);
+
+// ---------------------------------------------------------------------------------------------
+// Conversions (SemaConvert.c)
+
+/// Convert \p e to \p to with an implicit conversion node of kind \p kind (Clang's
+/// ImpCastExprToType()): none if \p e has that type already, typedefs aside, and the
+/// conversion is not one of the kinds that change the value category or decay.
+///
+/// \param s The state.
+/// \param e An expression (must not be NULL).
+/// \param to The type.
+/// \param kind What the conversion does.
+/// \return \p e, or its conversion.
+Expr *Sema_implicitCast(Sema *s, Expr *e, QualType to, CastKind kind);
+
+/// The conversions every operand takes where its value is used (Clang's
+/// DefaultFunctionArrayLvalueConversion()): a function designator to a pointer to the function,
+/// an array to a pointer to its first element, the value of an lvalue (its qualifiers
+/// dropped). A reference to an overload set is Clang's error `reference to overloaded function
+/// could not be resolved; did you mean to call it?` with a note at each candidate, a builtin
+/// function not called `builtin functions must be directly called`.
+///
+/// \param s The state.
+/// \param e An expression, or NULL.
+/// \return the converted expression, or NULL (for NULL, or after the error).
+Expr *Sema_defaultConversion(Sema *s, Expr *e);
+
+/// The default conversions of Sema_defaultConversion(), then the integer promotions of an
+/// operand of integer type, a bit-field promoted as Clang promotes it (Clang's
+/// UsualUnaryConversions()).
+///
+/// \param s The state.
+/// \param e An expression, or NULL.
+/// \return the converted expression, or NULL.
+Expr *Sema_usualUnaryConversion(Sema *s, Expr *e);
+
+/// The usual arithmetic conversions of two operands converted by Sema_usualUnaryConversion()
+/// (C11 6.3.1.8): each converted to the common type, a real operand to the element type of a
+/// complex common type, as Clang does.
+///
+/// \param s The state.
+/// \param lhs The left operand, of arithmetic type, replaced by its conversion.
+/// \param rhs The right operand, of arithmetic type, replaced by its conversion.
+/// \return the common type.
+QualType Sema_usualArithmetic(Sema *s, Expr **lhs, Expr **rhs);
+
+/// Convert a scalar value to a scalar type (Clang's PrepareScalarCast()): gives the kind of the
+/// conversion and, where Clang makes two (an integer to a complex floating type), converts
+/// \p e to the intermediate type first.
+///
+/// \param s The state.
+/// \param e A converted operand of scalar type (see Sema_defaultConversion()), replaced by its
+///   intermediate conversion if one is needed.
+/// \param to A scalar type: arithmetic or a pointer.
+/// \return the kind of the conversion to \p to.
+CastKind Sema_prepareScalarCast(Sema *s, Expr **e, QualType to);
+
+/// Convert \p e, converted by Sema_defaultConversion(), to \p to as an implicit conversion of
+/// scalar types, `_Bool` and null pointer constants included, without diagnostics: the
+/// conversion of an argument to its parameter and of the right operand of an assignment until
+/// their constraints are checked. A value of a structure or union type of the same type is left
+/// as it is, and so is one that no conversion takes to \p to.
+///
+/// \param s The state.
+/// \param e The expression (must not be NULL).
+/// \param to The type.
+/// \return \p e, or its conversion.
+Expr *Sema_convertImplicitly(Sema *s, Expr *e, QualType to);
+
+/// \param s The state.
+/// \param e An expression (must not be NULL).
+/// \return whether it is a null pointer constant (C11 6.3.2.3p3): an integer constant expression
+///   of value 0, or one cast to `void *`, under parentheses.
+bool Sema_isNullPointerConstant(Sema *s, const Expr *e);
+
+/// \param t A type.
+/// \return whether it is a scalar type: arithmetic or a pointer.
+bool Sema_isScalarType(QualType t);
+
+/// \param s The state.
+/// \param t A type.
+/// \return the pointer to \p t.
+QualType Sema_pointerTo(Sema *s, QualType t);
+
+/// \param s The state.
+/// \param t A pointer type.
+/// \return the type it points to, its sugar kept.
+QualType Sema_pointee(Sema *s, QualType t);
+
+// ---------------------------------------------------------------------------------------------
+// The other files of expressions
+
+/// Set the flags of a node whose children are complete (SemaExpr.c).
+///
+/// \param e The node.
+/// \return \p e.
+Expr *Sema_finishExpr(Expr *e);
+
+/// \param a The first expression.
+/// \param b The last expression.
+/// \return the range from the start of \p a to the end of \p b.
+static inline SMRange Sema_spanning(const Expr *a, const Expr *b) {
+  SMRange r = {a->range.start, b->range.end};
+  return r;
+}
+
+/// \param s The state.
+/// \param kind A built-in kind.
+/// \return that built-in type.
+static inline QualType Sema_builtinType(Sema *s, TypeKind kind) {
+  return TypeTable_builtin(s->types, kind);
+}
+
+/// \param s The state.
+/// \param t An integer type of the target's table.
+/// \return that type.
+QualType Sema_targetIntType(Sema *s, TargetIntType t);
+
+/// The operation of a compound assignment on the value of its left operand and its right
+/// operand, both converted by Sema_usualUnaryConversion(), as the binary operator checks and
+/// converts them, without the binary operator's own warnings about the operands' forms (`2 ^
+/// 3`, `!x & y`): `invalid operands to binary expression ('T1' and 'T2')` for an operand of the
+/// wrong type (SemaExpr.c).
+///
+/// \param s The state.
+/// \param op The binary operator, from EXPR_OP_MUL to EXPR_OP_OR.
+/// \param opLoc The compound assignment operator.
+/// \param lhs The value of the left operand, replaced by its conversion.
+/// \param rhs The right operand, replaced by its conversion.
+/// \return the type of the operation; a NULL type after the error.
+QualType Sema_checkCompoundOperands(Sema *s, ExprOp op, SMLoc opLoc, Expr **lhs, Expr **rhs);
+
+/// \param e An expression (must not be NULL).
+/// \return the reference to an overload set \p e is under parentheses, or that is the operand
+///   of `&` that \p e is: an expression whose value no conversion can give until a call or a
+///   target type selects a member of the set; NULL for any other (SemaExprRef.c).
+const Expr *Sema_overloadPlaceholder(const Expr *e);
+
+/// Unary `&` (C11 6.5.3.2): of a function designator or of an lvalue that is not a bit-field
+/// (Clang's `address of bit-field requested`) nor a `register` object (`address of register
+/// variable requested`); anything else is `cannot take the address of an rvalue of type 'T'`.
+/// The type is the pointer to the operand's type (SemaExprRef.c).
+///
+/// \param s The state.
+/// \param opLoc The `&`.
+/// \param operand The operand, not converted (must not be NULL).
+/// \return the node, or NULL after an error.
+Expr *Sema_actOnAddressOf(Sema *s, SMLoc opLoc, Expr *operand);
+
+/// Unary `*` (C11 6.5.3.2): of a pointer, converted; an lvalue of the type pointed to, or a
+/// function designator. Another operand is `indirection requires pointer operand ('T'
+/// invalid)` (SemaExprRef.c).
+///
+/// \param s The state.
+/// \param opLoc The `*`.
+/// \param operand The operand, not converted (must not be NULL).
+/// \return the node, or NULL after an error.
+Expr *Sema_actOnDeref(Sema *s, SMLoc opLoc, Expr *operand);
+
+/// Check the operand of `sizeof`, `_Alignof` or `__typeof__`, whose value is not used: a
+/// reference to an overload set is the error of Sema_reportUnresolvedOverload(), a builtin
+/// function `builtin functions must be directly called`, both at its start (SemaExprRef.c).
+///
+/// \param s The state.
+/// \param e The operand (must not be NULL).
+/// \return false after an error.
+bool Sema_checkUnevaluatedOperand(Sema *s, const Expr *e);
+
+/// Report a reference to an overload set used where it is not called: Clang's `reference to
+/// overloaded function could not be resolved; did you mean to call it?` at \p loc, and the note
+/// `possible target for call` at each member of the set, the latest first.
+///
+/// \param s The state.
+/// \param e The reference (EXPR_OVERLOAD_REF).
+/// \param loc Where the error goes.
+void Sema_reportUnresolvedOverload(Sema *s, const Expr *e, SMLoc loc);
+
+/// Evaluate \p e quietly as an integer constant expression (Clang's isIntegerConstantExpr()),
+/// as Sema_checkConstant() would, without a diagnostic (SemaConst.c).
+///
+/// \param s The state.
+/// \param e An expression of integer type.
+/// \param out Receives its value when it is one (may be NULL).
+/// \return whether it is an integer constant expression with a value.
+bool Sema_isIntegerConstantExpr(Sema *s, const Expr *e, ConstValue *out);
 
 /// Clang's DiagnoseBinOpPrecedence() for the warnings on by default: a comparison as an operand
 /// of `&`, `^` or `|` (`& has lower precedence than ==; == will be evaluated first`, with two

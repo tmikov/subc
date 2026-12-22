@@ -434,7 +434,7 @@ static void testConstantLogicalWithEnum(void) {
 
 /// GNU `a ?: b`, GNU `__extension__` in an expression, a type name after `sizeof` or `_Alignof`
 /// without its parentheses (Clang's error, recovered with them), and a postfix operator after
-/// `sizeof` or `_Alignof` of a type name (Clang's error, then the operator: not supported yet).
+/// `sizeof` or `_Alignof` of a type name (Clang's error, then the operator's own).
 static void testGnuFormsAndSizeofErrors(void) {
   static const TypedRow typed[] = {
       {"x86_64-linux-gnu", "1 ?: 2", "(?: 1 <omitted> 2)", true, "int"},
@@ -486,23 +486,23 @@ static void testGnuFormsAndSizeofErrors(void) {
       {"sizeof(int)(1)",
        "<null>",
        "error 1:12 expression cannot be followed by a postfix '(' operator; add parentheses / "
-       "error 1:12 expressions of this kind are not supported yet"},
+       "error 1:12 called object type 'unsigned long' is not a function or function pointer"},
       {"sizeof(int)[1]",
        "<null>",
        "error 1:12 expression cannot be followed by a postfix '[' operator; add parentheses / "
-       "error 1:12 expressions of this kind are not supported yet"},
+       "error 1:12 subscripted value is not an array, pointer, or vector"},
       {"sizeof(int)++",
        "<null>",
        "error 1:12 expression cannot be followed by a postfix '++' operator; add parentheses / "
-       "error 1:12 expressions of this kind are not supported yet"},
+       "error 1:12 expression is not assignable"},
       {"sizeof(int).x",
        "<null>",
        "error 1:12 expression cannot be followed by a postfix '.' operator; add parentheses / "
-       "error 1:12 expressions of this kind are not supported yet"},
+       "error 1:12 member reference base type 'unsigned long' is not a structure or union"},
       {"_Alignof(int)(1)",
        "<null>",
        "error 1:14 expression cannot be followed by a postfix '(' operator; add parentheses / "
-       "error 1:14 expressions of this kind are not supported yet"},
+       "error 1:14 called object type 'unsigned long' is not a function or function pointer"},
   };
   for (size_t i = 0; i < sizeof(rows) / sizeof(rows[0]); ++i) {
     ParserFixture f;

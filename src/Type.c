@@ -87,7 +87,8 @@ static bool sameStructure(const Type *a, const Type *b) {
         QualType_equals(a->u.typedef_.underlying, b->u.typedef_.underlying) &&
         a->u.typedef_.align == b->u.typedef_.align;
   case TY_TYPEOF:
-    return QualType_equals(a->u.typeof_.underlying, b->u.typeof_.underlying);
+    return QualType_equals(a->u.typeof_.underlying, b->u.typeof_.underlying) &&
+        a->u.typeof_.exprText == b->u.typeof_.exprText;
   default:
     assert(false && "the kind is not made unique by structure");
     return false;
@@ -516,6 +517,14 @@ QualType TypeTable_typeof(TypeTable *tt, QualType underlying) {
     return (QualType){found, 0};
   probe.canon = QualType_canonical(underlying);
   return (QualType){insertUnique(tt, key, &probe), 0};
+}
+
+QualType TypeTable_typeofExpr(TypeTable *tt, QualType underlying, const char *text) {
+  Type *t = newType(tt, TY_TYPEOF);
+  t->u.typeof_.underlying = underlying;
+  t->u.typeof_.exprText = text;
+  t->canon = QualType_canonical(underlying);
+  return (QualType){t, 0};
 }
 
 /// \param tt The table.

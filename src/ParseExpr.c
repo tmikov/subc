@@ -1,14 +1,16 @@
 /// \file ParseExpr.c
-/// The parser of expressions (C11 6.5), for the forms subc supports: literals, enumeration
-/// constants, parentheses, the unary operators `+ - ~ !`, casts to integer types, `sizeof` and
-/// `_Alignof`, the binary operators, the comma and the conditional operator. Any other form is
-/// reported once as not supported yet and skipped as a unit (Parser_unsupportedExpr()).
+/// The parser of expressions (C11 6.5): the prefix operators, casts, `sizeof` and `_Alignof`,
+/// the binary operators, the conditional operator, the assignments and the comma; the primary
+/// and postfix expressions are ParsePostfix.c's. A compound literal is reported once as not
+/// supported yet and skipped as a unit (Parser_unsupportedExpr()).
 ///
-/// Without brackets the parse is iterative. The binary and conditional operators are parsed by
-/// precedence climbing on two stacks of the parser's own (operands and pending operators), a `?`
-/// waiting on the operator stack for its `:` like an open bracket; the prefix operators and
-/// casts in front of an operand wait on a third stack until it is parsed. Only parentheses (and
-/// the type names in them) recurse, and they are bounded by the bracket limit.
+/// Without brackets the parse is iterative. The binary, conditional and assignment operators are
+/// parsed by precedence climbing on two stacks of the parser's own (operands and pending
+/// operators), a `?` waiting on the operator stack for its `:` like an open bracket, an
+/// assignment, right-associative, waiting for its right operand like a binary operator; the
+/// prefix operators and casts in front of an operand wait on a third stack until it is parsed.
+/// Only brackets (and the type names in them) recurse, and they are bounded by the bracket
+/// limit.
 
 #include "ParserInternal.h"
 
@@ -44,13 +46,15 @@ typedef enum PendingOpKind {
   PENDING_CONDITIONAL,
   /// GNU `a ?: b`, waiting for its third operand.
   PENDING_GNU_CONDITIONAL,
+  /// An assignment operator waiting for its right operand.
+  PENDING_ASSIGN,
 } PendingOpKind;
 
 /// An operator on the operator stack.
 typedef struct PendingOp {
   /// What it is.
   PendingOpKind kind;
-  /// The operator of PENDING_BINARY.
+  /// The operator of PENDING_BINARY and PENDING_ASSIGN.
   ExprOp op;
   /// Its precedence.
   int prec;
@@ -160,23 +164,43 @@ static int binaryPrec(int kind, ExprOp *op) {
   }
 }
 
-static Expr *parseExpression(Parser *p);
-
 /// \param kind A token kind.
+/// \param op Receives the operator of an assignment operator.
 /// \return whether it is an assignment operator (C11 6.5.16).
-static bool isAssignmentOperator(int kind) {
+static bool assignmentOperator(int kind, ExprOp *op) {
   switch (kind) {
   case TOK_EQ:
+    *op = EXPR_OP_ASSIGN;
+    return true;
   case TOK_STAREQ:
+    *op = EXPR_OP_MUL_ASSIGN;
+    return true;
   case TOK_DIVEQ:
+    *op = EXPR_OP_DIV_ASSIGN;
+    return true;
   case TOK_PERCENTEQ:
+    *op = EXPR_OP_REM_ASSIGN;
+    return true;
   case TOK_PLUSEQ:
+    *op = EXPR_OP_ADD_ASSIGN;
+    return true;
   case TOK_MINUSEQ:
+    *op = EXPR_OP_SUB_ASSIGN;
+    return true;
   case TOK_LTLTEQ:
+    *op = EXPR_OP_SHL_ASSIGN;
+    return true;
   case TOK_GTGTEQ:
+    *op = EXPR_OP_SHR_ASSIGN;
+    return true;
   case TOK_AMPEQ:
+    *op = EXPR_OP_AND_ASSIGN;
+    return true;
   case TOK_CARETEQ:
+    *op = EXPR_OP_XOR_ASSIGN;
+    return true;
   case TOK_PIPEEQ:
+    *op = EXPR_OP_OR_ASSIGN;
     return true;
   default:
     return false;
@@ -266,245 +290,11 @@ static void skipPostfix(Parser *p) {
   }
 }
 
-/// Skip a cast-expression (C11 6.5.4) from the current token: its prefix operators and casts,
-/// its primary expression (a braced group too, the initializer of a compound literal whose type
-/// name was parsed) and its postfix operators. Where no operand starts, nothing more is
-/// skipped: the caller reports what it expected.
-///
-/// \param p The parser.
-static void skipCastExpression(Parser *p) {
-  for (;;) {
-    const CToken *tok = Parser_tok(p);
-    switch (tok->kind) {
-    case TOK_PLUS:
-    case TOK_MINUS:
-    case TOK_TILDE:
-    case TOK_BANG:
-    case TOK_AMP:
-    case TOK_STAR:
-    case TOK_PLUSPLUS:
-    case TOK_MINUSMINUS:
-      Parser_consume(p);
-      continue;
-    case TOK_LPAREN: {
-      bool typeName = Parser_isTypeNameStart(p, Parser_peekNext(p));
-      skipBracketed(p);
-      if (typeName && Parser_kind(p) != TOK_LBRACE)
-        continue; // A cast: its operand follows.
-      if (typeName)
-        skipBracketed(p);
-      skipPostfix(p);
-      return;
-    }
-    case TOK_LBRACE:
-      skipBracketed(p);
-      skipPostfix(p);
-      return;
-    case CTOK_KEYWORD:
-      switch (tok->u.ident->canonical) {
-      case KW___extension__:
-        Parser_consume(p);
-        continue;
-      case KW_sizeof:
-      case KW__Alignof:
-        Parser_consume(p);
-        if (Parser_kind(p) == TOK_LPAREN && Parser_isTypeNameStart(p, Parser_peekNext(p))) {
-          skipBracketed(p);
-          if (Parser_kind(p) == TOK_LBRACE) {
-            skipBracketed(p);
-            skipPostfix(p);
-          }
-          return;
-        }
-        continue;
-      case KW__Generic:
-      case KW___builtin_offsetof:
-      case KW___builtin_va_arg:
-        Parser_consume(p);
-        if (Parser_kind(p) == TOK_LPAREN)
-          skipBracketed(p);
-        skipPostfix(p);
-        return;
-      default:
-        return;
-      }
-    case TOK_IDENT:
-    case CTOK_INT_CONST:
-    case CTOK_FLOAT_CONST:
-    case TOK_CHAR_CONST:
-    case TOK_STRING:
-      Parser_consume(p);
-      skipPostfix(p);
-      return;
-    default:
-      return;
-    }
-  }
-}
-
-/// Skip an assignment-expression (C11 6.5.16), or with \p commas an expression: to a `,` (but
-/// with \p commas or in the second operand of a `?`), a `:` without its `?`, a closer, a `;` or
-/// the end of the file, skipping brackets as units.
-///
-/// \param p The parser.
-/// \param commas Whether commas are part of it.
-static void skipExpression(Parser *p, bool commas) {
-  unsigned questions = 0;
-  for (;;) {
-    switch (Parser_kind(p)) {
-    case TOK_LPAREN:
-    case TOK_LBRACKET:
-    case TOK_LBRACE:
-      skipBracketed(p);
-      continue;
-    case TOK_QUESTION:
-      ++questions;
-      break;
-    case TOK_COLON:
-      if (!questions)
-        return;
-      --questions;
-      break;
-    case TOK_COMMA:
-      if (!commas && !questions)
-        return;
-      break;
-    case TOK_RPAREN:
-    case TOK_RBRACKET:
-    case TOK_RBRACE:
-    case TOK_SEMI:
-    case TOK_EOF:
-      return;
-    default:
-      break;
-    }
-    Parser_consume(p);
-  }
-}
-
-Expr *Parser_unsupportedExpr(Parser *p, SMLoc start, UnsupportedSkip skip) {
+Expr *Parser_unsupportedExpr(Parser *p, SMLoc start) {
+  ++p->unsupported_;
   Sema_reportUnsupportedExpr(p->sema_, start);
-  switch (skip) {
-  case UNSUPPORTED_OPERAND:
-    skipCastExpression(p);
-    break;
-  case UNSUPPORTED_POSTFIX:
-    skipPostfix(p);
-    break;
-  case UNSUPPORTED_ASSIGNMENT:
-    Parser_consume(p);
-    skipExpression(p, false);
-    break;
-  case UNSUPPORTED_EXPRESSION:
-    skipExpression(p, true);
-    break;
-  }
-  return NULL;
-}
-
-// ---------------------------------------------------------------------------------------------
-// Primary and postfix expressions
-
-/// Parse a parenthesized expression, the current token being its `(`.
-///
-/// \param p The parser.
-/// \return the expression, or NULL after an error.
-static Expr *parseParenExpression(Parser *p) {
-  ParserBracket br;
-  if (!Parser_openBracket(p, &br))
-    return NULL;
-  Expr *e = parseExpression(p);
-  if (!e) {
-    Parser_skipUntil(p, TOK_RPAREN, 0, PARSER_SKIP_STOP_AT_SEMI);
-    Parser_abandonBracket(p, &br);
-    return NULL;
-  }
-  Parser_closeBracket(p, &br);
-  SMRange range = {br.openLoc, p->prevEnd_};
-  return Sema_actOnParen(p->sema_, e, range);
-}
-
-/// The postfix operators (C11 6.5.2) after an operand: none is supported yet. After an operand
-/// that gave an error (NULL), they are skipped silently; after another one, the form is
-/// reported at the operator and skipped.
-///
-/// \param p The parser.
-/// \param e The operand, or NULL.
-/// \return \p e if no postfix operator follows, else NULL.
-static Expr *parsePostfix(Parser *p, Expr *e) {
-  switch (Parser_kind(p)) {
-  case TOK_LBRACKET:
-  case TOK_LPAREN:
-  case TOK_DOT:
-  case TOK_ARROW:
-  case TOK_PLUSPLUS:
-  case TOK_MINUSMINUS:
-    if (!e) {
-      skipPostfix(p);
-      return NULL;
-    }
-    return Parser_unsupportedExpr(p, Parser_tokLoc(p), UNSUPPORTED_POSTFIX);
-  default:
-    return e;
-  }
-}
-
-/// Parse a postfix-expression (C11 6.5.2): a primary expression (6.5.1) and its postfix
-/// operators. Where none can start, Clang's `expected expression`, and nothing is consumed; a
-/// typedef name is `unexpected type name 'T': expected expression`. A string literal, `_Generic`,
-/// `__builtin_offsetof`, `__builtin_va_arg`, a statement expression, and an identifier that
-/// names an object or a function, is called or names a builtin (see Sema_actOnIdentifier()),
-/// are not supported yet.
-///
-/// \param p The parser.
-/// \return the expression, or NULL after an error.
-static Expr *parsePostfixExpression(Parser *p) {
-  const CToken *tok = Parser_tok(p);
-  switch (tok->kind) {
-  case CTOK_INT_CONST:
-  case CTOK_FLOAT_CONST:
-  case TOK_CHAR_CONST: {
-    Expr *e = Sema_actOnLiteral(p->sema_, tok);
-    Parser_consume(p);
-    return parsePostfix(p, e);
-  }
-  case TOK_IDENT: {
-    Ident *id = tok->u.ident;
-    SMRange range = Parser_consume(p);
-    if (Sema_lookupTypedef(p->sema_, id)) {
-      SourceMgr_reportError(
-          p->sm_,
-          range.start,
-          "unexpected type name '%s': expected expression",
-          id->name->str.data);
-      return NULL;
-    }
-    bool unsupported = false;
-    Expr *e = Sema_actOnIdentifier(p->sema_, id, range, Parser_kind(p) == TOK_LPAREN, &unsupported);
-    if (unsupported)
-      return Parser_unsupportedExpr(p, range.start, UNSUPPORTED_POSTFIX);
-    return parsePostfix(p, e);
-  }
-  case TOK_LPAREN:
-    if (Parser_peekNext(p)->kind == TOK_LBRACE)
-      return Parser_unsupportedExpr(p, tok->range.start, UNSUPPORTED_OPERAND);
-    return parsePostfix(p, parseParenExpression(p));
-  case TOK_STRING:
-    return Parser_unsupportedExpr(p, tok->range.start, UNSUPPORTED_OPERAND);
-  case CTOK_KEYWORD:
-    switch (tok->u.ident->canonical) {
-    case KW__Generic:
-    case KW___builtin_offsetof:
-    case KW___builtin_va_arg:
-      return Parser_unsupportedExpr(p, tok->range.start, UNSUPPORTED_OPERAND);
-    default:
-      break;
-    }
-    break;
-  default:
-    break;
-  }
-  Parser_errorExpected(p, "expression");
+  skipBracketed(p);
+  skipPostfix(p);
   return NULL;
 }
 
@@ -513,7 +303,7 @@ static Expr *parsePostfixExpression(Parser *p) {
 
 /// Parse a parenthesized type name after `sizeof`, `_Alignof` or as a cast, the current token
 /// being its `(`. A `{` after it, a compound literal, is not supported yet: it is reported and
-/// skipped with its postfix operators.
+/// skipped with its postfix operators (see Parser_unsupportedExpr()).
 ///
 /// \param p The parser.
 /// \param type Receives the type.
@@ -535,7 +325,7 @@ parseParenTypeName(Parser *p, QualType *type, SMLoc *openLoc, bool *compound) {
   bool ok = Parser_endTypeName(p, tn, type);
   FixedSizePool_free(&p->frames_, tn);
   if (Parser_kind(p) == TOK_LBRACE) {
-    Parser_unsupportedExpr(p, br.openLoc, UNSUPPORTED_OPERAND);
+    Parser_unsupportedExpr(p, br.openLoc);
     *compound = true;
     return false;
   }
@@ -544,9 +334,21 @@ parseParenTypeName(Parser *p, QualType *type, SMLoc *openLoc, bool *compound) {
 
 /// \param kind A token kind.
 /// \param op Receives the operator.
-/// \return whether the token is a supported unary operator.
+/// \return whether the token is a prefix operator.
 static bool unaryOp(int kind, ExprOp *op) {
   switch (kind) {
+  case TOK_AMP:
+    *op = EXPR_OP_ADDR;
+    return true;
+  case TOK_STAR:
+    *op = EXPR_OP_DEREF;
+    return true;
+  case TOK_PLUSPLUS:
+    *op = EXPR_OP_PRE_INC;
+    return true;
+  case TOK_MINUSMINUS:
+    *op = EXPR_OP_PRE_DEC;
+    return true;
   case TOK_PLUS:
     *op = EXPR_OP_PLUS;
     return true;
@@ -617,7 +419,7 @@ static Expr *parseSuffixAfterTrait(Parser *p, Expr *e) {
         "expression cannot be followed by a postfix %s operator; add parentheses",
         spelling);
   }
-  return parsePostfix(p, e);
+  return Parser_parsePostfixOperators(p, e);
 }
 
 /// \param spelling The keyword of `sizeof` or `_Alignof` as written.
@@ -630,8 +432,8 @@ static const char *traitKeywordName(Keyword spelling) {
 /// Parse a cast-expression (C11 6.5.4) or a unary-expression (6.5.3): the prefix operators and
 /// casts in front of the operand are collected on the parser's stack, then applied to it from
 /// the innermost out. `sizeof` and `_Alignof` followed by a parenthesized type name are an
-/// operand of their own; followed by anything else they take a unary-expression. `&`, unary
-/// `*`, `++`, `--` and a cast to a type other than an integer type are not supported yet.
+/// operand of their own; followed by anything else they take a unary-expression, which is not
+/// evaluated.
 ///
 /// \param p The parser.
 /// \return the expression, or NULL after an error.
@@ -653,7 +455,7 @@ static Expr *parseCastExpression(Parser *p) {
     switch (tok->kind) {
     case TOK_LPAREN:
       if (!Parser_isTypeNameStart(p, Parser_peekNext(p))) {
-        e = parsePostfixExpression(p);
+        e = Parser_parsePostfixExpression(p);
         more = false;
         break;
       }
@@ -664,19 +466,7 @@ static Expr *parseCastExpression(Parser *p) {
         more = false;
         break;
       }
-      if (pp.typeOk && Sema_isUnsupportedCast(pp.type)) {
-        e = Parser_unsupportedExpr(p, pp.loc, UNSUPPORTED_OPERAND);
-        more = false;
-        break;
-      }
       ParserStack_push(stack, &pp, sizeof(pp));
-      break;
-    case TOK_AMP:
-    case TOK_STAR:
-    case TOK_PLUSPLUS:
-    case TOK_MINUSMINUS:
-      e = Parser_unsupportedExpr(p, tok->range.start, UNSUPPORTED_OPERAND);
-      more = false;
       break;
     case CTOK_KEYWORD:
       if (tok->u.ident->canonical == KW___extension__) {
@@ -724,11 +514,11 @@ static Expr *parseCastExpression(Parser *p) {
         ParserStack_push(stack, &pp, sizeof(pp));
         break;
       }
-      e = parsePostfixExpression(p);
+      e = Parser_parsePostfixExpression(p);
       more = false;
       break;
     default:
-      e = parsePostfixExpression(p);
+      e = Parser_parsePostfixExpression(p);
       more = false;
       break;
     }
@@ -805,6 +595,10 @@ static void reduce(Parser *p) {
     pushOperand(p, Sema_actOnGnuConditional(p->sema_, lhs, op.loc, op.colonLoc, rhs));
     return;
   }
+  if (op.kind == PENDING_ASSIGN) {
+    pushOperand(p, Sema_actOnAssign(p->sema_, op.op, op.loc, lhs, rhs));
+    return;
+  }
   assert(op.kind == PENDING_BINARY && "a binary operator");
   pushOperand(p, Sema_actOnBinary(p->sema_, op.op, op.loc, lhs, rhs));
 }
@@ -827,8 +621,9 @@ static void closeQuestion(Parser *p, SMLoc colonLoc) {
 /// or higher (C11 6.5.5-6.5.15, 6.5.17), by precedence climbing on the parser's stacks. The
 /// second operand of a conditional is an expression, commas included. A `?` without its `:`
 /// is Clang's `expected ':'` with the note `to match this '?'`, and the third operand is
-/// parsed where the `:` should be, as Clang does. An assignment operator, where one may be,
-/// starts an assignment, which is not supported yet.
+/// parsed where the `:` should be, as Clang does. An assignment operator, where one may be
+/// (\p minPrec allows it, or in the second operand of a `?`), takes as its left operand what has
+/// a higher precedence before it, and is right-associative.
 ///
 /// \param p The parser.
 /// \param minPrec The lowest precedence of the operators to take: PREC_COMMA, PREC_ASSIGNMENT
@@ -840,20 +635,21 @@ static Expr *parseBinary(Parser *p, int minPrec) {
   pushOperand(p, parseCastExpression(p));
   for (;;) {
     int kind = Parser_kind(p);
-    if (isAssignmentOperator(kind) && (questions || minPrec <= PREC_ASSIGNMENT)) {
-      // An assignment, not supported yet. Its left operand is what has higher precedence.
+    ExprOp assignOp = EXPR_OP_ASSIGN;
+    if (assignmentOperator(kind, &assignOp) && (questions || minPrec <= PREC_ASSIGNMENT)) {
+      // Its left operand is what has higher precedence; an assignment before it waits for its
+      // right operand, which this one is part of.
       while (opCount(p) > opBase && opAt(p, opCount(p) - 1)->kind != PENDING_QUESTION &&
              opAt(p, opCount(p) - 1)->prec > PREC_ASSIGNMENT)
         reduce(p);
-      Expr *lhs = popOperand(p);
-      if (lhs) {
-        pushOperand(p, Parser_unsupportedExpr(p, lhs->range.start, UNSUPPORTED_ASSIGNMENT));
-      } else {
-        // After an error in the left operand, the rest is skipped silently.
-        Parser_consume(p);
-        skipExpression(p, false);
-        pushOperand(p, NULL);
-      }
+      PendingOp pending;
+      memset(&pending, 0, sizeof(pending));
+      pending.kind = PENDING_ASSIGN;
+      pending.op = assignOp;
+      pending.prec = PREC_ASSIGNMENT;
+      pending.loc = Parser_consume(p).start;
+      ParserStack_push(&p->operators_, &pending, sizeof(pending));
+      pushOperand(p, parseCastExpression(p));
       continue;
     }
     if (questions && kind == TOK_COLON) {
@@ -915,16 +711,8 @@ static Expr *parseBinary(Parser *p, int minPrec) {
   return popOperand(p);
 }
 
-/// Parse an expression (C11 6.5.17): assignment-expressions separated by commas.
-///
-/// \param p The parser.
-/// \return the expression, or NULL after an error.
-static Expr *parseExpression(Parser *p) {
-  return parseBinary(p, PREC_COMMA);
-}
-
 Expr *Parser_parseExpression(Parser *p) {
-  return parseExpression(p);
+  return parseBinary(p, PREC_COMMA);
 }
 
 Expr *Parser_parseAssignmentExpression(Parser *p) {

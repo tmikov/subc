@@ -300,6 +300,17 @@ TypeTable_typedef(TypeTable *tt, const UniqString *name, QualType underlying, un
 /// \return the typeof type, unqualified.
 QualType TypeTable_typeof(TypeTable *tt, QualType underlying);
 
+/// The type `__typeof__ ( expression )`: sugar over \p underlying, the expression's type, spelled
+/// `typeof (e)` in diagnostics as Clang spells it (`'typeof ((void)0)' (aka 'void')`), whose
+/// canonical type is that of \p underlying. Each call makes a new one.
+///
+/// \param tt The table (must not be NULL).
+/// \param underlying The type of the expression; its sugar and qualifiers are kept.
+/// \param text The expression as Clang prints it (see Expr_print()), in its parentheses (`(x)`),
+///   NUL-terminated; it must outlive the table.
+/// \return the typeof type, unqualified.
+QualType TypeTable_typeofExpr(TypeTable *tt, QualType underlying, const char *text);
+
 /// Combine the `aligned` attributes of one structure or union definition, or of one typedef,
 /// as the target's reference compiler does: call it for each attribute in the order given
 /// below, starting from 0, and give the result to RecordAttrs::alignedAttr or

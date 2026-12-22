@@ -77,11 +77,15 @@ Decl *ParserFixture_lookup(ParserFixture *f, const char *name);
 /// \param out Receives its spelling (initialized, must not be NULL).
 void ParserFixture_spellType(QualType t, StringBuffer *out);
 
-/// Describe \p e in \p out (appended), as an S-expression: a literal as its spelling, an
-/// enumeration constant as its name, `paren(X)`, `(OP X)` for a unary operator, `(OP X Y)` for
-/// a binary one, `(?: X Y Z)` (`(?: X <omitted> Z)` for GNU `X ?: Z`), `(cast T X)`, `(sizeof
-/// T)`, `(sizeof X)` (the keyword as written), and with \p implicit, `(implicit T Kind X)` for
-/// a conversion, which is otherwise left out. Recursive: for small trees.
+/// Describe \p e in \p out (appended), as an S-expression: a literal, a reference or a string
+/// literal as its spelling, an enumeration constant as its name, `paren(X)`, `(OP X)` for a
+/// unary operator (`(post++ X)` for a postfix one), `(OP X Y)` for a binary one or an
+/// assignment, `(?: X Y Z)` (`(?: X <omitted> Z)` for GNU `X ?: Z`), `(cast T X)`, `(sizeof T)`,
+/// `(sizeof X)` (the keyword as written), `([] X Y)`, `(call F X Y)`, `(. X m)` and `(-> X m)`
+/// (`<anonymous>` for an anonymous member), `(_Generic X #N Y)` (the index and the expression of
+/// the selected association), `(choose C [X] Y)` (the chosen one in brackets), `(offsetof T .m
+/// [X])`, `(types_compatible_p T, U)`, `(va_arg X T)`, and with \p implicit, `(implicit T Kind
+/// X)` for a conversion, which is otherwise left out. Recursive: for small trees.
 ///
 /// \param e An expression, or NULL (described as `<null>`).
 /// \param implicit Whether to show the implicit conversions.
@@ -133,5 +137,19 @@ void ParserFixture_expectTree(const Expr *e, bool implicit, const char *expected
 /// \param t A type.
 /// \param expected Its expected spelling.
 void ParserFixture_expectTypeSpelled(QualType t, const char *expected);
+
+/// Parse \p src on x86_64-linux-gnu to the bracket limit and check the stack used at the deepest
+/// level, per level: at most the budget of a level of the parser's recursion, 1400 bytes, in a
+/// build the compiler optimizes without an address sanitizer; printed in any build.
+///
+/// \param what The recursion, for the messages.
+/// \param src The source, as a translation unit if \p unit, else as an expression.
+/// \param unit Whether \p src is a translation unit.
+/// \param levels The number of levels of recursion at the limit.
+void ParserFixture_checkStackPerLevel(
+    const char *what,
+    const char *src,
+    bool unit,
+    unsigned levels);
 
 #endif // PARSERFIXTURE_H

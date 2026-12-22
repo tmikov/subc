@@ -1,9 +1,8 @@
 /// \file SemaConst.c
 /// Constant expressions where declarations need them (Sema_checkConstant()): the evaluation of
 /// a typed tree, its integer-constant-expression status and what each context makes of them,
-/// with Clang 18's diagnostics; the folding that Clang's warnings need (Sema_foldConstant()); the
-/// folding of the variably modified types of declarations that cannot have one; the alignment
-/// of `_Alignas`.
+/// with Clang 18's diagnostics; the folding that Clang's warnings need (Sema_foldConstant()) and
+/// the integer constant expressions that sema's own rules need (Sema_isIntegerConstantExpr()).
 ///
 /// One walk of the tree computes, for every node, whether it is an integer constant expression
 /// as Clang's CheckICE() decides it, which looks into the operands that are not evaluated too,
@@ -98,22 +97,77 @@ static const ConstOp kBinaryOps[] = {
 // ---------------------------------------------------------------------------------------------
 // The shape of the walk
 
+/// \param e A unary operator.
+/// \return whether its operand is an lvalue, which the evaluation does not visit: `&`, `*`,
+///   `++` and `--` are not constants.
+static bool isLvalueOperator(const Expr *e) {
+  switch (e->u.unary.op) {
+  case EXPR_OP_ADDR:
+  case EXPR_OP_DEREF:
+  case EXPR_OP_PRE_INC:
+  case EXPR_OP_PRE_DEC:
+  case EXPR_OP_POST_INC:
+  case EXPR_OP_POST_DEC:
+    return true;
+  default:
+    return false;
+  }
+}
+
+/// \param e A call.
+/// \return the builtin function it calls, or BUILTIN_NONE.
+static BuiltinId calledBuiltin(const Expr *e) {
+  const Decl *d = Expr_builtinCallee(e);
+  return d ? Sema_builtinId(d) : BUILTIN_NONE;
+}
+
 /// \param e A node.
 /// \return the number of its children that the walk visits: none for `sizeof` and `_Alignof`,
-///   whose operand is not evaluated and does not matter to Clang's CheckICE() but for its type.
+///   whose operand is not evaluated and does not matter to Clang's CheckICE() but for its type;
+///   only the selected association of `_Generic` and the chosen operand of
+///   `__builtin_choose_expr`; the indexes of `__builtin_offsetof`; the arguments of
+///   `__builtin_expect` and the operand of `__builtin_constant_p` among calls.
 static unsigned childCount(const Expr *e) {
   switch (e->kind) {
-  case EXPR_PAREN:
   case EXPR_UNARY:
+    return isLvalueOperator(e) ? 0 : 1;
+  case EXPR_PAREN:
   case EXPR_CAST:
   case EXPR_IMPLICIT_CAST:
+  case EXPR_GENERIC:
+  case EXPR_CHOOSE:
     return 1;
   case EXPR_BINARY:
     return 2;
   case EXPR_CONDITIONAL:
     return e->u.conditional.lhs ? 3 : 2;
+  case EXPR_OFFSETOF: {
+    unsigned n = 0;
+    for (unsigned i = 0; i < e->u.offsetOf.count; ++i)
+      n += e->u.offsetOf.comps[i].kind == OFFSETOF_ARRAY;
+    return n;
+  }
+  case EXPR_CALL:
+    switch (calledBuiltin(e)) {
+    case BUILTIN_EXPECT:
+      return e->u.call.argCount;
+    case BUILTIN_CONSTANT_P:
+      return 1;
+    default:
+      return 0;
+    }
   default:
     return 0;
+  }
+}
+
+/// \param e A `__builtin_offsetof`.
+/// \param i The index of one of its subscripts.
+/// \return the index expression of that subscript.
+static const Expr *offsetOfIndex(const Expr *e, unsigned i) {
+  for (unsigned j = 0;; ++j) {
+    if (e->u.offsetOf.comps[j].kind == OFFSETOF_ARRAY && i-- == 0)
+      return e->u.offsetOf.comps[j].index;
   }
 }
 
@@ -132,6 +186,14 @@ static const Expr *childAt(const Expr *e, unsigned i) {
     return e->u.cast.operand;
   case EXPR_BINARY:
     return i == 0 ? e->u.binary.lhs : e->u.binary.rhs;
+  case EXPR_GENERIC:
+    return e->u.generic.assocs[e->u.generic.selected].expr;
+  case EXPR_CHOOSE:
+    return e->u.choose.chooseLhs ? e->u.choose.lhs : e->u.choose.rhs;
+  case EXPR_OFFSETOF:
+    return offsetOfIndex(e, i);
+  case EXPR_CALL:
+    return e->u.call.args[i];
   default:
     assert(e->kind == EXPR_CONDITIONAL && "a node with children");
     if (i == 0)
@@ -161,6 +223,9 @@ static bool isChildEvaluated(const EvalFrame *f, unsigned i, const NodeResult *d
   bool truth = false;
   if (!f->evaluated)
     return false;
+  // `__builtin_constant_p` folds its operand without evaluating it.
+  if (e->kind == EXPR_CALL)
+    return calledBuiltin(e) != BUILTIN_CONSTANT_P;
   if (e->kind == EXPR_BINARY && i == 1 &&
       (e->u.binary.op == EXPR_OP_LAND || e->u.binary.op == EXPR_OP_LOR))
     return truthOf(&done[0], &truth) && truth == (e->u.binary.op == EXPR_OP_LAND);
@@ -429,6 +494,14 @@ static void conditionalNode(
 static void
 castNode(Evaluation *ev, const Expr *e, bool evaluated, const NodeResult *a, NodeResult *r) {
   TypeTable *tt = ev->s->types;
+  if (!QualType_isArithmeticType(e->type) || !QualType_isArithmeticType(e->u.cast.operand->type)) {
+    // A pointer, `void` or a union: no value of ConstValue's.
+    r->ice = ICE_NO;
+    r->hasValue = false;
+    if (a->hasValue)
+      recordFailure(ev, evaluated, e->loc);
+    return;
+  }
   switch (e->u.cast.castKind) {
   case CAST_NOOP:
   case CAST_INTEGRAL:
@@ -486,7 +559,8 @@ unaryNode(Evaluation *ev, const Expr *e, bool evaluated, const NodeResult *a, No
     op = CONST_OP_NEG;
     break;
   case EXPR_OP_NOT:
-    op = CONST_OP_NOT;
+    // `~` of a complex value is its conjugate (GNU).
+    op = QualType_kind(e->type) == TY_COMPLEX ? CONST_OP_CONJ : CONST_OP_NOT;
     break;
   case EXPR_OP_LNOT:
     op = CONST_OP_LNOT;
@@ -529,6 +603,69 @@ static void traitNode(Evaluation *ev, const Expr *e, bool evaluated, NodeResult 
   ConstValue_initInt(&r->value, ev->s->types, e->type, Int128_fromU64(value));
 }
 
+/// A call: of a builtin function sema folds (see Sema_foldBuiltinCall()), an integer constant
+/// expression when it has a value, as Clang's CheckEvalInICE() decides it; of any other
+/// function, not a constant.
+///
+/// \param ev The evaluation.
+/// \param e The node.
+/// \param evaluated Whether it is evaluated.
+/// \param kids The results of its children (see childCount()).
+/// \param r Receives its result.
+static void
+callNode(Evaluation *ev, const Expr *e, bool evaluated, const NodeResult *kids, NodeResult *r) {
+  BuiltinId id = calledBuiltin(e);
+  unsigned count = childCount(e);
+  bool kidsOk = true;
+  for (unsigned i = 0; i < count && id != BUILTIN_CONSTANT_P; ++i)
+    kidsOk = kidsOk && kids[i].hasValue;
+  bool operandFolds = id == BUILTIN_CONSTANT_P && kids[0].hasValue &&
+      ConstValue_isKnown(&kids[0].value) && QualType_isArithmeticType(e->u.call.args[0]->type);
+  const ConstValue *first = id == BUILTIN_EXPECT && kidsOk ? &kids[0].value : NULL;
+  r->hasValue = id != BUILTIN_NONE && kidsOk &&
+      Sema_foldBuiltinCall(ev->s, e, id, operandFolds, first, &r->value);
+  r->ice = r->hasValue ? ICE_YES : ICE_NO;
+  if (!r->hasValue && kidsOk)
+    recordFailure(ev, evaluated, e->loc);
+}
+
+/// `__builtin_offsetof`: the offset of the member its designator names, each index of its
+/// subscripts counted in elements; an integer constant expression when its indexes are.
+///
+/// \param ev The evaluation.
+/// \param e The node.
+/// \param kids The results of its indexes, in order.
+/// \param r Receives its result.
+static void offsetOfNode(Evaluation *ev, const Expr *e, const NodeResult *kids, NodeResult *r) {
+  TypeTable *tt = ev->s->types;
+  QualType cur = e->u.offsetOf.type;
+  Int128 offset = Int128_fromU64(0);
+  unsigned k = 0;
+  r->ice = ICE_YES;
+  r->hasValue = true;
+  for (unsigned i = 0; i < e->u.offsetOf.count; ++i) {
+    const OffsetOfComponent *c = &e->u.offsetOf.comps[i];
+    if (c->kind == OFFSETOF_FIELD) {
+      uint64_t bits = RecordType_memberBitOffset(c->record, c->memberIndex);
+      offset = Int128_add(offset, Int128_fromU64(bits / 8));
+      cur = RecordType_member(c->record, c->memberIndex)->type;
+      continue;
+    }
+    const NodeResult *idx = &kids[k++];
+    r->ice = worst(r->ice, idx->ice);
+    QualType elem = ArrayType_element(cur);
+    if (!idx->hasValue || !ConstValue_isKnown(&idx->value) || !QualType_isComplete(elem) ||
+        !QualType_hasConstantSize(elem) || QualType_isTooLarge(elem)) {
+      r->hasValue = false;
+      return;
+    }
+    Int128 size = Int128_fromU64(QualType_sizeOf(elem));
+    offset = Int128_add(offset, Int128_mul(ConstValue_int(&idx->value), size));
+    cur = elem;
+  }
+  ConstValue_initInt(&r->value, tt, e->type, offset);
+}
+
 /// Compute the result of a node from those of its children.
 ///
 /// \param ev The evaluation.
@@ -548,9 +685,17 @@ nodeResult(Evaluation *ev, const Expr *e, bool evaluated, const NodeResult *kids
     Expr_constValue(e, ev->s->types, &r->value);
     break;
   case EXPR_PAREN:
+  case EXPR_GENERIC:
+  case EXPR_CHOOSE:
     *r = kids[0];
     break;
   case EXPR_UNARY:
+    if (isLvalueOperator(e)) {
+      r->ice = ICE_NO;
+      r->hasValue = false;
+      recordFailure(ev, evaluated, e->loc);
+      break;
+    }
     unaryNode(ev, e, evaluated, &kids[0], r);
     break;
   case EXPR_BINARY:
@@ -566,6 +711,31 @@ nodeResult(Evaluation *ev, const Expr *e, bool evaluated, const NodeResult *kids
   case EXPR_SIZEOF:
   case EXPR_ALIGNOF:
     traitNode(ev, e, evaluated, r);
+    break;
+  case EXPR_CALL:
+    callNode(ev, e, evaluated, kids, r);
+    break;
+  case EXPR_OFFSETOF:
+    offsetOfNode(ev, e, kids, r);
+    break;
+  case EXPR_TYPES_COMPATIBLE:
+    r->ice = ICE_YES;
+    r->hasValue = true;
+    ConstValue_initInt(
+        &r->value, ev->s->types, e->type, Int128_fromU64(e->u.typesCompatible.value));
+    break;
+  case EXPR_DECL_REF:
+  case EXPR_OVERLOAD_REF:
+  case EXPR_STRING_LITERAL:
+  case EXPR_SUBSCRIPT:
+  case EXPR_MEMBER:
+  case EXPR_ASSIGN:
+  case EXPR_VA_ARG:
+  case EXPR_PREDEFINED:
+    // An object, or an operation on one: not a constant.
+    r->ice = ICE_NO;
+    r->hasValue = false;
+    recordFailure(ev, evaluated, e->loc);
     break;
   }
   // No node of another type than an integer type is one (Clang's CheckICE()).
@@ -840,127 +1010,15 @@ bool Sema_evaluateConstant(Sema *s, const Expr *e, ConstValue *out) {
   return true;
 }
 
-bool Sema_checkAlignment(Sema *s, Expr *e, SMLoc loc, bool isAlignas, unsigned *align) {
-  *align = 0;
-  ConstValue v;
-  if (Sema_checkConstant(s, e, CONST_ALIGNMENT, &v) != CONST_STATUS_ICE)
+bool Sema_isIntegerConstantExpr(Sema *s, const Expr *e, ConstValue *out) {
+  Evaluation ev;
+  NodeResult r;
+  startEvaluation(&ev, s);
+  evaluate(&ev, e, &r);
+  s->evalOverflows_.used = 0;
+  if (r.ice != ICE_YES || !r.hasValue || !QualType_isIntegerType(e->type))
     return false;
-  // Clang reads the bits of the value as an unsigned number.
-  Int128 bits = Int128_truncate(ConstValue_int(&v), intWidth(s->types, v.type), false);
-  uint64_t value = bits.lo;
-  // C11 6.7.5p6: `_Alignas(0)` has no effect.
-  if (isAlignas && !value && !bits.hi)
-    return true;
-  uint64_t word = bits.hi ? bits.hi : value;
-  if (!word || (word & (word - 1)) || (bits.hi && value)) {
-    SourceMgr_reportError(s->sm, loc, "requested alignment is not a power of 2");
-    return false;
-  }
-  if (bits.hi || value > (UINT64_C(1) << 32)) {
-    SourceMgr_reportError(s->sm, loc, "requested alignment must be 4294967296 bytes or smaller");
-    return false;
-  }
-  *align = value > TYPE_MAX_ALIGN ? TYPE_MAX_ALIGN : (unsigned)value;
+  if (out)
+    *out = r.value;
   return true;
-}
-
-// ---------------------------------------------------------------------------------------------
-// Variably modified types
-
-bool Sema_isVariablyModified(QualType t) {
-  for (;;) {
-    switch (QualType_kind(t)) {
-    case TY_POINTER:
-      t = PointerType_pointee(t);
-      break;
-    case TY_ARRAY:
-      if (ArrayType_bound(t) == ARRAY_BOUND_VARIABLE)
-        return true;
-      t = ArrayType_element(t);
-      break;
-    default:
-      return false;
-    }
-  }
-}
-
-bool Sema_isVariableLengthArray(QualType t) {
-  for (; QualType_kind(t) == TY_ARRAY; t = ArrayType_element(t)) {
-    if (ArrayType_bound(t) == ARRAY_BOUND_VARIABLE)
-      return true;
-  }
-  return false;
-}
-
-/// One pointer or array of a type that Sema_foldVariablyModified() takes apart.
-typedef struct TypeLayer {
-  /// The pointer type or the array type.
-  QualType type;
-} TypeLayer;
-
-/// \param t A pointer type or an array type.
-/// \return the type it points to, or its element type.
-static QualType innerType(QualType t) {
-  return QualType_kind(t) == TY_POINTER ? PointerType_pointee(t) : ArrayType_element(t);
-}
-
-VMFold Sema_foldVariablyModified(Sema *s, QualType t, QualType *fixed, ConstValue *bound) {
-  TypeTable *tt = s->types;
-  // How many pointers and arrays lead to the innermost variable length array.
-  size_t depth = 0, layerCount = 0;
-  for (QualType cur = t; QualType_kind(cur) == TY_POINTER || QualType_kind(cur) == TY_ARRAY;
-       cur = innerType(cur)) {
-    ++depth;
-    if (QualType_kind(cur) == TY_ARRAY && ArrayType_bound(cur) == ARRAY_BOUND_VARIABLE)
-      layerCount = depth;
-  }
-  if (!layerCount)
-    return VM_FOLD_NONE;
-  // Those layers, outermost first, and the type under them, which stays as it is.
-  GrowableBuffer layers;
-  GrowableBuffer_init(&layers, layerCount * sizeof(TypeLayer));
-  QualType base = t;
-  for (size_t i = 0; i < layerCount; ++i) {
-    TypeLayer layer = {base};
-    GrowableBuffer_append(&layers, &layer, sizeof(layer));
-    base = innerType(base);
-  }
-  // Rebuild them from the innermost out, each variable bound folded.
-  VMFold result = VM_FOLD_FOLDED;
-  const TypeLayer *l = (const TypeLayer *)layers.data;
-  for (size_t i = layers.used / sizeof(TypeLayer); i-- > 0 && result == VM_FOLD_FOLDED;) {
-    QualType type = l[i].type;
-    if (QualType_kind(type) == TY_POINTER) {
-      base = QualType_withQuals(TypeTable_pointer(tt, base), QualType_quals(type));
-      continue;
-    }
-    ArrayBound kind = ArrayType_bound(type);
-    if (kind != ARRAY_BOUND_VARIABLE) {
-      base = TypeTable_array(tt, base, kind, ArrayType_size(type), NULL);
-      continue;
-    }
-    ConstValue v;
-    if (!Sema_foldConstant(s, (const Expr *)ArrayType_sizeExpr(type), &v)) {
-      result = VM_FOLD_NOT_CONSTANT;
-      break;
-    }
-    Int128 n = ConstValue_int(&v);
-    bool isSigned = TypeTable_isSignedInteger(tt, v.type);
-    if (isSigned && Int128_isNegative(n)) {
-      result = VM_FOLD_NEGATIVE;
-      break;
-    }
-    QualType array =
-        TypeTable_array(tt, base, ARRAY_BOUND_CONSTANT, n.hi ? UINT64_MAX : n.lo, NULL);
-    if (n.hi || QualType_isTooLarge(array)) {
-      *bound = v;
-      result = VM_FOLD_TOO_LARGE;
-      break;
-    }
-    base = array;
-  }
-  GrowableBuffer_done(&layers);
-  if (result == VM_FOLD_FOLDED)
-    *fixed = base;
-  return result;
 }

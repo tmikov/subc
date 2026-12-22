@@ -1,7 +1,8 @@
 /// \file SemaStaticAssert.c
 /// `_Static_assert` (C11 6.7.10): its condition checked as a constant, and the diagnostic of a
 /// failed assertion as Clang 18 gives it, with the condition that failed printed as Clang's
-/// printPretty() prints it and, for a comparison, the values of its operands.
+/// printPretty() prints it (see Expr_print()) and, for a comparison, the values of its
+/// operands.
 
 #include "SemaExprInternal.h"
 #include "SemaTag.h"
@@ -10,9 +11,6 @@
 #include "StringBuffer.h"
 
 #include <string.h>
-
-// ---------------------------------------------------------------------------------------------
-// Printing expressions
 
 /// \param e An expression.
 /// \return \p e without the parentheses, implicit conversions and `__extension__` around it
@@ -56,216 +54,6 @@ static const char *escapeChar(unsigned c) {
   default:
     return NULL;
   }
-}
-
-/// Append a character constant as Clang's CharacterLiteral::print() does: its prefix, then an
-/// escape sequence, the character if it is printable, or `\xHH`, `\uHHHH`, `\UHHHHHHHH`.
-///
-/// \param e The literal.
-/// \param out Receives the text.
-static void printCharLiteral(const Expr *e, StringBuffer *out) {
-  // The prefix is not in the type: `L'a'` and `'a'` may both be `int`.
-  char first = *e->range.start;
-  bool ordinary = first == '\'';
-  if (!ordinary)
-    StringBuffer_pushBack(out, first);
-  uint32_t value = (uint32_t)e->u.intLiteral.value.lo;
-  // A sign-extended ordinary constant.
-  if (ordinary && (value & ~0xFFu) == ~0xFFu)
-    value &= 0xFFu;
-  const char *escaped = escapeChar(value);
-  if (escaped)
-    StringBuffer_appendSprintf(out, "'%s'", escaped);
-  else if (value >= 0x20 && value < 0x7F)
-    StringBuffer_appendSprintf(out, "'%c'", (char)value);
-  else if (value < 0x100)
-    StringBuffer_appendSprintf(out, "'\\x%02x'", (unsigned)value);
-  else if (value <= 0xFFFF)
-    StringBuffer_appendSprintf(out, "'\\u%04x'", (unsigned)value);
-  else
-    StringBuffer_appendSprintf(out, "'\\U%08x'", (unsigned)value);
-}
-
-/// Append an integer constant as Clang prints it: its value in decimal and the suffix of its
-/// type (`U`, `L`, `UL`, `LL`, `ULL`).
-///
-/// \param s The state.
-/// \param e The literal.
-/// \param out Receives the text.
-static void printIntLiteral(Sema *s, const Expr *e, StringBuffer *out) {
-  ConstValue v;
-  Expr_constValue(e, s->types, &v);
-  ConstValue_format(s->types, &v, out);
-  switch (QualType_kind(e->type)) {
-  case TY_UINT:
-    StringBuffer_append(out, "U");
-    break;
-  case TY_LONG:
-    StringBuffer_append(out, "L");
-    break;
-  case TY_ULONG:
-    StringBuffer_append(out, "UL");
-    break;
-  case TY_LLONG:
-    StringBuffer_append(out, "LL");
-    break;
-  case TY_ULLONG:
-    StringBuffer_append(out, "ULL");
-    break;
-  default:
-    break;
-  }
-}
-
-/// Append a floating constant as Clang prints it: its value as `APFloat::toString` gives it, a
-/// `.` if that looks like an integer, and the suffix of its type (`F`, `L`). A value this host
-/// cannot compute is printed as written.
-///
-/// \param e The literal.
-/// \param out Receives the text.
-static void printFloatLiteral(const Expr *e, StringBuffer *out) {
-  const ConstValue *v = e->u.floatLiteral.value;
-  if (!ConstValue_isKnown(v)) {
-    StringBuffer_appendSequence(out, e->range.start, e->range.end);
-    return;
-  }
-  size_t start = out->length;
-  ConstFloat_format(&v->u.f, 0, out);
-  if (strspn(out->data + start, "-0123456789") == out->length - start)
-    StringBuffer_pushBack(out, '.');
-  TypeKind kind = QualType_kind(e->type);
-  if (kind == TY_FLOAT)
-    StringBuffer_pushBack(out, 'F');
-  else if (kind == TY_LDOUBLE)
-    StringBuffer_pushBack(out, 'L');
-}
-
-/// An item of the iterative printer: an expression to print, or a text.
-typedef struct PrintItem {
-  /// The expression, or NULL.
-  const Expr *e;
-  /// The text, if \c e is NULL.
-  const char *text;
-} PrintItem;
-
-/// Push an item on the printer's stack.
-///
-/// \param stack The stack.
-/// \param e The expression, or NULL.
-/// \param text The text, if \p e is NULL.
-static void pushItem(GrowableBuffer *stack, const Expr *e, const char *text) {
-  PrintItem item = {e, text};
-  GrowableBuffer_append(stack, &item, sizeof(item));
-}
-
-/// Append the name of a type in an expression: canonical, as Clang prints the condition of a
-/// failed assertion (PrintingPolicy::PrintCanonicalTypes).
-///
-/// \param t The type.
-/// \param out Receives the text.
-static void printTypeName(QualType t, StringBuffer *out) {
-  QualType_print(QualType_canonical(t), out);
-}
-
-/// Append \p root as Clang's printPretty() prints it: implicit conversions are not shown, the
-/// parentheses written are, binary operators have a space on each side, casts and the type of
-/// `sizeof` are canonical. Iterative: a tree of any depth costs no recursion.
-///
-/// \param s The state.
-/// \param root The expression.
-/// \param out Receives the text.
-static void printExpr(Sema *s, const Expr *root, StringBuffer *out) {
-  GrowableBuffer stack;
-  GrowableBuffer_init(&stack, 32 * sizeof(PrintItem));
-  pushItem(&stack, root, NULL);
-  while (stack.used) {
-    stack.used -= sizeof(PrintItem);
-    PrintItem item = *(const PrintItem *)(stack.data + stack.used);
-    const Expr *e = item.e;
-    if (!e) {
-      StringBuffer_append(out, item.text);
-      continue;
-    }
-    // Pushed last first: the parts are printed in the order they are pushed backwards.
-    switch (e->kind) {
-    case EXPR_INT_LITERAL:
-      printIntLiteral(s, e, out);
-      break;
-    case EXPR_FLOAT_LITERAL:
-      printFloatLiteral(e, out);
-      break;
-    case EXPR_CHAR_LITERAL:
-      printCharLiteral(e, out);
-      break;
-    case EXPR_ENUM_CONST:
-      StringBuffer_append(out, Decl_name(e->u.enumConst.decl));
-      break;
-    case EXPR_PAREN:
-      pushItem(&stack, NULL, ")");
-      pushItem(&stack, e->u.paren.sub, NULL);
-      StringBuffer_pushBack(out, '(');
-      break;
-    case EXPR_UNARY: {
-      pushItem(&stack, e->u.unary.operand, NULL);
-      ExprOp op = e->u.unary.op;
-      if (op == EXPR_OP_EXTENSION) {
-        StringBuffer_append(out, "__extension__ ");
-      } else {
-        StringBuffer_append(out, ExprOp_spelling(op));
-        // `- -1`, not `--1`.
-        if ((op == EXPR_OP_PLUS || op == EXPR_OP_MINUS) && e->u.unary.operand->kind == EXPR_UNARY)
-          StringBuffer_pushBack(out, ' ');
-      }
-      break;
-    }
-    case EXPR_BINARY:
-      pushItem(&stack, e->u.binary.rhs, NULL);
-      pushItem(&stack, NULL, " ");
-      pushItem(&stack, NULL, ExprOp_spelling(e->u.binary.op));
-      pushItem(&stack, NULL, " ");
-      pushItem(&stack, e->u.binary.lhs, NULL);
-      break;
-    case EXPR_CONDITIONAL:
-      pushItem(&stack, e->u.conditional.rhs, NULL);
-      if (e->u.conditional.lhs) {
-        pushItem(&stack, NULL, " : ");
-        pushItem(&stack, e->u.conditional.lhs, NULL);
-        pushItem(&stack, NULL, " ? ");
-      } else {
-        pushItem(&stack, NULL, " ?: ");
-      }
-      pushItem(&stack, e->u.conditional.cond, NULL);
-      break;
-    case EXPR_CAST:
-      pushItem(&stack, e->u.cast.operand, NULL);
-      StringBuffer_pushBack(out, '(');
-      printTypeName(e->type, out);
-      StringBuffer_pushBack(out, ')');
-      break;
-    case EXPR_IMPLICIT_CAST:
-      pushItem(&stack, e->u.cast.operand, NULL);
-      break;
-    case EXPR_SIZEOF:
-    case EXPR_ALIGNOF: {
-      Keyword spelling = e->u.trait.spelling;
-      StringBuffer_append(
-          out,
-          spelling == KW_sizeof         ? "sizeof"
-              : spelling == KW__Alignof ? "_Alignof"
-                                        : "__alignof");
-      if (e->u.trait.isType) {
-        StringBuffer_pushBack(out, '(');
-        printTypeName(e->u.trait.argType, out);
-        StringBuffer_pushBack(out, ')');
-      } else {
-        StringBuffer_pushBack(out, ' ');
-        pushItem(&stack, e->u.trait.argExpr, NULL);
-      }
-      break;
-    }
-    }
-  }
-  GrowableBuffer_done(&stack);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -503,7 +291,7 @@ void Sema_actOnStaticAssert(Sema *s, SMLoc kwLoc, Expr *cond, const StringBuffer
   }
   StringBuffer requirement;
   StringBuffer_init(&requirement);
-  printExpr(s, failed, &requirement);
+  Expr_print(failed, s->types, true, &requirement);
   SourceMgr_reportError(
       s->sm,
       failed->range.start,

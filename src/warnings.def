@@ -192,4 +192,25 @@ WARNING_KIND(WARN_TENTATIVE_INCOMPLETE_ARRAY, WARNING)
 /// which GCC accepts and Clang reports with an extension warning.
 WARNING_KIND(WARN_TENTATIVE_INCOMPLETE_TYPE, EXT_WARN)
 
+/// `call to undeclared function 'f'; ISO C99 and later do not support implicit function
+/// declarations` (Clang's ext_implicit_function_decl_c99, an error by default).
+WARNING_KIND(WARN_IMPLICIT_FUNCTION_DECL, DEFAULT_ERROR)
+/// `use of unknown builtin '__builtin_x'` (Clang's warn_builtin_unknown, an error by default).
+WARNING_KIND(WARN_UNKNOWN_BUILTIN, DEFAULT_ERROR)
+/// `use of GNU statement expression extension`.
+WARNING_KIND(WARN_GNU_STATEMENT_EXPRESSION, EXTENSION)
+/// `passing a type argument as the first operand to '_Generic' is a Clang extension`.
+WARNING_KIND(WARN_GENERIC_TYPE_EXTENSION, EXTENSION)
+
+/// `defining a type within '__builtin_offsetof' is a Clang extension`.
+WARNING_KIND(WARN_GNU_OFFSETOF_EXTENSIONS, EXTENSION)
+
+/// `predefined identifier is only valid inside function`.
+WARNING_KIND(WARN_PREDEFINED_IDENTIFIER_OUTSIDE_FUNCTION, WARNING)
+
+/// `C99 forbids casting nonscalar type 'T' to the same type`.
+WARNING_KIND(WARN_CAST_NONSCALAR, EXTENSION)
+/// `cast to union type is a GNU extension`.
+WARNING_KIND(WARN_GNU_UNION_CAST, EXTENSION)
+
 #undef WARNING_KIND

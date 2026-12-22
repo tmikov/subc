@@ -448,7 +448,7 @@ typedef struct DiagRow {
 } DiagRow;
 
 /// Clang's diagnostics for operands of the wrong types, for `sizeof` and `_Alignof`, for names
-/// that are not expressions, and for a missing `:`; what subc does not support yet.
+/// that are not expressions, and for a missing `:`.
 static void testDiagnostics(void) {
   static const DiagRow rows[] = {
       {"~1.0", 0, "error 1:1 invalid argument type 'double' to unary expression"},
@@ -489,8 +489,8 @@ static void testDiagnostics(void) {
        0,
        "error 1:6 expected ':' / note 1:3 to match this '?' / error 1:6 expected expression"},
       {"1 ? 2 3", 0, "error 1:7 expected ':' / note 1:3 to match this '?'"},
-      {"(float)1", 0, "error 1:1 expressions of this kind are not supported yet"},
-      {"\"s\"", 0, "error 1:1 expressions of this kind are not supported yet"},
+      {"(float)1", 0, ""},
+      {"\"s\"", 0, ""},
   };
   for (size_t i = 0; i < sizeof(rows) / sizeof(rows[0]); ++i) {
     ParserFixture f;
@@ -499,64 +499,43 @@ static void testDiagnostics(void) {
   }
 }
 
-/// Each expression form subc does not support yet is reported once, at its start (a postfix
-/// operator after a supported operand: at the operator), and skipped as a unit, with nothing
-/// else said about it: the whole source is consumed. An undeclared identifier is Clang's error,
-/// and the postfix operators after it are skipped silently; called, or named `__builtin_*`, it
-/// is a form not supported yet.
-static void testNotSupported(void) {
-  static const char *const unsupported = "expressions of this kind are not supported yet";
-  static const struct {
-    /// The expression.
-    const char *src;
-    /// The column of the one error.
-    unsigned col;
-  } rows[] = {
-      {"&1", 1},
-      {"*&1 + 2", 1},
-      {"++1", 1},
-      {"--1 * 2", 1},
-      {"1++ + 2", 2},
-      {"1-- - 2", 2},
-      {"1[2]", 2},
-      {"1(2, 3)[4].m->n++", 2},
-      {"1 . m", 3},
-      {"2 + 1->m", 6},
-      {"(int){1}", 1},
-      {"(int){1}[0] + 2", 1},
-      {"sizeof (int){1}", 8},
-      {"\"s\"[0]", 1},
-      {"_Generic(1, int: 2)", 1},
-      {"__builtin_offsetof(int, m)", 1},
-      {"__builtin_va_arg(1, int)", 1},
-      {"__builtin_constant_p(1)", 1},
-      {"__builtin_foo", 1},
-      {"({ 1; 2; })", 1},
-      {"(float)1 + 2", 1},
-      {"(int)(float)1", 6},
-      {"(void)(1, 2)", 1},
-      {"(char *)0 ? 1 : 2", 1},
-      {"1 = 2", 1},
-      {"1 += 2 = 3, 4", 1},
-      {"(1 + 2) <<= 3", 1},
-      {"1 ? 2 : 3 = 4", 1},
-      {"1 ? 2 = 3 : 4", 5},
-      {"1 ? &1 : 2", 5},
-      {"(1 ? 2 : &3) + 4", 10},
-      {"&(1 + (2)) + 3", 1},
-      {"sizeof(1 ? &1 : 2)", 12},
-      {"1 + y(2)", 5},
-      {"&((((1))))", 1},
-  };
-  for (size_t i = 0; i < sizeof(rows) / sizeof(rows[0]); ++i) {
-    char diags[128];
-    snprintf(diags, sizeof(diags), "error 1:%u %s", rows[i].col, unsupported);
-    ParserFixture f;
-    Expr *e = ParserFixture_parseExprIn(&f, "x86_64-linux-gnu", rows[i].src, 0, diags);
-    TEST_ASSERT(!e, "no expression");
-    ParserFixture_done(&f);
-  }
-  static const DiagRow undeclared[] = {
+/// The errors of the operands of `&`, `*`, `++`, `--`, the postfix operators, the assignments
+/// and the builtins, each reported once, the rest of the expression parsed without another
+/// diagnostic; and a compound literal, which subc does not support yet, reported once at its
+/// start and skipped as a unit.
+static void testOperandErrors(void) {
+  static const DiagRow rows[] = {
+      {"&1", 0, "error 1:1 cannot take the address of an rvalue of type 'int'"},
+      {"*&1 + 2", 0, "error 1:2 cannot take the address of an rvalue of type 'int'"},
+      {"++1", 0, "error 1:1 expression is not assignable"},
+      {"--1 * 2", 0, "error 1:1 expression is not assignable"},
+      {"1++ + 2", 0, "error 1:2 expression is not assignable"},
+      {"1-- - 2", 0, "error 1:2 expression is not assignable"},
+      {"1[2]", 0, "error 1:2 subscripted value is not an array, pointer, or vector"},
+      {"1(2, 3)[4].m->n++",
+       0,
+       "error 1:2 called object type 'int' is not a function or function pointer"},
+      {"1 . m", 0, "error 1:3 member reference base type 'int' is not a structure or union"},
+      {"2 + 1->m", 0, "error 1:8 member reference type 'int' is not a pointer"},
+      {"__builtin_offsetof(int, m)",
+       0,
+       "error 1:1 offsetof requires struct, union, or class type, 'int' invalid"},
+      {"__builtin_va_arg(1, int)",
+       0,
+       "error 1:18 first argument to 'va_arg' is of type 'int' and not 'va_list'"},
+      {"__builtin_foo", 0, "error 1:1 use of undeclared identifier '__builtin_foo'"},
+      {"({ 1; 2; })", 0, "error 1:1 statement expression not allowed at file scope"},
+      {"(void)(1, 2)", 0, "warning 1:8 left operand of comma operator has no effect"},
+      {"1 = 2", 0, "error 1:3 expression is not assignable"},
+      {"1 += 2 = 3, 4", 0, "error 1:8 expression is not assignable"},
+      {"(1 + 2) <<= 3", 0, "error 1:9 expression is not assignable"},
+      {"1 ? 2 : 3 = 4", 0, "error 1:11 expression is not assignable"},
+      {"1 ? 2 = 3 : 4", 0, "error 1:7 expression is not assignable"},
+      {"1 ? &1 : 2", 0, "error 1:5 cannot take the address of an rvalue of type 'int'"},
+      {"(1 ? 2 : &3) + 4", 0, "error 1:10 cannot take the address of an rvalue of type 'int'"},
+      {"&(1 + (2)) + 3", 0, "error 1:1 cannot take the address of an rvalue of type 'int'"},
+      {"sizeof(1 ? &1 : 2)", 0, "error 1:12 cannot take the address of an rvalue of type 'int'"},
+      {"&((((1))))", 0, "error 1:1 cannot take the address of an rvalue of type 'int'"},
       {"y[1] + 2", 0, "error 1:1 use of undeclared identifier 'y'"},
       {"y++ ? 1 : 2", 0, "error 1:1 use of undeclared identifier 'y'"},
       {"y.m->n + z",
@@ -566,24 +545,29 @@ static void testNotSupported(void) {
       {"y = 1", 0, "error 1:1 use of undeclared identifier 'y'"},
       {"(1 = 2, y)",
        0,
-       "error 1:2 expressions of this kind are not supported yet / error 1:9 use of undeclared "
-       "identifier 'y'"},
+       "error 1:4 expression is not assignable / error 1:9 use of undeclared identifier 'y'"},
+      {"(int){1}", 0, "error 1:1 expressions of this kind are not supported yet"},
+      {"(int){1}[0] + 2", 0, "error 1:1 expressions of this kind are not supported yet"},
+      {"sizeof (int){1}", 0, "error 1:8 expressions of this kind are not supported yet"},
   };
-  for (size_t i = 0; i < sizeof(undeclared) / sizeof(undeclared[0]); ++i) {
+  for (size_t i = 0; i < sizeof(rows) / sizeof(rows[0]); ++i) {
     ParserFixture f;
-    ParserFixture_parseExprIn(
-        &f, "x86_64-linux-gnu", undeclared[i].src, undeclared[i].flags, undeclared[i].diags);
+    Expr *e = ParserFixture_parseExprIn(
+        &f, "x86_64-linux-gnu", rows[i].src, rows[i].flags, rows[i].diags);
+    if (rows[i].diags[0] == 'e')
+      TEST_ASSERT(!e, "no expression");
     ParserFixture_done(&f);
   }
-  // A bracket in a form skipped is matched as the parser matches it. The declarations are kept,
-  // invalid where their type needed the value.
+  // A bracket is matched as the parser matches it. The declarations are kept, invalid where
+  // their type needed the value.
   ParserFixture f;
   ParserFixture_init(&f, "x86_64-linux-gnu", "int a[&(1]; __typeof__(&1) t; int b;");
   ParserFixture_parse(&f);
   ParserFixture_expectDiags(
       &f,
-      "error 1:7 expressions of this kind are not supported yet / error 1:10 expected ')' / note "
-      "1:8 to match this '(' / error 1:24 expressions of this kind are not supported yet");
+      "error 1:10 expected ')' / note 1:8 to match this '(' / error 1:7 cannot take the address "
+      "of an rvalue of type 'int' / error 1:24 cannot take the address of an rvalue of type "
+      "'int'");
   ParserFixture_expectType(&f, "a", "int");
   TEST_ASSERT(ParserFixture_lookup(&f, "a")->invalid, "a is invalid");
   ParserFixture_expectType(&f, "t", "int");
@@ -822,83 +806,6 @@ static void testUnbracketedChains(void) {
   StringBuffer_done(&src);
 }
 
-/// Store the address of a local variable of this function, as a number: where the stack is.
-///
-/// \param position Receives the address.
-static COMPILER_NEVER_INLINE void stackPosition(uintptr_t *position) {
-  volatile char here = 0;
-  *position = (uintptr_t)&here;
-}
-
-/// What stackProbeHandler() records.
-typedef struct StackProbe {
-  /// Whether a limit was reached.
-  bool reported;
-  /// The stack position of the handler when it was.
-  uintptr_t position;
-} StackProbe;
-
-/// A diagnostic handler that records where the stack is when a limit of the parser is reached
-/// (its fatal error): at the deepest level of the recursion.
-///
-/// \param info The diagnostic.
-/// \param context The StackProbe.
-static void stackProbeHandler(const DiagnosticInfo *info, void *context) {
-  StackProbe *probe = context;
-  if (!probe->reported && info->kind == DIAG_KIND_FATAL) {
-    probe->reported = true;
-    stackPosition(&probe->position);
-  }
-}
-
-/// The most stack, in bytes, that one level of the parser's recursion may use in an optimized
-/// build: PARSER_MAX_BRACKET_DEPTH levels of it, each opening a `(` or a `{`, must fit the 384 KB
-/// the preprocessor's nesting gets (see test_pp_locations.c), a small thread stack. A `[` cannot
-/// be nested without a `(` around it (only `sizeof` and casts bring a type name into an
-/// expression), and a `{` recurses only for the body of a structure or union, so the levels of
-/// `(` and `{` bound the depth.
-#define MAX_STACK_PER_LEVEL 1400u
-
-/// Whether the build is held to MAX_STACK_PER_LEVEL: only one that the compiler optimizes and
-/// that has no address sanitizer (see test_pp_locations.c).
-#if defined(__OPTIMIZE__) && !defined(__SANITIZE_ADDRESS__)
-#define CHECK_PARSER_STACK 1
-#else
-#define CHECK_PARSER_STACK 0
-#endif
-#if defined(__has_feature)
-#if __has_feature(address_sanitizer)
-#undef CHECK_PARSER_STACK
-#define CHECK_PARSER_STACK 0
-#endif
-#endif
-
-/// Parse \p src to the bracket limit and check the stack used at the deepest level, per level.
-///
-/// \param what The recursion, for the messages.
-/// \param src The source, as a translation unit if \p unit, else as an expression.
-/// \param unit Whether \p src is a translation unit.
-/// \param levels The number of levels of recursion at the limit.
-static void checkStackPerLevel(const char *what, const char *src, bool unit, unsigned levels) {
-  ParserFixture f;
-  ParserFixture_init(&f, "x86_64-linux-gnu", src);
-  StackProbe probe = {false, 0};
-  SourceMgr_setDiagnosticHandler(&f.pp.tsm.sm, stackProbeHandler, &probe);
-  uintptr_t top;
-  stackPosition(&top);
-  if (unit)
-    ParserFixture_parse(&f);
-  else
-    Parser_parseExpression(&f.parser);
-  TEST_ASSERT(probe.reported, "the limit was reached");
-  size_t used = (size_t)(top > probe.position ? top - probe.position : probe.position - top);
-  printf(
-      "  %s: %zu bytes per level (%zu bytes for %u levels)\n", what, used / levels, used, levels);
-  if (CHECK_PARSER_STACK)
-    TEST_ASSERT(used / levels <= MAX_STACK_PER_LEVEL, "a level of recursion fits its budget");
-  ParserFixture_done(&f);
-}
-
 /// The stack each recursion of the parser costs per level, measured at the bracket limit: the
 /// parenthesized expression, the parenthesized declarator (also with GNU attributes after its
 /// `(`), the type name of `sizeof` with an array bound, `__typeof__` of a type name, the
@@ -910,7 +817,7 @@ static void testStackPerLevel(void) {
   StringBuffer_init(&src);
 
   appendParens(&src, 257);
-  checkStackPerLevel("parenthesized expression", src.data, false, 256);
+  ParserFixture_checkStackPerLevel("parenthesized expression", src.data, false, 256);
 
   StringBuffer_clear(&src);
   StringBuffer_append(&src, "int ");
@@ -918,7 +825,7 @@ static void testStackPerLevel(void) {
   StringBuffer_append(&src, "x");
   appendRepeated(&src, ")", 257);
   StringBuffer_append(&src, ";\n");
-  checkStackPerLevel("parenthesized declarator", src.data, true, 256);
+  ParserFixture_checkStackPerLevel("parenthesized declarator", src.data, true, 256);
 
   StringBuffer_clear(&src);
   StringBuffer_append(&src, "int ");
@@ -926,7 +833,7 @@ static void testStackPerLevel(void) {
   StringBuffer_append(&src, "x");
   appendRepeated(&src, ")", 257);
   StringBuffer_append(&src, ";\n");
-  checkStackPerLevel("parenthesized declarator with attributes", src.data, true, 256);
+  ParserFixture_checkStackPerLevel("parenthesized declarator with attributes", src.data, true, 256);
 
   // Each level of this recursion opens 4 of the 256 parentheses (the attribute's two, `aligned(`
   // and `sizeof(`): the budget, per parenthesis, is measured over the 256.
@@ -934,18 +841,18 @@ static void testStackPerLevel(void) {
   StringBuffer_append(&src, "int x");
   appendRepeated(&src, " __attribute__((aligned(sizeof(int", 70);
   StringBuffer_append(&src, ";\n");
-  checkStackPerLevel("attribute arguments, per parenthesis", src.data, true, 256);
+  ParserFixture_checkStackPerLevel("attribute arguments, per parenthesis", src.data, true, 256);
 
   StringBuffer_clear(&src);
   appendSizeofArrays(&src, 257);
-  checkStackPerLevel("sizeof of an array type", src.data, true, 256);
+  ParserFixture_checkStackPerLevel("sizeof of an array type", src.data, true, 256);
 
   StringBuffer_clear(&src);
   appendRepeated(&src, "__typeof__(", 257);
   StringBuffer_append(&src, "int");
   appendRepeated(&src, ")", 257);
   StringBuffer_append(&src, " x;\n");
-  checkStackPerLevel("typeof of a type name", src.data, true, 256);
+  ParserFixture_checkStackPerLevel("typeof of a type name", src.data, true, 256);
 
   // Records defined in the type of a member, one inside the other: each level opens a `{`.
   StringBuffer_clear(&src);
@@ -954,7 +861,7 @@ static void testStackPerLevel(void) {
   StringBuffer_append(&src, "{ int x; }");
   appendRepeated(&src, " m; }", 257);
   StringBuffer_append(&src, ";\n");
-  checkStackPerLevel("records in members", src.data, true, 256);
+  ParserFixture_checkStackPerLevel("records in members", src.data, true, 256);
 
   // A record in `sizeof` in the bound of a member array, each level opening a `[`, a `(` and a
   // `{`: the heaviest recursion through records.
@@ -963,7 +870,7 @@ static void testStackPerLevel(void) {
   StringBuffer_append(&src, "int");
   appendRepeated(&src, ")]; }", 257);
   StringBuffer_append(&src, " v;\n");
-  checkStackPerLevel("records in sizeof in member bounds", src.data, true, 256);
+  ParserFixture_checkStackPerLevel("records in sizeof in member bounds", src.data, true, 256);
 
   // The fixed underlying type of an enumeration holding another through `__typeof__`, each level
   // opening a `(`.
@@ -972,12 +879,12 @@ static void testStackPerLevel(void) {
   StringBuffer_append(&src, "int");
   appendRepeated(&src, ")", 257);
   StringBuffer_append(&src, " x;\n");
-  checkStackPerLevel("fixed underlying types through typeof", src.data, true, 256);
+  ParserFixture_checkStackPerLevel("fixed underlying types through typeof", src.data, true, 256);
 
   // Parameter lists reach their own limit first, at the 129th.
   StringBuffer_clear(&src);
   appendNestedParams(&src, 129);
-  checkStackPerLevel("parameters of a function parameter", src.data, true, 128);
+  ParserFixture_checkStackPerLevel("parameters of a function parameter", src.data, true, 128);
 
   StringBuffer_done(&src);
 }
@@ -991,7 +898,7 @@ int test_parse_expr_main(void) {
   testTypedefSugar();
   testEnumConstant();
   testDiagnostics();
-  testNotSupported();
+  testOperandErrors();
   testShiftOverflowAndFolding();
   testBracketLimit();
   testUnbracketedChains();

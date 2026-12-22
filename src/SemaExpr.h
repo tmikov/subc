@@ -26,20 +26,244 @@
 /// \return the literal.
 Expr *Sema_actOnLiteral(Sema *s, const CToken *tok);
 
-/// An identifier in an expression: a reference to an enumeration constant. An undeclared one is
-/// Clang's `use of undeclared identifier 'x'`, unless it is called (\p called) or named
-/// `__builtin_...` (a builtin subc does not know). One that names anything else, and those two,
-/// are an expression subc does not support yet: \p unsupported is set and nothing is reported
-/// (the parser reports the form and skips it, see Sema_reportUnsupportedExpr()).
+/// An identifier in an expression (it does not name a typedef): a reference to an enumeration
+/// constant, an object or a parameter (an lvalue), a function (a function designator), a builtin
+/// function sema knows (see SemaExprInternal.h), or an overload set of more than one function
+/// with the `overloadable` attribute (EXPR_OVERLOAD_REF). An undeclared one that is called is
+/// declared implicitly as `int ()`, made visible at file scope, with Clang's default error `call
+/// to undeclared function 'f'; ISO C99 and later do not support implicit function declarations`
+/// (`use of unknown builtin '__builtin_x'` for a name of that form); any other undeclared one
+/// is the error `use of undeclared identifier 'x'`.
 ///
 /// \param s The state (must not be NULL).
 /// \param id The identifier (must not be NULL).
 /// \param range Where it is written.
 /// \param called Whether a `(` follows it.
-/// \param unsupported Receives whether the expression is a form not supported yet (must not be
-///   NULL).
-/// \return the reference, or NULL after the error or for a form not supported yet.
-Expr *Sema_actOnIdentifier(Sema *s, Ident *id, SMRange range, bool called, bool *unsupported);
+/// \return the reference, or NULL after the error.
+Expr *Sema_actOnIdentifier(Sema *s, Ident *id, SMRange range, bool called);
+
+/// A string literal (C11 6.4.5), adjacent ones joined: an lvalue of type array of `char` (also
+/// for `u8`), of the target's wchar_t, char16_t or char32_t, of the length of its contents and
+/// the terminating NUL. Its contents are copied into the compilation's arena.
+///
+/// \param s The state (must not be NULL).
+/// \param tok A TOK_STRING token (must not be NULL).
+/// \return the literal.
+Expr *Sema_actOnStringLiteral(Sema *s, const CToken *tok);
+
+/// The predefined identifier `__func__` (C11 6.4.2.2), or GNU `__FUNCTION__` or
+/// `__PRETTY_FUNCTION__`, outside a function as Clang makes it: Clang's warning `predefined
+/// identifier is only valid inside function`, and an lvalue of type `const char[N]` for the
+/// string `""` (`"top level"` for `__PRETTY_FUNCTION__`).
+///
+/// \param s The state (must not be NULL).
+/// \param kind Which one it is.
+/// \param range Where it is written.
+/// \return the node.
+Expr *Sema_actOnPredefined(Sema *s, PredefinedKind kind, SMRange range);
+
+/// A subscript `a[i]` or `i[a]` (C11 6.5.2.1): each operand takes its default conversions; one
+/// must be a pointer to a complete object type (or `void`), the other an integer. The result is
+/// an lvalue of the type pointed to. Clang's errors: `subscripted value is not an array, pointer,
+/// or vector`, `array subscript is not an integer` (at the `[`), `subscript of pointer to function
+/// type 'T'` (at the base), `subscript of pointer to incomplete type 'T'`.
+///
+/// \param s The state (must not be NULL).
+/// \param lhs The operand before the `[`, or NULL.
+/// \param lbracketLoc The `[`.
+/// \param rhs The operand in the brackets, or NULL.
+/// \param rbracket The `]`.
+/// \return the node, or NULL.
+Expr *Sema_actOnSubscript(Sema *s, Expr *lhs, SMLoc lbracketLoc, Expr *rhs, SMRange rbracket);
+
+/// A call (C11 6.5.2.2). The callee takes its default conversions (a builtin function its own,
+/// BuiltinFnToFnPtr) and must be a pointer to a function, else Clang's `called object type 'T' is
+/// not a function or function pointer` at the `(`; a reference to an overload set calls its only
+/// member that takes that many arguments, or its only member whose parameters have the
+/// arguments' types. Each argument with a parameter is converted to its type (an implicit
+/// conversion of scalar types; the constraints of the conversion are not checked); one without
+/// takes the default argument promotions. The type is the function's return type, unqualified.
+///
+/// \param s The state (must not be NULL).
+/// \param callee The called expression, or NULL.
+/// \param lparenLoc The `(`.
+/// \param args The arguments, or NULL ones after errors; converted in place.
+/// \param count Their number.
+/// \param rparen The `)`.
+/// \return the node, or NULL.
+Expr *
+Sema_actOnCall(Sema *s, Expr *callee, SMLoc lparenLoc, Expr **args, unsigned count, SMRange rparen);
+
+/// A member access `s.m` or `p->m` (C11 6.5.2.3): the member found also through anonymous
+/// members (each access to an anonymous member a node of its own, flagged implicit), of the
+/// member's type with the qualifiers of the structure; `.` an lvalue if its operand is one,
+/// `->` (whose operand takes its default conversions) always. Clang's errors: `member reference
+/// base type 'T' is not a structure or union`, `member reference type 'T' is a pointer; did you
+/// mean to use '->'?` (`is not a pointer; did you mean to use '.'?`), `member reference type 'T'
+/// is not a pointer`, `incomplete definition of type 'T'`, `no member named 'm' in 'T'`.
+///
+/// \param s The state (must not be NULL).
+/// \param base The operand, or NULL.
+/// \param arrow Whether it is `->`.
+/// \param opLoc The `.` or `->`.
+/// \param name The member's name (must not be NULL).
+/// \param nameRange Where it is written.
+/// \return the node, or NULL.
+Expr *Sema_actOnMember(
+    Sema *s,
+    Expr *base,
+    bool arrow,
+    SMLoc opLoc,
+    const Ident *name,
+    SMRange nameRange);
+
+/// Prefix or postfix `++` or `--` (C11 6.5.2.4, 6.5.3.1) of an lvalue of arithmetic or pointer
+/// type, not converted; the type is the operand's, unqualified. Another type is Clang's `cannot
+/// increment value of type 'T'` (`decrement`), a value that is not an lvalue `expression is not
+/// assignable` (`assignment to cast is illegal, lvalue casts are not supported` for a cast).
+///
+/// \param s The state (must not be NULL).
+/// \param op From EXPR_OP_PRE_INC to EXPR_OP_POST_DEC.
+/// \param opRange The operator.
+/// \param operand The operand, or NULL.
+/// \return the node, or NULL.
+Expr *Sema_actOnIncDec(Sema *s, ExprOp op, SMRange opRange, Expr *operand);
+
+/// An assignment (C11 6.5.16) to an lvalue, not converted (see Sema_actOnIncDec() for the
+/// errors): `=` converts the right operand to the left operand's type, unqualified, as an
+/// implicit conversion of scalar types (the constraints of the conversion are not checked); a
+/// compound assignment does the binary operator's operation on the left operand's value and the
+/// right operand, whose type is kept (EXPR_ASSIGN's computeType). The type is the left operand's,
+/// unqualified.
+///
+/// \param s The state (must not be NULL).
+/// \param op EXPR_OP_ASSIGN or a compound assignment.
+/// \param opLoc The operator.
+/// \param lhs The left operand, or NULL.
+/// \param rhs The right operand, or NULL.
+/// \return the node, or NULL.
+Expr *Sema_actOnAssign(Sema *s, ExprOp op, SMLoc opLoc, Expr *lhs, Expr *rhs);
+
+/// A generic selection (C11 6.5.1.1): the association whose type is compatible with the type of
+/// the controlling expression after its lvalue conversion (or, a Clang extension, with the
+/// controlling type name, Clang's `passing a type argument as the first operand to '_Generic' is
+/// a Clang extension` at it), else the `default` one; the node has the type and value category
+/// of its expression. None is Clang's `controlling expression type 'T' not compatible with any
+/// generic association type` at the controlling operand.
+///
+/// \param s The state (must not be NULL).
+/// \param kwLoc The `_Generic`.
+/// \param control The controlling expression, not converted; NULL for a type name or after an
+///   error.
+/// \param controlType The controlling type name; a NULL type for an expression or after an
+///   error.
+/// \param controlLoc Where the controlling operand starts (of a type name, its type specifier).
+/// \param assocs The associations; copied (an expression NULL after an error).
+/// \param count Their number.
+/// \param end Past the `)`.
+/// \return the node, or NULL.
+Expr *Sema_actOnGeneric(
+    Sema *s,
+    SMLoc kwLoc,
+    Expr *control,
+    QualType controlType,
+    SMLoc controlLoc,
+    GenericAssoc *assocs,
+    unsigned count,
+    SMLoc end);
+
+/// `__builtin_choose_expr(c, a, b)`: \p lhs if the integer constant expression \p cond is not 0,
+/// else \p rhs, not converted; the node has the chosen operand's type and value category.
+/// Another condition is Clang's `'__builtin_choose_expr' requires a constant expression`.
+///
+/// \param s The state (must not be NULL).
+/// \param kwLoc The keyword.
+/// \param cond The condition, or NULL.
+/// \param lhs The second operand, or NULL.
+/// \param rhs The third operand, or NULL.
+/// \param end Past the `)`.
+/// \return the node, or NULL.
+Expr *Sema_actOnChooseExpr(Sema *s, SMLoc kwLoc, Expr *cond, Expr *lhs, Expr *rhs, SMLoc end);
+
+/// `__builtin_types_compatible_p(T, U)`: an `int`, 1 if the unqualified types are compatible.
+///
+/// \param s The state (must not be NULL).
+/// \param kwLoc The keyword.
+/// \param a The first type name.
+/// \param b The second type name.
+/// \param end Past the `)`.
+/// \return the node.
+Expr *Sema_actOnTypesCompatible(Sema *s, SMLoc kwLoc, QualType a, QualType b, SMLoc end);
+
+/// `__builtin_va_arg(list, T)`: of type \p type, unqualified; a `va_list` of array type is used
+/// through the pointer it decays to; another must be an lvalue, else Clang's `expression is not
+/// assignable` at the keyword. An operand of another type is Clang's `first argument to 'va_arg'
+/// is of type 'T' and not 'va_list'`.
+///
+/// \param s The state (must not be NULL).
+/// \param kwLoc The keyword.
+/// \param list The `va_list` operand, or NULL.
+/// \param type The type name.
+/// \param end Past the `)`.
+/// \return the node, or NULL.
+Expr *Sema_actOnVaArg(Sema *s, SMLoc kwLoc, Expr *list, QualType type, SMLoc end);
+
+/// A component of the member designator of `__builtin_offsetof` as written.
+typedef struct OffsetOfDesignator {
+  /// Whether it is a member name rather than a subscript.
+  bool isField;
+  /// The member name.
+  const Ident *name;
+  /// The member name, or the brackets.
+  SMRange range;
+  /// Where Clang's diagnostics about it point: the member name, or the `]`.
+  SMLoc endLoc;
+  /// The index of a subscript, not converted; NULL after an error.
+  Expr *index;
+} OffsetOfDesignator;
+
+/// `__builtin_offsetof(T, designator)`, of type size_t: each member found through anonymous
+/// members, each index converted. Clang's errors: `offsetof requires struct, union, or class
+/// type, 'T' invalid`, `offsetof of incomplete type 'T'`, `no member named 'm' in 'S'` (at the
+/// keyword, the tag without its keyword), `offsetof requires array type, 'T' invalid` (at the
+/// `]`), `array subscript is not an integer`, `cannot compute offset of bit-field 'b'` with the
+/// note `bit-field is declared here`.
+///
+/// \param s The state (must not be NULL).
+/// \param kwLoc The keyword.
+/// \param type The type name.
+/// \param parts The components as written.
+/// \param count Their number.
+/// \param end Past the `)`.
+/// \return the node, or NULL after an error.
+Expr *Sema_actOnOffsetOf(
+    Sema *s,
+    SMLoc kwLoc,
+    QualType type,
+    const OffsetOfDesignator *parts,
+    unsigned count,
+    SMLoc end);
+
+/// Report a GNU statement expression at file scope, as Clang does: the extension `use of GNU
+/// statement expression extension` at the `{`, then the error `statement expression not allowed
+/// at file scope` at the `(`.
+///
+/// \param s The state (must not be NULL).
+/// \param lparenLoc The `(`.
+/// \param lbraceLoc The `{`.
+void Sema_reportStatementExpression(Sema *s, SMLoc lparenLoc, SMLoc lbraceLoc);
+
+/// The type `__typeof__ ( expression )` (see TypeTable_typeofExpr()), printed as Clang prints it
+/// (`typeof (x)`): the expression's type, qualifiers, arrays and functions kept. A bit-field is
+/// Clang's `invalid application of 'typeof' to bit-field`, an overload set or a builtin function
+/// not called as for `sizeof`, at the operand (its `(`).
+///
+/// \param s The state (must not be NULL).
+/// \param e The operand, its parentheses included (and the postfix operators after them), or
+///   NULL.
+/// \param lparenLoc The `(`.
+/// \return the type; a NULL type after an error.
+QualType Sema_actOnTypeofExpr(Sema *s, Expr *e, SMLoc lparenLoc);
 
 /// A parenthesized expression: its type and category are those of \p sub.
 ///
@@ -49,20 +273,25 @@ Expr *Sema_actOnIdentifier(Sema *s, Ident *id, SMRange range, bool called, bool 
 /// \return the node, or NULL.
 Expr *Sema_actOnParen(Sema *s, Expr *sub, SMRange range);
 
-/// A unary `+`, `-`, `~`, `!` or GNU `__extension__`. `+` and `-` take an arithmetic operand,
-/// `~` an integer one, both promoted (C11 6.5.3.3), and have its promoted type; `!` takes a
-/// scalar operand, not converted, as Clang does, and has the type `int`; `__extension__` has its
-/// operand's type and category. An operand of another type is Clang's `invalid argument type
-/// 'T' to unary expression` at the operator.
+/// A prefix operator: `+` and `-` take an arithmetic operand, `~` an integer (or complex) one,
+/// promoted (C11 6.5.3.3), and have its promoted type; `!` takes a scalar operand with its
+/// default conversions only, as Clang does, and has the type `int`; `__extension__` has its
+/// operand's type and category; `&`, `*`, `++` and `--` are Sema_actOnIncDec()'s and sema's own
+/// (see SemaExprInternal.h). An operand of another type is Clang's `invalid argument type 'T' to
+/// unary expression` at the operator.
 ///
 /// \param s The state (must not be NULL).
-/// \param op EXPR_OP_PLUS, EXPR_OP_MINUS, EXPR_OP_NOT or EXPR_OP_LNOT.
+/// \param op A unary operator other than the postfix ones.
 /// \param opLoc The operator.
 /// \param operand The operand, or NULL.
 /// \return the node, or NULL.
 Expr *Sema_actOnUnary(Sema *s, ExprOp op, SMLoc opLoc, Expr *operand);
 
-/// A binary operator (C11 6.5.5-6.5.14, 6.5.17), with Clang's warnings on by default for it:
+/// A binary operator (C11 6.5.5-6.5.14, 6.5.17), its operands taking their default conversions
+/// and integer promotions, with the pointer forms of `+`, `-` (pointer and integer, two
+/// pointers: ptrdiff_t), the comparisons (the null pointer constant or integer converted to the
+/// pointer's type, two pointers to different types the right one to the left one's) and `&&`,
+/// `||` (scalar operands), with Clang's warnings on by default for it:
 /// a comparison as an operand of `&`, `^` or `|`, `+` or `-` as an operand of a shift, `!x` as
 /// the left operand of a comparison or `&`, a constant right operand of `&&` or `||` that is not
 /// 0 or 1 (folded as Clang folds it for the warning), `2 ^ N` and `10 ^ N` with literals, and an
@@ -82,11 +311,15 @@ Expr *Sema_actOnUnary(Sema *s, ExprOp op, SMLoc opLoc, Expr *operand);
 /// \return the node, or NULL.
 Expr *Sema_actOnBinary(Sema *s, ExprOp op, SMLoc opLoc, Expr *lhs, Expr *rhs);
 
-/// The conditional operator (C11 6.5.15) on a scalar condition (promoted) and arithmetic
-/// operands, converted by the usual arithmetic conversions, whose type it has. A condition
-/// whose truth is known from integer constants (`1 << 2`, `(1 ? 2 : 3)`) is Clang's
-/// `converting the result of ... to a boolean always evaluates to ...`. Operands of
-/// another type are Clang's `invalid operands to binary expression ('T1' and 'T2')` at the `?`.
+/// The conditional operator (C11 6.5.15) on a scalar condition (promoted) and operands that
+/// take their default conversions: of arithmetic types the usual arithmetic conversions; the
+/// same structure or union; `void`; two pointers, to `void` or to compatible types (the
+/// composite type), otherwise `void *`, the qualifiers of both; a pointer and a null pointer
+/// constant or an integer, the pointer's type. Others are Clang's `incompatible operand types
+/// ('T1' and 'T2')` at the `?`; a condition not scalar `used type 'T' where arithmetic or pointer
+/// type is required`, also at the `?`. A condition whose truth is known from integer constants (`1
+/// << 2`, `(1 ? 2 : 3)`) is Clang's `converting the result of ... to a boolean always evaluates to
+/// ...`.
 ///
 /// \param s The state (must not be NULL).
 /// \param cond The condition, or NULL.
@@ -99,7 +332,7 @@ Expr *
 Sema_actOnConditional(Sema *s, Expr *cond, SMLoc questionLoc, Expr *lhs, SMLoc colonLoc, Expr *rhs);
 
 /// GNU `a ?: b`: the conditional operator whose second operand is the value of its condition
-/// (see Expr::u.conditional), its type the usual arithmetic conversions of the promoted
+/// (see Expr::u.conditional), its type that of Sema_actOnConditional() for the converted
 /// condition and the third operand. Clang's extension `use of GNU ?: conditional expression
 /// extension, omitting middle operand` at the `:`.
 ///
@@ -115,22 +348,24 @@ Expr *Sema_actOnGnuConditional(Sema *s, Expr *cond, SMLoc questionLoc, SMLoc col
 /// implicit conversion node, unless it is a `_Bool` already.
 ///
 /// \param s The state (must not be NULL).
-/// \param e An expression of arithmetic type (must not be NULL).
+/// \param e An expression of scalar type, converted (must not be NULL).
 /// \return \p e, or its conversion.
 Expr *Sema_convertToBool(Sema *s, Expr *e);
 
-/// \param type The type name of a cast.
-/// \return whether the cast is an expression subc does not support yet: a cast to a type other
-///   than an integer type (a complete enumeration included).
-bool Sema_isUnsupportedCast(QualType type);
-
-/// A cast `(T)e` to an integer type (a complete enumeration included, see
-/// Sema_isUnsupportedCast()) of an arithmetic operand. The node has the type without its
-/// qualifiers, as in Clang.
+/// A cast `(T)e` (C11 6.5.4) to `void`, a scalar type, or (GNU) a structure or union of the
+/// operand's type or a union with a member of it. The operand takes its default conversions; the
+/// node has the type without its qualifiers, as in Clang, and the cast kind Clang gives it; the
+/// casts to a structure or union are Clang's extensions `C99 forbids casting nonscalar type 'T' to
+/// the same type` and `cast to union type is a GNU extension`.
+/// Clang's errors: `used type 'T' where arithmetic or pointer type is required` (an array, a
+/// function or another structure), `cast to incomplete type 'T'` with its note, `cast to union type
+/// from type 'T' not present in union` (at the `(`), `operand of type 'T' where arithmetic or
+/// pointer type is required`, `pointer cannot be cast to type 'T'`, `operand of type 'T' cannot be
+/// cast to a pointer type` (at the operand).
 ///
 /// \param s The state (must not be NULL).
 /// \param lparenLoc The `(`.
-/// \param type The type name, an integer type.
+/// \param type The type name.
 /// \param operand The operand, or NULL.
 /// \return the node, or NULL.
 Expr *Sema_actOnCast(Sema *s, SMLoc lparenLoc, QualType type, Expr *operand);

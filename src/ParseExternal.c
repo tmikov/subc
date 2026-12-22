@@ -1,7 +1,8 @@
 /// \file ParseExternal.c
 /// The parser of external declarations (C11 6.9): declarations and function definitions at file
-/// scope, whose bodies are skipped, initializers (reported as not supported yet and skipped),
-/// `_Static_assert`, and Clang 18's recovery after a declarator (its ParseDeclGroup()).
+/// scope, whose bodies are skipped, initializers (an assignment-expression; a brace-enclosed one
+/// is reported as not supported yet and skipped), `_Static_assert`, and Clang 18's recovery after
+/// a declarator (its ParseDeclGroup()).
 
 #include "ParserInternal.h"
 
@@ -92,12 +93,12 @@ static bool expectSemi(Parser *p, const char *message) {
   return false;
 }
 
-/// Parse the initializer after `=`, the current token being its first: expressions of this
+/// Skip a brace-enclosed initializer, the current token being its `{`: initializers of this
 /// kind are not supported yet, so it is reported once there (see Sema_reportUnsupportedExpr())
-/// and skipped as an assignment-expression or a braced initializer: brackets (not past a `;`,
-/// subject to the bracket limit) and `? :` as units, to the next `,` or `;` outside them, or to a
-/// closer that does not belong to them, where Clang's expression would end too (`int k = 1 }` is
-/// then `expected ';' after top level declarator`).
+/// and skipped: brackets (not past a `;`, subject to the bracket limit) and `? :` as units, to
+/// the next `,` or `;` outside them, or to a closer that does not belong to them, where Clang's
+/// initializer would end too (`int k = {1} }` is then `expected ';' after top level
+/// declarator`).
 ///
 /// \param p The parser.
 static void skipInitializer(Parser *p) {
@@ -141,8 +142,9 @@ static void skipInitializer(Parser *p) {
 
 /// Parse what may follow a declarator that is not a function definition, an asm label then GNU
 /// attributes (Clang's ParseAsmAttributesAfterDeclarator()); declare it, and parse its
-/// initializer if it has one (Clang's ParseDeclarationAfterDeclaratorAndAttributes()). After an
-/// error in the asm label, nothing is declared (see Parser_parseAsmLabel()).
+/// initializer if it has one (Clang's ParseDeclarationAfterDeclaratorAndAttributes()): after an
+/// error in it, the tokens up to the next `,` or `;` are skipped. After an error in the asm
+/// label, nothing is declared (see Parser_parseAsmLabel()).
 ///
 /// \param p The parser.
 /// \param ds The specifiers.
@@ -154,8 +156,24 @@ static bool parseDeclarationAfterDeclarator(Parser *p, const DeclSpec *ds, Decla
   Parser_parseDeclaratorAttributes(p, d);
   Decl *decl = Sema_actOnDeclarator(p->sema_, ds, d, DEF_NONE, NULL);
   if (Parser_tryConsume(p, TOK_EQ)) {
-    skipInitializer(p);
-    Sema_actOnInitializer(p->sema_, decl);
+    if (Parser_kind(p) == TOK_LBRACE) {
+      skipInitializer(p);
+      Sema_actOnInitializer(p->sema_, decl, NULL);
+    } else {
+      unsigned unsupported = p->unsupported_;
+      Expr *init = Parser_parseAssignmentExpression(p);
+      if (init) {
+        Sema_actOnInitializer(p->sema_, decl, init);
+      } else if (p->unsupported_ != unsupported) {
+        // A form not supported yet: the initializer is taken as one whose value is not known.
+        Parser_skipUntil(p, TOK_COMMA, 0, PARSER_SKIP_STOP_AT_SEMI | PARSER_SKIP_STOP_BEFORE_MATCH);
+        Sema_actOnInitializer(p->sema_, decl, NULL);
+      } else {
+        // As Clang: the rest of the initializer, up to the `,` or `;` after it.
+        Parser_skipUntil(p, TOK_COMMA, 0, PARSER_SKIP_STOP_AT_SEMI | PARSER_SKIP_STOP_BEFORE_MATCH);
+        Sema_actOnInitializerError(p->sema_, decl);
+      }
+    }
   } else {
     Sema_actOnUninitializedDecl(p->sema_, decl);
   }

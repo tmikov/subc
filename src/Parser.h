@@ -70,6 +70,8 @@ typedef struct Parser {
   /// Above 0 while tokens are skipped as Clang's SkipUntil() skips them: a numeric constant met
   /// is not converted, nor diagnosed (see TokenStream_setDeferNumbers()).
   unsigned skipping_;
+  /// The number of expressions reported as not supported yet (see Parser_unsupportedExpr()).
+  unsigned unsupported_;
   /// The number of malformed numeric constants consumed (flagged CTOKEN_FLAG_ERROR once
   /// converted): Clang's expression with one is invalid.
   unsigned badNumbers_;
@@ -103,6 +105,15 @@ typedef struct Parser {
   /// ParserBracket[]: the brackets open in an expression being skipped as not supported yet,
   /// innermost last (ParseExpr.c).
   GrowableBuffer skipBrackets_;
+  /// Expr *[]: the arguments of the calls being parsed, the innermost call's last
+  /// (ParsePostfix.c).
+  GrowableBuffer callArgs_;
+  /// GenericAssoc[]: the associations of the generic selections being parsed, the innermost
+  /// one's last (ParsePostfix.c).
+  GrowableBuffer genericAssocs_;
+  /// OffsetOfDesignator[]: the components of the `__builtin_offsetof` designators being parsed,
+  /// the innermost one's last (ParsePostfix.c).
+  GrowableBuffer offsetofParts_;
   /// The state of constructs being parsed that recurse through brackets, kept off the stack:
   /// parenthesized type names (ParseExpr.c), structure, union and enumeration specifiers and
   /// member declarations (ParseTag.c); each element of Parser_frameSize() bytes.

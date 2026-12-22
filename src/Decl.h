@@ -146,6 +146,9 @@ typedef struct DeclExtra {
   const struct Attr *const *inherited;
   /// The number of \c inherited.
   size_t inheritedCount;
+  /// For a builtin function sema declared itself (`__builtin_expect`), which one it is: a
+  /// BuiltinId (see SemaExprInternal.h); 0 for any other declaration.
+  unsigned builtinId;
 } DeclExtra;
 
 /// A declaration.

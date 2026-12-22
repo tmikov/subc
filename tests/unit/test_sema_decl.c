@@ -2,7 +2,7 @@
 /// Unit tests for what file-scope declarations become after their checks, through the parser:
 /// the specifiers each kind drops or keeps, whether a declaration is invalid, a definition, linked
 /// to an earlier one, the `_Alignas` it inherits, the parameters a redefinition leaves unnamed,
-/// the effect of an initializer (not supported yet), and `_Static_assert` recorded. The expected
+/// the effect of an initializer, and `_Static_assert` recorded. The expected
 /// states are those of Clang 18's AST (`-Xclang -ast-dump`), and the diagnostics Clang's.
 
 #include "ParserFixture.h"
@@ -162,19 +162,8 @@ static void testStates(void) {
        false,
        false,
        true,
-       "error 1:9 expressions of this kind are not supported yet / error 1:20 expressions of this "
-       "kind are not supported yet / error 1:16 redefinition of 'a' / note 1:5 previous definition "
-       "is here"},
-      {"int x; int x = 1;",
-       "x",
-       "int",
-       false,
-       DEF_FULL,
-       SC_NONE,
-       false,
-       false,
-       true,
-       "error 1:16 expressions of this kind are not supported yet"},
+       "error 1:16 redefinition of 'a' / note 1:5 previous definition is here"},
+      {"int x; int x = 1;", "x", "int", false, DEF_FULL, SC_NONE, false, false, true, ""},
       {"extern int e = 1;",
        "e",
        "int",
@@ -184,8 +173,7 @@ static void testStates(void) {
        false,
        false,
        false,
-       "error 1:16 expressions of this kind are not supported yet / warning 1:12 'extern' "
-       "variable has an initializer"},
+       "warning 1:12 'extern' variable has an initializer"},
       {"unknown_t x = 1;",
        "x",
        "int",
@@ -195,8 +183,7 @@ static void testStates(void) {
        false,
        false,
        false,
-       "error 1:1 unknown type name 'unknown_t' / error 1:15 expressions of this kind are not "
-       "supported yet"},
+       "error 1:1 unknown type name 'unknown_t'"},
       {"typedef int T = 1;",
        "T",
        "T",
@@ -206,8 +193,7 @@ static void testStates(void) {
        false,
        false,
        false,
-       "error 1:17 expressions of this kind are not supported yet / error 1:13 illegal "
-       "initializer (only variables can be initialized)"},
+       "error 1:13 illegal initializer (only variables can be initialized)"},
       {"restrict int n;",
        "n",
        "int",

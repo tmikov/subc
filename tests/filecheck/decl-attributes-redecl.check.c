@@ -114,7 +114,6 @@ extern int k3 __attribute__((visibility("hidden"), common, used, section("d")));
 // CHECK-NEXT: {{.*}}.c:37:5: note: previous declaration is here
 // CHECK-NEXT: {{.*}}.c:44:5: error: redefinition of 'f12' as different kind of symbol
 // CHECK-NEXT: {{.*}}.c:43:5: note: previous definition is here
-// CHECK-NEXT: {{.*}}.c:44:11: error: expressions of this kind are not supported yet
 // CHECK-NEXT: {{.*}}.c:50:5: error: redefinition of 'g2'
 // CHECK-NEXT: {{.*}}.c:49:5: note: previous definition is here
 // CHECK-NEXT: {{.*}}.c:55:5: error: redefinition of 'g4'
@@ -140,17 +139,12 @@ extern int k3 __attribute__((visibility("hidden"), common, used, section("d")));
 // CHECK-NEXT: {{.*}}.c:77:6: note: previous unmarked overload of function is here
 // CHECK-NEXT: {{.*}}.c:78:30: warning: attribute declaration must precede definition
 // CHECK-NEXT: {{.*}}.c:77:6: note: previous definition is here
-// CHECK-NEXT: {{.*}}.c:79:10: error: expressions of this kind are not supported yet
 // CHECK-NEXT: {{.*}}.c:80:30: warning: attribute declaration must precede definition
 // CHECK-NEXT: {{.*}}.c:79:5: note: previous definition is here
-// CHECK-NEXT: {{.*}}.c:83:10: error: expressions of this kind are not supported yet
 // CHECK-NEXT: {{.*}}.c:84:30: warning: attribute declaration must precede definition
 // CHECK-NEXT: {{.*}}.c:83:5: note: previous definition is here
-// CHECK-NEXT: {{.*}}.c:85:38: error: expressions of this kind are not supported yet
-// CHECK-NEXT: {{.*}}.c:87:10: error: expressions of this kind are not supported yet
 // CHECK-NEXT: {{.*}}.c:87:5: error: '_Alignas' must be specified on definition if it is specified on any declaration
 // CHECK-NEXT: {{.*}}.c:88:8: note: declared with '_Alignas' attribute here
-// CHECK-NEXT: {{.*}}.c:89:11: error: expressions of this kind are not supported yet
 // CHECK-NEXT: {{.*}}.c:90:24: warning: attribute declaration must precede definition
 // CHECK-NEXT: {{.*}}.c:89:5: note: previous definition is here
 // CHECK-NEXT: {{.*}}.c:90:46: warning: attribute declaration must precede definition
@@ -165,7 +159,6 @@ extern int k3 __attribute__((visibility("hidden"), common, used, section("d")));
 // CHECK-NEXT: {{.*}}.c:91:6: note: previous definition is here
 // CHECK-NEXT: {{.*}}.c:95:52: warning: attribute declaration must precede definition
 // CHECK-NEXT: {{.*}}.c:94:6: note: previous definition is here
-// CHECK-NEXT: {{.*}}.c:96:10: error: expressions of this kind are not supported yet
 // CHECK-NEXT: {{.*}}.c:97:30: warning: attribute declaration must precede definition
 // CHECK-NEXT: {{.*}}.c:96:5: note: previous definition is here
 // CHECK-NEXT: {{.*}}.c:97:52: warning: attribute declaration must precede definition

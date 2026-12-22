@@ -58,8 +58,12 @@ add_library(c99core STATIC
     Scope.c
     Sema.c
     SemaAttr.c
+    SemaBuiltin.c
     SemaConst.c
+    SemaConstType.c
+    SemaConvert.c
     SemaExpr.c
+    SemaExprRef.c
     SemaExprWarn.c
     SemaDecl.c
     SemaEnum.c
@@ -67,11 +71,13 @@ add_library(c99core STATIC
     SemaTag.c
     SemaType.c
     Expr.c
+    ExprPrint.c
     Parser.c
     ParseAttr.c
     ParseDecl.c
     ParseExternal.c
     ParseExpr.c
+    ParsePostfix.c
     ParseTag.c
 
 )

@@ -132,6 +132,11 @@ static void printName(Printer *p, const Type *t, StringBuffer *out) {
     StringBuffer_append(out, t->u.typedef_.name->data);
     return;
   case TY_TYPEOF:
+    if (t->u.typeof_.exprText) {
+      StringBuffer_append(out, "typeof ");
+      StringBuffer_append(out, t->u.typeof_.exprText);
+      return;
+    }
     StringBuffer_append(out, "typeof(");
     printWith(p, t->u.typeof_.underlying, out);
     StringBuffer_pushBack(out, ')');

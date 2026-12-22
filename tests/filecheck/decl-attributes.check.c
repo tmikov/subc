@@ -370,10 +370,8 @@ int s4 = (0x) + [1e];
 // CHECK-NEXT: {{.*}}.c:194:29: error: expected identifier or '('
 // CHECK-NEXT: {{.*}}.c:196:7: error: expected ';' after top level declarator
 // CHECK-NEXT: {{.*}}.c:197:10: error: invalid floating-point constant
-// CHECK-NEXT: {{.*}}.c:197:10: error: expressions of this kind are not supported yet
-// CHECK-NEXT: {{.*}}.c:198:10: error: expressions of this kind are not supported yet
 // CHECK-NEXT: {{.*}}.c:198:11: error: invalid hex constant
-// CHECK-NEXT: {{.*}}.c:198:18: error: invalid floating-point constant
+// CHECK-NEXT: {{.*}}.c:198:17: error: expected expression
 // CHECK-NEXT: {{^}}== --target=aarch64-linux-gnu{{$}}
 // CHECK-NEXT: {{.*}}.c:16:23: warning: unknown attribute 'foo' ignored
 // CHECK-NEXT: {{.*}}.c:17:23: warning: unknown attribute 'foo' ignored
@@ -546,8 +544,6 @@ int s4 = (0x) + [1e];
 // CHECK-NEXT: {{.*}}.c:194:29: error: expected identifier or '('
 // CHECK-NEXT: {{.*}}.c:196:7: error: expected ';' after top level declarator
 // CHECK-NEXT: {{.*}}.c:197:10: error: invalid floating-point constant
-// CHECK-NEXT: {{.*}}.c:197:10: error: expressions of this kind are not supported yet
-// CHECK-NEXT: {{.*}}.c:198:10: error: expressions of this kind are not supported yet
 // CHECK-NEXT: {{.*}}.c:198:11: error: invalid hex constant
-// CHECK-NEXT: {{.*}}.c:198:18: error: invalid floating-point constant
+// CHECK-NEXT: {{.*}}.c:198:17: error: expected expression
 // CHECK-NEXT: {{^}}END{{$}}

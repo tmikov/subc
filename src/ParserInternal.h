@@ -372,31 +372,42 @@ Expr *Parser_parseAssignmentExpression(Parser *p);
 /// \return the expression, or NULL after an error.
 Expr *Parser_parseConstantExpression(Parser *p);
 
-/// What is left to skip of an expression form that is not supported yet.
-typedef enum UnsupportedSkip {
-  /// A cast-expression from the current token: a prefix operator (`&`, unary `*`, `++`, `--`)
-  /// and its operand, the operand of a cast whose type name was parsed, a primary expression
-  /// (a string literal, `_Generic`, a builtin, a statement expression, the braces of a compound
-  /// literal) with its postfix operators.
-  UNSUPPORTED_OPERAND,
-  /// The postfix operators from the current token: after an identifier, or a postfix operator
-  /// after an operand.
-  UNSUPPORTED_POSTFIX,
-  /// The current token, an assignment operator, and the assignment-expression after it.
-  UNSUPPORTED_ASSIGNMENT,
-  /// An expression, to the closer after it (the operand of `__typeof__`).
-  UNSUPPORTED_EXPRESSION,
-} UnsupportedSkip;
-
-/// Report an expression form that subc does not support yet, once, with the fixed error
-/// `expressions of this kind are not supported yet` (see Sema_reportUnsupportedExpr()), and skip
-/// what is left of it as a unit, without another diagnostic but for brackets that do not match
-/// (Clang's `expected ')'`) and the bracket limit.
+/// Report a compound literal, the current token being the `{` after its type name, which subc
+/// does not support yet: once, with the fixed error `expressions of this kind are not supported
+/// yet` (see Sema_reportUnsupportedExpr()), and skip its braces and the postfix operators after
+/// them as a unit, without another diagnostic but for brackets that do not match (Clang's
+/// `expected ')'`) and the bracket limit.
 ///
 /// \param p The parser.
 /// \param start Where the form starts.
-/// \param skip What is left of it.
 /// \return NULL, the expression of the form.
-Expr *Parser_unsupportedExpr(Parser *p, SMLoc start, UnsupportedSkip skip);
+Expr *Parser_unsupportedExpr(Parser *p, SMLoc start);
+
+// ---------------------------------------------------------------------------------------------
+// Primary and postfix expressions (ParsePostfix.c)
+
+/// Parse a postfix-expression (C11 6.5.2): a primary expression (6.5.1) and its postfix
+/// operators. Where none can start, Clang's `expected expression`, and nothing is consumed; a
+/// typedef name is `unexpected type name 'T': expected expression`.
+///
+/// \param p The parser.
+/// \return the expression, or NULL after an error.
+Expr *Parser_parsePostfixExpression(Parser *p);
+
+/// Parse a parenthesized expression, the current token being its `(`; a `{` after it is a GNU
+/// statement expression, reported as Clang reports it at file scope and skipped to the `)`.
+///
+/// \param p The parser.
+/// \return the expression (EXPR_PAREN), or NULL after an error.
+Expr *Parser_parseParenExpression(Parser *p);
+
+/// Parse the postfix operators after an operand, as many as follow: subscripts, calls, `.` and
+/// `->`, `++` and `--`. After an operand with an error (NULL), they are parsed and nothing is
+/// made of them.
+///
+/// \param p The parser.
+/// \param e The operand, or NULL.
+/// \return the expression, or NULL after an error.
+Expr *Parser_parsePostfixOperators(Parser *p, Expr *e);
 
 #endif // PARSERINTERNAL_H

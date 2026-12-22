@@ -16,7 +16,10 @@
 #include "BumpAlloc.h"
 #include "ConstValue.h"
 #include "IdentTable.h"
+#include "ParseString.h"
+#include "RecordLayout.h"
 #include "SourceBuffer.h"
+#include "StringBuffer.h"
 #include "Type.h"
 
 #include <stdbool.h>
@@ -50,6 +53,35 @@ typedef enum ExprKind {
   EXPR_SIZEOF,
   /// `_Alignof`, `__alignof` or `__alignof__` of a type or of an expression: Expr::u.trait.
   EXPR_ALIGNOF,
+  /// A reference to an object, a function or a parameter: Expr::u.declRef.
+  EXPR_DECL_REF,
+  /// A reference to an overload set (functions with the `overloadable` attribute), which a call
+  /// or a target type must resolve to one of them: Expr::u.declRef, the member of the set the
+  /// name finds.
+  EXPR_OVERLOAD_REF,
+  /// A string literal, adjacent ones joined (C11 6.4.5): Expr::u.string.
+  EXPR_STRING_LITERAL,
+  /// A subscript, `a[i]` or `i[a]`: Expr::u.subscript.
+  EXPR_SUBSCRIPT,
+  /// A function call: Expr::u.call.
+  EXPR_CALL,
+  /// A member access, `.` or `->`: Expr::u.member.
+  EXPR_MEMBER,
+  /// An assignment, simple or compound: Expr::u.assign.
+  EXPR_ASSIGN,
+  /// A generic selection, `_Generic`: Expr::u.generic.
+  EXPR_GENERIC,
+  /// `__builtin_choose_expr`: Expr::u.choose.
+  EXPR_CHOOSE,
+  /// `__builtin_offsetof`: Expr::u.offsetOf.
+  EXPR_OFFSETOF,
+  /// `__builtin_types_compatible_p`: Expr::u.typesCompatible.
+  EXPR_TYPES_COMPATIBLE,
+  /// `__builtin_va_arg`: Expr::u.vaArg.
+  EXPR_VA_ARG,
+  /// The predefined identifier `__func__`, or GNU `__FUNCTION__` or `__PRETTY_FUNCTION__`:
+  /// Expr::u.predefined.
+  EXPR_PREDEFINED,
 } ExprKind;
 
 /// The operator of an EXPR_UNARY or EXPR_BINARY node.
@@ -64,6 +96,18 @@ typedef enum ExprOp {
   EXPR_OP_LNOT,
   /// GNU `__extension__` in an expression: the operand's value, its extensions silenced.
   EXPR_OP_EXTENSION,
+  /// Unary `&`.
+  EXPR_OP_ADDR,
+  /// Unary `*`.
+  EXPR_OP_DEREF,
+  /// Prefix `++`.
+  EXPR_OP_PRE_INC,
+  /// Prefix `--`.
+  EXPR_OP_PRE_DEC,
+  /// Postfix `++`.
+  EXPR_OP_POST_INC,
+  /// Postfix `--`.
+  EXPR_OP_POST_DEC,
   /// `*`.
   EXPR_OP_MUL,
   /// `/`.
@@ -102,6 +146,28 @@ typedef enum ExprOp {
   EXPR_OP_LOR,
   /// `,`.
   EXPR_OP_COMMA,
+  /// `=`.
+  EXPR_OP_ASSIGN,
+  /// `*=`.
+  EXPR_OP_MUL_ASSIGN,
+  /// `/=`.
+  EXPR_OP_DIV_ASSIGN,
+  /// `%=`.
+  EXPR_OP_REM_ASSIGN,
+  /// `+=`.
+  EXPR_OP_ADD_ASSIGN,
+  /// `-=`.
+  EXPR_OP_SUB_ASSIGN,
+  /// `<<=`.
+  EXPR_OP_SHL_ASSIGN,
+  /// `>>=`.
+  EXPR_OP_SHR_ASSIGN,
+  /// `&=`.
+  EXPR_OP_AND_ASSIGN,
+  /// `^=`.
+  EXPR_OP_XOR_ASSIGN,
+  /// `|=`.
+  EXPR_OP_OR_ASSIGN,
 } ExprOp;
 
 /// What a cast or an implicit conversion does (C11 6.3), named as Clang names its cast kinds.
@@ -120,6 +186,48 @@ typedef enum CastKind {
   CAST_FLOATING_TO_BOOLEAN,
   /// A real floating value to another real floating type.
   CAST_FLOATING,
+  /// The value of an lvalue (C11 6.3.2.1p2), its qualifiers dropped.
+  CAST_LVALUE_TO_RVALUE,
+  /// An array to a pointer to its first element (C11 6.3.2.1p3).
+  CAST_ARRAY_TO_POINTER_DECAY,
+  /// A function designator to a pointer to the function (C11 6.3.2.1p4).
+  CAST_FUNCTION_TO_POINTER_DECAY,
+  /// A builtin function, which must be called, to a pointer to it for the call.
+  CAST_BUILTIN_FN_TO_FN_PTR,
+  /// A null pointer constant to a pointer type (C11 6.3.2.3p3).
+  CAST_NULL_TO_POINTER,
+  /// A pointer to another pointer type, not only adding qualifiers to the pointee.
+  CAST_BITCAST,
+  /// A pointer to `_Bool`.
+  CAST_POINTER_TO_BOOLEAN,
+  /// A pointer to an integer type (not `_Bool`).
+  CAST_POINTER_TO_INTEGRAL,
+  /// An integer that is not a null pointer constant to a pointer type.
+  CAST_INTEGRAL_TO_POINTER,
+  /// Any value to `void`, discarded.
+  CAST_TO_VOID,
+  /// A value to a union type that has a member of its type (GNU).
+  CAST_TO_UNION,
+  /// A real floating value to a complex type: the real part.
+  CAST_FLOATING_REAL_TO_COMPLEX,
+  /// A complex floating value to a real floating type: its real part.
+  CAST_FLOATING_COMPLEX_TO_REAL,
+  /// A complex floating value to `_Bool`.
+  CAST_FLOATING_COMPLEX_TO_BOOLEAN,
+  /// A complex floating value to another complex floating type.
+  CAST_FLOATING_COMPLEX,
+  /// A complex floating value to a complex integer type.
+  CAST_FLOATING_COMPLEX_TO_INTEGRAL_COMPLEX,
+  /// An integer to a complex integer type: the real part.
+  CAST_INTEGRAL_REAL_TO_COMPLEX,
+  /// A complex integer value to an integer type: its real part.
+  CAST_INTEGRAL_COMPLEX_TO_REAL,
+  /// A complex integer value to `_Bool`.
+  CAST_INTEGRAL_COMPLEX_TO_BOOLEAN,
+  /// A complex integer value to another complex integer type.
+  CAST_INTEGRAL_COMPLEX,
+  /// A complex integer value to a complex floating type.
+  CAST_INTEGRAL_COMPLEX_TO_FLOATING_COMPLEX,
 } CastKind;
 
 /// Bits of Expr::flags: properties of a node that Clang's warnings ask about, computed from its
@@ -141,7 +249,60 @@ typedef enum ValueCategory {
   VALUE_RVALUE,
   /// An lvalue: it designates an object.
   VALUE_LVALUE,
+  /// A function designator (C11 6.3.2.1p4): a reference to a function, `*` of a pointer to a
+  /// function, under parentheses or chosen by `_Generic` or `__builtin_choose_expr`.
+  VALUE_FUNCTION,
 } ValueCategory;
+
+/// The predefined identifiers (C11 6.4.2.2 and GNU), names that are not keywords in subc.
+typedef enum PredefinedKind {
+  /// `__func__`.
+  PREDEFINED_FUNC,
+  /// `__FUNCTION__`.
+  PREDEFINED_FUNCTION,
+  /// `__PRETTY_FUNCTION__`.
+  PREDEFINED_PRETTY_FUNCTION,
+} PredefinedKind;
+
+/// \param kind A predefined identifier.
+/// \return its name.
+const char *PredefinedKind_name(PredefinedKind kind);
+
+/// An association of a generic selection (C11 6.5.1.1).
+typedef struct GenericAssoc {
+  /// The type name; a NULL type for `default`.
+  QualType type;
+  /// The range of the type name, or of `default`.
+  SMRange typeRange;
+  /// The expression, not converted.
+  struct Expr *expr;
+} GenericAssoc;
+
+/// What a component of `__builtin_offsetof` designates.
+typedef enum OffsetOfKind {
+  /// A member: OffsetOfComponent::member.
+  OFFSETOF_FIELD,
+  /// An element of an array: OffsetOfComponent::index.
+  OFFSETOF_ARRAY,
+} OffsetOfKind;
+
+/// A component of the member designator of `__builtin_offsetof`: a member (the members of
+/// anonymous members a name reaches through are components of their own, unnamed), or a
+/// subscript.
+typedef struct OffsetOfComponent {
+  /// What it designates.
+  OffsetOfKind kind;
+  /// OFFSETOF_FIELD: the structure or union type the member belongs to.
+  QualType record;
+  /// OFFSETOF_FIELD: the index of the member in \c record (see RecordType_member()).
+  size_t memberIndex;
+  /// OFFSETOF_FIELD: the name as written; NULL for an anonymous member reached through.
+  const UniqString *name;
+  /// OFFSETOF_ARRAY: the index, converted to an integer type as written (promoted).
+  struct Expr *index;
+  /// The range of the component as written: the name, or the brackets.
+  SMRange range;
+} OffsetOfComponent;
 
 /// An expression node. Only the member of \c u that belongs to \c kind exists.
 typedef struct Expr {
@@ -156,9 +317,10 @@ typedef struct Expr {
   /// The range of the whole expression in the source. That of an implicit conversion is the
   /// range of its operand.
   SMRange range;
-  /// Where diagnostics about the expression point: the operator of an operator, the `?` of a
-  /// conditional, the `(` of a cast, the keyword of `sizeof` and `_Alignof`, the start of any
-  /// other node.
+  /// Where diagnostics about the expression point (Clang's getExprLoc()): the operator of an
+  /// operator (the `=` of an assignment, the `++` of a postfix one), the `?` of a conditional,
+  /// the `(` of a cast, the keyword of `sizeof` and `_Alignof`, the member name of a member
+  /// access, the start of any other node.
   SMLoc loc;
   /// What the kind needs.
   union {
@@ -167,6 +329,8 @@ typedef struct Expr {
       /// The value, of the literal's type (Expr::type), as ConstValue_int() gives it (see
       /// Expr_constValue()).
       Int128 value;
+      /// EXPR_CHAR_LITERAL: the encoding its prefix names (a LiteralEncoding).
+      unsigned char encoding;
     } intLiteral;
     /// EXPR_FLOAT_LITERAL.
     struct {
@@ -189,10 +353,10 @@ typedef struct Expr {
     } paren;
     /// EXPR_UNARY.
     struct {
-      /// The operator: EXPR_OP_PLUS, EXPR_OP_MINUS, EXPR_OP_NOT, EXPR_OP_LNOT or
-      /// EXPR_OP_EXTENSION.
+      /// The operator: from EXPR_OP_PLUS to EXPR_OP_POST_DEC.
       ExprOp op;
-      /// The operand, converted as the operator requires.
+      /// The operand, converted as the operator requires: an lvalue, not converted, for `&`,
+      /// `++` and `--`.
       struct Expr *operand;
     } unary;
     /// EXPR_BINARY.
@@ -223,6 +387,8 @@ typedef struct Expr {
       CastKind castKind;
       /// The operand.
       struct Expr *operand;
+      /// EXPR_CAST: the type name as written (the node's type is unqualified).
+      QualType writtenType;
     } cast;
     /// EXPR_SIZEOF and EXPR_ALIGNOF.
     struct {
@@ -235,6 +401,130 @@ typedef struct Expr {
       /// The operand expression, not converted; NULL for a type name.
       struct Expr *argExpr;
     } trait;
+    /// EXPR_DECL_REF and EXPR_OVERLOAD_REF.
+    struct {
+      /// The declaration: a DECL_VAR, DECL_FUNCTION or DECL_PARAM.
+      struct Decl *decl;
+    } declRef;
+    /// EXPR_STRING_LITERAL.
+    struct {
+      /// The contents, in the compilation's arena, without the terminating NUL: for
+      /// LITERAL_ENCODING_ORDINARY and LITERAL_ENCODING_UTF8 \c length bytes, for the others
+      /// \c length code units, each a uint32_t (see CToken::u.string).
+      const char *data;
+      /// The number of bytes or code units of \c data.
+      size_t length;
+      /// The encoding.
+      LiteralEncoding encoding;
+    } string;
+    /// EXPR_SUBSCRIPT.
+    struct {
+      /// The operand written first, converted (decayed, its value taken).
+      struct Expr *lhs;
+      /// The operand in the brackets, converted.
+      struct Expr *rhs;
+      /// Whether the pointer is \c rhs (`i[a]`).
+      bool swapped;
+      /// The `]`.
+      SMLoc rbracketLoc;
+    } subscript;
+    /// EXPR_CALL.
+    struct {
+      /// The called expression, converted to a pointer to a function.
+      struct Expr *callee;
+      /// The arguments, each converted as the call requires, in the compilation's arena; NULL
+      /// if there are none.
+      struct Expr **args;
+      /// The number of arguments.
+      unsigned argCount;
+    } call;
+    /// EXPR_MEMBER.
+    struct {
+      /// The structure or union, not converted for `.`; for `->`, the pointer to it, converted.
+      struct Expr *base;
+      /// The structure or union type whose member it is, as its definition completed it.
+      QualType record;
+      /// The index of the member in \c record (see RecordType_member()).
+      size_t memberIndex;
+      /// Whether it is `->`.
+      bool arrow;
+      /// Whether it is the access to an anonymous member that a name reaches through, not
+      /// written: `s.x` with `x` in an anonymous structure is the access to `x` in the access to
+      /// the anonymous member of `s`.
+      bool implicit;
+    } member;
+    /// EXPR_ASSIGN.
+    struct {
+      /// EXPR_OP_ASSIGN, or a compound assignment from EXPR_OP_MUL_ASSIGN to EXPR_OP_OR_ASSIGN.
+      ExprOp op;
+      /// The left operand, an lvalue, not converted.
+      struct Expr *lhs;
+      /// The right operand: of `=`, converted to the type of the left operand; of a compound
+      /// assignment, converted as the binary operator converts its right operand.
+      struct Expr *rhs;
+      /// Of a compound assignment, the type the operation is done in (Clang's computation
+      /// result type: the common type of the usual arithmetic conversions, the promoted type of
+      /// the left operand of a shift, the pointer type for pointer arithmetic), to which the
+      /// value of the left operand is converted, and whose result is converted back to its
+      /// type; a NULL type for `=`.
+      QualType computeType;
+    } assign;
+    /// EXPR_GENERIC.
+    struct {
+      /// The controlling expression, not converted; NULL when it is a type name (a Clang
+      /// extension).
+      struct Expr *control;
+      /// The type matched against the associations: the controlling expression's, after its
+      /// lvalue conversion, or the type name.
+      QualType controlType;
+      /// The associations, in order, in the compilation's arena.
+      GenericAssoc *assocs;
+      /// The number of associations.
+      unsigned assocCount;
+      /// The index of the selected association.
+      unsigned selected;
+    } generic;
+    /// EXPR_CHOOSE.
+    struct {
+      /// The condition, an integer constant expression.
+      struct Expr *cond;
+      /// The second operand, not converted.
+      struct Expr *lhs;
+      /// The third operand, not converted.
+      struct Expr *rhs;
+      /// Whether the condition is not zero: the second operand is chosen.
+      bool chooseLhs;
+    } choose;
+    /// EXPR_OFFSETOF.
+    struct {
+      /// The structure or union type, as written.
+      QualType type;
+      /// The components of the member designator, in order, in the compilation's arena.
+      OffsetOfComponent *comps;
+      /// The number of components.
+      unsigned count;
+    } offsetOf;
+    /// EXPR_TYPES_COMPATIBLE.
+    struct {
+      /// The first type name.
+      QualType a;
+      /// The second type name.
+      QualType b;
+      /// Whether their unqualified types are compatible: the value, 1 or 0.
+      bool value;
+    } typesCompatible;
+    /// EXPR_VA_ARG.
+    struct {
+      /// The `va_list` operand.
+      struct Expr *list;
+    } vaArg;
+    /// EXPR_PREDEFINED.
+    struct {
+      /// Which one it is.
+      PredefinedKind kind;
+      /// The string literal it stands for, of the node's type.
+      struct Expr *string;
+    } predefined;
   } u;
 } Expr;
 
@@ -266,6 +556,35 @@ static inline bool ExprOp_isComparison(ExprOp op) {
   return op >= EXPR_OP_LT && op <= EXPR_OP_NE;
 }
 
+/// \param op A compound assignment operator, from EXPR_OP_MUL_ASSIGN to EXPR_OP_OR_ASSIGN.
+/// \return the binary operator it applies: EXPR_OP_MUL for `*=`, ... EXPR_OP_OR for `|=`.
+ExprOp ExprOp_compoundBinary(ExprOp op);
+
+/// \param e An expression (must not be NULL).
+/// \return the declaration of the function a builtin call calls (`__builtin_expect(...)`), whose
+///   callee is the builtin function's reference converted to a pointer; NULL for any other
+///   expression.
+struct Decl *Expr_builtinCallee(const Expr *e);
+
+/// \param e An expression (must not be NULL).
+/// \return the member of a structure or union \p e designates if it is a bit-field, looked for
+///   through parentheses and implicit conversions (Clang's getSourceBitField()); NULL
+///   otherwise.
+const RecordMember *Expr_bitField(const Expr *e);
+
+/// Append \p e to \p out as Clang prints an expression (its StmtPrinter, in the spelling of a
+/// type `typeof (e)` and the condition of a failed `_Static_assert`): the implicit conversions
+/// left out, every other node as written (parentheses, operators with a space on each side,
+/// `sizeof (x)`), its literals in Clang's spelling (`1.`, `1.F`, `1UL`, `'\x00'`, `"\001"`).
+/// Iterative: a tree of any depth.
+///
+/// \param e An expression (must not be NULL).
+/// \param tt The types of the compilation (must not be NULL).
+/// \param canonicalTypes Whether the types written in it (casts, `sizeof`) are printed
+///   canonical (Clang's PrintingPolicy::PrintCanonicalTypes).
+/// \param out Receives the text (initialized, must not be NULL).
+void Expr_print(const Expr *e, TypeTable *tt, bool canonicalTypes, StringBuffer *out);
+
 /// Allocate a node of kind \p kind in \p alloc with the room its member of Expr::u needs, its
 /// kind, type, category (VALUE_RVALUE), range and location set. The member of Expr::u is left
 /// for the caller to set.
@@ -283,8 +602,8 @@ Expr *Expr_create(BumpAlloc *alloc, ExprKind kind, QualType type, SMRange range,
 const char *ExprOp_spelling(ExprOp op);
 
 /// \param kind A cast kind.
-/// \return its name, as Clang names it: "NoOp", "IntegralCast", "IntegralToBoolean",
-///   "IntegralToFloating", "FloatingToIntegral", "FloatingToBoolean", "FloatingCast".
+/// \return its name, as Clang names it: "NoOp", "IntegralCast", "LValueToRValue",
+///   "ArrayToPointerDecay", "NullToPointer", "BitCast", "ToVoid", ...
 const char *CastKind_name(CastKind kind);
 
 /// Look through the parentheses around \p e.
@@ -292,5 +611,12 @@ const char *CastKind_name(CastKind kind);
 /// \param e An expression (must not be NULL).
 /// \return the first node under \p e, \p e included, that is not EXPR_PAREN.
 const Expr *Expr_ignoreParens(const Expr *e);
+
+/// Look through the parentheses and the implicit conversions around \p e.
+///
+/// \param e An expression (must not be NULL).
+/// \return the first node under \p e, \p e included, that is neither EXPR_PAREN nor
+///   EXPR_IMPLICIT_CAST.
+const Expr *Expr_ignoreParenImpCasts(const Expr *e);
 
 #endif // EXPR_H

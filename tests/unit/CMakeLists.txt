@@ -88,6 +88,7 @@ add_executable(all_tests
     test_attr.c
     test_parse_expr.c
     test_parse_expr_warn.c
+    test_parse_expr_forms.c
     test_sema_const.c
     test_type_size_limit.c
     test_testsourcemgr.c
@@ -159,6 +160,7 @@ add_test(NAME parse_decl COMMAND all_tests parse_decl)
 add_test(NAME attr COMMAND all_tests attr)
 add_test(NAME parse_expr COMMAND all_tests parse_expr)
 add_test(NAME parse_expr_warn COMMAND all_tests parse_expr_warn)
+add_test(NAME parse_expr_forms COMMAND all_tests parse_expr_forms)
 add_test(NAME sema_const COMMAND all_tests sema_const)
 add_test(NAME type_arith COMMAND all_tests type_arith)
 add_test(NAME int128 COMMAND all_tests int128)

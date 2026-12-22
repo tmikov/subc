@@ -9,6 +9,7 @@
 
 #include <assert.h>
 #include <stdarg.h>
+#include <string.h>
 
 /// Declare an implicit typedef at file scope.
 ///
@@ -43,6 +44,7 @@ void Sema_init(
   GrowableBuffer_init(&s->evalResults_, 4096);
   GrowableBuffer_init(&s->evalOverflows_, 4 * sizeof(void *));
   Sema_initTags(s);
+  memset(s->builtins_, 0, sizeof(s->builtins_));
   // Clang declares these first, in this order (`-ast-dump`).
   declareBuiltinTypedef(s, "__int128_t", TypeTable_int128Typedef(types, false));
   declareBuiltinTypedef(s, "__uint128_t", TypeTable_int128Typedef(types, true));

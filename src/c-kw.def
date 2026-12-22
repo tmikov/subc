@@ -82,5 +82,7 @@ C_KW(__typeof__, "__typeof__", __typeof__)
 C_KW(__int128, "__int128", __int128)
 C_KW(__builtin_va_arg, "__builtin_va_arg", __builtin_va_arg)
 C_KW(__builtin_offsetof, "__builtin_offsetof", __builtin_offsetof)
+C_KW(__builtin_types_compatible_p, "__builtin_types_compatible_p", __builtin_types_compatible_p)
+C_KW(__builtin_choose_expr, "__builtin_choose_expr", __builtin_choose_expr)
 
 #undef C_KW

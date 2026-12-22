@@ -129,6 +129,9 @@ typedef struct Type {
     struct {
       /// The type named, sugar and qualifiers kept.
       QualType underlying;
+      /// For `__typeof__` of an expression, the expression in its parentheses as Clang prints
+      /// it; NULL for a type name.
+      const char *exprText;
     } typeof_;
   } u;
 } Type;
