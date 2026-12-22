@@ -121,3 +121,37 @@ to say about bit-fields after unnamed ones.
 
 Other packages with headers in the rejections: `libz3-dev` 4.8.12-3.1build1, `gawk`
 1:5.2.1-2ubuntu0.1.
+
+## The parser's cost
+
+Release builds made with GCC 13.3, on an Intel Xeon E-2288G; Clang is 18.1.3. "Before" is the
+preprocessor alone, before the parser (34f2674). Each cell has the instructions in user mode, in
+millions, and the best wall time of seven runs. The inputs are generated files kept outside the
+repository: 2,000 headers with include guards, and three large files that test the preprocessor.
+
+`-E`:
+
+| Input | subc before | subc | Clang |
+|---|---|---|---|
+| 2,000 headers | 326.9, 0.05 s | 327.2, 0.05 s | 363.7, 0.06 s |
+| `plain.c` (12.5 MB, no macro used) | 7232.0, 0.64 s | 7235.5, 0.62 s | 2835.4, 0.25 s |
+| `macro.c` (1.3 million macro expansions) | 12309.7, 1.10 s | 12322.5, 1.10 s | 27678.6, 2.17 s |
+| `cond.c` (conditionals) | 1586.0, 0.16 s | 1590.2, 0.16 s | 1181.9, 0.11 s |
+
+The parser cost the preprocessor at most 0.3%.
+
+`-fsyntax-only`, with the peak memory:
+
+| Input | subc | Clang |
+|---|---|---|
+| 2,000 headers | 344.7, 0.06 s, 26 MiB | 630.2, 0.14 s, 94 MiB |
+| the 1,180 clean x86-64 headers, one process each | 4571 | 46566 |
+
+GCC takes 27218 million for the 1,180 headers. 454 million of each number is the loop that starts
+the processes. Clang and GCC ran with their own macros and directories, so the text they parse is
+not quite the one subc parses. Clang takes 17.8 s and GCC 7.4 s. subc takes between 1.8 s and
+5.5 s: with a few milliseconds per process, the time to start one is most of it, and it varies.
+
+`plain.c`, `macro.c` and `cond.c` are not valid C: they have expressions of undeclared names at
+file scope. With `-fsyntax-only -ferror-limit=0` they measure the reporting of 720,000, 360,000
+and 43,000 errors: subc takes 2.82 s, 3.24 s and 0.36 s, Clang 17.60 s, 5.62 s and 1.23 s.
