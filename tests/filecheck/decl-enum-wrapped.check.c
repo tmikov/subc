@@ -1,4 +1,4 @@
-// RUN: { o() { echo "== $*"; %subc -fsyntax-only -w "$@" %s 2>&1 | grep -E '^[^ ]+:[0-9]+:[0-9]+: '; }; echo BEGIN; o --target=x86_64-linux-gnu; o --target=aarch64-linux-gnu; o --target=arm64-apple-macos; echo END; } | %filecheck %s
+// RUN: { o() { echo "== $*"; out=$(%subc -fsyntax-only -w "$@" %s 2>&1); status=$?; echo "$out" | grep -E '^[^ ]+:[0-9]+:[0-9]+: '; echo "status=$status"; }; echo BEGIN; o --target=x86_64-linux-gnu; o --target=aarch64-linux-gnu; o --target=arm64-apple-macos; echo END; } | %filecheck %s
 
 // The size of an enumeration with a constant whose implicit increment Clang wraps past the
 // largest type: on the Linux targets GCC's, which goes on to 2^64 (16 bytes), as long as only
@@ -21,6 +21,9 @@ _Static_assert(sizeof(enum Q) == 8, "enum Q");
 
 // CHECK: BEGIN
 // CHECK-NEXT: == --target=x86_64-linux-gnu
+// CHECK-NEXT: status=0
 // CHECK-NEXT: == --target=aarch64-linux-gnu
+// CHECK-NEXT: status=0
 // CHECK-NEXT: == --target=arm64-apple-macos
+// CHECK-NEXT: status=0
 // CHECK-NEXT: END
