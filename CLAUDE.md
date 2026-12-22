@@ -48,7 +48,9 @@ cmake --install cmake-build-debug --prefix <dir>
 # errors. With -Xsubc-layout-asserts, they write the layout assertions (src/LayoutAssert.h:
 # `_Static_assert`s on the layout of each type and the value and type of each enumeration
 # constant, for a reference compiler to check after the preprocessed text) to stdout after the
-# parse, nothing after an error.
+# parse, nothing after an error. With -Xsubc-bit-field-objects, they write the bit-field objects
+# (src/LayoutAssert.h too: constant objects of each named bit-field, with all its bits and with
+# each one set, for a reference compiler to compile), after the assertions if both are given.
 
 # Sweep the system headers: compare `subc -E` with a reference compiler on each header of the
 # C library and the kernel (not part of ctest; the script's own tests are, as `sweep_script`).
@@ -190,9 +192,9 @@ cmake --build cmake-build-debug --target gen-templates
   `SemaInitDesig.c` designators, `SemaInitInternal.h` what they share), `DeclDump` (the text
   dump of the file-scope declarations with their layouts and initializers, a test output of the
   driver), `LayoutAssert` (the layout assertions of the translation unit, `_Static_assert`s
-  for a reference compiler, a test output of the driver), `DiagRecorder` (a
-  `SourceMgr` observer that records diagnostics and reports them again, for the elements of a
-  GNU range) and `Parser` (recursive descent over the token stream: `Parser.c` the one
+  for a reference compiler, and its bit-field objects, two test outputs of the driver),
+  `DiagRecorder` (a `SourceMgr` observer that records diagnostics and reports them again, for the
+  elements of a GNU range) and `Parser` (recursive descent over the token stream: `Parser.c` the one
   consumption function, `#pragma pack` applied where Clang applies it, the bracket limit per
   kind and skipping, `ParseDecl.c` declaration specifiers and declarators, `ParseAttr.c` GNU
   attribute lists and asm labels, `ParseTag.c` structure, union and enumeration specifiers and

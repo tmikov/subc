@@ -1,6 +1,7 @@
 /// \file test_layout_assert.c
-/// Unit tests for the layout assertions (LayoutAssert.h): the exact text for records, typedefs,
-/// enumeration types and constants, nothing after an error, and each type asserted once.
+/// Unit tests for the layout assertions and the bit-field objects (LayoutAssert.h): the exact text
+/// for records, typedefs, enumeration types and constants, nothing after an error, and each type
+/// asserted once.
 
 #include "LayoutAssert.h"
 #include "ParserFixture.h"
@@ -385,6 +386,59 @@ static void testErrors(void) {
       "_Static_assert(__builtin_offsetof(struct S, a) == 0, \"offsetof struct S a\");\n");
 }
 
+/// Check the bit-field objects of \p src on x86-64 Linux.
+///
+/// \param src The translation unit.
+/// \param diags The expected diagnostics.
+/// \param expected The expected text.
+static void checkBitFields(const char *src, const char *diags, const char *expected) {
+  StringBuffer out;
+  StringBuffer_init(&out);
+  printf("  row: %s\n", src);
+  ParserFixture f;
+  ParserFixture_init(&f, "x86_64-linux-gnu", src);
+  ParserFixture_parse(&f);
+  LayoutAssert_printBitFields(&f.sema, &out);
+  ParserFixture_expectDiags(&f, diags);
+  ParserFixture_done(&f);
+  bool same = strcmp(out.data, expected) == 0;
+  if (!same)
+    printf("--- objects:\n%s--- expected:\n%s---\n", out.data, expected);
+  TEST_ASSERT(same, "the bit-field objects");
+  StringBuffer_done(&out);
+}
+
+/// The bit-field objects: a record through its tag and not again through its typedefs; an unnamed
+/// record through its first typedef name only; an element of an array and the field after it, whose
+/// object is of the outer type again; enumeration constants and records without bit-fields give
+/// nothing; the marker line alone without a bit-field; nothing after an error, but after a
+/// warning all of it.
+static void testBitFields(void) {
+  checkBitFields(
+      "struct S { int k; struct { char c; int a : 1; } m[2]; int : 3; int b : 2; };\n"
+      "typedef struct S ST;\n"
+      "typedef struct { _Bool t : 1; } T;\n"
+      "typedef T T2;\n"
+      "struct U { T t; int n; };\n"
+      "enum E { E0 };\n"
+      "int w[];\n",
+      "warning 7:5 tentative array definition assumed to have one element",
+      "# 1 \"subc-bit-fields\"\n"
+      "const __typeof__(((struct S *)0)->m[0]) subc_ones_0 = {.a = -1}; "
+      "/* 8 1 struct S m[0].a */\n"
+      "const __typeof__(((struct S *)0)->m[0]) subc_bit_0_0 = {.a = (unsigned __int128)1 << 0};\n"
+      "const struct S subc_ones_1 = {.b = -1}; /* 99 2 struct S b */\n"
+      "const struct S subc_bit_1_0 = {.b = (unsigned __int128)1 << 0};\n"
+      "const struct S subc_bit_1_1 = {.b = (unsigned __int128)1 << 1};\n"
+      "const T subc_ones_2 = {.t = -1}; /* 0 1 T t */\n"
+      "const T subc_bit_2_0 = {.t = (unsigned __int128)1 << 0};\n");
+  checkBitFields("struct S { int a; int : 3; };\n", "", "# 1 \"subc-bit-fields\"\n");
+  checkBitFields(
+      "struct S { int a : 3; };\nint y = undeclared;\n",
+      "error 2:9 use of undeclared identifier 'undeclared'",
+      "");
+}
+
 /// \param text A text.
 /// \return its number of lines.
 static size_t lineCount(const char *text) {
@@ -427,6 +481,7 @@ int test_layout_assert_main(void) {
   testEnumsIncremented();
   testEnumsIncrementedThenWritten();
   testErrors();
+  testBitFields();
   testLinear();
   printf("\nAll LayoutAssert tests passed!\n");
   return 0;

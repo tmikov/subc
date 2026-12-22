@@ -3,9 +3,10 @@
 // The layout assertions: `_Static_assert`s on the size and alignment of each tag and typedef, the
 // offset of each named member that is not a bit-field, and the value and type of each
 // enumeration constant (two assertions on the type, for the Clangs of the two typing rules,
-// where the rules differ: a constant that fits `int` beside one that does not). tests/layout/check_layout_assertions.py compiles them after this file's
-// preprocessed text with GCC and Clang, which must accept every one except those named here,
-// where Clang differs from GCC, subc's reference on Linux (Clang makes the enumeration 8 bytes):
+// where the rules differ: a constant that fits `int` beside one that does not).
+// tests/layout/check_layout_assertions.py compiles them after this file's preprocessed text with
+// GCC and Clang, which must accept every one except those named here, where Clang differs from
+// GCC, subc's reference on Linux (Clang makes the enumeration 8 bytes):
 // LAYOUT-DIFFERS: x86_64-linux-gnu sizeof enum N
 // LAYOUT-DIFFERS: x86_64-linux-gnu _Alignof enum N
 

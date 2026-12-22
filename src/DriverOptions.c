@@ -90,6 +90,7 @@ int DriverOptions_init(DriverOptions *opts, int argc, char *argv[]) {
   opts->tokenStreamOnly = false;
   opts->dumpDecls = false;
   opts->layoutAsserts = false;
+  opts->bitFieldObjects = false;
   opts->dumpMacros = false;
   opts->undef = false;
   opts->verbose = false;
@@ -215,6 +216,8 @@ int DriverOptions_init(DriverOptions *opts, int argc, char *argv[]) {
       opts->dumpDecls = true;
     } else if (strcmp(argv[arg], "-Xsubc-layout-asserts") == 0) {
       opts->layoutAsserts = true;
+    } else if (strcmp(argv[arg], "-Xsubc-bit-field-objects") == 0) {
+      opts->bitFieldObjects = true;
     } else if (strcmp(argv[arg], "-dM") == 0) {
       opts->dumpMacros = true;
     } else if (strcmp(argv[arg], "-undef") == 0) {
