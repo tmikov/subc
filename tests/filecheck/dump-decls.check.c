@@ -30,11 +30,8 @@ struct S {
 // CHECK-NEXT:   member flags 'unsigned int' bit-offset=96 width=5
 // CHECK-NEXT:   member (unnamed bit-field) 'int' bit-offset=128 width=0
 // CHECK-NEXT:   member tail 'char[]' offset=16
-// CHECK-NEXT: struct (unnamed) 'struct (unnamed struct at {{.*}})' none definition {{.*}}
-// CHECK-NEXT:   member x 'int' offset=0
-// CHECK: union (unnamed)
-// CHECK-NEXT:   member s 'short' offset=0
-// CHECK-NEXT:   member raw 'char[4]' offset=0
+// CHECK-NEXT: struct (unnamed) 'struct (unnamed struct at {{.*}})' none definition {{.*}} size=8 align=4
+// CHECK-NEXT: union (unnamed) 'union (unnamed union at {{.*}})' none definition {{.*}} size=4 align=2
 enum E { A, B = -5, C = 0x123456789 };
 // CHECK-NEXT: enum E 'enum E' none definition [[@LINE-1]]:6 size=8 align=8
 // CHECK-NEXT:   enum-const A 'int' = 0

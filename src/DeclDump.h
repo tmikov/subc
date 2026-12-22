@@ -33,8 +33,11 @@
 ///     enum-const <name> '<type>' = <value> [invalid]
 ///
 /// The members of an anonymous member are indented under it, and all offsets are from the start
-/// of the structure or union of the definition. Under a function its parameters:
-/// `param <name|(unnamed)> '<type>' [invalid]`.
+/// of the structure or union of the definition. They are listed there only: the line of the
+/// definition of the anonymous member's type has no members under it, so that nested anonymous
+/// members are listed once. Under a function its parameters:
+/// `param <name|(unnamed)> '<type>' [invalid]`, those of its type, unnamed, where the
+/// declaration writes none (`F f;` after `typedef int F(int);`).
 ///
 /// The initializer of an object is indented under it: `init <expr>` for an expression,
 /// `string <literal> length=N` for a string literal that initializes an array (N the characters
@@ -49,7 +52,11 @@
 ///
 /// A node that several places of the initializers hold (Init_isShared()) is written once: its
 /// first line ends in `#N`, N counting from 1 in the dump, and every later place says only
-/// `-> #N`. So the output is linear in the number of nodes.
+/// `-> #N`. Consecutive subobjects of a list that all refer to written nodes are one line, with
+/// the numbers of the first and of the last (`.b...z -> #3...#27`; the ones between are not
+/// named); ` and zero` says that holes lie among them, ` and kept` that subobjects a list of
+/// changes does not set do. So a copy of a list that a change made costs lines for what it
+/// changes only, and the output is linear in the source.
 
 #include "Sema.h"
 #include "StringBuffer.h"

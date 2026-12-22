@@ -26,7 +26,6 @@ _Complex double z = {1.0};
 struct R { int a, b, c; int : 3; int d; struct { int e; }; };
 // CHECK-NEXT: struct R
 // CHECK: struct (unnamed)
-// CHECK-NEXT:   member e 'int' offset=0
 struct R r = {.a = 1, .e = 2};
 // CHECK-NEXT: var r 'struct R' external definition [[@LINE-1]]:10 size=24 align=4
 // CHECK-NEXT:   init-list 'struct R'

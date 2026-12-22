@@ -56,9 +56,7 @@ static void testTags(void) {
       "  member (unnamed bit-field) 'int' bit-offset=67 width=2\n"
       "  member d 'int' bit-offset=69 width=4\n"
       "union (unnamed) 'union (unnamed union at test.c:1:20)' none definition 1:20 size=4 "
-      "align=4\n"
-      "  member i 'int' offset=0\n"
-      "  member f 'float' offset=0\n");
+      "align=4\n");
   checkDump(
       "enum E { A = -1, B = 0x100000000 };",
       "",
@@ -217,6 +215,112 @@ static void testUpdateHoles(void) {
       "          [2] init 5\n");
 }
 
+/// A function whose declaration writes no parameters has those of its type.
+static void testParameters(void) {
+  checkDump(
+      "typedef int F(int, char *); F f; int g(long); int g();",
+      NULL,
+      "typedef F 'int (int, char *)' none 1:13\n"
+      "function f 'F' (aka 'int (int, char *)') external 1:31\n"
+      "  param (unnamed) 'int'\n"
+      "  param (unnamed) 'char *'\n"
+      "function g 'int (long)' external 1:38\n"
+      "  param (unnamed) 'long'\n"
+      "function g 'int (long)' external 1:51\n"
+      "  param (unnamed) 'long'\n");
+}
+
+/// Consecutive references to written nodes are one line.
+static void testReferenceRuns(void) {
+  checkDump(
+      "struct T { int a, b, c, d; } t[3] = {[0 ... 2] = {1, 2, 3, 4}, [1].b = 5};",
+      NULL,
+      "struct T 'struct T' none definition 1:8 size=16 align=4\n"
+      "  member a 'int' offset=0\n"
+      "  member b 'int' offset=4\n"
+      "  member c 'int' offset=8\n"
+      "  member d 'int' offset=12\n"
+      "var t 'struct T[3]' external definition 1:30 size=48 align=4\n"
+      "  init-list 'struct T[3]'\n"
+      "    [0] init-list 'struct T' #1\n"
+      "      .a init 1 #2\n"
+      "      .b init 2\n"
+      "      .c init 3 #3\n"
+      "      .d init 4 #4\n"
+      "    [1] init-list 'struct T'\n"
+      "      .a -> #2\n"
+      "      .b init 5\n"
+      "      .c...d -> #3...#4\n"
+      "    [2] -> #1\n");
+  // Holes among the references, and after the last one.
+  checkDump(
+      "struct T { int a, b, c, d, e; } t[3] = {[0 ... 2] = {.a = 1, .c = 3}, [1].e = 5};",
+      NULL,
+      "struct T 'struct T' none definition 1:8 size=20 align=4\n"
+      "  member a 'int' offset=0\n"
+      "  member b 'int' offset=4\n"
+      "  member c 'int' offset=8\n"
+      "  member d 'int' offset=12\n"
+      "  member e 'int' offset=16\n"
+      "var t 'struct T[3]' external definition 1:33 size=60 align=4\n"
+      "  init-list 'struct T[3]'\n"
+      "    [0] init-list 'struct T' #1\n"
+      "      .a init 1 #2\n"
+      "      .b zero\n"
+      "      .c init 3 #3\n"
+      "    [1] init-list 'struct T'\n"
+      "      .a...c -> #2...#3 and zero\n"
+      "      .d zero\n"
+      "      .e init 5\n"
+      "    [2] -> #1\n");
+  // A copy of a list of changes: what it does not set keeps its value.
+  checkDump(
+      "struct A { int a, b, c, d; };\n"
+      "struct B { struct A s; } x[3] = {[0 ... 2] = {.s = (struct A){0}, .s.a = 1, .s.c = 3}, "
+      "[1].s.d = 4};",
+      NULL,
+      "struct A 'struct A' none definition 1:8 size=16 align=4\n"
+      "  member a 'int' offset=0\n"
+      "  member b 'int' offset=4\n"
+      "  member c 'int' offset=8\n"
+      "  member d 'int' offset=12\n"
+      "struct B 'struct B' none definition 2:8 size=16 align=4\n"
+      "  member s 'struct A' offset=0\n"
+      "var x 'struct B[3]' external definition 2:26 size=48 align=4\n"
+      "  init-list 'struct B[3]'\n"
+      "    [0] init-list 'struct B' #1\n"
+      "      .s update\n"
+      "        init (struct A){0} #2\n"
+      "        init-list 'struct A'\n"
+      "          .a init 1 #3\n"
+      "          .c init 3 #4\n"
+      "    [1] init-list 'struct B'\n"
+      "      .s update\n"
+      "        -> #2\n"
+      "        init-list 'struct A'\n"
+      "          .a...c -> #3...#4 and kept\n"
+      "          .d init 4\n"
+      "    [2] -> #1\n");
+  // Elements, too.
+  checkDump(
+      "struct A { int v[4]; } t[2] = {[0 ... 1] = {{1, 2, 3, 4}}, [1].v[3] = 9};",
+      NULL,
+      "struct A 'struct A' none definition 1:8 size=16 align=4\n"
+      "  member v 'int[4]' offset=0\n"
+      "var t 'struct A[2]' external definition 1:24 size=32 align=4\n"
+      "  init-list 'struct A[2]'\n"
+      "    [0] init-list 'struct A'\n"
+      "      .v init-list 'int[4]'\n"
+      "        [0] init 1 #1\n"
+      "        [1] init 2 #2\n"
+      "        [2] init 3 #3\n"
+      "        [3] init 4\n"
+      "    [1] init-list 'struct A'\n"
+      "      .v init-list 'int[4]'\n"
+      "        [0...2] -> #1...#3\n"
+      "        [3] init 9\n");
+}
+
 /// \param text A text.
 /// \return the number of lines in it.
 static size_t lineCount(const char *text) {
@@ -280,6 +384,43 @@ static void testSharedNodes(void) {
   StringBuffer_done(&src);
 }
 
+/// Copies of a large shared list, each with one member changed, and deeply nested anonymous
+/// members: lines in proportion to the source.
+static void testLinear(void) {
+  enum { MEMBERS = 100, OVERRIDES = 100, DEPTH = 50 };
+  StringBuffer src, out;
+  StringBuffer_init(&src);
+  StringBuffer_init(&out);
+  // Each copy changes a member of its own; half the members are holes.
+  StringBuffer_append(&src, "struct T { int m0");
+  for (int i = 1; i < MEMBERS; ++i)
+    StringBuffer_appendSprintf(&src, ", m%d", i);
+  StringBuffer_appendSprintf(&src, "; } t[%d] = {[0 ... %d] = {", 2 * OVERRIDES, 2 * OVERRIDES - 1);
+  for (int i = 0; i < MEMBERS; i += 2)
+    StringBuffer_appendSprintf(&src, ".m%d = 1, ", i);
+  StringBuffer_append(&src, "}");
+  for (int i = 0; i < OVERRIDES; ++i)
+    StringBuffer_appendSprintf(&src, ", [%d].m%d = 2", 2 * i, i % MEMBERS);
+  StringBuffer_append(&src, "};");
+  dumpSource(src.data, NULL, &out);
+  printf("  %d copies: %zu lines\n", (int)OVERRIDES, lineCount(out.data));
+  TEST_ASSERT(lineCount(out.data) < 3 * MEMBERS + 8 * OVERRIDES, "linear in the overrides");
+
+  StringBuffer_clear(&src);
+  StringBuffer_clear(&out);
+  for (int i = 0; i < DEPTH; ++i)
+    StringBuffer_appendSprintf(&src, "struct { int x%d; ", i);
+  for (int i = 0; i < DEPTH - 1; ++i)
+    StringBuffer_append(&src, "}; ");
+  StringBuffer_append(&src, "} v;");
+  dumpSource(src.data, "", &out);
+  printf("  %d levels: %zu lines\n", (int)DEPTH, lineCount(out.data));
+  // A line per definition, and two per level under the outermost one.
+  TEST_ASSERT(lineCount(out.data) < 3 * DEPTH + 4, "each member listed once");
+  StringBuffer_done(&out);
+  StringBuffer_done(&src);
+}
+
 int test_decl_dump_main(void) {
   printf("=== DeclDump Unit Tests ===\n\n");
   testTags();
@@ -287,6 +428,9 @@ int test_decl_dump_main(void) {
   testInitializers();
   testUpdateHoles();
   testSharedNodes();
+  testParameters();
+  testReferenceRuns();
+  testLinear();
   printf("\nAll DeclDump tests passed!\n");
   return 0;
 }

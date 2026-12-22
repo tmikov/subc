@@ -1,7 +1,7 @@
 // RUN: %subc --target=arm64-apple-macos -fsyntax-only -Xsubc-dump-decls %s | %filecheck %s
 
 // Layouts in the dump are the target's: `long double` is `double` there, and a zero-width
-// unnamed bit-field aligns nothing as GCC on AArch64 has it.
+// unnamed bit-field gives its record no alignment, unlike GCC on AArch64 Linux.
 
 struct L { char c; long double d; };
 // CHECK: struct L 'struct L' none definition [[@LINE-1]]:8 size=16 align=8

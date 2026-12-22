@@ -26,8 +26,9 @@ typedef struct Dump {
   UintptrVoidTable shared_;
   /// The number of shared nodes written.
   size_t sharedCount_;
-  /// The constants the definitions of the enumerations list.
-  UintptrVoidTable listed_;
+  /// The declarations whose contents the lines of another show (see noteShownElsewhere()): the
+  /// constants of the enumerations and the definitions of the types of anonymous members.
+  UintptrVoidTable shownElsewhere_;
   /// The stack of the walk of an initializer (InitLine), the next line on top.
   GrowableBuffer lines_;
   /// The subobjects of the list being walked (InitLine), in layout order.
@@ -57,6 +58,9 @@ typedef struct InitLine {
   uint64_t first, last;
   /// LABEL_MEMBER: the first and the last member, NULL for an anonymous one.
   const UniqString *name, *lastName;
+  /// Whether, in a list of changes, subobjects that keep their values lie between this one and
+  /// the one before it.
+  bool afterKept;
 } InitLine;
 
 /// Start a line.
@@ -94,6 +98,14 @@ static void appendValue(Dump *d, const Decl *c) {
   ConstValue_format(d->s_->types, &v, d->out_);
 }
 
+/// \param m A member.
+/// \return whether it is an anonymous structure or union, whose members are listed under it.
+static bool isAnonymousRecord(const RecordMember *m) {
+  TypeKind k = QualType_kind(m->type);
+  return !m->name && m->bitWidth < 0 && (k == TY_STRUCT || k == TY_UNION) &&
+      QualType_isComplete(m->type);
+}
+
 /// Append the lines of the members of a structure or union, those of anonymous members indented
 /// under them.
 ///
@@ -118,15 +130,13 @@ static void dumpMembers(Dump *d, QualType record, unsigned depth, uint64_t base)
                         : "(unnamed bit-field)");
     appendType(d, m->type);
     if (placed && m->bitWidth >= 0)
-      StringBuffer_appendSprintf(
-          d->out_, " bit-offset=%" PRIu64 " width=%d", offset, m->bitWidth);
+      StringBuffer_appendSprintf(d->out_, " bit-offset=%" PRIu64 " width=%d", offset, m->bitWidth);
     else if (placed)
       StringBuffer_appendSprintf(d->out_, " offset=%" PRIu64, offset / 8);
     if (m->decl && m->decl->invalid)
       StringBuffer_append(d->out_, " invalid");
     StringBuffer_pushBack(d->out_, '\n');
-    TypeKind k = QualType_kind(m->type);
-    if (anonymous && (k == TY_STRUCT || k == TY_UNION) && QualType_isComplete(m->type))
+    if (isAnonymousRecord(m))
       dumpMembers(d, m->type, depth + 1, offset);
   }
 }
@@ -147,7 +157,7 @@ static void addChild(Dump *d, const InitLine *line) {
 /// \param depth The levels of indentation of the lines.
 static void collectMembers(Dump *d, const Init *init, unsigned depth) {
   size_t count = RecordType_memberCount(init->type);
-  InitLine hole = {NULL, depth, LABEL_MEMBER, 0, 0, NULL, NULL};
+  InitLine hole = {NULL, depth, LABEL_MEMBER, 0, 0, NULL, NULL, false};
   bool anyHole = false, anySet = false;
   for (size_t i = 0; i < count; ++i) {
     const RecordMember *m = RecordType_member(init->type, i);
@@ -164,11 +174,12 @@ static void collectMembers(Dump *d, const Init *init, unsigned depth) {
       anyHole = true;
       continue;
     }
-    if (anyHole && anySet && !init->keepHoles)
+    bool between = anyHole && anySet;
+    if (between && !init->keepHoles)
       addChild(d, &hole);
     anyHole = false;
     anySet = true;
-    InitLine line = {slot, depth, LABEL_MEMBER, i, i, m->name, m->name};
+    InitLine line = {slot, depth, LABEL_MEMBER, i, i, m->name, m->name, between && init->keepHoles};
     addChild(d, &line);
   }
 }
@@ -182,7 +193,7 @@ static void collectMembers(Dump *d, const Init *init, unsigned depth) {
 static void collectElements(Dump *d, const Init *init, unsigned depth) {
   TypeKind k = QualType_kind(init->type);
   Label label = k == TY_ARRAY || k == TY_COMPLEX ? LABEL_ELEMENT : LABEL_NONE;
-  InitLine run = {NULL, depth, label, 0, 0, NULL, NULL};
+  InitLine run = {NULL, depth, label, 0, 0, NULL, NULL, false};
   uint64_t count = Init_entryCount(init);
   for (uint64_t e = 0; e < count; ++e) {
     uint64_t first, last;
@@ -195,10 +206,12 @@ static void collectElements(Dump *d, const Init *init, unsigned depth) {
     }
     if (run.init) {
       addChild(d, &run);
-      if (first > run.last + 1 && !init->keepHoles) {
-        InitLine hole = {NULL, depth, label, run.last + 1, first - 1, NULL, NULL};
+      bool between = first > run.last + 1;
+      if (between && !init->keepHoles) {
+        InitLine hole = {NULL, depth, label, run.last + 1, first - 1, NULL, NULL, false};
         addChild(d, &hole);
       }
+      run.afterKept = between && init->keepHoles;
     }
     run.init = slot;
     run.first = first;
@@ -216,8 +229,8 @@ static void collectElements(Dump *d, const Init *init, unsigned depth) {
 static void pushChildren(Dump *d, const Init *init, unsigned depth) {
   d->children_.used = 0;
   if (init->kind == INIT_UPDATE) {
-    InitLine base = {init->u.update.base, depth, LABEL_NONE, 0, 0, NULL, NULL};
-    InitLine updater = {init->u.update.updater, depth, LABEL_NONE, 0, 0, NULL, NULL};
+    InitLine base = {init->u.update.base, depth, LABEL_NONE, 0, 0, NULL, NULL, false};
+    InitLine updater = {init->u.update.updater, depth, LABEL_NONE, 0, 0, NULL, NULL, false};
     addChild(d, &base);
     addChild(d, &updater);
   } else if (QualType_kind(init->type) == TY_STRUCT) {
@@ -227,15 +240,14 @@ static void pushChildren(Dump *d, const Init *init, unsigned depth) {
     const Init *slot = i == SIZE_MAX ? NULL : Init_slot(init, i);
     if (slot) {
       const UniqString *name = RecordType_member(init->type, i)->name;
-      InitLine line = {slot, depth, LABEL_MEMBER, i, i, name, name};
+      InitLine line = {slot, depth, LABEL_MEMBER, i, i, name, name, false};
       addChild(d, &line);
     }
   } else {
     collectElements(d, init, depth);
   }
   for (size_t at = d->children_.used; at; at -= sizeof(InitLine))
-    GrowableBuffer_append(
-        &d->lines_, d->children_.data + at - sizeof(InitLine), sizeof(InitLine));
+    GrowableBuffer_append(&d->lines_, d->children_.data + at - sizeof(InitLine), sizeof(InitLine));
 }
 
 /// \param name The name of a member, NULL for an anonymous one.
@@ -267,13 +279,66 @@ static void appendLabel(Dump *d, const InitLine *line) {
   }
 }
 
+/// \param d The dump.
+/// \param init A node.
+/// \return the number it was written with, or 0 if it was not written yet or is not shared.
+static size_t writtenNumber(Dump *d, const Init *init) {
+  if (!Init_isShared(init))
+    return 0;
+  UintptrVoidTableEntry *entry = UintptrVoidTable_find(&d->shared_, (uintptr_t)init);
+  return entry ? (size_t)(uintptr_t)entry->value : 0;
+}
+
+/// Write the line of a subobject whose node was written already, taking with it the subobjects
+/// after it in the same list that refer to written nodes too, and the holes between them. So a
+/// copy of a list costs lines for what it changes, not for what it has.
+///
+/// \param d The dump.
+/// \param line The line, taken off the stack; its indentation is written.
+/// \param number The number of its node.
+static void writeReferences(Dump *d, InitLine *line, size_t number) {
+  size_t last = number;
+  bool zero = false, kept = false, pendingZero = false, pendingKept = false;
+  for (size_t at = d->lines_.used; line->label != LABEL_NONE && at;) {
+    at -= sizeof(InitLine);
+    InitLine next;
+    memcpy(&next, d->lines_.data + at, sizeof(next));
+    // A line that is indented less is not of this list.
+    if (next.depth != line->depth || next.label != line->label)
+      break;
+    pendingKept = pendingKept || next.afterKept;
+    if (!next.init) {
+      pendingZero = true;
+      continue;
+    }
+    size_t k = writtenNumber(d, next.init);
+    if (!k)
+      break;
+    line->last = next.last;
+    line->lastName = next.lastName;
+    last = k;
+    zero = zero || pendingZero;
+    kept = kept || pendingKept;
+    d->lines_.used = at;
+  }
+  appendLabel(d, line);
+  StringBuffer_appendSprintf(d->out_, "-> #%zu", number);
+  if (last != number)
+    StringBuffer_appendSprintf(d->out_, "...#%zu", last);
+  if (zero)
+    StringBuffer_append(d->out_, " and zero");
+  if (kept)
+    StringBuffer_append(d->out_, " and kept");
+  StringBuffer_pushBack(d->out_, '\n');
+}
+
 /// Append the lines of an initializer.
 ///
 /// \param d The dump.
 /// \param init The tree.
 /// \param depth The levels of indentation of its first line.
 static void dumpInit(Dump *d, const Init *init, unsigned depth) {
-  InitLine root = {init, depth, LABEL_NONE, 0, 0, NULL, NULL};
+  InitLine root = {init, depth, LABEL_NONE, 0, 0, NULL, NULL, false};
   d->lines_.used = 0;
   GrowableBuffer_append(&d->lines_, &root, sizeof(root));
   while (d->lines_.used) {
@@ -281,8 +346,13 @@ static void dumpInit(Dump *d, const Init *init, unsigned depth) {
     InitLine line;
     memcpy(&line, d->lines_.data + d->lines_.used, sizeof(line));
     indent(d, line.depth);
-    appendLabel(d, &line);
     const Init *n = line.init;
+    size_t written = n ? writtenNumber(d, n) : 0;
+    if (written) {
+      writeReferences(d, &line, written);
+      continue;
+    }
+    appendLabel(d, &line);
     if (!n) {
       StringBuffer_append(d->out_, "zero\n");
       continue;
@@ -292,10 +362,7 @@ static void dumpInit(Dump *d, const Init *init, unsigned depth) {
       bool inserted;
       UintptrVoidTableEntry *entry =
           UintptrVoidTable_insertKey(&d->shared_, (uintptr_t)n, &inserted);
-      if (!inserted) {
-        StringBuffer_appendSprintf(d->out_, "-> #%zu\n", (size_t)(uintptr_t)entry->value);
-        continue;
-      }
+      assert(inserted && "a written node is a reference");
       number = ++d->sharedCount_;
       entry->value = (void *)(uintptr_t)number;
     }
@@ -457,12 +524,23 @@ static void dumpDecl(Dump *d, const Decl *decl) {
       appendType(d, p->type);
       StringBuffer_append(out, p->invalid ? " invalid\n" : "\n");
     }
+    // Declared with no parameters written (through a typedef of a function type, or with `()`
+    // after a prototype): those of its type.
+    if (!decl->u.function.paramCount && QualType_kind(decl->type) == TY_FUNCTION) {
+      size_t count = FunctionType_paramCount(decl->type);
+      for (size_t i = 0; i < count; ++i) {
+        StringBuffer_append(out, "  param (unnamed)");
+        appendType(d, FunctionType_paramAsWritten(decl->type, i));
+        StringBuffer_pushBack(out, '\n');
+      }
+    }
     break;
   case DECL_TAG:
     if (decl->first->u.tag.definition != decl)
       break;
     if (QualType_kind(decl->type) != TY_ENUM) {
-      if (QualType_isComplete(decl->type))
+      if (QualType_isComplete(decl->type) &&
+          !UintptrVoidTable_find(&d->shownElsewhere_, (uintptr_t)decl))
         dumpMembers(d, decl->type, 1, 0);
       break;
     }
@@ -479,18 +557,32 @@ static void dumpDecl(Dump *d, const Decl *decl) {
   }
 }
 
-/// Note the constants the definitions of the enumerations of the file scope list.
+/// Note the declarations of the file scope whose contents the lines of another show: the
+/// constants each definition of an enumeration lists, and the definition of the type of each
+/// anonymous member, whose members its structure or union lists.
 ///
 /// \param d The dump.
 /// \param count The number of declarations of the file scope.
-static void noteListedConstants(Dump *d, size_t count) {
+static void noteShownElsewhere(Dump *d, size_t count) {
   for (size_t i = 0; i < count; ++i) {
     const Decl *decl = Scope_fileDecl(&d->s_->scopes, i);
-    if (decl->kind != DECL_TAG || QualType_kind(decl->type) != TY_ENUM ||
-        decl->first->u.tag.definition != decl)
+    if (decl->kind != DECL_TAG || decl->first->u.tag.definition != decl)
       continue;
-    for (unsigned c = 0; c < decl->u.tag.childCount; ++c)
-      UintptrVoidTable_set(&d->listed_, (uintptr_t)decl->u.tag.children[c], NULL);
+    if (QualType_kind(decl->type) == TY_ENUM) {
+      for (unsigned c = 0; c < decl->u.tag.childCount; ++c)
+        UintptrVoidTable_set(&d->shownElsewhere_, (uintptr_t)decl->u.tag.children[c], NULL);
+      continue;
+    }
+    if (!QualType_isComplete(decl->type))
+      continue;
+    size_t members = RecordType_memberCount(decl->type);
+    for (size_t m = 0; m < members; ++m) {
+      const RecordMember *member = RecordType_member(decl->type, m);
+      if (isAnonymousRecord(member)) {
+        const Decl *nested = TagType_decl(member->type)->u.tag.definition;
+        UintptrVoidTable_set(&d->shownElsewhere_, (uintptr_t)nested, NULL);
+      }
+    }
   }
 }
 
@@ -500,23 +592,23 @@ void DeclDump_print(Sema *s, StringBuffer *out) {
   d.out_ = out;
   d.sharedCount_ = 0;
   UintptrVoidTable_initWithCapacity(&d.shared_, 8);
-  UintptrVoidTable_initWithCapacity(&d.listed_, 8);
+  UintptrVoidTable_initWithCapacity(&d.shownElsewhere_, 8);
   GrowableBuffer_init(&d.lines_, 16 * sizeof(InitLine));
   GrowableBuffer_init(&d.children_, 16 * sizeof(InitLine));
 
   size_t count = Scope_fileDeclCount(&s->scopes);
-  noteListedConstants(&d, count);
+  noteShownElsewhere(&d, count);
   for (size_t i = 0; i < count; ++i) {
     const Decl *decl = Scope_fileDecl(&s->scopes, i);
     if (decl->implicit)
       continue;
-    if (decl->kind == DECL_ENUM_CONST && UintptrVoidTable_find(&d.listed_, (uintptr_t)decl))
+    if (decl->kind == DECL_ENUM_CONST && UintptrVoidTable_find(&d.shownElsewhere_, (uintptr_t)decl))
       continue;
     dumpDecl(&d, decl);
   }
 
   GrowableBuffer_done(&d.children_);
   GrowableBuffer_done(&d.lines_);
-  UintptrVoidTable_done(&d.listed_);
+  UintptrVoidTable_done(&d.shownElsewhere_);
   UintptrVoidTable_done(&d.shared_);
 }
