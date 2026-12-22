@@ -282,11 +282,18 @@ static void zeroValue(Evaluation *ev, QualType type, NodeResult *r) {
   ConstValue_convert(tt, &zero, type, &r->value, &d);
 }
 
+Init *SemaConst_unbracedPart(Init *part) {
+  while (part && part->kind == INIT_LIST && QualType_kind(part->type) != TY_COMPLEX)
+    part = Init_slot(part, 0);
+  return part;
+}
+
 bool SemaConst_complexOfList(TypeTable *tt, const Init *list, QualType type, ConstValue *out) {
   QualType partType = ComplexType_element(type);
   ConstValue parts[2];
   for (unsigned i = 0; i < 2; ++i) {
-    const Init *part = i < Init_entryCount(list) ? Init_slot(list, i) : NULL;
+    const Init *part =
+        SemaConst_unbracedPart(i < Init_entryCount(list) ? Init_slot(list, i) : NULL);
     ConstDetail d;
     SemaConst_startDetail(&d);
     ConstValue zero;
