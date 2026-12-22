@@ -37,6 +37,8 @@ FAKE_MODE changes what the compilers do when they compile (not when they are pro
   hang-child    the first compilation to create the file FAKE_CHILD_PID starts a process that
                 sleeps 30 seconds, writes its pid to that file, and sleeps 30 seconds; the
                 others are as in good;
+  orphan-child  the first compilation to create the file FAKE_CHILD_PID starts a process that
+                sleeps 30 seconds, writes its pid to that file, and goes on as in good;
   hang-probe    sleeps 30 seconds on the check script's probes, else as in good;
   probe-broken  fails both probes with an error that is not their assertion's, else as in good.
 and what subc does: subc-malformed adds a line that is no assertion; subc-no-error accepts a
@@ -193,6 +195,16 @@ def compiler(name, args):
         os.kill(os.getpid(), signal.SIGKILL)
     if mode == "hang":
         time.sleep(30)
+    if mode == "orphan-child":
+        try:
+            fd = os.open(os.environ["FAKE_CHILD_PID"], os.O_WRONLY | os.O_CREAT | os.O_EXCL)
+        except FileExistsError:
+            fd = None
+        if fd is not None:
+            child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"],
+                                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            os.write(fd, str(child.pid).encode())
+            os.close(fd)
     if mode == "hang-child":
         try:
             fd = os.open(os.environ["FAKE_CHILD_PID"], os.O_WRONLY | os.O_CREAT | os.O_EXCL)

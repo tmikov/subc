@@ -64,12 +64,12 @@ assertion, a process that fails or exceeds its time limit, fails the check; so d
 its target, when that compiler is there.
 
 Each process runs with a time limit, in a session of its own that is killed whole when the limit
-is exceeded (so that no `cc1` outlives its driver), and, on Linux, with an address space of 4 GB
-at most; but a subc built with a sanitizer, which reserves terabytes of address space, runs
-without that limit. The inputs are checked by worker processes, each with one thread, which
-start the processes. subc runs with SDKROOT set to the constructed SDK of the FileCheck tests and
-without MACOSX_DEPLOYMENT_TARGET, as the FileCheck tests run it; the compilers get the caller's
-environment.
+is exceeded or the process exits (so that no `cc1` outlives its driver), and, on Linux, with an
+address space of 4 GB at most; but a subc built with a sanitizer, which reserves terabytes of
+address space, runs without that limit. The inputs are checked by worker processes, each with
+one thread, which start the processes. subc runs with SDKROOT set to the constructed SDK of the
+FileCheck tests and without MACOSX_DEPLOYMENT_TARGET, as the FileCheck tests run it; the
+compilers get the caller's environment.
 Prints the compilers of each target, one line per disagreement and per failure, and a summary;
 exits 1 if anything failed, 2 on bad arguments.
 """
@@ -165,7 +165,8 @@ class Runner:
     def run_all(self, cmds, limit_memory=True, subc=False):
         """Run the commands at once, each as run() does, within one time limit; return their
         results in order. Their output goes to files, so that none waits for its pipe to be
-        read."""
+        read. Once a command has exited, its session is killed, so that nothing it started
+        outlives it."""
         started = []
         for cmd in cmds:
             out, err = tempfile.TemporaryFile(), tempfile.TemporaryFile()
@@ -194,6 +195,7 @@ class Runner:
                     results.append((None, "", f"`{' '.join(cmd)}` ran out of time "
                                                 f"({self.timeout} s)"))
                     continue
+                kill_session(p)  # whatever it started and left running
                 text = []
                 for f in (out, err):
                     f.seek(0)

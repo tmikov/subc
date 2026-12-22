@@ -461,6 +461,28 @@ def case_environments(c: Case) -> None:
           "the environments: the probes answer as Clang 18", detail(p))
 
 
+def gone(pid: int) -> bool:
+    """Whether the process pid is gone within 5 seconds; kill it if not."""
+    for _ in range(50):
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return True
+        time.sleep(0.1)
+    os.kill(pid, 9)
+    return False
+
+
+def case_session_reaped(c: Case) -> None:
+    # A compiler that exits leaves nothing it started behind.
+    pid_file = os.path.join(c.tmp, "child.pid")
+    p = c.run({"FAKE_MODE": "orphan-child", "FAKE_CHILD_PID": pid_file})
+    expect_ok(c, "a compiler that leaves a child", p)
+    with open(pid_file) as f:
+        pid = int(f.read())
+    check(gone(pid), "the child of a compiler that exited is killed")
+
+
 def case_session_killed(c: Case) -> None:
     # A compiler out of time is killed with the processes it started.
     pid_file = os.path.join(c.tmp, "child.pid")
@@ -544,6 +566,7 @@ CASES = [
     ("joined_options", case_joined_options),
     ("environments", case_environments),
     ("session_killed", case_session_killed),
+    ("session_reaped", case_session_reaped),
     ("worker_processes", case_worker_processes),
     ("address_limit", case_address_limit),
     ("sanitized_subc", case_sanitized_subc),
