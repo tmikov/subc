@@ -24,7 +24,7 @@
 - `c99core` rules: no mutable global state, no process-wide state, no host `__int128`, host floating arithmetic only in `ConstFloatHost.c`, the floating-point environment and `errno` only through `FloatEnv`. `DeclDump` and `LayoutAssert` write into a caller's `StringBuffer`, never to a `FILE *`.
 - The build uses `-Wall -Wextra -Werror`: zero warnings with gcc, clang and Apple clang 21.
 - **Diagnostics follow Clang 18 exactly** (text, severity, caret column, notes, kind under `-pedantic`/`-pedantic-errors`/`-w`/`__extension__`, silence in a system header): the table is the reference; a case it lacks is measured with Clang 18 and added to the FileCheck tests.
-- **Memory:** every clang, gcc or subc run on generated, large or pathological input, and every timing script, runs as `timeout 60 prlimit --as=4000000000 ...`.
+- **Memory:** every clang, gcc or subc run on generated, large or pathological input, and every timing script, runs as `timeout 60 prlimit --as=4000000000 ...` from the shell; the ctest's Python runner meets the same rule with its own timeout and, on Linux, `RLIMIT_AS` (Task 3, Step 6).
 - **FileCheck tests pin `--target=`** whenever their output depends on the target.
 - Run `./utils/format.sh` before each commit. No line over 100 columns, except RUN and CHECK lines.
 - Comments and the names of tests describe the code; they do not refer to a plan, task, review, part, stage or section.
@@ -122,7 +122,7 @@ _Static_assert(sizeof(struct S) == 48, "sizeof struct S");
 _Static_assert(_Alignof(struct S) == 4, "_Alignof struct S");
 _Static_assert(__builtin_offsetof(struct S, m.c) == 20, "offsetof struct S m.c");
 _Static_assert((unsigned long long)(B) == 0xffffffffffffffffULL && ((B) <= 0) == 1, "value B");
-_Static_assert(_Generic(B, int: 1, default: 0), "type B");
+_Static_assert(_Generic(B, int: 1, default: 0), "clang: type B");
 ```
 
 - Enumeration constants are walked on their own: every valid file-scope `DECL_ENUM_CONST` gets its value and type assertions, whether or not its enumeration is named or typedef'd (`enum { A = 1 };` asserts `A`).
