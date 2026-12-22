@@ -363,7 +363,8 @@ def parse_output(text, whose="its", show=str):
     output]). What is wrong calls it `WHOSE output`, and has its lines as show() gives them."""
     lines = text.splitlines()
     if not lines or lines[0] != ASSERT_MARKER:
-        return [], [], [f"{whose} output does not start with {show(ASSERT_MARKER)}"]
+        found = f": its first line is {show(lines[0])}" if lines else ": it is empty"
+        return [], [], [f"{whose} output does not start with {show(ASSERT_MARKER)}{found}"]
     if OBJECT_MARKER not in lines:
         return [], [], [f"{whose} output has no line {show(OBJECT_MARKER)}"]
     end = lines.index(OBJECT_MARKER)

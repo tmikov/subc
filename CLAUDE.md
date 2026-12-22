@@ -304,9 +304,9 @@ cmake --build cmake-build-debug --target gen-templates
   match are in `sweep-promised.txt`, the known differences with their reasons in
   `sweep-expected.txt`, and for macOS in `sweep-promised-macos.txt` and
   `sweep-expected-macos.txt`), `sweep_parse.py` (its `--parse` mode: how a header is checked, the
-  results, the recorded rejections and totals), `sweep_inventory.py` (what subc must have asserted of a
-  header, from Clang's JSON AST), `measure-layout.py` (measures the layout fixtures with GCC and
-  Clang and writes `tests/layout/expected.txt`), `measure-consteval.py` (measures the constant
+  results, the recorded rejections and totals), `sweep_inventory.py` (what subc must have asserted
+  of a header, from Clang's JSON AST), `measure-layout.py` (measures the layout fixtures with GCC
+  and Clang and writes `tests/layout/expected.txt`), `measure-consteval.py` (measures the constant
   cases with Clang 18 and writes `tests/consteval/expected.txt`; its header lists the problem
   names shared with the constant evaluator).
 - `doc/` - `CodingStyle.md`, `templ.md`, `c99-spec.md` (the C99 standard; huge, search it

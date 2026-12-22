@@ -293,7 +293,8 @@ def case_malformed(c: Case) -> None:
     p = c.run({"FAKE_MODE": "subc-no-marker"})
     expect_failed(c, "no marker of the assertions", p,
                   "FAIL fixture good --target=x86_64-linux-gnu: subc's output does not start "
-                  "with '# 1 \"subc-assertions\"'\n")
+                  "with '# 1 \"subc-assertions\"': its first line is "
+                  "'_Static_assert(sizeof(struct S) == 4, \"sizeof struct S\");'\n")
 
 
 # The assertions and the objects of a structure with a bit-field, and the bits of these objects one

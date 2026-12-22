@@ -473,11 +473,14 @@ def case_refused(c: Case) -> None:
                 "FAIL a.h: refused: exit status 4: /x/a.h:3:2: error: bad")
     expect_kind("no marker of the assertions",
                 run(stdout=text.replace('# 1 "subc-assertions"\n', "")), "refused",
-                'FAIL a.h: refused: its output does not start with # 1 "subc-assertions"')
+                'FAIL a.h: refused: its output does not start with # 1 "subc-assertions": its '
+                f'first line is {A["asserts"][0]}')
     expect_kind("no marker of the objects",
                 run(stdout=text.replace('# 1 "subc-bit-fields"\n', "")), "refused",
                 'FAIL a.h: refused: its output has no line # 1 "subc-bit-fields"')
-    expect_kind("no output", run(stdout=""), "refused")
+    expect_kind("no output", run(stdout=""), "refused",
+                'FAIL a.h: refused: its output does not start with # 1 "subc-assertions": it '
+                'is empty')
     for line in ("int x;", '_Static_assert(1, "sizeof struct S");',
                  '_Static_assert(sizeof(struct S) == 4, "sizeof struct R");'):
         expect_kind(f"`{line}` among the assertions",
@@ -797,10 +800,16 @@ def case_totals(c: Case) -> None:
         "--partial", "--write-rejected", path]), 0)
     check("the totals of a partial run: not written", sorted(written().splitlines())
           == sorted(before.splitlines()), written())
-    expect("the totals written", c.run(says, extra=["--write-rejected", path]), 0,
-           absent=("totals",))
     new = totals_line(assertions=A_ASSERTS + 2, disagreements=1, unnameable=2)
+    expect("the totals written", c.run(says, extra=["--write-rejected", path]), 0,
+           "note totals: written though worse than those recorded: "
+           + totals_line(clean=1180).split("\t")[3].strip() + " -> " + new.split("\t")[3].strip())
     check("the totals written: the lines", written() == "".join(sorted(others + [new])), written())
+    for what, old in (("the same", new), ("fewer", totals_line(
+            clean=0, assertions=1, bit_fields=1, disagreements=2, unnameable=3))):
+        c.file("new.txt", old)
+        expect(f"the totals written in the place of {what}",
+               c.run(says, extra=["--write-rejected", path]), 0, absent=("totals",))
     for line in (totals_line().replace("clean=1 ", ""), totals_line().replace("clean=1", "clean=x"),
                  totals_line().replace("clean=1", "cleaner=1"),
                  totals_line().replace("unnameable=0", "unnameable=0 unnameable=0")):

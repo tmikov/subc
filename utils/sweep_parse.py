@@ -367,6 +367,14 @@ def write_rejected(path, records, replaces):
     os.replace(path + ".new", path)
 
 
+def compare_totals(recorded, totals):
+    """[(name, new, old, whether that is worse)] of the totals, {name: number}, that are not the
+    recorded ones, the text of their line."""
+    olds = map(int, TOTALS_RE.fullmatch(recorded).groups())
+    return [(name, totals[name], old, (totals[name] < old) == fewer_is_worse)
+            for (name, fewer_is_worse), old in zip(TOTALS.items(), olds) if totals[name] != old]
+
+
 # ---------------------------------------------------------------------------------------------
 # The whole run
 
@@ -557,6 +565,10 @@ class ParseSweep:
             out.lines.append(PARTIAL_LINE)
         else:
             records[self.totals_key] = " ".join(f"{name}={n}" for name, n in totals.items())
+            old = read_rejected(path)[0].get(self.totals_key) if os.path.exists(path) else None
+            if old and any(worse for _, _, _, worse in compare_totals(old, totals)):
+                out.lines.append(f"note totals: written though worse than those recorded: {old} "
+                                 f"-> {records[self.totals_key]}")
         # The rejections of headers that were not swept stay, unless the header is gone.
         write_rejected(path, records, lambda key: self.is_mine(key) and
                        (key[2] in swept or not self.exists(key[2])))
@@ -598,12 +610,7 @@ class ParseSweep:
             out.lines.append(f"FAIL totals: not recorded for {self.target} and "
                              f"{self.totals_key[1]}: record them with --write-rejected FILE")
             return
-        recorded = map(int, TOTALS_RE.fullmatch(self.recorded_totals).groups())
-        for (name, fewer_fails), old in zip(TOTALS.items(), recorded):
-            new = totals[name]
-            if new == old:
-                continue
-            fails = (new < old) == fewer_fails
-            out.totals_failed |= fails
-            out.lines.append(f"{'FAIL' if fails else 'note'} totals: {name} {new}, "
+        for name, new, old, worse in compare_totals(self.recorded_totals, totals):
+            out.totals_failed |= worse
+            out.lines.append(f"{'FAIL' if worse else 'note'} totals: {name} {new}, "
                              f"{'fewer' if new < old else 'more'} than the {old} recorded")
