@@ -79,6 +79,10 @@ typedef struct DriverOptions {
   /// end of the source file, without the parser. A hidden option for the tests, not in the help
   /// text.
   bool tokenStreamOnly;
+  /// Whether -Xsubc-dump-decls was given: the compile modes write the dump of the declarations
+  /// (see DeclDump.h) to stdout after the parse. A hidden option for the tests, not in the help
+  /// text; nothing with -E or -Xsubc-token-stream.
+  bool dumpDecls;
   /// Whether -dM was given: print the macros instead of the preprocessed text.
   bool dumpMacros;
   /// Whether -undef was given: the macros of the target and __subc__ are not defined.

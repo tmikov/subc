@@ -291,6 +291,9 @@ void Sema_finishEnum(Sema *s, Decl *tag, const AttrList *attrs) {
   }
   if (f->invalid)
     tag->invalid = true;
+  tag->packed = f->keywordAttrs.packed || after.packed;
+  tag->alignedAttr = f->keywordAttrs.alignedAttr > after.alignedAttr ? f->keywordAttrs.alignedAttr
+                                                                     : after.alignedAttr;
   Sema_setTagChildren(s, tag, consts, count);
   Decl *first = TagType_decl(tag->type);
   if (first) {

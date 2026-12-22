@@ -939,6 +939,8 @@ void Sema_finishRecord(Sema *s, Decl *tag, const AttrList *attrs) {
     TypeTable_completeRecord(s->types, tag->type, laid, n, &ra);
     free(laid);
   }
+  tag->packed = ra.packed;
+  tag->alignedAttr = ra.alignedAttr;
   Decl *first = TagType_decl(tag->type);
   if (first)
     first->hasFlexibleArray = flexible;
