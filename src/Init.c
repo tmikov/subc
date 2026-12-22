@@ -406,10 +406,13 @@ void Init_release(Init *init) {
   GrowableBuffer_done(&work);
 }
 
-Init *Init_copy(const Init *init, BumpAlloc *alloc) {
+Init *Init_copy(Init *init, BumpAlloc *alloc) {
   Init *copy = BumpAlloc_alloc(alloc, sizeof(Init));
   *copy = *init;
   copy->refs = 0;
+  copy->copied = false;
+  copy->copiedFrom = init->kind == INIT_LIST ? init : NULL;
+  init->copied = true;
   if (init->kind == INIT_UPDATE) {
     Init_retain(init->u.update.base);
     Init_retain(init->u.update.updater);

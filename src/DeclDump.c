@@ -22,10 +22,11 @@ typedef struct Dump {
   Sema *s_;
   /// The text.
   StringBuffer *out_;
-  /// The shared nodes written already, each with its number (see Init_isShared()).
-  UintptrVoidTable shared_;
-  /// The number of shared nodes written.
-  size_t sharedCount_;
+  /// The numbered nodes written already (see isNumbered()), each with its place in \c written_
+  /// plus 1.
+  UintptrVoidTable numbers_;
+  /// What is known of each of them (Written), in the order of their numbers.
+  GrowableBuffer written_;
   /// The declarations whose contents the lines of another show (see noteShownElsewhere()): the
   /// constants of the enumerations and the definitions of the types of anonymous members.
   UintptrVoidTable shownElsewhere_;
@@ -35,32 +36,53 @@ typedef struct Dump {
   GrowableBuffer children_;
 } Dump;
 
+/// A numbered node that was written.
+typedef struct Written {
+  /// The list in whose lines it was written first, or NULL.
+  const Init *writer;
+} Written;
+
 /// The prefix of the line of a subobject.
 typedef enum Label {
   /// None: the initializer of an object, the base and the changes of an update, the expression
   /// of a braced scalar.
   LABEL_NONE,
+  /// `original`: the list the one above was copied from.
+  LABEL_ORIGINAL,
   /// `[first]` or `[first...last]`.
   LABEL_ELEMENT,
   /// `.name` or `.name...lastName`.
   LABEL_MEMBER,
 } Label;
 
-/// A line of an initializer still to be written.
+/// What an entry of the stack of the walk of an initializer is.
+typedef enum LineKind {
+  /// The line of a node, or of a hole.
+  LINE_NODE,
+  /// The line of subobjects that hold what those of a numbered list do.
+  LINE_AS,
+  /// The lines under a list or an update, to be collected once what precedes them is written.
+  LINE_BODY,
+} LineKind;
+
+/// An entry of the stack of the walk of an initializer.
 typedef struct InitLine {
-  /// The node; NULL for a hole, zero.
+  /// What it is.
+  LineKind kind;
+  /// The node; NULL for a hole.
   const Init *init;
   /// The levels of indentation.
   unsigned depth;
   /// The prefix.
   Label label;
-  /// LABEL_ELEMENT: the first and the last element.
+  /// LABEL_ELEMENT and LABEL_MEMBER: the first and the last element or member.
   uint64_t first, last;
   /// LABEL_MEMBER: the first and the last member, NULL for an anonymous one.
   const UniqString *name, *lastName;
-  /// Whether, in a list of changes, subobjects that keep their values lie between this one and
-  /// the one before it.
-  bool afterKept;
+  /// The list whose subobject it is, or NULL.
+  const Init *list;
+  /// LINE_AS: the number of the list referred to.
+  size_t number;
 } InitLine;
 
 /// Start a line.
@@ -149,6 +171,20 @@ static void addChild(Dump *d, const InitLine *line) {
   GrowableBuffer_append(&d->children_, line, sizeof(*line));
 }
 
+/// \param d The dump.
+/// \param depth The levels of indentation.
+/// \param label The prefix.
+/// \return a line of a node, the rest of it to be filled.
+static InitLine nodeLine(const Init *init, unsigned depth, Label label) {
+  InitLine line;
+  memset(&line, 0, sizeof(line));
+  line.kind = LINE_NODE;
+  line.init = init;
+  line.depth = depth;
+  line.label = label;
+  return line;
+}
+
 /// Collect the lines of the members of a structure's list, a hole between two initialized
 /// members one line. An unnamed bit-field is no subobject.
 ///
@@ -157,7 +193,8 @@ static void addChild(Dump *d, const InitLine *line) {
 /// \param depth The levels of indentation of the lines.
 static void collectMembers(Dump *d, const Init *init, unsigned depth) {
   size_t count = RecordType_memberCount(init->type);
-  InitLine hole = {NULL, depth, LABEL_MEMBER, 0, 0, NULL, NULL, false};
+  InitLine hole = nodeLine(NULL, depth, LABEL_MEMBER);
+  hole.list = init;
   bool anyHole = false, anySet = false;
   for (size_t i = 0; i < count; ++i) {
     const RecordMember *m = RecordType_member(init->type, i);
@@ -174,12 +211,14 @@ static void collectMembers(Dump *d, const Init *init, unsigned depth) {
       anyHole = true;
       continue;
     }
-    bool between = anyHole && anySet;
-    if (between && !init->keepHoles)
+    if (anyHole && anySet && !init->keepHoles)
       addChild(d, &hole);
     anyHole = false;
     anySet = true;
-    InitLine line = {slot, depth, LABEL_MEMBER, i, i, m->name, m->name, between && init->keepHoles};
+    InitLine line = nodeLine(slot, depth, LABEL_MEMBER);
+    line.list = init;
+    line.first = line.last = i;
+    line.name = line.lastName = m->name;
     addChild(d, &line);
   }
 }
@@ -193,7 +232,8 @@ static void collectMembers(Dump *d, const Init *init, unsigned depth) {
 static void collectElements(Dump *d, const Init *init, unsigned depth) {
   TypeKind k = QualType_kind(init->type);
   Label label = k == TY_ARRAY || k == TY_COMPLEX ? LABEL_ELEMENT : LABEL_NONE;
-  InitLine run = {NULL, depth, label, 0, 0, NULL, NULL, false};
+  InitLine run = nodeLine(NULL, depth, label);
+  run.list = init;
   uint64_t count = Init_entryCount(init);
   for (uint64_t e = 0; e < count; ++e) {
     uint64_t first, last;
@@ -206,12 +246,13 @@ static void collectElements(Dump *d, const Init *init, unsigned depth) {
     }
     if (run.init) {
       addChild(d, &run);
-      bool between = first > run.last + 1;
-      if (between && !init->keepHoles) {
-        InitLine hole = {NULL, depth, label, run.last + 1, first - 1, NULL, NULL, false};
+      if (first > run.last + 1 && !init->keepHoles) {
+        InitLine hole = nodeLine(NULL, depth, label);
+        hole.list = init;
+        hole.first = run.last + 1;
+        hole.last = first - 1;
         addChild(d, &hole);
       }
-      run.afterKept = between && init->keepHoles;
     }
     run.init = slot;
     run.first = first;
@@ -219,6 +260,108 @@ static void collectElements(Dump *d, const Init *init, unsigned depth) {
   }
   if (run.init)
     addChild(d, &run);
+}
+
+/// \param init A node.
+/// \return whether it is given a number when it is written: several places hold it, or it is a
+///   copy or was copied, so that a later line may refer to it.
+static bool isNumbered(const Init *init) {
+  return Init_isShared(init) || init->copied || init->copiedFrom;
+}
+
+/// \param d The dump.
+/// \param init A node, or NULL.
+/// \return the number it was written with, or 0 if it was not written or has none.
+static size_t writtenNumber(Dump *d, const Init *init) {
+  if (!init)
+    return 0;
+  UintptrVoidTableEntry *entry = UintptrVoidTable_find(&d->numbers_, (uintptr_t)init);
+  return entry ? (size_t)(uintptr_t)entry->value : 0;
+}
+
+/// \param list A list.
+/// \param first An element or member.
+/// \param last Another, not below \p first.
+/// \param node A node, or NULL for a hole.
+/// \return whether each from \p first to \p last holds \p node in \p list.
+static bool holdsThroughout(const Init *list, uint64_t first, uint64_t last, const Init *node) {
+  for (uint64_t i = first;;) {
+    if (!list->sparse && i >= list->u.list.count)
+      return !node;
+    uint64_t end;
+    if (Init_stretch(list, i, &end) != node)
+      return false;
+    if (end >= last)
+      return true;
+    i = end + 1;
+  }
+}
+
+/// How far the lines of a list agree with another list.
+///
+/// \param lines The lines of the list, in layout order.
+/// \param count Their number.
+/// \param at The first line to compare, of a node.
+/// \param other The other list.
+/// \return the last line of a node up to which every element or member from the first of line
+///   \p at on, those between the lines included, holds in \p other what it holds in the list; \p at
+///   - 1 if line \p at does not.
+static size_t agreement(const InitLine *lines, size_t count, size_t at, const Init *other) {
+  size_t end = at - 1;
+  for (size_t i = at; i < count; ++i) {
+    // Those between two lines are holes of the list.
+    if (i > at && lines[i].first > lines[i - 1].last + 1 &&
+        !holdsThroughout(other, lines[i - 1].last + 1, lines[i].first - 1, NULL))
+      break;
+    if (!holdsThroughout(other, lines[i].first, lines[i].last, lines[i].init))
+      break;
+    if (lines[i].init)
+      end = i;
+  }
+  return end;
+}
+
+/// \param d The dump.
+/// \param list A list.
+/// \param other A list, or NULL.
+/// \return whether the lines of \p list may refer to \p other: a written, numbered list of the
+///   same type, whose holes mean what those of \p list mean.
+static bool mayReferTo(Dump *d, const Init *list, const Init *other) {
+  return other && other != list && other->kind == INIT_LIST &&
+      other->type.type == list->type.type && other->type.quals == list->type.quals &&
+      other->keepHoles == list->keepHoles && writtenNumber(d, other);
+}
+
+/// Put one line in the place of consecutive subobjects that hold what the same ones of one
+/// numbered list do. The list tried is the one in which the node of the first of them was written
+/// first: the list a copy was made from, written before it, or a copy that changed it.
+///
+/// \param d The dump, the lines of \p list collected.
+/// \param list A list of a structure or an array.
+static void referToLists(Dump *d, const Init *list) {
+  InitLine *lines = (InitLine *)d->children_.data;
+  size_t count = d->children_.used / sizeof(InitLine);
+  size_t kept = 0;
+  for (size_t i = 0; i < count; ++i) {
+    InitLine line = lines[i];
+    size_t number = writtenNumber(d, line.init);
+    if (number) {
+      const Init *other = ((const Written *)d->written_.data)[number - 1].writer;
+      if (mayReferTo(d, list, other)) {
+        size_t end = agreement(lines, count, i, other);
+        // One subobject alone is named by its node.
+        if (end != i - 1 && end > i) {
+          line.kind = LINE_AS;
+          line.number = writtenNumber(d, other);
+          line.last = lines[end].last;
+          line.lastName = lines[end].lastName;
+          i = end;
+        }
+      }
+    }
+    lines[kept++] = line;
+  }
+  d->children_.used = kept * sizeof(InitLine);
 }
 
 /// Put the lines under a node on the stack of the walk, the first one on top.
@@ -229,22 +372,27 @@ static void collectElements(Dump *d, const Init *init, unsigned depth) {
 static void pushChildren(Dump *d, const Init *init, unsigned depth) {
   d->children_.used = 0;
   if (init->kind == INIT_UPDATE) {
-    InitLine base = {init->u.update.base, depth, LABEL_NONE, 0, 0, NULL, NULL, false};
-    InitLine updater = {init->u.update.updater, depth, LABEL_NONE, 0, 0, NULL, NULL, false};
+    InitLine base = nodeLine(init->u.update.base, depth, LABEL_NONE);
+    InitLine updater = nodeLine(init->u.update.updater, depth, LABEL_NONE);
     addChild(d, &base);
     addChild(d, &updater);
   } else if (QualType_kind(init->type) == TY_STRUCT) {
     collectMembers(d, init, depth);
+    referToLists(d, init);
   } else if (QualType_kind(init->type) == TY_UNION) {
     size_t i = init->u.list.unionMember;
     const Init *slot = i == SIZE_MAX ? NULL : Init_slot(init, i);
     if (slot) {
-      const UniqString *name = RecordType_member(init->type, i)->name;
-      InitLine line = {slot, depth, LABEL_MEMBER, i, i, name, name, false};
+      InitLine line = nodeLine(slot, depth, LABEL_MEMBER);
+      line.list = init;
+      line.first = line.last = i;
+      line.name = line.lastName = RecordType_member(init->type, i)->name;
       addChild(d, &line);
     }
   } else {
     collectElements(d, init, depth);
+    if (QualType_kind(init->type) == TY_ARRAY)
+      referToLists(d, init);
   }
   for (size_t at = d->children_.used; at; at -= sizeof(InitLine))
     GrowableBuffer_append(&d->lines_, d->children_.data + at - sizeof(InitLine), sizeof(InitLine));
@@ -264,6 +412,9 @@ static void appendLabel(Dump *d, const InitLine *line) {
   switch (line->label) {
   case LABEL_NONE:
     return;
+  case LABEL_ORIGINAL:
+    StringBuffer_append(d->out_, "original ");
+    return;
   case LABEL_ELEMENT:
     StringBuffer_appendSprintf(d->out_, "[%" PRIu64, line->first);
     if (line->last != line->first)
@@ -279,57 +430,74 @@ static void appendLabel(Dump *d, const InitLine *line) {
   }
 }
 
-/// \param d The dump.
-/// \param init A node.
-/// \return the number it was written with, or 0 if it was not written yet or is not shared.
-static size_t writtenNumber(Dump *d, const Init *init) {
-  if (!Init_isShared(init))
-    return 0;
-  UintptrVoidTableEntry *entry = UintptrVoidTable_find(&d->shared_, (uintptr_t)init);
-  return entry ? (size_t)(uintptr_t)entry->value : 0;
-}
-
-/// Write the line of a subobject whose node was written already, taking with it the subobjects
-/// after it in the same list that refer to written nodes too, and the holes between them. So a
-/// copy of a list costs lines for what it changes, not for what it has.
+/// The list to write before the lines of a copy that has no written list to refer to.
 ///
 /// \param d The dump.
-/// \param line The line, taken off the stack; its indentation is written.
-/// \param number The number of its node.
-static void writeReferences(Dump *d, InitLine *line, size_t number) {
-  size_t last = number;
-  bool zero = false, kept = false, pendingZero = false, pendingKept = false;
-  for (size_t at = d->lines_.used; line->label != LABEL_NONE && at;) {
-    at -= sizeof(InitLine);
-    InitLine next;
-    memcpy(&next, d->lines_.data + at, sizeof(next));
-    // A line that is indented less is not of this list.
-    if (next.depth != line->depth || next.label != line->label)
-      break;
-    pendingKept = pendingKept || next.afterKept;
-    if (!next.init) {
-      pendingZero = true;
-      continue;
-    }
-    size_t k = writtenNumber(d, next.init);
-    if (!k)
-      break;
-    line->last = next.last;
-    line->lastName = next.lastName;
-    last = k;
-    zero = zero || pendingZero;
-    kept = kept || pendingKept;
-    d->lines_.used = at;
+/// \param list A node just written.
+/// \return the furthest list it was copied from that the initializers still hold, if none it was
+///   copied from is written; else NULL.
+static const Init *originalToWrite(Dump *d, const Init *list) {
+  const Init *original = NULL;
+  for (const Init *a = list->copiedFrom; a; a = a->copiedFrom) {
+    if (writtenNumber(d, a))
+      return NULL;
+    if (a->refs && a->kind == INIT_LIST)
+      original = a;
   }
-  appendLabel(d, line);
-  StringBuffer_appendSprintf(d->out_, "-> #%zu", number);
-  if (last != number)
-    StringBuffer_appendSprintf(d->out_, "...#%zu", last);
-  if (zero)
-    StringBuffer_append(d->out_, " and zero");
-  if (kept)
-    StringBuffer_append(d->out_, " and kept");
+  return original;
+}
+
+/// Write the line of a node, and put what belongs under it on the stack.
+///
+/// \param d The dump.
+/// \param line The line, taken off the stack; its indentation and prefix are written.
+static void writeNode(Dump *d, const InitLine *line) {
+  const Init *n = line->init;
+  if (!n) {
+    StringBuffer_append(d->out_, "zero\n");
+    return;
+  }
+  size_t number = writtenNumber(d, n);
+  if (number) {
+    StringBuffer_appendSprintf(d->out_, "-> #%zu\n", number);
+    return;
+  }
+  switch (n->kind) {
+  case INIT_EXPR:
+    StringBuffer_append(d->out_, "init ");
+    Expr_print(n->u.expr, d->s_->types, false, d->out_);
+    break;
+  case INIT_STRING:
+    StringBuffer_append(d->out_, "string ");
+    Expr_print(n->u.string.literal, d->s_->types, false, d->out_);
+    StringBuffer_appendSprintf(d->out_, " length=%" PRIu64, n->u.string.length);
+    break;
+  case INIT_LIST:
+    StringBuffer_append(d->out_, "init-list");
+    appendType(d, n->type);
+    break;
+  case INIT_UPDATE:
+    StringBuffer_append(d->out_, "update");
+    break;
+  }
+  if (isNumbered(n)) {
+    Written w = {line->list};
+    GrowableBuffer_append(&d->written_, &w, sizeof(w));
+    number = d->written_.used / sizeof(Written);
+    UintptrVoidTable_set(&d->numbers_, (uintptr_t)n, (void *)(uintptr_t)number);
+    StringBuffer_appendSprintf(d->out_, " #%zu", number);
+  }
   StringBuffer_pushBack(d->out_, '\n');
+  if (n->kind != INIT_LIST && n->kind != INIT_UPDATE)
+    return;
+  InitLine body = nodeLine(n, line->depth + 1, LABEL_NONE);
+  body.kind = LINE_BODY;
+  GrowableBuffer_append(&d->lines_, &body, sizeof(body));
+  const Init *original = originalToWrite(d, n);
+  if (original) {
+    InitLine first = nodeLine(original, line->depth + 1, LABEL_ORIGINAL);
+    GrowableBuffer_append(&d->lines_, &first, sizeof(first));
+  }
 }
 
 /// Append the lines of an initializer.
@@ -338,57 +506,23 @@ static void writeReferences(Dump *d, InitLine *line, size_t number) {
 /// \param init The tree.
 /// \param depth The levels of indentation of its first line.
 static void dumpInit(Dump *d, const Init *init, unsigned depth) {
-  InitLine root = {init, depth, LABEL_NONE, 0, 0, NULL, NULL, false};
+  InitLine root = nodeLine(init, depth, LABEL_NONE);
   d->lines_.used = 0;
   GrowableBuffer_append(&d->lines_, &root, sizeof(root));
   while (d->lines_.used) {
     d->lines_.used -= sizeof(InitLine);
     InitLine line;
     memcpy(&line, d->lines_.data + d->lines_.used, sizeof(line));
+    if (line.kind == LINE_BODY) {
+      pushChildren(d, line.init, line.depth);
+      continue;
+    }
     indent(d, line.depth);
-    const Init *n = line.init;
-    size_t written = n ? writtenNumber(d, n) : 0;
-    if (written) {
-      writeReferences(d, &line, written);
-      continue;
-    }
     appendLabel(d, &line);
-    if (!n) {
-      StringBuffer_append(d->out_, "zero\n");
-      continue;
-    }
-    size_t number = 0;
-    if (Init_isShared(n)) {
-      bool inserted;
-      UintptrVoidTableEntry *entry =
-          UintptrVoidTable_insertKey(&d->shared_, (uintptr_t)n, &inserted);
-      assert(inserted && "a written node is a reference");
-      number = ++d->sharedCount_;
-      entry->value = (void *)(uintptr_t)number;
-    }
-    switch (n->kind) {
-    case INIT_EXPR:
-      StringBuffer_append(d->out_, "init ");
-      Expr_print(n->u.expr, d->s_->types, false, d->out_);
-      break;
-    case INIT_STRING:
-      StringBuffer_append(d->out_, "string ");
-      Expr_print(n->u.string.literal, d->s_->types, false, d->out_);
-      StringBuffer_appendSprintf(d->out_, " length=%" PRIu64, n->u.string.length);
-      break;
-    case INIT_LIST:
-      StringBuffer_append(d->out_, "init-list");
-      appendType(d, n->type);
-      break;
-    case INIT_UPDATE:
-      StringBuffer_append(d->out_, "update");
-      break;
-    }
-    if (number)
-      StringBuffer_appendSprintf(d->out_, " #%zu", number);
-    StringBuffer_pushBack(d->out_, '\n');
-    if (n->kind == INIT_LIST || n->kind == INIT_UPDATE)
-      pushChildren(d, n, line.depth + 1);
+    if (line.kind == LINE_AS)
+      StringBuffer_appendSprintf(d->out_, "as in #%zu\n", line.number);
+    else
+      writeNode(d, &line);
   }
 }
 
@@ -590,8 +724,8 @@ void DeclDump_print(Sema *s, StringBuffer *out) {
   Dump d;
   d.s_ = s;
   d.out_ = out;
-  d.sharedCount_ = 0;
-  UintptrVoidTable_initWithCapacity(&d.shared_, 8);
+  UintptrVoidTable_initWithCapacity(&d.numbers_, 8);
+  GrowableBuffer_init(&d.written_, 16 * sizeof(Written));
   UintptrVoidTable_initWithCapacity(&d.shownElsewhere_, 8);
   GrowableBuffer_init(&d.lines_, 16 * sizeof(InitLine));
   GrowableBuffer_init(&d.children_, 16 * sizeof(InitLine));
@@ -610,5 +744,6 @@ void DeclDump_print(Sema *s, StringBuffer *out) {
   GrowableBuffer_done(&d.children_);
   GrowableBuffer_done(&d.lines_);
   UintptrVoidTable_done(&d.shownElsewhere_);
-  UintptrVoidTable_done(&d.shared_);
+  GrowableBuffer_done(&d.written_);
+  UintptrVoidTable_done(&d.numbers_);
 }

@@ -230,8 +230,9 @@ static void testParameters(void) {
       "  param (unnamed) 'long'\n");
 }
 
-/// Consecutive references to written nodes are one line.
-static void testReferenceRuns(void) {
+/// Subobjects that hold what those of a copied list, or of the list it was copied from, hold are
+/// one line; every other one has its own.
+static void testCopies(void) {
   checkDump(
       "struct T { int a, b, c, d; } t[3] = {[0 ... 2] = {1, 2, 3, 4}, [1].b = 5};",
       NULL,
@@ -247,12 +248,12 @@ static void testReferenceRuns(void) {
       "      .b init 2\n"
       "      .c init 3 #3\n"
       "      .d init 4 #4\n"
-      "    [1] init-list 'struct T'\n"
+      "    [1] init-list 'struct T' #5\n"
       "      .a -> #2\n"
       "      .b init 5\n"
-      "      .c...d -> #3...#4\n"
+      "      .c...d as in #1\n"
       "    [2] -> #1\n");
-  // Holes among the references, and after the last one.
+  // Holes of both among them, and one that only one of the two has after them.
   checkDump(
       "struct T { int a, b, c, d, e; } t[3] = {[0 ... 2] = {.a = 1, .c = 3}, [1].e = 5};",
       NULL,
@@ -268,12 +269,12 @@ static void testReferenceRuns(void) {
       "      .a init 1 #2\n"
       "      .b zero\n"
       "      .c init 3 #3\n"
-      "    [1] init-list 'struct T'\n"
-      "      .a...c -> #2...#3 and zero\n"
+      "    [1] init-list 'struct T' #4\n"
+      "      .a...c as in #1\n"
       "      .d zero\n"
       "      .e init 5\n"
       "    [2] -> #1\n");
-  // A copy of a list of changes: what it does not set keeps its value.
+  // A copy of a list of changes.
   checkDump(
       "struct A { int a, b, c, d; };\n"
       "struct B { struct A s; } x[3] = {[0 ... 2] = {.s = (struct A){0}, .s.a = 1, .s.c = 3}, "
@@ -289,36 +290,92 @@ static void testReferenceRuns(void) {
       "var x 'struct B[3]' external definition 2:26 size=48 align=4\n"
       "  init-list 'struct B[3]'\n"
       "    [0] init-list 'struct B' #1\n"
+      "      .s update #2\n"
+      "        init (struct A){0} #3\n"
+      "        init-list 'struct A' #4\n"
+      "          .a init 1 #5\n"
+      "          .c init 3 #6\n"
+      "    [1] init-list 'struct B' #7\n"
       "      .s update\n"
-      "        init (struct A){0} #2\n"
-      "        init-list 'struct A'\n"
-      "          .a init 1 #3\n"
-      "          .c init 3 #4\n"
-      "    [1] init-list 'struct B'\n"
-      "      .s update\n"
-      "        -> #2\n"
-      "        init-list 'struct A'\n"
-      "          .a...c -> #3...#4 and kept\n"
+      "        -> #3\n"
+      "        init-list 'struct A' #8\n"
+      "          .a...c as in #4\n"
       "          .d init 4\n"
       "    [2] -> #1\n");
-  // Elements, too.
+  // An element that differs among equal ones is not passed over.
   checkDump(
-      "struct A { int v[4]; } t[2] = {[0 ... 1] = {{1, 2, 3, 4}}, [1].v[3] = 9};",
+      "struct A { int v[4]; } t[2] = {[0 ... 1] = {{[0 ... 2] = 1, [1] = 5, [3] = 7}}, "
+      "[1].v[3] = 9};",
       NULL,
       "struct A 'struct A' none definition 1:8 size=16 align=4\n"
       "  member v 'int[4]' offset=0\n"
       "var t 'struct A[2]' external definition 1:24 size=32 align=4\n"
       "  init-list 'struct A[2]'\n"
-      "    [0] init-list 'struct A'\n"
-      "      .v init-list 'int[4]'\n"
-      "        [0] init 1 #1\n"
-      "        [1] init 2 #2\n"
-      "        [2] init 3 #3\n"
-      "        [3] init 4\n"
-      "    [1] init-list 'struct A'\n"
-      "      .v init-list 'int[4]'\n"
-      "        [0...2] -> #1...#3\n"
+      "    [0] init-list 'struct A' #1\n"
+      "      .v init-list 'int[4]' #2\n"
+      "        [0] init 1 #3\n"
+      "        [1] init 5 #4\n"
+      "        [2] -> #3\n"
+      "        [3] init 7\n"
+      "    [1] init-list 'struct A' #5\n"
+      "      .v init-list 'int[4]' #6\n"
+      "        [0...2] as in #2\n"
       "        [3] init 9\n");
+  // Nor a member, whichever of the lists holds what it does.
+  checkDump(
+      "struct T { int a, b, c, d, e; } u[10] = {[0 ... 9] = {1, 2, 3, 4, 5}, [2 ... 5].b = 9, "
+      "[3].e = 7, [4].c = 8};",
+      NULL,
+      "struct T 'struct T' none definition 1:8 size=20 align=4\n"
+      "  member a 'int' offset=0\n"
+      "  member b 'int' offset=4\n"
+      "  member c 'int' offset=8\n"
+      "  member d 'int' offset=12\n"
+      "  member e 'int' offset=16\n"
+      "var u 'struct T[10]' external definition 1:33 size=200 align=4\n"
+      "  init-list 'struct T[10]'\n"
+      "    [0...1] init-list 'struct T' #1\n"
+      "      .a init 1 #2\n"
+      "      .b init 2\n"
+      "      .c init 3 #3\n"
+      "      .d init 4 #4\n"
+      "      .e init 5 #5\n"
+      "    [2] init-list 'struct T' #6\n"
+      "      .a -> #2\n"
+      "      .b init 9 #7\n"
+      "      .c...e as in #1\n"
+      "    [3] init-list 'struct T' #8\n"
+      "      .a -> #2\n"
+      "      .b...d as in #6\n"
+      "      .e init 7\n"
+      "    [4] init-list 'struct T' #9\n"
+      "      .a -> #2\n"
+      "      .b -> #7\n"
+      "      .c init 8\n"
+      "      .d...e as in #1\n"
+      "    [5] init-list 'struct T' #10\n"
+      "      .a -> #2\n"
+      "      .b...e as in #6\n"
+      "    [6...9] -> #1\n");
+  // A copy written before the list it was copied from: that list is written under it.
+  checkDump(
+      "struct T { int a, b, c; } w[3] = {[0 ... 2] = {1, 2, 3}, [0].b = 9};",
+      NULL,
+      "struct T 'struct T' none definition 1:8 size=12 align=4\n"
+      "  member a 'int' offset=0\n"
+      "  member b 'int' offset=4\n"
+      "  member c 'int' offset=8\n"
+      "var w 'struct T[3]' external definition 1:27 size=36 align=4\n"
+      "  init-list 'struct T[3]'\n"
+      "    [0] init-list 'struct T' #1\n"
+      "      original init-list 'struct T' #2\n"
+      "        .a init 1 #3\n"
+      "        .b init 2\n"
+      "        .c init 3 #4\n"
+      "      .a -> #3\n"
+      "      .b init 9\n"
+      "      .c -> #4\n"
+      "    [1...2] -> #2\n");
 }
 
 /// \param text A text.
@@ -360,7 +417,7 @@ static void testSharedNodes(void) {
       "    [0] init-list 'struct T' #1\n"
       "      .a init 1\n"
       "      .b init 2 #2\n"
-      "    [1] init-list 'struct T'\n"
+      "    [1] init-list 'struct T' #3\n"
       "      .a init 3\n"
       "      .b -> #2\n"
       "    [2] -> #1\n");
@@ -406,6 +463,26 @@ static void testLinear(void) {
   printf("  %d copies: %zu lines\n", (int)OVERRIDES, lineCount(out.data));
   TEST_ASSERT(lineCount(out.data) < 3 * MEMBERS + 8 * OVERRIDES, "linear in the overrides");
 
+  // The first copy changes every other member, and each later one a member of its own: the
+  // later ones are compared with the list they were copied from.
+  StringBuffer_clear(&src);
+  StringBuffer_clear(&out);
+  StringBuffer_append(&src, "struct T { int m0");
+  for (int i = 1; i < MEMBERS; ++i)
+    StringBuffer_appendSprintf(&src, ", m%d", i);
+  StringBuffer_appendSprintf(&src, "; } t[%d] = {[0 ... %d] = {", 2 * OVERRIDES, 2 * OVERRIDES - 1);
+  for (int i = 0; i < MEMBERS; ++i)
+    StringBuffer_append(&src, "1, ");
+  StringBuffer_append(&src, "}");
+  for (int i = 0; i < MEMBERS; i += 2)
+    StringBuffer_appendSprintf(&src, ", [0].m%d = 2", i);
+  for (int i = 1; i < OVERRIDES; ++i)
+    StringBuffer_appendSprintf(&src, ", [%d].m%d = 3", 2 * i, i % MEMBERS);
+  StringBuffer_append(&src, "};");
+  dumpSource(src.data, NULL, &out);
+  printf("  a changed first copy: %zu lines\n", lineCount(out.data));
+  TEST_ASSERT(lineCount(out.data) < 5 * MEMBERS + 8 * OVERRIDES, "linear in the changes");
+
   StringBuffer_clear(&src);
   StringBuffer_clear(&out);
   for (int i = 0; i < DEPTH; ++i)
@@ -429,7 +506,7 @@ int test_decl_dump_main(void) {
   testUpdateHoles();
   testSharedNodes();
   testParameters();
-  testReferenceRuns();
+  testCopies();
   testLinear();
   printf("\nAll DeclDump tests passed!\n");
   return 0;

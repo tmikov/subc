@@ -42,11 +42,11 @@ struct T { int a, b; } t[1000] = {[0 ... 999] = {1, 2}, [5].a = 3, [7].b = 4};
 // CHECK-NEXT:     [0...4] init-list 'struct T' #3
 // CHECK-NEXT:       .a init 1 #4
 // CHECK-NEXT:       .b init 2 #5
-// CHECK-NEXT:     [5] init-list 'struct T'
+// CHECK-NEXT:     [5] init-list 'struct T' #6
 // CHECK-NEXT:       .a init 3
 // CHECK-NEXT:       .b -> #5
 // CHECK-NEXT:     [6] -> #3
-// CHECK-NEXT:     [7] init-list 'struct T'
+// CHECK-NEXT:     [7] init-list 'struct T' #7
 // CHECK-NEXT:       .a -> #4
 // CHECK-NEXT:       .b init 4
 // CHECK-NEXT:     [8...999] -> #3
