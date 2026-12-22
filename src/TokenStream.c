@@ -97,6 +97,7 @@ void TokenStream_init(TokenStream *ts, PP *pp, IdentTable *idents, const Target 
   StringBuffer_init(&ts->piece_);
   GrowableBuffer_init(&ts->run_, 16 * sizeof(Token));
   memset(&ts->pack_, 0, sizeof(ts->pack_));
+  ts->sawDeclarationPragma_ = false;
 }
 
 void TokenStream_done(TokenStream *ts) {
@@ -372,6 +373,23 @@ static bool interpretPack(TokenStream *ts, const Token *pragma) {
   return true;
 }
 
+/// \param first The first token of a run, followed by at least its TOK_PRAGMA_END.
+/// \return true if the run is one of a pragma Clang's parser takes as a declaration (see
+///   TokenStream_sawDeclarationPragma()).
+static bool isDeclarationPragma(const Token *first) {
+  if (isNamed(first, "weak") || isNamed(first, "redefine_extname") || isNamed(first, "unused") ||
+      isNamed(first, "float_control"))
+    return true;
+  const Token *second = first->kind == TOK_PRAGMA_END ? first : first + 1;
+  if (isNamed(first, "GCC"))
+    return isNamed(second, "visibility");
+  if (isNamed(first, "clang"))
+    return isNamed(second, "fp") || isNamed(second, "attribute");
+  return isNamed(first, "STDC") &&
+      (isNamed(second, "FP_CONTRACT") || isNamed(second, "FENV_ACCESS") ||
+       isNamed(second, "FENV_ROUND") || isNamed(second, "CX_LIMITED_RANGE"));
+}
+
 /// Consume a pragma run whole, before any of its tokens is converted or counted, and interpret
 /// it (see the file comment of TokenStream.h).
 ///
@@ -392,6 +410,8 @@ static bool consumeRun(TokenStream *ts, const Token *pragma) {
   const Token *first = (const Token *)ts->run_.data;
   if (isNamed(first, "pack"))
     return interpretPack(ts, &start);
+  if (isDeclarationPragma(first))
+    ts->sawDeclarationPragma_ = true;
   if (isNamed(first, "ms_struct"))
     SourceMgr_reportError(ts->sm_, runDiagLoc(&start, first), "#pragma ms_struct is not supported");
   else if (isNamed(first, "options") && isNamed(first + 1, "align"))
@@ -641,6 +661,10 @@ static unsigned depthIndex(TokenKind opener) {
     assert(false && "the opener is (, [ or {");
     return 0;
   }
+}
+
+bool TokenStream_sawDeclarationPragma(const TokenStream *ts) {
+  return ts->sawDeclarationPragma_;
 }
 
 const CToken *TokenStream_next(TokenStream *ts) {

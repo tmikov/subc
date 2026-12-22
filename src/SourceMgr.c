@@ -704,7 +704,10 @@ static void printDefaultDiagnostic(SourceMgr *sm, const DiagnosticInfo *info) {
     Terminal_setNormal(stream);
   fputc('\n', stream);
 
-  if (buffer != NULL && opts->showSourceLine) {
+  // As in Clang, a line that starts at the end of its buffer (the only line of an empty file) is
+  // not shown.
+  if (buffer != NULL && opts->showSourceLine &&
+      lineInfo.lineContents.data != BufferZ_getEnd(&buffer->buffer)) {
     // Only a range in the same buffer can be shown on the line.
     SMRange range = info->primaryRange;
     if (!SourceBuffer_isValidLocation(buffer, range.start) ||

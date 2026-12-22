@@ -41,9 +41,10 @@
 /// "#pragma ms_struct is not supported": subc does not lay out structures as Microsoft does, and
 /// ignoring it would change the layout silently. For the same reason a run that begins with
 /// `options align` is the error "#pragma options align is not supported" (Clang lays out
-/// structures by it, on Linux too). Every other run is dropped without a diagnostic. The
-/// diagnostics of a #pragma line are located at the token they are about; those of a _Pragma
-/// operator at `_Pragma`, as Clang does.
+/// structures by it, on Linux too). Every other run is dropped without a diagnostic; whether one
+/// of the pragmas Clang takes as a declaration was among them is recorded for the parser (see
+/// TokenStream_sawDeclarationPragma()). The diagnostics of a #pragma line are located at the token
+/// they are about; those of a _Pragma operator at `_Pragma`, as Clang does.
 ///
 /// The lookahead stops at a CTOK_PRAGMA_PACK: until it is consumed, nothing after it is read
 /// from the preprocessor, converted or reported, so that the parser acts on it before what
@@ -263,6 +264,9 @@ typedef struct TokenStream {
   /// next token when the pending token or the next significant one is a TOK_PRAGMA (the mark of
   /// such a run, see nextSignificant()).
   CToken pack_;
+  /// Whether a run of a pragma Clang takes as a declaration has been consumed (see
+  /// TokenStream_sawDeclarationPragma()).
+  bool sawDeclarationPragma_;
 } TokenStream;
 
 /// \param kind A value of CToken::kind.
@@ -294,6 +298,16 @@ void TokenStream_init(TokenStream *ts, PP *pp, IdentTable *idents, const Target 
 ///
 /// \param ts The stream (must not be NULL).
 void TokenStream_done(TokenStream *ts);
+
+/// Whether a run of a pragma Clang's parser takes at file scope as a declaration, other than
+/// `pack`, has been consumed: `weak`, `redefine_extname`, `unused`, `float_control`, `GCC
+/// visibility`, `clang fp`, `clang attribute`, or `STDC` with `FP_CONTRACT`, `FENV_ACCESS`,
+/// `FENV_ROUND` or `CX_LIMITED_RANGE`. They are dropped (see "Pragmas" above), but they make a
+/// translation unit not empty, as in Clang, where only a well-formed one does.
+///
+/// \param ts The stream (must not be NULL).
+/// \return true if such a run has been consumed.
+bool TokenStream_sawDeclarationPragma(const TokenStream *ts);
 
 /// Consume the next token.
 ///

@@ -590,6 +590,14 @@ static void parseExternalDeclaration(Parser *p) {
 }
 
 void Parser_parseTranslationUnit(Parser *p) {
+  // C11 6.9p1 asks for one external declaration at least. As in Clang, a pragma its parser
+  // takes is one, and the warning is located at the end of the main file.
+  if (Parser_kind(p) == TOK_EOF && !TokenStream_sawDeclarationPragma(p->ts_))
+    SourceMgr_reportWarning(
+        p->sm_,
+        Parser_tokLoc(p),
+        WARN_EMPTY_TRANSLATION_UNIT,
+        "ISO C requires a translation unit to contain at least one declaration");
   while (Parser_kind(p) != TOK_EOF)
     parseExternalDeclaration(p);
   Sema_actOnEndOfTranslationUnit(p->sema_);

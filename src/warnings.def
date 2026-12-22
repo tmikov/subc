@@ -83,6 +83,8 @@ WARNING_KIND(WARN_IMPLICIT_INT, DEFAULT_ERROR)
 WARNING_KIND(WARN_NO_DECLARATORS, EXT_WARN)
 /// A `;` at file scope that ends no declaration.
 WARNING_KIND(WARN_EXTRA_SEMI, EXTENSION)
+/// A translation unit without any external declaration (C11 6.9p1).
+WARNING_KIND(WARN_EMPTY_TRANSLATION_UNIT, EXTENSION)
 /// `_Alignof` of an expression (GNU).
 WARNING_KIND(WARN_ALIGNOF_EXPR, EXT_WARN)
 /// `sizeof` or `_Alignof` of `void` or of a function type (GNU).

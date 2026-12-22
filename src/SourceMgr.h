@@ -32,6 +32,9 @@
 /// window around the caret, with "..." marking the cut sides; a multi-byte character is never
 /// split. Secondary locations follow as notes.
 ///
+/// A diagnostic located on a line that starts at the end of its buffer (the only line of an empty
+/// file) has no source line, as in Clang.
+///
 /// A diagnostic without a location (one in no buffer) has no source line, and "<unknown>" stands
 /// for "file:line:col", except for a note and a diagnostic marked
 /// DiagnosticInfo::noLocationPrefix (the fatal error of the error limit), which have no prefix at

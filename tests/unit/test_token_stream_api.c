@@ -371,6 +371,48 @@ static void test_line_start(void) {
   TEST_PASS();
 }
 
+/// Whether a run of a pragma Clang takes as a declaration was consumed: each such pragma, alone,
+/// sets it once the stream has read past it; `pack`, other pragmas and a run of one word that
+/// only starts like such a pragma do not.
+static void test_declaration_pragma(void) {
+  static const struct {
+    const char *source;
+    bool expected;
+  } cases[] = {
+      {"#pragma weak f\n", true},
+      {"#pragma redefine_extname a b\n", true},
+      {"#pragma unused(x)\n", true},
+      {"#pragma float_control(push)\n", true},
+      {"#pragma GCC visibility push(default)\n", true},
+      {"#pragma clang fp contract(fast)\n", true},
+      {"#pragma clang attribute pop\n", true},
+      {"#pragma STDC FP_CONTRACT ON\n", true},
+      {"#pragma STDC FENV_ACCESS ON\n", true},
+      {"#pragma STDC FENV_ROUND FE_UPWARD\n", true},
+      {"_Pragma(\"STDC CX_LIMITED_RANGE ON\")\n", true},
+      {"#pragma pack(1)\n", false},
+      {"#pragma GCC diagnostic ignored \"-Wall\"\n", false},
+      {"#pragma GCC\n", false},
+      {"#pragma STDC\n", false},
+      {"#pragma STDC FOO\n", false},
+      {"#pragma clang diagnostic push\n", false},
+      {"#pragma\n", false},
+      {"weak f;\n", false},
+  };
+  for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); ++i) {
+    StreamFixture f;
+    StreamFixture_init(&f, NULL, cases[i].source);
+    TEST_ASSERT(!TokenStream_sawDeclarationPragma(&f.ts), "nothing is seen before the start");
+    while (TokenStream_next(&f.ts)->kind != TOK_EOF) {
+    }
+    TEST_ASSERT(
+        TokenStream_sawDeclarationPragma(&f.ts) == cases[i].expected,
+        "the run is a declaration pragma or not");
+    StreamFixture_done(&f);
+  }
+  TEST_PASS();
+}
+
 int test_token_stream_api_main(void) {
   printf("Running token stream interface tests...\n");
   PPFixture_runIsolated(test_peek, "lookahead");
@@ -390,6 +432,7 @@ int test_token_stream_api_main(void) {
   PPFixture_runIsolated(test_pragma_once_in_header, "#pragma once in a header");
   PPFixture_runIsolated(test_pragma_pack_unexpanded, "#pragma pack not expanded");
   PPFixture_runIsolated(test_line_start, "the first token of a line");
+  PPFixture_runIsolated(test_declaration_pragma, "the pragmas taken as declarations");
   printf("All token stream interface tests passed!\n");
   return 0;
 }
