@@ -245,19 +245,48 @@ def case_by_capability(c: Case) -> None:
 
 
 def case_mac(c: Case) -> None:
-    # On a Mac `gcc` and `cc` are Apple's Clang for the host; `cc -arch` serves the other macOS
-    # target; Clang for the Linux targets checks them alone; no GCC is the reference of a host
-    # target.
+    # On a Mac `gcc` and `cc` are Apple's Clang for the host; `cc -arch`, the platform compiler,
+    # is preferred for both macOS targets; Clang for the Linux targets checks them alone; no GCC
+    # is the reference of a host target.
     c.remove("aarch64-linux-gnu-gcc", "x86_64-linux-gnu-gcc")
     env = {"FAKE_IDENTITY_gcc": "aarch64-apple-clang", "FAKE_IDENTITY_cc": "aarch64-apple-clang"}
     p = c.run(env, host="darwin")
     expect_ok(c, "a Mac", p,
               "x86_64-linux-gnu: clang --target=x86_64-linux-gnu (no GCC, the reference: checked "
               "by Clang alone)\n",
-              "arm64-apple-macos: gcc\n",
+              "arm64-apple-macos: cc -arch arm64\n",
               "x86_64-apple-macos: cc -arch x86_64\n")
     check("cc x86_64-apple-macos clang" in c.compiled(),
           "a Mac: x86-64 by cc -arch x86_64", "\n".join(c.compiled()))
+
+
+def case_c23_enum_typing(c: Case) -> None:
+    # A Clang that gives every constant the enumeration's type when a value does not fit in
+    # `int` (C23's typing, Apple clang 21's also under -std=c11) gets no `clang: type` line,
+    # and the report says so; the `clang: value` lines still go to it.
+    env = {"FAKE_C23_ENUMS": "x86_64-linux-gnu"}
+    p = c.run(env)
+    expect_ok(c, "a Clang with C23's typing of enumeration constants", p,
+              "x86_64-linux-gnu: `clang: type` lines not checked: clang "
+              "--target=x86_64-linux-gnu types enumeration constants as C23\n",
+              "8 inputs (4 expected errors), 16 assertions")
+    check("aarch64-linux-gnu: `clang: type`" not in p.stdout,
+          "a Clang with C23's typing: only its target is reported", detail(p))
+    env["FAKE_ASSERTS"] = "\n".join(
+        ['_Static_assert(1, "sizeof struct S");', '_Static_assert(1, "_Alignof struct S");',
+         '_Static_assert(1, "offsetof struct S a");', '_Static_assert(1, "clang: value X");'])
+    env["FAKE_FAIL"] = "clang@x86_64-linux-gnu=clang: value X"
+    p = c.run(env)
+    expect_failed(c, "a Clang with C23's typing gets the value lines", p,
+                  "FAIL fixture good --target=x86_64-linux-gnu, clang --target=x86_64-linux-gnu: "
+                  "assertion failed: clang: value X\n")
+    # A Clang that cannot answer fails the check.
+    p = c.run({"FAKE_MODE": "hang-probe"}, extra=["--timeout", "2"])
+    expect_failed(c, "a Clang out of time on the question", p,
+                  "FAIL clang --target=x86_64-linux-gnu: asked how it types enumeration "
+                  "constants: `clang --target=x86_64-linux-gnu -x c -std=c11 -fsyntax-only -w ")
+    check("ran out of time (2.0 s)" in p.stdout and "inputs (" not in p.stdout,
+          "a Clang out of time on the question: nothing checked", detail(p))
 
 
 def case_mac_without_reference(c: Case) -> None:
@@ -478,6 +507,7 @@ CASES = [
     ("no_reference_on_host", case_no_reference_on_host),
     ("by_capability", case_by_capability),
     ("mac", case_mac),
+    ("c23_enum_typing", case_c23_enum_typing),
     ("mac_without_reference", case_mac_without_reference),
     ("input_file", case_input_file),
     ("input_file_negative", case_input_file_negative),
