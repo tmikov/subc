@@ -184,6 +184,12 @@ def case_types(c: Case) -> None:
             expect_kind(what, result, kind)
         else:
             expect(what, result, 0)
+    # A type that the AST does not tell is not taken for the one that subc wrote.
+    line = again("behind", "int ()")
+    expect_kind("a `typeof` inside a type",
+                run(asserts=D["asserts"] + [line],
+                    ast=D["ast"] + [declared("Function", "behind", "int (typeof (1))")]), "layout",
+                "FAIL a.h: layout: type behind: int (), but Clang's AST has int (typeof (1))")
     # An error that is not about the type is no answer.
     for error in ("unknown type name 'L'", "'L' is unavailable"):
         expect_kind(f"a declaration with the error `{error}`",
@@ -296,7 +302,7 @@ def case_inventory(c: Case) -> None:
             ("void (int) __attribute__((noreturn))", "void (int)"),
             ("void (*(int))(void) __attribute__((noreturn))", "void (*(int))(void)"),
             ("struct __va_list_tag *", VA_LIST), ("enum R::" + unnamed("u1")[7:], "enum (unnamed)"),
-            ("typeof (x) *", None), ("struct typeof_s", "struct typeof_s")):
+            ("typeof (x) *", "typeof (x) *"), ("struct typeof_s", "struct typeof_s")):
         found = sweep_inventory.spelling({"qualType": spelled})
         check(f"inventory: the type {spelled}", found == wanted, repr(found))
     found = sweep_inventory.spelling({"qualType": "typeof(x)", "desugaredQualType": "long"})
@@ -315,7 +321,8 @@ def case_inventory(c: Case) -> None:
                                                                  False, False),
             ("J (J, F *restrict)", "int (I, struct F *)", True, True),
             ("J (J, F *restrict)", "int (I, struct F *)", False, False),
-            ("P", "int *", True, False), ("anything", None, False, True)):
+            ("P", "int *", True, False), ("int (int)", "int (typeof (1))", False, False),
+            ("int (int)", "int (typeof (1))", True, False)):
         check(f"inventory: {found} {'is' if same else 'is not'} {wanted}, {is_builtin}",
               inv.same_type(found, wanted, is_builtin) == same)
     # Whether a constant wrapped: those with a value are not compared.

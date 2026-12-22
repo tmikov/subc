@@ -124,8 +124,6 @@ What the check does not see:
   a function, leads to.** They are unnameable. There are none in the Linux headers.
 - **`overloadable` functions**, whose every declaration needs the attribute. There are none in the
   Linux headers.
-- **A type under a `typeof` that Clang's AST does not resolve.** It is checked by the compilers, but
-  not compared by its words. There is none in the Linux headers.
 - **In a function that Clang knows, a missing `restrict` or another typedef name of the same type.**
 - **The signedness of an enumeration with a constant that wrapped past the largest type.** GCC and
   Clang differ there. subc writes no line for it, and none is required.
@@ -136,7 +134,9 @@ Some correct types would be a false `layout`. No Linux header has one:
   as a member or a parameter. The attribute is part of GCC's type of the pointer, and subc has no
   such types. Only GCC refutes these, so macOS is not affected;
 - a function with `ms_abi`, also a plain one. GCC refutes its type, and Clang's AST has the
-  attribute in its words, so this one is a false `layout` on macOS too.
+  attribute in its words, so this one is a false `layout` on macOS too;
+- a type with a `typeof` inside it (`int f(__typeof__(1));`), on macOS too: Clang's AST has the
+  `typeof` in its words and does not tell the type it stands for.
 
 An `unavailable` member would make Clang refuse the assertions of its type and its offset. Only
 functions are `unavailable` in the headers known so far, and declaring one again is no use of it.
