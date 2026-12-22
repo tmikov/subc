@@ -159,13 +159,26 @@ def case_type_lines_to_clang(c: Case) -> None:
           "the type lines reach Clang: no C23 typing reported", detail(p))
 
 
+def assertion(message: str) -> str:
+    """The assertion of subc with a message."""
+    mark, _, what = message.rpartition(": ")
+    kind, name = what.split(" ", 1)
+    if kind == "offsetof":
+        ty, path = name.rsplit(" ", 1)
+        asserted = f"__builtin_offsetof({ty}, {path}) == 0"
+    elif kind == "value":
+        asserted = f"(unsigned long long)({name}) == 0x1ULL && (({name}) <= 0) == 0"
+    elif kind == "type":
+        asserted = f"_Generic({name}, unsigned int: 1, default: 0)"
+    else:
+        asserted = f"{kind}({name}) == 4"
+    return f'_Static_assert({asserted}, "{message}");'
+
+
 # The assertions of fixture `good` with those of a constant the two typing rules differ on.
-PAIR_ASSERTS = "\n".join(
-    ['_Static_assert(1, "sizeof struct S");', '_Static_assert(1, "_Alignof struct S");',
-     '_Static_assert(1, "offsetof struct S a");', '_Static_assert(1, "clang: value X");',
-     '_Static_assert(1, "clang: type X");', '_Static_assert(1, "clang18: type Y");',
-     '_Static_assert(1, "clang23: type Y");', '_Static_assert(1, "clang18: type Z");',
-     '_Static_assert(1, "clang23: type Z");'])
+PAIR_ASSERTS = "\n".join(map(assertion, (
+    "sizeof struct S", "_Alignof struct S", "offsetof struct S a", "clang: value X",
+    "clang: type X", "clang18: type Y", "clang23: type Y", "clang18: type Z", "clang23: type Z")))
 
 
 def case_type_lines_by_rule(c: Case) -> None:
@@ -248,6 +261,14 @@ def case_fail_quiet(c: Case) -> None:
     expect_failed(c, "a compiler fails without an error", p, "status 1 without an error")
 
 
+def case_early(c: Case) -> None:
+    # A compiler that does not get to the end of the assertions has not checked them.
+    p = c.run({"FAKE_MODE": "early"})
+    expect_failed(c, "a compiler that stops early", p,
+                  "FAIL fixture good --target=x86_64-linux-gnu, gcc: it did not get to the end "
+                  "of the assertions\n")
+
+
 def case_crash(c: Case) -> None:
     p = c.run({"FAKE_MODE": "crash"})
     expect_failed(c, "a compiler killed", p, "was killed by signal 9")
@@ -262,12 +283,23 @@ def case_malformed(c: Case) -> None:
     p = c.run({"FAKE_MODE": "subc-malformed"})
     expect_failed(c, "a line that is no assertion", p,
                   "a line of subc's output is no assertion: 'int not_an_assertion;'")
+    # The message must say what is asserted.
+    for line in ('_Static_assert(1, "sizeof struct S");',
+                 '_Static_assert(sizeof(struct S) == 4, "sizeof struct R");'):
+        p = c.run({"FAKE_ASSERTS": PAIR_ASSERTS + "\n" + line})
+        expect_failed(c, f"the assertion {line}", p,
+                      f"FAIL fixture good --target=x86_64-linux-gnu: a line of subc's output is "
+                      f"no assertion: {line!r}\n")
+    p = c.run({"FAKE_MODE": "subc-no-marker"})
+    expect_failed(c, "no marker of the assertions", p,
+                  "FAIL fixture good --target=x86_64-linux-gnu: subc's output does not start "
+                  "with '# 1 \"subc-assertions\"'\n")
 
 
 # The assertions and the objects of a structure with a bit-field, and the bits of these objects one
 # bit further.
-BIT_ASSERTS = "\n".join(f'_Static_assert(1, "{m}");' for m in (
-    "sizeof struct F", "_Alignof struct F", "offsetof struct F a"))
+BIT_ASSERTS = "\n".join(map(assertion, (
+    "sizeof struct F", "_Alignof struct F", "offsetof struct F a")))
 BIT_OBJECTS = """const struct F subc_ones_0 = {.b = -1}; /* 8 2 struct F b */
 const struct F subc_bit_0_0 = {.b = (unsigned __int128)1 << 0};
 const struct F subc_bit_0_1 = {.b = (unsigned __int128)1 << 1};"""
@@ -675,6 +707,7 @@ CASES = [
     ("reference_fails", case_reference_fails),
     ("error_before", case_error_before),
     ("fail_quiet", case_fail_quiet),
+    ("early", case_early),
     ("crash", case_crash),
     ("hang", case_hang),
     ("malformed", case_malformed),

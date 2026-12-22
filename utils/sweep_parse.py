@@ -34,8 +34,6 @@ Each header ends in one result, the first of these that applies:
   clean         none of these.
 """
 
-import concurrent.futures
-import multiprocessing
 import os
 import re
 import shlex
@@ -51,33 +49,15 @@ KINDS = ["oracle", "rejected", "refused", "layout", "omitted", "disagreement"]
 # is a keyword to subc too.
 FLOAT_KEYWORDS = ("_Float32", "_Float64", "_Float128", "_Float32x", "_Float64x", "_Float128x")
 RENAMED_PREFIX = "subc_renamed"
-# The options of every compilation of a reference.
-REFERENCE_OPTIONS = ["-x", "cpp-output", "-std=gnu11", "-w"]
 # The file name of the questions about what subc's output lacks.
 QUESTION_FILE = "subc-questions"
 # What comes before the questions: they need one warning as an error, whatever the text has said
 # of warnings with pragmas of its own.
 QUESTION_PRAGMAS = ('#pragma clang diagnostic ignored "-Weverything"\n'
                     '#pragma clang diagnostic error "-Wpointer-arith"\n')
-# The last line of the assertions, and of the questions: it must fail.
-END_LINE = '_Static_assert(0, "subc-end");'
 # How many reasons of one header are printed.
 SHOWN = 10
 
-# An error that a compiler does not report at a line of its input, and one with which it stops.
-BROKEN_RE = re.compile(r"^(?:[\w./+-]+: )?"
-                       r"(?:fatal error|error|internal compiler error|out of memory)\b"
-                       r"|^.*?:\d+: (?:fatal error|internal compiler error): "
-                       r"|^virtual memory exhausted|^LLVM ERROR")
-# An assertion of subc, in the forms of src/LayoutAssert.h: the message repeats what is asserted.
-ASSERT_RE = re.compile(
-    r'_Static_assert\((?:'
-    r'(sizeof|_Alignof)\((.+)\) == \d+, "\1 \2"'
-    r'|__builtin_offsetof\((.+), (\S+)\) == \d+, "offsetof \3 \4"'
-    r'|\(unsigned long long\)\((\S+)\) == 0x[0-9a-f]+ULL && \(\(\5\) <= 0\) == [01], '
-    r'"(?:clang: )?value \5"'
-    r'|_Generic\((\S+), [A-Za-z_0-9 ]+: 1, default: 0\), "clang(?:18|23)?: type \6"'
-    r')\);')
 TOKEN_RE = re.compile(r'"(?:\\.|[^"\\\n])*"|\'(?:\\.|[^\'\\\n])*\'|[^\W\d][\w$]*|\.?\d[\w.$]*|\S')
 
 
@@ -164,28 +144,10 @@ class Verdict:
         return self.found.get(self.kind(), [])
 
 
-def errors_of(status, err):
-    """(the matches of rc.DIAG_RE for each error a compiler reported in its input, how it failed
-    otherwise or None), from its exit status, None if it did not end by itself, and its stderr."""
-    if status is None:
-        return [], err
-    lines = err.splitlines()
-    broken = next((l for l in lines if BROKEN_RE.match(l)), None)
-    errors = [m for m in map(rc.DIAG_RE.match, lines) if m]
-    if broken is None and (status not in (0, 1) or (status == 1) != bool(errors)):
-        broken = f"exit status {status} " + ("after an error" if errors else "without an error")
-    return errors, broken
-
-
 def without_directory(error):
     """The text of an error, from its match, without the directory of its file."""
     text = error.group(0)
     return os.path.basename(error.group(1)) + text[len(error.group(1)):]
-
-
-def appended(text, marker, lines):
-    """A text with a marker and lines after it."""
-    return "\n".join([text, marker] + lines) + "\n"
 
 
 class HeaderCheck:
@@ -205,24 +167,17 @@ class HeaderCheck:
         """Add a reason for a result, found by the compiler c."""
         self.verdict.found[kind].append(f"{c.version}: {reason}" if c is not None else reason)
 
-    def for_compiler(self, c, text):
-        """A text as the compiler c gets it."""
-        return rename(text, self.renamed) if c.family == "gcc" else text
+    def compiling(self, c, text=None):
+        """What compiles a text of this header with c, the preprocessed one by default."""
+        return rc.TextCompiler(self.runner, c, self.text if text is None else text,
+                               os.path.join(self.directory, c.family),
+                               (lambda t: rename(t, self.renamed)) if c.family == "gcc" else None)
 
     def write(self, name, text):
-        """Write a file of this header; return its path."""
-        path = os.path.join(self.directory, name)
-        with open(path, "w", encoding="utf-8", errors="surrogateescape") as f:
+        """Write a file of this header."""
+        with open(os.path.join(self.directory, name), "w", encoding="utf-8",
+                  errors="surrogateescape") as f:
             f.write(text)
-        return path
-
-    def compile(self, c, what, text, options=("-fsyntax-only",), warnings=False):
-        """Compile a text with c; return (stdout, errors_of() it)."""
-        path = self.write(f"{c.family}-{what}.i", text)
-        base = [o for o in REFERENCE_OPTIONS if o != "-w" or not warnings]
-        status, out, err = self.runner.run(c.cmd + base + [c.no_error_limit()] + list(options)
-                                           + [path])
-        return out, errors_of(status, err)
 
     def run(self):
         """Check the header; return its Verdict."""
@@ -238,8 +193,8 @@ class HeaderCheck:
             1 for _, message in asserts if any(c.gets(message) for c in self.context.compilers))
         self.verdict.other_assertions = len(asserts) - self.verdict.assertions
         self.verdict.bit_fields = len(bit_fields)
-        refuted = {c.family: self.compile_assertions(c, asserts)
-                   + self.compile_bit_fields(c, bit_fields) for c in self.context.compilers}
+        refuted = {c.family: self.compile_output(c, asserts, bit_fields)
+                   for c in self.context.compilers}
         for c in self.context.compilers:
             for message, reason in refuted[c.family]:
                 decides = c.family == rc.reference_family(c.target) or \
@@ -254,7 +209,7 @@ class HeaderCheck:
 
     def compile_alone(self, c):
         """Ask c whether it accepts the text alone."""
-        _, (errors, broken) = self.compile(c, "alone", self.for_compiler(c, self.text))
+        _, errors, broken = self.compiling(c).compile("alone")
         if broken is not None:
             self.add("oracle", broken, c)
         elif errors:
@@ -279,81 +234,31 @@ class HeaderCheck:
             shown = [l for l in lines if rc.DIAG_RE.match(l)] or lines
             self.add("refused", ": ".join(how + shown[:1]))
             return None
-        lines = out.splitlines()
-        if not lines or lines[0] != rc.ASSERT_MARKER:
-            self.add("refused", f"its output does not start with {rc.ASSERT_MARKER}")
-            return None
-        if rc.OBJECT_MARKER not in lines:
-            self.add("refused", f"its output has no line {rc.OBJECT_MARKER}")
-            return None
-        end = lines.index(rc.OBJECT_MARKER)
-        bad = [l for l in lines[1:end] if not ASSERT_RE.fullmatch(l)]
-        bit_fields, bad_objects = rc.parse_bit_fields(lines[end + 1:])
-        for l in bad:
-            self.add("refused", f"a line of its output is no assertion: {l}")
-        for l in bad_objects:
-            self.add("refused", f"a line of its output is no object of a bit-field: {l}")
-        if bad or bad_objects:
-            return None
-        return [(l, l.split('"')[1]) for l in lines[1:end]], bit_fields
+        asserts, bit_fields, wrong = rc.parse_output(out)
+        for w in wrong:
+            self.add("refused", w)
+        return None if wrong else (asserts, bit_fields)
 
-    def compile_assertions(self, c, asserts):
-        """Compile the assertions for c after the text; return [(message, reason)] of those that
-        fail."""
-        mine = [(line, message) for line, message in asserts if c.gets(message)]
-        if not mine:
-            return []
-        lines = [line for line, _ in mine] + [END_LINE]
-        errors = self.compile_appended(c, "assertions", rc.ASSERT_FILE, lines)
-        return [(mine[n][1], f"assertion failed: {mine[n][1]}") for n, _ in errors]
-
-    def compile_appended(self, c, what, file, lines):
-        """Compile lines after the text, the last of which is END_LINE, in a file of their own;
-        return [(index, message)] of the assertions that fail but the last. Anything else than a
-        failed assertion is a failure of the oracle."""
-        text = appended(self.text, f'# 1 "{file}"', lines)
-        _, (errors, broken) = self.compile(c, what, self.for_compiler(c, text))
-        failed = []
-        ended = False
-        for e in errors:
-            n = int(e.group(2))
-            if os.path.basename(e.group(1)) != file or not 1 <= n <= len(lines) or \
-                    "static assertion failed" not in e.group(4):
-                broken = broken or f"with the {what}: {without_directory(e)}"
-            elif n == len(lines):
-                ended = True
-            else:
-                failed.append((n - 1, e.group(4)))
-        if broken is not None or not ended:
-            self.add("oracle", broken or f"it did not get to the end of the {what}", c)
-        return failed
-
-    def compile_bit_fields(self, c, bit_fields):
-        """Compile the bit-field objects after the text with c; return [(message, reason)] of the
-        bit-fields that are not where subc says."""
-        if not bit_fields:
-            return []
-        lines = [b.line(bit) for b in bit_fields for bit in [None] + b.bits]
-        path = self.write(f"{c.family}-objects.i", self.for_compiler(
-            c, appended(self.text, rc.OBJECT_MARKER, lines)))
-        symbols, broken = rc.compile_objects(self.runner, c, path)
-        if symbols is None:
-            self.add("oracle", f"with the bit-field objects: {broken}", c)
-            return []
-        refuted = []
-        for b in bit_fields:
-            malformed, wrong = rc.check_bit_field(b, symbols, c.target)
-            if malformed is not None:
-                self.add("oracle", malformed, c)
-            elif wrong is not None:
-                refuted.append((b.message(), wrong))
-        return refuted
+    def compile_output(self, c, asserts, bit_fields):
+        """Compile the assertions for c and the bit-field objects after the text, each apart;
+        return [(message, reason)] of what c refutes. Anything else than a failed assertion or a
+        bit elsewhere is a failure of the oracle."""
+        compiling = self.compiling(c)
+        failed, others, broken = compiling.compile_assertions(asserts)
+        if broken is None and others:
+            broken = f"with the assertions: {without_directory(others[0])}"
+        if broken is not None:
+            self.add("oracle", broken, c)
+        elsewhere, wrong = compiling.compile_bit_fields(bit_fields)
+        for w in wrong:
+            self.add("oracle", w, c)
+        return [(m, f"assertion failed: {m}") for m in failed] + elsewhere
 
     def take_inventory(self, clang, asserts, bit_fields):
         """Compare subc's output with Clang's AST of the text."""
         text = sweep_inventory.renumbered(self.text)
-        out, (errors, broken) = self.compile(
-            clang, "ast", text, ["-fsyntax-only", "-Xclang", "-ast-dump=json"])
+        out, errors, broken = self.compiling(clang, text).compile(
+            "ast", options=["-fsyntax-only", "-Xclang", "-ast-dump=json"])
         if broken is not None or errors:
             self.add("oracle", "asked for its AST: " + (broken or errors[0].group(0)), clang)
             return
@@ -374,10 +279,10 @@ class HeaderCheck:
         """The texts of the Missing that Clang can name at the end of the text. It is asked with
         -pedantic-errors, for which it must report warnings, and with QUESTION_PRAGMAS: GNU C
         gives a function type and `void` a size."""
-        text = appended(self.text, f'{QUESTION_PRAGMAS}# 1 "{QUESTION_FILE}"',
-                        [m.question for m in missing] + [END_LINE])
-        _, (errors, broken) = self.compile(clang, "questions", text,
-                                           ["-fsyntax-only", "-pedantic-errors"], warnings=True)
+        _, errors, broken = self.compiling(clang).compile(
+            "questions", f'{QUESTION_PRAGMAS}# 1 "{QUESTION_FILE}"',
+            [m.question for m in missing] + [rc.END_LINE],
+            ["-fsyntax-only", "-pedantic-errors"], warnings=True)
         said = {}
         for e in errors:
             if os.path.basename(e.group(1)) == QUESTION_FILE:
@@ -467,7 +372,7 @@ class ParseSweep:
         self.runner = rc.Runner(args.timeout, compiler_env=env)
         self.args = args
         self.work = work
-        self.limit_subc = not rc.sanitized(self.runner, args.subc, work)
+        self.limit_subc = not rc.sanitized(self.runner, args.subc, empty)
         self.target = self.subc_target(subc_base, empty)
         self.compilers = self.choose_compilers(empty)
         self.versions = [c.version for c in self.compilers]
@@ -549,15 +454,7 @@ class ParseSweep:
         Verdicts."""
         context = Context(self.runner, self.compilers, self.work, self.args.keep, self.limit_subc)
         tasks = [(context, i) + tuple(h) for i, h in enumerate(headers)]
-        if not tasks:
-            return []
-        # Processes, not threads: each worker has one thread, so that the address space limit is
-        # set safely between fork and exec. The threads of the sweep have ended here.
-        method = "fork" if sys.platform.startswith("linux") else "spawn"
-        with concurrent.futures.ProcessPoolExecutor(
-                max_workers=max(1, min(self.args.jobs, len(tasks))),
-                mp_context=multiprocessing.get_context(method)) as pool:
-            return list(pool.map(check_task, tasks))
+        return rc.run_tasks(check_task, tasks, self.args.jobs)
 
     def exists(self, header):
         """Whether a header is in a directory that is scanned or searched."""

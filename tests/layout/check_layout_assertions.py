@@ -18,12 +18,13 @@ subc writes, with `-fsyntax-only -Xsubc-layout-asserts -Xsubc-bit-field-objects
 each enumeration constant, and constant objects that show where the bit-fields are (see
 src/LayoutAssert.h). For each input and target, they are appended to the input's text
 preprocessed by `subc -E --target=TARGET` and compiled by each reference compiler available for
-the target as `-std=c11 -fsyntax-only -x cpp-output -w` (Clang also `-ferror-limit=0`); the
-assertions whose message starts with `clang: `, `clang18: ` or `clang23: ` go to Clang alone,
-those with `clang18: ` or `clang23: ` to the Clangs of that typing rule (below). The objects, if
-there are any, are appended to the same text apart and compiled as `-std=gnu11 -O0 -S`: of the
-bits that subc says a bit-field has, the data of `subc_ones_N` must have all set, and those of
-`subc_bit_N_I` the I-th alone.
+the target as `-x cpp-output -std=gnu11 -w -fsyntax-only`, every error reported, with one more
+assertion that must fail, which shows that the compiler got to the end; the assertions whose
+message starts with `clang: `, `clang18: ` or `clang23: ` go to Clang alone, those with
+`clang18: ` or `clang23: ` to the Clangs of that typing rule (below). The objects, if there are
+any, are appended to the same text apart and compiled with `-O0 -S`: of the bits that subc says a
+bit-field has, the data of `subc_ones_N` must have all set, and those of `subc_bit_N_I` the I-th
+alone.
 
 The inputs: each fixture of the expectation file, as utils/measure-layout.py writes its C (its
 declarations, without the measurements), on each target it has expectations for; and each C
@@ -70,7 +71,8 @@ to differ from: its failure is never excused. Any other failure, an error
 outside the assertions (in the preprocessed text), a line of subc's output that is no
 assertion or object, an object without data, a process that fails or exceeds its time limit,
 fails the check; so does a `LAYOUT-DIFFERS:` line that excused no failure of the other compiler
-in any run of its file on its target, when that compiler is there.
+in any run of its file on its target, when that compiler is there. An assertion must be in one of
+the forms of src/LayoutAssert.h, with the message that says what it asserts.
 
 Each process runs with a time limit, in a session of its own that is killed whole when the limit
 is exceeded or the process exits (so that no `cc1` outlives its driver), and, on Linux, with an
@@ -84,10 +86,8 @@ exits 1 if anything failed, 2 on bad arguments.
 """
 
 import argparse
-import concurrent.futures
 import glob
 import importlib.util
-import multiprocessing
 import os
 import platform
 import re
@@ -102,12 +102,10 @@ ROOT = os.path.dirname(os.path.dirname(HERE))
 # On the path of this script and of its worker processes, which read the shared classes there.
 sys.path.append(os.path.join(ROOT, "utils"))
 
-from reference_compilers import (ASSERT_FILE, ASSERT_MARKER, CLANG_MARKS, DIAG_RE, OBJECT_MARKER,
-                                 TARGETS, Runner, ask_enum_typing, check_bit_field,
-                                 compile_objects, parse_bit_fields, probe, reference_family,
-                                 sanitized)
+from reference_compilers import (CLANG_MARKS, DIAG_RE, TARGETS, Runner, TextCompiler,
+                                 ask_enum_typing, parse_output, probe, reference_family,
+                                 run_tasks, sanitized)
 
-ASSERT_RE = re.compile(r'^_Static_assert\((.*), "([^"\\]*)"\);$')
 # The constructed SDK the FileCheck tests give subc, so that it looks for no SDK of the host.
 TEST_SDK = os.path.join(ROOT, "tests", "filecheck", "Inputs", "macos-bare-sdk")
 
@@ -145,11 +143,9 @@ def candidates(host_os):
     return out
 
 
-def choose_compilers(runner, host_os, workdir):
-    """{target: [Compiler]}: the first of each family that serves each target."""
-    empty = os.path.join(workdir, "empty.c")
-    with open(empty, "w"):
-        pass
+def choose_compilers(runner, host_os, empty):
+    """{target: [Compiler]}: the first of each family that serves each target. empty is an empty
+    C file."""
     chosen = {t: [] for t in TARGETS}
     for cmd in candidates(host_os):
         c = probe(runner, cmd, empty)
@@ -387,100 +383,25 @@ def file_inputs(paths):
 # Checking
 
 
-def parse_output(text):
-    """([(line of subc's output, message)] of its assertions, [BitField], [what is wrong with the
-    output])."""
-    lines = text.splitlines()
-    if not lines or lines[0] != ASSERT_MARKER:
-        first = lines[0] if lines else "(no output)"
-        return [], [], [f"subc's output does not start with {ASSERT_MARKER!r}: {first!r}"]
-    if OBJECT_MARKER not in lines:
-        return [], [], [f"subc's output has no line {OBJECT_MARKER!r}"]
-    end = lines.index(OBJECT_MARKER)
-    asserts, bad = [], []
-    for line in lines[1:end]:
-        m = ASSERT_RE.match(line)
-        if m:
-            asserts.append((line, m.group(2)))
-        else:
-            bad.append(f"a line of subc's output is no assertion: {line!r}")
-    fields, malformed = parse_bit_fields(lines[end + 1:])
-    bad += [f"a line of subc's output is no object of a bit-field: {l!r}" for l in malformed]
-    bad += [f"no object of the value 1 << {b.missing_bits()[0]} of the {b.message()}"
-            for b in fields if b.missing_bits()]
-    return asserts, fields, bad
-
-
-def errors_of(stderr):
-    return [l for l in stderr.splitlines() if DIAG_RE.match(l)]
-
-
 def may_differ(c, inp, msg):
     """Whether a failure of c on what the message msg names is a recorded difference."""
     return msg in inp.differs and not msg.startswith(CLANG_MARKS) and \
         c.family != reference_family(inp.target)
 
 
-def compile_with(runner, c, inp, preprocessed, asserts, workdir, tag):
-    """Compile the preprocessed text and the assertions for c; return ([(who, message) of each
-    disagreement], [failures])."""
-    mine = [(line, msg) for line, msg in asserts if c.gets(msg)]
-    path = os.path.join(workdir, f"{tag}.{c.family}.i")
-    with open(path, "w") as f:
-        f.write(preprocessed)
-        if not preprocessed.endswith("\n"):
-            f.write("\n")
-        f.write(ASSERT_MARKER + "\n")
-        f.write("".join(line + "\n" for line, _ in mine))
-    cmd = c.cmd + ["-std=c11", "-fsyntax-only", "-x", "cpp-output", "-w"]
-    if c.family == "clang":
-        cmd.append("-ferror-limit=0")
-    status, _, err = runner.run(cmd + [path])
+def compile_with(runner, c, inp, preprocessed, asserts, fields, workdir, tag):
+    """Compile the assertions for c after the preprocessed text and, if there are bit-fields,
+    their objects after it; return ([(who, message) of each disagreement], [failures])."""
     who = f"{inp.name} --target={inp.target}, {c.name()}"
-    if status is None:
-        return [], [f"{who}: {err}"]
-    agreed, failures = [], []
-    seen_error = False
-    for l in err.splitlines():
-        m = DIAG_RE.match(l)
-        if not m:
-            continue
-        seen_error = True
-        line = int(m.group(2))
-        if (os.path.basename(m.group(1)) == ASSERT_FILE and "static assertion failed" in m.group(4)
-                and 1 <= line <= len(mine)):
-            msg = mine[line - 1][1]
-            if may_differ(c, inp, msg):
-                agreed.append((who, msg))
-            else:
-                failures.append(f"{who}: assertion failed: {msg}")
-        else:
-            failures.append(f"{who}: an error outside the assertions: {l}")
-    if status != 0 and not seen_error:
-        failures.append(f"{who}: status {status} without an error\n{err.strip()}")
-    return agreed, failures
-
-
-def check_objects(runner, c, inp, preprocessed, fields, workdir, tag):
-    """Compile the preprocessed text and the objects of the bit-fields for c, and check their
-    bits; return as compile_with() does."""
-    path = os.path.join(workdir, f"{tag}.{c.family}.objects.i")
-    with open(path, "w") as f:
-        f.write(preprocessed)
-        f.write("\n" + OBJECT_MARKER + "\n")
-        f.write("".join(b.line(bit) + "\n" for b in fields for bit in [None] + b.bits))
-    who = f"{inp.name} --target={inp.target}, {c.name()}"
-    symbols, broken = compile_objects(runner, c, path)
-    if symbols is None:
-        return [], [f"{who}: with the bit-field objects: {broken}"]
-    agreed, failures = [], []
-    for b in fields:
-        malformed, wrong = check_bit_field(b, symbols, c.target)
-        if wrong is not None and may_differ(c, inp, b.message()):
-            agreed.append((who, b.message()))
-        elif malformed or wrong:
-            failures.append(f"{who}: {malformed or wrong}")
-    return agreed, failures
+    compiling = TextCompiler(runner, c, preprocessed, os.path.join(workdir, f"{tag}.{c.family}"))
+    failed, others, broken = compiling.compile_assertions(asserts)
+    elsewhere, wrong = compiling.compile_bit_fields(fields)
+    refuted = [(m, f"assertion failed: {m}") for m in failed] + elsewhere
+    agreed = [(who, m) for m, _ in refuted if may_differ(c, inp, m)]
+    failures = [reason for m, reason in refuted if not may_differ(c, inp, m)]
+    failures += [f"an error outside the assertions: {e.group(0)}" for e in others]
+    failures += ([broken] if broken is not None else []) + wrong
+    return agreed, [f"{who}: {f}" for f in failures]
 
 
 def check_input(runner, subc, limit_subc, chosen, inp, workdir, index):
@@ -504,7 +425,7 @@ def check_input(runner, subc, limit_subc, chosen, inp, workdir, index):
                                   + inp.options + [src], limit_subc, subc=True)
     if status is None:
         return [], [f"{who}: subc: {err}"], 0, None, 0, 0
-    errors = errors_of(err)
+    errors = [l for l in err.splitlines() if DIAG_RE.match(l)]
     if inp.negative:
         if status == 0 or not errors:
             return [], [f"{who}: subc reports no error where one is expected"], 0, None, 0, 0
@@ -514,8 +435,10 @@ def check_input(runner, subc, limit_subc, chosen, inp, workdir, index):
     if status != 0 or errors:
         detail = "; ".join(errors) if errors else f"status {status}"
         return [], [f"{who}: subc: {detail}"], 0, None, 0, 0
-    asserts, fields, bad = parse_output(out)
-    failures = [f"{who}: {b}" for b in bad]
+    asserts, fields, wrong = parse_output(out, "subc's", repr)
+    wrong += [f"no object of the value 1 << {b.missing_bits()[0]} of the {b.message()}"
+              for b in fields if b.missing_bits()]
+    failures = [f"{who}: {w}" for w in wrong]
     messages = {msg for _, msg in asserts} | {b.message() for b in fields}
     if inp.required is not None:
         failures += [f"{who}: no {'objects:' if m.startswith('bit-field') else 'assertion'} {m!r}"
@@ -532,13 +455,9 @@ def check_input(runner, subc, limit_subc, chosen, inp, workdir, index):
     agreed = []
     c23_lines = 0
     for c in chosen[inp.target]:
-        a, f = compile_with(runner, c, inp, preprocessed, asserts, workdir, tag)
+        a, f = compile_with(runner, c, inp, preprocessed, asserts, fields, workdir, tag)
         agreed += a
         failures += f
-        if fields:
-            a, f = check_objects(runner, c, inp, preprocessed, fields, workdir, tag)
-            agreed += a
-            failures += f
         if c.c23_enums:
             c23_lines += sum(1 for _, m in asserts if m.startswith("clang23: type "))
     return [f"{w}: {msg}" for w, msg in agreed], failures, len(asserts), \
@@ -595,7 +514,10 @@ def main(argv=None):
     with tempfile.TemporaryDirectory(prefix="subc-layout-asserts-") as tmp:
         workdir = args.keep or tmp
         os.makedirs(workdir, exist_ok=True)
-        chosen = choose_compilers(runner, args.host_os, workdir)
+        empty = os.path.join(workdir, "empty.c")
+        with open(empty, "w"):
+            pass
+        chosen = choose_compilers(runner, args.host_os, empty)
         asked = ask_enum_typing(runner, chosen, workdir) if has_reference(chosen, args.host_os) \
             else []
         lines, ok = compiler_report(chosen, args.host_os)
@@ -609,19 +531,12 @@ def main(argv=None):
             for f in asked:
                 print(f"FAIL {f}")
             return 1
-        limit_subc = not sanitized(runner, args.subc, workdir)
+        limit_subc = not sanitized(runner, args.subc, empty)
         if not limit_subc:
             print("subc is built with a sanitizer: it runs without the address space limit")
-        # Processes, not threads: each worker has one thread, so that the address space limit
-        # is set safely between fork and exec. On Linux they are forked, all before the pool
-        # starts its own thread; elsewhere started afresh.
         tasks = [(runner, args.subc, limit_subc, chosen, inp, workdir, i)
                  for i, inp in enumerate(inputs)]
-        context = "fork" if sys.platform.startswith("linux") else "spawn"
-        with concurrent.futures.ProcessPoolExecutor(
-                max_workers=max(1, min(args.jobs, len(tasks))),
-                mp_context=multiprocessing.get_context(context)) as pool:
-            results = list(pool.map(check_task, tasks))
+        results = run_tasks(check_task, tasks, args.jobs)
 
     agreed = [a for r in results for a in r[0]]
     failures = [f for r in results for f in r[1]] + stale_differences(inputs, results, chosen)

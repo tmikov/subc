@@ -18,10 +18,11 @@ it is, `ARCH-SYSTEM-FAMILY` (`x86_64-linux-gcc`, `aarch64-apple-clang`, ...), co
 environment variable FAKE_IDENTITY_<NAME> (`-` in NAME as `_`), else from its name: gcc, cc and
 x86_64-linux-gnu-gcc are x86_64-linux-gcc, aarch64-linux-gnu-gcc aarch64-linux-gcc, clang what
 its --target= names; `-arch ARCH` makes it an ARCH-apple compiler of its family. With -dM -E it
-prints the macros that tell what it is. With -fsyntax-only it fails each assertion after the
-assertions' marker whose message FAKE_FAIL names for it (`FAMILY@TARGET=MESSAGE|...`, FAMILY
-`gcc` or `clang`, TARGET a target name or `*`), and as GCC each one whose message starts with
-`clang: `, `clang18: ` or `clang23: `, printing the error as GCC or Clang does; status 1 if it
+prints the macros that tell what it is. It rejects a preprocessed text without the options that
+the check gives every compilation. With -fsyntax-only it fails each assertion of 0 after the
+assertions' marker, each one whose message FAKE_FAIL names for it (`FAMILY@TARGET=MESSAGE|...`,
+FAMILY `gcc` or `clang`, TARGET a target name or `*`), and as GCC each one whose message starts
+with `clang: `, `clang18: ` or `clang23: `, printing the error as GCC or Clang does; status 1 if it
 printed an error. If FAKE_FAIL_IF is set, FAKE_FAIL applies only to a file that holds its text. A
 Clang for a target FAKE_C23_ENUMS names (targets separated by spaces, or `*`) types enumeration
 constants as C23 does: of the check script's two probes (sources that hold `enum G { G0 = 0, G1 =
@@ -38,6 +39,7 @@ FAKE_MODE changes what the compilers do when they compile (not when they are pro
   good          as above (the default);
   error-before  an error at line 2 of the file, before the assertions, status 1;
   fail-quiet    status 1 without an error;
+  early         status 0, without having read the file;
   crash         kills itself with SIGKILL;
   hang          sleeps 30 seconds;
   hang-child    the first compilation to create the file FAKE_CHILD_PID starts a process that
@@ -47,8 +49,8 @@ FAKE_MODE changes what the compilers do when they compile (not when they are pro
                 sleeps 30 seconds, writes its pid to that file, and goes on as in good;
   hang-probe    sleeps 30 seconds on the check script's probes, else as in good;
   probe-broken  fails both probes with an error that is not their assertion's, else as in good.
-and what subc does: subc-malformed adds a line that is no assertion; subc-no-objects leaves the
-objects' marker out; subc-no-error accepts a
+and what subc does: subc-malformed adds a line that is no assertion; subc-no-marker leaves the
+assertions' marker out; subc-no-objects leaves the objects' marker out; subc-no-error accepts a
 source that holds `fixture bad`; subc-asserts-after-error prints its assertions after that
 error; subc-sanitized aborts as a subc built with AddressSanitizer does under a limit of its
 address space. In the mode require-limit, subc and the compilers report an error if their
@@ -78,7 +80,7 @@ DEFAULT_ASSERTS = [
     '_Static_assert(sizeof(struct S) == 4, "sizeof struct S");',
     '_Static_assert(_Alignof(struct S) == 4, "_Alignof struct S");',
     '_Static_assert(__builtin_offsetof(struct S, a) == 0, "offsetof struct S a");',
-    '_Static_assert(_Generic(0, int: 1, default: 0), "clang: type X");',
+    '_Static_assert(_Generic(X, int: 1, default: 0), "clang: type X");',
 ]
 TARGETS = {
     ("x86_64", "linux"): "x86_64-linux-gnu",
@@ -144,7 +146,9 @@ def subc(args):
         status = 1
     if "-Xsubc-bit-field-objects" in args and mode != "subc-no-objects":
         lines = lines + [OBJECT_MARKER] + os.environ.get("FAKE_OBJECTS", "").split("\n")
-    sys.stdout.write(MARKER + "\n" + "".join(l + "\n" for l in lines if l))
+    if mode != "subc-no-marker":
+        lines = [MARKER] + lines
+    sys.stdout.write("".join(l + "\n" for l in lines if l))
     return status
 
 
@@ -200,6 +204,11 @@ def compiler(name, args):
         if ("unsigned int: 1" in compiled) != c23:
             sys.stderr.write(f"{path}:2:16: error: static assertion failed\n")
             return 1
+        return 0
+    if "-x cpp-output -std=gnu11 -w" not in " ".join(args):
+        sys.stderr.write(f"{path}:1:1: error: not the options of every compilation\n")
+        return 1
+    if mode == "early":
         return 0
     if mode == "error-before":
         sys.stderr.write(f"{path}:2:1: error: unknown type name 'oops'\n")
@@ -257,7 +266,7 @@ def compiler(name, args):
             msg = line.rsplit('"', 2)[1] if line.count('"') >= 2 else ""
             others = ("clang: ", "clang18: ", "clang23: ") if family == "gcc" else \
                 "clang18: " if c23 else "clang23: "
-            if msg in fail or msg.startswith(others):
+            if msg in fail or msg.startswith(others) or "_Static_assert(0," in line:
                 status = 1
                 if family == "gcc":
                     sys.stderr.write(f'subc-assertions:{n}:1: error: static assertion failed: '

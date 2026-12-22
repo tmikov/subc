@@ -1,13 +1,15 @@
 """
 reference_compilers.py - running subc and the reference compilers, GCC and Clang, telling what
-a compiler is by its predefined macros, and reading what subc writes for them to check: the
-layout assertions and the bit-field objects (src/LayoutAssert.h).
+a compiler is by its predefined macros, reading what subc writes for them to check, the layout
+assertions and the bit-field objects (src/LayoutAssert.h), and compiling it after a text.
 
 Shared by tests/layout/check_layout_assertions.py and the --parse mode of
 utils/sweep-system-headers.py; not a program. It needs Python 3.8 or later.
 """
 
+import concurrent.futures
 import importlib.util
+import multiprocessing
 import os
 import re
 import signal
@@ -38,8 +40,27 @@ ASSERT_FILE = "subc-assertions"
 # The start of the messages of the assertions for Clang alone: for every Clang, for those that
 # type enumeration constants as Clang 18, and for those that do as C23.
 CLANG_MARKS = ("clang: ", "clang18: ", "clang23: ")
+# The last of the assertions that a compiler gets: it must fail, which shows that the compiler
+# got to the end.
+END_LINE = '_Static_assert(0, "subc-end");'
+# The options of every compilation of a preprocessed text.
+REFERENCE_OPTIONS = ["-x", "cpp-output", "-std=gnu11", "-w"]
 # An error a compiler reports at a line of its input: the file, the line, the kind, the message.
 DIAG_RE = re.compile(r"^(.*?):(\d+):(?:\d+:)? (error|fatal error): (.*)$")
+# An error that a compiler does not report at a line of its input, and one with which it stops.
+BROKEN_RE = re.compile(r"^(?:[\w./+-]+: )?"
+                       r"(?:fatal error|error|internal compiler error|out of memory)\b"
+                       r"|^.*?:\d+: (?:fatal error|internal compiler error): "
+                       r"|^virtual memory exhausted|^LLVM ERROR")
+# An assertion of subc, in the forms of src/LayoutAssert.h: the message repeats what is asserted.
+ASSERT_RE = re.compile(
+    r'_Static_assert\((?:'
+    r'(sizeof|_Alignof)\((.+)\) == \d+, "\1 \2"'
+    r'|__builtin_offsetof\((.+), (\S+)\) == \d+, "offsetof \3 \4"'
+    r'|\(unsigned long long\)\((\S+)\) == 0x[0-9a-f]+ULL && \(\(\5\) <= 0\) == [01], '
+    r'"(?:clang: )?value \5"'
+    r'|_Generic\((\S+), [A-Za-z_0-9 ]+: 1, default: 0\), "clang(?:18|23)?: type \6"'
+    r')\);')
 # The address space of a process, in bytes, on Linux.
 ADDRESS_SPACE_LIMIT = 4 * 1000 * 1000 * 1000
 
@@ -146,15 +167,29 @@ def kill_session(p):
         p.kill()
 
 
-def sanitized(runner, subc, workdir):
+def sanitized(runner, subc, empty):
     """Whether subc is built with a sanitizer, which reserves more address space than the
-    limit and so does not start under it."""
+    limit and so does not start under it. empty is an empty C file."""
     if runner.limit is None:
         return False
-    empty = os.path.join(workdir, "empty.c")
     cmd = [subc, "-fsyntax-only", "--target=x86_64-linux-gnu", empty]
     status, _, err = runner.run(cmd, subc=True)
     return status != 0 and "Sanitizer" in err and runner.run(cmd, False, subc=True)[0] == 0
+
+
+def run_tasks(function, tasks, jobs):
+    """The results, in order, of the function for each of the tasks, in at most jobs worker
+    processes. They are processes, not threads: each has one thread, so that the limit of the
+    address space is set safely between fork and exec. On Linux they are forked, all before the
+    pool starts its own thread, so the caller must have one thread too; elsewhere they are
+    started afresh."""
+    if not tasks:
+        return []
+    method = "fork" if sys.platform.startswith("linux") else "spawn"
+    with concurrent.futures.ProcessPoolExecutor(
+            max_workers=max(1, min(jobs, len(tasks))),
+            mp_context=multiprocessing.get_context(method)) as pool:
+        return list(pool.map(function, tasks))
 
 
 # ---------------------------------------------------------------------------------------------
@@ -259,7 +294,7 @@ def ask_enum_typing(runner, chosen, workdir):
 
 
 # ---------------------------------------------------------------------------------------------
-# The bit-field objects
+# The output of subc
 
 ONES_RE = re.compile(r"^const .* subc_ones_(\d+) = .*; /\* (\d+) (\d+) (.*) (\S+) \*/$")
 BIT_RE = re.compile(r"^const .* subc_bit_(\d+)_(\d+) = .*;$")
@@ -323,23 +358,25 @@ def parse_bit_fields(lines):
     return fields, bad
 
 
-def compile_objects(runner, c, path):
-    """Compile the file path, a preprocessed text with subc's objects after it, to assembler
-    output with the compiler c; return ({symbol: bytes}, None), or (None, what went wrong)."""
-    asm = path + ".s"
-    status, _, err = runner.run(c.cmd + ["-x", "cpp-output", "-std=gnu11", "-w",
-                                         c.no_error_limit(), "-O0", "-S", "-o", asm, path])
-    if status is None:
-        return None, err
-    if status != 0:
-        errors = [l for l in err.splitlines() if "error" in l]
-        return None, errors[0] if errors else f"status {status} without an error"
-    try:
-        with open(asm, errors="replace") as f:
-            text = f.read()
-        return MEASURE_LAYOUT.read_symbols(text, MEASURE_LAYOUT.target_arch(c.target)), None
-    except (OSError, ValueError, IndexError) as e:
-        return None, f"malformed assembler output: {e}"
+def parse_output(text, whose="its", show=str):
+    """([(line, message)] of the assertions in subc's output, [BitField], [what is wrong with the
+    output]). What is wrong calls it `WHOSE output`, and has its lines as show() gives them."""
+    lines = text.splitlines()
+    if not lines or lines[0] != ASSERT_MARKER:
+        return [], [], [f"{whose} output does not start with {show(ASSERT_MARKER)}"]
+    if OBJECT_MARKER not in lines:
+        return [], [], [f"{whose} output has no line {show(OBJECT_MARKER)}"]
+    end = lines.index(OBJECT_MARKER)
+    asserts, wrong = [], []
+    for line in lines[1:end]:
+        if ASSERT_RE.fullmatch(line):
+            asserts.append((line, line.split('"')[1]))
+        else:
+            wrong.append(f"a line of {whose} output is no assertion: {show(line)}")
+    fields, malformed = parse_bit_fields(lines[end + 1:])
+    wrong += [f"a line of {whose} output is no object of a bit-field: {show(l)}"
+              for l in malformed]
+    return asserts, fields, wrong
 
 
 def check_bit_field(field, symbols, target):
@@ -366,3 +403,99 @@ def check_bit_field(field, symbols, target):
             return None, (f"{field.message()}: {field.width} bits at bit {field.offset}, but "
                           f"{value} sets {'bits ' + shown if found else 'no bit'}")
     return None, None
+
+
+# ---------------------------------------------------------------------------------------------
+# Compiling a text
+
+
+def errors_of(status, err):
+    """(the matches of DIAG_RE for each error a compiler reported in its input, how it failed
+    otherwise or None), from its exit status, None if it did not end by itself, and its stderr."""
+    if status is None:
+        return [], err
+    lines = err.splitlines()
+    broken = next((l for l in lines if BROKEN_RE.match(l)), None)
+    errors = [m for m in map(DIAG_RE.match, lines) if m]
+    if broken is None and (status not in (0, 1) or (status == 1) != bool(errors)):
+        broken = f"exit status {status} " + ("after an error" if errors else "without an error")
+    return errors, broken
+
+
+class TextCompiler:
+    """A compiler that compiles a preprocessed text, alone or with something after it."""
+
+    def __init__(self, runner, compiler, text, base, change=None):
+        """The files compiled are named after base, a path. change, if given, is applied to
+        everything before the compiler gets it."""
+        self.runner = runner
+        self.compiler = compiler
+        self.text = text
+        self.base = base
+        self.change = change
+
+    def compile(self, what, marker="", lines=(), options=("-fsyntax-only",), warnings=False):
+        """Compile the text, with the line or lines marker and lines after it if there is a
+        marker, to check what; the compiler gets REFERENCE_OPTIONS, with warnings all but -w, and
+        the options. Return (its stdout, the errors and the failure that errors_of() gives)."""
+        text = "\n".join([self.text, marker, *lines]) + "\n" if marker else self.text
+        path = f"{self.base}-{what}.i"
+        with open(path, "w", encoding="utf-8", errors="surrogateescape") as f:
+            f.write(self.change(text) if self.change else text)
+        base = [o for o in REFERENCE_OPTIONS if o != "-w" or not warnings]
+        status, out, err = self.runner.run(
+            self.compiler.cmd + base + [self.compiler.no_error_limit(), *options, path])
+        return (out,) + errors_of(status, err)
+
+    def compile_assertions(self, asserts):
+        """Compile the assertions, [(line, message)], that are for the compiler, and END_LINE.
+        Return ([the message of each that fails], [the match of each other error], how the
+        compiler failed otherwise, or that it did not get to the end though it reports no other
+        error, or None)."""
+        mine = [(line, message) for line, message in asserts if self.compiler.gets(message)]
+        _, errors, broken = self.compile("assertions", ASSERT_MARKER,
+                                         [line for line, _ in mine] + [END_LINE])
+        failed, others, ended = [], [], False
+        for e in errors:
+            n = int(e.group(2))
+            if os.path.basename(e.group(1)) != ASSERT_FILE or not 1 <= n <= len(mine) + 1 or \
+                    "static assertion failed" not in e.group(4):
+                others.append(e)
+            elif n > len(mine):
+                ended = True
+            else:
+                failed.append(mine[n - 1][1])
+        if not ended and not others and broken is None:
+            broken = "it did not get to the end of the assertions"
+        return failed, others, broken
+
+    def compile_bit_fields(self, fields):
+        """Compile the objects of the bit-fields to assembler output and look at their bits.
+        Return ([(message, how it is refuted)] of the bit-fields that are not where subc says,
+        [what is wrong with the output])."""
+        if not fields:
+            return [], []
+        asm = f"{self.base}-objects.s"
+        _, errors, broken = self.compile("objects", OBJECT_MARKER,
+                                         [b.line(bit) for b in fields for bit in [None] + b.bits],
+                                         ["-O0", "-S", "-o", asm])
+        symbols = {}
+        if broken is None and errors:
+            broken = errors[0].group(0)
+        if broken is None:
+            try:
+                with open(asm, errors="replace") as f:
+                    symbols = MEASURE_LAYOUT.read_symbols(
+                        f.read(), MEASURE_LAYOUT.target_arch(self.compiler.target))
+            except (OSError, ValueError, IndexError) as e:
+                broken = f"malformed assembler output: {e}"
+        if broken is not None:
+            return [], [f"with the bit-field objects: {broken}"]
+        refuted, wrong = [], []
+        for b in fields:
+            malformed, how = check_bit_field(b, symbols, self.compiler.target)
+            if malformed is not None:
+                wrong.append(malformed)
+            elif how is not None:
+                refuted.append((b.message(), how))
+        return refuted, wrong
