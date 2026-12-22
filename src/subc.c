@@ -6,6 +6,7 @@
 #include "IdentTable.h"
 #include "IncludeDefaults.h"
 #include "IncludeSearch.h"
+#include "LayoutAssert.h"
 #include "MacosSdk.h"
 #include "PP.h"
 #include "PPInclude.h"
@@ -50,6 +51,17 @@ static void printDecls(Sema *sema) {
   StringBuffer_done(&out);
 }
 
+/// Write the layout assertions to stdout.
+///
+/// \param sema The state after the parse of the translation unit.
+static void printLayoutAsserts(Sema *sema) {
+  StringBuffer out;
+  StringBuffer_init(&out);
+  LayoutAssert_print(sema, &out);
+  fwrite(out.data, 1, out.length, stdout);
+  StringBuffer_done(&out);
+}
+
 /// The compile modes (-c and -fsyntax-only): run the parser over the translation unit; with
 /// -Xsubc-token-stream, or without a target, run only the token stream to the end of the file,
 /// which reports the errors of the tokens.
@@ -64,6 +76,8 @@ static void printDecls(Sema *sema) {
 /// \param tokenStreamOnly Whether to run the token stream alone, without the parser.
 /// \param dumpDecls Whether to write the dump of the declarations to stdout after the parse,
 ///   whatever its errors.
+/// \param layoutAsserts Whether to write the layout assertions to stdout after the parse (and
+///   after the dump); they are empty if the translation unit has an error.
 static void compile(
     PP *pp,
     StringTable *identStrings,
@@ -71,7 +85,8 @@ static void compile(
     const Target *target,
     bool debug,
     bool tokenStreamOnly,
-    bool dumpDecls) {
+    bool dumpDecls,
+    bool layoutAsserts) {
   SourceMgr *sm = PP_getSourceMgr(pp);
   IdentTable idents;
   IdentTable_init(&idents, identStrings, alloc);
@@ -89,6 +104,8 @@ static void compile(
     Parser_parseTranslationUnit(&parser);
     if (dumpDecls)
       printDecls(&sema);
+    if (layoutAsserts)
+      printLayoutAsserts(&sema);
     Parser_done(&parser);
     Sema_done(&sema);
     TypeTable_done(&types);
@@ -655,7 +672,8 @@ static bool processFile(
         opts->target,
         opts->debug,
         opts->tokenStreamOnly,
-        opts->dumpDecls);
+        opts->dumpDecls,
+        opts->layoutAsserts);
   else if (opts->dumpMacros)
     PrintPreprocessed_macros(&pp, opts->debug);
   else

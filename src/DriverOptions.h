@@ -83,6 +83,11 @@ typedef struct DriverOptions {
   /// (see DeclDump.h) to stdout after the parse. A hidden option for the tests, not in the help
   /// text; nothing with -E or -Xsubc-token-stream.
   bool dumpDecls;
+  /// Whether -Xsubc-layout-asserts was given: the compile modes write the layout assertions
+  /// (see LayoutAssert.h) to stdout after the parse, after the dump of the declarations if
+  /// both are asked for. A hidden option for the tests, not in the help text; nothing with -E
+  /// or -Xsubc-token-stream.
+  bool layoutAsserts;
   /// Whether -dM was given: print the macros instead of the preprocessed text.
   bool dumpMacros;
   /// Whether -undef was given: the macros of the target and __subc__ are not defined.

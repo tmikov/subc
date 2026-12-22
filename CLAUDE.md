@@ -45,7 +45,10 @@ cmake --install cmake-build-debug --prefix <dir>
 # stream's diagnostics on bare tokens use it).
 # Test-only, hidden too: with -Xsubc-dump-decls, -c and -fsyntax-only write the dump of the
 # file-scope declarations (the format is in src/DeclDump.h) to stdout after the parse, even after
-# errors.
+# errors. With -Xsubc-layout-asserts, they write the layout assertions (src/LayoutAssert.h:
+# `_Static_assert`s on the layout of each type and the value and type of each enumeration
+# constant, for a reference compiler to check after the preprocessed text) to stdout after the
+# parse, nothing after an error.
 
 # Sweep the system headers: compare `subc -E` with a reference compiler on each header of the
 # C library and the kernel (not part of ctest; the script's own tests are, as `sweep_script`).
@@ -186,7 +189,8 @@ cmake --build cmake-build-debug --target gen-templates
   of a brace-enclosed list (Clang's InitListChecker: brace elision, overrides, GNU ranges),
   `SemaInitDesig.c` designators, `SemaInitInternal.h` what they share), `DeclDump` (the text
   dump of the file-scope declarations with their layouts and initializers, a test output of the
-  driver), `DiagRecorder` (a
+  driver), `LayoutAssert` (the layout assertions of the translation unit, `_Static_assert`s
+  for a reference compiler, a test output of the driver), `DiagRecorder` (a
   `SourceMgr` observer that records diagnostics and reports them again, for the elements of a
   GNU range) and `Parser` (recursive descent over the token stream: `Parser.c` the one
   consumption function, `#pragma pack` applied where Clang applies it, the bracket limit per
@@ -248,7 +252,15 @@ cmake --build cmake-build-debug --target gen-templates
   Clang's on macOS). `expected.txt` is the output of `utils/measure-layout.py`: never edit it by
   hand; edit `fixtures.txt` and regenerate it. `check_parser_layouts.py` turns every fixture
   into C with `_Static_assert`s on its layout and checks it with `subc -fsyntax-only` on the
-  four targets (the ctest test `layout_fixtures_parsed`).
+  four targets (the ctest test `layout_fixtures_parsed`). `check_layout_assertions.py` appends
+  subc's layout assertions (`-Xsubc-layout-asserts`) of every fixture and of the inputs of the
+  `layout-asserts*` FileCheck tests to their text preprocessed by `subc -E` and compiles them
+  with each reference compiler the host has, chosen by its predefined macros (GCC and Clang on
+  Linux, Clang on a Mac); a failed assertion must be a difference between GCC and Clang that
+  `expected.txt` (or the input's `LAYOUT-DIFFERS:` lines) records, on the side that is not the
+  target's reference (the ctest test `layout_assertions_compiled`).
+  `test_check_layout_assertions.py` tests it with `fake_layout_tools.py`, which plays subc and
+  the compilers (the ctest test `layout_assertions_script`).
 - `tests/consteval/` - `cases.txt`, constant operations (an operator, its operand type and its
   operands) in a line-based format (described in `utils/measure-consteval.py`), hand-written
   from the facts first, then generated; and `expected.txt`, the same cases with the value, the

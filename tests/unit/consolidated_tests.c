@@ -66,6 +66,7 @@ extern int test_const_complex_main(void);
 extern int test_const_address_main(void);
 extern int test_sema_init_main(void);
 extern int test_decl_dump_main(void);
+extern int test_layout_assert_main(void);
 extern int test_float_conv_main(void);
 extern int test_float_format_main(void);
 extern int test_float_env_main(void);
@@ -154,6 +155,7 @@ static Test tests[] = {
     {"const_address", test_const_address_main},
     {"sema_init", test_sema_init_main},
     {"decl_dump", test_decl_dump_main},
+    {"layout_assert", test_layout_assert_main},
     {"float_conv", test_float_conv_main},
     {"float_format", test_float_format_main},
     {"float_env", test_float_env_main},

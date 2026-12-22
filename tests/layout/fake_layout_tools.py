@@ -1,0 +1,182 @@
+#!/usr/bin/env python3
+"""
+fake_layout_tools.py - subc and the reference compilers, played for the tests of
+tests/layout/check_layout_assertions.py, so that they need neither.
+
+Usage: fake_layout_tools.py --fake-name=NAME <options> FILE
+
+NAME `subc`: with -E it prints FILE after a line marker; with -Xsubc-layout-asserts it prints the
+assertions' marker and the lines of FAKE_ASSERTS (by default those of DEFAULT_ASSERTS), status 0;
+but for a source that holds `fixture bad` an error and nothing else, status 1.
+
+Any other NAME is a compiler: gcc, cc, aarch64-linux-gnu-gcc, x86_64-linux-gnu-gcc or clang. What
+it is, `ARCH-SYSTEM-FAMILY` (`x86_64-linux-gcc`, `aarch64-apple-clang`, ...), comes from the
+environment variable FAKE_IDENTITY_<NAME> (`-` in NAME as `_`), else from its name: gcc, cc and
+x86_64-linux-gnu-gcc are x86_64-linux-gcc, aarch64-linux-gnu-gcc aarch64-linux-gcc, clang what
+its --target= names; `-arch ARCH` makes it an ARCH-apple compiler of its family. With -dM -E it
+prints the macros that tell what it is. With -fsyntax-only it fails each assertion after the
+assertions' marker whose message FAKE_FAIL names for it (`FAMILY@TARGET=MESSAGE|...`, FAMILY
+`gcc` or `clang`, TARGET a target name or `*`), and as GCC each one whose message starts with
+`clang: `, printing the error as GCC or Clang does; status 1 if it printed an error. Each
+compilation is logged as `NAME TARGET FAMILY` to the file FAKE_LOG if it is set.
+
+FAKE_MODE changes what the compilers do when they compile (not when they are probed):
+  good          as above (the default);
+  error-before  an error at line 2 of the file, before the assertions, status 1;
+  fail-quiet    status 1 without an error;
+  crash         kills itself with SIGKILL;
+  hang          sleeps 30 seconds.
+and what subc does: subc-malformed adds a line that is no assertion; subc-no-error accepts a
+source that holds `fixture bad`; subc-asserts-after-error prints its assertions after that
+error; subc-sanitized aborts as a subc built with AddressSanitizer does under a limit of its
+address space. In the mode require-limit, subc and the compilers report an error if their
+address space is not limited.
+"""
+
+import os
+import resource
+import signal
+import sys
+import time
+
+MARKER = '# 1 "subc-assertions"'
+DEFAULT_ASSERTS = [
+    '_Static_assert(sizeof(struct S) == 4, "sizeof struct S");',
+    '_Static_assert(_Alignof(struct S) == 4, "_Alignof struct S");',
+    '_Static_assert(__builtin_offsetof(struct S, a) == 0, "offsetof struct S a");',
+    '_Static_assert(_Generic(0, int: 1, default: 0), "clang: type X");',
+]
+TARGETS = {
+    ("x86_64", "linux"): "x86_64-linux-gnu",
+    ("aarch64", "linux"): "aarch64-linux-gnu",
+    ("aarch64", "apple"): "arm64-apple-macos",
+    ("x86_64", "apple"): "x86_64-apple-macos",
+}
+
+
+def limited():
+    """Whether the address space of this process is limited."""
+    return resource.getrlimit(resource.RLIMIT_AS)[0] != resource.RLIM_INFINITY
+
+
+def require_limit(path):
+    """In the mode require-limit, report an error if the address space is not limited; return
+    whether it did."""
+    if os.environ.get("FAKE_MODE") == "require-limit" and not limited():
+        sys.stderr.write(f"{path}:1:1: error: no limit of the address space\n")
+        return True
+    return False
+
+
+def log(text):
+    path = os.environ.get("FAKE_LOG")
+    if path:
+        with open(path, "a") as f:
+            f.write(text + "\n")
+
+
+def subc(args):
+    path = args[-1]
+    with open(path) as f:
+        text = f.read()
+    mode = os.environ.get("FAKE_MODE", "good")
+    if mode == "subc-sanitized" and limited():
+        sys.stderr.write("==1==ERROR: AddressSanitizer failed to allocate 0xdfff0001000 bytes\n")
+        sys.stderr.flush()
+        os.abort()
+    if require_limit(path):
+        return 1
+    if "-E" in args:
+        sys.stdout.write(f'# 1 "{path}"\n{text}')
+        return 0
+    asserts = os.environ.get("FAKE_ASSERTS")
+    lines = asserts.split("\n") if asserts is not None else DEFAULT_ASSERTS
+    if mode == "subc-malformed":
+        lines = lines + ["int not_an_assertion;"]
+    status = 0
+    if "fixture bad" in text and mode != "subc-no-error":
+        sys.stderr.write(f"{path}:1:1: error: a bad fixture\n")
+        if mode != "subc-asserts-after-error":
+            return 1
+        status = 1
+    sys.stdout.write(MARKER + "\n" + "".join(l + "\n" for l in lines))
+    return status
+
+
+def identity(name, args):
+    """(architecture, system, family) of the compiler."""
+    ident = os.environ.get("FAKE_IDENTITY_" + name.replace("-", "_"))
+    if ident:
+        arch, system, family = ident.split("-")
+    elif name == "clang":
+        target = next(a.split("=", 1)[1] for a in args if a.startswith("--target="))
+        arch = "aarch64" if target.startswith(("aarch64", "arm64")) else "x86_64"
+        system = "apple" if "apple" in target else "linux"
+        family = "clang"
+    elif name == "aarch64-linux-gnu-gcc":
+        arch, system, family = "aarch64", "linux", "gcc"
+    else:
+        arch, system, family = "x86_64", "linux", "gcc"
+    if "-arch" in args:
+        arch = {"arm64": "aarch64"}.get(args[args.index("-arch") + 1],
+                                        args[args.index("-arch") + 1])
+        system = "apple"
+    return arch, system, family
+
+
+def compiler(name, args):
+    arch, system, family = identity(name, args)
+    target = TARGETS[(arch, system)]
+    if "-dM" in args:
+        print("#define __GNUC__ 4")
+        print(f"#define __{arch}__ 1")
+        print("#define __linux__ 1" if system == "linux" else "#define __APPLE__ 1")
+        if family == "clang":
+            print("#define __clang__ 1")
+        return 0
+    path = args[-1]
+    log(f"{name} {target} {family}")
+    if require_limit(path):
+        return 1
+    mode = os.environ.get("FAKE_MODE", "good")
+    if mode == "error-before":
+        sys.stderr.write(f"{path}:2:1: error: unknown type name 'oops'\n")
+        return 1
+    if mode == "fail-quiet":
+        return 1
+    if mode == "crash":
+        os.kill(os.getpid(), signal.SIGKILL)
+    if mode == "hang":
+        time.sleep(30)
+    fail = set()
+    for item in os.environ.get("FAKE_FAIL", "").split("|"):
+        if "=" in item:
+            who, msg = item.split("=", 1)
+            fam, tgt = who.split("@", 1)
+            if fam == family and tgt in ("*", target):
+                fail.add(msg)
+    with open(path) as f:
+        lines = f.read().splitlines()
+    status = 0
+    if MARKER in lines:
+        for n, line in enumerate(lines[lines.index(MARKER) + 1:], 1):
+            msg = line.rsplit('"', 2)[1] if line.count('"') >= 2 else ""
+            if msg in fail or (family == "gcc" and msg.startswith("clang: ")):
+                status = 1
+                if family == "gcc":
+                    sys.stderr.write(f'subc-assertions:{n}:1: error: static assertion failed: '
+                                     f'"{msg}"\n')
+                else:
+                    sys.stderr.write(f"subc-assertions:{n}:16: error: static assertion failed due "
+                                     f"to requirement '...': {msg}\n")
+    return status
+
+
+def main():
+    name = sys.argv[1].split("=", 1)[1]
+    args = sys.argv[2:]
+    return subc(args) if name == "subc" else compiler(name, args)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

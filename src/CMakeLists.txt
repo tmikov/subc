@@ -59,6 +59,7 @@ add_library(c99core STATIC
     Attr.c
     Decl.c
     DeclDump.c
+    LayoutAssert.c
     Scope.c
     Sema.c
     SemaAttr.c

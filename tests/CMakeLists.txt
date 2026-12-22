@@ -76,6 +76,34 @@ if(EXISTS ${PROJECT_SOURCE_DIR}/tests/layout/check_parser_layouts.py)
     set_tests_properties(layout_fixtures_parsed PROPERTIES TIMEOUT 300)
 endif()
 
+# subc's layout assertions of the layout fixtures and of the FileCheck tests' inputs, compiled
+# by the reference compilers of each target the host has (GCC and Clang on Linux, Clang on a
+# Mac), chosen by what they are
+if(EXISTS ${PROJECT_SOURCE_DIR}/tests/layout/check_layout_assertions.py
+        AND ((CMAKE_SYSTEM_NAME STREQUAL "Linux"
+                AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|aarch64)$")
+            OR CMAKE_SYSTEM_NAME STREQUAL "Darwin"))
+    find_package(Python3 3.8 REQUIRED COMPONENTS Interpreter)
+    add_test(
+        NAME layout_assertions_compiled
+        COMMAND ${Python3_EXECUTABLE} -B
+                ${PROJECT_SOURCE_DIR}/tests/layout/check_layout_assertions.py
+                --subc $<TARGET_FILE:subc>
+    )
+    set_tests_properties(layout_assertions_compiled PROPERTIES TIMEOUT 600)
+endif()
+
+# The tests of tests/layout/check_layout_assertions.py, with fake compilers and a fake subc
+if(EXISTS ${PROJECT_SOURCE_DIR}/tests/layout/test_check_layout_assertions.py)
+    find_package(Python3 3.8 REQUIRED COMPONENTS Interpreter)
+    add_test(
+        NAME layout_assertions_script
+        COMMAND ${Python3_EXECUTABLE} -B
+                ${PROJECT_SOURCE_DIR}/tests/layout/test_check_layout_assertions.py
+    )
+    set_tests_properties(layout_assertions_script PROPERTIES TIMEOUT 300)
+endif()
+
 # The tests of utils/measure-consteval.py, with a fake compiler
 if(EXISTS ${PROJECT_SOURCE_DIR}/tests/measure/test_measure_consteval.py)
     find_package(Python3 3.8 REQUIRED COMPONENTS Interpreter)
