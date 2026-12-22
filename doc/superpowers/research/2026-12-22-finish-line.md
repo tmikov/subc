@@ -5,7 +5,8 @@
 ## Is the goal met?
 
 The goal: every system header that the reference compilers accept parses without an error or a
-warning, and its layouts, bit-fields and enumeration constants are those of the references.
+warning, and its layouts, bit-fields, enumeration constants and declared types are those of the
+references.
 
 - **Linux, x86-64 and AArch64: met,** for GCC 13 and Clang 18 and the packages listed at the end.
 - **macOS:** waits for the run on a Mac. The types of some enumeration constants will stay open
@@ -15,8 +16,9 @@ warning, and its layouts, bit-fields and enumeration constants are those of the 
 
 The header sweep includes each system header alone. With `--parse`, subc parses every header whose
 preprocessed text is the same as the reference's. GCC and Clang then check what subc says about it:
-sizes, alignments, offsets, the bits of each named bit-field, and the values and types of the
-enumeration constants. A header that a reference rejects on its own is not checked. It is recorded
+sizes, alignments, offsets, the bits of each named bit-field, the values and types of the
+enumeration constants, and the types of the typedef names, members, objects and functions. Clang's
+AST of the text tells what subc must have said something about. A header that a reference rejects on its own is not checked. It is recorded
 in `utils/sweep-rejected.txt`.
 
 subc was a Release build made with GCC. The commands, run from the root of the repository:
@@ -50,13 +52,15 @@ The list was written with `--write-rejected` in place of `--rejected`. Both runs
 | clean | 1180 | 1148 | (Mac run) | (Mac run) |
 | refused, layout, oracle, omitted | 0 | 0 | (Mac run) | (Mac run) |
 | disagreements of GCC and Clang | 0 | 0 | (Mac run) | (Mac run) |
-| assertions checked | 306621 | 302969 | (Mac run) | (Mac run) |
+| assertions checked | 438555 | 432958 | (Mac run) | (Mac run) |
 | assertions for another compiler (`clang23:`) | 255 | 255 | (Mac run) | (Mac run) |
 | bit-fields checked | 790 | 748 | (Mac run) | (Mac run) |
-| unnameable members / bit-fields | 1 / 0 | 1 / 0 | (Mac run) | (Mac run) |
+| unnameable members / bit-fields | 0 / 0 | 0 / 0 | (Mac run) | (Mac run) |
 | constant types under `clang18: type` | 255 | 255 | (Mac run) | (Mac run) |
 
-The unnameable member is `name` in `linux/cxl_mem.h`. No assertion can name its record.
+No member is unnameable: `name` in `linux/cxl_mem.h`, of a structure that only an object has the
+type of, is reached with `__typeof__`. What would still be unnameable is listed under "Declared
+types".
 
 The 255 `clang18: type` assertions are about 202 distinct constants in 20 headers, on each target.
 These are constants of enumerations that do not fit `int`, where Clang 18 and C23 give different
@@ -68,10 +72,6 @@ On macOS the types of such constants follow Clang 18, not the platform's Apple c
 open (dz 01a29d32). The number of constants it touches in the SDK comes with the Mac run. Until the
 owner decides, the goal for macOS can be met only except for those constants.
 
-A first count, made with a scratch script before the sweep could do this, had 308045 and 304361
-lines of assertions. It counted the marker line of each clean header (1180 and 1148) and the 244
-lines of `linux/usb/audio.h`, which both references reject. Without them it is the numbers above.
-
 "No warning" is not empty: with `-Wsystem-headers` subc reports the two `#warning` lines of
 `linux/cyclades.h`.
 
@@ -81,23 +81,38 @@ the bytes a program would see.
 
 ## Declared types
 
-The sweep checks layouts and constants. It would not see a declaration with a wrong type of the
-same size. So the types were compared once, by hand: those in subc's dump of the declarations
-(`-Xsubc-dump-decls`) with those in Clang's AST of the same text, as spelled, for every typedef,
-object, function and named member of the clean headers. Typedefs are compared too, so equal
-spellings are equal types.
+The sweep checks them. For each typedef name and each member subc writes an assertion that its type
+is the one subc gave it, and it declares each object and function once more with its type, which C
+allows only if the two are compatible. The types are written with the typedef names of the
+declaration. Each of those is asserted too, so the chain ends at built-in types and tags. An
+assertion that is missing makes the header `omitted`. On x86-64, 131934 of the assertions came with
+this check, on AArch64 129989. They include the signedness of each enumeration with a tag.
 
-| | x86-64 | AArch64 |
-|---|---|---|
-| declarations and members compared | 134247 | 132187 |
-| wrong types | 0 | 0 |
-| declarations missing or out of order | 0 | 0 |
+The check found no wrong type and no missing declaration. An earlier comparison of the types in
+Clang's AST with those of subc's dump, made once by hand, had found none either. It did show that
+subc's diagnostics named the type under a typedef name for the elements of an array completed by
+its initializer. That is fixed.
 
-Some types are spelled differently. Clang shows a function that it knows as a builtin with the
-builtin's own type (`unsigned long` for `size_t`, no `restrict`), adds `noreturn` to the type, and
-writes `const char *const[]` where subc has a space before the `[`. In one array of a typedef name
-with an initializer (`cxl_deprecated_commands`) subc names the type under the typedef. To make this
-a permanent check is dz 01a29f23-cfd6.
+What the check does not see:
+
+- **The type of a bit-field** cannot be asserted, since `__typeof__` takes no bit-field. subc writes
+  it in the comment of the field's objects, and the sweep compares it with the spelling in Clang's
+  AST.
+- **Outermost qualifiers of a member or a typedef name.** `__builtin_types_compatible_p` ignores
+  them. Those of an object are checked.
+- **Types with an unnamed structure, union or enumeration in them** cannot be written in C. The
+  members of these structures and unions are checked one by one where something names them.
+- **Members of an unnamed structure that only a pointer member, or the return type or a parameter of
+  a function, leads to.** They are unnameable. There are none in the Linux headers.
+- **`overloadable` functions**, whose every declaration needs the attribute. There are none in the
+  Linux headers.
+- **`noreturn` and `const` in the type of a pointer to a function.** subc has no such types. GCC
+  does, and would call the two types different, a false `layout`. No Linux header has one.
+- **The signedness of an enumeration with a constant that wrapped past the largest type.** GCC and
+  Clang differ there.
+
+An `unavailable` member would make Clang refuse the assertions of its type and its offset. Only
+functions are `unavailable` in the headers known so far, and declaring one again is no use of it.
 
 ## Rejections
 
@@ -122,9 +137,9 @@ By group:
 `<sys/socket.h>`. The older AArch64 cross package's header does not, and it uses
 `struct sockaddr`.
 
-## The sweep sees a wrong layout
+## The sweep sees a wrong layout or type
 
-Three damaged copies of subc were built outside the tree and swept on both targets. Every run
+Five damaged copies of subc were built outside the tree and swept on both targets. Every run
 ended in `SWEEP: FAILED`.
 
 | Damage | x86-64 | AArch64 |
@@ -132,6 +147,8 @@ ended in `SWEEP: FAILED`.
 | The last named bit-field of each record is left out of the output | 71 headers `omitted` | 64 headers `omitted` |
 | A bit-field right after an unnamed one, and all after it, are placed one bit too far | 1 header `layout` | 1 header `layout` |
 | `long long` is aligned to 4 | 693 headers `layout` | 678 headers `layout` |
+| The member `tv_nsec` is `unsigned long`, not `long` | 129 headers `layout` | 131 headers `layout` |
+| The last function of each header is dropped | 333 headers `omitted` | 327 headers `omitted` |
 
 Some of the lines, from the x86-64 runs:
 
@@ -145,6 +162,10 @@ FAIL linux/ioam6.h: layout: gcc 13.3.0: bit-field struct ioam6_trace_hdr nodelen
 
 FAIL aio.h: layout: gcc 13.3.0: assertion failed: _Alignof pthread_cond_t
 FAIL asm-generic/fcntl.h: layout: gcc 13.3.0: assertion failed: offsetof struct flock64 l_start
+
+FAIL aio.h: layout: gcc 13.3.0: assertion failed: type struct timespec tv_nsec
+
+FAIL aio.h: omitted: no assertion type aio_fsync
 ```
 
 Only one header, `linux/ioam6.h`, showed the second damage. So the system headers have little
