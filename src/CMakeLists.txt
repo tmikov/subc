@@ -3,6 +3,7 @@ add_library(c99core STATIC
     Algo.c
     BufferZ.c
     BumpAlloc.c
+    DiagRecorder.c
     FixedSizePool.c
     GrowableBuffer.c
     FileReader.c
@@ -77,6 +78,9 @@ add_library(c99core STATIC
     SemaExprRef.c
     SemaExprWarn.c
     SemaDecl.c
+    SemaInit.c
+    SemaInitList.c
+    SemaInitDesig.c
     SemaEnum.c
     SemaStaticAssert.c
     SemaTag.c
@@ -84,11 +88,13 @@ add_library(c99core STATIC
     SemaType.c
     Expr.c
     ExprPrint.c
+    Init.c
     Parser.c
     ParseAttr.c
     ParseDecl.c
     ParseExternal.c
     ParseExpr.c
+    ParseInit.c
     ParsePostfix.c
     ParseTag.c
 

@@ -690,6 +690,7 @@ nodeResult(Evaluation *ev, const Expr *e, bool evaluated, const NodeResult *kids
   case EXPR_PREDEFINED:
   case EXPR_SUBSCRIPT:
   case EXPR_MEMBER:
+  case EXPR_COMPOUND_LITERAL:
     SemaConst_lvalueNode(ev, e, evaluated, kids, r);
     break;
   case EXPR_OVERLOAD_REF:
@@ -707,7 +708,12 @@ nodeResult(Evaluation *ev, const Expr *e, bool evaluated, const NodeResult *kids
     r->ice = ICE_NO;
 }
 
-void SemaConst_evaluate(Evaluation *ev, const Expr *root, NodeResult *out) {
+/// Evaluate \p root, which is evaluated, without recursion: of an lvalue, its address.
+///
+/// \param ev The evaluation, started.
+/// \param root The expression.
+/// \param out Receives its result.
+static void evaluateTree(Evaluation *ev, const Expr *root, NodeResult *out) {
   GrowableBuffer *frames = &ev->s->evalFrames_, *results = &ev->s->evalResults_;
   assert(!frames->used && !results->used && "evaluations do not nest");
   EvalFrame first = {root, true, false, 0};
@@ -756,6 +762,15 @@ void SemaConst_evaluate(Evaluation *ev, const Expr *root, NodeResult *out) {
   assert(results->used == sizeof(NodeResult) && "one result");
   *out = *(const NodeResult *)results->data;
   results->used = 0;
+}
+
+void SemaConst_evaluateAddress(Evaluation *ev, const Expr *lvalue, NodeResult *out) {
+  assert(lvalue->category == VALUE_LVALUE && "an lvalue");
+  evaluateTree(ev, lvalue, out);
+}
+
+void SemaConst_evaluate(Evaluation *ev, const Expr *root, NodeResult *out) {
+  evaluateTree(ev, root, out);
   if (root->category == VALUE_LVALUE) {
     // The value of the object, as the context converts it.
     IceKind ice = out->ice;

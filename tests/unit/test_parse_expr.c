@@ -546,9 +546,13 @@ static void testOperandErrors(void) {
       {"(1 = 2, y)",
        0,
        "error 1:4 expression is not assignable / error 1:9 use of undeclared identifier 'y'"},
-      {"(int){1}", 0, "error 1:1 expressions of this kind are not supported yet"},
-      {"(int){1}[0] + 2", 0, "error 1:1 expressions of this kind are not supported yet"},
-      {"sizeof (int){1}", 0, "error 1:8 expressions of this kind are not supported yet"},
+      {"(int){.m = 1}",
+       0,
+       "error 1:1 initialization of non-aggregate type 'int' with a designated initializer list"},
+      {"(int[2]){[2] = 1}[0] + 2",
+       0,
+       "error 1:11 array designator index (2) exceeds array bounds (2)"},
+      {"sizeof (void){0}", 0, "error 1:8 variable has incomplete type 'void'"},
   };
   for (size_t i = 0; i < sizeof(rows) / sizeof(rows[0]); ++i) {
     ParserFixture f;

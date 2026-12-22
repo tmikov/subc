@@ -509,6 +509,28 @@ void Sema_warnAlwaysNonNull(Sema *s, const Expr *e, int compared, SMLoc ctx);
 /// \param ctx Where its context is (the name of the object it initializes).
 void Sema_checkCompletedExpr(Sema *s, const Expr *e, SMLoc ctx);
 
+/// Clang's warning about a constant that a bit-field initialized from it truncates (its
+/// CheckBitFieldInitialization()): `implicit truncation from 'int' to bit-field changes value
+/// from 4 to -4` (`... to a one-bit wide bit-field ...`), unless it is not evaluated
+/// (SemaExprConv.c).
+///
+/// \param s The state.
+/// \param bf The bit-field.
+/// \param value Its initializer, converted.
+/// \param loc Where the warning goes: the initializer.
+void Sema_checkBitFieldInit(Sema *s, const RecordMember *bf, const Expr *value, SMLoc loc);
+
+/// Clang's checks of a complete initializer that is a brace-enclosed list (its CheckCompletedExpr()
+/// of the semantic list), unless it is not evaluated: the implicit conversions of each
+/// expression, as Sema_checkCompletedExpr() checks them (without the indexes out of bounds), in
+/// Clang's order, the last element first (an element of a GNU range once for each of its
+/// elements), then the overflows (see Sema_checkIntOverflowInit()) (SemaExprConv.c).
+///
+/// \param s The state.
+/// \param init The tree.
+/// \param ctx Where its context is (its `{`).
+void Sema_checkCompletedInit(Sema *s, const Init *init, SMLoc ctx);
+
 /// An initializer: its assignment conversion (see Sema_checkAssignment()), then the checks of a
 /// complete expression (see Sema_checkCompletedExpr()).
 ///
@@ -568,6 +590,17 @@ bool Sema_correctFunction(Sema *s, const Ident *id, TypoCorrection *out);
 /// \param out Receives the correction.
 /// \return whether there is one.
 bool Sema_correctMember(Sema *s, QualType record, const UniqString *name, TypoCorrection *out);
+
+/// Look for the member an unknown field designator may have meant: as Sema_correctMember(), among
+/// the named members of \p record itself (not those of its anonymous members), as Clang's
+/// FieldInitializerValidatorCCC has it (SemaTypo.c).
+///
+/// \param s The state.
+/// \param record A complete structure or union type.
+/// \param name The unknown name.
+/// \param out Receives the correction.
+/// \return whether there is one.
+bool Sema_correctDesignator(Sema *s, QualType record, const UniqString *name, TypoCorrection *out);
 
 // ---------------------------------------------------------------------------------------------
 // The other files of expressions
@@ -839,6 +872,13 @@ bool Sema_foldConstant(Sema *s, const Expr *e, ConstValue *out);
 /// \param s The state.
 /// \param e The expression.
 void Sema_checkIntOverflow(Sema *s, const Expr *e);
+
+/// Sema_checkIntOverflow() of each expression of an initializer tree, the last first, as Clang's
+/// CheckForIntOverflow() takes an initializer list (SemaConstCheck.c).
+///
+/// \param s The state.
+/// \param init The tree.
+void Sema_checkIntOverflowInit(Sema *s, const Init *init);
 
 /// Evaluate \p e as Clang's EvaluateAsRValue() does for a note: without a diagnostic, as
 /// Sema_checkConstant() evaluates it, failing if the evaluation fails (an operand that is not a

@@ -386,17 +386,6 @@ Expr *Parser_parseAssignmentExpression(Parser *p);
 /// \return the expression, or NULL after an error.
 Expr *Parser_parseConstantExpression(Parser *p);
 
-/// Report a compound literal, the current token being the `{` after its type name, which subc
-/// does not support yet: once, with the fixed error `expressions of this kind are not supported
-/// yet` (see Sema_reportUnsupportedExpr()), and skip its braces and the postfix operators after
-/// them as a unit, without another diagnostic but for brackets that do not match (Clang's
-/// `expected ')'`) and the bracket limit.
-///
-/// \param p The parser.
-/// \param start Where the form starts.
-/// \return NULL, the expression of the form.
-Expr *Parser_unsupportedExpr(Parser *p, SMLoc start);
-
 /// Parse and skip a block literal (`^{...}`, `^(params){...}`, `^type{...}`), the current token
 /// being its `^`, as Clang's ParseBlockLiteralExpression() reads it:
 /// - after `^`, a parenthesized parameter list is skipped; anything else but `{` is parsed as a
@@ -407,7 +396,7 @@ Expr *Parser_unsupportedExpr(Parser *p, SMLoc start);
 /// - with a body, the literal is reported once, at the `^`: on a target with Blocks subc's own
 ///   `block literals are not supported`, elsewhere Clang's error that Blocks are disabled (see
 ///   Sema_checkBlocks()); the body and the postfix operators after it are skipped, as a form not
-///   supported yet (see Parser_unsupportedExpr()).
+///   supported yet.
 ///
 /// Clang's other diagnostics of a literal are not given: those of its parameter list (the error
 /// of a `^` there on Linux, a parameter without a name), of its body, and of its use (`expression
@@ -418,6 +407,31 @@ Expr *Parser_unsupportedExpr(Parser *p, SMLoc start);
 /// \param p The parser.
 /// \return NULL, the expression of the literal.
 Expr *Parser_blockLiteral(Parser *p);
+
+// ---------------------------------------------------------------------------------------------
+// Initializers and compound literals (ParseInit.c)
+
+/// Parse a brace-enclosed initializer (C11 6.7.9), the current token being its `{`, as Clang's
+/// ParseBraceInitializer() does: `{}` is Clang's extension warning `use of an empty initializer
+/// is a C23 extension` at the `{`; the items are separated by commas, a comma may end the list;
+/// after an item with an error, the parse goes on at the next comma, or, without one, skips to
+/// the `}`. A missing `}` is Clang's `expected '}'` with its note (see Parser_closeBracket()).
+///
+/// \param p The parser.
+/// \return the list, or NULL after an error (reported).
+InitList *Parser_parseBraceInitializer(Parser *p);
+
+/// Parse the brace-enclosed initializer of a compound literal, the current token being the `{`
+/// after its type name, and make the literal (see Sema_actOnCompoundLiteral()). The postfix
+/// operators after it are the caller's.
+///
+/// \param p The parser.
+/// \param type The type name.
+/// \param typeOk Whether the type name is valid; after an error in it, the initializer is
+///   parsed and nothing is made.
+/// \param lparen The `(` of the type name.
+/// \return the compound literal, or NULL after an error.
+Expr *Parser_parseCompoundLiteral(Parser *p, QualType type, bool typeOk, SMLoc lparen);
 
 // ---------------------------------------------------------------------------------------------
 // Primary and postfix expressions (ParsePostfix.c)

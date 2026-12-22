@@ -228,6 +228,20 @@ static void considerMembers(TypoSearch *t, QualType record) {
   free(pending);
 }
 
+bool Sema_correctDesignator(Sema *s, QualType record, const UniqString *name, TypoCorrection *out) {
+  if (!mayCorrect(s))
+    return false;
+  TypoSearch t;
+  beginSearch(&t, name->str.data);
+  size_t n = RecordType_memberCount(record);
+  for (size_t i = 0; i < n; ++i) {
+    const RecordMember *m = RecordType_member(record, i);
+    if (m->name)
+      consider(&t, m->name->str.data, NULL, m);
+  }
+  return endSearch(&t, true, out);
+}
+
 bool Sema_correctMember(Sema *s, QualType record, const UniqString *name, TypoCorrection *out) {
   if (!mayCorrect(s))
     return false;

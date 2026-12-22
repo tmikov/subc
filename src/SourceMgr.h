@@ -227,6 +227,17 @@ static inline void DiagnosticInfo_addNote(DiagnosticInfo *info, const Diagnostic
 /// \param context The context passed to SourceMgr_setDiagnosticHandler()
 typedef void (*DiagnosticHandler)(const DiagnosticInfo *info, void *context);
 
+/// Diagnostic observer function type (see SourceMgr_setDiagnosticObserver()). It sees each
+/// diagnostic reported with SourceMgr_reportDiagnostic() that is not one of the notes attached to
+/// another, once the warning filter has let it through and before the error limit and the
+/// diagnostic limit apply: a warning promoted to an error arrives as an error, a dropped warning
+/// and anything after a fatal error never arrive. Reporting \p info again later reports the same
+/// diagnostic again, under the limits as they are then.
+///
+/// \param info The diagnostic, as reported (valid only during the call)
+/// \param context The context passed to SourceMgr_setDiagnosticObserver()
+typedef void (*DiagnosticObserver)(const DiagnosticInfo *info, void *context);
+
 /// Diagnostic options. All but \c maxDiagnostics and \c macroBacktraceLimit affect only the
 /// default rendering; those two also apply when a custom handler is set.
 typedef struct DiagnosticOptions {
@@ -282,6 +293,12 @@ struct SourceMgr {
   DiagnosticHandler diagnosticHandler_;
   /// Context passed to \c diagnosticHandler_.
   void *diagnosticContext_;
+  /// Diagnostic observer (NULL for none).
+  DiagnosticObserver diagnosticObserver_;
+  /// Context passed to \c diagnosticObserver_.
+  void *observerContext_;
+  /// Above 0 while the notes attached to a diagnostic are reported.
+  unsigned int reportingNotes_;
 
   /// Diagnostic presentation options.
   DiagnosticOptions diagnosticOptions_;
@@ -647,6 +664,23 @@ void SourceMgr_reportWarningWithRange(
 /// \param handler Custom handler function (may be NULL)
 /// \param context User context passed to handler
 void SourceMgr_setDiagnosticHandler(SourceMgr *sm, DiagnosticHandler handler, void *context);
+
+/// Set the diagnostic observer (NULL for none), which sees the diagnostics as reported, before
+/// they are rendered or handled (see DiagnosticObserver).
+///
+/// \param sm The SourceMgr (must not be NULL)
+/// \param observer The observer (may be NULL)
+/// \param context Context passed to it
+void SourceMgr_setDiagnosticObserver(SourceMgr *sm, DiagnosticObserver observer, void *context);
+
+/// \param sm The SourceMgr (must not be NULL)
+/// \param context Receives the observer's context (must not be NULL)
+/// \return the diagnostic observer, or NULL
+DiagnosticObserver SourceMgr_getDiagnosticObserver(const SourceMgr *sm, void **context);
+
+/// \param sm The SourceMgr (must not be NULL)
+/// \return whether every diagnostic reported from now on is dropped, after a fatal error
+bool SourceMgr_isSilenced(const SourceMgr *sm);
 
 /// Configure diagnostic presentation options.
 ///

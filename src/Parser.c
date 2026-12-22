@@ -27,6 +27,8 @@ void Parser_init(Parser *p, TokenStream *ts, Sema *sema) {
   GrowableBuffer_init(&p->callArgs_, 16 * sizeof(Expr *));
   GrowableBuffer_init(&p->genericAssocs_, 4 * sizeof(GenericAssoc));
   GrowableBuffer_init(&p->offsetofParts_, 4 * sizeof(OffsetOfDesignator));
+  GrowableBuffer_init(&p->initItems_, 16 * sizeof(InitItem));
+  GrowableBuffer_init(&p->initDesigs_, 4 * sizeof(InitDesig));
   FixedSizePool_init(&p->frames_, Parser_frameSize(), 16);
 }
 
@@ -42,6 +44,8 @@ void Parser_done(Parser *p) {
   GrowableBuffer_done(&p->callArgs_);
   GrowableBuffer_done(&p->genericAssocs_);
   GrowableBuffer_done(&p->offsetofParts_);
+  GrowableBuffer_done(&p->initItems_);
+  GrowableBuffer_done(&p->initDesigs_);
   FixedSizePool_done(&p->frames_);
 }
 

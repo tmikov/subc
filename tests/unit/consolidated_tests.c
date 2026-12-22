@@ -27,6 +27,7 @@ extern int test_expansion_data_main(void);
 extern int test_sourcemgr_main(void);
 extern int test_warning_kinds_main(void);
 extern int test_error_limit_main(void);
+extern int test_diag_recorder_main(void);
 extern int test_diagnostic_render_main(void);
 extern int test_expansion_loc_main(void);
 extern int test_xmalloc_main(void);
@@ -63,6 +64,7 @@ extern int test_const_cases_main(void);
 extern int test_const_float_main(void);
 extern int test_const_complex_main(void);
 extern int test_const_address_main(void);
+extern int test_sema_init_main(void);
 extern int test_float_conv_main(void);
 extern int test_float_format_main(void);
 extern int test_float_env_main(void);
@@ -112,6 +114,7 @@ static Test tests[] = {
     {"sourcemgr", test_sourcemgr_main},
     {"warning_kinds", test_warning_kinds_main},
     {"error_limit", test_error_limit_main},
+    {"diag_recorder", test_diag_recorder_main},
     {"diagnostic_render", test_diagnostic_render_main},
     {"expansion_loc", test_expansion_loc_main},
     {"xmalloc", test_xmalloc_main},
@@ -148,6 +151,7 @@ static Test tests[] = {
     {"const_float", test_const_float_main},
     {"const_complex", test_const_complex_main},
     {"const_address", test_const_address_main},
+    {"sema_init", test_sema_init_main},
     {"float_conv", test_float_conv_main},
     {"float_format", test_float_format_main},
     {"float_env", test_float_env_main},

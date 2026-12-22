@@ -1,8 +1,8 @@
 /// \file ParseExternal.c
 /// The parser of external declarations (C11 6.9): declarations and function definitions at file
-/// scope, whose bodies are skipped, initializers (an assignment-expression; a brace-enclosed one
-/// is reported as not supported yet and skipped), `_Static_assert`, and Clang 18's recovery after
-/// a declarator (its ParseDeclGroup()).
+/// scope, whose bodies are skipped, initializers (an assignment-expression or a brace-enclosed
+/// list, see ParseInit.c), `_Static_assert`, and Clang 18's recovery after a declarator (its
+/// ParseDeclGroup()).
 
 #include "ParserInternal.h"
 
@@ -93,53 +93,6 @@ static bool expectSemi(Parser *p, const char *message) {
   return false;
 }
 
-/// Skip a brace-enclosed initializer, the current token being its `{`: initializers of this
-/// kind are not supported yet, so it is reported once there (see Sema_reportUnsupportedExpr())
-/// and skipped: brackets (not past a `;`, subject to the bracket limit) and `? :` as units, to
-/// the next `,` or `;` outside them, or to a closer that does not belong to them, where Clang's
-/// initializer would end too (`int k = {1} }` is then `expected ';' after top level
-/// declarator`).
-///
-/// \param p The parser.
-static void skipInitializer(Parser *p) {
-  Sema_reportUnsupportedExpr(p->sema_, Parser_tokLoc(p));
-  for (;;) {
-    switch (Parser_kind(p)) {
-    case TOK_COMMA:
-    case TOK_SEMI:
-    case TOK_EOF:
-    case TOK_RPAREN:
-    case TOK_RBRACKET:
-    case TOK_RBRACE:
-      return;
-    case TOK_LPAREN:
-    case TOK_LBRACKET:
-    case TOK_LBRACE: {
-      // Up to its closer, but not past a `;`, where Clang's parse of it would stop too.
-      ParserBracket br;
-      if (!Parser_openBracket(p, &br))
-        return;
-      if (!Parser_skipUntil(
-              p,
-              br.close,
-              0,
-              PARSER_SKIP_STOP_AT_SEMI | PARSER_SKIP_STOP_BEFORE_MATCH |
-                  PARSER_SKIP_CONVERT_NUMBERS) ||
-          !Parser_tryConsume(p, br.close))
-        Parser_abandonBracket(p, &br);
-      continue;
-    }
-    case TOK_QUESTION:
-      Parser_consume(p);
-      Parser_skipUntil(p, TOK_COLON, 0, PARSER_SKIP_STOP_AT_SEMI | PARSER_SKIP_CONVERT_NUMBERS);
-      continue;
-    default:
-      Parser_consume(p);
-      continue;
-    }
-  }
-}
-
 /// Parse what may follow a declarator that is not a function definition, an asm label then GNU
 /// attributes (Clang's ParseAsmAttributesAfterDeclarator()); declare it, and parse its
 /// initializer if it has one (Clang's ParseDeclarationAfterDeclaratorAndAttributes()): after an
@@ -156,26 +109,29 @@ static bool parseDeclarationAfterDeclarator(Parser *p, const DeclSpec *ds, Decla
   Parser_parseDeclaratorAttributes(p, d);
   Decl *decl = Sema_actOnDeclarator(p->sema_, ds, d, DEF_NONE, NULL);
   if (Parser_tryConsume(p, TOK_EQ)) {
-    if (Parser_kind(p) == TOK_LBRACE) {
-      skipInitializer(p);
-      Sema_actOnInitializer(p->sema_, decl, NULL);
-    } else {
-      unsigned unsupported = p->unsupported_;
-      // An initializer is evaluated, unlike the constant expressions of declarations.
-      bool evaluated = Sema_setEvaluated(p->sema_, true);
-      Expr *init = Parser_parseAssignmentExpression(p);
-      if (init)
-        Sema_actOnInitializer(p->sema_, decl, init);
-      Sema_setEvaluated(p->sema_, evaluated);
-      if (!init && p->unsupported_ != unsupported) {
-        // A form not supported yet: the initializer is taken as one whose value is not known.
-        Parser_skipUntil(p, TOK_COMMA, 0, PARSER_SKIP_STOP_AT_SEMI | PARSER_SKIP_STOP_BEFORE_MATCH);
-        Sema_actOnInitializer(p->sema_, decl, NULL);
-      } else if (!init) {
-        // As Clang: the rest of the initializer, up to the `,` or `;` after it.
-        Parser_skipUntil(p, TOK_COMMA, 0, PARSER_SKIP_STOP_AT_SEMI | PARSER_SKIP_STOP_BEFORE_MATCH);
-        Sema_actOnInitializerError(p->sema_, decl);
-      }
+    unsigned unsupported = p->unsupported_;
+    // An initializer is evaluated, unlike the constant expressions of declarations; the compound
+    // literals in it belong to the object.
+    bool evaluated = Sema_setEvaluated(p->sema_, true);
+    Decl *owner = Sema_setInitOwner(p->sema_, decl);
+    Expr *init = NULL;
+    InitList *list = NULL;
+    if (Parser_kind(p) == TOK_LBRACE)
+      list = Parser_parseBraceInitializer(p);
+    else
+      init = Parser_parseAssignmentExpression(p);
+    if (init || list)
+      Sema_actOnInitializer(p->sema_, decl, init, list);
+    Sema_setInitOwner(p->sema_, owner);
+    Sema_setEvaluated(p->sema_, evaluated);
+    if (!init && !list && p->unsupported_ != unsupported) {
+      // A form not supported yet: the initializer is taken as one whose value is not known.
+      Parser_skipUntil(p, TOK_COMMA, 0, PARSER_SKIP_STOP_AT_SEMI | PARSER_SKIP_STOP_BEFORE_MATCH);
+      Sema_actOnInitializer(p->sema_, decl, NULL, NULL);
+    } else if (!init && !list) {
+      // As Clang: the rest of the initializer, up to the `,` or `;` after it.
+      Parser_skipUntil(p, TOK_COMMA, 0, PARSER_SKIP_STOP_AT_SEMI | PARSER_SKIP_STOP_BEFORE_MATCH);
+      Sema_actOnInitializerError(p->sema_, decl);
     }
   } else {
     Sema_actOnUninitializedDecl(p->sema_, decl);

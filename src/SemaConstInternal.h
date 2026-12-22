@@ -87,6 +87,19 @@ void SemaConst_start(Evaluation *ev, Sema *s);
 /// \param out Receives its result.
 void SemaConst_evaluate(Evaluation *ev, const Expr *root, NodeResult *out);
 
+/// \param e An expression of a structure, union or array type.
+/// \return the lvalue whose object \p e reads (converted to its value, through parentheses and
+///   conversions that change nothing), NULL if it reads none (SemaConstCheck.c).
+const Expr *SemaConst_copiedLvalue(const Expr *e);
+
+/// Evaluate the lvalue \p lvalue, which is evaluated, without recursion, to the address of what it
+/// designates, not read (SemaConst.c).
+///
+/// \param ev The evaluation, started.
+/// \param lvalue The lvalue.
+/// \param out Receives its result.
+void SemaConst_evaluateAddress(Evaluation *ev, const Expr *lvalue, NodeResult *out);
+
 /// Record what an operation reported, if it is evaluated: its problem in the evaluation's state
 /// (with its location if the state keeps it), and an overflow in the list of overflow warnings
 /// (SemaConst.c).

@@ -68,6 +68,52 @@ static void appendRange(SMRange range, StringBuffer *out) {
   StringBuffer_appendSprintf(out, "%.*s", (int)(range.end - range.start), range.start);
 }
 
+void ParserFixture_describeInit(const Init *init, StringBuffer *out) {
+  if (!init) {
+    StringBuffer_append(out, "_");
+    return;
+  }
+  if (Init_isShared(init))
+    StringBuffer_append(out, "*");
+  switch (init->kind) {
+  case INIT_EXPR:
+    ParserFixture_describeExpr(init->u.expr, false, out);
+    return;
+  case INIT_STRING:
+    appendRange(init->u.string.literal->range, out);
+    StringBuffer_appendSprintf(out, "#%llu", (unsigned long long)init->u.string.length);
+    return;
+  case INIT_UPDATE:
+    StringBuffer_append(out, "update(");
+    ParserFixture_describeInit(init->u.update.base, out);
+    StringBuffer_append(out, ", ");
+    ParserFixture_describeInit(init->u.update.updater, out);
+    StringBuffer_append(out, ")");
+    return;
+  case INIT_LIST:
+    StringBuffer_append(out, init->keepHoles ? "{~" : "{");
+    for (uint64_t k = 0; k < Init_entryCount(init); ++k) {
+      uint64_t i, last;
+      const Init *slot = Init_entry(init, k, &i, &last);
+      if (QualType_kind(init->type) == TY_UNION) {
+        if (i != init->u.list.unionMember)
+          continue;
+        StringBuffer_appendSprintf(out, ".%llu=", (unsigned long long)i);
+      } else if (k) {
+        StringBuffer_append(out, ", ");
+      }
+      if (init->sparse && i == last)
+        StringBuffer_appendSprintf(out, "[%llu]=", (unsigned long long)i);
+      else if (init->sparse)
+        StringBuffer_appendSprintf(
+            out, "[%llu ... %llu]=", (unsigned long long)i, (unsigned long long)last);
+      ParserFixture_describeInit(slot, out);
+    }
+    StringBuffer_append(out, "}");
+    return;
+  }
+}
+
 void ParserFixture_describeExpr(const Expr *e, bool implicit, StringBuffer *out) {
   if (!e) {
     StringBuffer_append(out, "<null>");
@@ -145,6 +191,13 @@ void ParserFixture_describeExpr(const Expr *e, bool implicit, StringBuffer *out)
   case EXPR_STRING_LITERAL:
   case EXPR_PREDEFINED:
     appendRange(e->range, out);
+    return;
+  case EXPR_COMPOUND_LITERAL:
+    StringBuffer_append(out, "(compound ");
+    QualType_print(e->type, out);
+    StringBuffer_append(out, " ");
+    ParserFixture_describeInit(e->u.compound.init, out);
+    StringBuffer_append(out, ")");
     return;
   case EXPR_TRANSPARENT_UNION:
     StringBuffer_append(out, "(union ");

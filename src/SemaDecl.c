@@ -2,9 +2,9 @@
 /// The declarations that declarators make at file scope and in prototypes (Clang's
 /// HandleDeclarator() and ActOnParamDeclarator()): the constraints C11 puts on the specifiers of
 /// each kind of declaration, checked and repaired as Clang 18 does and in its order; the checks
-/// of a function definition's parameters, initializers (whose expressions are not supported
-/// yet), declarations without a declarator, and the tentative definitions left at the end of the
-/// translation unit.
+/// of a function definition's parameters, an initializer's errors (the initializers themselves
+/// are SemaInit.c's), declarations without a declarator, and the tentative definitions left at
+/// the end of the translation unit.
 
 #include "SemaExprInternal.h"
 #include "SemaTagInternal.h"
@@ -690,158 +690,12 @@ void Sema_actOnInitializerError(Sema *s, Decl *decl) {
     Sema_error(s, decl->nameRange.start, "variable has incomplete type %T", base);
     Sema_noteIncompleteType(s, base);
     decl->invalid = true;
-  }
-}
-
-/// \param t A type.
-/// \return whether it is a character type: `char`, `signed char`, `unsigned char`.
-static bool isCharType(QualType t) {
-  TypeKind k = QualType_kind(t);
-  return k == TY_CHAR || k == TY_SCHAR || k == TY_UCHAR;
-}
-
-/// \param s The state.
-/// \param t A type.
-/// \param which A character type of the target (its wchar_t, char16_t or char32_t).
-/// \return whether \p t is compatible with it, qualifiers aside.
-static bool isCompatibleWith(Sema *s, QualType t, TargetIntType which) {
-  return QualType_compatible(QualType_unqualified(t), Sema_targetIntType(s, which));
-}
-
-/// \param s The state.
-/// \param t A type.
-/// \return whether it is compatible with the target's wchar_t, char16_t or char32_t (Clang's
-///   IsWideCharCompatible() in C11).
-static bool isWideCharCompatible(Sema *s, QualType t) {
-  const Target *target = TypeTable_target(s->types);
-  return isCompatibleWith(s, t, target->wcharType) || isCompatibleWith(s, t, target->char16Type) ||
-      isCompatibleWith(s, t, target->char32Type);
-}
-
-/// Check the initializer of an array that is not brace-enclosed, as Clang's InitializationSequence
-/// does (its IsStringInit()): a string literal, under parentheses, of the encoding of the element
-/// type (a narrow one into a character type, `L` into a type compatible with wchar_t, `u` and
-/// `U` with char16_t and char32_t) completes an array of unknown bound with its length and the
-/// NUL, and is Clang's `initializer-string for char array is too long` at the string if it is
-/// longer than a known bound (an exact fit without the NUL is silent). Otherwise Clang's errors
-/// at the name: `initializing char array with wide string literal`, `initializing wide char array
-/// with non-wide string literal`, `initializing wide char array with incompatible wide string
-/// literal`, or for anything else `array initializer must be an initializer list` (`... or string
-/// literal` for a character element, `... or wide string literal` for one compatible with a wide
-/// character type).
-///
-/// \param s The state.
-/// \param decl The object, of array type.
-/// \param init The initializer.
-/// \return false after an error.
-static bool checkArrayInitializer(Sema *s, Decl *decl, const Expr *init) {
-  const Target *target = TypeTable_target(s->types);
-  QualType elem = ArrayType_element(decl->type);
-  const Expr *str = Expr_ignoreParens(init);
-  const char *error = NULL;
-  bool matches = false;
-  if (str->kind == EXPR_STRING_LITERAL) {
-    TargetIntType wide = target->wcharType;
-    switch (str->u.string.encoding) {
-    case LITERAL_ENCODING_ORDINARY:
-    case LITERAL_ENCODING_UTF8:
-      matches = isCharType(elem);
-      if (!matches && isWideCharCompatible(s, elem))
-        error = "initializing wide char array with non-wide string literal";
-      break;
-    case LITERAL_ENCODING_UTF16:
-    case LITERAL_ENCODING_UTF32:
-    case LITERAL_ENCODING_WIDE:
-      if (str->u.string.encoding == LITERAL_ENCODING_UTF16)
-        wide = target->char16Type;
-      else if (str->u.string.encoding == LITERAL_ENCODING_UTF32)
-        wide = target->char32Type;
-      matches = isCompatibleWith(s, elem, wide);
-      if (!matches && isCharType(elem))
-        error = "initializing char array with wide string literal";
-      else if (!matches && isWideCharCompatible(s, elem))
-        error = "initializing wide char array with incompatible wide string literal";
-      break;
-    }
-  }
-  if (!matches && !error) {
-    error = isCharType(elem) ? "array initializer must be an initializer list or string literal"
-        : isWideCharCompatible(s, elem)
-        ? "array initializer must be an initializer list or wide string literal"
-        : "array initializer must be an initializer list";
-  }
-  if (error) {
-    SourceMgr_reportError(s->sm, decl->nameRange.start, "%s", error);
-    decl->invalid = true;
-    return false;
-  }
-  uint64_t length = str->u.string.length;
-  if (ArrayType_bound(decl->type) == ARRAY_BOUND_UNKNOWN) {
-    decl->type = TypeTable_array(s->types, elem, ARRAY_BOUND_CONSTANT, length + 1, NULL);
-  } else if (
-      ArrayType_bound(decl->type) == ARRAY_BOUND_CONSTANT && length > ArrayType_size(decl->type)) {
-    SourceMgr_reportWarning(
-        s->sm,
-        str->range.start,
-        WARN_EXCESS_INITIALIZERS,
-        "initializer-string for char array is too long");
-  }
-  return true;
-}
-
-void Sema_actOnInitializer(Sema *s, Decl *decl, Expr *init) {
-  // As Clang's AddInitializerToDecl(): an invalid declaration ignores it.
-  if (decl->invalid)
-    return;
-  if (decl->kind != DECL_VAR) {
-    SourceMgr_reportError(
-        s->sm, decl->nameRange.start, "illegal initializer (only variables can be initialized)");
-    decl->invalid = true;
     return;
   }
-  // A definition has a complete type, but an array of unknown bound its initializer completes.
-  QualType base = decl->type;
-  if (QualType_kind(base) == TY_ARRAY && ArrayType_bound(base) == ARRAY_BOUND_UNKNOWN)
-    base = ArrayType_element(base);
-  if (!QualType_isComplete(base)) {
-    Sema_error(s, decl->nameRange.start, "variable has incomplete type %T", base);
-    Sema_noteIncompleteType(s, base);
-    decl->invalid = true;
-    return;
-  }
-  // The latest earlier definition of the object, an invalid one included.
-  const Decl *p = Decl_defs(decl)->last;
-  if (p) {
-    SourceMgr_reportError(s->sm, decl->nameRange.start, "redefinition of '%s'", Decl_name(decl));
-    SourceMgr_reportNote(s->sm, p->nameRange.start, "previous definition is here");
-    decl->invalid = true;
-    return;
-  }
-  if (decl->storage & SC_EXTERN) {
-    SourceMgr_reportWarning(
-        s->sm,
-        decl->nameRange.start,
-        WARN_EXTERN_INITIALIZER,
-        "'extern' variable has an initializer");
-  }
-  if (init && QualType_kind(decl->type) == TY_ARRAY && !checkArrayInitializer(s, decl, init))
-    return;
-  if (init && QualType_kind(decl->type) != TY_ARRAY) {
-    // The assignment conversion, its diagnostics at the name; after an error the object stays a
-    // definition, but invalid, as in Clang.
-    AssignSite site = {ASSIGN_INITIALIZING, decl->nameRange.start, NULL, NULL};
-    init = Sema_checkInitializer(s, decl->type, init, &site);
-    if (!init)
-      decl->invalid = true;
-  }
-  // Every object declared outside a function body has static storage duration: its initializer
-  // must be a constant (C11 6.7.9p4).
-  if (init && !decl->invalid)
-    Sema_checkStaticInitializer(s, init);
-  decl->definition = DEF_FULL;
-  decl->u.var.init = init;
-  Decl_recordDefinition(decl);
-  Sema_cacheConstantObject(s, decl);
+  // Neither a definition nor, as Clang has it, a tentative one (it is not among the tentative
+  // definitions it completes at the end).
+  if (decl->definition == DEF_TENTATIVE)
+    decl->definition = DEF_NONE;
 }
 
 // ---------------------------------------------------------------------------------------------

@@ -92,6 +92,17 @@ void ParserFixture_spellType(QualType t, StringBuffer *out);
 /// \param out Receives the text (initialized, must not be NULL).
 void ParserFixture_describeExpr(const Expr *e, bool implicit, StringBuffer *out);
 
+/// Append a description of an initializer tree for the tests' expectations: a leaf as
+/// ParserFixture_describeExpr() describes its expression (`(compound T X)` for a compound
+/// literal), a string literal as its spelling and `#N` the characters copied, a list as `{X, Y}`
+/// (`{~X}` when its holes keep an update's values; a hole `_`; of a union only its member, `.N=X`),
+/// an update `update(BASE, LIST)`; a node a GNU range shares is marked `*`. Recursive: for small
+/// trees.
+///
+/// \param init A node, or NULL (described as `_`).
+/// \param out Receives the text (initialized, must not be NULL).
+void ParserFixture_describeInit(const Init *init, StringBuffer *out);
+
 /// Check the diagnostics captured since the last check against \p expected, described as
 /// PPFixture_describeDiags() does without ranges ("error 1:5 message / ..."), then forget them.
 /// On a mismatch print both and fail the test.

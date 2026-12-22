@@ -8,6 +8,7 @@
 
 #include "Decl.h"
 #include "GrowableBuffer.h"
+#include "Init.h"
 
 #include <assert.h>
 #include <string.h>
@@ -20,6 +21,8 @@ typedef enum PrintItemKind {
   PRINT_TEXT,
   /// A type, as diagnostics spell it without quotes.
   PRINT_TYPE,
+  /// A brace-enclosed initializer as written.
+  PRINT_LIST,
 } PrintItemKind;
 
 /// A part of the text still to print.
@@ -32,6 +35,8 @@ typedef struct PrintItem {
   const char *text;
   /// PRINT_TYPE: the type.
   QualType type;
+  /// PRINT_LIST: the initializer.
+  const InitList *list;
 } PrintItem;
 
 /// The parts of one node, in the order they are printed, before they go on the stack.
@@ -46,7 +51,7 @@ typedef struct PrintParts {
 /// \param e An expression to print.
 static void addNode(PrintParts *parts, const Expr *e) {
   assert(parts->count < 8 && "room for the part");
-  PrintItem it = {PRINT_NODE, e, NULL, {NULL, 0}};
+  PrintItem it = {PRINT_NODE, e, NULL, {NULL, 0}, NULL};
   parts->items[parts->count++] = it;
 }
 
@@ -54,7 +59,7 @@ static void addNode(PrintParts *parts, const Expr *e) {
 /// \param text A text to print, static.
 static void addText(PrintParts *parts, const char *text) {
   assert(parts->count < 8 && "room for the part");
-  PrintItem it = {PRINT_TEXT, NULL, text, {NULL, 0}};
+  PrintItem it = {PRINT_TEXT, NULL, text, {NULL, 0}, NULL};
   parts->items[parts->count++] = it;
 }
 
@@ -62,7 +67,7 @@ static void addText(PrintParts *parts, const char *text) {
 /// \param t A type to print.
 static void addType(PrintParts *parts, QualType t) {
   assert(parts->count < 8 && "room for the part");
-  PrintItem it = {PRINT_TYPE, NULL, NULL, t};
+  PrintItem it = {PRINT_TYPE, NULL, NULL, t, NULL};
   parts->items[parts->count++] = it;
 }
 
@@ -436,13 +441,13 @@ static void printNode(const Expr *e, TypeTable *tt, GrowableBuffer *stack, Strin
     break;
   case EXPR_CALL: {
     // The arguments go on the stack in reverse, each after its separator.
-    PrintItem close = {PRINT_TEXT, NULL, ")", {NULL, 0}};
+    PrintItem close = {PRINT_TEXT, NULL, ")", {NULL, 0}, NULL};
     GrowableBuffer_append(stack, &close, sizeof(close));
     for (unsigned i = e->u.call.argCount; i-- > 0;) {
-      PrintItem arg = {PRINT_NODE, e->u.call.args[i], NULL, {NULL, 0}};
+      PrintItem arg = {PRINT_NODE, e->u.call.args[i], NULL, {NULL, 0}, NULL};
       GrowableBuffer_append(stack, &arg, sizeof(arg));
       if (i) {
-        PrintItem comma = {PRINT_TEXT, NULL, ", ", {NULL, 0}};
+        PrintItem comma = {PRINT_TEXT, NULL, ", ", {NULL, 0}, NULL};
         GrowableBuffer_append(stack, &comma, sizeof(comma));
       }
     }
@@ -454,15 +459,15 @@ static void printNode(const Expr *e, TypeTable *tt, GrowableBuffer *stack, Strin
     memberParts(e, &parts);
     break;
   case EXPR_GENERIC: {
-    PrintItem close = {PRINT_TEXT, NULL, ")", {NULL, 0}};
+    PrintItem close = {PRINT_TEXT, NULL, ")", {NULL, 0}, NULL};
     GrowableBuffer_append(stack, &close, sizeof(close));
     for (unsigned i = e->u.generic.assocCount; i-- > 0;) {
       const GenericAssoc *a = &e->u.generic.assocs[i];
       PrintItem items[4] = {
-          {PRINT_TEXT, NULL, ", ", {NULL, 0}},
-          {PRINT_TEXT, NULL, "default", {NULL, 0}},
-          {PRINT_TEXT, NULL, ": ", {NULL, 0}},
-          {PRINT_NODE, a->expr, NULL, {NULL, 0}}};
+          {PRINT_TEXT, NULL, ", ", {NULL, 0}, NULL},
+          {PRINT_TEXT, NULL, "default", {NULL, 0}, NULL},
+          {PRINT_TEXT, NULL, ": ", {NULL, 0}, NULL},
+          {PRINT_NODE, a->expr, NULL, {NULL, 0}, NULL}};
       if (a->type.type) {
         items[1].kind = PRINT_TYPE;
         items[1].type = a->type;
@@ -487,7 +492,7 @@ static void printNode(const Expr *e, TypeTable *tt, GrowableBuffer *stack, Strin
     addText(&parts, ")");
     break;
   case EXPR_OFFSETOF: {
-    PrintItem close = {PRINT_TEXT, NULL, ")", {NULL, 0}};
+    PrintItem close = {PRINT_TEXT, NULL, ")", {NULL, 0}, NULL};
     GrowableBuffer_append(stack, &close, sizeof(close));
     // A member after the first component printed is preceded by `.`; an anonymous member is
     // not printed.
@@ -501,19 +506,19 @@ static void printNode(const Expr *e, TypeTable *tt, GrowableBuffer *stack, Strin
       const OffsetOfComponent *c = &e->u.offsetOf.comps[i];
       if (c->kind == OFFSETOF_ARRAY) {
         PrintItem items[3] = {
-            {PRINT_TEXT, NULL, "[", {NULL, 0}},
-            {PRINT_NODE, c->index, NULL, {NULL, 0}},
-            {PRINT_TEXT, NULL, "]", {NULL, 0}}};
+            {PRINT_TEXT, NULL, "[", {NULL, 0}, NULL},
+            {PRINT_NODE, c->index, NULL, {NULL, 0}, NULL},
+            {PRINT_TEXT, NULL, "]", {NULL, 0}, NULL}};
         for (unsigned j = 3; j-- > 0;)
           GrowableBuffer_append(stack, &items[j], sizeof(PrintItem));
         continue;
       }
       if (!c->name)
         continue;
-      PrintItem name = {PRINT_TEXT, NULL, c->name->data, {NULL, 0}};
+      PrintItem name = {PRINT_TEXT, NULL, c->name->data, {NULL, 0}, NULL};
       GrowableBuffer_append(stack, &name, sizeof(name));
       if (i > firstPrinted) {
-        PrintItem dot = {PRINT_TEXT, NULL, ".", {NULL, 0}};
+        PrintItem dot = {PRINT_TEXT, NULL, ".", {NULL, 0}, NULL};
         GrowableBuffer_append(stack, &dot, sizeof(dot));
       }
     }
@@ -537,6 +542,14 @@ static void printNode(const Expr *e, TypeTable *tt, GrowableBuffer *stack, Strin
     addNode(&parts, e->u.unionArg.operand);
     addText(&parts, "}");
     break;
+  case EXPR_COMPOUND_LITERAL: {
+    addText(&parts, "(");
+    addType(&parts, e->type);
+    addText(&parts, ")");
+    PrintItem list = {PRINT_LIST, NULL, NULL, {NULL, 0}, e->u.compound.syntax};
+    parts.items[parts.count++] = list;
+    break;
+  }
   case EXPR_VA_ARG:
     addText(&parts, "__builtin_va_arg(");
     addNode(&parts, e->u.vaArg.list);
@@ -548,15 +561,90 @@ static void printNode(const Expr *e, TypeTable *tt, GrowableBuffer *stack, Strin
   pushParts(stack, &parts);
 }
 
+/// Push the parts of a brace-enclosed initializer as written, as Clang's VisitInitListExpr() and
+/// VisitDesignatedInitExpr() print them.
+///
+/// \param list The initializer.
+/// \param stack The stack of parts still to print.
+static void pushList(const InitList *list, GrowableBuffer *stack) {
+  PrintItem close = {PRINT_TEXT, NULL, "}", {NULL, 0}, NULL};
+  GrowableBuffer_append(stack, &close, sizeof(close));
+  for (size_t i = list->count; i-- > 0;) {
+    const InitItem *item = &list->items[i];
+    PrintItem value = item->list ? (PrintItem){PRINT_LIST, NULL, NULL, {NULL, 0}, item->list}
+                                 : (PrintItem){PRINT_NODE, item->expr, NULL, {NULL, 0}, NULL};
+    GrowableBuffer_append(stack, &value, sizeof(value));
+    if (item->desigCount) {
+      PrintItem eq = {PRINT_TEXT, NULL, item->gnuColon ? ": " : " = ", {NULL, 0}, NULL};
+      GrowableBuffer_append(stack, &eq, sizeof(eq));
+    }
+    for (unsigned j = item->desigCount; j-- > 0;) {
+      const InitDesig *d = &item->desigs[j];
+      if (d->kind == INIT_DESIG_FIELD) {
+        // A designator sema added through an anonymous member is not printed.
+        if (!d->name)
+          continue;
+        PrintItem name = {PRINT_TEXT, NULL, d->name->name->data, {NULL, 0}, NULL};
+        GrowableBuffer_append(stack, &name, sizeof(name));
+        if (!item->gnuColon) {
+          PrintItem dot = {PRINT_TEXT, NULL, ".", {NULL, 0}, NULL};
+          GrowableBuffer_append(stack, &dot, sizeof(dot));
+        }
+        continue;
+      }
+      PrintItem parts[5] = {
+          {PRINT_TEXT, NULL, "[", {NULL, 0}, NULL},
+          {PRINT_NODE, d->firstExpr, NULL, {NULL, 0}, NULL},
+          {PRINT_TEXT, NULL, " ... ", {NULL, 0}, NULL},
+          {PRINT_NODE, d->lastExpr, NULL, {NULL, 0}, NULL},
+          {PRINT_TEXT, NULL, "]", {NULL, 0}, NULL}};
+      GrowableBuffer_append(stack, &parts[4], sizeof(PrintItem));
+      if (d->kind == INIT_DESIG_RANGE) {
+        GrowableBuffer_append(stack, &parts[3], sizeof(PrintItem));
+        GrowableBuffer_append(stack, &parts[2], sizeof(PrintItem));
+      }
+      GrowableBuffer_append(stack, &parts[1], sizeof(PrintItem));
+      GrowableBuffer_append(stack, &parts[0], sizeof(PrintItem));
+    }
+    if (i) {
+      PrintItem comma = {PRINT_TEXT, NULL, ", ", {NULL, 0}, NULL};
+      GrowableBuffer_append(stack, &comma, sizeof(comma));
+    }
+  }
+  PrintItem open = {PRINT_TEXT, NULL, "{", {NULL, 0}, NULL};
+  GrowableBuffer_append(stack, &open, sizeof(open));
+}
+
+/// Print the parts on \p stack, the top first, until it is empty.
+///
+/// \param st The parts.
+/// \param tt The types.
+/// \param canonicalTypes Whether types are printed canonical.
+/// \param out Receives the text.
+static void printStack(GrowableBuffer *st, TypeTable *tt, bool canonicalTypes, StringBuffer *out);
+
+void InitList_print(const InitList *list, TypeTable *tt, bool canonicalTypes, StringBuffer *out) {
+  GrowableBuffer stack;
+  GrowableBuffer_init(&stack, 16 * sizeof(PrintItem));
+  pushList(list, &stack);
+  printStack(&stack, tt, canonicalTypes, out);
+  GrowableBuffer_done(&stack);
+}
+
 void Expr_print(const Expr *e, TypeTable *tt, bool canonicalTypes, StringBuffer *out) {
   GrowableBuffer stack;
   GrowableBuffer_init(&stack, 16 * sizeof(PrintItem));
-  PrintItem first = {PRINT_NODE, e, NULL, {NULL, 0}};
+  PrintItem first = {PRINT_NODE, e, NULL, {NULL, 0}, NULL};
   GrowableBuffer_append(&stack, &first, sizeof(first));
-  while (stack.used) {
-    stack.used -= sizeof(PrintItem);
+  printStack(&stack, tt, canonicalTypes, out);
+  GrowableBuffer_done(&stack);
+}
+
+static void printStack(GrowableBuffer *st, TypeTable *tt, bool canonicalTypes, StringBuffer *out) {
+  while (st->used) {
+    st->used -= sizeof(PrintItem);
     PrintItem it;
-    memcpy(&it, stack.data + stack.used, sizeof(it));
+    memcpy(&it, st->data + st->used, sizeof(it));
     switch (it.kind) {
     case PRINT_TEXT:
       StringBuffer_append(out, it.text);
@@ -565,9 +653,11 @@ void Expr_print(const Expr *e, TypeTable *tt, bool canonicalTypes, StringBuffer 
       QualType_print(canonicalTypes ? QualType_canonical(it.type) : it.type, out);
       break;
     case PRINT_NODE:
-      printNode(it.e, tt, &stack, out);
+      printNode(it.e, tt, st, out);
+      break;
+    case PRINT_LIST:
+      pushList(it.list, st);
       break;
     }
   }
-  GrowableBuffer_done(&stack);
 }

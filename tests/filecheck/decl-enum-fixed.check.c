@@ -64,7 +64,7 @@ enum U1 : __typeof__(enum U2 : int) { U3 };
 // CHECK-NEXT: {{.*}}.c:37:16: error: non-defining declaration of enumeration with a fixed underlying type is only permitted as a standalone declaration; missing list of enumerators?
 // CHECK-NEXT: {{.*}}.c:40:31: error: non-defining declaration of enumeration with a fixed underlying type is only permitted as a standalone declaration; missing list of enumerators?
 // CHECK-NEXT: {{.*}}.c:41:30: error: non-defining declaration of enumeration with a fixed underlying type is only permitted as a standalone declaration; missing list of enumerators?
-// CHECK-NEXT: {{.*}}.c:41:21: error: expressions of this kind are not supported yet
+// CHECK-NEXT: {{.*}}.c:41:39: error: use of undeclared identifier 'U3'
 // CHECK-NEXT: {{^}}== --target=x86_64-apple-macos{{$}}
 // CHECK-NEXT: {{.*}}.c:20:26: error: enumerator value is not representable in the underlying type 'unsigned char'
 // CHECK-NEXT: {{.*}}.c:20:43: error: enumerator value 256 is not representable in the underlying type 'unsigned char'
@@ -88,7 +88,7 @@ enum U1 : __typeof__(enum U2 : int) { U3 };
 // CHECK-NEXT: {{.*}}.c:37:16: error: non-defining declaration of enumeration with a fixed underlying type is only permitted as a standalone declaration; missing list of enumerators?
 // CHECK-NEXT: {{.*}}.c:40:31: error: non-defining declaration of enumeration with a fixed underlying type is only permitted as a standalone declaration; missing list of enumerators?
 // CHECK-NEXT: {{.*}}.c:41:30: error: non-defining declaration of enumeration with a fixed underlying type is only permitted as a standalone declaration; missing list of enumerators?
-// CHECK-NEXT: {{.*}}.c:41:21: error: expressions of this kind are not supported yet
+// CHECK-NEXT: {{.*}}.c:41:39: error: use of undeclared identifier 'U3'
 // CHECK-NEXT: {{^}}== --target=x86_64-linux-gnu -pedantic{{$}}
 // CHECK-NEXT: {{.*}}.c:12:8: warning: enumeration types with a fixed underlying type are a Clang extension
 // CHECK-NEXT: {{.*}}.c:14:8: warning: enumeration types with a fixed underlying type are a Clang extension
@@ -135,7 +135,7 @@ enum U1 : __typeof__(enum U2 : int) { U3 };
 // CHECK-NEXT: {{.*}}.c:40:31: error: non-defining declaration of enumeration with a fixed underlying type is only permitted as a standalone declaration; missing list of enumerators?
 // CHECK-NEXT: {{.*}}.c:41:30: warning: enumeration types with a fixed underlying type are a Clang extension
 // CHECK-NEXT: {{.*}}.c:41:30: error: non-defining declaration of enumeration with a fixed underlying type is only permitted as a standalone declaration; missing list of enumerators?
-// CHECK-NEXT: {{.*}}.c:41:21: error: expressions of this kind are not supported yet
+// CHECK-NEXT: {{.*}}.c:41:39: error: use of undeclared identifier 'U3'
 // CHECK-NEXT: {{.*}}.c:41:9: warning: enumeration types with a fixed underlying type are a Clang extension
 // CHECK-NEXT: {{^}}== --target=aarch64-linux-gnu -pedantic-errors{{$}}
 // CHECK-NEXT: {{.*}}.c:12:8: error: enumeration types with a fixed underlying type are a Clang extension
@@ -183,6 +183,6 @@ enum U1 : __typeof__(enum U2 : int) { U3 };
 // CHECK-NEXT: {{.*}}.c:40:31: error: non-defining declaration of enumeration with a fixed underlying type is only permitted as a standalone declaration; missing list of enumerators?
 // CHECK-NEXT: {{.*}}.c:41:30: error: enumeration types with a fixed underlying type are a Clang extension
 // CHECK-NEXT: {{.*}}.c:41:30: error: non-defining declaration of enumeration with a fixed underlying type is only permitted as a standalone declaration; missing list of enumerators?
-// CHECK-NEXT: {{.*}}.c:41:21: error: expressions of this kind are not supported yet
+// CHECK-NEXT: {{.*}}.c:41:39: error: use of undeclared identifier 'U3'
 // CHECK-NEXT: {{.*}}.c:41:9: error: enumeration types with a fixed underlying type are a Clang extension
 // CHECK-NEXT: {{^}}END{{$}}

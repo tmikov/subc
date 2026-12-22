@@ -22,6 +22,7 @@ add_executable(all_tests
     test_bumpallocator.c
     test_const_cases.c
     test_const_address.c
+    test_sema_init.c
     test_const_complex.c
     test_const_float.c
     test_const_int.c
@@ -69,6 +70,7 @@ add_executable(all_tests
     test_sourcebuffer.c
     test_sourcemgr.c
     test_error_limit.c
+    test_diag_recorder.c
     test_warning_kinds.c
     test_string_table.c
     test_stringbuffer.c
@@ -134,6 +136,7 @@ add_test(NAME expansion_data COMMAND all_tests expansion_data)
 add_test(NAME sourcemgr COMMAND all_tests sourcemgr)
 add_test(NAME warning_kinds COMMAND all_tests warning_kinds)
 add_test(NAME error_limit COMMAND all_tests error_limit)
+add_test(NAME diag_recorder COMMAND all_tests diag_recorder)
 add_test(NAME diagnostic_render COMMAND all_tests diagnostic_render)
 add_test(NAME expansion_loc COMMAND all_tests expansion_loc)
 add_test(NAME testsourcemgr COMMAND all_tests testsourcemgr)
@@ -170,6 +173,7 @@ add_test(NAME const_cases COMMAND all_tests const_cases)
 add_test(NAME const_float COMMAND all_tests const_float)
 add_test(NAME const_complex COMMAND all_tests const_complex)
 add_test(NAME const_address COMMAND all_tests const_address)
+add_test(NAME sema_init COMMAND all_tests sema_init)
 add_test(NAME float_conv COMMAND all_tests float_conv)
 add_test(NAME float_format COMMAND all_tests float_format)
 add_test(NAME float_env COMMAND all_tests float_env)

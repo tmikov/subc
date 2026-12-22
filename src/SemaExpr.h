@@ -565,12 +565,76 @@ ConstStatus Sema_checkConstant(Sema *s, Expr *e, ConstContext ctx, ConstValue *o
 /// \return false after the error.
 bool Sema_checkStaticInitializer(Sema *s, const Expr *init);
 
+/// Check the initializer tree of an object with static storage duration (or of a compound
+/// literal at file scope), as Clang's CheckForConstantInitializer() does with its
+/// isConstantInitializer(): each subobject in order, each expression as
+/// Sema_checkStaticInitializer() checks it (a bit-field's must evaluate to an integer), to the
+/// first that is not a constant, the error at it. With \p cacheValues, the value of each
+/// expression is kept in its leaf (Init::value), for the constant expressions that read the
+/// object.
+///
+/// \param s The state (must not be NULL).
+/// \param init The tree (must not be NULL).
+/// \param cacheValues Whether the values are kept.
+/// \return false after the error.
+bool Sema_checkStaticInit(Sema *s, Init *init, bool cacheValues);
+
+/// The most times the diagnostics of one element are reported again for the other elements that
+/// come out the same: those of a stretch of a GNU range (SemaInitDesig.c), those of a run in the
+/// walks of an initializer tree (SemaExprConv.c, SemaConstCheck.c). Clang reports them for each
+/// element; for a range of 2^40 elements it never ends. Past this many repetitions for one
+/// stretch or run, the rest are left out: a million copies of each diagnostic already say what
+/// there is to say, Clang's own run through 2^20 elements takes seconds, and the cap keeps the
+/// time of a check bounded by its items, its overrides and the diagnostics it reports.
+#define SEMA_REPEAT_MAX ((uint64_t)1 << 20)
+
+/// Report a record of diagnostics (see DiagRecorder) again for \p times more elements, at most
+/// SEMA_REPEAT_MAX times.
+///
+/// \param s The state (must not be NULL).
+/// \param diags The record, or NULL.
+/// \param times The number of elements.
+void Sema_replayRepeats(Sema *s, const DiagRecord *diags, uint64_t times);
+
+/// \param init An initializer tree (must not be NULL).
+/// \return the start of its first update (INIT_UPDATE) in the order of the initializer, NULL if
+///   it has none.
+SMLoc Sema_firstUpdate(const Init *init);
+
+/// Check the index of an array designator, as Clang's CheckArrayDesignatorExpr() does: an integer
+/// constant expression, folded with Clang's extension warning (the texts of an enumerator's
+/// value, see CONST_ENUMERATOR), not negative (`array designator value '-1' is negative`).
+///
+/// \param s The state (must not be NULL).
+/// \param index The index (must not be NULL).
+/// \param value Receives the value (UINT64_MAX for a larger one).
+/// \return false after an error.
+bool Sema_checkDesignatorIndex(Sema *s, Expr *index, uint64_t *value);
+
+/// A compound literal (C11 6.5.2.5), as Clang's BuildCompoundLiteralExpr() makes it: of a
+/// variable length array type, a list that is not empty is `variable-sized object may not be
+/// initialized` at the `(`; of another incomplete type (but an array of unknown bound and a
+/// function type), `variable has incomplete type 'T'` with its note; of a type that is not an
+/// aggregate, a designator is `initialization of non-aggregate type 'T' with a designated
+/// initializer list` at the `(`; then the list is checked as an initializer of the literal's
+/// object (an array of unknown bound completed). Outside a function body, its storage duration
+/// is static and its initializer must be a constant (see Sema_checkStaticInit()). An lvalue.
+///
+/// \param s The state (must not be NULL).
+/// \param lparen The `(` of the type name.
+/// \param type The type name.
+/// \param list The initializer (must not be NULL).
+/// \return the expression, or NULL after an error.
+Expr *Sema_actOnCompoundLiteral(Sema *s, SMLoc lparen, QualType type, InitList *list);
+
 /// Evaluate the initializer of an object of a constant type (`const`, or an array of `const`
 /// elements) once its definition has it, as Clang's VarDecl::evaluateValue() does, so that the
 /// constant expressions after it read its value (see Decl::u.var.constStatus): a scalar object
 /// whose initializer evaluates as a static initializer's must (see Sema_checkStaticInitializer())
-/// gets VAR_CONST_VALUE, one whose initializer does not VAR_CONST_NOT_CONSTANT; the others
-/// (structures, unions, arrays) are not evaluated.
+/// gets VAR_CONST_VALUE, one whose initializer does not VAR_CONST_NOT_CONSTANT; a structure, a
+/// union or an array gets VAR_CONST_VALUE when the check of its initializer kept the value of
+/// every expression in it (see Sema_checkStaticInit()) and the tree has no update (Clang's
+/// evaluator does not take a DesignatedInitUpdateExpr).
 ///
 /// \param s The state (must not be NULL).
 /// \param decl The definition, a DECL_VAR with its converted initializer (must not be NULL).

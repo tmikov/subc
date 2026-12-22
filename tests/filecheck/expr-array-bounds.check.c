@@ -4,7 +4,7 @@
 // bound that is not a constant is a variable length array, one of another type than an integer
 // type an error; the errors of the operands, each reported once, and the declarations after
 // them parsed; an undeclared identifier called is declared (`y[2]` then subscripts a function).
-// A compound literal is not supported yet: it is reported once at its start and skipped.
+// A compound literal of a scalar type is folded (GNU folding, Clang's extension warning).
 // clang-format off
 int x;
 int f(int);
@@ -50,7 +50,7 @@ int after;
 // CHECK-NEXT: {{.*}}.c:15:5: error: variable length array declaration not allowed at file scope
 // CHECK-NEXT: {{.*}}.c:16:5: error: variable length array declaration not allowed at file scope
 // CHECK-NEXT: {{.*}}.c:17:10: error: expression is not assignable
-// CHECK-NEXT: {{.*}}.c:18:8: error: expressions of this kind are not supported yet
+// CHECK-NEXT: {{.*}}.c:18:5: warning: variable length array folded to constant array as an extension
 // CHECK-NEXT: {{.*}}.c:21:9: error: statement expression not allowed at file scope
 // CHECK-NEXT: {{.*}}.c:23:5: error: variable length array declaration not allowed at file scope
 // CHECK-NEXT: {{.*}}.c:24:12: error: called object type 'int' is not a function or function pointer

@@ -51,8 +51,10 @@ void Sema_init(
   GrowableBuffer_init(&s->evalFrames_, 64 * sizeof(void *));
   GrowableBuffer_init(&s->evalResults_, 4096);
   GrowableBuffer_init(&s->evalOverflows_, 4 * sizeof(void *));
+  DiagRecorder_init(&s->recorder, sm, alloc);
   s->evaluatedNodes = 0;
   s->genericPairsCompared = 0;
+  s->initItemsChecked = 0;
   Sema_initTags(s);
   s->builtinDecls_ = NULL;
   // Clang declares these first, in this order (`-ast-dump`).
@@ -66,6 +68,7 @@ void Sema_done(Sema *s) {
   GrowableBuffer_done(&s->evalFrames_);
   GrowableBuffer_done(&s->evalResults_);
   GrowableBuffer_done(&s->evalOverflows_);
+  DiagRecorder_done(&s->recorder);
   GrowableBuffer_done(&s->deferredTypos_);
   GrowableBuffer_done(&s->lateTypos_);
   PragmaPack_done(&s->pack);

@@ -1,9 +1,8 @@
 /// \file ParseExpr.c
 /// The parser of expressions (C11 6.5): the prefix operators, casts, `sizeof` and `_Alignof`,
 /// the binary operators, the conditional operator, the assignments and the comma; the primary
-/// and postfix expressions are ParsePostfix.c's. A compound literal is reported once as not
-/// supported yet and skipped as a unit (Parser_unsupportedExpr()), and so is a block literal
-/// (Parser_blockLiteral()).
+/// and postfix expressions are ParsePostfix.c's, compound literals ParseInit.c's. A block literal
+/// is reported and skipped as a unit (Parser_blockLiteral()).
 ///
 /// Without brackets the parse is iterative. The binary, conditional and assignment operators are
 /// parsed by precedence climbing on two stacks of the parser's own (operands and pending
@@ -209,7 +208,7 @@ static bool assignmentOperator(int kind, ExprOp *op) {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Expressions not supported yet
+// Block literals
 
 /// Skip a bracketed group, the current token being its opener, to its closer, as parsing it
 /// would: each opener under the bracket limit; a closer of another kind, a `;` (but in braces)
@@ -291,14 +290,6 @@ static void skipPostfix(Parser *p) {
   }
 }
 
-Expr *Parser_unsupportedExpr(Parser *p, SMLoc start) {
-  ++p->unsupported_;
-  Sema_reportUnsupportedExpr(p->sema_, start);
-  skipBracketed(p);
-  skipPostfix(p);
-  return NULL;
-}
-
 Expr *Parser_blockLiteral(Parser *p) {
   SMLoc caret = Parser_consume(p).start;
   if (Parser_kind(p) == TOK_LPAREN) {
@@ -327,13 +318,12 @@ Expr *Parser_blockLiteral(Parser *p) {
 // Unary and cast expressions
 
 /// Parse a parenthesized type name after `sizeof`, `_Alignof` or as a cast, the current token
-/// being its `(`. A `{` after it, a compound literal, is not supported yet: it is reported and
-/// skipped with its postfix operators (see Parser_unsupportedExpr()).
+/// being its `(`. A `{` after it starts a compound literal, which the caller parses.
 ///
 /// \param p The parser.
 /// \param type Receives the type.
 /// \param openLoc Receives the `(`.
-/// \param compound Receives whether a compound literal was reported and skipped.
+/// \param compound Receives whether a `{` follows: the type name is that of a compound literal.
 /// \return false after an error (the type is then not to be used).
 static COMPILER_NEVER_INLINE bool
 parseParenTypeName(Parser *p, QualType *type, SMLoc *openLoc, bool *compound) {
@@ -349,11 +339,7 @@ parseParenTypeName(Parser *p, QualType *type, SMLoc *openLoc, bool *compound) {
   Parser_closeBracket(p, &br);
   bool ok = Parser_endTypeName(p, tn, type);
   FixedSizePool_free(&p->frames_, tn);
-  if (Parser_kind(p) == TOK_LBRACE) {
-    Parser_unsupportedExpr(p, br.openLoc);
-    *compound = true;
-    return false;
-  }
+  *compound = Parser_kind(p) == TOK_LBRACE;
   return ok;
 }
 
@@ -487,7 +473,14 @@ static Expr *parseCastExpression(Parser *p) {
       pp.kind = PREFIX_CAST;
       bool compound = false;
       pp.typeOk = parseParenTypeName(p, &pp.type, &pp.loc, &compound);
-      if (p->cutOff_ || compound) {
+      if (p->cutOff_) {
+        more = false;
+        break;
+      }
+      if (compound) {
+        // `(T){...}` and its postfix operators: the operand of the prefixes before it.
+        e = Parser_parseCompoundLiteral(p, pp.type, pp.typeOk, pp.loc);
+        e = Parser_parsePostfixOperators(p, e);
         more = false;
         break;
       }
@@ -511,7 +504,15 @@ static Expr *parseCastExpression(Parser *p) {
           QualType t;
           SMLoc openLoc;
           bool compound = false;
-          if (parseParenTypeName(p, &t, &openLoc, &compound)) {
+          bool ok = parseParenTypeName(p, &t, &openLoc, &compound);
+          if (compound && !p->cutOff_) {
+            // The operand is a compound literal, an expression that is not evaluated.
+            Sema_setUnevaluated(p->sema_, p->sema_->unevaluated + 1);
+            e = Parser_parseCompoundLiteral(p, t, ok, openLoc);
+            e = Parser_parsePostfixOperators(p, e);
+            Sema_setUnevaluated(p->sema_, p->sema_->unevaluated - 1);
+            e = Sema_actOnTraitExpr(p->sema_, pp.spelling, pp.loc, e);
+          } else if (ok) {
             e = Sema_actOnTraitType(p->sema_, pp.spelling, pp.loc, t, p->prevEnd_);
             e = parseSuffixAfterTrait(p, e);
           }

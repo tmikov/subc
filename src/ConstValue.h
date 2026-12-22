@@ -270,6 +270,14 @@ typedef enum ConstProblem {
   /// `__builtin_align_up` or `__builtin_align_down` of such an address: `cannot constant
   /// evaluate the result of adjusting alignment to 64`. No value.
   CONST_PROBLEM_ALIGNMENT_ADJUST,
+  /// A read of an element of the array of a compound literal whose type is not constant
+  /// (Clang's GCC rule): `subexpression not valid in a constant expression`, with the note
+  /// `declared here` at the literal (ConstDetail::literal). No value.
+  CONST_PROBLEM_READ_COMPOUND_LITERAL,
+  /// A read of a member of a union that is not the one its initializer initialized: `read of
+  /// member 'i' of union with active member 'c' is not allowed in a constant expression`
+  /// (ConstDetail::members). No value.
+  CONST_PROBLEM_READ_INACTIVE_MEMBER,
 } ConstProblem;
 
 /// What CONST_PROBLEM_NULL_SUBOBJECT and CONST_PROBLEM_PAST_END_SUBOBJECT were doing (Clang's
@@ -340,6 +348,11 @@ typedef struct ConstDetail {
   /// CONST_PROBLEM_VAR_INIT_WEAK: the declaration read, whose name the texts give and where the
   /// note `declared here` goes; for CONST_PROBLEM_COMPARE_WEAK, the weak declaration.
   const struct Decl *decl;
+  /// CONST_PROBLEM_READ_COMPOUND_LITERAL: the compound literal, where the note `declared here`
+  /// goes.
+  const struct Expr *literal;
+  /// CONST_PROBLEM_READ_INACTIVE_MEMBER: the names of the member read and of the active member.
+  const char *members[2];
 } ConstDetail;
 
 /// The problems of the operations of one expression, gathered as Clang 18's evaluator gathers
@@ -387,6 +400,15 @@ void ConstValue_initInt(ConstValue *v, TypeTable *tt, QualType type, Int128 valu
 /// \param cause The floating type whose format this host lacks, which made the value unknown
 ///   (see ConstValue::unknownCause).
 void ConstValue_initUnknown(ConstValue *v, TypeTable *tt, QualType type, QualType cause);
+
+/// Initialize \p v as the value of a whole structure, union or array that is a constant (an
+/// object of a constant type with a constant initializer, a compound literal), whose members the
+/// evaluator does not hold: valid, not computed (see ConstValue_isKnown()), without a cause.
+///
+/// \param v The value to initialize (must not be NULL).
+/// \param tt The table that made \p type (must not be NULL).
+/// \param type The structure, union or array type.
+void ConstValue_initAggregate(ConstValue *v, TypeTable *tt, QualType type);
 
 /// \param v An integer value, known.
 /// \return its value, sign- or zero-extended to 128 bits as its type is signed or not.

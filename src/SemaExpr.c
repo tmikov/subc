@@ -383,6 +383,7 @@ static bool isNotIce(const Expr *e) {
   case EXPR_VA_ARG:
   case EXPR_PREDEFINED:
   case EXPR_TRANSPARENT_UNION:
+  case EXPR_COMPOUND_LITERAL:
     return true;
   default:
     break;

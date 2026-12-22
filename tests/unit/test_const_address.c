@@ -430,8 +430,8 @@ static void testCompoundLiteral(void) {
   Expr *e1 = Expr_create(f.sema.alloc, EXPR_INT_LITERAL, arrayType, none, NULL);
   Expr *e2 = Expr_create(f.sema.alloc, EXPR_INT_LITERAL, arrayType, none, NULL);
   Decl *owner = ParserFixture_lookup(&f, "g");
-  ConstCompoundLiteral fileScope = {e1, arrayType, true, owner};
-  ConstCompoundLiteral automatic = {e2, arrayType, false, NULL};
+  ConstCompoundLiteral fileScope = {e1, arrayType, true, owner, NULL};
+  ConstCompoundLiteral automatic = {e2, arrayType, false, NULL, NULL};
 
   ConstAddress a1, a1again, a2;
   ConstAddress_initCompoundLiteral(&a1, &fileScope);

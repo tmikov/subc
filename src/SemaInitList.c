@@ -1,0 +1,780 @@
+/// \file SemaInitList.c
+/// The check of a brace-enclosed initializer against the type it initializes, as Clang 18's
+/// InitListChecker (SemaInit.cpp) does in its diagnosing pass, function for function: the items
+/// are taken in order, each by the subobject the walk is at (brace elision descending into
+/// aggregates, designators moving the walk anywhere, GNU ranges repeating the check of their
+/// value for each element), and the structured list (the typed tree of Init.h) is built as they
+/// go, an item that initializes a subobject again overriding what initialized it before (Clang's
+/// `-Winitializer-overrides`). A nested brace-enclosed list is checked on its own, as Clang's
+/// nested InitializationSequence does: its errors do not stop the walk of the outer list.
+///
+/// The walk recurses through braces, elided braces and designators, bounded by
+/// SEMA_INIT_MAX_DEPTH. Designators are SemaInitDesig.c's.
+
+#include "SemaInitInternal.h"
+
+#include "StringBuffer.h"
+
+#include <string.h>
+
+/// Check the items of \p il from \p *index on against \p type, by its kind (Clang's
+/// CheckListElementTypes()): a complex type braced (its parts), a scalar, a structure or union,
+/// an array; any other type is `illegal initializer type 'T'` at the list.
+///
+/// \param c The checker.
+/// \param ent What it initializes.
+/// \param il The list.
+/// \param type The type; completed.
+/// \param designatorContext As for InitChecker_checkArray().
+/// \param index The item; advanced.
+/// \param sl The structured list.
+/// \param si The slot; advanced.
+/// \param topLevel Whether the list is the whole initializer.
+static void checkListElementTypes(
+    InitChecker *c,
+    const InitEntity *ent,
+    InitList *il,
+    QualType *type,
+    bool designatorContext,
+    size_t *index,
+    Init *sl,
+    uint64_t *si,
+    bool topLevel);
+
+// ---------------------------------------------------------------------------------------------
+// Helpers
+
+/// \param t A type.
+/// \return whether it is a scalar type as Clang's isScalarType() says: arithmetic (complex
+///   included), a pointer, a block pointer, an enumeration.
+static bool isScalar(QualType t) {
+  TypeKind k = QualType_kind(t);
+  return QualType_isArithmeticType(t) || k == TY_COMPLEX || k == TY_POINTER ||
+      k == TY_BLOCK_POINTER || k == TY_ENUM;
+}
+
+/// \param t A structure or union type.
+/// \return the number of its members an initializer list initializes (Clang's
+///   numStructUnionElements()): those but unnamed bit-fields and a flexible array member, one
+///   at most for a union.
+static size_t recordElementCount(QualType t) {
+  size_t n = RecordType_memberCount(t), count = 0;
+  bool flexible = false;
+  for (size_t i = 0; i < n; ++i) {
+    const RecordMember *m = RecordType_member(t, i);
+    if (RecordMember_isUnnamedBitField(m))
+      continue;
+    ++count;
+    flexible = RecordMember_isFlexibleArray(m);
+  }
+  if (QualType_kind(t) == TY_UNION)
+    return count ? 1 : 0;
+  return count - flexible;
+}
+
+/// \param il A list.
+/// \param i An index.
+/// \return the item there.
+static InitItem *itemAt(InitList *il, size_t i) {
+  return &il->items[i];
+}
+
+COMPILER_NEVER_INLINE void InitChecker_reportFlexible(
+    InitChecker *c,
+    DiagnosticKind kind,
+    WarningID id,
+    SMLoc loc,
+    const char *message,
+    const RecordMember *m) {
+  StringBuffer note;
+  StringBuffer_init(&note);
+  StringBuffer_appendSprintf(
+      &note, "initialized flexible array member '%s' is here", m->name->data);
+  DiagnosticInfo n = {
+      .kind = DIAG_KIND_NOTE, .message = note.data, .primaryLoc = m->decl->nameRange.start};
+  DiagnosticInfo info = {.kind = kind, .warningId = id, .message = message, .primaryLoc = loc};
+  DiagnosticInfo_addNote(&info, &n);
+  SourceMgr_reportDiagnostic(c->s->sm, &info);
+  StringBuffer_done(&note);
+}
+
+COMPILER_NEVER_INLINE void
+InitChecker_diagnoseOverride(InitChecker *c, const Init *old, SMLoc loc, bool fully) {
+  if (!old->range.start)
+    return;
+  bool effects = fully && Sema_initHasSideEffects(c->s, old);
+  DiagnosticInfo n = {
+      .kind = DIAG_KIND_NOTE,
+      .message = effects
+          ? "previous initialization with side effects is here (side effects will not occur at "
+            "run time)"
+          : "previous initialization is here",
+      .primaryLoc = old->range.start};
+  DiagnosticInfo info = {
+      .kind = DIAG_KIND_WARNING,
+      .warningId = WARN_INITIALIZER_OVERRIDES,
+      .message = fully ? "initializer overrides prior initialization of this subobject"
+                       : "initializer partially overrides prior initialization of this subobject",
+      .primaryLoc = loc};
+  DiagnosticInfo_addNote(&info, &n);
+  SourceMgr_reportDiagnostic(c->s->sm, &info);
+}
+
+/// \param c The checker.
+/// \param e An expression as written.
+/// \return while the elements of a GNU range are checked, the leaf an earlier check made of
+///   \p e, which the others hold too, its conversion not checked again (see InitRange); NULL
+///   otherwise.
+static Init *rangeLeaf(InitChecker *c, const Expr *e) {
+  if (!c->range)
+    return NULL;
+  UintptrVoidTableEntry *entry = UintptrVoidTable_find(&c->range->leaves, (uintptr_t)e);
+  return entry ? entry->value : NULL;
+}
+
+/// \param c The checker.
+/// \param e An expression as written.
+/// \param leaf The leaf just made of it, or NULL.
+/// \return \p leaf, kept for the later checks of the elements of a GNU range.
+static Init *keepLeaf(InitChecker *c, const Expr *e, Init *leaf) {
+  if (c->range && leaf)
+    UintptrVoidTable_set(&c->range->leaves, (uintptr_t)e, leaf);
+  return leaf;
+}
+
+/// Set slot \p *si of \p sl to \p value and step to the next one (Clang's
+/// UpdateStructuredListElement()): a value that replaces another overrides it.
+///
+/// \param c The checker.
+/// \param sl The structured list.
+/// \param si The slot; incremented.
+/// \param value The value, or NULL after an error.
+static void updateElement(InitChecker *c, Init *sl, uint64_t *si, Init *value) {
+  // The tree replaced is looked at while it is held: its shared nodes once (see
+  // Sema_initHasSideEffects()).
+  Init *prev = Init_slot(sl, *si);
+  if (prev && value)
+    InitChecker_diagnoseOverride(c, prev, value->range.start, true);
+  Init_setSlot(sl, c->s->alloc, *si, value);
+  ++*si;
+}
+
+Init *InitChecker_ownSlot(InitChecker *c, Init *sl, uint64_t i) {
+  Init *existing = Init_slot(sl, i);
+  if (Init_isShared(existing)) {
+    existing = Init_copy(existing, c->s->alloc);
+    Init_setSlot(sl, c->s->alloc, i, existing);
+  }
+  return existing;
+}
+
+Init *InitChecker_newList(InitChecker *c, QualType type, SMRange range, bool keepHoles) {
+  Init *list = Init_create(c->s->alloc, INIT_LIST, type, range);
+  list->keepHoles = keepHoles;
+  TypeKind k = QualType_kind(type);
+  if (k == TY_STRUCT || k == TY_UNION)
+    Init_reserve(list, c->s->alloc, RecordType_memberCount(type));
+  return list;
+}
+
+Init *InitChecker_getStructuredSubobject(
+    InitChecker *c,
+    QualType type,
+    Init *sl,
+    uint64_t si,
+    SMRange range) {
+  Init *existing = Init_slot(sl, si);
+  if (existing && existing->kind == INIT_LIST)
+    return InitChecker_ownSlot(c, sl, si);
+  if (existing)
+    InitChecker_diagnoseOverride(c, existing, range.start, true);
+  Init *list = InitChecker_newList(c, type, range, sl->keepHoles);
+  Init_setSlot(sl, c->s->alloc, si, list);
+  return list;
+}
+
+bool InitChecker_enter(InitChecker *c, SMLoc loc) {
+  if (c->depth < SEMA_INIT_MAX_DEPTH) {
+    ++c->depth;
+    return true;
+  }
+  if (!c->tooDeep)
+    SourceMgr_reportError(c->s->sm, loc, "initializer is nested too deeply");
+  c->tooDeep = c->hadError = true;
+  return false;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Lists
+
+/// Check the items of \p il, written with its braces, against \p type, and report the items
+/// left over (Clang's CheckExplicitInitList()): `excess elements in array initializer` (vector,
+/// scalar, union, struct; `in char array initializer` after a string literal) at the first one,
+/// unless an error was reported; then, for a single expression in braces of a scalar type,
+/// Clang's warning `braces around scalar initializer` for an element or a member.
+///
+/// \param c The checker.
+/// \param ent What it initializes.
+/// \param il The list.
+/// \param type The type; completed.
+/// \param sl The structured list.
+/// \param topLevel Whether the list is the whole initializer.
+static void checkExplicitList(
+    InitChecker *c,
+    const InitEntity *ent,
+    InitList *il,
+    QualType *type,
+    Init *sl,
+    bool topLevel) {
+  size_t index = 0;
+  uint64_t si = 0;
+  checkListElementTypes(c, ent, il, type, true, &index, sl, &si, topLevel);
+  sl->type = *type;
+  if (c->hadError)
+    return;
+  TypeKind k = QualType_kind(*type);
+  bool incomplete = k != TY_VOID && k != TY_FUNCTION && !QualType_isComplete(*type);
+  if (index < il->count && !incomplete) {
+    const char *what = k == TY_ARRAY ? "array"
+        : isScalar(*type)            ? "scalar"
+        : k == TY_UNION              ? "union"
+                                     : "struct";
+    SMLoc loc = InitItem_start(itemAt(il, index));
+    if (sl->kind == INIT_STRING) {
+      SourceMgr_reportWarning(
+          c->s->sm, loc, WARN_EXCESS_INITIALIZERS, "excess elements in char array initializer");
+    } else {
+      SourceMgr_reportWarning(
+          c->s->sm, loc, WARN_EXCESS_INITIALIZERS, "excess elements in %s initializer", what);
+    }
+  }
+  if (isScalar(*type) && il->count == 1 && !il->items[0].list &&
+      (ent->kind == INIT_ENTITY_ELEMENT || ent->kind == INIT_ENTITY_COMPLEX_ELEMENT ||
+       ent->kind == INIT_ENTITY_MEMBER)) {
+    SourceMgr_reportWarning(
+        c->s->sm, il->lbrace, WARN_BRACED_SCALAR_INIT, "braces around scalar initializer");
+  }
+}
+
+/// Check the items of \p parent from \p *index on against an aggregate of type \p type whose
+/// braces are elided (Clang's CheckImplicitInitList()): as many as it takes, into a structured
+/// list of its own; an aggregate without elements is `initializer for aggregate with no elements
+/// requires explicit braces`.
+///
+/// \param c The checker.
+/// \param ent What it initializes.
+/// \param parent The list the items are in.
+/// \param type The type of the aggregate.
+/// \param index The item; advanced past those taken.
+/// \param sl The structured list of the aggregate's parent.
+/// \param si The slot of the aggregate in it.
+static void checkImplicitList(
+    InitChecker *c,
+    const InitEntity *ent,
+    InitList *parent,
+    QualType type,
+    size_t *index,
+    Init *sl,
+    uint64_t *si) {
+  bool isArray = QualType_kind(type) == TY_ARRAY;
+  uint64_t max = isArray
+      ? (ArrayType_bound(type) == ARRAY_BOUND_CONSTANT ? ArrayType_size(type) : 0x7FFFFFFF)
+      : recordElementCount(type);
+  InitItem *item = itemAt(parent, *index);
+  if (max == 0) {
+    SourceMgr_reportError(
+        c->s->sm,
+        InitItem_start(item),
+        "initializer for aggregate with no elements requires explicit braces");
+    ++*index;
+    c->hadError = true;
+    return;
+  }
+  if (!InitChecker_enter(c, InitItem_start(item))) {
+    ++*index;
+    return;
+  }
+  SMRange range = {InitItem_start(item), parent->rbrace};
+  Init *sub = InitChecker_getStructuredSubobject(c, type, sl, *si, range);
+  uint64_t subSi = 0;
+  size_t start = *index;
+  QualType t = type;
+  checkListElementTypes(c, ent, parent, &t, false, index, sub, &subSi, false);
+  sub->type = t;
+  size_t end = *index == start ? start : *index - 1;
+  if (end < parent->count)
+    sub->range.end = InitItem_end(itemAt(parent, end));
+  --c->depth;
+}
+
+/// A nested brace-enclosed list for a subobject, checked on its own, as Clang's nested
+/// InitializationSequence checks it: of a type that is not an aggregate, a designator in it is
+/// `initialization of non-aggregate type 'T' with a designated initializer list` at its `{`.
+///
+/// \param c The checker.
+/// \param ent What it initializes.
+/// \param list The list.
+/// \param type The type of the subobject.
+/// \return its tree, or NULL after an error.
+static Init *checkNested(InitChecker *c, const InitEntity *ent, InitList *list, QualType type) {
+  if (!Sema_isAggregateType(type) && Sema_hasDesignatedInit(list)) {
+    Sema_error(
+        c->s,
+        list->lbrace,
+        "initialization of non-aggregate type %T with a designated initializer list",
+        type);
+    return NULL;
+  }
+  if (!InitChecker_enter(c, list->lbrace))
+    return NULL;
+  QualType t = type;
+  Init *result = Sema_checkInitList(c->s, ent, list, &t, c->depth, c->range);
+  --c->depth;
+  return result;
+}
+
+/// The braced list written for the elements of a GNU range, checked for one of them: the first
+/// check makes its node, which every element holds. Once a check of it, recorded, has converted
+/// nothing (see InitRange), what it reported is what each check repeats: the later checks report
+/// that again instead of checking the list, so that it costs its items twice per range at most.
+///
+/// \param c The checker.
+/// \param ent What it initializes.
+/// \param list The list.
+/// \param type The type of the subobject.
+/// \return its node, or NULL after an error.
+static COMPILER_NEVER_INLINE Init *
+checkRangeList(InitChecker *c, const InitEntity *ent, InitList *list, QualType type) {
+  InitRange *r = c->range;
+  if (r->listRecorded) {
+    DiagRecorder_replay(&c->s->recorder, r->listDiags, 1);
+    return r->list;
+  }
+  size_t converted = UintptrVoidTable_size(&r->leaves);
+  DiagRecorder_begin(&c->s->recorder);
+  Init *node = checkNested(c, ent, list, type);
+  const DiagRecord *diags = DiagRecorder_end(&c->s->recorder);
+  if (!node)
+    return NULL;
+  if (UintptrVoidTable_size(&r->leaves) == converted) {
+    r->listRecorded = true;
+    r->listDiags = diags;
+  }
+  if (!r->list)
+    return r->list = node;
+  Init_release(Init_retain(node));
+  return r->list;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Subobjects
+
+/// Check an item against a scalar type (Clang's CheckScalarType()): none left is the value zero;
+/// a list in braces is `too many braces around scalar initializer` at its `{`, and its first
+/// item is checked; a designated item is `designator in initializer for scalar type 'T'`;
+/// otherwise its assignment conversion, its diagnostics at the expression.
+///
+/// \param c The checker.
+/// \param ent What it initializes.
+/// \param il The list.
+/// \param type The scalar type.
+/// \param index The item; advanced.
+/// \param sl The structured list.
+/// \param si The slot; advanced.
+static void checkScalar(
+    InitChecker *c,
+    const InitEntity *ent,
+    InitList *il,
+    QualType type,
+    size_t *index,
+    Init *sl,
+    uint64_t *si) {
+  if (*index >= il->count) {
+    ++*index;
+    ++*si;
+    return;
+  }
+  InitItem *item = itemAt(il, *index);
+  if (!item->desigCount && item->list) {
+    SourceMgr_reportWarning(
+        c->s->sm,
+        item->list->lbrace,
+        WARN_MANY_BRACES_AROUND_SCALAR,
+        "too many braces around scalar initializer");
+    checkScalar(c, ent, item->list, type, index, sl, si);
+    return;
+  }
+  if (item->desigCount) {
+    Sema_error(c->s, InitItem_start(item), "designator in initializer for scalar type %T", type);
+    c->hadError = true;
+    ++*index;
+    ++*si;
+    return;
+  }
+  Init *leaf = rangeLeaf(c, item->expr);
+  if (!leaf) {
+    AssignSite site = {ASSIGN_INITIALIZING, item->expr->range.start, NULL, NULL};
+    Expr *converted = Sema_checkAssignment(c->s, type, item->expr, &site);
+    if (converted)
+      leaf = keepLeaf(c, item->expr, Sema_exprInit(c->s, converted, type));
+    else
+      c->hadError = true;
+  }
+  // Clang's warning about the value of a bit-field comes for each element of a range.
+  if (leaf && ent->kind == INIT_ENTITY_MEMBER && ent->member->bitWidth >= 0)
+    Sema_checkBitFieldInit(c->s, ent->member, leaf->u.expr, item->expr->range.start);
+  updateElement(c, sl, si, leaf);
+  ++*index;
+}
+
+/// Check an item against a complex type, braced (Clang's CheckComplexType()): two items or more
+/// are the real and the imaginary part, Clang's extension `complex initialization specifying real
+/// and imaginary components is an extension` at the `{`; fewer, a scalar.
+///
+/// \param c The checker.
+/// \param ent What it initializes.
+/// \param il The list.
+/// \param type The complex type.
+/// \param index The item; advanced.
+/// \param sl The structured list.
+/// \param si The slot; advanced.
+static void checkComplex(
+    InitChecker *c,
+    const InitEntity *ent,
+    InitList *il,
+    QualType type,
+    size_t *index,
+    Init *sl,
+    uint64_t *si) {
+  if (il->count < 2) {
+    checkScalar(c, ent, il, type, index, sl, si);
+    return;
+  }
+  SourceMgr_reportWarning(
+      c->s->sm,
+      il->lbrace,
+      WARN_COMPLEX_COMPONENT_INIT,
+      "complex initialization specifying real and imaginary components is an extension");
+  InitEntity part = {INIT_ENTITY_COMPLEX_ELEMENT, ent, NULL};
+  QualType elem = ComplexType_element(type);
+  for (int i = 0; i < 2; ++i)
+    InitChecker_checkSubElement(c, &part, il, elem, index, sl, si);
+}
+
+void InitChecker_checkSubElement(
+    InitChecker *c,
+    const InitEntity *ent,
+    InitList *il,
+    QualType elemType,
+    size_t *index,
+    Init *sl,
+    uint64_t *si) {
+  ++c->s->initItemsChecked;
+  InitItem *item = itemAt(il, *index);
+  Expr *expr = item->expr;
+  InitList *sub = item->list;
+  if (sub && sub->count == 1 && !sub->items[0].desigCount && !sub->items[0].list &&
+      Sema_isStringInit(c->s, sub->items[0].expr, elemType) == STRING_INIT_OK) {
+    // `{"abc"}` for an array of characters: the string literal alone.
+    expr = sub->items[0].expr;
+    sub = NULL;
+  }
+  if (sub) {
+    Init *result = c->range && sub == c->range->item->list ? checkRangeList(c, ent, sub, elemType)
+                                                           : checkNested(c, ent, sub, elemType);
+    if (!result)
+      c->hadError = true;
+    updateElement(c, sl, si, result);
+    ++*index;
+    return;
+  }
+  TypeKind k = QualType_kind(elemType);
+  if (isScalar(elemType)) {
+    checkScalar(c, ent, il, elemType, index, sl, si);
+    return;
+  }
+  if (k == TY_ARRAY) {
+    if (Sema_isStringInit(c->s, expr, elemType) == STRING_INIT_OK) {
+      Init *leaf = rangeLeaf(c, expr);
+      if (!leaf) {
+        QualType t = elemType;
+        leaf = keepLeaf(c, expr, Sema_stringInit(c->s, expr, &t));
+      }
+      updateElement(c, sl, si, leaf);
+      ++*index;
+      return;
+    }
+  } else if (k == TY_STRUCT || k == TY_UNION) {
+    // C11 6.7.9p13: an expression of a compatible structure or union type.
+    TypeKind ek = QualType_kind(expr->type);
+    CastKind ck;
+    if ((ek == TY_STRUCT || ek == TY_UNION) &&
+        Sema_assignmentConstraints(c->s, elemType, QualType_unqualified(expr->type), &ck) !=
+            ASSIGN_INCOMPATIBLE) {
+      Init *leaf = rangeLeaf(c, expr);
+      if (!leaf) {
+        AssignSite site = {ASSIGN_INITIALIZING, expr->range.start, NULL, NULL};
+        Expr *converted = Sema_checkAssignment(c->s, elemType, expr, &site);
+        if (converted)
+          leaf = keepLeaf(c, expr, Sema_exprInit(c->s, converted, elemType));
+        else
+          c->hadError = true;
+      }
+      updateElement(c, sl, si, leaf);
+      ++*index;
+      return;
+    }
+  }
+  if (Sema_isAggregateType(elemType)) {
+    // C11 6.7.9p20: the braces of the aggregate are elided.
+    checkImplicitList(c, ent, il, elemType, index, sl, si);
+    ++*si;
+    return;
+  }
+  AssignSite site = {ASSIGN_INITIALIZING, expr->range.start, NULL, NULL};
+  Sema_checkAssignment(c->s, elemType, expr, &site);
+  c->hadError = true;
+  ++*index;
+  ++*si;
+}
+
+COMPILER_NEVER_INLINE bool InitChecker_checkFlexibleArrayInit(
+    InitChecker *c,
+    const InitEntity *ent,
+    const InitList *list,
+    SMLoc loc,
+    const RecordMember *m,
+    bool topLevel) {
+  bool error = !(list && list->count == 0) && (!topLevel || ent->kind != INIT_ENTITY_VARIABLE);
+  if (error) {
+    InitChecker_reportFlexible(
+        c,
+        DIAG_KIND_ERROR,
+        WARN_NONE,
+        loc,
+        "initialization of flexible array member is not allowed",
+        m);
+  } else {
+    InitChecker_reportFlexible(
+        c,
+        DIAG_KIND_WARNING,
+        WARN_GNU_FLEXIBLE_ARRAY_INIT,
+        loc,
+        "flexible array initialization is a GNU extension",
+        m);
+  }
+  return error;
+}
+
+void InitChecker_checkArray(
+    InitChecker *c,
+    const InitEntity *ent,
+    InitList *il,
+    QualType *type,
+    uint64_t elementIndex,
+    bool designatorContext,
+    size_t *index,
+    Init *sl,
+    uint64_t *si) {
+  QualType elemType = ArrayType_element(*type);
+  if (*index < il->count) {
+    InitItem *item = itemAt(il, *index);
+    if (!item->desigCount && item->expr &&
+        Sema_isStringInit(c->s, item->expr, *type) == STRING_INIT_OK) {
+      Init *str = rangeLeaf(c, item->expr);
+      if (!str)
+        str = keepLeaf(c, item->expr, Sema_stringInit(c->s, item->expr, type));
+      else
+        *type = str->type;
+      // The structured list becomes the string's node, held where the list was.
+      unsigned refs = sl->refs;
+      *sl = *str;
+      sl->refs = refs;
+      ++*index;
+      return;
+    }
+  }
+  ArrayBound bound = ArrayType_bound(*type);
+  if (bound == ARRAY_BOUND_VARIABLE || bound == ARRAY_BOUND_STAR) {
+    bool error = il->count != 0;
+    if (error) {
+      const Expr *size = ArrayType_sizeExpr(*type);
+      SourceMgr_reportError(
+          c->s->sm,
+          size ? size->range.start : il->lbrace,
+          "variable-sized object may not be initialized");
+    }
+    c->hadError = error;
+    ++*index;
+    ++*si;
+    return;
+  }
+  bool maxKnown = bound == ARRAY_BOUND_CONSTANT;
+  uint64_t max = maxKnown ? ArrayType_size(*type) : 0;
+  InitEntity elemEnt = {INIT_ENTITY_ELEMENT, ent, NULL};
+  while (*index < il->count) {
+    InitItem *item = itemAt(il, *index);
+    if (item->desigCount) {
+      if (!designatorContext)
+        return;
+      uint64_t next = elementIndex;
+      if (InitChecker_checkDesignated(
+              c, ent, il, item, 0, type, NULL, &next, index, sl, si, true, false)) {
+        c->hadError = true;
+        continue;
+      }
+      elementIndex = next;
+      if (!maxKnown && elementIndex > max)
+        max = elementIndex;
+      continue;
+    }
+    if ((maxKnown && elementIndex == max) || c->countOverflow)
+      break;
+    InitChecker_checkSubElement(c, &elemEnt, il, elemType, index, sl, si);
+    if (elementIndex == UINT64_MAX) {
+      // The last element an index can designate: its array would have 2^64 elements.
+      c->countOverflow = true;
+      break;
+    }
+    ++elementIndex;
+    if (!maxKnown && elementIndex > max)
+      max = elementIndex;
+  }
+  if (!c->hadError && c->countOverflow && bound == ARRAY_BOUND_UNKNOWN) {
+    SourceMgr_reportError(
+        c->s->sm, il->lbrace, "array is too large (18446744073709551616 elements)");
+    c->hadError = true;
+  }
+  if (!c->hadError && bound == ARRAY_BOUND_UNKNOWN) {
+    if (max == 0) {
+      SourceMgr_reportWarning(
+          c->s->sm, il->lbrace, WARN_ZERO_LENGTH_ARRAY, "zero size arrays are an extension");
+    }
+    *type = TypeTable_array(c->s->types, elemType, ARRAY_BOUND_CONSTANT, max, NULL);
+  }
+}
+
+void InitChecker_checkStructUnion(
+    InitChecker *c,
+    const InitEntity *ent,
+    InitList *il,
+    QualType type,
+    size_t field,
+    bool designatorContext,
+    size_t *index,
+    Init *sl,
+    uint64_t *si,
+    bool topLevel) {
+  if (RecordType_isInvalid(type)) {
+    ++*index;
+    c->hadError = true;
+    return;
+  }
+  size_t n = RecordType_memberCount(type);
+  bool isUnion = QualType_kind(type) == TY_UNION;
+  if (isUnion && il->count == 0) {
+    for (; field < n; ++field) {
+      if (!RecordMember_isUnnamedBitField(RecordType_member(type, field))) {
+        sl->u.list.unionMember = field;
+        break;
+      }
+    }
+    return;
+  }
+  bool initializedSomething = false;
+  while (*index < il->count) {
+    InitItem *item = itemAt(il, *index);
+    if (item->desigCount) {
+      if (!designatorContext)
+        return;
+      size_t next = field;
+      if (InitChecker_checkDesignated(
+              c, ent, il, item, 0, &type, &next, NULL, index, sl, si, true, topLevel))
+        c->hadError = true;
+      field = next;
+      initializedSomething = true;
+      continue;
+    }
+    if (field == n || (initializedSomething && isUnion))
+      break;
+    const RecordMember *m = RecordType_member(type, field);
+    if (RecordMember_isFlexibleArray(m))
+      break;
+    if (RecordMember_isUnnamedBitField(m)) {
+      ++field;
+      continue;
+    }
+    InitEntity memberEnt = {INIT_ENTITY_MEMBER, ent, m};
+    *si = field;
+    InitChecker_checkSubElement(c, &memberEnt, il, m->type, index, sl, si);
+    initializedSomething = true;
+    if (isUnion)
+      sl->u.list.unionMember = field;
+    ++field;
+  }
+  if (field == n || *index >= il->count ||
+      !RecordMember_isFlexibleArray(RecordType_member(type, field)))
+    return;
+  const RecordMember *m = RecordType_member(type, field);
+  InitItem *item = itemAt(il, *index);
+  if (InitChecker_checkFlexibleArrayInit(c, ent, item->list, InitItem_start(item), m, topLevel)) {
+    c->hadError = true;
+    ++*index;
+    return;
+  }
+  InitEntity memberEnt = {INIT_ENTITY_MEMBER, ent, m};
+  *si = field;
+  if (item->list)
+    InitChecker_checkSubElement(c, &memberEnt, il, m->type, index, sl, si);
+  else
+    checkImplicitList(c, &memberEnt, il, m->type, index, sl, si);
+}
+
+static void checkListElementTypes(
+    InitChecker *c,
+    const InitEntity *ent,
+    InitList *il,
+    QualType *type,
+    bool designatorContext,
+    size_t *index,
+    Init *sl,
+    uint64_t *si,
+    bool topLevel) {
+  TypeKind k = QualType_kind(*type);
+  if (k == TY_COMPLEX && designatorContext) {
+    checkComplex(c, ent, il, *type, index, sl, si);
+  } else if (isScalar(*type)) {
+    checkScalar(c, ent, il, *type, index, sl, si);
+  } else if (k == TY_STRUCT || k == TY_UNION) {
+    InitChecker_checkStructUnion(c, ent, il, *type, 0, designatorContext, index, sl, si, topLevel);
+  } else if (k == TY_ARRAY) {
+    InitChecker_checkArray(c, ent, il, type, 0, designatorContext, index, sl, si);
+  } else {
+    ++*index;
+    Sema_error(c->s, il->lbrace, "illegal initializer type %T", *type);
+    c->hadError = true;
+  }
+}
+
+// ---------------------------------------------------------------------------------------------
+// The entry point
+
+Init *Sema_checkInitList(
+    Sema *s,
+    const InitEntity *entity,
+    InitList *list,
+    QualType *type,
+    unsigned depth,
+    InitRange *range) {
+  InitChecker c;
+  memset(&c, 0, sizeof(c));
+  c.s = s;
+  c.depth = depth;
+  c.range = range;
+  SMRange braces = {list->lbrace, list->rbrace};
+  c.full = InitChecker_newList(&c, *type, braces, false);
+  checkExplicitList(&c, entity, list, type, c.full, true);
+  if (c.hadError)
+    return NULL;
+  return c.full;
+}

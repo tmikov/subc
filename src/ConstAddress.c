@@ -770,7 +770,16 @@ void ConstAddress_formatProblem(ConstProblem p, const ConstDetail *d, StringBuff
   case CONST_PROBLEM_NOT_SAME_ARRAY:
     StringBuffer_append(out, "subtracted pointers are not elements of the same array");
     return;
+  case CONST_PROBLEM_READ_INACTIVE_MEMBER:
+    StringBuffer_appendSprintf(
+        out,
+        "read of member '%s' of union with active member '%s' is not allowed in a constant "
+        "expression",
+        d->members[0],
+        d->members[1]);
+    return;
   case CONST_PROBLEM_READ_CONST:
+  case CONST_PROBLEM_READ_COMPOUND_LITERAL:
     StringBuffer_append(out, "subexpression not valid in a constant expression");
     return;
   case CONST_PROBLEM_COMPARE_UNSPECIFIED:

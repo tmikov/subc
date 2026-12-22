@@ -66,8 +66,10 @@ static Expr *parseProbe(ParserFixture *f, const char *target, const char *decls,
   StringBuffer_done(&diags);
   TEST_ASSERT(!errors, "no error");
   Decl *probe = ParserFixture_lookup(f, "probe_");
-  TEST_ASSERT(probe && probe->u.var.init, "the probe is initialized");
-  const Expr *init = Expr_ignoreParenImpCasts(probe->u.var.init);
+  TEST_ASSERT(
+      probe && probe->u.var.init && probe->u.var.init->kind == INIT_EXPR,
+      "the probe is initialized");
+  const Expr *init = Expr_ignoreParenImpCasts(probe->u.var.init->u.expr);
   TEST_ASSERT(init->kind == EXPR_SIZEOF && !init->u.trait.isType, "sizeof of an expression");
   const Expr *e = init->u.trait.argExpr;
   TEST_ASSERT(e->kind == EXPR_PAREN, "in its parentheses");

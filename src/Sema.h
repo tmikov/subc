@@ -27,9 +27,11 @@
 
 #include "Attr.h"
 #include "Decl.h"
+#include "DiagRecorder.h"
 #include "Expr.h"
 #include "GrowableBuffer.h"
 #include "IdentTable.h"
+#include "Init.h"
 #include "PragmaPack.h"
 #include "Scope.h"
 #include "SourceMgr.h"
@@ -85,6 +87,9 @@ typedef struct Sema {
   /// in an unevaluated operand (see \c unevaluated) in it. False in the constant expressions of
   /// declarations (array bounds, enumerators, bit-field widths, `_Static_assert`).
   bool evaluated;
+  /// While the initializer of an object is parsed, the object: the owner of the compound
+  /// literals in it (see Sema_setInitOwner()); NULL otherwise.
+  Decl *initOwner;
   /// Above 0 while the indexes of `__builtin_offsetof` are parsed: an undeclared identifier's
   /// diagnostics wait in \c deferredTypos_ until the operator is checked (see
   /// Sema_beginDeferTypos()), as Clang's delayed typo correction has them.
@@ -109,6 +114,9 @@ typedef struct Sema {
   /// The number of pairs of association types of `_Generic` compared for compatibility: their
   /// cost, which the tests check.
   size_t genericPairsCompared;
+  /// The number of items the checks of brace-enclosed initializers have checked against a
+  /// subobject: their cost, which the tests check.
+  size_t initItemsChecked;
   /// The overflow warnings of the constant expression being evaluated, given once it is known
   /// to be an integer constant expression (SemaConst.c).
   GrowableBuffer evalOverflows_;
@@ -118,6 +126,10 @@ typedef struct Sema {
   /// functions sema declared, once their name was first used, NULL for the others; xmalloc'ed
   /// when the first one is, NULL before.
   struct Decl **builtinDecls_;
+  /// Records what the check of one element of a GNU range, or the walk of a node shared by the
+  /// elements of a run, reports, to report it again for the others (SemaInitDesig.c,
+  /// SemaExprConv.c, SemaConstCheck.c).
+  DiagRecorder recorder;
 } Sema;
 
 /// Open the file scope and declare the built-in typedefs in it; start the `#pragma pack` state
@@ -825,16 +837,30 @@ void Sema_actOnNoDeclarators(Sema *s, const DeclSpec *ds);
 /// initialized)` at its name, invalid; an object of incomplete type (but an array of unknown
 /// bound of a complete element type) is `variable has incomplete type 'T'`, invalid; an object
 /// with an earlier definition is `redefinition of 'x'` with the note `previous definition is
-/// here`, invalid. An array takes a string literal of its element's encoding, which completes
-/// an array of unknown bound, and nothing else but a brace-enclosed initializer (Clang's errors).
-/// Otherwise the object becomes a definition, its initializer kept as parsed (Decl::u.var.init),
-/// with Clang's warning `'extern' variable has an initializer` if it is declared `extern`.
+/// here`, invalid; an object declared `extern` is Clang's warning `'extern' variable has an
+/// initializer`. Then the initializer, as Clang's InitializationSequence checks it (see
+/// SemaInit.c): an expression is converted to the object's type (an array takes a string
+/// literal, or a compound literal of its type, which complete an array of unknown bound); a
+/// brace-enclosed list is checked as Clang's InitListChecker checks it (SemaInitList.c), the
+/// array of unknown bound completed. Then Clang's checks of the complete initializer, and its
+/// constant initializer (C11 6.7.9p4). The object becomes a definition, its typed initializer
+/// kept (Decl::u.var.init); after an error it stays a valid definition whose initializer is not
+/// known (NULL), as Clang's recovery expression has it.
 ///
 /// \param s The state (must not be NULL).
 /// \param decl The declaration just made by Sema_actOnDeclarator() (must not be NULL).
-/// \param init The initializer, an assignment-expression; NULL for a brace-enclosed one, or one
-///   with a form that is not supported yet (the parser reports and skips them).
-void Sema_actOnInitializer(Sema *s, Decl *decl, Expr *init);
+/// \param init The initializer when it is an assignment-expression, or NULL.
+/// \param list The initializer when it is a brace-enclosed list, or NULL; both NULL for one with
+///   a form that is not supported yet (the parser reports and skips them).
+void Sema_actOnInitializer(Sema *s, Decl *decl, Expr *init, InitList *list);
+
+/// Make \p decl the object whose initializer is being parsed, the owner of the compound
+/// literals in it (see ConstCompoundLiteral::owner).
+///
+/// \param s The state (must not be NULL).
+/// \param decl The object, or NULL for none.
+/// \return the object before.
+Decl *Sema_setInitOwner(Sema *s, Decl *decl);
 
 /// An initializer after the declarator of \p decl that had an error, as Clang's
 /// ActOnInitializerError() takes it: the object stays as it was declared, but an object whose

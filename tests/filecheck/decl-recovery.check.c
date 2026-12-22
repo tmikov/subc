@@ -4,12 +4,12 @@
 // mistake, and the declarations after it parse as Clang's do (a redeclaration after a row shows
 // what was declared: `long x;` after `int x;` is an error, after nothing it is silent).
 //
-// The rows of Clang's recovery that need initializers wait for them, as do those about
-// structures, unions and enumerations: 7.01, 7.02, 7.03 (`int c = 1` then `int d;`), 7.04
-// (`struct S { int a; int b };`), 7.05 (`int d = 1 2;`), 7.11, 7.12, 7.14, 7.16 (`int a = 1 int
-// b = 2;`), 7.20, 7.21, 7.23, 7.26, 7.28, 7.30, 7.31, 7.32 (a structure after the comma), 7.33
-// (`int c = 1,` then `int d;`), 7.34 (`int a = 1 { 2 } int b;`), 7.41, 7.43 (`int z = 1 { };`);
-// 7.36 needs function bodies.
+// The rows of Clang's recovery that need initializers are init-recovery.check.c's: 7.03, 7.05,
+// 7.16 (`int a = 1 int b = 2;`), 7.20, 7.21, 7.33, 7.34 and 7.43. Those about structures, unions
+// and enumerations are elsewhere or wait for them: 7.01, 7.02, 7.04 (`struct S { int a; int b
+// };`), 7.11, 7.12, 7.14, 7.23, 7.26, 7.28, 7.30, 7.31, 7.32 (a structure after the comma) and
+// 7.41; 7.36 needs function bodies.
+//
 // Once a declarator is invalid, Clang declares none of the declarators after it in the same
 // declaration (its Declarator keeps the flag): an invalid parameter, a variably modified type
 // or an object of type `void` make only the declaration invalid, and the declarators after

@@ -26,6 +26,9 @@
 #include <stddef.h>
 
 struct Decl;
+struct Init;
+struct InitList;
+struct ConstCompoundLiteral;
 
 /// The kind of an expression node.
 typedef enum ExprKind {
@@ -87,6 +90,8 @@ typedef enum ExprKind {
   /// member the argument initializes, as Clang's compound literal of the union is:
   /// Expr::u.unionArg.
   EXPR_TRANSPARENT_UNION,
+  /// A compound literal (C11 6.5.2.5), `(T){...}`, an lvalue: Expr::u.compound.
+  EXPR_COMPOUND_LITERAL,
 } ExprKind;
 
 /// The operator of an EXPR_UNARY or EXPR_BINARY node.
@@ -556,6 +561,18 @@ typedef struct Expr {
       /// The index of the member in the union type (see RecordType_member()).
       size_t memberIndex;
     } unionArg;
+    /// EXPR_COMPOUND_LITERAL. The node's type is the type name's, an array of unknown bound
+    /// completed by the initializer.
+    struct {
+      /// The type name as written.
+      QualType writtenType;
+      /// The initializer as written, for printing.
+      const struct InitList *syntax;
+      /// The initializer, resolved (see Init.h).
+      struct Init *init;
+      /// The object it designates, for the constant evaluator (see ConstAddress.h).
+      const struct ConstCompoundLiteral *object;
+    } compound;
     /// EXPR_PREDEFINED.
     struct {
       /// Which one it is.

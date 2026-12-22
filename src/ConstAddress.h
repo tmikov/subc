@@ -14,6 +14,7 @@
 /// in `ConstAddress.c`.
 
 #include "Int128.h"
+#include "SourceBuffer.h"
 #include "Type.h"
 
 #include <stdbool.h>
@@ -53,6 +54,11 @@ typedef struct ConstCompoundLiteral {
   /// emitted with that object's) or, for an automatic one, the function whose body holds it;
   /// NULL where there is none (an array bound, the operand of `sizeof`).
   const struct Decl *owner;
+  /// The start of the first update in its initializer, in the order of the initializer (an
+  /// expression of a whole aggregate that designators then change, `.s = cs, .s.b = 7`), where
+  /// a read of the object fails without a note (Clang's evaluator does not take a
+  /// DesignatedInitUpdateExpr); NULL if there is none.
+  SMLoc updateLoc;
 } ConstCompoundLiteral;
 
 /// An entry of the path of an address, from its base to the subobject it designates: a member of

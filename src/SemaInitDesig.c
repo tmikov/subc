@@ -1,0 +1,576 @@
+/// \file SemaInitDesig.c
+/// The designators of brace-enclosed initializers, as Clang 18's CheckDesignatedInitializer()
+/// takes them: the walk of the check of a list (SemaInitList.c) jumps to the subobject they
+/// designate, through the members of anonymous members, the structured lists they cross made or
+/// copied, a subobject initialized whole by an expression updated rather than replaced, each
+/// element of a GNU range checked in turn; then the walk goes on after the subobject.
+
+#include "SemaInitInternal.h"
+
+#include <string.h>
+
+// ---------------------------------------------------------------------------------------------
+// Designators
+
+/// Check the value of a designated item against the subobject its designators reached, as if it
+/// were not designated (Clang's DesigIdx == size case of CheckDesignatedInitializer()).
+///
+/// \param c The checker.
+/// \param ent What it initializes.
+/// \param il The list.
+/// \param item The item.
+/// \param type The type of the subobject.
+/// \param index The item's index; advanced.
+/// \param sl The structured list.
+/// \param si The slot; advanced.
+/// \return whether it reported an error.
+static bool checkDesignatedValue(
+    InitChecker *c,
+    const InitEntity *ent,
+    InitList *il,
+    InitItem *item,
+    QualType type,
+    size_t *index,
+    Init *sl,
+    uint64_t *si) {
+  bool prev = c->hadError;
+  // The walk sees the value alone, as Clang's does.
+  InitItem saved = *item;
+  item->desigCount = 0;
+  item->gnuColon = false;
+  InitChecker_checkSubElement(c, ent, il, type, index, sl, si);
+  item->desigs = saved.desigs;
+  item->desigCount = saved.desigCount;
+  item->gnuColon = saved.gnuColon;
+  return c->hadError && !prev;
+}
+
+/// Look up the member a field designator names (Clang's lookup and typo correction in
+/// CheckDesignatedInitializer()): one of an anonymous member is reached through it, the
+/// designators sema adds for the path going before it in the item; an unknown name is `field
+/// designator 'x' does not refer to any field in type 'T'`, with Clang's typo correction (`;
+/// did you mean 'y'?` and the note `'y' declared here`, the walk going on with that member, the
+/// error kept).
+///
+/// \param c The checker.
+/// \param il The list.
+/// \param item The item.
+/// \param desigIdx The designator.
+/// \param record The record type.
+/// \return false if the member is not found.
+static COMPILER_NEVER_INLINE bool
+resolveField(InitChecker *c, InitList *il, InitItem *item, unsigned desigIdx, QualType record) {
+  InitDesig *d = &item->desigs[desigIdx];
+  if (d->resolved)
+    return true;
+  size_t path[SEMA_INIT_MAX_DEPTH];
+  size_t depth = 0;
+  uint64_t bits = 0;
+  const UniqString *name = d->name->name;
+  if (!RecordType_findMember(record, name, path, SEMA_INIT_MAX_DEPTH, &depth, &bits)) {
+    TypoCorrection tc;
+    QualType shown = QualType_unqualified(record);
+    if (!Sema_correctDesignator(c->s, record, name, &tc) ||
+        !RecordType_findMember(record, tc.member->name, path, SEMA_INIT_MAX_DEPTH, &depth, &bits)) {
+      Sema_error(
+          c->s,
+          d->nameLoc ? d->nameLoc : il->lbrace,
+          "field designator '%s' does not refer to any field in type %T",
+          name->data,
+          shown);
+      return false;
+    }
+    Sema_error(
+        c->s,
+        d->nameLoc,
+        "field designator '%s' does not refer to any field in type %T; did you mean '%s'?",
+        name->data,
+        shown,
+        tc.name);
+    if (tc.member->decl)
+      SourceMgr_reportNote(
+          c->s->sm, tc.member->decl->nameRange.start, "'%s' declared here", tc.name);
+    c->hadError = true;
+  }
+  if (depth > 1) {
+    // Clang's ExpandAnonymousFieldDesignator(): the anonymous members on the path.
+    unsigned count = item->desigCount + (unsigned)depth - 1;
+    InitDesig *desigs = BumpAlloc_alloc(c->s->alloc, count * sizeof(InitDesig));
+    memcpy(desigs, item->desigs, desigIdx * sizeof(InitDesig));
+    for (size_t i = 0; i + 1 < depth; ++i) {
+      InitDesig *a = &desigs[desigIdx + i];
+      memset(a, 0, sizeof(*a));
+      a->kind = INIT_DESIG_FIELD;
+      a->resolved = true;
+      a->memberIndex = path[i];
+    }
+    desigs[desigIdx + depth - 1] = *d;
+    memcpy(
+        desigs + desigIdx + depth,
+        item->desigs + desigIdx + 1,
+        (item->desigCount - desigIdx - 1) * sizeof(InitDesig));
+    // The first of the path takes the designator's place for the diagnostics.
+    desigs[desigIdx].dotLoc = d->dotLoc;
+    desigs[desigIdx].nameLoc = d->nameLoc;
+    item->desigs = desigs;
+    item->desigCount = count;
+    d = &desigs[desigIdx + depth - 1];
+  }
+  d->resolved = true;
+  d->memberIndex = path[depth - 1];
+  return true;
+}
+
+/// A field designator (Clang's CheckDesignatedInitializer(), field part).
+///
+/// \return whether it reported an error.
+static bool checkFieldDesignator(
+    InitChecker *c,
+    const InitEntity *ent,
+    InitList *il,
+    InitItem *item,
+    unsigned desigIdx,
+    QualType *curType,
+    size_t *nextField,
+    size_t *index,
+    Init *sl,
+    uint64_t *si,
+    bool finishSubobject,
+    bool topLevel) {
+  InitDesig *d = &item->desigs[desigIdx];
+  TypeKind k = QualType_kind(*curType);
+  if (k != TY_STRUCT && k != TY_UNION) {
+    Sema_error(
+        c->s,
+        d->dotLoc ? d->dotLoc : d->nameLoc,
+        "field designator cannot initialize a non-struct, non-union type %T",
+        *curType);
+    ++*index;
+    return true;
+  }
+  if (!resolveField(c, il, item, desigIdx, *curType)) {
+    ++*index;
+    return true;
+  }
+  d = &item->desigs[desigIdx];
+  size_t field = d->memberIndex;
+  bool isUnion = k == TY_UNION;
+  if (isUnion) {
+    size_t current = sl->u.list.unionMember;
+    if (current != SIZE_MAX && current != field) {
+      Init *existing = Init_slot(sl, current);
+      if (existing)
+        InitChecker_diagnoseOverride(c, existing, InitDesig_start(d), true);
+      Init_setSlot(sl, c->s->alloc, current, NULL);
+    }
+    sl->u.list.unionMember = field;
+  }
+  const RecordMember *m = RecordType_member(*curType, field);
+  InitEntity memberEnt = {INIT_ENTITY_MEMBER, ent, m};
+  if (RecordMember_isFlexibleArray(m)) {
+    bool invalid = false;
+    if (desigIdx + 1 != item->desigCount) {
+      InitChecker_reportFlexible(
+          c,
+          DIAG_KIND_ERROR,
+          WARN_NONE,
+          InitDesig_start(&item->desigs[desigIdx + 1]),
+          "designator into flexible array member subobject",
+          m);
+      invalid = true;
+    }
+    if (!c->hadError && !item->list && item->expr->kind != EXPR_STRING_LITERAL) {
+      InitChecker_reportFlexible(
+          c,
+          DIAG_KIND_ERROR,
+          WARN_NONE,
+          item->expr->range.start,
+          "flexible array requires brace-enclosed initializer",
+          m);
+      invalid = true;
+    }
+    if (!invalid &&
+        InitChecker_checkFlexibleArrayInit(
+            c, ent, item->list, InitItem_valueStart(item), m, topLevel))
+      invalid = true;
+    if (invalid) {
+      ++*index;
+      return true;
+    }
+    uint64_t newSi = field;
+    if (checkDesignatedValue(c, &memberEnt, il, item, m->type, index, sl, &newSi)) {
+      if (nextField)
+        *nextField = field + 1;
+      *si = field + 1;
+      return true;
+    }
+  } else {
+    uint64_t newSi = field;
+    QualType fieldType = m->type;
+    if (InitChecker_checkDesignated(
+            c,
+            &memberEnt,
+            il,
+            item,
+            desigIdx + 1,
+            &fieldType,
+            NULL,
+            NULL,
+            index,
+            sl,
+            &newSi,
+            finishSubobject,
+            false))
+      return true;
+  }
+  ++field;
+  size_t n = RecordType_memberCount(*curType);
+  if (desigIdx == 0) {
+    if (field < n && RecordMember_isUnnamedBitField(RecordType_member(*curType, field)))
+      ++field;
+    if (nextField)
+      *nextField = field;
+    *si = field;
+    return false;
+  }
+  if (!finishSubobject)
+    return false;
+  if (isUnion)
+    return c->hadError;
+  bool prev = c->hadError;
+  uint64_t fieldSi = field;
+  InitChecker_checkStructUnion(c, ent, il, *curType, field, false, index, sl, &fieldSi, false);
+  return c->hadError && !prev;
+}
+
+/// What the elements of a GNU range that held one node before it come out as (see
+/// checkRange()).
+typedef struct RangeMemo {
+  /// The node of the element checked, retained.
+  Init *result;
+  /// What its check reported, or NULL.
+  const DiagRecord *diags;
+} RangeMemo;
+
+/// Check element \p i of a GNU range: the designators after the range's, then the value.
+///
+/// \param c The checker.
+/// \param elemEnt What an element is.
+/// \param il The list.
+/// \param item The item.
+/// \param desigIdx The range's designator.
+/// \param elemType The type of an element.
+/// \param oldIndex The item's index.
+/// \param index The index; advanced past what the element took.
+/// \param sl The structured list of the array.
+/// \param i The element.
+/// \return whether it reported an error.
+static bool checkRangeElement(
+    InitChecker *c,
+    const InitEntity *elemEnt,
+    InitList *il,
+    InitItem *item,
+    unsigned desigIdx,
+    QualType elemType,
+    size_t oldIndex,
+    size_t *index,
+    Init *sl,
+    uint64_t i) {
+  *index = oldIndex;
+  uint64_t elementSi = i;
+  QualType t = elemType;
+  return InitChecker_checkDesignated(
+      c, elemEnt, il, item, desigIdx + 1, &t, NULL, NULL, index, sl, &elementSi, false, false);
+}
+
+/// Check the elements \p first to \p last of a GNU range, Clang's way, each in turn, with
+/// Clang's diagnostics, but at the cost of the stretches of elements that held one node before
+/// it rather than of its elements. The elements of a stretch all come out the same, the same as
+/// those of any stretch that held the same node, once the conversions of the value are checked
+/// (see InitRange): one of them is checked, what its check reports recorded, and the others take
+/// its node as one run, the record reported again for each (up to SEMA_REPEAT_MAX times a
+/// stretch). The first element is checked first; it stands for the others only if it converted
+/// nothing (an enclosing range did), else the next one is checked too.
+///
+/// The items after the value that its elided braces take land in the last element only, where
+/// GCC puts them (Clang puts them in each element): the other elements are checked without
+/// them, the last alone with them.
+///
+/// \param c The checker.
+/// \param elemEnt What an element is.
+/// \param il The list.
+/// \param item The item.
+/// \param desigIdx The range's designator.
+/// \param elemType The type of an element.
+/// \param index The item's index; advanced past what the last element took.
+/// \param sl The structured list of the array.
+/// \param first The first element.
+/// \param last The last element, above \p first.
+/// \return whether it reported an error.
+static COMPILER_NEVER_INLINE bool checkRange(
+    InitChecker *c,
+    const InitEntity *elemEnt,
+    InitList *il,
+    InitItem *item,
+    unsigned desigIdx,
+    QualType elemType,
+    size_t *index,
+    Init *sl,
+    uint64_t first,
+    uint64_t last) {
+  BumpAlloc *alloc = c->s->alloc;
+  DiagRecorder *recorder = &c->s->recorder;
+  size_t oldIndex = *index;
+  size_t count = il->count;
+  bool hide = oldIndex + 1 < count && !il->items[oldIndex + 1].desigCount;
+  Init_prepareRange(sl, alloc, first, last);
+  // By the node the elements held: what they come out as (a RangeMemo).
+  UintptrVoidTable memos;
+  UintptrVoidTable_initWithCapacity(&memos, 8);
+  RangeMemo held = {NULL, NULL};
+  bool heldSet = false;
+  bool error = false;
+  for (uint64_t i = first;;) {
+    uint64_t end;
+    Init *orig = Init_stretch(sl, i, &end);
+    if (end > last)
+      end = last;
+    if (hide && i == last) {
+      error = checkRangeElement(c, elemEnt, il, item, desigIdx, elemType, oldIndex, index, sl, i);
+      break;
+    }
+    if (hide && end == last)
+      --end;
+    RangeMemo *memo = NULL;
+    if (i != first && !orig) {
+      memo = heldSet ? &held : NULL;
+    } else if (i != first) {
+      UintptrVoidTableEntry *entry = UintptrVoidTable_find(&memos, (uintptr_t)orig);
+      memo = entry ? entry->value : NULL;
+    }
+    uint64_t from = i;
+    if (!memo) {
+      size_t converted = UintptrVoidTable_size(&c->range->leaves);
+      DiagRecorder_begin(recorder);
+      il->count = hide ? oldIndex + 1 : count;
+      error = checkRangeElement(c, elemEnt, il, item, desigIdx, elemType, oldIndex, index, sl, i);
+      il->count = count;
+      const DiagRecord *diags = DiagRecorder_end(recorder);
+      if (error)
+        break;
+      ++from;
+      if (i == first && UintptrVoidTable_size(&c->range->leaves) != converted) {
+        // What it reported is not what the others repeat.
+        ++i;
+        continue;
+      }
+      if (orig) {
+        memo = BumpAlloc_alloc(alloc, sizeof(RangeMemo));
+        UintptrVoidTable_set(&memos, (uintptr_t)orig, memo);
+      } else {
+        memo = &held;
+        heldSet = true;
+      }
+      memo->result = Init_retain(Init_slot(sl, i));
+      memo->diags = diags;
+    }
+    if (from <= end) {
+      Init_setRun(sl, alloc, from, end, memo->result);
+      Sema_replayRepeats(c->s, memo->diags, end - from + 1);
+    }
+    if (end == last)
+      break;
+    i = end + 1;
+  }
+  UintptrVoidTableIterator it;
+  UintptrVoidTable_createIterator(&memos, &it);
+  for (UintptrVoidTableEntry *entry; (entry = UintptrVoidTable_iteratorNext(&it));)
+    Init_release(((RangeMemo *)entry->value)->result);
+  UintptrVoidTable_done(&memos);
+  if (heldSet)
+    Init_release(held.result);
+  return error;
+}
+
+/// checkRange() for the outermost range of an item, which keeps the state of its value (see
+/// InitRange) while its elements are checked; the parameters are checkRange()'s.
+///
+/// \return whether it reported an error.
+static COMPILER_NEVER_INLINE bool checkOwnRange(
+    InitChecker *c,
+    const InitEntity *elemEnt,
+    InitList *il,
+    InitItem *item,
+    unsigned desigIdx,
+    QualType elemType,
+    size_t *index,
+    Init *sl,
+    uint64_t first,
+    uint64_t last) {
+  InitRange range;
+  memset(&range, 0, sizeof(range));
+  range.item = item;
+  UintptrVoidTable_initWithCapacity(&range.leaves, 16);
+  c->range = &range;
+  bool error = checkRange(c, elemEnt, il, item, desigIdx, elemType, index, sl, first, last);
+  c->range = NULL;
+  UintptrVoidTable_done(&range.leaves);
+  return error;
+}
+
+/// An array designator (Clang's CheckDesignatedInitializer(), array part): of a type that is not
+/// an array, `array designator cannot initialize non-array type 'T'` at its `[`; past a known
+/// bound, `array designator index (5) exceeds array bounds (4)` at the (last) index; the elements
+/// of a range are checked by checkRange(), the outermost range of the item keeping the state of
+/// its value (see InitRange).
+///
+/// \return whether it reported an error.
+static bool checkArrayDesignator(
+    InitChecker *c,
+    const InitEntity *ent,
+    InitList *il,
+    InitItem *item,
+    unsigned desigIdx,
+    QualType *curType,
+    uint64_t *nextElement,
+    size_t *index,
+    Init *sl,
+    uint64_t *si,
+    bool finishSubobject) {
+  InitDesig *d = &item->desigs[desigIdx];
+  if (QualType_kind(*curType) != TY_ARRAY) {
+    Sema_error(
+        c->s, d->lbracketLoc, "array designator cannot initialize non-array type %T", *curType);
+    ++*index;
+    return true;
+  }
+  uint64_t first = d->first;
+  uint64_t last = d->kind == INIT_DESIG_RANGE ? d->last : d->first;
+  const Expr *indexExpr = d->kind == INIT_DESIG_RANGE ? d->lastExpr : d->firstExpr;
+  if (ArrayType_bound(*curType) == ARRAY_BOUND_CONSTANT && last >= ArrayType_size(*curType)) {
+    SourceMgr_reportError(
+        c->s->sm,
+        indexExpr->range.start,
+        "array designator index (%llu) exceeds array bounds (%llu)",
+        (unsigned long long)last,
+        (unsigned long long)ArrayType_size(*curType));
+    ++*index;
+    return true;
+  }
+  QualType elemType = ArrayType_element(*curType);
+  InitEntity elemEnt = {INIT_ENTITY_ELEMENT, ent, NULL};
+  bool error;
+  if (first == last) {
+    uint64_t elementSi = first;
+    QualType t = elemType;
+    error = InitChecker_checkDesignated(
+        c,
+        &elemEnt,
+        il,
+        item,
+        desigIdx + 1,
+        &t,
+        NULL,
+        NULL,
+        index,
+        sl,
+        &elementSi,
+        finishSubobject,
+        false);
+  } else if (c->range) {
+    error = checkRange(c, &elemEnt, il, item, desigIdx, elemType, index, sl, first, last);
+  } else {
+    error = checkOwnRange(c, &elemEnt, il, item, desigIdx, elemType, index, sl, first, last);
+  }
+  if (error)
+    return true;
+  // The last element an index can designate makes an array of 2^64 elements (Clang hangs).
+  uint64_t next = last;
+  if (last == UINT64_MAX)
+    c->countOverflow = true;
+  else
+    ++next;
+  if (desigIdx == 0) {
+    if (nextElement)
+      *nextElement = next;
+    *si = next;
+    return false;
+  }
+  if (!finishSubobject)
+    return false;
+  bool prev = c->hadError;
+  uint64_t elementSi = next;
+  InitChecker_checkArray(c, ent, il, curType, next, false, index, sl, &elementSi);
+  return c->hadError && !prev;
+}
+
+bool InitChecker_checkDesignated(
+    InitChecker *c,
+    const InitEntity *ent,
+    InitList *il,
+    InitItem *item,
+    unsigned desigIdx,
+    QualType *curType,
+    size_t *nextField,
+    uint64_t *nextElement,
+    size_t *index,
+    Init *sl,
+    uint64_t *si,
+    bool finishSubobject,
+    bool topLevel) {
+  if (desigIdx == item->desigCount)
+    return checkDesignatedValue(c, ent, il, item, *curType, index, sl, si);
+  InitDesig *d = &item->desigs[desigIdx];
+  if (desigIdx == 0) {
+    sl = c->full;
+  } else {
+    // The structured list of the subobject the designators reached so far.
+    SMRange range = {InitDesig_start(d), InitItem_end(item)};
+    Init *existing = Init_slot(sl, *si);
+    if (!existing) {
+      sl = InitChecker_getStructuredSubobject(c, *curType, sl, *si, range);
+    } else if (existing->kind == INIT_LIST) {
+      sl = InitChecker_ownSlot(c, sl, *si);
+    } else {
+      // Initialized whole by an expression: what follows updates it.
+      InitChecker_diagnoseOverride(c, existing, InitDesig_start(d), false);
+      if (existing->kind == INIT_UPDATE) {
+        Init *update = InitChecker_ownSlot(c, sl, *si);
+        Init *updater = update->u.update.updater;
+        if (Init_isShared(updater)) {
+          update->u.update.updater = Init_retain(Init_copy(updater, c->s->alloc));
+          Init_release(updater);
+        }
+        sl = update->u.update.updater;
+      } else {
+        Init *update = Init_create(c->s->alloc, INIT_UPDATE, *curType, existing->range);
+        update->u.update.base = Init_retain(existing);
+        update->u.update.updater = Init_retain(InitChecker_newList(c, *curType, range, true));
+        Init_setSlot(sl, c->s->alloc, *si, update);
+        sl = update->u.update.updater;
+      }
+    }
+  }
+  if (!InitChecker_enter(c, InitDesig_start(d))) {
+    ++*index;
+    return true;
+  }
+  bool error = d->kind == INIT_DESIG_FIELD
+      ? checkFieldDesignator(
+            c,
+            ent,
+            il,
+            item,
+            desigIdx,
+            curType,
+            nextField,
+            index,
+            sl,
+            si,
+            finishSubobject,
+            topLevel)
+      : checkArrayDesignator(
+            c, ent, il, item, desigIdx, curType, nextElement, index, sl, si, finishSubobject);
+  --c->depth;
+  return error;
+}

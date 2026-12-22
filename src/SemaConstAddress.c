@@ -8,7 +8,11 @@
 
 #include "SemaConstInternal.h"
 
+#include "Init.h"
+#include "xmalloc.h"
+
 #include <assert.h>
+#include <stdlib.h>
 #include <string.h>
 
 /// Start the detail of an operation: a value, no problem.
@@ -172,6 +176,10 @@ void SemaConst_lvalueNode(
     ConstAddress_initString(&a, e);
     addressValue(r, e->type, &a);
     return;
+  case EXPR_COMPOUND_LITERAL:
+    ConstAddress_initCompoundLiteral(&a, e->u.compound.object);
+    addressValue(r, e->type, &a);
+    return;
   case EXPR_SUBSCRIPT:
     subscriptNode(ev, e, evaluated, kids, r);
     return;
@@ -260,6 +268,196 @@ static void failRead(Evaluation *ev, bool evaluated, ConstProblem p, const Decl 
   SemaConst_record(ev, evaluated, p, &d, loc, NULL);
 }
 
+/// \param t A type.
+/// \return whether it is an array, structure or union type.
+static bool isAggregate(QualType t) {
+  TypeKind k = QualType_kind(t);
+  return k == TY_ARRAY || k == TY_STRUCT || k == TY_UNION;
+}
+
+/// Give \p r the value zero of \p type, as a hole of an initializer has it: a null pointer, or
+/// 0; a whole structure, union or array a value that is not computed.
+///
+/// \param ev The evaluation.
+/// \param type The type.
+/// \param r Receives the value.
+static void zeroValue(Evaluation *ev, QualType type, NodeResult *r) {
+  TypeTable *tt = ev->s->types;
+  r->hasValue = true;
+  TypeKind k = QualType_kind(type);
+  if (k == TY_POINTER || k == TY_BLOCK_POINTER) {
+    ConstAddress a;
+    ConstAddress_initNull(&a, k == TY_POINTER ? PointerType_pointee(type) : type);
+    ConstValue_initAddress(&r->value, type, &a);
+    return;
+  }
+  if (isAggregate(type)) {
+    ConstValue_initAggregate(&r->value, tt, type);
+    return;
+  }
+  ConstValue zero;
+  ConstValue_initInt(&zero, tt, TypeTable_builtin(tt, TY_INT), Int128_fromU64(0));
+  ConstDetail d;
+  startDetail(&d);
+  ConstValue_convert(tt, &zero, type, &r->value, &d);
+}
+
+/// Make \p a, the address of an object, designate the subobject of it that entries \p from to
+/// \p n of a path designate in another object of its type.
+///
+/// \param ev The evaluation.
+/// \param a The address, its path known.
+/// \param entries The entries of the other path, from the first.
+/// \param from The first entry to follow.
+/// \param n The number of entries.
+/// \return false if a subobject has no address the evaluator follows (the path is then unknown).
+static bool followPath(
+    Evaluation *ev,
+    ConstAddress *a,
+    const ConstPathEntry *const *entries,
+    size_t from,
+    size_t n) {
+  BumpAlloc *alloc = ev->s->alloc;
+  ConstDetail d;
+  for (size_t i = from; i < n && !a->invalid; ++i) {
+    const ConstPathEntry *e = entries[i];
+    if (e->record.type) {
+      ConstAddress_member(alloc, a, e->record, (size_t)e->index, &d);
+      continue;
+    }
+    QualType array = a->mostDerivedType;
+    uint64_t size;
+    if (QualType_kind(array) != TY_ARRAY || !elementSize(ArrayType_element(array), &size))
+      return false;
+    ConstAddress_decay(alloc, a, array, &d);
+    if (e->index)
+      ConstAddress_adjust(alloc, a, Int128_fromU64(e->index), size, &d);
+  }
+  return !a->invalid;
+}
+
+/// Read the subobject of an object an initializer tree initializes (Clang's extractSubobject()
+/// on the value of the initializer): the path of the address is followed down the tree; a hole
+/// is zero; an element of an array a string literal initializes is its character; a leaf has
+/// the value the evaluation of the initializer kept (see Sema_checkStaticInit()); a whole
+/// structure, union or array read is a value that is not computed. A subobject of a leaf of a
+/// whole aggregate that reads an object (`{cs, 3}`, Init::source) is that object's: the read goes
+/// on there, as Clang evaluates the copy. An update (which the initializer of an object read has
+/// not, see Sema_cacheConstantObject()), a subobject of another expression of a whole aggregate,
+/// an inactive member of a union, a leaf whose value was not kept, and an address one past the
+/// end are not read.
+///
+/// \param ev The evaluation.
+/// \param evaluated Whether the read is evaluated.
+/// \param init The initializer of the object.
+/// \param a The address read, its path known.
+/// \param type The type read, unqualified.
+/// \param loc Where the read is.
+/// \param r Receives the value.
+/// \param next Receives, when the read goes on in another object, the address of the subobject
+///   read there.
+/// \param nextLoc Receives, when the read goes on in another object, where that read is: the
+///   start of the leaf's lvalue.
+/// \return whether the read goes on in another object.
+static bool readInit(
+    Evaluation *ev,
+    bool evaluated,
+    const Init *init,
+    const ConstAddress *a,
+    QualType type,
+    SMLoc loc,
+    NodeResult *r,
+    ConstAddress *next,
+    SMLoc *nextLoc) {
+  if (a->onePastTheEnd || ConstAddress_isOnePastTheEnd(a)) {
+    SemaConst_recordFailure(ev, evaluated, loc);
+    return false;
+  }
+  size_t n = a->path ? a->path->length : 0;
+  const ConstPathEntry *local[16];
+  const ConstPathEntry **entries = n <= 16 ? local : xmalloc(n * sizeof(*entries));
+  size_t i = n;
+  for (const ConstPathEntry *e = a->path; e; e = e->parent)
+    entries[--i] = e;
+  const Init *cur = init;
+  bool failed = false, goesOn = false;
+  for (i = 0; i < n && cur && !failed && !goesOn; ++i) {
+    uint64_t index = entries[i]->index;
+    switch (cur->kind) {
+    case INIT_LIST:
+      if (QualType_kind(cur->type) == TY_UNION && cur->u.list.unionMember != index) {
+        const RecordMember *read = RecordType_member(cur->type, index);
+        const RecordMember *active = cur->u.list.unionMember == SIZE_MAX
+            ? NULL
+            : RecordType_member(cur->type, cur->u.list.unionMember);
+        ConstDetail d;
+        startDetail(&d);
+        d.problem = CONST_PROBLEM_READ_INACTIVE_MEMBER;
+        d.hasValue = false;
+        d.members[0] = read->name ? read->name->data : "";
+        d.members[1] = active && active->name ? active->name->data : "";
+        SemaConst_record(ev, evaluated, CONST_PROBLEM_READ_INACTIVE_MEMBER, &d, loc, NULL);
+        noValue(r);
+        if (entries != local)
+          free(entries);
+        return false;
+      }
+      cur = Init_slot(cur, index);
+      break;
+    case INIT_STRING:
+      if (i + 1 != n || entries[i]->record.type) {
+        failed = true;
+        break;
+      }
+      readChar(ev, Expr_ignoreParens(cur->u.string.literal), index, type, r);
+      if (entries != local)
+        free(entries);
+      return false;
+    case INIT_EXPR:
+      if (!cur->source) {
+        failed = true;
+        break;
+      }
+      // The copy of an object: the read goes on in it.
+      *next = *cur->source;
+      failed = !followPath(ev, next, entries, i, n);
+      goesOn = !failed;
+      *nextLoc = SemaConst_copiedLvalue(cur->u.expr)->range.start;
+      break;
+    default:
+      failed = true;
+      break;
+    }
+  }
+  if (entries != local)
+    free(entries);
+  if (goesOn)
+    return true;
+  if (failed) {
+    SemaConst_recordFailure(ev, evaluated, loc);
+    return false;
+  }
+  if (cur && cur->kind == INIT_LIST && !isAggregate(cur->type) &&
+      QualType_kind(cur->type) != TY_COMPLEX)
+    cur = Init_slot(cur, 0);
+  if (!cur) {
+    zeroValue(ev, type, r);
+    return false;
+  }
+  if (cur->kind == INIT_EXPR && cur->value && !isAggregate(type)) {
+    r->hasValue = true;
+    r->value = *cur->value;
+    r->value.type = type;
+    return false;
+  }
+  if (isAggregate(type) && (cur->kind != INIT_EXPR || cur->value)) {
+    zeroValue(ev, type, r);
+    return false;
+  }
+  SemaConst_recordFailure(ev, evaluated, loc);
+  return false;
+}
+
 /// Read an object of a declaration (Clang's findCompleteObject() and evaluateVarDeclInit() in
 /// C): a non-volatile object of a constant type whose definition has a constant initializer
 /// (Sema_cacheConstantObject() evaluated it), or an array of characters a string literal
@@ -272,18 +470,24 @@ static void failRead(Evaluation *ev, bool evaluated, ConstProblem p, const Decl 
 /// \param type The type read, unqualified.
 /// \param loc Where the read is.
 /// \param r Receives the value.
-static void readDecl(
+/// \param next Receives, when the read goes on in another object, the address read there (see
+///   readInit()).
+/// \param nextLoc Receives, when the read goes on in another object, where that read is.
+/// \return whether the read goes on in another object.
+static bool readDecl(
     Evaluation *ev,
     bool evaluated,
     const ConstAddress *a,
     QualType type,
     SMLoc loc,
-    NodeResult *r) {
+    NodeResult *r,
+    ConstAddress *next,
+    SMLoc *nextLoc) {
   const Decl *decl = a->base.decl;
   if (decl->kind != DECL_VAR || hasQual(a->baseType, QUAL_VOLATILE) ||
       !hasQual(a->baseType, QUAL_CONST)) {
     SemaConst_recordFailure(ev, evaluated, loc);
-    return;
+    return false;
   }
   if (!QualType_isIntegerType(a->baseType)) {
     ConstDetail d;
@@ -292,37 +496,34 @@ static void readDecl(
     SemaConst_record(ev, evaluated, CONST_PROBLEM_READ_CONST, &d, loc, NULL);
   }
   const Decl *def = Decl_defs(decl)->lastValid;
-  const Expr *init = def ? def->u.var.init : NULL;
+  const Init *init = def ? def->u.var.init : NULL;
   if (!init) {
     failRead(ev, evaluated, CONST_PROBLEM_VAR_INIT_UNKNOWN, decl, loc);
-    return;
+    return false;
   }
-  const Expr *str = Expr_ignoreParens(init);
-  bool isString = QualType_kind(def->type) == TY_ARRAY && str->kind == EXPR_STRING_LITERAL;
+  bool isString = init->kind == INIT_STRING;
   if (!isString && def->u.var.constStatus == VAR_CONST_NOT_CONSTANT) {
     failRead(ev, evaluated, CONST_PROBLEM_VAR_INIT_NOT_CONSTANT, decl, loc);
-    return;
+    return false;
   }
   if (!isString && def->u.var.constStatus != VAR_CONST_VALUE) {
-    // A structure, a union or an array, whose values the evaluator does not hold.
     SemaConst_recordFailure(ev, evaluated, loc);
-    return;
+    return false;
   }
   if (ConstAddress_isWeakDecl(decl)) {
     failRead(ev, evaluated, CONST_PROBLEM_VAR_INIT_WEAK, decl, loc);
-    return;
+    return false;
   }
-  if (isString) {
-    readString(ev, evaluated, str, a, type, loc, r);
-    return;
-  }
+  if (isString || isAggregate(def->type))
+    return readInit(ev, evaluated, init, a, type, loc, r, next, nextLoc);
   if (a->path || a->onePastTheEnd) {
     SemaConst_recordFailure(ev, evaluated, loc);
-    return;
+    return false;
   }
   r->hasValue = true;
   r->value = *def->u.var.constValue;
   r->value.type = type;
+  return false;
 }
 
 /// An lvalue converted to its value (Clang's handleLValueToRValueConversion()).
@@ -346,24 +547,52 @@ static void readObject(
     // The path is unknown: the problem that made it so is the note, if any.
     return;
   bool isVolatile = hasQual(lvalueType, QUAL_VOLATILE);
-  if (a->baseKind == CONST_BASE_STRING && !isVolatile) {
-    readString(ev, evaluated, a->base.string, a, type, loc, r);
-    return;
+  // A read that goes on in the object a leaf of a whole aggregate copies (see readInit()): in a
+  // loop, as long as such copies are chained.
+  ConstAddress cur = *a, next;
+  for (;; cur = next) {
+    if (cur.baseKind == CONST_BASE_STRING && !isVolatile) {
+      readString(ev, evaluated, cur.base.string, &cur, type, loc, r);
+      return;
+    }
+    if (cur.baseKind == CONST_BASE_NONE) {
+      ConstDetail d;
+      startDetail(&d);
+      d.problem = CONST_PROBLEM_READ_NULL;
+      d.hasValue = false;
+      SemaConst_record(ev, evaluated, CONST_PROBLEM_READ_NULL, &d, loc, NULL);
+      return;
+    }
+    if (cur.baseKind == CONST_BASE_COMPOUND_LITERAL && !isVolatile) {
+      // Clang's rule for GCC: an element of a compound literal of an array type is read only if
+      // the type is constant.
+      const ConstCompoundLiteral *literal = cur.base.literal;
+      if (QualType_kind(literal->type) == TY_ARRAY && !isAggregate(type) &&
+          !hasQual(literal->type, QUAL_CONST)) {
+        ConstDetail d;
+        startDetail(&d);
+        d.problem = CONST_PROBLEM_READ_COMPOUND_LITERAL;
+        d.hasValue = false;
+        d.literal = literal->expr;
+        SemaConst_record(ev, evaluated, CONST_PROBLEM_READ_COMPOUND_LITERAL, &d, loc, NULL);
+        return;
+      }
+      if (literal->updateLoc) {
+        // Clang's evaluation of the initializer stops at the update.
+        SemaConst_recordFailure(ev, evaluated, literal->updateLoc);
+        return;
+      }
+      if (!readInit(ev, evaluated, literal->expr->u.compound.init, &cur, type, loc, r, &next, &loc))
+        return;
+      continue;
+    }
+    if (isVolatile || cur.baseKind != CONST_BASE_DECL) {
+      SemaConst_recordFailure(ev, evaluated, loc);
+      return;
+    }
+    if (!readDecl(ev, evaluated, &cur, type, loc, r, &next, &loc))
+      return;
   }
-  if (a->baseKind == CONST_BASE_NONE) {
-    ConstDetail d;
-    startDetail(&d);
-    d.problem = CONST_PROBLEM_READ_NULL;
-    d.hasValue = false;
-    SemaConst_record(ev, evaluated, CONST_PROBLEM_READ_NULL, &d, loc, NULL);
-    return;
-  }
-  if (isVolatile || a->baseKind != CONST_BASE_DECL) {
-    // A compound literal's value is its initializer's, which the evaluator does not read.
-    SemaConst_recordFailure(ev, evaluated, loc);
-    return;
-  }
-  readDecl(ev, evaluated, a, type, loc, r);
 }
 
 void SemaConst_readLvalue(Evaluation *ev, const Expr *lvalue, bool evaluated, NodeResult *r) {

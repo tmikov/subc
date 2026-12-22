@@ -50,6 +50,9 @@ void SourceMgr_init(SourceMgr *sm) {
 
   sm->diagnosticHandler_ = NULL;
   sm->diagnosticContext_ = NULL;
+  sm->diagnosticObserver_ = NULL;
+  sm->observerContext_ = NULL;
+  sm->reportingNotes_ = 0;
   sm->diagnosticStream_ = stderr;
 
   // Default diagnostic options
@@ -256,6 +259,24 @@ void SourceMgr_setDiagnosticHandler(SourceMgr *sm, DiagnosticHandler handler, vo
 
   sm->diagnosticHandler_ = handler;
   sm->diagnosticContext_ = context;
+}
+
+void SourceMgr_setDiagnosticObserver(SourceMgr *sm, DiagnosticObserver observer, void *context) {
+  assert(sm != NULL && "sm cannot be NULL");
+  sm->diagnosticObserver_ = observer;
+  sm->observerContext_ = context;
+}
+
+DiagnosticObserver SourceMgr_getDiagnosticObserver(const SourceMgr *sm, void **context) {
+  assert(sm != NULL && "sm cannot be NULL");
+  assert(context != NULL && "context cannot be NULL");
+  *context = sm->observerContext_;
+  return sm->diagnosticObserver_;
+}
+
+bool SourceMgr_isSilenced(const SourceMgr *sm) {
+  assert(sm != NULL && "sm cannot be NULL");
+  return sm->silenced_;
 }
 
 void SourceMgr_setDiagnosticOptions(SourceMgr *sm, const DiagnosticOptions *options) {
@@ -786,6 +807,9 @@ void SourceMgr_reportDiagnostic(SourceMgr *sm, const DiagnosticInfo *info) {
     }
   }
 
+  if (sm->diagnosticObserver_ != NULL && sm->reportingNotes_ == 0)
+    sm->diagnosticObserver_(info, sm->observerContext_);
+
   // The error after the last one allowed is replaced by a fatal error, which silences the rest,
   // the notes of the error included. As in Clang, the fatal errors reported before count.
   DiagnosticInfo fatalInfo;
@@ -835,8 +859,10 @@ void SourceMgr_reportDiagnostic(SourceMgr *sm, const DiagnosticInfo *info) {
 
   SourceMgr_deliverResolved(sm, info);
 
+  ++sm->reportingNotes_;
   for (unsigned int i = 0; i < info->noteCount; ++i)
     SourceMgr_reportDiagnostic(sm, info->notes[i]);
+  --sm->reportingNotes_;
 }
 
 /// Format a message and report it as a diagnostic: the common part of the printf-style

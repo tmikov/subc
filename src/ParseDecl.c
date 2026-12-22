@@ -160,8 +160,8 @@ static COMPILER_NEVER_INLINE void parseAtomic(Parser *p, DeclSpec *ds) {
 
 /// Parse `__typeof__ ( type-name )` or `__typeof__ ( expression )`, the current token being
 /// `__typeof__`, as Clang's ParseTypeofSpecifier() does: of a type name, the typeof sugar of the
-/// type name (see TypeTable_typeof()); a type name followed by `{`, which Clang takes for a
-/// compound literal, is reported as an expression subc does not support yet and skipped. Of an
+/// type name (see TypeTable_typeof()); a type name followed by `{` starts a compound literal, the
+/// expression whose type it is. Of an
 /// expression, an unevaluated operand: the parenthesized expression alone (a postfix operator
 /// after it belongs to the declarator, as in Clang), whose type is that of
 /// Sema_actOnTypeofExpr(). Without its `(`, Clang's `expected
@@ -199,10 +199,16 @@ static COMPILER_NEVER_INLINE void parseTypeof(Parser *p, DeclSpec *ds) {
   Parser_closeBracket(p, &br);
   ok = Parser_endTypeName(p, tn, &t);
   FixedSizePool_free(&p->frames_, tn);
-  // `(T) {`: Clang takes the operand for a compound literal, an expression.
+  // `(T) {`: Clang takes the operand for a compound literal, an expression not evaluated,
+  // without the postfix operators after it.
   if (Parser_kind(p) == TOK_LBRACE) {
-    Parser_unsupportedExpr(p, br.openLoc);
-    ok = false;
+    unsigned depth = Sema_setUnevaluated(p->sema_, p->sema_->unevaluated + 1);
+    Expr *e = Parser_parseCompoundLiteral(p, t, ok, br.openLoc);
+    Sema_setUnevaluated(p->sema_, depth);
+    t = Sema_actOnTypeofExpr(p->sema_, e, br.openLoc);
+    range.end = p->prevEnd_;
+    Sema_declSpecType(p->sema_, ds, t.type ? TST_TYPEOF : TST_ERROR, t, range);
+    return;
   }
   range.end = p->prevEnd_;
   if (ok)

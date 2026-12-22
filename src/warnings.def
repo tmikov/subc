@@ -321,4 +321,27 @@ WARNING_KIND(WARN_SHIFT_NEGATIVE_VALUE, WARNING)
 /// before the beginning of the array`.
 WARNING_KIND(WARN_ARRAY_BOUNDS, WARNING)
 
+/// `use of an empty initializer is a C23 extension`.
+WARNING_KIND(WARN_C23_EMPTY_INITIALIZER, EXTENSION)
+/// `use of GNU array range extension`.
+WARNING_KIND(WARN_GNU_ARRAY_RANGE, EXTENSION)
+/// `use of GNU old-style field designator extension`.
+WARNING_KIND(WARN_GNU_OLD_STYLE_DESIGNATOR, EXT_WARN)
+/// `use of GNU 'missing =' extension in designator`.
+WARNING_KIND(WARN_GNU_MISSING_EQUAL_DESIGNATOR, EXT_WARN)
+/// `too many braces around scalar initializer`.
+WARNING_KIND(WARN_MANY_BRACES_AROUND_SCALAR, EXT_WARN)
+/// `braces around scalar initializer`.
+WARNING_KIND(WARN_BRACED_SCALAR_INIT, WARNING)
+/// `initializer overrides prior initialization of this subobject` and `initializer partially
+/// overrides ...`.
+WARNING_KIND(WARN_INITIALIZER_OVERRIDES, WARNING)
+/// `complex initialization specifying real and imaginary components is an extension`.
+WARNING_KIND(WARN_COMPLEX_COMPONENT_INIT, EXTENSION)
+/// `flexible array initialization is a GNU extension`.
+WARNING_KIND(WARN_GNU_FLEXIBLE_ARRAY_INIT, EXTENSION)
+/// `initialization of an array of type 'int[]' from a compound literal of type 'int[2]' is a GNU
+/// extension`.
+WARNING_KIND(WARN_GNU_COMPOUND_LITERAL_INIT, EXTENSION)
+
 #undef WARNING_KIND

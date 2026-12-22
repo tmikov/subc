@@ -613,14 +613,33 @@ static bool checkBitFieldAssignment(Sema *s, const RecordMember *bf, const Expr 
 
 /// An expression whose implicit conversions are still to be checked, and its context.
 typedef struct ConvItem {
-  /// The expression.
+  /// The expression; NULL for a node of an initializer tree.
   const Expr *e;
   /// Where the context of its conversion is.
   SMLoc ctx;
   /// For the operand of a conditional operator, the type it is converted to; a NULL type for
   /// any other expression.
   QualType to;
+  /// When \c e is NULL, the node of an initializer tree whose expressions are to be checked.
+  const Init *init;
+  /// Whether the node is held by several places (Init_isShared()), this item standing for
+  /// 1 + \c repeat of them: the node is checked once (in the same context), what that reports
+  /// recorded, then reported again for each other place (as Clang's walk reports it, place by
+  /// place; see SEMA_REPEAT_MAX).
+  bool shared;
+  /// For a shared node, whether it was not checked yet: the item comes back after its check.
+  bool fresh;
+  /// For a shared node, the number of places after the first.
+  uint64_t repeat;
 } ConvItem;
+
+/// What the check of a shared node of an initializer tree reported.
+typedef struct ConvSeen {
+  /// The context it was checked in.
+  SMLoc ctx;
+  /// The record, or NULL.
+  const DiagRecord *diags;
+} ConvSeen;
 
 /// A stack of ConvItem.
 typedef struct ConvStack {
@@ -630,7 +649,23 @@ typedef struct ConvStack {
   size_t count;
   /// The room.
   size_t capacity;
+  /// The shared nodes checked (Init * to ConvSeen *, in the compilation's arena), once \c hasSeen.
+  UintptrVoidTable seen;
+  /// Whether \c seen is initialized.
+  bool hasSeen;
 } ConvStack;
+
+/// Push an item, room made.
+///
+/// \param st The stack.
+/// \param item The item.
+static void pushItem(ConvStack *st, ConvItem item) {
+  if (st->count == st->capacity) {
+    st->capacity = st->capacity ? st->capacity * 2 : 16;
+    st->items = xrealloc(st->items, st->capacity * sizeof(ConvItem));
+  }
+  st->items[st->count++] = item;
+}
 
 /// Push an item.
 ///
@@ -639,13 +674,85 @@ typedef struct ConvStack {
 /// \param ctx Its context.
 /// \param to For a conditional operand, the type it is converted to.
 static void push(ConvStack *st, const Expr *e, SMLoc ctx, QualType to) {
-  if (!e)
+  if (e)
+    pushItem(st, (ConvItem){e, ctx, to, NULL, false, false, 0});
+}
+
+/// Push a node of an initializer tree for \p places places that hold it (the elements of a run
+/// of a sparse list, or one).
+///
+/// \param st The stack.
+/// \param init The node, or NULL (not pushed).
+/// \param ctx Its context.
+/// \param places The number of places.
+static void pushInit(ConvStack *st, const Init *init, SMLoc ctx, uint64_t places) {
+  if (!init)
     return;
-  if (st->count == st->capacity) {
-    st->capacity = st->capacity ? st->capacity * 2 : 16;
-    st->items = xrealloc(st->items, st->capacity * sizeof(ConvItem));
+  bool shared = Init_isShared(init);
+  pushItem(st, (ConvItem){NULL, ctx, {NULL, 0}, init, shared, shared, places - 1});
+}
+
+/// \param st The stack.
+/// \return the table of the shared nodes checked.
+static UintptrVoidTable *seenNodes(ConvStack *st) {
+  if (!st->hasSeen) {
+    UintptrVoidTable_initWithCapacity(&st->seen, 16);
+    st->hasSeen = true;
   }
-  st->items[st->count++] = (ConvItem){e, ctx, to};
+  return &st->seen;
+}
+
+/// The children of a node of an initializer tree, as Clang's walk takes those of a semantic
+/// initializer list: pushed in order, so that the last is checked first; a run of a sparse list
+/// as its elements. A shared node is checked once in a context, its diagnostics repeated for the
+/// other places that hold it, so that a tree costs its nodes, not the places that hold them.
+///
+/// \param s The state.
+/// \param st The stack.
+/// \param item The node.
+static void analyzeInit(Sema *s, ConvStack *st, ConvItem item) {
+  const Init *n = item.init;
+  if (item.shared) {
+    UintptrVoidTable *seen = seenNodes(st);
+    if (item.fresh) {
+      UintptrVoidTableEntry *entry = UintptrVoidTable_find(seen, (uintptr_t)n);
+      const ConvSeen *done = entry ? entry->value : NULL;
+      if (done && done->ctx == item.ctx) {
+        Sema_replayRepeats(s, done->diags, item.repeat + 1);
+        return;
+      }
+      // Back once the node is checked.
+      DiagRecorder_begin(&s->recorder);
+      item.fresh = false;
+      pushItem(st, item);
+      pushItem(st, (ConvItem){NULL, item.ctx, {NULL, 0}, n, false, false, 0});
+    } else {
+      ConvSeen *done = BumpAlloc_alloc(s->alloc, sizeof(ConvSeen));
+      done->ctx = item.ctx;
+      done->diags = DiagRecorder_end(&s->recorder);
+      UintptrVoidTable_set(seen, (uintptr_t)n, done);
+      Sema_replayRepeats(s, done->diags, item.repeat);
+    }
+    return;
+  }
+  switch (n->kind) {
+  case INIT_EXPR:
+    push(st, n->u.expr, item.ctx, (QualType){NULL, 0});
+    break;
+  case INIT_STRING:
+    break;
+  case INIT_UPDATE:
+    pushInit(st, n->u.update.base, item.ctx, 1);
+    pushInit(st, n->u.update.updater, item.ctx, 1);
+    break;
+  case INIT_LIST:
+    for (uint64_t i = 0; i < Init_entryCount(n); ++i) {
+      uint64_t first, last;
+      const Init *slot = Init_entry(n, i, &first, &last);
+      pushInit(st, slot, n->range.start, last - first + 1);
+    }
+    break;
+  }
 }
 
 /// \param e A binary operator.
@@ -671,6 +778,10 @@ static void checkBoolLike(Sema *s, const Expr *e, SMLoc ctx) {
 /// \param st The stack of the expressions to check.
 /// \param item The expression.
 static void analyze(Sema *s, ConvStack *st, ConvItem item) {
+  if (!item.e) {
+    analyzeInit(s, st, item);
+    return;
+  }
   const Expr *orig = item.e;
   QualType t = item.to.type ? item.to : orig->type;
   const Expr *e = ignoreParenImpCasts(orig);
@@ -755,22 +866,49 @@ static void analyze(Sema *s, ConvStack *st, ConvItem item) {
   case EXPR_TRANSPARENT_UNION:
     push(st, e->u.unionArg.operand, ctx, (QualType){NULL, 0});
     break;
+  case EXPR_COMPOUND_LITERAL:
+    pushInit(st, e->u.compound.init, ctx, 1);
+    break;
   default:
     break;
   }
+}
+
+/// Check the items of \p st to the last, and free it.
+///
+/// \param s The state.
+/// \param st The stack.
+static void runStack(Sema *s, ConvStack *st) {
+  while (st->count) {
+    ConvItem item = st->items[--st->count];
+    analyze(s, st, item);
+  }
+  free(st->items);
+  if (st->hasSeen)
+    UintptrVoidTable_done(&st->seen);
 }
 
 void Sema_checkCompletedExpr(Sema *s, const Expr *e, SMLoc ctx) {
   if (!e || s->unevaluated)
     return;
   Sema_checkArrayAccess(s, e);
-  ConvStack st = {NULL, 0, 0};
+  ConvStack st = {NULL, 0, 0, {NULL, 0, 0, 0}, false};
   push(&st, e, ctx, (QualType){NULL, 0});
-  while (st.count) {
-    ConvItem item = st.items[--st.count];
-    analyze(s, &st, item);
-  }
-  free(st.items);
+  runStack(s, &st);
+}
+
+void Sema_checkBitFieldInit(Sema *s, const RecordMember *bf, const Expr *value, SMLoc loc) {
+  if (!s->unevaluated)
+    checkBitFieldAssignment(s, bf, value, loc);
+}
+
+void Sema_checkCompletedInit(Sema *s, const Init *init, SMLoc ctx) {
+  if (s->unevaluated)
+    return;
+  ConvStack st = {NULL, 0, 0, {NULL, 0, 0, 0}, false};
+  pushInit(&st, init, ctx, 1);
+  runStack(s, &st);
+  Sema_checkIntOverflowInit(s, init);
 }
 
 Expr *Sema_checkInitializer(Sema *s, QualType to, Expr *init, const AssignSite *site) {

@@ -150,6 +150,14 @@ void ConstValue_initUnknown(ConstValue *v, TypeTable *tt, QualType type, QualTyp
   setUnknown(v, tt, type, cause);
 }
 
+void ConstValue_initAggregate(ConstValue *v, TypeTable *tt, QualType type) {
+  (void)tt;
+  memset(v, 0, sizeof(*v));
+  v->type = type;
+  v->known = false;
+  v->kind = CONST_VALUE_INT;
+}
+
 Int128 ConstValue_int(const ConstValue *v) {
   assert(v->kind == CONST_VALUE_INT && v->known && "a known integer");
   return v->u.i;
