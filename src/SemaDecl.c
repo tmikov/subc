@@ -826,6 +826,14 @@ void Sema_actOnInitializer(Sema *s, Decl *decl, Expr *init) {
   }
   if (init && QualType_kind(decl->type) == TY_ARRAY && !checkArrayInitializer(s, decl, init))
     return;
+  if (init && QualType_kind(decl->type) != TY_ARRAY) {
+    // The assignment conversion, its diagnostics at the name; after an error the object stays a
+    // definition, but invalid, as in Clang.
+    AssignSite site = {ASSIGN_INITIALIZING, decl->nameRange.start, NULL, NULL};
+    init = Sema_checkInitializer(s, decl->type, init, &site);
+    if (!init)
+      decl->invalid = true;
+  }
   decl->definition = DEF_FULL;
   decl->u.var.init = init;
   Decl_recordDefinition(decl);
@@ -835,6 +843,8 @@ void Sema_actOnInitializer(Sema *s, Decl *decl, Expr *init) {
 // The end of the translation unit
 
 void Sema_actOnEndOfTranslationUnit(Sema *s) {
+  // Clang's delayed typos first.
+  Sema_reportLateTypos(s);
   // The last tentative definition of each object without a definition acts as one; the objects
   // in the order of their first tentative definitions, as in Clang.
   size_t count = Scope_fileDeclCount(&s->scopes);

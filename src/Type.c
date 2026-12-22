@@ -884,6 +884,14 @@ QualType FunctionType_param(QualType t, size_t i) {
   return f->u.function.params[i];
 }
 
+QualType FunctionType_paramAsWritten(QualType t, size_t i) {
+  QualType bare = desugarTop(t);
+  if (bare.type->kind != TY_FUNCTION)
+    return FunctionType_param(t, i);
+  assert(i < bare.type->u.function.count && "no such parameter");
+  return bare.type->u.function.params[i];
+}
+
 bool FunctionType_isVariadic(QualType t) {
   return canonFunction(t)->u.function.variadic;
 }

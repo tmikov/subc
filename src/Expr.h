@@ -57,7 +57,8 @@ typedef enum ExprKind {
   EXPR_DECL_REF,
   /// A reference to an overload set (functions with the `overloadable` attribute), which a call
   /// or a target type must resolve to one of them: Expr::u.declRef, the member of the set the
-  /// name finds.
+  /// name finds; NULL for the empty set Clang's recovery makes of an identifier whose typo
+  /// correction is a keyword, which nothing resolves.
   EXPR_OVERLOAD_REF,
   /// A string literal, adjacent ones joined (C11 6.4.5): Expr::u.string.
   EXPR_STRING_LITERAL,
@@ -82,6 +83,10 @@ typedef enum ExprKind {
   /// The predefined identifier `__func__`, or GNU `__FUNCTION__` or `__PRETTY_FUNCTION__`:
   /// Expr::u.predefined.
   EXPR_PREDEFINED,
+  /// An argument converted to a parameter of a transparent union type (GNU): the union whose
+  /// member the argument initializes, as Clang's compound literal of the union is:
+  /// Expr::u.unionArg.
+  EXPR_TRANSPARENT_UNION,
 } ExprKind;
 
 /// The operator of an EXPR_UNARY or EXPR_BINARY node.
@@ -278,7 +283,8 @@ const char *PredefinedKind_name(PredefinedKind kind);
 typedef struct GenericAssoc {
   /// The type name; a NULL type for `default`.
   QualType type;
-  /// The range of the type name, or of `default`.
+  /// The range of the type name, from its type specifier (its qualifiers before it are not part
+  /// of it, as of Clang's TypeLoc), or of `default`.
   SMRange typeRange;
   /// The expression, not converted.
   struct Expr *expr;
@@ -406,6 +412,10 @@ typedef struct Expr {
       QualType argType;
       /// The operand expression, not converted; NULL for a type name.
       struct Expr *argExpr;
+      /// For `_Alignof` of an expression that names an object or a member: the alignment Clang
+      /// gives it, that of its declaration (`aligned`, `_Alignas`, `packed`, its place in its
+      /// record) rather than of its type; 0 otherwise.
+      unsigned declAlign;
     } trait;
     /// EXPR_DECL_REF and EXPR_OVERLOAD_REF.
     struct {
@@ -524,6 +534,13 @@ typedef struct Expr {
       /// The `va_list` operand.
       struct Expr *list;
     } vaArg;
+    /// EXPR_TRANSPARENT_UNION.
+    struct {
+      /// The argument, converted to the type of the member.
+      struct Expr *operand;
+      /// The index of the member in the union type (see RecordType_member()).
+      size_t memberIndex;
+    } unionArg;
     /// EXPR_PREDEFINED.
     struct {
       /// Which one it is.

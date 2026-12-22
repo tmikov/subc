@@ -353,7 +353,9 @@ static void printNode(const Expr *e, TypeTable *tt, GrowableBuffer *stack, Strin
     return;
   case EXPR_DECL_REF:
   case EXPR_OVERLOAD_REF:
-    StringBuffer_append(out, Decl_name(e->u.declRef.decl));
+    // The empty overload set of a keyword's typo correction has no declaration.
+    if (e->u.declRef.decl)
+      StringBuffer_append(out, Decl_name(e->u.declRef.decl));
     return;
   case EXPR_PREDEFINED:
     StringBuffer_append(out, PredefinedKind_name(e->u.predefined.kind));
@@ -526,6 +528,14 @@ static void printNode(const Expr *e, TypeTable *tt, GrowableBuffer *stack, Strin
     addText(&parts, ", ");
     addType(&parts, e->u.typesCompatible.b);
     addText(&parts, ")");
+    break;
+  case EXPR_TRANSPARENT_UNION:
+    // Clang's compound literal of the union.
+    addText(&parts, "(");
+    addType(&parts, e->type);
+    addText(&parts, "){");
+    addNode(&parts, e->u.unionArg.operand);
+    addText(&parts, "}");
     break;
   case EXPR_VA_ARG:
     addText(&parts, "__builtin_va_arg(");

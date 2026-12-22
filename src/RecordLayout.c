@@ -371,6 +371,7 @@ void TypeTable_completeRecord(
   }
   rec->size = size;
   rec->align = align;
+  rec->u.tag.packed = attrs->packed;
   rec->u.tag.members = copy;
   rec->u.tag.bitOffsets = offsets;
   rec->u.tag.memberCount = count;
@@ -423,6 +424,10 @@ void RecordType_setTransparentUnion(QualType t) {
   Type *c = (Type *)canonRecord(t);
   assert(c->kind == TY_UNION && "not a union");
   c->u.tag.transparent = true;
+}
+
+bool RecordType_isPacked(QualType t) {
+  return canonRecord(t)->u.tag.packed;
 }
 
 bool RecordType_isTransparentUnion(QualType t) {

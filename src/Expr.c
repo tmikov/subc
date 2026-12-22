@@ -60,6 +60,8 @@ static size_t payloadSize(ExprKind kind) {
     return sizeof(e->u.vaArg);
   case EXPR_PREDEFINED:
     return sizeof(e->u.predefined);
+  case EXPR_TRANSPARENT_UNION:
+    return sizeof(e->u.unionArg);
   }
   assert(false && "unknown expression kind");
   return sizeof(e->u);

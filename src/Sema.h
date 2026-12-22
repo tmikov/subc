@@ -79,6 +79,25 @@ typedef struct Sema {
   /// Above 0 while the operand of a `sizeof` or `_Alignof` is parsed: it is not evaluated, and
   /// Clang's warnings about unused values are not given there (see Sema_setUnevaluated()).
   unsigned unevaluated;
+  /// Whether the expression being parsed is potentially evaluated, as an initializer is (see
+  /// Sema_setEvaluated()): Clang's warnings about what an operator does when it runs (a division
+  /// by zero, a shift count out of range, an index out of bounds) are given there only, and not
+  /// in an unevaluated operand (see \c unevaluated) in it. False in the constant expressions of
+  /// declarations (array bounds, enumerators, bit-field widths, `_Static_assert`).
+  bool evaluated;
+  /// Above 0 while the indexes of `__builtin_offsetof` are parsed: an undeclared identifier's
+  /// diagnostics wait in \c deferredTypos_ until the operator is checked (see
+  /// Sema_beginDeferTypos()), as Clang's delayed typo correction has them.
+  unsigned deferTypos_;
+  /// The number of typo corrections tried (SemaTypo.c): past Clang's limit of 50 (its
+  /// `-fspell-checking-limit`), no more is tried, which keeps a broken file from costing
+  /// quadratic time.
+  unsigned typosCorrected_;
+  /// DeferredTypo[]: the diagnostics waiting (SemaExprRef.c).
+  GrowableBuffer deferredTypos_;
+  /// DeferredTypo[]: those of an expression that failed first, which Clang reports at the end of
+  /// the translation unit.
+  GrowableBuffer lateTypos_;
   /// The nodes being evaluated by the evaluation of a constant expression, the deepest last
   /// (SemaConst.c); empty between evaluations.
   GrowableBuffer evalFrames_;
@@ -87,6 +106,9 @@ typedef struct Sema {
   /// The number of nodes the evaluations of constant expressions have visited: their cost, which
   /// the tests check.
   size_t evaluatedNodes;
+  /// The number of pairs of association types of `_Generic` compared for compatibility: their
+  /// cost, which the tests check.
+  size_t genericPairsCompared;
   /// The overflow warnings of the constant expression being evaluated, given once it is known
   /// to be an integer constant expression (SemaConst.c).
   GrowableBuffer evalOverflows_;
@@ -239,6 +261,31 @@ bool Sema_declare(Sema *s, Decl *d);
 /// \param depth The new depth.
 /// \return the depth before.
 unsigned Sema_setUnevaluated(Sema *s, unsigned depth);
+
+/// Start deferring the diagnostics of undeclared identifiers (see Sema::deferTypos_): the parser
+/// calls it before the indexes of `__builtin_offsetof`.
+///
+/// \param s The state (must not be NULL).
+/// \return the mark to give Sema_endDeferTypos().
+size_t Sema_beginDeferTypos(Sema *s);
+
+/// Stop deferring the diagnostics of undeclared identifiers begun at \p mark: report them, or
+/// keep them for the end of the translation unit (where Clang reports the delayed typos of an
+/// expression that failed first).
+///
+/// \param s The state (must not be NULL).
+/// \param mark What Sema_beginDeferTypos() gave.
+/// \param report Whether to report them now.
+/// \return whether there were any: the expression they are in is then invalid.
+bool Sema_endDeferTypos(Sema *s, size_t mark, bool report);
+
+/// Set whether the expression being parsed is potentially evaluated (Sema::evaluated): the parser
+/// sets it while it parses an initializer.
+///
+/// \param s The state (must not be NULL).
+/// \param evaluated Whether it is.
+/// \return the value before.
+bool Sema_setEvaluated(Sema *s, bool evaluated);
 
 /// Open a scope inside the current one (see Scope_push()).
 ///

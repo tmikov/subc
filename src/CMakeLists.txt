@@ -66,12 +66,18 @@ add_library(c99core STATIC
     SemaConstType.c
     SemaConvert.c
     SemaExpr.c
+    SemaExprAssign.c
+    SemaExprBinary.c
+    SemaExprCall.c
+    SemaExprConv.c
+    SemaExprLvalue.c
     SemaExprRef.c
     SemaExprWarn.c
     SemaDecl.c
     SemaEnum.c
     SemaStaticAssert.c
     SemaTag.c
+    SemaTypo.c
     SemaType.c
     Expr.c
     ExprPrint.c

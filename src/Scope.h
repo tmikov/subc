@@ -123,4 +123,14 @@ size_t Scope_fileDeclCount(const Scopes *scopes);
 ///   included.
 Decl *Scope_fileDecl(const Scopes *scopes, size_t i);
 
+/// \param scopes The stack (must not be NULL).
+/// \return the number of declarations the open scopes made visible (see Scope_visible()).
+size_t Scope_visibleCount(const Scopes *scopes);
+
+/// \param scopes The stack (must not be NULL).
+/// \param i An index below Scope_visibleCount().
+/// \return the declaration the open scopes made visible at \p i, the outermost scope's first, in
+///   the order they were made visible; another one may hide it since.
+Decl *Scope_visible(const Scopes *scopes, size_t i);
+
 #endif // SCOPE_H

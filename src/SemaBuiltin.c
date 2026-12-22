@@ -8,8 +8,12 @@
 
 #include "SemaExprInternal.h"
 #include "SemaTag.h"
+#include "StringBuffer.h"
+#include "UintptrVoidTable.h"
+#include "xmalloc.h"
 
 #include <assert.h>
+#include <stdlib.h>
 #include <string.h>
 
 /// The builtins whose calls sema folds or checks itself, by id.
@@ -276,6 +280,161 @@ bool Sema_foldBuiltinCall(
 // ---------------------------------------------------------------------------------------------
 // _Generic
 
+/// The later associations of a generic selection each association is compared with, by the
+/// hashes of their types (see QualType_compatibilityHashes()); the number of associations where
+/// there is none.
+typedef struct {
+  /// Whether the type of each association is a wildcard.
+  bool *wildcard;
+  /// Of an association that is not a wildcard, the next one that is not either, of the same
+  /// full hash.
+  unsigned *nextFull;
+  /// The next association of the same reduced hash.
+  unsigned *nextReduced;
+  /// The next wildcard association of the same reduced hash.
+  unsigned *nextWildcard;
+} AssocLinks;
+
+/// \param hash A hash.
+/// \return a key of \p hash for a UintptrVoidTable: neither 0 nor all ones, the keys it reserves.
+static uintptr_t hashKey(uint64_t hash) {
+  return ((uintptr_t)hash >> 1) | 1;
+}
+
+/// \param table Maps the keys of hashes to the earliest association seen so far.
+/// \param hash A hash.
+/// \param none The index that stands for no association.
+/// \return the association of \p hash in \p table, or \p none.
+static unsigned linkedAssoc(UintptrVoidTable *table, uint64_t hash, unsigned none) {
+  UintptrVoidTableEntry *entry = UintptrVoidTable_find(table, hashKey(hash));
+  return entry ? (unsigned)(uintptr_t)entry->value : none;
+}
+
+/// Link the associations, from the last one to the first.
+///
+/// \param links Receives the links; free them with freeAssocLinks().
+/// \param assocs The associations.
+/// \param count Their number.
+static void linkAssocs(AssocLinks *links, const GenericAssoc *assocs, unsigned count) {
+  size_t n = count ? count : 1;
+  links->wildcard = xcalloc(n, sizeof(bool));
+  links->nextFull = xmalloc(n * sizeof(unsigned));
+  links->nextReduced = xmalloc(n * sizeof(unsigned));
+  links->nextWildcard = xmalloc(n * sizeof(unsigned));
+  UintptrVoidTable full, reduced, wildcards;
+  UintptrVoidTable_init(&full);
+  UintptrVoidTable_init(&reduced);
+  UintptrVoidTable_init(&wildcards);
+  for (unsigned i = count; i-- > 0;) {
+    links->nextFull[i] = links->nextReduced[i] = links->nextWildcard[i] = count;
+    if (!assocs[i].type.type)
+      continue;
+    uint64_t f, r;
+    bool wildcard = QualType_compatibilityHashes(assocs[i].type, &f, &r);
+    links->wildcard[i] = wildcard;
+    links->nextReduced[i] = linkedAssoc(&reduced, r, count);
+    UintptrVoidTable_set(&reduced, hashKey(r), (void *)(uintptr_t)i);
+    links->nextWildcard[i] = linkedAssoc(&wildcards, r, count);
+    if (wildcard) {
+      UintptrVoidTable_set(&wildcards, hashKey(r), (void *)(uintptr_t)i);
+    } else {
+      links->nextFull[i] = linkedAssoc(&full, f, count);
+      UintptrVoidTable_set(&full, hashKey(f), (void *)(uintptr_t)i);
+    }
+  }
+  UintptrVoidTable_done(&full);
+  UintptrVoidTable_done(&reduced);
+  UintptrVoidTable_done(&wildcards);
+}
+
+/// \param links Links made by linkAssocs().
+static void freeAssocLinks(AssocLinks *links) {
+  free(links->wildcard);
+  free(links->nextFull);
+  free(links->nextReduced);
+  free(links->nextWildcard);
+}
+
+/// Check the type names of the associations of a generic selection, as Clang does: with a
+/// controlling expression, an incomplete type is `type 'T' in generic association incomplete`,
+/// a function type `... not an object type`, an array or qualified type (which the controlling
+/// expression's conversions never give) the warning `due to lvalue conversion of the controlling
+/// expression, association of type 'T' will never be selected because it is qualified` (`... of
+/// array type`); a variably modified type is `... is a variably modified type`; a type compatible
+/// with an earlier association's is `type 'T' in generic association compatible with previously
+/// specified type 'U'` with the note `compatible type 'U' specified here`, for each such pair in
+/// the order of the associations. Only types that share a hash are compared (see AssocLinks): a
+/// wildcard with every later type of its reduced hash, another type with the later types of its
+/// full hash that are not wildcards and the later wildcards of its reduced hash. Without
+/// wildcards the cost is linear in the number of associations of incompatible types; W
+/// wildcards add at most W comparisons per association.
+///
+/// \param s The state.
+/// \param hasControl Whether there is a controlling expression rather than a type name.
+/// \param assocs The associations.
+/// \param count Their number.
+/// \return false after an error.
+static bool
+checkAssociations(Sema *s, bool hasControl, const GenericAssoc *assocs, unsigned count) {
+  AssocLinks links;
+  linkAssocs(&links, assocs, count);
+  bool ok = true;
+  for (unsigned i = 0; i < count; ++i) {
+    QualType t = assocs[i].type;
+    if (!t.type)
+      continue;
+    SMLoc loc = assocs[i].typeRange.start;
+    TypeKind k = QualType_kind(t);
+    if (hasControl && (k == TY_VOID || (k != TY_FUNCTION && !QualType_isComplete(t)))) {
+      Sema_error(s, loc, "type %T in generic association incomplete", t);
+      ok = false;
+    } else if (hasControl && k == TY_FUNCTION) {
+      Sema_error(s, loc, "type %T in generic association not an object type", t);
+      ok = false;
+    } else if (Sema_isVariablyModified(t)) {
+      Sema_error(s, loc, "type %T in generic association is a variably modified type", t);
+      ok = false;
+    } else if (hasControl && (k == TY_ARRAY || QualType_quals(t))) {
+      Sema_warning(
+          s,
+          loc,
+          WARN_UNREACHABLE_GENERIC_ASSOC,
+          "due to lvalue conversion of the controlling expression, association of type %T will "
+          "never be selected because it is %s",
+          t,
+          k == TY_ARRAY ? "of array type" : "qualified");
+    }
+    // Two chains of later associations, merged in order: of a wildcard, its reduced hash's; of
+    // another type, its full hash's and its reduced hash's wildcards.
+    bool wildcard = links.wildcard[i];
+    unsigned a = wildcard ? links.nextReduced[i] : links.nextFull[i];
+    unsigned b = wildcard ? count : links.nextWildcard[i];
+    while (a < count || b < count) {
+      unsigned j;
+      if (a < b) {
+        j = a;
+        a = wildcard ? links.nextReduced[a] : links.nextFull[a];
+      } else {
+        j = b;
+        b = links.nextWildcard[b];
+      }
+      ++s->genericPairsCompared;
+      if (QualType_compatible(t, assocs[j].type)) {
+        Sema_error(
+            s,
+            assocs[j].typeRange.start,
+            "type %T in generic association compatible with previously specified type %T",
+            assocs[j].type,
+            t);
+        Sema_note(s, loc, "compatible type %T specified here", t);
+        ok = false;
+      }
+    }
+  }
+  freeAssocLinks(&links);
+  return ok;
+}
+
 Expr *Sema_actOnGeneric(
     Sema *s,
     SMLoc kwLoc,
@@ -293,11 +452,14 @@ Expr *Sema_actOnGeneric(
   QualType matched = controlType;
   if (control) {
     // The controlling expression takes its lvalue conversion; it is not evaluated.
+    Sema_warnUnevaluatedSideEffects(s, control);
     Expr *converted = Sema_defaultConversion(s, control);
     if (!converted)
       return NULL;
     matched = converted->type;
   }
+  if (!checkAssociations(s, control != NULL, assocs, count))
+    return NULL;
   unsigned selected = count;
   unsigned dflt = count;
   for (unsigned i = 0; i < count && selected == count; ++i) {
@@ -376,9 +538,8 @@ Expr *Sema_actOnVaArg(Sema *s, SMLoc kwLoc, Expr *list, QualType type, SMLoc end
     list = Sema_defaultConversion(s, list);
     if (!list)
       return NULL;
-  } else if (list->category != VALUE_LVALUE) {
+  } else if (!Sema_checkModifiableLvalue(s, list, kwLoc)) {
     // `va_arg` modifies it.
-    SourceMgr_reportError(s->sm, kwLoc, "expression is not assignable");
     return NULL;
   }
   if (!QualType_isSame(vaList, list->type)) {
@@ -395,12 +556,31 @@ Expr *Sema_actOnVaArg(Sema *s, SMLoc kwLoc, Expr *list, QualType type, SMLoc end
   return Sema_finishExpr(e);
 }
 
+/// Append the name of a structure or union as Clang's diagnostics about `__builtin_offsetof` spell
+/// it (its declaration's name): the tag without its keyword, or for an anonymous one `struct
+/// (unnamed at t.c:1:8)`.
+///
 /// \param t A structure or union type.
-/// \return its name as Clang's diagnostics about `__builtin_offsetof` spell it: the tag without
-///   its keyword.
-static const char *recordName(QualType t) {
+/// \param out Receives the name.
+static void appendRecordName(QualType t, StringBuffer *out) {
   const UniqString *tag = TagType_tag(t);
-  return tag ? tag->data : "";
+  if (tag) {
+    StringBuffer_append(out, tag->data);
+    return;
+  }
+  // The type's spelling, `struct (unnamed struct at t.c:1:8)`, without the second keyword.
+  StringBuffer type;
+  StringBuffer_init(&type);
+  QualType_print(QualType_unqualified(t), &type);
+  const char *unnamed = strstr(type.data, "(unnamed ");
+  const char *at = unnamed ? strstr(unnamed, " at ") : NULL;
+  if (at) {
+    StringBuffer_appendSubstring(out, type.data, 0, (size_t)(unnamed - type.data) + 9);
+    StringBuffer_append(out, at + 1);
+  } else {
+    StringBuffer_append(out, type.data);
+  }
+  StringBuffer_done(&type);
 }
 
 Expr *Sema_actOnOffsetOf(
@@ -461,12 +641,12 @@ Expr *Sema_actOnOffsetOf(
     size_t depth = 0;
     uint64_t bits = 0;
     if (!RecordType_findMember(cur, part->name->name, path, 260, &depth, &bits)) {
+      StringBuffer name;
+      StringBuffer_init(&name);
+      appendRecordName(cur, &name);
       SourceMgr_reportError(
-          s->sm,
-          kwLoc,
-          "no member named '%s' in '%s'",
-          part->name->name->str.data,
-          recordName(cur));
+          s->sm, kwLoc, "no member named '%s' in '%s'", part->name->name->str.data, name.data);
+      StringBuffer_done(&name);
       goto done;
     }
     for (size_t j = 0; j < depth; ++j) {

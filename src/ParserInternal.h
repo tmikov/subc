@@ -89,6 +89,20 @@ SMRange Parser_consume(Parser *p);
 /// \return whether it was.
 bool Parser_tryConsume(Parser *p, int kind);
 
+/// Put the keyword \p name before the current token, as the current token, at \p range: Clang's
+/// recovery from a typo of the keyword (see Sema_actOnIdentifier()).
+///
+/// \param p The parser.
+/// \param name The keyword.
+/// \param range Where the identifier it replaces was written.
+void Parser_synthesizeKeyword(Parser *p, const char *name, SMRange range);
+
+/// Parse a cast-expression (C11 6.5.4), the current token its first.
+///
+/// \param p The parser.
+/// \return the expression, or NULL after an error.
+Expr *Parser_parseCastExpression(Parser *p);
+
 /// Make the current token a synthesized `;` (Clang's recovery after a structure, union or
 /// enumeration specifier that a `;` should follow): Parser_tok() gives a `;` at the place of the
 /// current token, whose consumption reads nothing; the current token follows it. Nothing happens

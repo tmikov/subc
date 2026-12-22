@@ -129,6 +129,10 @@ void RecordType_setTransparentUnion(QualType t);
 ///   (see RecordType_setTransparentUnion()).
 bool RecordType_isTransparentUnion(QualType t);
 
+/// \param t A type whose canonical type is a complete structure or union type.
+/// \return whether its definition has the `packed` attribute.
+bool RecordType_isPacked(QualType t);
+
 /// \param t A type whose canonical type is a complete structure or union type (a TY_ALIGNED one
 ///   looked through).
 /// \return the number of its members, unnamed bit-fields and anonymous members included.

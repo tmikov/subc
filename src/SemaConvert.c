@@ -174,11 +174,7 @@ static ScalarClass scalarClass(QualType t) {
   }
 }
 
-/// \param a A pointer type.
-/// \param b A pointer type.
-/// \return whether they are the same but for the qualifiers at each level of pointers (Clang's
-///   hasCvrSimilarType()).
-static bool cvrSimilar(QualType a, QualType b) {
+bool Sema_cvrSimilar(QualType a, QualType b) {
   for (;;) {
     a = QualType_unqualified(QualType_canonical(a));
     b = QualType_unqualified(QualType_canonical(b));
@@ -198,7 +194,7 @@ CastKind Sema_prepareScalarCast(Sema *s, Expr **e, QualType to) {
   switch (src) {
   case SCALAR_POINTER:
     if (dst == SCALAR_POINTER)
-      return cvrSimilar(from, to) ? CAST_NOOP : CAST_BITCAST;
+      return Sema_cvrSimilar(from, to) ? CAST_NOOP : CAST_BITCAST;
     if (dst == SCALAR_BOOL)
       return CAST_POINTER_TO_BOOLEAN;
     return CAST_POINTER_TO_INTEGRAL;
@@ -284,35 +280,40 @@ CastKind Sema_prepareScalarCast(Sema *s, Expr **e, QualType to) {
   return CAST_NOOP;
 }
 
-Expr *Sema_convertImplicitly(Sema *s, Expr *e, QualType to) {
-  if (QualType_isSame(e->type, to))
-    return e;
-  if (QualType_kind(to) == TY_VOID)
-    return Sema_implicitCast(s, e, to, CAST_TO_VOID);
-  if (!Sema_isScalarType(to) || !Sema_isScalarType(e->type))
-    return e;
-  // Neither a pointer to and from a floating value nor a complex value to a pointer converts.
-  bool toPtr = isPointerLike(to), fromPtr = isPointerLike(e->type);
-  if ((toPtr && !fromPtr && !QualType_isIntegerType(e->type)) ||
-      (fromPtr && !toPtr && !QualType_isIntegerType(to)))
-    return e;
-  CastKind kind = Sema_prepareScalarCast(s, &e, to);
-  return Sema_implicitCast(s, e, to, kind);
+NullPointerKind Sema_nullPointerKind(Sema *s, const Expr *e) {
+  // As Clang's isNullPointerConstant(): parentheses, implicit conversions, the selected operand of
+  // `_Generic` and `__builtin_choose_expr`, and a cast of an integer to an unqualified `void *`
+  // are looked through.
+  for (;;) {
+    if (e->kind == EXPR_PAREN) {
+      e = e->u.paren.sub;
+    } else if (e->kind == EXPR_IMPLICIT_CAST) {
+      e = e->u.cast.operand;
+    } else if (e->kind == EXPR_GENERIC) {
+      e = e->u.generic.assocs[e->u.generic.selected].expr;
+    } else if (e->kind == EXPR_CHOOSE) {
+      e = e->u.choose.chooseLhs ? e->u.choose.lhs : e->u.choose.rhs;
+    } else if (
+        e->kind == EXPR_CAST && QualType_kind(e->type) == TY_POINTER &&
+        QualType_kind(PointerType_pointee(e->type)) == TY_VOID &&
+        QualType_quals(PointerType_pointee(e->type)) == 0 &&
+        QualType_isIntegerType(e->u.cast.operand->type)) {
+      e = e->u.cast.operand;
+    } else {
+      break;
+    }
+  }
+  if (!QualType_isIntegerType(e->type))
+    return NULL_POINTER_NONE;
+  ConstValue v;
+  if (!Sema_isIntegerConstantExpr(s, e, &v) || !ConstValue_isKnown(&v) ||
+      !Int128_isZero(ConstValue_int(&v)))
+    return NULL_POINTER_NONE;
+  return e->kind == EXPR_INT_LITERAL ? NULL_POINTER_ZERO_LITERAL : NULL_POINTER_ZERO_EXPRESSION;
 }
 
 bool Sema_isNullPointerConstant(Sema *s, const Expr *e) {
-  e = Expr_ignoreParens(e);
-  // `(void *)0`: the cast of an integer constant expression of value 0 to an unqualified
-  // `void *`.
-  if (e->kind == EXPR_CAST && QualType_kind(e->type) == TY_POINTER &&
-      QualType_kind(PointerType_pointee(e->type)) == TY_VOID &&
-      QualType_quals(PointerType_pointee(e->type)) == 0)
-    e = Expr_ignoreParens(e->u.cast.operand);
-  if (!QualType_isIntegerType(e->type))
-    return false;
-  ConstValue v;
-  return Sema_isIntegerConstantExpr(s, e, &v) && ConstValue_isKnown(&v) &&
-      Int128_isZero(ConstValue_int(&v));
+  return Sema_nullPointerKind(s, e) != NULL_POINTER_NONE;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -332,6 +333,45 @@ static bool unionHasMemberOfType(Sema *s, QualType u, QualType t) {
       return true;
   }
   return false;
+}
+
+/// Clang's warnings about a cast between a pointer and an integer of another size: from a
+/// pointer to a smaller integer type (not `_Bool`), `cast to smaller integer type 'int' from 'int
+/// *'`; from a smaller integer that is not a constant, `_Bool` or an enumeration, to a pointer,
+/// `cast to 'int *' from smaller integer type 'int'`; at the `(`.
+///
+/// \param s The state.
+/// \param lparenLoc The `(` of the cast.
+/// \param operand The operand, converted.
+/// \param from The operand's type.
+/// \param to The type cast to.
+static void
+warnPointerIntegerCast(Sema *s, SMLoc lparenLoc, const Expr *operand, QualType from, QualType to) {
+  bool toPtr = isPointerLike(to), fromPtr = isPointerLike(from);
+  if (toPtr && QualType_isIntegerType(from)) {
+    TypeKind k = QualType_kind(from);
+    ConstValue v;
+    if (k != TY_BOOL && k != TY_ENUM && QualType_sizeOf(to) > QualType_sizeOf(from) &&
+        !Sema_isIntegerConstantExpr(s, operand, &v)) {
+      Sema_warning(
+          s,
+          lparenLoc,
+          WARN_INT_TO_POINTER_CAST,
+          "cast to %T from smaller integer type %T",
+          to,
+          from);
+    }
+  } else if (
+      fromPtr && !toPtr && QualType_kind(to) != TY_BOOL &&
+      QualType_sizeOf(from) > QualType_sizeOf(to)) {
+    Sema_warning(
+        s,
+        lparenLoc,
+        QualType_kind(to) == TY_ENUM ? WARN_POINTER_TO_ENUM_CAST : WARN_POINTER_TO_INT_CAST,
+        "cast to smaller integer type %T from %T",
+        to,
+        from);
+  }
 }
 
 Expr *Sema_actOnCast(Sema *s, SMLoc lparenLoc, QualType type, Expr *operand) {
@@ -395,6 +435,7 @@ Expr *Sema_actOnCast(Sema *s, SMLoc lparenLoc, QualType type, Expr *operand) {
       return NULL;
     }
     kind = QualType_isSame(from, to) ? CAST_NOOP : Sema_prepareScalarCast(s, &operand, to);
+    warnPointerIntegerCast(s, lparenLoc, operand, from, to);
   }
   SMRange range = {lparenLoc, operand->range.end};
   Expr *e = Expr_create(s->alloc, EXPR_CAST, to, range, lparenLoc);

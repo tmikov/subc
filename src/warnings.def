@@ -97,6 +97,9 @@ WARNING_KIND(WARN_LOGICAL_NOT_PARENTHESES, WARNING)
 WARNING_KIND(WARN_CONSTANT_LOGICAL_OPERAND, WARNING)
 /// The left operand of a comma has no effect.
 WARNING_KIND(WARN_UNUSED_VALUE, WARNING)
+/// `expression result unused; assign into a variable to force a volatile load`: the left
+/// operand of a comma is a `volatile` lvalue that is not converted to its value.
+WARNING_KIND(WARN_UNUSED_VOLATILE_LVALUE, WARNING)
 /// A comparison whose result is unused.
 WARNING_KIND(WARN_UNUSED_COMPARISON, WARNING)
 /// `2 ^ N` or `10 ^ N`, which may have meant a power.
@@ -224,5 +227,98 @@ WARNING_KIND(WARN_BUILTIN_REQUIRES_HEADER, WARNING)
 
 /// `aligning a value to 1 byte is a no-op` and its `__builtin_is_aligned` form.
 WARNING_KIND(WARN_ALIGNMENT_BUILTIN_USELESS, WARNING)
+
+/// `incompatible integer to pointer conversion ...` and `incompatible pointer to integer
+/// conversion ...` in an assignment conversion (Clang's -Wint-conversion, an error by default).
+WARNING_KIND(WARN_INT_CONVERSION, DEFAULT_ERROR)
+/// `incompatible function pointer types ...` (an error by default).
+WARNING_KIND(WARN_INCOMPATIBLE_FUNCTION_POINTER_TYPES, DEFAULT_ERROR)
+/// `incompatible pointer types ...` in an assignment conversion.
+WARNING_KIND(WARN_INCOMPATIBLE_POINTER_TYPES, EXT_WARN)
+/// `... discards qualifiers` and `... discards qualifiers in nested pointer types`.
+WARNING_KIND(WARN_DISCARDS_QUALIFIERS, EXT_WARN)
+/// `... converts between pointers to integer types with different sign` (or `where one is of
+/// the unique plain 'char' type and the other is not`).
+WARNING_KIND(WARN_POINTER_SIGN, EXT_WARN)
+/// `... converts between void pointer and function pointer`.
+WARNING_KIND(WARN_VOID_FUNCTION_POINTER_CONVERSION, EXTENSION)
+/// `expression which evaluates to zero treated as a null pointer constant of type 'T'`.
+WARNING_KIND(WARN_NON_LITERAL_NULL_CONVERSION, WARNING)
+/// `use of unary operator that may be intended as compound assignment (-=)`.
+WARNING_KIND(WARN_NOT_COMPOUND_ASSIGN, WARNING)
+/// `arithmetic on a pointer to void is a GNU extension`, its function type forms and `subscript
+/// of a pointer to void is a GNU extension` (Clang's -Wgnu-pointer-arith).
+WARNING_KIND(WARN_GNU_POINTER_ARITH, EXTENSION)
+/// `ISO C forbids taking the address of an expression of type 'void'`.
+WARNING_KIND(WARN_ADDRESS_OF_VOID, EXTENSION)
+/// `ISO C does not allow indirection on operand of type 'T'` (Clang's -Wvoid-ptr-dereference).
+WARNING_KIND(WARN_VOID_PTR_DEREFERENCE, EXT_WARN)
+/// `adding 'int' to a string does not append to the string`.
+WARNING_KIND(WARN_STRING_PLUS_INT, WARNING)
+/// `adding 'char' to a string pointer does not append to the string`.
+WARNING_KIND(WARN_STRING_PLUS_CHAR, WARNING)
+/// `arithmetic on a null pointer treated as a cast from integer to pointer is a GNU extension`.
+WARNING_KIND(WARN_GNU_NULL_POINTER_ARITH, EXTENSION)
+/// `comparison of distinct pointer types ('T' and 'U')`.
+WARNING_KIND(WARN_COMPARE_DISTINCT_POINTER_TYPES, EXT_WARN)
+/// `comparison between pointer and integer ('T' and 'U')`.
+WARNING_KIND(WARN_POINTER_INTEGER_COMPARE, EXT_WARN)
+/// `ordered comparison between pointer and integer ('T' and 'U')`, which has no group.
+WARNING_KIND(WARN_ORDERED_POINTER_INTEGER_COMPARE, EXT_WARN)
+/// `ordered comparison between pointer and zero ('T' and 'U') is an extension`.
+WARNING_KIND(WARN_ORDERED_POINTER_ZERO_COMPARE, EXTENSION)
+/// `ordered comparison of function pointers ('T' and 'U')`.
+WARNING_KIND(WARN_ORDERED_COMPARE_FUNCTION_POINTERS, EXT_WARN)
+/// `equality comparison between function pointer and void pointer ('T' and 'U')`.
+WARNING_KIND(WARN_FUNCTION_VOID_POINTER_COMPARE, EXTENSION)
+/// `comparing a pointer to a null character constant; did you mean to compare to (void *)0?`.
+WARNING_KIND(WARN_POINTER_COMPARE, WARNING)
+/// `pointer type mismatch ('T' and 'U')` of the conditional operator.
+WARNING_KIND(WARN_POINTER_TYPE_MISMATCH, EXT_WARN)
+/// `pointer/integer type mismatch in conditional expression ('T' and 'U')`.
+WARNING_KIND(WARN_CONDITIONAL_TYPE_MISMATCH, EXT_WARN)
+/// `C99 forbids conditional expressions with only one void side`.
+WARNING_KIND(WARN_CONDITIONAL_ONE_VOID, EXTENSION)
+/// `ISO C does not support '~' for complex conjugation of 'T'` and `ISO C does not support
+/// '++'/'--' on complex integer type 'T'`.
+WARNING_KIND(WARN_COMPLEX_EXTENSION, EXTENSION)
+/// `cast to smaller integer type 'int' from 'int *'`.
+WARNING_KIND(WARN_POINTER_TO_INT_CAST, WARNING)
+/// `cast to smaller integer type 'enum E' from 'int *'`.
+WARNING_KIND(WARN_POINTER_TO_ENUM_CAST, WARNING)
+/// `cast to 'int *' from smaller integer type 'int'`.
+WARNING_KIND(WARN_INT_TO_POINTER_CAST, WARNING)
+/// `due to lvalue conversion of the controlling expression, association of type 'T' will never
+/// be selected because it is qualified` (`... of array type`).
+WARNING_KIND(WARN_UNREACHABLE_GENERIC_ASSOC, WARNING)
+/// `expression with side effects has no effect in an unevaluated context`.
+WARNING_KIND(WARN_UNEVALUATED_EXPRESSION, WARNING)
+/// `sizeof on pointer operation will return size of 'int *' instead of 'int[3]'`.
+WARNING_KIND(WARN_SIZEOF_ARRAY_DECAY, WARNING)
+/// `implicit conversion from 'int' to 'char' changes value from 300 to 44`.
+WARNING_KIND(WARN_CONSTANT_CONVERSION, WARNING)
+/// `implicit conversion from 'int' to 'float' changes value from 16777217 to 16777216`.
+WARNING_KIND(WARN_IMPLICIT_CONST_INT_FLOAT_CONVERSION, WARNING)
+/// `implicit truncation from 'int' to bit-field changes value from 4 to -4`.
+WARNING_KIND(WARN_BITFIELD_CONSTANT_CONVERSION, WARNING)
+/// `implicit truncation from 'int' to a one-bit wide bit-field changes value from 1 to -1`.
+WARNING_KIND(WARN_SINGLE_BIT_BITFIELD_CONSTANT_CONVERSION, WARNING)
+/// `implicit conversion from enumeration type 'enum E' to different enumeration type 'enum F'`.
+WARNING_KIND(WARN_ENUM_CONVERSION, WARNING)
+/// `address of 'g' will always evaluate to 'true'` and its function form.
+WARNING_KIND(WARN_POINTER_BOOL_CONVERSION, WARNING)
+/// `comparison of address of 'g' equal to a null pointer is always false` and its kin.
+WARNING_KIND(WARN_TAUTOLOGICAL_POINTER_COMPARE, WARNING)
+/// `division by zero is undefined` and `remainder by zero is undefined`.
+WARNING_KIND(WARN_DIVISION_BY_ZERO, WARNING)
+/// `shift count >= width of type`.
+WARNING_KIND(WARN_SHIFT_COUNT_OVERFLOW, WARNING)
+/// `shift count is negative`.
+WARNING_KIND(WARN_SHIFT_COUNT_NEGATIVE, WARNING)
+/// `shifting a negative signed value is undefined`.
+WARNING_KIND(WARN_SHIFT_NEGATIVE_VALUE, WARNING)
+/// `array index 5 is past the end of the array (that has type 'int[4]')` and `array index -1 is
+/// before the beginning of the array`.
+WARNING_KIND(WARN_ARRAY_BOUNDS, WARNING)
 
 #undef WARNING_KIND

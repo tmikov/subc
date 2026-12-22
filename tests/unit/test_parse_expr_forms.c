@@ -299,6 +299,45 @@ static void testImplicitConversions(void) {
   };
   checkForms(decls, rows, sizeof(rows) / sizeof(rows[0]), true);
 }
+/// The trees of the assignment conversion, as Clang 18's AST has them: a `(void *)0` assigned to
+/// another pointer is NullToPointer, the `void *` operand of `?:` with an object pointer only
+/// gains the other's qualifiers (NoOp), and an argument of a transparent union initializes the
+/// first member that takes it (`0` the `long` member before the pointer, by an integral
+/// conversion).
+static void testAssignmentConversions(void) {
+  static const char decls[] =
+      "typedef union { long n; int *ptr; } U __attribute__((transparent_union)); int tu(U); "
+      "void *v; int *p; const int *cp; int i;";
+  static const FormRow rows[] = {
+      {"p = (void *)0", "(= p (implicit int * NullToPointer (cast void * 0)))", "rvalue", "int *"},
+      {"1 ? v : cp",
+       "(?: 1 (implicit const void * NoOp (implicit void * LValueToRValue v)) (implicit const "
+       "void * BitCast (implicit const int * LValueToRValue cp)))",
+       "rvalue",
+       "const void *"},
+      {"tu(0)",
+       "(call (implicit int (*)(U) FunctionToPointerDecay tu) (union U #0 (implicit long "
+       "IntegralCast 0)))",
+       "rvalue",
+       "int"},
+      {"tu(v)",
+       "(call (implicit int (*)(U) FunctionToPointerDecay tu) (union U #1 (implicit int * "
+       "BitCast (implicit void * LValueToRValue v))))",
+       "rvalue",
+       "int"},
+      {"tu(p)",
+       "(call (implicit int (*)(U) FunctionToPointerDecay tu) (union U #1 (implicit int * "
+       "LValueToRValue p)))",
+       "rvalue",
+       "int"},
+      {"tu(i)",
+       "(call (implicit int (*)(U) FunctionToPointerDecay tu) (union U #0 (implicit long "
+       "IntegralCast (implicit int LValueToRValue i))))",
+       "rvalue",
+       "int"},
+  };
+  checkForms(decls, rows, sizeof(rows) / sizeof(rows[0]), true);
+}
 
 /// The kind of every cast: to and from pointers, integers, floating and complex types, `_Bool`,
 /// `void`, a union (GNU) and the same structure; with the conversion Clang makes before it.
@@ -824,9 +863,46 @@ static void testEvaluationCost(void) {
     ParserFixture_init(&f, "x86_64-linux-gnu", src.data);
     StringBuffer_done(&src);
     ParserFixture_parse(&f);
-    ParserFixture_expectDiags(&f, "");
+    // Each cast of the second chain between `char` and `char *` draws Clang's warning about the
+    // sizes; the others are quiet.
+    if (k != 1)
+      ParserFixture_expectDiags(&f, "");
     printf("  %s x 2000: %zu nodes evaluated\n", pairs[k], f.sema.evaluatedNodes);
     TEST_ASSERT(f.sema.evaluatedNodes < 10 * 4000, "linear in the length of the chain");
+    ParserFixture_done(&f);
+  }
+}
+
+/// The associations of `_Generic` are compared for compatibility only with the later ones whose
+/// types may be compatible with theirs: thousands of incompatible types cost a number of
+/// comparisons linear in their number, whether they differ in a structure, in the parameters of
+/// a function or in the size of an array; a type compatible with types of all sizes or
+/// parameters (here a function without a prototype, compatible with none of them as `char` is
+/// promoted) adds one comparison per association.
+static void testGenericAssociationCost(void) {
+  enum { COUNT = 4000 };
+  static const char *const forms[] = {
+      ", struct s%u *: 0",
+      ", void (*)(struct s%u *): 0",
+      ", int (*)[%u + 1]: 0",
+      ", void (*)(char, struct s%u *): 0",
+  };
+  for (size_t k = 0; k < sizeof(forms) / sizeof(forms[0]); ++k) {
+    StringBuffer src;
+    StringBuffer_init(&src);
+    for (unsigned i = 0; i < COUNT; ++i)
+      StringBuffer_appendSprintf(&src, "struct s%u;\n", i);
+    StringBuffer_append(&src, "int x = _Generic(0");
+    for (unsigned i = 0; i < COUNT; ++i)
+      StringBuffer_appendSprintf(&src, forms[k], i);
+    StringBuffer_append(&src, k == 3 ? ", void (*)(): 0, int: 1);\n" : ", int: 1);\n");
+    ParserFixture f;
+    ParserFixture_init(&f, "x86_64-linux-gnu", src.data);
+    StringBuffer_done(&src);
+    ParserFixture_parse(&f);
+    ParserFixture_expectDiags(&f, "");
+    printf("  form %zu x %u: %zu pairs compared\n", k, COUNT, f.sema.genericPairsCompared);
+    TEST_ASSERT(f.sema.genericPairsCompared < 10 * COUNT, "linear in the number of associations");
     ParserFixture_done(&f);
   }
 }
@@ -909,7 +985,9 @@ int test_parse_expr_forms_main(void) {
   testStringTypes();
   testTypeofSpelling();
   testTypecheckedBuiltins();
+  testAssignmentConversions();
   testEvaluationCost();
+  testGenericAssociationCost();
   testStackPerLevel();
   return 0;
 }

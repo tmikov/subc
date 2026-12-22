@@ -551,9 +551,12 @@ static Expr *parseCastExpression(Parser *p) {
   for (size_t i = ParserStack_count(stack, sizeof(PendingPrefix)); i-- > base;) {
     const PendingPrefix *pp = &((const PendingPrefix *)stack->data)[i];
     switch (pp->kind) {
-    case PREFIX_UNARY:
-      e = Sema_actOnUnary(p->sema_, pp->op, pp->loc, e);
+    case PREFIX_UNARY: {
+      // Clang tells `*` it is the operand of `&` when no parentheses separate them.
+      bool addressOf = i > base && pp[-1].kind == PREFIX_UNARY && pp[-1].op == EXPR_OP_ADDR;
+      e = Sema_actOnUnary(p->sema_, pp->op, pp->loc, e, addressOf);
       break;
+    }
     case PREFIX_CAST:
       e = pp->typeOk ? Sema_actOnCast(p->sema_, pp->loc, pp->type, e) : NULL;
       break;
@@ -562,7 +565,7 @@ static Expr *parseCastExpression(Parser *p) {
       e = Sema_actOnTraitExpr(p->sema_, pp->spelling, pp->loc, e);
       break;
     case PREFIX_EXTENSION:
-      e = Sema_actOnUnary(p->sema_, EXPR_OP_EXTENSION, pp->loc, e);
+      e = Sema_actOnUnary(p->sema_, EXPR_OP_EXTENSION, pp->loc, e, false);
       SourceMgr_popExtensionsSilenced(p->sm_);
       break;
     }
@@ -734,6 +737,10 @@ static Expr *parseBinary(Parser *p, int minPrec) {
   while (opCount(p) > opBase)
     reduce(p);
   return popOperand(p);
+}
+
+Expr *Parser_parseCastExpression(Parser *p) {
+  return parseCastExpression(p);
 }
 
 Expr *Parser_parseExpression(Parser *p) {

@@ -124,10 +124,9 @@ static BuiltinId calledBuiltin(const Expr *e) {
 /// \param e A node.
 /// \return the number of its children that the walk visits: none for `sizeof` and `_Alignof`,
 ///   whose operand is not evaluated and does not matter to Clang's CheckICE() but for its type;
-///   only the selected association of `_Generic` and the chosen operand of
-///   `__builtin_choose_expr`; the indexes of `__builtin_offsetof`; the arguments of
-///   `__builtin_expect` and of the alignment builtins and the operand of `__builtin_constant_p`
-///   among calls.
+///   only the selected association of `_Generic` and the chosen operand of `__builtin_choose_expr`;
+///   the indexes of `__builtin_offsetof`; the arguments of `__builtin_expect` and of the alignment
+///   builtins and the operand of `__builtin_constant_p` among calls.
 static unsigned childCount(const Expr *e) {
   switch (e->kind) {
   case EXPR_UNARY:
@@ -594,7 +593,7 @@ static void traitNode(Evaluation *ev, const Expr *e, bool evaluated, NodeResult 
   r->hasValue = true;
   if (k != TY_VOID && k != TY_FUNCTION) {
     if (e->kind == EXPR_ALIGNOF) {
-      value = QualType_alignOf(t);
+      value = e->u.trait.declAlign ? e->u.trait.declAlign : QualType_alignOf(t);
     } else if (!QualType_hasConstantSize(t) || QualType_isTooLarge(t)) {
       r->ice = ICE_NO;
       r->hasValue = false;
@@ -739,6 +738,7 @@ nodeResult(Evaluation *ev, const Expr *e, bool evaluated, const NodeResult *kids
   case EXPR_ASSIGN:
   case EXPR_VA_ARG:
   case EXPR_PREDEFINED:
+  case EXPR_TRANSPARENT_UNION:
     // An object, or an operation on one: not a constant.
     r->ice = ICE_NO;
     r->hasValue = false;

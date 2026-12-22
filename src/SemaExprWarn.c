@@ -7,8 +7,11 @@
 #include "SemaExprInternal.h"
 
 #include "StringBuffer.h"
+#include "xmalloc.h"
 
 #include <assert.h>
+#include <stdlib.h>
+#include <string.h>
 
 /// Report a warning with notes at the same location, all dropped together.
 ///
@@ -410,8 +413,20 @@ void Sema_warnUnusedLeft(Sema *s, const Expr *lhs) {
     else
       break;
   }
+  // Clang points at the `]` of a subscript.
+  SMLoc loc = e->kind == EXPR_SUBSCRIPT ? e->u.subscript.rbracketLoc : e->loc;
+  // An lvalue left as it is, `volatile` and not an array: a `volatile void` one, as `*p`.
+  if (e->category == VALUE_LVALUE && (QualType_quals(e->type) & QUAL_VOLATILE) &&
+      QualType_kind(e->type) != TY_ARRAY) {
+    SourceMgr_reportWarning(
+        s->sm,
+        loc,
+        WARN_UNUSED_VOLATILE_LVALUE,
+        "expression result unused; assign into a variable to force a volatile load");
+    return;
+  }
   SourceMgr_reportWarning(
-      s->sm, e->loc, WARN_UNUSED_VALUE, "left operand of comma operator has no effect");
+      s->sm, loc, WARN_UNUSED_VALUE, "left operand of comma operator has no effect");
 }
 
 void Sema_warnShiftOverflow(Sema *s, SMLoc opLoc, const Expr *lhs, const Expr *rhs) {
@@ -429,4 +444,130 @@ void Sema_warnShiftOverflow(Sema *s, SMLoc opLoc, const Expr *lhs, const Expr *r
   ConstProblem_formatShiftOverflowWarning(&detail, &msg);
   SourceMgr_reportWarning(s->sm, opLoc, WARN_SHIFT_OVERFLOW, "%s", msg.data);
   StringBuffer_done(&msg);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Side effects in unevaluated operands
+
+/// The most nodes the search for side effects keeps waiting on its stack at once before it uses
+/// the heap.
+#define SIDE_EFFECT_STACK 64
+
+/// \param s The state.
+/// \param e An expression.
+/// \return whether it has side effects as Clang's HasSideEffects() decides it without the
+///   possible ones: an assignment, `++`, `--`, `__builtin_va_arg` or an atomic builtin reached
+///   through any operand (other calls are not side effects), the selected association of `_Generic`
+///   and the chosen operand of
+///   `__builtin_choose_expr` alone, not the operands of `sizeof` and `_Alignof`; a node from a
+///   macro expansion has none.
+static bool hasSideEffects(Sema *s, const Expr *e) {
+  const Expr *local[SIDE_EFFECT_STACK];
+  const Expr **stack = local;
+  size_t count = 0, capacity = SIDE_EFFECT_STACK;
+  bool found = false;
+  stack[count++] = e;
+  while (count && !found) {
+    e = stack[--count];
+    if (inMacro(s, e->loc))
+      continue;
+    const Expr *kids[3] = {NULL, NULL, NULL};
+    const Expr *const *more = NULL;
+    unsigned moreCount = 0;
+    switch (e->kind) {
+    case EXPR_ASSIGN:
+    case EXPR_VA_ARG:
+      found = true;
+      continue;
+    case EXPR_UNARY:
+      switch (e->u.unary.op) {
+      case EXPR_OP_PRE_INC:
+      case EXPR_OP_PRE_DEC:
+      case EXPR_OP_POST_INC:
+      case EXPR_OP_POST_DEC:
+        found = true;
+        continue;
+      default:
+        kids[0] = e->u.unary.operand;
+        break;
+      }
+      break;
+    case EXPR_PAREN:
+      kids[0] = e->u.paren.sub;
+      break;
+    case EXPR_CAST:
+    case EXPR_IMPLICIT_CAST:
+      kids[0] = e->u.cast.operand;
+      break;
+    case EXPR_BINARY:
+      kids[0] = e->u.binary.lhs;
+      kids[1] = e->u.binary.rhs;
+      break;
+    case EXPR_CONDITIONAL:
+      kids[0] = e->u.conditional.cond;
+      kids[1] = e->u.conditional.lhs;
+      kids[2] = e->u.conditional.rhs;
+      break;
+    case EXPR_SUBSCRIPT:
+      kids[0] = e->u.subscript.lhs;
+      kids[1] = e->u.subscript.rhs;
+      break;
+    case EXPR_MEMBER:
+      kids[0] = e->u.member.base;
+      break;
+    case EXPR_CALL: {
+      // The atomic builtins are Clang's AtomicExpr, which has side effects.
+      const Decl *b = Expr_builtinCallee(e);
+      if (b &&
+          (strncmp(Decl_name(b), "__atomic_", 9) == 0 ||
+           strncmp(Decl_name(b), "__c11_atomic_", 13) == 0)) {
+        found = true;
+        continue;
+      }
+      kids[0] = e->u.call.callee;
+      more = (const Expr *const *)e->u.call.args;
+      moreCount = e->u.call.argCount;
+      break;
+    }
+    case EXPR_GENERIC:
+      kids[0] = e->u.generic.assocs[e->u.generic.selected].expr;
+      break;
+    case EXPR_CHOOSE:
+      kids[0] = e->u.choose.chooseLhs ? e->u.choose.lhs : e->u.choose.rhs;
+      break;
+    case EXPR_TRANSPARENT_UNION:
+      kids[0] = e->u.unionArg.operand;
+      break;
+    default:
+      continue;
+    }
+    if (count + 3 + moreCount > capacity) {
+      size_t grown = (count + 3 + moreCount) * 2;
+      const Expr **heap = xmalloc(grown * sizeof(const Expr *));
+      memcpy(heap, stack, count * sizeof(const Expr *));
+      if (stack != local)
+        free(stack);
+      stack = heap;
+      capacity = grown;
+    }
+    for (unsigned i = 0; i < 3; ++i) {
+      if (kids[i])
+        stack[count++] = kids[i];
+    }
+    for (unsigned i = 0; i < moreCount; ++i)
+      stack[count++] = more[i];
+  }
+  if (stack != local)
+    free(stack);
+  return found;
+}
+
+void Sema_warnUnevaluatedSideEffects(Sema *s, const Expr *e) {
+  if (hasSideEffects(s, e)) {
+    SourceMgr_reportWarning(
+        s->sm,
+        Sema_exprLoc(e),
+        WARN_UNEVALUATED_EXPRESSION,
+        "expression with side effects has no effect in an unevaluated context");
+  }
 }

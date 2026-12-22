@@ -161,14 +161,17 @@ static bool parseDeclarationAfterDeclarator(Parser *p, const DeclSpec *ds, Decla
       Sema_actOnInitializer(p->sema_, decl, NULL);
     } else {
       unsigned unsupported = p->unsupported_;
+      // An initializer is evaluated, unlike the constant expressions of declarations.
+      bool evaluated = Sema_setEvaluated(p->sema_, true);
       Expr *init = Parser_parseAssignmentExpression(p);
-      if (init) {
+      if (init)
         Sema_actOnInitializer(p->sema_, decl, init);
-      } else if (p->unsupported_ != unsupported) {
+      Sema_setEvaluated(p->sema_, evaluated);
+      if (!init && p->unsupported_ != unsupported) {
         // A form not supported yet: the initializer is taken as one whose value is not known.
         Parser_skipUntil(p, TOK_COMMA, 0, PARSER_SKIP_STOP_AT_SEMI | PARSER_SKIP_STOP_BEFORE_MATCH);
         Sema_actOnInitializer(p->sema_, decl, NULL);
-      } else {
+      } else if (!init) {
         // As Clang: the rest of the initializer, up to the `,` or `;` after it.
         Parser_skipUntil(p, TOK_COMMA, 0, PARSER_SKIP_STOP_AT_SEMI | PARSER_SKIP_STOP_BEFORE_MATCH);
         Sema_actOnInitializerError(p->sema_, decl);

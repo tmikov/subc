@@ -158,6 +158,99 @@ bool QualType_compatible(QualType a, QualType b) {
   }
 }
 
+/// \param h A hash.
+/// \param v A value.
+/// \return \p h with \p v mixed in (FNV-1a over the bytes of \p v).
+static uint64_t mixHash(uint64_t h, uint64_t v) {
+  for (unsigned i = 0; i < 8; ++i) {
+    h ^= (v >> (8 * i)) & 0xff;
+    h *= UINT64_C(0x100000001b3);
+  }
+  return h;
+}
+
+/// A type still to hash (see QualType_compatibilityHashes()).
+typedef struct {
+  QualType type;
+  /// Whether it is (in) a parameter: then only the full hash takes it.
+  bool param;
+} HashItem;
+
+bool QualType_compatibilityHashes(QualType t, uint64_t *full, uint64_t *reduced) {
+  uint64_t f = UINT64_C(0xcbf29ce484222325), r = f;
+  bool wildcard = false;
+  // The parameters make a tree of types: walk it off the machine stack.
+  size_t count = 0, capacity = 8;
+  HashItem *pending = xmalloc(capacity * sizeof(HashItem));
+  pending[count++] = (HashItem){t, false};
+  while (count) {
+    HashItem item = pending[--count];
+    QualType c = canonicalBase(item.type);
+    const Type *base = c.type;
+    if (enumIntegerType(base))
+      base = enumIntegerType(base);
+    uint64_t token = c.quals;
+    QualType next = {NULL, 0};
+    switch (base->kind) {
+    case TY_POINTER:
+    case TY_BLOCK_POINTER:
+      token = token * 64 + (uint64_t)base->kind;
+      next = base->u.pointer.pointee;
+      break;
+    case TY_ARRAY:
+      token = token * 64 + (uint64_t)base->kind;
+      if (base->u.array.bound == ARRAY_BOUND_CONSTANT)
+        f = mixHash(f, base->u.array.size);
+      else
+        wildcard = true;
+      next = base->u.array.elem;
+      break;
+    case TY_FUNCTION: {
+      token = token * 64 + (uint64_t)base->kind;
+      next = base->u.function.ret;
+      if (!base->u.function.prototyped) {
+        wildcard = true;
+        break;
+      }
+      f = mixHash(f, base->u.function.count * 2 + base->u.function.variadic);
+      size_t n = base->u.function.count;
+      if (count + n + 1 > capacity) {
+        while (count + n + 1 > capacity)
+          capacity *= 2;
+        pending = xrealloc(pending, capacity * sizeof(HashItem));
+      }
+      // Popped after the return type, the first parameter first.
+      for (size_t i = n; i-- > 0;) {
+        QualType param = base->u.function.params[i];
+        // A transparent union parameter is compatible with the types of its members.
+        if (RecordType_isTransparentUnion(param))
+          wildcard = true;
+        pending[count++] = (HashItem){param, true};
+      }
+      break;
+    }
+    default:
+      // The other types are compatible only with themselves.
+      token = (uint64_t)(uintptr_t)base * 8 + c.quals;
+      break;
+    }
+    f = mixHash(f, token);
+    if (!item.param)
+      r = mixHash(r, token);
+    if (next.type) {
+      if (count == capacity) {
+        capacity *= 2;
+        pending = xrealloc(pending, capacity * sizeof(HashItem));
+      }
+      pending[count++] = (HashItem){next, item.param};
+    }
+  }
+  free(pending);
+  *full = f;
+  *reduced = r;
+  return wildcard;
+}
+
 bool QualType_isSameIgnoringAlignment(QualType a, QualType b) {
   QualType ca = canonicalBase(a);
   QualType cb = canonicalBase(b);

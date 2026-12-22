@@ -449,6 +449,26 @@ bool QualType_isSameIgnoringAlignment(QualType a, QualType b);
 /// \return whether they are compatible; the order does not matter.
 bool QualType_compatible(QualType a, QualType b);
 
+/// Two hashes of what QualType_compatible() looks at, so that a set of types can be compared in
+/// groups that share a hash rather than in pairs (types that are not compatible may share one):
+/// - the full hash: the qualifiers at every level, the pointers, block pointers, arrays (and
+///   their constant sizes) and functions (the number of their parameters, whether variadic, and
+///   the parameters, adjusted and unqualified) down to the other types, an enumeration counting
+///   as its compatible integer type. It is the same for any two compatible types neither of
+///   which is a wildcard;
+/// - the reduced hash: the same with the sizes of arrays and the parameters of functions left
+///   out. It is the same for any two compatible types.
+///
+/// A wildcard is a type compatible with types of other full hashes: one that holds, anywhere,
+/// an array of unknown or variable size, a function without a prototype or a parameter of a
+/// transparent union type.
+///
+/// \param t A type.
+/// \param full Receives the full hash (must not be NULL).
+/// \param reduced Receives the reduced hash (must not be NULL).
+/// \return whether \p t is a wildcard.
+bool QualType_compatibilityHashes(QualType t, uint64_t *full, uint64_t *reduced);
+
 /// The composite type of two compatible types (C11 6.2.7p3), canonical (without typedef
 /// sugar), with \p b preferred where C11 leaves a choice, as Clang 18 merges types. An array
 /// has the constant bound of either, else the variable bound of either (\p b's of two), else
@@ -731,6 +751,13 @@ size_t FunctionType_paramCount(QualType t);
 /// \param i The index of a parameter, below FunctionType_paramCount().
 /// \return the canonical, adjusted type of the parameter.
 QualType FunctionType_param(QualType t, size_t i);
+
+/// \param t A type whose canonical type is a function type.
+/// \param i The index of a parameter, below FunctionType_paramCount().
+/// \return the adjusted type of the parameter with its sugar, as the function type that names it
+///   has it (the typedefs that name the function type looked through, as for
+///   FunctionType_returnAsWritten()).
+QualType FunctionType_paramAsWritten(QualType t, size_t i);
 
 /// \param t A type whose canonical type is a function type.
 /// \return whether its parameters end in `...`.

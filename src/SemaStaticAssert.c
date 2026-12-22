@@ -270,7 +270,10 @@ void Sema_actOnStaticAssert(Sema *s, SMLoc kwLoc, Expr *cond, const StringBuffer
   Sema_addTagChild(s, d);
 
   ConstValue v;
-  ConstStatus status = Sema_checkConstant(s, Sema_convertToBool(s, cond), CONST_STATIC_ASSERT, &v);
+  // The condition is a complete expression: Clang's warnings about its conversions come first.
+  Expr *truth = Sema_convertToBool(s, cond);
+  Sema_checkCompletedExpr(s, truth, kwLoc);
+  ConstStatus status = Sema_checkConstant(s, truth, CONST_STATIC_ASSERT, &v);
   if (status != CONST_STATUS_ICE && status != CONST_STATUS_FOLDED) {
     d->invalid = true;
     return;

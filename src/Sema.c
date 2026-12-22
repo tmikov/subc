@@ -43,10 +43,16 @@ void Sema_init(
   Scope_push(&s->scopes, SCOPE_FILE);
   PragmaPack_init(&s->pack, TypeTable_target(types));
   s->unevaluated = 0;
+  s->evaluated = false;
+  s->deferTypos_ = 0;
+  s->typosCorrected_ = 0;
+  GrowableBuffer_init(&s->deferredTypos_, 4 * sizeof(void *));
+  GrowableBuffer_init(&s->lateTypos_, 4 * sizeof(void *));
   GrowableBuffer_init(&s->evalFrames_, 64 * sizeof(void *));
   GrowableBuffer_init(&s->evalResults_, 4096);
   GrowableBuffer_init(&s->evalOverflows_, 4 * sizeof(void *));
   s->evaluatedNodes = 0;
+  s->genericPairsCompared = 0;
   Sema_initTags(s);
   s->builtinDecls_ = NULL;
   // Clang declares these first, in this order (`-ast-dump`).
@@ -60,6 +66,8 @@ void Sema_done(Sema *s) {
   GrowableBuffer_done(&s->evalFrames_);
   GrowableBuffer_done(&s->evalResults_);
   GrowableBuffer_done(&s->evalOverflows_);
+  GrowableBuffer_done(&s->deferredTypos_);
+  GrowableBuffer_done(&s->lateTypos_);
   PragmaPack_done(&s->pack);
   Scopes_done(&s->scopes);
   free(s->builtinDecls_);
@@ -117,15 +125,31 @@ static void errorNamed(Sema *s, const Decl *d, const char *format) {
 /// \param format The format.
 /// \param ap The arguments.
 static void formatWithTypes(StringBuffer *out, const char *format, va_list ap) {
+  // A type already given in the text gets no `aka` again, as in Clang.
+  QualType seen[4];
+  unsigned seenCount = 0;
   for (const char *p = format; *p; ++p) {
     if (*p != '%') {
       StringBuffer_pushBack(out, *p);
       continue;
     }
     switch (*++p) {
-    case 'T':
-      QualType_printQuoted(va_arg(ap, QualType), out);
+    case 'T': {
+      QualType t = va_arg(ap, QualType);
+      bool repeated = false;
+      for (unsigned i = 0; i < seenCount && !repeated; ++i)
+        repeated = QualType_equals(seen[i], t);
+      if (repeated) {
+        StringBuffer_pushBack(out, '\'');
+        QualType_print(t, out);
+        StringBuffer_pushBack(out, '\'');
+      } else {
+        QualType_printQuoted(t, out);
+        if (seenCount < sizeof seen / sizeof seen[0])
+          seen[seenCount++] = t;
+      }
       break;
+    }
     case 's':
       StringBuffer_append(out, va_arg(ap, const char *));
       break;
@@ -961,12 +985,6 @@ bool Sema_declare(Sema *s, Decl *d) {
   // the function's scope.
   assert(false && "declarations in a block are not parsed yet");
   return true;
-}
-
-unsigned Sema_setUnevaluated(Sema *s, unsigned depth) {
-  unsigned before = s->unevaluated;
-  s->unevaluated = depth;
-  return before;
 }
 
 void Sema_pushScope(Sema *s, ScopeKind kind) {

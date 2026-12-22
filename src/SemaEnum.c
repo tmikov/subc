@@ -201,6 +201,7 @@ void Sema_actOnEnumerator(Sema *s, Ident *id, SMRange range, Expr *value, const 
 
   Decl *d = Decl_create(s->alloc, DECL_ENUM_CONST, id, range, range, type);
   Decl_setEnumValue(d, s->types, type, v);
+  d->u.enumConst.enumType = f->type;
   if (!Sema_declare(s, d)) {
     f->lastConst = NULL;
     return;

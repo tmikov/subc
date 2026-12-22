@@ -120,7 +120,8 @@ argument type 'T' to unary expression`, except these, which are diagnostics only
 | `v + 1`, `v - v`, `v++`, `v += 1`, `v[0]` | arithmetic on a pointer to void is a GNU extension / arithmetic on pointers to void is a GNU extension (`v - v`) / subscript of a pointer to void is a GNU extension | Extension, -Wgnu-pointer-arith |
 | `fp + 1`, `f + 1`, `fp - fp`, `fp++` | arithmetic on a pointer to the function type 'void (void)' is a GNU extension / ... on pointers to the function type ... | Extension, -Wgnu-pointer-arith |
 | `sizeof(void-expr)`, `sizeof f` | invalid application of 'sizeof' to a void type / to a function type | Extension, -Wpointer-arith |
-| `*v` | silent (type `void`); `sizeof(*v)` then gives the sizeof-void Extension | |
+| `*v`, `*cv`, `*vv` (any qualifiers) | ISO C does not allow indirection on operand of type 'void *' (type `void`); not in an unevaluated operand (`sizeof(*v)`, `typeof(*v)`, the controlling expression of `_Generic`) and not as the direct operand of `&` (`&*v`; `&(*v)` warns); given in the constant expressions of declarations, in an unselected `_Generic` association and after `0 &&`; `__extension__` does not silence it. `sizeof(*v)` then gives the sizeof-void Extension | ExtWarn, -Wvoid-ptr-dereference |
+| `(*vv, 2)` (`volatile void`) | expression result unused; assign into a variable to force a volatile load (instead of the comma's `left operand ... has no effect`; at the right operand of a `?:`, as that warning) | Warning, -Wunused-volatile-lvalue |
 | `~cd`, `cd++` | ISO C does not support '~' for complex conjugation of '_Complex double' / ISO C does not support '++'/'--' on complex integer type '_Complex double' | Extension, -Wpedantic |
 | `i ?: 2` | use of GNU ?: conditional expression extension, omitting middle operand | Extension, -Wgnu-conditional-omitted-operand |
 | `(struct S)s` | C99 forbids casting nonscalar type 'struct S' to the same type | Extension, -Wpedantic |
@@ -144,11 +145,36 @@ argument type 'T' to unary expression`, except these, which are diagnostics only
 
 Every type constraint is checked in full (calls against prototypes, assignment constraints,
 `&` of a bit-field, unselected `_Generic` associations, the unchosen `__builtin_choose_expr`
-operand). Diagnostics that depend on a value are dropped: no `-Wliteral-conversion` /
-`-Wconstant-conversion` (`sizeof(c = 300)`, `sizeof((char){300})`), no `-Warray-bounds`
-(`sizeof(a[5])`), no tautological-compare, no shift or division-by-zero warning. Side effects
-give `-Wunevaluated-expression` in `sizeof`/`__typeof__`, but not in a prototype bound
-(`int a[n = 3]`: silent, 15.01).
+operand). Which value-based diagnostics are emitted depends on the diagnostic and on the
+context, not on one rule (measured with Clang 18 on the four targets):
+
+- Clang's "run-time behaviour" warnings (its `DiagRuntimeBehavior()`: `division by zero is
+  undefined`, `remainder by zero ...`, `shift count >= width of type`, `shift count is negative`,
+  `shifting a negative signed value is undefined`, `-Warray-bounds`) are given where they are
+  made, in a potentially evaluated expression: an initializer, including the operands of `&&`,
+  `||` and `?:` the condition leaves out, the unselected associations of `_Generic` and the
+  operand `__builtin_choose_expr` does not choose (`int y = _Generic(1, int: 1, default:
+  1 / 0);` warns). Never in `sizeof`, `__typeof__` or `_Alignof`, nor in the constant expressions
+  of declarations (array bounds, enumerators, bit-field widths, `_Static_assert`, prototype
+  bounds). `-Warray-bounds` follows Clang's CheckArrayAccess(): the operands of operators and
+  calls, and the whole initializer; a subscript that is the selected association of `_Generic`
+  is not looked at.
+- The conversion warnings (`-Wconstant-conversion`, `-Wliteral-conversion`, `-Wenum-conversion`,
+  `-Wpointer-bool-conversion`, `-Wbitfield-constant-conversion`, ...) are given once the
+  expression is complete, by a walk that follows the selected association of `_Generic` and the
+  chosen operand of `__builtin_choose_expr` alone (`(c = 300)` in an unselected one: no warning)
+  and does not enter `sizeof` and `_Alignof`. It also runs on the condition of `_Static_assert`,
+  where the warnings that are run-time behaviour (`-Wconstant-conversion`,
+  `-Wimplicit-const-int-float-conversion`) are not given but the others are (a floating literal
+  to `_Bool`, a bit-field, `converting the result of '?:' with integer constants to a boolean`).
+- Side effects (an assignment, `++`, `--`, `__builtin_va_arg`, an atomic builtin; not a call,
+  not from a macro) in `sizeof`, `_Alignof` and the controlling expression of `_Generic` give
+  `-Wunevaluated-expression`, at the operand; not in `__typeof__`; in a prototype bound only in
+  a `sizeof` there (`int a[n = 3]`: silent, 15.01; `int (*q)[sizeof(n = 1)]`: the warning).
+
+Whether a diagnostic is emitted is a separate question from whether constant evaluation visits
+the branch: the evaluation of an initializer folds only what the condition selects, whatever
+warnings the other operands drew when they were made.
 
 ### Static initializers (goal 5)
 
@@ -238,7 +264,7 @@ error.
   `_Complex double cd = {1, 2}`: Extension `complex initialization specifying real and
   imaginary components is an extension` (-Wcomplex-component-init).
 
-### Default-on implicit-conversion warnings (initializers, assignments, arguments; never in unevaluated operands)
+### Default-on implicit-conversion warnings (initializers, assignments, arguments; never in unevaluated operands, see above for the selected operands)
 
 | Text | Flag (kind) | Example |
 |---|---|---|

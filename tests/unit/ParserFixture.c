@@ -146,6 +146,13 @@ void ParserFixture_describeExpr(const Expr *e, bool implicit, StringBuffer *out)
   case EXPR_PREDEFINED:
     appendRange(e->range, out);
     return;
+  case EXPR_TRANSPARENT_UNION:
+    StringBuffer_append(out, "(union ");
+    QualType_print(e->type, out);
+    StringBuffer_appendSprintf(out, " #%zu ", e->u.unionArg.memberIndex);
+    ParserFixture_describeExpr(e->u.unionArg.operand, implicit, out);
+    StringBuffer_append(out, ")");
+    return;
   case EXPR_SUBSCRIPT:
     StringBuffer_append(out, "([] ");
     ParserFixture_describeExpr(e->u.subscript.lhs, implicit, out);

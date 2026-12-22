@@ -123,3 +123,12 @@ Decl *Scope_fileDecl(const Scopes *scopes, size_t i) {
   assert(i < scopes->fileDecls_.size && "index out of range");
   return scopes->fileDecls_.data[i];
 }
+
+size_t Scope_visibleCount(const Scopes *scopes) {
+  return scopes->visible_.size;
+}
+
+Decl *Scope_visible(const Scopes *scopes, size_t i) {
+  assert(i < scopes->visible_.size && "index out of range");
+  return scopes->visible_.data[i];
+}

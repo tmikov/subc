@@ -184,7 +184,7 @@ static COMPILER_NEVER_INLINE Expr *parseGeneric(Parser *p) {
     } else if (!Parser_isTypeNameStart(p, Parser_tok(p))) {
       SourceMgr_reportError(p->sm_, Parser_tokLoc(p), "expected a type");
       goto fail;
-    } else if (!parseTypeName(p, &a.type, NULL, NULL)) {
+    } else if (!parseTypeName(p, &a.type, &a.typeRange.start, NULL)) {
       goto fail;
     }
     a.typeRange.end = p->prevEnd_;
@@ -243,6 +243,8 @@ static COMPILER_NEVER_INLINE Expr *parseOffsetOf(Parser *p) {
   GrowableBuffer *stack = &p->offsetofParts_;
   size_t base = ParserStack_count(stack, sizeof(OffsetOfDesignator));
   Expr *result = NULL;
+  // An undeclared identifier in an index is reported once the operator is found valid.
+  size_t typoMark = Sema_beginDeferTypos(p->sema_);
   for (bool first = true;; first = false) {
     OffsetOfDesignator d;
     memset(&d, 0, sizeof(d));
@@ -283,6 +285,8 @@ static COMPILER_NEVER_INLINE Expr *parseOffsetOf(Parser *p) {
     result = Sema_actOnOffsetOf(p->sema_, kwLoc, type, parts, count, p->prevEnd_);
   }
 done:
+  if (Sema_endDeferTypos(p->sema_, typoMark, result != NULL))
+    result = NULL;
   ParserStack_truncate(stack, base, sizeof(OffsetOfDesignator));
   return result;
 }
@@ -393,6 +397,7 @@ Expr *Parser_parseParenExpression(Parser *p) {
     Sema_reportStatementExpression(p->sema_, br.openLoc, Parser_tokLoc(p));
     return skipToCloseParen(p, &br);
   }
+  p->parenStart_ = Parser_tokLoc(p);
   Expr *e = Parser_parseExpression(p);
   if (!e)
     return skipToCloseParen(p, &br);
@@ -545,7 +550,20 @@ Expr *Parser_parsePostfixExpression(Parser *p) {
           id->name->str.data);
       return NULL;
     }
-    e = Sema_actOnIdentifier(p->sema_, id, range, Parser_kind(p) == TOK_LPAREN);
+    IdentifierContext ctx = {
+        Parser_kind(p) == TOK_LPAREN, range.start == p->parenStart_, Parser_kind(p) == TOK_RPAREN};
+    const char *replacement;
+    e = Sema_actOnIdentifier(p->sema_, id, range, &ctx, &replacement);
+    if (replacement) {
+      // Clang takes the keyword its typo correction suggests in place of the identifier and
+      // parses the cast-expression again: a type specifier cannot start one.
+      if (strcmp(replacement, "sizeof") != 0 && strcmp(replacement, "_Alignof") != 0) {
+        SourceMgr_reportError(p->sm_, range.start, "expected expression");
+        return NULL;
+      }
+      Parser_synthesizeKeyword(p, replacement, range);
+      return Parser_parseCastExpression(p);
+    }
     break;
   }
   case TOK_LPAREN:

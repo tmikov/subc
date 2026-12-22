@@ -351,6 +351,47 @@ static Decl *sizedSyncBuiltin(Sema *s, const AtomicOp *op, QualType value, SMRan
   return Sema_lookupBuiltin(s, id, range);
 }
 
+/// The type an argument of an `__atomic_*` call other than the address takes, as Clang's
+/// BuildAtomicExpr() converts them: the value of a `_n` form or of `store`, `exchange` and the
+/// arithmetic, the value type (`ptrdiff_t` for arithmetic on a pointer); the value of the other
+/// forms, a pointer to it, or the address argument's type; the `weak` flag of
+/// `compare_exchange`, `_Bool`; the memory orders, `int`.
+///
+/// \param s The state.
+/// \param op The operation.
+/// \param i The index of the argument, from 1.
+/// \param value The value type.
+/// \param address The type of the address argument.
+/// \return the type.
+static QualType
+atomicArgType(Sema *s, const AtomicOp *op, unsigned i, QualType value, QualType address) {
+  const char *name = op->name;
+  size_t len = strlen(name);
+  bool byValue = len > 2 && strcmp(name + len - 2, "_n") == 0;
+  bool load = strncmp(name, "load", 4) == 0, store = strncmp(name, "store", 5) == 0;
+  bool exchange = strncmp(name, "exchange", 8) == 0;
+  bool cmpxchg = strncmp(name, "compare_exchange", 16) == 0;
+  bool arithmetic = !load && !store && !exchange && !cmpxchg;
+  // The values of each form: load_n none, load, store, exchange_n and the arithmetic one,
+  // exchange two, compare_exchange three.
+  unsigned values = load && byValue ? 0 : exchange && !byValue ? 2 : cmpxchg ? 3 : 1;
+  QualType byVal = byValue ? value : address;
+  if (i > values)
+    return Sema_builtinType(s, TY_INT);
+  if (i == 1) {
+    if (arithmetic)
+      return QualType_kind(value) == TY_POINTER
+          ? Sema_targetIntType(s, TypeTable_target(s->types)->ptrdiffType)
+          : value;
+    if (store || (exchange && byValue))
+      return byVal;
+    return Sema_pointerTo(s, value);
+  }
+  if (i == 2)
+    return byVal;
+  return Sema_builtinType(s, TY_BOOL);
+}
+
 /// `__atomic_*`, `__sync_*` and `__c11_atomic_*`.
 ///
 /// \param s The state.
@@ -393,7 +434,22 @@ checkAtomicCall(Sema *s, CustomFamily family, const AtomicOp *op, TypecheckedCal
   if (family == FAMILY_SYNC) {
     if (!checkArgCount(s, call, op->args, true))
       return false;
+    // The values take the value type, as arguments do.
+    for (unsigned i = 1; i < op->args; ++i) {
+      AssignSite site = {ASSIGN_PASSING, args[i]->range.start, NULL, NULL};
+      args[i] = Sema_checkAssignment(s, value, args[i], &site);
+      if (!args[i])
+        return false;
+    }
     call->callTo = sizedSyncBuiltin(s, op, value, call->calleeRange);
+  } else {
+    for (unsigned i = 1; i < call->count; ++i) {
+      AssignSite site = {ASSIGN_PASSING, args[i]->range.start, NULL, NULL};
+      args[i] =
+          Sema_checkAssignment(s, atomicArgType(s, op, i, value, args[0]->type), args[i], &site);
+      if (!args[i])
+        return false;
+    }
   }
   call->result = resultType(s, op, value);
   return true;

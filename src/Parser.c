@@ -113,6 +113,17 @@ void Parser_synthesizeSemi(Parser *p) {
   p->synthesized_ = true;
 }
 
+void Parser_synthesizeKeyword(Parser *p, const char *name, SMRange range) {
+  if (p->cutOff_)
+    return;
+  p->synthSemi_ = *Parser_tok(p);
+  p->synthSemi_.kind = CTOK_KEYWORD;
+  p->synthSemi_.range = range;
+  p->synthSemi_.u.ident = IdentTable_get(
+      p->sema_->idents, StringTable_getString(p->sema_->strings, StringRef_fromCString(name)));
+  p->synthesized_ = true;
+}
+
 /// \param kind A closer: TOK_RPAREN, TOK_RBRACKET or TOK_RBRACE.
 /// \return its opener.
 static int openerOf(int kind) {

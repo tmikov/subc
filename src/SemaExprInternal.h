@@ -2,10 +2,12 @@
 #define SEMAEXPRINTERNAL_H
 
 /// \file SemaExprInternal.h
-/// What the files of sema's expressions share (SemaExpr.c, SemaExprRef.c, SemaConvert.c,
-/// SemaBuiltin.c, SemaBuiltinTable.c, SemaBuiltinAtomic.c, SemaExprWarn.c, SemaConst.c): the
-/// conversions of operands, the builtin functions, the warnings about operators, called as the
-/// nodes are made, and the folding they need. Not part of sema's interface; named `Sema_*` as it is
+/// What the files of sema's expressions share (SemaExpr.c, SemaExprBinary.c, SemaExprRef.c,
+/// SemaExprCall.c, SemaExprAssign.c, SemaExprLvalue.c, SemaExprConv.c, SemaConvert.c,
+/// SemaTypo.c, SemaBuiltin.c, SemaBuiltinTable.c, SemaBuiltinAtomic.c, SemaExprWarn.c,
+/// SemaConst.c): the conversions of operands, the assignment conversion, the builtin functions,
+/// the warnings about operators, called as the nodes are made, typo correction, and the folding
+/// they need. Not part of sema's interface; named `Sema_*` as it is
 /// (see Sema.h).
 
 #include "SemaExpr.h"
@@ -279,22 +281,34 @@ QualType Sema_usualArithmetic(Sema *s, Expr **lhs, Expr **rhs);
 /// \return the kind of the conversion to \p to.
 CastKind Sema_prepareScalarCast(Sema *s, Expr **e, QualType to);
 
-/// Convert \p e, converted by Sema_defaultConversion(), to \p to as an implicit conversion of
-/// scalar types, `_Bool` and null pointer constants included, without diagnostics: the
-/// conversion of an argument to its parameter and of the right operand of an assignment until
-/// their constraints are checked. A value of a structure or union type of the same type is left
-/// as it is, and so is one that no conversion takes to \p to.
-///
-/// \param s The state.
-/// \param e The expression (must not be NULL).
-/// \param to The type.
-/// \return \p e, or its conversion.
-Expr *Sema_convertImplicitly(Sema *s, Expr *e, QualType to);
+/// \param a A pointer type.
+/// \param b A pointer type.
+/// \return whether they are the same but for the qualifiers at each level of pointers (Clang's
+///   hasCvrSimilarType()).
+bool Sema_cvrSimilar(QualType a, QualType b);
+
+/// What kind of null pointer constant an expression is (Clang's NullPointerConstantKind).
+typedef enum NullPointerKind {
+  /// Not a null pointer constant.
+  NULL_POINTER_NONE,
+  /// An integer constant expression of value 0 that is not an integer literal: `'\0'`, `1 - 1`,
+  /// `(char)0`, which Clang's `-Wnon-literal-null-conversion` reports where it becomes a pointer.
+  NULL_POINTER_ZERO_EXPRESSION,
+  /// The integer literal 0 (`0`, `0L`, `0u`), under parentheses or a cast to `void *`.
+  NULL_POINTER_ZERO_LITERAL,
+} NullPointerKind;
 
 /// \param s The state.
 /// \param e An expression (must not be NULL).
-/// \return whether it is a null pointer constant (C11 6.3.2.3p3): an integer constant expression
-///   of value 0, or one cast to `void *`, under parentheses.
+/// \return what kind of null pointer constant (C11 6.3.2.3p3) it is, as Clang's
+///   isNullPointerConstant() decides it: an integer constant expression of value 0, or one cast to
+///   an unqualified `void *`, looked for through parentheses, implicit conversions and the
+///   operand `_Generic` and `__builtin_choose_expr` select (`(void *)(void *)0` is not one).
+NullPointerKind Sema_nullPointerKind(Sema *s, const Expr *e);
+
+/// \param s The state.
+/// \param e An expression (must not be NULL).
+/// \return whether it is a null pointer constant (see Sema_nullPointerKind()).
 bool Sema_isNullPointerConstant(Sema *s, const Expr *e);
 
 /// \param t A type.
@@ -310,6 +324,250 @@ QualType Sema_pointerTo(Sema *s, QualType t);
 /// \param t A pointer type.
 /// \return the type it points to, its sugar kept.
 QualType Sema_pointee(Sema *s, QualType t);
+
+// ---------------------------------------------------------------------------------------------
+// The assignment conversion (SemaExprAssign.c)
+
+/// What the assignment conversion makes of a value of a type converted to another (Clang's
+/// AssignConvertType in C).
+typedef enum AssignResult {
+  /// Allowed, silently (Clang's Compatible).
+  ASSIGN_COMPATIBLE,
+  /// A pointer to an integer: `incompatible pointer to integer conversion ...`, an error by
+  /// default.
+  ASSIGN_POINTER_TO_INT,
+  /// An integer to a pointer: `incompatible integer to pointer conversion ...`, an error by
+  /// default.
+  ASSIGN_INT_TO_POINTER,
+  /// A pointer to a function to and from `void *`: `... converts between void pointer and
+  /// function pointer` with `-pedantic`.
+  ASSIGN_FUNCTION_VOID_POINTER,
+  /// Pointers to incompatible object types: `incompatible pointer types ...`.
+  ASSIGN_INCOMPATIBLE_POINTER,
+  /// Pointers to incompatible function types: `incompatible function pointer types ...`, an
+  /// error by default.
+  ASSIGN_INCOMPATIBLE_FUNCTION_POINTER,
+  /// Pointers to integer types that differ in their sign: `... converts between pointers to
+  /// integer types with different sign`.
+  ASSIGN_INCOMPATIBLE_POINTER_SIGN,
+  /// A pointer to a type with qualifiers the target's lacks: `... discards qualifiers`.
+  ASSIGN_DISCARDS_QUALIFIERS,
+  /// Pointers to pointers that differ in their qualifiers at a deeper level: `... discards
+  /// qualifiers in nested pointer types`.
+  ASSIGN_NESTED_QUALIFIERS,
+  /// An integer that is not a null pointer constant to a block pointer: `invalid block pointer
+  /// conversion ...`, an error.
+  ASSIGN_INT_TO_BLOCK_POINTER,
+  /// Block pointers of incompatible function types: `incompatible block pointer types ...`, an
+  /// error.
+  ASSIGN_INCOMPATIBLE_BLOCK_POINTER,
+  /// Anything else: `... incompatible type ...`, an error.
+  ASSIGN_INCOMPATIBLE,
+} AssignResult;
+
+/// Where an assignment conversion is, which decides its texts.
+typedef enum AssignContext {
+  /// The right operand of `=` (or of a compound assignment): `assigning to 'T' from 'U'`.
+  ASSIGN_ASSIGNING,
+  /// An argument to its parameter: `passing 'U' to parameter of type 'T'`, the argument's type
+  /// first.
+  ASSIGN_PASSING,
+  /// An initializer: `initializing 'T' with an expression of type 'U'`.
+  ASSIGN_INITIALIZING,
+} AssignContext;
+
+/// An assignment conversion's place and what its diagnostics need.
+typedef struct AssignSite {
+  /// Where it is.
+  AssignContext context;
+  /// Where its diagnostic goes: the `=` of an assignment, the start of an argument, the name of
+  /// the object an initializer initializes.
+  SMLoc loc;
+  /// ASSIGN_PASSING: where the note `passing argument to parameter 'x' here` goes; NULL for
+  /// none (a call through a pointer).
+  SMLoc paramLoc;
+  /// ASSIGN_PASSING: the parameter's name, or NULL for `passing argument to parameter here`.
+  const char *paramName;
+} AssignSite;
+
+/// The constraints of the assignment conversion of a value of type \p from to type \p to,
+/// without a diagnostic and without the null pointer constants (Clang's
+/// CheckAssignmentConstraints()): arithmetic types, pointers (Clang's
+/// checkPointerTypesForAssignment()), block pointers (see QualType_blockAssignment()),
+/// integers and pointers, compatible structures and unions. Top-level qualifiers are ignored.
+///
+/// \param s The state.
+/// \param to The type converted to.
+/// \param from The type of the value, after its lvalue conversion and decay.
+/// \param kind Receives the kind of the conversion, when it is not ASSIGN_INCOMPATIBLE and not
+///   between arithmetic types (see Sema_prepareScalarCast()).
+/// \return the result.
+AssignResult Sema_assignmentConstraints(Sema *s, QualType to, QualType from, CastKind *kind);
+
+/// The assignment conversion of \p from to \p to (C11 6.5.16.1), of an initializer, the right
+/// operand of `=` or an argument, as Clang's CheckSingleAssignmentConstraints() and
+/// DiagnoseAssignmentResult() have it: the value's default conversions (a reference to an
+/// overload set is the member the target type selects, see the note), a null pointer constant
+/// to any pointer (`-Wnon-literal-null-conversion` for one that is not a literal 0), an
+/// argument to a transparent union (the first member that takes it), then the constraints (see
+/// Sema_assignmentConstraints()) with Clang's diagnostics: errors, errors by default (an integer
+/// to and from a pointer, incompatible function pointers), warnings (incompatible object
+/// pointers, discarded qualifiers, pointer sign), with Clang's suggestion (`; dereference with
+/// *`) and, for an argument, the note at its parameter. The source type in the texts is that of
+/// \p from as written (an array before its decay).
+///
+/// \param s The state.
+/// \param to The type converted to (its qualifiers appear in the texts).
+/// \param from The value, not converted (must not be NULL).
+/// \param site Where the conversion is.
+/// \return the value converted to the unqualified \p to, or NULL after an error.
+Expr *Sema_checkAssignment(Sema *s, QualType to, Expr *from, const AssignSite *site);
+
+/// Check that \p e may be assigned to, as Clang's CheckForModifiableLvalue() does for `=`, the
+/// compound assignments, `++` and `--`: a function is `non-object type 'T' is not assignable`, a
+/// value `expression is not assignable` (a cast of an lvalue `assignment to cast is illegal,
+/// lvalue casts are not supported`, at the cast), an object of a const-qualified type `cannot
+/// assign to variable 'x' with const-qualified type 'const int'` (or the member's, or `read-only
+/// variable is not assignable`), with a note at the declaration; an array `array type 'T' is not
+/// assignable`, `void` or an incomplete type `incomplete type 'T' is not assignable`, a structure
+/// or union with a const-qualified member `cannot assign to variable 's' with const-qualified
+/// data member 'c'`, with a note at each such member.
+///
+/// \param s The state.
+/// \param e The operand, not converted.
+/// \param opLoc The operator, where the errors go.
+/// \return false after the error.
+bool Sema_checkModifiableLvalue(Sema *s, const Expr *e, SMLoc opLoc);
+
+/// \param s The state.
+/// \param arg An argument, converted.
+/// \param from Its type.
+/// \param to A parameter's type it does not convert to.
+/// \return the suggestion that ends Clang's note about a candidate the argument does not suit:
+///   `; dereference the argument with *`, `; take the address of the argument with &`, `; remove
+///   *`, `; remove &`, or "".
+const char *Sema_argumentFixText(Sema *s, const Expr *arg, QualType from, QualType to);
+
+/// Report a diagnostic with notes, which go with it: dropped with it when it is a warning that is
+/// dropped.
+///
+/// \param s The state.
+/// \param id The warning, or WARN_NONE for an error.
+/// \param loc Where it goes.
+/// \param message Its text.
+/// \param notes The notes (may be NULL if \p count is 0).
+/// \param count Their number.
+void Sema_reportWithNotes(
+    Sema *s,
+    WarningID id,
+    SMLoc loc,
+    const char *message,
+    const DiagnosticInfo *notes,
+    unsigned count);
+
+// ---------------------------------------------------------------------------------------------
+// Warnings about the values of evaluated expressions (SemaExprConv.c)
+
+/// \param s The state.
+/// \return whether the expression being parsed is potentially evaluated (see Sema::evaluated),
+///   where Clang gives its warnings about what operators do when they run.
+bool Sema_isEvaluatedContext(const Sema *s);
+
+/// Clang's CheckArrayAccess() of an operand, in a potentially evaluated expression only: each
+/// subscript reached through member accesses, `&` and `*` (and both operands of a conditional)
+/// whose index folds out of the bounds of an array of constant size (the index one past the end
+/// allowed under `&`), but for the last member of a structure: `array index 5 is past the end of
+/// the array (that has type 'int[4]')`, `array index -1 is before the beginning of the array`,
+/// with the note `array 'a' declared here`.
+///
+/// \param s The state.
+/// \param e The operand, or NULL.
+void Sema_checkArrayAccess(Sema *s, const Expr *e);
+
+/// Clang's DiagnoseAlwaysNonNullPointer(): an address (`&g`), a function or an array used as a
+/// truth value (`address of 'g' will always evaluate to 'true'`, `address of function 'f' will
+/// always evaluate to 'true'` with the note `prefix with the address-of operator to silence this
+/// warning`) or compared with a null pointer (`comparison of address of 'g' equal to a null
+/// pointer is always false`). Not in a macro's replacement list.
+///
+/// \param s The state.
+/// \param e The pointer.
+/// \param compared -1 for a truth value; for a comparison, 1 for `==`, 0 for `!=`.
+/// \param ctx Where the context of the conversion is, or NULL.
+void Sema_warnAlwaysNonNull(Sema *s, const Expr *e, int compared, SMLoc ctx);
+
+/// Clang's checks of a complete expression (its CheckCompletedExpr()), unless it is not evaluated:
+/// the indexes out of bounds (see Sema_checkArrayAccess()), then each implicit conversion that
+/// changes a constant's value (a floating literal to an integer, an integer constant to a
+/// narrower type or to a floating type, a constant assigned to a bit-field), between
+/// enumeration types, and of an address to a truth value; the selected association of `_Generic`
+/// and the chosen operand of `__builtin_choose_expr` only, not the operands of `sizeof` and
+/// `_Alignof`.
+///
+/// \param s The state.
+/// \param e The expression, or NULL.
+/// \param ctx Where its context is (the name of the object it initializes).
+void Sema_checkCompletedExpr(Sema *s, const Expr *e, SMLoc ctx);
+
+/// An initializer: its assignment conversion (see Sema_checkAssignment()), then the checks of a
+/// complete expression (see Sema_checkCompletedExpr()).
+///
+/// \param s The state.
+/// \param to The type of the object.
+/// \param init The initializer, not converted.
+/// \param site Where it is.
+/// \return the converted initializer, or NULL after an error.
+Expr *Sema_checkInitializer(Sema *s, QualType to, Expr *init, const AssignSite *site);
+
+// ---------------------------------------------------------------------------------------------
+// Typo correction (SemaTypo.c)
+
+/// A name suggested for a typo.
+typedef struct TypoCorrection {
+  /// The name.
+  const char *name;
+  /// The declaration it names, or NULL for a keyword or a member.
+  const Decl *decl;
+  /// The member it names, or NULL.
+  const RecordMember *member;
+} TypoCorrection;
+
+/// Look for the name an undeclared identifier in an expression may have meant, with Clang's
+/// measured rules: the visible objects, functions, parameters and enumeration constants (not the
+/// typedef names, nor the declarations sema made itself), the keywords `sizeof` and `_Alignof`,
+/// and where a type name may start the type specifiers; a typo of at least 3 characters, a
+/// candidate whose length is not too far from it (`|len(typo) - len(name)| * 3 <= len(typo)`)
+/// at an edit distance of at most `(len(typo) + 2) / 3`, the closest, if no other name is as
+/// close.
+///
+/// \param s The state.
+/// \param id The identifier.
+/// \param typeKeywords Whether the type specifiers and storage-class specifiers are
+///   candidates: the identifier is the first token in parentheses, which may be a type name.
+/// \param out Receives the correction.
+/// \return whether there is one.
+bool Sema_correctIdentifier(Sema *s, const Ident *id, bool typeKeywords, TypoCorrection *out);
+
+/// Look for the function an undeclared function that is called may have meant: as
+/// Sema_correctIdentifier() among the visible functions declared in the source, the typo also
+/// at least three times as long as the distance (Clang's CorrectTypo()).
+///
+/// \param s The state.
+/// \param id The identifier.
+/// \param out Receives the correction.
+/// \return whether there is one.
+bool Sema_correctFunction(Sema *s, const Ident *id, TypoCorrection *out);
+
+/// Look for the member of \p record (or of its anonymous members) an unknown member name may have
+/// meant: as Sema_correctIdentifier(), the typo also at least three times as long as the
+/// distance.
+///
+/// \param s The state.
+/// \param record A complete structure or union type.
+/// \param name The unknown name.
+/// \param out Receives the correction.
+/// \return whether there is one.
+bool Sema_correctMember(Sema *s, QualType record, const UniqString *name, TypoCorrection *out);
 
 // ---------------------------------------------------------------------------------------------
 // The other files of expressions
@@ -328,6 +586,13 @@ static inline SMRange Sema_spanning(const Expr *a, const Expr *b) {
   return r;
 }
 
+/// \param e An expression (must not be NULL).
+/// \return where Clang's diagnostics about it as an operand point (its getExprLoc()): Expr::loc,
+///   but for a conditional operator its start rather than its `?`.
+static inline SMLoc Sema_exprLoc(const Expr *e) {
+  return e->kind == EXPR_CONDITIONAL ? e->range.start : e->loc;
+}
+
 /// \param s The state.
 /// \param kind A built-in kind.
 /// \return that built-in type.
@@ -339,6 +604,17 @@ static inline QualType Sema_builtinType(Sema *s, TypeKind kind) {
 /// \param t An integer type of the target's table.
 /// \return that type.
 QualType Sema_targetIntType(Sema *s, TargetIntType t);
+
+/// Clang's checkArithmeticOpPointerOperand(): arithmetic on a pointer to `void` or to a function
+/// is Clang's extension `arithmetic on a pointer to void is a GNU extension` (`... to the function
+/// type 'T' ...`), on a pointer to an incomplete type its error `arithmetic on a pointer to an
+/// incomplete type 'T'` with the note at the type's declaration (SemaExprBinary.c).
+///
+/// \param s The state.
+/// \param loc The operator.
+/// \param pointer The pointer's type.
+/// \return false after the error.
+bool Sema_checkArithmeticPointer(Sema *s, SMLoc loc, QualType pointer);
 
 /// The operation of a compound assignment on the value of its left operand and its right
 /// operand, both converted by Sema_usualUnaryConversion(), as the binary operator checks and
@@ -354,16 +630,43 @@ QualType Sema_targetIntType(Sema *s, TargetIntType t);
 /// \return the type of the operation; a NULL type after the error.
 QualType Sema_checkCompoundOperands(Sema *s, ExprOp op, SMLoc opLoc, Expr **lhs, Expr **rhs);
 
+/// The members of an overload set (SemaExprCall.c).
+///
+/// \param d The declaration visible for a name, a function.
+/// \param out Receives the latest declaration of each entity of the set, in the order of the
+///   name's chain (the latest first), xmalloc'ed: the caller frees it.
+/// \return their number. Linear in the length of the chain.
+size_t Sema_overloadCandidates(Decl *d, Decl ***out);
+
+/// \param d A function visible for its name.
+/// \return whether its name is an overload set of more than one function (SemaExprCall.c).
+bool Sema_isOverloadSet(const Decl *d);
+
+/// \param s The state.
+/// \param d A declaration of an object, a function or a parameter.
+/// \param range Where it is named.
+/// \return the reference: EXPR_OVERLOAD_REF for a function whose name is an overload set of more
+///   than one function, else EXPR_DECL_REF (SemaExprRef.c).
+Expr *Sema_makeDeclRef(Sema *s, Decl *d, SMRange range);
+
+/// Report the diagnostics of undeclared identifiers Sema_endDeferTypos() kept for the end of the
+/// translation unit (SemaExprRef.c).
+///
+/// \param s The state.
+void Sema_reportLateTypos(Sema *s);
+
 /// \param e An expression (must not be NULL).
 /// \return the reference to an overload set \p e is under parentheses, or that is the operand
 ///   of `&` that \p e is: an expression whose value no conversion can give until a call or a
 ///   target type selects a member of the set; NULL for any other (SemaExprRef.c).
 const Expr *Sema_overloadPlaceholder(const Expr *e);
 
-/// Unary `&` (C11 6.5.3.2): of a function designator or of an lvalue that is not a bit-field
-/// (Clang's `address of bit-field requested`) nor a `register` object (`address of register
-/// variable requested`); anything else is `cannot take the address of an rvalue of type 'T'`.
-/// The type is the pointer to the operand's type (SemaExprRef.c).
+/// Unary `&` (C11 6.5.3.2): of a function designator or of an lvalue (a subscript of `void *`
+/// included) that is not a bit-field (Clang's `address of bit-field requested`) nor a `register`
+/// object (`address of register variable requested`), of unqualified `void` with the extension
+/// `ISO C forbids taking the address of an expression of type 'void'`; anything else is `cannot
+/// take the address of an rvalue of type 'T'`. The type is the pointer to the operand's type; of
+/// `&*E`, E's type, nothing else checked (C11 6.5.3.2p3) (SemaExprRef.c).
 ///
 /// \param s The state.
 /// \param opLoc The `&`.
@@ -373,13 +676,16 @@ Expr *Sema_actOnAddressOf(Sema *s, SMLoc opLoc, Expr *operand);
 
 /// Unary `*` (C11 6.5.3.2): of a pointer, converted; an lvalue of the type pointed to, or a
 /// function designator. Another operand is `indirection requires pointer operand ('T'
-/// invalid)` (SemaExprRef.c).
+/// invalid)` (SemaExprRef.c). A pointer to `void` is Clang's extension warning `ISO C does not
+/// allow indirection on operand of type 'T'`, except in an unevaluated operand and as the
+/// operand of `&`.
 ///
 /// \param s The state.
 /// \param opLoc The `*`.
 /// \param operand The operand, not converted (must not be NULL).
+/// \param addressOfOperand Whether the `*` is the operand of a unary `&` (`&*p`).
 /// \return the node, or NULL after an error.
-Expr *Sema_actOnDeref(Sema *s, SMLoc opLoc, Expr *operand);
+Expr *Sema_actOnDeref(Sema *s, SMLoc opLoc, Expr *operand, bool addressOfOperand);
 
 /// Check the operand of `sizeof`, `_Alignof` or `__typeof__`, whose value is not used: a
 /// reference to an overload set is the error of Sema_reportUnresolvedOverload(), a builtin
@@ -502,6 +808,14 @@ void Sema_warnUnusedLeft(Sema *s, const Expr *lhs);
 /// \param lhs The promoted left operand.
 /// \param rhs The promoted right operand.
 void Sema_warnShiftOverflow(Sema *s, SMLoc opLoc, const Expr *lhs, const Expr *rhs);
+
+/// Clang's warning for an unevaluated operand (of `sizeof`, `_Alignof`, the controlling expression
+/// of `_Generic`) that has side effects, without the possible ones (calls): `expression with side
+/// effects has no effect in an unevaluated context`, at the operand (SemaExprWarn.c).
+///
+/// \param s The state.
+/// \param e The operand.
+void Sema_warnUnevaluatedSideEffects(Sema *s, const Expr *e);
 
 /// Fold \p e to an integer as Clang's EvaluateAsInt() folds an operand for a warning: without a
 /// diagnostic, evaluated as Sema_checkConstant() evaluates it, failing if the evaluation fails

@@ -287,6 +287,9 @@ typedef struct Decl {
       /// The value, of the constant's type (Decl::type), as ConstValue_int() gives it (see
       /// Decl_enumValue()).
       Int128 value;
+      /// The enumeration type it belongs to, which Clang's diagnostics take as its type in C
+      /// (`implicit conversion from enumeration type 'enum E' to ...`).
+      QualType enumType;
     } enumConst;
     /// DECL_TAG.
     struct {
