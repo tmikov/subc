@@ -22,6 +22,9 @@ typedef struct Asserter {
   /// The structures and unions without a tag whose members are asserted already, by their first
   /// declaration (TagType_decl()).
   UintptrVoidTable done_;
+  /// For each enumeration whose constants have been looked at, by its first declaration, its
+  /// first constant of another type than `int`, or NULL (see wideConstant()).
+  UintptrVoidTable wide_;
   /// The name of the type being asserted.
   StringBuffer name_;
   /// The path of the member being asserted, from the type named.
@@ -159,6 +162,45 @@ static const char *constantTypeName(QualType t) {
   }
 }
 
+/// Append the assertion of the type of an enumeration constant.
+///
+/// \param a The state.
+/// \param name The name of the constant.
+/// \param t The type.
+/// \param mark The start of the message: the Clangs the assertion is for.
+static void assertConstantType(Asserter *a, const char *name, QualType t, const char *mark) {
+  StringBuffer_appendSprintf(a->out_, "_Static_assert(_Generic(%s, ", name);
+  const char *typeName = constantTypeName(t);
+  if (typeName)
+    StringBuffer_append(a->out_, typeName);
+  else
+    // A fixed underlying type gives its constants that type (`enum E : short` gives `short`),
+    // whose canonical spelling is valid C.
+    QualType_print(QualType_canonical(t), a->out_);
+  StringBuffer_appendSprintf(a->out_, ": 1, default: 0), \"%s: type %s\");\n", mark, name);
+}
+
+/// \param a The state.
+/// \param en A complete enumeration type.
+/// \return its first constant of another type than `int`, or NULL if there is none. The type of
+///   that constant is the one Clang chooses for the enumeration, which every constant that does
+///   not fit `int` has, or the fixed underlying type, which every constant has.
+static const Decl *wideConstant(Asserter *a, QualType en) {
+  Decl *first = TagType_decl(en);
+  assert(first && first->u.tag.definition && "an enumeration has its definition");
+  bool inserted;
+  UintptrVoidTableEntry *entry = UintptrVoidTable_insertKey(&a->wide_, (uintptr_t)first, &inserted);
+  if (inserted) {
+    entry->value = NULL;
+    const Decl *def = first->u.tag.definition;
+    for (unsigned i = 0; i < def->u.tag.childCount && !entry->value; ++i) {
+      if (QualType_kind(def->u.tag.children[i]->type) != TY_INT)
+        entry->value = def->u.tag.children[i];
+    }
+  }
+  return entry->value;
+}
+
 /// Append the assertions of the value and the type of an enumeration constant.
 ///
 /// \param a The state.
@@ -183,15 +225,13 @@ static void assertConstant(Asserter *a, const Decl *c) {
       atMostZero,
       prefix,
       name);
-  StringBuffer_appendSprintf(a->out_, "_Static_assert(_Generic(%s, ", name);
-  const char *typeName = constantTypeName(c->type);
-  if (typeName)
-    StringBuffer_append(a->out_, typeName);
-  else
-    // A fixed underlying type gives its constants that type (`enum E : short` gives `short`),
-    // whose canonical spelling is valid C.
-    QualType_print(QualType_canonical(c->type), a->out_);
-  StringBuffer_appendSprintf(a->out_, ": 1, default: 0), \"clang: type %s\");\n", name);
+  const Decl *wide = wideConstant(a, c->u.enumConst.enumType);
+  if (!wide || QualType_kind(wide->type) == QualType_kind(c->type)) {
+    assertConstantType(a, name, c->type, "clang");
+    return;
+  }
+  assertConstantType(a, name, c->type, "clang18");
+  assertConstantType(a, name, wide->type, "clang23");
 }
 
 /// Append the assertions a file-scope declaration gives, if any.
@@ -239,6 +279,7 @@ void LayoutAssert_print(Sema *s, StringBuffer *out) {
   a.s_ = s;
   a.out_ = out;
   UintptrVoidTable_initWithCapacity(&a.done_, 8);
+  UintptrVoidTable_initWithCapacity(&a.wide_, 8);
   StringBuffer_init(&a.name_);
   StringBuffer_init(&a.path_);
 
@@ -252,5 +293,6 @@ void LayoutAssert_print(Sema *s, StringBuffer *out) {
 
   StringBuffer_done(&a.path_);
   StringBuffer_done(&a.name_);
+  UintptrVoidTable_done(&a.wide_);
   UintptrVoidTable_done(&a.done_);
 }

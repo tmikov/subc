@@ -19,14 +19,15 @@ its --target= names; `-arch ARCH` makes it an ARCH-apple compiler of its family.
 prints the macros that tell what it is. With -fsyntax-only it fails each assertion after the
 assertions' marker whose message FAKE_FAIL names for it (`FAMILY@TARGET=MESSAGE|...`, FAMILY
 `gcc` or `clang`, TARGET a target name or `*`), and as GCC each one whose message starts with
-`clang: `, printing the error as GCC or Clang does; status 1 if it printed an error. If
-FAKE_FAIL_IF is set, FAKE_FAIL applies only to a file that holds its text. A Clang for a target
-FAKE_C23_ENUMS names (targets separated by spaces, or `*`) types enumeration constants as C23
-does: of the check script's two probes (sources that hold `enum G { G0 = 0, G1 = 0x80000000 }`),
-it passes the one that asserts G0 `unsigned int` and fails the one that asserts `int` (any other
-Clang the reverse); and it fails each assertion whose message starts with `clang: type `. The
-modes below but hang-probe and probe-broken leave the probes alone. Each
-compilation is logged as `NAME TARGET FAMILY` to the file FAKE_LOG if it is set.
+`clang: `, `clang18: ` or `clang23: `, printing the error as GCC or Clang does; status 1 if it
+printed an error. If FAKE_FAIL_IF is set, FAKE_FAIL applies only to a file that holds its text. A
+Clang for a target FAKE_C23_ENUMS names (targets separated by spaces, or `*`) types enumeration
+constants as C23 does: of the check script's two probes (sources that hold `enum G { G0 = 0, G1 =
+0x80000000 }`), it passes the one that asserts G0 `unsigned int` and fails the one that asserts
+`int` (any other Clang the reverse); and it fails each assertion whose message starts with
+`clang18: `, any other Clang each one that starts with `clang23: `. The modes below but hang-probe
+and probe-broken leave the probes alone. Each compilation is logged as `NAME TARGET FAMILY` to the
+file FAKE_LOG if it is set.
 
 FAKE_MODE changes what the compilers do when they compile (not when they are probed):
   good          as above (the default);
@@ -230,8 +231,9 @@ def compiler(name, args):
     if MARKER in lines:
         for n, line in enumerate(lines[lines.index(MARKER) + 1:], 1):
             msg = line.rsplit('"', 2)[1] if line.count('"') >= 2 else ""
-            if msg in fail or (family == "gcc" and msg.startswith("clang: ")) or \
-                    (c23 and msg.startswith("clang: type ")):
+            others = ("clang: ", "clang18: ", "clang23: ") if family == "gcc" else \
+                "clang18: " if c23 else "clang23: "
+            if msg in fail or msg.startswith(others):
                 status = 1
                 if family == "gcc":
                     sys.stderr.write(f'subc-assertions:{n}:1: error: static assertion failed: '

@@ -158,6 +158,54 @@ def case_type_lines_to_clang(c: Case) -> None:
           "the type lines reach Clang: no C23 typing reported", detail(p))
 
 
+# The assertions of fixture `good` with those of a constant the two typing rules differ on.
+PAIR_ASSERTS = "\n".join(
+    ['_Static_assert(1, "sizeof struct S");', '_Static_assert(1, "_Alignof struct S");',
+     '_Static_assert(1, "offsetof struct S a");', '_Static_assert(1, "clang: value X");',
+     '_Static_assert(1, "clang: type X");', '_Static_assert(1, "clang18: type Y");',
+     '_Static_assert(1, "clang23: type Y");', '_Static_assert(1, "clang18: type Z");',
+     '_Static_assert(1, "clang23: type Z");'])
+
+
+def case_type_lines_by_rule(c: Case) -> None:
+    # Each Clang gets the lines of its typing rule, GCC neither (the fake compilers fail those
+    # of the other rule).
+    env = {"FAKE_ASSERTS": PAIR_ASSERTS}
+    p = c.run(env)
+    expect_ok(c, "the lines of the two typing rules, Clang 18's everywhere", p,
+              "8 inputs (4 expected errors), 36 assertions, 0 recorded disagreements: OK")
+    p = c.run({**env, "FAKE_C23_ENUMS": "arm64-apple-macos"})
+    expect_ok(c, "the lines of the two typing rules, one Clang of C23's", p,
+              "arm64-apple-macos: clang --target=arm64-apple-macos types enumeration constants as "
+              "C23: given 2 `clang23: type` lines instead of `clang18: type` ones\n")
+    p = c.run({**env, "FAKE_FAIL": "clang@x86_64-linux-gnu=clang18: type Y"})
+    expect_failed(c, "the lines of Clang 18's rule reach it", p,
+                  "FAIL fixture good --target=x86_64-linux-gnu, clang --target=x86_64-linux-gnu: "
+                  "assertion failed: clang18: type Y\n")
+    p = c.run({**env, "FAKE_C23_ENUMS": "*",
+               "FAKE_FAIL": "clang@x86_64-linux-gnu=clang23: type Z"})
+    expect_failed(c, "the lines of C23's rule reach a Clang of it", p,
+                  "FAIL fixture good --target=x86_64-linux-gnu, clang --target=x86_64-linux-gnu: "
+                  "assertion failed: clang23: type Z\n")
+
+
+def case_clang_only_not_excused(c: Case) -> None:
+    # A line that only Clang checks has no reference to excuse its failure, recorded or not.
+    for msg, c23 in (("clang: value X", ""), ("clang: type X", ""), ("clang18: type Y", ""),
+                     ("clang23: type Y", "*")):
+        path = c.write_input(
+            "// RUN: %subc --target=x86_64-linux-gnu -fsyntax-only -Xsubc-layout-asserts %s\n"
+            f"// LAYOUT-DIFFERS: x86_64-linux-gnu {msg}\n"
+            "struct S { int a; };\n")
+        p = c.run({"FAKE_ASSERTS": PAIR_ASSERTS, "FAKE_C23_ENUMS": c23,
+                   "FAKE_FAIL": f"clang@x86_64-linux-gnu={msg}"}, inputs=[path])
+        expect_failed(c, f"a recorded difference on `{msg}`", p,
+                      f"FAIL {path} --target=x86_64-linux-gnu, clang --target=x86_64-linux-gnu: "
+                      f"assertion failed: {msg}\n")
+        check("DISAGREE" not in p.stdout, f"a recorded difference on `{msg}`: not excused",
+              detail(p))
+
+
 def case_recorded_disagreement(c: Case) -> None:
     p = c.run({"FAKE_FAIL": "clang@x86_64-linux-gnu=sizeof struct S"})
     expect_ok(c, "recorded disagreement", p,
@@ -279,24 +327,24 @@ def case_mac(c: Case) -> None:
 
 def case_c23_enum_typing(c: Case) -> None:
     # A Clang that gives every constant the enumeration's type when a value does not fit in
-    # `int` (C23's typing, Apple clang 21's also under -std=c11) gets no `clang: type` line,
-    # and the report says so; the `clang: value` lines still go to it.
+    # `int` (C23's typing, Apple clang 21's also under -std=c11) gets the `clang: type` lines and
+    # the `clang: value` lines as any other, and the report says how many `clang23: type` lines
+    # it got, even if none.
     env = {"FAKE_C23_ENUMS": "x86_64-linux-gnu"}
     p = c.run(env)
     expect_ok(c, "a Clang with C23's typing of enumeration constants", p,
-              "x86_64-linux-gnu: `clang: type` lines not checked: clang "
-              "--target=x86_64-linux-gnu types enumeration constants as C23\n",
+              "x86_64-linux-gnu: clang --target=x86_64-linux-gnu types enumeration constants as "
+              "C23: given 0 `clang23: type` lines instead of `clang18: type` ones\n",
               "8 inputs (4 expected errors), 16 assertions")
-    check("aarch64-linux-gnu: `clang: type`" not in p.stdout,
+    check(p.stdout.count("types enumeration constants as C23") == 1,
           "a Clang with C23's typing: only its target is reported", detail(p))
-    env["FAKE_ASSERTS"] = "\n".join(
-        ['_Static_assert(1, "sizeof struct S");', '_Static_assert(1, "_Alignof struct S");',
-         '_Static_assert(1, "offsetof struct S a");', '_Static_assert(1, "clang: value X");'])
-    env["FAKE_FAIL"] = "clang@x86_64-linux-gnu=clang: value X"
-    p = c.run(env)
-    expect_failed(c, "a Clang with C23's typing gets the value lines", p,
-                  "FAIL fixture good --target=x86_64-linux-gnu, clang --target=x86_64-linux-gnu: "
-                  "assertion failed: clang: value X\n")
+    env["FAKE_ASSERTS"] = PAIR_ASSERTS
+    for msg in ("clang: value X", "clang: type X"):
+        env["FAKE_FAIL"] = f"clang@x86_64-linux-gnu={msg}"
+        p = c.run(env)
+        expect_failed(c, f"a Clang with C23's typing gets `{msg}`", p,
+                      "FAIL fixture good --target=x86_64-linux-gnu, clang "
+                      f"--target=x86_64-linux-gnu: assertion failed: {msg}\n")
     # A Clang that cannot answer fails the check.
     p = c.run({"FAKE_MODE": "hang-probe"}, extra=["--timeout", "2"])
     expect_failed(c, "a Clang out of time on the question", p,
@@ -547,6 +595,8 @@ def case_sanitized_subc(c: Case) -> None:
 CASES = [
     ("good", case_good),
     ("type_lines_to_clang", case_type_lines_to_clang),
+    ("type_lines_by_rule", case_type_lines_by_rule),
+    ("clang_only_not_excused", case_clang_only_not_excused),
     ("recorded_disagreement", case_recorded_disagreement),
     ("unrecorded_failure", case_unrecorded_failure),
     ("disagreement_on_another_target", case_disagreement_on_another_target),
