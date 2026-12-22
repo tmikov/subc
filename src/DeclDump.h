@@ -52,14 +52,11 @@
 ///
 /// A node that several places of the initializers hold (Init_isShared()) is written once: its
 /// first line ends in `#N`, N counting from 1 in the dump, and every later place says only
-/// `-> #N`. A list that was copied from another one, as sema copies a shared list to change it
-/// in one place (Init::copiedFrom), and a list such a copy was made from are numbered too.
-/// Consecutive subobjects of a structure or an array that hold what the same ones of a numbered
-/// list #K of the same type hold, node for node and hole for hole, are one line:
-/// `.a...e as in #K`, `[i...j] as in #K`. Every other subobject has its own line. When a copy
-/// is written before any list it was copied from, the list it came from is written first, under
-/// the copy's first line, as `original init-list '<type>' #K`. So a copy costs lines for what it
-/// changes, not for what it has.
+/// `-> #N`. A list inside another one, or the changes of an update, that holds such a node is
+/// numbered too. Consecutive subobjects of a structure or an array that hold what the same ones
+/// of a numbered list #K of the same type hold, node for node and hole for hole, are one line:
+/// `.a...e as in #K`, `[i...j] as in #K`. Every other subobject has its own line. So a list that
+/// differs from an earlier one in a few places costs a few lines, not one for each subobject.
 ///
 #include "Sema.h"
 #include "StringBuffer.h"

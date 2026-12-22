@@ -230,8 +230,8 @@ static void testParameters(void) {
       "  param (unnamed) 'long'\n");
 }
 
-/// Subobjects that hold what those of a copied list, or of the list it was copied from, hold are
-/// one line; every other one has its own.
+/// Subobjects that hold what the same ones of an earlier list hold are one line; every other one
+/// has its own.
 static void testCopies(void) {
   checkDump(
       "struct T { int a, b, c, d; } t[3] = {[0 ... 2] = {1, 2, 3, 4}, [1].b = 5};",
@@ -274,7 +274,7 @@ static void testCopies(void) {
       "      .d zero\n"
       "      .e init 5\n"
       "    [2] -> #1\n");
-  // A copy of a list of changes.
+  // A list of changes that differs from an earlier one.
   checkDump(
       "struct A { int a, b, c, d; };\n"
       "struct B { struct A s; } x[3] = {[0 ... 2] = {.s = (struct A){0}, .s.a = 1, .s.c = 3}, "
@@ -290,16 +290,16 @@ static void testCopies(void) {
       "var x 'struct B[3]' external definition 2:26 size=48 align=4\n"
       "  init-list 'struct B[3]'\n"
       "    [0] init-list 'struct B' #1\n"
-      "      .s update #2\n"
-      "        init (struct A){0} #3\n"
-      "        init-list 'struct A' #4\n"
-      "          .a init 1 #5\n"
-      "          .c init 3 #6\n"
-      "    [1] init-list 'struct B' #7\n"
       "      .s update\n"
-      "        -> #3\n"
-      "        init-list 'struct A' #8\n"
-      "          .a...c as in #4\n"
+      "        init (struct A){0} #2\n"
+      "        init-list 'struct A' #3\n"
+      "          .a init 1 #4\n"
+      "          .c init 3 #5\n"
+      "    [1] init-list 'struct B'\n"
+      "      .s update\n"
+      "        -> #2\n"
+      "        init-list 'struct A' #6\n"
+      "          .a...c as in #3\n"
       "          .d init 4\n"
       "    [2] -> #1\n");
   // An element that differs among equal ones is not passed over.
@@ -311,15 +311,15 @@ static void testCopies(void) {
       "  member v 'int[4]' offset=0\n"
       "var t 'struct A[2]' external definition 1:24 size=32 align=4\n"
       "  init-list 'struct A[2]'\n"
-      "    [0] init-list 'struct A' #1\n"
-      "      .v init-list 'int[4]' #2\n"
-      "        [0] init 1 #3\n"
-      "        [1] init 5 #4\n"
-      "        [2] -> #3\n"
+      "    [0] init-list 'struct A'\n"
+      "      .v init-list 'int[4]' #1\n"
+      "        [0] init 1 #2\n"
+      "        [1] init 5 #3\n"
+      "        [2] -> #2\n"
       "        [3] init 7\n"
-      "    [1] init-list 'struct A' #5\n"
-      "      .v init-list 'int[4]' #6\n"
-      "        [0...2] as in #2\n"
+      "    [1] init-list 'struct A'\n"
+      "      .v init-list 'int[4]' #4\n"
+      "        [0...2] as in #1\n"
       "        [3] init 9\n");
   // Nor a member, whichever of the lists holds what it does.
   checkDump(
@@ -345,19 +345,17 @@ static void testCopies(void) {
       "      .b init 9 #7\n"
       "      .c...e as in #1\n"
       "    [3] init-list 'struct T' #8\n"
-      "      .a -> #2\n"
-      "      .b...d as in #6\n"
+      "      .a...d as in #6\n"
       "      .e init 7\n"
       "    [4] init-list 'struct T' #9\n"
-      "      .a -> #2\n"
-      "      .b -> #7\n"
+      "      .a...b as in #8\n"
       "      .c init 8\n"
-      "      .d...e as in #1\n"
+      "      .d...e as in #6\n"
       "    [5] init-list 'struct T' #10\n"
-      "      .a -> #2\n"
-      "      .b...e as in #6\n"
+      "      .a...d as in #8\n"
+      "      .e -> #5\n"
       "    [6...9] -> #1\n");
-  // A copy written before the list it was copied from: that list is written under it.
+  // A changed list written before the unchanged one: the later one is told from it.
   checkDump(
       "struct T { int a, b, c; } w[3] = {[0 ... 2] = {1, 2, 3}, [0].b = 9};",
       NULL,
@@ -368,14 +366,13 @@ static void testCopies(void) {
       "var w 'struct T[3]' external definition 1:27 size=36 align=4\n"
       "  init-list 'struct T[3]'\n"
       "    [0] init-list 'struct T' #1\n"
-      "      original init-list 'struct T' #2\n"
-      "        .a init 1 #3\n"
-      "        .b init 2\n"
-      "        .c init 3 #4\n"
-      "      .a -> #3\n"
+      "      .a init 1 #2\n"
       "      .b init 9\n"
-      "      .c -> #4\n"
-      "    [1...2] -> #2\n");
+      "      .c init 3 #3\n"
+      "    [1...2] init-list 'struct T' #4\n"
+      "      .a -> #2\n"
+      "      .b init 2\n"
+      "      .c -> #3\n");
 }
 
 /// \param text A text.
@@ -463,8 +460,7 @@ static void testLinear(void) {
   printf("  %d copies: %zu lines\n", (int)OVERRIDES, lineCount(out.data));
   TEST_ASSERT(lineCount(out.data) < 3 * MEMBERS + 8 * OVERRIDES, "linear in the overrides");
 
-  // The first copy changes every other member, and each later one a member of its own: the
-  // later ones are compared with the list they were copied from.
+  // The first element changes every other member, and each later one a member of its own.
   StringBuffer_clear(&src);
   StringBuffer_clear(&out);
   StringBuffer_append(&src, "struct T { int m0");
@@ -498,6 +494,85 @@ static void testLinear(void) {
   StringBuffer_done(&src);
 }
 
+/// The changes that ranges make to the elements of an array, in the shapes linearShape() writes.
+typedef enum Shape {
+  /// Each range changes one more member of the elements from one further on: every element is a
+  /// copy of a copy of the one before.
+  SHAPE_CHAIN,
+  /// Such ranges from the start and from the end, of every other member each.
+  SHAPE_TWO_CHAINS,
+  /// The elements are of three kinds in turn, two of them given a value of their own before the
+  /// ranges, so that an element is close to the one three before it only.
+  SHAPE_KINDS,
+  /// Ranges a quarter of the array long, each a step further on, over elements that have every
+  /// member set, the members taken out of order: many lists hold what an element does.
+  SHAPE_WINDOWS,
+} Shape;
+
+/// Append a structure of \p k members and an array of k + 1 of them that ranges change.
+///
+/// \param shape The ranges.
+/// \param k The number of members.
+/// \param src Receives the text.
+static void linearShape(Shape shape, int k, StringBuffer *src) {
+  StringBuffer_append(src, "struct T { int m0");
+  for (int i = 1; i < k; ++i)
+    StringBuffer_appendSprintf(src, ", m%d", i);
+  StringBuffer_appendSprintf(src, "; } t[%d] = {[0 ... %d] = {0", k + 1, k);
+  for (int i = 1; shape == SHAPE_WINDOWS && i < k; ++i)
+    StringBuffer_append(src, ", 0");
+  StringBuffer_append(src, "}");
+  switch (shape) {
+  case SHAPE_CHAIN:
+    for (int i = 0; i < k; ++i)
+      StringBuffer_appendSprintf(src, ", [%d ... %d].m%d = 1", i + 1, k, i);
+    break;
+  case SHAPE_TWO_CHAINS:
+    for (int i = 0; i < k / 2; ++i)
+      StringBuffer_appendSprintf(src, ", [%d ... %d].m%d = 1", i + 1, k, 2 * i);
+    for (int i = 0; i < k / 2; ++i)
+      StringBuffer_appendSprintf(src, ", [0 ... %d].m%d = 2", k - 1 - i, 2 * i + 1);
+    break;
+  case SHAPE_KINDS:
+    for (int j = 1; j < k; j += 2)
+      StringBuffer_appendSprintf(src, ", [0 ... %d].m%d = 7", k, j);
+    for (int kind = 1; kind < 3; ++kind) {
+      for (int i = kind; i <= k; i += 3)
+        StringBuffer_appendSprintf(src, ", [%d] = {.m0 = %d}", i, kind);
+    }
+    for (int i = 0; 2 * i + 2 < k; ++i)
+      StringBuffer_appendSprintf(src, ", [%d ... %d].m%d = 1", 2 * i + 1, k, 2 * i + 2);
+    break;
+  case SHAPE_WINDOWS:
+    // 37 has no factor in common with a k of the test, so each member is taken once.
+    for (int i = 0; i < k; ++i) {
+      int last = i + k / 4 < k ? i + k / 4 : k;
+      StringBuffer_appendSprintf(src, ", [%d ... %d].m%d = 1", i, last, i * 37 % k);
+    }
+    break;
+  }
+  StringBuffer_append(src, "};");
+}
+
+/// Elements that are copies of copies, or of several kinds: lines in proportion to the source at
+/// two sizes.
+static void testLinearRanges(void) {
+  static const Shape shapes[] = {SHAPE_CHAIN, SHAPE_TWO_CHAINS, SHAPE_KINDS, SHAPE_WINDOWS};
+  for (size_t n = 0; n < sizeof(shapes) / sizeof(shapes[0]); ++n) {
+    for (int k = 60; k <= 120; k *= 2) {
+      StringBuffer src, out;
+      StringBuffer_init(&src);
+      StringBuffer_init(&out);
+      linearShape(shapes[n], k, &src);
+      dumpSource(src.data, NULL, &out);
+      printf("  shape %d, k %d: %zu lines\n", (int)shapes[n], k, lineCount(out.data));
+      TEST_ASSERT(lineCount(out.data) < 10 * (size_t)k, "linear in the ranges");
+      StringBuffer_done(&out);
+      StringBuffer_done(&src);
+    }
+  }
+}
+
 int test_decl_dump_main(void) {
   printf("=== DeclDump Unit Tests ===\n\n");
   testTags();
@@ -508,6 +583,7 @@ int test_decl_dump_main(void) {
   testParameters();
   testCopies();
   testLinear();
+  testLinearRanges();
   printf("\nAll DeclDump tests passed!\n");
   return 0;
 }

@@ -22,11 +22,15 @@ typedef struct Dump {
   Sema *s_;
   /// The text.
   StringBuffer *out_;
-  /// The numbered nodes written already (see isNumbered()), each with its place in \c written_
-  /// plus 1.
+  /// The numbered nodes written already (see isNumbered()), each with its number.
   UintptrVoidTable numbers_;
-  /// What is known of each of them (Written), in the order of their numbers.
-  GrowableBuffer written_;
+  /// The number of nodes numbered.
+  size_t numberCount_;
+  /// The numbered list referToLists() looked at last, for each previousKey().
+  UintptrVoidTable previous_;
+  /// The latest numbered list referToLists() looked at with each subobject, under its
+  /// holderKey().
+  UintptrVoidTable holders_;
   /// The declarations whose contents the lines of another show (see noteShownElsewhere()): the
   /// constants of the enumerations and the definitions of the types of anonymous members.
   UintptrVoidTable shownElsewhere_;
@@ -36,19 +40,11 @@ typedef struct Dump {
   GrowableBuffer children_;
 } Dump;
 
-/// A numbered node that was written.
-typedef struct Written {
-  /// The list in whose lines it was written first, or NULL.
-  const Init *writer;
-} Written;
-
 /// The prefix of the line of a subobject.
 typedef enum Label {
   /// None: the initializer of an object, the base and the changes of an update, the expression
   /// of a braced scalar.
   LABEL_NONE,
-  /// `original`: the list the one above was copied from.
-  LABEL_ORIGINAL,
   /// `[first]` or `[first...last]`.
   LABEL_ELEMENT,
   /// `.name` or `.name...lastName`.
@@ -262,11 +258,23 @@ static void collectElements(Dump *d, const Init *init, unsigned depth) {
     addChild(d, &run);
 }
 
-/// \param init A node.
-/// \return whether it is given a number when it is written: several places hold it, or it is a
-///   copy or was copied, so that a later line may refer to it.
-static bool isNumbered(const Init *init) {
-  return Init_isShared(init) || init->copied || init->copiedFrom;
+/// \param line The line of a node.
+/// \return whether the node is given a number when it is written, so that a later line may refer
+///   to it: several places hold it, or it is a list, or the changes of an update, that holds a
+///   node several places hold. The list of an object itself is never referred to.
+static bool isNumbered(const InitLine *line) {
+  const Init *init = line->init;
+  if (Init_isShared(init))
+    return true;
+  if (init->kind != INIT_LIST || !line->list)
+    return false;
+  uint64_t count = Init_entryCount(init);
+  for (uint64_t i = 0; i < count; ++i) {
+    const Init *slot = Init_entry(init, i, NULL, NULL);
+    if (slot && Init_isShared(slot))
+      return true;
+  }
+  return false;
 }
 
 /// \param d The dump.
@@ -332,31 +340,78 @@ static bool mayReferTo(Dump *d, const Init *list, const Init *other) {
       other->keepHoles == list->keepHoles && writtenNumber(d, other);
 }
 
+/// \param list A list.
+/// \return its key in \c previous_: its type, and whether its holes keep values.
+static uintptr_t previousKey(const Init *list) {
+  // Types are aligned, so the lowest bit is free.
+  return (uintptr_t)list->type.type | (uintptr_t)list->keepHoles;
+}
+
+/// \param list A list.
+/// \param line The line of one of its subobjects.
+/// \return the key in \c holders_ of what \p list holds there. Two different ones may have one
+///   key, which only makes referToLists() try a list that agrees less.
+static uintptr_t holderKey(const Init *list, const InitLine *line) {
+  uint64_t h = (previousKey(list) ^ line->first) * UINT64_C(0x9E3779B97F4A7C15);
+  h = (h ^ (uintptr_t)line->init) * UINT64_C(0xC2B2AE3D27D4EB4F);
+  // Neither of the two keys the table reserves (0 and all ones).
+  return ((uintptr_t)h | 2) & ~(uintptr_t)1;
+}
+
 /// Put one line in the place of consecutive subobjects that hold what the same ones of one
-/// numbered list do. The list tried is the one in which the node of the first of them was written
-/// first: the list a copy was made from, written before it, or a copy that changed it.
+/// numbered list do. Two lists are tried, and the longer run kept:
+/// - the one of the same type looked at before this one: elements that ranges overrode differ
+///   little from their neighbours;
+/// - of the latest lists that held what each subobject of this one holds, the one written first:
+///   where the elements of an array fall into several kinds, one of this list's kind, whose
+///   holes are where its own are.
 ///
 /// \param d The dump, the lines of \p list collected.
 /// \param list A list of a structure or an array.
 static void referToLists(Dump *d, const Init *list) {
   InitLine *lines = (InitLine *)d->children_.data;
   size_t count = d->children_.used / sizeof(InitLine);
+  UintptrVoidTableEntry *entry = UintptrVoidTable_find(&d->previous_, previousKey(list));
+  const Init *candidates[2] = {entry ? entry->value : NULL, NULL};
+  size_t oldest = 0;
+  for (size_t i = 0; i < count; ++i) {
+    entry = UintptrVoidTable_find(&d->holders_, holderKey(list, &lines[i]));
+    if (!entry || !mayReferTo(d, list, entry->value))
+      continue;
+    size_t number = writtenNumber(d, entry->value);
+    if (!oldest || number < oldest) {
+      oldest = number;
+      candidates[1] = entry->value;
+    }
+  }
+  if (writtenNumber(d, list)) {
+    UintptrVoidTable_set(&d->previous_, previousKey(list), (void *)list);
+    for (size_t i = 0; i < count; ++i)
+      UintptrVoidTable_set(&d->holders_, holderKey(list, &lines[i]), (void *)list);
+  }
+
   size_t kept = 0;
   for (size_t i = 0; i < count; ++i) {
     InitLine line = lines[i];
-    size_t number = writtenNumber(d, line.init);
-    if (number) {
-      const Init *other = ((const Written *)d->written_.data)[number - 1].writer;
-      if (mayReferTo(d, list, other)) {
-        size_t end = agreement(lines, count, i, other);
-        // One subobject alone is named by its node.
-        if (end != i - 1 && end > i) {
-          line.kind = LINE_AS;
-          line.number = writtenNumber(d, other);
-          line.last = lines[end].last;
-          line.lastName = lines[end].lastName;
-          i = end;
+    if (writtenNumber(d, line.init)) {
+      // One subobject alone is named by its node, so a run must reach past the first.
+      size_t end = i;
+      const Init *other = NULL;
+      for (unsigned c = 0; c < 2; ++c) {
+        if (!mayReferTo(d, list, candidates[c]))
+          continue;
+        size_t reach = agreement(lines, count, i, candidates[c]);
+        if (reach != i - 1 && reach > end) {
+          end = reach;
+          other = candidates[c];
         }
+      }
+      if (other) {
+        line.kind = LINE_AS;
+        line.number = writtenNumber(d, other);
+        line.last = lines[end].last;
+        line.lastName = lines[end].lastName;
+        i = end;
       }
     }
     lines[kept++] = line;
@@ -374,6 +429,7 @@ static void pushChildren(Dump *d, const Init *init, unsigned depth) {
   if (init->kind == INIT_UPDATE) {
     InitLine base = nodeLine(init->u.update.base, depth, LABEL_NONE);
     InitLine updater = nodeLine(init->u.update.updater, depth, LABEL_NONE);
+    updater.list = init;
     addChild(d, &base);
     addChild(d, &updater);
   } else if (QualType_kind(init->type) == TY_STRUCT) {
@@ -412,9 +468,6 @@ static void appendLabel(Dump *d, const InitLine *line) {
   switch (line->label) {
   case LABEL_NONE:
     return;
-  case LABEL_ORIGINAL:
-    StringBuffer_append(d->out_, "original ");
-    return;
   case LABEL_ELEMENT:
     StringBuffer_appendSprintf(d->out_, "[%" PRIu64, line->first);
     if (line->last != line->first)
@@ -428,23 +481,6 @@ static void appendLabel(Dump *d, const InitLine *line) {
     StringBuffer_pushBack(d->out_, ' ');
     return;
   }
-}
-
-/// The list to write before the lines of a copy that has no written list to refer to.
-///
-/// \param d The dump.
-/// \param list A node just written.
-/// \return the furthest list it was copied from that the initializers still hold, if none it was
-///   copied from is written; else NULL.
-static const Init *originalToWrite(Dump *d, const Init *list) {
-  const Init *original = NULL;
-  for (const Init *a = list->copiedFrom; a; a = a->copiedFrom) {
-    if (writtenNumber(d, a))
-      return NULL;
-    if (a->refs && a->kind == INIT_LIST)
-      original = a;
-  }
-  return original;
 }
 
 /// Write the line of a node, and put what belongs under it on the stack.
@@ -480,10 +516,8 @@ static void writeNode(Dump *d, const InitLine *line) {
     StringBuffer_append(d->out_, "update");
     break;
   }
-  if (isNumbered(n)) {
-    Written w = {line->list};
-    GrowableBuffer_append(&d->written_, &w, sizeof(w));
-    number = d->written_.used / sizeof(Written);
+  if (isNumbered(line)) {
+    number = ++d->numberCount_;
     UintptrVoidTable_set(&d->numbers_, (uintptr_t)n, (void *)(uintptr_t)number);
     StringBuffer_appendSprintf(d->out_, " #%zu", number);
   }
@@ -493,11 +527,6 @@ static void writeNode(Dump *d, const InitLine *line) {
   InitLine body = nodeLine(n, line->depth + 1, LABEL_NONE);
   body.kind = LINE_BODY;
   GrowableBuffer_append(&d->lines_, &body, sizeof(body));
-  const Init *original = originalToWrite(d, n);
-  if (original) {
-    InitLine first = nodeLine(original, line->depth + 1, LABEL_ORIGINAL);
-    GrowableBuffer_append(&d->lines_, &first, sizeof(first));
-  }
 }
 
 /// Append the lines of an initializer.
@@ -725,7 +754,9 @@ void DeclDump_print(Sema *s, StringBuffer *out) {
   d.s_ = s;
   d.out_ = out;
   UintptrVoidTable_initWithCapacity(&d.numbers_, 8);
-  GrowableBuffer_init(&d.written_, 16 * sizeof(Written));
+  d.numberCount_ = 0;
+  UintptrVoidTable_initWithCapacity(&d.previous_, 8);
+  UintptrVoidTable_initWithCapacity(&d.holders_, 8);
   UintptrVoidTable_initWithCapacity(&d.shownElsewhere_, 8);
   GrowableBuffer_init(&d.lines_, 16 * sizeof(InitLine));
   GrowableBuffer_init(&d.children_, 16 * sizeof(InitLine));
@@ -744,6 +775,7 @@ void DeclDump_print(Sema *s, StringBuffer *out) {
   GrowableBuffer_done(&d.children_);
   GrowableBuffer_done(&d.lines_);
   UintptrVoidTable_done(&d.shownElsewhere_);
-  GrowableBuffer_done(&d.written_);
+  UintptrVoidTable_done(&d.holders_);
+  UintptrVoidTable_done(&d.previous_);
   UintptrVoidTable_done(&d.numbers_);
 }

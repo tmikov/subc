@@ -231,11 +231,6 @@ typedef struct Init {
   /// than one element counting as two: above 1, it is shared (see Init_isShared()), and a change
   /// to it copies it first.
   unsigned refs;
-  /// Whether Init_copy() has made a copy of it.
-  bool copied;
-  /// For a list Init_copy() made, the list it was copied from, whose slots it had then (that list
-  /// may have changed since, or be held nowhere); NULL for any other node.
-  const struct Init *copiedFrom;
   /// The type of the subobject; for an array of unknown bound, the type its initializer
   /// completes.
   QualType type;
@@ -430,12 +425,11 @@ static inline Init *Init_retain(Init *init) {
 void Init_release(Init *init);
 
 /// A shallow copy of a list or an update, held by no place yet, whose children gain a holder:
-/// the copy and the original share them. The original is marked Init::copied, and a copy of a
-/// list leads back to it (Init::copiedFrom).
+/// the copy and the original share them.
 ///
 /// \param init A list or an update (must not be NULL).
 /// \param alloc The compilation's arena.
 /// \return the copy.
-Init *Init_copy(Init *init, BumpAlloc *alloc);
+Init *Init_copy(const Init *init, BumpAlloc *alloc);
 
 #endif // INIT_H
