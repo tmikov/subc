@@ -437,7 +437,7 @@ checkAssociations(Sema *s, bool hasControl, const GenericAssoc *assocs, unsigned
     } else if (hasControl && k == TY_FUNCTION) {
       Sema_error(s, loc, "type %T in generic association not an object type", t);
       ok = false;
-    } else if (Sema_isVariablyModified(t)) {
+    } else if (QualType_isVariablyModified(t)) {
       Sema_error(s, loc, "type %T in generic association is a variably modified type", t);
       ok = false;
     } else if (hasControl && (k == TY_ARRAY || QualType_quals(t))) {

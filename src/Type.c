@@ -185,12 +185,14 @@ static const Type *makeArray(
   probe.u.array.size = bound == ARRAY_BOUND_CONSTANT ? size : 0;
   probe.u.array.sizeExpr = bound == ARRAY_BOUND_VARIABLE ? sizeExpr : NULL;
   probe.u.array.vlaOrigin = vlaOrigin;
+  probe.variablyModified = bound == ARRAY_BOUND_VARIABLE || QualType_isVariablyModified(elem);
 
   if (bound == ARRAY_BOUND_VARIABLE && !vlaOrigin) {
     // A new variable length array, its own origin. It is recorded under that origin, so that a
     // form of it with the same element is itself. Its canonical form, if it is not canonical,
     // is a form of it.
     Type *t = newType(tt, TY_ARRAY);
+    t->variablyModified = true;
     t->u.array = probe.u.array;
     t->u.array.vlaOrigin = t;
     UintptrVoidTableEntry *entry = UintptrVoidTable_insertKey(&tt->unique_, arrayKey(tt, t), NULL);
@@ -339,6 +341,7 @@ static QualType makePointer(TypeTable *tt, TypeKind kind, QualType pointee) {
   probe.kind = kind;
   probe.size = tt->target_->pointerSize;
   probe.align = tt->target_->pointerSize;
+  probe.variablyModified = QualType_isVariablyModified(pointee);
   probe.u.pointer.pointee = pointee;
   uintptr_t key = hashKey(tt, hashQualType(hashMix(0, kind), pointee));
   const Type *found = findUnique(tt, key, &probe);
@@ -596,6 +599,10 @@ unsigned QualType_quals(QualType t) {
   if (QualType_canonBase(t)->kind == TY_ARRAY)
     return 0;
   return t.type->canon.quals | t.quals;
+}
+
+bool QualType_isVariablyModified(QualType t) {
+  return QualType_canonBase(t)->variablyModified;
 }
 
 bool QualType_hasElementQual(QualType t, unsigned qual) {
