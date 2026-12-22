@@ -2,9 +2,11 @@
 
 // The layout assertions: `_Static_assert`s on the size and alignment of each tag and typedef, the
 // offset of each named member that is not a bit-field, and the value and type of each
-// enumeration constant. tests/layout/check_layout_assertions.py compiles them after this file's
-// preprocessed text with GCC and Clang, which must accept every one except those named here,
-// where Clang differs from GCC, subc's reference on Linux (Clang makes the enumeration 8 bytes):
+// enumeration constant (two assertions on the type, for the Clangs of the two typing rules,
+// where the rules differ: a constant that fits `int` beside one that does not).
+// tests/layout/check_layout_assertions.py compiles them after this file's preprocessed text with
+// GCC and Clang, which must accept every one except those named here, where Clang differs from
+// GCC, subc's reference on Linux (Clang makes the enumeration 8 bytes):
 // LAYOUT-DIFFERS: x86_64-linux-gnu sizeof enum N
 // LAYOUT-DIFFERS: x86_64-linux-gnu _Alignof enum N
 
@@ -46,6 +48,8 @@ enum __attribute__((packed)) Q8 { Q0 = 1, Q1 = 200 };
 enum N { N0 = -1, N1 = 0x7fffffffffffffffL + 1UL };
 enum { H0 = -0x7fffffffffffffffL - 1, H1 = 0x7fffffffffffffffL };
 typedef enum { TE0 } TE;
+enum Big { Big0 = 0, Big1 = 1L << 40 };
+enum Fixed : unsigned long { Fixed0 = 0, Fixed1 = 1L << 40 };
 
 // CHECK: # 1 "subc-assertions"
 // CHECK-NEXT: _Static_assert(sizeof(struct A) == 44, "sizeof struct A");
@@ -107,13 +111,15 @@ typedef enum { TE0 } TE;
 // CHECK-NEXT: _Static_assert(sizeof(enum G) == 4, "sizeof enum G");
 // CHECK-NEXT: _Static_assert(_Alignof(enum G) == 4, "_Alignof enum G");
 // CHECK-NEXT: _Static_assert((unsigned long long)(G0) == 0x0ULL && ((G0) <= 0) == 1, "value G0");
-// CHECK-NEXT: _Static_assert(_Generic(G0, int: 1, default: 0), "clang: type G0");
+// CHECK-NEXT: _Static_assert(_Generic(G0, int: 1, default: 0), "clang18: type G0");
+// CHECK-NEXT: _Static_assert(_Generic(G0, unsigned int: 1, default: 0), "clang23: type G0");
 // CHECK-NEXT: _Static_assert((unsigned long long)(G1) == 0x80000000ULL && ((G1) <= 0) == 0, "value G1");
 // CHECK-NEXT: _Static_assert(_Generic(G1, unsigned int: 1, default: 0), "clang: type G1");
 // CHECK-NEXT: _Static_assert(sizeof(enum K) == 8, "sizeof enum K");
 // CHECK-NEXT: _Static_assert(_Alignof(enum K) == 8, "_Alignof enum K");
 // CHECK-NEXT: _Static_assert((unsigned long long)(K0) == 0xffffffffffffffffULL && ((K0) <= 0) == 1, "value K0");
-// CHECK-NEXT: _Static_assert(_Generic(K0, int: 1, default: 0), "clang: type K0");
+// CHECK-NEXT: _Static_assert(_Generic(K0, int: 1, default: 0), "clang18: type K0");
+// CHECK-NEXT: _Static_assert(_Generic(K0, long: 1, default: 0), "clang23: type K0");
 // CHECK-NEXT: _Static_assert((unsigned long long)(K1) == 0x100000000ULL && ((K1) <= 0) == 0, "value K1");
 // CHECK-NEXT: _Static_assert(_Generic(K1, long: 1, default: 0), "clang: type K1");
 // CHECK-NEXT: _Static_assert(sizeof(enum Q8) == 1, "sizeof enum Q8");
@@ -125,7 +131,8 @@ typedef enum { TE0 } TE;
 // CHECK-NEXT: _Static_assert(sizeof(enum N) == 16, "sizeof enum N");
 // CHECK-NEXT: _Static_assert(_Alignof(enum N) == 16, "_Alignof enum N");
 // CHECK-NEXT: _Static_assert((unsigned long long)(N0) == 0xffffffffffffffffULL && ((N0) <= 0) == 1, "clang: value N0");
-// CHECK-NEXT: _Static_assert(_Generic(N0, int: 1, default: 0), "clang: type N0");
+// CHECK-NEXT: _Static_assert(_Generic(N0, int: 1, default: 0), "clang18: type N0");
+// CHECK-NEXT: _Static_assert(_Generic(N0, long long: 1, default: 0), "clang23: type N0");
 // CHECK-NEXT: _Static_assert((unsigned long long)(N1) == 0x8000000000000000ULL && ((N1) <= 0) == 1, "clang: value N1");
 // CHECK-NEXT: _Static_assert(_Generic(N1, long long: 1, default: 0), "clang: type N1");
 // CHECK-NEXT: _Static_assert((unsigned long long)(H0) == 0x8000000000000000ULL && ((H0) <= 0) == 1, "value H0");
@@ -136,3 +143,16 @@ typedef enum { TE0 } TE;
 // CHECK-NEXT: _Static_assert(_Generic(TE0, int: 1, default: 0), "clang: type TE0");
 // CHECK-NEXT: _Static_assert(sizeof(TE) == 4, "sizeof TE");
 // CHECK-NEXT: _Static_assert(_Alignof(TE) == 4, "_Alignof TE");
+// CHECK-NEXT: _Static_assert(sizeof(enum Big) == 8, "sizeof enum Big");
+// CHECK-NEXT: _Static_assert(_Alignof(enum Big) == 8, "_Alignof enum Big");
+// CHECK-NEXT: _Static_assert((unsigned long long)(Big0) == 0x0ULL && ((Big0) <= 0) == 1, "value Big0");
+// CHECK-NEXT: _Static_assert(_Generic(Big0, int: 1, default: 0), "clang18: type Big0");
+// CHECK-NEXT: _Static_assert(_Generic(Big0, unsigned long: 1, default: 0), "clang23: type Big0");
+// CHECK-NEXT: _Static_assert((unsigned long long)(Big1) == 0x10000000000ULL && ((Big1) <= 0) == 0, "value Big1");
+// CHECK-NEXT: _Static_assert(_Generic(Big1, unsigned long: 1, default: 0), "clang: type Big1");
+// CHECK-NEXT: _Static_assert(sizeof(enum Fixed) == 8, "sizeof enum Fixed");
+// CHECK-NEXT: _Static_assert(_Alignof(enum Fixed) == 8, "_Alignof enum Fixed");
+// CHECK-NEXT: _Static_assert((unsigned long long)(Fixed0) == 0x0ULL && ((Fixed0) <= 0) == 1, "value Fixed0");
+// CHECK-NEXT: _Static_assert(_Generic(Fixed0, unsigned long: 1, default: 0), "clang: type Fixed0");
+// CHECK-NEXT: _Static_assert((unsigned long long)(Fixed1) == 0x10000000000ULL && ((Fixed1) <= 0) == 0, "value Fixed1");
+// CHECK-NEXT: _Static_assert(_Generic(Fixed1, unsigned long: 1, default: 0), "clang: type Fixed1");

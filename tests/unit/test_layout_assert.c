@@ -1,6 +1,7 @@
 /// \file test_layout_assert.c
-/// Unit tests for the layout assertions (LayoutAssert.h): the exact text for records, typedefs,
-/// enumeration types and constants, nothing after an error, and each type asserted once.
+/// Unit tests for the layout assertions and the bit-field objects (LayoutAssert.h): the exact text
+/// for records, typedefs, enumeration types and constants, nothing after an error, and each type
+/// asserted once.
 
 #include "LayoutAssert.h"
 #include "ParserFixture.h"
@@ -131,7 +132,8 @@ static void testTypedefs(void) {
 }
 
 /// Enumeration types and constants: the value as its low 64 bits and its sign, the type for
-/// Clang only; the constants of an unnamed enumeration too.
+/// Clang only, once for each typing rule where they differ; the constants of an unnamed
+/// enumeration too.
 static void testEnums(void) {
   checkAsserts(
       "x86_64-linux-gnu",
@@ -144,7 +146,8 @@ static void testEnums(void) {
       "_Static_assert(_Alignof(enum F) == 8, \"_Alignof enum F\");\n"
       "_Static_assert((unsigned long long)(B) == 0xffffffffffffffffULL && ((B) <= 0) == 1, "
       "\"value B\");\n"
-      "_Static_assert(_Generic(B, int: 1, default: 0), \"clang: type B\");\n"
+      "_Static_assert(_Generic(B, int: 1, default: 0), \"clang18: type B\");\n"
+      "_Static_assert(_Generic(B, long: 1, default: 0), \"clang23: type B\");\n"
       "_Static_assert((unsigned long long)(C) == 0xffffffffULL && ((C) <= 0) == 0, "
       "\"value C\");\n"
       "_Static_assert(_Generic(C, long: 1, default: 0), \"clang: type C\");\n"
@@ -190,7 +193,8 @@ static void testEnums(void) {
       "_Static_assert(_Alignof(enum M) == 8, \"_Alignof enum M\");\n"
       "_Static_assert((unsigned long long)(M0) == 0xffffffffffffffffULL && ((M0) <= 0) == 1, "
       "\"value M0\");\n"
-      "_Static_assert(_Generic(M0, int: 1, default: 0), \"clang: type M0\");\n"
+      "_Static_assert(_Generic(M0, int: 1, default: 0), \"clang18: type M0\");\n"
+      "_Static_assert(_Generic(M0, long long: 1, default: 0), \"clang23: type M0\");\n"
       "_Static_assert((unsigned long long)(M1) == 0xffffffffffffffffULL && ((M1) <= 0) == 1, "
       "\"value M1\");\n"
       "_Static_assert(_Generic(M1, long long: 1, default: 0), \"clang: type M1\");\n");
@@ -224,6 +228,43 @@ static void testEnumsFixed(void) {
       "_Static_assert(_Generic(H0, _Bool: 1, default: 0), \"clang: type H0\");\n");
 }
 
+/// The two typing rules of Clang on enumerations nested in each other, whose constants are
+/// declared in turns, and on one with a `mode`: each constant that fits `int` gets the pair of
+/// assertions only if a constant of its own enumeration does not fit, before or after it.
+static void testEnumTypingRules(void) {
+  static const char kSrc[] =
+      "enum { A0 = sizeof(enum { B0 }), A1 = 0x80000000, A2 = sizeof(enum { C0 = 1L << 40, C1 "
+      "= 2 }) };\n"
+      "enum { D0, D1 = 1L << 40 } __attribute__((mode(DI)));\n";
+  static const char *const kLines[] = {
+      "_Generic(B0, int: 1, default: 0), \"clang: type B0\"",
+      "_Generic(A0, int: 1, default: 0), \"clang18: type A0\"",
+      "_Generic(A0, unsigned int: 1, default: 0), \"clang23: type A0\"",
+      "_Generic(A1, unsigned int: 1, default: 0), \"clang: type A1\"",
+      "_Generic(C0, unsigned long: 1, default: 0), \"clang: type C0\"",
+      "_Generic(C1, int: 1, default: 0), \"clang18: type C1\"",
+      "_Generic(C1, unsigned long: 1, default: 0), \"clang23: type C1\"",
+      "_Generic(A2, int: 1, default: 0), \"clang18: type A2\"",
+      "_Generic(A2, unsigned int: 1, default: 0), \"clang23: type A2\"",
+      "_Generic(D0, int: 1, default: 0), \"clang18: type D0\"",
+      "_Generic(D0, long: 1, default: 0), \"clang23: type D0\"",
+      "_Generic(D1, long: 1, default: 0), \"clang: type D1\"",
+  };
+  StringBuffer out;
+  StringBuffer_init(&out);
+  assertSource("x86_64-linux-gnu", kSrc, "", &out);
+  printf("%s", out.data);
+  // Every type assertion, in order, and no other.
+  const char *at = out.data;
+  for (size_t i = 0; i < sizeof(kLines) / sizeof(kLines[0]); ++i) {
+    at = strstr(at, "_Generic(");
+    TEST_ASSERT(at && strncmp(at, kLines[i], strlen(kLines[i])) == 0, kLines[i]);
+    ++at;
+  }
+  TEST_ASSERT(!strstr(at, "_Generic("), "no other type assertion");
+  StringBuffer_done(&out);
+}
+
 /// An enumeration constant whose implicit value wraps past the largest type (Clang's warning
 /// `incremented enumerator value ... is not representable`): its value and the ones after it are
 /// Clang's, GCC's being 2^64 more, so their value lines are for Clang alone; on the Linux
@@ -244,10 +285,12 @@ static void testEnumsIncremented(void) {
       "_Static_assert(_Generic(I0, unsigned long: 1, default: 0), \"clang: type I0\");\n"
       "_Static_assert((unsigned long long)(I1) == 0x0ULL && ((I1) <= 0) == 1, "
       "\"clang: value I1\");\n"
-      "_Static_assert(_Generic(I1, int: 1, default: 0), \"clang: type I1\");\n"
+      "_Static_assert(_Generic(I1, int: 1, default: 0), \"clang18: type I1\");\n"
+      "_Static_assert(_Generic(I1, unsigned long: 1, default: 0), \"clang23: type I1\");\n"
       "_Static_assert((unsigned long long)(I2) == 0x1ULL && ((I2) <= 0) == 0, "
       "\"clang: value I2\");\n"
-      "_Static_assert(_Generic(I2, int: 1, default: 0), \"clang: type I2\");\n"
+      "_Static_assert(_Generic(I2, int: 1, default: 0), \"clang18: type I2\");\n"
+      "_Static_assert(_Generic(I2, unsigned long: 1, default: 0), \"clang23: type I2\");\n"
       "_Static_assert(sizeof(enum J) == 8, \"sizeof enum J\");\n"
       "_Static_assert(_Alignof(enum J) == 8, \"_Alignof enum J\");\n"
       "_Static_assert((unsigned long long)(J0) == 0x7fffffffffffffffULL && ((J0) <= 0) == 0, "
@@ -258,7 +301,8 @@ static void testEnumsIncremented(void) {
       "_Static_assert(_Generic(J1, long: 1, default: 0), \"clang: type J1\");\n"
       "_Static_assert((unsigned long long)(J2) == 0x1ULL && ((J2) <= 0) == 0, "
       "\"value J2\");\n"
-      "_Static_assert(_Generic(J2, int: 1, default: 0), \"clang: type J2\");\n";
+      "_Static_assert(_Generic(J2, int: 1, default: 0), \"clang18: type J2\");\n"
+      "_Static_assert(_Generic(J2, long: 1, default: 0), \"clang23: type J2\");\n";
   char expected[4096];
   snprintf(
       expected,
@@ -342,6 +386,59 @@ static void testErrors(void) {
       "_Static_assert(__builtin_offsetof(struct S, a) == 0, \"offsetof struct S a\");\n");
 }
 
+/// Check the bit-field objects of \p src on x86-64 Linux.
+///
+/// \param src The translation unit.
+/// \param diags The expected diagnostics.
+/// \param expected The expected text.
+static void checkBitFields(const char *src, const char *diags, const char *expected) {
+  StringBuffer out;
+  StringBuffer_init(&out);
+  printf("  row: %s\n", src);
+  ParserFixture f;
+  ParserFixture_init(&f, "x86_64-linux-gnu", src);
+  ParserFixture_parse(&f);
+  LayoutAssert_printBitFields(&f.sema, &out);
+  ParserFixture_expectDiags(&f, diags);
+  ParserFixture_done(&f);
+  bool same = strcmp(out.data, expected) == 0;
+  if (!same)
+    printf("--- objects:\n%s--- expected:\n%s---\n", out.data, expected);
+  TEST_ASSERT(same, "the bit-field objects");
+  StringBuffer_done(&out);
+}
+
+/// The bit-field objects: a record through its tag and not again through its typedefs; an unnamed
+/// record through its first typedef name only; an element of an array and the field after it, whose
+/// object is of the outer type again; enumeration constants and records without bit-fields give
+/// nothing; the marker line alone without a bit-field; nothing after an error, but after a
+/// warning all of it.
+static void testBitFields(void) {
+  checkBitFields(
+      "struct S { int k; struct { char c; int a : 1; } m[2]; int : 3; int b : 2; };\n"
+      "typedef struct S ST;\n"
+      "typedef struct { _Bool t : 1; } T;\n"
+      "typedef T T2;\n"
+      "struct U { T t; int n; };\n"
+      "enum E { E0 };\n"
+      "int w[];\n",
+      "warning 7:5 tentative array definition assumed to have one element",
+      "# 1 \"subc-bit-fields\"\n"
+      "const __typeof__(((struct S *)0)->m[0]) subc_ones_0 = {.a = -1}; "
+      "/* 8 1 struct S m[0].a */\n"
+      "const __typeof__(((struct S *)0)->m[0]) subc_bit_0_0 = {.a = (unsigned __int128)1 << 0};\n"
+      "const struct S subc_ones_1 = {.b = -1}; /* 99 2 struct S b */\n"
+      "const struct S subc_bit_1_0 = {.b = (unsigned __int128)1 << 0};\n"
+      "const struct S subc_bit_1_1 = {.b = (unsigned __int128)1 << 1};\n"
+      "const T subc_ones_2 = {.t = -1}; /* 0 1 T t */\n"
+      "const T subc_bit_2_0 = {.t = (unsigned __int128)1 << 0};\n");
+  checkBitFields("struct S { int a; int : 3; };\n", "", "# 1 \"subc-bit-fields\"\n");
+  checkBitFields(
+      "struct S { int a : 3; };\nint y = undeclared;\n",
+      "error 2:9 use of undeclared identifier 'undeclared'",
+      "");
+}
+
 /// \param text A text.
 /// \return its number of lines.
 static size_t lineCount(const char *text) {
@@ -380,9 +477,11 @@ int test_layout_assert_main(void) {
   testTypedefs();
   testEnums();
   testEnumsFixed();
+  testEnumTypingRules();
   testEnumsIncremented();
   testEnumsIncrementedThenWritten();
   testErrors();
+  testBitFields();
   testLinear();
   printf("\nAll LayoutAssert tests passed!\n");
   return 0;
