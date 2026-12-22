@@ -601,6 +601,14 @@ def case_nothing(c: Case) -> None:
            "no header is clean", absent=("FAIL ",))
 
 
+def totals_line(clean: int = 1, assertions: int = A_ASSERTS, bit_fields: int = 2,
+                disagreements: int = 0, unnameable: int = 0, target: str = X86,
+                compilers: str = "gcc 13.3.0 + clang 18.1.3") -> str:
+    """Return the line of the totals of a run, by default of one of a.h."""
+    return (f"{target}\t{compilers}\t*\tclean={clean} assertions={assertions} "
+            f"bit-fields={bit_fields} disagreements={disagreements} unnameable={unnameable}\n")
+
+
 def rejecting(c: Case, *families: str) -> Dict[str, dict]:
     """Add a header r.h that the families reject; return what the fakes say of a.h and r.h."""
     c.header("r.h", "int h_r;\n")
@@ -614,7 +622,7 @@ def case_rejected(c: Case) -> None:
     summary = CLEAN.replace("0 rejected", "1 rejected")
 
     def run(says: Dict[str, dict], text: str, *extra: str) -> Tuple[int, str]:
-        return c.run(says, extra=["--rejected", c.file("r.txt", text)] + list(extra))
+        return c.run(says, extra=["--partial", "--rejected", c.file("r.txt", text)] + list(extra))
 
     expect("rejected and recorded", run(both, "# why\n\n" + gcc + clang), 0, summary,
            absent=("FAIL ",))
@@ -640,6 +648,17 @@ def case_rejected(c: Case) -> None:
            "FAIL r.h: recorded as rejected, but not rejected: clang 18.1.3")
     expect("recorded but absent", run(both, gcc + clang + gcc.replace("\tr.h", "\tgone.h")), 1,
            "FAIL gone.h: recorded as rejected, but not rejected: gcc 13.3.0")
+    another = f"{X86}\tgcc 13.3.0\tr.h\th.h:3:1: error: unknown type name 'size_t'\n"
+    expect("rejected for another reason", run(both, another + clang), 1,
+           "FAIL r.h: rejected for another reason than recorded: gcc 13.3.0: "
+           f"{OOPS}; recorded: h.h:3:1: error: unknown type name 'size_t'", summary,
+           absent=("clang 18.1.3: h.h",))
+    for old, new, status in (("h.h:3:1:", "h.h:77:12:", 0), ("h.h:3:1:", "h.h:77:", 0),
+                             ("h.h:3:1:", "i.h:3:1:", 1), (" error:", " fatal error:", 1)):
+        st, out = run(both, gcc.replace(old, new) + clang)
+        expect(f"recorded with `{new}` for `{old}`", (st, out), status, summary)
+        check(f"recorded with `{new}` for `{old}`: said to be another reason or not",
+              ("for another reason" in out) == bool(status), out)
     expect("recorded and outside the patterns", run(both, gcc + clang, "--glob", "a.h"), 0,
            summary)
     expect("recorded and promised",
@@ -669,7 +688,8 @@ def case_write_rejected(c: Case) -> None:
             return f.read()
 
     expect("a list created", c.run(both, extra=extra), 0, absent=("FAIL ",))
-    check("a list created: its lines", read() == clang + gcc, read())
+    totals = totals_line()
+    check("a list created: its lines", read() == clang + gcc + totals, read())
     expect("a list created: the next run", c.run(both, extra=["--rejected", path]), 0)
     others = [gcc.replace("13.3.0", "12.1.0"), gcc.replace("x86_64", "aarch64"),
               "arm64-apple-macos\tapple-clang 21.0.0\tz.h\twhy\n"]
@@ -677,7 +697,7 @@ def case_write_rejected(c: Case) -> None:
            + others[1])
     expect("a list replaced", c.run(both, extra=extra), 0)
     check("a list replaced: its own lines alone",
-          read() == "# comment\n" + "".join(sorted(others + [gcc, clang])), read())
+          read() == "# comment\n" + "".join(sorted(others + [gcc, clang, totals])), read())
     # A run of some headers keeps the lines of the others, unless they are gone.
     c.header("b.h", B_H)
     kept = "".join(gcc.replace("r.h", h) for h in ("q.h", "sub/p.h"))
@@ -686,7 +706,8 @@ def case_write_rejected(c: Case) -> None:
     c.header("sub/p.h", "int h_p;\n")
     c.file("new.txt", kept + gcc.replace("r.h", "b.h") + gcc.replace("r.h", "gone.h") + others[0])
     expect("a list written by a run of some headers",
-           c.run({**both, "h_b": B}, extra=extra + ["--glob", "b.h", "--glob", "r.h"]), 0,
+           c.run({**both, "h_b": B},
+                 extra=extra + ["--partial", "--glob", "b.h", "--glob", "r.h"]), 0,
            absent=("FAIL ",))
     check("a list written by a run of some headers: its lines",
           read() == "".join(sorted([others[0], gcc, clang] + kept.splitlines(True))), read())
@@ -709,12 +730,99 @@ def case_write_rejected(c: Case) -> None:
     check("a promised header is rejected: the list is as it was", read() == before, read())
 
 
+def case_totals(c: Case) -> None:
+    """The recorded totals."""
+    def run(text: str, *extra: str, says: Optional[Dict[str, dict]] = None) -> Tuple[int, str]:
+        return c.run(says, extra=["--rejected", c.file("r.txt", text)] + list(extra))
+
+    expect("the totals recorded", run(totals_line()), 0, CLEAN, absent=("totals",))
+    for what, line, says in (
+            ("clean headers", totals_line(clean=3), "clean 1, fewer than the 3 recorded"),
+            ("assertions", totals_line(assertions=99),
+             f"assertions {A_ASSERTS}, fewer than the 99 recorded"),
+            ("bit-fields", totals_line(bit_fields=3), "bit-fields 2, fewer than the 3 recorded")):
+        expect(f"fewer {what}", run(line), 1, f"FAIL totals: {says}", CLEAN,
+               "SWEEP: FAILED (totals)", absent=("note totals",))
+    for what, line, says in (
+            ("clean headers", totals_line(clean=0), "clean 1, more than the 0 recorded"),
+            ("assertions", totals_line(assertions=9),
+             f"assertions {A_ASSERTS}, more than the 9 recorded"),
+            ("bit-fields", totals_line(bit_fields=1), "bit-fields 2, more than the 1 recorded"),
+            ("disagreements recorded", totals_line(disagreements=1),
+             "disagreements 0, fewer than the 1 recorded")):
+        expect(f"more {what}", run(line), 0, f"note totals: {says}", absent=("FAIL",))
+    expect("nothing recorded", run("# none\n"), 1,
+           f"FAIL totals: not recorded for {X86} and gcc 13.3.0 + clang 18.1.3: record them with "
+           "--write-rejected FILE", "SWEEP: FAILED (totals)")
+    for what, line in (("another target", totals_line(target="aarch64-linux-gnu")),
+                       ("another version", totals_line(compilers="gcc 13.3.0 + clang 19.1.0")),
+                       ("one compiler", totals_line(compilers="gcc 13.3.0"))):
+        st, out = run(line)
+        expect(f"recorded for {what}", (st, out), 1, "SWEEP: FAILED (totals)")
+        check(f"recorded for {what}: says so", "FAIL totals: not recorded for " in out, out)
+    expect("no list", c.run(), 0, "totals: not judged: there is no --rejected FILE")
+    # A run of some of the headers.
+    for text in ("", totals_line(clean=1180)):
+        expect(f"a partial run, recorded {text!r}", run(text, "--partial"), 0,
+               "totals: neither judged nor recorded: the run is --partial",
+               absent=("FAIL", "note totals"))
+    st, out = c.run(parse=False, extra=["--partial"])
+    check("--partial without --parse is an error", st == 2 and "--partial" in out, out)
+    # Another header fails as well.
+    st, out = run(totals_line(), says={"h_a": config(A, gcc={"refutes": ["sizeof T"]})})
+    expect("a header fails", (st, out), 1, "FAIL a.h: layout: gcc 13.3.0: assertion failed: "
+           "sizeof T")
+    c.header("b.h", B_H)
+    says = {"h_a": config(A, clang={"refutes": ["sizeof T"]},
+                          ast=A["ast"] + [record(None, [field("x"), bits("z", 2)], "h_a")]),
+            "h_b": B}
+    st, out = run(totals_line(assertions=A_ASSERTS + 2), says=says)
+    expect("more disagreements and unnameable members", (st, out), 1,
+           "FAIL totals: disagreements 1, more than the 0 recorded",
+           "FAIL totals: unnameable 2, more than the 0 recorded", "SWEEP: FAILED (totals)")
+    st, out = run(totals_line(clean=2, assertions=A_ASSERTS + 2),
+                  says={"h_a": config(A, gcc={"refutes": ["sizeof T"]}), "h_b": B})
+    expect("a header and the totals", (st, out), 1,
+           "FAIL totals: clean 1, fewer than the 2 recorded", "SWEEP: FAILED (1 headers, totals)")
+    # Written: in the place of those of the same target and compilers.
+    others = [totals_line(target="aarch64-linux-gnu"), totals_line(compilers="gcc 13.3.0")]
+    path = c.file("new.txt", others[0] + totals_line(clean=1180) + others[1])
+
+    def written() -> str:
+        with open(path) as f:
+            return f.read()
+
+    before = written()
+    expect("the totals of a partial run", c.run({**says}, extra=[
+        "--partial", "--write-rejected", path]), 0)
+    check("the totals of a partial run: not written", sorted(written().splitlines())
+          == sorted(before.splitlines()), written())
+    expect("the totals written", c.run(says, extra=["--write-rejected", path]), 0,
+           absent=("totals",))
+    new = totals_line(assertions=A_ASSERTS + 2, disagreements=1, unnameable=2)
+    check("the totals written: the lines", written() == "".join(sorted(others + [new])), written())
+    for line in (totals_line().replace("clean=1 ", ""), totals_line().replace("clean=1", "clean=x"),
+                 totals_line().replace("clean=1", "cleaner=1"),
+                 totals_line().replace("unnameable=0", "unnameable=0 unnameable=0")):
+        expect(f"malformed: {line.split(chr(9))[3].strip()}", run(line), 1,
+               "SWEEP: FAILED (bad list of rejections)", absent=("Traceback",))
+    # With one compiler, whose rejections have the same second field.
+    os.remove(os.path.join(c.tmp, "inc", "b.h"))
+    apple = {"subc": MACOS, "cc": MACOS + APPLE, "parse_cc": []}
+    line = totals_line(target="arm64-apple-macos", compilers="apple-clang 21.0.0")
+    path = c.file("mac.txt", "")
+    expect("one compiler: written", c.run(extra=["--write-rejected", path], **apple), 0)
+    check("one compiler: the line", written() == line, written())
+    expect("one compiler: judged", c.run(extra=["--rejected", path], **apple), 0,
+           absent=("FAIL", "totals"))
+
+
 def case_own_assertion(c: Case) -> None:
     """A `_Static_assert` of the header's own that fails is a rejection."""
     c.header("r.h", "int h_r;\n")
-    line = f"{X86}\tgcc 13.3.0\tr.h\twhatever\n"
+    line = f'{X86}\tgcc 13.3.0\tr.h\th.h:3:1: error: static assertion failed: "its own"\n'
     st, out = c.run({"h_a": A, "h_r": {"gcc": {"alone": "assert"}}},
-                    extra=["--rejected", c.file("r.txt", line)])
+                    extra=["--partial", "--rejected", c.file("r.txt", line)])
     expect("a failed assertion of the header", (st, out), 0,
            CLEAN.replace("0 rejected", "1 rejected"))
 
@@ -882,6 +990,7 @@ CASES = [
     ("nothing", case_nothing),
     ("rejected", case_rejected),
     ("write_rejected", case_write_rejected),
+    ("totals", case_totals),
     ("own_assertion", case_own_assertion),
     ("compilers", case_compilers),
     ("float_keywords", case_float_keywords),

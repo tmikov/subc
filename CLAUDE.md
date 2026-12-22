@@ -82,9 +82,12 @@ python3 -B utils/sweep-system-headers.py --subc cmake-build-debug/src/subc --nat
 #   AArch64 Linux   --parse --parse-cc "clang --target=aarch64-linux-gnu"
 #                   --rejected utils/sweep-rejected.txt (with `--cc aarch64-linux-gnu-gcc`)
 #   macOS, both     --parse --rejected utils/sweep-rejected-macos.txt
-# The list has the headers that a reference rejects, per target and compiler version; with
-# `--write-rejected FILE` in the place of `--rejected FILE` a run in which nothing else fails
-# writes its lines of FILE anew, but for those of headers that exist and that it did not sweep.
+# The list has the headers that a reference rejects, with the first error, per target and compiler
+# version, and the totals of the run (the lines with `*`): fewer clean headers, assertions or
+# bit-fields fail. With `--write-rejected FILE` in the place of `--rejected FILE` a run in which
+# nothing else fails writes its lines of FILE anew, but for those of headers that exist and that
+# it did not sweep. A run of some of the headers (`--glob`, `--scan`) needs `--partial`: its totals
+# are neither judged nor written.
 # `--keep DIR` keeps what was compiled for a header that fails; `-v` also names the members that
 # nothing can name, which are not checked.
 python3 -B utils/sweep-system-headers.py --subc cmake-build-debug/src/subc --native --cc gcc \
@@ -301,7 +304,7 @@ cmake --build cmake-build-debug --target gen-templates
   match are in `sweep-promised.txt`, the known differences with their reasons in
   `sweep-expected.txt`, and for macOS in `sweep-promised-macos.txt` and
   `sweep-expected-macos.txt`), `sweep_parse.py` (its `--parse` mode: how a header is checked, the
-  results, the recorded rejections), `sweep_inventory.py` (what subc must have asserted of a
+  results, the recorded rejections and totals), `sweep_inventory.py` (what subc must have asserted of a
   header, from Clang's JSON AST), `measure-layout.py` (measures the layout fixtures with GCC and
   Clang and writes `tests/layout/expected.txt`), `measure-consteval.py` (measures the constant
   cases with Clang 18 and writes `tests/consteval/expected.txt`; its header lists the problem

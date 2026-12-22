@@ -32,6 +32,12 @@ Each header ends in one result, the first of these that applies:
   omitted       subc's output lacks something of the inventory, or gives a bit-field another width;
   disagreement  for a Linux target, Clang refutes what GCC confirms;
   clean         none of these.
+
+A file of rejections has a line for each header that a reference rejects, with the first error as
+the reason, and one for the totals of the run that wrote it, with `*` as the header, all the
+compilers as the compiler and the numbers of TOTALS as the reason. A rejection for another reason
+fails the run, wherever in the header the error is; so do totals that are worse than the recorded
+ones, which show that headers, or what was checked of them, have gone missing.
 """
 
 import os
@@ -55,6 +61,17 @@ QUESTION_FILE = "subc-questions"
 # of warnings with pragmas of its own.
 QUESTION_PRAGMAS = ('#pragma clang diagnostic ignored "-Weverything"\n'
                     '#pragma clang diagnostic error "-Wpointer-arith"\n')
+# The totals of a run, in the order of their line in a file of rejections, and for each whether
+# fewer than recorded is a failure, or else more.
+TOTALS = {"clean": True, "assertions": True, "bit-fields": True, "disagreements": False,
+          "unnameable": False}
+# What the line of the totals has as its header.
+TOTALS_HEADER = "*"
+TOTALS_RE = re.compile(" ".join(rf"{name}=(\d+)" for name in TOTALS))
+# What a run of some of the headers says of them.
+PARTIAL_LINE = "totals: neither judged nor recorded: the run is --partial"
+# The place in the reason for a rejection: the file, and the line and the column.
+PLACE_RE = re.compile(r"^(.*?):\d+:(?:\d+:)? ")
 # How many reasons of one header are printed.
 SHOWN = 10
 
@@ -317,7 +334,8 @@ def check_task(task):
 
 
 def read_rejected(path):
-    """({(target, compiler, header): reason}, [comment lines]) of a file of rejections."""
+    """({(target, compiler, header): reason}, [comment lines]) of a file of rejections. The totals
+    are among them, as in the file."""
     records, comments = {}, []
     with open(path, encoding="utf-8") as f:
         for n, line in enumerate(f, 1):
@@ -325,23 +343,24 @@ def read_rejected(path):
             if line.lstrip().startswith("#"):
                 comments.append(line)
             elif line.strip():
-                parts = line.split("\t")
-                if len(parts) != 4 or not all(p.strip() for p in parts):
+                parts = [p.strip() for p in line.split("\t")]
+                if len(parts) != 4 or not all(parts):
                     raise SetupError(f"{path}:{n}: expected "
                                      "`TARGET<TAB>COMPILER<TAB>HEADER<TAB>REASON`",
                                      "bad list of rejections")
-                records[tuple(p.strip() for p in parts[:3])] = parts[3].strip()
+                if parts[2] == TOTALS_HEADER and not TOTALS_RE.fullmatch(parts[3]):
+                    raise SetupError(f"{path}:{n}: expected the totals as `"
+                                     + " ".join(f"{name}=N" for name in TOTALS) + "`",
+                                     "bad list of rejections")
+                records[tuple(parts[:3])] = parts[3]
     return records, comments
 
 
-def write_rejected(path, target, versions, rejections, keeps):
-    """Replace the lines of a target and compilers in a file of rejections by rejections,
-    {(target, compiler, header): reason}, but for those of the headers for which keeps(header)
-    is true, and keep the others."""
-    records, comments = read_rejected(path) if os.path.exists(path) else ({}, [])
-    records = {k: r for k, r in records.items()
-               if k[0] != target or k[1] not in versions or keeps(k[2])}
-    records.update(rejections)
+def write_rejected(path, records, replaces):
+    """Write records, {(target, compiler, header): reason}, to a file of rejections, in the place
+    of those for whose key replaces(key) is true; keep the others and the comments."""
+    old, comments = read_rejected(path) if os.path.exists(path) else ({}, [])
+    records = {**{k: r for k, r in old.items() if not replaces(k)}, **records}
     lines = comments + ["\t".join(k + (r,)) for k, r in sorted(records.items())]
     with open(path + ".new", "w", encoding="utf-8", errors="replace") as f:
         f.write("".join(line + "\n" for line in lines))
@@ -358,6 +377,7 @@ class Outcome:
     def __init__(self):
         self.lines = []  # to print
         self.failed = set()  # the headers that fail the run
+        self.totals_failed = False  # whether the totals do
         self.empty = None  # why the run checked nothing, or None
         self.summary = ""
 
@@ -376,11 +396,17 @@ class ParseSweep:
         self.target = self.subc_target(subc_base, empty)
         self.compilers = self.choose_compilers(empty)
         self.versions = [c.version for c in self.compilers]
-        # The rejections recorded for these compilers: {(compiler, header): reason}.
+        # Where the totals of these compilers are in a file of rejections.
+        self.totals_key = (self.target, " + ".join(self.versions), TOTALS_HEADER)
+        # The rejections recorded for these compilers, {(compiler, header): reason}, and the
+        # line of the totals, or None.
         self.recorded = {}
+        self.recorded_totals = None
         if args.rejected:
             try:
-                self.recorded = self.mine(read_rejected(args.rejected)[0])
+                records = read_rejected(args.rejected)[0]
+                self.recorded = {k[1:]: r for k, r in records.items() if self.is_mine(k)}
+                self.recorded_totals = records.get(self.totals_key)
             except OSError as e:
                 raise SetupError(
                     f"--rejected: cannot read {args.rejected}: {e.strerror}; "
@@ -389,10 +415,10 @@ class ParseSweep:
         if args.write_rejected and os.path.exists(args.write_rejected):
             read_rejected(args.write_rejected)  # stop now, not at the end, if it is malformed
 
-    def mine(self, records):
-        """The records of a file of rejections that are for this target and these compilers."""
-        return {k[1:]: r for k, r in records.items()
-                if k[0] == self.target and k[1] in self.versions}
+    def is_mine(self, key):
+        """Whether the key of a file of rejections is of a rejection by one of these compilers
+        for this target."""
+        return key[0] == self.target and key[1] in self.versions and key[2] != TOTALS_HEADER
 
     def subc_target(self, subc_base, empty):
         """The target subc compiles for, from its predefined macros."""
@@ -485,18 +511,25 @@ class ParseSweep:
             out.empty = "no header is clean"
         elif assertions == 0:
             out.empty = "no assertion was checked"
-        self.judge_rejections(out, verdicts, promised, bool(failed_before), set(swept))
         members, bits = (sum(len(v.unnameable[i]) for v in verdicts) for i in (0, 1))
         if members or bits:
             out.lines.append(f"unnameable: {members} members and {bits} bit-fields are in records "
                              "that nothing names")
+        bit_fields = sum(v.bit_fields for v in verdicts)
+        totals = dict(zip(TOTALS, (counts["clean"], assertions, bit_fields,
+                                   counts["disagreement"], members + bits)))
+        if self.args.write_rejected:
+            self.write(out, verdicts, totals, bool(failed_before), set(swept))
+        else:
+            self.judge_rejections(out, verdicts, promised)
+            self.judge_totals(out, totals)
         others = sum(v.other_assertions for v in verdicts)
         out.summary = (
             f"parsed: {counts['clean']} clean, {counts['rejected']} rejected, "
             f"{counts['refused']} refused, {counts['layout']} layout, {counts['oracle']} oracle, "
             f"{counts['omitted']} omitted, {counts['disagreement']} disagreements; "
             f"{assertions} assertions{f' ({others} for other compilers)' if others else ''}, "
-            f"{sum(v.bit_fields for v in verdicts)} bit-fields")
+            f"{bit_fields} bit-fields")
         return out
 
     @staticmethod
@@ -507,22 +540,39 @@ class ParseSweep:
         if len(reasons) > SHOWN:
             out.lines.append(f"FAIL {name}: {what}: and {len(reasons) - SHOWN} more")
 
-    def judge_rejections(self, out, verdicts, promised, failed_before, swept):
-        """Compare the rejections with the recorded ones, or record them."""
-        rejections = {(version, v.name): reason for v in verdicts
-                      for version, reason in v.rejections.items()}
+    @staticmethod
+    def rejections(verdicts):
+        """The rejections of a run: {(compiler, header): reason}."""
+        return {(version, v.name): reason for v in verdicts
+                for version, reason in v.rejections.items()}
+
+    def write(self, out, verdicts, totals, failed_before, swept):
+        """Record the rejections and, unless the run is partial, the totals, if nothing failed."""
         path = self.args.write_rejected
-        if path:
-            if failed_before or out.failed or out.empty:
-                out.lines.append(f"nothing written to {path}: the run failed")
-                return
-            write_rejected(path, self.target, self.versions,
-                           {(self.target,) + k: r for k, r in rejections.items()},
-                           lambda header: header not in swept and self.exists(header))
+        if failed_before or out.failed or out.empty:
+            out.lines.append(f"nothing written to {path}: the run failed")
             return
+        records = {(self.target,) + k: r for k, r in self.rejections(verdicts).items()}
+        if self.args.partial:
+            out.lines.append(PARTIAL_LINE)
+        else:
+            records[self.totals_key] = " ".join(f"{name}={n}" for name, n in totals.items())
+        # The rejections of headers that were not swept stay, unless the header is gone.
+        write_rejected(path, records, lambda key: self.is_mine(key) and
+                       (key[2] in swept or not self.exists(key[2])))
+
+    def judge_rejections(self, out, verdicts, promised):
+        """Compare the rejections with the recorded ones."""
+        rejections = self.rejections(verdicts)
         for (version, name), reason in rejections.items():
-            if (version, name) not in self.recorded and name not in promised:
+            recorded = self.recorded.get((version, name))
+            if name in promised:
+                continue  # it has failed for that
+            if recorded is None:
                 self.fail(out, name, "rejected, but not recorded", [f"{version}: {reason}"])
+            elif PLACE_RE.sub(r"\1: ", recorded) != PLACE_RE.sub(r"\1: ", reason):
+                self.fail(out, name, "rejected for another reason than recorded",
+                          [f"{version}: {reason}; recorded: {recorded}"])
         for version, name in self.recorded:
             if (version, name) not in rejections:
                 self.fail(out, name, "recorded as rejected, but not rejected", [version])
@@ -532,3 +582,28 @@ class ParseSweep:
                 out.lines.append(f"no rejection by {version} for {self.target} is recorded: "
                                  "record them with --write-rejected FILE, and give FILE with "
                                  "--rejected")
+
+    def judge_totals(self, out, totals):
+        """Compare the totals of the run with the recorded ones."""
+        if self.args.partial:
+            out.lines.append(PARTIAL_LINE)
+            return
+        if not self.args.rejected:
+            out.lines.append("totals: not judged: there is no --rejected FILE")
+            return
+        if out.empty:
+            return  # that is the failure
+        if self.recorded_totals is None:
+            out.totals_failed = True
+            out.lines.append(f"FAIL totals: not recorded for {self.target} and "
+                             f"{self.totals_key[1]}: record them with --write-rejected FILE")
+            return
+        recorded = map(int, TOTALS_RE.fullmatch(self.recorded_totals).groups())
+        for (name, fewer_fails), old in zip(TOTALS.items(), recorded):
+            new = totals[name]
+            if new == old:
+                continue
+            fails = (new < old) == fewer_fails
+            out.totals_failed |= fails
+            out.lines.append(f"{'FAIL' if fails else 'note'} totals: {name} {new}, "
+                             f"{'fewer' if new < old else 'more'} than the {old} recorded")
