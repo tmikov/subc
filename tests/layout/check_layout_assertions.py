@@ -47,10 +47,12 @@ targets of the host system with its reference is a failure.
 
 subc types enumeration constants as Clang 18 does. A newer Clang (Apple clang 21) gives every
 constant the enumeration's type when some value does not fit in `int`, as C23 does, also under
-`-std=c11`: each Clang chosen is asked once, by compiling a constant whose type tells them apart,
-and the assertions on types for Clang alone (`clang: type ...`) are left out for one with C23's
-typing, which the report says; its other assertions are compiled as usual. A Clang that cannot
-answer (out of time, killed) fails the check.
+`-std=c11`. Each Clang chosen is asked, all of them at once, by two probes on a constant whose
+type tells the two apart (`int` for Clang 18, `unsigned int` for C23), exactly one of which must
+hold. For one with C23's typing, the assertions on types for Clang alone (`clang: type ...`) are
+left out, which the report says; its other assertions are compiled as usual. A Clang that does
+not answer (out of time, killed, or neither or both probes holding) fails the check, with what it
+printed.
 
 Every assertion must hold, except where the other compiler than the target's reference differs
 from it on a layout as the expectation file records it (its comment `# TARGET: GCC and Clang
@@ -85,6 +87,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import time
 
 try:
     import resource
@@ -157,25 +160,52 @@ class Runner:
         of time, with the reason in stderr. Without limit_memory, its address space is not
         limited; with subc, it gets subc's environment. On a timeout its whole session is
         killed."""
-        try:
-            p = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                                 stderr=subprocess.PIPE, text=True, errors="replace",
-                                 env=self.subc_env if subc else None, start_new_session=True,
-                                 preexec_fn=self.limit if limit_memory else None)
-        except FileNotFoundError:
-            return None, "", f"cannot run {cmd[0]!r}"
-        except OSError as e:
-            return None, "", f"cannot run {cmd[0]!r}: {e}"
-        try:
-            out, err = p.communicate(timeout=self.timeout)
-        except subprocess.TimeoutExpired:
-            kill_session(p)
-            p.communicate()
-            return None, "", f"`{' '.join(cmd)}` ran out of time ({self.timeout} s)"
-        if p.returncode < 0:
-            return None, out, f"`{' '.join(cmd)}` was killed by signal {-p.returncode}" + \
-                (f"\n{err.strip()}" if err.strip() else "")
-        return p.returncode, out, err
+        return self.run_all([cmd], limit_memory, subc)[0]
+
+    def run_all(self, cmds, limit_memory=True, subc=False):
+        """Run the commands at once, each as run() does, within one time limit; return their
+        results in order. Their output goes to files, so that none waits for its pipe to be
+        read."""
+        started = []
+        for cmd in cmds:
+            out, err = tempfile.TemporaryFile(), tempfile.TemporaryFile()
+            try:
+                p = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=out, stderr=err,
+                                     env=self.subc_env if subc else None,
+                                     start_new_session=True,
+                                     preexec_fn=self.limit if limit_memory else None)
+            except FileNotFoundError:
+                p = f"cannot run {cmd[0]!r}"
+            except OSError as e:
+                p = f"cannot run {cmd[0]!r}: {e}"
+            started.append((cmd, p, out, err))
+        deadline = time.monotonic() + self.timeout
+        results = []
+        for cmd, p, out, err in started:
+            with out, err:
+                if isinstance(p, str):
+                    results.append((None, "", p))
+                    continue
+                try:
+                    p.wait(timeout=max(0.0, deadline - time.monotonic()))
+                except subprocess.TimeoutExpired:
+                    kill_session(p)
+                    p.wait()
+                    results.append((None, "", f"`{' '.join(cmd)}` ran out of time "
+                                                f"({self.timeout} s)"))
+                    continue
+                text = []
+                for f in (out, err):
+                    f.seek(0)
+                    text.append(f.read().decode(errors="replace"))
+                o, e = text
+                if p.returncode < 0:
+                    results.append((None, o, f"`{' '.join(cmd)}` was killed by signal "
+                                             f"{-p.returncode}" +
+                                    (f"\n{e.strip()}" if e.strip() else "")))
+                else:
+                    results.append((p.returncode, o, e))
+        return results
 
 
 def kill_session(p):
@@ -227,9 +257,10 @@ def probe(runner, cmd, empty):
     return Compiler(cmd, "clang" if "__clang__" in macros else "gcc", target)
 
 
-# Clang 18 gives G0 the type `int`; C23, and a Clang that follows it, the enumeration's.
+# Clang 18 gives G0 the type `int`; C23, and a Clang that follows it, the enumeration's,
+# `unsigned int`: the probe asks each in turn, and exactly one must hold.
 ENUM_TYPING_PROBE = """enum G { G0 = 0, G1 = 0x80000000 };
-_Static_assert(_Generic(G0, int: 1, default: 0), "");
+_Static_assert(_Generic(G0, %s: 1, default: 0), "");
 """
 
 
@@ -247,18 +278,30 @@ def choose_compilers(runner, host_os, workdir):
 
 
 def ask_enum_typing(runner, chosen, workdir):
-    """Ask each Clang chosen how it types enumeration constants (set its c23_enums); return the
-    failures: a Clang that could not answer, out of time or killed."""
-    typing = os.path.join(workdir, "enum-typing.c")
-    with open(typing, "w") as f:
-        f.write(ENUM_TYPING_PROBE)
+    """Ask each Clang chosen, all at once, how it types enumeration constants: Clang 18's way
+    (the probe for `int` holds) or C23's (the probe for `unsigned int` holds); set its
+    c23_enums. Return the failures: a Clang that did not answer (out of time, killed, or not
+    exactly one probe holding), with what it printed."""
+    probes = []
+    for t in ("int", "unsigned int"):
+        probes.append(os.path.join(workdir, f"enum-typing-{t.replace(' ', '-')}.c"))
+        with open(probes[-1], "w") as f:
+            f.write(ENUM_TYPING_PROBE % t)
+    clangs = [c for cs in chosen.values() for c in cs if c.family == "clang"]
+    results = runner.run_all([c.cmd + ["-x", "c", "-std=c11", "-fsyntax-only", "-w", p]
+                              for c in clangs for p in probes])
     failures = []
-    for c in (c for cs in chosen.values() for c in cs if c.family == "clang"):
-        status, _, err = runner.run(c.cmd + ["-x", "c", "-std=c11", "-fsyntax-only", "-w",
-                                             typing])
-        if status is None:
-            failures.append(f"{c.name()}: asked how it types enumeration constants: {err}")
-        c.c23_enums = status != 0
+    for c, (as18, as23) in zip(clangs, zip(results[0::2], results[1::2])):
+        what = f"{c.name()}: asked how it types enumeration constants"
+        if as18[0] is None or as23[0] is None:
+            failures.append(f"{what}: {as18[2] if as18[0] is None else as23[2]}")
+        elif (as18[0] == 0) == (as23[0] == 0):
+            printed = "\n".join(dict.fromkeys(e.strip() for _, _, e in (as18, as23) if e.strip()))
+            failures.append(f"{what}: no answer, the probes for `int` and `unsigned int` both "
+                            f"{'hold' if as18[0] == 0 else 'fail'}" +
+                            (f"\n{printed}" if printed else ""))
+        else:
+            c.c23_enums = as23[0] == 0
     return failures
 
 

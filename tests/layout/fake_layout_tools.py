@@ -22,9 +22,10 @@ assertions' marker whose message FAKE_FAIL names for it (`FAMILY@TARGET=MESSAGE|
 `clang: `, printing the error as GCC or Clang does; status 1 if it printed an error. If
 FAKE_FAIL_IF is set, FAKE_FAIL applies only to a file that holds its text. A Clang for a target
 FAKE_C23_ENUMS names (targets separated by spaces, or `*`) types enumeration constants as C23
-does: it fails the check script's probe (a source that holds `enum G { G0 = 0, G1 = 0x80000000 }`)
-and each assertion whose message starts with `clang: type `. The modes below but hang-probe
-leave the probe alone. Each
+does: of the check script's two probes (sources that hold `enum G { G0 = 0, G1 = 0x80000000 }`),
+it passes the one that asserts G0 `unsigned int` and fails the one that asserts `int` (any other
+Clang the reverse); and it fails each assertion whose message starts with `clang: type `. The
+modes below but hang-probe and probe-broken leave the probes alone. Each
 compilation is logged as `NAME TARGET FAMILY` to the file FAKE_LOG if it is set.
 
 FAKE_MODE changes what the compilers do when they compile (not when they are probed):
@@ -36,7 +37,8 @@ FAKE_MODE changes what the compilers do when they compile (not when they are pro
   hang-child    the first compilation to create the file FAKE_CHILD_PID starts a process that
                 sleeps 30 seconds, writes its pid to that file, and sleeps 30 seconds; the
                 others are as in good;
-  hang-probe    sleeps 30 seconds on the check script's probe, else as in good.
+  hang-probe    sleeps 30 seconds on the check script's probes, else as in good;
+  probe-broken  fails both probes with an error that is not their assertion's, else as in good.
 and what subc does: subc-malformed adds a line that is no assertion; subc-no-error accepts a
 source that holds `fixture bad`; subc-asserts-after-error prints its assertions after that
 error; subc-sanitized aborts as a subc built with AddressSanitizer does under a limit of its
@@ -175,7 +177,10 @@ def compiler(name, args):
     if "enum G { G0 = 0, G1 = 0x80000000 }" in compiled:
         if mode == "hang-probe":
             time.sleep(30)
-        if c23:
+        if mode == "probe-broken":
+            sys.stderr.write("bad.h:1:27: error: expected expression\n")
+            return 1
+        if ("unsigned int: 1" in compiled) != c23:
             sys.stderr.write(f"{path}:2:16: error: static assertion failed\n")
             return 1
         return 0

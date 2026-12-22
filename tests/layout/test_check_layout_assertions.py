@@ -141,6 +141,16 @@ def case_good(c: Case) -> None:
         "good: each target by its compilers", "\n".join(c.compiled()))
 
 
+def case_type_lines_to_clang(c: Case) -> None:
+    # A Clang that types enumeration constants as Clang 18 does gets the `clang: type` lines.
+    p = c.run({"FAKE_FAIL": "clang@x86_64-linux-gnu=clang: type X"})
+    expect_failed(c, "the type lines reach Clang", p,
+                  "FAIL fixture good --target=x86_64-linux-gnu, clang --target=x86_64-linux-gnu: "
+                  "assertion failed: clang: type X\n")
+    check("types enumeration constants as C23" not in p.stdout,
+          "the type lines reach Clang: no C23 typing reported", detail(p))
+
+
 def case_recorded_disagreement(c: Case) -> None:
     p = c.run({"FAKE_FAIL": "clang@x86_64-linux-gnu=sizeof struct S"})
     expect_ok(c, "recorded disagreement", p,
@@ -285,8 +295,17 @@ def case_c23_enum_typing(c: Case) -> None:
     expect_failed(c, "a Clang out of time on the question", p,
                   "FAIL clang --target=x86_64-linux-gnu: asked how it types enumeration "
                   "constants: `clang --target=x86_64-linux-gnu -x c -std=c11 -fsyntax-only -w ")
-    check("ran out of time (2.0 s)" in p.stdout and "inputs (" not in p.stdout,
-          "a Clang out of time on the question: nothing checked", detail(p))
+    check("ran out of time (2.0 s)" in p.stdout and "inputs (" not in p.stdout and
+          "types enumeration constants as C23" not in p.stdout,
+          "a Clang out of time on the question: nothing checked, no answer reported", detail(p))
+    # A Clang whose probes both fail for another reason has not answered: a failure, with what
+    # it printed.
+    p = c.run({"FAKE_MODE": "probe-broken"})
+    expect_failed(c, "a Clang that fails both probes", p,
+                  "FAIL clang --target=x86_64-linux-gnu: asked how it types enumeration "
+                  "constants: no answer", "bad.h:1:27: error: expected expression")
+    check("inputs (" not in p.stdout and "types enumeration constants as C23" not in p.stdout,
+          "a Clang that fails both probes: nothing checked, no answer reported", detail(p))
 
 
 def case_mac_without_reference(c: Case) -> None:
@@ -438,6 +457,8 @@ def case_environments(c: Case) -> None:
                "MACOSX_DEPLOYMENT_TARGET": "10.9"})
     expect_ok(c, "the environments of subc and of the compilers", p,
               "x86_64-linux-gnu: gcc, clang --target=x86_64-linux-gnu\n")
+    check("types enumeration constants as C23" not in p.stdout,
+          "the environments: the probes answer as Clang 18", detail(p))
 
 
 def case_session_killed(c: Case) -> None:
@@ -478,6 +499,8 @@ def case_address_limit(c: Case) -> None:
         return
     p = c.run({"FAKE_MODE": "require-limit"})
     expect_ok(c, "subc and the compilers with a limited address space", p)
+    check("types enumeration constants as C23" not in p.stdout,
+          "a limited address space: the probes answer as Clang 18", detail(p))
 
 
 def case_sanitized_subc(c: Case) -> None:
@@ -491,6 +514,7 @@ def case_sanitized_subc(c: Case) -> None:
 
 CASES = [
     ("good", case_good),
+    ("type_lines_to_clang", case_type_lines_to_clang),
     ("recorded_disagreement", case_recorded_disagreement),
     ("unrecorded_failure", case_unrecorded_failure),
     ("disagreement_on_another_target", case_disagreement_on_another_target),
