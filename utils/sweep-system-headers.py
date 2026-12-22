@@ -75,12 +75,14 @@ The parser (utils/sweep_parse.py says how a header is checked and what its resul
                       `gcc 13.3.0`. The lines of other targets and compilers do not count;
                       the headers of those that do are swept, whatever the patterns;
   --write-rejected FILE  write the rejections of this run to FILE, in the place of the lines
-                      of its target and compilers, unless anything else failed, and judge the
-                      run by them.
+                      of its target and compilers, unless anything else failed. The lines of
+                      headers that this run did not sweep stay, unless the header is gone.
 After the summary, one more line has the numbers of headers by result, of assertions and of
-bit-fields. The run fails also on a header that a reference rejects and that is promised or not
-recorded, on one recorded that is not rejected, on every other result but `clean` and
-`disagreement`, and if no header is clean or there was no assertion.
+bit-fields; assertions that are for none of the compilers are apart. With -v the members that
+nothing can name, and so no assertion, are listed. The run fails also
+on a header that a reference rejects and that is promised or not recorded, on one recorded that
+is not rejected, on every other result but `clean` and `disagreement`, and if no header is clean
+or there was no assertion.
 
 It needs Python 3.8 or later.
 """
@@ -774,7 +776,7 @@ def sweep(args) -> int:
             print(f"note {r.name}: listed as an expected difference, but absent")
 
     if parse:
-        outcome = parse.judge(verdicts, promised, failed)
+        outcome = parse.judge(verdicts, promised, failed, names)
         failed |= outcome.failed
         for line in outcome.lines:
             print(line)
@@ -789,7 +791,7 @@ def sweep(args) -> int:
         print(f"SWEEP: FAILED ({len(failed)} headers)")
         return 1
     if parse and outcome.empty:
-        print("SWEEP: FAILED (nothing was checked)")
+        print(f"SWEEP: FAILED ({outcome.empty})")
         return 1
     print("SWEEP: OK")
     return 0

@@ -217,11 +217,12 @@ class Inventory:
         return places
 
     def unnameable(self):
-        """(members, bit-fields) that are in records nothing names."""
+        """(the names of the members, those of the bit-fields) that are in records nothing
+        names."""
         fields = [f for r in self.records for f in r.fields
                   if f.name is not None and f not in self.places]
-        bits = sum(1 for f in fields if f.width is not None)
-        return len(fields) - bits, bits
+        return ([f.name for f in fields if f.width is None],
+                [f.name for f in fields if f.width is not None])
 
     def find(self, name, path):
         """The Fields that a path of members names in the type name."""

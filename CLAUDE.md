@@ -84,7 +84,9 @@ python3 -B utils/sweep-system-headers.py --subc cmake-build-debug/src/subc --nat
 #   macOS, both     --parse --rejected utils/sweep-rejected-macos.txt
 # The list has the headers that a reference rejects, per target and compiler version; with
 # `--write-rejected FILE` in the place of `--rejected FILE` a run in which nothing else fails
-# writes its lines of FILE anew. `--keep DIR` keeps what was compiled for a header that fails.
+# writes its lines of FILE anew, but for those of headers that exist and that it did not sweep.
+# `--keep DIR` keeps what was compiled for a header that fails; `-v` also names the members that
+# nothing can name, which are not checked.
 python3 -B utils/sweep-system-headers.py --subc cmake-build-debug/src/subc --native --cc gcc \
     --promised utils/sweep-promised.txt --expected utils/sweep-expected.txt \
     --parse --parse-cc clang --rejected utils/sweep-rejected.txt

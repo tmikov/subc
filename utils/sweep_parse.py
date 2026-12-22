@@ -55,6 +55,10 @@ RENAMED_PREFIX = "subc_renamed"
 REFERENCE_OPTIONS = ["-x", "cpp-output", "-std=gnu11", "-w"]
 # The file name of the questions about what subc's output lacks.
 QUESTION_FILE = "subc-questions"
+# What comes before the questions: they need one warning as an error, whatever the text has said
+# of warnings with pragmas of its own.
+QUESTION_PRAGMAS = ('#pragma clang diagnostic ignored "-Weverything"\n'
+                    '#pragma clang diagnostic error "-Wpointer-arith"\n')
 # The last line of the assertions, and of the questions: it must fail.
 END_LINE = '_Static_assert(0, "subc-end");'
 # How many reasons of one header are printed.
@@ -146,9 +150,10 @@ class Verdict:
         self.name = name
         self.found = {k: [] for k in KINDS}  # the reasons for each result
         self.rejections = {}  # {the version of a compiler: its first error}
-        self.assertions = 0  # those of subc that the references checked
+        self.assertions = 0  # those of subc that a reference checked
+        self.other_assertions = 0  # those that are for none of the references
         self.bit_fields = 0
-        self.unnameable = (0, 0)  # members and bit-fields that nothing can name
+        self.unnameable = ([], [])  # the members and the bit-fields that nothing can name
 
     def kind(self):
         """The result."""
@@ -229,7 +234,9 @@ class HeaderCheck:
         if output is None:
             return self.verdict
         asserts, bit_fields = output
-        self.verdict.assertions = len(asserts)
+        self.verdict.assertions = sum(
+            1 for _, message in asserts if any(c.gets(message) for c in self.context.compilers))
+        self.verdict.other_assertions = len(asserts) - self.verdict.assertions
         self.verdict.bit_fields = len(bit_fields)
         refuted = {c.family: self.compile_assertions(c, asserts)
                    + self.compile_bit_fields(c, bit_fields) for c in self.context.compilers}
@@ -263,8 +270,14 @@ class HeaderCheck:
         self.write("subc.err", err)
         if status is None or status != 0 or err.strip():
             lines = [l for l in err.splitlines() if l.strip()]
+            # How it ended, unless a diagnostic explains it, and then its first diagnostic.
+            how = []
+            if status is None:
+                how = [lines.pop(0)]
+            elif status not in (0, 1) or not lines:
+                how = [f"exit status {status}"]
             shown = [l for l in lines if rc.DIAG_RE.match(l)] or lines
-            self.add("refused", shown[0] if shown else f"exit status {status}")
+            self.add("refused", ": ".join(how + shown[:1]))
             return None
         lines = out.splitlines()
         if not lines or lines[0] != rc.ASSERT_MARKER:
@@ -359,9 +372,9 @@ class HeaderCheck:
 
     def not_excused(self, clang, missing):
         """The texts of the Missing that Clang can name at the end of the text. It is asked with
-        -pedantic-errors, for which it must report warnings: GNU C gives a function type and
-        `void` a size."""
-        text = appended(self.text, f'# 1 "{QUESTION_FILE}"',
+        -pedantic-errors, for which it must report warnings, and with QUESTION_PRAGMAS: GNU C
+        gives a function type and `void` a size."""
+        text = appended(self.text, f'{QUESTION_PRAGMAS}# 1 "{QUESTION_FILE}"',
                         [m.question for m in missing] + [END_LINE])
         _, (errors, broken) = self.compile(clang, "questions", text,
                                            ["-fsyntax-only", "-pedantic-errors"], warnings=True)
@@ -416,11 +429,13 @@ def read_rejected(path):
     return records, comments
 
 
-def write_rejected(path, target, versions, rejections):
+def write_rejected(path, target, versions, rejections, keeps):
     """Replace the lines of a target and compilers in a file of rejections by rejections,
-    {(target, compiler, header): reason}, and keep the others."""
+    {(target, compiler, header): reason}, but for those of the headers for which keeps(header)
+    is true, and keep the others."""
     records, comments = read_rejected(path) if os.path.exists(path) else ({}, [])
-    records = {k: r for k, r in records.items() if k[0] != target or k[1] not in versions}
+    records = {k: r for k, r in records.items()
+               if k[0] != target or k[1] not in versions or keeps(k[2])}
     records.update(rejections)
     lines = comments + ["\t".join(k + (r,)) for k, r in sorted(records.items())]
     with open(path + ".new", "w", encoding="utf-8", errors="replace") as f:
@@ -457,8 +472,15 @@ class ParseSweep:
         self.compilers = self.choose_compilers(empty)
         self.versions = [c.version for c in self.compilers]
         # The rejections recorded for these compilers: {(compiler, header): reason}.
-        records = read_rejected(args.rejected)[0] if args.rejected else {}
-        self.recorded = self.mine(records)
+        self.recorded = {}
+        if args.rejected:
+            try:
+                self.recorded = self.mine(read_rejected(args.rejected)[0])
+            except OSError as e:
+                raise SetupError(
+                    f"--rejected: cannot read {args.rejected}: {e.strerror}; "
+                    f"--write-rejected {args.rejected} records the rejections of a run",
+                    "no list of rejections")
         if args.write_rejected and os.path.exists(args.write_rejected):
             read_rejected(args.write_rejected)  # stop now, not at the end, if it is malformed
 
@@ -537,9 +559,14 @@ class ParseSweep:
                 mp_context=multiprocessing.get_context(method)) as pool:
             return list(pool.map(check_task, tasks))
 
-    def judge(self, verdicts, promised, failed_before):
-        """Judge the Verdicts of a run in which the headers failed_before have failed already;
-        write the rejections if that is asked for. Return the Outcome."""
+    def exists(self, header):
+        """Whether a header is in a directory that is scanned or searched."""
+        return any(os.path.isfile(os.path.join(d, header))
+                   for d in self.args.dir + (self.args.scan or []))
+
+    def judge(self, verdicts, promised, failed_before, swept):
+        """Judge the Verdicts of a run that swept the headers swept, of which failed_before have
+        failed already; write the rejections if that is asked for. Return the Outcome."""
         out = Outcome()
         counts = {k: 0 for k in KINDS + ["clean"]}
         for v in verdicts:
@@ -547,6 +574,9 @@ class ParseSweep:
             counts[kind] += 1
             if self.args.verbose:
                 out.lines.append(f"parse {kind:12} {v.name}")
+                names = v.unnameable[0] + [f"{n} (bit-field)" for n in v.unnameable[1]]
+                if names:
+                    out.lines.append(f"unnameable in {v.name}: {', '.join(names)}")
             if kind == "disagreement":
                 out.lines += [f"DISAGREE {v.name}: {r}" for r in v.reasons()]
             elif kind not in ("clean", "rejected"):
@@ -558,16 +588,18 @@ class ParseSweep:
             out.empty = "no header is clean"
         elif assertions == 0:
             out.empty = "no assertion was checked"
-        self.judge_rejections(out, verdicts, promised, bool(failed_before))
-        members, bits = (sum(v.unnameable[i] for v in verdicts) for i in (0, 1))
+        self.judge_rejections(out, verdicts, promised, bool(failed_before), set(swept))
+        members, bits = (sum(len(v.unnameable[i]) for v in verdicts) for i in (0, 1))
         if members or bits:
             out.lines.append(f"unnameable: {members} members and {bits} bit-fields are in records "
                              "that nothing names")
+        others = sum(v.other_assertions for v in verdicts)
         out.summary = (
             f"parsed: {counts['clean']} clean, {counts['rejected']} rejected, "
             f"{counts['refused']} refused, {counts['layout']} layout, {counts['oracle']} oracle, "
             f"{counts['omitted']} omitted, {counts['disagreement']} disagreements; "
-            f"{assertions} assertions, {sum(v.bit_fields for v in verdicts)} bit-fields")
+            f"{assertions} assertions{f' ({others} for other compilers)' if others else ''}, "
+            f"{sum(v.bit_fields for v in verdicts)} bit-fields")
         return out
 
     @staticmethod
@@ -578,7 +610,7 @@ class ParseSweep:
         if len(reasons) > SHOWN:
             out.lines.append(f"FAIL {name}: {what}: and {len(reasons) - SHOWN} more")
 
-    def judge_rejections(self, out, verdicts, promised, failed_before):
+    def judge_rejections(self, out, verdicts, promised, failed_before, swept):
         """Compare the rejections with the recorded ones, or record them."""
         rejections = {(version, v.name): reason for v in verdicts
                       for version, reason in v.rejections.items()}
@@ -588,8 +620,9 @@ class ParseSweep:
                 out.lines.append(f"nothing written to {path}: the run failed")
                 return
             write_rejected(path, self.target, self.versions,
-                           {(self.target,) + k: r for k, r in rejections.items()})
-            self.recorded = self.mine(read_rejected(path)[0])
+                           {(self.target,) + k: r for k, r in rejections.items()},
+                           lambda header: header not in swept and self.exists(header))
+            return
         for (version, name), reason in rejections.items():
             if (version, name) not in self.recorded and name not in promised:
                 self.fail(out, name, "rejected, but not recorded", [f"{version}: {reason}"])
