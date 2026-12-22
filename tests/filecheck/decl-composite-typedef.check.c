@@ -62,3 +62,33 @@ float *q_p3 = &p3;
 float *q_b1 = &b1;
 // CHECK: [[@LINE+1]]:8: warning: incompatible pointer types initializing 'float *' with an expression of type 'void (^*)(const int)'
 float *q_b2 = &b2;
+
+// The qualifiers of a parameter itself do not count, in types that differ in something else too.
+
+enum E { E1 };
+union __attribute__((transparent_union)) TU { int *ip; float *fp; };
+extern void c1(const char *const, int (*)()); extern void c1(const char *, int (*)(int));
+extern void c2(const char *, int (*)[]); extern void c2(const char *const, int (*)[4]);
+extern void c3(const enum E, int (*)()); extern void c3(unsigned, int (*)(size_t));
+extern void (*c4)(const size_t, size_t (*)[]); extern void (*c4)(CS, size_t (*)[3]);
+extern void c5(CS, int (*)(int)); extern void c5(size_t, int (*)());
+extern void c6(union TU, int (*)()); extern void c6(int *const, int (*)(int));
+void c7(int *const p, int (*q)()); void c7(int *p, int (*q)(int)) {}
+extern void c8(size_t *volatile, int (*)[3]); extern void c8(size_t *const, int (*)[]);
+
+// CHECK: [[@LINE+1]]:8: warning: incompatible pointer types initializing 'float *' with an expression of type 'void (*)(const char *, int (*)(int))'
+float *r1 = &c1;
+// CHECK: [[@LINE+1]]:8: warning: incompatible pointer types initializing 'float *' with an expression of type 'void (*)(const char *const, int (*)[4])'
+float *r2 = &c2;
+// CHECK: [[@LINE+1]]:8: warning: incompatible pointer types initializing 'float *' with an expression of type 'void (*)(unsigned int, int (*)(size_t))' (aka 'void (*)(unsigned int, int (*)(unsigned long))')
+float *r3 = &c3;
+// CHECK: [[@LINE+1]]:8: warning: incompatible pointer types initializing 'float *' with an expression of type 'void (**)(CS, size_t (*)[3])' (aka 'void (**)(const unsigned long, unsigned long (*)[3])')
+float *r4 = &c4;
+// CHECK: [[@LINE+1]]:8: warning: incompatible pointer types initializing 'float *' with an expression of type 'void (*)(CS, int (*)(int))' (aka 'void (*)(const unsigned long, int (*)(int))')
+float *r5 = &c5;
+// CHECK: [[@LINE+1]]:8: warning: incompatible pointer types initializing 'float *' with an expression of type 'void (*)(int *const, int (*)(int))'
+float *r6 = &c6;
+// CHECK: [[@LINE+1]]:8: warning: incompatible pointer types initializing 'float *' with an expression of type 'void (*)(int *, int (*)(int))'
+float *r7 = &c7;
+// CHECK: [[@LINE+1]]:8: warning: incompatible pointer types initializing 'float *' with an expression of type 'void (*)(size_t *volatile, int (*)[3])' (aka 'void (*)(unsigned long *volatile, int (*)[3])')
+float *r8 = &c8;
