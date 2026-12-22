@@ -3,8 +3,9 @@
 **subc** is a C11 compiler written in C, intended to eventually compile itself. So far its
 preprocessor reads the system headers of Linux and of macOS as a plain C11 compiler (on macOS it
 says it is GCC 4.2.1 and answers "no" to every `__has_feature`); its parser takes file-scope
-declarations (records, enumerations, attributes, `_Static_assert`, constant expressions), with
-Clang's diagnostics; it skips function bodies, and initializers are not supported yet.
+declarations (records, enumerations, attributes, `_Static_assert`, initializers) and the whole
+expression grammar as typed trees (Clang's builtins, constant expressions, static initializers),
+with Clang's diagnostics; it still skips function bodies.
 
 ## Working directory
 
@@ -83,6 +84,10 @@ python3 -B utils/measure-consteval.py --selftest
 python3 -B utils/measure-consteval.py tests/consteval/cases.txt \
     --expect tests/consteval/expected.txt
 
+# Regenerate src/builtins.def from Clang 18's Builtins.def (fetched from llvm-project at the tag
+# the script names, or `--def FILE`); never edit builtins.def by hand
+python3 -B utils/gen-builtins.py
+
 # Format modified/staged files (-a: all files, -i: interactive, -f: last commit)
 ./utils/format.sh
 
@@ -129,14 +134,19 @@ cmake --build cmake-build-debug --target gen-templates
   typedef sugar, sizes and alignments; `TypeCompat.c` compatible and composite types,
   `TypePrint.c` the spellings of Clang's diagnostics, `RecordLayout.c` the layout of records and
   enumerations, GCC's on Linux and Clang's on macOS, `TypeArith.c` the integer promotions and the
-  usual arithmetic conversions, `TypeInternal.h` the representation they share), `PragmaPack`
-  (the `#pragma pack` value and stack), `Int128` (128-bit integers, and the 256-bit exact results
-  of their operations), `ConstValue` (typed constant values and the operators of C on them,
-  exact for the target, each reporting the problem Clang's evaluator notes, gathered by
-  `ConstEvalState`; `ConstComplex.c` the complex values, `ConstFloat.c` the floating values,
-  decoded into integers in the target's formats (`ConstFloat`), `ConstFormat.c` their texts in
-  Clang's diagnostics, `ConstValueInternal.h` what they share; a value of a format the host has
-  no type of is unknown: valid, not computed), `ConstFloatHost` (the host's floating arithmetic
+  usual arithmetic conversions, `TypeBuiltin.c` the built-in typedefs `__builtin_va_list` of the
+  target's shape, `__int128_t` and `__uint128_t`, `TypeInternal.h` the representation they
+  share), `PragmaPack` (the `#pragma pack` value and stack), `Int128` (128-bit integers, and the
+  256-bit exact results of their operations), `ConstValue` (typed constant values and the
+  operators of C on them, exact for the target, each reporting the problem Clang's evaluator
+  notes, gathered by `ConstEvalState`; `ConstComplex.c` the complex values, `ConstFloat.c`
+  (declared in `ConstFloat.h`) the floating values, decoded into integers in the target's formats
+  (`ConstFloat`), `ConstAddress.c` (`ConstAddress.h`) the address constants as Clang's evaluator
+  has them (a base, an offset, the path of members and elements to the subobject), their
+  arithmetic and comparisons, `ConstFormat.c` their texts in Clang's diagnostics,
+  `ConstValueInternal.h` what they share; a value of a format the host has no type of is unknown:
+  valid, not computed, except binary16 (`_Float16`), computed exactly through binary32 and
+  rounded once in integer code), `ConstFloatHost` (the host's floating arithmetic
   on decoded values, a translation unit compiled apart, without contraction, LTO or fast-math),
   `FloatEnv` (a floating-point environment of subc's own around each host operation, the
   caller's and `errno` restored after it) and `ParseHostFloat` (floating literals in the target's
@@ -148,15 +158,37 @@ cmake --build cmake-build-debug --target gen-templates
   declarations declarators make and the constraints on their specifiers, `SemaAttr.c` what
   attributes give declarations, `SemaTag.c` tags, the members of structures and unions and their
   layout at the closing brace, `SemaEnum.c` enumeration constants and their types,
-  `SemaStaticAssert.c` `_Static_assert`, `SemaExpr.c` (declared in `SemaExpr.h`) the typed
-  expression trees of `Expr`, implicit conversions as nodes, `SemaConst.c` constant
-  expressions in each declaration context, `SemaExprWarn.c` Clang's warnings about operators) and `Parser` (recursive descent over the token stream: `Parser.c` the one
+  `SemaStaticAssert.c` `_Static_assert`; the expressions, as typed trees of `Expr` (`Expr.h`,
+  `Expr.c`, nodes sized by kind in the arena, implicit conversions as nodes; `ExprPrint.c` prints
+  them as Clang's StmtPrinter, for `typeof` and `_Static_assert`): `SemaExpr.c` (declared in
+  `SemaExpr.h`) literals, unary operators, `sizeof` and `_Alignof`, `SemaExprBinary.c` the binary
+  and conditional operators, `SemaExprRef.c` identifiers, string literals, subscripts, members,
+  `&`, `*`, `++`, `--`, `SemaExprCall.c` calls and `overloadable` sets, `SemaExprAssign.c` the one
+  assignment conversion of `=`, initializers and arguments, `SemaExprLvalue.c` modifiable
+  lvalues, `SemaConvert.c` casts and the conversions of operands, `SemaExprConv.c` Clang's
+  warnings about converted values and array bounds, `SemaExprWarn.c` Clang's warnings about
+  operators, `SemaTypo.c` Clang's typo correction, `SemaBuiltin.c` the builtins sema folds or
+  checks, `_Generic`, `__builtin_choose_expr`, `__builtin_offsetof`, `SemaBuiltinTable.c` the
+  table of Clang 18's builtin functions (`builtins.def`, generated by `utils/gen-builtins.py`)
+  and their implicit declarations, `SemaBuiltinAtomic.c` the atomic and other type-checked
+  builtins, `SemaExprInternal.h` what they share; the constant evaluator: `SemaConst.c` the
+  walk (Clang's CheckICE() and values, no recursion), `SemaConstAddress.c` lvalues, addresses
+  and reads of constant objects, `SemaConstCheck.c` each declaration context, static
+  initializers (Clang's isConstantInitializer()), `SemaConstType.c` alignments and variably
+  modified types folded, `SemaConstInternal.h` what they share; the initializers: `Init`
+  (`Init.h`, `Init.c`: the lists as written, and the typed initializer tree), `SemaInit.c`
+  declarations' initializers, strings into arrays, compound literals, `SemaInitList.c` the check
+  of a brace-enclosed list (Clang's InitListChecker: brace elision, overrides, GNU ranges),
+  `SemaInitDesig.c` designators, `SemaInitInternal.h` what they share), `DiagRecorder` (a
+  `SourceMgr` observer that records diagnostics and reports them again, for the elements of a
+  GNU range) and `Parser` (recursive descent over the token stream: `Parser.c` the one
   consumption function, `#pragma pack` applied where Clang applies it, the bracket limit per
   kind and skipping, `ParseDecl.c` declaration specifiers and declarators, `ParseAttr.c` GNU
   attribute lists and asm labels, `ParseTag.c` structure, union and enumeration specifiers and
-  their bodies, `ParseExternal.c` external declarations, initializers
-  (skipped) and Clang's recovery after a declarator, `ParseExpr.c` expressions,
-  `ParserInternal.h` what they share).
+  their bodies, `ParseExternal.c` external declarations (function bodies skipped) and Clang's
+  recovery after a declarator, `ParseInit.c` initializers and compound literals, `ParseExpr.c`
+  expressions by precedence climbing, `ParsePostfix.c` primary and postfix expressions and the
+  keyword builtins, `ParserInternal.h` what they share).
   Each `UniqString` of the string table has two user slots: slot
   0 (`PP_IDENT_SLOT`) is claimed by the preprocessor for the macro definitions, slot 1
   (`IDENT_TABLE_SLOT`) by the identifier table for its records. `SourceMgr` gives each warning
@@ -218,7 +250,8 @@ cmake --build cmake-build-debug --target gen-templates
 - `tests/measure/` - `test_measure.py`, the tests of `utils/measure-layout.py`, with
   `fake_cc.py`, a fake compiler that plays Clang and GCC; `test_measure_consteval.py`, the tests
   of `utils/measure-consteval.py`, with `fake_consteval_cc.py`, which plays Clang.
-- `utils/` - `templ.py` (template processor), `file-check.py` (FileCheck clone, see `--man`),
+- `utils/` - `templ.py` (template processor), `gen-builtins.py` (writes `src/builtins.def` from
+  Clang 18's `Builtins.def`), `file-check.py` (FileCheck clone, see `--man`),
   `run-filecheck-tests.py`, `format.sh`, `sweep-system-headers.py` (compares subc's
   preprocessor with a reference compiler on the machine's system headers; the headers that must
   match are in `sweep-promised.txt`, the known differences with their reasons in
