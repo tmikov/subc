@@ -237,7 +237,7 @@ static void testVla(CompatFixture *f) {
   QualType vt = TypeTable_array(&f->tt, t1, ARRAY_BOUND_VARIABLE, 0, &e2);
   QualType c = TypeTable_composite(&f->tt, v1, vt);
   TEST_ASSERT(ArrayType_bound(c) == ARRAY_BOUND_VARIABLE, "two VLAs: a VLA");
-  TEST_ASSERT(QualType_equals(c, QualType_canonical(vt)), "two VLAs: the one preferred");
+  TEST_ASSERT(QualType_equals(c, vt), "two VLAs: the one preferred");
   QualType c2 = TypeTable_composite(&f->tt, vt, v1);
   TEST_ASSERT(QualType_equals(c2, v1), "two VLAs: the one preferred, the other order");
   // When the composite element is neither side's, the preferred VLA of that element.
@@ -272,7 +272,9 @@ static void testFunctions(CompatFixture *f) {
   expectCompatible(noProto(f, intT), proto1(f, intT, builtin(f, TY_FLOAT)), false);
   QualType intVar = proto(f, intT, &intT, 1, true);
   expectCompatible(noProto(f, intT), intVar, false);
-  expectComposite(&f->tt, fInt, proto1(f, intT, QualType_withQuals(intT, QUAL_CONST)), fInt);
+  QualType fConstInt = proto1(f, intT, QualType_withQuals(intT, QUAL_CONST));
+  expectComposite(&f->tt, fInt, fConstInt, fConstInt);
+  expectComposite(&f->tt, fConstInt, fInt, fInt);
   expectComposite(
       &f->tt,
       proto1(f, intT, arrayUnknown(f, intT)),
@@ -377,18 +379,25 @@ static void testScalars(CompatFixture *f) {
       TypeTable_complex(&f->tt, TY_DOUBLE),
       TypeTable_complex(&f->tt, TY_DOUBLE));
 
-  // size_t is the type it stands for; the composite has no sugar.
+  // size_t is the type it stands for; the composite has the name if the side it takes has it.
   QualType ulong = builtin(f, TY_ULONG);
   QualType sizeT = TypeTable_typedef(&f->tt, name(f, "size_t"), ulong, 0);
   expectComposite(&f->tt, sizeT, ulong, ulong);
-  expectComposite(&f->tt, ulong, sizeT, ulong);
-  expectComposite(&f->tt, sizeT, sizeT, ulong);
+  expectComposite(&f->tt, ulong, sizeT, sizeT);
+  expectComposite(&f->tt, sizeT, sizeT, sizeT);
   expectComposite(&f->tt, ptr(f, sizeT), ptr(f, ulong), ptr(f, ulong));
+  expectComposite(&f->tt, arrayOf(f, sizeT, 3), arrayUnknown(f, ulong), arrayOf(f, sizeT, 3));
+  // So have the parts of a type made anew.
+  QualType bothA[2] = {ptr(f, arrayOf(f, sizeT, 3)), ptr(f, arrayUnknown(f, ulong))};
+  QualType bothB[2] = {ptr(f, arrayUnknown(f, ulong)), ptr(f, arrayOf(f, sizeT, 4))};
+  QualType both[2] = {bothA[0], bothB[1]};
   expectComposite(
       &f->tt,
-      QualType_withQuals(sizeT, QUAL_CONST),
-      TypeTable_typedef(&f->tt, name(f, "CU"), QualType_withQuals(ulong, QUAL_CONST), 0),
-      QualType_withQuals(ulong, QUAL_CONST));
+      proto(f, sizeT, bothA, 2, false),
+      proto(f, ulong, bothB, 2, false),
+      proto(f, ulong, both, 2, false));
+  QualType cu = TypeTable_typedef(&f->tt, name(f, "CU"), QualType_withQuals(ulong, QUAL_CONST), 0);
+  expectComposite(&f->tt, QualType_withQuals(sizeT, QUAL_CONST), cu, cu);
 
   // Pointers: compatible pointees with the same qualifiers.
   expectCompatible(ptr(f, intT), ptr(f, constInt), false);
@@ -445,7 +454,7 @@ static void testBlockPointers(CompatFixture *f) {
   QualType bp = TypeTable_blockPointer(&f->tt, noProto(f, voidT(f)));
   QualType bi = TypeTable_blockPointer(&f->tt, proto1(f, intT, intT));
   QualType fp = ptr(f, voidOfInt);
-  expectComposite(&f->tt, b, bc, b);
+  expectComposite(&f->tt, b, bc, bc);
   expectComposite(&f->tt, bp, b, b);
   expectComposite(&f->tt, b, bp, b);
   expectCompatible(b, bi, false);
@@ -503,13 +512,11 @@ static void testAligned(CompatFixture *f) {
   QualType intT = builtin(f, TY_INT);
   QualType t1 = TypeTable_typedef(&f->tt, name(f, "T1"), intT, 1);
   QualType t2 = TypeTable_typedef(&f->tt, name(f, "T2"), intT, 2);
-  QualType c1 = QualType_canonical(t1);
-  QualType c2 = QualType_canonical(t2);
-  expectComposite(&f->tt, intT, t1, c1);
+  expectComposite(&f->tt, intT, t1, t1);
   TEST_ASSERT(QualType_alignOf(TypeTable_composite(&f->tt, intT, t1)) == 1, "int, T1: 1");
   expectComposite(&f->tt, t1, intT, intT);
   TEST_ASSERT(QualType_alignOf(TypeTable_composite(&f->tt, t1, intT)) == 4, "T1, int: 4");
-  expectComposite(&f->tt, t1, t2, c2);
+  expectComposite(&f->tt, t1, t2, t2);
   TEST_ASSERT(QualType_alignOf(TypeTable_composite(&f->tt, t1, t2)) == 2, "T1, T2: 2");
   expectCompatible(t1, builtin(f, TY_UINT), false);
   expectCompatible(QualType_withQuals(t1, QUAL_CONST), intT, false);
@@ -517,34 +524,34 @@ static void testAligned(CompatFixture *f) {
       &f->tt,
       QualType_withQuals(intT, QUAL_CONST),
       QualType_withQuals(t1, QUAL_CONST),
-      QualType_withQuals(c1, QUAL_CONST));
+      QualType_withQuals(t1, QUAL_CONST));
 
   // Inside pointers and arrays, too.
-  expectComposite(&f->tt, ptr(f, intT), ptr(f, t1), ptr(f, c1));
+  expectComposite(&f->tt, ptr(f, intT), ptr(f, t1), ptr(f, t1));
   expectComposite(&f->tt, ptr(f, t1), ptr(f, intT), ptr(f, intT));
   expectComposite(
-      &f->tt, ptr(f, arrayUnknown(f, intT)), ptr(f, arrayOf(f, t1, 3)), ptr(f, arrayOf(f, c1, 3)));
+      &f->tt, ptr(f, arrayUnknown(f, intT)), ptr(f, arrayOf(f, t1, 3)), ptr(f, arrayOf(f, t1, 3)));
   expectComposite(
       &f->tt,
       ptr(f, arrayUnknown(f, t1)),
       ptr(f, arrayOf(f, intT, 3)),
       ptr(f, arrayOf(f, intT, 3)));
-  expectComposite(&f->tt, proto1(f, intT, t1), proto1(f, t2, intT), proto1(f, c2, intT));
+  expectComposite(&f->tt, proto1(f, intT, t1), proto1(f, t2, intT), proto1(f, t2, intT));
 
   // The side that already is the composite keeps its alignment, even the earlier one:
   // `extern int x3[3]; extern T1 x3[];` is 4, `extern T1 x4[3]; extern int x4[];` is 1;
   // `extern int (*p1)[3]; extern T1 (*p1)[];` 4; `extern T1 (*p2)[3]; extern int (*p2)[];` 1.
   expectComposite(&f->tt, arrayOf(f, intT, 3), arrayUnknown(f, t1), arrayOf(f, intT, 3));
-  expectComposite(&f->tt, arrayOf(f, t1, 3), arrayUnknown(f, intT), arrayOf(f, c1, 3));
+  expectComposite(&f->tt, arrayOf(f, t1, 3), arrayUnknown(f, intT), arrayOf(f, t1, 3));
   expectComposite(
       &f->tt,
       ptr(f, arrayOf(f, intT, 3)),
       ptr(f, arrayUnknown(f, t1)),
       ptr(f, arrayOf(f, intT, 3)));
   expectComposite(
-      &f->tt, ptr(f, arrayOf(f, t1, 3)), ptr(f, arrayUnknown(f, intT)), ptr(f, arrayOf(f, c1, 3)));
+      &f->tt, ptr(f, arrayOf(f, t1, 3)), ptr(f, arrayUnknown(f, intT)), ptr(f, arrayOf(f, t1, 3)));
   // `extern int x5[]; extern T1 x5[3];` is 1; `extern T1 *q1; extern int *q1;` 4.
-  expectComposite(&f->tt, arrayUnknown(f, intT), arrayOf(f, t1, 3), arrayOf(f, c1, 3));
+  expectComposite(&f->tt, arrayUnknown(f, intT), arrayOf(f, t1, 3), arrayOf(f, t1, 3));
 
   // Functions: the preferred side if all its parts are the composite's, else the other side
   // if all of its are, else a new type of the composite parts. Clang prefers, of two
@@ -558,12 +565,11 @@ static void testAligned(CompatFixture *f) {
   QualType pt3 = ptr(f, arrayOf(f, t1, 3));
   QualType f3Old[2] = {pu, ptr(f, t1)};
   QualType f3New[2] = {pt3, ptr(f, intT)};
-  QualType f3NewCanon[2] = {ptr(f, arrayOf(f, c1, 3)), ptr(f, intT)};
   expectComposite(
       &f->tt,
       proto(f, voidT(f), f3New, 2, false),
       proto(f, voidT(f), f3Old, 2, false),
-      proto(f, voidT(f), f3NewCanon, 2, false));
+      proto(f, voidT(f), f3New, 2, false));
   expectComposite(
       &f->tt,
       proto1(f, ptr(f, intT), ptr(f, arrayOf(f, intT, 3))),
@@ -573,7 +579,7 @@ static void testAligned(CompatFixture *f) {
       &f->tt,
       proto1(f, voidT(f), ptr(f, intT)),
       proto1(f, voidT(f), ptr(f, t1)),
-      proto1(f, voidT(f), ptr(f, c1)));
+      proto1(f, voidT(f), ptr(f, t1)));
   QualType v3Old[2] = {pu, ptr(f, t1)};
   QualType v3New[2] = {ptr(f, arrayOf(f, intT, 3)), ptr(f, intT)};
   expectComposite(
@@ -585,12 +591,12 @@ static void testAligned(CompatFixture *f) {
       &f->tt,
       ptr(f, proto(f, ptr(f, t1), NULL, 0, false)),
       ptr(f, noProto(f, ptr(f, intT))),
-      ptr(f, proto(f, ptr(f, c1), NULL, 0, false)));
+      ptr(f, proto(f, ptr(f, t1), NULL, 0, false)));
   // Neither side all composite: a new type of the composite parts, the parameters' alignment
   // that of the side each came from.
   QualType mixB[2] = {ptr(f, arrayOf(f, intT, 3)), ptr(f, arrayUnknown(f, intT))};
   QualType mixA2[2] = {pu, ptr(f, arrayOf(f, t1, 3))};
-  QualType mixC[2] = {ptr(f, arrayOf(f, intT, 3)), ptr(f, arrayOf(f, c1, 3))};
+  QualType mixC[2] = {ptr(f, arrayOf(f, intT, 3)), ptr(f, arrayOf(f, t1, 3))};
   expectComposite(
       &f->tt,
       proto(f, voidT(f), mixA2, 2, false),
@@ -599,24 +605,24 @@ static void testAligned(CompatFixture *f) {
 
   // An aligned array typedef.
   QualType a4 = TypeTable_typedef(&f->tt, name(f, "A4"), arrayOf(f, intT, 4), 32);
-  expectComposite(&f->tt, arrayUnknown(f, intT), a4, QualType_canonical(a4));
+  expectComposite(&f->tt, arrayUnknown(f, intT), a4, a4);
   // `extern A4 y; extern int y[];` is 32: A4 already is the composite. `extern A4 y3;
   // extern int y3[4];` is 4: the same apart from alignment, the later.
-  expectComposite(&f->tt, a4, arrayUnknown(f, intT), QualType_canonical(a4));
+  expectComposite(&f->tt, a4, arrayUnknown(f, intT), a4);
   expectComposite(&f->tt, a4, arrayOf(f, intT, 4), arrayOf(f, intT, 4));
   expectComposite(
       &f->tt,
       QualType_withQuals(arrayUnknown(f, intT), QUAL_CONST),
       QualType_withQuals(a4, QUAL_CONST),
-      QualType_canonical(QualType_withQuals(a4, QUAL_CONST)));
+      QualType_withQuals(a4, QUAL_CONST));
   expectCompatible(arrayOf(f, intT, 3), a4, false);
 
   // An aligned pointer typedef: `typedef int (*PA)[3] __attribute__((aligned(16)));`
   // `extern PA z1; extern int (*z1)[];` is 16 (PA already is the composite), so is
   // `extern int (*z2)[]; extern PA z2;`; `extern PA z3; extern int (*z3)[3];` is 8.
   QualType pa = TypeTable_typedef(&f->tt, name(f, "PA"), ptr(f, arrayOf(f, intT, 3)), 16);
-  expectComposite(&f->tt, pa, ptr(f, arrayUnknown(f, intT)), QualType_canonical(pa));
-  expectComposite(&f->tt, ptr(f, arrayUnknown(f, intT)), pa, QualType_canonical(pa));
+  expectComposite(&f->tt, pa, ptr(f, arrayUnknown(f, intT)), pa);
+  expectComposite(&f->tt, ptr(f, arrayUnknown(f, intT)), pa, pa);
   expectComposite(&f->tt, pa, ptr(f, arrayOf(f, intT, 3)), ptr(f, arrayOf(f, intT, 3)));
   TEST_ASSERT(
       QualType_alignOf(TypeTable_composite(&f->tt, pa, ptr(f, arrayUnknown(f, intT)))) == 16,

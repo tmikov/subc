@@ -836,6 +836,13 @@ QualType BlockPointerType_pointee(QualType t) {
   return p->u.pointer.pointee;
 }
 
+QualType BlockPointerType_pointeeAsWritten(QualType t) {
+  QualType bare = desugarTop(t);
+  if (bare.type->kind != TY_BLOCK_POINTER)
+    return BlockPointerType_pointee(t);
+  return bare.type->u.pointer.pointee;
+}
+
 /// \param t A type.
 /// \return the canonical array type of \p t, looking through a TY_ALIGNED type.
 static const Type *canonArray(QualType t) {

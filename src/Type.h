@@ -493,10 +493,11 @@ bool QualType_compatible(QualType a, QualType b);
 /// \return whether \p t is a wildcard.
 bool QualType_compatibilityHashes(QualType t, uint64_t *full, uint64_t *reduced);
 
-/// The composite type of two compatible types (C11 6.2.7p3), canonical (without typedef
-/// sugar), with \p b preferred where C11 leaves a choice, as Clang 18 merges types. An array
-/// has the constant bound of either, else the variable or `[*]` bound of either (\p b's of two:
-/// `[*]` and `[n]` give `[*]` if \p b has it), else an unknown bound; a block pointer is to the
+/// The composite type of two compatible types (C11 6.2.7p3), with \p b preferred where C11 leaves a
+/// choice, as Clang 18 merges types, and with the typedef names of the side kept; a type made anew
+/// has none of its own, but its parts keep theirs. An array has the constant bound of either, else
+/// the variable or `[*]` bound of either (\p b's of two: `[*]` and `[n]` give `[*]` if \p b has
+/// it), else an unknown bound; a block pointer is to the
 /// composite function type; a function has the prototype of either, with the composite parameter
 /// types (of a transparent union and a type compatible with one of its members, the composite of
 /// that type and the member's, as in Clang); the parts are composite types; of an enumeration and
@@ -737,6 +738,10 @@ QualType PointerType_pointee(QualType t);
 ///   through).
 /// \return the canonical function type of the block.
 QualType BlockPointerType_pointee(QualType t);
+
+/// \param t A type whose canonical type is a block pointer type (a TY_ALIGNED one looked through).
+/// \return the function type pointed to with its sugar (see PointerType_pointeeAsWritten()).
+QualType BlockPointerType_pointeeAsWritten(QualType t);
 
 /// \param t A type whose canonical type is a pointer type (a TY_ALIGNED one looked through).
 /// \return the type pointed to with its sugar, as Clang's getPointeeType() gives it: the typedefs
