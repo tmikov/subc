@@ -58,10 +58,14 @@ OPAQUE_TYPES = {"BlockPointerType", "FunctionProtoType", "FunctionNoProtoType", 
 VA_LIST_TAG = "struct __va_list_tag"
 # What Clang adds to the type of a function that does not return; subc's types do not have it.
 NORETURN = " __attribute__((noreturn))"
+# The same of a parameter, a block that its function does not keep.
+NOESCAPE = "__attribute__((noescape)) "
 # A `typeof` in the spelling of a type, which stands for a type that it does not tell.
 TYPEOF_RE = re.compile(r"\b(?:__)?typeof(?:__|_unqual)? ?\(")
 # An unnamed structure, union or enumeration in the spelling of a type, but for the keyword.
 PLACE_RE = re.compile(r"(?:[^() ]+::)*" + UNNAMED + r"[^\n]*?:\d+:\d+\)")
+# Where parentheses of a declarator open in the spelling of a type: no parameter starts so.
+DECLARATOR_RE = re.compile(r"(?<![\w$])\((?=[(\[*^])")
 # A tag in the spelling of a type.
 TAG_RE = re.compile(r"\b(struct|union|enum) [\w$]+")
 # The words and the punctuation of the spelling of a type.
@@ -133,15 +137,37 @@ def with_known_bounds(text):
     return "".join(out) + text[start:]
 
 
+def without_parentheses(text):
+    """The spelling of a type without the parentheses of a declarator that change nothing, which
+    the AST keeps and subc does not: `char (*)` is `char *`."""
+    at = 0
+    while True:
+        m = DECLARATOR_RE.search(text, at)
+        if not m:
+            return text
+        start, at = m.start(), m.start() + 1
+        depth = 0
+        for end in range(start, len(text)):
+            depth += (text[end] == "(") - (text[end] == ")")
+            if depth == 0:
+                break
+        # Those around a pointer are needed before the bound or the parameters that follow.
+        if text[start + 1] in "([" or text[end + 1:].lstrip()[:1] not in ("(", "["):
+            text = text[:start] + text[start + 1:end] + text[end + 1:]
+            at = start
+
+
 def spelling(spelled):
     """The type of a declaration, from its spelling in the AST, as subc writes types: `struct
-    (unnamed)` for a structure without a tag. None if a `typeof` hides the type."""
+    (unnamed)` for a structure without a tag. A `typeof` that the AST does not resolve, one inside
+    another type, stays in it: subc writes the type that it stands for, so that the two differ, and
+    a type that cannot be compared is never taken for the same."""
     text = spelled["qualType"]
     if TYPEOF_RE.search(text):
         text = spelled.get("desugaredQualType", text)
-        if TYPEOF_RE.search(text):
-            return None
-    text = with_known_bounds(PLACE_RE.sub("(unnamed)", text.replace(NORETURN, "")))
+    text = with_known_bounds(PLACE_RE.sub("(unnamed)", text.replace(NORETURN, "")
+                                               .replace(NOESCAPE, "")))
+    text = without_parentheses(text)
     return text.replace(VA_LIST_TAG, rc.reached("__builtin_va_list", "[0]", True))
 
 
@@ -250,12 +276,12 @@ class Inventory:
             self.typedefs.setdefault(name, self.type_node(node))
             ty = spelling(node["type"])
             unnamed = self.has_unnamed(node)
-            if unnamed and re.fullmatch(r"(?:struct|union|enum) " + re.escape(name), ty or ""):
+            if unnamed and re.fullmatch(r"(?:struct|union|enum) " + re.escape(name), ty):
                 self.pseudo_tags.add(ty)
-            if ty and re.fullmatch(r"[\w$]+(?: [\w$]+)*", ty):
+            if re.fullmatch(r"[\w$]+(?: [\w$]+)*", ty):
                 self.names.setdefault(name, ty.split())
             self.declared.setdefault(name, Declared(
-                ty, None if unnamed or not ty or not is_c(ty) else compatible(name, ty)))
+                ty, None if unnamed or not is_c(ty) else compatible(name, ty)))
         elif kind in ("VarDecl", "FunctionDecl"):
             name = node["name"]
             ty = spelling(node["type"])
@@ -266,7 +292,7 @@ class Inventory:
                 return
             thread = "_Thread_local " if "tls" in node else ""
             self.declared[name] = Declared(
-                ty, f"extern {thread}__typeof__({ty}) {name};" if ty and is_c(ty) else None,
+                ty, f"extern {thread}__typeof__({ty}) {name};" if is_c(ty) else None,
                 "BuiltinAttr" in attributes)
 
     @staticmethod
@@ -430,8 +456,6 @@ class Inventory:
         typedef name, `struct T`. And to a function that Clang knows (is_builtin) it gives Clang's
         own type, without `restrict`, and with `unsigned long` for `size_t` and the like: both
         types are compared without it, and with what a typedef name of a name stands for."""
-        if wanted is None:
-            return True
         if not is_c(found) and is_c(wanted):
             wanted = TAG_RE.sub(lambda m: f"{m.group(1)} (unnamed)"
                                 if m.group() in self.pseudo_tags else m.group(), wanted)
@@ -530,7 +554,7 @@ class Inventory:
                 missing.append(Missing(
                     f"no {what}", f'_Static_assert(__builtin_offsetof({ty}, {member}) >= 0, "");',
                     NO_MEMBER))
-            if f.width is None and f.type and is_c(f.type) and f not in typed:
+            if f.width is None and is_c(f.type) and f not in typed:
                 missing.append(Missing(
                     f"no assertion type {name} {path}",
                     compatible(f"__typeof__((({ty} *)0)->{member})", f.type), NO_SUCH_TYPE))

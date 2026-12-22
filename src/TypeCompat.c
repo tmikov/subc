@@ -388,8 +388,11 @@ compositeFunction(TypeTable *tt, const Type *a, const Type *b, QualType wholeA, 
   QualType local[LOCAL_PARAMS];
   QualType *params = count <= LOCAL_PARAMS ? local : xmalloc(count * sizeof(QualType));
   for (size_t i = 0; i < count; ++i) {
+    // Without the qualifiers of the parameters themselves, which are no part of the function type.
     params[i] = compositeParam(
-        tt, FunctionType_paramAsWritten(wholeA, i), FunctionType_paramAsWritten(wholeB, i));
+        tt,
+        QualType_unqualified(FunctionType_paramAsWritten(wholeA, i)),
+        QualType_unqualified(FunctionType_paramAsWritten(wholeB, i)));
     allA = allA && QualType_isSameIgnoringAlignment(a->u.function.params[i], params[i]);
     allB = allB && QualType_isSameIgnoringAlignment(b->u.function.params[i], params[i]);
   }
