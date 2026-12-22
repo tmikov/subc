@@ -58,6 +58,7 @@ add_library(c99core STATIC
     TypePrint.c
     Attr.c
     Decl.c
+    DeclDump.c
     Scope.c
     Sema.c
     SemaAttr.c

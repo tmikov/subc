@@ -189,7 +189,8 @@ typedef struct Decl {
   /// Whether `_Alignas` is written on it.
   bool ownAlignAs : 1;
   /// Whether it has the `packed` attribute. On the first declaration of a tag, whether one of its
-  /// declarations before its definition has it, as for \c alignedAttr.
+  /// declarations before its definition has it, as for \c alignedAttr. On the declaration that
+  /// defines a tag, once its body is complete, whether the definition has it.
   bool packed : 1;
   /// Whether it has `_Noreturn` or the `noreturn` attribute.
   bool noreturn : 1;
@@ -246,7 +247,8 @@ typedef struct Decl {
   /// 0, or the N of the `aligned(N)` attributes, combined as the declaration's kind wants (see
   /// TypeTable_typeAligned() and TypeTable_objectAlign()). On the first declaration of a tag, the
   /// largest of those its declarations before its definition have, which the definition takes on
-  /// the macOS targets (see Sema_actOnTag()).
+  /// the macOS targets (see Sema_actOnTag()). On the declaration that defines a tag, once its
+  /// body is complete, the N of the definition.
   unsigned alignedAttr;
   /// The depth of the scope Scope_declare() made it visible in, from 1 for the file scope; 0 if
   /// it is not visible (never made visible, or its scope is closed). Private to Scope.

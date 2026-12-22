@@ -1,3 +1,4 @@
+#include "DeclDump.h"
 #include "DeploymentTarget.h"
 #include "DriverOptions.h"
 #include "FileReader.h"
@@ -38,6 +39,17 @@ static void debugParsedToken(void *context, const CToken *tok) {
   PrintPreprocessed_debugCToken(context, tok);
 }
 
+/// Write the dump of the declarations to stdout.
+///
+/// \param sema The state after the parse of the translation unit.
+static void printDecls(Sema *sema) {
+  StringBuffer out;
+  StringBuffer_init(&out);
+  DeclDump_print(sema, &out);
+  fwrite(out.data, 1, out.length, stdout);
+  StringBuffer_done(&out);
+}
+
 /// The compile modes (-c and -fsyntax-only): run the parser over the translation unit; with
 /// -Xsubc-token-stream, or without a target, run only the token stream to the end of the file,
 /// which reports the errors of the tokens.
@@ -50,13 +62,16 @@ static void debugParsedToken(void *context, const CToken *tok) {
 /// \param debug Whether to print every token of the stream to stderr, with
 ///   PrintPreprocessed_debugCToken(), as it is consumed.
 /// \param tokenStreamOnly Whether to run the token stream alone, without the parser.
+/// \param dumpDecls Whether to write the dump of the declarations to stdout after the parse,
+///   whatever its errors.
 static void compile(
     PP *pp,
     StringTable *identStrings,
     BumpAlloc *alloc,
     const Target *target,
     bool debug,
-    bool tokenStreamOnly) {
+    bool tokenStreamOnly,
+    bool dumpDecls) {
   SourceMgr *sm = PP_getSourceMgr(pp);
   IdentTable idents;
   IdentTable_init(&idents, identStrings, alloc);
@@ -72,6 +87,8 @@ static void compile(
     if (debug)
       Parser_setTokenObserver(&parser, debugParsedToken, sm);
     Parser_parseTranslationUnit(&parser);
+    if (dumpDecls)
+      printDecls(&sema);
     Parser_done(&parser);
     Sema_done(&sema);
     TypeTable_done(&types);
@@ -631,7 +648,14 @@ static bool processFile(
 
   PP_startFile(&pp, sb, mainHandle);
   if (compileMode)
-    compile(&pp, &identTable, &alloc, opts->target, opts->debug, opts->tokenStreamOnly);
+    compile(
+        &pp,
+        &identTable,
+        &alloc,
+        opts->target,
+        opts->debug,
+        opts->tokenStreamOnly,
+        opts->dumpDecls);
   else if (opts->dumpMacros)
     PrintPreprocessed_macros(&pp, opts->debug);
   else

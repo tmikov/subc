@@ -88,6 +88,7 @@ int DriverOptions_init(DriverOptions *opts, int argc, char *argv[]) {
   opts->mode = MODE_COMPILER;
   opts->debug = false;
   opts->tokenStreamOnly = false;
+  opts->dumpDecls = false;
   opts->dumpMacros = false;
   opts->undef = false;
   opts->verbose = false;
@@ -209,6 +210,8 @@ int DriverOptions_init(DriverOptions *opts, int argc, char *argv[]) {
     } else if (strcmp(argv[arg], "-Xsubc-token-stream") == 0) {
       // Hidden, for the tests: not in the help text.
       opts->tokenStreamOnly = true;
+    } else if (strcmp(argv[arg], "-Xsubc-dump-decls") == 0) {
+      opts->dumpDecls = true;
     } else if (strcmp(argv[arg], "-dM") == 0) {
       opts->dumpMacros = true;
     } else if (strcmp(argv[arg], "-undef") == 0) {

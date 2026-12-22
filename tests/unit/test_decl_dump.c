@@ -1,0 +1,292 @@
+/// \file test_decl_dump.c
+/// Unit tests for the dump of the declarations (DeclDump.h), on x86_64-linux-gnu: the lines of
+/// the declarations, the layouts under the definitions, and the initializers, whose shared nodes
+/// are written once, so that the output is linear in the source.
+
+#include "DeclDump.h"
+#include "ParserFixture.h"
+#include "test_common.h"
+
+#include <string.h>
+
+/// Parse \p src and dump its declarations.
+///
+/// \param src The translation unit.
+/// \param diags The expected diagnostics, as ParserFixture_expectDiags() takes them; NULL to
+///   leave them unchecked.
+/// \param out Receives the dump (initialized).
+static void dumpSource(const char *src, const char *diags, StringBuffer *out) {
+  ParserFixture f;
+  ParserFixture_init(&f, "x86_64-linux-gnu", src);
+  ParserFixture_parse(&f);
+  if (diags)
+    ParserFixture_expectDiags(&f, diags);
+  DeclDump_print(&f.sema, out);
+  ParserFixture_done(&f);
+}
+
+/// Check the dump of \p src.
+///
+/// \param src The translation unit.
+/// \param diags The expected diagnostics.
+/// \param expected The expected dump.
+static void checkDump(const char *src, const char *diags, const char *expected) {
+  StringBuffer out;
+  StringBuffer_init(&out);
+  printf("  row: %s\n", src);
+  dumpSource(src, diags, &out);
+  bool same = strcmp(out.data, expected) == 0;
+  if (!same)
+    printf("--- dump:\n%s--- expected:\n%s---\n", out.data, expected);
+  TEST_ASSERT(same, "the dump");
+  StringBuffer_done(&out);
+}
+
+/// Members with their offsets, anonymous members, bit-fields, and enumeration constants.
+static void testTags(void) {
+  checkDump(
+      "struct S { char c; union { int i; float f; }; int b : 3; int : 2; int d : 4; };",
+      "",
+      "struct S 'struct S' none definition 1:8 size=12 align=4\n"
+      "  member c 'char' offset=0\n"
+      "  member (anonymous) 'union (unnamed union at test.c:1:20)' offset=4\n"
+      "    member i 'int' offset=4\n"
+      "    member f 'float' offset=4\n"
+      "  member b 'int' bit-offset=64 width=3\n"
+      "  member (unnamed bit-field) 'int' bit-offset=67 width=2\n"
+      "  member d 'int' bit-offset=69 width=4\n"
+      "union (unnamed) 'union (unnamed union at test.c:1:20)' none definition 1:20 size=4 "
+      "align=4\n"
+      "  member i 'int' offset=0\n"
+      "  member f 'float' offset=0\n");
+  checkDump(
+      "enum E { A = -1, B = 0x100000000 };",
+      "",
+      "enum E 'enum E' none definition 1:6 size=8 align=8\n"
+      "  enum-const A 'int' = -1\n"
+      "  enum-const B 'long' = 4294967296\n");
+  checkDump(
+      "enum __attribute__((packed)) K { K0, K1 = 200 };",
+      "",
+      "enum K 'enum K' none definition packed 1:30 size=1 align=1\n"
+      "  enum-const K0 'int' = 0\n"
+      "  enum-const K1 'int' = 200\n");
+  checkDump(
+      "struct T; struct T *p; typedef struct { int x; } U;\n"
+      "struct __attribute__((packed, aligned(8))) P { char a; int b; };",
+      "",
+      "struct T 'struct T' none 1:8 incomplete\n"
+      "var p 'struct T *' external tentative 1:21 size=8 align=8\n"
+      "struct (unnamed) 'struct U' none definition 1:32 size=4 align=4\n"
+      "  member x 'int' offset=0\n"
+      "typedef U 'struct U' none 1:50 size=4 align=4\n"
+      "struct P 'struct P' none definition packed aligned=8 2:44 size=8 align=8\n"
+      "  member a 'char' offset=0\n"
+      "  member b 'int' offset=1\n");
+}
+
+/// Declarations: every one has its line, tentative definitions completed, attributes,
+/// parameters; no implicit one is listed.
+static void testDeclarations(void) {
+  checkDump(
+      "int a[]; int a[];",
+      "warning 1:14 tentative array definition assumed to have one element",
+      "var a 'int[]' external tentative 1:5\n"
+      "var a 'int[1]' external tentative 1:14 size=4 align=4\n");
+  checkDump(
+      "extern int x; int x = 1;",
+      "",
+      "var x 'int' extern external 1:12 size=4 align=4\n"
+      "var x 'int' external definition 1:19 size=4 align=4\n"
+      "  init 1\n");
+  checkDump(
+      "static int f(int a, char *);\n"
+      "typedef int T __attribute__((aligned(16)));\n"
+      "_Alignas(8) char c __asm__(\"c\\\"s\");\n"
+      "_Static_assert(1, \"\");",
+      "",
+      "function f 'int (int, char *)' static internal 1:12\n"
+      "  param a 'int'\n"
+      "  param (unnamed) 'char *'\n"
+      "typedef T 'int' none aligned=16 2:13 size=4 align=16\n"
+      "var c 'char' external tentative aligned=8 asm=\"c\\\"s\" 3:18 size=1 align=8\n"
+      "static-assert (unnamed) 'void' none 4:1\n");
+  // Implicit declarations and the built-in typedefs are not listed.
+  checkDump(
+      "int g(void) { return 0; }\nint y = sizeof(__builtin_strlen(\"a\"));",
+      "",
+      "function g 'int (void)' external definition 1:5\n"
+      "var y 'int' external definition 2:5 size=4 align=4\n"
+      "  init sizeof (__builtin_strlen(\"a\"))\n");
+  checkDump(
+      "int v; float v;",
+      "error 1:14 redefinition of 'v' with a different type: 'float' vs 'int' / "
+      "note 1:5 previous definition is here",
+      "var v 'int' external tentative 1:5 size=4 align=4\n"
+      "var v 'float' external tentative invalid 1:14 size=4 align=4\n");
+}
+
+/// Initializers: strings, holes, updates, braced scalars, unions.
+static void testInitializers(void) {
+  checkDump(
+      "char s[4] = \"abc\"; int z = {5}; union U { int i; float f; } u = {.f = 1};",
+      "",
+      "var s 'char[4]' external definition 1:6 size=4 align=1\n"
+      "  string \"abc\" length=4\n"
+      "var z 'int' external definition 1:24 size=4 align=4\n"
+      "  init-list 'int'\n"
+      "    init 5\n"
+      "union U 'union U' none definition 1:39 size=4 align=4\n"
+      "  member i 'int' offset=0\n"
+      "  member f 'float' offset=0\n"
+      "var u 'union U' external definition 1:61 size=4 align=4\n"
+      "  init-list 'union U'\n"
+      "    .f init 1\n");
+  checkDump(
+      "int h[10] = {[1] = 1, [5] = 2}; struct R { int a, b, c, d; int : 3; int e; };\n"
+      "struct R r = {.a = 1, .e = 2}, q = {.c = 3};",
+      "",
+      "var h 'int[10]' external definition 1:5 size=40 align=4\n"
+      "  init-list 'int[10]'\n"
+      "    [1] init 1\n"
+      "    [2...4] zero\n"
+      "    [5] init 2\n"
+      "struct R 'struct R' none definition 1:40 size=24 align=4\n"
+      "  member a 'int' offset=0\n"
+      "  member b 'int' offset=4\n"
+      "  member c 'int' offset=8\n"
+      "  member d 'int' offset=12\n"
+      "  member (unnamed bit-field) 'int' bit-offset=128 width=3\n"
+      "  member e 'int' offset=20\n"
+      "var r 'struct R' external definition 2:10 size=24 align=4\n"
+      "  init-list 'struct R'\n"
+      "    .a init 1\n"
+      "    .b...d zero\n"
+      "    .e init 2\n"
+      "var q 'struct R' external definition 2:32 size=24 align=4\n"
+      "  init-list 'struct R'\n"
+      "    .c init 3\n");
+  // A whole initializer, then part of it changed.
+  checkDump(
+      "struct A { int a, b; } t = {1, 2};\n"
+      "struct B { struct A s; } x = {.s = (struct A){3}, .s.b = 4};",
+      NULL,
+      "struct A 'struct A' none definition 1:8 size=8 align=4\n"
+      "  member a 'int' offset=0\n"
+      "  member b 'int' offset=4\n"
+      "var t 'struct A' external definition 1:24 size=8 align=4\n"
+      "  init-list 'struct A'\n"
+      "    .a init 1\n"
+      "    .b init 2\n"
+      "struct B 'struct B' none definition 2:8 size=8 align=4\n"
+      "  member s 'struct A' offset=0\n"
+      "var x 'struct B' external definition 2:26 size=8 align=4\n"
+      "  init-list 'struct B'\n"
+      "    .s update\n"
+      "      init (struct A){3}\n"
+      "      init-list 'struct A'\n"
+      "        .b init 4\n");
+}
+
+/// The changes of an update keep what they do not set: no hole of theirs is zero.
+static void testUpdateHoles(void) {
+  checkDump(
+      "struct A { int a, b, c; int v[3]; } t = {1};\n"
+      "struct B { struct A s; } x = {.s = (struct A){0}, .s.a = 1, .s.c = 3, .s.v[0] = 4, "
+      ".s.v[2] = 5};",
+      NULL,
+      "struct A 'struct A' none definition 1:8 size=24 align=4\n"
+      "  member a 'int' offset=0\n"
+      "  member b 'int' offset=4\n"
+      "  member c 'int' offset=8\n"
+      "  member v 'int[3]' offset=12\n"
+      "var t 'struct A' external definition 1:37 size=24 align=4\n"
+      "  init-list 'struct A'\n"
+      "    .a init 1\n"
+      "struct B 'struct B' none definition 2:8 size=24 align=4\n"
+      "  member s 'struct A' offset=0\n"
+      "var x 'struct B' external definition 2:26 size=24 align=4\n"
+      "  init-list 'struct B'\n"
+      "    .s update\n"
+      "      init (struct A){0}\n"
+      "      init-list 'struct A'\n"
+      "        .a init 1\n"
+      "        .c init 3\n"
+      "        .v init-list 'int[3]'\n"
+      "          [0] init 4\n"
+      "          [2] init 5\n");
+}
+
+/// \param text A text.
+/// \return the number of lines in it.
+static size_t lineCount(const char *text) {
+  size_t n = 0;
+  for (; *text; ++text) {
+    if (*text == '\n')
+      ++n;
+  }
+  return n;
+}
+
+/// GNU ranges and shared nodes: one line for a range, and a shared node written once however
+/// many places hold it.
+static void testSharedNodes(void) {
+  checkDump(
+      "int v[100000] = {[0 ... 99999] = 1};",
+      "",
+      "var v 'int[100000]' external definition 1:5 size=400000 align=4\n"
+      "  init-list 'int[100000]'\n"
+      "    [0...99999] init 1 #1\n");
+  checkDump(
+      "int w[4] = {[0 ... 2] = 7, [1] = 8};",
+      NULL,
+      "var w 'int[4]' external definition 1:5 size=16 align=4\n"
+      "  init-list 'int[4]'\n"
+      "    [0] init 7 #1\n"
+      "    [1] init 8\n"
+      "    [2] -> #1\n");
+  checkDump(
+      "struct T { int a, b; } t[3] = {[0 ... 2] = {1, 2}, [1].a = 3};",
+      NULL,
+      "struct T 'struct T' none definition 1:8 size=8 align=4\n"
+      "  member a 'int' offset=0\n"
+      "  member b 'int' offset=4\n"
+      "var t 'struct T[3]' external definition 1:24 size=24 align=4\n"
+      "  init-list 'struct T[3]'\n"
+      "    [0] init-list 'struct T' #1\n"
+      "      .a init 1\n"
+      "      .b init 2 #2\n"
+      "    [1] init-list 'struct T'\n"
+      "      .a init 3\n"
+      "      .b -> #2\n"
+      "    [2] -> #1\n");
+
+  // 500 overrides of an element each: a few lines each, not the whole array each time.
+  StringBuffer src, out;
+  StringBuffer_init(&src);
+  StringBuffer_init(&out);
+  StringBuffer_append(&src, "struct T { int a, b; } t[1000] = {[0 ... 999] = {1, 2}");
+  for (int i = 0; i < 500; ++i)
+    StringBuffer_appendSprintf(&src, ", [%d].a = 3", 2 * i + 1);
+  StringBuffer_append(&src, "};");
+  dumpSource(src.data, NULL, &out);
+  printf("  500 overrides: %zu lines, %zu bytes\n", lineCount(out.data), out.length);
+  TEST_ASSERT(strstr(out.data, "[0] init-list 'struct T' #1\n"), "the shared list once");
+  TEST_ASSERT(strstr(out.data, "[998] -> #1\n"), "and then referred to");
+  // Three lines of the struct, two of the object, five of the shared list's first place and of
+  // the first override, then four per override.
+  TEST_ASSERT(lineCount(out.data) < 500 * 4 + 20, "linear in the overrides");
+  StringBuffer_done(&out);
+  StringBuffer_done(&src);
+}
+
+int test_decl_dump_main(void) {
+  printf("=== DeclDump Unit Tests ===\n\n");
+  testTags();
+  testDeclarations();
+  testInitializers();
+  testUpdateHoles();
+  testSharedNodes();
+  printf("\nAll DeclDump tests passed!\n");
+  return 0;
+}

@@ -43,6 +43,9 @@ cmake --install cmake-build-debug --prefix <dir>
 # Test-only, hidden (not in --help): with -Xsubc-token-stream, -c and -fsyntax-only run the
 # token stream alone to the end of the file, without the parser (FileCheck tests of the token
 # stream's diagnostics on bare tokens use it).
+# Test-only, hidden too: with -Xsubc-dump-decls, -c and -fsyntax-only write the dump of the
+# file-scope declarations (the format is in src/DeclDump.h) to stdout after the parse, even after
+# errors.
 
 # Sweep the system headers: compare `subc -E` with a reference compiler on each header of the
 # C library and the kernel (not part of ctest; the script's own tests are, as `sweep_script`).
@@ -181,7 +184,9 @@ cmake --build cmake-build-debug --target gen-templates
   (`Init.h`, `Init.c`: the lists as written, and the typed initializer tree), `SemaInit.c`
   declarations' initializers, strings into arrays, compound literals, `SemaInitList.c` the check
   of a brace-enclosed list (Clang's InitListChecker: brace elision, overrides, GNU ranges),
-  `SemaInitDesig.c` designators, `SemaInitInternal.h` what they share), `DiagRecorder` (a
+  `SemaInitDesig.c` designators, `SemaInitInternal.h` what they share), `DeclDump` (the text
+  dump of the file-scope declarations with their layouts and initializers, a test output of the
+  driver), `DiagRecorder` (a
   `SourceMgr` observer that records diagnostics and reports them again, for the elements of a
   GNU range) and `Parser` (recursive descent over the token stream: `Parser.c` the one
   consumption function, `#pragma pack` applied where Clang applies it, the bracket limit per

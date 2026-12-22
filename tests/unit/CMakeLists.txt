@@ -21,6 +21,7 @@ add_executable(all_tests
     test_bufferz.c
     test_bumpallocator.c
     test_const_cases.c
+    test_decl_dump.c
     test_const_address.c
     test_sema_init.c
     test_const_complex.c
@@ -174,6 +175,7 @@ add_test(NAME const_float COMMAND all_tests const_float)
 add_test(NAME const_complex COMMAND all_tests const_complex)
 add_test(NAME const_address COMMAND all_tests const_address)
 add_test(NAME sema_init COMMAND all_tests sema_init)
+add_test(NAME decl_dump COMMAND all_tests decl_dump)
 add_test(NAME float_conv COMMAND all_tests float_conv)
 add_test(NAME float_format COMMAND all_tests float_format)
 add_test(NAME float_env COMMAND all_tests float_env)
