@@ -271,7 +271,9 @@ cmake --build cmake-build-debug --target gen-templates
 - `tests/measure/` - `test_measure.py`, the tests of `utils/measure-layout.py`, with
   `fake_cc.py`, a fake compiler that plays Clang and GCC; `test_measure_consteval.py`, the tests
   of `utils/measure-consteval.py`, with `fake_consteval_cc.py`, which plays Clang.
-- `utils/` - `templ.py` (template processor), `gen-builtins.py` (writes `src/builtins.def` from
+- `utils/` - `reference_compilers.py` (what the scripts that run GCC and Clang on subc's output
+  share: the processes with their limits, what a compiler is by its macros),
+  `templ.py` (template processor), `gen-builtins.py` (writes `src/builtins.def` from
   Clang 18's `Builtins.def`), `file-check.py` (FileCheck clone, see `--man`),
   `run-filecheck-tests.py`, `format.sh`, `sweep-system-headers.py` (compares subc's
   preprocessor with a reference compiler on the machine's system headers; the headers that must
