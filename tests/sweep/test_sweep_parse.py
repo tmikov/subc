@@ -13,9 +13,9 @@ import sys
 from typing import Dict, Optional, Tuple
 
 import parse_case
-from parse_case import (A, APPLE, ARM_LINUX, A_ASSERTS, B, B_H, C23, CLANG, CLEAN, Case, GCC,
-                        LINUX, MACOS, OOPS, X86, bits, check, config, enum, expect, expect_kind,
-                        field, record, size, typed, typedef, value)
+from parse_case import (A, APPLE, ARM_LINUX, A_ASSERTS, B, B_H, C23, CLANG, CLEAN, Case, GCC, LINUX,
+                        MACOS, OOPS, X86, bits, check, config, enum, expect, expect_kind, field,
+                        named, record, size, typed, typedef, value)
 
 import sweep_parse
 
@@ -519,11 +519,12 @@ def case_float_keywords(c: Case) -> None:
     """The names that are keywords to GCC."""
     c.header("a.h", "int h_f;\ntypedef float _Float32;\ntypedef _Float32 F;\n"
                     "extern _Float64 g;\nconst char *s = \"_Float32\";\nextern _Float16 h;\n")
-    says = {"h_f": {"asserts": size("_Float32") + size("F"), "objects": [],
-                    "ast": [typedef("_Float32"), typedef("F")]}}
+    says = {"h_f": {"asserts": size("_Float32") + [named("_Float32", "float")] + size("F")
+                    + [named("F", "_Float32")], "objects": [],
+                    "ast": [typedef("_Float32", text="float"), typedef("F", text="_Float32")]}}
     expect("_Float32 declared", c.run(says), 0,
            "parsed: 1 clean, 0 rejected, 0 refused, 0 layout, 0 oracle, 0 omitted, "
-           "0 disagreements; 4 assertions, 0 bit-fields")
+           "0 disagreements; 6 assertions, 0 bit-fields")
     gcc, clang = (c.compiled(f"{f}-assertions-h_f.i") for f in ("gcc", "clang"))
     for line in ("typedef float subc_renamed_Float32;", "typedef subc_renamed_Float32 F;",
                  "extern _Float64 g;", 'const char *s = "_Float32";', "extern _Float16 h;",

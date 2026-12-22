@@ -204,6 +204,24 @@ def case_type_lines_by_rule(c: Case) -> None:
                   "assertion failed: clang23: type Z\n")
 
 
+def case_declared_types(c: Case) -> None:
+    # The lines on declared types, an object's among them, are checked by every compiler.
+    asserts = "\n".join([
+        PAIR_ASSERTS, "_Static_assert(__builtin_types_compatible_p("
+        '__typeof__(((struct S *)0)->a), int), "type struct S a");',
+        "extern __typeof__(int) x; /* type x */"])
+    p = c.run({"FAKE_ASSERTS": asserts})
+    expect_ok(c, "declared types", p, "8 inputs (4 expected errors), 44 assertions, 0 bit-fields, ")
+    for message in ("type struct S a", "type x"):
+        for who, compiler in (("gcc", "gcc"), ("clang", "clang --target=x86_64-linux-gnu")):
+            p = c.run({"FAKE_ASSERTS": asserts, "FAKE_FAIL": f"{who}@x86_64-linux-gnu={message}"})
+            expect_failed(c, f"{who} refutes `{message}`", p,
+                          f"FAIL fixture good --target=x86_64-linux-gnu, {compiler}: assertion "
+                          f"failed: {message}\n")
+            check("outside the assertions" not in p.stdout,
+                  f"{who} refutes `{message}`: no other error", detail(p))
+
+
 def case_clang_only_not_excused(c: Case) -> None:
     # A line that only Clang checks has no reference to excuse its failure, recorded or not.
     for msg, c23 in (("clang: value X", ""), ("clang: type X", ""), ("clang18: type Y", ""),
@@ -701,6 +719,7 @@ CASES = [
     ("good", case_good),
     ("type_lines_to_clang", case_type_lines_to_clang),
     ("type_lines_by_rule", case_type_lines_by_rule),
+    ("declared_types", case_declared_types),
     ("clang_only_not_excused", case_clang_only_not_excused),
     ("recorded_disagreement", case_recorded_disagreement),
     ("unrecorded_failure", case_unrecorded_failure),

@@ -1,6 +1,7 @@
 """
 sweep_parse.py - the --parse mode of utils/sweep-system-headers.py: subc parses each header, and
-GCC and Clang check the layouts, the bit-fields and the enumeration constants it gives it.
+GCC and Clang check the layouts, the bit-fields, the declared types and the enumeration constants it
+gives it.
 
 Used by utils/sweep-system-headers.py; not a program. It needs Python 3.8 or later.
 
@@ -9,7 +10,9 @@ for a Linux target and Clang for a macOS one, get the text as the reference of -
 it, each with `-x cpp-output -std=gnu11 -w`:
 1. alone, with -fsyntax-only: accepted or rejected;
 2. if all accept it, with subc's layout assertions for that compiler after it, -fsyntax-only, and
-   one more assertion that must fail, which shows that the compiler got to the end;
+   one more assertion that must fail, which shows that the compiler got to the end; an object or a
+   function declared once more is an assertion too, which fails if its type conflicts with that of
+   the declaration in the text;
 3. with subc's bit-field objects after it, if there are any, to assembler output, whose data show
    which bits each value sets.
 subc runs once per header, with -Xsubc-layout-asserts and -Xsubc-bit-field-objects
@@ -29,7 +32,8 @@ Each header ends in one result, the first of these that applies:
   refused       subc fails, writes to stderr, or its output is not in the form it must have;
   layout        a reference refutes an assertion or a bit-field: GCC for a Linux target, Clang
                 for a macOS one and in what is for Clang alone;
-  omitted       subc's output lacks something of the inventory, or gives a bit-field another width;
+  omitted       subc's output lacks something of the inventory, or gives a bit-field another width
+                or type;
   disagreement  for a Linux target, Clang refutes what GCC confirms;
   clean         none of these.
 

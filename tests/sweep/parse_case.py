@@ -69,6 +69,35 @@ def offset(name: str, path: str) -> str:
             f'"offsetof {name} {path}");')
 
 
+def is_type(what: str, ty: str, message: str) -> str:
+    """Return the assertion that what, a type in C, is the type ty."""
+    return f'_Static_assert(__builtin_types_compatible_p({what}, {ty}), "type {message}");'
+
+
+def named(name: str, ty: str) -> str:
+    """Return the assertion on the type that a typedef name stands for."""
+    return is_type(name, ty, name)
+
+
+def member(name: str, path: str, ty: str = "int", declared: str = "",
+           inner: str = "") -> List[str]:
+    """Return the assertions on the offset and the type of a member; if name is not a type, of the
+    member inner of the type declared."""
+    what, inner = declared or name, inner or path
+    return [f'_Static_assert(__builtin_offsetof({what}, {inner}) == 0, "offsetof {name} {path}");',
+            is_type(f"__typeof__((({what} *)0)->{inner})", ty, f"{name} {path}")]
+
+
+def again(name: str, ty: str) -> str:
+    """Return the declaration of an object or a function once more."""
+    return f"extern __typeof__({ty}) {name}; /* type {name} */"
+
+
+def signed(name: str) -> str:
+    """Return the assertion on the signedness of an enumeration."""
+    return f'_Static_assert((({name})-1 < 0) == 0, "signedness {name}");'
+
+
 def value(name: str, mark: str = "") -> str:
     """Return the assertion on the value of an enumeration constant."""
     return (f'_Static_assert((unsigned long long)({name}) == 0x1ULL && (({name}) <= 0) == 0, '
@@ -81,10 +110,11 @@ def typed(name: str, mark: str = "clang: ") -> str:
 
 
 def group(n: int, ty: str, path: str, at: int, width: int, declared: str = "",
-          designator: str = "") -> List[str]:
-    """Return the objects of a bit-field, of the type declared if that is not ty."""
+          designator: str = "", of: str = ": int") -> List[str]:
+    """Return the objects of a bit-field, of the type declared if that is not ty; of is the type of
+    the bit-field in the comment."""
     start, end = f"const {declared or ty} subc_", f" = {{.{designator or path} = "
-    return ([f"{start}ones_{n}{end}-1}}; /* {at} {width} {ty} {path} */"]
+    return ([f"{start}ones_{n}{end}-1}}; /* {at} {width} {ty} {path}{of} */"]
             + [f"{start}bit_{n}_{i}{end}(unsigned __int128)1 << {i}}};" for i in range(width)])
 
 
@@ -120,9 +150,15 @@ def enum(name: Optional[str], constants: List[str]) -> dict:
     return {**node, "name": name} if name else node
 
 
-def typedef(name: str, ty: Optional[dict] = None) -> dict:
-    """Return the node of a typedef name of the type with the node ty."""
-    return {"kind": "TypedefDecl", "name": name, "type": {"qualType": "?"},
+def declared(kind: str, name: str, ty: str, *attributes: str, **more) -> dict:
+    """Return the node of an object (kind Var) or a function (Function) with the attributes."""
+    return {"kind": f"{kind}Decl", "name": name, "type": {"qualType": ty},
+            "inner": [{"kind": f"{a}Attr"} for a in attributes], **more}
+
+
+def typedef(name: str, ty: Optional[dict] = None, text: str = "int") -> dict:
+    """Return the node of a typedef name of the type with the node ty, spelled as text."""
+    return {"kind": "TypedefDecl", "name": name, "type": {"qualType": text},
             "inner": [ty or {"kind": "BuiltinType"}]}
 
 
@@ -145,9 +181,9 @@ enum E { C1 };
 enum { W1, W2 = 0x80000000 };
 """
 A = {
-    "asserts": size("struct S") + [offset("struct S", "a"), offset("struct S", "m"),
-                                   offset("struct S", "m[0].c")]
-    + size("T") + [offset("T", "e")] + size("enum E") + [value("C1"), typed("C1")]
+    "asserts": size("struct S") + member("struct S", "a") + [offset("struct S", "m")]
+    + member("struct S", "m[0].c") + size("T") + member("T", "e")
+    + size("enum E") + [signed("enum E"), value("C1"), typed("C1")]
     + [value("W1"), typed("W1", "clang18: "), typed("W1", "clang23: "),
        value("W2", "clang: "), typed("W2")],
     "objects": group(0, "struct S", "b", 32, 3)
@@ -159,7 +195,8 @@ A = {
                      field("m", "struct (unnamed struct at @u1@)[2]")]),
         record(None, [field("e")], "u2"), typedef("T", of("u2")),
         enum("E", ["C1"]), enum(None, ["W1", "W2"]),
-        {"kind": "FunctionDecl", "name": "f", "inner": [record("Local", [field("l")])]}],
+        {"kind": "FunctionDecl", "name": "f", "isImplicit": True,
+         "inner": [record("Local", [field("l")])]}],
 }
 A_ASSERTS = len(A["asserts"]) - 1  # but the one for the Clangs of the other typing rule
 CLEAN = ("parsed: 1 clean, 0 rejected, 0 refused, 0 layout, 0 oracle, 0 omitted, "
@@ -167,6 +204,48 @@ CLEAN = ("parsed: 1 clean, 0 rejected, 0 refused, 0 layout, 0 oracle, 0 omitted,
 # A header with one constant, clean everywhere, and what the fakes say of it.
 B_H = "int h_b;\nenum { K };\n"
 B = {"asserts": [value("K"), typed("K")], "objects": [], "ast": [enum(None, ["K"])]}
+# A header with declared types and with structures that only `__typeof__` names, and what the
+# fakes say of it.
+D_H = """int h_d;
+typedef long L;
+typedef struct /*u1*/ { unsigned b : 3; L k; } Arr[2];
+typedef struct /*u2*/ { int p; } *Ptr;
+static const struct /*u3*/ { int id; } table[1];
+extern _Thread_local L object;
+int function(L, va_list);
+void over(int) __attribute__((overloadable));
+int hidden(struct /*u4*/ *);
+struct R { L *n; };
+"""
+ELEMENT = "__typeof__((*(Arr *)0)[0])"
+VA_LIST = "__typeof__((*(__builtin_va_list *)0)[0]) *"
+D = {
+    "asserts": size("L") + [named("L", "long")] + size("Arr") + size("Ptr") + [
+        "extern _Thread_local __typeof__(L) object; /* type object */",
+        again("function", f"int (L, {VA_LIST})")]
+    + size("struct R") + member("struct R", "n", "L *")
+    + member("Arr", "[0].k", "L", ELEMENT, "k") + member("Ptr", "*.p", "int", "__typeof__(*(Ptr)0)",
+                                                       "p")
+    + member("table", "[0].id", "int", "__typeof__(table[0])", "id"),
+    "objects": group(0, "Arr", "[0].b", 0, 3, ELEMENT, "b", ": unsigned int"),
+    "ast": [
+        typedef("L", text="long"),
+        record(None, [{**bits("b", 3), "type": {"qualType": "unsigned int"}}, field("k", "L")],
+               "u1"),
+        typedef("Arr", {"kind": "ConstantArrayType", "inner": [of("u1")]}),
+        record(None, [field("p")], "u2"),
+        typedef("Ptr", {"kind": "PointerType", "inner": [of("u2")]}),
+        record(None, [field("id")], "u3"),
+        declared("Var", "table", "const struct (unnamed struct at @u3@)[1]"),
+        declared("Var", "object", "L", tls="static"),
+        declared("Function", "function", "int (L, struct __va_list_tag *)"),
+        declared("Function", "over", "void (int)", "Overloadable"),
+        declared("Function", "hidden", "int (struct (unnamed struct at @u4@) *)"),
+        record("R", [field("n", "L *")])],
+}
+D_ASSERTS = len(D["asserts"])
+D_CLEAN = ("parsed: 1 clean, 0 rejected, 0 refused, 0 layout, 0 oracle, 0 omitted, "
+           f"0 disagreements; {D_ASSERTS} assertions, 1 bit-fields")
 # An error of the fakes, as a recorded reason.
 OOPS = "h.h:3:1: error: unknown type name 'oops'"
 

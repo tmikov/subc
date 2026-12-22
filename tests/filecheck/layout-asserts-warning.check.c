@@ -9,4 +9,6 @@ int t[];
 // CHECK-NEXT: _Static_assert(sizeof(struct S) == 4, "sizeof struct S");
 // CHECK-NEXT: _Static_assert(_Alignof(struct S) == 4, "_Alignof struct S");
 // CHECK-NEXT: _Static_assert(__builtin_offsetof(struct S, a) == 0, "offsetof struct S a");
+// CHECK-NEXT: _Static_assert(__builtin_types_compatible_p(__typeof__(((struct S *)0)->a), int), "type struct S a");
+// CHECK-NEXT: extern __typeof__(int[1]) t; /* type t */
 // CHECK-NEXT: exit status 0
