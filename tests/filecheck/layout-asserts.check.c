@@ -108,6 +108,7 @@ enum Fixed : unsigned long { Fixed0 = 0, Fixed1 = 1L << 40 };
 // CHECK-NEXT: _Static_assert(__builtin_types_compatible_p(__typeof__(((struct B *)0)->flag), _Bool), "type struct B flag");
 // CHECK-NEXT: _Static_assert(sizeof(T) == 4, "sizeof T");
 // CHECK-NEXT: _Static_assert(_Alignof(T) == 4, "_Alignof T");
+// CHECK-NEXT: _Static_assert(__builtin_types_compatible_p(T, T), "name T"); /* struct (unnamed) */
 // CHECK-NEXT: _Static_assert(__builtin_offsetof(T, a) == 0, "offsetof T a");
 // CHECK-NEXT: _Static_assert(__builtin_types_compatible_p(__typeof__(((T *)0)->a), int), "type T a");
 // CHECK-NEXT: _Static_assert(sizeof(T2) == 4, "sizeof T2");
@@ -115,12 +116,14 @@ enum Fixed : unsigned long { Fixed0 = 0, Fixed1 = 1L << 40 };
 // CHECK-NEXT: _Static_assert(__builtin_types_compatible_p(T2, T), "type T2");
 // CHECK-NEXT: _Static_assert(sizeof(CV) == 4, "sizeof CV");
 // CHECK-NEXT: _Static_assert(_Alignof(CV) == 2, "_Alignof CV");
+// CHECK-NEXT: _Static_assert(__builtin_types_compatible_p(CV, CV), "name CV"); /* const struct (unnamed) */
 // CHECK-NEXT: _Static_assert(__builtin_offsetof(CV, a) == 0, "offsetof CV a");
 // CHECK-NEXT: _Static_assert(__builtin_types_compatible_p(__typeof__(((CV *)0)->a), char), "type CV a");
 // CHECK-NEXT: _Static_assert(__builtin_offsetof(CV, b) == 2, "offsetof CV b");
 // CHECK-NEXT: _Static_assert(__builtin_types_compatible_p(__typeof__(((CV *)0)->b), short), "type CV b");
 // CHECK-NEXT: _Static_assert(sizeof(PT) == 8, "sizeof PT");
 // CHECK-NEXT: _Static_assert(_Alignof(PT) == 8, "_Alignof PT");
+// CHECK-NEXT: _Static_assert(__builtin_types_compatible_p(PT, PT), "name PT"); /* struct (unnamed) * */
 // CHECK-NEXT: _Static_assert(sizeof(A16) == 4, "sizeof A16");
 // CHECK-NEXT: _Static_assert(_Alignof(A16) == 16, "_Alignof A16");
 // CHECK-NEXT: _Static_assert(__builtin_types_compatible_p(A16, int), "type A16");
@@ -177,6 +180,7 @@ enum Fixed : unsigned long { Fixed0 = 0, Fixed1 = 1L << 40 };
 // CHECK-NEXT: _Static_assert(_Generic(TE0, int: 1, default: 0), "clang: type TE0");
 // CHECK-NEXT: _Static_assert(sizeof(TE) == 4, "sizeof TE");
 // CHECK-NEXT: _Static_assert(_Alignof(TE) == 4, "_Alignof TE");
+// CHECK-NEXT: _Static_assert(__builtin_types_compatible_p(TE, TE), "name TE"); /* enum (unnamed) */
 // CHECK-NEXT: _Static_assert(sizeof(enum Big) == 8, "sizeof enum Big");
 // CHECK-NEXT: _Static_assert(_Alignof(enum Big) == 8, "_Alignof enum Big");
 // CHECK-NEXT: _Static_assert(((enum Big)-1 < 0) == 0, "signedness enum Big");

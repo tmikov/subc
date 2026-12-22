@@ -998,8 +998,8 @@ typedef bool (*TagNameTest)(const struct Decl *decl);
 /// \param t A type.
 /// \param isNamed Tells which tags can be named (must not be NULL).
 /// \param out Receives the text (initialized, must not be NULL).
-/// \return false, with nothing appended, if the spelling has a structure, union or enumeration
-///   without a tag or with one that \p isNamed refuses.
+/// \return false if the spelling has a structure, union or enumeration without a tag, written
+///   `struct (unnamed)`, or with one that \p isNamed refuses, so that it is no C.
 bool QualType_printTypeName(QualType t, TagNameTest isNamed, StringBuffer *out);
 
 /// Append \p t to \p out quoted as Clang quotes a type in diagnostics: `'int'`, and when typedef

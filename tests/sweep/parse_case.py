@@ -93,6 +93,18 @@ def again(name: str, ty: str) -> str:
     return f"extern __typeof__({ty}) {name}; /* type {name} */"
 
 
+def there(name: str, ty: str) -> str:
+    """Return the assertion on a typedef name whose type ty cannot be written."""
+    return (f'_Static_assert(__builtin_types_compatible_p({name}, {name}), "name {name}"); '
+            f"/* {ty} */")
+
+
+def there_again(name: str, ty: str) -> str:
+    """Return the declaration once more of an object or a function whose type ty cannot be
+    written."""
+    return f"extern __typeof__({name}) {name}; /* name {name}: {ty} */"
+
+
 def signed(name: str) -> str:
     """Return the assertion on the signedness of an enumeration."""
     return f'_Static_assert((({name})-1 < 0) == 0, "signedness {name}");'
@@ -182,7 +194,7 @@ enum { W1, W2 = 0x80000000 };
 """
 A = {
     "asserts": size("struct S") + member("struct S", "a") + [offset("struct S", "m")]
-    + member("struct S", "m[0].c") + size("T") + member("T", "e")
+    + member("struct S", "m[0].c") + size("T") + [there("T", "struct (unnamed)")] + member("T", "e")
     + size("enum E") + [signed("enum E"), value("C1"), typed("C1")]
     + [value("W1"), typed("W1", "clang18: "), typed("W1", "clang23: "),
        value("W2", "clang: "), typed("W2")],
@@ -193,7 +205,7 @@ A = {
         record("S", [field("a"), bits("b", 3),
                      record(None, [field("c"), bits(None, 2), bits("d", 4)], "u1"),
                      field("m", "struct (unnamed struct at @u1@)[2]")]),
-        record(None, [field("e")], "u2"), typedef("T", of("u2")),
+        record(None, [field("e")], "u2"), typedef("T", of("u2"), "struct T"),
         enum("E", ["C1"]), enum(None, ["W1", "W2"]),
         {"kind": "FunctionDecl", "name": "f", "isImplicit": True,
          "inner": [record("Local", [field("l")])]}],
@@ -220,9 +232,13 @@ struct R { L *n; };
 ELEMENT = "__typeof__((*(Arr *)0)[0])"
 VA_LIST = "__typeof__((*(__builtin_va_list *)0)[0]) *"
 D = {
-    "asserts": size("L") + [named("L", "long")] + size("Arr") + size("Ptr") + [
-        "extern _Thread_local __typeof__(L) object; /* type object */",
-        again("function", f"int (L, {VA_LIST})")]
+    "asserts": size("L") + [named("L", "long")]
+    + size("Arr") + [there("Arr", "struct (unnamed)[2]")]
+    + size("Ptr") + [there("Ptr", "struct (unnamed) *"),
+                     there_again("table", "const struct (unnamed)[1]"),
+                     "extern _Thread_local __typeof__(L) object; /* type object */",
+                     again("function", f"int (L, {VA_LIST})"),
+                     there_again("hidden", "int (struct (unnamed) *)")]
     + size("struct R") + member("struct R", "n", "L *")
     + member("Arr", "[0].k", "L", ELEMENT, "k") + member("Ptr", "*.p", "int", "__typeof__(*(Ptr)0)",
                                                        "p")
@@ -232,9 +248,10 @@ D = {
         typedef("L", text="long"),
         record(None, [{**bits("b", 3), "type": {"qualType": "unsigned int"}}, field("k", "L")],
                "u1"),
-        typedef("Arr", {"kind": "ConstantArrayType", "inner": [of("u1")]}),
+        typedef("Arr", array(of("u1")), "struct (unnamed struct at @u1@)[2]"),
         record(None, [field("p")], "u2"),
-        typedef("Ptr", {"kind": "PointerType", "inner": [of("u2")]}),
+        typedef("Ptr", {"kind": "PointerType", "inner": [of("u2")]},
+                "struct (unnamed struct at @u2@) *"),
         record(None, [field("id")], "u3"),
         declared("Var", "table", "const struct (unnamed struct at @u3@)[1]"),
         declared("Var", "object", "L", tls="static"),

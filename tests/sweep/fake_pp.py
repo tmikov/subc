@@ -330,7 +330,7 @@ def reference_parse(macros: Dict[str, str], argv: List[str], source: str) -> int
 
 def message_of(line: str) -> str:
     """Return the message of an assertion, or of a declaration that is one; "" if it has none."""
-    m = re.search(r'"(.*)"|/\* (.*) \*/', line)
+    m = re.search(r'"(.*)"|/\* (\w+ [^\s:]+)(?:: .*)? \*/', line)
     return (m.group(1) or m.group(2) or "") if m else ""
 
 

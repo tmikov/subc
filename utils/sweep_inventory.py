@@ -13,12 +13,19 @@ The inventory has the declarations at file scope and the ones inside their recor
   with the width and the type of the AST;
 - each typedef name: an assertion of its type;
 - each object and function: a declaration of it with its type, but for an `overloadable` function.
-A type in which the AST has an unnamed structure, union or enumeration needs no assertion. What
-Clang declares itself is not in the inventory. The AST does not tell a tag, or a constant, declared
-in a prototype from one of file scope, nor a typedef name of an incomplete type or a function type
-from another: compare() gives for each thing that is missing a question to Clang, which excuses
-it if no later declaration can name it. For a type, the question is whether the type as the AST
-spells it is the one declared: it is not if a tag in it is of a prototype.
+A type in which the AST has an unnamed structure, union or enumeration cannot be written in C: a
+member of one needs no assertion of its type, a typedef name, an object or a function the one that
+it is there. What Clang declares itself is not in the inventory. The AST does not tell a tag, or a
+constant, declared in a prototype from one of file scope, nor a typedef name of an incomplete type
+or a function type from another: compare() gives for each thing that is missing a question to
+Clang, which excuses it if no later declaration can name it. For a type, the question is whether
+the type as the AST spells it is the one declared: it is not if a tag in it is of a prototype. For
+the signedness of an enumeration, whether each constant without a value is greater than the one
+before it: it is not if Clang wrapped it, and then subc asserts no signedness.
+
+The compilers only find a declared type wrong if it is not compatible with the right one. So each
+type that subc writes is also compared with that of the declaration in the AST, word by word, as
+both are spelled with the typedef names of the declaration (see Inventory.same_type()).
 
 A record without a tag is known in the AST's spelling of a member's type by its location only:
 `struct (unnamed struct at FILE:LINE:COL)`. renumbered() gives each line of a text its own number,
@@ -49,9 +56,22 @@ OPAQUE_TYPES = {"BlockPointerType", "FunctionProtoType", "FunctionNoProtoType", 
                 "ExtVectorType", "ComplexType", "AtomicType", "BuiltinType", "EnumType"}
 # The structure of `va_list`, which has no name in C.
 VA_LIST_TAG = "struct __va_list_tag"
+# What Clang adds to the type of a function that does not return; subc's types do not have it.
+NORETURN = " __attribute__((noreturn))"
+# A `typeof` in the spelling of a type, which stands for a type that it does not tell.
+TYPEOF_RE = re.compile(r"\b(?:__)?typeof(?:__|_unqual)? ?\(")
+# An unnamed structure, union or enumeration in the spelling of a type, but for the keyword.
+PLACE_RE = re.compile(r"(?:[^() ]+::)*" + UNNAMED + r"[^\n]*?:\d+:\d+\)")
+# A tag in the spelling of a type.
+TAG_RE = re.compile(r"\b(struct|union|enum) [\w$]+")
+# The words and the punctuation of the spelling of a type.
+TOKEN_RE = re.compile(r"[\w$]+|\.\.\.|\S")
+# A question that excuses nothing.
+NO_QUESTION = '_Static_assert(1, "");'
 # What Clang says of a question about something no declaration at the end of the text can name.
 NO_SIZE = re.compile(r"invalid application of 'sizeof' to (?:an incomplete|a function|a void) type")
 NO_CONSTANT = re.compile(r"use of undeclared identifier")
+NO_SIGNEDNESS = re.compile("static assertion failed|" + NO_SIZE.pattern)
 NO_MEMBER = re.compile(r"offsetof of incomplete type|no member named")
 NO_SUCH_TYPE = re.compile(r"static assertion failed|conflicting types for|with a different type"
                           r"|incomplete definition of type|no member named")
@@ -95,14 +115,39 @@ def steps_of(declarator):
     return inner + "[0]" * text.count("[")
 
 
-def nameable(spelled):
-    """The type of a declaration as C, from its spelling in the AST, or None if it has an
-    unnamed structure, union or enumeration in it."""
+def with_known_bounds(text):
+    """The spelling of a type with `[*]` for each bound that is no constant."""
+    out, start, depth = [], 0, 0
+    for i, c in enumerate(text):
+        if c == "[":
+            depth += 1
+            if depth == 1:
+                out.append(text[start:i])
+                start = i
+        elif c == "]":
+            depth -= 1
+            if depth == 0:
+                bound = text[start:i + 1]
+                out.append(bound if re.fullmatch(r"\[(?:\d*|\*)\]", bound) else "[*]")
+                start = i + 1
+    return "".join(out) + text[start:]
+
+
+def spelling(spelled):
+    """The type of a declaration, from its spelling in the AST, as subc writes types: `struct
+    (unnamed)` for a structure without a tag. None if a `typeof` hides the type."""
     text = spelled["qualType"]
-    if re.search(UNNAMED, text if "typeof" not in text else
-                 text + spelled.get("desugaredQualType", "")):
-        return None
+    if TYPEOF_RE.search(text):
+        text = spelled.get("desugaredQualType", text)
+        if TYPEOF_RE.search(text):
+            return None
+    text = with_known_bounds(PLACE_RE.sub("(unnamed)", text.replace(NORETURN, "")))
     return text.replace(VA_LIST_TAG, rc.reached("__builtin_va_list", "[0]", True))
+
+
+def is_c(text):
+    """Whether a type from spelling() can be written in C."""
+    return "(unnamed)" not in text
 
 
 def compatible(what, ty):
@@ -116,8 +161,7 @@ class Field:
     def __init__(self, name, width, spelled, record=None, steps=""):
         self.name = name
         self.width = width  # of a bit-field, else None
-        self.type = nameable(spelled)  # its type in C, or None if it has no name
-        self.spellings = set(spelled.values())  # the type as the AST has it
+        self.type = spelling(spelled)
         self.record = record  # the unnamed Record it is of, or an array of, else None
         self.steps = steps  # `[0]` for each dimension of that array
 
@@ -138,6 +182,16 @@ class Record:
                 yield from f.record.members()
 
 
+class Declared:
+    """A typedef name, an object or a function."""
+
+    def __init__(self, type, question, is_builtin=False):
+        self.type = type  # from spelling()
+        # A line of C that is wrong if the type cannot be named, or None if it cannot be written.
+        self.question = question
+        self.is_builtin = is_builtin  # whether it is a function that Clang knows
+
+
 class Missing:
     """Something of the inventory that subc's output lacks."""
 
@@ -155,13 +209,17 @@ class Inventory:
         InventoryError if it cannot be read."""
         self.records = []  # every Record, in the order of the text
         self.tagged = {}  # {`struct S`: [Record]}: more than one if prototypes have their own
-        self.enums = []  # the `enum E` with a definition
+        # {`enum E` with a definition: a line of C that is wrong if a constant of it wrapped}
+        self.enums = {}
         # {name: (the unnamed Record that it leads to, or None, by which steps)}
         self.typedefs = {}
         self.objects = {}  # the same of the objects
-        # {the name of a typedef, an object or a function: a line of C that is wrong if the AST's
-        # type of it cannot be named, or None if it need not be}
-        self.typed = {}
+        self.declared = {}  # {the name of a typedef, an object or a function: Declared}
+        # The `struct T` with which the AST spells a structure without a tag, after the first
+        # typedef name of it; the same for unions and enumerations.
+        self.pseudo_tags = set()
+        # {a typedef name: the words of its type}, if that is a name too, of whatever kind
+        self.names = {}
         self.constants = []
         self.by_id = {}  # {the id of a record's node: Record}
         self.by_place = {}  # {"LINE:COL": Record} of the unnamed ones
@@ -186,21 +244,41 @@ class Inventory:
                          if c.get("kind") == "EnumConstantDecl"]
             self.constants += constants
             if constants and "name" in node:
-                self.enums.append(f"enum {node['name']}")
+                self.enums[f"enum {node['name']}"] = self.wrap_question(node)
         elif kind == "TypedefDecl":
             name = node["name"]
             self.typedefs.setdefault(name, self.type_node(node))
-            ty = None if self.has_unnamed(node) else nameable(node["type"])
-            self.typed.setdefault(name, ty and compatible(name, ty))
+            ty = spelling(node["type"])
+            unnamed = self.has_unnamed(node)
+            if unnamed and re.fullmatch(r"(?:struct|union|enum) " + re.escape(name), ty or ""):
+                self.pseudo_tags.add(ty)
+            if ty and re.fullmatch(r"[\w$]+(?: [\w$]+)*", ty):
+                self.names.setdefault(name, ty.split())
+            self.declared.setdefault(name, Declared(
+                ty, None if unnamed or not ty or not is_c(ty) else compatible(name, ty)))
         elif kind in ("VarDecl", "FunctionDecl"):
             name = node["name"]
-            ty = nameable(node["type"])
+            ty = spelling(node["type"])
+            attributes = [c.get("kind") for c in node.get("inner", [])]
             if kind == "VarDecl":
                 self.objects.setdefault(name, self.type_text(node["type"]))
-            elif any(c.get("kind") == "OverloadableAttr" for c in node.get("inner", [])):
+            elif "OverloadableAttr" in attributes:
                 return
             thread = "_Thread_local " if "tls" in node else ""
-            self.typed[name] = ty and f"extern {thread}__typeof__({ty}) {name};"
+            self.declared[name] = Declared(
+                ty, f"extern {thread}__typeof__({ty}) {name};" if ty and is_c(ty) else None,
+                "BuiltinAttr" in attributes)
+
+    @staticmethod
+    def wrap_question(node):
+        """The question whether the constants without a value of an enumeration are each greater
+        than the one before."""
+        constants = [(c["name"], any(not i.get("kind", "").endswith(("Attr", "Comment"))
+                                     for i in c.get("inner", [])))
+                     for c in node["inner"] if c.get("kind") == "EnumConstantDecl"]
+        greater = "".join(f" && ({name}) > ({before})" for (before, _), (name, has_value)
+                          in zip(constants, constants[1:]) if not has_value)
+        return f'_Static_assert(sizeof(enum {node["name"]}) >= 0{greater}, "");'
 
     def record(self, node):
         """Take the definition of a structure or union."""
@@ -346,13 +424,47 @@ class Inventory:
         ways = rc.places(name, path)
         return ways[-1 if name in self.objects else 0]
 
-    def compare(self, messages, bit_fields):
-        """Compare the inventory with the messages of subc's assertions and with its BitFields.
-        Return ([Missing], [what subc says of a bit-field and the AST does not], [what subc names
-        and the AST does not have])."""
-        messages = set(messages)
-        missing, wrong, unknown = [], [], []
+    def same_type(self, found, wanted, is_builtin=False):
+        """Whether a type that subc wrote is the one of the AST, from spelling(), whose words must
+        be the same, but for two ways of the AST. It spells a structure without a tag by its first
+        typedef name, `struct T`. And to a function that Clang knows (is_builtin) it gives Clang's
+        own type, without `restrict`, and with `unsigned long` for `size_t` and the like: both
+        types are compared without it, and with what a typedef name of a name stands for."""
+        if wanted is None:
+            return True
+        if not is_c(found) and is_c(wanted):
+            wanted = TAG_RE.sub(lambda m: f"{m.group(1)} (unnamed)"
+                                if m.group() in self.pseudo_tags else m.group(), wanted)
+        found, wanted = TOKEN_RE.findall(found), TOKEN_RE.findall(wanted)
+        return found == wanted or \
+            is_builtin and self.underlying(found) == self.underlying(wanted)
+
+    def underlying(self, tokens):
+        """The words of a type without `restrict`, and for each typedef name in them that stands for
+        a name, that one, as far as that goes."""
+        out = []
+        pending = tokens[::-1]
+        while pending:
+            token = pending.pop()
+            if token in self.names and out[-1:] not in (["struct"], ["union"], ["enum"]):
+                pending += self.names[token][::-1]
+            elif token != "restrict":
+                out.append(token)
+        return out
+
+    def compare(self, asserts, bit_fields):
+        """Compare the inventory with subc's assertions, {message: the declared type it is about, or
+        None}, and with its BitFields. Return ([Missing], [what subc says of a bit-field and the
+        AST does not], [what has another type in the AST], [what subc names and the AST does not
+        have])."""
+        messages = set(asserts)
+        missing, wrong, different, unknown = [], [], [], []
         known = set()
+
+        def compare_type(what, found, wanted, is_builtin=False):
+            """Compare the type of what that subc wrote with those that the AST may have."""
+            if not any(self.same_type(found, w, is_builtin) for w in wanted):
+                different.append(f"{what}: {found}, but Clang's AST has {wanted[0]}")
 
         def require(wanted, question, excuse):
             """Require the assertions with the messages wanted."""
@@ -360,15 +472,22 @@ class Inventory:
             missing.extend(Missing(f"no assertion {m}", question, excuse)
                            for m in wanted if m not in messages)
 
-        for name in list(self.tagged) + self.enums + list(self.typedefs):
+        for name in list(self.tagged) + list(self.enums) + list(self.typedefs):
             require([f"sizeof {name}", f"_Alignof {name}"],
                     f'_Static_assert(sizeof({name}) >= 0, "");', NO_SIZE)
-        for name in self.enums:
-            require([f"signedness {name}"], f'_Static_assert(sizeof({name}) >= 0, "");', NO_SIZE)
-        for name, question in self.typed.items():
-            known.add(f"type {name}")
-            if question:
-                require([f"type {name}"], question, NO_SUCH_TYPE)
+        for name, question in self.enums.items():
+            require([f"signedness {name}"], question, NO_SIGNEDNESS)
+        for name, d in self.declared.items():
+            typed, present = f"type {name}", f"name {name}"
+            known.update((typed, present))
+            message = next((m for m in (typed, present) if m in messages), None)
+            if message is not None:
+                compare_type(message, asserts[message], [d.type], d.is_builtin)
+            if message is None:
+                missing.append(Missing(f"no assertion {typed if d.question else present}",
+                                       NO_QUESTION, NO_SUCH_TYPE))
+            elif message == present and d.question:
+                missing.append(Missing(f"no assertion {typed}", d.question, NO_SUCH_TYPE))
         for name in self.constants:
             question = f'_Static_assert(({name}) == ({name}), "");'
             value, own = f"clang: value {name}", f"value {name}"
@@ -386,6 +505,8 @@ class Inventory:
                 (found if kind == "offsetof" else typed).update(fields)
                 if not fields:
                     unknown.append(m)
+                elif kind == "type":
+                    compare_type(m, asserts[m], [f.type for f in fields])
             else:
                 unknown.append(m)
         for b in bit_fields:
@@ -393,12 +514,11 @@ class Inventory:
             found.update(fields)
             if not fields:
                 unknown.append(b.message())
-            elif all(f.width != b.width for f in fields):
+                continue
+            compare_type(b.message(), b.type, [f.type for f in fields])
+            if all(f.width != b.width for f in fields):
                 wrong.append(f"{b.message()}: subc gives it {b.width} bits, Clang's AST "
                              f"{fields[0].width}")
-            elif all(b.type != f.type and b.type not in f.spellings for f in fields):
-                wrong.append(f"{b.message()}: subc gives it the type {b.type}, Clang's AST "
-                             f"{fields[0].type}")
             elif b.missing_bits():
                 wrong.append(f"{b.message()}: no object of its value "
                              + ", ".join(f"1 << {i}" for i in b.missing_bits()[:8]))
@@ -410,8 +530,8 @@ class Inventory:
                 missing.append(Missing(
                     f"no {what}", f'_Static_assert(__builtin_offsetof({ty}, {member}) >= 0, "");',
                     NO_MEMBER))
-            if f.width is None and f.type is not None and f not in typed:
+            if f.width is None and f.type and is_c(f.type) and f not in typed:
                 missing.append(Missing(
                     f"no assertion type {name} {path}",
                     compatible(f"__typeof__((({ty} *)0)->{member})", f.type), NO_SUCH_TYPE))
-        return missing, wrong, sorted(unknown)
+        return missing, wrong, different, sorted(unknown)

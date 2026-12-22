@@ -319,7 +319,7 @@ def case_malformed(c: Case) -> None:
 # bit further.
 BIT_ASSERTS = "\n".join(map(assertion, (
     "sizeof struct F", "_Alignof struct F", "offsetof struct F a")))
-BIT_OBJECTS = """const struct F subc_ones_0 = {.b = -1}; /* 8 2 struct F b */
+BIT_OBJECTS = """const struct F subc_ones_0 = {.b = -1}; /* 8 2 struct F b: int */
 const struct F subc_bit_0_0 = {.b = (unsigned __int128)1 << 0};
 const struct F subc_bit_0_1 = {.b = (unsigned __int128)1 << 1};"""
 MOVED = ("{0}=subc_ones_0:9 10|{0}=subc_bit_0_0:9|{0}=subc_bit_0_1:10").format

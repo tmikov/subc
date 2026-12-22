@@ -70,6 +70,7 @@ typedef struct { struct { int a; } in; long double ld; } TN;
 // CHECK-NEXT: _Static_assert(__builtin_types_compatible_p(VL, __builtin_va_list), "type VL");
 // CHECK-NEXT: _Static_assert(sizeof(TN) == 16, "sizeof TN");
 // CHECK-NEXT: _Static_assert(_Alignof(TN) == 8, "_Alignof TN");
+// CHECK-NEXT: _Static_assert(__builtin_types_compatible_p(TN, TN), "name TN"); /* struct (unnamed) */
 // CHECK-NEXT: _Static_assert(__builtin_offsetof(TN, in) == 0, "offsetof TN in");
 // CHECK-NEXT: _Static_assert(__builtin_offsetof(TN, in.a) == 0, "offsetof TN in.a");
 // CHECK-NEXT: _Static_assert(__builtin_types_compatible_p(__typeof__(((TN *)0)->in.a), int), "type TN in.a");

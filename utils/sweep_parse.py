@@ -31,9 +31,9 @@ Each header ends in one result, the first of these that applies:
   rejected      a reference rejects the text alone: its first error is the reason;
   refused       subc fails, writes to stderr, or its output is not in the form it must have;
   layout        a reference refutes an assertion or a bit-field: GCC for a Linux target, Clang
-                for a macOS one and in what is for Clang alone;
-  omitted       subc's output lacks something of the inventory, or gives a bit-field another width
-                or type;
+                for a macOS one and in what is for Clang alone; or a declared type is not that of
+                the AST, though it may be compatible with it;
+  omitted       subc's output lacks something of the inventory, or gives a bit-field another width;
   disagreement  for a Linux target, Clang refutes what GCC confirms;
   clean         none of these.
 
@@ -290,7 +290,10 @@ class HeaderCheck:
             self.add("oracle", f"its AST cannot be read: {e}", clang)
             return
         self.verdict.unnameable = inventory.unnameable()
-        missing, wrong, unknown = inventory.compare([m for _, m in asserts], bit_fields)
+        missing, wrong, different, unknown = inventory.compare(
+            {message: rc.type_of(line) for line, message in asserts}, bit_fields)
+        for what in different:
+            self.add("layout", what)
         for what in unknown:
             self.add("oracle", f"subc names what its AST has not: {what}", clang)
         for what in wrong + (self.not_excused(clang, missing) if missing else []):
