@@ -4,7 +4,7 @@
 /// it, step by step, in exact integer arithmetic on a natural number of up to about 38,500 bits
 /// (the significand of binary128's smallest subnormal times 5^16494).
 
-#include "ConstValue.h"
+#include "ConstValueInternal.h"
 
 #include <assert.h>
 #include <string.h>
@@ -336,6 +336,9 @@ void ConstProblem_formatNote(ConstProblem p, const ConstDetail *d, StringBuffer 
     return;
   case CONST_PROBLEM_NONE:
     break;
+  default:
+    ConstAddress_formatProblem(p, d, out);
+    return;
   }
   assert(false && "a problem");
 }

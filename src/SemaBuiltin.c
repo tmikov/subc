@@ -500,12 +500,9 @@ Expr *Sema_actOnChooseExpr(Sema *s, SMLoc kwLoc, Expr *cond, Expr *lhs, Expr *rh
   ConstValue v;
   bool truth = false;
   ConstDetail d;
-  if (!QualType_isIntegerType(cond->type) || !Sema_isIntegerConstantExpr(s, cond, &v) ||
-      !ConstValue_isKnown(&v) || ConstValue_isTrue(&v, &truth, &d) != CONST_PROBLEM_NONE) {
-    SourceMgr_reportError(
-        s->sm, cond->range.start, "'__builtin_choose_expr' requires a constant expression");
+  if (Sema_checkConstant(s, cond, CONST_CHOOSE_EXPR, &v) != CONST_STATUS_ICE)
     return NULL;
-  }
+  ConstValue_isTrue(&v, &truth, &d);
   const Expr *chosen = truth ? lhs : rhs;
   SMRange range = {kwLoc, end};
   Expr *e = Expr_create(s->alloc, EXPR_CHOOSE, chosen->type, range, kwLoc);

@@ -567,6 +567,7 @@ resolveOverloadByTarget(Sema *s, QualType to, Expr *from, const Expr *ovl, const
     free(cands);
     Expr *ref = Sema_makeDeclRef(s, d, ovl->range);
     ref->kind = EXPR_DECL_REF;
+    Sema_finishExpr(ref);
     if (isUnary(Expr_ignoreParens(from), EXPR_OP_ADDR))
       return Sema_actOnAddressOf(s, from->range.start, ref);
     return Sema_defaultConversion(s, ref);

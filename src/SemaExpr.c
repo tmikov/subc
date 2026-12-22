@@ -177,6 +177,71 @@ static bool isUnusedQuiet(const Expr *e) {
   }
 }
 
+/// \param t A type.
+/// \param qual A qualifier bit.
+/// \return whether \p t, or the innermost element type of an array, has \p qual.
+static bool hasQual(QualType t, unsigned qual) {
+  while (QualType_kind(t) == TY_ARRAY)
+    t = ArrayType_element(t);
+  return (QualType_quals(t) & qual) != 0;
+}
+
+/// \param lvalue The operand of an lvalue-to-rvalue conversion.
+/// \return whether its read is never a constant: it is volatile, or the object it designates,
+///   reached through members, subscripts and `*` of `&` or of an array, is a parameter or a
+///   variable that is not of a constant type or is volatile. A read through a pointer of another
+///   origin is left to the evaluation.
+static bool isNeverReadable(const Expr *lvalue) {
+  if (hasQual(lvalue->type, QUAL_VOLATILE))
+    return true;
+  const Expr *e = lvalue;
+  for (;;) {
+    const Expr *ptr = NULL;
+    switch (e->kind) {
+    case EXPR_PAREN:
+      e = e->u.paren.sub;
+      continue;
+    case EXPR_GENERIC:
+      e = e->u.generic.assocs[e->u.generic.selected].expr;
+      continue;
+    case EXPR_CHOOSE:
+      e = e->u.choose.chooseLhs ? e->u.choose.lhs : e->u.choose.rhs;
+      continue;
+    case EXPR_MEMBER:
+      if (!e->u.member.arrow) {
+        e = e->u.member.base;
+        continue;
+      }
+      ptr = e->u.member.base;
+      break;
+    case EXPR_SUBSCRIPT:
+      ptr = e->u.subscript.swapped ? e->u.subscript.rhs : e->u.subscript.lhs;
+      break;
+    case EXPR_UNARY:
+      if (e->u.unary.op != EXPR_OP_DEREF)
+        return false;
+      ptr = e->u.unary.operand;
+      break;
+    case EXPR_DECL_REF: {
+      const Decl *d = e->u.declRef.decl;
+      if (d->kind == DECL_PARAM)
+        return true;
+      return d->kind == DECL_VAR &&
+          (!hasQual(e->type, QUAL_CONST) || hasQual(e->type, QUAL_VOLATILE));
+    }
+    default:
+      return false;
+    }
+    ptr = Expr_ignoreParens(ptr);
+    if (ptr->kind == EXPR_IMPLICIT_CAST && ptr->u.cast.castKind == CAST_ARRAY_TO_POINTER_DECAY)
+      e = ptr->u.cast.operand;
+    else if (ptr->kind == EXPR_UNARY && ptr->u.unary.op == EXPR_OP_ADDR)
+      e = ptr->u.unary.operand;
+    else
+      return false;
+  }
+}
+
 /// \param e A node whose children are complete.
 /// \return whether it is never a constant (see EXPR_FLAG_NEVER_CONSTANT).
 static bool isNeverConstant(const Expr *e) {
@@ -186,13 +251,11 @@ static bool isNeverConstant(const Expr *e) {
     return Expr_hasFlag(e->u.paren.sub, never);
   case EXPR_CAST:
   case EXPR_IMPLICIT_CAST:
-    return !QualType_isArithmeticType(e->type) ||
-        !QualType_isArithmeticType(e->u.cast.operand->type) ||
-        Expr_hasFlag(e->u.cast.operand, never);
+    if (Expr_hasFlag(e->u.cast.operand, never))
+      return true;
+    return e->u.cast.castKind == CAST_LVALUE_TO_RVALUE && isNeverReadable(e->u.cast.operand);
   case EXPR_UNARY:
     switch (e->u.unary.op) {
-    case EXPR_OP_ADDR:
-    case EXPR_OP_DEREF:
     case EXPR_OP_PRE_INC:
     case EXPR_OP_PRE_DEC:
     case EXPR_OP_POST_INC:
@@ -207,14 +270,13 @@ static bool isNeverConstant(const Expr *e) {
     return Expr_hasFlag(e->u.binary.lhs, never) || Expr_hasFlag(e->u.binary.rhs, never);
   case EXPR_CONDITIONAL:
     return Expr_hasFlag(e->u.conditional.cond, never);
-  case EXPR_DECL_REF:
-  case EXPR_OVERLOAD_REF:
-  case EXPR_STRING_LITERAL:
   case EXPR_SUBSCRIPT:
+    return Expr_hasFlag(e->u.subscript.lhs, never) || Expr_hasFlag(e->u.subscript.rhs, never);
   case EXPR_MEMBER:
+    return Expr_hasFlag(e->u.member.base, never);
+  case EXPR_OVERLOAD_REF:
   case EXPR_ASSIGN:
   case EXPR_VA_ARG:
-  case EXPR_PREDEFINED:
   case EXPR_TRANSPARENT_UNION:
     return true;
   case EXPR_CALL:
@@ -235,10 +297,104 @@ static bool isNeverConstant(const Expr *e) {
   }
 }
 
+/// \param cast A cast.
+/// \return whether its operand is a floating literal, through parentheses, implicit conversions
+///   and `__extension__` (C11 6.6p6's exception, which the evaluation decides).
+static bool castsFloatLiteral(const Expr *cast) {
+  const Expr *e = cast->u.cast.operand;
+  for (;;) {
+    if (e->kind == EXPR_PAREN)
+      e = e->u.paren.sub;
+    else if (e->kind == EXPR_IMPLICIT_CAST)
+      e = e->u.cast.operand;
+    else if (e->kind == EXPR_UNARY && e->u.unary.op == EXPR_OP_EXTENSION)
+      e = e->u.unary.operand;
+    else
+      return e->kind == EXPR_FLOAT_LITERAL;
+  }
+}
+
+/// \param e A node whose children are complete.
+/// \return whether it is known not to be an integer constant expression (see
+///   EXPR_FLAG_NOT_ICE).
+static bool isNotIce(const Expr *e) {
+  const unsigned flag = EXPR_FLAG_NOT_ICE;
+  bool result = false;
+  switch (e->kind) {
+  case EXPR_PAREN:
+    result = Expr_hasFlag(e->u.paren.sub, flag);
+    break;
+  case EXPR_GENERIC:
+    result = Expr_hasFlag(e->u.generic.assocs[e->u.generic.selected].expr, flag);
+    break;
+  case EXPR_CHOOSE:
+    result = Expr_hasFlag(e->u.choose.chooseLhs ? e->u.choose.lhs : e->u.choose.rhs, flag);
+    break;
+  case EXPR_UNARY:
+    switch (e->u.unary.op) {
+    case EXPR_OP_ADDR:
+    case EXPR_OP_DEREF:
+    case EXPR_OP_PRE_INC:
+    case EXPR_OP_PRE_DEC:
+    case EXPR_OP_POST_INC:
+    case EXPR_OP_POST_DEC:
+      return true;
+    default:
+      result = Expr_hasFlag(e->u.unary.operand, flag);
+      break;
+    }
+    break;
+  case EXPR_BINARY:
+    result = Expr_hasFlag(e->u.binary.lhs, flag) || Expr_hasFlag(e->u.binary.rhs, flag);
+    break;
+  case EXPR_CONDITIONAL:
+    result = Expr_hasFlag(e->u.conditional.cond, flag) ||
+        Expr_hasFlag(e->u.conditional.lhs, flag) || Expr_hasFlag(e->u.conditional.rhs, flag);
+    break;
+  case EXPR_CAST:
+  case EXPR_IMPLICIT_CAST:
+    if (e->kind == EXPR_CAST && QualType_isIntegerType(e->type) && castsFloatLiteral(e))
+      return false;
+    switch (e->u.cast.castKind) {
+    case CAST_NOOP:
+    case CAST_INTEGRAL:
+    case CAST_INTEGRAL_TO_BOOLEAN:
+      result = Expr_hasFlag(e->u.cast.operand, flag);
+      break;
+    default:
+      return true;
+    }
+    break;
+  case EXPR_CALL:
+    return !Expr_builtinCallee(e);
+  case EXPR_OFFSETOF:
+    for (unsigned i = 0; i < e->u.offsetOf.count; ++i) {
+      if (e->u.offsetOf.comps[i].kind == OFFSETOF_ARRAY &&
+          Expr_hasFlag(e->u.offsetOf.comps[i].index, flag))
+        return true;
+    }
+    break;
+  case EXPR_DECL_REF:
+  case EXPR_OVERLOAD_REF:
+  case EXPR_STRING_LITERAL:
+  case EXPR_SUBSCRIPT:
+  case EXPR_MEMBER:
+  case EXPR_ASSIGN:
+  case EXPR_VA_ARG:
+  case EXPR_PREDEFINED:
+  case EXPR_TRANSPARENT_UNION:
+    return true;
+  default:
+    break;
+  }
+  return result || !QualType_isIntegerType(e->type);
+}
+
 Expr *Sema_finishExpr(Expr *e) {
   e->flags = (unsigned char)((isBooleanValued(e) ? EXPR_FLAG_BOOLEAN : 0) |
                              (isUnusedQuiet(e) ? EXPR_FLAG_UNUSED_QUIET : 0) |
-                             (isNeverConstant(e) ? EXPR_FLAG_NEVER_CONSTANT : 0));
+                             (isNeverConstant(e) ? EXPR_FLAG_NEVER_CONSTANT : 0) |
+                             (isNotIce(e) ? EXPR_FLAG_NOT_ICE : 0));
   return e;
 }
 

@@ -119,6 +119,19 @@ typedef struct DeclDefs {
   struct Decl *latest;
 } DeclDefs;
 
+/// What the evaluation of the initializer of an object of a constant type gave (see
+/// Decl::u.var.constStatus, Sema_cacheConstantObject()).
+typedef enum VarConstStatus {
+  /// Not evaluated: the object is not of a constant type, has no initializer, or is a structure,
+  /// a union or an array, whose values the evaluator does not hold (an array of characters a
+  /// string literal initializes is read from the string literal).
+  VAR_CONST_NONE,
+  /// A constant: Decl::u.var.constValue.
+  VAR_CONST_VALUE,
+  /// Not a constant.
+  VAR_CONST_NOT_CONSTANT,
+} VarConstStatus;
+
 /// The data of the attributes that few declarations have, kept out of Decl (see Decl::extra) to
 /// keep it small; in the compilation's arena.
 typedef struct DeclExtra {
@@ -258,6 +271,11 @@ typedef struct Decl {
       DeclDefs defs;
       /// The initializer, or NULL.
       struct Expr *init;
+      /// For a definition of an object of a constant type, whose value a constant expression
+      /// may read: what the evaluation of its initializer gave (a VarConstStatus).
+      unsigned char constStatus;
+      /// For VAR_CONST_VALUE: the value, in the compilation's arena.
+      const ConstValue *constValue;
     } var;
     /// DECL_FUNCTION.
     struct {

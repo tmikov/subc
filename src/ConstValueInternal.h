@@ -3,7 +3,8 @@
 
 /// \file ConstValueInternal.h
 /// What the files that implement ConstValue.h share: `ConstValue.c` (the integer and real
-/// floating values) and `ConstComplex.c` (the complex values). Nothing else may include it.
+/// floating values), `ConstComplex.c` (the complex values), `ConstAddress.c` (the addresses) and
+/// `ConstFormat.c` (the texts). Nothing else may include it.
 
 #include "ConstValue.h"
 
@@ -152,5 +153,13 @@ ConstProblem ConstValue_convertToComplex(
     QualType to,
     ConstValue *out,
     ConstDetail *detail);
+
+/// Append the text of Clang's note for a problem of the operations on addresses (from
+/// CONST_PROBLEM_INVALID_CAST on) to \p out (see ConstProblem_formatNote()).
+///
+/// \param p The problem.
+/// \param d The detail the operation gave with \p p.
+/// \param out Receives the text.
+void ConstAddress_formatProblem(ConstProblem p, const ConstDetail *d, StringBuffer *out);
 
 #endif // CONSTVALUEINTERNAL_H

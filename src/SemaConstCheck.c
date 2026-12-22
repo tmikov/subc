@@ -1,0 +1,458 @@
+/// \file SemaConstCheck.c
+/// Constant expressions where declarations need them, with Clang 18's diagnostics: the integer
+/// constant expressions of each declaration context (Sema_checkConstant()) and their GNU folding,
+/// the static initializers (Sema_checkStaticInitializer(), Clang's isConstantInitializer()), the
+/// values of constant objects that later constant expressions read (Sema_cacheConstantObject()),
+/// the folding that Clang's warnings need (Sema_foldConstant()) and the integer constant
+/// expressions that sema's own rules need (Sema_isIntegerConstantExpr()). The evaluation itself
+/// is SemaConst.c's.
+
+#include "SemaConstInternal.h"
+#include "StringBuffer.h"
+
+#include <assert.h>
+#include <string.h>
+
+// ---------------------------------------------------------------------------------------------
+// Reporting
+
+/// Report a diagnostic, with a note when \p note is not NULL, dropped with it, and for the
+/// problems of a read of a constant object Clang's second note `declared here` at the object.
+///
+/// \param s The state.
+/// \param kind DIAG_KIND_ERROR or DIAG_KIND_WARNING.
+/// \param id The warning, or WARN_NONE for an error.
+/// \param loc Where.
+/// \param message The text.
+/// \param note The note's text, or NULL.
+/// \param noteLoc Where the note is.
+/// \param declared The object the note `declared here` points to, or NULL.
+static void reportWithNote(
+    Sema *s,
+    DiagnosticKind kind,
+    WarningID id,
+    SMLoc loc,
+    const char *message,
+    const char *note,
+    SMLoc noteLoc,
+    const Decl *declared) {
+  DiagnosticInfo n = {.kind = DIAG_KIND_NOTE, .message = note, .primaryLoc = noteLoc};
+  DiagnosticInfo d = {.kind = DIAG_KIND_NOTE, .message = "declared here"};
+  DiagnosticInfo info = {.kind = kind, .warningId = id, .message = message, .primaryLoc = loc};
+  if (note)
+    DiagnosticInfo_addNote(&info, &n);
+  if (note && declared) {
+    d.primaryLoc = declared->first->nameRange.start;
+    DiagnosticInfo_addNote(&info, &d);
+  }
+  SourceMgr_reportDiagnostic(s->sm, &info);
+}
+
+/// \param p A problem.
+/// \return whether its report adds Clang's note `declared here` at the object read.
+static bool notesDeclaration(ConstProblem p) {
+  return p == CONST_PROBLEM_VAR_INIT_UNKNOWN || p == CONST_PROBLEM_VAR_INIT_NOT_CONSTANT ||
+      p == CONST_PROBLEM_VAR_INIT_WEAK;
+}
+
+/// Report that an expression is not an integer constant expression, as Clang's
+/// VerifyIntegerConstantExpression() does: at its start with the evaluator's note, or, when the
+/// evaluation failed on an operand that is not a constant (a failure without a note) or kept
+/// only Clang's note without a text (CONST_PROBLEM_READ_CONST), at that operand without a note.
+///
+/// \param ev The evaluation of \p e.
+/// \param e The expression.
+/// \param kind DIAG_KIND_ERROR or DIAG_KIND_WARNING.
+/// \param id The warning, or WARN_NONE for an error.
+/// \param message The text.
+static void reportNotIce(
+    Evaluation *ev,
+    const Expr *e,
+    DiagnosticKind kind,
+    WarningID id,
+    const char *message) {
+  ConstEvalState *st = &ev->state;
+  if ((st->failed && st->problem == CONST_PROBLEM_NONE) ||
+      st->problem == CONST_PROBLEM_READ_CONST) {
+    reportWithNote(ev->s, kind, id, ev->noteLoc, message, NULL, NULL, NULL);
+    return;
+  }
+  // The value is known: a value this host cannot compute is not why it is not a constant.
+  if (st->problem == CONST_PROBLEM_NONE || st->problem == CONST_PROBLEM_NOT_EVALUABLE) {
+    reportWithNote(ev->s, kind, id, e->range.start, message, NULL, NULL, NULL);
+    return;
+  }
+  StringBuffer note;
+  StringBuffer_init(&note);
+  ConstProblem_formatNote(st->problem, &st->detail, &note);
+  reportWithNote(
+      ev->s,
+      kind,
+      id,
+      e->range.start,
+      message,
+      note.data,
+      ev->noteLoc,
+      notesDeclaration(st->problem) ? st->detail.decl : NULL);
+  StringBuffer_done(&note);
+}
+
+void SemaConst_reportOverflows(Sema *s) {
+  const OverflowWarning *w = (const OverflowWarning *)s->evalOverflows_.data;
+  size_t count = s->evalOverflows_.used / sizeof(OverflowWarning);
+  StringBuffer value;
+  StringBuffer_init(&value);
+  for (size_t i = 0; i < count; ++i) {
+    StringBuffer_clear(&value);
+    ConstValue_format(s->types, &w[i].value, &value);
+    Sema_warning(
+        s,
+        w[i].loc,
+        WARN_INTEGER_OVERFLOW,
+        "overflow in expression; result is %s with type %T",
+        value.data,
+        w[i].type);
+  }
+  StringBuffer_done(&value);
+}
+
+/// Report an expression of another type than an integer type where \p ctx needs one.
+///
+/// \param s The state.
+/// \param e The expression.
+/// \param ctx The context.
+static void reportNotInteger(Sema *s, const Expr *e, ConstContext ctx) {
+  switch (ctx) {
+  case CONST_ARRAY_SIZE_FILE:
+  case CONST_ARRAY_SIZE_FIELD:
+    Sema_error(s, e->range.start, "size of array has non-integer type %T", e->type);
+    break;
+  case CONST_ENUMERATOR:
+  case CONST_BIT_WIDTH:
+  case CONST_STATIC_ASSERT:
+    Sema_error(
+        s, e->range.start, "integer constant expression must have integer type, not %T", e->type);
+    break;
+  case CONST_ALIGNMENT:
+    SourceMgr_reportError(s->sm, e->range.start, "'aligned' attribute requires integer constant");
+    break;
+  case CONST_ATTRIBUTE_ARG:
+    break;
+  case CONST_CHOOSE_EXPR:
+    SourceMgr_reportError(
+        s->sm, e->range.start, "'__builtin_choose_expr' requires a constant expression");
+    break;
+  }
+}
+
+/// Report an expression whose value depends on one this host cannot compute, where its value
+/// is required: subc's own error, with the note that names the floating type.
+///
+/// \param ev The evaluation of \p e.
+/// \param e The expression.
+static void reportNotEvaluable(Evaluation *ev, const Expr *e) {
+  const char *message = "constant expression cannot be evaluated on this host";
+  if (ev->state.problem != CONST_PROBLEM_NOT_EVALUABLE) {
+    reportWithNote(ev->s, DIAG_KIND_ERROR, WARN_NONE, e->range.start, message, NULL, NULL, NULL);
+    return;
+  }
+  StringBuffer note;
+  StringBuffer_init(&note);
+  ConstProblem_formatNote(ev->state.problem, &ev->state.detail, &note);
+  reportWithNote(
+      ev->s, DIAG_KIND_ERROR, WARN_NONE, e->range.start, message, note.data, ev->noteLoc, NULL);
+  StringBuffer_done(&note);
+}
+
+// ---------------------------------------------------------------------------------------------
+// The contexts
+
+ConstStatus Sema_checkConstant(Sema *s, Expr *e, ConstContext ctx, ConstValue *out) {
+  if (!QualType_isIntegerType(e->type)) {
+    reportNotInteger(s, e, ctx);
+    return CONST_STATUS_INVALID;
+  }
+  Evaluation ev;
+  NodeResult r;
+  SemaConst_start(&ev, s);
+  SemaConst_evaluate(&ev, e, &r);
+  ConstStatus status;
+  // An address converted to an integer is not an integer (Clang's EvalResult.Val.isInt()).
+  bool folded = r.hasValue && !ev.state.failed && r.value.kind != CONST_VALUE_ADDRESS;
+  if (r.hasValue && !ConstValue_isKnown(&r.value)) {
+    reportNotEvaluable(&ev, e);
+    status = CONST_STATUS_INVALID;
+  } else if (r.ice == ICE_YES) {
+    if (ctx != CONST_ATTRIBUTE_ARG)
+      SemaConst_reportOverflows(s);
+    status = CONST_STATUS_ICE;
+  } else {
+    switch (ctx) {
+    case CONST_ARRAY_SIZE_FILE:
+    case CONST_ARRAY_SIZE_FIELD:
+      // A declaration folds it as Clang's EvaluateAsInt() does, which fails on undefined
+      // behaviour.
+      status = folded && !ev.state.undefined ? CONST_STATUS_FOLDED : CONST_STATUS_NOT_CONSTANT;
+      break;
+    case CONST_ATTRIBUTE_ARG:
+      status = CONST_STATUS_NOT_CONSTANT;
+      break;
+    case CONST_ALIGNMENT:
+      reportNotIce(
+          &ev, e, DIAG_KIND_ERROR, WARN_NONE, "'aligned' attribute requires integer constant");
+      status = CONST_STATUS_NOT_CONSTANT;
+      break;
+    case CONST_CHOOSE_EXPR:
+      reportNotIce(
+          &ev,
+          e,
+          DIAG_KIND_ERROR,
+          WARN_NONE,
+          "'__builtin_choose_expr' requires a constant expression");
+      status = CONST_STATUS_NOT_CONSTANT;
+      break;
+    case CONST_ENUMERATOR:
+    case CONST_BIT_WIDTH:
+    case CONST_STATIC_ASSERT:
+      if (folded) {
+        reportNotIce(
+            &ev,
+            e,
+            DIAG_KIND_WARNING,
+            WARN_GNU_FOLDING_CONSTANT,
+            "expression is not an integer constant expression; folding it to a constant is a GNU "
+            "extension");
+        status = CONST_STATUS_FOLDED;
+      } else {
+        reportNotIce(
+            &ev,
+            e,
+            DIAG_KIND_ERROR,
+            WARN_NONE,
+            ctx == CONST_STATIC_ASSERT
+                ? "static assertion expression is not an integral constant expression"
+                : "expression is not an integer constant expression");
+        status = CONST_STATUS_NOT_CONSTANT;
+      }
+      break;
+    default:
+      assert(false && "unknown context");
+      status = CONST_STATUS_NOT_CONSTANT;
+      break;
+    }
+  }
+  if (status == CONST_STATUS_ICE || status == CONST_STATUS_FOLDED)
+    *out = r.value;
+  s->evalOverflows_.used = 0;
+  return status;
+}
+
+/// Remember that a quiet evaluation of \p e failed (see EXPR_FLAG_FOLD_FAILED): an rvalue of
+/// another type than `void`, whose evaluation as an operand is the same as alone.
+///
+/// \param e The expression.
+/// \param r Its result.
+/// \param ev Its evaluation.
+static void rememberFailure(const Expr *e, const NodeResult *r, const Evaluation *ev) {
+  if ((!r->hasValue || ev->state.failed) && e->category == VALUE_RVALUE &&
+      QualType_kind(e->type) != TY_VOID)
+    ((Expr *)e)->flags |= EXPR_FLAG_FOLD_FAILED;
+}
+
+bool Sema_foldConstant(Sema *s, const Expr *e, ConstValue *out) {
+  if (Expr_hasFlag(e, EXPR_FLAG_NEVER_CONSTANT | EXPR_FLAG_FOLD_FAILED))
+    return false;
+  Evaluation ev;
+  NodeResult r;
+  SemaConst_start(&ev, s);
+  ev.quiet = true;
+  SemaConst_evaluate(&ev, e, &r);
+  s->evalOverflows_.used = 0;
+  rememberFailure(e, &r, &ev);
+  if (!r.hasValue || ev.state.failed || ev.state.undefined || !ConstValue_isKnown(&r.value) ||
+      r.value.kind != CONST_VALUE_INT)
+    return false;
+  *out = r.value;
+  return true;
+}
+
+bool Sema_evaluateConstant(Sema *s, const Expr *e, ConstValue *out) {
+  if (Expr_hasFlag(e, EXPR_FLAG_NEVER_CONSTANT | EXPR_FLAG_FOLD_FAILED))
+    return false;
+  Evaluation ev;
+  NodeResult r;
+  SemaConst_start(&ev, s);
+  ev.quiet = true;
+  SemaConst_evaluate(&ev, e, &r);
+  s->evalOverflows_.used = 0;
+  rememberFailure(e, &r, &ev);
+  if (!r.hasValue || ev.state.failed || !ConstValue_isKnown(&r.value) ||
+      r.value.kind == CONST_VALUE_ADDRESS)
+    return false;
+  *out = r.value;
+  return true;
+}
+
+bool Sema_isIntegerConstantExpr(Sema *s, const Expr *e, ConstValue *out) {
+  if (Expr_hasFlag(e, EXPR_FLAG_NEVER_CONSTANT) || Expr_hasFlag(e, EXPR_FLAG_NOT_ICE))
+    return false;
+  Evaluation ev;
+  NodeResult r;
+  SemaConst_start(&ev, s);
+  SemaConst_evaluate(&ev, e, &r);
+  s->evalOverflows_.used = 0;
+  if (r.ice != ICE_YES || !r.hasValue || !QualType_isIntegerType(e->type))
+    return false;
+  if (out)
+    *out = r.value;
+  return true;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Static initializers and constant objects
+
+/// Evaluate \p e as a value where Clang's EvaluateAsRValue() with its checks of a constant
+/// expression does it (its isEvaluatable() allowing undefined behaviour, as in a static
+/// initializer, and VarDecl::evaluateValue()): the evaluation must succeed, a signed overflow and
+/// a floating division by zero keeping their values, and an address must be one an address
+/// constant may have (see ConstAddress_isGlobal()). A value this host cannot compute counts.
+///
+/// \param s The state.
+/// \param e The expression, an rvalue.
+/// \param out Receives the value (may be NULL).
+/// \return whether it is a constant.
+static bool evaluateRvalue(Sema *s, const Expr *e, ConstValue *out) {
+  if (Expr_hasFlag(e, EXPR_FLAG_NEVER_CONSTANT))
+    return false;
+  Evaluation ev;
+  NodeResult r;
+  SemaConst_start(&ev, s);
+  SemaConst_evaluate(&ev, e, &r);
+  s->evalOverflows_.used = 0;
+  if (!r.hasValue || ev.state.failed)
+    return false;
+  if (r.value.kind == CONST_VALUE_ADDRESS && !ConstAddress_isGlobal(&r.value.u.a))
+    return false;
+  if (out)
+    *out = r.value;
+  return true;
+}
+
+bool Sema_checkStaticInitializer(Sema *s, const Expr *init) {
+  // Clang's isConstantInitializer(): through the nodes that do not change the value, to the first
+  // that must evaluate; the last lvalue-to-rvalue conversion passed reads the lvalue there.
+  const Expr *e = init, *read = NULL;
+  for (;;) {
+    switch (e->kind) {
+    case EXPR_PAREN:
+      e = e->u.paren.sub;
+      continue;
+    case EXPR_GENERIC:
+      e = e->u.generic.assocs[e->u.generic.selected].expr;
+      continue;
+    case EXPR_CHOOSE:
+      e = e->u.choose.chooseLhs ? e->u.choose.lhs : e->u.choose.rhs;
+      continue;
+    case EXPR_UNARY:
+      if (e->u.unary.op == EXPR_OP_EXTENSION) {
+        e = e->u.unary.operand;
+        continue;
+      }
+      break;
+    case EXPR_CAST:
+    case EXPR_IMPLICIT_CAST:
+      switch (e->u.cast.castKind) {
+      case CAST_LVALUE_TO_RVALUE:
+        read = e;
+        // fall through
+      case CAST_NOOP:
+      case CAST_TO_UNION:
+      case CAST_NULL_TO_POINTER:
+        e = e->u.cast.operand;
+        continue;
+      default:
+        break;
+      }
+      break;
+    case EXPR_STRING_LITERAL:
+      return true;
+    default:
+      break;
+    }
+    break;
+  }
+  if (evaluateRvalue(s, e->category == VALUE_LVALUE && read ? read : e, NULL))
+    return true;
+  Sema_error(s, SemaConst_exprLoc(e), "initializer element is not a compile-time constant");
+  return false;
+}
+
+/// \param t A type.
+/// \return whether it is a constant type (Clang's isConstant() in C): `const`, or an array of a
+///   `const` element type.
+static bool isConstantType(QualType t) {
+  while (QualType_kind(t) == TY_ARRAY)
+    t = ArrayType_element(t);
+  return (QualType_quals(t) & QUAL_CONST) != 0;
+}
+
+void Sema_cacheConstantObject(Sema *s, Decl *decl) {
+  const Expr *init = decl->u.var.init;
+  decl->u.var.constStatus = VAR_CONST_NONE;
+  if (!init || decl->invalid || !isConstantType(decl->type))
+    return;
+  TypeKind k = QualType_kind(decl->type);
+  if (k == TY_ARRAY || k == TY_STRUCT || k == TY_UNION)
+    return;
+  ConstValue v;
+  if (!evaluateRvalue(s, init, &v)) {
+    decl->u.var.constStatus = VAR_CONST_NOT_CONSTANT;
+    return;
+  }
+  ConstValue *copy = BumpAlloc_alloc(s->alloc, sizeof(ConstValue));
+  *copy = v;
+  decl->u.var.constValue = copy;
+  decl->u.var.constStatus = VAR_CONST_VALUE;
+}
+
+/// \param e An expression.
+/// \return the first node under \p e, \p e included, that is neither a parenthesized expression
+///   nor a cast or an implicit conversion (Clang's IgnoreParenCasts()).
+static const Expr *ignoreParenCasts(const Expr *e) {
+  for (;;) {
+    if (e->kind == EXPR_PAREN)
+      e = e->u.paren.sub;
+    else if (e->kind == EXPR_CAST || e->kind == EXPR_IMPLICIT_CAST)
+      e = e->u.cast.operand;
+    else
+      return e;
+  }
+}
+
+void Sema_checkIntOverflow(Sema *s, const Expr *e) {
+  // Iterative over the arguments of calls and the indexes of subscripts.
+  GrowableBuffer work;
+  GrowableBuffer_init(&work, 8 * sizeof(const Expr *));
+  GrowableBuffer_append(&work, &e, sizeof(e));
+  while (work.used) {
+    work.used -= sizeof(const Expr *);
+    const Expr *cur;
+    memcpy(&cur, work.data + work.used, sizeof(cur));
+    cur = ignoreParenCasts(cur);
+    if (cur->kind == EXPR_BINARY || cur->kind == EXPR_UNARY) {
+      Evaluation ev;
+      NodeResult r;
+      SemaConst_start(&ev, s);
+      SemaConst_evaluate(&ev, cur, &r);
+      SemaConst_reportOverflows(s);
+      s->evalOverflows_.used = 0;
+    } else if (cur->kind == EXPR_CALL) {
+      for (unsigned i = cur->u.call.argCount; i-- > 0;)
+        GrowableBuffer_append(&work, &cur->u.call.args[i], sizeof(const Expr *));
+    } else if (cur->kind == EXPR_SUBSCRIPT) {
+      const Expr *index = cur->u.subscript.swapped ? cur->u.subscript.lhs : cur->u.subscript.rhs;
+      GrowableBuffer_append(&work, &index, sizeof(index));
+    }
+  }
+  GrowableBuffer_done(&work);
+}

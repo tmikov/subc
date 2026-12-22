@@ -829,6 +829,17 @@ void Sema_warnUnevaluatedSideEffects(Sema *s, const Expr *e);
 /// \return whether \p e folded.
 bool Sema_foldConstant(Sema *s, const Expr *e, ConstValue *out);
 
+/// Clang's CheckForIntOverflow() of a complete expression in an evaluated context (an
+/// initializer): through parentheses and casts to a unary or binary operator, the arguments of
+/// a call and the index of a subscript, each operator is evaluated as Clang's
+/// EvaluateForOverflow() evaluates it, and each evaluated signed operation that overflows is the
+/// warning `overflow in expression; result is -2147483648 with type 'int'`, whether the whole is
+/// a constant or not (SemaConstCheck.c).
+///
+/// \param s The state.
+/// \param e The expression.
+void Sema_checkIntOverflow(Sema *s, const Expr *e);
+
 /// Evaluate \p e as Clang's EvaluateAsRValue() does for a note: without a diagnostic, as
 /// Sema_checkConstant() evaluates it, failing if the evaluation fails (an operand that is not a
 /// constant, a division by zero) or depends on a value this host cannot compute; a result of

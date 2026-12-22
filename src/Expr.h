@@ -247,11 +247,26 @@ enum {
   /// operator whose operands have such a part).
   EXPR_FLAG_UNUSED_QUIET = 2,
   /// A part of it that is always evaluated never has a constant value, as the evaluation of
-  /// constant expressions decides it (a reference to an object, an operation on an lvalue, a
-  /// call to a function that is not a builtin, a conversion of a pointer): it is neither an
-  /// integer constant expression nor foldable, which the evaluation then need not walk. The
-  /// operands of `&&`, `||` and `?:` that the first one selects are not looked at.
+  /// constant expressions decides it (an assignment, an increment, a call to a function that is
+  /// not a builtin, `__builtin_va_arg`, a read of an object that is not of a constant type or is
+  /// volatile, or of a parameter): it is neither an integer constant expression nor foldable,
+  /// which the evaluation then need not walk. The operands of `&&`, `||` and `?:` that the first
+  /// one selects are not looked at.
   EXPR_FLAG_NEVER_CONSTANT = 4,
+  /// It is not an integer constant expression (C11 6.6p6, Clang's CheckICE()), which looks into
+  /// every operand but those of `sizeof` and `_Alignof` and the associations or operands not
+  /// selected: a part of another type than an integer type (a floating literal cast directly
+  /// to an integer type aside), a reference to an object, `&`, `*`, a subscript, a member
+  /// access, a conversion other than between integers, or a call to a function that is not a
+  /// builtin. It may still fold (GNU folding); the evaluation of an integer constant expression
+  /// need not walk it.
+  EXPR_FLAG_NOT_ICE = 8,
+  /// A quiet evaluation of it as a whole (Sema_foldConstant(), Sema_evaluateConstant(), for the
+  /// warnings) failed: it has no value as a constant, which the quiet evaluations of the trees
+  /// that hold it then need not compute again. Set by those evaluations, not when the node is
+  /// made: a memo, so that warnings that fold the operands of each operator of a chain cost
+  /// linear time.
+  EXPR_FLAG_FOLD_FAILED = 16,
 };
 
 /// The value category of an expression (C11 6.3.2.1).

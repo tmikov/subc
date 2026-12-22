@@ -32,7 +32,15 @@
 /// `ConstFloatHost.c` alone, under a floating-point environment of subc's own (see FloatEnv.h),
 /// and subc decides itself what the host would not give as Clang does: the NaN results, and the
 /// saturation of a conversion to an integer type.
+///
+/// An address (CONST_VALUE_ADDRESS, see ConstAddress.h) is the value of a pointer, of an integer
+/// a pointer was converted to (`(long)&g`), or, inside the evaluator, the object an lvalue
+/// designates. Its operations (`&` of members and elements, pointer arithmetic, differences,
+/// comparisons, conversions) are Clang's, with the problems Clang notes.
 
+#include "BumpAlloc.h"
+#include "ConstAddress.h"
+#include "ConstFloat.h"
 #include "Int128.h"
 #include "SourceMgr.h"
 #include "StringBuffer.h"
@@ -52,46 +60,13 @@ typedef enum ConstValueKind {
   CONST_VALUE_COMPLEX_INT,
   /// A complex floating value: ConstValue::u.cf, the real part first.
   CONST_VALUE_COMPLEX_FLOAT,
+  /// An address: ConstValue::u.a. Of a pointer type, a pointer; of an integer type, a pointer
+  /// converted to an integer of its width, which only `+`, `-` with an integer, conversions to
+  /// integers of the same width and to pointers, and truth tests keep.
+  CONST_VALUE_ADDRESS,
 } ConstValueKind;
 
-/// The class of a floating value.
-typedef enum ConstFloatClass {
-  /// Zero, of either sign.
-  CONST_FLOAT_ZERO,
-  /// A finite value other than zero, normal or subnormal.
-  CONST_FLOAT_FINITE,
-  /// An infinity.
-  CONST_FLOAT_INF,
-  /// A NaN.
-  CONST_FLOAT_NAN,
-  /// A valid value that this host cannot compute: its format is not one of the host's (see
-  /// ConstFloat_canFold()), or it came from such a value.
-  CONST_FLOAT_UNKNOWN,
-} ConstFloatClass;
-
-/// A floating value in a target's format, decoded into integers, independent of the host's
-/// floating types. The fields a class does not use are zero.
-typedef struct ConstFloat {
-  /// The format of the value.
-  TargetFloatFormat format;
-  /// The class of the value.
-  ConstFloatClass cls;
-  /// The sign.
-  bool negative;
-  /// For CONST_FLOAT_FINITE: the significand, odd, so that the magnitude is
-  /// significand * 2^exponent.
-  Int128 significand;
-  /// For CONST_FLOAT_FINITE: the exponent of the least significant bit of the significand.
-  int32_t exponent;
-  /// For CONST_FLOAT_NAN: the payload, the bits of the significand below the quiet bit (bit
-  /// precision - 2, where precision counts the integer bit: x87's explicit one is not part of
-  /// the payload).
-  Int128 payload;
-  /// For CONST_FLOAT_NAN: whether it is a quiet NaN.
-  bool quiet;
-} ConstFloat;
-
-/// A constant value of an arithmetic type.
+/// A constant value: of an arithmetic type, or an address.
 typedef struct ConstValue {
   /// The type of the value, its typedef sugar kept for diagnostics.
   QualType type;
@@ -116,6 +91,8 @@ typedef struct ConstValue {
     Int128 ci[2];
     /// CONST_VALUE_COMPLEX_FLOAT: the real and the imaginary part.
     ConstFloat cf[2];
+    /// CONST_VALUE_ADDRESS: the address.
+    ConstAddress a;
   } u;
 } ConstValue;
 
@@ -214,7 +191,97 @@ typedef enum ConstProblem {
   /// result's; ConstDetail::floatType is that type. The operation has a value, unknown, and is
   /// not undefined behaviour as far as this host can tell.
   CONST_PROBLEM_NOT_EVALUABLE,
+  /// A conversion between a pointer and an integer, or to another object pointer type, which a
+  /// C++ constant expression does not allow: `this conversion is not allowed in a constant
+  /// expression`; from `void *` (ConstDetail::castFrom), `cast from 'void *' is not allowed in a
+  /// constant expression`, followed by ` in C++ standards before C++2c` when the address
+  /// designates a subobject (ConstDetail::castFromValid). The value is kept.
+  CONST_PROBLEM_INVALID_CAST,
+  /// Pointer arithmetic out of the bounds of the array (or of the object, as an array of one
+  /// element): `cannot refer to element 12 of array of 10 elements in a constant expression`
+  /// (`of non-array object`); ConstDetail::operand is the element, ConstDetail::arraySize the
+  /// bound, ConstDetail::nonArray whether the object is not an array element. The value is
+  /// kept, its path unknown.
+  CONST_PROBLEM_ARRAY_INDEX,
+  /// Pointer arithmetic in an array of unknown bound: `indexing of array without known bound is
+  /// not allowed in a constant expression`. The value is kept.
+  CONST_PROBLEM_UNSIZED_ARRAY_INDEX,
+  /// The decay of an array member of unknown bound (a flexible array member): `array-to-pointer
+  /// decay of array member without known bound is not supported`. The value is kept, its path
+  /// unknown.
+  CONST_PROBLEM_UNSIZED_ARRAY_DECAY,
+  /// A member, or pointer arithmetic, of a null pointer: `cannot access field of null pointer`
+  /// (ConstDetail::subobjectKind CONST_SUBOBJECT_FIELD), `cannot perform pointer arithmetic on
+  /// null pointer` (CONST_SUBOBJECT_ARITHMETIC). The value is kept, its path unknown.
+  CONST_PROBLEM_NULL_SUBOBJECT,
+  /// A member, or an array's decay, of an address one past an object: `cannot access field of
+  /// pointer past the end of object` (ConstDetail::subobjectKind). The value is kept, its path
+  /// unknown.
+  CONST_PROBLEM_PAST_END_SUBOBJECT,
+  /// The difference of two pointers into one object, not into the same array: `subtracted
+  /// pointers are not elements of the same array`. The value is kept.
+  CONST_PROBLEM_NOT_SAME_ARRAY,
+  /// subc's name for Clang's note without a text of its own (its
+  /// note_invalid_subexpr_in_const_expr) when a read of a constant object of another type than
+  /// an integer type is not a C++ constant expression but folds: the value is kept, and a
+  /// diagnostic whose only note it would be goes to its location instead, without it.
+  CONST_PROBLEM_READ_CONST,
+  /// An ordered comparison of pointers to different objects, or an equality between unrelated
+  /// addresses Clang cannot decide: `comparison between '&g' and '&h' has unspecified value`;
+  /// ConstDetail::addresses are the operands. No value.
+  CONST_PROBLEM_COMPARE_UNSPECIFIED,
+  /// An equality between an integer converted to a pointer and the address of an object:
+  /// `comparison of numeric address '(int *)4' with pointer '&g' can only be performed at
+  /// runtime`; ConstDetail::addresses are the numeric address and the other. No value.
+  CONST_PROBLEM_COMPARE_NUMERIC,
+  /// An equality between the addresses of different literals, one at least a string literal or
+  /// a compound literal: `comparison of addresses of literals has unspecified value`. No value.
+  CONST_PROBLEM_COMPARE_LITERALS,
+  /// An equality with the address of a weak declaration: `comparison against address of weak
+  /// declaration '&w' can only be performed at runtime`; ConstDetail::addresses[0] is the weak
+  /// one. No value.
+  CONST_PROBLEM_COMPARE_WEAK,
+  /// An equality between the start of an object and an address one past another: `comparison
+  /// against pointer '&arr[10]' that points past the end of a complete object has unspecified
+  /// value`; ConstDetail::addresses[0] is the address past the end. No value.
+  CONST_PROBLEM_COMPARE_PAST_END,
+  /// An equality between addresses of different objects, one of size zero: `comparison of
+  /// pointers '&a' and '&b' to unrelated zero-sized objects`. No value.
+  CONST_PROBLEM_COMPARE_ZERO_SIZED,
+  /// The difference of pointers to a type of size zero: `subtraction of pointers to type 'struct
+  /// E' of zero size` (ConstDetail::type). No value.
+  CONST_PROBLEM_SUBTRACT_ZERO_SIZE,
+  /// A read through a null pointer: `read of dereferenced null pointer is not allowed in a
+  /// constant expression`. No value.
+  CONST_PROBLEM_READ_NULL,
+  /// A read of a constant object without an initializer: `initializer of 'k' is unknown`, with
+  /// the note `declared here` at ConstDetail::decl. No value.
+  CONST_PROBLEM_VAR_INIT_UNKNOWN,
+  /// A read of a constant object whose initializer is not a constant: `initializer of 'k' is not
+  /// a constant expression`, with the note `declared here`. No value.
+  CONST_PROBLEM_VAR_INIT_NOT_CONSTANT,
+  /// A read of a weak constant object: `initializer of weak variable 'k' is not considered
+  /// constant because it may be different at runtime`, with the note `declared here`. No value.
+  CONST_PROBLEM_VAR_INIT_WEAK,
+  /// `__builtin_is_aligned` of an address whose alignment is not known to be enough: `cannot
+  /// constant evaluate whether run-time alignment is at least 64`; ConstDetail::operand is the
+  /// alignment. No value.
+  CONST_PROBLEM_ALIGNMENT_COMPUTE,
+  /// `__builtin_align_up` or `__builtin_align_down` of such an address: `cannot constant
+  /// evaluate the result of adjusting alignment to 64`. No value.
+  CONST_PROBLEM_ALIGNMENT_ADJUST,
 } ConstProblem;
+
+/// What CONST_PROBLEM_NULL_SUBOBJECT and CONST_PROBLEM_PAST_END_SUBOBJECT were doing (Clang's
+/// CheckSubobjectKind, in the order of its texts).
+typedef enum ConstSubobjectKind {
+  /// `access field of`.
+  CONST_SUBOBJECT_FIELD = 2,
+  /// `access array element of`.
+  CONST_SUBOBJECT_ARRAY_ELEMENT = 3,
+  /// `perform pointer arithmetic on`.
+  CONST_SUBOBJECT_ARITHMETIC = 4,
+} ConstSubobjectKind;
 
 /// What an operation reports besides its value.
 typedef struct ConstDetail {
@@ -249,8 +316,30 @@ typedef struct ConstDetail {
   QualType floatType;
   /// The type of the operation's result, its typedef sugar kept: the type the texts name. For a
   /// CONST_PROBLEM_FLOAT_RANGE of a conversion to a complex integer type, its element type,
-  /// which Clang names.
+  /// which Clang names. For CONST_PROBLEM_SUBTRACT_ZERO_SIZE, the pointed-to type.
   QualType type;
+  /// CONST_PROBLEM_ARRAY_INDEX: the bound of the array.
+  uint64_t arraySize;
+  /// CONST_PROBLEM_ARRAY_INDEX: whether the object is not an array element.
+  bool nonArray;
+  /// CONST_PROBLEM_NULL_SUBOBJECT, CONST_PROBLEM_PAST_END_SUBOBJECT: a ConstSubobjectKind.
+  unsigned subobjectKind;
+  /// CONST_PROBLEM_INVALID_CAST: the type of the operand of a conversion from `void *`; a NULL
+  /// type for any other conversion.
+  QualType castFrom;
+  /// CONST_PROBLEM_INVALID_CAST from `void *`: whether the address designates a subobject.
+  bool castFromValid;
+  /// The comparisons' problems: the addresses their texts print, as pointers of
+  /// \c addressTypes.
+  ConstAddress addresses[2];
+  /// The types of \c addresses.
+  QualType addressTypes[2];
+  /// The table the texts of the comparisons' problems print with (must not be NULL for them).
+  TypeTable *types;
+  /// CONST_PROBLEM_VAR_INIT_UNKNOWN, CONST_PROBLEM_VAR_INIT_NOT_CONSTANT,
+  /// CONST_PROBLEM_VAR_INIT_WEAK: the declaration read, whose name the texts give and where the
+  /// note `declared here` goes; for CONST_PROBLEM_COMPARE_WEAK, the weak declaration.
+  const struct Decl *decl;
 } ConstDetail;
 
 /// The problems of the operations of one expression, gathered as Clang 18's evaluator gathers
@@ -277,233 +366,6 @@ typedef struct ConstEvalState {
   /// Whether any operation recorded was undefined behaviour.
   bool undefined;
 } ConstEvalState;
-
-/// The result of ConstFloat_compare().
-typedef enum ConstFloatCmp {
-  /// The left operand is less than the right one.
-  CONST_FLOAT_LESS,
-  /// The operands are equal (`-0.0 == 0.0`).
-  CONST_FLOAT_EQUAL,
-  /// The left operand is greater than the right one.
-  CONST_FLOAT_GREATER,
-  /// An operand is a NaN.
-  CONST_FLOAT_UNORDERED,
-  /// Not compared: an operand is of class CONST_FLOAT_UNKNOWN or of a format this host cannot
-  /// fold.
-  CONST_FLOAT_NOT_COMPARED,
-} ConstFloatCmp;
-
-/// \param format A format.
-/// \return whether values in the format are computed (see ConstValue::known): this host has a
-///   floating type of exactly that format, or the format is binary16 and this host has binary32,
-///   in which binary16 values are computed and rounded once to binary16 in integer code.
-bool ConstFloat_canFold(TargetFloatFormat format);
-
-/// \param format A format.
-/// \return the precision of the format: the bits of its significand, the integer bit included
-///   (11, 24, 53, 64, 113).
-unsigned ConstFloat_precision(TargetFloatFormat format);
-
-/// Round a positive value once into a format, to nearest, ties to even, in integer code, for
-/// every format whether this host has it or not: a value below the smallest subnormal one but
-/// above half of it gives the smallest subnormal value, one no greater than half of it +0, and
-/// one that rounds above the largest finite value +infinity.
-///
-/// \param format The format.
-/// \param significand The significand of the value; 0 gives +0.
-/// \param sticky Whether the value exceeds significand * 2^exponent by less than 2^exponent: it
-///   breaks a tie. Only with a significand of more than 124 bits.
-/// \param exponent The exponent of the least significant bit of \p significand.
-/// \param out Receives the value (must not be NULL).
-void ConstFloat_round(
-    TargetFloatFormat format,
-    Int128 significand,
-    bool sticky,
-    int64_t exponent,
-    ConstFloat *out);
-
-/// Decode the encoding of a value. Any encoding is accepted, signaling NaNs included. x87's
-/// pseudo-denormals are decoded by their value; its encodings that lack the integer bit outside
-/// the zeros and subnormals are NaNs, as APFloat decodes them: the pseudo-infinity (the signaling
-/// NaN of payload 0, which no IEEE format can encode), the pseudo-NaNs and the unnormals, their
-/// quiet bit and payload those of the significand. Unlike APFloat, which keeps the integer bit
-/// clear in the NaN an operation makes of them, subc does not keep it: the pseudo-infinity plus
-/// 1 encodes as 7fffc000000000000000, where Clang gives 7fff4000000000000000 (only
-/// `__builtin_bit_cast` makes such an encoding).
-///
-/// \param format The format.
-/// \param bits The encoding, in the low bits (16, 32, 64, 80 or 128).
-/// \param out Receives the value (must not be NULL).
-void ConstFloat_fromBits(TargetFloatFormat format, Int128 bits, ConstFloat *out);
-
-/// \param f A value, not of class CONST_FLOAT_UNKNOWN, representable in its format.
-/// \return its encoding in its format, in the low bits; an x87 value has its integer bit set
-///   when it is normal, infinite or a NaN, but for the signaling NaN of payload 0, which encodes
-///   as the pseudo-infinity (exponent all ones, significand 0).
-Int128 ConstFloat_toBits(const ConstFloat *f);
-
-/// \param f A value.
-/// \return whether it is a zero of either sign.
-bool ConstFloat_isZero(const ConstFloat *f);
-
-/// The arithmetic operations below round to nearest, ties to even, as Clang's do whatever the
-/// caller's floating-point environment. Their NaN results are Clang's: an invalid operation
-/// (`0.0 / 0.0`, `inf - inf`, `0.0 * inf`) gives a positive quiet NaN with payload 0, and a NaN
-/// operand gives that NaN quieted, its sign and payload kept, the left one of two. An operand of
-/// class CONST_FLOAT_UNKNOWN, or of a format this host cannot fold, gives a result of that
-/// class. Operands of a binary operation have the same format, and the result has it.
-///
-/// \param a The left operand (must not be NULL).
-/// \param b The right operand (must not be NULL).
-/// \param out Receives the result (must not be NULL; may be \p a or \p b).
-void ConstFloat_add(const ConstFloat *a, const ConstFloat *b, ConstFloat *out);
-
-/// a - b; see ConstFloat_add().
-///
-/// \param a The left operand (must not be NULL).
-/// \param b The right operand (must not be NULL).
-/// \param out Receives the result (must not be NULL; may be \p a or \p b).
-void ConstFloat_sub(const ConstFloat *a, const ConstFloat *b, ConstFloat *out);
-
-/// a * b; see ConstFloat_add().
-///
-/// \param a The left operand (must not be NULL).
-/// \param b The right operand (must not be NULL).
-/// \param out Receives the result (must not be NULL; may be \p a or \p b).
-void ConstFloat_mul(const ConstFloat *a, const ConstFloat *b, ConstFloat *out);
-
-/// a / b; see ConstFloat_add().
-///
-/// \param a The left operand (must not be NULL).
-/// \param b The right operand (must not be NULL).
-/// \param out Receives the result (must not be NULL; may be \p a or \p b).
-void ConstFloat_div(const ConstFloat *a, const ConstFloat *b, ConstFloat *out);
-
-/// -a: the sign flipped, a NaN's too.
-///
-/// \param a The operand (must not be NULL).
-/// \param out Receives the result (must not be NULL; may be \p a).
-void ConstFloat_neg(const ConstFloat *a, ConstFloat *out);
-
-/// \param a The left operand (must not be NULL).
-/// \param b The right operand, of the same format (must not be NULL).
-/// \return how \p a compares with \p b; CONST_FLOAT_NOT_COMPARED if an operand is of class
-///   CONST_FLOAT_UNKNOWN or of a format this host cannot fold.
-ConstFloatCmp ConstFloat_compare(const ConstFloat *a, const ConstFloat *b);
-
-/// Convert \p a to the format \p to, rounding to nearest, ties to even. A NaN keeps its sign
-/// and the top bits of its payload (shifted by the difference of the precisions), quieted. To
-/// its own format \p a is unchanged, as Clang leaves it (even a signaling NaN, `long double` to
-/// `double` on arm64 macOS). The result is of class CONST_FLOAT_UNKNOWN if \p a is, or if this
-/// host cannot fold either format.
-///
-/// \param a The value (must not be NULL).
-/// \param to The destination format.
-/// \param out Receives the result (must not be NULL; may be \p a).
-void ConstFloat_convert(const ConstFloat *a, TargetFloatFormat to, ConstFloat *out);
-
-/// Convert an integer to the format \p to with one rounding, to nearest, ties to even, from all
-/// its bits; a value beyond the format's range becomes an infinity. 0 gives +0. The result is
-/// of class CONST_FLOAT_UNKNOWN if this host cannot fold \p to.
-///
-/// \param v The integer.
-/// \param isSigned Whether \p v is signed (else unsigned).
-/// \param to The destination format.
-/// \param out Receives the result (must not be NULL).
-void ConstFloat_fromInt(Int128 v, bool isSigned, TargetFloatFormat to, ConstFloat *out);
-
-/// Convert \p a to an integer type, truncating toward zero, saturating as Clang does when the
-/// result is out of the type's range (see CONST_PROBLEM_FLOAT_RANGE).
-///
-/// \param a The value, not of class CONST_FLOAT_UNKNOWN (must not be NULL).
-/// \param width The width of the integer type, 1 to 128.
-/// \param isSigned Whether the integer type is signed.
-/// \param out Receives the result, sign- or zero-extended to 128 bits (must not be NULL).
-/// \return whether the truncated value was in range (false for an infinity and a NaN).
-bool ConstFloat_toInt(const ConstFloat *a, unsigned width, bool isSigned, Int128 *out);
-
-/// Clang's multiplication of complex floating values (C11 Annex G): `(A+Bi)*(C+Di)` is
-/// `(AC-BD, AD+BC)`, and if both parts are NaNs, an infinite operand part, or else an infinite
-/// product, makes the NaN parts of the operands signed zeros and the infinite ones signed ones,
-/// and the parts are computed again times infinity. Every real operation is ConstFloat_mul() and
-/// the others', with their NaN rules, so the NaN parts are Clang's to the bit. Operands of a
-/// format this host cannot fold, or of class CONST_FLOAT_UNKNOWN, give unknown parts.
-///
-/// \param a The left operand, its real and imaginary part (must not be NULL).
-/// \param b The right operand, likewise, of the same format (must not be NULL).
-/// \param out Receives the result's parts (must not be NULL; may be \p a or \p b).
-void ConstFloat_complexMul(const ConstFloat *a, const ConstFloat *b, ConstFloat *out);
-
-/// Clang's division of complex floating values (C11 Annex G): the divisor scaled by
-/// 2^-ilogb(max(|C|,|D|)) when that is finite and not zero, the quotient `((AC+BD)/(CC+DD),
-/// (BC-AD)/(CC+DD))` scaled back, and if both parts are NaNs, Clang's recoveries: a denominator
-/// CC+DD of +0, with a dividend part that is not a NaN, gives the dividend times an infinity of
-/// the sign of C; an infinite dividend by a finite divisor gives infinities, a finite dividend by
-/// an infinite divisor zeros. A real dividend is the
-/// complex value with an imaginary part of +0. See ConstFloat_complexMul().
-///
-/// \param a The dividend, its real and imaginary part (must not be NULL).
-/// \param b The divisor, likewise, of the same format (must not be NULL).
-/// \param out Receives the result's parts (must not be NULL; may be \p a or \p b).
-void ConstFloat_complexDiv(const ConstFloat *a, const ConstFloat *b, ConstFloat *out);
-
-/// a * 2^n, rounded to nearest, ties to even, as Clang's `scalbn`: a NaN is quieted.
-///
-/// \param a The value (must not be NULL).
-/// \param n The power of two.
-/// \param out Receives the result (must not be NULL; may be \p a).
-void ConstFloat_scalbn(const ConstFloat *a, int n, ConstFloat *out);
-
-/// The exponent of \p a as Clang's `ilogb` gives it: that of its most significant bit for a
-/// finite non-zero value (subnormals included), INT_MIN + 1 for a zero, INT_MIN for a NaN,
-/// INT_MAX for an infinity.
-///
-/// \param a The value, not of class CONST_FLOAT_UNKNOWN (must not be NULL).
-/// \return the exponent.
-int ConstFloat_ilogb(const ConstFloat *a);
-
-/// \p a with the sign of \p sign, a NaN's included.
-///
-/// \param a The value, not of class CONST_FLOAT_UNKNOWN (must not be NULL).
-/// \param sign The value whose sign is taken, of the same format, likewise (must not be NULL).
-/// \param out Receives the result (must not be NULL; may be \p a or \p sign).
-void ConstFloat_copySign(const ConstFloat *a, const ConstFloat *sign, ConstFloat *out);
-
-/// |a|: \p a positive, a NaN's included.
-///
-/// \param a The value, not of class CONST_FLOAT_UNKNOWN (must not be NULL).
-/// \param out Receives the result (must not be NULL; may be \p a).
-void ConstFloat_abs(const ConstFloat *a, ConstFloat *out);
-
-/// Clang's `maxnum`: the other operand if one is a NaN (\p b if both are), else \p b if
-/// \p a < \p b, else \p a (of two zeros, \p a). As for ConstFloat_add(), an operand of class
-/// CONST_FLOAT_UNKNOWN, or of a format this host cannot fold, gives a result of that class.
-///
-/// \param a The left operand (must not be NULL).
-/// \param b The right operand, of the same format (must not be NULL).
-/// \param out Receives the result (must not be NULL; may be \p a or \p b).
-void ConstFloat_maxnum(const ConstFloat *a, const ConstFloat *b, ConstFloat *out);
-
-/// Append \p f to \p out as Clang 18's `APFloat::toString` prints it with \p digits
-/// significant digits (and its other arguments' defaults): rounded half up, trailing zeros
-/// dropped, in scientific notation beyond three zeros of padding or when the zeros would show
-/// more digits than \p digits: `1.0E+10`, `1.5`, `123456789012`, `0.001`, `1.0E-4`, `+Inf`,
-/// `-Inf`, `NaN`, `-0`. Computed exactly, independently of the host's floating types and locale.
-///
-/// \param f A value, not of class CONST_FLOAT_UNKNOWN (must not be NULL).
-/// \param digits The significant digits, up to 56; 0 for as many as the format needs to be read
-///   back,
-///   `2 + precision * 59 / 196` (17 for a double), as Clang prints the limits of a format in
-///   its literal-range warnings (`1.7976931348623157E+308`). Clang's notes print a value with
-///   ConstFloat_noteDigits() of its format (ConstValue_format() does).
-/// \param out Receives the text (initialized, must not be NULL).
-void ConstFloat_format(const ConstFloat *f, unsigned digits, StringBuffer *out);
-
-/// \param format A format.
-/// \return the significant digits of a value of the format in Clang's notes,
-///   `(precision * 59 + 195) / 196` (16 for a double: `value 9.999999999999999E+38 is outside
-///   the range of representable values of type 'int'`).
-unsigned ConstFloat_noteDigits(TargetFloatFormat format);
 
 /// Initialize \p v as an integer of type \p type.
 ///
@@ -725,8 +587,10 @@ ConstProblem ConstValue_convert(
 
 /// Whether \p v is true as a condition, an operand of `&&` or `||`, or the first operand of
 /// `?:`: whether it is not zero (a NaN is true); a complex value, whether either part is not
-/// zero. An unknown value gives CONST_PROBLEM_NOT_EVALUABLE with a value, as the other operations
-/// do, so that ConstEvalState_record() keeps it apart from a failure; the unknown result of the
+/// zero; an address, as ConstAddress_isTrue() decides it (the address of a weak declaration has
+/// no truth: ConstDetail::hasValue false, without a problem). An unknown value gives
+/// CONST_PROBLEM_NOT_EVALUABLE with a value, as the other operations do, so that
+/// ConstEvalState_record() keeps it apart from a failure; the unknown result of the
 /// `?:`, `&&` or `||` it decides is made with ConstValue_initUnknown().
 ///
 /// \param v The value.
@@ -792,5 +656,201 @@ void ConstEvalState_record(ConstEvalState *s, ConstProblem p, const ConstDetail 
 ///
 /// \param s The state (initialized, must not be NULL).
 void ConstEvalState_recordFailure(ConstEvalState *s);
+
+// ---------------------------------------------------------------------------------------------
+// Addresses (ConstAddress.c)
+
+/// Initialize \p a as the address of an object or a function, with an empty path.
+///
+/// \param a The address to initialize (must not be NULL).
+/// \param decl A declaration of the object or function (must not be NULL); its first declaration
+///   is the base.
+/// \param type The type of the object or function, as the reference to it has it.
+void ConstAddress_initDecl(ConstAddress *a, const struct Decl *decl, QualType type);
+
+/// Initialize \p a as the address of a string literal, with an empty path.
+///
+/// \param a The address to initialize (must not be NULL).
+/// \param literal The string literal (EXPR_STRING_LITERAL) or the predefined identifier
+///   (EXPR_PREDEFINED) that stands for one (must not be NULL): the base, an object of its own.
+void ConstAddress_initString(ConstAddress *a, const struct Expr *literal);
+
+/// Initialize \p a as the address of the object of a compound literal, with an empty path.
+///
+/// \param a The address to initialize (must not be NULL).
+/// \param literal The object (must not be NULL; it must live as long as the compilation).
+void ConstAddress_initCompoundLiteral(ConstAddress *a, const ConstCompoundLiteral *literal);
+
+/// Initialize \p a as a null pointer to \p pointee (Clang's setNull()).
+///
+/// \param a The address to initialize (must not be NULL).
+/// \param pointee The type pointed to.
+void ConstAddress_initNull(ConstAddress *a, QualType pointee);
+
+/// Initialize \p a as an integer converted to a pointer: no base, the value as its offset, its
+/// path unknown.
+///
+/// \param a The address to initialize (must not be NULL).
+/// \param value The value, in the width of a pointer.
+void ConstAddress_initInteger(ConstAddress *a, uint64_t value);
+
+/// Initialize \p v as an address.
+///
+/// \param v The value to initialize (must not be NULL).
+/// \param type Its type: a pointer type, an integer type of the width of a pointer, or inside
+///   the evaluator the type of the object an lvalue designates.
+/// \param a The address (must not be NULL).
+void ConstValue_initAddress(ConstValue *v, QualType type, const ConstAddress *a);
+
+/// The address of the member \p index of a structure or union \p a designates (Clang's
+/// HandleLValueMember()): its offset added and the member added to the path. On a null pointer
+/// whose offset is still 0, CONST_PROBLEM_NULL_SUBOBJECT; past the end of an object,
+/// CONST_PROBLEM_PAST_END_SUBOBJECT; both make the path unknown. A path already unknown, or
+/// that ends in an element of an array of unknown bound, is left as it is.
+///
+/// \param alloc The compilation's arena, where new entries of the path go (must not be NULL).
+/// \param a The address, changed (must not be NULL).
+/// \param record The complete structure or union type.
+/// \param index The index of the member (see RecordType_member()); not a bit-field.
+/// \param d Receives what the operation reports (must not be NULL).
+/// \return the problem, as in ConstDetail::problem.
+ConstProblem ConstAddress_member(
+    BumpAlloc *alloc,
+    ConstAddress *a,
+    QualType record,
+    size_t index,
+    ConstDetail *d);
+
+/// The address of the first element of the array \p a designates (Clang's array-to-pointer
+/// decay): its element 0 added to the path, its bound recorded for pointer arithmetic. An array
+/// of unknown bound is not checked (CONST_PROBLEM_UNSIZED_ARRAY_DECAY, the path made unknown, if
+/// it is not the base itself); past the end of an object, CONST_PROBLEM_PAST_END_SUBOBJECT.
+///
+/// \param alloc The compilation's arena (must not be NULL).
+/// \param a The address, changed (must not be NULL).
+/// \param array The array type, of a constant or unknown bound.
+/// \param d Receives what the operation reports (must not be NULL).
+/// \return the problem.
+ConstProblem ConstAddress_decay(BumpAlloc *alloc, ConstAddress *a, QualType array, ConstDetail *d);
+
+/// \p a plus \p count elements of \p size bytes (Clang's adjustOffsetAndIndex()): the offset
+/// moves, wrapping at 64 bits, and so does the index of the array element the path ends in (a
+/// non-array object counting as an array of one element). Out of the array's bounds (but for
+/// one past the last element), CONST_PROBLEM_ARRAY_INDEX and the path unknown; in an array of
+/// unknown bound, CONST_PROBLEM_UNSIZED_ARRAY_INDEX; on a null pointer,
+/// CONST_PROBLEM_NULL_SUBOBJECT. A count of 0 changes nothing.
+///
+/// \param alloc The compilation's arena (must not be NULL).
+/// \param a The address, changed (must not be NULL).
+/// \param count The number of elements, negative to move back.
+/// \param size The size of an element in bytes (1 for `void` and functions, as GNU C).
+/// \param d Receives what the operation reports (must not be NULL).
+/// \return the problem.
+ConstProblem
+ConstAddress_adjust(BumpAlloc *alloc, ConstAddress *a, Int128 count, uint64_t size, ConstDetail *d);
+
+/// The difference \p a - \p b of two pointers to elements of \p size bytes, in elements, as
+/// Clang computes it: the difference of the offsets divided by the size, truncated toward zero.
+/// The pointers must have the same base (the caller checks it with ConstAddress_sameBase());
+/// into the same object but not into the same array, CONST_PROBLEM_NOT_SAME_ARRAY, with the
+/// value; elements of size 0, CONST_PROBLEM_SUBTRACT_ZERO_SIZE, without one.
+///
+/// \param tt The table that made the types (must not be NULL).
+/// \param a The left pointer (must not be NULL).
+/// \param b The right pointer (must not be NULL).
+/// \param pointee The type pointed to, for the text of CONST_PROBLEM_SUBTRACT_ZERO_SIZE.
+/// \param size Its size in bytes.
+/// \param type The type of the result, `ptrdiff_t`.
+/// \param out Receives the result, an integer (must not be NULL).
+/// \param d Receives what the operation reports (must not be NULL).
+/// \return the problem.
+ConstProblem ConstAddress_difference(
+    TypeTable *tt,
+    const ConstAddress *a,
+    const ConstAddress *b,
+    QualType pointee,
+    uint64_t size,
+    QualType type,
+    ConstValue *out,
+    ConstDetail *d);
+
+/// Compare two pointers as Clang's evaluator does (its EvaluateComparisonBinaryOperator()):
+/// with the same base, by their offsets, unsigned in the width of a pointer, a relational
+/// comparison past the end of the base object failing without a note; with different bases,
+/// an equality is false unless Clang cannot decide it (an integer converted to a pointer,
+/// different literals, a weak declaration, the start of one object and the end of another, an
+/// object of size zero: the problems CONST_PROBLEM_COMPARE_*, without a value), and a relational
+/// comparison is CONST_PROBLEM_COMPARE_UNSPECIFIED. A relational comparison of unequal `void *`
+/// is not a problem in C.
+///
+/// \param tt The table that made the types (must not be NULL).
+/// \param op A comparison: CONST_OP_LT to CONST_OP_NE.
+/// \param a The left operand, an address of a pointer type.
+/// \param b The right operand, an address of a pointer type.
+/// \param type The type of the result, `int`.
+/// \param out Receives the result (must not be NULL).
+/// \param d Receives what the operation reports (must not be NULL).
+/// \return the problem; CONST_PROBLEM_NONE with ConstDetail::hasValue false for a failure
+///   without a note.
+ConstProblem ConstAddress_compare(
+    TypeTable *tt,
+    ConstOp op,
+    const ConstValue *a,
+    const ConstValue *b,
+    QualType type,
+    ConstValue *out,
+    ConstDetail *d);
+
+/// Whether \p a is true as a condition (Clang's EvalPointerValueAsBool()): an address without a
+/// base is true if its value is not zero; one with a base is true, unless the base is a weak
+/// declaration, which may be null.
+///
+/// \param a The address (must not be NULL).
+/// \param result Receives whether it is true (must not be NULL).
+/// \return whether the truth is known: false for a weak base.
+bool ConstAddress_isTrue(const ConstAddress *a, bool *result);
+
+/// Make the path of \p a unknown, as a conversion to another pointer type or to an integer does.
+///
+/// \param a The address (must not be NULL).
+void ConstAddress_invalidate(ConstAddress *a);
+
+/// \param a An address (must not be NULL).
+/// \param b Another (must not be NULL).
+/// \return whether they have the same base (Clang's HasSameBase()): both none, or the same
+///   object, function, string literal occurrence or compound literal.
+bool ConstAddress_sameBase(const ConstAddress *a, const ConstAddress *b);
+
+/// \param a An address (must not be NULL).
+/// \return whether it may be the value of an address constant (Clang's IsGlobalLValue() and the
+///   checks of CheckLValueConstantExpression()): no base, a function, an object with static
+///   storage duration that is not thread-local, a string literal, or a compound literal with
+///   static storage duration.
+bool ConstAddress_isGlobal(const ConstAddress *a);
+
+/// \param a An address whose path is known (must not be NULL).
+/// \return whether it points one past the end of the object or array element it designates
+///   (Clang's isOnePastTheEnd()).
+bool ConstAddress_isOnePastTheEnd(const ConstAddress *a);
+
+/// \param a An address whose path is known (must not be NULL).
+/// \return the type of the subobject it designates (Clang's designator getType()).
+QualType ConstAddress_subobjectType(const ConstAddress *a);
+
+/// \param decl A declaration of an object or a function (must not be NULL).
+/// \return whether it is weak (Clang's isWeak()): its latest declaration has, or inherits, the
+///   `weak`, `weakref` or `weak_import` attribute.
+bool ConstAddress_isWeakDecl(const struct Decl *decl);
+
+/// Append \p a to \p out as Clang's notes print a pointer of type \p type (its APValue
+/// printPretty()): `0` for a null pointer, `(int *)4` for an integer converted to a pointer,
+/// `&arr[3]`, `&s.b[1]`, `&g + 1` past an object, `&"abc"[1]`, and for an unknown path the
+/// offset in elements of the type pointed to, `&g + 1`, or in bytes, `(char*)&g + 3`.
+///
+/// \param tt The table that made the types (must not be NULL).
+/// \param a The address (must not be NULL).
+/// \param type The pointer type.
+/// \param out Receives the text (initialized, must not be NULL).
+void ConstAddress_format(TypeTable *tt, const ConstAddress *a, QualType type, StringBuffer *out);
 
 #endif // CONSTVALUE_H

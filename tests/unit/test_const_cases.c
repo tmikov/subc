@@ -50,6 +50,9 @@ static const char *problemName(ConstProblem p) {
     return "float-nan";
   case CONST_PROBLEM_NOT_EVALUABLE:
     return "not-evaluable";
+  default:
+    // The problems of addresses, which no case has.
+    break;
   }
   return "?";
 }
@@ -280,6 +283,9 @@ static CaseValue caseValue(const ConstValue *v) {
     r.complex = r.isFloat = true;
     r.part[0] = ConstFloat_toBits(ConstValue_complexFloat(v, 0));
     r.part[1] = ConstFloat_toBits(ConstValue_complexFloat(v, 1));
+    break;
+  case CONST_VALUE_ADDRESS:
+    // No case has an address.
     break;
   }
   return r;

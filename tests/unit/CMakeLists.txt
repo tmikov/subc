@@ -21,6 +21,7 @@ add_executable(all_tests
     test_bufferz.c
     test_bumpallocator.c
     test_const_cases.c
+    test_const_address.c
     test_const_complex.c
     test_const_float.c
     test_const_int.c
@@ -168,6 +169,7 @@ add_test(NAME const_int COMMAND all_tests const_int)
 add_test(NAME const_cases COMMAND all_tests const_cases)
 add_test(NAME const_float COMMAND all_tests const_float)
 add_test(NAME const_complex COMMAND all_tests const_complex)
+add_test(NAME const_address COMMAND all_tests const_address)
 add_test(NAME float_conv COMMAND all_tests float_conv)
 add_test(NAME float_format COMMAND all_tests float_format)
 add_test(NAME float_env COMMAND all_tests float_env)

@@ -1,0 +1,233 @@
+#ifndef SEMACONSTINTERNAL_H
+#define SEMACONSTINTERNAL_H
+
+/// \file SemaConstInternal.h
+/// What the files of the constant evaluator share: `SemaConst.c` (the walk of a tree and the
+/// arithmetic nodes), `SemaConstAddress.c` (lvalues, addresses and the reads of constant
+/// objects) and `SemaConstCheck.c` (the contexts: what each makes of an evaluation, with
+/// Clang 18's diagnostics, and the static initializers). Nothing else may include it.
+
+#include "SemaExprInternal.h"
+
+/// Whether a subexpression is an integer constant expression, as Clang's CheckICE() classifies
+/// it, from the best to the worst.
+typedef enum IceKind {
+  /// An integer constant expression.
+  ICE_YES,
+  /// One only where it is not evaluated: a `/` or `%` whose right operand is 0, the signed
+  /// `MIN / -1` and `MIN % -1`, a comma.
+  ICE_IF_UNEVALUATED,
+  /// Not one.
+  ICE_NO,
+} IceKind;
+
+/// What the evaluation knows of a node once its children are done.
+typedef struct NodeResult {
+  /// Whether the node is an integer constant expression.
+  IceKind ice;
+  /// Whether it has a value: no operation in it that its value depends on failed. Computed also
+  /// for a node that is not evaluated, without its problems being recorded, since whether its
+  /// parent is an integer constant expression may depend on it.
+  bool hasValue;
+  /// The value, of the node's type, when \c hasValue; perhaps unknown (see ConstValue::known).
+  /// Of an lvalue (and a function designator), the address of the object (or function) it
+  /// designates, of the node's type.
+  ConstValue value;
+} NodeResult;
+
+/// A node on the path of the walk.
+typedef struct EvalFrame {
+  /// The node.
+  const Expr *e;
+  /// Whether it is evaluated: the operations it does are those of the expression's value.
+  bool evaluated;
+  /// Whether it is the operand of `&` (through parentheses): an lvalue of type `void` (`*` of a
+  /// `void *`) designates an object only there; elsewhere its value is wanted, which it has not.
+  bool addressed;
+  /// The number of its children visited.
+  unsigned next;
+} EvalFrame;
+
+/// An overflow of an evaluated operation, reported if the expression is an integer constant
+/// expression.
+typedef struct OverflowWarning {
+  /// The operator.
+  SMLoc loc;
+  /// The value, wrapped.
+  ConstValue value;
+  /// The type the warning names.
+  QualType type;
+} OverflowWarning;
+
+/// The state of one evaluation.
+typedef struct Evaluation {
+  /// The state.
+  Sema *s;
+  /// The problems of the evaluated operations.
+  ConstEvalState state;
+  /// Where the problem \c state keeps comes from: its operator, or the operand that is not a
+  /// constant of a failure without a problem.
+  SMLoc noteLoc;
+  /// Whether only the value matters, not the diagnostics nor the integer-constant-expression
+  /// status: an evaluated operand known to have no value (EXPR_FLAG_NEVER_CONSTANT,
+  /// EXPR_FLAG_FOLD_FAILED) is then not walked.
+  bool quiet;
+} Evaluation;
+
+/// Start an evaluation: nothing recorded (SemaConst.c).
+///
+/// \param ev The evaluation to initialize.
+/// \param s The state.
+void SemaConst_start(Evaluation *ev, Sema *s);
+
+/// Evaluate \p root, which is evaluated, without recursion (SemaConst.c).
+///
+/// \param ev The evaluation, started.
+/// \param root The expression.
+/// \param out Receives its result.
+void SemaConst_evaluate(Evaluation *ev, const Expr *root, NodeResult *out);
+
+/// Record what an operation reported, if it is evaluated: its problem in the evaluation's state
+/// (with its location if the state keeps it), and an overflow in the list of overflow warnings
+/// (SemaConst.c).
+///
+/// \param ev The evaluation.
+/// \param evaluated Whether the operation is evaluated.
+/// \param p The problem.
+/// \param d The detail.
+/// \param loc The operator.
+/// \param result The result of the operation (for an overflow).
+void SemaConst_record(
+    Evaluation *ev,
+    bool evaluated,
+    ConstProblem p,
+    const ConstDetail *d,
+    SMLoc loc,
+    const ConstValue *result);
+
+/// Record an evaluated operand that is not a constant: a failure without a note (Clang's note
+/// without a text of its own), whose location becomes that of the error if nothing was kept
+/// before (SemaConst.c).
+///
+/// \param ev The evaluation.
+/// \param evaluated Whether the operand is evaluated.
+/// \param loc The operand.
+void SemaConst_recordFailure(Evaluation *ev, bool evaluated, SMLoc loc);
+
+/// Report the overflow warnings an evaluation recorded, in the order of its operations
+/// (SemaConstCheck.c).
+///
+/// \param s The state.
+void SemaConst_reportOverflows(Sema *s);
+
+/// \param e An expression.
+/// \return where Clang's diagnostics about it point when it is the culprit (its getExprLoc()):
+///   the operator of a unary or binary operator and of an assignment, the member name of a
+///   member access, the location of the pointer operand of a subscript, the start of anything
+///   else (a cast, a conditional, a call, an implicit conversion, a parenthesized expression).
+SMLoc SemaConst_exprLoc(const Expr *e);
+
+/// \param r A result.
+/// \param truth Receives whether its value is true.
+/// \return whether its truth is known: it has a value, which this host computed, and which is
+///   not the address of a weak declaration (SemaConstAddress.c).
+bool SemaConst_truth(const NodeResult *r, bool *truth);
+
+/// What an evaluated node does on its way down, before its children (SemaConstAddress.c): a
+/// conversion between a pointer and an integer records Clang's note before it evaluates its
+/// operand, so that the note of an outer one comes first.
+///
+/// \param ev The evaluation.
+/// \param e The node.
+void SemaConst_enter(Evaluation *ev, const Expr *e);
+
+/// The result of a reference to an object or function, a string literal, a subscript, a member
+/// access, `&` or `*` (SemaConstAddress.c): the address of what it designates.
+///
+/// \param ev The evaluation.
+/// \param e The node.
+/// \param evaluated Whether it is evaluated.
+/// \param kids The results of its children.
+/// \param r Receives its result.
+void SemaConst_lvalueNode(
+    Evaluation *ev,
+    const Expr *e,
+    bool evaluated,
+    const NodeResult *kids,
+    NodeResult *r);
+
+/// Convert the result of an lvalue to the value of the object it designates (SemaConstAddress.c),
+/// as the lvalue-to-rvalue conversion does: the root of an expression whose value a context
+/// needs is converted so (Clang's DefaultLvalueConversion()).
+///
+/// \param ev The evaluation.
+/// \param lvalue The lvalue.
+/// \param evaluated Whether it is evaluated.
+/// \param r Its result, which receives the value.
+void SemaConst_readLvalue(Evaluation *ev, const Expr *lvalue, bool evaluated, NodeResult *r);
+
+/// The result of a conversion whose operand or result is an address, or that reads an object
+/// (SemaConstAddress.c).
+///
+/// \param ev The evaluation.
+/// \param e The conversion.
+/// \param evaluated Whether it is evaluated.
+/// \param a The result of its operand.
+/// \param r Receives its result.
+/// \return whether it was such a conversion; otherwise nothing is done.
+bool SemaConst_addressCast(
+    Evaluation *ev,
+    const Expr *e,
+    bool evaluated,
+    const NodeResult *a,
+    NodeResult *r);
+
+/// The result of a binary operator whose operands are pointers or addresses converted to
+/// integers (SemaConstAddress.c): pointer arithmetic, differences, comparisons.
+///
+/// \param ev The evaluation.
+/// \param e The operator (not `&&`, `||` or the comma).
+/// \param evaluated Whether it is evaluated.
+/// \param kids The results of its operands, both with a value.
+/// \param r Receives its value and whether it has one.
+/// \return whether it was such an operator; otherwise nothing is done.
+bool SemaConst_addressBinary(
+    Evaluation *ev,
+    const Expr *e,
+    bool evaluated,
+    const NodeResult *kids,
+    NodeResult *r);
+
+/// The result of `-`, `~` or `!` of an address (SemaConstAddress.c).
+///
+/// \param ev The evaluation.
+/// \param e The operator.
+/// \param evaluated Whether it is evaluated.
+/// \param a The result of its operand, with an address as its value.
+/// \param r Receives its value and whether it has one.
+void SemaConst_addressUnary(
+    Evaluation *ev,
+    const Expr *e,
+    bool evaluated,
+    const NodeResult *a,
+    NodeResult *r);
+
+/// Fold a call of `__builtin_constant_p` or of an alignment builtin whose first argument is an
+/// address, as Clang does (SemaConstAddress.c).
+///
+/// \param ev The evaluation.
+/// \param e The call.
+/// \param evaluated Whether it is evaluated.
+/// \param id The builtin.
+/// \param kids The results of its children (see the walk's childCount()).
+/// \param r Receives its value and whether it has one.
+/// \return whether it was such a call; otherwise nothing is done.
+bool SemaConst_addressBuiltin(
+    Evaluation *ev,
+    const Expr *e,
+    bool evaluated,
+    BuiltinId id,
+    const NodeResult *kids,
+    NodeResult *r);
+
+#endif // SEMACONSTINTERNAL_H

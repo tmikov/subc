@@ -834,9 +834,14 @@ void Sema_actOnInitializer(Sema *s, Decl *decl, Expr *init) {
     if (!init)
       decl->invalid = true;
   }
+  // Every object declared outside a function body has static storage duration: its initializer
+  // must be a constant (C11 6.7.9p4).
+  if (init && !decl->invalid)
+    Sema_checkStaticInitializer(s, init);
   decl->definition = DEF_FULL;
   decl->u.var.init = init;
   Decl_recordDefinition(decl);
+  Sema_cacheConstantObject(s, decl);
 }
 
 // ---------------------------------------------------------------------------------------------

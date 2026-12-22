@@ -271,7 +271,10 @@ void Sema_actOnStaticAssert(Sema *s, SMLoc kwLoc, Expr *cond, const StringBuffer
 
   ConstValue v;
   // The condition is a complete expression: Clang's warnings about its conversions come first.
-  Expr *truth = Sema_convertToBool(s, cond);
+  // Its value is converted to `_Bool`: an array decays, an lvalue is read (a function designator
+  // keeps the conversion of its own).
+  Expr *value = cond->category == VALUE_FUNCTION ? cond : Sema_defaultConversion(s, cond);
+  Expr *truth = Sema_convertToBool(s, value ? value : cond);
   Sema_checkCompletedExpr(s, truth, kwLoc);
   ConstStatus status = Sema_checkConstant(s, truth, CONST_STATIC_ASSERT, &v);
   if (status != CONST_STATUS_ICE && status != CONST_STATUS_FOLDED) {

@@ -597,6 +597,10 @@ ConstProblem ConstValue_isTrue(const ConstValue *v, bool *result, ConstDetail *d
   ConstValue_detailInit(detail);
   detail->type = v->type;
   *result = false;
+  if (v->kind == CONST_VALUE_ADDRESS) {
+    detail->hasValue = ConstAddress_isTrue(&v->u.a, result);
+    return CONST_PROBLEM_NONE;
+  }
   if (!v->known) {
     detail->floatType = v->unknownCause;
     return ConstValue_setProblem(detail, CONST_PROBLEM_NOT_EVALUABLE, false);

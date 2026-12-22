@@ -775,7 +775,10 @@ void Sema_checkCompletedExpr(Sema *s, const Expr *e, SMLoc ctx) {
 
 Expr *Sema_checkInitializer(Sema *s, QualType to, Expr *init, const AssignSite *site) {
   init = Sema_checkAssignment(s, to, init, site);
-  if (init)
+  if (init) {
     Sema_checkCompletedExpr(s, init, site->loc);
+    if (!s->unevaluated)
+      Sema_checkIntOverflow(s, init);
+  }
   return init;
 }

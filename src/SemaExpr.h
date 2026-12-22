@@ -500,6 +500,10 @@ typedef enum ConstContext {
   /// not even an overflow warning (the attribute reports a failure with its name, as Clang's
   /// do).
   CONST_ATTRIBUTE_ARG,
+  /// The condition of `__builtin_choose_expr`: no folding. Any other expression, and another type
+  /// than an integer type, is the error `'__builtin_choose_expr' requires a constant expression`,
+  /// with the evaluator's note.
+  CONST_CHOOSE_EXPR,
 } ConstContext;
 
 /// What Sema_checkConstant() made of an expression.
@@ -528,6 +532,11 @@ typedef enum ConstStatus {
 /// operation is ConstValue's (ConstValue.h), `&&`, `||` and `?:` do not evaluate the operand they
 /// skip, and the problems are kept as Clang keeps its notes (ConstEvalState), the note of a
 /// failure on an operand that is not a constant becoming the location of the error, as in Clang.
+/// Addresses are Clang's (ConstAddress.h): the offsetof idiom `(unsigned long)&((T *)0)->m`
+/// folds (GNU folding), with `this conversion is not allowed in a constant expression`; an
+/// address converted to an integer is not an integer value, and does not fold; the value of a
+/// constant object with a constant initializer is read (see Sema_cacheConstantObject()), and the
+/// characters of a string literal. An expression that is an lvalue is read, as Clang converts it.
 ///
 /// \param s The state (must not be NULL).
 /// \param e The expression (must not be NULL).
@@ -536,6 +545,36 @@ typedef enum ConstStatus {
 ///   \p e (must not be NULL).
 /// \return what the expression is.
 ConstStatus Sema_checkConstant(Sema *s, Expr *e, ConstContext ctx, ConstValue *out);
+
+/// Check that the initializer of an object with static storage duration is a constant, as
+/// Clang's CheckForConstantInitializer() does with its isConstantInitializer(): through
+/// parentheses, the selected association of `_Generic`, the chosen operand of
+/// `__builtin_choose_expr`, `__extension__` and the conversions that do not change the value
+/// (lvalue-to-rvalue, no-op, to a union, null pointer), a string literal is one, and the first
+/// other node must evaluate, as a value or an address constant, a signed overflow and a floating
+/// division by zero allowed: arithmetic constants, the addresses of objects with static storage
+/// duration (not thread-local), of functions and of string literals plus offsets, pointer
+/// differences within one object, comparisons Clang decides, addresses converted to integers of
+/// their width (`(long)&g + 1`), the values of constant objects with constant initializers,
+/// characters of string literals, `0 && g`. Otherwise Clang's error `initializer element is not
+/// a compile-time constant` at that node (the operator of a unary or binary operator, the member
+/// name of a member access, the start of a cast or of a conversion). The declaration stays valid.
+///
+/// \param s The state (must not be NULL).
+/// \param init The initializer, converted to the object's type (must not be NULL).
+/// \return false after the error.
+bool Sema_checkStaticInitializer(Sema *s, const Expr *init);
+
+/// Evaluate the initializer of an object of a constant type (`const`, or an array of `const`
+/// elements) once its definition has it, as Clang's VarDecl::evaluateValue() does, so that the
+/// constant expressions after it read its value (see Decl::u.var.constStatus): a scalar object
+/// whose initializer evaluates as a static initializer's must (see Sema_checkStaticInitializer())
+/// gets VAR_CONST_VALUE, one whose initializer does not VAR_CONST_NOT_CONSTANT; the others
+/// (structures, unions, arrays) are not evaluated.
+///
+/// \param s The state (must not be NULL).
+/// \param decl The definition, a DECL_VAR with its converted initializer (must not be NULL).
+void Sema_cacheConstantObject(Sema *s, Decl *decl);
 
 /// The alignment of the operand of `aligned` or `_Alignas` for a declaration, with Clang's
 /// errors (its AddAlignedAttr()): the operand is checked as CONST_ALIGNMENT (see

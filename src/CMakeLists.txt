@@ -42,6 +42,7 @@ add_library(c99core STATIC
     PPPragma.c
     PragmaPack.c
     Int128.c
+    ConstAddress.c
     ConstComplex.c
     ConstFloat.c
     ConstFormat.c
@@ -63,6 +64,8 @@ add_library(c99core STATIC
     SemaBuiltinTable.c
     SemaBuiltinAtomic.c
     SemaConst.c
+    SemaConstAddress.c
+    SemaConstCheck.c
     SemaConstType.c
     SemaConvert.c
     SemaExpr.c

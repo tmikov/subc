@@ -872,6 +872,9 @@ Expr *Sema_actOnConditional(
   QualType type;
   if (!conditionalType(s, questionLoc, &lhs, &rhs, &type))
     return NULL;
+  // Clang's CheckBoolLikeConversion() of the condition: an address used as a truth value.
+  if (QualType_kind(cond->type) == TY_POINTER)
+    Sema_warnAlwaysNonNull(s, cond, -1, questionLoc);
   Expr *e = Expr_create(s->alloc, EXPR_CONDITIONAL, type, Sema_spanning(cond, rhs), questionLoc);
   e->u.conditional.cond = cond;
   e->u.conditional.lhs = lhs;
