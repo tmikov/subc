@@ -2,6 +2,15 @@
 
 2026-12-22. Linux is measured. The macOS columns wait for a run on a Mac.
 
+## Is the goal met?
+
+The goal: every system header that the reference compilers accept parses without an error or a
+warning, and its layouts, bit-fields and enumeration constants are those of the references.
+
+- **Linux, x86-64 and AArch64: met,** for GCC 13 and Clang 18 and the packages listed at the end.
+- **macOS:** waits for the run on a Mac. The types of some enumeration constants will stay open
+  there (see "Results").
+
 ## What was measured
 
 The header sweep includes each system header alone. With `--parse`, subc parses every header whose
@@ -58,6 +67,37 @@ sweep's total of assertions.
 On macOS the types of such constants follow Clang 18, not the platform's Apple clang 21. This is
 open (dz 01a29d32). The number of constants it touches in the SDK comes with the Mac run. Until the
 owner decides, the goal for macOS can be met only except for those constants.
+
+A first count, made with a scratch script before the sweep could do this, had 308045 and 304361
+lines of assertions. It counted the marker line of each clean header (1180 and 1148) and the 244
+lines of `linux/usb/audio.h`, which both references reject. Without them it is the numbers above.
+
+"No warning" is not empty: with `-Wsystem-headers` subc reports one, the `#warning` of
+`linux/cyclades.h`.
+
+The design asks that GCC's bit-fields be measured natively also by running a program. The sweep
+only reads the bytes of the initialized objects in the assembler output, on every target. They are
+the bytes a program would see.
+
+## Declared types
+
+The sweep checks layouts and constants. It would not see a declaration with a wrong type of the
+same size. So the types were compared once, by hand: those in subc's dump of the declarations
+(`-Xsubc-dump-decls`) with those in Clang's AST of the same text, as spelled, for every typedef,
+object, function and named member of the clean headers. Typedefs are compared too, so equal
+spellings are equal types.
+
+| | x86-64 | AArch64 |
+|---|---|---|
+| declarations and members compared | 134247 | 132187 |
+| wrong types | 0 | 0 |
+| declarations missing or out of order | 0 | 0 |
+
+Some types are spelled differently. Clang shows a function that it knows as a builtin with the
+builtin's own type (`unsigned long` for `size_t`, no `restrict`), adds `noreturn` to the type, and
+writes `const char *const[]` where subc has a space before the `[`. In one array of a typedef name
+with an initializer (`cxl_deprecated_commands`) subc names the type under the typedef. To make this
+a permanent check is dz 01a29f23-cfd6.
 
 ## Rejections
 
