@@ -646,6 +646,7 @@ static void buildEnum(Builder *b, const Line *l) {
     ev->lo = negative ? 0 - v : v;
     ev->hi = negative && v ? ~UINT64_C(0) : 0;
     ev->isUnsigned = !negative && v > (uint64_t)INT64_MAX;
+    ev->wrapped = false;
   }
   QualType en = TypeTable_newEnum(&b->tt, intern(b, l->toks[1]));
   StringBuffer warning;

@@ -213,7 +213,7 @@ static void testOverloadEnum(void) {
     SemaFixture f;
     SemaFixture_init(&f, "x86_64-linux-gnu", "int f(enum E);\nint f(unsigned);\n");
     QualType en = TypeTable_newEnum(&f.tt, NULL);
-    EnumValue zero = {0, 0, false};
+    EnumValue zero = {0, 0, false, false};
     QualType constType;
     EnumValue converted;
     StringBuffer warning;

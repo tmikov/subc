@@ -741,7 +741,9 @@ static void testFixedEnum(CompatFixture *f) {
   // `mode(QI)`: signed char; 200 does not fit it and wraps, -1 fits int.
   QualType m = TypeTable_newEnum(tt, name(f, "M"));
   EnumValue values[3] = {
-      {200, 0, false}, {~UINT64_C(0), ~UINT64_C(0), false}, {0x80000000, 0, true}};
+      {200, 0, false, false},
+      {~UINT64_C(0), ~UINT64_C(0), false, false},
+      {0x80000000, 0, true, false}};
   QualType types[3];
   EnumValue converted[3];
   TypeTable_completeEnumWithType(
@@ -756,7 +758,7 @@ static void testFixedEnum(CompatFixture *f) {
   TEST_ASSERT(
       converted[2].lo == 0 && converted[2].hi == 0 && !converted[2].isUnsigned, "wraps to 0");
   QualType m2 = TypeTable_newEnum(tt, name(f, "M2"));
-  EnumValue big = {0x1ff, 0, true};
+  EnumValue big = {0x1ff, 0, true, false};
   TypeTable_completeEnumWithType(
       tt, m2, TypeTable_builtin(tt, TY_SHORT), &big, 1, 16, types, converted);
   TEST_ASSERT(QualType_sizeOf(m2) == 2, "2 bytes");

@@ -9,16 +9,22 @@
 #include <assert.h>
 #include <string.h>
 
-/// PPIncludeObserver::entered of the parser: \p context is the Parser.
+/// PPIncludeObserver::entered of the parser, then of the observer before it: \p context is the
+/// Parser.
 static void includeEntered(void *context) {
   Parser *p = context;
   PragmaPack_includeEntered(&p->sema_->pack);
+  if (p->outerIncludeObserver_.entered)
+    p->outerIncludeObserver_.entered(p->outerIncludeObserver_.context);
 }
 
-/// PPIncludeObserver::left of the parser: \p context is the Parser.
+/// PPIncludeObserver::left of the parser, then of the observer before it: \p context is the
+/// Parser.
 static void includeLeft(void *context, SMLoc includeLoc) {
   Parser *p = context;
   PragmaPack_includeLeft(&p->sema_->pack, p->sm_, includeLoc);
+  if (p->outerIncludeObserver_.left)
+    p->outerIncludeObserver_.left(p->outerIncludeObserver_.context, includeLoc);
 }
 
 void Parser_init(Parser *p, TokenStream *ts, Sema *sema) {
@@ -28,10 +34,13 @@ void Parser_init(Parser *p, TokenStream *ts, Sema *sema) {
   p->sm_ = sema->sm;
   p->eof_.kind = TOK_EOF;
   TokenStream_setDeferNumbers(ts, true);
-  // `#pragma pack` is compared around each #include.
+  // `#pragma pack` is compared around each #include; the observer before the parser is told too.
+  PP *pp = TokenStream_getPP(ts);
+  const PPIncludeObserver *outer = PP_getIncludeObserver(pp);
+  if (outer)
+    p->outerIncludeObserver_ = *outer;
   PP_setIncludeObserver(
-      TokenStream_getPP(ts),
-      &(PPIncludeObserver){.context = p, .entered = includeEntered, .left = includeLeft});
+      pp, &(PPIncludeObserver){.context = p, .entered = includeEntered, .left = includeLeft});
   GrowableBuffer_init(&p->chunks_, 16 * sizeof(DeclChunk));
   GrowableBuffer_init(&p->pointers_, 8 * sizeof(DeclChunk));
   GrowableBuffer_init(&p->params_, 16 * sizeof(Decl *));
@@ -49,7 +58,9 @@ void Parser_init(Parser *p, TokenStream *ts, Sema *sema) {
 }
 
 void Parser_done(Parser *p) {
-  PP_setIncludeObserver(TokenStream_getPP(p->ts_), NULL);
+  PP_setIncludeObserver(
+      TokenStream_getPP(p->ts_),
+      p->outerIncludeObserver_.entered ? &p->outerIncludeObserver_ : NULL);
   GrowableBuffer_done(&p->chunks_);
   GrowableBuffer_done(&p->pointers_);
   GrowableBuffer_done(&p->params_);

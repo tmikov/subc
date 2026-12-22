@@ -255,10 +255,13 @@ static void testFixtureReaderIncomplete(void) {
 
 /// A signed value.
 #define SV(v) \
-  { (uint64_t)(int64_t)(v), (int64_t)(v) < 0 ? UINT64_MAX : 0, false }
+  { (uint64_t)(int64_t)(v), (int64_t)(v) < 0 ? UINT64_MAX : 0, false, false }
 /// An unsigned value.
 #define UV(v) \
-  { (uint64_t)(v), 0, true }
+  { (uint64_t)(v), 0, true, false }
+/// An unsigned value Clang wrapped at 64 bits (EnumValue::wrapped).
+#define WV(v) \
+  { (uint64_t)(v), 0, true, true }
 
 /// An enumeration whose compatible type and constants are the same on the four targets.
 typedef struct EnumRow {
@@ -458,7 +461,7 @@ static const EnumBoundaryRow kEnumBoundaryRows[] = {
     {"{(__int128)1 << 100}",
      false,
      1,
-     {{0, UINT64_C(1) << 36, false}},
+     {{0, UINT64_C(1) << 36, false, false}},
      {TY_UINT128, TY_UINT128, TY_ULLONG, TY_ULLONG},
      {16, 16, 8, 8},
      {TY_ULLONG},
@@ -476,7 +479,7 @@ static const EnumBoundaryRow kEnumBoundaryRows[] = {
     {"{-1, (unsigned __int128)1 << 127}",
      false,
      2,
-     {SV(-1), {0, UINT64_C(1) << 63, true}},
+     {SV(-1), {0, UINT64_C(1) << 63, true, false}},
      {TY_INT128, TY_INT128, TY_LLONG, TY_LLONG},
      {16, 16, 8, 8},
      {TY_INT, TY_LLONG},
@@ -485,7 +488,7 @@ static const EnumBoundaryRow kEnumBoundaryRows[] = {
     {"packed {(__int128)1 << 100}",
      true,
      1,
-     {{0, UINT64_C(1) << 36, false}},
+     {{0, UINT64_C(1) << 36, false, false}},
      {TY_UINT128, TY_UINT128, TY_ULLONG, TY_ULLONG},
      {16, 16, 8, 8},
      {TY_ULLONG},
@@ -494,7 +497,7 @@ static const EnumBoundaryRow kEnumBoundaryRows[] = {
     {"packed {-1, (__int128)1 << 100}",
      true,
      2,
-     {SV(-1), {0, UINT64_C(1) << 36, false}},
+     {SV(-1), {0, UINT64_C(1) << 36, false, false}},
      {TY_INT128, TY_INT128, TY_LLONG, TY_LLONG},
      {16, 16, 8, 8},
      {TY_INT, TY_LLONG},
@@ -503,7 +506,7 @@ static const EnumBoundaryRow kEnumBoundaryRows[] = {
     {"{((__int128)1 << 100) + 5}",
      false,
      1,
-     {{5, UINT64_C(1) << 36, false}},
+     {{5, UINT64_C(1) << 36, false, false}},
      {TY_UINT128, TY_UINT128, TY_ULLONG, TY_ULLONG},
      {16, 16, 8, 8},
      {TY_ULLONG},
@@ -513,12 +516,32 @@ static const EnumBoundaryRow kEnumBoundaryRows[] = {
     {"{-((__int128)1 << 100)}",
      false,
      1,
-     {{0, ~((UINT64_C(1) << 36) - 1), false}},
+     {{0, ~((UINT64_C(1) << 36) - 1), false, false}},
      {TY_INT128, TY_INT128, TY_LLONG, TY_LLONG},
      {16, 16, 8, 8},
      {TY_LLONG},
      {SV(0)},
      TOO_LARGE},
+    // Clang wraps the increment of 0xffffffffffffffff to 0; GCC goes on to 2^64.
+    {"{0xffffffffffffffffUL, next}",
+     false,
+     2,
+     {UV(UINT64_MAX), WV(0)},
+     {TY_UINT128, TY_UINT128, TY_ULONG, TY_ULONG},
+     {16, 16, 8, 8},
+     {TY_ULONG, TY_INT},
+     {UV(UINT64_MAX), SV(0)},
+     ""},
+    // Clang wraps the increment of 0x7fffffffffffffff to its negative; GCC's 2^63 fits too.
+    {"{0x7fffffffffffffff, next}",
+     false,
+     2,
+     {SV(INT64_MAX), {UINT64_C(0x8000000000000000), UINT64_MAX, false, true}},
+     {TY_ULONG, TY_ULONG, TY_LONG, TY_LONG},
+     {8, 8, 8, 8},
+     {TY_LONG, TY_LONG},
+     {SV(INT64_MAX), SV(INT64_MIN)},
+     ""},
     {"{0x7fffffffffffffff, -0x8000000000000000}",
      false,
      2,

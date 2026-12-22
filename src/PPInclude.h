@@ -118,6 +118,10 @@ typedef struct PPIncludeObserver {
 ///   valid until the observer is removed or PP_done().
 void PP_setIncludeObserver(PP *pp, const PPIncludeObserver *observer);
 
+/// \param pp The preprocessor (must not be NULL).
+/// \return the observer of included files PP_setIncludeObserver() set, or NULL for none.
+const PPIncludeObserver *PP_getIncludeObserver(const PP *pp);
+
 /// Set the handler: the struct is copied. May be called only before the first PP_start() or
 /// PP_startFile(), like PP_setDateTime(). Without a handler, no #include finds its file.
 ///

@@ -15,6 +15,7 @@ import shlex
 import subprocess
 import sys
 import tempfile
+import time
 from typing import Dict, List, Optional
 
 sys.dont_write_bytecode = True
@@ -85,13 +86,19 @@ class Case:
 
     def run(self, env: Optional[Dict[str, str]] = None, inputs: Optional[List[str]] = None,
             host: str = "linux", extra: Optional[List[str]] = None):
+        """Run the script; the result has its pid as `pid`."""
         e = {k: v for k, v in os.environ.items() if not k.startswith("FAKE_")}
         e["PATH"] = self.bin
         e["FAKE_LOG"] = self.log
         e.update(env or {})
         cmd = [sys.executable, "-B", SCRIPT, "--subc", self.subc, "--expected", self.expected,
                "--host-os", host, "--inputs"] + (inputs or []) + (extra or [])
-        return subprocess.run(cmd, capture_output=True, text=True, env=e)
+        with subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                              env=e) as proc:
+            out, err = proc.communicate()
+        p = subprocess.CompletedProcess(cmd, proc.returncode, out, err)
+        p.pid = proc.pid
+        return p
 
     def compiled(self) -> List[str]:
         """The compilations logged: `NAME TARGET FAMILY`, sorted, each once."""
@@ -99,6 +106,13 @@ class Case:
             return []
         with open(self.log) as f:
             return sorted(set(f.read().splitlines()))
+
+    def compilations(self) -> int:
+        """The number of compilations logged by the runs so far."""
+        if not os.path.exists(self.log):
+            return 0
+        with open(self.log) as f:
+            return len(f.read().splitlines())
 
 
 def detail(p) -> str:
@@ -132,6 +146,16 @@ def case_good(c: Case) -> None:
         "aarch64-linux-gnu-gcc aarch64-linux-gnu gcc", "clang aarch64-linux-gnu clang",
         "clang arm64-apple-macos clang", "clang x86_64-apple-macos clang"]),
         "good: each target by its compilers", "\n".join(c.compiled()))
+
+
+def case_type_lines_to_clang(c: Case) -> None:
+    # A Clang that types enumeration constants as Clang 18 does gets the `clang: type` lines.
+    p = c.run({"FAKE_FAIL": "clang@x86_64-linux-gnu=clang: type X"})
+    expect_failed(c, "the type lines reach Clang", p,
+                  "FAIL fixture good --target=x86_64-linux-gnu, clang --target=x86_64-linux-gnu: "
+                  "assertion failed: clang: type X\n")
+    check("types enumeration constants as C23" not in p.stdout,
+          "the type lines reach Clang: no C23 typing reported", detail(p))
 
 
 def case_recorded_disagreement(c: Case) -> None:
@@ -238,19 +262,57 @@ def case_by_capability(c: Case) -> None:
 
 
 def case_mac(c: Case) -> None:
-    # On a Mac `gcc` and `cc` are Apple's Clang for the host; `cc -arch` serves the other macOS
-    # target; Clang for the Linux targets checks them alone; no GCC is the reference of a host
-    # target.
+    # On a Mac `gcc` and `cc` are Apple's Clang for the host; `cc -arch`, the platform compiler,
+    # is preferred for both macOS targets; Clang for the Linux targets checks them alone; no GCC
+    # is the reference of a host target.
     c.remove("aarch64-linux-gnu-gcc", "x86_64-linux-gnu-gcc")
     env = {"FAKE_IDENTITY_gcc": "aarch64-apple-clang", "FAKE_IDENTITY_cc": "aarch64-apple-clang"}
     p = c.run(env, host="darwin")
     expect_ok(c, "a Mac", p,
               "x86_64-linux-gnu: clang --target=x86_64-linux-gnu (no GCC, the reference: checked "
               "by Clang alone)\n",
-              "arm64-apple-macos: gcc\n",
+              "arm64-apple-macos: cc -arch arm64\n",
               "x86_64-apple-macos: cc -arch x86_64\n")
     check("cc x86_64-apple-macos clang" in c.compiled(),
           "a Mac: x86-64 by cc -arch x86_64", "\n".join(c.compiled()))
+
+
+def case_c23_enum_typing(c: Case) -> None:
+    # A Clang that gives every constant the enumeration's type when a value does not fit in
+    # `int` (C23's typing, Apple clang 21's also under -std=c11) gets no `clang: type` line,
+    # and the report says so; the `clang: value` lines still go to it.
+    env = {"FAKE_C23_ENUMS": "x86_64-linux-gnu"}
+    p = c.run(env)
+    expect_ok(c, "a Clang with C23's typing of enumeration constants", p,
+              "x86_64-linux-gnu: `clang: type` lines not checked: clang "
+              "--target=x86_64-linux-gnu types enumeration constants as C23\n",
+              "8 inputs (4 expected errors), 16 assertions")
+    check("aarch64-linux-gnu: `clang: type`" not in p.stdout,
+          "a Clang with C23's typing: only its target is reported", detail(p))
+    env["FAKE_ASSERTS"] = "\n".join(
+        ['_Static_assert(1, "sizeof struct S");', '_Static_assert(1, "_Alignof struct S");',
+         '_Static_assert(1, "offsetof struct S a");', '_Static_assert(1, "clang: value X");'])
+    env["FAKE_FAIL"] = "clang@x86_64-linux-gnu=clang: value X"
+    p = c.run(env)
+    expect_failed(c, "a Clang with C23's typing gets the value lines", p,
+                  "FAIL fixture good --target=x86_64-linux-gnu, clang --target=x86_64-linux-gnu: "
+                  "assertion failed: clang: value X\n")
+    # A Clang that cannot answer fails the check.
+    p = c.run({"FAKE_MODE": "hang-probe"}, extra=["--timeout", "2"])
+    expect_failed(c, "a Clang out of time on the question", p,
+                  "FAIL clang --target=x86_64-linux-gnu: asked how it types enumeration "
+                  "constants: `clang --target=x86_64-linux-gnu -x c -std=c11 -fsyntax-only -w ")
+    check("ran out of time (2.0 s)" in p.stdout and "inputs (" not in p.stdout and
+          "types enumeration constants as C23" not in p.stdout,
+          "a Clang out of time on the question: nothing checked, no answer reported", detail(p))
+    # A Clang whose probes both fail for another reason has not answered: a failure, with what
+    # it printed.
+    p = c.run({"FAKE_MODE": "probe-broken"})
+    expect_failed(c, "a Clang that fails both probes", p,
+                  "FAIL clang --target=x86_64-linux-gnu: asked how it types enumeration "
+                  "constants: no answer", "bad.h:1:27: error: expected expression")
+    check("inputs (" not in p.stdout and "types enumeration constants as C23" not in p.stdout,
+          "a Clang that fails both probes: nothing checked, no answer reported", detail(p))
 
 
 def case_mac_without_reference(c: Case) -> None:
@@ -282,9 +344,32 @@ def case_input_file_negative(c: Case) -> None:
     path = c.write_input(
         "// RUN: { ! %subc --target=aarch64-linux-gnu -fsyntax-only %s 2>&1; } | %filecheck %s\n"
         "/* fixture bad */\n")
+    c.run()
+    without = c.compilations()
     p = c.run(inputs=[path])
     expect_ok(c, "a negative input file", p, "9 inputs (5 expected errors)")
-    check(not any("aarch64" in l and "x86" in l for l in c.compiled()), "negative: not compiled")
+    check(0 < without and c.compilations() == 2 * without, "negative: not compiled",
+          f"{without} compilations without the file, then {c.compilations() - without} with it")
+
+
+def case_input_file_mixed(c: Case) -> None:
+    # A positive and a negative run of one file: each is checked as it is (the fake subc fails
+    # on -DFAIL), the positive one's assertions compiled.
+    runs = ("// RUN: %subc --target=x86_64-linux-gnu -Xsubc-layout-asserts %s\n"
+            "// RUN: ! %subc --target=x86_64-linux-gnu -DFAIL -Xsubc-layout-asserts %s\n")
+    path = c.write_input(runs + "struct S { int x; };\n")
+    p = c.run(inputs=[path])
+    expect_ok(c, "a positive and a negative run of one file", p,
+              "10 inputs (5 expected errors), 20 assertions")
+    # The same options in a positive and a negative run are two runs.
+    path = c.write_input(
+        runs + "// RUN: ! %subc --target=x86_64-linux-gnu -Xsubc-layout-asserts %s\n"
+        "struct S { int x; };\n")
+    p = c.run(inputs=[path])
+    expect_failed(c, "the same run positive and negative", p,
+                  f"FAIL {path} --target=x86_64-linux-gnu: subc reports no error where one is "
+                  "expected\n",
+                  "11 inputs (6 expected errors), 20 assertions")
 
 
 def case_input_file_without_target(c: Case) -> None:
@@ -293,12 +378,161 @@ def case_input_file_without_target(c: Case) -> None:
     expect_failed(c, "an input without a target", p, "no --target= on its RUN: lines")
 
 
+def case_input_options(c: Case) -> None:
+    # The options of the RUN: line that can change a layout reach both runs of subc, `%S` the
+    # file's directory; those that change nothing the check sees are left out.
+    path = c.write_input(
+        "// RUN: %subc --target=x86_64-linux-gnu -DX=1 -I %S/inc -isystem %S/sys -nostdinc "
+        "-fsyntax-only -w -ferror-limit=0 -Xsubc-layout-asserts %s 2>&1 | %filecheck %s\n"
+        "struct S { int a; };\n")
+    log = os.path.join(c.tmp, "subc.txt")
+    p = c.run({"FAKE_SUBC_LOG": log}, inputs=[path])
+    expect_ok(c, "the options of the RUN: line", p)
+    with open(log) as f:
+        runs = [l.split()[1:] for l in f.read().splitlines() if l.split()[-1] == path]
+    options = ["-DX=1", "-I", f"{c.tmp}/inc", "-isystem", f"{c.tmp}/sys", "-nostdinc"]
+    for what in ("-E", "-Xsubc-layout-asserts"):
+        run = next((r for r in runs if what in r), None)
+        check(run is not None and run[-1 - len(options):-1] == options and "-w" not in run and
+              not any(a.startswith("-ferror-limit") for a in run),
+              f"the options of the RUN: line: subc {what} gets them", repr(runs))
+
+
+def case_input_unsupported_option(c: Case) -> None:
+    path = c.write_input(
+        "// RUN: %subc --target=x86_64-linux-gnu -pedantic-errors -fsyntax-only "
+        "-Xsubc-layout-asserts %s | %filecheck %s\n"
+        "struct S { int a; };\n")
+    p = c.run(inputs=[path])
+    expect_failed(c, "an option the check does not pass on", p,
+                  f"FAIL {path}: the RUN: option '-pedantic-errors' is not one the check passes "
+                  "on or leaves out\n")
+
+
+def case_stale_layout_differs(c: Case) -> None:
+    path = c.write_input(
+        "// RUN: %subc --target=x86_64-linux-gnu -fsyntax-only -Xsubc-layout-asserts %s\n"
+        "// LAYOUT-DIFFERS: x86_64-linux-gnu sizeof struct S\n"
+        "struct S { int a; };\n")
+    p = c.run(inputs=[path])
+    expect_failed(c, "a recorded difference that excuses nothing", p,
+                  f"FAIL {path} --target=x86_64-linux-gnu, clang --target=x86_64-linux-gnu: "
+                  "LAYOUT-DIFFERS: x86_64-linux-gnu sizeof struct S: excused no failure\n")
+    # Without the other compiler it cannot be told.
+    c.remove("clang")
+    p = c.run(inputs=[path])
+    expect_ok(c, "a recorded difference without the other compiler", p)
+
+
+def case_stale_over_runs(c: Case) -> None:
+    # Two runs on one target with their own options: an entry excused by one of them only is
+    # not stale; one excused by neither is.
+    path = c.write_input(
+        "// RUN: %subc --target=x86_64-linux-gnu -DONE -fsyntax-only -Xsubc-layout-asserts %s\n"
+        "// RUN: %subc --target=x86_64-linux-gnu -DTWO -fsyntax-only -Xsubc-layout-asserts %s\n"
+        "// LAYOUT-DIFFERS: x86_64-linux-gnu sizeof struct S\n"
+        "struct S { int a; };\n")
+    env = {"FAKE_FAIL": "clang@x86_64-linux-gnu=sizeof struct S", "FAKE_FAIL_IF": "// -DONE"}
+    p = c.run(env, inputs=[path])
+    expect_ok(c, "an entry excused by one run of two", p,
+              "10 inputs (4 expected errors)", "1 recorded disagreements: OK")
+    p = c.run({"FAKE_FAIL_IF": "// -DONE"}, inputs=[path])
+    expect_failed(c, "an entry excused by neither run", p,
+                  f"FAIL {path} --target=x86_64-linux-gnu, clang --target=x86_64-linux-gnu: "
+                  "LAYOUT-DIFFERS: x86_64-linux-gnu sizeof struct S: excused no failure\n")
+    check(p.stdout.count("excused no failure") == 1, "an entry excused by neither run: once",
+          detail(p))
+
+
+def case_joined_options(c: Case) -> None:
+    # The joined forms of the options with a directory are passed on too.
+    path = c.write_input(
+        "// RUN: %subc --target=x86_64-linux-gnu -isystem%S/s -iquote%S/q -idirafter%S/a "
+        "-isysroot%S/r --sysroot %S/t -fsyntax-only -Xsubc-layout-asserts %s\n"
+        "struct S { int a; };\n")
+    log = os.path.join(c.tmp, "subc.txt")
+    p = c.run({"FAKE_SUBC_LOG": log}, inputs=[path])
+    expect_ok(c, "joined options", p)
+    with open(log) as f:
+        runs = [l.split()[1:] for l in f.read().splitlines() if l.split()[-1] == path]
+    options = [f"-isystem{c.tmp}/s", f"-iquote{c.tmp}/q", f"-idirafter{c.tmp}/a",
+               f"-isysroot{c.tmp}/r", "--sysroot", f"{c.tmp}/t"]
+    check(len(runs) == 2 and all(r[-1 - len(options):-1] == options for r in runs),
+          "joined options: both runs of subc get them", repr(runs))
+
+
+def case_environments(c: Case) -> None:
+    # subc gets the environment of the FileCheck tests, the compilers the caller's.
+    p = c.run({"FAKE_MODE": "check-env", "SDKROOT": "caller-sdk",
+               "MACOSX_DEPLOYMENT_TARGET": "10.9"})
+    expect_ok(c, "the environments of subc and of the compilers", p,
+              "x86_64-linux-gnu: gcc, clang --target=x86_64-linux-gnu\n")
+    check("types enumeration constants as C23" not in p.stdout,
+          "the environments: the probes answer as Clang 18", detail(p))
+
+
+def gone(pid: int) -> bool:
+    """Whether the process pid is gone within 5 seconds; kill it if not."""
+    for _ in range(50):
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return True
+        time.sleep(0.1)
+    os.kill(pid, 9)
+    return False
+
+
+def case_session_reaped(c: Case) -> None:
+    # A compiler that exits leaves nothing it started behind.
+    pid_file = os.path.join(c.tmp, "child.pid")
+    p = c.run({"FAKE_MODE": "orphan-child", "FAKE_CHILD_PID": pid_file})
+    expect_ok(c, "a compiler that leaves a child", p)
+    with open(pid_file) as f:
+        pid = int(f.read())
+    check(gone(pid), "the child of a compiler that exited is killed")
+
+
+def case_session_killed(c: Case) -> None:
+    # A compiler out of time is killed with the processes it started.
+    pid_file = os.path.join(c.tmp, "child.pid")
+    p = c.run({"FAKE_MODE": "hang-child", "FAKE_CHILD_PID": pid_file},
+              extra=["--timeout", "2"])
+    expect_failed(c, "a compiler out of time, with a child", p, "ran out of time (2.0 s)")
+    with open(pid_file) as f:
+        pid = int(f.read())
+    alive = True
+    for _ in range(50):
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            alive = False
+            break
+        time.sleep(0.1)
+    if alive:
+        os.kill(pid, 9)
+    check(not alive, "the child of a compiler out of time is killed")
+
+
+def case_worker_processes(c: Case) -> None:
+    # The inputs are checked by worker processes, not by the script's own process.
+    log = os.path.join(c.tmp, "subc.txt")
+    p = c.run({"FAKE_SUBC_LOG": log})
+    expect_ok(c, "worker processes", p)
+    with open(log) as f:
+        parents = {l.split()[0] for l in f.read().splitlines() if "-Xsubc-layout-asserts" in l}
+    check(bool(parents) and str(p.pid) not in parents,
+          "worker processes: subc is started by a worker", f"{p.pid} {parents}")
+
+
 def case_address_limit(c: Case) -> None:
     if not sys.platform.startswith("linux"):
         print("address_limit: skipped, the limit applies on Linux only")
         return
     p = c.run({"FAKE_MODE": "require-limit"})
     expect_ok(c, "subc and the compilers with a limited address space", p)
+    check("types enumeration constants as C23" not in p.stdout,
+          "a limited address space: the probes answer as Clang 18", detail(p))
 
 
 def case_sanitized_subc(c: Case) -> None:
@@ -312,6 +546,7 @@ def case_sanitized_subc(c: Case) -> None:
 
 CASES = [
     ("good", case_good),
+    ("type_lines_to_clang", case_type_lines_to_clang),
     ("recorded_disagreement", case_recorded_disagreement),
     ("unrecorded_failure", case_unrecorded_failure),
     ("disagreement_on_another_target", case_disagreement_on_another_target),
@@ -328,10 +563,21 @@ CASES = [
     ("no_reference_on_host", case_no_reference_on_host),
     ("by_capability", case_by_capability),
     ("mac", case_mac),
+    ("c23_enum_typing", case_c23_enum_typing),
     ("mac_without_reference", case_mac_without_reference),
     ("input_file", case_input_file),
     ("input_file_negative", case_input_file_negative),
+    ("input_file_mixed", case_input_file_mixed),
     ("input_file_without_target", case_input_file_without_target),
+    ("input_options", case_input_options),
+    ("input_unsupported_option", case_input_unsupported_option),
+    ("stale_layout_differs", case_stale_layout_differs),
+    ("stale_over_runs", case_stale_over_runs),
+    ("joined_options", case_joined_options),
+    ("environments", case_environments),
+    ("session_killed", case_session_killed),
+    ("session_reaped", case_session_reaped),
+    ("worker_processes", case_worker_processes),
     ("address_limit", case_address_limit),
     ("sanitized_subc", case_sanitized_subc),
 ]

@@ -260,7 +260,8 @@ static const StreamRow s_numberRows[] = {
      "INT_CONST 0b101 5 r2 | INT_CONST 0B11u 3 r2 u | "
      "INT_CONST 0b1000000000000000000000000000000000000000000000000000000000000000 "
      "9223372036854775808 r2",
-     "warning 1:1 binary integer literals are a GNU extension / warning 1:7 binary integer literals are a GNU extension / "
+     "warning 1:1 binary integer literals are a GNU extension / "
+     "warning 1:7 binary integer literals are a GNU extension / "
      "warning 1:13 binary integer literals are a GNU extension"},
     {"a binary prefix without digits", NULL, "0b", "INT_CONST 0b 0 r0 error",
      "error 1:1 invalid binary constant"},

@@ -52,6 +52,23 @@ void ParserFixture_initWith(
     const char *src,
     unsigned flags);
 
+/// ParserFixture_initWith() with the files #include finds (see PPFixture_setFiles()) and the
+/// preprocessor's observer of included files set before the parser starts.
+///
+/// \param f The fixture to initialize (must not be NULL).
+/// \param targetName The name of a known target.
+/// \param src The NUL-terminated source.
+/// \param flags PARSER_FIXTURE_* bits.
+/// \param files The files, ending with an entry whose name is NULL (see FILES()).
+/// \param observer The observer, or NULL for none.
+void ParserFixture_initFiles(
+    ParserFixture *f,
+    const char *targetName,
+    const char *src,
+    unsigned flags,
+    const PPTestFile *files,
+    const PPIncludeObserver *observer);
+
 /// Free a fixture.
 ///
 /// \param f The fixture (must not be NULL).

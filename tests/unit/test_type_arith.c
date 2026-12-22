@@ -84,8 +84,8 @@ static QualType td(ArithFixture *f, const char *text, QualType underlying) {
 ///   `long`, or for a packed one `unsigned char` or `signed char`.
 static QualType makeEnum(ArithFixture *f, bool negative, bool big, bool packed) {
   EnumValue values[2] = {
-      {negative ? UINT64_MAX : 1, negative ? UINT64_MAX : 0, false},
-      {UINT64_C(1) << 32, 0, false},
+      {negative ? UINT64_MAX : 1, negative ? UINT64_MAX : 0, false, false},
+      {UINT64_C(1) << 32, 0, false, false},
   };
   QualType types[2];
   EnumValue converted[2];

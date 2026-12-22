@@ -89,6 +89,9 @@ typedef struct Parser {
   ParserTokenObserver observer_;
   /// The context of \c observer_.
   void *observerContext_;
+  /// The preprocessor's observer of included files before Parser_init(), told of each event
+  /// after the parser and set again by Parser_done(); its functions are NULL for none.
+  PPIncludeObserver outerIncludeObserver_;
   /// DeclChunk[]: the derivations of the declarators being parsed, the innermost declarator's
   /// last.
   GrowableBuffer chunks_;
@@ -133,6 +136,11 @@ typedef struct Parser {
 /// when it becomes the parser's current token outside a skip (see Parser_skipUntil()), as Clang
 /// converts one only when it parses it.
 ///
+/// From here to Parser_done() the parser is the preprocessor's observer of included files
+/// (PP_setIncludeObserver()), comparing the `#pragma pack` value around each #include; it tells
+/// the observer set before it, if any, of each event in turn, and Parser_done() sets that one
+/// again.
+///
 /// \param p The parser to initialize (must not be NULL).
 /// \param ts The tokens of the translation unit (must not be NULL), none read yet; they must
 ///   outlive the parser.
@@ -140,8 +148,9 @@ typedef struct Parser {
 ///   the parser.
 void Parser_init(Parser *p, TokenStream *ts, Sema *sema);
 
-/// Free the parser's memory. The declarations and expressions it made stay valid as long as
-/// sema's arena.
+/// Free the parser's memory and set again the preprocessor's observer of included files that
+/// Parser_init() found. The declarations and expressions it made stay valid as long as sema's
+/// arena.
 ///
 /// \param p The parser (must not be NULL).
 void Parser_done(Parser *p);

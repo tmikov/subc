@@ -38,6 +38,8 @@ typedef struct PragmaPackState {
 typedef struct PragmaPackSlot {
   /// The label of the push, or NULL.
   const UniqString *label;
+  /// Where the pragma that pushed it names `pack`, or the `_Pragma` of an operator.
+  SMLoc pushLoc;
   /// The state when it was pushed.
   PragmaPackState state;
 } PragmaPackSlot;
@@ -112,12 +114,25 @@ void PragmaPack_includeEntered(PragmaPack *pp);
 /// At the end of the included file entered last, warn, as Clang does (WARN_PRAGMA_PACK), if it
 /// left the state other than it found it: `the current #pragma pack alignment value is modified
 /// in the included file` at the #include, with the note `previous '#pragma pack' directive that
-/// modifies alignment is here` at the pragma that gave the value.
+/// modifies alignment is here` at the pragma that gave the value. A file left that was not
+/// noted by PragmaPack_includeEntered() (one entered before the observer was set) is left
+/// without a warning.
 ///
-/// \param pp The state (must not be NULL), inside an included file.
+/// \param pp The state (must not be NULL).
 /// \param sm Receives the warning (must not be NULL).
 /// \param includeLoc Where the #include names the file.
 void PragmaPack_includeLeft(PragmaPack *pp, SourceMgr *sm, SMLoc includeLoc);
+
+/// At the end of the translation unit, warn, as Clang does (WARN_PRAGMA_PACK), at each push
+/// still on the stack, the newest first: `unterminated '#pragma pack (push, ...)' at end of
+/// file`; the newest with the note `did you intend to use '#pragma pack (pop)' instead of
+/// '#pragma pack()'?` at the pragma that gave the value in force when that value is the default
+/// one (`pack()` gives it, `pack(0)` does not), the note without a location when no pragma gave
+/// it.
+///
+/// \param pp The state (must not be NULL).
+/// \param sm Receives the warnings (must not be NULL).
+void PragmaPack_reportUnterminated(const PragmaPack *pp, SourceMgr *sm);
 
 /// \param pp The state (must not be NULL).
 /// \return the current value: 0 for no packing, else 1, 2, 4, 8 or 16.
