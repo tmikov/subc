@@ -508,7 +508,7 @@ static const ExprRow s_exprRows[] = {
     {"E238", NULL, "'\\303\\251' == 50089", T, "warning 1:5 multi-character character constant"},
     {"E239", NULL, "'\\u00e9' == 233", F,
      "error 1:5 character too large for enclosing character literal type"},
-    {"E240", NULL, "0b10 == 2", T, ""},
+    {"E240", NULL, "0b10 == 2", T, "warning 1:5 binary integer literals are a GNU extension"},
     {"E241", NULL, "'\\101' == 65", T, ""},
     {"E242", NULL, "'\\x' == 0", F,
      "error 1:6 \\x used with no following hex digits in character constant"},
@@ -552,14 +552,20 @@ static const ExprRow s_exprRows[] = {
     {"E272", NULL, "0 && 1 || 1 / 0", F, "error 1:17 division by zero in preprocessor expression"},
     {"E273", NULL, "0 && 9223372036854775807 + 1 || 9223372036854775807 * 2", T,
      "warning 1:57 integer overflow in preprocessor expression"},
-    // Binary constants, a GNU extension, as Clang accepts them.
-    {"E274", NULL, "0b11 == 3 && 0B101u == 5", T, ""},
+    // Binary constants, a GNU extension that Clang reports under -pedantic.
+    {"E274", NULL, "0b11 == 3 && 0B101u == 5", T,
+     "warning 1:5 binary integer literals are a GNU extension"
+     " / warning 1:18 binary integer literals are a GNU extension"},
     {"E275", NULL, "0b1000000000000000000000000000000000000000000000000000000000000000 > 0", T,
-     ""},
-    {"E276", NULL, "-1 < 0b0", T, ""},
+     "warning 1:5 binary integer literals are a GNU extension"},
+    {"E276", NULL, "-1 < 0b0", T, "warning 1:10 binary integer literals are a GNU extension"},
     {"E277", NULL, "0b", F, "error 1:5 invalid binary constant"},
-    {"E278", NULL, "0b12", F, "error 1:5 invalid binary constant"},
-    {"E279", NULL, "0b1e1", F, "error 1:5 invalid binary constant"},
+    {"E278", NULL, "0b12", F,
+     "warning 1:5 binary integer literals are a GNU extension"
+     " / error 1:5 invalid binary constant"},
+    {"E279", NULL, "0b1e1", F,
+     "warning 1:5 binary integer literals are a GNU extension"
+     " / error 1:5 invalid binary constant"},
 };
 
 /// Expressions after other lines: macro expansion in the expression and `defined`.

@@ -440,12 +440,17 @@ void Sema_finishDeclSpec(Sema *s, DeclSpec *ds) {
           "plain '_Complex' requires a type specifier; assuming '_Complex double'");
       ds->type = TST_DOUBLE;
     } else if (ds->type == TST_INT || ds->type == TST_CHAR) {
-      // Clang reports it at the type keyword; when the type is the int that `unsigned` or
-      // `long` implies, no keyword is written, and Clang reports nothing (measured).
-      if (ds->typeLoc) {
-        SourceMgr_reportWarning(
-            s->sm, ds->typeLoc, WARN_COMPLEX_INTEGER, "complex integer types are a GNU extension");
-      }
+      // Clang reports it at the type keyword, `int` or `char`. When the type is the int that
+      // `unsigned`, `long` or `short` implies, no keyword is written: the warning has no
+      // location, and so a system header does not silence it.
+      SourceMgr_reportDiagnostic(
+          s->sm,
+          &(DiagnosticInfo){
+              .kind = DIAG_KIND_WARNING,
+              .warningId = WARN_COMPLEX_INTEGER,
+              .message = "complex integer types are a GNU extension",
+              .primaryLoc = ds->typeLoc,
+              .noLocationPrefix = true});
     } else if (ds->type != TST_FLOAT16 && ds->type != TST_FLOAT && ds->type != TST_DOUBLE) {
       SourceMgr_reportError(
           s->sm, ds->complexLoc, "'_Complex %s' is invalid", TypeSpecType_name(ds->type));

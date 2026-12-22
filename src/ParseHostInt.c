@@ -114,9 +114,14 @@ static bool parseInt(SourceMgr *sm, SMRange r, ParsedInt *pi, bool *tooLarge) {
       return false;
     }
   } else if (*cur == '0' && cur + 1 != end && (cur[1] == 'b' || cur[1] == 'B')) {
-    // A binary constant: a GNU extension (C23 6.4.4.1), accepted as Clang accepts it.
+    // A binary constant: a GNU extension (C23 6.4.4.1). Clang reports it for a prefix followed
+    // by a binary digit, before it looks at the rest of the constant.
     res.radix = 2;
     cur += 2;
+    if (cur != end && digitValue(*cur, 2) >= 0) {
+      SourceMgr_reportWarning(
+          sm, r.start, WARN_GNU_BINARY_LITERAL, "binary integer literals are a GNU extension");
+    }
     if (cur == end) {
       SourceMgr_reportErrorWithRange(sm, (SMRange){r.start, cur}, "invalid binary constant");
       return false;

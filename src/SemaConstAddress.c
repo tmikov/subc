@@ -282,6 +282,47 @@ static void zeroValue(Evaluation *ev, QualType type, NodeResult *r) {
   ConstValue_convert(tt, &zero, type, &r->value, &d);
 }
 
+/// The value of a complex object with a braced initializer: `{}` is zero, `{x}` the real part (or
+/// the whole value, if \p x is complex), `{x, y}` the two parts.
+///
+/// \param ev The evaluation.
+/// \param list The initializer list, its values kept (see Sema_checkStaticInit()).
+/// \param type The complex type.
+/// \param r Receives the value.
+/// \return false if the evaluation kept no value of a part, or one cannot be converted.
+static bool complexOfParts(Evaluation *ev, const Init *list, QualType type, NodeResult *r) {
+  TypeTable *tt = ev->s->types;
+  QualType partType = ComplexType_element(type);
+  ConstValue parts[2];
+  for (unsigned i = 0; i < 2; ++i) {
+    const Init *part = i < Init_entryCount(list) ? Init_slot(list, i) : NULL;
+    ConstDetail d;
+    SemaConst_startDetail(&d);
+    ConstValue zero;
+    ConstValue_initInt(&zero, tt, TypeTable_builtin(tt, TY_INT), Int128_fromU64(0));
+    const ConstValue *v = &zero;
+    if (part) {
+      if (part->kind != INIT_EXPR || !part->value)
+        return false;
+      v = part->value;
+      if (QualType_kind(part->type) == TY_COMPLEX) {
+        r->hasValue = true;
+        r->value = *v;
+        r->value.type = type;
+        return true;
+      }
+    }
+    if (ConstValue_convert(tt, v, partType, &parts[i], &d) != CONST_PROBLEM_NONE)
+      return false;
+  }
+  r->hasValue = true;
+  if (QualType_isRealFloatingType(partType))
+    ConstValue_initComplexFloat(&r->value, tt, type, &parts[0].u.f, &parts[1].u.f);
+  else
+    ConstValue_initComplexInt(&r->value, tt, type, parts[0].u.i, parts[1].u.i);
+  return true;
+}
+
 /// Make \p a, the address of an object, designate the subobject of it that entries \p from to
 /// \p n of a path designate in another object of its type.
 ///
@@ -499,8 +540,12 @@ static bool readInit(
     SemaConst_noValue(r);
     return false;
   }
-  if (cur && cur->kind == INIT_LIST && !isAggregate(cur->type) &&
-      QualType_kind(cur->type) != TY_COMPLEX)
+  if (cur && cur->kind == INIT_LIST && QualType_kind(cur->type) == TY_COMPLEX) {
+    if (!complexOfParts(ev, cur, type, r))
+      SemaConst_recordFailure(ev, evaluated, loc);
+    return false;
+  }
+  if (cur && cur->kind == INIT_LIST && !isAggregate(cur->type))
     cur = Init_slot(cur, 0);
   if (!cur) {
     if (i < n)

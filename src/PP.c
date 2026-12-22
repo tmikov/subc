@@ -138,6 +138,7 @@ void PP_init(PP *pp, BumpAlloc *alloc, SourceMgr *sm, StringTable *identTable, S
   pp->lastLine_ = 0;
   pp->lastLineText_.start = pp->lastLineText_.end = NULL;
   memset(&pp->includeHandler_, 0, sizeof(pp->includeHandler_));
+  memset(&pp->includeObserver_, 0, sizeof(pp->includeObserver_));
   pp->fileHandle_ = 0;
   VarSizeVector_init(&pp->includeStack_, sizeof(PPIncludeEntry));
   memset(&pp->fileEndEol_, 0, sizeof(pp->fileEndEol_));

@@ -498,6 +498,53 @@ static void test_include_loc(void) {
   PPFixture_done(&f);
 }
 
+/// Where the observer of test_observer() logs its events.
+typedef struct ObserverLog {
+  /// The preprocessor's source manager.
+  SourceMgr *sm;
+  /// One "+" for each file entered, "-LINE:COLUMN" for each one left.
+  StringBuffer text;
+} ObserverLog;
+
+/// PPIncludeObserver::entered of test_observer().
+static void logEntered(void *context) {
+  ObserverLog *log = context;
+  StringBuffer_append(&log->text, "+");
+}
+
+/// PPIncludeObserver::left of test_observer().
+static void logLeft(void *context, SMLoc includeLoc) {
+  ObserverLog *log = context;
+  SourceBufferLineInfo where;
+  TEST_ASSERT(SourceMgr_getLineInfo(log->sm, includeLoc, &where), "the location is known");
+  StringBuffer_appendSprintf(
+      &log->text,
+      "-%zu:%zu",
+      where.logicalLineNo,
+      (size_t)(includeLoc - where.lineContents.data) + 1);
+}
+
+/// The observer is told of each file entered and left, at the #include that names it; not of one
+/// a guard keeps out.
+static void test_observer(void) {
+  PPFixture f;
+  PPFixture_initWithFiles(
+      &f,
+      FILES(FILE_("b.h", "#ifndef B\n#define B\n#include \"c.h\"\n#endif\n"), FILE_("c.h", "c\n")),
+      "#include \"b.h\"\n#define H \"c.h\"\n  #include H\n#include \"b.h\"\n");
+  ObserverLog log = {.sm = &f.tsm.sm};
+  StringBuffer_init(&log.text);
+  PP_setIncludeObserver(
+      &f.pp, &(PPIncludeObserver){.context = &log, .entered = logEntered, .left = logLeft});
+  StringBuffer out;
+  StringBuffer_init(&out);
+  PPFixture_run(&f, &out);
+  TEST_ASSERT(strcmp(log.text.data, "++-3:10-1:10+-3:12") == 0, "the events");
+  StringBuffer_done(&out);
+  StringBuffer_done(&log.text);
+  PPFixture_done(&f);
+}
+
 /// The handle given to PP_startFile() is the includer of the buffer's directives.
 static void test_start_file(void) {
   PPFixture f;
@@ -1111,6 +1158,7 @@ int test_pp_include_main(void) {
   PPFixture_runIsolated(test_system, "system headers");
   PPFixture_runIsolated(test_system_warning, "#warning in a system header");
   PPFixture_runIsolated(test_include_loc, "include locations");
+  PPFixture_runIsolated(test_observer, "the include observer");
   PPFixture_runIsolated(test_start_file, "PP_startFile()");
   PPFixture_runIsolated(test_handler_name, "the name reported by the handler");
   PPFixture_runIsolated(test_many_loads, "300 loads");

@@ -294,6 +294,12 @@ void TokenStream_registerPragmas(PP *pp);
 ///   outlive it.
 void TokenStream_init(TokenStream *ts, PP *pp, IdentTable *idents, const Target *target);
 
+/// \param ts The stream (must not be NULL).
+/// \return the preprocessor it reads.
+static inline PP *TokenStream_getPP(const TokenStream *ts) {
+  return ts->pp_;
+}
+
 /// Release the storage of the stream. The preprocessor is left as it is.
 ///
 /// \param ts The stream (must not be NULL).

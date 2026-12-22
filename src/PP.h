@@ -478,6 +478,8 @@ struct PP {
 
   /// The copy of the include handler; its \c find is NULL if none was set.
   PPIncludeHandler includeHandler_;
+  /// The copy of the include observer; its functions are NULL if none is set.
+  PPIncludeObserver includeObserver_;
   /// The handle of the file being lexed: the includer passed to find() for its #include
   /// directives, 0 if it has no file.
   uintptr_t fileHandle_;

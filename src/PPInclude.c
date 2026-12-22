@@ -59,6 +59,16 @@ static void fatalAndStop(PP *pp, SMLoc loc, SMRange range, StringBuffer *message
   stopAtFatal(pp);
 }
 
+void PP_setIncludeObserver(PP *pp, const PPIncludeObserver *observer) {
+  assert(pp != NULL && "pp cannot be NULL");
+  if (!observer) {
+    memset(&pp->includeObserver_, 0, sizeof(pp->includeObserver_));
+    return;
+  }
+  assert(observer->entered && observer->left && "an observer has both functions");
+  pp->includeObserver_ = *observer;
+}
+
 bool PP_findIncludeFile(
     PP *pp,
     StringRef name,
@@ -165,6 +175,7 @@ void PP_enterInclude(
     newEntry->value = import ? ONCE_MARK : NULL;
 
   PPIncludeEntry *entry = VarSizeVector_pushBack(&pp->includeStack_);
+  entry->includeLoc = SourceBuffer_getIncludeLoc(sb);
   entry->condBase = pp->condBase_;
   entry->handle = pp->fileHandle_;
   entry->identity = pp->fileIdentity_;
@@ -178,6 +189,8 @@ void PP_enterInclude(
   pp->guardState_ = PP_GUARD_START;
   pp->guardMacro_ = NULL;
   pp->atLineStart_ = true;
+  if (pp->includeObserver_.entered)
+    pp->includeObserver_.entered(pp->includeObserver_.context);
 }
 
 void PP_markFileOnce(PP *pp) {
@@ -209,9 +222,12 @@ bool PP_leaveFile(PP *pp) {
   pp->fileIdentity_ = entry->identity;
   pp->guardState_ = entry->guardState;
   pp->guardMacro_ = entry->guardMacro;
+  SMLoc includeLoc = entry->includeLoc;
   VarSizeVector_popBack(&pp->includeStack_);
   pp->atLineStart_ = true;
   pp->lexPending_ = false;
+  if (pp->includeObserver_.left)
+    pp->includeObserver_.left(pp->includeObserver_.context, includeLoc);
   return true;
 }
 

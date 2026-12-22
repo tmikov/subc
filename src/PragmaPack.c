@@ -20,6 +20,7 @@ void PragmaPack_init(PragmaPack *pp, const Target *target) {
 
 void PragmaPack_done(PragmaPack *pp) {
   free(pp->stack_);
+  free(pp->includes_);
   memset(pp, 0, sizeof(*pp));
 }
 
@@ -34,7 +35,7 @@ static void push(PragmaPack *pp, const UniqString *label) {
   }
   PragmaPackSlot *slot = &pp->stack_[pp->count_++];
   slot->label = label;
-  slot->value = pp->current_;
+  slot->state = pp->current_;
 }
 
 /// Pop one entry, or down to the newest entry with \p label (removing it too). A label that is
@@ -63,8 +64,20 @@ static void pop(PragmaPack *pp, SourceMgr *sm, SMLoc loc, const UniqString *labe
       i = pp->count_;
     }
   }
-  pp->current_ = pp->stack_[i - 1].value;
+  pp->current_ = pp->stack_[i - 1].state;
   pp->count_ = i - 1;
+}
+
+/// Set the current value, as `pack(N)` does, or as `pack()` resets it.
+///
+/// \param pp The state.
+/// \param loc Where the pragma is.
+/// \param set Whether a value is set; if not, the value is none.
+/// \param value The value; 0 if \p set is false.
+static void give(PragmaPack *pp, SMLoc loc, bool set, unsigned value) {
+  pp->current_.loc = loc;
+  pp->current_.value = value;
+  pp->current_.set = set;
 }
 
 void PragmaPack_apply(
@@ -83,10 +96,10 @@ void PragmaPack_apply(
   switch (action) {
   case PRAGMA_PACK_SET:
     assert(hasValue && "pack(N) has a value");
-    pp->current_ = value;
+    give(pp, loc, true, value);
     return;
   case PRAGMA_PACK_RESET:
-    pp->current_ = 0;
+    give(pp, loc, false, 0);
     return;
   case PRAGMA_PACK_SHOW:
     SourceMgr_reportWarning(
@@ -94,7 +107,7 @@ void PragmaPack_apply(
         loc,
         WARN_NONE,
         "value of #pragma pack(show) == %u",
-        pp->current_ ? pp->current_ : SHOW_DEFAULT);
+        pp->current_.value ? pp->current_.value : SHOW_DEFAULT);
     return;
   case PRAGMA_PACK_PUSH:
     push(pp, label);
@@ -111,9 +124,32 @@ void PragmaPack_apply(
     break;
   }
   if (hasValue)
-    pp->current_ = value;
+    give(pp, loc, true, value);
+}
+
+void PragmaPack_includeEntered(PragmaPack *pp) {
+  if (pp->includeCount_ == pp->includeCapacity_) {
+    pp->includeCapacity_ = pp->includeCapacity_ ? 2 * pp->includeCapacity_ : 8;
+    pp->includes_ = xrealloc(pp->includes_, pp->includeCapacity_ * sizeof(PragmaPackState));
+  }
+  pp->includes_[pp->includeCount_++] = pp->current_;
+}
+
+void PragmaPack_includeLeft(PragmaPack *pp, SourceMgr *sm, SMLoc includeLoc) {
+  assert(pp->includeCount_ != 0 && "an included file was entered");
+  const PragmaPackState *before = &pp->includes_[--pp->includeCount_];
+  if (before->set == pp->current_.set && before->value == pp->current_.value)
+    return;
+  DiagnosticInfo info = {
+      .kind = DIAG_KIND_WARNING,
+      .warningId = WARN_PRAGMA_PACK,
+      .message = "the current #pragma pack alignment value is modified in the included file",
+      .primaryLoc = includeLoc};
+  DiagnosticInfo_addSecondaryLoc(
+      &info, pp->current_.loc, "previous '#pragma pack' directive that modifies alignment is here");
+  SourceMgr_reportDiagnostic(sm, &info);
 }
 
 unsigned PragmaPack_current(const PragmaPack *pp) {
-  return pp->current_;
+  return pp->current_.value;
 }

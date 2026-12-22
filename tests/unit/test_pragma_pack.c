@@ -296,6 +296,68 @@ static void testDeepStack(const char *targetName) {
   PackFixture_done(&f);
 }
 
+/// Leave the included file entered last, at the #include of the next line, and check whether it
+/// is warned about: at that line, with the note at line \p noteLine.
+///
+/// \param f The fixture.
+/// \param noteLine The line of the pragma that gave the value, or 0 for no warning.
+static void leaveInclude(PackFixture *f, unsigned noteLine) {
+  unsigned line = f->line++;
+  PragmaPack_includeLeft(&f->pp, &f->tsm.sm, f->src + (line - 1) * PACK_LINE_LEN + 8);
+  if (noteLine == 0) {
+    expectNoWarning(f);
+    return;
+  }
+  TEST_ASSERT(TestSourceMgr_getDiagnosticCount(&f->tsm) == 2, "a warning and its note");
+  const CapturedDiagnostic *note = TestSourceMgr_getDiagnostic(&f->tsm, 1);
+  TEST_ASSERT(note->kind == DIAG_KIND_NOTE && note->line == noteLine, "the note's line");
+  TEST_ASSERT(
+      TestSourceMgr_hasWarningAt(
+          &f->tsm,
+          line,
+          9,
+          "the current #pragma pack alignment value is modified in the included file"),
+      "the warning's line and text");
+  TestSourceMgr_clearDiagnostics(&f->tsm);
+}
+
+/// An included file that leaves another state than it found is warned about: `pack(0)` is not
+/// the state of `pack()`, a push that sets nothing is no change.
+///
+/// \param target The target.
+static void testInclude(const char *target) {
+  PackFixture f;
+  PackFixture_init(&f, target);
+
+  PragmaPack_includeEntered(&f.pp);
+  unsigned set = apply(&f, PRAGMA_PACK_SET, true, 1, NULL);
+  leaveInclude(&f, set);
+
+  // Nested: the inner file changes nothing, the outer one does.
+  PragmaPack_includeEntered(&f.pp);
+  unsigned zero = apply(&f, PRAGMA_PACK_SET, true, 0, NULL);
+  PragmaPack_includeEntered(&f.pp);
+  apply(&f, PRAGMA_PACK_PUSH, false, 0, NULL);
+  apply(&f, PRAGMA_PACK_SET, true, 8, NULL);
+  apply(&f, PRAGMA_PACK_POP, false, 0, NULL);
+  leaveInclude(&f, 0);
+  // pack(0) over pack(1).
+  leaveInclude(&f, zero);
+
+  // pack(0) is a value set; pack() is none, as at the start of a translation unit.
+  apply(&f, PRAGMA_PACK_RESET, false, 0, NULL);
+  PragmaPack_includeEntered(&f.pp);
+  unsigned zeroAgain = apply(&f, PRAGMA_PACK_SET, true, 0, NULL);
+  leaveInclude(&f, zeroAgain);
+
+  apply(&f, PRAGMA_PACK_RESET, false, 0, NULL);
+  PragmaPack_includeEntered(&f.pp);
+  apply(&f, PRAGMA_PACK_SET, true, 2, NULL);
+  apply(&f, PRAGMA_PACK_RESET, false, 0, NULL);
+  leaveInclude(&f, 0);
+  PackFixture_done(&f);
+}
+
 int test_pragma_pack_main(void) {
   static const char *const kTargets[4] = {
       "x86_64-linux-gnu",
@@ -310,6 +372,7 @@ int test_pragma_pack_main(void) {
     testLabels(kTargets[i]);
     testPopUnknownLabel(kTargets[i], i < 2);
     testDeepStack(kTargets[i]);
+    testInclude(kTargets[i]);
   }
   return 0;
 }
