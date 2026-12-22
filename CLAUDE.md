@@ -53,8 +53,8 @@ cmake --install cmake-build-debug --prefix <dir>
 # each one set, for a reference compiler to compile), after the assertions if both are given.
 
 # Sweep the system headers: compare `subc -E` with a reference compiler on each header of the
-# C library and the kernel (not part of ctest; the script's own tests are, as `sweep_script` and
-# `sweep_parse_script`).
+# C library and the kernel (not part of ctest; the script's own tests are, as `sweep_script`,
+# `sweep_parse_script` and `sweep_inventory_script`).
 # `--native` runs subc with nothing but `-E`: its own macros and directories, which the
 # reference gets too (the directories from `subc -E -v`); `--cc clang` works too. For AArch64:
 # `--subc-arg=--target=aarch64-linux-gnu --cc aarch64-linux-gnu-gcc` (or `--cc "clang
@@ -267,9 +267,11 @@ cmake --build cmake-build-debug --target gen-templates
   files (headers, trees of directories) live under `tests/filecheck/Inputs/` and must not be
   named `*.check.c`. The runner sets `SDKROOT` to `Inputs/macos-bare-sdk` for every test and
   removes `MACOSX_DEPLOYMENT_TARGET`; `REQUIRES: macos` runs a test only on a Mac.
-- `tests/sweep/` - `test_sweep.py`, the tests of `utils/sweep-system-headers.py`, and
-  `test_sweep_parse.py`, those of its `--parse` mode, with `fake_pp.py`, a small preprocessor
-  that plays the reference compiler and subc, and for `--parse` compiles as a JSON file says.
+- `tests/sweep/` - `test_sweep.py`, the tests of `utils/sweep-system-headers.py`, and those of
+  its `--parse` mode: `test_sweep_parse.py`, how it runs and what it reports, and
+  `test_sweep_inventory.py`, what it wants from subc's output (`parse_case.py` is what the two
+  share). `fake_pp.py`, a small preprocessor, plays the reference compiler and subc, and for
+  `--parse` compiles as a JSON file says.
 - `tests/layout/` - `fixtures.txt`, records, typedefs, enumerations and objects in a line-based
   format (described in `utils/measure-layout.py`), and `expected.txt`, the same fixtures with
   the layouts GCC and Clang give them on the four targets (GCC's on Linux where the two differ,
