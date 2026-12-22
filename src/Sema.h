@@ -159,7 +159,8 @@ void Sema_done(Sema *s);
 
 /// Report an error whose text may quote types as Clang quotes them. The format is printf's,
 /// restricted to `%s`, `%d`, `%u`, `%llu`, `%zu` and `%%`, with `%T`, which takes a QualType and
-/// prints it quoted (see QualType_printQuoted()).
+/// prints it quoted (see QualType_printQuoted()). After a fatal error has silenced the
+/// diagnostics (SourceMgr_isSilenced()), nothing is formatted.
 ///
 /// \param s The state (must not be NULL).
 /// \param loc Where the error is.

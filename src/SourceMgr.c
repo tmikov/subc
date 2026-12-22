@@ -869,7 +869,7 @@ void SourceMgr_reportDiagnostic(SourceMgr *sm, const DiagnosticInfo *info) {
 }
 
 /// Format a message and report it as a diagnostic: the common part of the printf-style
-/// reporting functions.
+/// reporting functions; nothing is formatted once the diagnostics are silenced.
 ///
 /// \param sm The SourceMgr
 /// \param kind The diagnostic kind
@@ -888,6 +888,9 @@ static void reportFormatted(
     va_list args) {
   assert(sm != NULL && "sm cannot be NULL");
   assert(format != NULL && "format cannot be NULL");
+  // Dropped unformatted (see SourceMgr_reportDiagnostic()).
+  if (sm->silenced_)
+    return;
 
   StringBuffer message;
   StringBuffer_init(&message);

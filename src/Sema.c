@@ -184,6 +184,8 @@ static void formatWithTypes(StringBuffer *out, const char *format, va_list ap) {
 }
 
 void Sema_error(Sema *s, SMLoc loc, const char *format, ...) {
+  if (SourceMgr_isSilenced(s->sm))
+    return;
   StringBuffer msg;
   StringBuffer_init(&msg);
   va_list ap;
@@ -195,6 +197,8 @@ void Sema_error(Sema *s, SMLoc loc, const char *format, ...) {
 }
 
 void Sema_note(Sema *s, SMLoc loc, const char *format, ...) {
+  if (SourceMgr_isSilenced(s->sm))
+    return;
   StringBuffer msg;
   StringBuffer_init(&msg);
   va_list ap;
@@ -206,6 +210,8 @@ void Sema_note(Sema *s, SMLoc loc, const char *format, ...) {
 }
 
 void Sema_warning(Sema *s, SMLoc loc, WarningID id, const char *format, ...) {
+  if (SourceMgr_isSilenced(s->sm))
+    return;
   StringBuffer msg;
   StringBuffer_init(&msg);
   va_list ap;
