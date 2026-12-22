@@ -847,7 +847,7 @@ static void testBlocks(void) {
        "int",
        false,
        "error 1:29 block pointer to non-function type is invalid"},
-      {"void (^x)(int); void (^x)(const int);", "x", "void (^)(int)", false, ""},
+      {"void (^x)(int); void (^x)(const int);", "x", "void (^)(const int)", false, ""},
       {"void (^x)(); void (^x)(int);", "x", "void (^)(int)", false, ""},
       {"void (^x)(int); int (^x)(int);",
        "x",

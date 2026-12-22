@@ -493,10 +493,11 @@ bool QualType_compatible(QualType a, QualType b);
 /// \return whether \p t is a wildcard.
 bool QualType_compatibilityHashes(QualType t, uint64_t *full, uint64_t *reduced);
 
-/// The composite type of two compatible types (C11 6.2.7p3), canonical (without typedef
-/// sugar), with \p b preferred where C11 leaves a choice, as Clang 18 merges types. An array
-/// has the constant bound of either, else the variable or `[*]` bound of either (\p b's of two:
-/// `[*]` and `[n]` give `[*]` if \p b has it), else an unknown bound; a block pointer is to the
+/// The composite type of two compatible types (C11 6.2.7p3), with \p b preferred where C11 leaves a
+/// choice, as Clang 18 merges types, and with the typedef names of the side kept; a type made anew
+/// has none of its own, but its parts keep theirs. An array has the constant bound of either, else
+/// the variable or `[*]` bound of either (\p b's of two: `[*]` and `[n]` give `[*]` if \p b has
+/// it), else an unknown bound; a block pointer is to the
 /// composite function type; a function has the prototype of either, with the composite parameter
 /// types (of a transparent union and a type compatible with one of its members, the composite of
 /// that type and the member's, as in Clang); the parts are composite types; of an enumeration and
@@ -720,6 +721,12 @@ QualType TypeTable_usualArithmetic(TypeTable *tt, QualType a, QualType b);
 /// \return whether it is too large; false for an incomplete type and a function type.
 bool QualType_isTooLarge(QualType t);
 
+/// \param t A type.
+/// \return whether it is variably modified: a variable length array, or a pointer to or an array
+///   of a variably modified type. Known when the type is made: however long the chain of
+///   pointers and arrays, the question costs the same.
+bool QualType_isVariablyModified(QualType t);
+
 /// \param t A complete object type of constant size (see QualType_hasConstantSize()), not too
 ///   large (see QualType_isTooLarge()).
 /// \return its size in bytes, below TYPE_SIZE_LIMIT.
@@ -737,6 +744,10 @@ QualType PointerType_pointee(QualType t);
 ///   through).
 /// \return the canonical function type of the block.
 QualType BlockPointerType_pointee(QualType t);
+
+/// \param t A type whose canonical type is a block pointer type (a TY_ALIGNED one looked through).
+/// \return the function type pointed to with its sugar (see PointerType_pointeeAsWritten()).
+QualType BlockPointerType_pointeeAsWritten(QualType t);
 
 /// \param t A type whose canonical type is a pointer type (a TY_ALIGNED one looked through).
 /// \return the type pointed to with its sugar, as Clang's getPointeeType() gives it: the typedefs
@@ -993,8 +1004,8 @@ typedef bool (*TagNameTest)(const struct Decl *decl);
 /// \param t A type.
 /// \param isNamed Tells which tags can be named (must not be NULL).
 /// \param out Receives the text (initialized, must not be NULL).
-/// \return false, with nothing appended, if the spelling has a structure, union or enumeration
-///   without a tag or with one that \p isNamed refuses.
+/// \return false if the spelling has a structure, union or enumeration without a tag, written
+///   `struct (unnamed)`, or with one that \p isNamed refuses, so that it is no C.
 bool QualType_printTypeName(QualType t, TagNameTest isNamed, StringBuffer *out);
 
 /// Append \p t to \p out quoted as Clang quotes a type in diagnostics: `'int'`, and when typedef

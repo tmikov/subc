@@ -38,7 +38,7 @@ typedef struct Printer {
   /// To print a type name of C (see QualType_printTypeName()), tells whether a tag can be named;
   /// NULL to print as Clang does.
   TagNameTest isNamed;
-  /// Set, with \c isNamed, when the type has a tag that cannot be named: the text is of no use.
+  /// Set, with \c isNamed, when the type has a tag that cannot be named: the text is no C.
   bool unnamed;
 } Printer;
 
@@ -97,8 +97,8 @@ static void printQuals(unsigned quals, StringBuffer *out) {
 
 static void printWith(Printer *p, QualType t, StringBuffer *out);
 
-/// Append the name of a structure, union or enumeration type for a type name of C, or set
-/// Printer::unnamed if there is none.
+/// Append the name of a structure, union or enumeration type for a type name of C. If there is
+/// none, set Printer::unnamed and append `struct (unnamed)`, or the tag that cannot be used.
 ///
 /// \param p The printer, with \c isNamed.
 /// \param t The type.
@@ -111,10 +111,11 @@ static void printTagName(Printer *p, const Type *t, StringBuffer *out) {
     bool isElement = strcmp(tag->data, "__va_list_tag") == 0;
     StringBuffer_append(
         out, isElement ? "__typeof__((*(__builtin_va_list *)0)[0])" : "__builtin_va_list");
-  } else if (tag && p->isNamed(t->u.tag.decl)) {
-    StringBuffer_appendSprintf(out, "%s %s", TypeKind_tagKeyword(t->kind), tag->data);
   } else {
-    p->unnamed = true;
+    if (!tag || !p->isNamed(t->u.tag.decl))
+      p->unnamed = true;
+    StringBuffer_appendSprintf(
+        out, "%s %s", TypeKind_tagKeyword(t->kind), tag ? tag->data : "(unnamed)");
   }
 }
 
@@ -308,11 +309,8 @@ void QualType_print(QualType t, StringBuffer *out) {
 }
 
 bool QualType_printTypeName(QualType t, TagNameTest isNamed, StringBuffer *out) {
-  size_t length = out->length;
   Printer p = {.isNamed = isNamed};
   printWith(&p, t, out);
-  if (p.unnamed)
-    StringBuffer_remove(out, length, out->length - length);
   return !p.unnamed;
 }
 

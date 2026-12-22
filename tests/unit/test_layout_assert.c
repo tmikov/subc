@@ -8,6 +8,7 @@
 #include "test_common.h"
 
 #include <string.h>
+#include <time.h>
 
 /// The first line of every output.
 #define MARKER "# 1 \"subc-assertions\"\n"
@@ -112,9 +113,18 @@ checkAsserts(const char *target, const char *src, const char *diags, const char 
 /// The declaration of an object or a function once more.
 #define AGAIN(name, type) "extern __typeof__(" type ") " name "; /* type " name " */\n"
 
-/// The declared types of typedef names and members: as declared, by the typedef names; none with
-/// an unnamed structure, union or enumeration in it, directly or behind a pointer or a function,
-/// but one with a typedef name of it; a bit-field none; each typedef name once.
+/// The assertion of a typedef name whose type \p type cannot be written.
+#define PRESENT_NAME(name, type)                                                                  \
+  "_Static_assert(__builtin_types_compatible_p(" name ", " name "), \"name " name "\"); /* " type \
+  " */\n"
+
+/// The declaration once more of an object or a function whose type \p type cannot be written.
+#define PRESENT(name, type) "extern __typeof__(" name ") " name "; /* name " name ": " type " */\n"
+
+/// The declared types of typedef names and members: as declared, by the typedef names; with an
+/// unnamed structure, union or enumeration in it, directly or behind a pointer or a function,
+/// only that the typedef name is there, and nothing for a member; one with a typedef name of it
+/// like any other; a bit-field none; each typedef name once.
 static void testMemberTypes(void) {
   checkLines(
       true,
@@ -128,15 +138,17 @@ static void testMemberTypes(void) {
       "struct S { const T *t[2]; int b : 2; enum { K } k; union { PU u; }; struct { void *w; } v; "
       "};\n",
       "",
-      TYPE_NAME("size_t", "unsigned long") TYPE_MEMBER("T", "a", "size_t") TYPE_NAME("PT", "T *")
-          TYPE_NAME("T2", "T") TYPE_MEMBER("struct S", "t", "const T *[2]")
-              TYPE_MEMBER("struct S", "u", "PU") TYPE_MEMBER("struct S", "v.w", "void *")
-                  TYPE_IN("__typeof__(*(PU)0)", "b", "int", "PU *.b"));
+      TYPE_NAME("size_t", "unsigned long") PRESENT_NAME("T", "struct (unnamed)")
+          TYPE_MEMBER("T", "a", "size_t") TYPE_NAME("PT", "T *") TYPE_NAME("T2", "T")
+              PRESENT_NAME("PU", "struct (unnamed) *") PRESENT_NAME("FE", "enum (unnamed) (void)")
+                  TYPE_MEMBER("struct S", "t", "const T *[2]") TYPE_MEMBER("struct S", "u", "PU")
+                      TYPE_MEMBER("struct S", "v.w", "void *")
+                          TYPE_IN("__typeof__(*(PU)0)", "b", "int", "PU *.b"));
 }
 
 /// The objects and the functions: once, with the type of the last declaration; not an
-/// `overloadable` function; not with a tag of the prototype, even if a tag of the same name is
-/// declared later, nor with an unnamed structure; the array of `va_list` by its element.
+/// `overloadable` function; by its own type if that has a tag of the prototype, even if a tag of
+/// the same name is declared later, or an unnamed structure; the array of `va_list` by its element.
 static void testObjectTypes(void) {
   checkLines(
       true,
@@ -148,14 +160,19 @@ static void testObjectTypes(void) {
       "struct { int u; } var;\n"
       "int print(const char *, __builtin_va_list);\n"
       "extern _Thread_local int t;\n"
+      "static _Thread_local struct { int l; } *local[2];\n"
       "enum E { E0 = -1 } e;\n",
       NULL,
-      AGAIN("f", "int (int, const int *)") AGAIN("a", "int[3]") TYPE_MEMBER("struct Q", "q", "int")
-          AGAIN("p2", "void (struct Q *)") AGAIN(
+      AGAIN("f", "int (int, const int *)") AGAIN("a", "int[3]")
+          PRESENT("p", "void (struct Q *)") TYPE_MEMBER("struct Q", "q", "int")
+          AGAIN("p2", "void (struct Q *)") PRESENT("var", "struct (unnamed)") AGAIN(
               "print", "int (const char *, __typeof__((*(__builtin_va_list *)0)[0]) *)")
               "extern _Thread_local __typeof__(int) t; /* type t */\n"
+              "extern _Thread_local __typeof__(local) local; /* name local: struct (unnamed) *[2] "
+              "*/\n"
               "_Static_assert(((enum E)-1 < 0) == 1, \"signedness enum E\");\n" AGAIN("e", "enum E")
-                  TYPE_IN("__typeof__(var)", "u", "int", "var u"));
+                  TYPE_IN("__typeof__(var)", "u", "int", "var u")
+                  TYPE_IN("__typeof__(*local[0])", "l", "int", "local [0]*.l"));
   checkLines(
       true,
       "aarch64-linux-gnu",
@@ -602,7 +619,7 @@ static void testBitFields(void) {
       "const struct S subc_bit_1_1 = {.b = (unsigned __int128)1 << 1};\n"
       "const T subc_ones_2 = {.t = -1}; /* 0 1 T t: _Bool */\n"
       "const T subc_bit_2_0 = {.t = (unsigned __int128)1 << 0};\n"
-      "const __typeof__((*(A *)0)[0]) subc_ones_3 = {.z = -1}; /* 0 1 A [0].z */\n"
+      "const __typeof__((*(A *)0)[0]) subc_ones_3 = {.z = -1}; /* 0 1 A [0].z: enum (unnamed) */\n"
       "const __typeof__((*(A *)0)[0]) subc_bit_3_0 = {.z = (unsigned __int128)1 << 0};\n"
       "const __typeof__(((__typeof__((*(A *)0)[0]) *)0)->in[0]) subc_ones_4 = {.n = -1}; "
       "/* 7 1 A [0].in[0].n: unsigned int */\n"
@@ -640,11 +657,39 @@ static void testLinear(void) {
   for (int i = 0; i < 100; ++i)
     StringBuffer_appendSprintf(&src, "typedef T T%d;\n", i);
   assertSource("x86_64-linux-gnu", src.data, "", &out);
-  // T: 2 + 200; struct S: 2 + 200; each typedef: 3.
+  // T: 3 + 200; struct S: 2 + 200; each typedef: 3.
   printf("  %zu lines\n", lineCount(out.data));
-  TEST_ASSERT(lineCount(out.data) == 1 + 202 + 202 + 300, "each record asserted once");
+  TEST_ASSERT(lineCount(out.data) == 1 + 203 + 202 + 300, "each record asserted once");
   StringBuffer_done(&out);
   StringBuffer_done(&src);
+}
+
+/// A chain of typedef names, each of a pointer to the one before: the walk looks at each once, not
+/// at all those before it, whether a structure without a tag is at its end or not.
+static void testLinearChain(void) {
+  static const char *const kEnds[] = {"int", "struct { int m, b : 2; }"};
+  for (size_t i = 0; i < sizeof(kEnds) / sizeof(kEnds[0]); ++i) {
+    StringBuffer src, out;
+    StringBuffer_init(&src);
+    StringBuffer_init(&out);
+    StringBuffer_appendSprintf(&src, "typedef %s *T0;\n", kEnds[i]);
+    for (int n = 1; n < 8000; ++n)
+      StringBuffer_appendSprintf(&src, "typedef T%d *T%d;\n", n - 1, n);
+    ParserFixture f;
+    ParserFixture_init(&f, "x86_64-linux-gnu", src.data);
+    ParserFixture_parse(&f);
+    clock_t start = clock();
+    LayoutAssert_print(&f.sema, &out);
+    LayoutAssert_printBitFields(&f.sema, &out);
+    double seconds = (double)(clock() - start) / CLOCKS_PER_SEC;
+    printf("  a chain to %s: %.3f s\n", kEnds[i], seconds);
+    // The members, once: an offset and a type, a bit-field of three objects.
+    TEST_ASSERT(lineCount(out.data) == 1 + 3 * 8000 + 1 + i * 5, "the lines of the chain");
+    TEST_ASSERT(seconds < 0.5, "the time is linear in the length of the chain");
+    ParserFixture_done(&f);
+    StringBuffer_done(&out);
+    StringBuffer_done(&src);
+  }
 }
 
 int test_layout_assert_main(void) {
@@ -663,6 +708,7 @@ int test_layout_assert_main(void) {
   testErrors();
   testBitFields();
   testLinear();
+  testLinearChain();
   printf("\nAll LayoutAssert tests passed!\n");
   return 0;
 }

@@ -675,11 +675,6 @@ typedef enum VMFold {
 } VMFold;
 
 /// \param t A type.
-/// \return whether it is variably modified: a variable length array, or a pointer to or an array
-///   of a variably modified type.
-bool Sema_isVariablyModified(QualType t);
-
-/// \param t A type.
 /// \return whether it is a variable length array, or an array of arrays one of which is (Clang's
 ///   choice of `variable length array declaration not allowed at file scope` over `variably
 ///   modified type declaration not allowed at file scope`).

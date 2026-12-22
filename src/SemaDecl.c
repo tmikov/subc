@@ -277,7 +277,7 @@ static bool checkMain(Sema *s, const DeclSpec *ds, const Declarator *d, QualType
 static bool foldFileScopeType(Sema *s, DeclKind kind, const Declarator *d, QualType *type) {
   SMLoc loc = d->nameRange.start;
   if (kind == DECL_FUNCTION) {
-    if (!Sema_isVariablyModified(FunctionType_return(*type)))
+    if (!QualType_isVariablyModified(FunctionType_return(*type)))
       return true;
     SourceMgr_reportError(s->sm, loc, "function declaration cannot have variably modified type");
     return false;

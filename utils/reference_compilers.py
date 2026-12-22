@@ -62,8 +62,18 @@ SIMPLE_RE = re.compile(
     r'|\(unsigned long long\)\((\S+)\) == 0x[0-9a-f]+ULL && \(\(\4\) <= 0\) == [01], '
     r'(?:clang: )?value \4'
     r'|_Generic\((\S+), [A-Za-z_0-9 ]+: 1, default: 0\), clang(?:18|23)?: type \5')
-# An object or a function declared once more, which is an assertion of its type.
-DECLARED_RE = re.compile(r"extern (?:_Thread_local )?__typeof__\(.+\) (\S+); /\* (type \1) \*/")
+# An object or a function declared once more, which is an assertion of its type: the type, the name
+# and the message.
+DECLARED_RE = re.compile(r"extern (?:_Thread_local )?__typeof__\((.+)\) (\S+); /\* (type \2) \*/")
+# One whose type cannot be written, and the assertion of such a typedef name: the name, the message
+# and what the type is.
+PRESENT_RE = re.compile(r"extern (?:_Thread_local )?__typeof__\((\S+)\) \1; "
+                        r"/\* (name \1): (.+) \*/")
+PRESENT_NAME_RE = re.compile(r'_Static_assert\(__builtin_types_compatible_p\((\S+), \1\), '
+                             r'"(name \1)"\); /\* (.+) \*/')
+# The type in an assertion of a declared type; the type before it has no comma.
+TYPE_RE = re.compile(r'_Static_assert\(__builtin_types_compatible_p\([^,]+, (.+)\), '
+                     r'"type [^"]+"\);')
 # What GCC and Clang say of one whose type is not that of the declaration before it.
 CONFLICT_RE = re.compile(r"conflicting type|redeclar.* as different kind|with a different type"
                          r"|as different kind of symbol|thread-local declaration of ")
@@ -306,7 +316,7 @@ def ask_enum_typing(runner, chosen, workdir):
 # The output of subc
 
 ONES_RE = re.compile(r"^const .* subc_ones_(\d+) = .*; /\* (\d+) (\d+) (.*?) ([^\s:]+)"
-                     r"(?:: (.+))? \*/$")
+                     r": (.+) \*/$")
 BIT_RE = re.compile(r"^const .* subc_bit_(\d+)_(\d+) = .*;$")
 
 
@@ -338,6 +348,9 @@ def message_of(line):
     is not in one of the forms of src/LayoutAssert.h or asserts something else than it says."""
     m = DECLARED_RE.fullmatch(line)
     if m:
+        return m.group(3)
+    m = PRESENT_RE.fullmatch(line) or PRESENT_NAME_RE.fullmatch(line)
+    if m:
         return m.group(2)
     m = ASSERT_RE.fullmatch(line)
     if not m:
@@ -362,16 +375,25 @@ def message_of(line):
     return message if ok else None
 
 
+def type_of(line):
+    """The declared type that an assertion of subc gives, or None if it is not about one."""
+    for pattern, group in ((DECLARED_RE, 1), (TYPE_RE, 1), (PRESENT_RE, 3), (PRESENT_NAME_RE, 3)):
+        m = pattern.fullmatch(line)
+        if m:
+            return m.group(group)
+    return None
+
+
 class BitField:
     """A bit-field subc writes a group of objects for."""
 
-    def __init__(self, number, offset, width, record, path, type=None, place=None):
+    def __init__(self, number, offset, width, record, path, type, place=None):
         self.number = number  # of the group
         self.offset = offset  # of its lowest bit from the start of the object declared
         self.width = width
         self.record = record  # the name: `struct S`, a typedef name or an object
         self.path = path
-        self.type = type  # as subc spells it, or None if it has no name
+        self.type = type  # as subc spells it
         self.place = place or places(record, path)[0]  # the type in C and the path in it
         self.bits = []  # the bits of the value that have an object
 
@@ -394,8 +416,7 @@ class BitField:
             element, designator = designator.rsplit("[0].", 1)
             ty = f"__typeof__((({ty} *)0)->{element}[0])"
         value = "-1" if bit is None else f"(unsigned __int128)1 << {bit}"
-        declared = f": {self.type}" if self.type else ""
-        comment = f" /* {self.offset} {self.width} {self.record} {self.path}{declared} */" \
+        comment = f" /* {self.offset} {self.width} {self.record} {self.path}: {self.type} */" \
             if bit is None else ""
         return f"const {ty} {self.symbol(bit)} = {{.{designator} = {value}}};{comment}"
 

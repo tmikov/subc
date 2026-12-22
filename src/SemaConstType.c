@@ -43,23 +43,6 @@ bool Sema_checkAlignment(Sema *s, Expr *e, SMLoc loc, bool isAlignas, unsigned *
 // ---------------------------------------------------------------------------------------------
 // Variably modified types
 
-bool Sema_isVariablyModified(QualType t) {
-  for (;;) {
-    switch (QualType_kind(t)) {
-    case TY_POINTER:
-      t = PointerType_pointee(t);
-      break;
-    case TY_ARRAY:
-      if (ArrayType_bound(t) == ARRAY_BOUND_VARIABLE)
-        return true;
-      t = ArrayType_element(t);
-      break;
-    default:
-      return false;
-    }
-  }
-}
-
 bool Sema_isVariableLengthArray(QualType t) {
   for (; QualType_kind(t) == TY_ARRAY; t = ArrayType_element(t)) {
     if (ArrayType_bound(t) == ARRAY_BOUND_VARIABLE)
@@ -81,6 +64,9 @@ static QualType innerType(QualType t) {
 }
 
 VMFold Sema_foldVariablyModified(Sema *s, QualType t, QualType *fixed, ConstValue *bound) {
+  // Asked first: the walk below is as long as the type, and each declaration comes here.
+  if (!QualType_isVariablyModified(t))
+    return VM_FOLD_NONE;
   TypeTable *tt = s->types;
   // How many pointers and arrays lead to the innermost variable length array.
   size_t depth = 0, layerCount = 0;
@@ -90,8 +76,7 @@ VMFold Sema_foldVariablyModified(Sema *s, QualType t, QualType *fixed, ConstValu
     if (QualType_kind(cur) == TY_ARRAY && ArrayType_bound(cur) == ARRAY_BOUND_VARIABLE)
       layerCount = depth;
   }
-  if (!layerCount)
-    return VM_FOLD_NONE;
+  assert(layerCount && "a variably modified type has a variable length array");
   // Those layers, outermost first, and the type under them, which stays as it is.
   GrowableBuffer layers;
   GrowableBuffer_init(&layers, layerCount * sizeof(TypeLayer));

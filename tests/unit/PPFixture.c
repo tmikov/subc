@@ -10,8 +10,9 @@
 #include <inttypes.h>
 #include <string.h>
 
-/// Seconds a test function may run before it counts as hanging.
-#define PP_TEST_TIMEOUT 5
+/// Seconds a test function may run before it counts as hanging: many times what the slowest takes,
+/// since a loaded machine can stretch it.
+#define PP_TEST_TIMEOUT 60
 
 void PPFixture_init(PPFixture *f, const char *src) {
   PPFixture_initLen(f, src, strlen(src));

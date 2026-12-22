@@ -12,10 +12,10 @@ import sys
 from typing import List, Optional, Tuple
 
 import parse_case
-from parse_case import (A, A_ASSERTS, A_H, B, B_H, CLEAN, Case, D, D_CLEAN, D_H, ELEMENT, again,
-                        array, bits, check, config, declared, dropped, enum, expect, expect_kind,
-                        field, group, member, named, of, offset, record, signed, size, typed,
-                        typedef, value)
+from parse_case import (A, A_ASSERTS, A_H, B, B_H, CLEAN, Case, D, D_CLEAN, D_H, ELEMENT, VA_LIST,
+                        again, array, bits, check, config, declared, dropped, enum, expect,
+                        expect_kind, field, group, member, named, of, offset, record, signed, size,
+                        there, there_again, typed, typedef, value)
 
 import reference_compilers
 import sweep_inventory
@@ -31,7 +31,8 @@ def case_omitted(c: Case) -> None:
                     "sizeof enum E", "_Alignof enum E", "signedness enum E",
                     "type struct S a", "type struct S m[0].c", "type T e", "offsetof struct S a",
                     "offsetof struct S m", "offsetof struct S m[0].c", "offsetof T e", "value C1",
-                    "clang: type C1", "clang18: type W1", "clang23: type W1", "clang: type W2"):
+                    "clang: type C1", "clang18: type W1", "clang23: type W1", "clang: type W2",
+                    "name T"):
         expect_kind(f"no `{message}`", run(dropped(A["asserts"], f'"{message}"')), "omitted",
                     f"FAIL a.h: omitted: no assertion {message}")
     expect_kind("no value for Clang alone", run(dropped(A["asserts"], '"clang: value W2"')),
@@ -65,12 +66,16 @@ def case_omitted(c: Case) -> None:
 
 def case_excused(c: Case) -> None:
     """What nothing can name at the end of the text needs no assertion, if Clang says so."""
-    ast = A["ast"] + [typedef("Inc", of("no such record")), typedef("Fn"),
+    ast = A["ast"] + [typedef("Inc", text="struct I"), typedef("Fn"),
                       record("Proto", [field("p"), bits("q", 2)]), enum("Hidden", ["H1"]),
                       declared("Function", "uses", "void (struct Proto *)"),
-                      typedef("Fp", text="void (*)(struct Proto *)")]
-    asserts = A["asserts"] + [named("Fn", "int")] + size("Fp")
-    clean = CLEAN.replace(f"{A_ASSERTS} assertions", f"{A_ASSERTS + 3} assertions")
+                      typedef("Fp", text="void (*)(struct Proto *)"),
+                      enum("Wrap", ["X1", "X2"])]
+    asserts = A["asserts"] + [named("Inc", "struct I"), named("Fn", "int"),
+                              there_again("uses", "void (struct Proto *)")] + size("Fp") \
+        + [there("Fp", "void (*)(struct Proto *)")] + size("enum Wrap") \
+        + [value("X1"), typed("X1"), value("X2"), typed("X2")]
+    clean = CLEAN.replace(f"{A_ASSERTS} assertions", f"{A_ASSERTS + 12} assertions")
     unknown = {"sizeof(Inc)": "invalid application of 'sizeof' to an incomplete type 'Inc'",
                "sizeof(Fn)": "invalid application of 'sizeof' to a function type",
                "sizeof(struct Proto)": "invalid application of 'sizeof' to an incomplete type 'x'",
@@ -79,7 +84,10 @@ def case_excused(c: Case) -> None:
                "(((struct Proto *)0)->p)": "incomplete definition of type 'struct Proto'",
                "(void (struct Proto *)) uses;": "conflicting types for 'uses'",
                "(Fp, void (*)(struct Proto *))": "static assertion failed due to requirement",
+               "sizeof(enum Wrap) >= 0 && (X2) > (X1)": "static assertion failed",
                "(H1)": "use of undeclared identifier 'H1'"}
+
+    all_asserts = asserts
 
     def run(errors: dict, **changes):
         return c.run({"h_a": config(A, asserts=asserts, ast=ast,
@@ -101,6 +109,7 @@ def case_excused(c: Case) -> None:
                "(((struct Proto *)0)->p)": "no assertion type struct Proto p",
                "(void (struct Proto *)) uses;": "no assertion type uses",
                "(Fp, void (*)(struct Proto *))": "no assertion type Fp",
+               "sizeof(enum Wrap) >= 0 && (X2) > (X1)": "no assertion signedness enum Wrap",
                "(H1)": "no assertion clang: type H1"}
     for word, line in lacking.items():
         some = {k: v for k, v in unknown.items() if k != word}
@@ -108,6 +117,12 @@ def case_excused(c: Case) -> None:
                     f"FAIL a.h: omitted: {line}")
         some[word] = "attempt to use a poisoned identifier"
         expect_kind(f"another error for {word}", run(some), "omitted")
+    # Nothing excuses a name of file scope that is not there at all.
+    for name in ("Fp", "uses"):
+        asserts = [l for l in all_asserts if f"name {name}" not in l]
+        expect_kind(f"no line for {name}", run(unknown), "omitted",
+                    f"FAIL a.h: omitted: no assertion type {name}")
+    asserts = all_asserts
     for action in ("kill", "tool", "early", "quiet"):
         expect_kind(f"the questions: {action}", run(unknown, questions=action), "oracle")
 
@@ -122,9 +137,10 @@ def case_types(c: Case) -> None:
     expect("declared types", run(), 0, D_CLEAN, absent=("unnameable",))
     for message in ("type L", "type object", "type function", "type struct R n",
                     "offsetof Arr [0].k", "type Arr [0].k", "offsetof Ptr *.p", "type Ptr *.p",
-                    "offsetof table [0].id", "type table [0].id"):
+                    "offsetof table [0].id", "type table [0].id", "name Arr", "name table",
+                    "name hidden"):
         mark = f"/* {message} */" if message in ("type object", "type function") else \
-            f'"{message}"'
+            f"/* {message}:" if message in ("name table", "name hidden") else f'"{message}"'
         expect_kind(f"no `{message}`", run(asserts=dropped(D["asserts"], mark)), "omitted",
                     f"FAIL a.h: omitted: no assertion {message}")
         expect_kind(f"GCC refutes `{message}`", run(gcc={"refutes": [message]}), "layout",
@@ -133,11 +149,41 @@ def case_types(c: Case) -> None:
                f"DISAGREE a.h: clang 18.1.3: assertion failed: {message}", absent=("FAIL a.h",))
     expect_kind("no objects of a bit-field of an array's element", run(objects=[]), "omitted",
                 "FAIL a.h: omitted: no objects of the bit-field Arr [0].b")
-    for of_type, says in ((": int", "int"), ("", "None")):
-        expect_kind(f"a bit-field of the type {says}", run(objects=group(
-            0, "Arr", "[0].b", 0, 3, ELEMENT, "b", of_type)), "omitted",
-            f"FAIL a.h: omitted: bit-field Arr [0].b: subc gives it the type {says}, Clang's AST "
-            "unsigned int")
+    # A type that a compiler takes for the declared one, since the two are compatible.
+    expect_kind("a bit-field of another type",
+                run(objects=group(0, "Arr", "[0].b", 0, 3, ELEMENT, "b", ": int")), "layout",
+                "FAIL a.h: layout: bit-field Arr [0].b: int, but Clang's AST has unsigned int")
+    for right, wrong, says in (
+            (again("function", f"int (L, {VA_LIST})"), again("function", "int ()"),
+             f"type function: int (), but Clang's AST has int (L, {VA_LIST})"),
+            ("__typeof__(L) object", "__typeof__(long) object",
+             "type object: long, but Clang's AST has L"),
+            ("(L, long)", "(L, signed)", "type L: signed, but Clang's AST has long"),
+            (", L *)", ", L[])", "type struct R n: L[], but Clang's AST has L *"),
+            ("->k), L)", "->k), long)", "type Arr [0].k: long, but Clang's AST has L"),
+            ("name table: const struct (unnamed)[1]", "name table: struct (unnamed)[1]",
+             "name table: struct (unnamed)[1], but Clang's AST has const struct (unnamed)[1]"),
+            ("/* struct (unnamed) * */", "/* struct (unnamed) */",
+             "name Ptr: struct (unnamed), but Clang's AST has struct (unnamed) *"),
+            ("(struct (unnamed) *)", "(union (unnamed) *)", "name hidden: int (union (unnamed) *), "
+             "but Clang's AST has int (struct (unnamed) *)")):
+        asserts = [l.replace(right, wrong) for l in D["asserts"]]
+        expect_kind(f"a compatible type: {says}", run(asserts=asserts), "layout",
+                    f"FAIL a.h: layout: {says}")
+    # Only a function that Clang knows has a type of its own there.
+    line = again("copy", "Size (void *restrict, const void *restrict, Size)")
+    own = "unsigned long (void *, const void *, unsigned long)"
+    size_type = typedef("Size", text="unsigned long")
+    for what, ty, attributes, kind in (("the builtin's type", own, ["Builtin"], ""),
+                                       ("another function's", own, [], "layout"),
+                                       ("a wrong type", own.replace("const ", ""), ["Builtin"],
+                                        "layout")):
+        result = run(asserts=D["asserts"] + size("Size") + [named("Size", "unsigned long"), line],
+                     ast=D["ast"] + [size_type, declared("Function", "copy", ty, *attributes)])
+        if kind:
+            expect_kind(what, result, kind)
+        else:
+            expect(what, result, 0)
     # An error that is not about the type is no answer.
     for error in ("unknown type name 'L'", "'L' is unavailable"):
         expect_kind(f"a declaration with the error `{error}`",
@@ -163,11 +209,14 @@ def case_unnameable(c: Case) -> None:
     ast = A["ast"] + [record(None, [field("x"), field("y"), bits("z", 2)], "h_a"),
                       declared("Var", "v", "struct (unnamed struct at @h_a@) *(*)(void)")]
     total = "unnameable: 2 members and 1 bit-fields are in records that nothing names"
-    expect("records nothing names", c.run({"h_a": config(A, ast=ast)}), 0, CLEAN, total,
+    says = config(A, ast=ast, asserts=A["asserts"] + [
+        there_again("v", "struct (unnamed) *(*)(void)")])
+    expect("records nothing names", c.run({"h_a": says}), 0,
+           CLEAN.replace(f"{A_ASSERTS} assertions", f"{A_ASSERTS + 1} assertions"), total,
            absent=("unnameable in",))
     c.header("b.h", B_H)
     expect("records nothing names, with -v",
-           c.run({"h_a": config(A, ast=ast), "h_b": B}, extra=["-v"]), 0, total,
+           c.run({"h_a": says, "h_b": B}, extra=["-v"]), 0, total,
            "unnameable in a.h: x, y, z (bit-field)", absent=("unnameable in b.h",))
 
 
@@ -240,15 +289,52 @@ def case_inventory(c: Case) -> None:
                               (" *(*)(void)", None)):
         found = sweep_inventory.steps_of(declarator)
         check(f"inventory: the steps of `{declarator}`", found == steps, repr(found))
+    # The types as subc writes them.
+    for spelled, wanted in (
+            ("int (int, int (*)[n][3])", "int (int, int (*)[*][3])"),
+            ("int (*)[n[0] + 1]", "int (*)[*]"), ("int[*]", "int[*]"), ("char[]", "char[]"),
+            ("void (int) __attribute__((noreturn))", "void (int)"),
+            ("void (*(int))(void) __attribute__((noreturn))", "void (*(int))(void)"),
+            ("struct __va_list_tag *", VA_LIST), ("enum R::" + unnamed("u1")[7:], "enum (unnamed)"),
+            ("typeof (x) *", None), ("struct typeof_s", "struct typeof_s")):
+        found = sweep_inventory.spelling({"qualType": spelled})
+        check(f"inventory: the type {spelled}", found == wanted, repr(found))
+    found = sweep_inventory.spelling({"qualType": "typeof(x)", "desugaredQualType": "long"})
+    check("inventory: the type behind a `typeof`", found == "long", repr(found))
+    # A structure without a tag by its first typedef name, but not another of that tag; typedef
+    # names looked through for a function that Clang knows.
+    ast = [typedef("T", of("u1"), "struct T"), typedef("I", text="int"), typedef("J", text="I"),
+           typedef("F", text="struct F"), typedef("P", text="int *")]
+    inv = sweep_inventory.Inventory(json.dumps({"inner": ast}), text)
+    for found, wanted, is_builtin, same in (
+            ("struct (unnamed) *", "struct T *", False, True),
+            ("struct (unnamed) *", "struct U *", False, False),
+            ("struct (unnamed) *", "union T *", False, False),
+            ("struct T *", "struct T *", False, True), ("int", "enum T", False, False),
+            ("char *const [2]", "char *const[2]", False, True), ("unsigned int", "unsignedint",
+                                                                 False, False),
+            ("J (J, F *restrict)", "int (I, struct F *)", True, True),
+            ("J (J, F *restrict)", "int (I, struct F *)", False, False),
+            ("P", "int *", True, False), ("anything", None, False, True)):
+        check(f"inventory: {found} {'is' if same else 'is not'} {wanted}, {is_builtin}",
+              inv.same_type(found, wanted, is_builtin) == same)
+    # Whether a constant wrapped: those with a value are not compared.
+    node = enum("W", ["A", "B", "C", "D"])
+    node["inner"][2]["inner"] = [{"kind": "FullComment"}, {"kind": "ConstantExpr", "value": "1"}]
+    node["inner"][3]["inner"] = [{"kind": "FullComment"}, {"kind": "DeprecatedAttr"}]
+    found = sweep_inventory.Inventory.wrap_question(node)
+    check("inventory: the question about a wrapped constant", found ==
+          '_Static_assert(sizeof(enum W) >= 0 && (B) > (A) && (D) > (C), "");', found)
     # Two structures with one tag, one of them of a prototype: a member of either is known.
     two = [record("P", [field("x")]), {**record("P", [field("y")]), "id": "other"}]
     inv = sweep_inventory.Inventory(json.dumps({"inner": two}), text)
-    missing, wrong, unknown = inv.compare(["sizeof struct P", "_Alignof struct P",
-                                           "offsetof struct P x", "type struct P x"], [])
+    missing, wrong, different, unknown = inv.compare(
+        {"sizeof struct P": None, "_Alignof struct P": None, "offsetof struct P x": None,
+         "type struct P x": "int"}, [])
     check("inventory: two definitions of a tag",
           [m.text for m in missing] == ["no assertion offsetof struct P y",
                                         "no assertion type struct P y"]
-          and not wrong and not unknown, repr([m.text for m in missing]))
+          and not wrong and not different and not unknown, repr([m.text for m in missing]))
     for what, nodes in (("no width", [record("S", [{**bits("b", 1), "inner": []}])]),
                         ("no record at a place", [record("S", [field("m", unnamed("u1"))])]),
                         ("no type of an anonymous member", [record("S", [field(None, "?")])])):
@@ -270,7 +356,9 @@ def case_forms(c: Case) -> None:
     right = [size("struct S")[0], size("T")[1], signed("enum E"), value("C"), value("C", "clang: "),
              typed("C"), typed("C", "clang23: "), offset("struct S", "a[0].b"), named("T", "int"),
              named("F", "int (*(void))(char, ...)"), again("f", "void (int (*)(void))"),
-             "extern _Thread_local __typeof__(int) t; /* type t */"]
+             "extern _Thread_local __typeof__(int) t; /* type t */",
+             there("T", "struct (unnamed) *"), there_again("x", "struct (unnamed) (*)(void)"),
+             "extern _Thread_local __typeof__(x) x; /* name x: enum (unnamed) */"]
     right += member("struct S", "a.b", "int[2]") + member("T", "a", "T *")
     right += member("A", "[0][0].b", "int", element, "b")
     right += member("P", "**.b[0].c", "int", "__typeof__(**(P)0)", "b[0].c")
@@ -294,18 +382,30 @@ def case_forms(c: Case) -> None:
              again("f", "int (void)").replace(" f;", " f = 0;"),
              again("f", "int").replace("extern", "static"), again("f", "int").split(" /*")[0],
              offset("struct S", "a").replace("== 0", "== 0 || 1"), '_Static_assert(1, "type T");',
-             "int x;", ""]
+             "int x;", "", there("T", "int").replace('"name T', '"name U'),
+             there("T", "int").replace("(T, T)", "(T, U)"), there("T", "int").split(" /*")[0],
+             there_again("x", "int").replace("(x)", "(y)"), there_again("x", "int")[:-3],
+             there_again("x", "int").replace(" x;", " y;")]
     for line in wrong:
         found = reference_compilers.message_of(line)
         check(f"no assertion: {line}", found is None, repr(found))
-    # The objects of a bit-field: the type is optional; the path starts at the name declared.
+    for line, ty in ((right[5], None), (named("T", "int (int, long)"), "int (int, long)"),
+                     (member("A", "[0][0].b", "int[2]", element, "b")[1], "int[2]"),
+                     (again("f", "int (*(void))[2]"), "int (*(void))[2]"),
+                     (there("T", "struct (unnamed) *"), "struct (unnamed) *"),
+                     (there_again("x", "struct (unnamed) *"), "struct (unnamed) *")):
+        found = reference_compilers.type_of(line)
+        check(f"the type in: {line}", found == ty, repr(found))
+    # The objects of a bit-field: the path starts at the name declared.
     lines = group(0, "A", "[0][0].b", 3, 2, element, "b", ": unsigned int") \
-        + group(1, "v", "in[0].c", 3, 1, "__typeof__(((__typeof__(v) *)0)->in[0])", "c", "")
+        + group(1, "v", "in[0].c", 3, 1, "__typeof__(((__typeof__(v) *)0)->in[0])", "c",
+                ": enum (unnamed)")
     fields, bad = reference_compilers.parse_bit_fields(lines)
     check("objects: their fields", not bad and [(f.message(), f.type, f.missing_bits())
           for f in fields] == [("bit-field A [0][0].b", "unsigned int", []),
-                               ("bit-field v in[0].c", None, [])], repr(bad))
-    for old, new in (("[0][0].b", "[0].b"), ("(*(A *)0)", "(*(B *)0)"), ("*)0)->in", "*)0)->on")):
+                               ("bit-field v in[0].c", "enum (unnamed)", [])], repr(bad))
+    for old, new in ((": unsigned int", ""), ("[0][0].b", "[0].b"),
+                     ("(*(A *)0)", "(*(B *)0)"), ("*)0)->in", "*)0)->on")):
         bad = reference_compilers.parse_bit_fields([l.replace(old, new) for l in lines])[1]
         check(f"objects: `{new}` for `{old}`", bad != [])
 

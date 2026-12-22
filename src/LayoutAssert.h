@@ -21,7 +21,9 @@
 ///     _Static_assert(__builtin_offsetof(X, path) == N, "offsetof X path");
 ///     _Static_assert(__builtin_types_compatible_p(X, T), "type X");
 ///     _Static_assert(__builtin_types_compatible_p(__typeof__(((X *)0)->path), T), "type X path");
+///     _Static_assert(__builtin_types_compatible_p(X, X), "name X"); /* U */
 ///     extern __typeof__(T) NAME; /* type NAME */
+///     extern __typeof__(NAME) NAME; /* name NAME: U */
 ///     _Static_assert((unsigned long long)(C) == 0x...ULL && ((C) <= 0) == B, "value C");
 ///     _Static_assert(_Generic(C, type: 1, default: 0), "clang: type C");
 ///
@@ -56,20 +58,32 @@
 ///
 /// T is the type as declared, by the typedef names it was declared with (see
 /// QualType_printTypeName()): each of those has an assertion of its own, so that together they
-/// lead to built-in types and tags. A type with an unnamed structure, union or enumeration in it
-/// cannot be written, nor one with a tag declared in a prototype, and has no assertion. As
-/// `__builtin_types_compatible_p` does, the assertions ignore the outermost qualifiers of a type.
-/// Each object and each function is declared once more instead, at the last of its declarations,
-/// with the type of that one (the composite type, completed; `_Thread_local` if it is): C requires
-/// a compatible type, qualifiers included, and a declaration is no use of the name, which an
-/// `unavailable` one would not allow. An `overloadable` function is not: each of its declarations
-/// needs the attribute.
+/// lead to built-in types and tags. As `__builtin_types_compatible_p` does, the assertions ignore
+/// the outermost qualifiers of a type. Each object and each function is declared once more instead,
+/// at the last of its declarations, with the type of that one (the composite type, completed;
+/// `_Thread_local` if it is): C requires a compatible type, qualifiers included, and a declaration
+/// is no use of the name, which an `unavailable` one would not allow. An `overloadable` function is
+/// not: each of its declarations needs the attribute.
 ///
-/// The output is linear in the source but for two cases: a line repeats the path of its member
-/// twice, so the members of unnamed records nested in each other (`struct { struct { ... } m; }
-/// m;`) take text that grows with the depth times the length of the path, quadratic in the
-/// depth, which the parser's bracket limit bounds; and the declarators that share a `__typeof__`
-/// each repeat its type.
+/// A type with an unnamed structure, union or enumeration in it cannot be written, nor one with a
+/// tag declared in a prototype. A member of such a type has no assertion of its type. A typedef
+/// name, an object or a function has one that it is there, the lines with `name`, which hold
+/// whatever its type is. U is the type as T would be, with `struct (unnamed)` for a structure
+/// without a tag: no C, but to be compared with the reference's own words. So is T: a compiler
+/// confirms that it is compatible with the reference's type, not that it is the same (`int ()`
+/// for `int (int)`, `int[]` for `int[3]`, `unsigned int` for an enumeration).
+///
+/// The time to write either output is linear in the number of the declarations and the length of
+/// the text. So it is for a chain of typedef names, each of a pointer to the one before: one line
+/// for each name, and if the chain ends at an unnamed record, the lines of its members once more,
+/// by the way from the first name alone. The text is linear in the source but for three cases:
+///
+/// - unnamed records nested in each other (`struct { struct { ... } m; } m;`): each line has the
+///   path of its member, twice, so the text is quadratic in the depth, which the parser's bracket
+///   limit bounds;
+/// - an unnamed record behind many arrays and pointers in one declaration
+///   (`struct { ... } ***v[2][2];`): the line of each member has the whole way to it;
+/// - several declarators after one `__typeof__`: the line of each has its type.
 ///
 /// Each enumeration constant, whether its enumeration has a name or not, gets its value (its low
 /// 64 bits and whether it is at most 0, which together tell every value of up to 64 bits apart)
@@ -121,12 +135,12 @@
 /// set, then `subc_bit_N_I` for each bit I of its width, with that bit of the value alone set.
 /// The comment of the first gives the offset of the field's lowest bit from the start of the
 /// object declared, in bits; its width; the name of the type and the path of the field, as the
-/// assertions spell them; and, if it can be written, the T of the field, which no assertion
-/// checks (`__typeof__` takes no bit-field). The object is of the type the assertions use, or,
-/// where the path goes through arrays of unnamed records, of the type of the element at the last
-/// `[0]` before the field, the designator being the rest of the path: an initializer cannot
-/// designate an element of a zero-length array, nor, for every compiler, of a flexible one. The
-/// place of the element in the type named is what the assertions check.
+/// assertions spell them; and the T or the U of the field, which no assertion checks (`__typeof__`
+/// takes no bit-field). The object is of the type the assertions use, or, where the path goes
+/// through arrays of unnamed records, of the type of the element at the last `[0]` before the
+/// field, the designator being the rest of the path: an initializer cannot designate an element of
+/// a zero-length array, nor, for every compiler, of a flexible one. The place of the element in the
+/// type named is what the assertions check.
 ///
 /// A group has one line per bit of the width and one more, up to 129, each with the path of the
 /// field, so this text is much longer than the declarations it is for (some 250 times for

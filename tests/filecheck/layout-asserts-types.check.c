@@ -4,10 +4,11 @@
 // The declared types: an assertion for each typedef name and each named member that is not a
 // bit-field, and each object and function declared once more, with the type as declared; and the
 // signedness of each enumeration with a tag. What has an unnamed structure, union or enumeration
-// in its type, or the tag of a prototype, has none. The structures without a tag that only a
-// typedef name of an array or a pointer, or an object, leads to come after everything else, their
-// types written with `__typeof__`. tests/layout/check_layout_assertions.py compiles them after
-// this file's preprocessed text with GCC and Clang.
+// in its type, or the tag of a prototype, has only a line that it is there, with the type in the
+// comment, and a member none. The structures without a tag that only a typedef name of an array or
+// a pointer, or an object, leads to come after everything else, their types written with
+// `__typeof__`. tests/layout/check_layout_assertions.py compiles them after this file's
+// preprocessed text with GCC and Clang.
 
 typedef unsigned long size_t;
 struct S {
@@ -105,6 +106,7 @@ typedef struct { int t; } Other[2], First;
 // CHECK-NEXT: _Static_assert(_Generic(K1, int: 1, default: 0), "clang: type K1");
 // CHECK-NEXT: _Static_assert(sizeof(N) == 16, "sizeof N");
 // CHECK-NEXT: _Static_assert(_Alignof(N) == 8, "_Alignof N");
+// CHECK-NEXT: _Static_assert(__builtin_types_compatible_p(N, N), "name N"); /* struct (unnamed) */
 // CHECK-NEXT: _Static_assert(__builtin_offsetof(N, m) == 0, "offsetof N m");
 // CHECK-NEXT: _Static_assert(__builtin_types_compatible_p(__typeof__(((N *)0)->m), int), "type N m");
 // CHECK-NEXT: _Static_assert(__builtin_offsetof(N, s) == 8, "offsetof N s");
@@ -151,6 +153,7 @@ typedef struct { int t; } Other[2], First;
 // CHECK-NEXT: _Static_assert(_Generic(U0, int: 1, default: 0), "clang: type U0");
 // CHECK-NEXT: _Static_assert(sizeof(UE) == 4, "sizeof UE");
 // CHECK-NEXT: _Static_assert(_Alignof(UE) == 4, "_Alignof UE");
+// CHECK-NEXT: _Static_assert(__builtin_types_compatible_p(UE, UE), "name UE"); /* enum (unnamed) */
 // CHECK-NEXT: _Static_assert(__builtin_types_compatible_p(Inc, struct Incomplete), "type Inc");
 // CHECK-NEXT: _Static_assert(sizeof(VL) == 24, "sizeof VL");
 // CHECK-NEXT: _Static_assert(_Alignof(VL) == 8, "_Alignof VL");
@@ -165,6 +168,7 @@ typedef struct { int t; } Other[2], First;
 // CHECK-NEXT: extern __typeof__(void (int *, const N *, F *)) arrays; /* type arrays */
 // CHECK-NEXT: extern __typeof__(int (const char *, __typeof__((*(__builtin_va_list *)0)[0]) *)) print; /* type print */
 // CHECK-NEXT: extern __typeof__(void (int, int (*)[*], int (*)[*])) bounds; /* type bounds */
+// CHECK-NEXT: extern __typeof__(prototype) prototype; /* name prototype: void (struct OnlyHere *) */
 // CHECK-NEXT: extern __typeof__(void (struct S *, ST, Inc *, enum E, UE)) again; /* type again */
 // CHECK-NEXT: extern __typeof__(void (int)) exit_; /* type exit_ */
 // CHECK-NEXT: extern __typeof__(const char *const [4]) tab; /* type tab */
@@ -177,14 +181,23 @@ typedef struct { int t; } Other[2], First;
 // CHECK-NEXT: extern __typeof__(const unsigned long *) elem; /* type elem */
 // CHECK-NEXT: _Static_assert(sizeof(A) == 32, "sizeof A");
 // CHECK-NEXT: _Static_assert(_Alignof(A) == 8, "_Alignof A");
+// CHECK-NEXT: _Static_assert(__builtin_types_compatible_p(A, A), "name A"); /* struct (unnamed)[2] */
 // CHECK-NEXT: _Static_assert(sizeof(P) == 8, "sizeof P");
 // CHECK-NEXT: _Static_assert(_Alignof(P) == 8, "_Alignof P");
+// CHECK-NEXT: _Static_assert(__builtin_types_compatible_p(P, P), "name P"); /* struct (unnamed) * */
 // CHECK-NEXT: _Static_assert(sizeof(X) == 8, "sizeof X");
 // CHECK-NEXT: _Static_assert(_Alignof(X) == 8, "_Alignof X");
+// CHECK-NEXT: _Static_assert(__builtin_types_compatible_p(X, X), "name X"); /* const struct (unnamed) *(*)[3] */
+// CHECK-NEXT: extern __typeof__(cmds) cmds; /* name cmds: const struct (unnamed)[1] */
+// CHECK-NEXT: extern __typeof__(var) var; /* name var: struct (unnamed) */
+// CHECK-NEXT: extern __typeof__(late) late; /* name late: struct (unnamed) * */
+// CHECK-NEXT: extern __typeof__(ptrs) ptrs; /* name ptrs: struct (unnamed) *const *[2] */
 // CHECK-NEXT: _Static_assert(sizeof(Other) == 8, "sizeof Other");
 // CHECK-NEXT: _Static_assert(_Alignof(Other) == 4, "_Alignof Other");
+// CHECK-NEXT: _Static_assert(__builtin_types_compatible_p(Other, Other), "name Other"); /* struct (unnamed)[2] */
 // CHECK-NEXT: _Static_assert(sizeof(First) == 4, "sizeof First");
 // CHECK-NEXT: _Static_assert(_Alignof(First) == 4, "_Alignof First");
+// CHECK-NEXT: _Static_assert(__builtin_types_compatible_p(First, First), "name First"); /* struct (unnamed) */
 // CHECK-NEXT: _Static_assert(__builtin_offsetof(First, t) == 0, "offsetof First t");
 // CHECK-NEXT: _Static_assert(__builtin_types_compatible_p(__typeof__(((First *)0)->t), int), "type First t");
 // CHECK-NEXT: _Static_assert(__builtin_offsetof(__typeof__((*(A *)0)[0]), k) == 8, "offsetof A [0].k");
