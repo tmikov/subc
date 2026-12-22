@@ -126,7 +126,8 @@ static BuiltinId calledBuiltin(const Expr *e) {
 ///   whose operand is not evaluated and does not matter to Clang's CheckICE() but for its type;
 ///   only the selected association of `_Generic` and the chosen operand of
 ///   `__builtin_choose_expr`; the indexes of `__builtin_offsetof`; the arguments of
-///   `__builtin_expect` and the operand of `__builtin_constant_p` among calls.
+///   `__builtin_expect` and of the alignment builtins and the operand of `__builtin_constant_p`
+///   among calls.
 static unsigned childCount(const Expr *e) {
   switch (e->kind) {
   case EXPR_UNARY:
@@ -150,6 +151,9 @@ static unsigned childCount(const Expr *e) {
   case EXPR_CALL:
     switch (calledBuiltin(e)) {
     case BUILTIN_EXPECT:
+    case BUILTIN_ALIGN_UP:
+    case BUILTIN_ALIGN_DOWN:
+    case BUILTIN_IS_ALIGNED:
       return e->u.call.argCount;
     case BUILTIN_CONSTANT_P:
       return 1;
@@ -621,9 +625,12 @@ callNode(Evaluation *ev, const Expr *e, bool evaluated, const NodeResult *kids, 
     kidsOk = kidsOk && kids[i].hasValue;
   bool operandFolds = id == BUILTIN_CONSTANT_P && kids[0].hasValue &&
       ConstValue_isKnown(&kids[0].value) && QualType_isArithmeticType(e->u.call.args[0]->type);
-  const ConstValue *first = id == BUILTIN_EXPECT && kidsOk ? &kids[0].value : NULL;
+  // The two arguments of `__builtin_expect` and of the alignment builtins.
+  ConstValue args[2];
+  for (unsigned i = 0; i < count && i < 2 && id != BUILTIN_CONSTANT_P; ++i)
+    args[i] = kids[i].value;
   r->hasValue = id != BUILTIN_NONE && kidsOk &&
-      Sema_foldBuiltinCall(ev->s, e, id, operandFolds, first, &r->value);
+      Sema_foldBuiltinCall(ev->s, e, id, operandFolds, count == 2 ? args : NULL, &r->value);
   r->ice = r->hasValue ? ICE_YES : ICE_NO;
   if (!r->hasValue && kidsOk)
     recordFailure(ev, evaluated, e->loc);
@@ -764,6 +771,7 @@ static void evaluate(Evaluation *ev, const Expr *root, NodeResult *out) {
       continue;
     }
     NodeResult r;
+    ++ev->s->evaluatedNodes;
     nodeResult(ev, f->e, f->evaluated, top - count, &r);
     results->used -= count * sizeof(NodeResult);
     frames->used -= sizeof(EvalFrame);
@@ -986,6 +994,8 @@ ConstStatus Sema_checkConstant(Sema *s, Expr *e, ConstContext ctx, ConstValue *o
 }
 
 bool Sema_foldConstant(Sema *s, const Expr *e, ConstValue *out) {
+  if (Expr_hasFlag(e, EXPR_FLAG_NEVER_CONSTANT))
+    return false;
   Evaluation ev;
   NodeResult r;
   startEvaluation(&ev, s);
@@ -999,6 +1009,8 @@ bool Sema_foldConstant(Sema *s, const Expr *e, ConstValue *out) {
 }
 
 bool Sema_evaluateConstant(Sema *s, const Expr *e, ConstValue *out) {
+  if (Expr_hasFlag(e, EXPR_FLAG_NEVER_CONSTANT))
+    return false;
   Evaluation ev;
   NodeResult r;
   startEvaluation(&ev, s);
@@ -1011,6 +1023,8 @@ bool Sema_evaluateConstant(Sema *s, const Expr *e, ConstValue *out) {
 }
 
 bool Sema_isIntegerConstantExpr(Sema *s, const Expr *e, ConstValue *out) {
+  if (Expr_hasFlag(e, EXPR_FLAG_NEVER_CONSTANT))
+    return false;
   Evaluation ev;
   NodeResult r;
   startEvaluation(&ev, s);

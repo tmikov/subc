@@ -241,6 +241,12 @@ enum {
   /// no warning (a comma whose right operand is a literal 0, the idiom that hides a value, or an
   /// operator whose operands have such a part).
   EXPR_FLAG_UNUSED_QUIET = 2,
+  /// A part of it that is always evaluated never has a constant value, as the evaluation of
+  /// constant expressions decides it (a reference to an object, an operation on an lvalue, a
+  /// call to a function that is not a builtin, a conversion of a pointer): it is neither an
+  /// integer constant expression nor foldable, which the evaluation then need not walk. The
+  /// operands of `&&`, `||` and `?:` that the first one selects are not looked at.
+  EXPR_FLAG_NEVER_CONSTANT = 4,
 };
 
 /// The value category of an expression (C11 6.3.2.1).

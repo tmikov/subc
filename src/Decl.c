@@ -65,7 +65,7 @@ const char *Decl_name(const Decl *d) {
 }
 
 const DeclExtra *Decl_extra(const Decl *d) {
-  static const DeclExtra kNone = {{NULL, 0}, {NULL, 0}, NULL, NULL, NULL, 0, NULL, 0, 0};
+  static const DeclExtra kNone = {{NULL, 0}, {NULL, 0}, NULL, NULL, NULL, 0, NULL, 0, 0, 0};
   return d->extra ? d->extra : &kNone;
 }
 

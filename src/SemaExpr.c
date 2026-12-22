@@ -159,9 +159,67 @@ static bool isUnusedQuiet(const Expr *e) {
   }
 }
 
+/// \param e A node whose children are complete.
+/// \return whether it is never a constant (see EXPR_FLAG_NEVER_CONSTANT).
+static bool isNeverConstant(const Expr *e) {
+  const unsigned never = EXPR_FLAG_NEVER_CONSTANT;
+  switch (e->kind) {
+  case EXPR_PAREN:
+    return Expr_hasFlag(e->u.paren.sub, never);
+  case EXPR_CAST:
+  case EXPR_IMPLICIT_CAST:
+    return !QualType_isArithmeticType(e->type) ||
+        !QualType_isArithmeticType(e->u.cast.operand->type) ||
+        Expr_hasFlag(e->u.cast.operand, never);
+  case EXPR_UNARY:
+    switch (e->u.unary.op) {
+    case EXPR_OP_ADDR:
+    case EXPR_OP_DEREF:
+    case EXPR_OP_PRE_INC:
+    case EXPR_OP_PRE_DEC:
+    case EXPR_OP_POST_INC:
+    case EXPR_OP_POST_DEC:
+      return true;
+    default:
+      return Expr_hasFlag(e->u.unary.operand, never);
+    }
+  case EXPR_BINARY:
+    if (e->u.binary.op == EXPR_OP_LAND || e->u.binary.op == EXPR_OP_LOR)
+      return Expr_hasFlag(e->u.binary.lhs, never);
+    return Expr_hasFlag(e->u.binary.lhs, never) || Expr_hasFlag(e->u.binary.rhs, never);
+  case EXPR_CONDITIONAL:
+    return Expr_hasFlag(e->u.conditional.cond, never);
+  case EXPR_DECL_REF:
+  case EXPR_OVERLOAD_REF:
+  case EXPR_STRING_LITERAL:
+  case EXPR_SUBSCRIPT:
+  case EXPR_MEMBER:
+  case EXPR_ASSIGN:
+  case EXPR_VA_ARG:
+  case EXPR_PREDEFINED:
+    return true;
+  case EXPR_CALL:
+    return !Expr_builtinCallee(e);
+  case EXPR_GENERIC:
+    return Expr_hasFlag(e->u.generic.assocs[e->u.generic.selected].expr, never);
+  case EXPR_CHOOSE:
+    return Expr_hasFlag(e->u.choose.chooseLhs ? e->u.choose.lhs : e->u.choose.rhs, never);
+  case EXPR_OFFSETOF:
+    for (unsigned i = 0; i < e->u.offsetOf.count; ++i) {
+      if (e->u.offsetOf.comps[i].kind == OFFSETOF_ARRAY &&
+          Expr_hasFlag(e->u.offsetOf.comps[i].index, never))
+        return true;
+    }
+    return false;
+  default:
+    return false;
+  }
+}
+
 Expr *Sema_finishExpr(Expr *e) {
   e->flags = (unsigned char)((isBooleanValued(e) ? EXPR_FLAG_BOOLEAN : 0) |
-                             (isUnusedQuiet(e) ? EXPR_FLAG_UNUSED_QUIET : 0));
+                             (isUnusedQuiet(e) ? EXPR_FLAG_UNUSED_QUIET : 0) |
+                             (isNeverConstant(e) ? EXPR_FLAG_NEVER_CONSTANT : 0));
   return e;
 }
 

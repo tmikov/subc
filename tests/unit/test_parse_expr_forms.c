@@ -472,7 +472,8 @@ static void checkValues(const char *target, const char *decls, const ValueRow *r
 /// The builtins that fold to integer constants: `__builtin_offsetof` (members, anonymous members,
 /// nested members, indexes past the end and negative, a flexible array member, a union),
 /// `__builtin_types_compatible_p`, `__builtin_choose_expr`, `__builtin_constant_p`,
-/// `__builtin_expect`, `__builtin_classify_type`, `__builtin_strlen`.
+/// `__builtin_expect`, `__builtin_classify_type`, `__builtin_strlen`, `__builtin_align_up`,
+/// `__builtin_align_down` and `__builtin_is_aligned` of an integer (in its type's width).
 static void testBuiltinValues(void) {
   static const char decls[] =
       "struct S { int a; int b[4]; struct { int x; } in; struct { int y; }; char c; int fam[]; "
@@ -522,6 +523,13 @@ static void testBuiltinValues(void) {
       {"__builtin_strlen(\"abc\")", 3},
       {"__builtin_strlen(\"a\\0bc\")", 1},
       {"__builtin_strlen(\"\")", 0},
+      {"__builtin_align_up(5, 4)", 8},
+      {"__builtin_align_up(8, 8)", 8},
+      {"__builtin_align_down(15u, 4)", 12},
+      {"__builtin_align_down(-5, 4)", -8},
+      {"__builtin_align_up((signed char)127, 2)", -128},
+      {"__builtin_is_aligned(16, 8)", 1},
+      {"__builtin_is_aligned(12, 8)", 0},
   };
   checkValues("x86_64-linux-gnu", decls, rows, sizeof(rows) / sizeof(rows[0]));
 }
@@ -713,6 +721,116 @@ static void testTypeofSpelling(void) {
   }
 }
 
+/// The builtins whose types Clang checks apart: the type of each call, spelled as Clang prints
+/// it (a `__sync_*` call made to the builtin of its value's size); any other whose type string
+/// gives no type is not supported yet, once, and gives no expression: no type, no constant.
+static void testTypecheckedBuiltins(void) {
+  static const struct {
+    /// The operand of `__typeof__`, with its parentheses.
+    const char *src;
+    /// The spelling of the typeof type.
+    const char *spelled;
+    /// The type it stands for.
+    const char *type;
+  } rows[] = {
+      {"(__atomic_load_n(cip, 0))", "typeof (__atomic_load_n(cip, 0))", "int"},
+      {"(__atomic_load_n(pp, 0))", "typeof (__atomic_load_n(pp, 0))", "int *"},
+      {"(__atomic_load(ip, ip, 0))", "typeof (__atomic_load(ip, ip, 0))", "void"},
+      {"(__atomic_compare_exchange_n(ip, ip, 1, 0, 0, 0))",
+       "typeof (__atomic_compare_exchange_n(ip, ip, 1, 0, 0, 0))",
+       "_Bool"},
+      {"(__atomic_fetch_add(fp, 1, 0))", "typeof (__atomic_fetch_add(fp, 1, 0))", "float"},
+      {"(__sync_fetch_and_add(vip, 1))", "typeof (__sync_fetch_and_add_4(vip, 1))", "int"},
+      {"(__sync_fetch_and_add_4(lp, 1))", "typeof (__sync_fetch_and_add_8(lp, 1))", "long"},
+      {"(__sync_bool_compare_and_swap(cp, 1, 2))",
+       "typeof (__sync_bool_compare_and_swap_1(cp, 1, 2))",
+       "_Bool"},
+      {"(__sync_lock_release(ip))", "typeof (__sync_lock_release_4(ip))", "void"},
+      {"(__builtin_launder(cip))", "typeof (__builtin_launder(cip))", "const int *"},
+      {"(__builtin_align_up(ci, 8))", "typeof (__builtin_align_up(ci, 8))", "const int"},
+      {"(__builtin_align_down(a, 8))", "typeof (__builtin_align_down(a, 8))", "int *"},
+      {"(__builtin_is_aligned(ip, 8))", "typeof (__builtin_is_aligned(ip, 8))", "_Bool"},
+  };
+  static const char decls[] =
+      "int *ip, **pp, a[3]; const int ci, *cip; volatile int *vip; long *lp; float *fp; char *cp;";
+  for (size_t i = 0; i < sizeof(rows) / sizeof(rows[0]); ++i) {
+    ParserFixture f;
+    printf("  row: __typeof__%s\n", rows[i].src);
+    StringBuffer src;
+    StringBuffer_init(&src);
+    StringBuffer_appendSprintf(&src, "%s\ntypedef __typeof__%s T;\n", decls, rows[i].src);
+    ParserFixture_init(&f, "x86_64-linux-gnu", src.data);
+    StringBuffer_done(&src);
+    ParserFixture_parse(&f);
+    ParserFixture_expectDiags(&f, "");
+    Decl *t = ParserFixture_lookup(&f, "T");
+    TEST_ASSERT(t && t->kind == DECL_TYPEDEF, "T is a typedef");
+    QualType u = TypedefType_underlying(t->type);
+    ParserFixture_expectTypeSpelled(u, rows[i].spelled);
+    ParserFixture_expectTypeSpelled(QualType_canonical(u), rows[i].type);
+    ParserFixture_done(&f);
+  }
+  static const char *const seams[] = {
+      "__builtin_reduce_add(1)",
+      "__builtin_elementwise_abs(1) + 2",
+      "__scoped_atomic_load_n((int *)0, 0, 0)",
+      "__builtin_shufflevector(1, 2)",
+  };
+  for (size_t i = 0; i < sizeof(seams) / sizeof(seams[0]); ++i) {
+    ParserFixture f;
+    Expr *e = ParserFixture_parseExprIn(
+        &f,
+        "x86_64-linux-gnu",
+        seams[i],
+        0,
+        "error 1:1 expressions of this kind are not supported yet");
+    TEST_ASSERT(!e, "no expression");
+    ParserFixture_done(&f);
+  }
+  // A declaration whose type or bound needs it is invalid; nothing else is reported.
+  ParserFixture f;
+  ParserFixture_init(
+      &f,
+      "x86_64-linux-gnu",
+      "int n[sizeof(__builtin_reduce_add(1))]; __typeof__(__builtin_reduce_add(1)) t;\n"
+      "_Static_assert(__builtin_reduce_max(1), \"\"); enum { E = __builtin_reduce_min(1) };");
+  ParserFixture_parse(&f);
+  ParserFixture_expectDiags(
+      &f,
+      "error 1:14 expressions of this kind are not supported yet / error 1:52 expressions of "
+      "this kind are not supported yet / error 2:16 expressions of this kind are not supported "
+      "yet / error 2:57 expressions of this kind are not supported yet");
+  TEST_ASSERT(ParserFixture_lookup(&f, "n")->invalid, "n is invalid");
+  TEST_ASSERT(ParserFixture_lookup(&f, "t")->invalid, "t is invalid");
+  ParserFixture_done(&f);
+}
+
+// ---------------------------------------------------------------------------------------------
+// The cost
+
+/// The conversions of integers to pointers ask whether the operand is a null pointer constant;
+/// an operand that holds a conversion of a pointer is known not to be one without evaluating it
+/// again: chains of such casts cost a number of evaluated nodes linear in their length.
+static void testEvaluationCost(void) {
+  static const char *const pairs[] = {"(char *)(long)", "(char)(char *)", "(int *)(_Bool)"};
+  for (size_t k = 0; k < sizeof(pairs) / sizeof(pairs[0]); ++k) {
+    StringBuffer src;
+    StringBuffer_init(&src);
+    StringBuffer_append(&src, "int x = sizeof(");
+    for (unsigned i = 0; i < 2000; ++i)
+      StringBuffer_append(&src, pairs[k]);
+    StringBuffer_append(&src, "0);\n");
+    ParserFixture f;
+    ParserFixture_init(&f, "x86_64-linux-gnu", src.data);
+    StringBuffer_done(&src);
+    ParserFixture_parse(&f);
+    ParserFixture_expectDiags(&f, "");
+    printf("  %s x 2000: %zu nodes evaluated\n", pairs[k], f.sema.evaluatedNodes);
+    TEST_ASSERT(f.sema.evaluatedNodes < 10 * 4000, "linear in the length of the chain");
+    ParserFixture_done(&f);
+  }
+}
+
 // ---------------------------------------------------------------------------------------------
 // The stack
 
@@ -790,6 +908,8 @@ int test_parse_expr_forms_main(void) {
   testBuiltinFloats();
   testStringTypes();
   testTypeofSpelling();
+  testTypecheckedBuiltins();
+  testEvaluationCost();
   testStackPerLevel();
   return 0;
 }

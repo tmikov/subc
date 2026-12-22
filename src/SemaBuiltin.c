@@ -1,7 +1,7 @@
 /// \file SemaBuiltin.c
 /// The builtin functions and the GNU and C11 primary expressions that are not calls: the
-/// builtin functions sema declares when their name is first used (`__builtin_expect`,
-/// `__builtin_strlen`, the floating constants...) and their folding, `_Generic`,
+/// builtins whose calls sema folds or checks itself (`__builtin_expect`, `__builtin_strlen`, the
+/// floating constants...), `_Generic`,
 /// `__builtin_choose_expr`, `__builtin_types_compatible_p`, `__builtin_offsetof`,
 /// `__builtin_va_arg`, the GNU statement expression at file scope, and the type of `__typeof__`
 /// of an expression, with Clang 18's diagnostics.
@@ -12,40 +12,27 @@
 #include <assert.h>
 #include <string.h>
 
-_Static_assert(BUILTIN_COUNT <= SEMA_MAX_BUILTINS, "room for the builtins' declarations");
-
-/// A builtin function: its name and type.
-typedef struct BuiltinInfo {
-  /// Its id.
-  BuiltinId id;
-  /// Its name.
-  const char *name;
-  /// Its return type: a TY_* kind, or TY_ULONG for size_t (the target's).
-  TypeKind ret;
-  /// What its parameters are: 0 none, 1 `const char *`, 2 `(long, long)`, 3 no prototype (its
-  /// arguments are checked apart).
-  unsigned params;
-} BuiltinInfo;
-
-/// The builtin functions sema knows, by id.
-static const BuiltinInfo kBuiltins[BUILTIN_COUNT] = {
-    {BUILTIN_NONE, "", TY_VOID, 0},
-    {BUILTIN_CONSTANT_P, "__builtin_constant_p", TY_INT, 3},
-    {BUILTIN_CLASSIFY_TYPE, "__builtin_classify_type", TY_INT, 3},
-    {BUILTIN_EXPECT, "__builtin_expect", TY_LONG, 2},
-    {BUILTIN_STRLEN, "__builtin_strlen", TY_ULONG, 1},
-    {BUILTIN_HUGE_VAL, "__builtin_huge_val", TY_DOUBLE, 0},
-    {BUILTIN_HUGE_VALF, "__builtin_huge_valf", TY_FLOAT, 0},
-    {BUILTIN_HUGE_VALL, "__builtin_huge_vall", TY_LDOUBLE, 0},
-    {BUILTIN_INF, "__builtin_inf", TY_DOUBLE, 0},
-    {BUILTIN_INFF, "__builtin_inff", TY_FLOAT, 0},
-    {BUILTIN_INFL, "__builtin_infl", TY_LDOUBLE, 0},
-    {BUILTIN_NAN, "__builtin_nan", TY_DOUBLE, 1},
-    {BUILTIN_NANF, "__builtin_nanf", TY_FLOAT, 1},
-    {BUILTIN_NANL, "__builtin_nanl", TY_LDOUBLE, 1},
-    {BUILTIN_NANS, "__builtin_nans", TY_DOUBLE, 1},
-    {BUILTIN_NANSF, "__builtin_nansf", TY_FLOAT, 1},
-    {BUILTIN_NANSL, "__builtin_nansl", TY_LDOUBLE, 1},
+/// The builtins whose calls sema folds or checks itself, by id.
+static const char *const kSpecialNames[BUILTIN_COUNT] = {
+    [BUILTIN_CONSTANT_P] = "__builtin_constant_p",
+    [BUILTIN_CLASSIFY_TYPE] = "__builtin_classify_type",
+    [BUILTIN_EXPECT] = "__builtin_expect",
+    [BUILTIN_STRLEN] = "__builtin_strlen",
+    [BUILTIN_HUGE_VAL] = "__builtin_huge_val",
+    [BUILTIN_HUGE_VALF] = "__builtin_huge_valf",
+    [BUILTIN_HUGE_VALL] = "__builtin_huge_vall",
+    [BUILTIN_INF] = "__builtin_inf",
+    [BUILTIN_INFF] = "__builtin_inff",
+    [BUILTIN_INFL] = "__builtin_infl",
+    [BUILTIN_NAN] = "__builtin_nan",
+    [BUILTIN_NANF] = "__builtin_nanf",
+    [BUILTIN_NANL] = "__builtin_nanl",
+    [BUILTIN_NANS] = "__builtin_nans",
+    [BUILTIN_NANSF] = "__builtin_nansf",
+    [BUILTIN_NANSL] = "__builtin_nansl",
+    [BUILTIN_ALIGN_UP] = "__builtin_align_up",
+    [BUILTIN_ALIGN_DOWN] = "__builtin_align_down",
+    [BUILTIN_IS_ALIGNED] = "__builtin_is_aligned",
 };
 
 BuiltinId Sema_builtinId(const Decl *d) {
@@ -53,48 +40,12 @@ BuiltinId Sema_builtinId(const Decl *d) {
                                                  : BUILTIN_NONE;
 }
 
-/// \param s The state.
-/// \param info A builtin.
-/// \return its function type.
-static QualType builtinType(Sema *s, const BuiltinInfo *info) {
-  TypeTable *tt = s->types;
-  QualType ret = info->ret == TY_ULONG ? Sema_targetIntType(s, TypeTable_target(tt)->sizeType)
-                                       : Sema_builtinType(s, info->ret);
-  QualType params[2];
-  switch (info->params) {
-  case 1:
-    params[0] = Sema_pointerTo(s, QualType_withQuals(Sema_builtinType(s, TY_CHAR), QUAL_CONST));
-    return TypeTable_function(tt, ret, params, 1, false, true);
-  case 2:
-    params[0] = params[1] = Sema_builtinType(s, TY_LONG);
-    return TypeTable_function(tt, ret, params, 2, false, true);
-  case 3:
-    return TypeTable_function(tt, ret, NULL, 0, false, false);
-  default:
-    return TypeTable_function(tt, ret, NULL, 0, false, true);
-  }
-}
-
-Decl *Sema_lookupBuiltin(Sema *s, const Ident *id) {
-  const char *name = id->name->str.data;
-  if (strncmp(name, "__builtin_", 10) != 0)
-    return NULL;
+BuiltinId Sema_specialBuiltin(const char *name) {
   for (unsigned i = 1; i < BUILTIN_COUNT; ++i) {
-    if (strcmp(kBuiltins[i].name, name) != 0)
-      continue;
-    if (s->builtins_[i])
-      return s->builtins_[i];
-    SMRange none = {NULL, NULL};
-    Decl *d = Decl_create(
-        s->alloc, DECL_FUNCTION, (Ident *)id, none, none, builtinType(s, &kBuiltins[i]));
-    d->storage = SC_EXTERN;
-    d->linkage = LINKAGE_EXTERNAL;
-    d->implicit = true;
-    Decl_extraForWrite(d, s->alloc)->builtinId = kBuiltins[i].id;
-    s->builtins_[i] = d;
-    return d;
+    if (strcmp(kSpecialNames[i], name) == 0)
+      return (BuiltinId)i;
   }
-  return NULL;
+  return BUILTIN_NONE;
 }
 
 bool Sema_isCustomBuiltin(BuiltinId id) {
@@ -214,12 +165,46 @@ static bool parsePayload(const Expr *str, Int128 *out) {
   return true;
 }
 
+/// Fold `__builtin_align_up`, `__builtin_align_down` or `__builtin_is_aligned` of an integer, as
+/// Clang does, in the operand's width: `(x + (a - 1)) & ~(a - 1)`, `x & ~(a - 1)`, `(x & (a - 1))
+/// == 0`.
+///
+/// \param tt The table.
+/// \param e The call.
+/// \param id Its builtin.
+/// \param args The values of the operand and of the alignment, checked by sema.
+/// \param out Receives the value.
+/// \return whether it folds: not for a pointer, nor for an alignment that is not a power of 2.
+static bool
+foldAlign(TypeTable *tt, const Expr *e, BuiltinId id, const ConstValue *args, ConstValue *out) {
+  QualType src = ConstValue_type(&args[0]);
+  if (!QualType_isIntegerType(src) || !ConstValue_isKnown(&args[0]))
+    return false;
+  Int128 a = ConstValue_int(&args[1]);
+  Int128 mask = Int128_sub(a, Int128_fromU64(1));
+  if (Int128_isZero(a) || !Int128_isZero(Int128_and(a, mask)))
+    return false;
+  Int128 x = ConstValue_int(&args[0]);
+  switch (id) {
+  case BUILTIN_ALIGN_UP:
+    ConstValue_initInt(out, tt, e->type, Int128_and(Int128_add(x, mask), Int128_not(mask)));
+    break;
+  case BUILTIN_ALIGN_DOWN:
+    ConstValue_initInt(out, tt, e->type, Int128_and(x, Int128_not(mask)));
+    break;
+  default:
+    ConstValue_initInt(out, tt, e->type, Int128_fromU64(Int128_isZero(Int128_and(x, mask))));
+    break;
+  }
+  return true;
+}
+
 bool Sema_foldBuiltinCall(
     Sema *s,
     const Expr *e,
     BuiltinId id,
     bool operandFolds,
-    const ConstValue *first,
+    const ConstValue *args,
     ConstValue *out) {
   TypeTable *tt = s->types;
   const Expr *arg = e->u.call.argCount ? e->u.call.args[0] : NULL;
@@ -234,10 +219,14 @@ bool Sema_foldBuiltinCall(
     ConstValue_initInt(out, tt, e->type, Int128_fromS64(classifyType(arg->type)));
     return true;
   case BUILTIN_EXPECT:
-    if (!first)
+    if (!args)
       return false;
     ConstDetail d;
-    return ConstValue_convert(tt, first, e->type, out, &d) == CONST_PROBLEM_NONE;
+    return ConstValue_convert(tt, &args[0], e->type, out, &d) == CONST_PROBLEM_NONE;
+  case BUILTIN_ALIGN_UP:
+  case BUILTIN_ALIGN_DOWN:
+  case BUILTIN_IS_ALIGNED:
+    return args && foldAlign(tt, e, id, args, out);
   case BUILTIN_STRLEN: {
     const Expr *str = arg ? stringLiteralOf(arg) : NULL;
     if (!str || str->u.string.encoding != LITERAL_ENCODING_ORDINARY)
@@ -534,7 +523,7 @@ QualType Sema_actOnTypeofExpr(Sema *s, Expr *e, SMLoc lparenLoc) {
     return none;
   }
   const Expr *ref = Expr_ignoreParens(e);
-  if (ref->kind == EXPR_DECL_REF && Sema_builtinId(ref->u.declRef.decl) != BUILTIN_NONE) {
+  if (ref->kind == EXPR_DECL_REF && Sema_builtinMustBeCalled(ref->u.declRef.decl)) {
     SourceMgr_reportError(s->sm, lparenLoc, "builtin functions must be directly called");
     return none;
   }

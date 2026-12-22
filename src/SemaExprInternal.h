@@ -3,17 +3,18 @@
 
 /// \file SemaExprInternal.h
 /// What the files of sema's expressions share (SemaExpr.c, SemaExprRef.c, SemaConvert.c,
-/// SemaBuiltin.c, SemaExprWarn.c, SemaConst.c): the conversions of operands, the builtin
-/// functions, the warnings about operators, called as the nodes are made, and the folding they
-/// need. Not part of sema's interface; named `Sema_*` as it is (see Sema.h).
+/// SemaBuiltin.c, SemaBuiltinTable.c, SemaBuiltinAtomic.c, SemaExprWarn.c, SemaConst.c): the
+/// conversions of operands, the builtin functions, the warnings about operators, called as the
+/// nodes are made, and the folding they need. Not part of sema's interface; named `Sema_*` as it is
+/// (see Sema.h).
 
 #include "SemaExpr.h"
 
 // ---------------------------------------------------------------------------------------------
 // Builtin functions (SemaBuiltin.c)
 
-/// The builtin functions sema knows, which it declares itself when their name is first used
-/// (see Sema_lookupBuiltin()); their declarations carry the id (DeclExtra::builtinId).
+/// The builtin functions whose calls sema folds or checks itself (see Sema_lookupBuiltin()); their
+/// declarations carry the id (DeclExtra::builtinId).
 typedef enum BuiltinId {
   /// Not a builtin.
   BUILTIN_NONE,
@@ -49,22 +50,130 @@ typedef enum BuiltinId {
   BUILTIN_NANSF,
   /// `long double __builtin_nansl(const char *)`.
   BUILTIN_NANSL,
+  /// `T __builtin_align_up(T, size_t)`: an integer rounded up to a multiple of a power of 2.
+  BUILTIN_ALIGN_UP,
+  /// `T __builtin_align_down(T, size_t)`: rounded down.
+  BUILTIN_ALIGN_DOWN,
+  /// `_Bool __builtin_is_aligned(T, size_t)`: whether an integer is a multiple of a power of 2.
+  BUILTIN_IS_ALIGNED,
   /// The number of ids.
   BUILTIN_COUNT,
 } BuiltinId;
 
 /// \param d A declaration (must not be NULL).
-/// \return the builtin function it declares, or BUILTIN_NONE.
+/// \return the builtin function it declares whose calls sema folds or checks, or BUILTIN_NONE.
 BuiltinId Sema_builtinId(const Decl *d);
 
-/// The declaration of the builtin function named \p id, if it is one sema knows: made the first
-/// time, as Clang declares a builtin when its name is first used, with its type; not visible in
-/// any scope (an identifier that finds no declaration finds it).
+/// \param name The name of a builtin of the table.
+/// \return the BuiltinId of that name, or BUILTIN_NONE (SemaBuiltin.c).
+BuiltinId Sema_specialBuiltin(const char *name);
+
+/// \param name A name.
+/// \return its entry in the table of Clang's target-independent builtins (builtins.def), or -1
+///   (SemaBuiltinTable.c).
+int Sema_findBuiltin(const char *name);
+
+/// \param name A name.
+/// \return the header of the library function of that name whose type needs FILE, which Clang
+///   declares only once FILE is (`fprintf`), or NULL (SemaBuiltinTable.c).
+const char *Sema_builtinRequiredHeader(const char *name);
+
+/// \param d A declaration (must not be NULL).
+/// \return whether it is a builtin of the table that sema declared (SemaBuiltinTable.c).
+bool Sema_isTableBuiltin(const Decl *d);
+
+/// \param d A declaration (must not be NULL).
+/// \return whether it is a library function of the table (`strlen`), which Clang declares like
+///   any function, with its default error (SemaBuiltinTable.c).
+bool Sema_isLibraryBuiltin(const Decl *d);
+
+/// \param d A declaration (must not be NULL).
+/// \return whether it is a builtin of the table that is not a library function
+///   (`__builtin_abs`): its name must be called (SemaBuiltinTable.c).
+bool Sema_builtinMustBeCalled(const Decl *d);
+
+/// \param d A declaration (must not be NULL).
+/// \return whether it is a builtin of the table whose type Clang checks apart (attribute `t`),
+///   rather than against the type its type string gives (SemaBuiltinTable.c).
+bool Sema_builtinChecksItsType(const Decl *d);
+
+/// \param d A declaration (must not be NULL).
+/// \return whether it is a builtin of the table whose type string gives no type, but a
+///   placeholder for Clang's own checks (`v.`, `__atomic_load_n`) (SemaBuiltinTable.c).
+bool Sema_builtinHasNoType(const Decl *d);
+
+/// A call to a builtin whose type is checked apart (see Sema_checkTypecheckedBuiltinCall()).
+typedef struct TypecheckedCall {
+  /// Where the callee is written.
+  SMRange calleeRange;
+  /// The arguments, not converted; converted in place.
+  Expr **args;
+  /// Their number.
+  unsigned count;
+  /// The `)`.
+  SMLoc rparenLoc;
+  /// Receives the type of the result.
+  QualType result;
+  /// Receives the builtin the call is made to instead (`__sync_fetch_and_add_4` for
+  /// `__sync_fetch_and_add` of an `int *`), or NULL.
+  Decl *callTo;
+} TypecheckedCall;
+
+/// \param d A declaration (must not be NULL).
+/// \return whether it is a builtin whose calls Sema_checkTypecheckedBuiltinCall() checks: one
+///   whose type Clang checks apart (see Sema_builtinChecksItsType()) that is atomic, `__sync_*`,
+///   `__c11_atomic_*`, `__builtin_launder`, `__builtin_align_up`, `__builtin_align_down` or
+///   `__builtin_is_aligned`, or that has no type (see Sema_builtinHasNoType())
+///   (SemaBuiltinAtomic.c).
+bool Sema_isTypecheckedBuiltin(const Decl *d);
+
+/// Check a call to a builtin whose type is checked apart (see Sema_isTypecheckedBuiltin()) as
+/// Clang does, with its diagnostics, and give the type of its result: of `__atomic_*`,
+/// `__sync_*` and `__c11_atomic_*`, the number of arguments and the address argument (the type
+/// it points to, unqualified, is the value type; a `__sync_*` call is made to the builtin of the
+/// value's size); of `__builtin_launder`, its pointer argument; of `__builtin_align_up` and
+/// `__builtin_align_down`, the operand and the alignment (the operand's type, `_Bool` for
+/// `__builtin_is_aligned`). Any other is Clang's `expressions of this kind are not supported yet`
+/// (see Sema_reportUnsupportedExpr()) at the callee (SemaBuiltinAtomic.c).
 ///
 /// \param s The state.
-/// \param id An identifier.
-/// \return the declaration, or NULL if \p id names no builtin function.
-Decl *Sema_lookupBuiltin(Sema *s, const Ident *id);
+/// \param builtin The builtin.
+/// \param call The call.
+/// \return false after an error.
+bool Sema_checkTypecheckedBuiltinCall(Sema *s, const Decl *builtin, TypecheckedCall *call);
+
+/// The declaration of the builtin function named \p id, if it is in the table of Clang's
+/// target-independent builtins: made the first time, as Clang declares a builtin when its name is
+/// first used, with the type Clang's type string gives it on the target, at the use, made
+/// visible at file scope (not from an inner scope). A library function (`strlen`) is Clang's
+/// default error `call to undeclared library function 'strlen' with type 'T'; ISO C99 and later
+/// do not support implicit function declarations` with the note `include the header <string.h> or
+/// explicitly provide a declaration for 'strlen'` (SemaBuiltinTable.c).
+///
+/// \param s The state.
+/// \param id An identifier with no visible declaration.
+/// \param range Where it is used.
+/// \return the declaration, or NULL if \p id names no builtin function of the table.
+Decl *Sema_lookupBuiltin(Sema *s, Ident *id, SMRange range);
+
+/// Report Clang's note `'f' is a builtin with type 'T'` (SemaBuiltinTable.c).
+///
+/// \param s The state.
+/// \param name The builtin's name.
+/// \param loc Where the note goes.
+/// \param type The builtin's type.
+void Sema_noteBuiltinType(Sema *s, const char *name, SMLoc loc, QualType type);
+
+/// Check the first visible declaration of a function at file scope against the builtin of the
+/// table of its name, which was not declared yet, as Clang does: another type for a library
+/// function is Clang's warning `incompatible redeclaration of library function 'f'`, for another
+/// builtin the error `conflicting types for 'f'`, each with the note of Sema_noteBuiltinType() at
+/// the declaration (SemaBuiltinTable.c).
+///
+/// \param s The state.
+/// \param d The declaration, a named function.
+/// \return false after the error.
+bool Sema_checkBuiltinRedeclaration(Sema *s, Decl *d);
 
 /// Check the arguments of a call to a builtin function whose arguments are not checked against
 /// a prototype (`__builtin_constant_p`, `__builtin_classify_type`): one argument, which takes
@@ -94,14 +203,16 @@ bool Sema_isCustomBuiltin(BuiltinId id);
 
 /// Fold a call to a builtin function: `__builtin_constant_p` from its operand's folding (\p
 /// operandFolds), `__builtin_classify_type` from its operand's type, `__builtin_expect` its
-/// first argument's value (\p first), `__builtin_strlen` of a string literal, the floating
-/// constants (`__builtin_huge_val`, `__builtin_inf`, `__builtin_nan` with an integer payload).
+/// first argument's value, `__builtin_strlen` of a string literal, the floating constants
+/// (`__builtin_huge_val`, `__builtin_inf`, `__builtin_nan` with an integer payload),
+/// `__builtin_align_up`, `__builtin_align_down` and `__builtin_is_aligned` of an integer.
 ///
 /// \param s The state.
 /// \param e The call.
 /// \param id Its builtin (not BUILTIN_NONE).
 /// \param operandFolds For BUILTIN_CONSTANT_P, whether the operand folds.
-/// \param first For BUILTIN_EXPECT, the value of the first argument.
+/// \param args For BUILTIN_EXPECT and the alignment builtins, the values of the two arguments,
+///   or NULL if one has none.
 /// \param out Receives the value, of the type of \p e.
 /// \return whether the call has a value.
 bool Sema_foldBuiltinCall(
@@ -109,7 +220,7 @@ bool Sema_foldBuiltinCall(
     const Expr *e,
     BuiltinId id,
     bool operandFolds,
-    const ConstValue *first,
+    const ConstValue *args,
     ConstValue *out);
 
 // ---------------------------------------------------------------------------------------------

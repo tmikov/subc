@@ -213,4 +213,16 @@ WARNING_KIND(WARN_CAST_NONSCALAR, EXTENSION)
 /// `cast to union type is a GNU extension`.
 WARNING_KIND(WARN_GNU_UNION_CAST, EXTENSION)
 
+/// `initializer-string for char array is too long` and Clang's other excess initializers.
+WARNING_KIND(WARN_EXCESS_INITIALIZERS, EXT_WARN)
+
+/// `incompatible redeclaration of library function 'f'`.
+WARNING_KIND(WARN_INCOMPATIBLE_LIBRARY_REDECLARATION, WARNING)
+
+/// `declaration of built-in function 'f' requires inclusion of the header <stdio.h>`.
+WARNING_KIND(WARN_BUILTIN_REQUIRES_HEADER, WARNING)
+
+/// `aligning a value to 1 byte is a no-op` and its `__builtin_is_aligned` form.
+WARNING_KIND(WARN_ALIGNMENT_BUILTIN_USELESS, WARNING)
+
 #undef WARNING_KIND

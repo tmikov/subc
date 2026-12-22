@@ -259,7 +259,7 @@ void Sema_reportStatementExpression(Sema *s, SMLoc lparenLoc, SMLoc lbraceLoc);
 /// not called as for `sizeof`, at the operand (its `(`).
 ///
 /// \param s The state (must not be NULL).
-/// \param e The operand, its parentheses included (and the postfix operators after them), or
+/// \param e The operand, its parentheses included, or
 ///   NULL.
 /// \param lparenLoc The `(`.
 /// \return the type; a NULL type after an error.

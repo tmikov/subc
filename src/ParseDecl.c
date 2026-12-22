@@ -162,8 +162,9 @@ static COMPILER_NEVER_INLINE void parseAtomic(Parser *p, DeclSpec *ds) {
 /// `__typeof__`, as Clang's ParseTypeofSpecifier() does: of a type name, the typeof sugar of the
 /// type name (see TypeTable_typeof()); a type name followed by `{`, which Clang takes for a
 /// compound literal, is reported as an expression subc does not support yet and skipped. Of an
-/// expression, an unevaluated operand: the parenthesized expression and the postfix operators
-/// after it, whose type is that of Sema_actOnTypeofExpr(). Without its `(`, Clang's `expected
+/// expression, an unevaluated operand: the parenthesized expression alone (a postfix operator
+/// after it belongs to the declarator, as in Clang), whose type is that of
+/// Sema_actOnTypeofExpr(). Without its `(`, Clang's `expected
 /// '(' after '__typeof__'` (the keyword as written), and the type specifier is an error.
 ///
 /// \param p The parser.
@@ -181,7 +182,7 @@ static COMPILER_NEVER_INLINE void parseTypeof(Parser *p, DeclSpec *ds) {
   if (!Parser_isTypeNameStart(p, Parser_peekNext(p))) {
     SMLoc lparenLoc = Parser_tokLoc(p);
     unsigned depth = Sema_setUnevaluated(p->sema_, p->sema_->unevaluated + 1);
-    Expr *e = Parser_parsePostfixOperators(p, Parser_parseParenExpression(p));
+    Expr *e = Parser_parseParenExpression(p);
     Sema_setUnevaluated(p->sema_, depth);
     t = Sema_actOnTypeofExpr(p->sema_, e, lparenLoc);
     range.end = p->prevEnd_;
@@ -337,7 +338,7 @@ void Parser_popChunks(Parser *p, size_t base) {
 ///
 /// \param p The parser.
 /// \param d The declarator.
-static void parseArraySuffix(Parser *p, Declarator *d) {
+COMPILER_ALWAYS_INLINE void parseArraySuffix(Parser *p, Declarator *d) {
   ParserBracket br;
   if (!Parser_openBracket(p, &br))
     return;
@@ -578,6 +579,58 @@ static void parseParenWithAttributes(Parser *p, Declarator *d) {
   parseFunctionParams(p, &br, &attrs);
 }
 
+/// Parse array brackets written before the name of a declarator that must have one (at file
+/// scope, in a member), the current token being the first `[`, as Clang's
+/// ParseMisplacedBracketDeclarator() begins: their derivations are pushed, to be moved after the
+/// rest of the declarator by finishMisplacedBrackets(). A `;` after them, where the name should
+/// be, is the declarator's own error at the first `[` (`expected identifier or '('`, in a member
+/// `expected member name or ';' after declaration specifiers`), and the declarator is invalid.
+///
+/// \param p The parser.
+/// \param d The declarator.
+/// \return false if the name is missing (reported).
+static COMPILER_NEVER_INLINE bool parseMisplacedBrackets(Parser *p, Declarator *d) {
+  SMLoc bracketLoc = Parser_tokLoc(p);
+  while (Parser_kind(p) == TOK_LBRACKET && !p->cutOff_)
+    parseArraySuffix(p, d);
+  if (Parser_kind(p) != TOK_SEMI)
+    return true;
+  SourceMgr_reportError(
+      p->sm_,
+      bracketLoc,
+      d->context == DECLARATOR_FILE ? "expected identifier or '('"
+                                    : "expected member name or ';' after declaration specifiers");
+  d->invalid = true;
+  return false;
+}
+
+/// Move the derivations of brackets written before the name, chunks [start, mid), after those of
+/// the rest of the declarator, [mid, end), so that they apply first, as if the brackets followed
+/// the name; then, if the declarator has a name, Clang's `brackets are not allowed here; to
+/// declare an array, place the brackets after the identifier` at its end.
+///
+/// \param p The parser.
+/// \param d The declarator.
+/// \param start Where the brackets' derivations start on the stack of derivations.
+/// \param mid Where they end.
+static COMPILER_NEVER_INLINE void
+finishMisplacedBrackets(Parser *p, const Declarator *d, size_t start, size_t mid) {
+  size_t end = ParserStack_count(&p->chunks_, sizeof(DeclChunk));
+  GrowableBuffer saved;
+  GrowableBuffer_init(&saved, (mid - start) * sizeof(DeclChunk));
+  GrowableBuffer_append(&saved, chunkAt(p, start), (mid - start) * sizeof(DeclChunk));
+  memmove(chunkAt(p, start), chunkAt(p, mid), (end - mid) * sizeof(DeclChunk));
+  memcpy(chunkAt(p, start + (end - mid)), saved.data, saved.used);
+  GrowableBuffer_done(&saved);
+  if (d->ident && mid > start) {
+    SourceMgr_reportError(
+        p->sm_,
+        p->prevEnd_,
+        "brackets are not allowed here; to declare an array, place the brackets after the "
+        "identifier");
+  }
+}
+
 /// Parse a direct declarator (C11 6.7.6): the name, or a declarator in parentheses, or nothing
 /// for an abstract one; then its array and function derivations. At file scope and in a member
 /// a declarator must have a name: anything else is Clang's `expected identifier or '('` (in a
@@ -633,15 +686,11 @@ static void parseDirectDeclarator(Parser *p, Declarator *d) {
   }
 }
 
-/// Parse one level of a declarator: its pointers and block pointers (`^`, checked by
-/// Sema_typeForDeclarator()), then its direct declarator. The pointers of the level apply after
-/// the derivations of its direct declarator, the last written first, so they are kept on a stack
-/// of their own until the direct declarator is parsed: a run of `*` costs no recursion.
+/// Push the pointers and block pointers (`^`) at the current token on the stack of pointers.
 ///
 /// \param p The parser.
 /// \param d The declarator.
-static void parseDeclaratorLevel(Parser *p, Declarator *d) {
-  size_t base = ParserStack_count(&p->pointers_, sizeof(DeclChunk));
+static void parsePointers(Parser *p, Declarator *d) {
   while (Parser_kind(p) == TOK_STAR || Parser_kind(p) == TOK_CARET) {
     DeclChunk c;
     memset(&c, 0, sizeof(c));
@@ -652,10 +701,49 @@ static void parseDeclaratorLevel(Parser *p, Declarator *d) {
     c.end = p->prevEnd_;
     ParserStack_push(&p->pointers_, &c, sizeof(c));
   }
-  parseDirectDeclarator(p, d);
-  for (size_t i = ParserStack_count(&p->pointers_, sizeof(DeclChunk)); i-- > base;)
+}
+
+/// Move the pointers from \p from on the stack of pointers to the stack of derivations, the
+/// last written first.
+///
+/// \param p The parser.
+/// \param from Where they start on the stack of pointers.
+static void pushPointers(Parser *p, size_t from) {
+  for (size_t i = ParserStack_count(&p->pointers_, sizeof(DeclChunk)); i-- > from;)
     ParserStack_push(&p->chunks_, &((DeclChunk *)p->pointers_.data)[i], sizeof(DeclChunk));
-  ParserStack_truncate(&p->pointers_, base, sizeof(DeclChunk));
+  ParserStack_truncate(&p->pointers_, from, sizeof(DeclChunk));
+}
+
+/// Parse one level of a declarator: its pointers and block pointers (`^`, checked by
+/// Sema_typeForDeclarator()), then its direct declarator. The pointers of the level apply after
+/// the derivations of its direct declarator, the last written first, so they are kept on a stack
+/// of their own until the direct declarator is parsed: a run of `*` costs no recursion. Brackets
+/// written before the name of a declarator that must have one, after the pointers, are taken as
+/// written after the name, as Clang takes them (see parseMisplacedBrackets()); the pointers after
+/// them apply before them.
+///
+/// \param p The parser.
+/// \param d The declarator.
+static void parseDeclaratorLevel(Parser *p, Declarator *d) {
+  size_t base = ParserStack_count(&p->pointers_, sizeof(DeclChunk));
+  parsePointers(p, d);
+  size_t outer = ParserStack_count(&p->pointers_, sizeof(DeclChunk));
+  size_t misplaced = 0, misplacedEnd = 0;
+  bool named = true;
+  if (Parser_kind(p) == TOK_LBRACKET &&
+      (d->context == DECLARATOR_FILE || d->context == DECLARATOR_MEMBER)) {
+    misplaced = ParserStack_count(&p->chunks_, sizeof(DeclChunk));
+    named = parseMisplacedBrackets(p, d);
+    misplacedEnd = ParserStack_count(&p->chunks_, sizeof(DeclChunk));
+    if (named)
+      parsePointers(p, d);
+  }
+  if (named)
+    parseDirectDeclarator(p, d);
+  pushPointers(p, outer);
+  if (misplacedEnd > misplaced)
+    finishMisplacedBrackets(p, d, misplaced, misplacedEnd);
+  pushPointers(p, base);
 }
 
 // ---------------------------------------------------------------------------------------------

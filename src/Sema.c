@@ -3,12 +3,15 @@
 /// scope: linkage (C11 6.2.2), composite types (6.2.7), definitions (6.9) and the diagnostics
 /// Clang 18 gives for redeclarations.
 
+#include "SemaExprInternal.h"
 #include "SemaTagInternal.h"
 
 #include "StringBuffer.h"
+#include "xmalloc.h"
 
 #include <assert.h>
 #include <stdarg.h>
+#include <stdlib.h>
 #include <string.h>
 
 /// Declare an implicit typedef at file scope.
@@ -43,8 +46,9 @@ void Sema_init(
   GrowableBuffer_init(&s->evalFrames_, 64 * sizeof(void *));
   GrowableBuffer_init(&s->evalResults_, 4096);
   GrowableBuffer_init(&s->evalOverflows_, 4 * sizeof(void *));
+  s->evaluatedNodes = 0;
   Sema_initTags(s);
-  memset(s->builtins_, 0, sizeof(s->builtins_));
+  s->builtinDecls_ = NULL;
   // Clang declares these first, in this order (`-ast-dump`).
   declareBuiltinTypedef(s, "__int128_t", TypeTable_int128Typedef(types, false));
   declareBuiltinTypedef(s, "__uint128_t", TypeTable_int128Typedef(types, true));
@@ -58,21 +62,31 @@ void Sema_done(Sema *s) {
   GrowableBuffer_done(&s->evalOverflows_);
   PragmaPack_done(&s->pack);
   Scopes_done(&s->scopes);
+  free(s->builtinDecls_);
 }
 
 // ---------------------------------------------------------------------------------------------
 // Diagnostics
 
 /// Report the note Clang attaches to an error about a redeclaration, at the earlier
-/// declaration's name: `previous definition is here` or `previous declaration is here`. An
-/// implicit declaration has no location and gets none, as in Clang.
+/// declaration's name: `previous definition is here` or `previous declaration is here`; for a
+/// function sema declared where it was called, `previous implicit declaration is here`, or for a
+/// builtin `'f' is a builtin with type 'T'` (unless \p asDefinition). A built-in typedef has no
+/// location and gets none, as in Clang.
 ///
 /// \param s The state.
 /// \param old The earlier declaration.
 /// \param asDefinition Whether to say `definition`.
 static void notePrevious(Sema *s, const Decl *old, bool asDefinition) {
-  if (old->implicit)
+  if (old->implicit && !old->nameRange.start)
     return;
+  if (old->implicit && !asDefinition) {
+    if (Sema_isTableBuiltin(old))
+      Sema_noteBuiltinType(s, Decl_name(old), old->nameRange.start, old->type);
+    else
+      SourceMgr_reportNote(s->sm, old->nameRange.start, "previous implicit declaration is here");
+    return;
+  }
   SourceMgr_reportNote(
       s->sm,
       old->nameRange.start,
@@ -660,6 +674,18 @@ static void redeclareFunction(Sema *s, Decl *d, Decl *old) {
     keepConflicting(s, d);
     return;
   }
+  // A library function declared with another type replaces the builtin, with Clang's warning.
+  if (Sema_isLibraryBuiltin(old) && !QualType_compatible(old->type, d->type)) {
+    Sema_warning(
+        s,
+        d->nameRange.start,
+        WARN_INCOMPATIBLE_LIBRARY_REDECLARATION,
+        "incompatible redeclaration of library function '%s'",
+        Decl_name(d));
+    Sema_noteBuiltinType(s, Decl_name(old), old->nameRange.start, old->type);
+    makeVisible(s, d);
+    return;
+  }
   if ((d->storage & SC_STATIC) && old->linkage == LINKAGE_EXTERNAL) {
     errorNamed(s, d, "static declaration of '%s' follows non-static declaration");
     notePreviousDecl(s, old);
@@ -699,7 +725,8 @@ static void redeclareFunction(Sema *s, Decl *d, Decl *old) {
     keepConflicting(s, d);
     return;
   }
-  if (newProto != oldProto) {
+  // A declaration sema made where a function was called is not one the user wrote.
+  if (newProto != oldProto && !old->implicit) {
     const Decl *withProto = newProto ? d : old;
     const Decl *withoutProto = newProto ? old : d;
     if (FunctionType_paramCount(withProto->type) != 0) {
@@ -875,7 +902,9 @@ static void declareAtFileScope(Sema *s, Decl *d) {
   d->linkage = ownLinkage(d);
 
   Decl *old = previousDecl(Scope_lookupCurrent(&s->scopes, d->ident, NS_ORDINARY));
-  if (!old) {
+  if (!old && d->kind == DECL_FUNCTION && !d->invalid && !Sema_checkBuiltinRedeclaration(s, d)) {
+    keepConflicting(s, d);
+  } else if (!old) {
     makeVisible(s, d);
   } else if (d->invalid) {
     // Not checked; the earlier declaration stays in force.

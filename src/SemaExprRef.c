@@ -56,7 +56,7 @@ bool Sema_checkUnevaluatedOperand(Sema *s, const Expr *e) {
     return false;
   }
   const Expr *ref = Expr_ignoreParens(e);
-  if (ref->kind == EXPR_DECL_REF && Sema_builtinId(ref->u.declRef.decl) != BUILTIN_NONE) {
+  if (ref->kind == EXPR_DECL_REF && Sema_builtinMustBeCalled(ref->u.declRef.decl)) {
     SourceMgr_reportError(s->sm, e->range.start, "builtin functions must be directly called");
     return false;
   }
@@ -157,7 +157,7 @@ Expr *Sema_actOnIdentifier(Sema *s, Ident *id, SMRange range, bool called) {
   Decl *d = Scope_lookup(id, NS_ORDINARY);
   const char *name = id->name->str.data;
   if (!d) {
-    d = Sema_lookupBuiltin(s, id);
+    d = Sema_lookupBuiltin(s, id, range);
     if (d)
       return makeDeclRef(s, d, range);
     if (!called) {
@@ -175,6 +175,16 @@ Expr *Sema_actOnIdentifier(Sema *s, Ident *id, SMRange range, bool called) {
           "call to undeclared function '%s'; ISO C99 and later do not support implicit "
           "function declarations",
           name);
+      const char *header = Sema_builtinRequiredHeader(name);
+      if (header) {
+        SourceMgr_reportWarning(
+            s->sm,
+            range.start,
+            WARN_BUILTIN_REQUIRES_HEADER,
+            "declaration of built-in function '%s' requires inclusion of the header <%s>",
+            name,
+            header);
+      }
     }
     return makeDeclRef(s, declareImplicitFunction(s, id, range), range);
   }
@@ -338,7 +348,7 @@ Expr *Sema_actOnCall(
   named = Expr_ignoreParens(callee);
   BuiltinId builtin =
       named->kind == EXPR_DECL_REF ? Sema_builtinId(named->u.declRef.decl) : BUILTIN_NONE;
-  if (builtin != BUILTIN_NONE) {
+  if (named->kind == EXPR_DECL_REF && Sema_builtinMustBeCalled(named->u.declRef.decl)) {
     callee =
         Sema_implicitCast(s, callee, Sema_pointerTo(s, callee->type), CAST_BUILTIN_FN_TO_FN_PTR);
   } else {
@@ -352,9 +362,19 @@ Expr *Sema_actOnCall(
     return NULL;
   }
   QualType fn = Sema_pointee(s, ct);
+  QualType ret = QualType_unqualified(FunctionType_returnAsWritten(fn));
   if (Sema_isCustomBuiltin(builtin)) {
     if (!Sema_checkCustomBuiltinCall(s, builtin, callee, args, count, rparen.start))
       return NULL;
+  } else if (named->kind == EXPR_DECL_REF && Sema_isTypecheckedBuiltin(named->u.declRef.decl)) {
+    TypecheckedCall call = {named->range, args, count, rparen.start, {0}, NULL};
+    if (!Sema_checkTypecheckedBuiltinCall(s, named->u.declRef.decl, &call))
+      return NULL;
+    ret = call.result;
+    if (call.callTo) {
+      Expr *to = makeDeclRef(s, call.callTo, named->range);
+      callee = Sema_implicitCast(s, to, Sema_pointerTo(s, to->type), CAST_BUILTIN_FN_TO_FN_PTR);
+    }
   } else {
     bool prototyped = FunctionType_isPrototyped(fn);
     size_t params = FunctionType_paramCount(fn);
@@ -370,7 +390,6 @@ Expr *Sema_actOnCall(
         return NULL;
     }
   }
-  QualType ret = QualType_unqualified(FunctionType_returnAsWritten(fn));
   SMRange range = {callee->range.start, rparen.end};
   Expr *e = Expr_create(s->alloc, EXPR_CALL, ret, range, callee->range.start);
   e->u.call.callee = callee;
