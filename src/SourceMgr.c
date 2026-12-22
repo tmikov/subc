@@ -535,6 +535,10 @@ static void printMarker(FILE *stream, const StringBuffer *marker, size_t from, s
     fwrite(marker->data + from, 1, to - from, stream);
 }
 
+/// The longest source line, in bytes without its newline, shown under a diagnostic; a longer one
+/// is not shown, nor its marker line (Clang's MaxLineLengthToPrint).
+#define MAX_SOURCE_LINE_SHOWN 4096u
+
 /// Width of the "..." that marks a truncated line.
 #define ELLIPSIS_WIDTH 3
 /// Terminals narrower than this are not truncated: it is the smallest width that fits one
@@ -705,9 +709,10 @@ static void printDefaultDiagnostic(SourceMgr *sm, const DiagnosticInfo *info) {
   fputc('\n', stream);
 
   // As in Clang, a line that starts at the end of its buffer (the only line of an empty file) is
-  // not shown.
+  // not shown, nor is a line longer than MAX_SOURCE_LINE_SHOWN.
   if (buffer != NULL && opts->showSourceLine &&
-      lineInfo.lineContents.data != BufferZ_getEnd(&buffer->buffer)) {
+      lineInfo.lineContents.data != BufferZ_getEnd(&buffer->buffer) &&
+      lineInfo.lineContents.length <= MAX_SOURCE_LINE_SHOWN) {
     // Only a range in the same buffer can be shown on the line.
     SMRange range = info->primaryRange;
     if (!SourceBuffer_isValidLocation(buffer, range.start) ||
