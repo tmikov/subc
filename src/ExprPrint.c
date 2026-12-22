@@ -290,6 +290,8 @@ static void printFloatLiteral(const Expr *e, StringBuffer *out) {
     StringBuffer_pushBack(out, 'F');
   else if (k == TY_LDOUBLE)
     StringBuffer_pushBack(out, 'L');
+  else if (k == TY_FLOAT16)
+    StringBuffer_append(out, "F16");
 }
 
 // ---------------------------------------------------------------------------------------------

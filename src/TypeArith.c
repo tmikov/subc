@@ -72,7 +72,7 @@ bool QualType_isIntegerType(QualType t) {
 
 bool QualType_isRealFloatingType(QualType t) {
   TypeKind kind = QualType_kind(t);
-  return kind >= TY_FLOAT && kind <= TY_LDOUBLE;
+  return kind >= TY_FLOAT16 && kind <= TY_LDOUBLE;
 }
 
 bool QualType_isArithmeticType(QualType t) {
@@ -179,7 +179,7 @@ static TypeKind integerConversion(const TypeTable *tt, TypeKind a, TypeKind b) {
 /// \param t A canonical type, not TY_ALIGNED.
 /// \return whether it is a complex type of a real floating element.
 static bool isComplexFloating(const Type *t) {
-  return t->kind == TY_COMPLEX && t->u.complex.elem->kind >= TY_FLOAT;
+  return t->kind == TY_COMPLEX && t->u.complex.elem->kind >= TY_FLOAT16;
 }
 
 /// \param t A canonical type, not TY_ALIGNED: real floating or complex floating.

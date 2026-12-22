@@ -129,9 +129,11 @@ static const ScalarRow kScalarRows[] = {
     {TY_ULLONG, false, {8, 8, 8, 8}, {8, 8, 8, 8}},
     {TY_INT128, false, {16, 16, 16, 16}, {16, 16, 16, 16}},
     {TY_UINT128, false, {16, 16, 16, 16}, {16, 16, 16, 16}},
+    {TY_FLOAT16, false, {2, 2, 2, 2}, {2, 2, 2, 2}},
     {TY_FLOAT, false, {4, 4, 4, 4}, {4, 4, 4, 4}},
     {TY_DOUBLE, false, {8, 8, 8, 8}, {8, 8, 8, 8}},
     {TY_LDOUBLE, false, {16, 16, 8, 16}, {16, 16, 8, 16}},
+    {TY_FLOAT16, true, {4, 4, 4, 4}, {2, 2, 2, 2}},
     {TY_FLOAT, true, {8, 8, 8, 8}, {4, 4, 4, 4}},
     {TY_DOUBLE, true, {16, 16, 16, 16}, {8, 8, 8, 8}},
     {TY_LDOUBLE, true, {32, 32, 16, 32}, {16, 16, 8, 16}},
@@ -141,7 +143,8 @@ static const ScalarRow kScalarRows[] = {
     {TY_LLONG, true, {16, 16, 16, 16}, {8, 8, 8, 8}},
 };
 
-/// The size and alignment of every scalar kind, of the complex types and of pointers.
+/// The size and alignment of every scalar kind, of the complex types and of pointers and block
+/// pointers.
 static void testScalars(void) {
   for (unsigned ti = 0; ti < 4; ++ti) {
     TypeFixture f;
@@ -168,6 +171,9 @@ static void testScalars(void) {
     TEST_ASSERT(hasLayout(voidPtr, 8, 8), "void * is 8/8");
     QualType fn = TypeTable_function(&f.tt, builtin(&f, TY_INT), NULL, 0, false, true);
     TEST_ASSERT(hasLayout(TypeTable_pointer(&f.tt, fn), 8, 8), "a function pointer is 8/8");
+    QualType block = TypeTable_blockPointer(&f.tt, fn);
+    TEST_ASSERT(hasLayout(block, 8, 8), "a block pointer is 8/8");
+    TEST_ASSERT(QualType_isComplete(block), "a block pointer is complete");
     TEST_ASSERT(
         QualType_equals(TypeTable_complex(&f.tt, TY_FLOAT), TypeTable_complex(&f.tt, TY_FLOAT)),
         "a complex type is unique");
@@ -193,6 +199,30 @@ static void testPointerUnique(void) {
   TEST_ASSERT(
       cp.type == p3.type && QualType_quals(cp) == QUAL_CONST,
       "a qualifier on a pointer stays beside the pointer type");
+  TypeFixture_done(&f);
+}
+
+/// Block pointer types are unique per function type, apart from the pointer types to it, and
+/// keep the sugar of their pointee; their canonical type is to the canonical function type.
+static void testBlockPointers(void) {
+  TypeFixture f;
+  TypeFixture_init(&f, "arm64-apple-macos");
+  QualType intT = builtin(&f, TY_INT);
+  QualType fn = TypeTable_function(&f.tt, builtin(&f, TY_VOID), &intT, 1, false, true);
+  QualType b1 = TypeTable_blockPointer(&f.tt, fn);
+  TEST_ASSERT(QualType_equals(b1, TypeTable_blockPointer(&f.tt, fn)), "unique per function type");
+  TEST_ASSERT(QualType_kind(b1) == TY_BLOCK_POINTER, "a block pointer");
+  QualType p = TypeTable_pointer(&f.tt, fn);
+  TEST_ASSERT(!QualType_isSame(b1, p), "not the pointer to the same function type");
+  TEST_ASSERT(QualType_equals(BlockPointerType_pointee(b1), fn), "its pointee");
+  QualType fnT = TypeTable_typedef(&f.tt, name(&f, "F"), fn, 0);
+  QualType b2 = TypeTable_blockPointer(&f.tt, fnT);
+  TEST_ASSERT(!QualType_equals(b1, b2), "the pointee's sugar is kept");
+  TEST_ASSERT(QualType_isSame(b1, b2), "the same type");
+  TEST_ASSERT(QualType_equals(QualType_canonical(b2), b1), "canonical through the pointee");
+  TEST_ASSERT(QualType_equals(BlockPointerType_pointee(b2), fn), "the canonical pointee");
+  QualType cb = QualType_withQuals(b1, QUAL_CONST);
+  TEST_ASSERT(QualType_quals(cb) == QUAL_CONST, "qualified at the top");
   TypeFixture_done(&f);
 }
 
@@ -754,6 +784,33 @@ static void testPrint(void) {
   expectPrint(
       TypeTable_pointer(&f.tt, TypeTable_array(&f.tt, intT, ARRAY_BOUND_VARIABLE, 0, &e)),
       "int (*)[*]");
+
+  // `_Float16` and block pointers, as Clang 18 spells them.
+  QualType half = builtin(&f, TY_FLOAT16);
+  expectPrint(half, "_Float16");
+  expectPrint(TypeTable_complex(&f.tt, TY_FLOAT16), "_Complex _Float16");
+  expectPrint(TypeTable_pointer(&f.tt, half), "_Float16 *");
+  QualType voidOfInt = TypeTable_function(&f.tt, builtin(&f, TY_VOID), &intT, 1, false, true);
+  QualType blk = TypeTable_blockPointer(&f.tt, voidOfInt);
+  expectPrint(blk, "void (^)(int)");
+  expectPrint(TypeTable_blockPointer(&f.tt, variadic), "int (^)(int, ...)");
+  QualType doubleT = builtin(&f, TY_DOUBLE);
+  QualType voidOfDouble = TypeTable_function(&f.tt, builtin(&f, TY_VOID), &doubleT, 1, false, true);
+  QualType retBlk =
+      TypeTable_function(&f.tt, TypeTable_blockPointer(&f.tt, voidOfDouble), &intT, 1, false, true);
+  expectPrint(TypeTable_blockPointer(&f.tt, retBlk), "void (^(^)(int))(double)");
+  QualType retFp2 =
+      TypeTable_function(&f.tt, TypeTable_pointer(&f.tt, intOfChar), NULL, 0, false, true);
+  expectPrint(TypeTable_blockPointer(&f.tt, retFp2), "int (*(^)(void))(char)");
+  QualType blkVoid = TypeTable_blockPointer(&f.tt, intVoid);
+  expectPrint(TypeTable_pointer(&f.tt, blkVoid), "int (^*)(void)");
+  QualType constBlk = QualType_withQuals(TypeTable_blockPointer(&f.tt, intOfChar), QUAL_CONST);
+  expectPrint(constBlk, "int (^const)(char)");
+  expectPrint(TypeTable_pointer(&f.tt, constBlk), "int (^const *)(char)");
+  expectPrint(TypeTable_array(&f.tt, blkVoid, ARRAY_BOUND_CONSTANT, 4, NULL), "int (^[4])(void)");
+  QualType bT = TypeTable_typedef(&f.tt, name(&f, "B"), blk, 0);
+  expectQuoted(bT, "'B' (aka 'void (^)(int)')");
+  expectPrint(TypeTable_blockPointer(&f.tt, fnT), "F ^");
   TypeFixture_done(&f);
 }
 
@@ -958,6 +1015,7 @@ static void testTwoTables(void) {
 int test_type_main(void) {
   testScalars();
   testPointerUnique();
+  testBlockPointers();
   testArrayQualifiers();
   testFunctionParams();
   testAlignedQualifiedParam();

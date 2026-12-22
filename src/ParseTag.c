@@ -29,6 +29,7 @@ static bool isKnownToBeTypeSpecifier(const CToken *tok) {
   case KW_void:
   case KW_char:
   case KW_int:
+  case KW__Float16:
   case KW_float:
   case KW_double:
   case KW__Bool:

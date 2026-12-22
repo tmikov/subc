@@ -14,8 +14,8 @@
 #include <limits.h>
 #include <string.h>
 
-/// Where the rows of a format run: binary32, binary64 and x87 on x86-64 Linux (`float`,
-/// `double`, `long double`), binary128 on AArch64 Linux (`long double`).
+/// Where the rows of a format run: binary16, binary32, binary64 and x87 on x86-64 Linux
+/// (`_Float16`, `float`, `double`, `long double`), binary128 on AArch64 Linux (`long double`).
 ///
 /// \param format A format.
 /// \param kind Receives the kind of the type that has it there.
@@ -34,6 +34,9 @@ static const char *formatHome(TargetFloatFormat format, TypeKind *kind) {
   case TARGET_FLOAT_IEEE_QUAD:
     *kind = TY_LDOUBLE;
     return "aarch64-linux-gnu";
+  case TARGET_FLOAT_IEEE_HALF:
+    *kind = TY_FLOAT16;
+    return "x86_64-linux-gnu";
   }
   *kind = TY_VOID;
   return NULL;
@@ -993,8 +996,134 @@ static void testHelpers(void) {
 #endif
 }
 
+/// \param f A value.
+/// \param hex The expected encoding.
+/// \return whether \p f encodes as \p hex.
+static bool encodesAs(const ConstFloat *f, const char *hex) {
+  return Int128_ucmp(ConstFloat_toBits(f), FloatFixture_hex(hex)) == 0;
+}
+
+/// binary16: its encodings; its operations computed in binary32 and rounded once (halfway cases
+/// to even, subnormals, overflow), whose values Clang 18 gives (the measured cases have more);
+/// conversions into it rounded once from the source value, never through binary32, and out of
+/// it exact; scalbn rounded once to its subnormals; comparisons. Folded wherever the host has
+/// binary32.
+static void testHalf(void) {
+  const TargetFloatFormat h = TARGET_FLOAT_IEEE_HALF;
+  TEST_ASSERT(ConstFloat_canFold(h) == ConstFloat_canFold(TARGET_FLOAT_IEEE_SINGLE), "foldable");
+  TEST_ASSERT(ConstFloat_precision(h) == 11, "precision 11");
+  ConstFloat f = FloatFixture_decode(h, "0001");
+  TEST_ASSERT(f.cls == CONST_FLOAT_FINITE && f.exponent == -24, "the smallest subnormal");
+  f = FloatFixture_decode(h, "7bff");
+  TEST_ASSERT(f.significand.lo == 0x7ff && f.exponent == 5, "65504");
+  f = FloatFixture_decode(h, "fc00");
+  TEST_ASSERT(f.cls == CONST_FLOAT_INF && f.negative, "-inf");
+  f = FloatFixture_decode(h, "7d05");
+  TEST_ASSERT(f.cls == CONST_FLOAT_NAN && !f.quiet && f.payload.lo == 0x105, "a signaling NaN");
+  static const char *const kRoundTrip[] = {"0001", "03ff", "0400", "3c00", "7bff", "fe01", "8000"};
+  for (size_t i = 0; i < COUNT_OF(kRoundTrip); ++i) {
+    f = FloatFixture_decode(h, kRoundTrip[i]);
+    TEST_ASSERT(encodesAs(&f, kRoundTrip[i]), "encodes back");
+  }
+  if (!ConstFloat_canFold(h)) {
+    printf("  binary16 not foldable on this host\n");
+    return;
+  }
+
+  static const struct {
+    const char *expr;
+    ConstOp op;
+    const char *a, *b, *result;
+  } kArith[] = {
+      {"1 + 0x1p-11 (a tie, down)", CONST_OP_ADD, "3c00", "1000", "3c00"},
+      {"0x1.004p0 + 0x1p-11 (a tie, up)", CONST_OP_ADD, "3c01", "1000", "3c02"},
+      {"1 / 3", CONST_OP_DIV, "3c00", "4200", "3555"},
+      {"65504 * 2", CONST_OP_MUL, "7bff", "4000", "7c00"},
+      {"65504 + 16 (the threshold)", CONST_OP_ADD, "7bff", "4c00", "7c00"},
+      {"tmin * 0.5", CONST_OP_MUL, "0001", "3800", "0000"},
+      {"-tmin * 0.5", CONST_OP_MUL, "8001", "3800", "8000"},
+      {"tmin * 2.5", CONST_OP_MUL, "0001", "4100", "0002"},
+      {"min - tmin", CONST_OP_SUB, "0400", "0001", "03ff"},
+      {"1 - 1", CONST_OP_SUB, "3c00", "3c00", "0000"},
+      {"0 / 0", CONST_OP_DIV, "0000", "0000", "7e00"},
+      {"nan5 + 1", CONST_OP_ADD, "7e05", "3c00", "7e05"},
+      {"snan3 * 2", CONST_OP_MUL, "7c03", "4000", "7e03"},
+  };
+  for (size_t i = 0; i < COUNT_OF(kArith); ++i) {
+    ConstFloat a = FloatFixture_decode(h, kArith[i].a), b = FloatFixture_decode(h, kArith[i].b);
+    ConstFloat r;
+    switch (kArith[i].op) {
+    case CONST_OP_ADD:
+      ConstFloat_add(&a, &b, &r);
+      break;
+    case CONST_OP_SUB:
+      ConstFloat_sub(&a, &b, &r);
+      break;
+    case CONST_OP_MUL:
+      ConstFloat_mul(&a, &b, &r);
+      break;
+    default:
+      ConstFloat_div(&a, &b, &r);
+      break;
+    }
+    if (r.format != h || !encodesAs(&r, kArith[i].result))
+      printf("  %s\n", kArith[i].expr);
+    TEST_ASSERT(r.format == h && encodesAs(&r, kArith[i].result), "rounded once to binary16");
+  }
+
+  static const struct {
+    const char *expr;
+    TargetFloatFormat from;
+    const char *a, *result;
+  } kConvert[] = {
+      // (_Float16)(1.0 + 0x1p-11 + 0x1p-40): 0x3C00 through binary32.
+      {"1 + 0x1p-11 + 0x1p-40", TARGET_FLOAT_IEEE_DOUBLE, "3ff0020000010000", "3c01"},
+      {"1 + 0x1p-11", TARGET_FLOAT_IEEE_DOUBLE, "3ff0020000000000", "3c00"},
+      {"65519.99", TARGET_FLOAT_IEEE_DOUBLE, "40effdffffffffff", "7bff"},
+      {"65520", TARGET_FLOAT_IEEE_SINGLE, "477ff000", "7c00"},
+      {"0x1.8p-25", TARGET_FLOAT_IEEE_SINGLE, "33400000", "0001"},
+      {"-0x1p-25", TARGET_FLOAT_IEEE_SINGLE, "b3000000", "8000"},
+      {"-inf", TARGET_FLOAT_IEEE_DOUBLE, "fff0000000000000", "fc00"},
+      {"nan, payload bit 42", TARGET_FLOAT_IEEE_DOUBLE, "fff8040000000000", "fe01"},
+  };
+  for (size_t i = 0; i < COUNT_OF(kConvert); ++i) {
+    ConstFloat a = FloatFixture_decode(kConvert[i].from, kConvert[i].a), r;
+    ConstFloat_convert(&a, h, &r);
+    if (!encodesAs(&r, kConvert[i].result))
+      printf("  %s\n", kConvert[i].expr);
+    TEST_ASSERT(r.format == h && encodesAs(&r, kConvert[i].result), "rounded once");
+  }
+  ConstFloat a = FloatFixture_decode(h, "8001"), r;
+  ConstFloat_convert(&a, TARGET_FLOAT_IEEE_DOUBLE, &r);
+  TEST_ASSERT(encodesAs(&r, "be70000000000000"), "-tmin widened exactly");
+  a = FloatFixture_decode(h, "fdff");
+  ConstFloat_convert(&a, TARGET_FLOAT_IEEE_SINGLE, &r);
+  TEST_ASSERT(encodesAs(&r, "ffffe000"), "a NaN keeps the top of its payload, quieted");
+
+  ConstFloat_fromInt(Int128_fromS64(-2049), true, h, &r);
+  TEST_ASSERT(encodesAs(&r, "e800"), "-2049 is a tie to -2048");
+  ConstFloat_fromInt(Int128_fromU64(65519), false, h, &r);
+  TEST_ASSERT(encodesAs(&r, "7bff"), "65519 rounds down");
+  ConstFloat_fromInt(Int128_not(Int128_fromU64(0)), false, h, &r);
+  TEST_ASSERT(encodesAs(&r, "7c00"), "2^128 - 1 is infinite");
+
+  a = FloatFixture_decode(h, "3e00");
+  ConstFloat_scalbn(&a, -24, &r);
+  TEST_ASSERT(encodesAs(&r, "0002"), "scalbn of 1.5 to the subnormals rounds to even");
+  ConstFloat_scalbn(&a, 16, &r);
+  TEST_ASSERT(encodesAs(&r, "7c00"), "scalbn overflows to infinity");
+  a = FloatFixture_decode(h, "bc00");
+  ConstFloat_scalbn(&a, -30, &r);
+  TEST_ASSERT(encodesAs(&r, "8000"), "scalbn keeps the sign of an underflow");
+  ConstFloat one = FloatFixture_decode(h, "3c00"), next = FloatFixture_decode(h, "3c01");
+  TEST_ASSERT(ConstFloat_compare(&one, &next) == CONST_FLOAT_LESS, "1 < 1 + 2^-10");
+  ConstFloat_maxnum(&one, &next, &r);
+  TEST_ASSERT(encodesAs(&r, "3c01"), "maxnum");
+}
+
 int test_const_float_main(void) {
   testEncodings();
+  testHalf();
   testArithmetic();
   testComparisons();
   testDefaultNaN();

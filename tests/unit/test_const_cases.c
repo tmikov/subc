@@ -86,7 +86,7 @@ static CaseKind caseKind(const ConstCase *c) {
 /// \return whether this host folds it on the target: an integer type or a complex integer type,
 ///   or a floating or complex floating type whose format the host can fold.
 static bool canFoldType(TypeTable *tt, ConstCaseType t) {
-  return t.kind < TY_FLOAT ||
+  return t.kind < TY_FLOAT16 ||
       ConstFloat_canFold(ConstValue_floatFormat(tt, TypeTable_builtin(tt, t.kind)));
 }
 
@@ -228,7 +228,7 @@ static RawCounts countCaseLines(const char *text, const Target *target) {
 /// \param v Receives the value.
 static void makeOperand(TypeTable *tt, const ConstCaseOperand *o, ConstValue *v) {
   QualType type = ConstCaseType_get(tt, o->type);
-  bool isInt = o->type.kind < TY_FLOAT;
+  bool isInt = o->type.kind < TY_FLOAT16;
   if (o->complex && isInt) {
     ConstValue_initComplexInt(v, tt, type, o->part[0].i, o->part[1].i);
     return;

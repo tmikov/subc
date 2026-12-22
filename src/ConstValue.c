@@ -51,6 +51,8 @@ void ConstValue_setResult(
 TargetFloatFormat ConstValue_floatFormat(TypeTable *tt, QualType type) {
   const Target *target = TypeTable_target(tt);
   switch (QualType_kind(type)) {
+  case TY_FLOAT16:
+    return TARGET_FLOAT_IEEE_HALF;
   case TY_FLOAT:
     return target->floatFormat;
   case TY_DOUBLE:

@@ -49,6 +49,8 @@ const char *TypeSpecType_name(TypeSpecType tst) {
     return "int";
   case TST_INT128:
     return "__int128";
+  case TST_FLOAT16:
+    return "_Float16";
   case TST_FLOAT:
     return "float";
   case TST_DOUBLE:
@@ -294,6 +296,9 @@ void Sema_declSpecKeyword(Sema *s, DeclSpec *ds, Keyword kw, SMRange range) {
   case KW___int128:
     setTypeSpec(s, ds, TST_INT128, loc);
     break;
+  case KW__Float16:
+    setTypeSpec(s, ds, TST_FLOAT16, loc);
+    break;
   case KW_float:
     setTypeSpec(s, ds, TST_FLOAT, loc);
     break;
@@ -441,7 +446,7 @@ void Sema_finishDeclSpec(Sema *s, DeclSpec *ds) {
         SourceMgr_reportWarning(
             s->sm, ds->typeLoc, WARN_COMPLEX_INTEGER, "complex integer types are a GNU extension");
       }
-    } else if (ds->type != TST_FLOAT && ds->type != TST_DOUBLE) {
+    } else if (ds->type != TST_FLOAT16 && ds->type != TST_FLOAT && ds->type != TST_DOUBLE) {
       SourceMgr_reportError(
           s->sm, ds->complexLoc, "'_Complex %s' is invalid", TypeSpecType_name(ds->type));
       ds->complex = TSC_NONE;
@@ -586,6 +591,9 @@ QualType Sema_declSpecToType(Sema *s, const DeclSpec *ds, SMLoc declLoc) {
     break;
   case TST_INT128:
     kind = isUnsigned ? TY_UINT128 : TY_INT128;
+    break;
+  case TST_FLOAT16:
+    kind = TY_FLOAT16;
     break;
   case TST_FLOAT:
     kind = TY_FLOAT;
@@ -910,22 +918,57 @@ static QualType arrayChunkType(Sema *s, Declarator *d, size_t i, QualType elem) 
   return arrayType(s, d, c, elem, star);
 }
 
+/// The type of a block pointer derivation to \p pointee, as Clang's GetFullTypeForDeclarator()
+/// and BuildBlockPointerType() check it. On a target without Blocks (see Target::blocks) the `^`
+/// is Clang's error `blocks support disabled - compile with -fblocks or pick a deployment target
+/// that supports them`, and the type is made all the same. A pointee that is not a function
+/// type is `block pointer to non-function type is invalid` at the declarator's name (or where
+/// it would be): the declarator is invalid, the derivation's qualifiers are dropped unchecked,
+/// and the derivations outside it apply to `int`.
+///
+/// \param s The state.
+/// \param d The declarator.
+/// \param c The block pointer derivation.
+/// \param pointee The type it points to.
+/// \return the block pointer type, qualified, or `int` after an error.
+static QualType blockPointerType(Sema *s, Declarator *d, const DeclChunk *c, QualType pointee) {
+  TypeTable *tt = s->types;
+  Sema_checkBlocks(s, c->loc);
+  if (QualType_kind(pointee) != TY_FUNCTION) {
+    SourceMgr_reportError(
+        s->sm, d->nameRange.start, "block pointer to non-function type is invalid");
+    d->invalid = true;
+    return TypeTable_builtin(tt, TY_INT);
+  }
+  return qualify(s, TypeTable_blockPointer(tt, pointee), c->u.pointer.quals, c->loc, NULL);
+}
+
 /// Clang's -Wstrict-prototypes, at the end of the type of a declarator: each function derivation
 /// without parameters, a prototype nor an identifier list is the extension `a function
-/// declaration without a prototype is deprecated in all versions of C` at its `(`.
+/// declaration without a prototype is deprecated in all versions of C` at its `(`; `a block
+/// declaration without a prototype is deprecated ` (the trailing space is Clang's) when a block
+/// pointer derivation is written between it and the previous function derivation (or the name).
 ///
 /// \param s The state.
 /// \param d The declarator.
 static void warnStrictPrototypes(Sema *s, const Declarator *d) {
+  bool block = false;
   for (size_t i = 0; i < d->chunkCount; ++i) {
     const DeclChunk *c = &d->chunks[i];
-    if (c->kind == CHUNK_FUNCTION && !c->u.function.prototyped && !c->u.function.identList) {
+    if (c->kind == CHUNK_POINTER && c->u.pointer.block)
+      block = true;
+    if (c->kind != CHUNK_FUNCTION)
+      continue;
+    if (!c->u.function.prototyped && !c->u.function.identList) {
       SourceMgr_reportWarning(
           s->sm,
           c->loc,
           WARN_STRICT_PROTOTYPES,
-          "a function declaration without a prototype is deprecated in all versions of C");
+          "a %s declaration without a prototype is deprecated %s",
+          block ? "block" : "function",
+          block ? "" : "in all versions of C");
     }
+    block = false;
   }
 }
 
@@ -935,6 +978,10 @@ QualType Sema_typeForDeclarator(Sema *s, QualType base, Declarator *d) {
     const DeclChunk *c = &d->chunks[i];
     switch (c->kind) {
     case CHUNK_POINTER: {
+      if (c->u.pointer.block) {
+        t = blockPointerType(s, d, c, t);
+        break;
+      }
       QualType pointee = t;
       t = qualify(s, TypeTable_pointer(s->types, t), c->u.pointer.quals, c->loc, &pointee);
       break;

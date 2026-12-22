@@ -10,12 +10,6 @@
 #include <assert.h>
 #include <string.h>
 
-/// \param id An identifier.
-/// \return whether it is `_Float16`, a type subc does not support yet.
-static bool isFloat16(const Ident *id) {
-  return StringRef_equals(id->name->str, StringRef_fromCString("_Float16"));
-}
-
 /// \param kw A canonical keyword.
 /// \return whether it is a type specifier, a type qualifier or `__attribute__`, which can start
 ///   a type name.
@@ -26,6 +20,7 @@ static bool isTypeKeyword(Keyword kw) {
   case KW_short:
   case KW_int:
   case KW_long:
+  case KW__Float16:
   case KW_float:
   case KW_double:
   case KW_signed:
@@ -52,14 +47,9 @@ static bool isTypeKeyword(Keyword kw) {
 
 /// \param p The parser.
 /// \param tok A token.
-/// \return whether \p tok is an identifier that names a type here: a typedef name, or
-///   `_Float16` when no declaration of that name is visible.
+/// \return whether \p tok is an identifier that names a type here: a typedef name.
 static bool isTypeIdentifier(Parser *p, const CToken *tok) {
-  if (tok->kind != TOK_IDENT)
-    return false;
-  if (Sema_lookupTypedef(p->sema_, tok->u.ident))
-    return true;
-  return isFloat16(tok->u.ident) && !Scope_lookup(tok->u.ident, NS_ORDINARY);
+  return tok->kind == TOK_IDENT && Sema_lookupTypedef(p->sema_, tok->u.ident);
 }
 
 bool Parser_isTypeNameStart(Parser *p, const CToken *tok) {
@@ -269,12 +259,6 @@ void Parser_parseDeclarationSpecifiers(Parser *p, DeclSpec *ds, DeclaratorContex
       Sema_declSpecType(p->sema_, ds, TST_TYPENAME, td->type, range);
       continue;
     }
-    if (isFloat16(id) && !Scope_lookup(id, NS_ORDINARY)) {
-      Parser_consume(p);
-      SourceMgr_reportError(p->sm_, range.start, "_Float16 is not supported");
-      Sema_declSpecType(p->sema_, ds, TST_ERROR, (QualType){NULL, 0}, range);
-      continue;
-    }
     if (context != DECLARATOR_TYPE_NAME &&
         isValidAfterIdentifierInDeclarator(Parser_peekNext(p)->kind))
       return;
@@ -284,15 +268,15 @@ void Parser_parseDeclarationSpecifiers(Parser *p, DeclSpec *ds, DeclaratorContex
   }
 }
 
-/// Parse the type qualifiers after a `*` or in the brackets of an array derivation, reporting a
-/// qualifier written twice as Clang does, and `_Atomic` as not supported (the declarator is then
-/// invalid). After a `*`, GNU attributes among them are the declarator's
-/// (Declarator::chunkAttrs).
+/// Parse the type qualifiers after a `*` or `^` or in the brackets of an array derivation,
+/// reporting a qualifier written twice as Clang does, and `_Atomic` as not supported (the
+/// declarator is then invalid). After a `*` or `^`, GNU attributes among them are the
+/// declarator's (Declarator::chunkAttrs).
 ///
 /// \param p The parser.
 /// \param d The declarator.
 /// \param staticLoc Whether `static` may be among them (in brackets), and receives where it is
-///   (NULL if it is not there); NULL after a `*`.
+///   (NULL if it is not there); NULL after a `*` or `^`.
 /// \return the qualifiers (QUAL_*).
 static unsigned parseTypeQualifiers(Parser *p, Declarator *d, SMLoc *staticLoc) {
   DeclSpec qs;
@@ -649,10 +633,10 @@ static void parseDirectDeclarator(Parser *p, Declarator *d) {
   }
 }
 
-/// Parse one level of a declarator: its pointers, then its direct declarator. The pointers of
-/// the level apply after the derivations of its direct declarator, the last written first, so
-/// they are kept on a stack of their own until the direct declarator is parsed: a run of `*`
-/// costs no recursion.
+/// Parse one level of a declarator: its pointers and block pointers (`^`, checked by
+/// Sema_typeForDeclarator()), then its direct declarator. The pointers of the level apply after
+/// the derivations of its direct declarator, the last written first, so they are kept on a stack
+/// of their own until the direct declarator is parsed: a run of `*` costs no recursion.
 ///
 /// \param p The parser.
 /// \param d The declarator.
@@ -662,12 +646,8 @@ static void parseDeclaratorLevel(Parser *p, Declarator *d) {
     DeclChunk c;
     memset(&c, 0, sizeof(c));
     c.kind = CHUNK_POINTER;
-    bool block = Parser_kind(p) == TOK_CARET;
+    c.u.pointer.block = Parser_kind(p) == TOK_CARET;
     c.loc = Parser_consume(p).start;
-    if (block) {
-      SourceMgr_reportError(p->sm_, c.loc, "blocks are not supported");
-      d->invalid = true;
-    }
     c.u.pointer.quals = parseTypeQualifiers(p, d, NULL);
     c.end = p->prevEnd_;
     ParserStack_push(&p->pointers_, &c, sizeof(c));

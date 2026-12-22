@@ -141,10 +141,14 @@ static int classifyType(QualType t) {
   case TY_ARRAY:
   case TY_FUNCTION:
     return 5;
+  case TY_FLOAT16:
   case TY_FLOAT:
   case TY_DOUBLE:
   case TY_LDOUBLE:
     return 8;
+  case TY_BLOCK_POINTER:
+    // Clang's no_type_class.
+    return -1;
   case TY_COMPLEX:
     return 9;
   case TY_STRUCT:

@@ -22,6 +22,7 @@ static const char *const kBuiltinNames[TY_LDOUBLE + 1] = {
     [TY_ULLONG] = "unsigned long long",
     [TY_INT128] = "__int128",
     [TY_UINT128] = "unsigned __int128",
+    [TY_FLOAT16] = "_Float16",
     [TY_FLOAT] = "float",
     [TY_DOUBLE] = "double",
     [TY_LDOUBLE] = "long double",
@@ -148,8 +149,9 @@ static void printName(Printer *p, const Type *t, StringBuffer *out) {
   }
 }
 
-/// Append \p t to \p out as the type of the declarator \p decl, inside out: a pointer adds to
-/// the front of the declarator, an array or a function to its end, until a named type ends it.
+/// Append \p t to \p out as the type of the declarator \p decl, inside out: a pointer (`*`) or a
+/// block pointer (`^`) adds to the front of the declarator, an array or a function to its end,
+/// until a named type ends it.
 ///
 /// \param p The printer.
 /// \param t The type.
@@ -183,9 +185,10 @@ static void printType(Printer *p, QualType t, StringBuffer *decl, StringBuffer *
   for (;;) {
     t = printedType(p, t, true);
     switch (t.type->kind) {
-    case TY_POINTER: {
+    case TY_POINTER:
+    case TY_BLOCK_POINTER: {
       StringBuffer prefix;
-      StringBuffer_initFromCString(&prefix, "*");
+      StringBuffer_initFromCString(&prefix, t.type->kind == TY_POINTER ? "*" : "^");
       printQuals(t.quals, &prefix);
       if (t.quals && decl->length)
         StringBuffer_pushBack(&prefix, ' ');

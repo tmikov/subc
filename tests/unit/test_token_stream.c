@@ -590,6 +590,8 @@ static const char *largestValue(TargetFloatFormat format) {
     return "1.18973149535723176502E+4932";
   case TARGET_FLOAT_IEEE_QUAD:
     return "1.18973149535723176508575932662800702E+4932";
+  case TARGET_FLOAT_IEEE_HALF:
+    return "65504";
   }
   return "";
 }
@@ -606,6 +608,8 @@ static bool isHostFormat(TargetFloatFormat format) {
     return LDBL_MANT_DIG == 64;
   case TARGET_FLOAT_IEEE_QUAD:
     return LDBL_MANT_DIG == 113;
+  case TARGET_FLOAT_IEEE_HALF:
+    return FLT_MANT_DIG == 24;
   }
   return false;
 }

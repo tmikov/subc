@@ -7,6 +7,7 @@
 
 #include "ConstValue.h"
 
+#include "ConstCases.h"
 #include "FloatFixture.h"
 #include "PPFixture.h"
 #include "ParseHostFloat.h"
@@ -66,7 +67,10 @@ static ConstValue nextLiteral(LiteralFixture *f) {
   TEST_ASSERT(tok->kind == CTOK_FLOAT_CONST, "a floating constant");
   TEST_ASSERT(!(tok->flags & CTOKEN_FLAG_ERROR), "a well-formed one");
   char suffix = tok->u.floatConst.suffix;
-  TypeKind kind = suffix == 'f' ? TY_FLOAT : suffix == 'L' ? TY_LDOUBLE : TY_DOUBLE;
+  TypeKind kind = suffix == 'f' ? TY_FLOAT
+      : suffix == 'L'           ? TY_LDOUBLE
+      : suffix == 'h'           ? TY_FLOAT16
+                                : TY_DOUBLE;
   ConstValue v;
   ConstValue_fromFloatLiteral(&f->types.tt, tok->range, TypeTable_builtin(&f->types.tt, kind), &v);
   TEST_ASSERT(QualType_kind(ConstValue_type(&v)) == kind, "the value has the literal's type");
@@ -255,6 +259,27 @@ static void test_hex_range_any_host(void) {
   LiteralFixture_done(&f);
 }
 
+/// A `_Float16` literal (f16, F16) on each target: binary16, its decimal value rounded once,
+/// checked against the limits of binary16 by the stream, once.
+static void test_float16(void) {
+  for (unsigned t = 0; t < CONST_CASE_TARGET_COUNT; ++t) {
+    LiteralFixture f;
+    LiteralFixture_init(&f, kConstCaseTargets[t], "1.00048828125000001f16 0x1.8p-25F16 1e5f16");
+    ConstValue a = nextLiteral(&f), b = nextLiteral(&f);
+    expectWarning(&f, NULL);
+    ConstValue c = nextLiteral(&f);
+    expectWarning(
+        &f, "magnitude of floating-point constant too large for type '_Float16'; maximum is 65504");
+    TEST_ASSERT(ConstValue_isKnown(&b), "a hexadecimal literal is known");
+    if (ConstFloat_canFold(TARGET_FLOAT_IEEE_HALF)) {
+      TEST_ASSERT(hasBits(&a, "3c01"), "above the midpoint 1 + 2^-11, rounded once");
+      TEST_ASSERT(hasBits(&c, "7c00"), "infinity");
+    }
+    TEST_ASSERT(hasBits(&b, "0001"), "the smallest subnormal");
+    LiteralFixture_done(&f);
+  }
+}
+
 int test_float_literal_main(void) {
   test_binary64_long_double();
   test_binary128_long_double();
@@ -262,6 +287,7 @@ int test_float_literal_main(void) {
   test_flushing_environment();
   test_hex_half_min();
   test_hex_range_any_host();
+  test_float16();
   TEST_PASS();
   return 0;
 }

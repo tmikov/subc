@@ -113,6 +113,9 @@ static HostType hostType(TargetFloatFormat format) {
     return HOST_LDOUBLE_IS_X87 ? HOST_LDOUBLE : HOST_NONE;
   case TARGET_FLOAT_IEEE_QUAD:
     return HOST_LDOUBLE_IS_BINARY128 ? HOST_LDOUBLE : HOST_NONE;
+  case TARGET_FLOAT_IEEE_HALF:
+    // No host type: binary16 is computed in binary32 by ConstFloat.c.
+    return HOST_NONE;
   }
   return HOST_NONE;
 }

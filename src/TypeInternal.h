@@ -29,9 +29,10 @@ typedef struct Type {
       /// The built-in real or integer element type.
       const struct Type *elem;
     } complex;
-    /// TY_POINTER.
+    /// TY_POINTER and TY_BLOCK_POINTER.
     struct {
-      /// The type pointed to, sugar and qualifiers kept.
+      /// The type pointed to (a function type for a block pointer), sugar and qualifiers
+      /// kept.
       QualType pointee;
     } pointer;
     /// TY_ARRAY.
@@ -154,6 +155,12 @@ static inline const Type *QualType_canonBase(QualType t) {
   const Type *c = t.type->canon.type;
   return c->kind == TY_ALIGNED ? c->u.aligned.underlying : c;
 }
+
+/// \param tt The table.
+/// \param kind The kind.
+/// \return a new type in the table's arena, zeroed but for \p kind, canonical, in no structure
+///   hash (for the built-in typedefs, see TypeBuiltin.c).
+Type *TypeTable_allocType(TypeTable *tt, TypeKind kind);
 
 /// \param tt The table.
 /// \param underlying A canonical, unqualified type, not TY_ALIGNED.

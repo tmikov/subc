@@ -2,7 +2,8 @@
 /// The parser of expressions (C11 6.5): the prefix operators, casts, `sizeof` and `_Alignof`,
 /// the binary operators, the conditional operator, the assignments and the comma; the primary
 /// and postfix expressions are ParsePostfix.c's. A compound literal is reported once as not
-/// supported yet and skipped as a unit (Parser_unsupportedExpr()).
+/// supported yet and skipped as a unit (Parser_unsupportedExpr()), and so is a block literal
+/// (Parser_blockLiteral()).
 ///
 /// Without brackets the parse is iterative. The binary, conditional and assignment operators are
 /// parsed by precedence climbing on two stacks of the parser's own (operands and pending
@@ -293,6 +294,30 @@ static void skipPostfix(Parser *p) {
 Expr *Parser_unsupportedExpr(Parser *p, SMLoc start) {
   ++p->unsupported_;
   Sema_reportUnsupportedExpr(p->sema_, start);
+  skipBracketed(p);
+  skipPostfix(p);
+  return NULL;
+}
+
+Expr *Parser_blockLiteral(Parser *p) {
+  SMLoc caret = Parser_consume(p).start;
+  if (Parser_kind(p) == TOK_LPAREN) {
+    skipBracketed(p);
+  } else if (Parser_kind(p) != TOK_LBRACE) {
+    // Kept off the stack, as a type name may recurse.
+    ParsedTypeName *tn = FixedSizePool_alloc(&p->frames_);
+    Parser_beginTypeName(p, tn);
+    QualType type;
+    Parser_endTypeName(p, tn, &type);
+    FixedSizePool_free(&p->frames_, tn);
+  }
+  if (Parser_kind(p) != TOK_LBRACE) {
+    Parser_errorExpected(p, "expression");
+    return NULL;
+  }
+  ++p->unsupported_;
+  if (Sema_checkBlocks(p->sema_, caret))
+    SourceMgr_reportError(p->sm_, caret, "block literals are not supported");
   skipBracketed(p);
   skipPostfix(p);
   return NULL;

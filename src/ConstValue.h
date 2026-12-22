@@ -25,8 +25,9 @@
 /// operations, as Clang computes them.
 ///
 /// A floating value is a ConstFloat, decoded into integers, independent of the host's floating
-/// types. It is computed only where the host has a type of exactly its format (see
-/// ConstFloat_canFold()); elsewhere it is unknown: valid, but not computed (ConstValue::known
+/// types. It is computed only where the host has a type of exactly its format, or for binary16
+/// (`_Float16`) where the host has binary32, which computes it (see ConstFloat_canFold());
+/// elsewhere it is unknown: valid, but not computed (ConstValue::known
 /// false), and so is every result of an operation on it. The host's floating arithmetic runs in
 /// `ConstFloatHost.c` alone, under a floating-point environment of subc's own (see FloatEnv.h),
 /// and subc decides itself what the host would not give as Clang does: the NaN results, and the
@@ -293,13 +294,14 @@ typedef enum ConstFloatCmp {
 } ConstFloatCmp;
 
 /// \param format A format.
-/// \return whether this host has a floating type of exactly that format, so that values in it
-///   are computed (see ConstValue::known).
+/// \return whether values in the format are computed (see ConstValue::known): this host has a
+///   floating type of exactly that format, or the format is binary16 and this host has binary32,
+///   in which binary16 values are computed and rounded once to binary16 in integer code.
 bool ConstFloat_canFold(TargetFloatFormat format);
 
 /// \param format A format.
 /// \return the precision of the format: the bits of its significand, the integer bit included
-///   (24, 53, 64, 113).
+///   (11, 24, 53, 64, 113).
 unsigned ConstFloat_precision(TargetFloatFormat format);
 
 /// Round a positive value once into a format, to nearest, ties to even, in integer code, for
@@ -330,7 +332,7 @@ void ConstFloat_round(
 /// `__builtin_bit_cast` makes such an encoding).
 ///
 /// \param format The format.
-/// \param bits The encoding, in the low bits (32, 64, 80 or 128).
+/// \param bits The encoding, in the low bits (16, 32, 64, 80 or 128).
 /// \param out Receives the value (must not be NULL).
 void ConstFloat_fromBits(TargetFloatFormat format, Int128 bits, ConstFloat *out);
 
@@ -563,8 +565,8 @@ const ConstFloat *ConstValue_float(const ConstValue *v);
 /// \param tt The table that made \p type (must not be NULL).
 /// \param range The literal, a well-formed floating constant (a CTOK_FLOAT_CONST without
 ///   CTOKEN_FLAG_ERROR); a malformed one gives a zero.
-/// \param type The type of the literal, `float`, `double` or `long double`, as its suffix
-///   gives it.
+/// \param type The type of the literal, `_Float16`, `float`, `double` or `long double`, as its
+///   suffix gives it.
 /// \param out Receives the value (must not be NULL).
 void ConstValue_fromFloatLiteral(TypeTable *tt, SMRange range, QualType type, ConstValue *out);
 

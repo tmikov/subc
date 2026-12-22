@@ -93,6 +93,7 @@ static const KeywordRow kKeywordRows[] = {
      KW___builtin_types_compatible_p,
      KW___builtin_types_compatible_p},
     {"__builtin_choose_expr", KW___builtin_choose_expr, KW___builtin_choose_expr},
+    {"_Float16", KW__Float16, KW__Float16},
 };
 
 /// Identifiers that look like keywords but are not.

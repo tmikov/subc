@@ -396,7 +396,7 @@ static void checkNoreturnType(Sema *s, const Attr *a, QualType type) {
 /// \param kind The kind of a declaration.
 /// \param type Its type.
 /// \return whether `noreturn` applies to it: a function, or a type that is a function type
-///   under pointers and arrays (Clang gives it to the innermost function type).
+///   under pointers, block pointers and arrays (Clang gives it to the innermost function type).
 static bool takesNoreturn(DeclKind kind, QualType type) {
   if (kind == DECL_FUNCTION)
     return true;
@@ -404,6 +404,9 @@ static bool takesNoreturn(DeclKind kind, QualType type) {
     switch (QualType_kind(type)) {
     case TY_POINTER:
       type = PointerType_pointee(type);
+      continue;
+    case TY_BLOCK_POINTER:
+      type = BlockPointerType_pointee(type);
       continue;
     case TY_ARRAY:
       type = ArrayType_element(type);

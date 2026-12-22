@@ -47,6 +47,7 @@ static const Target s_x86_64Linux = {
     .vaListKind = TARGET_VA_LIST_X86_64_SYSV,
     .unnamedBitFieldAffectsAlign = false,
     .defaultAttributeAligned = 16,
+    .blocks = false,
 };
 
 /// AArch64 Linux, little-endian.
@@ -87,6 +88,7 @@ static const Target s_aarch64Linux = {
     .vaListKind = TARGET_VA_LIST_AAPCS64,
     .unnamedBitFieldAffectsAlign = true,
     .defaultAttributeAligned = 16,
+    .blocks = false,
 };
 
 /// AArch64 macOS.
@@ -127,6 +129,7 @@ static const Target s_arm64Macos = {
     .vaListKind = TARGET_VA_LIST_CHAR_PTR,
     .unnamedBitFieldAffectsAlign = false,
     .defaultAttributeAligned = 16,
+    .blocks = true,
 };
 
 /// x86-64 macOS.
@@ -167,6 +170,7 @@ static const Target s_x86_64Macos = {
     .vaListKind = TARGET_VA_LIST_X86_64_SYSV,
     .unnamedBitFieldAffectsAlign = false,
     .defaultAttributeAligned = 16,
+    .blocks = true,
 };
 
 /// What the predefined macros say about an integer type, apart from its size.
@@ -243,6 +247,10 @@ static const FloatFormatInfo s_floatFormats[] = {
         "1.18973149535723176508575932662800702e+4932",
         "1.92592994438723585305597794258492732e-34",
         "6.47517511943802511092443895822764655e-4966"},
+    // Clang's __FLT16_* values; subc defines no such macros.
+    [TARGET_FLOAT_IEEE_HALF] = {
+        11, 3, 5, -13, 16, -4, 4,
+        "6.103515625e-5", "6.5504e+4", "9.765625e-4", "5.9604644775390625e-8"},
 };
 // clang-format on
 
@@ -510,6 +518,7 @@ defineExactWidth(StringBuffer *out, const Target *target, unsigned bits, TargetI
 /// \param format The format of the type.
 static void
 defineFloat(StringBuffer *out, const char *prefix, const char *suffix, TargetFloatFormat format) {
+  assert((unsigned)format < sizeof(s_floatFormats) / sizeof(s_floatFormats[0]) && "a format");
   const FloatFormatInfo *f = &s_floatFormats[format];
   StringBuffer_appendSprintf(out, "#define __%s_MANT_DIG__ %d\n", prefix, f->mantDig);
   StringBuffer_appendSprintf(out, "#define __%s_DIG__ %d\n", prefix, f->dig);

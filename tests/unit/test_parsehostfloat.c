@@ -36,6 +36,7 @@ static const char *const kLimits[][2] = {
     [TARGET_FLOAT_IEEE_QUAD] =
         {"1.18973149535723176508575932662800702E+4932",
          "6.47517511943802511092443895822764655E-4966"},
+    [TARGET_FLOAT_IEEE_HALF] = {"65504", "5.9605E-8"},
 };
 
 /// \param kind A host type.
@@ -886,6 +887,12 @@ static void test_hex_many_digits(void) {
   }
 }
 
+/// \param source A literal.
+/// \return whether it is hexadecimal.
+static bool isHexLiteralSource(const char *source) {
+  return source[0] == '0' && (source[1] | 0x20) == 'x';
+}
+
 /// The limits in the warnings are the ones ConstFloat_format() prints with its default digits
 /// for the largest finite value and the smallest subnormal one of each format.
 static void test_range_limits(void) {
@@ -908,6 +915,16 @@ static void test_range_limits(void) {
       TEST_ASSERT(strcmp(text, kLimits[format][i]) == 0, "the limit is Clang's");
       StringBuffer_done(&sb);
     }
+  }
+  for (int i = 0; i != 2; ++i) {
+    ConstFloat limit = FloatFixture_decode(TARGET_FLOAT_IEEE_HALF, i ? "1" : "7bff");
+    StringBuffer sb;
+    StringBuffer_init(&sb);
+    ConstFloat_format(&limit, 0, &sb);
+    const char *text = ParseHostFloat_rangeLimit(TARGET_FLOAT_IEEE_HALF, i == 0);
+    TEST_ASSERT(strcmp(text, sb.data) == 0, "the binary16 limit is the formatted value");
+    TEST_ASSERT(strcmp(text, kLimits[TARGET_FLOAT_IEEE_HALF][i]) == 0, "it is Clang's");
+    StringBuffer_done(&sb);
   }
 }
 
@@ -987,6 +1004,89 @@ static void test_flushing_environment(void) {
   TEST_ASSERT(FloatFixture_sameEnv(&before, &after), "the environment is restored");
 }
 
+/// `_Float16` literals (the suffix f16 or F16): the form; their values rounded once to binary16,
+/// a decimal one through binary32 with the midpoints decided exactly from the digits, as Clang
+/// 18 gives them (`_Float16 a = LITERAL;` with -emit-llvm); the range warnings with the limits
+/// of binary16.
+static void test_float16(void) {
+  checkValidate("1.0f16", true, PARSED_FLOAT16);
+  checkValidate("1.0F16", true, PARSED_FLOAT16);
+  checkValidate("1e5f16", true, PARSED_FLOAT16);
+  checkValidate("0x1p-3f16", true, PARSED_FLOAT16);
+  checkValidate("1.0f1", false, PARSED_DOUBLE);
+  checkValidate("1.0f160", false, PARSED_DOUBLE);
+  checkValidate("1.0f16f", false, PARSED_DOUBLE);
+  checkValidate("1.0F16L", false, PARSED_DOUBLE);
+  checkValidate("1f16", false, PARSED_DOUBLE);
+  checkValidate("0x1.8f16", false, PARSED_DOUBLE);
+
+  static const struct {
+    const char *source;
+    uint64_t bits;
+  } rows[] = {
+      // Around the midpoint 1 + 2^-11, which binary32 holds: on it a tie, to even.
+      {"1.00048828125000001f16", 0x3c01},
+      {"1.00048828125f16", 0x3c00},
+      {"1.00048828124999999f16", 0x3c00},
+      {"1.000488281250000000000000000000000001F16", 0x3c01},
+      {"100.048828125e-2f16", 0x3c00},
+      {"0.0100048828125000001e2f16", 0x3c01},
+      {"0001.00048828125000001f16", 0x3c01},
+      {"1.00146484375f16", 0x3c02},
+      {"1.0014648437499999f16", 0x3c01},
+      {"2049.0f16", 0x6800},
+      {"2049.00000000001f16", 0x6801},
+      // The largest finite value and the overflow threshold 65520, a midpoint.
+      {"65504.0f16", 0x7bff},
+      {"65519.999f16", 0x7bff},
+      {"65519.99999999999999999f16", 0x7bff},
+      // The subnormals: 2^-25, a midpoint to zero, and just above it.
+      {"2.98023223876953126e-8f16", 0x0001},
+      {"5.9604644775390625e-8f16", 0x0001},
+      {"8.940696716308594e-8f16", 0x0002},
+      {"6.103515625e-5f16", 0x0400},
+      {"0.1f16", 0x2e66},
+      {"0.0f16", 0x0000},
+      {"0x1.8p-25f16", 0x0001},
+      {"0x1.002p0f16", 0x3c00},
+      {"0x1.0020000001p0f16", 0x3c01},
+  };
+  for (unsigned i = 0; i != COUNT_OF(rows); ++i) {
+    ConstFloat cf = parseAsSilently(rows[i].source, TARGET_FLOAT_IEEE_HALF, "_Float16");
+    if (!ConstFloat_canFold(TARGET_FLOAT_IEEE_HALF) && !isHexLiteralSource(rows[i].source)) {
+      TEST_ASSERT(cf.cls == CONST_FLOAT_UNKNOWN, "unknown without binary32");
+      continue;
+    }
+    if (bitsOf(&cf) != rows[i].bits)
+      printf("  %s: %04llx\n", rows[i].source, (unsigned long long)bitsOf(&cf));
+    TEST_ASSERT(bitsOf(&cf) == rows[i].bits, "Clang's value");
+  }
+  // 1200000 zeros after the point, made up for by a seven-digit exponent: the value just above
+  // the midpoint 1 + 2^-11, which the digits decide.
+  if (ConstFloat_canFold(TARGET_FLOAT_IEEE_HALF)) {
+    static const char tail[] = "100048828125000001e1200001f16";
+    size_t zeros = 1200000;
+    char *source = xmalloc(2 + zeros + sizeof(tail));
+    memcpy(source, "0.", 2);
+    memset(source + 2, '0', zeros);
+    memcpy(source + 2 + zeros, tail, sizeof(tail));
+    ConstFloat cf = parseAsSilently(source, TARGET_FLOAT_IEEE_HALF, "_Float16");
+    TEST_ASSERT(bitsOf(&cf) == 0x3c01, "a large exponent is read exactly");
+    free(source);
+  }
+  checkRange("65520.0f16", false, PARSED_FLOAT16, TARGET_FLOAT_IEEE_HALF, "_Float16", true);
+  checkRange("1e5f16", false, PARSED_FLOAT16, TARGET_FLOAT_IEEE_HALF, "_Float16", true);
+  checkRange(
+      "2.98023223876953125e-8f16",
+      false,
+      PARSED_FLOAT16,
+      TARGET_FLOAT_IEEE_HALF,
+      "_Float16",
+      false);
+  checkRange("1e-10f16", false, PARSED_FLOAT16, TARGET_FLOAT_IEEE_HALF, "_Float16", false);
+  checkRange("0x1p-25f16", false, PARSED_FLOAT16, TARGET_FLOAT_IEEE_HALF, "_Float16", false);
+}
+
 int test_parsehostfloat_main(void) {
   printf("Testing ParseHostFloat...\n");
 
@@ -1012,6 +1112,7 @@ int test_parsehostfloat_main(void) {
   test_locale();
   test_range_limits();
   test_parse_as();
+  test_float16();
   test_errno_kept();
   test_flushing_environment();
 

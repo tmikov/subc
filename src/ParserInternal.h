@@ -383,12 +383,35 @@ Expr *Parser_parseConstantExpression(Parser *p);
 /// \return NULL, the expression of the form.
 Expr *Parser_unsupportedExpr(Parser *p, SMLoc start);
 
+/// Parse and skip a block literal (`^{...}`, `^(params){...}`, `^type{...}`), the current token
+/// being its `^`, as Clang's ParseBlockLiteralExpression() reads it:
+/// - after `^`, a parenthesized parameter list is skipped; anything else but `{` is parsed as a
+///   type name, with its diagnostics (`type name requires a specifier or qualifier` for none,
+///   and on a target without Blocks the error of each `^` in its declarator);
+/// - then the body must follow, else Clang's `expected expression` at what does, and nothing
+///   more is reported;
+/// - with a body, the literal is reported once, at the `^`: on a target with Blocks subc's own
+///   `block literals are not supported`, elsewhere Clang's error that Blocks are disabled (see
+///   Sema_checkBlocks()); the body and the postfix operators after it are skipped, as a form not
+///   supported yet (see Parser_unsupportedExpr()).
+///
+/// Clang's other diagnostics of a literal are not given: those of its parameter list (the error
+/// of a `^` there on Linux, a parameter without a name), of its body, and of its use (`expression
+/// is not an integer constant expression` for a call of a block in an enumerator), as subc's
+/// literal gives no expression. A type of qualifiers alone (`^const {...}`), whose return type
+/// Clang leaves to the body with a warning, is subc's implicit `int` error.
+///
+/// \param p The parser.
+/// \return NULL, the expression of the literal.
+Expr *Parser_blockLiteral(Parser *p);
+
 // ---------------------------------------------------------------------------------------------
 // Primary and postfix expressions (ParsePostfix.c)
 
 /// Parse a postfix-expression (C11 6.5.2): a primary expression (6.5.1) and its postfix
 /// operators. Where none can start, Clang's `expected expression`, and nothing is consumed; a
-/// typedef name is `unexpected type name 'T': expected expression`.
+/// typedef name is `unexpected type name 'T': expected expression`. A block literal is reported
+/// and skipped (see Parser_blockLiteral()).
 ///
 /// \param p The parser.
 /// \return the expression, or NULL after an error.

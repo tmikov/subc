@@ -7,6 +7,13 @@
 /// saturating conversion to integers. Everything else is computed by the host (see
 /// ConstFloatHost.h), in the environment FloatEnv_enter() sets, entered around each host
 /// operation and left before anything else is done.
+///
+/// binary16 (`_Float16`), which no host type has, is computed where the host has binary32: an
+/// arithmetic operation widens its operands to binary32 exactly, computes there and rounds the
+/// result once to binary16 in integer code, which gives the correctly rounded binary16 result
+/// of `+ - * /` because binary32's precision, 24, is at least 2 * 11 + 2 (no double rounding);
+/// a conversion into binary16 rounds once from the source value in integer code, never through
+/// binary32, and one out of it is exact.
 
 #include "ConstValue.h"
 
@@ -36,6 +43,7 @@ static const FormatInfo kFormats[] = {
     [TARGET_FLOAT_IEEE_DOUBLE] = {53, 11, 1023, false},
     [TARGET_FLOAT_X87_EXTENDED] = {64, 15, 16383, true},
     [TARGET_FLOAT_IEEE_QUAD] = {113, 15, 16383, false},
+    [TARGET_FLOAT_IEEE_HALF] = {11, 5, 15, false},
 };
 
 /// \param format A format.
@@ -101,8 +109,40 @@ static void makeDefaultNaN(ConstFloat *out, TargetFloatFormat format) {
   out->quiet = true;
 }
 
-bool ConstFloat_canFold(TargetFloatFormat format) {
+/// \param format A format.
+/// \return whether values in it are computed: the host has a type of exactly that format, or it
+///   is binary16 and the host has binary32, which computes it.
+static bool hasFormat(TargetFloatFormat format) {
+  if (format == TARGET_FLOAT_IEEE_HALF)
+    format = TARGET_FLOAT_IEEE_SINGLE;
   return ConstFloatHost_hasFormat(format);
+}
+
+/// \param a A known binary16 value, not a NaN.
+/// \return the same value in binary32, which holds it exactly.
+static ConstFloat halfToSingle(const ConstFloat *a) {
+  assert(a->format == TARGET_FLOAT_IEEE_HALF && a->cls != CONST_FLOAT_NAN && "a binary16 number");
+  ConstFloat r = *a;
+  r.format = TARGET_FLOAT_IEEE_SINGLE;
+  return r;
+}
+
+/// Round a value once into binary16 in integer code (see ConstFloat_round()), its sign kept.
+///
+/// \param a A known value, not a NaN.
+/// \param out Receives the value in binary16 (may be \p a).
+static void roundToHalf(const ConstFloat *a, ConstFloat *out) {
+  ConstFloat v = *a;
+  assert(v.cls != CONST_FLOAT_NAN && v.cls != CONST_FLOAT_UNKNOWN && "a known number");
+  if (v.cls == CONST_FLOAT_FINITE)
+    ConstFloat_round(TARGET_FLOAT_IEEE_HALF, v.significand, false, v.exponent, out);
+  else
+    makeClass(out, TARGET_FLOAT_IEEE_HALF, v.cls, false);
+  out->negative = v.negative;
+}
+
+bool ConstFloat_canFold(TargetFloatFormat format) {
+  return hasFormat(format);
 }
 
 void ConstFloat_round(
@@ -273,7 +313,7 @@ bool ConstFloat_isZero(const ConstFloat *f) {
 /// \param f A value.
 /// \return whether this host computes it: it is not unknown, and the host has its format.
 static bool isFoldable(const ConstFloat *f) {
-  return f->cls != CONST_FLOAT_UNKNOWN && ConstFloatHost_hasFormat(f->format);
+  return f->cls != CONST_FLOAT_UNKNOWN && hasFormat(f->format);
 }
 
 /// Apply Clang's rule for NaN operands: if either operand is a NaN, the result is the left NaN
@@ -304,6 +344,39 @@ typedef enum ArithOp {
   ARITH_DIV,
 } ArithOp;
 
+/// Apply an arithmetic operator in the host type of the operands' format.
+///
+/// \param op The operator.
+/// \param a The left operand, of a format the host has, not a NaN.
+/// \param b The right operand, of the same format, not a NaN.
+/// \param out Receives the result.
+static void hostArith(ArithOp op, const ConstFloat *a, const ConstFloat *b, ConstFloat *out) {
+  switch (op) {
+  case ARITH_ADD:
+    ConstFloatHost_add(a, b, out);
+    break;
+  case ARITH_SUB:
+    ConstFloatHost_sub(a, b, out);
+    break;
+  case ARITH_MUL:
+    ConstFloatHost_mul(a, b, out);
+    break;
+  case ARITH_DIV:
+    ConstFloatHost_div(a, b, out);
+    break;
+  }
+}
+
+/// \param a The left operand, foldable, not a NaN.
+/// \param b The right operand, of the same format, likewise.
+/// \return ConstFloatHost_compare() of the two, binary16 ones compared in binary32.
+static int hostCompare(const ConstFloat *a, const ConstFloat *b) {
+  if (a->format != TARGET_FLOAT_IEEE_HALF)
+    return ConstFloatHost_compare(a, b);
+  ConstFloat x = halfToSingle(a), y = halfToSingle(b);
+  return ConstFloatHost_compare(&x, &y);
+}
+
 /// Apply an arithmetic operator in the environment FloatEnv_enter() set, with Clang's NaN
 /// results.
 ///
@@ -315,19 +388,13 @@ static void arithInEnv(ArithOp op, const ConstFloat *a, const ConstFloat *b, Con
   if (passNaN(a, b, out))
     return;
   ConstFloat r;
-  switch (op) {
-  case ARITH_ADD:
-    ConstFloatHost_add(a, b, &r);
-    break;
-  case ARITH_SUB:
-    ConstFloatHost_sub(a, b, &r);
-    break;
-  case ARITH_MUL:
-    ConstFloatHost_mul(a, b, &r);
-    break;
-  case ARITH_DIV:
-    ConstFloatHost_div(a, b, &r);
-    break;
+  if (a->format == TARGET_FLOAT_IEEE_HALF) {
+    ConstFloat x = halfToSingle(a), y = halfToSingle(b);
+    hostArith(op, &x, &y, &r);
+    if (r.cls != CONST_FLOAT_NAN)
+      roundToHalf(&r, &r);
+  } else {
+    hostArith(op, a, b, &r);
   }
   // The host's NaN is never kept: without a NaN operand, a NaN comes of an invalid operation.
   if (r.cls == CONST_FLOAT_NAN)
@@ -383,13 +450,13 @@ ConstFloatCmp ConstFloat_compare(const ConstFloat *a, const ConstFloat *b) {
     return CONST_FLOAT_UNORDERED;
   FloatEnvSaved saved;
   FloatEnv_enter(&saved);
-  int c = ConstFloatHost_compare(a, b);
+  int c = hostCompare(a, b);
   FloatEnv_leave(&saved);
   return c < 0 ? CONST_FLOAT_LESS : c > 0 ? CONST_FLOAT_GREATER : CONST_FLOAT_EQUAL;
 }
 
 void ConstFloat_convert(const ConstFloat *a, TargetFloatFormat to, ConstFloat *out) {
-  if (!isFoldable(a) || !ConstFloatHost_hasFormat(to)) {
+  if (!isFoldable(a) || !hasFormat(to)) {
     makeClass(out, to, CONST_FLOAT_UNKNOWN, false);
     return;
   }
@@ -407,6 +474,16 @@ void ConstFloat_convert(const ConstFloat *a, TargetFloatFormat to, ConstFloat *o
     out->payload = Int128_and(payload, lowMask(ConstFloat_precision(to) - 2));
     return;
   }
+  if (to == TARGET_FLOAT_IEEE_HALF) {
+    roundToHalf(a, out);
+    return;
+  }
+  if (a->format == TARGET_FLOAT_IEEE_HALF) {
+    // Every format holds binary16 exactly.
+    *out = *a;
+    out->format = to;
+    return;
+  }
   ConstFloat r;
   FloatEnvSaved saved;
   FloatEnv_enter(&saved);
@@ -416,7 +493,7 @@ void ConstFloat_convert(const ConstFloat *a, TargetFloatFormat to, ConstFloat *o
 }
 
 void ConstFloat_fromInt(Int128 v, bool isSigned, TargetFloatFormat to, ConstFloat *out) {
-  if (!ConstFloatHost_hasFormat(to)) {
+  if (!hasFormat(to)) {
     makeClass(out, to, CONST_FLOAT_UNKNOWN, false);
     return;
   }
@@ -426,6 +503,11 @@ void ConstFloat_fromInt(Int128 v, bool isSigned, TargetFloatFormat to, ConstFloa
   }
   bool negative = isSigned && Int128_isNegative(v);
   Int128 magnitude = negative ? Int128_neg(v) : v;
+  if (to == TARGET_FLOAT_IEEE_HALF) {
+    ConstFloat_round(to, magnitude, false, 0, out);
+    out->negative = negative;
+    return;
+  }
   ConstFloat r;
   FloatEnvSaved saved;
   FloatEnv_enter(&saved);
@@ -490,7 +572,13 @@ static void scalbnInEnv(const ConstFloat *a, int n, ConstFloat *out) {
     return;
   }
   ConstFloat r;
-  ConstFloatHost_scalbn(a, n, &r);
+  if (a->format == TARGET_FLOAT_IEEE_HALF) {
+    // Rounded once in integer code: binary32 could round a subnormal result first.
+    ConstFloat_round(a->format, a->significand, false, (int64_t)a->exponent + n, &r);
+    r.negative = a->negative;
+  } else {
+    ConstFloatHost_scalbn(a, n, &r);
+  }
   *out = r;
 }
 
@@ -555,7 +643,7 @@ static void maxnumInEnv(const ConstFloat *a, const ConstFloat *b, ConstFloat *ou
     *out = *a;
     return;
   }
-  *out = ConstFloatHost_compare(a, b) < 0 ? *b : *a;
+  *out = hostCompare(a, b) < 0 ? *b : *a;
 }
 
 void ConstFloat_maxnum(const ConstFloat *a, const ConstFloat *b, ConstFloat *out) {

@@ -74,6 +74,8 @@ typedef enum TypeKind {
   TY_INT128,
   /// unsigned __int128.
   TY_UINT128,
+  /// _Float16, IEEE 754 binary16 on every target; the real floating kinds are in rank order.
+  TY_FLOAT16,
   /// float.
   TY_FLOAT,
   /// double.
@@ -84,6 +86,9 @@ typedef enum TypeKind {
   TY_COMPLEX,
   /// A pointer.
   TY_POINTER,
+  /// An Apple block pointer (`R (^)(P)`): a handle to a block of a function type, with the size
+  /// and alignment of a data pointer.
+  TY_BLOCK_POINTER,
   /// An array, of any bound (ArrayBound).
   TY_ARRAY,
   /// A function, prototyped or not.
@@ -212,6 +217,11 @@ QualType TypeTable_complex(TypeTable *tt, TypeKind elementKind);
 /// \param pointee The type pointed to; its sugar and qualifiers are kept.
 /// \return the pointer type, unqualified.
 QualType TypeTable_pointer(TypeTable *tt, QualType pointee);
+
+/// \param tt The table (must not be NULL).
+/// \param pointee The function type of the block; its sugar is kept.
+/// \return the block pointer type (TY_BLOCK_POINTER), unqualified.
+QualType TypeTable_blockPointer(TypeTable *tt, QualType pointee);
 
 /// An array type. A constant, unknown or star bound array is unique like every other type. A
 /// variable length array is not: each call with ARRAY_BOUND_VARIABLE makes a new type holding
@@ -415,7 +425,8 @@ bool QualType_isSameIgnoringAlignment(QualType a, QualType b);
 /// Whether \p a and \p b are compatible types (C11 6.2.7). Their qualifiers must be the same
 /// set, at every level. Typedef sugar is looked through, and so is the alignment an `aligned`
 /// attribute gave a typedef: an aligned typedef of `int` is compatible with `int`. Otherwise:
-/// - pointers: compatible pointees;
+/// - pointers: compatible pointees; block pointers likewise, compatible function types (Clang's
+///   typesAreBlockPointerCompatible()), and never with a pointer;
 /// - arrays: compatible elements, and the same number of elements when both bounds are
 ///   constant; an unknown, `[*]` or variable bound is compatible with any bound;
 /// - functions: compatible return types, and when both have prototypes, the same number of
@@ -424,9 +435,9 @@ bool QualType_isSameIgnoringAlignment(QualType a, QualType b);
 ///   of its members' (see RecordType_setTransparentUnion()), qualifiers aside, as Clang's
 ///   mergeTransparentUnionType() has it; a prototype and a function without one are compatible when
 ///   the prototype is not variadic and no parameter type is changed by the default argument
-///   promotions (`char`, `short`, `_Bool`, `float` and their kin are; an enumeration parameter
-///   is judged by its compatible integer type, and an incomplete one makes them incompatible,
-///   as in Clang);
+///   promotions (`char`, `short`, `_Bool`, `float` and their kin are, `_Float16` is not; an
+///   enumeration parameter is judged by its compatible integer type, and an incomplete one
+///   makes them incompatible, as in Clang);
 /// - structures and unions: each only with itself;
 /// - an enumeration: with itself, and when complete with its compatible integer type (see
 ///   EnumType_compatibleType());
@@ -441,10 +452,11 @@ bool QualType_compatible(QualType a, QualType b);
 /// The composite type of two compatible types (C11 6.2.7p3), canonical (without typedef
 /// sugar), with \p b preferred where C11 leaves a choice, as Clang 18 merges types. An array
 /// has the constant bound of either, else the variable bound of either (\p b's of two), else
-/// `[*]` if either has it; a function has the prototype of either, with the composite parameter
-/// types (of a transparent union and a type compatible with one of its members, the composite
-/// of that type and the member's, as in Clang); the parts are composite types; of an enumeration
-/// and its compatible integer type, the integer type.
+/// `[*]` if either has it; a block pointer is to the composite function type; a function has the
+/// prototype of either, with the composite parameter types (of a transparent union and a type
+/// compatible with one of its members, the composite of that type and the member's, as in Clang);
+/// the parts are composite types; of an enumeration and its compatible integer type, the integer
+/// type.
 ///
 /// The order decides alignment, which Clang keeps as sugar and so takes from the side it keeps:
 /// when \p a and \p b are the same type apart from the alignment `aligned` typedefs gave them,
@@ -468,6 +480,34 @@ bool QualType_compatible(QualType a, QualType b);
 ///   declarations of an object, the later one's; of a function, the earlier one's.
 /// \return the composite type.
 QualType TypeTable_composite(TypeTable *tt, QualType a, QualType b);
+
+/// What the assignment conversion (initialization, assignment, argument passing, return) of a
+/// value to a type makes of a block pointer on either side, as Clang 18 decides it in C
+/// (CheckAssignmentConstraints(), checkBlockPointerTypesForAssignment()).
+typedef enum BlockAssignment {
+  /// Neither type is a block pointer type: not decided here.
+  BLOCK_ASSIGN_NONE,
+  /// Allowed, silently: two block pointers of compatible function types, a block pointer to or
+  /// from a pointer to `void` of any qualifiers, a null pointer constant to a block pointer.
+  BLOCK_ASSIGN_COMPATIBLE,
+  /// Two block pointers of incompatible function types: the error `incompatible block pointer
+  /// types initializing 'B' (aka 'void (^)(int)') with an expression of type 'int (^)(int)'`.
+  BLOCK_ASSIGN_INCOMPATIBLE_BLOCK,
+  /// An integer that is not a null pointer constant to a block pointer: the error `invalid
+  /// block pointer conversion initializing 'B' (aka 'void (^)(int)') with an expression of type
+  /// 'int'`.
+  BLOCK_ASSIGN_INT_TO_BLOCK,
+  /// Anything else (another pointer, a function pointer, a block pointer to an integer or
+  /// `_Bool`): the error `initializing 'int *' with an expression of incompatible type 'B' (aka
+  /// 'void (^)(int)')`.
+  BLOCK_ASSIGN_INCOMPATIBLE,
+} BlockAssignment;
+
+/// \param to The type converted to.
+/// \param from The type of the value, after its lvalue conversion and decay.
+/// \param nullPointerConstant Whether the value is a null pointer constant.
+/// \return what the assignment conversion makes of a block pointer among \p to and \p from.
+BlockAssignment QualType_blockAssignment(QualType to, QualType from, bool nullPointerConstant);
 
 /// \param t A type.
 /// \return the kind of the type object of \p t itself: TY_TYPEDEF for a typedef, TY_TYPEOF for
@@ -528,7 +568,7 @@ bool TypeTable_isUnsignedKind(const TypeTable *tt, TypeKind kind);
 bool QualType_isIntegerType(QualType t);
 
 /// \param t A type.
-/// \return whether \p t is a real floating type: `float`, `double` or `long double`.
+/// \return whether \p t is a real floating type: `_Float16`, `float`, `double` or `long double`.
 bool QualType_isRealFloatingType(QualType t);
 
 /// \param t A type.
@@ -582,8 +622,8 @@ QualType TypeTable_promoteBitField(TypeTable *tt, QualType t, unsigned width);
 ///   or GNU complex integer operand, the complex floating operand's type; else, of the operand
 ///   of greater precision (\p a if the two have the same), its type if it is complex, else the
 ///   complex type of its real type;
-/// - else with a real floating operand, the larger one; a GNU complex integer operand makes it
-///   complex;
+/// - else with a real floating operand, the larger one (`_Float16` is below `float`, so
+///   `_Float16 + int` is `_Float16`); a GNU complex integer operand makes it complex;
 /// - else with a GNU complex integer operand, the complex type of the integer conversion of the
 ///   element types, which are not promoted (`_Complex unsigned char + _Complex signed char` is
 ///   `_Complex unsigned char`), while a real integer operand is;
@@ -642,6 +682,11 @@ unsigned QualType_alignOf(QualType t);
 /// \param t A type whose canonical type is a pointer type (a TY_ALIGNED one looked through).
 /// \return the canonical type pointed to.
 QualType PointerType_pointee(QualType t);
+
+/// \param t A type whose canonical type is a block pointer type (a TY_ALIGNED one looked
+///   through).
+/// \return the canonical function type of the block.
+QualType BlockPointerType_pointee(QualType t);
 
 /// \param t A type whose canonical type is a pointer type (a TY_ALIGNED one looked through).
 /// \return the type pointed to with its sugar, as Clang's getPointeeType() gives it: the typedefs

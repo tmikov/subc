@@ -15,8 +15,12 @@
 #define TOKEN_STREAM_SLOTS (TOKEN_STREAM_LOOKAHEAD + 1)
 
 /// The names of the floating types, indexed by ParsedFloatKind.
-static const char *const kFloatTypeNames[] =
-    {[PARSED_FLOAT] = "float", [PARSED_DOUBLE] = "double", [PARSED_LDOUBLE] = "long double"};
+static const char *const kFloatTypeNames[] = {
+    [PARSED_FLOAT] = "float",
+    [PARSED_DOUBLE] = "double",
+    [PARSED_LDOUBLE] = "long double",
+    [PARSED_FLOAT16] = "_Float16",
+};
 
 /// Check a floating constant, reporting its errors. Its value is computed in the target's
 /// format of its type, as ConstValue_fromFloatLiteral() computes it, so that one too large or
@@ -67,6 +71,7 @@ void TokenStream_init(TokenStream *ts, PP *pp, IdentTable *idents, const Target 
   ts->floatFormats_[PARSED_DOUBLE] = formats ? formats->doubleFormat : TARGET_FLOAT_IEEE_DOUBLE;
   ts->floatFormats_[PARSED_LDOUBLE] =
       formats ? formats->longDoubleFormat : TARGET_FLOAT_IEEE_DOUBLE;
+  ts->floatFormats_[PARSED_FLOAT16] = TARGET_FLOAT_IEEE_HALF;
   // ParseHostInt_parse() accepts up to 2^64-1, the largest value of unsigned long long, which
   // has 64 bits on every target: no constant it accepts is too large for every type.
   assert((!target || target->longLongSize == 8) && "long long has 64 bits");
@@ -160,7 +165,9 @@ static void convertFloat(TokenStream *ts, SMRange range, CToken *out) {
     out->flags |= CTOKEN_FLAG_ERROR;
     kind = PARSED_DOUBLE;
   }
-  out->u.floatConst.suffix = kind == PARSED_FLOAT ? 'f' : kind == PARSED_LDOUBLE ? 'L' : 0;
+  static const char suffixes[] = {
+      [PARSED_FLOAT] = 'f', [PARSED_DOUBLE] = 0, [PARSED_LDOUBLE] = 'L', [PARSED_FLOAT16] = 'h'};
+  out->u.floatConst.suffix = suffixes[kind];
 }
 
 /// Convert the numeric constant \p out, whose kind and range are set (see convertInt() and

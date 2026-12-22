@@ -174,6 +174,17 @@ void Sema_warning(Sema *s, SMLoc loc, WarningID id, const char *format, ...) {
   StringBuffer_done(&msg);
 }
 
+bool Sema_checkBlocks(Sema *s, SMLoc caret) {
+  if (TypeTable_target(s->types)->blocks)
+    return true;
+  SourceMgr_reportError(
+      s->sm,
+      caret,
+      "blocks support disabled - compile with -fblocks or pick a deployment target that "
+      "supports them");
+  return false;
+}
+
 // ---------------------------------------------------------------------------------------------
 // Declaring
 

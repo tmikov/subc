@@ -139,7 +139,8 @@ typedef struct CToken {
     } intConst;
     /// CTOK_FLOAT_CONST. The value is computed later, from CToken::range.
     struct {
-      /// The suffix: 0 (double), 'f' (float) or 'L' (long double); 0 on error.
+      /// The suffix: 0 (double), 'f' (float), 'L' (long double) or 'h' (`_Float16`, the suffix
+      /// `f16` or `F16`); 0 on error.
       char suffix;
     } floatConst;
     /// TOK_CHAR_CONST (0 on error).
@@ -223,7 +224,7 @@ typedef struct TokenStream {
   bool charSigned_;
   /// Indexed by ParsedFloatKind, the type of a floating constant: the format of that type,
   /// which the constant is checked in.
-  TargetFloatFormat floatFormats_[PARSED_LDOUBLE + 1];
+  TargetFloatFormat floatFormats_[PARSED_FLOAT16 + 1];
   /// The largest value of long long on the target.
   uint64_t llongMax_;
   /// Indexed by LiteralEncoding: the size in bytes of a code unit on the target.

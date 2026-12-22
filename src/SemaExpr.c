@@ -254,7 +254,12 @@ Expr *Sema_actOnLiteral(Sema *s, const CToken *tok) {
   }
   case CTOK_FLOAT_CONST: {
     char suffix = tok->u.floatConst.suffix;
-    QualType t = builtin(s, suffix == 'f' ? TY_FLOAT : suffix == 'L' ? TY_LDOUBLE : TY_DOUBLE);
+    QualType t = builtin(
+        s,
+        suffix == 'f'       ? TY_FLOAT
+            : suffix == 'L' ? TY_LDOUBLE
+            : suffix == 'h' ? TY_FLOAT16
+                            : TY_DOUBLE);
     e = Expr_create(s->alloc, EXPR_FLOAT_LITERAL, t, tok->range, tok->range.start);
     ConstValue *v = BumpAlloc_alloc(s->alloc, sizeof(ConstValue));
     ConstValue_fromFloatLiteral(tt, tok->range, t, v);

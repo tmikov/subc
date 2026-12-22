@@ -164,7 +164,7 @@ QualType Sema_usualArithmetic(Sema *s, Expr **lhs, Expr **rhs);
 /// \param s The state.
 /// \param e A converted operand of scalar type (see Sema_defaultConversion()), replaced by its
 ///   intermediate conversion if one is needed.
-/// \param to A scalar type: arithmetic or a pointer.
+/// \param to A scalar type: arithmetic, a pointer or a block pointer.
 /// \return the kind of the conversion to \p to.
 CastKind Sema_prepareScalarCast(Sema *s, Expr **e, QualType to);
 
@@ -187,7 +187,7 @@ Expr *Sema_convertImplicitly(Sema *s, Expr *e, QualType to);
 bool Sema_isNullPointerConstant(Sema *s, const Expr *e);
 
 /// \param t A type.
-/// \return whether it is a scalar type: arithmetic or a pointer.
+/// \return whether it is a scalar type: arithmetic, a pointer or a block pointer.
 bool Sema_isScalarType(QualType t);
 
 /// \param s The state.

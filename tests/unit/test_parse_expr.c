@@ -889,12 +889,34 @@ static void testStackPerLevel(void) {
   StringBuffer_done(&src);
 }
 
+/// A `_Float16` literal has the type `_Float16` on the four targets, and the usual arithmetic
+/// conversions rank `_Float16` below `float`: with an integer the result is `_Float16`.
+static void testFloat16Literals(void) {
+  const char *const targets[] = {
+      "x86_64-linux-gnu", "aarch64-linux-gnu", "arm64-apple-macos", "x86_64-apple-macos"};
+  for (size_t i = 0; i < 4; ++i) {
+    const char *t = targets[i];
+    const TypedRow rows[] = {
+        {t, "1.0f16", "1.0f16", false, "_Float16"},
+        {t, "0x1p-3F16", "0x1p-3F16", false, "_Float16"},
+        {t, "-1.0f16", "(- 1.0f16)", true, "_Float16"},
+        {t, "1.0f16 + 1.0f16", "(+ 1.0f16 1.0f16)", true, "_Float16"},
+        {t, "1.0f16 * 2", "(* 1.0f16 (implicit _Float16 IntegralToFloating 2))", true, "_Float16"},
+        {t, "1.0f16 + 1.0f", "(+ (implicit float FloatingCast 1.0f16) 1.0f)", true, "float"},
+        {t, "1.0 - 1.0f16", "(- 1.0 (implicit double FloatingCast 1.0f16))", true, "double"},
+        {t, "1.0f16 < 2", "(< 1.0f16 (implicit _Float16 IntegralToFloating 2))", true, "int"},
+    };
+    checkTypedRows(rows, sizeof(rows) / sizeof(rows[0]));
+  }
+}
+
 int test_parse_expr_main(void) {
   testPrecedence();
   testConditional();
   testUnaryAndCasts();
   testSizeof();
   testTypes();
+  testFloat16Literals();
   testTypedefSugar();
   testEnumConstant();
   testDiagnostics();

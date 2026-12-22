@@ -106,7 +106,8 @@ meets them in the system headers: in stage 1, the extensions specified in goal 6
   char a[3]; }`: size 3 and alignment 1 with GCC 13, 4 and 4 with Clang 18), a question for the
   stage that adds atomics.
 - GNU extensions the system headers do not need; GCC compatibility in general; C23; C++;
-  Objective-C; blocks (`^`, which the SDK guards with `__BLOCKS__`, which subc does not define).
+  Objective-C; block literals and the Blocks runtime (`__block`, captures, `Block_layout`),
+  and `__BLOCKS__` (see "Blocks and `_Float16`").
 - Warnings beyond what C's constraints and the system headers call for (no `-Wall` set).
 - Inline assembly statements (they are in function bodies).
 
@@ -182,6 +183,33 @@ later.
 
 A real integer type (goal 1), since a code generator needs it anyway; the alternative was two
 typedef names of size 16 without arithmetic.
+
+### Blocks and `_Float16` (decided by the owner, part 6)
+
+This replaces an earlier non-goal that left blocks out on the assumption that the SDK guards
+every `^` with `__BLOCKS__`: it does not. `EndpointSecurity/ESClient.h` and `AppleEXR.h` declare
+block typedefs unconditionally, and `math.h` and `tgmath.h` declare `_Float16` functions
+unconditionally (facts: `doc/superpowers/research/2026-12-21-blocks-float16.md`).
+
+- **Blocks: block pointer declarators on the two macOS targets only.** `R (^name)(P)` is a block
+  pointer type (pointer-sized), in every declarator position, with Clang's diagnostics and
+  compatibility; on Linux each `^` is Clang's error `blocks support disabled - compile with
+  -fblocks or pick a deployment target that supports them`. `__BLOCKS__` and `__block` are not
+  defined (Apple's clang defines both): defining them changes the preprocessing of 196 SDK
+  headers and tells programs they may write block literals, which need the Blocks runtime ABI;
+  the SDK's alternatives without `__BLOCKS__` have the same layout. A block literal in an
+  expression is reported as not supported, with subc's own text (on Linux, Clang's error above).
+  Cost if wrong: the `__BLOCKS__` paths of the SDK stay unexercised until a code generator plans
+  Blocks.
+- **`_Float16`: a real type on the four targets** (binary16, size and alignment 2,
+  `_Complex _Float16` too), ranked below `float`, its literals `f16`/`F16`. It is the accepted
+  exception to "Constant evaluation"'s rule that a floating value is computed only where the host
+  has a type of exactly the target's format: no host type is binary16, but `+ - * /` are folded
+  in the host's binary32 and rounded once to binary16 in integer code, which is exact because
+  binary32's precision 24 is at least 2 * 11 + 2; conversions into `_Float16` are rounded once
+  from the source value in integer code, never through binary32; a decimal `f16` literal is
+  converted in binary32 and a binary16 midpoint there decided exactly from its digits. Cost if
+  wrong: small.
 
 ### Atomics (decided by the owner)
 
@@ -337,10 +365,11 @@ Evaluation is exact for the target. Its result is one of: a value; valid but not
 this host (an error only where the value is required, saying why); not a constant; invalid.
 Integers are computed in the target's widths and signedness (128 bits included), with overflow
 diagnosed where C11 says it is not a constant. A floating value is computed only where the host
-has a type of exactly the target's format; otherwise the result is "not evaluable on this
-host". Floating folding on the host saves the caller's whole floating-point environment
-(rounding mode, exception flags, trap controls, and on x86 the SSE flush-to-zero and
-denormals-are-zero controls and the x87 precision), sets round-to-nearest with gradual
+has a type of exactly the target's format (one exception: `_Float16`, see "Blocks and
+`_Float16`"); otherwise the result is "not evaluable on this host". Floating folding on the
+host saves the caller's whole floating-point environment (rounding mode, exception flags, trap
+controls, and on x86 the SSE flush-to-zero and denormals-are-zero controls and the x87
+precision), sets round-to-nearest with gradual
 underflow, the format's precision and every floating-point exception masked, folds, and restores the environment on every exit path,
 before any call back into the embedder; the code that folds is compiled so that no contraction,
 excess precision or reassociation can change a result. (Folding with integer arithmetic,

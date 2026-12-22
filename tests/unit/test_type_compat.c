@@ -3,7 +3,8 @@
 /// prototyped and unprototyped functions with the default argument promotions, qualifiers,
 /// the distinct integer types, typedefs, aligned typedefs and records, on the four targets; the
 /// sugar that is the same type as what it stands for: `__typeof__` and the qualifiers written on
-/// parameters; and enumerations with a fixed underlying type.
+/// parameters; enumerations with a fixed underlying type; `_Float16`; and block pointers, with
+/// what the assignment conversion makes of them.
 
 #include "RecordLayout.h"
 
@@ -412,6 +413,84 @@ static void testScalars(CompatFixture *f) {
   expectComposite(&f->tt, TypeTable_typedef(&f->tt, name(f, "TS"), s1, 0), s1, s1);
 }
 
+/// `_Float16` is a type of its own, compatible with no other floating type; the default argument
+/// promotions leave it alone, so a prototype with a `_Float16` parameter is compatible with a
+/// function without one (Clang 18: `void m(); void m(_Float16);` is valid).
+///
+/// \param f The fixture.
+static void testFloat16(CompatFixture *f) {
+  QualType half = builtin(f, TY_FLOAT16);
+  expectComposite(&f->tt, half, half, half);
+  expectCompatible(half, builtin(f, TY_FLOAT), false);
+  expectCompatible(half, builtin(f, TY_SHORT), false);
+  expectCompatible(TypeTable_complex(&f->tt, TY_FLOAT16), half, false);
+  expectCompatible(proto1(f, voidT(f), half), noProto(f, voidT(f)), true);
+  expectCompatible(proto1(f, voidT(f), builtin(f, TY_FLOAT)), noProto(f, voidT(f)), false);
+}
+
+/// Block pointers: compatible when their function types are (parameter qualifiers ignored, a
+/// prototype and a function without one), never with a pointer; the composite is to the
+/// composite function type; and the assignment conversion of the measured table (Clang 18,
+/// `initializing` each pair on arm64-apple-macos).
+///
+/// \param f The fixture.
+static void testBlockPointers(CompatFixture *f) {
+  QualType intT = builtin(f, TY_INT);
+  QualType constInt = QualType_withQuals(intT, QUAL_CONST);
+  QualType voidOfInt = proto1(f, voidT(f), intT);
+  QualType b = TypeTable_blockPointer(&f->tt, voidOfInt);
+  QualType bc = TypeTable_blockPointer(&f->tt, proto1(f, voidT(f), constInt));
+  QualType bp = TypeTable_blockPointer(&f->tt, noProto(f, voidT(f)));
+  QualType bi = TypeTable_blockPointer(&f->tt, proto1(f, intT, intT));
+  QualType fp = ptr(f, voidOfInt);
+  expectComposite(&f->tt, b, bc, b);
+  expectComposite(&f->tt, bp, b, b);
+  expectComposite(&f->tt, b, bp, b);
+  expectCompatible(b, bi, false);
+  expectCompatible(b, fp, false);
+  expectCompatible(b, ptr(f, voidT(f)), false);
+  expectCompatible(QualType_withQuals(b, QUAL_CONST), b, false);
+  QualType bT = TypeTable_typedef(&f->tt, name(f, "B"), b, 0);
+  expectComposite(&f->tt, bT, b, b);
+
+  QualType vp = ptr(f, voidT(f));
+  QualType cvp = ptr(f, QualType_withQuals(voidT(f), QUAL_CONST | QUAL_VOLATILE));
+  struct {
+    QualType to, from;
+    bool null;
+    BlockAssignment expected;
+  } rows[] = {
+      {intT, intT, false, BLOCK_ASSIGN_NONE},
+      {vp, ptr(f, intT), false, BLOCK_ASSIGN_NONE},
+      {bT, b, false, BLOCK_ASSIGN_COMPATIBLE},
+      {bT, bc, false, BLOCK_ASSIGN_COMPATIBLE},
+      {bT, bp, false, BLOCK_ASSIGN_COMPATIBLE},
+      {bT, bi, false, BLOCK_ASSIGN_INCOMPATIBLE_BLOCK},
+      {bT, vp, false, BLOCK_ASSIGN_COMPATIBLE},
+      {bT, cvp, false, BLOCK_ASSIGN_COMPATIBLE},
+      {cvp, bT, false, BLOCK_ASSIGN_COMPATIBLE},
+      {vp, b, false, BLOCK_ASSIGN_COMPATIBLE},
+      {bT, intT, true, BLOCK_ASSIGN_COMPATIBLE},
+      {bT, builtin(f, TY_LONG), true, BLOCK_ASSIGN_COMPATIBLE},
+      {bT, intT, false, BLOCK_ASSIGN_INT_TO_BLOCK},
+      {bT, builtin(f, TY_LONG), false, BLOCK_ASSIGN_INT_TO_BLOCK},
+      {bT, fp, false, BLOCK_ASSIGN_INCOMPATIBLE},
+      {bT, ptr(f, intT), false, BLOCK_ASSIGN_INCOMPATIBLE},
+      {bT, builtin(f, TY_DOUBLE), false, BLOCK_ASSIGN_INCOMPATIBLE},
+      {fp, b, false, BLOCK_ASSIGN_INCOMPATIBLE},
+      {ptr(f, intT), b, false, BLOCK_ASSIGN_INCOMPATIBLE},
+      {builtin(f, TY_BOOL), b, false, BLOCK_ASSIGN_INCOMPATIBLE},
+      {intT, b, false, BLOCK_ASSIGN_INCOMPATIBLE},
+      {builtin(f, TY_FLOAT), b, false, BLOCK_ASSIGN_INCOMPATIBLE},
+  };
+  for (size_t i = 0; i < sizeof(rows) / sizeof(rows[0]); ++i) {
+    if (QualType_blockAssignment(rows[i].to, rows[i].from, rows[i].null) != rows[i].expected) {
+      printf("  row %zu\n", i);
+      TEST_FAIL("QualType_blockAssignment");
+    }
+  }
+}
+
 /// An aligned typedef is compatible with its underlying type. Of two types the same apart from
 /// alignment, the composite is the one preferred; otherwise, at each level, the side whose part
 /// already is the composite, the preferred first, with its alignment (Clang 18, measured with
@@ -726,6 +805,8 @@ static void testTarget(const char *targetName) {
   testSugar(&f);
   testFixedEnum(&f);
   testInvalidRecordAndWhere(&f);
+  testFloat16(&f);
+  testBlockPointers(&f);
   CompatFixture_done(&f);
 }
 

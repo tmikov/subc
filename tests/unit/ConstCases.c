@@ -46,9 +46,11 @@ static const TypeToken kTypes[] = {
     {"unsigned_long_long", {TY_ULLONG, false}, 64, 0},
     {"__int128", {TY_INT128, false}, 128, 1},
     {"unsigned___int128", {TY_UINT128, false}, 128, 0},
+    {"_Float16", {TY_FLOAT16, false}, 0, 0},
     {"float", {TY_FLOAT, false}, 0, 0},
     {"double", {TY_DOUBLE, false}, 0, 0},
     {"long_double", {TY_LDOUBLE, false}, 0, 0},
+    {"_Complex__Float16", {TY_FLOAT16, true}, 0, 0},
     {"_Complex_float", {TY_FLOAT, true}, 0, 0},
     {"_Complex_double", {TY_DOUBLE, true}, 0, 0},
     {"_Complex_long_double", {TY_LDOUBLE, true}, 0, 0},
@@ -473,7 +475,7 @@ static bool parseCase(ConstCaseFile *f, unsigned line, char **toks, unsigned n) 
       const TypeToken *real = findType(text);
       if (real) {
         ConstCaseType elem = {c.type.kind, false};
-        if (!c.type.complex || c.type.kind < TY_FLOAT || real->type.complex ||
+        if (!c.type.complex || c.type.kind < TY_FLOAT16 || real->type.complex ||
             real->type.kind != elem.kind) {
           error(f, line, "a real operand of type '%s'", text);
           return false;
@@ -712,6 +714,8 @@ bool ConstCaseType_isInteger(ConstCaseType t) {
 /// \return the bias of its exponent, which is also its largest exponent.
 static int32_t formatBias(TargetFloatFormat format) {
   switch (format) {
+  case TARGET_FLOAT_IEEE_HALF:
+    return 15;
   case TARGET_FLOAT_IEEE_SINGLE:
     return 127;
   case TARGET_FLOAT_IEEE_DOUBLE:

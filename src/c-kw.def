@@ -1,8 +1,8 @@
 /// \file c-kw.def
-/// The keywords of the compiler proper: C11's (6.4.1), alternative spellings of some of them
-/// and the GNU keywords that the system headers use. The alternative spellings are in the
-/// implementation's name space, so they are keywords on every target. `typeof` and `asm` are
-/// not keywords.
+/// The keywords of the compiler proper: C11's (6.4.1), alternative spellings of some of them,
+/// the GNU keywords that the system headers use, and `_Float16`. The alternative spellings are
+/// in the implementation's name space, so they are keywords on every target. `typeof` and `asm`
+/// are not keywords.
 /// C_KW(name, spelling, canonical): \c name names the keyword (KW_##name), \c spelling is its
 /// spelling, \c canonical names the keyword it stands for: \c name itself, but for an alternative
 /// spelling of another keyword.
@@ -84,5 +84,8 @@ C_KW(__builtin_va_arg, "__builtin_va_arg", __builtin_va_arg)
 C_KW(__builtin_offsetof, "__builtin_offsetof", __builtin_offsetof)
 C_KW(__builtin_types_compatible_p, "__builtin_types_compatible_p", __builtin_types_compatible_p)
 C_KW(__builtin_choose_expr, "__builtin_choose_expr", __builtin_choose_expr)
+
+// _Float16 (ISO/IEC TS 18661-3, C23), a keyword in Clang's C on every target.
+C_KW(_Float16, "_Float16", _Float16)
 
 #undef C_KW

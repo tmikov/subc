@@ -1109,6 +1109,8 @@ static int mantDig(TargetFloatFormat format) {
     return 64;
   case TARGET_FLOAT_IEEE_QUAD:
     return 113;
+  case TARGET_FLOAT_IEEE_HALF:
+    return 11;
   }
   TEST_FAIL("invalid TargetFloatFormat");
 }

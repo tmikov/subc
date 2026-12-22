@@ -39,6 +39,7 @@ case shovf int shl 2 31
 case cint _Complex_int mul (1,2) (3,-4)
 case mixed _Complex_double add double:0x1p+0 (0x1p+0,-0x0p+0)
 case tochar int conv:char 200
+case half _Float16 add 0x1.004p+0 0x1p-11
 """
 
 GOOD_EXPECTED = f"""# a comment that is kept
@@ -63,6 +64,8 @@ expect {ALL} value=(f:4000000000000000,f:8000000000000000)
 case tochar int conv:char 200
 expect x86_64-linux-gnu,arm64-apple-macos,x86_64-apple-macos value=-56
 expect aarch64-linux-gnu value=200
+case half _Float16 add 0x1.004p+0 0x1p-11
+expect {ALL} value=f:3c02
 """
 
 FAILED: List[str] = []
@@ -281,6 +284,15 @@ def case_generated_c(c: Case) -> None:
          "(-0x0p+0L)));"),
         ("case a _Complex_float eq float:max (max,0x0p+0)",
          "int r_a = (__FLT_MAX__ == __builtin_complex(__FLT_MAX__, 0x0p+0f));"),
+        ("case a _Float16 sub nan:0x1ff -max",
+         "_Float16 r_a = (__builtin_nanf16(\"0x1ff\") - (-__FLT16_MAX__));"),
+        ("case a _Float16 div 0x1.ffcp+15 true_min",
+         "_Float16 r_a = (0x1.ffcp+15f16 / __FLT16_DENORM_MIN__);"),
+        ("case a double conv:_Float16 0x1.0020000001p+0",
+         "_Float16 r_a = ((_Float16)0x1.0020000001p+0);"),
+        ("case a _Complex__Float16 mul (0x1p+0,inf) _Float16:-0x1p-24",
+         "_Complex _Float16 r_a = (((_Complex _Float16)__builtin_complex((float)0x1p+0f16, "
+         "(float)__builtin_inff16())) * (-0x1p-24f16));"),
         ("case a _Complex_double div (nan:0x1,0x1p+0) (nan:0x2,0x0p+0)",
          "_Complex double r_a = (__builtin_complex(__builtin_nan(\"0x1\"), 0x1p+0) / "
          "__builtin_complex(__builtin_nan(\"0x2\"), 0x0p+0));"),
@@ -322,6 +334,12 @@ def case_bad_cases(c: Case) -> None:
          "line 1: 0x1p-1075 is out of the range of long double on arm64-apple-macos"),
         ("case a float add nan:0x400000 0x1p+0\n",
          "line 1: nan:0x400000: the payload does not fit float"),
+        ("case a _Float16 add 0x1.002p+0 0x1p+0\n",
+         "line 1: 0x1.002p+0 is not exact in the format of _Float16"),
+        ("case a _Float16 add nan:0x200 0x1p+0\n",
+         "line 1: nan:0x200: the payload does not fit _Float16"),
+        ("case a _Complex__Float16 add float:0x1p+0 (0x1p+0,0x0p+0)\n",
+         "line 1: float:0x1p+0: a real operand of type float, not _Float16"),
         ("case a int shl 1 short:3\n", "line 1: short:3: a shift count of type short"),
         ("case a _Complex_double real 0x1p+0\n", "line 1: (RE,IM) expected, not '0x1p+0'"),
         ("case a int real 1\n", "line 1: real does not take operands of type int"),

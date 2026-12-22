@@ -71,6 +71,7 @@ CASES = {
     "mixed": ("_Complex double", ["\t.quad\t0x4000000000000000", "\t.quad\t0x8000000000000000"],
               None, False, False, False, False),
     "tochar": ("char", ["\t.byte\t200"], None, False, False, False, False),
+    "half": ("_Float16", ["\t.short\t0x3c02"], None, False, False, False, False),
 }
 
 MACHINES = {

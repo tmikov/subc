@@ -32,8 +32,9 @@ Case format (one case per line; '#' starts a comment; tokens separated by blanks
   TYPE     the type of the operands, as the evaluator sees them after sema's conversions; a C
            type spelled with `_` for each blank: _Bool char signed_char unsigned_char short
            unsigned_short int unsigned long unsigned_long long_long unsigned_long_long __int128
-           unsigned___int128 float double long_double _Complex_float _Complex_double
-           _Complex_long_double _Complex_int. C has no arithmetic on the types narrower than
+           unsigned___int128 _Float16 float double long_double _Complex__Float16
+           _Complex_float _Complex_double _Complex_long_double _Complex_int (_Float16 is
+           binary16 on the four targets). C has no arithmetic on the types narrower than
            int ((signed char)127 + (signed char)1 is 128 as int, then a conversion), so the
            narrow ones (_Bool, the character types, short, unsigned_short) appear only as the
            operand type of conv:TYPE2 or as TYPE2; every other operator takes a promoted type.
@@ -57,11 +58,13 @@ Case format (one case per line; '#' starts a comment; tokens separated by blanks
            A floating value: a C99 hexadecimal literal (`0x1.8p+1`, `-0x0p+0`, lower case), or
            inf, nan, nan:0xPAYLOAD (a quiet NaN with that payload), max, min, true_min (the
            type's FLT_MAX, FLT_MIN, FLT_TRUE_MIN on each target), each with an optional `-`.
-           A float or double literal must be exact in the type's format. A long double literal
+           A _Float16, float or double literal must be exact in the type's format (rendered with
+           the suffix f16, f, or none). A long double literal
            must be exact in x87's format (so also in binary128's), and is rounded to nearest,
            ties to even, on arm64-apple-macos, whose long double is binary64, as Clang reads
            the literal; it must not overflow or round to zero there. A payload must fit the
-           smallest format of the type: below 2^22 for float, 2^51 for double and long double.
+           smallest format of the type: below 2^9 for _Float16, 2^22 for float, 2^51 for double
+           and long double.
            A complex value: (RE,IM), each part an operand of the element type, no blanks.
 
   The result type of each operator: lt gt le ge eq ne lnot: int; shl shr: TYPE (the left
@@ -73,8 +76,9 @@ Expectation format (written by --expect after each case, ignored when the file i
   expect TARGET[,TARGET...] novalue problem=P
 
   TARGETS are the targets that agree. V is an integer in decimal; a floating value as the bits
-  of the target's format in hex, all the digits of its width (f:3ff8000000000000; x87: 20
-  digits, binary128: 32), so NaN signs and payloads are compared; a complex value as (V,V).
+  of the target's format in hex, all the digits of its width (f:3ff8000000000000; binary16: 4
+  digits, x87: 20, binary128: 32), so NaN signs and payloads are compared; a complex value as
+  (V,V).
   novalue: Clang refuses the operation as a constant. ub: Clang treats the operation as
   undefined behaviour. Lines that start with `##` are the header of the expectation file.
 
@@ -120,9 +124,11 @@ The problem and undefined-behaviour probes share one -fsyntax-only run per batch
 probe is on a line of its own, so each diagnostic is attributed to its case by its line.
 Operands are rendered as constants without problems of their own: integers as casts of
 literals, 128-bit ones from two 64-bit halves (`(__int128)(((unsigned __int128)HI << 64) |
-LO)`), infinities and NaNs from __builtin_inf and __builtin_nan (with the f and l forms), the
-limits from __FLT_MAX__ and the like, floating complex values from __builtin_complex, integer
-complex ones as `(_Complex int)RE + IM * 1i` (a GNU imaginary constant).
+LO)`), infinities and NaNs from __builtin_inf and __builtin_nan (with the f16, f and l forms),
+the limits from __FLT_MAX__ and the like (__FLT16_MAX__ for _Float16), floating complex values
+from __builtin_complex (a _Float16 one converted from a _Complex float, as Clang 18 refuses
+__builtin_complex of _Float16 parts on the four targets), integer complex ones as
+`(_Complex int)RE + IM * 1i` (a GNU imaginary constant).
 
 Anything unexpected ends the run with status 1 and writes no output file: a compiler that is
 missing, is not for its target or not Clang 18, crashes, prints a diagnostic not located in the
@@ -186,6 +192,7 @@ class Format:
 
 
 FORMATS = {
+    "binary16": Format(11, -14, 15, 16, 2),
     "binary32": Format(24, -126, 127, 32, 4),
     "binary64": Format(53, -1022, 1023, 64, 8),
     "x87": Format(64, -16382, 16383, 80, 16),
@@ -218,9 +225,11 @@ TYPES = {t.token: t for t in [
     CType("unsigned_long_long", "unsigned long long", "int", 64, False),
     CType("__int128", "__int128", "int", 128, True),
     CType("unsigned___int128", "unsigned __int128", "int", 128, False),
+    CType("_Float16", "_Float16", "float"),
     CType("float", "float", "float"),
     CType("double", "double", "float"),
     CType("long_double", "long double", "float"),
+    CType("_Complex__Float16", "_Complex _Float16", "complex", elem="_Float16"),
     CType("_Complex_float", "_Complex float", "complex", elem="float"),
     CType("_Complex_double", "_Complex double", "complex", elem="double"),
     CType("_Complex_long_double", "_Complex long double", "complex", elem="long_double"),
@@ -229,12 +238,16 @@ TYPES = {t.token: t for t in [
 NARROW = {"_Bool", "char", "signed_char", "unsigned_char", "short", "unsigned_short"}
 PROMOTED_INT = ["int", "unsigned", "long", "unsigned_long", "long_long", "unsigned_long_long",
                 "__int128", "unsigned___int128"]
+# The real floating types the generators draw from; _Float16 cases are written by hand.
 FLOATS = ["float", "double", "long_double"]
+# Every real floating type.
+REAL_FLOATS = ["_Float16"] + FLOATS
 # The suffix of a literal, the letter of the builtins and the prefix of the limit macros.
-FLOAT_SPELLING = {"float": ("f", "f", "FLT"), "double": ("", "", "DBL"),
-                  "long_double": ("L", "l", "LDBL")}
+FLOAT_SPELLING = {"_Float16": ("f16", "f16", "FLT16"), "float": ("f", "f", "FLT"),
+                  "double": ("", "", "DBL"), "long_double": ("L", "l", "LDBL")}
 # The largest NaN payload a floating type takes on every target, plus one.
-PAYLOAD_LIMIT = {"float": 1 << 22, "double": 1 << 51, "long_double": 1 << 51}
+PAYLOAD_LIMIT = {"_Float16": 1 << 9, "float": 1 << 22, "double": 1 << 51,
+                 "long_double": 1 << 51}
 
 COMPARISONS = ("lt", "gt", "le", "ge", "eq", "ne")
 ANY = ("int", "float", "complex")
@@ -264,6 +277,8 @@ LIMIT_MACROS = {"max": "MAX", "min": "MIN", "true_min": "DENORM_MIN"}
 
 def float_format(token, target):
     """The format of a real floating type on a target."""
+    if token == "_Float16":
+        return FORMATS["binary16"]
     if token == "float":
         return FORMATS["binary32"]
     if token == "double":
@@ -434,7 +449,8 @@ def parse_float(text, t):
         x = parse_hex(mag)
         if x is None:
             raise CaseError(f"{text!r} is not a floating value")
-        exact = FORMATS[{"float": "binary32", "double": "binary64"}.get(t.token, "x87")]
+        exact = FORMATS[{"_Float16": "binary16", "float": "binary32",
+                         "double": "binary64"}.get(t.token, "x87")]
         if round_to(x, exact) != x:
             raise CaseError(f"{text} is not exact in the format of {t.token}")
         if t.token == "long_double" and x != 0:
@@ -459,6 +475,10 @@ def parse_operand(text, t):
     re_, im = parse_operand(m.group(1), e), parse_operand(m.group(2), e)
     if e.kind == "int":
         c = f"((_Complex int){re_.c} + {im.c} * 1i)"
+    elif e.token == "_Float16":
+        # Clang 18 refuses __builtin_complex of _Float16 parts on the four targets ('_Complex
+        # _Float16' is invalid): the parts go through float, which holds them exactly.
+        c = f"((_Complex _Float16)__builtin_complex((float){re_.c}, (float){im.c}))"
     else:
         c = f"__builtin_complex({re_.c}, {im.c})"
     return Operand(text, c)
@@ -505,7 +525,7 @@ def parse_case(toks):
             operands.append(Operand(text, o.c))
         elif op in MIXED_OPS and prefix in TYPES:
             value = text.split(":", 1)[1]
-            if t.kind != "complex" or t.elem not in FLOATS:
+            if t.kind != "complex" or t.elem not in REAL_FLOATS:
                 raise CaseError(f"{text}: a real operand of a type that is not complex floating")
             if prefix != t.elem:
                 raise CaseError(f"{text}: a real operand of type {prefix}, not {t.elem}")
@@ -1287,6 +1307,9 @@ SELFTEST = [
      "value=(f:4000000000000000,f:8000000000000000)"),
     ("case s11 _Complex_double mul (nan:0x1,0x1p+0) double:nan:0x2",
      "value=(f:7ff8000000000002,f:7ff8000000000002)"),
+    # _Float16: binary16 on the four targets; a tie to even, and a conversion rounded once.
+    ("case s12 _Float16 add 0x1.004p+0 0x1p-11", "value=f:3c02"),
+    ("case s13 double conv:_Float16 0x1.0020000001p+0", "value=f:3c01"),
 ]
 
 

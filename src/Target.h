@@ -64,6 +64,8 @@ typedef enum TargetFloatFormat {
   TARGET_FLOAT_X87_EXTENDED,
   /// IEEE 754 binary128.
   TARGET_FLOAT_IEEE_QUAD,
+  /// IEEE 754 binary16, the format of `_Float16` on every target.
+  TARGET_FLOAT_IEEE_HALF,
 } TargetFloatFormat;
 
 /// The shape of __builtin_va_list on a target. Its layout follows from the kind.
@@ -167,6 +169,11 @@ typedef struct Target {
   /// The alignment in bytes that __attribute__((aligned)) without an argument gives: 16 on all
   /// four targets (also on arm64-apple-macos, where __BIGGEST_ALIGNMENT__ is 8).
   unsigned char defaultAttributeAligned;
+  /// Whether Apple's Blocks are enabled, as Clang's `-fblocks` is by default: block pointer
+  /// declarators (`R (^name)(P)`) are accepted. True on arm64-apple-macos and
+  /// x86_64-apple-macos, false on the Linux targets, where each `^` of a declarator is Clang's
+  /// `blocks support disabled` error. subc does not define `__BLOCKS__` on any target.
+  bool blocks;
 } Target;
 
 /// A version of an operating system: one to three numbers (14, 12.3, 12.3.1). A part that is

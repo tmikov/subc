@@ -25,8 +25,15 @@ QualType Sema_targetIntType(Sema *s, TargetIntType t) {
   return Sema_builtinType(s, kinds[t]);
 }
 
+/// \param t A type.
+/// \return whether it is a pointer or a block pointer type, which convert alike.
+static bool isPointerLike(QualType t) {
+  TypeKind k = QualType_kind(t);
+  return k == TY_POINTER || k == TY_BLOCK_POINTER;
+}
+
 bool Sema_isScalarType(QualType t) {
-  return QualType_isArithmeticType(t) || QualType_kind(t) == TY_POINTER;
+  return QualType_isArithmeticType(t) || isPointerLike(t);
 }
 
 QualType Sema_pointerTo(Sema *s, QualType t) {
@@ -131,7 +138,7 @@ QualType Sema_usualArithmetic(Sema *s, Expr **lhs, Expr **rhs) {
 
 /// The classes of scalar types that decide the kind of a conversion (Clang's ScalarTypeKind).
 typedef enum ScalarClass {
-  /// A pointer.
+  /// A pointer or a block pointer, whose conversions have the same kinds.
   SCALAR_POINTER,
   /// `_Bool`.
   SCALAR_BOOL,
@@ -150,9 +157,11 @@ typedef enum ScalarClass {
 static ScalarClass scalarClass(QualType t) {
   switch (QualType_kind(t)) {
   case TY_POINTER:
+  case TY_BLOCK_POINTER:
     return SCALAR_POINTER;
   case TY_BOOL:
     return SCALAR_BOOL;
+  case TY_FLOAT16:
   case TY_FLOAT:
   case TY_DOUBLE:
   case TY_LDOUBLE:
@@ -283,7 +292,7 @@ Expr *Sema_convertImplicitly(Sema *s, Expr *e, QualType to) {
   if (!Sema_isScalarType(to) || !Sema_isScalarType(e->type))
     return e;
   // Neither a pointer to and from a floating value nor a complex value to a pointer converts.
-  bool toPtr = QualType_kind(to) == TY_POINTER, fromPtr = QualType_kind(e->type) == TY_POINTER;
+  bool toPtr = isPointerLike(to), fromPtr = isPointerLike(e->type);
   if ((toPtr && !fromPtr && !QualType_isIntegerType(e->type)) ||
       (fromPtr && !toPtr && !QualType_isIntegerType(to)))
     return e;
@@ -375,7 +384,7 @@ Expr *Sema_actOnCast(Sema *s, SMLoc lparenLoc, QualType type, Expr *operand) {
           from);
       return NULL;
     }
-    bool toPtr = k == TY_POINTER, fromPtr = QualType_kind(from) == TY_POINTER;
+    bool toPtr = isPointerLike(to), fromPtr = isPointerLike(from);
     if (fromPtr && !toPtr && !QualType_isIntegerType(to)) {
       Sema_error(s, operand->range.start, "pointer cannot be cast to type %T", type);
       return NULL;

@@ -51,6 +51,7 @@ add_library(c99core STATIC
     RecordLayout.c
     Type.c
     TypeArith.c
+    TypeBuiltin.c
     TypeCompat.c
     TypePrint.c
     Attr.c

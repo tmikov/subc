@@ -266,6 +266,8 @@ typedef enum TypeSpecType {
   TST_INT,
   /// __int128.
   TST_INT128,
+  /// _Float16.
+  TST_FLOAT16,
   /// float.
   TST_FLOAT,
   /// double.
@@ -513,7 +515,7 @@ Decl *Sema_lookupTypedef(Sema *s, const Ident *id);
 
 /// The kind of a derivation of a declarator.
 typedef enum DeclChunkKind {
-  /// `* qualifiers`: DeclChunk::u.pointer.
+  /// `* qualifiers` or `^ qualifiers` (a block pointer): DeclChunk::u.pointer.
   CHUNK_POINTER,
   /// `[...]`: DeclChunk::u.array.
   CHUNK_ARRAY,
@@ -525,16 +527,18 @@ typedef enum DeclChunkKind {
 typedef struct DeclChunk {
   /// The kind; selects the member of \c u.
   DeclChunkKind kind;
-  /// The `*`, `[` or `(`.
+  /// The `*`, `^`, `[` or `(`.
   SMLoc loc;
-  /// The end of the derivation: past the `*` and its qualifiers, the `]` or the `)`.
+  /// The end of the derivation: past the `*` or `^` and its qualifiers, the `]` or the `)`.
   SMLoc end;
   /// What the kind needs.
   union {
     /// CHUNK_POINTER.
     struct {
-      /// The qualifiers after the `*` (QUAL_*).
+      /// The qualifiers after the `*` or `^` (QUAL_*).
       unsigned quals;
+      /// Whether it is `^`, a block pointer.
+      bool block;
     } pointer;
     /// CHUNK_ARRAY.
     struct {
@@ -626,6 +630,15 @@ typedef struct Declarator {
   bool overloadable;
 } Declarator;
 
+/// Check that Blocks are enabled on the target (see Target::blocks): if not, report Clang's
+/// error `blocks support disabled - compile with -fblocks or pick a deployment target that
+/// supports them` at \p caret.
+///
+/// \param s The state (must not be NULL).
+/// \param caret The `^` of a block pointer declarator or of a block literal.
+/// \return whether Blocks are enabled.
+bool Sema_checkBlocks(Sema *s, SMLoc caret);
+
 /// \param c A function derivation (must not be NULL).
 /// \return the number of its parameters: 0 for `(void)`, a single unnamed parameter of type
 ///   `void` (a typedef of `void` included, C11 6.7.6.3p10), else DeclChunk::u.function.paramCount.
@@ -634,6 +647,12 @@ size_t DeclChunk_paramCount(const DeclChunk *c);
 /// The type of a declarator: \p base through its chunks, from the last to the first, checked as
 /// Clang's GetFullTypeForDeclarator() checks them, with its texts and recovery:
 /// - a pointer: its `restrict` as Sema_declSpecToType() checks it, at the `*`;
+/// - a block pointer (`^`): on a target without Blocks, Clang's error `blocks support disabled -
+///   compile with -fblocks or pick a deployment target that supports them` at the `^` (see
+///   Sema_checkBlocks()); a pointee that is not a function type, `block pointer to non-function
+///   type is invalid` at the name (or where it would be), the declarator invalid and the type
+///   `int`; else its `restrict` as for a pointer (`restrict requires a pointer or reference
+///   ('int (^)(void)' is invalid)`), at the `^`;
 /// - an array: `[*]` outside a prototype (`star modifier used outside of function prototype`,
 ///   the bound unknown), `static` or qualifiers in the brackets outside a prototype (`'static'
 ///   used in array declarator outside of function prototype`, `type qualifier ...`) or under a
@@ -663,7 +682,9 @@ size_t DeclChunk_paramCount(const DeclChunk *c);
 /// A derivation that drops the type makes it `int` at that point, the declarator invalid. At the
 /// end, each function derivation without parameters nor a prototype is Clang's extension `a
 /// function declaration without a prototype is deprecated in all versions of C`
-/// (-Wstrict-prototypes), at its `(`.
+/// (-Wstrict-prototypes), at its `(`; `a block declaration without a prototype is deprecated `
+/// if a block pointer derivation is written between it and the function derivation before it
+/// (or the name).
 ///
 /// \param s The state (must not be NULL).
 /// \param base The type of the specifiers (see Sema_declSpecToType()).

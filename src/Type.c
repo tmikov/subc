@@ -1,6 +1,7 @@
 /// \file Type.c
 /// The type table: unique types, qualifiers, typedefs, sizes and alignments (printing is in
-/// TypePrint.c, compatibility and composite types in TypeCompat.c).
+/// TypePrint.c, compatibility and composite types in TypeCompat.c, the built-in typedefs in
+/// TypeBuiltin.c).
 
 #include "Type.h"
 
@@ -27,6 +28,10 @@ static Type *newType(TypeTable *tt, TypeKind kind) {
   t->kind = kind;
   t->canon = (QualType){t, 0};
   return t;
+}
+
+Type *TypeTable_allocType(TypeTable *tt, TypeKind kind) {
+  return newType(tt, kind);
 }
 
 /// \param h The hash so far.
@@ -63,6 +68,7 @@ static uintptr_t hashKey(const TypeTable *tt, uint64_t h) {
 static bool sameStructure(const Type *a, const Type *b) {
   switch (a->kind) {
   case TY_POINTER:
+  case TY_BLOCK_POINTER:
     return QualType_equals(a->u.pointer.pointee, b->u.pointer.pointee);
   case TY_ARRAY:
     return QualType_equals(a->u.array.elem, b->u.array.elem) &&
@@ -259,19 +265,6 @@ static const Type *newScalar(TypeTable *tt, TypeKind kind, uint64_t size, unsign
   return t;
 }
 
-/// \param tt The table.
-/// \param text A NUL-terminated name.
-/// \return a UniqString of \p text in the table's arena, which is in no StringTable.
-static const UniqString *makeName(TypeTable *tt, const char *text) {
-  size_t len = strlen(text);
-  UniqStringM *s = BumpAlloc_alloc(tt->alloc_, sizeof(UniqStringM) + len + 1);
-  memcpy(s->data, text, len + 1);
-  s->str = StringRef_fromData(s->data, len);
-  for (unsigned i = 0; i < STRING_TABLE_USER_SLOTS; ++i)
-    s->userData[i] = NULL;
-  return s;
-}
-
 void TypeTable_init(TypeTable *tt, const Target *target, BumpAlloc *alloc, StringTable *strings) {
   memset(tt, 0, sizeof(*tt));
   tt->target_ = target;
@@ -293,6 +286,7 @@ void TypeTable_init(TypeTable *tt, const Target *target, BumpAlloc *alloc, Strin
   tt->builtin_[TY_ULLONG] = newScalar(tt, TY_ULLONG, target->longLongSize, target->longLongSize);
   tt->builtin_[TY_INT128] = newScalar(tt, TY_INT128, target->int128Size, target->int128Align);
   tt->builtin_[TY_UINT128] = newScalar(tt, TY_UINT128, target->int128Size, target->int128Align);
+  tt->builtin_[TY_FLOAT16] = newScalar(tt, TY_FLOAT16, 2, 2);
   tt->builtin_[TY_FLOAT] = newScalar(tt, TY_FLOAT, target->floatSize, target->floatSize);
   tt->builtin_[TY_DOUBLE] = newScalar(tt, TY_DOUBLE, target->doubleSize, target->doubleSize);
   tt->builtin_[TY_LDOUBLE] =
@@ -330,21 +324,34 @@ QualType TypeTable_complex(TypeTable *tt, TypeKind elementKind) {
   return (QualType){tt->complex_[elementKind], 0};
 }
 
-QualType TypeTable_pointer(TypeTable *tt, QualType pointee) {
+/// \param tt The table.
+/// \param kind TY_POINTER or TY_BLOCK_POINTER.
+/// \param pointee The type pointed to.
+/// \return the pointer type of that kind, with the size and alignment of a data pointer.
+static QualType makePointer(TypeTable *tt, TypeKind kind, QualType pointee) {
   Type probe;
   memset(&probe, 0, sizeof(probe));
-  probe.kind = TY_POINTER;
+  probe.kind = kind;
   probe.size = tt->target_->pointerSize;
   probe.align = tt->target_->pointerSize;
   probe.u.pointer.pointee = pointee;
-  uintptr_t key = hashKey(tt, hashQualType(hashMix(0, TY_POINTER), pointee));
+  uintptr_t key = hashKey(tt, hashQualType(hashMix(0, kind), pointee));
   const Type *found = findUnique(tt, key, &probe);
   if (found)
     return (QualType){found, 0};
   QualType canonPointee = QualType_canonical(pointee);
   if (!QualType_equals(canonPointee, pointee))
-    probe.canon = TypeTable_pointer(tt, canonPointee);
+    probe.canon = makePointer(tt, kind, canonPointee);
   return (QualType){insertUnique(tt, key, &probe), 0};
+}
+
+QualType TypeTable_pointer(TypeTable *tt, QualType pointee) {
+  return makePointer(tt, TY_POINTER, pointee);
+}
+
+QualType TypeTable_blockPointer(TypeTable *tt, QualType pointee) {
+  assert(QualType_kind(pointee) == TY_FUNCTION && "a block of a function type");
+  return makePointer(tt, TY_BLOCK_POINTER, pointee);
 }
 
 const Type *TypeTable_vlaForm(TypeTable *tt, const Type *vla, QualType elem) {
@@ -528,21 +535,6 @@ QualType TypeTable_typeofExpr(TypeTable *tt, QualType underlying, const char *te
 }
 
 /// \param tt The table.
-/// \param text The name.
-/// \param underlying The type it stands for.
-/// \param isVaList Whether it is __builtin_va_list.
-/// \return a new built-in typedef, whose name is in no StringTable.
-static QualType
-makeBuiltinTypedef(TypeTable *tt, const char *text, QualType underlying, bool isVaList) {
-  Type *t = newType(tt, TY_TYPEDEF);
-  t->u.typedef_.name = makeName(tt, text);
-  t->u.typedef_.underlying = underlying;
-  t->u.typedef_.isBuiltinVaList = isVaList;
-  t->canon = QualType_canonical(underlying);
-  return (QualType){t, 0};
-}
-
-/// \param tt The table.
 /// \param kind TY_STRUCT, TY_UNION or TY_ENUM.
 /// \param tag The tag, or NULL.
 /// \return a new incomplete record or enumeration type.
@@ -550,78 +542,6 @@ static Type *newTagType(TypeTable *tt, TypeKind kind, const UniqString *tag) {
   Type *t = newType(tt, kind);
   t->u.tag.tag = tag;
   return t;
-}
-
-/// Complete a built-in structure, whose members' names are identifiers of the table's
-/// StringTable.
-///
-/// \param tt The table.
-/// \param rec The structure, incomplete.
-/// \param names The members' names.
-/// \param types The members' types, complete and of constant size.
-/// \param count The number of members, at most 5.
-static void completeBuiltinStruct(
-    TypeTable *tt,
-    QualType rec,
-    const char *const *names,
-    const QualType *types,
-    size_t count) {
-  RecordMember members[5];
-  assert(count <= sizeof(members) / sizeof(members[0]) && "too many members");
-  for (size_t i = 0; i < count; ++i) {
-    memset(&members[i], 0, sizeof(members[i]));
-    members[i].name = StringTable_getString(tt->strings_, StringRef_fromCString(names[i]));
-    members[i].type = types[i];
-    members[i].bitWidth = -1;
-  }
-  const RecordAttrs attrs = {false, 0, 0, 0};
-  TypeTable_completeRecord(tt, rec, members, count, &attrs);
-}
-
-QualType TypeTable_vaList(TypeTable *tt) {
-  if (tt->vaList_.type)
-    return tt->vaList_;
-  QualType voidPtr = TypeTable_pointer(tt, TypeTable_builtin(tt, TY_VOID));
-  QualType underlying;
-  switch (tt->target_->vaListKind) {
-  case TARGET_VA_LIST_X86_64_SYSV: {
-    static const char *const names[4] = {
-        "gp_offset", "fp_offset", "overflow_arg_area", "reg_save_area"};
-    QualType uint = TypeTable_builtin(tt, TY_UINT);
-    const QualType types[4] = {uint, uint, voidPtr, voidPtr};
-    QualType rec = (QualType){newTagType(tt, TY_STRUCT, makeName(tt, "__va_list_tag")), 0};
-    completeBuiltinStruct(tt, rec, names, types, 4);
-    underlying = TypeTable_array(tt, rec, ARRAY_BOUND_CONSTANT, 1, NULL);
-    break;
-  }
-  case TARGET_VA_LIST_AAPCS64: {
-    static const char *const names[5] = {
-        "__stack", "__gr_top", "__vr_top", "__gr_offs", "__vr_offs"};
-    QualType intT = TypeTable_builtin(tt, TY_INT);
-    const QualType types[5] = {voidPtr, voidPtr, voidPtr, intT, intT};
-    underlying = (QualType){newTagType(tt, TY_STRUCT, makeName(tt, "__va_list")), 0};
-    completeBuiltinStruct(tt, underlying, names, types, 5);
-    break;
-  }
-  case TARGET_VA_LIST_CHAR_PTR:
-  default:
-    underlying = TypeTable_pointer(tt, TypeTable_builtin(tt, TY_CHAR));
-    break;
-  }
-  tt->vaList_ = makeBuiltinTypedef(tt, "__builtin_va_list", underlying, true);
-  return tt->vaList_;
-}
-
-QualType TypeTable_int128Typedef(TypeTable *tt, bool isUnsigned) {
-  QualType *slot = isUnsigned ? &tt->uint128T_ : &tt->int128T_;
-  if (!slot->type) {
-    *slot = makeBuiltinTypedef(
-        tt,
-        isUnsigned ? "__uint128_t" : "__int128_t",
-        TypeTable_builtin(tt, isUnsigned ? TY_UINT128 : TY_INT128),
-        false);
-  }
-  return *slot;
 }
 
 QualType TypeTable_newRecord(TypeTable *tt, bool isUnion, const UniqString *tag) {
@@ -896,6 +816,12 @@ QualType PointerType_pointeeAsWritten(QualType t) {
 QualType PointerType_pointee(QualType t) {
   const Type *p = QualType_canonBase(t);
   assert(p->kind == TY_POINTER && "not a pointer type");
+  return p->u.pointer.pointee;
+}
+
+QualType BlockPointerType_pointee(QualType t) {
+  const Type *p = QualType_canonBase(t);
+  assert(p->kind == TY_BLOCK_POINTER && "not a block pointer type");
   return p->u.pointer.pointee;
 }
 

@@ -551,6 +551,8 @@ Expr *Parser_parsePostfixExpression(Parser *p) {
   case TOK_LPAREN:
     e = Parser_parseParenExpression(p);
     break;
+  case TOK_CARET:
+    return Parser_blockLiteral(p);
   case CTOK_KEYWORD:
     switch (tok->u.ident->canonical) {
     case KW__Generic:

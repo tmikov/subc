@@ -1,5 +1,6 @@
 /// \file TypeCompat.c
-/// Compatible types and composite types (C11 6.2.7).
+/// Compatible types and composite types (C11 6.2.7), and what the assignment conversion makes of
+/// a block pointer.
 
 #include "Type.h"
 
@@ -145,6 +146,7 @@ bool QualType_compatible(QualType a, QualType b) {
   }
   switch (ca.type->kind) {
   case TY_POINTER:
+  case TY_BLOCK_POINTER:
     return QualType_compatible(ca.type->u.pointer.pointee, cb.type->u.pointer.pointee);
   case TY_ARRAY:
     return compatibleArrays(ca.type, cb.type);
@@ -169,6 +171,7 @@ bool QualType_isSameIgnoringAlignment(QualType a, QualType b) {
   const Type *tb = cb.type;
   switch (ta->kind) {
   case TY_POINTER:
+  case TY_BLOCK_POINTER:
     return QualType_isSameIgnoringAlignment(ta->u.pointer.pointee, tb->u.pointer.pointee);
   case TY_ARRAY:
     return ta->u.array.bound == tb->u.array.bound && ta->u.array.size == tb->u.array.size &&
@@ -324,13 +327,16 @@ static QualType composite(TypeTable *tt, QualType a, QualType b) {
     return ca.type->kind == TY_ENUM ? wholeB : wholeA;
   }
   switch (ca.type->kind) {
-  case TY_POINTER: {
+  case TY_POINTER:
+  case TY_BLOCK_POINTER: {
     QualType pointee = composite(tt, ca.type->u.pointer.pointee, cb.type->u.pointer.pointee);
     if (QualType_isSameIgnoringAlignment(cb.type->u.pointer.pointee, pointee))
       return wholeB;
     if (QualType_isSameIgnoringAlignment(ca.type->u.pointer.pointee, pointee))
       return wholeA;
-    return QualType_withQuals(TypeTable_pointer(tt, pointee), cb.quals);
+    QualType p = ca.type->kind == TY_POINTER ? TypeTable_pointer(tt, pointee)
+                                             : TypeTable_blockPointer(tt, pointee);
+    return QualType_withQuals(p, cb.quals);
   }
   case TY_ARRAY:
     return compositeArray(tt, ca.type, cb.type, wholeA, wholeB);
@@ -345,4 +351,28 @@ static QualType composite(TypeTable *tt, QualType a, QualType b) {
 QualType TypeTable_composite(TypeTable *tt, QualType a, QualType b) {
   assert(QualType_compatible(a, b) && "the types are not compatible");
   return composite(tt, a, b);
+}
+
+/// \param t A type.
+/// \return whether it is a pointer to `void`, of any qualifiers.
+static bool isVoidPointer(QualType t) {
+  return QualType_kind(t) == TY_POINTER && QualType_kind(PointerType_pointee(t)) == TY_VOID;
+}
+
+BlockAssignment QualType_blockAssignment(QualType to, QualType from, bool nullPointerConstant) {
+  bool toBlock = QualType_kind(to) == TY_BLOCK_POINTER;
+  bool fromBlock = QualType_kind(from) == TY_BLOCK_POINTER;
+  if (!toBlock && !fromBlock)
+    return BLOCK_ASSIGN_NONE;
+  if (toBlock && fromBlock) {
+    return QualType_compatible(BlockPointerType_pointee(to), BlockPointerType_pointee(from))
+        ? BLOCK_ASSIGN_COMPATIBLE
+        : BLOCK_ASSIGN_INCOMPATIBLE_BLOCK;
+  }
+  if (toBlock) {
+    if (nullPointerConstant || isVoidPointer(from))
+      return BLOCK_ASSIGN_COMPATIBLE;
+    return QualType_isIntegerType(from) ? BLOCK_ASSIGN_INT_TO_BLOCK : BLOCK_ASSIGN_INCOMPATIBLE;
+  }
+  return isVoidPointer(to) ? BLOCK_ASSIGN_COMPATIBLE : BLOCK_ASSIGN_INCOMPATIBLE;
 }

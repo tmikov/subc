@@ -6,7 +6,9 @@
 /// with a sticky bit for the digits beyond 128 bits, and its binary exponent, rounded once by
 /// ConstFloat_round(). That of a decimal literal is computed by the C library
 /// (strtof_l/strtod_l/strtold_l in the "C" locale), in the floating-point environment
-/// FloatEnv_enter() sets: rounding to nearest, subnormals kept.
+/// FloatEnv_enter() sets: rounding to nearest, subnormals kept; a decimal `_Float16` literal is
+/// converted in binary32, and a binary16 midpoint there decided by an exact comparison of the
+/// digits in integer code.
 
 // glibc only declares the *_l parsing functions with _GNU_SOURCE. It must be defined before the
 // first system header is included, so it goes ahead of everything.
@@ -99,7 +101,8 @@ static void reportInvalid(SourceMgr *sm, SMRange r, const char *bad) {
 ///
 /// \param sm the source manager for error reporting, or NULL to report nothing
 /// \param r the literal
-/// \param suffix receives the lowercased suffix character ('f' or 'l'), or 0 if there is none
+/// \param suffix receives the lowercased suffix character ('f' or 'l', 'h' for f16/F16), or 0 if
+///   there is none
 /// \return true if the literal is valid
 static bool validateFloat(SourceMgr *sm, SMRange r, char *suffix) {
   const char *p = r.start;
@@ -164,7 +167,10 @@ static bool validateFloat(SourceMgr *sm, SMRange r, char *suffix) {
       ++p;
   }
 
-  if (p != end && ((*p | 0x20) == 'f' || (*p | 0x20) == 'l')) {
+  if (end - p >= 3 && (*p | 0x20) == 'f' && p[1] == '1' && p[2] == '6') {
+    *suffix = 'h';
+    p += 3;
+  } else if (p != end && ((*p | 0x20) == 'f' || (*p | 0x20) == 'l')) {
     *suffix = (char)(*p | 0x20);
     ++p;
   }
@@ -188,7 +194,15 @@ bool ParseHostFloat_validate(SourceMgr *sm, SMRange range, ParsedFloatKind *kind
     *kind = PARSED_FLOAT;
   else if (suffix == 'l')
     *kind = PARSED_LDOUBLE;
+  else if (suffix == 'h')
+    *kind = PARSED_FLOAT16;
   return true;
+}
+
+/// \param suffix A suffix character from validateFloat().
+/// \return the length of the suffix it stands for.
+static size_t suffixLength(char suffix) {
+  return suffix == 'h' ? 3 : suffix != 0;
 }
 
 /// The limits of the formats in Clang's literal-range warnings, indexed by TargetFloatFormat:
@@ -201,6 +215,7 @@ static const char *const kRangeLimits[][2] = {
     [TARGET_FLOAT_IEEE_QUAD] =
         {"1.18973149535723176508575932662800702E+4932",
          "6.47517511943802511092443895822764655E-4966"},
+    [TARGET_FLOAT_IEEE_HALF] = {"65504", "5.9605E-8"},
 };
 
 const char *ParseHostFloat_rangeLimit(TargetFloatFormat format, bool largest) {
@@ -270,19 +285,19 @@ static void parseHex(SMRange r, TargetFloatFormat format, ConstFloat *out) {
 /// library, and decode it.
 ///
 /// \param r The literal, validated.
-/// \param suffix Whether it has a suffix.
+/// \param suffixLen The length of its suffix.
 /// \param kind The host type of exactly \p format.
 /// \param format The format.
 /// \param out Receives the value.
 static void parseDecimal(
     SMRange r,
-    bool suffix,
+    size_t suffixLen,
     ParsedFloatKind kind,
     TargetFloatFormat format,
     ConstFloat *out) {
   // Create a null-terminated copy without the suffix for the standard library parsing functions.
   // Use a small stack buffer for typical literals to avoid heap allocation.
-  size_t len = SMRange_size(r) - suffix;
+  size_t len = SMRange_size(r) - suffixLen;
   char storage[32];
   char *buf = storage;
   if (len > sizeof(storage) - 1)
@@ -316,6 +331,9 @@ static void parseDecimal(
   case PARSED_LDOUBLE:
     res.u.ldoubleValue = host_ldouble_from_ldouble(strtold_l(buf, &endPtr, cLocale));
     break;
+  case PARSED_FLOAT16:
+    assert(false && "no host type converts a _Float16 literal");
+    break;
   }
   ConstFloatHost_fromParsed(&res, format, out);
   FloatEnv_leave(&saved);
@@ -323,6 +341,126 @@ static void parseDecimal(
 
   if (buf != storage)
     free(buf);
+}
+
+/// The largest magnitude of a decimal exponent that compareWithMidpoint() reads exactly: no
+/// literal held in memory has enough digits to make up for a larger one, so its value is then far
+/// from every midpoint either way.
+#define MAX_DEC_EXPONENT (INT64_C(1) << 50)
+
+/// Compare a well-formed decimal literal with a midpoint between two binary16 values, exactly,
+/// in integer code: the midpoint is written in decimal (m * 2^e with m below 2^12 and e at least
+/// -25 is m * 5^-e / 10^-e, m * 5^25 below 2^71), and the two decimal expansions are compared.
+///
+/// \param r The literal, validated, decimal, with a digit other than zero.
+/// \param suffixLen The length of its suffix.
+/// \param sig The significand of the midpoint, below 2^12.
+/// \param exponent The exponent of its least significant bit, from -25 to 16.
+/// \return a negative number, 0 or a positive number as the literal is below, at or above the
+///   midpoint.
+static int compareWithMidpoint(SMRange r, size_t suffixLen, Int128 sig, int32_t exponent) {
+  // The midpoint is 0.<mid> * 10^midExp, <mid> without leading zeros.
+  Int128 n = sig;
+  int64_t k = 0;
+  if (exponent >= 0) {
+    n = Int128_shl(sig, (unsigned)exponent);
+  } else {
+    for (int32_t i = exponent; i < 0; ++i)
+      n = Int128_mul(n, Int128_fromU64(5));
+    k = -exponent;
+  }
+  char mid[INT128_DECIMAL_SIZE];
+  Int128_toDecimal(n, false, mid);
+  size_t midLen = strlen(mid);
+  int64_t midExp = (int64_t)midLen - k;
+
+  // The literal is 0.<digits> * 10^litExp, <digits> its significant digits.
+  const char *end = r.end - suffixLen;
+  const char *mantEnd = r.start;
+  while (mantEnd != end && (*mantEnd | 0x20) != 'e')
+    ++mantEnd;
+  int64_t x = 0;
+  if (mantEnd != end) {
+    const char *e = mantEnd + 1;
+    bool negative = *e == '-';
+    if (*e == '+' || *e == '-')
+      ++e;
+    for (; e != end; ++e) {
+      if (x < MAX_DEC_EXPONENT)
+        x = x * 10 + (*e - '0');
+    }
+    if (negative)
+      x = -x;
+  }
+  int64_t intLen = 0, lead = 0;
+  bool point = false;
+  const char *first = NULL;
+  for (const char *q = r.start; q != mantEnd; ++q) {
+    if (*q == '.') {
+      point = true;
+      continue;
+    }
+    if (!point)
+      ++intLen;
+    if (!first && *q == '0')
+      ++lead;
+    else if (!first)
+      first = q;
+  }
+  assert(first && "a literal with a digit other than zero");
+  int64_t litExp = intLen + x - lead;
+  if (litExp != midExp)
+    return litExp > midExp ? 1 : -1;
+  size_t i = 0;
+  for (const char *q = first; q != mantEnd; ++q) {
+    if (*q == '.')
+      continue;
+    char m = i < midLen ? mid[i] : '0';
+    if (*q != m)
+      return *q > m ? 1 : -1;
+    ++i;
+  }
+  for (; i < midLen; ++i) {
+    if (mid[i] != '0')
+      return -1;
+  }
+  return 0;
+}
+
+/// Compute the value of a well-formed decimal literal in binary16, rounded once (see
+/// ParseHostFloat_parseAs()).
+///
+/// \param r The literal, validated, decimal.
+/// \param suffixLen The length of its suffix.
+/// \param out Receives the value.
+static void parseDecimalHalf(SMRange r, size_t suffixLen, ConstFloat *out) {
+  ParsedFloatKind kind;
+  if (!ConstFloatHost_parsedKind(TARGET_FLOAT_IEEE_SINGLE, &kind)) {
+    out->cls = CONST_FLOAT_UNKNOWN;
+    return;
+  }
+  ConstFloat single;
+  parseDecimal(r, suffixLen, kind, TARGET_FLOAT_IEEE_SINGLE, &single);
+  if (single.cls != CONST_FLOAT_FINITE) {
+    ConstFloat_convert(&single, TARGET_FLOAT_IEEE_HALF, out);
+    return;
+  }
+  // The exponent of the least significant bit binary16 keeps at this magnitude (precision 11,
+  // the smallest subnormal value 2^-24): a value whose lowest bit is just below it is a midpoint.
+  int64_t top = single.exponent + (int64_t)Int128_bitLength(single.significand) - 1;
+  int64_t lsb = top - 10 > -24 ? top - 10 : -24;
+  Int128 sig = single.significand;
+  int64_t exponent = single.exponent;
+  if (exponent == lsb - 1) {
+    // Just above or below the midpoint, or on it (a tie, to even).
+    int c = compareWithMidpoint(r, suffixLen, sig, single.exponent);
+    if (c != 0) {
+      sig = Int128_shl(sig, 1);
+      sig = c > 0 ? Int128_add(sig, Int128_fromU64(1)) : Int128_sub(sig, Int128_fromU64(1));
+      --exponent;
+    }
+  }
+  ConstFloat_round(TARGET_FLOAT_IEEE_HALF, sig, false, exponent, out);
 }
 
 /// \param r A well-formed literal.
@@ -365,8 +503,10 @@ bool ParseHostFloat_parseAs(
   ParsedFloatKind kind;
   if (isHexLiteral(range))
     parseHex(range, format, out);
+  else if (format == TARGET_FLOAT_IEEE_HALF)
+    parseDecimalHalf(range, suffixLength(suffix), out);
   else if (ConstFloatHost_parsedKind(format, &kind))
-    parseDecimal(range, suffix != 0, kind, format, out);
+    parseDecimal(range, suffixLength(suffix), kind, format, out);
   else
     out->cls = CONST_FLOAT_UNKNOWN;
 

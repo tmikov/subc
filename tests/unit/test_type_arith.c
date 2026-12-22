@@ -178,6 +178,13 @@ static void testClassify(ArithFixture *f) {
     TEST_ASSERT(!QualType_isRealFloatingType(C(f, k)), "a complex type is not real floating");
     TEST_ASSERT(QualType_isArithmeticType(C(f, k)), "a complex type is arithmetic");
   }
+  TEST_ASSERT(QualType_isRealFloatingType(B(f, TY_FLOAT16)), "_Float16 is real floating");
+  TEST_ASSERT(!QualType_isIntegerType(B(f, TY_FLOAT16)), "_Float16 is not an integer type");
+  TEST_ASSERT(QualType_isArithmeticType(C(f, TY_FLOAT16)), "_Complex _Float16 is arithmetic");
+  TEST_ASSERT(!QualType_isRealFloatingType(C(f, TY_FLOAT16)), "_Complex _Float16 is complex");
+  QualType blk = TypeTable_blockPointer(
+      &f->tt, TypeTable_function(&f->tt, B(f, TY_VOID), NULL, 0, false, true));
+  TEST_ASSERT(!QualType_isArithmeticType(blk), "a block pointer is not arithmetic");
   TEST_ASSERT(QualType_isArithmeticType(C(f, TY_INT)), "_Complex int is arithmetic");
   TEST_ASSERT(!QualType_isIntegerType(C(f, TY_INT)), "_Complex int is not an integer type");
 
@@ -385,6 +392,19 @@ static void testUsualArithmetic(ArithFixture *f) {
   EXPECT_UAC(f, B(f, TY_DOUBLE), B(f, TY_FLOAT), B(f, TY_DOUBLE), "double, float");
   EXPECT_UAC(f, B(f, TY_LDOUBLE), B(f, TY_DOUBLE), B(f, TY_LDOUBLE), "long double, double");
   EXPECT_UAC(f, B(f, TY_DOUBLE), B(f, TY_UINT128), B(f, TY_DOUBLE), "double, u__int128");
+
+  // _Float16 ranks below float (Clang 18 with `_Generic`, identical on the four targets).
+  EXPECT_UAC(f, B(f, TY_FLOAT16), B(f, TY_FLOAT16), B(f, TY_FLOAT16), "_Float16, _Float16");
+  EXPECT_UAC(f, B(f, TY_FLOAT16), B(f, TY_INT), B(f, TY_FLOAT16), "_Float16, int");
+  EXPECT_UAC(f, B(f, TY_LLONG), B(f, TY_FLOAT16), B(f, TY_FLOAT16), "long long, _Float16");
+  EXPECT_UAC(f, B(f, TY_FLOAT16), B(f, TY_CHAR), B(f, TY_FLOAT16), "_Float16, char");
+  EXPECT_UAC(f, B(f, TY_FLOAT16), B(f, TY_FLOAT), B(f, TY_FLOAT), "_Float16, float");
+  EXPECT_UAC(f, B(f, TY_DOUBLE), B(f, TY_FLOAT16), B(f, TY_DOUBLE), "double, _Float16");
+  EXPECT_UAC(f, C(f, TY_FLOAT16), B(f, TY_FLOAT16), C(f, TY_FLOAT16), "_C _Float16, _Float16");
+  EXPECT_UAC(f, B(f, TY_FLOAT16), C(f, TY_FLOAT), C(f, TY_FLOAT), "_Float16, float _Complex");
+  EXPECT_UAC(f, C(f, TY_FLOAT16), B(f, TY_FLOAT), C(f, TY_FLOAT), "_C _Float16, float");
+  EXPECT_UAC(f, C(f, TY_FLOAT16), B(f, TY_INT), C(f, TY_FLOAT16), "_C _Float16, int");
+  EXPECT_UAC(f, C(f, TY_INT), B(f, TY_FLOAT16), C(f, TY_FLOAT16), "int _C, _Float16");
 
   // Complex: the common real type, complex if either is.
   EXPECT_UAC(f, C(f, TY_DOUBLE), B(f, TY_FLOAT), C(f, TY_DOUBLE), "double _Complex, float");

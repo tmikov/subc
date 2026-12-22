@@ -763,22 +763,15 @@ static void testTypedefNamesAndRecovery(void) {
   checkDeclRows("x86_64-linux-gnu", rows, sizeof(rows) / sizeof(rows[0]), 0);
 }
 
-/// What subc does not support: `_Atomic` in both forms, `_Float16` and blocks, each reported
-/// once with a text of subc's own, the declaration kept (invalid) and those after it declared;
-/// a K&R definition, reported once, its body skipped.
+/// What subc does not support: `_Atomic` in both forms, reported once with a text of subc's
+/// own, the declaration kept (invalid) and those after it declared; a K&R definition, reported
+/// once, its body skipped.
 static void testUnsupported(void) {
   static const DeclRow rows[] = {
       {"_Atomic int y; int x;", "x", "int", false, "error 1:1 _Atomic is not supported"},
       {"_Atomic int x;", "x", "int", true, "error 1:1 _Atomic is not supported"},
       {"_Atomic(long) x;", "x", "long", true, "error 1:1 _Atomic is not supported"},
       {"int *_Atomic x;", "x", "int *", true, "error 1:6 _Atomic is not supported"},
-      {"_Float16 y; int x;", "x", "int", false, "error 1:1 _Float16 is not supported"},
-      {"_Float16 x(_Float16);",
-       "x",
-       "int (int)",
-       true,
-       "error 1:1 _Float16 is not supported / error 1:12 _Float16 is not supported"},
-      {"void (^x)(void);", "x", "void (*)(void)", true, "error 1:7 blocks are not supported"},
       {"int x(a, b) int a; int b; { return a + b; } int y;",
        "x",
        "int ()",
@@ -791,6 +784,174 @@ static void testUnsupported(void) {
        "error 1:7 K&R-style function definitions are not supported yet"},
   };
   checkDeclRows("x86_64-linux-gnu", rows, sizeof(rows) / sizeof(rows[0]), 0);
+}
+
+/// The diagnostic of a target without Blocks, at each `^`.
+#define BLOCKS_OFF \
+  "blocks support disabled - compile with -fblocks or pick a deployment target that supports them"
+
+/// Block pointer declarators: accepted on the macOS targets, in every position, with the
+/// qualifiers after the `^`, `restrict` rejected as Clang rejects it; a pointee that is not a
+/// function type invalid; on Linux each `^` is Clang's error, the type made all the same.
+static void testBlocks(void) {
+  static const DeclRow darwinRows[] = {
+      {"void (^x)(int);", "x", "void (^)(int)", false, ""},
+      {"typedef void (^x)(int);", "x", "void (^)(int)", false, ""},
+      {"int (^const x)(void);", "x", "int (^const)(void)", false, ""},
+      {"int (^volatile x)(void);", "x", "int (^volatile)(void)", false, ""},
+      {"void x(void (^)(int), int (^[3])(void));",
+       "x",
+       "void (void (^)(int), int (^*)(void))",
+       false,
+       ""},
+      {"void (^(^x)(int))(double);", "x", "void (^(^)(int))(double)", false, ""},
+      {"int (*(^x)(void))(int);", "x", "int (*(^)(void))(int)", false, ""},
+      {"int (^*x)(void);", "x", "int (^*)(void)", false, ""},
+      {"int (^x[4])(void);", "x", "int (^[4])(void)", false, ""},
+      {"int (^ (x))(void);", "x", "int (^)(void)", false, ""},
+      {"typedef int F(void); F ^x;", "x", "F ^", false, ""},
+      {"struct S { int (^m)(int); char c; } x;", "x", "struct S", false, ""},
+      {"int (^restrict x)(void);",
+       "x",
+       "int (^)(void)",
+       false,
+       "error 1:6 restrict requires a pointer or reference ('int (^)(void)' is invalid)"},
+      {"int ^x;", "x", "int", true, "error 1:6 block pointer to non-function type is invalid"},
+      {"int (^x)[3];", "x", "int", true, "error 1:7 block pointer to non-function type is invalid"},
+      {"int (^x(void))[2];",
+       "x",
+       "int (void)",
+       true,
+       "error 1:7 block pointer to non-function type is invalid"},
+      {"int (^x)(void)(int);",
+       "x",
+       "int (^)(void)",
+       true,
+       "error 1:9 function cannot return function type 'int (int)'"},
+      // After the error the outer derivations apply to `int`.
+      {"int (^*(^x)(void))[3];",
+       "x",
+       "int *(^)(void)",
+       true,
+       "error 1:10 block pointer to non-function type is invalid"},
+      {"_Static_assert(sizeof(int (^)[3]), \"\"); int x;",
+       "x",
+       "int",
+       false,
+       "error 1:29 block pointer to non-function type is invalid"},
+      {"void (^x)(int); void (^x)(const int);", "x", "void (^)(int)", false, ""},
+      {"void (^x)(); void (^x)(int);", "x", "void (^)(int)", false, ""},
+      {"void (^x)(int); int (^x)(int);",
+       "x",
+       "void (^)(int)",
+       false,
+       "error 1:23 redefinition of 'x' with a different type: 'int (^)(int)' vs 'void (^)(int)' / "
+       "note 1:8 previous definition is here"},
+  };
+  checkDeclRows("arm64-apple-macos", darwinRows, sizeof(darwinRows) / sizeof(darwinRows[0]), 0);
+  checkDeclRows("x86_64-apple-macos", darwinRows, sizeof(darwinRows) / sizeof(darwinRows[0]), 0);
+
+  static const DeclRow pedantic[] = {
+      {"int (^x)();",
+       "x",
+       "int (^)()",
+       false,
+       "warning 1:9 a block declaration without a prototype is deprecated "},
+      {"void (*(^x)())();",
+       "x",
+       "void (*(^)())()",
+       false,
+       "warning 1:12 a block declaration without a prototype is deprecated  / warning 1:15 a "
+       "function declaration without a prototype is deprecated in all versions of C"},
+      {"int (^*x)();",
+       "x",
+       "int (^*)()",
+       false,
+       "warning 1:10 a block declaration without a prototype is deprecated "},
+  };
+  checkDeclRows(
+      "arm64-apple-macos",
+      pedantic,
+      sizeof(pedantic) / sizeof(pedantic[0]),
+      PARSER_FIXTURE_PEDANTIC);
+
+  static const DeclRow linuxRows[] = {
+      {"void (^x)(int);", "x", "void (^)(int)", false, "error 1:7 " BLOCKS_OFF},
+      {"void x(void (^)(int), int (^[3])(void));",
+       "x",
+       "void (void (^)(int), int (^*)(void))",
+       false,
+       "error 1:14 " BLOCKS_OFF " / error 1:28 " BLOCKS_OFF},
+      {"void (^(^x)(int))(double);",
+       "x",
+       "void (^(^)(int))(double)",
+       false,
+       "error 1:7 " BLOCKS_OFF " / error 1:9 " BLOCKS_OFF},
+      {"int (^restrict x)(void);",
+       "x",
+       "int (^)(void)",
+       false,
+       "error 1:6 " BLOCKS_OFF
+       " / error 1:6 restrict requires a pointer or reference ('int (^)(void)' is invalid)"},
+      {"int ^x;",
+       "x",
+       "int",
+       true,
+       "error 1:5 " BLOCKS_OFF " / error 1:6 block pointer to non-function type is invalid"},
+  };
+  checkDeclRows("x86_64-linux-gnu", linuxRows, sizeof(linuxRows) / sizeof(linuxRows[0]), 0);
+  checkDeclRows("aarch64-linux-gnu", linuxRows, sizeof(linuxRows) / sizeof(linuxRows[0]), 0);
+}
+
+/// `_Float16`: a type specifier on every target, alone or with `_Complex`, any other
+/// combination rejected as Clang rejects it (the type then Clang's); a keyword, not an
+/// identifier.
+static void testFloat16(void) {
+  static const DeclRow rows[] = {
+      {"_Float16 x;", "x", "_Float16", false, ""},
+      {"_Complex _Float16 x;", "x", "_Complex _Float16", false, ""},
+      {"_Float16 _Complex x;", "x", "_Complex _Float16", false, ""},
+      {"const _Float16 *x;", "x", "const _Float16 *", false, ""},
+      {"_Float16 x(_Float16, _Complex _Float16);",
+       "x",
+       "_Float16 (_Float16, _Complex _Float16)",
+       false,
+       ""},
+      // Compatible: the default argument promotions leave `_Float16` alone.
+      {"void x(); void x(_Float16);",
+       "x",
+       "void (_Float16)",
+       false,
+       "warning 1:6 a function declaration without a prototype is deprecated in all versions of C "
+       "and is treated as a zero-parameter prototype in C23, conflicting with a subsequent "
+       "declaration / note 1:16 conflicting prototype is here"},
+      {"long _Float16 x;", "x", "long", false, "error 1:1 'long _Float16' is invalid"},
+      {"short _Float16 x;", "x", "short", false, "error 1:1 'short _Float16' is invalid"},
+      {"unsigned _Float16 x;",
+       "x",
+       "_Float16",
+       false,
+       "error 1:1 '_Float16' cannot be signed or unsigned"},
+      {"_Float16 float x;",
+       "x",
+       "_Float16",
+       false,
+       "error 1:10 cannot combine with previous '_Float16' declaration specifier"},
+      {"int _Float16 x;",
+       "x",
+       "int",
+       false,
+       "error 1:5 cannot combine with previous 'int' declaration specifier"},
+      {"_Imaginary _Float16 x;",
+       "x",
+       "_Float16",
+       false,
+       "error 1:1 imaginary types are not supported"},
+  };
+  const char *const targets[] = {
+      "x86_64-linux-gnu", "aarch64-linux-gnu", "arm64-apple-macos", "x86_64-apple-macos"};
+  for (size_t i = 0; i < 4; ++i)
+    checkDeclRows(targets[i], rows, sizeof(rows) / sizeof(rows[0]), 0);
 }
 
 /// `__extension__` silences the extensions of its declaration, those the preprocessor reports
@@ -999,6 +1160,8 @@ int test_parse_decl_main(void) {
   testTypeNames();
   testTypedefNamesAndRecovery();
   testUnsupported();
+  testBlocks();
+  testFloat16();
   testIdentifierListsAndSpecifierErrors();
   testExtension();
   testPragmaPack();

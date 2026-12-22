@@ -848,6 +848,159 @@ expect x86_64-linux-gnu,aarch64-linux-gnu,arm64-apple-macos,x86_64-apple-macos v
 case cint_mul_overflow _Complex_int mul (65536,65536) (65536,-65536)
 expect x86_64-linux-gnu,aarch64-linux-gnu,arm64-apple-macos,x86_64-apple-macos value=(0,0)
 
+# _Float16, binary16 on the four targets (blocks-float16 facts, B.3-B.6): each operation rounded
+# once to binary16, halfway cases to even, gradual underflow, overflow to infinity; conversions
+# into it rounded once from the source value, never through binary32
+case h16_add_tie_down _Float16 add 0x1p+0 0x1p-11
+expect x86_64-linux-gnu,aarch64-linux-gnu,arm64-apple-macos,x86_64-apple-macos value=f:3c00
+case h16_add_tie_up _Float16 add 0x1.004p+0 0x1p-11
+expect x86_64-linux-gnu,aarch64-linux-gnu,arm64-apple-macos,x86_64-apple-macos value=f:3c02
+case h16_add_above_tie _Float16 add 0x1p+0 0x1.004p-11
+expect x86_64-linux-gnu,aarch64-linux-gnu,arm64-apple-macos,x86_64-apple-macos value=f:3c01
+case h16_sub_tie _Float16 sub 0x1.008p+0 0x1p-11
+expect x86_64-linux-gnu,aarch64-linux-gnu,arm64-apple-macos,x86_64-apple-macos value=f:3c02
+case h16_div_third _Float16 div 0x1p+0 0x1.8p+1
+expect x86_64-linux-gnu,aarch64-linux-gnu,arm64-apple-macos,x86_64-apple-macos value=f:3555
+case h16_mul _Float16 mul 0x1.44p+0 0x1.204p+0
+expect x86_64-linux-gnu,aarch64-linux-gnu,arm64-apple-macos,x86_64-apple-macos value=f:3db3
+case h16_mul_overflow _Float16 mul max 0x1p+1
+expect x86_64-linux-gnu,aarch64-linux-gnu,arm64-apple-macos,x86_64-apple-macos value=f:7c00
+case h16_add_max_tie _Float16 add max 0x1p+4
+expect x86_64-linux-gnu,aarch64-linux-gnu,arm64-apple-macos,x86_64-apple-macos value=f:7c00
+case h16_add_max_below _Float16 add max 0x1.ep+3
+expect x86_64-linux-gnu,aarch64-linux-gnu,arm64-apple-macos,x86_64-apple-macos value=f:7bff
+case h16_div_zero_zero _Float16 div 0x0p+0 0x0p+0
+expect x86_64-linux-gnu,aarch64-linux-gnu,arm64-apple-macos,x86_64-apple-macos value=f:7e00 problem=float-div-by-zero ub
+case h16_div_by_m0 _Float16 div 0x1p+0 -0x0p+0
+expect x86_64-linux-gnu,aarch64-linux-gnu,arm64-apple-macos,x86_64-apple-macos value=f:fc00 problem=float-div-by-zero
+case h16_sub_inf _Float16 sub inf inf
+expect x86_64-linux-gnu,aarch64-linux-gnu,arm64-apple-macos,x86_64-apple-macos value=f:7e00 problem=float-nan ub
+case h16_mul_zero_inf _Float16 mul -0x0p+0 inf
+expect x86_64-linux-gnu,aarch64-linux-gnu,arm64-apple-macos,x86_64-apple-macos value=f:7e00 problem=float-nan ub
+case h16_mul_tmin_half _Float16 mul true_min 0x1p-1
+expect x86_64-linux-gnu,aarch64-linux-gnu,arm64-apple-macos,x86_64-apple-macos value=f:0000
+case h16_mul_tmin_1_5 _Float16 mul true_min 0x1.8p+0
+expect x86_64-linux-gnu,aarch64-linux-gnu,arm64-apple-macos,x86_64-apple-macos value=f:0002
+case h16_mul_tmin_2_5 _Float16 mul true_min 0x1.4p+1
+expect x86_64-linux-gnu,aarch64-linux-gnu,arm64-apple-macos,x86_64-apple-macos value=f:0002
+case h16_div_tmin_m2 _Float16 div -true_min 0x1p+1
+expect x86_64-linux-gnu,aarch64-linux-gnu,arm64-apple-macos,x86_64-apple-macos value=f:8000
+case h16_sub_min_tmin _Float16 sub min true_min
+expect x86_64-linux-gnu,aarch64-linux-gnu,arm64-apple-macos,x86_64-apple-macos value=f:03ff
+case h16_div_max_tmin _Float16 div max true_min
+expect x86_64-linux-gnu,aarch64-linux-gnu,arm64-apple-macos,x86_64-apple-macos value=f:7c00
+case h16_add_nan _Float16 add nan:0x5 0x1p+0
+expect x86_64-linux-gnu,aarch64-linux-gnu,arm64-apple-macos,x86_64-apple-macos value=f:7e05 problem=float-nan ub
+case h16_add_nan_nan _Float16 add -nan:0x7 nan:0x5
+expect x86_64-linux-gnu,aarch64-linux-gnu,arm64-apple-macos,x86_64-apple-macos value=f:fe07 problem=float-nan ub
+case h16_mul_num_nan _Float16 mul 0x1p+1 -nan:0x1ff
+expect x86_64-linux-gnu,aarch64-linux-gnu,arm64-apple-macos,x86_64-apple-macos value=f:ffff problem=float-nan ub
+case h16_neg _Float16 neg 0x1p+0
+expect x86_64-linux-gnu,aarch64-linux-gnu,arm64-apple-macos,x86_64-apple-macos value=f:bc00
+case h16_neg_nan _Float16 neg nan:0x3
+expect x86_64-linux-gnu,aarch64-linux-gnu,arm64-apple-macos,x86_64-apple-macos value=f:fe03
+case h16_lnot _Float16 lnot -0x0p+0
+expect x86_64-linux-gnu,aarch64-linux-gnu,arm64-apple-macos,x86_64-apple-macos value=1
+case h16_lt _Float16 lt 0x1p+0 0x1.004p+0
+expect x86_64-linux-gnu,aarch64-linux-gnu,arm64-apple-macos,x86_64-apple-macos value=1
+case h16_ge_nan _Float16 ge nan 0x1p+0
+expect x86_64-linux-gnu,aarch64-linux-gnu,arm64-apple-macos,x86_64-apple-macos value=0
+case h16_eq_zero _Float16 eq -0x0p+0 0x0p+0
+expect x86_64-linux-gnu,aarch64-linux-gnu,arm64-apple-macos,x86_64-apple-macos value=1
+case h16_ne_nan _Float16 ne nan nan
+expect x86_64-linux-gnu,aarch64-linux-gnu,arm64-apple-macos,x86_64-apple-macos value=1
+case h16_from_dbl_once double conv:_Float16 0x1.0020000001p+0
+expect x86_64-linux-gnu,aarch64-linux-gnu,arm64-apple-macos,x86_64-apple-macos value=f:3c01
+case h16_from_dbl_tie double conv:_Float16 0x1.002p+0
+expect x86_64-linux-gnu,aarch64-linux-gnu,arm64-apple-macos,x86_64-apple-macos value=f:3c00
+case h16_from_flt_tie float conv:_Float16 0x1.002p+0
+expect x86_64-linux-gnu,aarch64-linux-gnu,arm64-apple-macos,x86_64-apple-macos value=f:3c00
+case h16_from_flt_above float conv:_Float16 0x1.002002p+0
+expect x86_64-linux-gnu,aarch64-linux-gnu,arm64-apple-macos,x86_64-apple-macos value=f:3c01
+case h16_from_ldbl_once long_double conv:_Float16 0x1.002000000000001p+0
+expect x86_64-linux-gnu,aarch64-linux-gnu,x86_64-apple-macos value=f:3c01
+expect arm64-apple-macos value=f:3c00
+case h16_from_dbl_overflow double conv:_Float16 0x1.ffep+15
+expect x86_64-linux-gnu,aarch64-linux-gnu,arm64-apple-macos,x86_64-apple-macos value=f:7c00
+case h16_from_dbl_below double conv:_Float16 0x1.ffdffffffffffp+15
+expect x86_64-linux-gnu,aarch64-linux-gnu,arm64-apple-macos,x86_64-apple-macos value=f:7bff
+case h16_from_dbl_huge double conv:_Float16 max
+expect x86_64-linux-gnu,aarch64-linux-gnu,arm64-apple-macos,x86_64-apple-macos value=f:7c00
+case h16_from_dbl_sub double conv:_Float16 0x1.8p-25
+expect x86_64-linux-gnu,aarch64-linux-gnu,arm64-apple-macos,x86_64-apple-macos value=f:0001
+case h16_from_dbl_tiny_tie double conv:_Float16 -0x1p-25
+expect x86_64-linux-gnu,aarch64-linux-gnu,arm64-apple-macos,x86_64-apple-macos value=f:8000
+case h16_from_dbl_tiny double conv:_Float16 true_min
+expect x86_64-linux-gnu,aarch64-linux-gnu,arm64-apple-macos,x86_64-apple-macos value=f:0000
+case h16_from_dbl_nan double conv:_Float16 -nan:0x40000000000
+expect x86_64-linux-gnu,aarch64-linux-gnu,arm64-apple-macos,x86_64-apple-macos value=f:fe01
+case h16_from_int_overflow int conv:_Float16 70000
+expect x86_64-linux-gnu,aarch64-linux-gnu,arm64-apple-macos,x86_64-apple-macos value=f:7c00
+case h16_from_int_tie int conv:_Float16 2049
+expect x86_64-linux-gnu,aarch64-linux-gnu,arm64-apple-macos,x86_64-apple-macos value=f:6800
+case h16_from_int_tie_up int conv:_Float16 2051
+expect x86_64-linux-gnu,aarch64-linux-gnu,arm64-apple-macos,x86_64-apple-macos value=f:6802
+case h16_from_ll long_long conv:_Float16 -65519
+expect x86_64-linux-gnu,aarch64-linux-gnu,arm64-apple-macos,x86_64-apple-macos value=f:fbff
+case h16_from_ll_big long_long conv:_Float16 16777217
+expect x86_64-linux-gnu,aarch64-linux-gnu,arm64-apple-macos,x86_64-apple-macos value=f:7c00
+case h16_from_u128 unsigned___int128 conv:_Float16 340282366920938463463374607431768211455
+expect x86_64-linux-gnu,aarch64-linux-gnu,arm64-apple-macos,x86_64-apple-macos value=f:7c00
+case h16_from_bool _Bool conv:_Float16 1
+expect x86_64-linux-gnu,aarch64-linux-gnu,arm64-apple-macos,x86_64-apple-macos value=f:3c00
+case h16_to_int _Float16 conv:int 0x1.ep+1
+expect x86_64-linux-gnu,aarch64-linux-gnu,arm64-apple-macos,x86_64-apple-macos value=3
+case h16_to_int_neg _Float16 conv:int -0x1.ffcp+15
+expect x86_64-linux-gnu,aarch64-linux-gnu,arm64-apple-macos,x86_64-apple-macos value=-65504
+case h16_to_short_range _Float16 conv:short max
+expect x86_64-linux-gnu,aarch64-linux-gnu,arm64-apple-macos,x86_64-apple-macos value=32767 problem=float-range ub
+case h16_to_uchar_range _Float16 conv:unsigned_char -0x1p+0
+expect x86_64-linux-gnu,aarch64-linux-gnu,arm64-apple-macos,x86_64-apple-macos value=0 problem=float-range ub
+case h16_to_int_nan _Float16 conv:int nan
+expect x86_64-linux-gnu,aarch64-linux-gnu,arm64-apple-macos,x86_64-apple-macos value=0 problem=float-range ub
+case h16_to_bool _Float16 conv:_Bool true_min
+expect x86_64-linux-gnu,aarch64-linux-gnu,arm64-apple-macos,x86_64-apple-macos value=1
+case h16_to_flt _Float16 conv:float true_min
+expect x86_64-linux-gnu,aarch64-linux-gnu,arm64-apple-macos,x86_64-apple-macos value=f:33800000
+case h16_to_dbl_nan _Float16 conv:double -nan:0x1ff
+expect x86_64-linux-gnu,aarch64-linux-gnu,arm64-apple-macos,x86_64-apple-macos value=f:fffffc0000000000
+case h16_to_ldbl _Float16 conv:long_double -max
+expect x86_64-linux-gnu,x86_64-apple-macos value=f:c00effe0000000000000
+expect aarch64-linux-gnu value=f:c00effc0000000000000000000000000
+expect arm64-apple-macos value=f:c0effc0000000000
+case h16_to_cflt _Float16 conv:_Complex_float 0x1.8p+0
+expect x86_64-linux-gnu,aarch64-linux-gnu,arm64-apple-macos,x86_64-apple-macos value=(f:3fc00000,f:00000000)
+case ch16_add _Complex__Float16 add (0x1p+0,max) (0x1p-11,max)
+expect x86_64-linux-gnu,aarch64-linux-gnu,arm64-apple-macos,x86_64-apple-macos value=(f:3c00,f:7c00)
+case ch16_mul _Complex__Float16 mul (0x1.8p+0,0x1p+0) (0x1p+1,-0x1.8p+0)
+expect x86_64-linux-gnu,aarch64-linux-gnu,arm64-apple-macos,x86_64-apple-macos value=(f:4480,f:b400)
+case ch16_mul_inf _Complex__Float16 mul (inf,nan) (0x1p+0,0x1p+0)
+expect x86_64-linux-gnu,aarch64-linux-gnu,arm64-apple-macos,x86_64-apple-macos value=(f:7c00,f:7c00)
+case ch16_div _Complex__Float16 div (0x1p+0,0x1p+0) (0x1.8p+1,0x1p+0)
+expect x86_64-linux-gnu,aarch64-linux-gnu,arm64-apple-macos,x86_64-apple-macos value=(f:3666,f:3266)
+case ch16_div_zero _Complex__Float16 div (0x1p+0,0x1p+0) (0x0p+0,0x0p+0)
+expect x86_64-linux-gnu,aarch64-linux-gnu,arm64-apple-macos,x86_64-apple-macos value=(f:7c00,f:7c00)
+case ch16_div_scaled _Complex__Float16 div (max,max) (0x1p-14,0x1p-14)
+expect x86_64-linux-gnu,aarch64-linux-gnu,arm64-apple-macos,x86_64-apple-macos value=(f:7c00,f:0000)
+case ch16_div_tiny _Complex__Float16 div (true_min,0x1p+0) (max,true_min)
+expect x86_64-linux-gnu,aarch64-linux-gnu,arm64-apple-macos,x86_64-apple-macos value=(f:0000,f:0100)
+case ch16_eq _Complex__Float16 eq (0x1p+0,-0x0p+0) (0x1p+0,0x0p+0)
+expect x86_64-linux-gnu,aarch64-linux-gnu,arm64-apple-macos,x86_64-apple-macos value=1
+case ch16_real _Complex__Float16 real (0x1.8p+0,0x1p+0)
+expect x86_64-linux-gnu,aarch64-linux-gnu,arm64-apple-macos,x86_64-apple-macos value=f:3e00
+case ch16_imag _Complex__Float16 imag (0x1.8p+0,-nan:0x2)
+expect x86_64-linux-gnu,aarch64-linux-gnu,arm64-apple-macos,x86_64-apple-macos value=f:fe02
+case ch16_mixed_add _Complex__Float16 add _Float16:0x1p+0 (0x1p+0,-0x0p+0)
+expect x86_64-linux-gnu,aarch64-linux-gnu,arm64-apple-macos,x86_64-apple-macos value=(f:4000,f:8000)
+case ch16_mixed_div _Complex__Float16 div _Float16:0x1p+0 (0x1.8p+1,0x1p+0)
+expect x86_64-linux-gnu,aarch64-linux-gnu,arm64-apple-macos,x86_64-apple-macos value=(f:34cd,f:ae66)
+case ch16_to_cdbl _Complex__Float16 conv:_Complex_double (max,true_min)
+expect x86_64-linux-gnu,aarch64-linux-gnu,arm64-apple-macos,x86_64-apple-macos value=(f:40effc0000000000,f:3e70000000000000)
+case cdbl_to_ch16 _Complex_double conv:_Complex__Float16 (0x1.0020000001p+0,0x1p+20)
+expect x86_64-linux-gnu,aarch64-linux-gnu,arm64-apple-macos,x86_64-apple-macos value=(f:3c01,f:7c00)
+case ch16_to_int _Complex__Float16 conv:int (0x1.ep+1,0x1p+0)
+expect x86_64-linux-gnu,aarch64-linux-gnu,arm64-apple-macos,x86_64-apple-macos value=3
+
 # Generated by: measure-consteval.py --generate-mixed 1 300
 case m0001 _Complex_float sub float:0x1.414c34p-96 (nan:0x29b3b4,-true_min)
 expect x86_64-linux-gnu,aarch64-linux-gnu,arm64-apple-macos,x86_64-apple-macos value=(f:7fe9b3b4,f:00000001)
