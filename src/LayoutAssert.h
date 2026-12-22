@@ -96,6 +96,10 @@
 /// zero-length array, nor, for every compiler, of a flexible one. The place of the element in
 /// the type named is what the assertions check.
 ///
+/// A group has one line per bit of the width and one more, up to 129, each with the path of the
+/// field, so this text is much longer than the declarations it is for (some 250 times for
+/// records of nothing but wide bit-fields), though linear in them as above.
+///
 /// Nothing at all is written, of either text, for a translation unit with an error; warnings do not
 /// matter.
 

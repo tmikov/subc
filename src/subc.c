@@ -59,57 +59,43 @@ static void printText(Sema *sema, void (*print)(Sema *, StringBuffer *)) {
 /// \param pp The preprocessor, started on the source file.
 /// \param identStrings The identifier table of the preprocessor.
 /// \param alloc The allocator of the identifiers' records and of the compiler proper.
-/// \param target The target, or NULL: then there is nothing to parse for, which is an error
-///   unless \p tokenStreamOnly.
-/// \param debug Whether to print every token of the stream to stderr, with
-///   PrintPreprocessed_debugCToken(), as it is consumed.
-/// \param tokenStreamOnly Whether to run the token stream alone, without the parser.
-/// \param dumpDecls Whether to write the dump of the declarations to stdout after the parse,
-///   whatever its errors.
-/// \param layoutAsserts Whether to write the layout assertions to stdout after the parse (and
-///   after the dump); they are empty if the translation unit has an error.
-/// \param bitFieldObjects Whether to write the bit-field objects to stdout after the parse (and
-///   after the dump and the assertions); they are empty if the translation unit has an error.
-static void compile(
-    PP *pp,
-    StringTable *identStrings,
-    BumpAlloc *alloc,
-    const Target *target,
-    bool debug,
-    bool tokenStreamOnly,
-    bool dumpDecls,
-    bool layoutAsserts,
-    bool bitFieldObjects) {
+/// \param opts The options. Without DriverOptions::target there is nothing to parse for, which is
+///   an error unless DriverOptions::tokenStreamOnly. With DriverOptions::debug every token of the
+///   stream is printed to stderr, with PrintPreprocessed_debugCToken(), as it is consumed. The
+///   outputs for tests go to stdout after the parse: the dump of the declarations, whatever the
+///   errors, the layout assertions and the bit-field objects, both empty after an error.
+static void
+compile(PP *pp, StringTable *identStrings, BumpAlloc *alloc, const DriverOptions *opts) {
   SourceMgr *sm = PP_getSourceMgr(pp);
   IdentTable idents;
   IdentTable_init(&idents, identStrings, alloc);
   TokenStream ts;
-  TokenStream_init(&ts, pp, &idents, target);
-  if (!tokenStreamOnly && target) {
+  TokenStream_init(&ts, pp, &idents, opts->target);
+  if (!opts->tokenStreamOnly && opts->target) {
     TypeTable types;
-    TypeTable_init(&types, target, alloc, identStrings);
+    TypeTable_init(&types, opts->target, alloc, identStrings);
     Sema sema;
     Sema_init(&sema, sm, &types, &idents, identStrings, alloc);
     Parser parser;
     Parser_init(&parser, &ts, &sema);
-    if (debug)
+    if (opts->debug)
       Parser_setTokenObserver(&parser, debugParsedToken, sm);
     Parser_parseTranslationUnit(&parser);
-    if (dumpDecls)
+    if (opts->dumpDecls)
       printText(&sema, DeclDump_print);
-    if (layoutAsserts)
+    if (opts->layoutAsserts)
       printText(&sema, LayoutAssert_print);
-    if (bitFieldObjects)
+    if (opts->bitFieldObjects)
       printText(&sema, LayoutAssert_printBitFields);
     Parser_done(&parser);
     Sema_done(&sema);
     TypeTable_done(&types);
   } else {
-    if (!tokenStreamOnly)
+    if (!opts->tokenStreamOnly)
       SourceMgr_reportError(sm, NULL, "no target to parse for");
     const CToken *tok;
     while ((tok = TokenStream_next(&ts))->kind != TOK_EOF) {
-      if (debug)
+      if (opts->debug)
         PrintPreprocessed_debugCToken(sm, tok);
     }
   }
@@ -660,16 +646,7 @@ static bool processFile(
 
   PP_startFile(&pp, sb, mainHandle);
   if (compileMode)
-    compile(
-        &pp,
-        &identTable,
-        &alloc,
-        opts->target,
-        opts->debug,
-        opts->tokenStreamOnly,
-        opts->dumpDecls,
-        opts->layoutAsserts,
-        opts->bitFieldObjects);
+    compile(&pp, &identTable, &alloc, opts);
   else if (opts->dumpMacros)
     PrintPreprocessed_macros(&pp, opts->debug);
   else
