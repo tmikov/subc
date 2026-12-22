@@ -565,6 +565,12 @@ TypeKind QualType_kind(QualType t);
 unsigned QualType_quals(QualType t);
 
 /// \param t A type.
+/// \param qual Qualifier bits (QUAL_*).
+/// \return whether \p t, or the innermost element type of an array, has one of \p qual: with
+///   QUAL_CONST, whether it is a constant type (Clang's isConstant() in C).
+bool QualType_hasElementQual(QualType t, unsigned qual);
+
+/// \param t A type.
 /// \return the alignment an `aligned` attribute on a typedef gave the canonical type of \p t
 ///   (its TY_ALIGNED type), or 0 if none did.
 unsigned QualType_alignedAttr(QualType t);

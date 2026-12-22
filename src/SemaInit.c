@@ -262,15 +262,6 @@ Decl *Sema_setInitOwner(Sema *s, Decl *decl) {
   return old;
 }
 
-/// \param t A type.
-/// \return whether it is a constant type (Clang's isConstant() in C): `const`, or an array of a
-///   `const` element type.
-static bool isConstantType(QualType t) {
-  while (QualType_kind(t) == TY_ARRAY)
-    t = ArrayType_element(t);
-  return (QualType_quals(t) & QUAL_CONST) != 0;
-}
-
 Expr *Sema_actOnCompoundLiteral(Sema *s, SMLoc lparen, QualType type, InitList *list) {
   TypeKind k = QualType_kind(type);
   if (k == TY_ARRAY) {
@@ -314,7 +305,7 @@ Expr *Sema_actOnCompoundLiteral(Sema *s, SMLoc lparen, QualType type, InitList *
   Sema_finishExpr(e);
   // C11 6.5.2.5p3: at file scope, a constant initializer; the values a constant expression may
   // read are kept.
-  bool readable = QualType_kind(t) != TY_ARRAY || isConstantType(t);
+  bool readable = QualType_kind(t) != TY_ARRAY || QualType_hasElementQual(t, QUAL_CONST);
   if (!Sema_checkStaticInit(s, init, readable))
     return NULL;
   return e;
@@ -461,7 +452,7 @@ void Sema_actOnInitializer(Sema *s, Decl *decl, Expr *init, InitList *list) {
   // known, as Clang's recovery expression has it. Every object declared outside a function body
   // has static storage duration: its initializer must be a constant (C11 6.7.9p4).
   if (result)
-    Sema_checkStaticInit(s, result, isConstantType(decl->type));
+    Sema_checkStaticInit(s, result, QualType_hasElementQual(decl->type, QUAL_CONST));
   decl->definition = DEF_FULL;
   decl->u.var.init = result;
   Decl_recordDefinition(decl);

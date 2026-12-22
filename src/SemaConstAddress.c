@@ -15,40 +15,20 @@
 #include <stdlib.h>
 #include <string.h>
 
-/// Start the detail of an operation: a value, no problem.
-///
-/// \param d The detail.
-static void startDetail(ConstDetail *d) {
+void SemaConst_startDetail(ConstDetail *d) {
   memset(d, 0, sizeof(*d));
   d->hasValue = true;
 }
 
-/// Give \p r no value; not an integer constant expression.
-///
-/// \param r The result.
-static void noValue(NodeResult *r) {
+void SemaConst_noValue(NodeResult *r) {
   r->ice = ICE_NO;
   r->hasValue = false;
 }
 
-/// Give \p r an address of type \p type.
-///
-/// \param r The result.
-/// \param type The type.
-/// \param a The address.
-static void addressValue(NodeResult *r, QualType type, const ConstAddress *a) {
+void SemaConst_addressValue(NodeResult *r, QualType type, const ConstAddress *a) {
   r->ice = ICE_NO;
   r->hasValue = true;
   ConstValue_initAddress(&r->value, type, a);
-}
-
-/// \param t A type.
-/// \param qual A qualifier bit.
-/// \return whether \p t, or the innermost element type of an array, has \p qual.
-static bool hasQual(QualType t, unsigned qual) {
-  while (QualType_kind(t) == TY_ARRAY)
-    t = ArrayType_element(t);
-  return (QualType_quals(t) & qual) != 0;
 }
 
 /// \param t A type pointed to.
@@ -89,7 +69,7 @@ void SemaConst_enter(Evaluation *ev, const Expr *e) {
   if (k != CAST_POINTER_TO_INTEGRAL && k != CAST_INTEGRAL_TO_POINTER)
     return;
   ConstDetail d;
-  startDetail(&d);
+  SemaConst_startDetail(&d);
   d.problem = CONST_PROBLEM_INVALID_CAST;
   SemaConst_record(ev, true, CONST_PROBLEM_INVALID_CAST, &d, SemaConst_exprLoc(e), NULL);
 }
@@ -113,7 +93,7 @@ static void subscriptNode(
   bool swapped = e->u.subscript.swapped;
   const NodeResult *ptr = &kids[swapped ? 1 : 0], *idx = &kids[swapped ? 0 : 1];
   const Expr *idxExpr = swapped ? e->u.subscript.lhs : e->u.subscript.rhs;
-  noValue(r);
+  SemaConst_noValue(r);
   if (!ptr->hasValue || !idx->hasValue || ptr->value.kind != CONST_VALUE_ADDRESS)
     return;
   if (idx->value.kind != CONST_VALUE_INT || !ConstValue_isKnown(&idx->value)) {
@@ -129,7 +109,7 @@ static void subscriptNode(
   ConstDetail d;
   ConstProblem p = ConstAddress_adjust(ev->s->alloc, &a, ConstValue_int(&idx->value), size, &d);
   SemaConst_record(ev, evaluated, p, &d, SemaConst_exprLoc(e), NULL);
-  addressValue(r, e->type, &a);
+  SemaConst_addressValue(r, e->type, &a);
 }
 
 /// A member access: the member of the structure or union designated, or pointed to.
@@ -141,7 +121,7 @@ static void subscriptNode(
 /// \param r Receives its result.
 static void
 memberNode(Evaluation *ev, const Expr *e, bool evaluated, const NodeResult *base, NodeResult *r) {
-  noValue(r);
+  SemaConst_noValue(r);
   if (!base->hasValue)
     return;
   if (base->value.kind != CONST_VALUE_ADDRESS) {
@@ -156,7 +136,7 @@ memberNode(Evaluation *ev, const Expr *e, bool evaluated, const NodeResult *base
   if (!d.hasValue)
     return;
   SemaConst_record(ev, evaluated, p, &d, e->loc, NULL);
-  addressValue(r, e->type, &a);
+  SemaConst_addressValue(r, e->type, &a);
 }
 
 void SemaConst_lvalueNode(
@@ -169,16 +149,16 @@ void SemaConst_lvalueNode(
   switch (e->kind) {
   case EXPR_DECL_REF:
     ConstAddress_initDecl(&a, e->u.declRef.decl, e->type);
-    addressValue(r, e->type, &a);
+    SemaConst_addressValue(r, e->type, &a);
     return;
   case EXPR_STRING_LITERAL:
   case EXPR_PREDEFINED:
     ConstAddress_initString(&a, e);
-    addressValue(r, e->type, &a);
+    SemaConst_addressValue(r, e->type, &a);
     return;
   case EXPR_COMPOUND_LITERAL:
     ConstAddress_initCompoundLiteral(&a, e->u.compound.object);
-    addressValue(r, e->type, &a);
+    SemaConst_addressValue(r, e->type, &a);
     return;
   case EXPR_SUBSCRIPT:
     subscriptNode(ev, e, evaluated, kids, r);
@@ -261,7 +241,7 @@ static void readString(
 /// \param loc Where the read is.
 static void failRead(Evaluation *ev, bool evaluated, ConstProblem p, const Decl *decl, SMLoc loc) {
   ConstDetail d;
-  startDetail(&d);
+  SemaConst_startDetail(&d);
   d.problem = p;
   d.hasValue = false;
   d.decl = decl;
@@ -298,7 +278,7 @@ static void zeroValue(Evaluation *ev, QualType type, NodeResult *r) {
   ConstValue zero;
   ConstValue_initInt(&zero, tt, TypeTable_builtin(tt, TY_INT), Int128_fromU64(0));
   ConstDetail d;
-  startDetail(&d);
+  SemaConst_startDetail(&d);
   ConstValue_convert(tt, &zero, type, &r->value, &d);
 }
 
@@ -336,6 +316,63 @@ static bool followPath(
   return !a->invalid;
 }
 
+/// Record Clang's note for a read of a member of a union that is not its active member.
+///
+/// \param ev The evaluation.
+/// \param evaluated Whether the read is evaluated.
+/// \param type The union type.
+/// \param read The index of the member read.
+/// \param active The index of the active member; SIZE_MAX for none.
+/// \param loc Where the read is.
+static void inactiveMember(
+    Evaluation *ev,
+    bool evaluated,
+    QualType type,
+    size_t read,
+    size_t active,
+    SMLoc loc) {
+  const RecordMember *rm = RecordType_member(type, read);
+  const RecordMember *am = active == SIZE_MAX ? NULL : RecordType_member(type, active);
+  ConstDetail d;
+  SemaConst_startDetail(&d);
+  d.problem = CONST_PROBLEM_READ_INACTIVE_MEMBER;
+  d.hasValue = false;
+  d.members[0] = rm->name ? rm->name->data : "";
+  d.members[1] = am && am->name ? am->name->data : "";
+  SemaConst_record(ev, evaluated, CONST_PROBLEM_READ_INACTIVE_MEMBER, &d, loc, NULL);
+}
+
+/// \param type A union type.
+/// \return the member a hole of an initializer makes active, as Clang's evaluator zeroes a union
+///   (RecordExprEvaluator::ZeroInitialization()): the first that is not an unnamed bit-field;
+///   SIZE_MAX if there is none.
+static size_t implicitActiveMember(QualType type) {
+  size_t n = RecordType_memberCount(type);
+  for (size_t i = 0; i < n; ++i) {
+    const RecordMember *m = RecordType_member(type, i);
+    if (m->name || m->bitWidth < 0)
+      return i;
+  }
+  return SIZE_MAX;
+}
+
+/// Give \p run, if not NULL, the number of elements of the array of the element \p a designates
+/// from it through \p last, within the bound of the array (see SemaConst_readAddress()).
+///
+/// \param run Receives the number, or NULL.
+/// \param a The address read, of an element that is not one past the end.
+/// \param last The last element of the stretch from it on that holds one value.
+static void setRun(uint64_t *run, const ConstAddress *a, uint64_t last) {
+  if (!run || !a->mostDerivedIsArrayElement ||
+      (a->firstEntryIsUnsizedArray && a->path->length == 1))
+    return;
+  uint64_t index = a->path->index;
+  uint64_t end = a->mostDerivedArraySize - 1;
+  if (last < end)
+    end = last;
+  *run = end - index + 1;
+}
+
 /// Read the subobject of an object an initializer tree initializes (Clang's extractSubobject()
 /// on the value of the initializer): the path of the address is followed down the tree; a hole
 /// is zero; an element of an array a string literal initializes is its character; a leaf has
@@ -358,6 +395,8 @@ static bool followPath(
 ///   read there.
 /// \param nextLoc Receives, when the read goes on in another object, where that read is: the
 ///   start of the leaf's lvalue.
+/// \param run If not NULL, receives the number of elements that hold the value read (see
+///   SemaConst_readAddress()); 1 when the read goes on in another object.
 /// \return whether the read goes on in another object.
 static bool readInit(
     Evaluation *ev,
@@ -368,7 +407,10 @@ static bool readInit(
     SMLoc loc,
     NodeResult *r,
     ConstAddress *next,
-    SMLoc *nextLoc) {
+    SMLoc *nextLoc,
+    uint64_t *run) {
+  if (run)
+    *run = 1;
   if (a->onePastTheEnd || ConstAddress_isOnePastTheEnd(a)) {
     SemaConst_recordFailure(ev, evaluated, loc);
     return false;
@@ -386,21 +428,20 @@ static bool readInit(
     switch (cur->kind) {
     case INIT_LIST:
       if (QualType_kind(cur->type) == TY_UNION && cur->u.list.unionMember != index) {
-        const RecordMember *read = RecordType_member(cur->type, index);
-        const RecordMember *active = cur->u.list.unionMember == SIZE_MAX
-            ? NULL
-            : RecordType_member(cur->type, cur->u.list.unionMember);
-        ConstDetail d;
-        startDetail(&d);
-        d.problem = CONST_PROBLEM_READ_INACTIVE_MEMBER;
-        d.hasValue = false;
-        d.members[0] = read->name ? read->name->data : "";
-        d.members[1] = active && active->name ? active->name->data : "";
-        SemaConst_record(ev, evaluated, CONST_PROBLEM_READ_INACTIVE_MEMBER, &d, loc, NULL);
-        noValue(r);
+        inactiveMember(ev, evaluated, cur->type, index, cur->u.list.unionMember, loc);
+        SemaConst_noValue(r);
         if (entries != local)
           free(entries);
         return false;
+      }
+      if (run && i + 1 == n && !entries[i]->record.type) {
+        // The element read: the stretch of elements that hold the same node (the elements
+        // after the slots of a dense list are holes).
+        uint64_t last;
+        bool past = !cur->sparse && index >= cur->u.list.count;
+        cur = Init_stretch(cur, index, &last);
+        setRun(run, a, past ? UINT64_MAX : last);
+        break;
       }
       cur = Init_slot(cur, index);
       break;
@@ -410,6 +451,8 @@ static bool readInit(
         break;
       }
       readChar(ev, Expr_ignoreParens(cur->u.string.literal), index, type, r);
+      // The elements after the characters copied are zero.
+      setRun(run, a, index >= cur->u.string.length ? UINT64_MAX : index);
       if (entries != local)
         free(entries);
       return false;
@@ -429,6 +472,21 @@ static bool readInit(
       break;
     }
   }
+  bool inactive = false;
+  if (!cur && !failed && !goesOn) {
+    // A hole above the subobject read: the rest of the path is in a zeroed object, each union
+    // of which has its first member active.
+    for (size_t j = i; j < n && !inactive; ++j) {
+      QualType record = entries[j]->record;
+      if (!record.type || QualType_kind(record) != TY_UNION)
+        continue;
+      size_t active = implicitActiveMember(record);
+      if (entries[j]->index != active) {
+        inactiveMember(ev, evaluated, record, (size_t)entries[j]->index, active, loc);
+        inactive = true;
+      }
+    }
+  }
   if (entries != local)
     free(entries);
   if (goesOn)
@@ -437,10 +495,17 @@ static bool readInit(
     SemaConst_recordFailure(ev, evaluated, loc);
     return false;
   }
+  if (inactive) {
+    SemaConst_noValue(r);
+    return false;
+  }
   if (cur && cur->kind == INIT_LIST && !isAggregate(cur->type) &&
       QualType_kind(cur->type) != TY_COMPLEX)
     cur = Init_slot(cur, 0);
   if (!cur) {
+    if (i < n)
+      // A hole holds the whole array of the element read: every element of it is zero.
+      setRun(run, a, UINT64_MAX);
     zeroValue(ev, type, r);
     return false;
   }
@@ -473,6 +538,7 @@ static bool readInit(
 /// \param next Receives, when the read goes on in another object, the address read there (see
 ///   readInit()).
 /// \param nextLoc Receives, when the read goes on in another object, where that read is.
+/// \param run As for readInit().
 /// \return whether the read goes on in another object.
 static bool readDecl(
     Evaluation *ev,
@@ -482,16 +548,17 @@ static bool readDecl(
     SMLoc loc,
     NodeResult *r,
     ConstAddress *next,
-    SMLoc *nextLoc) {
+    SMLoc *nextLoc,
+    uint64_t *run) {
   const Decl *decl = a->base.decl;
-  if (decl->kind != DECL_VAR || hasQual(a->baseType, QUAL_VOLATILE) ||
-      !hasQual(a->baseType, QUAL_CONST)) {
+  if (decl->kind != DECL_VAR || QualType_hasElementQual(a->baseType, QUAL_VOLATILE) ||
+      !QualType_hasElementQual(a->baseType, QUAL_CONST)) {
     SemaConst_recordFailure(ev, evaluated, loc);
     return false;
   }
   if (!QualType_isIntegerType(a->baseType)) {
     ConstDetail d;
-    startDetail(&d);
+    SemaConst_startDetail(&d);
     d.problem = CONST_PROBLEM_READ_CONST;
     SemaConst_record(ev, evaluated, CONST_PROBLEM_READ_CONST, &d, loc, NULL);
   }
@@ -515,7 +582,7 @@ static bool readDecl(
     return false;
   }
   if (isString || isAggregate(def->type))
-    return readInit(ev, evaluated, init, a, type, loc, r, next, nextLoc);
+    return readInit(ev, evaluated, init, a, type, loc, r, next, nextLoc, run);
   if (a->path || a->onePastTheEnd) {
     SemaConst_recordFailure(ev, evaluated, loc);
     return false;
@@ -526,27 +593,22 @@ static bool readDecl(
   return false;
 }
 
-/// An lvalue converted to its value (Clang's handleLValueToRValueConversion()).
-///
-/// \param ev The evaluation.
-/// \param lvalue The lvalue: where the read is (the start of its conversion, as Clang's), and
-///   the type read.
-/// \param evaluated Whether it is evaluated.
-/// \param a The address of the object read.
-/// \param r Receives the value.
-static void readObject(
+void SemaConst_readAddress(
     Evaluation *ev,
-    const Expr *lvalue,
     bool evaluated,
     const ConstAddress *a,
-    NodeResult *r) {
-  QualType lvalueType = lvalue->type, type = QualType_unqualified(lvalue->type);
-  SMLoc loc = lvalue->range.start;
-  noValue(r);
+    QualType lvalueType,
+    SMLoc loc,
+    NodeResult *r,
+    uint64_t *run) {
+  QualType type = QualType_unqualified(lvalueType);
+  SemaConst_noValue(r);
+  if (run)
+    *run = 1;
   if (a->invalid)
     // The path is unknown: the problem that made it so is the note, if any.
     return;
-  bool isVolatile = hasQual(lvalueType, QUAL_VOLATILE);
+  bool isVolatile = QualType_hasElementQual(lvalueType, QUAL_VOLATILE);
   // A read that goes on in the object a leaf of a whole aggregate copies (see readInit()): in a
   // loop, as long as such copies are chained.
   ConstAddress cur = *a, next;
@@ -557,7 +619,7 @@ static void readObject(
     }
     if (cur.baseKind == CONST_BASE_NONE) {
       ConstDetail d;
-      startDetail(&d);
+      SemaConst_startDetail(&d);
       d.problem = CONST_PROBLEM_READ_NULL;
       d.hasValue = false;
       SemaConst_record(ev, evaluated, CONST_PROBLEM_READ_NULL, &d, loc, NULL);
@@ -568,9 +630,9 @@ static void readObject(
       // the type is constant.
       const ConstCompoundLiteral *literal = cur.base.literal;
       if (QualType_kind(literal->type) == TY_ARRAY && !isAggregate(type) &&
-          !hasQual(literal->type, QUAL_CONST)) {
+          !QualType_hasElementQual(literal->type, QUAL_CONST)) {
         ConstDetail d;
-        startDetail(&d);
+        SemaConst_startDetail(&d);
         d.problem = CONST_PROBLEM_READ_COMPOUND_LITERAL;
         d.hasValue = false;
         d.literal = literal->expr;
@@ -582,7 +644,8 @@ static void readObject(
         SemaConst_recordFailure(ev, evaluated, literal->updateLoc);
         return;
       }
-      if (!readInit(ev, evaluated, literal->expr->u.compound.init, &cur, type, loc, r, &next, &loc))
+      if (!readInit(
+              ev, evaluated, literal->expr->u.compound.init, &cur, type, loc, r, &next, &loc, run))
         return;
       continue;
     }
@@ -590,18 +653,19 @@ static void readObject(
       SemaConst_recordFailure(ev, evaluated, loc);
       return;
     }
-    if (!readDecl(ev, evaluated, &cur, type, loc, r, &next, &loc))
+    if (!readDecl(ev, evaluated, &cur, type, loc, r, &next, &loc, run))
       return;
   }
 }
 
 void SemaConst_readLvalue(Evaluation *ev, const Expr *lvalue, bool evaluated, NodeResult *r) {
   if (!r->hasValue || r->value.kind != CONST_VALUE_ADDRESS) {
-    noValue(r);
+    SemaConst_noValue(r);
     return;
   }
   ConstAddress a = r->value.u.a;
-  readObject(ev, lvalue, evaluated, &a, r);
+  // Where the read is: the start of the conversion, as Clang's.
+  SemaConst_readAddress(ev, evaluated, &a, lvalue->type, lvalue->range.start, r, NULL);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -620,7 +684,7 @@ static void bitCast(Evaluation *ev, const Expr *e, bool evaluated, ConstAddress 
       QualType_kind(PointerType_pointee(e->type)) == TY_VOID)
     return;
   ConstDetail d;
-  startDetail(&d);
+  SemaConst_startDetail(&d);
   d.problem = CONST_PROBLEM_INVALID_CAST;
   if (QualType_kind(from) == TY_POINTER && QualType_kind(PointerType_pointee(from)) == TY_VOID) {
     d.castFrom = from;
@@ -649,7 +713,7 @@ pointerToInteger(Evaluation *ev, const Expr *e, bool evaluated, ConstAddress a, 
       return;
     }
     ConstAddress_invalidate(&a);
-    addressValue(r, e->type, &a);
+    SemaConst_addressValue(r, e->type, &a);
     return;
   }
   uint64_t value = pointerBits >= 64 ? a.offset : a.offset & ((UINT64_C(1) << pointerBits) - 1);
@@ -684,7 +748,7 @@ bool SemaConst_addressCast(
   if (k != CAST_LVALUE_TO_RVALUE && QualType_isArithmeticType(e->type) &&
       QualType_isArithmeticType(operand->type) && !operandAddress)
     return false;
-  noValue(r);
+  SemaConst_noValue(r);
   if (!a->hasValue)
     return true;
   ConstAddress addr;
@@ -694,7 +758,7 @@ bool SemaConst_addressCast(
   switch (k) {
   case CAST_LVALUE_TO_RVALUE:
     if (operandAddress)
-      readObject(ev, operand, evaluated, &addr, r);
+      SemaConst_readAddress(ev, evaluated, &addr, operand->type, operand->range.start, r, NULL);
     return true;
   case CAST_TO_VOID:
     r->hasValue = true;
@@ -703,7 +767,7 @@ bool SemaConst_addressCast(
   case CAST_NULL_TO_POINTER:
     ConstAddress_initNull(
         &addr, QualType_kind(e->type) == TY_POINTER ? PointerType_pointee(e->type) : e->type);
-    addressValue(r, e->type, &addr);
+    SemaConst_addressValue(r, e->type, &addr);
     return true;
   case CAST_INTEGRAL_TO_POINTER:
     if (!operandAddress) {
@@ -713,7 +777,7 @@ bool SemaConst_addressCast(
       uint64_t v = ConstValue_int(&a->value).lo;
       ConstAddress_initInteger(&addr, bits >= 64 ? v : v & ((UINT64_C(1) << bits) - 1));
     }
-    addressValue(r, e->type, &addr);
+    SemaConst_addressValue(r, e->type, &addr);
     return true;
   default:
     break;
@@ -728,17 +792,17 @@ bool SemaConst_addressCast(
   case CAST_ARRAY_TO_POINTER_DECAY: {
     ConstProblem p = ConstAddress_decay(ev->s->alloc, &addr, operand->type, &d);
     SemaConst_record(ev, evaluated, p, &d, SemaConst_exprLoc(e), NULL);
-    addressValue(r, e->type, &addr);
+    SemaConst_addressValue(r, e->type, &addr);
     return true;
   }
   case CAST_FUNCTION_TO_POINTER_DECAY:
   case CAST_BUILTIN_FN_TO_FN_PTR:
   case CAST_NOOP:
-    addressValue(r, e->type, &addr);
+    SemaConst_addressValue(r, e->type, &addr);
     return true;
   case CAST_BITCAST:
     bitCast(ev, e, evaluated, &addr);
-    addressValue(r, e->type, &addr);
+    SemaConst_addressValue(r, e->type, &addr);
     return true;
   case CAST_POINTER_TO_BOOLEAN:
   case CAST_INTEGRAL_TO_BOOLEAN:
@@ -750,7 +814,7 @@ bool SemaConst_addressCast(
   case CAST_INTEGRAL:
     // Kept only by a conversion to an integer of the same width.
     if (integerWidth(tt, e->type) == integerWidth(tt, operand->type))
-      addressValue(r, e->type, &addr);
+      SemaConst_addressValue(r, e->type, &addr);
     return true;
   default:
     // An integer is needed (Clang's EvaluateInteger()).
@@ -768,7 +832,7 @@ void SemaConst_addressUnary(
     bool evaluated,
     const NodeResult *a,
     NodeResult *r) {
-  noValue(r);
+  SemaConst_noValue(r);
   if (e->u.unary.op == EXPR_OP_LNOT) {
     bool truth;
     if (!ConstAddress_isTrue(&a->value.u.a, &truth))
@@ -820,7 +884,7 @@ static void pointerArithmetic(
   ConstDetail d;
   ConstProblem p = ConstAddress_adjust(ev->s->alloc, &a, count, size, &d);
   SemaConst_record(ev, evaluated, p, &d, e->loc, NULL);
-  addressValue(r, e->type, &a);
+  SemaConst_addressValue(r, e->type, &a);
 }
 
 /// The difference of two pointers.
@@ -862,7 +926,7 @@ bool SemaConst_addressBinary(
   bool lhsPtr = isPointer(e->u.binary.lhs), rhsPtr = isPointer(e->u.binary.rhs);
   if (!lhsPtr && !rhsPtr && a->kind != CONST_VALUE_ADDRESS && b->kind != CONST_VALUE_ADDRESS)
     return false;
-  noValue(r);
+  SemaConst_noValue(r);
   if (isPointer(e)) {
     pointerArithmetic(ev, e, evaluated, kids, r);
     return true;
@@ -905,132 +969,10 @@ bool SemaConst_addressBinary(
     ConstAddress result = addr->u.a;
     uint64_t v = ConstValue_int(n).lo;
     result.offset = op == EXPR_OP_SUB ? result.offset - v : result.offset + v;
-    addressValue(r, e->type, &result);
+    SemaConst_addressValue(r, e->type, &result);
     return true;
   }
   if (!(op == EXPR_OP_SUB && addrLeft && addrRight))
     SemaConst_recordFailure(ev, evaluated, e->loc);
   return true;
-}
-
-// ---------------------------------------------------------------------------------------------
-// Builtins
-
-/// \param tt The table.
-/// \param a An address with a base.
-/// \return the alignment Clang knows its base has (its getBaseAlignment()): of a declaration,
-///   its `aligned` or `_Alignas` if it has one, else its type's, raised to 16 for an array of 16
-///   bytes or more on x86-64 (the target's large-array alignment); of a literal, its type's.
-static uint64_t baseAlignment(TypeTable *tt, const ConstAddress *a) {
-  QualType t = a->baseType;
-  if (a->baseKind == CONST_BASE_DECL) {
-    const Decl *d = a->base.decl;
-    unsigned attr = d->alignedAttr > d->alignAs ? d->alignedAttr : d->alignAs;
-    if (attr)
-      return attr;
-    if (QualType_kind(t) == TY_FUNCTION || !QualType_isComplete(t))
-      return 1;
-    uint64_t align = QualType_alignOf(t);
-    if (QualType_kind(t) == TY_ARRAY && TypeTable_target(tt)->arch == TARGET_ARCH_X86_64 &&
-        QualType_hasConstantSize(t) && !QualType_isTooLarge(t) && QualType_sizeOf(t) >= 16 &&
-        align < 16)
-      align = 16;
-    return align;
-  }
-  if (QualType_kind(t) == TY_ARRAY)
-    t = ArrayType_element(t);
-  return QualType_isComplete(t) ? QualType_alignOf(t) : 1;
-}
-
-/// An alignment builtin whose first argument is an address (Clang's evaluation of
-/// `__builtin_is_aligned`, `__builtin_align_up` and `__builtin_align_down` of a pointer): known
-/// when the alignment of the base at the offset is enough, or when the base's alignment is and
-/// the offset decides. An address without a base is its value (Clang 18 crashes on it).
-///
-/// \param ev The evaluation.
-/// \param e The call.
-/// \param evaluated Whether it is evaluated.
-/// \param id The builtin.
-/// \param kids The results of its two arguments.
-/// \param r Receives the result.
-static void alignBuiltin(
-    Evaluation *ev,
-    const Expr *e,
-    bool evaluated,
-    BuiltinId id,
-    const NodeResult *kids,
-    NodeResult *r) {
-  TypeTable *tt = ev->s->types;
-  noValue(r);
-  if (!kids[1].hasValue || kids[1].value.kind != CONST_VALUE_INT ||
-      !ConstValue_isKnown(&kids[1].value))
-    return;
-  uint64_t align = ConstValue_int(&kids[1].value).lo;
-  ConstAddress a = kids[0].value.u.a;
-  if (!align || (align & (align - 1)))
-    return;
-  uint64_t base = a.baseKind == CONST_BASE_NONE ? UINT64_C(1) << 63 : baseAlignment(tt, &a);
-  uint64_t low = a.offset & (~a.offset + 1);
-  uint64_t at = a.offset && low < base ? low : base;
-  if (id == BUILTIN_IS_ALIGNED) {
-    if (at >= align || base >= align) {
-      r->hasValue = true;
-      r->ice = ICE_YES;
-      ConstValue_initInt(&r->value, tt, e->type, Int128_fromU64(at >= align));
-      return;
-    }
-  } else if (at >= align || base >= align) {
-    if (at < align) {
-      uint64_t down = a.offset & ~(align - 1);
-      uint64_t moved = id == BUILTIN_ALIGN_DOWN ? down : down + align;
-      if (moved != a.offset)
-        a.isNull = false;
-      a.offset = moved;
-    }
-    addressValue(r, e->type, &a);
-    return;
-  }
-  ConstDetail d;
-  startDetail(&d);
-  ConstProblem p =
-      id == BUILTIN_IS_ALIGNED ? CONST_PROBLEM_ALIGNMENT_COMPUTE : CONST_PROBLEM_ALIGNMENT_ADJUST;
-  d.problem = p;
-  d.hasValue = false;
-  d.operand = Int128_fromU64(align);
-  SemaConst_record(ev, evaluated, p, &d, SemaConst_exprLoc(e->u.call.args[0]), NULL);
-}
-
-bool SemaConst_addressBuiltin(
-    Evaluation *ev,
-    const Expr *e,
-    bool evaluated,
-    BuiltinId id,
-    const NodeResult *kids,
-    NodeResult *r) {
-  switch (id) {
-  case BUILTIN_CONSTANT_P: {
-    if (!kids[0].hasValue || kids[0].value.kind != CONST_VALUE_ADDRESS)
-      return false;
-    // Clang's EvaluateBuiltinConstantPForLValue(): an address without a base, or the start of a
-    // string literal; nothing else is constant enough for GCC.
-    const ConstAddress *a = &kids[0].value.u.a;
-    bool constant = ConstAddress_isGlobal(a) &&
-        (a->baseKind == CONST_BASE_NONE ||
-         (a->baseKind == CONST_BASE_STRING && a->base.string->kind == EXPR_STRING_LITERAL &&
-          a->offset == 0));
-    r->ice = ICE_YES;
-    r->hasValue = true;
-    ConstValue_initInt(&r->value, ev->s->types, e->type, Int128_fromU64(constant));
-    return true;
-  }
-  case BUILTIN_ALIGN_UP:
-  case BUILTIN_ALIGN_DOWN:
-  case BUILTIN_IS_ALIGNED:
-    if (!kids[0].hasValue || kids[0].value.kind != CONST_VALUE_ADDRESS)
-      return false;
-    alignBuiltin(ev, e, evaluated, id, kids, r);
-    return true;
-  default:
-    return false;
-  }
 }

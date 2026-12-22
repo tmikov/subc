@@ -211,10 +211,13 @@ typedef struct InitEntry {
 /// same may hold one node for the whole element: one run of a sparse list, or slots of a dense
 /// one. The items after the value of a range that its elided braces take (`[0 ... 2] = f(),
 /// g()` for an array of structures) are not part of it: each is one node in one place, in the
-/// range's last element, where GCC puts it (Clang puts it in each element). A list shared so
-/// that a later designator changes is copied for that element, the copy holding the original's
-/// children. Such a node is shared (Init_isShared()): a code generator evaluates its expressions
-/// once and uses the value for each place that holds it; the nodes under it are evaluated with it.
+/// range's last element, where GCC puts it (Clang puts it in each element). So are the items
+/// after a value that designators after the range reach (`[0 ... 1].a = 1, 2`): the last element
+/// alone goes on after the subobject they designate, as in Clang and GCC (`2` initializes the
+/// `b` of element 1, then the walk goes on after the range). A list shared so that a later
+/// designator changes is copied for that element, the copy holding the original's children. Such
+/// a node is shared (Init_isShared()): a code generator evaluates its expressions once and uses
+/// the value for each place that holds it; the nodes under it are evaluated with it.
 typedef struct Init {
   /// The kind; selects the member of \c u.
   InitKind kind;

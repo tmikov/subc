@@ -16,27 +16,78 @@
 #include <stdlib.h>
 #include <string.h>
 
-/// The builtins whose calls sema folds or checks itself, by id.
-static const char *const kSpecialNames[BUILTIN_COUNT] = {
-    [BUILTIN_CONSTANT_P] = "__builtin_constant_p",
-    [BUILTIN_CLASSIFY_TYPE] = "__builtin_classify_type",
-    [BUILTIN_EXPECT] = "__builtin_expect",
-    [BUILTIN_STRLEN] = "__builtin_strlen",
-    [BUILTIN_HUGE_VAL] = "__builtin_huge_val",
-    [BUILTIN_HUGE_VALF] = "__builtin_huge_valf",
-    [BUILTIN_HUGE_VALL] = "__builtin_huge_vall",
-    [BUILTIN_INF] = "__builtin_inf",
-    [BUILTIN_INFF] = "__builtin_inff",
-    [BUILTIN_INFL] = "__builtin_infl",
-    [BUILTIN_NAN] = "__builtin_nan",
-    [BUILTIN_NANF] = "__builtin_nanf",
-    [BUILTIN_NANL] = "__builtin_nanl",
-    [BUILTIN_NANS] = "__builtin_nans",
-    [BUILTIN_NANSF] = "__builtin_nansf",
-    [BUILTIN_NANSL] = "__builtin_nansl",
-    [BUILTIN_ALIGN_UP] = "__builtin_align_up",
-    [BUILTIN_ALIGN_DOWN] = "__builtin_align_down",
-    [BUILTIN_IS_ALIGNED] = "__builtin_is_aligned",
+/// A builtin whose calls sema folds or checks itself, and its id.
+typedef struct SpecialBuiltin {
+  /// The name.
+  const char *name;
+  /// The id; several names may share one (the `l` and `ll` forms of `__builtin_clz`...).
+  BuiltinId id;
+} SpecialBuiltin;
+
+/// The builtins whose calls sema folds or checks itself.
+static const SpecialBuiltin kSpecial[] = {
+    {"__builtin_constant_p", BUILTIN_CONSTANT_P},
+    {"__builtin_classify_type", BUILTIN_CLASSIFY_TYPE},
+    {"__builtin_expect", BUILTIN_EXPECT},
+    {"__builtin_expect_with_probability", BUILTIN_EXPECT},
+    {"__builtin_strlen", BUILTIN_STRLEN},
+    {"__builtin_huge_val", BUILTIN_HUGE_VAL},
+    {"__builtin_huge_valf", BUILTIN_HUGE_VALF},
+    {"__builtin_huge_vall", BUILTIN_HUGE_VALL},
+    {"__builtin_inf", BUILTIN_INF},
+    {"__builtin_inff", BUILTIN_INFF},
+    {"__builtin_infl", BUILTIN_INFL},
+    {"__builtin_nan", BUILTIN_NAN},
+    {"__builtin_nanf", BUILTIN_NANF},
+    {"__builtin_nanl", BUILTIN_NANL},
+    {"__builtin_nans", BUILTIN_NANS},
+    {"__builtin_nansf", BUILTIN_NANSF},
+    {"__builtin_nansl", BUILTIN_NANSL},
+    {"__builtin_align_up", BUILTIN_ALIGN_UP},
+    {"__builtin_align_down", BUILTIN_ALIGN_DOWN},
+    {"__builtin_is_aligned", BUILTIN_IS_ALIGNED},
+    {"__builtin_clz", BUILTIN_CLZ},
+    {"__builtin_clzl", BUILTIN_CLZ},
+    {"__builtin_clzll", BUILTIN_CLZ},
+    {"__builtin_ctz", BUILTIN_CTZ},
+    {"__builtin_ctzl", BUILTIN_CTZ},
+    {"__builtin_ctzll", BUILTIN_CTZ},
+    {"__builtin_popcount", BUILTIN_POPCOUNT},
+    {"__builtin_popcountl", BUILTIN_POPCOUNT},
+    {"__builtin_popcountll", BUILTIN_POPCOUNT},
+    {"__builtin_parity", BUILTIN_PARITY},
+    {"__builtin_parityl", BUILTIN_PARITY},
+    {"__builtin_parityll", BUILTIN_PARITY},
+    {"__builtin_ffs", BUILTIN_FFS},
+    {"__builtin_ffsl", BUILTIN_FFS},
+    {"__builtin_ffsll", BUILTIN_FFS},
+    {"__builtin_clrsb", BUILTIN_CLRSB},
+    {"__builtin_clrsbl", BUILTIN_CLRSB},
+    {"__builtin_clrsbll", BUILTIN_CLRSB},
+    {"__builtin_bswap16", BUILTIN_BSWAP},
+    {"__builtin_bswap32", BUILTIN_BSWAP},
+    {"__builtin_bswap64", BUILTIN_BSWAP},
+    {"__builtin_fabs", BUILTIN_FABS},
+    {"__builtin_fabsf", BUILTIN_FABS},
+    {"__builtin_fabsl", BUILTIN_FABS},
+    {"__builtin_copysign", BUILTIN_COPYSIGN},
+    {"__builtin_copysignf", BUILTIN_COPYSIGN},
+    {"__builtin_copysignl", BUILTIN_COPYSIGN},
+    {"__builtin_fmax", BUILTIN_FMAX},
+    {"__builtin_fmaxf", BUILTIN_FMAX},
+    {"__builtin_fmaxl", BUILTIN_FMAX},
+    {"__builtin_fmin", BUILTIN_FMIN},
+    {"__builtin_fminf", BUILTIN_FMIN},
+    {"__builtin_fminl", BUILTIN_FMIN},
+    {"__builtin_isnan", BUILTIN_ISNAN},
+    {"__builtin_isinf", BUILTIN_ISINF},
+    {"__builtin_isfinite", BUILTIN_ISFINITE},
+    {"__builtin_isnormal", BUILTIN_ISNORMAL},
+    {"__builtin_isinf_sign", BUILTIN_ISINF_SIGN},
+    {"__builtin_fpclassify", BUILTIN_FPCLASSIFY},
+    {"__builtin_strcmp", BUILTIN_STRCMP},
+    {"__builtin_strncmp", BUILTIN_STRNCMP},
+    {"__builtin_memcmp", BUILTIN_MEMCMP},
 };
 
 BuiltinId Sema_builtinId(const Decl *d) {
@@ -45,9 +96,9 @@ BuiltinId Sema_builtinId(const Decl *d) {
 }
 
 BuiltinId Sema_specialBuiltin(const char *name) {
-  for (unsigned i = 1; i < BUILTIN_COUNT; ++i) {
-    if (strcmp(kSpecialNames[i], name) == 0)
-      return (BuiltinId)i;
+  for (size_t i = 0; i < sizeof(kSpecial) / sizeof(kSpecial[0]); ++i) {
+    if (strcmp(kSpecial[i].name, name) == 0)
+      return kSpecial[i].id;
   }
   return BUILTIN_NONE;
 }
@@ -222,11 +273,6 @@ bool Sema_foldBuiltinCall(
   case BUILTIN_CLASSIFY_TYPE:
     ConstValue_initInt(out, tt, e->type, Int128_fromS64(classifyType(arg->type)));
     return true;
-  case BUILTIN_EXPECT:
-    if (!args)
-      return false;
-    ConstDetail d;
-    return ConstValue_convert(tt, &args[0], e->type, out, &d) == CONST_PROBLEM_NONE;
   case BUILTIN_ALIGN_UP:
   case BUILTIN_ALIGN_DOWN:
   case BUILTIN_IS_ALIGNED:

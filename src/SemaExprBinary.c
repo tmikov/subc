@@ -6,6 +6,7 @@
 /// conditional operator's composite pointer types and its mismatches, a string plus an integer,
 /// and, in evaluated expressions, divisions by zero and shift counts out of range.
 
+#include "PP.h"
 #include "SemaExprInternal.h"
 #include "SemaTag.h"
 
@@ -43,15 +44,29 @@ static QualType noType(void) {
   return none;
 }
 
+/// \param e An operand.
+/// \return \p e without the implicit conversions around it (Clang's getSubExprAsWritten()).
+static const Expr *asWritten(const Expr *e) {
+  while (e->kind == EXPR_IMPLICIT_CAST)
+    e = e->u.cast.operand;
+  return e;
+}
+
 /// Report operands of the wrong types for a binary operator: Clang's `invalid operands to
-/// binary expression ('T1' and 'T2')`.
+/// binary expression ('T1' and 'T2')`, with the types of the operands as written, before their
+/// conversions (an array, not the pointer it decays to).
 ///
 /// \param s The state.
 /// \param loc The operator.
 /// \param lhs The left operand.
 /// \param rhs The right operand.
 static void invalidOperands(Sema *s, SMLoc loc, const Expr *lhs, const Expr *rhs) {
-  Sema_error(s, loc, "invalid operands to binary expression (%T and %T)", lhs->type, rhs->type);
+  Sema_error(
+      s,
+      loc,
+      "invalid operands to binary expression (%T and %T)",
+      asWritten(lhs)->type,
+      asWritten(rhs)->type);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -219,10 +234,10 @@ static void warnStringPlus(Sema *s, SMLoc opLoc, const Expr *lhs, const Expr *rh
                         Sema_targetIntType(s, target->char16Type)) ||
         QualType_isSame(PointerType_pointee(ref->type), Sema_targetIntType(s, target->char32Type));
     if (charType) {
-      // An ordinary character constant, of type `int`, whose value fits a `char` is a `char`.
+      // A character constant whose value fits a `char` is a `char`, whatever its prefix (in C
+      // the types of all of them are integer types, not character types).
       QualType ct = chr->type;
-      if (chr->u.intLiteral.encoding == LITERAL_ENCODING_ORDINARY &&
-          Int128_ucmp(chr->u.intLiteral.value, Int128_fromU64(255)) <= 0)
+      if (Int128_ucmp(chr->u.intLiteral.value, Int128_fromU64(255)) <= 0)
         ct = Sema_builtinType(s, TY_CHAR);
       StringBuffer_append(&msg, "adding ");
       QualType_printQuoted(ct, &msg);
@@ -368,7 +383,7 @@ static void warnShift(Sema *s, ExprOp op, SMLoc opLoc, const Expr *lhs, const Ex
 /// \return whether a macro of that name is defined where the parser is.
 static bool isMacroDefined(Sema *s, const char *name) {
   const UniqString *u = StringTable_getString(s->strings, StringRef_fromCString(name));
-  return u->userData[0] != NULL;
+  return u->userData[PP_IDENT_SLOT] != NULL;
 }
 
 /// Clang's CheckPtrComparisonWithNullChar(): a pointer compared for equality with a character
@@ -401,12 +416,13 @@ static void warnNullCharCompare(Sema *s, const Expr *e, const Expr *other) {
 
 /// The operands of a comparison, converted by Sema_defaultConversion(), as Clang's
 /// CheckCompareOperands() checks and converts them in C: arithmetic operands by the usual
-/// arithmetic conversions; two pointers, with `comparison of distinct pointer types ('T' and 'U')`
-/// for incompatible types (but `void *` against an object pointer in `==` and `!=`; against a
-/// function pointer the extension `equality comparison between function pointer and void
-/// pointer`), `ordered comparison of function pointers ('T' and 'U')` first for function pointers
-/// in `<`, the right one converted to the left one's type unless the left one is a null pointer
-/// constant; a pointer and an integer, `comparison between pointer and integer ('T' and 'U')`
+/// arithmetic conversions, not complex ones in `<`, `>`, `<=` and `>=`; two pointers, with
+/// `comparison of distinct pointer types ('T' and 'U')` for incompatible types (but `void *`
+/// against an object pointer in `==` and `!=`; against a function pointer the extension `equality
+/// comparison between function pointer and void pointer`), `ordered comparison of function pointers
+/// ('T' and 'U')` first for function pointers in `<`, the right one converted to the left one's
+/// type unless the left one is a null pointer constant; a pointer and an integer, `comparison
+/// between pointer and integer ('T' and 'U')`
 /// (`ordered ...`, and for a null pointer constant in `<` the extension `ordered comparison
 /// between pointer and zero ('T' and 'U') is an extension`), the integer converted to the
 /// pointer; block pointers in `==` and `!=`, `comparison of distinct block types ('T' and 'U')` for
@@ -431,7 +447,10 @@ static QualType checkCompare(Sema *s, ExprOp op, SMLoc opLoc, Expr **lhsp, Expr 
   if (QualType_isArithmeticType(lt) && QualType_isArithmeticType(rt)) {
     *lhsp = Sema_usualUnaryConversion(s, lhs);
     *rhsp = Sema_usualUnaryConversion(s, rhs);
-    Sema_usualArithmetic(s, lhsp, rhsp);
+    QualType common = Sema_usualArithmetic(s, lhsp, rhsp);
+    // Complex values have no order (C11 6.5.8p2).
+    if (ordered && QualType_kind(common) == TY_COMPLEX)
+      return (QualType){NULL, 0};
     return intType;
   }
   NullPointerKind lk = Sema_nullPointerKind(s, lhs), rk = Sema_nullPointerKind(s, rhs);

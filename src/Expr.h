@@ -270,7 +270,9 @@ enum {
   /// warnings) failed: it has no value as a constant, which the quiet evaluations of the trees
   /// that hold it then need not compute again. Set by those evaluations, not when the node is
   /// made: a memo, so that warnings that fold the operands of each operator of a chain cost
-  /// linear time.
+  /// linear time. As a memo it is written through the `const Expr *` that the evaluations take
+  /// (rememberFailure() in SemaConstCheck.c): the nodes are the arena's, never in read-only
+  /// storage, and the flag changes no meaning of the node.
   EXPR_FLAG_FOLD_FAILED = 16,
 };
 

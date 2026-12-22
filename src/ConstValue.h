@@ -270,6 +270,11 @@ typedef enum ConstProblem {
   /// `__builtin_align_up` or `__builtin_align_down` of such an address: `cannot constant
   /// evaluate the result of adjusting alignment to 64`. No value.
   CONST_PROBLEM_ALIGNMENT_ADJUST,
+  /// `__builtin_memcmp` of objects that are not of a one-byte character type: `constant
+  /// evaluation of '__builtin_memcmp' between arrays of types 'const int' and 'const int' is not
+  /// supported; only arrays of narrow character types can be compared` (the types are
+  /// ConstDetail::addressTypes). No value.
+  CONST_PROBLEM_MEMCMP_UNSUPPORTED,
   /// A read of an element of the array of a compound literal whose type is not constant
   /// (Clang's GCC rule): `subexpression not valid in a constant expression`, with the note
   /// `declared here` at the literal (ConstDetail::literal). No value.
@@ -770,6 +775,25 @@ ConstProblem ConstAddress_decay(BumpAlloc *alloc, ConstAddress *a, QualType arra
 /// \return the problem.
 ConstProblem
 ConstAddress_adjust(BumpAlloc *alloc, ConstAddress *a, Int128 count, uint64_t size, ConstDetail *d);
+
+/// ConstAddress_adjust() without allocating: the new last entry of the path of \p a is written to
+/// \p scratch, an entry its caller owns, so that a walk over the elements of an array costs no
+/// memory per step. \p scratch may be the last entry of \p a already (its previous step); nothing
+/// but \p a may refer to it (entries are otherwise immutable and shared), and \p a must not
+/// outlive it.
+///
+/// \param a The address, changed (must not be NULL).
+/// \param count The number of elements, negative to move back.
+/// \param size The size of an element in bytes.
+/// \param scratch The entry to write (must not be NULL).
+/// \param d Receives what the operation reports (must not be NULL).
+/// \return the problem.
+ConstProblem ConstAddress_step(
+    ConstAddress *a,
+    Int128 count,
+    uint64_t size,
+    ConstPathEntry *scratch,
+    ConstDetail *d);
 
 /// The difference \p a - \p b of two pointers to elements of \p size bytes, in elements, as
 /// Clang computes it: the difference of the offsets divided by the size, truncated toward zero.

@@ -24,7 +24,8 @@ typedef enum BuiltinId {
   BUILTIN_CONSTANT_P,
   /// `int __builtin_classify_type()`: GCC's class of its operand's type.
   BUILTIN_CLASSIFY_TYPE,
-  /// `long __builtin_expect(long, long)`: its first argument.
+  /// `long __builtin_expect(long, long)` and `__builtin_expect_with_probability(long, long,
+  /// double)`: the first argument, the only one evaluated.
   BUILTIN_EXPECT,
   /// `size_t __builtin_strlen(const char *)`.
   BUILTIN_STRLEN,
@@ -58,6 +59,51 @@ typedef enum BuiltinId {
   BUILTIN_ALIGN_DOWN,
   /// `_Bool __builtin_is_aligned(T, size_t)`: whether an integer is a multiple of a power of 2.
   BUILTIN_IS_ALIGNED,
+  /// `int __builtin_clz(unsigned)`, `__builtin_clzl` and `__builtin_clzll`: the leading zero
+  /// bits of a value other than 0.
+  BUILTIN_CLZ,
+  /// `__builtin_ctz`, `__builtin_ctzl`, `__builtin_ctzll`: the trailing zero bits of a value
+  /// other than 0.
+  BUILTIN_CTZ,
+  /// `__builtin_popcount`, `__builtin_popcountl`, `__builtin_popcountll`: the bits set.
+  BUILTIN_POPCOUNT,
+  /// `__builtin_parity`, `__builtin_parityl`, `__builtin_parityll`: the bits set, modulo 2.
+  BUILTIN_PARITY,
+  /// `int __builtin_ffs(int)`, `__builtin_ffsl`, `__builtin_ffsll`: one plus the index of the
+  /// lowest bit set, 0 for 0.
+  BUILTIN_FFS,
+  /// `int __builtin_clrsb(int)`, `__builtin_clrsbl`, `__builtin_clrsbll`: the leading bits
+  /// equal to the sign bit, after it.
+  BUILTIN_CLRSB,
+  /// `__builtin_bswap16`, `__builtin_bswap32`, `__builtin_bswap64`: the bytes reversed.
+  BUILTIN_BSWAP,
+  /// `double __builtin_fabs(double)`, `__builtin_fabsf`, `__builtin_fabsl`.
+  BUILTIN_FABS,
+  /// `double __builtin_copysign(double, double)`, `__builtin_copysignf`, `__builtin_copysignl`.
+  BUILTIN_COPYSIGN,
+  /// `double __builtin_fmax(double, double)`, `__builtin_fmaxf`, `__builtin_fmaxl`.
+  BUILTIN_FMAX,
+  /// `double __builtin_fmin(double, double)`, `__builtin_fminf`, `__builtin_fminl`.
+  BUILTIN_FMIN,
+  /// `int __builtin_isnan(...)`: whether a floating value is a NaN.
+  BUILTIN_ISNAN,
+  /// `int __builtin_isinf(...)`: whether it is an infinity.
+  BUILTIN_ISINF,
+  /// `int __builtin_isfinite(...)`: whether it is neither an infinity nor a NaN.
+  BUILTIN_ISFINITE,
+  /// `int __builtin_isnormal(...)`: whether it is finite, not zero and not subnormal.
+  BUILTIN_ISNORMAL,
+  /// `int __builtin_isinf_sign(...)`: -1 for -infinity, 1 for +infinity, else 0.
+  BUILTIN_ISINF_SIGN,
+  /// `int __builtin_fpclassify(int, int, int, int, int, ...)`: the argument the class of the
+  /// floating value (the sixth) selects, NaN, infinite, normal, subnormal or zero.
+  BUILTIN_FPCLASSIFY,
+  /// `int __builtin_strcmp(const char *, const char *)`.
+  BUILTIN_STRCMP,
+  /// `int __builtin_strncmp(const char *, const char *, size_t)`.
+  BUILTIN_STRNCMP,
+  /// `int __builtin_memcmp(const void *, const void *, size_t)`.
+  BUILTIN_MEMCMP,
   /// The number of ids.
   BUILTIN_COUNT,
 } BuiltinId;
@@ -204,17 +250,18 @@ bool Sema_checkCustomBuiltinCall(
 bool Sema_isCustomBuiltin(BuiltinId id);
 
 /// Fold a call to a builtin function: `__builtin_constant_p` from its operand's folding (\p
-/// operandFolds), `__builtin_classify_type` from its operand's type, `__builtin_expect` its
-/// first argument's value, `__builtin_strlen` of a string literal, the floating constants
-/// (`__builtin_huge_val`, `__builtin_inf`, `__builtin_nan` with an integer payload),
-/// `__builtin_align_up`, `__builtin_align_down` and `__builtin_is_aligned` of an integer.
+/// operandFolds), `__builtin_classify_type` from its operand's type, `__builtin_strlen` of a
+/// string literal, the floating constants (`__builtin_huge_val`, `__builtin_inf`,
+/// `__builtin_nan` with an integer payload), `__builtin_align_up`, `__builtin_align_down` and
+/// `__builtin_is_aligned` of an integer. The builtins the constant evaluator folds from the
+/// values of their arguments are SemaConstBuiltin.c's (SemaConst_foldBuiltin()).
 ///
 /// \param s The state.
 /// \param e The call.
 /// \param id Its builtin (not BUILTIN_NONE).
 /// \param operandFolds For BUILTIN_CONSTANT_P, whether the operand folds.
-/// \param args For BUILTIN_EXPECT and the alignment builtins, the values of the two arguments,
-///   or NULL if one has none.
+/// \param args For the alignment builtins, the values of the two arguments, or NULL if one has
+///   none.
 /// \param out Receives the value, of the type of \p e.
 /// \return whether the call has a value.
 bool Sema_foldBuiltinCall(

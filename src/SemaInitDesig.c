@@ -264,6 +264,8 @@ typedef struct RangeMemo {
 /// \param index The index; advanced past what the element took.
 /// \param sl The structured list of the array.
 /// \param i The element.
+/// \param finishSubobject Whether the walk goes on in the element after the subobject the
+///     designators reach (the last element of the range, when the range's own walk goes on).
 /// \return whether it reported an error.
 static bool checkRangeElement(
     InitChecker *c,
@@ -275,12 +277,25 @@ static bool checkRangeElement(
     size_t oldIndex,
     size_t *index,
     Init *sl,
-    uint64_t i) {
+    uint64_t i,
+    bool finishSubobject) {
   *index = oldIndex;
   uint64_t elementSi = i;
   QualType t = elemType;
   return InitChecker_checkDesignated(
-      c, elemEnt, il, item, desigIdx + 1, &t, NULL, NULL, index, sl, &elementSi, false, false);
+      c,
+      elemEnt,
+      il,
+      item,
+      desigIdx + 1,
+      &t,
+      NULL,
+      NULL,
+      index,
+      sl,
+      &elementSi,
+      finishSubobject,
+      false);
 }
 
 /// Check the elements \p first to \p last of a GNU range, Clang's way, each in turn, with
@@ -294,7 +309,9 @@ static bool checkRangeElement(
 ///
 /// The items after the value that its elided braces take land in the last element only, where
 /// GCC puts them (Clang puts them in each element): the other elements are checked without
-/// them, the last alone with them.
+/// them, the last alone with them. The last element is also the only one whose walk goes on
+/// after the subobject the designators after the range reach, when \p finishSubobject says the
+/// range's own does (Clang's): `[0 ... 1].a = 1, 2` puts `2` in the `b` of element 1.
 ///
 /// \param c The checker.
 /// \param elemEnt What an element is.
@@ -306,6 +323,8 @@ static bool checkRangeElement(
 /// \param sl The structured list of the array.
 /// \param first The first element.
 /// \param last The last element, above \p first.
+/// \param finishSubobject Whether the walk of the range's designator goes on after the
+///     subobject it designates.
 /// \return whether it reported an error.
 static COMPILER_NEVER_INLINE bool checkRange(
     InitChecker *c,
@@ -317,7 +336,8 @@ static COMPILER_NEVER_INLINE bool checkRange(
     size_t *index,
     Init *sl,
     uint64_t first,
-    uint64_t last) {
+    uint64_t last,
+    bool finishSubobject) {
   BumpAlloc *alloc = c->s->alloc;
   DiagRecorder *recorder = &c->s->recorder;
   size_t oldIndex = *index;
@@ -336,7 +356,8 @@ static COMPILER_NEVER_INLINE bool checkRange(
     if (end > last)
       end = last;
     if (hide && i == last) {
-      error = checkRangeElement(c, elemEnt, il, item, desigIdx, elemType, oldIndex, index, sl, i);
+      error = checkRangeElement(
+          c, elemEnt, il, item, desigIdx, elemType, oldIndex, index, sl, i, finishSubobject);
       break;
     }
     if (hide && end == last)
@@ -353,7 +374,8 @@ static COMPILER_NEVER_INLINE bool checkRange(
       size_t converted = UintptrVoidTable_size(&c->range->leaves);
       DiagRecorder_begin(recorder);
       il->count = hide ? oldIndex + 1 : count;
-      error = checkRangeElement(c, elemEnt, il, item, desigIdx, elemType, oldIndex, index, sl, i);
+      error = checkRangeElement(
+          c, elemEnt, il, item, desigIdx, elemType, oldIndex, index, sl, i, false);
       il->count = count;
       const DiagRecord *diags = DiagRecorder_end(recorder);
       if (error)
@@ -406,13 +428,15 @@ static COMPILER_NEVER_INLINE bool checkOwnRange(
     size_t *index,
     Init *sl,
     uint64_t first,
-    uint64_t last) {
+    uint64_t last,
+    bool finishSubobject) {
   InitRange range;
   memset(&range, 0, sizeof(range));
   range.item = item;
   UintptrVoidTable_initWithCapacity(&range.leaves, 16);
   c->range = &range;
-  bool error = checkRange(c, elemEnt, il, item, desigIdx, elemType, index, sl, first, last);
+  bool error =
+      checkRange(c, elemEnt, il, item, desigIdx, elemType, index, sl, first, last, finishSubobject);
   c->range = NULL;
   UintptrVoidTable_done(&range.leaves);
   return error;
@@ -478,9 +502,11 @@ static bool checkArrayDesignator(
         finishSubobject,
         false);
   } else if (c->range) {
-    error = checkRange(c, &elemEnt, il, item, desigIdx, elemType, index, sl, first, last);
+    error = checkRange(
+        c, &elemEnt, il, item, desigIdx, elemType, index, sl, first, last, finishSubobject);
   } else {
-    error = checkOwnRange(c, &elemEnt, il, item, desigIdx, elemType, index, sl, first, last);
+    error = checkOwnRange(
+        c, &elemEnt, il, item, desigIdx, elemType, index, sl, first, last, finishSubobject);
   }
   if (error)
     return true;

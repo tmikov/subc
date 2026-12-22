@@ -117,6 +117,10 @@ typedef struct Sema {
   /// The number of items the checks of brace-enclosed initializers have checked against a
   /// subobject: their cost, which the tests check.
   size_t initItemsChecked;
+  /// The number of steps the folds of `__builtin_memcmp`, `__builtin_strcmp` and
+  /// `__builtin_strncmp` have taken, each over a stretch of elements that hold one value: their
+  /// cost, which the tests check.
+  size_t compareSteps;
   /// The overflow warnings of the constant expression being evaluated, given once it is known
   /// to be an integer constant expression (SemaConst.c).
   GrowableBuffer evalOverflows_;

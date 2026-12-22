@@ -301,6 +301,7 @@ static void testImplicitConversions(void) {
   };
   checkForms(decls, rows, sizeof(rows) / sizeof(rows[0]), true);
 }
+
 /// The trees of the assignment conversion, as Clang 18's AST has them: a `(void *)0` assigned to
 /// another pointer is NullToPointer, the `void *` operand of `?:` with an object pointer only
 /// gains the other's qualifiers (NoOp), and an argument of a transparent union initializes the
@@ -866,9 +867,20 @@ static void testEvaluationCost(void) {
     StringBuffer_done(&src);
     ParserFixture_parse(&f);
     // Each cast of the second chain between `char` and `char *` draws Clang's warning about the
-    // sizes; the others are quiet.
-    if (k != 1)
+    // sizes, but the innermost, of the null pointer constant; the others are quiet.
+    if (k != 1) {
       ParserFixture_expectDiags(&f, "");
+    } else {
+      TestSourceMgr *tsm = &f.pp.tsm;
+      TEST_ASSERT(TestSourceMgr_hasExactlyNWarnings(tsm, 2 * 2000 - 1), "one warning per cast");
+      TEST_ASSERT(!TestSourceMgr_hasErrors(tsm), "no error");
+      TEST_ASSERT(
+          TestSourceMgr_hasWarningContaining(
+              tsm, "cast to smaller integer type 'char' from 'char *'") &&
+              TestSourceMgr_hasWarningContaining(
+                  tsm, "cast to 'char *' from smaller integer type 'char'"),
+          "the warnings about the sizes");
+    }
     printf("  %s x 2000: %zu nodes evaluated\n", pairs[k], f.sema.evaluatedNodes);
     TEST_ASSERT(f.sema.evaluatedNodes < 10 * 4000, "linear in the length of the chain");
     ParserFixture_done(&f);

@@ -160,7 +160,7 @@ cmake --build cmake-build-debug --target gen-templates
   layout at the closing brace, `SemaEnum.c` enumeration constants and their types,
   `SemaStaticAssert.c` `_Static_assert`; the expressions, as typed trees of `Expr` (`Expr.h`,
   `Expr.c`, nodes sized by kind in the arena, implicit conversions as nodes; `ExprPrint.c` prints
-  them as Clang's StmtPrinter, for `typeof` and `_Static_assert`): `SemaExpr.c` (declared in
+  them as Clang's StmtPrinter, for diagnostics and type spellings): `SemaExpr.c` (declared in
   `SemaExpr.h`) literals, unary operators, `sizeof` and `_Alignof`, `SemaExprBinary.c` the binary
   and conditional operators, `SemaExprRef.c` identifiers, string literals, subscripts, members,
   `&`, `*`, `++`, `--`, `SemaExprCall.c` calls and `overloadable` sets, `SemaExprAssign.c` the one
@@ -173,7 +173,9 @@ cmake --build cmake-build-debug --target gen-templates
   and their implicit declarations, `SemaBuiltinAtomic.c` the atomic and other type-checked
   builtins, `SemaExprInternal.h` what they share; the constant evaluator: `SemaConst.c` the
   walk (Clang's CheckICE() and values, no recursion), `SemaConstAddress.c` lvalues, addresses
-  and reads of constant objects, `SemaConstCheck.c` each declaration context, static
+  and reads of constant objects, `SemaConstBuiltin.c` the builtin calls the evaluator folds
+  (bit operations, `fabs`, `fmax`, the classifications, `strcmp`, `memcmp`, the alignment
+  builtins of addresses), `SemaConstCheck.c` each declaration context, static
   initializers (Clang's isConstantInitializer()), `SemaConstType.c` alignments and variably
   modified types folded, `SemaConstInternal.h` what they share; the initializers: `Init`
   (`Init.h`, `Init.c`: the lists as written, and the typed initializer tree), `SemaInit.c`

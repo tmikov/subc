@@ -177,22 +177,13 @@ static bool isUnusedQuiet(const Expr *e) {
   }
 }
 
-/// \param t A type.
-/// \param qual A qualifier bit.
-/// \return whether \p t, or the innermost element type of an array, has \p qual.
-static bool hasQual(QualType t, unsigned qual) {
-  while (QualType_kind(t) == TY_ARRAY)
-    t = ArrayType_element(t);
-  return (QualType_quals(t) & qual) != 0;
-}
-
 /// \param lvalue The operand of an lvalue-to-rvalue conversion.
 /// \return whether its read is never a constant: it is volatile, or the object it designates,
 ///   reached through members, subscripts and `*` of `&` or of an array, is a parameter or a
 ///   variable that is not of a constant type or is volatile. A read through a pointer of another
 ///   origin is left to the evaluation.
 static bool isNeverReadable(const Expr *lvalue) {
-  if (hasQual(lvalue->type, QUAL_VOLATILE))
+  if (QualType_hasElementQual(lvalue->type, QUAL_VOLATILE))
     return true;
   const Expr *e = lvalue;
   for (;;) {
@@ -227,7 +218,8 @@ static bool isNeverReadable(const Expr *lvalue) {
       if (d->kind == DECL_PARAM)
         return true;
       return d->kind == DECL_VAR &&
-          (!hasQual(e->type, QUAL_CONST) || hasQual(e->type, QUAL_VOLATILE));
+          (!QualType_hasElementQual(e->type, QUAL_CONST) ||
+           QualType_hasElementQual(e->type, QUAL_VOLATILE));
     }
     default:
       return false;

@@ -119,6 +119,10 @@ Int128 ConstFloat_toBits(const ConstFloat *f);
 /// \return whether it is a zero of either sign.
 bool ConstFloat_isZero(const ConstFloat *f);
 
+/// \param f A value, not of class CONST_FLOAT_UNKNOWN.
+/// \return whether it is a normal value of its format: finite, not zero, not subnormal.
+bool ConstFloat_isNormal(const ConstFloat *f);
+
 /// The arithmetic operations below round to nearest, ties to even, as Clang's do whatever the
 /// caller's floating-point environment. Their NaN results are Clang's: an invalid operation
 /// (`0.0 / 0.0`, `inf - inf`, `0.0 * inf`) gives a positive quiet NaN with payload 0, and a NaN
@@ -248,14 +252,23 @@ void ConstFloat_copySign(const ConstFloat *a, const ConstFloat *sign, ConstFloat
 /// \param out Receives the result (must not be NULL; may be \p a).
 void ConstFloat_abs(const ConstFloat *a, ConstFloat *out);
 
-/// Clang's `maxnum`: the other operand if one is a NaN (\p b if both are), else \p b if
-/// \p a < \p b, else \p a (of two zeros, \p a). As for ConstFloat_add(), an operand of class
-/// CONST_FLOAT_UNKNOWN, or of a format this host cannot fold, gives a result of that class.
+/// Clang 18's `maxnum` (`__builtin_fmax`): the other operand if one is a NaN (\p b if both
+/// are), +0 of two zeros of different signs, else \p b if \p a < \p b, else \p a; compared
+/// exactly in integer code. As for ConstFloat_add(), an operand of class CONST_FLOAT_UNKNOWN, or
+/// of a format this host cannot fold, gives a result of that class.
 ///
 /// \param a The left operand (must not be NULL).
 /// \param b The right operand, of the same format (must not be NULL).
 /// \param out Receives the result (must not be NULL; may be \p a or \p b).
 void ConstFloat_maxnum(const ConstFloat *a, const ConstFloat *b, ConstFloat *out);
+
+/// Clang 18's `minnum` (`__builtin_fmin`): as ConstFloat_maxnum(), but -0 of two zeros of
+/// different signs, and \p b if \p b < \p a.
+///
+/// \param a The left operand (must not be NULL).
+/// \param b The right operand, of the same format (must not be NULL).
+/// \param out Receives the result (must not be NULL; may be \p a or \p b).
+void ConstFloat_minnum(const ConstFloat *a, const ConstFloat *b, ConstFloat *out);
 
 /// Append \p f to \p out as Clang 18's `APFloat::toString` prints it with \p digits
 /// significant digits (and its other arguments' defaults): rounded half up, trailing zeros

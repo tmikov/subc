@@ -55,6 +55,7 @@ void Sema_init(
   s->evaluatedNodes = 0;
   s->genericPairsCompared = 0;
   s->initItemsChecked = 0;
+  s->compareSteps = 0;
   Sema_initTags(s);
   s->builtinDecls_ = NULL;
   TypeTable_setSizeExprPrinter(types, Expr_printArrayBound, types);

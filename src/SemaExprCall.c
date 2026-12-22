@@ -1,10 +1,10 @@
 /// \file SemaExprCall.c
-/// Calls (C11 6.5.2.2) with Clang 18's diagnostics: the called expression, the number of the
-/// arguments against the prototype, each argument converted to its parameter by the assignment
-/// conversion (see Sema_checkAssignment()) with the note at the parameter, the default argument
-/// promotions of the others, calls to functions without a prototype; and the overload sets of
-/// the `overloadable` functions, the member a call calls chosen by the implicit conversions of
-/// its arguments as Clang ranks them in C.
+/// Calls (C11 6.5.2.2) with Clang 18's diagnostics: the called expression, its return type
+/// complete, the number of the arguments against the prototype, each argument converted to its
+/// parameter by the assignment conversion (see Sema_checkAssignment()) with the note at the
+/// parameter, the default argument promotions of the others, calls to functions without a
+/// prototype; and the overload sets of the `overloadable` functions, the member a call calls chosen
+/// by the implicit conversions of its arguments as Clang ranks them in C.
 
 #include "SemaExprInternal.h"
 #include "SemaTag.h"
@@ -68,7 +68,7 @@ void Sema_reportUnresolvedOverload(Sema *s, const Expr *e, SMLoc loc) {
 /// The ranks of the implicit conversion of an argument to a parameter, from the best, as Clang
 /// ranks them in C (its ImplicitConversionRank, the conversions C alone allows last).
 typedef enum ConversionRank {
-  /// The same type, a decay, or a pointer to more qualified a type.
+  /// The same type, a decay, or a qualification conversion (see isQualificationConversion()).
   RANK_EXACT,
   /// An integer promotion, `float` to `double`, `float` or `double` to `long double`.
   RANK_PROMOTION,
@@ -86,6 +86,19 @@ typedef enum ConversionRank {
   RANK_NONE,
 } ConversionRank;
 
+/// The conversion between the decay of an argument and the qualifications that end an implicit
+/// conversion (Clang's Second of a StandardConversionSequence), as far as the ranking of two
+/// conversions of the same argument tells them apart.
+typedef enum SecondConversion {
+  /// None.
+  SECOND_IDENTITY,
+  /// A pointer conversion: a null pointer constant to a pointer, a pointer to `void *`, a pointer
+  /// to a pointer to a compatible type.
+  SECOND_POINTER,
+  /// Any other.
+  SECOND_OTHER,
+} SecondConversion;
+
 /// The implicit conversion of an argument for one candidate.
 typedef struct ArgConversion {
   /// Its rank.
@@ -93,34 +106,155 @@ typedef struct ArgConversion {
   /// Whether it converts a pointer to `_Bool`, which is worse than another conversion of its
   /// rank.
   bool pointerToBool;
+  /// The conversion before the qualifications.
+  SecondConversion second;
+  /// Whether it ends in a qualification conversion (Clang's ICK_Qualification): qualifiers
+  /// added to the type pointed to, at one level or more.
+  bool qualification;
+  /// Whether it converts a pointer to a pointer to `void`, which is worse than another
+  /// conversion of its rank (Clang's isPointerConversionToVoidPointer()).
+  bool toVoidPointer;
+  /// Whether it converts a string literal to a pointer to unqualified characters, which Clang
+  /// ranks as a qualification conversion that is never preferred to another
+  /// (DeprecatedStringLiteralToCharPtr).
+  bool stringToCharPointer;
+  /// The type converted to after the pointer conversion, before the qualifications: the
+  /// argument's or the parameter's type (Clang's ToType(1)), canonical and unqualified; for a
+  /// conversion to `void *` the argument's pointee qualifiers kept, as Clang builds it.
+  QualType middle;
+  /// The parameter's type, canonical and unqualified.
+  QualType target;
 } ArgConversion;
+
+/// \param t A canonical type.
+/// \return the qualifiers of \p t as Clang's canonical types carry them: those of the innermost
+///   element of an array on the array itself.
+static unsigned levelQuals(QualType t) {
+  while (QualType_kind(t) == TY_ARRAY)
+    t = ArrayType_element(t);
+  return QualType_quals(t);
+}
+
+/// Clang's IsQualificationConversion() (C++'s rules, which Clang's overload resolution applies in
+/// C): \p from and \p to, unwrapped together through pointers and through arrays of the same
+/// bound, differ only by qualifiers \p to adds at levels below the top, every level above one
+/// that adds some having `const` in \p to.
+///
+/// \param from A type.
+/// \param to Another.
+/// \return whether \p from converts to \p to by a qualification conversion.
+static bool isQualificationConversion(QualType from, QualType to) {
+  from = QualType_unqualified(QualType_canonical(from));
+  to = QualType_unqualified(QualType_canonical(to));
+  if (QualType_isSame(from, to))
+    return false;
+  bool previousConst = true, unwrapped = false;
+  for (;;) {
+    // The qualifiers of the level unwrapped: of the type pointed to; none for the element of an
+    // array, whose qualifiers Clang's canonical types put on the array.
+    unsigned fq = 0, tq = 0;
+    TypeKind fk = QualType_kind(from), tk = QualType_kind(to);
+    if (fk == TY_POINTER && tk == TY_POINTER) {
+      from = PointerType_pointee(from);
+      to = PointerType_pointee(to);
+      fq = levelQuals(from);
+      tq = levelQuals(to);
+    } else if (
+        fk == TY_ARRAY && tk == TY_ARRAY && ArrayType_bound(from) == ArrayType_bound(to) &&
+        (ArrayType_bound(from) == ARRAY_BOUND_CONSTANT ||
+         ArrayType_bound(from) == ARRAY_BOUND_UNKNOWN) &&
+        ArrayType_size(from) == ArrayType_size(to)) {
+      from = ArrayType_element(from);
+      to = ArrayType_element(to);
+    } else {
+      break;
+    }
+    if ((tq & fq) != fq || (fq != tq && !previousConst))
+      return false;
+    previousConst = previousConst && (tq & QUAL_CONST);
+    unwrapped = true;
+  }
+  return unwrapped && QualType_isSame(QualType_unqualified(from), QualType_unqualified(to));
+}
+
+/// \param arg The argument, converted (see Sema_defaultConversion()).
+/// \param param The parameter's type, canonical and unqualified.
+/// \return whether \p arg is a string literal that Clang's overload resolution converts to
+///   \p param, a pointer to unqualified characters, by a qualification conversion
+///   (IsStringLiteralToNonConstPointerConversion()): an ordinary literal to `char *`, a wide one
+///   to a pointer to a type compatible with `wchar_t`.
+static bool isStringToCharPointer(const Expr *arg, QualType param) {
+  const Expr *e = Expr_ignoreParens(arg);
+  if (e->kind != EXPR_IMPLICIT_CAST || e->u.cast.castKind != CAST_ARRAY_TO_POINTER_DECAY)
+    return false;
+  e = Expr_ignoreParens(e->u.cast.operand);
+  if (e->kind != EXPR_STRING_LITERAL || QualType_kind(param) != TY_POINTER)
+    return false;
+  QualType pointee = PointerType_pointee(param);
+  if (QualType_quals(pointee))
+    return false;
+  switch (e->u.string.encoding) {
+  case LITERAL_ENCODING_ORDINARY:
+    return QualType_kind(pointee) == TY_CHAR;
+  case LITERAL_ENCODING_WIDE:
+    return QualType_compatible(pointee, ArrayType_element(e->type));
+  default:
+    return false;
+  }
+}
 
 /// \param s The state.
 /// \param arg The argument, converted (see Sema_defaultConversion()).
 /// \param param The parameter's type.
-/// \return the implicit conversion of \p arg to \p param.
+/// \return the implicit conversion of \p arg to \p param (Clang's IsStandardConversion() in an
+///   overload resolution in C).
 static ArgConversion argConversion(Sema *s, const Expr *arg, QualType param) {
-  ArgConversion c = {RANK_NONE, false};
+  ArgConversion c;
+  memset(&c, 0, sizeof(c));
+  c.rank = RANK_NONE;
   QualType a = QualType_unqualified(QualType_canonical(arg->type));
   QualType p = QualType_unqualified(QualType_canonical(param));
+  c.middle = a;
+  c.target = p;
   TypeKind ak = QualType_kind(a), pk = QualType_kind(p);
   if (QualType_isSame(a, p)) {
     c.rank = RANK_EXACT;
+    if (isStringToCharPointer(arg, p)) {
+      c.qualification = true;
+      c.stringToCharPointer = true;
+    }
+    return c;
+  }
+  if ((pk == TY_POINTER || pk == TY_BLOCK_POINTER) && Sema_isNullPointerConstant(s, arg)) {
+    // Before the qualifiers: `(void *)0` to `const void *` too is a pointer conversion.
+    c.rank = RANK_CONVERSION;
+    c.second = SECOND_POINTER;
+    c.middle = p;
+    c.toVoidPointer =
+        ak == TY_POINTER && pk == TY_POINTER && QualType_kind(PointerType_pointee(p)) == TY_VOID;
     return c;
   }
   if (ak == TY_POINTER && pk == TY_POINTER) {
-    QualType ap = PointerType_pointee(a), pp = PointerType_pointee(p);
-    unsigned aq = QualType_quals(ap), pq = QualType_quals(pp);
-    if ((pq & aq) == aq && QualType_isSame(QualType_unqualified(ap), QualType_unqualified(pp))) {
+    if (isQualificationConversion(a, p)) {
       c.rank = RANK_EXACT;
+      c.qualification = true;
       return c;
     }
+    QualType ap = PointerType_pointee(a), pp = PointerType_pointee(p);
+    unsigned aq = QualType_quals(ap), pq = QualType_quals(pp);
     if ((pq & aq) == aq && QualType_kind(pp) == TY_VOID && QualType_kind(ap) != TY_FUNCTION) {
+      // To a pointer to `void` qualified as the argument's pointee, then the qualifiers.
       c.rank = RANK_CONVERSION;
+      c.second = SECOND_POINTER;
+      c.toVoidPointer = true;
+      c.qualification = pq != aq;
+      c.middle =
+          TypeTable_pointer(s->types, QualType_withQuals(TypeTable_builtin(s->types, TY_VOID), aq));
       return c;
     }
   }
   if (QualType_isArithmeticType(a) && QualType_isArithmeticType(p)) {
+    c.second = SECOND_OTHER;
     if (QualType_isIntegerType(a) && QualType_isIntegerType(p) && pk != TY_BOOL) {
       const RecordMember *bf = Expr_bitField(arg);
       QualType promoted = bf && bf->bitWidth > 0
@@ -139,17 +273,19 @@ static ArgConversion argConversion(Sema *s, const Expr *arg, QualType param) {
     c.rank = RANK_CONVERSION;
     return c;
   }
-  if ((pk == TY_POINTER || pk == TY_BLOCK_POINTER) && Sema_isNullPointerConstant(s, arg)) {
-    c.rank = RANK_CONVERSION;
-    return c;
-  }
+  c.second = SECOND_OTHER;
   if (pk == TY_BOOL && (ak == TY_POINTER || ak == TY_BLOCK_POINTER)) {
     c.rank = RANK_CONVERSION;
     c.pointerToBool = true;
     return c;
   }
   if (QualType_compatible(a, p)) {
+    // Pointers to compatible types (their qualifiers the same) are a pointer conversion.
     c.rank = RANK_CONVERSION;
+    if (ak == TY_POINTER) {
+      c.second = SECOND_POINTER;
+      c.middle = p;
+    }
     return c;
   }
   CastKind kind;
@@ -168,14 +304,59 @@ static ArgConversion argConversion(Sema *s, const Expr *arg, QualType param) {
   return c;
 }
 
+/// \param a A canonical unqualified type.
+/// \param b Another.
+/// \return whether they are similar (Clang's hasSimilarType()): the same but for the qualifiers
+///   at each level of pointers and arrays.
+static bool similarTypes(QualType a, QualType b) {
+  for (;;) {
+    a = QualType_unqualified(a);
+    b = QualType_unqualified(b);
+    TypeKind ak = QualType_kind(a), bk = QualType_kind(b);
+    if (ak == TY_POINTER && bk == TY_POINTER) {
+      a = PointerType_pointee(a);
+      b = PointerType_pointee(b);
+    } else if (
+        ak == TY_ARRAY && bk == TY_ARRAY && ArrayType_bound(a) == ArrayType_bound(b) &&
+        ArrayType_size(a) == ArrayType_size(b) && ArrayType_bound(a) != ARRAY_BOUND_VARIABLE &&
+        ArrayType_bound(a) != ARRAY_BOUND_STAR) {
+      a = ArrayType_element(a);
+      b = ArrayType_element(b);
+    } else {
+      return QualType_isSame(a, b);
+    }
+  }
+}
+
 /// \param a An argument's conversion for one candidate.
 /// \param b Its conversion for another.
-/// \return below 0 if \p a is better, above 0 if \p b is, 0 if neither.
+/// \return below 0 if \p a is better, above 0 if \p b is, 0 if neither (Clang's
+///   CompareStandardConversionSequences() in C): the identity is better than any other
+///   conversion, and so is one without the qualifications another ends in but the same
+///   otherwise; then the better rank; then one that converts no pointer to `_Bool`, then none to
+///   `void *`; then, of two that add qualifiers, the one whose type converts to the other's by a
+///   qualification conversion, unless it is a string literal's.
 static int compareConversions(ArgConversion a, ArgConversion b) {
+  bool aIdentity = a.rank == RANK_EXACT && a.second == SECOND_IDENTITY && !a.qualification;
+  bool bIdentity = b.rank == RANK_EXACT && b.second == SECOND_IDENTITY && !b.qualification;
+  if (aIdentity != bIdentity)
+    return aIdentity ? -1 : 1;
   if (a.rank != b.rank)
     return a.rank < b.rank ? -1 : 1;
+  if (a.second == b.second && a.qualification != b.qualification &&
+      similarTypes(a.middle, b.middle))
+    return a.qualification ? 1 : -1;
   if (a.pointerToBool != b.pointerToBool)
     return a.pointerToBool ? 1 : -1;
+  if (a.toVoidPointer != b.toVoidPointer)
+    return a.toVoidPointer ? 1 : -1;
+  if (a.qualification && b.qualification && a.second == b.second &&
+      !QualType_isSame(a.target, b.target)) {
+    bool pickA = !a.stringToCharPointer && isQualificationConversion(a.target, b.target);
+    bool pickB = !b.stringToCharPointer && isQualificationConversion(b.target, a.target);
+    if (pickA != pickB)
+      return pickA ? -1 : 1;
+  }
   return 0;
 }
 
@@ -324,7 +505,8 @@ notViableNote(Sema *s, StringBuffer *out, const Candidate *c, Expr *const *args,
 /// Choose the member of an overload set a call calls, as Clang's overload resolution does in C:
 /// each candidate that takes that many arguments, each converting implicitly to its parameter, is
 /// viable; the best is the one better than every other (see betterCandidate()). Otherwise Clang's
-/// `call to 'f' is ambiguous` with the note `candidate function` at each of the best, or `no
+/// `call to 'f' is ambiguous` with the note `candidate function` at each of the best (in the
+/// order of rankedBefore()), or `no
 /// matching function for call to 'f'` with a note at each candidate saying why it is not viable,
 /// at the callee.
 ///
@@ -341,12 +523,17 @@ notViableNote(Sema *s, StringBuffer *out, const Candidate *c, Expr *const *args,
 /// \return whether \p a comes first.
 typedef bool (*CandidateOrder)(const Candidate *a, const Candidate *b, unsigned count);
 
-/// \param a A candidate.
+/// \param a One of the best candidates of an ambiguous call.
 /// \param b Another.
-/// \param count The number of arguments (unused).
-/// \return whether \p a is declared before \p b.
-static bool declaredBefore(const Candidate *a, const Candidate *b, unsigned count) {
-  (void)count;
+/// \param count The number of arguments.
+/// \return whether Clang lists \p a before \p b (CompareOverloadCandidatesForDisplay() for
+///   viable candidates): by the ranks of their conversions, the first argument where they differ
+///   deciding, then by their places.
+static bool rankedBefore(const Candidate *a, const Candidate *b, unsigned count) {
+  for (unsigned i = 0; i < count; ++i) {
+    if (a->conv[i].rank != b->conv[i].rank)
+      return a->conv[i].rank < b->conv[i].rank;
+  }
   return a->decl->nameRange.start < b->decl->nameRange.start;
 }
 
@@ -400,7 +587,7 @@ static Decl *resolveOverload(Sema *s, const Expr *ref, Expr *const *args, unsign
     }
     for (unsigned j = 0; j < count; ++j) {
       c->conv[j] = j < params ? argConversion(s, args[j], FunctionType_param(t, j))
-                              : (ArgConversion){RANK_ELLIPSIS, false};
+                              : (ArgConversion){.rank = RANK_ELLIPSIS};
       if (c->conv[j].rank == RANK_NONE) {
         c->failure = FAIL_CONVERSION;
         c->badArg = j;
@@ -444,7 +631,7 @@ static Decl *resolveOverload(Sema *s, const Expr *ref, Expr *const *args, unsign
         if (cands[i].best)
           order[ordered++] = &cands[i];
       }
-      sortCandidates(order, ordered, declaredBefore, count);
+      sortCandidates(order, ordered, rankedBefore, count);
       for (size_t i = 0; i < ordered; ++i)
         SourceMgr_reportNote(s->sm, order[i]->decl->nameRange.start, "candidate function");
     }
@@ -617,6 +804,60 @@ convertArguments(Sema *s, QualType fnType, const Decl *fn, Expr **args, unsigned
   return ok;
 }
 
+/// \param callee The called expression, before its conversions.
+/// \return the function a call names (Clang's NDecl in BuildCallExpr()), for its diagnostics: a
+///   reference to a function, through parentheses, `__extension__`, `_Generic` and
+///   `__builtin_choose_expr`, and a `&` before it; NULL otherwise.
+static const Decl *calleeDecl(const Expr *callee) {
+  bool addressOf = false;
+  for (;;) {
+    if (callee->kind == EXPR_PAREN)
+      callee = callee->u.paren.sub;
+    else if (callee->kind == EXPR_UNARY && callee->u.unary.op == EXPR_OP_EXTENSION)
+      callee = callee->u.unary.operand;
+    else if (callee->kind == EXPR_GENERIC)
+      callee = callee->u.generic.assocs[callee->u.generic.selected].expr;
+    else if (callee->kind == EXPR_CHOOSE)
+      callee = callee->u.choose.chooseLhs ? callee->u.choose.lhs : callee->u.choose.rhs;
+    else if (!addressOf && callee->kind == EXPR_UNARY && callee->u.unary.op == EXPR_OP_ADDR) {
+      // Then parentheses alone.
+      addressOf = true;
+      callee = callee->u.unary.operand;
+      while (callee->kind == EXPR_PAREN)
+        callee = callee->u.paren.sub;
+      break;
+    } else
+      break;
+  }
+  return callee->kind == EXPR_DECL_REF && callee->u.declRef.decl->kind == DECL_FUNCTION
+      ? callee->u.declRef.decl
+      : NULL;
+}
+
+/// Check that a call's return type is complete, or `void` (Clang's CheckCallReturnType()):
+/// otherwise `calling 'f' with incomplete return type 'T'` at the callee with the note `'f'
+/// declared here`, or `calling function with incomplete return type 'T'` when the call names no
+/// function, then the note of the incomplete type; whether the result is used or not, evaluated
+/// or not.
+///
+/// \param s The state.
+/// \param ret The return type, as written.
+/// \param loc The start of the callee.
+/// \param fn The function the call names (see calleeDecl()), or NULL.
+/// \return false after the error.
+static bool checkReturnType(Sema *s, QualType ret, SMLoc loc, const Decl *fn) {
+  if (QualType_kind(ret) == TY_VOID || QualType_isComplete(ret))
+    return true;
+  if (fn) {
+    Sema_error(s, loc, "calling '%s' with incomplete return type %T", Decl_name(fn), ret);
+    SourceMgr_reportNote(s->sm, fn->nameRange.start, "'%s' declared here", Decl_name(fn));
+  } else {
+    Sema_error(s, loc, "calling function with incomplete return type %T", ret);
+  }
+  Sema_noteIncompleteType(s, ret);
+  return false;
+}
+
 Expr *Sema_actOnCall(
     Sema *s,
     Expr *callee,
@@ -630,6 +871,7 @@ Expr *Sema_actOnCall(
     if (!args[i])
       return NULL;
   }
+  SMLoc calleeLoc = callee->range.start;
   const Expr *named = Expr_ignoreParens(callee);
   if (named->kind == EXPR_OVERLOAD_REF && !named->u.declRef.decl) {
     // The empty set of a keyword's typo correction.
@@ -654,6 +896,7 @@ Expr *Sema_actOnCall(
     callee = Sema_makeDeclRef(s, chosen, named->range);
     callee->kind = EXPR_DECL_REF;
   }
+  const Decl *noted = calleeDecl(callee);
   named = Expr_ignoreParens(callee);
   const Decl *fn = named->kind == EXPR_DECL_REF && named->u.declRef.decl->kind == DECL_FUNCTION
       ? named->u.declRef.decl
@@ -688,9 +931,11 @@ Expr *Sema_actOnCall(
       Expr *to = Sema_makeDeclRef(s, call.callTo, named->range);
       callee = Sema_implicitCast(s, to, Sema_pointerTo(s, to->type), CAST_BUILTIN_FN_TO_FN_PTR);
     }
+  } else if (!checkReturnType(s, ret, calleeLoc, noted)) {
+    return NULL;
   } else if (FunctionType_isPrototyped(fnType)) {
-    if (!checkArgumentCount(s, fnType, fn, block, args, count, rparen.start) ||
-        !convertArguments(s, fnType, fn, args, count))
+    if (!checkArgumentCount(s, fnType, noted, block, args, count, rparen.start) ||
+        !convertArguments(s, fnType, noted, args, count))
       return NULL;
   } else {
     // Not for a function sema declared (undeclared, a builtin), nor one declared in a system

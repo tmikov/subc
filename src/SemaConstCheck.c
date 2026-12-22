@@ -398,15 +398,6 @@ bool Sema_checkStaticInitializer(Sema *s, const Expr *init) {
   return false;
 }
 
-/// \param t A type.
-/// \return whether it is a constant type (Clang's isConstant() in C): `const`, or an array of a
-///   `const` element type.
-static bool isConstantType(QualType t) {
-  while (QualType_kind(t) == TY_ARRAY)
-    t = ArrayType_element(t);
-  return (QualType_quals(t) & QUAL_CONST) != 0;
-}
-
 /// \param m A member of a structure or union, or NULL.
 /// \return whether it is a bit-field.
 static bool isBitField(const RecordMember *m) {
@@ -636,7 +627,7 @@ SMLoc Sema_firstUpdate(const Init *init) {
 void Sema_cacheConstantObject(Sema *s, Decl *decl) {
   const Init *init = decl->u.var.init;
   decl->u.var.constStatus = VAR_CONST_NONE;
-  if (!init || decl->invalid || !isConstantType(decl->type))
+  if (!init || decl->invalid || !QualType_hasElementQual(decl->type, QUAL_CONST))
     return;
   TypeKind k = QualType_kind(decl->type);
   if (k == TY_ARRAY || k == TY_STRUCT || k == TY_UNION) {

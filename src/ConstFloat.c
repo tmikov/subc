@@ -310,6 +310,11 @@ bool ConstFloat_isZero(const ConstFloat *f) {
   return f->cls == CONST_FLOAT_ZERO;
 }
 
+bool ConstFloat_isNormal(const ConstFloat *f) {
+  assert(f->cls != CONST_FLOAT_UNKNOWN && "a known value");
+  return f->cls == CONST_FLOAT_FINITE && ConstFloat_ilogb(f) >= 1 - formatInfo(f->format)->bias;
+}
+
 /// \param f A value.
 /// \return whether this host computes it: it is not unknown, and the host has its format.
 static bool isFoldable(const ConstFloat *f) {
@@ -629,12 +634,48 @@ void ConstFloat_abs(const ConstFloat *a, ConstFloat *out) {
   out->negative = false;
 }
 
-/// Clang's `maxnum` in the environment FloatEnv_enter() set (see ConstFloat_maxnum()).
+/// \param a A value, finite and not zero.
+/// \param b A value of the same format and sign, likewise.
+/// \return the sign of |a| - |b|, computed exactly in integer code.
+static int compareMagnitudes(const ConstFloat *a, const ConstFloat *b) {
+  int ea = ConstFloat_ilogb(a), eb = ConstFloat_ilogb(b);
+  if (ea != eb)
+    return ea < eb ? -1 : 1;
+  // The same leading bit: align the least significant ones (the shift keeps the length of the
+  // longer significand).
+  Int128 sa = a->significand, sb = b->significand;
+  if (a->exponent > b->exponent)
+    sa = Int128_shl(sa, (unsigned)(a->exponent - b->exponent));
+  else
+    sb = Int128_shl(sb, (unsigned)(b->exponent - a->exponent));
+  return Int128_ucmp(sa, sb);
+}
+
+/// \param a A value, not a NaN, nor of class CONST_FLOAT_UNKNOWN.
+/// \param b A value of the same format, likewise.
+/// \return whether \p a < \p b, computed exactly in integer code (`-0.0 < 0.0` is false).
+static bool lessThan(const ConstFloat *a, const ConstFloat *b) {
+  bool za = a->cls == CONST_FLOAT_ZERO, zb = b->cls == CONST_FLOAT_ZERO;
+  if (za && zb)
+    return false;
+  // The values in order: -inf, -finite, zero, +finite, +inf.
+  int ra = za ? 0 : a->negative ? -1 : 1, rb = zb ? 0 : b->negative ? -1 : 1;
+  if (ra != rb)
+    return ra < rb;
+  bool ia = a->cls == CONST_FLOAT_INF, ib = b->cls == CONST_FLOAT_INF;
+  if (ia || ib)
+    return ia != ib && (a->negative ? ia : ib);
+  int c = compareMagnitudes(a, b);
+  return a->negative ? c > 0 : c < 0;
+}
+
+/// Clang 18's `maxnum` or `minnum` (see ConstFloat_maxnum()), both operands foldable.
 ///
-/// \param a The left operand, foldable.
-/// \param b The right operand, of the same format, foldable.
+/// \param a The left operand.
+/// \param b The right operand, of the same format.
+/// \param max Whether it is `maxnum`.
 /// \param out Receives the result (may be \p a or \p b).
-static void maxnumInEnv(const ConstFloat *a, const ConstFloat *b, ConstFloat *out) {
+static void minMaxNum(const ConstFloat *a, const ConstFloat *b, bool max, ConstFloat *out) {
   if (a->cls == CONST_FLOAT_NAN) {
     *out = *b;
     return;
@@ -643,7 +684,12 @@ static void maxnumInEnv(const ConstFloat *a, const ConstFloat *b, ConstFloat *ou
     *out = *a;
     return;
   }
-  *out = hostCompare(a, b) < 0 ? *b : *a;
+  if (a->cls == CONST_FLOAT_ZERO && b->cls == CONST_FLOAT_ZERO && a->negative != b->negative) {
+    *out = a->negative == max ? *b : *a;
+    return;
+  }
+  bool takeB = max ? lessThan(a, b) : lessThan(b, a);
+  *out = takeB ? *b : *a;
 }
 
 void ConstFloat_maxnum(const ConstFloat *a, const ConstFloat *b, ConstFloat *out) {
@@ -652,10 +698,16 @@ void ConstFloat_maxnum(const ConstFloat *a, const ConstFloat *b, ConstFloat *out
     makeClass(out, a->format, CONST_FLOAT_UNKNOWN, false);
     return;
   }
-  FloatEnvSaved saved;
-  FloatEnv_enter(&saved);
-  maxnumInEnv(a, b, out);
-  FloatEnv_leave(&saved);
+  minMaxNum(a, b, true, out);
+}
+
+void ConstFloat_minnum(const ConstFloat *a, const ConstFloat *b, ConstFloat *out) {
+  assert(a->format == b->format && "operands of one format");
+  if (!isFoldable(a) || !isFoldable(b)) {
+    makeClass(out, a->format, CONST_FLOAT_UNKNOWN, false);
+    return;
+  }
+  minMaxNum(a, b, false, out);
 }
 
 // Clang's complex multiplication and division (`ExprConstant.cpp`, the complex evaluator's
@@ -811,7 +863,7 @@ void ConstFloat_complexDiv(const ConstFloat *a, const ConstFloat *b, ConstFloat 
   ConstFloat absC, absD, maxCD;
   ConstFloat_abs(&C, &absC);
   ConstFloat_abs(&D, &absD);
-  maxnumInEnv(&absC, &absD, &maxCD);
+  minMaxNum(&absC, &absD, true, &maxCD);
   int logb = 0;
   // Clang scales by ilogb(0) = INT_MIN + 1 too, but the scaled zeros and the quotients by a
   // zero denominator, infinities and NaNs, are the same unscaled.

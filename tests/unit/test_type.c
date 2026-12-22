@@ -236,7 +236,7 @@ static void testBlockPointers(void) {
   TypeFixture_done(&f);
 }
 
-/// A qualifier on an array type belongs to its element type.
+/// A qualifier on an array type belongs to its element type; QualType_hasElementQual() finds it.
 static void testArrayQualifiers(void) {
   TypeFixture f;
   TypeFixture_init(&f, "x86_64-linux-gnu");
@@ -274,6 +274,17 @@ static void testArrayQualifiers(void) {
       QualType_equals(ArrayType_element(ArrayType_element(ca23)), constInt),
       "const reaches the innermost element");
   expectPrint(TypeTable_pointer(&f.tt, ca23), "const int (*)[2][3]");
+
+  // The qualifiers of the innermost element, through the arrays and the typedef.
+  TEST_ASSERT(QualType_hasElementQual(ca23, QUAL_CONST), "an array of arrays of const int");
+  TEST_ASSERT(QualType_hasElementQual(constA, QUAL_CONST), "const A");
+  TEST_ASSERT(QualType_hasElementQual(constInt, QUAL_CONST), "const int");
+  TEST_ASSERT(!QualType_hasElementQual(a23, QUAL_CONST), "an array of int");
+  TEST_ASSERT(!QualType_hasElementQual(ca23, QUAL_VOLATILE), "not volatile");
+  QualType va = QualType_withQuals(a23, QUAL_VOLATILE);
+  TEST_ASSERT(
+      QualType_hasElementQual(va, QUAL_VOLATILE) && !QualType_hasElementQual(va, QUAL_CONST),
+      "an array of arrays of volatile int");
   TypeFixture_done(&f);
 }
 

@@ -934,6 +934,24 @@ static void testHelpers(void) {
     TEST_ASSERT(ConstFloat_ilogb(&a) == kIlogb[i].result, "ilogb");
   }
 
+  const struct {
+    const char *a;
+    bool normal;
+  } kIsNormal[] = {
+      {"0010000000000000", true},
+      {"8010000000000000", true},
+      {"7fefffffffffffff", true},
+      {"000fffffffffffff", false},
+      {"0000000000000001", false},
+      {"0000000000000000", false},
+      {"7ff0000000000000", false},
+      {"7ff8000000000000", false},
+  };
+  for (size_t i = 0; i < COUNT_OF(kIsNormal); ++i) {
+    ConstFloat a = FloatFixture_decode(d, kIsNormal[i].a);
+    TEST_ASSERT(ConstFloat_isNormal(&a) == kIsNormal[i].normal, "isNormal");
+  }
+
   ConstFloat nan5 = FloatFixture_decode(d, "7ff8000000000005"),
              negNan7 = FloatFixture_decode(d, "fff8000000000007");
   ConstFloat one = FloatFixture_decode(d, "3ff0000000000000"),
@@ -960,15 +978,37 @@ static void testHelpers(void) {
       {&nan5, &one, "3ff0000000000000"},
       {&one, &nan5, "3ff0000000000000"},
       {&nan5, &negNan7, "fff8000000000007"},
-      {&negZero, &zero, "8000000000000000"},
+      {&negZero, &zero, "0000000000000000"},
       {&zero, &negZero, "0000000000000000"},
+      {&negZero, &negZero, "8000000000000000"},
       {&one, &two, "4000000000000000"},
       {&two, &one, "4000000000000000"},
+      {&negOne, &zero, "0000000000000000"},
   };
   for (size_t i = 0; i < COUNT_OF(kMaxnum); ++i) {
     ConstFloat_maxnum(kMaxnum[i].a, kMaxnum[i].b, &r);
     TEST_ASSERT(
         Int128_ucmp(ConstFloat_toBits(&r), FloatFixture_hex(kMaxnum[i].result)) == 0, "maxnum");
+  }
+  const struct {
+    const ConstFloat *a;
+    const ConstFloat *b;
+    const char *result;
+  } kMinnum[] = {
+      {&nan5, &one, "3ff0000000000000"},
+      {&one, &nan5, "3ff0000000000000"},
+      {&nan5, &negNan7, "fff8000000000007"},
+      {&negZero, &zero, "8000000000000000"},
+      {&zero, &negZero, "8000000000000000"},
+      {&zero, &zero, "0000000000000000"},
+      {&one, &two, "3ff0000000000000"},
+      {&two, &one, "3ff0000000000000"},
+      {&negOne, &zero, "bff0000000000000"},
+  };
+  for (size_t i = 0; i < COUNT_OF(kMinnum); ++i) {
+    ConstFloat_minnum(kMinnum[i].a, kMinnum[i].b, &r);
+    TEST_ASSERT(
+        Int128_ucmp(ConstFloat_toBits(&r), FloatFixture_hex(kMinnum[i].result)) == 0, "minnum");
   }
 
   // maxnum of an unknown operand is unknown, even with a NaN, in every build.

@@ -4,8 +4,9 @@
 /// \file SemaConstInternal.h
 /// What the files of the constant evaluator share: `SemaConst.c` (the walk of a tree and the
 /// arithmetic nodes), `SemaConstAddress.c` (lvalues, addresses and the reads of constant
-/// objects) and `SemaConstCheck.c` (the contexts: what each makes of an evaluation, with
-/// Clang 18's diagnostics, and the static initializers). Nothing else may include it.
+/// objects), `SemaConstBuiltin.c` (the calls of builtin functions it folds) and
+/// `SemaConstCheck.c` (the contexts: what each makes of an evaluation, with Clang 18's
+/// diagnostics, and the static initializers). Nothing else may include it.
 
 #include "SemaExprInternal.h"
 
@@ -225,8 +226,49 @@ void SemaConst_addressUnary(
     const NodeResult *a,
     NodeResult *r);
 
+/// Start the detail of an operation: a value, no problem (SemaConstAddress.c).
+///
+/// \param d The detail.
+void SemaConst_startDetail(ConstDetail *d);
+
+/// Give \p r no value; not an integer constant expression (SemaConstAddress.c).
+///
+/// \param r The result.
+void SemaConst_noValue(NodeResult *r);
+
+/// Give \p r an address of type \p type; not an integer constant expression
+/// (SemaConstAddress.c).
+///
+/// \param r The result.
+/// \param type The type.
+/// \param a The address.
+void SemaConst_addressValue(NodeResult *r, QualType type, const ConstAddress *a);
+
+/// Read the object at an address (Clang's handleLValueToRValueConversion()): a constant object
+/// with a constant initializer, a string literal, a compound literal, with Clang's notes when
+/// the read fails (SemaConstAddress.c).
+///
+/// \param ev The evaluation.
+/// \param evaluated Whether the read is evaluated.
+/// \param a The address of the object read.
+/// \param lvalueType The type read, qualified as the lvalue is (a volatile read fails).
+/// \param loc Where the read is.
+/// \param r Receives the value and whether it has one; not an integer constant expression.
+/// \param run If not NULL, receives, when the read has a value and \p a designates an element of
+///   an array of a known bound, the number of elements from it on, up to that bound, that an
+///   initializer gives the same value at once (a hole, a GNU range, the zeros after a string),
+///   for a walk over the array to read once; otherwise 1.
+void SemaConst_readAddress(
+    Evaluation *ev,
+    bool evaluated,
+    const ConstAddress *a,
+    QualType lvalueType,
+    SMLoc loc,
+    NodeResult *r,
+    uint64_t *run);
+
 /// Fold a call of `__builtin_constant_p` or of an alignment builtin whose first argument is an
-/// address, as Clang does (SemaConstAddress.c).
+/// address, as Clang does (SemaConstBuiltin.c).
 ///
 /// \param ev The evaluation.
 /// \param e The call.
@@ -236,6 +278,45 @@ void SemaConst_addressUnary(
 /// \param r Receives its value and whether it has one.
 /// \return whether it was such a call; otherwise nothing is done.
 bool SemaConst_addressBuiltin(
+    Evaluation *ev,
+    const Expr *e,
+    bool evaluated,
+    BuiltinId id,
+    const NodeResult *kids,
+    NodeResult *r);
+
+/// \param call A call.
+/// \param id Its builtin.
+/// \return the number of its children the walk visits (SemaConstBuiltin.c): the arguments of a
+///   builtin the evaluator folds, but only the first of `__builtin_expect`, and the value
+///   classified then the five results of `__builtin_fpclassify`; none for a builtin it does not
+///   fold, nor for a call with the wrong number of arguments.
+unsigned SemaConst_builtinChildCount(const Expr *call, BuiltinId id);
+
+/// \param call A call.
+/// \param id Its builtin.
+/// \param i The index of one of its children (see SemaConst_builtinChildCount()).
+/// \return the child: the argument, but a classified value without its promotion to `double`.
+const Expr *SemaConst_builtinChild(const Expr *call, BuiltinId id, unsigned i);
+
+/// \param id The builtin of an evaluated call.
+/// \param i The index of its next child (see SemaConst_builtinChildCount()).
+/// \param done The results of its children before \p i.
+/// \return whether child \p i is evaluated: not the operand of `__builtin_constant_p`, which is
+///   folded only, nor the results of `__builtin_fpclassify` but the one its value selects.
+bool SemaConst_isBuiltinChildEvaluated(BuiltinId id, unsigned i, const NodeResult *done);
+
+/// Fold a call of one of the builtins SemaConstBuiltin.c lists from the values of its children,
+/// as Clang does: an integer constant expression when its value is an integer.
+///
+/// \param ev The evaluation.
+/// \param e The call.
+/// \param evaluated Whether it is evaluated.
+/// \param id The builtin.
+/// \param kids The results of its children (see SemaConst_builtinChildCount()).
+/// \param r Receives its value and whether it has one.
+/// \return whether it was such a call; otherwise nothing is done.
+bool SemaConst_foldBuiltin(
     Evaluation *ev,
     const Expr *e,
     bool evaluated,

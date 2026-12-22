@@ -63,9 +63,9 @@ static BuiltinId calledBuiltin(const Expr *e) {
 /// \return the number of its children that the walk visits: none for `sizeof` and `_Alignof`,
 ///   whose operand is not evaluated and does not matter to Clang's CheckICE() but for its type;
 ///   only the selected association of `_Generic` and the chosen operand of `__builtin_choose_expr`;
-///   the indexes of `__builtin_offsetof`; the arguments of `__builtin_expect` and of the alignment
-///   builtins and the operand of `__builtin_constant_p` among calls; the operand of `&`, `*` and
-///   of a member access and the operands of a subscript, which give addresses.
+///   the indexes of `__builtin_offsetof`; the arguments of the builtins that fold among calls
+///   (see SemaConst_builtinChildCount()); the operand of `&`, `*` and of a member access and the
+///   operands of a subscript, which give addresses.
 static unsigned childCount(const Expr *e) {
   switch (e->kind) {
   case EXPR_UNARY:
@@ -91,17 +91,7 @@ static unsigned childCount(const Expr *e) {
     return n;
   }
   case EXPR_CALL:
-    switch (calledBuiltin(e)) {
-    case BUILTIN_EXPECT:
-    case BUILTIN_ALIGN_UP:
-    case BUILTIN_ALIGN_DOWN:
-    case BUILTIN_IS_ALIGNED:
-      return e->u.call.argCount;
-    case BUILTIN_CONSTANT_P:
-      return 1;
-    default:
-      return 0;
-    }
+    return SemaConst_builtinChildCount(e, calledBuiltin(e));
   default:
     return 0;
   }
@@ -143,7 +133,7 @@ static const Expr *childAt(const Expr *e, unsigned i) {
   case EXPR_OFFSETOF:
     return offsetOfIndex(e, i);
   case EXPR_CALL:
-    return e->u.call.args[i];
+    return SemaConst_builtinChild(e, calledBuiltin(e), i);
   default:
     assert(e->kind == EXPR_CONDITIONAL && "a node with children");
     if (i == 0)
@@ -167,15 +157,15 @@ static bool isVoidValue(const EvalFrame *f) {
 /// \param i The index of its next child.
 /// \param done The results of its children before \p i.
 /// \return whether child \p i is evaluated: those of an evaluated node are, but for the operand
-///   of `&&`, `||` and `?:` that the value of the first does not select.
+///   of `&&`, `||` and `?:` that the value of the first does not select, and the arguments of a
+///   builtin that are not (see SemaConst_isBuiltinChildEvaluated()).
 static bool isChildEvaluated(const EvalFrame *f, unsigned i, const NodeResult *done) {
   const Expr *e = f->e;
   bool truth = false;
   if (!f->evaluated)
     return false;
-  // `__builtin_constant_p` folds its operand without evaluating it.
   if (e->kind == EXPR_CALL)
-    return calledBuiltin(e) != BUILTIN_CONSTANT_P;
+    return SemaConst_isBuiltinChildEvaluated(calledBuiltin(e), i, done);
   if (e->kind == EXPR_BINARY && i == 1 &&
       (e->u.binary.op == EXPR_OP_LAND || e->u.binary.op == EXPR_OP_LOR))
     return SemaConst_truth(&done[0], &truth) && truth == (e->u.binary.op == EXPR_OP_LAND);
@@ -555,7 +545,8 @@ static void traitNode(Evaluation *ev, const Expr *e, bool evaluated, NodeResult 
   ConstValue_initInt(&r->value, ev->s->types, e->type, Int128_fromU64(value));
 }
 
-/// A call: of a builtin function sema folds (see Sema_foldBuiltinCall()), an integer constant
+/// A call: of a builtin function the evaluator folds (see SemaConst_addressBuiltin() and
+/// SemaConst_foldBuiltin()) or sema folds (see Sema_foldBuiltinCall()), an integer constant
 /// expression when it has a value, as Clang's CheckEvalInICE() decides it; of any other
 /// function, not a constant.
 ///
@@ -568,14 +559,15 @@ static void
 callNode(Evaluation *ev, const Expr *e, bool evaluated, const NodeResult *kids, NodeResult *r) {
   BuiltinId id = calledBuiltin(e);
   unsigned count = childCount(e);
-  if (SemaConst_addressBuiltin(ev, e, evaluated, id, kids, r))
+  if (SemaConst_addressBuiltin(ev, e, evaluated, id, kids, r) ||
+      SemaConst_foldBuiltin(ev, e, evaluated, id, kids, r))
     return;
   bool kidsOk = true;
   for (unsigned i = 0; i < count && id != BUILTIN_CONSTANT_P; ++i)
     kidsOk = kidsOk && kids[i].hasValue;
-  bool operandFolds = id == BUILTIN_CONSTANT_P && kids[0].hasValue &&
+  bool operandFolds = id == BUILTIN_CONSTANT_P && count && kids[0].hasValue &&
       ConstValue_isKnown(&kids[0].value) && QualType_isArithmeticType(e->u.call.args[0]->type);
-  // The two arguments of `__builtin_expect` and of the alignment builtins.
+  // The two arguments of the alignment builtins.
   ConstValue args[2];
   for (unsigned i = 0; i < count && i < 2 && id != BUILTIN_CONSTANT_P; ++i)
     args[i] = kids[i].value;

@@ -503,6 +503,54 @@ static void testEvaluationCost(void) {
   }
 }
 
+/// A step through the elements of an array writes the last entry of the path in the caller's
+/// entry, leaving the shared one as it was, with the bounds checked as pointer arithmetic does.
+static void testStep(void) {
+  ParserFixture f;
+  start(&f);
+  BumpAlloc *alloc = f.sema.alloc;
+  ConstDetail d;
+  ConstAddress a = decayed(&f, "arr10");
+  ConstAddress_adjust(alloc, &a, Int128_fromU64(2), 4, &d);
+  const ConstPathEntry *shared = a.path;
+  ConstPathEntry scratch;
+  TEST_ASSERT(
+      ConstAddress_step(&a, Int128_fromU64(3), 4, &scratch, &d) == CONST_PROBLEM_NONE,
+      "arr10 + 2 + 3");
+  TEST_ASSERT(a.path == &scratch && scratch.index == 5 && a.offset == 20, "written in place");
+  TEST_ASSERT(scratch.parent == shared->parent && scratch.length == shared->length, "same depth");
+  TEST_ASSERT(shared->index == 2, "the shared entry unchanged");
+  TEST_ASSERT(
+      ConstAddress_step(&a, Int128_fromU64(5), 4, &scratch, &d) == CONST_PROBLEM_NONE &&
+          a.path == &scratch && ConstAddress_isOnePastTheEnd(&a),
+      "on to one past the end, in place again");
+  TEST_ASSERT(
+      ConstAddress_step(&a, Int128_fromU64(1), 4, &scratch, &d) == CONST_PROBLEM_ARRAY_INDEX &&
+          a.invalid,
+      "past the end");
+  ParserFixture_done(&f);
+}
+
+/// The folds of the string comparisons skip the stretches of characters that hold one value in
+/// both strings: their steps are bounded by the initializers, not by the bounds of the arrays.
+static void testCompareCost(void) {
+  static const char *const src =
+      "#define N (1L << 20)\n"
+      "static const char z1[N] = {1}, z2[N] = \"\\1\";\n"
+      "static const char ra[N] = {[0 ... N / 2] = 'a', [N / 2 + 1 ... N - 2] = 'a'};\n"
+      "static const char rb[N] = {[0 ... N / 3] = 'a', [N / 3 + 1 ... N - 3] = 'a'};\n"
+      "_Static_assert(__builtin_memcmp(z1, z2, N) == 0, \"\");\n"
+      "_Static_assert(__builtin_strcmp(ra, rb) == 1, \"\");\n"
+      "_Static_assert(__builtin_strncmp(ra, rb, N - 2) == 0, \"\");\n";
+  ParserFixture f;
+  ParserFixture_init(&f, "x86_64-linux-gnu", src);
+  ParserFixture_parse(&f);
+  ParserFixture_expectDiags(&f, "");
+  printf("  string comparisons over 2^20 characters: %zu steps\n", f.sema.compareSteps);
+  TEST_ASSERT(f.sema.compareSteps < 30, "a step per stretch");
+  ParserFixture_done(&f);
+}
+
 int test_const_address_main(void) {
   testMembers();
   testArithmetic();
@@ -512,6 +560,8 @@ int test_const_address_main(void) {
   testTruthAndGlobal();
   testCompoundLiteral();
   testEvaluationCost();
+  testStep();
+  testCompareCost();
   TEST_PASS();
   return 0;
 }

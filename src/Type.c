@@ -598,6 +598,12 @@ unsigned QualType_quals(QualType t) {
   return t.type->canon.quals | t.quals;
 }
 
+bool QualType_hasElementQual(QualType t, unsigned qual) {
+  while (QualType_kind(t) == TY_ARRAY)
+    t = ArrayType_element(t);
+  return (QualType_quals(t) & qual) != 0;
+}
+
 unsigned QualType_alignedAttr(QualType t) {
   const Type *c = t.type->canon.type;
   return c->kind == TY_ALIGNED ? c->u.aligned.align : 0;

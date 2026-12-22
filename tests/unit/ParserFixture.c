@@ -384,11 +384,11 @@ static void stackProbeHandler(const DiagnosticInfo *info, void *context) {
 }
 
 /// The most stack, in bytes, that one level of the parser's recursion may use in an optimized
-/// build: PARSER_MAX_BRACKET_DEPTH levels of it, each opening a `(` or a `{`, must fit the 384 KB
-/// the preprocessor's nesting gets (see test_pp_locations.c), a small thread stack. A `[` cannot
-/// be nested without a `(` around it (only `sizeof` and casts bring a type name into an
-/// expression), and a `{` recurses only for the body of a structure or union, so the levels of
-/// `(` and `{` bound the depth.
+/// build: PARSER_MAX_BRACKET_DEPTH levels of it, of one kind of bracket, fit the 384 KB the
+/// preprocessor's nesting gets (see test_pp_locations.c), a small thread stack. Each kind of
+/// bracket, `(`, `[` and `{`, has its own limit, and each may be nested without the others
+/// (`a[a[...]]`, the braces of an initializer, compound literals), so a translation unit that
+/// takes all three to their limit recurses three times as deep: about 1 MB at this budget.
 #define MAX_STACK_PER_LEVEL 1400u
 
 /// Whether the build is held to MAX_STACK_PER_LEVEL: only one that the compiler optimizes and

@@ -3,8 +3,8 @@
 /// an argument, as Clang 18 checks it (its CheckAssignmentConstraints(),
 /// CheckSingleAssignmentConstraints() and DiagnoseAssignmentResult()): one routine, its three
 /// texts and carets, the null pointer constants, the arguments of a transparent union parameter
-/// and the member of an overload set a target type selects; and the modifiable lvalues the
-/// assignments, `++` and `--` need (Clang's CheckForModifiableLvalue()).
+/// and the member of an overload set a target type selects. (The modifiable lvalues that the
+/// assignments need are SemaExprLvalue.c's.)
 
 #include "SemaExprInternal.h"
 #include "SemaTag.h"

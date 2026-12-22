@@ -585,7 +585,12 @@ bool Sema_checkStaticInit(Sema *s, Init *init, bool cacheValues);
 /// element; for a range of 2^40 elements it never ends. Past this many repetitions for one
 /// stretch or run, the rest are left out: a million copies of each diagnostic already say what
 /// there is to say, Clang's own run through 2^20 elements takes seconds, and the cap keeps the
-/// time of a check bounded by its items, its overrides and the diagnostics it reports.
+/// time of a check bounded by its items, its overrides and the diagnostics it reports. The cap
+/// is per stretch, and nested ranges multiply it: each stretch of the outer range replays what
+/// the inner one reported, itself up to the cap (`[0 ... N][0 ... N] = 300` for an array of
+/// `char` reports its warning up to 2^40 times). The time is then bounded by the diagnostics
+/// reported, not by a constant; the memory stays that of the items, and with the warnings off
+/// (`-w`) the check takes no time.
 #define SEMA_REPEAT_MAX ((uint64_t)1 << 20)
 
 /// Report a record of diagnostics (see DiagRecorder) again for \p times more elements, at most

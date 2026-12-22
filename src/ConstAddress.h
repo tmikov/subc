@@ -46,7 +46,7 @@ typedef enum ConstBaseKind {
 typedef struct ConstCompoundLiteral {
   /// The compound literal expression: the identity of the object.
   const struct Expr *expr;
-  /// The type of the object, an array type completed by its initializer.
+  /// The type of the object (for an array of unknown bound, completed by its initializer).
   QualType type;
   /// Whether its storage duration is static: it is outside a function body.
   bool isStatic;
@@ -64,7 +64,8 @@ typedef struct ConstCompoundLiteral {
 /// An entry of the path of an address, from its base to the subobject it designates: a member of
 /// a structure or union, or an element of an array. Entries are immutable and shared: each refers
 /// to the entry before it, and an operation that changes a path makes new entries (in the
-/// compilation's arena) on the unchanged part of the old one.
+/// compilation's arena) on the unchanged part of the old one; but for the last entry of an
+/// address a walk over an array moves in place, in an entry the walk owns (ConstAddress_step()).
 typedef struct ConstPathEntry {
   /// The entry before this one; NULL for the first.
   const struct ConstPathEntry *parent;

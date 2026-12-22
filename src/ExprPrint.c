@@ -1,8 +1,9 @@
 /// \file ExprPrint.c
-/// The printing of expressions as Clang's StmtPrinter prints them (Expr_print()), for the
-/// spelling of `typeof (e)` and the condition of a failed `_Static_assert`. The tree is walked
-/// without recursion: the parts still to print wait on a stack of the printer's own, the next one
-/// on top.
+/// The printing of expressions as Clang's StmtPrinter prints them (Expr_print()), for
+/// diagnostics (the condition of a failed `_Static_assert`, the operand that is never null of a
+/// comparison or condition, the base of an address constant) and type spellings (`typeof (e)`).
+/// The tree is walked without recursion: the parts still to print wait on a stack of the
+/// printer's own, the next one on top.
 
 #include "Expr.h"
 

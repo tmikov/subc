@@ -27,7 +27,10 @@ static bool parseValue(Parser *p, InitItem *item) {
 
 /// Parse the index of an array designator, or the first or last of a range, the expression as
 /// Clang's ParseAssignmentExpression() (the first) or ParseConstantExpression() (the last)
-/// reads it; after an error, the rest is skipped up to and including the `]`, not past a `;`.
+/// reads it; after an error, the rest is skipped up to and including the `]`, not past a `;`
+/// nor past the `}` of the list, even as the first token skipped (`{ [1 = 2 }`): the list then
+/// ends there and what follows it is parsed. (Clang keeps a recovery expression for an index
+/// whose operators are invalid, and reports the missing `]` there; subc keeps none.)
 ///
 /// \param p The parser.
 /// \param last Whether it is the last index of a range.
@@ -36,7 +39,9 @@ static bool parseValue(Parser *p, InitItem *item) {
 static Expr *parseIndex(Parser *p, bool last, const ParserBracket *br) {
   Expr *e = last ? Parser_parseConstantExpression(p) : Parser_parseAssignmentExpression(p);
   if (!e) {
-    Parser_skipUntil(p, TOK_RBRACKET, 0, PARSER_SKIP_STOP_AT_SEMI);
+    Parser_skipUntil(
+        p, TOK_RBRACKET, TOK_RBRACE, PARSER_SKIP_STOP_AT_SEMI | PARSER_SKIP_STOP_BEFORE_MATCH);
+    Parser_tryConsume(p, TOK_RBRACKET);
     Parser_abandonBracket(p, br);
   }
   return e;

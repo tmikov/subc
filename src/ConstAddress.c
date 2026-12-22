@@ -75,6 +75,22 @@ static uint32_t pathLength(const ConstAddress *a) {
   return a->path ? a->path->length : 0;
 }
 
+/// Fill an entry of a path.
+///
+/// \param e The entry to fill.
+/// \param parent The entry before it, or NULL; may be \p e's old parent.
+/// \param record The structure or union of a member; a NULL type for an array element.
+/// \param index The index of the member or of the element.
+/// \return \p e.
+static const ConstPathEntry *
+writeEntry(ConstPathEntry *e, const ConstPathEntry *parent, QualType record, uint64_t index) {
+  e->parent = parent;
+  e->record = record;
+  e->index = index;
+  e->length = parent ? parent->length + 1 : 1;
+  return e;
+}
+
 /// \param alloc The compilation's arena.
 /// \param parent The entry before the new one, or NULL.
 /// \param record The structure or union of a member; a NULL type for an array element.
@@ -82,12 +98,26 @@ static uint32_t pathLength(const ConstAddress *a) {
 /// \return a new entry after \p parent.
 static const ConstPathEntry *
 pushEntry(BumpAlloc *alloc, const ConstPathEntry *parent, QualType record, uint64_t index) {
-  ConstPathEntry *e = BumpAlloc_alloc(alloc, sizeof(ConstPathEntry));
-  e->parent = parent;
-  e->record = record;
-  e->index = index;
-  e->length = parent ? parent->length + 1 : 1;
-  return e;
+  return writeEntry(BumpAlloc_alloc(alloc, sizeof(ConstPathEntry)), parent, record, index);
+}
+
+/// The entry that replaces the last one of a path.
+///
+/// \param alloc The compilation's arena, where a new entry is made if \p scratch is NULL.
+/// \param scratch An entry its caller owns to write instead, or NULL (see ConstAddress_step()).
+/// \param parent The entry before the new one, or NULL.
+/// \param record The structure or union of a member; a NULL type for an array element.
+/// \param index The index of the member or of the element.
+/// \return the entry.
+static const ConstPathEntry *replaceEntry(
+    BumpAlloc *alloc,
+    ConstPathEntry *scratch,
+    const ConstPathEntry *parent,
+    QualType record,
+    uint64_t index) {
+  if (scratch)
+    return writeEntry(scratch, parent, record, index);
+  return pushEntry(alloc, parent, record, index);
 }
 
 void ConstAddress_invalidate(ConstAddress *a) {
@@ -234,14 +264,21 @@ ConstProblem ConstAddress_decay(BumpAlloc *alloc, ConstAddress *a, QualType arra
 /// \p count, checking the bounds.
 ///
 /// \param alloc The compilation's arena.
+/// \param scratch The entry to write the new last entry of the path to, or NULL to make one in
+///   \p alloc (see ConstAddress_step()).
 /// \param a The address, its path known.
 /// \param count The number of elements, not 0.
 /// \param d The detail.
-static void adjustIndex(BumpAlloc *alloc, ConstAddress *a, Int128 count, ConstDetail *d) {
+static void adjustIndex(
+    BumpAlloc *alloc,
+    ConstPathEntry *scratch,
+    ConstAddress *a,
+    Int128 count,
+    ConstDetail *d) {
   const ConstPathEntry *last = a->path;
   if (isUnsizedElement(a)) {
     keep(d, CONST_PROBLEM_UNSIZED_ARRAY_INDEX);
-    a->path = pushEntry(alloc, last->parent, last->record, last->index + count.lo);
+    a->path = replaceEntry(alloc, scratch, last->parent, last->record, last->index + count.lo);
     return;
   }
   bool isArray = a->mostDerivedIsArrayElement;
@@ -262,13 +299,23 @@ static void adjustIndex(BumpAlloc *alloc, ConstAddress *a, Int128 count, ConstDe
   }
   index += count.lo;
   if (isArray)
-    a->path = pushEntry(alloc, last->parent, last->record, index);
+    a->path = replaceEntry(alloc, scratch, last->parent, last->record, index);
   else
     a->onePastTheEnd = index != 0;
 }
 
-ConstProblem ConstAddress_adjust(
+/// ConstAddress_adjust() and ConstAddress_step().
+///
+/// \param alloc The compilation's arena, or NULL with \p scratch.
+/// \param scratch The entry to write a new last entry of the path to, or NULL.
+/// \param a The address, changed.
+/// \param count The number of elements, negative to move back.
+/// \param size The size of an element in bytes.
+/// \param d Receives what the operation reports.
+/// \return the problem.
+static ConstProblem adjust(
     BumpAlloc *alloc,
+    ConstPathEntry *scratch,
     ConstAddress *a,
     Int128 count,
     uint64_t size,
@@ -278,9 +325,27 @@ ConstProblem ConstAddress_adjust(
     return CONST_PROBLEM_NONE;
   a->offset += size * count.lo;
   if (checkNull(a, CONST_SUBOBJECT_ARITHMETIC, d))
-    adjustIndex(alloc, a, count, d);
+    adjustIndex(alloc, scratch, a, count, d);
   a->isNull = false;
   return d->problem;
+}
+
+ConstProblem ConstAddress_adjust(
+    BumpAlloc *alloc,
+    ConstAddress *a,
+    Int128 count,
+    uint64_t size,
+    ConstDetail *d) {
+  return adjust(alloc, NULL, a, count, size, d);
+}
+
+ConstProblem ConstAddress_step(
+    ConstAddress *a,
+    Int128 count,
+    uint64_t size,
+    ConstPathEntry *scratch,
+    ConstDetail *d) {
+  return adjust(NULL, scratch, a, count, size, d);
 }
 
 /// The entries of a path, from the first.
@@ -849,6 +914,14 @@ void ConstAddress_formatProblem(ConstProblem p, const ConstDetail *d, StringBuff
     Int128_toDecimal(d->operand, false, buf);
     StringBuffer_appendSprintf(
         out, "cannot constant evaluate the result of adjusting alignment to %s", buf);
+    return;
+  case CONST_PROBLEM_MEMCMP_UNSUPPORTED:
+    StringBuffer_append(out, "constant evaluation of '__builtin_memcmp' between arrays of types ");
+    QualType_printQuoted(d->addressTypes[0], out);
+    StringBuffer_append(out, " and ");
+    QualType_printQuoted(d->addressTypes[1], out);
+    StringBuffer_append(
+        out, " is not supported; only arrays of narrow character types can be compared");
     return;
   default:
     break;
