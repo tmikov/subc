@@ -360,11 +360,7 @@ static bool isNotIce(const Expr *e) {
   case EXPR_CALL:
     return !Expr_builtinCallee(e);
   case EXPR_OFFSETOF:
-    for (unsigned i = 0; i < e->u.offsetOf.count; ++i) {
-      if (e->u.offsetOf.comps[i].kind == OFFSETOF_ARRAY &&
-          Expr_hasFlag(e->u.offsetOf.comps[i].index, flag))
-        return true;
-    }
+    // As in Clang, it is one whenever the evaluator has its value, whatever its indexes are.
     break;
   case EXPR_DECL_REF:
   case EXPR_OVERLOAD_REF:

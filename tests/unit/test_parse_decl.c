@@ -334,9 +334,17 @@ static void testSpecifiersPedantic(void) {
        "_Complex int",
        false,
        "warning 1:1 complex integer types are a GNU extension"},
-      // No type keyword is written: Clang reports nothing.
-      {"_Complex unsigned x;", "x", "_Complex unsigned int", false, ""},
-      {"_Complex long x;", "x", "_Complex long", false, ""},
+      // No type keyword is written: Clang's warning has no location.
+      {"_Complex unsigned x;",
+       "x",
+       "_Complex unsigned int",
+       false,
+       "warning ? complex integer types are a GNU extension"},
+      {"_Complex long x;",
+       "x",
+       "_Complex long",
+       false,
+       "warning ? complex integer types are a GNU extension"},
   };
   checkDeclRows("x86_64-linux-gnu", rows, sizeof(rows) / sizeof(rows[0]), PARSER_FIXTURE_PEDANTIC);
 }

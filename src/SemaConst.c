@@ -579,7 +579,8 @@ callNode(Evaluation *ev, const Expr *e, bool evaluated, const NodeResult *kids, 
 }
 
 /// `__builtin_offsetof`: the offset of the member its designator names, each index of its
-/// subscripts counted in elements; an integer constant expression when its indexes are.
+/// subscripts counted in elements; an integer constant expression when it has a value, as
+/// Clang's CheckEvalInICE() decides it: an index need not be one (`const int i`).
 ///
 /// \param ev The evaluation.
 /// \param e The node.
@@ -601,10 +602,10 @@ static void offsetOfNode(Evaluation *ev, const Expr *e, const NodeResult *kids, 
       continue;
     }
     const NodeResult *idx = &kids[k++];
-    r->ice = worst(r->ice, idx->ice);
     QualType elem = ArrayType_element(cur);
     if (!idx->hasValue || !ConstValue_isKnown(&idx->value) || !QualType_isComplete(elem) ||
         !QualType_hasConstantSize(elem) || QualType_isTooLarge(elem)) {
+      r->ice = ICE_NO;
       r->hasValue = false;
       return;
     }

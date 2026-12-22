@@ -23,26 +23,44 @@
 #include <stdbool.h>
 #include <stddef.h>
 
+/// The value in force and what gave it.
+typedef struct PragmaPackState {
+  /// Where the pragma that gave the value names `pack`; NULL before any.
+  SMLoc loc;
+  /// The value: 0 for none, else 1, 2, 4, 8 or 16.
+  unsigned value;
+  /// Whether a value was set: `pack(0)` sets one, which is not the state `pack()` gives, though
+  /// neither packs anything.
+  bool set;
+} PragmaPackState;
+
 /// An entry of the `#pragma pack` stack.
 typedef struct PragmaPackSlot {
   /// The label of the push, or NULL.
   const UniqString *label;
-  /// The value when it was pushed; 0 for none.
-  unsigned value;
+  /// The state when it was pushed.
+  PragmaPackState state;
 } PragmaPackSlot;
 
 /// The `#pragma pack` state of one translation unit. All fields are private.
 typedef struct PragmaPack {
   /// Whether a pop to a label that is not on the stack pops one entry, as GCC does.
   bool popUnknownLabel_;
-  /// The current value: 0 for none, else 1, 2, 4, 8 or 16.
-  unsigned current_;
+  /// The current state.
+  PragmaPackState current_;
   /// The stack, oldest first; NULL while it has never held an entry.
   PragmaPackSlot *stack_;
   /// The number of entries of the stack.
   size_t count_;
   /// The number of entries \c stack_ has room for.
   size_t capacity_;
+  /// The state at the entry of each included file being read, the innermost last; NULL while
+  /// none has been entered.
+  PragmaPackState *includes_;
+  /// The number of entries of \c includes_.
+  size_t includeCount_;
+  /// The number of entries \c includes_ has room for.
+  size_t includeCapacity_;
 } PragmaPack;
 
 /// Initialize the state of a translation unit: no value, an empty stack.
@@ -85,6 +103,21 @@ void PragmaPack_apply(
     bool hasValue,
     unsigned value,
     const UniqString *label);
+
+/// Note the state at the entry of an included file.
+///
+/// \param pp The state (must not be NULL).
+void PragmaPack_includeEntered(PragmaPack *pp);
+
+/// At the end of the included file entered last, warn, as Clang does (WARN_PRAGMA_PACK), if it
+/// left the state other than it found it: `the current #pragma pack alignment value is modified
+/// in the included file` at the #include, with the note `previous '#pragma pack' directive that
+/// modifies alignment is here` at the pragma that gave the value.
+///
+/// \param pp The state (must not be NULL), inside an included file.
+/// \param sm Receives the warning (must not be NULL).
+/// \param includeLoc Where the #include names the file.
+void PragmaPack_includeLeft(PragmaPack *pp, SourceMgr *sm, SMLoc includeLoc);
 
 /// \param pp The state (must not be NULL).
 /// \return the current value: 0 for no packing, else 1, 2, 4, 8 or 16.

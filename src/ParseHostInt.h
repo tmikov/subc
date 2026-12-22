@@ -10,7 +10,7 @@
 /// - Hexadecimal integers (0x/0X prefix)
 /// - Octal integers (0 prefix)
 /// - Binary integers (0b/0B prefix), a GNU extension that C23 adopted, accepted as Clang accepts
-///   it in C11, without a diagnostic
+///   it in C11
 /// - Integer suffixes (u/U for unsigned, l/L for long, ll/LL for long long)
 ///
 /// The parser validates integer literals and reports errors through SourceMgr,
@@ -47,6 +47,10 @@ typedef struct ParsedInt {
 /// suffix; for example `18446744073709551615` succeeds. Choosing the C type of the constant, and
 /// diagnosing a value that is too large for the type its suffix allows, is left to the caller,
 /// which uses \c radix, \c u and \c lc of the result.
+///
+/// A binary prefix followed by a binary digit is Clang's extension warning
+/// WARN_GNU_BINARY_LITERAL, `binary integer literals are a GNU extension`, at the start of the
+/// constant (dropped by default, see WarningKind), whether or not the rest is well-formed.
 ///
 /// These are reported as errors through \p sm:
 /// - an empty range, a range that is only a suffix (`ul`), or one that doesn't start with a digit

@@ -530,6 +530,36 @@ static void test_allow_too_large(void) {
   expectErrorRange("18446744073709551616abc", "integer literal is too large", 0, 20);
 }
 
+/// A binary prefix followed by a binary digit is an extension, reported under -pedantic at the
+/// constant; a prefix without one is not.
+static void test_binary_extension(void) {
+  static const struct {
+    const char *src;
+    bool warns;
+  } rows[] = {
+      {"0b1", true},
+      {"0B0u", true},
+      {"0b12", true},
+      {"0b", false},
+      {"0b2", false},
+      {"0x1b", false},
+      {"11", false},
+  };
+  for (size_t i = 0; i < sizeof(rows) / sizeof(rows[0]); ++i) {
+    TestSourceMgr tsm;
+    TestSourceMgr_init(&tsm);
+    TestSourceMgr_setSource(&tsm, rows[i].src, "test.c");
+    SourceMgr_setPedantic(&tsm.sm, true, false);
+    ParsedInt pi;
+    ParseHostInt_parse(&tsm.sm, TestSourceMgr_getSourceRange(&tsm), &pi);
+    TEST_ASSERT(
+        TestSourceMgr_hasWarningAt(&tsm, 1, 1, "binary integer literals are a GNU extension") ==
+            rows[i].warns,
+        "the extension warning");
+    TestSourceMgr_done(&tsm);
+  }
+}
+
 int test_parsehostint_main(void) {
   printf("Testing ParseHostInt...\n");
 
@@ -550,6 +580,7 @@ int test_parsehostint_main(void) {
   test_control_bytes();
   test_mixed_case_suffixes();
   test_allow_too_large();
+  test_binary_extension();
 
   printf("All ParseHostInt tests passed!\n");
   return 0;

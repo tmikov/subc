@@ -202,6 +202,8 @@ typedef struct PPIncludeEntry {
   PPGuardState guardState;
   /// The guard macro of the including file (PP::guardMacro_).
   UniqString *guardMacro;
+  /// Where the #include that entered the file names it (PPIncludeObserver::left).
+  SMLoc includeLoc;
 } PPIncludeEntry;
 
 /// Read the next token of the source buffer, executing the directives and skipping blank lines

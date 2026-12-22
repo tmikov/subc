@@ -92,6 +92,32 @@ typedef struct PPIncludeHandler {
   bool (*load)(void *context, const PPIncludeFile *file, BufferZ *content, const char **error);
 } PPIncludeHandler;
 
+/// Told when the preprocessor enters an included file and when it leaves one: for a compiler
+/// whose state is compared around each #include, as `#pragma pack` is. An #include that enters
+/// no file (a guarded one, one that is not found) tells it nothing.
+typedef struct PPIncludeObserver {
+  /// Passed to both functions.
+  void *context;
+  /// Called when an included file has been entered, before any token of it is read.
+  ///
+  /// \param context The observer's context.
+  void (*entered)(void *context);
+  /// Called when an included file has ended, before anything after its #include is read.
+  ///
+  /// \param context The observer's context.
+  /// \param includeLoc Where the #include names the file: the start of the header name, or of
+  ///   the macro that gives it.
+  void (*left)(void *context, SMLoc includeLoc);
+} PPIncludeObserver;
+
+/// Set or remove the observer of included files: the struct is copied. It must be set before the
+/// first included file is entered, so that every file it is told to have left was entered first.
+///
+/// \param pp The preprocessor (must not be NULL).
+/// \param observer The observer, with both functions set, or NULL for none. Its context must stay
+///   valid until the observer is removed or PP_done().
+void PP_setIncludeObserver(PP *pp, const PPIncludeObserver *observer);
+
 /// Set the handler: the struct is copied. May be called only before the first PP_start() or
 /// PP_startFile(), like PP_setDateTime(). Without a handler, no #include finds its file.
 ///

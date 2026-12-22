@@ -9,6 +9,18 @@
 #include <assert.h>
 #include <string.h>
 
+/// PPIncludeObserver::entered of the parser: \p context is the Parser.
+static void includeEntered(void *context) {
+  Parser *p = context;
+  PragmaPack_includeEntered(&p->sema_->pack);
+}
+
+/// PPIncludeObserver::left of the parser: \p context is the Parser.
+static void includeLeft(void *context, SMLoc includeLoc) {
+  Parser *p = context;
+  PragmaPack_includeLeft(&p->sema_->pack, p->sm_, includeLoc);
+}
+
 void Parser_init(Parser *p, TokenStream *ts, Sema *sema) {
   memset(p, 0, sizeof(*p));
   p->ts_ = ts;
@@ -16,6 +28,10 @@ void Parser_init(Parser *p, TokenStream *ts, Sema *sema) {
   p->sm_ = sema->sm;
   p->eof_.kind = TOK_EOF;
   TokenStream_setDeferNumbers(ts, true);
+  // `#pragma pack` is compared around each #include.
+  PP_setIncludeObserver(
+      TokenStream_getPP(ts),
+      &(PPIncludeObserver){.context = p, .entered = includeEntered, .left = includeLeft});
   GrowableBuffer_init(&p->chunks_, 16 * sizeof(DeclChunk));
   GrowableBuffer_init(&p->pointers_, 8 * sizeof(DeclChunk));
   GrowableBuffer_init(&p->params_, 16 * sizeof(Decl *));
@@ -33,6 +49,7 @@ void Parser_init(Parser *p, TokenStream *ts, Sema *sema) {
 }
 
 void Parser_done(Parser *p) {
+  PP_setIncludeObserver(TokenStream_getPP(p->ts_), NULL);
   GrowableBuffer_done(&p->chunks_);
   GrowableBuffer_done(&p->pointers_);
   GrowableBuffer_done(&p->params_);
