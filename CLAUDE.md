@@ -252,7 +252,15 @@ cmake --build cmake-build-debug --target gen-templates
   Clang's on macOS). `expected.txt` is the output of `utils/measure-layout.py`: never edit it by
   hand; edit `fixtures.txt` and regenerate it. `check_parser_layouts.py` turns every fixture
   into C with `_Static_assert`s on its layout and checks it with `subc -fsyntax-only` on the
-  four targets (the ctest test `layout_fixtures_parsed`).
+  four targets (the ctest test `layout_fixtures_parsed`). `check_layout_assertions.py` appends
+  subc's layout assertions (`-Xsubc-layout-asserts`) of every fixture and of the inputs of the
+  `layout-asserts*` FileCheck tests to their text preprocessed by `subc -E` and compiles them
+  with each reference compiler the host has, chosen by its predefined macros (GCC and Clang on
+  Linux, Clang on a Mac); a failed assertion must be a difference between GCC and Clang that
+  `expected.txt` (or the input's `LAYOUT-DIFFERS:` lines) records, on the side that is not the
+  target's reference (the ctest test `layout_assertions_compiled`).
+  `test_check_layout_assertions.py` tests it with `fake_layout_tools.py`, which plays subc and
+  the compilers (the ctest test `layout_assertions_script`).
 - `tests/consteval/` - `cases.txt`, constant operations (an operator, its operand type and its
   operands) in a line-based format (described in `utils/measure-consteval.py`), hand-written
   from the facts first, then generated; and `expected.txt`, the same cases with the value, the
