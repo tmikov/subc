@@ -205,7 +205,8 @@ static void testArrays(CompatFixture *f) {
 }
 
 /// Variable length arrays: compatible with any array of a compatible element; the composite
-/// prefers a constant bound, then a variable one (the one preferred of two), then `[*]`.
+/// prefers a constant bound, then a variable one or `[*]` (the one preferred of two, as Clang 18
+/// keeps it).
 ///
 /// \param f The fixture.
 static void testVla(CompatFixture *f) {
@@ -219,8 +220,9 @@ static void testVla(CompatFixture *f) {
   expectComposite(&f->tt, v1, i3, i3);
   expectComposite(&f->tt, i3, v1, i3);
   expectCompatible(ptr(f, v1), ptr(f, star), true);
-  expectComposite(&f->tt, ptr(f, v1), ptr(f, star), ptr(f, v1));
+  expectComposite(&f->tt, ptr(f, v1), ptr(f, star), ptr(f, star));
   expectComposite(&f->tt, ptr(f, star), ptr(f, v1), ptr(f, v1));
+  expectComposite(&f->tt, arrayOf(f, v1, 2), arrayOf(f, star, 2), arrayOf(f, star, 2));
   expectComposite(&f->tt, v1, v2, v2);
   expectComposite(&f->tt, v2, v1, v1);
   expectComposite(&f->tt, v1, iu, v1);

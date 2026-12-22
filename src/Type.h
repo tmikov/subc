@@ -158,6 +158,14 @@ typedef struct EnumValue {
   bool isUnsigned;
 } EnumValue;
 
+/// Append the size expression of a variable length array to \p out, as Clang prints it in the
+/// spelling of a type (`n + 1` in `int (*)[n + 1]`).
+///
+/// \param sizeExpr The size expression given to TypeTable_array() (never NULL).
+/// \param ctx The context given to TypeTable_setSizeExprPrinter().
+/// \param out Receives the text (initialized, never NULL).
+typedef void (*TypeSizeExprPrinter)(const void *sizeExpr, void *ctx, StringBuffer *out);
+
 /// The types of one compilation. All fields are private.
 typedef struct TypeTable {
   /// The target whose sizes and alignments the types have.
@@ -181,6 +189,10 @@ typedef struct TypeTable {
   /// For tests: whether every structure hash is the same key of \c unique_ (see
   /// TypeTable_setDegenerateHash()).
   bool degenerateHash_;
+  /// Spells the bound of a variable length array (see TypeTable_setSizeExprPrinter()), or NULL.
+  TypeSizeExprPrinter sizeExprPrinter_;
+  /// The context given to \c sizeExprPrinter_.
+  void *sizeExprPrinterCtx_;
 } TypeTable;
 
 /// Initialize a table with the built-in types of \p target.
@@ -202,6 +214,15 @@ void TypeTable_done(TypeTable *tt);
 /// \param tt The table (must not be NULL).
 /// \return the target of the table.
 const Target *TypeTable_target(const TypeTable *tt);
+
+/// Give the table what spells the size expressions of its variable length arrays, which it holds
+/// as opaque pointers (see TypeTable_array()), so that QualType_print() spells their bounds as
+/// Clang does. Without it a variable bound is spelled `*`.
+///
+/// \param tt The table (must not be NULL).
+/// \param printer Appends the text of a size expression, or NULL for none.
+/// \param ctx Given to \p printer.
+void TypeTable_setSizeExprPrinter(TypeTable *tt, TypeSizeExprPrinter printer, void *ctx);
 
 /// \param tt The table (must not be NULL).
 /// \param kind A kind from TY_VOID to TY_LDOUBLE.
@@ -471,12 +492,12 @@ bool QualType_compatibilityHashes(QualType t, uint64_t *full, uint64_t *reduced)
 
 /// The composite type of two compatible types (C11 6.2.7p3), canonical (without typedef
 /// sugar), with \p b preferred where C11 leaves a choice, as Clang 18 merges types. An array
-/// has the constant bound of either, else the variable bound of either (\p b's of two), else
-/// `[*]` if either has it; a block pointer is to the composite function type; a function has the
-/// prototype of either, with the composite parameter types (of a transparent union and a type
-/// compatible with one of its members, the composite of that type and the member's, as in Clang);
-/// the parts are composite types; of an enumeration and its compatible integer type, the integer
-/// type.
+/// has the constant bound of either, else the variable or `[*]` bound of either (\p b's of two:
+/// `[*]` and `[n]` give `[*]` if \p b has it), else an unknown bound; a block pointer is to the
+/// composite function type; a function has the prototype of either, with the composite parameter
+/// types (of a transparent union and a type compatible with one of its members, the composite of
+/// that type and the member's, as in Clang); the parts are composite types; of an enumeration and
+/// its compatible integer type, the integer type.
 ///
 /// The order decides alignment, which Clang keeps as sugar and so takes from the side it keeps:
 /// when \p a and \p b are the same type apart from the alignment `aligned` typedefs gave them,
@@ -933,8 +954,8 @@ unsigned TypeTable_objectAlign(TypeTable *tt, QualType t, unsigned alignedAttr, 
 /// `const int *`, `size_t`, `int (*)(char)`, `struct S`, `int[3]`, `_Complex float`. A TY_ALIGNED
 /// type is spelled as its underlying type. An anonymous record or enumeration is `struct (unnamed
 /// struct at t.c:1:8)` where TagType_setWhere() gave it a place, else `struct (unnamed struct)`.
-/// The bound of a variable length
-/// array is spelled `*`, as the table does not know its expression.
+/// The bound of a variable length array is spelled as its expression (see
+/// TypeTable_setSizeExprPrinter()), that of a `[*]` array `*`.
 ///
 /// \param t A type.
 /// \param out Receives the text (initialized, must not be NULL).

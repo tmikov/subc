@@ -479,7 +479,8 @@ typedef struct DeclRow {
   const char *src;
   /// PARSER_FIXTURE_* bits.
   unsigned flags;
-  /// The type of `a`, as QualType_print() spells it (`*` for a variable bound).
+  /// The type of `a`, as QualType_print() spells it (Clang's AST: a variable bound spelled as its
+  /// expression).
   const char *type;
   /// Whether the declaration of `a` is invalid.
   bool invalid;
@@ -501,7 +502,7 @@ static void testArrayDeclarations(void) {
        "warning 1:5 variable length array folded to constant array as an extension"},
       {"int a[1 / 0];",
        0,
-       "int[*]",
+       "int[1 / 0]",
        true,
        "error 1:5 variable length array declaration not allowed at file scope"},
       {"int a[-1];", 0, "int", true, "error 1:7 'a' declared as an array with a negative size"},
@@ -527,12 +528,12 @@ static void testArrayDeclarations(void) {
        "warning 1:13 variable length array folded to constant array as an extension"},
       {"typedef int a[(int)(1.0 + 1.0) - 5];",
        0,
-       "int[*]",
+       "int[(int)(1. + 1.) - 5]",
        true,
        "error 1:13 array size is negative"},
       {"typedef int a[1 / 0];",
        0,
-       "int[*]",
+       "int[1 / 0]",
        true,
        "error 1:13 variable length array declaration not allowed at file scope"},
       {"int (*a)[(int)(1.0 + 1.0)];",
@@ -542,7 +543,7 @@ static void testArrayDeclarations(void) {
        "warning 1:7 variable length array folded to constant array as an extension"},
       {"int (*a)[1 / 0];",
        0,
-       "int (*)[*]",
+       "int (*)[1 / 0]",
        true,
        "error 1:7 variably modified type declaration not allowed at file scope"},
       {"int a[2][(int)(1.0 + 1.0)];",
@@ -568,12 +569,12 @@ static void testArrayDeclarations(void) {
        "array folded to constant array as an extension"},
       {"int a[2][1 / 0];",
        0,
-       "int[2][*]",
+       "int[2][1 / 0]",
        true,
        "error 1:5 variable length array declaration not allowed at file scope"},
       {"int (*a[2])[1 / 0];",
        0,
-       "int (*[2])[*]",
+       "int (*[2])[1 / 0]",
        true,
        "error 1:7 variably modified type declaration not allowed at file scope"},
       {"extern int a[2]; int a[(int)(1.0 + 1.0)];",
@@ -583,13 +584,13 @@ static void testArrayDeclarations(void) {
        "warning 1:22 variable length array folded to constant array as an extension"},
       {"int (*a(void))[(int)(1.0 + 1.0)];",
        0,
-       "int (*(void))[*]",
+       "int (*(void))[(int)(1. + 1.)]",
        true,
        "error 1:7 function declaration cannot have variably modified type"},
-      {"void a(int p[(int)(1.0 + 1.0)][1 / 0]);", 0, "void (int (*)[*])", false, ""},
+      {"void a(int p[(int)(1.0 + 1.0)][1 / 0]);", 0, "void (int (*)[1 / 0])", false, ""},
       {"int a[sizeof(int[(int)(1.0 + 1.0)])];",
        0,
-       "int[*]",
+       "int[sizeof(int[(int)(1. + 1.)])]",
        true,
        "error 1:5 variable length array declaration not allowed at file scope"},
   };

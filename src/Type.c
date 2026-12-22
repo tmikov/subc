@@ -265,6 +265,11 @@ static const Type *newScalar(TypeTable *tt, TypeKind kind, uint64_t size, unsign
   return t;
 }
 
+void TypeTable_setSizeExprPrinter(TypeTable *tt, TypeSizeExprPrinter printer, void *ctx) {
+  tt->sizeExprPrinter_ = printer;
+  tt->sizeExprPrinterCtx_ = ctx;
+}
+
 void TypeTable_init(TypeTable *tt, const Target *target, BumpAlloc *alloc, StringTable *strings) {
   memset(tt, 0, sizeof(*tt));
   tt->target_ = target;

@@ -77,6 +77,15 @@ typedef __typeof__(&ov) W5;
 typedef __typeof__(ov(1)) W6; typedef struct Z W6;
 typedef __typeof__(__builtin_expect) W7;
 typedef __typeof__(__builtin_expect(1, 0)) W8; typedef struct Z W8;
+// In the prototype of a function: of a parameter named in a later parameter's type or bound,
+// and of an expression of a variable length array type (shown by initializing an `int`).
+void q1(int n, __typeof__(n) a[n]); int u1 = q1;
+void q2(int n, int (*p)[n], __typeof__(*p) b, __typeof__(p) c); int u2 = q2;
+void q3(int n, int (*p)[n], __typeof__(*p) *b, int (*c)[sizeof(__typeof__(*p))]); int u3 = q3;
+void q4(int n, int a[sizeof(__typeof__(n))], int (*b)[sizeof(__typeof__(int[n]))]); int u4 = q4;
+void q5(int n, __typeof__(int[n]) *p, __typeof__((int (*)[n])0) q); int u5 = q5;
+void q6(int n, int (*p)[n], __typeof__(p[0][0]) e, __typeof__(&*p) f); int u6 = q6;
+void q7(int n, int (*p)[n], __typeof__(n = 1) *g, int (*h)[sizeof(__typeof__(n++))]); int u7 = q7;
 
 // CHECK: {{^}}BEGIN{{$}}
 // CHECK-NEXT: {{^}}== --target=x86_64-linux-gnu{{$}}
@@ -200,6 +209,20 @@ typedef __typeof__(__builtin_expect(1, 0)) W8; typedef struct Z W8;
 // CHECK-NEXT: {{.*}}.c:78:19: error: builtin functions must be directly called
 // CHECK-NEXT: {{.*}}.c:79:65: error: typedef redefinition with different types ('struct Z' vs 'typeof (__builtin_expect(1, 0))' (aka 'long'))
 // CHECK-NEXT: {{.*}}.c:79:44: note: previous definition is here
+// CHECK-NEXT: {{.*}}.c:82:41: error: incompatible pointer to integer conversion initializing 'int' with an expression of type 'void (int, typeof (n) *)' (aka 'void (int, int *)')
+// CHECK-NEXT: {{.*}}.c:82:46: error: initializer element is not a compile-time constant
+// CHECK-NEXT: {{.*}}.c:83:69: error: incompatible pointer to integer conversion initializing 'int' with an expression of type 'void (int, int (*)[n], int *, typeof (p))' (aka 'void (int, int (*)[n], int *, int (*)[n])')
+// CHECK-NEXT: {{.*}}.c:83:74: error: initializer element is not a compile-time constant
+// CHECK-NEXT: {{.*}}.c:84:87: error: incompatible pointer to integer conversion initializing 'int' with an expression of type 'void (int, int (*)[n], typeof (*p) *, int (*)[sizeof(typeof (*p))])' (aka 'void (int, int (*)[n], int (*)[n], int (*)[sizeof(typeof (*p))])')
+// CHECK-NEXT: {{.*}}.c:84:92: error: initializer element is not a compile-time constant
+// CHECK-NEXT: {{.*}}.c:85:89: error: incompatible pointer to integer conversion initializing 'int' with an expression of type 'void (int, int *, int (*)[sizeof(typeof(int[n]))])'
+// CHECK-NEXT: {{.*}}.c:85:94: error: initializer element is not a compile-time constant
+// CHECK-NEXT: {{.*}}.c:86:73: error: incompatible pointer to integer conversion initializing 'int' with an expression of type 'void (int, typeof(int[n]) *, typeof ((int (*)[n])0))' (aka 'void (int, int (*)[n], int (*)[n])')
+// CHECK-NEXT: {{.*}}.c:86:78: error: initializer element is not a compile-time constant
+// CHECK-NEXT: {{.*}}.c:87:76: error: incompatible pointer to integer conversion initializing 'int' with an expression of type 'void (int, int (*)[n], typeof (p[0][0]), typeof (&*p))' (aka 'void (int, int (*)[n], int, int (*)[n])')
+// CHECK-NEXT: {{.*}}.c:87:81: error: initializer element is not a compile-time constant
+// CHECK-NEXT: {{.*}}.c:88:91: error: incompatible pointer to integer conversion initializing 'int' with an expression of type 'void (int, int (*)[n], typeof (n = 1) *, int (*)[4])' (aka 'void (int, int (*)[n], int *, int (*)[4])')
+// CHECK-NEXT: {{.*}}.c:88:96: error: initializer element is not a compile-time constant
 // CHECK-NEXT: {{^}}== --target=x86_64-linux-gnu -pedantic{{$}}
 // CHECK-NEXT: {{.*}}.c:9:45: error: typedef redefinition with different types ('struct Z' vs 'typeof (&a)' (aka 'int (*)[3]'))
 // CHECK-NEXT: {{.*}}.c:9:24: note: previous definition is here
@@ -321,4 +344,18 @@ typedef __typeof__(__builtin_expect(1, 0)) W8; typedef struct Z W8;
 // CHECK-NEXT: {{.*}}.c:78:19: error: builtin functions must be directly called
 // CHECK-NEXT: {{.*}}.c:79:65: error: typedef redefinition with different types ('struct Z' vs 'typeof (__builtin_expect(1, 0))' (aka 'long'))
 // CHECK-NEXT: {{.*}}.c:79:44: note: previous definition is here
+// CHECK-NEXT: {{.*}}.c:82:41: error: incompatible pointer to integer conversion initializing 'int' with an expression of type 'void (int, typeof (n) *)' (aka 'void (int, int *)')
+// CHECK-NEXT: {{.*}}.c:82:46: error: initializer element is not a compile-time constant
+// CHECK-NEXT: {{.*}}.c:83:69: error: incompatible pointer to integer conversion initializing 'int' with an expression of type 'void (int, int (*)[n], int *, typeof (p))' (aka 'void (int, int (*)[n], int *, int (*)[n])')
+// CHECK-NEXT: {{.*}}.c:83:74: error: initializer element is not a compile-time constant
+// CHECK-NEXT: {{.*}}.c:84:87: error: incompatible pointer to integer conversion initializing 'int' with an expression of type 'void (int, int (*)[n], typeof (*p) *, int (*)[sizeof(typeof (*p))])' (aka 'void (int, int (*)[n], int (*)[n], int (*)[sizeof(typeof (*p))])')
+// CHECK-NEXT: {{.*}}.c:84:92: error: initializer element is not a compile-time constant
+// CHECK-NEXT: {{.*}}.c:85:89: error: incompatible pointer to integer conversion initializing 'int' with an expression of type 'void (int, int *, int (*)[sizeof(typeof(int[n]))])'
+// CHECK-NEXT: {{.*}}.c:85:94: error: initializer element is not a compile-time constant
+// CHECK-NEXT: {{.*}}.c:86:73: error: incompatible pointer to integer conversion initializing 'int' with an expression of type 'void (int, typeof(int[n]) *, typeof ((int (*)[n])0))' (aka 'void (int, int (*)[n], int (*)[n])')
+// CHECK-NEXT: {{.*}}.c:86:78: error: initializer element is not a compile-time constant
+// CHECK-NEXT: {{.*}}.c:87:76: error: incompatible pointer to integer conversion initializing 'int' with an expression of type 'void (int, int (*)[n], typeof (p[0][0]), typeof (&*p))' (aka 'void (int, int (*)[n], int, int (*)[n])')
+// CHECK-NEXT: {{.*}}.c:87:81: error: initializer element is not a compile-time constant
+// CHECK-NEXT: {{.*}}.c:88:91: error: incompatible pointer to integer conversion initializing 'int' with an expression of type 'void (int, int (*)[n], typeof (n = 1) *, int (*)[4])' (aka 'void (int, int (*)[n], int *, int (*)[4])')
+// CHECK-NEXT: {{.*}}.c:88:96: error: initializer element is not a compile-time constant
 // CHECK-NEXT: {{^}}END{{$}}

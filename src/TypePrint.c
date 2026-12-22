@@ -181,6 +181,22 @@ static void printParams(Printer *p, const Type *f, StringBuffer *decl) {
   StringBuffer_pushBack(decl, ')');
 }
 
+/// Append the brackets of a `[*]` array or a variable length array to \p decl: `[*]`, or the
+/// size expression as the table's printer spells it (see TypeTable_setSizeExprPrinter()).
+///
+/// \param a An ARRAY_BOUND_STAR or ARRAY_BOUND_VARIABLE array type.
+/// \param decl Receives the text.
+static void printVariableBound(const Type *a, StringBuffer *decl) {
+  const TypeTable *tt = a->u.array.table;
+  if (a->u.array.bound != ARRAY_BOUND_VARIABLE || !a->u.array.sizeExpr || !tt->sizeExprPrinter_) {
+    StringBuffer_append(decl, "[*]");
+    return;
+  }
+  StringBuffer_pushBack(decl, '[');
+  tt->sizeExprPrinter_(a->u.array.sizeExpr, tt->sizeExprPrinterCtx_, decl);
+  StringBuffer_pushBack(decl, ']');
+}
+
 static void printType(Printer *p, QualType t, StringBuffer *decl, StringBuffer *out) {
   for (;;) {
     t = printedType(p, t, true);
@@ -210,7 +226,7 @@ static void printType(Printer *p, QualType t, StringBuffer *decl, StringBuffer *
       else if (a->u.array.bound == ARRAY_BOUND_UNKNOWN)
         StringBuffer_append(decl, "[]");
       else
-        StringBuffer_append(decl, "[*]");
+        printVariableBound(a, decl);
       // A qualifier of an array type (from a typedef) belongs to the element.
       t = (QualType){a->u.array.elem.type, a->u.array.elem.quals | t.quals};
       continue;

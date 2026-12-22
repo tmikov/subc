@@ -63,6 +63,16 @@ static QualType builtin(TypeFixture *f, TypeKind kind) {
   return TypeTable_builtin(&f->tt, kind);
 }
 
+/// A TypeSizeExprPrinter for tests: `expr`, the int the size expression points to, and the
+/// context, a string.
+///
+/// \param sizeExpr Points to an int.
+/// \param ctx A string.
+/// \param out Receives the text.
+static void printFakeSizeExpr(const void *sizeExpr, void *ctx, StringBuffer *out) {
+  StringBuffer_appendSprintf(out, "expr %d %s", *(const int *)sizeExpr, (const char *)ctx);
+}
+
 /// Check that QualType_print() spells \p t as \p expected.
 ///
 /// \param t The type.
@@ -781,9 +791,21 @@ static void testPrint(void) {
   QualType ppF = TypeTable_pointer(&f.tt, TypeTable_pointer(&f.tt, fnT));
   expectQuoted(ppF, "'F **' (aka 'int (**)(char)')");
   int e = 0;
-  expectPrint(
-      TypeTable_pointer(&f.tt, TypeTable_array(&f.tt, intT, ARRAY_BOUND_VARIABLE, 0, &e)),
-      "int (*)[*]");
+  QualType vla = TypeTable_array(&f.tt, intT, ARRAY_BOUND_VARIABLE, 0, &e);
+  expectPrint(TypeTable_pointer(&f.tt, vla), "int (*)[*]");
+  // With a printer of size expressions, the bound of a variable length array is its expression
+  // (`[*]` stays `[*]`), in the canonical spelling too.
+  char ctx[] = "ctx";
+  TypeTable_setSizeExprPrinter(&f.tt, printFakeSizeExpr, ctx);
+  QualType vla2 = TypeTable_array(&f.tt, intT, ARRAY_BOUND_VARIABLE, 0, &e);
+  QualType star2 = TypeTable_array(&f.tt, vla2, ARRAY_BOUND_STAR, 0, NULL);
+  expectPrint(TypeTable_pointer(&f.tt, star2), "int (*)[*][expr 0 ctx]");
+  expectPrint(TypeTable_pointer(&f.tt, vla), "int (*)[expr 0 ctx]");
+  QualType iT = TypeTable_typedef(&f.tt, name(&f, "I"), intT, 0);
+  QualType vlaOfI = TypeTable_array(&f.tt, iT, ARRAY_BOUND_VARIABLE, 0, &e);
+  expectQuoted(TypeTable_pointer(&f.tt, vlaOfI), "'I (*)[expr 0 ctx]' (aka 'int (*)[expr 0 ctx]')");
+  TypeTable_setSizeExprPrinter(&f.tt, NULL, NULL);
+  expectPrint(TypeTable_pointer(&f.tt, vla), "int (*)[*]");
 
   // `_Float16` and block pointers, as Clang 18 spells them.
   QualType half = builtin(&f, TY_FLOAT16);

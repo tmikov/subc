@@ -294,13 +294,13 @@ static QualType composite(TypeTable *tt, QualType a, QualType b);
 
 /// \param bound The bound of an array.
 /// \return how strongly the bound decides the bound of a composite array type (C11 6.2.7p3):
-///   a constant bound most, then a variable one, then `[*]`, then an unknown one.
+///   a constant bound most, then a variable one or `[*]` alike (Clang 18 makes both a variable
+///   array type and keeps the preferred side of two), then an unknown one.
 static unsigned boundRank(ArrayBound bound) {
   switch (bound) {
   case ARRAY_BOUND_CONSTANT:
-    return 3;
-  case ARRAY_BOUND_VARIABLE:
     return 2;
+  case ARRAY_BOUND_VARIABLE:
   case ARRAY_BOUND_STAR:
     return 1;
   case ARRAY_BOUND_UNKNOWN:

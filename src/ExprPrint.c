@@ -640,6 +640,10 @@ void Expr_print(const Expr *e, TypeTable *tt, bool canonicalTypes, StringBuffer 
   GrowableBuffer_done(&stack);
 }
 
+void Expr_printArrayBound(const void *sizeExpr, void *tt, StringBuffer *out) {
+  Expr_print(sizeExpr, tt, false, out);
+}
+
 static void printStack(GrowableBuffer *st, TypeTable *tt, bool canonicalTypes, StringBuffer *out) {
   while (st->used) {
     st->used -= sizeof(PrintItem);

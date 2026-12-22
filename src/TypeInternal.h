@@ -37,7 +37,7 @@ typedef struct Type {
     } pointer;
     /// TY_ARRAY.
     struct {
-      /// The table that made it, to make its qualified forms.
+      /// The table that made it, to make its qualified forms and spell its bound.
       TypeTable *table;
       /// The element type, sugar and qualifiers kept.
       QualType elem;

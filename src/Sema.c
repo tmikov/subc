@@ -57,6 +57,7 @@ void Sema_init(
   s->initItemsChecked = 0;
   Sema_initTags(s);
   s->builtinDecls_ = NULL;
+  TypeTable_setSizeExprPrinter(types, Expr_printArrayBound, types);
   // Clang declares these first, in this order (`-ast-dump`).
   declareBuiltinTypedef(s, "__int128_t", TypeTable_int128Typedef(types, false));
   declareBuiltinTypedef(s, "__uint128_t", TypeTable_int128Typedef(types, true));

@@ -640,6 +640,15 @@ const RecordMember *Expr_bitField(const Expr *e);
 /// \param out Receives the text (initialized, must not be NULL).
 void Expr_print(const Expr *e, TypeTable *tt, bool canonicalTypes, StringBuffer *out);
 
+/// Spell the bound of a variable length array as Clang spells it in a type (`n + 1` in
+/// `int (*)[n + 1]`): its expression (see Expr_print()). A TypeSizeExprPrinter, given to the
+/// compilation's types by Sema_init().
+///
+/// \param sizeExpr The size expression of the array (an Expr, must not be NULL).
+/// \param tt The types of the compilation (a TypeTable, must not be NULL).
+/// \param out Receives the text (initialized, must not be NULL).
+void Expr_printArrayBound(const void *sizeExpr, void *tt, StringBuffer *out);
+
 /// Allocate a node of kind \p kind in \p alloc with the room its member of Expr::u needs, its
 /// kind, type, category (VALUE_RVALUE), range and location set. The member of Expr::u is left
 /// for the caller to set.
