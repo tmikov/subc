@@ -294,6 +294,26 @@ def case_input_file_negative(c: Case) -> None:
     check(not any("aarch64" in l and "x86" in l for l in c.compiled()), "negative: not compiled")
 
 
+def case_input_file_mixed(c: Case) -> None:
+    # A positive and a negative run of one file: each is checked as it is (the fake subc fails
+    # on -DFAIL), the positive one's assertions compiled.
+    runs = ("// RUN: %subc --target=x86_64-linux-gnu -Xsubc-layout-asserts %s\n"
+            "// RUN: ! %subc --target=x86_64-linux-gnu -DFAIL -Xsubc-layout-asserts %s\n")
+    path = c.write_input(runs + "struct S { int x; };\n")
+    p = c.run(inputs=[path])
+    expect_ok(c, "a positive and a negative run of one file", p,
+              "10 inputs (5 expected errors), 20 assertions")
+    # The same options in a positive and a negative run are two runs.
+    path = c.write_input(
+        runs + "// RUN: ! %subc --target=x86_64-linux-gnu -Xsubc-layout-asserts %s\n"
+        "struct S { int x; };\n")
+    p = c.run(inputs=[path])
+    expect_failed(c, "the same run positive and negative", p,
+                  f"FAIL {path} --target=x86_64-linux-gnu: subc reports no error where one is "
+                  "expected\n",
+                  "11 inputs (6 expected errors), 20 assertions")
+
+
 def case_input_file_without_target(c: Case) -> None:
     path = c.write_input("// RUN: %subc -fsyntax-only %s\n")
     p = c.run(inputs=[path])
@@ -461,6 +481,7 @@ CASES = [
     ("mac_without_reference", case_mac_without_reference),
     ("input_file", case_input_file),
     ("input_file_negative", case_input_file_negative),
+    ("input_file_mixed", case_input_file_mixed),
     ("input_file_without_target", case_input_file_without_target),
     ("input_options", case_input_options),
     ("input_unsupported_option", case_input_unsupported_option),

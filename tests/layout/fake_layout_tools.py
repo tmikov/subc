@@ -8,7 +8,8 @@ Usage: fake_layout_tools.py --fake-name=NAME <options> FILE
 NAME `subc`: with -E it prints FILE after a line marker, then a line `// -DNAME` for each -D
 option; with -Xsubc-layout-asserts it prints the
 assertions' marker and the lines of FAKE_ASSERTS (by default those of DEFAULT_ASSERTS), status 0;
-but for a source that holds `fixture bad` an error and nothing else, status 1.
+but for a source that holds `fixture bad`, or with the option -DFAIL, an error and nothing else,
+status 1.
 
 Any other NAME is a compiler: gcc, cc, aarch64-linux-gnu-gcc, x86_64-linux-gnu-gcc or clang. What
 it is, `ARCH-SYSTEM-FAMILY` (`x86_64-linux-gcc`, `aarch64-apple-clang`, ...), comes from the
@@ -114,7 +115,7 @@ def subc(args):
     if mode == "subc-malformed":
         lines = lines + ["int not_an_assertion;"]
     status = 0
-    if "fixture bad" in text and mode != "subc-no-error":
+    if ("fixture bad" in text or "-DFAIL" in args) and mode != "subc-no-error":
         sys.stderr.write(f"{path}:1:1: error: a bad fixture\n")
         if mode != "subc-asserts-after-error":
             return 1

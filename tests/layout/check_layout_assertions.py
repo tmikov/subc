@@ -29,8 +29,9 @@ its argument joined or separate, `--sysroot=`, `-nostdinc`, `-nostdlibinc`, `-un
 `-mmacosx-version-min=`; `%S` is the file's directory). Its options
 that change nothing the check sees (`-fsyntax-only`, `-c`, `-Xsubc-layout-asserts`, `-w`,
 `-pedantic`, `-Wsystem-headers`, `-ferror-limit=`) are left out; any other fails the check.
-- A negative input (a fixture expected to be an error; a file whose `RUN:` line runs `! %subc`)
-  must give an error from subc and no assertion. Nothing is compiled.
+- A negative input (a fixture expected to be an error; a `%subc` of a `RUN:` line run as
+  `! %subc`, each `%subc` of a file on its own) must give an error from subc and no assertion.
+  Nothing is compiled.
 - A positive input must give no error from subc, and assertions: for a fixture, the `sizeof` and
   `_Alignof` of each structure, union, enumeration and typedef its expectations name and the
   `offsetof` of each member they give an offset; for a file, at least one.
@@ -374,16 +375,17 @@ def end_of_command(token):
 
 
 def subc_commands(run, directory):
-    """[(target or None, [options passed on], problem or None)] of each `%subc` of a RUN: line,
-    `%S` replaced by directory."""
+    """[(target or None, [options passed on], problem or None, negative)] of each `%subc` of a
+    RUN: line, `%S` replaced by directory; negative if it runs as `! %subc`."""
     try:
         tokens = shlex.split(run.replace("%S", directory))
     except ValueError as e:
-        return [(None, [], f"the RUN: line cannot be read: {e}")]
+        return [(None, [], f"the RUN: line cannot be read: {e}", False)]
     out = []
     for i, tok in enumerate(tokens):
-        if tok != "%subc":
+        if tok not in ("%subc", "!%subc"):
             continue
+        negative = tok == "!%subc" or (i > 0 and tokens[i - 1] == "!")
         target, options, problem = None, [], None
         j = i + 1
         while j < len(tokens) and not end_of_command(tokens[j]) and problem is None:
@@ -405,7 +407,7 @@ def subc_commands(run, directory):
                 pass
             else:
                 problem = f"the RUN: option {t!r} is not one the check passes on or leaves out"
-        out.append((target, options, problem))
+        out.append((target, options, problem, negative))
     return out
 
 
@@ -422,18 +424,19 @@ def file_inputs(paths):
             for c in subc_commands(r, directory):
                 if c not in commands:
                     commands.append(c)
-        negative = any(re.search(r"!\s*%subc", r) for r in runs)
         differs = {}
         for t, msg in re.findall(r"LAYOUT-DIFFERS:\s*(\S+)\s+(.*?)\s*$", text, re.M):
             differs.setdefault(t, set()).add(msg)
         inside = os.path.abspath(path).startswith(ROOT + os.sep)
         name = os.path.relpath(path, ROOT) if inside else path
         targeted = [c for c in commands if c[0] is not None or c[2] is not None]
-        for t, options, problem in targeted:
+        # A negative run compiles no assertion: it excuses nothing, nor keeps the others of its
+        # target from being checked for stale entries.
+        for t, options, problem, negative in targeted:
             out.append(Input(name, t, path, negative, None, differs.get(t, set()), options,
-                             problem, stale_check=True))
+                             problem, stale_check=not negative))
         if not targeted:
-            out.append(Input(name, None, path, negative, None, set()))
+            out.append(Input(name, None, path, any(c[3] for c in commands), None, set()))
     return out
 
 
