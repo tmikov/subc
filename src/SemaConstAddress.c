@@ -282,20 +282,18 @@ static void zeroValue(Evaluation *ev, QualType type, NodeResult *r) {
   ConstValue_convert(tt, &zero, type, &r->value, &d);
 }
 
-/// The value of a complex object with a braced initializer: `{}` is zero, `{x}` the real part (or
-/// the whole value, if \p x is complex), `{x, y}` the two parts.
-///
-/// \param ev The evaluation.
-/// \param list The initializer list, its values kept (see Sema_checkStaticInit()).
-/// \param type The complex type.
-/// \param r Receives the value.
-/// \return false if the evaluation kept no value of a part, or one cannot be converted.
-static bool complexOfParts(Evaluation *ev, const Init *list, QualType type, NodeResult *r) {
-  TypeTable *tt = ev->s->types;
+Init *SemaConst_unbracedPart(Init *part) {
+  while (part && part->kind == INIT_LIST && QualType_kind(part->type) != TY_COMPLEX)
+    part = Init_slot(part, 0);
+  return part;
+}
+
+bool SemaConst_complexOfList(TypeTable *tt, const Init *list, QualType type, ConstValue *out) {
   QualType partType = ComplexType_element(type);
   ConstValue parts[2];
   for (unsigned i = 0; i < 2; ++i) {
-    const Init *part = i < Init_entryCount(list) ? Init_slot(list, i) : NULL;
+    const Init *part =
+        SemaConst_unbracedPart(i < Init_entryCount(list) ? Init_slot(list, i) : NULL);
     ConstDetail d;
     SemaConst_startDetail(&d);
     ConstValue zero;
@@ -306,20 +304,23 @@ static bool complexOfParts(Evaluation *ev, const Init *list, QualType type, Node
         return false;
       v = part->value;
       if (QualType_kind(part->type) == TY_COMPLEX) {
-        r->hasValue = true;
-        r->value = *v;
-        r->value.type = type;
+        // The whole value, already converted to the list's type by the check of the list: only
+        // the sugar of the type changes.
+        assert(
+            QualType_isSame(QualType_unqualified(part->type), QualType_unqualified(type)) &&
+            "a complex part has the list's type");
+        *out = *v;
+        out->type = type;
         return true;
       }
     }
     if (ConstValue_convert(tt, v, partType, &parts[i], &d) != CONST_PROBLEM_NONE)
       return false;
   }
-  r->hasValue = true;
   if (QualType_isRealFloatingType(partType))
-    ConstValue_initComplexFloat(&r->value, tt, type, &parts[0].u.f, &parts[1].u.f);
+    ConstValue_initComplexFloat(out, tt, type, &parts[0].u.f, &parts[1].u.f);
   else
-    ConstValue_initComplexInt(&r->value, tt, type, parts[0].u.i, parts[1].u.i);
+    ConstValue_initComplexInt(out, tt, type, parts[0].u.i, parts[1].u.i);
   return true;
 }
 
@@ -541,7 +542,9 @@ static bool readInit(
     return false;
   }
   if (cur && cur->kind == INIT_LIST && QualType_kind(cur->type) == TY_COMPLEX) {
-    if (!complexOfParts(ev, cur, type, r))
+    if (SemaConst_complexOfList(ev->s->types, cur, type, &r->value))
+      r->hasValue = true;
+    else
       SemaConst_recordFailure(ev, evaluated, loc);
     return false;
   }

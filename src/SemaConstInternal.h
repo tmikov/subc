@@ -244,6 +244,23 @@ void SemaConst_noValue(NodeResult *r);
 /// \param a The address.
 void SemaConst_addressValue(NodeResult *r, QualType type, const ConstAddress *a);
 
+/// \param part An entry of the initializer list of a scalar or complex type (may be NULL).
+/// \return the expression in it, out of the braces of its own it may be in (`{{1}, {2}}`); NULL if
+///   there is none (SemaConstAddress.c).
+Init *SemaConst_unbracedPart(Init *part);
+
+/// The value of a complex object with a braced initializer: `{}` is zero, `{x}` the real part (or
+/// the whole value, if \p x is complex), `{x, y}` the two parts, each possibly in braces of its
+/// own (SemaConstAddress.c).
+///
+/// \param tt The type table.
+/// \param list The initializer list of a complex type, its values kept (see
+///   Sema_checkStaticInit()).
+/// \param type The complex type of the value, the list's or a sugared form of it.
+/// \param out Receives the value.
+/// \return false if the check of the list kept no value of a part, or one cannot be converted.
+bool SemaConst_complexOfList(TypeTable *tt, const Init *list, QualType type, ConstValue *out);
+
 /// Read the object at an address (Clang's handleLValueToRValueConversion()): a constant object
 /// with a constant initializer, a string literal, a compound literal, with Clang's notes when
 /// the read fails (SemaConstAddress.c).
