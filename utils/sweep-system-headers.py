@@ -104,8 +104,6 @@ sys.dont_write_bytecode = True
 # For the tests, which load this file as a module, and for the worker processes of --parse.
 sys.path.append(os.path.dirname(os.path.abspath(__file__)))
 
-import sweep_parse
-
 # The headers of the C library and of the kernel: the files at the top of a directory and
 # everything under the directories that they install. Other packages' directories are left out.
 DEFAULT_GLOBS = ["*.h"] + [f"{d}/**/*.h" for d in ("sys", "bits", "gnu", "net", "netinet", "arpa",
@@ -689,16 +687,24 @@ def parse_args(argv):
 
 def main(argv) -> int:
     """Run the sweep and return the exit status."""
+    args = parse_args(argv)
+    parser_mode = None
+    stops: Tuple[type, ...] = (SweepError,)
+    if args.parse:
+        # Only here: it loads utils/measure-layout.py too, and nothing else needs them.
+        import sweep_parse as parser_mode
+        stops += (parser_mode.SetupError,)
     try:
-        return sweep(parse_args(argv))
-    except (SweepError, sweep_parse.SetupError) as e:
+        return sweep(args, parser_mode)
+    except stops as e:
         print(e)
         print(f"SWEEP: FAILED ({e.reason})")
         return 1
 
 
-def sweep(args) -> int:
-    """Run the sweep with the parsed command line args and return the exit status."""
+def sweep(args, parser_mode) -> int:
+    """Run the sweep with the parsed command line args and return the exit status. parser_mode
+    is the module sweep_parse, or None without --parse."""
     patterns = args.glob if args.glob is not None else DEFAULT_GLOBS
     promised = set(read_list(args.promised)) if args.promised else set()
     expected = read_expected(args.expected) if args.expected else {}
@@ -709,7 +715,7 @@ def sweep(args) -> int:
         quote_dirs, dirs = search_list(args, empty) if args.native else ([], args.dir)
         args.quote_dirs = [os.path.abspath(d) for d in quote_dirs]
         args.dir = [os.path.abspath(d) for d in dirs]
-        parse = sweep_parse.ParseSweep(args, subc_base(args), empty, work) if args.parse else None
+        parse = parser_mode.ParseSweep(args, subc_base(args), empty, work) if parser_mode else None
         scan = args.scan if args.scan is not None else args.dir
         names = sorted(set(scanned_names(scan, patterns, args.exclude)) | promised
                        | set(expected) | (parse.recorded_headers() if parse else set()))
