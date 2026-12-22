@@ -138,7 +138,8 @@ def case_good(c: Case) -> None:
               "x86_64-linux-gnu: gcc, clang --target=x86_64-linux-gnu\n",
               "aarch64-linux-gnu: aarch64-linux-gnu-gcc, clang --target=aarch64-linux-gnu\n",
               "arm64-apple-macos: clang --target=arm64-apple-macos\n",
-              "8 inputs (4 expected errors), 16 assertions, 0 recorded disagreements: OK")
+              "8 inputs (4 expected errors), 16 assertions, 0 bit-fields, 0 "
+              "recorded disagreements: OK")
     # The `clang: ` line goes to Clang only (fake GCC fails it); the negative fixture is not
     # compiled.
     check(c.compiled() == sorted([
@@ -173,7 +174,8 @@ def case_type_lines_by_rule(c: Case) -> None:
     env = {"FAKE_ASSERTS": PAIR_ASSERTS}
     p = c.run(env)
     expect_ok(c, "the lines of the two typing rules, Clang 18's everywhere", p,
-              "8 inputs (4 expected errors), 36 assertions, 0 recorded disagreements: OK")
+              "8 inputs (4 expected errors), 36 assertions, 0 bit-fields, 0 "
+              "recorded disagreements: OK")
     p = c.run({**env, "FAKE_C23_ENUMS": "arm64-apple-macos"})
     expect_ok(c, "the lines of the two typing rules, one Clang of C23's", p,
               "arm64-apple-macos: clang --target=arm64-apple-macos types enumeration constants as "
@@ -260,6 +262,75 @@ def case_malformed(c: Case) -> None:
     p = c.run({"FAKE_MODE": "subc-malformed"})
     expect_failed(c, "a line that is no assertion", p,
                   "a line of subc's output is no assertion: 'int not_an_assertion;'")
+
+
+# The assertions and the objects of a structure with a bit-field, and the bits of these objects one
+# bit further.
+BIT_ASSERTS = "\n".join(f'_Static_assert(1, "{m}");' for m in (
+    "sizeof struct F", "_Alignof struct F", "offsetof struct F a"))
+BIT_OBJECTS = """const struct F subc_ones_0 = {.b = -1}; /* 8 2 struct F b */
+const struct F subc_bit_0_0 = {.b = (unsigned __int128)1 << 0};
+const struct F subc_bit_0_1 = {.b = (unsigned __int128)1 << 1};"""
+MOVED = ("{0}=subc_ones_0:9 10|{0}=subc_bit_0_0:9|{0}=subc_bit_0_1:10").format
+BIT_EXPECTED = f"""fixture bits
+struct F
+  char a
+  int b :2
+end
+expect {ALL} struct:F size=4 align=4 a=0 b=b8:2
+# x86_64-linux-gnu: GCC and Clang disagree; Clang gives struct:F size=4 align=4 a=0 b=b9:2
+"""
+
+
+def case_bit_fields(c: Case) -> None:
+    # The objects of a fixture's bit-fields are compiled by every compiler of each target.
+    with open(c.expected, "w") as f:
+        f.write(BIT_EXPECTED)
+    env = {"FAKE_ASSERTS": BIT_ASSERTS, "FAKE_OBJECTS": BIT_OBJECTS}
+    x86, arm, mac = "x86_64-linux-gnu", "aarch64-linux-gnu", "arm64-apple-macos"
+    name = "FAIL fixture bits --target="
+
+    def run(**more: str):
+        return c.run({**env, **more})
+
+    expect_ok(c, "bit-fields", run(),
+              "4 inputs (0 expected errors), 12 assertions, 4 bit-fields, 0 recorded "
+              "disagreements: OK")
+    expect_ok(c, "a recorded difference on a bit-field", run(FAKE_BITS=MOVED(f"clang@{x86}")),
+              f"DISAGREE (recorded) fixture bits --target={x86}, clang --target={x86}: "
+              "bit-field struct F b\n", "1 recorded disagreements: OK")
+    where = "bit-field struct F b: 2 bits at bit 8, but all ones sets bits 9 10\n"
+    for who, compiler in ((f"gcc@{x86}", "gcc"), (f"clang@{arm}", f"clang --target={arm}"),
+                          (f"clang@{mac}", f"clang --target={mac}")):
+        target = who.split("@")[1]
+        expect_failed(c, f"a bit-field elsewhere to {who}", run(FAKE_BITS=MOVED(who)),
+                      f"{name}{target}, {compiler}: {where}")
+    expect_failed(c, "a value of a bit-field reversed",
+                  run(FAKE_BITS=f"gcc@{x86}=subc_bit_0_1:8"),
+                  f"{name}{x86}, gcc: bit-field struct F b: 2 bits at bit 8, but 1 << 1 sets "
+                  "bits 8\n")
+    expect_failed(c, "no objects of a bit-field", run(FAKE_OBJECTS=""),
+                  f"{name}{x86}: no objects: 'bit-field struct F b'\n")
+    expect_failed(c, "no object of a value",
+                  run(FAKE_OBJECTS=BIT_OBJECTS.rsplit("\n", 1)[0]),
+                  f"{name}{x86}: no object of the value 1 << 1 of the bit-field struct F b\n")
+    expect_failed(c, "a line that is no object", run(FAKE_OBJECTS=BIT_OBJECTS + "\nint x;"),
+                  f"{name}{x86}: a line of subc's output is no object of a bit-field: 'int x;'\n")
+    expect_failed(c, "no marker of the objects", run(FAKE_MODE="subc-no-objects"),
+                  f"{name}{x86}: subc's output has no line '# 1 \"subc-bit-fields\"'\n")
+    # A difference recorded in a file of --inputs excuses one compiler and must excuse something.
+    path = c.write_input(
+        f"// RUN: %subc --target={arm} -fsyntax-only -Xsubc-bit-field-objects %s\n"
+        f"// LAYOUT-DIFFERS: {arm} bit-field struct F b\n"
+        "struct F { char a; int b : 2; };\n")
+    with open(c.expected, "w") as f:
+        f.write(EXPECTED.replace("struct S", "struct F").replace("struct:S", "struct:F"))
+    p = c.run({**env, "FAKE_BITS": MOVED(f"clang@{arm}")}, inputs=[path])
+    check(f"DISAGREE (recorded) {path} --target={arm}, clang --target={arm}: bit-field struct F b"
+          in p.stdout, "a recorded difference of a file on a bit-field", detail(p))
+    p = c.run(env, inputs=[path])
+    expect_failed(c, "a recorded difference on a bit-field that excuses nothing", p,
+                  f"LAYOUT-DIFFERS: {arm} bit-field struct F b: excused no failure\n")
 
 
 def case_missing_assertion(c: Case) -> None:
@@ -381,7 +452,8 @@ def case_input_file(c: Case) -> None:
     expect_ok(c, "an input file with a recorded difference", p,
               f"DISAGREE (recorded) {path} --target=x86_64-linux-gnu, clang "
               "--target=x86_64-linux-gnu: sizeof struct S\n",
-              "9 inputs (4 expected errors), 20 assertions, 2 recorded disagreements: OK")
+              "9 inputs (4 expected errors), 20 assertions, 0 bit-fields, 2 "
+              "recorded disagreements: OK")
     p = c.run({"FAKE_FAIL": "clang@x86_64-linux-gnu=_Alignof struct S"}, inputs=[path])
     expect_failed(c, "an input file with another failure", p,
                   f"FAIL {path} --target=x86_64-linux-gnu, clang --target=x86_64-linux-gnu: "
@@ -606,6 +678,7 @@ CASES = [
     ("crash", case_crash),
     ("hang", case_hang),
     ("malformed", case_malformed),
+    ("bit_fields", case_bit_fields),
     ("missing_assertion", case_missing_assertion),
     ("negative_accepted", case_negative_accepted),
     ("negative_with_assertions", case_negative_with_assertions),

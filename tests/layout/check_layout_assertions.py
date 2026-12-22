@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compile subc's layout assertions with the reference compilers.
+"""Compile subc's layout assertions and bit-field objects with the reference compilers.
 
 Usage: check_layout_assertions.py --subc SUBC [--expected FILE] [--inputs FILE...] [--keep DIR]
                                   [--jobs N] [--timeout SECONDS] [--host-os {linux,darwin}]
@@ -13,13 +13,17 @@ Usage: check_layout_assertions.py --subc SUBC [--expected FILE] [--inputs FILE..
   --timeout SECS   the time limit of each process (60 s by default)
   --host-os OS     the system to choose compilers for (by default the one it runs on)
 
-subc writes, with `-fsyntax-only -Xsubc-layout-asserts --target=TARGET`, `_Static_assert`s on the
-layout it gives each type and on the value and type of each enumeration constant (see
+subc writes, with `-fsyntax-only -Xsubc-layout-asserts -Xsubc-bit-field-objects
+--target=TARGET`, `_Static_assert`s on the layout it gives each type and on the value and type of
+each enumeration constant, and constant objects that show where the bit-fields are (see
 src/LayoutAssert.h). For each input and target, they are appended to the input's text
 preprocessed by `subc -E --target=TARGET` and compiled by each reference compiler available for
 the target as `-std=c11 -fsyntax-only -x cpp-output -w` (Clang also `-ferror-limit=0`); the
 assertions whose message starts with `clang: `, `clang18: ` or `clang23: ` go to Clang alone,
-those with `clang18: ` or `clang23: ` to the Clangs of that typing rule (below).
+those with `clang18: ` or `clang23: ` to the Clangs of that typing rule (below). The objects, if
+there are any, are appended to the same text apart and compiled as `-std=gnu11 -O0 -S`: of the
+bits that subc says a bit-field has, the data of `subc_ones_N` must have all set, and those of
+`subc_bit_N_I` the I-th alone.
 
 The inputs: each fixture of the expectation file, as utils/measure-layout.py writes its C (its
 declarations, without the measurements), on each target it has expectations for; and each C
@@ -28,14 +32,16 @@ file of --inputs, once for each `%subc` of its `RUN:` lines, on the target it na
 (`-D`, `-U`, `-I`, `-iquote`, `-isystem`, `-idirafter`, `-isysroot` and `--sysroot`, each with
 its argument joined or separate, `--sysroot=`, `-nostdinc`, `-nostdlibinc`, `-undef`,
 `-mmacosx-version-min=`; `%S` is the file's directory). Its options
-that change nothing the check sees (`-fsyntax-only`, `-c`, `-Xsubc-layout-asserts`, `-w`,
-`-pedantic`, `-Wsystem-headers`, `-ferror-limit=`) are left out; any other fails the check.
+that change nothing the check sees (`-fsyntax-only`, `-c`, `-Xsubc-layout-asserts`,
+`-Xsubc-bit-field-objects`, `-w`, `-pedantic`, `-Wsystem-headers`, `-ferror-limit=`) are left
+out; any other fails the check.
 - A negative input (a fixture expected to be an error; a `%subc` of a `RUN:` line run as
   `! %subc`, each `%subc` of a file on its own) must give an error from subc and no assertion.
   Nothing is compiled.
 - A positive input must give no error from subc, and assertions: for a fixture, the `sizeof` and
-  `_Alignof` of each structure, union, enumeration and typedef its expectations name and the
-  `offsetof` of each member they give an offset; for a file, at least one.
+  `_Alignof` of each structure, union, enumeration and typedef its expectations name, the
+  `offsetof` of each member they give an offset and the objects of each bit-field, one for each
+  bit of its width; for a file, at least one assertion.
 
 The compilers are chosen by what they are, not by their names: each candidate (on a Mac first
 `cc -arch arm64` and `cc -arch x86_64`, the platform compiler; then `gcc`, `cc`,
@@ -58,12 +64,13 @@ many `clang23: type` lines each Clang with C23's typing was given. A Clang that 
 Every assertion must hold, except where the other compiler than the target's reference differs
 from it on a layout as the expectation file records it (its comment `# TARGET: GCC and Clang
 disagree; Clang gives ...`) or a file of --inputs does (its lines `LAYOUT-DIFFERS: TARGET
-MESSAGE`): such a failed assertion is reported as a disagreement. An assertion for Clang alone
-has no reference to differ from: its failure is never excused. Any other failure, an error
+MESSAGE`): such a failed assertion is reported as a disagreement, and so is a bit-field that is
+elsewhere, whose MESSAGE is `bit-field TYPE PATH`. An assertion for Clang alone has no reference
+to differ from: its failure is never excused. Any other failure, an error
 outside the assertions (in the preprocessed text), a line of subc's output that is no
-assertion, a process that fails or exceeds its time limit, fails the check; so does a
-`LAYOUT-DIFFERS:` line that excused no failure of the other compiler in any run of its file on
-its target, when that compiler is there.
+assertion or object, an object without data, a process that fails or exceeds its time limit,
+fails the check; so does a `LAYOUT-DIFFERS:` line that excused no failure of the other compiler
+in any run of its file on its target, when that compiler is there.
 
 Each process runs with a time limit, in a session of its own that is killed whole when the limit
 is exceeded or the process exits (so that no `cc1` outlives its driver), and, on Linux, with an
@@ -95,18 +102,12 @@ ROOT = os.path.dirname(os.path.dirname(HERE))
 # On the path of this script and of its worker processes, which read the shared classes there.
 sys.path.append(os.path.join(ROOT, "utils"))
 
-from reference_compilers import (TARGETS, Runner, ask_enum_typing, probe, reference_family,
+from reference_compilers import (ASSERT_FILE, ASSERT_MARKER, CLANG_MARKS, DIAG_RE, OBJECT_MARKER,
+                                 TARGETS, Runner, ask_enum_typing, check_bit_field,
+                                 compile_objects, parse_bit_fields, probe, reference_family,
                                  sanitized)
 
-# The first line of subc's assertions.
-MARKER = '# 1 "subc-assertions"'
-# The file name the compilers give the lines of the assertions.
-ASSERT_FILE = "subc-assertions"
 ASSERT_RE = re.compile(r'^_Static_assert\((.*), "([^"\\]*)"\);$')
-DIAG_RE = re.compile(r"^(.*?):(\d+):(?:\d+:)? (error|fatal error): (.*)$")
-# The start of the messages of the assertions for Clang alone: for every Clang, for those that
-# type enumeration constants as Clang 18, and for those that do as C23.
-CLANG_MARKS = ("clang: ", "clang18: ", "clang23: ")
 # The constructed SDK the FileCheck tests give subc, so that it looks for no SDK of the host.
 TEST_SDK = os.path.join(ROOT, "tests", "filecheck", "Inputs", "macos-bare-sdk")
 
@@ -257,7 +258,7 @@ def object_type(obj):
 
 
 def messages_of(obj, fields):
-    """{key: message} of the assertions of the fields of an object (bit-fields have none)."""
+    """{key: message} of the assertions of the fields of an object, and of its bit-fields."""
     ty = object_type(obj)
     if ty is None:
         return {}
@@ -267,8 +268,8 @@ def messages_of(obj, fields):
             out[key] = f"sizeof {ty}"
         elif key == "align":
             out[key] = f"_Alignof {ty}"
-        elif not value.startswith("b"):
-            out[key] = f"offsetof {ty} {key}"
+        else:
+            out[key] = f"{'bit-field' if value.startswith('b') else 'offsetof'} {ty} {key}"
     return out
 
 
@@ -305,8 +306,8 @@ PASSED_WITH_ARG = {"-D", "-U", "-I", "-iquote", "-isystem", "-idirafter", "-isys
 PASSED_EXACT = {"-nostdinc", "-nostdlibinc", "-undef"}
 PASSED_PREFIX = ("-D", "-U", "-I", "-iquote", "-isystem", "-idirafter", "-isysroot", "--sysroot=",
                  "-mmacosx-version-min=")
-IGNORED_EXACT = {"-fsyntax-only", "-c", "-Xsubc-layout-asserts", "-w", "-pedantic",
-                 "-Wsystem-headers"}
+IGNORED_EXACT = {"-fsyntax-only", "-c", "-Xsubc-layout-asserts",
+                 "-Xsubc-bit-field-objects", "-w", "-pedantic", "-Wsystem-headers"}
 IGNORED_PREFIX = ("-ferror-limit=",)
 
 
@@ -386,43 +387,50 @@ def file_inputs(paths):
 # Checking
 
 
-def parse_assertions(text):
-    """([(line of subc's output, message)], [malformed lines]) of subc's assertions."""
+def parse_output(text):
+    """([(line of subc's output, message)] of its assertions, [BitField], [what is wrong with the
+    output])."""
     lines = text.splitlines()
-    if not lines or lines[0] != MARKER:
-        return None, [lines[0] if lines else "(no output)"]
+    if not lines or lines[0] != ASSERT_MARKER:
+        first = lines[0] if lines else "(no output)"
+        return [], [], [f"subc's output does not start with {ASSERT_MARKER!r}: {first!r}"]
+    if OBJECT_MARKER not in lines:
+        return [], [], [f"subc's output has no line {OBJECT_MARKER!r}"]
+    end = lines.index(OBJECT_MARKER)
     asserts, bad = [], []
-    for line in lines[1:]:
+    for line in lines[1:end]:
         m = ASSERT_RE.match(line)
         if m:
             asserts.append((line, m.group(2)))
         else:
-            bad.append(line)
-    return asserts, bad
+            bad.append(f"a line of subc's output is no assertion: {line!r}")
+    fields, malformed = parse_bit_fields(lines[end + 1:])
+    bad += [f"a line of subc's output is no object of a bit-field: {l!r}" for l in malformed]
+    bad += [f"no object of the value 1 << {b.missing_bits()[0]} of the {b.message()}"
+            for b in fields if b.missing_bits()]
+    return asserts, fields, bad
 
 
 def errors_of(stderr):
     return [l for l in stderr.splitlines() if DIAG_RE.match(l)]
 
 
-def is_for(c, msg):
-    """Whether the assertion with the message msg is for the compiler c."""
-    if not msg.startswith(CLANG_MARKS):
-        return True
-    return c.family == "clang" and \
-        not msg.startswith("clang18: " if c.c23_enums else "clang23: ")
+def may_differ(c, inp, msg):
+    """Whether a failure of c on what the message msg names is a recorded difference."""
+    return msg in inp.differs and not msg.startswith(CLANG_MARKS) and \
+        c.family != reference_family(inp.target)
 
 
 def compile_with(runner, c, inp, preprocessed, asserts, workdir, tag):
     """Compile the preprocessed text and the assertions for c; return ([(who, message) of each
     disagreement], [failures])."""
-    mine = [(line, msg) for line, msg in asserts if is_for(c, msg)]
+    mine = [(line, msg) for line, msg in asserts if c.gets(msg)]
     path = os.path.join(workdir, f"{tag}.{c.family}.i")
     with open(path, "w") as f:
         f.write(preprocessed)
         if not preprocessed.endswith("\n"):
             f.write("\n")
-        f.write(MARKER + "\n")
+        f.write(ASSERT_MARKER + "\n")
         f.write("".join(line + "\n" for line, _ in mine))
     cmd = c.cmd + ["-std=c11", "-fsyntax-only", "-x", "cpp-output", "-w"]
     if c.family == "clang":
@@ -442,8 +450,7 @@ def compile_with(runner, c, inp, preprocessed, asserts, workdir, tag):
         if (os.path.basename(m.group(1)) == ASSERT_FILE and "static assertion failed" in m.group(4)
                 and 1 <= line <= len(mine)):
             msg = mine[line - 1][1]
-            if msg in inp.differs and not msg.startswith(CLANG_MARKS) and \
-                    c.family != reference_family(inp.target):
+            if may_differ(c, inp, msg):
                 agreed.append((who, msg))
             else:
                 failures.append(f"{who}: assertion failed: {msg}")
@@ -454,15 +461,37 @@ def compile_with(runner, c, inp, preprocessed, asserts, workdir, tag):
     return agreed, failures
 
 
+def check_objects(runner, c, inp, preprocessed, fields, workdir, tag):
+    """Compile the preprocessed text and the objects of the bit-fields for c, and check their
+    bits; return as compile_with() does."""
+    path = os.path.join(workdir, f"{tag}.{c.family}.objects.i")
+    with open(path, "w") as f:
+        f.write(preprocessed)
+        f.write("\n" + OBJECT_MARKER + "\n")
+        f.write("".join(b.line(bit) + "\n" for b in fields for bit in [None] + b.bits))
+    who = f"{inp.name} --target={inp.target}, {c.name()}"
+    symbols, broken = compile_objects(runner, c, path)
+    if symbols is None:
+        return [], [f"{who}: with the bit-field objects: {broken}"]
+    agreed, failures = [], []
+    for b in fields:
+        malformed, wrong = check_bit_field(b, symbols, c.target)
+        if wrong is not None and may_differ(c, inp, b.message()):
+            agreed.append((who, b.message()))
+        elif malformed or wrong:
+            failures.append(f"{who}: {malformed or wrong}")
+    return agreed, failures
+
+
 def check_input(runner, subc, limit_subc, chosen, inp, workdir, index):
     """Check one input on its target; return ([disagreements], [failures], assertion count, the
     set of messages its recorded differences excused, or None if its assertions were not
-    compiled, the number of `clang23: type` lines given to a Clang). Without limit_subc, subc
-    runs without the address space limit."""
+    compiled, the number of `clang23: type` lines given to a Clang, bit-field count). Without
+    limit_subc, subc runs without the address space limit."""
     if inp.problem is not None:
-        return [], [f"{inp.name}: {inp.problem}"], 0, None, 0
+        return [], [f"{inp.name}: {inp.problem}"], 0, None, 0, 0
     if inp.target is None:
-        return [], [f"{inp.name}: no --target= on its RUN: lines"], 0, None, 0
+        return [], [f"{inp.name}: no --target= on its RUN: lines"], 0, None, 0, 0
     tag = f"{index}"
     src = inp.source
     if inp.required is not None:  # a fixture: its C is written to a file
@@ -471,45 +500,49 @@ def check_input(runner, subc, limit_subc, chosen, inp, workdir, index):
             f.write(inp.source)
     who = f"{inp.name} --target={inp.target}"
     status, out, err = runner.run([subc, "-fsyntax-only", "-Xsubc-layout-asserts",
-                                   f"--target={inp.target}"] + inp.options + [src], limit_subc,
-                                  subc=True)
+                                   "-Xsubc-bit-field-objects", f"--target={inp.target}"]
+                                  + inp.options + [src], limit_subc, subc=True)
     if status is None:
-        return [], [f"{who}: subc: {err}"], 0, None, 0
+        return [], [f"{who}: subc: {err}"], 0, None, 0, 0
     errors = errors_of(err)
     if inp.negative:
         if status == 0 or not errors:
-            return [], [f"{who}: subc reports no error where one is expected"], 0, None, 0
+            return [], [f"{who}: subc reports no error where one is expected"], 0, None, 0, 0
         if out.strip():
-            return [], [f"{who}: subc writes assertions after an error"], 0, None, 0
-        return [], [], 0, None, 0
+            return [], [f"{who}: subc writes assertions after an error"], 0, None, 0, 0
+        return [], [], 0, None, 0, 0
     if status != 0 or errors:
         detail = "; ".join(errors) if errors else f"status {status}"
-        return [], [f"{who}: subc: {detail}"], 0, None, 0
-    asserts, bad = parse_assertions(out)
-    if asserts is None:
-        return [], [f"{who}: subc's output does not start with {MARKER!r}: {bad[0]!r}"], 0, None, 0
-    failures = [f"{who}: a line of subc's output is no assertion: {l!r}" for l in bad]
-    messages = {msg for _, msg in asserts}
+        return [], [f"{who}: subc: {detail}"], 0, None, 0, 0
+    asserts, fields, bad = parse_output(out)
+    failures = [f"{who}: {b}" for b in bad]
+    messages = {msg for _, msg in asserts} | {b.message() for b in fields}
     if inp.required is not None:
-        failures += [f"{who}: no assertion {m!r}" for m in sorted(inp.required - messages)]
+        failures += [f"{who}: no {'objects:' if m.startswith('bit-field') else 'assertion'} {m!r}"
+                     for m in sorted(inp.required - messages)]
     elif not asserts:
         failures.append(f"{who}: no assertion")
     if failures:
-        return [], failures, len(asserts), None, 0
+        return [], failures, len(asserts), None, 0, len(fields)
     status, preprocessed, err = runner.run([subc, "-E", f"--target={inp.target}"] +
                                            inp.options + [src], limit_subc, subc=True)
     if status != 0:
-        return [], [f"{who}: subc -E: {err.strip() or f'status {status}'}"], len(asserts), None, 0
+        return [], [f"{who}: subc -E: {err.strip() or f'status {status}'}"], \
+            len(asserts), None, 0, len(fields)
     agreed = []
     c23_lines = 0
     for c in chosen[inp.target]:
         a, f = compile_with(runner, c, inp, preprocessed, asserts, workdir, tag)
         agreed += a
         failures += f
+        if fields:
+            a, f = check_objects(runner, c, inp, preprocessed, fields, workdir, tag)
+            agreed += a
+            failures += f
         if c.c23_enums:
             c23_lines += sum(1 for _, m in asserts if m.startswith("clang23: type "))
     return [f"{w}: {msg}" for w, msg in agreed], failures, len(asserts), \
-        {m for _, m in agreed}, c23_lines
+        {m for _, m in agreed}, c23_lines, len(fields)
 
 
 def stale_differences(inputs, results, chosen):
@@ -599,9 +632,11 @@ def main(argv=None):
     for f in failures:
         print(f"FAIL {f}")
     count = sum(r[2] for r in results)
+    bit_fields = sum(r[5] for r in results)
     negatives = sum(1 for i in inputs if i.negative)
     print(f"{len(inputs)} inputs ({negatives} expected errors), {count} assertions, "
-          f"{len(agreed)} recorded disagreements: {'FAILED' if failures else 'OK'}")
+          f"{bit_fields} bit-fields, {len(agreed)} recorded disagreements: "
+          f"{'FAILED' if failures else 'OK'}")
     return 1 if failures else 0
 
 

@@ -7,7 +7,9 @@ Usage: fake_layout_tools.py --fake-name=NAME <options> FILE
 
 NAME `subc`: with -E it prints FILE after a line marker, then a line `// -DNAME` for each -D
 option; with -Xsubc-layout-asserts it prints the
-assertions' marker and the lines of FAKE_ASSERTS (by default those of DEFAULT_ASSERTS), status 0;
+assertions' marker and the lines of FAKE_ASSERTS (by default those of DEFAULT_ASSERTS), with
+-Xsubc-bit-field-objects the objects' marker and the lines of FAKE_OBJECTS (none by default),
+status 0;
 but for a source that holds `fixture bad`, or with the option -DFAIL, an error and nothing else,
 status 1.
 
@@ -25,7 +27,10 @@ Clang for a target FAKE_C23_ENUMS names (targets separated by spaces, or `*`) ty
 constants as C23 does: of the check script's two probes (sources that hold `enum G { G0 = 0, G1 =
 0x80000000 }`), it passes the one that asserts G0 `unsigned int` and fails the one that asserts
 `int` (any other Clang the reverse); and it fails each assertion whose message starts with
-`clang18: `, any other Clang each one that starts with `clang23: `. The modes below but hang-probe
+`clang18: `, any other Clang each one that starts with `clang23: `. With -S it writes subc's
+objects to the -o file, as tests/sweep/fake_pp.py does, each with the bits that subc says, but for
+those that FAKE_BITS names for it (`FAMILY@TARGET=SYMBOL:BIT BIT...|...`), which have the bits
+given; it fails nothing then. The modes below but hang-probe
 and probe-broken leave the probes alone. Each compilation is logged as `NAME TARGET FAMILY` to the
 file FAKE_LOG if it is set.
 
@@ -42,7 +47,8 @@ FAKE_MODE changes what the compilers do when they compile (not when they are pro
                 sleeps 30 seconds, writes its pid to that file, and goes on as in good;
   hang-probe    sleeps 30 seconds on the check script's probes, else as in good;
   probe-broken  fails both probes with an error that is not their assertion's, else as in good.
-and what subc does: subc-malformed adds a line that is no assertion; subc-no-error accepts a
+and what subc does: subc-malformed adds a line that is no assertion; subc-no-objects leaves the
+objects' marker out; subc-no-error accepts a
 source that holds `fixture bad`; subc-asserts-after-error prints its assertions after that
 error; subc-sanitized aborts as a subc built with AddressSanitizer does under a limit of its
 address space. In the mode require-limit, subc and the compilers report an error if their
@@ -61,7 +67,13 @@ import subprocess
 import sys
 import time
 
+sys.path.append(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                             "sweep"))
+
+from fake_pp import assembly
+
 MARKER = '# 1 "subc-assertions"'
+OBJECT_MARKER = '# 1 "subc-bit-fields"'
 DEFAULT_ASSERTS = [
     '_Static_assert(sizeof(struct S) == 4, "sizeof struct S");',
     '_Static_assert(_Alignof(struct S) == 4, "_Alignof struct S");',
@@ -130,7 +142,9 @@ def subc(args):
         if mode != "subc-asserts-after-error":
             return 1
         status = 1
-    sys.stdout.write(MARKER + "\n" + "".join(l + "\n" for l in lines))
+    if "-Xsubc-bit-field-objects" in args and mode != "subc-no-objects":
+        lines = lines + [OBJECT_MARKER] + os.environ.get("FAKE_OBJECTS", "").split("\n")
+    sys.stdout.write(MARKER + "\n" + "".join(l + "\n" for l in lines if l))
     return status
 
 
@@ -216,6 +230,16 @@ def compiler(name, args):
             os.write(fd, str(child.pid).encode())
             os.close(fd)
             time.sleep(30)
+    if "-S" in args:
+        bits = {}
+        for item in filter(None, os.environ.get("FAKE_BITS", "").split("|")):
+            who, what = item.split("=")
+            if who == f"{family}@{target}":
+                symbol, found = what.split(":")
+                bits[symbol] = [int(b) for b in found.split()]
+        with open(args[args.index("-o") + 1], "w") as f:
+            f.write(assembly(compiled.split(OBJECT_MARKER)[1], bits, system == "apple"))
+        return 0
     fail = set()
     fail_if = os.environ.get("FAKE_FAIL_IF")
     for item in os.environ.get("FAKE_FAIL", "").split("|") if fail_if in (None, "") or \
