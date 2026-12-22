@@ -40,24 +40,14 @@ static void debugParsedToken(void *context, const CToken *tok) {
   PrintPreprocessed_debugCToken(context, tok);
 }
 
-/// Write the dump of the declarations to stdout.
+/// Write a text about the translation unit to stdout.
 ///
 /// \param sema The state after the parse of the translation unit.
-static void printDecls(Sema *sema) {
+/// \param print Appends the text to a buffer.
+static void printText(Sema *sema, void (*print)(Sema *, StringBuffer *)) {
   StringBuffer out;
   StringBuffer_init(&out);
-  DeclDump_print(sema, &out);
-  fwrite(out.data, 1, out.length, stdout);
-  StringBuffer_done(&out);
-}
-
-/// Write the layout assertions to stdout.
-///
-/// \param sema The state after the parse of the translation unit.
-static void printLayoutAsserts(Sema *sema) {
-  StringBuffer out;
-  StringBuffer_init(&out);
-  LayoutAssert_print(sema, &out);
+  print(sema, &out);
   fwrite(out.data, 1, out.length, stdout);
   StringBuffer_done(&out);
 }
@@ -78,6 +68,8 @@ static void printLayoutAsserts(Sema *sema) {
 ///   whatever its errors.
 /// \param layoutAsserts Whether to write the layout assertions to stdout after the parse (and
 ///   after the dump); they are empty if the translation unit has an error.
+/// \param bitFieldObjects Whether to write the bit-field objects to stdout after the parse (and
+///   after the dump and the assertions); they are empty if the translation unit has an error.
 static void compile(
     PP *pp,
     StringTable *identStrings,
@@ -86,7 +78,8 @@ static void compile(
     bool debug,
     bool tokenStreamOnly,
     bool dumpDecls,
-    bool layoutAsserts) {
+    bool layoutAsserts,
+    bool bitFieldObjects) {
   SourceMgr *sm = PP_getSourceMgr(pp);
   IdentTable idents;
   IdentTable_init(&idents, identStrings, alloc);
@@ -103,9 +96,11 @@ static void compile(
       Parser_setTokenObserver(&parser, debugParsedToken, sm);
     Parser_parseTranslationUnit(&parser);
     if (dumpDecls)
-      printDecls(&sema);
+      printText(&sema, DeclDump_print);
     if (layoutAsserts)
-      printLayoutAsserts(&sema);
+      printText(&sema, LayoutAssert_print);
+    if (bitFieldObjects)
+      printText(&sema, LayoutAssert_printBitFields);
     Parser_done(&parser);
     Sema_done(&sema);
     TypeTable_done(&types);
@@ -673,7 +668,8 @@ static bool processFile(
         opts->debug,
         opts->tokenStreamOnly,
         opts->dumpDecls,
-        opts->layoutAsserts);
+        opts->layoutAsserts,
+        opts->bitFieldObjects);
   else if (opts->dumpMacros)
     PrintPreprocessed_macros(&pp, opts->debug);
   else

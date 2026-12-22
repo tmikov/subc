@@ -88,6 +88,11 @@ typedef struct DriverOptions {
   /// both are asked for. A hidden option for the tests, not in the help text; nothing with -E
   /// or -Xsubc-token-stream.
   bool layoutAsserts;
+  /// Whether -Xsubc-bit-field-objects was given: the compile modes write the bit-field objects
+  /// (see LayoutAssert.h) to stdout after the parse, after the layout assertions if both are
+  /// asked for. A hidden option for the tests, not in the help text; nothing with -E or
+  /// -Xsubc-token-stream.
+  bool bitFieldObjects;
   /// Whether -dM was given: print the macros instead of the preprocessed text.
   bool dumpMacros;
   /// Whether -undef was given: the macros of the target and __subc__ are not defined.

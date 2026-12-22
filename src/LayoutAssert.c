@@ -1,7 +1,7 @@
 /// \file LayoutAssert.c
-/// The layout assertions of a translation unit. The members of anonymous members and of
-/// unnamed structures and unions are reached by recursion, which the parser's limit on the
-/// nesting of braces bounds.
+/// The layout assertions of a translation unit and its bit-field objects, two outputs of one walk
+/// over the declarations. The members of anonymous members and of unnamed structures and unions
+/// are reached by recursion, which the parser's limit on the nesting of braces bounds.
 
 #include "LayoutAssert.h"
 
@@ -13,22 +13,31 @@
 #include <inttypes.h>
 #include <stdint.h>
 
-/// The state of the assertions of a translation unit.
+/// The state of the walk over a translation unit.
 typedef struct Asserter {
   /// The compilation.
   Sema *s_;
   /// The text.
   StringBuffer *out_;
-  /// The structures and unions without a tag whose members are asserted already, by their first
+  /// Whether to write the bit-field objects instead of the assertions.
+  bool bitFields_;
+  /// The structures and unions without a tag whose members are visited already, by their first
   /// declaration (TagType_decl()).
   UintptrVoidTable done_;
   /// For each enumeration whose constants have been looked at, by its first declaration, its
   /// first constant of another type than `int`, or NULL (see wideConstant()).
   UintptrVoidTable wide_;
-  /// The name of the type being asserted.
+  /// The name of the type being visited.
   StringBuffer name_;
-  /// The path of the member being asserted, from the type named.
+  /// The path of the member being visited, from the type named.
   StringBuffer path_;
+  /// The length of the start of \c path_ that leads to the innermost array element the member is
+  /// in, up to its last `[0]`; 0 if it is in none.
+  size_t elementLength_;
+  /// The offset of that element in the type named, in bits; 0 if there is none.
+  uint64_t elementOffset_;
+  /// The number of bit-fields written.
+  unsigned bitFieldCount_;
 } Asserter;
 
 /// \param t A type.
@@ -48,7 +57,7 @@ static bool isUnnamedRecord(QualType t) {
   return (k == TY_STRUCT || k == TY_UNION) && !TagType_tag(t);
 }
 
-/// Note that the members of the structure or union \p t are asserted.
+/// Note that the members of the structure or union \p t are visited.
 ///
 /// \param a The state.
 /// \param t A structure or union type.
@@ -82,61 +91,125 @@ static void assertSizeAlign(Asserter *a, QualType t) {
       name);
 }
 
-/// Append the assertions of the offsets of the members of a structure or union, in the type
-/// named \c name_, the path to the structure or union in \c path_ (empty, or ending in `.`).
+/// Append the assertion of the offset of the member \c path_ of the type named \c name_.
+///
+/// \param a The state.
+/// \param offset The offset in the type named, in bits.
+static void assertOffset(Asserter *a, uint64_t offset) {
+  StringBuffer_appendSprintf(
+      a->out_,
+      "_Static_assert(__builtin_offsetof(%s, %s) == %" PRIu64 ", \"offsetof %s %s\");\n",
+      a->name_.data,
+      a->path_.data,
+      offset / 8,
+      a->name_.data,
+      a->path_.data);
+}
+
+/// Append the start of an object for the bit-field \c path_ of the type named \c name_, up to its
+/// value: `const TYPE NAME = {.DESIGNATOR = `. The type is the one named or, if the bit-field is
+/// in an array of unnamed records, that of the element.
+///
+/// \param a The state.
+/// \param bit The bit the object sets, or -1 for the object that sets all of them.
+static void startObject(Asserter *a, int bit) {
+  const char *path = a->path_.data;
+  StringBuffer_append(a->out_, "const ");
+  if (a->elementLength_)
+    StringBuffer_appendSprintf(
+        a->out_, "__typeof__(((%s *)0)->%.*s)", a->name_.data, (int)a->elementLength_, path);
+  else
+    StringBuffer_append(a->out_, a->name_.data);
+  if (bit < 0)
+    StringBuffer_appendSprintf(a->out_, " subc_ones_%u", a->bitFieldCount_);
+  else
+    StringBuffer_appendSprintf(a->out_, " subc_bit_%u_%d", a->bitFieldCount_, bit);
+  // The path after an element starts with the `.` of its member.
+  StringBuffer_appendSprintf(
+      a->out_, " = {%s%s = ", a->elementLength_ ? "" : ".", path + a->elementLength_);
+}
+
+/// Append the objects of the bit-field \c path_ of the type named \c name_.
+///
+/// \param a The state.
+/// \param offset The offset of its lowest bit in the type named, in bits.
+/// \param width Its width.
+static void printBitField(Asserter *a, uint64_t offset, int width) {
+  startObject(a, -1);
+  StringBuffer_appendSprintf(
+      a->out_,
+      "-1}; /* %" PRIu64 " %d %s %s */\n",
+      offset - a->elementOffset_,
+      width,
+      a->name_.data,
+      a->path_.data);
+  for (int bit = 0; bit < width; ++bit) {
+    startObject(a, bit);
+    StringBuffer_appendSprintf(a->out_, "(unsigned __int128)1 << %d};\n", bit);
+  }
+  ++a->bitFieldCount_;
+}
+
+/// Append what the members of a structure or union give, in the type named \c name_, the path to
+/// the structure or union in \c path_ (empty, or ending in `.`): the assertions of their offsets,
+/// or the objects of the bit-fields.
 ///
 /// \param a The state.
 /// \param record A complete structure or union type.
 /// \param base The offset of the structure or union in the type named, in bits.
-static void assertMembers(Asserter *a, QualType record, uint64_t base) {
+static void visitMembers(Asserter *a, QualType record, uint64_t base) {
   size_t count = RecordType_memberCount(record);
   for (size_t i = 0; i < count; ++i) {
     const RecordMember *m = RecordType_member(record, i);
-    if (m->bitWidth >= 0)
+    bool isBitField = m->bitWidth >= 0;
+    if (isBitField && (!m->name || !a->bitFields_))
       continue;
     uint64_t offset = base + RecordType_memberBitOffset(record, i);
     if (!m->name) {
-      // An anonymous member: offsetof takes the names of its members directly.
+      // An anonymous member: offsetof and designators take the names of its members directly.
       if (QualType_isComplete(m->type))
-        assertMembers(a, m->type, offset);
+        visitMembers(a, m->type, offset);
       continue;
     }
     size_t pathLength = a->path_.length;
     StringBuffer_append(&a->path_, m->name->str.data);
-    StringBuffer_appendSprintf(
-        a->out_,
-        "_Static_assert(__builtin_offsetof(%s, %s) == %" PRIu64 ", \"offsetof %s %s\");\n",
-        a->name_.data,
-        a->path_.data,
-        offset / 8,
-        a->name_.data,
-        a->path_.data);
+    if (isBitField)
+      printBitField(a, offset, m->bitWidth);
+    else if (!a->bitFields_)
+      assertOffset(a, offset);
     // The members of an unnamed structure or union through this member, at its first element
-    // if it is an array, unless another name or path asserts them.
+    // if it is an array, unless another name or path reaches them.
+    size_t elementLength = a->elementLength_;
+    uint64_t elementOffset = a->elementOffset_;
     QualType inner = m->type;
     while (QualType_kind(inner) == TY_ARRAY) {
       inner = ArrayType_element(inner);
       StringBuffer_append(&a->path_, "[0]");
+      a->elementLength_ = a->path_.length;
+      a->elementOffset_ = offset;
     }
     if (isUnnamedRecord(inner) && QualType_isComplete(inner) && markDone(a, inner)) {
       StringBuffer_pushBack(&a->path_, '.');
-      assertMembers(a, inner, offset);
+      visitMembers(a, inner, offset);
     }
+    a->elementLength_ = elementLength;
+    a->elementOffset_ = elementOffset;
     StringBuffer_remove(&a->path_, pathLength, a->path_.length - pathLength);
   }
 }
 
-/// Append the assertions of a type, named \c name_: its size, its alignment and, if \p members,
-/// the offsets of its members.
+/// Append what a type named \c name_ gives: the assertions of its size and its alignment, and if
+/// \p members, what its members give.
 ///
 /// \param a The state.
 /// \param t The type, of which hasLayout() is true.
-/// \param members Whether to assert the offsets of the members of \p t, a structure or union.
-static void assertType(Asserter *a, QualType t, bool members) {
-  assertSizeAlign(a, t);
+/// \param members Whether to visit the members of \p t, a structure or union.
+static void visitType(Asserter *a, QualType t, bool members) {
+  if (!a->bitFields_)
+    assertSizeAlign(a, t);
   if (members) {
     StringBuffer_clear(&a->path_);
-    assertMembers(a, t, 0);
+    visitMembers(a, t, 0);
   }
 }
 
@@ -234,14 +307,15 @@ static void assertConstant(Asserter *a, const Decl *c) {
   assertConstantType(a, name, wide->type, "clang23");
 }
 
-/// Append the assertions a file-scope declaration gives, if any.
+/// Append what a file-scope declaration gives, if anything.
 ///
 /// \param a The state.
 /// \param d The declaration, neither implicit nor invalid.
-static void assertDecl(Asserter *a, const Decl *d) {
+static void visitDecl(Asserter *a, const Decl *d) {
   switch (d->kind) {
   case DECL_ENUM_CONST:
-    assertConstant(a, d);
+    if (!a->bitFields_)
+      assertConstant(a, d);
     return;
   case DECL_TAG: {
     // Once, at the definition; one without a tag only through a typedef name or a member.
@@ -254,7 +328,7 @@ static void assertDecl(Asserter *a, const Decl *d) {
     bool record = k != TY_ENUM;
     if (record)
       markDone(a, d->type);
-    assertType(a, d->type, record);
+    visitType(a, d->type, record);
     return;
   }
   case DECL_TYPEDEF: {
@@ -264,7 +338,7 @@ static void assertDecl(Asserter *a, const Decl *d) {
     StringBuffer_append(&a->name_, Decl_name(d));
     // The members of a structure or union without a tag, through its first typedef name.
     bool members = isUnnamedRecord(d->type) && markDone(a, d->type);
-    assertType(a, d->type, members);
+    visitType(a, d->type, members);
     return;
   }
   default:
@@ -272,27 +346,45 @@ static void assertDecl(Asserter *a, const Decl *d) {
   }
 }
 
-void LayoutAssert_print(Sema *s, StringBuffer *out) {
+/// Append one of the two outputs for the translation unit \p s has parsed to \p out; nothing if
+/// an error was reported.
+///
+/// \param s The state, after Sema_actOnEndOfTranslationUnit().
+/// \param out Receives the text.
+/// \param bitFields Whether to write the bit-field objects instead of the assertions.
+static void printOutput(Sema *s, StringBuffer *out, bool bitFields) {
   if (SourceMgr_hasErrors(s->sm))
     return;
   Asserter a;
   a.s_ = s;
   a.out_ = out;
+  a.bitFields_ = bitFields;
+  a.elementLength_ = 0;
+  a.elementOffset_ = 0;
+  a.bitFieldCount_ = 0;
   UintptrVoidTable_initWithCapacity(&a.done_, 8);
   UintptrVoidTable_initWithCapacity(&a.wide_, 8);
   StringBuffer_init(&a.name_);
   StringBuffer_init(&a.path_);
 
-  StringBuffer_append(out, "# 1 \"subc-assertions\"\n");
+  StringBuffer_append(out, bitFields ? "# 1 \"subc-bit-fields\"\n" : "# 1 \"subc-assertions\"\n");
   size_t count = Scope_fileDeclCount(&s->scopes);
   for (size_t i = 0; i < count; ++i) {
     const Decl *d = Scope_fileDecl(&s->scopes, i);
     if (!d->implicit && !d->invalid)
-      assertDecl(&a, d);
+      visitDecl(&a, d);
   }
 
   StringBuffer_done(&a.path_);
   StringBuffer_done(&a.name_);
   UintptrVoidTable_done(&a.wide_);
   UintptrVoidTable_done(&a.done_);
+}
+
+void LayoutAssert_print(Sema *s, StringBuffer *out) {
+  printOutput(s, out, false);
+}
+
+void LayoutAssert_printBitFields(Sema *s, StringBuffer *out) {
+  printOutput(s, out, true);
 }
