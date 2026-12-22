@@ -358,6 +358,100 @@ static void testInclude(const char *target) {
   PackFixture_done(&f);
 }
 
+/// Check the diagnostic at \p index: of \p kind, at \p line (column 9 unless \p line is 0, for no
+/// location), with \p text.
+///
+/// \param f The fixture.
+/// \param index The index of the diagnostic.
+/// \param kind Its kind.
+/// \param line Its line, or 0 for none.
+/// \param text Its text.
+static void expectDiagnostic(
+    PackFixture *f,
+    unsigned index,
+    DiagnosticKind kind,
+    unsigned line,
+    const char *text) {
+  TEST_ASSERT(index < TestSourceMgr_getDiagnosticCount(&f->tsm), "the diagnostic exists");
+  const CapturedDiagnostic *d = TestSourceMgr_getDiagnostic(&f->tsm, index);
+  TEST_ASSERT(d->kind == kind, "the diagnostic's kind");
+  TEST_ASSERT(d->line == line && d->column == (line ? 9u : 0u), "the diagnostic's location");
+  TEST_ASSERT(strcmp(d->message, text) == 0, "the diagnostic's text");
+}
+
+/// The text of the warning at an unterminated push.
+#define UNTERMINATED "unterminated '#pragma pack (push, ...)' at end of file"
+/// The text of the note suggesting a pop.
+#define POP_INSTEAD "did you intend to use '#pragma pack (pop)' instead of '#pragma pack()'?"
+
+/// At the end of the translation unit each push left on the stack is warned about, the newest
+/// first, the newest with the note at the pragma that gave the value in force if that value is
+/// the default one (`pack()` gives it, `pack(0)` does not; with no pragma, no location).
+///
+/// \param target The target.
+static void testUnterminated(const char *target) {
+  PackFixture f;
+  PackFixture_init(&f, target);
+  PragmaPack_reportUnterminated(&f.pp, &f.tsm.sm);
+  expectNoWarning(&f);
+  // Balanced pushes are not warned about.
+  apply(&f, PRAGMA_PACK_PUSH, true, 1, NULL);
+  apply(&f, PRAGMA_PACK_POP, false, 0, NULL);
+  PragmaPack_reportUnterminated(&f.pp, &f.tsm.sm);
+  expectNoWarning(&f);
+
+  // A push with nothing set before it: the note has no location.
+  unsigned first = apply(&f, PRAGMA_PACK_PUSH, false, 0, NULL);
+  PragmaPack_reportUnterminated(&f.pp, &f.tsm.sm);
+  TEST_ASSERT(TestSourceMgr_getDiagnosticCount(&f.tsm) == 2, "a warning and its note");
+  expectDiagnostic(&f, 0, DIAG_KIND_WARNING, first, UNTERMINATED);
+  expectDiagnostic(&f, 1, DIAG_KIND_NOTE, 0, POP_INSTEAD);
+  TestSourceMgr_clearDiagnostics(&f.tsm);
+
+  // pack(0) is not the default value: no note.
+  unsigned second = apply(&f, PRAGMA_PACK_PUSH, true, 2, label(&f, "a"));
+  apply(&f, PRAGMA_PACK_SET, true, 0, NULL);
+  PragmaPack_reportUnterminated(&f.pp, &f.tsm.sm);
+  TEST_ASSERT(TestSourceMgr_getDiagnosticCount(&f.tsm) == 2, "two warnings");
+  expectDiagnostic(&f, 0, DIAG_KIND_WARNING, second, UNTERMINATED);
+  expectDiagnostic(&f, 1, DIAG_KIND_WARNING, first, UNTERMINATED);
+  TestSourceMgr_clearDiagnostics(&f.tsm);
+
+  // pack() is: the note at it, after the newest push's warning only.
+  unsigned reset = apply(&f, PRAGMA_PACK_RESET, false, 0, NULL);
+  PragmaPack_reportUnterminated(&f.pp, &f.tsm.sm);
+  TEST_ASSERT(TestSourceMgr_getDiagnosticCount(&f.tsm) == 3, "two warnings and a note");
+  expectDiagnostic(&f, 0, DIAG_KIND_WARNING, second, UNTERMINATED);
+  expectDiagnostic(&f, 1, DIAG_KIND_NOTE, reset, POP_INSTEAD);
+  expectDiagnostic(&f, 2, DIAG_KIND_WARNING, first, UNTERMINATED);
+  TestSourceMgr_clearDiagnostics(&f.tsm);
+
+  // A value set after the push: no note.
+  apply(&f, PRAGMA_PACK_SET, true, 4, NULL);
+  PragmaPack_reportUnterminated(&f.pp, &f.tsm.sm);
+  TEST_ASSERT(TestSourceMgr_getDiagnosticCount(&f.tsm) == 2, "two warnings");
+  TestSourceMgr_clearDiagnostics(&f.tsm);
+  PackFixture_done(&f);
+}
+
+/// An included file left that was never entered (the observer was set inside it) is left
+/// without a warning, and the state is unchanged.
+///
+/// \param target The target.
+static void testLeftNotEntered(const char *target) {
+  PackFixture f;
+  PackFixture_init(&f, target);
+  apply(&f, PRAGMA_PACK_SET, true, 2, NULL);
+  leaveInclude(&f, 0);
+  TEST_ASSERT(PragmaPack_current(&f.pp) == 2, "the value stays");
+  // Entered and left after it, the files are compared as usual.
+  PragmaPack_includeEntered(&f.pp);
+  unsigned set = apply(&f, PRAGMA_PACK_SET, true, 1, NULL);
+  leaveInclude(&f, set);
+  leaveInclude(&f, 0);
+  PackFixture_done(&f);
+}
+
 int test_pragma_pack_main(void) {
   static const char *const kTargets[4] = {
       "x86_64-linux-gnu",
@@ -373,6 +467,8 @@ int test_pragma_pack_main(void) {
     testPopUnknownLabel(kTargets[i], i < 2);
     testDeepStack(kTargets[i]);
     testInclude(kTargets[i]);
+    testUnterminated(kTargets[i]);
+    testLeftNotEntered(kTargets[i]);
   }
   return 0;
 }

@@ -704,6 +704,7 @@ void Sema_actOnInitializerError(Sema *s, Decl *decl) {
 void Sema_actOnEndOfTranslationUnit(Sema *s) {
   // Clang's delayed typos first.
   Sema_reportLateTypos(s);
+  PragmaPack_reportUnterminated(&s->pack, s->sm);
   // The last tentative definition of each object without a definition acts as one; the objects
   // in the order of their first tentative definitions, as in Clang.
   size_t count = Scope_fileDeclCount(&s->scopes);

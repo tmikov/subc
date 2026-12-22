@@ -309,6 +309,9 @@ typedef struct Decl {
       /// The enumeration type it belongs to, which Clang's diagnostics take as its type in C
       /// (`implicit conversion from enumeration type 'enum E' to ...`).
       QualType enumType;
+      /// Whether \c value is Clang's wrap of an implicit increment past the largest type, or
+      /// follows one by implicit increments: GCC's value is 2^64 more (see EnumValue::wrapped).
+      bool wrapped;
     } enumConst;
     /// DECL_TAG.
     struct {

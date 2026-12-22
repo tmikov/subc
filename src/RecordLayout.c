@@ -526,11 +526,19 @@ typedef struct EnumBits {
 
 /// \param values The values.
 /// \param count Their number.
+/// \param gccValues Whether to count GCC's values: 2^64 more than a wrapped one (see
+///   EnumValue::wrapped).
 /// \return the bits they need.
-static EnumBits countEnumBits(const EnumValue *values, size_t count) {
+static EnumBits countEnumBits(const EnumValue *values, size_t count, bool gccValues) {
   EnumBits bits = {0, 0};
   for (size_t i = 0; i < count; ++i) {
+    EnumValue gccValue;
     const EnumValue *v = &values[i];
+    if (gccValues && v->wrapped) {
+      gccValue = *v;
+      ++gccValue.hi;
+      v = &gccValue;
+    }
     unsigned n;
     if (enumValueIsNegative(v)) {
       n = activeBits(~v->hi, ~v->lo) + 1;
@@ -607,7 +615,7 @@ static TypeKind enumTypeKind(TypeTable *tt, EnumBits bits, bool packed, bool gcc
 static EnumValue convertEnumValue(TypeTable *tt, EnumValue v, TypeKind kind) {
   unsigned width = kindWidth(tt, kind);
   bool isUnsigned = kindIsUnsigned(kind);
-  EnumValue r = {v.lo, v.hi, isUnsigned};
+  EnumValue r = {v.lo, v.hi, isUnsigned, v.wrapped};
   if (width >= 128)
     return r;
   assert((width == 32 || width == 64) && "a constant has a type of 32 bits or more");
@@ -642,9 +650,10 @@ void TypeTable_completeEnum(
   assert(e->kind == TY_ENUM && "not an enumeration type");
   assert(alignedAttr <= TYPE_MAX_ALIGN && "the alignment is at most TYPE_MAX_ALIGN");
   assert(kindWidth(tt, TY_INT) == 32 && "int is 32 bits");
-  EnumBits bits = countEnumBits(values, count);
+  EnumBits bits = countEnumBits(values, count, false);
   bool gcc = followsGcc(tt->target_);
-  TypeKind compat = enumTypeKind(tt, bits, packed, gcc);
+  // GCC's type is chosen for GCC's values.
+  TypeKind compat = enumTypeKind(tt, gcc ? countEnumBits(values, count, true) : bits, packed, gcc);
   // The type Clang chooses, which gives the constants that do not fit int their type.
   TypeKind clangType = gcc ? enumTypeKind(tt, bits, packed, false) : compat;
 
@@ -680,7 +689,7 @@ static EnumValue truncateEnumValue(TypeTable *tt, EnumValue v, TypeKind kind) {
     return convertEnumValue(tt, v, kind);
   bool isUnsigned = kindIsUnsigned(kind);
   uint64_t mask = (UINT64_C(1) << width) - 1;
-  EnumValue r = {v.lo & mask, 0, isUnsigned};
+  EnumValue r = {v.lo & mask, 0, isUnsigned, v.wrapped};
   if (!isUnsigned && ((r.lo >> (width - 1)) & 1) != 0) {
     r.lo |= ~mask;
     r.hi = ~UINT64_C(0);

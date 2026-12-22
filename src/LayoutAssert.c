@@ -138,7 +138,8 @@ static void assertType(Asserter *a, QualType t, bool members) {
 }
 
 /// \param t An integer type.
-/// \return its name, or NULL if it is not a built-in type of an enumeration constant.
+/// \return its name, or NULL if it is not one of the types an enumeration constant takes
+///   without a fixed underlying type.
 static const char *constantTypeName(QualType t) {
   switch (QualType_kind(t)) {
   case TY_INT:
@@ -167,9 +168,10 @@ static void assertConstant(Asserter *a, const Decl *c) {
   Int128 v = c->u.enumConst.value;
   bool atMostZero = Int128_isZero(v) ||
       (TypeTable_isSignedInteger(a->s_->types, c->type) && Int128_isNegative(v));
-  // Beyond 64 bits GCC keeps the values that Clang truncates.
+  // Beyond 64 bits GCC keeps the values that Clang truncates; past the largest type it keeps
+  // incrementing where Clang wraps.
   QualType compatible = EnumType_compatibleType(c->u.enumConst.enumType);
-  const char *prefix = QualType_sizeOf(compatible) > 8 ? "clang: " : "";
+  const char *prefix = QualType_sizeOf(compatible) > 8 || c->u.enumConst.wrapped ? "clang: " : "";
   StringBuffer_appendSprintf(
       a->out_,
       "_Static_assert((unsigned long long)(%s) == 0x%" PRIx64
@@ -186,6 +188,8 @@ static void assertConstant(Asserter *a, const Decl *c) {
   if (typeName)
     StringBuffer_append(a->out_, typeName);
   else
+    // A fixed underlying type gives its constants that type (`enum E : short` gives `short`),
+    // whose canonical spelling is valid C.
     QualType_print(QualType_canonical(c->type), a->out_);
   StringBuffer_appendSprintf(a->out_, ": 1, default: 0), \"clang: type %s\");\n", name);
 }

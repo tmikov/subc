@@ -69,6 +69,11 @@ void PP_setIncludeObserver(PP *pp, const PPIncludeObserver *observer) {
   pp->includeObserver_ = *observer;
 }
 
+const PPIncludeObserver *PP_getIncludeObserver(const PP *pp) {
+  assert(pp != NULL && "pp cannot be NULL");
+  return pp->includeObserver_.entered ? &pp->includeObserver_ : NULL;
+}
+
 bool PP_findIncludeFile(
     PP *pp,
     StringRef name,

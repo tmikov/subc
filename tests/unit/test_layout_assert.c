@@ -196,6 +196,135 @@ static void testEnums(void) {
       "_Static_assert(_Generic(M1, long long: 1, default: 0), \"clang: type M1\");\n");
 }
 
+/// A constant of an enumeration with a fixed underlying type has that type, which may be one no
+/// enumeration takes otherwise (`short`, `_Bool`): its name is spelled as the type prints, a
+/// typedef looked through.
+static void testEnumsFixed(void) {
+  checkAsserts(
+      "x86_64-linux-gnu",
+      "enum E : short { E0 = 1 };\n"
+      "typedef unsigned char UC;\n"
+      "enum G : UC { G0 };\n"
+      "enum H : _Bool { H0 };\n",
+      "",
+      MARKER
+      "_Static_assert(sizeof(enum E) == 2, \"sizeof enum E\");\n"
+      "_Static_assert(_Alignof(enum E) == 2, \"_Alignof enum E\");\n"
+      "_Static_assert((unsigned long long)(E0) == 0x1ULL && ((E0) <= 0) == 0, \"value E0\");\n"
+      "_Static_assert(_Generic(E0, short: 1, default: 0), \"clang: type E0\");\n"
+      "_Static_assert(sizeof(UC) == 1, \"sizeof UC\");\n"
+      "_Static_assert(_Alignof(UC) == 1, \"_Alignof UC\");\n"
+      "_Static_assert(sizeof(enum G) == 1, \"sizeof enum G\");\n"
+      "_Static_assert(_Alignof(enum G) == 1, \"_Alignof enum G\");\n"
+      "_Static_assert((unsigned long long)(G0) == 0x0ULL && ((G0) <= 0) == 1, \"value G0\");\n"
+      "_Static_assert(_Generic(G0, unsigned char: 1, default: 0), \"clang: type G0\");\n"
+      "_Static_assert(sizeof(enum H) == 1, \"sizeof enum H\");\n"
+      "_Static_assert(_Alignof(enum H) == 1, \"_Alignof enum H\");\n"
+      "_Static_assert((unsigned long long)(H0) == 0x0ULL && ((H0) <= 0) == 1, \"value H0\");\n"
+      "_Static_assert(_Generic(H0, _Bool: 1, default: 0), \"clang: type H0\");\n");
+}
+
+/// An enumeration constant whose implicit value wraps past the largest type (Clang's warning
+/// `incremented enumerator value ... is not representable`): its value and the ones after it are
+/// Clang's, GCC's being 2^64 more, so their value lines are for Clang alone; on the Linux
+/// targets the enumeration takes GCC's layout, of the 128-bit type when GCC's values need 65
+/// bits.
+static void testEnumsIncremented(void) {
+  static const char kSrc[] =
+      "enum I { I0 = 0xffffffffffffffffUL, I1, I2 };\n"
+      "enum J { J0 = 0x7fffffffffffffffL, J1, J2 = 1 };\n";
+  static const char kWarnings[] =
+      "warning 1:37 incremented enumerator value 18446744073709551616 is not representable in "
+      "the largest integer type / "
+      "warning 2:36 incremented enumerator value 9223372036854775808 is not representable in "
+      "the largest integer type";
+  static const char kConstants[] =
+      "_Static_assert((unsigned long long)(I0) == 0xffffffffffffffffULL && ((I0) <= 0) == 0, "
+      "\"%svalue I0\");\n"
+      "_Static_assert(_Generic(I0, unsigned long: 1, default: 0), \"clang: type I0\");\n"
+      "_Static_assert((unsigned long long)(I1) == 0x0ULL && ((I1) <= 0) == 1, "
+      "\"clang: value I1\");\n"
+      "_Static_assert(_Generic(I1, int: 1, default: 0), \"clang: type I1\");\n"
+      "_Static_assert((unsigned long long)(I2) == 0x1ULL && ((I2) <= 0) == 0, "
+      "\"clang: value I2\");\n"
+      "_Static_assert(_Generic(I2, int: 1, default: 0), \"clang: type I2\");\n"
+      "_Static_assert(sizeof(enum J) == 8, \"sizeof enum J\");\n"
+      "_Static_assert(_Alignof(enum J) == 8, \"_Alignof enum J\");\n"
+      "_Static_assert((unsigned long long)(J0) == 0x7fffffffffffffffULL && ((J0) <= 0) == 0, "
+      "\"value J0\");\n"
+      "_Static_assert(_Generic(J0, long: 1, default: 0), \"clang: type J0\");\n"
+      "_Static_assert((unsigned long long)(J1) == 0x8000000000000000ULL && ((J1) <= 0) == 1, "
+      "\"clang: value J1\");\n"
+      "_Static_assert(_Generic(J1, long: 1, default: 0), \"clang: type J1\");\n"
+      "_Static_assert((unsigned long long)(J2) == 0x1ULL && ((J2) <= 0) == 0, "
+      "\"value J2\");\n"
+      "_Static_assert(_Generic(J2, int: 1, default: 0), \"clang: type J2\");\n";
+  char expected[4096];
+  snprintf(
+      expected,
+      sizeof(expected),
+      "%s"
+      "_Static_assert(sizeof(enum I) == 16, \"sizeof enum I\");\n"
+      "_Static_assert(_Alignof(enum I) == 16, \"_Alignof enum I\");\n",
+      MARKER);
+  size_t used = strlen(expected);
+  snprintf(expected + used, sizeof(expected) - used, kConstants, "clang: ");
+  checkAsserts("x86_64-linux-gnu", kSrc, kWarnings, expected);
+  checkAsserts("aarch64-linux-gnu", kSrc, kWarnings, expected);
+  // On macOS the enumeration is Clang's, of 64 bits.
+  snprintf(
+      expected,
+      sizeof(expected),
+      "%s"
+      "_Static_assert(sizeof(enum I) == 8, \"sizeof enum I\");\n"
+      "_Static_assert(_Alignof(enum I) == 8, \"_Alignof enum I\");\n",
+      MARKER);
+  used = strlen(expected);
+  snprintf(expected + used, sizeof(expected) - used, kConstants, "");
+  checkAsserts("arm64-apple-macos", kSrc, kWarnings, expected);
+}
+
+/// An enumerator with a value written after a wrapped constant may be computed from it (`K2 =
+/// K1`), with Clang's value where GCC's differs: the enumeration's layout is then counted with
+/// Clang's values, which give the size of both compilers here (8: GCC's values are 2^63, Clang's
+/// -2^63). The wrapped constant's value is still for Clang alone; `value K2`, whose GCC value
+/// is 2^63 too, is not marked (GCC's value is not carried through expressions).
+static void testEnumsIncrementedThenWritten(void) {
+  static const char kSrc[] =
+      "enum K { K0 = 0x7fffffffffffffffL, K1, K2 = K1 };\n"
+      "enum Q { Q0 = 0x7fffffffffffffffL, Q1, Q2 = Q1 + 1 };\n";
+  static const char kWarnings[] =
+      "warning 1:36 incremented enumerator value 9223372036854775808 is not representable in "
+      "the largest integer type / "
+      "warning 2:36 incremented enumerator value 9223372036854775808 is not representable in "
+      "the largest integer type";
+  static const char kExpected[] = MARKER
+      "_Static_assert(sizeof(enum K) == 8, \"sizeof enum K\");\n"
+      "_Static_assert(_Alignof(enum K) == 8, \"_Alignof enum K\");\n"
+      "_Static_assert((unsigned long long)(K0) == 0x7fffffffffffffffULL && ((K0) <= 0) == 0, "
+      "\"value K0\");\n"
+      "_Static_assert(_Generic(K0, long: 1, default: 0), \"clang: type K0\");\n"
+      "_Static_assert((unsigned long long)(K1) == 0x8000000000000000ULL && ((K1) <= 0) == 1, "
+      "\"clang: value K1\");\n"
+      "_Static_assert(_Generic(K1, long: 1, default: 0), \"clang: type K1\");\n"
+      "_Static_assert((unsigned long long)(K2) == 0x8000000000000000ULL && ((K2) <= 0) == 1, "
+      "\"value K2\");\n"
+      "_Static_assert(_Generic(K2, long: 1, default: 0), \"clang: type K2\");\n"
+      "_Static_assert(sizeof(enum Q) == 8, \"sizeof enum Q\");\n"
+      "_Static_assert(_Alignof(enum Q) == 8, \"_Alignof enum Q\");\n"
+      "_Static_assert((unsigned long long)(Q0) == 0x7fffffffffffffffULL && ((Q0) <= 0) == 0, "
+      "\"value Q0\");\n"
+      "_Static_assert(_Generic(Q0, long: 1, default: 0), \"clang: type Q0\");\n"
+      "_Static_assert((unsigned long long)(Q1) == 0x8000000000000000ULL && ((Q1) <= 0) == 1, "
+      "\"clang: value Q1\");\n"
+      "_Static_assert(_Generic(Q1, long: 1, default: 0), \"clang: type Q1\");\n"
+      "_Static_assert((unsigned long long)(Q2) == 0x8000000000000001ULL && ((Q2) <= 0) == 1, "
+      "\"value Q2\");\n"
+      "_Static_assert(_Generic(Q2, long: 1, default: 0), \"clang: type Q2\");\n";
+  checkAsserts("x86_64-linux-gnu", kSrc, kWarnings, kExpected);
+  checkAsserts("aarch64-linux-gnu", kSrc, kWarnings, kExpected);
+}
+
 /// Nothing after an error; warnings do not stop the assertions.
 static void testErrors(void) {
   checkAsserts(
@@ -250,6 +379,9 @@ int test_layout_assert_main(void) {
   testRecords();
   testTypedefs();
   testEnums();
+  testEnumsFixed();
+  testEnumsIncremented();
+  testEnumsIncrementedThenWritten();
   testErrors();
   testLinear();
   printf("\nAll LayoutAssert tests passed!\n");

@@ -5,9 +5,11 @@ tests/layout/check_layout_assertions.py, so that they need neither.
 
 Usage: fake_layout_tools.py --fake-name=NAME <options> FILE
 
-NAME `subc`: with -E it prints FILE after a line marker; with -Xsubc-layout-asserts it prints the
+NAME `subc`: with -E it prints FILE after a line marker, then a line `// -DNAME` for each -D
+option; with -Xsubc-layout-asserts it prints the
 assertions' marker and the lines of FAKE_ASSERTS (by default those of DEFAULT_ASSERTS), status 0;
-but for a source that holds `fixture bad` an error and nothing else, status 1.
+but for a source that holds `fixture bad`, or with the option -DFAIL, an error and nothing else,
+status 1.
 
 Any other NAME is a compiler: gcc, cc, aarch64-linux-gnu-gcc, x86_64-linux-gnu-gcc or clang. What
 it is, `ARCH-SYSTEM-FAMILY` (`x86_64-linux-gcc`, `aarch64-apple-clang`, ...), comes from the
@@ -17,7 +19,13 @@ its --target= names; `-arch ARCH` makes it an ARCH-apple compiler of its family.
 prints the macros that tell what it is. With -fsyntax-only it fails each assertion after the
 assertions' marker whose message FAKE_FAIL names for it (`FAMILY@TARGET=MESSAGE|...`, FAMILY
 `gcc` or `clang`, TARGET a target name or `*`), and as GCC each one whose message starts with
-`clang: `, printing the error as GCC or Clang does; status 1 if it printed an error. Each
+`clang: `, printing the error as GCC or Clang does; status 1 if it printed an error. If
+FAKE_FAIL_IF is set, FAKE_FAIL applies only to a file that holds its text. A Clang for a target
+FAKE_C23_ENUMS names (targets separated by spaces, or `*`) types enumeration constants as C23
+does: of the check script's two probes (sources that hold `enum G { G0 = 0, G1 = 0x80000000 }`),
+it passes the one that asserts G0 `unsigned int` and fails the one that asserts `int` (any other
+Clang the reverse); and it fails each assertion whose message starts with `clang: type `. The
+modes below but hang-probe and probe-broken leave the probes alone. Each
 compilation is logged as `NAME TARGET FAMILY` to the file FAKE_LOG if it is set.
 
 FAKE_MODE changes what the compilers do when they compile (not when they are probed):
@@ -25,17 +33,30 @@ FAKE_MODE changes what the compilers do when they compile (not when they are pro
   error-before  an error at line 2 of the file, before the assertions, status 1;
   fail-quiet    status 1 without an error;
   crash         kills itself with SIGKILL;
-  hang          sleeps 30 seconds.
+  hang          sleeps 30 seconds;
+  hang-child    the first compilation to create the file FAKE_CHILD_PID starts a process that
+                sleeps 30 seconds, writes its pid to that file, and sleeps 30 seconds; the
+                others are as in good;
+  orphan-child  the first compilation to create the file FAKE_CHILD_PID starts a process that
+                sleeps 30 seconds, writes its pid to that file, and goes on as in good;
+  hang-probe    sleeps 30 seconds on the check script's probes, else as in good;
+  probe-broken  fails both probes with an error that is not their assertion's, else as in good.
 and what subc does: subc-malformed adds a line that is no assertion; subc-no-error accepts a
 source that holds `fixture bad`; subc-asserts-after-error prints its assertions after that
 error; subc-sanitized aborts as a subc built with AddressSanitizer does under a limit of its
 address space. In the mode require-limit, subc and the compilers report an error if their
-address space is not limited.
+address space is not limited; in the mode check-env, subc reports an error unless SDKROOT names
+the constructed SDK of the FileCheck tests and MACOSX_DEPLOYMENT_TARGET is not set, and the
+compilers (probed or compiling) fail unless SDKROOT is `caller-sdk`.
+
+subc appends a line `PPID ARGS...` (the pid of its parent and its arguments) to the file
+FAKE_SUBC_LOG if it is set.
 """
 
 import os
 import resource
 import signal
+import subprocess
 import sys
 import time
 
@@ -80,6 +101,14 @@ def subc(args):
     with open(path) as f:
         text = f.read()
     mode = os.environ.get("FAKE_MODE", "good")
+    if os.environ.get("FAKE_SUBC_LOG"):
+        with open(os.environ["FAKE_SUBC_LOG"], "a") as f:
+            f.write(" ".join([str(os.getppid())] + args) + "\n")
+    if mode == "check-env" and (
+            not os.environ.get("SDKROOT", "").endswith("macos-bare-sdk") or
+            "MACOSX_DEPLOYMENT_TARGET" in os.environ):
+        sys.stderr.write(f"{path}:1:1: error: not the environment of the FileCheck tests\n")
+        return 1
     if mode == "subc-sanitized" and limited():
         sys.stderr.write("==1==ERROR: AddressSanitizer failed to allocate 0xdfff0001000 bytes\n")
         sys.stderr.flush()
@@ -87,14 +116,15 @@ def subc(args):
     if require_limit(path):
         return 1
     if "-E" in args:
-        sys.stdout.write(f'# 1 "{path}"\n{text}')
+        defines = "".join(f"// {a}\n" for a in args if a.startswith("-D"))
+        sys.stdout.write(f'# 1 "{path}"\n{text}{defines}')
         return 0
     asserts = os.environ.get("FAKE_ASSERTS")
     lines = asserts.split("\n") if asserts is not None else DEFAULT_ASSERTS
     if mode == "subc-malformed":
         lines = lines + ["int not_an_assertion;"]
     status = 0
-    if "fixture bad" in text and mode != "subc-no-error":
+    if ("fixture bad" in text or "-DFAIL" in args) and mode != "subc-no-error":
         sys.stderr.write(f"{path}:1:1: error: a bad fixture\n")
         if mode != "subc-asserts-after-error":
             return 1
@@ -127,6 +157,9 @@ def identity(name, args):
 def compiler(name, args):
     arch, system, family = identity(name, args)
     target = TARGETS[(arch, system)]
+    if os.environ.get("FAKE_MODE") == "check-env" and os.environ.get("SDKROOT") != "caller-sdk":
+        sys.stderr.write("error: not the caller's environment\n")
+        return 1
     if "-dM" in args:
         print("#define __GNUC__ 4")
         print(f"#define __{arch}__ 1")
@@ -139,6 +172,20 @@ def compiler(name, args):
     if require_limit(path):
         return 1
     mode = os.environ.get("FAKE_MODE", "good")
+    with open(path) as f:
+        compiled = f.read()
+    c23 = family == "clang" and any(t in ("*", target)
+                                    for t in os.environ.get("FAKE_C23_ENUMS", "").split())
+    if "enum G { G0 = 0, G1 = 0x80000000 }" in compiled:
+        if mode == "hang-probe":
+            time.sleep(30)
+        if mode == "probe-broken":
+            sys.stderr.write("bad.h:1:27: error: expected expression\n")
+            return 1
+        if ("unsigned int: 1" in compiled) != c23:
+            sys.stderr.write(f"{path}:2:16: error: static assertion failed\n")
+            return 1
+        return 0
     if mode == "error-before":
         sys.stderr.write(f"{path}:2:1: error: unknown type name 'oops'\n")
         return 1
@@ -148,8 +195,30 @@ def compiler(name, args):
         os.kill(os.getpid(), signal.SIGKILL)
     if mode == "hang":
         time.sleep(30)
+    if mode == "orphan-child":
+        try:
+            fd = os.open(os.environ["FAKE_CHILD_PID"], os.O_WRONLY | os.O_CREAT | os.O_EXCL)
+        except FileExistsError:
+            fd = None
+        if fd is not None:
+            child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"],
+                                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            os.write(fd, str(child.pid).encode())
+            os.close(fd)
+    if mode == "hang-child":
+        try:
+            fd = os.open(os.environ["FAKE_CHILD_PID"], os.O_WRONLY | os.O_CREAT | os.O_EXCL)
+        except FileExistsError:
+            fd = None
+        if fd is not None:
+            child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
+            os.write(fd, str(child.pid).encode())
+            os.close(fd)
+            time.sleep(30)
     fail = set()
-    for item in os.environ.get("FAKE_FAIL", "").split("|"):
+    fail_if = os.environ.get("FAKE_FAIL_IF")
+    for item in os.environ.get("FAKE_FAIL", "").split("|") if fail_if in (None, "") or \
+            fail_if in compiled else []:
         if "=" in item:
             who, msg = item.split("=", 1)
             fam, tgt = who.split("@", 1)
@@ -161,7 +230,8 @@ def compiler(name, args):
     if MARKER in lines:
         for n, line in enumerate(lines[lines.index(MARKER) + 1:], 1):
             msg = line.rsplit('"', 2)[1] if line.count('"') >= 2 else ""
-            if msg in fail or (family == "gcc" and msg.startswith("clang: ")):
+            if msg in fail or (family == "gcc" and msg.startswith("clang: ")) or \
+                    (c23 and msg.startswith("clang: type ")):
                 status = 1
                 if family == "gcc":
                     sys.stderr.write(f'subc-assertions:{n}:1: error: static assertion failed: '
