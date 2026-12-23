@@ -13,6 +13,7 @@ import importlib.util
 import os
 import re
 import shlex
+import shutil
 import stat
 import subprocess
 import sys
@@ -977,6 +978,17 @@ def case_exclude(c: Case) -> None:
           st == 0 and kinds(out) == {"top.h": "same", "sys/deep/b.h": "same"}, out)
 
 
+def case_script_alone(c: Case) -> None:
+    """Without --parse the script needs none of the modules of the parser mode."""
+    alone = c.file("sweep-alone.py", "")
+    shutil.copyfile(SCRIPT, alone)
+    inc = c.tree("inc", {"a.h": "int a;\n"})
+    p = subprocess.run([sys.executable, "-B", alone] + standard(c, ["--dir", inc]),
+                       stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    check("the script alone: runs without --parse",
+          p.returncode == 0 and p.stdout.endswith("SWEEP: OK\n"), p.stdout)
+
+
 def case_empty_lists(c: Case) -> None:
     """A list file with only comments has no entry."""
     inc = c.tree("inc", {"good.h": "int good;\n"})
@@ -1027,6 +1039,7 @@ CASES = [
     ("feature_answers", case_feature_answers),
     ("feature_predef", case_feature_predef),
     ("exclude", case_exclude),
+    ("script_alone", case_script_alone),
     ("empty_lists", case_empty_lists),
 ]
 

@@ -38,14 +38,43 @@ and #error end the run with status 1.
 `#fake subc-error` makes subc fail with an error, `#fake subc-signal` makes subc kill itself
 with a signal, and `#fake subc-token TEXT` makes subc print TEXT. The reference ignores them.
 With -dM it prints the macros defined at the end of the input instead of the text.
+
+Compiling, for the --parse mode of the script: with -fsyntax-only or -S it plays subc or a
+reference compiler as the JSON file that the environment variable FAKE_PARSE names says. The
+file has an object for each header, under an identifier that the header's text contains:
+  asserts    the lines of subc's assertions, after their marker;
+  objects    the lines of its bit-field objects;
+  subc       {"stdout": TEXT, "stderr": TEXT, "status": N, "do": ACTION}, each optional: what it
+             writes instead, its exit status, and what it does after stderr;
+  ast        the declarations of Clang's AST. The place of a node with "at": WORD is that of WORD
+             in the text, and `@WORD@` in a type is replaced by its FILE:LINE:COL;
+  gcc, clang {STEP: ACTION, "refutes": [MESSAGE], "unknown": {WORD: ERROR}, "bits": {SYMBOL:
+             [BIT] or null}}, each optional: what the compiler does at a step, the assertions it
+             fails, the questions it answers with an error (those that contain WORD), and the
+             bits that it sets in an object instead of the right ones (null: no such object).
+The steps are `alone`, `assertions`, `objects`, `ast` and `questions`. An action is `reject` (an
+error in the text, status 1), `assert` (the same, a failed assertion of the text's own), `fatal`
+(a fatal error), `tool` (an error of no line of the text),
+`late` (an error and then a failure of the compiler), `quiet` (status 1), `kill`, `hang`, `stray`
+(an error in what is appended that is no failed assertion), `early` (status 0, without having
+read the text) and `garbage` (status 0, and an output that is not what it should be).
+A compiler is a Clang if its macros have __clang__, and is for macOS if they have __APPLE__. It
+fails each assertion of 0 and those that are not for it: a GCC those with a mark of Clang, a
+Clang those of the other rule of typing enumeration constants, C23's if its macros have
+FAKE_C23. A Clang does not report the size of a function type or of `void` if the last pragma on
+-Wpointer-arith or -Weverything ignores it. A GCC rejects a typedef that declares _Float32 or
+_Float128. The environment variable FAKE_KEEP names a directory for a copy of what is compiled,
+`FAMILY-STEP-IDENTIFIER.i`, and of the arguments of each compilation, in the file `argv`.
 """
 
+import json
 import os
 import re
 import shlex
 import signal
 import sys
-from typing import Dict, List, Optional
+import time
+from typing import Dict, List, Optional, Tuple
 
 IDENT_RE = re.compile(r"[A-Za-z_][0-9A-Za-z_]*")
 DIRECTIVE_RE = re.compile(r"\s*#\s*([a-z_]+)\s*(.*)")
@@ -177,6 +206,167 @@ class FakePP:
             self.out.append(text)
 
 
+# The two probes of how a Clang types enumeration constants.
+ENUM_PROBE = "enum G { G0 = 0, G1 = 0x80000000 }"
+
+
+def parse_config(text: str) -> Tuple[str, dict]:
+    """Return the identifier and the object of FAKE_PARSE for the header in text."""
+    with open(os.environ["FAKE_PARSE"]) as f:
+        config = json.load(f)
+    words = set(IDENT_RE.findall(text))
+    return next(((k, v) for k, v in config.items() if k in words), ("", {}))
+
+
+def keep(family: str, step: str, ident: str, text: str, argv: List[str]) -> None:
+    """Keep a copy of what is compiled for a header and the arguments, if FAKE_KEEP says
+    where."""
+    directory = os.environ.get("FAKE_KEEP")
+    if directory and ident:
+        with open(os.path.join(directory, f"{family}-{step}-{ident}.i"), "w") as f:
+            f.write(text)
+        with open(os.path.join(directory, "argv"), "a") as f:
+            f.write(f"{family} {step} {ident}: {shlex.join(argv)}\n")
+
+
+def die(action: str) -> None:
+    """Kill this process or sleep, if the action says so."""
+    if action == "kill":
+        os.kill(os.getpid(), signal.SIGKILL)
+    if action == "hang":
+        time.sleep(30)
+
+
+def subc_parse(pp: "FakePP", argv: List[str]) -> int:
+    """Play subc with -fsyntax-only on the preprocessed text of pp."""
+    text = "\n".join(pp.out)
+    ident, config = parse_config(text)
+    keep("subc", "parse", ident, text, argv)
+    own = config.get("subc", {})
+    sys.stderr.write(own.get("stderr", ""))
+    sys.stderr.flush()
+    die(own.get("do", ""))
+    out = []
+    if "-Xsubc-layout-asserts" in argv:
+        out += ['# 1 "subc-assertions"'] + config.get("asserts", [])
+    if "-Xsubc-bit-field-objects" in argv:
+        out += ['# 1 "subc-bit-fields"'] + config.get("objects", [])
+    sys.stdout.write(own.get("stdout", "".join(line + "\n" for line in out)))
+    return own.get("status", 0)
+
+
+def place(node, text: str):
+    """Return a node of the AST with its places filled in from the text."""
+    if isinstance(node, list):
+        return [place(n, text) for n in node]
+    if isinstance(node, str):
+        return re.sub(r"@(\w+)@", lambda m: "text:%d:%d" % line_col(text, m.group(1)), node)
+    if not isinstance(node, dict):
+        return node
+    node = {k: place(v, text) for k, v in node.items()}
+    if "at" in node:
+        node["loc"] = {"offset": len(text[:text.index(node.pop("at"))].encode())}
+    return node
+
+
+def line_col(text: str, word: str) -> Tuple[int, int]:
+    """Return the line and the column of a word of the text, both from 1."""
+    before = text[:text.index(word)]
+    return before.count("\n") + 1, len(before) - (before.rfind("\n") + 1) + 1
+
+
+def reference_parse(macros: Dict[str, str], argv: List[str], source: str) -> int:
+    """Play a reference compiler with -fsyntax-only or -S on the file source."""
+    with open(source) as f:
+        text = f.read()
+    clang, apple = "__clang__" in macros, "__APPLE__" in macros
+    family, c23 = "clang" if clang else "gcc", "FAKE_C23" in macros
+    if ENUM_PROBE in text:
+        if ("unsigned int: 1" in text) == c23:
+            return 0
+        print(f"{source}:2:16: error: static assertion failed", file=sys.stderr)
+        return 1
+    step = "ast" if "-ast-dump=json" in argv else "objects" if "-S" in argv else \
+        "assertions" if '# 1 "subc-assertions"' in text else \
+        "questions" if '# 1 "subc-questions"' in text else "alone"
+    ident, config = parse_config(text)
+    keep(family, step, ident, text, argv)
+    own = config.get(family, {})
+    action = own.get(step, "")
+    die(action)
+    errors = {"reject": ["/usr/dir/h.h:3:1: error: unknown type name 'oops'",
+                         "/usr/dir/h.h:4:1: error: another"],
+              "assert": ['/usr/dir/h.h:3:1: error: static assertion failed: "its own"'],
+              "fatal": ["/usr/dir/h.h:3:1: fatal error: cannot go on"],
+              "tool": [f"{family}: error: unable to execute command"],
+              "late": ["/usr/dir/h.h:3:1: error: unknown type name 'oops'",
+                       f"{family}: internal compiler error: Segmentation fault"],
+              "stray": ["subc-assertions:1:1: error: attempt to use a poisoned name"]}
+    if action in errors or action == "quiet":
+        print("\n".join(errors.get(action, [])), file=sys.stderr)
+        return 1
+    if action == "early":
+        return 0
+    code = re.sub(r'"[^"]*"', "", text)
+    if not clang and re.search(r"\btypedef \w+ (_Float32|_Float128)\b", code):
+        print("/usr/dir/h.h:2:1: error: a keyword is redeclared", file=sys.stderr)
+        return 1
+    if step == "ast":
+        nodes = place(config.get("ast", []), text)
+        print("{" if action == "garbage" else
+              json.dumps({"kind": "TranslationUnitDecl", "inner": nodes}))
+    elif step == "objects":
+        with open(argv[argv.index("-o") + 1], "w") as f:
+            f.write(".long" if action == "garbage" else
+                    assembly(text.split('# 1 "subc-bit-fields"')[1], own.get("bits", {}), apple))
+    elif step in ("assertions", "questions"):
+        file = f"subc-{step}"
+        before, lines = text.split(f'# 1 "{file}"\n')
+        said = re.findall(r'#pragma clang diagnostic (\w+) "-W(?:pointer-arith|everything)"',
+                          before)
+        return failed_lines(lines, file, own, clang, c23, said[-1:] == ["ignored"])
+    return 0
+
+
+def failed_lines(lines: str, file: str, own: dict, clang: bool, c23: bool, quiet: bool) -> int:
+    """Report the assertions of lines, the end of the text, that the compiler fails; if quiet,
+    without the errors that are warnings of -Wpointer-arith. Return its exit status."""
+    status = 0
+    others = ("clang18: " if c23 else "clang23: ") if clang else ("clang: ", "clang18: ",
+                                                                  "clang23: ")
+    for n, line in enumerate(lines.splitlines(), 1):
+        message = line.split('"')[1]
+        errors = [e for word, e in own.get("unknown", {}).items() if word in line
+                  and not (quiet and re.search("a (function|void) type", e))]
+        if "_Static_assert(0," in line or message in own.get("refutes", []) or \
+                message.startswith(others):
+            errors.append(f"static assertion failed: {message}")
+        for e in errors:
+            print(f"{file}:{n}:16: error: {e}", file=sys.stderr)
+            status = 1
+    return status
+
+
+def assembly(lines: str, bits: Dict[str, Optional[List[int]]], apple: bool) -> str:
+    """Return the assembler output of subc's objects: each has 16 bytes, with the bits set that
+    the comment of its group says, or those of bits."""
+    out = ["\t.data"]
+    for line in lines.strip().splitlines():
+        symbol = re.search(r"subc_(?:ones|bit)_\w+", line).group()
+        m = re.search(r"/\* (\d+) (\d+) ", line)
+        if m:
+            offset, width = int(m.group(1)), int(m.group(2))
+            right = list(range(offset, offset + width))
+        else:
+            right = [offset + int(symbol.rsplit("_", 1)[1])]
+        found = bits.get(symbol, right)
+        if found is None:
+            continue
+        value = sum(1 << b for b in found).to_bytes(16, "little")
+        out += [("_" if apple else "") + symbol + ":"] + [f"\t.byte\t{b}" for b in value]
+    return "\n".join(out) + "\n"
+
+
 def main(argv: List[str]) -> int:
     """Run the fake preprocessor and return its exit status."""
     mode = "ref"
@@ -224,7 +414,7 @@ def main(argv: List[str]) -> int:
             nostdinc = True
         elif a == "-dM":
             dump = True
-        elif a in ("-isystem", "-iquote", "-x"):
+        elif a in ("-isystem", "-iquote", "-x", "-o", "-Xclang"):
             i += 1
             if a == "-isystem":
                 dirs.append(argv[i])
@@ -249,12 +439,17 @@ def main(argv: List[str]) -> int:
             print("End of search list.", file=sys.stderr)
     for path in std + ([] if undef else target) + ([] if nostdinc else preinclude):
         pp.define_lines(path)
+    compiling = "-fsyntax-only" in argv or "-S" in argv
+    if compiling and mode == "ref":
+        return reference_parse(pp.macros, argv, source)
     try:
         pp.run_file(source)
     except Fail as e:
         sys.stdout.write("\n".join(pp.out) + "\n")
         print(e, file=sys.stderr)
         return 1
+    if compiling:
+        return subc_parse(pp, argv)
     if dump:
         for name in sorted(pp.macros):
             print(f"#define {name} {pp.macros[name]}".rstrip())

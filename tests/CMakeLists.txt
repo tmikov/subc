@@ -54,6 +54,16 @@ if(EXISTS ${PROJECT_SOURCE_DIR}/tests/sweep/test_sweep.py)
     set_tests_properties(sweep_script PROPERTIES TIMEOUT 300)
 endif()
 
+# The tests of the --parse mode of utils/sweep-system-headers.py, with fake compilers
+if(EXISTS ${PROJECT_SOURCE_DIR}/tests/sweep/test_sweep_parse.py)
+    find_package(Python3 3.8 REQUIRED COMPONENTS Interpreter)
+    add_test(
+        NAME sweep_parse_script
+        COMMAND ${Python3_EXECUTABLE} -B ${PROJECT_SOURCE_DIR}/tests/sweep/test_sweep_parse.py
+    )
+    set_tests_properties(sweep_parse_script PROPERTIES TIMEOUT 600)
+endif()
+
 # The tests of utils/measure-layout.py, with a fake compiler
 if(EXISTS ${PROJECT_SOURCE_DIR}/tests/measure/test_measure.py)
     find_package(Python3 3.8 REQUIRED COMPONENTS Interpreter)

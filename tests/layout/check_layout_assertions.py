@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compile subc's layout assertions with the reference compilers.
+"""Compile subc's layout assertions and bit-field objects with the reference compilers.
 
 Usage: check_layout_assertions.py --subc SUBC [--expected FILE] [--inputs FILE...] [--keep DIR]
                                   [--jobs N] [--timeout SECONDS] [--host-os {linux,darwin}]
@@ -13,13 +13,18 @@ Usage: check_layout_assertions.py --subc SUBC [--expected FILE] [--inputs FILE..
   --timeout SECS   the time limit of each process (60 s by default)
   --host-os OS     the system to choose compilers for (by default the one it runs on)
 
-subc writes, with `-fsyntax-only -Xsubc-layout-asserts --target=TARGET`, `_Static_assert`s on the
-layout it gives each type and on the value and type of each enumeration constant (see
+subc writes, with `-fsyntax-only -Xsubc-layout-asserts -Xsubc-bit-field-objects
+--target=TARGET`, `_Static_assert`s on the layout it gives each type and on the value and type of
+each enumeration constant, and constant objects that show where the bit-fields are (see
 src/LayoutAssert.h). For each input and target, they are appended to the input's text
 preprocessed by `subc -E --target=TARGET` and compiled by each reference compiler available for
-the target as `-std=c11 -fsyntax-only -x cpp-output -w` (Clang also `-ferror-limit=0`); the
-assertions whose message starts with `clang: `, `clang18: ` or `clang23: ` go to Clang alone,
-those with `clang18: ` or `clang23: ` to the Clangs of that typing rule (below).
+the target as `-x cpp-output -std=gnu11 -w -fsyntax-only`, every error reported, with one more
+assertion that must fail, which shows that the compiler got to the end; the assertions whose
+message starts with `clang: `, `clang18: ` or `clang23: ` go to Clang alone, those with
+`clang18: ` or `clang23: ` to the Clangs of that typing rule (below). The objects, if there are
+any, are appended to the same text apart and compiled with `-O0 -S`: of the bits that subc says a
+bit-field has, the data of `subc_ones_N` must have all set, and those of `subc_bit_N_I` the I-th
+alone.
 
 The inputs: each fixture of the expectation file, as utils/measure-layout.py writes its C (its
 declarations, without the measurements), on each target it has expectations for; and each C
@@ -28,14 +33,16 @@ file of --inputs, once for each `%subc` of its `RUN:` lines, on the target it na
 (`-D`, `-U`, `-I`, `-iquote`, `-isystem`, `-idirafter`, `-isysroot` and `--sysroot`, each with
 its argument joined or separate, `--sysroot=`, `-nostdinc`, `-nostdlibinc`, `-undef`,
 `-mmacosx-version-min=`; `%S` is the file's directory). Its options
-that change nothing the check sees (`-fsyntax-only`, `-c`, `-Xsubc-layout-asserts`, `-w`,
-`-pedantic`, `-Wsystem-headers`, `-ferror-limit=`) are left out; any other fails the check.
+that change nothing the check sees (`-fsyntax-only`, `-c`, `-Xsubc-layout-asserts`,
+`-Xsubc-bit-field-objects`, `-w`, `-pedantic`, `-Wsystem-headers`, `-ferror-limit=`) are left
+out; any other fails the check.
 - A negative input (a fixture expected to be an error; a `%subc` of a `RUN:` line run as
   `! %subc`, each `%subc` of a file on its own) must give an error from subc and no assertion.
   Nothing is compiled.
 - A positive input must give no error from subc, and assertions: for a fixture, the `sizeof` and
-  `_Alignof` of each structure, union, enumeration and typedef its expectations name and the
-  `offsetof` of each member they give an offset; for a file, at least one.
+  `_Alignof` of each structure, union, enumeration and typedef its expectations name, the
+  `offsetof` of each member they give an offset and the objects of each bit-field, one for each
+  bit of its width; for a file, at least one assertion.
 
 The compilers are chosen by what they are, not by their names: each candidate (on a Mac first
 `cc -arch arm64` and `cc -arch x86_64`, the platform compiler; then `gcc`, `cc`,
@@ -58,12 +65,14 @@ many `clang23: type` lines each Clang with C23's typing was given. A Clang that 
 Every assertion must hold, except where the other compiler than the target's reference differs
 from it on a layout as the expectation file records it (its comment `# TARGET: GCC and Clang
 disagree; Clang gives ...`) or a file of --inputs does (its lines `LAYOUT-DIFFERS: TARGET
-MESSAGE`): such a failed assertion is reported as a disagreement. An assertion for Clang alone
-has no reference to differ from: its failure is never excused. Any other failure, an error
+MESSAGE`): such a failed assertion is reported as a disagreement, and so is a bit-field that is
+elsewhere, whose MESSAGE is `bit-field TYPE PATH`. An assertion for Clang alone has no reference
+to differ from: its failure is never excused. Any other failure, an error
 outside the assertions (in the preprocessed text), a line of subc's output that is no
-assertion, a process that fails or exceeds its time limit, fails the check; so does a
-`LAYOUT-DIFFERS:` line that excused no failure of the other compiler in any run of its file on
-its target, when that compiler is there.
+assertion or object, an object without data, a process that fails or exceeds its time limit,
+fails the check; so does a `LAYOUT-DIFFERS:` line that excused no failure of the other compiler
+in any run of its file on its target, when that compiler is there. An assertion must be in one of
+the forms of src/LayoutAssert.h, with the message that says what it asserts.
 
 Each process runs with a time limit, in a session of its own that is killed whole when the limit
 is exceeded or the process exits (so that no `cc1` outlives its driver), and, on Linux, with an
@@ -77,50 +86,28 @@ exits 1 if anything failed, 2 on bad arguments.
 """
 
 import argparse
-import concurrent.futures
 import glob
 import importlib.util
-import multiprocessing
 import os
 import platform
 import re
 import shlex
-import signal
-import subprocess
 import sys
 import tempfile
-import time
-
-try:
-    import resource
-except ImportError:  # not a POSIX system
-    resource = None
 
 sys.dont_write_bytecode = True
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
+# On the path of this script and of its worker processes, which read the shared classes there.
+sys.path.append(os.path.join(ROOT, "utils"))
 
-TARGETS = ["x86_64-linux-gnu", "aarch64-linux-gnu", "arm64-apple-macos", "x86_64-apple-macos"]
-# The target of each (architecture, system) a compiler's macros tell.
-TARGET_OF = {
-    ("x86_64", "linux"): "x86_64-linux-gnu",
-    ("aarch64", "linux"): "aarch64-linux-gnu",
-    ("aarch64", "apple"): "arm64-apple-macos",
-    ("x86_64", "apple"): "x86_64-apple-macos",
-}
-# The first line of subc's assertions.
-MARKER = '# 1 "subc-assertions"'
-# The file name the compilers give the lines of the assertions.
-ASSERT_FILE = "subc-assertions"
-ASSERT_RE = re.compile(r'^_Static_assert\((.*), "([^"\\]*)"\);$')
-DIAG_RE = re.compile(r"^(.*?):(\d+):(?:\d+:)? (error|fatal error): (.*)$")
-# The start of the messages of the assertions for Clang alone: for every Clang, for those that
-# type enumeration constants as Clang 18, and for those that do as C23.
-CLANG_MARKS = ("clang: ", "clang18: ", "clang23: ")
+from reference_compilers import (CLANG_MARKS, DIAG_RE, TARGETS, Runner, TextCompiler,
+                                 ask_enum_typing, parse_output, probe, reference_family,
+                                 run_tasks, sanitized)
+
 # The constructed SDK the FileCheck tests give subc, so that it looks for no SDK of the host.
 TEST_SDK = os.path.join(ROOT, "tests", "filecheck", "Inputs", "macos-bare-sdk")
-ADDRESS_SPACE_LIMIT = 4 * 1000 * 1000 * 1000
 
 
 def load_module(name, path):
@@ -134,108 +121,16 @@ def load_module(name, path):
 CPL = load_module("check_parser_layouts", os.path.join(HERE, "check_parser_layouts.py"))
 
 
-def reference_family(target):
-    """The family of the reference compiler of a target."""
-    return "clang" if "apple" in target else "gcc"
-
-
-# ---------------------------------------------------------------------------------------------
-# Processes
-
-
-def limit_child():
-    """Run in the child before it executes the command: limit its address space."""
-    resource.setrlimit(resource.RLIMIT_AS, (ADDRESS_SPACE_LIMIT, ADDRESS_SPACE_LIMIT))
-
-
-class Runner:
-    """Runs processes with the time limit and, on Linux, the address space limit; subc with the
-    environment of the FileCheck tests, the compilers with the caller's."""
-
-    def __init__(self, timeout):
-        self.timeout = timeout
-        self.limit = limit_child if resource is not None and sys.platform.startswith("linux") \
-            else None
-        self.subc_env = dict(os.environ)
-        self.subc_env.pop("MACOSX_DEPLOYMENT_TARGET", None)
-        self.subc_env["SDKROOT"] = TEST_SDK
-
-    def run(self, cmd, limit_memory=True, subc=False):
-        """Run cmd; return (status, stdout, stderr), status None if it could not run or ran out
-        of time, with the reason in stderr. Without limit_memory, its address space is not
-        limited; with subc, it gets subc's environment. On a timeout its whole session is
-        killed."""
-        return self.run_all([cmd], limit_memory, subc)[0]
-
-    def run_all(self, cmds, limit_memory=True, subc=False):
-        """Run the commands at once, each as run() does, within one time limit; return their
-        results in order. Their output goes to files, so that none waits for its pipe to be
-        read. Once a command has exited, its session is killed, so that nothing it started
-        outlives it."""
-        started = []
-        for cmd in cmds:
-            out, err = tempfile.TemporaryFile(), tempfile.TemporaryFile()
-            try:
-                p = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=out, stderr=err,
-                                     env=self.subc_env if subc else None,
-                                     start_new_session=True,
-                                     preexec_fn=self.limit if limit_memory else None)
-            except FileNotFoundError:
-                p = f"cannot run {cmd[0]!r}"
-            except OSError as e:
-                p = f"cannot run {cmd[0]!r}: {e}"
-            started.append((cmd, p, out, err))
-        deadline = time.monotonic() + self.timeout
-        results = []
-        for cmd, p, out, err in started:
-            with out, err:
-                if isinstance(p, str):
-                    results.append((None, "", p))
-                    continue
-                try:
-                    p.wait(timeout=max(0.0, deadline - time.monotonic()))
-                except subprocess.TimeoutExpired:
-                    kill_session(p)
-                    p.wait()
-                    results.append((None, "", f"`{' '.join(cmd)}` ran out of time "
-                                                f"({self.timeout} s)"))
-                    continue
-                kill_session(p)  # whatever it started and left running
-                text = []
-                for f in (out, err):
-                    f.seek(0)
-                    text.append(f.read().decode(errors="replace"))
-                o, e = text
-                if p.returncode < 0:
-                    results.append((None, o, f"`{' '.join(cmd)}` was killed by signal "
-                                             f"{-p.returncode}" +
-                                    (f"\n{e.strip()}" if e.strip() else "")))
-                else:
-                    results.append((p.returncode, o, e))
-        return results
-
-
-def kill_session(p):
-    """Kill the process p and every process of its session (p leads it)."""
-    try:
-        os.killpg(p.pid, signal.SIGKILL)
-    except (ProcessLookupError, PermissionError, AttributeError):
-        p.kill()
-
-
 # ---------------------------------------------------------------------------------------------
 # Compilers
 
 
-class Compiler:
-    def __init__(self, cmd, family, target):
-        self.cmd = cmd
-        self.family = family  # "gcc" or "clang"
-        self.target = target
-        self.c23_enums = False  # a Clang that types enumeration constants as C23
-
-    def name(self):
-        return " ".join(self.cmd)
+def subc_environment():
+    """The environment of subc: the one of the FileCheck tests."""
+    env = dict(os.environ)
+    env.pop("MACOSX_DEPLOYMENT_TARGET", None)
+    env["SDKROOT"] = TEST_SDK
+    return env
 
 
 def candidates(host_os):
@@ -248,68 +143,15 @@ def candidates(host_os):
     return out
 
 
-def probe(runner, cmd, empty):
-    """The Compiler cmd is, from its predefined macros, or None if it does not run or serves no
-    target."""
-    status, out, _ = runner.run(cmd + ["-dM", "-E", "-x", "c", empty])
-    if status != 0:
-        return None
-    macros = {l.split()[1] for l in out.splitlines() if l.startswith("#define ") and
-              len(l.split()) >= 2}
-    arch = "x86_64" if "__x86_64__" in macros else "aarch64" if "__aarch64__" in macros else None
-    system = "linux" if "__linux__" in macros else "apple" if "__APPLE__" in macros else None
-    target = TARGET_OF.get((arch, system))
-    if target is None or "__GNUC__" not in macros:
-        return None
-    return Compiler(cmd, "clang" if "__clang__" in macros else "gcc", target)
-
-
-# Clang 18 gives G0 the type `int`; C23, and a Clang that follows it, the enumeration's,
-# `unsigned int`: the probe asks each in turn, and exactly one must hold.
-ENUM_TYPING_PROBE = """enum G { G0 = 0, G1 = 0x80000000 };
-_Static_assert(_Generic(G0, %s: 1, default: 0), "");
-"""
-
-
-def choose_compilers(runner, host_os, workdir):
-    """{target: [Compiler]}: the first of each family that serves each target."""
-    empty = os.path.join(workdir, "empty.c")
-    with open(empty, "w"):
-        pass
+def choose_compilers(runner, host_os, empty):
+    """{target: [Compiler]}: the first of each family that serves each target. empty is an empty
+    C file."""
     chosen = {t: [] for t in TARGETS}
     for cmd in candidates(host_os):
         c = probe(runner, cmd, empty)
         if c is not None and all(o.family != c.family for o in chosen[c.target]):
             chosen[c.target].append(c)
     return chosen
-
-
-def ask_enum_typing(runner, chosen, workdir):
-    """Ask each Clang chosen, all at once, how it types enumeration constants: Clang 18's way
-    (the probe for `int` holds) or C23's (the probe for `unsigned int` holds); set its
-    c23_enums. Return the failures: a Clang that did not answer (out of time, killed, or not
-    exactly one probe holding), with what it printed."""
-    probes = []
-    for t in ("int", "unsigned int"):
-        probes.append(os.path.join(workdir, f"enum-typing-{t.replace(' ', '-')}.c"))
-        with open(probes[-1], "w") as f:
-            f.write(ENUM_TYPING_PROBE % t)
-    clangs = [c for cs in chosen.values() for c in cs if c.family == "clang"]
-    results = runner.run_all([c.cmd + ["-x", "c", "-std=c11", "-fsyntax-only", "-w", p]
-                              for c in clangs for p in probes])
-    failures = []
-    for c, (as18, as23) in zip(clangs, zip(results[0::2], results[1::2])):
-        what = f"{c.name()}: asked how it types enumeration constants"
-        if as18[0] is None or as23[0] is None:
-            failures.append(f"{what}: {as18[2] if as18[0] is None else as23[2]}")
-        elif (as18[0] == 0) == (as23[0] == 0):
-            printed = "\n".join(dict.fromkeys(e.strip() for _, _, e in (as18, as23) if e.strip()))
-            failures.append(f"{what}: no answer, the probes for `int` and `unsigned int` both "
-                            f"{'hold' if as18[0] == 0 else 'fail'}" +
-                            (f"\n{printed}" if printed else ""))
-        else:
-            c.c23_enums = as23[0] == 0
-    return failures
 
 
 def host_targets(host_os):
@@ -412,7 +254,7 @@ def object_type(obj):
 
 
 def messages_of(obj, fields):
-    """{key: message} of the assertions of the fields of an object (bit-fields have none)."""
+    """{key: message} of the assertions of the fields of an object, and of its bit-fields."""
     ty = object_type(obj)
     if ty is None:
         return {}
@@ -422,8 +264,8 @@ def messages_of(obj, fields):
             out[key] = f"sizeof {ty}"
         elif key == "align":
             out[key] = f"_Alignof {ty}"
-        elif not value.startswith("b"):
-            out[key] = f"offsetof {ty} {key}"
+        else:
+            out[key] = f"{'bit-field' if value.startswith('b') else 'offsetof'} {ty} {key}"
     return out
 
 
@@ -460,8 +302,8 @@ PASSED_WITH_ARG = {"-D", "-U", "-I", "-iquote", "-isystem", "-idirafter", "-isys
 PASSED_EXACT = {"-nostdinc", "-nostdlibinc", "-undef"}
 PASSED_PREFIX = ("-D", "-U", "-I", "-iquote", "-isystem", "-idirafter", "-isysroot", "--sysroot=",
                  "-mmacosx-version-min=")
-IGNORED_EXACT = {"-fsyntax-only", "-c", "-Xsubc-layout-asserts", "-w", "-pedantic",
-                 "-Wsystem-headers"}
+IGNORED_EXACT = {"-fsyntax-only", "-c", "-Xsubc-layout-asserts",
+                 "-Xsubc-bit-field-objects", "-w", "-pedantic", "-Wsystem-headers"}
 IGNORED_PREFIX = ("-ferror-limit=",)
 
 
@@ -541,94 +383,36 @@ def file_inputs(paths):
 # Checking
 
 
-def parse_assertions(text):
-    """([(line of subc's output, message)], [malformed lines]) of subc's assertions."""
-    lines = text.splitlines()
-    if not lines or lines[0] != MARKER:
-        return None, [lines[0] if lines else "(no output)"]
-    asserts, bad = [], []
-    for line in lines[1:]:
-        m = ASSERT_RE.match(line)
-        if m:
-            asserts.append((line, m.group(2)))
-        else:
-            bad.append(line)
-    return asserts, bad
+def may_differ(c, inp, msg):
+    """Whether a failure of c on what the message msg names is a recorded difference."""
+    return msg in inp.differs and not msg.startswith(CLANG_MARKS) and \
+        c.family != reference_family(inp.target)
 
 
-def errors_of(stderr):
-    return [l for l in stderr.splitlines() if DIAG_RE.match(l)]
-
-
-def is_for(c, msg):
-    """Whether the assertion with the message msg is for the compiler c."""
-    if not msg.startswith(CLANG_MARKS):
-        return True
-    return c.family == "clang" and \
-        not msg.startswith("clang18: " if c.c23_enums else "clang23: ")
-
-
-def compile_with(runner, c, inp, preprocessed, asserts, workdir, tag):
-    """Compile the preprocessed text and the assertions for c; return ([(who, message) of each
-    disagreement], [failures])."""
-    mine = [(line, msg) for line, msg in asserts if is_for(c, msg)]
-    path = os.path.join(workdir, f"{tag}.{c.family}.i")
-    with open(path, "w") as f:
-        f.write(preprocessed)
-        if not preprocessed.endswith("\n"):
-            f.write("\n")
-        f.write(MARKER + "\n")
-        f.write("".join(line + "\n" for line, _ in mine))
-    cmd = c.cmd + ["-std=c11", "-fsyntax-only", "-x", "cpp-output", "-w"]
-    if c.family == "clang":
-        cmd.append("-ferror-limit=0")
-    status, _, err = runner.run(cmd + [path])
+def compile_with(runner, c, inp, preprocessed, asserts, fields, workdir, tag):
+    """Compile the assertions for c after the preprocessed text and, if there are bit-fields,
+    their objects after it; return ([(who, message) of each disagreement], [failures])."""
     who = f"{inp.name} --target={inp.target}, {c.name()}"
-    if status is None:
-        return [], [f"{who}: {err}"]
-    agreed, failures = [], []
-    seen_error = False
-    for l in err.splitlines():
-        m = DIAG_RE.match(l)
-        if not m:
-            continue
-        seen_error = True
-        line = int(m.group(2))
-        if (os.path.basename(m.group(1)) == ASSERT_FILE and "static assertion failed" in m.group(4)
-                and 1 <= line <= len(mine)):
-            msg = mine[line - 1][1]
-            if msg in inp.differs and not msg.startswith(CLANG_MARKS) and \
-                    c.family != reference_family(inp.target):
-                agreed.append((who, msg))
-            else:
-                failures.append(f"{who}: assertion failed: {msg}")
-        else:
-            failures.append(f"{who}: an error outside the assertions: {l}")
-    if status != 0 and not seen_error:
-        failures.append(f"{who}: status {status} without an error\n{err.strip()}")
-    return agreed, failures
-
-
-def sanitized(runner, subc, workdir):
-    """Whether subc is built with a sanitizer, which reserves more address space than the
-    limit and so does not start under it."""
-    if runner.limit is None:
-        return False
-    empty = os.path.join(workdir, "empty.c")
-    cmd = [subc, "-fsyntax-only", "--target=x86_64-linux-gnu", empty]
-    status, _, err = runner.run(cmd, subc=True)
-    return status != 0 and "Sanitizer" in err and runner.run(cmd, False, subc=True)[0] == 0
+    compiling = TextCompiler(runner, c, preprocessed, os.path.join(workdir, f"{tag}.{c.family}"))
+    failed, others, broken = compiling.compile_assertions(asserts)
+    elsewhere, wrong = compiling.compile_bit_fields(fields)
+    refuted = [(m, f"assertion failed: {m}") for m in failed] + elsewhere
+    agreed = [(who, m) for m, _ in refuted if may_differ(c, inp, m)]
+    failures = [reason for m, reason in refuted if not may_differ(c, inp, m)]
+    failures += [f"an error outside the assertions: {e.group(0)}" for e in others]
+    failures += ([broken] if broken is not None else []) + wrong
+    return agreed, [f"{who}: {f}" for f in failures]
 
 
 def check_input(runner, subc, limit_subc, chosen, inp, workdir, index):
     """Check one input on its target; return ([disagreements], [failures], assertion count, the
     set of messages its recorded differences excused, or None if its assertions were not
-    compiled, the number of `clang23: type` lines given to a Clang). Without limit_subc, subc
-    runs without the address space limit."""
+    compiled, the number of `clang23: type` lines given to a Clang, bit-field count). Without
+    limit_subc, subc runs without the address space limit."""
     if inp.problem is not None:
-        return [], [f"{inp.name}: {inp.problem}"], 0, None, 0
+        return [], [f"{inp.name}: {inp.problem}"], 0, None, 0, 0
     if inp.target is None:
-        return [], [f"{inp.name}: no --target= on its RUN: lines"], 0, None, 0
+        return [], [f"{inp.name}: no --target= on its RUN: lines"], 0, None, 0, 0
     tag = f"{index}"
     src = inp.source
     if inp.required is not None:  # a fixture: its C is written to a file
@@ -637,45 +421,47 @@ def check_input(runner, subc, limit_subc, chosen, inp, workdir, index):
             f.write(inp.source)
     who = f"{inp.name} --target={inp.target}"
     status, out, err = runner.run([subc, "-fsyntax-only", "-Xsubc-layout-asserts",
-                                   f"--target={inp.target}"] + inp.options + [src], limit_subc,
-                                  subc=True)
+                                   "-Xsubc-bit-field-objects", f"--target={inp.target}"]
+                                  + inp.options + [src], limit_subc, subc=True)
     if status is None:
-        return [], [f"{who}: subc: {err}"], 0, None, 0
-    errors = errors_of(err)
+        return [], [f"{who}: subc: {err}"], 0, None, 0, 0
+    errors = [l for l in err.splitlines() if DIAG_RE.match(l)]
     if inp.negative:
         if status == 0 or not errors:
-            return [], [f"{who}: subc reports no error where one is expected"], 0, None, 0
+            return [], [f"{who}: subc reports no error where one is expected"], 0, None, 0, 0
         if out.strip():
-            return [], [f"{who}: subc writes assertions after an error"], 0, None, 0
-        return [], [], 0, None, 0
+            return [], [f"{who}: subc writes assertions after an error"], 0, None, 0, 0
+        return [], [], 0, None, 0, 0
     if status != 0 or errors:
         detail = "; ".join(errors) if errors else f"status {status}"
-        return [], [f"{who}: subc: {detail}"], 0, None, 0
-    asserts, bad = parse_assertions(out)
-    if asserts is None:
-        return [], [f"{who}: subc's output does not start with {MARKER!r}: {bad[0]!r}"], 0, None, 0
-    failures = [f"{who}: a line of subc's output is no assertion: {l!r}" for l in bad]
-    messages = {msg for _, msg in asserts}
+        return [], [f"{who}: subc: {detail}"], 0, None, 0, 0
+    asserts, fields, wrong = parse_output(out, "subc's", repr)
+    wrong += [f"no object of the value 1 << {b.missing_bits()[0]} of the {b.message()}"
+              for b in fields if b.missing_bits()]
+    failures = [f"{who}: {w}" for w in wrong]
+    messages = {msg for _, msg in asserts} | {b.message() for b in fields}
     if inp.required is not None:
-        failures += [f"{who}: no assertion {m!r}" for m in sorted(inp.required - messages)]
+        failures += [f"{who}: no {'objects:' if m.startswith('bit-field') else 'assertion'} {m!r}"
+                     for m in sorted(inp.required - messages)]
     elif not asserts:
         failures.append(f"{who}: no assertion")
     if failures:
-        return [], failures, len(asserts), None, 0
+        return [], failures, len(asserts), None, 0, len(fields)
     status, preprocessed, err = runner.run([subc, "-E", f"--target={inp.target}"] +
                                            inp.options + [src], limit_subc, subc=True)
     if status != 0:
-        return [], [f"{who}: subc -E: {err.strip() or f'status {status}'}"], len(asserts), None, 0
+        return [], [f"{who}: subc -E: {err.strip() or f'status {status}'}"], \
+            len(asserts), None, 0, len(fields)
     agreed = []
     c23_lines = 0
     for c in chosen[inp.target]:
-        a, f = compile_with(runner, c, inp, preprocessed, asserts, workdir, tag)
+        a, f = compile_with(runner, c, inp, preprocessed, asserts, fields, workdir, tag)
         agreed += a
         failures += f
         if c.c23_enums:
             c23_lines += sum(1 for _, m in asserts if m.startswith("clang23: type "))
     return [f"{w}: {msg}" for w, msg in agreed], failures, len(asserts), \
-        {m for _, m in agreed}, c23_lines
+        {m for _, m in agreed}, c23_lines, len(fields)
 
 
 def stale_differences(inputs, results, chosen):
@@ -723,12 +509,15 @@ def main(argv=None):
     with open(args.expected) as f:
         text = f.read()
     inputs = fixture_inputs(mod, text) + file_inputs(args.inputs)
-    runner = Runner(args.timeout)
+    runner = Runner(args.timeout, subc_environment())
 
     with tempfile.TemporaryDirectory(prefix="subc-layout-asserts-") as tmp:
         workdir = args.keep or tmp
         os.makedirs(workdir, exist_ok=True)
-        chosen = choose_compilers(runner, args.host_os, workdir)
+        empty = os.path.join(workdir, "empty.c")
+        with open(empty, "w"):
+            pass
+        chosen = choose_compilers(runner, args.host_os, empty)
         asked = ask_enum_typing(runner, chosen, workdir) if has_reference(chosen, args.host_os) \
             else []
         lines, ok = compiler_report(chosen, args.host_os)
@@ -742,19 +531,12 @@ def main(argv=None):
             for f in asked:
                 print(f"FAIL {f}")
             return 1
-        limit_subc = not sanitized(runner, args.subc, workdir)
+        limit_subc = not sanitized(runner, args.subc, empty)
         if not limit_subc:
             print("subc is built with a sanitizer: it runs without the address space limit")
-        # Processes, not threads: each worker has one thread, so that the address space limit
-        # is set safely between fork and exec. On Linux they are forked, all before the pool
-        # starts its own thread; elsewhere started afresh.
         tasks = [(runner, args.subc, limit_subc, chosen, inp, workdir, i)
                  for i, inp in enumerate(inputs)]
-        context = "fork" if sys.platform.startswith("linux") else "spawn"
-        with concurrent.futures.ProcessPoolExecutor(
-                max_workers=max(1, min(args.jobs, len(tasks))),
-                mp_context=multiprocessing.get_context(context)) as pool:
-            results = list(pool.map(check_task, tasks))
+        results = run_tasks(check_task, tasks, args.jobs)
 
     agreed = [a for r in results for a in r[0]]
     failures = [f for r in results for f in r[1]] + stale_differences(inputs, results, chosen)
@@ -765,9 +547,11 @@ def main(argv=None):
     for f in failures:
         print(f"FAIL {f}")
     count = sum(r[2] for r in results)
+    bit_fields = sum(r[5] for r in results)
     negatives = sum(1 for i in inputs if i.negative)
     print(f"{len(inputs)} inputs ({negatives} expected errors), {count} assertions, "
-          f"{len(agreed)} recorded disagreements: {'FAILED' if failures else 'OK'}")
+          f"{bit_fields} bit-fields, {len(agreed)} recorded disagreements: "
+          f"{'FAILED' if failures else 'OK'}")
     return 1 if failures else 0
 
 
