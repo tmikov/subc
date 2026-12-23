@@ -1,0 +1,384 @@
+# The headers of the macOS SDK that Apple clang rejects when the sweep gives them to it alone,
+# preprocessed with subc's macros and its answers to the feature tests (0 to each
+# `__has_feature`, `__has_attribute`, ...), so that the sweep checks no layout for them. With its
+# own answers Apple clang may accept them (`Spatial/`). One per line:
+# TARGET<TAB>COMPILER<TAB>HEADER<TAB>REASON, the reason being its first error; and, with `*` as
+# the header and all the compilers as the compiler, the totals of the run that wrote the lines of
+# the target, which a later run must not fall short of.
+# utils/sweep-system-headers.py reads this file with --rejected, and writes it with
+# --write-rejected (once per target, on a Mac; comments are kept):
+#   python3 -B utils/sweep-system-headers.py --subc SUBC --native --cc cc \
+#       --glob '**/*.h' --exclude 'c++/**' \
+#       --promised utils/sweep-promised-macos.txt --expected utils/sweep-expected-macos.txt \
+#       --parse --write-rejected utils/sweep-rejected-macos.txt
+#   python3 -B utils/sweep-system-headers.py --subc SUBC --subc-arg=--target=x86_64-apple-macos \
+#       --native --cc "cc -arch x86_64" --glob '**/*.h' --exclude 'c++/**' \
+#       --promised utils/sweep-promised-macos.txt --expected utils/sweep-expected-macos.txt \
+#       --parse --write-rejected utils/sweep-rejected-macos.txt
+arm64-apple-macos	apple-clang 21.0.0	*	clean=1225 assertions=1326392 bit-fields=6608 disagreements=0 unnameable=0
+arm64-apple-macos	apple-clang 21.0.0	EndpointSecurity/ESMessageCore.h	ESMessageCore.h:30:2: error: unknown type name 'es_string_token_t'
+arm64-apple-macos	apple-clang 21.0.0	Spatial/SPAffineTransform3D.h	Structures.h:13:2: error: expected ';' after struct
+arm64-apple-macos	apple-clang 21.0.0	Spatial/SPAffineTransform3DFloat.h	StructuresFloat.h:16:2: error: expected ';' after struct
+arm64-apple-macos	apple-clang 21.0.0	Spatial/SPAngle.h	Structures.h:13:2: error: expected ';' after struct
+arm64-apple-macos	apple-clang 21.0.0	Spatial/SPAngleFloat.h	StructuresFloat.h:16:2: error: expected ';' after struct
+arm64-apple-macos	apple-clang 21.0.0	Spatial/SPPoint3D.h	Structures.h:13:2: error: expected ';' after struct
+arm64-apple-macos	apple-clang 21.0.0	Spatial/SPPoint3DFloat.h	StructuresFloat.h:16:2: error: expected ';' after struct
+arm64-apple-macos	apple-clang 21.0.0	Spatial/SPPose3D.h	Structures.h:13:2: error: expected ';' after struct
+arm64-apple-macos	apple-clang 21.0.0	Spatial/SPPose3DFloat.h	StructuresFloat.h:16:2: error: expected ';' after struct
+arm64-apple-macos	apple-clang 21.0.0	Spatial/SPProjectiveTransform3D.h	Structures.h:13:2: error: expected ';' after struct
+arm64-apple-macos	apple-clang 21.0.0	Spatial/SPProjectiveTransform3DFloat.h	StructuresFloat.h:16:2: error: expected ';' after struct
+arm64-apple-macos	apple-clang 21.0.0	Spatial/SPRay3D.h	Structures.h:13:2: error: expected ';' after struct
+arm64-apple-macos	apple-clang 21.0.0	Spatial/SPRay3DFloat.h	StructuresFloat.h:16:2: error: expected ';' after struct
+arm64-apple-macos	apple-clang 21.0.0	Spatial/SPRect3D.h	Structures.h:13:2: error: expected ';' after struct
+arm64-apple-macos	apple-clang 21.0.0	Spatial/SPRect3DFloat.h	StructuresFloat.h:16:2: error: expected ';' after struct
+arm64-apple-macos	apple-clang 21.0.0	Spatial/SPRotation3D.h	Structures.h:13:2: error: expected ';' after struct
+arm64-apple-macos	apple-clang 21.0.0	Spatial/SPRotation3DFloat.h	StructuresFloat.h:16:2: error: expected ';' after struct
+arm64-apple-macos	apple-clang 21.0.0	Spatial/SPRotationAxis3D.h	Structures.h:13:2: error: expected ';' after struct
+arm64-apple-macos	apple-clang 21.0.0	Spatial/SPRotationAxis3DFloat.h	StructuresFloat.h:16:2: error: expected ';' after struct
+arm64-apple-macos	apple-clang 21.0.0	Spatial/SPScaledPose3D.h	Structures.h:13:2: error: expected ';' after struct
+arm64-apple-macos	apple-clang 21.0.0	Spatial/SPScaledPose3DFloat.h	StructuresFloat.h:16:2: error: expected ';' after struct
+arm64-apple-macos	apple-clang 21.0.0	Spatial/SPSize3D.h	Structures.h:13:2: error: expected ';' after struct
+arm64-apple-macos	apple-clang 21.0.0	Spatial/SPSize3DFloat.h	StructuresFloat.h:16:2: error: expected ';' after struct
+arm64-apple-macos	apple-clang 21.0.0	Spatial/SPSphericalCoordinates3D.h	Structures.h:13:2: error: expected ';' after struct
+arm64-apple-macos	apple-clang 21.0.0	Spatial/SPSphericalCoordinates3DFloat.h	StructuresFloat.h:16:2: error: expected ';' after struct
+arm64-apple-macos	apple-clang 21.0.0	Spatial/SPVector3D.h	Structures.h:13:2: error: expected ';' after struct
+arm64-apple-macos	apple-clang 21.0.0	Spatial/SPVector3DFloat.h	StructuresFloat.h:16:2: error: expected ';' after struct
+arm64-apple-macos	apple-clang 21.0.0	Spatial/Spatial.h	Structures.h:13:2: error: expected ';' after struct
+arm64-apple-macos	apple-clang 21.0.0	Spatial/SpatialEnumerations.h	SpatialEnumerations.h:9:15: error: unknown type name 'uint32_t'
+arm64-apple-macos	apple-clang 21.0.0	Spatial/SpatialTypeConversion.h	Structures.h:13:2: error: expected ';' after struct
+arm64-apple-macos	apple-clang 21.0.0	Spatial/Structures.h	Structures.h:13:2: error: expected ';' after struct
+arm64-apple-macos	apple-clang 21.0.0	Spatial/StructuresFloat.h	StructuresFloat.h:16:2: error: expected ';' after struct
+arm64-apple-macos	apple-clang 21.0.0	Spatial/StructuresPackedDouble.h	Structures.h:13:2: error: expected ';' after struct
+arm64-apple-macos	apple-clang 21.0.0	Spatial/StucturesPackedFloat.h	StructuresFloat.h:16:2: error: expected ';' after struct
+arm64-apple-macos	apple-clang 21.0.0	apache2/cache_common.h	cache_common.h:49:5: error: unknown type name 'apr_int64_t'
+arm64-apple-macos	apple-clang 21.0.0	apache2/http_vhost.h	http_vhost.h:37:18: error: expected function body after function declarator
+arm64-apple-macos	apple-clang 21.0.0	apache2/mod_http2.h	mod_http2.h:23:55: error: expected ')'
+arm64-apple-macos	apple-clang 21.0.0	apache2/mod_xml2enc.h	mod_xml2enc.h:46:25: error: expected identifier
+arm64-apple-macos	apple-clang 21.0.0	apache2/modperl_bucket.h	modperl_bucket.h:20:1: error: unknown type name 'apr_bucket'
+arm64-apple-macos	apple-clang 21.0.0	apache2/modperl_callback.h	modperl_callback.h:38:22: error: unknown type name 'pTHX_'
+arm64-apple-macos	apple-clang 21.0.0	apache2/modperl_cgi.h	modperl_cgi.h:35:1: error: unknown type name 'MP_INLINE'
+arm64-apple-macos	apple-clang 21.0.0	apache2/modperl_cmd.h	modperl_cmd.h:20:33: error: unknown type name 'MpAV'
+arm64-apple-macos	apple-clang 21.0.0	apache2/modperl_common_types.h	modperl_common_types.h:23:5: error: unknown type name 'apr_uri_t'
+arm64-apple-macos	apple-clang 21.0.0	apache2/modperl_config.h	modperl_config.h:20:33: error: unknown type name 'apr_pool_t'
+arm64-apple-macos	apple-clang 21.0.0	apache2/modperl_const.h	modperl_constants.h:17:1: error: unknown type name 'SV'
+arm64-apple-macos	apple-clang 21.0.0	apache2/modperl_constants.h	modperl_constants.h:17:1: error: unknown type name 'SV'
+arm64-apple-macos	apple-clang 21.0.0	apache2/modperl_directives.h	modperl_directives.h:15:53: error: unknown type name 'cmd_parms'
+arm64-apple-macos	apple-clang 21.0.0	apache2/modperl_env.h	modperl_env.h:33:28: error: a parameter list without types is only allowed in a function definition
+arm64-apple-macos	apple-clang 21.0.0	apache2/modperl_error.h	modperl_error.h:36:30: error: unknown type name 'pTHX_'
+arm64-apple-macos	apple-clang 21.0.0	apache2/modperl_filter.h	modperl_filter.h:32:9: error: unknown type name 'ap_filter_t'
+arm64-apple-macos	apple-clang 21.0.0	apache2/modperl_flags.h	modperl_flags.h:63:1: error: unknown type name 'U32'
+arm64-apple-macos	apple-clang 21.0.0	apache2/modperl_global.h	modperl_global.h:35:37: error: unknown type name 'request_rec'
+arm64-apple-macos	apple-clang 21.0.0	apache2/modperl_handler.h	modperl_handler.h:26:32: error: unknown type name 'pTHX_'
+arm64-apple-macos	apple-clang 21.0.0	apache2/modperl_hooks.h	modperl_hooks.h:66:40: error: unknown type name 'conn_rec'
+arm64-apple-macos	apple-clang 21.0.0	apache2/modperl_interp.h	modperl_interp.h:20:26: error: unknown type name 'server_rec'
+arm64-apple-macos	apple-clang 21.0.0	apache2/modperl_io_apache.h	modperl_io_apache.h:57:1: error: unknown type name 'MP_INLINE'
+arm64-apple-macos	apple-clang 21.0.0	apache2/modperl_mgv.h	modperl_mgv.h:20:1: error: unknown type name 'modperl_mgv_t'
+arm64-apple-macos	apple-clang 21.0.0	apache2/modperl_module.h	modperl_module.h:20:1: error: unknown type name 'PTR_TBL_t'
+arm64-apple-macos	apple-clang 21.0.0	apache2/modperl_options.h	modperl_options.h:20:1: error: unknown type name 'modperl_options_t'
+arm64-apple-macos	apple-clang 21.0.0	apache2/modperl_pcw.h	modperl_pcw.h:20:33: error: unknown type name 'apr_pool_t'
+arm64-apple-macos	apple-clang 21.0.0	apache2/modperl_perl_global.h	modperl_perl_global.h:30:5: error: unknown type name 'I32'
+arm64-apple-macos	apple-clang 21.0.0	apache2/modperl_svptr_table.h	modperl_svptr_table.h:27:34: error: unknown type name 'pTHX_'
+arm64-apple-macos	apple-clang 21.0.0	apache2/modperl_sys.h	modperl_sys.h:26:24: error: unknown type name 'pTHX_'
+arm64-apple-macos	apple-clang 21.0.0	apache2/modperl_types.h	modperl_types.h:30:9: error: unknown type name 'request_rec'
+arm64-apple-macos	apple-clang 21.0.0	apr-1/apr_optional_hooks.h	apr_optional_hooks.h:48:19: error: expected function body after function declarator
+arm64-apple-macos	apple-clang 21.0.0	architecture/i386/pio.h	pio.h:63:35: error: invalid output constraint '=a' in asm
+arm64-apple-macos	apple-clang 21.0.0	curl/easy.h	easy.h:36:3: error: unknown type name 'size_t'
+arm64-apple-macos	apple-clang 21.0.0	curl/header.h	header.h:34:3: error: unknown type name 'size_t'
+arm64-apple-macos	apple-clang 21.0.0	curl/options.h	options.h:53:3: error: unknown type name 'CURLoption'
+arm64-apple-macos	apple-clang 21.0.0	curl/typecheck-gcc.h	typecheck-gcc.h:552:56: error: redefinition of parameter 'size_t'
+arm64-apple-macos	apple-clang 21.0.0	curl/websockets.h	websockets.h:34:3: error: unknown type name 'curl_off_t'
+arm64-apple-macos	apple-clang 21.0.0	libxml/valid.h	parser.h:223:5: error: unknown type name 'xmlValidCtxt'
+arm64-apple-macos	apple-clang 21.0.0	libxml/xmlautomata.h	valid.h:104:5: error: unknown type name 'xmlAutomataPtr'
+arm64-apple-macos	apple-clang 21.0.0	libxslt/namespaces.h	namespaces.h:33:23: error: unknown type name 'xsltStylesheetPtr'
+arm64-apple-macos	apple-clang 21.0.0	mach/doubleagent_types.h	doubleagent_types.h:45:2: error: unknown type name 'uint64_t'
+arm64-apple-macos	apple-clang 21.0.0	miscfs/devfs/devfs.h	devfs.h:92:30: error: unknown type name 'dev_t'
+arm64-apple-macos	apple-clang 21.0.0	mpool.h	mpool.h:57:2: error: unknown type name 'pgno_t'
+arm64-apple-macos	apple-clang 21.0.0	net-snmp/agent/agent_handler.h	agent_handler.h:105:9: error: unknown type name 'oid'; did you mean 'void'?
+arm64-apple-macos	apple-clang 21.0.0	net-snmp/agent/agent_index.h	agent_index.h:24:29: error: unknown type name 'oid'; did you mean 'void'?
+arm64-apple-macos	apple-clang 21.0.0	net-snmp/agent/agent_sysORTable.h	agent_sysORTable.h:17:32: error: unknown type name 'oid'; did you mean 'void'?
+arm64-apple-macos	apple-clang 21.0.0	net-snmp/agent/agent_trap.h	agent_trap.h:9:5: error: unknown type name 'netsnmp_session'
+arm64-apple-macos	apple-clang 21.0.0	net-snmp/agent/baby_steps.h	agent_handler.h:105:9: error: unknown type name 'oid'; did you mean 'void'?
+arm64-apple-macos	apple-clang 21.0.0	net-snmp/agent/bulk_to_next.h	bulk_to_next.h:18:1: error: unknown type name 'netsnmp_mib_handler'
+arm64-apple-macos	apple-clang 21.0.0	net-snmp/agent/cache_handler.h	tools.h:221:5: error: unknown type name 'NETSNMP_IMPORT'
+arm64-apple-macos	apple-clang 21.0.0	net-snmp/agent/debug_handler.h	debug_handler.h:8:1: error: unknown type name 'netsnmp_mib_handler'
+arm64-apple-macos	apple-clang 21.0.0	net-snmp/agent/instance.h	instance.h:24:27: error: unknown type name 'netsnmp_handler_registration'
+arm64-apple-macos	apple-clang 21.0.0	net-snmp/agent/mode_end_call.h	mode_end_call.h:16:4: error: unknown type name 'netsnmp_mib_handler'
+arm64-apple-macos	apple-clang 21.0.0	net-snmp/agent/multiplexer.h	multiplexer.h:20:5: error: unknown type name 'netsnmp_mib_handler'
+arm64-apple-macos	apple-clang 21.0.0	net-snmp/agent/null.h	null.h:18:27: error: unknown type name 'oid'; did you mean 'void'?
+arm64-apple-macos	apple-clang 21.0.0	net-snmp/agent/old_api.h	old_api.h:12:5: error: unknown type name 'size_t'
+arm64-apple-macos	apple-clang 21.0.0	net-snmp/agent/read_only.h	read_only.h:20:1: error: unknown type name 'netsnmp_mib_handler'
+arm64-apple-macos	apple-clang 21.0.0	net-snmp/agent/row_merge.h	row_merge.h:20:8: error: unknown type name 'netsnmp_request_info'
+arm64-apple-macos	apple-clang 21.0.0	net-snmp/agent/scalar.h	scalar.h:23:29: error: unknown type name 'netsnmp_handler_registration'
+arm64-apple-macos	apple-clang 21.0.0	net-snmp/agent/scalar_group.h	scalar_group.h:23:5: error: unknown type name 'oid'; did you mean 'void'?
+arm64-apple-macos	apple-clang 21.0.0	net-snmp/agent/serialize.h	serialize.h:14:5: error: unknown type name 'netsnmp_mib_handler'
+arm64-apple-macos	apple-clang 21.0.0	net-snmp/agent/snmp_get_statistic.h	snmp_get_statistic.h:12:36: error: unknown type name 'netsnmp_handler_registration'
+arm64-apple-macos	apple-clang 21.0.0	net-snmp/agent/stash_cache.h	oid_stash.h:25:9: error: unknown type name 'oid'; did you mean 'void'?
+arm64-apple-macos	apple-clang 21.0.0	net-snmp/agent/stash_to_next.h	stash_to_next.h:18:1: error: unknown type name 'netsnmp_mib_handler'
+arm64-apple-macos	apple-clang 21.0.0	net-snmp/agent/struct.h	struct.h:19:5: error: unknown type name 'oid'; did you mean 'void'?
+arm64-apple-macos	apple-clang 21.0.0	net-snmp/agent/sysORTable.h	sysORTable.h:6:5: error: unknown type name 'oid'; did you mean 'void'?
+arm64-apple-macos	apple-clang 21.0.0	net-snmp/agent/table.h	table.h:82:9: error: unknown type name 'netsnmp_variable_list'
+arm64-apple-macos	apple-clang 21.0.0	net-snmp/agent/table_data.h	table_data.h:24:9: error: unknown type name 'netsnmp_variable_list'
+arm64-apple-macos	apple-clang 21.0.0	net-snmp/agent/table_dataset.h	table_dataset.h:27:48: error: unknown type name 'size_t'
+arm64-apple-macos	apple-clang 21.0.0	net-snmp/agent/table_iterator.h	table_iterator.h:25:13: error: unknown type name 'netsnmp_variable_list'
+arm64-apple-macos	apple-clang 21.0.0	net-snmp/agent/table_tdata.h	table_tdata.h:35:9: error: unknown type name 'netsnmp_index'
+arm64-apple-macos	apple-clang 21.0.0	net-snmp/agent/util_funcs.h	util_funcs.h:7:16: error: unknown type name 'util_funcs'
+arm64-apple-macos	apple-clang 21.0.0	net-snmp/agent/util_funcs/header_generic.h	header_generic.h:11:39: error: unknown type name 'oid'; did you mean 'void'?
+arm64-apple-macos	apple-clang 21.0.0	net-snmp/agent/util_funcs/header_simple_table.h	header_simple_table.h:12:44: error: unknown type name 'oid'; did you mean 'void'?
+arm64-apple-macos	apple-clang 21.0.0	net-snmp/agent/util_funcs/restart.h	restart.h:8:1: error: unknown type name 'RETSIGTYPE'
+arm64-apple-macos	apple-clang 21.0.0	net-snmp/agent/var_struct.h	var_struct.h:22:5: error: unknown type name 'oid'; did you mean 'void'?
+arm64-apple-macos	apple-clang 21.0.0	net-snmp/agent/watcher.h	watcher.h:56:5: error: unknown type name 'size_t'
+arm64-apple-macos	apple-clang 21.0.0	net-snmp/library/asn1.h	oid.h:9:9: error: unknown type name 'u_long'; did you mean 'long'?
+arm64-apple-macos	apple-clang 21.0.0	net-snmp/library/callback.h	callback.h:54:5: error: unknown type name 'NETSNMP_IMPORT'
+arm64-apple-macos	apple-clang 21.0.0	net-snmp/library/check_varbind.h	check_varbind.h:13:37: error: unknown type name 'netsnmp_variable_list'
+arm64-apple-macos	apple-clang 21.0.0	net-snmp/library/default_store.h	default_store.h:187:36: error: unknown type name 'u_char'; did you mean 'char'?
+arm64-apple-macos	apple-clang 21.0.0	net-snmp/library/dir_utils.h	dir_utils.h:30:5: error: unknown type name 'netsnmp_container'
+arm64-apple-macos	apple-clang 21.0.0	net-snmp/library/fd_event_manager.h	fd_event_manager.h:91:1: error: unknown type name 'NETSNMP_IMPORT'
+arm64-apple-macos	apple-clang 21.0.0	net-snmp/library/file_utils.h	file_utils.h:26:9: error: unknown type name 'mode_t'
+arm64-apple-macos	apple-clang 21.0.0	net-snmp/library/int64.h	int64.h:16:5: error: unknown type name 'NETSNMP_IMPORT'
+arm64-apple-macos	apple-clang 21.0.0	net-snmp/library/keytools.h	keytools.h:27:5: error: unknown type name 'NETSNMP_IMPORT'
+arm64-apple-macos	apple-clang 21.0.0	net-snmp/library/lcd_time.h	lcd_time.h:26:9: error: unknown type name 'u_char'; did you mean 'char'?
+arm64-apple-macos	apple-clang 21.0.0	net-snmp/library/md5.h	md5.h:31:5: error: unknown type name 'NETSNMP_IMPORT'
+arm64-apple-macos	apple-clang 21.0.0	net-snmp/library/oid.h	oid.h:9:9: error: unknown type name 'u_long'; did you mean 'long'?
+arm64-apple-macos	apple-clang 21.0.0	net-snmp/library/oid_stash.h	oid_stash.h:25:9: error: unknown type name 'oid'; did you mean 'void'?
+arm64-apple-macos	apple-clang 21.0.0	net-snmp/library/scapi.h	scapi.h:33:35: error: unknown type name 'oid'; did you mean 'void'?
+arm64-apple-macos	apple-clang 21.0.0	net-snmp/library/snmp-tc.h	snmp-tc.h:13:43: error: unknown type name 'u_char'; did you mean 'char'?
+arm64-apple-macos	apple-clang 21.0.0	net-snmp/library/snmp.h	snmp.h:323:5: error: unknown type name 'NETSNMP_IMPORT'
+arm64-apple-macos	apple-clang 21.0.0	net-snmp/library/snmpIPv4BaseDomain.h	asn1.h:181:5: error: unknown type name 'NETSNMP_IMPORT'
+arm64-apple-macos	apple-clang 21.0.0	net-snmp/library/snmpIPv6BaseDomain.h	asn1.h:181:5: error: unknown type name 'NETSNMP_IMPORT'
+arm64-apple-macos	apple-clang 21.0.0	net-snmp/library/snmpSocketBaseDomain.h	asn1.h:181:5: error: unknown type name 'NETSNMP_IMPORT'
+arm64-apple-macos	apple-clang 21.0.0	net-snmp/library/snmpTCPBaseDomain.h	asn1.h:181:5: error: unknown type name 'NETSNMP_IMPORT'
+arm64-apple-macos	apple-clang 21.0.0	net-snmp/library/snmpTCPDomain.h	snmpTCPDomain.h:9:1: error: expected function body after function declarator
+arm64-apple-macos	apple-clang 21.0.0	net-snmp/library/snmpTCPIPv6Domain.h	snmpTCPIPv6Domain.h:9:1: error: expected function body after function declarator
+arm64-apple-macos	apple-clang 21.0.0	net-snmp/library/snmpUDPBaseDomain.h	_types.h:28:1: error: invalid storage class specifier in function declarator
+arm64-apple-macos	apple-clang 21.0.0	net-snmp/library/snmpUDPDomain.h	asn1.h:181:5: error: unknown type name 'NETSNMP_IMPORT'
+arm64-apple-macos	apple-clang 21.0.0	net-snmp/library/snmpUDPIPv4BaseDomain.h	snmpUDPIPv4BaseDomain.h:14:1: error: expected function body after function declarator
+arm64-apple-macos	apple-clang 21.0.0	net-snmp/library/snmp_alarm.h	snmp_alarm.h:18:24: error: field has incomplete type 'struct timeval'
+arm64-apple-macos	apple-clang 21.0.0	net-snmp/library/snmp_enum.h	snmp_enum.h:66:5: error: unknown type name 'NETSNMP_IMPORT'
+arm64-apple-macos	apple-clang 21.0.0	net-snmp/library/snmp_parse_args.h	snmp_parse_args.h:67:1: error: unknown type name 'NETSNMP_IMPORT'
+arm64-apple-macos	apple-clang 21.0.0	net-snmp/library/snmp_secmod.h	asn1.h:181:5: error: unknown type name 'NETSNMP_IMPORT'
+arm64-apple-macos	apple-clang 21.0.0	net-snmp/library/snmp_service.h	snmp_service.h:10:1: error: unknown type name 'NETSNMP_IMPORT'
+arm64-apple-macos	apple-clang 21.0.0	net-snmp/library/snmp_transport.h	asn1.h:181:5: error: unknown type name 'NETSNMP_IMPORT'
+arm64-apple-macos	apple-clang 21.0.0	net-snmp/library/snmpusm.h	callback.h:54:5: error: unknown type name 'NETSNMP_IMPORT'
+arm64-apple-macos	apple-clang 21.0.0	net-snmp/library/snmpv3-security-includes.h	callback.h:54:5: error: unknown type name 'NETSNMP_IMPORT'
+arm64-apple-macos	apple-clang 21.0.0	net-snmp/library/snmpv3.h	snmpv3.h:23:5: error: unknown type name 'NETSNMP_IMPORT'
+arm64-apple-macos	apple-clang 21.0.0	net-snmp/library/text_utils.h	text_utils.h:14:5: error: unknown type name 'netsnmp_container'
+arm64-apple-macos	apple-clang 21.0.0	net-snmp/library/tools.h	tools.h:221:5: error: unknown type name 'NETSNMP_IMPORT'
+arm64-apple-macos	apple-clang 21.0.0	net-snmp/library/transform_oids.h	transform_oids.h:13:1: error: unknown type name 'NETSNMP_IMPORT'
+arm64-apple-macos	apple-clang 21.0.0	net-snmp/library/ucd_compat.h	ucd_compat.h:16:1: error: unknown type name 'NETSNMP_IMPORT'
+arm64-apple-macos	apple-clang 21.0.0	net-snmp/library/vacm.h	vacm.h:57:9: error: unknown type name 'u_long'; did you mean 'long'?
+arm64-apple-macos	apple-clang 21.0.0	net-snmp/library/winservice.h	winservice.h:55:10: error: unknown type name 'BOOL'
+arm64-apple-macos	apple-clang 21.0.0	net-snmp/system/ultrix4.h	ultrix4.h:4:13: error: typedef redefinition with different types ('int' vs '__darwin_ssize_t' (aka 'long'))
+arm64-apple-macos	apple-clang 21.0.0	net-snmp/version.h	version.h:12:5: error: unknown type name 'NETSNMP_IMPORT'
+arm64-apple-macos	apple-clang 21.0.0	netkey/keysock.h	keysock.h:39:2: error: unknown type name 'u_quad_t'
+arm64-apple-macos	apple-clang 21.0.0	nfs/nfsproto.h	nfsproto.h:921:2: error: unknown type name 'u_int32_t'; did you mean '__int128_t'?
+arm64-apple-macos	apple-clang 21.0.0	nfs/xdr_subs.h	xdr_subs.h:112:4: error: unknown type name 'size_t'
+arm64-apple-macos	apple-clang 21.0.0	notify.h	notify.h:336:51: error: unknown type name 'bool'
+arm64-apple-macos	apple-clang 21.0.0	odmodule/odconnection.h	odconnection.h:27:1: error: unknown type name '__BEGIN_DECLS'
+arm64-apple-macos	apple-clang 21.0.0	odmodule/odcredential.h	odcredential.h:27:1: error: unknown type name '__BEGIN_DECLS'
+arm64-apple-macos	apple-clang 21.0.0	odmodule/odmodule.h	odmodule.h:40:53: error: unknown type name 'od_request_t'
+arm64-apple-macos	apple-clang 21.0.0	odmodule/odmoduleconfig.h	odmoduleconfig.h:27:1: error: unknown type name '__BEGIN_DECLS'
+arm64-apple-macos	apple-clang 21.0.0	odmodule/odrequest.h	odrequest.h:27:16: error: block pointer to non-function type is invalid
+arm64-apple-macos	apple-clang 21.0.0	os/activity.h	activity.h:161:35: error: unknown type name 'os_block_t'
+arm64-apple-macos	apple-clang 21.0.0	pcap-namedb.h	namedb.h:56:2: error: unknown type name 'u_char'; did you mean 'char'?
+arm64-apple-macos	apple-clang 21.0.0	pcap/namedb.h	namedb.h:56:2: error: unknown type name 'u_char'; did you mean 'char'?
+arm64-apple-macos	apple-clang 21.0.0	pexpert/i386/protos.h	protos.h:64:114: error: invalid output constraint '=a' in asm
+arm64-apple-macos	apple-clang 21.0.0	pexpert/pexpert.h	pexpert.h:92:1: error: unknown type name 'bool'
+arm64-apple-macos	apple-clang 21.0.0	protocols/routed.h	routed.h:49:18: error: field has incomplete type 'struct sockaddr'
+arm64-apple-macos	apple-clang 21.0.0	protocols/timed.h	timed.h:85:16: error: use of undeclared identifier 'MAXHOSTNAMELEN'
+arm64-apple-macos	apple-clang 21.0.0	sasl/hmac-md5.h	hmac-md5.h:12:5: error: unknown type name 'MD5_CTX'
+arm64-apple-macos	apple-clang 21.0.0	sasl/md5.h	md5.h:29:3: error: unknown type name 'UINT4'
+arm64-apple-macos	apple-clang 21.0.0	sasl/saslplug.h	saslplug.h:37:32: error: unknown type name 'sasl_conn_t'
+arm64-apple-macos	apple-clang 21.0.0	security/openpam.h	openpam.h:60:21: error: unknown type name 'pam_handle_t'
+arm64-apple-macos	apple-clang 21.0.0	tclDecls.h	tclDecls.h:43:1: error: unknown type name 'EXTERN'
+arm64-apple-macos	apple-clang 21.0.0	tclPlatDecls.h	tclPlatDecls.h:61:1: error: unknown type name 'EXTERN'
+arm64-apple-macos	apple-clang 21.0.0	term.h	term.h:729:17: error: expected parameter declarator
+arm64-apple-macos	apple-clang 21.0.0	term_entry.h	term.h:729:17: error: expected parameter declarator
+arm64-apple-macos	apple-clang 21.0.0	tkDecls.h	tkDecls.h:45:1: error: unknown type name 'EXTERN'
+arm64-apple-macos	apple-clang 21.0.0	unwind_arm_ehabi.h	unwind_arm_ehabi.h:16:9: error: unknown type name 'uint32_t'
+arm64-apple-macos	apple-clang 21.0.0	unwind_itanium.h	unwind_itanium.h:19:9: error: unknown type name 'uint64_t'
+arm64-apple-macos	apple-clang 21.0.0	xpc/debug.h	debug.h:4:1: error: unknown type name '__BEGIN_DECLS'
+arm64-apple-macos	apple-clang 21.0.0	xpc/endpoint.h	endpoint.h:4:1: error: unknown type name '__BEGIN_DECLS'
+x86_64-apple-macos	apple-clang 21.0.0	*	clean=1221 assertions=1547667 bit-fields=15246 disagreements=0 unnameable=0
+x86_64-apple-macos	apple-clang 21.0.0	EndpointSecurity/ESMessageCore.h	ESMessageCore.h:30:2: error: unknown type name 'es_string_token_t'
+x86_64-apple-macos	apple-clang 21.0.0	Spatial/SPAffineTransform3D.h	Structures.h:13:2: error: expected ';' after struct
+x86_64-apple-macos	apple-clang 21.0.0	Spatial/SPAffineTransform3DFloat.h	StructuresFloat.h:16:2: error: expected ';' after struct
+x86_64-apple-macos	apple-clang 21.0.0	Spatial/SPAngle.h	Structures.h:13:2: error: expected ';' after struct
+x86_64-apple-macos	apple-clang 21.0.0	Spatial/SPAngleFloat.h	StructuresFloat.h:16:2: error: expected ';' after struct
+x86_64-apple-macos	apple-clang 21.0.0	Spatial/SPPoint3D.h	Structures.h:13:2: error: expected ';' after struct
+x86_64-apple-macos	apple-clang 21.0.0	Spatial/SPPoint3DFloat.h	StructuresFloat.h:16:2: error: expected ';' after struct
+x86_64-apple-macos	apple-clang 21.0.0	Spatial/SPPose3D.h	Structures.h:13:2: error: expected ';' after struct
+x86_64-apple-macos	apple-clang 21.0.0	Spatial/SPPose3DFloat.h	StructuresFloat.h:16:2: error: expected ';' after struct
+x86_64-apple-macos	apple-clang 21.0.0	Spatial/SPProjectiveTransform3D.h	Structures.h:13:2: error: expected ';' after struct
+x86_64-apple-macos	apple-clang 21.0.0	Spatial/SPProjectiveTransform3DFloat.h	StructuresFloat.h:16:2: error: expected ';' after struct
+x86_64-apple-macos	apple-clang 21.0.0	Spatial/SPRay3D.h	Structures.h:13:2: error: expected ';' after struct
+x86_64-apple-macos	apple-clang 21.0.0	Spatial/SPRay3DFloat.h	StructuresFloat.h:16:2: error: expected ';' after struct
+x86_64-apple-macos	apple-clang 21.0.0	Spatial/SPRect3D.h	Structures.h:13:2: error: expected ';' after struct
+x86_64-apple-macos	apple-clang 21.0.0	Spatial/SPRect3DFloat.h	StructuresFloat.h:16:2: error: expected ';' after struct
+x86_64-apple-macos	apple-clang 21.0.0	Spatial/SPRotation3D.h	Structures.h:13:2: error: expected ';' after struct
+x86_64-apple-macos	apple-clang 21.0.0	Spatial/SPRotation3DFloat.h	StructuresFloat.h:16:2: error: expected ';' after struct
+x86_64-apple-macos	apple-clang 21.0.0	Spatial/SPRotationAxis3D.h	Structures.h:13:2: error: expected ';' after struct
+x86_64-apple-macos	apple-clang 21.0.0	Spatial/SPRotationAxis3DFloat.h	StructuresFloat.h:16:2: error: expected ';' after struct
+x86_64-apple-macos	apple-clang 21.0.0	Spatial/SPScaledPose3D.h	Structures.h:13:2: error: expected ';' after struct
+x86_64-apple-macos	apple-clang 21.0.0	Spatial/SPScaledPose3DFloat.h	StructuresFloat.h:16:2: error: expected ';' after struct
+x86_64-apple-macos	apple-clang 21.0.0	Spatial/SPSize3D.h	Structures.h:13:2: error: expected ';' after struct
+x86_64-apple-macos	apple-clang 21.0.0	Spatial/SPSize3DFloat.h	StructuresFloat.h:16:2: error: expected ';' after struct
+x86_64-apple-macos	apple-clang 21.0.0	Spatial/SPSphericalCoordinates3D.h	Structures.h:13:2: error: expected ';' after struct
+x86_64-apple-macos	apple-clang 21.0.0	Spatial/SPSphericalCoordinates3DFloat.h	StructuresFloat.h:16:2: error: expected ';' after struct
+x86_64-apple-macos	apple-clang 21.0.0	Spatial/SPVector3D.h	Structures.h:13:2: error: expected ';' after struct
+x86_64-apple-macos	apple-clang 21.0.0	Spatial/SPVector3DFloat.h	StructuresFloat.h:16:2: error: expected ';' after struct
+x86_64-apple-macos	apple-clang 21.0.0	Spatial/Spatial.h	Structures.h:13:2: error: expected ';' after struct
+x86_64-apple-macos	apple-clang 21.0.0	Spatial/SpatialEnumerations.h	SpatialEnumerations.h:9:15: error: unknown type name 'uint32_t'
+x86_64-apple-macos	apple-clang 21.0.0	Spatial/SpatialTypeConversion.h	Structures.h:13:2: error: expected ';' after struct
+x86_64-apple-macos	apple-clang 21.0.0	Spatial/Structures.h	Structures.h:13:2: error: expected ';' after struct
+x86_64-apple-macos	apple-clang 21.0.0	Spatial/StructuresFloat.h	StructuresFloat.h:16:2: error: expected ';' after struct
+x86_64-apple-macos	apple-clang 21.0.0	Spatial/StructuresPackedDouble.h	Structures.h:13:2: error: expected ';' after struct
+x86_64-apple-macos	apple-clang 21.0.0	Spatial/StucturesPackedFloat.h	StructuresFloat.h:16:2: error: expected ';' after struct
+x86_64-apple-macos	apple-clang 21.0.0	apache2/cache_common.h	cache_common.h:49:5: error: unknown type name 'apr_int64_t'
+x86_64-apple-macos	apple-clang 21.0.0	apache2/http_vhost.h	http_vhost.h:37:18: error: expected function body after function declarator
+x86_64-apple-macos	apple-clang 21.0.0	apache2/mod_http2.h	mod_http2.h:23:55: error: expected ')'
+x86_64-apple-macos	apple-clang 21.0.0	apache2/mod_xml2enc.h	mod_xml2enc.h:46:25: error: expected identifier
+x86_64-apple-macos	apple-clang 21.0.0	apache2/modperl_bucket.h	modperl_bucket.h:20:1: error: unknown type name 'apr_bucket'
+x86_64-apple-macos	apple-clang 21.0.0	apache2/modperl_callback.h	modperl_callback.h:38:22: error: unknown type name 'pTHX_'
+x86_64-apple-macos	apple-clang 21.0.0	apache2/modperl_cgi.h	modperl_cgi.h:35:1: error: unknown type name 'MP_INLINE'
+x86_64-apple-macos	apple-clang 21.0.0	apache2/modperl_cmd.h	modperl_cmd.h:20:33: error: unknown type name 'MpAV'
+x86_64-apple-macos	apple-clang 21.0.0	apache2/modperl_common_types.h	modperl_common_types.h:23:5: error: unknown type name 'apr_uri_t'
+x86_64-apple-macos	apple-clang 21.0.0	apache2/modperl_config.h	modperl_config.h:20:33: error: unknown type name 'apr_pool_t'
+x86_64-apple-macos	apple-clang 21.0.0	apache2/modperl_const.h	modperl_constants.h:17:1: error: unknown type name 'SV'
+x86_64-apple-macos	apple-clang 21.0.0	apache2/modperl_constants.h	modperl_constants.h:17:1: error: unknown type name 'SV'
+x86_64-apple-macos	apple-clang 21.0.0	apache2/modperl_directives.h	modperl_directives.h:15:53: error: unknown type name 'cmd_parms'
+x86_64-apple-macos	apple-clang 21.0.0	apache2/modperl_env.h	modperl_env.h:33:28: error: a parameter list without types is only allowed in a function definition
+x86_64-apple-macos	apple-clang 21.0.0	apache2/modperl_error.h	modperl_error.h:36:30: error: unknown type name 'pTHX_'
+x86_64-apple-macos	apple-clang 21.0.0	apache2/modperl_filter.h	modperl_filter.h:32:9: error: unknown type name 'ap_filter_t'
+x86_64-apple-macos	apple-clang 21.0.0	apache2/modperl_flags.h	modperl_flags.h:63:1: error: unknown type name 'U32'
+x86_64-apple-macos	apple-clang 21.0.0	apache2/modperl_global.h	modperl_global.h:35:37: error: unknown type name 'request_rec'
+x86_64-apple-macos	apple-clang 21.0.0	apache2/modperl_handler.h	modperl_handler.h:26:32: error: unknown type name 'pTHX_'
+x86_64-apple-macos	apple-clang 21.0.0	apache2/modperl_hooks.h	modperl_hooks.h:66:40: error: unknown type name 'conn_rec'
+x86_64-apple-macos	apple-clang 21.0.0	apache2/modperl_interp.h	modperl_interp.h:20:26: error: unknown type name 'server_rec'
+x86_64-apple-macos	apple-clang 21.0.0	apache2/modperl_io_apache.h	modperl_io_apache.h:57:1: error: unknown type name 'MP_INLINE'
+x86_64-apple-macos	apple-clang 21.0.0	apache2/modperl_mgv.h	modperl_mgv.h:20:1: error: unknown type name 'modperl_mgv_t'
+x86_64-apple-macos	apple-clang 21.0.0	apache2/modperl_module.h	modperl_module.h:20:1: error: unknown type name 'PTR_TBL_t'
+x86_64-apple-macos	apple-clang 21.0.0	apache2/modperl_options.h	modperl_options.h:20:1: error: unknown type name 'modperl_options_t'
+x86_64-apple-macos	apple-clang 21.0.0	apache2/modperl_pcw.h	modperl_pcw.h:20:33: error: unknown type name 'apr_pool_t'
+x86_64-apple-macos	apple-clang 21.0.0	apache2/modperl_perl_global.h	modperl_perl_global.h:30:5: error: unknown type name 'I32'
+x86_64-apple-macos	apple-clang 21.0.0	apache2/modperl_svptr_table.h	modperl_svptr_table.h:27:34: error: unknown type name 'pTHX_'
+x86_64-apple-macos	apple-clang 21.0.0	apache2/modperl_sys.h	modperl_sys.h:26:24: error: unknown type name 'pTHX_'
+x86_64-apple-macos	apple-clang 21.0.0	apache2/modperl_types.h	modperl_types.h:30:9: error: unknown type name 'request_rec'
+x86_64-apple-macos	apple-clang 21.0.0	apr-1/apr_optional_hooks.h	apr_optional_hooks.h:48:19: error: expected function body after function declarator
+x86_64-apple-macos	apple-clang 21.0.0	curl/easy.h	easy.h:36:3: error: unknown type name 'size_t'
+x86_64-apple-macos	apple-clang 21.0.0	curl/header.h	header.h:34:3: error: unknown type name 'size_t'
+x86_64-apple-macos	apple-clang 21.0.0	curl/options.h	options.h:53:3: error: unknown type name 'CURLoption'
+x86_64-apple-macos	apple-clang 21.0.0	curl/typecheck-gcc.h	typecheck-gcc.h:552:56: error: redefinition of parameter 'size_t'
+x86_64-apple-macos	apple-clang 21.0.0	curl/websockets.h	websockets.h:34:3: error: unknown type name 'curl_off_t'
+x86_64-apple-macos	apple-clang 21.0.0	libxml/valid.h	parser.h:223:5: error: unknown type name 'xmlValidCtxt'
+x86_64-apple-macos	apple-clang 21.0.0	libxml/xmlautomata.h	valid.h:104:5: error: unknown type name 'xmlAutomataPtr'
+x86_64-apple-macos	apple-clang 21.0.0	libxslt/namespaces.h	namespaces.h:33:23: error: unknown type name 'xsltStylesheetPtr'
+x86_64-apple-macos	apple-clang 21.0.0	mach/doubleagent_types.h	doubleagent_types.h:45:2: error: unknown type name 'uint64_t'
+x86_64-apple-macos	apple-clang 21.0.0	miscfs/devfs/devfs.h	devfs.h:92:30: error: unknown type name 'dev_t'
+x86_64-apple-macos	apple-clang 21.0.0	mpool.h	mpool.h:57:2: error: unknown type name 'pgno_t'
+x86_64-apple-macos	apple-clang 21.0.0	net-snmp/agent/agent_handler.h	agent_handler.h:105:9: error: unknown type name 'oid'; did you mean 'void'?
+x86_64-apple-macos	apple-clang 21.0.0	net-snmp/agent/agent_index.h	agent_index.h:24:29: error: unknown type name 'oid'; did you mean 'void'?
+x86_64-apple-macos	apple-clang 21.0.0	net-snmp/agent/agent_sysORTable.h	agent_sysORTable.h:17:32: error: unknown type name 'oid'; did you mean 'void'?
+x86_64-apple-macos	apple-clang 21.0.0	net-snmp/agent/agent_trap.h	agent_trap.h:9:5: error: unknown type name 'netsnmp_session'
+x86_64-apple-macos	apple-clang 21.0.0	net-snmp/agent/baby_steps.h	agent_handler.h:105:9: error: unknown type name 'oid'; did you mean 'void'?
+x86_64-apple-macos	apple-clang 21.0.0	net-snmp/agent/bulk_to_next.h	bulk_to_next.h:18:1: error: unknown type name 'netsnmp_mib_handler'
+x86_64-apple-macos	apple-clang 21.0.0	net-snmp/agent/cache_handler.h	tools.h:221:5: error: unknown type name 'NETSNMP_IMPORT'
+x86_64-apple-macos	apple-clang 21.0.0	net-snmp/agent/debug_handler.h	debug_handler.h:8:1: error: unknown type name 'netsnmp_mib_handler'
+x86_64-apple-macos	apple-clang 21.0.0	net-snmp/agent/instance.h	instance.h:24:27: error: unknown type name 'netsnmp_handler_registration'
+x86_64-apple-macos	apple-clang 21.0.0	net-snmp/agent/mode_end_call.h	mode_end_call.h:16:4: error: unknown type name 'netsnmp_mib_handler'
+x86_64-apple-macos	apple-clang 21.0.0	net-snmp/agent/multiplexer.h	multiplexer.h:20:5: error: unknown type name 'netsnmp_mib_handler'
+x86_64-apple-macos	apple-clang 21.0.0	net-snmp/agent/null.h	null.h:18:27: error: unknown type name 'oid'; did you mean 'void'?
+x86_64-apple-macos	apple-clang 21.0.0	net-snmp/agent/old_api.h	old_api.h:12:5: error: unknown type name 'size_t'
+x86_64-apple-macos	apple-clang 21.0.0	net-snmp/agent/read_only.h	read_only.h:20:1: error: unknown type name 'netsnmp_mib_handler'
+x86_64-apple-macos	apple-clang 21.0.0	net-snmp/agent/row_merge.h	row_merge.h:20:8: error: unknown type name 'netsnmp_request_info'
+x86_64-apple-macos	apple-clang 21.0.0	net-snmp/agent/scalar.h	scalar.h:23:29: error: unknown type name 'netsnmp_handler_registration'
+x86_64-apple-macos	apple-clang 21.0.0	net-snmp/agent/scalar_group.h	scalar_group.h:23:5: error: unknown type name 'oid'; did you mean 'void'?
+x86_64-apple-macos	apple-clang 21.0.0	net-snmp/agent/serialize.h	serialize.h:14:5: error: unknown type name 'netsnmp_mib_handler'
+x86_64-apple-macos	apple-clang 21.0.0	net-snmp/agent/snmp_get_statistic.h	snmp_get_statistic.h:12:36: error: unknown type name 'netsnmp_handler_registration'
+x86_64-apple-macos	apple-clang 21.0.0	net-snmp/agent/stash_cache.h	oid_stash.h:25:9: error: unknown type name 'oid'; did you mean 'void'?
+x86_64-apple-macos	apple-clang 21.0.0	net-snmp/agent/stash_to_next.h	stash_to_next.h:18:1: error: unknown type name 'netsnmp_mib_handler'
+x86_64-apple-macos	apple-clang 21.0.0	net-snmp/agent/struct.h	struct.h:19:5: error: unknown type name 'oid'; did you mean 'void'?
+x86_64-apple-macos	apple-clang 21.0.0	net-snmp/agent/sysORTable.h	sysORTable.h:6:5: error: unknown type name 'oid'; did you mean 'void'?
+x86_64-apple-macos	apple-clang 21.0.0	net-snmp/agent/table.h	table.h:82:9: error: unknown type name 'netsnmp_variable_list'
+x86_64-apple-macos	apple-clang 21.0.0	net-snmp/agent/table_data.h	table_data.h:24:9: error: unknown type name 'netsnmp_variable_list'
+x86_64-apple-macos	apple-clang 21.0.0	net-snmp/agent/table_dataset.h	table_dataset.h:27:48: error: unknown type name 'size_t'
+x86_64-apple-macos	apple-clang 21.0.0	net-snmp/agent/table_iterator.h	table_iterator.h:25:13: error: unknown type name 'netsnmp_variable_list'
+x86_64-apple-macos	apple-clang 21.0.0	net-snmp/agent/table_tdata.h	table_tdata.h:35:9: error: unknown type name 'netsnmp_index'
+x86_64-apple-macos	apple-clang 21.0.0	net-snmp/agent/util_funcs.h	util_funcs.h:7:16: error: unknown type name 'util_funcs'
+x86_64-apple-macos	apple-clang 21.0.0	net-snmp/agent/util_funcs/header_generic.h	header_generic.h:11:39: error: unknown type name 'oid'; did you mean 'void'?
+x86_64-apple-macos	apple-clang 21.0.0	net-snmp/agent/util_funcs/header_simple_table.h	header_simple_table.h:12:44: error: unknown type name 'oid'; did you mean 'void'?
+x86_64-apple-macos	apple-clang 21.0.0	net-snmp/agent/util_funcs/restart.h	restart.h:8:1: error: unknown type name 'RETSIGTYPE'
+x86_64-apple-macos	apple-clang 21.0.0	net-snmp/agent/var_struct.h	var_struct.h:22:5: error: unknown type name 'oid'; did you mean 'void'?
+x86_64-apple-macos	apple-clang 21.0.0	net-snmp/agent/watcher.h	watcher.h:56:5: error: unknown type name 'size_t'
+x86_64-apple-macos	apple-clang 21.0.0	net-snmp/library/asn1.h	oid.h:9:9: error: unknown type name 'u_long'; did you mean 'long'?
+x86_64-apple-macos	apple-clang 21.0.0	net-snmp/library/callback.h	callback.h:54:5: error: unknown type name 'NETSNMP_IMPORT'
+x86_64-apple-macos	apple-clang 21.0.0	net-snmp/library/check_varbind.h	check_varbind.h:13:37: error: unknown type name 'netsnmp_variable_list'
+x86_64-apple-macos	apple-clang 21.0.0	net-snmp/library/default_store.h	default_store.h:187:36: error: unknown type name 'u_char'; did you mean 'char'?
+x86_64-apple-macos	apple-clang 21.0.0	net-snmp/library/dir_utils.h	dir_utils.h:30:5: error: unknown type name 'netsnmp_container'
+x86_64-apple-macos	apple-clang 21.0.0	net-snmp/library/fd_event_manager.h	fd_event_manager.h:91:1: error: unknown type name 'NETSNMP_IMPORT'
+x86_64-apple-macos	apple-clang 21.0.0	net-snmp/library/file_utils.h	file_utils.h:26:9: error: unknown type name 'mode_t'
+x86_64-apple-macos	apple-clang 21.0.0	net-snmp/library/int64.h	int64.h:16:5: error: unknown type name 'NETSNMP_IMPORT'
+x86_64-apple-macos	apple-clang 21.0.0	net-snmp/library/keytools.h	keytools.h:27:5: error: unknown type name 'NETSNMP_IMPORT'
+x86_64-apple-macos	apple-clang 21.0.0	net-snmp/library/lcd_time.h	lcd_time.h:26:9: error: unknown type name 'u_char'; did you mean 'char'?
+x86_64-apple-macos	apple-clang 21.0.0	net-snmp/library/md5.h	md5.h:31:5: error: unknown type name 'NETSNMP_IMPORT'
+x86_64-apple-macos	apple-clang 21.0.0	net-snmp/library/oid.h	oid.h:9:9: error: unknown type name 'u_long'; did you mean 'long'?
+x86_64-apple-macos	apple-clang 21.0.0	net-snmp/library/oid_stash.h	oid_stash.h:25:9: error: unknown type name 'oid'; did you mean 'void'?
+x86_64-apple-macos	apple-clang 21.0.0	net-snmp/library/scapi.h	scapi.h:33:35: error: unknown type name 'oid'; did you mean 'void'?
+x86_64-apple-macos	apple-clang 21.0.0	net-snmp/library/snmp-tc.h	snmp-tc.h:13:43: error: unknown type name 'u_char'; did you mean 'char'?
+x86_64-apple-macos	apple-clang 21.0.0	net-snmp/library/snmp.h	snmp.h:323:5: error: unknown type name 'NETSNMP_IMPORT'
+x86_64-apple-macos	apple-clang 21.0.0	net-snmp/library/snmpIPv4BaseDomain.h	asn1.h:181:5: error: unknown type name 'NETSNMP_IMPORT'
+x86_64-apple-macos	apple-clang 21.0.0	net-snmp/library/snmpIPv6BaseDomain.h	asn1.h:181:5: error: unknown type name 'NETSNMP_IMPORT'
+x86_64-apple-macos	apple-clang 21.0.0	net-snmp/library/snmpSocketBaseDomain.h	asn1.h:181:5: error: unknown type name 'NETSNMP_IMPORT'
+x86_64-apple-macos	apple-clang 21.0.0	net-snmp/library/snmpTCPBaseDomain.h	asn1.h:181:5: error: unknown type name 'NETSNMP_IMPORT'
+x86_64-apple-macos	apple-clang 21.0.0	net-snmp/library/snmpTCPDomain.h	snmpTCPDomain.h:9:1: error: expected function body after function declarator
+x86_64-apple-macos	apple-clang 21.0.0	net-snmp/library/snmpTCPIPv6Domain.h	snmpTCPIPv6Domain.h:9:1: error: expected function body after function declarator
+x86_64-apple-macos	apple-clang 21.0.0	net-snmp/library/snmpUDPBaseDomain.h	_types.h:52:1: error: invalid storage class specifier in function declarator
+x86_64-apple-macos	apple-clang 21.0.0	net-snmp/library/snmpUDPDomain.h	asn1.h:181:5: error: unknown type name 'NETSNMP_IMPORT'
+x86_64-apple-macos	apple-clang 21.0.0	net-snmp/library/snmpUDPIPv4BaseDomain.h	snmpUDPIPv4BaseDomain.h:14:1: error: expected function body after function declarator
+x86_64-apple-macos	apple-clang 21.0.0	net-snmp/library/snmp_alarm.h	snmp_alarm.h:18:24: error: field has incomplete type 'struct timeval'
+x86_64-apple-macos	apple-clang 21.0.0	net-snmp/library/snmp_enum.h	snmp_enum.h:66:5: error: unknown type name 'NETSNMP_IMPORT'
+x86_64-apple-macos	apple-clang 21.0.0	net-snmp/library/snmp_parse_args.h	snmp_parse_args.h:67:1: error: unknown type name 'NETSNMP_IMPORT'
+x86_64-apple-macos	apple-clang 21.0.0	net-snmp/library/snmp_secmod.h	asn1.h:181:5: error: unknown type name 'NETSNMP_IMPORT'
+x86_64-apple-macos	apple-clang 21.0.0	net-snmp/library/snmp_service.h	snmp_service.h:10:1: error: unknown type name 'NETSNMP_IMPORT'
+x86_64-apple-macos	apple-clang 21.0.0	net-snmp/library/snmp_transport.h	asn1.h:181:5: error: unknown type name 'NETSNMP_IMPORT'
+x86_64-apple-macos	apple-clang 21.0.0	net-snmp/library/snmpusm.h	callback.h:54:5: error: unknown type name 'NETSNMP_IMPORT'
+x86_64-apple-macos	apple-clang 21.0.0	net-snmp/library/snmpv3-security-includes.h	callback.h:54:5: error: unknown type name 'NETSNMP_IMPORT'
+x86_64-apple-macos	apple-clang 21.0.0	net-snmp/library/snmpv3.h	snmpv3.h:23:5: error: unknown type name 'NETSNMP_IMPORT'
+x86_64-apple-macos	apple-clang 21.0.0	net-snmp/library/text_utils.h	text_utils.h:14:5: error: unknown type name 'netsnmp_container'
+x86_64-apple-macos	apple-clang 21.0.0	net-snmp/library/tools.h	tools.h:221:5: error: unknown type name 'NETSNMP_IMPORT'
+x86_64-apple-macos	apple-clang 21.0.0	net-snmp/library/transform_oids.h	transform_oids.h:13:1: error: unknown type name 'NETSNMP_IMPORT'
+x86_64-apple-macos	apple-clang 21.0.0	net-snmp/library/ucd_compat.h	ucd_compat.h:16:1: error: unknown type name 'NETSNMP_IMPORT'
+x86_64-apple-macos	apple-clang 21.0.0	net-snmp/library/vacm.h	vacm.h:57:9: error: unknown type name 'u_long'; did you mean 'long'?
+x86_64-apple-macos	apple-clang 21.0.0	net-snmp/library/winservice.h	winservice.h:55:10: error: unknown type name 'BOOL'
+x86_64-apple-macos	apple-clang 21.0.0	net-snmp/system/ultrix4.h	ultrix4.h:4:13: error: typedef redefinition with different types ('int' vs '__darwin_ssize_t' (aka 'long'))
+x86_64-apple-macos	apple-clang 21.0.0	net-snmp/version.h	version.h:12:5: error: unknown type name 'NETSNMP_IMPORT'
+x86_64-apple-macos	apple-clang 21.0.0	netkey/keysock.h	keysock.h:39:2: error: unknown type name 'u_quad_t'
+x86_64-apple-macos	apple-clang 21.0.0	nfs/nfsproto.h	nfsproto.h:921:2: error: unknown type name 'u_int32_t'; did you mean '__int128_t'?
+x86_64-apple-macos	apple-clang 21.0.0	nfs/xdr_subs.h	xdr_subs.h:112:4: error: unknown type name 'size_t'
+x86_64-apple-macos	apple-clang 21.0.0	notify.h	notify.h:336:51: error: unknown type name 'bool'
+x86_64-apple-macos	apple-clang 21.0.0	odmodule/odconnection.h	odconnection.h:27:1: error: unknown type name '__BEGIN_DECLS'
+x86_64-apple-macos	apple-clang 21.0.0	odmodule/odcredential.h	odcredential.h:27:1: error: unknown type name '__BEGIN_DECLS'
+x86_64-apple-macos	apple-clang 21.0.0	odmodule/odmodule.h	odmodule.h:40:53: error: unknown type name 'od_request_t'
+x86_64-apple-macos	apple-clang 21.0.0	odmodule/odmoduleconfig.h	odmoduleconfig.h:27:1: error: unknown type name '__BEGIN_DECLS'
+x86_64-apple-macos	apple-clang 21.0.0	odmodule/odrequest.h	odrequest.h:27:16: error: block pointer to non-function type is invalid
+x86_64-apple-macos	apple-clang 21.0.0	os/activity.h	activity.h:161:35: error: unknown type name 'os_block_t'
+x86_64-apple-macos	apple-clang 21.0.0	pcap-namedb.h	namedb.h:56:2: error: unknown type name 'u_char'; did you mean 'char'?
+x86_64-apple-macos	apple-clang 21.0.0	pcap/namedb.h	namedb.h:56:2: error: unknown type name 'u_char'; did you mean 'char'?
+x86_64-apple-macos	apple-clang 21.0.0	pexpert/i386/protos.h	protos.h:80:1: error: unknown type name 'boolean_t'
+x86_64-apple-macos	apple-clang 21.0.0	pexpert/machine/protos.h	protos.h:80:1: error: unknown type name 'boolean_t'
+x86_64-apple-macos	apple-clang 21.0.0	pexpert/pexpert.h	pexpert.h:92:1: error: unknown type name 'bool'
+x86_64-apple-macos	apple-clang 21.0.0	protocols/routed.h	routed.h:49:18: error: field has incomplete type 'struct sockaddr'
+x86_64-apple-macos	apple-clang 21.0.0	protocols/timed.h	timed.h:85:16: error: use of undeclared identifier 'MAXHOSTNAMELEN'
+x86_64-apple-macos	apple-clang 21.0.0	sasl/hmac-md5.h	hmac-md5.h:12:5: error: unknown type name 'MD5_CTX'
+x86_64-apple-macos	apple-clang 21.0.0	sasl/md5.h	md5.h:29:3: error: unknown type name 'UINT4'
+x86_64-apple-macos	apple-clang 21.0.0	sasl/saslplug.h	saslplug.h:37:32: error: unknown type name 'sasl_conn_t'
+x86_64-apple-macos	apple-clang 21.0.0	security/openpam.h	openpam.h:60:21: error: unknown type name 'pam_handle_t'
+x86_64-apple-macos	apple-clang 21.0.0	string_x86.h	string_x86.h:30:1: error: unknown type name '__BEGIN_DECLS'
+x86_64-apple-macos	apple-clang 21.0.0	tclDecls.h	tclDecls.h:43:1: error: unknown type name 'EXTERN'
+x86_64-apple-macos	apple-clang 21.0.0	tclPlatDecls.h	tclPlatDecls.h:61:1: error: unknown type name 'EXTERN'
+x86_64-apple-macos	apple-clang 21.0.0	term.h	term.h:729:17: error: expected parameter declarator
+x86_64-apple-macos	apple-clang 21.0.0	term_entry.h	term.h:729:17: error: expected parameter declarator
+x86_64-apple-macos	apple-clang 21.0.0	tkDecls.h	tkDecls.h:45:1: error: unknown type name 'EXTERN'
+x86_64-apple-macos	apple-clang 21.0.0	unwind_arm_ehabi.h	unwind_arm_ehabi.h:16:9: error: unknown type name 'uint32_t'
+x86_64-apple-macos	apple-clang 21.0.0	unwind_itanium.h	unwind_itanium.h:19:9: error: unknown type name 'uint64_t'
+x86_64-apple-macos	apple-clang 21.0.0	xpc/debug.h	debug.h:4:1: error: unknown type name '__BEGIN_DECLS'
+x86_64-apple-macos	apple-clang 21.0.0	xpc/endpoint.h	endpoint.h:4:1: error: unknown type name '__BEGIN_DECLS'
