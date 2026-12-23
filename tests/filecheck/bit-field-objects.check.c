@@ -95,19 +95,19 @@ int bad = undeclared;
 
 // CHECK-NEXT: {{^}}== --target=x86_64-linux-gnu -Xsubc-bit-field-objects{{$}}
 // CHECK-NEXT: {{^}}# 1 "subc-bit-fields"{{$}}
-// CHECK-NEXT: {{^}}const struct Plain subc_ones_0 = {.a = -1}; /* 0 3 struct Plain a */{{$}}
+// CHECK-NEXT: {{^}}const struct Plain subc_ones_0 = {.a = -1}; /* 0 3 struct Plain a: int */{{$}}
 // CHECK-NEXT: {{^}}const struct Plain subc_bit_0_0 = {.a = (unsigned __int128)1 << 0};{{$}}
 // CHECK-NEXT: {{^}}const struct Plain subc_bit_0_1 = {.a = (unsigned __int128)1 << 1};{{$}}
 // CHECK-NEXT: {{^}}const struct Plain subc_bit_0_2 = {.a = (unsigned __int128)1 << 2};{{$}}
-// CHECK-NEXT: {{^}}const struct Plain subc_ones_1 = {.b = -1}; /* 3 5 struct Plain b */{{$}}
+// CHECK-NEXT: {{^}}const struct Plain subc_ones_1 = {.b = -1}; /* 3 5 struct Plain b: unsigned int */{{$}}
 // CHECK-NEXT: {{^}}const struct Plain subc_bit_1_0 = {.b = (unsigned __int128)1 << 0};{{$}}
 // CHECK-NEXT: {{^}}const struct Plain subc_bit_1_1 = {.b = (unsigned __int128)1 << 1};{{$}}
 // CHECK-NEXT: {{^}}const struct Plain subc_bit_1_2 = {.b = (unsigned __int128)1 << 2};{{$}}
 // CHECK-NEXT: {{^}}const struct Plain subc_bit_1_3 = {.b = (unsigned __int128)1 << 3};{{$}}
 // CHECK-NEXT: {{^}}const struct Plain subc_bit_1_4 = {.b = (unsigned __int128)1 << 4};{{$}}
-// CHECK-NEXT: {{^}}const struct Plain subc_ones_2 = {.c = -1}; /* 32 1 struct Plain c */{{$}}
+// CHECK-NEXT: {{^}}const struct Plain subc_ones_2 = {.c = -1}; /* 32 1 struct Plain c: _Bool */{{$}}
 // CHECK-NEXT: {{^}}const struct Plain subc_bit_2_0 = {.c = (unsigned __int128)1 << 0};{{$}}
-// CHECK-NEXT: {{^}}const struct Nested subc_ones_3 = {.u = -1}; /* 32 7 struct Nested u */{{$}}
+// CHECK-NEXT: {{^}}const struct Nested subc_ones_3 = {.u = -1}; /* 32 7 struct Nested u: int */{{$}}
 // CHECK-NEXT: {{^}}const struct Nested subc_bit_3_0 = {.u = (unsigned __int128)1 << 0};{{$}}
 // CHECK-NEXT: {{^}}const struct Nested subc_bit_3_1 = {.u = (unsigned __int128)1 << 1};{{$}}
 // CHECK-NEXT: {{^}}const struct Nested subc_bit_3_2 = {.u = (unsigned __int128)1 << 2};{{$}}
@@ -115,25 +115,25 @@ int bad = undeclared;
 // CHECK-NEXT: {{^}}const struct Nested subc_bit_3_4 = {.u = (unsigned __int128)1 << 4};{{$}}
 // CHECK-NEXT: {{^}}const struct Nested subc_bit_3_5 = {.u = (unsigned __int128)1 << 5};{{$}}
 // CHECK-NEXT: {{^}}const struct Nested subc_bit_3_6 = {.u = (unsigned __int128)1 << 6};{{$}}
-// CHECK-NEXT: {{^}}const struct Nested subc_ones_4 = {.v = -1}; /* 32 2 struct Nested v */{{$}}
+// CHECK-NEXT: {{^}}const struct Nested subc_ones_4 = {.v = -1}; /* 32 2 struct Nested v: unsigned int */{{$}}
 // CHECK-NEXT: {{^}}const struct Nested subc_bit_4_0 = {.v = (unsigned __int128)1 << 0};{{$}}
 // CHECK-NEXT: {{^}}const struct Nested subc_bit_4_1 = {.v = (unsigned __int128)1 << 1};{{$}}
-// CHECK-NEXT: {{^}}const struct Nested subc_ones_5 = {.m.x = -1}; /* 72 6 struct Nested m.x */{{$}}
+// CHECK-NEXT: {{^}}const struct Nested subc_ones_5 = {.m.x = -1}; /* 72 6 struct Nested m.x: int */{{$}}
 // CHECK-NEXT: {{^}}const struct Nested subc_bit_5_0 = {.m.x = (unsigned __int128)1 << 0};{{$}}
 // CHECK-NEXT: {{^}}const struct Nested subc_bit_5_1 = {.m.x = (unsigned __int128)1 << 1};{{$}}
 // CHECK-NEXT: {{^}}const struct Nested subc_bit_5_2 = {.m.x = (unsigned __int128)1 << 2};{{$}}
 // CHECK-NEXT: {{^}}const struct Nested subc_bit_5_3 = {.m.x = (unsigned __int128)1 << 3};{{$}}
 // CHECK-NEXT: {{^}}const struct Nested subc_bit_5_4 = {.m.x = (unsigned __int128)1 << 4};{{$}}
 // CHECK-NEXT: {{^}}const struct Nested subc_bit_5_5 = {.m.x = (unsigned __int128)1 << 5};{{$}}
-// CHECK-NEXT: {{^}}const __typeof__(((struct Nested *)0)->two[0]) subc_ones_6 = {.e = -1}; /* 0 4 struct Nested two[0].e */{{$}}
+// CHECK-NEXT: {{^}}const __typeof__(((struct Nested *)0)->two[0]) subc_ones_6 = {.e = -1}; /* 0 4 struct Nested two[0].e: int */{{$}}
 // CHECK-NEXT: {{^}}const __typeof__(((struct Nested *)0)->two[0]) subc_bit_6_0 = {.e = (unsigned __int128)1 << 0};{{$}}
 // CHECK-NEXT: {{^}}const __typeof__(((struct Nested *)0)->two[0]) subc_bit_6_1 = {.e = (unsigned __int128)1 << 1};{{$}}
 // CHECK-NEXT: {{^}}const __typeof__(((struct Nested *)0)->two[0]) subc_bit_6_2 = {.e = (unsigned __int128)1 << 2};{{$}}
 // CHECK-NEXT: {{^}}const __typeof__(((struct Nested *)0)->two[0]) subc_bit_6_3 = {.e = (unsigned __int128)1 << 3};{{$}}
-// CHECK-NEXT: {{^}}const __typeof__(((struct Nested *)0)->two[0].in[0]) subc_ones_7 = {.f = -1}; /* 0 2 struct Nested two[0].in[0].f */{{$}}
+// CHECK-NEXT: {{^}}const __typeof__(((struct Nested *)0)->two[0].in[0]) subc_ones_7 = {.f = -1}; /* 0 2 struct Nested two[0].in[0].f: int */{{$}}
 // CHECK-NEXT: {{^}}const __typeof__(((struct Nested *)0)->two[0].in[0]) subc_bit_7_0 = {.f = (unsigned __int128)1 << 0};{{$}}
 // CHECK-NEXT: {{^}}const __typeof__(((struct Nested *)0)->two[0].in[0]) subc_bit_7_1 = {.f = (unsigned __int128)1 << 1};{{$}}
-// CHECK-NEXT: {{^}}const __typeof__(((struct Nested *)0)->two[0].in[0]) subc_ones_8 = {.g = -1}; /* 2 9 struct Nested two[0].in[0].g */{{$}}
+// CHECK-NEXT: {{^}}const __typeof__(((struct Nested *)0)->two[0].in[0]) subc_ones_8 = {.g = -1}; /* 2 9 struct Nested two[0].in[0].g: short */{{$}}
 // CHECK-NEXT: {{^}}const __typeof__(((struct Nested *)0)->two[0].in[0]) subc_bit_8_0 = {.g = (unsigned __int128)1 << 0};{{$}}
 // CHECK-NEXT: {{^}}const __typeof__(((struct Nested *)0)->two[0].in[0]) subc_bit_8_1 = {.g = (unsigned __int128)1 << 1};{{$}}
 // CHECK-NEXT: {{^}}const __typeof__(((struct Nested *)0)->two[0].in[0]) subc_bit_8_2 = {.g = (unsigned __int128)1 << 2};{{$}}
@@ -143,49 +143,49 @@ int bad = undeclared;
 // CHECK-NEXT: {{^}}const __typeof__(((struct Nested *)0)->two[0].in[0]) subc_bit_8_6 = {.g = (unsigned __int128)1 << 6};{{$}}
 // CHECK-NEXT: {{^}}const __typeof__(((struct Nested *)0)->two[0].in[0]) subc_bit_8_7 = {.g = (unsigned __int128)1 << 7};{{$}}
 // CHECK-NEXT: {{^}}const __typeof__(((struct Nested *)0)->two[0].in[0]) subc_bit_8_8 = {.g = (unsigned __int128)1 << 8};{{$}}
-// CHECK-NEXT: {{^}}const __typeof__(((struct Nested *)0)->two[0]) subc_ones_9 = {.h = -1}; /* 96 4 struct Nested two[0].h */{{$}}
+// CHECK-NEXT: {{^}}const __typeof__(((struct Nested *)0)->two[0]) subc_ones_9 = {.h = -1}; /* 96 4 struct Nested two[0].h: int */{{$}}
 // CHECK-NEXT: {{^}}const __typeof__(((struct Nested *)0)->two[0]) subc_bit_9_0 = {.h = (unsigned __int128)1 << 0};{{$}}
 // CHECK-NEXT: {{^}}const __typeof__(((struct Nested *)0)->two[0]) subc_bit_9_1 = {.h = (unsigned __int128)1 << 1};{{$}}
 // CHECK-NEXT: {{^}}const __typeof__(((struct Nested *)0)->two[0]) subc_bit_9_2 = {.h = (unsigned __int128)1 << 2};{{$}}
 // CHECK-NEXT: {{^}}const __typeof__(((struct Nested *)0)->two[0]) subc_bit_9_3 = {.h = (unsigned __int128)1 << 3};{{$}}
-// CHECK-NEXT: {{^}}const __typeof__(((struct Nested *)0)->grid[0][0]) subc_ones_10 = {.q = -1}; /* 0 3 struct Nested grid[0][0].q */{{$}}
+// CHECK-NEXT: {{^}}const __typeof__(((struct Nested *)0)->grid[0][0]) subc_ones_10 = {.q = -1}; /* 0 3 struct Nested grid[0][0].q: unsigned int */{{$}}
 // CHECK-NEXT: {{^}}const __typeof__(((struct Nested *)0)->grid[0][0]) subc_bit_10_0 = {.q = (unsigned __int128)1 << 0};{{$}}
 // CHECK-NEXT: {{^}}const __typeof__(((struct Nested *)0)->grid[0][0]) subc_bit_10_1 = {.q = (unsigned __int128)1 << 1};{{$}}
 // CHECK-NEXT: {{^}}const __typeof__(((struct Nested *)0)->grid[0][0]) subc_bit_10_2 = {.q = (unsigned __int128)1 << 2};{{$}}
-// CHECK-NEXT: {{^}}const __typeof__(((struct Nested *)0)->grid[0][0]) subc_ones_11 = {.deep.r = -1}; /* 32 5 struct Nested grid[0][0].deep.r */{{$}}
+// CHECK-NEXT: {{^}}const __typeof__(((struct Nested *)0)->grid[0][0]) subc_ones_11 = {.deep.r = -1}; /* 32 5 struct Nested grid[0][0].deep.r: int */{{$}}
 // CHECK-NEXT: {{^}}const __typeof__(((struct Nested *)0)->grid[0][0]) subc_bit_11_0 = {.deep.r = (unsigned __int128)1 << 0};{{$}}
 // CHECK-NEXT: {{^}}const __typeof__(((struct Nested *)0)->grid[0][0]) subc_bit_11_1 = {.deep.r = (unsigned __int128)1 << 1};{{$}}
 // CHECK-NEXT: {{^}}const __typeof__(((struct Nested *)0)->grid[0][0]) subc_bit_11_2 = {.deep.r = (unsigned __int128)1 << 2};{{$}}
 // CHECK-NEXT: {{^}}const __typeof__(((struct Nested *)0)->grid[0][0]) subc_bit_11_3 = {.deep.r = (unsigned __int128)1 << 3};{{$}}
 // CHECK-NEXT: {{^}}const __typeof__(((struct Nested *)0)->grid[0][0]) subc_bit_11_4 = {.deep.r = (unsigned __int128)1 << 4};{{$}}
-// CHECK-NEXT: {{^}}const struct Nested subc_ones_12 = {.last = -1}; /* 736 3 struct Nested last */{{$}}
+// CHECK-NEXT: {{^}}const struct Nested subc_ones_12 = {.last = -1}; /* 736 3 struct Nested last: int */{{$}}
 // CHECK-NEXT: {{^}}const struct Nested subc_bit_12_0 = {.last = (unsigned __int128)1 << 0};{{$}}
 // CHECK-NEXT: {{^}}const struct Nested subc_bit_12_1 = {.last = (unsigned __int128)1 << 1};{{$}}
 // CHECK-NEXT: {{^}}const struct Nested subc_bit_12_2 = {.last = (unsigned __int128)1 << 2};{{$}}
-// CHECK-NEXT: {{^}}const __typeof__(((struct Zero *)0)->zero[0]) subc_ones_13 = {.z = -1}; /* 0 5 struct Zero zero[0].z */{{$}}
+// CHECK-NEXT: {{^}}const __typeof__(((struct Zero *)0)->zero[0]) subc_ones_13 = {.z = -1}; /* 0 5 struct Zero zero[0].z: int */{{$}}
 // CHECK-NEXT: {{^}}const __typeof__(((struct Zero *)0)->zero[0]) subc_bit_13_0 = {.z = (unsigned __int128)1 << 0};{{$}}
 // CHECK-NEXT: {{^}}const __typeof__(((struct Zero *)0)->zero[0]) subc_bit_13_1 = {.z = (unsigned __int128)1 << 1};{{$}}
 // CHECK-NEXT: {{^}}const __typeof__(((struct Zero *)0)->zero[0]) subc_bit_13_2 = {.z = (unsigned __int128)1 << 2};{{$}}
 // CHECK-NEXT: {{^}}const __typeof__(((struct Zero *)0)->zero[0]) subc_bit_13_3 = {.z = (unsigned __int128)1 << 3};{{$}}
 // CHECK-NEXT: {{^}}const __typeof__(((struct Zero *)0)->zero[0]) subc_bit_13_4 = {.z = (unsigned __int128)1 << 4};{{$}}
-// CHECK-NEXT: {{^}}const __typeof__(((struct Open *)0)->open[0]) subc_ones_14 = {.o = -1}; /* 0 6 struct Open open[0].o */{{$}}
+// CHECK-NEXT: {{^}}const __typeof__(((struct Open *)0)->open[0]) subc_ones_14 = {.o = -1}; /* 0 6 struct Open open[0].o: int */{{$}}
 // CHECK-NEXT: {{^}}const __typeof__(((struct Open *)0)->open[0]) subc_bit_14_0 = {.o = (unsigned __int128)1 << 0};{{$}}
 // CHECK-NEXT: {{^}}const __typeof__(((struct Open *)0)->open[0]) subc_bit_14_1 = {.o = (unsigned __int128)1 << 1};{{$}}
 // CHECK-NEXT: {{^}}const __typeof__(((struct Open *)0)->open[0]) subc_bit_14_2 = {.o = (unsigned __int128)1 << 2};{{$}}
 // CHECK-NEXT: {{^}}const __typeof__(((struct Open *)0)->open[0]) subc_bit_14_3 = {.o = (unsigned __int128)1 << 3};{{$}}
 // CHECK-NEXT: {{^}}const __typeof__(((struct Open *)0)->open[0]) subc_bit_14_4 = {.o = (unsigned __int128)1 << 4};{{$}}
 // CHECK-NEXT: {{^}}const __typeof__(((struct Open *)0)->open[0]) subc_bit_14_5 = {.o = (unsigned __int128)1 << 5};{{$}}
-// CHECK-NEXT: {{^}}const Named subc_ones_15 = {.t = -1}; /* 0 2 Named t */{{$}}
+// CHECK-NEXT: {{^}}const Named subc_ones_15 = {.t = -1}; /* 0 2 Named t: int */{{$}}
 // CHECK-NEXT: {{^}}const Named subc_bit_15_0 = {.t = (unsigned __int128)1 << 0};{{$}}
 // CHECK-NEXT: {{^}}const Named subc_bit_15_1 = {.t = (unsigned __int128)1 << 1};{{$}}
-// CHECK-NEXT: {{^}}const struct Colored subc_ones_16 = {.color = -1}; /* 0 2 struct Colored color */{{$}}
+// CHECK-NEXT: {{^}}const struct Colored subc_ones_16 = {.color = -1}; /* 0 2 struct Colored color: enum Color */{{$}}
 // CHECK-NEXT: {{^}}const struct Colored subc_bit_16_0 = {.color = (unsigned __int128)1 << 0};{{$}}
 // CHECK-NEXT: {{^}}const struct Colored subc_bit_16_1 = {.color = (unsigned __int128)1 << 1};{{$}}
-// CHECK-NEXT: {{^}}const struct Packed subc_ones_17 = {.low = -1}; /* 0 3 struct Packed low */{{$}}
+// CHECK-NEXT: {{^}}const struct Packed subc_ones_17 = {.low = -1}; /* 0 3 struct Packed low: char */{{$}}
 // CHECK-NEXT: {{^}}const struct Packed subc_bit_17_0 = {.low = (unsigned __int128)1 << 0};{{$}}
 // CHECK-NEXT: {{^}}const struct Packed subc_bit_17_1 = {.low = (unsigned __int128)1 << 1};{{$}}
 // CHECK-NEXT: {{^}}const struct Packed subc_bit_17_2 = {.low = (unsigned __int128)1 << 2};{{$}}
-// CHECK-NEXT: {{^}}const struct Packed subc_ones_18 = {.cross = -1}; /* 3 10 struct Packed cross */{{$}}
+// CHECK-NEXT: {{^}}const struct Packed subc_ones_18 = {.cross = -1}; /* 3 10 struct Packed cross: int */{{$}}
 // CHECK-NEXT: {{^}}const struct Packed subc_bit_18_0 = {.cross = (unsigned __int128)1 << 0};{{$}}
 // CHECK-NEXT: {{^}}const struct Packed subc_bit_18_1 = {.cross = (unsigned __int128)1 << 1};{{$}}
 // CHECK-NEXT: {{^}}const struct Packed subc_bit_18_2 = {.cross = (unsigned __int128)1 << 2};{{$}}
@@ -196,7 +196,7 @@ int bad = undeclared;
 // CHECK-NEXT: {{^}}const struct Packed subc_bit_18_7 = {.cross = (unsigned __int128)1 << 7};{{$}}
 // CHECK-NEXT: {{^}}const struct Packed subc_bit_18_8 = {.cross = (unsigned __int128)1 << 8};{{$}}
 // CHECK-NEXT: {{^}}const struct Packed subc_bit_18_9 = {.cross = (unsigned __int128)1 << 9};{{$}}
-// CHECK-NEXT: {{^}}const struct Wide subc_ones_19 = {.w = -1}; /* 0 70 struct Wide w */{{$}}
+// CHECK-NEXT: {{^}}const struct Wide subc_ones_19 = {.w = -1}; /* 0 70 struct Wide w: unsigned __int128 */{{$}}
 // CHECK-NEXT: {{^}}const struct Wide subc_bit_19_0 = {.w = (unsigned __int128)1 << 0};{{$}}
 // CHECK-NEXT: {{^}}const struct Wide subc_bit_19_1 = {.w = (unsigned __int128)1 << 1};{{$}}
 // CHECK-NEXT: {{^}}const struct Wide subc_bit_19_2 = {.w = (unsigned __int128)1 << 2};{{$}}
@@ -267,11 +267,11 @@ int bad = undeclared;
 // CHECK-NEXT: {{^}}const struct Wide subc_bit_19_67 = {.w = (unsigned __int128)1 << 67};{{$}}
 // CHECK-NEXT: {{^}}const struct Wide subc_bit_19_68 = {.w = (unsigned __int128)1 << 68};{{$}}
 // CHECK-NEXT: {{^}}const struct Wide subc_bit_19_69 = {.w = (unsigned __int128)1 << 69};{{$}}
-// CHECK-NEXT: {{^}}const union Either subc_ones_20 = {.i = -1}; /* 0 3 union Either i */{{$}}
+// CHECK-NEXT: {{^}}const union Either subc_ones_20 = {.i = -1}; /* 0 3 union Either i: int */{{$}}
 // CHECK-NEXT: {{^}}const union Either subc_bit_20_0 = {.i = (unsigned __int128)1 << 0};{{$}}
 // CHECK-NEXT: {{^}}const union Either subc_bit_20_1 = {.i = (unsigned __int128)1 << 1};{{$}}
 // CHECK-NEXT: {{^}}const union Either subc_bit_20_2 = {.i = (unsigned __int128)1 << 2};{{$}}
-// CHECK-NEXT: {{^}}const union Either subc_ones_21 = {.j = -1}; /* 0 9 union Either j */{{$}}
+// CHECK-NEXT: {{^}}const union Either subc_ones_21 = {.j = -1}; /* 0 9 union Either j: unsigned int */{{$}}
 // CHECK-NEXT: {{^}}const union Either subc_bit_21_0 = {.j = (unsigned __int128)1 << 0};{{$}}
 // CHECK-NEXT: {{^}}const union Either subc_bit_21_1 = {.j = (unsigned __int128)1 << 1};{{$}}
 // CHECK-NEXT: {{^}}const union Either subc_bit_21_2 = {.j = (unsigned __int128)1 << 2};{{$}}
@@ -281,7 +281,7 @@ int bad = undeclared;
 // CHECK-NEXT: {{^}}const union Either subc_bit_21_6 = {.j = (unsigned __int128)1 << 6};{{$}}
 // CHECK-NEXT: {{^}}const union Either subc_bit_21_7 = {.j = (unsigned __int128)1 << 7};{{$}}
 // CHECK-NEXT: {{^}}const union Either subc_bit_21_8 = {.j = (unsigned __int128)1 << 8};{{$}}
-// CHECK-NEXT: {{^}}const struct Flexible subc_ones_22 = {.n = -1}; /* 0 4 struct Flexible n */{{$}}
+// CHECK-NEXT: {{^}}const struct Flexible subc_ones_22 = {.n = -1}; /* 0 4 struct Flexible n: int */{{$}}
 // CHECK-NEXT: {{^}}const struct Flexible subc_bit_22_0 = {.n = (unsigned __int128)1 << 0};{{$}}
 // CHECK-NEXT: {{^}}const struct Flexible subc_bit_22_1 = {.n = (unsigned __int128)1 << 1};{{$}}
 // CHECK-NEXT: {{^}}const struct Flexible subc_bit_22_2 = {.n = (unsigned __int128)1 << 2};{{$}}
@@ -291,19 +291,19 @@ int bad = undeclared;
 // The offsets are the same with the layout rules of macOS.
 // CHECK-NEXT: {{^}}== --target=arm64-apple-macos -Xsubc-bit-field-objects{{$}}
 // CHECK-NEXT: {{^}}# 1 "subc-bit-fields"{{$}}
-// CHECK-NEXT: {{^}}const struct Plain subc_ones_0 = {.a = -1}; /* 0 3 struct Plain a */{{$}}
+// CHECK-NEXT: {{^}}const struct Plain subc_ones_0 = {.a = -1}; /* 0 3 struct Plain a: int */{{$}}
 // CHECK-NEXT: {{^}}const struct Plain subc_bit_0_0 = {.a = (unsigned __int128)1 << 0};{{$}}
 // CHECK-NEXT: {{^}}const struct Plain subc_bit_0_1 = {.a = (unsigned __int128)1 << 1};{{$}}
 // CHECK-NEXT: {{^}}const struct Plain subc_bit_0_2 = {.a = (unsigned __int128)1 << 2};{{$}}
-// CHECK-NEXT: {{^}}const struct Plain subc_ones_1 = {.b = -1}; /* 3 5 struct Plain b */{{$}}
+// CHECK-NEXT: {{^}}const struct Plain subc_ones_1 = {.b = -1}; /* 3 5 struct Plain b: unsigned int */{{$}}
 // CHECK-NEXT: {{^}}const struct Plain subc_bit_1_0 = {.b = (unsigned __int128)1 << 0};{{$}}
 // CHECK-NEXT: {{^}}const struct Plain subc_bit_1_1 = {.b = (unsigned __int128)1 << 1};{{$}}
 // CHECK-NEXT: {{^}}const struct Plain subc_bit_1_2 = {.b = (unsigned __int128)1 << 2};{{$}}
 // CHECK-NEXT: {{^}}const struct Plain subc_bit_1_3 = {.b = (unsigned __int128)1 << 3};{{$}}
 // CHECK-NEXT: {{^}}const struct Plain subc_bit_1_4 = {.b = (unsigned __int128)1 << 4};{{$}}
-// CHECK-NEXT: {{^}}const struct Plain subc_ones_2 = {.c = -1}; /* 32 1 struct Plain c */{{$}}
+// CHECK-NEXT: {{^}}const struct Plain subc_ones_2 = {.c = -1}; /* 32 1 struct Plain c: _Bool */{{$}}
 // CHECK-NEXT: {{^}}const struct Plain subc_bit_2_0 = {.c = (unsigned __int128)1 << 0};{{$}}
-// CHECK-NEXT: {{^}}const struct Nested subc_ones_3 = {.u = -1}; /* 32 7 struct Nested u */{{$}}
+// CHECK-NEXT: {{^}}const struct Nested subc_ones_3 = {.u = -1}; /* 32 7 struct Nested u: int */{{$}}
 // CHECK-NEXT: {{^}}const struct Nested subc_bit_3_0 = {.u = (unsigned __int128)1 << 0};{{$}}
 // CHECK-NEXT: {{^}}const struct Nested subc_bit_3_1 = {.u = (unsigned __int128)1 << 1};{{$}}
 // CHECK-NEXT: {{^}}const struct Nested subc_bit_3_2 = {.u = (unsigned __int128)1 << 2};{{$}}
@@ -311,25 +311,25 @@ int bad = undeclared;
 // CHECK-NEXT: {{^}}const struct Nested subc_bit_3_4 = {.u = (unsigned __int128)1 << 4};{{$}}
 // CHECK-NEXT: {{^}}const struct Nested subc_bit_3_5 = {.u = (unsigned __int128)1 << 5};{{$}}
 // CHECK-NEXT: {{^}}const struct Nested subc_bit_3_6 = {.u = (unsigned __int128)1 << 6};{{$}}
-// CHECK-NEXT: {{^}}const struct Nested subc_ones_4 = {.v = -1}; /* 32 2 struct Nested v */{{$}}
+// CHECK-NEXT: {{^}}const struct Nested subc_ones_4 = {.v = -1}; /* 32 2 struct Nested v: unsigned int */{{$}}
 // CHECK-NEXT: {{^}}const struct Nested subc_bit_4_0 = {.v = (unsigned __int128)1 << 0};{{$}}
 // CHECK-NEXT: {{^}}const struct Nested subc_bit_4_1 = {.v = (unsigned __int128)1 << 1};{{$}}
-// CHECK-NEXT: {{^}}const struct Nested subc_ones_5 = {.m.x = -1}; /* 72 6 struct Nested m.x */{{$}}
+// CHECK-NEXT: {{^}}const struct Nested subc_ones_5 = {.m.x = -1}; /* 72 6 struct Nested m.x: int */{{$}}
 // CHECK-NEXT: {{^}}const struct Nested subc_bit_5_0 = {.m.x = (unsigned __int128)1 << 0};{{$}}
 // CHECK-NEXT: {{^}}const struct Nested subc_bit_5_1 = {.m.x = (unsigned __int128)1 << 1};{{$}}
 // CHECK-NEXT: {{^}}const struct Nested subc_bit_5_2 = {.m.x = (unsigned __int128)1 << 2};{{$}}
 // CHECK-NEXT: {{^}}const struct Nested subc_bit_5_3 = {.m.x = (unsigned __int128)1 << 3};{{$}}
 // CHECK-NEXT: {{^}}const struct Nested subc_bit_5_4 = {.m.x = (unsigned __int128)1 << 4};{{$}}
 // CHECK-NEXT: {{^}}const struct Nested subc_bit_5_5 = {.m.x = (unsigned __int128)1 << 5};{{$}}
-// CHECK-NEXT: {{^}}const __typeof__(((struct Nested *)0)->two[0]) subc_ones_6 = {.e = -1}; /* 0 4 struct Nested two[0].e */{{$}}
+// CHECK-NEXT: {{^}}const __typeof__(((struct Nested *)0)->two[0]) subc_ones_6 = {.e = -1}; /* 0 4 struct Nested two[0].e: int */{{$}}
 // CHECK-NEXT: {{^}}const __typeof__(((struct Nested *)0)->two[0]) subc_bit_6_0 = {.e = (unsigned __int128)1 << 0};{{$}}
 // CHECK-NEXT: {{^}}const __typeof__(((struct Nested *)0)->two[0]) subc_bit_6_1 = {.e = (unsigned __int128)1 << 1};{{$}}
 // CHECK-NEXT: {{^}}const __typeof__(((struct Nested *)0)->two[0]) subc_bit_6_2 = {.e = (unsigned __int128)1 << 2};{{$}}
 // CHECK-NEXT: {{^}}const __typeof__(((struct Nested *)0)->two[0]) subc_bit_6_3 = {.e = (unsigned __int128)1 << 3};{{$}}
-// CHECK-NEXT: {{^}}const __typeof__(((struct Nested *)0)->two[0].in[0]) subc_ones_7 = {.f = -1}; /* 0 2 struct Nested two[0].in[0].f */{{$}}
+// CHECK-NEXT: {{^}}const __typeof__(((struct Nested *)0)->two[0].in[0]) subc_ones_7 = {.f = -1}; /* 0 2 struct Nested two[0].in[0].f: int */{{$}}
 // CHECK-NEXT: {{^}}const __typeof__(((struct Nested *)0)->two[0].in[0]) subc_bit_7_0 = {.f = (unsigned __int128)1 << 0};{{$}}
 // CHECK-NEXT: {{^}}const __typeof__(((struct Nested *)0)->two[0].in[0]) subc_bit_7_1 = {.f = (unsigned __int128)1 << 1};{{$}}
-// CHECK-NEXT: {{^}}const __typeof__(((struct Nested *)0)->two[0].in[0]) subc_ones_8 = {.g = -1}; /* 2 9 struct Nested two[0].in[0].g */{{$}}
+// CHECK-NEXT: {{^}}const __typeof__(((struct Nested *)0)->two[0].in[0]) subc_ones_8 = {.g = -1}; /* 2 9 struct Nested two[0].in[0].g: short */{{$}}
 // CHECK-NEXT: {{^}}const __typeof__(((struct Nested *)0)->two[0].in[0]) subc_bit_8_0 = {.g = (unsigned __int128)1 << 0};{{$}}
 // CHECK-NEXT: {{^}}const __typeof__(((struct Nested *)0)->two[0].in[0]) subc_bit_8_1 = {.g = (unsigned __int128)1 << 1};{{$}}
 // CHECK-NEXT: {{^}}const __typeof__(((struct Nested *)0)->two[0].in[0]) subc_bit_8_2 = {.g = (unsigned __int128)1 << 2};{{$}}
@@ -339,49 +339,49 @@ int bad = undeclared;
 // CHECK-NEXT: {{^}}const __typeof__(((struct Nested *)0)->two[0].in[0]) subc_bit_8_6 = {.g = (unsigned __int128)1 << 6};{{$}}
 // CHECK-NEXT: {{^}}const __typeof__(((struct Nested *)0)->two[0].in[0]) subc_bit_8_7 = {.g = (unsigned __int128)1 << 7};{{$}}
 // CHECK-NEXT: {{^}}const __typeof__(((struct Nested *)0)->two[0].in[0]) subc_bit_8_8 = {.g = (unsigned __int128)1 << 8};{{$}}
-// CHECK-NEXT: {{^}}const __typeof__(((struct Nested *)0)->two[0]) subc_ones_9 = {.h = -1}; /* 96 4 struct Nested two[0].h */{{$}}
+// CHECK-NEXT: {{^}}const __typeof__(((struct Nested *)0)->two[0]) subc_ones_9 = {.h = -1}; /* 96 4 struct Nested two[0].h: int */{{$}}
 // CHECK-NEXT: {{^}}const __typeof__(((struct Nested *)0)->two[0]) subc_bit_9_0 = {.h = (unsigned __int128)1 << 0};{{$}}
 // CHECK-NEXT: {{^}}const __typeof__(((struct Nested *)0)->two[0]) subc_bit_9_1 = {.h = (unsigned __int128)1 << 1};{{$}}
 // CHECK-NEXT: {{^}}const __typeof__(((struct Nested *)0)->two[0]) subc_bit_9_2 = {.h = (unsigned __int128)1 << 2};{{$}}
 // CHECK-NEXT: {{^}}const __typeof__(((struct Nested *)0)->two[0]) subc_bit_9_3 = {.h = (unsigned __int128)1 << 3};{{$}}
-// CHECK-NEXT: {{^}}const __typeof__(((struct Nested *)0)->grid[0][0]) subc_ones_10 = {.q = -1}; /* 0 3 struct Nested grid[0][0].q */{{$}}
+// CHECK-NEXT: {{^}}const __typeof__(((struct Nested *)0)->grid[0][0]) subc_ones_10 = {.q = -1}; /* 0 3 struct Nested grid[0][0].q: unsigned int */{{$}}
 // CHECK-NEXT: {{^}}const __typeof__(((struct Nested *)0)->grid[0][0]) subc_bit_10_0 = {.q = (unsigned __int128)1 << 0};{{$}}
 // CHECK-NEXT: {{^}}const __typeof__(((struct Nested *)0)->grid[0][0]) subc_bit_10_1 = {.q = (unsigned __int128)1 << 1};{{$}}
 // CHECK-NEXT: {{^}}const __typeof__(((struct Nested *)0)->grid[0][0]) subc_bit_10_2 = {.q = (unsigned __int128)1 << 2};{{$}}
-// CHECK-NEXT: {{^}}const __typeof__(((struct Nested *)0)->grid[0][0]) subc_ones_11 = {.deep.r = -1}; /* 32 5 struct Nested grid[0][0].deep.r */{{$}}
+// CHECK-NEXT: {{^}}const __typeof__(((struct Nested *)0)->grid[0][0]) subc_ones_11 = {.deep.r = -1}; /* 32 5 struct Nested grid[0][0].deep.r: int */{{$}}
 // CHECK-NEXT: {{^}}const __typeof__(((struct Nested *)0)->grid[0][0]) subc_bit_11_0 = {.deep.r = (unsigned __int128)1 << 0};{{$}}
 // CHECK-NEXT: {{^}}const __typeof__(((struct Nested *)0)->grid[0][0]) subc_bit_11_1 = {.deep.r = (unsigned __int128)1 << 1};{{$}}
 // CHECK-NEXT: {{^}}const __typeof__(((struct Nested *)0)->grid[0][0]) subc_bit_11_2 = {.deep.r = (unsigned __int128)1 << 2};{{$}}
 // CHECK-NEXT: {{^}}const __typeof__(((struct Nested *)0)->grid[0][0]) subc_bit_11_3 = {.deep.r = (unsigned __int128)1 << 3};{{$}}
 // CHECK-NEXT: {{^}}const __typeof__(((struct Nested *)0)->grid[0][0]) subc_bit_11_4 = {.deep.r = (unsigned __int128)1 << 4};{{$}}
-// CHECK-NEXT: {{^}}const struct Nested subc_ones_12 = {.last = -1}; /* 736 3 struct Nested last */{{$}}
+// CHECK-NEXT: {{^}}const struct Nested subc_ones_12 = {.last = -1}; /* 736 3 struct Nested last: int */{{$}}
 // CHECK-NEXT: {{^}}const struct Nested subc_bit_12_0 = {.last = (unsigned __int128)1 << 0};{{$}}
 // CHECK-NEXT: {{^}}const struct Nested subc_bit_12_1 = {.last = (unsigned __int128)1 << 1};{{$}}
 // CHECK-NEXT: {{^}}const struct Nested subc_bit_12_2 = {.last = (unsigned __int128)1 << 2};{{$}}
-// CHECK-NEXT: {{^}}const __typeof__(((struct Zero *)0)->zero[0]) subc_ones_13 = {.z = -1}; /* 0 5 struct Zero zero[0].z */{{$}}
+// CHECK-NEXT: {{^}}const __typeof__(((struct Zero *)0)->zero[0]) subc_ones_13 = {.z = -1}; /* 0 5 struct Zero zero[0].z: int */{{$}}
 // CHECK-NEXT: {{^}}const __typeof__(((struct Zero *)0)->zero[0]) subc_bit_13_0 = {.z = (unsigned __int128)1 << 0};{{$}}
 // CHECK-NEXT: {{^}}const __typeof__(((struct Zero *)0)->zero[0]) subc_bit_13_1 = {.z = (unsigned __int128)1 << 1};{{$}}
 // CHECK-NEXT: {{^}}const __typeof__(((struct Zero *)0)->zero[0]) subc_bit_13_2 = {.z = (unsigned __int128)1 << 2};{{$}}
 // CHECK-NEXT: {{^}}const __typeof__(((struct Zero *)0)->zero[0]) subc_bit_13_3 = {.z = (unsigned __int128)1 << 3};{{$}}
 // CHECK-NEXT: {{^}}const __typeof__(((struct Zero *)0)->zero[0]) subc_bit_13_4 = {.z = (unsigned __int128)1 << 4};{{$}}
-// CHECK-NEXT: {{^}}const __typeof__(((struct Open *)0)->open[0]) subc_ones_14 = {.o = -1}; /* 0 6 struct Open open[0].o */{{$}}
+// CHECK-NEXT: {{^}}const __typeof__(((struct Open *)0)->open[0]) subc_ones_14 = {.o = -1}; /* 0 6 struct Open open[0].o: int */{{$}}
 // CHECK-NEXT: {{^}}const __typeof__(((struct Open *)0)->open[0]) subc_bit_14_0 = {.o = (unsigned __int128)1 << 0};{{$}}
 // CHECK-NEXT: {{^}}const __typeof__(((struct Open *)0)->open[0]) subc_bit_14_1 = {.o = (unsigned __int128)1 << 1};{{$}}
 // CHECK-NEXT: {{^}}const __typeof__(((struct Open *)0)->open[0]) subc_bit_14_2 = {.o = (unsigned __int128)1 << 2};{{$}}
 // CHECK-NEXT: {{^}}const __typeof__(((struct Open *)0)->open[0]) subc_bit_14_3 = {.o = (unsigned __int128)1 << 3};{{$}}
 // CHECK-NEXT: {{^}}const __typeof__(((struct Open *)0)->open[0]) subc_bit_14_4 = {.o = (unsigned __int128)1 << 4};{{$}}
 // CHECK-NEXT: {{^}}const __typeof__(((struct Open *)0)->open[0]) subc_bit_14_5 = {.o = (unsigned __int128)1 << 5};{{$}}
-// CHECK-NEXT: {{^}}const Named subc_ones_15 = {.t = -1}; /* 0 2 Named t */{{$}}
+// CHECK-NEXT: {{^}}const Named subc_ones_15 = {.t = -1}; /* 0 2 Named t: int */{{$}}
 // CHECK-NEXT: {{^}}const Named subc_bit_15_0 = {.t = (unsigned __int128)1 << 0};{{$}}
 // CHECK-NEXT: {{^}}const Named subc_bit_15_1 = {.t = (unsigned __int128)1 << 1};{{$}}
-// CHECK-NEXT: {{^}}const struct Colored subc_ones_16 = {.color = -1}; /* 0 2 struct Colored color */{{$}}
+// CHECK-NEXT: {{^}}const struct Colored subc_ones_16 = {.color = -1}; /* 0 2 struct Colored color: enum Color */{{$}}
 // CHECK-NEXT: {{^}}const struct Colored subc_bit_16_0 = {.color = (unsigned __int128)1 << 0};{{$}}
 // CHECK-NEXT: {{^}}const struct Colored subc_bit_16_1 = {.color = (unsigned __int128)1 << 1};{{$}}
-// CHECK-NEXT: {{^}}const struct Packed subc_ones_17 = {.low = -1}; /* 0 3 struct Packed low */{{$}}
+// CHECK-NEXT: {{^}}const struct Packed subc_ones_17 = {.low = -1}; /* 0 3 struct Packed low: char */{{$}}
 // CHECK-NEXT: {{^}}const struct Packed subc_bit_17_0 = {.low = (unsigned __int128)1 << 0};{{$}}
 // CHECK-NEXT: {{^}}const struct Packed subc_bit_17_1 = {.low = (unsigned __int128)1 << 1};{{$}}
 // CHECK-NEXT: {{^}}const struct Packed subc_bit_17_2 = {.low = (unsigned __int128)1 << 2};{{$}}
-// CHECK-NEXT: {{^}}const struct Packed subc_ones_18 = {.cross = -1}; /* 3 10 struct Packed cross */{{$}}
+// CHECK-NEXT: {{^}}const struct Packed subc_ones_18 = {.cross = -1}; /* 3 10 struct Packed cross: int */{{$}}
 // CHECK-NEXT: {{^}}const struct Packed subc_bit_18_0 = {.cross = (unsigned __int128)1 << 0};{{$}}
 // CHECK-NEXT: {{^}}const struct Packed subc_bit_18_1 = {.cross = (unsigned __int128)1 << 1};{{$}}
 // CHECK-NEXT: {{^}}const struct Packed subc_bit_18_2 = {.cross = (unsigned __int128)1 << 2};{{$}}
@@ -392,7 +392,7 @@ int bad = undeclared;
 // CHECK-NEXT: {{^}}const struct Packed subc_bit_18_7 = {.cross = (unsigned __int128)1 << 7};{{$}}
 // CHECK-NEXT: {{^}}const struct Packed subc_bit_18_8 = {.cross = (unsigned __int128)1 << 8};{{$}}
 // CHECK-NEXT: {{^}}const struct Packed subc_bit_18_9 = {.cross = (unsigned __int128)1 << 9};{{$}}
-// CHECK-NEXT: {{^}}const struct Wide subc_ones_19 = {.w = -1}; /* 0 70 struct Wide w */{{$}}
+// CHECK-NEXT: {{^}}const struct Wide subc_ones_19 = {.w = -1}; /* 0 70 struct Wide w: unsigned __int128 */{{$}}
 // CHECK-NEXT: {{^}}const struct Wide subc_bit_19_0 = {.w = (unsigned __int128)1 << 0};{{$}}
 // CHECK-NEXT: {{^}}const struct Wide subc_bit_19_1 = {.w = (unsigned __int128)1 << 1};{{$}}
 // CHECK-NEXT: {{^}}const struct Wide subc_bit_19_2 = {.w = (unsigned __int128)1 << 2};{{$}}
@@ -463,11 +463,11 @@ int bad = undeclared;
 // CHECK-NEXT: {{^}}const struct Wide subc_bit_19_67 = {.w = (unsigned __int128)1 << 67};{{$}}
 // CHECK-NEXT: {{^}}const struct Wide subc_bit_19_68 = {.w = (unsigned __int128)1 << 68};{{$}}
 // CHECK-NEXT: {{^}}const struct Wide subc_bit_19_69 = {.w = (unsigned __int128)1 << 69};{{$}}
-// CHECK-NEXT: {{^}}const union Either subc_ones_20 = {.i = -1}; /* 0 3 union Either i */{{$}}
+// CHECK-NEXT: {{^}}const union Either subc_ones_20 = {.i = -1}; /* 0 3 union Either i: int */{{$}}
 // CHECK-NEXT: {{^}}const union Either subc_bit_20_0 = {.i = (unsigned __int128)1 << 0};{{$}}
 // CHECK-NEXT: {{^}}const union Either subc_bit_20_1 = {.i = (unsigned __int128)1 << 1};{{$}}
 // CHECK-NEXT: {{^}}const union Either subc_bit_20_2 = {.i = (unsigned __int128)1 << 2};{{$}}
-// CHECK-NEXT: {{^}}const union Either subc_ones_21 = {.j = -1}; /* 0 9 union Either j */{{$}}
+// CHECK-NEXT: {{^}}const union Either subc_ones_21 = {.j = -1}; /* 0 9 union Either j: unsigned int */{{$}}
 // CHECK-NEXT: {{^}}const union Either subc_bit_21_0 = {.j = (unsigned __int128)1 << 0};{{$}}
 // CHECK-NEXT: {{^}}const union Either subc_bit_21_1 = {.j = (unsigned __int128)1 << 1};{{$}}
 // CHECK-NEXT: {{^}}const union Either subc_bit_21_2 = {.j = (unsigned __int128)1 << 2};{{$}}
@@ -477,7 +477,7 @@ int bad = undeclared;
 // CHECK-NEXT: {{^}}const union Either subc_bit_21_6 = {.j = (unsigned __int128)1 << 6};{{$}}
 // CHECK-NEXT: {{^}}const union Either subc_bit_21_7 = {.j = (unsigned __int128)1 << 7};{{$}}
 // CHECK-NEXT: {{^}}const union Either subc_bit_21_8 = {.j = (unsigned __int128)1 << 8};{{$}}
-// CHECK-NEXT: {{^}}const struct Flexible subc_ones_22 = {.n = -1}; /* 0 4 struct Flexible n */{{$}}
+// CHECK-NEXT: {{^}}const struct Flexible subc_ones_22 = {.n = -1}; /* 0 4 struct Flexible n: int */{{$}}
 // CHECK-NEXT: {{^}}const struct Flexible subc_bit_22_0 = {.n = (unsigned __int128)1 << 0};{{$}}
 // CHECK-NEXT: {{^}}const struct Flexible subc_bit_22_1 = {.n = (unsigned __int128)1 << 1};{{$}}
 // CHECK-NEXT: {{^}}const struct Flexible subc_bit_22_2 = {.n = (unsigned __int128)1 << 2};{{$}}
@@ -502,8 +502,9 @@ int bad = undeclared;
 // CHECK-NEXT: {{^}}_Static_assert(sizeof(struct Small) == 8, "sizeof struct Small");{{$}}
 // CHECK-NEXT: {{^}}_Static_assert(_Alignof(struct Small) == 4, "_Alignof struct Small");{{$}}
 // CHECK-NEXT: {{^}}_Static_assert(__builtin_offsetof(struct Small, a) == 0, "offsetof struct Small a");{{$}}
+// CHECK-NEXT: {{^}}_Static_assert(__builtin_types_compatible_p(__typeof__(((struct Small *)0)->a), int), "type struct Small a");{{$}}
 // CHECK-NEXT: {{^}}# 1 "subc-bit-fields"{{$}}
-// CHECK-NEXT: {{^}}const struct Small subc_ones_0 = {.b = -1}; /* 32 2 struct Small b */{{$}}
+// CHECK-NEXT: {{^}}const struct Small subc_ones_0 = {.b = -1}; /* 32 2 struct Small b: int */{{$}}
 // CHECK-NEXT: {{^}}const struct Small subc_bit_0_0 = {.b = (unsigned __int128)1 << 0};{{$}}
 // CHECK-NEXT: {{^}}const struct Small subc_bit_0_1 = {.b = (unsigned __int128)1 << 1};{{$}}
 // CHECK-NEXT: {{^}}status=0{{$}}

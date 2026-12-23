@@ -52,15 +52,34 @@ BROKEN_RE = re.compile(r"^(?:[\w./+-]+: )?"
                        r"(?:fatal error|error|internal compiler error|out of memory)\b"
                        r"|^.*?:\d+: (?:fatal error|internal compiler error): "
                        r"|^virtual memory exhausted|^LLVM ERROR")
-# An assertion of subc, in the forms of src/LayoutAssert.h: the message repeats what is asserted.
-ASSERT_RE = re.compile(
-    r'_Static_assert\((?:'
-    r'(sizeof|_Alignof)\((.+)\) == \d+, "\1 \2"'
-    r'|__builtin_offsetof\((.+), (\S+)\) == \d+, "offsetof \3 \4"'
-    r'|\(unsigned long long\)\((\S+)\) == 0x[0-9a-f]+ULL && \(\(\5\) <= 0\) == [01], '
-    r'"(?:clang: )?value \5"'
-    r'|_Generic\((\S+), [A-Za-z_0-9 ]+: 1, default: 0\), "clang(?:18|23)?: type \6"'
-    r')\);')
+# An assertion of subc, in the forms of src/LayoutAssert.h: what is asserted and the message.
+ASSERT_RE = re.compile(r'_Static_assert\((.*), "([^"]*)"\);')
+# The two of them for the assertions but those of offsets and declared types: the message repeats
+# what is asserted.
+SIMPLE_RE = re.compile(
+    r'(sizeof|_Alignof)\((.+)\) == \d+, \1 \2'
+    r'|\(\((enum \S+)\)-1 < 0\) == [01], signedness \3'
+    r'|\(unsigned long long\)\((\S+)\) == 0x[0-9a-f]+ULL && \(\(\4\) <= 0\) == [01], '
+    r'(?:clang: )?value \4'
+    r'|_Generic\((\S+), [A-Za-z_0-9 ]+: 1, default: 0\), clang(?:18|23)?: type \5')
+# An object or a function declared once more, which is an assertion of its type: the type, the name
+# and the message.
+DECLARED_RE = re.compile(r"extern (?:_Thread_local )?__typeof__\((.+)\) (\S+); /\* (type \2) \*/")
+# One whose type cannot be written, and the assertion of such a typedef name: the name, the message
+# and what the type is.
+PRESENT_RE = re.compile(r"extern (?:_Thread_local )?__typeof__\((\S+)\) \1; "
+                        r"/\* (name \1): (.+) \*/")
+PRESENT_NAME_RE = re.compile(r'_Static_assert\(__builtin_types_compatible_p\((\S+), \1\), '
+                             r'"(name \1)"\); /\* (.+) \*/')
+# The type in an assertion of a declared type; the type before it has no comma.
+TYPE_RE = re.compile(r'_Static_assert\(__builtin_types_compatible_p\([^,]+, (.+)\), '
+                     r'"type [^"]+"\);')
+# What GCC and Clang say of one whose type is not that of the declaration before it.
+CONFLICT_RE = re.compile(r"conflicting type|redeclar.* as different kind|with a different type"
+                         r"|as different kind of symbol|thread-local declaration of ")
+# The start of a path that leads from a typedef name or an object to a structure or union without
+# a tag.
+STEPS_RE = re.compile(r"((?:\*|\[0\])+)\.(.+)")
 # The address space of a process, in bytes, on Linux.
 ADDRESS_SPACE_LIMIT = 4 * 1000 * 1000 * 1000
 
@@ -296,19 +315,86 @@ def ask_enum_typing(runner, chosen, workdir):
 # ---------------------------------------------------------------------------------------------
 # The output of subc
 
-ONES_RE = re.compile(r"^const .* subc_ones_(\d+) = .*; /\* (\d+) (\d+) (.*) (\S+) \*/$")
+ONES_RE = re.compile(r"^const .* subc_ones_(\d+) = .*; /\* (\d+) (\d+) (.*?) ([^\s:]+)"
+                     r": (.+) \*/$")
 BIT_RE = re.compile(r"^const .* subc_bit_(\d+)_(\d+) = .*;$")
+
+
+def reached(name, steps, is_typedef):
+    """The type in C of what the steps, `[0]` and `*`, reach from a typedef name or an object, as
+    src/LayoutAssert.h writes it; without steps, that of the object."""
+    expr, unary = name, False
+    if is_typedef:
+        expr, unary = f"({name})0" if steps.startswith("*") else f"*({name} *)0", True
+    for step in re.findall(r"\*|\[0\]", steps):
+        if step == "*":
+            expr, unary = "*" + expr, True
+        else:
+            expr, unary = (f"({expr})" if unary else expr) + step, False
+    return f"__typeof__({expr})"
+
+
+def places(name, path):
+    """[(type in C, the path of a member in it)]: what a name and a path of subc's messages may
+    stand for. They do not say whether the name is a typedef name or an object."""
+    m = STEPS_RE.fullmatch(path)
+    if m:
+        return [(reached(name, m.group(1), t), m.group(2)) for t in (True, False)]
+    return [(name, path)] + ([] if " " in name else [(reached(name, "", False), path)])
+
+
+def message_of(line):
+    """The message of an assertion of subc or of a declaration that is one, or None if the line
+    is not in one of the forms of src/LayoutAssert.h or asserts something else than it says."""
+    m = DECLARED_RE.fullmatch(line)
+    if m:
+        return m.group(3)
+    m = PRESENT_RE.fullmatch(line) or PRESENT_NAME_RE.fullmatch(line)
+    if m:
+        return m.group(2)
+    m = ASSERT_RE.fullmatch(line)
+    if not m:
+        return None
+    asserted, message = m.groups()
+    if SIMPLE_RE.fullmatch(f"{asserted}, {message}"):
+        return message
+    kind, _, what = message.partition(" ")
+    name, _, path = what.rpartition(" ")
+    compatible = "__builtin_types_compatible_p("
+    if kind == "offsetof" and name:
+        starts = [f"__builtin_offsetof({ty}, {p}) == " for ty, p in places(name, path)]
+        end = r"\d+"
+    elif kind == "type" and name:
+        starts = [f"{compatible}__typeof__((({ty} *)0)->{p}), " for ty, p in places(name, path)]
+        end = r".+\)"
+    elif kind == "type":
+        starts, end = [f"{compatible}{what}, "], r".+\)"
+    else:
+        return None
+    ok = any(asserted.startswith(s) and re.fullmatch(end, asserted[len(s):]) for s in starts)
+    return message if ok else None
+
+
+def type_of(line):
+    """The declared type that an assertion of subc gives, or None if it is not about one."""
+    for pattern, group in ((DECLARED_RE, 1), (TYPE_RE, 1), (PRESENT_RE, 3), (PRESENT_NAME_RE, 3)):
+        m = pattern.fullmatch(line)
+        if m:
+            return m.group(group)
+    return None
 
 
 class BitField:
     """A bit-field subc writes a group of objects for."""
 
-    def __init__(self, number, offset, width, record, path):
+    def __init__(self, number, offset, width, record, path, type, place=None):
         self.number = number  # of the group
         self.offset = offset  # of its lowest bit from the start of the object declared
         self.width = width
-        self.record = record  # the type named: `struct S` or a typedef name
+        self.record = record  # the name: `struct S`, a typedef name or an object
         self.path = path
+        self.type = type  # as subc spells it
+        self.place = place or places(record, path)[0]  # the type in C and the path in it
         self.bits = []  # the bits of the value that have an object
 
     def message(self):
@@ -325,12 +411,12 @@ class BitField:
 
     def line(self, bit):
         """The line of that object, as src/LayoutAssert.h describes it."""
-        ty, designator = self.record, self.path
-        if "[0]." in self.path:
-            element, designator = self.path.rsplit("[0].", 1)
-            ty = f"__typeof__((({self.record} *)0)->{element}[0])"
+        ty, designator = self.place
+        if "[0]." in designator:
+            element, designator = designator.rsplit("[0].", 1)
+            ty = f"__typeof__((({ty} *)0)->{element}[0])"
         value = "-1" if bit is None else f"(unsigned __int128)1 << {bit}"
-        comment = f" /* {self.offset} {self.width} {self.record} {self.path} */" \
+        comment = f" /* {self.offset} {self.width} {self.record} {self.path}: {self.type} */" \
             if bit is None else ""
         return f"const {ty} {self.symbol(bit)} = {{.{designator} = {value}}};{comment}"
 
@@ -344,8 +430,11 @@ def parse_bit_fields(lines):
         first, bit = ONES_RE.match(line), BIT_RE.match(line)
         if first:
             number, offset, width = (int(first.group(i)) for i in (1, 2, 3))
-            field = BitField(number, offset, width, first.group(4), first.group(5))
-            if line == field.line(None) and (not fields or number > fields[-1].number):
+            name, path, declared = first.group(4, 5, 6)
+            groups = [BitField(number, offset, width, name, path, declared, place)
+                      for place in places(name, path)]
+            field = next((g for g in groups if g.line(None) == line), None)
+            if field and (not fields or number > fields[-1].number):
                 fields.append(field)
                 continue
         elif bit and fields:
@@ -363,14 +452,16 @@ def parse_output(text, whose="its", show=str):
     output]). What is wrong calls it `WHOSE output`, and has its lines as show() gives them."""
     lines = text.splitlines()
     if not lines or lines[0] != ASSERT_MARKER:
-        return [], [], [f"{whose} output does not start with {show(ASSERT_MARKER)}"]
+        found = f": its first line is {show(lines[0])}" if lines else ": it is empty"
+        return [], [], [f"{whose} output does not start with {show(ASSERT_MARKER)}{found}"]
     if OBJECT_MARKER not in lines:
         return [], [], [f"{whose} output has no line {show(OBJECT_MARKER)}"]
     end = lines.index(OBJECT_MARKER)
     asserts, wrong = [], []
     for line in lines[1:end]:
-        if ASSERT_RE.fullmatch(line):
-            asserts.append((line, line.split('"')[1]))
+        message = message_of(line)
+        if message is not None:
+            asserts.append((line, message))
         else:
             wrong.append(f"a line of {whose} output is no assertion: {show(line)}")
     fields, malformed = parse_bit_fields(lines[end + 1:])
@@ -449,7 +540,8 @@ class TextCompiler:
 
     def compile_assertions(self, asserts):
         """Compile the assertions, [(line, message)], that are for the compiler, and END_LINE.
-        Return ([the message of each that fails], [the match of each other error], how the
+        Return ([the message of each that fails, a declaration that does being one whose type
+        conflicts with the one before it], [the match of each other error], how the
         compiler failed otherwise, or that it did not get to the end though it reports no other
         error, or None)."""
         mine = [(line, message) for line, message in asserts if self.compiler.gets(message)]
@@ -458,13 +550,16 @@ class TextCompiler:
         failed, others, ended = [], [], False
         for e in errors:
             n = int(e.group(2))
-            if os.path.basename(e.group(1)) != ASSERT_FILE or not 1 <= n <= len(mine) + 1 or \
-                    "static assertion failed" not in e.group(4):
+            line, message = (mine + [(END_LINE, None)])[n - 1] if \
+                os.path.basename(e.group(1)) == ASSERT_FILE and 1 <= n <= len(mine) + 1 else \
+                (None, None)
+            if line is None or not (CONFLICT_RE.search(e.group(4)) if line.startswith("extern ")
+                                    else "static assertion failed" in e.group(4)):
                 others.append(e)
-            elif n > len(mine):
+            elif message is None:
                 ended = True
-            else:
-                failed.append(mine[n - 1][1])
+            elif message not in failed[-1:]:  # one line may have two errors
+                failed.append(message)
         if not ended and not others and broken is None:
             broken = "it did not get to the end of the assertions"
         return failed, others, broken

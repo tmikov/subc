@@ -6,12 +6,10 @@ tests/layout/check_layout_assertions.py, so that they need neither.
 Usage: fake_layout_tools.py --fake-name=NAME <options> FILE
 
 NAME `subc`: with -E it prints FILE after a line marker, then a line `// -DNAME` for each -D
-option; with -Xsubc-layout-asserts it prints the
-assertions' marker and the lines of FAKE_ASSERTS (by default those of DEFAULT_ASSERTS), with
--Xsubc-bit-field-objects the objects' marker and the lines of FAKE_OBJECTS (none by default),
-status 0;
-but for a source that holds `fixture bad`, or with the option -DFAIL, an error and nothing else,
-status 1.
+option; with -Xsubc-layout-asserts it prints the assertions' marker and the lines of FAKE_ASSERTS
+(by default those of DEFAULT_ASSERTS), with -Xsubc-bit-field-objects the objects' marker and the
+lines of FAKE_OBJECTS (none by default), status 0; but for a source that holds `fixture bad`, or
+with the option -DFAIL, an error and nothing else, status 1.
 
 Any other NAME is a compiler: gcc, cc, aarch64-linux-gnu-gcc, x86_64-linux-gnu-gcc or clang. What
 it is, `ARCH-SYSTEM-FAMILY` (`x86_64-linux-gcc`, `aarch64-apple-clang`, ...), comes from the
@@ -20,7 +18,8 @@ x86_64-linux-gnu-gcc are x86_64-linux-gcc, aarch64-linux-gnu-gcc aarch64-linux-g
 its --target= names; `-arch ARCH` makes it an ARCH-apple compiler of its family. With -dM -E it
 prints the macros that tell what it is. It rejects a preprocessed text without the options that
 the check gives every compilation. With -fsyntax-only it fails each assertion of 0 after the
-assertions' marker, each one whose message FAKE_FAIL names for it (`FAMILY@TARGET=MESSAGE|...`,
+assertions' marker, each one (or each declaration that is one, by an error about its type) whose
+message FAKE_FAIL names for it (`FAMILY@TARGET=MESSAGE|...`,
 FAMILY `gcc` or `clang`, TARGET a target name or `*`), and as GCC each one whose message starts
 with `clang: `, `clang18: ` or `clang23: `, printing the error as GCC or Clang does; status 1 if it
 printed an error. If FAKE_FAIL_IF is set, FAKE_FAIL applies only to a file that holds its text. A
@@ -72,7 +71,7 @@ import time
 sys.path.append(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
                              "sweep"))
 
-from fake_pp import assembly
+from fake_pp import assembly, failure, message_of
 
 MARKER = '# 1 "subc-assertions"'
 OBJECT_MARKER = '# 1 "subc-bit-fields"'
@@ -263,12 +262,14 @@ def compiler(name, args):
     status = 0
     if MARKER in lines:
         for n, line in enumerate(lines[lines.index(MARKER) + 1:], 1):
-            msg = line.rsplit('"', 2)[1] if line.count('"') >= 2 else ""
+            msg = message_of(line)
             others = ("clang: ", "clang18: ", "clang23: ") if family == "gcc" else \
                 "clang18: " if c23 else "clang23: "
             if msg in fail or msg.startswith(others) or "_Static_assert(0," in line:
                 status = 1
-                if family == "gcc":
+                if line.startswith("extern "):
+                    sys.stderr.write(f"subc-assertions:{n}:1: error: {failure(line, msg)}\n")
+                elif family == "gcc":
                     sys.stderr.write(f'subc-assertions:{n}:1: error: static assertion failed: '
                                      f'"{msg}"\n')
                 else:

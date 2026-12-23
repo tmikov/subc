@@ -1,7 +1,10 @@
 /// \file LayoutAssert.c
 /// The layout assertions of a translation unit and its bit-field objects, two outputs of one walk
-/// over the declarations. The members of anonymous members and of unnamed structures and unions
-/// are reached by recursion, which the parser's limit on the nesting of braces bounds.
+/// over the declarations: a first pass over what a tag, a typedef name or a path of members names,
+/// and one over the records that only a typedef name of an array or a pointer or an object reaches,
+/// whose element or target `__typeof__` names. The members of anonymous members and of unnamed
+/// structures and unions are reached by recursion, which the parser's limit on the nesting of
+/// braces bounds.
 
 #include "LayoutAssert.h"
 
@@ -24,13 +27,21 @@ typedef struct Asserter {
   /// The structures and unions without a tag whose members are visited already, by their first
   /// declaration (TagType_decl()).
   UintptrVoidTable done_;
+  /// The canonical types the second pass has been through (see leadsToNewRecord()).
+  UintptrVoidTable seen_;
   /// For each enumeration whose constants have been looked at, by its first declaration, its
   /// first constant of another type than `int`, or NULL (see wideConstant()).
   UintptrVoidTable wide_;
-  /// The name of the type being visited.
+  /// The name of the type being visited, for the messages; of the typedef name or the object, if
+  /// only that leads to it.
   StringBuffer name_;
-  /// The path of the member being visited, from the type named.
+  /// The type being visited, in C: \c name_, or a `__typeof__`.
+  StringBuffer type_;
+  /// The path of the member being visited, from \c name_.
   StringBuffer path_;
+  /// The length of the start of \c path_ that leads to the type \c type_, `[0].` or `*.` with one
+  /// `[0]` or `*` for each array or pointer; 0 if \c name_ is it.
+  size_t prefixLength_;
   /// The length of the start of \c path_ that leads to the innermost array element the member is
   /// in, up to its last `[0]`; 0 if it is in none.
   size_t elementLength_;
@@ -71,6 +82,60 @@ static bool markDone(Asserter *a, QualType t) {
   return true;
 }
 
+/// \param tag The first declaration of a tag.
+/// \return whether the tag names its type at the end of the translation unit: not if it is one of
+///   a prototype.
+static bool isFileScopeTag(const Decl *tag) {
+  const Decl *visible = Scope_lookup(tag->ident, NS_TAG);
+  return visible && visible->first == tag;
+}
+
+/// Append the assertion that the member \c path_ of the type \c type_ has the type \p t; nothing
+/// if that type cannot be written.
+///
+/// \param a The state.
+/// \param t The type as declared.
+static void assertMemberType(Asserter *a, QualType t) {
+  size_t start = a->out_->length;
+  const char *path = a->path_.data;
+  StringBuffer_appendSprintf(
+      a->out_,
+      "_Static_assert(__builtin_types_compatible_p(__typeof__(((%s *)0)->%s), ",
+      a->type_.data,
+      path + a->prefixLength_);
+  if (QualType_printTypeName(t, isFileScopeTag, a->out_))
+    StringBuffer_appendSprintf(a->out_, "), \"type %s %s\");\n", a->name_.data, path);
+  else
+    StringBuffer_remove(a->out_, start, a->out_->length - start);
+}
+
+/// Append the assertion that the typedef name \c name_ is the type \p t, or if that type cannot be
+/// written, one that it is a type at all, with \p t in a comment.
+///
+/// \param a The state.
+/// \param t The type as declared.
+static void assertTypedef(Asserter *a, QualType t) {
+  const char *name = a->name_.data;
+  StringBuffer type;
+  StringBuffer_init(&type);
+  if (QualType_printTypeName(t, isFileScopeTag, &type))
+    StringBuffer_appendSprintf(
+        a->out_,
+        "_Static_assert(__builtin_types_compatible_p(%s, %s), \"type %s\");\n",
+        name,
+        type.data,
+        name);
+  else
+    StringBuffer_appendSprintf(
+        a->out_,
+        "_Static_assert(__builtin_types_compatible_p(%s, %s), \"name %s\"); /* %s */\n",
+        name,
+        name,
+        name,
+        type.data);
+  StringBuffer_done(&type);
+}
+
 /// Append the assertions of the size and the alignment of the type named \c name_.
 ///
 /// \param a The state.
@@ -91,58 +156,65 @@ static void assertSizeAlign(Asserter *a, QualType t) {
       name);
 }
 
-/// Append the assertion of the offset of the member \c path_ of the type named \c name_.
+/// Append the assertion of the offset of the member \c path_ in the type \c type_.
 ///
 /// \param a The state.
-/// \param offset The offset in the type named, in bits.
+/// \param offset The offset, in bits.
 static void assertOffset(Asserter *a, uint64_t offset) {
   StringBuffer_appendSprintf(
       a->out_,
       "_Static_assert(__builtin_offsetof(%s, %s) == %" PRIu64 ", \"offsetof %s %s\");\n",
-      a->name_.data,
-      a->path_.data,
+      a->type_.data,
+      a->path_.data + a->prefixLength_,
       offset / 8,
       a->name_.data,
       a->path_.data);
 }
 
-/// Append the start of an object for the bit-field \c path_ of the type named \c name_, up to its
-/// value: `const TYPE NAME = {.DESIGNATOR = `. The type is the one named or, if the bit-field is
-/// in an array of unnamed records, that of the element.
+/// Append the start of an object for the bit-field \c path_, up to its value: `const TYPE NAME =
+/// {.DESIGNATOR = `. The type is \c type_ or, if the bit-field is in an array of unnamed records in
+/// it, that of the element.
 ///
 /// \param a The state.
 /// \param bit The bit the object sets, or -1 for the object that sets all of them.
 static void startObject(Asserter *a, int bit) {
   const char *path = a->path_.data;
+  // The path after an element starts with the `.` of its member.
+  const char *designator = path + (a->elementLength_ ? a->elementLength_ : a->prefixLength_);
   StringBuffer_append(a->out_, "const ");
   if (a->elementLength_)
     StringBuffer_appendSprintf(
-        a->out_, "__typeof__(((%s *)0)->%.*s)", a->name_.data, (int)a->elementLength_, path);
+        a->out_,
+        "__typeof__(((%s *)0)->%.*s)",
+        a->type_.data,
+        (int)(a->elementLength_ - a->prefixLength_),
+        path + a->prefixLength_);
   else
-    StringBuffer_append(a->out_, a->name_.data);
+    StringBuffer_append(a->out_, a->type_.data);
   if (bit < 0)
     StringBuffer_appendSprintf(a->out_, " subc_ones_%u", a->bitFieldCount_);
   else
     StringBuffer_appendSprintf(a->out_, " subc_bit_%u_%d", a->bitFieldCount_, bit);
-  // The path after an element starts with the `.` of its member.
-  StringBuffer_appendSprintf(
-      a->out_, " = {%s%s = ", a->elementLength_ ? "" : ".", path + a->elementLength_);
+  StringBuffer_appendSprintf(a->out_, " = {%s%s = ", a->elementLength_ ? "" : ".", designator);
 }
 
-/// Append the objects of the bit-field \c path_ of the type named \c name_.
+/// Append the objects of the bit-field \c path_.
 ///
 /// \param a The state.
-/// \param offset The offset of its lowest bit in the type named, in bits.
+/// \param t Its type as declared.
+/// \param offset The offset of its lowest bit in the type \c type_, in bits.
 /// \param width Its width.
-static void printBitField(Asserter *a, uint64_t offset, int width) {
+static void printBitField(Asserter *a, QualType t, uint64_t offset, int width) {
   startObject(a, -1);
   StringBuffer_appendSprintf(
       a->out_,
-      "-1}; /* %" PRIu64 " %d %s %s */\n",
+      "-1}; /* %" PRIu64 " %d %s %s: ",
       offset - a->elementOffset_,
       width,
       a->name_.data,
       a->path_.data);
+  QualType_printTypeName(t, isFileScopeTag, a->out_);
+  StringBuffer_append(a->out_, " */\n");
   for (int bit = 0; bit < width; ++bit) {
     startObject(a, bit);
     StringBuffer_appendSprintf(a->out_, "(unsigned __int128)1 << %d};\n", bit);
@@ -150,13 +222,13 @@ static void printBitField(Asserter *a, uint64_t offset, int width) {
   ++a->bitFieldCount_;
 }
 
-/// Append what the members of a structure or union give, in the type named \c name_, the path to
-/// the structure or union in \c path_ (empty, or ending in `.`): the assertions of their offsets,
-/// or the objects of the bit-fields.
+/// Append what the members of a structure or union give, in the type \c type_, the path to the
+/// structure or union in \c path_ (empty, or ending in `.`): the assertions of their offsets and
+/// their types, or the objects of the bit-fields.
 ///
 /// \param a The state.
 /// \param record A complete structure or union type.
-/// \param base The offset of the structure or union in the type named, in bits.
+/// \param base The offset of the structure or union in the type \c type_, in bits.
 static void visitMembers(Asserter *a, QualType record, uint64_t base) {
   size_t count = RecordType_memberCount(record);
   for (size_t i = 0; i < count; ++i) {
@@ -173,10 +245,12 @@ static void visitMembers(Asserter *a, QualType record, uint64_t base) {
     }
     size_t pathLength = a->path_.length;
     StringBuffer_append(&a->path_, m->name->str.data);
-    if (isBitField)
-      printBitField(a, offset, m->bitWidth);
-    else if (!a->bitFields_)
+    if (isBitField) {
+      printBitField(a, m->type, offset, m->bitWidth);
+    } else if (!a->bitFields_) {
       assertOffset(a, offset);
+      assertMemberType(a, m->type);
+    }
     // The members of an unnamed structure or union through this member, at its first element
     // if it is an array, unless another name or path reaches them.
     size_t elementLength = a->elementLength_;
@@ -198,19 +272,15 @@ static void visitMembers(Asserter *a, QualType record, uint64_t base) {
   }
 }
 
-/// Append what a type named \c name_ gives: the assertions of its size and its alignment, and if
-/// \p members, what its members give.
+/// Append what the members of the structure or union \p t give, from the path in \c path_.
 ///
 /// \param a The state.
-/// \param t The type, of which hasLayout() is true.
-/// \param members Whether to visit the members of \p t, a structure or union.
-static void visitType(Asserter *a, QualType t, bool members) {
-  if (!a->bitFields_)
-    assertSizeAlign(a, t);
-  if (members) {
-    StringBuffer_clear(&a->path_);
-    visitMembers(a, t, 0);
-  }
+/// \param t The structure or union, complete, named by \c type_.
+static void visitRecord(Asserter *a, QualType t) {
+  a->prefixLength_ = a->path_.length;
+  visitMembers(a, t, 0);
+  StringBuffer_clear(&a->path_);
+  a->prefixLength_ = 0;
 }
 
 /// \param t An integer type.
@@ -307,7 +377,108 @@ static void assertConstant(Asserter *a, const Decl *c) {
   assertConstantType(a, name, wide->type, "clang23");
 }
 
-/// Append what a file-scope declaration gives, if anything.
+/// Make \c type_ the type that \c name_ names.
+///
+/// \param a The state.
+static void setTypeToName(Asserter *a) {
+  StringBuffer_clear(&a->type_);
+  StringBuffer_append(&a->type_, a->name_.data);
+}
+
+/// Append the assertion of the signedness of an enumeration, the type named \c name_; nothing if
+/// a constant of it wrapped, for which subc follows neither GCC nor Clang in all cases.
+///
+/// \param a The state.
+/// \param d The definition of the enumeration.
+static void assertSignedness(Asserter *a, const Decl *d) {
+  for (unsigned i = 0; i < d->u.tag.childCount; ++i) {
+    if (d->u.tag.children[i]->u.enumConst.wrapped)
+      return;
+  }
+  StringBuffer_appendSprintf(
+      a->out_,
+      "_Static_assert(((%s)-1 < 0) == %d, \"signedness %s\");\n",
+      a->name_.data,
+      TypeTable_isSignedInteger(a->s_->types, EnumType_compatibleType(d->type)),
+      a->name_.data);
+}
+
+/// Append what a tag gives at its definition, the only one of its declarations that gives
+/// anything: the assertions of its size, its alignment and, for an enumeration, its signedness, and
+/// what its members give.
+///
+/// \param a The state.
+/// \param d A tag's declaration.
+static void visitTag(Asserter *a, const Decl *d) {
+  // One without a tag only through another name.
+  const UniqString *tag = TagType_tag(d->type);
+  if (d->first->u.tag.definition != d || !tag || !hasLayout(d->type))
+    return;
+  TypeKind k = QualType_kind(d->type);
+  StringBuffer_clear(&a->name_);
+  StringBuffer_appendSprintf(&a->name_, "%s %s", TypeKind_tagKeyword(k), tag->str.data);
+  setTypeToName(a);
+  if (!a->bitFields_)
+    assertSizeAlign(a, d->type);
+  if (k != TY_ENUM) {
+    markDone(a, d->type);
+    visitRecord(a, d->type);
+  } else if (!a->bitFields_) {
+    assertSignedness(a, d);
+  }
+}
+
+/// Append what a typedef name gives at its first declaration: the assertions of its size, its
+/// alignment and its type, and what the members of a structure or union without a tag give, if it
+/// is the first name of it.
+///
+/// \param a The state.
+/// \param d A typedef name's declaration.
+static void visitTypedef(Asserter *a, const Decl *d) {
+  if (d->first != d)
+    return;
+  StringBuffer_clear(&a->name_);
+  StringBuffer_append(&a->name_, Decl_name(d));
+  setTypeToName(a);
+  bool layout = hasLayout(d->type);
+  if (!a->bitFields_) {
+    if (layout)
+      assertSizeAlign(a, d->type);
+    assertTypedef(a, TypedefType_underlying(d->type));
+  }
+  if (layout && isUnnamedRecord(d->type) && markDone(a, d->type))
+    visitRecord(a, d->type);
+}
+
+/// Append the declaration of an object or a function once more, with its type, at the last of its
+/// declarations, or if that type cannot be written, with the type it has, and the type in the
+/// comment; nothing for an `overloadable` function, whose every declaration needs the attribute.
+///
+/// \param a The state.
+/// \param d The declaration of an object or a function.
+static void redeclare(Asserter *a, const Decl *d) {
+  if (Decl_defs(d)->latest != d || d->overloadable)
+    return;
+  const char *name = Decl_name(d);
+  const char *specifiers = d->storage & SC_THREAD_LOCAL ? "extern _Thread_local" : "extern";
+  StringBuffer type;
+  StringBuffer_init(&type);
+  if (QualType_printTypeName(d->type, isFileScopeTag, &type))
+    StringBuffer_appendSprintf(
+        a->out_, "%s __typeof__(%s) %s; /* type %s */\n", specifiers, type.data, name, name);
+  else
+    StringBuffer_appendSprintf(
+        a->out_,
+        "%s __typeof__(%s) %s; /* name %s: %s */\n",
+        specifiers,
+        name,
+        name,
+        name,
+        type.data);
+  StringBuffer_done(&type);
+}
+
+/// Append what a file-scope declaration gives by its own name, if anything.
 ///
 /// \param a The state.
 /// \param d The declaration, neither implicit nor invalid.
@@ -317,33 +488,111 @@ static void visitDecl(Asserter *a, const Decl *d) {
     if (!a->bitFields_)
       assertConstant(a, d);
     return;
-  case DECL_TAG: {
-    // Once, at the definition; one without a tag only through a typedef name or a member.
-    const UniqString *tag = TagType_tag(d->type);
-    if (d->first->u.tag.definition != d || !tag || !hasLayout(d->type))
-      return;
-    TypeKind k = QualType_kind(d->type);
-    StringBuffer_clear(&a->name_);
-    StringBuffer_appendSprintf(&a->name_, "%s %s", TypeKind_tagKeyword(k), tag->str.data);
-    bool record = k != TY_ENUM;
-    if (record)
-      markDone(a, d->type);
-    visitType(a, d->type, record);
+  case DECL_TAG:
+    visitTag(a, d);
     return;
-  }
-  case DECL_TYPEDEF: {
-    if (d->first != d || !hasLayout(d->type))
-      return;
-    StringBuffer_clear(&a->name_);
-    StringBuffer_append(&a->name_, Decl_name(d));
-    // The members of a structure or union without a tag, through its first typedef name.
-    bool members = isUnnamedRecord(d->type) && markDone(a, d->type);
-    visitType(a, d->type, members);
+  case DECL_TYPEDEF:
+    visitTypedef(a, d);
     return;
-  }
+  case DECL_VAR:
+  case DECL_FUNCTION:
+    if (!a->bitFields_)
+      redeclare(a, d);
+    return;
   default:
     return;
   }
+}
+
+/// \param t A type.
+/// \param next Receives the type of the elements or the target.
+/// \return whether it is an array or a pointer.
+static bool isArrayOrPointer(QualType t, QualType *next) {
+  TypeKind k = QualType_kind(t);
+  if (k == TY_ARRAY)
+    *next = ArrayType_element(t);
+  else if (k == TY_POINTER)
+    *next = PointerType_pointee(t);
+  else
+    return false;
+  return true;
+}
+
+/// Tell whether a type leads to a structure or union without a tag whose members are not visited
+/// yet, which the caller then does. So a type seen before leads to none, and all the calls together
+/// take time linear in the number of types: in a chain `typedef int *T0; typedef T0 *T1; ...` each
+/// name leads through all those before it.
+///
+/// \param a The state.
+/// \param t A type.
+/// \return whether \p t is such a structure or union with a layout, or leads to it through arrays
+///   and pointers.
+static bool leadsToNewRecord(Asserter *a, QualType t) {
+  do {
+    uintptr_t key = (uintptr_t)QualType_canonical(t).type;
+    if (UintptrVoidTable_find(&a->seen_, key))
+      return false;
+    UintptrVoidTable_set(&a->seen_, key, NULL);
+  } while (isArrayOrPointer(t, &t));
+  return isUnnamedRecord(t) && hasLayout(t) && markDone(a, t);
+}
+
+/// Append what the members of a structure or union without a tag give, if only the declaration of a
+/// typedef name of arrays of it or pointers to it, or of an object of it or of those, leads to it.
+///
+/// \param a The state, every declaration visited by visitDecl().
+/// \param d The declaration, neither implicit nor invalid.
+static void visitThroughDecl(Asserter *a, const Decl *d) {
+  if (d->kind != DECL_TYPEDEF && d->kind != DECL_VAR)
+    return;
+  QualType t = d->type;
+  if (!leadsToNewRecord(a, t))
+    return;
+  // The expression that reaches the structure or union: what each step adds before it, from the
+  // innermost, and after it. One that starts with an operator, which binds less than `[0]`, needs
+  // parentheses before that.
+  const char *name = Decl_name(d);
+  StringBuffer before, after;
+  StringBuffer_init(&before);
+  StringBuffer_init(&after);
+  bool isTypedef = d->kind == DECL_TYPEDEF;
+  bool isUnary = isTypedef;
+  if (isTypedef && QualType_kind(t) != TY_POINTER)
+    StringBuffer_pushBack(&before, '*');
+  for (QualType next; isArrayOrPointer(t, &next); t = next) {
+    if (QualType_kind(t) == TY_POINTER) {
+      StringBuffer_pushBack(&before, '*');
+      StringBuffer_pushBack(&a->path_, '*');
+      isUnary = true;
+      continue;
+    }
+    if (isUnary) {
+      StringBuffer_pushBack(&before, '(');
+      StringBuffer_pushBack(&after, ')');
+    }
+    StringBuffer_append(&after, "[0]");
+    StringBuffer_append(&a->path_, "[0]");
+    isUnary = false;
+  }
+  if (a->path_.length)
+    StringBuffer_pushBack(&a->path_, '.');
+
+  StringBuffer_clear(&a->name_);
+  StringBuffer_append(&a->name_, name);
+  StringBuffer_clear(&a->type_);
+  StringBuffer_append(&a->type_, "__typeof__(");
+  for (size_t i = before.length; i > 0; --i)
+    StringBuffer_pushBack(&a->type_, before.data[i - 1]);
+  if (!isTypedef)
+    StringBuffer_append(&a->type_, name);
+  else
+    StringBuffer_appendSprintf(
+        &a->type_, QualType_kind(d->type) == TY_POINTER ? "(%s)0" : "(%s *)0", name);
+  StringBuffer_appendStringBuffer(&a->type_, &after);
+  StringBuffer_pushBack(&a->type_, ')');
+  StringBuffer_done(&after);
+  StringBuffer_done(&before);
+  visitRecord(a, t);
 }
 
 /// Append one of the two outputs for the translation unit \p s has parsed to \p out; nothing if
@@ -359,12 +608,15 @@ static void printOutput(Sema *s, StringBuffer *out, bool bitFields) {
   a.s_ = s;
   a.out_ = out;
   a.bitFields_ = bitFields;
+  a.prefixLength_ = 0;
   a.elementLength_ = 0;
   a.elementOffset_ = 0;
   a.bitFieldCount_ = 0;
   UintptrVoidTable_initWithCapacity(&a.done_, 8);
+  UintptrVoidTable_initWithCapacity(&a.seen_, 8);
   UintptrVoidTable_initWithCapacity(&a.wide_, 8);
   StringBuffer_init(&a.name_);
+  StringBuffer_init(&a.type_);
   StringBuffer_init(&a.path_);
 
   StringBuffer_append(out, bitFields ? "# 1 \"subc-bit-fields\"\n" : "# 1 \"subc-assertions\"\n");
@@ -374,10 +626,17 @@ static void printOutput(Sema *s, StringBuffer *out, bool bitFields) {
     if (!d->implicit && !d->invalid)
       visitDecl(&a, d);
   }
+  for (size_t i = 0; i < count; ++i) {
+    const Decl *d = Scope_fileDecl(&s->scopes, i);
+    if (!d->implicit && !d->invalid)
+      visitThroughDecl(&a, d);
+  }
 
   StringBuffer_done(&a.path_);
+  StringBuffer_done(&a.type_);
   StringBuffer_done(&a.name_);
   UintptrVoidTable_done(&a.wide_);
+  UintptrVoidTable_done(&a.seen_);
   UintptrVoidTable_done(&a.done_);
 }
 

@@ -1,6 +1,7 @@
 """
 sweep_parse.py - the --parse mode of utils/sweep-system-headers.py: subc parses each header, and
-GCC and Clang check the layouts, the bit-fields and the enumeration constants it gives it.
+GCC and Clang check the layouts, the bit-fields, the declared types and the enumeration constants it
+gives it.
 
 Used by utils/sweep-system-headers.py; not a program. It needs Python 3.8 or later.
 
@@ -9,7 +10,9 @@ for a Linux target and Clang for a macOS one, get the text as the reference of -
 it, each with `-x cpp-output -std=gnu11 -w`:
 1. alone, with -fsyntax-only: accepted or rejected;
 2. if all accept it, with subc's layout assertions for that compiler after it, -fsyntax-only, and
-   one more assertion that must fail, which shows that the compiler got to the end;
+   one more assertion that must fail, which shows that the compiler got to the end; an object or a
+   function declared once more is an assertion too, which fails if its type conflicts with that of
+   the declaration in the text;
 3. with subc's bit-field objects after it, if there are any, to assembler output, whose data show
    which bits each value sets.
 subc runs once per header, with -Xsubc-layout-asserts and -Xsubc-bit-field-objects
@@ -28,7 +31,8 @@ Each header ends in one result, the first of these that applies:
   rejected      a reference rejects the text alone: its first error is the reason;
   refused       subc fails, writes to stderr, or its output is not in the form it must have;
   layout        a reference refutes an assertion or a bit-field: GCC for a Linux target, Clang
-                for a macOS one and in what is for Clang alone;
+                for a macOS one and in what is for Clang alone; or a declared type is not that of
+                the AST, though it may be compatible with it;
   omitted       subc's output lacks something of the inventory, or gives a bit-field another width;
   disagreement  for a Linux target, Clang refutes what GCC confirms;
   clean         none of these.
@@ -286,7 +290,10 @@ class HeaderCheck:
             self.add("oracle", f"its AST cannot be read: {e}", clang)
             return
         self.verdict.unnameable = inventory.unnameable()
-        missing, wrong, unknown = inventory.compare([m for _, m in asserts], bit_fields)
+        missing, wrong, different, unknown = inventory.compare(
+            {message: rc.type_of(line) for line, message in asserts}, bit_fields)
+        for what in different:
+            self.add("layout", what)
         for what in unknown:
             self.add("oracle", f"subc names what its AST has not: {what}", clang)
         for what in wrong + (self.not_excused(clang, missing) if missing else []):
@@ -365,6 +372,14 @@ def write_rejected(path, records, replaces):
     with open(path + ".new", "w", encoding="utf-8", errors="replace") as f:
         f.write("".join(line + "\n" for line in lines))
     os.replace(path + ".new", path)
+
+
+def compare_totals(recorded, totals):
+    """[(name, new, old, whether that is worse)] of the totals, {name: number}, that are not the
+    recorded ones, the text of their line."""
+    olds = map(int, TOTALS_RE.fullmatch(recorded).groups())
+    return [(name, totals[name], old, (totals[name] < old) == fewer_is_worse)
+            for (name, fewer_is_worse), old in zip(TOTALS.items(), olds) if totals[name] != old]
 
 
 # ---------------------------------------------------------------------------------------------
@@ -557,6 +572,10 @@ class ParseSweep:
             out.lines.append(PARTIAL_LINE)
         else:
             records[self.totals_key] = " ".join(f"{name}={n}" for name, n in totals.items())
+            old = read_rejected(path)[0].get(self.totals_key) if os.path.exists(path) else None
+            if old and any(worse for _, _, _, worse in compare_totals(old, totals)):
+                out.lines.append(f"note totals: written though worse than those recorded: {old} "
+                                 f"-> {records[self.totals_key]}")
         # The rejections of headers that were not swept stay, unless the header is gone.
         write_rejected(path, records, lambda key: self.is_mine(key) and
                        (key[2] in swept or not self.exists(key[2])))
@@ -598,12 +617,7 @@ class ParseSweep:
             out.lines.append(f"FAIL totals: not recorded for {self.target} and "
                              f"{self.totals_key[1]}: record them with --write-rejected FILE")
             return
-        recorded = map(int, TOTALS_RE.fullmatch(self.recorded_totals).groups())
-        for (name, fewer_fails), old in zip(TOTALS.items(), recorded):
-            new = totals[name]
-            if new == old:
-                continue
-            fails = (new < old) == fewer_fails
-            out.totals_failed |= fails
-            out.lines.append(f"{'FAIL' if fails else 'note'} totals: {name} {new}, "
+        for name, new, old, worse in compare_totals(self.recorded_totals, totals):
+            out.totals_failed |= worse
+            out.lines.append(f"{'FAIL' if worse else 'note'} totals: {name} {new}, "
                              f"{'fewer' if new < old else 'more'} than the {old} recorded")

@@ -204,6 +204,24 @@ def case_type_lines_by_rule(c: Case) -> None:
                   "assertion failed: clang23: type Z\n")
 
 
+def case_declared_types(c: Case) -> None:
+    # The lines on declared types, an object's among them, are checked by every compiler.
+    asserts = "\n".join([
+        PAIR_ASSERTS, "_Static_assert(__builtin_types_compatible_p("
+        '__typeof__(((struct S *)0)->a), int), "type struct S a");',
+        "extern __typeof__(int) x; /* type x */"])
+    p = c.run({"FAKE_ASSERTS": asserts})
+    expect_ok(c, "declared types", p, "8 inputs (4 expected errors), 44 assertions, 0 bit-fields, ")
+    for message in ("type struct S a", "type x"):
+        for who, compiler in (("gcc", "gcc"), ("clang", "clang --target=x86_64-linux-gnu")):
+            p = c.run({"FAKE_ASSERTS": asserts, "FAKE_FAIL": f"{who}@x86_64-linux-gnu={message}"})
+            expect_failed(c, f"{who} refutes `{message}`", p,
+                          f"FAIL fixture good --target=x86_64-linux-gnu, {compiler}: assertion "
+                          f"failed: {message}\n")
+            check("outside the assertions" not in p.stdout,
+                  f"{who} refutes `{message}`: no other error", detail(p))
+
+
 def case_clang_only_not_excused(c: Case) -> None:
     # A line that only Clang checks has no reference to excuse its failure, recorded or not.
     for msg, c23 in (("clang: value X", ""), ("clang: type X", ""), ("clang18: type Y", ""),
@@ -293,14 +311,15 @@ def case_malformed(c: Case) -> None:
     p = c.run({"FAKE_MODE": "subc-no-marker"})
     expect_failed(c, "no marker of the assertions", p,
                   "FAIL fixture good --target=x86_64-linux-gnu: subc's output does not start "
-                  "with '# 1 \"subc-assertions\"'\n")
+                  "with '# 1 \"subc-assertions\"': its first line is "
+                  "'_Static_assert(sizeof(struct S) == 4, \"sizeof struct S\");'\n")
 
 
 # The assertions and the objects of a structure with a bit-field, and the bits of these objects one
 # bit further.
 BIT_ASSERTS = "\n".join(map(assertion, (
     "sizeof struct F", "_Alignof struct F", "offsetof struct F a")))
-BIT_OBJECTS = """const struct F subc_ones_0 = {.b = -1}; /* 8 2 struct F b */
+BIT_OBJECTS = """const struct F subc_ones_0 = {.b = -1}; /* 8 2 struct F b: int */
 const struct F subc_bit_0_0 = {.b = (unsigned __int128)1 << 0};
 const struct F subc_bit_0_1 = {.b = (unsigned __int128)1 << 1};"""
 MOVED = ("{0}=subc_ones_0:9 10|{0}=subc_bit_0_0:9|{0}=subc_bit_0_1:10").format
@@ -700,6 +719,7 @@ CASES = [
     ("good", case_good),
     ("type_lines_to_clang", case_type_lines_to_clang),
     ("type_lines_by_rule", case_type_lines_by_rule),
+    ("declared_types", case_declared_types),
     ("clang_only_not_excused", case_clang_only_not_excused),
     ("recorded_disagreement", case_recorded_disagreement),
     ("unrecorded_failure", case_unrecorded_failure),

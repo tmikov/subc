@@ -328,6 +328,19 @@ def reference_parse(macros: Dict[str, str], argv: List[str], source: str) -> int
     return 0
 
 
+def message_of(line: str) -> str:
+    """Return the message of an assertion, or of a declaration that is one; "" if it has none."""
+    m = re.search(r'"(.*)"|/\* (\w+ [^\s:]+)(?:: .*)? \*/', line)
+    return (m.group(1) or m.group(2) or "") if m else ""
+
+
+def failure(line: str, message: str) -> str:
+    """Return what a compiler says of an assertion that fails, or of a declaration whose type
+    conflicts with the one before it."""
+    return f"conflicting types for '{message.split()[-1]}'" if line.startswith("extern ") else \
+        f"static assertion failed: {message}"
+
+
 def failed_lines(lines: str, file: str, own: dict, clang: bool, c23: bool, quiet: bool) -> int:
     """Report the assertions of lines, the end of the text, that the compiler fails; if quiet,
     without the errors that are warnings of -Wpointer-arith. Return its exit status."""
@@ -335,12 +348,12 @@ def failed_lines(lines: str, file: str, own: dict, clang: bool, c23: bool, quiet
     others = ("clang18: " if c23 else "clang23: ") if clang else ("clang: ", "clang18: ",
                                                                   "clang23: ")
     for n, line in enumerate(lines.splitlines(), 1):
-        message = line.split('"')[1]
+        message = message_of(line)
         errors = [e for word, e in own.get("unknown", {}).items() if word in line
                   and not (quiet and re.search("a (function|void) type", e))]
         if "_Static_assert(0," in line or message in own.get("refutes", []) or \
                 message.startswith(others):
-            errors.append(f"static assertion failed: {message}")
+            errors.append(failure(line, message))
         for e in errors:
             print(f"{file}:{n}:16: error: {e}", file=sys.stderr)
             status = 1

@@ -990,6 +990,24 @@ unsigned TypeTable_objectAlign(TypeTable *tt, QualType t, unsigned alignedAttr, 
 /// \param out Receives the text (initialized, must not be NULL).
 void QualType_print(QualType t, StringBuffer *out);
 
+/// \param decl The first declaration of a tag (see TagType_decl(); never NULL).
+/// \return whether the tag still names its type where a type name is to be used.
+typedef bool (*TagNameTest)(const struct Decl *decl);
+
+/// Append \p t to \p out as a type name of GNU C that names the same type: spelled as
+/// QualType_print() does, with the typedef names it was declared with, but with `__typeof__` looked
+/// through, a variable bound as `[*]` (which only a parameter may have), and the structure of the
+/// target's `__builtin_va_list`, which has no name in C, by that name. Alignments given by typedefs
+/// are in their names alone, and `noreturn` and other attributes of function types, which the
+/// types do not have, are not written.
+///
+/// \param t A type.
+/// \param isNamed Tells which tags can be named (must not be NULL).
+/// \param out Receives the text (initialized, must not be NULL).
+/// \return false if the spelling has a structure, union or enumeration without a tag, written
+///   `struct (unnamed)`, or with one that \p isNamed refuses, so that it is no C.
+bool QualType_printTypeName(QualType t, TagNameTest isNamed, StringBuffer *out);
+
 /// Append \p t to \p out quoted as Clang quotes a type in diagnostics: `'int'`, and when typedef
 /// sugar hides a different spelling, the type without it: `'size_t' (aka 'unsigned long')`,
 /// `'size_t *' (aka 'unsigned long *')`. As in Clang, __builtin_va_list is not looked through,
