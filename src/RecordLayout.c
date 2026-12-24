@@ -636,6 +636,17 @@ static bool fitsInt(const EnumValue *v) {
   return v->hi == 0 && v->lo <= UINT64_C(0x7fffffff);
 }
 
+/// \param values The values of the constants of an enumeration.
+/// \param count Their number.
+/// \return whether every value fits `int`: only then are the constants of type `int`.
+static bool allFitInt(const EnumValue *values, size_t count) {
+  for (size_t i = 0; i < count; ++i) {
+    if (!fitsInt(&values[i]))
+      return false;
+  }
+  return true;
+}
+
 void TypeTable_completeEnum(
     TypeTable *tt,
     QualType en,
@@ -654,15 +665,15 @@ void TypeTable_completeEnum(
   bool gcc = followsGcc(tt->target_);
   // GCC's type is chosen for GCC's values.
   TypeKind compat = enumTypeKind(tt, gcc ? countEnumBits(values, count, true) : bits, packed, gcc);
-  // The type Clang chooses, which gives the constants that do not fit int their type.
+  // The type Clang chooses, which the constants have if not all of them fit int.
   TypeKind clangType = gcc ? enumTypeKind(tt, bits, packed, false) : compat;
 
   unsigned llongWidth = kindWidth(tt, TY_LLONG);
   if (bits.negative && (bits.negative > llongWidth || bits.positive >= llongWidth))
     StringBuffer_append(warning, "enumeration values exceed range of largest integer");
 
+  TypeKind k = allFitInt(values, count) ? TY_INT : clangType;
   for (size_t i = 0; i < count; ++i) {
-    TypeKind k = fitsInt(&values[i]) ? TY_INT : clangType;
     constTypes[i] = TypeTable_builtin(tt, k);
     constValues[i] = convertEnumValue(tt, values[i], k);
   }
@@ -715,8 +726,11 @@ void TypeTable_completeEnumWithType(
   TypeKind kind = ct->kind;
   if (kind == TY_CHAR)
     kind = tt->target_->charSigned ? TY_SCHAR : TY_UCHAR;
+  // A type narrower than int may not hold a value that int does.
+  bool narrow = kindWidth(tt, kind) < kindWidth(tt, TY_INT);
+  bool allInt = allFitInt(values, count);
   for (size_t i = 0; i < count; ++i) {
-    bool isInt = fitsInt(&values[i]);
+    bool isInt = narrow ? fitsInt(&values[i]) : allInt;
     constTypes[i] = isInt ? TypeTable_builtin(tt, TY_INT) : (QualType){ct, 0};
     constValues[i] = truncateEnumValue(tt, values[i], isInt ? TY_INT : kind);
   }

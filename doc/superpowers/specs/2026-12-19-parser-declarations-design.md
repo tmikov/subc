@@ -326,13 +326,14 @@ them hold: an array of a typedef whose size is not a multiple of its alignment i
 both compilers.
 
 Enumerations: the enumeration's compatible integer type and the types of its constants are
-two things, kept apart in the representation and both following Clang. A constant whose value
-fits `int` has type `int` (C11 6.7.2.2); beyond `int`, Clang's rules (`enum E { A = 0, B =
-0x100000000UL }`: `A` is `int`, `B` is `unsigned long`; `enum F { C = -1, D = 0xffffffffU }`:
-`C` is `int`, `D` is `long`). The compatible type: `unsigned int` when no value is negative and
-all fit, `int` when all fit `int`, a larger type beyond (an extension, goal 6). GCC differs on
-the constants' types; type is not layout, so the general rule (Clang) applies, named here as a
-deviation from GCC.
+two things, kept apart in the representation. The constants have type `int` if the values of all of
+them fit it (C11 6.7.2.2); else all of them have the enumeration's type, as in C23 (`enum E { A =
+0, B = 0x100000000UL }`: both `unsigned long`; `enum F { C = -1, D = 0xffffffffU }`: both
+`long`). GCC 13 and Apple clang 21 do this in every mode; Clang 18 does not (`A` and `C` are
+`int`), and subc deviates from it on every target (decided by the owner, 2026-12-24: a constant
+has the size of its enumeration). The compatible type: `unsigned int` when no value is negative and
+all fit, `int` when all fit `int`, a larger type beyond (an extension, goal 6). Beyond 64 bits the
+constants have Clang's types and values, not GCC's `__int128`.
 
 ### Declarations and expressions
 
@@ -438,8 +439,8 @@ there is a code generator. Two outputs for tests:
   This runs natively on Linux for x86-64 and, with the cross compilers, AArch64, with GCC and
   with Clang (both are run on every header; where they disagree with each other on layout,
   established by both results, the header is reported as an oracle disagreement and subc must
-  match GCC; the assertions of the enumeration constants' types are checked against Clang only,
-  since GCC types them differently and the rule for types is Clang's); and
+  match GCC; the types of enumeration constants are checked by the compilers that type them as
+  C23); and
   on the Mac, through the gist channel, for arm64 and x86-64 with Apple clang.
 - **Bit-fields,** which `offsetof` cannot reach: a matrix of measured fixtures per target
   (unnamed and zero-width fields, `_Bool`, enum, `__int128` and mixed base types, packed records

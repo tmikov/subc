@@ -29,9 +29,9 @@ typedef struct Asserter {
   UintptrVoidTable done_;
   /// The canonical types the second pass has been through (see leadsToNewRecord()).
   UintptrVoidTable seen_;
-  /// For each enumeration whose constants have been looked at, by its first declaration, its
-  /// first constant of another type than `int`, or NULL (see wideConstant()).
-  UintptrVoidTable wide_;
+  /// The EnumFacts of each enumeration whose constants have been looked at, by its first
+  /// declaration (see enumFacts()).
+  UintptrVoidTable enumFacts_;
   /// The name of the type being visited, for the messages; of the typedef name or the object, if
   /// only that leads to it.
   StringBuffer name_;
@@ -310,7 +310,7 @@ static const char *constantTypeName(QualType t) {
 /// \param a The state.
 /// \param name The name of the constant.
 /// \param t The type.
-/// \param mark The start of the message: the Clangs the assertion is for.
+/// \param mark The start of the message: the compilers the assertion is for.
 static void assertConstantType(Asserter *a, const char *name, QualType t, const char *mark) {
   StringBuffer_appendSprintf(a->out_, "_Static_assert(_Generic(%s, ", name);
   const char *typeName = constantTypeName(t);
@@ -320,28 +320,47 @@ static void assertConstantType(Asserter *a, const char *name, QualType t, const 
     // A fixed underlying type gives its constants that type (`enum E : short` gives `short`),
     // whose canonical spelling is valid C.
     QualType_print(QualType_canonical(t), a->out_);
-  StringBuffer_appendSprintf(a->out_, ": 1, default: 0), \"%s: type %s\");\n", mark, name);
+  StringBuffer_appendSprintf(a->out_, ": 1, default: 0), \"%stype %s\");\n", mark, name);
 }
+
+/// What the constants of an enumeration say together (flags; see enumFacts()).
+typedef enum EnumFacts {
+  /// A constant wrapped past the largest type, or follows one that did.
+  ENUM_FACT_WRAPPED = 1 << 0,
+  /// GCC's compatible type is unsigned and subc's, which is Clang's, signed: `mode` gives a signed
+  /// type, which GCC makes unsigned if no constant is negative.
+  ENUM_FACT_GCC_UNSIGNED = 1 << 1,
+  /// The conversion to its type changed a constant.
+  ENUM_FACT_TRUNCATED = 1 << 2,
+} EnumFacts;
 
 /// \param a The state.
 /// \param en A complete enumeration type.
-/// \return its first constant of another type than `int`, or NULL if there is none. The type of
-///   that constant is the one Clang chooses for the enumeration, which every constant that does
-///   not fit `int` has, or the fixed underlying type, which every constant has.
-static const Decl *wideConstant(Asserter *a, QualType en) {
+/// \return its EnumFacts, found by one walk over its constants.
+static unsigned enumFacts(Asserter *a, QualType en) {
   Decl *first = TagType_decl(en);
   assert(first && first->u.tag.definition && "an enumeration has its definition");
   bool inserted;
-  UintptrVoidTableEntry *entry = UintptrVoidTable_insertKey(&a->wide_, (uintptr_t)first, &inserted);
-  if (inserted) {
-    entry->value = NULL;
-    const Decl *def = first->u.tag.definition;
-    for (unsigned i = 0; i < def->u.tag.childCount && !entry->value; ++i) {
-      if (QualType_kind(def->u.tag.children[i]->type) != TY_INT)
-        entry->value = def->u.tag.children[i];
-    }
+  UintptrVoidTableEntry *entry =
+      UintptrVoidTable_insertKey(&a->enumFacts_, (uintptr_t)first, &inserted);
+  if (!inserted)
+    return (unsigned)(uintptr_t)entry->value;
+  // Without `mode` and without a fixed type, only a negative constant makes the type signed.
+  unsigned facts = 0;
+  if (!EnumType_isFixed(en) && TypeTable_isSignedInteger(a->s_->types, EnumType_compatibleType(en)))
+    facts = ENUM_FACT_GCC_UNSIGNED;
+  const Decl *def = first->u.tag.definition;
+  for (unsigned i = 0; i < def->u.tag.childCount; ++i) {
+    const Decl *c = def->u.tag.children[i];
+    if (c->u.enumConst.wrapped)
+      facts |= ENUM_FACT_WRAPPED;
+    if (c->u.enumConst.truncated)
+      facts |= ENUM_FACT_TRUNCATED;
+    if (c->u.enumConst.negative)
+      facts &= ~(unsigned)ENUM_FACT_GCC_UNSIGNED;
   }
-  return entry->value;
+  entry->value = (void *)(uintptr_t)facts;
+  return facts;
 }
 
 /// Append the assertions of the value and the type of an enumeration constant.
@@ -353,10 +372,11 @@ static void assertConstant(Asserter *a, const Decl *c) {
   Int128 v = c->u.enumConst.value;
   bool atMostZero = Int128_isZero(v) ||
       (TypeTable_isSignedInteger(a->s_->types, c->type) && Int128_isNegative(v));
-  // Beyond 64 bits GCC keeps the values that Clang truncates; past the largest type it keeps
-  // incrementing where Clang wraps.
+  // Beyond 64 bits, and with `mode`, GCC keeps the values that Clang truncates; past the largest
+  // type it keeps incrementing where Clang wraps.
   QualType compatible = EnumType_compatibleType(c->u.enumConst.enumType);
-  const char *prefix = QualType_sizeOf(compatible) > 8 || c->u.enumConst.wrapped ? "clang: " : "";
+  bool otherValue =
+      QualType_sizeOf(compatible) > 8 || c->u.enumConst.wrapped || c->u.enumConst.truncated;
   StringBuffer_appendSprintf(
       a->out_,
       "_Static_assert((unsigned long long)(%s) == 0x%" PRIx64
@@ -366,15 +386,23 @@ static void assertConstant(Asserter *a, const Decl *c) {
       v.lo,
       name,
       atMostZero,
-      prefix,
+      otherValue ? "clang: " : "",
       name);
-  const Decl *wide = wideConstant(a, c->u.enumConst.enumType);
-  if (!wide || QualType_kind(wide->type) == QualType_kind(c->type)) {
-    assertConstantType(a, name, c->type, "clang");
-    return;
-  }
-  assertConstantType(a, name, c->type, "clang18");
-  assertConstantType(a, name, wide->type, "clang23");
+  // Clang 18 gives `int` to each constant that fits it as written, unless the underlying type is
+  // fixed.
+  bool fitsInt = Int128_isNegative(v) && atMostZero
+      ? Int128_scmp(v, Int128_fromS64(INT32_MIN)) >= 0
+      : Int128_ucmp(v, Int128_fromU64(INT32_MAX)) <= 0;
+  bool c23 = fitsInt && !c->u.enumConst.truncated && QualType_kind(c->type) != TY_INT &&
+      !EnumType_isFixed(c->u.enumConst.enumType);
+  // Past 64 bits GCC's constants are 128 bits wide; one that wrapped or was truncated has another
+  // value in GCC.
+  unsigned facts = enumFacts(a, c->u.enumConst.enumType);
+  bool clangOnly = QualType_sizeOf(compatible) > 8 ||
+      (facts & (ENUM_FACT_WRAPPED | ENUM_FACT_TRUNCATED)) != 0 ||
+      ((facts & ENUM_FACT_GCC_UNSIGNED) != 0 && QualType_kind(c->type) != TY_INT);
+  assertConstantType(
+      a, name, c->type, clangOnly ? (c23 ? "clang23: " : "clang: ") : (c23 ? "c23: " : ""));
 }
 
 /// Make \c type_ the type that \c name_ names.
@@ -391,15 +419,15 @@ static void setTypeToName(Asserter *a) {
 /// \param a The state.
 /// \param d The definition of the enumeration.
 static void assertSignedness(Asserter *a, const Decl *d) {
-  for (unsigned i = 0; i < d->u.tag.childCount; ++i) {
-    if (d->u.tag.children[i]->u.enumConst.wrapped)
-      return;
-  }
+  unsigned facts = enumFacts(a, d->type);
+  if (facts & ENUM_FACT_WRAPPED)
+    return;
   StringBuffer_appendSprintf(
       a->out_,
-      "_Static_assert(((%s)-1 < 0) == %d, \"signedness %s\");\n",
+      "_Static_assert(((%s)-1 < 0) == %d, \"%ssignedness %s\");\n",
       a->name_.data,
       TypeTable_isSignedInteger(a->s_->types, EnumType_compatibleType(d->type)),
+      facts & ENUM_FACT_GCC_UNSIGNED ? "clang: " : "",
       a->name_.data);
 }
 
@@ -614,7 +642,7 @@ static void printOutput(Sema *s, StringBuffer *out, bool bitFields) {
   a.bitFieldCount_ = 0;
   UintptrVoidTable_initWithCapacity(&a.done_, 8);
   UintptrVoidTable_initWithCapacity(&a.seen_, 8);
-  UintptrVoidTable_initWithCapacity(&a.wide_, 8);
+  UintptrVoidTable_initWithCapacity(&a.enumFacts_, 8);
   StringBuffer_init(&a.name_);
   StringBuffer_init(&a.type_);
   StringBuffer_init(&a.path_);
@@ -635,7 +663,7 @@ static void printOutput(Sema *s, StringBuffer *out, bool bitFields) {
   StringBuffer_done(&a.path_);
   StringBuffer_done(&a.type_);
   StringBuffer_done(&a.name_);
-  UintptrVoidTable_done(&a.wide_);
+  UintptrVoidTable_done(&a.enumFacts_);
   UintptrVoidTable_done(&a.seen_);
   UintptrVoidTable_done(&a.done_);
 }

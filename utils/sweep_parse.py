@@ -483,7 +483,7 @@ class ParseSweep:
         """A line that says what checks what."""
         return f"parse: {self.target}: " + ", ".join(
             f"{c.version} (`{shlex.join(c.cmd)}`"
-            + (", which types enumeration constants as C23)" if c.c23_enums else ")")
+            + (")" if c.c23_enums else ", which types enumeration constants as Clang 18)")
             for c in self.compilers)
 
     def recorded_headers(self):

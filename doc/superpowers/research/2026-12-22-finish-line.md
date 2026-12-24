@@ -9,9 +9,7 @@ warning, and its layouts, bit-fields, enumeration constants and declared types a
 references.
 
 - **Linux, x86-64 and AArch64: met,** for GCC 13 and Clang 18 and the packages listed at the end.
-- **macOS, x86-64 and arm64: met, but for the types of the constants of wide enumerations,** for
-  Apple clang 21 and the SDK 27.2. Apple clang gives those constants other types than Clang 18,
-  which subc follows (see "Results").
+- **macOS, x86-64 and arm64: met,** for Apple clang 21 and the SDK 27.2.
 
 ## What was measured
 
@@ -63,25 +61,20 @@ The lists were written with `--write-rejected` in place of `--rejected`. All fou
 | refused, layout, oracle, omitted | 0 | 0 | 0 | 0 |
 | disagreements of GCC and Clang | 0 | 0 | - | - |
 | assertions checked | 441703 | 436108 | 1547667 | 1326392 |
-| assertions for another compiler (`clang23:`, on macOS `clang18:`) | 255 | 255 | 3968 | 3968 |
+| assertions for other compilers only | 0 | 0 | 0 | 0 |
 | bit-fields checked | 790 | 748 | 15246 | 6608 |
 | unnameable members / bit-fields | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 |
-| constant types under `clang18: type` | 255 | 255 | 3968 | 3968 |
+| constant types under `c23: type` | 255 | 255 | 3968 | 3968 |
 
 No member is unnameable: `name` in `linux/cxl_mem.h`, of a structure that only an object has the
 type of, is reached with `__typeof__`. What would still be unnameable is listed under "Declared
 types".
 
-The 255 `clang18: type` assertions are about 202 distinct constants in 20 headers, on each target.
-These are constants of enumerations that do not fit `int`, where Clang 18 and C23 give different
-types. On Linux the reference is Clang 18, so they are all checked. The sweep does not print this
-number. It was counted from subc's assertions for every clean header, and the same count gave the
-sweep's total of assertions.
-
-On macOS the types of such constants follow Clang 18, not the platform's Apple clang 21. This is
-open (dz 01a29d32). It concerns 3968 assertions on each target, a constant counted once for every
-header that leads to it. subc's own types of those constants are not checked there: Apple clang
-checked, and accepted, the types that the newer rule gives them.
+The `c23: type` assertions are about constants that fit `int` in an enumeration that does not. GCC
+13 and Apple clang 21 give them the enumeration's type, as C23 has it and as subc does; Clang 18
+gives them `int` and is not asked (dz 01a29d32). On Linux they are about 202 distinct constants in
+20 headers, on each target, checked by GCC. A constant is counted once for every header that leads
+to it. The sweep does not print this number.
 
 "No warning" is not empty: with `-Wsystem-headers` subc reports the two `#warning` lines of
 `linux/cyclades.h`.

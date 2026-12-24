@@ -34,8 +34,8 @@ struct S {
 // CHECK-NEXT: union (unnamed) 'union (unnamed union at {{.*}})' none definition {{.*}} size=4 align=2
 enum E { A, B = -5, C = 0x123456789 };
 // CHECK-NEXT: enum E 'enum E' none definition [[@LINE-1]]:6 size=8 align=8
-// CHECK-NEXT:   enum-const A 'int' = 0
-// CHECK-NEXT:   enum-const B 'int' = -5
+// CHECK-NEXT:   enum-const A 'long' = 0
+// CHECK-NEXT:   enum-const B 'long' = -5
 // CHECK-NEXT:   enum-const C 'long' = 4886718345
 struct Later;
 // CHECK-NEXT: struct Later 'struct Later' none [[@LINE-1]]:8 incomplete

@@ -2,7 +2,8 @@
 /// The constants of enumerations (Clang's ActOnEnumConstant() and CheckEnumConstant()), declared
 /// as each is parsed with its provisional type and value, and the completion of an enumeration
 /// at its closing brace (ActOnEnumBody()), which gives the constants their final types, with
-/// Clang 18's diagnostics.
+/// Clang 18's diagnostics. The final types are not Clang 18's but C23's (see
+/// TypeTable_completeEnum()).
 
 #include "SemaTagInternal.h"
 
@@ -210,6 +211,8 @@ void Sema_actOnEnumerator(Sema *s, Ident *id, SMRange range, Expr *value, const 
   Decl_setEnumValue(d, s->types, type, v);
   d->u.enumConst.enumType = f->type;
   d->u.enumConst.wrapped = wrapped;
+  d->u.enumConst.truncated = false;
+  d->u.enumConst.negative = TypeTable_isSignedInteger(s->types, type) && Int128_isNegative(v);
   if (!Sema_declare(s, d)) {
     f->lastConst = NULL;
     return;
@@ -251,16 +254,18 @@ void Sema_finishEnum(Sema *s, Decl *tag, const AttrList *attrs) {
     if (after.alignedAttr)
       TypeTable_alignFixedEnum(s->types, f->type, after.alignedAttr);
   } else if (f->modeAtHead) {
-    // Those that fit `int` are `int`, the others of the mode's type (Clang's ActOnEnumBody()).
-    QualType intType = TypeTable_builtin(s->types, TY_INT);
+    // `int` if all fit it, else the mode's type, as TypeTable_completeEnumWithType() does.
+    QualType t = TypeTable_builtin(s->types, TY_INT);
     for (size_t i = 0; i < count; ++i) {
-      Decl *d = consts[i];
-      Int128 v = d->u.enumConst.value;
-      QualType t = representable(s, v, TypeTable_isSignedInteger(s->types, d->type), intType)
-          ? intType
-          : f->headType;
-      Decl_setEnumValue(d, s->types, t, v);
+      const Decl *d = consts[i];
+      bool isSigned = TypeTable_isSignedInteger(s->types, d->type);
+      if (!representable(s, d->u.enumConst.value, isSigned, t)) {
+        t = f->headType;
+        break;
+      }
     }
+    for (size_t i = 0; i < count; ++i)
+      Decl_setEnumValue(consts[i], s->types, t, consts[i]->u.enumConst.value);
   } else {
     bool packed = f->keywordAttrs.packed || after.packed;
     unsigned aligned = f->keywordAttrs.alignedAttr;
@@ -305,6 +310,8 @@ void Sema_finishEnum(Sema *s, Decl *tag, const AttrList *attrs) {
       StringBuffer_done(&warning);
     }
     for (size_t i = 0; i < count; ++i) {
+      consts[i]->u.enumConst.truncated =
+          converted[i].lo != values[i].lo || converted[i].hi != values[i].hi;
       Decl_setEnumValue(consts[i], s->types, types[i], (Int128){converted[i].lo, converted[i].hi});
     }
     free(values);
