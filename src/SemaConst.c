@@ -469,8 +469,11 @@ castNode(Evaluation *ev, const Expr *e, bool evaluated, const NodeResult *a, Nod
   TypeTable *tt = ev->s->types;
   CastKind k = e->u.cast.castKind;
   if (k == CAST_ATOMIC_TO_NON_ATOMIC || k == CAST_NON_ATOMIC_TO_ATOMIC) {
-    // The value here is of the type the atomic type holds already.
+    // The value here is of the type the atomic type holds, but for the qualifiers of what a
+    // pointer points to.
     *r = *a;
+    if (r->hasValue && k == CAST_NON_ATOMIC_TO_ATOMIC)
+      r->value.type = QualType_valueType(e->type);
     return;
   }
   if (SemaConst_addressCast(ev, e, evaluated, a, r))

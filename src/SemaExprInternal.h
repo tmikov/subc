@@ -287,7 +287,9 @@ bool Sema_foldBuiltinCall(
 Expr *Sema_implicitCast(Sema *s, Expr *e, QualType to, CastKind kind);
 
 /// The implicit conversion of \p e to the type of an object it is stored in: to \p to, or for an
-/// atomic type first to the type it holds, with \p kind, then to the atomic type.
+/// atomic type first to the type it holds, with \p kind, then to the atomic type. A conversion that
+/// only adds qualifiers to what a pointer points to (CAST_NOOP) is, as in Clang, the last one
+/// alone.
 ///
 /// \param s The state.
 /// \param e A value (must not be NULL).

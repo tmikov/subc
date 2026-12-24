@@ -73,9 +73,11 @@ Expr *Sema_implicitCast(Sema *s, Expr *e, QualType to, CastKind kind) {
 }
 
 Expr *Sema_implicitStore(Sema *s, Expr *e, QualType to, CastKind kind) {
-  e = Sema_implicitCast(s, e, QualType_valueType(to), kind);
-  return QualType_kind(to) == TY_ATOMIC ? Sema_implicitCast(s, e, to, CAST_NON_ATOMIC_TO_ATOMIC)
-                                        : e;
+  if (QualType_kind(to) != TY_ATOMIC)
+    return Sema_implicitCast(s, e, to, kind);
+  if (kind != CAST_NOOP)
+    e = Sema_implicitCast(s, e, QualType_valueType(to), kind);
+  return Sema_implicitCast(s, e, to, CAST_NON_ATOMIC_TO_ATOMIC);
 }
 
 // ---------------------------------------------------------------------------------------------

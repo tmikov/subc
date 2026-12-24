@@ -216,6 +216,7 @@ static const char kPrelude[] =
 #undef DECLARE
                         "int unproto(); int varargs(int, ...); void *ov; double nd;\n"
                         "__builtin_va_list list;\n"
+                        "const int *_Atomic cp; void at_cp(const int *_Atomic);\n"
                         "_Atomic(int) arr[3], *pi; _Atomic(struct S) *ps; _Atomic(void) *av;\n"
                         "struct M { _Atomic(int) m; _Atomic(struct S) ms; int *_Atomic mp; };\n"
                         "struct M mm, *mmp;\n"
@@ -419,6 +420,23 @@ static void testReadsAndStores(void) {
        "vp = $x",
        "(= 'void *' vp:'_Atomic(void *)' <NonAtomicToAtomic "
        "'_Atomic(void *)' <BitCast 'void *' $R>>)"},
+      // Qualifiers added to what a pointer points to are added with the atomic type.
+      {CAT_POINTER,
+       "cp = n$x",
+       "(= 'const int *' cp:'_Atomic(const int *)' <NonAtomicToAtomic '_Atomic(const int *)' "
+       "$V>)"},
+      {CAT_POINTER,
+       "cp = $x",
+       "(= 'const int *' cp:'_Atomic(const int *)' <NonAtomicToAtomic '_Atomic(const int *)' "
+       "$R>)"},
+      {CAT_VOID_POINTER,
+       "cp = n$x",
+       "(= 'const int *' cp:'_Atomic(const int *)' <NonAtomicToAtomic '_Atomic(const int *)' "
+       "<BitCast 'const int *' $V>>)"},
+      {CAT_POINTER,
+       "at_cp(n$x)",
+       "(call 'void' <FunctionToPointerDecay 'void (*)(_Atomic(const int *))' at_cp:'void "
+       "(_Atomic(const int *))'> <NonAtomicToAtomic '_Atomic(const int *)' $V>)"},
       // The conversions Clang only accepts with a diagnostic are one node.
       {CATS_POINTER, "$x = 1", "(= $T $x:$A <IntegralToPointer $A 1:'int'>)"},
       {CAT_INT | CAT_CHAR | CAT_ENUM,
