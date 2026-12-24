@@ -153,6 +153,7 @@ static void testUnique(void) {
       QualType_equals(AtomicType_valueAsWritten(QualType_canonical(lowered)), intT),
       "of its canonical form");
 
+#ifndef NDEBUG
   // What an atomic type may not wrap.
   TEST_ASSERT_ABORTS(atomic(&f, a), "an atomic type");
   TEST_ASSERT_ABORTS(atomic(&f, constOf(intT)), "a qualified type");
@@ -160,6 +161,7 @@ static void testUnique(void) {
       atomic(&f, SemaFixture_typedef(&f, "CI", constOf(intT), 0)), "one a typedef qualifies");
   TEST_ASSERT_ABORTS(atomic(&f, arrayOf(&f, intT, 3)), "an array");
   TEST_ASSERT_ABORTS(atomic(&f, noProto(&f, intT)), "a function");
+#endif
   SemaFixture_done(&f);
 }
 
