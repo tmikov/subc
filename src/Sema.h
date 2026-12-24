@@ -692,8 +692,8 @@ typedef struct Declarator {
   /// Clang does not declare.
   bool invalid;
   /// Whether an error made only the declaration of the declarator invalid, not the declarators
-  /// after it: a parameter that is invalid, a variably modified type at file scope, an object of
-  /// type `void` (Clang marks the declaration, not the declarator).
+  /// after it: an invalid parameter of the function it declares, a variably modified type at file
+  /// scope, an object of type `void` (Clang marks the declaration, not the declarator).
   bool declInvalid;
   /// Whether it is the declarator of a function definition: its first derivation may then have
   /// an identifier list.
@@ -757,7 +757,8 @@ size_t DeclChunk_paramCount(const DeclChunk *c);
 ///   bound gives a variable length array; one of another type, or that this host cannot compute,
 ///   makes the type `int`;
 /// - a function: returning a function or an array (`function cannot return function type 'T'`,
-///   `... array type 'T'`) at the `(`, the return type becoming `int`; a definition returning a
+///   `... array type 'T'`) at the `(`, not reported if the declarator is invalid already, the
+///   return type becoming `int` in any case; a definition returning a
 ///   qualified or atomic `void` (the extension warning `function cannot return qualified void type
 ///   'const void'`); `...` without a parameter (`ISO C requires a named parameter before '...'`)
 ///   unless the declaration is `overloadable` (see Declarator::overloadable); an identifier list
@@ -765,9 +766,8 @@ size_t DeclChunk_paramCount(const DeclChunk *c);
 ///   without types is only allowed in a function definition` at its first identifier, the function
 ///   then without a prototype; the parameters of type `void` (C11 6.7.6.3p10: `'void' must be the
 ///   first and only parameter if specified`, `argument may not have 'void' type`, each such
-///   parameter becoming an `int`; `'void' as parameter must not have type qualifiers`). A function
-///   derivation with an invalid parameter makes the declaration invalid (Declarator::declInvalid),
-///   not the declarator.
+///   parameter becoming an `int`; `'void' as parameter must not have type qualifiers`). An invalid
+///   parameter does not make the declarator invalid.
 ///
 /// A derivation that drops the type makes it `int` at that point, the declarator invalid. At the
 /// end, each function derivation without parameters nor a prototype is Clang's extension `a
@@ -868,21 +868,22 @@ void Sema_actOnNoDeclarators(Sema *s, const DeclSpec *ds);
 /// initialized)` at its name, invalid; an object of incomplete type (but an array of unknown
 /// bound of a complete element type) is `variable has incomplete type 'T'`, invalid; an object
 /// with an earlier definition is `redefinition of 'x'` with the note `previous definition is
-/// here`, invalid; an object declared `extern` is Clang's warning `'extern' variable has an
-/// initializer`. Then the initializer, as Clang's InitializationSequence checks it (see
+/// here`, invalid. Then the initializer, as Clang's InitializationSequence checks it (see
 /// SemaInit.c): an expression is converted to the object's type (an array takes a string
 /// literal, or a compound literal of its type, which complete an array of unknown bound); a
 /// brace-enclosed list is checked as Clang's InitListChecker checks it (SemaInitList.c), the
-/// array of unknown bound completed. Then Clang's checks of the complete initializer, and its
-/// constant initializer (C11 6.7.9p4). The object becomes a definition, its typed initializer
-/// kept (Decl::u.var.init); after an error it stays a valid definition whose initializer is not
-/// known (NULL), as Clang's recovery expression has it.
+/// array of unknown bound completed. Then Clang's checks of the complete initializer; its warning
+/// `'extern' variable has an initializer` for an object declared `extern`, but not after an error
+/// in the initializer; and its constant initializer (C11 6.7.9p4). The object becomes a definition,
+/// its typed initializer kept (Decl::u.var.init); after an error it stays a valid definition whose
+/// initializer is not known (NULL), as Clang's recovery expression has it.
 ///
 /// \param s The state (must not be NULL).
 /// \param decl The declaration just made by Sema_actOnDeclarator() (must not be NULL).
 /// \param init The initializer when it is an assignment-expression, or NULL.
 /// \param list The initializer when it is a brace-enclosed list, or NULL; both NULL for one with
-///   a form that is not supported yet (the parser reports and skips them).
+///   a form that is not supported yet (the parser reports and skips them), or that names an
+///   invalid declaration.
 void Sema_actOnInitializer(Sema *s, Decl *decl, Expr *init, InitList *list);
 
 /// Make \p decl the object whose initializer is being parsed, the owner of the compound

@@ -354,6 +354,16 @@ static void checkDefinitionParams(Sema *s, const DeclChunk *fn) {
   }
 }
 
+/// \param fn A function derivation.
+/// \return whether one of its parameters is invalid.
+static bool hasInvalidParam(const DeclChunk *fn) {
+  for (size_t i = 0; i < fn->u.function.paramCount; ++i) {
+    if (fn->u.function.params[i]->invalid)
+      return true;
+  }
+  return false;
+}
+
 /// Report an object of type `void` that is a definition or a tentative definition (Clang's
 /// CheckVariableDeclarationType(); `extern void x;` is allowed, as in GCC).
 ///
@@ -413,6 +423,11 @@ Sema_actOnDeclarator(Sema *s, const DeclSpec *spec, Declarator *d, DefKind def, 
   }
   DeclAttrs attrs;
   Sema_processDeclAttrs(s, kind, &ds, d, ds.isInline, &type, &attrs);
+  // An invalid parameter makes the function declared invalid, as in Clang's
+  // ActOnFunctionDeclarator(): not what only has such a function in its type, and not the
+  // declarator, as the declarators after it are declared.
+  if (kind == DECL_FUNCTION && fn && hasInvalidParam(fn))
+    d->declInvalid = true;
   // These errors make the declaration invalid, not the declarator (see Declarator::declInvalid).
   bool valid = !d->invalid && !d->declInvalid && !ds.invalid && !attrs.invalid;
   if (valid && kind == DECL_VAR)

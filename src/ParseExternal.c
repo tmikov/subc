@@ -109,7 +109,7 @@ static bool parseDeclarationAfterDeclarator(Parser *p, const DeclSpec *ds, Decla
   Parser_parseDeclaratorAttributes(p, d);
   Decl *decl = Sema_actOnDeclarator(p->sema_, ds, d, DEF_NONE, NULL);
   if (Parser_tryConsume(p, TOK_EQ)) {
-    unsigned unsupported = p->unsupported_;
+    unsigned unsupported = p->unsupported_, errors = SourceMgr_getErrorCount(p->sm_);
     // An initializer is evaluated, unlike the constant expressions of declarations; the compound
     // literals in it belong to the object.
     bool evaluated = Sema_setEvaluated(p->sema_, true);
@@ -124,8 +124,11 @@ static bool parseDeclarationAfterDeclarator(Parser *p, const DeclSpec *ds, Decla
       Sema_actOnInitializer(p->sema_, decl, init, list);
     Sema_setInitOwner(p->sema_, owner);
     Sema_setEvaluated(p->sema_, evaluated);
-    if (!init && !list && p->unsupported_ != unsupported) {
-      // A form not supported yet: the initializer is taken as one whose value is not known.
+    if (!init && !list &&
+        (p->unsupported_ != unsupported || SourceMgr_getErrorCount(p->sm_) == errors)) {
+      // A form not supported yet, or one that names an invalid declaration, which is not reported
+      // again (see Sema_actOnIdentifier()): the initializer is taken as one whose value is not
+      // known.
       Parser_skipUntil(p, TOK_COMMA, 0, PARSER_SKIP_STOP_AT_SEMI | PARSER_SKIP_STOP_BEFORE_MATCH);
       Sema_actOnInitializer(p->sema_, decl, NULL, NULL);
     } else if (!init && !list) {

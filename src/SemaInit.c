@@ -416,13 +416,6 @@ void Sema_actOnInitializer(Sema *s, Decl *decl, Expr *init, InitList *list) {
     decl->invalid = true;
     return;
   }
-  if (decl->storage & SC_EXTERN) {
-    SourceMgr_reportWarning(
-        s->sm,
-        decl->nameRange.start,
-        WARN_EXTERN_INITIALIZER,
-        "'extern' variable has an initializer");
-  }
   Init *result = NULL;
   if (list) {
     if (!Sema_isAggregateType(decl->type) && Sema_hasDesignatedInit(list)) {
@@ -451,6 +444,14 @@ void Sema_actOnInitializer(Sema *s, Decl *decl, Expr *init, InitList *list) {
     Expr *converted = Sema_checkInitializer(s, decl->type, init, &site);
     if (converted)
       result = Sema_exprInit(s, converted, decl->type);
+  }
+  // As Clang: not for an initializer that could not be converted.
+  if ((decl->storage & SC_EXTERN) && (result || (!init && !list))) {
+    SourceMgr_reportWarning(
+        s->sm,
+        decl->nameRange.start,
+        WARN_EXTERN_INITIALIZER,
+        "'extern' variable has an initializer");
   }
   // After an error, the object stays a valid definition, of an initializer whose value is not
   // known, as Clang's recovery expression has it. Every object declared outside a function body
