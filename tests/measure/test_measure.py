@@ -254,6 +254,42 @@ def case_trailing_attrs_via_tag(c: Case) -> None:
                      f"expect {TARGETS} struct:T size=4 align=4 s=0 y=b8:5\n")
 
 
+def case_disagreement(c: Case) -> None:
+    c.expect_success(
+        "GCC and Clang disagree", "gcc-lower",
+        "expect x86_64-linux-gnu,aarch64-linux-gnu struct:S size=4 align=1 a=b0:3\n"
+        "expect arm64-apple-macos,x86_64-apple-macos struct:S size=4 align=4 a=b0:3\n"
+        "# x86_64-linux-gnu: GCC and Clang disagree; Clang gives struct:S size=4 align=4 a=b0:3\n"
+        "# aarch64-linux-gnu: GCC and Clang disagree; Clang gives struct:S size=4 align=4 "
+        "a=b0:3\n")
+
+
+def case_arrays_clang(c: Case) -> None:
+    c.write_fixtures(FIXTURE + "arrays clang\n")
+    c.expect_success(
+        "`arrays clang`", "gcc-lower",
+        f"end\narrays clang\nexpect {TARGETS} struct:S size=4 align=4 a=b0:3\n"
+        "# x86_64-linux-gnu: GCC and Clang disagree; GCC gives struct:S size=4 align=1 a=b0:3\n"
+        "# aarch64-linux-gnu: GCC and Clang disagree; GCC gives struct:S size=4 align=1 a=b0:3\n")
+    # The expectation file is a fixture file with the same results.
+    with open(c.out) as f:
+        text = f.read()
+    c.write_fixtures(text)
+    c.expect_success("`arrays clang` read back", "gcc-lower", text)
+
+
+def case_arrays_clang_agree(c: Case) -> None:
+    c.write_fixtures(FIXTURE + "arrays clang\n")
+    c.expect_failure("`arrays clang` where the two agree", "good",
+                     "fixture f: `arrays clang`, but GCC and Clang agree for x86_64-linux-gnu")
+
+
+def case_arrays_clang_agree_once(c: Case) -> None:
+    c.write_fixtures(FIXTURE + "arrays clang\n")
+    c.expect_failure("`arrays clang` where the two agree for one target", "gcc-lower-arm",
+                     "fixture f: `arrays clang`, but GCC and Clang agree for x86_64-linux-gnu")
+
+
 def case_only_with_expect(c: Case) -> None:
     p = c.run("good", extra=["--only", "f"])
     detail = f"status {p.returncode}\nstderr:\n{p.stderr}"
@@ -302,6 +338,30 @@ end
         check(line in out, f"generated C: {line!r}", out)
 
 
+def case_atomic_types(c: Case) -> None:
+    out = generated_c(c, """fixture f
+arrays clang
+typedef T atomic:int aligned(16)
+typedef A atomic:T
+enum E 0
+struct S packed
+  atomic:enum:E e
+  atomic:T t[2][3] aligned(2)
+end
+object o atomic:struct:S alignas(32)
+object p atomic:ptr
+""")
+    for line in [
+        "/* fixture f */\ntypedef _Atomic(int) T __attribute__((aligned(16)));\n",
+        "typedef _Atomic(T) A;",
+        "  _Atomic(enum E) e;",
+        "  _Atomic(T) t[2][3] __attribute__((aligned(2)));",
+        "_Alignas(32) _Atomic(struct S) o;",
+        "_Atomic(void *) p;",
+    ]:
+        check(line in out, f"generated C: {line!r}", out)
+
+
 def expect_bad_fixture(c: Case, text: str, message: str) -> None:
     c.write_fixtures(text)
     p = c.run("good")
@@ -322,6 +382,14 @@ def case_bad_fixtures(c: Case) -> None:
                        "line 4: a member may not be named 'size'")
     expect_bad_fixture(c, "fixture f\nstruct S\n  struct\n    int x\n  end packed align[2]\nend\n",
                        "line 5: a member may not be named 'align'")
+    expect_bad_fixture(c, "fixture f\nobject o atomic:itn\n", "line 2: unknown type 'itn'")
+    expect_bad_fixture(c, "fixture f\nobject o atomic:atomic:int\n",
+                       "line 2: unknown type 'atomic:atomic:int'")
+    expect_bad_fixture(c, "fixture f\narrays gcc\n", "line 2: `arrays clang`, once in a fixture")
+    expect_bad_fixture(c, "fixture f\narrays clang\narrays clang\n",
+                       "line 3: `arrays clang`, once in a fixture")
+    expect_bad_fixture(c, "fixture f\nstruct S\n  arrays clang\nend\n",
+                       "line 3: unknown type 'arrays'")
 
 
 CASES = [
@@ -349,8 +417,13 @@ CASES = [
     ("nested_same_name", case_nested_same_name),
     ("nested_trailing_attrs", case_nested_trailing_attrs),
     ("trailing_attrs_via_tag", case_trailing_attrs_via_tag),
+    ("disagreement", case_disagreement),
+    ("arrays_clang", case_arrays_clang),
+    ("arrays_clang_agree", case_arrays_clang_agree),
+    ("arrays_clang_agree_once", case_arrays_clang_agree_once),
     ("only_with_expect", case_only_with_expect),
     ("attribute_attachment", case_attribute_attachment),
+    ("atomic_types", case_atomic_types),
     ("bad_fixtures", case_bad_fixtures),
 ]
 

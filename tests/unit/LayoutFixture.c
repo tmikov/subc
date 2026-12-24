@@ -255,7 +255,7 @@ static const struct {
     {"cfloat", TY_FLOAT, true},   {"cdouble", TY_DOUBLE, true}, {"cldouble", TY_LDOUBLE, true},
 };
 
-/// Parse a TYPE token.
+/// Parse a TYPE token; `atomic:TYPE` is the atomic type of TYPE.
 ///
 /// \param b The builder.
 /// \param line The line.
@@ -263,6 +263,17 @@ static const struct {
 /// \param out Receives the type.
 /// \return false (after reporting it) if \p tok names no type.
 static bool parseType(Builder *b, const Line *line, const char *tok, QualType *out) {
+  if (strncmp(tok, "atomic:", 7) == 0) {
+    QualType value;
+    if (!parseType(b, line, tok + 7, &value))
+      return false;
+    if (QualType_kind(value) == TY_ATOMIC) {
+      fail(b, line, "'%s' is atomic twice", tok);
+      return false;
+    }
+    *out = TypeTable_atomic(&b->tt, value);
+    return true;
+  }
   for (size_t i = 0; i < sizeof(kBaseTypes) / sizeof(kBaseTypes[0]); ++i) {
     if (!eq(tok, kBaseTypes[i].name))
       continue;
@@ -861,6 +872,10 @@ static void buildFixture(Builder *b) {
     else if (eq(w, "expect")) {
       if (l->count >= 2 && targetListHas(l->toks[1], b->target->name))
         checkExpect(b, l);
+    } else if (eq(w, "arrays")) {
+      // Which compiler was measured: the type table has one rule for arrays.
+      if (l->count != 2 || !eq(l->toks[1], "clang"))
+        fail(b, l, "malformed arrays line");
     } else
       fail(b, l, "unknown line '%s'", w);
   }

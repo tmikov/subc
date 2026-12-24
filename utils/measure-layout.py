@@ -37,16 +37,21 @@ large` is not a rejection, even with the source's location), an error located ou
 or errors only in the measurements, or writes no assembler output; missing or
 malformed data in that output; a bit-field whose bits are not contiguous or whose value 1 is not
 at its lowest bit; a Clang bit-field that its layout dump does not show at the measured place;
-a fixture that some compilers accept and others reject. A malformed fixture file ends it with
-status 2.
+a fixture that some compilers accept and others reject; a fixture with an `arrays clang` line that
+GCC and Clang agree on. A malformed fixture file ends it with status 2.
 
 The expectation file holds the fixtures with `expect` lines: on a Linux target GCC's result
-where GCC and Clang disagree, with Clang's as a comment; on a macOS target Clang's. The script
-reads its own expectation file back as a fixture file, with the same results.
+where GCC and Clang disagree, with Clang's as a comment, but for a fixture with an `arrays clang`
+line Clang's, with GCC's as a comment; on a macOS target Clang's. The script reads its own
+expectation file back as a fixture file, with the same results.
 
 Fixture format (one item per line, '#' starts a comment, tokens separated by blanks):
 
   fixture NAME                 start a fixture (a separate translation unit)
+  arrays clang                 on Linux too, the fixture is laid out as Clang does: it has an
+                               array of atomic elements, which GCC aligns as if they were not
+                               atomic, too little for its own atomic accesses. An error where
+                               GCC and Clang agree. No C
   pack N | pack push [N] | pack pop | pack reset | pack
                                #pragma pack(N) / (push[, N]) / (pop) / () / (); at file scope
                                or between the members of a record, where it is written
@@ -74,7 +79,8 @@ Fixture format (one item per line, '#' starts a comment, tokens separated by bla
 
   TYPE: bool char schar uchar short ushort int sint uint long ulong llong ullong int128
         uint128 float double ldouble cfloat cdouble cldouble ptr, struct:TAG, union:TAG,
-        enum:TAG, or a typedef NAME of the fixture defined before
+        enum:TAG, or a typedef NAME of the fixture defined before; atomic:TYPE
+        (`_Atomic(TYPE)`, TYPE not itself of this form)
   ATTR: packed | aligned | aligned(N) | alignas(N)   (alignas: _Alignas, members and objects)
         The attributes of a line are written in their order, so several `aligned` on one
         record definition or typedef reach the compiler in that order.
@@ -162,6 +168,7 @@ class Fixture:
         self.items = []  # ("pack", args) | ("enum", ...) | ("typedef", ...) | ("record", R)
         self.lines = []
         self.typedefs = set()
+        self.arrays_clang = False  # laid out as Clang does on Linux too
 
 
 ATTR_RE = re.compile(r"^(packed|aligned(\(\d+\))?|alignas\(\d+\))$")
@@ -186,7 +193,14 @@ def check_pack(args, where):
     return args
 
 
+# What starts the TYPE of an atomic type.
+ATOMIC = "atomic:"
+
+
 def check_type(tok, fx, where):
+    if tok.startswith(ATOMIC) and not tok[len(ATOMIC):].startswith(ATOMIC):
+        check_type(tok[len(ATOMIC):], fx, where)
+        return tok
     if tok in BASE_TYPES or tok in fx.typedefs:
         return tok
     for k in ("struct", "union", "enum"):
@@ -314,6 +328,10 @@ def parse_fixtures(text):
             fx.items.append(("pack", check_pack(toks[1:], where)))
         elif kw == "enum":
             fx.items.append(parse_enum(toks, where))
+        elif kw == "arrays":
+            if toks[1:] != ["clang"] or fx.arrays_clang:
+                raise FixtureError(f"{where}: `arrays clang`, once in a fixture")
+            fx.arrays_clang = True
         elif kw in ("typedef", "object"):
             if len(toks) < 3 or not re.match(r"^[A-Za-z_]\w*$", toks[1]):
                 raise FixtureError(f"{where}: {kw} NAME TYPE [ATTR...]")
@@ -333,6 +351,8 @@ def parse_fixtures(text):
 
 
 def c_type(tok):
+    if tok.startswith(ATOMIC):
+        return f"_Atomic({c_type(tok[len(ATOMIC):])})"
     if tok in BASE_TYPES:
         return BASE_TYPES[tok]
     for k in ("struct", "union", "enum"):
@@ -814,6 +834,14 @@ def check_rejections(fixtures, by):
     return failures
 
 
+def check_array_lines(fixtures, by):
+    """Return a MeasureError for every fixture with an `arrays clang` line that GCC and Clang agree
+    on for a Linux target: the line says that they do not."""
+    return [MeasureError(f"fixture {fx.name}: `arrays clang`, but GCC and Clang agree for {t}")
+            for fx in fixtures if fx.arrays_clang for t in GCC
+            if expect_tokens(by[(fx.name, t, "gcc")]) == expect_tokens(by[(fx.name, t, "clang")])]
+
+
 def fmt_layout(r):
     if "error" in r:
         return "ERROR: " + r["error"]
@@ -851,7 +879,8 @@ def expect_tokens(r):
 
 def expect_text(fixtures, by):
     """The fixtures with their expectations. A Linux target expects GCC's result where GCC and
-    Clang disagree, with Clang's as a comment; macOS expects Clang's."""
+    Clang disagree, with Clang's as a comment, or the reverse for a fixture with an `arrays clang`
+    line; macOS expects Clang's."""
     lines = ["# Generated by utils/measure-layout.py --expect from tests/layout/fixtures.txt:",
              "# layout fixtures and their measured layouts. Never edit it by hand.",
              "# expect TARGET[,TARGET...] KIND:NAME size=N align=N member=OFFSET "
@@ -873,10 +902,10 @@ def expect_text(fixtures, by):
             g = by.get((fx.name, t, "gcc"))
             chosen = r
             if g is not None and expect_tokens(g) != expect_tokens(r):
-                chosen = g
-                ct = expect_tokens(r)
-                clang_text = "an error" if ct is None else "; ".join(f"{o} {kv}" for o, kv in ct)
-                comments.append(f"# {t}: GCC and Clang disagree; Clang gives {clang_text}")
+                chosen, other, name = (r, g, "GCC") if fx.arrays_clang else (g, r, "Clang")
+                ot = expect_tokens(other)
+                other_text = "an error" if ot is None else "; ".join(f"{o} {kv}" for o, kv in ot)
+                comments.append(f"# {t}: GCC and Clang disagree; {name} gives {other_text}")
             per_target[t] = expect_tokens(chosen)
         groups = {}
         for t in TARGETS:
@@ -955,8 +984,8 @@ def run_all(fixtures, workdir):
             results = list(ex.map(lambda j: guarded(measure, j[0], j[1], j[2], workdir), jobs))
             failures = [r for r in results if isinstance(r, MeasureError)]
     if not failures:
-        failures = check_rejections(
-            fixtures, {(r["fixture"], r["target"], r["compiler"]): r for r in results})
+        by = {(r["fixture"], r["target"], r["compiler"]): r for r in results}
+        failures = check_rejections(fixtures, by) + check_array_lines(fixtures, by)
     if failures:
         for e in failures[:MAX_FAILURES_SHOWN]:
             print(f"measure-layout.py: {e}", file=sys.stderr)
