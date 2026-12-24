@@ -247,82 +247,6 @@ static void failRead(Evaluation *ev, bool evaluated, ConstProblem p, const Decl 
   SemaConst_record(ev, evaluated, p, &d, loc, NULL);
 }
 
-/// \param t A type.
-/// \return whether it is an array, structure or union type.
-static bool isAggregate(QualType t) {
-  TypeKind k = QualType_kind(t);
-  return k == TY_ARRAY || k == TY_STRUCT || k == TY_UNION;
-}
-
-/// Give \p r the value zero of \p type, as a hole of an initializer has it: a null pointer, or
-/// 0; a whole structure, union or array a value that is not computed.
-///
-/// \param ev The evaluation.
-/// \param type The type.
-/// \param r Receives the value.
-static void zeroValue(Evaluation *ev, QualType type, NodeResult *r) {
-  TypeTable *tt = ev->s->types;
-  r->hasValue = true;
-  TypeKind k = QualType_kind(type);
-  if (k == TY_POINTER || k == TY_BLOCK_POINTER) {
-    ConstAddress a;
-    ConstAddress_initNull(&a, k == TY_POINTER ? PointerType_pointee(type) : type);
-    ConstValue_initAddress(&r->value, type, &a);
-    return;
-  }
-  if (isAggregate(type)) {
-    ConstValue_initAggregate(&r->value, tt, type);
-    return;
-  }
-  ConstValue zero;
-  ConstValue_initInt(&zero, tt, TypeTable_builtin(tt, TY_INT), Int128_fromU64(0));
-  ConstDetail d;
-  SemaConst_startDetail(&d);
-  ConstValue_convert(tt, &zero, type, &r->value, &d);
-}
-
-Init *SemaConst_unbracedPart(Init *part) {
-  while (part && part->kind == INIT_LIST && QualType_kind(part->type) != TY_COMPLEX)
-    part = Init_slot(part, 0);
-  return part;
-}
-
-bool SemaConst_complexOfList(TypeTable *tt, const Init *list, QualType type, ConstValue *out) {
-  QualType partType = ComplexType_element(type);
-  ConstValue parts[2];
-  for (unsigned i = 0; i < 2; ++i) {
-    const Init *part =
-        SemaConst_unbracedPart(i < Init_entryCount(list) ? Init_slot(list, i) : NULL);
-    ConstDetail d;
-    SemaConst_startDetail(&d);
-    ConstValue zero;
-    ConstValue_initInt(&zero, tt, TypeTable_builtin(tt, TY_INT), Int128_fromU64(0));
-    const ConstValue *v = &zero;
-    if (part) {
-      if (part->kind != INIT_EXPR || !part->value)
-        return false;
-      v = part->value;
-      if (QualType_kind(part->type) == TY_COMPLEX) {
-        // The whole value, already converted to the list's type by the check of the list: only
-        // the sugar of the type changes.
-        assert(
-            QualType_isSame(QualType_unqualified(part->type), QualType_unqualified(type)) &&
-            "a complex part has the list's type");
-        *out = *v;
-        out->type = type;
-        return true;
-      }
-    }
-    if (ConstValue_convert(tt, v, partType, &parts[i], &d) != CONST_PROBLEM_NONE)
-      return false;
-  }
-  if (QualType_isRealFloatingType(partType))
-    ConstValue_initComplexFloat(out, tt, type, &parts[0].u.f, &parts[1].u.f);
-  else
-    ConstValue_initComplexInt(out, tt, type, parts[0].u.i, parts[1].u.i);
-  return true;
-}
-
 /// Make \p a, the address of an object, designate the subobject of it that entries \p from to
 /// \p n of a path designate in another object of its type.
 ///
@@ -547,23 +471,25 @@ static bool readInit(
       SemaConst_recordFailure(ev, evaluated, loc);
     return false;
   }
-  if (cur && cur->kind == INIT_LIST && !isAggregate(cur->type))
+  if (cur && cur->kind == INIT_LIST && !SemaConst_isAggregate(cur->type))
     cur = Init_slot(cur, 0);
   if (!cur) {
     if (i < n)
       // A hole holds the whole array of the element read: every element of it is zero.
       setRun(run, a, UINT64_MAX);
-    zeroValue(ev, type, r);
+    r->hasValue = true;
+    SemaConst_zeroValue(ev->s->types, type, &r->value);
     return false;
   }
-  if (cur->kind == INIT_EXPR && cur->value && !isAggregate(type)) {
+  if (cur->kind == INIT_EXPR && cur->value && !SemaConst_isAggregate(type)) {
     r->hasValue = true;
     r->value = *cur->value;
     r->value.type = type;
     return false;
   }
-  if (isAggregate(type) && (cur->kind != INIT_EXPR || cur->value)) {
-    zeroValue(ev, type, r);
+  if (SemaConst_isAggregate(type) && (cur->kind != INIT_EXPR || cur->value)) {
+    r->hasValue = true;
+    SemaConst_zeroValue(ev->s->types, type, &r->value);
     return false;
   }
   SemaConst_recordFailure(ev, evaluated, loc);
@@ -628,7 +554,7 @@ static bool readDecl(
     failRead(ev, evaluated, CONST_PROBLEM_VAR_INIT_WEAK, decl, loc);
     return false;
   }
-  if (isString || isAggregate(def->type))
+  if (isString || SemaConst_isAggregate(def->type))
     return readInit(ev, evaluated, init, a, type, loc, r, next, nextLoc, run);
   if (a->path || a->onePastTheEnd) {
     SemaConst_recordFailure(ev, evaluated, loc);
@@ -676,7 +602,7 @@ void SemaConst_readAddress(
       // Clang's rule for GCC: an element of a compound literal of an array type is read only if
       // the type is constant.
       const ConstCompoundLiteral *literal = cur.base.literal;
-      if (QualType_kind(literal->type) == TY_ARRAY && !isAggregate(type) &&
+      if (QualType_kind(literal->type) == TY_ARRAY && !SemaConst_isAggregate(type) &&
           !QualType_hasElementQual(literal->type, QUAL_CONST)) {
         ConstDetail d;
         SemaConst_startDetail(&d);

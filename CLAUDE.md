@@ -207,7 +207,8 @@ cmake --build cmake-build-debug --target gen-templates
   and reads of constant objects, `SemaConstBuiltin.c` the builtin calls the evaluator folds
   (bit operations, `fabs`, `fmax`, the classifications, `strcmp`, `memcmp`, the alignment
   builtins of addresses), `SemaConstCheck.c` each declaration context, static
-  initializers (Clang's isConstantInitializer()), `SemaConstType.c` alignments and variably
+  initializers (Clang's isConstantInitializer()), `SemaConstInit.c` the values of the nodes of an
+  initializer, `SemaConstType.c` alignments and variably
   modified types folded, `SemaConstInternal.h` what they share; the initializers: `Init`
   (`Init.h`, `Init.c`: the lists as written, and the typed initializer tree), `SemaInit.c`
   declarations' initializers, strings into arrays, compound literals, `SemaInitList.c` the check

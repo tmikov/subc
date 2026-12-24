@@ -705,6 +705,28 @@ static void testNotEvaluable(void) {
   TEST_ASSERT(ParserFixture_lookup(&f, "a")->invalid, "a is invalid");
   ParserFixture_done(&f);
   StringBuffer_done(&sb);
+
+  // A number that depends on one is not known, and a valid initializer; an address is an error.
+  ParserFixture_init(
+      &f,
+      target,
+      "struct S { int a, b[9]; }; int *p;\n"
+      "int isAligned = __builtin_is_aligned(16, (int)16.0L);\n"
+      "int ofUnknown = __builtin_is_aligned((int)16.0L, 16);\n"
+      "int ofPointer = __builtin_is_aligned(&p, (int)16.0L);\n"
+      "unsigned long offset = __builtin_offsetof(struct S, b[(int)1.0L]);\n"
+      "_Static_assert(((1.0L ? (void)0 : (void)1), 2) == 2, \"void\");\n"
+      "int **aligned = __builtin_align_up(&p, (int)16.0L);\n"
+      "int *chosen = 1.0L ? (int *)0 : (int *)4;\n"
+      "int *condition = (int)1.0L ?: (int *)4;\n");
+  ParserFixture_parse(&f);
+  ParserFixture_expectDiags(
+      &f,
+      "error 7:17 initializer element is not a compile-time constant / "
+      "error 8:15 initializer element is not a compile-time constant / "
+      "warning 9:28 pointer/integer type mismatch in conditional expression ('int' and 'int *') / "
+      "error 9:18 initializer element is not a compile-time constant");
+  ParserFixture_done(&f);
 }
 
 int test_sema_const_main(void) {

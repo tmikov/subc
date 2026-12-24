@@ -512,13 +512,14 @@ bool Sema_checkStaticInit(Sema *s, Init *init, bool cacheValues) {
       bool record = k == TY_STRUCT || k == TY_UNION;
       if (!record && k != TY_ARRAY) {
         // A scalar in braces (a complex number's parts): Clang evaluates the list, the culprit
-        // at its `{`.
+        // at its `{`. A part of a complex number must be a number, no address.
         for (uint64_t i = 0; i < Init_entryCount(n) && ok; ++i) {
           Init *value = SemaConst_unbracedPart(Init_entry(n, i, NULL, NULL));
           ConstValue v;
           if (!value || value->kind != INIT_EXPR)
             continue;
-          if (!evaluateRvalue(s, value->u.expr, &v)) {
+          if (!evaluateRvalue(s, value->u.expr, &v) ||
+              (k == TY_COMPLEX && v.kind == CONST_VALUE_ADDRESS)) {
             Sema_error(s, n->range.start, "initializer element is not a compile-time constant");
             ok = false;
           } else if (cacheValues) {
@@ -648,18 +649,8 @@ void Sema_cacheConstantObject(Sema *s, Decl *decl) {
   } else if (init->kind == INIT_LIST) {
     // A scalar in braces.
     init = Init_slot(init, 0);
-    if (!init) {
-      ConstValue zero;
-      ConstDetail d;
-      memset(&d, 0, sizeof(d));
-      ConstValue_initInt(&zero, s->types, TypeTable_builtin(s->types, TY_INT), Int128_fromU64(0));
-      ConstValue_convert(s->types, &zero, QualType_unqualified(decl->type), &v, &d);
-      if (k == TY_POINTER) {
-        ConstAddress a;
-        ConstAddress_initNull(&a, PointerType_pointee(decl->type));
-        ConstValue_initAddress(&v, QualType_unqualified(decl->type), &a);
-      }
-    }
+    if (!init)
+      SemaConst_zeroValue(s->types, QualType_unqualified(decl->type), &v);
   }
   if (init && (init->kind != INIT_EXPR || !evaluateRvalue(s, init->u.expr, &v))) {
     decl->u.var.constStatus = VAR_CONST_NOT_CONSTANT;
