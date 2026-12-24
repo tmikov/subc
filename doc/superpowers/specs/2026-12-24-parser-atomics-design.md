@@ -137,6 +137,16 @@ array. subc gives an array the alignment of its elements, as Clang does and as C
 layout tests record the difference from GCC. The same holds for GCC's treatment of a qualified
 typedef of an atomic type whose alignment was lowered: subc keeps the typedef's alignment.
 
+One more rule for arrays, on Linux. With `typedef int A aligned(16)` one `_Atomic(A)` has the size 4
+and the alignment 16 there, as in GCC, and no array can have such elements; yet GCC and Clang both
+accept `_Atomic(A) x[2]`, with 8 bytes aligned to 4 (GCC forgets the typedef's alignment, Clang never
+gave it to the atomic type). So where the size of `_Atomic(T)`, at most 16, is not a multiple of an
+alignment that a typedef gave `T`, the elements of an array are aligned as `_Atomic` of `T` without
+that typedef's alignment, by the table: 1 for a structure of 3 characters, 8 for one of 8. In the
+other cases Clang's error stays (`size of array element of type ... isn't a multiple of its
+alignment`): `T` above 16 bytes, and an `aligned` typedef of the atomic type itself. A single object,
+a member, `sizeof` and `_Alignof` of the element's type are not affected.
+
 ### Expressions
 
 An lvalue conversion of an atomic lvalue gives a value of the value type. It is a node, as today,
@@ -169,6 +179,8 @@ accepts it, and Clang 18 reports an error or changes the type. **subc does what 
 | an atomic type of an incomplete type | `_Atomic cannot be applied to incomplete type` |
 | `int p[_Atomic]` in a parameter | the `_Atomic` is dropped silently |
 | `void f(); void f(_Atomic char);`, invalid by 6.7.6.3p15 | accepted |
+| `void h(int n, int (*_Atomic p)[*]) {}`, invalid by 6.7.6.2p4 (`[*]` in a definition) | accepted |
+| `struct { char c; _Atomic struct { char a[3], b; }; }`, an anonymous atomic structure | the `_Atomic` is dropped silently: subc keeps its alignment on Linux, as GCC (size 8, alignment 4), and has Clang's layout on macOS (5 and 1); its members are reached as those of any anonymous structure |
 
 The third row follows defect report 423, which C17 took over: the value of a cast, and of a call,
 has the unqualified type (so `_Generic(f(), _Atomic int: 1, int: 2)` is 2, as in GCC). Errors
