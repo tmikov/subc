@@ -81,6 +81,11 @@ texts, `_Atomic cannot be applied to ...`:
 they are asked for, so it is complete when the wrapped type is. An object, a member or a `sizeof`
 that needs it complete gets the error the wrapped type would get.
 
+An atomic type is variably modified when the wrapped type is, whatever its size: `_Atomic(int
+(*)[n])` is allowed in a prototype and is Clang's `variably modified type declaration not allowed
+at file scope` elsewhere. Whatever rebuilds a type (a folded array bound, a composite type, added
+qualifiers on an array's elements) rebuilds the atomic type around the new wrapped type.
+
 In a parameter, `int p[_Atomic]` is an `_Atomic(int *)`, as C11 6.7.6.3p7 says.
 
 A bit-field cannot have an atomic type (6.7.2.1p5 leaves it to the implementation; both compilers
@@ -185,8 +190,9 @@ of side effects) are corrected in the same work.
 ### `<stdatomic.h>` and the macros
 
 The header is subc's own: neither glibc nor the macOS SDK has one. It is built on `__c11_atomic_*`
-as Clang's is, with every macro, type and function of C11 7.17, the functions declared as well as
-defined as macros. subc's other own headers are plain C11 for any compiler; **this one is not:**
+as Clang's is, with every macro, type and function of C11 7.17. The functions that are not generic
+(the fences and those on `atomic_flag`) are declared as well as defined as macros; the generic ones
+are macros alone, as 7.17.1p6 allows. subc's other own headers are plain C11 for any compiler; **this one is not:**
 only subc and Clang have those builtins. The check of the headers with the building compiler
 covers it when that compiler is Clang, and is without it for GCC.
 
@@ -204,8 +210,14 @@ say it is Clang.
   `#pragma pack`, `_Alignas` and arrays, measured with GCC and Clang, and their check through the
   parser and through the assertions the real compilers compile. The array exception is recorded
   where the comparison with GCC fails because of it, and nowhere else.
+- **The layout assertions go through atomic types** as through pointers and arrays: the size and
+  the alignment asserted are those of the atomic type, and the members of an unnamed structure
+  inside one (`typedef _Atomic(struct { char c; int i; }) A;`) are asserted on the wrapped
+  structure wherever a compiler lets them be named. A test checks which assertions are written,
+  not only that a compiler accepts them; what cannot be named is counted, as today.
 - **Types:** unit tests of the type table: uniqueness, the three functions of "What removes what",
-  compatibility and composites, completion after the atomic type was made, printing.
+  compatibility and composites, completion after the atomic type was made, variably modified
+  types and their rebuilding through several layers, printing.
 - **Typed trees:** the tree of each kind of access is asserted, not only accepted: a load, a
   store, each compound assignment, `++` and `--` before and after, a whole structure read,
   assigned and passed, an initialization, a builtin's arguments, a cast and a call; with the
