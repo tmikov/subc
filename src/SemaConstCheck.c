@@ -374,6 +374,8 @@ bool Sema_checkStaticInitializer(Sema *s, const Expr *init) {
         read = e;
         // fall through
       case CAST_NOOP:
+      case CAST_ATOMIC_TO_NON_ATOMIC:
+      case CAST_NON_ATOMIC_TO_ATOMIC:
       case CAST_TO_UNION:
       case CAST_NULL_TO_POINTER:
         e = e->u.cast.operand;

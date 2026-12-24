@@ -368,12 +368,12 @@ Expr *Sema_actOnSubscript(Sema *s, Expr *lhs, SMLoc lbracketLoc, Expr *rhs, SMRa
     Sema_error(s, base->range.start, "subscript of pointer to function type %T", elem);
     return NULL;
   }
-  if (QualType_kind(elem) != TY_VOID && !QualType_isComplete(elem)) {
+  if (!Sema_isVoidObject(elem) && !QualType_isComplete(elem)) {
     Sema_error(s, lbracketLoc, "subscript of pointer to incomplete type %T", elem);
     Sema_noteIncompleteType(s, elem);
     return NULL;
   }
-  if (QualType_kind(elem) == TY_VOID) {
+  if (Sema_isVoidObject(elem)) {
     SourceMgr_reportWarning(
         s->sm,
         lbracketLoc,
@@ -399,6 +399,26 @@ Expr *Sema_actOnSubscript(Sema *s, Expr *lhs, SMLoc lbracketLoc, Expr *rhs, SMRa
 /// The most members a name may be found through: the member and the anonymous members around it,
 /// each in braces of its own (the parser's bracket limit).
 #define MEMBER_PATH_MAX 260
+
+/// Report the access to a member of an atomic structure or union, undefined behavior (C11
+/// 6.5.2.3p5): Clang's error by default, in an evaluated expression. As in Clang, it is reported
+/// for any atomic type, whether the type it holds has members or not.
+///
+/// \param s The state.
+/// \param opLoc The `.` or `->`.
+/// \param type An atomic type, the type of what the access is to a member of.
+/// \return the type that \p type holds, without the qualifiers of \p type, which the member then
+///   does not have either, as in Clang.
+static QualType accessThroughAtomic(Sema *s, SMLoc opLoc, QualType type) {
+  if (Sema_isEvaluatedContext(s)) {
+    SourceMgr_reportWarning(
+        s->sm,
+        opLoc,
+        WARN_ATOMIC_ACCESS,
+        "accessing a member of an atomic structure or union is undefined behavior");
+  }
+  return QualType_valueType(type);
+}
 
 Expr *Sema_actOnMember(
     Sema *s,
@@ -428,10 +448,20 @@ Expr *Sema_actOnMember(
       return NULL;
     }
     recordType = Sema_pointee(s, base->type);
+    if (QualType_kind(recordType) == TY_ATOMIC) {
+      recordType = accessThroughAtomic(s, opLoc, recordType);
+      base = Sema_implicitCast(s, base, Sema_pointerTo(s, recordType), CAST_ATOMIC_TO_NON_ATOMIC);
+    }
   } else {
     if (!Sema_checkUnevaluatedOperand(s, base))
       return NULL;
     recordType = base->type;
+    if (QualType_kind(recordType) == TY_ATOMIC) {
+      ValueCategory category = base->category;
+      recordType = accessThroughAtomic(s, opLoc, recordType);
+      base = Sema_implicitCast(s, base, recordType, CAST_ATOMIC_TO_NON_ATOMIC);
+      base->category = category;
+    }
     if (QualType_kind(recordType) == TY_POINTER) {
       QualType pk = PointerType_pointee(recordType);
       if (QualType_kind(pk) == TY_STRUCT || QualType_kind(pk) == TY_UNION) {
@@ -582,7 +612,7 @@ Expr *Sema_actOnAddressOf(Sema *s, SMLoc opLoc, Expr *operand) {
       SourceMgr_reportError(s->sm, opLoc, "address of register variable requested");
       return NULL;
     }
-    if (QualType_kind(operand->type) == TY_VOID && !QualType_quals(operand->type)) {
+    if (Sema_isVoidObject(operand->type) && !QualType_quals(operand->type)) {
       SourceMgr_reportWarning(
           s->sm,
           opLoc,
@@ -605,7 +635,7 @@ Expr *Sema_actOnDeref(Sema *s, SMLoc opLoc, Expr *operand, bool addressOfOperand
     return NULL;
   }
   QualType t = Sema_pointee(s, operand->type);
-  if (QualType_kind(t) == TY_VOID && !addressOfOperand && !s->unevaluated) {
+  if (Sema_isVoidObject(t) && !addressOfOperand && !s->unevaluated) {
     Sema_warning(
         s,
         opLoc,
@@ -628,7 +658,9 @@ Expr *Sema_actOnIncDec(Sema *s, ExprOp op, SMRange opRange, Expr *operand) {
   bool postfix = op == EXPR_OP_POST_INC || op == EXPR_OP_POST_DEC;
   if (!Sema_checkUnevaluatedOperand(s, operand))
     return NULL;
-  QualType t = operand->type;
+  // The operand itself is updated, not read: its value only says what the operator does.
+  QualType t =
+      QualType_kind(operand->type) == TY_ATOMIC ? QualType_valueType(operand->type) : operand->type;
   TypeKind k = QualType_kind(t);
   if (!(QualType_isArithmeticType(t) || k == TY_POINTER)) {
     bool inc = op == EXPR_OP_PRE_INC || op == EXPR_OP_POST_INC;

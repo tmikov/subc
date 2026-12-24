@@ -709,6 +709,7 @@ static QualType arrayType(Sema *s, Declarator *d, const DeclChunk *c, QualType e
   Expr *size = c->u.array.size;
   if (!size)
     return TypeTable_array(tt, elem, ARRAY_BOUND_UNKNOWN, 0, NULL);
+  size = Sema_readIfAtomic(s, size);
   ConstValue v;
   switch (Sema_checkConstant(s, size, CONST_ARRAY_SIZE_FILE, &v)) {
   case CONST_STATUS_ICE:

@@ -36,8 +36,7 @@ void SemaConst_addressValue(NodeResult *r, QualType type, const ConstAddress *a)
 /// \return whether it has one (Clang's HandleSizeof()): not for an incomplete type or a variable
 ///   length array.
 static bool elementSize(QualType t, uint64_t *size) {
-  TypeKind k = QualType_kind(t);
-  if (k == TY_VOID || k == TY_FUNCTION) {
+  if (Sema_isVoidObject(t) || QualType_kind(t) == TY_FUNCTION) {
     *size = 1;
     return true;
   }
@@ -649,7 +648,7 @@ void SemaConst_readAddress(
     SMLoc loc,
     NodeResult *r,
     uint64_t *run) {
-  QualType type = QualType_unqualified(lvalueType);
+  QualType type = QualType_valueType(lvalueType);
   SemaConst_noValue(r);
   if (run)
     *run = 1;
@@ -727,9 +726,8 @@ void SemaConst_readLvalue(Evaluation *ev, const Expr *lvalue, bool evaluated, No
 /// \param evaluated Whether it is evaluated.
 /// \param a The address converted.
 static void bitCast(Evaluation *ev, const Expr *e, bool evaluated, ConstAddress *a) {
-  QualType from = e->u.cast.operand->type;
-  if (QualType_kind(e->type) == TY_POINTER &&
-      QualType_kind(PointerType_pointee(e->type)) == TY_VOID)
+  QualType from = e->u.cast.operand->type, to = QualType_valueType(e->type);
+  if (QualType_kind(to) == TY_POINTER && QualType_kind(PointerType_pointee(to)) == TY_VOID)
     return;
   ConstDetail d;
   SemaConst_startDetail(&d);
@@ -755,18 +753,19 @@ static void
 pointerToInteger(Evaluation *ev, const Expr *e, bool evaluated, ConstAddress a, NodeResult *r) {
   TypeTable *tt = ev->s->types;
   unsigned pointerBits = TypeTable_target(tt)->pointerSize * 8u;
+  QualType type = QualType_valueType(e->type);
   if (a.baseKind != CONST_BASE_NONE) {
-    if (integerWidth(tt, e->type) != pointerBits) {
+    if (integerWidth(tt, type) != pointerBits) {
       SemaConst_recordFailure(ev, evaluated, SemaConst_exprLoc(e));
       return;
     }
     ConstAddress_invalidate(&a);
-    SemaConst_addressValue(r, e->type, &a);
+    SemaConst_addressValue(r, type, &a);
     return;
   }
   uint64_t value = pointerBits >= 64 ? a.offset : a.offset & ((UINT64_C(1) << pointerBits) - 1);
   r->hasValue = true;
-  ConstValue_initInt(&r->value, tt, e->type, Int128_fromU64(value));
+  ConstValue_initInt(&r->value, tt, type, Int128_fromU64(value));
 }
 
 /// \param r A result.
@@ -807,8 +806,10 @@ bool SemaConst_addressCast(
   TypeTable *tt = ev->s->types;
   CastKind k = e->u.cast.castKind;
   const Expr *operand = e->u.cast.operand;
+  // The evaluation has the values of atomic types with the types those hold.
+  QualType type = QualType_valueType(e->type);
   bool operandAddress = a->hasValue && a->value.kind == CONST_VALUE_ADDRESS;
-  if (k != CAST_LVALUE_TO_RVALUE && QualType_isArithmeticType(e->type) &&
+  if (k != CAST_LVALUE_TO_RVALUE && QualType_isArithmeticType(type) &&
       QualType_isArithmeticType(operand->type) && !operandAddress)
     return false;
   SemaConst_noValue(r);
@@ -829,13 +830,13 @@ bool SemaConst_addressCast(
     return true;
   case CAST_NULL_TO_POINTER:
     ConstAddress_initNull(
-        &addr, QualType_kind(e->type) == TY_POINTER ? PointerType_pointee(e->type) : e->type);
-    SemaConst_addressValue(r, e->type, &addr);
+        &addr, QualType_kind(type) == TY_POINTER ? PointerType_pointee(type) : type);
+    SemaConst_addressValue(r, type, &addr);
     return true;
   case CAST_INTEGRAL_TO_POINTER:
     if (operandAddress)
-      SemaConst_addressValue(r, e->type, &addr);
-    else if (!SemaConst_integerToPointer(r, tt, &a->value, e->type))
+      SemaConst_addressValue(r, type, &addr);
+    else if (!SemaConst_integerToPointer(r, tt, &a->value, type))
       break;
     return true;
   default:
@@ -851,29 +852,29 @@ bool SemaConst_addressCast(
   case CAST_ARRAY_TO_POINTER_DECAY: {
     ConstProblem p = ConstAddress_decay(ev->s->alloc, &addr, operand->type, &d);
     SemaConst_record(ev, evaluated, p, &d, SemaConst_exprLoc(e), NULL);
-    SemaConst_addressValue(r, e->type, &addr);
+    SemaConst_addressValue(r, type, &addr);
     return true;
   }
   case CAST_FUNCTION_TO_POINTER_DECAY:
   case CAST_BUILTIN_FN_TO_FN_PTR:
   case CAST_NOOP:
-    SemaConst_addressValue(r, e->type, &addr);
+    SemaConst_addressValue(r, type, &addr);
     return true;
   case CAST_BITCAST:
     bitCast(ev, e, evaluated, &addr);
-    SemaConst_addressValue(r, e->type, &addr);
+    SemaConst_addressValue(r, type, &addr);
     return true;
   case CAST_POINTER_TO_BOOLEAN:
   case CAST_INTEGRAL_TO_BOOLEAN:
-    truthValue(r, tt, e->type, &addr);
+    truthValue(r, tt, type, &addr);
     return true;
   case CAST_POINTER_TO_INTEGRAL:
     pointerToInteger(ev, e, evaluated, addr, r);
     return true;
   case CAST_INTEGRAL:
     // Kept only by a conversion to an integer of the same width.
-    if (integerWidth(tt, e->type) == integerWidth(tt, operand->type))
-      SemaConst_addressValue(r, e->type, &addr);
+    if (integerWidth(tt, type) == integerWidth(tt, operand->type))
+      SemaConst_addressValue(r, type, &addr);
     return true;
   default:
     // An integer is needed (Clang's EvaluateInteger()).

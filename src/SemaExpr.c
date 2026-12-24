@@ -126,7 +126,7 @@ static bool isUnusedQuiet(const Expr *e) {
   // A volatile object is read; a `volatile void` lvalue is not converted to a value, and Clang
   // says so (see Sema_warnUnusedLeft()).
   if (e->category == VALUE_LVALUE && (QualType_quals(e->type) & QUAL_VOLATILE) &&
-      QualType_kind(e->type) != TY_VOID)
+      !Sema_isVoidObject(e->type))
     return true;
   switch (e->kind) {
   case EXPR_PAREN:

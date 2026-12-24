@@ -402,6 +402,15 @@ Expr *Sema_actOnGnuConditional(Sema *s, Expr *cond, SMLoc questionLoc, SMLoc col
 /// \return \p e, or its conversion.
 Expr *Sema_convertToBool(Sema *s, Expr *e);
 
+/// The value of an operand that is an atomic object, where a declaration needs an integer: Clang
+/// converts the size of an array and the value of an enumerator before it looks at their type.
+///
+/// \param s The state.
+/// \param e An expression (must not be NULL).
+/// \return the value read from \p e, of the type the atomic type holds, or \p e if it has no
+///   atomic type.
+Expr *Sema_readIfAtomic(Sema *s, Expr *e);
+
 /// A cast `(T)e` (C11 6.5.4) to `void`, a scalar type, or (GNU) a structure or union of the
 /// operand's type or a union with a member of it. The operand takes its default conversions; the
 /// node has the type without its qualifiers, as in Clang, and the cast kind Clang gives it; the

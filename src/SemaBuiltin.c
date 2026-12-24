@@ -135,10 +135,10 @@ bool Sema_checkCustomBuiltinCall(
   return args[0] != NULL;
 }
 
-/// \param t The type of the operand of `__builtin_classify_type`, converted.
-/// \return GCC's class of the type.
+/// \param t The type of the operand of `__builtin_classify_type`, not converted.
+/// \return GCC's class of the type; of an atomic type, the class of the type it holds.
 static int classifyType(QualType t) {
-  switch (QualType_kind(t)) {
+  switch (QualType_kind(QualType_valueType(t))) {
   case TY_VOID:
     return 0;
   case TY_BOOL:
@@ -594,7 +594,8 @@ Expr *Sema_actOnVaArg(Sema *s, SMLoc kwLoc, Expr *list, QualType type, SMLoc end
     return NULL;
   }
   SMRange range = {kwLoc, end};
-  Expr *e = Expr_create(s->alloc, EXPR_VA_ARG, QualType_unqualified(type), range, kwLoc);
+  // A value, which has no atomic type.
+  Expr *e = Expr_create(s->alloc, EXPR_VA_ARG, QualType_valueType(type), range, kwLoc);
   e->u.vaArg.list = list;
   return Sema_finishExpr(e);
 }

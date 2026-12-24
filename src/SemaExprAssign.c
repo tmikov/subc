@@ -132,7 +132,7 @@ static AssignResult pointerAssignment(Sema *s, QualType lhs, QualType rhs) {
 }
 
 AssignResult Sema_assignmentConstraints(Sema *s, QualType to, QualType from, CastKind *kind) {
-  QualType lt = canonicalUnqualified(to), rt = canonicalUnqualified(from);
+  QualType lt = canonicalUnqualified(QualType_valueType(to)), rt = canonicalUnqualified(from);
   TypeKind lk = QualType_kind(lt), rk = QualType_kind(rt);
   *kind = CAST_NOOP;
   if (QualType_isSame(lt, rt))
@@ -235,6 +235,9 @@ static bool convertsSimply(QualType from, QualType to) {
 /// \param to A canonical type.
 /// \return whether it does.
 static bool convertsImplicitly(Sema *s, QualType from, QualType to) {
+  // An atomic object converts as the value read from it, to the value a parameter holds.
+  from = QualType_valueType(from);
+  to = QualType_valueType(to);
   if (QualType_isArithmeticType(from) && QualType_isArithmeticType(to))
     return true;
   CastKind kind;
@@ -592,6 +595,27 @@ resolveOverloadByTarget(Sema *s, QualType to, Expr *from, const Expr *ovl, const
 // ---------------------------------------------------------------------------------------------
 // The conversion
 
+/// Convert the value of an assignment conversion that was checked. The value of an object of
+/// atomic type is converted to the type it holds first, as for an object of that type; but the
+/// conversions that Clang only accepts with a diagnostic are, as in Clang, one conversion to the
+/// atomic type.
+///
+/// \param s The state.
+/// \param from The value, after its default conversions.
+/// \param to The type of the object.
+/// \param result What Sema_assignmentConstraints() gave.
+/// \param kind The kind of the conversion it gave.
+/// \return the value converted to the unqualified \p to.
+static Expr *convertAssigned(Sema *s, Expr *from, QualType to, AssignResult result, CastKind kind) {
+  QualType dst = QualType_unqualified(to), value = QualType_valueType(to);
+  if (result != ASSIGN_COMPATIBLE)
+    return Sema_implicitCast(s, from, dst, kind);
+  if (QualType_isArithmeticType(value) && QualType_isArithmeticType(from->type) &&
+      !QualType_isSame(from->type, value))
+    kind = Sema_prepareScalarCast(s, &from, value);
+  return Sema_implicitStore(s, from, dst, kind);
+}
+
 /// Clang's CheckTransparentUnionArgumentConstraints(): an argument of a parameter of a
 /// transparent union type initializes the first member that takes it: a pointer member a null
 /// pointer constant or a `void *`, any member a value its assignment constraints accept.
@@ -614,10 +638,7 @@ static Expr *transparentUnionArgument(Sema *s, QualType to, Expr *from) {
     }
     CastKind kind;
     if (!converted && Sema_assignmentConstraints(s, mt, from->type, &kind) == ASSIGN_COMPATIBLE) {
-      Expr *e = from;
-      if (QualType_isArithmeticType(mt) && QualType_isArithmeticType(e->type))
-        kind = Sema_prepareScalarCast(s, &e, QualType_unqualified(mt));
-      converted = Sema_implicitCast(s, e, QualType_unqualified(mt), kind);
+      converted = convertAssigned(s, from, mt, ASSIGN_COMPATIBLE, kind);
     }
     if (converted) {
       Expr *u = Expr_create(
@@ -649,8 +670,8 @@ Expr *Sema_checkAssignment(Sema *s, QualType to, Expr *from, const AssignSite *s
       return NULL;
   }
   QualType dst = QualType_unqualified(to);
-  TypeKind dk = QualType_kind(dst);
-  // A null pointer constant becomes any pointer.
+  TypeKind dk = QualType_kind(QualType_valueType(to));
+  // A null pointer constant becomes any pointer, an atomic one too, in one conversion.
   if (dk == TY_POINTER || dk == TY_BLOCK_POINTER) {
     NullPointerKind npk = Sema_nullPointerKind(s, from);
     if (npk != NULL_POINTER_NONE) {
@@ -676,11 +697,7 @@ Expr *Sema_checkAssignment(Sema *s, QualType to, Expr *from, const AssignSite *s
   }
   if (!diagnoseAssignment(s, result, site, to, src, ovl ? from : original, false, NULL, 0))
     return NULL;
-  if (QualType_isSame(from->type, dst))
-    return from;
-  if (QualType_isArithmeticType(dst) && QualType_isArithmeticType(from->type))
-    kind = Sema_prepareScalarCast(s, &from, dst);
-  return Sema_implicitCast(s, from, dst, kind);
+  return convertAssigned(s, from, to, result, kind);
 }
 
 const char *Sema_argumentFixText(Sema *s, const Expr *arg, QualType from, QualType to) {
@@ -742,7 +759,8 @@ Expr *Sema_actOnAssign(Sema *s, ExprOp op, SMLoc opLoc, Expr *lhs, Expr *rhs) {
     return NULL;
   Sema_checkArrayAccess(s, lhs);
   Sema_checkArrayAccess(s, rhs);
-  QualType type = QualType_unqualified(lhs->type);
+  // The type of the value the object gets (C11 6.5.16p3), of an atomic object the type it holds.
+  QualType type = QualType_valueType(lhs->type);
   QualType computeType = {NULL, 0};
   AssignSite site = {ASSIGN_ASSIGNING, opLoc, NULL, NULL};
   if (op == EXPR_OP_ASSIGN) {

@@ -286,12 +286,25 @@ bool Sema_foldBuiltinCall(
 /// \return \p e, or its conversion.
 Expr *Sema_implicitCast(Sema *s, Expr *e, QualType to, CastKind kind);
 
+/// The implicit conversion of \p e to the type of an object it is stored in: to \p to, or for an
+/// atomic type first to the type it holds, with \p kind, then to the atomic type.
+///
+/// \param s The state.
+/// \param e A value (must not be NULL).
+/// \param to The type of the object, unqualified.
+/// \param kind What the conversion to the type of the value does.
+/// \return \p e, or its conversion.
+Expr *Sema_implicitStore(Sema *s, Expr *e, QualType to, CastKind kind);
+
 /// The conversions every operand takes where its value is used (Clang's
 /// DefaultFunctionArrayLvalueConversion()): a function designator to a pointer to the function,
 /// an array to a pointer to its first element, the value of an lvalue (its qualifiers
-/// dropped). A reference to an overload set is Clang's error `reference to overloaded function
-/// could not be resolved; did you mean to call it?` with a note at each candidate, a builtin
-/// function not called `builtin functions must be directly called`.
+/// dropped). A value of atomic type, read from an atomic object or a member of a value, is then
+/// converted to the type it holds (an lvalue of type `_Atomic void`, of which nothing can be
+/// read, to `void`): no converted operand has an atomic type. A reference to an overload set is
+/// Clang's error `reference to overloaded function could not be resolved; did you mean to call it?`
+/// with a note at each candidate, a builtin function not called `builtin functions must be directly
+/// called`.
 ///
 /// \param s The state.
 /// \param e An expression, or NULL.
@@ -686,6 +699,13 @@ static inline SMLoc Sema_exprLoc(const Expr *e) {
 /// \return that built-in type.
 static inline QualType Sema_builtinType(Sema *s, TypeKind kind) {
   return TypeTable_builtin(s->types, kind);
+}
+
+/// \param t A type.
+/// \return whether it is `void` or the atomic type of `void`. Clang does not have the latter; GCC
+///   treats it as `void` where a pointer to it is dereferenced, subscripted or added to.
+static inline bool Sema_isVoidObject(QualType t) {
+  return QualType_kind(QualType_valueType(t)) == TY_VOID;
 }
 
 /// \param s The state.

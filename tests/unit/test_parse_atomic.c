@@ -39,6 +39,10 @@ static const char kPrelude[] =
     "int f(int, ...);\n"
     "int *g(int *);\n"
     "void take(struct S, union U, int *, double, _Atomic int, _Atomic(int *));\n"
+    "struct Fixed { const int a; struct { const _Atomic(int) m; } b[2]; };\n"
+    "typedef union { {T} m; long i; } Either __attribute__((transparent_union));\n"
+    "int either(Either), overloaded({T}) __attribute__((overloadable));\n"
+    "int overloaded(struct S *) __attribute__((overloadable));\n"
     "extern {T} x, at[3];\n"
     "extern const {T} c;\n"
     "extern {T} same({T}), old();\n";
@@ -60,11 +64,13 @@ static const char *const kTypes[] = {
     "_Atomic(enum E)",
     "_Atomic(int *)",
     "_Atomic(void *)",
+    "_Atomic(const struct Fixed *)",
     "_Atomic(Function)",
     "_Atomic(ToAtomic)",
     "_Atomic(ToArray)",
     "_Atomic(struct S)",
     "_Atomic(union U)",
+    "_Atomic(struct Fixed)",
     "_Atomic(struct F)",
     "_Atomic(__builtin_va_list)",
     "_Atomic(void)",
@@ -86,6 +92,8 @@ static const char *const kPlaces[] = {
     "struct { int field : ({e}); } bits{n};\n",
     "enum { constant{n} = ({e}) };\n",
     "_Static_assert(({e}), \"\");\n",
+    "int evaluated{n} = __builtin_choose_expr(1, 1, {e});\n",
+    "int discarded{n} = ((void)({e}), 1);\n",
 };
 
 /// The expressions of one object, each used in every place.
@@ -139,6 +147,27 @@ static const char *const kExprs[] = {
     "{x} ?: 1",
     "n ? {x} : (void)0",
     "({x}, 1)",
+    "((void)0, {x}).a",
+    "{x} ?: {x}",
+    "1 ?: {x}",
+    "({x} = {x}) ? 1 : 2",
+    "({x} = {x}).a",
+    "({x} += 1) - {x}",
+    "!{x} == 2",
+    "{x} & 1 == 2",
+    "{x} < 1 < 2",
+    "sizeof({x}) / sizeof({x}[0])",
+    // Updates of members, of elements and through pointers.
+    "{x}.a = 1",
+    "{x}.a++",
+    "{x}.m += 1",
+    "{x}.bits = 9",
+    "at->a -= 1",
+    "at->m--",
+    "++at->bits",
+    "at[1] = at[0]",
+    "at[1] *= 2",
+    "*at = same(*at)",
     // Casts.
     "(char){x}",
     "(_Bool){x}",
@@ -229,6 +258,22 @@ static const char *const kExprs[] = {
     "same(1)",
     "same(&n)",
     "same({x}).a",
+    "same({x}).m + 1",
+    "same({x}).a = 1",
+    "same({x}) = 1",
+    "same({x})++",
+    "same({x}) + same({x})",
+    "same({x})()",
+    "same({x})->a",
+    "same({x})[1]",
+    "_Generic(same({x}), {T}: 1, int: 2, default: 3)",
+    "either({x})",
+    "either(1)",
+    "either((void *)0)",
+    "overloaded({x})",
+    "overloaded(at)",
+    "overloaded(&s)",
+    "overloaded(s)",
     "*same({x})",
     "&same({x})",
     "old({x})",

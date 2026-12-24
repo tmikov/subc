@@ -149,7 +149,7 @@ static const Expr *childAt(const Expr *e, unsigned i) {
 ///   rvalue, which Clang's evaluator refuses at once, without its operands).
 static bool isVoidValue(const EvalFrame *f) {
   const Expr *e = f->e;
-  return !f->addressed && QualType_kind(e->type) == TY_VOID &&
+  return !f->addressed && Sema_isVoidObject(e->type) &&
       (e->kind == EXPR_SUBSCRIPT || (e->kind == EXPR_UNARY && e->u.unary.op == EXPR_OP_DEREF));
 }
 
@@ -443,9 +443,15 @@ static void conditionalNode(
 static void
 castNode(Evaluation *ev, const Expr *e, bool evaluated, const NodeResult *a, NodeResult *r) {
   TypeTable *tt = ev->s->types;
+  CastKind k = e->u.cast.castKind;
+  if (k == CAST_ATOMIC_TO_NON_ATOMIC || k == CAST_NON_ATOMIC_TO_ATOMIC) {
+    // The value here is of the type the atomic type holds already.
+    *r = *a;
+    return;
+  }
   if (SemaConst_addressCast(ev, e, evaluated, a, r))
     return;
-  switch (e->u.cast.castKind) {
+  switch (k) {
   case CAST_NOOP:
   case CAST_INTEGRAL:
   case CAST_INTEGRAL_TO_BOOLEAN:

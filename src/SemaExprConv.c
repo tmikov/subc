@@ -115,7 +115,7 @@ static void checkSubscript(Sema *s, const Expr *sub, bool allowOnePastEnd) {
       return;
     uint64_t size = ArrayType_size(at);
     // An element of another size than the array's: the bound in elements of that size.
-    uint64_t es = QualType_kind(effective) == TY_VOID || QualType_kind(effective) == TY_FUNCTION
+    uint64_t es = Sema_isVoidObject(effective) || QualType_kind(effective) == TY_FUNCTION
         ? 1
         : QualType_sizeOf(effective);
     uint64_t as = QualType_sizeOf(elem);
@@ -562,9 +562,10 @@ static void checkImplicitConversion(Sema *s, const Expr *e, QualType t, SMLoc ct
 static bool checkBitFieldAssignment(Sema *s, const RecordMember *bf, const Expr *value, SMLoc loc) {
   if (QualType_kind(bf->type) == TY_BOOL || bf->bitWidth <= 0)
     return false;
+  // Of an atomic object, whose value is read by a conversion, Clang says nothing.
   const Expr *original = ignoreParenImpCasts(value);
   ConstValue v;
-  if (!Sema_foldConstant(s, original, &v))
+  if (!QualType_isIntegerType(original->type) || !Sema_foldConstant(s, original, &v))
     return false;
   Int128 val = ConstValue_int(&v);
   bool valSigned = TypeTable_isSignedInteger(s->types, original->type);

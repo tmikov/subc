@@ -72,6 +72,12 @@ Expr *Sema_implicitCast(Sema *s, Expr *e, QualType to, CastKind kind) {
   return Sema_finishExpr(c);
 }
 
+Expr *Sema_implicitStore(Sema *s, Expr *e, QualType to, CastKind kind) {
+  e = Sema_implicitCast(s, e, QualType_valueType(to), kind);
+  return QualType_kind(to) == TY_ATOMIC ? Sema_implicitCast(s, e, to, CAST_NON_ATOMIC_TO_ATOMIC)
+                                        : e;
+}
+
 // ---------------------------------------------------------------------------------------------
 // The default conversions
 
@@ -96,9 +102,18 @@ Expr *Sema_defaultConversion(Sema *s, Expr *e) {
     QualType elem = ArrayType_element(e->type);
     return Sema_implicitCast(s, e, Sema_pointerTo(s, elem), CAST_ARRAY_TO_POINTER_DECAY);
   }
+  QualType value = QualType_valueType(e->type);
+  if (k == TY_ATOMIC && QualType_kind(value) == TY_VOID)
+    return Sema_implicitCast(s, e, value, CAST_TO_VOID);
   if (e->category == VALUE_LVALUE && k != TY_VOID)
-    return Sema_implicitCast(s, e, QualType_unqualified(e->type), CAST_LVALUE_TO_RVALUE);
+    e = Sema_implicitCast(s, e, QualType_unqualified(e->type), CAST_LVALUE_TO_RVALUE);
+  if (k == TY_ATOMIC)
+    e = Sema_implicitCast(s, e, value, CAST_ATOMIC_TO_NON_ATOMIC);
   return e;
+}
+
+Expr *Sema_readIfAtomic(Sema *s, Expr *e) {
+  return QualType_kind(e->type) == TY_ATOMIC ? Sema_defaultConversion(s, e) : e;
 }
 
 Expr *Sema_usualUnaryConversion(Sema *s, Expr *e) {
@@ -166,7 +181,8 @@ typedef enum ScalarClass {
   SCALAR_FLOATING_COMPLEX,
 } ScalarClass;
 
-/// \param t A scalar type.
+/// \param t A scalar type, not an atomic one: the type of a value (or, of an operand that a
+///   constraint rejects later, any other type, taken for an integer one).
 /// \return its class.
 static ScalarClass scalarClass(QualType t) {
   switch (QualType_kind(t)) {
@@ -184,6 +200,7 @@ static ScalarClass scalarClass(QualType t) {
     return QualType_isRealFloatingType(ComplexType_element(t)) ? SCALAR_FLOATING_COMPLEX
                                                                : SCALAR_INTEGRAL_COMPLEX;
   default:
+    assert(QualType_kind(t) != TY_ATOMIC && "the type of a value");
     return SCALAR_INTEGRAL;
   }
 }
@@ -391,7 +408,11 @@ warnPointerIntegerCast(Sema *s, SMLoc lparenLoc, const Expr *operand, QualType f
 Expr *Sema_actOnCast(Sema *s, SMLoc lparenLoc, QualType type, Expr *operand) {
   if (!operand)
     return NULL;
-  QualType to = QualType_unqualified(type);
+  // The result has the type of a value, which an atomic type is not (C17 6.5.4p5); Clang's
+  // diagnostics name that type too.
+  QualType written = type, to = QualType_valueType(type);
+  if (QualType_kind(type) == TY_ATOMIC)
+    type = to;
   TypeKind k = QualType_kind(to);
   CastKind kind;
   if (k == TY_ARRAY || k == TY_FUNCTION) {
@@ -455,6 +476,6 @@ Expr *Sema_actOnCast(Sema *s, SMLoc lparenLoc, QualType type, Expr *operand) {
   Expr *e = Expr_create(s->alloc, EXPR_CAST, to, range, lparenLoc);
   e->u.cast.castKind = kind;
   e->u.cast.operand = operand;
-  e->u.cast.writtenType = type;
+  e->u.cast.writtenType = written;
   return Sema_finishExpr(e);
 }
