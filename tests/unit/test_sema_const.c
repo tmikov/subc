@@ -718,14 +718,18 @@ static void testNotEvaluable(void) {
       "_Static_assert(((1.0L ? (void)0 : (void)1), 2) == 2, \"void\");\n"
       "int **aligned = __builtin_align_up(&p, (int)16.0L);\n"
       "int *chosen = 1.0L ? (int *)0 : (int *)4;\n"
-      "int *condition = (int)1.0L ?: (int *)4;\n");
+      "int *condition = (int)1.0L ?: (int *)4;\n"
+      "enum { K = __builtin_offsetof(struct S, b[(int)1.0L]) };\n");
   ParserFixture_parse(&f);
   ParserFixture_expectDiags(
       &f,
       "error 7:17 initializer element is not a compile-time constant / "
       "error 8:15 initializer element is not a compile-time constant / "
       "warning 9:28 pointer/integer type mismatch in conditional expression ('int' and 'int *') / "
-      "error 9:18 initializer element is not a compile-time constant");
+      "error 9:18 initializer element is not a compile-time constant / "
+      "error 10:12 constant expression cannot be evaluated on this host / "
+      "note 10:43 cannot compute a value of type 'long double' on this host, whose format for it "
+      "differs from the target's");
   ParserFixture_done(&f);
 }
 
