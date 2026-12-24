@@ -424,7 +424,7 @@ static bool takesNoreturn(DeclKind kind, QualType type) {
 /// \param s The state.
 /// \param a The attribute.
 /// \param value Receives its alignment.
-/// \return false after an error.
+/// \return false after an error, or if its operand uses an invalid declaration.
 static bool alignedValue(Sema *s, const Attr *a, unsigned *value) {
   if (a->argCount > 1) {
     SourceMgr_reportError(s->sm, a->loc, "'%s' attribute takes no more than 1 argument", nameOf(a));
@@ -435,8 +435,10 @@ static bool alignedValue(Sema *s, const Attr *a, unsigned *value) {
     return true;
   }
   if (!a->u.align.expr) {
-    SourceMgr_reportError(
-        s->sm, a->u.align.stringLoc, "'%s' attribute requires integer constant", nameOf(a));
+    if (a->u.align.stringLoc) {
+      SourceMgr_reportError(
+          s->sm, a->u.align.stringLoc, "'%s' attribute requires integer constant", nameOf(a));
+    }
     return false;
   }
   return Sema_checkAlignment(s, a->u.align.expr, a->loc, false, value);

@@ -173,8 +173,10 @@ SMRange Parser_consume(Parser *p) {
     return range;
   }
   if ((tok->kind == CTOK_INT_CONST || tok->kind == CTOK_FLOAT_CONST) &&
-      (tok->flags & CTOKEN_FLAG_ERROR))
+      (tok->flags & CTOKEN_FLAG_ERROR)) {
     ++p->badNumbers_;
+    Parser_fail(p);
+  }
   int kind = consumeRaw(p)->kind;
   // A closer without an opener does not make the depth negative, as Clang's counts do not.
   if (kind == TOK_RPAREN || kind == TOK_RBRACKET || kind == TOK_RBRACE) {
@@ -195,6 +197,25 @@ bool Parser_tryConsume(Parser *p, int kind) {
 
 void Parser_errorExpected(Parser *p, const char *what) {
   SourceMgr_reportError(p->sm_, Parser_tokLoc(p), "expected %s", what);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Expressions without a tree
+
+unsigned Parser_mark(const Parser *p) {
+  return SourceMgr_getErrorCount(p->sm_) - SourceMgr_getPromotedCount(p->sm_) + p->markOffset_;
+}
+
+bool Parser_failed(const Parser *p, unsigned mark) {
+  return p->cutOff_ || Parser_mark(p) != mark;
+}
+
+void Parser_recover(Parser *p, unsigned mark) {
+  p->markOffset_ += mark - Parser_mark(p);
+}
+
+void Parser_fail(Parser *p) {
+  ++p->markOffset_;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -252,6 +273,12 @@ bool Parser_openBracket(Parser *p, ParserBracket *br) {
 
 bool Parser_closeBracket(Parser *p, const ParserBracket *br) {
   return Parser_endBracket(p, br) == BRACKET_CLOSED;
+}
+
+void Parser_closeBracketAnyway(Parser *p, const ParserBracket *br) {
+  unsigned mark = Parser_mark(p);
+  Parser_closeBracket(p, br);
+  Parser_recover(p, mark);
 }
 
 BracketEnd Parser_endBracket(Parser *p, const ParserBracket *br) {
