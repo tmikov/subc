@@ -100,7 +100,7 @@ void Parser_synthesizeKeyword(Parser *p, const char *name, SMRange range);
 /// Parse a cast-expression (C11 6.5.4), the current token its first.
 ///
 /// \param p The parser.
-/// \return the expression, or NULL after an error.
+/// \return the expression, or NULL if there is none (see Parser_failed()).
 Expr *Parser_parseCastExpression(Parser *p);
 
 /// Make the current token a synthesized `;` (Clang's recovery after a structure, union or
@@ -116,6 +116,44 @@ void Parser_synthesizeSemi(Parser *p);
 /// \param p The parser.
 /// \param what What was expected, as Clang spells it: `')'`, `identifier or '('`.
 void Parser_errorExpected(Parser *p, const char *what);
+
+// ---------------------------------------------------------------------------------------------
+// Expressions without a tree (Parser.c)
+
+/// Mark where the parse of an expression, an initializer or a type name starts, for
+/// Parser_failed().
+///
+/// \param p The parser.
+/// \return the mark.
+unsigned Parser_mark(const Parser *p);
+
+/// Tell apart the two reasons for which the functions that parse an expression (or an
+/// initializer, or a type name) give none:
+/// - an error in it was reported: the caller skips what follows, where Clang does;
+/// - it uses a declaration that is invalid, which is not reported again (see
+///   Sema_actOnIdentifier()): Clang has an expression there, whose type it does not know. The
+///   caller goes on as after a valid one, so that the syntax errors after it are reported, and
+///   makes nothing of what it parses.
+///
+/// \param p The parser.
+/// \param mark What Parser_mark() gave before the expression.
+/// \return whether the expression is an error: one was reported since \p mark (a warning promoted
+///   to an error is none), but for those Parser_recover() took back, or Parser_fail() was called,
+///   or the parse was cut off.
+bool Parser_failed(const Parser *p, unsigned mark);
+
+/// Take back the errors since \p mark: the expression they are in goes on as a valid one, as
+/// after a missing `)` or `:`, or an identifier replaced by its typo correction.
+///
+/// \param p The parser.
+/// \param mark What Parser_mark() gave before them.
+void Parser_recover(Parser *p, unsigned mark);
+
+/// Make the expression being parsed an error for Parser_failed(), when what makes it one is not
+/// reported, or was reported before.
+///
+/// \param p The parser.
+void Parser_fail(Parser *p);
 
 // ---------------------------------------------------------------------------------------------
 // Brackets (Parser.c)
@@ -152,6 +190,13 @@ bool Parser_openBracket(Parser *p, ParserBracket *br);
 /// \param br The bracket.
 /// \return whether the closer was the current token.
 bool Parser_closeBracket(Parser *p, const ParserBracket *br);
+
+/// Parser_closeBracket() for a bracket whose construct is used all the same without its closer:
+/// the error is not one of the expression it is in (see Parser_failed()).
+///
+/// \param p The parser.
+/// \param br The bracket.
+void Parser_closeBracketAnyway(Parser *p, const ParserBracket *br);
 
 /// What Parser_endBracket() found.
 typedef enum BracketEnd {
@@ -320,7 +365,7 @@ void Parser_beginTypeName(Parser *p, ParsedTypeName *tn);
 /// \param p The parser.
 /// \param tn The parse.
 /// \param type Receives the type.
-/// \return false if the type name is invalid.
+/// \return false if the type name is invalid (see Parser_failed()).
 bool Parser_endTypeName(Parser *p, ParsedTypeName *tn, QualType *type);
 
 /// Drop the derivations of a declarator from the stack.
@@ -395,13 +440,13 @@ bool Parser_parseUnevaluatedString(Parser *p, StringBuffer *out);
 /// Parse an assignment-expression (C11 6.5.16).
 ///
 /// \param p The parser.
-/// \return the expression, or NULL after an error.
+/// \return the expression, or NULL if there is none (see Parser_failed()).
 Expr *Parser_parseAssignmentExpression(Parser *p);
 
 /// Parse a constant-expression (C11 6.6): a conditional-expression.
 ///
 /// \param p The parser.
-/// \return the expression, or NULL after an error.
+/// \return the expression, or NULL if there is none (see Parser_failed()).
 Expr *Parser_parseConstantExpression(Parser *p);
 
 /// Parse and skip a block literal (`^{...}`, `^(params){...}`, `^type{...}`), the current token
@@ -436,7 +481,7 @@ Expr *Parser_blockLiteral(Parser *p);
 /// the `}`. A missing `}` is Clang's `expected '}'` with its note (see Parser_closeBracket()).
 ///
 /// \param p The parser.
-/// \return the list, or NULL after an error (reported).
+/// \return the list, or NULL if there is none (see Parser_failed()).
 InitList *Parser_parseBraceInitializer(Parser *p);
 
 /// Parse the brace-enclosed initializer of a compound literal, the current token being the `{`
@@ -448,7 +493,7 @@ InitList *Parser_parseBraceInitializer(Parser *p);
 /// \param typeOk Whether the type name is valid; after an error in it, the initializer is
 ///   parsed and nothing is made.
 /// \param lparen The `(` of the type name.
-/// \return the compound literal, or NULL after an error.
+/// \return the compound literal, or NULL if there is none (see Parser_failed()).
 Expr *Parser_parseCompoundLiteral(Parser *p, QualType type, bool typeOk, SMLoc lparen);
 
 // ---------------------------------------------------------------------------------------------
@@ -460,23 +505,24 @@ Expr *Parser_parseCompoundLiteral(Parser *p, QualType type, bool typeOk, SMLoc l
 /// and skipped (see Parser_blockLiteral()).
 ///
 /// \param p The parser.
-/// \return the expression, or NULL after an error.
+/// \return the expression, or NULL if there is none (see Parser_failed()).
 Expr *Parser_parsePostfixExpression(Parser *p);
 
 /// Parse a parenthesized expression, the current token being its `(`; a `{` after it is a GNU
 /// statement expression, reported as Clang reports it at file scope and skipped to the `)`.
 ///
 /// \param p The parser.
-/// \return the expression (EXPR_PAREN), or NULL after an error.
+/// \return the expression (EXPR_PAREN), or NULL if there is none (see Parser_failed()).
 Expr *Parser_parseParenExpression(Parser *p);
 
 /// Parse the postfix operators after an operand, as many as follow: subscripts, calls, `.` and
-/// `->`, `++` and `--`. After an operand with an error (NULL), they are parsed and nothing is
+/// `->`, `++` and `--`. After an operand that gave no expression, they are parsed and nothing is
 /// made of them.
 ///
 /// \param p The parser.
 /// \param e The operand, or NULL.
-/// \return the expression, or NULL after an error.
-Expr *Parser_parsePostfixOperators(Parser *p, Expr *e);
+/// \param mark What Parser_mark() gave before the operand.
+/// \return the expression, or NULL if there is none (see Parser_failed()).
+Expr *Parser_parsePostfixOperators(Parser *p, Expr *e, unsigned mark);
 
 #endif // PARSERINTERNAL_H

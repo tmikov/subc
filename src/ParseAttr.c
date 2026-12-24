@@ -38,7 +38,8 @@ static bool isStringArgument(Parser *p) {
 ///
 /// \param p The parser.
 /// \param a The attribute.
-/// \return false after an error in an expression (reported).
+/// \return false after an error in an expression (reported); one that gave none otherwise (see
+///   Parser_failed()) counts as an argument.
 static bool parseExpressionArguments(Parser *p, Attr *a) {
   do {
     SMLoc loc = Parser_tokLoc(p);
@@ -46,15 +47,16 @@ static bool parseExpressionArguments(Parser *p, Attr *a) {
     if (isStringArgument(p)) {
       Parser_consume(p);
     } else {
-      unsigned bad = p->badNumbers_;
+      unsigned bad = p->badNumbers_, mark = Parser_mark(p);
       e = Parser_parseAssignmentExpression(p);
       // A malformed constant (reported) makes Clang's expression invalid.
-      if (!e || p->badNumbers_ != bad)
+      if ((!e && Parser_failed(p, mark)) || p->badNumbers_ != bad)
         return false;
+      loc = NULL;
     }
     if (a->argCount++ == 0 && a->kind == ATTR_ALIGNED) {
       a->u.align.expr = e;
-      a->u.align.stringLoc = e ? NULL : loc;
+      a->u.align.stringLoc = loc;
     }
   } while (Parser_tryConsume(p, TOK_COMMA));
   return true;

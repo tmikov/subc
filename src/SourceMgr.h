@@ -287,6 +287,8 @@ struct SourceMgr {
 
   /// Number of errors reported, including warnings promoted to errors.
   unsigned int errorCount_;
+  /// Number of warnings among \c errorCount_.
+  unsigned int promotedCount_;
   /// Number of warnings reported.
   unsigned int warningCount_;
   /// Number of fatal errors reported.
@@ -713,6 +715,14 @@ void SourceMgr_setDiagnosticStream(SourceMgr *sm, FILE *stream);
 ///   by the diagnostic limit, but not fatal errors nor anything silenced after a fatal
 ///   error. The count stops at UINT_MAX.
 unsigned int SourceMgr_getErrorCount(const SourceMgr *sm);
+
+/// Get the count of warnings promoted to errors: by their kind, by their state or by
+/// `-pedantic-errors`.
+///
+/// \param sm The SourceMgr (must not be NULL)
+/// \return Number of errors in SourceMgr_getErrorCount() that are warnings. The count stops at
+///   UINT_MAX.
+unsigned int SourceMgr_getPromotedCount(const SourceMgr *sm);
 
 /// Get warning count.
 ///

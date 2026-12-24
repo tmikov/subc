@@ -150,12 +150,13 @@ static COMPILER_NEVER_INLINE void parseAtomicSpecifier(Parser *p, DeclSpec *ds) 
   if (!Parser_openBracket(p, &br))
     return;
   QualType t;
+  unsigned mark = Parser_mark(p);
   ParsedTypeName *tn = FixedSizePool_alloc(&p->frames_);
   beginTypeName(p, tn, true);
   SMLoc valueLoc = DeclSpec_typeLoc(&tn->ds);
   bool ok = Parser_endTypeName(p, tn, &t);
   FixedSizePool_free(&p->frames_, tn);
-  if (!ok) {
+  if (!ok && Parser_failed(p, mark)) {
     if (!Parser_skipUntil(p, TOK_RPAREN, 0, PARSER_SKIP_STOP_AT_SEMI))
       Parser_abandonBracket(p, &br);
     return;
@@ -163,6 +164,12 @@ static COMPILER_NEVER_INLINE void parseAtomicSpecifier(Parser *p, DeclSpec *ds) 
   if (Parser_endBracket(p, &br) == BRACKET_LEFT_OPEN)
     return;
   range.end = p->prevEnd_;
+  if (!ok) {
+    // Invalid without a message, a type specifier with an error in Clang too.
+    Parser_fail(p);
+    Sema_declSpecType(p->sema_, ds, TST_ERROR, (QualType){NULL, 0}, range);
+    return;
+  }
   Sema_declSpecType(p->sema_, ds, TST_ATOMIC, t, range);
   // Used only if `_Atomic( )` is the type specifier.
   ds->valueLoc = valueLoc;
@@ -195,6 +202,9 @@ static COMPILER_NEVER_INLINE void parseTypeof(Parser *p, DeclSpec *ds) {
     Expr *e = Parser_parseParenExpression(p);
     Sema_setUnevaluated(p->sema_, depth);
     t = Sema_actOnTypeofExpr(p->sema_, e, lparenLoc);
+    // Clang's type specifier is an error then, also where nothing is reported.
+    if (!t.type)
+      Parser_fail(p);
     range.end = p->prevEnd_;
     Sema_declSpecType(p->sema_, ds, t.type ? TST_TYPEOF : TST_ERROR, t, range);
     return;
@@ -216,6 +226,8 @@ static COMPILER_NEVER_INLINE void parseTypeof(Parser *p, DeclSpec *ds) {
     Expr *e = Parser_parseCompoundLiteral(p, t, ok, br.openLoc);
     Sema_setUnevaluated(p->sema_, depth);
     t = Sema_actOnTypeofExpr(p->sema_, e, br.openLoc);
+    if (!t.type)
+      Parser_fail(p);
     range.end = p->prevEnd_;
     Sema_declSpecType(p->sema_, ds, t.type ? TST_TYPEOF : TST_ERROR, t, range);
     return;
@@ -223,6 +235,8 @@ static COMPILER_NEVER_INLINE void parseTypeof(Parser *p, DeclSpec *ds) {
   range.end = p->prevEnd_;
   if (ok)
     t = TypeTable_typeof(p->sema_->types, t);
+  else
+    Parser_fail(p);
   Sema_declSpecType(p->sema_, ds, ok ? TST_TYPEOF : TST_ERROR, t, range);
 }
 
@@ -388,7 +402,7 @@ COMPILER_ALWAYS_INLINE void parseArraySuffix(Parser *p, Declarator *d) {
   } else {
     // The bound is evaluated, also in the type name of `sizeof`.
     unsigned unevaluated = Sema_setUnevaluated(p->sema_, 0);
-    unsigned bad = p->badNumbers_;
+    unsigned bad = p->badNumbers_, mark = Parser_mark(p);
     c.u.array.size = Parser_parseAssignmentExpression(p);
     Sema_setUnevaluated(p->sema_, unevaluated);
     // A malformed constant (reported) makes Clang's bound invalid; alone, it leaves the array
@@ -406,12 +420,16 @@ COMPILER_ALWAYS_INLINE void parseArraySuffix(Parser *p, Declarator *d) {
     }
     if (!c.u.array.size) {
       d->invalid = true;
+      if (!Parser_failed(p, mark)) {
+        Parser_closeBracketAnyway(p, &br);
+        return;
+      }
       Parser_skipUntil(p, TOK_RBRACKET, 0, PARSER_SKIP_STOP_AT_SEMI);
       Parser_abandonBracket(p, &br);
       return;
     }
   }
-  Parser_closeBracket(p, &br);
+  Parser_closeBracketAnyway(p, &br);
   c.end = p->prevEnd_;
   ParserStack_push(&p->chunks_, &c, sizeof(c));
 }

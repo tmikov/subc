@@ -75,6 +75,10 @@ typedef struct Parser {
   /// The number of malformed numeric constants consumed (flagged CTOKEN_FLAG_ERROR once
   /// converted): Clang's expression with one is invalid.
   unsigned badNumbers_;
+  /// What is added to the number of errors reported to give Parser_mark(): it changes with an
+  /// expression that is an error without one more report, and takes back the errors after which
+  /// an expression goes on as a valid one.
+  unsigned markOffset_;
   /// The end of the file, given after a cut-off.
   CToken eof_;
   /// Whether the current token is \c synthSemi_ (see Parser_synthesizeSemi()).
@@ -171,7 +175,8 @@ void Parser_parseTranslationUnit(Parser *p);
 /// Parse an expression (C11 6.5.17), as the parser does where the grammar has one.
 ///
 /// \param p The parser (must not be NULL).
-/// \return the expression, or NULL after an error.
+/// \return the expression, or NULL after an error, or if it uses an invalid declaration (which is
+///   not reported again).
 Expr *Parser_parseExpression(Parser *p);
 
 /// Parse a type name (C11 6.7.7), as the parser does in a cast or `sizeof`.
