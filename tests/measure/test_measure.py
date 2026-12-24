@@ -350,6 +350,7 @@ struct S packed
 end
 object o atomic:struct:S alignas(32)
 object p atomic:ptr
+object q[3][2] atomic:int aligned(16)
 """)
     for line in [
         "/* fixture f */\ntypedef _Atomic(int) T __attribute__((aligned(16)));\n",
@@ -358,6 +359,8 @@ object p atomic:ptr
         "  _Atomic(T) t[2][3] __attribute__((aligned(2)));",
         "_Alignas(32) _Atomic(struct S) o;",
         "_Atomic(void *) p;",
+        "_Atomic(int) q[3][2] __attribute__((aligned(16)));",
+        "  sizeof(q), /* object q.size */",
     ]:
         check(line in out, f"generated C: {line!r}", out)
 
@@ -383,6 +386,9 @@ def case_bad_fixtures(c: Case) -> None:
     expect_bad_fixture(c, "fixture f\nstruct S\n  struct\n    int x\n  end packed align[2]\nend\n",
                        "line 5: a member may not be named 'align'")
     expect_bad_fixture(c, "fixture f\nobject o atomic:itn\n", "line 2: unknown type 'itn'")
+    expect_bad_fixture(c, "fixture f\nobject o[] int\n", "line 2: object NAME[DIM]... TYPE")
+    expect_bad_fixture(c, "fixture f\nobject o[2 int\n", "line 2: object NAME[DIM]... TYPE")
+    expect_bad_fixture(c, "fixture f\ntypedef T[2] int\n", "line 2: typedef NAME TYPE")
     expect_bad_fixture(c, "fixture f\nobject o atomic:atomic:int\n",
                        "line 2: unknown type 'atomic:atomic:int'")
     expect_bad_fixture(c, "fixture f\narrays gcc\n", "line 2: `arrays clang`, once in a fixture")

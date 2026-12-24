@@ -59,7 +59,9 @@ Fixture format (one item per line, '#' starts a comment, tokens separated by bla
                                enum __attribute__((packed)) TAG { TAG_0 = V0, ... }
                                __attribute__((aligned(N)))
   typedef NAME TYPE [ATTR...]  typedef TYPE NAME ATTRS;
-  object NAME TYPE [ATTR...]   an object at file scope (measured: sizeof, __alignof__)
+  object NAME[DIM]... TYPE [ATTR...]
+                               an object at file scope (measured: sizeof, __alignof__); DIM is a
+                               number
   struct TAG [ATTR...]         open a record definition (attributes on the definition: C puts
   union TAG [ATTR...]          them after `struct`); members follow, one per line, closed by
   end                          'end'
@@ -333,8 +335,10 @@ def parse_fixtures(text):
                 raise FixtureError(f"{where}: `arrays clang`, once in a fixture")
             fx.arrays_clang = True
         elif kw in ("typedef", "object"):
-            if len(toks) < 3 or not re.match(r"^[A-Za-z_]\w*$", toks[1]):
-                raise FixtureError(f"{where}: {kw} NAME TYPE [ATTR...]")
+            nm = NAME_RE.match(toks[1]) if len(toks) >= 3 else None
+            if not nm or "[]" in toks[1] or (kw == "typedef" and nm.group(2)):
+                dims = "[DIM]..." if kw == "object" else ""
+                raise FixtureError(f"{where}: {kw} NAME{dims} TYPE [ATTR...]")
             ty = check_type(toks[2], fx, where)
             fx.items.append((kw, toks[1], ty, split_attrs(toks[3:], where)))
             if kw == "typedef":
@@ -455,8 +459,9 @@ def gen_c(fx):
             meas.append((f"typedef {name}.size", f"sizeof({name})"))
             meas.append((f"typedef {name}.align", f"_Alignof({name})"))
         elif kind == "object":
-            _, name, ty, attrs = item
-            lines.append(f"{c_alignas(attrs)}{c_type(ty)} {name}{c_attrs(attrs)};")
+            _, declarator, ty, attrs = item
+            name = declarator.split("[", 1)[0]
+            lines.append(f"{c_alignas(attrs)}{c_type(ty)} {declarator}{c_attrs(attrs)};")
             meas.append((f"object {name}.size", f"sizeof({name})"))
             meas.append((f"object {name}.align", f"__alignof__({name})"))
         elif kind == "record":

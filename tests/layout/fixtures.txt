@@ -2011,6 +2011,47 @@ struct S
   char d
 end
 
+# Arrays of a type that a typedef aligns to more than its size: the elements lose that alignment,
+# in GCC too, though a single object keeps it.
+fixture atomic_arrays_over_aligned
+struct C3
+  char a[3]
+end
+typedef A16 int aligned(16)
+typedef S3 struct:C3 aligned(8)
+object a[2] atomic:A16
+object s[3][2] atomic:S3
+struct A
+  char c
+  atomic:A16 x[2]
+end
+struct S
+  char c
+  atomic:S3 x[2]
+end
+
+# The same where `_Atomic` aligns the type: GCC forgets that as well.
+fixture atomic_arrays_over_aligned_records
+arrays clang
+struct C8
+  char a[8]
+end
+struct C16
+  char a[16]
+end
+typedef S8 struct:C8 aligned(16)
+typedef S16 struct:C16 aligned(32)
+object s[2] atomic:S8
+object t[2] atomic:S16
+struct S
+  char c
+  atomic:S8 x[2]
+end
+struct T
+  char c
+  atomic:S16 x[2]
+end
+
 # Arrays of a type that `_Atomic` aligns.
 fixture atomic_arrays_records
 arrays clang

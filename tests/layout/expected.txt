@@ -2623,6 +2623,70 @@ expect arm64-apple-macos,x86_64-apple-macos struct:S size=20 align=4 c=0 x=4 d=1
 # x86_64-linux-gnu: GCC and Clang disagree; Clang gives struct:C3 size=3 align=1 a=0; struct:S size=20 align=4 c=0 x=4 d=16
 # aarch64-linux-gnu: GCC and Clang disagree; Clang gives struct:C3 size=3 align=1 a=0; struct:S size=20 align=4 c=0 x=4 d=16
 
+fixture atomic_arrays_over_aligned
+struct C3
+  char a[3]
+end
+typedef A16 int aligned(16)
+typedef S3 struct:C3 aligned(8)
+object a[2] atomic:A16
+object s[3][2] atomic:S3
+struct A
+  char c
+  atomic:A16 x[2]
+end
+struct S
+  char c
+  atomic:S3 x[2]
+end
+expect x86_64-linux-gnu,aarch64-linux-gnu struct:C3 size=3 align=1 a=0
+expect x86_64-linux-gnu,aarch64-linux-gnu typedef:A16 size=4 align=16
+expect x86_64-linux-gnu,aarch64-linux-gnu typedef:S3 size=3 align=8
+expect x86_64-linux-gnu,aarch64-linux-gnu object:a size=8 align=4
+expect x86_64-linux-gnu,aarch64-linux-gnu object:s size=18 align=1
+expect x86_64-linux-gnu,aarch64-linux-gnu struct:A size=12 align=4 c=0 x=4
+expect x86_64-linux-gnu,aarch64-linux-gnu struct:S size=7 align=1 c=0 x=1
+expect arm64-apple-macos,x86_64-apple-macos struct:C3 size=3 align=1 a=0
+expect arm64-apple-macos,x86_64-apple-macos typedef:A16 size=4 align=16
+expect arm64-apple-macos,x86_64-apple-macos typedef:S3 size=3 align=8
+expect arm64-apple-macos,x86_64-apple-macos object:a size=8 align=4
+expect arm64-apple-macos,x86_64-apple-macos object:s size=24 align=4
+expect arm64-apple-macos,x86_64-apple-macos struct:A size=12 align=4 c=0 x=4
+expect arm64-apple-macos,x86_64-apple-macos struct:S size=12 align=4 c=0 x=4
+# x86_64-linux-gnu: GCC and Clang disagree; Clang gives struct:C3 size=3 align=1 a=0; typedef:A16 size=4 align=16; typedef:S3 size=3 align=8; object:a size=8 align=4; object:s size=24 align=4; struct:A size=12 align=4 c=0 x=4; struct:S size=12 align=4 c=0 x=4
+# aarch64-linux-gnu: GCC and Clang disagree; Clang gives struct:C3 size=3 align=1 a=0; typedef:A16 size=4 align=16; typedef:S3 size=3 align=8; object:a size=8 align=4; object:s size=24 align=4; struct:A size=12 align=4 c=0 x=4; struct:S size=12 align=4 c=0 x=4
+
+fixture atomic_arrays_over_aligned_records
+arrays clang
+struct C8
+  char a[8]
+end
+struct C16
+  char a[16]
+end
+typedef S8 struct:C8 aligned(16)
+typedef S16 struct:C16 aligned(32)
+object s[2] atomic:S8
+object t[2] atomic:S16
+struct S
+  char c
+  atomic:S8 x[2]
+end
+struct T
+  char c
+  atomic:S16 x[2]
+end
+expect x86_64-linux-gnu,aarch64-linux-gnu,arm64-apple-macos,x86_64-apple-macos struct:C8 size=8 align=1 a=0
+expect x86_64-linux-gnu,aarch64-linux-gnu,arm64-apple-macos,x86_64-apple-macos struct:C16 size=16 align=1 a=0
+expect x86_64-linux-gnu,aarch64-linux-gnu,arm64-apple-macos,x86_64-apple-macos typedef:S8 size=8 align=16
+expect x86_64-linux-gnu,aarch64-linux-gnu,arm64-apple-macos,x86_64-apple-macos typedef:S16 size=16 align=32
+expect x86_64-linux-gnu,aarch64-linux-gnu,arm64-apple-macos,x86_64-apple-macos object:s size=16 align=8
+expect x86_64-linux-gnu,aarch64-linux-gnu,arm64-apple-macos,x86_64-apple-macos object:t size=32 align=16
+expect x86_64-linux-gnu,aarch64-linux-gnu,arm64-apple-macos,x86_64-apple-macos struct:S size=24 align=8 c=0 x=8
+expect x86_64-linux-gnu,aarch64-linux-gnu,arm64-apple-macos,x86_64-apple-macos struct:T size=48 align=16 c=0 x=16
+# x86_64-linux-gnu: GCC and Clang disagree; GCC gives struct:C8 size=8 align=1 a=0; struct:C16 size=16 align=1 a=0; typedef:S8 size=8 align=16; typedef:S16 size=16 align=32; object:s size=16 align=1; object:t size=32 align=1; struct:S size=17 align=1 c=0 x=1; struct:T size=33 align=1 c=0 x=1
+# aarch64-linux-gnu: GCC and Clang disagree; GCC gives struct:C8 size=8 align=1 a=0; struct:C16 size=16 align=1 a=0; typedef:S8 size=8 align=16; typedef:S16 size=16 align=32; object:s size=16 align=1; object:t size=32 align=1; struct:S size=17 align=1 c=0 x=1; struct:T size=33 align=1 c=0 x=1
+
 fixture atomic_arrays_records
 arrays clang
 struct I2
