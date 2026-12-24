@@ -187,6 +187,10 @@ accepts it, and Clang 18 reports an error or changes the type. **subc does what 
 | `void f(); void f(_Atomic char);`, invalid by 6.7.6.3p15 | accepted |
 | `void h(int n, int (*_Atomic p)[*]) {}`, invalid by 6.7.6.2p4 (`[*]` in a definition) | accepted |
 | `struct { char c; _Atomic struct { char a[3], b; }; }`, an anonymous atomic structure | the `_Atomic` is dropped silently: subc keeps its alignment on Linux, as GCC (size 8, alignment 4), and has Clang's layout on macOS (5 and 1); its members are reached as those of any anonymous structure |
+| assignment to an atomic structure with a `const` member, which is not a modifiable lvalue (6.3.2.1p1) | accepted: subc has the error of the plain structure |
+| `f().m`, a member of atomic type of a structure that is a value | the value has the atomic type, as in the third row |
+| an `_Atomic float` argument in the `...` or without a prototype (6.5.2.2p6) | passed as `float`, not promoted to `double` |
+| `+`, `-`, `*`, `[]`, `&` on an `_Atomic void *` | `_Atomic void` is refused: subc treats it as `void *`, as GCC does |
 
 The third row follows defect report 423, which C17 took over: the value of a cast, and of a call,
 has the unqualified type (so `_Generic(f(), _Atomic int: 1, int: 2)` is 2, as in GCC). Errors
