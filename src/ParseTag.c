@@ -370,15 +370,16 @@ static COMPILER_NEVER_INLINE void parseFixedType(Parser *p, TagHead *head, SMLoc
     Sema_declSpecType(p->sema_, ds, TST_ERROR, (QualType){NULL, 0}, (SMRange){loc, loc});
   }
   Sema_checkTypeNameSpecifiers(p->sema_, ds);
-  QualType type = Sema_declSpecToType(p->sema_, ds, ds->range.start);
+  bool invalid = false;
+  QualType type = Sema_declSpecToType(p->sema_, ds, ds->range.start, &invalid);
   SourceMgr_reportWarning(
       p->sm_,
       colonLoc,
       WARN_FIXED_ENUM_EXTENSION,
       "enumeration types with a fixed underlying type are a Clang extension");
   head->fixed = true;
-  head->fixedType = QualType_unqualified(type);
-  head->fixedLoc = ds->range.start;
+  head->fixedType = invalid ? TypeTable_builtin(p->sema_->types, TY_INT) : type;
+  head->fixedLoc = DeclSpec_typeLoc(ds);
   FixedSizePool_free(&p->frames_, ds);
 }
 

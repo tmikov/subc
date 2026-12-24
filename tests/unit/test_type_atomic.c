@@ -683,7 +683,61 @@ static void testDeep(void) {
   SemaFixture_done(&f);
 }
 
+/// Check the type that the qualifier `_Atomic` makes.
+///
+/// \param f The fixture.
+/// \param t The type it is applied to.
+/// \param quals The qualifiers the atomic type has (QUAL_*).
+/// \param expected Its spelling, with the quotes.
+static void
+expectAtomicQualified(SemaFixture *f, QualType t, unsigned quals, const char *expected) {
+  QualType a = TypeTable_atomicQualified(&f->tt, t);
+  TEST_ASSERT(QualType_kind(a) == TY_ATOMIC, "an atomic type");
+  TEST_ASSERT(a.quals == quals && QualType_quals(a) == quals, "the qualifiers are on it");
+  TEST_ASSERT(QualType_quals(AtomicType_value(a)) == 0, "and not on the wrapped type");
+  expectQuoted(a, expected);
+}
+
+/// `_Atomic` as a qualifier: the qualifiers of the type, a typedef's too, go on the atomic type;
+/// the typedef names go with them only where they name the qualifiers.
+static void testAtomicQualified(void) {
+  for (size_t i = 0; i < 4; ++i) {
+    SemaFixture f;
+    SemaFixture_init(&f, kTargetNames[i], "");
+    QualType intT = builtin(&f, TY_INT);
+    QualType t = SemaFixture_typedef(&f, "T", intT, 0);
+    QualType ct = SemaFixture_typedef(&f, "CT", constOf(intT), 0);
+    QualType vct = SemaFixture_typedef(&f, "VCT", QualType_withQuals(ct, QUAL_VOLATILE), 0);
+    expectAtomicQualified(&f, intT, 0, "'_Atomic(int)'");
+    expectAtomicQualified(&f, constOf(intT), QUAL_CONST, "'const _Atomic(int)'");
+    expectAtomicQualified(&f, t, 0, "'_Atomic(T)'");
+    expectAtomicQualified(&f, ct, QUAL_CONST, "'const _Atomic(int)'");
+    expectAtomicQualified(&f, vct, QUAL_CONST | QUAL_VOLATILE, "'const volatile _Atomic(int)'");
+    QualType a = constOf(TypeTable_atomic(&f.tt, t));
+    TEST_ASSERT(
+        QualType_equals(TypeTable_atomicQualified(&f.tt, a), a), "an atomic type stays as it is");
+    SemaFixture_done(&f);
+  }
+}
+
+/// The type of a parameter written as an array with `_Atomic` in the brackets.
+static void testAtomicBrackets(void) {
+  SemaFixture f;
+  SemaFixture_init(&f, kTargetNames[0], "");
+  QualType ints = arrayOf(&f, constOf(builtin(&f, TY_INT)), 3);
+  expectQuoted(TypeTable_paramType(&f.tt, ints, 0, true), "'_Atomic(const int *)'");
+  expectQuoted(
+      TypeTable_paramType(&f.tt, ints, QUAL_CONST | QUAL_RESTRICT, true),
+      "'const _Atomic(const int *)'");
+  expectQuoted(
+      TypeTable_paramType(&f.tt, ints, QUAL_CONST | QUAL_RESTRICT, false),
+      "'const int *const restrict'");
+  SemaFixture_done(&f);
+}
+
 int test_type_atomic_main(void) {
+  testAtomicQualified();
+  testAtomicBrackets();
   testUnique();
   testAlignedValue();
   testUnqualifiedAndValue();

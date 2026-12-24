@@ -526,7 +526,7 @@ unaryNode(Evaluation *ev, const Expr *e, bool evaluated, const NodeResult *a, No
 /// \param r Receives its result.
 static void traitNode(Evaluation *ev, const Expr *e, bool evaluated, NodeResult *r) {
   QualType t = e->u.trait.argType;
-  TypeKind k = QualType_kind(t);
+  TypeKind k = QualType_kind(QualType_valueType(t));
   uint64_t value = 1;
   r->ice = ICE_YES;
   r->hasValue = true;

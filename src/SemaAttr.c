@@ -732,13 +732,13 @@ static void checkUnusedAttrs(Sema *s, const AttrList *list) {
     if (a->kind == ATTR_UNKNOWN) {
       SourceMgr_reportWarning(
           s->sm, a->loc, WARN_UNKNOWN_ATTRIBUTE, "unknown attribute '%s' ignored", nameOf(a));
-    } else if (a->kind != ATTR_ALIGNAS && !(a->info->flags & ATTR_FLAG_TYPE)) {
+    } else if (a->kind == ATTR_ALIGNAS || !(a->info->flags & ATTR_FLAG_TYPE)) {
       SourceMgr_reportWarning(
           s->sm,
           a->loc,
           WARN_ATTRIBUTE_NOT_ON_DECL,
           "'%s' attribute ignored when parsing type",
-          nameOf(a));
+          a->kind == ATTR_ALIGNAS ? "_Alignas" : nameOf(a));
     }
   }
 }

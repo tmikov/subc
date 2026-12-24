@@ -26,14 +26,6 @@ static SMRange declRange(const DeclSpec *ds, const Declarator *d) {
   return r;
 }
 
-/// \param ds The specifiers.
-/// \param d The declarator.
-/// \return where the type of the declarator is reported missing: its name, or the start of the
-///   specifiers for an abstract one.
-static SMLoc declLoc(const DeclSpec *ds, const Declarator *d) {
-  return d->ident ? d->nameRange.start : ds->range.start;
-}
-
 /// Record on \p decl what the specifiers say beside the type.
 ///
 /// \param decl The declaration.
@@ -150,20 +142,6 @@ static void checkVarSpecifiers(Sema *s, DeclSpec *ds, Declarator *d) {
   }
 }
 
-/// \param ds The specifiers.
-/// \return where the type specifiers start (Clang's DeclSpec::getTypeSpecStartLoc()): the first
-///   of the type keyword or name, `short` or `long`, `signed` or `unsigned`, `_Complex`; NULL if
-///   none is written.
-static SMLoc typeSpecStart(const DeclSpec *ds) {
-  const SMLoc locs[] = {ds->typeLoc, ds->widthLoc, ds->signLoc, ds->complexLoc};
-  SMLoc first = NULL;
-  for (size_t i = 0; i < sizeof(locs) / sizeof(locs[0]); ++i) {
-    if (locs[i] && (!first || locs[i] < first))
-      first = locs[i];
-  }
-  return first;
-}
-
 /// \param t The type of a parameter of `main` after the first.
 /// \return whether it is what Clang's CheckMain() takes there: `char **` with any qualifiers at
 ///   the top, or with `const` alone at any of the three levels.
@@ -219,7 +197,7 @@ static bool checkMain(Sema *s, const DeclSpec *ds, const Declarator *d, QualType
   bool valid = true;
   QualType ret = QualType_canonical(FunctionType_return(type));
   if (QualType_kind(ret) != TY_INT || QualType_quals(ret)) {
-    SMLoc loc = typeSpecStart(ds);
+    SMLoc loc = DeclSpec_typeSpecStart(ds);
     SourceMgr_reportError(s->sm, loc ? loc : d->nameRange.start, "'main' must return 'int'");
     valid = false;
   }
@@ -323,10 +301,13 @@ static bool isMain(const Ident *id) {
 
 /// \param t A type.
 /// \return whether it is, or has among the types it is derived from through pointers and
-///   arrays, an array of `[*]` bound.
+///   arrays, atomic or not, an array of `[*]` bound.
 static bool hasStarArray(QualType t) {
   for (;;) {
     switch (QualType_kind(t)) {
+    case TY_ATOMIC:
+      t = AtomicType_value(t);
+      continue;
     case TY_POINTER:
       t = PointerType_pointee(t);
       continue;
@@ -413,7 +394,8 @@ Sema_actOnDeclarator(Sema *s, const DeclSpec *spec, Declarator *d, DefKind def, 
   }
   d->overloadable =
       AttrList_has(&ds.attrs, ATTR_OVERLOADABLE) || AttrList_has(&d->attrs, ATTR_OVERLOADABLE);
-  QualType type = Sema_typeForDeclarator(s, Sema_declSpecToType(s, &ds, declLoc(&ds, d)), d);
+  QualType base = Sema_declSpecToType(s, &ds, d->nameRange.start, &d->invalid);
+  QualType type = Sema_typeForDeclarator(s, base, d);
   const DeclChunk *fn = d->chunkCount && d->chunks[0].kind == CHUNK_FUNCTION ? &d->chunks[0] : NULL;
   DeclKind kind = ds.storageClass == SC_TYPEDEF ? DECL_TYPEDEF
       : QualType_kind(type) == TY_FUNCTION      ? DECL_FUNCTION
@@ -437,7 +419,8 @@ Sema_actOnDeclarator(Sema *s, const DeclSpec *spec, Declarator *d, DefKind def, 
     Sema_checkAlignasUnderalignment(s, &attrs, type);
   if (valid && !foldFileScopeType(s, kind, d, &type))
     valid = false;
-  if (valid && kind == DECL_VAR && QualType_kind(type) == TY_VOID && ds.storageClass != SC_EXTERN) {
+  if (valid && kind == DECL_VAR && ds.storageClass != SC_EXTERN &&
+      QualType_kind(QualType_valueType(type)) == TY_VOID) {
     reportIncompleteVar(s, d, type);
     valid = false;
   }
@@ -483,7 +466,8 @@ Sema_actOnDeclarator(Sema *s, const DeclSpec *spec, Declarator *d, DefKind def, 
   if (def == DEF_FULL && kind == DECL_FUNCTION) {
     // C11 6.9.1p3: not for a declaration invalid already, as in Clang.
     QualType ret = FunctionType_returnAsWritten(type);
-    if (!decl->invalid && QualType_kind(ret) != TY_VOID && !QualType_isComplete(ret)) {
+    if (!decl->invalid && QualType_kind(QualType_valueType(ret)) != TY_VOID &&
+        !QualType_isComplete(ret)) {
       Sema_error(s, decl->nameRange.start, "incomplete result type %T in function definition", ret);
       Sema_noteIncompleteType(s, ret);
       // Declared already: its entity's state learns it too.
@@ -520,7 +504,8 @@ Decl *Sema_actOnParam(Sema *s, const DeclSpec *spec, Declarator *d) {
   noreturnNonFunction(s, &ds);
   d->overloadable =
       AttrList_has(&ds.attrs, ATTR_OVERLOADABLE) || AttrList_has(&d->attrs, ATTR_OVERLOADABLE);
-  QualType type = Sema_typeForDeclarator(s, Sema_declSpecToType(s, &ds, declLoc(&ds, d)), d);
+  QualType base = Sema_declSpecToType(s, &ds, d->nameRange.start, &d->invalid);
+  QualType type = Sema_typeForDeclarator(s, base, d);
   // Declared before its attributes are taken, as in Clang; its type is given below.
   Decl *decl = Decl_create(s->alloc, DECL_PARAM, d->ident, d->nameRange, declRange(&ds, d), type);
   if (d->ident) {
@@ -549,6 +534,7 @@ Decl *Sema_actOnParam(Sema *s, const DeclSpec *spec, Declarator *d) {
       s->types,
       type,
       array ? array->u.array.quals : 0,
+      array && array->u.array.atomic,
       array && array->u.array.isStatic,
       array ? array->u.array.size : NULL);
   return decl;
@@ -584,6 +570,8 @@ static void warnStandaloneSpecifiers(Sema *s, const DeclSpec *ds) {
         .noLocationPrefix = true};
     SourceMgr_reportDiagnostic(s->sm, &info);
   }
+  if (ds->isAtomic)
+    SourceMgr_reportWarning(s->sm, ds->atomicLoc, WARN_STANDALONE_SPECIFIER, kText, "_Atomic");
 }
 
 /// The GNU attributes and `_Alignas` among the specifiers of a declaration of a tag alone, which
@@ -732,9 +720,10 @@ void Sema_actOnEndOfTranslationUnit(Sema *s) {
       continue;
     d->invalid = true;
     // The type of an invalid tag (a recovery) was reported already.
-    TypeKind k = QualType_kind(t);
-    if ((k == TY_STRUCT || k == TY_UNION || k == TY_ENUM) && TagType_decl(t) &&
-        TagType_decl(t)->invalid)
+    QualType value = QualType_valueType(t);
+    TypeKind k = QualType_kind(value);
+    if ((k == TY_STRUCT || k == TY_UNION || k == TY_ENUM) && TagType_decl(value) &&
+        TagType_decl(value)->invalid)
       continue;
     Sema_error(
         s, d->nameRange.start, "tentative definition has type %T that is never completed", t);

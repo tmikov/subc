@@ -33,6 +33,27 @@ QualType TypeTable_atomic(TypeTable *tt, QualType value) {
   return (QualType){TypeTable_insertUnique(tt, key, &probe), 0};
 }
 
+QualType TypeTable_atomicQualified(TypeTable *tt, QualType t) {
+  if (QualType_kind(t) == TY_ATOMIC)
+    return t;
+  QualType value = QualType_unqualified(t);
+  // A typedef looked through for its qualifiers may have given an alignment.
+  if (followsGcc(tt->target_) && QualType_alignedAttr(t) != QualType_alignedAttr(value))
+    value = (QualType){t.type->canon.type, 0};
+  return (QualType){TypeTable_atomic(tt, value).type, QualType_quals(t)};
+}
+
+QualType TypeTable_anonymousAtomic(TypeTable *tt, QualType record) {
+  const Type *base = QualType_canonBase(record);
+  assert(
+      (base->kind == TY_STRUCT || base->kind == TY_UNION) && base->u.tag.complete &&
+      "a complete structure or union");
+  unsigned align = QualType_alignOf(TypeTable_atomic(tt, record));
+  if (!followsGcc(tt->target_) || align == QualType_alignOf(record))
+    return record;
+  return (QualType){TypeTable_alignedType(tt, base, align), 0};
+}
+
 QualType AtomicType_value(QualType t) {
   const Type *a = QualType_canonBase(t);
   assert(a->kind == TY_ATOMIC && "not an atomic type");

@@ -290,6 +290,29 @@ QualType TypeTable_array(
 /// \return the atomic type, unqualified.
 QualType TypeTable_atomic(TypeTable *tt, QualType value);
 
+/// The type that `_Atomic` as a qualifier gives \p t (C11 6.7.3p3, p5): the atomic type of \p t
+/// without its qualifiers, which are then on the atomic type, also those of a typedef (after
+/// `typedef const int CI;` `_Atomic CI` is `const _Atomic(int)`); an atomic type stays as it is.
+/// The sugar kept is that of QualType_unqualified(). The alignment that an `aligned` typedef of a
+/// qualified type gave is kept on the Linux targets, as in GCC, and lost on the macOS targets, as
+/// in Clang, which looks through the typedef.
+///
+/// \param tt The table (must not be NULL).
+/// \param t A type that is not an array or a function type. It may be incomplete.
+/// \return the atomic type; when \p t is not atomic, all its qualifiers are in QualType::quals.
+QualType TypeTable_atomicQualified(TypeTable *tt, QualType t);
+
+/// The type of an anonymous structure or union declared with the qualifier `_Atomic`
+/// (`struct { _Atomic struct { int a, b; }; }`). Its members are reached as members of the
+/// structure around it, which would be undefined behavior through an atomic type (C11 6.5.2.3p5),
+/// so it is \p record itself, as in Clang. On the Linux targets it has the alignment of its
+/// atomic type, which GCC gives it; the size is the same.
+///
+/// \param tt The table (must not be NULL).
+/// \param record A complete structure or union type, unqualified.
+/// \return the type.
+QualType TypeTable_anonymousAtomic(TypeTable *tt, QualType record);
+
 /// A function type. \p params are the parameter types as written; the type stores them
 /// adjusted (C11 6.7.6.3p7-8): an array becomes a pointer to its element (the array's qualifiers
 /// on the element), a function a pointer to it. Their top-level qualifiers and sugar are kept, as
@@ -319,7 +342,9 @@ QualType TypeTable_function(
 /// as Clang's AST gives it): an array becomes a pointer to its element (the element's sugar
 /// kept, the array's qualifiers on the element), qualified with \p bracketQuals, the qualifiers
 /// written in the brackets (`int a[const static 4]` is `int *const`, `const int b[restrict 5]`
-/// `const int *restrict`); a function becomes a pointer to it; any other type stays as it is,
+/// `const int *restrict`), and atomic if `_Atomic` is among them (`int a[_Atomic 3]` is
+/// `_Atomic(int *)`, C11 6.7.6.3p7; a `restrict` beside it is dropped: Clang's rule is that an
+/// atomic pointer has none); a function becomes a pointer to it; any other type stays as it is,
 /// its top-level qualifiers kept. The canonical function type has the parameter without them (see
 /// TypeTable_function()).
 ///
@@ -327,8 +352,9 @@ QualType TypeTable_function(
 /// \param t The parameter's type as written.
 /// \param bracketQuals The qualifiers (QUAL_*) written in the brackets of an array; 0 for a type
 ///   that is not an array.
+/// \param bracketAtomic Whether `_Atomic` is written in the brackets of an array.
 /// \return the adjusted type.
-QualType TypeTable_paramType(TypeTable *tt, QualType t, unsigned bracketQuals);
+QualType TypeTable_paramType(TypeTable *tt, QualType t, unsigned bracketQuals, bool bracketAtomic);
 
 /// A typedef named \p name of \p underlying. When \p align is not 0, an `aligned` attribute
 /// gave the typedef that alignment (raising or lowering): its canonical type is then the

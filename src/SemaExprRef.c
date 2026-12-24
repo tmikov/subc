@@ -218,8 +218,9 @@ Expr *Sema_actOnIdentifier(
   *replacement = NULL;
   Decl *d = Scope_lookup(id, NS_ORDINARY);
   const char *name = id->name->str.data;
+  // As Clang: the declaration was reported, and what names it reports nothing more.
   if (d)
-    return referTo(s, d, range);
+    return d->invalid ? NULL : referTo(s, d, range);
   d = Sema_lookupBuiltin(s, id, range);
   if (d)
     return Sema_makeDeclRef(s, d, range);
@@ -477,6 +478,12 @@ Expr *Sema_actOnMember(
             recordType, tc.member->name, path, MEMBER_PATH_MAX, &depth, &bitOffset))
       return NULL;
   }
+  // As Clang: a member that was reported reports nothing more.
+  const RecordMember *found = NULL;
+  for (size_t i = 0; i < depth; ++i)
+    found = RecordType_member(i ? found->type : recordType, path[i]);
+  if (found->decl && found->decl->invalid)
+    return NULL;
   unsigned quals = QualType_quals(recordType);
   bool lvalue = arrow || base->category == VALUE_LVALUE;
   QualType record = recordType;

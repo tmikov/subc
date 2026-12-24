@@ -1,0 +1,448 @@
+/// \file test_parse_atomic.c
+/// Expressions, initializers and constants over objects of every kind of atomic type: whatever
+/// is reported about them, nothing crashes and the declarations after them are made.
+///
+/// Each expression of a table is used, for each type and target, in each place of another table:
+/// as an unevaluated operand, as an initializer of several types and where a constant is needed.
+
+#include "ParserFixture.h"
+#include "test_common.h"
+
+#include <string.h>
+
+/// The number of elements of an array.
+#define COUNT(a) (sizeof(a) / sizeof((a)[0]))
+
+/// What a template's names in braces stand for.
+typedef struct Names {
+  /// `{T}`: the type.
+  const char *type;
+  /// `{x}`: an object of that type, or another expression.
+  const char *object;
+  /// `{e}`: the whole expression.
+  const char *expr;
+  /// `{n}`: a number, different for each use of a template.
+  unsigned number;
+} Names;
+
+/// The declarations before the uses. The names with `At` are arrays, so pointers, of the type.
+static const char kPrelude[] =
+    "struct S { int a, b[2]; _Atomic int m; unsigned bits : 3; };\n"
+    "union U { int i; float f; _Atomic(long) m; };\n"
+    "enum E { E0, E1 };\n"
+    "typedef int Aligned __attribute__((aligned(16)));\n"
+    "typedef int (*Function)(int);\n"
+    "typedef _Atomic(int) *ToAtomic;\n"
+    "typedef int (*ToArray)[3];\n"
+    "typedef int Array[3];\n"
+    "extern int n; extern struct S s; extern _Complex float z; extern __builtin_va_list list;\n"
+    "int f(int, ...);\n"
+    "int *g(int *);\n"
+    "void take(struct S, union U, int *, double, _Atomic int, _Atomic(int *));\n"
+    "extern {T} x, at[3];\n"
+    "extern const {T} c;\n"
+    "extern {T} same({T}), old();\n";
+
+/// The types: scalars, pointers, structures, unions, an enumeration, complex and floating
+/// types, incomplete types, and types that cannot be atomic.
+static const char *const kTypes[] = {
+    "_Atomic(_Bool)",
+    "_Atomic(char)",
+    "_Atomic(int)",
+    "_Atomic(unsigned long)",
+    "_Atomic(__int128)",
+    "_Atomic(Aligned)",
+    "_Atomic(float)",
+    "_Atomic(long double)",
+    "_Atomic(_Float16)",
+    "_Atomic(_Complex double)",
+    "_Atomic(_Complex int)",
+    "_Atomic(enum E)",
+    "_Atomic(int *)",
+    "_Atomic(void *)",
+    "_Atomic(Function)",
+    "_Atomic(ToAtomic)",
+    "_Atomic(ToArray)",
+    "_Atomic(struct S)",
+    "_Atomic(union U)",
+    "_Atomic(struct F)",
+    "_Atomic(__builtin_va_list)",
+    "_Atomic(void)",
+    "_Atomic(Array)",
+};
+
+/// The places an expression is used in.
+static const char *const kPlaces[] = {
+    "extern __typeof__({e}) t{n};\n",
+    "int size{n} = sizeof({e});\n",
+    "__typeof__({e}) own{n} = ({e});\n",
+    "int value{n} = ({e});\n",
+    "double real{n} = ({e});\n",
+    "int *pointer{n} = ({e});\n",
+    "_Bool truth{n} = ({e});\n",
+    "struct S record{n} = ({e});\n",
+    "{T} atomic{n} = ({e});\n",
+    "char bound{n}[({e})];\n",
+    "struct { int field : ({e}); } bits{n};\n",
+    "enum { constant{n} = ({e}) };\n",
+    "_Static_assert(({e}), \"\");\n",
+};
+
+/// The expressions of one object, each used in every place.
+static const char *const kExprs[] = {
+    // Unary and postfix operators.
+    "{x}",
+    "+{x}",
+    "-{x}",
+    "~{x}",
+    "!{x}",
+    "&{x}",
+    "*{x}",
+    "*&{x}",
+    "{x}++",
+    "{x}--",
+    "++{x}",
+    "--{x}",
+    "__real__ {x}",
+    "__imag__ {x}",
+    "__extension__ {x}",
+    "{x}[0]",
+    "{x}[n]",
+    "0[{x}]",
+    "at[{x}]",
+    "{x}.a",
+    "{x}.b[1]",
+    "{x}.bits",
+    "{x}.m",
+    "{x}.i",
+    "{x}.none",
+    "at->a",
+    "at->f",
+    "&{x}.a",
+    "&at->b[1]",
+    "{x}->a",
+    "{x}(1)",
+    "{x}()",
+    "at",
+    "*at",
+    "at + 1",
+    "at - 1",
+    "at - at",
+    "&at[1]",
+    "&at[1] - &at[0]",
+    "at == &{x}",
+    "at < &at[2]",
+    // Conditional operators and comma.
+    "{x} ? 1 : 2",
+    "{x} ? {x} : {x}",
+    "{x} ? {x} : 0",
+    "{x} ?: 1",
+    "n ? {x} : (void)0",
+    "({x}, 1)",
+    // Casts.
+    "(char){x}",
+    "(_Bool){x}",
+    "(unsigned long){x}",
+    "(float){x}",
+    "(_Complex float){x}",
+    "(_Complex long){x}",
+    "(__int128){x}",
+    "(enum E){x}",
+    "(void *){x}",
+    "(int (*)(int)){x}",
+    "(struct S){x}",
+    "(union U){x}",
+    "(void){x}",
+    "(_Atomic(int)){x}",
+    "(_Atomic(int *)){x}",
+    "(_Atomic(struct S)){x}",
+    "(_Atomic(float)){x}",
+    "({T}){x}",
+    "({T})1",
+    "({T})2.5",
+    "({T})(void *)0",
+    "({T})&n",
+    "({T})s",
+    "(int)({T})3",
+    // Operators on types and the keyword builtins.
+    "sizeof({T})",
+    "sizeof {x}",
+    "sizeof at",
+    "_Alignof({T})",
+    "_Alignof {x}",
+    "_Generic({x}, {T}: 1, default: 2)",
+    "_Generic(at, {T} *: 1, const {T} *: 2, default: 3)",
+    "_Generic({x}, int: 1, _Atomic(int): 2, float: 3, int *: 4, default: 5)",
+    "_Generic(1, default: {x})",
+    "__builtin_types_compatible_p({T}, __typeof__({x}))",
+    "__builtin_choose_expr(1, {x}, 2)",
+    "__builtin_choose_expr({x}, 1, 2)",
+    "__builtin_offsetof({T}, a)",
+    "__builtin_offsetof({T}, b[1])",
+    "__builtin_offsetof({T}, m)",
+    "__builtin_offsetof(struct S, b[{x}])",
+    "__builtin_offsetof(struct { char h; {T} t; }, t)",
+    "__builtin_offsetof(struct { char h; {T} t; }, t.a)",
+    "__builtin_va_arg(list, {T})",
+    "__builtin_va_arg({x}, int)",
+    // Builtin functions.
+    "__builtin_constant_p({x})",
+    "__builtin_expect({x}, 1)",
+    "__builtin_popcount({x})",
+    "__builtin_bswap32({x})",
+    "__builtin_fabs({x})",
+    "__builtin_isnan({x})",
+    "__builtin_isless({x}, 1.0)",
+    "__builtin_classify_type({x})",
+    "__builtin_object_size({x}, 0)",
+    "__builtin_object_size(&{x}, 0)",
+    "__builtin_add_overflow({x}, 1, &{x})",
+    "__builtin_add_overflow(1, 1, at)",
+    "__builtin_is_aligned({x}, 4)",
+    "__builtin_align_up(at, 16)",
+    "__builtin_align_down({x}, {x})",
+    "__builtin_memcpy(at, at, sizeof({T}))",
+    "__builtin_strlen({x})",
+    "__builtin_complex({x}, {x})",
+    "__atomic_load_n(at, 5)",
+    "__atomic_store_n(at, {x}, 5)",
+    "__atomic_exchange_n(at, 1, 5)",
+    "__atomic_fetch_add(at, 1, 5)",
+    "__atomic_compare_exchange(at, at, at, 0, 5, 5)",
+    "__atomic_always_lock_free(sizeof({T}), at)",
+    "__atomic_test_and_set(at, {x})",
+    "__sync_fetch_and_add(at, 1)",
+    "__sync_lock_release(at)",
+    "__c11_atomic_init(at, {x})",
+    "__c11_atomic_load(at, 5)",
+    "__c11_atomic_store(at, {x}, 5)",
+    "__c11_atomic_fetch_add(at, 1, 5)",
+    "__c11_atomic_compare_exchange_strong(at, at, {x}, 5, 5)",
+    "__c11_atomic_is_lock_free(sizeof({T}))",
+    // Calls.
+    "f({x})",
+    "f(1, {x})",
+    "g({x})",
+    "g(at)",
+    "take({x}, {x}, {x}, {x}, {x}, {x})",
+    "same({x})",
+    "same(1)",
+    "same(&n)",
+    "same({x}).a",
+    "*same({x})",
+    "&same({x})",
+    "old({x})",
+    "undeclared({x})",
+    // Compound literals.
+    "({T}){1}",
+    "({T}){{x}}",
+    "({T}){1}.a",
+    "&({T}){0}",
+    "(struct S){{x}, {{x}}}",
+    "(int[2]){{x}, {x}}[0]",
+};
+
+/// The binary operators, each used with each of the operands on both sides, in some places.
+static const char *const kOperators[] = {
+    "*",  "/",   "%",   "+",  "-",  "<<", ">>",    "<",     ">=", "==", "!=",
+    "&",  "|",   "^",   "&&", "||", ",",  "=",     "*=",    "/=", "%=", "+=",
+    "-=", "<<=", ">>=", "&=", "|=", "^=", "? 1 :", "? n :", "?:",
+};
+
+/// The other operands of the binary operators.
+static const char *const kOperands[] =
+    {"1", "0", "2.5", "n", "x", "c", "&n", "(void *)0", "f", "s", "z", "at", "same", "E1"};
+
+/// The declarations with initializers and constants of the type.
+static const char *const kDeclarations[] = {
+    "{T} a{n} = {};\n",
+    "{T} a{n} = 0;\n",
+    "{T} a{n} = 1;\n",
+    "{T} a{n} = 0.5;\n",
+    "{T} a{n} = -1000;\n",
+    "{T} a{n} = {1};\n",
+    "{T} a{n} = {{1}, 2};\n",
+    "{T} a{n} = {{{1}}};\n",
+    "{T} a{n} = {1, {2, 3}, 4, 5};\n",
+    "{T} a{n} = \"abc\";\n",
+    "{T} a{n} = {\"abc\"};\n",
+    "{T} a{n} = {.a = 1, .b[1] = 2, .m = 3};\n",
+    "{T} a{n} = {.i = 1};\n",
+    "{T} a{n} = {[0] = 1};\n",
+    "{T} a{n} = {a: 1};\n",
+    "{T} a{n} = &n;\n",
+    "{T} a{n} = &a{n};\n",
+    "{T} a{n} = f;\n",
+    "{T} a{n} = x;\n",
+    "{T} a{n} = {x};\n",
+    "{T} a{n} = {x, x};\n",
+    "{T} a{n} = s;\n",
+    "{T} a{n} = z;\n",
+    "{T} a{n} = (_Complex double)1;\n",
+    "{T} a{n} = (void *)0;\n",
+    "{T} a{n} = ({T}){1};\n",
+    "{T} a{n} = {({T}){1}};\n",
+    "{T} a{n} = (struct S){1, {2, 3}, 4, 5};\n",
+    "{T} a{n} = (union U){1};\n",
+    "{T} *a{n} = &({T}){0};\n",
+    "{T} *a{n} = &({T}){1, 2, 3};\n",
+    "{T} *a{n} = at + 1;\n",
+    "{T} *a{n} = &x;\n",
+    "int *a{n} = &x;\n",
+    "int *a{n} = (int *)&x;\n",
+    "{T} a{n}[2] = {1, 2};\n",
+    "{T} a{n}[] = {{1}, {2, 3}, x};\n",
+    "{T} a{n}[] = {1, 2, 3, [7] = 4};\n",
+    "{T} a{n}[4] = {[0 ... 2] = 1, [1] = x};\n",
+    "{T} a{n}[4] = \"abc\";\n",
+    "{T} a{n}[] = \"abc\";\n",
+    "{T} a{n}[] = L\"abc\";\n",
+    "{T} a{n}[2][2] = {1, 2, 3, 4};\n",
+    "const {T} a{n} = {1}; int b{n} = a{n}; _Static_assert(a{n}, \"\");\n",
+    "struct { char c; {T} m, a[2]; } a{n} = {1, 2, 3, 4};\n",
+    "struct { char c; {T} m, a[2]; } a{n} = {1, {2}, {{3}, x}};\n",
+    "struct { char c; {T} m, a[2]; } a{n} = {.m = 1, .a[1] = 2, .m.a = 3};\n",
+    "struct { char c; {T} m, a[2]; } a{n} = {.m = {1}, .m.b[0] = 2, .m = 3};\n",
+    "union { {T} m; int i; } a{n} = {1}, b{n} = {.m = x}, c{n} = {.i = 1, .m = 2};\n",
+    "int a{n} = ({T}){1};\n",
+    "int a{n}[({T})3];\n",
+    "int a{n}[(int)({T})3];\n",
+    "{T} a{n}[({T})3];\n",
+    "enum { a{n} = ({T})2 };\n",
+    "struct { {T} m : 3; } a{n};\n",
+    "_Alignas(({T})8) int a{n};\n",
+    "_Alignas({T}) char a{n};\n",
+    "int a{n} __attribute__((aligned(({T})8)));\n",
+    "_Static_assert(({T}){1}, \"\");\n",
+    "_Static_assert(({T})1 == 1, \"\");\n",
+    "_Static_assert(sizeof({T}[({T})2]), \"\");\n",
+    "int a{n}({T} p, int v[p], int w[({T})2]);\n",
+    "__typeof__(x) a{n} = 1;\n",
+    "__typeof__(x = 1) a{n};\n",
+};
+
+/// Append \p template to \p out with its names in braces replaced; other braces are kept.
+///
+/// \param out Receives the text.
+/// \param template The template.
+/// \param names What the names stand for.
+static void expand(StringBuffer *out, const char *template, const Names *names) {
+  for (const char *p = template; *p; ++p) {
+    const char *text = NULL;
+    char number[16];
+    if (p[0] == '{' && p[1] && p[2] == '}') {
+      switch (p[1]) {
+      case 'T':
+        text = names->type;
+        break;
+      case 'x':
+        text = names->object;
+        break;
+      case 'e':
+        text = names->expr;
+        break;
+      case 'n':
+        snprintf(number, sizeof(number), "%u", names->number);
+        text = number;
+        break;
+      default:
+        break;
+      }
+    }
+    if (text) {
+      StringBuffer_append(out, text);
+      p += 2;
+    } else {
+      StringBuffer_pushBack(out, *p);
+    }
+  }
+}
+
+/// Append \p expr in each of the places from \p first on.
+///
+/// \param out Receives the text.
+/// \param names What the names stand for but for the expression; the number is counted on.
+/// \param expr The expression.
+/// \param first The index of the first place.
+/// \param step The distance to the next one.
+static void useIn(StringBuffer *out, Names *names, const char *expr, size_t first, size_t step) {
+  names->expr = expr;
+  for (size_t i = first; i < COUNT(kPlaces); i += step) {
+    ++names->number;
+    expand(out, kPlaces[i], names);
+  }
+}
+
+/// Append the uses of every expression of the tables for one type.
+///
+/// \param out Receives the text.
+/// \param type The type.
+static void appendUses(StringBuffer *out, const char *type) {
+  Names names = {.type = type, .object = "x"};
+  expand(out, kPrelude, &names);
+  StringBuffer expr;
+  StringBuffer_init(&expr);
+  static const char *const objects[] = {"x", "c", "(*at)"};
+  for (size_t o = 0; o < COUNT(objects); ++o) {
+    names.object = objects[o];
+    for (size_t i = 0; i < COUNT(kExprs); ++i) {
+      StringBuffer_clear(&expr);
+      expand(&expr, kExprs[i], &names);
+      useIn(out, &names, expr.data, 0, 1);
+    }
+  }
+  names.object = "x";
+  // Each pair in a third of the places, another third for the next pair.
+  size_t first = 0;
+  for (size_t i = 0; i < COUNT(kOperators); ++i) {
+    for (size_t j = 0; j < COUNT(kOperands); ++j) {
+      for (int swapped = 0; swapped < 2; ++swapped) {
+        StringBuffer_clear(&expr);
+        StringBuffer_append(&expr, swapped ? kOperands[j] : "x");
+        StringBuffer_pushBack(&expr, ' ');
+        StringBuffer_append(&expr, kOperators[i]);
+        StringBuffer_pushBack(&expr, ' ');
+        StringBuffer_append(&expr, swapped ? "x" : kOperands[j]);
+        useIn(out, &names, expr.data, first++ % 3, 3);
+      }
+    }
+  }
+  StringBuffer_done(&expr);
+  for (size_t i = 0; i < COUNT(kDeclarations); ++i) {
+    ++names.number;
+    expand(out, kDeclarations[i], &names);
+  }
+  StringBuffer_append(out, "int end;\n");
+}
+
+/// Everything for every type, on a Linux and a macOS target of the two processors in turn: the
+/// last declaration is made.
+static void testNoCrash(void) {
+  static const char *const targets[2][2] = {
+      {"x86_64-linux-gnu", "aarch64-linux-gnu"},
+      {"arm64-apple-macos", "x86_64-apple-macos"},
+  };
+  for (size_t i = 0; i < COUNT(kTypes); ++i) {
+    StringBuffer src;
+    StringBuffer_init(&src);
+    appendUses(&src, kTypes[i]);
+    for (size_t os = 0; os < 2; ++os) {
+      const char *target = targets[os][i % 2];
+      printf("  %s, %s\n", kTypes[i], target);
+      fflush(stdout);
+      ParserFixture f;
+      ParserFixture_init(&f, target, src.data);
+      ParserFixture_parse(&f);
+      TEST_ASSERT(ParserFixture_lookup(&f, "end"), "the last declaration is made");
+      TEST_ASSERT(TestSourceMgr_hasErrors(&f.pp.tsm), "some of it is invalid");
+      ParserFixture_done(&f);
+    }
+    StringBuffer_done(&src);
+  }
+}
+
+int test_parse_atomic_main(void) {
+  testNoCrash();
+  TEST_PASS();
+  return 0;
+}

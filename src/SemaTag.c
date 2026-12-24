@@ -95,6 +95,7 @@ static Decl *beingDefined(Sema *s, QualType t) {
 bool Sema_makeIncompleteTypeNote(Sema *s, QualType t, StringBuffer *text, DiagnosticInfo *note) {
   while (QualType_kind(t) == TY_ARRAY)
     t = ArrayType_element(t);
+  t = QualType_valueType(t);
   TypeKind k = QualType_kind(t);
   if ((k != TY_STRUCT && k != TY_UNION && k != TY_ENUM) || QualType_isComplete(t))
     return false;
@@ -286,11 +287,11 @@ static QualType newTagType(Sema *s, TypeKind kind, QualType fixedType, Ident *na
 ///
 /// \param s The state.
 /// \param head A head with a fixed underlying type.
-/// \return the type, or `int` after the error.
+/// \return the type without its qualifiers, or `int` after the error.
 static QualType checkUnderlyingType(Sema *s, const TagHead *head) {
   TypeKind k = QualType_kind(head->fixedType);
   if (k >= TY_BOOL && k <= TY_UINT128)
-    return head->fixedType;
+    return QualType_unqualified(head->fixedType);
   Sema_error(
       s, head->fixedLoc, "non-integral type %T is an invalid underlying type", head->fixedType);
   return TypeTable_builtin(s->types, TY_INT);
@@ -596,7 +597,8 @@ static bool checkFieldType(Sema *s, SMLoc loc, QualType *type) {
     Sema_noteIncompleteType(s, elem);
     return false;
   }
-  // A member of an invalid record makes its record invalid, silently (Clang's CheckFieldDecl()).
+  // A member of an invalid record makes its record invalid, silently (Clang's CheckFieldDecl());
+  // one of its atomic type does not.
   TypeKind ek = QualType_kind(elem);
   if ((ek == TY_STRUCT || ek == TY_UNION) && RecordType_isInvalid(elem))
     return false;
@@ -660,7 +662,8 @@ static void addMember(Sema *s, Decl *decl, int bitWidth, const DeclAttrs *a) {
 Decl *Sema_actOnField(Sema *s, const DeclSpec *spec, Declarator *d, Expr *bitWidth) {
   DeclSpec ds = *spec;
   SMLoc loc = d->ident ? d->nameRange.start : ds.range.start;
-  QualType type = Sema_typeForDeclarator(s, Sema_declSpecToType(s, &ds, loc), d);
+  QualType base = Sema_declSpecToType(s, &ds, loc, &d->invalid);
+  QualType type = Sema_typeForDeclarator(s, base, d);
   bool invalid = d->invalid || ds.invalid;
   Decl *prev = d->ident ? lookupMember(s, d->ident) : NULL;
   if (!checkFieldType(s, loc, &type))
@@ -776,7 +779,11 @@ void Sema_actOnMemberNoDeclarators(Sema *s, const DeclSpec *ds) {
     d.context = DECLARATOR_MEMBER;
     d.nameRange.start = d.nameRange.end = ds->tagDecl->nameRange.start;
     d.range = ds->range;
-    QualType type = Sema_declSpecToType(s, ds, ds->range.start);
+    QualType type = Sema_declSpecToType(s, ds, ds->range.start, &d.invalid);
+    if (QualType_kind(type) == TY_ATOMIC) {
+      QualType record = TypeTable_anonymousAtomic(s->types, AtomicType_valueAsWritten(type));
+      type = QualType_withQuals(record, QualType_quals(type));
+    }
     DeclAttrs attrs;
     Sema_processDeclAttrs(s, DECL_FIELD, ds, &d, false, &type, &attrs);
     Decl *decl = Decl_create(s->alloc, DECL_FIELD, NULL, d.nameRange, ds->range, type);

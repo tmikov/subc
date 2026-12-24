@@ -372,14 +372,18 @@ QualType TypeTable_array(
   return (QualType){makeArray(tt, elem, bound, size, sizeExpr, NULL), 0};
 }
 
-QualType TypeTable_paramType(TypeTable *tt, QualType t, unsigned bracketQuals) {
+QualType TypeTable_paramType(TypeTable *tt, QualType t, unsigned bracketQuals, bool bracketAtomic) {
   QualType bare = QualType_desugarTop(t);
   const Type *base = bare.type->kind == TY_ALIGNED ? bare.type->u.aligned.underlying : bare.type;
   if (base->kind == TY_ARRAY) {
     QualType p = TypeTable_pointer(tt, QualType_withQuals(base->u.array.elem, bare.quals));
+    if (bracketAtomic) {
+      p = TypeTable_atomic(tt, p);
+      bracketQuals &= ~(unsigned)QUAL_RESTRICT;
+    }
     return QualType_withQuals(p, bracketQuals);
   }
-  assert(bracketQuals == 0 && "qualifiers in brackets on a type that is not an array");
+  assert(bracketQuals == 0 && !bracketAtomic && "qualifiers in brackets but no array");
   if (base->kind == TY_FUNCTION)
     return TypeTable_pointer(tt, (QualType){t.type, 0});
   return t;
@@ -393,7 +397,7 @@ static QualType adjustParam(TypeTable *tt, QualType param) {
   QualType bare = QualType_desugarTop(param);
   const Type *base = bare.type->kind == TY_ALIGNED ? bare.type->u.aligned.underlying : bare.type;
   if (base->kind == TY_ARRAY || base->kind == TY_FUNCTION)
-    return TypeTable_paramType(tt, param, 0);
+    return TypeTable_paramType(tt, param, 0, false);
   return param;
 }
 

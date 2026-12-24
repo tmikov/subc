@@ -631,7 +631,8 @@ static const char *traitName(Keyword spelling) {
 /// \param t The type.
 /// \return false after an error.
 static bool checkTraitOperand(Sema *s, Keyword spelling, SMLoc loc, QualType t) {
-  TypeKind k = QualType_kind(t);
+  // An atomic void is a void here, as in GCC.
+  TypeKind k = QualType_kind(QualType_valueType(t));
   if (k == TY_FUNCTION || k == TY_VOID) {
     SourceMgr_reportWarning(
         s->sm,
@@ -682,7 +683,7 @@ static void warnSizeofArrayDecay(Sema *s, const Expr *operand) {
 static unsigned baseElementAlign(QualType t) {
   while (QualType_kind(t) == TY_ARRAY)
     t = ArrayType_element(t);
-  TypeKind k = QualType_kind(t);
+  TypeKind k = QualType_kind(QualType_valueType(t));
   if (k == TY_VOID || k == TY_FUNCTION || !QualType_isComplete(t))
     return 1;
   return QualType_alignOf(t);

@@ -461,7 +461,54 @@ static void testTooLarge(void) {
   }
 }
 
+/// The alignment of a typedef of a qualified type, which `_Atomic` as a qualifier looks through:
+/// GCC keeps it, Clang does not; that of a typedef of a type without qualifiers is kept by both.
+static void testQualifiedAlignedTypedef(void) {
+  for (size_t i = 0; i < 4; ++i) {
+    SemaFixture f;
+    SemaFixture_init(&f, kTargetNames[i], "");
+    bool gcc = i < 2;
+    QualType intT = builtin(&f, TY_INT);
+    QualType constInt = QualType_withQuals(intT, QUAL_CONST);
+    QualType t = SemaFixture_typedef(&f, "T", intT, 16);
+    QualType ct = SemaFixture_typedef(&f, "CT", constInt, 16);
+    QualType low = SemaFixture_typedef(&f, "CL", constInt, 1);
+    // The atomic type of a size of 4 has at least that alignment on Linux, exactly it on macOS.
+    expectLayout(TypeTable_atomicQualified(&f.tt, t), 4, gcc ? 16 : 4, kTargetNames[i]);
+    expectLayout(TypeTable_atomicQualified(&f.tt, ct), 4, gcc ? 16 : 4, kTargetNames[i]);
+    expectLayout(TypeTable_atomicQualified(&f.tt, low), 4, 4, kTargetNames[i]);
+    QualType big = arrayOf(&f, builtin(&f, TY_CHAR), 20);
+    QualType s = structWith(&f, &big, 1, false, 0);
+    QualType cs = SemaFixture_typedef(&f, "CS", QualType_withQuals(s, QUAL_CONST), 32);
+    QualType us = SemaFixture_typedef(&f, "US", s, 32);
+    expectLayout(TypeTable_atomicQualified(&f.tt, cs), 20, gcc ? 32 : 1, kTargetNames[i]);
+    expectLayout(TypeTable_atomicQualified(&f.tt, us), 20, 32, kTargetNames[i]);
+    SemaFixture_done(&f);
+  }
+}
+
+/// The type of an anonymous `_Atomic struct`: the structure, on Linux with the alignment of its
+/// atomic type.
+static void testAnonymous(void) {
+  for (size_t i = 0; i < 4; ++i) {
+    SemaFixture f;
+    SemaFixture_init(&f, kTargetNames[i], "");
+    QualType chars[2] = {arrayOf(&f, builtin(&f, TY_CHAR), 3), builtin(&f, TY_CHAR)};
+    QualType four = structWith(&f, chars, 2, false, 0);
+    QualType three = structWith(&f, chars, 1, false, 0);
+    QualType a = TypeTable_anonymousAtomic(&f.tt, four);
+    TEST_ASSERT(QualType_isSameIgnoringAlignment(a, four), "the structure");
+    expectLayout(a, 4, i < 2 ? 4 : 1, kTargetNames[i]);
+    a = TypeTable_anonymousAtomic(&f.tt, three);
+    TEST_ASSERT(QualType_equals(a, three), "of a size that is not rounded: itself");
+    expectLayout(a, 3, 1, kTargetNames[i]);
+    SemaFixture_done(&f);
+  }
+}
+
 int test_type_atomic_layout_main(void) {
+  testQualifiedAlignedTypedef();
+  testAnonymous();
   testLayout();
   testCompletion();
   testTooLarge();

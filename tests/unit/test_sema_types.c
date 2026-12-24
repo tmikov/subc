@@ -1,10 +1,12 @@
 /// \file test_sema_types.c
 /// Unit tests for the types of declarations: the built-in typedefs on each target and their
 /// redeclarations, the declared types of parameters against the function type's parameter
-/// types, and a tag's type and a member leading back to their declarations.
+/// types, what `_Atomic` may be applied to, and a tag's type and a member leading back to their
+/// declarations.
 
 #include "RecordLayout.h"
 #include "Sema.h"
+#include "SemaQual.h"
 
 #include "SemaFixture.h"
 #include "test_common.h"
@@ -183,8 +185,8 @@ static void testParamTypes(void) {
   Decl *a = Decl_create(&f.alloc, DECL_PARAM, SemaFixture_ident(&f, "a"), none, none, intT);
   Decl *b = Decl_create(&f.alloc, DECL_PARAM, SemaFixture_ident(&f, "b"), none, none, intT);
   QualType aWritten = arrayOf(&f, intT, 4);
-  Decl_setParamType(a, &f.tt, aWritten, QUAL_CONST, true, NULL);
-  Decl_setParamType(b, &f.tt, arrayOf(&f, constInt, 5), QUAL_RESTRICT, false, NULL);
+  Decl_setParamType(a, &f.tt, aWritten, QUAL_CONST, false, true, NULL);
+  Decl_setParamType(b, &f.tt, arrayOf(&f, constInt, 5), QUAL_RESTRICT, false, false, NULL);
   TEST_ASSERT(SemaFixture_spelled(a->type, "int *const"), "a is 'int *const'");
   TEST_ASSERT(SemaFixture_spelled(b->type, "const int *restrict"), "b is 'const int *restrict'");
   TEST_ASSERT(QualType_equals(a->u.param.writtenType, aWritten), "a's written type is kept");
@@ -203,9 +205,9 @@ static void testParamTypes(void) {
   Decl *c = Decl_create(&f.alloc, DECL_PARAM, SemaFixture_ident(&f, "c"), none, none, intT);
   Decl *d = Decl_create(&f.alloc, DECL_PARAM, SemaFixture_ident(&f, "d"), none, none, intT);
   Decl *e = Decl_create(&f.alloc, DECL_PARAM, SemaFixture_ident(&f, "e"), none, none, intT);
-  Decl_setParamType(c, &f.tt, arrayOf(&f, longL, 2), 0, false, NULL);
-  Decl_setParamType(d, &f.tt, proto(&f, intT, NULL, 0), 0, false, NULL);
-  Decl_setParamType(e, &f.tt, constInt, 0, false, NULL);
+  Decl_setParamType(c, &f.tt, arrayOf(&f, longL, 2), 0, false, false, NULL);
+  Decl_setParamType(d, &f.tt, proto(&f, intT, NULL, 0), 0, false, false, NULL);
+  Decl_setParamType(e, &f.tt, constInt, 0, false, false, NULL);
   TEST_ASSERT(SemaFixture_spelled(c->type, "L *"), "an array of L becomes 'L *'");
   TEST_ASSERT(SemaFixture_spelled(d->type, "int (*)(void)"), "a function becomes a pointer to it");
   TEST_ASSERT(
@@ -225,6 +227,117 @@ static void testParamTypes(void) {
   TEST_ASSERT(fn->u.function.hasPrototype, "with a prototype");
   TEST_ASSERT(Sema_declare(&f.sema, fn) && SemaFixture_lookup(&f, "f") == fn, "declared");
   SemaFixture_expectNoDiags(&f);
+  SemaFixture_done(&f);
+}
+
+/// `_Atomic` in the brackets of an array parameter makes the pointer atomic, also in the function
+/// type; the type of the element and the one written are not touched.
+static void testAtomicParams(void) {
+  SemaFixture f;
+  SemaFixture_init(&f, "x86_64-linux-gnu", "void f(int a[const _Atomic 4], const _Atomic int b);");
+  QualType intT = builtin(&f, TY_INT);
+  SMRange none = {NULL, NULL};
+  Decl *a = Decl_create(&f.alloc, DECL_PARAM, SemaFixture_ident(&f, "a"), none, none, intT);
+  Decl *b = Decl_create(&f.alloc, DECL_PARAM, SemaFixture_ident(&f, "b"), none, none, intT);
+  QualType written = arrayOf(&f, intT, 4);
+  QualType atomicInt = TypeTable_atomic(&f.tt, intT);
+  QualType atomicPtr = TypeTable_atomic(&f.tt, ptr(&f, intT));
+  Decl_setParamType(a, &f.tt, written, QUAL_CONST, true, false, NULL);
+  Decl_setParamType(b, &f.tt, QualType_withQuals(atomicInt, QUAL_CONST), 0, false, false, NULL);
+  TEST_ASSERT(SemaFixture_spelled(a->type, "const _Atomic(int *)"), "a is an atomic pointer");
+  TEST_ASSERT(QualType_equals(a->u.param.writtenType, written), "a's written type is kept");
+  TEST_ASSERT(SemaFixture_spelled(b->type, "const _Atomic(int)"), "b is as written");
+  QualType params[2] = {a->type, b->type};
+  QualType fType = proto(&f, builtin(&f, TY_VOID), params, 2);
+  TEST_ASSERT(QualType_isSame(FunctionType_param(fType, 0), atomicPtr), "_Atomic(int *)");
+  TEST_ASSERT(QualType_isSame(FunctionType_param(fType, 1), atomicInt), "_Atomic(int)");
+  SemaFixture_expectNoDiags(&f);
+  SemaFixture_done(&f);
+}
+
+/// The type of one use of `_Atomic` and its diagnostic, on lines of their own.
+typedef struct AtomicRow {
+  /// What the row is.
+  const char *name;
+  /// The type `_Atomic` is applied to.
+  QualType type;
+  /// The resulting type, as the qualifier; as the specifier.
+  const char *qualified, *specified;
+  /// The kind of type that the qualifier, the specifier is an error on; NULL for none.
+  const char *qualifierError, *specifierError;
+} AtomicRow;
+
+/// Sema_qualifiedType() and Sema_atomicType(): what each may be applied to.
+static void testAtomicTypes(void) {
+  SemaFixture f;
+  SemaFixture_init(&f, "x86_64-linux-gnu", "_Atomic\n_Atomic\n");
+  QualType intT = builtin(&f, TY_INT);
+  QualType fn = proto(&f, intT, NULL, 0);
+  QualType unknown = TypeTable_array(&f.tt, intT, ARRAY_BOUND_UNKNOWN, 0, NULL);
+  QualType s = TypeTable_newRecord(
+      &f.tt, false, StringTable_getString(&f.strings, StringRef_fromCString("S")));
+  const AtomicRow rows[] = {
+      {"int", intT, "const _Atomic(int)", "_Atomic(int)", NULL, NULL},
+      {"an incomplete structure", s, "const _Atomic(struct S)", "_Atomic(struct S)", NULL, NULL},
+      {"void", builtin(&f, TY_VOID), "const _Atomic(void)", "_Atomic(void)", NULL, NULL},
+      {"a qualified type",
+       QualType_withQuals(intT, QUAL_VOLATILE),
+       "const volatile _Atomic(int)",
+       "int",
+       NULL,
+       "qualified type 'volatile int'"},
+      {"an atomic type",
+       TypeTable_atomic(&f.tt, intT),
+       "const _Atomic(int)",
+       "int",
+       NULL,
+       "atomic type '_Atomic(int)'"},
+      {"an array",
+       arrayOf(&f, intT, 3),
+       "int[3]",
+       "int",
+       "array type 'int[3]'",
+       "array type 'int[3]'"},
+      {"an array of unknown bound",
+       unknown,
+       "int[]",
+       "int",
+       "incomplete type 'int[]'",
+       "incomplete type 'int[]'"},
+      {"a function",
+       fn,
+       "int (void)",
+       "int",
+       "function type 'int (void)'",
+       "function type 'int (void)'"},
+  };
+  for (size_t i = 0; i < sizeof(rows) / sizeof(rows[0]); ++i) {
+    const AtomicRow *row = &rows[i];
+    SMLoc at = SemaFixture_at(&f, 1, 1);
+    WrittenQuals w = {QUAL_CONST, true, at, at, at};
+    bool invalid[2] = {false, false};
+    QualType q = Sema_qualifiedType(&f.sema, row->type, &w, NULL, &invalid[0]);
+    QualType a = Sema_atomicType(&f.sema, row->type, SemaFixture_at(&f, 2, 1), &invalid[1]);
+    ROW_ASSERT(row->name, SemaFixture_spelled(q, row->qualified), "the qualified type");
+    ROW_ASSERT(row->name, SemaFixture_spelled(a, row->specified), "the atomic type");
+    ExpectedDiag diags[2];
+    char messages[2][100];
+    unsigned count = 0;
+    const char *const errors[2] = {row->qualifierError, row->specifierError};
+    for (unsigned form = 0; form < 2; ++form) {
+      ROW_ASSERT(row->name, invalid[form] == (errors[form] != NULL), "invalid after an error");
+      if (!errors[form])
+        continue;
+      snprintf(
+          messages[count],
+          sizeof(messages[count]),
+          "_Atomic cannot be applied to %s ",
+          errors[form]);
+      diags[count] = (ExpectedDiag){DIAG_KIND_ERROR, form + 1, 1, messages[count]};
+      ++count;
+    }
+    SemaFixture_expectDiags(&f, diags, count);
+  }
   SemaFixture_done(&f);
 }
 
@@ -259,6 +372,8 @@ int test_sema_types_main(void) {
   testBuiltinTypedefs();
   testBuiltinRedeclaration();
   testParamTypes();
+  testAtomicParams();
+  testAtomicTypes();
   testTypeLeadsToDecl();
   return 0;
 }
