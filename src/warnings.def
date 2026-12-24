@@ -239,6 +239,7 @@ WARNING_KIND(WARN_ALIGNMENT_BUILTIN_USELESS, WARNING)
 /// `accessing a member of an atomic structure or union is undefined behavior` (Clang's
 /// -Watomic-access, an error by default).
 WARNING_KIND(WARN_ATOMIC_ACCESS, DEFAULT_ERROR)
+
 /// `incompatible integer to pointer conversion ...` and `incompatible pointer to integer
 /// conversion ...` in an assignment conversion (Clang's -Wint-conversion, an error by default).
 WARNING_KIND(WARN_INT_CONVERSION, DEFAULT_ERROR)
