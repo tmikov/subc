@@ -135,7 +135,7 @@ QualType QualType_valueType(QualType t);
 
 - [ ] **Step 1: Write the failing tests:** facts 6 in full (scalars, address constants, strings, structures from an expression, elements, members, unions, GNU ranges, compound literals, the warnings and their absence), with the values and the trees; the deviations of facts 7, rows 1 and 2: braces, `{}`, designators into and brace elision through an atomic structure, on objects, elements, members and compound literals, with the errors inside them as those of the wrapped type (`{{1}}`, `{1, 2}` for a scalar, `.nosuch`); constant expressions: a `const _Atomic int` read where Clang folds one, atomic casts in an integer constant expression (constant: the result has the wrapped type), an array bound, an enumerator, a bit-field's width; what is not constant and its error.
 - [ ] **Step 2: Run; they fail.**
-  Trees of `INIT_ATOMIC`: over a list, over an update (`_Atomic struct S s[2] = {[0] = {1, 2}, [0].y = 3}`), shared by the elements of a range, nested (an atomic structure with an atomic member).
+  Trees of `INIT_ATOMIC`: over a list, over a list changed in place (`_Atomic struct S s[2] = {[0] = {1, 2}, [0].y = 3}`), over an `INIT_UPDATE` (`{[0] = (struct S){1, 2}, [0].y = 3}`: the update node, its base kept, its partial updater), shared by the elements of a range, nested (an atomic structure with an atomic member).
 - [ ] **Step 3: Implement** `INIT_ATOMIC` as the rulings have it; its doc-comment in `Init.h` states what may be under it. Every function that switches over or tests the kind of an `Init` is visited, in `src/` and in the tests' helpers.
 - [ ] **Step 4: All tests pass; commit** (`Sema: Initializers of atomic objects`).
 
