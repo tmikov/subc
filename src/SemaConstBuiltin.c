@@ -22,6 +22,42 @@
 #include <string.h>
 
 // ---------------------------------------------------------------------------------------------
+// Calls without a known value
+
+/// A call that does not fold although its arguments have values: no value, a failure without a
+/// note at the call.
+///
+/// \param ev The evaluation.
+/// \param e The call.
+/// \param evaluated Whether it is evaluated.
+/// \param r Receives the result.
+static void fail(Evaluation *ev, const Expr *e, bool evaluated, NodeResult *r) {
+  SemaConst_noValue(r);
+  SemaConst_recordFailure(ev, evaluated, SemaConst_exprLoc(e));
+}
+
+/// A call whose argument is a value this host cannot compute: an unknown value of the type of
+/// \p e (see ConstValue::known), with CONST_PROBLEM_NOT_EVALUABLE.
+///
+/// \param ev The evaluation.
+/// \param e The call.
+/// \param evaluated Whether it is evaluated.
+/// \param arg The unknown value.
+/// \param r Receives the result.
+static void
+unknownResult(Evaluation *ev, const Expr *e, bool evaluated, const ConstValue *arg, NodeResult *r) {
+  r->ice = ICE_YES;
+  r->hasValue = true;
+  ConstValue_initUnknown(&r->value, ev->s->types, e->type, arg->unknownCause);
+  ConstDetail d;
+  SemaConst_startDetail(&d);
+  d.problem = CONST_PROBLEM_NOT_EVALUABLE;
+  d.type = e->type;
+  d.floatType = arg->unknownCause;
+  SemaConst_record(ev, evaluated, CONST_PROBLEM_NOT_EVALUABLE, &d, SemaConst_exprLoc(e), &r->value);
+}
+
+// ---------------------------------------------------------------------------------------------
 // Addresses
 
 /// \param tt The table.
@@ -51,7 +87,8 @@ static uint64_t baseAlignment(TypeTable *tt, const ConstAddress *a) {
 }
 
 /// An alignment builtin whose first argument is an address (Clang's evaluation of
-/// `__builtin_is_aligned`, `__builtin_align_up` and `__builtin_align_down` of a pointer): known
+/// `__builtin_is_aligned`, `__builtin_align_up` and `__builtin_align_down` of a pointer; one given
+/// as an integer is not a constant): known
 /// when the alignment of the base at the offset is enough, or when the base's alignment is and
 /// the offset decides. An address without a base is its value (Clang 18 crashes on it).
 ///
@@ -59,7 +96,7 @@ static uint64_t baseAlignment(TypeTable *tt, const ConstAddress *a) {
 /// \param e The call.
 /// \param evaluated Whether it is evaluated.
 /// \param id The builtin.
-/// \param kids The results of its two arguments.
+/// \param kids The results of its two arguments, the second a known integer.
 /// \param r Receives the result.
 static void alignBuiltin(
     Evaluation *ev,
@@ -70,9 +107,6 @@ static void alignBuiltin(
     NodeResult *r) {
   TypeTable *tt = ev->s->types;
   SemaConst_noValue(r);
-  if (!kids[1].hasValue || kids[1].value.kind != CONST_VALUE_INT ||
-      !ConstValue_isKnown(&kids[1].value))
-    return;
   uint64_t align = ConstValue_int(&kids[1].value).lo;
   ConstAddress a = kids[0].value.u.a;
   if (!align || (align & (align - 1)))
@@ -134,7 +168,27 @@ bool SemaConst_addressBuiltin(
   case BUILTIN_ALIGN_UP:
   case BUILTIN_ALIGN_DOWN:
   case BUILTIN_IS_ALIGNED:
-    if (!kids[0].hasValue || kids[0].value.kind != CONST_VALUE_ADDRESS)
+    if (!kids[0].hasValue || !kids[1].hasValue)
+      return false;
+    for (unsigned i = 0; i < 2; ++i) {
+      // An address given as an integer, `(long)&g`: Clang wants a number.
+      const Expr *arg = e->u.call.args[i];
+      if (kids[i].value.kind == CONST_VALUE_ADDRESS && QualType_isIntegerType(arg->type)) {
+        SemaConst_noValue(r);
+        SemaConst_recordFailure(ev, evaluated, SemaConst_exprLoc(arg));
+        return true;
+      }
+    }
+    for (unsigned i = 0; i < 2; ++i) {
+      if (ConstValue_isKnown(&kids[i].value))
+        continue;
+      if (QualType_isIntegerType(e->type))
+        unknownResult(ev, e, evaluated, &kids[i].value, r);
+      else
+        fail(ev, e, evaluated, r);
+      return true;
+    }
+    if (kids[0].value.kind != CONST_VALUE_ADDRESS)
       return false;
     alignBuiltin(ev, e, evaluated, id, kids, r);
     return true;
@@ -270,39 +324,6 @@ static void intResult(Evaluation *ev, const Expr *e, Int128 v, NodeResult *r) {
   ConstValue_initInt(&r->value, ev->s->types, e->type, v);
 }
 
-/// A call that does not fold although its arguments have values: no value, a failure without a
-/// note at the call.
-///
-/// \param ev The evaluation.
-/// \param e The call.
-/// \param evaluated Whether it is evaluated.
-/// \param r Receives the result.
-static void fail(Evaluation *ev, const Expr *e, bool evaluated, NodeResult *r) {
-  SemaConst_noValue(r);
-  SemaConst_recordFailure(ev, evaluated, SemaConst_exprLoc(e));
-}
-
-/// A call whose argument is a value this host cannot compute: an unknown value of the type of
-/// \p e (see ConstValue::known), with CONST_PROBLEM_NOT_EVALUABLE.
-///
-/// \param ev The evaluation.
-/// \param e The call.
-/// \param evaluated Whether it is evaluated.
-/// \param arg The unknown value.
-/// \param r Receives the result.
-static void
-unknownResult(Evaluation *ev, const Expr *e, bool evaluated, const ConstValue *arg, NodeResult *r) {
-  r->ice = ICE_YES;
-  r->hasValue = true;
-  ConstValue_initUnknown(&r->value, ev->s->types, e->type, arg->unknownCause);
-  ConstDetail d;
-  SemaConst_startDetail(&d);
-  d.problem = CONST_PROBLEM_NOT_EVALUABLE;
-  d.type = e->type;
-  d.floatType = arg->unknownCause;
-  SemaConst_record(ev, evaluated, CONST_PROBLEM_NOT_EVALUABLE, &d, SemaConst_exprLoc(e), &r->value);
-}
-
 /// \param v A value of at most 64 bits.
 /// \return the number of its bits set.
 static unsigned popcount64(uint64_t v) {
@@ -348,7 +369,9 @@ static void foldBits(
     NodeResult *r) {
   const ConstValue *v = &arg->value;
   if (v->kind != CONST_VALUE_INT) {
-    fail(ev, e, evaluated, r);
+    // An address given as an integer, `(long)&g`.
+    SemaConst_noValue(r);
+    SemaConst_recordFailure(ev, evaluated, SemaConst_exprLoc(e->u.call.args[0]));
     return;
   }
   if (!ConstValue_isKnown(v)) {
@@ -714,8 +737,13 @@ bool SemaConst_foldBuiltin(
   }
   switch (id) {
   case BUILTIN_EXPECT: {
-    // The first argument, converted to `long` already.
+    // The first argument, converted to `long` already: a number, or an address given as one,
+    // which is not an integer constant expression.
     ConstDetail d;
+    if (kids[0].value.kind == CONST_VALUE_ADDRESS) {
+      SemaConst_addressValue(r, e->type, &kids[0].value.u.a);
+      break;
+    }
     r->hasValue = true;
     r->ice = ICE_YES;
     ConstValue_convert(ev->s->types, &kids[0].value, e->type, &r->value, &d);

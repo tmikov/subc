@@ -407,7 +407,15 @@ static void conditionalNode(
   }
   if (p != CONST_PROBLEM_NONE) {
     SemaConst_record(ev, evaluated, p, &d, e->loc, NULL);
-    ConstValue_initUnknown(&r->value, tt, e->type, c->value.unknownCause);
+    if (QualType_isArithmeticType(e->type)) {
+      ConstValue_initUnknown(&r->value, tt, e->type, c->value.unknownCause);
+    } else if (QualType_kind(e->type) == TY_VOID) {
+      r->value = c->value;
+    } else {
+      // Only a number can be unknown.
+      SemaConst_noValue(r);
+      SemaConst_recordFailure(ev, evaluated, SemaConst_exprLoc(e));
+    }
     return;
   }
   if (!truth || !gnu) {
@@ -590,12 +598,16 @@ callNode(Evaluation *ev, const Expr *e, bool evaluated, const NodeResult *kids, 
 ///
 /// \param ev The evaluation.
 /// \param e The node.
+/// \param evaluated Whether it is evaluated.
 /// \param kids The results of its indexes, in order.
 /// \param r Receives its result.
-static void offsetOfNode(Evaluation *ev, const Expr *e, const NodeResult *kids, NodeResult *r) {
+static void
+offsetOfNode(Evaluation *ev, const Expr *e, bool evaluated, const NodeResult *kids, NodeResult *r) {
   TypeTable *tt = ev->s->types;
   QualType cur = e->u.offsetOf.type;
   Int128 offset = Int128_fromU64(0);
+  // The first index this host cannot compute, which makes the offset unknown.
+  const ConstValue *unknown = NULL;
   unsigned k = 0;
   r->ice = ICE_YES;
   r->hasValue = true;
@@ -609,17 +621,32 @@ static void offsetOfNode(Evaluation *ev, const Expr *e, const NodeResult *kids, 
     }
     const NodeResult *idx = &kids[k++];
     QualType elem = ArrayType_element(cur);
-    if (!idx->hasValue || !ConstValue_isKnown(&idx->value) || !QualType_isComplete(elem) ||
-        !QualType_hasConstantSize(elem) || QualType_isTooLarge(elem)) {
+    if (idx->hasValue && idx->value.kind != CONST_VALUE_INT) {
+      // An address given as an integer, `(long)&g`.
+      SemaConst_noValue(r);
+      SemaConst_recordFailure(ev, evaluated, SemaConst_exprLoc(c->index));
+      return;
+    }
+    if (!idx->hasValue || !QualType_isComplete(elem) || !QualType_hasConstantSize(elem) ||
+        QualType_isTooLarge(elem)) {
       r->ice = ICE_NO;
       r->hasValue = false;
       return;
+    }
+    if (!ConstValue_isKnown(&idx->value)) {
+      if (!unknown)
+        unknown = &idx->value;
+      cur = elem;
+      continue;
     }
     Int128 size = Int128_fromU64(QualType_sizeOf(elem));
     offset = Int128_add(offset, Int128_mul(ConstValue_int(&idx->value), size));
     cur = elem;
   }
-  ConstValue_initInt(&r->value, tt, e->type, offset);
+  if (unknown)
+    ConstValue_initUnknown(&r->value, tt, e->type, unknown->unknownCause);
+  else
+    ConstValue_initInt(&r->value, tt, e->type, offset);
 }
 
 /// Compute the result of a node from those of its children.
@@ -676,7 +703,7 @@ nodeResult(Evaluation *ev, const Expr *e, bool evaluated, const NodeResult *kids
     callNode(ev, e, evaluated, kids, r);
     break;
   case EXPR_OFFSETOF:
-    offsetOfNode(ev, e, kids, r);
+    offsetOfNode(ev, e, evaluated, kids, r);
     break;
   case EXPR_TYPES_COMPATIBLE:
     r->ice = ICE_YES;
