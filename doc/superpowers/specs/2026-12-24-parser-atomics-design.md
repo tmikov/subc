@@ -143,9 +143,15 @@ accept `_Atomic(A) x[2]`, with 8 bytes aligned to 4 (GCC forgets the typedef's a
 gave it to the atomic type). So where the size of `_Atomic(T)`, at most 16, is not a multiple of an
 alignment that a typedef gave `T`, the elements of an array are aligned as `_Atomic` of `T` without
 that typedef's alignment, by the table: 1 for a structure of 3 characters, 8 for one of 8. In the
-other cases Clang's error stays (`size of array element of type ... isn't a multiple of its
-alignment`): `T` above 16 bytes, and an `aligned` typedef of the atomic type itself. A single object,
-a member, `sizeof` and `_Alignof` of the element's type are not affected.
+other cases the error stays (`size of array element of type ... isn't a multiple of its alignment`):
+`T` above 16 bytes, and an `aligned` typedef of the atomic type itself. A single object, a member,
+`sizeof` and `_Alignof` of the element's type are not affected.
+
+Two known differences remain on Linux, in code nobody is expected to write. An array of
+`typedef _Atomic struct { char a[5]; } B aligned(2)` is that error, though Clang accepts it (its size
+is 8) and GCC does (it forgets the alignment). And in an array of `_Atomic C`, where `C` is an
+`aligned` typedef of a *qualified* structure of more than 16 bytes, both compilers forget the
+typedef's alignment; subc keeps it, as GCC does for a single `_Atomic C`.
 
 ### Expressions
 
