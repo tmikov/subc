@@ -799,12 +799,14 @@ static QualType functionType(Sema *s, Declarator *d, const DeclChunk *c, QualTyp
   TypeTable *tt = s->types;
   TypeKind rk = QualType_kind(ret);
   if (rk == TY_FUNCTION || rk == TY_ARRAY) {
-    Sema_error(
-        s,
-        c->loc,
-        rk == TY_FUNCTION ? "function cannot return function type %T"
-                          : "function cannot return array type %T",
-        ret);
+    if (!d->invalid) {
+      Sema_error(
+          s,
+          c->loc,
+          rk == TY_FUNCTION ? "function cannot return function type %T"
+                            : "function cannot return array type %T",
+          ret);
+    }
     d->invalid = true;
     ret = TypeTable_builtin(tt, TY_INT);
   }
@@ -834,12 +836,6 @@ static QualType functionType(Sema *s, Declarator *d, const DeclChunk *c, QualTyp
   if (!c->u.function.prototyped)
     return TypeTable_function(tt, ret, NULL, 0, false, false);
   checkVoidParams(s, c);
-  // An invalid parameter makes the declaration invalid, as in Clang, but not the declarator: the
-  // declarators after it are declared.
-  for (size_t i = 0; i < c->u.function.paramCount; ++i) {
-    if (c->u.function.params[i]->invalid)
-      d->declInvalid = true;
-  }
   size_t count = DeclChunk_paramCount(c);
   QualType small[8];
   QualType *params = count <= 8 ? small : xmallocArray(count, sizeof(QualType));
