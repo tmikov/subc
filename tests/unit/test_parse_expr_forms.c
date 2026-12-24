@@ -345,7 +345,8 @@ static void testAssignmentConversions(void) {
 /// The real operand of a complex operator: made complex, but for a floating one whose other operand
 /// is complex floating; both results of `?:` are made complex.
 static void testRealOperandsOfComplexOperators(void) {
-  static const char decls[] = "int i; long l; double d; _Complex double cd; _Complex int ci;";
+  static const char decls[] =
+      "int i; long l; unsigned u; double d; _Complex double cd; _Complex int ci;";
   static const FormRow rows[] = {
       {"ci + 1",
        "(+ (implicit _Complex int LValueToRValue ci) (implicit _Complex int "
@@ -363,6 +364,12 @@ static void testRealOperandsOfComplexOperators(void) {
        "LValueToRValue l)))",
        "rvalue",
        "int"},
+      {"ci - u",
+       "(- (implicit _Complex unsigned int IntegralComplexCast (implicit _Complex int "
+       "LValueToRValue ci)) (implicit _Complex unsigned int IntegralRealToComplex "
+       "(implicit unsigned int LValueToRValue u)))",
+       "rvalue",
+       "_Complex unsigned int"},
       {"cd - i",
        "(- (implicit _Complex double LValueToRValue cd) (implicit _Complex double "
        "FloatingRealToComplex (implicit double IntegralToFloating (implicit int "
