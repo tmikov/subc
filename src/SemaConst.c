@@ -424,14 +424,30 @@ static void conditionalNode(
     r->value = arm->value;
     return;
   }
-  // GNU `a ?: b` gives the condition's value, converted to the result type (a pointer is
-  // already of it).
-  if (c->value.kind == CONST_VALUE_ADDRESS) {
+  // GNU `a ?: b` gives the condition's value, converted to the result type.
+  TypeKind k = QualType_kind(e->type);
+  if (k == TY_VOID) {
     r->value = c->value;
-    r->value.type = e->type;
     return;
   }
-  if (!QualType_isArithmeticType(e->type)) {
+  bool isPointer = k == TY_POINTER || k == TY_BLOCK_POINTER;
+  if (c->value.kind == CONST_VALUE_ADDRESS) {
+    // A pointer is of the result type already; an address given as an integer, `(long)&g`, is
+    // kept by a pointer or an integer of its width only, as by a cast (see
+    // SemaConst_addressCast()).
+    const Expr *cond = e->u.conditional.cond;
+    bool isInteger = QualType_isIntegerType(e->type);
+    if (isPointer || (isInteger && intWidth(tt, e->type) == intWidth(tt, cond->type))) {
+      r->value = c->value;
+      r->value.type = e->type;
+      return;
+    }
+    r->hasValue = false;
+    if (!isInteger)
+      SemaConst_recordFailure(ev, evaluated, SemaConst_exprLoc(cond));
+    return;
+  }
+  if (isPointer) {
     // `1 ?: p`, an integer given the type of the other operand, which is a pointer.
     SemaConst_noValue(r);
     SemaConst_integerToPointer(r, tt, &c->value, e->type);
