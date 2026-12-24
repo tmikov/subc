@@ -4,6 +4,7 @@
 ///
 /// Each expression of a table is used, for each type and target, in each place of another table:
 /// as an unevaluated operand, as an initializer of several types and where a constant is needed.
+/// Constant objects are initialized in every form, valid or not, and read in constants.
 
 #include "ParserFixture.h"
 #include "test_common.h"
@@ -19,10 +20,12 @@ typedef struct Names {
   const char *type;
   /// `{x}`: an object of that type, or another expression.
   const char *object;
-  /// `{e}`: the whole expression.
+  /// `{e}`: the whole expression, or the whole initializer.
   const char *expr;
-  /// `{n}`: a number, different for each use of a template.
+  /// `{n}`: a number, different for each use of a template, or that of a constant object.
   unsigned number;
+  /// `{r}`: the number of a read of a constant object.
+  unsigned read;
 } Names;
 
 /// The declarations before the uses. The names with `At` are arrays, so pointers, of the type.
@@ -366,6 +369,76 @@ static const char *const kDeclarations[] = {
     "__typeof__(x = 1) a{n};\n",
 };
 
+/// The constant objects, each initialized by every initializer and read in every place.
+static const char *const kConstants[] = {
+    "const {T} k{n} = {e};\n",
+    "const {T} k{n}[3] = {e};\n",
+    "const {T} k{n}[] = {e};\n",
+    "const {T} k{n}[2][2] = {e};\n",
+    "const struct { char c; {T} m, a[2]; } k{n} = {e};\n",
+    "const union { {T} m; int i; } k{n} = {e};\n",
+    "const _Atomic(struct { {T} m; int i; }) k{n} = {e};\n",
+};
+
+/// The initializers of the constant objects.
+static const char *const kInitializers[] = {
+    "{}",
+    "{0}",
+    "{{}}",
+    "{{{}}, {}}",
+    "1",
+    "&n",
+    "(void *)0",
+    "{1, 2, 3, 4}",
+    "{{1}, {2, 3}, 4}",
+    "{&n, (char *)0, 1.5}",
+    "\"ab\"",
+    "{\"ab\"}",
+    "{\"ab\", {\"c\"}}",
+    "x",
+    "c",
+    "{c, x}",
+    "({T}){1}",
+    "{({T}){1}, ({T}){}}",
+    "(struct S){1, {2, 3}, 4, 5}",
+    "{(struct S){1, {2, 3}, 4, 5}, (union U){6}}",
+    "{[0] = (struct S){1}, [0].b[1] = 2}",
+    "{[0 ... 1] = (struct S){1}, [0].m = 2, [1] = {3}}",
+    "{[0 ... 1] = {1, 2}, [1].a = 3, [0] = 4}",
+    "{[1][0] = 1, [0 ... 1][1] = {2}}",
+    "{.m = 1, .a = {2, 3}}",
+    "{.m = (struct S){1}, .m.a = 2, .m.b = {3}, .a[1] = 4}",
+    "{.i = 1}",
+    "{.i = 1, .m = {2}}",
+    "{.m.m = 1, .m.i = 2}",
+    "({T}[]){1, 2, 3}",
+    "{[2] = undeclared, 1}",
+};
+
+/// The reads of the constant object `k{n}`.
+static const char *const kReads[] = {
+    "int i{n}_{r} = k{n};\n",
+    "const {T} t{n}_{r} = k{n};\n",
+    "const __typeof__(k{n}) *p{n}_{r} = &k{n};\n",
+    "_Static_assert(k{n}, \"\"); _Static_assert(k{n} == 1, \"\");\n",
+    "int z{n}[k{n}];\n",
+    "int i{n}_{r} = k{n}[1];\n",
+    "const {T} t{n}_{r} = k{n}[1]; const struct S s{n} = k{n}[0], u{n}[2] = {k{n}[1], s{n}};\n",
+    "int i{n}_{r} = u{n}[0].a + s{n}.b[1] + s{n}.m;\n",
+    "_Static_assert(k{n}[1], \"\"); _Static_assert(k{n}[5] == 1, \"\");\n",
+    "const {T} t{n}_{r} = k{n}[1][0]; double d{n}_{r} = k{n}[0][1];\n",
+    "enum { e{n} = k{n}[0], f{n} = k{n}[1][1] };\n",
+    "int i{n}_{r} = k{n}.m; const {T} t{n}_{r} = k{n}.m; const struct S v{n} = k{n}.m;\n",
+    "int i{n}_{r} = k{n}.i; int j{n}_{r} = v{n}.a; _Static_assert(v{n}.b[0], \"\");\n",
+    "int i{n}_{r} = k{n}.a[1]; const {T} t{n}_{r} = k{n}.a[0]; int *p{n}_{r} = k{n}.a[1];\n",
+    "_Static_assert(k{n}.m, \"\"); _Static_assert(k{n}.a[0] == 1 || k{n}.i, \"\");\n",
+    "int i{n}_{r} = __builtin_strcmp((const char *)k{n}, \"ab\");\n",
+    "int i{n}_{r} = __builtin_memcmp(k{n}, k{n}, 2) + __builtin_strlen((char *)&k{n}.m);\n",
+    "int i{n}_{r} = *(const int *)&k{n}; const struct S w{n} = *(const struct S *)k{n};\n",
+    "int i{n}_{r} = __builtin_constant_p(k{n}) + __builtin_constant_p(k{n}[1]);\n",
+    "_Static_assert(!k{n} + __builtin_isnan(k{n}[0]) + __builtin_popcount(k{n}.m), \"\");\n",
+};
+
 /// Append \p template to \p out with its names in braces replaced; other braces are kept.
 ///
 /// \param out Receives the text.
@@ -388,6 +461,10 @@ static void expand(StringBuffer *out, const char *template, const Names *names) 
         break;
       case 'n':
         snprintf(number, sizeof(number), "%u", names->number);
+        text = number;
+        break;
+      case 'r':
+        snprintf(number, sizeof(number), "%u", names->read);
         text = number;
         break;
       default:
@@ -460,29 +537,67 @@ static void appendUses(StringBuffer *out, const char *type) {
   StringBuffer_append(out, "int end;\n");
 }
 
-/// Everything for every type, on a Linux and a macOS target of the two processors in turn: the
-/// last declaration is made.
+/// Append the constant objects of one type, each initialized by every initializer, and their
+/// reads. The number that names an object is that of its reads.
+///
+/// \param out Receives the text.
+/// \param type The type.
+static void appendConstants(StringBuffer *out, const char *type) {
+  Names names = {.type = type, .object = "x"};
+  expand(out, kPrelude, &names);
+  StringBuffer init;
+  StringBuffer_init(&init);
+  for (size_t i = 0; i < COUNT(kConstants); ++i) {
+    for (size_t j = 0; j < COUNT(kInitializers); ++j) {
+      ++names.number;
+      StringBuffer_clear(&init);
+      expand(&init, kInitializers[j], &names);
+      names.expr = init.data;
+      expand(out, kConstants[i], &names);
+      for (size_t k = 0; k < COUNT(kReads); ++k) {
+        names.read = (unsigned)k;
+        expand(out, kReads[k], &names);
+      }
+    }
+  }
+  StringBuffer_done(&init);
+  StringBuffer_append(out, "int end;\n");
+}
+
+/// Parse \p src on \p target: the last declaration is made.
+///
+/// \param target The target.
+/// \param src The source, some of it invalid.
+static void parseToEnd(const char *target, const char *src) {
+  ParserFixture f;
+  ParserFixture_init(&f, target, src);
+  ParserFixture_parse(&f);
+  TEST_ASSERT(ParserFixture_lookup(&f, "end"), "the last declaration is made");
+  TEST_ASSERT(TestSourceMgr_hasErrors(&f.pp.tsm), "some of it is invalid");
+  ParserFixture_done(&f);
+}
+
+/// Everything for every type, on a Linux and a macOS target of the two processors in turn.
 static void testNoCrash(void) {
   static const char *const targets[2][2] = {
       {"x86_64-linux-gnu", "aarch64-linux-gnu"},
       {"arm64-apple-macos", "x86_64-apple-macos"},
   };
   for (size_t i = 0; i < COUNT(kTypes); ++i) {
-    StringBuffer src;
-    StringBuffer_init(&src);
-    appendUses(&src, kTypes[i]);
+    StringBuffer uses, constants;
+    StringBuffer_init(&uses);
+    StringBuffer_init(&constants);
+    appendUses(&uses, kTypes[i]);
+    appendConstants(&constants, kTypes[i]);
     for (size_t os = 0; os < 2; ++os) {
       const char *target = targets[os][i % 2];
       printf("  %s, %s\n", kTypes[i], target);
       fflush(stdout);
-      ParserFixture f;
-      ParserFixture_init(&f, target, src.data);
-      ParserFixture_parse(&f);
-      TEST_ASSERT(ParserFixture_lookup(&f, "end"), "the last declaration is made");
-      TEST_ASSERT(TestSourceMgr_hasErrors(&f.pp.tsm), "some of it is invalid");
-      ParserFixture_done(&f);
+      parseToEnd(target, uses.data);
+      parseToEnd(target, constants.data);
     }
-    StringBuffer_done(&src);
+    StringBuffer_done(&constants);
+    StringBuffer_done(&uses);
   }
 }
 

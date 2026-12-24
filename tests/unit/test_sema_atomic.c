@@ -656,30 +656,39 @@ static void testPlaces(void) {
 }
 
 /// The evaluation of a value stored in an atomic object has the value with the type the object
-/// holds, whether the conversion to the atomic type is a node of its own or not.
+/// holds. A conversion made straight to the atomic type, without a node of its own for the value,
+/// has none, as in Clang's evaluator, but for a null pointer and a pointer that loses qualifiers.
 static void testEvaluatedStores(void) {
   static const struct {
     /// The assignment.
     const char *expr;
-    /// Whether the value is an address.
-    bool address;
+    /// Whether it has a value.
+    bool hasValue;
+    /// The kind of the value.
+    ConstValueKind kind;
   } rows[] = {
-      {"i = 1", false},
-      {"f = 1.5", false},
-      {"p = 0", true},
-      {"p = (void *)0", true},
-      {"p = 16", true},
-      {"p = &nc", true},
-      {"p = &ni", true},
-      {"l = &ni", true},
-      {"l = (int *)16", false},
+      {"i = 1", true, CONST_VALUE_INT},
+      {"f = 1.5", true, CONST_VALUE_FLOAT},
+      {"p = 0", true, CONST_VALUE_ADDRESS},
+      {"p = (void *)0", true, CONST_VALUE_ADDRESS},
+      {"p = (int *)16", true, CONST_VALUE_ADDRESS},
+      {"p = &nci", true, CONST_VALUE_ADDRESS},
+      {"p = &ni", true, CONST_VALUE_ADDRESS},
+      {"l = (long)&ni", true, CONST_VALUE_ADDRESS},
+      {"p = 16", false, CONST_VALUE_ADDRESS},
+      {"p = &nc", false, CONST_VALUE_ADDRESS},
+      {"p = (char *)16", false, CONST_VALUE_ADDRESS},
+      {"l = &ni", false, CONST_VALUE_ADDRESS},
+      {"l = (int *)16", false, CONST_VALUE_ADDRESS},
   };
   for (size_t i = 0; i < COUNT(rows); ++i) {
     StringBuffer src;
     StringBuffer_init(&src);
     StringBuffer_append(&src, kPrelude);
     StringBuffer_appendSprintf(
-        &src, "_Atomic(long) l; unsigned long probe = sizeof(%s);\n", rows[i].expr);
+        &src,
+        "_Atomic(long) l; extern const int nci; unsigned long probe = sizeof(%s);\n",
+        rows[i].expr);
     ParserFixture f;
     ParserFixture_init(&f, "x86_64-linux-gnu", src.data);
     ParserFixture_parse(&f);
@@ -693,10 +702,13 @@ static void testEvaluatedStores(void) {
     SemaConst_start(&ev, &f.sema);
     SemaConst_evaluate(&ev, stored, &r);
     f.sema.evalOverflows_.used = 0;
-    TEST_ASSERT(r.hasValue, "it has a value");
-    TEST_ASSERT((r.value.kind == CONST_VALUE_ADDRESS) == rows[i].address, "of the kind expected");
+    printf("  %s\n", rows[i].expr);
     TEST_ASSERT(
-        QualType_isSame(r.value.type, QualType_valueType(stored->type)),
+        (r.hasValue && !ev.state.failed) == rows[i].hasValue,
+        "whether it has a value is as Clang's");
+    TEST_ASSERT(!r.hasValue || r.value.kind == rows[i].kind, "of the kind expected");
+    TEST_ASSERT(
+        !r.hasValue || QualType_isSame(r.value.type, QualType_valueType(stored->type)),
         "and of the type the object holds");
     ParserFixture_done(&f);
     StringBuffer_done(&src);

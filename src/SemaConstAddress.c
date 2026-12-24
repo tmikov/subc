@@ -340,14 +340,15 @@ static void setRun(uint64_t *run, const ConstAddress *a, uint64_t last) {
 
 /// Read the subobject of an object an initializer tree initializes (Clang's extractSubobject()
 /// on the value of the initializer): the path of the address is followed down the tree; a hole
-/// is zero; an element of an array a string literal initializes is its character; a leaf has
-/// the value the evaluation of the initializer kept (see Sema_checkStaticInit()); a whole
-/// structure, union or array read is a value that is not computed. A subobject of a leaf of a
-/// whole aggregate that reads an object (`{cs, 3}`, Init::source) is that object's: the read goes
-/// on there, as Clang evaluates the copy. An update (which the initializer of an object read has
-/// not, see Sema_cacheConstantObject()), a subobject of another expression of a whole aggregate,
-/// an inactive member of a union, a leaf whose value was not kept, and an address one past the
-/// end are not read.
+/// is zero; an element of an array a string literal initializes is its character; an atomic
+/// subobject is read as one of the type it holds (Init_valueNode()); a leaf has the value the
+/// evaluation of the initializer kept (see Sema_checkStaticInit()); a whole structure, union or
+/// array read is a value that is not computed. A subobject of a leaf of a whole aggregate that
+/// reads an object (`{cs, 3}`, Init::source) is that object's: the read goes on there, as Clang
+/// evaluates the copy. An update (which the initializer of an object read has not, see
+/// Sema_cacheConstantObject()), a subobject of another expression of a whole aggregate, an inactive
+/// member of a union, a leaf whose value was not kept, and an address one past the end are not
+/// read.
 ///
 /// \param ev The evaluation.
 /// \param evaluated Whether the read is evaluated.
@@ -390,6 +391,7 @@ static bool readInit(
   bool failed = false, goesOn = false;
   for (i = 0; i < n && cur && !failed && !goesOn; ++i) {
     uint64_t index = entries[i]->index;
+    cur = Init_valueNode(cur);
     switch (cur->kind) {
     case INIT_LIST:
       if (QualType_kind(cur->type) == TY_UNION && cur->u.list.unionMember != index) {
@@ -464,6 +466,7 @@ static bool readInit(
     SemaConst_noValue(r);
     return false;
   }
+  cur = Init_valueNode(cur);
   if (cur && cur->kind == INIT_LIST && QualType_kind(cur->type) == TY_COMPLEX) {
     if (SemaConst_complexOfList(ev->s->types, cur, type, &r->value))
       r->hasValue = true;
@@ -554,7 +557,7 @@ static bool readDecl(
     failRead(ev, evaluated, CONST_PROBLEM_VAR_INIT_WEAK, decl, loc);
     return false;
   }
-  if (isString || SemaConst_isAggregate(def->type))
+  if (isString || SemaConst_isAggregate(QualType_valueType(def->type)))
     return readInit(ev, evaluated, init, a, type, loc, r, next, nextLoc, run);
   if (a->path || a->onePastTheEnd) {
     SemaConst_recordFailure(ev, evaluated, loc);

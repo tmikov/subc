@@ -57,7 +57,8 @@ typedef enum LineKind {
   LINE_NODE,
   /// The line of subobjects that hold what those of a numbered list do.
   LINE_AS,
-  /// The lines under a list or an update, to be collected once what precedes them is written.
+  /// The lines under a list, an update or an INIT_ATOMIC, to be collected once what precedes them
+  /// is written.
   LINE_BODY,
 } LineKind;
 
@@ -75,7 +76,8 @@ typedef struct InitLine {
   uint64_t first, last;
   /// LABEL_MEMBER: the first and the last member, NULL for an anonymous one.
   const UniqString *name, *lastName;
-  /// The list whose subobject it is, or NULL.
+  /// The list whose subobject it is, or NULL; for a list under an INIT_ATOMIC, that of the atomic
+  /// subobject.
   const Init *list;
   /// LINE_AS: the number of the list referred to.
   size_t number;
@@ -422,9 +424,10 @@ static void referToLists(Dump *d, const Init *list) {
 /// Put the lines under a node on the stack of the walk, the first one on top.
 ///
 /// \param d The dump.
-/// \param init A list or an update.
-/// \param depth Their levels of indentation.
-static void pushChildren(Dump *d, const Init *init, unsigned depth) {
+/// \param init A list, an update or an INIT_ATOMIC.
+/// \param list The list \p init is a subobject of, or NULL.
+/// \param depth The levels of indentation of the lines.
+static void pushChildren(Dump *d, const Init *init, const Init *list, unsigned depth) {
   d->children_.used = 0;
   if (init->kind == INIT_UPDATE) {
     InitLine base = nodeLine(init->u.update.base, depth, LABEL_NONE);
@@ -432,6 +435,10 @@ static void pushChildren(Dump *d, const Init *init, unsigned depth) {
     updater.list = init;
     addChild(d, &base);
     addChild(d, &updater);
+  } else if (init->kind == INIT_ATOMIC) {
+    InitLine value = nodeLine(init->u.atomic.value, depth, LABEL_NONE);
+    value.list = list;
+    addChild(d, &value);
   } else if (QualType_kind(init->type) == TY_STRUCT) {
     collectMembers(d, init, depth);
     referToLists(d, init);
@@ -515,6 +522,10 @@ static void writeNode(Dump *d, const InitLine *line) {
   case INIT_UPDATE:
     StringBuffer_append(d->out_, "update");
     break;
+  case INIT_ATOMIC:
+    StringBuffer_append(d->out_, "atomic");
+    appendType(d, n->type);
+    break;
   }
   if (isNumbered(line)) {
     number = ++d->numberCount_;
@@ -522,10 +533,11 @@ static void writeNode(Dump *d, const InitLine *line) {
     StringBuffer_appendSprintf(d->out_, " #%zu", number);
   }
   StringBuffer_pushBack(d->out_, '\n');
-  if (n->kind != INIT_LIST && n->kind != INIT_UPDATE)
+  if (n->kind == INIT_EXPR || n->kind == INIT_STRING)
     return;
   InitLine body = nodeLine(n, line->depth + 1, LABEL_NONE);
   body.kind = LINE_BODY;
+  body.list = line->list;
   GrowableBuffer_append(&d->lines_, &body, sizeof(body));
 }
 
@@ -543,7 +555,7 @@ static void dumpInit(Dump *d, const Init *init, unsigned depth) {
     InitLine line;
     memcpy(&line, d->lines_.data + d->lines_.used, sizeof(line));
     if (line.kind == LINE_BODY) {
-      pushChildren(d, line.init, line.depth);
+      pushChildren(d, line.init, line.list, line.depth);
       continue;
     }
     indent(d, line.depth);

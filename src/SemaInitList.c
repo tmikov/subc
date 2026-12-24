@@ -8,6 +8,10 @@
 /// `-Winitializer-overrides`). A nested brace-enclosed list is checked on its own, as Clang's
 /// nested InitializationSequence does: its errors do not stop the walk of the outer list.
 ///
+/// Clang gives an atomic object no list. Here one, its braces written or elided, is checked
+/// against the type the atomic type holds, as C11 has it (6.7.9p11, p16, p20), and the tree of
+/// that type goes under an INIT_ATOMIC.
+///
 /// The walk recurses through braces, elided braces and designators, bounded by
 /// SEMA_INIT_MAX_DEPTH. Designators are SemaInitDesig.c's.
 
@@ -44,7 +48,7 @@ static void checkListElementTypes(
 // ---------------------------------------------------------------------------------------------
 // Helpers
 
-/// \param t A type.
+/// \param t A type, not atomic.
 /// \return whether it is a scalar type as Clang's isScalarType() says: arithmetic (complex
 ///   included), a pointer, a block pointer, an enumeration.
 static bool isScalar(QualType t) {
@@ -159,13 +163,30 @@ static void updateElement(InitChecker *c, Init *sl, uint64_t *si, Init *value) {
   ++*si;
 }
 
+Init *InitChecker_own(InitChecker *c, Init **held) {
+  Init *existing = *held;
+  if (Init_isShared(existing)) {
+    *held = Init_retain(Init_copy(existing, c->s->alloc));
+    Init_release(existing);
+  }
+  return *held;
+}
+
 Init *InitChecker_ownSlot(InitChecker *c, Init *sl, uint64_t i) {
   Init *existing = Init_slot(sl, i);
   if (Init_isShared(existing)) {
     existing = Init_copy(existing, c->s->alloc);
     Init_setSlot(sl, c->s->alloc, i, existing);
   }
-  return existing;
+  return existing->kind == INIT_ATOMIC ? InitChecker_own(c, &existing->u.atomic.value) : existing;
+}
+
+Init *InitChecker_wrap(InitChecker *c, QualType type, Init *value) {
+  if (QualType_kind(type) != TY_ATOMIC)
+    return value;
+  Init *atomic = Init_create(c->s->alloc, INIT_ATOMIC, type, value->range);
+  atomic->u.atomic.value = Init_retain(value);
+  return atomic;
 }
 
 Init *InitChecker_newList(InitChecker *c, QualType type, SMRange range, bool keepHoles) {
@@ -184,12 +205,12 @@ Init *InitChecker_getStructuredSubobject(
     uint64_t si,
     SMRange range) {
   Init *existing = Init_slot(sl, si);
-  if (existing && existing->kind == INIT_LIST)
+  if (existing && Init_valueNode(existing)->kind == INIT_LIST)
     return InitChecker_ownSlot(c, sl, si);
   if (existing)
     InitChecker_diagnoseOverride(c, existing, range.start, true);
-  Init *list = InitChecker_newList(c, type, range, sl->keepHoles);
-  Init_setSlot(sl, c->s->alloc, si, list);
+  Init *list = InitChecker_newList(c, Sema_initializedType(type), range, sl->keepHoles);
+  Init_setSlot(sl, c->s->alloc, si, InitChecker_wrap(c, type, list));
   return list;
 }
 
@@ -264,7 +285,7 @@ static void checkExplicitList(
 /// \param c The checker.
 /// \param ent What it initializes.
 /// \param parent The list the items are in.
-/// \param type The type of the aggregate.
+/// \param type The type of the aggregate, an atomic structure or union perhaps.
 /// \param index The item; advanced past those taken.
 /// \param sl The structured list of the aggregate's parent.
 /// \param si The slot of the aggregate in it.
@@ -276,10 +297,10 @@ static void checkImplicitList(
     size_t *index,
     Init *sl,
     uint64_t *si) {
-  bool isArray = QualType_kind(type) == TY_ARRAY;
-  uint64_t max = isArray
-      ? (ArrayType_bound(type) == ARRAY_BOUND_CONSTANT ? ArrayType_size(type) : 0x7FFFFFFF)
-      : recordElementCount(type);
+  QualType t = Sema_initializedType(type);
+  uint64_t max = QualType_kind(t) == TY_ARRAY
+      ? (ArrayType_bound(t) == ARRAY_BOUND_CONSTANT ? ArrayType_size(t) : 0x7FFFFFFF)
+      : recordElementCount(t);
   InitItem *item = itemAt(parent, *index);
   if (max == 0) {
     SourceMgr_reportError(
@@ -298,12 +319,13 @@ static void checkImplicitList(
   Init *sub = InitChecker_getStructuredSubobject(c, type, sl, *si, range);
   uint64_t subSi = 0;
   size_t start = *index;
-  QualType t = type;
   checkListElementTypes(c, ent, parent, &t, false, index, sub, &subSi, false);
   sub->type = t;
   size_t end = *index == start ? start : *index - 1;
   if (end < parent->count)
     sub->range.end = InitItem_end(itemAt(parent, end));
+  if (QualType_kind(type) == TY_ATOMIC)
+    Init_slot(sl, *si)->range = sub->range;
   --c->depth;
 }
 
@@ -488,8 +510,11 @@ void InitChecker_checkSubElement(
     ++*index;
     return;
   }
-  TypeKind k = QualType_kind(elemType);
-  if (isScalar(elemType)) {
+  // An atomic subobject is initialized as one of the type it holds, the conversion of its
+  // expression ending in the atomic type.
+  QualType valueType = Sema_initializedType(elemType);
+  TypeKind k = QualType_kind(valueType);
+  if (isScalar(valueType)) {
     checkScalar(c, ent, il, elemType, index, sl, si);
     return;
   }
@@ -506,11 +531,11 @@ void InitChecker_checkSubElement(
     }
   } else if (k == TY_STRUCT || k == TY_UNION) {
     // C11 6.7.9p13: an expression of a compatible structure or union type.
-    TypeKind ek = QualType_kind(expr->type);
+    QualType exprType = QualType_valueType(expr->type);
+    TypeKind ek = QualType_kind(exprType);
     CastKind ck;
     if ((ek == TY_STRUCT || ek == TY_UNION) &&
-        Sema_assignmentConstraints(c->s, elemType, QualType_unqualified(expr->type), &ck) !=
-            ASSIGN_INCOMPATIBLE) {
+        Sema_assignmentConstraints(c->s, valueType, exprType, &ck) != ASSIGN_INCOMPATIBLE) {
       Init *leaf = rangeLeaf(c, expr);
       if (!leaf) {
         AssignSite site = {ASSIGN_INITIALIZING, expr->range.start, NULL, NULL};
@@ -773,9 +798,13 @@ Init *Sema_checkInitList(
   c.depth = depth;
   c.range = range;
   SMRange braces = {list->lbrace, list->rbrace};
-  c.full = InitChecker_newList(&c, *type, braces, false);
-  checkExplicitList(&c, entity, list, type, c.full, true);
+  bool isAtomic = QualType_kind(*type) == TY_ATOMIC;
+  QualType valueType = Sema_initializedType(*type);
+  c.full = InitChecker_newList(&c, valueType, braces, false);
+  checkExplicitList(&c, entity, list, &valueType, c.full, true);
+  if (!isAtomic)
+    *type = valueType;
   if (c.hadError)
     return NULL;
-  return c.full;
+  return InitChecker_wrap(&c, *type, c.full);
 }

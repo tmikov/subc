@@ -42,7 +42,9 @@ typedef struct InitEntity {
 struct InitRange;
 
 /// Check a brace-enclosed list against the type of what it initializes, as Clang's
-/// InitListChecker does in its diagnosing pass, and make its typed tree (SemaInitList.c).
+/// InitListChecker does in its diagnosing pass, and make its typed tree (SemaInitList.c). That
+/// of an atomic object, which Clang rejects and C11 allows, is checked against the type the
+/// atomic type holds, its tree under an INIT_ATOMIC.
 ///
 /// \param s The state.
 /// \param entity What it initializes.
@@ -109,10 +111,17 @@ Init *Sema_exprInit(Sema *s, Expr *e, QualType type);
 ///   to a function that is not a builtin, a read of a volatile object.
 bool Sema_initHasSideEffects(Sema *s, const Init *init);
 
+/// \param t The type of an object or a subobject.
+/// \return the type its initializer is checked against: the type an atomic type holds, else \p t.
+static inline QualType Sema_initializedType(QualType t) {
+  return QualType_kind(t) == TY_ATOMIC ? QualType_valueType(t) : t;
+}
+
 /// \param t A type.
-/// \return whether it is an aggregate type in C: an array or a structure or union type.
+/// \return whether its initializer is that of an aggregate in C: an array, a structure or a union
+///   type, or an atomic type that holds a structure or a union.
 static inline bool Sema_isAggregateType(QualType t) {
-  TypeKind k = QualType_kind(t);
+  TypeKind k = QualType_kind(Sema_initializedType(t));
   return k == TY_ARRAY || k == TY_STRUCT || k == TY_UNION;
 }
 
@@ -307,10 +316,10 @@ void InitChecker_checkArray(
 
 /// The structured list of the subobject in slot \p si of \p sl (Clang's
 /// getStructuredSubobjectInit()): the list there already, or a new one, which overrides what was
-/// there.
+/// there; for an atomic subobject, under an INIT_ATOMIC.
 ///
 /// \param c The checker.
-/// \param type The type of the subobject.
+/// \param type The type of the subobject, atomic perhaps.
 /// \param sl The structured list.
 /// \param si The slot.
 /// \param range Where the new list would be written.
@@ -322,17 +331,32 @@ Init *InitChecker_getStructuredSubobject(
     uint64_t si,
     SMRange range);
 
-/// The list in slot \p i of \p sl, which the walk is about to change: a list shared with other
-/// slots (a GNU range's) is copied first.
+/// The list or update in slot \p i of \p sl, which the walk is about to change: one shared with
+/// other slots (a GNU range's) is copied first, as is an INIT_ATOMIC over it.
 ///
 /// \param c The checker.
 /// \param sl The structured list.
-/// \param i The slot, which holds a list or an update.
-/// \return the list or update now in the slot.
+/// \param i The slot, which holds a list or an update, under an INIT_ATOMIC perhaps.
+/// \return the list or update now in the slot, or under its INIT_ATOMIC.
 Init *InitChecker_ownSlot(InitChecker *c, Init *sl, uint64_t i);
 
+/// The node a field of an update or of an INIT_ATOMIC holds, which the walk is about to change:
+/// one that other places hold too is copied first.
+///
 /// \param c The checker.
-/// \param type The type of the subobject.
+/// \param held The field, which holds a list or an update; receives the copy.
+/// \return the node now in the field.
+Init *InitChecker_own(InitChecker *c, Init **held);
+
+/// \param c The checker.
+/// \param type The type of a subobject.
+/// \param value A list or an update of its Sema_initializedType().
+/// \return the node of the subobject: a new INIT_ATOMIC over \p value for an atomic type, else
+///   \p value.
+Init *InitChecker_wrap(InitChecker *c, QualType type, Init *value);
+
+/// \param c The checker.
+/// \param type The type of the subobject, not an atomic type.
 /// \param range Where the list is written.
 /// \param keepHoles Whether its holes keep the value of an update.
 /// \return a new structured list for a subobject of type \p type.

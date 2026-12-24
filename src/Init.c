@@ -391,6 +391,8 @@ void Init_release(Init *init) {
     if (n->kind == INIT_UPDATE) {
       GrowableBuffer_append(&work, &n->u.update.base, sizeof(Init *));
       GrowableBuffer_append(&work, &n->u.update.updater, sizeof(Init *));
+    } else if (n->kind == INIT_ATOMIC) {
+      GrowableBuffer_append(&work, &n->u.atomic.value, sizeof(Init *));
     } else if (n->kind == INIT_LIST && n->sparse) {
       for (InitRun *x = n->u.list.head->next[0]; x; x = x->next[0]) {
         for (unsigned w = weight(x->first, x->last); w; --w)
@@ -413,6 +415,10 @@ Init *Init_copy(const Init *init, BumpAlloc *alloc) {
   if (init->kind == INIT_UPDATE) {
     Init_retain(init->u.update.base);
     Init_retain(init->u.update.updater);
+    return copy;
+  }
+  if (init->kind == INIT_ATOMIC) {
+    Init_retain(init->u.atomic.value);
     return copy;
   }
   if (init->sparse) {

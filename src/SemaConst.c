@@ -476,6 +476,14 @@ castNode(Evaluation *ev, const Expr *e, bool evaluated, const NodeResult *a, Nod
       r->value.type = QualType_valueType(e->type);
     return;
   }
+  if (QualType_kind(e->type) == TY_ATOMIC && k != CAST_LVALUE_TO_RVALUE && k != CAST_NOOP &&
+      k != CAST_NULL_TO_POINTER) {
+    // A conversion made straight to an atomic type (that of an assignment with a diagnostic, such
+    // as an integer stored in an atomic pointer) is not one Clang's evaluator does.
+    SemaConst_noValue(r);
+    SemaConst_recordFailure(ev, evaluated, SemaConst_exprLoc(e));
+    return;
+  }
   if (SemaConst_addressCast(ev, e, evaluated, a, r))
     return;
   switch (k) {

@@ -4,9 +4,9 @@
 /// the elided braces made explicit, designators that move the walk back and override, GNU ranges
 /// whose elements share one node, string literals with the characters they copy, updates of a
 /// subobject initialized by an expression of its whole type, unions, flexible array members,
-/// anonymous members, braced scalars, compound literals; a large initializer and a long chain of
-/// designators; and the stack each level of the check's recursion uses in an optimized build. The
-/// diagnostics and the types the declarations get are Clang 18's.
+/// anonymous members, braced scalars, compound literals, atomic objects; a large initializer and a
+/// long chain of designators; and the stack each level of the check's recursion uses in an
+/// optimized build. The diagnostics and the types the declarations get are Clang 18's.
 
 #include "ConstAddress.h"
 #include "Expr.h"
@@ -30,6 +30,55 @@ typedef struct TreeRow {
   const char *diags;
 } TreeRow;
 
+/// Check that the nodes under \p init have the kinds and types they may have: lists, updates and
+/// strings are of no atomic type, a list or an update that initializes an atomic object is under
+/// an INIT_ATOMIC of the object's type, and each node is held by a place at least.
+///
+/// \param init A node, or NULL.
+/// \param isRoot Whether it is that of a whole object, which no place of the tree holds.
+static void checkNodes(const Init *init, bool isRoot) {
+  if (!init)
+    return;
+  TEST_ASSERT(isRoot || init->refs, "a node in the tree is held");
+  bool isAtomic = QualType_kind(init->type) == TY_ATOMIC;
+  switch (init->kind) {
+  case INIT_EXPR:
+    return;
+  case INIT_STRING:
+    TEST_ASSERT(!isAtomic, "a string literal initializes an array");
+    return;
+  case INIT_UPDATE:
+    TEST_ASSERT(!isAtomic, "an update is of the type an atomic type holds");
+    TEST_ASSERT(
+        init->u.update.base->kind == INIT_EXPR || init->u.update.base->kind == INIT_STRING,
+        "the base of an update is a leaf");
+    TEST_ASSERT(
+        init->u.update.updater->kind == INIT_LIST && init->u.update.updater->keepHoles &&
+            QualType_isSame(init->u.update.updater->type, init->type),
+        "the changes of an update are a list of its type");
+    checkNodes(init->u.update.base, false);
+    checkNodes(init->u.update.updater, false);
+    return;
+  case INIT_ATOMIC: {
+    const Init *value = init->u.atomic.value;
+    TEST_ASSERT(isAtomic, "of an atomic type");
+    TEST_ASSERT(value->kind == INIT_LIST || value->kind == INIT_UPDATE, "a list or an update");
+    TEST_ASSERT(
+        QualType_isSame(value->type, QualType_valueType(init->type)), "of the type it holds");
+    TEST_ASSERT(
+        init->range.start == value->range.start && init->range.end == value->range.end,
+        "written where it is");
+    checkNodes(value, false);
+    return;
+  }
+  case INIT_LIST:
+    TEST_ASSERT(!isAtomic, "a list is of the type an atomic type holds");
+    for (uint64_t i = 0; i < Init_entryCount(init); ++i)
+      checkNodes(Init_entry(init, i, NULL, NULL), false);
+    return;
+  }
+}
+
 /// Check \p row.
 ///
 /// \param row The row.
@@ -41,6 +90,7 @@ static void checkTree(const TreeRow *row) {
   ParserFixture_expectDiags(&f, row->diags);
   Decl *x = ParserFixture_lookup(&f, "x");
   TEST_ASSERT(x && x->u.var.init, "x is initialized");
+  checkNodes(x->u.var.init, true);
   StringBuffer sb;
   StringBuffer_init(&sb);
   ParserFixture_describeInit(x->u.var.init, &sb);
@@ -315,6 +365,110 @@ static void testTrees(void) {
       {"int *x = (int[]){1, [3] = 2};", "(compound int[4] {1, _, _, 2})", "int *", ""},
       // GNU: an array from a compound literal of its type.
       {"int x[] = (int[]){1, 2};", "(compound int[2] {1, 2})", "int[2]", ""},
+  };
+  for (size_t i = 0; i < sizeof(rows) / sizeof(rows[0]); ++i)
+    checkTree(&rows[i]);
+}
+
+/// The types of the rows of atomic structures.
+#define AS "struct S { int x, y; }; struct R { int n; _Atomic(struct S) m; }; "
+
+/// The diagnostics of an override at \p at of what is at \p old, both line and column.
+#define OVERRIDES(at, old)                                                                  \
+  "warning " at " initializer overrides prior initialization of this subobject / note " old \
+  " previous initialization is here"
+
+/// As OVERRIDES(), of a part of it.
+#define UPDATES(at, old)                                                       \
+  "warning " at                                                                \
+  " initializer partially overrides prior initialization of this subobject / " \
+  "note " old " previous initialization is here"
+
+/// The trees of atomic objects: an expression is a leaf, a list or an update of the type held is
+/// under a node of the atomic type, changed in place or copied with it where a range shares it.
+static void testAtomicTrees(void) {
+  static const TreeRow rows[] = {
+      {"_Atomic(int) x = 1;", "1", "_Atomic(int)", ""},
+      {"_Atomic(int) x = {1};", "atomic({1})", "_Atomic(int)", ""},
+      {"_Atomic(int) x = {};", "atomic({})", "_Atomic(int)", ""},
+      {"_Atomic(_Complex double) x[2] = {{1.0}, 2.0};",
+       "{atomic({1.0}), 2.0}",
+       "_Atomic(_Complex double)[2]",
+       "warning 1:34 braces around scalar initializer"},
+      {"_Atomic(int) x[2] = {1, 2};", "{1, 2}", "_Atomic(int)[2]", ""},
+      {AS "_Atomic(struct S) x = (struct S){1, 2};",
+       "(compound struct S {1, 2})",
+       "_Atomic(struct S)",
+       ""},
+      // A list, its braces written or elided.
+      {AS "_Atomic(struct S) x = {.y = 1};", "atomic({_, 1})", "_Atomic(struct S)", ""},
+      {AS "_Atomic(struct S) x[] = {1, 2, {3}, 4};",
+       "{atomic({1, 2}), atomic({3, _}), atomic({4, _})}",
+       "_Atomic(struct S)[3]",
+       ""},
+      {AS "_Atomic(union { int a; float f; }) x = {.f = 1.5f};",
+       "atomic({.1=1.5f})",
+       "_Atomic(union (unnamed union at test.c:1:75))",
+       ""},
+      // A list changed in place.
+      {AS "_Atomic(struct S) x[2] = {[0] = {1, 2}, [0].y = 3};",
+       "{atomic({1, 3})}",
+       "_Atomic(struct S)[2]",
+       OVERRIDES("1:115", "1:103")},
+      {AS "_Atomic(struct S) x[2] = {[0].y = 1, [0].x = 2, 3};",
+       "{atomic({2, 3})}",
+       "_Atomic(struct S)[2]",
+       OVERRIDES("1:115", "1:101")},
+      // An update: the node of the expression is its base; further changes are made to it.
+      {AS "_Atomic(struct S) x[2] = {[0] = (struct S){1, 2}, [0].y = 3};",
+       "{atomic(update((compound struct S {1, 2}), {~_, 3}))}",
+       "_Atomic(struct S)[2]",
+       UPDATES("1:120", "1:99")},
+      {AS "struct R x = {.m = (struct S){1, 2}, .m.y = 3, .m.x = 4};",
+       "{_, atomic(update((compound struct S {1, 2}), {~4, 3}))}",
+       "struct R",
+       UPDATES("1:106", "1:86") " / " UPDATES("1:116", "1:86")},
+      // An atomic member of what an update changes: its list keeps the rest of the member.
+      {AS "struct { struct R r; } x = {.r = (struct R){1}, .r.m.y = 3};",
+       "{update((compound struct R {1, _}), {~_, atomic({~_, 3})})}",
+       "struct (unnamed struct at test.c:1:67)",
+       UPDATES("1:117", "1:100")},
+      // The elements of a range share the node; one changed after it has a copy, whose children
+      // are those of the original.
+      {AS "_Atomic(struct S) x[3] = {[0 ... 2] = {1, 2}};",
+       "{*atomic({1, 2}), *atomic({1, 2}), *atomic({1, 2})}",
+       "_Atomic(struct S)[3]",
+       ""},
+      {AS "_Atomic(struct S) x[3] = {[0 ... 2] = {1, 2}, [1].y = 3};",
+       "{*atomic({*1, 2}), atomic({*1, 3}), *atomic({*1, 2})}",
+       "_Atomic(struct S)[3]",
+       OVERRIDES("1:121", "1:109")},
+      {AS "_Atomic(struct S) x[2] = {[0 ... 1].y = 3};",
+       "{atomic({_, *3}), atomic({_, *3})}",
+       "_Atomic(struct S)[2]",
+       ""},
+      // The base of an update is still the node the others hold, evaluated once for all.
+      {AS "_Atomic(struct S) x[3] = {[0 ... 2] = (struct S){1, 2}, [1].y = 3, [1].x = 4};",
+       "{*(compound struct S {1, 2}), atomic(update(*(compound struct S {1, 2}), {~4, 3})), "
+       "*(compound struct S {1, 2})}",
+       "_Atomic(struct S)[3]",
+       UPDATES("1:126", "1:105") " / " UPDATES("1:137", "1:105")},
+      // Replaced whole.
+      {AS "_Atomic(struct S) x[1] = {[0].y = 1, [0] = (struct S){1, 2}, [0] = {3}};",
+       "{atomic({3, _})}",
+       "_Atomic(struct S)[1]",
+       OVERRIDES("1:110", "1:96") " / " OVERRIDES("1:134", "1:110")},
+      // An atomic structure in another.
+      {AS "_Atomic(struct R) x = {1, 2, 3};",
+       "atomic({1, atomic({2, 3})})",
+       "_Atomic(struct R)",
+       ""},
+      {AS "_Atomic(struct R) x[1] = {[0].m = {1, 2}, [0].m.y = 3};",
+       "{atomic({_, atomic({1, 3})})}",
+       "_Atomic(struct R)[1]",
+       OVERRIDES("1:119", "1:105")},
+      // A compound literal.
+      {"int x = (_Atomic(int)){1};", "(compound _Atomic(int) atomic({1}))", "int", ""},
   };
   for (size_t i = 0; i < sizeof(rows) / sizeof(rows[0]); ++i)
     checkTree(&rows[i]);
@@ -858,6 +1012,7 @@ static void testStackPerLevel(void) {
 
 int test_sema_init_main(void) {
   testTrees();
+  testAtomicTrees();
   testCompoundLiteralObjects();
   testSourceObjects();
   testLarge();

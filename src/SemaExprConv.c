@@ -741,6 +741,9 @@ static void analyzeInit(Sema *s, ConvStack *st, ConvItem item) {
     pushInit(st, n->u.update.base, item.ctx, 1);
     pushInit(st, n->u.update.updater, item.ctx, 1);
     break;
+  case INIT_ATOMIC:
+    pushInit(st, n->u.atomic.value, item.ctx, 1);
+    break;
   case INIT_LIST:
     for (uint64_t i = 0; i < Init_entryCount(n); ++i) {
       uint64_t first, last;
