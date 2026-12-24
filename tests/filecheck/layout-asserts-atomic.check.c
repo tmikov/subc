@@ -19,6 +19,9 @@
 // LAYOUT-DIFFERS: x86_64-linux-gnu _Alignof struct M
 // LAYOUT-DIFFERS: x86_64-linux-gnu offsetof struct M r
 // LAYOUT-DIFFERS: x86_64-linux-gnu _Alignof ACT
+// LAYOUT-DIFFERS: x86_64-linux-gnu sizeof struct Over
+// LAYOUT-DIFFERS: x86_64-linux-gnu _Alignof struct Over
+// LAYOUT-DIFFERS: x86_64-linux-gnu offsetof struct Over d
 // LAYOUT-DIFFERS: aarch64-linux-gnu sizeof struct N
 // LAYOUT-DIFFERS: aarch64-linux-gnu _Alignof struct N
 // LAYOUT-DIFFERS: aarch64-linux-gnu offsetof struct N aa
@@ -27,6 +30,9 @@
 // LAYOUT-DIFFERS: aarch64-linux-gnu _Alignof struct M
 // LAYOUT-DIFFERS: aarch64-linux-gnu offsetof struct M r
 // LAYOUT-DIFFERS: aarch64-linux-gnu _Alignof ACT
+// LAYOUT-DIFFERS: aarch64-linux-gnu sizeof struct Over
+// LAYOUT-DIFFERS: aarch64-linux-gnu _Alignof struct Over
+// LAYOUT-DIFFERS: aarch64-linux-gnu offsetof struct Over d
 // GCC aligns an array of atomic elements as if they were not atomic.
 // LAYOUT-FOLLOWS-CLANG: x86_64-linux-gnu _Alignof T
 // LAYOUT-FOLLOWS-CLANG: x86_64-linux-gnu offsetof struct L arr
@@ -34,12 +40,20 @@
 // LAYOUT-FOLLOWS-CLANG: x86_64-linux-gnu _Alignof struct L
 // LAYOUT-FOLLOWS-CLANG: x86_64-linux-gnu _Alignof TagArray
 // LAYOUT-FOLLOWS-CLANG: x86_64-linux-gnu offsetof struct O a
+// LAYOUT-FOLLOWS-CLANG: x86_64-linux-gnu _Alignof EightArray
+// LAYOUT-FOLLOWS-CLANG: x86_64-linux-gnu sizeof struct OverEight
+// LAYOUT-FOLLOWS-CLANG: x86_64-linux-gnu _Alignof struct OverEight
+// LAYOUT-FOLLOWS-CLANG: x86_64-linux-gnu offsetof struct OverEight e
 // LAYOUT-FOLLOWS-CLANG: aarch64-linux-gnu _Alignof T
 // LAYOUT-FOLLOWS-CLANG: aarch64-linux-gnu offsetof struct L arr
 // LAYOUT-FOLLOWS-CLANG: aarch64-linux-gnu sizeof struct L
 // LAYOUT-FOLLOWS-CLANG: aarch64-linux-gnu _Alignof struct L
 // LAYOUT-FOLLOWS-CLANG: aarch64-linux-gnu _Alignof TagArray
 // LAYOUT-FOLLOWS-CLANG: aarch64-linux-gnu offsetof struct O a
+// LAYOUT-FOLLOWS-CLANG: aarch64-linux-gnu _Alignof EightArray
+// LAYOUT-FOLLOWS-CLANG: aarch64-linux-gnu sizeof struct OverEight
+// LAYOUT-FOLLOWS-CLANG: aarch64-linux-gnu _Alignof struct OverEight
+// LAYOUT-FOLLOWS-CLANG: aarch64-linux-gnu offsetof struct OverEight e
 
 typedef _Atomic(struct { char c; int i; }) A;
 struct S {
@@ -72,6 +86,13 @@ struct O { char c; _Atomic(struct Tag) a[2]; _Atomic(struct Tag) one; };
 typedef const int CT __attribute__((aligned(16)));
 typedef _Atomic CT ACT;
 typedef _Atomic(int) IA[3];
+typedef int Int16 __attribute__((aligned(16)));
+typedef struct { char a[3]; } Three8 __attribute__((aligned(8)));
+typedef struct { char a[8]; } Eight16 __attribute__((aligned(16)));
+typedef _Atomic(Int16) IntArray[2];
+typedef _Atomic(Eight16) EightArray[2];
+struct Over { char c; _Atomic(Int16) i[2]; _Atomic(Three8) t[2]; char d; _Atomic(Three8) one; };
+struct OverEight { char c; _Atomic(Eight16) e[2][2]; };
 enum E { E0, E1 };
 _Atomic(enum E) e;
 _Atomic _Bool flags[2];
@@ -182,6 +203,43 @@ _Atomic(int) fn(const _Atomic(long) *, _Atomic(struct Tag));
 // CHECK-NEXT: _Static_assert(sizeof(IA) == 12, "sizeof IA");
 // CHECK-NEXT: _Static_assert(_Alignof(IA) == 4, "_Alignof IA");
 // CHECK-NEXT: _Static_assert(__builtin_types_compatible_p(IA, _Atomic(int)[3]), "type IA");
+// CHECK-NEXT: _Static_assert(sizeof(Int16) == 4, "sizeof Int16");
+// CHECK-NEXT: _Static_assert(_Alignof(Int16) == 16, "_Alignof Int16");
+// CHECK-NEXT: _Static_assert(__builtin_types_compatible_p(Int16, int), "type Int16");
+// CHECK-NEXT: _Static_assert(sizeof(Three8) == 3, "sizeof Three8");
+// CHECK-NEXT: _Static_assert(_Alignof(Three8) == 8, "_Alignof Three8");
+// CHECK-NEXT: _Static_assert(__builtin_types_compatible_p(Three8, Three8), "name Three8"); /* struct (unnamed) */
+// CHECK-NEXT: _Static_assert(__builtin_offsetof(Three8, a) == 0, "offsetof Three8 a");
+// CHECK-NEXT: _Static_assert(__builtin_types_compatible_p(__typeof__(((Three8 *)0)->a), char[3]), "type Three8 a");
+// CHECK-NEXT: _Static_assert(sizeof(Eight16) == 8, "sizeof Eight16");
+// CHECK-NEXT: _Static_assert(_Alignof(Eight16) == 16, "_Alignof Eight16");
+// CHECK-NEXT: _Static_assert(__builtin_types_compatible_p(Eight16, Eight16), "name Eight16"); /* struct (unnamed) */
+// CHECK-NEXT: _Static_assert(__builtin_offsetof(Eight16, a) == 0, "offsetof Eight16 a");
+// CHECK-NEXT: _Static_assert(__builtin_types_compatible_p(__typeof__(((Eight16 *)0)->a), char[8]), "type Eight16 a");
+// CHECK-NEXT: _Static_assert(sizeof(IntArray) == 8, "sizeof IntArray");
+// CHECK-NEXT: _Static_assert(_Alignof(IntArray) == 4, "_Alignof IntArray");
+// CHECK-NEXT: _Static_assert(__builtin_types_compatible_p(IntArray, _Atomic(Int16)[2]), "type IntArray");
+// CHECK-NEXT: _Static_assert(sizeof(EightArray) == 16, "sizeof EightArray");
+// CHECK-NEXT: _Static_assert(_Alignof(EightArray) == 8, "_Alignof EightArray");
+// CHECK-NEXT: _Static_assert(__builtin_types_compatible_p(EightArray, _Atomic(Eight16)[2]), "type EightArray");
+// CHECK-NEXT: _Static_assert(sizeof(struct Over) == 32, "sizeof struct Over");
+// CHECK-NEXT: _Static_assert(_Alignof(struct Over) == 8, "_Alignof struct Over");
+// CHECK-NEXT: _Static_assert(__builtin_offsetof(struct Over, c) == 0, "offsetof struct Over c");
+// CHECK-NEXT: _Static_assert(__builtin_types_compatible_p(__typeof__(((struct Over *)0)->c), char), "type struct Over c");
+// CHECK-NEXT: _Static_assert(__builtin_offsetof(struct Over, i) == 4, "offsetof struct Over i");
+// CHECK-NEXT: _Static_assert(__builtin_types_compatible_p(__typeof__(((struct Over *)0)->i), _Atomic(Int16)[2]), "type struct Over i");
+// CHECK-NEXT: _Static_assert(__builtin_offsetof(struct Over, t) == 12, "offsetof struct Over t");
+// CHECK-NEXT: _Static_assert(__builtin_types_compatible_p(__typeof__(((struct Over *)0)->t), _Atomic(Three8)[2]), "type struct Over t");
+// CHECK-NEXT: _Static_assert(__builtin_offsetof(struct Over, d) == 18, "offsetof struct Over d");
+// CHECK-NEXT: _Static_assert(__builtin_types_compatible_p(__typeof__(((struct Over *)0)->d), char), "type struct Over d");
+// CHECK-NEXT: _Static_assert(__builtin_offsetof(struct Over, one) == 24, "offsetof struct Over one");
+// CHECK-NEXT: _Static_assert(__builtin_types_compatible_p(__typeof__(((struct Over *)0)->one), _Atomic(Three8)), "type struct Over one");
+// CHECK-NEXT: _Static_assert(sizeof(struct OverEight) == 40, "sizeof struct OverEight");
+// CHECK-NEXT: _Static_assert(_Alignof(struct OverEight) == 8, "_Alignof struct OverEight");
+// CHECK-NEXT: _Static_assert(__builtin_offsetof(struct OverEight, c) == 0, "offsetof struct OverEight c");
+// CHECK-NEXT: _Static_assert(__builtin_types_compatible_p(__typeof__(((struct OverEight *)0)->c), char), "type struct OverEight c");
+// CHECK-NEXT: _Static_assert(__builtin_offsetof(struct OverEight, e) == 8, "offsetof struct OverEight e");
+// CHECK-NEXT: _Static_assert(__builtin_types_compatible_p(__typeof__(((struct OverEight *)0)->e), _Atomic(Eight16)[2][2]), "type struct OverEight e");
 // CHECK-NEXT: _Static_assert(sizeof(enum E) == 4, "sizeof enum E");
 // CHECK-NEXT: _Static_assert(_Alignof(enum E) == 4, "_Alignof enum E");
 // CHECK-NEXT: _Static_assert(((enum E)-1 < 0) == 0, "signedness enum E");

@@ -796,8 +796,19 @@ uint64_t QualType_sizeOf(QualType t);
 
 /// \param t A complete object type, or an array of unknown bound.
 /// \return its alignment in bytes; that of a TY_ALIGNED type is its attribute's, that of an
-///   array its element's.
+///   array that of its elements (see QualType_elementAlignOf()).
 unsigned QualType_alignOf(QualType t);
+
+/// The alignment that \p t has as the element type of an array, and so the alignment of the array.
+/// It is QualType_alignOf(), but on the Linux targets for the atomic type of a typedef with an
+/// `aligned` attribute that the size of the atomic type, at most 16, is no multiple of: the
+/// elements are aligned as without that attribute. After `typedef int A
+/// __attribute__((aligned(16)))` one `_Atomic(A)` is aligned to 16, as in GCC, and the elements of
+/// `_Atomic(A) x[2]` to 4, as in GCC and Clang.
+///
+/// \param t A complete object type.
+/// \return the alignment in bytes.
+unsigned QualType_elementAlignOf(QualType t);
 
 /// \param t A type whose canonical type is a pointer type (a TY_ALIGNED one looked through).
 /// \return the canonical type pointed to.

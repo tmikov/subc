@@ -208,6 +208,19 @@ uint64_t AtomicType_sizeFrom(const Target *target, uint64_t size);
 /// \return the alignment in bytes of the atomic type.
 unsigned AtomicType_alignFrom(const Target *target, uint64_t size, unsigned align);
 
+/// The alignment of the elements of an array whose element type is an atomic type of an `aligned`
+/// typedef. An array needs elements whose size is a multiple of their alignment, so on the Linux
+/// targets a typedef's alignment that the size, at most 16, is no multiple of is left out, as GCC
+/// does there. (On the macOS targets the alignment never depends on the typedef for these sizes.)
+///
+/// \param target The target.
+/// \param size The size in bytes of the wrapped type.
+/// \param align The alignment in bytes that the typedef gave it.
+/// \param natural Its alignment in bytes without the typedef's.
+/// \return the alignment in bytes of the elements.
+unsigned
+AtomicType_elementAlignFrom(const Target *target, uint64_t size, unsigned align, unsigned natural);
+
 /// \param tt The table.
 /// \param kind A kind whose types are made unique by \p inner alone.
 /// \param inner The type it is derived from, or names.

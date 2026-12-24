@@ -688,19 +688,19 @@ static QualType arrayType(Sema *s, Declarator *d, const DeclChunk *c, QualType e
         elem);
   }
   // Clang's checkArrayElementAlignment(): only an `aligned` typedef can make the size of an
-  // element no multiple of its alignment. An element that is an array passed it when it was made
-  // (its own innermost element is this one's), so only a non-array element is checked.
-  QualType base = elem;
-  if (QualType_kind(base) != TY_ARRAY && QualType_hasConstantSize(base) &&
-      !QualType_isTooLarge(base) && QualType_sizeOf(base) % QualType_alignOf(base) != 0) {
+  // element no multiple of its alignment (see QualType_elementAlignOf() for an atomic one). An
+  // element that is an array passed it when it was made (its own innermost element is this one's),
+  // so only a non-array element is checked.
+  if (QualType_kind(elem) != TY_ARRAY && QualType_hasConstantSize(elem) &&
+      !QualType_isTooLarge(elem) && QualType_sizeOf(elem) % QualType_elementAlignOf(elem) != 0) {
     Sema_error(
         s,
         c->loc,
         "size of array element of type %T (%llu bytes) isn't a multiple of its alignment "
         "(%u bytes)",
-        base,
-        (unsigned long long)QualType_sizeOf(base),
-        QualType_alignOf(base));
+        elem,
+        (unsigned long long)QualType_sizeOf(elem),
+        QualType_elementAlignOf(elem));
     d->invalid = true;
     return TypeTable_builtin(tt, TY_INT);
   }

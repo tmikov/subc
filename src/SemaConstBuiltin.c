@@ -45,8 +45,6 @@ static uint64_t baseAlignment(TypeTable *tt, const ConstAddress *a) {
       align = 16;
     return align;
   }
-  if (QualType_kind(t) == TY_ARRAY)
-    t = ArrayType_element(t);
   return QualType_isComplete(t) ? QualType_alignOf(t) : 1;
 }
 

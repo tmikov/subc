@@ -802,12 +802,29 @@ uint64_t QualType_sizeOf(QualType t) {
   return typeSize(t.type->canon.type);
 }
 
+static unsigned typeAlign(const Type *t);
+
+/// \param t A canonical type, unqualified: the element type of an array.
+/// \return the alignment in bytes of the elements (see QualType_elementAlignOf()).
+static unsigned elementAlign(const Type *t) {
+  if (t->kind == TY_ATOMIC) {
+    const Type *value = t->u.atomic.value.type->canon.type;
+    if (value->kind == TY_ALIGNED)
+      return AtomicType_elementAlignFrom(
+          t->u.atomic.target,
+          typeSize(value),
+          value->u.aligned.align,
+          typeAlign(value->u.aligned.underlying));
+  }
+  return typeAlign(t);
+}
+
 /// \param t A canonical type, unqualified: a complete object type or an array of unknown bound.
 /// \return its alignment in bytes.
 static unsigned typeAlign(const Type *t) {
   switch (t->kind) {
   case TY_ARRAY:
-    return typeAlign(t->u.array.elem.type->canon.type);
+    return elementAlign(t->u.array.elem.type->canon.type);
   case TY_ATOMIC: {
     const Type *value = t->u.atomic.value.type->canon.type;
     return AtomicType_alignFrom(t->u.atomic.target, typeSize(value), typeAlign(value));
@@ -822,6 +839,10 @@ static unsigned typeAlign(const Type *t) {
 
 unsigned QualType_alignOf(QualType t) {
   return typeAlign(t.type->canon.type);
+}
+
+unsigned QualType_elementAlignOf(QualType t) {
+  return elementAlign(t.type->canon.type);
 }
 
 QualType PointerType_pointeeAsWritten(QualType t) {

@@ -506,7 +506,104 @@ static void testAnonymous(void) {
   }
 }
 
+/// An array of atomic elements that an `aligned` typedef aligns to more than, or not to a divisor
+/// of, their size.
+typedef struct ElementRow {
+  /// The number of characters of the structure in the element; 0 for the element `int`.
+  unsigned chars;
+  /// The typedef's `aligned` attribute.
+  unsigned aligned;
+  /// The alignment of the atomic type alone, on Linux and on macOS.
+  unsigned linuxOne, macOne;
+  /// The alignment of its arrays, on Linux and on macOS.
+  unsigned linuxArray, macArray;
+} ElementRow;
+
+/// Measured with GCC 13 on Linux and Clang 18 on macOS, but for the arrays on Linux of a size that
+/// is a power of two: GCC aligns those of structures to 1, subc as Clang does.
+static const ElementRow kElementRows[] = {
+    {0, 16, 16, 4, 4, 4},
+    {0, 8, 8, 4, 4, 4},
+    {1, 2, 2, 1, 1, 1},
+    {2, 16, 16, 2, 2, 2},
+    {3, 2, 2, 4, 1, 4},
+    {3, 8, 8, 4, 1, 4},
+    {5, 4, 4, 8, 1, 8},
+    {8, 16, 16, 8, 8, 8},
+    {12, 8, 8, 16, 1, 16},
+    {16, 32, 32, 16, 16, 16},
+    // The size is a multiple of the alignment, which is kept.
+    {0, 4, 4, 4, 4, 4},
+    {8, 4, 8, 8, 8, 8},
+    {12, 4, 4, 16, 4, 16},
+    {16, 16, 16, 16, 16, 16},
+    // Above 16 bytes the alignment is kept: no such array is made from source.
+    {17, 32, 32, 32, 32, 32},
+    {32, 64, 64, 64, 64, 64},
+};
+
+/// The alignment of arrays whose atomic elements are over-aligned by a typedef of the wrapped type,
+/// however the array is made and named.
+static void testOverAlignedElements(void) {
+  for (size_t i = 0; i < 4; ++i) {
+    SemaFixture f;
+    SemaFixture_init(&f, kTargetNames[i], "");
+    const char *name = kTargetNames[i];
+    QualType charT = builtin(&f, TY_CHAR);
+    for (size_t k = 0; k < sizeof(kElementRows) / sizeof(kElementRows[0]); ++k) {
+      const ElementRow *r = &kElementRows[k];
+      unsigned one = isMacos(i) ? r->macOne : r->linuxOne;
+      unsigned align = isMacos(i) ? r->macArray : r->linuxArray;
+      QualType t = builtin(&f, TY_INT), early = t;
+      if (r->chars) {
+        QualType chars = arrayOf(&f, charT, r->chars);
+        t = structWith(&f, &chars, 1, false, 0);
+        // The atomic type and its array made before the structure is complete.
+        QualType s = newStruct(&f, "S");
+        early = arrayOf(&f, atomic(&f, SemaFixture_typedef(&f, "E", s, r->aligned)), 2);
+        RecordMember m = member(chars);
+        RecordAttrs attrs = {0};
+        TypeTable_completeRecord(&f.tt, s, &m, 1, &attrs);
+      } else {
+        early = arrayOf(&f, atomic(&f, SemaFixture_typedef(&f, "E", t, r->aligned)), 2);
+      }
+      QualType a = atomic(&f, SemaFixture_typedef(&f, "T", t, r->aligned));
+      uint64_t size = QualType_sizeOf(a);
+      QualType two = arrayOf(&f, a, 2);
+      expectLayout(a, size, one, name);
+      expectLayout(two, 2 * size, align, name);
+      expectLayout(early, 2 * size, align, name);
+      expectLayout(QualType_canonical(two), 2 * size, align, name);
+      expectLayout(constOf(two), 2 * size, align, name);
+      expectLayout(arrayOf(&f, constOf(a), 0), 0, align, name);
+      expectLayout(arrayOf(&f, arrayOf(&f, two, 3), 5), 30 * size, align, name);
+      QualType named = SemaFixture_typedef(&f, "A", a, 0);
+      expectLayout(arrayOf(&f, named, 2), 2 * size, align, name);
+      TEST_ASSERT(QualType_alignOf(arrayUnknown(&f, a)) == align, "of unknown bound");
+      TEST_ASSERT(QualType_elementAlignOf(constOf(a)) == align, "of an element");
+      // In a structure, the array is where its own alignment puts it.
+      QualType members[2] = {charT, two};
+      QualType s = structWith(&f, members, 2, false, 0);
+      TEST_ASSERT(RecordType_memberBitOffset(s, 1) == 8 * align, "the offset of the array");
+      TEST_ASSERT(QualType_alignOf(s) == align, "the alignment of the structure");
+      members[1] = a;
+      s = structWith(&f, members, 2, false, 0);
+      TEST_ASSERT(RecordType_memberBitOffset(s, 1) == 8 * one, "the offset of a single one");
+      // An alignment outside the array, or outside the atomic type, is another matter.
+      QualType outside = SemaFixture_typedef(&f, "O", two, 64);
+      expectLayout(arrayOf(&f, outside, 2), 4 * size, 64, name);
+      outside = SemaFixture_typedef(&f, "O", a, 64);
+      TEST_ASSERT(QualType_alignOf(arrayOf(&f, outside, 2)) == 64, "of the atomic type");
+    }
+    // The elements that are not atomic keep what the typedef gave them.
+    QualType plain = SemaFixture_typedef(&f, "P", builtin(&f, TY_INT), 16);
+    TEST_ASSERT(QualType_alignOf(arrayOf(&f, plain, 2)) == 16, "of a plain element");
+    SemaFixture_done(&f);
+  }
+}
+
 int test_type_atomic_layout_main(void) {
+  testOverAlignedElements();
   testQualifiedAlignedTypedef();
   testAnonymous();
   testLayout();

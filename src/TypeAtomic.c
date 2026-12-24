@@ -94,3 +94,9 @@ unsigned AtomicType_alignFrom(const Target *target, uint64_t size, unsigned alig
     return rounded;
   return rounded == size && rounded > align ? rounded : align;
 }
+
+unsigned
+AtomicType_elementAlignFrom(const Target *target, uint64_t size, unsigned align, unsigned natural) {
+  bool dropped = size <= MAX_PROMOTED_SIZE && size % align != 0;
+  return AtomicType_alignFrom(target, size, dropped ? natural : align);
+}
