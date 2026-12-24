@@ -20,8 +20,8 @@ src/LayoutAssert.h). For each input and target, they are appended to the input's
 preprocessed by `subc -E --target=TARGET` and compiled by each reference compiler available for
 the target as `-x cpp-output -std=gnu11 -w -fsyntax-only`, every error reported, with one more
 assertion that must fail, which shows that the compiler got to the end; the assertions whose
-message starts with `clang: `, `clang18: ` or `clang23: ` go to Clang alone, those with
-`clang18: ` or `clang23: ` to the Clangs of that typing rule (below). The objects, if there are
+message starts with `clang: ` or `clang23: ` go to Clang alone, those with `c23: ` or `clang23: `
+only to the compilers with C23's typing of enumeration constants (below). The objects, if there are
 any, are appended to the same text apart and compiled with `-O0 -S`: of the bits that subc says a
 bit-field has, the data of `subc_ones_N` must have all set, and those of `subc_bit_N_I` the I-th
 alone.
@@ -53,13 +53,12 @@ and Clang, that serves it. GCC is the reference of the Linux targets, Clang of t
 target without its reference is checked by the other compiler alone, and said so; none of the
 targets of the host system with its reference is a failure.
 
-subc types enumeration constants as Clang 18 does. A newer Clang (Apple clang 21) gives every
-constant the enumeration's type when some value does not fit in `int`, as C23 does, also under
-`-std=c11`. For a constant whose type the two rules differ on, subc writes both assertions,
-`clang18: type ...` and `clang23: type ...`. Each Clang chosen is asked, all of them at once, by
-two probes on a constant whose type tells the two apart (`int` for Clang 18, `unsigned int` for
-C23), exactly one of which must hold, and gets the assertions of its rule. The report says how
-many `clang23: type` lines each Clang with C23's typing was given. A Clang that does not answer
+subc types enumeration constants as C23, GCC 13 and Apple clang 21 do, also under `-std=c11`: when
+some value does not fit in `int`, every constant has the enumeration's type. Clang 18 gives `int` to
+each one that fits. Each compiler chosen is asked, all of them at once, by two probes on a constant
+whose type tells the two apart (`int` for Clang 18, `unsigned int` for C23), exactly one of which
+must hold, and without C23's typing it does not get the assertions that say so (`c23: type ...`,
+`clang23: type ...`). The report says how many those were. A compiler that does not answer
 (out of time, killed, or neither or both probes holding) fails the check, with what it printed.
 
 Every assertion must hold, except where the other compiler than the target's reference differs
@@ -102,7 +101,7 @@ ROOT = os.path.dirname(os.path.dirname(HERE))
 # On the path of this script and of its worker processes, which read the shared classes there.
 sys.path.append(os.path.join(ROOT, "utils"))
 
-from reference_compilers import (CLANG_MARKS, DIAG_RE, TARGETS, Runner, TextCompiler,
+from reference_compilers import (C23_MARKS, CLANG_MARKS, DIAG_RE, TARGETS, Runner, TextCompiler,
                                  ask_enum_typing, parse_output, probe, reference_family,
                                  run_tasks, sanitized)
 
@@ -177,15 +176,15 @@ def compiler_report(chosen, host_os):
 
 
 def c23_report(chosen, inputs, results):
-    """A line for each Clang that types enumeration constants as C23: the number of
-    `clang23: type` lines it was given, over the results of the inputs."""
-    given = {t: 0 for t in TARGETS}
+    """A line for each compiler that does not type enumeration constants as C23: the number of
+    assertions of that typing it was not given, over the results of the inputs."""
+    kept = {t: 0 for t in TARGETS}
     for inp, r in zip(inputs, results):
-        if inp.target in given:
-            given[inp.target] += r[4]
-    return [f"{t}: {c.name()} types enumeration constants as C23: given {given[t]} "
-            f"`clang23: type` lines instead of `clang18: type` ones"
-            for t in TARGETS for c in chosen[t] if c.c23_enums]
+        if inp.target in kept:
+            kept[inp.target] += r[4]
+    return [f"{t}: {c.name()} types enumeration constants as Clang 18: not given {kept[t]} "
+            f"assertions of C23's typing"
+            for t in TARGETS for c in chosen[t] if not c.c23_enums]
 
 
 def has_reference(chosen, host_os):
@@ -407,7 +406,7 @@ def compile_with(runner, c, inp, preprocessed, asserts, fields, workdir, tag):
 def check_input(runner, subc, limit_subc, chosen, inp, workdir, index):
     """Check one input on its target; return ([disagreements], [failures], assertion count, the
     set of messages its recorded differences excused, or None if its assertions were not
-    compiled, the number of `clang23: type` lines given to a Clang, bit-field count). Without
+    compiled, the number of assertions of C23's typing, bit-field count). Without
     limit_subc, subc runs without the address space limit."""
     if inp.problem is not None:
         return [], [f"{inp.name}: {inp.problem}"], 0, None, 0, 0
@@ -453,15 +452,12 @@ def check_input(runner, subc, limit_subc, chosen, inp, workdir, index):
         return [], [f"{who}: subc -E: {err.strip() or f'status {status}'}"], \
             len(asserts), None, 0, len(fields)
     agreed = []
-    c23_lines = 0
     for c in chosen[inp.target]:
         a, f = compile_with(runner, c, inp, preprocessed, asserts, fields, workdir, tag)
         agreed += a
         failures += f
-        if c.c23_enums:
-            c23_lines += sum(1 for _, m in asserts if m.startswith("clang23: type "))
     return [f"{w}: {msg}" for w, msg in agreed], failures, len(asserts), \
-        {m for _, m in agreed}, c23_lines, len(fields)
+        {m for _, m in agreed}, sum(m.startswith(C23_MARKS) for _, m in asserts), len(fields)
 
 
 def stale_differences(inputs, results, chosen):

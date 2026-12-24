@@ -2,8 +2,8 @@
 
 // The layout assertions on a macOS target, whose layouts are Clang's: `long double` is
 // `double`, a zero-width unnamed bit-field gives its record no alignment, `aligned` on an
-// enumeration sets its alignment, and an enumeration is at most 64 bits wide, so every value is
-// asserted for every compiler. tests/layout/check_layout_assertions.py compiles them after this
+// enumeration sets its alignment, and an enumeration is at most 64 bits wide, so only a value
+// that this truncates is asserted for Clang alone. tests/layout/check_layout_assertions.py compiles them after this
 // file's preprocessed text with Clang.
 
 struct L { char c; long double d; };
@@ -49,22 +49,21 @@ typedef struct { struct { int a; } in; long double ld; } TN;
 // CHECK-NEXT: _Static_assert(_Alignof(enum EA) == 16, "_Alignof enum EA");
 // CHECK-NEXT: _Static_assert(((enum EA)-1 < 0) == 0, "signedness enum EA");
 // CHECK-NEXT: _Static_assert((unsigned long long)(EA0) == 0x1ULL && ((EA0) <= 0) == 0, "value EA0");
-// CHECK-NEXT: _Static_assert(_Generic(EA0, int: 1, default: 0), "clang: type EA0");
+// CHECK-NEXT: _Static_assert(_Generic(EA0, int: 1, default: 0), "type EA0");
 // CHECK-NEXT: _Static_assert(sizeof(enum M) == 8, "sizeof enum M");
 // CHECK-NEXT: _Static_assert(_Alignof(enum M) == 8, "_Alignof enum M");
 // CHECK-NEXT: _Static_assert(((enum M)-1 < 0) == 1, "signedness enum M");
 // CHECK-NEXT: _Static_assert((unsigned long long)(M0) == 0xffffffffffffffffULL && ((M0) <= 0) == 1, "value M0");
-// CHECK-NEXT: _Static_assert(_Generic(M0, int: 1, default: 0), "clang18: type M0");
 // CHECK-NEXT: _Static_assert(_Generic(M0, long long: 1, default: 0), "clang23: type M0");
-// CHECK-NEXT: _Static_assert((unsigned long long)(M1) == 0x8000000000000000ULL && ((M1) <= 0) == 1, "value M1");
+// CHECK-NEXT: _Static_assert((unsigned long long)(M1) == 0x8000000000000000ULL && ((M1) <= 0) == 1, "clang: value M1");
 // CHECK-NEXT: _Static_assert(_Generic(M1, long long: 1, default: 0), "clang: type M1");
 // CHECK-NEXT: _Static_assert(sizeof(enum PK) == 1, "sizeof enum PK");
 // CHECK-NEXT: _Static_assert(_Alignof(enum PK) == 1, "_Alignof enum PK");
 // CHECK-NEXT: _Static_assert(((enum PK)-1 < 0) == 1, "signedness enum PK");
 // CHECK-NEXT: _Static_assert((unsigned long long)(PK0) == 0xffffffffffffffffULL && ((PK0) <= 0) == 1, "value PK0");
-// CHECK-NEXT: _Static_assert(_Generic(PK0, int: 1, default: 0), "clang: type PK0");
+// CHECK-NEXT: _Static_assert(_Generic(PK0, int: 1, default: 0), "type PK0");
 // CHECK-NEXT: _Static_assert((unsigned long long)(PK1) == 0x64ULL && ((PK1) <= 0) == 0, "value PK1");
-// CHECK-NEXT: _Static_assert(_Generic(PK1, int: 1, default: 0), "clang: type PK1");
+// CHECK-NEXT: _Static_assert(_Generic(PK1, int: 1, default: 0), "type PK1");
 // CHECK-NEXT: _Static_assert(sizeof(VL) == 8, "sizeof VL");
 // CHECK-NEXT: _Static_assert(_Alignof(VL) == 8, "_Alignof VL");
 // CHECK-NEXT: _Static_assert(__builtin_types_compatible_p(VL, __builtin_va_list), "type VL");

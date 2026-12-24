@@ -32,8 +32,12 @@ def case_clean(c: Case) -> None:
           and "), clang 18.1.3 (`" in out, out)
     gcc, clang = (c.compiled(f"{f}-assertions-h_a.i") for f in ("gcc", "clang"))
     check("clean: GCC gets no line of Clang's", "clang" not in gcc and "value C1" in gcc, gcc)
-    check("clean: Clang gets the lines of its rule", "clang18: type W1" in clang
-          and "clang: type C1" in clang and "clang23" not in clang, clang)
+    check("clean: GCC gets the lines of C23's typing", "c23: type W1" in gcc, gcc)
+    check("clean: Clang 18 does not", "type C1" in clang and "clang: type W2" in clang
+          and "c23: " not in clang, clang)
+    check("clean: only the compiler without C23's typing is said to be so",
+          out.count("which types enumeration constants as Clang 18") == 1
+          and "gcc 13.3.0 (`" in out.split(", which types")[0], out)
     argv = c.compiled("argv").splitlines()
     check("clean: subc runs once", sum(l.startswith("subc") for l in argv) == 1, "\n".join(argv))
     alone = [l for l in argv if " alone " in l]
@@ -50,12 +54,14 @@ def case_clean(c: Case) -> None:
 def case_apple(c: Case) -> None:
     """Apple clang alone, for a macOS target."""
     apple = MACOS + APPLE
-    expect("Apple clang", c.run(subc=MACOS, cc=apple, parse_cc=[]), 0, CLEAN)
+    others = CLEAN.replace(f"{A_ASSERTS} assertions", f"{A_ASSERTS - 1} assertions (1 for other "
+                           "compilers)")
+    expect("Apple clang", c.run(subc=MACOS, cc=apple, parse_cc=[]), 0, others)
     expect("Apple clang with C23's typing", c.run(subc=MACOS, cc=apple + C23, parse_cc=[]), 0,
            CLEAN)
     clang = c.compiled("clang-assertions-h_a.i")
     check("Apple clang with C23's typing: gets the lines of its rule",
-          "clang23: type W1" in clang and "clang18" not in clang, clang)
+          "c23: type W1" in clang and "clang: type W2" in clang, clang)
     # It decides there.
     expect_kind("Apple clang refutes",
                 c.run({"h_a": config(A, clang={"refutes": ["sizeof struct S"]})}, subc=MACOS,
@@ -94,13 +100,17 @@ def case_layout(c: Case) -> None:
     st, out = run(gcc={"refutes": ["sizeof T"]}, clang={"refutes": ["sizeof T"]})
     expect_kind("both refute", (st, out), "layout",
                 "FAIL a.h: layout: gcc 13.3.0: assertion failed: sizeof T")
-    for message in ("clang: type C1", "clang: value W2", "clang18: type W1"):
+    expect_kind("GCC refutes a line of C23's typing", run(gcc={"refutes": ["c23: type W1"]}),
+                "layout", "FAIL a.h: layout: gcc 13.3.0: assertion failed: c23: type W1")
+    for message in ("clang: type W2", "clang: value W2"):
         expect_kind(f"Clang refutes `{message}`", run(clang={"refutes": [message]}), "layout",
                     f"FAIL a.h: layout: clang 18.1.3: assertion failed: {message}")
-    expect_kind("a Clang of C23's rule refutes its line",
-                c.run({"h_a": config(A, clang={"refutes": ["clang23: type W1"]})},
+    asserts = [a.replace('"clang: type W2', '"clang23: type W2') for a in A["asserts"]]
+    expect_kind("a Clang of C23's typing refutes its line",
+                c.run({"h_a": config(A, asserts=asserts,
+                                     clang={"refutes": ["clang23: type W2"]})},
                       parse_cc=[LINUX + CLANG + C23]), "layout",
-                "FAIL a.h: layout: clang 18.1.3: assertion failed: clang23: type W1")
+                "FAIL a.h: layout: clang 18.1.3: assertion failed: clang23: type W2")
     expect("Clang alone refutes", run(clang={"refutes": ["_Alignof struct S"]}), 1,
            "DISAGREE a.h: clang 18.1.3: assertion failed: _Alignof struct S", "no header is clean",
            "SWEEP: FAILED (no header is clean)",
@@ -110,7 +120,7 @@ def case_layout(c: Case) -> None:
            c.run({"h_a": config(A, clang={"refutes": ["_Alignof struct S"]}), "h_b": B}), 0,
            "DISAGREE a.h: clang 18.1.3: assertion failed: _Alignof struct S",
            "parsed: 1 clean, 0 rejected, 0 refused, 0 layout, 0 oracle, 0 omitted, "
-           f"1 disagreements; {A_ASSERTS + 2} assertions (1 for other compilers), 2 bit-fields")
+           f"1 disagreements; {A_ASSERTS + 2} assertions, 2 bit-fields")
 
 
 def case_bits(c: Case) -> None:
@@ -244,10 +254,10 @@ def case_nothing(c: Case) -> None:
            "parsed: 1 clean, 0 rejected, 0 refused, 0 layout, 0 oracle, 0 omitted, "
            "0 disagreements; 0 assertions, 0 bit-fields")
     expect("assertions for other compilers only",
-           c.run({"h_e": {"asserts": [value("K"), typed("K", "clang18: "), typed("K", "clang23: ")],
+           c.run({"h_e": {"asserts": [value("K"), typed("K", "clang23: ")],
                           "objects": [], "ast": [enum(None, ["K"])]}}), 0,
            "parsed: 1 clean, 0 rejected, 0 refused, 0 layout, 0 oracle, 0 omitted, "
-           "0 disagreements; 2 assertions (1 for other compilers), 0 bit-fields")
+           "0 disagreements; 1 assertions (1 for other compilers), 0 bit-fields")
     line = f"{X86}\tgcc 13.3.0\ta.h\t{OOPS}\n"
     expect("every header rejected", c.run({"h_e": {**empty, "gcc": {"alone": "reject"}}},
                                           extra=["--rejected", c.file("r.txt", line)]), 1,
@@ -468,7 +478,8 @@ def case_totals(c: Case) -> None:
     # With one compiler, whose rejections have the same second field.
     os.remove(os.path.join(c.tmp, "inc", "b.h"))
     apple = {"subc": MACOS, "cc": MACOS + APPLE, "parse_cc": []}
-    line = totals_line(target="arm64-apple-macos", compilers="apple-clang 21.0.0")
+    line = totals_line(target="arm64-apple-macos", compilers="apple-clang 21.0.0",
+                       assertions=A_ASSERTS - 1)
     path = c.file("mac.txt", "")
     expect("one compiler: written", c.run(extra=["--write-rejected", path], **apple), 0)
     check("one compiler: the line", written() == line, written())

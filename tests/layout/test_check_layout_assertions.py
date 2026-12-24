@@ -149,14 +149,17 @@ def case_good(c: Case) -> None:
         "good: each target by its compilers", "\n".join(c.compiled()))
 
 
-def case_type_lines_to_clang(c: Case) -> None:
-    # A Clang that types enumeration constants as Clang 18 does gets the `clang: type` lines.
-    p = c.run({"FAKE_FAIL": "clang@x86_64-linux-gnu=clang: type X"})
-    expect_failed(c, "the type lines reach Clang", p,
-                  "FAIL fixture good --target=x86_64-linux-gnu, clang --target=x86_64-linux-gnu: "
-                  "assertion failed: clang: type X\n")
-    check("types enumeration constants as C23" not in p.stdout,
-          "the type lines reach Clang: no C23 typing reported", detail(p))
+def case_type_lines(c: Case) -> None:
+    # Every compiler gets the type lines without a mark, however it types the constants.
+    for who, compiler in (("gcc", "gcc"), ("clang", "clang --target=x86_64-linux-gnu")):
+        p = c.run({"FAKE_FAIL": f"{who}@x86_64-linux-gnu=type X"})
+        expect_failed(c, f"the type lines reach {who}", p,
+                      f"FAIL fixture good --target=x86_64-linux-gnu, {compiler}: assertion failed: "
+                      "type X\n")
+    check("gcc types enumeration constants" not in p.stdout and
+          "x86_64-linux-gnu: clang --target=x86_64-linux-gnu types enumeration constants as "
+          "Clang 18: not given 0 assertions of C23's typing\n" in p.stdout,
+          "the type lines: Clang 18's typing reported", detail(p))
 
 
 def assertion(message: str) -> str:
@@ -175,31 +178,37 @@ def assertion(message: str) -> str:
     return f'_Static_assert({asserted}, "{message}");'
 
 
-# The assertions of fixture `good` with those of a constant the two typing rules differ on.
+# The assertions of fixture `good` with those of constants that only some compilers type so.
 PAIR_ASSERTS = "\n".join(map(assertion, (
     "sizeof struct S", "_Alignof struct S", "offsetof struct S a", "clang: value X",
-    "clang: type X", "clang18: type Y", "clang23: type Y", "clang18: type Z", "clang23: type Z")))
+    "clang: type X", "c23: type Y", "clang23: type Z")))
 
 
 def case_type_lines_by_rule(c: Case) -> None:
-    # Each Clang gets the lines of its typing rule, GCC neither (the fake compilers fail those
-    # of the other rule).
+    # The compilers with C23's typing get its lines, GCC none of Clang's (the fake compilers fail
+    # those that are not for them).
     env = {"FAKE_ASSERTS": PAIR_ASSERTS}
     p = c.run(env)
-    expect_ok(c, "the lines of the two typing rules, Clang 18's everywhere", p,
-              "8 inputs (4 expected errors), 36 assertions, 0 bit-fields, 0 "
+    expect_ok(c, "the lines of C23's typing, no Clang with it", p,
+              "8 inputs (4 expected errors), 28 assertions, 0 bit-fields, 0 "
               "recorded disagreements: OK")
     p = c.run({**env, "FAKE_C23_ENUMS": "arm64-apple-macos"})
-    expect_ok(c, "the lines of the two typing rules, one Clang of C23's", p,
-              "arm64-apple-macos: clang --target=arm64-apple-macos types enumeration constants as "
-              "C23: given 2 `clang23: type` lines instead of `clang18: type` ones\n")
-    p = c.run({**env, "FAKE_FAIL": "clang@x86_64-linux-gnu=clang18: type Y"})
-    expect_failed(c, "the lines of Clang 18's rule reach it", p,
-                  "FAIL fixture good --target=x86_64-linux-gnu, clang --target=x86_64-linux-gnu: "
-                  "assertion failed: clang18: type Y\n")
+    expect_ok(c, "the lines of C23's typing, one Clang with it", p,
+              "x86_64-apple-macos: clang --target=x86_64-apple-macos types enumeration constants "
+              "as Clang 18: not given 2 assertions of C23's typing\n")
+    check("arm64-apple-macos types" not in p.stdout,
+          "the lines of C23's typing, one Clang with it: it is not reported", detail(p))
+    p = c.run({**env, "FAKE_NO_C23_ENUMS": "x86_64-linux-gnu"})
+    expect_ok(c, "the lines of C23's typing, a GCC without it", p,
+              "x86_64-linux-gnu: gcc types enumeration constants as Clang 18: not given 2 "
+              "assertions of C23's typing\n")
+    p = c.run({**env, "FAKE_FAIL": "gcc@x86_64-linux-gnu=c23: type Y"})
+    expect_failed(c, "the lines of C23's typing reach GCC", p,
+                  "FAIL fixture good --target=x86_64-linux-gnu, gcc: assertion failed: "
+                  "c23: type Y\n")
     p = c.run({**env, "FAKE_C23_ENUMS": "*",
                "FAKE_FAIL": "clang@x86_64-linux-gnu=clang23: type Z"})
-    expect_failed(c, "the lines of C23's rule reach a Clang of it", p,
+    expect_failed(c, "the lines of C23's typing reach a Clang with it", p,
                   "FAIL fixture good --target=x86_64-linux-gnu, clang --target=x86_64-linux-gnu: "
                   "assertion failed: clang23: type Z\n")
 
@@ -211,7 +220,7 @@ def case_declared_types(c: Case) -> None:
         '__typeof__(((struct S *)0)->a), int), "type struct S a");',
         "extern __typeof__(int) x; /* type x */"])
     p = c.run({"FAKE_ASSERTS": asserts})
-    expect_ok(c, "declared types", p, "8 inputs (4 expected errors), 44 assertions, 0 bit-fields, ")
+    expect_ok(c, "declared types", p, "8 inputs (4 expected errors), 36 assertions, 0 bit-fields, ")
     for message in ("type struct S a", "type x"):
         for who, compiler in (("gcc", "gcc"), ("clang", "clang --target=x86_64-linux-gnu")):
             p = c.run({"FAKE_ASSERTS": asserts, "FAKE_FAIL": f"{who}@x86_64-linux-gnu={message}"})
@@ -224,8 +233,7 @@ def case_declared_types(c: Case) -> None:
 
 def case_clang_only_not_excused(c: Case) -> None:
     # A line that only Clang checks has no reference to excuse its failure, recorded or not.
-    for msg, c23 in (("clang: value X", ""), ("clang: type X", ""), ("clang18: type Y", ""),
-                     ("clang23: type Y", "*")):
+    for msg, c23 in (("clang: value X", ""), ("clang: type X", ""), ("clang23: type Z", "*")):
         path = c.write_input(
             "// RUN: %subc --target=x86_64-linux-gnu -fsyntax-only -Xsubc-layout-asserts %s\n"
             f"// LAYOUT-DIFFERS: x86_64-linux-gnu {msg}\n"
@@ -450,16 +458,14 @@ def case_mac(c: Case) -> None:
 def case_c23_enum_typing(c: Case) -> None:
     # A Clang that gives every constant the enumeration's type when a value does not fit in
     # `int` (C23's typing, Apple clang 21's also under -std=c11) gets the `clang: type` lines and
-    # the `clang: value` lines as any other, and the report says how many `clang23: type` lines
-    # it got, even if none.
+    # the `clang: value` lines as any other, and only the others are reported.
     env = {"FAKE_C23_ENUMS": "x86_64-linux-gnu"}
     p = c.run(env)
     expect_ok(c, "a Clang with C23's typing of enumeration constants", p,
-              "x86_64-linux-gnu: clang --target=x86_64-linux-gnu types enumeration constants as "
-              "C23: given 0 `clang23: type` lines instead of `clang18: type` ones\n",
               "8 inputs (4 expected errors), 16 assertions")
-    check(p.stdout.count("types enumeration constants as C23") == 1,
-          "a Clang with C23's typing: only its target is reported", detail(p))
+    check(p.stdout.count("types enumeration constants as Clang 18") == 3 and
+          "x86_64-linux-gnu types" not in p.stdout,
+          "a Clang with C23's typing: only the others are reported", detail(p))
     env["FAKE_ASSERTS"] = PAIR_ASSERTS
     for msg in ("clang: value X", "clang: type X"):
         env["FAKE_FAIL"] = f"clang@x86_64-linux-gnu={msg}"
@@ -473,7 +479,7 @@ def case_c23_enum_typing(c: Case) -> None:
                   "FAIL clang --target=x86_64-linux-gnu: asked how it types enumeration "
                   "constants: `clang --target=x86_64-linux-gnu -x c -std=c11 -fsyntax-only -w ")
     check("ran out of time (2.0 s)" in p.stdout and "inputs (" not in p.stdout and
-          "types enumeration constants as C23" not in p.stdout,
+          "types enumeration constants as" not in p.stdout,
           "a Clang out of time on the question: nothing checked, no answer reported", detail(p))
     # A Clang whose probes both fail for another reason has not answered: a failure, with what
     # it printed.
@@ -481,7 +487,7 @@ def case_c23_enum_typing(c: Case) -> None:
     expect_failed(c, "a Clang that fails both probes", p,
                   "FAIL clang --target=x86_64-linux-gnu: asked how it types enumeration "
                   "constants: no answer", "bad.h:1:27: error: expected expression")
-    check("inputs (" not in p.stdout and "types enumeration constants as C23" not in p.stdout,
+    check("inputs (" not in p.stdout and "types enumeration constants as" not in p.stdout,
           "a Clang that fails both probes: nothing checked, no answer reported", detail(p))
 
 
@@ -638,7 +644,7 @@ def case_environments(c: Case) -> None:
                "MACOSX_DEPLOYMENT_TARGET": "10.9"})
     expect_ok(c, "the environments of subc and of the compilers", p,
               "x86_64-linux-gnu: gcc, clang --target=x86_64-linux-gnu\n")
-    check("types enumeration constants as C23" not in p.stdout,
+    check(p.stdout.count(" types enumeration constants as Clang 18") == 4,
           "the environments: the probes answer as Clang 18", detail(p))
 
 
@@ -702,7 +708,7 @@ def case_address_limit(c: Case) -> None:
         return
     p = c.run({"FAKE_MODE": "require-limit"})
     expect_ok(c, "subc and the compilers with a limited address space", p)
-    check("types enumeration constants as C23" not in p.stdout,
+    check(p.stdout.count(" types enumeration constants as Clang 18") == 4,
           "a limited address space: the probes answer as Clang 18", detail(p))
 
 
@@ -717,7 +723,7 @@ def case_sanitized_subc(c: Case) -> None:
 
 CASES = [
     ("good", case_good),
-    ("type_lines_to_clang", case_type_lines_to_clang),
+    ("type_lines", case_type_lines),
     ("type_lines_by_rule", case_type_lines_by_rule),
     ("declared_types", case_declared_types),
     ("clang_only_not_excused", case_clang_only_not_excused),

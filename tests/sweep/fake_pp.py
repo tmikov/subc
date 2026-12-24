@@ -59,12 +59,13 @@ error in the text, status 1), `assert` (the same, a failed assertion of the text
 (an error in what is appended that is no failed assertion), `early` (status 0, without having
 read the text) and `garbage` (status 0, and an output that is not what it should be).
 A compiler is a Clang if its macros have __clang__, and is for macOS if they have __APPLE__. It
-fails each assertion of 0 and those that are not for it: a GCC those with a mark of Clang, a
-Clang those of the other rule of typing enumeration constants, C23's if its macros have
-FAKE_C23. A Clang does not report the size of a function type or of `void` if the last pragma on
--Wpointer-arith or -Weverything ignores it. A GCC rejects a typedef that declares _Float32 or
-_Float128. The environment variable FAKE_KEEP names a directory for a copy of what is compiled,
-`FAMILY-STEP-IDENTIFIER.i`, and of the arguments of each compilation, in the file `argv`.
+fails each assertion of 0 and those that are not for it: a GCC those with a mark of Clang, and one
+that does not type enumeration constants as C23 those of that typing: a Clang does if its macros
+have FAKE_C23, a GCC if they do not have FAKE_NO_C23. A Clang does not report the size of a
+function type or of `void` if the last pragma on -Wpointer-arith or -Weverything ignores it. A GCC
+rejects a typedef that declares _Float32 or _Float128. The environment variable FAKE_KEEP names a
+directory for a copy of what is compiled, `FAMILY-STEP-IDENTIFIER.i`, and of the arguments of each
+compilation, in the file `argv`.
 """
 
 import json
@@ -280,7 +281,8 @@ def reference_parse(macros: Dict[str, str], argv: List[str], source: str) -> int
     with open(source) as f:
         text = f.read()
     clang, apple = "__clang__" in macros, "__APPLE__" in macros
-    family, c23 = "clang" if clang else "gcc", "FAKE_C23" in macros
+    family = "clang" if clang else "gcc"
+    c23 = "FAKE_C23" in macros if clang else "FAKE_NO_C23" not in macros
     if ENUM_PROBE in text:
         if ("unsigned int: 1" in text) == c23:
             return 0
@@ -345,8 +347,7 @@ def failed_lines(lines: str, file: str, own: dict, clang: bool, c23: bool, quiet
     """Report the assertions of lines, the end of the text, that the compiler fails; if quiet,
     without the errors that are warnings of -Wpointer-arith. Return its exit status."""
     status = 0
-    others = ("clang18: " if c23 else "clang23: ") if clang else ("clang: ", "clang18: ",
-                                                                  "clang23: ")
+    others = (() if clang else ("clang: ", "clang23: ")) + (() if c23 else ("c23: ", "clang23: "))
     for n, line in enumerate(lines.splitlines(), 1):
         message = message_of(line)
         errors = [e for word, e in own.get("unknown", {}).items() if word in line

@@ -312,6 +312,11 @@ typedef struct Decl {
       /// Whether \c value is Clang's wrap of an implicit increment past the largest type, or
       /// follows one by implicit increments: GCC's value is 2^64 more (see EnumValue::wrapped).
       bool wrapped;
+      /// Whether the conversion to the constant's type at the closing brace changed the value, as
+      /// that of 0xffffffff in an enumeration with `mode(SI)`: GCC's type is unsigned and keeps it.
+      bool truncated;
+      /// Whether the value was negative before that conversion.
+      bool negative;
     } enumConst;
     /// DECL_TAG.
     struct {

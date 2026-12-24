@@ -87,35 +87,35 @@
 ///
 /// Each enumeration constant, whether its enumeration has a name or not, gets its value (its low
 /// 64 bits and whether it is at most 0, which together tell every value of up to 64 bits apart)
-/// and its type, one of the built-in integer types. That type is Clang's, which GCC does not
-/// follow, so the message of the type assertion starts with a mark that says which Clangs it is
-/// for. Clang has had two rules for an enumeration without a fixed underlying type; both give
-/// `int` to the constants if all of them fit `int`, and otherwise:
+/// and its type, one of the built-in integer types. It has the type C23 gives it (see
+/// TypeTable_completeEnum()), as in GCC 13 and the newer Clangs, whatever the mode: `int` if all
+/// the constants of the enumeration fit it, else the enumeration's type for them all. Clang 18
+/// gives `int` to each constant that fits it. The start of the message says which compilers the
+/// type assertion is for:
 ///
-/// - Clang 18 gives a constant that fits `int` that type, and any other the type it chooses for
-///   the enumeration, its compatible type;
-/// - the rule of C23, which newer Clangs follow in every mode, gives them all that type.
-///
-/// Where the two agree there is one assertion, marked `clang: `, for every Clang; where they
-/// differ, on a constant that fits `int` beside one that does not, two, each for the Clangs of
-/// its rule alone:
-///
+///     _Static_assert(_Generic(C, type: 1, default: 0), "type C");
+///     _Static_assert(_Generic(C, type: 1, default: 0), "c23: type C");
 ///     _Static_assert(_Generic(C, type: 1, default: 0), "clang: type C");
-///
-///     _Static_assert(_Generic(C, int: 1, default: 0), "clang18: type C");
 ///     _Static_assert(_Generic(C, type: 1, default: 0), "clang23: type C");
 ///
-/// The second type is Clang's compatible type of the enumeration also on the Linux targets where
-/// the layout asserted is GCC's (`long long` for an enumeration that GCC, and subc, make an
-/// `__int128`). A fixed underlying type is the type of the constants under both rules.
+/// - no mark: every compiler;
+/// - `c23: `: those with the rule of C23, on a constant that fits `int` beside one that does not;
+/// - `clang: `: every Clang, but no GCC, where GCC's types are others than subc's: in an
+///   enumeration whose compatible type is wider than 64 bits (GCC's constants are `__int128`,
+///   Clang's and subc's `long long`), with a constant that wrapped or was truncated (below), or
+///   with a `mode` and no negative constant (GCC's type is unsigned, Clang's and subc's signed). In
+///   the last case the assertion of the enumeration's signedness has this mark too, but the
+///   constants do not if GCC makes them `int` as well;
+/// - `clang23: `: the Clangs with the rule of C23, where both of these hold.
 ///
 /// The message of the value assertion starts with `clang: ` too for a constant of an enumeration
 /// whose compatible type is wider than 64 bits (on the Linux targets, where GCC keeps the values
-/// that Clang, and subc, truncate to 64 bits), and for a constant whose implicit increment Clang
-/// wrapped past the largest type, or that follows one (GCC's value is 2^64 more). The
-/// signedness of an enumeration with such a constant is not asserted: the constant may be negative
-/// in Clang alone, and subc's enumeration, which has GCC's layout, is signed in some such cases
-/// where GCC's is not.
+/// that Clang, and subc, truncate to 64 bits), for a constant that its type truncated elsewhere
+/// (0xffffffff is -1 with `mode(SI)`, but not in GCC, whose type is unsigned), and for a constant
+/// whose implicit increment Clang wrapped past the largest type, or that follows one (GCC's value
+/// is 2^64 more). The signedness of an enumeration with a wrapped constant is not asserted: it may
+/// be negative in Clang alone, and subc's enumeration, which has GCC's layout, is signed in some
+/// such cases where GCC's is not.
 ///
 /// The bit-field objects (the driver's -Xsubc-bit-field-objects) check what no assertion can:
 /// where the bit-fields are. They are constant objects, to be appended to the preprocessed text

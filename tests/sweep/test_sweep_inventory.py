@@ -31,12 +31,17 @@ def case_omitted(c: Case) -> None:
                     "sizeof enum E", "_Alignof enum E", "signedness enum E",
                     "type struct S a", "type struct S m[0].c", "type T e", "offsetof struct S a",
                     "offsetof struct S m", "offsetof struct S m[0].c", "offsetof T e", "value C1",
-                    "clang: type C1", "clang18: type W1", "clang23: type W1", "clang: type W2",
-                    "name T"):
+                    "type C1", "name T"):
         expect_kind(f"no `{message}`", run(dropped(A["asserts"], f'"{message}"')), "omitted",
                     f"FAIL a.h: omitted: no assertion {message}")
     expect_kind("no value for Clang alone", run(dropped(A["asserts"], '"clang: value W2"')),
                 "omitted", "FAIL a.h: omitted: no assertion value W2")
+    marked = [a.replace('"signedness', '"clang: signedness') for a in A["asserts"]]
+    expect("the signedness for Clang alone", run(marked), 0, CLEAN)
+    for mark, name in (("c23: ", "W1"), ("clang: ", "W2")):
+        expect_kind(f"no type for some compilers alone: {name}",
+                    run(dropped(A["asserts"], f'"{mark}type {name}"')),
+                    "omitted", f"FAIL a.h: omitted: no assertion type {name}")
     for n, name in ((0, "struct S b"), (1, "struct S m[0].d")):
         kept = [l for l in A["objects"] if f"_{n} =" not in l and f"bit_{n}_" not in l]
         expect_kind(f"no group of {name}", run(objects=kept), "omitted",
@@ -110,7 +115,7 @@ def case_excused(c: Case) -> None:
                "(void (struct Proto *)) uses;": "no assertion type uses",
                "(Fp, void (*)(struct Proto *))": "no assertion type Fp",
                "sizeof(enum Wrap) >= 0 && (X2) > (X1)": "no assertion signedness enum Wrap",
-               "(H1)": "no assertion clang: type H1"}
+               "(H1)": "no assertion type H1"}
     for word, line in lacking.items():
         some = {k: v for k, v in unknown.items() if k != word}
         expect_kind(f"Clang can name {word}", run(some), "omitted",
@@ -369,8 +374,10 @@ def case_forms(c: Case) -> None:
     """The forms of subc's assertions: the message says what is asserted."""
     del c
     element = "__typeof__((*(A *)0)[0][0])"
-    right = [size("struct S")[0], size("T")[1], signed("enum E"), value("C"), value("C", "clang: "),
-             typed("C"), typed("C", "clang23: "), offset("struct S", "a[0].b"), named("T", "int"),
+    right = [size("struct S")[0], size("T")[1], signed("enum E"), signed("enum E", "clang: "),
+             value("C"), value("C", "clang: "),
+             typed("C"), typed("C", "c23: "), typed("C", "clang23: "), typed("C", "clang: "),
+             offset("struct S", "a[0].b"), named("T", "int"),
              named("F", "int (*(void))(char, ...)"), again("f", "void (int (*)(void))"),
              "extern _Thread_local __typeof__(int) t; /* type t */",
              there("T", "struct (unnamed) *"), there_again("x", "struct (unnamed) (*)(void)"),

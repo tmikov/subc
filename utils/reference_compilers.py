@@ -37,9 +37,10 @@ ASSERT_MARKER = '# 1 "subc-assertions"'
 OBJECT_MARKER = '# 1 "subc-bit-fields"'
 # The file name the compilers give the lines of the assertions.
 ASSERT_FILE = "subc-assertions"
-# The start of the messages of the assertions for Clang alone: for every Clang, for those that
-# type enumeration constants as Clang 18, and for those that do as C23.
-CLANG_MARKS = ("clang: ", "clang18: ", "clang23: ")
+# The start of the messages of the assertions that are not for every compiler: for Clang alone, and
+# for the compilers that type enumeration constants as C23 alone (`clang23: ` is both).
+CLANG_MARKS = ("clang: ", "clang23: ")
+C23_MARKS = ("c23: ", "clang23: ")
 # The last of the assertions that a compiler gets: it must fail, which shows that the compiler
 # got to the end.
 END_LINE = '_Static_assert(0, "subc-end");'
@@ -58,10 +59,10 @@ ASSERT_RE = re.compile(r'_Static_assert\((.*), "([^"]*)"\);')
 # what is asserted.
 SIMPLE_RE = re.compile(
     r'(sizeof|_Alignof)\((.+)\) == \d+, \1 \2'
-    r'|\(\((enum \S+)\)-1 < 0\) == [01], signedness \3'
+    r'|\(\((enum \S+)\)-1 < 0\) == [01], (?:clang: )?signedness \3'
     r'|\(unsigned long long\)\((\S+)\) == 0x[0-9a-f]+ULL && \(\(\4\) <= 0\) == [01], '
     r'(?:clang: )?value \4'
-    r'|_Generic\((\S+), [A-Za-z_0-9 ]+: 1, default: 0\), clang(?:18|23)?: type \5')
+    r'|_Generic\((\S+), [A-Za-z_0-9 ]+: 1, default: 0\), (?:(?:clang|c23|clang23): )?type \5')
 # An object or a function declared once more, which is an assertion of its type: the type, the name
 # and the message.
 DECLARED_RE = re.compile(r"extern (?:_Thread_local )?__typeof__\((.+)\) (\S+); /\* (type \2) \*/")
@@ -223,7 +224,7 @@ class Compiler:
         self.family = family  # "gcc" or "clang"
         self.target = target
         self.version = version  # `gcc 13.3.0`, `clang 18.1.3` or `apple-clang 21.0.0`
-        self.c23_enums = False  # a Clang that types enumeration constants as C23
+        self.c23_enums = False  # whether it types enumeration constants as C23
 
     def name(self):
         """The command, for the messages."""
@@ -235,10 +236,8 @@ class Compiler:
 
     def gets(self, msg):
         """Whether the assertion with the message msg is for this compiler."""
-        if not msg.startswith(CLANG_MARKS):
-            return True
-        return self.family == "clang" and \
-            not msg.startswith("clang18: " if self.c23_enums else "clang23: ")
+        return (self.family == "clang" or not msg.startswith(CLANG_MARKS)) and \
+            (self.c23_enums or not msg.startswith(C23_MARKS))
 
 
 def read_macros(text):
@@ -277,28 +276,28 @@ def probe(runner, cmd, empty):
     return Compiler(cmd, "clang" if "__clang__" in macros else "gcc", target, version_of(macros))
 
 
-# Clang 18 gives G0 the type `int`; C23, and a Clang that follows it, the enumeration's,
-# `unsigned int`: the probe asks each in turn, and exactly one must hold.
+# Clang 18 gives G0 the type `int`; C23, and a compiler that follows it (GCC 13, Apple clang 21),
+# the enumeration's, `unsigned int`: the probe asks each in turn, and exactly one must hold.
 ENUM_TYPING_PROBE = """enum G { G0 = 0, G1 = 0x80000000 };
 _Static_assert(_Generic(G0, %s: 1, default: 0), "");
 """
 
 
 def ask_enum_typing(runner, chosen, workdir):
-    """Ask each Clang chosen, all at once, how it types enumeration constants: Clang 18's way
+    """Ask each compiler chosen, all at once, how it types enumeration constants: Clang 18's way
     (the probe for `int` holds) or C23's (the probe for `unsigned int` holds); set its
-    c23_enums. Return the failures: a Clang that did not answer (out of time, killed, or not
+    c23_enums. Return the failures: a compiler that did not answer (out of time, killed, or not
     exactly one probe holding), with what it printed."""
     probes = []
     for t in ("int", "unsigned int"):
         probes.append(os.path.join(workdir, f"enum-typing-{t.replace(' ', '-')}.c"))
         with open(probes[-1], "w") as f:
             f.write(ENUM_TYPING_PROBE % t)
-    clangs = [c for cs in chosen.values() for c in cs if c.family == "clang"]
+    compilers = [c for cs in chosen.values() for c in cs]
     results = runner.run_all([c.cmd + ["-x", "c", "-std=c11", "-fsyntax-only", "-w", p]
-                              for c in clangs for p in probes])
+                              for c in compilers for p in probes])
     failures = []
-    for c, (as18, as23) in zip(clangs, zip(results[0::2], results[1::2])):
+    for c, (as18, as23) in zip(compilers, zip(results[0::2], results[1::2])):
         what = f"{c.name()}: asked how it types enumeration constants"
         if as18[0] is None or as23[0] is None:
             failures.append(f"{what}: {as18[2] if as18[0] is None else as23[2]}")
