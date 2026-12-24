@@ -162,6 +162,7 @@ cmake --build cmake-build-debug --target gen-templates
   (the C tokens between the preprocessor and the parser: keywords, converted constants, joined
   strings, `#pragma pack` as a token), `Type` (the `TypeTable` of a compilation: unique types,
   typedef sugar, sizes and alignments; `TypeCompat.c` compatible and composite types,
+  `TypeAtomic.c` the atomic types,
   `TypePrint.c` the spellings of Clang's diagnostics, `RecordLayout.c` the layout of records and
   enumerations, GCC's on Linux and Clang's on macOS, `TypeArith.c` the integer promotions and the
   usual arithmetic conversions, `TypeBuiltin.c` the built-in typedefs `__builtin_va_list` of the

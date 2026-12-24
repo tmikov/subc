@@ -1,7 +1,7 @@
 /// \file Type.c
 /// The type table: unique types, qualifiers, typedefs, sizes and alignments (printing is in
-/// TypePrint.c, compatibility and composite types in TypeCompat.c, the built-in typedefs in
-/// TypeBuiltin.c).
+/// TypePrint.c, compatibility and composite types in TypeCompat.c, atomic types in TypeAtomic.c,
+/// the built-in typedefs in TypeBuiltin.c).
 
 #include "Type.h"
 
@@ -61,6 +61,10 @@ static uintptr_t hashKey(const TypeTable *tt, uint64_t h) {
   return key;
 }
 
+uintptr_t TypeTable_derivedKey(const TypeTable *tt, TypeKind kind, QualType inner) {
+  return hashKey(tt, hashQualType(hashMix(0, kind), inner));
+}
+
 /// \param a A type.
 /// \param b A type of the same kind.
 /// \return whether \p a and \p b have the same structure, for the kinds the table makes unique
@@ -85,6 +89,8 @@ static bool sameStructure(const Type *a, const Type *b) {
         return false;
     }
     return true;
+  case TY_ATOMIC:
+    return QualType_equals(a->u.atomic.value, b->u.atomic.value);
   case TY_ALIGNED:
     return a->u.aligned.underlying == b->u.aligned.underlying &&
         a->u.aligned.align == b->u.aligned.align;
@@ -101,11 +107,7 @@ static bool sameStructure(const Type *a, const Type *b) {
   }
 }
 
-/// \param tt The table.
-/// \param key The hash of \p probe.
-/// \param probe A type with the structure to look for.
-/// \return the type of the table with the structure of \p probe, or NULL if there is none.
-static const Type *findUnique(TypeTable *tt, uintptr_t key, const Type *probe) {
+const Type *TypeTable_findUnique(TypeTable *tt, uintptr_t key, const Type *probe) {
   UintptrVoidTableEntry *entry = UintptrVoidTable_find(&tt->unique_, key);
   if (!entry)
     return NULL;
@@ -116,14 +118,7 @@ static const Type *findUnique(TypeTable *tt, uintptr_t key, const Type *probe) {
   return NULL;
 }
 
-/// Copy \p probe into the arena and record it as the type with its structure.
-///
-/// \param tt The table.
-/// \param key The hash of \p probe.
-/// \param probe The type, not yet in the table; its \c canon is {NULL, 0} if the copy is to be
-///   canonical.
-/// \return the copy.
-static const Type *insertUnique(TypeTable *tt, uintptr_t key, const Type *probe) {
+const Type *TypeTable_insertUnique(TypeTable *tt, uintptr_t key, const Type *probe) {
   Type *t = newType(tt, probe->kind);
   *t = *probe;
   if (!t->canon.type)
@@ -146,8 +141,8 @@ const Type *TypeTable_alignedType(TypeTable *tt, const Type *underlying, unsigne
   probe.u.aligned.align = align;
   uintptr_t key =
       hashKey(tt, hashMix(hashMix(hashMix(0, TY_ALIGNED), (uint64_t)(uintptr_t)underlying), align));
-  const Type *found = findUnique(tt, key, &probe);
-  return found ? found : insertUnique(tt, key, &probe);
+  const Type *found = TypeTable_findUnique(tt, key, &probe);
+  return found ? found : TypeTable_insertUnique(tt, key, &probe);
 }
 
 /// \param tt The table.
@@ -205,13 +200,13 @@ static const Type *makeArray(
   }
 
   uintptr_t key = arrayKey(tt, &probe);
-  const Type *found = findUnique(tt, key, &probe);
+  const Type *found = TypeTable_findUnique(tt, key, &probe);
   if (found)
     return found;
   QualType canonElem = QualType_canonical(elem);
   if (!QualType_equals(canonElem, elem))
     probe.canon = (QualType){makeArray(tt, canonElem, bound, size, sizeExpr, vlaOrigin), 0};
-  return insertUnique(tt, key, &probe);
+  return TypeTable_insertUnique(tt, key, &probe);
 }
 
 /// \param t An array type.
@@ -343,14 +338,14 @@ static QualType makePointer(TypeTable *tt, TypeKind kind, QualType pointee) {
   probe.align = tt->target_->pointerSize;
   probe.variablyModified = QualType_isVariablyModified(pointee);
   probe.u.pointer.pointee = pointee;
-  uintptr_t key = hashKey(tt, hashQualType(hashMix(0, kind), pointee));
-  const Type *found = findUnique(tt, key, &probe);
+  uintptr_t key = TypeTable_derivedKey(tt, kind, pointee);
+  const Type *found = TypeTable_findUnique(tt, key, &probe);
   if (found)
     return (QualType){found, 0};
   QualType canonPointee = QualType_canonical(pointee);
   if (!QualType_equals(canonPointee, pointee))
     probe.canon = makePointer(tt, kind, canonPointee);
-  return (QualType){insertUnique(tt, key, &probe), 0};
+  return (QualType){TypeTable_insertUnique(tt, key, &probe), 0};
 }
 
 QualType TypeTable_pointer(TypeTable *tt, QualType pointee) {
@@ -377,19 +372,8 @@ QualType TypeTable_array(
   return (QualType){makeArray(tt, elem, bound, size, sizeExpr, NULL), 0};
 }
 
-/// \param t A type.
-/// \return \p t with the typedef and typeof sugar at its top removed, the qualifiers merged; a
-///   TY_ALIGNED type is not looked through.
-static QualType desugarTop(QualType t) {
-  while (Type_isNamingSugar(t.type)) {
-    QualType u = Type_namedType(t.type);
-    t = (QualType){u.type, u.quals | t.quals};
-  }
-  return t;
-}
-
 QualType TypeTable_paramType(TypeTable *tt, QualType t, unsigned bracketQuals) {
-  QualType bare = desugarTop(t);
+  QualType bare = QualType_desugarTop(t);
   const Type *base = bare.type->kind == TY_ALIGNED ? bare.type->u.aligned.underlying : bare.type;
   if (base->kind == TY_ARRAY) {
     QualType p = TypeTable_pointer(tt, QualType_withQuals(base->u.array.elem, bare.quals));
@@ -406,7 +390,7 @@ QualType TypeTable_paramType(TypeTable *tt, QualType t, unsigned bracketQuals) {
 /// \return \p param adjusted: an array to a pointer to its element, a function to a pointer to
 ///   it; any other type as it is, its sugar and top-level qualifiers kept.
 static QualType adjustParam(TypeTable *tt, QualType param) {
-  QualType bare = desugarTop(param);
+  QualType bare = QualType_desugarTop(param);
   const Type *base = bare.type->kind == TY_ALIGNED ? bare.type->u.aligned.underlying : bare.type;
   if (base->kind == TY_ARRAY || base->kind == TY_FUNCTION)
     return TypeTable_paramType(tt, param, 0);
@@ -442,7 +426,7 @@ static const Type *makeFunction(
   for (size_t i = 0; i < count; ++i)
     h = hashQualType(h, params[i]);
   uintptr_t key = hashKey(tt, h);
-  const Type *found = findUnique(tt, key, &probe);
+  const Type *found = TypeTable_findUnique(tt, key, &probe);
   if (found)
     return found;
 
@@ -468,7 +452,7 @@ static const Type *makeFunction(
     memcpy(copy, params, count * sizeof(QualType));
     probe.u.function.params = copy;
   }
-  return insertUnique(tt, key, &probe);
+  return TypeTable_insertUnique(tt, key, &probe);
 }
 
 QualType TypeTable_function(
@@ -514,11 +498,11 @@ TypeTable_typedef(TypeTable *tt, const UniqString *name, QualType underlying, un
   probe.u.typedef_.align = align;
   uint64_t h = hashQualType(hashMix(hashMix(0, TY_TYPEDEF), (uint64_t)(uintptr_t)name), underlying);
   uintptr_t key = hashKey(tt, hashMix(h, align));
-  const Type *found = findUnique(tt, key, &probe);
+  const Type *found = TypeTable_findUnique(tt, key, &probe);
   if (found)
     return (QualType){found, 0};
   probe.canon = typedefCanonical(tt, underlying, align);
-  return (QualType){insertUnique(tt, key, &probe), 0};
+  return (QualType){TypeTable_insertUnique(tt, key, &probe), 0};
 }
 
 QualType TypeTable_typeof(TypeTable *tt, QualType underlying) {
@@ -526,12 +510,12 @@ QualType TypeTable_typeof(TypeTable *tt, QualType underlying) {
   memset(&probe, 0, sizeof(probe));
   probe.kind = TY_TYPEOF;
   probe.u.typeof_.underlying = underlying;
-  uintptr_t key = hashKey(tt, hashQualType(hashMix(0, TY_TYPEOF), underlying));
-  const Type *found = findUnique(tt, key, &probe);
+  uintptr_t key = TypeTable_derivedKey(tt, TY_TYPEOF, underlying);
+  const Type *found = TypeTable_findUnique(tt, key, &probe);
   if (found)
     return (QualType){found, 0};
   probe.canon = QualType_canonical(underlying);
-  return (QualType){insertUnique(tt, key, &probe), 0};
+  return (QualType){TypeTable_insertUnique(tt, key, &probe), 0};
 }
 
 QualType TypeTable_typeofExpr(TypeTable *tt, QualType underlying, const char *text) {
@@ -639,6 +623,8 @@ bool TypeTable_isSignedInteger(const TypeTable *tt, QualType t) {
   case TY_ULONG:
   case TY_ULLONG:
   case TY_UINT128:
+  // Not an integer type: the type of its value may be one.
+  case TY_ATOMIC:
     return false;
   default:
     assert(false && "not an integer type");
@@ -681,6 +667,8 @@ static bool typeIsComplete(const Type *t) {
   case TY_UNION:
   case TY_ENUM:
     return t->u.tag.complete;
+  case TY_ATOMIC:
+    return typeIsComplete(t->u.atomic.value.type->canon.type);
   case TY_ALIGNED:
     return typeIsComplete(t->u.aligned.underlying);
   default:
@@ -767,6 +755,8 @@ static uint64_t typeSize(const Type *t) {
     (void)state;
     return t->u.array.byteSize;
   }
+  case TY_ATOMIC:
+    return AtomicType_sizeFrom(t->u.atomic.target, typeSize(t->u.atomic.value.type->canon.type));
   case TY_ALIGNED:
     return typeSize(t->u.aligned.underlying);
   default:
@@ -786,6 +776,8 @@ static bool typeIsTooLarge(const Type *t) {
     // Without a constant size, too large only through its element.
     return typeIsTooLarge(t->u.array.elem.type->canon.type);
   }
+  case TY_ATOMIC:
+    return typeIsTooLarge(t->u.atomic.value.type->canon.type);
   case TY_ALIGNED:
     return typeIsTooLarge(t->u.aligned.underlying);
   case TY_STRUCT:
@@ -812,6 +804,10 @@ static unsigned typeAlign(const Type *t) {
   switch (t->kind) {
   case TY_ARRAY:
     return typeAlign(t->u.array.elem.type->canon.type);
+  case TY_ATOMIC: {
+    const Type *value = t->u.atomic.value.type->canon.type;
+    return AtomicType_alignFrom(t->u.atomic.target, typeSize(value), typeAlign(value));
+  }
   case TY_ALIGNED:
     return t->u.aligned.align;
   default:
@@ -825,7 +821,7 @@ unsigned QualType_alignOf(QualType t) {
 }
 
 QualType PointerType_pointeeAsWritten(QualType t) {
-  QualType bare = desugarTop(t);
+  QualType bare = QualType_desugarTop(t);
   if (bare.type->kind != TY_POINTER)
     return PointerType_pointee(t);
   return bare.type->u.pointer.pointee;
@@ -844,7 +840,7 @@ QualType BlockPointerType_pointee(QualType t) {
 }
 
 QualType BlockPointerType_pointeeAsWritten(QualType t) {
-  QualType bare = desugarTop(t);
+  QualType bare = QualType_desugarTop(t);
   if (bare.type->kind != TY_BLOCK_POINTER)
     return BlockPointerType_pointee(t);
   return bare.type->u.pointer.pointee;
@@ -863,7 +859,7 @@ QualType ArrayType_element(QualType t) {
 }
 
 QualType ArrayType_elementAsWritten(QualType t) {
-  QualType bare = desugarTop(t);
+  QualType bare = QualType_desugarTop(t);
   if (bare.type->kind != TY_ARRAY)
     return ArrayType_element(t);
   return QualType_withQuals(bare.type->u.array.elem, bare.quals);
@@ -900,7 +896,7 @@ QualType FunctionType_return(QualType t) {
 }
 
 QualType FunctionType_returnAsWritten(QualType t) {
-  QualType bare = desugarTop(t);
+  QualType bare = QualType_desugarTop(t);
   if (bare.type->kind != TY_FUNCTION)
     return FunctionType_return(t);
   return bare.type->u.function.ret;
@@ -917,7 +913,7 @@ QualType FunctionType_param(QualType t, size_t i) {
 }
 
 QualType FunctionType_paramAsWritten(QualType t, size_t i) {
-  QualType bare = desugarTop(t);
+  QualType bare = QualType_desugarTop(t);
   if (bare.type->kind != TY_FUNCTION)
     return FunctionType_param(t, i);
   assert(i < bare.type->u.function.count && "no such parameter");

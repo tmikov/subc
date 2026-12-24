@@ -13,13 +13,6 @@
 #include <assert.h>
 #include <string.h>
 
-/// \param target A target.
-/// \return whether layout follows GCC on \p target, where GCC and Clang differ: true on the
-///   Linux targets, false on the macOS targets, which follow Clang.
-static bool followsGcc(const Target *target) {
-  return target->os == TARGET_SYS_LINUX;
-}
-
 /// \param t A type made by TypeTable_newRecord() or TypeTable_newEnum(), perhaps under sugar
 ///   and qualifiers.
 /// \return its canonical type, the one that completion changes.

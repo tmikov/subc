@@ -682,10 +682,10 @@ bool Sema_isVariableLengthArray(QualType t);
 
 /// Fold the variable length arrays of the variably modified type of a declaration that cannot
 /// have one (at file scope, a member), as Clang's TryToFixInvalidVariablyModifiedType() does:
-/// through pointers and arrays, the bound of each variable length array, the innermost first,
-/// is folded as Clang's EvaluateAsInt() folds it (a failure, undefined behaviour or a value this
-/// host cannot compute make it fail), and must be neither negative nor so large that its array
-/// is too large. Nothing is reported.
+/// through pointers, arrays and atomic types, the bound of each variable length array, the
+/// innermost first, is folded as Clang's EvaluateAsInt() folds it (a failure, undefined behaviour
+/// or a value this host cannot compute make it fail), and must be neither negative nor so large
+/// that its array is too large. Nothing is reported.
 ///
 /// \param s The state (must not be NULL).
 /// \param t The type.

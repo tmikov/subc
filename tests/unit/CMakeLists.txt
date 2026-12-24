@@ -84,6 +84,7 @@ add_executable(all_tests
     test_token_stream_api.c
     test_type.c
     test_type_arith.c
+    test_type_atomic.c
     test_type_compat.c
     test_decl.c
     test_scope.c
@@ -158,6 +159,7 @@ add_test(NAME token_stream COMMAND all_tests token_stream)
 add_test(NAME token_stream_api COMMAND all_tests token_stream_api)
 add_test(NAME type_table COMMAND all_tests type_table)
 add_test(NAME type_compat COMMAND all_tests type_compat)
+add_test(NAME type_atomic COMMAND all_tests type_atomic)
 add_test(NAME decl COMMAND all_tests decl)
 add_test(NAME scope COMMAND all_tests scope)
 add_test(NAME sema_types COMMAND all_tests sema_types)

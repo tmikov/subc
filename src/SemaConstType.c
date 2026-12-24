@@ -51,16 +51,31 @@ bool Sema_isVariableLengthArray(QualType t) {
   return false;
 }
 
-/// One pointer or array of a type that Sema_foldVariablyModified() takes apart.
+/// One pointer, array or atomic type of a type that Sema_foldVariablyModified() takes apart.
 typedef struct TypeLayer {
-  /// The pointer type or the array type.
+  /// The pointer type, the array type or the atomic type.
   QualType type;
 } TypeLayer;
 
-/// \param t A pointer type or an array type.
-/// \return the type it points to, or its element type.
-static QualType innerType(QualType t) {
-  return QualType_kind(t) == TY_POINTER ? PointerType_pointee(t) : ArrayType_element(t);
+/// \param t A type.
+/// \param inner Receives, when the function returns true, the type \p t points to, its element
+///   type or the type it wraps.
+/// \return whether \p t is a pointer, array or atomic type: one that is variably modified when
+///   the type in it is.
+static bool innerType(QualType t, QualType *inner) {
+  switch (QualType_kind(t)) {
+  case TY_POINTER:
+    *inner = PointerType_pointee(t);
+    return true;
+  case TY_ARRAY:
+    *inner = ArrayType_element(t);
+    return true;
+  case TY_ATOMIC:
+    *inner = AtomicType_value(t);
+    return true;
+  default:
+    return false;
+  }
 }
 
 VMFold Sema_foldVariablyModified(Sema *s, QualType t, QualType *fixed, ConstValue *bound) {
@@ -68,10 +83,10 @@ VMFold Sema_foldVariablyModified(Sema *s, QualType t, QualType *fixed, ConstValu
   if (!QualType_isVariablyModified(t))
     return VM_FOLD_NONE;
   TypeTable *tt = s->types;
-  // How many pointers and arrays lead to the innermost variable length array.
+  // How many pointers, arrays and atomic types lead to the innermost variable length array.
   size_t depth = 0, layerCount = 0;
-  for (QualType cur = t; QualType_kind(cur) == TY_POINTER || QualType_kind(cur) == TY_ARRAY;
-       cur = innerType(cur)) {
+  QualType cur = t;
+  for (QualType inner; innerType(cur, &inner); cur = inner) {
     ++depth;
     if (QualType_kind(cur) == TY_ARRAY && ArrayType_bound(cur) == ARRAY_BOUND_VARIABLE)
       layerCount = depth;
@@ -84,7 +99,7 @@ VMFold Sema_foldVariablyModified(Sema *s, QualType t, QualType *fixed, ConstValu
   for (size_t i = 0; i < layerCount; ++i) {
     TypeLayer layer = {base};
     GrowableBuffer_append(&layers, &layer, sizeof(layer));
-    base = innerType(base);
+    innerType(base, &base);
   }
   // Rebuild them from the innermost out, each variable bound folded.
   VMFold result = VM_FOLD_FOLDED;
@@ -93,6 +108,10 @@ VMFold Sema_foldVariablyModified(Sema *s, QualType t, QualType *fixed, ConstValu
     QualType type = l[i].type;
     if (QualType_kind(type) == TY_POINTER) {
       base = QualType_withQuals(TypeTable_pointer(tt, base), QualType_quals(type));
+      continue;
+    }
+    if (QualType_kind(type) == TY_ATOMIC) {
+      base = QualType_withQuals(TypeTable_atomic(tt, base), QualType_quals(type));
       continue;
     }
     ArrayBound kind = ArrayType_bound(type);

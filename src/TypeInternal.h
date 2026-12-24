@@ -18,11 +18,12 @@ typedef struct Type {
   /// The canonical form: {this type, 0} for a canonical type.
   QualType canon;
   /// The size in bytes of a built-in, complex or pointer type, and of a complete record or
-  /// enumeration; 0 for the others, whose size is computed from their parts.
+  /// enumeration; 0 for the others, whose size is computed from their parts (an atomic type may
+  /// be made before the type it wraps is completed).
   uint64_t size;
   /// The alignment in bytes, for the same types as \c size.
   unsigned align;
-  /// Of a pointer or array type, whether it is variably modified (see
+  /// Of a pointer, array or atomic type, whether it is variably modified (see
   /// QualType_isVariablyModified()); false for the others.
   bool variablyModified;
   /// What the kind needs.
@@ -111,6 +112,14 @@ typedef struct Type {
       /// The declaration that made it (see TagType_setDecl()); NULL until one is set.
       struct Decl *decl;
     } tag;
+    /// TY_ATOMIC.
+    struct {
+      /// The target, whose rule the size and the alignment follow (see AtomicType_sizeFrom()).
+      const Target *target;
+      /// The type it wraps, sugar kept: neither qualified nor an array, a function or an atomic
+      /// type.
+      QualType value;
+    } atomic;
     /// TY_ALIGNED.
     struct {
       /// The table that made it, to make its qualified forms.
@@ -160,6 +169,65 @@ static inline const Type *QualType_canonBase(QualType t) {
   const Type *c = t.type->canon.type;
   return c->kind == TY_ALIGNED ? c->u.aligned.underlying : c;
 }
+
+/// \param t A type.
+/// \return \p t with the typedef and typeof sugar at its top removed, the qualifiers merged; a
+///   TY_ALIGNED type is not looked through.
+static inline QualType QualType_desugarTop(QualType t) {
+  while (Type_isNamingSugar(t.type)) {
+    QualType u = Type_namedType(t.type);
+    t = (QualType){u.type, u.quals | t.quals};
+  }
+  return t;
+}
+
+/// \param target A target.
+/// \return whether layout follows GCC on \p target, where GCC and Clang differ: true on the
+///   Linux targets, false on the macOS targets, which follow Clang.
+static inline bool followsGcc(const Target *target) {
+  return target->os == TARGET_SYS_LINUX;
+}
+
+/// The size of an atomic type: that of the wrapped type, but on the macOS targets 1 for a type of
+/// size 0, and a power of two up to 16.
+///
+/// \param target The target.
+/// \param size The size in bytes of the wrapped type.
+/// \return the size in bytes of the atomic type.
+uint64_t AtomicType_sizeFrom(const Target *target, uint64_t size);
+
+/// The alignment of an atomic type. On the Linux targets a size of 1, 2, 4, 8 or 16 raises the
+/// alignment to itself, and any other leaves that of the wrapped type. On the macOS targets the
+/// alignment is the size of the atomic type for a wrapped type of size 1 to 16, whatever the
+/// alignment of that type, which is kept only for the other sizes.
+///
+/// \param target The target.
+/// \param size The size in bytes of the wrapped type.
+/// \param align The alignment in bytes of the wrapped type as named: what an `aligned` typedef
+///   gave it counts.
+/// \return the alignment in bytes of the atomic type.
+unsigned AtomicType_alignFrom(const Target *target, uint64_t size, unsigned align);
+
+/// \param tt The table.
+/// \param kind A kind whose types are made unique by \p inner alone.
+/// \param inner The type it is derived from, or names.
+/// \return the key in TypeTable::unique_ of the type of kind \p kind over \p inner.
+uintptr_t TypeTable_derivedKey(const TypeTable *tt, TypeKind kind, QualType inner);
+
+/// \param tt The table.
+/// \param key The hash of \p probe.
+/// \param probe A type with the structure to look for.
+/// \return the type of the table with the structure of \p probe, or NULL if there is none.
+const Type *TypeTable_findUnique(TypeTable *tt, uintptr_t key, const Type *probe);
+
+/// Copy \p probe into the arena and record it as the type with its structure.
+///
+/// \param tt The table.
+/// \param key The hash of \p probe.
+/// \param probe The type, not yet in the table; its \c canon is {NULL, 0} if the copy is to be
+///   canonical.
+/// \return the copy.
+const Type *TypeTable_insertUnique(TypeTable *tt, uintptr_t key, const Type *probe);
 
 /// \param tt The table.
 /// \param kind The kind.

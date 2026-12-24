@@ -33,9 +33,13 @@ static const Type *enumIntegerType(const Type *t) {
 /// \param param The type of a parameter of a prototype.
 /// \return whether the default argument promotions leave \p param unchanged, as a prototype
 ///   compatible with a function without one needs (C11 6.7.6.3p15). An enumeration is judged
-///   by its compatible integer type; an incomplete one is not left unchanged (Clang).
+///   by its compatible integer type; an incomplete one is not left unchanged (Clang). An atomic
+///   type is judged by the type it wraps, that of the argument's value (GCC; Clang 18 leaves
+///   every atomic type unchanged).
 static bool survivesPromotions(QualType param) {
   const Type *base = canonicalBase(param).type;
+  if (base->kind == TY_ATOMIC)
+    base = canonicalBase(base->u.atomic.value).type;
   if (base->kind == TY_ENUM) {
     base = enumIntegerType(base);
     if (!base)
@@ -152,6 +156,8 @@ bool QualType_compatible(QualType a, QualType b) {
     return compatibleArrays(ca.type, cb.type);
   case TY_FUNCTION:
     return compatibleFunctions(ca.type, cb.type);
+  case TY_ATOMIC:
+    return QualType_compatible(ca.type->u.atomic.value, cb.type->u.atomic.value);
   default:
     // The built-in and complex types are unique, records and enumerations unique by identity.
     return false;
@@ -196,6 +202,10 @@ bool QualType_compatibilityHashes(QualType t, uint64_t *full, uint64_t *reduced)
     case TY_BLOCK_POINTER:
       token = token * 64 + (uint64_t)base->kind;
       next = base->u.pointer.pointee;
+      break;
+    case TY_ATOMIC:
+      token = token * 64 + (uint64_t)base->kind;
+      next = base->u.atomic.value;
       break;
     case TY_ARRAY:
       token = token * 64 + (uint64_t)base->kind;
@@ -266,6 +276,8 @@ bool QualType_isSameIgnoringAlignment(QualType a, QualType b) {
   case TY_POINTER:
   case TY_BLOCK_POINTER:
     return QualType_isSameIgnoringAlignment(ta->u.pointer.pointee, tb->u.pointer.pointee);
+  case TY_ATOMIC:
+    return QualType_isSameIgnoringAlignment(ta->u.atomic.value, tb->u.atomic.value);
   case TY_ARRAY:
     return ta->u.array.bound == tb->u.array.bound && ta->u.array.size == tb->u.array.size &&
         ta->u.array.vlaOrigin == tb->u.array.vlaOrigin &&
@@ -442,6 +454,14 @@ static QualType composite(TypeTable *tt, QualType a, QualType b) {
     return compositeArray(tt, ca.type, cb.type, a, b);
   case TY_FUNCTION:
     return compositeFunction(tt, ca.type, cb.type, a, b);
+  case TY_ATOMIC: {
+    QualType value = composite(tt, AtomicType_valueAsWritten(a), AtomicType_valueAsWritten(b));
+    if (QualType_isSameIgnoringAlignment(cb.type->u.atomic.value, value))
+      return b;
+    if (QualType_isSameIgnoringAlignment(ca.type->u.atomic.value, value))
+      return a;
+    return QualType_withQuals(TypeTable_atomic(tt, value), cb.quals);
+  }
   default:
     assert(false && "the types are not compatible");
     return b;
