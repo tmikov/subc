@@ -244,6 +244,19 @@ void SemaConst_noValue(NodeResult *r);
 /// \param a The address.
 void SemaConst_addressValue(NodeResult *r, QualType type, const ConstAddress *a);
 
+/// Give \p r the pointer an integer value converts to (SemaConstAddress.c).
+///
+/// \param r The result.
+/// \param tt The table.
+/// \param v The value.
+/// \param type The pointer type.
+/// \return whether \p v is a known integer; otherwise nothing is done.
+bool SemaConst_integerToPointer(
+    NodeResult *r,
+    const TypeTable *tt,
+    const ConstValue *v,
+    QualType type);
+
 /// \param part An entry of the initializer list of a scalar or complex type (may be NULL).
 /// \return the expression in it, out of the braces of its own it may be in (`{{1}, {2}}`); NULL if
 ///   there is none (SemaConstAddress.c).

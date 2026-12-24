@@ -423,6 +423,12 @@ static void conditionalNode(
     r->value.type = e->type;
     return;
   }
+  if (!QualType_isArithmeticType(e->type)) {
+    // `1 ?: p`, an integer given the type of the other operand, which is a pointer.
+    SemaConst_noValue(r);
+    SemaConst_integerToPointer(r, tt, &c->value, e->type);
+    return;
+  }
   p = ConstValue_convert(tt, &c->value, e->type, &r->value, &d);
   SemaConst_record(ev, evaluated, p, &d, e->loc, &r->value);
 }
