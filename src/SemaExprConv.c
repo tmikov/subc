@@ -532,14 +532,9 @@ static void checkImplicitConversion(Sema *s, const Expr *e, QualType t, SMLoc ct
   TypeKind sk = QualType_kind(source), tk = QualType_kind(target);
   if (tk == TY_BOOL && (sk == TY_POINTER || sk == TY_ARRAY || sk == TY_FUNCTION))
     Sema_warnAlwaysNonNull(s, e, -1, ctx);
-  if (sk == TY_COMPLEX) {
-    if (tk != TY_COMPLEX)
-      return;
-    source = ComplexType_element(source);
-    target = ComplexType_element(target);
-    sk = QualType_kind(source);
-    tk = QualType_kind(target);
-  }
+  // Clang's warnings on by default about a constant's value have none of a complex expression.
+  if (sk == TY_COMPLEX)
+    return;
   if (QualType_isRealFloatingType(source)) {
     if (QualType_isIntegerType(target))
       checkFloatToInteger(s, e, target);
