@@ -75,8 +75,9 @@ outside the assertions (in the preprocessed text), a line of subc's output that 
 assertion or object, an object without data, a process that fails or exceeds its time limit,
 fails the check; so does a `LAYOUT-DIFFERS:` or a `LAYOUT-FOLLOWS-CLANG:` line that excused no
 failure of the compiler it is about in any run of its file on its target, when that compiler is
-there, and a `LAYOUT-FOLLOWS-CLANG:` line for a target whose reference is Clang. An assertion must
-be in one of the forms of src/LayoutAssert.h, with the message that says what it asserts.
+there, a `LAYOUT-FOLLOWS-CLANG:` line for a target whose reference is Clang, and a message in lines
+of both kinds for one target, which would leave no compiler to check it. An assertion must be in
+one of the forms of src/LayoutAssert.h, with the message that says what it asserts.
 
 Each process runs with a time limit, in a session of its own that is killed whole when the limit
 is exceeded or the process exits (so that no `cc1` outlives its driver), and, on Linux, with an
@@ -384,6 +385,10 @@ def file_inputs(paths):
         for t, options, problem, negative in targeted:
             if problem is None and t in follows_clang and reference_family(t) == "clang":
                 problem = f"LAYOUT-FOLLOWS-CLANG: {t}: Clang is the reference of the target"
+            both = sorted(differs.get(t, set()) & follows_clang.get(t, set()))
+            if problem is None and both:
+                problem = (f"{t} {both[0]}: in a LAYOUT-DIFFERS: line and in a "
+                           f"LAYOUT-FOLLOWS-CLANG: line")
             out.append(Input(name, t, path, negative, None, differs.get(t, set()), options,
                              problem, stale_check=not negative,
                              follows_clang=follows_clang.get(t, ())))

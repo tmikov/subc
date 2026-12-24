@@ -697,6 +697,20 @@ def case_layout_follows_clang(c: Case) -> None:
     expect_failed(c, "an input that follows Clang where GCC agrees", run(""),
                   f"FAIL {path} --target={x86}, gcc: LAYOUT-FOLLOWS-CLANG: {x86} sizeof struct S: "
                   "excused no failure\n")
+    # An assertion that both compilers may fail would check nothing. The same message may be a
+    # difference of Clang on one target and of GCC on another.
+    both = text.format(x86) + f"// LAYOUT-DIFFERS: {x86} sizeof struct S\n"
+    path = c.write_input(both)
+    fails = f"gcc@{x86}=sizeof struct S|clang@{x86}=sizeof struct S"
+    expect_failed(c, "an assertion that both compilers may fail", run(fails),
+                  f"FAIL {path}: {x86} sizeof struct S: in a LAYOUT-DIFFERS: line and in a "
+                  "LAYOUT-FOLLOWS-CLANG: line\n", "0 recorded disagreements: FAILED")
+    arm = "aarch64-linux-gnu"
+    path = c.write_input(f"// RUN: %subc --target={arm} -fsyntax-only -Xsubc-layout-asserts %s\n"
+                         + both.replace(f"DIFFERS: {x86}", f"DIFFERS: {arm}"))
+    expect_ok(c, "a message in both lines for two targets",
+              run(f"gcc@{x86}=sizeof struct S|clang@{arm}=sizeof struct S"),
+              "2 recorded disagreements: OK")
     # On macOS every layout follows Clang.
     mac = "arm64-apple-macos"
     path = c.write_input(text.replace(x86, mac).format(mac))
