@@ -342,6 +342,76 @@ static void testAssignmentConversions(void) {
   checkForms(decls, rows, sizeof(rows) / sizeof(rows[0]), true);
 }
 
+/// The real operand of a complex operator: made complex, but for a floating one whose other operand
+/// is complex floating; both results of `?:` are made complex.
+static void testRealOperandsOfComplexOperators(void) {
+  static const char decls[] = "int i; long l; double d; _Complex double cd; _Complex int ci;";
+  static const FormRow rows[] = {
+      {"ci + 1",
+       "(+ (implicit _Complex int LValueToRValue ci) (implicit _Complex int "
+       "IntegralRealToComplex 1))",
+       "rvalue",
+       "_Complex int"},
+      {"i * ci",
+       "(* (implicit _Complex int IntegralRealToComplex (implicit int LValueToRValue i)) "
+       "(implicit _Complex int LValueToRValue ci))",
+       "rvalue",
+       "_Complex int"},
+      {"ci == l",
+       "(== (implicit _Complex long IntegralComplexCast (implicit _Complex int "
+       "LValueToRValue ci)) (implicit _Complex long IntegralRealToComplex (implicit long "
+       "LValueToRValue l)))",
+       "rvalue",
+       "int"},
+      {"cd - i",
+       "(- (implicit _Complex double LValueToRValue cd) (implicit _Complex double "
+       "FloatingRealToComplex (implicit double IntegralToFloating (implicit int "
+       "LValueToRValue i))))",
+       "rvalue",
+       "_Complex double"},
+      {"i / cd",
+       "(/ (implicit _Complex double FloatingRealToComplex (implicit double "
+       "IntegralToFloating (implicit int LValueToRValue i))) (implicit _Complex double "
+       "LValueToRValue cd))",
+       "rvalue",
+       "_Complex double"},
+      {"cd * d",
+       "(* (implicit _Complex double LValueToRValue cd) (implicit double LValueToRValue "
+       "d))",
+       "rvalue",
+       "_Complex double"},
+      {"1.0f + cd",
+       "(+ (implicit double FloatingCast 1.0f) (implicit _Complex double LValueToRValue "
+       "cd))",
+       "rvalue",
+       "_Complex double"},
+      {"ci + d",
+       "(+ (implicit _Complex double IntegralComplexToFloatingComplex (implicit _Complex "
+       "int LValueToRValue ci)) (implicit _Complex double FloatingRealToComplex (implicit "
+       "double LValueToRValue d)))",
+       "rvalue",
+       "_Complex double"},
+      {"i ? cd : d",
+       "(?: (implicit int LValueToRValue i) (implicit _Complex double LValueToRValue cd) "
+       "(implicit _Complex double FloatingRealToComplex (implicit double LValueToRValue "
+       "d)))",
+       "rvalue",
+       "_Complex double"},
+      {"i ? 1 : ci",
+       "(?: (implicit int LValueToRValue i) (implicit _Complex int IntegralRealToComplex "
+       "1) (implicit _Complex int LValueToRValue ci))",
+       "rvalue",
+       "_Complex int"},
+      {"ci += i",
+       "(+= ci (implicit _Complex int IntegralRealToComplex (implicit int LValueToRValue "
+       "i)))",
+       "rvalue",
+       "_Complex int"},
+      {"cd *= d", "(*= cd (implicit double LValueToRValue d))", "rvalue", "_Complex double"},
+  };
+  checkForms(decls, rows, sizeof(rows) / sizeof(rows[0]), true);
+}
+
 /// The kind of every cast: to and from pointers, integers, floating and complex types, `_Bool`,
 /// `void`, a union (GNU) and the same structure; with the conversion Clang makes before it.
 static void testCastKinds(void) {
@@ -991,6 +1061,7 @@ static void testStackPerLevel(void) {
 int test_parse_expr_forms_main(void) {
   testForms();
   testImplicitConversions();
+  testRealOperandsOfComplexOperators();
   testCastKinds();
   testPrecedence();
   testGeneric();

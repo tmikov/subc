@@ -771,6 +771,9 @@ static bool conditionalType(Sema *s, SMLoc questionLoc, Expr **lhs, Expr **rhs, 
   TypeKind lk = QualType_kind(lt), rk = QualType_kind(rt);
   if (QualType_isArithmeticType(lt) && QualType_isArithmeticType(rt)) {
     *type = Sema_usualArithmetic(s, lhs, rhs);
+    // Either may be the value, so that a real one is made complex here.
+    Sema_convertScalar(s, lhs, *type);
+    Sema_convertScalar(s, rhs, *type);
     return true;
   }
   if ((lk == TY_STRUCT || lk == TY_UNION) &&

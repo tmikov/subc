@@ -119,17 +119,31 @@ static bool isComplex(QualType t) {
   return QualType_kind(t) == TY_COMPLEX;
 }
 
+/// \param t The type of an operand.
+/// \param other The type of the other operand.
+/// \param common Their common type.
+/// \return the type the operand is converted to: the common type, but for a real floating operand
+///   whose other operand is complex floating, which keeps its domain and gets the element type.
+static QualType operandType(QualType t, QualType other, QualType common) {
+  bool keepsDomain = QualType_isRealFloatingType(t) && isComplex(other) &&
+      QualType_isRealFloatingType(ComplexType_element(other));
+  return keepsDomain ? ComplexType_element(common) : common;
+}
+
+void Sema_convertScalar(Sema *s, Expr **e, QualType to) {
+  if (QualType_isSame((*e)->type, to))
+    return;
+  // It may replace *e, so that it comes before *e is read.
+  CastKind kind = Sema_prepareScalarCast(s, e, to);
+  *e = Sema_implicitCast(s, *e, to, kind);
+}
+
 QualType Sema_usualArithmetic(Sema *s, Expr **lhs, Expr **rhs) {
   QualType common = TypeTable_usualArithmetic(s->types, (*lhs)->type, (*rhs)->type);
-  // A real operand of a complex operation keeps its domain: it is converted to the element
-  // type.
-  QualType real = isComplex(common) ? ComplexType_element(common) : common;
-  QualType toL = isComplex((*lhs)->type) ? common : real;
-  QualType toR = isComplex((*rhs)->type) ? common : real;
-  if (!QualType_isSame((*lhs)->type, toL))
-    *lhs = Sema_implicitCast(s, *lhs, toL, Sema_prepareScalarCast(s, lhs, toL));
-  if (!QualType_isSame((*rhs)->type, toR))
-    *rhs = Sema_implicitCast(s, *rhs, toR, Sema_prepareScalarCast(s, rhs, toR));
+  QualType toL = operandType((*lhs)->type, (*rhs)->type, common);
+  QualType toR = operandType((*rhs)->type, (*lhs)->type, common);
+  Sema_convertScalar(s, lhs, toL);
+  Sema_convertScalar(s, rhs, toR);
   return common;
 }
 
