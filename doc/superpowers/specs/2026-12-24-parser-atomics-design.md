@@ -18,12 +18,14 @@ The order of the stages, decided by the owner (2026-12-24), each designed, built
 
 1. **The types.** `_Atomic` as a qualifier and `_Atomic ( type-name )` as a specifier, wherever
    C11 6.7.2.4 and 6.7.3 allow them, for every type they allow, structures and unions included.
-2. **Layout** on the four targets, by stage 1's rule: GCC's on Linux, Clang's on macOS.
+2. **Layout** on the four targets, by stage 1's rule: GCC's on Linux, Clang's on macOS, with one
+   exception for arrays (see "Layout").
 3. **Expressions.** Everything C11 says of atomic operands: lvalue conversion to the unqualified
    non-atomic type, assignment, compound assignment, `++` and `--`, initializers, `_Generic`,
    compatibility and composite types, pointer conversions, casts.
-4. **The builtins** `__c11_atomic_*`, which stage 1 checks but which so far had no valid operand;
-   `__atomic_*` and `__sync_*` refuse atomic operands as in Clang.
+4. **The builtins** `__c11_atomic_*`, checked in full as Clang checks them (so far only their
+   argument counts are, as they had no valid operand); `__atomic_*` and `__sync_*` refuse atomic
+   operands as in Clang.
 5. **`<stdatomic.h>`,** complete by C11 7.17, among subc's own headers.
 6. **The macros.** `__STDC_NO_ATOMICS__` is gone; what the header needs is predefined.
 
@@ -43,7 +45,8 @@ The order of the stages, decided by the owner (2026-12-24), each designed, built
 
 ## Constraints
 
-Those of stage 1 (`2026-12-19-parser-declarations-design.md`, "Constraints") and `CLAUDE.md`.
+The measured facts are in `doc/superpowers/research/2026-12-24-atomics.md` ("the facts" below).
+The rest is stage 1's (`2026-12-19-parser-declarations-design.md`, "Constraints") and `CLAUDE.md`.
 
 ## Approaches
 
@@ -59,79 +62,160 @@ Those of stage 1 (`2026-12-19-parser-declarations-design.md`, "Constraints") and
 
 ### The type
 
-A new kind in the type table, with the type it wraps. It is unique, so two spellings give one
-type. The wrapped type is unqualified and not atomic. Qualifiers written beside `_Atomic` are on
-the atomic type (`const _Atomic int` is a const-qualified atomic type). It prints as Clang prints
-it: `_Atomic(int)`.
+A new kind in the type table, with the type it wraps. The canonical type is unique, so
+`_Atomic int` and `_Atomic(int)` are one type. The wrapped type has no qualifiers and is not
+atomic. Qualifiers written beside `_Atomic` are on the atomic type (`const _Atomic int` is a
+const-qualified atomic type). It prints as Clang prints it: `_Atomic(int)`. Like a pointer, it
+keeps the wrapped type as written, for the spelling and for the alignment a typedef gives.
 
-Clang's constraints, with its texts: `_Atomic cannot be applied to` an array, function, incomplete,
-atomic or qualified type; a bit-field cannot have an atomic type (C11 leaves that to the
-implementation; both compilers refuse it).
+**The two forms have constraints of their own** (C11 6.7.2.4p3, 6.7.3p3), reported with Clang's
+texts, `_Atomic cannot be applied to ...`:
+
+- the specifier `_Atomic(T)`: `T` may not be an array, a function, an atomic or a qualified type;
+- the qualifier: not on an array or a function type. On a type that a typedef made qualified or
+  atomic it is fine: `typedef const int CI; _Atomic CI x;` is a const-qualified atomic `int`, and
+  repeating `_Atomic` through a typedef changes nothing (6.7.3p5).
+
+**An atomic type of an incomplete type is a type** (`struct S; _Atomic struct S *p;`,
+`_Atomic void *p`): neither constraint forbids it. Its size and alignment are those of the moment
+they are asked for, so it is complete when the wrapped type is. An object, a member or a `sizeof`
+that needs it complete gets the error the wrapped type would get.
+
+In a parameter, `int p[_Atomic]` is an `_Atomic(int *)`, as C11 6.7.6.3p7 says.
+
+A bit-field cannot have an atomic type (6.7.2.1p5 leaves it to the implementation; both compilers
+refuse it). `restrict` on an atomic pointer is Clang's error: C11 is not clear there.
+
+### What removes what
+
+Three questions, three functions; every caller of today's `QualType_unqualified()` is assigned one:
+
+1. **without `const`, `volatile`, `restrict`:** the atomic type stays. This is what the standard's
+   text means where it speaks of qualified versions of a type: parameters in the compatibility and
+   the composite of function types (`void f(_Atomic int); void f(int);` conflict, in both
+   compilers), assignment to a `const` lvalue, qualifiers of the pointed-to types.
+2. **the value type:** the wrapped type, unqualified; of a type that is not atomic, the type
+   without qualifiers. The type of every value: the result of reading an lvalue, of an assignment,
+   an increment, a cast, a call.
+3. **the kind to look at** ("is it a pointer, a structure"): never through an atomic type by
+   accident. A caller that means the value asks for the value type first.
+
+Compatible: two atomic types whose wrapped types are; never an atomic and a non-atomic type.
+Composite: the atomic type of the composite. So `_Atomic int *` and `int *` are pointers to
+incompatible types, with Clang's warnings.
+
+A function's type keeps the return type as declared: `_Atomic int f(void);` and `int f(void);`
+conflict, in GCC and in Clang.
 
 ### Layout
 
-Measured with GCC 13 and Clang 18 on the four targets, for a type of size S:
+S and A are the size and the alignment of `T` as named, with what an `aligned` typedef gives it.
+The rule was checked against 1081 measurements, without an exception:
 
-| | macOS (Clang) | Linux (GCC) |
+| | size of `_Atomic(T)` | alignment |
 |---|---|---|
-| scalar types, `_Complex` included | S rounded and aligned as below | the same |
-| S is 1, 2, 4, 8 or 16 | alignment raised to S | the same |
-| another S below 16 | size and alignment rounded up to the next power of two | that of the type |
-| S above 16 | that of the type | the same |
-| S is 0 (GNU's empty structure) | size 1, alignment 1 | that of the type |
+| Linux (GCC): S is 1, 2, 4, 8 or 16 | S | the larger of A and S |
+| Linux (GCC): any other S, 0 included | S | A |
+| macOS (Clang): S is 0 | 1 | A |
+| macOS (Clang): S from 1 to 16 | S rounded up to a power of two | that size, whatever A is |
+| macOS (Clang): S above 16 | S | A |
 
-GCC and Clang differ only on Linux, in the third and fifth rows: `_Atomic struct { char a[3]; }`
-is 3 bytes aligned to 1 in GCC and 4 aligned to 4 in Clang. The plan measures the combinations the
-table does not settle (typedefs with `aligned`, packed and over-aligned structures, atomic members
-of packed structures, arrays of atomics) and adds all of them to `tests/layout/fixtures.txt`.
+So Clang sets the alignment where GCC only raises it: with `typedef int T aligned(16)`,
+`_Atomic(T)` is aligned to 16 on Linux and to 4 on macOS. `aligned`, `_Alignas`, `packed` and
+`#pragma pack` outside the atomic type act on it as on any other type of that size and alignment.
+
+**The exception: arrays.** GCC 13 aligns an array of atomics as if its elements were not atomic: in
+`struct { char c; _Atomic struct { int a, b; } s[2]; }` it puts `s` at 4, although one such element
+is aligned to 8, and then reads `s[0]` with instructions that need 8 (`ldar` on AArch64, which may
+trap). No object may be aligned to less than its type (C11 6.2.8), and no system header has such an
+array. subc gives an array the alignment of its elements, as Clang does and as C requires. The
+layout tests record the difference from GCC. The same holds for GCC's treatment of a qualified
+typedef of an atomic type whose alignment was lowered: subc keeps the typedef's alignment.
 
 ### Expressions
 
-Reading an atomic lvalue gives a value of the wrapped type. That conversion is a node, as today;
-its operand's type says that the read is atomic. An assignment, a compound assignment, `++` or
-`--` whose left operand has atomic type is an atomic store or update; its result has the wrapped
-type. An atomic structure is read, assigned and passed whole. Access to a member of one is
-Clang's error `accessing a member of an atomic structure or union is undefined behavior`, where
-Clang reports it (not in an unevaluated operand).
+An lvalue conversion of an atomic lvalue gives a value of the value type. It is a node, as today,
+whose operand has the atomic type. An assignment, a compound assignment, `++` or `--` whose left
+operand has atomic type is one atomic store, or one atomic read-modify-write, **sequentially
+consistent** (6.5.16.2p3, 6.5.2.4p2); its left operand keeps the atomic type, nothing loads it
+apart, and its result has the value type. The initialization of an atomic object is not an atomic
+access (7.17.2.1); the declaration or the compound literal shows it. A structure is read, assigned
+and passed whole. Access to a member of an atomic structure is Clang's error `accessing a member
+of an atomic structure or union is undefined behavior`, where Clang reports it (not in an
+unevaluated operand).
 
-### Where Clang 18 rejects valid C11
+The conversions into an atomic destination are checked as into its value type, with Clang's
+texts, which name the atomic type in some places and the wrapped one in others, and with the
+warnings Clang does not give there (`_Atomic char c = 300;` is silent). The facts list them.
 
-subc follows Clang where C leaves a choice. Here it does not: GCC accepts these, C11 gives them a
-meaning, and Clang 18 reports an error. **subc accepts them:**
+The constant evaluator reads a `const` atomic object where it reads a `const` one today, as Clang
+does (GNU folding, not an integer constant expression).
+
+### Where Clang 18 rejects valid C11, or loses an `_Atomic`
+
+subc follows Clang where C leaves a choice. Here it does not: C11 gives the code a meaning, GCC
+accepts it, and Clang 18 reports an error or changes the type. **subc does what C11 says:**
 
 | Code | Clang 18 |
 |---|---|
-| `_Atomic int a = {5};` | `illegal initializer type '_Atomic(int)'` |
-| `_Atomic struct S s = {1, 2};` | the same, with `'_Atomic(struct S)'` |
-| `_Atomic(int *) p; ... p += 1;` | `invalid operands to binary expression` |
-| `int x = (_Atomic int)4;` | the cast, like a call of a function returning an atomic type, gives an atomic value that nothing can use |
+| `_Atomic int a = {5};` and any other braces around the initializer of an atomic object, element, member or compound literal, a structure's designators and brace elision included | `illegal initializer type '_Atomic(int)'` |
+| `p += 1`, `p -= 1` on an atomic pointer | `invalid operands to binary expression` |
+| any use of the value of a call of a function that returns an atomic type, or of a cast to one: `int x = (_Atomic int)4;`, `-f()`, `f().member` | the value has the atomic type, and most uses are errors |
+| an atomic type of an incomplete type | `_Atomic cannot be applied to incomplete type` |
+| `int p[_Atomic]` in a parameter | the `_Atomic` is dropped silently |
+| `void f(); void f(_Atomic char);`, invalid by 6.7.6.3p15 | accepted |
 
-In the last case the result has the wrapped type, as in GCC. (C11 6.5.4 is not explicit; C17, by
-defect report 423, is: the value of a cast, and what a function returns, is unqualified.) Each is
-a named deviation with a test. Any other such case the work finds is handled by the same rule and
-listed here.
+The third row follows defect report 423, which C17 took over: the value of a cast, and of a call,
+has the unqualified type (so `_Generic(f(), _Atomic int: 1, int: 2)` is 2, as in GCC). Errors
+inside accepted braces are those of the wrapped type. Each row is a named deviation with a test;
+any other such case the work finds is handled by the same rule and listed here.
+
+### The builtins
+
+For each `__c11_atomic_*`, as measured in the facts: the kinds of the object (any value for load,
+store, exchange, compare-exchange and `init`; integers and pointers for `fetch_add` and
+`fetch_sub`, floating too where Clang takes them; integers for the bitwise ones), `const` refused
+where Clang refuses it, `volatile` allowed, the operand converted to the value type (`ptrdiff_t`
+for pointer arithmetic), the expected value of a compare-exchange a pointer to the value type, the
+result's type, and Clang's warnings on constant memory orders that an operation cannot have. The
+faults the measurement found in subc's `__atomic_*`, `__sync_*` and fence builtins (the order of two
+checks, the missing warnings on memory orders, the lock-free builtins not folded, false warnings
+of side effects) are corrected in the same work.
 
 ### `<stdatomic.h>` and the macros
 
 The header is subc's own: neither glibc nor the macOS SDK has one. It is built on `__c11_atomic_*`
-as Clang's is, and it includes the C library's `<stdint.h>` for the types of `atomic_int_least8_t`
-and the like, as Clang's does. subc's other own headers are plain C11 for any compiler; **this one
-is not:** only subc and Clang have those builtins. So the check of the headers with the building
-compiler covers it when that compiler is Clang, and is without it for GCC.
+as Clang's is, with every macro, type and function of C11 7.17, the functions declared as well as
+defined as macros. subc's other own headers are plain C11 for any compiler; **this one is not:**
+only subc and Clang have those builtins. The check of the headers with the building compiler
+covers it when that compiler is Clang, and is without it for GCC.
 
-`Target` predefines what both GCC and Clang do and the header needs: `__ATOMIC_RELAXED` to
-`__ATOMIC_SEQ_CST`, and `__GCC_ATOMIC_*_LOCK_FREE`, each 2 on all four targets. Not
-`__CLANG_ATOMIC_*`, as subc does not say it is Clang.
+It includes no header. The least and fast types of `<stdint.h>` it needs come from predefined
+macros, as in GCC's header, so it works with `-nostdlibinc` and brings no other names in. `Target`
+predefines, with values common to GCC and Clang, `__ATOMIC_RELAXED` to `__ATOMIC_SEQ_CST` and
+`__GCC_ATOMIC_*_LOCK_FREE` (2 on all four targets); and `__INT_LEASTn_TYPE__`,
+`__INT_FASTn_TYPE__` and their unsigned versions, with the types the C library has: GCC's on Linux
+(`int_fast16_t` is `long`), Clang's on macOS (`short`). Not `__CLANG_ATOMIC_*`, as subc does not
+say it is Clang.
 
 ## Testing
 
-- **Layout:** the fixtures, measured with GCC and Clang, and their check through the parser and
-  through the assertions the real compilers compile.
-- **Types and expressions:** unit tests of the type table, and FileCheck tests whose expected
-  diagnostics are Clang 18's, measured. The deviations are tested against GCC's acceptance.
-- **The header:** every type, macro and generic function of 7.17 used at file scope
-  (`_Static_assert`, `sizeof`, `_Generic`, initializers) on the four targets; the same file
-  accepted by Clang with subc's header.
+- **Layout:** fixtures over sizes, alignments, `aligned` typedefs, members, `packed`,
+  `#pragma pack`, `_Alignas` and arrays, measured with GCC and Clang, and their check through the
+  parser and through the assertions the real compilers compile. The array exception is recorded
+  where the comparison with GCC fails because of it, and nowhere else.
+- **Types:** unit tests of the type table: uniqueness, the three functions of "What removes what",
+  compatibility and composites, completion after the atomic type was made, printing.
+- **Typed trees:** the tree of each kind of access is asserted, not only accepted: a load, a
+  store, each compound assignment, `++` and `--` before and after, a whole structure read,
+  assigned and passed, an initialization, a builtin's arguments, a cast and a call; with the
+  type of every node, and that an update has one node with an atomic left operand and no load.
+- **Diagnostics:** FileCheck tests whose expected texts are Clang 18's, measured. The deviations
+  are tested one by one, against GCC's acceptance.
+- **The header:** every type, macro and function of 7.17 used at file scope (`_Static_assert`,
+  `sizeof`, `_Generic`, initializers) on the four targets, with wrong uses too; before and after
+  `<stdint.h>`, whose types must agree; with `-nostdlibinc`; the same file accepted by Clang with
+  subc's header.
 - **The system headers:** the four sweeps, with and without the parser. Without
   `__STDC_NO_ATOMICS__` a header may take another path; the reference gets the same macros, so
   nothing but the totals may change, and each change is explained.
@@ -147,8 +231,11 @@ Clang's one warning, with subc's macros, is on `INFINITY` in `ConstFloatHost.c`:
 
 ## Calls made by the author
 
-- The deviations of "Where Clang 18 rejects valid C11".
-- Which macros are predefined.
+- The deviations of "Where Clang 18 rejects valid C11, or loses an `_Atomic`".
+- **The array exception to the owner's layout rule** ("Layout"): GCC's layout there would make a
+  code generator's atomic accesses trap.
+- `restrict` on an atomic pointer follows Clang, as C11 is unclear.
+- Which macros are predefined, and that the header includes no other.
 - The check of subc's own sources becomes a test now, not in stage 2: it needs nothing more, and
   stage 2 starts with it.
 
