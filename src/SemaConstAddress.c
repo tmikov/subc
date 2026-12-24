@@ -783,6 +783,21 @@ static bool truthValue(NodeResult *r, TypeTable *tt, QualType type, const ConstA
   return true;
 }
 
+bool SemaConst_integerToPointer(
+    NodeResult *r,
+    const TypeTable *tt,
+    const ConstValue *v,
+    QualType type) {
+  if (v->kind != CONST_VALUE_INT || !ConstValue_isKnown(v))
+    return false;
+  unsigned bits = TypeTable_target(tt)->pointerSize * 8u;
+  uint64_t offset = ConstValue_int(v).lo;
+  ConstAddress a;
+  ConstAddress_initInteger(&a, bits >= 64 ? offset : offset & ((UINT64_C(1) << bits) - 1));
+  SemaConst_addressValue(r, type, &a);
+  return true;
+}
+
 bool SemaConst_addressCast(
     Evaluation *ev,
     const Expr *e,
@@ -818,14 +833,10 @@ bool SemaConst_addressCast(
     SemaConst_addressValue(r, e->type, &addr);
     return true;
   case CAST_INTEGRAL_TO_POINTER:
-    if (!operandAddress) {
-      if (a->value.kind != CONST_VALUE_INT || !ConstValue_isKnown(&a->value))
-        break;
-      unsigned bits = TypeTable_target(tt)->pointerSize * 8u;
-      uint64_t v = ConstValue_int(&a->value).lo;
-      ConstAddress_initInteger(&addr, bits >= 64 ? v : v & ((UINT64_C(1) << bits) - 1));
-    }
-    SemaConst_addressValue(r, e->type, &addr);
+    if (operandAddress)
+      SemaConst_addressValue(r, e->type, &addr);
+    else if (!SemaConst_integerToPointer(r, tt, &a->value, e->type))
+      break;
     return true;
   default:
     break;
