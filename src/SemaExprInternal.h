@@ -308,8 +308,8 @@ Expr *Sema_defaultConversion(Sema *s, Expr *e);
 Expr *Sema_usualUnaryConversion(Sema *s, Expr *e);
 
 /// The usual arithmetic conversions of two operands converted by Sema_usualUnaryConversion()
-/// (C11 6.3.1.8): each converted to the common type, a real operand to the element type of a
-/// complex common type, as Clang does.
+/// (C11 6.3.1.8): each converted to the common type, but a real floating operand whose other
+/// operand is complex floating to the element type of the common type, as Clang does.
 ///
 /// \param s The state.
 /// \param lhs The left operand, of arithmetic type, replaced by its conversion.
@@ -327,6 +327,14 @@ QualType Sema_usualArithmetic(Sema *s, Expr **lhs, Expr **rhs);
 /// \param to A scalar type: arithmetic, a pointer or a block pointer.
 /// \return the kind of the conversion to \p to.
 CastKind Sema_prepareScalarCast(Sema *s, Expr **e, QualType to);
+
+/// Convert \p e implicitly to the scalar type \p to, unless it has that type (see
+/// Sema_prepareScalarCast()).
+///
+/// \param s The state.
+/// \param e The operand, an rvalue of scalar type, replaced by its conversion.
+/// \param to A scalar type: arithmetic, a pointer or a block pointer.
+void Sema_convertScalar(Sema *s, Expr **e, QualType to);
 
 /// \param a A pointer type.
 /// \param b A pointer type.
