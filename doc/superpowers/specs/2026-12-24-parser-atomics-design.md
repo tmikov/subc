@@ -83,8 +83,8 @@ that needs it complete gets the error the wrapped type would get.
 
 An atomic type is variably modified when the wrapped type is, whatever its size: `_Atomic(int
 (*)[n])` is allowed in a prototype and is Clang's `variably modified type declaration not allowed
-at file scope` elsewhere. Whatever rebuilds a type (a folded array bound, a composite type, added
-qualifiers on an array's elements) rebuilds the atomic type around the new wrapped type.
+at file scope` elsewhere, also where Clang folds the bound of a plain pointer to such an array.
+Whatever rebuilds a type (a composite type, added qualifiers on an array's elements) rebuilds the atomic type around the new wrapped type.
 
 In a parameter, `int p[_Atomic]` is an `_Atomic(int *)`, as C11 6.7.6.3p7 says.
 
