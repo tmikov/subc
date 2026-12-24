@@ -1,12 +1,12 @@
 // RUN: { o() { echo "== $*"; %subc -fsyntax-only -ferror-limit=0 "$@" %s 2>&1 | grep -E '^[^ ]+:[0-9]+:[0-9]+: '; }; echo BEGIN; o --target=x86_64-linux-gnu; o --target=x86_64-linux-gnu -pedantic; o --target=x86_64-linux-gnu -pedantic-errors; echo END; } | %filecheck %s
 
-// Enumerations as Clang 18 reports them and types them: redefined constants (the one after a
-// dropped constant starts again from 0), an empty enumeration, a trailing comma, values beyond
-// `int` and the implicit `+1` past a type, forward references, `sizeof` of the enumeration in
-// its own body, each constant's provisional type and value while the enumeration is incomplete
-// (an expression that named it keeps them) and its final type, `packed` and `aligned`, `mode`,
-// constants declared in parameters, and the `overloadable` functions that an enumeration and
-// its compatible type tell apart. Values and types on x86-64 Linux (LP64).
+// Enumerations as Clang 18 reports them, their constants typed as C23 and GCC 13 do (all `int`, or
+// all of the enumeration's type if one does not fit): redefined constants (the one after a dropped
+// constant starts again from 0), an empty enumeration, a trailing comma, values beyond `int` and
+// the implicit `+1` past a type, forward references, `sizeof` of the enumeration in its own body,
+// provisional types in the body (an expression that named a constant keeps them) and final ones,
+// `packed`, `aligned`, `mode`, constants declared in parameters, and `overloadable` functions that
+// an enumeration and its compatible type tell apart. Values and types on x86-64 Linux (LP64).
 // clang-format off
 enum E1 { A, B };
 enum E2 { B, C };
@@ -25,7 +25,7 @@ enum I10 { F10 = 0x7fffffffffffffffLL, F11 };
 enum I12 { G12 = 0xffffffffffffffffULL, G13 };
 enum I14 { G14 = -1, G15 = 0xffffffffffffffffULL };
 _Static_assert(sizeof(A6) == 4 && A6 - A6 - 1 > 0, "unsigned int");
-_Static_assert(sizeof(C7) == 4 && C7 - C7 - 1 > 0 && B7 - B7 - 1 < 0, "int, unsigned int");
+_Static_assert(sizeof(C7) == 4 && C7 - C7 - 1 > 0 && B7 - B7 - 1 > 0, "unsigned int, both");
 _Static_assert(sizeof(D8) == 8 && sizeof(enum G8) == 8, "long");
 _Static_assert(sizeof(E9) == 8 && E9 - E9 - 1 > 0, "unsigned long");
 _Static_assert(sizeof(F11) == 8 && F11 < 0, "wrapped");

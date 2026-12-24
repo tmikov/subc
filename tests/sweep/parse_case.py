@@ -40,6 +40,7 @@ CLANG = ("#define __GNUC__ 4\n#define __clang__ 1\n#define __clang_major__ 18\n"
 APPLE = CLANG.replace("18", "21").replace("minor__ 1", "minor__ 0").replace(
     "level__ 3", "level__ 0") + "#define __apple_build_version__ 21000099\n"
 C23 = "#define FAKE_C23 1\n"
+NO_C23 = "#define FAKE_NO_C23 1\n"
 X86 = "x86_64-linux-gnu"
 
 FAILED: List[str] = []
@@ -105,9 +106,9 @@ def there_again(name: str, ty: str) -> str:
     return f"extern __typeof__({name}) {name}; /* name {name}: {ty} */"
 
 
-def signed(name: str) -> str:
+def signed(name: str, mark: str = "") -> str:
     """Return the assertion on the signedness of an enumeration."""
-    return f'_Static_assert((({name})-1 < 0) == 0, "signedness {name}");'
+    return f'_Static_assert((({name})-1 < 0) == 0, "{mark}signedness {name}");'
 
 
 def value(name: str, mark: str = "") -> str:
@@ -116,7 +117,7 @@ def value(name: str, mark: str = "") -> str:
             f'"{mark}value {name}");')
 
 
-def typed(name: str, mark: str = "clang: ") -> str:
+def typed(name: str, mark: str = "") -> str:
     """Return an assertion on the type of an enumeration constant."""
     return f'_Static_assert(_Generic({name}, int: 1, default: 0), "{mark}type {name}");'
 
@@ -196,8 +197,7 @@ A = {
     "asserts": size("struct S") + member("struct S", "a") + [offset("struct S", "m")]
     + member("struct S", "m[0].c") + size("T") + [there("T", "struct (unnamed)")] + member("T", "e")
     + size("enum E") + [signed("enum E"), value("C1"), typed("C1")]
-    + [value("W1"), typed("W1", "clang18: "), typed("W1", "clang23: "),
-       value("W2", "clang: "), typed("W2")],
+    + [value("W1"), typed("W1", "c23: "), value("W2", "clang: "), typed("W2", "clang: ")],
     "objects": group(0, "struct S", "b", 32, 3)
     + group(1, "struct S", "m[0].d", 34, 4, "__typeof__(((struct S *)0)->m[0])", "d"),
     "ast": [
@@ -210,9 +210,9 @@ A = {
         {"kind": "FunctionDecl", "name": "f", "isImplicit": True,
          "inner": [record("Local", [field("l")])]}],
 }
-A_ASSERTS = len(A["asserts"]) - 1  # but the one for the Clangs of the other typing rule
+A_ASSERTS = len(A["asserts"])
 CLEAN = ("parsed: 1 clean, 0 rejected, 0 refused, 0 layout, 0 oracle, 0 omitted, "
-         f"0 disagreements; {A_ASSERTS} assertions (1 for other compilers), 2 bit-fields")
+         f"0 disagreements; {A_ASSERTS} assertions, 2 bit-fields")
 # A header with one constant, clean everywhere, and what the fakes say of it.
 B_H = "int h_b;\nenum { K };\n"
 B = {"asserts": [value("K"), typed("K")], "objects": [], "ast": [enum(None, ["K"])]}

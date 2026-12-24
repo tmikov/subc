@@ -19,20 +19,19 @@ its --target= names; `-arch ARCH` makes it an ARCH-apple compiler of its family.
 prints the macros that tell what it is. It rejects a preprocessed text without the options that
 the check gives every compilation. With -fsyntax-only it fails each assertion of 0 after the
 assertions' marker, each one (or each declaration that is one, by an error about its type) whose
-message FAKE_FAIL names for it (`FAMILY@TARGET=MESSAGE|...`,
-FAMILY `gcc` or `clang`, TARGET a target name or `*`), and as GCC each one whose message starts
-with `clang: `, `clang18: ` or `clang23: `, printing the error as GCC or Clang does; status 1 if it
-printed an error. If FAKE_FAIL_IF is set, FAKE_FAIL applies only to a file that holds its text. A
-Clang for a target FAKE_C23_ENUMS names (targets separated by spaces, or `*`) types enumeration
+message FAKE_FAIL names for it (`FAMILY@TARGET=MESSAGE|...`, FAMILY `gcc` or `clang`, TARGET a
+target name or `*`), as GCC each one whose message starts with `clang: ` or `clang23: `, and
+without C23's typing (below) each one whose message starts with `c23: ` or `clang23: `, printing
+the error as GCC or Clang does; status 1 if it printed an error. If FAKE_FAIL_IF is set, FAKE_FAIL
+applies only to a file that holds its text. A Clang for a target FAKE_C23_ENUMS names (targets
+separated by spaces, or `*`), and a GCC for one that FAKE_NO_C23_ENUMS does not, types enumeration
 constants as C23 does: of the check script's two probes (sources that hold `enum G { G0 = 0, G1 =
 0x80000000 }`), it passes the one that asserts G0 `unsigned int` and fails the one that asserts
-`int` (any other Clang the reverse); and it fails each assertion whose message starts with
-`clang18: `, any other Clang each one that starts with `clang23: `. With -S it writes subc's
-objects to the -o file, as tests/sweep/fake_pp.py does, each with the bits that subc says, but for
-those that FAKE_BITS names for it (`FAMILY@TARGET=SYMBOL:BIT BIT...|...`), which have the bits
-given; it fails nothing then. The modes below but hang-probe
-and probe-broken leave the probes alone. Each compilation is logged as `NAME TARGET FAMILY` to the
-file FAKE_LOG if it is set.
+`int` (any other compiler the reverse). With -S it writes subc's objects to the -o file, as
+tests/sweep/fake_pp.py does, each with the bits that subc says, but for those that FAKE_BITS names
+for it (`FAMILY@TARGET=SYMBOL:BIT BIT...|...`), which have the bits given; it fails nothing then.
+The modes below but hang-probe and probe-broken leave the probes alone. Each compilation is logged
+as `NAME TARGET FAMILY` to the file FAKE_LOG if it is set.
 
 FAKE_MODE changes what the compilers do when they compile (not when they are probed):
   good          as above (the default);
@@ -79,7 +78,7 @@ DEFAULT_ASSERTS = [
     '_Static_assert(sizeof(struct S) == 4, "sizeof struct S");',
     '_Static_assert(_Alignof(struct S) == 4, "_Alignof struct S");',
     '_Static_assert(__builtin_offsetof(struct S, a) == 0, "offsetof struct S a");',
-    '_Static_assert(_Generic(X, int: 1, default: 0), "clang: type X");',
+    '_Static_assert(_Generic(X, int: 1, default: 0), "type X");',
 ]
 TARGETS = {
     ("x86_64", "linux"): "x86_64-linux-gnu",
@@ -192,8 +191,8 @@ def compiler(name, args):
     mode = os.environ.get("FAKE_MODE", "good")
     with open(path) as f:
         compiled = f.read()
-    c23 = family == "clang" and any(t in ("*", target)
-                                    for t in os.environ.get("FAKE_C23_ENUMS", "").split())
+    named = os.environ.get("FAKE_C23_ENUMS" if family == "clang" else "FAKE_NO_C23_ENUMS", "")
+    c23 = any(t in ("*", target) for t in named.split()) == (family == "clang")
     if "enum G { G0 = 0, G1 = 0x80000000 }" in compiled:
         if mode == "hang-probe":
             time.sleep(30)
@@ -263,8 +262,8 @@ def compiler(name, args):
     if MARKER in lines:
         for n, line in enumerate(lines[lines.index(MARKER) + 1:], 1):
             msg = message_of(line)
-            others = ("clang: ", "clang18: ", "clang23: ") if family == "gcc" else \
-                "clang18: " if c23 else "clang23: "
+            others = (("clang: ", "clang23: ") if family == "gcc" else ()) + \
+                (() if c23 else ("c23: ", "clang23: "))
             if msg in fail or msg.startswith(others) or "_Static_assert(0," in line:
                 status = 1
                 if line.startswith("extern "):

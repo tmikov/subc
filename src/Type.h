@@ -875,11 +875,16 @@ QualType TypedefType_underlying(QualType t);
 /// `0xffffffffffffffffUL`, GCC's 2^64 makes the enumeration `unsigned __int128`. (Sema marks
 /// the values wrapped only when implicit increments alone follow the first of them.)
 ///
-/// The constants' types and values are Clang's on every target, whatever the compatible type:
-/// `int` if the value fits `int`, else the type Clang chooses for the enumeration (`long long`
-/// or `unsigned long long` beyond `long`), with the value converted to it, so truncated to 64
-/// bits beyond them (`enum E { A = -1, B = 0xffffffffffffffffUL }` gives `B` type `long long`,
-/// value -1; `enum F { C = (__int128)1 << 100 }` gives `C` type `unsigned long long`, value 0).
+/// The constants all have one type, by the rule of C23, which GCC 13 and the newer Clangs follow
+/// in every mode: `int` if all the values fit `int`, else the enumeration's (`enum E { A = 1, B =
+/// 0x100000000 }`: both `unsigned long`, so `sizeof(A) == sizeof(enum E)`). This is not
+/// Clang 18's rule, which gives `int` to each constant that fits it, here `A`.
+///
+/// Beyond `long` the constants' types and values are Clang's on every target, whatever the
+/// compatible type: `long long` or `unsigned long long`, with the values converted to it, so
+/// truncated to 64 bits (`enum E { A = -1, B = 0xffffffffffffffffUL }` gives both type
+/// `long long`, value -1; `enum F { C = (__int128)1 << 100 }` gives `C` type `unsigned long
+/// long`, value 0). GCC gives them `__int128` or `unsigned __int128`.
 ///
 /// \param tt The table that made \p en (must not be NULL).
 /// \param en An enumeration type made by TypeTable_newEnum() and not completed (sugar and
@@ -909,9 +914,10 @@ void TypeTable_completeEnum(
 
 /// Complete an enumeration made by TypeTable_newEnum() whose `mode` attribute gives its
 /// compatible integer type, as Clang does: the type has the size and alignment of
-/// \p compatible (raised or lowered on the macOS targets by `aligned`, see EnumType_align());
-/// a constant whose value fits `int` has type `int`, any other the type \p compatible, its value
-/// converted to it.
+/// \p compatible (raised or lowered on the macOS targets by `aligned`, see EnumType_align()).
+/// The constants have type `int` if all their values fit it, else all the type \p compatible,
+/// the values converted to it; but if \p compatible is narrower than `int`, those that fit `int`
+/// keep that type and their values (GCC rejects such an enumeration).
 ///
 /// \param tt The table that made \p en (must not be NULL).
 /// \param en An enumeration type made by TypeTable_newEnum() and not completed.

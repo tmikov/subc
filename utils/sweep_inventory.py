@@ -7,7 +7,7 @@ Used by utils/sweep_parse.py; not a program. It needs Python 3.8 or later.
 The inventory has the declarations at file scope and the ones inside their records:
 - each structure, union and enumeration tag with a definition, and each typedef name: a `sizeof`
   and an `_Alignof` assertion; for the tag of an enumeration, its signedness;
-- each enumeration constant: a value assertion, and a type assertion for each typing rule;
+- each enumeration constant: a value assertion and a type assertion;
 - each named member of a record that a tag, a typedef name, a path of members or an object
   reaches: an `offsetof` assertion and one of its type, or for a bit-field its group of objects,
   with the width and the type of the AST;
@@ -500,7 +500,8 @@ class Inventory:
             require([f"sizeof {name}", f"_Alignof {name}"],
                     f'_Static_assert(sizeof({name}) >= 0, "");', NO_SIZE)
         for name, question in self.enums.items():
-            require([f"signedness {name}"], question, NO_SIGNEDNESS)
+            signed, own = f"clang: signedness {name}", f"signedness {name}"
+            require([signed if signed in messages else own], question, NO_SIGNEDNESS)
         for name, d in self.declared.items():
             typed, present = f"type {name}", f"name {name}"
             known.update((typed, present))
@@ -516,9 +517,8 @@ class Inventory:
             question = f'_Static_assert(({name}) == ({name}), "");'
             value, own = f"clang: value {name}", f"value {name}"
             require([value if value in messages else own], question, NO_CONSTANT)
-            by_rule = [f"clang18: type {name}", f"clang23: type {name}"]
-            require(by_rule if messages.intersection(by_rule) else [f"clang: type {name}"],
-                    question, NO_CONSTANT)
+            typed = [f"{mark}type {name}" for mark in ("", "c23: ", "clang: ", "clang23: ")]
+            require([next((m for m in typed if m in messages), typed[0])], question, NO_CONSTANT)
 
         found, typed = set(), set()  # the Fields with a place and those with a type
         for m in messages - known:

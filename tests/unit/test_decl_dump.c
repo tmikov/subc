@@ -61,7 +61,7 @@ static void testTags(void) {
       "enum E { A = -1, B = 0x100000000 };",
       "",
       "enum E 'enum E' none definition 1:6 size=8 align=8\n"
-      "  enum-const A 'int' = -1\n"
+      "  enum-const A 'long' = -1\n"
       "  enum-const B 'long' = 4294967296\n");
   checkDump(
       "enum __attribute__((packed)) K { K0, K1 = 200 };",

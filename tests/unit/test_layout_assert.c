@@ -299,9 +299,8 @@ static void testTypedefs(void) {
       "_Static_assert(__builtin_offsetof(W, t) == 0, \"offsetof W t\");\n");
 }
 
-/// Enumeration types and constants: the value as its low 64 bits and its sign, the type for
-/// Clang only, once for each typing rule where they differ; the constants of an unnamed
-/// enumeration too.
+/// Enumeration types and constants: the value as its low 64 bits and its sign, the type, for
+/// the compilers that agree; the constants of an unnamed enumeration too.
 static void testEnums(void) {
   checkAsserts(
       "x86_64-linux-gnu",
@@ -314,11 +313,10 @@ static void testEnums(void) {
       "_Static_assert(_Alignof(enum F) == 8, \"_Alignof enum F\");\n"
       "_Static_assert((unsigned long long)(B) == 0xffffffffffffffffULL && ((B) <= 0) == 1, "
       "\"value B\");\n"
-      "_Static_assert(_Generic(B, int: 1, default: 0), \"clang18: type B\");\n"
-      "_Static_assert(_Generic(B, long: 1, default: 0), \"clang23: type B\");\n"
+      "_Static_assert(_Generic(B, long: 1, default: 0), \"c23: type B\");\n"
       "_Static_assert((unsigned long long)(C) == 0xffffffffULL && ((C) <= 0) == 0, "
       "\"value C\");\n"
-      "_Static_assert(_Generic(C, long: 1, default: 0), \"clang: type C\");\n"
+      "_Static_assert(_Generic(C, long: 1, default: 0), \"type C\");\n"
       "_Static_assert(sizeof(enum M) == 16, \"sizeof enum M\");\n"
       "_Static_assert(_Alignof(enum M) == 16, \"_Alignof enum M\");\n"
       "_Static_assert((unsigned long long)(M0) == 0x8000000000000000ULL && ((M0) <= 0) == 1, "
@@ -328,7 +326,7 @@ static void testEnums(void) {
       "\"clang: value M1\");\n"
       "_Static_assert(_Generic(M1, long long: 1, default: 0), \"clang: type M1\");\n"
       "_Static_assert((unsigned long long)(A) == 0x1ULL && ((A) <= 0) == 0, \"value A\");\n"
-      "_Static_assert(_Generic(A, int: 1, default: 0), \"clang: type A\");\n");
+      "_Static_assert(_Generic(A, int: 1, default: 0), \"type A\");\n");
   checkAsserts(
       "x86_64-linux-gnu",
       "enum L { L0 = -0x7fffffffffffffffL - 1 };\n"
@@ -340,18 +338,19 @@ static void testEnums(void) {
       "_Static_assert(_Alignof(enum L) == 8, \"_Alignof enum L\");\n"
       "_Static_assert((unsigned long long)(L0) == 0x8000000000000000ULL && ((L0) <= 0) == 1, "
       "\"value L0\");\n"
-      "_Static_assert(_Generic(L0, long: 1, default: 0), \"clang: type L0\");\n"
+      "_Static_assert(_Generic(L0, long: 1, default: 0), \"type L0\");\n"
       "_Static_assert(sizeof(enum U) == 8, \"sizeof enum U\");\n"
       "_Static_assert(_Alignof(enum U) == 8, \"_Alignof enum U\");\n"
       "_Static_assert((unsigned long long)(U0) == 0xffffffffffffffffULL && ((U0) <= 0) == 0, "
       "\"value U0\");\n"
-      "_Static_assert(_Generic(U0, unsigned long: 1, default: 0), \"clang: type U0\");\n"
+      "_Static_assert(_Generic(U0, unsigned long: 1, default: 0), \"type U0\");\n"
       "_Static_assert(sizeof(enum P) == 16, \"sizeof enum P\");\n"
       "_Static_assert(_Alignof(enum P) == 16, \"_Alignof enum P\");\n"
       "_Static_assert((unsigned long long)(P0) == 0x0ULL && ((P0) <= 0) == 1, "
       "\"clang: value P0\");\n"
       "_Static_assert(_Generic(P0, unsigned long long: 1, default: 0), \"clang: type P0\");\n");
-  // On macOS the same enumeration is 64 bits wide: its values are asserted for both.
+  // On macOS the same enumeration is 64 bits wide: GCC, with 128 bits, keeps
+  // the value that Clang truncates.
   checkAsserts(
       "arm64-apple-macos",
       "enum M { M0 = -1, M1 = 0xffffffffffffffffUL };\n",
@@ -361,10 +360,9 @@ static void testEnums(void) {
       "_Static_assert(_Alignof(enum M) == 8, \"_Alignof enum M\");\n"
       "_Static_assert((unsigned long long)(M0) == 0xffffffffffffffffULL && ((M0) <= 0) == 1, "
       "\"value M0\");\n"
-      "_Static_assert(_Generic(M0, int: 1, default: 0), \"clang18: type M0\");\n"
       "_Static_assert(_Generic(M0, long long: 1, default: 0), \"clang23: type M0\");\n"
       "_Static_assert((unsigned long long)(M1) == 0xffffffffffffffffULL && ((M1) <= 0) == 1, "
-      "\"value M1\");\n"
+      "\"clang: value M1\");\n"
       "_Static_assert(_Generic(M1, long long: 1, default: 0), \"clang: type M1\");\n");
 }
 
@@ -383,38 +381,35 @@ static void testEnumsFixed(void) {
       "_Static_assert(sizeof(enum E) == 2, \"sizeof enum E\");\n"
       "_Static_assert(_Alignof(enum E) == 2, \"_Alignof enum E\");\n"
       "_Static_assert((unsigned long long)(E0) == 0x1ULL && ((E0) <= 0) == 0, \"value E0\");\n"
-      "_Static_assert(_Generic(E0, short: 1, default: 0), \"clang: type E0\");\n"
+      "_Static_assert(_Generic(E0, short: 1, default: 0), \"type E0\");\n"
       "_Static_assert(sizeof(UC) == 1, \"sizeof UC\");\n"
       "_Static_assert(_Alignof(UC) == 1, \"_Alignof UC\");\n"
       "_Static_assert(sizeof(enum G) == 1, \"sizeof enum G\");\n"
       "_Static_assert(_Alignof(enum G) == 1, \"_Alignof enum G\");\n"
       "_Static_assert((unsigned long long)(G0) == 0x0ULL && ((G0) <= 0) == 1, \"value G0\");\n"
-      "_Static_assert(_Generic(G0, unsigned char: 1, default: 0), \"clang: type G0\");\n"
+      "_Static_assert(_Generic(G0, unsigned char: 1, default: 0), \"type G0\");\n"
       "_Static_assert(sizeof(enum H) == 1, \"sizeof enum H\");\n"
       "_Static_assert(_Alignof(enum H) == 1, \"_Alignof enum H\");\n"
       "_Static_assert((unsigned long long)(H0) == 0x0ULL && ((H0) <= 0) == 1, \"value H0\");\n"
-      "_Static_assert(_Generic(H0, _Bool: 1, default: 0), \"clang: type H0\");\n");
+      "_Static_assert(_Generic(H0, _Bool: 1, default: 0), \"type H0\");\n");
 }
 
-/// The two typing rules of Clang on enumerations nested in each other, whose constants are
-/// declared in turns, and on one with a `mode`: each constant that fits `int` gets the pair of
-/// assertions only if a constant of its own enumeration does not fit, before or after it.
+/// The types of the constants of enumerations nested in each other, declared in turns, and of one
+/// with a `mode`: a constant that fits `int` has the enumeration's type, and an assertion for
+/// the compilers with C23's typing alone, only if a constant of its own enumeration does not fit,
+/// before or after it.
 static void testEnumTypingRules(void) {
   static const char kSrc[] =
       "enum { A0 = sizeof(enum { B0 }), A1 = 0x80000000, A2 = sizeof(enum { C0 = 1L << 40, C1 "
       "= 2 }) };\n"
       "enum { D0, D1 = 1L << 40 } __attribute__((mode(DI)));\n";
   static const char *const kLines[] = {
-      "_Generic(B0, int: 1, default: 0), \"clang: type B0\"",
-      "_Generic(A0, int: 1, default: 0), \"clang18: type A0\"",
-      "_Generic(A0, unsigned int: 1, default: 0), \"clang23: type A0\"",
-      "_Generic(A1, unsigned int: 1, default: 0), \"clang: type A1\"",
-      "_Generic(C0, unsigned long: 1, default: 0), \"clang: type C0\"",
-      "_Generic(C1, int: 1, default: 0), \"clang18: type C1\"",
-      "_Generic(C1, unsigned long: 1, default: 0), \"clang23: type C1\"",
-      "_Generic(A2, int: 1, default: 0), \"clang18: type A2\"",
-      "_Generic(A2, unsigned int: 1, default: 0), \"clang23: type A2\"",
-      "_Generic(D0, int: 1, default: 0), \"clang18: type D0\"",
+      "_Generic(B0, int: 1, default: 0), \"type B0\"",
+      "_Generic(A0, unsigned int: 1, default: 0), \"c23: type A0\"",
+      "_Generic(A1, unsigned int: 1, default: 0), \"type A1\"",
+      "_Generic(C0, unsigned long: 1, default: 0), \"type C0\"",
+      "_Generic(C1, unsigned long: 1, default: 0), \"c23: type C1\"",
+      "_Generic(A2, unsigned int: 1, default: 0), \"c23: type A2\"",
       "_Generic(D0, long: 1, default: 0), \"clang23: type D0\"",
       "_Generic(D1, long: 1, default: 0), \"clang: type D1\"",
   };
@@ -453,11 +448,9 @@ static void testEnumsIncremented(void) {
       "_Static_assert(_Generic(I0, unsigned long: 1, default: 0), \"clang: type I0\");\n"
       "_Static_assert((unsigned long long)(I1) == 0x0ULL && ((I1) <= 0) == 1, "
       "\"clang: value I1\");\n"
-      "_Static_assert(_Generic(I1, int: 1, default: 0), \"clang18: type I1\");\n"
       "_Static_assert(_Generic(I1, unsigned long: 1, default: 0), \"clang23: type I1\");\n"
       "_Static_assert((unsigned long long)(I2) == 0x1ULL && ((I2) <= 0) == 0, "
       "\"clang: value I2\");\n"
-      "_Static_assert(_Generic(I2, int: 1, default: 0), \"clang18: type I2\");\n"
       "_Static_assert(_Generic(I2, unsigned long: 1, default: 0), \"clang23: type I2\");\n"
       "_Static_assert(sizeof(enum J) == 8, \"sizeof enum J\");\n"
       "_Static_assert(_Alignof(enum J) == 8, \"_Alignof enum J\");\n"
@@ -469,7 +462,6 @@ static void testEnumsIncremented(void) {
       "_Static_assert(_Generic(J1, long: 1, default: 0), \"clang: type J1\");\n"
       "_Static_assert((unsigned long long)(J2) == 0x1ULL && ((J2) <= 0) == 0, "
       "\"value J2\");\n"
-      "_Static_assert(_Generic(J2, int: 1, default: 0), \"clang18: type J2\");\n"
       "_Static_assert(_Generic(J2, long: 1, default: 0), \"clang23: type J2\");\n";
   char expected[4096];
   snprintf(

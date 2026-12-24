@@ -1,6 +1,6 @@
 # The corpus of the parser: results
 
-2026-12-22. Linux is measured. The macOS columns wait for a run on a Mac.
+2026-12-22, macOS 2026-12-23.
 
 ## Is the goal met?
 
@@ -9,8 +9,7 @@ warning, and its layouts, bit-fields, enumeration constants and declared types a
 references.
 
 - **Linux, x86-64 and AArch64: met,** for GCC 13 and Clang 18 and the packages listed at the end.
-- **macOS:** waits for the run on a Mac. The types of some enumeration constants will stay open
-  there (see "Results").
+- **macOS, x86-64 and arm64: met,** for Apple clang 21 and the SDK 27.2.
 
 ## What was measured
 
@@ -19,10 +18,12 @@ preprocessed text is the same as the reference's. GCC and Clang then check what 
 sizes, alignments, offsets, the bits of each named bit-field, the values and types of the
 enumeration constants, and the types of the typedef names, members, objects and functions. Clang's
 AST of the text tells what subc must have said something about, and the declared types in the words
-of the source. A header that a reference rejects on its own is not checked. It is recorded in
-`utils/sweep-rejected.txt`.
+of the source. A header that a reference rejects on its own, preprocessed with subc's macros and
+its answers to the feature tests, is not checked. It is recorded in `utils/sweep-rejected.txt`, and
+for macOS in `utils/sweep-rejected-macos.txt`. On macOS Apple clang is the only reference.
 
-subc was a Release build made with GCC. The commands, run from the root of the repository:
+subc was a Release build made with GCC, on the Mac with Apple clang. The commands, run from the
+root of the repository:
 
 ```bash
 # x86-64 Linux
@@ -36,42 +37,44 @@ python3 -B utils/sweep-system-headers.py --subc SUBC --subc-arg=--target=aarch64
     --promised utils/sweep-promised.txt --expected utils/sweep-expected.txt \
     --parse --parse-cc aarch64-linux-gnu-gcc --parse-cc "clang --target=aarch64-linux-gnu" \
     --rejected utils/sweep-rejected.txt
+
+# arm64 macOS, on a Mac; x86-64 with --subc-arg=--target=x86_64-apple-macos --cc "cc -arch x86_64"
+python3 -B utils/sweep-system-headers.py --subc SUBC --native --cc cc \
+    --glob '**/*.h' --exclude 'c++/**' \
+    --promised utils/sweep-promised-macos.txt --expected utils/sweep-expected-macos.txt \
+    --parse --rejected utils/sweep-rejected-macos.txt
 ```
 
-The list was written with `--write-rejected` in place of `--rejected`. Both runs end in
+The lists were written with `--write-rejected` in place of `--rejected`. All four runs end in
 `SWEEP: OK`.
 
 ## Results
 
 | | x86-64 Linux | AArch64 Linux | x86-64 macOS | arm64 macOS |
 |---|---|---|---|---|
-| headers swept | 1385 | 1349 | (Mac run) | (Mac run) |
-| skipped: the reference cannot preprocess it | 173 | 168 | (Mac run) | (Mac run) |
-| same preprocessed text | 1212 | 1181 | (Mac run) | (Mac run) |
-| different preprocessed text | 0 | 0 | (Mac run) | (Mac run) |
-| rejected by a reference | 32 | 33 | (Mac run) | (Mac run) |
-| clean | 1180 | 1148 | (Mac run) | (Mac run) |
-| refused, layout, oracle, omitted | 0 | 0 | (Mac run) | (Mac run) |
-| disagreements of GCC and Clang | 0 | 0 | (Mac run) | (Mac run) |
-| assertions checked | 441703 | 436108 | (Mac run) | (Mac run) |
-| assertions for another compiler (`clang23:`) | 255 | 255 | (Mac run) | (Mac run) |
-| bit-fields checked | 790 | 748 | (Mac run) | (Mac run) |
-| unnameable members / bit-fields | 0 / 0 | 0 / 0 | (Mac run) | (Mac run) |
-| constant types under `clang18: type` | 255 | 255 | (Mac run) | (Mac run) |
+| headers swept | 1385 | 1349 | 1675 | 1675 |
+| skipped: the reference cannot preprocess it | 173 | 168 | 271 | 268 |
+| same preprocessed text | 1212 | 1181 | 1404 | 1407 |
+| different preprocessed text | 0 | 0 | 0 | 0 |
+| rejected by a reference | 32 | 33 | 183 | 182 |
+| clean | 1180 | 1148 | 1221 | 1225 |
+| refused, layout, oracle, omitted | 0 | 0 | 0 | 0 |
+| disagreements of GCC and Clang | 0 | 0 | - | - |
+| assertions checked | 441703 | 436108 | 1547667 | 1326392 |
+| assertions for other compilers only | 0 | 0 | 0 | 0 |
+| bit-fields checked | 790 | 748 | 15246 | 6608 |
+| unnameable members / bit-fields | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 |
+| constant types under `c23: type` | 255 | 255 | 3968 | 3968 |
 
 No member is unnameable: `name` in `linux/cxl_mem.h`, of a structure that only an object has the
 type of, is reached with `__typeof__`. What would still be unnameable is listed under "Declared
 types".
 
-The 255 `clang18: type` assertions are about 202 distinct constants in 20 headers, on each target.
-These are constants of enumerations that do not fit `int`, where Clang 18 and C23 give different
-types. On Linux the reference is Clang 18, so they are all checked. The sweep does not print this
-number. It was counted from subc's assertions for every clean header, and the same count gave the
-sweep's total of assertions.
-
-On macOS the types of such constants follow Clang 18, not the platform's Apple clang 21. This is
-open (dz 01a29d32). The number of constants it touches in the SDK comes with the Mac run. Until the
-owner decides, the goal for macOS can be met only except for those constants.
+The `c23: type` assertions are about constants that fit `int` in an enumeration that does not. GCC
+13 and Apple clang 21 give them the enumeration's type, as C23 has it and as subc does; Clang 18
+gives them `int` and is not asked (dz 01a29d32). On Linux they are about 202 distinct constants in
+20 headers, on each target, checked by GCC. A constant is counted once for every header that leads
+to it. The sweep does not print this number.
 
 "No warning" is not empty: with `-Wsystem-headers` subc reports the two `#warning` lines of
 `linux/cyclades.h`.
@@ -128,7 +131,7 @@ What the check does not see:
 - **The signedness of an enumeration with a constant that wrapped past the largest type.** GCC and
   Clang differ there. subc writes no line for it, and none is required.
 
-Some correct types would be a false `layout`. No Linux header has one:
+Some correct types would be a false `layout`. No header has one, on Linux or in the SDK:
 
 - a pointer to a `noreturn` or `const` function (`void (*f)(void) __attribute__((noreturn))`), also
   as a member or a parameter. The attribute is part of GCC's type of the pointer, and subc has no
@@ -140,9 +143,9 @@ Some correct types would be a false `layout`. No Linux header has one:
   (`__typeof__(x) y;`) it tells the type under the typedef name that subc writes.
 
 An `unavailable` member would make Clang refuse the assertions of its type and its offset. Only
-functions are `unavailable` in the headers known so far, and declaring one again is no use of it.
+functions are `unavailable` in the headers swept, and declaring one again is no use of it.
 
-## Rejections
+## Rejections on Linux
 
 Both references reject the same headers on each target. Each rejected header was also compiled
 alone with plain `gcc -std=gnu11 -fsyntax-only` and `clang -std=gnu11 -fsyntax-only`, with their
@@ -164,6 +167,25 @@ By group:
 `linux/vm_sockets.h` is accepted on x86-64 because the installed x86-64 header includes
 `<sys/socket.h>`. The older AArch64 cross package's header does not, and it uses
 `struct sockaddr`.
+
+## Rejections on macOS
+
+Nearly all are fragments too, which use a type of a header that they do not include. `Spatial/` is
+different: it cannot compile when every `__has_attribute` and `__has_feature` is answered 0, as
+subc answers them, because `__API_AVAILABLE` then stays without a definition
+(`2026-12-19-declarations-corpus-macos.md`). So those 33 headers are not checked, and a program
+that includes them does not compile with subc.
+
+| Group | x86-64 | arm64 |
+|---|---|---|
+| `net-snmp/` | 76 | 76 |
+| `Spatial/` | 33 | 33 |
+| `apache2/` | 30 | 30 |
+| Others | 44 | 43 |
+| Total | 183 | 182 |
+
+Two headers are rejected on x86-64 only, `string_x86.h` and `pexpert/machine/protos.h`, and one on
+arm64 only, `architecture/i386/pio.h`, whose `asm` statements are for the other architecture.
 
 ## The sweep sees a wrong layout or type
 
@@ -202,6 +224,10 @@ FAIL aio.h: layout: type __fsid_t __val: int[], but Clang's AST has int[2]
 FAIL linux/cxl_mem.h: omitted: no assertion name cxl_command_names
 ```
 
+On arm64 macOS one declared type was changed in subc's output (`char *(char [])` for the
+`char *(char *)` of `ctermid`): the three headers with it were `layout`, by the comparison with
+Apple clang's AST.
+
 GCC and Clang confirmed every type of the sixth copy: only the comparison with the AST finds it.
 
 Only one header, `linux/ioam6.h`, showed the second damage. So the system headers have little
@@ -215,6 +241,8 @@ to say about bit-fields after unnamed ones.
 | Clang | 18.1.3 (`clang-18` 1:18.1.3-1ubuntu1) | the same, with `--target=aarch64-linux-gnu` |
 | glibc | 2.39 (`libc6-dev` 2.39-0ubuntu8.13) | 2.39 (`libc6-dev-arm64-cross` 2.39-0ubuntu8cross1) |
 | kernel headers | `linux-libc-dev` 6.8.0-155.155 | `linux-libc-dev-arm64-cross` 6.8.0-25.25cross1 |
+
+On macOS: Apple clang 21.0.0 (clang-2100.3.34.2) and the SDK 27.2 of the Command Line Tools.
 
 Other packages with headers in the rejections: `libz3-dev` 4.8.12-3.1build1, `gawk`
 1:5.2.1-2ubuntu0.1.
