@@ -14,6 +14,7 @@
 - The names: `TY_ATOMIC`, `TypeTable_atomic()`, `AtomicType_value()`, `QualType_valueType()`, `CAST_ATOMIC_TO_NON_ATOMIC`, `CAST_NON_ATOMIC_TO_ATOMIC`.
 - `QualType_unqualified()` keeps its meaning, `const`, `volatile` and `restrict` off and the atomic type kept. The callers that want the type of a *value* change to `QualType_valueType()`.
 - The nodes are Clang's (facts 5, "Nodes"): a read is `CAST_LVALUE_TO_RVALUE` that keeps the atomic type, then `CAST_ATOMIC_TO_NON_ATOMIC`; a store converts to the wrapped type, then `CAST_NON_ATOMIC_TO_ATOMIC`, but for the cases facts 5 lists where one node goes to the atomic type. A cast to an atomic type has the wrapped type as its result, and no node to the atomic type.
+- **The initializer of an atomic object:** one written as an expression is an `INIT_EXPR` whose expression ends in the conversion to the atomic type (`CAST_NON_ATOMIC_TO_ATOMIC`, or the single node of facts 5). One that is a list, an update of a list, or a string cannot have a cast, so `Init` gets a node of its own, `INIT_ATOMIC`: the type is the atomic type, its one child the initializer of the wrapped type, made and checked exactly as for an object of that type. No list or update node ever has an atomic type. Sharing (`Init.c`), lookups by designators, updates, the constant evaluation and the dump go through the node to its child; an update of a member of an atomic structure replaces the child, not the node.
 - `sizeof` and the other unevaluated operands are where these trees are tested at file scope, with initializers and `__typeof__`: function bodies are not parsed yet.
 - Faults of stage 1 that the facts found and that are not about atomics or the atomic builtins are not fixed here; each gets a `dz` issue (Task 6).
 
@@ -100,6 +101,7 @@ QualType QualType_valueType(QualType t);
 
 **Files:**
 - Modify: `src/ParseDecl.c`, `src/SemaType.c`, `src/Sema.h`, `src/SemaDecl.c`, `src/SemaTag.c`, `src/SemaAttr.c`, `src/Sema.c`, `src/DeclDump.c`, `src/LayoutAssert.c`, `utils/measure-layout.py`, `tests/layout/fixtures.txt`, `tests/layout/expected.txt` (regenerated), `tests/layout/check_parser_layouts.py`, `tests/layout/check_layout_assertions.py`, `tests/unit/LayoutFixture.c`, with the tests of those scripts
+- Modify: `tests/unit/test_parse_decl.c` (it pins `_Atomic is not supported` and the recovered non-atomic types: the same inputs now give atomic types; the declaration without a declarator stays covered)
 - Test: `tests/filecheck/atomic-declarations.check.c`, `atomic-specifiers.check.c`, `layout-asserts-atomic.check.c`; rows in `tests/unit/test_sema_types.c`
 
 **Interfaces — consumes** Task 1. **Produces:** declarations of atomic type everywhere C11 allows them, `_Atomic` no longer reported as not supported.
@@ -126,14 +128,15 @@ QualType QualType_valueType(QualType t);
 ### Task 4: Initializers and constants
 
 **Files:**
-- Modify: `src/SemaInit.c`, `src/SemaInitList.c`, `src/SemaInitDesig.c`, `src/SemaConst.c`, `src/SemaConstAddress.c`, `src/SemaConstCheck.c`, `src/ConstAddress.c`, `src/DeclDump.c`
+- Modify: `src/Init.h`, `src/Init.c`, `src/SemaInitInternal.h`, `src/SemaInit.c`, `src/SemaInitList.c`, `src/SemaInitDesig.c`, `src/SemaConst.c`, `src/SemaConstAddress.c`, `src/SemaConstCheck.c`, `src/ConstAddress.c`, `src/DeclDump.c`
 - Test: `tests/unit/test_sema_init.c`, `tests/filecheck/atomic-initializers.check.c`, `atomic-constants.check.c`
 
 **Interfaces — consumes** Tasks 1 to 3.
 
 - [ ] **Step 1: Write the failing tests:** facts 6 in full (scalars, address constants, strings, structures from an expression, elements, members, unions, GNU ranges, compound literals, the warnings and their absence), with the values and the trees; the deviations of facts 7, rows 1 and 2: braces, `{}`, designators into and brace elision through an atomic structure, on objects, elements, members and compound literals, with the errors inside them as those of the wrapped type (`{{1}}`, `{1, 2}` for a scalar, `.nosuch`); constant expressions: a `const _Atomic int` read where Clang folds one, atomic casts in an integer constant expression (constant: the result has the wrapped type), an array bound, an enumerator, a bit-field's width; what is not constant and its error.
 - [ ] **Step 2: Run; they fail.**
-- [ ] **Step 3: Implement.** The initializer tree of an atomic structure is that of the wrapped structure under one conversion to the atomic type.
+  Trees of `INIT_ATOMIC`: over a list, over an update (`_Atomic struct S s[2] = {[0] = {1, 2}, [0].y = 3}`), shared by the elements of a range, nested (an atomic structure with an atomic member).
+- [ ] **Step 3: Implement** `INIT_ATOMIC` as the rulings have it; its doc-comment in `Init.h` states what may be under it. Every function that switches over or tests the kind of an `Init` is visited, in `src/` and in the tests' helpers.
 - [ ] **Step 4: All tests pass; commit** (`Sema: Initializers of atomic objects`).
 
 ### Task 5: The builtins
@@ -162,9 +165,18 @@ QualType QualType_valueType(QualType t);
   - the macros' values on the four targets (`target-macros.check.c` and the unit test), and `__STDC_NO_ATOMICS__` not defined;
   - `own-stdatomic.check.c`: each macro, type and generic function of facts 9's list of 7.17, on the four targets, by `_Static_assert`, `_Generic` and `sizeof`; wrong uses with their diagnostics; with `-nostdlibinc`; the types equal to those of `<stdint.h>` included before and after (Linux natively; the macOS SDK on the Mac, `REQUIRES: macos`);
   - `own_sources_parse`: `subc -fsyntax-only` on every `.c` of `src/` that is not a template, with the include directories the build gives them, on the host's own headers: exit status 0, and no output but the warning on `INFINITY` in `ConstFloatHost.c` that the design names. The list of files comes from the directory, so that a new file is in it; a run that finds fewer than 100 files fails;
-  - the ctest `own_headers_compile*` compiles `probe_atomic.c` too when the compiler is Clang; a FileCheck test or ctest compiles it with `clang` on Linux where there is one.
+  - `own_stdatomic_compiled`, a ctest where the host has a Clang (`clang` on Linux, `cc` on a Mac, both architectures there): the text `subc -E` makes of `probe_atomic.c` compiled by that Clang (`-x cpp-output -std=c11 -fsyntax-only`), so that the types are those of subc's macros and not of Clang's, which on Linux gives `__INT_FAST16_TYPE__` another type than glibc. `probe_atomic.c` includes `<stdint.h>` and asserts that every atomic typedef is the atomic version of the C library's type, and uses every macro and function of 7.17, in function bodies too, which this Clang checks and subc does not yet. The test fails if the text lacks a marker declaration at the end of the probe.
 - [ ] **Step 2: Run; they fail.**
 - [ ] **Step 3: Implement.** The header includes nothing. The functions that are not generic, `atomic_thread_fence`, `atomic_signal_fence`, `atomic_flag_*` are declared and also macros, as 7.17.1p6 and Clang's header have them. `ATOMIC_VAR_INIT`, `ATOMIC_FLAG_INIT`, `kill_dependency` as facts 9.
 - [ ] **Step 4: The sweeps** on Linux, native and AArch64, with and without `--parse` (the commands are in `CLAUDE.md`): `stdatomic.h` is promised if it is subc's own on that target; any other change of the totals is explained in the report.
+  The macOS sweeps are Task 7's.
 - [ ] **Step 5: `CLAUDE.md`:** the introduction, the type kinds, the header and its exception in "`lib/include/`", the fixture format, the new tests. `dz` issues for the faults the facts found that are not fixed (consequence 18: a qualified and `aligned` typedef's array on Linux; `cannot redeclare builtin function` is known).
 - [ ] **Step 6: All tests pass; commit** (`lib, Target: <stdatomic.h>`; the test of subc's own sources in a commit of its own).
+
+### Task 7: The Mac
+
+Done by the coordinator through the Mac's channel, after the reviews of the whole branch, on the commit they approved; nothing is finished before it passes.
+
+- [ ] **Step 1: Request** the Debug, Release, sanitizer and Rosetta builds with their ctest and FileCheck runs (`own_stdatomic_compiled` with Apple clang 21 for both architectures, `layout_assertions_compiled` with the new fixtures), and the four macOS sweeps of `CLAUDE.md` (arm64 and x86-64, each without `--parse` and with it), with the real SDK, `--promised`, `--expected` and `--rejected` as recorded.
+- [ ] **Step 2: Judge.** A header that is no longer `same`, a new rejection or a changed total is explained by its cause (a header that takes another path without `__STDC_NO_ATOMICS__`); subc is fixed if the cause is in subc. `utils/sweep-promised-macos.txt`, `sweep-expected-macos.txt` and `sweep-rejected-macos.txt` are then updated from the Mac's output (`--write-rejected`), and the sweeps pass against the updated files in the next round.
+- [ ] **Step 3: Repeat** until a round is green on the final commit.
