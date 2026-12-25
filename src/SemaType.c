@@ -770,7 +770,7 @@ static void checkVoidParams(Sema *s, const DeclChunk *c) {
   size_t n = c->u.function.paramCount;
   for (size_t i = 0; i < n; ++i) {
     Decl *p = c->u.function.params[i];
-    if (QualType_kind(QualType_valueType(p->type)) != TY_VOID)
+    if (!Sema_isVoidObject(p->type))
       continue;
     const char *problem = NULL;
     if (n != 1 || c->u.function.variadic) {
@@ -811,8 +811,7 @@ static QualType functionType(Sema *s, Declarator *d, const DeclChunk *c, QualTyp
     ret = TypeTable_builtin(tt, TY_INT);
   }
   // C11 6.9.1p3: a definition does not return a qualified void, nor an atomic one.
-  if (QualType_kind(QualType_valueType(ret)) == TY_VOID &&
-      (rk == TY_ATOMIC || QualType_quals(ret)) && d->isDefinition) {
+  if (Sema_isVoidObject(ret) && (rk == TY_ATOMIC || QualType_quals(ret)) && d->isDefinition) {
     Sema_warning(
         s,
         c->loc,
@@ -854,7 +853,7 @@ size_t DeclChunk_paramCount(const DeclChunk *c) {
   assert(c->kind == CHUNK_FUNCTION && "a function derivation");
   if (c->u.function.paramCount == 1 && !c->u.function.variadic) {
     const Decl *p = c->u.function.params[0];
-    if (!p->ident && QualType_kind(QualType_valueType(p->u.param.writtenType)) == TY_VOID)
+    if (!p->ident && Sema_isVoidObject(p->u.param.writtenType))
       return 0;
   }
   return c->u.function.paramCount;
