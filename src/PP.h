@@ -166,16 +166,15 @@
 ///
 /// The predefined macros of C11 6.10.8.1 and 6.10.8.2 are defined when the preprocessor is
 /// initialized: __LINE__, __FILE__, __DATE__, __TIME__ (see PP_setDateTime()), __STDC__,
-/// __STDC_HOSTED__ and __STDC_VERSION__ (201112L), __STDC_UTF_16__ and __STDC_UTF_32__; of the
-/// conditional feature macros of C11 6.10.8.3, only __STDC_NO_ATOMICS__ (1) is, independent of
-/// the target. Each expands to one token, spelled on a line of a
-/// "<scratch space>" buffer: the six constants, the date and the time once per preprocessor, a
-/// file name or line number when it differs from the last one made. __LINE__ is the presumed
-/// line where the outermost macro invocation that produced the name ends (for a name written in
-/// the source, the line of its first character), __FILE__ the presumed file name where that
-/// invocation starts, as a string literal that decodes to exactly the bytes of the name. #undef
-/// removes a predefined macro, and #define replaces it with an ordinary one, for every buffer
-/// that follows.
+/// __STDC_HOSTED__ and __STDC_VERSION__ (201112L), __STDC_UTF_16__ and __STDC_UTF_32__; the
+/// conditional feature macros of C11 6.10.8.3 are not. Each expands to one token, spelled on a
+/// line of a "<scratch space>" buffer: the five constants, the date and the time once per
+/// preprocessor, a file name or line number when it differs from the last one made. __LINE__ is
+/// the presumed line where the outermost macro invocation that produced the name ends (for a name
+/// written in the source, the line of its first character), __FILE__ the presumed file name where
+/// that invocation starts, as a string literal that decodes to exactly the bytes of the name.
+/// #undef removes a predefined macro, and #define replaces it with an ordinary one, for every
+/// buffer that follows.
 ///
 /// Clang's feature tests __has_feature(name), __has_extension(name), __has_builtin(name) and
 /// __has_attribute(name) are built-in function-like macros, defined like the predefined ones (for

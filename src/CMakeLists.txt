@@ -161,6 +161,7 @@ set(SUBC_OWN_HEADERS
     iso646.h
     stdalign.h
     stdarg.h
+    stdatomic.h
     stdbool.h
     stddef.h
     stdnoreturn.h

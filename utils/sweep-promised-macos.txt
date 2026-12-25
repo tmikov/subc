@@ -1,5 +1,5 @@
 # Headers that the sweep of the macOS SDK requires to be the same as the reference's.
-# The C11 headers that the SDK has (it has no threads.h, uchar.h or stdatomic.h).
+# The C11 headers that the SDK or subc has (there is no threads.h or uchar.h).
 assert.h
 complex.h
 ctype.h
@@ -15,6 +15,7 @@ setjmp.h
 signal.h
 stdalign.h
 stdarg.h
+stdatomic.h
 stdbool.h
 stddef.h
 stdint.h

@@ -176,7 +176,7 @@ static void test_second_live_preprocessor(void) {
       &f,
       "#undef __DATE__\n#undef __FILE__\n#undef __LINE__\n#undef __STDC__\n"
       "#undef __STDC_HOSTED__\n#undef __STDC_VERSION__\n#undef __TIME__\n"
-      "#undef __STDC_UTF_16__\n#undef __STDC_UTF_32__\n#undef __STDC_NO_ATOMICS__\n"
+      "#undef __STDC_UTF_16__\n#undef __STDC_UTF_32__\n"
       "#undef __has_feature\n#undef __has_extension\n#undef __has_include\n"
       "#undef __has_builtin\n#undef __has_attribute\n#define A 1\nx\n");
   readTo(&f, "x");
