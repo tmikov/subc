@@ -285,9 +285,10 @@ cmake --build cmake-build-debug --target gen-templates
   share). `fake_pp.py`, a small preprocessor, plays the reference compiler and subc, and for
   `--parse` compiles as a JSON file says.
 - `tests/layout/` - `fixtures.txt`, records, typedefs, enumerations and objects in a line-based
-  format (described in `utils/measure-layout.py`; `atomic:TYPE` is an atomic type, `object
-  NAME[DIM]...` an array of objects), and `expected.txt`, the same fixtures with the layouts GCC
-  and Clang give them on the four targets (GCC's on Linux where the two differ, Clang's on macOS).
+  format (described in `utils/measure-layout.py`; `atomic:TYPE` is an atomic type, `const:TYPE` and
+  `volatile:TYPE` qualified ones, `typedef NAME[DIM]...` and `object NAME[DIM]...` arrays), and
+  `expected.txt`, the same fixtures with the layouts GCC and Clang give them on the four targets
+  (GCC's on Linux where the two differ, Clang's on macOS).
   A fixture with the line `arrays clang` has Clang's layout on Linux too: GCC aligns an array of
   atomics as if its elements were not atomic. `expected.txt` is the output of
   `utils/measure-layout.py`: never edit it by hand; edit `fixtures.txt` and regenerate it.
