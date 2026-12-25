@@ -222,6 +222,8 @@ bool Sema_initHasSideEffects(Sema *s, const Init *init) {
       GrowableBuffer_append(&work, &cur->u.atomic.value, sizeof(const Init *));
       break;
     case INIT_LIST:
+      if (cur->u.list.overridden)
+        GrowableBuffer_append(&work, &cur->u.list.overridden, sizeof(const Init *));
       for (uint64_t i = 0; i < Init_entryCount(cur); ++i) {
         const Init *slot = Init_entry(cur, i, NULL, NULL);
         if (slot)

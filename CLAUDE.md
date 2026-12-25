@@ -215,6 +215,7 @@ cmake --build cmake-build-debug --target gen-templates
   written, and the typed initializer tree), `SemaInit.c` declarations' initializers, strings into
   arrays, compound literals, `SemaInitList.c` the check of a brace-enclosed list (Clang's
   InitListChecker: brace elision, overrides, GNU ranges), `SemaInitDesig.c` designators,
+  `SemaInitUnion.c` the member a list initializes in a union, and what is gone when it changes,
   `SemaInitInternal.h` what they share), `DeclDump` (the text dump of the file-scope declarations
   with their layouts and initializers, a test output of the driver), `LayoutAssert` (the assertions
   on the layouts and the declared types of the translation unit, for a reference compiler, and its

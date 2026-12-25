@@ -7,7 +7,7 @@
 /// objects), `SemaConstInit.c` (the values the nodes of an initializer give), `SemaConstBuiltin.c`
 /// (the calls of builtin functions it folds) and `SemaConstCheck.c` (the contexts: what each makes
 /// of an evaluation, with Clang 18's diagnostics, and the static initializers). Nothing else may
-/// include it.
+/// include it but `SemaInitUnion.c`, which looks for the object an initializer copies.
 
 #include "SemaExprInternal.h"
 
@@ -101,6 +101,14 @@ void SemaConst_evaluate(Evaluation *ev, const Expr *root, NodeResult *out);
 /// \return the lvalue whose object \p e reads (converted to its value, through parentheses and
 ///   conversions that change nothing), NULL if it reads none (SemaConstCheck.c).
 const Expr *SemaConst_copiedLvalue(const Expr *e);
+
+/// Find the object an lvalue designates, without a diagnostic (SemaConstCheck.c).
+///
+/// \param s The state.
+/// \param lvalue The lvalue.
+/// \param out Receives its address, whose path is known.
+/// \return whether it is a constant.
+bool SemaConst_objectAddress(Sema *s, const Expr *lvalue, ConstAddress *out);
 
 /// Evaluate the lvalue \p lvalue, which is evaluated, without recursion, to the address of what it
 /// designates, not read (SemaConst.c).

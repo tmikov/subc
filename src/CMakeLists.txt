@@ -87,6 +87,7 @@ add_library(c99core STATIC
     SemaInit.c
     SemaInitList.c
     SemaInitDesig.c
+    SemaInitUnion.c
     SemaEnum.c
     SemaStaticAssert.c
     SemaTag.c

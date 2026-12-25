@@ -745,6 +745,8 @@ static void analyzeInit(Sema *s, ConvStack *st, ConvItem item) {
     pushInit(st, n->u.atomic.value, item.ctx, 1);
     break;
   case INIT_LIST:
+    if (n->u.list.overridden)
+      pushInit(st, n->u.list.overridden, item.ctx, 1);
     for (uint64_t i = 0; i < Init_entryCount(n); ++i) {
       uint64_t first, last;
       const Init *slot = Init_entry(n, i, &first, &last);
