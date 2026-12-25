@@ -240,9 +240,10 @@ Expr *Sema_actOnTypesCompatible(Sema *s, SMLoc kwLoc, QualType a, QualType b, SM
 /// is of type 'T' and not 'va_list'`.
 ///
 /// Of \p type, at its specifier: an incomplete type is Clang's error `second argument to 'va_arg'
-/// is of incomplete type 'T'`; a function type its `... is of non-POD type 'T'`, an error by
-/// default (WARN_NON_POD_VARARGS), which leaves the expression, a function designator. Where the
-/// expression is evaluated, a type that the default argument promotions change draws a warning
+/// is of incomplete type 'T'`; a function type, an atomic type or an array of atomic elements its
+/// `... is of non-POD type 'T'`, an error by default (WARN_NON_POD_VARARGS), which leaves the
+/// expression, a function designator or, of an atomic type, a value of the type it wraps. Where
+/// the expression is evaluated, a type that the default argument promotions change draws a warning
 /// (WARN_VARARGS): `... is of promotable type 'char'; this va_arg has undefined behavior because
 /// arguments will be promoted to 'int'`.
 ///

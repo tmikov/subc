@@ -580,15 +580,21 @@ Expr *Sema_actOnTypesCompatible(Sema *s, SMLoc kwLoc, QualType a, QualType b, SM
 /// \param loc Where its type specifier is.
 /// \return false if the type is incomplete, after the error.
 static bool checkVaArgType(Sema *s, QualType type, SMLoc loc) {
-  if (QualType_kind(type) == TY_FUNCTION) {
-    Sema_warning(
-        s, loc, WARN_NON_POD_VARARGS, "second argument to 'va_arg' is of non-POD type %T", type);
-    return true;
-  }
-  if (!QualType_isComplete(type)) {
+  if (QualType_kind(type) != TY_FUNCTION && !QualType_isComplete(type)) {
     Sema_error(s, loc, "second argument to 'va_arg' is of incomplete type %T", type);
     Sema_noteIncompleteType(s, type);
     return false;
+  }
+  QualType element = type;
+  while (QualType_kind(element) == TY_ARRAY)
+    element = ArrayType_element(element);
+  TypeKind k = QualType_kind(element);
+  if (k == TY_FUNCTION || k == TY_ATOMIC) {
+    // GCC accepts an atomic type, but no argument has one: the value of an atomic object has the
+    // wrapped type (C11 6.3.2.1p2).
+    Sema_warning(
+        s, loc, WARN_NON_POD_VARARGS, "second argument to 'va_arg' is of non-POD type %T", type);
+    return true;
   }
   if (!Sema_isEvaluatedContext(s))
     return true;
