@@ -709,6 +709,11 @@ static void redeclareFunction(Sema *s, Decl *d, Decl *old) {
     keepConflicting(s, d);
     return;
   }
+  if (Sema_builtinChecksItsType(old)) {
+    Sema_errorBuiltinRedeclared(s, d, old);
+    keepConflicting(s, d);
+    return;
+  }
   // A library function declared with another type replaces the builtin, with Clang's warning.
   if (Sema_isLibraryBuiltin(old) && !QualType_compatible(old->type, d->type)) {
     Sema_warning(

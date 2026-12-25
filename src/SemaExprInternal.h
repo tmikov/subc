@@ -212,11 +212,22 @@ Decl *Sema_lookupBuiltin(Sema *s, Ident *id, SMRange range);
 /// \param type The builtin's type.
 void Sema_noteBuiltinType(Sema *s, const char *name, SMLoc loc, QualType type);
 
+/// Report the declaration of a function that has the name of a builtin whose type is checked apart
+/// (see Sema_builtinChecksItsType()), which no declaration can give, not even the builtin's own:
+/// Clang's error `cannot redeclare builtin function 'f'`, with the note of Sema_noteBuiltinType()
+/// where the builtin was first used or declared (SemaBuiltinTable.c).
+///
+/// \param s The state.
+/// \param d The declaration.
+/// \param builtin The builtin's declaration.
+void Sema_errorBuiltinRedeclared(Sema *s, const Decl *d, const Decl *builtin);
+
 /// Check the first visible declaration of a function at file scope against the builtin of the
-/// table of its name, which was not declared yet, as Clang does: another type for a library
-/// function is Clang's warning `incompatible redeclaration of library function 'f'`, for another
-/// builtin the error `conflicting types for 'f'`, each with the note of Sema_noteBuiltinType() at
-/// the declaration (SemaBuiltinTable.c).
+/// table of its name, which was not declared yet, as Clang does: a builtin whose type is checked
+/// apart cannot be declared again (see Sema_errorBuiltinRedeclared()), but by a `static` function,
+/// which hides it; another type for a library function is Clang's warning `incompatible
+/// redeclaration of library function 'f'`, for another builtin the error `conflicting types for
+/// 'f'`, each with the note of Sema_noteBuiltinType() at the declaration (SemaBuiltinTable.c).
 ///
 /// \param s The state.
 /// \param d The declaration, a named function.
