@@ -2778,3 +2778,649 @@ expect x86_64-linux-gnu,aarch64-linux-gnu,arm64-apple-macos,x86_64-apple-macos t
 expect x86_64-linux-gnu,aarch64-linux-gnu,arm64-apple-macos,x86_64-apple-macos struct:S size=10 align=2 c=0 x=2
 # x86_64-linux-gnu: GCC and Clang disagree; GCC gives typedef:B size=4 align=2; struct:S size=12 align=4 c=0 x=4
 # aarch64-linux-gnu: GCC and Clang disagree; GCC gives typedef:B size=4 align=2; struct:S size=12 align=4 c=0 x=4
+
+fixture qualified_arrays_objects
+typedef A int aligned(2)
+typedef CA const:int aligned(2)
+typedef VA volatile:int aligned(2)
+typedef CB const:A
+typedef VB volatile:A
+typedef CVB const:VB
+typedef CC CA
+typedef L CA aligned(1)
+object a[2] A
+object ca[2] CA
+object va[2] VA
+object cb[2] CB
+object vb[2] VB
+object cvb[2] CVB
+object cc[2] CC
+object l[2] L
+object ac[2] const:A
+object av[2] volatile:A
+object acv[2] const:volatile:A
+object cca[2] const:CA
+object vca[2] volatile:CA
+object one CA
+object onev volatile:CA
+object onec const:CB
+object none[0] CA
+object single[1] CA
+object dims[2][3] CA
+object acdims[2][3] const:A
+expect x86_64-linux-gnu,aarch64-linux-gnu typedef:A size=4 align=2
+expect x86_64-linux-gnu,aarch64-linux-gnu typedef:CA size=4 align=2
+expect x86_64-linux-gnu,aarch64-linux-gnu typedef:VA size=4 align=2
+expect x86_64-linux-gnu,aarch64-linux-gnu typedef:CB size=4 align=2
+expect x86_64-linux-gnu,aarch64-linux-gnu typedef:VB size=4 align=2
+expect x86_64-linux-gnu,aarch64-linux-gnu typedef:CVB size=4 align=2
+expect x86_64-linux-gnu,aarch64-linux-gnu typedef:CC size=4 align=2
+expect x86_64-linux-gnu,aarch64-linux-gnu typedef:L size=4 align=1
+expect x86_64-linux-gnu,aarch64-linux-gnu object:a size=8 align=2
+expect x86_64-linux-gnu,aarch64-linux-gnu object:ca size=8 align=4
+expect x86_64-linux-gnu,aarch64-linux-gnu object:va size=8 align=4
+expect x86_64-linux-gnu,aarch64-linux-gnu object:cb size=8 align=4
+expect x86_64-linux-gnu,aarch64-linux-gnu object:vb size=8 align=4
+expect x86_64-linux-gnu,aarch64-linux-gnu object:cvb size=8 align=4
+expect x86_64-linux-gnu,aarch64-linux-gnu object:cc size=8 align=4
+expect x86_64-linux-gnu,aarch64-linux-gnu object:l size=8 align=4
+expect x86_64-linux-gnu,aarch64-linux-gnu object:ac size=8 align=2
+expect x86_64-linux-gnu,aarch64-linux-gnu object:av size=8 align=2
+expect x86_64-linux-gnu,aarch64-linux-gnu object:acv size=8 align=2
+expect x86_64-linux-gnu,aarch64-linux-gnu object:cca size=8 align=4
+expect x86_64-linux-gnu,aarch64-linux-gnu object:vca size=8 align=4
+expect x86_64-linux-gnu,aarch64-linux-gnu object:one size=4 align=2
+expect x86_64-linux-gnu,aarch64-linux-gnu object:onev size=4 align=2
+expect x86_64-linux-gnu,aarch64-linux-gnu object:onec size=4 align=2
+expect x86_64-linux-gnu,aarch64-linux-gnu object:none size=0 align=4
+expect x86_64-linux-gnu,aarch64-linux-gnu object:single size=4 align=4
+expect x86_64-linux-gnu,aarch64-linux-gnu object:dims size=24 align=4
+expect x86_64-linux-gnu,aarch64-linux-gnu object:acdims size=24 align=2
+expect arm64-apple-macos,x86_64-apple-macos typedef:A size=4 align=2
+expect arm64-apple-macos,x86_64-apple-macos typedef:CA size=4 align=2
+expect arm64-apple-macos,x86_64-apple-macos typedef:VA size=4 align=2
+expect arm64-apple-macos,x86_64-apple-macos typedef:CB size=4 align=2
+expect arm64-apple-macos,x86_64-apple-macos typedef:VB size=4 align=2
+expect arm64-apple-macos,x86_64-apple-macos typedef:CVB size=4 align=2
+expect arm64-apple-macos,x86_64-apple-macos typedef:CC size=4 align=2
+expect arm64-apple-macos,x86_64-apple-macos typedef:L size=4 align=1
+expect arm64-apple-macos,x86_64-apple-macos object:a size=8 align=2
+expect arm64-apple-macos,x86_64-apple-macos object:ca size=8 align=2
+expect arm64-apple-macos,x86_64-apple-macos object:va size=8 align=2
+expect arm64-apple-macos,x86_64-apple-macos object:cb size=8 align=2
+expect arm64-apple-macos,x86_64-apple-macos object:vb size=8 align=2
+expect arm64-apple-macos,x86_64-apple-macos object:cvb size=8 align=2
+expect arm64-apple-macos,x86_64-apple-macos object:cc size=8 align=2
+expect arm64-apple-macos,x86_64-apple-macos object:l size=8 align=1
+expect arm64-apple-macos,x86_64-apple-macos object:ac size=8 align=2
+expect arm64-apple-macos,x86_64-apple-macos object:av size=8 align=2
+expect arm64-apple-macos,x86_64-apple-macos object:acv size=8 align=2
+expect arm64-apple-macos,x86_64-apple-macos object:cca size=8 align=2
+expect arm64-apple-macos,x86_64-apple-macos object:vca size=8 align=2
+expect arm64-apple-macos,x86_64-apple-macos object:one size=4 align=2
+expect arm64-apple-macos,x86_64-apple-macos object:onev size=4 align=2
+expect arm64-apple-macos,x86_64-apple-macos object:onec size=4 align=2
+expect arm64-apple-macos,x86_64-apple-macos object:none size=0 align=2
+expect arm64-apple-macos,x86_64-apple-macos object:single size=4 align=2
+expect arm64-apple-macos,x86_64-apple-macos object:dims size=24 align=2
+expect arm64-apple-macos,x86_64-apple-macos object:acdims size=24 align=2
+# x86_64-linux-gnu: GCC and Clang disagree; Clang gives typedef:A size=4 align=2; typedef:CA size=4 align=2; typedef:VA size=4 align=2; typedef:CB size=4 align=2; typedef:VB size=4 align=2; typedef:CVB size=4 align=2; typedef:CC size=4 align=2; typedef:L size=4 align=1; object:a size=8 align=2; object:ca size=8 align=2; object:va size=8 align=2; object:cb size=8 align=2; object:vb size=8 align=2; object:cvb size=8 align=2; object:cc size=8 align=2; object:l size=8 align=1; object:ac size=8 align=2; object:av size=8 align=2; object:acv size=8 align=2; object:cca size=8 align=2; object:vca size=8 align=2; object:one size=4 align=2; object:onev size=4 align=2; object:onec size=4 align=2; object:none size=0 align=2; object:single size=4 align=2; object:dims size=24 align=2; object:acdims size=24 align=2
+# aarch64-linux-gnu: GCC and Clang disagree; Clang gives typedef:A size=4 align=2; typedef:CA size=4 align=2; typedef:VA size=4 align=2; typedef:CB size=4 align=2; typedef:VB size=4 align=2; typedef:CVB size=4 align=2; typedef:CC size=4 align=2; typedef:L size=4 align=1; object:a size=8 align=2; object:ca size=8 align=2; object:va size=8 align=2; object:cb size=8 align=2; object:vb size=8 align=2; object:cvb size=8 align=2; object:cc size=8 align=2; object:l size=8 align=1; object:ac size=8 align=2; object:av size=8 align=2; object:acv size=8 align=2; object:cca size=8 align=2; object:vca size=8 align=2; object:one size=4 align=2; object:onev size=4 align=2; object:onec size=4 align=2; object:none size=0 align=2; object:single size=4 align=2; object:dims size=24 align=2; object:acdims size=24 align=2
+
+fixture qualified_arrays_types
+struct P
+  int a
+end
+struct Q
+  int a[4]
+end
+enum E 0 1
+typedef CS const:struct:P aligned(2)
+typedef CS1 const:struct:P aligned(1)
+typedef CQ const:struct:Q aligned(8)
+typedef Q8 struct:Q aligned(8)
+typedef CQ8 volatile:Q8
+typedef CE const:enum:E aligned(2)
+typedef CP const:ptr aligned(2)
+typedef PC ptr aligned(2)
+typedef C16 const:int128 aligned(4)
+typedef CD const:double aligned(4)
+typedef CL const:ldouble aligned(4)
+typedef CZ const:cdouble aligned(2)
+object cs[2] CS
+object cs1[2] CS1
+object cq[2] CQ
+object q8[2] Q8
+object q8c[2] const:Q8
+object cq8[2] CQ8
+object cq8s CQ8
+object ce[2] CE
+object cp[2] CP
+object pc[2] PC
+object pcc[2] const:PC
+object c16[2] C16
+object cd[2] CD
+object cl[2] CL
+object cz[2] CZ
+expect x86_64-linux-gnu,aarch64-linux-gnu struct:P size=4 align=4 a=0
+expect x86_64-linux-gnu,aarch64-linux-gnu struct:Q size=16 align=4 a=0
+expect x86_64-linux-gnu,aarch64-linux-gnu enum:E size=4 align=4
+expect x86_64-linux-gnu,aarch64-linux-gnu typedef:CS size=4 align=2
+expect x86_64-linux-gnu,aarch64-linux-gnu typedef:CS1 size=4 align=1
+expect x86_64-linux-gnu,aarch64-linux-gnu typedef:CQ size=16 align=8
+expect x86_64-linux-gnu,aarch64-linux-gnu typedef:Q8 size=16 align=8
+expect x86_64-linux-gnu,aarch64-linux-gnu typedef:CQ8 size=16 align=8
+expect x86_64-linux-gnu,aarch64-linux-gnu typedef:CE size=4 align=2
+expect x86_64-linux-gnu,aarch64-linux-gnu typedef:CP size=8 align=2
+expect x86_64-linux-gnu,aarch64-linux-gnu typedef:PC size=8 align=2
+expect x86_64-linux-gnu,aarch64-linux-gnu typedef:C16 size=16 align=4
+expect x86_64-linux-gnu,aarch64-linux-gnu typedef:CD size=8 align=4
+expect x86_64-linux-gnu,aarch64-linux-gnu typedef:CL size=16 align=4
+expect x86_64-linux-gnu,aarch64-linux-gnu typedef:CZ size=16 align=2
+expect x86_64-linux-gnu,aarch64-linux-gnu object:cs size=8 align=4
+expect x86_64-linux-gnu,aarch64-linux-gnu object:cs1 size=8 align=4
+expect x86_64-linux-gnu,aarch64-linux-gnu object:cq size=32 align=4
+expect x86_64-linux-gnu,aarch64-linux-gnu object:q8 size=32 align=8
+expect x86_64-linux-gnu,aarch64-linux-gnu object:q8c size=32 align=8
+expect x86_64-linux-gnu,aarch64-linux-gnu object:cq8 size=32 align=4
+expect x86_64-linux-gnu,aarch64-linux-gnu object:cq8s size=16 align=8
+expect x86_64-linux-gnu,aarch64-linux-gnu object:ce size=8 align=4
+expect x86_64-linux-gnu,aarch64-linux-gnu object:cp size=16 align=8
+expect x86_64-linux-gnu,aarch64-linux-gnu object:pc size=16 align=2
+expect x86_64-linux-gnu,aarch64-linux-gnu object:pcc size=16 align=2
+expect x86_64-linux-gnu,aarch64-linux-gnu object:c16 size=32 align=16
+expect x86_64-linux-gnu,aarch64-linux-gnu object:cd size=16 align=8
+expect x86_64-linux-gnu,aarch64-linux-gnu object:cl size=32 align=16
+expect x86_64-linux-gnu,aarch64-linux-gnu object:cz size=32 align=8
+expect arm64-apple-macos struct:P size=4 align=4 a=0
+expect arm64-apple-macos struct:Q size=16 align=4 a=0
+expect arm64-apple-macos enum:E size=4 align=4
+expect arm64-apple-macos typedef:CS size=4 align=2
+expect arm64-apple-macos typedef:CS1 size=4 align=1
+expect arm64-apple-macos typedef:CQ size=16 align=8
+expect arm64-apple-macos typedef:Q8 size=16 align=8
+expect arm64-apple-macos typedef:CQ8 size=16 align=8
+expect arm64-apple-macos typedef:CE size=4 align=2
+expect arm64-apple-macos typedef:CP size=8 align=2
+expect arm64-apple-macos typedef:PC size=8 align=2
+expect arm64-apple-macos typedef:C16 size=16 align=4
+expect arm64-apple-macos typedef:CD size=8 align=4
+expect arm64-apple-macos typedef:CL size=8 align=4
+expect arm64-apple-macos typedef:CZ size=16 align=2
+expect arm64-apple-macos object:cs size=8 align=2
+expect arm64-apple-macos object:cs1 size=8 align=1
+expect arm64-apple-macos object:cq size=32 align=8
+expect arm64-apple-macos object:q8 size=32 align=8
+expect arm64-apple-macos object:q8c size=32 align=8
+expect arm64-apple-macos object:cq8 size=32 align=8
+expect arm64-apple-macos object:cq8s size=16 align=8
+expect arm64-apple-macos object:ce size=8 align=2
+expect arm64-apple-macos object:cp size=16 align=2
+expect arm64-apple-macos object:pc size=16 align=2
+expect arm64-apple-macos object:pcc size=16 align=2
+expect arm64-apple-macos object:c16 size=32 align=4
+expect arm64-apple-macos object:cd size=16 align=4
+expect arm64-apple-macos object:cl size=16 align=4
+expect arm64-apple-macos object:cz size=32 align=2
+expect x86_64-apple-macos struct:P size=4 align=4 a=0
+expect x86_64-apple-macos struct:Q size=16 align=4 a=0
+expect x86_64-apple-macos enum:E size=4 align=4
+expect x86_64-apple-macos typedef:CS size=4 align=2
+expect x86_64-apple-macos typedef:CS1 size=4 align=1
+expect x86_64-apple-macos typedef:CQ size=16 align=8
+expect x86_64-apple-macos typedef:Q8 size=16 align=8
+expect x86_64-apple-macos typedef:CQ8 size=16 align=8
+expect x86_64-apple-macos typedef:CE size=4 align=2
+expect x86_64-apple-macos typedef:CP size=8 align=2
+expect x86_64-apple-macos typedef:PC size=8 align=2
+expect x86_64-apple-macos typedef:C16 size=16 align=4
+expect x86_64-apple-macos typedef:CD size=8 align=4
+expect x86_64-apple-macos typedef:CL size=16 align=4
+expect x86_64-apple-macos typedef:CZ size=16 align=2
+expect x86_64-apple-macos object:cs size=8 align=2
+expect x86_64-apple-macos object:cs1 size=8 align=1
+expect x86_64-apple-macos object:cq size=32 align=8
+expect x86_64-apple-macos object:q8 size=32 align=8
+expect x86_64-apple-macos object:q8c size=32 align=8
+expect x86_64-apple-macos object:cq8 size=32 align=8
+expect x86_64-apple-macos object:cq8s size=16 align=8
+expect x86_64-apple-macos object:ce size=8 align=2
+expect x86_64-apple-macos object:cp size=16 align=2
+expect x86_64-apple-macos object:pc size=16 align=2
+expect x86_64-apple-macos object:pcc size=16 align=2
+expect x86_64-apple-macos object:c16 size=32 align=4
+expect x86_64-apple-macos object:cd size=16 align=4
+expect x86_64-apple-macos object:cl size=32 align=4
+expect x86_64-apple-macos object:cz size=32 align=2
+# x86_64-linux-gnu: GCC and Clang disagree; Clang gives struct:P size=4 align=4 a=0; struct:Q size=16 align=4 a=0; enum:E size=4 align=4; typedef:CS size=4 align=2; typedef:CS1 size=4 align=1; typedef:CQ size=16 align=8; typedef:Q8 size=16 align=8; typedef:CQ8 size=16 align=8; typedef:CE size=4 align=2; typedef:CP size=8 align=2; typedef:PC size=8 align=2; typedef:C16 size=16 align=4; typedef:CD size=8 align=4; typedef:CL size=16 align=4; typedef:CZ size=16 align=2; object:cs size=8 align=2; object:cs1 size=8 align=1; object:cq size=32 align=8; object:q8 size=32 align=8; object:q8c size=32 align=8; object:cq8 size=32 align=8; object:cq8s size=16 align=8; object:ce size=8 align=2; object:cp size=16 align=2; object:pc size=16 align=2; object:pcc size=16 align=2; object:c16 size=32 align=4; object:cd size=16 align=4; object:cl size=32 align=4; object:cz size=32 align=2
+# aarch64-linux-gnu: GCC and Clang disagree; Clang gives struct:P size=4 align=4 a=0; struct:Q size=16 align=4 a=0; enum:E size=4 align=4; typedef:CS size=4 align=2; typedef:CS1 size=4 align=1; typedef:CQ size=16 align=8; typedef:Q8 size=16 align=8; typedef:CQ8 size=16 align=8; typedef:CE size=4 align=2; typedef:CP size=8 align=2; typedef:PC size=8 align=2; typedef:C16 size=16 align=4; typedef:CD size=8 align=4; typedef:CL size=16 align=4; typedef:CZ size=16 align=2; object:cs size=8 align=2; object:cs1 size=8 align=1; object:cq size=32 align=8; object:q8 size=32 align=8; object:q8c size=32 align=8; object:cq8 size=32 align=8; object:cq8s size=16 align=8; object:ce size=8 align=2; object:cp size=16 align=2; object:pc size=16 align=2; object:pcc size=16 align=2; object:c16 size=32 align=4; object:cd size=16 align=4; object:cl size=32 align=4; object:cz size=32 align=2
+
+fixture qualified_arrays_aligned_record
+struct P aligned(8)
+  char c
+end
+struct K packed
+  int i
+end
+typedef CP const:struct:P
+typedef CK volatile:struct:K
+typedef CK4 const:struct:K aligned(4)
+object cp[2] CP
+object ck[2] CK
+object ck4[2] CK4
+struct S
+  char c
+  CP p[2]
+  char d
+  CK k[2]
+  char e
+  CK4 k4[2]
+end
+expect x86_64-linux-gnu,aarch64-linux-gnu struct:P size=8 align=8 c=0
+expect x86_64-linux-gnu,aarch64-linux-gnu struct:K size=4 align=1 i=0
+expect x86_64-linux-gnu,aarch64-linux-gnu typedef:CP size=8 align=8
+expect x86_64-linux-gnu,aarch64-linux-gnu typedef:CK size=4 align=1
+expect x86_64-linux-gnu,aarch64-linux-gnu typedef:CK4 size=4 align=4
+expect x86_64-linux-gnu,aarch64-linux-gnu object:cp size=16 align=8
+expect x86_64-linux-gnu,aarch64-linux-gnu object:ck size=8 align=1
+expect x86_64-linux-gnu,aarch64-linux-gnu object:ck4 size=8 align=1
+expect x86_64-linux-gnu,aarch64-linux-gnu struct:S size=48 align=8 c=0 p=8 d=24 k=25 e=33 k4=34
+expect arm64-apple-macos,x86_64-apple-macos struct:P size=8 align=8 c=0
+expect arm64-apple-macos,x86_64-apple-macos struct:K size=4 align=1 i=0
+expect arm64-apple-macos,x86_64-apple-macos typedef:CP size=8 align=8
+expect arm64-apple-macos,x86_64-apple-macos typedef:CK size=4 align=1
+expect arm64-apple-macos,x86_64-apple-macos typedef:CK4 size=4 align=4
+expect arm64-apple-macos,x86_64-apple-macos object:cp size=16 align=8
+expect arm64-apple-macos,x86_64-apple-macos object:ck size=8 align=1
+expect arm64-apple-macos,x86_64-apple-macos object:ck4 size=8 align=4
+expect arm64-apple-macos,x86_64-apple-macos struct:S size=48 align=8 c=0 p=8 d=24 k=25 e=33 k4=36
+# x86_64-linux-gnu: GCC and Clang disagree; Clang gives struct:P size=8 align=8 c=0; struct:K size=4 align=1 i=0; typedef:CP size=8 align=8; typedef:CK size=4 align=1; typedef:CK4 size=4 align=4; object:cp size=16 align=8; object:ck size=8 align=1; object:ck4 size=8 align=4; struct:S size=48 align=8 c=0 p=8 d=24 k=25 e=33 k4=36
+# aarch64-linux-gnu: GCC and Clang disagree; Clang gives struct:P size=8 align=8 c=0; struct:K size=4 align=1 i=0; typedef:CP size=8 align=8; typedef:CK size=4 align=1; typedef:CK4 size=4 align=4; object:cp size=16 align=8; object:ck size=8 align=1; object:ck4 size=8 align=4; struct:S size=48 align=8 c=0 p=8 d=24 k=25 e=33 k4=36
+
+fixture qualified_arrays_members
+typedef A int aligned(2)
+typedef CA const:int aligned(2)
+typedef VB volatile:A
+struct S
+  char c
+  CA x[2]
+end
+struct V
+  char c
+  VB x[2][2]
+  char d
+  const:A y[2]
+  char e
+  CA z
+  char f
+  const:VB w
+end
+struct Z
+  char c
+  CA x[0]
+  char d
+end
+struct O
+  char c
+  CA x[1]
+end
+struct F
+  char c
+  CA x[]
+end
+struct G
+  char c
+  const:A x[]
+end
+union U
+  char c[5]
+  CA x[1]
+end
+expect x86_64-linux-gnu,aarch64-linux-gnu typedef:A size=4 align=2
+expect x86_64-linux-gnu,aarch64-linux-gnu typedef:CA size=4 align=2
+expect x86_64-linux-gnu,aarch64-linux-gnu typedef:VB size=4 align=2
+expect x86_64-linux-gnu,aarch64-linux-gnu struct:S size=12 align=4 c=0 x=4
+expect x86_64-linux-gnu,aarch64-linux-gnu struct:V size=44 align=4 c=0 x=4 d=20 y=22 e=30 z=32 f=36 w=38
+expect x86_64-linux-gnu,aarch64-linux-gnu struct:Z size=8 align=4 c=0 x=4 d=4
+expect x86_64-linux-gnu,aarch64-linux-gnu struct:O size=8 align=4 c=0 x=4
+expect x86_64-linux-gnu,aarch64-linux-gnu struct:F size=4 align=4 c=0 x=4
+expect x86_64-linux-gnu,aarch64-linux-gnu struct:G size=2 align=2 c=0 x=2
+expect x86_64-linux-gnu,aarch64-linux-gnu union:U size=8 align=4 c=0 x=0
+expect arm64-apple-macos,x86_64-apple-macos typedef:A size=4 align=2
+expect arm64-apple-macos,x86_64-apple-macos typedef:CA size=4 align=2
+expect arm64-apple-macos,x86_64-apple-macos typedef:VB size=4 align=2
+expect arm64-apple-macos,x86_64-apple-macos struct:S size=10 align=2 c=0 x=2
+expect arm64-apple-macos,x86_64-apple-macos struct:V size=40 align=2 c=0 x=2 d=18 y=20 e=28 z=30 f=34 w=36
+expect arm64-apple-macos,x86_64-apple-macos struct:Z size=4 align=2 c=0 x=2 d=2
+expect arm64-apple-macos,x86_64-apple-macos struct:O size=6 align=2 c=0 x=2
+expect arm64-apple-macos,x86_64-apple-macos struct:F size=2 align=2 c=0 x=2
+expect arm64-apple-macos,x86_64-apple-macos struct:G size=2 align=2 c=0 x=2
+expect arm64-apple-macos,x86_64-apple-macos union:U size=6 align=2 c=0 x=0
+# x86_64-linux-gnu: GCC and Clang disagree; Clang gives typedef:A size=4 align=2; typedef:CA size=4 align=2; typedef:VB size=4 align=2; struct:S size=10 align=2 c=0 x=2; struct:V size=40 align=2 c=0 x=2 d=18 y=20 e=28 z=30 f=34 w=36; struct:Z size=4 align=2 c=0 x=2 d=2; struct:O size=6 align=2 c=0 x=2; struct:F size=2 align=2 c=0 x=2; struct:G size=2 align=2 c=0 x=2; union:U size=6 align=2 c=0 x=0
+# aarch64-linux-gnu: GCC and Clang disagree; Clang gives typedef:A size=4 align=2; typedef:CA size=4 align=2; typedef:VB size=4 align=2; struct:S size=10 align=2 c=0 x=2; struct:V size=40 align=2 c=0 x=2 d=18 y=20 e=28 z=30 f=34 w=36; struct:Z size=4 align=2 c=0 x=2 d=2; struct:O size=6 align=2 c=0 x=2; struct:F size=2 align=2 c=0 x=2; struct:G size=2 align=2 c=0 x=2; union:U size=6 align=2 c=0 x=0
+
+fixture qualified_arrays_packed
+typedef CA const:int aligned(2)
+struct P packed
+  char c
+  CA x[2]
+  char d
+  CA y[2] aligned(2)
+end
+struct M
+  char c
+  CA x[2] packed
+  char d
+  CA y[2] packed aligned(2)
+  char e
+  CA z[2] aligned(2)
+  char f
+  CA w[2] aligned(8)
+end
+pack 1
+struct K1
+  char c
+  CA x[2]
+end
+pack 2
+struct K2
+  char c
+  CA x[2]
+  char d
+  CA y[2] aligned(8)
+end
+pack 4
+struct K4
+  char c
+  CA x[2]
+end
+pack
+struct N
+  char c
+  struct:K1 k1[2]
+  struct:K2 k2[2]
+  struct:K4 k4[2]
+  struct:P p[2]
+end
+expect x86_64-linux-gnu,aarch64-linux-gnu typedef:CA size=4 align=2
+expect x86_64-linux-gnu,aarch64-linux-gnu struct:P size=18 align=2 c=0 x=1 d=9 y=10
+expect x86_64-linux-gnu,aarch64-linux-gnu struct:M size=40 align=8 c=0 x=1 d=9 y=10 e=18 z=20 f=28 w=32
+expect x86_64-linux-gnu,aarch64-linux-gnu struct:K1 size=9 align=1 c=0 x=1
+expect x86_64-linux-gnu,aarch64-linux-gnu struct:K2 size=20 align=2 c=0 x=2 d=10 y=12
+expect x86_64-linux-gnu,aarch64-linux-gnu struct:K4 size=12 align=4 c=0 x=4
+expect x86_64-linux-gnu,aarch64-linux-gnu struct:N size=120 align=4 c=0 k1=1 k2=20 k4=60 p=84
+expect arm64-apple-macos,x86_64-apple-macos typedef:CA size=4 align=2
+expect arm64-apple-macos,x86_64-apple-macos struct:P size=18 align=2 c=0 x=1 d=9 y=10
+expect arm64-apple-macos,x86_64-apple-macos struct:M size=40 align=8 c=0 x=1 d=9 y=10 e=18 z=20 f=28 w=32
+expect arm64-apple-macos,x86_64-apple-macos struct:K1 size=9 align=1 c=0 x=1
+expect arm64-apple-macos,x86_64-apple-macos struct:K2 size=20 align=2 c=0 x=2 d=10 y=12
+expect arm64-apple-macos,x86_64-apple-macos struct:K4 size=10 align=2 c=0 x=2
+expect arm64-apple-macos,x86_64-apple-macos struct:N size=116 align=2 c=0 k1=1 k2=20 k4=60 p=80
+# x86_64-linux-gnu: GCC and Clang disagree; Clang gives typedef:CA size=4 align=2; struct:P size=18 align=2 c=0 x=1 d=9 y=10; struct:M size=40 align=8 c=0 x=1 d=9 y=10 e=18 z=20 f=28 w=32; struct:K1 size=9 align=1 c=0 x=1; struct:K2 size=20 align=2 c=0 x=2 d=10 y=12; struct:K4 size=10 align=2 c=0 x=2; struct:N size=116 align=2 c=0 k1=1 k2=20 k4=60 p=80
+# aarch64-linux-gnu: GCC and Clang disagree; Clang gives typedef:CA size=4 align=2; struct:P size=18 align=2 c=0 x=1 d=9 y=10; struct:M size=40 align=8 c=0 x=1 d=9 y=10 e=18 z=20 f=28 w=32; struct:K1 size=9 align=1 c=0 x=1; struct:K2 size=20 align=2 c=0 x=2 d=10 y=12; struct:K4 size=10 align=2 c=0 x=2; struct:N size=116 align=2 c=0 k1=1 k2=20 k4=60 p=80
+
+fixture qualified_arrays_of_arrays
+typedef A int aligned(2)
+typedef CA const:int aligned(2)
+typedef T[2] CA
+typedef U[2] const:A
+typedef W[2] A
+typedef T2[2] const:int aligned(2)
+typedef T8[2] const:int aligned(8)
+typedef I2[2] int aligned(2)
+typedef CI2 const:I2
+typedef T1[2] CA aligned(1)
+typedef U1[2] const:A aligned(1)
+object t T
+object t3[3] T
+object u U
+object u3[3] U
+object wc const:W
+object wc3[3] const:W
+object t2 T2
+object t23[3] T2
+object t8 T8
+object t83[3] T8
+object i23[3] I2
+object ic23[3] const:I2
+object ci23[3] CI2
+object t1 T1
+object t13[3] T1
+object u13[3] U1
+struct S
+  char c
+  T t
+  char d
+  U u
+  char e
+  T2 t2
+  char f
+  T2 t22[2]
+end
+expect x86_64-linux-gnu,aarch64-linux-gnu typedef:A size=4 align=2
+expect x86_64-linux-gnu,aarch64-linux-gnu typedef:CA size=4 align=2
+expect x86_64-linux-gnu,aarch64-linux-gnu typedef:T size=8 align=4
+expect x86_64-linux-gnu,aarch64-linux-gnu typedef:U size=8 align=2
+expect x86_64-linux-gnu,aarch64-linux-gnu typedef:W size=8 align=2
+expect x86_64-linux-gnu,aarch64-linux-gnu typedef:T2 size=8 align=2
+expect x86_64-linux-gnu,aarch64-linux-gnu typedef:T8 size=8 align=8
+expect x86_64-linux-gnu,aarch64-linux-gnu typedef:I2 size=8 align=2
+expect x86_64-linux-gnu,aarch64-linux-gnu typedef:CI2 size=8 align=2
+expect x86_64-linux-gnu,aarch64-linux-gnu typedef:T1 size=8 align=1
+expect x86_64-linux-gnu,aarch64-linux-gnu typedef:U1 size=8 align=1
+expect x86_64-linux-gnu,aarch64-linux-gnu object:t size=8 align=4
+expect x86_64-linux-gnu,aarch64-linux-gnu object:t3 size=24 align=4
+expect x86_64-linux-gnu,aarch64-linux-gnu object:u size=8 align=2
+expect x86_64-linux-gnu,aarch64-linux-gnu object:u3 size=24 align=2
+expect x86_64-linux-gnu,aarch64-linux-gnu object:wc size=8 align=2
+expect x86_64-linux-gnu,aarch64-linux-gnu object:wc3 size=24 align=2
+expect x86_64-linux-gnu,aarch64-linux-gnu object:t2 size=8 align=2
+expect x86_64-linux-gnu,aarch64-linux-gnu object:t23 size=24 align=4
+expect x86_64-linux-gnu,aarch64-linux-gnu object:t8 size=8 align=8
+expect x86_64-linux-gnu,aarch64-linux-gnu object:t83 size=24 align=4
+expect x86_64-linux-gnu,aarch64-linux-gnu object:i23 size=24 align=2
+expect x86_64-linux-gnu,aarch64-linux-gnu object:ic23 size=24 align=2
+expect x86_64-linux-gnu,aarch64-linux-gnu object:ci23 size=24 align=4
+expect x86_64-linux-gnu,aarch64-linux-gnu object:t1 size=8 align=1
+expect x86_64-linux-gnu,aarch64-linux-gnu object:t13 size=24 align=4
+expect x86_64-linux-gnu,aarch64-linux-gnu object:u13 size=24 align=2
+expect x86_64-linux-gnu,aarch64-linux-gnu struct:S size=52 align=4 c=0 t=4 d=12 u=14 e=22 t2=24 f=32 t22=36
+expect arm64-apple-macos,x86_64-apple-macos typedef:A size=4 align=2
+expect arm64-apple-macos,x86_64-apple-macos typedef:CA size=4 align=2
+expect arm64-apple-macos,x86_64-apple-macos typedef:T size=8 align=2
+expect arm64-apple-macos,x86_64-apple-macos typedef:U size=8 align=2
+expect arm64-apple-macos,x86_64-apple-macos typedef:W size=8 align=2
+expect arm64-apple-macos,x86_64-apple-macos typedef:T2 size=8 align=2
+expect arm64-apple-macos,x86_64-apple-macos typedef:T8 size=8 align=8
+expect arm64-apple-macos,x86_64-apple-macos typedef:I2 size=8 align=2
+expect arm64-apple-macos,x86_64-apple-macos typedef:CI2 size=8 align=2
+expect arm64-apple-macos,x86_64-apple-macos typedef:T1 size=8 align=1
+expect arm64-apple-macos,x86_64-apple-macos typedef:U1 size=8 align=1
+expect arm64-apple-macos,x86_64-apple-macos object:t size=8 align=2
+expect arm64-apple-macos,x86_64-apple-macos object:t3 size=24 align=2
+expect arm64-apple-macos,x86_64-apple-macos object:u size=8 align=2
+expect arm64-apple-macos,x86_64-apple-macos object:u3 size=24 align=2
+expect arm64-apple-macos,x86_64-apple-macos object:wc size=8 align=2
+expect arm64-apple-macos,x86_64-apple-macos object:wc3 size=24 align=2
+expect arm64-apple-macos,x86_64-apple-macos object:t2 size=8 align=2
+expect arm64-apple-macos,x86_64-apple-macos object:t23 size=24 align=2
+expect arm64-apple-macos,x86_64-apple-macos object:t8 size=8 align=8
+expect arm64-apple-macos,x86_64-apple-macos object:t83 size=24 align=8
+expect arm64-apple-macos,x86_64-apple-macos object:i23 size=24 align=2
+expect arm64-apple-macos,x86_64-apple-macos object:ic23 size=24 align=2
+expect arm64-apple-macos,x86_64-apple-macos object:ci23 size=24 align=2
+expect arm64-apple-macos,x86_64-apple-macos object:t1 size=8 align=1
+expect arm64-apple-macos,x86_64-apple-macos object:t13 size=24 align=1
+expect arm64-apple-macos,x86_64-apple-macos object:u13 size=24 align=1
+expect arm64-apple-macos,x86_64-apple-macos struct:S size=48 align=2 c=0 t=2 d=10 u=12 e=20 t2=22 f=30 t22=32
+# x86_64-linux-gnu: GCC and Clang disagree; Clang gives typedef:A size=4 align=2; typedef:CA size=4 align=2; typedef:T size=8 align=2; typedef:U size=8 align=2; typedef:W size=8 align=2; typedef:T2 size=8 align=2; typedef:T8 size=8 align=8; typedef:I2 size=8 align=2; typedef:CI2 size=8 align=2; typedef:T1 size=8 align=1; typedef:U1 size=8 align=1; object:t size=8 align=2; object:t3 size=24 align=2; object:u size=8 align=2; object:u3 size=24 align=2; object:wc size=8 align=2; object:wc3 size=24 align=2; object:t2 size=8 align=2; object:t23 size=24 align=2; object:t8 size=8 align=8; object:t83 size=24 align=8; object:i23 size=24 align=2; object:ic23 size=24 align=2; object:ci23 size=24 align=2; object:t1 size=8 align=1; object:t13 size=24 align=1; object:u13 size=24 align=1; struct:S size=48 align=2 c=0 t=2 d=10 u=12 e=20 t2=22 f=30 t22=32
+# aarch64-linux-gnu: GCC and Clang disagree; Clang gives typedef:A size=4 align=2; typedef:CA size=4 align=2; typedef:T size=8 align=2; typedef:U size=8 align=2; typedef:W size=8 align=2; typedef:T2 size=8 align=2; typedef:T8 size=8 align=8; typedef:I2 size=8 align=2; typedef:CI2 size=8 align=2; typedef:T1 size=8 align=1; typedef:U1 size=8 align=1; object:t size=8 align=2; object:t3 size=24 align=2; object:u size=8 align=2; object:u3 size=24 align=2; object:wc size=8 align=2; object:wc3 size=24 align=2; object:t2 size=8 align=2; object:t23 size=24 align=2; object:t8 size=8 align=8; object:t83 size=24 align=8; object:i23 size=24 align=2; object:ic23 size=24 align=2; object:ci23 size=24 align=2; object:t1 size=8 align=1; object:t13 size=24 align=1; object:u13 size=24 align=1; struct:S size=48 align=2 c=0 t=2 d=10 u=12 e=20 t2=22 f=30 t22=32
+
+fixture qualified_array_typedef_qualified
+typedef T[2] const:int aligned(2)
+typedef T8[2] const:int aligned(8)
+typedef I[2] int aligned(2)
+typedef VT volatile:T
+typedef VT1 volatile:T aligned(1)
+typedef CI const:I
+object t const:T
+object vt volatile:T
+object cvt const:volatile:T
+object vt8 volatile:T8
+object ci const:I
+object cvi const:volatile:I
+object vci volatile:CI
+object v VT
+object v1 VT1
+object v2[2] VT
+object v12[2] VT1
+struct S
+  char c
+  volatile:T x
+  char d
+  const:T y
+  char e
+  VT z[2]
+end
+expect x86_64-linux-gnu,aarch64-linux-gnu typedef:T size=8 align=2
+expect x86_64-linux-gnu,aarch64-linux-gnu typedef:T8 size=8 align=8
+expect x86_64-linux-gnu,aarch64-linux-gnu typedef:I size=8 align=2
+expect x86_64-linux-gnu,aarch64-linux-gnu typedef:VT size=8 align=4
+expect x86_64-linux-gnu,aarch64-linux-gnu typedef:VT1 size=8 align=1
+expect x86_64-linux-gnu,aarch64-linux-gnu typedef:CI size=8 align=2
+expect x86_64-linux-gnu,aarch64-linux-gnu object:t size=8 align=2
+expect x86_64-linux-gnu,aarch64-linux-gnu object:vt size=8 align=4
+expect x86_64-linux-gnu,aarch64-linux-gnu object:cvt size=8 align=4
+expect x86_64-linux-gnu,aarch64-linux-gnu object:vt8 size=8 align=4
+expect x86_64-linux-gnu,aarch64-linux-gnu object:ci size=8 align=2
+expect x86_64-linux-gnu,aarch64-linux-gnu object:cvi size=8 align=2
+expect x86_64-linux-gnu,aarch64-linux-gnu object:vci size=8 align=4
+expect x86_64-linux-gnu,aarch64-linux-gnu object:v size=8 align=4
+expect x86_64-linux-gnu,aarch64-linux-gnu object:v1 size=8 align=1
+expect x86_64-linux-gnu,aarch64-linux-gnu object:v2 size=16 align=4
+expect x86_64-linux-gnu,aarch64-linux-gnu object:v12 size=16 align=4
+expect x86_64-linux-gnu,aarch64-linux-gnu struct:S size=40 align=4 c=0 x=4 d=12 y=14 e=22 z=24
+expect arm64-apple-macos,x86_64-apple-macos typedef:T size=8 align=2
+expect arm64-apple-macos,x86_64-apple-macos typedef:T8 size=8 align=8
+expect arm64-apple-macos,x86_64-apple-macos typedef:I size=8 align=2
+expect arm64-apple-macos,x86_64-apple-macos typedef:VT size=8 align=2
+expect arm64-apple-macos,x86_64-apple-macos typedef:VT1 size=8 align=1
+expect arm64-apple-macos,x86_64-apple-macos typedef:CI size=8 align=2
+expect arm64-apple-macos,x86_64-apple-macos object:t size=8 align=2
+expect arm64-apple-macos,x86_64-apple-macos object:vt size=8 align=2
+expect arm64-apple-macos,x86_64-apple-macos object:cvt size=8 align=2
+expect arm64-apple-macos,x86_64-apple-macos object:vt8 size=8 align=8
+expect arm64-apple-macos,x86_64-apple-macos object:ci size=8 align=2
+expect arm64-apple-macos,x86_64-apple-macos object:cvi size=8 align=2
+expect arm64-apple-macos,x86_64-apple-macos object:vci size=8 align=2
+expect arm64-apple-macos,x86_64-apple-macos object:v size=8 align=2
+expect arm64-apple-macos,x86_64-apple-macos object:v1 size=8 align=1
+expect arm64-apple-macos,x86_64-apple-macos object:v2 size=16 align=2
+expect arm64-apple-macos,x86_64-apple-macos object:v12 size=16 align=1
+expect arm64-apple-macos,x86_64-apple-macos struct:S size=38 align=2 c=0 x=2 d=10 y=12 e=20 z=22
+# x86_64-linux-gnu: GCC and Clang disagree; Clang gives typedef:T size=8 align=2; typedef:T8 size=8 align=8; typedef:I size=8 align=2; typedef:VT size=8 align=2; typedef:VT1 size=8 align=1; typedef:CI size=8 align=2; object:t size=8 align=2; object:vt size=8 align=2; object:cvt size=8 align=2; object:vt8 size=8 align=8; object:ci size=8 align=2; object:cvi size=8 align=2; object:vci size=8 align=2; object:v size=8 align=2; object:v1 size=8 align=1; object:v2 size=16 align=2; object:v12 size=16 align=1; struct:S size=38 align=2 c=0 x=2 d=10 y=12 e=20 z=22
+# aarch64-linux-gnu: GCC and Clang disagree; Clang gives typedef:T size=8 align=2; typedef:T8 size=8 align=8; typedef:I size=8 align=2; typedef:VT size=8 align=2; typedef:VT1 size=8 align=1; typedef:CI size=8 align=2; object:t size=8 align=2; object:vt size=8 align=2; object:cvt size=8 align=2; object:vt8 size=8 align=8; object:ci size=8 align=2; object:cvi size=8 align=2; object:vci size=8 align=2; object:v size=8 align=2; object:v1 size=8 align=1; object:v2 size=16 align=2; object:v12 size=16 align=1; struct:S size=38 align=2 c=0 x=2 d=10 y=12 e=20 z=22
+
+fixture qualified_arrays_rounded
+typedef T[15] const:char aligned(16)
+typedef I[5] volatile:int aligned(16)
+typedef J[2] I aligned(4)
+typedef L[2] I aligned(32)
+object t0[0] T
+object t1[1] T
+object t2[2] T
+object t16[16] T
+object t17[17] T
+object i2[2] I
+object i23[2][3] I
+object j3[3] J
+object l3[3] L
+object l L
+struct S
+  char c
+  I x[2]
+  char d
+end
+struct P packed
+  char c
+  I x[2]
+  char d
+end
+struct F
+  char c
+  I x[]
+end
+union U
+  char c
+  I x[2]
+end
+pack 4
+struct K
+  char c
+  I x[2]
+  char d
+end
+expect x86_64-linux-gnu,aarch64-linux-gnu typedef:T size=15 align=16
+expect x86_64-linux-gnu,aarch64-linux-gnu typedef:I size=20 align=16
+expect x86_64-linux-gnu,aarch64-linux-gnu typedef:J size=40 align=4
+expect x86_64-linux-gnu,aarch64-linux-gnu typedef:L size=40 align=32
+expect x86_64-linux-gnu,aarch64-linux-gnu object:t0 size=0 align=1
+expect x86_64-linux-gnu,aarch64-linux-gnu object:t1 size=15 align=1
+expect x86_64-linux-gnu,aarch64-linux-gnu object:t2 size=30 align=1
+expect x86_64-linux-gnu,aarch64-linux-gnu object:t16 size=240 align=1
+expect x86_64-linux-gnu,aarch64-linux-gnu object:t17 size=255 align=1
+expect x86_64-linux-gnu,aarch64-linux-gnu object:i2 size=40 align=4
+expect x86_64-linux-gnu,aarch64-linux-gnu object:i23 size=120 align=4
+expect x86_64-linux-gnu,aarch64-linux-gnu object:j3 size=120 align=4
+expect x86_64-linux-gnu,aarch64-linux-gnu object:l3 size=120 align=4
+expect x86_64-linux-gnu,aarch64-linux-gnu object:l size=40 align=32
+expect x86_64-linux-gnu,aarch64-linux-gnu struct:S size=48 align=4 c=0 x=4 d=44
+expect x86_64-linux-gnu,aarch64-linux-gnu struct:P size=42 align=1 c=0 x=1 d=41
+expect x86_64-linux-gnu,aarch64-linux-gnu struct:F size=4 align=4 c=0 x=4
+expect x86_64-linux-gnu,aarch64-linux-gnu union:U size=40 align=4 c=0 x=0
+expect x86_64-linux-gnu,aarch64-linux-gnu struct:K size=48 align=4 c=0 x=4 d=44
+expect arm64-apple-macos,x86_64-apple-macos typedef:T size=15 align=16
+expect arm64-apple-macos,x86_64-apple-macos typedef:I size=20 align=16
+expect arm64-apple-macos,x86_64-apple-macos typedef:J size=48 align=4
+expect arm64-apple-macos,x86_64-apple-macos typedef:L size=48 align=32
+expect arm64-apple-macos,x86_64-apple-macos object:t0 size=0 align=16
+expect arm64-apple-macos,x86_64-apple-macos object:t1 size=16 align=16
+expect arm64-apple-macos,x86_64-apple-macos object:t2 size=32 align=16
+expect arm64-apple-macos,x86_64-apple-macos object:t16 size=240 align=16
+expect arm64-apple-macos,x86_64-apple-macos object:t17 size=256 align=16
+expect arm64-apple-macos,x86_64-apple-macos object:i2 size=48 align=16
+expect arm64-apple-macos,x86_64-apple-macos object:i23 size=128 align=16
+expect arm64-apple-macos,x86_64-apple-macos object:j3 size=144 align=4
+expect arm64-apple-macos,x86_64-apple-macos object:l3 size=160 align=32
+expect arm64-apple-macos,x86_64-apple-macos object:l size=48 align=32
+expect arm64-apple-macos,x86_64-apple-macos struct:S size=80 align=16 c=0 x=16 d=64
+expect arm64-apple-macos,x86_64-apple-macos struct:P size=50 align=1 c=0 x=1 d=49
+expect arm64-apple-macos,x86_64-apple-macos struct:F size=16 align=16 c=0 x=16
+expect arm64-apple-macos,x86_64-apple-macos union:U size=48 align=16 c=0 x=0
+expect arm64-apple-macos,x86_64-apple-macos struct:K size=56 align=4 c=0 x=4 d=52
+# x86_64-linux-gnu: GCC and Clang disagree; Clang gives typedef:T size=15 align=16; typedef:I size=20 align=16; typedef:J size=48 align=4; typedef:L size=48 align=32; object:t0 size=0 align=16; object:t1 size=16 align=16; object:t2 size=32 align=16; object:t16 size=240 align=16; object:t17 size=256 align=16; object:i2 size=48 align=16; object:i23 size=128 align=16; object:j3 size=144 align=4; object:l3 size=160 align=32; object:l size=48 align=32; struct:S size=80 align=16 c=0 x=16 d=64; struct:P size=50 align=1 c=0 x=1 d=49; struct:F size=16 align=16 c=0 x=16; union:U size=48 align=16 c=0 x=0; struct:K size=56 align=4 c=0 x=4 d=52
+# aarch64-linux-gnu: GCC and Clang disagree; Clang gives typedef:T size=15 align=16; typedef:I size=20 align=16; typedef:J size=48 align=4; typedef:L size=48 align=32; object:t0 size=0 align=16; object:t1 size=16 align=16; object:t2 size=32 align=16; object:t16 size=240 align=16; object:t17 size=256 align=16; object:i2 size=48 align=16; object:i23 size=128 align=16; object:j3 size=144 align=4; object:l3 size=160 align=32; object:l size=48 align=32; struct:S size=80 align=16 c=0 x=16 d=64; struct:P size=50 align=1 c=0 x=1 d=49; struct:F size=16 align=16 c=0 x=16; union:U size=48 align=16 c=0 x=0; struct:K size=56 align=4 c=0 x=4 d=52
+
+fixture qualified_arrays_atomic
+arrays clang
+typedef Q const:atomic:int aligned(2)
+typedef T[2] const:atomic:int aligned(2)
+object q[2] Q
+object t T
+object t2[2] T
+object vt volatile:T
+struct S
+  char c
+  Q x[2]
+  char d
+  T y[2]
+end
+expect x86_64-linux-gnu,aarch64-linux-gnu,arm64-apple-macos,x86_64-apple-macos typedef:Q size=4 align=2
+expect x86_64-linux-gnu,aarch64-linux-gnu,arm64-apple-macos,x86_64-apple-macos typedef:T size=8 align=2
+expect x86_64-linux-gnu,aarch64-linux-gnu,arm64-apple-macos,x86_64-apple-macos object:q size=8 align=2
+expect x86_64-linux-gnu,aarch64-linux-gnu,arm64-apple-macos,x86_64-apple-macos object:t size=8 align=2
+expect x86_64-linux-gnu,aarch64-linux-gnu,arm64-apple-macos,x86_64-apple-macos object:t2 size=16 align=2
+expect x86_64-linux-gnu,aarch64-linux-gnu,arm64-apple-macos,x86_64-apple-macos object:vt size=8 align=2
+expect x86_64-linux-gnu,aarch64-linux-gnu,arm64-apple-macos,x86_64-apple-macos struct:S size=28 align=2 c=0 x=2 d=10 y=12
+# x86_64-linux-gnu: GCC and Clang disagree; GCC gives typedef:Q size=4 align=2; typedef:T size=8 align=2; object:q size=8 align=4; object:t size=8 align=2; object:t2 size=16 align=4; object:vt size=8 align=4; struct:S size=32 align=4 c=0 x=4 d=12 y=16
+# aarch64-linux-gnu: GCC and Clang disagree; GCC gives typedef:Q size=4 align=2; typedef:T size=8 align=2; object:q size=8 align=4; object:t size=8 align=2; object:t2 size=16 align=4; object:vt size=8 align=4; struct:S size=32 align=4 c=0 x=4 d=12 y=16

@@ -366,10 +366,7 @@ compositeArray(TypeTable *tt, const Type *a, const Type *b, QualType wholeA, Qua
   if (rankA >= rankB && elem.isA)
     return (Composite){wholeA, true, false};
   const Type *pick = rankB >= rankA ? b : a;
-  QualType array = pick->u.array.bound == ARRAY_BOUND_VARIABLE
-      ? (QualType){TypeTable_vlaForm(tt, pick, elem.type), 0}
-      : TypeTable_array(tt, elem.type, pick->u.array.bound, pick->u.array.size, NULL);
-  return (Composite){array, false, false};
+  return (Composite){{TypeTable_arrayForm(tt, pick, elem.type), 0}, false, false};
 }
 
 /// \param tt The table.

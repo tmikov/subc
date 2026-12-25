@@ -62,6 +62,11 @@ typedef struct Type {
       uint64_t byteSize;
       /// Its alignment in bytes, for the same arrays.
       unsigned byteAlign;
+      /// Whether the array leaves out the alignment that an `aligned` typedef gave its elements,
+      /// so that it is aligned as their type without it (see TypeTable_declaredArray()). Only of
+      /// an array whose element's canonical type is TY_ALIGNED, with another alignment than the
+      /// type under it.
+      bool elemAlignLeftOut;
     } array;
     /// TY_FUNCTION.
     struct {
@@ -257,12 +262,21 @@ Type *TypeTable_allocType(TypeTable *tt, TypeKind kind);
 const Type *TypeTable_alignedType(TypeTable *tt, const Type *underlying, unsigned align);
 
 /// \param tt The table.
-/// \param vla A variable length array type.
+/// \param array An array type.
 /// \param elem An element type.
-/// \return the form of \p vla with the element \p elem: the same variable length array, with
-///   its size expression, of another element type; unique per array and element. It is \p vla
-///   itself if \p elem is its element.
-const Type *TypeTable_vlaForm(TypeTable *tt, const Type *vla, QualType elem);
+/// \return the form of \p array with the element \p elem: an array of the same bound, that leaves
+///   out the alignment an `aligned` typedef gave its elements if \p array does. The form of a
+///   variable length array is the same array, with its size expression, of another element type.
+///   The form is unique per array and element, and \p array itself if \p elem is its element.
+const Type *TypeTable_arrayForm(TypeTable *tt, const Type *array, QualType elem);
+
+/// \param t A canonical type, unqualified: a complete object type or an array of unknown bound.
+/// \return its alignment in bytes.
+unsigned Type_canonAlign(const Type *t);
+
+/// \param t A canonical type, unqualified.
+/// \return whether it is a complete object type.
+bool Type_canonIsComplete(const Type *t);
 
 /// For tests: make every type that the table makes unique by its structure share one key of
 /// TypeTable::unique_, so that every lookup compares structures (see sameStructure() in

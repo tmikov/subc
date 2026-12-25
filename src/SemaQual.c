@@ -56,7 +56,7 @@ QualType Sema_qualifiedType(
     restrictLoc = w->loc;
   }
   if (!(quals & QUAL_RESTRICT))
-    return QualType_withQuals(t, quals);
+    return TypeTable_declaredQualified(s->types, t, quals);
   bool pointer = QualType_kind(t) == TY_POINTER;
   QualType shown = !pointer ? t : pointee ? *pointee : PointerType_pointeeAsWritten(t);
   if (pointer && QualType_kind(shown) != TY_FUNCTION)
@@ -66,5 +66,5 @@ QualType Sema_qualifiedType(
         s, restrictLoc, "pointer to function type %T may not be 'restrict' qualified", shown);
   else
     Sema_error(s, restrictLoc, "restrict requires a pointer or reference (%T is invalid)", shown);
-  return QualType_withQuals(t, quals & ~(unsigned)QUAL_RESTRICT);
+  return TypeTable_declaredQualified(s->types, t, quals & ~(unsigned)QUAL_RESTRICT);
 }

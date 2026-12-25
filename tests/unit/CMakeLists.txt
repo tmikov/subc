@@ -99,6 +99,7 @@ add_executable(all_tests
     test_parse_expr_forms.c
     test_parse_atomic.c
     test_sema_const.c
+    test_type_size.c
     test_type_size_limit.c
     test_testsourcemgr.c
     test_typed_ptr_vector.c
@@ -190,6 +191,7 @@ add_test(NAME float_conv COMMAND all_tests float_conv)
 add_test(NAME float_format COMMAND all_tests float_format)
 add_test(NAME float_env COMMAND all_tests float_env)
 add_test(NAME float_literal COMMAND all_tests float_literal)
+add_test(NAME type_size COMMAND all_tests type_size)
 add_test(NAME type_size_limit COMMAND all_tests type_size_limit)
 add_test(NAME record_layout COMMAND all_tests record_layout)
 add_test(NAME pragma_pack COMMAND all_tests pragma_pack)

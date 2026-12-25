@@ -23,9 +23,7 @@ enum ArraySizeState {
 
 static unsigned arraySizeState(const Type *t);
 
-/// \param t A canonical type, unqualified.
-/// \return whether it is a complete object type.
-static bool typeIsComplete(const Type *t) {
+bool Type_canonIsComplete(const Type *t) {
   switch (t->kind) {
   case TY_VOID:
   case TY_FUNCTION:
@@ -37,23 +35,23 @@ static bool typeIsComplete(const Type *t) {
     unsigned state = arraySizeState(t);
     if (state == ARRAY_SIZE_KNOWN || state == ARRAY_SIZE_TOO_LARGE)
       return true;
-    return typeIsComplete(t->u.array.elem.type->canon.type);
+    return Type_canonIsComplete(t->u.array.elem.type->canon.type);
   }
   case TY_STRUCT:
   case TY_UNION:
   case TY_ENUM:
     return t->u.tag.complete;
   case TY_ATOMIC:
-    return typeIsComplete(t->u.atomic.value.type->canon.type);
+    return Type_canonIsComplete(t->u.atomic.value.type->canon.type);
   case TY_ALIGNED:
-    return typeIsComplete(t->u.aligned.underlying);
+    return Type_canonIsComplete(t->u.aligned.underlying);
   default:
     return true;
   }
 }
 
 bool QualType_isComplete(QualType t) {
-  return typeIsComplete(t.type->canon.type);
+  return Type_canonIsComplete(t.type->canon.type);
 }
 
 static bool typeIsTooLarge(const Type *t);
@@ -90,7 +88,7 @@ static unsigned arraySizeState(const Type *t) {
     }
     elemSize = elem->u.array.byteSize;
   } else {
-    if (!typeIsComplete(elem))
+    if (!Type_canonIsComplete(elem))
       return ARRAY_SIZE_UNKNOWN;
     if (typeIsTooLarge(elem)) {
       a->u.array.sizeState = ARRAY_SIZE_TOO_LARGE;
@@ -124,7 +122,7 @@ static bool typeHasConstantSize(const Type *t) {
     unsigned state = arraySizeState(t);
     return state == ARRAY_SIZE_KNOWN || state == ARRAY_SIZE_TOO_LARGE;
   }
-  return typeIsComplete(t);
+  return Type_canonIsComplete(t);
 }
 
 bool QualType_hasConstantSize(QualType t) {
@@ -146,7 +144,7 @@ static uint64_t typeSize(const Type *t) {
   case TY_ALIGNED:
     return typeSize(t->u.aligned.underlying);
   default:
-    assert(typeIsComplete(t) && "the type is not a complete object type");
+    assert(Type_canonIsComplete(t) && "the type is not a complete object type");
     return t->size;
   }
 }
@@ -184,8 +182,6 @@ uint64_t QualType_sizeOf(QualType t) {
   return typeSize(t.type->canon.type);
 }
 
-static unsigned typeAlign(const Type *t);
-
 /// \param t A canonical type, unqualified: the element type of an array.
 /// \return the alignment in bytes of the elements (see QualType_elementAlignOf()).
 static unsigned elementAlign(const Type *t) {
@@ -196,37 +192,38 @@ static unsigned elementAlign(const Type *t) {
           t->u.atomic.target,
           typeSize(value),
           value->u.aligned.align,
-          typeAlign(value->u.aligned.underlying));
+          Type_canonAlign(value->u.aligned.underlying));
   }
-  return typeAlign(t);
+  return Type_canonAlign(t);
 }
 
 /// \param t A canonical array type, unqualified, of complete elements.
-/// \return its alignment in bytes: that of its elements.
+/// \return its alignment in bytes: that of its elements, without what an `aligned` typedef gave
+///   them if the array leaves that out.
 static unsigned arrayAlign(const Type *t) {
-  return elementAlign(t->u.array.elem.type->canon.type);
+  const Type *elem = t->u.array.elem.type->canon.type;
+  return t->u.array.elemAlignLeftOut ? Type_canonAlign(elem->u.aligned.underlying)
+                                     : elementAlign(elem);
 }
 
-/// \param t A canonical type, unqualified: a complete object type or an array of unknown bound.
-/// \return its alignment in bytes.
-static unsigned typeAlign(const Type *t) {
+unsigned Type_canonAlign(const Type *t) {
   switch (t->kind) {
   case TY_ARRAY:
     return t->u.array.sizeState == ARRAY_SIZE_KNOWN ? t->u.array.byteAlign : arrayAlign(t);
   case TY_ATOMIC: {
     const Type *value = t->u.atomic.value.type->canon.type;
-    return AtomicType_alignFrom(t->u.atomic.target, typeSize(value), typeAlign(value));
+    return AtomicType_alignFrom(t->u.atomic.target, typeSize(value), Type_canonAlign(value));
   }
   case TY_ALIGNED:
     return t->u.aligned.align;
   default:
-    assert(typeIsComplete(t) && "the type is not a complete object type");
+    assert(Type_canonIsComplete(t) && "the type is not a complete object type");
     return t->align;
   }
 }
 
 unsigned QualType_alignOf(QualType t) {
-  return typeAlign(t.type->canon.type);
+  return Type_canonAlign(t.type->canon.type);
 }
 
 unsigned QualType_elementAlignOf(QualType t) {

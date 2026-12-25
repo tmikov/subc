@@ -77,7 +77,8 @@ static bool sameStructure(const Type *a, const Type *b) {
   case TY_ARRAY:
     return QualType_equals(a->u.array.elem, b->u.array.elem) &&
         a->u.array.bound == b->u.array.bound && a->u.array.size == b->u.array.size &&
-        a->u.array.vlaOrigin == b->u.array.vlaOrigin;
+        a->u.array.vlaOrigin == b->u.array.vlaOrigin &&
+        a->u.array.elemAlignLeftOut == b->u.array.elemAlignLeftOut;
   case TY_FUNCTION:
     if (!QualType_equals(a->u.function.ret, b->u.function.ret) ||
         a->u.function.count != b->u.function.count ||
@@ -151,7 +152,17 @@ const Type *TypeTable_alignedType(TypeTable *tt, const Type *underlying, unsigne
 static uintptr_t arrayKey(const TypeTable *tt, const Type *t) {
   uint64_t h = hashQualType(hashMix(0, TY_ARRAY), t->u.array.elem);
   h = hashMix(hashMix(h, t->u.array.bound), t->u.array.size);
+  h = hashMix(h, t->u.array.elemAlignLeftOut);
   return hashKey(tt, hashMix(h, (uint64_t)(uintptr_t)t->u.array.vlaOrigin));
+}
+
+/// \param elem The element type of an array.
+/// \return whether an `aligned` typedef gave it an alignment that an array of it can leave out
+///   (see Type::u.array.elemAlignLeftOut).
+static bool hasAlignToLeaveOut(QualType elem) {
+  const Type *c = elem.type->canon.type;
+  return c->kind == TY_ALIGNED && Type_canonIsComplete(c) &&
+      Type_canonAlign(c->u.aligned.underlying) != c->u.aligned.align;
 }
 
 /// Make an array type.
@@ -163,6 +174,8 @@ static uintptr_t arrayKey(const TypeTable *tt, const Type *t) {
 /// \param sizeExpr The size expression of an ARRAY_BOUND_VARIABLE array.
 /// \param vlaOrigin For ARRAY_BOUND_VARIABLE: NULL to make a new variable length array, or the
 ///   one this is a form of, to find or make that form.
+/// \param elemAlignLeftOut Whether to leave out the alignment an `aligned` typedef gave \p elem,
+///   if one did.
 /// \return the array type.
 static const Type *makeArray(
     TypeTable *tt,
@@ -170,7 +183,9 @@ static const Type *makeArray(
     ArrayBound bound,
     uint64_t size,
     const void *sizeExpr,
-    const Type *vlaOrigin) {
+    const Type *vlaOrigin,
+    bool elemAlignLeftOut) {
+  elemAlignLeftOut = elemAlignLeftOut && hasAlignToLeaveOut(elem);
   Type probe;
   memset(&probe, 0, sizeof(probe));
   probe.kind = TY_ARRAY;
@@ -180,6 +195,7 @@ static const Type *makeArray(
   probe.u.array.size = bound == ARRAY_BOUND_CONSTANT ? size : 0;
   probe.u.array.sizeExpr = bound == ARRAY_BOUND_VARIABLE ? sizeExpr : NULL;
   probe.u.array.vlaOrigin = vlaOrigin;
+  probe.u.array.elemAlignLeftOut = elemAlignLeftOut;
   probe.variablyModified = bound == ARRAY_BOUND_VARIABLE || QualType_isVariablyModified(elem);
 
   if (bound == ARRAY_BOUND_VARIABLE && !vlaOrigin) {
@@ -195,7 +211,7 @@ static const Type *makeArray(
     entry->value = t;
     QualType canonElem = QualType_canonical(elem);
     if (!QualType_equals(canonElem, elem))
-      t->canon = (QualType){makeArray(tt, canonElem, bound, 0, sizeExpr, t), 0};
+      t->canon = (QualType){makeArray(tt, canonElem, bound, 0, sizeExpr, t, elemAlignLeftOut), 0};
     return t;
   }
 
@@ -205,7 +221,8 @@ static const Type *makeArray(
     return found;
   QualType canonElem = QualType_canonical(elem);
   if (!QualType_equals(canonElem, elem))
-    probe.canon = (QualType){makeArray(tt, canonElem, bound, size, sizeExpr, vlaOrigin), 0};
+    probe.canon =
+        (QualType){makeArray(tt, canonElem, bound, size, sizeExpr, vlaOrigin, elemAlignLeftOut), 0};
   return TypeTable_insertUnique(tt, key, &probe);
 }
 
@@ -213,14 +230,7 @@ static const Type *makeArray(
 /// \param quals Qualifiers.
 /// \return the array type of the element of \p t with \p quals added.
 static const Type *qualifyArray(const Type *t, unsigned quals) {
-  const Type *origin = t->u.array.bound == ARRAY_BOUND_VARIABLE ? t->u.array.vlaOrigin : NULL;
-  return makeArray(
-      t->u.array.table,
-      QualType_withQuals(t->u.array.elem, quals),
-      t->u.array.bound,
-      t->u.array.size,
-      t->u.array.sizeExpr,
-      origin);
+  return TypeTable_arrayForm(t->u.array.table, t, QualType_withQuals(t->u.array.elem, quals));
 }
 
 QualType QualType_withQuals(QualType t, unsigned quals) {
@@ -247,7 +257,18 @@ bool QualType_equals(QualType a, QualType b) {
 }
 
 bool QualType_isSame(QualType a, QualType b) {
-  return QualType_equals(QualType_canonical(a), QualType_canonical(b));
+  a = QualType_canonical(a);
+  b = QualType_canonical(b);
+  // Whether an array leaves out the alignment of its elements makes it no other type.
+  while (!QualType_equals(a, b) && a.type->kind == TY_ARRAY && b.type->kind == TY_ARRAY) {
+    if (a.type->u.array.bound != b.type->u.array.bound ||
+        a.type->u.array.size != b.type->u.array.size ||
+        a.type->u.array.vlaOrigin != b.type->u.array.vlaOrigin)
+      return false;
+    a = a.type->u.array.elem;
+    b = b.type->u.array.elem;
+  }
+  return QualType_equals(a, b);
 }
 
 bool QualType_isSameUnqualified(QualType a, QualType b) {
@@ -370,10 +391,16 @@ QualType TypeTable_blockPointer(TypeTable *tt, QualType pointee) {
   return makePointer(tt, TY_BLOCK_POINTER, pointee);
 }
 
-const Type *TypeTable_vlaForm(TypeTable *tt, const Type *vla, QualType elem) {
-  assert(vla->kind == TY_ARRAY && vla->u.array.bound == ARRAY_BOUND_VARIABLE && "not a VLA");
+const Type *TypeTable_arrayForm(TypeTable *tt, const Type *array, QualType elem) {
+  assert(array->kind == TY_ARRAY && "not an array type");
   return makeArray(
-      tt, elem, ARRAY_BOUND_VARIABLE, 0, vla->u.array.sizeExpr, vla->u.array.vlaOrigin);
+      tt,
+      elem,
+      array->u.array.bound,
+      array->u.array.size,
+      array->u.array.sizeExpr,
+      array->u.array.vlaOrigin,
+      array->u.array.elemAlignLeftOut);
 }
 
 QualType TypeTable_array(
@@ -382,7 +409,7 @@ QualType TypeTable_array(
     ArrayBound bound,
     uint64_t size,
     const void *sizeExpr) {
-  return (QualType){makeArray(tt, elem, bound, size, sizeExpr, NULL), 0};
+  return (QualType){makeArray(tt, elem, bound, size, sizeExpr, NULL, false), 0};
 }
 
 QualType TypeTable_paramType(TypeTable *tt, QualType t, unsigned bracketQuals, bool bracketAtomic) {
@@ -541,6 +568,116 @@ QualType TypeTable_typeofExpr(TypeTable *tt, QualType underlying, const char *te
   t->u.typeof_.exprText = text;
   t->canon = QualType_canonical(underlying);
   return (QualType){t, 0};
+}
+
+/// \param t An array type of constant size, not too large.
+/// \return whether its size is no multiple of the alignment an `aligned` typedef gave it, if one
+///   did.
+static bool isOffItsAlign(QualType t) {
+  unsigned align = QualType_alignedAttr(t);
+  return align != 0 && QualType_sizeOf(t) % align != 0;
+}
+
+/// \param t An array type as a declaration names it.
+/// \return whether GCC refuses an array of \p t although the typedef that names it includes a
+///   qualifier: the qualifiers were first added to an array type whose size is no multiple of its
+///   alignment, as `const A` is where `A` is an `int[3]` aligned to 8. GCC accepts it, to leave the
+///   alignment out, if the innermost elements are written with a typedef, or if no typedef names
+///   the qualified type, only `__typeof__`.
+static bool isRefusedQualifiedElement(QualType t) {
+  QualType inner = {t.type, 0};
+  while (QualType_kind(inner) == TY_ARRAY)
+    inner = ArrayType_elementAsWritten(inner);
+  while (inner.type->kind == TY_TYPEOF)
+    inner = Type_namedType(inner.type);
+  if (inner.type->canon.type != inner.type)
+    return false;
+  bool byTypedef = false;
+  for (const Type *s = t.type; Type_isNamingSugar(s); s = Type_namedType(s).type) {
+    byTypedef = byTypedef || s->kind == TY_TYPEDEF;
+    QualType named = {Type_namedType(s).type, 0};
+    if (Type_namedType(s).quals != 0 && QualType_elementQuals(named) == 0)
+      return byTypedef && QualType_hasConstantSize(named) && !QualType_isTooLarge(named) &&
+          isOffItsAlign(named);
+  }
+  return false;
+}
+
+/// \param t A type as a declaration names it.
+/// \return whether it is an array type that GCC refuses, as at some depth in it the size of the
+///   elements of an array is no multiple of their alignment.
+static bool isRefusedArray(QualType t) {
+  if (QualType_kind(t) != TY_ARRAY || !QualType_hasConstantSize(t) || QualType_isTooLarge(t))
+    return false;
+  for (;;) {
+    QualType elem = ArrayType_elementAsWritten(t);
+    if (QualType_kind(elem) != TY_ARRAY)
+      return false;
+    const Type *array = QualType_desugarTop(t).type;
+    if (array->kind == TY_ALIGNED)
+      array = array->u.aligned.underlying;
+    if (!array->u.array.elemAlignLeftOut &&
+        (isOffItsAlign(elem) || isRefusedQualifiedElement(elem)))
+      return true;
+    t = elem;
+  }
+}
+
+/// \param tt The table.
+/// \param t A type as a declaration names it.
+/// \return the qualifiers that the typedef or `__typeof__` that names \p t includes, on its
+///   innermost element if it is an array: what makes the declaration leave out the alignment an
+///   `aligned` typedef gave \p t (see TypeTable_declaredArray()). 0 if nothing is to be left out:
+///   on the macOS targets, of a type without such an alignment, of an array type GCC refuses, and
+///   of an atomic type or an array of atomic elements, which are accessed with instructions that
+///   need their alignment.
+static unsigned qualsAgainstAlign(const TypeTable *tt, QualType t) {
+  if (!followsGcc(tt->target_) || !QualType_alignedAttr(t))
+    return 0;
+  QualType inner = {t.type, 0};
+  while (QualType_kind(inner) == TY_ARRAY)
+    inner = ArrayType_element(inner);
+  return QualType_kind(inner) == TY_ATOMIC || isRefusedArray(t) ? 0 : QualType_quals(inner);
+}
+
+/// \param tt The table.
+/// \param t A type to which an `aligned` typedef gave an alignment.
+/// \return the same type under the same name, without that alignment.
+static QualType withoutTypedefAlign(TypeTable *tt, QualType t) {
+  QualType bare = QualType_desugarTop((QualType){t.type, 0});
+  if (bare.type->kind == TY_ALIGNED)
+    bare.type = bare.type->u.aligned.underlying;
+  bare = QualType_withQuals((QualType){bare.type, 0}, bare.quals);
+  if (t.type->kind == TY_TYPEDEF)
+    bare = TypeTable_typedef(tt, t.type->u.typedef_.name, bare, 0);
+  else if (t.type->kind == TY_TYPEOF && t.type->u.typeof_.exprText)
+    bare = TypeTable_typeofExpr(tt, bare, t.type->u.typeof_.exprText);
+  else if (t.type->kind == TY_TYPEOF)
+    bare = TypeTable_typeof(tt, bare);
+  return QualType_withQuals(bare, t.quals);
+}
+
+QualType TypeTable_declaredQualified(TypeTable *tt, QualType t, unsigned quals) {
+  if (QualType_kind(t) == TY_ARRAY) {
+    unsigned named = qualsAgainstAlign(tt, t);
+    if (named && ((t.quals | quals) & ~named))
+      t = withoutTypedefAlign(tt, t);
+  }
+  return QualType_withQuals(t, quals);
+}
+
+QualType TypeTable_declaredArray(
+    TypeTable *tt,
+    QualType elem,
+    ArrayBound bound,
+    uint64_t size,
+    const void *sizeExpr) {
+  unsigned named = qualsAgainstAlign(tt, elem);
+  if (named && (elem.quals & ~named))
+    elem = withoutTypedefAlign(tt, elem);
+  else if (named && QualType_kind(elem) == TY_ARRAY && isRefusedQualifiedElement(elem))
+    named = 0;
+  return (QualType){makeArray(tt, elem, bound, size, sizeExpr, NULL, named != 0), 0};
 }
 
 /// \param tt The table.

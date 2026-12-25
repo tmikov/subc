@@ -25,7 +25,7 @@ static const char *const kTargetNames[4] = {
 };
 
 /// The number of fixtures in the file.
-#define FIXTURE_COUNT 239
+#define FIXTURE_COUNT 248
 /// The fixtures both compilers reject on every target, in the order of the file.
 static const char kErrorFixtures[] =
     "fam_in_union alignas_member_lower typedef_aligned_array_error";
