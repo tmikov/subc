@@ -175,19 +175,18 @@ static void testAlignedValue(void) {
   QualType a16 = atomic(&f, SemaFixture_typedef(&f, "A", intT, 16));
   QualType b16 = atomic(&f, SemaFixture_typedef(&f, "B", intT, 16));
   TEST_ASSERT(QualType_isSame(a16, b16), "the same alignment");
-  TEST_ASSERT(!QualType_isSame(a16, plain), "another alignment");
+  TEST_ASSERT(
+      !QualType_equals(QualType_canonical(a16), QualType_canonical(plain)), "another alignment");
   TEST_ASSERT(QualType_alignedAttr(AtomicType_value(a16)) == 16, "in the wrapped type");
   TEST_ASSERT(QualType_alignedAttr(a16) == 0, "not on the atomic type");
-  TEST_ASSERT(QualType_isSameIgnoringAlignment(a16, plain), "the same, alignment aside");
-  TEST_ASSERT(QualType_isSameIgnoringAlignment(ptr(&f, plain), ptr(&f, a16)), "under a pointer");
+  TEST_ASSERT(QualType_isSame(a16, plain), "the same, alignment aside");
+  TEST_ASSERT(QualType_isSame(ptr(&f, plain), ptr(&f, a16)), "under a pointer");
   TEST_ASSERT(QualType_compatible(a16, plain), "compatible");
   TEST_ASSERT(QualType_equals(TypeTable_composite(&f.tt, a16, plain), plain), "the one preferred");
   TEST_ASSERT(QualType_equals(TypeTable_composite(&f.tt, plain, a16), a16), "the other order");
-  TEST_ASSERT(!QualType_isSameIgnoringAlignment(plain, intT), "not the wrapped type");
-  TEST_ASSERT(
-      !QualType_isSameIgnoringAlignment(plain, atomic(&f, builtin(&f, TY_UINT))),
-      "not of another type");
-  TEST_ASSERT(!QualType_isSameIgnoringAlignment(plain, constOf(plain)), "nor qualified");
+  TEST_ASSERT(!QualType_isSame(plain, intT), "not the wrapped type");
+  TEST_ASSERT(!QualType_isSame(plain, atomic(&f, builtin(&f, TY_UINT))), "not of another type");
+  TEST_ASSERT(!QualType_isSame(plain, constOf(plain)), "nor qualified");
   SemaFixture_done(&f);
 }
 

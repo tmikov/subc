@@ -512,8 +512,10 @@ static void testAlignedTypedef(void) {
   QualType c1 = QualType_canonical(i1);
   TEST_ASSERT(QualType_typeKind(c1) == TY_ALIGNED, "the canonical type is TY_ALIGNED");
   TEST_ASSERT(QualType_kind(c1) == TY_INT, "over int");
-  TEST_ASSERT(!QualType_isSame(i1, intT), "the aligned typedef is not int");
-  TEST_ASSERT(!QualType_isSame(i1, i16), "two alignments are two types");
+  TEST_ASSERT(!QualType_equals(c1, intT), "which is not int");
+  TEST_ASSERT(!QualType_equals(c1, QualType_canonical(i16)), "one per alignment");
+  TEST_ASSERT(QualType_isSame(i1, intT), "but the same type");
+  TEST_ASSERT(QualType_isSame(i1, i16), "two alignments of one type");
   TEST_ASSERT(
       QualType_alignedAttr(i1) == 1 && QualType_alignedAttr(i16) == 16,
       "the attribute's alignment");
@@ -559,10 +561,10 @@ static void testAlignedKept(void) {
   QualType carr = QualType_canonical(arr);
   TEST_ASSERT(hasLayout(carr, 8, 1), "the canonical I[2] is 8/1");
   TEST_ASSERT(
-      !QualType_isSame(arr, TypeTable_array(&f.tt, intT, ARRAY_BOUND_CONSTANT, 2, NULL)),
-      "I[2] is not int[2]");
+      QualType_isSame(arr, TypeTable_array(&f.tt, intT, ARRAY_BOUND_CONSTANT, 2, NULL)),
+      "I[2] is int[2], alignment aside");
   QualType p = TypeTable_pointer(&f.tt, i1);
-  TEST_ASSERT(!QualType_isSame(p, TypeTable_pointer(&f.tt, intT)), "I * is not int *");
+  TEST_ASSERT(QualType_isSame(p, TypeTable_pointer(&f.tt, intT)), "I * is int *");
   TEST_ASSERT(QualType_alignOf(PointerType_pointee(p)) == 1, "the pointee keeps aligned(1)");
   expectQuoted(p, "'I *' (aka 'int *')");
 

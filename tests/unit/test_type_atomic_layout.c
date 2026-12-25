@@ -497,7 +497,7 @@ static void testAnonymous(void) {
     QualType four = structWith(&f, chars, 2, false, 0);
     QualType three = structWith(&f, chars, 1, false, 0);
     QualType a = TypeTable_anonymousAtomic(&f.tt, four);
-    TEST_ASSERT(QualType_isSameIgnoringAlignment(a, four), "the structure");
+    TEST_ASSERT(QualType_isSame(a, four), "the structure");
     expectLayout(a, 4, i < 2 ? 4 : 1, kTargetNames[i]);
     a = TypeTable_anonymousAtomic(&f.tt, three);
     TEST_ASSERT(QualType_equals(a, three), "of a size that is not rounded: itself");

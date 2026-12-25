@@ -256,21 +256,6 @@ bool QualType_equals(QualType a, QualType b) {
   return a.type == b.type && a.quals == b.quals;
 }
 
-bool QualType_isSame(QualType a, QualType b) {
-  a = QualType_canonical(a);
-  b = QualType_canonical(b);
-  // Whether an array leaves out the alignment of its elements makes it no other type.
-  while (!QualType_equals(a, b) && a.type->kind == TY_ARRAY && b.type->kind == TY_ARRAY) {
-    if (a.type->u.array.bound != b.type->u.array.bound ||
-        a.type->u.array.size != b.type->u.array.size ||
-        a.type->u.array.vlaOrigin != b.type->u.array.vlaOrigin)
-      return false;
-    a = a.type->u.array.elem;
-    b = b.type->u.array.elem;
-  }
-  return QualType_equals(a, b);
-}
-
 bool QualType_isSameUnqualified(QualType a, QualType b) {
   while (!QualType_isSame(a, b) && QualType_kind(a) == TY_ARRAY && QualType_kind(b) == TY_ARRAY) {
     // The bound of a variable length array is its own.

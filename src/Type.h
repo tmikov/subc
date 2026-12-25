@@ -18,7 +18,7 @@
 /// removes that sugar, except what changes layout: a typedef with an `aligned` attribute has as
 /// canonical type a TY_ALIGNED type over its underlying type, which keeps the alignment through
 /// arrays, pointees, atomic types, qualifiers and members. Two QualTypes are the same type if their
-/// canonical forms are equal (see QualType_isSame() for the one exception).
+/// canonical forms are equal, that alignment aside (see QualType_isSame()).
 ///
 /// A qualifier on an array type belongs to its element type (C11 6.7.3p9): QualType_withQuals()
 /// and QualType_canonical() move it there.
@@ -275,7 +275,7 @@ QualType TypeTable_array(
 /// element if the typedef (or `__typeof__`) that names it includes a qualifier, as in GCC: after
 /// `typedef int A __attribute__((aligned(2))); typedef const A CA;` `CA x[2]` is aligned to 4, as
 /// `const int` is, `const A x[2]` to 2. One element, `x[0]`, has the alignment of `CA`, 2, and so
-/// has an array whose bound comes from its initializer: `CA x[] = {1, 2}` is made by
+/// has an array whose bound comes from an initializer list: `CA x[] = {1, 2}` is made by
 /// TypeTable_array(). Where the declaration adds a qualifier that `CA` does not include, the
 /// element too is without the alignment: `volatile CA x[]` is aligned to 4 with any bound.
 ///
@@ -537,8 +537,10 @@ bool QualType_equals(QualType a, QualType b);
 
 /// \param a A type.
 /// \param b A type.
-/// \return whether \p a and \p b are the same type: their canonical forms are equal, but for
-///   the alignment of their elements that arrays leave out (see TypeTable_declaredArray()).
+/// \return whether \p a and \p b are the same type: their canonical forms are equal once the
+///   alignment `aligned` typedefs gave their parts is looked through. For Clang, which keeps that
+///   alignment as sugar, they are the same type (so `typedef int Y; typedef int Y
+///   __attribute__((aligned(8)));` is a valid redefinition), and for GCC compatible ones.
 bool QualType_isSame(QualType a, QualType b);
 
 /// \param a A type.
@@ -547,14 +549,6 @@ bool QualType_isSame(QualType a, QualType b);
 ///   type, those of its innermost element type (see QualType_elementQuals()), which
 ///   QualType_unqualified() leaves.
 bool QualType_isSameUnqualified(QualType a, QualType b);
-
-/// \param a A type.
-/// \param b A type.
-/// \return whether \p a and \p b are the same type once the alignment `aligned` typedefs gave
-///   their parts is looked through: the same type for Clang, which keeps that alignment as
-///   sugar (so `typedef int Y; typedef int Y __attribute__((aligned(8)));` is a valid
-///   redefinition).
-bool QualType_isSameIgnoringAlignment(QualType a, QualType b);
 
 /// Whether \p a and \p b are compatible types (C11 6.2.7). Their qualifiers must be the same
 /// set, at every level. Typedef sugar is looked through, and so is the alignment an `aligned`
@@ -644,6 +638,17 @@ bool QualType_compatibilityHashes(QualType t, uint64_t *full, uint64_t *reduced)
 ///   declarations of an object, the later one's; of a function, the earlier one's.
 /// \return the composite type.
 QualType TypeTable_composite(TypeTable *tt, QualType a, QualType b);
+
+/// The type of a conditional operator whose operands have the same type (see QualType_isSame()), as
+/// Clang 18 has it: with the alignment `aligned` typedefs gave its parts only where both types have
+/// it. After `typedef int A __attribute__((aligned(2)));` that of `A *` and `int *` is `int *`.
+/// Under a function type, those of \p a stay.
+///
+/// \param tt The table (must not be NULL).
+/// \param a A type.
+/// \param b The same type.
+/// \return \p a if the two have the same alignments, else a type without typedef names.
+QualType TypeTable_commonAligned(TypeTable *tt, QualType a, QualType b);
 
 /// What the assignment conversion (initialization, assignment, argument passing, return) of a
 /// value to a type makes of a block pointer on either side, as Clang 18 decides it in C

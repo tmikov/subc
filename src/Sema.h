@@ -215,7 +215,7 @@ static inline bool Sema_isVoidObject(QualType t) {
 /// When a declaration of the name is already visible at file scope (the head of its chain):
 /// - of another kind: `redefinition of 'x' as different kind of symbol`;
 /// - typedef names: the underlying types must be the same (alignment aside, see
-///   QualType_isSameIgnoringAlignment()), else `typedef redefinition with different types ('T1'
+///   QualType_isSame()), else `typedef redefinition with different types ('T1'
 ///   vs 'T2')`;
 /// - objects: the types must be compatible (QualType_compatible()), else `redefinition` (for a
 ///   definition or a tentative definition) or `redeclaration of 'x' with a different type: 'T1'

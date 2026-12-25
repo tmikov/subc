@@ -37,8 +37,8 @@ static QualType completed(SemaFixture *f, QualType elem, uint64_t size) {
 /// \return whether \p t and its canonical form have that size and alignment.
 static bool hasLayout(QualType t, uint64_t size, unsigned align) {
   QualType c = QualType_canonical(t);
-  return QualType_sizeOf(t) == size && QualType_alignOf(t) == align &&
-      QualType_sizeOf(c) == size && QualType_alignOf(c) == align;
+  return QualType_sizeOf(t) == size && QualType_alignOf(t) == align && QualType_sizeOf(c) == size &&
+      QualType_alignOf(c) == align;
 }
 
 /// An array that leaves out the alignment of its elements: its forms leave it out too, it is the
@@ -89,9 +89,11 @@ static void testLeftOut(SemaFixture *f, unsigned align) {
   TEST_ASSERT(QualType_isSame(declared(f, two, 3), completed(f, completed(f, ca, 2), 3)), "nested");
   TEST_ASSERT(!QualType_isSame(two, completed(f, ca, 3)), "CA[2] is not CA[3]");
   TEST_ASSERT(!QualType_isSame(two, completed(f, a, 2)), "CA[2] is not A[2]");
+  TEST_ASSERT(
+      QualType_isSame(completed(f, a, 2), completed(f, intT, 2)),
+      "A[2] and int[2], alignment aside");
   TEST_ASSERT(!QualType_isSame(two, unknown), "CA[2] is not CA[]");
   TEST_ASSERT(!QualType_isSame(vla, completed(f, ca, 2)), "CA[n] is not CA[2]");
-  TEST_ASSERT(QualType_isSameIgnoringAlignment(two, completed(f, ca, 2)), "alignment aside");
   TEST_ASSERT(QualType_compatible(two, completed(f, ca, 2)), "compatible");
 
   // Composite types: the side with the bound, with its alignment.
@@ -131,8 +133,7 @@ static void testDeclaredQualified(SemaFixture *f, unsigned align) {
   TEST_ASSERT(SemaFixture_spelled(ve, "volatile typeof (x)"), "the spelling of typeof (x)");
   TEST_ASSERT(hasLayout(TypeTable_declaredQualified(tt, t, QUAL_CONST), 8, 8), "const T8");
   TEST_ASSERT(hasLayout(TypeTable_declaredQualified(tt, t, 0), 8, 8), "T8");
-  QualType plain =
-      SemaFixture_typedef(f, "P8", completed(f, TypeTable_builtin(tt, TY_INT), 2), 8);
+  QualType plain = SemaFixture_typedef(f, "P8", completed(f, TypeTable_builtin(tt, TY_INT), 2), 8);
   TEST_ASSERT(hasLayout(TypeTable_declaredQualified(tt, plain, QUAL_CONST), 8, 8), "const P8");
   QualType scalar = SemaFixture_typedef(f, "S8", cint, 8);
   TEST_ASSERT(hasLayout(TypeTable_declaredQualified(tt, scalar, QUAL_VOLATILE), 4, 8), "scalar");
@@ -147,8 +148,8 @@ static void testAtomicElements(SemaFixture *f) {
   QualType q = SemaFixture_typedef(f, "Q", QualType_withQuals(atomicInt, QUAL_CONST), 2);
   TEST_ASSERT(hasLayout(declared(f, q, 2), 8, 2), "Q[2]");
   TEST_ASSERT(hasLayout(declared(f, QualType_withQuals(q, QUAL_VOLATILE), 2), 8, 2), "volatile Q");
-  QualType t = SemaFixture_typedef(
-      f, "QT", completed(f, QualType_withQuals(atomicInt, QUAL_CONST), 2), 2);
+  QualType t =
+      SemaFixture_typedef(f, "QT", completed(f, QualType_withQuals(atomicInt, QUAL_CONST), 2), 2);
   TEST_ASSERT(hasLayout(declared(f, t, 2), 16, 2), "QT[2]");
   TEST_ASSERT(hasLayout(TypeTable_declaredQualified(tt, t, QUAL_VOLATILE), 8, 2), "volatile QT");
 }

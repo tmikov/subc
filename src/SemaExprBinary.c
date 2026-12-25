@@ -729,7 +729,7 @@ Expr *Sema_actOnBinary(Sema *s, ExprOp op, SMLoc opLoc, Expr *lhs, Expr *rhs) {
 static QualType pointerComposite(Sema *s, SMLoc questionLoc, Expr **lhs, Expr **rhs) {
   QualType lt = (*lhs)->type, rt = (*rhs)->type;
   if (QualType_isSame(lt, rt))
-    return lt;
+    return TypeTable_commonAligned(s->types, lt, rt);
   bool block = isBlockPointer(lt);
   QualType lp = block ? BlockPointerType_pointee(lt) : PointerType_pointeeAsWritten(lt);
   QualType rp = block ? BlockPointerType_pointee(rt) : PointerType_pointeeAsWritten(rt);
@@ -788,7 +788,7 @@ static bool conditionalType(Sema *s, SMLoc questionLoc, Expr **lhs, Expr **rhs, 
   }
   if ((lk == TY_STRUCT || lk == TY_UNION) &&
       QualType_isSame(QualType_unqualified(lt), QualType_unqualified(rt))) {
-    *type = QualType_unqualified(lt);
+    *type = TypeTable_commonAligned(s->types, QualType_unqualified(lt), QualType_unqualified(rt));
     return true;
   }
   if (lk == TY_VOID || rk == TY_VOID) {

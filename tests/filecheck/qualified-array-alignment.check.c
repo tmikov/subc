@@ -78,8 +78,9 @@ SAME(_Alignof(__typeof__(m.two)), 2);
 SAME(_Alignof(__typeof__(m.two)[2]), 2);
 SAME(_Alignof(__typeof__(vm.c)), V(4, 2));
 
-// An array whose bound comes from its initializer has the alignment of its elements, but one
-// declared with its bound too, and the elements that are arrays themselves.
+// An array whose bound comes from an initializer list has the alignment of its elements, but one
+// declared with its bound too, or given that of a compound literal, and the elements that are
+// arrays themselves.
 CA i1[] = {1, 2};
 CB i2[] = {1, 2};
 const A i3[] = {1, 2};
@@ -87,6 +88,7 @@ CA i4[] = {[5] = 1};
 CA i5[2] = {1, 2};
 CA i6[][2] = {{1, 2}, {3}};
 CA i7[] = (CA[2]){1, 2};
+CA i11[2] = (CA[2]){1, 2};
 CP8 i8[] = {{{1}}, {{2}}};
 extern CA i9[];
 CA i9[] = {1};
@@ -97,6 +99,8 @@ SAME(__alignof__(i3), 2);
 SAME(__alignof__(i4), 2);
 SAME(__alignof__(i5), V(4, 2));
 SAME(__alignof__(i6), V(4, 2));
+SAME(__alignof__(i7), V(4, 2));
+SAME(__alignof__(i11), V(4, 2));
 SAME(__alignof__(i8), 8);
 SAME(__alignof__(i9), 2);
 SAME(__alignof__(i10), V(4, 2));
