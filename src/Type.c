@@ -250,6 +250,19 @@ bool QualType_isSame(QualType a, QualType b) {
   return QualType_equals(QualType_canonical(a), QualType_canonical(b));
 }
 
+bool QualType_isSameUnqualified(QualType a, QualType b) {
+  while (!QualType_isSame(a, b) && QualType_kind(a) == TY_ARRAY && QualType_kind(b) == TY_ARRAY) {
+    // The bound of a variable length array is its own.
+    ArrayBound bound = ArrayType_bound(a);
+    if (bound != ArrayType_bound(b) || ArrayType_size(a) != ArrayType_size(b) ||
+        bound == ARRAY_BOUND_VARIABLE || bound == ARRAY_BOUND_STAR)
+      return false;
+    a = ArrayType_element(a);
+    b = ArrayType_element(b);
+  }
+  return QualType_isSame(QualType_unqualified(a), QualType_unqualified(b));
+}
+
 /// \param tt The table.
 /// \param kind The kind.
 /// \param size The size.
@@ -593,10 +606,14 @@ bool QualType_isVariablyModified(QualType t) {
   return QualType_canonBase(t)->variablyModified;
 }
 
-bool QualType_hasElementQual(QualType t, unsigned qual) {
+unsigned QualType_elementQuals(QualType t) {
   while (QualType_kind(t) == TY_ARRAY)
     t = ArrayType_element(t);
-  return (QualType_quals(t) & qual) != 0;
+  return QualType_quals(t);
+}
+
+bool QualType_hasElementQual(QualType t, unsigned qual) {
+  return (QualType_elementQuals(t) & qual) != 0;
 }
 
 unsigned QualType_alignedAttr(QualType t) {

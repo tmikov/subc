@@ -42,6 +42,31 @@ extern struct AK ak, ak2; extern _Atomic struct K *pk; extern struct K *_Atomic 
 
 #ifdef VALID
 
+// Accepted without a diagnostic. The value of a call, of a cast and of a member of a structure value
+// has no atomic type.
+extern __typeof__(r1()) t1; extern int t1;
+extern __typeof__((_Atomic int)4) t2; extern int t2;
+extern __typeof__(+r5().m) t3; extern int t3;
+extern __typeof__(r3() + 1) t4; extern int *t4;
+extern __typeof__(1 ? r2() : ns) t5; extern struct S t5;
+int w1 = _Generic(r1(), _Atomic int: 2, int: 1);
+int w2 = sizeof(r2().a);
+int w3 = sizeof(g3(1, r1(), (_Atomic(float))1));
+// The value of a cast is a constant where that of the wrapped type is one.
+int w4 = (_Atomic int)4;
+int *w5 = (_Atomic(int *))&ni;
+double w6 = (_Atomic double)2 + 1;
+_Static_assert((_Atomic int)4 + 1 == 5, "");
+_Static_assert((_Atomic(_Bool))2 == 1, "");
+_Static_assert((_Atomic char)258 == 2, "");
+int w7[(_Atomic int)3]; _Static_assert(sizeof(w7) == 3 * sizeof(int), "");
+enum { W8 = (_Atomic int)8 }; _Static_assert(W8 == 8, "");
+// The value converted into an atomic object.
+_Atomic char w9 = 300; _Atomic unsigned w10 = -1; _Atomic(_Bool) w11 = 2; _Atomic float w12 = 1e300;
+int *_Atomic w13 = 0; void *_Atomic w14 = &ni; _Atomic enum E w15 = B;
+// An atomic pointer to a structure with a `const` member, and a member that is not `const`.
+_Atomic struct K *w16 = &k; struct K *_Atomic w17 = &nk; int *w18 = &nk.a;
+
 #elif defined(TYPES)
 
 // A compound assignment to an atomic pointer: an error in Clang.

@@ -520,7 +520,11 @@ Expr *Sema_actOnMember(
   Expr *e = base;
   for (size_t i = 0; i < depth; ++i) {
     const RecordMember *m = RecordType_member(record, path[i]);
-    QualType t = QualType_withQuals(m->type, quals);
+    // As in Clang, a type that has the qualifiers of the structure is spelled as the member's.
+    unsigned memberQuals = QualType_elementQuals(m->type);
+    QualType t = m->type;
+    if (quals & ~memberQuals)
+      t = QualType_withQuals(t, quals | memberQuals);
     SMRange range = {base->range.start, nameRange.end};
     Expr *access = Expr_create(s->alloc, EXPR_MEMBER, t, range, nameRange.start);
     access->category = lvalue ? VALUE_LVALUE : VALUE_RVALUE;

@@ -434,8 +434,7 @@ Sema_actOnDeclarator(Sema *s, const DeclSpec *spec, Declarator *d, DefKind def, 
     Sema_checkAlignasUnderalignment(s, &attrs, type);
   if (valid && !foldFileScopeType(s, kind, d, &type))
     valid = false;
-  if (valid && kind == DECL_VAR && ds.storageClass != SC_EXTERN &&
-      QualType_kind(QualType_valueType(type)) == TY_VOID) {
+  if (valid && kind == DECL_VAR && ds.storageClass != SC_EXTERN && Sema_isVoidObject(type)) {
     reportIncompleteVar(s, d, type);
     valid = false;
   }
@@ -481,8 +480,7 @@ Sema_actOnDeclarator(Sema *s, const DeclSpec *spec, Declarator *d, DefKind def, 
   if (def == DEF_FULL && kind == DECL_FUNCTION) {
     // C11 6.9.1p3: not for a declaration invalid already, as in Clang.
     QualType ret = FunctionType_returnAsWritten(type);
-    if (!decl->invalid && QualType_kind(QualType_valueType(ret)) != TY_VOID &&
-        !QualType_isComplete(ret)) {
+    if (!decl->invalid && !Sema_isVoidObject(ret) && !QualType_isComplete(ret)) {
       Sema_error(s, decl->nameRange.start, "incomplete result type %T in function definition", ret);
       Sema_noteIncompleteType(s, ret);
       // Declared already: its entity's state learns it too.

@@ -164,6 +164,17 @@ bool QualType_compatible(QualType a, QualType b) {
   }
 }
 
+bool QualType_compatibleUnqualified(QualType a, QualType b) {
+  while (QualType_kind(a) == TY_ARRAY && QualType_kind(b) == TY_ARRAY) {
+    if (ArrayType_bound(a) == ARRAY_BOUND_CONSTANT && ArrayType_bound(b) == ARRAY_BOUND_CONSTANT &&
+        ArrayType_size(a) != ArrayType_size(b))
+      return false;
+    a = ArrayType_element(a);
+    b = ArrayType_element(b);
+  }
+  return QualType_compatible(QualType_unqualified(a), QualType_unqualified(b));
+}
+
 /// \param h A hash.
 /// \param v A value.
 /// \return \p h with \p v mixed in (FNV-1a over the bytes of \p v).

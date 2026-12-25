@@ -465,7 +465,8 @@ bool RecordType_findMember(
     if (m->name || m->bitWidth >= 0 || maxDepth < 2)
       continue;
     TypeKind k = QualType_kind(m->type);
-    if (k != TY_STRUCT && k != TY_UNION)
+    // One of an incomplete type, reported at its declaration, has no members.
+    if ((k != TY_STRUCT && k != TY_UNION) || !QualType_isComplete(m->type))
       continue;
     size_t innerDepth;
     uint64_t innerOffset;

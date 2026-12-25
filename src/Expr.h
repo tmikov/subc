@@ -475,7 +475,13 @@ typedef struct Expr {
       /// The `]`.
       SMLoc rbracketLoc;
     } subscript;
-    /// EXPR_CALL.
+    /// EXPR_CALL. The node of an atomic builtin that adds to a pointer or subtracts from it does
+    /// not say what its operand counts, which the name of the builtin decides (as in Clang and
+    /// GCC): elements for `__c11_atomic_fetch_add` and `__c11_atomic_fetch_sub`, whose operand has
+    /// the type `ptrdiff_t` and must be multiplied by the size of what is pointed to; bytes for
+    /// the GNU `__atomic_fetch_add`, `__atomic_fetch_sub`, `__atomic_add_fetch` and
+    /// `__atomic_sub_fetch`, whose operand is a `ptrdiff_t` as well, and for `__sync_*`, whose
+    /// operand has the type of the pointer.
     struct {
       /// The called expression, converted to a pointer to a function.
       struct Expr *callee;

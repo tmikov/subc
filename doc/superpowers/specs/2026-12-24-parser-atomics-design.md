@@ -197,6 +197,10 @@ has the unqualified type (so `_Generic(f(), _Atomic int: 1, int: 2)` is 2, as in
 inside accepted braces are those of the wrapped type. Each row is a named deviation with a test;
 any other such case the work finds is handled by the same rule and listed here.
 
+`va_arg(ap, _Atomic int)` is Clang's error (`... is of non-POD type '_Atomic(int)'`, an error by
+default) although GCC accepts it: no argument has an atomic type, as the value of an atomic object
+has the wrapped one (6.3.2.1p2). After the error the expression is a value of the wrapped type.
+
 Three small ones in the builtins, where Clang's answer looks like an oversight: `__atomic_load` of an
 `int (*)[]` is refused, as in GCC; `__atomic_always_lock_free(1ull << 63, 0)` is 0 (Clang's size is
 signed); and in `__atomic_always_lock_free(8, ap)` with `ap` an `int *_Atomic` the alignment is that

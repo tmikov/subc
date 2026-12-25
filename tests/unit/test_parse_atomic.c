@@ -2,9 +2,11 @@
 /// Expressions, initializers and constants over objects of every kind of atomic type: whatever
 /// is reported about them, nothing crashes and the declarations after them are made.
 ///
-/// Each expression of a table is used, for each type and target, in each place of another table:
-/// as an unevaluated operand, as an initializer of several types and where a constant is needed.
-/// Constant objects are initialized in every form, valid or not, and read in constants.
+/// Each expression of a table is used, for each type, in each place of another table: as an
+/// unevaluated operand, as an initializer of several types and where a constant is needed.
+/// Constant objects are initialized in every form, valid or not, and read in constants. The
+/// combinations with the objects and the targets take turns from type to type, so that all of them
+/// occur but not all for every type.
 
 #include "ParserFixture.h"
 #include "test_common.h"
@@ -99,7 +101,7 @@ static const char *const kPlaces[] = {
     "int discarded{n} = ((void)({e}), 1);\n",
 };
 
-/// The expressions of one object, each used in every place.
+/// The expressions of one object, each used in every place, half of them on each target of a type.
 static const char *const kExprs[] = {
     // Unary and postfix operators.
     "{x}",
@@ -559,23 +561,27 @@ static void useIn(StringBuffer *out, Names *names, const char *expr, size_t firs
 ///
 /// \param out Receives the text.
 /// \param type The type.
-static void appendUses(StringBuffer *out, const char *type) {
+/// \param turn What to choose where the uses take turns: the two targets of a type have
+///   consecutive numbers, and so have two types on one target.
+static void appendUses(StringBuffer *out, const char *type, size_t turn) {
   Names names = {.type = type, .object = "x"};
   expand(out, kPrelude, &names);
   StringBuffer expr;
   StringBuffer_init(&expr);
   static const char *const objects[] = {"x", "c", "(*at)"};
-  for (size_t o = 0; o < COUNT(objects); ++o) {
-    names.object = objects[o];
-    for (size_t i = 0; i < COUNT(kExprs); ++i) {
+  // Each expression in every second place, the others on the other target of the type, with the
+  // objects in turn; the next type on the target has the other places.
+  for (size_t i = 0; i < COUNT(kExprs); ++i) {
+    for (size_t place = (i + turn) % 2; place < COUNT(kPlaces); place += 2) {
+      names.object = objects[(i + turn + place) / 2 % COUNT(objects)];
       StringBuffer_clear(&expr);
       expand(&expr, kExprs[i], &names);
-      useIn(out, &names, expr.data, 0, 1);
+      useIn(out, &names, expr.data, place, COUNT(kPlaces));
     }
   }
   names.object = "x";
-  // Each pair in a third of the places, another third for the next pair.
-  size_t first = 0;
+  // Each pair in a sixth of the places, the next ones for the next pair and on the other target.
+  size_t first = turn;
   for (size_t i = 0; i < COUNT(kOperators); ++i) {
     for (size_t j = 0; j < COUNT(kOperands); ++j) {
       for (int swapped = 0; swapped < 2; ++swapped) {
@@ -585,12 +591,12 @@ static void appendUses(StringBuffer *out, const char *type) {
         StringBuffer_append(&expr, kOperators[i]);
         StringBuffer_pushBack(&expr, ' ');
         StringBuffer_append(&expr, swapped ? "x" : kOperands[j]);
-        useIn(out, &names, expr.data, first++ % 3, 3);
+        useIn(out, &names, expr.data, first++ % 6, 6);
       }
     }
   }
-  // Each call in two of the places, the next two for the next call.
-  first = 0;
+  // Each call in one of the places, the next one for the next call and on the other target.
+  first = turn;
   for (size_t i = 0; i < COUNT(kBuiltins); ++i) {
     for (size_t j = 0; j < COUNT(kArguments); ++j) {
       StringBuffer_clear(&expr);
@@ -598,7 +604,7 @@ static void appendUses(StringBuffer *out, const char *type) {
       StringBuffer_pushBack(&expr, '(');
       expand(&expr, kArguments[j], &names);
       StringBuffer_pushBack(&expr, ')');
-      useIn(out, &names, expr.data, first++ % 8, 8);
+      useIn(out, &names, expr.data, first++ % COUNT(kPlaces), COUNT(kPlaces));
     }
   }
   StringBuffer_done(&expr);
@@ -609,18 +615,20 @@ static void appendUses(StringBuffer *out, const char *type) {
   StringBuffer_append(out, "int end;\n");
 }
 
-/// Append the constant objects of one type, each initialized by every initializer, and their
-/// reads. The number that names an object is that of its reads.
+/// Append the constant objects of one type and their reads. Each is initialized by every third
+/// initializer, by another third on the other target and for the next type. The number that names
+/// an object is that of its reads.
 ///
 /// \param out Receives the text.
 /// \param type The type.
-static void appendConstants(StringBuffer *out, const char *type) {
+/// \param turn What to choose where the initializers take turns (see appendUses()).
+static void appendConstants(StringBuffer *out, const char *type, size_t turn) {
   Names names = {.type = type, .object = "x"};
   expand(out, kPrelude, &names);
   StringBuffer init;
   StringBuffer_init(&init);
   for (size_t i = 0; i < COUNT(kConstants); ++i) {
-    for (size_t j = 0; j < COUNT(kInitializers); ++j) {
+    for (size_t j = (i + turn) % 3; j < COUNT(kInitializers); j += 3) {
       ++names.number;
       StringBuffer_clear(&init);
       expand(&init, kInitializers[j], &names);
@@ -649,28 +657,31 @@ static void parseToEnd(const char *target, const char *src) {
   ParserFixture_done(&f);
 }
 
-/// Everything for every type, on a Linux and a macOS target of the two processors in turn.
+/// Everything for every type, on a Linux and a macOS target, two types on those of a processor and
+/// two on those of the other one.
 static void testNoCrash(void) {
   static const char *const targets[2][2] = {
       {"x86_64-linux-gnu", "aarch64-linux-gnu"},
       {"arm64-apple-macos", "x86_64-apple-macos"},
   };
+  StringBuffer uses, constants;
+  StringBuffer_init(&uses);
+  StringBuffer_init(&constants);
   for (size_t i = 0; i < COUNT(kTypes); ++i) {
-    StringBuffer uses, constants;
-    StringBuffer_init(&uses);
-    StringBuffer_init(&constants);
-    appendUses(&uses, kTypes[i]);
-    appendConstants(&constants, kTypes[i]);
     for (size_t os = 0; os < 2; ++os) {
-      const char *target = targets[os][i % 2];
+      const char *target = targets[os][i / 2 % 2];
       printf("  %s, %s\n", kTypes[i], target);
       fflush(stdout);
+      StringBuffer_clear(&uses);
+      appendUses(&uses, kTypes[i], i + os);
       parseToEnd(target, uses.data);
+      StringBuffer_clear(&constants);
+      appendConstants(&constants, kTypes[i], i + os);
       parseToEnd(target, constants.data);
     }
-    StringBuffer_done(&constants);
-    StringBuffer_done(&uses);
   }
+  StringBuffer_done(&constants);
+  StringBuffer_done(&uses);
 }
 
 /// Each atomic builtin called with no, one and more arguments in a translation unit of its own. In

@@ -126,15 +126,6 @@ typedef struct ArgConversion {
   QualType target;
 } ArgConversion;
 
-/// \param t A canonical type.
-/// \return the qualifiers of \p t as Clang's canonical types carry them: those of the innermost
-///   element of an array on the array itself.
-static unsigned levelQuals(QualType t) {
-  while (QualType_kind(t) == TY_ARRAY)
-    t = ArrayType_element(t);
-  return QualType_quals(t);
-}
-
 /// Clang's IsQualificationConversion() (C++'s rules, which Clang's overload resolution applies in
 /// C): \p from and \p to, unwrapped together through pointers and through arrays of the same
 /// bound, differ only by qualifiers \p to adds at levels below the top, every level above one
@@ -157,8 +148,8 @@ static bool isQualificationConversion(QualType from, QualType to) {
     if (fk == TY_POINTER && tk == TY_POINTER) {
       from = PointerType_pointee(from);
       to = PointerType_pointee(to);
-      fq = levelQuals(from);
-      tq = levelQuals(to);
+      fq = QualType_elementQuals(from);
+      tq = QualType_elementQuals(to);
     } else if (
         fk == TY_ARRAY && tk == TY_ARRAY && ArrayType_bound(from) == ArrayType_bound(to) &&
         (ArrayType_bound(from) == ARRAY_BOUND_CONSTANT ||
@@ -242,7 +233,7 @@ static ArgConversion argConversion(Sema *s, const Expr *arg, QualType param) {
       return c;
     }
     QualType ap = PointerType_pointee(a), pp = PointerType_pointee(p);
-    unsigned aq = QualType_quals(ap), pq = QualType_quals(pp);
+    unsigned aq = QualType_elementQuals(ap), pq = QualType_quals(pp);
     if ((pq & aq) == aq && QualType_kind(pp) == TY_VOID && QualType_kind(ap) != TY_FUNCTION) {
       // To a pointer to `void` qualified as the argument's pointee, then the qualifiers.
       c.rank = RANK_CONVERSION;
@@ -305,30 +296,6 @@ static ArgConversion argConversion(Sema *s, const Expr *arg, QualType param) {
   return c;
 }
 
-/// \param a A canonical unqualified type.
-/// \param b Another.
-/// \return whether they are similar (Clang's hasSimilarType()): the same but for the qualifiers
-///   at each level of pointers and arrays.
-static bool similarTypes(QualType a, QualType b) {
-  for (;;) {
-    a = QualType_unqualified(a);
-    b = QualType_unqualified(b);
-    TypeKind ak = QualType_kind(a), bk = QualType_kind(b);
-    if (ak == TY_POINTER && bk == TY_POINTER) {
-      a = PointerType_pointee(a);
-      b = PointerType_pointee(b);
-    } else if (
-        ak == TY_ARRAY && bk == TY_ARRAY && ArrayType_bound(a) == ArrayType_bound(b) &&
-        ArrayType_size(a) == ArrayType_size(b) && ArrayType_bound(a) != ARRAY_BOUND_VARIABLE &&
-        ArrayType_bound(a) != ARRAY_BOUND_STAR) {
-      a = ArrayType_element(a);
-      b = ArrayType_element(b);
-    } else {
-      return QualType_isSame(a, b);
-    }
-  }
-}
-
 /// \param a An argument's conversion for one candidate.
 /// \param b Its conversion for another.
 /// \return below 0 if \p a is better, above 0 if \p b is, 0 if neither (Clang's
@@ -345,7 +312,7 @@ static int compareConversions(ArgConversion a, ArgConversion b) {
   if (a.rank != b.rank)
     return a.rank < b.rank ? -1 : 1;
   if (a.second == b.second && a.qualification != b.qualification &&
-      similarTypes(a.middle, b.middle))
+      Sema_cvrSimilar(a.middle, b.middle))
     return a.qualification ? 1 : -1;
   if (a.pointerToBool != b.pointerToBool)
     return a.pointerToBool ? 1 : -1;

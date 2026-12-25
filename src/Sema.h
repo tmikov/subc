@@ -186,6 +186,14 @@ void Sema_note(Sema *s, SMLoc loc, const char *format, ...);
 /// \param format The format (must not be NULL).
 void Sema_warning(Sema *s, SMLoc loc, WarningID id, const char *format, ...);
 
+/// \param t A type.
+/// \return whether it is `void` or the atomic type of `void`. Clang does not have the latter; GCC
+///   treats it as `void` as the type of a declaration, a result or a parameter, and where a pointer
+///   to it is dereferenced, subscripted or added to.
+static inline bool Sema_isVoidObject(QualType t) {
+  return QualType_kind(QualType_valueType(t)) == TY_VOID;
+}
+
 /// Declare a named declaration in the current scope, with the rules of its kind of scope:
 /// - an enumeration constant, in any scope: a name the scope declares already is `redefinition of
 ///   enumerator 'x'` (`redefinition of 'x'` after something else) with the note `previous

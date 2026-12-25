@@ -239,13 +239,22 @@ Expr *Sema_actOnTypesCompatible(Sema *s, SMLoc kwLoc, QualType a, QualType b, SM
 /// const-qualified type ...`). An operand of another type is Clang's `first argument to 'va_arg'
 /// is of type 'T' and not 'va_list'`.
 ///
+/// Of \p type, at its specifier: an incomplete type is Clang's error `second argument to 'va_arg'
+/// is of incomplete type 'T'`; a function type, an atomic type or an array of atomic elements its
+/// `... is of non-POD type 'T'`, an error by default (WARN_NON_POD_VARARGS), which leaves the
+/// expression, a function designator or, of an atomic type, a value of the type it wraps. Where
+/// the expression is evaluated, a type that the default argument promotions change draws a warning
+/// (WARN_VARARGS): `... is of promotable type 'char'; this va_arg has undefined behavior because
+/// arguments will be promoted to 'int'`.
+///
 /// \param s The state (must not be NULL).
 /// \param kwLoc The keyword.
 /// \param list The `va_list` operand, or NULL.
 /// \param type The type name.
+/// \param typeLoc Where its type specifier is.
 /// \param end Past the `)`.
 /// \return the node, or NULL.
-Expr *Sema_actOnVaArg(Sema *s, SMLoc kwLoc, Expr *list, QualType type, SMLoc end);
+Expr *Sema_actOnVaArg(Sema *s, SMLoc kwLoc, Expr *list, QualType type, SMLoc typeLoc, SMLoc end);
 
 /// A component of the member designator of `__builtin_offsetof` as written.
 typedef struct OffsetOfDesignator {
@@ -255,6 +264,8 @@ typedef struct OffsetOfDesignator {
   const Ident *name;
   /// The member name, or the brackets.
   SMRange range;
+  /// Where it starts: the `.` (the member name of the first one, which has none), or the `[`.
+  SMLoc startLoc;
   /// Where Clang's diagnostics about it point: the member name, or the `]`.
   SMLoc endLoc;
   /// The index of a subscript, not converted; NULL after an error.
@@ -263,7 +274,8 @@ typedef struct OffsetOfDesignator {
 
 /// `__builtin_offsetof(T, designator)`, of type size_t: each member found through anonymous
 /// members, each index converted. Clang's errors: `offsetof requires struct, union, or class
-/// type, 'T' invalid`, `offsetof of incomplete type 'T'`, `no member named 'm' in 'S'` (at the
+/// type, 'T' invalid`, `offsetof of incomplete type 'T'` (also of the type of a member, at the `.`
+/// of the next one), `no member named 'm' in 'S'` (at the
 /// keyword, the tag without its keyword, `struct (unnamed at t.c:1:8)` for an anonymous one),
 /// `offsetof requires array type, 'T' invalid` (at the
 /// `]`), `array subscript is not an integer`, `cannot compute offset of bit-field 'b'` with the

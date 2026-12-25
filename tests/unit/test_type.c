@@ -285,6 +285,39 @@ static void testArrayQualifiers(void) {
   TEST_ASSERT(
       QualType_hasElementQual(va, QUAL_VOLATILE) && !QualType_hasElementQual(va, QUAL_CONST),
       "an array of arrays of volatile int");
+  TEST_ASSERT(
+      QualType_elementQuals(QualType_withQuals(ca23, QUAL_VOLATILE)) ==
+          (QUAL_CONST | QUAL_VOLATILE),
+      "both");
+  TEST_ASSERT(QualType_elementQuals(constA) == QUAL_CONST, "through the typedef");
+  TEST_ASSERT(QualType_elementQuals(a23) == 0, "none");
+
+  // The same type without the qualifiers of the innermost element.
+  TEST_ASSERT(QualType_isSameUnqualified(ca23, va), "arrays of arrays of const and volatile int");
+  TEST_ASSERT(QualType_isSameUnqualified(constA, arrA), "const A and A");
+  TEST_ASSERT(QualType_isSameUnqualified(constInt, intT), "const int and int");
+  TEST_ASSERT(!QualType_isSameUnqualified(constA, ca23), "arrays of other dimensions");
+  TEST_ASSERT(!QualType_isSameUnqualified(constA, constInt), "an array and its element");
+  TEST_ASSERT(
+      !QualType_isSameUnqualified(
+          constA, TypeTable_array(&f.tt, intT, ARRAY_BOUND_CONSTANT, 4, NULL)),
+      "another bound");
+  QualType unknown = TypeTable_array(&f.tt, intT, ARRAY_BOUND_UNKNOWN, 0, NULL);
+  TEST_ASSERT(!QualType_isSameUnqualified(constA, unknown), "an unknown bound and a constant one");
+  TEST_ASSERT(
+      QualType_isSameUnqualified(QualType_withQuals(unknown, QUAL_CONST), unknown),
+      "two unknown bounds");
+  TEST_ASSERT(
+      !QualType_isSameUnqualified(
+          TypeTable_pointer(&f.tt, constInt), TypeTable_pointer(&f.tt, intT)),
+      "the qualifiers of what a pointer points to stay");
+  int size1 = 0, size2 = 0;
+  QualType vla = TypeTable_array(&f.tt, intT, ARRAY_BOUND_VARIABLE, 0, &size1);
+  TEST_ASSERT(QualType_isSameUnqualified(vla, vla), "one variable length array");
+  TEST_ASSERT(
+      !QualType_isSameUnqualified(
+          vla, TypeTable_array(&f.tt, constInt, ARRAY_BOUND_VARIABLE, 0, &size2)),
+      "two variable length arrays");
   TypeFixture_done(&f);
 }
 

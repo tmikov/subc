@@ -384,8 +384,8 @@ void Sema_convertScalar(Sema *s, Expr **e, QualType to);
 
 /// \param a A pointer type.
 /// \param b A pointer type.
-/// \return whether they are the same but for the qualifiers at each level of pointers (Clang's
-///   hasCvrSimilarType()).
+/// \return whether they are the same but for the qualifiers at each level of pointers and arrays
+///   (Clang's hasCvrSimilarType() and hasSimilarType()).
 bool Sema_cvrSimilar(QualType a, QualType b);
 
 /// What kind of null pointer constant an expression is (Clang's NullPointerConstantKind).
@@ -732,13 +732,6 @@ static inline SMLoc Sema_exprLoc(const Expr *e) {
 /// \return that built-in type.
 static inline QualType Sema_builtinType(Sema *s, TypeKind kind) {
   return TypeTable_builtin(s->types, kind);
-}
-
-/// \param t A type.
-/// \return whether it is `void` or the atomic type of `void`. Clang does not have the latter; GCC
-///   treats it as `void` where a pointer to it is dereferenced, subscripted or added to.
-static inline bool Sema_isVoidObject(QualType t) {
-  return QualType_kind(QualType_valueType(t)) == TY_VOID;
 }
 
 /// \param s The state.

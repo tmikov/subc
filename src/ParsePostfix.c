@@ -258,6 +258,7 @@ static COMPILER_NEVER_INLINE Expr *parseOffsetOf(Parser *p) {
   for (bool first = true;; first = false) {
     OffsetOfDesignator d;
     memset(&d, 0, sizeof(d));
+    d.startLoc = Parser_tokLoc(p);
     if (first || Parser_kind(p) == TOK_DOT) {
       if (!first)
         Parser_consume(p);
@@ -323,15 +324,16 @@ static COMPILER_NEVER_INLINE Expr *parseVaArg(Parser *p) {
     ok = false;
   }
   QualType type = {NULL, 0};
+  SMLoc typeLoc = Parser_tokLoc(p);
   if (!Parser_isTypeNameStart(p, Parser_tok(p))) {
-    SourceMgr_reportError(p->sm_, Parser_tokLoc(p), "expected a type");
+    SourceMgr_reportError(p->sm_, typeLoc, "expected a type");
     ok = false;
-  } else if (!parseTypeName(p, &type, NULL, NULL)) {
+  } else if (!parseTypeName(p, &type, &typeLoc, NULL)) {
     ok = false;
   }
   if (!expectCloseParen(p, &br) || !ok)
     return NULL;
-  return Sema_actOnVaArg(p->sema_, kwLoc, list, type, p->prevEnd_);
+  return Sema_actOnVaArg(p->sema_, kwLoc, list, type, typeLoc, p->prevEnd_);
 }
 
 /// Parse `__builtin_types_compatible_p ( type-name , type-name )`, the current token being the
