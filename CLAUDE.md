@@ -208,18 +208,18 @@ cmake --build cmake-build-debug --target gen-templates
   and reads of constant objects, `SemaConstBuiltin.c` the builtin calls the evaluator folds
   (bit operations, `fabs`, `fmax`, the classifications, `strcmp`, `memcmp`, the alignment
   builtins of addresses, the lock-free builtins), `SemaConstCheck.c` each declaration context,
-  static initializers (Clang's isConstantInitializer()), `SemaConstInit.c` the values of the nodes of an
-  initializer, `SemaConstType.c` alignments and variably
-  modified types folded, `SemaConstInternal.h` what they share; the initializers: `Init`
-  (`Init.h`, `Init.c`: the lists as written, and the typed initializer tree), `SemaInit.c`
-  declarations' initializers, strings into arrays, compound literals, `SemaInitList.c` the check
-  of a brace-enclosed list (Clang's InitListChecker: brace elision, overrides, GNU ranges),
-  `SemaInitDesig.c` designators, `SemaInitInternal.h` what they share), `DeclDump` (the text
-  dump of the file-scope declarations with their layouts and initializers, a test output of the
-  driver), `LayoutAssert` (the assertions on the layouts and the declared types of the
-  translation unit, for a reference compiler, and its bit-field objects, two test outputs of the
-  driver), `DiagRecorder` (a `SourceMgr` observer that records diagnostics and reports them again,
-  for the elements of a GNU range) and `Parser` (recursive descent over the token stream:
+  static initializers (Clang's isConstantInitializer()), `SemaConstInit.c` the values of the nodes
+  of an initializer, `SemaConstType.c` alignments and variably modified types folded,
+  `SemaConstInternal.h` what they share; the initializers: `Init` (`Init.h`, `Init.c`: the lists as
+  written, and the typed initializer tree), `SemaInit.c` declarations' initializers, strings into
+  arrays, compound literals, `SemaInitList.c` the check of a brace-enclosed list (Clang's
+  InitListChecker: brace elision, overrides, GNU ranges), `SemaInitDesig.c` designators,
+  `SemaInitInternal.h` what they share), `DeclDump` (the text dump of the file-scope declarations
+  with their layouts and initializers, a test output of the driver), `LayoutAssert` (the assertions
+  on the layouts and the declared types of the translation unit, for a reference compiler, and its
+  bit-field objects, two test outputs of the driver), `DiagRecorder` (a `SourceMgr` observer that
+  records diagnostics and reports them again, for the elements of a GNU range) and `Parser`
+  (recursive descent over the token stream:
   `Parser.c` the one consumption function, `#pragma pack` applied where Clang applies it, the
   bracket limit per kind and skipping, `ParseDecl.c` declaration specifiers and declarators,
   `ParseAttr.c` GNU attribute lists and asm labels, `ParseTag.c` structure, union and enumeration
@@ -276,8 +276,8 @@ cmake --build cmake-build-debug --target gen-templates
   named `*.check.c`. The runner sets `SDKROOT` to `Inputs/macos-bare-sdk` for every test and
   removes `MACOSX_DEPLOYMENT_TARGET`; `REQUIRES: macos` runs a test only on a Mac.
 - `tests/own_sources.py` - parses each `.c` file of `src/` but the templates with subc, on the
-  host's headers: no output but Clang's warning on `INFINITY` in `ConstFloatHost.c` (the ctest test
-  `own_sources_parse`).
+  host's headers: to its end, and no diagnostic but Clang's warning on `INFINITY` in
+  `ConstFloatHost.c` (the ctest test `own_sources_parse`).
 - `tests/sweep/` - `test_sweep.py`, the tests of `utils/sweep-system-headers.py`, and those of
   its `--parse` mode: `test_sweep_parse.py`, how it runs and what it reports, and
   `test_sweep_inventory.py`, what it wants from subc's output (`parse_case.py` is what the two
