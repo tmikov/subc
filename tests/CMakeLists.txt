@@ -182,3 +182,15 @@ elseif(CMAKE_SYSTEM_NAME STREQUAL "Darwin")
         )
     endforeach()
 endif()
+
+# subc's own sources through its parser, with the directories the build searches for them
+if(EXISTS ${PROJECT_SOURCE_DIR}/tests/own_sources.py)
+    find_package(Python3 3.8 REQUIRED COMPONENTS Interpreter)
+    add_test(
+        NAME own_sources_parse
+        COMMAND ${Python3_EXECUTABLE} -B ${PROJECT_SOURCE_DIR}/tests/own_sources.py
+                --subc $<TARGET_FILE:subc> --dir ${PROJECT_SOURCE_DIR}/src
+                -I ${EXTERNAL_DIR}/hashmap
+    )
+    set_tests_properties(own_sources_parse PROPERTIES TIMEOUT 300)
+endif()
