@@ -71,7 +71,6 @@ resolveField(InitChecker *c, InitList *il, InitItem *item, unsigned desigIdx, Qu
   const UniqString *name = d->name->name;
   if (!RecordType_findMember(record, name, path, SEMA_INIT_MAX_DEPTH, &depth, &bits)) {
     TypoCorrection tc;
-    QualType shown = QualType_unqualified(record);
     if (!Sema_correctDesignator(c->s, record, name, &tc) ||
         !RecordType_findMember(record, tc.member->name, path, SEMA_INIT_MAX_DEPTH, &depth, &bits)) {
       Sema_error(
@@ -79,7 +78,7 @@ resolveField(InitChecker *c, InitList *il, InitItem *item, unsigned desigIdx, Qu
           d->nameLoc ? d->nameLoc : il->lbrace,
           "field designator '%s' does not refer to any field in type %T",
           name->data,
-          shown);
+          record);
       return false;
     }
     Sema_error(
@@ -87,7 +86,7 @@ resolveField(InitChecker *c, InitList *il, InitItem *item, unsigned desigIdx, Qu
         d->nameLoc,
         "field designator '%s' does not refer to any field in type %T; did you mean '%s'?",
         name->data,
-        shown,
+        record,
         tc.name);
     if (tc.member->decl)
       SourceMgr_reportNote(
