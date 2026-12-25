@@ -34,20 +34,12 @@ static bool holdsRecord(QualType t) {
 }
 
 /// \param t A type.
-/// \return whether it is const-qualified; an array type is if its element is.
-static bool isConst(QualType t) {
-  while (QualType_kind(t) == TY_ARRAY)
-    t = ArrayType_element(t);
-  return (QualType_quals(t) & QUAL_CONST) != 0;
-}
-
-/// \param t A type.
 /// \param dereferenced Whether it is the type of a pointer through which the object is reached.
 /// \return whether an object of it may be modified (Clang's IsTypeModifiable()).
 static bool isTypeModifiable(QualType t, bool dereferenced) {
   if (dereferenced && QualType_kind(t) == TY_POINTER)
     t = PointerType_pointee(t);
-  return !isConst(t);
+  return !QualType_hasElementQual(t, QUAL_CONST);
 }
 
 /// \param e An expression.
@@ -275,9 +267,12 @@ static void endRecords(RecordQueue *q) {
 /// Clang's DiagnoseRecursiveConstFields(): an assignment to a structure or union that has a
 /// const-qualified member, at any depth: `cannot assign to variable 's' with const-qualified data
 /// member 'c'` (`non-static data member 'n'`, `lvalue`; `nested` for a member of a member), with
-/// the note `data member 'c' declared const here` at each such member. An atomic structure is not
-/// modifiable either then (C11 6.3.2.1p1), nor one with such an atomic member, as in GCC; Clang
-/// does not look into atomic types.
+/// the note `data member 'c' declared const here` at each such member. An array of const elements
+/// is const-qualified, but a member that is an array of structures is not looked into: after
+/// `struct I { const int x; }; struct T { struct I a[1]; } t, u;` Clang accepts `t = u`, and so
+/// does subc, though C11 6.3.2.1p1 looks into the elements and GCC refuses it. An atomic structure
+/// is not modifiable either then (C11 6.3.2.1p1), nor one with such an atomic member, as in GCC;
+/// Clang does not look into atomic types.
 ///
 /// \param s The state.
 /// \param e The lvalue, of a structure or union type, atomic or not.
@@ -304,7 +299,7 @@ static void diagnoseConstFields(Sema *s, const Expr *e, SMLoc loc) {
     size_t n = RecordType_memberCount(q.items[next]);
     for (size_t i = 0; i < n; ++i) {
       const RecordMember *m = RecordType_member(q.items[next], i);
-      if (QualType_quals(m->type) & QUAL_CONST) {
+      if (QualType_hasElementQual(m->type, QUAL_CONST)) {
         if (!d.emitted) {
           d.emitted = true;
           StringBuffer_appendSprintf(&d.text, what, name, nested ? "nested " : "", memberName(m));
@@ -333,7 +328,8 @@ static void diagnoseConstFields(Sema *s, const Expr *e, SMLoc loc) {
 
 /// \param t A complete structure or union type, atomic or not.
 /// \return whether it has a const-qualified member, at any depth (Clang's hasConstFields(), but
-///   through atomic types too, see diagnoseConstFields()).
+///   through atomic types too, and like it not in the elements of arrays, see
+///   diagnoseConstFields()).
 static bool hasConstFields(QualType t) {
   RecordQueue q;
   beginRecords(&q, heldRecord(t));
@@ -342,7 +338,7 @@ static bool hasConstFields(QualType t) {
     size_t n = RecordType_memberCount(q.items[next]);
     for (size_t i = 0; i < n && !found; ++i) {
       const RecordMember *m = RecordType_member(q.items[next], i);
-      found = (QualType_quals(m->type) & QUAL_CONST) != 0;
+      found = QualType_hasElementQual(m->type, QUAL_CONST);
       if (holdsRecord(m->type) && QualType_isComplete(m->type))
         pushRecord(&q, heldRecord(m->type));
     }
@@ -376,7 +372,7 @@ bool Sema_checkModifiableLvalue(Sema *s, const Expr *e, SMLoc opLoc) {
   }
   QualType t = e->type;
   TypeKind k = QualType_kind(t);
-  if (isConst(t)) {
+  if (QualType_hasElementQual(t, QUAL_CONST)) {
     diagnoseConstAssignment(s, e, opLoc);
     return false;
   }
