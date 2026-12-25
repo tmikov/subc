@@ -334,6 +334,10 @@ Decl *Sema_lookupBuiltin(Sema *s, Ident *id, SMRange range) {
   return d;
 }
 
+bool Sema_isUndeclared(const Ident *id) {
+  return !Scope_lookup(id, NS_ORDINARY) && Sema_findBuiltin(id->name->str.data) < 0;
+}
+
 void Sema_noteBuiltinType(Sema *s, const char *name, SMLoc loc, QualType type) {
   Sema_note(s, loc, "'%s' is a builtin with type %T", name, type);
 }

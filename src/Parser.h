@@ -89,6 +89,13 @@ typedef struct Parser {
   /// The first token inside the parentheses of the parenthesized expression being parsed: an
   /// identifier there may have been meant as the start of a type name, for typo correction.
   SMLoc parenStart_;
+  /// Whether a `:` belongs to what is around the tokens being parsed (Clang's ColonIsSacred): the
+  /// one after the type name of a `_Generic` association, that of a conditional operator, that of
+  /// a bit-field. `enum E :` then has no fixed underlying type (see Parser_setColonTaken()).
+  bool colonTaken_;
+  /// Whether the innermost scope is the body of a structure or union (Clang's isClassScope()),
+  /// not that of an enumeration or a parameter list: `enum E : 3` may then be a bit-field.
+  bool inRecord_;
   /// Called with every token consumed, or NULL.
   ParserTokenObserver observer_;
   /// The context of \c observer_.

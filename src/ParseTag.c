@@ -43,8 +43,8 @@ static bool isKnownToBeTypeSpecifier(const CToken *tok) {
 }
 
 /// \param p The parser.
-/// \param couldBeBitfield Whether a `:` may follow: the type specifier may be that of a
-///   bit-field.
+/// \param couldBeBitfield Whether a `:` may follow because the type specifier may be that of a
+///   bit-field; it may too when it belongs to what is around (see Parser_setColonTaken()).
 /// \return whether the current token may follow a structure, union or enumeration specifier
 ///   (Clang's isValidAfterTypeSpecifier() in C): otherwise a `;` was forgotten after it. A
 ///   qualifier, `inline` or a storage class may, unless a type specifier follows it.
@@ -65,7 +65,7 @@ static bool isValidAfterTypeSpecifier(Parser *p, bool couldBeBitfield) {
   case CTOK_PRAGMA_PACK:
     return true;
   case TOK_COLON:
-    return couldBeBitfield;
+    return couldBeBitfield || p->colonTaken_;
   case CTOK_KEYWORD:
     switch (tok->u.ident->canonical) {
     case KW___attribute__:
@@ -162,7 +162,9 @@ static void parseStructDeclaration(Parser *p) {
         Parser_parseAttributes(p, &leading, 0);
       size_t base;
       if (Parser_kind(p) != TOK_COLON) {
+        bool colonTaken = Parser_setColonTaken(p, true);
         base = Parser_parseDeclarator(p, d, DECLARATOR_MEMBER);
+        Parser_setColonTaken(p, colonTaken);
       } else {
         memset(d, 0, sizeof(*d));
         d->context = DECLARATOR_MEMBER;
@@ -228,6 +230,8 @@ static SMLoc parseRecordBody(Parser *p, Decl *tag, const TagHead *head) {
   if (!Parser_openBracket(p, &br))
     return p->prevEnd_;
   Sema_startRecord(p->sema_, tag, head);
+  bool inRecord = p->inRecord_;
+  p->inRecord_ = true;
   const char *kind = Keyword_spelling(head->keyword);
   while (Parser_kind(p) != TOK_RBRACE && Parser_kind(p) != TOK_EOF) {
     if (Parser_kind(p) == TOK_SEMI) {
@@ -258,6 +262,7 @@ static SMLoc parseRecordBody(Parser *p, Decl *tag, const TagHead *head) {
     Parser_tryConsume(p, TOK_SEMI);
   }
   Parser_closeBracket(p, &br);
+  p->inRecord_ = inRecord;
   SMLoc end = p->prevEnd_;
   AttrList attrs;
   AttrList_init(&attrs);
@@ -287,6 +292,8 @@ static COMPILER_NEVER_INLINE SMLoc parseEnumBody(Parser *p, Decl *tag, const Tag
   if (!Parser_openBracket(p, &br))
     return p->prevEnd_;
   Sema_startEnum(p->sema_, tag, head);
+  bool inRecord = p->inRecord_;
+  p->inRecord_ = false;
   if (Parser_kind(p) == TOK_RBRACE)
     SourceMgr_reportError(p->sm_, Parser_tokLoc(p), "use of empty enum");
   while (Parser_kind(p) != TOK_RBRACE) {
@@ -342,12 +349,75 @@ static COMPILER_NEVER_INLINE SMLoc parseEnumBody(Parser *p, Decl *tag, const Tag
       break;
   }
   Parser_closeBracket(p, &br);
+  p->inRecord_ = inRecord;
   SMLoc end = p->prevEnd_;
   AttrList attrs;
   AttrList_init(&attrs);
   Parser_parseAttributes(p, &attrs, 0);
   Sema_finishEnum(p->sema_, tag, &attrs);
   return end;
+}
+
+/// \param p The parser.
+/// \param tok A token.
+/// \return whether it is a keyword that Clang takes for the start of a type after the `:` of a
+///   member `enum E :` (its isCXXDeclarationSpecifier()): of the declaration specifiers it does not
+///   know `_Bool`, `_Imaginary`, `_Alignas` and `_Noreturn` there.
+static bool isEnumBaseKeyword(Parser *p, const CToken *tok) {
+  if (tok->kind != CTOK_KEYWORD || !Parser_isDeclarationSpecifier(p, tok))
+    return false;
+  switch (tok->u.ident->canonical) {
+  case KW__Bool:
+  case KW__Imaginary:
+  case KW__Alignas:
+  case KW__Noreturn:
+    return false;
+  default:
+    return true;
+  }
+}
+
+/// Decide what the current token, the `:` after `enum E` in a member, starts, as Clang's
+/// isEnumBase() does: a fixed underlying type or the width of a bit-field. A type is one, but for
+/// the name of an arithmetic type before a `(`, a cast in C++. An undeclared identifier may be
+/// meant for either: it is a type before a `{`, another specifier, or the `;` of a declaration of
+/// the enumeration alone.
+///
+/// \param p The parser.
+/// \param alone Whether nothing is written before the `enum`.
+/// \return whether it is a fixed underlying type.
+static bool isEnumBase(Parser *p, bool alone) {
+  const CToken *tok = Parser_peekNext(p);
+  if (tok->kind == TOK_IDENT) {
+    const Ident *id = tok->u.ident;
+    bool isType = Sema_lookupTypedef(p->sema_, id) != NULL;
+    bool undeclared = Sema_isUndeclared(id);
+    const CToken *after = Parser_peekSecond(p);
+    if (after->kind == TOK_IDENT)
+      return true;
+    if (!undeclared)
+      return isType && after->kind != TOK_LPAREN;
+    return after->kind == TOK_LBRACE || (alone && after->kind == TOK_SEMI) ||
+        isEnumBaseKeyword(p, after);
+  }
+  if (!isEnumBaseKeyword(p, tok))
+    return false;
+  switch (tok->u.ident->canonical) {
+  case KW_void:
+  case KW_char:
+  case KW_short:
+  case KW_int:
+  case KW_long:
+  case KW___int128:
+  case KW_signed:
+  case KW_unsigned:
+  case KW__Float16:
+  case KW_float:
+  case KW_double:
+    return Parser_peekSecond(p)->kind != TOK_LPAREN;
+  default:
+    return true;
+  }
 }
 
 /// Parse the fixed underlying type of an enumeration after its `:` (Clang's extension
@@ -357,11 +427,13 @@ static COMPILER_NEVER_INLINE SMLoc parseEnumBody(Parser *p, Decl *tag, const Tag
 /// stack: the type may hold another enumeration (`__typeof__`).
 ///
 /// \param p The parser.
-/// \param head Receives the type.
+/// \param head Receives the type, `int` after an error.
 /// \param colonLoc The `:`.
-static COMPILER_NEVER_INLINE void parseFixedType(Parser *p, TagHead *head, SMLoc colonLoc) {
+/// \return false after an error that leaves no type.
+static COMPILER_NEVER_INLINE bool parseFixedType(Parser *p, TagHead *head, SMLoc colonLoc) {
   DeclSpec *ds = FixedSizePool_alloc(&p->frames_);
   DeclSpec_init(ds, Parser_tokLoc(p));
+  ds->isOperand = true;
   Parser_parseDeclarationSpecifiers(p, ds, DECLARATOR_TYPE_NAME);
   Sema_finishDeclSpec(p->sema_, ds);
   if (!DeclSpec_hasTypeSpecifier(ds)) {
@@ -380,7 +452,9 @@ static COMPILER_NEVER_INLINE void parseFixedType(Parser *p, TagHead *head, SMLoc
   head->fixed = true;
   head->fixedType = invalid ? TypeTable_builtin(p->sema_->types, TY_INT) : type;
   head->fixedLoc = DeclSpec_typeLoc(ds);
+  bool ok = !invalid && ds->type != TST_ERROR;
   FixedSizePool_free(&p->frames_, ds);
+  return ok;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -414,13 +488,15 @@ static void parseTagSpecifier(Parser *p, DeclSpec *ds, DeclaratorContext context
   } else {
     head->nameRange.start = head->nameRange.end = head->kwLoc;
   }
-  // In a member, `enum E : 3` is a bit-field, unless a type follows the `:`.
-  bool couldBeBitfield = context == DECLARATOR_MEMBER && head->name;
+  // In the body of a structure `enum E : 3` is a bit-field, unless a type follows the `:`;
+  // elsewhere the `:` may be that of a _Generic association, or of a conditional operator.
+  bool couldBeBitfield = p->inRecord_ && head->name;
   SMLoc colonLoc = NULL;
-  if (isEnum && Parser_kind(p) == TOK_COLON &&
-      !(couldBeBitfield && !Parser_isTypeNameStart(p, Parser_peekNext(p)))) {
+  bool fixedOk = false;
+  if (isEnum && Parser_kind(p) == TOK_COLON && !p->colonTaken_ &&
+      (!couldBeBitfield || isEnumBase(p, !ds->any && !ds->isOperand))) {
     colonLoc = Parser_consume(p).start;
-    parseFixedType(p, head, colonLoc);
+    fixedOk = parseFixedType(p, head, colonLoc);
   }
   kind = Parser_kind(p);
   if (kind == TOK_LBRACE) {
@@ -448,13 +524,14 @@ static void parseTagSpecifier(Parser *p, DeclSpec *ds, DeclaratorContext context
     Parser_skipUntil(p, TOK_COMMA, 0, PARSER_SKIP_STOP_AT_SEMI);
     return;
   }
-  if (colonLoc && head->use == TAG_REFERENCE) {
+  if (fixedOk && head->use == TAG_REFERENCE) {
     SourceMgr_reportWarning(
         p->sm_,
         colonLoc,
         WARN_ENUM_BASE_IN_TYPE_SPECIFIER,
         "non-defining declaration of enumeration with a fixed underlying type is only permitted "
-        "as a standalone declaration; missing list of enumerators?");
+        "as a standalone declaration%s",
+        ds->isOperand ? "" : "; missing list of enumerators?");
   }
   Decl *tag = Sema_actOnTag(p->sema_, head);
   bool definition = head->use == TAG_DEFINITION;
@@ -477,7 +554,7 @@ static void parseTagSpecifier(Parser *p, DeclSpec *ds, DeclaratorContext context
   // After a definition, a token that cannot follow it means a forgotten `;`; Clang does not
   // check a structure in a type name.
   if (definition && (isEnum || context != DECLARATOR_TYPE_NAME) &&
-      !isValidAfterTypeSpecifier(p, isEnum && context == DECLARATOR_MEMBER))
+      !isValidAfterTypeSpecifier(p, isEnum && p->inRecord_))
     expectSemiAfterTag(p, kindName);
 }
 

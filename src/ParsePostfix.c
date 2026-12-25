@@ -28,7 +28,7 @@
 static COMPILER_NEVER_INLINE bool
 parseTypeName(Parser *p, QualType *type, SMLoc *typeLoc, SMLoc *tagLoc) {
   ParsedTypeName *tn = FixedSizePool_alloc(&p->frames_);
-  Parser_beginTypeName(p, tn);
+  Parser_beginOperandTypeName(p, tn);
   if (tagLoc) {
     const DeclSpec *ds = &tn->ds;
     *tagLoc = NULL;
@@ -181,10 +181,16 @@ static COMPILER_NEVER_INLINE Expr *parseGeneric(Parser *p) {
     } else if (!Parser_isTypeNameStart(p, Parser_tok(p))) {
       SourceMgr_reportError(p->sm_, Parser_tokLoc(p), "expected a type");
       goto fail;
-    } else if (!parseTypeName(p, &a.type, &a.typeRange.start, NULL)) {
-      complete = false;
-      if (Parser_failed(p, mark))
-        goto fail;
+    } else {
+      // The `:` after the type name is the association's: `enum E: 1`.
+      bool colonTaken = Parser_setColonTaken(p, true);
+      bool ok = parseTypeName(p, &a.type, &a.typeRange.start, NULL);
+      Parser_setColonTaken(p, colonTaken);
+      if (!ok) {
+        complete = false;
+        if (Parser_failed(p, mark))
+          goto fail;
+      }
     }
     a.typeRange.end = p->prevEnd_;
     if (!expectAndConsume(p, TOK_COLON, "':'"))
@@ -408,7 +414,9 @@ Expr *Parser_parseParenExpression(Parser *p) {
   }
   p->parenStart_ = Parser_tokLoc(p);
   unsigned mark = Parser_mark(p);
+  bool colonTaken = Parser_setColonTaken(p, false);
   Expr *e = Parser_parseExpression(p);
+  Parser_setColonTaken(p, colonTaken);
   if (!e && Parser_failed(p, mark))
     return skipToCloseParen(p, &br);
   Parser_closeBracketAnyway(p, &br);
