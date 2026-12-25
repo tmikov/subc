@@ -102,7 +102,7 @@ static bool isValidAfterIdentifierInDeclarator(int kind) {
 // ---------------------------------------------------------------------------------------------
 // Declaration specifiers
 
-static bool parseTypeName(Parser *p, QualType *type);
+static bool parseTypeName(Parser *p, QualType *type, bool operand);
 
 /// Parse `_Alignas ( type-name )` or `_Alignas ( constant-expression )`, the current token
 /// being `_Alignas`. The alignment of a type is taken when it is complete; an expression is
@@ -125,7 +125,7 @@ static COMPILER_NEVER_INLINE void parseAlignAs(Parser *p, DeclSpec *ds) {
   bool isType = Parser_isTypeNameStart(p, Parser_tok(p));
   if (isType) {
     QualType t;
-    if (parseTypeName(p, &t) && QualType_isComplete(t))
+    if (parseTypeName(p, &t, true) && QualType_isComplete(t))
       typeAlign = QualType_alignOf(t);
   } else {
     e = Parser_parseConstantExpression(p);
@@ -134,8 +134,6 @@ static COMPILER_NEVER_INLINE void parseAlignAs(Parser *p, DeclSpec *ds) {
   range.end = p->prevEnd_;
   Sema_declSpecAlignAs(p->sema_, ds, e, isType, typeAlign, range);
 }
-
-static void beginTypeName(Parser *p, ParsedTypeName *tn, bool typeSpecifier);
 
 /// Parse `_Atomic ( type-name )` (C11 6.7.2.4), the current token being the `_Atomic` and the next
 /// one the `(`, as Clang's ParseAtomicSpecifier() does. A type name that is invalid, or a `)` that
@@ -152,7 +150,7 @@ static COMPILER_NEVER_INLINE void parseAtomicSpecifier(Parser *p, DeclSpec *ds) 
   QualType t;
   unsigned mark = Parser_mark(p);
   ParsedTypeName *tn = FixedSizePool_alloc(&p->frames_);
-  beginTypeName(p, tn, true);
+  Parser_beginOperandTypeName(p, tn);
   SMLoc valueLoc = DeclSpec_typeLoc(&tn->ds);
   bool ok = Parser_endTypeName(p, tn, &t);
   FixedSizePool_free(&p->frames_, tn);
@@ -215,7 +213,9 @@ static COMPILER_NEVER_INLINE void parseTypeof(Parser *p, DeclSpec *ds) {
   // As in Clang, the type is made once the `)` is matched; the parse is kept off the stack (a
   // type name may recurse).
   ParsedTypeName *tn = FixedSizePool_alloc(&p->frames_);
+  bool colonTaken = Parser_setColonTaken(p, false);
   Parser_beginTypeName(p, tn);
+  Parser_setColonTaken(p, colonTaken);
   Parser_closeBracket(p, &br);
   ok = Parser_endTypeName(p, tn, &t);
   FixedSizePool_free(&p->frames_, tn);
@@ -532,6 +532,8 @@ static void parseFunctionParams(Parser *p, ParserBracket *br, AttrList *firstAtt
   size_t base = ParserStack_count(&p->params_, sizeof(Decl *));
   Sema_pushScope(p->sema_, SCOPE_PROTOTYPE);
   ++p->prototypeDepth_;
+  bool inRecord = p->inRecord_;
+  p->inRecord_ = false;
   if (Parser_kind(p) == TOK_RPAREN) {
     // `()`: no information about the parameters.
     if (firstAttrs)
@@ -567,6 +569,7 @@ static void parseFunctionParams(Parser *p, ParserBracket *br, AttrList *firstAtt
     } while (Parser_tryConsume(p, TOK_COMMA));
   }
   Parser_closeBracket(p, br);
+  p->inRecord_ = inRecord;
   --p->prototypeDepth_;
   Sema_popScope(p->sema_);
   size_t count = ParserStack_count(&p->params_, sizeof(Decl *)) - base;
@@ -788,23 +791,23 @@ static void parseDeclaratorLevel(Parser *p, Declarator *d) {
 // ---------------------------------------------------------------------------------------------
 // Type names
 
-/// Parser_beginTypeName(), in a type specifier or elsewhere.
+/// Parser_beginTypeName() or Parser_beginOperandTypeName().
 ///
 /// \param p The parser.
 /// \param tn Receives the parse.
-/// \param typeSpecifier Whether the type name is the operand of a type specifier, which Clang
-///   checks first: without a type specifier of its own it is `expected a type`.
-static void beginTypeName(Parser *p, ParsedTypeName *tn, bool typeSpecifier) {
+/// \param operand Whether the type name is an operand of its own.
+static void beginTypeName(Parser *p, ParsedTypeName *tn, bool operand) {
   DeclSpec_init(&tn->ds, Parser_tokLoc(p));
+  tn->ds.isOperand = operand;
   Parser_parseDeclarationSpecifiers(p, &tn->ds, DECLARATOR_TYPE_NAME);
   // Nothing left of the specifiers (after an anonymous structure that is not a definition).
-  if (!typeSpecifier && !tn->ds.any && !tn->ds.attrs.first) {
+  if (!operand && !tn->ds.any && !tn->ds.attrs.first) {
     SMLoc loc = Parser_tokLoc(p);
     SourceMgr_reportError(p->sm_, loc, "type name requires a specifier or qualifier");
     Sema_declSpecType(p->sema_, &tn->ds, TST_ERROR, (QualType){NULL, 0}, (SMRange){loc, loc});
   }
   Sema_finishDeclSpec(p->sema_, &tn->ds);
-  if (typeSpecifier && !DeclSpec_hasTypeSpecifier(&tn->ds)) {
+  if (operand && !DeclSpec_hasTypeSpecifier(&tn->ds)) {
     SMLoc loc = Parser_tokLoc(p);
     SourceMgr_reportError(p->sm_, loc, "expected a type");
     Sema_declSpecType(p->sema_, &tn->ds, TST_ERROR, (QualType){NULL, 0}, (SMRange){loc, loc});
@@ -815,6 +818,10 @@ static void beginTypeName(Parser *p, ParsedTypeName *tn, bool typeSpecifier) {
 
 void Parser_beginTypeName(Parser *p, ParsedTypeName *tn) {
   beginTypeName(p, tn, false);
+}
+
+void Parser_beginOperandTypeName(Parser *p, ParsedTypeName *tn) {
+  beginTypeName(p, tn, true);
 }
 
 bool Parser_endTypeName(Parser *p, ParsedTypeName *tn, QualType *type) {
@@ -834,13 +841,15 @@ bool Parser_endTypeName(Parser *p, ParsedTypeName *tn, QualType *type) {
 ///
 /// \param p The parser.
 /// \param type Receives the type.
+/// \param operand Whether the type name is an operand of its own (see
+///   Parser_beginOperandTypeName()).
 /// \return false if the type name is invalid.
-static bool parseTypeName(Parser *p, QualType *type) {
+static bool parseTypeName(Parser *p, QualType *type, bool operand) {
   ParsedTypeName tn;
-  Parser_beginTypeName(p, &tn);
+  beginTypeName(p, &tn, operand);
   return Parser_endTypeName(p, &tn, type);
 }
 
 bool Parser_parseTypeName(Parser *p, QualType *type) {
-  return parseTypeName(p, type);
+  return parseTypeName(p, type, false);
 }

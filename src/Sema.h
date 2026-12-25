@@ -460,6 +460,9 @@ typedef struct DeclSpec {
   /// Whether the `_Alignas` specifiers of \c attrs are dropped, after an error that says the
   /// declaration cannot have them.
   bool alignAsDropped;
+  /// Whether they are those of a type name that is an operand of its own (see
+  /// Parser_beginOperandTypeName()) or of a fixed underlying type. Set by the parser.
+  bool isOperand;
   /// Whether an error made the declaration invalid (an unknown type name, an unsupported type).
   bool invalid;
 } DeclSpec;
@@ -593,6 +596,12 @@ QualType Sema_declSpecToType(Sema *s, const DeclSpec *ds, SMLoc declLoc, bool *i
 /// \param id An identifier (must not be NULL).
 /// \return the visible declaration of \p id if it is a typedef name, else NULL.
 Decl *Sema_lookupTypedef(Sema *s, const Ident *id);
+
+/// \param s The state (must not be NULL).
+/// \param id An identifier (must not be NULL).
+/// \return whether \p id names nothing here: no declaration of an ordinary identifier (C11
+///   6.2.3) is visible, and it is not the name of a builtin function.
+bool Sema_isUndeclared(Sema *s, const Ident *id);
 
 // ---------------------------------------------------------------------------------------------
 // Declarators (SemaType.c, Sema.c)

@@ -336,7 +336,9 @@ parseParenTypeName(Parser *p, QualType *type, SMLoc *openLoc, bool *compound) {
   // As in Clang, the type is made once the `)` is matched (its ParseParenExpression()). The
   // parse is kept off the stack: a type name may recurse (`sizeof(int[sizeof(...)])`).
   ParsedTypeName *tn = FixedSizePool_alloc(&p->frames_);
+  bool colonTaken = Parser_setColonTaken(p, false);
   Parser_beginTypeName(p, tn);
+  Parser_setColonTaken(p, colonTaken);
   Parser_closeBracketAnyway(p, &br);
   bool ok = Parser_endTypeName(p, tn, type);
   FixedSizePool_free(&p->frames_, tn);
@@ -670,6 +672,8 @@ static void closeQuestion(Parser *p, SMLoc colonLoc) {
 static Expr *parseBinary(Parser *p, int minPrec) {
   size_t opBase = opCount(p);
   size_t questions = 0;
+  // Outside the second operands of its own conditional operators.
+  bool colonTaken = p->colonTaken_;
   pushOperand(p, parseCastExpression(p));
   for (;;) {
     int kind = Parser_kind(p);
@@ -692,7 +696,7 @@ static Expr *parseBinary(Parser *p, int minPrec) {
     }
     if (questions && kind == TOK_COLON) {
       closeQuestion(p, Parser_consume(p).start);
-      --questions;
+      Parser_setColonTaken(p, --questions || colonTaken);
       pushOperand(p, parseCastExpression(p));
       continue;
     }
@@ -711,7 +715,7 @@ static Expr *parseBinary(Parser *p, int minPrec) {
       SourceMgr_reportNote(p->sm_, opAt(p, q)->loc, "to match this '?'");
       Parser_recover(p, mark);
       closeQuestion(p, loc);
-      --questions;
+      Parser_setColonTaken(p, --questions || colonTaken);
       pushOperand(p, parseCastExpression(p));
       continue;
     }
@@ -734,6 +738,7 @@ static Expr *parseBinary(Parser *p, int minPrec) {
       }
       pending.kind = PENDING_QUESTION;
       ++questions;
+      Parser_setColonTaken(p, true);
     } else {
       // The binary operators are left-associative.
       while (opCount(p) > opBase && opAt(p, opCount(p) - 1)->kind != PENDING_QUESTION &&

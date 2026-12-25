@@ -75,6 +75,26 @@ static inline SMLoc Parser_tokLoc(Parser *p) {
 ///   pack` token: nothing after one is read until it is consumed.
 const CToken *Parser_peekNext(Parser *p);
 
+/// \param p The parser.
+/// \return the second token after the current one, as Parser_peekNext() gives the first; the first
+///   again if nothing is read after it.
+const CToken *Parser_peekSecond(Parser *p);
+
+/// Say whether a `:` belongs to what is around the tokens parsed from here on. As in Clang, it does
+/// in the type name of a `_Generic` association, in the second operand of a conditional operator
+/// and in the declarator of a member, and does not in the parentheses of an expression, of a cast,
+/// of `sizeof`, `_Alignof` or `__typeof__`; anything else (the parentheses of a builtin or of a
+/// parameter list, the body of a structure) leaves it as it is.
+///
+/// \param p The parser.
+/// \param taken Whether it does.
+/// \return whether it did before, to give back at the end.
+static inline bool Parser_setColonTaken(Parser *p, bool taken) {
+  bool before = p->colonTaken_;
+  p->colonTaken_ = taken;
+  return before;
+}
+
 /// Consume the current token (never the end of the file). A `#pragma pack` token consumed so is
 /// not applied.
 ///
@@ -358,6 +378,14 @@ typedef struct ParsedTypeName {
 /// \param p The parser.
 /// \param tn Receives the parse.
 void Parser_beginTypeName(Parser *p, ParsedTypeName *tn);
+
+/// Parser_beginTypeName() for a type name that is an operand of its own, as Clang's ParseTypeName()
+/// parses it: of `_Alignas`, `_Atomic( )`, a builtin, `_Generic` and its associations. Its type
+/// specifier is checked first: without one it is `expected a type`.
+///
+/// \param p The parser.
+/// \param tn Receives the parse.
+void Parser_beginOperandTypeName(Parser *p, ParsedTypeName *tn);
 
 /// Make the type of a type name parsed by Parser_beginTypeName(), with its diagnostics; its
 /// attributes have no effect (see Sema_checkTypeNameAttrs()). Its derivations leave the stack.

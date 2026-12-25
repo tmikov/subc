@@ -137,6 +137,13 @@ const CToken *Parser_peekNext(Parser *p) {
   return TokenStream_peek(p->ts_, p->synthesized_ ? 0 : 1);
 }
 
+const CToken *Parser_peekSecond(Parser *p) {
+  const CToken *next = Parser_peekNext(p);
+  if (next->kind == TOK_EOF)
+    return next;
+  return TokenStream_peek(p->ts_, p->synthesized_ ? 1 : 2);
+}
+
 void Parser_synthesizeSemi(Parser *p) {
   if (p->cutOff_)
     return;
