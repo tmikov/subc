@@ -284,7 +284,7 @@ QualType TypeTable_array(
 /// that GCC refuses because the qualifiers were added to an array type whose size is no multiple of
 /// its alignment, at any depth in the element: after `typedef int B[3] __attribute__((aligned(8)));
 /// typedef const B CB;` `CB x[2]` is aligned to 8. (GCC does not refuse it, and aligns it to 4, if
-/// a typedef names the `int`.)
+/// a typedef names the `int`, nor `CB[n]` of variable size.)
 ///
 /// \param tt The table (must not be NULL).
 /// \param elem See TypeTable_array(). The qualifiers of the QualType are those of the declaration;

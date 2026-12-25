@@ -675,7 +675,9 @@ QualType TypeTable_declaredArray(
   unsigned named = qualsAgainstAlign(tt, elem);
   if (named && (elem.quals & ~named))
     elem = withoutTypedefAlign(tt, elem);
-  else if (named && QualType_kind(elem) == TY_ARRAY && isRefusedQualifiedElement(elem))
+  else if (
+      named && bound != ARRAY_BOUND_VARIABLE && QualType_kind(elem) == TY_ARRAY &&
+      isRefusedQualifiedElement(elem))
     named = 0;
   return (QualType){makeArray(tt, elem, bound, size, sizeExpr, NULL, named != 0), 0};
 }
