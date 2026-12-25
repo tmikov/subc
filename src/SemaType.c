@@ -4,6 +4,7 @@
 /// derivations of a declarator (Clang's GetFullTypeForDeclarator()), with Clang 18's
 /// diagnostics and recovery.
 
+#include "SemaQual.h"
 #include "SemaTag.h"
 
 #include "StringBuffer.h"
@@ -23,6 +24,21 @@ void DeclSpec_init(DeclSpec *ds, SMLoc start) {
 bool DeclSpec_hasTypeSpecifier(const DeclSpec *ds) {
   return ds->type != TST_UNSPECIFIED || ds->width != TSW_NONE || ds->sign != TSS_NONE ||
       ds->complex != TSC_NONE;
+}
+
+SMLoc DeclSpec_typeSpecStart(const DeclSpec *ds) {
+  const SMLoc locs[] = {ds->typeLoc, ds->widthLoc, ds->signLoc, ds->complexLoc};
+  SMLoc first = NULL;
+  for (size_t i = 0; i < sizeof(locs) / sizeof(locs[0]); ++i) {
+    if (locs[i] && (!first || locs[i] < first))
+      first = locs[i];
+  }
+  return first;
+}
+
+SMLoc DeclSpec_typeLoc(const DeclSpec *ds) {
+  SMLoc loc = ds->type == TST_ATOMIC ? ds->valueLoc : DeclSpec_typeSpecStart(ds);
+  return loc ? loc : ds->range.start;
 }
 
 /// Extend the range of \p ds to cover a specifier written at \p range.
@@ -61,6 +77,8 @@ const char *TypeSpecType_name(TypeSpecType tst) {
     return "type-name";
   case TST_TYPEOF:
     return "typeof";
+  case TST_ATOMIC:
+    return "_Atomic";
   case TST_STRUCT:
     return "struct";
   case TST_UNION:
@@ -241,6 +259,13 @@ void Sema_declSpecKeyword(Sema *s, DeclSpec *ds, Keyword kw, SMRange range) {
   case KW_restrict:
     addQual(s, ds, QUAL_RESTRICT, "restrict", loc, &ds->restrictLoc);
     break;
+  case KW__Atomic:
+    if (ds->isAtomic)
+      badSpecifier(s, loc, "_Atomic", true, true);
+    else
+      ds->atomicLoc = loc;
+    ds->isAtomic = true;
+    break;
   case KW_inline:
     if (ds->isInline)
       badSpecifier(s, loc, "inline", true, true);
@@ -316,7 +341,7 @@ void Sema_declSpecKeyword(Sema *s, DeclSpec *ds, Keyword kw, SMRange range) {
 
 void Sema_declSpecType(Sema *s, DeclSpec *ds, TypeSpecType tst, QualType type, SMRange range) {
   assert(
-      (tst == TST_TYPENAME || tst == TST_TYPEOF || tst == TST_ERROR) &&
+      (tst == TST_TYPENAME || tst == TST_TYPEOF || tst == TST_ATOMIC || tst == TST_ERROR) &&
       "a type specifier that is not a keyword");
   extendRange(ds, range);
   if (tst == TST_ERROR) {
@@ -500,11 +525,6 @@ void Sema_checkTypeNameSpecifiers(Sema *s, DeclSpec *ds) {
   }
 }
 
-void DeclSpec_setInvalid(DeclSpec *ds, SMRange range) {
-  extendRange(ds, range);
-  ds->invalid = true;
-}
-
 /// Report a qualifier on a function type (Clang's warning, at the qualifier).
 ///
 /// \param s The state.
@@ -521,35 +541,7 @@ static void functionQualifierWarning(Sema *s, SMLoc loc, const char *name, QualT
       t);
 }
 
-/// Add qualifiers to \p t as Clang's BuildQualifiedType() does: `restrict` only on a pointer to
-/// an object or incomplete type (C11 6.7.3p2); otherwise it is reported at \p restrictLoc and
-/// dropped: `restrict requires a pointer or reference ('int' is invalid)`, `pointer to function
-/// type 'T' may not be 'restrict' qualified`.
-///
-/// \param s The state.
-/// \param t The type.
-/// \param quals The qualifiers (QUAL_*).
-/// \param restrictLoc Where `restrict` is written.
-/// \param pointee For a pointer type made from it, the type pointed to as written; NULL for
-///   another type, or to take the one \p t names (see PointerType_pointeeAsWritten()).
-/// \return the qualified type.
-static QualType
-qualify(Sema *s, QualType t, unsigned quals, SMLoc restrictLoc, const QualType *pointee) {
-  if (!(quals & QUAL_RESTRICT))
-    return QualType_withQuals(t, quals);
-  bool pointer = QualType_kind(t) == TY_POINTER;
-  QualType shown = !pointer ? t : pointee ? *pointee : PointerType_pointeeAsWritten(t);
-  if (pointer && QualType_kind(shown) != TY_FUNCTION)
-    return QualType_withQuals(t, quals);
-  if (pointer)
-    Sema_error(
-        s, restrictLoc, "pointer to function type %T may not be 'restrict' qualified", shown);
-  else
-    Sema_error(s, restrictLoc, "restrict requires a pointer or reference (%T is invalid)", shown);
-  return QualType_withQuals(t, quals & ~(unsigned)QUAL_RESTRICT);
-}
-
-QualType Sema_declSpecToType(Sema *s, const DeclSpec *ds, SMLoc declLoc) {
+QualType Sema_declSpecToType(Sema *s, const DeclSpec *ds, SMLoc declLoc, bool *invalid) {
   TypeTable *tt = s->types;
   bool isUnsigned = ds->sign == TSS_UNSIGNED;
   QualType t;
@@ -608,6 +600,7 @@ QualType Sema_declSpecToType(Sema *s, const DeclSpec *ds, SMLoc declLoc) {
     break;
   case TST_TYPENAME:
   case TST_TYPEOF:
+  case TST_ATOMIC:
   case TST_STRUCT:
   case TST_UNION:
   case TST_ENUM:
@@ -616,6 +609,8 @@ QualType Sema_declSpecToType(Sema *s, const DeclSpec *ds, SMLoc declLoc) {
   if (ds->type == TST_TYPENAME || ds->type == TST_TYPEOF || ds->type == TST_STRUCT ||
       ds->type == TST_UNION || ds->type == TST_ENUM)
     t = ds->typeName;
+  else if (ds->type == TST_ATOMIC)
+    t = Sema_atomicType(s, ds->typeName, ds->typeLoc, invalid);
   else if (ds->complex == TSC_COMPLEX && kind != TY_VOID && kind != TY_BOOL)
     t = TypeTable_complex(tt, kind);
   else
@@ -631,7 +626,8 @@ QualType Sema_declSpecToType(Sema *s, const DeclSpec *ds, SMLoc declLoc) {
       functionQualifierWarning(s, ds->volatileLoc, "volatile", t);
     quals &= ~(unsigned)(QUAL_CONST | QUAL_VOLATILE);
   }
-  return qualify(s, t, quals, ds->restrictLoc, NULL);
+  WrittenQuals w = {quals, ds->isAtomic, ds->atomicLoc, ds->restrictLoc, declLoc};
+  return Sema_qualifiedType(s, t, &w, NULL, invalid);
 }
 
 Decl *Sema_lookupTypedef(Sema *s, const Ident *id) {
@@ -692,19 +688,19 @@ static QualType arrayType(Sema *s, Declarator *d, const DeclChunk *c, QualType e
         elem);
   }
   // Clang's checkArrayElementAlignment(): only an `aligned` typedef can make the size of an
-  // element no multiple of its alignment. An element that is an array passed it when it was made
-  // (its own innermost element is this one's), so only a non-array element is checked.
-  QualType base = elem;
-  if (QualType_kind(base) != TY_ARRAY && QualType_hasConstantSize(base) &&
-      !QualType_isTooLarge(base) && QualType_sizeOf(base) % QualType_alignOf(base) != 0) {
+  // element no multiple of its alignment (see QualType_elementAlignOf() for an atomic one). An
+  // element that is an array passed it when it was made (its own innermost element is this one's),
+  // so only a non-array element is checked.
+  if (QualType_kind(elem) != TY_ARRAY && QualType_hasConstantSize(elem) &&
+      !QualType_isTooLarge(elem) && QualType_sizeOf(elem) % QualType_elementAlignOf(elem) != 0) {
     Sema_error(
         s,
         c->loc,
         "size of array element of type %T (%llu bytes) isn't a multiple of its alignment "
         "(%u bytes)",
-        base,
-        (unsigned long long)QualType_sizeOf(base),
-        QualType_alignOf(base));
+        elem,
+        (unsigned long long)QualType_sizeOf(elem),
+        QualType_elementAlignOf(elem));
     d->invalid = true;
     return TypeTable_builtin(tt, TY_INT);
   }
@@ -713,6 +709,7 @@ static QualType arrayType(Sema *s, Declarator *d, const DeclChunk *c, QualType e
   Expr *size = c->u.array.size;
   if (!size)
     return TypeTable_array(tt, elem, ARRAY_BOUND_UNKNOWN, 0, NULL);
+  size = Sema_readIfAtomic(s, size);
   ConstValue v;
   switch (Sema_checkConstant(s, size, CONST_ARRAY_SIZE_FILE, &v)) {
   case CONST_STATUS_ICE:
@@ -765,7 +762,7 @@ static QualType arrayType(Sema *s, Declarator *d, const DeclChunk *c, QualType e
 /// and only parameter if specified` at its name (or where its name would be), and one alone with
 /// a name `argument may not have 'void' type`; each such parameter becomes an `int`. A lone
 /// unnamed one is `(void)`; qualified, it is `'void' as parameter must not have type qualifiers`
-/// at the `(`.
+/// at the `(`; so is an atomic one, as in GCC.
 ///
 /// \param s The state.
 /// \param c The function derivation.
@@ -773,7 +770,7 @@ static void checkVoidParams(Sema *s, const DeclChunk *c) {
   size_t n = c->u.function.paramCount;
   for (size_t i = 0; i < n; ++i) {
     Decl *p = c->u.function.params[i];
-    if (QualType_kind(p->type) != TY_VOID)
+    if (QualType_kind(QualType_valueType(p->type)) != TY_VOID)
       continue;
     const char *problem = NULL;
     if (n != 1 || c->u.function.variadic) {
@@ -781,7 +778,7 @@ static void checkVoidParams(Sema *s, const DeclChunk *c) {
     } else if (p->ident) {
       problem = "argument may not have 'void' type";
     } else {
-      if (QualType_quals(p->type))
+      if (QualType_quals(p->type) || QualType_kind(p->type) == TY_ATOMIC)
         SourceMgr_reportError(s->sm, c->loc, "'void' as parameter must not have type qualifiers");
       return;
     }
@@ -802,17 +799,20 @@ static QualType functionType(Sema *s, Declarator *d, const DeclChunk *c, QualTyp
   TypeTable *tt = s->types;
   TypeKind rk = QualType_kind(ret);
   if (rk == TY_FUNCTION || rk == TY_ARRAY) {
-    Sema_error(
-        s,
-        c->loc,
-        rk == TY_FUNCTION ? "function cannot return function type %T"
-                          : "function cannot return array type %T",
-        ret);
+    if (!d->invalid) {
+      Sema_error(
+          s,
+          c->loc,
+          rk == TY_FUNCTION ? "function cannot return function type %T"
+                            : "function cannot return array type %T",
+          ret);
+    }
     d->invalid = true;
     ret = TypeTable_builtin(tt, TY_INT);
   }
-  // C11 6.9.1p3: a definition does not return a qualified void.
-  if (rk == TY_VOID && QualType_quals(ret) && d->isDefinition) {
+  // C11 6.9.1p3: a definition does not return a qualified void, nor an atomic one.
+  if (QualType_kind(QualType_valueType(ret)) == TY_VOID &&
+      (rk == TY_ATOMIC || QualType_quals(ret)) && d->isDefinition) {
     Sema_warning(
         s,
         c->loc,
@@ -837,12 +837,6 @@ static QualType functionType(Sema *s, Declarator *d, const DeclChunk *c, QualTyp
   if (!c->u.function.prototyped)
     return TypeTable_function(tt, ret, NULL, 0, false, false);
   checkVoidParams(s, c);
-  // An invalid parameter makes the declaration invalid, as in Clang, but not the declarator: the
-  // declarators after it are declared.
-  for (size_t i = 0; i < c->u.function.paramCount; ++i) {
-    if (c->u.function.params[i]->invalid)
-      d->declInvalid = true;
-  }
   size_t count = DeclChunk_paramCount(c);
   QualType small[8];
   QualType *params = count <= 8 ? small : xmallocArray(count, sizeof(QualType));
@@ -860,7 +854,7 @@ size_t DeclChunk_paramCount(const DeclChunk *c) {
   assert(c->kind == CHUNK_FUNCTION && "a function derivation");
   if (c->u.function.paramCount == 1 && !c->u.function.variadic) {
     const Decl *p = c->u.function.params[0];
-    if (!p->ident && QualType_kind(p->u.param.writtenType) == TY_VOID)
+    if (!p->ident && QualType_kind(QualType_valueType(p->u.param.writtenType)) == TY_VOID)
       return 0;
   }
   return c->u.function.paramCount;
@@ -900,7 +894,7 @@ static QualType arrayChunkType(Sema *s, Declarator *d, size_t i, QualType elem) 
     star = false;
     d->invalid = true;
   }
-  if (isStatic || c->u.array.quals) {
+  if (isStatic || c->u.array.quals || c->u.array.atomic) {
     if (!prototype) {
       SourceMgr_reportError(
           s->sm,
@@ -921,6 +915,20 @@ static QualType arrayChunkType(Sema *s, Declarator *d, size_t i, QualType elem) 
     }
   }
   return arrayType(s, d, c, elem, star);
+}
+
+/// Add the qualifiers after the `*` or `^` of a derivation, which are all reported at it.
+///
+/// \param s The state.
+/// \param d The declarator.
+/// \param c The derivation.
+/// \param t The type of the pointer or block pointer.
+/// \param pointee See Sema_qualifiedType().
+/// \return the qualified type.
+static QualType
+pointerChunkType(Sema *s, Declarator *d, const DeclChunk *c, QualType t, const QualType *pointee) {
+  WrittenQuals w = {c->u.pointer.quals, c->u.pointer.atomic, c->loc, c->loc, c->loc};
+  return Sema_qualifiedType(s, t, &w, pointee, &d->invalid);
 }
 
 /// The type of a block pointer derivation to \p pointee, as Clang's GetFullTypeForDeclarator()
@@ -945,7 +953,7 @@ static QualType blockPointerType(Sema *s, Declarator *d, const DeclChunk *c, Qua
     d->invalid = true;
     return TypeTable_builtin(tt, TY_INT);
   }
-  return qualify(s, TypeTable_blockPointer(tt, pointee), c->u.pointer.quals, c->loc, NULL);
+  return pointerChunkType(s, d, c, TypeTable_blockPointer(tt, pointee), NULL);
 }
 
 /// Clang's -Wstrict-prototypes, at the end of the type of a declarator: each function derivation
@@ -988,7 +996,7 @@ QualType Sema_typeForDeclarator(Sema *s, QualType base, Declarator *d) {
         break;
       }
       QualType pointee = t;
-      t = qualify(s, TypeTable_pointer(s->types, t), c->u.pointer.quals, c->loc, &pointee);
+      t = pointerChunkType(s, d, c, TypeTable_pointer(s->types, t), &pointee);
       break;
     }
     case CHUNK_ARRAY:

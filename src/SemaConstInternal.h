@@ -4,9 +4,10 @@
 /// \file SemaConstInternal.h
 /// What the files of the constant evaluator share: `SemaConst.c` (the walk of a tree and the
 /// arithmetic nodes), `SemaConstAddress.c` (lvalues, addresses and the reads of constant
-/// objects), `SemaConstBuiltin.c` (the calls of builtin functions it folds) and
-/// `SemaConstCheck.c` (the contexts: what each makes of an evaluation, with Clang 18's
-/// diagnostics, and the static initializers). Nothing else may include it.
+/// objects), `SemaConstInit.c` (the values the nodes of an initializer give), `SemaConstBuiltin.c`
+/// (the calls of builtin functions it folds) and `SemaConstCheck.c` (the contexts: what each makes
+/// of an evaluation, with Clang 18's diagnostics, and the static initializers). Nothing else may
+/// include it.
 
 #include "SemaExprInternal.h"
 
@@ -73,6 +74,14 @@ typedef struct Evaluation {
   /// status: an evaluated operand known to have no value (EXPR_FLAG_NEVER_CONSTANT,
   /// EXPR_FLAG_FOLD_FAILED) is then not walked.
   bool quiet;
+  /// Whether the side effects before a value are ignored, as Clang's EM_IgnoreSideEffects has it:
+  /// an evaluated comma has the value of its right operand whatever the left one is, and an
+  /// evaluated `&&` or `||` whose left operand has no value has one if the right one decides it.
+  /// The evaluation then succeeds if the root has a value, whatever \c state says.
+  bool ignoreSideEffects;
+  /// Whether \c ignoreSideEffects made a difference so far: an operand that has no value was
+  /// ignored.
+  bool sideEffects;
 } Evaluation;
 
 /// Start an evaluation: nothing recorded (SemaConst.c).
@@ -244,21 +253,50 @@ void SemaConst_noValue(NodeResult *r);
 /// \param a The address.
 void SemaConst_addressValue(NodeResult *r, QualType type, const ConstAddress *a);
 
+/// Give \p r the pointer an integer value converts to (SemaConstAddress.c).
+///
+/// \param r The result.
+/// \param tt The table.
+/// \param v The value.
+/// \param type The pointer type.
+/// \return whether \p v is a known integer; otherwise nothing is done.
+bool SemaConst_integerToPointer(
+    NodeResult *r,
+    const TypeTable *tt,
+    const ConstValue *v,
+    QualType type);
+
+/// \param t A type.
+/// \return whether it is an array, structure or union type.
+static inline bool SemaConst_isAggregate(QualType t) {
+  TypeKind k = QualType_kind(t);
+  return k == TY_ARRAY || k == TY_STRUCT || k == TY_UNION;
+}
+
+/// The value zero of a type, as a hole of an initializer has it (SemaConstInit.c): a null
+/// pointer, or 0; of a whole structure, union or array a value that is not computed.
+///
+/// \param tt The type table.
+/// \param type The type.
+/// \param out Receives the value.
+void SemaConst_zeroValue(TypeTable *tt, QualType type, ConstValue *out);
+
 /// \param part An entry of the initializer list of a scalar or complex type (may be NULL).
 /// \return the expression in it, out of the braces of its own it may be in (`{{1}, {2}}`); NULL if
-///   there is none (SemaConstAddress.c).
+///   there is none (SemaConstInit.c).
 Init *SemaConst_unbracedPart(Init *part);
 
 /// The value of a complex object with a braced initializer: `{}` is zero, `{x}` the real part (or
 /// the whole value, if \p x is complex), `{x, y}` the two parts, each possibly in braces of its
-/// own (SemaConstAddress.c).
+/// own (SemaConstInit.c).
 ///
 /// \param tt The type table.
 /// \param list The initializer list of a complex type, its values kept (see
 ///   Sema_checkStaticInit()).
 /// \param type The complex type of the value, the list's or a sugared form of it.
 /// \param out Receives the value.
-/// \return false if the check of the list kept no value of a part, or one cannot be converted.
+/// \return false if the check of the list kept no value of a part, or one is not a number (the
+///   address in `{(long)&g, 0}`).
 bool SemaConst_complexOfList(TypeTable *tt, const Init *list, QualType type, ConstValue *out);
 
 /// Read the object at an address (Clang's handleLValueToRValueConversion()): a constant object

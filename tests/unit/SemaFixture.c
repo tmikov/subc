@@ -70,7 +70,7 @@ Decl *SemaFixture_make(
     for (size_t i = 0; i < count; ++i) {
       SMRange empty = {loc, loc};
       params[i] = Decl_create(&f->alloc, DECL_PARAM, NULL, empty, empty, type);
-      Decl_setParamType(params[i], &f->tt, FunctionType_param(type, i), 0, false, NULL);
+      Decl_setParamType(params[i], &f->tt, FunctionType_param(type, i), 0, false, false, NULL);
     }
     Decl_setParams(d, &f->alloc, params, count, FunctionType_isPrototyped(type));
   }

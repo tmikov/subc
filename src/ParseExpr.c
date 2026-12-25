@@ -62,7 +62,7 @@ typedef struct PendingOp {
   SMLoc loc;
   /// The `:` of PENDING_CONDITIONAL and PENDING_GNU_CONDITIONAL.
   SMLoc colonLoc;
-  /// The second operand of PENDING_CONDITIONAL, or NULL after an error.
+  /// The second operand of PENDING_CONDITIONAL, or NULL if there is none (see Parser_failed()).
   Expr *middle;
 } PendingOp;
 
@@ -332,14 +332,22 @@ parseParenTypeName(Parser *p, QualType *type, SMLoc *openLoc, bool *compound) {
   if (!Parser_openBracket(p, &br))
     return false;
   *openLoc = br.openLoc;
+  unsigned mark = Parser_mark(p), errors = SourceMgr_getErrorCount(p->sm_);
   // As in Clang, the type is made once the `)` is matched (its ParseParenExpression()). The
   // parse is kept off the stack: a type name may recurse (`sizeof(int[sizeof(...)])`).
   ParsedTypeName *tn = FixedSizePool_alloc(&p->frames_);
+  bool colonTaken = Parser_setColonTaken(p, false);
   Parser_beginTypeName(p, tn);
-  Parser_closeBracket(p, &br);
+  Parser_setColonTaken(p, colonTaken);
+  Parser_closeBracketAnyway(p, &br);
   bool ok = Parser_endTypeName(p, tn, type);
   FixedSizePool_free(&p->frames_, tn);
   *compound = Parser_kind(p) == TOK_LBRACE;
+  // An error in the body of a structure it defines, for one, leaves a type all the same. Of a type
+  // name that is invalid without a message, Clang makes a compound literal the list alone, and
+  // goes on after it.
+  if (ok || (*compound && SourceMgr_getErrorCount(p->sm_) == errors))
+    Parser_recover(p, mark);
   return ok;
 }
 
@@ -396,8 +404,9 @@ static bool atStartOfLine(Parser *p) {
 ///
 /// \param p The parser.
 /// \param e The `sizeof` or `_Alignof` expression, or NULL.
+/// \param mark What Parser_mark() gave before it.
 /// \return \p e, or what the postfix operator after it gives.
-static Expr *parseSuffixAfterTrait(Parser *p, Expr *e) {
+static Expr *parseSuffixAfterTrait(Parser *p, Expr *e, unsigned mark) {
   const char *spelling;
   switch (Parser_kind(p)) {
   case TOK_LBRACKET:
@@ -423,14 +432,14 @@ static Expr *parseSuffixAfterTrait(Parser *p, Expr *e) {
   }
   if (Parser_kind(p) != TOK_DOT && Parser_kind(p) != TOK_ARROW && atStartOfLine(p))
     return e;
-  if (e) {
+  if (e || !Parser_failed(p, mark)) {
     SourceMgr_reportError(
         p->sm_,
         Parser_tokLoc(p),
         "expression cannot be followed by a postfix %s operator; add parentheses",
         spelling);
   }
-  return Parser_parsePostfixOperators(p, e);
+  return Parser_parsePostfixOperators(p, e, mark);
 }
 
 /// \param spelling The keyword of `sizeof` or `_Alignof` as written.
@@ -447,13 +456,14 @@ static const char *traitKeywordName(Keyword spelling) {
 /// evaluated.
 ///
 /// \param p The parser.
-/// \return the expression, or NULL after an error.
+/// \return the expression, or NULL if there is none (see Parser_failed()).
 static Expr *parseCastExpression(Parser *p) {
   GrowableBuffer *stack = &p->prefixes_;
   size_t base = ParserStack_count(stack, sizeof(PendingPrefix));
   Expr *e = NULL;
   for (bool more = true; more;) {
     const CToken *tok = Parser_tok(p);
+    unsigned mark = Parser_mark(p);
     PendingPrefix pp;
     memset(&pp, 0, sizeof(pp));
     pp.loc = tok->range.start;
@@ -480,7 +490,7 @@ static Expr *parseCastExpression(Parser *p) {
       if (compound) {
         // `(T){...}` and its postfix operators: the operand of the prefixes before it.
         e = Parser_parseCompoundLiteral(p, pp.type, pp.typeOk, pp.loc);
-        e = Parser_parsePostfixOperators(p, e);
+        e = Parser_parsePostfixOperators(p, e, mark);
         more = false;
         break;
       }
@@ -509,12 +519,13 @@ static Expr *parseCastExpression(Parser *p) {
             // The operand is a compound literal, an expression that is not evaluated.
             Sema_setUnevaluated(p->sema_, p->sema_->unevaluated + 1);
             e = Parser_parseCompoundLiteral(p, t, ok, openLoc);
-            e = Parser_parsePostfixOperators(p, e);
+            e = Parser_parsePostfixOperators(p, e, mark);
             Sema_setUnevaluated(p->sema_, p->sema_->unevaluated - 1);
             e = Sema_actOnTraitExpr(p->sema_, pp.spelling, pp.loc, e);
-          } else if (ok) {
-            e = Sema_actOnTraitType(p->sema_, pp.spelling, pp.loc, t, p->prevEnd_);
-            e = parseSuffixAfterTrait(p, e);
+          } else if (ok || !Parser_failed(p, mark)) {
+            if (ok)
+              e = Sema_actOnTraitType(p->sema_, pp.spelling, pp.loc, t, p->prevEnd_);
+            e = parseSuffixAfterTrait(p, e, mark);
           }
           more = false;
           break;
@@ -531,7 +542,7 @@ static Expr *parseCastExpression(Parser *p) {
               traitKeywordName(pp.spelling));
           if (ok)
             e = Sema_actOnTraitType(p->sema_, pp.spelling, pp.loc, t, p->prevEnd_);
-          e = parseSuffixAfterTrait(p, e);
+          e = parseSuffixAfterTrait(p, e, mark);
           more = false;
           break;
         }
@@ -657,10 +668,12 @@ static void closeQuestion(Parser *p, SMLoc colonLoc) {
 /// \param p The parser.
 /// \param minPrec The lowest precedence of the operators to take: PREC_COMMA, PREC_ASSIGNMENT
 ///   or PREC_CONDITIONAL.
-/// \return the expression, or NULL after an error.
+/// \return the expression, or NULL if there is none (see Parser_failed()).
 static Expr *parseBinary(Parser *p, int minPrec) {
   size_t opBase = opCount(p);
   size_t questions = 0;
+  // Outside the second operands of its own conditional operators.
+  bool colonTaken = p->colonTaken_;
   pushOperand(p, parseCastExpression(p));
   for (;;) {
     int kind = Parser_kind(p);
@@ -683,7 +696,7 @@ static Expr *parseBinary(Parser *p, int minPrec) {
     }
     if (questions && kind == TOK_COLON) {
       closeQuestion(p, Parser_consume(p).start);
-      --questions;
+      Parser_setColonTaken(p, --questions || colonTaken);
       pushOperand(p, parseCastExpression(p));
       continue;
     }
@@ -697,10 +710,12 @@ static Expr *parseBinary(Parser *p, int minPrec) {
       while (opAt(p, --q)->kind != PENDING_QUESTION) {
       }
       SMLoc loc = Parser_tokLoc(p);
+      unsigned mark = Parser_mark(p);
       Parser_errorExpected(p, "':'");
       SourceMgr_reportNote(p->sm_, opAt(p, q)->loc, "to match this '?'");
+      Parser_recover(p, mark);
       closeQuestion(p, loc);
-      --questions;
+      Parser_setColonTaken(p, --questions || colonTaken);
       pushOperand(p, parseCastExpression(p));
       continue;
     }
@@ -723,6 +738,7 @@ static Expr *parseBinary(Parser *p, int minPrec) {
       }
       pending.kind = PENDING_QUESTION;
       ++questions;
+      Parser_setColonTaken(p, true);
     } else {
       // The binary operators are left-associative.
       while (opCount(p) > opBase && opAt(p, opCount(p) - 1)->kind != PENDING_QUESTION &&

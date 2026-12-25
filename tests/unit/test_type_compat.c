@@ -3,8 +3,8 @@
 /// prototyped and unprototyped functions with the default argument promotions, qualifiers,
 /// the distinct integer types, typedefs, aligned typedefs and records, on the four targets; the
 /// sugar that is the same type as what it stands for: `__typeof__` and the qualifiers written on
-/// parameters; enumerations with a fixed underlying type; `_Float16`; and block pointers, with
-/// what the assignment conversion makes of them.
+/// parameters; enumerations with a fixed underlying type; `_Float16`; block pointers, with what
+/// the assignment conversion makes of them; and the composites of functions, part by part.
 
 #include "RecordLayout.h"
 
@@ -801,6 +801,113 @@ static void testInvalidRecordAndWhere(CompatFixture *f) {
   expectQuoted(TypeTable_pointer(tt, anon), "'union (unnamed union at t.c:1:8) *'");
 }
 
+/// Check a composite type against its two sides: the one preferred, whole, if the composite is the
+/// same type as that, alignment aside; else the other side, if it is the same as that.
+///
+/// \param f The fixture.
+/// \param a A type.
+/// \param b The type preferred.
+/// \return the composite type.
+static QualType compositeOfSides(CompatFixture *f, QualType a, QualType b) {
+  QualType c = TypeTable_composite(&f->tt, a, b);
+  if (QualType_isSameIgnoringAlignment(c, b))
+    expectComposite(&f->tt, a, b, b);
+  else if (QualType_isSameIgnoringAlignment(c, a))
+    expectComposite(&f->tt, a, b, a);
+  return c;
+}
+
+/// Function types of two parts, the return type and a parameter or two parameters, for each two
+/// pairs of compatible parts: each part of the composite is the composite of the parts, and the
+/// composite is one of the sides, whole, just when it is the same type as that.
+///
+/// \param f The fixture.
+static void testCompositeOfParts(CompatFixture *f) {
+  TypeTable *tt = &f->tt;
+  QualType intT = builtin(f, TY_INT);
+  QualType t8 = TypeTable_typedef(tt, name(f, "T8"), intT, 8);
+  int e1 = 0, e2 = 0;
+  QualType pu = ptr(f, arrayUnknown(f, intT));
+  QualType p3 = ptr(f, arrayOf(f, intT, 3));
+  QualType u3[2] = {pu, p3}, threeU[2] = {p3, pu}, both[2] = {p3, p3};
+  QualType fu3 = ptr(f, proto(f, intT, u3, 2, false));
+  QualType f3u = ptr(f, proto(f, intT, threeU, 2, false));
+  QualType f33 = ptr(f, proto(f, intT, both, 2, false));
+  expectComposite(tt, fu3, f3u, f33);
+  expectComposite(
+      tt, ptr(f, arrayOf(f, fu3, 2)), ptr(f, arrayOf(f, f3u, 2)), ptr(f, arrayOf(f, f33, 2)));
+  RecordMember m = {.type = p3, .bitWidth = -1};
+  RecordAttrs attrs = {0};
+  QualType transparent = TypeTable_newRecord(tt, true, name(f, "U"));
+  TypeTable_completeRecord(tt, transparent, &m, 1, &attrs);
+  RecordType_setTransparentUnion(transparent);
+  const QualType parts[] = {
+      // Arrays of each bound, some with elements that differ in alignment alone.
+      pu,
+      p3,
+      ptr(f, arrayOf(f, t8, 3)),
+      ptr(f, TypeTable_array(tt, intT, ARRAY_BOUND_VARIABLE, 0, &e1)),
+      ptr(f, TypeTable_array(tt, intT, ARRAY_BOUND_VARIABLE, 0, &e2)),
+      ptr(f, TypeTable_array(tt, t8, ARRAY_BOUND_VARIABLE, 0, &e2)),
+      transparent,
+      // An enumeration and its integer type.
+      builtin(f, TY_UINT),
+      TypeTable_newFixedEnum(tt, NULL, builtin(f, TY_UINT)),
+      // Functions with a prototype and without one.
+      ptr(f, noProto(f, ptr(f, intT))),
+      ptr(f, noProto(f, ptr(f, t8))),
+      ptr(f, proto1(f, ptr(f, intT), intT)),
+      ptr(f, noProto(f, p3)),
+      ptr(f, noProto(f, pu)),
+      ptr(f, proto1(f, pu, intT)),
+      // Types whose composite is neither, under each kind of type.
+      fu3,
+      f3u,
+      TypeTable_typedef(tt, name(f, "F33"), f33, 0),
+      ptr(f, arrayOf(f, fu3, 2)),
+      ptr(f, arrayUnknown(f, f3u)),
+      ptr(f, arrayOf(f, f3u, 2)),
+      TypeTable_atomic(tt, fu3),
+      TypeTable_atomic(tt, f3u),
+      TypeTable_blockPointer(tt, proto(f, intT, u3, 2, false)),
+      TypeTable_blockPointer(tt, proto(f, intT, threeU, 2, false)),
+  };
+  enum { COUNT = sizeof(parts) / sizeof(parts[0]) };
+  // The pairs of parts compatible as parameters, and the composite of each.
+  QualType pairs[COUNT * COUNT][2], composites[COUNT * COUNT];
+  size_t count = 0;
+  for (size_t i = 0; i < COUNT * COUNT; ++i) {
+    QualType a = parts[i / COUNT], b = parts[i % COUNT];
+    QualType fa = proto1(f, intT, a), fb = proto1(f, intT, b);
+    if (!QualType_compatible(fa, fb))
+      continue;
+    QualType c = FunctionType_param(compositeOfSides(f, fa, fb), 0);
+    if (QualType_compatible(a, b))
+      TEST_ASSERT(QualType_isSameIgnoringAlignment(c, compositeOfSides(f, a, b)), "of the parts");
+    else
+      TEST_ASSERT(QualType_isSameIgnoringAlignment(c, p3), "the member of the union");
+    pairs[count][0] = a;
+    pairs[count][1] = b;
+    composites[count++] = c;
+  }
+  TEST_ASSERT(count > 2 * COUNT, "many pairs");
+  for (size_t i = 0; i < count * count; ++i) {
+    size_t p = i / count, q = i % count;
+    QualType c = compositeOfSides(
+        f,
+        proto(f, intT, (QualType[]){pairs[p][0], pairs[q][0]}, 2, false),
+        proto(f, intT, (QualType[]){pairs[p][1], pairs[q][1]}, 2, false));
+    TEST_ASSERT(QualType_isSameIgnoringAlignment(FunctionType_param(c, 0), composites[p]), "one");
+    TEST_ASSERT(QualType_isSameIgnoringAlignment(FunctionType_param(c, 1), composites[q]), "two");
+    if (!QualType_compatible(pairs[p][0], pairs[p][1]))
+      continue;
+    c = compositeOfSides(
+        f, proto1(f, pairs[p][0], pairs[q][0]), proto1(f, pairs[p][1], pairs[q][1]));
+    TEST_ASSERT(QualType_isSameIgnoringAlignment(FunctionType_return(c), composites[p]), "return");
+    TEST_ASSERT(QualType_isSameIgnoringAlignment(FunctionType_param(c, 0), composites[q]), "param");
+  }
+}
+
 /// The rows of each kind, on one target.
 ///
 /// \param targetName The target.
@@ -817,6 +924,7 @@ static void testTarget(const char *targetName) {
   testInvalidRecordAndWhere(&f);
   testFloat16(&f);
   testBlockPointers(&f);
+  testCompositeOfParts(&f);
   CompatFixture_done(&f);
 }
 

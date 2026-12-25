@@ -34,7 +34,7 @@ The macros:
 The reference preprocesses the headers with -undef and -nostdinc, and subc, unless --native is
 given, with -nostdinc, so that neither searches its default directories. In every mode the
 macros that subc keeps under -undef and the reference does not define under -undef and
--nostdinc (`__STDC_NO_ATOMICS__`) are given to the reference too, in a file it includes before
+-nostdinc (none today) are given to the reference too, in a file it includes before
 the predefined macros; a macro that both define there with different values stops the run.
 Before both, the reference includes a file that makes it answer 0 where subc answers "no": it
 undefines each feature test of FEATURE_TESTS and defines it as a function-like macro that

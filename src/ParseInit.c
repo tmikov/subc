@@ -15,7 +15,7 @@
 ///
 /// \param p The parser.
 /// \param item Receives the value.
-/// \return false after an error.
+/// \return false if there is none (see Parser_failed()).
 static bool parseValue(Parser *p, InitItem *item) {
   if (Parser_kind(p) == TOK_LBRACE) {
     item->list = Parser_parseBraceInitializer(p);
@@ -35,16 +35,18 @@ static bool parseValue(Parser *p, InitItem *item) {
 /// \param p The parser.
 /// \param last Whether it is the last index of a range.
 /// \param br The bracket.
-/// \return the expression, or NULL after an error.
-static Expr *parseIndex(Parser *p, bool last, const ParserBracket *br) {
-  Expr *e = last ? Parser_parseConstantExpression(p) : Parser_parseAssignmentExpression(p);
-  if (!e) {
-    Parser_skipUntil(
-        p, TOK_RBRACKET, TOK_RBRACE, PARSER_SKIP_STOP_AT_SEMI | PARSER_SKIP_STOP_BEFORE_MATCH);
-    Parser_tryConsume(p, TOK_RBRACKET);
-    Parser_abandonBracket(p, br);
-  }
-  return e;
+/// \param e Receives the expression, or NULL if there is none (see Parser_failed()).
+/// \return false after an error.
+static bool parseIndex(Parser *p, bool last, const ParserBracket *br, Expr **e) {
+  unsigned mark = Parser_mark(p);
+  *e = last ? Parser_parseConstantExpression(p) : Parser_parseAssignmentExpression(p);
+  if (*e || !Parser_failed(p, mark))
+    return true;
+  Parser_skipUntil(
+      p, TOK_RBRACKET, TOK_RBRACE, PARSER_SKIP_STOP_AT_SEMI | PARSER_SKIP_STOP_BEFORE_MATCH);
+  Parser_tryConsume(p, TOK_RBRACKET);
+  Parser_abandonBracket(p, br);
+  return false;
 }
 
 /// Parse the designators of an item, the current token being its first: GNU `name:`, or `.name`
@@ -88,20 +90,18 @@ static bool pushDesignators(Parser *p) {
       return false;
     d.kind = INIT_DESIG_INDEX;
     d.lbracketLoc = br.openLoc;
-    d.firstExpr = parseIndex(p, false, &br);
-    if (!d.firstExpr)
+    if (!parseIndex(p, false, &br, &d.firstExpr))
       return false;
     if (Parser_kind(p) == TOK_DOTDOTDOT) {
       SourceMgr_reportWarning(
           p->sm_, Parser_tokLoc(p), WARN_GNU_ARRAY_RANGE, "use of GNU array range extension");
       d.kind = INIT_DESIG_RANGE;
       d.ellipsisLoc = Parser_consume(p).start;
-      d.lastExpr = parseIndex(p, true, &br);
-      if (!d.lastExpr)
+      if (!parseIndex(p, true, &br, &d.lastExpr))
         return false;
     }
     d.rbracketLoc = Parser_kind(p) == TOK_RBRACKET ? Parser_tokLoc(p) : p->prevEnd_;
-    Parser_closeBracket(p, &br);
+    Parser_closeBracketAnyway(p, &br);
     ParserStack_push(stack, &d, sizeof(d));
   }
   return true;
@@ -160,19 +160,19 @@ static bool parseDesignators(Parser *p, InitItem *item) {
 ///
 /// \param p The parser.
 /// \param item The item.
-/// \return false after an error.
+/// \return false after an error, or if an index gave no expression (see Parser_failed()).
 static bool checkIndexes(Parser *p, InitItem *item) {
   bool ok = true;
   for (unsigned i = 0; i < item->desigCount; ++i) {
     InitDesig *d = &item->desigs[i];
     if (d->kind == INIT_DESIG_FIELD)
       continue;
-    bool first = Sema_checkDesignatorIndex(p->sema_, d->firstExpr, &d->first);
+    bool first = d->firstExpr && Sema_checkDesignatorIndex(p->sema_, d->firstExpr, &d->first);
     if (d->kind == INIT_DESIG_INDEX) {
       ok = ok && first;
       continue;
     }
-    bool last = Sema_checkDesignatorIndex(p->sema_, d->lastExpr, &d->last);
+    bool last = d->lastExpr && Sema_checkDesignatorIndex(p->sema_, d->lastExpr, &d->last);
     if (!first || !last) {
       ok = false;
       continue;
@@ -195,7 +195,7 @@ static bool checkIndexes(Parser *p, InitItem *item) {
 ///
 /// \param p The parser.
 /// \param item Receives the item.
-/// \return false after an error.
+/// \return false if there is none (see Parser_failed()).
 static COMPILER_NEVER_INLINE bool parseItem(Parser *p, InitItem *item) {
   memset(item, 0, sizeof(*item));
   int kind = Parser_kind(p);
@@ -230,11 +230,12 @@ InitList *Parser_parseBraceInitializer(Parser *p) {
   bool ok = true;
   for (;;) {
     InitItem item;
+    unsigned mark = Parser_mark(p);
     if (parseItem(p, &item)) {
       ParserStack_push(stack, &item, sizeof(item));
     } else {
       ok = false;
-      if (Parser_kind(p) != TOK_COMMA) {
+      if (Parser_failed(p, mark) && Parser_kind(p) != TOK_COMMA) {
         Parser_skipUntil(p, TOK_RBRACE, 0, PARSER_SKIP_STOP_BEFORE_MATCH);
         break;
       }
@@ -258,5 +259,9 @@ Expr *Parser_parseCompoundLiteral(Parser *p, QualType type, bool typeOk, SMLoc l
   InitList *list = Parser_parseBraceInitializer(p);
   if (!list || !typeOk)
     return NULL;
-  return Sema_actOnCompoundLiteral(p->sema_, lparen, type, list);
+  Expr *e = Sema_actOnCompoundLiteral(p->sema_, lparen, type, list);
+  // Of an invalid structure too, about which nothing is reported here.
+  if (!e)
+    Parser_fail(p);
+  return e;
 }

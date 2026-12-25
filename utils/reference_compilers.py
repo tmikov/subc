@@ -72,15 +72,16 @@ PRESENT_RE = re.compile(r"extern (?:_Thread_local )?__typeof__\((\S+)\) \1; "
                         r"/\* (name \1): (.+) \*/")
 PRESENT_NAME_RE = re.compile(r'_Static_assert\(__builtin_types_compatible_p\((\S+), \1\), '
                              r'"(name \1)"\); /\* (.+) \*/')
-# The type in an assertion of a declared type; the type before it has no comma.
-TYPE_RE = re.compile(r'_Static_assert\(__builtin_types_compatible_p\([^,]+, (.+)\), '
-                     r'"type [^"]+"\);')
+# The type in an assertion of a declared type; before it is a typedef name or the `__typeof__` of a
+# member, whose `->` is the last one.
+TYPE_RE = re.compile(r'_Static_assert\(__builtin_types_compatible_p\('
+                     r'(?:__typeof__\(.+->[^ ,]+\)|[^ ,]+), (.+)\), "type [^"]+"\);')
 # What GCC and Clang say of one whose type is not that of the declaration before it.
 CONFLICT_RE = re.compile(r"conflicting type|redeclar.* as different kind|with a different type"
                          r"|as different kind of symbol|thread-local declaration of ")
 # The start of a path that leads from a typedef name or an object to a structure or union without
-# a tag.
-STEPS_RE = re.compile(r"((?:\*|\[0\])+)\.(.+)")
+# a tag: elements, targets and the values of atomic types.
+STEPS_RE = re.compile(r"((?:\*|\[0\]|@)+)\.(.+)")
 # The address space of a process, in bytes, on Linux.
 ADDRESS_SPACE_LIMIT = 4 * 1000 * 1000 * 1000
 
@@ -320,14 +321,16 @@ BIT_RE = re.compile(r"^const .* subc_bit_(\d+)_(\d+) = .*;$")
 
 
 def reached(name, steps, is_typedef):
-    """The type in C of what the steps, `[0]` and `*`, reach from a typedef name or an object, as
-    src/LayoutAssert.h writes it; without steps, that of the object."""
+    """The type in C of what the steps, `[0]`, `*` and `@`, reach from a typedef name or an object,
+    as src/LayoutAssert.h writes it; without steps, that of the object."""
     expr, unary = name, False
     if is_typedef:
         expr, unary = f"({name})0" if steps.startswith("*") else f"*({name} *)0", True
-    for step in re.findall(r"\*|\[0\]", steps):
+    for step in re.findall(r"\*|\[0\]|@", steps):
         if step == "*":
             expr, unary = "*" + expr, True
+        elif step == "@":
+            expr, unary = f"(0, {expr})", False
         else:
             expr, unary = (f"({expr})" if unary else expr) + step, False
     return f"__typeof__({expr})"
@@ -337,6 +340,10 @@ def places(name, path):
     """[(type in C, the path of a member in it)]: what a name and a path of subc's messages may
     stand for. They do not say whether the name is a typedef name or an object."""
     m = STEPS_RE.fullmatch(path)
+    if "@." in (m.group(2) if m else path):
+        # The rest of the path is in the value of the last atomic member.
+        member, _, rest = path.rpartition("@.")
+        return [(f"__typeof__((0, (({ty} *)0)->{p}))", rest) for ty, p in places(name, member)]
     if m:
         return [(reached(name, m.group(1), t), m.group(2)) for t in (True, False)]
     return [(name, path)] + ([] if " " in name else [(reached(name, "", False), path)])

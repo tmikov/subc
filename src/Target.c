@@ -41,10 +41,13 @@ static const Target s_x86_64Linux = {
     .int16Type = TARGET_INT_SHORT,
     .int32Type = TARGET_INT_INT,
     .int64Type = TARGET_INT_LONG,
+    .intFast16Type = TARGET_INT_LONG,
+    .intFast32Type = TARGET_INT_LONG,
     .longDoubleAlign = 16,
     .int128Size = 16,
     .int128Align = 16,
     .vaListKind = TARGET_VA_LIST_X86_64_SYSV,
+    .maxAtomicInlineSize = 8,
     .unnamedBitFieldAffectsAlign = false,
     .defaultAttributeAligned = 16,
     .blocks = false,
@@ -82,10 +85,13 @@ static const Target s_aarch64Linux = {
     .int16Type = TARGET_INT_SHORT,
     .int32Type = TARGET_INT_INT,
     .int64Type = TARGET_INT_LONG,
+    .intFast16Type = TARGET_INT_LONG,
+    .intFast32Type = TARGET_INT_LONG,
     .longDoubleAlign = 16,
     .int128Size = 16,
     .int128Align = 16,
     .vaListKind = TARGET_VA_LIST_AAPCS64,
+    .maxAtomicInlineSize = 16,
     .unnamedBitFieldAffectsAlign = true,
     .defaultAttributeAligned = 16,
     .blocks = false,
@@ -123,10 +129,13 @@ static const Target s_arm64Macos = {
     .int16Type = TARGET_INT_SHORT,
     .int32Type = TARGET_INT_INT,
     .int64Type = TARGET_INT_LLONG,
+    .intFast16Type = TARGET_INT_SHORT,
+    .intFast32Type = TARGET_INT_INT,
     .longDoubleAlign = 8,
     .int128Size = 16,
     .int128Align = 16,
     .vaListKind = TARGET_VA_LIST_CHAR_PTR,
+    .maxAtomicInlineSize = 16,
     .unnamedBitFieldAffectsAlign = false,
     .defaultAttributeAligned = 16,
     .blocks = true,
@@ -164,10 +173,13 @@ static const Target s_x86_64Macos = {
     .int16Type = TARGET_INT_SHORT,
     .int32Type = TARGET_INT_INT,
     .int64Type = TARGET_INT_LLONG,
+    .intFast16Type = TARGET_INT_SHORT,
+    .intFast32Type = TARGET_INT_INT,
     .longDoubleAlign = 16,
     .int128Size = 16,
     .int128Align = 16,
     .vaListKind = TARGET_VA_LIST_X86_64_SYSV,
+    .maxAtomicInlineSize = 16,
     .unnamedBitFieldAffectsAlign = false,
     .defaultAttributeAligned = 16,
     .blocks = true,
@@ -509,6 +521,46 @@ defineExactWidth(StringBuffer *out, const Target *target, unsigned bits, TargetI
   defineMax(out, target, name, utype);
 }
 
+/// Append the definitions of the macros of a least or a fast integer type and of its unsigned
+/// counterpart: __INT_NAME_TYPE__ and __UINT_NAME_TYPE__.
+///
+/// \param out The buffer.
+/// \param name The name: "LEASTn" or "FASTn", with the width n.
+/// \param type The signed type.
+static void defineLeastOrFast(StringBuffer *out, const char *name, TargetIntType type) {
+  char macro[24];
+  snprintf(macro, sizeof(macro), "__INT_%s_TYPE__", name);
+  defineType(out, macro, type);
+  snprintf(macro, sizeof(macro), "__UINT_%s_TYPE__", name);
+  defineType(out, macro, s_intTypes[type].unsignedType);
+}
+
+/// Append the definitions of the macros about atomic operations that <stdatomic.h> uses: the
+/// memory orders, as the atomic builtins number them, and for each scalar type the header has a
+/// macro for, that its operations are always lock-free, true on all the targets.
+///
+/// \param out The buffer.
+static void defineAtomics(StringBuffer *out) {
+  static const char *const orders[] = {
+      "RELAXED", "CONSUME", "ACQUIRE", "RELEASE", "ACQ_REL", "SEQ_CST"};
+  static const char *const types[] = {
+      "BOOL",
+      "CHAR",
+      "CHAR16_T",
+      "CHAR32_T",
+      "WCHAR_T",
+      "SHORT",
+      "INT",
+      "LONG",
+      "LLONG",
+      "POINTER",
+  };
+  for (unsigned i = 0; i != sizeof(orders) / sizeof(orders[0]); ++i)
+    StringBuffer_appendSprintf(out, "#define __ATOMIC_%s %u\n", orders[i], i);
+  for (size_t i = 0; i != sizeof(types) / sizeof(types[0]); ++i)
+    StringBuffer_appendSprintf(out, "#define __GCC_ATOMIC_%s_LOCK_FREE 2\n", types[i]);
+}
+
 /// Append the definitions of the <float.h> macros of one floating type, __P_MANT_DIG__ and so
 /// on, where P is \p prefix.
 ///
@@ -673,6 +725,16 @@ void Target_writePredefinesFor(
   defineExactWidth(out, target, 16, target->int16Type);
   defineExactWidth(out, target, 32, target->int32Type);
   defineExactWidth(out, target, 64, target->int64Type);
+  defineLeastOrFast(out, "LEAST8", target->int8Type);
+  defineLeastOrFast(out, "LEAST16", target->int16Type);
+  defineLeastOrFast(out, "LEAST32", target->int32Type);
+  defineLeastOrFast(out, "LEAST64", target->int64Type);
+  defineLeastOrFast(out, "FAST8", target->int8Type);
+  defineLeastOrFast(out, "FAST16", target->intFast16Type);
+  defineLeastOrFast(out, "FAST32", target->intFast32Type);
+  defineLeastOrFast(out, "FAST64", target->int64Type);
+
+  defineAtomics(out);
 
   // Floating point.
   defineText(out, "__FLT_RADIX__", "2");

@@ -33,9 +33,13 @@ static const Type *enumIntegerType(const Type *t) {
 /// \param param The type of a parameter of a prototype.
 /// \return whether the default argument promotions leave \p param unchanged, as a prototype
 ///   compatible with a function without one needs (C11 6.7.6.3p15). An enumeration is judged
-///   by its compatible integer type; an incomplete one is not left unchanged (Clang).
+///   by its compatible integer type; an incomplete one is not left unchanged (Clang). An atomic
+///   type is judged by the type it wraps, that of the argument's value (GCC; Clang 18 leaves
+///   every atomic type unchanged).
 static bool survivesPromotions(QualType param) {
   const Type *base = canonicalBase(param).type;
+  if (base->kind == TY_ATOMIC)
+    base = canonicalBase(base->u.atomic.value).type;
   if (base->kind == TY_ENUM) {
     base = enumIntegerType(base);
     if (!base)
@@ -152,6 +156,8 @@ bool QualType_compatible(QualType a, QualType b) {
     return compatibleArrays(ca.type, cb.type);
   case TY_FUNCTION:
     return compatibleFunctions(ca.type, cb.type);
+  case TY_ATOMIC:
+    return QualType_compatible(ca.type->u.atomic.value, cb.type->u.atomic.value);
   default:
     // The built-in and complex types are unique, records and enumerations unique by identity.
     return false;
@@ -196,6 +202,10 @@ bool QualType_compatibilityHashes(QualType t, uint64_t *full, uint64_t *reduced)
     case TY_BLOCK_POINTER:
       token = token * 64 + (uint64_t)base->kind;
       next = base->u.pointer.pointee;
+      break;
+    case TY_ATOMIC:
+      token = token * 64 + (uint64_t)base->kind;
+      next = base->u.atomic.value;
       break;
     case TY_ARRAY:
       token = token * 64 + (uint64_t)base->kind;
@@ -266,6 +276,8 @@ bool QualType_isSameIgnoringAlignment(QualType a, QualType b) {
   case TY_POINTER:
   case TY_BLOCK_POINTER:
     return QualType_isSameIgnoringAlignment(ta->u.pointer.pointee, tb->u.pointer.pointee);
+  case TY_ATOMIC:
+    return QualType_isSameIgnoringAlignment(ta->u.atomic.value, tb->u.atomic.value);
   case TY_ARRAY:
     return ta->u.array.bound == tb->u.array.bound && ta->u.array.size == tb->u.array.size &&
         ta->u.array.vlaOrigin == tb->u.array.vlaOrigin &&
@@ -286,11 +298,24 @@ bool QualType_isSameIgnoringAlignment(QualType a, QualType b) {
   }
 }
 
+/// A composite type, and which of the two types it was made from it is, alignment aside (see
+/// QualType_isSameIgnoringAlignment()). Known of the parts of two types, this tells the same of
+/// the types without comparing the parts again.
+typedef struct Composite {
+  /// The composite type.
+  QualType type;
+  /// Whether it is the first type.
+  bool isA;
+  /// Whether it is the second type, the one preferred.
+  bool isB;
+} Composite;
+
 /// \param tt The table.
 /// \param a A type.
 /// \param b The type preferred, compatible with \p a.
-/// \return their composite type (see TypeTable_composite()).
-static QualType composite(TypeTable *tt, QualType a, QualType b);
+/// \return their composite type (see TypeTable_composite()): \p b if it is the same as \p b, else
+///   \p a if it is the same as \p a.
+static Composite composite(TypeTable *tt, QualType a, QualType b);
 
 /// \param bound The bound of an array.
 /// \return how strongly the bound decides the bound of a composite array type (C11 6.2.7p3):
@@ -317,20 +342,23 @@ static unsigned boundRank(ArrayBound bound) {
 /// \return their composite type: the side with the bound the composite takes, whole, if its
 ///   element already is the composite element (\p wholeB first); else a new array of the
 ///   composite element with that bound.
-static QualType
+static Composite
 compositeArray(TypeTable *tt, const Type *a, const Type *b, QualType wholeA, QualType wholeB) {
-  QualType elem =
+  Composite elem =
       composite(tt, ArrayType_elementAsWritten(wholeA), ArrayType_elementAsWritten(wholeB));
   unsigned rankA = boundRank(a->u.array.bound);
   unsigned rankB = boundRank(b->u.array.bound);
-  if (rankB >= rankA && QualType_isSameIgnoringAlignment(b->u.array.elem, elem))
-    return wholeB;
-  if (rankA >= rankB && QualType_isSameIgnoringAlignment(a->u.array.elem, elem))
-    return wholeA;
+  bool sameBound = a->u.array.bound == b->u.array.bound && a->u.array.size == b->u.array.size &&
+      a->u.array.vlaOrigin == b->u.array.vlaOrigin;
+  if (rankB >= rankA && elem.isB)
+    return (Composite){wholeB, sameBound && elem.isA, true};
+  if (rankA >= rankB && elem.isA)
+    return (Composite){wholeA, true, false};
   const Type *pick = rankB >= rankA ? b : a;
-  if (pick->u.array.bound == ARRAY_BOUND_VARIABLE)
-    return (QualType){TypeTable_vlaForm(tt, pick, elem), 0};
-  return TypeTable_array(tt, elem, pick->u.array.bound, pick->u.array.size, NULL);
+  QualType array = pick->u.array.bound == ARRAY_BOUND_VARIABLE
+      ? (QualType){TypeTable_vlaForm(tt, pick, elem.type), 0}
+      : TypeTable_array(tt, elem.type, pick->u.array.bound, pick->u.array.size, NULL);
+  return (Composite){array, false, false};
 }
 
 /// \param tt The table.
@@ -339,16 +367,22 @@ compositeArray(TypeTable *tt, const Type *a, const Type *b, QualType wholeA, Qua
 ///   compatibleParams()).
 /// \return their composite type: for a transparent union and another type, the composite of that
 ///   type and the union's member compatible with it, as in Clang.
-static QualType compositeParam(TypeTable *tt, QualType a, QualType b) {
+static Composite compositeParam(TypeTable *tt, QualType a, QualType b) {
   if (QualType_compatible(a, b))
     return composite(tt, a, b);
+  // The composite is never the union.
   QualType member;
-  if (transparentMember(a, b, &member))
-    return composite(tt, member, QualType_unqualified(b));
+  if (transparentMember(a, b, &member)) {
+    Composite c = composite(tt, member, QualType_unqualified(b));
+    c.isA = false;
+    return c;
+  }
   bool found = transparentMember(b, a, &member);
   assert(found && "the parameters are not compatible");
   (void)found;
-  return composite(tt, QualType_unqualified(a), member);
+  Composite c = composite(tt, QualType_unqualified(a), member);
+  c.isB = false;
+  return c;
 }
 
 /// \param tt The table.
@@ -359,22 +393,22 @@ static QualType compositeParam(TypeTable *tt, QualType a, QualType b) {
 /// \return their composite type: \p wholeB if each of its parts already is the composite part,
 ///   else \p wholeA if each of its parts is, else a new function type of the composite parts (a
 ///   prototype if either has one).
-static QualType
+static Composite
 compositeFunction(TypeTable *tt, const Type *a, const Type *b, QualType wholeA, QualType wholeB) {
-  QualType ret =
+  Composite ret =
       composite(tt, FunctionType_returnAsWritten(wholeA), FunctionType_returnAsWritten(wholeB));
   unsigned quals = canonicalBase(wholeB).quals;
-  bool allA = QualType_isSameIgnoringAlignment(a->u.function.ret, ret);
-  bool allB = QualType_isSameIgnoringAlignment(b->u.function.ret, ret);
+  bool allA = ret.isA;
+  bool allB = ret.isB;
   if (!a->u.function.prototyped || !b->u.function.prototyped) {
     // The prototype, if either has one, with its own parameter types: the side without one
     // is not the composite.
     allA = allA && !b->u.function.prototyped;
     allB = allB && !a->u.function.prototyped;
     if (allB)
-      return wholeB;
+      return (Composite){wholeB, allA, true};
     if (allA)
-      return wholeA;
+      return (Composite){wholeA, true, false};
     // Neither side is the composite: a new type, whose parameters are those of the prototype.
     if (b->u.function.prototyped) {
       a = b;
@@ -389,12 +423,13 @@ compositeFunction(TypeTable *tt, const Type *a, const Type *b, QualType wholeA, 
   QualType *params = count <= LOCAL_PARAMS ? local : xmalloc(count * sizeof(QualType));
   for (size_t i = 0; i < count; ++i) {
     // Without the qualifiers of the parameters themselves, which are no part of the function type.
-    params[i] = compositeParam(
+    Composite param = compositeParam(
         tt,
         QualType_unqualified(FunctionType_paramAsWritten(wholeA, i)),
         QualType_unqualified(FunctionType_paramAsWritten(wholeB, i)));
-    allA = allA && QualType_isSameIgnoringAlignment(a->u.function.params[i], params[i]);
-    allB = allB && QualType_isSameIgnoringAlignment(b->u.function.params[i], params[i]);
+    params[i] = param.type;
+    allA = allA && param.isA;
+    allB = allB && param.isB;
   }
   QualType result;
   if (allB) {
@@ -404,53 +439,59 @@ compositeFunction(TypeTable *tt, const Type *a, const Type *b, QualType wholeA, 
   } else {
     result = QualType_withQuals(
         TypeTable_function(
-            tt, ret, params, count, b->u.function.variadic, b->u.function.prototyped),
+            tt, ret.type, params, count, b->u.function.variadic, b->u.function.prototyped),
         quals);
   }
   if (params != local)
     free(params);
-  return result;
+  return (Composite){result, allA, allB};
 }
 
-static QualType composite(TypeTable *tt, QualType a, QualType b) {
-  if (QualType_isSameIgnoringAlignment(a, b))
-    return b;
+static Composite composite(TypeTable *tt, QualType a, QualType b) {
   QualType ca = canonicalBase(a);
   QualType cb = canonicalBase(b);
+  if (ca.type == cb.type)
+    return (Composite){b, true, true};
   if (ca.type->kind != cb.type->kind) {
     // An enumeration and its compatible integer type: the integer type, as Clang gives it.
     assert(
         (enumIntegerType(ca.type) == cb.type || enumIntegerType(cb.type) == ca.type) &&
         "the types are not compatible");
-    return ca.type->kind == TY_ENUM ? b : a;
+    return ca.type->kind == TY_ENUM ? (Composite){b, false, true} : (Composite){a, true, false};
   }
+  Composite part;
   switch (ca.type->kind) {
   case TY_POINTER:
-  case TY_BLOCK_POINTER: {
-    bool isPointer = ca.type->kind == TY_POINTER;
-    QualType pointee = isPointer
-        ? composite(tt, PointerType_pointeeAsWritten(a), PointerType_pointeeAsWritten(b))
-        : composite(tt, BlockPointerType_pointeeAsWritten(a), BlockPointerType_pointeeAsWritten(b));
-    if (QualType_isSameIgnoringAlignment(cb.type->u.pointer.pointee, pointee))
-      return b;
-    if (QualType_isSameIgnoringAlignment(ca.type->u.pointer.pointee, pointee))
-      return a;
-    QualType p = isPointer ? TypeTable_pointer(tt, pointee) : TypeTable_blockPointer(tt, pointee);
-    return QualType_withQuals(p, cb.quals);
-  }
+    part = composite(tt, PointerType_pointeeAsWritten(a), PointerType_pointeeAsWritten(b));
+    break;
+  case TY_BLOCK_POINTER:
+    part =
+        composite(tt, BlockPointerType_pointeeAsWritten(a), BlockPointerType_pointeeAsWritten(b));
+    break;
+  case TY_ATOMIC:
+    part = composite(tt, AtomicType_valueAsWritten(a), AtomicType_valueAsWritten(b));
+    break;
   case TY_ARRAY:
     return compositeArray(tt, ca.type, cb.type, a, b);
   case TY_FUNCTION:
     return compositeFunction(tt, ca.type, cb.type, a, b);
   default:
     assert(false && "the types are not compatible");
-    return b;
+    return (Composite){b, false, true};
   }
+  if (part.isB)
+    return (Composite){b, part.isA, true};
+  if (part.isA)
+    return (Composite){a, true, false};
+  QualType whole = ca.type->kind == TY_POINTER ? TypeTable_pointer(tt, part.type)
+      : ca.type->kind == TY_ATOMIC             ? TypeTable_atomic(tt, part.type)
+                                               : TypeTable_blockPointer(tt, part.type);
+  return (Composite){QualType_withQuals(whole, cb.quals), false, false};
 }
 
 QualType TypeTable_composite(TypeTable *tt, QualType a, QualType b) {
   assert(QualType_compatible(a, b) && "the types are not compatible");
-  return composite(tt, a, b);
+  return composite(tt, a, b).type;
 }
 
 /// \param t A type.

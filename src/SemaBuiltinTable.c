@@ -334,14 +334,30 @@ Decl *Sema_lookupBuiltin(Sema *s, Ident *id, SMRange range) {
   return d;
 }
 
+bool Sema_isUndeclared(const Ident *id) {
+  return !Scope_lookup(id, NS_ORDINARY) && Sema_findBuiltin(id->name->str.data) < 0;
+}
+
 void Sema_noteBuiltinType(Sema *s, const char *name, SMLoc loc, QualType type) {
   Sema_note(s, loc, "'%s' is a builtin with type %T", name, type);
+}
+
+void Sema_errorBuiltinRedeclared(Sema *s, const Decl *d, const Decl *builtin) {
+  Sema_error(s, d->nameRange.start, "cannot redeclare builtin function '%s'", Decl_name(d));
+  Sema_noteBuiltinType(s, Decl_name(d), builtin->nameRange.start, builtin->type);
 }
 
 bool Sema_checkBuiltinRedeclaration(Sema *s, Decl *d) {
   int index = Sema_findBuiltin(d->ident->name->str.data);
   if (index < 0)
     return true;
+  if (strchr(kTable[index].attrs, 't')) {
+    // Clang does not look for the builtin where the declaration is `static`.
+    if (d->storage & SC_STATIC)
+      return true;
+    Sema_errorBuiltinRedeclared(s, d, Sema_lookupBuiltin(s, d->ident, d->nameRange));
+    return false;
+  }
   QualType t = entryType(s, index);
   if (QualType_compatible(d->type, t))
     return true;

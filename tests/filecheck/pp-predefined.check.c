@@ -15,7 +15,7 @@ __FILE__
 // expansion is printed on the line of the name.
 // CHECK-NOT: {{^}}
 // CHECK: {{^}}# 2 "{{.*}}/pp-predefined.check.c"{{$}}
-// CHECK-NEXT: {{^}}1 1 201112L 1 1 1{{$}}
+// CHECK-NEXT: {{^}}1 1 201112L 1 1 __STDC_NO_ATOMICS__{{$}}
 // CHECK-NEXT: {{^}}"Jan  1 1970"{{$}}
 // CHECK-NEXT: {{^}}"00:00:00"{{$}}
 // CHECK-NEXT: {{^}}5{{$}}

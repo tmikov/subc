@@ -3,9 +3,9 @@
 **subc** is a C11 compiler written in C, intended to eventually compile itself. So far its
 preprocessor reads the system headers of Linux and of macOS as a plain C11 compiler (on macOS it
 says it is GCC 4.2.1 and answers "no" to every `__has_feature`); its parser takes file-scope
-declarations (records, enumerations, attributes, `_Static_assert`, initializers) and the whole
-expression grammar as typed trees (Clang's builtins, constant expressions, static initializers),
-with Clang's diagnostics; it still skips function bodies.
+declarations (records, enumerations, atomic types, attributes, `_Static_assert`, initializers) and
+the whole expression grammar as typed trees (Clang's builtins, constant expressions, static
+initializers), with Clang's diagnostics; it still skips function bodies.
 
 ## Working directory
 
@@ -162,6 +162,7 @@ cmake --build cmake-build-debug --target gen-templates
   (the C tokens between the preprocessor and the parser: keywords, converted constants, joined
   strings, `#pragma pack` as a token), `Type` (the `TypeTable` of a compilation: unique types,
   typedef sugar, sizes and alignments; `TypeCompat.c` compatible and composite types,
+  `TypeAtomic.c` the atomic types,
   `TypePrint.c` the spellings of Clang's diagnostics, `RecordLayout.c` the layout of records and
   enumerations, GCC's on Linux and Clang's on macOS, `TypeArith.c` the integer promotions and the
   usual arithmetic conversions, `TypeBuiltin.c` the built-in typedefs `__builtin_va_list` of the
@@ -184,7 +185,8 @@ cmake --build cmake-build-debug --target gen-templates
   where the host has the format), `Attr` (the GNU attribute names Clang 18 knows, extracted from
   its `Attr.td`, what subc does with each, and the parsed attributes of a declaration), `Decl`,
   `Scope` and `Sema` (the declarations, the scopes, and the semantic layer the parser calls:
-  `SemaType.c` the declaration specifiers and declarators to types, `SemaDecl.c` the
+  `SemaType.c` the declaration specifiers and declarators to types, `SemaQual.c` (`SemaQual.h`)
+  qualified and atomic types as declarations make them, `SemaDecl.c` the
   declarations declarators make and the constraints on their specifiers, `SemaAttr.c` what
   attributes give declarations, `SemaTag.c` tags, the members of structures and unions and their
   layout at the closing brace, `SemaEnum.c` enumeration constants and their types,
@@ -205,18 +207,19 @@ cmake --build cmake-build-debug --target gen-templates
   walk (Clang's CheckICE() and values, no recursion), `SemaConstAddress.c` lvalues, addresses
   and reads of constant objects, `SemaConstBuiltin.c` the builtin calls the evaluator folds
   (bit operations, `fabs`, `fmax`, the classifications, `strcmp`, `memcmp`, the alignment
-  builtins of addresses), `SemaConstCheck.c` each declaration context, static
-  initializers (Clang's isConstantInitializer()), `SemaConstType.c` alignments and variably
-  modified types folded, `SemaConstInternal.h` what they share; the initializers: `Init`
-  (`Init.h`, `Init.c`: the lists as written, and the typed initializer tree), `SemaInit.c`
-  declarations' initializers, strings into arrays, compound literals, `SemaInitList.c` the check
-  of a brace-enclosed list (Clang's InitListChecker: brace elision, overrides, GNU ranges),
-  `SemaInitDesig.c` designators, `SemaInitInternal.h` what they share), `DeclDump` (the text
-  dump of the file-scope declarations with their layouts and initializers, a test output of the
-  driver), `LayoutAssert` (the assertions on the layouts and the declared types of the
-  translation unit, for a reference compiler, and its bit-field objects, two test outputs of the
-  driver), `DiagRecorder` (a `SourceMgr` observer that records diagnostics and reports them again,
-  for the elements of a GNU range) and `Parser` (recursive descent over the token stream:
+  builtins of addresses, the lock-free builtins), `SemaConstCheck.c` each declaration context,
+  static initializers (Clang's isConstantInitializer()), `SemaConstInit.c` the values of the nodes
+  of an initializer, `SemaConstType.c` alignments and variably modified types folded,
+  `SemaConstInternal.h` what they share; the initializers: `Init` (`Init.h`, `Init.c`: the lists as
+  written, and the typed initializer tree), `SemaInit.c` declarations' initializers, strings into
+  arrays, compound literals, `SemaInitList.c` the check of a brace-enclosed list (Clang's
+  InitListChecker: brace elision, overrides, GNU ranges), `SemaInitDesig.c` designators,
+  `SemaInitInternal.h` what they share), `DeclDump` (the text dump of the file-scope declarations
+  with their layouts and initializers, a test output of the driver), `LayoutAssert` (the assertions
+  on the layouts and the declared types of the translation unit, for a reference compiler, and its
+  bit-field objects, two test outputs of the driver), `DiagRecorder` (a `SourceMgr` observer that
+  records diagnostics and reports them again, for the elements of a GNU range) and `Parser`
+  (recursive descent over the token stream:
   `Parser.c` the one consumption function, `#pragma pack` applied where Clang applies it, the
   bracket limit per kind and skipping, `ParseDecl.c` declaration specifiers and declarators,
   `ParseAttr.c` GNU attribute lists and asm labels, `ParseTag.c` structure, union and enumeration
@@ -253,10 +256,14 @@ cmake --build cmake-build-debug --target gen-templates
   (`template_check`) and linked only into the unit tests.
 - `lib/include/` - subc's own standard headers, the ones the C library expects from the compiler:
   plain C11 for any compiler, no `#if` on the architecture (one `#ifdef __APPLE__`), only the
-  target's predefined macros and the `__builtin_va_*` and `__builtin_offsetof` names. The build
+  target's predefined macros and the `__builtin_va_*` and `__builtin_offsetof` names; but for
+  `stdatomic.h`, whose `__c11_atomic_*` builtins only subc and Clang have. The build
   copies them to `lib/subc/include/` next to the executable's directory. `tests/headers/probe.c`
   checks them against the building compiler (the ctest test `own_headers_compile`; on macOS
-  `own_headers_compile_arm64` and `own_headers_compile_x86_64`).
+  `own_headers_compile_arm64` and `own_headers_compile_x86_64`), with `stdatomic.h` if that is
+  Clang. `tests/headers/check_probe_atomic.py` compiles what `subc -E` makes of
+  `tests/headers/probe_atomic.c`, all of `stdatomic.h` in use, with the host's Clang, if it has one
+  (`own_stdatomic_compiled`; on macOS with `_arm64` and `_x86_64` too).
 - `tests/unit/` - unit tests, compiled into the single executable `all_tests`, and test-only
   helpers such as `TestSourceMgr` (a SourceMgr that captures diagnostics), `MemFileAccess` (a
   file system in memory), `LayoutFixture` (builds the layout fixtures of
@@ -268,27 +275,33 @@ cmake --build cmake-build-debug --target gen-templates
   files (headers, trees of directories) live under `tests/filecheck/Inputs/` and must not be
   named `*.check.c`. The runner sets `SDKROOT` to `Inputs/macos-bare-sdk` for every test and
   removes `MACOSX_DEPLOYMENT_TARGET`; `REQUIRES: macos` runs a test only on a Mac.
+- `tests/own_sources.py` - parses each `.c` file of `src/` but the templates with subc, on the
+  host's headers: to its end, and no diagnostic but Clang's warning on `INFINITY` in
+  `ConstFloatHost.c` (the ctest test `own_sources_parse`).
 - `tests/sweep/` - `test_sweep.py`, the tests of `utils/sweep-system-headers.py`, and those of
   its `--parse` mode: `test_sweep_parse.py`, how it runs and what it reports, and
   `test_sweep_inventory.py`, what it wants from subc's output (`parse_case.py` is what the two
   share). `fake_pp.py`, a small preprocessor, plays the reference compiler and subc, and for
   `--parse` compiles as a JSON file says.
 - `tests/layout/` - `fixtures.txt`, records, typedefs, enumerations and objects in a line-based
-  format (described in `utils/measure-layout.py`), and `expected.txt`, the same fixtures with
-  the layouts GCC and Clang give them on the four targets (GCC's on Linux where the two differ,
-  Clang's on macOS). `expected.txt` is the output of `utils/measure-layout.py`: never edit it by
-  hand; edit `fixtures.txt` and regenerate it. `check_parser_layouts.py` turns every fixture
-  into C with `_Static_assert`s on its layout and checks it with `subc -fsyntax-only` on the
-  four targets (the ctest test `layout_fixtures_parsed`). `check_layout_assertions.py` appends
-  subc's layout assertions and bit-field objects (`-Xsubc-layout-asserts`,
-  `-Xsubc-bit-field-objects`) of every fixture and of the inputs of the
-  `layout-asserts*` FileCheck tests to their text preprocessed by `subc -E` and compiles them
-  with each reference compiler the host has, chosen by its predefined macros (GCC and Clang on
-  Linux, Clang on a Mac); a failed assertion must be a difference between GCC and Clang that
-  `expected.txt` (or the input's `LAYOUT-DIFFERS:` lines) records, on the side that is not the
-  target's reference (the ctest test `layout_assertions_compiled`).
-  `test_check_layout_assertions.py` tests it with `fake_layout_tools.py`, which plays subc and
-  the compilers (the ctest test `layout_assertions_script`).
+  format (described in `utils/measure-layout.py`; `atomic:TYPE` is an atomic type, `object
+  NAME[DIM]...` an array of objects), and `expected.txt`, the same fixtures with the layouts GCC
+  and Clang give them on the four targets (GCC's on Linux where the two differ, Clang's on macOS).
+  A fixture with the line `arrays clang` has Clang's layout on Linux too: GCC aligns an array of
+  atomics as if its elements were not atomic. `expected.txt` is the output of
+  `utils/measure-layout.py`: never edit it by hand; edit `fixtures.txt` and regenerate it.
+  `check_parser_layouts.py` turns every fixture into C with `_Static_assert`s on its layout and
+  checks it with `subc -fsyntax-only` on the four targets (the ctest test
+  `layout_fixtures_parsed`). `check_layout_assertions.py` appends subc's layout assertions and
+  bit-field objects (`-Xsubc-layout-asserts`, `-Xsubc-bit-field-objects`) of every fixture and of
+  the inputs of the `layout-asserts*` FileCheck tests to their text preprocessed by `subc -E` and
+  compiles them with each reference compiler the host has, chosen by its predefined macros (GCC and
+  Clang on Linux, Clang on a Mac); a failed assertion must be a difference between GCC and Clang
+  that `expected.txt` (or the input's `LAYOUT-DIFFERS:` lines) records, on the side that is not the
+  target's reference, or for the arrays of atomics on GCC's (`arrays clang`, or the input's
+  `LAYOUT-FOLLOWS-CLANG:` lines) (the ctest test `layout_assertions_compiled`).
+  `test_check_layout_assertions.py` tests it with `fake_layout_tools.py`, which plays subc and the
+  compilers (the ctest test `layout_assertions_script`).
 - `tests/consteval/` - `cases.txt`, constant operations (an operator, its operand type and its
   operands) in a line-based format (described in `utils/measure-consteval.py`), hand-written
   from the facts first, then generated; and `expected.txt`, the same cases with the value, the

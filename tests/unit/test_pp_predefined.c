@@ -1,8 +1,7 @@
 /// \file test_pp_predefined.c
-/// Tests for the PP module: the predefined macros (C11 6.10.8.1 and 6.10.8.2, and
-/// __STDC_NO_ATOMICS__ of 6.10.8.3), their expansion, #define and #undef of them, the spelling
-/// of __FILE__, __DATE__ and __TIME__, the reuse of their texts and the diagnostics at their
-/// tokens; also the check of PP_setTarget().
+/// Tests for the PP module: the predefined macros (C11 6.10.8.1 and 6.10.8.2), their expansion,
+/// #define and #undef of them, the spelling of __FILE__, __DATE__ and __TIME__, the reuse of their
+/// texts and the diagnostics at their tokens; also the check of PP_setTarget().
 ///
 /// Every test function runs in a forked child (see PPFixture_runIsolated()).
 
@@ -43,13 +42,13 @@ static const PPRow s_rows[] = {
     {"P18",
      "__STDC__ __STDC_VERSION__ __STDC_HOSTED__ __STDC_UTF_16__ __STDC_UTF_32__ "
      "__STDC_NO_ATOMICS__\n",
-     "", "1 201112L 1 1 1 1 $"},
+     "", "1 201112L 1 1 1 __STDC_NO_ATOMICS__ $"},
     {"P19",
      "#ifdef __LINE__\na\n#endif\n"
      "#if defined __FILE__ && defined(__DATE__) && defined __TIME__ && defined __STDC__ && "
      "defined __STDC_VERSION__ && defined __STDC_HOSTED__ && defined __STDC_UTF_16__ && "
-     "defined __STDC_UTF_32__ && defined __STDC_NO_ATOMICS__\nb\n#endif\n"
-     "#ifdef __STDC_NO_VLA__\nc\n#endif\n",
+     "defined __STDC_UTF_32__\nb\n#endif\n"
+     "#if defined __STDC_NO_ATOMICS__ || defined __STDC_NO_VLA__\nc\n#endif\n",
      "", "a $ b $"},
     {"P20", "#undef __LINE__\n__LINE__\n#ifdef __LINE__\nd\n#endif\n",
      "warning 1:8 undefining builtin macro", "__LINE__ $"},
@@ -508,7 +507,6 @@ static const char *const s_names[] = {
     "__STDC_VERSION__",
     "__STDC_UTF_16__",
     "__STDC_UTF_32__",
-    "__STDC_NO_ATOMICS__",
 };
 
 /// Check the predefined macro \p name in the ways every macro can be used.

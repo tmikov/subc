@@ -771,15 +771,45 @@ static void testTypedefNamesAndRecovery(void) {
   checkDeclRows("x86_64-linux-gnu", rows, sizeof(rows) / sizeof(rows[0]), 0);
 }
 
-/// What subc does not support: `_Atomic` in both forms, reported once with a text of subc's
-/// own, the declaration kept (invalid) and those after it declared; a K&R definition, reported
-/// once, its body skipped.
+/// `_Atomic` as a qualifier and as a type specifier; an error in the parentheses; a type that
+/// cannot be atomic, after which the declaration is invalid; the end of the file inside.
+static void testAtomic(void) {
+  static const DeclRow rows[] = {
+      {"_Atomic int y; int x;", "x", "int", false, ""},
+      {"_Atomic int x;", "x", "_Atomic(int)", false, ""},
+      {"_Atomic(long) x;", "x", "_Atomic(long)", false, ""},
+      {"int *_Atomic x;", "x", "_Atomic(int *)", false, ""},
+      {"int *_Atomic (x);", "x", "_Atomic(int *)", false, ""},
+      {"_Atomic(int y) x;",
+       "x",
+       "_Atomic(int)",
+       false,
+       "error 1:13 expected ')' / note 1:8 to match this '('"},
+      {"_Atomic(int[3]) x, y;",
+       "x",
+       "int",
+       true,
+       "error 1:1 _Atomic cannot be applied to array type 'int[3]' "},
+      {"int x; _Atomic(int",
+       "x",
+       "int",
+       false,
+       "error 1:19 expected ')' / note 1:15 to match this '(' / "
+       "error 1:19 expected identifier or '('"},
+      {"int x; _Atomic", "x", "int", false, "error 1:15 expected identifier or '('"},
+      {"int x; _Atomic(",
+       "x",
+       "int",
+       false,
+       "error 1:16 expected a type / error 1:16 expected identifier or '('"},
+  };
+  checkDeclRows("x86_64-linux-gnu", rows, sizeof(rows) / sizeof(rows[0]), 0);
+}
+
+/// What subc does not support: a K&R definition, reported once with a text of subc's own, its
+/// body skipped, the declaration kept (invalid) and those after it declared.
 static void testUnsupported(void) {
   static const DeclRow rows[] = {
-      {"_Atomic int y; int x;", "x", "int", false, "error 1:1 _Atomic is not supported"},
-      {"_Atomic int x;", "x", "int", true, "error 1:1 _Atomic is not supported"},
-      {"_Atomic(long) x;", "x", "long", true, "error 1:1 _Atomic is not supported"},
-      {"int *_Atomic x;", "x", "int *", true, "error 1:6 _Atomic is not supported"},
       {"int x(a, b) int a; int b; { return a + b; } int y;",
        "x",
        "int ()",
@@ -1083,7 +1113,7 @@ static void testIdentifierListsAndSpecifierErrors(void) {
        "x",
        "int",
        false,
-       "error 1:1 _Atomic is not supported / warning 1:1 declaration does not declare anything"},
+       "warning 1:1 declaration does not declare anything"},
   };
   checkDeclRows("x86_64-linux-gnu", rows, sizeof(rows) / sizeof(rows[0]), 0);
 }
@@ -1217,6 +1247,7 @@ int test_parse_decl_main(void) {
   testParameters();
   testTypeNames();
   testTypedefNamesAndRecovery();
+  testAtomic();
   testUnsupported();
   testBlocks();
   testFloat16();

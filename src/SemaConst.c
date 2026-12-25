@@ -149,17 +149,35 @@ static const Expr *childAt(const Expr *e, unsigned i) {
 ///   rvalue, which Clang's evaluator refuses at once, without its operands).
 static bool isVoidValue(const EvalFrame *f) {
   const Expr *e = f->e;
-  return !f->addressed && QualType_kind(e->type) == TY_VOID &&
+  return !f->addressed && Sema_isVoidObject(e->type) &&
       (e->kind == EXPR_SUBSCRIPT || (e->kind == EXPR_UNARY && e->u.unary.op == EXPR_OP_DEREF));
 }
 
+/// \param ev The evaluation.
+/// \param f The frame of a node.
+/// \param left The result of its first child.
+/// \return whether it is a comma, `&&` or `||` whose left operand has no value, which is ignored
+///   (see Evaluation::ignoreSideEffects).
+static bool ignoresLeft(const Evaluation *ev, const EvalFrame *f, const NodeResult *left) {
+  const Expr *e = f->e;
+  bool truth;
+  if (!ev->ignoreSideEffects || !f->evaluated || e->kind != EXPR_BINARY)
+    return false;
+  if (e->u.binary.op == EXPR_OP_COMMA)
+    return !left->hasValue;
+  return (e->u.binary.op == EXPR_OP_LAND || e->u.binary.op == EXPR_OP_LOR) &&
+      !SemaConst_truth(left, &truth);
+}
+
+/// \param ev The evaluation.
 /// \param f The frame of a node.
 /// \param i The index of its next child.
 /// \param done The results of its children before \p i.
 /// \return whether child \p i is evaluated: those of an evaluated node are, but for the operand
 ///   of `&&`, `||` and `?:` that the value of the first does not select, and the arguments of a
 ///   builtin that are not (see SemaConst_isBuiltinChildEvaluated()).
-static bool isChildEvaluated(const EvalFrame *f, unsigned i, const NodeResult *done) {
+static bool
+isChildEvaluated(const Evaluation *ev, const EvalFrame *f, unsigned i, const NodeResult *done) {
   const Expr *e = f->e;
   bool truth = false;
   if (!f->evaluated)
@@ -167,8 +185,11 @@ static bool isChildEvaluated(const EvalFrame *f, unsigned i, const NodeResult *d
   if (e->kind == EXPR_CALL)
     return SemaConst_isBuiltinChildEvaluated(calledBuiltin(e), i, done);
   if (e->kind == EXPR_BINARY && i == 1 &&
-      (e->u.binary.op == EXPR_OP_LAND || e->u.binary.op == EXPR_OP_LOR))
+      (e->u.binary.op == EXPR_OP_LAND || e->u.binary.op == EXPR_OP_LOR)) {
+    if (ignoresLeft(ev, f, &done[0]))
+      return true;
     return SemaConst_truth(&done[0], &truth) && truth == (e->u.binary.op == EXPR_OP_LAND);
+  }
   if (e->kind == EXPR_CONDITIONAL && i > 0) {
     if (!SemaConst_truth(&done[0], &truth))
       return false;
@@ -306,6 +327,13 @@ static void logicalValue(
   bool truth = false;
   ConstDetail d;
   const NodeResult *decider = a;
+  if (ev->ignoreSideEffects && evaluated && !SemaConst_truth(a, &truth)) {
+    // `i && 0` is 0 and `i || 1` is 1.
+    r->hasValue = SemaConst_truth(b, &truth) && truth != isAnd;
+    if (r->hasValue)
+      ConstValue_initInt(&r->value, tt, e->type, Int128_fromS64(truth));
+    return;
+  }
   r->hasValue = a->hasValue;
   if (!a->hasValue)
     return;
@@ -347,7 +375,8 @@ binaryNode(Evaluation *ev, const Expr *e, bool evaluated, const NodeResult *kids
     logicalValue(ev, e, evaluated, a, b, r);
     return;
   }
-  r->hasValue = a->hasValue && b->hasValue;
+  bool ignoresLeft = op == EXPR_OP_COMMA && ev->ignoreSideEffects && evaluated;
+  r->hasValue = (a->hasValue || ignoresLeft) && b->hasValue;
   if (!r->hasValue)
     return;
   if (op == EXPR_OP_COMMA) {
@@ -407,7 +436,15 @@ static void conditionalNode(
   }
   if (p != CONST_PROBLEM_NONE) {
     SemaConst_record(ev, evaluated, p, &d, e->loc, NULL);
-    ConstValue_initUnknown(&r->value, tt, e->type, c->value.unknownCause);
+    if (QualType_isArithmeticType(e->type)) {
+      ConstValue_initUnknown(&r->value, tt, e->type, c->value.unknownCause);
+    } else if (QualType_kind(e->type) == TY_VOID) {
+      r->value = c->value;
+    } else {
+      // Only a number can be unknown.
+      SemaConst_noValue(r);
+      SemaConst_recordFailure(ev, evaluated, SemaConst_exprLoc(e));
+    }
     return;
   }
   if (!truth || !gnu) {
@@ -416,11 +453,33 @@ static void conditionalNode(
     r->value = arm->value;
     return;
   }
-  // GNU `a ?: b` gives the condition's value, converted to the result type (a pointer is
-  // already of it).
-  if (c->value.kind == CONST_VALUE_ADDRESS) {
+  // GNU `a ?: b` gives the condition's value, converted to the result type.
+  TypeKind k = QualType_kind(e->type);
+  if (k == TY_VOID) {
     r->value = c->value;
-    r->value.type = e->type;
+    return;
+  }
+  bool isPointer = k == TY_POINTER || k == TY_BLOCK_POINTER;
+  if (c->value.kind == CONST_VALUE_ADDRESS) {
+    // A pointer is of the result type already; an address given as an integer, `(long)&g`, is
+    // kept by a pointer or an integer of its width only, as by a cast (see
+    // SemaConst_addressCast()).
+    const Expr *cond = e->u.conditional.cond;
+    bool isInteger = QualType_isIntegerType(e->type);
+    if (isPointer || (isInteger && intWidth(tt, e->type) == intWidth(tt, cond->type))) {
+      r->value = c->value;
+      r->value.type = e->type;
+      return;
+    }
+    r->hasValue = false;
+    if (!isInteger)
+      SemaConst_recordFailure(ev, evaluated, SemaConst_exprLoc(cond));
+    return;
+  }
+  if (isPointer) {
+    // `1 ?: p`, an integer given the type of the other operand, which is a pointer.
+    SemaConst_noValue(r);
+    SemaConst_integerToPointer(r, tt, &c->value, e->type);
     return;
   }
   p = ConstValue_convert(tt, &c->value, e->type, &r->value, &d);
@@ -437,9 +496,26 @@ static void conditionalNode(
 static void
 castNode(Evaluation *ev, const Expr *e, bool evaluated, const NodeResult *a, NodeResult *r) {
   TypeTable *tt = ev->s->types;
+  CastKind k = e->u.cast.castKind;
+  if (k == CAST_ATOMIC_TO_NON_ATOMIC || k == CAST_NON_ATOMIC_TO_ATOMIC) {
+    // The value here is of the type the atomic type holds, but for the qualifiers of what a
+    // pointer points to.
+    *r = *a;
+    if (r->hasValue && k == CAST_NON_ATOMIC_TO_ATOMIC)
+      r->value.type = QualType_valueType(e->type);
+    return;
+  }
+  if (QualType_kind(e->type) == TY_ATOMIC && k != CAST_LVALUE_TO_RVALUE && k != CAST_NOOP &&
+      k != CAST_NULL_TO_POINTER) {
+    // A conversion made straight to an atomic type (that of an assignment with a diagnostic, such
+    // as an integer stored in an atomic pointer) is not one Clang's evaluator does.
+    SemaConst_noValue(r);
+    SemaConst_recordFailure(ev, evaluated, SemaConst_exprLoc(e));
+    return;
+  }
   if (SemaConst_addressCast(ev, e, evaluated, a, r))
     return;
-  switch (e->u.cast.castKind) {
+  switch (k) {
   case CAST_NOOP:
   case CAST_INTEGRAL:
   case CAST_INTEGRAL_TO_BOOLEAN:
@@ -526,7 +602,7 @@ unaryNode(Evaluation *ev, const Expr *e, bool evaluated, const NodeResult *a, No
 /// \param r Receives its result.
 static void traitNode(Evaluation *ev, const Expr *e, bool evaluated, NodeResult *r) {
   QualType t = e->u.trait.argType;
-  TypeKind k = QualType_kind(t);
+  TypeKind k = QualType_kind(QualType_valueType(t));
   uint64_t value = 1;
   r->ice = ICE_YES;
   r->hasValue = true;
@@ -578,18 +654,39 @@ callNode(Evaluation *ev, const Expr *e, bool evaluated, const NodeResult *kids, 
     SemaConst_recordFailure(ev, evaluated, e->loc);
 }
 
+/// `__builtin_constant_p` evaluated for a warning, not where a constant is required: as in Clang,
+/// 0 only if the operand may have side effects, and no value otherwise; and never 1 after side
+/// effects that were ignored.
+///
+/// \param ev The evaluation, with Evaluation::ignoreSideEffects.
+/// \param e The call.
+/// \param r Its result, where a constant is required; receives this one.
+static void warnedConstantP(Evaluation *ev, const Expr *e, NodeResult *r) {
+  bool isOne = false;
+  if (!SemaConst_truth(r, &isOne) || (isOne && !ev->sideEffects))
+    return;
+  if (e->u.call.argCount && Sema_exprHasSideEffects(e->u.call.args[0]))
+    ConstValue_initInt(&r->value, ev->s->types, e->type, Int128_fromU64(0));
+  else
+    SemaConst_noValue(r);
+}
+
 /// `__builtin_offsetof`: the offset of the member its designator names, each index of its
 /// subscripts counted in elements; an integer constant expression when it has a value, as
 /// Clang's CheckEvalInICE() decides it: an index need not be one (`const int i`).
 ///
 /// \param ev The evaluation.
 /// \param e The node.
+/// \param evaluated Whether it is evaluated.
 /// \param kids The results of its indexes, in order.
 /// \param r Receives its result.
-static void offsetOfNode(Evaluation *ev, const Expr *e, const NodeResult *kids, NodeResult *r) {
+static void
+offsetOfNode(Evaluation *ev, const Expr *e, bool evaluated, const NodeResult *kids, NodeResult *r) {
   TypeTable *tt = ev->s->types;
   QualType cur = e->u.offsetOf.type;
   Int128 offset = Int128_fromU64(0);
+  // The first index this host cannot compute, which makes the offset unknown.
+  const ConstValue *unknown = NULL;
   unsigned k = 0;
   r->ice = ICE_YES;
   r->hasValue = true;
@@ -603,17 +700,32 @@ static void offsetOfNode(Evaluation *ev, const Expr *e, const NodeResult *kids, 
     }
     const NodeResult *idx = &kids[k++];
     QualType elem = ArrayType_element(cur);
-    if (!idx->hasValue || !ConstValue_isKnown(&idx->value) || !QualType_isComplete(elem) ||
-        !QualType_hasConstantSize(elem) || QualType_isTooLarge(elem)) {
+    if (idx->hasValue && idx->value.kind != CONST_VALUE_INT) {
+      // An address given as an integer, `(long)&g`.
+      SemaConst_noValue(r);
+      SemaConst_recordFailure(ev, evaluated, SemaConst_exprLoc(c->index));
+      return;
+    }
+    if (!idx->hasValue || !QualType_isComplete(elem) || !QualType_hasConstantSize(elem) ||
+        QualType_isTooLarge(elem)) {
       r->ice = ICE_NO;
       r->hasValue = false;
       return;
+    }
+    if (!ConstValue_isKnown(&idx->value)) {
+      if (!unknown)
+        unknown = &idx->value;
+      cur = elem;
+      continue;
     }
     Int128 size = Int128_fromU64(QualType_sizeOf(elem));
     offset = Int128_add(offset, Int128_mul(ConstValue_int(&idx->value), size));
     cur = elem;
   }
-  ConstValue_initInt(&r->value, tt, e->type, offset);
+  if (unknown)
+    ConstValue_initUnknown(&r->value, tt, e->type, unknown->unknownCause);
+  else
+    ConstValue_initInt(&r->value, tt, e->type, offset);
 }
 
 /// Compute the result of a node from those of its children.
@@ -668,9 +780,11 @@ nodeResult(Evaluation *ev, const Expr *e, bool evaluated, const NodeResult *kids
     break;
   case EXPR_CALL:
     callNode(ev, e, evaluated, kids, r);
+    if (ev->ignoreSideEffects && evaluated && calledBuiltin(e) == BUILTIN_CONSTANT_P)
+      warnedConstantP(ev, e, r);
     break;
   case EXPR_OFFSETOF:
-    offsetOfNode(ev, e, kids, r);
+    offsetOfNode(ev, e, evaluated, kids, r);
     break;
   case EXPR_TYPES_COMPATIBLE:
     r->ice = ICE_YES;
@@ -722,8 +836,10 @@ static void evaluateTree(Evaluation *ev, const Expr *root, NodeResult *out) {
       bool addressed = (e->kind == EXPR_UNARY && e->u.unary.op == EXPR_OP_ADDR) ||
           (f->addressed &&
            (e->kind == EXPR_PAREN || e->kind == EXPR_GENERIC || e->kind == EXPR_CHOOSE));
-      EvalFrame child = {
-          childAt(e, f->next), isChildEvaluated(f, f->next, top - f->next), addressed, 0};
+      const NodeResult *done = top - f->next;
+      if (f->next == 1 && ignoresLeft(ev, f, done))
+        ev->sideEffects = true;
+      EvalFrame child = {childAt(e, f->next), isChildEvaluated(ev, f, f->next, done), addressed, 0};
       ++f->next;
       if (ev->quiet && child.evaluated && !child.addressed &&
           Expr_hasFlag(child.e, EXPR_FLAG_NEVER_CONSTANT | EXPR_FLAG_FOLD_FAILED)) {
@@ -775,6 +891,8 @@ void SemaConst_evaluate(Evaluation *ev, const Expr *root, NodeResult *out) {
 void SemaConst_start(Evaluation *ev, Sema *s) {
   ev->s = s;
   ev->quiet = false;
+  ev->ignoreSideEffects = false;
+  ev->sideEffects = false;
   ConstEvalState_init(&ev->state);
   ev->noteLoc = NULL;
   s->evalOverflows_.used = 0;

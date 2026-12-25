@@ -36,8 +36,7 @@ void SemaConst_addressValue(NodeResult *r, QualType type, const ConstAddress *a)
 /// \return whether it has one (Clang's HandleSizeof()): not for an incomplete type or a variable
 ///   length array.
 static bool elementSize(QualType t, uint64_t *size) {
-  TypeKind k = QualType_kind(t);
-  if (k == TY_VOID || k == TY_FUNCTION) {
+  if (Sema_isVoidObject(t) || QualType_kind(t) == TY_FUNCTION) {
     *size = 1;
     return true;
   }
@@ -248,82 +247,6 @@ static void failRead(Evaluation *ev, bool evaluated, ConstProblem p, const Decl 
   SemaConst_record(ev, evaluated, p, &d, loc, NULL);
 }
 
-/// \param t A type.
-/// \return whether it is an array, structure or union type.
-static bool isAggregate(QualType t) {
-  TypeKind k = QualType_kind(t);
-  return k == TY_ARRAY || k == TY_STRUCT || k == TY_UNION;
-}
-
-/// Give \p r the value zero of \p type, as a hole of an initializer has it: a null pointer, or
-/// 0; a whole structure, union or array a value that is not computed.
-///
-/// \param ev The evaluation.
-/// \param type The type.
-/// \param r Receives the value.
-static void zeroValue(Evaluation *ev, QualType type, NodeResult *r) {
-  TypeTable *tt = ev->s->types;
-  r->hasValue = true;
-  TypeKind k = QualType_kind(type);
-  if (k == TY_POINTER || k == TY_BLOCK_POINTER) {
-    ConstAddress a;
-    ConstAddress_initNull(&a, k == TY_POINTER ? PointerType_pointee(type) : type);
-    ConstValue_initAddress(&r->value, type, &a);
-    return;
-  }
-  if (isAggregate(type)) {
-    ConstValue_initAggregate(&r->value, tt, type);
-    return;
-  }
-  ConstValue zero;
-  ConstValue_initInt(&zero, tt, TypeTable_builtin(tt, TY_INT), Int128_fromU64(0));
-  ConstDetail d;
-  SemaConst_startDetail(&d);
-  ConstValue_convert(tt, &zero, type, &r->value, &d);
-}
-
-Init *SemaConst_unbracedPart(Init *part) {
-  while (part && part->kind == INIT_LIST && QualType_kind(part->type) != TY_COMPLEX)
-    part = Init_slot(part, 0);
-  return part;
-}
-
-bool SemaConst_complexOfList(TypeTable *tt, const Init *list, QualType type, ConstValue *out) {
-  QualType partType = ComplexType_element(type);
-  ConstValue parts[2];
-  for (unsigned i = 0; i < 2; ++i) {
-    const Init *part =
-        SemaConst_unbracedPart(i < Init_entryCount(list) ? Init_slot(list, i) : NULL);
-    ConstDetail d;
-    SemaConst_startDetail(&d);
-    ConstValue zero;
-    ConstValue_initInt(&zero, tt, TypeTable_builtin(tt, TY_INT), Int128_fromU64(0));
-    const ConstValue *v = &zero;
-    if (part) {
-      if (part->kind != INIT_EXPR || !part->value)
-        return false;
-      v = part->value;
-      if (QualType_kind(part->type) == TY_COMPLEX) {
-        // The whole value, already converted to the list's type by the check of the list: only
-        // the sugar of the type changes.
-        assert(
-            QualType_isSame(QualType_unqualified(part->type), QualType_unqualified(type)) &&
-            "a complex part has the list's type");
-        *out = *v;
-        out->type = type;
-        return true;
-      }
-    }
-    if (ConstValue_convert(tt, v, partType, &parts[i], &d) != CONST_PROBLEM_NONE)
-      return false;
-  }
-  if (QualType_isRealFloatingType(partType))
-    ConstValue_initComplexFloat(out, tt, type, &parts[0].u.f, &parts[1].u.f);
-  else
-    ConstValue_initComplexInt(out, tt, type, parts[0].u.i, parts[1].u.i);
-  return true;
-}
-
 /// Make \p a, the address of an object, designate the subobject of it that entries \p from to
 /// \p n of a path designate in another object of its type.
 ///
@@ -417,14 +340,15 @@ static void setRun(uint64_t *run, const ConstAddress *a, uint64_t last) {
 
 /// Read the subobject of an object an initializer tree initializes (Clang's extractSubobject()
 /// on the value of the initializer): the path of the address is followed down the tree; a hole
-/// is zero; an element of an array a string literal initializes is its character; a leaf has
-/// the value the evaluation of the initializer kept (see Sema_checkStaticInit()); a whole
-/// structure, union or array read is a value that is not computed. A subobject of a leaf of a
-/// whole aggregate that reads an object (`{cs, 3}`, Init::source) is that object's: the read goes
-/// on there, as Clang evaluates the copy. An update (which the initializer of an object read has
-/// not, see Sema_cacheConstantObject()), a subobject of another expression of a whole aggregate,
-/// an inactive member of a union, a leaf whose value was not kept, and an address one past the
-/// end are not read.
+/// is zero; an element of an array a string literal initializes is its character; an atomic
+/// subobject is read as one of the type it holds (Init_valueNode()); a leaf has the value the
+/// evaluation of the initializer kept (see Sema_checkStaticInit()); a whole structure, union or
+/// array read is a value that is not computed. A subobject of a leaf of a whole aggregate that
+/// reads an object (`{cs, 3}`, Init::source) is that object's: the read goes on there, as Clang
+/// evaluates the copy. An update (which the initializer of an object read has not, see
+/// Sema_cacheConstantObject()), a subobject of another expression of a whole aggregate, an inactive
+/// member of a union, a leaf whose value was not kept, and an address one past the end are not
+/// read.
 ///
 /// \param ev The evaluation.
 /// \param evaluated Whether the read is evaluated.
@@ -467,6 +391,7 @@ static bool readInit(
   bool failed = false, goesOn = false;
   for (i = 0; i < n && cur && !failed && !goesOn; ++i) {
     uint64_t index = entries[i]->index;
+    cur = Init_valueNode(cur);
     switch (cur->kind) {
     case INIT_LIST:
       if (QualType_kind(cur->type) == TY_UNION && cur->u.list.unionMember != index) {
@@ -541,6 +466,7 @@ static bool readInit(
     SemaConst_noValue(r);
     return false;
   }
+  cur = Init_valueNode(cur);
   if (cur && cur->kind == INIT_LIST && QualType_kind(cur->type) == TY_COMPLEX) {
     if (SemaConst_complexOfList(ev->s->types, cur, type, &r->value))
       r->hasValue = true;
@@ -548,23 +474,25 @@ static bool readInit(
       SemaConst_recordFailure(ev, evaluated, loc);
     return false;
   }
-  if (cur && cur->kind == INIT_LIST && !isAggregate(cur->type))
+  if (cur && cur->kind == INIT_LIST && !SemaConst_isAggregate(cur->type))
     cur = Init_slot(cur, 0);
   if (!cur) {
     if (i < n)
       // A hole holds the whole array of the element read: every element of it is zero.
       setRun(run, a, UINT64_MAX);
-    zeroValue(ev, type, r);
+    r->hasValue = true;
+    SemaConst_zeroValue(ev->s->types, type, &r->value);
     return false;
   }
-  if (cur->kind == INIT_EXPR && cur->value && !isAggregate(type)) {
+  if (cur->kind == INIT_EXPR && cur->value && !SemaConst_isAggregate(type)) {
     r->hasValue = true;
     r->value = *cur->value;
     r->value.type = type;
     return false;
   }
-  if (isAggregate(type) && (cur->kind != INIT_EXPR || cur->value)) {
-    zeroValue(ev, type, r);
+  if (SemaConst_isAggregate(type) && (cur->kind != INIT_EXPR || cur->value)) {
+    r->hasValue = true;
+    SemaConst_zeroValue(ev->s->types, type, &r->value);
     return false;
   }
   SemaConst_recordFailure(ev, evaluated, loc);
@@ -629,7 +557,7 @@ static bool readDecl(
     failRead(ev, evaluated, CONST_PROBLEM_VAR_INIT_WEAK, decl, loc);
     return false;
   }
-  if (isString || isAggregate(def->type))
+  if (isString || SemaConst_isAggregate(QualType_valueType(def->type)))
     return readInit(ev, evaluated, init, a, type, loc, r, next, nextLoc, run);
   if (a->path || a->onePastTheEnd) {
     SemaConst_recordFailure(ev, evaluated, loc);
@@ -649,7 +577,7 @@ void SemaConst_readAddress(
     SMLoc loc,
     NodeResult *r,
     uint64_t *run) {
-  QualType type = QualType_unqualified(lvalueType);
+  QualType type = QualType_valueType(lvalueType);
   SemaConst_noValue(r);
   if (run)
     *run = 1;
@@ -677,7 +605,7 @@ void SemaConst_readAddress(
       // Clang's rule for GCC: an element of a compound literal of an array type is read only if
       // the type is constant.
       const ConstCompoundLiteral *literal = cur.base.literal;
-      if (QualType_kind(literal->type) == TY_ARRAY && !isAggregate(type) &&
+      if (QualType_kind(literal->type) == TY_ARRAY && !SemaConst_isAggregate(type) &&
           !QualType_hasElementQual(literal->type, QUAL_CONST)) {
         ConstDetail d;
         SemaConst_startDetail(&d);
@@ -727,9 +655,8 @@ void SemaConst_readLvalue(Evaluation *ev, const Expr *lvalue, bool evaluated, No
 /// \param evaluated Whether it is evaluated.
 /// \param a The address converted.
 static void bitCast(Evaluation *ev, const Expr *e, bool evaluated, ConstAddress *a) {
-  QualType from = e->u.cast.operand->type;
-  if (QualType_kind(e->type) == TY_POINTER &&
-      QualType_kind(PointerType_pointee(e->type)) == TY_VOID)
+  QualType from = e->u.cast.operand->type, to = QualType_valueType(e->type);
+  if (QualType_kind(to) == TY_POINTER && QualType_kind(PointerType_pointee(to)) == TY_VOID)
     return;
   ConstDetail d;
   SemaConst_startDetail(&d);
@@ -755,18 +682,19 @@ static void
 pointerToInteger(Evaluation *ev, const Expr *e, bool evaluated, ConstAddress a, NodeResult *r) {
   TypeTable *tt = ev->s->types;
   unsigned pointerBits = TypeTable_target(tt)->pointerSize * 8u;
+  QualType type = QualType_valueType(e->type);
   if (a.baseKind != CONST_BASE_NONE) {
-    if (integerWidth(tt, e->type) != pointerBits) {
+    if (integerWidth(tt, type) != pointerBits) {
       SemaConst_recordFailure(ev, evaluated, SemaConst_exprLoc(e));
       return;
     }
     ConstAddress_invalidate(&a);
-    SemaConst_addressValue(r, e->type, &a);
+    SemaConst_addressValue(r, type, &a);
     return;
   }
   uint64_t value = pointerBits >= 64 ? a.offset : a.offset & ((UINT64_C(1) << pointerBits) - 1);
   r->hasValue = true;
-  ConstValue_initInt(&r->value, tt, e->type, Int128_fromU64(value));
+  ConstValue_initInt(&r->value, tt, type, Int128_fromU64(value));
 }
 
 /// \param r A result.
@@ -783,6 +711,21 @@ static bool truthValue(NodeResult *r, TypeTable *tt, QualType type, const ConstA
   return true;
 }
 
+bool SemaConst_integerToPointer(
+    NodeResult *r,
+    const TypeTable *tt,
+    const ConstValue *v,
+    QualType type) {
+  if (v->kind != CONST_VALUE_INT || !ConstValue_isKnown(v))
+    return false;
+  unsigned bits = TypeTable_target(tt)->pointerSize * 8u;
+  uint64_t offset = ConstValue_int(v).lo;
+  ConstAddress a;
+  ConstAddress_initInteger(&a, bits >= 64 ? offset : offset & ((UINT64_C(1) << bits) - 1));
+  SemaConst_addressValue(r, type, &a);
+  return true;
+}
+
 bool SemaConst_addressCast(
     Evaluation *ev,
     const Expr *e,
@@ -792,13 +735,19 @@ bool SemaConst_addressCast(
   TypeTable *tt = ev->s->types;
   CastKind k = e->u.cast.castKind;
   const Expr *operand = e->u.cast.operand;
+  // The evaluation has the values of atomic types with the types those hold.
+  QualType type = QualType_valueType(e->type);
   bool operandAddress = a->hasValue && a->value.kind == CONST_VALUE_ADDRESS;
-  if (k != CAST_LVALUE_TO_RVALUE && QualType_isArithmeticType(e->type) &&
+  if (k != CAST_LVALUE_TO_RVALUE && QualType_isArithmeticType(type) &&
       QualType_isArithmeticType(operand->type) && !operandAddress)
     return false;
   SemaConst_noValue(r);
-  if (!a->hasValue)
-    return true;
+  if (!a->hasValue) {
+    if (k != CAST_NULL_TO_POINTER || !ev->ignoreSideEffects || !evaluated)
+      return true;
+    // A null pointer whatever the evaluation makes of the constant it is written as.
+    ev->sideEffects = true;
+  }
   ConstAddress addr;
   if (operandAddress)
     addr = a->value.u.a;
@@ -814,18 +763,14 @@ bool SemaConst_addressCast(
     return true;
   case CAST_NULL_TO_POINTER:
     ConstAddress_initNull(
-        &addr, QualType_kind(e->type) == TY_POINTER ? PointerType_pointee(e->type) : e->type);
-    SemaConst_addressValue(r, e->type, &addr);
+        &addr, QualType_kind(type) == TY_POINTER ? PointerType_pointee(type) : type);
+    SemaConst_addressValue(r, type, &addr);
     return true;
   case CAST_INTEGRAL_TO_POINTER:
-    if (!operandAddress) {
-      if (a->value.kind != CONST_VALUE_INT || !ConstValue_isKnown(&a->value))
-        break;
-      unsigned bits = TypeTable_target(tt)->pointerSize * 8u;
-      uint64_t v = ConstValue_int(&a->value).lo;
-      ConstAddress_initInteger(&addr, bits >= 64 ? v : v & ((UINT64_C(1) << bits) - 1));
-    }
-    SemaConst_addressValue(r, e->type, &addr);
+    if (operandAddress)
+      SemaConst_addressValue(r, type, &addr);
+    else if (!SemaConst_integerToPointer(r, tt, &a->value, type))
+      break;
     return true;
   default:
     break;
@@ -840,29 +785,29 @@ bool SemaConst_addressCast(
   case CAST_ARRAY_TO_POINTER_DECAY: {
     ConstProblem p = ConstAddress_decay(ev->s->alloc, &addr, operand->type, &d);
     SemaConst_record(ev, evaluated, p, &d, SemaConst_exprLoc(e), NULL);
-    SemaConst_addressValue(r, e->type, &addr);
+    SemaConst_addressValue(r, type, &addr);
     return true;
   }
   case CAST_FUNCTION_TO_POINTER_DECAY:
   case CAST_BUILTIN_FN_TO_FN_PTR:
   case CAST_NOOP:
-    SemaConst_addressValue(r, e->type, &addr);
+    SemaConst_addressValue(r, type, &addr);
     return true;
   case CAST_BITCAST:
     bitCast(ev, e, evaluated, &addr);
-    SemaConst_addressValue(r, e->type, &addr);
+    SemaConst_addressValue(r, type, &addr);
     return true;
   case CAST_POINTER_TO_BOOLEAN:
   case CAST_INTEGRAL_TO_BOOLEAN:
-    truthValue(r, tt, e->type, &addr);
+    truthValue(r, tt, type, &addr);
     return true;
   case CAST_POINTER_TO_INTEGRAL:
     pointerToInteger(ev, e, evaluated, addr, r);
     return true;
   case CAST_INTEGRAL:
     // Kept only by a conversion to an integer of the same width.
-    if (integerWidth(tt, e->type) == integerWidth(tt, operand->type))
-      SemaConst_addressValue(r, e->type, &addr);
+    if (integerWidth(tt, type) == integerWidth(tt, operand->type))
+      SemaConst_addressValue(r, type, &addr);
     return true;
   default:
     // An integer is needed (Clang's EvaluateInteger()).

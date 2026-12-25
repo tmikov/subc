@@ -235,6 +235,10 @@ const char *CastKind_name(CastKind kind) {
     return "FloatingCast";
   case CAST_LVALUE_TO_RVALUE:
     return "LValueToRValue";
+  case CAST_ATOMIC_TO_NON_ATOMIC:
+    return "AtomicToNonAtomic";
+  case CAST_NON_ATOMIC_TO_ATOMIC:
+    return "NonAtomicToAtomic";
   case CAST_ARRAY_TO_POINTER_DECAY:
     return "ArrayToPointerDecay";
   case CAST_FUNCTION_TO_POINTER_DECAY:

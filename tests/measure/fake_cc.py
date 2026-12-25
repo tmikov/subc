@@ -39,6 +39,8 @@ The environment variable FAKE_CC_MODE chooses what it does (the default is `good
                   bit-field `x` each;
   trailing        the right data for TRAILING_FIXTURE, a nested record that is packed after its
                   closing brace, and the dump Clang gives for it, wrong for both bit-fields;
+  gcc-lower       as `good`, but when it plays GCC, _Alignof(struct S) is 1;
+  gcc-lower-arm   the same, only as aarch64-linux-gnu-gcc;
   via-tag         the right data for VIA_TAG_FIXTURE, a record that uses such a record by its
                   tag, and the dump Clang gives for it, wrong for the user's bit-field.
 """
@@ -145,7 +147,8 @@ VIA_TAG_DUMP = """
 """
 
 
-def data_for(mode, clang):
+def data_for(mode, name):
+    clang = name == "clang"
     data = dict({"nested": NESTED_DATA, "trailing": TRAILING_DATA,
                  "via-tag": VIA_TAG_DATA}.get(mode, GOOD_DATA))
     if not clang:
@@ -156,6 +159,9 @@ def data_for(mode, clang):
         data["bfb0__"] = ["\t.byte\t2", "\t.zero\t3"]
     elif mode == "short-data":
         data["m__"] = data["m__"][:2]
+    elif mode == "gcc-lower" and not clang or \
+            mode == "gcc-lower-arm" and name.startswith("aarch64"):
+        data["m__"] = ["\t.quad\t4", "\t.quad\t1", "\t.quad\t0"]
     elif mode == "no-bitfield":
         del data["bfa0__"]
         del data["bfb0__"]
@@ -218,7 +224,7 @@ def main(argv):
     lines = []
     if mode != "empty-output":
         lines.append("\t.data")
-        for sym, directives in data_for(mode, clang).items():
+        for sym, directives in data_for(mode, name).items():
             lines.append(f"\t.globl\t{prefix}{sym}")
             lines.append(f"{prefix}{sym}:")
             lines.extend(directives)

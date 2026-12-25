@@ -294,6 +294,50 @@ def case_inventory(c: Case) -> None:
                               ("Arr", "[0].a1", 0), ("Arr", "a1", 0), ("w", "[0].a4", 0)):
         found = inv.find(name, path)
         check(f"inventory: {name} {path} names {count}", len(found) == count, repr(found))
+    # An atomic type leads to the value of it, `@`, but a pointer in it is no path of members.
+    atomic = {word: f"_Atomic({unnamed(word)})" for word in ("u1", "u3", "u4", "u5", "u8", "u9")}
+    ast = [record_at("u1", [field("a1")]),
+           typedef("Plain", {"kind": "AtomicType", "inner": [of("u1")]}, atomic["u1"]),
+           record_at("u2", [field("a2")]),
+           typedef("Ptr", {"kind": "AtomicType", "inner": [{"kind": "PointerType",
+                                                            "inner": [array(of("u2"))]}]}),
+           record_at("u3", [field("a3"), record_at("u4", [bits("b4", 1)]),
+                            field("in", atomic["u4"])]),
+           record_at("u5", [field("a5")]),
+           record("R", [field("m", atomic["u3"]), field("n", "const " + atomic["u5"] + "[2][3]"),
+                        record_at("u6", [field("a6")]), field("p", f"_Atomic({unnamed('u6')} *)"),
+                        field("again", "volatile Plain[2]"), field("i", "_Atomic(int)")]),
+           record_at("u7", [field("a7")]), typedef("Named", of("u7"), "struct Named"),
+           declared("Var", "x", "_Atomic(Named)"),
+           record_at("u8", [field("a8")]), declared("Var", "v", atomic["u8"] + " *const (*)[2]"),
+           record_at("u9", [field("a9")]), declared("Var", "f", atomic["u9"] + " (*)(void)"),
+           declared("Var", "g", "_Atomic(int (*)(Named))")]
+    inv = sweep_inventory.Inventory(json.dumps({"inner": ast}), text)
+    places = {" ".join(p) for p in inv.places.values()}
+    wanted = {"struct R m", "struct R m@.a3", "struct R m@.in", "struct R m@.in@.b4", "struct R n",
+              "struct R n[0][0]@.a5", "struct R p", "struct R again", "struct R again[0]@.a1",
+              "struct R i", "Named a7", "Ptr @*[0].a2", "v *[0]*@.a8"}
+    check("inventory: through atomic types", places == wanted,
+          f"{sorted(places - wanted)}\n{sorted(wanted - places)}")
+    check("inventory: no member through a function's type", inv.unnameable() == (["a6", "a9"], []),
+          repr(inv.unnameable()))
+    questions = {m.text: m.question for m in inv.compare({}, [])[0]}
+    for what, question in (
+            ("assertion offsetof Ptr @*[0].a2",
+             "__builtin_offsetof(__typeof__((*(0, *(Ptr *)0))[0]), a2) >= 0"),
+            ("assertion type v *[0]*@.a8", "__builtin_types_compatible_p("
+             "__typeof__(((__typeof__((0, *(*v)[0])) *)0)->a8), int)"),
+            ("objects of the bit-field struct R m@.in@.b4", "__builtin_offsetof(__typeof__((0, "
+             "((__typeof__((0, ((struct R *)0)->m)) *)0)->in)), b4) >= 0")):
+        found = questions.get(f"no {what}")
+        check(f"inventory: the question about the {what}",
+              found == f'_Static_assert({question}, "");', repr(found))
+    for name, path, count in (("struct R", "m@.in@.b4", 1), ("struct R", "n[0][0]@.a5", 1),
+                              ("Plain", "@.a1", 1), ("x", "@.a7", 1), ("Ptr", "@*[0].a2", 1),
+                              ("v", "*[0]*@.a8", 1), ("Plain", "a1", 0), ("Ptr", "*[0].a2", 0),
+                              ("Ptr", "*@[0].a2", 0), ("struct R", "p.a6", 0)):
+        found = inv.find(name, path)
+        check(f"inventory: {name} {path} names {count}", len(found) == count, repr(found))
     for declarator, steps in (("", ""), (" *", "*"), ("[2][3]", "[0][0]"), (" *const [2]", "[0]*"),
                               (" (*)[2]", "*[0]"), (" *(*const *)[2]", "**[0]*"), (" **", "**"),
                               (" (*)(int)", None), (" (void)", None), (" (^)(void)", None),
@@ -316,6 +360,8 @@ def case_inventory(c: Case) -> None:
             ("int (^(*))(void)", "int (^*)(void)"), ("void () __attribute__((ms_abi))",
                                                      "void () __attribute__((ms_abi))"),
             ("struct __va_list_tag *", VA_LIST), ("enum R::" + unnamed("u1")[7:], "enum (unnamed)"),
+            ("const " + atomic["u1"] + " *(*[n])[2]", "const _Atomic(struct (unnamed)) *(*[*])[2]"),
+            ("_Atomic(int (*(*))[2]) (*)", "_Atomic(int (**)[2]) *"),
             ("typeof (x) *", "typeof (x) *"), ("struct typeof_s", "struct typeof_s")):
         found = sweep_inventory.spelling({"qualType": spelled})
         check(f"inventory: the type {spelled}", found == wanted, repr(found))
@@ -388,6 +434,8 @@ def case_forms(c: Case) -> None:
     right += member("Q", "*[0]*.b", "int", "__typeof__(*(*(Q)0)[0])", "b")
     right += member("v", "b", "int", "__typeof__(v)") + member("w", "[0]*.b", "int",
                                                               "__typeof__(*w[0])", "b")
+    right += member("T", "@.b", "int (T, int)", "__typeof__((0, *(T *)0))", "b")
+    right += member("struct S", "m@.b", "int", "__typeof__((0, ((struct S *)0)->m))", "b")
     for line in right:
         found = reference_compilers.message_of(line)
         check(f"an assertion: {line}", found is not None and f" {found}" in line.replace('"', " "),
@@ -414,6 +462,10 @@ def case_forms(c: Case) -> None:
         check(f"no assertion: {line}", found is None, repr(found))
     for line, ty in ((right[5], None), (named("T", "int (int, long)"), "int (int, long)"),
                      (member("A", "[0][0].b", "int[2]", element, "b")[1], "int[2]"),
+                     (member("T", "@.b", "int (T, int)", "__typeof__((0, *(T *)0))", "b")[1],
+                      "int (T, int)"),
+                     (member("struct S", "m@.b", "int", "__typeof__((0, ((struct S *)0)->m))",
+                             "b")[1], "int"),
                      (again("f", "int (*(void))[2]"), "int (*(void))[2]"),
                      (there("T", "struct (unnamed) *"), "struct (unnamed) *"),
                      (there_again("x", "struct (unnamed) *"), "struct (unnamed) *")):

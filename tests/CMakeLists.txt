@@ -156,3 +156,41 @@ elseif(CMAKE_C_COMPILER_ID MATCHES "^(AppleClang|Clang)$" AND CMAKE_SYSTEM_NAME 
         )
     endforeach()
 endif()
+
+# subc's stdatomic.h, which needs the builtins of Clang: the text `subc -E` makes of
+# tests/headers/probe_atomic.c compiled by the host's Clang, `clang` on Linux, if there is one, and
+# `cc` on a Mac.
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|aarch64)$")
+    find_program(SUBC_HOST_CLANG clang)
+    if(SUBC_HOST_CLANG)
+        find_package(Python3 3.8 REQUIRED COMPONENTS Interpreter)
+        add_test(
+            NAME own_stdatomic_compiled
+            COMMAND ${Python3_EXECUTABLE} -B
+                    ${PROJECT_SOURCE_DIR}/tests/headers/check_probe_atomic.py
+                    --subc $<TARGET_FILE:subc> --cc ${SUBC_HOST_CLANG}
+        )
+    endif()
+elseif(CMAKE_SYSTEM_NAME STREQUAL "Darwin")
+    find_package(Python3 3.8 REQUIRED COMPONENTS Interpreter)
+    foreach(arch arm64 x86_64)
+        add_test(
+            NAME own_stdatomic_compiled_${arch}
+            COMMAND ${Python3_EXECUTABLE} -B
+                    ${PROJECT_SOURCE_DIR}/tests/headers/check_probe_atomic.py
+                    --subc $<TARGET_FILE:subc> --target ${arch}-apple-macos --cc "cc -arch ${arch}"
+        )
+    endforeach()
+endif()
+
+# subc's own sources through its parser, with the directories the build searches for them
+if(EXISTS ${PROJECT_SOURCE_DIR}/tests/own_sources.py)
+    find_package(Python3 3.8 REQUIRED COMPONENTS Interpreter)
+    add_test(
+        NAME own_sources_parse
+        COMMAND ${Python3_EXECUTABLE} -B ${PROJECT_SOURCE_DIR}/tests/own_sources.py
+                --subc $<TARGET_FILE:subc> --dir ${PROJECT_SOURCE_DIR}/src
+                -I ${EXTERNAL_DIR}/hashmap
+    )
+    set_tests_properties(own_sources_parse PROPERTIES TIMEOUT 300)
+endif()

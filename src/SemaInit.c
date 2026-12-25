@@ -109,9 +109,7 @@ Init *Sema_stringInit(Sema *s, Expr *literal, QualType *type) {
 // ---------------------------------------------------------------------------------------------
 // Side effects
 
-/// \param e An expression.
-/// \return whether evaluating it may have side effects (see Sema_initHasSideEffects()).
-static bool exprHasSideEffects(const Expr *e) {
+bool Sema_exprHasSideEffects(const Expr *e) {
   // A stack of the nodes still to look at, off the machine stack.
   GrowableBuffer work;
   GrowableBuffer_init(&work, 16 * sizeof(const Expr *));
@@ -126,14 +124,18 @@ static bool exprHasSideEffects(const Expr *e) {
     case EXPR_VA_ARG:
       found = true;
       continue;
-    case EXPR_CALL:
-      if (!Expr_builtinCallee(e)) {
+    case EXPR_CALL: {
+      // Clang's table marks none of the atomic builtins `const` or `pure`, not even the lock-free
+      // ones.
+      const Decl *b = Expr_builtinCallee(e);
+      if (!b || Sema_isAtomicBuiltin(b)) {
         found = true;
         continue;
       }
       for (unsigned i = 0; i < e->u.call.argCount; ++i)
         GrowableBuffer_append(&work, &e->u.call.args[i], sizeof(const Expr *));
       continue;
+    }
     case EXPR_UNARY:
       if (e->u.unary.op >= EXPR_OP_PRE_INC && e->u.unary.op <= EXPR_OP_POST_DEC) {
         found = true;
@@ -208,13 +210,16 @@ bool Sema_initHasSideEffects(Sema *s, const Init *init) {
     }
     switch (cur->kind) {
     case INIT_EXPR:
-      effects = exprHasSideEffects(cur->u.expr);
+      effects = Sema_exprHasSideEffects(cur->u.expr);
       break;
     case INIT_STRING:
       break;
     case INIT_UPDATE:
       GrowableBuffer_append(&work, &cur->u.update.base, sizeof(const Init *));
       GrowableBuffer_append(&work, &cur->u.update.updater, sizeof(const Init *));
+      break;
+    case INIT_ATOMIC:
+      GrowableBuffer_append(&work, &cur->u.atomic.value, sizeof(const Init *));
       break;
     case INIT_LIST:
       for (uint64_t i = 0; i < Init_entryCount(cur); ++i) {
@@ -416,13 +421,6 @@ void Sema_actOnInitializer(Sema *s, Decl *decl, Expr *init, InitList *list) {
     decl->invalid = true;
     return;
   }
-  if (decl->storage & SC_EXTERN) {
-    SourceMgr_reportWarning(
-        s->sm,
-        decl->nameRange.start,
-        WARN_EXTERN_INITIALIZER,
-        "'extern' variable has an initializer");
-  }
   Init *result = NULL;
   if (list) {
     if (!Sema_isAggregateType(decl->type) && Sema_hasDesignatedInit(list)) {
@@ -451,6 +449,14 @@ void Sema_actOnInitializer(Sema *s, Decl *decl, Expr *init, InitList *list) {
     Expr *converted = Sema_checkInitializer(s, decl->type, init, &site);
     if (converted)
       result = Sema_exprInit(s, converted, decl->type);
+  }
+  // As Clang: not for an initializer that could not be converted.
+  if ((decl->storage & SC_EXTERN) && (result || (!init && !list))) {
+    SourceMgr_reportWarning(
+        s->sm,
+        decl->nameRange.start,
+        WARN_EXTERN_INITIALIZER,
+        "'extern' variable has an initializer");
   }
   // After an error, the object stays a valid definition, of an initializer whose value is not
   // known, as Clang's recovery expression has it. Every object declared outside a function body

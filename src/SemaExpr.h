@@ -402,6 +402,15 @@ Expr *Sema_actOnGnuConditional(Sema *s, Expr *cond, SMLoc questionLoc, SMLoc col
 /// \return \p e, or its conversion.
 Expr *Sema_convertToBool(Sema *s, Expr *e);
 
+/// The value of an operand that is an atomic object, where a declaration needs an integer: Clang
+/// converts the size of an array and the value of an enumerator before it looks at their type.
+///
+/// \param s The state.
+/// \param e An expression (must not be NULL).
+/// \return the value read from \p e, of the type the atomic type holds, or \p e if it has no
+///   atomic type.
+Expr *Sema_readIfAtomic(Sema *s, Expr *e);
+
 /// A cast `(T)e` (C11 6.5.4) to `void`, a scalar type, or (GNU) a structure or union of the
 /// operand's type or a union with a member of it. The operand takes its default conversions; the
 /// node has the type without its qualifiers, as in Clang, and the cast kind Clang gives it; the
@@ -666,7 +675,7 @@ typedef enum VMFold {
   VM_FOLD_NONE,
   /// Every variable length array in it was folded to a constant array.
   VM_FOLD_FOLDED,
-  /// A bound did not fold.
+  /// A bound did not fold, or is inside an atomic type, where none is folded.
   VM_FOLD_NOT_CONSTANT,
   /// A bound folded to a negative value.
   VM_FOLD_NEGATIVE,
@@ -682,10 +691,11 @@ bool Sema_isVariableLengthArray(QualType t);
 
 /// Fold the variable length arrays of the variably modified type of a declaration that cannot
 /// have one (at file scope, a member), as Clang's TryToFixInvalidVariablyModifiedType() does:
-/// through pointers and arrays, the bound of each variable length array, the innermost first,
-/// is folded as Clang's EvaluateAsInt() folds it (a failure, undefined behaviour or a value this
-/// host cannot compute make it fail), and must be neither negative nor so large that its array
-/// is too large. Nothing is reported.
+/// through pointers and arrays, the bound of each variable length array, the innermost first, is
+/// folded as Clang's EvaluateAsInt() folds it (a failure, undefined behaviour or a value this host
+/// cannot compute make it fail), and must be neither negative nor so large that its array is too
+/// large. A variable length array inside an atomic type, as in `_Atomic(int (*)[n])`, is not
+/// folded, nor then is one outside it. Nothing is reported.
 ///
 /// \param s The state (must not be NULL).
 /// \param t The type.

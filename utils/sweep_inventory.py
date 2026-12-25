@@ -9,8 +9,8 @@ The inventory has the declarations at file scope and the ones inside their recor
   and an `_Alignof` assertion; for the tag of an enumeration, its signedness;
 - each enumeration constant: a value assertion and a type assertion;
 - each named member of a record that a tag, a typedef name, a path of members or an object
-  reaches: an `offsetof` assertion and one of its type, or for a bit-field its group of objects,
-  with the width and the type of the AST;
+  reaches, through atomic types too: an `offsetof` assertion and one of its type, or for a
+  bit-field its group of objects, with the width and the type of the AST;
 - each typedef name: an assertion of its type;
 - each object and function: a declaration of it with its type, but for an `overloadable` function.
 A type in which the AST has an unnamed structure, union or enumeration cannot be written in C: a
@@ -51,9 +51,11 @@ UNNAMED_RE = re.compile(r"(?:(?:const|volatile) )*(?:struct|union) (?:[^() ]+::)
 NAME_RE = re.compile(r"(?:(?:const|volatile) )*([^\W\d][\w$]*)(.*)$")
 # The start of a declarator that is a pointer.
 POINTER_RE = re.compile(r"\*(?: ?(?:const|volatile|restrict)\b)* ?")
+# The start of an atomic type: `(` and what it wraps follow.
+ATOMIC_RE = re.compile(r"(?:(?:const|volatile) )*_Atomic(?=\()")
 # The nodes of types through which a type is no record nor leads to one that can be named.
 OPAQUE_TYPES = {"BlockPointerType", "FunctionProtoType", "FunctionNoProtoType", "VectorType",
-                "ExtVectorType", "ComplexType", "AtomicType", "BuiltinType", "EnumType"}
+                "ExtVectorType", "ComplexType", "BuiltinType", "EnumType"}
 # The structure of `va_list`, which has no name in C.
 VA_LIST_TAG = "struct __va_list_tag"
 # What Clang adds to the type of a function that does not return; subc's types do not have it.
@@ -97,10 +99,21 @@ def renumbered(text):
     return "\n".join(lines)
 
 
+def closing(text, start):
+    """The index of the parenthesis that closes the one at start."""
+    depth = 0
+    for end in range(start, len(text)):
+        depth += (text[end] == "(") - (text[end] == ")")
+        if depth == 0:
+            return end
+    raise InventoryError(f"no closing parenthesis in the type {text}")
+
+
 def steps_of(declarator):
     """What leads from a type to the one its specifiers name, `[0]` for an array and `*` for a
-    pointer, from the outermost, as in the paths of subc's messages; None if there is anything
-    else, a function or a block pointer. declarator is what follows the specifiers."""
+    pointer, from the outermost, as in the paths of subc's messages (whose `@`, for an atomic type,
+    is never in a declarator); None if there is anything else, a function or a block pointer.
+    declarator is what follows the specifiers."""
     text = declarator.strip()
     m = POINTER_RE.match(text)
     if m:
@@ -108,11 +121,7 @@ def steps_of(declarator):
         return None if inner is None else inner + "*"
     inner = ""
     if text.startswith("("):
-        depth = 0
-        for end, c in enumerate(text):
-            depth += (c == "(") - (c == ")")
-            if depth == 0:
-                break
+        end = closing(text, 0)
         inner, text = steps_of(text[1:end]), text[end + 1:]
     if inner is None or not re.fullmatch(r"(?:\[\d*\])*", text):
         return None
@@ -146,11 +155,7 @@ def without_parentheses(text):
         if not m:
             return text
         start, at = m.start(), m.start() + 1
-        depth = 0
-        for end in range(start, len(text)):
-            depth += (text[end] == "(") - (text[end] == ")")
-            if depth == 0:
-                break
+        end = closing(text, start)
         # Those around a pointer are needed before the bound or the parameters that follow.
         if text[start + 1] in "([" or text[end + 1:].lstrip()[:1] not in ("(", "["):
             text = text[:start] + text[start + 1:end] + text[end + 1:]
@@ -188,8 +193,9 @@ class Field:
         self.name = name
         self.width = width  # of a bit-field, else None
         self.type = spelling(spelled)
-        self.record = record  # the unnamed Record it is of, or an array of, else None
-        self.steps = steps  # `[0]` for each dimension of that array
+        # The unnamed Record that it is of, or an array or an atomic type of, else None.
+        self.record = record
+        self.steps = steps  # `[0]` for each dimension of the array, `@` for the atomic type
 
 
 class Record:
@@ -344,7 +350,16 @@ class Inventory:
     def type_text(self, spelled):
         """(the unnamed Record a type leads to, or None, by which steps), from the spelling of the
         type, the only thing the AST has of that of a member or an object."""
-        text = spelled.get("desugaredQualType", spelled["qualType"])
+        return self.leads_to(spelled.get("desugaredQualType", spelled["qualType"]))
+
+    def leads_to(self, text):
+        """type_text() of the text of a spelling."""
+        m = ATOMIC_RE.match(text)
+        if m:
+            end = closing(text, m.end())
+            steps = steps_of(text[end + 1:])
+            record, more = self.leads_to(text[m.end() + 1:end])
+            return (None, "") if steps is None or record is None else (record, steps + "@" + more)
         m = UNNAMED_RE.match(text)
         if m:
             steps = steps_of(m.group(3))
@@ -375,6 +390,8 @@ class Inventory:
                 return None, ""
             if kind == "PointerType":
                 steps += "*"
+            if kind == "AtomicType":
+                steps += "@"
             if kind.endswith("ArrayType"):
                 steps += "[0]"
             if kind == "RecordType":
@@ -440,7 +457,7 @@ class Inventory:
         else:
             records = self.tagged.get(name, []) if not steps else []
         fields = []
-        for part in path.replace("[0]", "").split("."):
+        for part in re.sub(r"\[0\]|@", "", path).split("."):
             fields = [f for r in records if r is not None for f in r.members() if f.name == part]
             records = [f.record for f in fields]
         return fields

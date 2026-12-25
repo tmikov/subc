@@ -20,6 +20,20 @@ static QualType canonicalUnqualified(QualType t) {
 }
 
 /// \param t A type.
+/// \return the structure or union an object of it holds, canonical and unqualified: of an atomic
+///   type the type it holds. Another type is of no use to the caller.
+static QualType heldRecord(QualType t) {
+  return canonicalUnqualified(QualType_valueType(t));
+}
+
+/// \param t A type.
+/// \return whether it is a structure or union, atomic or not.
+static bool holdsRecord(QualType t) {
+  TypeKind k = QualType_kind(QualType_valueType(t));
+  return k == TY_STRUCT || k == TY_UNION;
+}
+
+/// \param t A type.
 /// \return whether it is const-qualified; an array type is if its element is.
 static bool isConst(QualType t) {
   while (QualType_kind(t) == TY_ARRAY)
@@ -261,10 +275,12 @@ static void endRecords(RecordQueue *q) {
 /// Clang's DiagnoseRecursiveConstFields(): an assignment to a structure or union that has a
 /// const-qualified member, at any depth: `cannot assign to variable 's' with const-qualified data
 /// member 'c'` (`non-static data member 'n'`, `lvalue`; `nested` for a member of a member), with
-/// the note `data member 'c' declared const here` at each such member.
+/// the note `data member 'c' declared const here` at each such member. An atomic structure is not
+/// modifiable either then (C11 6.3.2.1p1), nor one with such an atomic member, as in GCC; Clang
+/// does not look into atomic types.
 ///
 /// \param s The state.
-/// \param e The lvalue, of a structure or union type.
+/// \param e The lvalue, of a structure or union type, atomic or not.
 /// \param loc Where the error goes.
 static void diagnoseConstFields(Sema *s, const Expr *e, SMLoc loc) {
   ConstDiag d = {.count = 0};
@@ -282,7 +298,7 @@ static void diagnoseConstFields(Sema *s, const Expr *e, SMLoc loc) {
     what = "cannot assign to lvalue%s with %sconst-qualified data member '%s'";
   }
   RecordQueue q;
-  beginRecords(&q, canonicalUnqualified(e->type));
+  beginRecords(&q, heldRecord(e->type));
   for (size_t next = 0; next < q.count; ++next) {
     bool nested = next > 0;
     size_t n = RecordType_memberCount(q.items[next]);
@@ -301,10 +317,8 @@ static void diagnoseConstFields(Sema *s, const Expr *e, SMLoc loc) {
             memberName(m),
             m->type);
       }
-      QualType mt = canonicalUnqualified(m->type);
-      TypeKind k = QualType_kind(mt);
-      if (k == TY_STRUCT || k == TY_UNION)
-        pushRecord(&q, mt);
+      if (holdsRecord(m->type))
+        pushRecord(&q, heldRecord(m->type));
     }
   }
   endRecords(&q);
@@ -316,21 +330,20 @@ static void diagnoseConstFields(Sema *s, const Expr *e, SMLoc loc) {
   constReport(s, &d, loc);
 }
 
-/// \param t A complete structure or union type.
-/// \return whether it has a const-qualified member, at any depth (Clang's hasConstFields()).
+/// \param t A complete structure or union type, atomic or not.
+/// \return whether it has a const-qualified member, at any depth (Clang's hasConstFields(), but
+///   through atomic types too, see diagnoseConstFields()).
 static bool hasConstFields(QualType t) {
   RecordQueue q;
-  beginRecords(&q, canonicalUnqualified(t));
+  beginRecords(&q, heldRecord(t));
   bool found = false;
   for (size_t next = 0; next < q.count && !found; ++next) {
     size_t n = RecordType_memberCount(q.items[next]);
     for (size_t i = 0; i < n && !found; ++i) {
       const RecordMember *m = RecordType_member(q.items[next], i);
       found = (QualType_quals(m->type) & QUAL_CONST) != 0;
-      QualType mt = canonicalUnqualified(m->type);
-      TypeKind k = QualType_kind(mt);
-      if ((k == TY_STRUCT || k == TY_UNION) && QualType_isComplete(mt))
-        pushRecord(&q, mt);
+      if (holdsRecord(m->type) && QualType_isComplete(m->type))
+        pushRecord(&q, heldRecord(m->type));
     }
   }
   endRecords(&q);
@@ -375,7 +388,7 @@ bool Sema_checkModifiableLvalue(Sema *s, const Expr *e, SMLoc opLoc) {
     Sema_noteIncompleteType(s, t);
     return false;
   }
-  if ((k == TY_STRUCT || k == TY_UNION) && hasConstFields(t)) {
+  if (holdsRecord(t) && hasConstFields(t)) {
     diagnoseConstFields(s, e, opLoc);
     return false;
   }

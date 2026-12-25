@@ -137,6 +137,13 @@ const CToken *Parser_peekNext(Parser *p) {
   return TokenStream_peek(p->ts_, p->synthesized_ ? 0 : 1);
 }
 
+const CToken *Parser_peekSecond(Parser *p) {
+  const CToken *next = Parser_peekNext(p);
+  if (next->kind == TOK_EOF)
+    return next;
+  return TokenStream_peek(p->ts_, p->synthesized_ ? 1 : 2);
+}
+
 void Parser_synthesizeSemi(Parser *p) {
   if (p->cutOff_)
     return;
@@ -173,8 +180,10 @@ SMRange Parser_consume(Parser *p) {
     return range;
   }
   if ((tok->kind == CTOK_INT_CONST || tok->kind == CTOK_FLOAT_CONST) &&
-      (tok->flags & CTOKEN_FLAG_ERROR))
+      (tok->flags & CTOKEN_FLAG_ERROR)) {
     ++p->badNumbers_;
+    Parser_fail(p);
+  }
   int kind = consumeRaw(p)->kind;
   // A closer without an opener does not make the depth negative, as Clang's counts do not.
   if (kind == TOK_RPAREN || kind == TOK_RBRACKET || kind == TOK_RBRACE) {
@@ -195,6 +204,25 @@ bool Parser_tryConsume(Parser *p, int kind) {
 
 void Parser_errorExpected(Parser *p, const char *what) {
   SourceMgr_reportError(p->sm_, Parser_tokLoc(p), "expected %s", what);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Expressions without a tree
+
+unsigned Parser_mark(const Parser *p) {
+  return SourceMgr_getErrorCount(p->sm_) - SourceMgr_getPromotedCount(p->sm_) + p->markOffset_;
+}
+
+bool Parser_failed(const Parser *p, unsigned mark) {
+  return p->cutOff_ || Parser_mark(p) != mark;
+}
+
+void Parser_recover(Parser *p, unsigned mark) {
+  p->markOffset_ += mark - Parser_mark(p);
+}
+
+void Parser_fail(Parser *p) {
+  ++p->markOffset_;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -251,20 +279,30 @@ bool Parser_openBracket(Parser *p, ParserBracket *br) {
 }
 
 bool Parser_closeBracket(Parser *p, const ParserBracket *br) {
+  return Parser_endBracket(p, br) == BRACKET_CLOSED;
+}
+
+void Parser_closeBracketAnyway(Parser *p, const ParserBracket *br) {
+  unsigned mark = Parser_mark(p);
+  Parser_closeBracket(p, br);
+  Parser_recover(p, mark);
+}
+
+BracketEnd Parser_endBracket(Parser *p, const ParserBracket *br) {
   if (Parser_tryConsume(p, br->close))
-    return true;
+    return BRACKET_CLOSED;
   if (p->cutOff_)
-    return false;
+    return BRACKET_LEFT_OPEN;
   Parser_errorExpected(p, quotedBracket(br->close));
   SourceMgr_reportNote(p->sm_, br->openLoc, "to match this %s", quotedBracket(br->open));
   int kind = Parser_kind(p);
   if (kind != TOK_RPAREN && kind != TOK_RBRACKET && kind != TOK_RBRACE &&
       Parser_skipUntil(p, br->close, 0, PARSER_SKIP_STOP_AT_SEMI | PARSER_SKIP_STOP_BEFORE_MATCH) &&
       Parser_tryConsume(p, br->close)) {
-    return false;
+    return BRACKET_CLOSED_LATER;
   }
   Parser_abandonBracket(p, br);
-  return false;
+  return BRACKET_LEFT_OPEN;
 }
 
 void Parser_abandonBracket(Parser *p, const ParserBracket *br) {

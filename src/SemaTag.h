@@ -76,7 +76,7 @@ typedef struct TagHead {
   /// The fixed underlying type as written (`int` after an error in it), which Sema_actOnTag()
   /// checks.
   QualType fixedType;
-  /// Where the fixed underlying type starts.
+  /// Where the fixed underlying type is (see DeclSpec_typeLoc()).
   SMLoc fixedLoc;
   /// The GNU attributes after the keyword.
   AttrList attrs;
@@ -233,9 +233,9 @@ void Sema_finishEnum(Sema *s, Decl *tag, const AttrList *attrs);
 /// \param d The declaration (must not be NULL).
 void Sema_addTagChild(Sema *s, Decl *d);
 
-/// After an error about the incomplete type \p t (or an array of it), Clang's note on its tag:
-/// `definition of 'struct S' is not complete until the closing '}'` for a structure, union or
-/// enumeration being defined, else `forward declaration of 'struct S'`; nothing for any other
+/// After an error about the incomplete type \p t (or its atomic type, or an array), Clang's note on
+/// its tag: `definition of 'struct S' is not complete until the closing '}'` for a structure, union
+/// or enumeration being defined, else `forward declaration of 'struct S'`; nothing for any other
 /// type.
 ///
 /// \param s The state (must not be NULL).
@@ -254,7 +254,7 @@ bool Sema_makeIncompleteTypeNote(Sema *s, QualType t, StringBuffer *text, Diagno
 
 /// \param t A type.
 /// \return whether it is a structure or union that has a flexible array member, or a member of
-///   such a type (Clang's hasFlexibleArrayMember()).
+///   such a type (Clang's hasFlexibleArrayMember()). The atomic type of one is not, as in Clang.
 bool Sema_hasFlexibleArray(QualType t);
 
 #endif // SEMATAG_H

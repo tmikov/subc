@@ -147,7 +147,8 @@ typedef struct Attr {
   union {
     /// ATTR_ALIGNED and ATTR_ALIGNAS.
     struct {
-      /// The operand; NULL for none (`aligned`, `_Alignas(type-name)`, a string literal).
+      /// The operand; NULL for none (`aligned`, `_Alignas(type-name)`, a string literal, a use
+      /// of an invalid declaration).
       struct Expr *expr;
       /// The string literal written as the operand, which is not an integer constant; NULL if
       /// none.

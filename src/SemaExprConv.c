@@ -115,7 +115,7 @@ static void checkSubscript(Sema *s, const Expr *sub, bool allowOnePastEnd) {
       return;
     uint64_t size = ArrayType_size(at);
     // An element of another size than the array's: the bound in elements of that size.
-    uint64_t es = QualType_kind(effective) == TY_VOID || QualType_kind(effective) == TY_FUNCTION
+    uint64_t es = Sema_isVoidObject(effective) || QualType_kind(effective) == TY_FUNCTION
         ? 1
         : QualType_sizeOf(effective);
     uint64_t as = QualType_sizeOf(elem);
@@ -532,14 +532,9 @@ static void checkImplicitConversion(Sema *s, const Expr *e, QualType t, SMLoc ct
   TypeKind sk = QualType_kind(source), tk = QualType_kind(target);
   if (tk == TY_BOOL && (sk == TY_POINTER || sk == TY_ARRAY || sk == TY_FUNCTION))
     Sema_warnAlwaysNonNull(s, e, -1, ctx);
-  if (sk == TY_COMPLEX) {
-    if (tk != TY_COMPLEX)
-      return;
-    source = ComplexType_element(source);
-    target = ComplexType_element(target);
-    sk = QualType_kind(source);
-    tk = QualType_kind(target);
-  }
+  // Clang's warnings on by default about a constant's value have none of a complex expression.
+  if (sk == TY_COMPLEX)
+    return;
   if (QualType_isRealFloatingType(source)) {
     if (QualType_isIntegerType(target))
       checkFloatToInteger(s, e, target);
@@ -567,9 +562,10 @@ static void checkImplicitConversion(Sema *s, const Expr *e, QualType t, SMLoc ct
 static bool checkBitFieldAssignment(Sema *s, const RecordMember *bf, const Expr *value, SMLoc loc) {
   if (QualType_kind(bf->type) == TY_BOOL || bf->bitWidth <= 0)
     return false;
+  // Of an atomic object, whose value is read by a conversion, Clang says nothing.
   const Expr *original = ignoreParenImpCasts(value);
   ConstValue v;
-  if (!Sema_foldConstant(s, original, &v))
+  if (!QualType_isIntegerType(original->type) || !Sema_foldConstant(s, original, &v))
     return false;
   Int128 val = ConstValue_int(&v);
   bool valSigned = TypeTable_isSignedInteger(s->types, original->type);
@@ -744,6 +740,9 @@ static void analyzeInit(Sema *s, ConvStack *st, ConvItem item) {
   case INIT_UPDATE:
     pushInit(st, n->u.update.base, item.ctx, 1);
     pushInit(st, n->u.update.updater, item.ctx, 1);
+    break;
+  case INIT_ATOMIC:
+    pushInit(st, n->u.atomic.value, item.ctx, 1);
     break;
   case INIT_LIST:
     for (uint64_t i = 0; i < Init_entryCount(n); ++i) {

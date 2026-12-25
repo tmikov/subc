@@ -53,6 +53,7 @@ add_library(c99core STATIC
     RecordLayout.c
     Type.c
     TypeArith.c
+    TypeAtomic.c
     TypeBuiltin.c
     TypeCompat.c
     TypePrint.c
@@ -70,6 +71,7 @@ add_library(c99core STATIC
     SemaConstAddress.c
     SemaConstBuiltin.c
     SemaConstCheck.c
+    SemaConstInit.c
     SemaConstType.c
     SemaConvert.c
     SemaExpr.c
@@ -87,6 +89,7 @@ add_library(c99core STATIC
     SemaEnum.c
     SemaStaticAssert.c
     SemaTag.c
+    SemaQual.c
     SemaTypo.c
     SemaType.c
     Expr.c
@@ -158,6 +161,7 @@ set(SUBC_OWN_HEADERS
     iso646.h
     stdalign.h
     stdarg.h
+    stdatomic.h
     stdbool.h
     stddef.h
     stdnoreturn.h

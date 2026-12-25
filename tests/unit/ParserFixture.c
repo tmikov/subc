@@ -107,6 +107,11 @@ void ParserFixture_describeInit(const Init *init, StringBuffer *out) {
     ParserFixture_describeInit(init->u.update.updater, out);
     StringBuffer_append(out, ")");
     return;
+  case INIT_ATOMIC:
+    StringBuffer_append(out, "atomic(");
+    ParserFixture_describeInit(init->u.atomic.value, out);
+    StringBuffer_append(out, ")");
+    return;
   case INIT_LIST:
     StringBuffer_append(out, init->keepHoles ? "{~" : "{");
     for (uint64_t k = 0; k < Init_entryCount(init); ++k) {

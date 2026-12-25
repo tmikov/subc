@@ -96,8 +96,8 @@ static bool expectSemi(Parser *p, const char *message) {
 /// Parse what may follow a declarator that is not a function definition, an asm label then GNU
 /// attributes (Clang's ParseAsmAttributesAfterDeclarator()); declare it, and parse its
 /// initializer if it has one (Clang's ParseDeclarationAfterDeclaratorAndAttributes()): after an
-/// error in it, the tokens up to the next `,` or `;` are skipped. After an error in the asm
-/// label, nothing is declared (see Parser_parseAsmLabel()).
+/// error in it, or a form not supported yet, the tokens up to the next `,` or `;` are skipped.
+/// After an error in the asm label, nothing is declared (see Parser_parseAsmLabel()).
 ///
 /// \param p The parser.
 /// \param ds The specifiers.
@@ -109,7 +109,7 @@ static bool parseDeclarationAfterDeclarator(Parser *p, const DeclSpec *ds, Decla
   Parser_parseDeclaratorAttributes(p, d);
   Decl *decl = Sema_actOnDeclarator(p->sema_, ds, d, DEF_NONE, NULL);
   if (Parser_tryConsume(p, TOK_EQ)) {
-    unsigned unsupported = p->unsupported_;
+    unsigned unsupported = p->unsupported_, mark = Parser_mark(p);
     // An initializer is evaluated, unlike the constant expressions of declarations; the compound
     // literals in it belong to the object.
     bool evaluated = Sema_setEvaluated(p->sema_, true);
@@ -120,18 +120,20 @@ static bool parseDeclarationAfterDeclarator(Parser *p, const DeclSpec *ds, Decla
       list = Parser_parseBraceInitializer(p);
     else
       init = Parser_parseAssignmentExpression(p);
-    if (init || list)
+    bool failed = !init && !list && Parser_failed(p, mark);
+    // Without an error, one that uses an invalid declaration is taken as one whose value is not
+    // known.
+    if (!failed)
       Sema_actOnInitializer(p->sema_, decl, init, list);
     Sema_setInitOwner(p->sema_, owner);
     Sema_setEvaluated(p->sema_, evaluated);
-    if (!init && !list && p->unsupported_ != unsupported) {
-      // A form not supported yet: the initializer is taken as one whose value is not known.
-      Parser_skipUntil(p, TOK_COMMA, 0, PARSER_SKIP_STOP_AT_SEMI | PARSER_SKIP_STOP_BEFORE_MATCH);
-      Sema_actOnInitializer(p->sema_, decl, NULL, NULL);
-    } else if (!init && !list) {
+    if (failed) {
       // As Clang: the rest of the initializer, up to the `,` or `;` after it.
       Parser_skipUntil(p, TOK_COMMA, 0, PARSER_SKIP_STOP_AT_SEMI | PARSER_SKIP_STOP_BEFORE_MATCH);
-      Sema_actOnInitializerError(p->sema_, decl);
+      if (p->unsupported_ != unsupported)
+        Sema_actOnInitializer(p->sema_, decl, NULL, NULL);
+      else
+        Sema_actOnInitializerError(p->sema_, decl);
     }
   } else {
     Sema_actOnUninitializedDecl(p->sema_, decl);
@@ -477,10 +479,10 @@ void Parser_parseStaticAssert(Parser *p) {
   ParserBracket br;
   if (!Parser_openBracket(p, &br))
     return;
-  unsigned bad = p->badNumbers_;
+  unsigned bad = p->badNumbers_, mark = Parser_mark(p);
   Expr *cond = Parser_parseConstantExpression(p);
   // A malformed constant (reported) makes Clang's condition invalid.
-  if (!cond || p->badNumbers_ != bad) {
+  if ((!cond && Parser_failed(p, mark)) || p->badNumbers_ != bad) {
     Parser_skipMalformedDecl(p);
     Parser_abandonBracket(p, &br);
     return;
@@ -519,7 +521,8 @@ void Parser_parseStaticAssert(Parser *p) {
   }
   Parser_closeBracket(p, &br);
   expectSemi(p, "expected ';' after '_Static_assert'");
-  Sema_actOnStaticAssert(p->sema_, kwLoc, cond, hasMessage ? &message : NULL);
+  if (cond)
+    Sema_actOnStaticAssert(p->sema_, kwLoc, cond, hasMessage ? &message : NULL);
   StringBuffer_done(&message);
 }
 
