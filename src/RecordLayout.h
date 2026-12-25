@@ -133,9 +133,11 @@ bool RecordType_isTransparentUnion(QualType t);
 /// \return whether its definition has the `packed` attribute.
 bool RecordType_isPacked(QualType t);
 
-/// \param t A type whose canonical type is a complete structure or union type (a TY_ALIGNED one
-///   looked through).
-/// \return the number of its members, unnamed bit-fields and anonymous members included.
+/// \param t A type whose canonical type is a structure or union type (a TY_ALIGNED one looked
+///   through). It may be incomplete: a member of an incomplete type, an error at its declaration,
+///   keeps its type in the structure, and what walks over members of members comes to it.
+/// \return the number of its members, unnamed bit-fields and anonymous members included; 0 for an
+///   incomplete type.
 size_t RecordType_memberCount(QualType t);
 
 /// \param t A type whose canonical type is a complete structure or union type (a TY_ALIGNED one
@@ -151,11 +153,11 @@ const RecordMember *RecordType_member(QualType t, size_t i);
 uint64_t RecordType_memberBitOffset(QualType t, size_t i);
 
 /// Find the member named \p name, also among the members of anonymous members (to any depth
-/// within \p maxDepth); the first one in declaration order. An anonymous member of an incomplete
-/// type, an error at its declaration, has none.
+/// within \p maxDepth); the first one in declaration order. An incomplete type, \p t or an
+/// anonymous member's (an error at its declaration), has none.
 ///
-/// \param t A type whose canonical type is a complete structure or union type (a TY_ALIGNED one
-///   looked through).
+/// \param t A type whose canonical type is a structure or union type (a TY_ALIGNED one looked
+///   through).
 /// \param name The name (must not be NULL).
 /// \param path Receives the indices of the members from \p t to the one found: path[0] is a
 ///   member of \p t, path[1] a member of its type (an anonymous member's), and so on (must not

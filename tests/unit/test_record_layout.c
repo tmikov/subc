@@ -827,6 +827,16 @@ static void testFindMember(void) {
       (TypeTable_completeRecord(&f.tt, t, tm, 1, &attrs),
        !RecordType_findMember(t, name(&f, "b"), path, 4, &depth, &bits)),
       "b is not a member of T");
+  // An incomplete type has no members, nor has an anonymous member of one.
+  QualType inc = TypeTable_newRecord(&f.tt, false, name(&f, "Inc"));
+  TEST_ASSERT(RecordType_memberCount(inc) == 0, "no members");
+  TEST_ASSERT(!RecordType_findMember(inc, name(&f, "b"), path, 4, &depth, &bits), "nor b");
+  QualType h = TypeTable_newRecord(&f.tt, false, name(&f, "H"));
+  RecordMember hm[2] = {member(NULL, inc), member(name(&f, "b"), intT)};
+  TypeTable_completeInvalidRecord(&f.tt, h, hm, 2);
+  TEST_ASSERT(RecordType_findMember(h, name(&f, "b"), path, 4, &depth, &bits), "b of H");
+  TEST_ASSERT(depth == 1 && path[0] == 1, "its own");
+  TEST_ASSERT(!RecordType_findMember(h, name(&f, "x"), path, 4, &depth, &bits), "no x in H");
   LayoutTest_done(&f);
 }
 
