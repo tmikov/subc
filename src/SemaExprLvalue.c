@@ -380,7 +380,7 @@ bool Sema_checkModifiableLvalue(Sema *s, const Expr *e, SMLoc opLoc) {
     return false;
   }
   if (!QualType_isComplete(t)) {
-    Sema_error(s, opLoc, "incomplete type %T is not assignable", QualType_unqualified(t));
+    Sema_error(s, opLoc, "incomplete type %T is not assignable", t);
     Sema_noteIncompleteType(s, t);
     return false;
   }
