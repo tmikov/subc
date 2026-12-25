@@ -36,6 +36,14 @@ static const Type *canonRecord(QualType t) {
 }
 
 /// \param t A type.
+/// \return the canonical record type of \p t, or NULL if it is incomplete: one without members.
+static const Type *canonRecordIfComplete(QualType t) {
+  const Type *c = QualType_canonBase(t);
+  assert((c->kind == TY_STRUCT || c->kind == TY_UNION) && "not a structure or union type");
+  return c->u.tag.complete ? c : NULL;
+}
+
+/// \param t A type.
 /// \return the canonical complete enumeration type of \p t.
 static const Type *canonEnum(QualType t) {
   const Type *c = QualType_canonBase(t);
@@ -429,7 +437,8 @@ bool RecordType_isTransparentUnion(QualType t) {
 }
 
 size_t RecordType_memberCount(QualType t) {
-  return canonRecord(t)->u.tag.memberCount;
+  const Type *r = canonRecordIfComplete(t);
+  return r ? r->u.tag.memberCount : 0;
 }
 
 const RecordMember *RecordType_member(QualType t, size_t i) {
@@ -452,8 +461,8 @@ bool RecordType_findMember(
     size_t *depth,
     uint64_t *bitOffset) {
   assert(name && maxDepth >= 1 && "a name and room for a path");
-  const Type *r = canonRecord(t);
-  for (size_t i = 0; i < r->u.tag.memberCount; ++i) {
+  const Type *r = canonRecordIfComplete(t);
+  for (size_t i = 0; r && i < r->u.tag.memberCount; ++i) {
     const RecordMember *m = &r->u.tag.members[i];
     if (m->name == name) {
       path[0] = i;
@@ -465,8 +474,7 @@ bool RecordType_findMember(
     if (m->name || m->bitWidth >= 0 || maxDepth < 2)
       continue;
     TypeKind k = QualType_kind(m->type);
-    // One of an incomplete type, reported at its declaration, has no members.
-    if ((k != TY_STRUCT && k != TY_UNION) || !QualType_isComplete(m->type))
+    if (k != TY_STRUCT && k != TY_UNION)
       continue;
     size_t innerDepth;
     uint64_t innerOffset;

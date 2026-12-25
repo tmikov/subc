@@ -311,8 +311,7 @@ static void diagnoseConstFields(Sema *s, const Expr *e, SMLoc loc) {
             memberName(m),
             m->type);
       }
-      // One of an incomplete type, reported at its declaration, has no members.
-      if (holdsRecord(m->type) && QualType_isComplete(m->type))
+      if (holdsRecord(m->type))
         pushRecord(&q, heldRecord(m->type));
     }
   }
@@ -338,7 +337,7 @@ static bool hasConstFields(QualType t) {
     for (size_t i = 0; i < n && !found; ++i) {
       const RecordMember *m = RecordType_member(q.items[next], i);
       found = QualType_hasElementQual(m->type, QUAL_CONST);
-      if (holdsRecord(m->type) && QualType_isComplete(m->type))
+      if (holdsRecord(m->type))
         pushRecord(&q, heldRecord(m->type));
     }
   }
