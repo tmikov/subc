@@ -497,6 +497,13 @@ bool QualType_isSame(QualType a, QualType b);
 
 /// \param a A type.
 /// \param b A type.
+/// \return whether \p a and \p b are the same type once their qualifiers are dropped; of an array
+///   type, those of its innermost element type (see QualType_elementQuals()), which
+///   QualType_unqualified() leaves.
+bool QualType_isSameUnqualified(QualType a, QualType b);
+
+/// \param a A type.
+/// \param b A type.
 /// \return whether \p a and \p b are the same type once the alignment `aligned` typedefs gave
 ///   their parts is looked through: the same type for Clang, which keeps that alignment as
 ///   sugar (so `typedef int Y; typedef int Y __attribute__((aligned(8)));` is a valid
@@ -532,6 +539,12 @@ bool QualType_isSameIgnoringAlignment(QualType a, QualType b);
 /// \param b A type.
 /// \return whether they are compatible; the order does not matter.
 bool QualType_compatible(QualType a, QualType b);
+
+/// \param a A type.
+/// \param b A type.
+/// \return whether \p a and \p b are compatible once their qualifiers are dropped, as
+///   QualType_isSameUnqualified() drops them.
+bool QualType_compatibleUnqualified(QualType a, QualType b);
 
 /// Two hashes of what QualType_compatible() looks at, so that a set of types can be compared in
 /// groups that share a hash rather than in pairs (types that are not compatible may share one):
@@ -627,6 +640,12 @@ TypeKind QualType_kind(QualType t);
 /// \param t A type.
 /// \return the qualifiers of the canonical form of \p t (none on an array type).
 unsigned QualType_quals(QualType t);
+
+/// \param t A type.
+/// \return the qualifiers of \p t; of an array type, those of its innermost element type, where
+///   Clang's canonical types have them on the array too: what the rules about the qualifiers of
+///   a type that may be an array ask for.
+unsigned QualType_elementQuals(QualType t);
 
 /// \param t A type.
 /// \param qual Qualifier bits (QUAL_*).
