@@ -248,7 +248,9 @@ static ArgConversion argConversion(Sema *s, const Expr *arg, QualType param) {
   if (QualType_isArithmeticType(a) && QualType_isArithmeticType(p)) {
     c.second = SECOND_OTHER;
     if (QualType_isIntegerType(a) && QualType_isIntegerType(p) && pk != TY_BOOL) {
-      const RecordMember *bf = Expr_bitField(arg);
+      // As Clang's IsIntegralPromotion(), which takes the promoted type of an enumeration before it
+      // looks at the width of a bit-field, unlike the promotions of operands.
+      const RecordMember *bf = ak == TY_ENUM ? NULL : Expr_sourceBitField(arg);
       QualType promoted = bf && bf->bitWidth > 0
           ? TypeTable_promoteBitField(s->types, a, (unsigned)bf->bitWidth)
           : TypeTable_promote(s->types, a);

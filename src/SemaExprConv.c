@@ -803,7 +803,7 @@ static void analyze(Sema *s, ConvStack *st, ConvItem item) {
     return;
   case EXPR_ASSIGN: {
     const RecordMember *bf =
-        e->u.assign.op == EXPR_OP_ASSIGN ? Expr_bitField(e->u.assign.lhs) : NULL;
+        e->u.assign.op == EXPR_OP_ASSIGN ? Expr_sourceBitField(e->u.assign.lhs) : NULL;
     push(st, e->u.assign.lhs, e->loc, (QualType){NULL, 0});
     if (bf && checkBitFieldAssignment(s, bf, e->u.assign.rhs, e->loc)) {
       push(st, ignoreParenImpCasts(e->u.assign.rhs), e->loc, (QualType){NULL, 0});

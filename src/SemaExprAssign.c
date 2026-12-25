@@ -270,7 +270,7 @@ fixConversion(Sema *s, const Expr *full, QualType fromType, QualType toType, boo
   }
   if (QualType_kind(to) == TY_POINTER) {
     // Only the address of an lvalue, not of a bit-field, nor of a pointer for a `void *`.
-    if ((e->category != VALUE_LVALUE && e->kind != EXPR_SUBSCRIPT) || Expr_bitField(e))
+    if ((e->category != VALUE_LVALUE && e->kind != EXPR_SUBSCRIPT) || Expr_refersToBitField(e))
       return FIX_NONE;
     if (QualType_kind(from) == TY_POINTER && QualType_kind(PointerType_pointee(to)) == TY_VOID)
       return FIX_NONE;

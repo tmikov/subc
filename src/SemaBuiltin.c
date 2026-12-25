@@ -811,7 +811,7 @@ QualType Sema_actOnTypeofExpr(Sema *s, Expr *e, SMLoc lparenLoc) {
     SourceMgr_reportError(s->sm, lparenLoc, "builtin functions must be directly called");
     return none;
   }
-  if (Expr_bitField(e)) {
+  if (Expr_refersToBitField(e)) {
     SourceMgr_reportError(s->sm, lparenLoc, "invalid application of 'typeof' to bit-field");
     return none;
   }
