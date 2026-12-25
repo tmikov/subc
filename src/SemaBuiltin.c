@@ -725,6 +725,12 @@ Expr *Sema_actOnOffsetOf(
       continue;
     }
     TypeKind ck = QualType_kind(cur);
+    // A flexible array member, or a member whose type was reported at its declaration.
+    if (ck != TY_FUNCTION && !QualType_isComplete(cur)) {
+      Sema_error(s, part->startLoc, "offsetof of incomplete type %T", cur);
+      Sema_noteIncompleteType(s, cur);
+      goto done;
+    }
     if (ck != TY_STRUCT && ck != TY_UNION) {
       Sema_error(
           s, part->endLoc, "offsetof requires struct, union, or class type, %T invalid", cur);

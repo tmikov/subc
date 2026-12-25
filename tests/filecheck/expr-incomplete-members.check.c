@@ -28,4 +28,40 @@ struct NoConst { int a; struct In i; union Un; }; extern struct NoConst n1, n2;
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:38: warning: declaration does not declare anything{{$}}
 int const3 = sizeof(n1 = n2);
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:20: warning: expression with side effects has no effect in an unevaluated context{{$}}
+struct Anonymous { int a; union Un }; extern struct Anonymous a, *pa;
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:36: error: expected member name or ';' after declaration specifiers{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:27: error: field has incomplete type 'union Un'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-27]]:18: note: forward declaration of 'union Un'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-4]]:35: warning: expected ';' at end of declaration list{{$}}
+int find1 = sizeof(a.v);
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:22: error: no member named 'v' in 'struct Anonymous'{{$}}
+int find2 = sizeof(a.a);
+int find3 = sizeof(pa->aa);
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:24: error: no member named 'aa' in 'struct Anonymous'{{$}}
+int find4 = __builtin_offsetof(struct Anonymous, v);
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:13: error: no member named 'v' in 'Anonymous'{{$}}
+struct Anonymous find5 = { .v = 1 };
+struct Nested { struct { struct { struct In } }; int last; }; extern struct Nested n;
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:45: error: expected member name or ';' after declaration specifiers{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:35: error: field has incomplete type 'struct In'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-40]]:8: note: forward declaration of 'struct In'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-4]]:44: warning: expected ';' at end of declaration list{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-5]]:47: error: expected member name or ';' after declaration specifiers{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-6]]:46: warning: expected ';' at end of declaration list{{$}}
+int find6 = sizeof(n.v);
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:22: error: no member named 'v' in 'struct Nested'{{$}}
+int find7 = sizeof(n.last);
+struct Nested find8 = { .v = 1 };
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:26: error: field designator 'v' does not refer to any field in type 'struct Nested'{{$}}
+int offset1 = __builtin_offsetof(struct NoConst, i.a);
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:51: error: offsetof of incomplete type 'struct In'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-51]]:8: note: forward declaration of 'struct In'{{$}}
+int offset2 = __builtin_offsetof(struct ConstLast, i[1].a);
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:55: error: offsetof requires array type, 'int' invalid{{$}}
+struct Element { int a; }; struct Flexible { int n; struct Element f[]; };
+int offset3 = __builtin_offsetof(struct Flexible, f.a);
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:52: error: offsetof of incomplete type 'struct Element[]'{{$}}
+int offset4 = __builtin_offsetof(struct Flexible, f[1].a);
+int offset5 = __builtin_offsetof(struct Flexible, n.a);
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:53: error: offsetof requires struct, union, or class type, 'int' invalid{{$}}
 // CHECK-NEXT: END

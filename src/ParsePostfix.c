@@ -258,6 +258,7 @@ static COMPILER_NEVER_INLINE Expr *parseOffsetOf(Parser *p) {
   for (bool first = true;; first = false) {
     OffsetOfDesignator d;
     memset(&d, 0, sizeof(d));
+    d.startLoc = Parser_tokLoc(p);
     if (first || Parser_kind(p) == TOK_DOT) {
       if (!first)
         Parser_consume(p);
