@@ -123,6 +123,27 @@ static bool isFloatingRepresentation(QualType t) {
   return QualType_isRealFloatingType(t);
 }
 
+/// \param t The type of a member of a union: a complete object type or a function type.
+/// \return its size in bits as Clang's getTypeSize() has it: 0 for a function and for an array of
+///   variable length, errors at their declarations; the largest one for a type that is too large.
+static uint64_t sizeInBits(QualType t) {
+  if (!QualType_hasConstantSize(t))
+    return 0;
+  return QualType_isTooLarge(t) ? UINT64_MAX - 7 : QualType_sizeOf(t) * 8;
+}
+
+/// \param t The type of a member of a union: a complete object type or a function type.
+/// \return its alignment in bits as Clang's getTypeAlign() has it: 32 for a function.
+static uint64_t alignInBits(QualType t) {
+  return QualType_kind(t) == TY_FUNCTION ? 32 : (uint64_t)QualType_alignOf(t) * 8;
+}
+
+/// \param t The type of a member of a union.
+/// \return whether it has neither a size nor an alignment.
+static bool isIncompleteMember(QualType t) {
+  return QualType_kind(t) != TY_FUNCTION && !QualType_isComplete(t);
+}
+
 bool Sema_checkTransparentUnion(Sema *s, const Attr *a, const RecordMember *members, size_t count) {
   if (!count) {
     warnIgnored(
@@ -144,37 +165,35 @@ bool Sema_checkTransparentUnion(Sema *s, const Attr *a, const RecordMember *memb
         firstType);
     return false;
   }
-  if (!QualType_isComplete(firstType))
+  if (isIncompleteMember(firstType))
     return false;
-  unsigned long long firstSize = (unsigned long long)QualType_sizeOf(firstType) * 8;
-  unsigned long long firstAlign = (unsigned long long)QualType_alignOf(firstType) * 8;
+  uint64_t firstSize = sizeInBits(firstType), firstAlign = alignInBits(firstType);
   for (size_t i = 1; i < count; ++i) {
     QualType t = members[i].type;
-    if (!QualType_isComplete(t))
-      continue;
-    unsigned long long size = (unsigned long long)QualType_sizeOf(t) * 8;
-    unsigned long long align = (unsigned long long)QualType_alignOf(t) * 8;
+    if (isIncompleteMember(t))
+      return false;
+    uint64_t size = sizeInBits(t), align = alignInBits(t);
     if (size == firstSize && align <= firstAlign)
       continue;
-    // Clang reports the size if it differs, else the alignment.
+    // Clang reports the size if it differs, else the alignment, as an `unsigned int`.
     bool isSize = size != firstSize;
     const Decl *d = members[i].decl;
     SourceMgr_reportWarning(
         s->sm,
         d->nameRange.start,
         WARN_IGNORED_ATTRIBUTE,
-        "%s of field '%s' (%llu bits) does not match the %s of the first field in transparent "
+        "%s of field '%s' (%u bits) does not match the %s of the first field in transparent "
         "union; transparent_union attribute ignored",
         isSize ? "size" : "alignment",
         d->ident ? d->ident->name->str.data : "",
-        isSize ? size : align,
+        (unsigned)(isSize ? size : align),
         isSize ? "size" : "alignment");
     SourceMgr_reportNote(
         s->sm,
         first->nameRange.start,
-        "%s of first field is %llu bits",
+        "%s of first field is %u bits",
         isSize ? "size" : "alignment",
-        isSize ? firstSize : firstAlign);
+        (unsigned)(isSize ? firstSize : firstAlign));
     return false;
   }
   return true;

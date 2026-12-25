@@ -16,6 +16,7 @@
 /// SEMA_INIT_MAX_DEPTH. Designators are SemaInitDesig.c's.
 
 #include "SemaInitInternal.h"
+#include "SemaTag.h"
 
 #include "StringBuffer.h"
 
@@ -50,11 +51,10 @@ static void checkListElementTypes(
 
 /// \param t A type, not atomic.
 /// \return whether it is a scalar type as Clang's isScalarType() says: arithmetic (complex
-///   included), a pointer, a block pointer, an enumeration.
+///   included; an enumeration if it is complete), a pointer, a block pointer.
 static bool isScalar(QualType t) {
   TypeKind k = QualType_kind(t);
-  return QualType_isArithmeticType(t) || k == TY_COMPLEX || k == TY_POINTER ||
-      k == TY_BLOCK_POINTER || k == TY_ENUM;
+  return QualType_isArithmeticType(t) || k == TY_POINTER || k == TY_BLOCK_POINTER;
 }
 
 /// \param t A structure or union type.
@@ -331,7 +331,8 @@ static void checkImplicitList(
 
 /// A nested brace-enclosed list for a subobject, checked on its own, as Clang's nested
 /// InitializationSequence checks it: of a type that is not an aggregate, a designator in it is
-/// `initialization of non-aggregate type 'T' with a designated initializer list` at its `{`.
+/// `initialization of non-aggregate type 'T' with a designated initializer list`; of an incomplete
+/// structure or union, any list is `initialization of incomplete type 'struct S'`; both at its `{`.
 ///
 /// \param c The checker.
 /// \param ent What it initializes.
@@ -345,6 +346,13 @@ static Init *checkNested(InitChecker *c, const InitEntity *ent, InitList *list, 
         list->lbrace,
         "initialization of non-aggregate type %T with a designated initializer list",
         type);
+    return NULL;
+  }
+  // The type of an invalid member, which a designator reaches in an element of an array.
+  TypeKind k = QualType_kind(Sema_initializedType(type));
+  if ((k == TY_STRUCT || k == TY_UNION) && !QualType_isComplete(type)) {
+    Sema_error(c->s, list->lbrace, "initialization of incomplete type %T", type);
+    Sema_noteIncompleteType(c->s, type);
     return NULL;
   }
   if (!InitChecker_enter(c, list->lbrace))
