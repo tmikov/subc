@@ -456,9 +456,9 @@ void Sema_warnShiftOverflow(Sema *s, SMLoc opLoc, const Expr *lhs, const Expr *r
 /// \param s The state.
 /// \param e An expression.
 /// \return whether it has side effects as Clang's HasSideEffects() decides it without the
-///   possible ones: an assignment, `++`, `--`, `__builtin_va_arg` or an atomic builtin reached
-///   through any operand (other calls are not side effects), the selected association of `_Generic`
-///   and the chosen operand of
+///   possible ones: an assignment, `++`, `--`, `__builtin_va_arg` or an operation of
+///   `__c11_atomic_*` or `__atomic_*` on an object reached through any operand (other calls are
+///   not side effects), the selected association of `_Generic` and the chosen operand of
 ///   `__builtin_choose_expr` alone, not the operands of `sizeof` and `_Alignof`; a node from a
 ///   macro expansion has none.
 static bool hasSideEffects(Sema *s, const Expr *e) {
@@ -516,9 +516,10 @@ static bool hasSideEffects(Sema *s, const Expr *e) {
       kids[0] = e->u.member.base;
       break;
     case EXPR_CALL: {
-      // The atomic builtins are Clang's AtomicExpr, which has side effects.
+      // The atomic operations are Clang's AtomicExpr, which has side effects; the fences, the
+      // builtins of flags and the lock-free ones, whose types are not checked apart, are calls.
       const Decl *b = Expr_builtinCallee(e);
-      if (b &&
+      if (b && Sema_builtinChecksItsType(b) &&
           (strncmp(Decl_name(b), "__atomic_", 9) == 0 ||
            strncmp(Decl_name(b), "__c11_atomic_", 13) == 0)) {
         found = true;

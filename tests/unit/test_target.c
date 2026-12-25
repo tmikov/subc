@@ -1243,15 +1243,17 @@ typedef struct LayoutFactsRow {
   TargetVaListKind vaListKind;
   /// The expected Target::unnamedBitFieldAffectsAlign.
   bool unnamedBitFieldAffectsAlign;
+  /// The expected Target::maxAtomicInlineSize.
+  unsigned maxAtomicInlineSize;
 } LayoutFactsRow;
 
 /// Test the facts of the targets that the layout of types needs beyond the sizes.
 static void testLayoutFacts(void) {
   static const LayoutFactsRow rows[] = {
-      {"x86_64-linux-gnu", 16, TARGET_VA_LIST_X86_64_SYSV, false},
-      {"aarch64-linux-gnu", 16, TARGET_VA_LIST_AAPCS64, true},
-      {"arm64-apple-macos", 8, TARGET_VA_LIST_CHAR_PTR, false},
-      {"x86_64-apple-macos", 16, TARGET_VA_LIST_X86_64_SYSV, false},
+      {"x86_64-linux-gnu", 16, TARGET_VA_LIST_X86_64_SYSV, false, 8},
+      {"aarch64-linux-gnu", 16, TARGET_VA_LIST_AAPCS64, true, 16},
+      {"arm64-apple-macos", 8, TARGET_VA_LIST_CHAR_PTR, false, 16},
+      {"x86_64-apple-macos", 16, TARGET_VA_LIST_X86_64_SYSV, false, 16},
   };
   for (size_t i = 0; i < COUNT_OF(rows); ++i) {
     const Target *t = Target_find(StringRef_fromCString(rows[i].name));
@@ -1260,6 +1262,8 @@ static void testLayoutFacts(void) {
     TEST_ASSERT(t->int128Size == 16, "the size of __int128");
     TEST_ASSERT(t->int128Align == 16, "the alignment of __int128");
     TEST_ASSERT(t->vaListKind == rows[i].vaListKind, "the kind of __builtin_va_list");
+    TEST_ASSERT(
+        t->maxAtomicInlineSize == rows[i].maxAtomicInlineSize, "the widest atomic instruction");
     TEST_ASSERT(
         t->unnamedBitFieldAffectsAlign == rows[i].unnamedBitFieldAffectsAlign,
         "whether an unnamed bit-field affects the alignment of its record");

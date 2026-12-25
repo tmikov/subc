@@ -161,6 +161,10 @@ typedef struct Target {
   /// x86_64-apple-macos, TARGET_VA_LIST_AAPCS64 on aarch64-linux-gnu, TARGET_VA_LIST_CHAR_PTR
   /// on arm64-apple-macos.
   TargetVaListKind vaListKind;
+  /// The size in bytes of the widest object whose atomic operations are instructions, on any
+  /// processor of the target (Clang's MaxAtomicInlineWidth): 8 on x86_64-linux-gnu, whose oldest
+  /// processors have no `cmpxchg16b`, and 16 elsewhere.
+  unsigned char maxAtomicInlineSize;
   /// Whether an unnamed bit-field, zero-width or not, contributes the alignment of its declared
   /// type to the alignment of its record (a zero-width one even in a packed record or under
   /// #pragma pack): true on aarch64-linux-gnu, false on the other three targets. On all four a

@@ -59,6 +59,15 @@ typedef enum BuiltinId {
   BUILTIN_ALIGN_DOWN,
   /// `_Bool __builtin_is_aligned(T, size_t)`: whether an integer is a multiple of a power of 2.
   BUILTIN_IS_ALIGNED,
+  /// `_Bool __c11_atomic_is_lock_free(size_t)`: whether objects of a size are lock-free.
+  BUILTIN_C11_ATOMIC_IS_LOCK_FREE,
+  /// `_Bool __atomic_is_lock_free(size_t, const volatile void *)`: whether an object of a size at
+  /// an
+  /// address is; like the other two, only its first argument is evaluated.
+  BUILTIN_ATOMIC_IS_LOCK_FREE,
+  /// `_Bool __atomic_always_lock_free(size_t, const volatile void *)`: false where the other two
+  /// are not known.
+  BUILTIN_ATOMIC_ALWAYS_LOCK_FREE,
   /// `int __builtin_clz(unsigned)`, `__builtin_clzl` and `__builtin_clzll`: the leading zero
   /// bits of a value other than 0.
   BUILTIN_CLZ,
@@ -177,9 +186,10 @@ bool Sema_isTypecheckedBuiltin(const Decl *d);
 
 /// Check a call to a builtin whose type is checked apart (see Sema_isTypecheckedBuiltin()) as
 /// Clang does, with its diagnostics, and give the type of its result: of `__atomic_*`,
-/// `__sync_*` and `__c11_atomic_*`, the number of arguments and the address argument (the type
-/// it points to, unqualified, is the value type; a `__sync_*` call is made to the builtin of the
-/// value's size); of `__builtin_launder`, its pointer argument; of `__builtin_align_up` and
+/// `__sync_*` and `__c11_atomic_*`, the number of arguments, the address argument (the type it
+/// points to, unqualified and not atomic, is the value type; a `__sync_*` call is made to the
+/// builtin of the value's size), the values, converted as arguments are, and the memory orders; of
+/// `__builtin_launder`, its pointer argument; of `__builtin_align_up` and
 /// `__builtin_align_down`, the operand and the alignment (the operand's type, `_Bool` for
 /// `__builtin_is_aligned`). Any other is Clang's `expressions of this kind are not supported yet`
 /// (see Sema_reportUnsupportedExpr()) at the callee (SemaBuiltinAtomic.c).
@@ -978,5 +988,13 @@ void Sema_checkIntOverflowInit(Sema *s, const Init *init);
 /// \param out Receives the value, an integer or a floating value.
 /// \return whether \p e has a value.
 bool Sema_evaluateConstant(Sema *s, const Expr *e, ConstValue *out);
+
+/// Evaluate \p e as a condition, as Clang's EvaluateAsBooleanCondition() does for a warning:
+/// without a diagnostic, an lvalue as the value of its object.
+///
+/// \param s The state.
+/// \param e An expression.
+/// \return whether it folds to 0 or to a null pointer; false if it is not of scalar type.
+bool Sema_foldsToFalse(Sema *s, const Expr *e);
 
 #endif // SEMAEXPRINTERNAL_H

@@ -233,9 +233,10 @@ typedef struct TreeRow {
 } TreeRow;
 
 /// Append \p text to \p out with the names of \p cat in it replaced: `$x`, `$t`, `$p`, `$1` and
-/// `$0` (see Category), `$a` the atomic type, `$T`, `$P` and `$A` the types in quotes; and the
-/// trees: `$R` the value read from the atomic object, `$W` that value promoted, `$V` and `$U` the
-/// same of the plain object `n$x`, `$C` the call of `ret_$x`, `$I` the value read from `i`.
+/// `$0` (see Category), `$a` the atomic type, `$T`, `$P` and `$A` the types in quotes, `$*` the
+/// type of a pointer to `$t`, which is not one to a function; and the trees: `$R` the value read
+/// from the atomic object, `$W` that value promoted, `$V` and `$U` the same of the plain object
+/// `n$x`, `$C` the call of `ret_$x`, `$I` the value read from `i`.
 ///
 /// \param out Receives the text.
 /// \param text The text.
@@ -280,6 +281,10 @@ static void expand(StringBuffer *out, const char *text, const Category *cat) {
       break;
     case 'W':
       expand(out, promotes ? "<IntegralCast $P $R>" : "$R", cat);
+      break;
+    case '*':
+      StringBuffer_appendSprintf(
+          out, "'%s%s'", cat->type, cat->type[strlen(cat->type) - 1] == '*' ? "*" : " *");
       break;
     case 'V':
       expand(out, "<LValueToRValue $T n$x:$T>", cat);
@@ -598,6 +603,99 @@ static void testCalls(void) {
   checkRows(rows, COUNT(rows), false);
 }
 
+/// The atomic builtins: the first operand is the address of the atomic object, which nothing
+/// reads, a value converts to the type the object holds, as an argument does, and the result has
+/// that type. (Clang has a node of its own for such a call, with these operands.)
+static void testBuiltins(void) {
+#define CALL(type, name) "(call " type " <BuiltinFnToFnPtr 'void (*)()' " name ":'void ()'>"
+#define ADDRESS " (& '$a *' $x:$A)"
+#define SEQ_CST " 5:'int'"
+  static const TreeRow rows[] = {
+      {CATS_ALL, "__c11_atomic_load(&$x, 5)", CALL("$T", "__c11_atomic_load") ADDRESS SEQ_CST ")"},
+      {CATS_ALL,
+       "__c11_atomic_store(&$x, n$x, 5)",
+       CALL("'void'", "__c11_atomic_store") ADDRESS " $V" SEQ_CST ")"},
+      {CATS_ALL, "__c11_atomic_init(&$x, n$x)", CALL("'void'", "__c11_atomic_init") ADDRESS " $V)"},
+      {CATS_ALL,
+       "__c11_atomic_exchange(&$x, n$x, 5)",
+       CALL("$T", "__c11_atomic_exchange") ADDRESS " $V" SEQ_CST ")"},
+      {CATS_ALL & ~CAT_FUNCTION_POINTER,
+       "__c11_atomic_compare_exchange_strong(&$x, &n$x, n$x, 5, 5)",
+       CALL("'_Bool'", "__c11_atomic_compare_exchange_strong") ADDRESS
+       " (& $* n$x:$T) $V" SEQ_CST SEQ_CST ")"},
+      {CAT_FUNCTION_POINTER,
+       "__c11_atomic_compare_exchange_weak(&fp, &nfp, 0, 5, 5)",
+       CALL("'_Bool'", "__c11_atomic_compare_exchange_weak") ADDRESS
+       " (& 'int (**)(void)' nfp:$T) $0" SEQ_CST SEQ_CST ")"},
+      {CATS_POINTER,
+       "__c11_atomic_store(&$x, 0, 5)",
+       CALL("'void'", "__c11_atomic_store") ADDRESS " $0" SEQ_CST ")"},
+      {CAT_FLOAT | CAT_COMPLEX,
+       "__c11_atomic_store(&$x, 1, 5)",
+       CALL("'void'", "__c11_atomic_store") ADDRESS " $1" SEQ_CST ")"},
+      {CAT_INT | CAT_FLOAT,
+       "__c11_atomic_fetch_add(&$x, 1, 5)",
+       CALL("$T", "__c11_atomic_fetch_add") ADDRESS " $1" SEQ_CST ")"},
+      // What is added to a pointer is a `ptrdiff_t`.
+      {CAT_POINTER | CAT_FUNCTION_POINTER,
+       "__c11_atomic_fetch_sub(&$x, 1, 5)",
+       CALL("$T", "__c11_atomic_fetch_sub") ADDRESS " <IntegralCast 'long' 1:'int'>" SEQ_CST ")"},
+      {CAT_CHAR | CAT_ENUM,
+       "__c11_atomic_fetch_or(&$x, 1, 5)",
+       CALL("$T", "__c11_atomic_fetch_or") ADDRESS " <IntegralCast $T 1:'int'>" SEQ_CST ")"},
+      {CAT_BOOL,
+       "__c11_atomic_exchange(&b, np, 5)",
+       CALL("'_Bool'", "__c11_atomic_exchange") ADDRESS
+       " <PointerToBoolean '_Bool' <LValueToRValue 'int *' np:'int *'>>" SEQ_CST ")"},
+      {CATS_RECORD,
+       "__c11_atomic_load(&$x, 5).a",
+       "(.a 'int' " CALL("$T", "__c11_atomic_load") ADDRESS SEQ_CST "))"},
+      {CATS_SCALAR & ~CAT_VOID_POINTER,
+       "n$x = __c11_atomic_load(&$x, 5)",
+       "(= $T n$x:$T " CALL("$T", "__c11_atomic_load") ADDRESS SEQ_CST "))"},
+  };
+#undef ADDRESS
+  static const TreeRow others[] = {
+      // Another atomic object is a value like any other: it is read.
+      {CAT_CHAR,
+       "__c11_atomic_store(&i, c, c)",
+       CALL("'void'", "__c11_atomic_store") " (& '_Atomic(int) *' i:'_Atomic(int)') $W $W)"},
+      {CATS_ALL,
+       "__c11_atomic_store(&$x, $x, 5)",
+       CALL("'void'", "__c11_atomic_store") " (& '$a *' $x:$A) $R" SEQ_CST ")"},
+      {CAT_INT,
+       "__c11_atomic_load(arr, 5)",
+       CALL("'int'", "__c11_atomic_load") " <ArrayToPointerDecay '_Atomic(int) *' "
+                                          "arr:'_Atomic(int)[3]'>" SEQ_CST ")"},
+      {CAT_INT,
+       "__c11_atomic_load(pi, 5)",
+       CALL("'int'", "__c11_atomic_load") " <LValueToRValue '_Atomic(int) *' "
+                                          "pi:'_Atomic(int) *'>" SEQ_CST ")"},
+      {CAT_INT,
+       "__c11_atomic_load((const volatile _Atomic int *)pi, 5)",
+       CALL("'int'", "__c11_atomic_load") " (cast NoOp 'const volatile _Atomic(int) *' "
+                                          "<LValueToRValue '_Atomic(int) *' "
+                                          "pi:'_Atomic(int) *'>)" SEQ_CST ")"},
+      // The builtins of ordinary objects.
+      {CAT_INT,
+       "__atomic_exchange_n(&ni, i, 5)",
+       CALL("'int'", "__atomic_exchange_n") " (& 'int *' ni:'int') $R" SEQ_CST ")"},
+      {CAT_INT,
+       "__atomic_compare_exchange_n(&ni, &ni, i, i, i, 5)",
+       CALL("'_Bool'", "__atomic_compare_exchange_n") " (& 'int *' ni:'int') (& 'int *' ni:'int') "
+                                                      "$R <IntegralToBoolean '_Bool' $R> $R" SEQ_CST
+                                                      ")"},
+      {CAT_POINTER,
+       "__atomic_fetch_add(&np, 1, 5)",
+       CALL("$T", "__atomic_fetch_add") " (& 'int **' np:$T) <IntegralCast 'long' 1:'int'>" SEQ_CST
+                                        ")"},
+  };
+#undef SEQ_CST
+#undef CALL
+  checkRows(rows, COUNT(rows), true);
+  checkRows(others, COUNT(others), false);
+}
+
 /// Atomic objects that are elements, members and what pointers point to, and the members of
 /// atomic structures and unions.
 static void testPlaces(void) {
@@ -722,6 +820,7 @@ int test_sema_atomic_main(void) {
   testOperators();
   testCasts();
   testCalls();
+  testBuiltins();
   testPlaces();
   testEvaluatedStores();
   TEST_PASS();

@@ -1,11 +1,12 @@
 /// \file SemaBuiltinAtomic.c
 /// The calls to the builtins of Clang's table whose type is checked apart (attribute `t`) that C
-/// code meets: the GNU atomic builtins `__atomic_*`, the legacy `__sync_*` (each call made to
-/// the builtin of its operand's size, as Clang makes it), the C11 `__c11_atomic_*`,
-/// `__builtin_launder`, `__builtin_align_up`, `__builtin_align_down` and
-/// `__builtin_is_aligned`: their numbers of arguments, the operands Clang requires and the
-/// types of their results, with Clang 18's diagnostics. Any other such builtin whose type string
-/// gives no type (`v.`) is an expression subc does not support yet.
+/// code meets: the C11 atomic builtins `__c11_atomic_*`, of atomic objects, the GNU `__atomic_*`,
+/// of ordinary ones, the legacy `__sync_*` (each call made to the builtin of its operand's size, as
+/// Clang makes it), `__builtin_launder`, `__builtin_align_up`, `__builtin_align_down` and
+/// `__builtin_is_aligned`: their numbers of arguments, the operands Clang requires, the
+/// conversions of the others and the types of their results, with Clang 18's diagnostics. The
+/// object an atomic builtin works on is given by its address, which no conversion reads. Any other
+/// such builtin whose type string gives no type (`v.`) is an expression subc does not support yet.
 
 #include "SemaExprInternal.h"
 #include "SemaTag.h"
@@ -31,7 +32,8 @@ typedef enum CustomFamily {
 
 /// What the object an atomic builtin's address argument points to may be.
 typedef enum AtomicOperand {
-  /// Any complete object type (Clang's "trivially-copyable type").
+  /// Any type: for `__atomic_*` a complete object type that is not atomic (Clang's
+  /// "trivially-copyable type"), for `__c11_atomic_*` any atomic type.
   OPERAND_ANY,
   /// An integer or a pointer.
   OPERAND_INT_PTR,
@@ -45,7 +47,7 @@ typedef enum AtomicOperand {
 
 /// The result of an atomic builtin.
 typedef enum AtomicResult {
-  /// The value: the type pointed to, unqualified.
+  /// The value: the type pointed to, unqualified and not atomic.
   RESULT_VALUE,
   /// `void`.
   RESULT_VOID,
@@ -53,12 +55,22 @@ typedef enum AtomicResult {
   RESULT_BOOL,
 } AtomicResult;
 
-/// An operation of `__atomic_*`, `__sync_*` or `__c11_atomic_*`.
+/// An operation of `__c11_atomic_*`, `__atomic_*` or `__sync_*`.
 typedef struct AtomicOp {
   /// Its name without the family's prefix (and for `__sync_*` without the size).
   const char *name;
-  /// Its number of arguments; for `__sync_*`, the least number.
-  unsigned args;
+  /// Its arguments after the address, a character each: the types they are converted to, as
+  /// arguments to parameters.
+  /// - `v`, the value type.
+  /// - `d`, the operand of an addition: `ptrdiff_t` for a pointer, else the value type.
+  /// - `p`, a pointer to the value type; not null.
+  /// - `a`, the type of the address; not null.
+  /// - `b`, `_Bool`.
+  /// - a memory order, an `int`: `l`, of a load; `s`, of a store; `o`, of an operation that does
+  ///   both; `S` and `F`, of the success and of the failure of a comparison.
+  ///
+  /// For `__sync_*`, whose calls may have more arguments, all `v`.
+  const char *params;
   /// What the address argument may point to.
   AtomicOperand operand;
   /// Whether it modifies the object pointed to, which must then not be const.
@@ -67,73 +79,72 @@ typedef struct AtomicOp {
   AtomicResult result;
 } AtomicOp;
 
+/// The operations of `__c11_atomic_*`, as Clang 18 checks them (its SemaAtomicOpsOverloaded()).
+static const AtomicOp kC11Ops[] = {
+    {"load", "l", OPERAND_ANY, false, RESULT_VALUE},
+    {"store", "vs", OPERAND_ANY, true, RESULT_VOID},
+    {"init", "v", OPERAND_ANY, true, RESULT_VOID},
+    {"exchange", "vo", OPERAND_ANY, true, RESULT_VALUE},
+    {"compare_exchange_strong", "pvSF", OPERAND_ANY, true, RESULT_BOOL},
+    {"compare_exchange_weak", "pvSF", OPERAND_ANY, true, RESULT_BOOL},
+    {"fetch_add", "do", OPERAND_INT_PTR_FLOAT, true, RESULT_VALUE},
+    {"fetch_sub", "do", OPERAND_INT_PTR_FLOAT, true, RESULT_VALUE},
+    {"fetch_max", "vo", OPERAND_INT_FLOAT, true, RESULT_VALUE},
+    {"fetch_min", "vo", OPERAND_INT_FLOAT, true, RESULT_VALUE},
+    {"fetch_and", "vo", OPERAND_INT, true, RESULT_VALUE},
+    {"fetch_or", "vo", OPERAND_INT, true, RESULT_VALUE},
+    {"fetch_xor", "vo", OPERAND_INT, true, RESULT_VALUE},
+    {"fetch_nand", "vo", OPERAND_INT, true, RESULT_VALUE},
+};
+
 /// The operations of `__atomic_*`, as Clang 18 checks them (its SemaAtomicOpsOverloaded()).
 static const AtomicOp kAtomicOps[] = {
-    {"load_n", 2, OPERAND_INT_PTR, false, RESULT_VALUE},
-    {"load", 3, OPERAND_ANY, false, RESULT_VOID},
-    {"store_n", 3, OPERAND_INT_PTR, true, RESULT_VOID},
-    {"store", 3, OPERAND_ANY, true, RESULT_VOID},
-    {"exchange_n", 3, OPERAND_INT_PTR, true, RESULT_VALUE},
-    {"exchange", 4, OPERAND_ANY, true, RESULT_VOID},
-    {"compare_exchange_n", 6, OPERAND_INT_PTR, true, RESULT_BOOL},
-    {"compare_exchange", 6, OPERAND_ANY, true, RESULT_BOOL},
-    {"fetch_add", 3, OPERAND_INT_PTR_FLOAT, true, RESULT_VALUE},
-    {"fetch_sub", 3, OPERAND_INT_PTR_FLOAT, true, RESULT_VALUE},
-    {"add_fetch", 3, OPERAND_INT_PTR_FLOAT, true, RESULT_VALUE},
-    {"sub_fetch", 3, OPERAND_INT_PTR_FLOAT, true, RESULT_VALUE},
-    {"fetch_max", 3, OPERAND_INT_FLOAT, true, RESULT_VALUE},
-    {"fetch_min", 3, OPERAND_INT_FLOAT, true, RESULT_VALUE},
-    {"max_fetch", 3, OPERAND_INT_FLOAT, true, RESULT_VALUE},
-    {"min_fetch", 3, OPERAND_INT_FLOAT, true, RESULT_VALUE},
-    {"fetch_and", 3, OPERAND_INT, true, RESULT_VALUE},
-    {"fetch_or", 3, OPERAND_INT, true, RESULT_VALUE},
-    {"fetch_xor", 3, OPERAND_INT, true, RESULT_VALUE},
-    {"fetch_nand", 3, OPERAND_INT, true, RESULT_VALUE},
-    {"and_fetch", 3, OPERAND_INT, true, RESULT_VALUE},
-    {"or_fetch", 3, OPERAND_INT, true, RESULT_VALUE},
-    {"xor_fetch", 3, OPERAND_INT, true, RESULT_VALUE},
-    {"nand_fetch", 3, OPERAND_INT, true, RESULT_VALUE},
+    {"load_n", "l", OPERAND_INT_PTR, false, RESULT_VALUE},
+    {"load", "pl", OPERAND_ANY, false, RESULT_VOID},
+    {"store_n", "vs", OPERAND_INT_PTR, true, RESULT_VOID},
+    {"store", "as", OPERAND_ANY, true, RESULT_VOID},
+    {"exchange_n", "vo", OPERAND_INT_PTR, true, RESULT_VALUE},
+    {"exchange", "pao", OPERAND_ANY, true, RESULT_VOID},
+    {"compare_exchange_n", "pvbSF", OPERAND_INT_PTR, true, RESULT_BOOL},
+    {"compare_exchange", "pabSF", OPERAND_ANY, true, RESULT_BOOL},
+    {"fetch_add", "do", OPERAND_INT_PTR_FLOAT, true, RESULT_VALUE},
+    {"fetch_sub", "do", OPERAND_INT_PTR_FLOAT, true, RESULT_VALUE},
+    {"add_fetch", "do", OPERAND_INT_PTR_FLOAT, true, RESULT_VALUE},
+    {"sub_fetch", "do", OPERAND_INT_PTR_FLOAT, true, RESULT_VALUE},
+    {"fetch_max", "vo", OPERAND_INT_FLOAT, true, RESULT_VALUE},
+    {"fetch_min", "vo", OPERAND_INT_FLOAT, true, RESULT_VALUE},
+    {"max_fetch", "vo", OPERAND_INT_FLOAT, true, RESULT_VALUE},
+    {"min_fetch", "vo", OPERAND_INT_FLOAT, true, RESULT_VALUE},
+    {"fetch_and", "vo", OPERAND_INT, true, RESULT_VALUE},
+    {"fetch_or", "vo", OPERAND_INT, true, RESULT_VALUE},
+    {"fetch_xor", "vo", OPERAND_INT, true, RESULT_VALUE},
+    {"fetch_nand", "vo", OPERAND_INT, true, RESULT_VALUE},
+    {"and_fetch", "vo", OPERAND_INT, true, RESULT_VALUE},
+    {"or_fetch", "vo", OPERAND_INT, true, RESULT_VALUE},
+    {"xor_fetch", "vo", OPERAND_INT, true, RESULT_VALUE},
+    {"nand_fetch", "vo", OPERAND_INT, true, RESULT_VALUE},
 };
 
 /// The operations of `__sync_*`, as Clang 18 checks them (its SemaBuiltinAtomicOverloaded()):
 /// the address argument points to an integer or a pointer, never const.
 static const AtomicOp kSyncOps[] = {
-    {"fetch_and_add", 2, OPERAND_INT_PTR, true, RESULT_VALUE},
-    {"fetch_and_sub", 2, OPERAND_INT_PTR, true, RESULT_VALUE},
-    {"fetch_and_or", 2, OPERAND_INT_PTR, true, RESULT_VALUE},
-    {"fetch_and_and", 2, OPERAND_INT_PTR, true, RESULT_VALUE},
-    {"fetch_and_xor", 2, OPERAND_INT_PTR, true, RESULT_VALUE},
-    {"fetch_and_nand", 2, OPERAND_INT_PTR, true, RESULT_VALUE},
-    {"add_and_fetch", 2, OPERAND_INT_PTR, true, RESULT_VALUE},
-    {"sub_and_fetch", 2, OPERAND_INT_PTR, true, RESULT_VALUE},
-    {"or_and_fetch", 2, OPERAND_INT_PTR, true, RESULT_VALUE},
-    {"and_and_fetch", 2, OPERAND_INT_PTR, true, RESULT_VALUE},
-    {"xor_and_fetch", 2, OPERAND_INT_PTR, true, RESULT_VALUE},
-    {"nand_and_fetch", 2, OPERAND_INT_PTR, true, RESULT_VALUE},
-    {"val_compare_and_swap", 3, OPERAND_INT_PTR, true, RESULT_VALUE},
-    {"bool_compare_and_swap", 3, OPERAND_INT_PTR, true, RESULT_BOOL},
-    {"lock_test_and_set", 2, OPERAND_INT_PTR, true, RESULT_VALUE},
-    {"lock_release", 1, OPERAND_INT_PTR, true, RESULT_VOID},
-    {"swap", 2, OPERAND_INT_PTR, true, RESULT_VALUE},
-};
-
-/// The operations of `__c11_atomic_*` whose type is checked apart. subc has no `_Atomic` type,
-/// so only their numbers of arguments matter.
-static const AtomicOp kC11Ops[] = {
-    {"load", 2, OPERAND_ANY, false, RESULT_VALUE},
-    {"store", 3, OPERAND_ANY, true, RESULT_VOID},
-    {"init", 2, OPERAND_ANY, true, RESULT_VOID},
-    {"exchange", 3, OPERAND_ANY, true, RESULT_VALUE},
-    {"fetch_add", 3, OPERAND_ANY, true, RESULT_VALUE},
-    {"fetch_sub", 3, OPERAND_ANY, true, RESULT_VALUE},
-    {"fetch_and", 3, OPERAND_ANY, true, RESULT_VALUE},
-    {"fetch_or", 3, OPERAND_ANY, true, RESULT_VALUE},
-    {"fetch_xor", 3, OPERAND_ANY, true, RESULT_VALUE},
-    {"fetch_nand", 3, OPERAND_ANY, true, RESULT_VALUE},
-    {"fetch_max", 3, OPERAND_ANY, true, RESULT_VALUE},
-    {"fetch_min", 3, OPERAND_ANY, true, RESULT_VALUE},
-    {"compare_exchange_strong", 5, OPERAND_ANY, true, RESULT_BOOL},
-    {"compare_exchange_weak", 5, OPERAND_ANY, true, RESULT_BOOL},
+    {"fetch_and_add", "v", OPERAND_INT_PTR, true, RESULT_VALUE},
+    {"fetch_and_sub", "v", OPERAND_INT_PTR, true, RESULT_VALUE},
+    {"fetch_and_or", "v", OPERAND_INT_PTR, true, RESULT_VALUE},
+    {"fetch_and_and", "v", OPERAND_INT_PTR, true, RESULT_VALUE},
+    {"fetch_and_xor", "v", OPERAND_INT_PTR, true, RESULT_VALUE},
+    {"fetch_and_nand", "v", OPERAND_INT_PTR, true, RESULT_VALUE},
+    {"add_and_fetch", "v", OPERAND_INT_PTR, true, RESULT_VALUE},
+    {"sub_and_fetch", "v", OPERAND_INT_PTR, true, RESULT_VALUE},
+    {"or_and_fetch", "v", OPERAND_INT_PTR, true, RESULT_VALUE},
+    {"and_and_fetch", "v", OPERAND_INT_PTR, true, RESULT_VALUE},
+    {"xor_and_fetch", "v", OPERAND_INT_PTR, true, RESULT_VALUE},
+    {"nand_and_fetch", "v", OPERAND_INT_PTR, true, RESULT_VALUE},
+    {"val_compare_and_swap", "vv", OPERAND_INT_PTR, true, RESULT_VALUE},
+    {"bool_compare_and_swap", "vv", OPERAND_INT_PTR, true, RESULT_BOOL},
+    {"lock_test_and_set", "v", OPERAND_INT_PTR, true, RESULT_VALUE},
+    {"lock_release", "", OPERAND_INT_PTR, true, RESULT_VOID},
+    {"swap", "v", OPERAND_INT_PTR, true, RESULT_VALUE},
 };
 
 /// \param ops A table of operations.
@@ -224,15 +235,26 @@ static bool isAtomicFloat(Sema *s, QualType t) {
   return QualType_isRealFloatingType(t);
 }
 
-/// \param s The state.
 /// \param t A type.
+/// \return whether it is a complete object type that is not atomic, nor an array of atomic
+///   elements: what Clang calls a trivially-copyable type in C. A member may be atomic.
+static bool isTriviallyCopyable(QualType t) {
+  if (!QualType_isComplete(t))
+    return false;
+  while (QualType_kind(t) == TY_ARRAY)
+    t = ArrayType_element(t);
+  return QualType_kind(t) != TY_ATOMIC;
+}
+
+/// \param s The state.
+/// \param t A type, not atomic.
 /// \param operand What it may be.
-/// \return whether it is.
+/// \return whether it is (true for OPERAND_ANY, whose conditions are the family's).
 static bool operandAllowed(Sema *s, QualType t, AtomicOperand operand) {
   bool isInt = QualType_isIntegerType(t), isPtr = QualType_kind(t) == TY_POINTER;
   switch (operand) {
   case OPERAND_ANY:
-    return QualType_isComplete(t);
+    return true;
   case OPERAND_INT_PTR:
     return isInt || isPtr;
   case OPERAND_INT_PTR_FLOAT:
@@ -263,56 +285,120 @@ static const char *operandWords(AtomicOperand operand) {
   return "integer";
 }
 
-/// Check the address argument of an atomic builtin, converted, as Clang does, all at the callee:
-/// another type than a pointer is `address argument to atomic builtin must be a pointer ('T'
-/// invalid)`; a pointer to an object of the wrong kind `address argument to atomic operation
-/// must be a pointer to integer ('T' invalid)` (`atomic builtin` for `__sync_*`); a pointer to
-/// a const object that the operation modifies `address argument to atomic operation must be a
-/// pointer to non-const type ('T' invalid)` (`atomic builtin cannot be const-qualified` for
-/// `__sync_*`).
+/// Report the address argument of an atomic operation, at the callee: `address argument to atomic
+/// operation must be a pointer to W ('T' invalid)`.
 ///
 /// \param s The state.
-/// \param family FAMILY_ATOMIC or FAMILY_SYNC.
-/// \param op The operation.
-/// \param ptr The address argument.
 /// \param loc The callee.
-/// \param value Receives the value type: the type pointed to, unqualified.
-/// \return false after the error.
-static bool checkAddress(
-    Sema *s,
-    CustomFamily family,
-    const AtomicOp *op,
-    const Expr *ptr,
-    SMLoc loc,
-    QualType *value) {
+/// \param words What it must point to.
+/// \param ptr The address argument, converted.
+static void errorOperand(Sema *s, SMLoc loc, const char *words, const Expr *ptr) {
+  Sema_error(
+      s,
+      loc,
+      "address argument to atomic operation must be a pointer to %s (%T invalid)",
+      words,
+      ptr->type);
+}
+
+/// Convert the address argument of an atomic builtin, as Clang does before it looks at any other:
+/// another type than a pointer is `address argument to atomic builtin must be a pointer ('T'
+/// invalid)`, at the callee.
+///
+/// \param s The state.
+/// \param call The call; its first argument is converted.
+/// \param pointee Receives the type pointed to.
+/// \return false after an error.
+static bool convertAddress(Sema *s, TypecheckedCall *call, QualType *pointee) {
+  Expr *ptr = call->args[0] = Sema_defaultConversion(s, call->args[0]);
+  if (!ptr)
+    return false;
   if (QualType_kind(ptr->type) != TY_POINTER) {
     Sema_error(
-        s, loc, "address argument to atomic builtin must be a pointer (%T invalid)", ptr->type);
+        s,
+        call->calleeRange.start,
+        "address argument to atomic builtin must be a pointer (%T invalid)",
+        ptr->type);
     return false;
   }
-  QualType pointee = Sema_pointee(s, ptr->type);
-  bool sync = family == FAMILY_SYNC;
-  if (!operandAllowed(s, pointee, op->operand)) {
-    Sema_error(
-        s,
-        loc,
-        "address argument to atomic %s must be a pointer to %s (%T invalid)",
-        sync ? "builtin" : "operation",
-        operandWords(op->operand),
-        ptr->type);
+  *pointee = Sema_pointee(s, ptr->type);
+  return true;
+}
+
+/// Report a type that must be complete, at the start of the address argument: `incomplete type 'T'
+/// where a complete type is required`, with the note of the type.
+///
+/// \param s The state.
+/// \param ptr The address argument.
+/// \param type The type.
+static void errorIncomplete(Sema *s, const Expr *ptr, QualType type) {
+  Sema_error(s, ptr->range.start, "incomplete type %T where a complete type is required", type);
+  Sema_noteIncompleteType(s, type);
+}
+
+/// Check what the address argument of `__c11_atomic_*` points to, as Clang does, with its errors at
+/// the callee: an atomic type, not const if the operation modifies it, and that the operation
+/// takes. A pointer an addition moves must point to a complete type. subc has atomic types of
+/// incomplete types, which Clang refuses: no operation takes one.
+///
+/// \param s The state.
+/// \param op The operation.
+/// \param ptr The address argument, a pointer.
+/// \param pointee What it points to.
+/// \param loc The callee.
+/// \return false after an error.
+static bool
+checkC11Operand(Sema *s, const AtomicOp *op, const Expr *ptr, QualType pointee, SMLoc loc) {
+  if (QualType_kind(pointee) != TY_ATOMIC) {
+    errorOperand(s, loc, "_Atomic type", ptr);
     return false;
   }
   if (op->modifies && (QualType_quals(pointee) & QUAL_CONST)) {
-    Sema_error(
-        s,
-        loc,
-        sync ? "address argument to atomic builtin cannot be const-qualified (%T invalid)"
-             : "address argument to atomic operation must be a pointer to non-const type (%T "
-               "invalid)",
-        ptr->type);
+    errorOperand(s, loc, "non-const _Atomic type", ptr);
     return false;
   }
-  *value = QualType_unqualified(pointee);
+  QualType value = QualType_valueType(pointee);
+  if (!operandAllowed(s, value, op->operand)) {
+    char words[80];
+    snprintf(words, sizeof(words), "atomic %s", operandWords(op->operand));
+    errorOperand(s, loc, words, ptr);
+    return false;
+  }
+  if (!QualType_isComplete(value)) {
+    errorIncomplete(s, ptr, value);
+    return false;
+  }
+  if (op->params[0] == 'd' && QualType_kind(value) == TY_POINTER) {
+    QualType moved = Sema_pointee(s, value);
+    if (QualType_kind(moved) != TY_FUNCTION && !QualType_isComplete(moved)) {
+      errorIncomplete(s, ptr, moved);
+      return false;
+    }
+  }
+  return true;
+}
+
+/// Check what the address argument of `__atomic_*` points to, as Clang does, with its errors at the
+/// callee: not a const object, or an array of them, if the operation modifies it, and a type that
+/// the operation takes.
+///
+/// \param s The state.
+/// \param op The operation.
+/// \param ptr The address argument, a pointer.
+/// \param pointee What it points to.
+/// \param loc The callee.
+/// \return false after the error.
+static bool
+checkGnuOperand(Sema *s, const AtomicOp *op, const Expr *ptr, QualType pointee, SMLoc loc) {
+  if (op->modifies && QualType_hasElementQual(pointee, QUAL_CONST)) {
+    errorOperand(s, loc, "non-const type", ptr);
+    return false;
+  }
+  if (!operandAllowed(s, pointee, op->operand) ||
+      (op->operand == OPERAND_ANY && !isTriviallyCopyable(pointee))) {
+    errorOperand(s, loc, operandWords(op->operand), ptr);
+    return false;
+  }
   return true;
 }
 
@@ -351,106 +437,194 @@ static Decl *sizedSyncBuiltin(Sema *s, const AtomicOp *op, QualType value, SMRan
   return Sema_lookupBuiltin(s, id, range);
 }
 
-/// The type an argument of an `__atomic_*` call other than the address takes, as Clang's
-/// BuildAtomicExpr() converts them: the value of a `_n` form or of `store`, `exchange` and the
-/// arithmetic, the value type (`ptrdiff_t` for arithmetic on a pointer); the value of the other
-/// forms, a pointer to it, or the address argument's type; the `weak` flag of
-/// `compare_exchange`, `_Bool`; the memory orders, `int`.
-///
 /// \param s The state.
-/// \param op The operation.
-/// \param i The index of the argument, from 1.
+/// \param param The character of a parameter (see AtomicOp::params).
 /// \param value The value type.
 /// \param address The type of the address argument.
-/// \return the type.
-static QualType
-atomicArgType(Sema *s, const AtomicOp *op, unsigned i, QualType value, QualType address) {
-  const char *name = op->name;
-  size_t len = strlen(name);
-  bool byValue = len > 2 && strcmp(name + len - 2, "_n") == 0;
-  bool load = strncmp(name, "load", 4) == 0, store = strncmp(name, "store", 5) == 0;
-  bool exchange = strncmp(name, "exchange", 8) == 0;
-  bool cmpxchg = strncmp(name, "compare_exchange", 16) == 0;
-  bool arithmetic = !load && !store && !exchange && !cmpxchg;
-  // The values of each form: load_n none, load, store, exchange_n and the arithmetic one,
-  // exchange two, compare_exchange three.
-  unsigned values = load && byValue ? 0 : exchange && !byValue ? 2 : cmpxchg ? 3 : 1;
-  QualType byVal = byValue ? value : address;
-  if (i > values)
-    return Sema_builtinType(s, TY_INT);
-  if (i == 1) {
-    if (arithmetic)
-      return QualType_kind(value) == TY_POINTER
-          ? Sema_targetIntType(s, TypeTable_target(s->types)->ptrdiffType)
-          : value;
-    if (store || (exchange && byValue))
-      return byVal;
+/// \return its type.
+static QualType paramType(Sema *s, char param, QualType value, QualType address) {
+  switch (param) {
+  case 'v':
+    return value;
+  case 'd':
+    return QualType_kind(value) == TY_POINTER
+        ? Sema_targetIntType(s, TypeTable_target(s->types)->ptrdiffType)
+        : value;
+  case 'p':
     return Sema_pointerTo(s, value);
+  case 'a':
+    return address;
+  case 'b':
+    return Sema_builtinType(s, TY_BOOL);
+  default:
+    return Sema_builtinType(s, TY_INT);
   }
-  if (i == 2)
-    return byVal;
-  return Sema_builtinType(s, TY_BOOL);
 }
 
-/// `__atomic_*`, `__sync_*` and `__c11_atomic_*`.
+/// Convert an argument of an atomic builtin to the type of its parameter, as a call does.
 ///
 /// \param s The state.
-/// \param family Its family.
+/// \param arg The argument, converted in place.
+/// \param type The type.
+/// \return false after an error.
+static bool convertArg(Sema *s, Expr **arg, QualType type) {
+  AssignSite site = {ASSIGN_PASSING, (*arg)->range.start, NULL, NULL};
+  *arg = Sema_checkAssignment(s, type, *arg, &site);
+  return *arg != NULL;
+}
+
+/// Warn, as Clang does, of a pointer argument whose object the operation reads or writes and that
+/// folds to a null pointer: `null passed to a callee that requires a non-null argument`, at the
+/// callee, in an evaluated call.
+///
+/// \param s The state.
+/// \param arg The argument, not converted to the type of its parameter.
+/// \param loc The callee.
+static void checkNotNull(Sema *s, const Expr *arg, SMLoc loc) {
+  if (Sema_isEvaluatedContext(s) && Sema_foldsToFalse(s, arg))
+    Sema_warning(s, loc, WARN_NONNULL, "null passed to a callee that requires a non-null argument");
+}
+
+/// The values of the memory orders, those of `__ATOMIC_RELAXED` and the other macros.
+enum {
+  ORDER_RELAXED,
+  ORDER_CONSUME,
+  ORDER_ACQUIRE,
+  ORDER_RELEASE,
+  ORDER_ACQ_REL,
+  ORDER_SEQ_CST,
+};
+
+/// Warn, as Clang does, of a memory order that the operation cannot have, if it is an integer
+/// constant expression (any other is judged when the program runs): `memory order argument to
+/// atomic operation is invalid`, with `success` or `failure` before it for those of a comparison,
+/// at the argument.
+///
+/// \param s The state.
+/// \param param The character of its parameter (see AtomicOp::params).
+/// \param arg The argument, converted.
+static void checkOrder(Sema *s, char param, const Expr *arg) {
+  ConstValue v;
+  if (!Sema_isIntegerConstantExpr(s, arg, &v))
+    return;
+  Int128 order = ConstValue_int(&v);
+  bool valid = Int128_ucmp(order, Int128_fromU64(ORDER_SEQ_CST)) <= 0;
+  switch (param) {
+  case 'l':
+  case 'F':
+    valid = valid && order.lo != ORDER_RELEASE && order.lo != ORDER_ACQ_REL;
+    break;
+  case 's':
+    valid = valid && order.lo != ORDER_CONSUME && order.lo != ORDER_ACQUIRE &&
+        order.lo != ORDER_ACQ_REL;
+    break;
+  default:
+    break;
+  }
+  if (!valid) {
+    Sema_warning(
+        s,
+        arg->range.start,
+        WARN_ATOMIC_MEMORY_ORDERING,
+        "%smemory order argument to atomic operation is invalid",
+        param == 'S'       ? "success "
+            : param == 'F' ? "failure "
+                           : "");
+  }
+}
+
+/// `__c11_atomic_*` and `__atomic_*`, as Clang's BuildAtomicExpr() checks them: the number of
+/// arguments, the address, then each other argument in turn, then the memory orders.
+///
+/// \param s The state.
+/// \param family FAMILY_C11 or FAMILY_ATOMIC.
 /// \param op Its operation.
 /// \param call The call.
 /// \return false after an error.
 static bool
 checkAtomicCall(Sema *s, CustomFamily family, const AtomicOp *op, TypecheckedCall *call) {
+  if (!checkArgCount(s, call, 1 + (unsigned)strlen(op->params), false))
+    return false;
+  QualType pointee;
+  if (!convertAddress(s, call, &pointee))
+    return false;
   Expr **args = call->args;
   SMLoc loc = call->calleeRange.start;
-  // Clang counts the operands of `__sync_*` once it has checked the address.
-  if (!checkArgCount(s, call, family == FAMILY_SYNC ? 1 : op->args, family == FAMILY_SYNC))
+  if (family == FAMILY_C11 ? !checkC11Operand(s, op, args[0], pointee, loc)
+                           : !checkGnuOperand(s, op, args[0], pointee, loc))
     return false;
-  for (unsigned i = 0; i < call->count; ++i) {
+  QualType value = QualType_valueType(pointee);
+  checkNotNull(s, args[0], loc);
+  for (unsigned i = 1; i < call->count; ++i) {
+    char param = op->params[i - 1];
+    if (param == 'p' || param == 'a')
+      checkNotNull(s, args[i], loc);
+    if (!convertArg(s, &args[i], paramType(s, param, value, args[0]->type)))
+      return false;
+  }
+  for (unsigned i = 1; i < call->count; ++i) {
+    char param = op->params[i - 1];
+    if (strchr("lsoSF", param))
+      checkOrder(s, param, args[i]);
+  }
+  call->result = resultType(s, op, value);
+  return true;
+}
+
+/// `__sync_*`, as Clang's SemaBuiltinAtomicOverloaded() checks them: the address, of an integer or
+/// a pointer that is not const (`address argument to atomic builtin cannot be const-qualified`),
+/// then the number of arguments, which may be more, and each value in turn. `nand` has Clang's
+/// warning that GCC changed its meaning, at the `)`.
+///
+/// \param s The state.
+/// \param op Its operation.
+/// \param call The call; made to the builtin of the value's size.
+/// \return false after an error.
+static bool checkSyncCall(Sema *s, const AtomicOp *op, TypecheckedCall *call) {
+  Expr **args = call->args;
+  SMLoc loc = call->calleeRange.start;
+  QualType pointee;
+  if (!checkArgCount(s, call, 1, true) || !convertAddress(s, call, &pointee))
+    return false;
+  if (!operandAllowed(s, pointee, op->operand)) {
+    Sema_error(
+        s,
+        loc,
+        "address argument to atomic builtin must be a pointer to %s (%T invalid)",
+        operandWords(op->operand),
+        args[0]->type);
+    return false;
+  }
+  if (QualType_quals(pointee) & QUAL_CONST) {
+    Sema_error(
+        s,
+        loc,
+        "address argument to atomic builtin cannot be const-qualified (%T invalid)",
+        args[0]->type);
+    return false;
+  }
+  unsigned values = (unsigned)strlen(op->params);
+  if (!checkArgCount(s, call, 1 + values, true))
+    return false;
+  if (strstr(op->name, "nand")) {
+    Sema_warning(
+        s,
+        call->rparenLoc,
+        WARN_SYNC_FETCH_AND_NAND_SEMANTICS_CHANGED,
+        "the semantics of this intrinsic changed with GCC version 4.4 - the newer semantics are "
+        "provided here");
+  }
+  QualType value = QualType_unqualified(pointee);
+  for (unsigned i = 1; i <= values; ++i) {
+    if (!convertArg(s, &args[i], value))
+      return false;
+  }
+  for (unsigned i = 1 + values; i < call->count; ++i) {
     args[i] = Sema_defaultConversion(s, args[i]);
     if (!args[i])
       return false;
   }
-  if (family == FAMILY_C11) {
-    if (QualType_kind(args[0]->type) != TY_POINTER) {
-      Sema_error(
-          s,
-          loc,
-          "address argument to atomic builtin must be a pointer (%T invalid)",
-          args[0]->type);
-    } else {
-      // subc has no _Atomic type for a pointer to point to.
-      Sema_error(
-          s,
-          loc,
-          "address argument to atomic operation must be a pointer to _Atomic type (%T invalid)",
-          args[0]->type);
-    }
-    return false;
-  }
-  QualType value;
-  if (!checkAddress(s, family, op, args[0], loc, &value))
-    return false;
-  if (family == FAMILY_SYNC) {
-    if (!checkArgCount(s, call, op->args, true))
-      return false;
-    // The values take the value type, as arguments do.
-    for (unsigned i = 1; i < op->args; ++i) {
-      AssignSite site = {ASSIGN_PASSING, args[i]->range.start, NULL, NULL};
-      args[i] = Sema_checkAssignment(s, value, args[i], &site);
-      if (!args[i])
-        return false;
-    }
-    call->callTo = sizedSyncBuiltin(s, op, value, call->calleeRange);
-  } else {
-    for (unsigned i = 1; i < call->count; ++i) {
-      AssignSite site = {ASSIGN_PASSING, args[i]->range.start, NULL, NULL};
-      args[i] =
-          Sema_checkAssignment(s, atomicArgType(s, op, i, value, args[0]->type), args[i], &site);
-      if (!args[i])
-        return false;
-    }
-  }
+  call->callTo = sizedSyncBuiltin(s, op, value, call->calleeRange);
   call->result = resultType(s, op, value);
   return true;
 }
@@ -608,10 +782,13 @@ bool Sema_checkTypecheckedBuiltinCall(Sema *s, const Decl *builtin, TypecheckedC
   call->callTo = NULL;
   switch (family) {
   case FAMILY_ATOMIC:
-  case FAMILY_SYNC:
   case FAMILY_C11:
     if (op)
       return checkAtomicCall(s, family, op, call);
+    break;
+  case FAMILY_SYNC:
+    if (op)
+      return checkSyncCall(s, op, call);
     break;
   case FAMILY_LAUNDER:
     return checkLaunder(s, call);

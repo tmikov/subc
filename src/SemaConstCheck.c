@@ -301,6 +301,22 @@ bool Sema_evaluateConstant(Sema *s, const Expr *e, ConstValue *out) {
   return true;
 }
 
+bool Sema_foldsToFalse(Sema *s, const Expr *e) {
+  QualType t = QualType_valueType(e->type);
+  if ((!QualType_isArithmeticType(t) && QualType_kind(t) != TY_POINTER) ||
+      Expr_hasFlag(e, EXPR_FLAG_NEVER_CONSTANT | EXPR_FLAG_FOLD_FAILED))
+    return false;
+  Evaluation ev;
+  NodeResult r;
+  SemaConst_start(&ev, s);
+  ev.quiet = true;
+  SemaConst_evaluate(&ev, e, &r);
+  s->evalOverflows_.used = 0;
+  rememberFailure(e, &r, &ev);
+  bool truth;
+  return !ev.state.failed && SemaConst_truth(&r, &truth) && !truth;
+}
+
 bool Sema_isIntegerConstantExpr(Sema *s, const Expr *e, ConstValue *out) {
   if (Expr_hasFlag(e, EXPR_FLAG_NEVER_CONSTANT) || Expr_hasFlag(e, EXPR_FLAG_NOT_ICE))
     return false;

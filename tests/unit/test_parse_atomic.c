@@ -301,6 +301,66 @@ static const char *const kOperators[] = {
 static const char *const kOperands[] =
     {"1", "0", "2.5", "n", "x", "c", "&n", "(void *)0", "f", "s", "z", "at", "same", "E1"};
 
+/// The atomic builtins, each called with each of the lists of arguments, in some places.
+static const char *const kBuiltins[] = {
+    "__c11_atomic_load",
+    "__c11_atomic_store",
+    "__c11_atomic_init",
+    "__c11_atomic_exchange",
+    "__c11_atomic_compare_exchange_strong",
+    "__c11_atomic_compare_exchange_weak",
+    "__c11_atomic_fetch_add",
+    "__c11_atomic_fetch_sub",
+    "__c11_atomic_fetch_and",
+    "__c11_atomic_fetch_nand",
+    "__c11_atomic_fetch_max",
+    "__c11_atomic_is_lock_free",
+    "__c11_atomic_thread_fence",
+    "__atomic_load_n",
+    "__atomic_load",
+    "__atomic_store_n",
+    "__atomic_store",
+    "__atomic_exchange_n",
+    "__atomic_exchange",
+    "__atomic_compare_exchange_n",
+    "__atomic_compare_exchange",
+    "__atomic_fetch_add",
+    "__atomic_sub_fetch",
+    "__atomic_fetch_min",
+    "__atomic_xor_fetch",
+    "__atomic_test_and_set",
+    "__atomic_clear",
+    "__atomic_is_lock_free",
+    "__atomic_always_lock_free",
+    "__sync_fetch_and_add",
+    "__sync_fetch_and_nand",
+    "__sync_sub_and_fetch_8",
+    "__sync_val_compare_and_swap",
+    "__sync_bool_compare_and_swap",
+    "__sync_lock_test_and_set",
+    "__sync_lock_release",
+    "__sync_swap",
+    "__sync_synchronize",
+};
+
+/// The arguments of the atomic builtins, right and wrong in number and in kind.
+static const char *const kArguments[] = {
+    "",
+    "at",
+    "at, 5",
+    "at, {x}",
+    "at, {x}, 5",
+    "at, at, 9",
+    "at, at, at, {x}",
+    "at, at, {x}, 5, n",
+    "&at[1], (void *)0, {x}, 0, 5, 3",
+    "at, at, at, 1, 2, 3, 4",
+    "&c, &c, 1, {x}, 3",
+    "{x}, {x}, {x}",
+    "(__typeof__(at[0]) *)0, 0, -1",
+    "s, same, overloaded, z, __atomic_load_n",
+};
+
 /// The declarations with initializers and constants of the type.
 static const char *const kDeclarations[] = {
     "{T} a{n} = {};\n",
@@ -527,6 +587,18 @@ static void appendUses(StringBuffer *out, const char *type) {
         StringBuffer_append(&expr, swapped ? "x" : kOperands[j]);
         useIn(out, &names, expr.data, first++ % 3, 3);
       }
+    }
+  }
+  // Each call in two of the places, the next two for the next call.
+  first = 0;
+  for (size_t i = 0; i < COUNT(kBuiltins); ++i) {
+    for (size_t j = 0; j < COUNT(kArguments); ++j) {
+      StringBuffer_clear(&expr);
+      StringBuffer_append(&expr, kBuiltins[i]);
+      StringBuffer_pushBack(&expr, '(');
+      expand(&expr, kArguments[j], &names);
+      StringBuffer_pushBack(&expr, ')');
+      useIn(out, &names, expr.data, first++ % 8, 8);
     }
   }
   StringBuffer_done(&expr);

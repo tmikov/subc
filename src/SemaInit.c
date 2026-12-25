@@ -109,6 +109,15 @@ Init *Sema_stringInit(Sema *s, Expr *literal, QualType *type) {
 // ---------------------------------------------------------------------------------------------
 // Side effects
 
+/// \param name The name of a builtin.
+/// \return whether it is of the families `__c11_atomic_*`, `__atomic_*` and `__sync_*`, whose calls
+///   Clang takes to have side effects: its table marks none of them `const` or `pure`, not even the
+///   lock-free ones.
+static bool isAtomicBuiltin(const char *name) {
+  return strncmp(name, "__c11_atomic_", 13) == 0 || strncmp(name, "__atomic_", 9) == 0 ||
+      strncmp(name, "__sync_", 7) == 0;
+}
+
 /// \param e An expression.
 /// \return whether evaluating it may have side effects (see Sema_initHasSideEffects()).
 static bool exprHasSideEffects(const Expr *e) {
@@ -126,14 +135,16 @@ static bool exprHasSideEffects(const Expr *e) {
     case EXPR_VA_ARG:
       found = true;
       continue;
-    case EXPR_CALL:
-      if (!Expr_builtinCallee(e)) {
+    case EXPR_CALL: {
+      const Decl *b = Expr_builtinCallee(e);
+      if (!b || isAtomicBuiltin(Decl_name(b))) {
         found = true;
         continue;
       }
       for (unsigned i = 0; i < e->u.call.argCount; ++i)
         GrowableBuffer_append(&work, &e->u.call.args[i], sizeof(const Expr *));
       continue;
+    }
     case EXPR_UNARY:
       if (e->u.unary.op >= EXPR_OP_PRE_INC && e->u.unary.op <= EXPR_OP_POST_DEC) {
         found = true;

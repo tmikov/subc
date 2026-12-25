@@ -11,7 +11,9 @@
 /// `__builtin_isinf_sign`, and `__builtin_fpclassify`, which evaluates only the argument the class
 /// selects), of the value as written, before its promotion to `double`; and `__builtin_strcmp`,
 /// `__builtin_strncmp` and `__builtin_memcmp`, which read the characters through the evaluator,
-/// with Clang's notes. Clang 18 folds neither `__builtin_signbit` nor the comparisons
+/// with Clang's notes; and the lock-free builtins `__c11_atomic_is_lock_free`,
+/// `__atomic_is_lock_free` and `__atomic_always_lock_free`, of a size and of the type of an address
+/// that is not evaluated. Clang 18 folds neither `__builtin_signbit` nor the comparisons
 /// (`__builtin_isless`...). The other builtins sema folds are SemaBuiltin.c's
 /// (Sema_foldBuiltinCall()). Every value is computed in integer code, on the decoded floating
 /// values (ConstFloat), for every format; a value of a format this host cannot compute gives an
@@ -236,9 +238,17 @@ static unsigned foldedArity(BuiltinId id) {
   }
 }
 
+/// \param id A builtin.
+/// \return whether it is one of the lock-free builtins.
+static bool isLockFree(BuiltinId id) {
+  return id == BUILTIN_C11_ATOMIC_IS_LOCK_FREE || id == BUILTIN_ATOMIC_IS_LOCK_FREE ||
+      id == BUILTIN_ATOMIC_ALWAYS_LOCK_FREE;
+}
+
 unsigned SemaConst_builtinChildCount(const Expr *call, BuiltinId id) {
-  // Only the first argument of `__builtin_expect` is evaluated (Clang's Visit(E->getArg(0))).
-  if (id == BUILTIN_EXPECT)
+  // Only the first argument of `__builtin_expect` is evaluated (Clang's Visit(E->getArg(0))), and
+  // the size of the lock-free builtins.
+  if (id == BUILTIN_EXPECT || isLockFree(id))
     return call->u.call.argCount ? 1 : 0;
   unsigned n = foldedArity(id);
   // A variadic builtin called with another number of arguments does not fold.
@@ -683,6 +693,66 @@ static void foldCompare(
   intResult(ev, e, Int128_fromU64(0), r);
 }
 
+/// \param ptr The address argument of a lock-free builtin, converted to `const volatile void *`.
+/// \param size A size, a power of two or 0.
+/// \return whether the address tells that its object is aligned to \p size: a null pointer
+/// constant,
+///   which stands for an object of the usual alignment, or, before the implicit conversions, an
+///   array or a pointer whose elements are.
+static bool isAlignedToSize(const Expr *ptr, uint64_t size) {
+  for (; ptr->kind == EXPR_IMPLICIT_CAST; ptr = ptr->u.cast.operand) {
+    if (ptr->u.cast.castKind == CAST_NULL_TO_POINTER)
+      return true;
+  }
+  QualType t = QualType_valueType(ptr->type);
+  if (QualType_kind(t) == TY_ARRAY)
+    t = ArrayType_element(t);
+  else if (QualType_kind(t) == TY_POINTER)
+    t = PointerType_pointee(t);
+  else if (QualType_kind(t) != TY_FUNCTION)
+    return false;
+  // Clang aligns every function to 4.
+  if (QualType_kind(t) == TY_FUNCTION)
+    return size <= 4;
+  return QualType_isComplete(t) && QualType_alignOf(t) >= size;
+}
+
+/// `__c11_atomic_is_lock_free`, `__atomic_is_lock_free` and `__atomic_always_lock_free`, as Clang
+/// folds them: true for a size that the target's instructions take, a power of two (or 0), when the
+/// object is known to be aligned to it (see isAlignedToSize()), as those of an atomic type and of
+/// size 1 are. Anything else is known when the program runs: no constant, but for
+/// `__atomic_always_lock_free`, which is false.
+///
+/// \param ev The evaluation.
+/// \param e The call.
+/// \param evaluated Whether it is evaluated.
+/// \param id The builtin.
+/// \param kid The result of the size.
+/// \param r Receives the result.
+static void foldLockFree(
+    Evaluation *ev,
+    const Expr *e,
+    bool evaluated,
+    BuiltinId id,
+    const NodeResult *kid,
+    NodeResult *r) {
+  if (kid->value.kind != CONST_VALUE_INT || !ConstValue_isKnown(&kid->value)) {
+    // An address given as the size: Clang wants a number.
+    SemaConst_noValue(r);
+    SemaConst_recordFailure(ev, evaluated, SemaConst_exprLoc(e->u.call.args[0]));
+    return;
+  }
+  uint64_t size = ConstValue_int(&kid->value).lo;
+  bool yes = size <= TypeTable_target(ev->s->types)->maxAtomicInlineSize &&
+      (size & (size - 1)) == 0 &&
+      (size == 1 || id == BUILTIN_C11_ATOMIC_IS_LOCK_FREE ||
+       isAlignedToSize(e->u.call.args[1], size));
+  if (yes || id == BUILTIN_ATOMIC_ALWAYS_LOCK_FREE)
+    intResult(ev, e, Int128_fromU64(yes), r);
+  else
+    fail(ev, e, evaluated, r);
+}
+
 bool SemaConst_foldBuiltin(
     Evaluation *ev,
     const Expr *e,
@@ -712,6 +782,9 @@ bool SemaConst_foldBuiltin(
   case BUILTIN_STRCMP:
   case BUILTIN_STRNCMP:
   case BUILTIN_MEMCMP:
+  case BUILTIN_C11_ATOMIC_IS_LOCK_FREE:
+  case BUILTIN_ATOMIC_IS_LOCK_FREE:
+  case BUILTIN_ATOMIC_ALWAYS_LOCK_FREE:
     break;
   case BUILTIN_FPCLASSIFY:
     if (count)
@@ -764,6 +837,11 @@ bool SemaConst_foldBuiltin(
   case BUILTIN_STRNCMP:
   case BUILTIN_MEMCMP:
     foldCompare(ev, e, evaluated, id, kids, r);
+    break;
+  case BUILTIN_C11_ATOMIC_IS_LOCK_FREE:
+  case BUILTIN_ATOMIC_IS_LOCK_FREE:
+  case BUILTIN_ATOMIC_ALWAYS_LOCK_FREE:
+    foldLockFree(ev, e, evaluated, id, &kids[0], r);
     break;
   default:
     foldBits(ev, e, evaluated, id, &kids[0], r);
