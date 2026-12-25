@@ -674,6 +674,7 @@ static void testEvaluatedStores(void) {
       {"p = (int *)16", true, CONST_VALUE_ADDRESS},
       {"p = &nci", true, CONST_VALUE_ADDRESS},
       {"p = &ni", true, CONST_VALUE_ADDRESS},
+      {"cp = &ni", true, CONST_VALUE_ADDRESS},
       {"l = (long)&ni", true, CONST_VALUE_ADDRESS},
       {"p = 16", false, CONST_VALUE_ADDRESS},
       {"p = &nc", false, CONST_VALUE_ADDRESS},

@@ -86,9 +86,9 @@ static uint64_t baseAlignment(TypeTable *tt, const ConstAddress *a) {
 
 /// An alignment builtin whose first argument is an address (Clang's evaluation of
 /// `__builtin_is_aligned`, `__builtin_align_up` and `__builtin_align_down` of a pointer; one given
-/// as an integer is not a constant): known
-/// when the alignment of the base at the offset is enough, or when the base's alignment is and
-/// the offset decides. An address without a base is its value (Clang 18 crashes on it).
+/// as an integer is not a constant): known when the alignment of the base at the offset is enough,
+/// or when the base's alignment is and the offset decides. An address without a base is its value
+/// (Clang 18 crashes on it).
 ///
 /// \param ev The evaluation.
 /// \param e The call.
