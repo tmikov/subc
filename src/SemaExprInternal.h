@@ -384,8 +384,8 @@ void Sema_convertScalar(Sema *s, Expr **e, QualType to);
 
 /// \param a A pointer type.
 /// \param b A pointer type.
-/// \return whether they are the same but for the qualifiers at each level of pointers (Clang's
-///   hasCvrSimilarType()).
+/// \return whether they are the same but for the qualifiers at each level of pointers and arrays
+///   (Clang's hasCvrSimilarType() and hasSimilarType()).
 bool Sema_cvrSimilar(QualType a, QualType b);
 
 /// What kind of null pointer constant an expression is (Clang's NullPointerConstantKind).

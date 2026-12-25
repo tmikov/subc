@@ -568,8 +568,7 @@ Expr *Sema_actOnTypesCompatible(Sema *s, SMLoc kwLoc, QualType a, QualType b, SM
   Expr *e = Expr_create(s->alloc, EXPR_TYPES_COMPATIBLE, Sema_builtinType(s, TY_INT), range, kwLoc);
   e->u.typesCompatible.a = a;
   e->u.typesCompatible.b = b;
-  e->u.typesCompatible.value =
-      QualType_compatible(QualType_unqualified(a), QualType_unqualified(b));
+  e->u.typesCompatible.value = QualType_compatibleUnqualified(a, b);
   return Sema_finishExpr(e);
 }
 

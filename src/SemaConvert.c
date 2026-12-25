@@ -211,10 +211,19 @@ bool Sema_cvrSimilar(QualType a, QualType b) {
   for (;;) {
     a = QualType_unqualified(QualType_canonical(a));
     b = QualType_unqualified(QualType_canonical(b));
-    if (QualType_kind(a) != TY_POINTER || QualType_kind(b) != TY_POINTER)
+    TypeKind ak = QualType_kind(a), bk = QualType_kind(b);
+    if (ak == TY_POINTER && bk == TY_POINTER) {
+      a = PointerType_pointee(a);
+      b = PointerType_pointee(b);
+    } else if (
+        ak == TY_ARRAY && bk == TY_ARRAY && ArrayType_bound(a) == ArrayType_bound(b) &&
+        ArrayType_size(a) == ArrayType_size(b) && ArrayType_bound(a) != ARRAY_BOUND_VARIABLE &&
+        ArrayType_bound(a) != ARRAY_BOUND_STAR) {
+      a = ArrayType_element(a);
+      b = ArrayType_element(b);
+    } else {
       return QualType_isSame(a, b);
-    a = PointerType_pointee(a);
-    b = PointerType_pointee(b);
+    }
   }
 }
 

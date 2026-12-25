@@ -71,28 +71,6 @@ static QualType unsignedForSign(Sema *s, QualType t) {
   return t;
 }
 
-/// \param t The type a pointer points to.
-/// \return its qualifiers as Clang takes them: of an array type, its innermost element's.
-static unsigned pointeeQuals(QualType t) {
-  while (QualType_kind(t) == TY_ARRAY)
-    t = ArrayType_element(t);
-  return QualType_quals(t);
-}
-
-/// \param a The type a pointer points to.
-/// \param b The type another pointer points to.
-/// \return whether they are compatible once their qualifiers are dropped (see pointeeQuals()).
-static bool compatibleUnqualified(QualType a, QualType b) {
-  while (QualType_kind(a) == TY_ARRAY && QualType_kind(b) == TY_ARRAY) {
-    if (ArrayType_bound(a) == ARRAY_BOUND_CONSTANT && ArrayType_bound(b) == ARRAY_BOUND_CONSTANT &&
-        ArrayType_size(a) != ArrayType_size(b))
-      return false;
-    a = ArrayType_element(a);
-    b = ArrayType_element(b);
-  }
-  return QualType_compatible(QualType_unqualified(a), QualType_unqualified(b));
-}
-
 /// Clang's checkPointerTypesForAssignment(): a pointer assigned to a pointer of another type.
 ///
 /// \param s The state.
@@ -101,7 +79,7 @@ static bool compatibleUnqualified(QualType a, QualType b) {
 /// \return the result.
 static AssignResult pointerAssignment(Sema *s, QualType lhs, QualType rhs) {
   QualType lp = PointerType_pointee(lhs), rp = PointerType_pointee(rhs);
-  unsigned lq = pointeeQuals(lp), rq = pointeeQuals(rp);
+  unsigned lq = QualType_elementQuals(lp), rq = QualType_elementQuals(rp);
   AssignResult result = ASSIGN_COMPATIBLE;
   // The type pointed to by the left one must have all the qualifiers of the right one's.
   if ((lq & rq) != rq)
@@ -112,7 +90,7 @@ static AssignResult pointerAssignment(Sema *s, QualType lhs, QualType rhs) {
   if (rk == TY_VOID)
     return lk == TY_FUNCTION ? ASSIGN_FUNCTION_VOID_POINTER : result;
   QualType lt = QualType_unqualified(lp), rt = QualType_unqualified(rp);
-  if (compatibleUnqualified(lp, rp))
+  if (QualType_compatibleUnqualified(lp, rp))
     return result;
   // Pointers to integer types that differ only in their sign.
   if (QualType_isSame(unsignedForSign(s, lt), unsignedForSign(s, rt)))
@@ -123,7 +101,7 @@ static AssignResult pointerAssignment(Sema *s, QualType lhs, QualType rhs) {
       lt = PointerType_pointee(lt);
       rt = PointerType_pointee(rt);
     }
-    if (QualType_isSame(QualType_unqualified(lt), QualType_unqualified(rt)))
+    if (QualType_isSameUnqualified(lt, rt))
       return ASSIGN_NESTED_QUALIFIERS;
   }
   if (lk == TY_FUNCTION && rk == TY_FUNCTION)
@@ -216,14 +194,14 @@ static bool atLeastAsQualified(unsigned a, unsigned b) {
 /// \param to A canonical type.
 /// \return whether it does.
 static bool convertsSimply(QualType from, QualType to) {
-  if (!atLeastAsQualified(QualType_quals(to), QualType_quals(from)))
+  if (!atLeastAsQualified(QualType_elementQuals(to), QualType_elementQuals(from)))
     return false;
   if (QualType_kind(from) == TY_POINTER && QualType_kind(to) == TY_POINTER) {
     from = PointerType_pointee(from);
     to = PointerType_pointee(to);
   }
-  return QualType_isSame(QualType_unqualified(from), QualType_unqualified(to)) &&
-      atLeastAsQualified(QualType_quals(to), QualType_quals(from));
+  return QualType_isSameUnqualified(from, to) &&
+      atLeastAsQualified(QualType_elementQuals(to), QualType_elementQuals(from));
 }
 
 /// Whether a value of type \p from converts implicitly to \p to as overload resolution in C sees

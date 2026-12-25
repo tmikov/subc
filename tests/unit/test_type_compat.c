@@ -202,6 +202,25 @@ static void testArrays(CompatFixture *f) {
   // Of arrays: the composite of the elements.
   expectComposite(
       &f->tt, arrayOf(f, iu, 2), arrayUnknown(f, arrayOf(f, intT, 3)), arrayOf(f, i3, 2));
+
+  // Once the qualifiers are dropped, those of the innermost elements too.
+  QualType c23 = QualType_withQuals(arrayOf(f, i3, 2), QUAL_CONST);
+  QualType vu3 = QualType_withQuals(arrayUnknown(f, i3), QUAL_VOLATILE);
+  expectCompatible(c23, vu3, false);
+  TEST_ASSERT(QualType_compatibleUnqualified(c23, vu3), "const int[2][3] and volatile int[][3]");
+  TEST_ASSERT(QualType_compatibleUnqualified(vu3, c23), "the other order");
+  TEST_ASSERT(!QualType_compatibleUnqualified(c23, arrayOf(f, i3, 3)), "another bound");
+  TEST_ASSERT(
+      !QualType_compatibleUnqualified(c23, arrayOf(f, arrayOf(f, intT, 4), 2)),
+      "another bound of the elements");
+  TEST_ASSERT(!QualType_compatibleUnqualified(c23, i3), "arrays of other dimensions");
+  TEST_ASSERT(
+      !QualType_compatibleUnqualified(
+          QualType_withQuals(i3, QUAL_CONST), arrayOf(f, builtin(f, TY_UINT), 3)),
+      "elements of other types");
+  TEST_ASSERT(
+      !QualType_compatibleUnqualified(ptr(f, QualType_withQuals(intT, QUAL_CONST)), ptr(f, intT)),
+      "the qualifiers of what a pointer points to stay");
 }
 
 /// Variable length arrays: compatible with any array of a compatible element; the composite
