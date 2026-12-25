@@ -19,3 +19,5 @@ Found in part 7 (the translation unit), 2026-12-22. After a failed `_Static_asse
 ## Log
 
 - 2026-12-22T08:32:50.615Z  Tzvetan Mikov <tmikov@gmail.com>  created
+- 2026-12-25T03:52:29.467Z  Tzvetan Mikov <tmikov@gmail.com>  comment
+    Measured 2026-12-25 at 88772db against Clang 18, x86-64 Linux. Still so, also after a cast: `_Static_assert(((_Complex double)1) == 2, "");`.
