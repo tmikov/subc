@@ -15,9 +15,12 @@ int array2 = sizeof(*pa = a2);
 int array3 = sizeof(aa[1] = a2);
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:27: error: cannot assign to lvalue with const-qualified data member 'a'{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-9]]:33: note: data member 'a' declared const here{{$}}
-int array4 = sizeof(a1 = (struct Array){1, {2}});
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:24: error: cannot assign to variable 'a1' with const-qualified data member 'a'{{$}}
+int array4 = sizeof((a1) = a2);
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:26: error: cannot assign to lvalue with const-qualified data member 'a'{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-12]]:33: note: data member 'a' declared const here{{$}}
+int array5 = sizeof(a1 = (struct Array){1, {2}});
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:24: error: cannot assign to variable 'a1' with const-qualified data member 'a'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-15]]:33: note: data member 'a' declared const here{{$}}
 struct Matrix { const int a[2][3]; volatile int b[2]; const volatile char c[1]; }; extern struct Matrix m1, m2;
 int matrix = sizeof(m1 = m2);
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:24: error: cannot assign to variable 'm1' with const-qualified data member 'a'{{$}}
@@ -44,12 +47,15 @@ int typedef3 = sizeof(t5 = t6);
 struct Outer { int n; struct Array in; }; extern struct Outer o1, o2;
 int nested1 = sizeof(o1 = o2);
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:25: error: cannot assign to variable 'o1' with nested const-qualified data member 'a'{{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-39]]:33: note: nested data member 'a' declared const here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-42]]:33: note: nested data member 'a' declared const here{{$}}
 int nested2 = sizeof(o1.in = o2.in);
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:28: error: cannot assign to non-static data member 'in' with const-qualified data member 'a'{{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-42]]:33: note: data member 'a' declared const here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-45]]:33: note: data member 'a' declared const here{{$}}
+int nested3 = sizeof((o1.in) = o2.in);
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:30: error: cannot assign to lvalue with const-qualified data member 'a'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-48]]:33: note: data member 'a' declared const here{{$}}
 struct Anonymous { struct { const int a[2]; }; union { int x; const char c[4]; }; }; extern struct Anonymous n1, n2;
-int nested3 = sizeof(n1 = n2);
+int nested4 = sizeof(n1 = n2);
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:25: error: cannot assign to variable 'n1' with nested const-qualified data member 'a'{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:39: note: nested data member 'a' declared const here{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-4]]:74: note: nested data member 'c' declared const here{{$}}

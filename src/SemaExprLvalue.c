@@ -266,13 +266,13 @@ static void endRecords(RecordQueue *q) {
 
 /// Clang's DiagnoseRecursiveConstFields(): an assignment to a structure or union that has a
 /// const-qualified member, at any depth: `cannot assign to variable 's' with const-qualified data
-/// member 'c'` (`non-static data member 'n'`, `lvalue`; `nested` for a member of a member), with
-/// the note `data member 'c' declared const here` at each such member. An array of const elements
-/// is const-qualified, but a member that is an array of structures is not looked into: after
-/// `struct I { const int x; }; struct T { struct I a[1]; } t, u;` Clang accepts `t = u`, and so
-/// does subc, though C11 6.3.2.1p1 looks into the elements and GCC refuses it. An atomic structure
-/// is not modifiable either then (C11 6.3.2.1p1), nor one with such an atomic member, as in GCC;
-/// Clang does not look into atomic types.
+/// member 'c'` (`non-static data member 'n'`; `lvalue` for anything else, a parenthesized name
+/// too; `nested` for a member of a member), with the note `data member 'c' declared const here` at
+/// each such member. An array of const elements is const-qualified, but a member that is an array
+/// of structures is not looked into: after `struct I { const int x; }; struct T { struct I a[1]; }
+/// t, u;` Clang accepts `t = u`, and so does subc, though C11 6.3.2.1p1 looks into the elements
+/// and GCC refuses it. An atomic structure is not modifiable either then (C11 6.3.2.1p1), nor one
+/// with such an atomic member, as in GCC; Clang does not look into atomic types.
 ///
 /// \param s The state.
 /// \param e The lvalue, of a structure or union type, atomic or not.
@@ -280,15 +280,14 @@ static void endRecords(RecordQueue *q) {
 static void diagnoseConstFields(Sema *s, const Expr *e, SMLoc loc) {
   ConstDiag d = {.count = 0};
   StringBuffer_init(&d.text);
-  const Expr *base = ignoreParenImpCasts(e);
   const char *what;
   const char *name = "";
-  if (base->kind == EXPR_MEMBER) {
+  if (e->kind == EXPR_MEMBER) {
     what = "cannot assign to non-static data member '%s' with %sconst-qualified data member '%s'";
-    name = memberName(accessedMember(base));
-  } else if (base->kind == EXPR_DECL_REF) {
+    name = memberName(accessedMember(e));
+  } else if (e->kind == EXPR_DECL_REF) {
     what = "cannot assign to variable '%s' with %sconst-qualified data member '%s'";
-    name = Decl_name(base->u.declRef.decl);
+    name = Decl_name(e->u.declRef.decl);
   } else {
     what = "cannot assign to lvalue%s with %sconst-qualified data member '%s'";
   }
