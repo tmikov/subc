@@ -301,6 +301,21 @@ bool Sema_evaluateConstant(Sema *s, const Expr *e, ConstValue *out) {
   return true;
 }
 
+bool Sema_foldsToFalse(Sema *s, const Expr *e) {
+  QualType t = QualType_valueType(e->type);
+  if (!QualType_isArithmeticType(t) && QualType_kind(t) != TY_POINTER)
+    return false;
+  // The flags of the nodes known to have no value (see Evaluation::quiet) do not hold here.
+  Evaluation ev;
+  NodeResult r;
+  SemaConst_start(&ev, s);
+  ev.ignoreSideEffects = true;
+  SemaConst_evaluate(&ev, e, &r);
+  s->evalOverflows_.used = 0;
+  bool truth;
+  return SemaConst_truth(&r, &truth) && !truth;
+}
+
 bool Sema_isIntegerConstantExpr(Sema *s, const Expr *e, ConstValue *out) {
   if (Expr_hasFlag(e, EXPR_FLAG_NEVER_CONSTANT) || Expr_hasFlag(e, EXPR_FLAG_NOT_ICE))
     return false;
@@ -374,6 +389,8 @@ bool Sema_checkStaticInitializer(Sema *s, const Expr *init) {
         read = e;
         // fall through
       case CAST_NOOP:
+      case CAST_ATOMIC_TO_NON_ATOMIC:
+      case CAST_NON_ATOMIC_TO_ATOMIC:
       case CAST_TO_UNION:
       case CAST_NULL_TO_POINTER:
         e = e->u.cast.operand;
@@ -414,7 +431,8 @@ const Expr *SemaConst_copiedLvalue(const Expr *e) {
       return NULL;
     if (e->u.cast.castKind == CAST_LVALUE_TO_RVALUE)
       return e->u.cast.operand;
-    if (e->u.cast.castKind != CAST_NOOP)
+    if (e->u.cast.castKind != CAST_NOOP && e->u.cast.castKind != CAST_ATOMIC_TO_NON_ATOMIC &&
+        e->u.cast.castKind != CAST_NON_ATOMIC_TO_ATOMIC)
       return NULL;
     e = e->u.cast.operand;
   }
@@ -426,8 +444,7 @@ const Expr *SemaConst_copiedLvalue(const Expr *e) {
 ///   lvalue converted), the address of that object, a constant one, in the compilation's arena;
 ///   NULL otherwise (see Init::source).
 static const ConstAddress *sourceObject(Sema *s, const Init *leaf) {
-  TypeKind k = QualType_kind(leaf->type);
-  if (k != TY_STRUCT && k != TY_UNION && k != TY_ARRAY)
+  if (!SemaConst_isAggregate(QualType_valueType(leaf->type)))
     return NULL;
   const Expr *lvalue = SemaConst_copiedLvalue(leaf->u.expr);
   if (!lvalue)
@@ -505,6 +522,11 @@ bool Sema_checkStaticInit(Sema *s, Init *init, bool cacheValues) {
       GrowableBuffer_append(&work, kids, sizeof(kids));
       break;
     }
+    case INIT_ATOMIC: {
+      Pending value = {n->u.atomic.value, NULL};
+      GrowableBuffer_append(&work, &value, sizeof(value));
+      break;
+    }
     case INIT_LIST: {
       TypeKind k = QualType_kind(n->type);
       bool record = k == TY_STRUCT || k == TY_UNION;
@@ -576,6 +598,9 @@ static bool allLeavesConstant(const Init *init) {
     case INIT_UPDATE:
       constant = false;
       break;
+    case INIT_ATOMIC:
+      GrowableBuffer_append(&work, &cur->u.atomic.value, sizeof(const Init *));
+      break;
     case INIT_LIST:
       for (uint64_t i = 0; i < Init_entryCount(cur); ++i) {
         const Init *slot = Init_entry(cur, i, NULL, NULL);
@@ -611,6 +636,8 @@ SMLoc Sema_firstUpdate(const Init *init) {
     }
     if (cur->kind == INIT_UPDATE) {
       loc = cur->range.start;
+    } else if (cur->kind == INIT_ATOMIC) {
+      GrowableBuffer_append(&work, &cur->u.atomic.value, sizeof(const Init *));
     } else if (cur->kind == INIT_LIST) {
       for (uint64_t e = Init_entryCount(cur); e-- > 0;) {
         uint64_t i;
@@ -626,20 +653,20 @@ SMLoc Sema_firstUpdate(const Init *init) {
 }
 
 void Sema_cacheConstantObject(Sema *s, Decl *decl) {
-  const Init *init = decl->u.var.init;
+  const Init *init = Init_valueNode(decl->u.var.init);
   decl->u.var.constStatus = VAR_CONST_NONE;
   if (!init || decl->invalid || !QualType_hasElementQual(decl->type, QUAL_CONST))
     return;
-  TypeKind k = QualType_kind(decl->type);
-  if (k == TY_ARRAY || k == TY_STRUCT || k == TY_UNION) {
+  QualType type = QualType_valueType(decl->type);
+  if (SemaConst_isAggregate(type)) {
     // The values of the leaves were kept by the check of the initializer.
     decl->u.var.constStatus = allLeavesConstant(init) ? VAR_CONST_VALUE : VAR_CONST_NOT_CONSTANT;
     return;
   }
   ConstValue v;
-  if (init->kind == INIT_LIST && k == TY_COMPLEX) {
+  if (init->kind == INIT_LIST && QualType_kind(type) == TY_COMPLEX) {
     // The parts' values were kept by the check of the initializer.
-    if (!SemaConst_complexOfList(s->types, init, QualType_unqualified(decl->type), &v)) {
+    if (!SemaConst_complexOfList(s->types, init, type, &v)) {
       decl->u.var.constStatus = VAR_CONST_NOT_CONSTANT;
       return;
     }
@@ -648,7 +675,7 @@ void Sema_cacheConstantObject(Sema *s, Decl *decl) {
     // A scalar in braces.
     init = Init_slot(init, 0);
     if (!init)
-      SemaConst_zeroValue(s->types, QualType_unqualified(decl->type), &v);
+      SemaConst_zeroValue(s->types, type, &v);
   }
   if (init && (init->kind != INIT_EXPR || !evaluateRvalue(s, init->u.expr, &v))) {
     decl->u.var.constStatus = VAR_CONST_NOT_CONSTANT;
@@ -662,13 +689,20 @@ void Sema_cacheConstantObject(Sema *s, Decl *decl) {
 
 /// \param e An expression.
 /// \return the first node under \p e, \p e included, that is neither a parenthesized expression
-///   nor a cast or an implicit conversion (Clang's IgnoreParenCasts()).
+///   nor a cast or an implicit conversion, `__extension__`, or a `_Generic` or
+///   `__builtin_choose_expr`, which are what they select (Clang's IgnoreParenCasts()).
 static const Expr *ignoreParenCasts(const Expr *e) {
   for (;;) {
     if (e->kind == EXPR_PAREN)
       e = e->u.paren.sub;
     else if (e->kind == EXPR_CAST || e->kind == EXPR_IMPLICIT_CAST)
       e = e->u.cast.operand;
+    else if (e->kind == EXPR_UNARY && e->u.unary.op == EXPR_OP_EXTENSION)
+      e = e->u.unary.operand;
+    else if (e->kind == EXPR_GENERIC)
+      e = e->u.generic.assocs[e->u.generic.selected].expr;
+    else if (e->kind == EXPR_CHOOSE)
+      e = e->u.choose.chooseLhs ? e->u.choose.lhs : e->u.choose.rhs;
     else
       return e;
   }
@@ -692,7 +726,11 @@ void Sema_checkIntOverflow(Sema *s, const Expr *e) {
       SemaConst_reportOverflows(s);
       s->evalOverflows_.used = 0;
     } else if (cur->kind == EXPR_CALL) {
-      for (unsigned i = cur->u.call.argCount; i-- > 0;)
+      // Not the operands of an AtomicExpr; the arguments of a call, the last first.
+      const Decl *builtin = Expr_builtinCallee(cur);
+      if (builtin && Sema_isAtomicOperation(builtin))
+        continue;
+      for (unsigned i = 0; i < cur->u.call.argCount; ++i)
         GrowableBuffer_append(&work, &cur->u.call.args[i], sizeof(const Expr *));
     } else if (cur->kind == EXPR_SUBSCRIPT) {
       const Expr *index = cur->u.subscript.swapped ? cur->u.subscript.lhs : cur->u.subscript.rhs;
@@ -762,6 +800,12 @@ void Sema_checkIntOverflowInit(Sema *s, const Init *init) {
           {base, Init_isShared(base), Init_isShared(base), 0},
           {updater, Init_isShared(updater), Init_isShared(updater), 0}};
       GrowableBuffer_append(&work, kids, sizeof(kids));
+      break;
+    }
+    case INIT_ATOMIC: {
+      const Init *value = cur->u.atomic.value;
+      Item kid = {value, Init_isShared(value), Init_isShared(value), 0};
+      GrowableBuffer_append(&work, &kid, sizeof(kid));
       break;
     }
     case INIT_LIST:

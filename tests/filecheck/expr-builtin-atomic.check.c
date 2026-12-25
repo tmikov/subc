@@ -98,7 +98,7 @@ __typeof__(__sync_fetch_and_add(dp)) f9;
 __typeof__(__sync_val_compare_and_swap(ip, 1)) f10;
 __typeof__(__sync_lock_release()) f11;
 
-// __c11_atomic_*: subc has no _Atomic type.
+// __c11_atomic_* without a pointer to an atomic type.
 __typeof__(__c11_atomic_load(ip, 0)) c1;
 __typeof__(__c11_atomic_load(1, 0)) c2;
 __typeof__(__c11_atomic_load(ip)) c3;

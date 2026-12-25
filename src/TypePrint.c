@@ -183,7 +183,8 @@ static void printName(Printer *p, const Type *t, StringBuffer *out) {
 
 /// Append \p t to \p out as the type of the declarator \p decl, inside out: a pointer (`*`) or a
 /// block pointer (`^`) adds to the front of the declarator, an array or a function to its end,
-/// until a named type ends it.
+/// until a named type ends it. An atomic type is a name, `_Atomic(T)`, whose T is printed in the
+/// same way with a declarator of its own, as written also where Printer::desugar is set.
 ///
 /// \param p The printer.
 /// \param t The type.
@@ -232,7 +233,25 @@ static void printVariableBound(const Printer *p, const Type *a, StringBuffer *de
   StringBuffer_pushBack(decl, ']');
 }
 
+/// Append the declarator \p decl to \p out, after the name of a type.
+///
+/// \param decl The declarator; empty for none.
+/// \param out Receives the text.
+static void printDeclarator(const StringBuffer *decl, StringBuffer *out) {
+  if (!decl->length)
+    return;
+  if (decl->data[0] != '[')
+    StringBuffer_pushBack(out, ' ');
+  StringBuffer_appendStringBuffer(out, decl);
+}
+
 static void printType(Printer *p, QualType t, StringBuffer *decl, StringBuffer *out) {
+  // What follows the types wrapped by the atomic types met so far, the innermost's first, held
+  // backwards: each atomic type adds to the end, so a deep type takes linear time here, and no
+  // recursion.
+  StringBuffer rest;
+  StringBuffer_init(&rest);
+  bool desugar = p->desugar;
   for (;;) {
     t = printedType(p, t, true);
     switch (t.type->kind) {
@@ -270,17 +289,34 @@ static void printType(Printer *p, QualType t, StringBuffer *decl, StringBuffer *
       printParams(p, t.type, decl);
       t = t.type->u.function.ret;
       continue;
+    case TY_ATOMIC: {
+      if (t.quals) {
+        printQuals(t.quals, out);
+        StringBuffer_pushBack(out, ' ');
+      }
+      StringBuffer_append(out, "_Atomic(");
+      StringBuffer after;
+      StringBuffer_initFromCString(&after, ")");
+      printDeclarator(decl, &after);
+      for (size_t i = after.length; i-- > 0;)
+        StringBuffer_pushBack(&rest, after.data[i]);
+      StringBuffer_done(&after);
+      StringBuffer_clear(decl);
+      p->desugar = false;
+      t = t.type->u.atomic.value;
+      continue;
+    }
     default:
       if (t.quals) {
         printQuals(t.quals, out);
         StringBuffer_pushBack(out, ' ');
       }
       printName(p, t.type, out);
-      if (decl->length) {
-        if (decl->data[0] != '[')
-          StringBuffer_pushBack(out, ' ');
-        StringBuffer_appendStringBuffer(out, decl);
-      }
+      printDeclarator(decl, out);
+      for (size_t i = rest.length; i-- > 0;)
+        StringBuffer_pushBack(out, rest.data[i]);
+      StringBuffer_done(&rest);
+      p->desugar = desugar;
       return;
     }
   }

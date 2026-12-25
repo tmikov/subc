@@ -43,7 +43,6 @@ b c\
 // CHECK-NEXT: {{^}}#define Y a b{{$}}
 // CHECK-NEXT: {{^}}#define Z(x) %:x x%:%:x{{$}}
 // CHECK-NEXT: {{^}}#define __STDC_HOSTED__ 1{{$}}
-// CHECK-NEXT: {{^}}#define __STDC_NO_ATOMICS__ 1{{$}}
 // CHECK-NEXT: {{^}}#define __STDC_UTF_16__ 1{{$}}
 // CHECK-NEXT: {{^}}#define __STDC_UTF_32__ 1{{$}}
 // CHECK-NEXT: {{^}}#define __STDC_VERSION__ 201112L{{$}}
@@ -51,10 +50,10 @@ b c\
 // CHECK-NEXT: {{^}}END{{$}}
 
 // The macros of a target are the ones of <built-in>.
-// CHECK-NEXT: {{^}}x86_64 108{{$}}
+// CHECK-NEXT: {{^}}x86_64 140{{$}}
 // CHECK-NEXT: {{^}}#define __SIZE_TYPE__ long unsigned int{{$}}
 // CHECK-NEXT: {{^}}#define __x86_64__ 1{{$}}
-// CHECK-NEXT: {{^}}aarch64 107{{$}}
+// CHECK-NEXT: {{^}}aarch64 139{{$}}
 // CHECK-NEXT: {{^}}#define __CHAR_UNSIGNED__ 1{{$}}
 // CHECK-NEXT: {{^}}#define __aarch64__ 1{{$}}
 
@@ -67,7 +66,7 @@ b c\
 #pragma tail A
 tail
 // CHECK-NEXT: {{^}}STDOUT{{$}}
-// CHECK-NEXT: {{^}}23 23{{$}}
+// CHECK-NEXT: {{^}}22 22{{$}}
 // CHECK-NEXT: {{^}}STDERR{{$}}
 // CHECK-NEXT: {{^}}tok PRAGMA   at {{.*}}driver-dM.check.c: {{ *}}[[@LINE-5]]:  2: 'pragma'{{$}}
 // CHECK-NEXT: {{^}}tok IDENT    at {{.*}}driver-dM.check.c: {{ *}}[[@LINE-6]]:  9: 'tail'{{$}}

@@ -35,17 +35,8 @@ parseTypeName(Parser *p, QualType *type, SMLoc *typeLoc, SMLoc *tagLoc) {
     if (ds->tagDefinition && ds->tagDecl)
       *tagLoc = ds->tagDecl->ident ? ds->tagDecl->nameRange.start : ds->typeLoc;
   }
-  if (typeLoc) {
-    // The first of the specifiers that are not qualifiers.
-    const DeclSpec *ds = &tn->ds;
-    SMLoc locs[4] = {ds->typeLoc, ds->widthLoc, ds->signLoc, ds->complexLoc};
-    SMLoc first = NULL;
-    for (unsigned i = 0; i < 4; ++i) {
-      if (locs[i] && (!first || locs[i] < first))
-        first = locs[i];
-    }
-    *typeLoc = first ? first : ds->range.start;
-  }
+  if (typeLoc)
+    *typeLoc = DeclSpec_typeLoc(&tn->ds);
   bool ok = Parser_endTypeName(p, tn, type);
   FixedSizePool_free(&p->frames_, tn);
   return ok;

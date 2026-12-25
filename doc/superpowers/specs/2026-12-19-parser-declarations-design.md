@@ -104,7 +104,7 @@ meets them in the system headers: in stage 1, the extensions specified in goal 6
   atomic types; `_Atomic` (as a qualifier or as a specifier) is parsed and reported as not
   supported. GCC and Clang lay out some atomic types differently on Linux (`_Atomic struct {
   char a[3]; }`: size 3 and alignment 1 with GCC 13, 4 and 4 with Clang 18), a question for the
-  stage that adds atomics.
+  stage that adds atomics. That is stage 1.5, `2026-12-24-parser-atomics-design.md`.
 - GNU extensions the system headers do not need; GCC compatibility in general; C23; C++;
   Objective-C; block literals and the Blocks runtime (`__block`, captures, `Block_layout`),
   and `__BLOCKS__` (see "Blocks and `_Float16`").

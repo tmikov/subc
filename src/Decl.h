@@ -384,6 +384,7 @@ void Decl_setParams(
 /// \param tt The compilation's types (must not be NULL).
 /// \param written The type as written.
 /// \param bracketQuals The qualifiers (QUAL_*) written in the brackets of an array; 0 otherwise.
+/// \param bracketAtomic Whether `_Atomic` is written in the brackets of an array.
 /// \param bracketStatic Whether `static` is written in the brackets of an array.
 /// \param bound The expression of the bound of an array, or NULL.
 void Decl_setParamType(
@@ -391,6 +392,7 @@ void Decl_setParamType(
     TypeTable *tt,
     QualType written,
     unsigned bracketQuals,
+    bool bracketAtomic,
     bool bracketStatic,
     struct Expr *bound);
 

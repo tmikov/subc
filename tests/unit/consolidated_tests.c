@@ -47,6 +47,8 @@ extern int test_token_stream_main(void);
 extern int test_token_stream_api_main(void);
 extern int test_type_main(void);
 extern int test_type_compat_main(void);
+extern int test_type_atomic_main(void);
+extern int test_type_atomic_layout_main(void);
 extern int test_decl_main(void);
 extern int test_scope_main(void);
 extern int test_sema_types_main(void);
@@ -56,6 +58,7 @@ extern int test_attr_main(void);
 extern int test_parse_expr_main(void);
 extern int test_parse_expr_warn_main(void);
 extern int test_parse_expr_forms_main(void);
+extern int test_parse_atomic_main(void);
 extern int test_sema_const_main(void);
 extern int test_type_arith_main(void);
 extern int test_int128_main(void);
@@ -64,6 +67,7 @@ extern int test_const_cases_main(void);
 extern int test_const_float_main(void);
 extern int test_const_complex_main(void);
 extern int test_const_address_main(void);
+extern int test_sema_atomic_main(void);
 extern int test_sema_init_main(void);
 extern int test_decl_dump_main(void);
 extern int test_layout_assert_main(void);
@@ -136,6 +140,8 @@ static Test tests[] = {
     {"token_stream_api", test_token_stream_api_main},
     {"type_table", test_type_main},
     {"type_compat", test_type_compat_main},
+    {"type_atomic", test_type_atomic_main},
+    {"type_atomic_layout", test_type_atomic_layout_main},
     {"decl", test_decl_main},
     {"scope", test_scope_main},
     {"sema_types", test_sema_types_main},
@@ -145,6 +151,7 @@ static Test tests[] = {
     {"parse_expr", test_parse_expr_main},
     {"parse_expr_warn", test_parse_expr_warn_main},
     {"parse_expr_forms", test_parse_expr_forms_main},
+    {"parse_atomic", test_parse_atomic_main},
     {"sema_const", test_sema_const_main},
     {"type_arith", test_type_arith_main},
     {"int128", test_int128_main},
@@ -153,6 +160,7 @@ static Test tests[] = {
     {"const_float", test_const_float_main},
     {"const_complex", test_const_complex_main},
     {"const_address", test_const_address_main},
+    {"sema_atomic", test_sema_atomic_main},
     {"sema_init", test_sema_init_main},
     {"decl_dump", test_decl_dump_main},
     {"layout_assert", test_layout_assert_main},

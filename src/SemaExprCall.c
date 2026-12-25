@@ -207,13 +207,14 @@ static bool isStringToCharPointer(const Expr *arg, QualType param) {
 /// \param arg The argument, converted (see Sema_defaultConversion()).
 /// \param param The parameter's type.
 /// \return the implicit conversion of \p arg to \p param (Clang's IsStandardConversion() in an
-///   overload resolution in C).
+///   overload resolution in C); to an atomic type, that to the type it holds, as in Clang's
+///   tryAtomicConversion().
 static ArgConversion argConversion(Sema *s, const Expr *arg, QualType param) {
   ArgConversion c;
   memset(&c, 0, sizeof(c));
   c.rank = RANK_NONE;
   QualType a = QualType_unqualified(QualType_canonical(arg->type));
-  QualType p = QualType_unqualified(QualType_canonical(param));
+  QualType p = QualType_unqualified(QualType_canonical(QualType_valueType(param)));
   c.middle = a;
   c.target = p;
   TypeKind ak = QualType_kind(a), pk = QualType_kind(p);
@@ -467,6 +468,9 @@ notViableNote(Sema *s, StringBuffer *out, const Candidate *c, Expr *const *args,
   if (c->failure == FAIL_CONVERSION) {
     const Expr *arg = args[c->badArg];
     QualType from = arg->type, to = FunctionType_param(fn, c->badArg);
+    // Clang names the type of an atomic object, before its value is read.
+    if (arg->kind == EXPR_IMPLICIT_CAST && arg->u.cast.castKind == CAST_ATOMIC_TO_NON_ATOMIC)
+      from = arg->u.cast.operand->type;
     QualType pointee = QualType_kind(from) == TY_POINTER ? PointerType_pointee(from) : from;
     bool incomplete = QualType_kind(pointee) == TY_VOID || !QualType_isComplete(pointee);
     StringBuffer_append(
@@ -841,7 +845,7 @@ static const Decl *calleeDecl(const Expr *callee) {
 /// or not.
 ///
 /// \param s The state.
-/// \param ret The return type, as written.
+/// \param ret The type of the value of the call.
 /// \param loc The start of the callee.
 /// \param fn The function the call names (see calleeDecl()), or NULL.
 /// \return false after the error.
@@ -918,7 +922,9 @@ Expr *Sema_actOnCall(
     return NULL;
   }
   QualType fnType = block ? BlockPointerType_pointee(ct) : Sema_pointee(s, ct);
-  QualType ret = QualType_unqualified(FunctionType_returnAsWritten(fnType));
+  // The value of the call has no atomic type (C17 6.7.6.3p5): that of a function that returns one
+  // has the type it holds.
+  QualType ret = QualType_valueType(FunctionType_returnAsWritten(fnType));
   if (Sema_isCustomBuiltin(builtin)) {
     if (!Sema_checkCustomBuiltinCall(s, builtin, callee, args, count, rparen.start))
       return NULL;

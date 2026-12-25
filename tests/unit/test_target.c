@@ -19,6 +19,12 @@
 /// The predefined macros of x86_64-linux-gnu, sorted.
 static const char *const s_x86_64Lines[] = {
     "#define _LP64 1",
+    "#define __ATOMIC_ACQUIRE 2",
+    "#define __ATOMIC_ACQ_REL 4",
+    "#define __ATOMIC_CONSUME 1",
+    "#define __ATOMIC_RELAXED 0",
+    "#define __ATOMIC_RELEASE 3",
+    "#define __ATOMIC_SEQ_CST 5",
     "#define __BYTE_ORDER__ __ORDER_LITTLE_ENDIAN__",
     "#define __CHAR16_TYPE__ unsigned short",
     "#define __CHAR32_TYPE__ unsigned int",
@@ -51,6 +57,16 @@ static const char *const s_x86_64Lines[] = {
     "#define __FLT_MIN_EXP__ (-125)",
     "#define __FLT_MIN__ 1.17549435e-38F",
     "#define __FLT_RADIX__ 2",
+    "#define __GCC_ATOMIC_BOOL_LOCK_FREE 2",
+    "#define __GCC_ATOMIC_CHAR16_T_LOCK_FREE 2",
+    "#define __GCC_ATOMIC_CHAR32_T_LOCK_FREE 2",
+    "#define __GCC_ATOMIC_CHAR_LOCK_FREE 2",
+    "#define __GCC_ATOMIC_INT_LOCK_FREE 2",
+    "#define __GCC_ATOMIC_LLONG_LOCK_FREE 2",
+    "#define __GCC_ATOMIC_LONG_LOCK_FREE 2",
+    "#define __GCC_ATOMIC_POINTER_LOCK_FREE 2",
+    "#define __GCC_ATOMIC_SHORT_LOCK_FREE 2",
+    "#define __GCC_ATOMIC_WCHAR_T_LOCK_FREE 2",
     "#define __INT16_MAX__ 32767",
     "#define __INT16_TYPE__ short",
     "#define __INT32_MAX__ 2147483647",
@@ -63,6 +79,14 @@ static const char *const s_x86_64Lines[] = {
     "#define __INTMAX_TYPE__ long int",
     "#define __INTPTR_MAX__ 9223372036854775807L",
     "#define __INTPTR_TYPE__ long int",
+    "#define __INT_FAST16_TYPE__ long int",
+    "#define __INT_FAST32_TYPE__ long int",
+    "#define __INT_FAST64_TYPE__ long int",
+    "#define __INT_FAST8_TYPE__ signed char",
+    "#define __INT_LEAST16_TYPE__ short",
+    "#define __INT_LEAST32_TYPE__ int",
+    "#define __INT_LEAST64_TYPE__ long int",
+    "#define __INT_LEAST8_TYPE__ signed char",
     "#define __INT_MAX__ 2147483647",
     "#define __LDBL_DECIMAL_DIG__ 21",
     "#define __LDBL_DENORM_MIN__ 3.64519953188247460253e-4951L",
@@ -112,6 +136,14 @@ static const char *const s_x86_64Lines[] = {
     "#define __UINTMAX_TYPE__ long unsigned int",
     "#define __UINTPTR_MAX__ 18446744073709551615UL",
     "#define __UINTPTR_TYPE__ long unsigned int",
+    "#define __UINT_FAST16_TYPE__ long unsigned int",
+    "#define __UINT_FAST32_TYPE__ long unsigned int",
+    "#define __UINT_FAST64_TYPE__ long unsigned int",
+    "#define __UINT_FAST8_TYPE__ unsigned char",
+    "#define __UINT_LEAST16_TYPE__ unsigned short",
+    "#define __UINT_LEAST32_TYPE__ unsigned int",
+    "#define __UINT_LEAST64_TYPE__ long unsigned int",
+    "#define __UINT_LEAST8_TYPE__ unsigned char",
     "#define __WCHAR_MAX__ 2147483647",
     "#define __WCHAR_MIN__ (-__WCHAR_MAX__ - 1)",
     "#define __WCHAR_TYPE__ int",
@@ -132,6 +164,12 @@ static const char *const s_x86_64Lines[] = {
 static const char *const s_aarch64Lines[] = {
     "#define _LP64 1",
     "#define __AARCH64EL__ 1",
+    "#define __ATOMIC_ACQUIRE 2",
+    "#define __ATOMIC_ACQ_REL 4",
+    "#define __ATOMIC_CONSUME 1",
+    "#define __ATOMIC_RELAXED 0",
+    "#define __ATOMIC_RELEASE 3",
+    "#define __ATOMIC_SEQ_CST 5",
     "#define __BYTE_ORDER__ __ORDER_LITTLE_ENDIAN__",
     "#define __CHAR16_TYPE__ unsigned short",
     "#define __CHAR32_TYPE__ unsigned int",
@@ -165,6 +203,16 @@ static const char *const s_aarch64Lines[] = {
     "#define __FLT_MIN_EXP__ (-125)",
     "#define __FLT_MIN__ 1.17549435e-38F",
     "#define __FLT_RADIX__ 2",
+    "#define __GCC_ATOMIC_BOOL_LOCK_FREE 2",
+    "#define __GCC_ATOMIC_CHAR16_T_LOCK_FREE 2",
+    "#define __GCC_ATOMIC_CHAR32_T_LOCK_FREE 2",
+    "#define __GCC_ATOMIC_CHAR_LOCK_FREE 2",
+    "#define __GCC_ATOMIC_INT_LOCK_FREE 2",
+    "#define __GCC_ATOMIC_LLONG_LOCK_FREE 2",
+    "#define __GCC_ATOMIC_LONG_LOCK_FREE 2",
+    "#define __GCC_ATOMIC_POINTER_LOCK_FREE 2",
+    "#define __GCC_ATOMIC_SHORT_LOCK_FREE 2",
+    "#define __GCC_ATOMIC_WCHAR_T_LOCK_FREE 2",
     "#define __INT16_MAX__ 32767",
     "#define __INT16_TYPE__ short",
     "#define __INT32_MAX__ 2147483647",
@@ -177,6 +225,14 @@ static const char *const s_aarch64Lines[] = {
     "#define __INTMAX_TYPE__ long int",
     "#define __INTPTR_MAX__ 9223372036854775807L",
     "#define __INTPTR_TYPE__ long int",
+    "#define __INT_FAST16_TYPE__ long int",
+    "#define __INT_FAST32_TYPE__ long int",
+    "#define __INT_FAST64_TYPE__ long int",
+    "#define __INT_FAST8_TYPE__ signed char",
+    "#define __INT_LEAST16_TYPE__ short",
+    "#define __INT_LEAST32_TYPE__ int",
+    "#define __INT_LEAST64_TYPE__ long int",
+    "#define __INT_LEAST8_TYPE__ signed char",
     "#define __INT_MAX__ 2147483647",
     "#define __LDBL_DECIMAL_DIG__ 36",
     "#define __LDBL_DENORM_MIN__ 6.47517511943802511092443895822764655e-4966L",
@@ -226,6 +282,14 @@ static const char *const s_aarch64Lines[] = {
     "#define __UINTMAX_TYPE__ long unsigned int",
     "#define __UINTPTR_MAX__ 18446744073709551615UL",
     "#define __UINTPTR_TYPE__ long unsigned int",
+    "#define __UINT_FAST16_TYPE__ long unsigned int",
+    "#define __UINT_FAST32_TYPE__ long unsigned int",
+    "#define __UINT_FAST64_TYPE__ long unsigned int",
+    "#define __UINT_FAST8_TYPE__ unsigned char",
+    "#define __UINT_LEAST16_TYPE__ unsigned short",
+    "#define __UINT_LEAST32_TYPE__ unsigned int",
+    "#define __UINT_LEAST64_TYPE__ long unsigned int",
+    "#define __UINT_LEAST8_TYPE__ unsigned char",
     "#define __WCHAR_MAX__ 4294967295U",
     "#define __WCHAR_MIN__ 0U",
     "#define __WCHAR_TYPE__ unsigned int",
@@ -245,6 +309,12 @@ static const char *const s_arm64MacosLines[] = {
     "#define __AARCH64EL__ 1",
     "#define __APPLE_CC__ 6000",
     "#define __APPLE__ 1",
+    "#define __ATOMIC_ACQUIRE 2",
+    "#define __ATOMIC_ACQ_REL 4",
+    "#define __ATOMIC_CONSUME 1",
+    "#define __ATOMIC_RELAXED 0",
+    "#define __ATOMIC_RELEASE 3",
+    "#define __ATOMIC_SEQ_CST 5",
     "#define __BYTE_ORDER__ __ORDER_LITTLE_ENDIAN__",
     "#define __CHAR16_TYPE__ unsigned short",
     "#define __CHAR32_TYPE__ unsigned int",
@@ -278,6 +348,16 @@ static const char *const s_arm64MacosLines[] = {
     "#define __FLT_MIN_EXP__ (-125)",
     "#define __FLT_MIN__ 1.17549435e-38F",
     "#define __FLT_RADIX__ 2",
+    "#define __GCC_ATOMIC_BOOL_LOCK_FREE 2",
+    "#define __GCC_ATOMIC_CHAR16_T_LOCK_FREE 2",
+    "#define __GCC_ATOMIC_CHAR32_T_LOCK_FREE 2",
+    "#define __GCC_ATOMIC_CHAR_LOCK_FREE 2",
+    "#define __GCC_ATOMIC_INT_LOCK_FREE 2",
+    "#define __GCC_ATOMIC_LLONG_LOCK_FREE 2",
+    "#define __GCC_ATOMIC_LONG_LOCK_FREE 2",
+    "#define __GCC_ATOMIC_POINTER_LOCK_FREE 2",
+    "#define __GCC_ATOMIC_SHORT_LOCK_FREE 2",
+    "#define __GCC_ATOMIC_WCHAR_T_LOCK_FREE 2",
     "#define __GNUC_MINOR__ 2",
     "#define __GNUC_PATCHLEVEL__ 1",
     "#define __GNUC_STDC_INLINE__ 1",
@@ -294,6 +374,14 @@ static const char *const s_arm64MacosLines[] = {
     "#define __INTMAX_TYPE__ long int",
     "#define __INTPTR_MAX__ 9223372036854775807L",
     "#define __INTPTR_TYPE__ long int",
+    "#define __INT_FAST16_TYPE__ short",
+    "#define __INT_FAST32_TYPE__ int",
+    "#define __INT_FAST64_TYPE__ long long int",
+    "#define __INT_FAST8_TYPE__ signed char",
+    "#define __INT_LEAST16_TYPE__ short",
+    "#define __INT_LEAST32_TYPE__ int",
+    "#define __INT_LEAST64_TYPE__ long long int",
+    "#define __INT_LEAST8_TYPE__ signed char",
     "#define __INT_MAX__ 2147483647",
     "#define __LDBL_DECIMAL_DIG__ 17",
     "#define __LDBL_DENORM_MIN__ 4.9406564584124654e-324L",
@@ -346,6 +434,14 @@ static const char *const s_arm64MacosLines[] = {
     "#define __UINTMAX_TYPE__ long unsigned int",
     "#define __UINTPTR_MAX__ 18446744073709551615UL",
     "#define __UINTPTR_TYPE__ long unsigned int",
+    "#define __UINT_FAST16_TYPE__ unsigned short",
+    "#define __UINT_FAST32_TYPE__ unsigned int",
+    "#define __UINT_FAST64_TYPE__ long long unsigned int",
+    "#define __UINT_FAST8_TYPE__ unsigned char",
+    "#define __UINT_LEAST16_TYPE__ unsigned short",
+    "#define __UINT_LEAST32_TYPE__ unsigned int",
+    "#define __UINT_LEAST64_TYPE__ long long unsigned int",
+    "#define __UINT_LEAST8_TYPE__ unsigned char",
     "#define __WCHAR_MAX__ 2147483647",
     "#define __WCHAR_MIN__ (-__WCHAR_MAX__ - 1)",
     "#define __WCHAR_TYPE__ int",
@@ -361,6 +457,12 @@ static const char *const s_x86_64MacosLines[] = {
     "#define _LP64 1",
     "#define __APPLE_CC__ 6000",
     "#define __APPLE__ 1",
+    "#define __ATOMIC_ACQUIRE 2",
+    "#define __ATOMIC_ACQ_REL 4",
+    "#define __ATOMIC_CONSUME 1",
+    "#define __ATOMIC_RELAXED 0",
+    "#define __ATOMIC_RELEASE 3",
+    "#define __ATOMIC_SEQ_CST 5",
     "#define __BYTE_ORDER__ __ORDER_LITTLE_ENDIAN__",
     "#define __CHAR16_TYPE__ unsigned short",
     "#define __CHAR32_TYPE__ unsigned int",
@@ -394,6 +496,16 @@ static const char *const s_x86_64MacosLines[] = {
     "#define __FLT_MIN_EXP__ (-125)",
     "#define __FLT_MIN__ 1.17549435e-38F",
     "#define __FLT_RADIX__ 2",
+    "#define __GCC_ATOMIC_BOOL_LOCK_FREE 2",
+    "#define __GCC_ATOMIC_CHAR16_T_LOCK_FREE 2",
+    "#define __GCC_ATOMIC_CHAR32_T_LOCK_FREE 2",
+    "#define __GCC_ATOMIC_CHAR_LOCK_FREE 2",
+    "#define __GCC_ATOMIC_INT_LOCK_FREE 2",
+    "#define __GCC_ATOMIC_LLONG_LOCK_FREE 2",
+    "#define __GCC_ATOMIC_LONG_LOCK_FREE 2",
+    "#define __GCC_ATOMIC_POINTER_LOCK_FREE 2",
+    "#define __GCC_ATOMIC_SHORT_LOCK_FREE 2",
+    "#define __GCC_ATOMIC_WCHAR_T_LOCK_FREE 2",
     "#define __GNUC_MINOR__ 2",
     "#define __GNUC_PATCHLEVEL__ 1",
     "#define __GNUC_STDC_INLINE__ 1",
@@ -410,6 +522,14 @@ static const char *const s_x86_64MacosLines[] = {
     "#define __INTMAX_TYPE__ long int",
     "#define __INTPTR_MAX__ 9223372036854775807L",
     "#define __INTPTR_TYPE__ long int",
+    "#define __INT_FAST16_TYPE__ short",
+    "#define __INT_FAST32_TYPE__ int",
+    "#define __INT_FAST64_TYPE__ long long int",
+    "#define __INT_FAST8_TYPE__ signed char",
+    "#define __INT_LEAST16_TYPE__ short",
+    "#define __INT_LEAST32_TYPE__ int",
+    "#define __INT_LEAST64_TYPE__ long long int",
+    "#define __INT_LEAST8_TYPE__ signed char",
     "#define __INT_MAX__ 2147483647",
     "#define __LDBL_DECIMAL_DIG__ 21",
     "#define __LDBL_DENORM_MIN__ 3.64519953188247460253e-4951L",
@@ -462,6 +582,14 @@ static const char *const s_x86_64MacosLines[] = {
     "#define __UINTMAX_TYPE__ long unsigned int",
     "#define __UINTPTR_MAX__ 18446744073709551615UL",
     "#define __UINTPTR_TYPE__ long unsigned int",
+    "#define __UINT_FAST16_TYPE__ unsigned short",
+    "#define __UINT_FAST32_TYPE__ unsigned int",
+    "#define __UINT_FAST64_TYPE__ long long unsigned int",
+    "#define __UINT_FAST8_TYPE__ unsigned char",
+    "#define __UINT_LEAST16_TYPE__ unsigned short",
+    "#define __UINT_LEAST32_TYPE__ unsigned int",
+    "#define __UINT_LEAST64_TYPE__ long long unsigned int",
+    "#define __UINT_LEAST8_TYPE__ unsigned char",
     "#define __WCHAR_MAX__ 2147483647",
     "#define __WCHAR_MIN__ (-__WCHAR_MAX__ - 1)",
     "#define __WCHAR_TYPE__ int",
@@ -1144,6 +1272,12 @@ static void testHost(void) {
   TEST_ASSERT(host->longDoubleSize == sizeof(long double), "the size of long double");
   TEST_ASSERT(host->longDoubleAlign == _Alignof(long double), "the alignment of long double");
   TEST_ASSERT(Target_getIntSize(host, host->wcharType) == sizeof(wchar_t), "the size of wchar_t");
+  TEST_ASSERT(
+      Target_getIntSize(host, host->intFast16Type) == sizeof(int_fast16_t),
+      "the size of int_fast16_t");
+  TEST_ASSERT(
+      Target_getIntSize(host, host->intFast32Type) == sizeof(int_fast32_t),
+      "the size of int_fast32_t");
   TEST_ASSERT(host->charSigned == (CHAR_MIN < 0), "the signedness of char");
   TEST_ASSERT(
       Target_isIntTypeSigned(host->wcharType) == ((wchar_t)-1 < 0), "the signedness of wchar_t");
@@ -1220,6 +1354,8 @@ static void testMacosDescriptions(void) {
     TEST_ASSERT(t->int16Type == TARGET_INT_SHORT, "int16_t");
     TEST_ASSERT(t->int32Type == TARGET_INT_INT, "int32_t");
     TEST_ASSERT(t->int64Type == TARGET_INT_LLONG, "int64_t");
+    TEST_ASSERT(t->intFast16Type == TARGET_INT_SHORT, "int_fast16_t");
+    TEST_ASSERT(t->intFast32Type == TARGET_INT_INT, "int_fast32_t");
   }
   const Target *arm = Target_find(StringRef_fromCString("arm64-apple-macos"));
   TEST_ASSERT(arm->arch == TARGET_ARCH_AARCH64, "the architecture of arm64-apple-macos");
@@ -1243,15 +1379,17 @@ typedef struct LayoutFactsRow {
   TargetVaListKind vaListKind;
   /// The expected Target::unnamedBitFieldAffectsAlign.
   bool unnamedBitFieldAffectsAlign;
+  /// The expected Target::maxAtomicInlineSize.
+  unsigned maxAtomicInlineSize;
 } LayoutFactsRow;
 
 /// Test the facts of the targets that the layout of types needs beyond the sizes.
 static void testLayoutFacts(void) {
   static const LayoutFactsRow rows[] = {
-      {"x86_64-linux-gnu", 16, TARGET_VA_LIST_X86_64_SYSV, false},
-      {"aarch64-linux-gnu", 16, TARGET_VA_LIST_AAPCS64, true},
-      {"arm64-apple-macos", 8, TARGET_VA_LIST_CHAR_PTR, false},
-      {"x86_64-apple-macos", 16, TARGET_VA_LIST_X86_64_SYSV, false},
+      {"x86_64-linux-gnu", 16, TARGET_VA_LIST_X86_64_SYSV, false, 8},
+      {"aarch64-linux-gnu", 16, TARGET_VA_LIST_AAPCS64, true, 16},
+      {"arm64-apple-macos", 8, TARGET_VA_LIST_CHAR_PTR, false, 16},
+      {"x86_64-apple-macos", 16, TARGET_VA_LIST_X86_64_SYSV, false, 16},
   };
   for (size_t i = 0; i < COUNT_OF(rows); ++i) {
     const Target *t = Target_find(StringRef_fromCString(rows[i].name));
@@ -1260,6 +1398,8 @@ static void testLayoutFacts(void) {
     TEST_ASSERT(t->int128Size == 16, "the size of __int128");
     TEST_ASSERT(t->int128Align == 16, "the alignment of __int128");
     TEST_ASSERT(t->vaListKind == rows[i].vaListKind, "the kind of __builtin_va_list");
+    TEST_ASSERT(
+        t->maxAtomicInlineSize == rows[i].maxAtomicInlineSize, "the widest atomic instruction");
     TEST_ASSERT(
         t->unnamedBitFieldAffectsAlign == rows[i].unnamedBitFieldAffectsAlign,
         "whether an unnamed bit-field affects the alignment of its record");

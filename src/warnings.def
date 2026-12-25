@@ -236,6 +236,16 @@ WARNING_KIND(WARN_BUILTIN_REQUIRES_HEADER, WARNING)
 /// `aligning a value to 1 byte is a no-op` and its `__builtin_is_aligned` form.
 WARNING_KIND(WARN_ALIGNMENT_BUILTIN_USELESS, WARNING)
 
+/// `accessing a member of an atomic structure or union is undefined behavior` (Clang's
+/// -Watomic-access, an error by default).
+WARNING_KIND(WARN_ATOMIC_ACCESS, DEFAULT_ERROR)
+/// `memory order argument to atomic operation is invalid`.
+WARNING_KIND(WARN_ATOMIC_MEMORY_ORDERING, WARNING)
+/// `null passed to a callee that requires a non-null argument`.
+WARNING_KIND(WARN_NONNULL, WARNING)
+/// `the semantics of this intrinsic changed with GCC version 4.4 - ...` (`__sync_fetch_and_nand`).
+WARNING_KIND(WARN_SYNC_FETCH_AND_NAND_SEMANTICS_CHANGED, WARNING)
+
 /// `incompatible integer to pointer conversion ...` and `incompatible pointer to integer
 /// conversion ...` in an assignment conversion (Clang's -Wint-conversion, an error by default).
 WARNING_KIND(WARN_INT_CONVERSION, DEFAULT_ERROR)

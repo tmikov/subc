@@ -70,12 +70,15 @@ VMFold Sema_foldVariablyModified(Sema *s, QualType t, QualType *fixed, ConstValu
   TypeTable *tt = s->types;
   // How many pointers and arrays lead to the innermost variable length array.
   size_t depth = 0, layerCount = 0;
-  for (QualType cur = t; QualType_kind(cur) == TY_POINTER || QualType_kind(cur) == TY_ARRAY;
-       cur = innerType(cur)) {
+  QualType cur = t;
+  for (; QualType_kind(cur) == TY_POINTER || QualType_kind(cur) == TY_ARRAY; cur = innerType(cur)) {
     ++depth;
     if (QualType_kind(cur) == TY_ARRAY && ArrayType_bound(cur) == ARRAY_BOUND_VARIABLE)
       layerCount = depth;
   }
+  // Like Clang, look for no variable length array inside an atomic type: one there stays.
+  if (QualType_kind(cur) == TY_ATOMIC && QualType_isVariablyModified(cur))
+    return VM_FOLD_NOT_CONSTANT;
   assert(layerCount && "a variably modified type has a variable length array");
   // Those layers, outermost first, and the type under them, which stays as it is.
   GrowableBuffer layers;

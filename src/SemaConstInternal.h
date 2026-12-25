@@ -74,6 +74,14 @@ typedef struct Evaluation {
   /// status: an evaluated operand known to have no value (EXPR_FLAG_NEVER_CONSTANT,
   /// EXPR_FLAG_FOLD_FAILED) is then not walked.
   bool quiet;
+  /// Whether the side effects before a value are ignored, as Clang's EM_IgnoreSideEffects has it:
+  /// an evaluated comma has the value of its right operand whatever the left one is, and an
+  /// evaluated `&&` or `||` whose left operand has no value has one if the right one decides it.
+  /// The evaluation then succeeds if the root has a value, whatever \c state says.
+  bool ignoreSideEffects;
+  /// Whether \c ignoreSideEffects made a difference so far: an operand that has no value was
+  /// ignored.
+  bool sideEffects;
 } Evaluation;
 
 /// Start an evaluation: nothing recorded (SemaConst.c).

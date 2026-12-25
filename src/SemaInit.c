@@ -109,9 +109,7 @@ Init *Sema_stringInit(Sema *s, Expr *literal, QualType *type) {
 // ---------------------------------------------------------------------------------------------
 // Side effects
 
-/// \param e An expression.
-/// \return whether evaluating it may have side effects (see Sema_initHasSideEffects()).
-static bool exprHasSideEffects(const Expr *e) {
+bool Sema_exprHasSideEffects(const Expr *e) {
   // A stack of the nodes still to look at, off the machine stack.
   GrowableBuffer work;
   GrowableBuffer_init(&work, 16 * sizeof(const Expr *));
@@ -126,14 +124,18 @@ static bool exprHasSideEffects(const Expr *e) {
     case EXPR_VA_ARG:
       found = true;
       continue;
-    case EXPR_CALL:
-      if (!Expr_builtinCallee(e)) {
+    case EXPR_CALL: {
+      // Clang's table marks none of the atomic builtins `const` or `pure`, not even the lock-free
+      // ones.
+      const Decl *b = Expr_builtinCallee(e);
+      if (!b || Sema_isAtomicBuiltin(b)) {
         found = true;
         continue;
       }
       for (unsigned i = 0; i < e->u.call.argCount; ++i)
         GrowableBuffer_append(&work, &e->u.call.args[i], sizeof(const Expr *));
       continue;
+    }
     case EXPR_UNARY:
       if (e->u.unary.op >= EXPR_OP_PRE_INC && e->u.unary.op <= EXPR_OP_POST_DEC) {
         found = true;
@@ -208,13 +210,16 @@ bool Sema_initHasSideEffects(Sema *s, const Init *init) {
     }
     switch (cur->kind) {
     case INIT_EXPR:
-      effects = exprHasSideEffects(cur->u.expr);
+      effects = Sema_exprHasSideEffects(cur->u.expr);
       break;
     case INIT_STRING:
       break;
     case INIT_UPDATE:
       GrowableBuffer_append(&work, &cur->u.update.base, sizeof(const Init *));
       GrowableBuffer_append(&work, &cur->u.update.updater, sizeof(const Init *));
+      break;
+    case INIT_ATOMIC:
+      GrowableBuffer_append(&work, &cur->u.atomic.value, sizeof(const Init *));
       break;
     case INIT_LIST:
       for (uint64_t i = 0; i < Init_entryCount(cur); ++i) {

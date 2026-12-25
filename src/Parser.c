@@ -251,20 +251,24 @@ bool Parser_openBracket(Parser *p, ParserBracket *br) {
 }
 
 bool Parser_closeBracket(Parser *p, const ParserBracket *br) {
+  return Parser_endBracket(p, br) == BRACKET_CLOSED;
+}
+
+BracketEnd Parser_endBracket(Parser *p, const ParserBracket *br) {
   if (Parser_tryConsume(p, br->close))
-    return true;
+    return BRACKET_CLOSED;
   if (p->cutOff_)
-    return false;
+    return BRACKET_LEFT_OPEN;
   Parser_errorExpected(p, quotedBracket(br->close));
   SourceMgr_reportNote(p->sm_, br->openLoc, "to match this %s", quotedBracket(br->open));
   int kind = Parser_kind(p);
   if (kind != TOK_RPAREN && kind != TOK_RBRACKET && kind != TOK_RBRACE &&
       Parser_skipUntil(p, br->close, 0, PARSER_SKIP_STOP_AT_SEMI | PARSER_SKIP_STOP_BEFORE_MATCH) &&
       Parser_tryConsume(p, br->close)) {
-    return false;
+    return BRACKET_CLOSED_LATER;
   }
   Parser_abandonBracket(p, br);
-  return false;
+  return BRACKET_LEFT_OPEN;
 }
 
 void Parser_abandonBracket(Parser *p, const ParserBracket *br) {

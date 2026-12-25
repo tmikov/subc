@@ -1,5 +1,5 @@
 # Headers that the sweep of the system headers requires to be the same as the reference's.
-# The C11 headers, except tgmath.h and stdatomic.h.
+# The C11 headers, except tgmath.h.
 assert.h
 complex.h
 ctype.h
@@ -15,6 +15,7 @@ setjmp.h
 signal.h
 stdalign.h
 stdarg.h
+stdatomic.h
 stdbool.h
 stddef.h
 stdint.h

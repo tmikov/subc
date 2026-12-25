@@ -25,7 +25,7 @@ static const char *const kTargetNames[4] = {
 };
 
 /// The number of fixtures in the file.
-#define FIXTURE_COUNT 213
+#define FIXTURE_COUNT 239
 /// The fixtures both compilers reject on every target, in the order of the file.
 static const char kErrorFixtures[] =
     "fam_in_union alignas_member_lower typedef_aligned_array_error";
@@ -189,6 +189,50 @@ static void testFixtureReaderReports(void) {
           "fixture enum_alignas, x86_64-linux-gnu, line 22: bad attribute 'alignas(4)' on an "
           "enumeration") != NULL,
       "alignas on an enumeration");
+  LayoutFixtureResult_done(&r);
+}
+
+/// The reader builds atomic types, also of atomic typedefs' names in arrays, and reports an atomic
+/// type of an atomic type, of an unknown one, and a malformed `arrays` line.
+static void testFixtureReaderAtomic(void) {
+  static const char text[] =
+      "fixture good\n"
+      "arrays clang\n"
+      "struct R\n"
+      "  char a[8]\n"
+      "end\n"
+      "typedef A atomic:struct:R\n"
+      "struct S\n"
+      "  char c\n"
+      "  A x[2]\n"
+      "end\n"
+      "expect x86_64-linux-gnu typedef:A size=8 align=8\n"
+      "expect x86_64-linux-gnu struct:S size=24 align=8 x=8\n"
+      "object o[3][2] A\n"
+      "expect x86_64-linux-gnu object:o size=48 align=8\n"
+      "fixture bad\n"
+      "arrays gcc\n"
+      "typedef A atomic:int\n"
+      "object p atomic:A\n"
+      "object q atomic:atomic:int\n"
+      "object r atomic:itn\n"
+      "object s[2 int\n"
+      "object t[] int\n"
+      "expect x86_64-linux-gnu typedef:A size=4 align=4\n";
+  const Target *target = Target_find(StringRef_fromCString("x86_64-linux-gnu"));
+  LayoutFixtureResult r;
+  LayoutFixtureResult_init(&r);
+  LayoutFixture_run(text, target, &r);
+  static const char expected[] =
+      "fixture bad, x86_64-linux-gnu, line 16: malformed arrays line\n"
+      "fixture bad, x86_64-linux-gnu, line 18: 'atomic:A' is atomic twice\n"
+      "fixture bad, x86_64-linux-gnu, line 19: 'atomic:atomic:int' is atomic twice\n"
+      "fixture bad, x86_64-linux-gnu, line 20: unknown type 'itn'\n"
+      "fixture bad, x86_64-linux-gnu, line 21: malformed object 's[2'\n"
+      "fixture bad, x86_64-linux-gnu, line 22: an object of an incomplete type 'int'\n";
+  if (strcmp(r.failures.data, expected) != 0)
+    printf("%s", r.failures.data);
+  TEST_ASSERT(strcmp(r.failures.data, expected) == 0, "the failures of the bad fixture alone");
   LayoutFixtureResult_done(&r);
 }
 
@@ -988,6 +1032,7 @@ static void testObjectAlign(void) {
 int test_record_layout_main(void) {
   testFixtures();
   testFixtureReaderReports();
+  testFixtureReaderAtomic();
   testFixtureReaderIncomplete();
   testEnumTable();
   testEnumBoundaries();

@@ -60,7 +60,6 @@
 // CHECK-NEXT: {{^}}#define _STDBOOL_H {{$}}
 // CHECK-NEXT: {{^}}#define _STDNORETURN_H {{$}}
 // CHECK-NEXT: {{^}}#define __STDC_HOSTED__ 1{{$}}
-// CHECK-NEXT: {{^}}#define __STDC_NO_ATOMICS__ 1{{$}}
 // CHECK-NEXT: {{^}}#define __STDC_UTF_16__ 1{{$}}
 // CHECK-NEXT: {{^}}#define __STDC_UTF_32__ 1{{$}}
 // CHECK-NEXT: {{^}}#define __STDC_VERSION__ 201112L{{$}}

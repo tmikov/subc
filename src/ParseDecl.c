@@ -135,27 +135,37 @@ static COMPILER_NEVER_INLINE void parseAlignAs(Parser *p, DeclSpec *ds) {
   Sema_declSpecAlignAs(p->sema_, ds, e, isType, typeAlign, range);
 }
 
-/// Parse `_Atomic`, the current token, as a qualifier or as `_Atomic ( type-name )`, and report
-/// it once as not supported: the declaration is kept, invalid, with the type it would have
-/// without the atomic.
+static void beginTypeName(Parser *p, ParsedTypeName *tn, bool typeSpecifier);
+
+/// Parse `_Atomic ( type-name )` (C11 6.7.2.4), the current token being the `_Atomic` and the next
+/// one the `(`, as Clang's ParseAtomicSpecifier() does. A type name that is invalid, or a `)` that
+/// is not found, leaves no type specifier: what a missing one gives follows. The type name is kept
+/// off the stack: it may recurse.
 ///
 /// \param p The parser.
 /// \param ds The specifiers.
-static COMPILER_NEVER_INLINE void parseAtomic(Parser *p, DeclSpec *ds) {
+static COMPILER_NEVER_INLINE void parseAtomicSpecifier(Parser *p, DeclSpec *ds) {
   SMRange range = Parser_consume(p);
-  SourceMgr_reportError(p->sm_, range.start, "_Atomic is not supported");
-  DeclSpec_setInvalid(ds, range);
-  if (Parser_kind(p) != TOK_LPAREN)
-    return;
   ParserBracket br;
   if (!Parser_openBracket(p, &br))
     return;
   QualType t;
-  bool ok = parseTypeName(p, &t);
-  Parser_closeBracket(p, &br);
+  ParsedTypeName *tn = FixedSizePool_alloc(&p->frames_);
+  beginTypeName(p, tn, true);
+  SMLoc valueLoc = DeclSpec_typeLoc(&tn->ds);
+  bool ok = Parser_endTypeName(p, tn, &t);
+  FixedSizePool_free(&p->frames_, tn);
+  if (!ok) {
+    if (!Parser_skipUntil(p, TOK_RPAREN, 0, PARSER_SKIP_STOP_AT_SEMI))
+      Parser_abandonBracket(p, &br);
+    return;
+  }
+  if (Parser_endBracket(p, &br) == BRACKET_LEFT_OPEN)
+    return;
   range.end = p->prevEnd_;
-  Sema_declSpecType(p->sema_, ds, ok ? TST_TYPEOF : TST_ERROR, t, range);
-  DeclSpec_setInvalid(ds, range);
+  Sema_declSpecType(p->sema_, ds, TST_ATOMIC, t, range);
+  // Used only if `_Atomic( )` is the type specifier.
+  ds->valueLoc = valueLoc;
 }
 
 /// Parse `__typeof__ ( type-name )` or `__typeof__ ( expression )`, the current token being
@@ -231,7 +241,13 @@ void Parser_parseDeclarationSpecifiers(Parser *p, DeclSpec *ds, DeclaratorContex
         parseAlignAs(p, ds);
         continue;
       case KW__Atomic:
-        parseAtomic(p, ds);
+        // Before a `(` it is the specifier (C11 6.7.2.4p4).
+        if (Parser_peekNext(p)->kind == TOK_LPAREN) {
+          parseAtomicSpecifier(p, ds);
+          continue;
+        }
+        Parser_consume(p);
+        Sema_declSpecKeyword(p->sema_, ds, kw, range);
         continue;
       case KW___typeof__:
         parseTypeof(p, ds);
@@ -276,31 +292,30 @@ void Parser_parseDeclarationSpecifiers(Parser *p, DeclSpec *ds, DeclaratorContex
 }
 
 /// Parse the type qualifiers after a `*` or `^` or in the brackets of an array derivation,
-/// reporting a qualifier written twice as Clang does, and `_Atomic` as not supported (the
-/// declarator is then invalid). After a `*` or `^`, GNU attributes among them are the
-/// declarator's (Declarator::chunkAttrs).
+/// reporting a qualifier written twice as Clang does. `_Atomic` is a qualifier there even before a
+/// `(` (`int *_Atomic (p);`), as in both compilers. After a `*` or `^`, GNU attributes among them
+/// are the declarator's (Declarator::chunkAttrs).
 ///
 /// \param p The parser.
 /// \param d The declarator.
 /// \param staticLoc Whether `static` may be among them (in brackets), and receives where it is
 ///   (NULL if it is not there); NULL after a `*` or `^`.
-/// \return the qualifiers (QUAL_*).
-static unsigned parseTypeQualifiers(Parser *p, Declarator *d, SMLoc *staticLoc) {
+/// \param atomic Receives whether `_Atomic` is among them.
+/// \return the other qualifiers (QUAL_*).
+static unsigned parseTypeQualifiers(Parser *p, Declarator *d, SMLoc *staticLoc, bool *atomic) {
   DeclSpec qs;
   DeclSpec_init(&qs, Parser_tokLoc(p));
   for (;;) {
     Keyword kw = Parser_keyword(p);
-    if (kw == KW_const || kw == KW_volatile || kw == KW_restrict) {
+    if (kw == KW_const || kw == KW_volatile || kw == KW_restrict || kw == KW__Atomic) {
       SMRange range = Parser_consume(p);
       Sema_declSpecKeyword(p->sema_, &qs, kw, range);
-    } else if (kw == KW__Atomic) {
-      SourceMgr_reportError(p->sm_, Parser_consume(p).start, "_Atomic is not supported");
-      d->invalid = true;
     } else if (kw == KW_static && staticLoc) {
       *staticLoc = Parser_consume(p).start;
     } else if (kw == KW___attribute__ && !staticLoc) {
       Parser_parseAttributes(p, &d->chunkAttrs, 0);
     } else {
+      *atomic = qs.isAtomic;
       return qs.quals;
     }
   }
@@ -353,7 +368,7 @@ COMPILER_ALWAYS_INLINE void parseArraySuffix(Parser *p, Declarator *d) {
   c.kind = CHUNK_ARRAY;
   c.loc = br.openLoc;
   SMLoc staticLoc = NULL;
-  c.u.array.quals = parseTypeQualifiers(p, d, &staticLoc);
+  c.u.array.quals = parseTypeQualifiers(p, d, &staticLoc, &c.u.array.atomic);
   c.u.array.isStatic = staticLoc != NULL;
   if (Parser_kind(p) == TOK_STAR && Parser_peekNext(p)->kind == TOK_RBRACKET) {
     Parser_consume(p);
@@ -703,7 +718,7 @@ static void parsePointers(Parser *p, Declarator *d) {
     c.kind = CHUNK_POINTER;
     c.u.pointer.block = Parser_kind(p) == TOK_CARET;
     c.loc = Parser_consume(p).start;
-    c.u.pointer.quals = parseTypeQualifiers(p, d, NULL);
+    c.u.pointer.quals = parseTypeQualifiers(p, d, NULL, &c.u.pointer.atomic);
     c.end = p->prevEnd_;
     ParserStack_push(&p->pointers_, &c, sizeof(c));
   }
@@ -755,26 +770,41 @@ static void parseDeclaratorLevel(Parser *p, Declarator *d) {
 // ---------------------------------------------------------------------------------------------
 // Type names
 
-void Parser_beginTypeName(Parser *p, ParsedTypeName *tn) {
+/// Parser_beginTypeName(), in a type specifier or elsewhere.
+///
+/// \param p The parser.
+/// \param tn Receives the parse.
+/// \param typeSpecifier Whether the type name is the operand of a type specifier, which Clang
+///   checks first: without a type specifier of its own it is `expected a type`.
+static void beginTypeName(Parser *p, ParsedTypeName *tn, bool typeSpecifier) {
   DeclSpec_init(&tn->ds, Parser_tokLoc(p));
   Parser_parseDeclarationSpecifiers(p, &tn->ds, DECLARATOR_TYPE_NAME);
   // Nothing left of the specifiers (after an anonymous structure that is not a definition).
-  if (!tn->ds.any && !tn->ds.attrs.first) {
+  if (!typeSpecifier && !tn->ds.any && !tn->ds.attrs.first) {
     SMLoc loc = Parser_tokLoc(p);
     SourceMgr_reportError(p->sm_, loc, "type name requires a specifier or qualifier");
     Sema_declSpecType(p->sema_, &tn->ds, TST_ERROR, (QualType){NULL, 0}, (SMRange){loc, loc});
   }
   Sema_finishDeclSpec(p->sema_, &tn->ds);
+  if (typeSpecifier && !DeclSpec_hasTypeSpecifier(&tn->ds)) {
+    SMLoc loc = Parser_tokLoc(p);
+    SourceMgr_reportError(p->sm_, loc, "expected a type");
+    Sema_declSpecType(p->sema_, &tn->ds, TST_ERROR, (QualType){NULL, 0}, (SMRange){loc, loc});
+  }
   Sema_checkTypeNameSpecifiers(p->sema_, &tn->ds);
   tn->base = Parser_parseDeclarator(p, &tn->d, DECLARATOR_TYPE_NAME);
+}
+
+void Parser_beginTypeName(Parser *p, ParsedTypeName *tn) {
+  beginTypeName(p, tn, false);
 }
 
 bool Parser_endTypeName(Parser *p, ParsedTypeName *tn, QualType *type) {
   DeclSpec *ds = &tn->ds;
   Declarator *d = &tn->d;
   Parser_finishDeclarator(p, d, tn->base);
-  *type =
-      Sema_typeForDeclarator(p->sema_, Sema_declSpecToType(p->sema_, ds, d->nameRange.start), d);
+  QualType base = Sema_declSpecToType(p->sema_, ds, d->nameRange.start, &d->invalid);
+  *type = Sema_typeForDeclarator(p->sema_, base, d);
   Sema_checkTypeNameAttrs(p->sema_, ds, d, *type);
   Parser_popChunks(p, tn->base);
   // A type subc cannot represent (see ATTR_REJECT).

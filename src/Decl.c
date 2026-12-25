@@ -50,10 +50,11 @@ void Decl_setParamType(
     TypeTable *tt,
     QualType written,
     unsigned bracketQuals,
+    bool bracketAtomic,
     bool bracketStatic,
     struct Expr *bound) {
   assert(param->kind == DECL_PARAM && "not a parameter");
-  param->type = TypeTable_paramType(tt, written, bracketQuals);
+  param->type = TypeTable_paramType(tt, written, bracketQuals, bracketAtomic);
   param->u.param.writtenType = written;
   param->u.param.bracketStatic = bracketStatic;
   param->u.param.bound = bound;

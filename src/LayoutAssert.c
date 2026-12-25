@@ -1,10 +1,10 @@
 /// \file LayoutAssert.c
 /// The layout assertions of a translation unit and its bit-field objects, two outputs of one walk
 /// over the declarations: a first pass over what a tag, a typedef name or a path of members names,
-/// and one over the records that only a typedef name of an array or a pointer or an object reaches,
-/// whose element or target `__typeof__` names. The members of anonymous members and of unnamed
-/// structures and unions are reached by recursion, which the parser's limit on the nesting of
-/// braces bounds.
+/// and one over the records that only a typedef name of an array, a pointer or an atomic type or an
+/// object reaches, whose element, target or value `__typeof__` names. The members of anonymous
+/// members and of unnamed structures and unions are reached by recursion, which the parser's limit
+/// on the nesting of braces bounds.
 
 #include "LayoutAssert.h"
 
@@ -15,6 +15,7 @@
 #include <assert.h>
 #include <inttypes.h>
 #include <stdint.h>
+#include <stdlib.h>
 
 /// The state of the walk over a translation unit.
 typedef struct Asserter {
@@ -40,12 +41,13 @@ typedef struct Asserter {
   /// The path of the member being visited, from \c name_.
   StringBuffer path_;
   /// The length of the start of \c path_ that leads to the type \c type_, `[0].` or `*.` with one
-  /// `[0]` or `*` for each array or pointer; 0 if \c name_ is it.
+  /// `[0]` or `*` for each array or pointer and a `@` for an atomic type, or to the last atomic
+  /// member, `m@.`; 0 if \c name_ is it.
   size_t prefixLength_;
   /// The length of the start of \c path_ that leads to the innermost array element the member is
   /// in, up to its last `[0]`; 0 if it is in none.
   size_t elementLength_;
-  /// The offset of that element in the type named, in bits; 0 if there is none.
+  /// The offset of that element in the type \c type_, in bits; 0 if there is none.
   uint64_t elementOffset_;
   /// The number of bit-fields written.
   unsigned bitFieldCount_;
@@ -53,12 +55,13 @@ typedef struct Asserter {
 
 /// \param t A type.
 /// \return whether it has a size and an alignment to assert: a complete object type of constant
-///   size, not too large, not a structure or union that was completed invalid.
+///   size, not too large, not a structure or union that was completed invalid nor its atomic type.
 static bool hasLayout(QualType t) {
   if (!QualType_isComplete(t) || !QualType_hasConstantSize(t) || QualType_isTooLarge(t))
     return false;
-  TypeKind k = QualType_kind(t);
-  return !((k == TY_STRUCT || k == TY_UNION) && RecordType_isInvalid(t));
+  QualType value = QualType_valueType(t);
+  TypeKind k = QualType_kind(value);
+  return !((k == TY_STRUCT || k == TY_UNION) && RecordType_isInvalid(value));
 }
 
 /// \param t A type.
@@ -222,6 +225,31 @@ static void printBitField(Asserter *a, QualType t, uint64_t offset, int width) {
   ++a->bitFieldCount_;
 }
 
+static void visitMembers(Asserter *a, QualType record, uint64_t base);
+
+/// Append what the members of an unnamed structure or union give that the member \c path_, or its
+/// first element if it is an array, is an atomic type of. No path of \c type_ may go through an
+/// atomic member (it is undefined behavior, and Clang's error -Watomic-access), so the type of a
+/// value read from it is \c type_ meanwhile, and the offsets are in that.
+///
+/// \param a The state.
+/// \param record The structure or union type, complete.
+static void visitAtomicMember(Asserter *a, QualType record) {
+  char *outer = StringBuffer_steal(&a->type_, NULL);
+  size_t prefixLength = a->prefixLength_;
+  StringBuffer_appendSprintf(
+      &a->type_, "__typeof__((0, ((%s *)0)->%s))", outer, a->path_.data + prefixLength);
+  StringBuffer_append(&a->path_, "@.");
+  a->prefixLength_ = a->path_.length;
+  a->elementLength_ = 0;
+  a->elementOffset_ = 0;
+  visitMembers(a, record, 0);
+  StringBuffer_clear(&a->type_);
+  StringBuffer_append(&a->type_, outer);
+  free(outer);
+  a->prefixLength_ = prefixLength;
+}
+
 /// Append what the members of a structure or union give, in the type \c type_, the path to the
 /// structure or union in \c path_ (empty, or ending in `.`): the assertions of their offsets and
 /// their types, or the objects of the bit-fields.
@@ -262,9 +290,14 @@ static void visitMembers(Asserter *a, QualType record, uint64_t base) {
       a->elementLength_ = a->path_.length;
       a->elementOffset_ = offset;
     }
-    if (isUnnamedRecord(inner) && QualType_isComplete(inner) && markDone(a, inner)) {
-      StringBuffer_pushBack(&a->path_, '.');
-      visitMembers(a, inner, offset);
+    QualType value = QualType_valueType(inner);
+    if (isUnnamedRecord(value) && QualType_isComplete(value) && markDone(a, value)) {
+      if (QualType_kind(inner) == TY_ATOMIC) {
+        visitAtomicMember(a, value);
+      } else {
+        StringBuffer_pushBack(&a->path_, '.');
+        visitMembers(a, inner, offset);
+      }
     }
     a->elementLength_ = elementLength;
     a->elementOffset_ = elementOffset;
@@ -533,14 +566,16 @@ static void visitDecl(Asserter *a, const Decl *d) {
 }
 
 /// \param t A type.
-/// \param next Receives the type of the elements or the target.
-/// \return whether it is an array or a pointer.
-static bool isArrayOrPointer(QualType t, QualType *next) {
+/// \param next Receives the type of the elements, the target or the value.
+/// \return whether it is an array, a pointer or an atomic type.
+static bool leadsOn(QualType t, QualType *next) {
   TypeKind k = QualType_kind(t);
   if (k == TY_ARRAY)
     *next = ArrayType_element(t);
   else if (k == TY_POINTER)
     *next = PointerType_pointee(t);
+  else if (k == TY_ATOMIC)
+    *next = AtomicType_value(t);
   else
     return false;
   return true;
@@ -553,20 +588,21 @@ static bool isArrayOrPointer(QualType t, QualType *next) {
 ///
 /// \param a The state.
 /// \param t A type.
-/// \return whether \p t is such a structure or union with a layout, or leads to it through arrays
-///   and pointers.
+/// \return whether \p t is such a structure or union with a layout, or leads to it through arrays,
+///   pointers and atomic types.
 static bool leadsToNewRecord(Asserter *a, QualType t) {
   do {
     uintptr_t key = (uintptr_t)QualType_canonical(t).type;
     if (UintptrVoidTable_find(&a->seen_, key))
       return false;
     UintptrVoidTable_set(&a->seen_, key, NULL);
-  } while (isArrayOrPointer(t, &t));
+  } while (leadsOn(t, &t));
   return isUnnamedRecord(t) && hasLayout(t) && markDone(a, t);
 }
 
 /// Append what the members of a structure or union without a tag give, if only the declaration of a
-/// typedef name of arrays of it or pointers to it, or of an object of it or of those, leads to it.
+/// typedef name of arrays of it, pointers to it or its atomic type, or of an object of it or of
+/// those, leads to it.
 ///
 /// \param a The state, every declaration visited by visitDecl().
 /// \param d The declaration, neither implicit nor invalid.
@@ -587,11 +623,19 @@ static void visitThroughDecl(Asserter *a, const Decl *d) {
   bool isUnary = isTypedef;
   if (isTypedef && QualType_kind(t) != TY_POINTER)
     StringBuffer_pushBack(&before, '*');
-  for (QualType next; isArrayOrPointer(t, &next); t = next) {
+  for (QualType next; leadsOn(t, &next); t = next) {
     if (QualType_kind(t) == TY_POINTER) {
       StringBuffer_pushBack(&before, '*');
       StringBuffer_pushBack(&a->path_, '*');
       isUnary = true;
+      continue;
+    }
+    if (QualType_kind(t) == TY_ATOMIC) {
+      // A value read from it, which the right operand of a comma is, has the type without it.
+      StringBuffer_append(&before, " ,0(");
+      StringBuffer_pushBack(&after, ')');
+      StringBuffer_pushBack(&a->path_, '@');
+      isUnary = false;
       continue;
     }
     if (isUnary) {

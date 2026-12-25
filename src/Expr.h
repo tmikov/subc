@@ -196,8 +196,15 @@ typedef enum CastKind {
   CAST_FLOATING_TO_BOOLEAN,
   /// A real floating value to another real floating type.
   CAST_FLOATING,
-  /// The value of an lvalue (C11 6.3.2.1p2), its qualifiers dropped.
+  /// The value of an lvalue (C11 6.3.2.1p2), its qualifiers dropped. The value read from an atomic
+  /// object keeps the atomic type, which a CAST_ATOMIC_TO_NON_ATOMIC over it drops.
   CAST_LVALUE_TO_RVALUE,
+  /// A value of atomic type to the type it holds. Also, for a member access, an atomic structure
+  /// or union as an lvalue to an lvalue of the type it holds, and a pointer to one to a pointer
+  /// to that type.
+  CAST_ATOMIC_TO_NON_ATOMIC,
+  /// A value to the atomic version of its type, to be stored in an object of that type.
+  CAST_NON_ATOMIC_TO_ATOMIC,
   /// An array to a pointer to its first element (C11 6.3.2.1p3).
   CAST_ARRAY_TO_POINTER_DECAY,
   /// A function designator to a pointer to the function (C11 6.3.2.1p4).
@@ -422,7 +429,8 @@ typedef struct Expr {
       CastKind castKind;
       /// The operand.
       struct Expr *operand;
-      /// EXPR_CAST: the type name as written (the node's type is unqualified).
+      /// EXPR_CAST: the type name as written. The node's type is that of the value, unqualified:
+      /// of an atomic type the type it holds.
       QualType writtenType;
     } cast;
     /// EXPR_SIZEOF and EXPR_ALIGNOF.
@@ -467,7 +475,13 @@ typedef struct Expr {
       /// The `]`.
       SMLoc rbracketLoc;
     } subscript;
-    /// EXPR_CALL.
+    /// EXPR_CALL. The node of an atomic builtin that adds to a pointer or subtracts from it does
+    /// not say what its operand counts, which the name of the builtin decides (as in Clang and
+    /// GCC): elements for `__c11_atomic_fetch_add` and `__c11_atomic_fetch_sub`, whose operand has
+    /// the type `ptrdiff_t` and must be multiplied by the size of what is pointed to; bytes for
+    /// the GNU `__atomic_fetch_add`, `__atomic_fetch_sub`, `__atomic_add_fetch` and
+    /// `__atomic_sub_fetch`, whose operand is a `ptrdiff_t` as well, and for `__sync_*`, whose
+    /// operand has the type of the pointer.
     struct {
       /// The called expression, converted to a pointer to a function.
       struct Expr *callee;

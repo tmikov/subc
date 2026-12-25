@@ -24,6 +24,7 @@ add_executable(all_tests
     test_decl_dump.c
     test_layout_assert.c
     test_const_address.c
+    test_sema_atomic.c
     test_sema_init.c
     test_const_complex.c
     test_const_float.c
@@ -84,6 +85,8 @@ add_executable(all_tests
     test_token_stream_api.c
     test_type.c
     test_type_arith.c
+    test_type_atomic.c
+    test_type_atomic_layout.c
     test_type_compat.c
     test_decl.c
     test_scope.c
@@ -94,6 +97,7 @@ add_executable(all_tests
     test_parse_expr.c
     test_parse_expr_warn.c
     test_parse_expr_forms.c
+    test_parse_atomic.c
     test_sema_const.c
     test_type_size_limit.c
     test_testsourcemgr.c
@@ -158,6 +162,8 @@ add_test(NAME token_stream COMMAND all_tests token_stream)
 add_test(NAME token_stream_api COMMAND all_tests token_stream_api)
 add_test(NAME type_table COMMAND all_tests type_table)
 add_test(NAME type_compat COMMAND all_tests type_compat)
+add_test(NAME type_atomic COMMAND all_tests type_atomic)
+add_test(NAME type_atomic_layout COMMAND all_tests type_atomic_layout)
 add_test(NAME decl COMMAND all_tests decl)
 add_test(NAME scope COMMAND all_tests scope)
 add_test(NAME sema_types COMMAND all_tests sema_types)
@@ -167,6 +173,7 @@ add_test(NAME attr COMMAND all_tests attr)
 add_test(NAME parse_expr COMMAND all_tests parse_expr)
 add_test(NAME parse_expr_warn COMMAND all_tests parse_expr_warn)
 add_test(NAME parse_expr_forms COMMAND all_tests parse_expr_forms)
+add_test(NAME parse_atomic COMMAND all_tests parse_atomic)
 add_test(NAME sema_const COMMAND all_tests sema_const)
 add_test(NAME type_arith COMMAND all_tests type_arith)
 add_test(NAME int128 COMMAND all_tests int128)
@@ -175,6 +182,7 @@ add_test(NAME const_cases COMMAND all_tests const_cases)
 add_test(NAME const_float COMMAND all_tests const_float)
 add_test(NAME const_complex COMMAND all_tests const_complex)
 add_test(NAME const_address COMMAND all_tests const_address)
+add_test(NAME sema_atomic COMMAND all_tests sema_atomic)
 add_test(NAME sema_init COMMAND all_tests sema_init)
 add_test(NAME decl_dump COMMAND all_tests decl_dump)
 add_test(NAME layout_assert COMMAND all_tests layout_assert)

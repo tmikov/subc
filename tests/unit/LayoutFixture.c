@@ -255,7 +255,7 @@ static const struct {
     {"cfloat", TY_FLOAT, true},   {"cdouble", TY_DOUBLE, true}, {"cldouble", TY_LDOUBLE, true},
 };
 
-/// Parse a TYPE token.
+/// Parse a TYPE token; `atomic:TYPE` is the atomic type of TYPE.
 ///
 /// \param b The builder.
 /// \param line The line.
@@ -263,6 +263,17 @@ static const struct {
 /// \param out Receives the type.
 /// \return false (after reporting it) if \p tok names no type.
 static bool parseType(Builder *b, const Line *line, const char *tok, QualType *out) {
+  if (strncmp(tok, "atomic:", 7) == 0) {
+    QualType value;
+    if (!parseType(b, line, tok + 7, &value))
+      return false;
+    if (QualType_kind(value) == TY_ATOMIC) {
+      fail(b, line, "'%s' is atomic twice", tok);
+      return false;
+    }
+    *out = TypeTable_atomic(&b->tt, value);
+    return true;
+  }
   for (size_t i = 0; i < sizeof(kBaseTypes) / sizeof(kBaseTypes[0]); ++i) {
     if (!eq(tok, kBaseTypes[i].name))
       continue;
@@ -286,11 +297,11 @@ static bool parseType(Builder *b, const Line *line, const char *tok, QualType *o
   return true;
 }
 
-/// A member's name and dimensions, as in `arr[3][]`.
+/// The name and the dimensions of a member or an object, as in `arr[3][]`.
 typedef struct Declarator {
   /// The name, in a buffer of its own.
   char name[64];
-  /// The dimensions, outermost first; -1 for an empty one (a flexible array).
+  /// The dimensions, outermost first; -1 for an empty one (a flexible array member).
   long long dims[MAX_DIMS];
   /// The number of dimensions.
   unsigned dimCount;
@@ -678,7 +689,8 @@ static void buildTypedef(Builder *b, const Line *l) {
   addSymbol(b, l, makeKey(b, "typedef", l->toks[1]), td, 0);
 }
 
-/// Build an object: `object NAME TYPE [ATTR...]`, its alignment through TypeTable_objectAlign().
+/// Build an object: `object NAME[DIM]... TYPE [ATTR...]`, its alignment through
+/// TypeTable_objectAlign().
 ///
 /// \param b The builder.
 /// \param l The line.
@@ -686,6 +698,13 @@ static void buildObject(Builder *b, const Line *l) {
   QualType type;
   if (l->count < 3 || !parseType(b, l, l->toks[2], &type))
     return;
+  Declarator d;
+  if (!parseDeclarator(l->toks[1], &d)) {
+    fail(b, l, "malformed object '%s'", l->toks[1]);
+    return;
+  }
+  if (QualType_isComplete(type))
+    type = applyDims(b, type, &d);
   if (!QualType_isComplete(type)) {
     fail(b, l, "an object of an incomplete type '%s'", l->toks[2]);
     return;
@@ -699,7 +718,7 @@ static void buildObject(Builder *b, const Line *l) {
     }
   }
   unsigned align = TypeTable_objectAlign(&b->tt, type, attrs.aligned, attrs.alignAs);
-  addSymbol(b, l, makeKey(b, "object", l->toks[1]), type, align);
+  addSymbol(b, l, makeKey(b, "object", d.name), type, align);
 }
 
 /// \param list A comma-separated list of target names.
@@ -861,6 +880,10 @@ static void buildFixture(Builder *b) {
     else if (eq(w, "expect")) {
       if (l->count >= 2 && targetListHas(l->toks[1], b->target->name))
         checkExpect(b, l);
+    } else if (eq(w, "arrays")) {
+      // Which compiler was measured: the type table has one rule for arrays.
+      if (l->count != 2 || !eq(l->toks[1], "clang"))
+        fail(b, l, "malformed arrays line");
     } else
       fail(b, l, "unknown line '%s'", w);
   }

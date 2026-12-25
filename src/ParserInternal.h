@@ -153,6 +153,24 @@ bool Parser_openBracket(Parser *p, ParserBracket *br);
 /// \return whether the closer was the current token.
 bool Parser_closeBracket(Parser *p, const ParserBracket *br);
 
+/// What Parser_endBracket() found.
+typedef enum BracketEnd {
+  /// The closer, the current token.
+  BRACKET_CLOSED,
+  /// The closer, after tokens that were skipped to it.
+  BRACKET_CLOSED_LATER,
+  /// No closer: the bracket is given up.
+  BRACKET_LEFT_OPEN,
+} BracketEnd;
+
+/// Parser_closeBracket() for a caller that needs to know whether the closer was found by the
+/// skipping.
+///
+/// \param p The parser.
+/// \param br The bracket.
+/// \return where the closer was.
+BracketEnd Parser_endBracket(Parser *p, const ParserBracket *br);
+
 /// Cut the parse off after a fatal error: from then on every token is the end of the file.
 ///
 /// \param p The parser.
