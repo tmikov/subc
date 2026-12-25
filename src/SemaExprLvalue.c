@@ -317,7 +317,8 @@ static void diagnoseConstFields(Sema *s, const Expr *e, SMLoc loc) {
             memberName(m),
             m->type);
       }
-      if (holdsRecord(m->type))
+      // One of an incomplete type, reported at its declaration, has no members.
+      if (holdsRecord(m->type) && QualType_isComplete(m->type))
         pushRecord(&q, heldRecord(m->type));
     }
   }
