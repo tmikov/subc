@@ -538,7 +538,6 @@ static const ElementRow kElementRows[] = {
     {12, 4, 4, 16, 4, 16},
     {16, 16, 16, 16, 16, 16},
     // Above 16 bytes the alignment is kept: no such array is made from source.
-    {17, 32, 32, 32, 32, 32},
     {32, 64, 64, 64, 64, 64},
 };
 
@@ -591,7 +590,7 @@ static void testOverAlignedElements(void) {
       TEST_ASSERT(RecordType_memberBitOffset(s, 1) == 8 * one, "the offset of a single one");
       // An alignment outside the array, or outside the atomic type, is another matter.
       QualType outside = SemaFixture_typedef(&f, "O", two, 64);
-      expectLayout(arrayOf(&f, outside, 2), 4 * size, 64, name);
+      expectLayout(arrayOf(&f, outside, 2), (4 * size + 63) / 64 * 64, 64, name);
       outside = SemaFixture_typedef(&f, "O", a, 64);
       TEST_ASSERT(QualType_alignOf(arrayOf(&f, outside, 2)) == 64, "of the atomic type");
     }

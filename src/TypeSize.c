@@ -12,7 +12,8 @@
 enum ArraySizeState {
   /// Not known yet, or not constant because an element type is incomplete for now.
   ARRAY_SIZE_UNKNOWN,
-  /// Constant and not too large: Type::u.array.byteSize holds it.
+  /// Constant and not too large: Type::u.array.byteSize holds it, Type::u.array.byteAlign the
+  /// alignment.
   ARRAY_SIZE_KNOWN,
   /// Constant, but too large (see QualType_isTooLarge()).
   ARRAY_SIZE_TOO_LARGE,
@@ -57,6 +58,7 @@ bool QualType_isComplete(QualType t) {
 
 static bool typeIsTooLarge(const Type *t);
 static uint64_t typeSize(const Type *t);
+static unsigned arrayAlign(const Type *t);
 
 /// \param t A canonical type, unqualified.
 /// \return whether it is a complete object type of constant size.
@@ -99,11 +101,20 @@ static unsigned arraySizeState(const Type *t) {
   // size * elemSize >= TYPE_SIZE_LIMIT, without overflow.
   if (elemSize != 0 && t->u.array.size > (TYPE_SIZE_LIMIT - 1) / elemSize) {
     a->u.array.sizeState = ARRAY_SIZE_TOO_LARGE;
-  } else {
-    a->u.array.byteSize = t->u.array.size * elemSize;
-    a->u.array.sizeState = ARRAY_SIZE_KNOWN;
+    return ARRAY_SIZE_TOO_LARGE;
   }
-  return a->u.array.sizeState;
+  // An `aligned` typedef of an array may give the elements an alignment that their size is no
+  // multiple of. The elements keep their size; that of the whole array is rounded up.
+  uint64_t mask = arrayAlign(t) - 1;
+  uint64_t size = (t->u.array.size * elemSize + mask) & ~mask;
+  if (size >= TYPE_SIZE_LIMIT) {
+    a->u.array.sizeState = ARRAY_SIZE_TOO_LARGE;
+    return ARRAY_SIZE_TOO_LARGE;
+  }
+  a->u.array.byteSize = size;
+  a->u.array.byteAlign = (unsigned)(mask + 1);
+  a->u.array.sizeState = ARRAY_SIZE_KNOWN;
+  return ARRAY_SIZE_KNOWN;
 }
 
 static bool typeHasConstantSize(const Type *t) {
@@ -190,12 +201,18 @@ static unsigned elementAlign(const Type *t) {
   return typeAlign(t);
 }
 
+/// \param t A canonical array type, unqualified, of complete elements.
+/// \return its alignment in bytes: that of its elements.
+static unsigned arrayAlign(const Type *t) {
+  return elementAlign(t->u.array.elem.type->canon.type);
+}
+
 /// \param t A canonical type, unqualified: a complete object type or an array of unknown bound.
 /// \return its alignment in bytes.
 static unsigned typeAlign(const Type *t) {
   switch (t->kind) {
   case TY_ARRAY:
-    return elementAlign(t->u.array.elem.type->canon.type);
+    return t->u.array.sizeState == ARRAY_SIZE_KNOWN ? t->u.array.byteAlign : arrayAlign(t);
   case TY_ATOMIC: {
     const Type *value = t->u.atomic.value.type->canon.type;
     return AtomicType_alignFrom(t->u.atomic.target, typeSize(value), typeAlign(value));

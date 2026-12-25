@@ -60,6 +60,8 @@ typedef struct Type {
       unsigned char sizeState;
       /// Of a canonical array whose ArraySizeState is ARRAY_SIZE_KNOWN, its size in bytes.
       uint64_t byteSize;
+      /// Its alignment in bytes, for the same arrays.
+      unsigned byteAlign;
     } array;
     /// TY_FUNCTION.
     struct {

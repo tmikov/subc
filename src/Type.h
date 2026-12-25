@@ -791,7 +791,9 @@ QualType TypeTable_usualArithmetic(TypeTable *tt, QualType a, QualType b);
 /// Whether \p t is too large: its size in bytes would be TYPE_SIZE_LIMIT or more. That is
 /// - an array of constant bound whose element's size times its bound reaches the limit (an
 ///   element of size 0 never does), or an array of any bound whose element is too large: Clang
-///   18 reports `array is too large (N elements)`, N being the bound, and sema reports it so;
+///   18 reports `array is too large (N elements)`, N being the bound, and sema reports it so. So
+///   is one that reaches the limit once rounded up to its alignment (see QualType_sizeOf()), whose
+///   size Clang wraps to 0;
 /// - a structure or union that TypeTable_completeRecord() found too large;
 /// - a typedef, an aligned type, an atomic type or a qualified form of one of these.
 ///
@@ -810,7 +812,10 @@ bool QualType_isVariablyModified(QualType t);
 
 /// \param t A complete object type of constant size (see QualType_hasConstantSize()), not too
 ///   large (see QualType_isTooLarge()).
-/// \return its size in bytes, below TYPE_SIZE_LIMIT.
+/// \return its size in bytes, below TYPE_SIZE_LIMIT. That of an array is rounded up to its
+///   alignment, as in Clang, where an `aligned` typedef of an array gave its elements an alignment
+///   that their size is no multiple of: after `typedef char T[15] __attribute__((aligned(16)));`
+///   that of `T x[2]` is 32, though `x[1]` is at 15.
 uint64_t QualType_sizeOf(QualType t);
 
 /// \param t A complete object type, or an array of unknown bound.
