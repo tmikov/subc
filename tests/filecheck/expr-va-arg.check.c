@@ -7,6 +7,7 @@
 // The type of `__builtin_va_arg`: an incomplete type is an error; a function type is a warning that
 // is an error by default, which `-w` leaves an error, and the expression is a function designator; a
 // type that the default argument promotions change is a warning where the expression is evaluated.
+// The value may be left unused.
 // clang-format off
 extern __builtin_va_list ap; extern int n; int f(int, ...);
 struct I; union IU; enum IE; struct S { char c; }; struct Flexible { int n; char c[]; };
@@ -75,6 +76,7 @@ int unevaluated1 = sizeof(__builtin_va_arg(ap, char));
 int unevaluated2 = _Generic(__builtin_va_arg(ap, float), float: 1);
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:29: warning: expression with side effects has no effect in an unevaluated context{{$}}
 extern __typeof__(__builtin_va_arg(ap, enum Packed)) unevaluated3;
+void unevaluated4(int a[(__builtin_va_arg(ap, short), 1)]);
 extern __typeof__(__builtin_va_arg(ap, struct S)) valid1;
 extern __typeof__(__builtin_va_arg(ap, struct Flexible)) valid2;
 int valid3 = 0 && __builtin_va_arg(ap, enum Signed) && __builtin_va_arg(ap, enum Unsigned);
@@ -82,4 +84,5 @@ int valid4 = 0 && __builtin_va_arg(ap, enum Wide) && __builtin_va_arg(ap, const 
 int valid5 = 0 && __builtin_va_arg(ap, char[3]) && __builtin_va_arg(ap, _Float16);
 int valid6 = 0 && __builtin_va_arg(ap, _Complex float) && __builtin_va_arg(ap, long double);
 int valid7 = 0 && __builtin_va_arg(ap, char *) && __builtin_va_arg(ap, __builtin_va_list *);
+int valid8 = 1 ? 1 : (__builtin_va_arg(ap, int), __builtin_va_arg(ap, int *), 1);
 // CHECK-NEXT: END

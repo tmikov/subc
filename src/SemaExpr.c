@@ -150,6 +150,7 @@ static bool isUnusedQuiet(const Expr *e) {
     }
   case EXPR_ASSIGN:
   case EXPR_CALL:
+  case EXPR_VA_ARG:
     return true;
   case EXPR_BINARY:
     if (e->u.binary.op == EXPR_OP_COMMA) {
