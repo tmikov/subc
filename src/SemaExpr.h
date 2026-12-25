@@ -239,13 +239,21 @@ Expr *Sema_actOnTypesCompatible(Sema *s, SMLoc kwLoc, QualType a, QualType b, SM
 /// const-qualified type ...`). An operand of another type is Clang's `first argument to 'va_arg'
 /// is of type 'T' and not 'va_list'`.
 ///
+/// Of \p type, at its specifier: an incomplete type is Clang's error `second argument to 'va_arg'
+/// is of incomplete type 'T'`; a function type its `... is of non-POD type 'T'`, an error by
+/// default (WARN_NON_POD_VARARGS), which leaves the expression, a function designator. Where the
+/// expression is evaluated, a type that the default argument promotions change draws a warning
+/// (WARN_VARARGS): `... is of promotable type 'char'; this va_arg has undefined behavior because
+/// arguments will be promoted to 'int'`.
+///
 /// \param s The state (must not be NULL).
 /// \param kwLoc The keyword.
 /// \param list The `va_list` operand, or NULL.
 /// \param type The type name.
+/// \param typeLoc Where its type specifier is.
 /// \param end Past the `)`.
 /// \return the node, or NULL.
-Expr *Sema_actOnVaArg(Sema *s, SMLoc kwLoc, Expr *list, QualType type, SMLoc end);
+Expr *Sema_actOnVaArg(Sema *s, SMLoc kwLoc, Expr *list, QualType type, SMLoc typeLoc, SMLoc end);
 
 /// A component of the member designator of `__builtin_offsetof` as written.
 typedef struct OffsetOfDesignator {

@@ -243,6 +243,11 @@ WARNING_KIND(WARN_ATOMIC_ACCESS, DEFAULT_ERROR)
 WARNING_KIND(WARN_ATOMIC_MEMORY_ORDERING, WARNING)
 /// `null passed to a callee that requires a non-null argument`.
 WARNING_KIND(WARN_NONNULL, WARNING)
+/// `second argument to 'va_arg' is of non-POD type 'int (void)'` (an error by default).
+WARNING_KIND(WARN_NON_POD_VARARGS, DEFAULT_ERROR)
+/// `second argument to 'va_arg' is of promotable type 'char'; this va_arg has undefined behavior
+/// because arguments will be promoted to 'int'`.
+WARNING_KIND(WARN_VARARGS, WARNING)
 /// `the semantics of this intrinsic changed with GCC version 4.4 - ...` (`__sync_fetch_and_nand`).
 WARNING_KIND(WARN_SYNC_FETCH_AND_NAND_SEMANTICS_CHANGED, WARNING)
 
