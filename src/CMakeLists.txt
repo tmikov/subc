@@ -57,6 +57,7 @@ add_library(c99core STATIC
     TypeBuiltin.c
     TypeCompat.c
     TypePrint.c
+    TypeSize.c
     Attr.c
     Decl.c
     DeclDump.c
