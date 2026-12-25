@@ -597,11 +597,10 @@ QualType Sema_declSpecToType(Sema *s, const DeclSpec *ds, SMLoc declLoc, bool *i
 /// \return the visible declaration of \p id if it is a typedef name, else NULL.
 Decl *Sema_lookupTypedef(Sema *s, const Ident *id);
 
-/// \param s The state (must not be NULL).
 /// \param id An identifier (must not be NULL).
 /// \return whether \p id names nothing here: no declaration of an ordinary identifier (C11
 ///   6.2.3) is visible, and it is not the name of a builtin function.
-bool Sema_isUndeclared(Sema *s, const Ident *id);
+bool Sema_isUndeclared(const Ident *id);
 
 // ---------------------------------------------------------------------------------------------
 // Declarators (SemaType.c, Sema.c)

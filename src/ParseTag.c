@@ -391,7 +391,7 @@ static bool isEnumBase(Parser *p, bool alone) {
   if (tok->kind == TOK_IDENT) {
     const Ident *id = tok->u.ident;
     bool isType = Sema_lookupTypedef(p->sema_, id) != NULL;
-    bool undeclared = Sema_isUndeclared(p->sema_, id);
+    bool undeclared = Sema_isUndeclared(id);
     const CToken *after = Parser_peekSecond(p);
     if (after->kind == TOK_IDENT)
       return true;

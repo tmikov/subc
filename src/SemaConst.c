@@ -153,13 +153,31 @@ static bool isVoidValue(const EvalFrame *f) {
       (e->kind == EXPR_SUBSCRIPT || (e->kind == EXPR_UNARY && e->u.unary.op == EXPR_OP_DEREF));
 }
 
+/// \param ev The evaluation.
+/// \param f The frame of a node.
+/// \param left The result of its first child.
+/// \return whether it is a comma, `&&` or `||` whose left operand has no value, which is ignored
+///   (see Evaluation::ignoreSideEffects).
+static bool ignoresLeft(const Evaluation *ev, const EvalFrame *f, const NodeResult *left) {
+  const Expr *e = f->e;
+  bool truth;
+  if (!ev->ignoreSideEffects || !f->evaluated || e->kind != EXPR_BINARY)
+    return false;
+  if (e->u.binary.op == EXPR_OP_COMMA)
+    return !left->hasValue;
+  return (e->u.binary.op == EXPR_OP_LAND || e->u.binary.op == EXPR_OP_LOR) &&
+      !SemaConst_truth(left, &truth);
+}
+
+/// \param ev The evaluation.
 /// \param f The frame of a node.
 /// \param i The index of its next child.
 /// \param done The results of its children before \p i.
 /// \return whether child \p i is evaluated: those of an evaluated node are, but for the operand
 ///   of `&&`, `||` and `?:` that the value of the first does not select, and the arguments of a
 ///   builtin that are not (see SemaConst_isBuiltinChildEvaluated()).
-static bool isChildEvaluated(const EvalFrame *f, unsigned i, const NodeResult *done) {
+static bool
+isChildEvaluated(const Evaluation *ev, const EvalFrame *f, unsigned i, const NodeResult *done) {
   const Expr *e = f->e;
   bool truth = false;
   if (!f->evaluated)
@@ -167,8 +185,11 @@ static bool isChildEvaluated(const EvalFrame *f, unsigned i, const NodeResult *d
   if (e->kind == EXPR_CALL)
     return SemaConst_isBuiltinChildEvaluated(calledBuiltin(e), i, done);
   if (e->kind == EXPR_BINARY && i == 1 &&
-      (e->u.binary.op == EXPR_OP_LAND || e->u.binary.op == EXPR_OP_LOR))
+      (e->u.binary.op == EXPR_OP_LAND || e->u.binary.op == EXPR_OP_LOR)) {
+    if (ignoresLeft(ev, f, &done[0]))
+      return true;
     return SemaConst_truth(&done[0], &truth) && truth == (e->u.binary.op == EXPR_OP_LAND);
+  }
   if (e->kind == EXPR_CONDITIONAL && i > 0) {
     if (!SemaConst_truth(&done[0], &truth))
       return false;
@@ -306,6 +327,13 @@ static void logicalValue(
   bool truth = false;
   ConstDetail d;
   const NodeResult *decider = a;
+  if (ev->ignoreSideEffects && evaluated && !SemaConst_truth(a, &truth)) {
+    // `i && 0` is 0 and `i || 1` is 1.
+    r->hasValue = SemaConst_truth(b, &truth) && truth != isAnd;
+    if (r->hasValue)
+      ConstValue_initInt(&r->value, tt, e->type, Int128_fromS64(truth));
+    return;
+  }
   r->hasValue = a->hasValue;
   if (!a->hasValue)
     return;
@@ -347,7 +375,8 @@ binaryNode(Evaluation *ev, const Expr *e, bool evaluated, const NodeResult *kids
     logicalValue(ev, e, evaluated, a, b, r);
     return;
   }
-  r->hasValue = a->hasValue && b->hasValue;
+  bool ignoresLeft = op == EXPR_OP_COMMA && ev->ignoreSideEffects && evaluated;
+  r->hasValue = (a->hasValue || ignoresLeft) && b->hasValue;
   if (!r->hasValue)
     return;
   if (op == EXPR_OP_COMMA) {
@@ -625,6 +654,23 @@ callNode(Evaluation *ev, const Expr *e, bool evaluated, const NodeResult *kids, 
     SemaConst_recordFailure(ev, evaluated, e->loc);
 }
 
+/// `__builtin_constant_p` evaluated for a warning, not where a constant is required: as in Clang,
+/// 0 only if the operand may have side effects, and no value otherwise; and never 1 after side
+/// effects that were ignored.
+///
+/// \param ev The evaluation, with Evaluation::ignoreSideEffects.
+/// \param e The call.
+/// \param r Its result, where a constant is required; receives this one.
+static void warnedConstantP(Evaluation *ev, const Expr *e, NodeResult *r) {
+  bool isOne = false;
+  if (!SemaConst_truth(r, &isOne) || (isOne && !ev->sideEffects))
+    return;
+  if (e->u.call.argCount && Sema_exprHasSideEffects(e->u.call.args[0]))
+    ConstValue_initInt(&r->value, ev->s->types, e->type, Int128_fromU64(0));
+  else
+    SemaConst_noValue(r);
+}
+
 /// `__builtin_offsetof`: the offset of the member its designator names, each index of its
 /// subscripts counted in elements; an integer constant expression when it has a value, as
 /// Clang's CheckEvalInICE() decides it: an index need not be one (`const int i`).
@@ -734,6 +780,8 @@ nodeResult(Evaluation *ev, const Expr *e, bool evaluated, const NodeResult *kids
     break;
   case EXPR_CALL:
     callNode(ev, e, evaluated, kids, r);
+    if (ev->ignoreSideEffects && evaluated && calledBuiltin(e) == BUILTIN_CONSTANT_P)
+      warnedConstantP(ev, e, r);
     break;
   case EXPR_OFFSETOF:
     offsetOfNode(ev, e, evaluated, kids, r);
@@ -788,8 +836,10 @@ static void evaluateTree(Evaluation *ev, const Expr *root, NodeResult *out) {
       bool addressed = (e->kind == EXPR_UNARY && e->u.unary.op == EXPR_OP_ADDR) ||
           (f->addressed &&
            (e->kind == EXPR_PAREN || e->kind == EXPR_GENERIC || e->kind == EXPR_CHOOSE));
-      EvalFrame child = {
-          childAt(e, f->next), isChildEvaluated(f, f->next, top - f->next), addressed, 0};
+      const NodeResult *done = top - f->next;
+      if (f->next == 1 && ignoresLeft(ev, f, done))
+        ev->sideEffects = true;
+      EvalFrame child = {childAt(e, f->next), isChildEvaluated(ev, f, f->next, done), addressed, 0};
       ++f->next;
       if (ev->quiet && child.evaluated && !child.addressed &&
           Expr_hasFlag(child.e, EXPR_FLAG_NEVER_CONSTANT | EXPR_FLAG_FOLD_FAILED)) {
@@ -841,6 +891,8 @@ void SemaConst_evaluate(Evaluation *ev, const Expr *root, NodeResult *out) {
 void SemaConst_start(Evaluation *ev, Sema *s) {
   ev->s = s;
   ev->quiet = false;
+  ev->ignoreSideEffects = false;
+  ev->sideEffects = false;
   ConstEvalState_init(&ev->state);
   ev->noteLoc = NULL;
   s->evalOverflows_.used = 0;

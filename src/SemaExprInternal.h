@@ -62,8 +62,7 @@ typedef enum BuiltinId {
   /// `_Bool __c11_atomic_is_lock_free(size_t)`: whether objects of a size are lock-free.
   BUILTIN_C11_ATOMIC_IS_LOCK_FREE,
   /// `_Bool __atomic_is_lock_free(size_t, const volatile void *)`: whether an object of a size at
-  /// an
-  /// address is; like the other two, only its first argument is evaluated.
+  /// an address is; like the other two, only its first argument is evaluated.
   BUILTIN_ATOMIC_IS_LOCK_FREE,
   /// `_Bool __atomic_always_lock_free(size_t, const volatile void *)`: false where the other two
   /// are not known.
@@ -183,6 +182,17 @@ typedef struct TypecheckedCall {
 ///   `__builtin_is_aligned`, or that has no type (see Sema_builtinHasNoType())
 ///   (SemaBuiltinAtomic.c).
 bool Sema_isTypecheckedBuiltin(const Decl *d);
+
+/// \param builtin A builtin (must not be NULL).
+/// \return whether it is of the families `__c11_atomic_*`, `__atomic_*` and `__sync_*`, the fences,
+///   the builtins of flags and the lock-free ones included (SemaBuiltinAtomic.c).
+bool Sema_isAtomicBuiltin(const Decl *builtin);
+
+/// \param builtin A builtin (must not be NULL).
+/// \return whether its calls are Clang's AtomicExpr, not a CallExpr: the operations of
+///   `__c11_atomic_*` and `__atomic_*` on an object, whose type is checked apart; not `__sync_*`,
+///   the fences, the builtins of flags nor the lock-free ones (SemaBuiltinAtomic.c).
+bool Sema_isAtomicOperation(const Decl *builtin);
 
 /// Check a call to a builtin whose type is checked apart (see Sema_isTypecheckedBuiltin()) as
 /// Clang does, with its diagnostics, and give the type of its result: of `__atomic_*`,
@@ -948,6 +958,13 @@ void Sema_warnShiftOverflow(Sema *s, SMLoc opLoc, const Expr *lhs, const Expr *r
 /// \param e The operand.
 void Sema_warnUnevaluatedSideEffects(Sema *s, const Expr *e);
 
+/// \param e An expression.
+/// \return whether evaluating it may have side effects, as Clang's HasSideEffects() with the
+///   possible ones decides (SemaInit.c): an assignment, `++`, `--`, `__builtin_va_arg`, a call to
+///   a function that is not a builtin or to an atomic builtin (see Sema_isAtomicBuiltin()), a read
+///   of a volatile object.
+bool Sema_exprHasSideEffects(const Expr *e);
+
 /// Fold \p e to an integer as Clang's EvaluateAsInt() folds an operand for a warning: without a
 /// diagnostic, evaluated as Sema_checkConstant() evaluates it, failing if the evaluation fails
 /// (an operand that is not a constant, a division by zero), meets undefined behaviour (an
@@ -962,10 +979,11 @@ bool Sema_foldConstant(Sema *s, const Expr *e, ConstValue *out);
 
 /// Clang's CheckForIntOverflow() of a complete expression in an evaluated context (an
 /// initializer): through parentheses and casts to a unary or binary operator, the arguments of
-/// a call and the index of a subscript, each operator is evaluated as Clang's
-/// EvaluateForOverflow() evaluates it, and each evaluated signed operation that overflows is the
-/// warning `overflow in expression; result is -2147483648 with type 'int'`, whether the whole is
-/// a constant or not (SemaConstCheck.c).
+/// a call, the last first (but not those of an atomic operation, see Sema_isAtomicOperation()),
+/// and the index of a subscript, each operator is evaluated as Clang's EvaluateForOverflow()
+/// evaluates it, and each evaluated signed operation that overflows is the warning `overflow in
+/// expression; result is -2147483648 with type 'int'`, whether the whole is a constant or not
+/// (SemaConstCheck.c).
 ///
 /// \param s The state.
 /// \param e The expression.
@@ -990,11 +1008,15 @@ void Sema_checkIntOverflowInit(Sema *s, const Init *init);
 bool Sema_evaluateConstant(Sema *s, const Expr *e, ConstValue *out);
 
 /// Evaluate \p e as a condition, as Clang's EvaluateAsBooleanCondition() does for a warning:
-/// without a diagnostic, an lvalue as the value of its object.
+/// without a diagnostic, an lvalue as the value of its object, and with side effects ignored (see
+/// Evaluation::ignoreSideEffects): `(i++, p)` has the value of `p`, and `i && 0` is 0. Clang does
+/// not ignore them in the operators of an integer type in a conditional operator whose condition
+/// is a call of `__builtin_constant_p`; this does.
 ///
 /// \param s The state.
 /// \param e An expression.
-/// \return whether it folds to 0 or to a null pointer; false if it is not of scalar type.
+/// \return whether it folds to 0 or to a null pointer; false if it has no value then, or is not
+///   of scalar type.
 bool Sema_foldsToFalse(Sema *s, const Expr *e);
 
 #endif // SEMAEXPRINTERNAL_H

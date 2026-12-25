@@ -334,8 +334,7 @@ Decl *Sema_lookupBuiltin(Sema *s, Ident *id, SMRange range) {
   return d;
 }
 
-bool Sema_isUndeclared(Sema *s, const Ident *id) {
-  (void)s;
+bool Sema_isUndeclared(const Ident *id) {
   return !Scope_lookup(id, NS_ORDINARY) && Sema_findBuiltin(id->name->str.data) < 0;
 }
 

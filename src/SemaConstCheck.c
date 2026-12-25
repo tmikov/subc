@@ -303,18 +303,17 @@ bool Sema_evaluateConstant(Sema *s, const Expr *e, ConstValue *out) {
 
 bool Sema_foldsToFalse(Sema *s, const Expr *e) {
   QualType t = QualType_valueType(e->type);
-  if ((!QualType_isArithmeticType(t) && QualType_kind(t) != TY_POINTER) ||
-      Expr_hasFlag(e, EXPR_FLAG_NEVER_CONSTANT | EXPR_FLAG_FOLD_FAILED))
+  if (!QualType_isArithmeticType(t) && QualType_kind(t) != TY_POINTER)
     return false;
+  // The flags of the nodes known to have no value (see Evaluation::quiet) do not hold here.
   Evaluation ev;
   NodeResult r;
   SemaConst_start(&ev, s);
-  ev.quiet = true;
+  ev.ignoreSideEffects = true;
   SemaConst_evaluate(&ev, e, &r);
   s->evalOverflows_.used = 0;
-  rememberFailure(e, &r, &ev);
   bool truth;
-  return !ev.state.failed && SemaConst_truth(&r, &truth) && !truth;
+  return SemaConst_truth(&r, &truth) && !truth;
 }
 
 bool Sema_isIntegerConstantExpr(Sema *s, const Expr *e, ConstValue *out) {
@@ -690,13 +689,20 @@ void Sema_cacheConstantObject(Sema *s, Decl *decl) {
 
 /// \param e An expression.
 /// \return the first node under \p e, \p e included, that is neither a parenthesized expression
-///   nor a cast or an implicit conversion (Clang's IgnoreParenCasts()).
+///   nor a cast or an implicit conversion, `__extension__`, or a `_Generic` or
+///   `__builtin_choose_expr`, which are what they select (Clang's IgnoreParenCasts()).
 static const Expr *ignoreParenCasts(const Expr *e) {
   for (;;) {
     if (e->kind == EXPR_PAREN)
       e = e->u.paren.sub;
     else if (e->kind == EXPR_CAST || e->kind == EXPR_IMPLICIT_CAST)
       e = e->u.cast.operand;
+    else if (e->kind == EXPR_UNARY && e->u.unary.op == EXPR_OP_EXTENSION)
+      e = e->u.unary.operand;
+    else if (e->kind == EXPR_GENERIC)
+      e = e->u.generic.assocs[e->u.generic.selected].expr;
+    else if (e->kind == EXPR_CHOOSE)
+      e = e->u.choose.chooseLhs ? e->u.choose.lhs : e->u.choose.rhs;
     else
       return e;
   }
@@ -720,7 +726,11 @@ void Sema_checkIntOverflow(Sema *s, const Expr *e) {
       SemaConst_reportOverflows(s);
       s->evalOverflows_.used = 0;
     } else if (cur->kind == EXPR_CALL) {
-      for (unsigned i = cur->u.call.argCount; i-- > 0;)
+      // Not the operands of an AtomicExpr; the arguments of a call, the last first.
+      const Decl *builtin = Expr_builtinCallee(cur);
+      if (builtin && Sema_isAtomicOperation(builtin))
+        continue;
+      for (unsigned i = 0; i < cur->u.call.argCount; ++i)
         GrowableBuffer_append(&work, &cur->u.call.args[i], sizeof(const Expr *));
     } else if (cur->kind == EXPR_SUBSCRIPT) {
       const Expr *index = cur->u.subscript.swapped ? cur->u.subscript.lhs : cur->u.subscript.rhs;

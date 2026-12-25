@@ -6,9 +6,10 @@
 
 // The lock-free builtins as constants, as Clang folds them: a size that is a power of two (or 0) up
 // to the widest the target's instructions take, 8 bytes on x86-64 Linux and 16 elsewhere. With a
-// pointer the answer is yes if the pointer is a null pointer constant, or the size is 1, or the type
-// it points to, before the conversion to `void *`, is aligned to the size. Otherwise
-// `__atomic_always_lock_free` is 0 and the other two are not constants.
+// pointer the answer is yes if the pointer is a null pointer constant, or the size is 1, or the
+// type it points to, before the conversion to `void *`, is aligned to the size. Otherwise
+// `__atomic_always_lock_free` is 0 and the other two are not constants. In Clang 18 it is 1 in two
+// rows: of the size 1ull << 63, and of 8 with `ap`, for whose `int` it takes the pointer.
 // clang-format off
 struct S8 { int a, b; }; struct S16 { long a, b; }; struct Inc;
 typedef int Aligned16 __attribute__((aligned(16))); typedef int Aligned1 __attribute__((aligned(1)));
@@ -34,7 +35,7 @@ YES(__atomic_always_lock_free(8, (void *)0)); YES(__atomic_is_lock_free(8, 0));
 YES(__atomic_is_lock_free(WIDEST, 0));
 NO(__atomic_always_lock_free(3, 0)); NO(__atomic_always_lock_free(12, 0));
 NO(__atomic_always_lock_free(32, 0)); NO(__atomic_always_lock_free(-1, 0));
-NO(__atomic_always_lock_free(1ull << 32, 0));
+NO(__atomic_always_lock_free(1ull << 32, 0)); NO(__atomic_always_lock_free(1ull << 63, 0));
 _Static_assert(__atomic_always_lock_free(16, 0) == (WIDEST == 16), "");
 
 // The alignment of the type pointed to.
@@ -49,7 +50,7 @@ YES(__atomic_always_lock_free(4, &s8)); NO(__atomic_always_lock_free(16, &s16));
 YES(__atomic_always_lock_free(4, &ai)); YES(__atomic_always_lock_free(8, &as8));
 YES(__atomic_always_lock_free(4, &ints)); YES(__atomic_always_lock_free(4, ints));
 NO(__atomic_always_lock_free(8, ints)); NO(__atomic_always_lock_free(2, chars));
-YES(__atomic_always_lock_free(4, ap));
+YES(__atomic_always_lock_free(4, ap)); NO(__atomic_always_lock_free(8, ap));
 YES(__atomic_always_lock_free(4, ints + 1)); YES(__atomic_always_lock_free(4, &ints[1]));
 NO(__atomic_always_lock_free(2, "abc")); YES(__atomic_always_lock_free(4, &fn));
 NO(__atomic_always_lock_free(8, &fn)); NO(__atomic_always_lock_free(2, &aligned));
@@ -90,7 +91,6 @@ enum { E12 = __c11_atomic_is_lock_free((unsigned long)&i) };
 #endif
 
 // CHECK: == x86_64-linux-gnu
-// CHECK-NEXT: {{.*}}.c:75:10: error: initializer element is not a compile-time constant
 // CHECK-NEXT: {{.*}}.c:76:10: error: initializer element is not a compile-time constant
 // CHECK-NEXT: {{.*}}.c:77:10: error: initializer element is not a compile-time constant
 // CHECK-NEXT: {{.*}}.c:78:10: error: initializer element is not a compile-time constant
@@ -99,52 +99,53 @@ enum { E12 = __c11_atomic_is_lock_free((unsigned long)&i) };
 // CHECK-NEXT: {{.*}}.c:81:10: error: initializer element is not a compile-time constant
 // CHECK-NEXT: {{.*}}.c:82:10: error: initializer element is not a compile-time constant
 // CHECK-NEXT: {{.*}}.c:83:10: error: initializer element is not a compile-time constant
-// CHECK-NEXT: {{.*}}.c:84:40: error: incompatible integer to pointer conversion passing 'int' to parameter of type 'const volatile void *'
-// CHECK-NEXT: {{.*}}.c:85:16: error: static assertion expression is not an integral constant expression
-// CHECK-NEXT: {{.*}}.c:86:16: error: static assertion failed due to requirement '__atomic_always_lock_free(3, 0)':
-// CHECK-NEXT: {{.*}}.c:87:16: error: static assertion expression is not an integral constant expression
-// CHECK-NEXT: {{.*}}.c:88:14: error: expression is not an integer constant expression
-// CHECK-NEXT: {{.*}}.c:89:40: error: expression is not an integer constant expression
+// CHECK-NEXT: {{.*}}.c:84:10: error: initializer element is not a compile-time constant
+// CHECK-NEXT: {{.*}}.c:85:40: error: incompatible integer to pointer conversion passing 'int' to parameter of type 'const volatile void *'
+// CHECK-NEXT: {{.*}}.c:86:16: error: static assertion expression is not an integral constant expression
+// CHECK-NEXT: {{.*}}.c:87:16: error: static assertion failed due to requirement '__atomic_always_lock_free(3, 0)':
+// CHECK-NEXT: {{.*}}.c:88:16: error: static assertion expression is not an integral constant expression
+// CHECK-NEXT: {{.*}}.c:89:14: error: expression is not an integer constant expression
+// CHECK-NEXT: {{.*}}.c:90:40: error: expression is not an integer constant expression
 // CHECK-NEXT: == aarch64-linux-gnu
-// CHECK-NEXT: {{.*}}.c:75:10: error: initializer element is not a compile-time constant
-// CHECK-NEXT: {{.*}}.c:77:10: error: initializer element is not a compile-time constant
+// CHECK-NEXT: {{.*}}.c:76:10: error: initializer element is not a compile-time constant
 // CHECK-NEXT: {{.*}}.c:78:10: error: initializer element is not a compile-time constant
 // CHECK-NEXT: {{.*}}.c:79:10: error: initializer element is not a compile-time constant
-// CHECK-NEXT: {{.*}}.c:81:10: error: initializer element is not a compile-time constant
+// CHECK-NEXT: {{.*}}.c:80:10: error: initializer element is not a compile-time constant
 // CHECK-NEXT: {{.*}}.c:82:10: error: initializer element is not a compile-time constant
 // CHECK-NEXT: {{.*}}.c:83:10: error: initializer element is not a compile-time constant
-// CHECK-NEXT: {{.*}}.c:84:40: error: incompatible integer to pointer conversion passing 'int' to parameter of type 'const volatile void *'
-// CHECK-NEXT: {{.*}}.c:85:16: error: static assertion expression is not an integral constant expression
-// CHECK-NEXT: {{.*}}.c:86:16: error: static assertion failed due to requirement '__atomic_always_lock_free(3, 0)':
-// CHECK-NEXT: {{.*}}.c:87:16: error: static assertion expression is not an integral constant expression
-// CHECK-NEXT: {{.*}}.c:88:14: error: expression is not an integer constant expression
-// CHECK-NEXT: {{.*}}.c:89:40: error: expression is not an integer constant expression
+// CHECK-NEXT: {{.*}}.c:84:10: error: initializer element is not a compile-time constant
+// CHECK-NEXT: {{.*}}.c:85:40: error: incompatible integer to pointer conversion passing 'int' to parameter of type 'const volatile void *'
+// CHECK-NEXT: {{.*}}.c:86:16: error: static assertion expression is not an integral constant expression
+// CHECK-NEXT: {{.*}}.c:87:16: error: static assertion failed due to requirement '__atomic_always_lock_free(3, 0)':
+// CHECK-NEXT: {{.*}}.c:88:16: error: static assertion expression is not an integral constant expression
+// CHECK-NEXT: {{.*}}.c:89:14: error: expression is not an integer constant expression
+// CHECK-NEXT: {{.*}}.c:90:40: error: expression is not an integer constant expression
 // CHECK-NEXT: == arm64-apple-macos
-// CHECK-NEXT: {{.*}}.c:75:10: error: initializer element is not a compile-time constant
-// CHECK-NEXT: {{.*}}.c:77:10: error: initializer element is not a compile-time constant
+// CHECK-NEXT: {{.*}}.c:76:10: error: initializer element is not a compile-time constant
 // CHECK-NEXT: {{.*}}.c:78:10: error: initializer element is not a compile-time constant
 // CHECK-NEXT: {{.*}}.c:79:10: error: initializer element is not a compile-time constant
-// CHECK-NEXT: {{.*}}.c:81:10: error: initializer element is not a compile-time constant
+// CHECK-NEXT: {{.*}}.c:80:10: error: initializer element is not a compile-time constant
 // CHECK-NEXT: {{.*}}.c:82:10: error: initializer element is not a compile-time constant
 // CHECK-NEXT: {{.*}}.c:83:10: error: initializer element is not a compile-time constant
-// CHECK-NEXT: {{.*}}.c:84:40: error: incompatible integer to pointer conversion passing 'int' to parameter of type 'const volatile void *'
-// CHECK-NEXT: {{.*}}.c:85:16: error: static assertion expression is not an integral constant expression
-// CHECK-NEXT: {{.*}}.c:86:16: error: static assertion failed due to requirement '__atomic_always_lock_free(3, 0)':
-// CHECK-NEXT: {{.*}}.c:87:16: error: static assertion expression is not an integral constant expression
-// CHECK-NEXT: {{.*}}.c:88:14: error: expression is not an integer constant expression
-// CHECK-NEXT: {{.*}}.c:89:40: error: expression is not an integer constant expression
+// CHECK-NEXT: {{.*}}.c:84:10: error: initializer element is not a compile-time constant
+// CHECK-NEXT: {{.*}}.c:85:40: error: incompatible integer to pointer conversion passing 'int' to parameter of type 'const volatile void *'
+// CHECK-NEXT: {{.*}}.c:86:16: error: static assertion expression is not an integral constant expression
+// CHECK-NEXT: {{.*}}.c:87:16: error: static assertion failed due to requirement '__atomic_always_lock_free(3, 0)':
+// CHECK-NEXT: {{.*}}.c:88:16: error: static assertion expression is not an integral constant expression
+// CHECK-NEXT: {{.*}}.c:89:14: error: expression is not an integer constant expression
+// CHECK-NEXT: {{.*}}.c:90:40: error: expression is not an integer constant expression
 // CHECK-NEXT: == x86_64-apple-macos
-// CHECK-NEXT: {{.*}}.c:75:10: error: initializer element is not a compile-time constant
-// CHECK-NEXT: {{.*}}.c:77:10: error: initializer element is not a compile-time constant
+// CHECK-NEXT: {{.*}}.c:76:10: error: initializer element is not a compile-time constant
 // CHECK-NEXT: {{.*}}.c:78:10: error: initializer element is not a compile-time constant
 // CHECK-NEXT: {{.*}}.c:79:10: error: initializer element is not a compile-time constant
-// CHECK-NEXT: {{.*}}.c:81:10: error: initializer element is not a compile-time constant
+// CHECK-NEXT: {{.*}}.c:80:10: error: initializer element is not a compile-time constant
 // CHECK-NEXT: {{.*}}.c:82:10: error: initializer element is not a compile-time constant
 // CHECK-NEXT: {{.*}}.c:83:10: error: initializer element is not a compile-time constant
-// CHECK-NEXT: {{.*}}.c:84:40: error: incompatible integer to pointer conversion passing 'int' to parameter of type 'const volatile void *'
-// CHECK-NEXT: {{.*}}.c:85:16: error: static assertion expression is not an integral constant expression
-// CHECK-NEXT: {{.*}}.c:86:16: error: static assertion failed due to requirement '__atomic_always_lock_free(3, 0)':
-// CHECK-NEXT: {{.*}}.c:87:16: error: static assertion expression is not an integral constant expression
-// CHECK-NEXT: {{.*}}.c:88:14: error: expression is not an integer constant expression
-// CHECK-NEXT: {{.*}}.c:89:40: error: expression is not an integer constant expression
+// CHECK-NEXT: {{.*}}.c:84:10: error: initializer element is not a compile-time constant
+// CHECK-NEXT: {{.*}}.c:85:40: error: incompatible integer to pointer conversion passing 'int' to parameter of type 'const volatile void *'
+// CHECK-NEXT: {{.*}}.c:86:16: error: static assertion expression is not an integral constant expression
+// CHECK-NEXT: {{.*}}.c:87:16: error: static assertion failed due to requirement '__atomic_always_lock_free(3, 0)':
+// CHECK-NEXT: {{.*}}.c:88:16: error: static assertion expression is not an integral constant expression
+// CHECK-NEXT: {{.*}}.c:89:14: error: expression is not an integer constant expression
+// CHECK-NEXT: {{.*}}.c:90:40: error: expression is not an integer constant expression
 // CHECK-NEXT: END

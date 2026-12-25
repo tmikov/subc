@@ -673,8 +673,35 @@ static void testNoCrash(void) {
   }
 }
 
+/// Each atomic builtin called with no, one and more arguments in a translation unit of its own. In
+/// the others an argument read past the last one is an argument of an earlier call, which nothing
+/// notices: here there is none.
+static void testFirstCall(void) {
+  static const char *const arguments[] = {"", "at", "at, 5", "at, 1, 5", "at, at, 5"};
+  static const char *const forms[] = {
+      "int *at; int a = sizeof(%s(%s)); int end;\n",
+      "_Atomic int *at; int a = sizeof(%s(%s)); int end;\n",
+      "int *at; int a = %s(%s); int end;\n",
+      "_Atomic int *at; int a = %s(%s); int end;\n",
+  };
+  for (size_t i = 0; i < COUNT(kBuiltins); ++i) {
+    for (size_t j = 0; j < COUNT(arguments); ++j) {
+      for (size_t k = 0; k < COUNT(forms); ++k) {
+        char src[200];
+        snprintf(src, sizeof(src), forms[k], kBuiltins[i], arguments[j]);
+        ParserFixture f;
+        ParserFixture_init(&f, "x86_64-linux-gnu", src);
+        ParserFixture_parse(&f);
+        TEST_ASSERT(ParserFixture_lookup(&f, "end"), "the last declaration is made");
+        ParserFixture_done(&f);
+      }
+    }
+  }
+}
+
 int test_parse_atomic_main(void) {
   testNoCrash();
+  testFirstCall();
   TEST_PASS();
   return 0;
 }

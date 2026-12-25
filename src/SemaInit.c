@@ -109,18 +109,7 @@ Init *Sema_stringInit(Sema *s, Expr *literal, QualType *type) {
 // ---------------------------------------------------------------------------------------------
 // Side effects
 
-/// \param name The name of a builtin.
-/// \return whether it is of the families `__c11_atomic_*`, `__atomic_*` and `__sync_*`, whose calls
-///   Clang takes to have side effects: its table marks none of them `const` or `pure`, not even the
-///   lock-free ones.
-static bool isAtomicBuiltin(const char *name) {
-  return strncmp(name, "__c11_atomic_", 13) == 0 || strncmp(name, "__atomic_", 9) == 0 ||
-      strncmp(name, "__sync_", 7) == 0;
-}
-
-/// \param e An expression.
-/// \return whether evaluating it may have side effects (see Sema_initHasSideEffects()).
-static bool exprHasSideEffects(const Expr *e) {
+bool Sema_exprHasSideEffects(const Expr *e) {
   // A stack of the nodes still to look at, off the machine stack.
   GrowableBuffer work;
   GrowableBuffer_init(&work, 16 * sizeof(const Expr *));
@@ -136,8 +125,10 @@ static bool exprHasSideEffects(const Expr *e) {
       found = true;
       continue;
     case EXPR_CALL: {
+      // Clang's table marks none of the atomic builtins `const` or `pure`, not even the lock-free
+      // ones.
       const Decl *b = Expr_builtinCallee(e);
-      if (!b || isAtomicBuiltin(Decl_name(b))) {
+      if (!b || Sema_isAtomicBuiltin(b)) {
         found = true;
         continue;
       }
@@ -219,7 +210,7 @@ bool Sema_initHasSideEffects(Sema *s, const Init *init) {
     }
     switch (cur->kind) {
     case INIT_EXPR:
-      effects = exprHasSideEffects(cur->u.expr);
+      effects = Sema_exprHasSideEffects(cur->u.expr);
       break;
     case INIT_STRING:
       break;

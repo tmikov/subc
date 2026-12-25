@@ -696,9 +696,8 @@ static void foldCompare(
 /// \param ptr The address argument of a lock-free builtin, converted to `const volatile void *`.
 /// \param size A size, a power of two or 0.
 /// \return whether the address tells that its object is aligned to \p size: a null pointer
-/// constant,
-///   which stands for an object of the usual alignment, or, before the implicit conversions, an
-///   array or a pointer whose elements are.
+///   constant, which stands for an object of the usual alignment, or, before the implicit
+///   conversions, an array or a pointer whose elements are.
 static bool isAlignedToSize(const Expr *ptr, uint64_t size) {
   for (; ptr->kind == EXPR_IMPLICIT_CAST; ptr = ptr->u.cast.operand) {
     if (ptr->u.cast.castKind == CAST_NULL_TO_POINTER)

@@ -107,8 +107,7 @@ Init *Sema_exprInit(Sema *s, Expr *e, QualType type);
 /// \param s The state.
 /// \param init A node of the tree (must not be NULL).
 /// \return whether evaluating it may have side effects, as Clang's HasSideEffects() with the
-///   possible ones decides (SemaInit.c): an assignment, `++`, `--`, `__builtin_va_arg`, a call
-///   to a function that is not a builtin, a read of a volatile object.
+///   possible ones decides (SemaInit.c; see Sema_exprHasSideEffects()).
 bool Sema_initHasSideEffects(Sema *s, const Init *init);
 
 /// \param t The type of an object or a subobject.

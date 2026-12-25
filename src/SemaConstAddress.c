@@ -742,8 +742,12 @@ bool SemaConst_addressCast(
       QualType_isArithmeticType(operand->type) && !operandAddress)
     return false;
   SemaConst_noValue(r);
-  if (!a->hasValue)
-    return true;
+  if (!a->hasValue) {
+    if (k != CAST_NULL_TO_POINTER || !ev->ignoreSideEffects || !evaluated)
+      return true;
+    // A null pointer whatever the evaluation makes of the constant it is written as.
+    ev->sideEffects = true;
+  }
   ConstAddress addr;
   if (operandAddress)
     addr = a->value.u.a;

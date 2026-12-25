@@ -516,12 +516,9 @@ static bool hasSideEffects(Sema *s, const Expr *e) {
       kids[0] = e->u.member.base;
       break;
     case EXPR_CALL: {
-      // The atomic operations are Clang's AtomicExpr, which has side effects; the fences, the
-      // builtins of flags and the lock-free ones, whose types are not checked apart, are calls.
+      // Clang's AtomicExpr has side effects; the other atomic builtins are calls.
       const Decl *b = Expr_builtinCallee(e);
-      if (b && Sema_builtinChecksItsType(b) &&
-          (strncmp(Decl_name(b), "__atomic_", 9) == 0 ||
-           strncmp(Decl_name(b), "__c11_atomic_", 13) == 0)) {
+      if (b && Sema_isAtomicOperation(b)) {
         found = true;
         continue;
       }

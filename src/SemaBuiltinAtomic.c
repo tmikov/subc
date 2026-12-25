@@ -190,6 +190,18 @@ static CustomFamily familyOf(const char *name, const AtomicOp **op) {
   return FAMILY_NONE;
 }
 
+bool Sema_isAtomicBuiltin(const Decl *builtin) {
+  const AtomicOp *op;
+  CustomFamily family = familyOf(Decl_name(builtin), &op);
+  return family == FAMILY_C11 || family == FAMILY_ATOMIC || family == FAMILY_SYNC;
+}
+
+bool Sema_isAtomicOperation(const Decl *builtin) {
+  const AtomicOp *op;
+  CustomFamily family = familyOf(Decl_name(builtin), &op);
+  return op && (family == FAMILY_C11 || family == FAMILY_ATOMIC);
+}
+
 /// Check the number of arguments as Clang does: `too few arguments to function call, expected
 /// N, have M` at the `)`, `too many arguments to function call, expected N, have M` at the first
 /// argument too many; with \p atLeast, `expected at least N` and no upper bound.
