@@ -62,7 +62,9 @@ typedef struct AtomicOp {
   /// Its arguments after the address, a character each: the types they are converted to, as
   /// arguments to parameters.
   /// - `v`, the value type.
-  /// - `d`, the operand of an addition: `ptrdiff_t` for a pointer, else the value type.
+  /// - `d`, the operand of an addition: `ptrdiff_t` for a pointer, else the value type. The
+  ///   `ptrdiff_t` counts elements for `__c11_atomic_*` and bytes for `__atomic_*` (see
+  ///   Expr::u.call in Expr.h).
   /// - `p`, a pointer to the value type; not null.
   /// - `a`, the type of the address; not null.
   /// - `b`, `_Bool`.
