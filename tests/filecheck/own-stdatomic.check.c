@@ -155,6 +155,16 @@ BOTH(and1, unsigned char, fetch_and, &uc, 1);
 RESULT(free1, _Bool, atomic_is_lock_free(&i));
 RESULT(free2, _Bool, atomic_is_lock_free(&cvi));
 RESULT(free3, _Bool, atomic_is_lock_free(&s));
+// It is a constant whatever its argument is, which is not evaluated.
+extern atomic_int *ip;
+extern struct Shared { char c; atomic_int m; } *sp;
+_Static_assert(atomic_is_lock_free(ip) && atomic_is_lock_free(&sp->m), "lock-free");
+_Static_assert(atomic_is_lock_free(&i) && atomic_is_lock_free(ip++), "lock-free");
+_Static_assert(atomic_is_lock_free(array + 1) && atomic_is_lock_free((atomic_int *)0), "lock-free");
+enum { FREE_POINTER = atomic_is_lock_free(ip), FREE_MEMBER = atomic_is_lock_free(&sp->m) };
+_Static_assert(FREE_POINTER == 1 && FREE_MEMBER == 1, "enumerators");
+char free_bound[atomic_is_lock_free(ip)];
+_Bool free_object = atomic_is_lock_free(&sp->m);
 
 // 7.17.4 and 7.17.8: the functions, behind their macros.
 #if !defined atomic_thread_fence || !defined atomic_signal_fence || \
@@ -181,7 +191,8 @@ FUNCTION(atomic_flag_clear_explicit, void (*)(volatile atomic_flag *, memory_ord
 
 #elif defined EXPANSIONS
 
-// Each argument is evaluated once, and the short forms are sequentially consistent.
+// Each argument is evaluated once, but that of atomic_is_lock_free, which is not evaluated; and the
+// short forms are sequentially consistent.
 BEGIN
 ATOMIC_VAR_INIT(V)
 kill_dependency(V)
@@ -250,7 +261,7 @@ atomic_int w15 = ATOMIC_VAR_INIT(&ni);
 // CHECK-NEXT: {{^}}__c11_atomic_init(O, V){{$}}
 // CHECK-NEXT: {{^}}__c11_atomic_thread_fence(M){{$}}
 // CHECK-NEXT: {{^}}__c11_atomic_signal_fence(M){{$}}
-// CHECK-NEXT: {{^}}((void)(O), __c11_atomic_is_lock_free(sizeof(*(O)))){{$}}
+// CHECK-NEXT: {{^}}__c11_atomic_is_lock_free(sizeof(*(O))){{$}}
 // CHECK-NEXT: {{^}}__c11_atomic_store(O, V, 5){{$}}
 // CHECK-NEXT: {{^}}__c11_atomic_store(O, V, M){{$}}
 // CHECK-NEXT: {{^}}__c11_atomic_load(O, 5){{$}}

@@ -97,6 +97,9 @@ int start(int n, struct pair p) {
   atomic_init(&both, p);
   HAS_TYPE(kill_dependency(p.a), int);
   HAS_TYPE(atomic_is_lock_free(&fixed), _Bool);
+  extern atomic_int *shared;
+  enum { FREE = atomic_is_lock_free(shared) };
+  _Static_assert(FREE == 1 && atomic_is_lock_free(&local) == 1, "atomic_is_lock_free");
   return kill_dependency(p.a) + atomic_is_lock_free(&local) + atomic_is_lock_free(&bits) +
       atomic_is_lock_free(&both);
 }

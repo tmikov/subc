@@ -82,8 +82,9 @@ void atomic_signal_fence(memory_order);
 #define atomic_thread_fence(order) __c11_atomic_thread_fence(order)
 #define atomic_signal_fence(order) __c11_atomic_signal_fence(order)
 
-/* The builtin needs only the size, so the pointer is evaluated apart, as a function would. */
-#define atomic_is_lock_free(object) ((void)(object), __c11_atomic_is_lock_free(sizeof(*(object))))
+/* The lock-free property of an object (7.17.5). Only its type counts: the argument is not
+   evaluated, and the result is a constant expression if the size is that of a lock-free type. */
+#define atomic_is_lock_free(object) __c11_atomic_is_lock_free(sizeof(*(object)))
 
 /* Operations on atomic types (7.17.7). */
 #define atomic_store_explicit(object, desired, order) __c11_atomic_store(object, desired, order)
