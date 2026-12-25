@@ -72,9 +72,10 @@ PRESENT_RE = re.compile(r"extern (?:_Thread_local )?__typeof__\((\S+)\) \1; "
                         r"/\* (name \1): (.+) \*/")
 PRESENT_NAME_RE = re.compile(r'_Static_assert\(__builtin_types_compatible_p\((\S+), \1\), '
                              r'"(name \1)"\); /\* (.+) \*/')
-# The type in an assertion of a declared type; the type before it has no comma.
-TYPE_RE = re.compile(r'_Static_assert\(__builtin_types_compatible_p\([^,]+, (.+)\), '
-                     r'"type [^"]+"\);')
+# The type in an assertion of a declared type; before it is a typedef name or the `__typeof__` of a
+# member, whose `->` is the last one.
+TYPE_RE = re.compile(r'_Static_assert\(__builtin_types_compatible_p\('
+                     r'(?:__typeof__\(.+->[^ ,]+\)|[^ ,]+), (.+)\), "type [^"]+"\);')
 # What GCC and Clang say of one whose type is not that of the declaration before it.
 CONFLICT_RE = re.compile(r"conflicting type|redeclar.* as different kind|with a different type"
                          r"|as different kind of symbol|thread-local declaration of ")
