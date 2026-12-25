@@ -49,7 +49,8 @@
 /// `.name` (`.(anonymous)`) in a structure or union, none for a braced scalar. A hole, zero,
 /// is shown only between subobjects that are initialized, consecutive ones at once:
 /// `[i...j] zero`, `.a zero`, `.a...c zero`. A hole of a list of changes keeps the value and is
-/// not shown.
+/// not shown. A list among the changes that keeps nothing of the value (braces, or a union
+/// whose member changed) ends its line in `from zero`: what is not under it is zero.
 ///
 /// A node that several places of the initializers hold (Init_isShared()) is written once: its
 /// first line ends in `#N`, N counting from 1 in the dump, and every later place says only

@@ -272,7 +272,7 @@ bool QualType_compatibilityHashes(QualType t, uint64_t *full, uint64_t *reduced)
   return wildcard;
 }
 
-bool QualType_isSameIgnoringAlignment(QualType a, QualType b) {
+bool QualType_isSame(QualType a, QualType b) {
   QualType ca = canonicalBase(a);
   QualType cb = canonicalBase(b);
   if (ca.quals != cb.quals)
@@ -286,21 +286,21 @@ bool QualType_isSameIgnoringAlignment(QualType a, QualType b) {
   switch (ta->kind) {
   case TY_POINTER:
   case TY_BLOCK_POINTER:
-    return QualType_isSameIgnoringAlignment(ta->u.pointer.pointee, tb->u.pointer.pointee);
+    return QualType_isSame(ta->u.pointer.pointee, tb->u.pointer.pointee);
   case TY_ATOMIC:
-    return QualType_isSameIgnoringAlignment(ta->u.atomic.value, tb->u.atomic.value);
+    return QualType_isSame(ta->u.atomic.value, tb->u.atomic.value);
   case TY_ARRAY:
     return ta->u.array.bound == tb->u.array.bound && ta->u.array.size == tb->u.array.size &&
         ta->u.array.vlaOrigin == tb->u.array.vlaOrigin &&
-        QualType_isSameIgnoringAlignment(ta->u.array.elem, tb->u.array.elem);
+        QualType_isSame(ta->u.array.elem, tb->u.array.elem);
   case TY_FUNCTION:
     if (ta->u.function.prototyped != tb->u.function.prototyped ||
         ta->u.function.variadic != tb->u.function.variadic ||
         ta->u.function.count != tb->u.function.count ||
-        !QualType_isSameIgnoringAlignment(ta->u.function.ret, tb->u.function.ret))
+        !QualType_isSame(ta->u.function.ret, tb->u.function.ret))
       return false;
     for (size_t i = 0; i < ta->u.function.count; ++i) {
-      if (!QualType_isSameIgnoringAlignment(ta->u.function.params[i], tb->u.function.params[i]))
+      if (!QualType_isSame(ta->u.function.params[i], tb->u.function.params[i]))
         return false;
     }
     return true;
@@ -309,8 +309,39 @@ bool QualType_isSameIgnoringAlignment(QualType a, QualType b) {
   }
 }
 
+QualType TypeTable_commonAligned(TypeTable *tt, QualType a, QualType b) {
+  assert(QualType_isSame(a, b) && "not the same type");
+  QualType ca = QualType_canonical(a), cb = QualType_canonical(b);
+  if (QualType_equals(ca, cb))
+    return a;
+  const Type *ta = canonicalBase(ca).type, *tb = canonicalBase(cb).type;
+  QualType common = {ta, 0};
+  if (ta != tb) {
+    switch (ta->kind) {
+    case TY_POINTER:
+      common = TypeTable_pointer(
+          tt, TypeTable_commonAligned(tt, ta->u.pointer.pointee, tb->u.pointer.pointee));
+      break;
+    case TY_ATOMIC:
+      common =
+          TypeTable_atomic(tt, TypeTable_commonAligned(tt, ta->u.atomic.value, tb->u.atomic.value));
+      break;
+    case TY_ARRAY:
+      common.type = TypeTable_arrayForm(
+          tt, ta, TypeTable_commonAligned(tt, ta->u.array.elem, tb->u.array.elem));
+      break;
+    default:
+      break;
+    }
+  }
+  unsigned align = QualType_alignedAttr(ca);
+  if (align && align == QualType_alignedAttr(cb))
+    common.type = TypeTable_alignedType(tt, QualType_canonBase(common), align);
+  return QualType_withQuals(common, ca.quals);
+}
+
 /// A composite type, and which of the two types it was made from it is, alignment aside (see
-/// QualType_isSameIgnoringAlignment()). Known of the parts of two types, this tells the same of
+/// QualType_isSame()). Known of the parts of two types, this tells the same of
 /// the types without comparing the parts again.
 typedef struct Composite {
   /// The composite type.
@@ -366,10 +397,7 @@ compositeArray(TypeTable *tt, const Type *a, const Type *b, QualType wholeA, Qua
   if (rankA >= rankB && elem.isA)
     return (Composite){wholeA, true, false};
   const Type *pick = rankB >= rankA ? b : a;
-  QualType array = pick->u.array.bound == ARRAY_BOUND_VARIABLE
-      ? (QualType){TypeTable_vlaForm(tt, pick, elem.type), 0}
-      : TypeTable_array(tt, elem.type, pick->u.array.bound, pick->u.array.size, NULL);
-  return (Composite){array, false, false};
+  return (Composite){{TypeTable_arrayForm(tt, pick, elem.type), 0}, false, false};
 }
 
 /// \param tt The table.

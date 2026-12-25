@@ -255,7 +255,8 @@ static const struct {
     {"cfloat", TY_FLOAT, true},   {"cdouble", TY_DOUBLE, true}, {"cldouble", TY_LDOUBLE, true},
 };
 
-/// Parse a TYPE token; `atomic:TYPE` is the atomic type of TYPE.
+/// Parse a TYPE token; `atomic:TYPE` is the atomic type of TYPE, `const:TYPE` and `volatile:TYPE`
+/// TYPE as a declaration qualifies it.
 ///
 /// \param b The builder.
 /// \param line The line.
@@ -263,6 +264,25 @@ static const struct {
 /// \param out Receives the type.
 /// \return false (after reporting it) if \p tok names no type.
 static bool parseType(Builder *b, const Line *line, const char *tok, QualType *out) {
+  unsigned quals = 0;
+  const char *rest = tok;
+  for (;;) {
+    if (strncmp(rest, "const:", 6) == 0) {
+      quals |= QUAL_CONST;
+      rest += 6;
+    } else if (strncmp(rest, "volatile:", 9) == 0) {
+      quals |= QUAL_VOLATILE;
+      rest += 9;
+    } else {
+      break;
+    }
+  }
+  if (quals) {
+    if (!parseType(b, line, rest, out))
+      return false;
+    *out = TypeTable_declaredQualified(&b->tt, *out, quals);
+    return true;
+  }
   if (strncmp(tok, "atomic:", 7) == 0) {
     QualType value;
     if (!parseType(b, line, tok + 7, &value))
@@ -360,9 +380,9 @@ static QualType applyDims(Builder *b, QualType elem, const Declarator *d) {
   QualType t = elem;
   for (unsigned i = d->dimCount; i-- > 0;) {
     if (d->dims[i] < 0)
-      t = TypeTable_array(&b->tt, t, ARRAY_BOUND_UNKNOWN, 0, NULL);
+      t = TypeTable_declaredArray(&b->tt, t, ARRAY_BOUND_UNKNOWN, 0, NULL);
     else
-      t = TypeTable_array(&b->tt, t, ARRAY_BOUND_CONSTANT, (uint64_t)d->dims[i], NULL);
+      t = TypeTable_declaredArray(&b->tt, t, ARRAY_BOUND_CONSTANT, (uint64_t)d->dims[i], NULL);
   }
   return t;
 }
@@ -668,7 +688,7 @@ static void buildEnum(Builder *b, const Line *l) {
   addSymbol(b, l, makeKey(b, "enum", l->toks[1]), en, 0);
 }
 
-/// Build a typedef: `typedef NAME TYPE [ATTR...]` (`packed` is ignored, as both compilers
+/// Build a typedef: `typedef NAME[DIM]... TYPE [ATTR...]` (`packed` is ignored, as both compilers
 /// ignore it on a typedef).
 ///
 /// \param b The builder.
@@ -677,6 +697,12 @@ static void buildTypedef(Builder *b, const Line *l) {
   QualType type;
   if (l->count < 3 || !parseType(b, l, l->toks[2], &type))
     return;
+  Declarator d;
+  if (!parseDeclarator(l->toks[1], &d) || (d.dimCount && !QualType_isComplete(type))) {
+    fail(b, l, "malformed typedef '%s'", l->toks[1]);
+    return;
+  }
+  type = applyDims(b, type, &d);
   Attrs attrs;
   memset(&attrs, 0, sizeof(attrs));
   for (unsigned i = 3; i < l->count; ++i) {
@@ -685,8 +711,8 @@ static void buildTypedef(Builder *b, const Line *l) {
       return;
     }
   }
-  QualType td = TypeTable_typedef(&b->tt, intern(b, l->toks[1]), type, attrs.typeAligned);
-  addSymbol(b, l, makeKey(b, "typedef", l->toks[1]), td, 0);
+  QualType td = TypeTable_typedef(&b->tt, intern(b, d.name), type, attrs.typeAligned);
+  addSymbol(b, l, makeKey(b, "typedef", d.name), td, 0);
 }
 
 /// Build an object: `object NAME[DIM]... TYPE [ATTR...]`, its alignment through

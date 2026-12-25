@@ -163,6 +163,7 @@ cmake --build cmake-build-debug --target gen-templates
   strings, `#pragma pack` as a token), `Type` (the `TypeTable` of a compilation: unique types,
   typedef sugar, sizes and alignments; `TypeCompat.c` compatible and composite types,
   `TypeAtomic.c` the atomic types,
+  `TypeSize.c` complete types, sizes and alignments,
   `TypePrint.c` the spellings of Clang's diagnostics, `RecordLayout.c` the layout of records and
   enumerations, GCC's on Linux and Clang's on macOS, `TypeArith.c` the integer promotions and the
   usual arithmetic conversions, `TypeBuiltin.c` the built-in typedefs `__builtin_va_list` of the
@@ -214,6 +215,7 @@ cmake --build cmake-build-debug --target gen-templates
   written, and the typed initializer tree), `SemaInit.c` declarations' initializers, strings into
   arrays, compound literals, `SemaInitList.c` the check of a brace-enclosed list (Clang's
   InitListChecker: brace elision, overrides, GNU ranges), `SemaInitDesig.c` designators,
+  `SemaInitUnion.c` the member a list initializes in a union, and what is gone when it changes,
   `SemaInitInternal.h` what they share), `DeclDump` (the text dump of the file-scope declarations
   with their layouts and initializers, a test output of the driver), `LayoutAssert` (the assertions
   on the layouts and the declared types of the translation unit, for a reference compiler, and its
@@ -284,9 +286,10 @@ cmake --build cmake-build-debug --target gen-templates
   share). `fake_pp.py`, a small preprocessor, plays the reference compiler and subc, and for
   `--parse` compiles as a JSON file says.
 - `tests/layout/` - `fixtures.txt`, records, typedefs, enumerations and objects in a line-based
-  format (described in `utils/measure-layout.py`; `atomic:TYPE` is an atomic type, `object
-  NAME[DIM]...` an array of objects), and `expected.txt`, the same fixtures with the layouts GCC
-  and Clang give them on the four targets (GCC's on Linux where the two differ, Clang's on macOS).
+  format (described in `utils/measure-layout.py`; `atomic:TYPE` is an atomic type, `const:TYPE` and
+  `volatile:TYPE` qualified ones, `typedef NAME[DIM]...` and `object NAME[DIM]...` arrays), and
+  `expected.txt`, the same fixtures with the layouts GCC and Clang give them on the four targets
+  (GCC's on Linux where the two differ, Clang's on macOS).
   A fixture with the line `arrays clang` has Clang's layout on Linux too: GCC aligns an array of
   atomics as if its elements were not atomic. `expected.txt` is the output of
   `utils/measure-layout.py`: never edit it by hand; edit `fixtures.txt` and regenerate it.

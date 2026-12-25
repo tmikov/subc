@@ -754,10 +754,10 @@ Expr *Sema_actOnTraitExpr(Sema *s, Keyword spelling, SMLoc kwLoc, Expr *operand)
   }
   if (!operand || !Sema_checkUnevaluatedOperand(s, operand))
     return NULL;
-  if (Expr_bitField(operand)) {
+  if (Expr_refersToBitField(operand)) {
     SourceMgr_reportError(
         s->sm,
-        operand->range.start,
+        Sema_exprLoc(operand),
         "invalid application of '%s' to bit-field",
         traitName(spelling));
     return NULL;

@@ -8,6 +8,8 @@
 
 #include "RecordLayout.h"
 
+#include "SemaFixture.h"
+
 #include "test_common.h"
 
 #include <string.h>
@@ -829,9 +831,9 @@ static void testInvalidRecordAndWhere(CompatFixture *f) {
 /// \return the composite type.
 static QualType compositeOfSides(CompatFixture *f, QualType a, QualType b) {
   QualType c = TypeTable_composite(&f->tt, a, b);
-  if (QualType_isSameIgnoringAlignment(c, b))
+  if (QualType_isSame(c, b))
     expectComposite(&f->tt, a, b, b);
-  else if (QualType_isSameIgnoringAlignment(c, a))
+  else if (QualType_isSame(c, a))
     expectComposite(&f->tt, a, b, a);
   return c;
 }
@@ -902,9 +904,9 @@ static void testCompositeOfParts(CompatFixture *f) {
       continue;
     QualType c = FunctionType_param(compositeOfSides(f, fa, fb), 0);
     if (QualType_compatible(a, b))
-      TEST_ASSERT(QualType_isSameIgnoringAlignment(c, compositeOfSides(f, a, b)), "of the parts");
+      TEST_ASSERT(QualType_isSame(c, compositeOfSides(f, a, b)), "of the parts");
     else
-      TEST_ASSERT(QualType_isSameIgnoringAlignment(c, p3), "the member of the union");
+      TEST_ASSERT(QualType_isSame(c, p3), "the member of the union");
     pairs[count][0] = a;
     pairs[count][1] = b;
     composites[count++] = c;
@@ -916,14 +918,14 @@ static void testCompositeOfParts(CompatFixture *f) {
         f,
         proto(f, intT, (QualType[]){pairs[p][0], pairs[q][0]}, 2, false),
         proto(f, intT, (QualType[]){pairs[p][1], pairs[q][1]}, 2, false));
-    TEST_ASSERT(QualType_isSameIgnoringAlignment(FunctionType_param(c, 0), composites[p]), "one");
-    TEST_ASSERT(QualType_isSameIgnoringAlignment(FunctionType_param(c, 1), composites[q]), "two");
+    TEST_ASSERT(QualType_isSame(FunctionType_param(c, 0), composites[p]), "one");
+    TEST_ASSERT(QualType_isSame(FunctionType_param(c, 1), composites[q]), "two");
     if (!QualType_compatible(pairs[p][0], pairs[p][1]))
       continue;
     c = compositeOfSides(
         f, proto1(f, pairs[p][0], pairs[q][0]), proto1(f, pairs[p][1], pairs[q][1]));
-    TEST_ASSERT(QualType_isSameIgnoringAlignment(FunctionType_return(c), composites[p]), "return");
-    TEST_ASSERT(QualType_isSameIgnoringAlignment(FunctionType_param(c, 0), composites[q]), "param");
+    TEST_ASSERT(QualType_isSame(FunctionType_return(c), composites[p]), "return");
+    TEST_ASSERT(QualType_isSame(FunctionType_param(c, 0), composites[q]), "param");
   }
 }
 
@@ -947,8 +949,49 @@ static void testTarget(const char *targetName) {
   CompatFixture_done(&f);
 }
 
+/// The common type of two that are the same but for the alignment of their parts: only the
+/// alignment that both have.
+static void testCommonAligned(void) {
+  SemaFixture f;
+  SemaFixture_init(&f, "x86_64-linux-gnu", "");
+  TypeTable *tt = &f.tt;
+  QualType intT = TypeTable_builtin(tt, TY_INT);
+  QualType a2 = SemaFixture_typedef(&f, "A2", intT, 2);
+  QualType b2 = SemaFixture_typedef(&f, "B2", intT, 2);
+  QualType a8 = SemaFixture_typedef(&f, "A8", intT, 8);
+  TEST_ASSERT(QualType_equals(TypeTable_commonAligned(tt, a2, b2), a2), "the same alignment");
+  TEST_ASSERT(QualType_equals(TypeTable_commonAligned(tt, a2, intT), intT), "one without");
+  TEST_ASSERT(QualType_equals(TypeTable_commonAligned(tt, intT, a2), intT), "the other without");
+  TEST_ASSERT(QualType_equals(TypeTable_commonAligned(tt, a2, a8), intT), "two alignments");
+  QualType ca = QualType_withQuals(a2, QUAL_CONST), cint = QualType_withQuals(intT, QUAL_CONST);
+  TEST_ASSERT(QualType_equals(TypeTable_commonAligned(tt, ca, cint), cint), "the qualifiers");
+  QualType pp = TypeTable_commonAligned(
+      tt,
+      TypeTable_pointer(tt, TypeTable_pointer(tt, a2)),
+      TypeTable_pointer(tt, TypeTable_pointer(tt, a8)));
+  TEST_ASSERT(
+      QualType_equals(pp, TypeTable_pointer(tt, TypeTable_pointer(tt, intT))), "under pointers");
+  TEST_ASSERT(
+      QualType_equals(
+          TypeTable_commonAligned(tt, TypeTable_atomic(tt, a2), TypeTable_atomic(tt, intT)),
+          TypeTable_atomic(tt, intT)),
+      "of the atomic types");
+  // Arrays: the alignment of their elements, and their own.
+  QualType arrA = TypeTable_array(tt, a2, ARRAY_BOUND_CONSTANT, 2, NULL);
+  QualType arr = TypeTable_array(tt, intT, ARRAY_BOUND_CONSTANT, 2, NULL);
+  TEST_ASSERT(QualType_equals(TypeTable_commonAligned(tt, arrA, arr), arr), "the elements");
+  QualType t8 = SemaFixture_typedef(&f, "T8", arr, 8);
+  QualType u8 = SemaFixture_typedef(&f, "U8", arrA, 8);
+  TEST_ASSERT(QualType_equals(TypeTable_commonAligned(tt, t8, arr), arr), "the array");
+  TEST_ASSERT(
+      QualType_equals(TypeTable_commonAligned(tt, u8, t8), QualType_canonical(t8)),
+      "the array's alone");
+  SemaFixture_done(&f);
+}
+
 int test_type_compat_main(void) {
   for (unsigned i = 0; i < 4; ++i)
     testTarget(kTargetNames[i]);
+  testCommonAligned();
   return 0;
 }

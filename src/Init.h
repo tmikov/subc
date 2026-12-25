@@ -233,7 +233,9 @@ typedef struct Init {
   InitKind kind;
   /// INIT_LIST: whether its holes keep the value of the expression of an update (the list is the
   /// updater of an INIT_UPDATE, or a list within one that designators made) rather than being
-  /// zero.
+  /// zero. The list of a union is so only while the member it initializes is the one the union
+  /// has in that expression, or that is not known: once it initializes another, nothing of the
+  /// expression is left in the union, and what is not in the list is zero (see SemaInitUnion.c).
   bool keepHoles;
   /// INIT_LIST: whether its slots are sparse (Init::u.list.head) rather than dense.
   bool sparse;
@@ -300,6 +302,15 @@ typedef struct Init {
       uint64_t filled;
       /// For a union, the index of the member a slot of which is set; SIZE_MAX for none.
       size_t unionMember;
+      /// With Init::keepHoles, for the check of the list alone: the list or string that
+      /// initializes the subobject in the expression updated; NULL if it is not known, or a hole.
+      const struct Init *prior;
+      /// For the diagnostics alone: the base of the update this list was the updater of, until
+      /// the list of a union initialized another member than the base had (it is then a list like
+      /// any other, no update). It gives nothing to the object, whose value is the list's; but
+      /// Clang keeps the update, reports what it reports about its base, and evaluates no
+      /// constant from it. NULL otherwise.
+      struct Init *overridden;
     } list;
     /// INIT_UPDATE.
     struct {
@@ -322,6 +333,14 @@ typedef struct Init {
 /// \return whether more than one place of the tree holds it: its expressions are evaluated once.
 static inline bool Init_isShared(const Init *init) {
   return init->refs > 1;
+}
+
+/// \param init A node (must not be NULL).
+/// \return where the diagnostics say it starts: its range's start, or for a list whose base was
+///   overridden (Init::u.list.overridden) that of the base, as that of the update it was.
+static inline SMLoc Init_start(const Init *init) {
+  bool wasUpdate = init->kind == INIT_LIST && init->u.list.overridden;
+  return (wasUpdate ? init->u.list.overridden : init)->range.start;
 }
 
 /// \param init A node, or NULL.

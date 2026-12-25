@@ -438,6 +438,18 @@ const Expr *SemaConst_copiedLvalue(const Expr *e) {
   }
 }
 
+bool SemaConst_objectAddress(Sema *s, const Expr *lvalue, ConstAddress *out) {
+  Evaluation ev;
+  NodeResult r;
+  SemaConst_start(&ev, s);
+  SemaConst_evaluateAddress(&ev, lvalue, &r);
+  s->evalOverflows_.used = 0;
+  if (!r.hasValue || ev.state.failed || r.value.kind != CONST_VALUE_ADDRESS || r.value.u.a.invalid)
+    return false;
+  *out = r.value.u.a;
+  return true;
+}
+
 /// \param s The state.
 /// \param leaf A leaf whose value the evaluation kept.
 /// \return for a leaf of a structure, union or array type whose expression reads an object (an
@@ -447,19 +459,12 @@ static const ConstAddress *sourceObject(Sema *s, const Init *leaf) {
   if (!SemaConst_isAggregate(QualType_valueType(leaf->type)))
     return NULL;
   const Expr *lvalue = SemaConst_copiedLvalue(leaf->u.expr);
-  if (!lvalue)
+  ConstAddress a;
+  if (!lvalue || !SemaConst_objectAddress(s, lvalue, &a) || !ConstAddress_isGlobal(&a))
     return NULL;
-  Evaluation ev;
-  NodeResult r;
-  SemaConst_start(&ev, s);
-  SemaConst_evaluateAddress(&ev, lvalue, &r);
-  s->evalOverflows_.used = 0;
-  if (!r.hasValue || ev.state.failed || r.value.kind != CONST_VALUE_ADDRESS ||
-      r.value.u.a.invalid || !ConstAddress_isGlobal(&r.value.u.a))
-    return NULL;
-  ConstAddress *a = BumpAlloc_alloc(s->alloc, sizeof(ConstAddress));
-  *a = r.value.u.a;
-  return a;
+  ConstAddress *copy = BumpAlloc_alloc(s->alloc, sizeof(ConstAddress));
+  *copy = a;
+  return copy;
 }
 
 bool Sema_checkStaticInit(Sema *s, Init *init, bool cacheValues) {
@@ -558,6 +563,11 @@ bool Sema_checkStaticInit(Sema *s, Init *init, bool cacheValues) {
         Pending kid = {slot, record ? RecordType_member(n->type, i) : NULL};
         GrowableBuffer_append(&work, &kid, sizeof(kid));
       }
+      if (n->u.list.overridden) {
+        // Clang checks it, as the base of an update.
+        Pending base = {n->u.list.overridden, cur.member};
+        GrowableBuffer_append(&work, &base, sizeof(base));
+      }
       break;
     }
     }
@@ -602,6 +612,11 @@ static bool allLeavesConstant(const Init *init) {
       GrowableBuffer_append(&work, &cur->u.atomic.value, sizeof(const Init *));
       break;
     case INIT_LIST:
+      if (cur->u.list.overridden) {
+        // An update in Clang.
+        constant = false;
+        break;
+      }
       for (uint64_t i = 0; i < Init_entryCount(cur); ++i) {
         const Init *slot = Init_entry(cur, i, NULL, NULL);
         if (slot)
@@ -634,8 +649,8 @@ SMLoc Sema_firstUpdate(const Init *init) {
       if (!inserted)
         continue;
     }
-    if (cur->kind == INIT_UPDATE) {
-      loc = cur->range.start;
+    if (cur->kind == INIT_UPDATE || (cur->kind == INIT_LIST && cur->u.list.overridden)) {
+      loc = Init_start(cur);
     } else if (cur->kind == INIT_ATOMIC) {
       GrowableBuffer_append(&work, &cur->u.atomic.value, sizeof(const Init *));
     } else if (cur->kind == INIT_LIST) {
@@ -794,14 +809,9 @@ void Sema_checkIntOverflowInit(Sema *s, const Init *init) {
       break;
     case INIT_STRING:
       break;
-    case INIT_UPDATE: {
-      const Init *base = cur->u.update.base, *updater = cur->u.update.updater;
-      Item kids[2] = {
-          {base, Init_isShared(base), Init_isShared(base), 0},
-          {updater, Init_isShared(updater), Init_isShared(updater), 0}};
-      GrowableBuffer_append(&work, kids, sizeof(kids));
+    case INIT_UPDATE:
+      // Clang looks into no update.
       break;
-    }
     case INIT_ATOMIC: {
       const Init *value = cur->u.atomic.value;
       Item kid = {value, Init_isShared(value), Init_isShared(value), 0};
@@ -809,6 +819,8 @@ void Sema_checkIntOverflowInit(Sema *s, const Init *init) {
       break;
     }
     case INIT_LIST:
+      if (cur->u.list.overridden)
+        break;
       for (uint64_t i = 0; i < Init_entryCount(cur); ++i) {
         uint64_t firstIndex, lastIndex;
         const Init *slot = Init_entry(cur, i, &firstIndex, &lastIndex);

@@ -490,6 +490,16 @@ static void appendLabel(Dump *d, const InitLine *line) {
   }
 }
 
+/// \param line The line of a node.
+/// \return whether the node is a list (under an INIT_ATOMIC, perhaps) among the changes of an
+///   update, but keeps nothing of the value updated: its holes are zero.
+static bool startsFromZero(const InitLine *line) {
+  const Init *parent = line->list, *init = Init_valueNode(line->init);
+  TypeKind k = QualType_kind(init->type);
+  return parent && parent->kind == INIT_LIST && parent->keepHoles && init->kind == INIT_LIST &&
+      !init->keepHoles && (k == TY_STRUCT || k == TY_UNION || k == TY_ARRAY);
+}
+
 /// Write the line of a node, and put what belongs under it on the stack.
 ///
 /// \param d The dump.
@@ -502,7 +512,8 @@ static void writeNode(Dump *d, const InitLine *line) {
   }
   size_t number = writtenNumber(d, n);
   if (number) {
-    StringBuffer_appendSprintf(d->out_, "-> #%zu\n", number);
+    StringBuffer_appendSprintf(
+        d->out_, "-> #%zu%s\n", number, startsFromZero(line) ? " from zero" : "");
     return;
   }
   switch (n->kind) {
@@ -518,6 +529,8 @@ static void writeNode(Dump *d, const InitLine *line) {
   case INIT_LIST:
     StringBuffer_append(d->out_, "init-list");
     appendType(d, n->type);
+    if (startsFromZero(line))
+      StringBuffer_append(d->out_, " from zero");
     break;
   case INIT_UPDATE:
     StringBuffer_append(d->out_, "update");

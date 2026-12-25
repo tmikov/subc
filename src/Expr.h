@@ -639,10 +639,21 @@ ExprOp ExprOp_compoundBinary(ExprOp op);
 struct Decl *Expr_builtinCallee(const Expr *e);
 
 /// \param e An expression (must not be NULL).
-/// \return the member of a structure or union \p e designates if it is a bit-field, looked for
-///   through parentheses and implicit conversions (Clang's getSourceBitField()); NULL
-///   otherwise.
-const RecordMember *Expr_bitField(const Expr *e);
+/// \return whether \p e designates a bit-field (Clang's refersToBitField()): what `sizeof`,
+///   `_Alignof`, `&` and `typeof` reject. Parentheses, `__extension__`, `_Generic` and
+///   `__builtin_choose_expr` designate what is in them; a value computed from a bit-field (`(b.u
+///   = 1)`, `(0, b.u)`) and the member of a structure that is a value (`f().u`) designate nothing.
+bool Expr_refersToBitField(const Expr *e);
+
+/// The bit-field the value of \p e comes from, whose width decides the integer promotion of the
+/// value (Clang's getSourceBitField()): the bit-field \p e designates (see
+/// Expr_refersToBitField()) or, looked for in turn, the one an assignment, simple or compound, or
+/// a prefix `++` or `--` stores to, or the one of the right operand of `,`. The value of a postfix
+/// `++` or `--` and that of `?:` come from no bit-field.
+///
+/// \param e An expression (must not be NULL).
+/// \return the member; NULL if there is none.
+const RecordMember *Expr_sourceBitField(const Expr *e);
 
 /// Append \p e to \p out as Clang prints an expression (its StmtPrinter, in the spelling of a
 /// type `typeof (e)` and the condition of a failed `_Static_assert`): the implicit conversions

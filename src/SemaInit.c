@@ -222,6 +222,8 @@ bool Sema_initHasSideEffects(Sema *s, const Init *init) {
       GrowableBuffer_append(&work, &cur->u.atomic.value, sizeof(const Init *));
       break;
     case INIT_LIST:
+      if (cur->u.list.overridden)
+        GrowableBuffer_append(&work, &cur->u.list.overridden, sizeof(const Init *));
       for (uint64_t i = 0; i < Init_entryCount(cur); ++i) {
         const Init *slot = Init_entry(cur, i, NULL, NULL);
         if (slot)
@@ -374,12 +376,15 @@ static Init *arrayInitializer(Sema *s, Decl *decl, Expr *init) {
         "extension",
         type,
         from);
-    decl->type = TypeTable_array(
-        s->types,
-        ArrayType_elementAsWritten(type),
-        ARRAY_BOUND_CONSTANT,
-        ArrayType_size(from),
-        NULL);
+    if (bound == ARRAY_BOUND_UNKNOWN) {
+      // Unlike the bound an initializer list gives, this one is for GCC as good as written.
+      decl->type = TypeTable_declaredArray(
+          s->types,
+          ArrayType_elementAsWritten(type),
+          ARRAY_BOUND_CONSTANT,
+          ArrayType_size(from),
+          NULL);
+    }
     return Sema_exprInit(s, init, decl->type);
   }
   if (!error) {

@@ -705,10 +705,10 @@ static QualType arrayType(Sema *s, Declarator *d, const DeclChunk *c, QualType e
     return TypeTable_builtin(tt, TY_INT);
   }
   if (star)
-    return TypeTable_array(tt, elem, ARRAY_BOUND_STAR, 0, NULL);
+    return TypeTable_declaredArray(tt, elem, ARRAY_BOUND_STAR, 0, NULL);
   Expr *size = c->u.array.size;
   if (!size)
-    return TypeTable_array(tt, elem, ARRAY_BOUND_UNKNOWN, 0, NULL);
+    return TypeTable_declaredArray(tt, elem, ARRAY_BOUND_UNKNOWN, 0, NULL);
   size = Sema_readIfAtomic(s, size);
   ConstValue v;
   switch (Sema_checkConstant(s, size, CONST_ARRAY_SIZE_FILE, &v)) {
@@ -720,7 +720,7 @@ static QualType arrayType(Sema *s, Declarator *d, const DeclChunk *c, QualType e
   default:
     // Not an integer constant expression: a declaration that cannot have a variable length
     // array folds it (see Sema_foldVariablyModified()).
-    return TypeTable_array(tt, elem, ARRAY_BOUND_VARIABLE, 0, size);
+    return TypeTable_declaredArray(tt, elem, ARRAY_BOUND_VARIABLE, 0, size);
   }
   Int128 n = ConstValue_int(&v);
   if (TypeTable_isSignedInteger(tt, v.type) && Int128_isNegative(n)) {
@@ -744,7 +744,8 @@ static QualType arrayType(Sema *s, Declarator *d, const DeclChunk *c, QualType e
   // element that is a record too large to have a size (see QualType_isTooLarge()) makes any array
   // too large; Clang, which wraps the size of such a record modulo 2^64 bits, may accept the
   // array (silently, with the wrapped size): a deviation, as that size is meaningless.
-  QualType t = TypeTable_array(tt, elem, ARRAY_BOUND_CONSTANT, n.hi ? UINT64_MAX : n.lo, NULL);
+  QualType t =
+      TypeTable_declaredArray(tt, elem, ARRAY_BOUND_CONSTANT, n.hi ? UINT64_MAX : n.lo, NULL);
   if (QualType_isTooLarge(t)) {
     StringBuffer sb;
     StringBuffer_init(&sb);

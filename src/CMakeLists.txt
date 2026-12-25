@@ -57,6 +57,7 @@ add_library(c99core STATIC
     TypeBuiltin.c
     TypeCompat.c
     TypePrint.c
+    TypeSize.c
     Attr.c
     Decl.c
     DeclDump.c
@@ -86,6 +87,7 @@ add_library(c99core STATIC
     SemaInit.c
     SemaInitList.c
     SemaInitDesig.c
+    SemaInitUnion.c
     SemaEnum.c
     SemaStaticAssert.c
     SemaTag.c

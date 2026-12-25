@@ -125,7 +125,8 @@ static bool isFloatingRepresentation(QualType t) {
 
 /// \param t The type of a member of a union: a complete object type or a function type.
 /// \return its size in bits as Clang's getTypeSize() has it: 0 for a function and for an array of
-///   variable length, errors at their declarations; the largest one for a type that is too large.
+///   variable length, errors at their declarations. For a type that is too large it is the largest
+///   size, where Clang's wraps around at 64 bits and depends on the type.
 static uint64_t sizeInBits(QualType t) {
   if (!QualType_hasConstantSize(t))
     return 0;

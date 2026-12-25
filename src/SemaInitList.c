@@ -104,7 +104,8 @@ COMPILER_NEVER_INLINE void InitChecker_reportFlexible(
 
 COMPILER_NEVER_INLINE void
 InitChecker_diagnoseOverride(InitChecker *c, const Init *old, SMLoc loc, bool fully) {
-  if (!old->range.start)
+  SMLoc start = Init_start(old);
+  if (!start)
     return;
   bool effects = fully && Sema_initHasSideEffects(c->s, old);
   DiagnosticInfo n = {
@@ -113,7 +114,7 @@ InitChecker_diagnoseOverride(InitChecker *c, const Init *old, SMLoc loc, bool fu
           ? "previous initialization with side effects is here (side effects will not occur at "
             "run time)"
           : "previous initialization is here",
-      .primaryLoc = old->range.start};
+      .primaryLoc = start};
   DiagnosticInfo info = {
       .kind = DIAG_KIND_WARNING,
       .warningId = WARN_INITIALIZER_OVERRIDES,
@@ -205,11 +206,17 @@ Init *InitChecker_getStructuredSubobject(
     uint64_t si,
     SMRange range) {
   Init *existing = Init_slot(sl, si);
-  if (existing && Init_valueNode(existing)->kind == INIT_LIST)
+  const Init *value = Init_valueNode(existing);
+  bool isList = value && value->kind == INIT_LIST;
+  if (isList && !value->u.list.overridden)
     return InitChecker_ownSlot(c, sl, si);
   if (existing)
     InitChecker_diagnoseOverride(c, existing, range.start, true);
-  Init *list = InitChecker_newList(c, Sema_initializedType(type), range, sl->keepHoles);
+  // A new list replaces an update; of one whose base was overridden, the union had already lost
+  // what \p sl may keep.
+  Init *list = InitChecker_newList(c, Sema_initializedType(type), range, sl->keepHoles && !isList);
+  if (list->keepHoles)
+    InitChecker_findPrior(c, list, existing, sl, si);
   Init_setSlot(sl, c->s->alloc, si, InitChecker_wrap(c, type, list));
   return list;
 }
@@ -688,6 +695,42 @@ void InitChecker_checkArray(
   }
 }
 
+/// \param init A node, or NULL.
+/// \return the first subobject of the list it is (of a union the member it initializes); NULL for
+///   a hole, or if it is not a list.
+static Init *firstPart(const Init *init) {
+  init = Init_valueNode(init);
+  if (!init || init->kind != INIT_LIST)
+    return NULL;
+  size_t member = QualType_kind(init->type) == TY_UNION ? init->u.list.unionMember : 0;
+  return member == SIZE_MAX ? NULL : Init_slot(init, member);
+}
+
+/// Diagnose the first member of a union, initialized with the braces of the union elided, that
+/// overrides another member. Clang takes the list of the other member for the new member's: it
+/// names the first subobject in it, if it is set, and the list keeps its place; but it leaves the
+/// other subobjects of the list in the union, where here they are gone.
+///
+/// \param c The checker.
+/// \param other What initialized the other member.
+/// \param now What initializes the first one now; NULL after an error.
+/// \param loc Where its value starts.
+static void diagnoseOtherMember(InitChecker *c, const Init *other, Init *now, SMLoc loc) {
+  if (!now)
+    return;
+  SMLoc start = Init_start(other);
+  for (Init *n = now; other && Init_valueNode(other)->kind == INIT_LIST; n = firstPart(n)) {
+    Init *value = Init_valueNode(n);
+    if (!value || value->kind != INIT_LIST)
+      break;
+    if (n == now)
+      n->range.start = value->range.start = start;
+    other = firstPart(other);
+  }
+  if (other)
+    InitChecker_diagnoseOverride(c, other, loc, true);
+}
+
 void InitChecker_checkStructUnion(
     InitChecker *c,
     const InitEntity *ent,
@@ -740,10 +783,13 @@ void InitChecker_checkStructUnion(
     }
     InitEntity memberEnt = {INIT_ENTITY_MEMBER, ent, m};
     *si = field;
+    Init *other = isUnion ? InitChecker_selectMember(c, sl, field) : NULL;
+    SMLoc valueStart = InitItem_valueStart(item);
     InitChecker_checkSubElement(c, &memberEnt, il, m->type, index, sl, si);
+    if (other)
+      diagnoseOtherMember(c, other, Init_slot(sl, field), valueStart);
+    Init_release(other);
     initializedSomething = true;
-    if (isUnion)
-      sl->u.list.unionMember = field;
     ++field;
   }
   if (field == n || *index >= il->count ||

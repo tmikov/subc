@@ -106,6 +106,20 @@ static void checkTree(const TreeRow *row) {
 /// The types of the rows of a range followed by designators.
 #define PS "struct S { int a, b; }; struct P { struct S s; int y; int arr[2]; }; "
 
+/// The diagnostics of an override at \p at of what is at \p old, both line and column.
+#define OVERRIDES(at, old)                                                                  \
+  "warning " at " initializer overrides prior initialization of this subobject / note " old \
+  " previous initialization is here"
+
+/// As OVERRIDES(), of a part of it.
+#define UPDATES(at, old)                                                       \
+  "warning " at                                                                \
+  " initializer partially overrides prior initialization of this subobject / " \
+  "note " old " previous initialization is here"
+
+/// The type of the rows of unions.
+#define UN "union U { struct { int a, b; } s; int i; }; union U "
+
 /// The trees: elided braces, designators, overrides, ranges, strings, updates, unions,
 /// flexible array members, anonymous members, braced scalars, compound literals.
 static void testTrees(void) {
@@ -349,6 +363,19 @@ static void testTrees(void) {
        "warning 1:42 initializer overrides prior initialization of this subobject / note 1:39 "
        "previous initialization is here"},
       {"union U { int i; float f; } x = {};", "{.0=_}", "union U", ""},
+      // Once an update initializes another member of a union than its base has, it is no update.
+      {UN "x[1] = {[0] = (union U){{1, 2}}, [0].s.b = 3};",
+       "{update((compound union U {.0={1, 2}}), {~.0={~_, 3}})}",
+       "union U[1]",
+       UPDATES("1:89", "1:67")},
+      {UN "x[1] = {[0] = (union U){.i = 1}, [0].s.b = 3};",
+       "{{.0={_, 3}}}",
+       "union U[1]",
+       UPDATES("1:89", "1:67")},
+      {UN "x[1] = {[0] = (union U){{1, 2}}, [0].i = 3, [0].s.b = 4};",
+       "{{.0={_, 4}}}",
+       "union U[1]",
+       UPDATES("1:89", "1:67") " / " UPDATES("1:100", "1:67") " / " OVERRIDES("1:100", "1:94")},
       // A flexible array member, its list of the type it completes.
       {"struct F { int n; int d[]; } x = {1, {2, 3}};", "{1, {2, 3}}", "struct F", ""},
       // Members of anonymous members, reached through them.
@@ -372,17 +399,6 @@ static void testTrees(void) {
 
 /// The types of the rows of atomic structures.
 #define AS "struct S { int x, y; }; struct R { int n; _Atomic(struct S) m; }; "
-
-/// The diagnostics of an override at \p at of what is at \p old, both line and column.
-#define OVERRIDES(at, old)                                                                  \
-  "warning " at " initializer overrides prior initialization of this subobject / note " old \
-  " previous initialization is here"
-
-/// As OVERRIDES(), of a part of it.
-#define UPDATES(at, old)                                                       \
-  "warning " at                                                                \
-  " initializer partially overrides prior initialization of this subobject / " \
-  "note " old " previous initialization is here"
 
 /// The trees of atomic objects: an expression is a leaf, a list or an update of the type held is
 /// under a node of the atomic type, changed in place or copied with it where a range shares it.

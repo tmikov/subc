@@ -58,7 +58,8 @@ Fixture format (one item per line, '#' starts a comment, tokens separated by bla
   enum TAG [packed] [aligned(N)] V...
                                enum __attribute__((packed)) TAG { TAG_0 = V0, ... }
                                __attribute__((aligned(N)))
-  typedef NAME TYPE [ATTR...]  typedef TYPE NAME ATTRS;
+  typedef NAME[DIM]... TYPE [ATTR...]
+                               typedef TYPE NAME[DIM]... ATTRS; DIM is a number
   object NAME[DIM]... TYPE [ATTR...]
                                an object at file scope (measured: sizeof, __alignof__); DIM is a
                                number
@@ -82,7 +83,9 @@ Fixture format (one item per line, '#' starts a comment, tokens separated by bla
   TYPE: bool char schar uchar short ushort int sint uint long ulong llong ullong int128
         uint128 float double ldouble cfloat cdouble cldouble ptr, struct:TAG, union:TAG,
         enum:TAG, or a typedef NAME of the fixture defined before; atomic:TYPE
-        (`_Atomic(TYPE)`, TYPE not itself of this form)
+        (`_Atomic(TYPE)`, TYPE not itself of this form nor qualified); const:TYPE and
+        volatile:TYPE (`TYPE const`, `TYPE volatile`: the qualifiers of the declaration, after
+        those a typedef has; each at most once)
   ATTR: packed | aligned | aligned(N) | alignas(N)   (alignas: _Alignas, members and objects)
         The attributes of a line are written in their order, so several `aligned` on one
         record definition or typedef reach the compiler in that order.
@@ -197,10 +200,27 @@ def check_pack(args, where):
 
 # What starts the TYPE of an atomic type.
 ATOMIC = "atomic:"
+# What starts a qualified TYPE, with the qualifier.
+QUALIFIERS = {"const:": "const", "volatile:": "volatile"}
+
+
+def split_qualifiers(tok):
+    """(the prefixes of QUALIFIERS that start tok, in their order; the rest of tok)."""
+    prefixes = []
+    while True:
+        prefix = next((q for q in QUALIFIERS if tok.startswith(q)), None)
+        if prefix is None:
+            return prefixes, tok
+        prefixes.append(prefix)
+        tok = tok[len(prefix):]
 
 
 def check_type(tok, fx, where):
-    if tok.startswith(ATOMIC) and not tok[len(ATOMIC):].startswith(ATOMIC):
+    prefixes, rest = split_qualifiers(tok)
+    if prefixes and len(set(prefixes)) == len(prefixes):
+        check_type(rest, fx, where)
+        return tok
+    if tok.startswith(ATOMIC) and not tok[len(ATOMIC):].startswith((ATOMIC, *QUALIFIERS)):
         check_type(tok[len(ATOMIC):], fx, where)
         return tok
     if tok in BASE_TYPES or tok in fx.typedefs:
@@ -336,13 +356,12 @@ def parse_fixtures(text):
             fx.arrays_clang = True
         elif kw in ("typedef", "object"):
             nm = NAME_RE.match(toks[1]) if len(toks) >= 3 else None
-            if not nm or "[]" in toks[1] or (kw == "typedef" and nm.group(2)):
-                dims = "[DIM]..." if kw == "object" else ""
-                raise FixtureError(f"{where}: {kw} NAME{dims} TYPE [ATTR...]")
+            if not nm or "[]" in toks[1]:
+                raise FixtureError(f"{where}: {kw} NAME[DIM]... TYPE [ATTR...]")
             ty = check_type(toks[2], fx, where)
             fx.items.append((kw, toks[1], ty, split_attrs(toks[3:], where)))
             if kw == "typedef":
-                fx.typedefs.add(toks[1])
+                fx.typedefs.add(nm.group(1))
         else:
             raise FixtureError(f"{where}: unknown item {kw!r}")
     if stack:
@@ -355,6 +374,9 @@ def parse_fixtures(text):
 
 
 def c_type(tok):
+    prefixes, rest = split_qualifiers(tok)
+    if prefixes:
+        return " ".join([c_type(rest)] + [QUALIFIERS[q] for q in prefixes])
     if tok.startswith(ATOMIC):
         return f"_Atomic({c_type(tok[len(ATOMIC):])})"
     if tok in BASE_TYPES:
@@ -454,8 +476,9 @@ def gen_c(fx):
             meas.append((f"enum {tag}.size", f"sizeof(enum {tag})"))
             meas.append((f"enum {tag}.align", f"_Alignof(enum {tag})"))
         elif kind == "typedef":
-            _, name, ty, attrs = item
-            lines.append(f"typedef {c_type(ty)} {name}{c_attrs(attrs)};")
+            _, declarator, ty, attrs = item
+            name = declarator.split("[", 1)[0]
+            lines.append(f"typedef {c_type(ty)} {declarator}{c_attrs(attrs)};")
             meas.append((f"typedef {name}.size", f"sizeof({name})"))
             meas.append((f"typedef {name}.align", f"_Alignof({name})"))
         elif kind == "object":

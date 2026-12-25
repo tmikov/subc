@@ -607,7 +607,7 @@ Expr *Sema_actOnAddressOf(Sema *s, SMLoc opLoc, Expr *operand) {
   } else if (!lvalue) {
     Sema_error(s, opLoc, "cannot take the address of an rvalue of type %T", operand->type);
     return NULL;
-  } else if (Expr_bitField(operand)) {
+  } else if (Expr_refersToBitField(operand)) {
     SourceMgr_reportError(s->sm, opLoc, "address of bit-field requested");
     return NULL;
   } else {

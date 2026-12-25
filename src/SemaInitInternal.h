@@ -3,8 +3,10 @@
 
 /// \file SemaInitInternal.h
 /// What the files of initializers share: `SemaInit.c` (the declarations' initializers, string
-/// literals into arrays, compound literals, array designators) and `SemaInitList.c` (the check of
-/// a brace-enclosed list against a type, Clang's InitListChecker). Nothing else may include it.
+/// literals into arrays, compound literals, array designators), `SemaInitList.c` (the check of a
+/// brace-enclosed list against a type, Clang's InitListChecker), `SemaInitDesig.c` (its
+/// designators) and `SemaInitUnion.c` (the member of a union a list initializes). Nothing else may
+/// include it.
 
 #include "Init.h"
 #include "SemaExprInternal.h"
@@ -346,6 +348,53 @@ Init *InitChecker_ownSlot(InitChecker *c, Init *sl, uint64_t i);
 /// \param held The field, which holds a list or an update; receives the copy.
 /// \return the node now in the field.
 Init *InitChecker_own(InitChecker *c, Init **held);
+
+/// Record what a new list with Init::keepHoles goes over in the expression updated
+/// (Init::u.list.prior), and for a union the member it has there, if that is known, as its member
+/// so far (SemaInitUnion.c).
+///
+/// \param c The checker.
+/// \param list The list, of the type of the subobject, not an atomic type.
+/// \param existing What initialized the whole subobject before it, or NULL.
+/// \param parent When \p existing is NULL, the list the subobject is in, with Init::keepHoles.
+/// \param slot The slot of the subobject in \p parent.
+void InitChecker_findPrior(
+    InitChecker *c,
+    Init *list,
+    const Init *existing,
+    const Init *parent,
+    uint64_t slot);
+
+/// What a hole of a list with Init::keepHoles goes over in the expression updated
+/// (SemaInitUnion.c).
+///
+/// \param list A list of an array.
+/// \param i An element, a hole of \p list.
+/// \param last The last element of a stretch of holes from \p i on; lowered to the last one that
+///   goes over the same node.
+/// \return the node, NULL if it is a hole too, or not known.
+Init *InitChecker_priorStretch(const Init *list, uint64_t i, uint64_t *last);
+
+/// Make member \p field the one the list of a union initializes (SemaInitUnion.c). When it had
+/// another, all that was in the union before is gone (C11 6.7.9p19 and GCC): what initialized the
+/// other member, and what an update keeps of its base (Init::keepHoles). So going back to a member
+/// starts it from zero.
+///
+/// \param c The checker.
+/// \param list The list of the union, which the walk may change.
+/// \param field The member.
+/// \return what initialized the other member in the list, taken out of it but still retained,
+///   for the caller to diagnose and then release; NULL if there is none.
+Init *InitChecker_selectMember(InitChecker *c, Init *list, size_t field);
+
+/// When what is in slot \p slot of \p parent is the update of a union whose changes initialize
+/// another member than its base has, put the list of the changes in its place: the base gives the
+/// object nothing (SemaInitUnion.c).
+///
+/// \param c The checker.
+/// \param parent The structured list, which the walk may change.
+/// \param slot The slot.
+void InitChecker_dropBase(InitChecker *c, Init *parent, uint64_t slot);
 
 /// \param c The checker.
 /// \param type The type of a subobject.

@@ -365,6 +365,30 @@ object q[3][2] atomic:int aligned(16)
         check(line in out, f"generated C: {line!r}", out)
 
 
+def case_qualified_types(c: Case) -> None:
+    out = generated_c(c, """fixture f
+typedef C const:int aligned(2)
+typedef T[2][3] volatile:C aligned(16)
+struct S
+  const:volatile:ptr p
+  T t[2]
+  volatile:const:atomic:C a
+end
+object o[4] const:T
+""")
+    for line in [
+        "/* fixture f */\ntypedef int const C __attribute__((aligned(2)));\n",
+        "\ntypedef C volatile T[2][3] __attribute__((aligned(16)));\n",
+        "  void * const volatile p;",
+        "  T t[2];",
+        "  _Atomic(C) volatile const a;",
+        "\nT const o[4];",
+        "  sizeof(T), /* typedef T.size */",
+        "  _Alignof(T), /* typedef T.align */",
+    ]:
+        check(line in out, f"generated C: {line!r}", out)
+
+
 def expect_bad_fixture(c: Case, text: str, message: str) -> None:
     c.write_fixtures(text)
     p = c.run("good")
@@ -388,9 +412,16 @@ def case_bad_fixtures(c: Case) -> None:
     expect_bad_fixture(c, "fixture f\nobject o atomic:itn\n", "line 2: unknown type 'itn'")
     expect_bad_fixture(c, "fixture f\nobject o[] int\n", "line 2: object NAME[DIM]... TYPE")
     expect_bad_fixture(c, "fixture f\nobject o[2 int\n", "line 2: object NAME[DIM]... TYPE")
-    expect_bad_fixture(c, "fixture f\ntypedef T[2] int\n", "line 2: typedef NAME TYPE")
+    expect_bad_fixture(c, "fixture f\ntypedef T[] int\n", "line 2: typedef NAME[DIM]... TYPE")
+    expect_bad_fixture(c, "fixture f\ntypedef T[2] int\nobject o T[2]\n",
+                       "line 3: unknown type 'T[2]'")
     expect_bad_fixture(c, "fixture f\nobject o atomic:atomic:int\n",
                        "line 2: unknown type 'atomic:atomic:int'")
+    expect_bad_fixture(c, "fixture f\nobject o const:volatile:const:int\n",
+                       "line 2: unknown type 'const:volatile:const:int'")
+    expect_bad_fixture(c, "fixture f\nobject o atomic:const:int\n",
+                       "line 2: unknown type 'atomic:const:int'")
+    expect_bad_fixture(c, "fixture f\nobject o const:itn\n", "line 2: unknown type 'itn'")
     expect_bad_fixture(c, "fixture f\narrays gcc\n", "line 2: `arrays clang`, once in a fixture")
     expect_bad_fixture(c, "fixture f\narrays clang\narrays clang\n",
                        "line 3: `arrays clang`, once in a fixture")
@@ -430,6 +461,7 @@ CASES = [
     ("only_with_expect", case_only_with_expect),
     ("attribute_attachment", case_attribute_attachment),
     ("atomic_types", case_atomic_types),
+    ("qualified_types", case_qualified_types),
     ("bad_fixtures", case_bad_fixtures),
 ]
 

@@ -46,7 +46,10 @@ meets them in the system headers: in stage 1, the extensions specified in goal 6
    storage classes, type specifiers and qualifiers, function specifiers (`inline`,
    `_Noreturn`), alignment specifiers, declarators of any nesting, `struct`/`union`/`enum`
    definitions and forward declarations, `typedef`, `_Static_assert`, initializers (designated,
-   with brace elision, string literals for character arrays).
+   with brace elision, string literals for character arrays). When an initializer list
+   initializes another member of a union than the one it has, all that was in the union before is
+   gone, an expression that initialized it whole included, as C11 6.7.9p19 has it and GCC, not
+   Clang, whose diagnostics stay (decided by the owner, 2026-12-25).
 4. **C11's constraints on declarations**, all diagnosed: redeclarations must have compatible
    types (and get the composite type), linkage must agree, tags and typedefs must not be
    redefined incompatibly, incomplete types where a complete one is needed, invalid

@@ -122,7 +122,7 @@ Expr *Sema_usualUnaryConversion(Sema *s, Expr *e) {
   e = Sema_defaultConversion(s, e);
   if (!e || !QualType_isIntegerType(e->type))
     return e;
-  const RecordMember *bf = Expr_bitField(e);
+  const RecordMember *bf = Expr_sourceBitField(e);
   QualType t = QualType_unqualified(e->type);
   QualType promoted = bf && bf->bitWidth > 0
       ? TypeTable_promoteBitField(s->types, t, (unsigned)bf->bitWidth)

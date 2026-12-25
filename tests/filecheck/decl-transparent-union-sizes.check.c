@@ -3,8 +3,8 @@
 
 // `transparent_union` on unions with a member that has no constant size: Clang takes the size of a
 // function or of an array of variable length, errors at their declarations, for 0; a union with a
-// member of an incomplete type is silently not transparent; sizes too large are what is left of
-// them in 32 bits.
+// member of an incomplete type is silently not transparent. The size in bits of a type that is too
+// large wraps around in Clang; subc gives all of them the one that `struct Big` has there.
 // clang-format off
 extern int n; struct In; enum En; struct Big { char a[0x1fffffffffffffff]; char b[0x1fffffffffffffff]; };
 typedef union A { int a; int i[n]; } TA __attribute__((transparent_union)); int fa(TA); int va = sizeof(fa(1));
