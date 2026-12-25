@@ -264,6 +264,8 @@ typedef struct OffsetOfDesignator {
   const Ident *name;
   /// The member name, or the brackets.
   SMRange range;
+  /// Where it starts: the `.` (the member name of the first one, which has none), or the `[`.
+  SMLoc startLoc;
   /// Where Clang's diagnostics about it point: the member name, or the `]`.
   SMLoc endLoc;
   /// The index of a subscript, not converted; NULL after an error.
@@ -272,7 +274,8 @@ typedef struct OffsetOfDesignator {
 
 /// `__builtin_offsetof(T, designator)`, of type size_t: each member found through anonymous
 /// members, each index converted. Clang's errors: `offsetof requires struct, union, or class
-/// type, 'T' invalid`, `offsetof of incomplete type 'T'`, `no member named 'm' in 'S'` (at the
+/// type, 'T' invalid`, `offsetof of incomplete type 'T'` (also of the type of a member, at the `.`
+/// of the next one), `no member named 'm' in 'S'` (at the
 /// keyword, the tag without its keyword, `struct (unnamed at t.c:1:8)` for an anonymous one),
 /// `offsetof requires array type, 'T' invalid` (at the
 /// `]`), `array subscript is not an integer`, `cannot compute offset of bit-field 'b'` with the

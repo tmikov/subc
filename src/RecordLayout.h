@@ -151,7 +151,8 @@ const RecordMember *RecordType_member(QualType t, size_t i);
 uint64_t RecordType_memberBitOffset(QualType t, size_t i);
 
 /// Find the member named \p name, also among the members of anonymous members (to any depth
-/// within \p maxDepth); the first one in declaration order.
+/// within \p maxDepth); the first one in declaration order. An anonymous member of an incomplete
+/// type, an error at its declaration, has none.
 ///
 /// \param t A type whose canonical type is a complete structure or union type (a TY_ALIGNED one
 ///   looked through).
