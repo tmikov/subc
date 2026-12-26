@@ -143,13 +143,18 @@ gets one meaning, and the bookkeeping that tells its two meanings apart today (`
 and its marks) goes. This changes stage 1's code more than anything else here, and so it is built
 first, alone, against stage 1's tests. It closes dz 01a29be4-99ea and 01a29ce1-c164.
 
-What has an operand with an error is a node of its own kind with two marks, which are Clang's: it is
-**not checked** (no operator over it is; its type is not known, or is shown and means nothing), or
-only its **value is not known** (`(int)X`, `sizeof X`: they have a type and are checked by it). So
-`f1(s) + s` reports the call only, `(int)(1 = 2) + s` both errors. A constant expression with an
-error is not reported again. A declaration whose initializer has an error is valid and marked: `int
-u = undeclared; u + 1;` gives one error. What else declarations become (a definition or not, `int
-a[] = {bad}`, a bound or a width with an error, `typeof` of an error) is as measured there.
+What has an operand with an error is a node of its own kind with three marks, which are Clang's,
+each implying the next: it is **not checked** (no operator over it is; its type is not known, or is
+shown and means nothing); its **value is not known** (`(int)X`, `sizeof X`: they have a type and are
+checked by it); it **contains an error**. The last one is alone where the error is in a branch of
+`_Generic` or `__builtin_choose_expr` that is not chosen: type and value are those of the chosen
+one. How the marks pass from the operands is a matter of each construct (1.2 there). So `f1(s) + s`
+reports the call only, `(int)(1 = 2) + s` both errors. A constant expression whose value is not
+known for an error is not reported again; one that contains an error and has a value is evaluated
+and checked, but in enumerators, bit-field widths and alignments (1.5 there). A declaration whose
+initializer has an error is valid and marked: `int u = undeclared; u + 1;` gives one error. What
+else declarations become (a definition or not, `int a[] = {bad}`, a bound or a width with an error,
+`typeof` of an error) is as measured there.
 
 A function whose body has an error keeps its tree; a code generator never sees one, as the
 compilation has failed.
