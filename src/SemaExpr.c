@@ -126,7 +126,7 @@ static bool isUnusedQuiet(const Expr *e) {
   // A volatile object is read; a `volatile void` lvalue is not converted to a value, and Clang
   // says so (see Sema_warnUnusedLeft()).
   if (e->category == VALUE_LVALUE && (QualType_quals(e->type) & QUAL_VOLATILE) &&
-      QualType_kind(e->type) != TY_VOID)
+      !Sema_isVoidObject(e->type))
     return true;
   switch (e->kind) {
   case EXPR_PAREN:
@@ -150,6 +150,7 @@ static bool isUnusedQuiet(const Expr *e) {
     }
   case EXPR_ASSIGN:
   case EXPR_CALL:
+  case EXPR_VA_ARG:
     return true;
   case EXPR_BINARY:
     if (e->u.binary.op == EXPR_OP_COMMA) {
@@ -631,7 +632,8 @@ static const char *traitName(Keyword spelling) {
 /// \param t The type.
 /// \return false after an error.
 static bool checkTraitOperand(Sema *s, Keyword spelling, SMLoc loc, QualType t) {
-  TypeKind k = QualType_kind(t);
+  // An atomic void is a void here, as in GCC.
+  TypeKind k = QualType_kind(QualType_valueType(t));
   if (k == TY_FUNCTION || k == TY_VOID) {
     SourceMgr_reportWarning(
         s->sm,
@@ -678,19 +680,21 @@ static void warnSizeofArrayDecay(Sema *s, const Expr *operand) {
 }
 
 /// \param t A type.
-/// \return the alignment of its innermost element type, at least 1.
-static unsigned baseElementAlign(QualType t) {
-  while (QualType_kind(t) == TY_ARRAY)
-    t = ArrayType_element(t);
-  TypeKind k = QualType_kind(t);
-  if (k == TY_VOID || k == TY_FUNCTION || !QualType_isComplete(t))
+/// \return its alignment, or 1 if it has none (a function, `void`, or a type whose innermost
+///   element is incomplete).
+static unsigned alignOrOne(QualType t) {
+  QualType base = t;
+  while (QualType_kind(base) == TY_ARRAY)
+    base = ArrayType_element(base);
+  TypeKind k = QualType_kind(QualType_valueType(base));
+  if (k == TY_VOID || k == TY_FUNCTION || !QualType_isComplete(base))
     return 1;
   return QualType_alignOf(t);
 }
 
 /// The alignment of the operand of `_Alignof` as Clang's GetAlignOfExpr() gives it when it names
 /// a declaration (its getDeclAlign()): of an object, its `aligned` or `_Alignas` if it has one,
-/// raising or lowering, else its element type's; of a member, in a packed record or itself
+/// raising or lowering, else its type's; of a member, in a packed record or itself
 /// packed, its `aligned` or 1, else the largest of its attribute and its type's, at most the
 /// record's alignment and the largest power of 2 that divides its offset.
 ///
@@ -703,7 +707,7 @@ static unsigned declAlignment(const Expr *operand) {
     unsigned attr = d->alignedAttr > d->alignAs ? d->alignedAttr : d->alignAs;
     if (attr)
       return attr;
-    return baseElementAlign(d->type);
+    return alignOrOne(d->type);
   }
   if (e->kind != EXPR_MEMBER)
     return 0;
@@ -713,7 +717,7 @@ static unsigned declAlignment(const Expr *operand) {
   unsigned attr = m->alignedAttr > m->alignAs ? m->alignedAttr : m->alignAs;
   if (m->packed || RecordType_isPacked(record))
     return attr ? attr : 1;
-  unsigned align = baseElementAlign(m->type);
+  unsigned align = alignOrOne(m->type);
   if (attr > align)
     align = attr;
   uint64_t fieldAlign = 8 * (uint64_t)QualType_alignOf(record);
@@ -750,10 +754,10 @@ Expr *Sema_actOnTraitExpr(Sema *s, Keyword spelling, SMLoc kwLoc, Expr *operand)
   }
   if (!operand || !Sema_checkUnevaluatedOperand(s, operand))
     return NULL;
-  if (Expr_bitField(operand)) {
+  if (Expr_refersToBitField(operand)) {
     SourceMgr_reportError(
         s->sm,
-        operand->range.start,
+        Sema_exprLoc(operand),
         "invalid application of '%s' to bit-field",
         traitName(spelling));
     return NULL;

@@ -123,6 +123,28 @@ static bool isFloatingRepresentation(QualType t) {
   return QualType_isRealFloatingType(t);
 }
 
+/// \param t The type of a member of a union: a complete object type or a function type.
+/// \return its size in bits as Clang's getTypeSize() has it: 0 for a function and for an array of
+///   variable length, errors at their declarations. For a type that is too large it is the largest
+///   size, where Clang's wraps around at 64 bits and depends on the type.
+static uint64_t sizeInBits(QualType t) {
+  if (!QualType_hasConstantSize(t))
+    return 0;
+  return QualType_isTooLarge(t) ? UINT64_MAX - 7 : QualType_sizeOf(t) * 8;
+}
+
+/// \param t The type of a member of a union: a complete object type or a function type.
+/// \return its alignment in bits as Clang's getTypeAlign() has it: 32 for a function.
+static uint64_t alignInBits(QualType t) {
+  return QualType_kind(t) == TY_FUNCTION ? 32 : (uint64_t)QualType_alignOf(t) * 8;
+}
+
+/// \param t The type of a member of a union.
+/// \return whether it has neither a size nor an alignment.
+static bool isIncompleteMember(QualType t) {
+  return QualType_kind(t) != TY_FUNCTION && !QualType_isComplete(t);
+}
+
 bool Sema_checkTransparentUnion(Sema *s, const Attr *a, const RecordMember *members, size_t count) {
   if (!count) {
     warnIgnored(
@@ -144,37 +166,35 @@ bool Sema_checkTransparentUnion(Sema *s, const Attr *a, const RecordMember *memb
         firstType);
     return false;
   }
-  if (!QualType_isComplete(firstType))
+  if (isIncompleteMember(firstType))
     return false;
-  unsigned long long firstSize = (unsigned long long)QualType_sizeOf(firstType) * 8;
-  unsigned long long firstAlign = (unsigned long long)QualType_alignOf(firstType) * 8;
+  uint64_t firstSize = sizeInBits(firstType), firstAlign = alignInBits(firstType);
   for (size_t i = 1; i < count; ++i) {
     QualType t = members[i].type;
-    if (!QualType_isComplete(t))
-      continue;
-    unsigned long long size = (unsigned long long)QualType_sizeOf(t) * 8;
-    unsigned long long align = (unsigned long long)QualType_alignOf(t) * 8;
+    if (isIncompleteMember(t))
+      return false;
+    uint64_t size = sizeInBits(t), align = alignInBits(t);
     if (size == firstSize && align <= firstAlign)
       continue;
-    // Clang reports the size if it differs, else the alignment.
+    // Clang reports the size if it differs, else the alignment, as an `unsigned int`.
     bool isSize = size != firstSize;
     const Decl *d = members[i].decl;
     SourceMgr_reportWarning(
         s->sm,
         d->nameRange.start,
         WARN_IGNORED_ATTRIBUTE,
-        "%s of field '%s' (%llu bits) does not match the %s of the first field in transparent "
+        "%s of field '%s' (%u bits) does not match the %s of the first field in transparent "
         "union; transparent_union attribute ignored",
         isSize ? "size" : "alignment",
         d->ident ? d->ident->name->str.data : "",
-        isSize ? size : align,
+        (unsigned)(isSize ? size : align),
         isSize ? "size" : "alignment");
     SourceMgr_reportNote(
         s->sm,
         first->nameRange.start,
-        "%s of first field is %llu bits",
+        "%s of first field is %u bits",
         isSize ? "size" : "alignment",
-        isSize ? firstSize : firstAlign);
+        (unsigned)(isSize ? firstSize : firstAlign));
     return false;
   }
   return true;
@@ -424,7 +444,7 @@ static bool takesNoreturn(DeclKind kind, QualType type) {
 /// \param s The state.
 /// \param a The attribute.
 /// \param value Receives its alignment.
-/// \return false after an error.
+/// \return false after an error, or if its operand uses an invalid declaration.
 static bool alignedValue(Sema *s, const Attr *a, unsigned *value) {
   if (a->argCount > 1) {
     SourceMgr_reportError(s->sm, a->loc, "'%s' attribute takes no more than 1 argument", nameOf(a));
@@ -435,8 +455,10 @@ static bool alignedValue(Sema *s, const Attr *a, unsigned *value) {
     return true;
   }
   if (!a->u.align.expr) {
-    SourceMgr_reportError(
-        s->sm, a->u.align.stringLoc, "'%s' attribute requires integer constant", nameOf(a));
+    if (a->u.align.stringLoc) {
+      SourceMgr_reportError(
+          s->sm, a->u.align.stringLoc, "'%s' attribute requires integer constant", nameOf(a));
+    }
     return false;
   }
   return Sema_checkAlignment(s, a->u.align.expr, a->loc, false, value);
@@ -732,13 +754,13 @@ static void checkUnusedAttrs(Sema *s, const AttrList *list) {
     if (a->kind == ATTR_UNKNOWN) {
       SourceMgr_reportWarning(
           s->sm, a->loc, WARN_UNKNOWN_ATTRIBUTE, "unknown attribute '%s' ignored", nameOf(a));
-    } else if (a->kind != ATTR_ALIGNAS && !(a->info->flags & ATTR_FLAG_TYPE)) {
+    } else if (a->kind == ATTR_ALIGNAS || !(a->info->flags & ATTR_FLAG_TYPE)) {
       SourceMgr_reportWarning(
           s->sm,
           a->loc,
           WARN_ATTRIBUTE_NOT_ON_DECL,
           "'%s' attribute ignored when parsing type",
-          nameOf(a));
+          a->kind == ATTR_ALIGNAS ? "_Alignas" : nameOf(a));
     }
   }
 }

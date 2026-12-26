@@ -20,11 +20,17 @@ static QualType canonicalUnqualified(QualType t) {
 }
 
 /// \param t A type.
-/// \return whether it is const-qualified; an array type is if its element is.
-static bool isConst(QualType t) {
-  while (QualType_kind(t) == TY_ARRAY)
-    t = ArrayType_element(t);
-  return (QualType_quals(t) & QUAL_CONST) != 0;
+/// \return the structure or union an object of it holds, canonical and unqualified: of an atomic
+///   type the type it holds. Another type is of no use to the caller.
+static QualType heldRecord(QualType t) {
+  return canonicalUnqualified(QualType_valueType(t));
+}
+
+/// \param t A type.
+/// \return whether it is a structure or union, atomic or not.
+static bool holdsRecord(QualType t) {
+  TypeKind k = QualType_kind(QualType_valueType(t));
+  return k == TY_STRUCT || k == TY_UNION;
 }
 
 /// \param t A type.
@@ -33,7 +39,7 @@ static bool isConst(QualType t) {
 static bool isTypeModifiable(QualType t, bool dereferenced) {
   if (dereferenced && QualType_kind(t) == TY_POINTER)
     t = PointerType_pointee(t);
-  return !isConst(t);
+  return !QualType_hasElementQual(t, QUAL_CONST);
 }
 
 /// \param e An expression.
@@ -260,35 +266,39 @@ static void endRecords(RecordQueue *q) {
 
 /// Clang's DiagnoseRecursiveConstFields(): an assignment to a structure or union that has a
 /// const-qualified member, at any depth: `cannot assign to variable 's' with const-qualified data
-/// member 'c'` (`non-static data member 'n'`, `lvalue`; `nested` for a member of a member), with
-/// the note `data member 'c' declared const here` at each such member.
+/// member 'c'` (`non-static data member 'n'`; `lvalue` for anything else, a parenthesized name
+/// too; `nested` for a member of a member), with the note `data member 'c' declared const here` at
+/// each such member. An array of const elements is const-qualified, but a member that is an array
+/// of structures is not looked into: after `struct I { const int x; }; struct T { struct I a[1]; }
+/// t, u;` Clang accepts `t = u`, and so does subc, though C11 6.3.2.1p1 looks into the elements
+/// and GCC refuses it. An atomic structure is not modifiable either then (C11 6.3.2.1p1), nor one
+/// with such an atomic member, as in GCC; Clang does not look into atomic types.
 ///
 /// \param s The state.
-/// \param e The lvalue, of a structure or union type.
+/// \param e The lvalue, of a structure or union type, atomic or not.
 /// \param loc Where the error goes.
 static void diagnoseConstFields(Sema *s, const Expr *e, SMLoc loc) {
   ConstDiag d = {.count = 0};
   StringBuffer_init(&d.text);
-  const Expr *base = ignoreParenImpCasts(e);
   const char *what;
   const char *name = "";
-  if (base->kind == EXPR_MEMBER) {
+  if (e->kind == EXPR_MEMBER) {
     what = "cannot assign to non-static data member '%s' with %sconst-qualified data member '%s'";
-    name = memberName(accessedMember(base));
-  } else if (base->kind == EXPR_DECL_REF) {
+    name = memberName(accessedMember(e));
+  } else if (e->kind == EXPR_DECL_REF) {
     what = "cannot assign to variable '%s' with %sconst-qualified data member '%s'";
-    name = Decl_name(base->u.declRef.decl);
+    name = Decl_name(e->u.declRef.decl);
   } else {
     what = "cannot assign to lvalue%s with %sconst-qualified data member '%s'";
   }
   RecordQueue q;
-  beginRecords(&q, canonicalUnqualified(e->type));
+  beginRecords(&q, heldRecord(e->type));
   for (size_t next = 0; next < q.count; ++next) {
     bool nested = next > 0;
     size_t n = RecordType_memberCount(q.items[next]);
     for (size_t i = 0; i < n; ++i) {
       const RecordMember *m = RecordType_member(q.items[next], i);
-      if (QualType_quals(m->type) & QUAL_CONST) {
+      if (QualType_hasElementQual(m->type, QUAL_CONST)) {
         if (!d.emitted) {
           d.emitted = true;
           StringBuffer_appendSprintf(&d.text, what, name, nested ? "nested " : "", memberName(m));
@@ -301,10 +311,8 @@ static void diagnoseConstFields(Sema *s, const Expr *e, SMLoc loc) {
             memberName(m),
             m->type);
       }
-      QualType mt = canonicalUnqualified(m->type);
-      TypeKind k = QualType_kind(mt);
-      if (k == TY_STRUCT || k == TY_UNION)
-        pushRecord(&q, mt);
+      if (holdsRecord(m->type))
+        pushRecord(&q, heldRecord(m->type));
     }
   }
   endRecords(&q);
@@ -316,21 +324,21 @@ static void diagnoseConstFields(Sema *s, const Expr *e, SMLoc loc) {
   constReport(s, &d, loc);
 }
 
-/// \param t A complete structure or union type.
-/// \return whether it has a const-qualified member, at any depth (Clang's hasConstFields()).
+/// \param t A complete structure or union type, atomic or not.
+/// \return whether it has a const-qualified member, at any depth (Clang's hasConstFields(), but
+///   through atomic types too, and like it not in the elements of arrays, see
+///   diagnoseConstFields()).
 static bool hasConstFields(QualType t) {
   RecordQueue q;
-  beginRecords(&q, canonicalUnqualified(t));
+  beginRecords(&q, heldRecord(t));
   bool found = false;
   for (size_t next = 0; next < q.count && !found; ++next) {
     size_t n = RecordType_memberCount(q.items[next]);
     for (size_t i = 0; i < n && !found; ++i) {
       const RecordMember *m = RecordType_member(q.items[next], i);
-      found = (QualType_quals(m->type) & QUAL_CONST) != 0;
-      QualType mt = canonicalUnqualified(m->type);
-      TypeKind k = QualType_kind(mt);
-      if ((k == TY_STRUCT || k == TY_UNION) && QualType_isComplete(mt))
-        pushRecord(&q, mt);
+      found = QualType_hasElementQual(m->type, QUAL_CONST);
+      if (holdsRecord(m->type))
+        pushRecord(&q, heldRecord(m->type));
     }
   }
   endRecords(&q);
@@ -362,7 +370,7 @@ bool Sema_checkModifiableLvalue(Sema *s, const Expr *e, SMLoc opLoc) {
   }
   QualType t = e->type;
   TypeKind k = QualType_kind(t);
-  if (isConst(t)) {
+  if (QualType_hasElementQual(t, QUAL_CONST)) {
     diagnoseConstAssignment(s, e, opLoc);
     return false;
   }
@@ -371,11 +379,11 @@ bool Sema_checkModifiableLvalue(Sema *s, const Expr *e, SMLoc opLoc) {
     return false;
   }
   if (!QualType_isComplete(t)) {
-    Sema_error(s, opLoc, "incomplete type %T is not assignable", QualType_unqualified(t));
+    Sema_error(s, opLoc, "incomplete type %T is not assignable", t);
     Sema_noteIncompleteType(s, t);
     return false;
   }
-  if ((k == TY_STRUCT || k == TY_UNION) && hasConstFields(t)) {
+  if (holdsRecord(t) && hasConstFields(t)) {
     diagnoseConstFields(s, e, opLoc);
     return false;
   }

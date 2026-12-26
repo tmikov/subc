@@ -150,6 +150,11 @@ typedef struct Target {
   TargetIntType int32Type;
   /// The type of int64_t; uint64_t is its unsigned counterpart.
   TargetIntType int64Type;
+  /// The type of int_fast16_t in the C library; uint_fast16_t is its unsigned counterpart. The
+  /// other fast types but int_fast32_t, and all the least ones, are the exact-width types.
+  TargetIntType intFast16Type;
+  /// The type of int_fast32_t in the C library; uint_fast32_t is its unsigned counterpart.
+  TargetIntType intFast32Type;
   /// The alignment of long double in bytes: 16 on x86_64-linux-gnu, aarch64-linux-gnu and
   /// x86_64-apple-macos, 8 on arm64-apple-macos (where long double is double).
   unsigned char longDoubleAlign;
@@ -161,6 +166,10 @@ typedef struct Target {
   /// x86_64-apple-macos, TARGET_VA_LIST_AAPCS64 on aarch64-linux-gnu, TARGET_VA_LIST_CHAR_PTR
   /// on arm64-apple-macos.
   TargetVaListKind vaListKind;
+  /// The size in bytes of the widest object whose atomic operations are instructions, on any
+  /// processor of the target (Clang's MaxAtomicInlineWidth): 8 on x86_64-linux-gnu, whose oldest
+  /// processors have no `cmpxchg16b`, and 16 elsewhere.
+  unsigned char maxAtomicInlineSize;
   /// Whether an unnamed bit-field, zero-width or not, contributes the alignment of its declared
   /// type to the alignment of its record (a zero-width one even in a packed record or under
   /// #pragma pack): true on aarch64-linux-gnu, false on the other three targets. On all four a
@@ -239,10 +248,12 @@ const Target *Target_getHost(void);
 /// `1.7976931348623157e+308`). __WCHAR_MIN__ and __FLT_EVAL_METHOD__, which Clang does not
 /// define as ordinary macros, have GCC's values. __SIZEOF_INT128__ and the names `linux` and
 /// `unix` (which are not reserved) are deliberately not defined; so are __GNUC__ and its family
-/// on Linux. On macOS subc stands for GCC 4.2.1, as Apple's compilers do (__GNUC__ 4 and
-/// __APPLE_CC__), and the deployment target is TARGET_MACOS_DEFAULT_VERSION; no name of Clang
-/// is defined. A macOS target also defines __STDC_NO_THREADS__, which the preprocessor accepts
-/// only in a system header: the text must be run as one.
+/// on Linux. __INT_FAST16_TYPE__ and __INT_FAST32_TYPE__ are the types of the target's C library:
+/// on Linux GCC's, not Clang's. Of the macros about atomic operations only those that subc's
+/// <stdatomic.h> uses are defined. On macOS subc stands for GCC 4.2.1, as Apple's compilers do
+/// (__GNUC__ 4 and __APPLE_CC__), and the deployment target is TARGET_MACOS_DEFAULT_VERSION; no
+/// name of Clang is defined. A macOS target also defines __STDC_NO_THREADS__, which the
+/// preprocessor accepts only in a system header: the text must be run as one.
 ///
 /// \param target The target, or NULL.
 /// \param out Receives the lines (initialized, must not be NULL).

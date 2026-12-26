@@ -569,7 +569,7 @@ static void redeclareTypedef(Sema *s, Decl *d, Decl *old) {
   }
   QualType oldType = TypedefType_underlying(old->type);
   QualType newType = TypedefType_underlying(d->type);
-  if (!QualType_isSameIgnoringAlignment(oldType, newType)) {
+  if (!QualType_isSame(oldType, newType)) {
     Sema_error(
         s,
         d->nameRange.start,
@@ -709,6 +709,11 @@ static void redeclareFunction(Sema *s, Decl *d, Decl *old) {
     keepConflicting(s, d);
     return;
   }
+  if (Sema_builtinChecksItsType(old)) {
+    Sema_errorBuiltinRedeclared(s, d, old);
+    keepConflicting(s, d);
+    return;
+  }
   // A library function declared with another type replaces the builtin, with Clang's warning.
   if (Sema_isLibraryBuiltin(old) && !QualType_compatible(old->type, d->type)) {
     Sema_warning(
@@ -810,7 +815,7 @@ static void redeclareFunction(Sema *s, Decl *d, Decl *old) {
 /// \return whether they are the same for overloading: the same type without its qualifiers,
 ///   the alignment of `aligned` typedefs looked through (Clang's sugar).
 static bool sameParamType(QualType a, QualType b) {
-  return QualType_isSameIgnoringAlignment(QualType_unqualified(a), QualType_unqualified(b));
+  return QualType_isSame(QualType_unqualified(a), QualType_unqualified(b));
 }
 
 /// \param a A function type.

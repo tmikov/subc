@@ -18,11 +18,12 @@ typedef struct Type {
   /// The canonical form: {this type, 0} for a canonical type.
   QualType canon;
   /// The size in bytes of a built-in, complex or pointer type, and of a complete record or
-  /// enumeration; 0 for the others, whose size is computed from their parts.
+  /// enumeration; 0 for the others, whose size is computed from their parts (an atomic type may
+  /// be made before the type it wraps is completed).
   uint64_t size;
   /// The alignment in bytes, for the same types as \c size.
   unsigned align;
-  /// Of a pointer or array type, whether it is variably modified (see
+  /// Of a pointer, array or atomic type, whether it is variably modified (see
   /// QualType_isVariablyModified()); false for the others.
   bool variablyModified;
   /// What the kind needs.
@@ -59,6 +60,13 @@ typedef struct Type {
       unsigned char sizeState;
       /// Of a canonical array whose ArraySizeState is ARRAY_SIZE_KNOWN, its size in bytes.
       uint64_t byteSize;
+      /// Its alignment in bytes, for the same arrays.
+      unsigned byteAlign;
+      /// Whether the array leaves out the alignment that an `aligned` typedef gave its elements,
+      /// so that it is aligned as their type without it (see TypeTable_declaredArray()). Only of
+      /// an array whose element's canonical type is TY_ALIGNED, with another alignment than the
+      /// type under it.
+      bool elemAlignLeftOut;
     } array;
     /// TY_FUNCTION.
     struct {
@@ -111,6 +119,14 @@ typedef struct Type {
       /// The declaration that made it (see TagType_setDecl()); NULL until one is set.
       struct Decl *decl;
     } tag;
+    /// TY_ATOMIC.
+    struct {
+      /// The target, whose rule the size and the alignment follow (see AtomicType_sizeFrom()).
+      const Target *target;
+      /// The type it wraps, sugar kept: neither qualified nor an array, a function or an atomic
+      /// type.
+      QualType value;
+    } atomic;
     /// TY_ALIGNED.
     struct {
       /// The table that made it, to make its qualified forms.
@@ -161,6 +177,78 @@ static inline const Type *QualType_canonBase(QualType t) {
   return c->kind == TY_ALIGNED ? c->u.aligned.underlying : c;
 }
 
+/// \param t A type.
+/// \return \p t with the typedef and typeof sugar at its top removed, the qualifiers merged; a
+///   TY_ALIGNED type is not looked through.
+static inline QualType QualType_desugarTop(QualType t) {
+  while (Type_isNamingSugar(t.type)) {
+    QualType u = Type_namedType(t.type);
+    t = (QualType){u.type, u.quals | t.quals};
+  }
+  return t;
+}
+
+/// \param target A target.
+/// \return whether layout follows GCC on \p target, where GCC and Clang differ: true on the
+///   Linux targets, false on the macOS targets, which follow Clang.
+static inline bool followsGcc(const Target *target) {
+  return target->os == TARGET_SYS_LINUX;
+}
+
+/// The size of an atomic type: that of the wrapped type, but on the macOS targets 1 for a type of
+/// size 0, and a power of two up to 16.
+///
+/// \param target The target.
+/// \param size The size in bytes of the wrapped type.
+/// \return the size in bytes of the atomic type.
+uint64_t AtomicType_sizeFrom(const Target *target, uint64_t size);
+
+/// The alignment of an atomic type. On the Linux targets a size of 1, 2, 4, 8 or 16 raises the
+/// alignment to itself, and any other leaves that of the wrapped type. On the macOS targets the
+/// alignment is the size of the atomic type for a wrapped type of size 1 to 16, whatever the
+/// alignment of that type, which is kept only for the other sizes.
+///
+/// \param target The target.
+/// \param size The size in bytes of the wrapped type.
+/// \param align The alignment in bytes of the wrapped type as named: what an `aligned` typedef
+///   gave it counts.
+/// \return the alignment in bytes of the atomic type.
+unsigned AtomicType_alignFrom(const Target *target, uint64_t size, unsigned align);
+
+/// The alignment of the elements of an array whose element type is an atomic type of an `aligned`
+/// typedef. An array needs elements whose size is a multiple of their alignment, so on the Linux
+/// targets a typedef's alignment that the size, at most 16, is no multiple of is left out, as GCC
+/// does there. (On the macOS targets the alignment never depends on the typedef for these sizes.)
+///
+/// \param target The target.
+/// \param size The size in bytes of the wrapped type.
+/// \param align The alignment in bytes that the typedef gave it.
+/// \param natural Its alignment in bytes without the typedef's.
+/// \return the alignment in bytes of the elements.
+unsigned
+AtomicType_elementAlignFrom(const Target *target, uint64_t size, unsigned align, unsigned natural);
+
+/// \param tt The table.
+/// \param kind A kind whose types are made unique by \p inner alone.
+/// \param inner The type it is derived from, or names.
+/// \return the key in TypeTable::unique_ of the type of kind \p kind over \p inner.
+uintptr_t TypeTable_derivedKey(const TypeTable *tt, TypeKind kind, QualType inner);
+
+/// \param tt The table.
+/// \param key The hash of \p probe.
+/// \param probe A type with the structure to look for.
+/// \return the type of the table with the structure of \p probe, or NULL if there is none.
+const Type *TypeTable_findUnique(TypeTable *tt, uintptr_t key, const Type *probe);
+
+/// Copy \p probe into the arena and record it as the type with its structure.
+///
+/// \param tt The table.
+/// \param key The hash of \p probe.
+/// \param probe The type, not yet in the table; its \c canon is {NULL, 0} if the copy is to be
+///   canonical.
+/// \return the copy.
+const Type *TypeTable_insertUnique(TypeTable *tt, uintptr_t key, const Type *probe);
+
 /// \param tt The table.
 /// \param kind The kind.
 /// \return a new type in the table's arena, zeroed but for \p kind, canonical, in no structure
@@ -174,12 +262,21 @@ Type *TypeTable_allocType(TypeTable *tt, TypeKind kind);
 const Type *TypeTable_alignedType(TypeTable *tt, const Type *underlying, unsigned align);
 
 /// \param tt The table.
-/// \param vla A variable length array type.
+/// \param array An array type.
 /// \param elem An element type.
-/// \return the form of \p vla with the element \p elem: the same variable length array, with
-///   its size expression, of another element type; unique per array and element. It is \p vla
-///   itself if \p elem is its element.
-const Type *TypeTable_vlaForm(TypeTable *tt, const Type *vla, QualType elem);
+/// \return the form of \p array with the element \p elem: an array of the same bound, that leaves
+///   out the alignment an `aligned` typedef gave its elements if \p array does. The form of a
+///   variable length array is the same array, with its size expression, of another element type.
+///   The form is unique per array and element, and \p array itself if \p elem is its element.
+const Type *TypeTable_arrayForm(TypeTable *tt, const Type *array, QualType elem);
+
+/// \param t A canonical type, unqualified: a complete object type or an array of unknown bound.
+/// \return its alignment in bytes.
+unsigned Type_canonAlign(const Type *t);
+
+/// \param t A canonical type, unqualified.
+/// \return whether it is a complete object type.
+bool Type_canonIsComplete(const Type *t);
 
 /// For tests: make every type that the table makes unique by its structure share one key of
 /// TypeTable::unique_, so that every lookup compares structures (see sameStructure() in

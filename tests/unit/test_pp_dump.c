@@ -151,7 +151,6 @@ static void test_predefined_and_undefined(void) {
       {"__STDC_HOSTED__", "__STDC_HOSTED__ 1"},
       {"__STDC_UTF_16__", "__STDC_UTF_16__ 1"},
       {"__STDC_UTF_32__", "__STDC_UTF_32__ 1"},
-      {"__STDC_NO_ATOMICS__", "__STDC_NO_ATOMICS__ 1"},
   };
   StringBuffer out;
   StringBuffer_init(&out);
@@ -165,7 +164,15 @@ static void test_predefined_and_undefined(void) {
   }
 
   static const char *const absent[] = {
-      "__FILE__", "__LINE__", "__DATE__", "__TIME__", "__STDC_NO_VLA__", "nothing", "U"};
+      "__FILE__",
+      "__LINE__",
+      "__DATE__",
+      "__TIME__",
+      "__STDC_NO_ATOMICS__",
+      "__STDC_NO_VLA__",
+      "nothing",
+      "U",
+  };
   for (size_t i = 0; i != COUNT_OF(absent); ++i) {
     StringBuffer_clear(&out);
     StringBuffer_append(&out, "x");
@@ -207,7 +214,7 @@ static void describeNames(PPFixture *f, StringBuffer *out) {
 
 /// The predefined names, sorted.
 #define PREDEFINED_NAMES                                                              \
-  "__DATE__ __FILE__ __LINE__ __STDC_HOSTED__ __STDC_NO_ATOMICS__ __STDC_UTF_16__ "   \
+  "__DATE__ __FILE__ __LINE__ __STDC_HOSTED__ __STDC_UTF_16__ "                       \
   "__STDC_UTF_32__ __STDC_VERSION__ __STDC__ __TIME__ __has_attribute __has_builtin " \
   "__has_extension __has_feature __has_include"
 
@@ -233,7 +240,7 @@ static void test_names(void) {
   StringBuffer_clear(&out);
   describeNames(&f, &out);
   static const char expected[] =
-      "B __DATE__ __FILE__ __LINE__ __STDC_HOSTED__ __STDC_NO_ATOMICS__ __STDC_UTF_16__ "
+      "B __DATE__ __FILE__ __LINE__ __STDC_HOSTED__ __STDC_UTF_16__ "
       "__STDC_UTF_32__ __STDC_VERSION__ __STDC__ __has_attribute __has_builtin __has_extension "
       "__has_feature __has_include";
   if (strcmp(out.data, expected) != 0)

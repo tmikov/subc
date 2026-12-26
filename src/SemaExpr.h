@@ -239,13 +239,22 @@ Expr *Sema_actOnTypesCompatible(Sema *s, SMLoc kwLoc, QualType a, QualType b, SM
 /// const-qualified type ...`). An operand of another type is Clang's `first argument to 'va_arg'
 /// is of type 'T' and not 'va_list'`.
 ///
+/// Of \p type, at its specifier: an incomplete type is Clang's error `second argument to 'va_arg'
+/// is of incomplete type 'T'`; a function type, an atomic type or an array of atomic elements its
+/// `... is of non-POD type 'T'`, an error by default (WARN_NON_POD_VARARGS), which leaves the
+/// expression, a function designator or, of an atomic type, a value of the type it wraps. Where
+/// the expression is evaluated, a type that the default argument promotions change draws a warning
+/// (WARN_VARARGS): `... is of promotable type 'char'; this va_arg has undefined behavior because
+/// arguments will be promoted to 'int'`.
+///
 /// \param s The state (must not be NULL).
 /// \param kwLoc The keyword.
 /// \param list The `va_list` operand, or NULL.
 /// \param type The type name.
+/// \param typeLoc Where its type specifier is.
 /// \param end Past the `)`.
 /// \return the node, or NULL.
-Expr *Sema_actOnVaArg(Sema *s, SMLoc kwLoc, Expr *list, QualType type, SMLoc end);
+Expr *Sema_actOnVaArg(Sema *s, SMLoc kwLoc, Expr *list, QualType type, SMLoc typeLoc, SMLoc end);
 
 /// A component of the member designator of `__builtin_offsetof` as written.
 typedef struct OffsetOfDesignator {
@@ -255,6 +264,8 @@ typedef struct OffsetOfDesignator {
   const Ident *name;
   /// The member name, or the brackets.
   SMRange range;
+  /// Where it starts: the `.` (the member name of the first one, which has none), or the `[`.
+  SMLoc startLoc;
   /// Where Clang's diagnostics about it point: the member name, or the `]`.
   SMLoc endLoc;
   /// The index of a subscript, not converted; NULL after an error.
@@ -263,7 +274,8 @@ typedef struct OffsetOfDesignator {
 
 /// `__builtin_offsetof(T, designator)`, of type size_t: each member found through anonymous
 /// members, each index converted. Clang's errors: `offsetof requires struct, union, or class
-/// type, 'T' invalid`, `offsetof of incomplete type 'T'`, `no member named 'm' in 'S'` (at the
+/// type, 'T' invalid`, `offsetof of incomplete type 'T'` (also of the type of a member, at the `.`
+/// of the next one), `no member named 'm' in 'S'` (at the
 /// keyword, the tag without its keyword, `struct (unnamed at t.c:1:8)` for an anonymous one),
 /// `offsetof requires array type, 'T' invalid` (at the
 /// `]`), `array subscript is not an integer`, `cannot compute offset of bit-field 'b'` with the
@@ -401,6 +413,15 @@ Expr *Sema_actOnGnuConditional(Sema *s, Expr *cond, SMLoc questionLoc, SMLoc col
 /// \param e An expression of scalar type, converted (must not be NULL).
 /// \return \p e, or its conversion.
 Expr *Sema_convertToBool(Sema *s, Expr *e);
+
+/// The value of an operand that is an atomic object, where a declaration needs an integer: Clang
+/// converts the size of an array and the value of an enumerator before it looks at their type.
+///
+/// \param s The state.
+/// \param e An expression (must not be NULL).
+/// \return the value read from \p e, of the type the atomic type holds, or \p e if it has no
+///   atomic type.
+Expr *Sema_readIfAtomic(Sema *s, Expr *e);
 
 /// A cast `(T)e` (C11 6.5.4) to `void`, a scalar type, or (GNU) a structure or union of the
 /// operand's type or a union with a member of it. The operand takes its default conversions; the
@@ -602,8 +623,8 @@ bool Sema_checkStaticInit(Sema *s, Init *init, bool cacheValues);
 void Sema_replayRepeats(Sema *s, const DiagRecord *diags, uint64_t times);
 
 /// \param init An initializer tree (must not be NULL).
-/// \return the start of its first update (INIT_UPDATE) in the order of the initializer, NULL if
-///   it has none.
+/// \return the start of its first update (INIT_UPDATE), or of what is one in Clang
+///   (Init::u.list.overridden), in the order of the initializer, NULL if it has none.
 SMLoc Sema_firstUpdate(const Init *init);
 
 /// Check the index of an array designator, as Clang's CheckArrayDesignatorExpr() does: an integer
@@ -666,7 +687,7 @@ typedef enum VMFold {
   VM_FOLD_NONE,
   /// Every variable length array in it was folded to a constant array.
   VM_FOLD_FOLDED,
-  /// A bound did not fold.
+  /// A bound did not fold, or is inside an atomic type, where none is folded.
   VM_FOLD_NOT_CONSTANT,
   /// A bound folded to a negative value.
   VM_FOLD_NEGATIVE,
@@ -682,10 +703,11 @@ bool Sema_isVariableLengthArray(QualType t);
 
 /// Fold the variable length arrays of the variably modified type of a declaration that cannot
 /// have one (at file scope, a member), as Clang's TryToFixInvalidVariablyModifiedType() does:
-/// through pointers and arrays, the bound of each variable length array, the innermost first,
-/// is folded as Clang's EvaluateAsInt() folds it (a failure, undefined behaviour or a value this
-/// host cannot compute make it fail), and must be neither negative nor so large that its array
-/// is too large. Nothing is reported.
+/// through pointers and arrays, the bound of each variable length array, the innermost first, is
+/// folded as Clang's EvaluateAsInt() folds it (a failure, undefined behaviour or a value this host
+/// cannot compute make it fail), and must be neither negative nor so large that its array is too
+/// large. A variable length array inside an atomic type, as in `_Atomic(int (*)[n])`, is not
+/// folded, nor then is one outside it. Nothing is reported.
 ///
 /// \param s The state (must not be NULL).
 /// \param t The type.

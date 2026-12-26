@@ -17,8 +17,8 @@
 /// a function type as they are written (see TypeTable_function()). The canonical form of a QualType
 /// removes that sugar, except what changes layout: a typedef with an `aligned` attribute has as
 /// canonical type a TY_ALIGNED type over its underlying type, which keeps the alignment through
-/// arrays, pointees, qualifiers and members. Two QualTypes are the same type iff their canonical
-/// forms are equal.
+/// arrays, pointees, atomic types, qualifiers and members. Two QualTypes are the same type if their
+/// canonical forms are equal, that alignment aside (see QualType_isSame()).
 ///
 /// A qualifier on an array type belongs to its element type (C11 6.7.3p9): QualType_withQuals()
 /// and QualType_canonical() move it there.
@@ -99,6 +99,8 @@ typedef enum TypeKind {
   TY_UNION,
   /// An enumeration.
   TY_ENUM,
+  /// An atomic type, `_Atomic(T)`.
+  TY_ATOMIC,
   /// Canonical: a type with the alignment an `aligned` attribute on a typedef gave it.
   TY_ALIGNED,
   /// Sugar: a named alias.
@@ -266,6 +268,96 @@ QualType TypeTable_array(
     uint64_t size,
     const void *sizeExpr);
 
+/// The array type that a declarator or a type name derives from an element type as written. On the
+/// macOS targets it is that of TypeTable_array(), whose alignment is that of its elements.
+///
+/// On the Linux targets the array leaves out the alignment that `aligned` typedefs gave the
+/// element if the typedef (or `__typeof__`) that names it includes a qualifier, as in GCC: after
+/// `typedef int A __attribute__((aligned(2))); typedef const A CA;` `CA x[2]` is aligned to 4, as
+/// `const int` is, `const A x[2]` to 2. One element, `x[0]`, has the alignment of `CA`, 2, and so
+/// has an array whose bound comes from an initializer list: `CA x[] = {1, 2}` is made by
+/// TypeTable_array(). Where the declaration adds a qualifier that `CA` does not include, the
+/// element too is without the alignment: `volatile CA x[]` is aligned to 4 with any bound.
+///
+/// Two arrays leave nothing out, as in Clang. One of atomic elements, of whatever dimensions: they
+/// are accessed with instructions that need their alignment (GCC leaves it out there too). And one
+/// that GCC refuses because the qualifiers were added to an array type whose size is no multiple of
+/// its alignment, at any depth in the element: after `typedef int B[3] __attribute__((aligned(8)));
+/// typedef const B CB;` `CB x[2]` is aligned to 8. (GCC does not refuse it, and aligns it to 4, if
+/// a typedef names the `int`, nor `CB[n]` of variable size.)
+///
+/// \param tt The table (must not be NULL).
+/// \param elem See TypeTable_array(). The qualifiers of the QualType are those of the declaration;
+///   only those its type includes make the array leave out the alignment.
+/// \param bound See TypeTable_array().
+/// \param size See TypeTable_array().
+/// \param sizeExpr See TypeTable_array().
+/// \return the array type, unqualified.
+QualType TypeTable_declaredArray(
+    TypeTable *tt,
+    QualType elem,
+    ArrayBound bound,
+    uint64_t size,
+    const void *sizeExpr);
+
+/// Add the qualifiers of a declaration to the type it names: QualType_withQuals(), but on the
+/// Linux targets an array type under a typedef (or `__typeof__`) that includes a qualifier loses
+/// the alignment `aligned` typedefs gave it when the declaration adds another one, as in GCC: after
+/// `typedef const int T[2] __attribute__((aligned(2)));` `T x` and `const T x` are aligned to 2,
+/// `volatile T x` to 4. A type that is no array keeps its alignment, and so does an array of atomic
+/// elements.
+///
+/// \param tt The table (must not be NULL).
+/// \param t The type.
+/// \param quals Qualifier bits to add.
+/// \return \p t, under the same name, with \p quals added.
+QualType TypeTable_declaredQualified(TypeTable *tt, QualType t, unsigned quals);
+
+/// The atomic type `_Atomic(value)` (C11 6.7.2.4), which `_Atomic` as a qualifier names too: a
+/// type of its own, whose qualifiers are written on it (`const _Atomic int` is the const-qualified
+/// `_Atomic(int)`). The table makes one per wrapped type; the alignment an `aligned` typedef gave
+/// \p value is part of it, as it is of a pointee.
+///
+/// Its size and alignment are those of \p value as named, changed as the target's reference
+/// compiler changes them, GCC on the Linux targets and Clang on the macOS targets. With S the
+/// size and A the alignment of \p value:
+/// - Linux: the size is S; the alignment is the larger of A and S if S is 1, 2, 4, 8 or 16, else A;
+/// - macOS: for S from 1 to 16, both are S rounded up to a power of two, whatever A is; for S
+///   0 the size is 1 and the alignment A; for a larger S they are S and A.
+/// They are found each time they are asked for: the atomic type is complete when \p value is, also
+/// if \p value is completed after the atomic type was made. An array of atomic elements is
+/// aligned as its elements are, on the Linux targets too, where GCC 13 aligns it as if they were
+/// not atomic, too little for its own atomic accesses.
+///
+/// \param tt The table (must not be NULL).
+/// \param value A type that is not an array, a function or an atomic type; its qualifiers are the
+///   caller's to have moved out: it has none. It may be incomplete. Its sugar is kept.
+/// \return the atomic type, unqualified.
+QualType TypeTable_atomic(TypeTable *tt, QualType value);
+
+/// The type that `_Atomic` as a qualifier gives \p t (C11 6.7.3p3, p5): the atomic type of \p t
+/// without its qualifiers, which are then on the atomic type, also those of a typedef (after
+/// `typedef const int CI;` `_Atomic CI` is `const _Atomic(int)`); an atomic type stays as it is.
+/// The sugar kept is that of QualType_unqualified(). The alignment that an `aligned` typedef of a
+/// qualified type gave is kept on the Linux targets, as in GCC, and lost on the macOS targets, as
+/// in Clang, which looks through the typedef.
+///
+/// \param tt The table (must not be NULL).
+/// \param t A type that is not an array or a function type. It may be incomplete.
+/// \return the atomic type; when \p t is not atomic, all its qualifiers are in QualType::quals.
+QualType TypeTable_atomicQualified(TypeTable *tt, QualType t);
+
+/// The type of an anonymous structure or union declared with the qualifier `_Atomic`
+/// (`struct { _Atomic struct { int a, b; }; }`). Its members are reached as members of the
+/// structure around it, which would be undefined behavior through an atomic type (C11 6.5.2.3p5),
+/// so it is \p record itself, as in Clang. On the Linux targets it has the alignment of its
+/// atomic type, which GCC gives it; the size is the same.
+///
+/// \param tt The table (must not be NULL).
+/// \param record A complete structure or union type, unqualified.
+/// \return the type.
+QualType TypeTable_anonymousAtomic(TypeTable *tt, QualType record);
+
 /// A function type. \p params are the parameter types as written; the type stores them
 /// adjusted (C11 6.7.6.3p7-8): an array becomes a pointer to its element (the array's qualifiers
 /// on the element), a function a pointer to it. Their top-level qualifiers and sugar are kept, as
@@ -295,7 +387,9 @@ QualType TypeTable_function(
 /// as Clang's AST gives it): an array becomes a pointer to its element (the element's sugar
 /// kept, the array's qualifiers on the element), qualified with \p bracketQuals, the qualifiers
 /// written in the brackets (`int a[const static 4]` is `int *const`, `const int b[restrict 5]`
-/// `const int *restrict`); a function becomes a pointer to it; any other type stays as it is,
+/// `const int *restrict`), and atomic if `_Atomic` is among them (`int a[_Atomic 3]` is
+/// `_Atomic(int *)`, C11 6.7.6.3p7; a `restrict` beside it is dropped: Clang's rule is that an
+/// atomic pointer has none); a function becomes a pointer to it; any other type stays as it is,
 /// its top-level qualifiers kept. The canonical function type has the parameter without them (see
 /// TypeTable_function()).
 ///
@@ -303,8 +397,9 @@ QualType TypeTable_function(
 /// \param t The parameter's type as written.
 /// \param bracketQuals The qualifiers (QUAL_*) written in the brackets of an array; 0 for a type
 ///   that is not an array.
+/// \param bracketAtomic Whether `_Atomic` is written in the brackets of an array.
 /// \return the adjusted type.
-QualType TypeTable_paramType(TypeTable *tt, QualType t, unsigned bracketQuals);
+QualType TypeTable_paramType(TypeTable *tt, QualType t, unsigned bracketQuals, bool bracketAtomic);
 
 /// A typedef named \p name of \p underlying. When \p align is not 0, an `aligned` attribute
 /// gave the typedef that alignment (raising or lowering): its canonical type is then the
@@ -420,8 +515,15 @@ QualType QualType_withQuals(QualType t, unsigned quals);
 /// \return \p t without qualifiers, as Clang removes them: those written on \p t go, and a
 ///   typedef (or `__typeof__`) whose underlying type carries qualifiers is looked through, down
 ///   to the type under the last qualifiers of the chain (after `typedef const int CI;` `CI`
-///   gives `int`; after `typedef const I CJ;` `CJ` gives `I`). Other sugar is kept.
+///   gives `int`; after `typedef const I CJ;` `CJ` gives `I`). Other sugar is kept, and so is an
+///   atomic type: `const _Atomic int` gives `_Atomic(int)` (see QualType_valueType()).
 QualType QualType_unqualified(QualType t);
+
+/// \param t A type.
+/// \return the type of a value read from an lvalue of type \p t (C11 6.3.2.1p2): the wrapped type
+///   of an atomic type, its sugar kept (see AtomicType_valueAsWritten()), else \p t without
+///   qualifiers (see QualType_unqualified()). It has no qualifiers.
+QualType QualType_valueType(QualType t);
 
 /// \param t A type.
 /// \return the canonical form of \p t: typedef sugar removed (a TY_ALIGNED type kept), the
@@ -435,16 +537,18 @@ bool QualType_equals(QualType a, QualType b);
 
 /// \param a A type.
 /// \param b A type.
-/// \return whether \p a and \p b are the same type: their canonical forms are equal.
+/// \return whether \p a and \p b are the same type: their canonical forms are equal once the
+///   alignment `aligned` typedefs gave their parts is looked through. For Clang, which keeps that
+///   alignment as sugar, they are the same type (so `typedef int Y; typedef int Y
+///   __attribute__((aligned(8)));` is a valid redefinition), and for GCC compatible ones.
 bool QualType_isSame(QualType a, QualType b);
 
 /// \param a A type.
 /// \param b A type.
-/// \return whether \p a and \p b are the same type once the alignment `aligned` typedefs gave
-///   their parts is looked through: the same type for Clang, which keeps that alignment as
-///   sugar (so `typedef int Y; typedef int Y __attribute__((aligned(8)));` is a valid
-///   redefinition).
-bool QualType_isSameIgnoringAlignment(QualType a, QualType b);
+/// \return whether \p a and \p b are the same type once their qualifiers are dropped; of an array
+///   type, those of its innermost element type (see QualType_elementQuals()), which
+///   QualType_unqualified() leaves.
+bool QualType_isSameUnqualified(QualType a, QualType b);
 
 /// Whether \p a and \p b are compatible types (C11 6.2.7). Their qualifiers must be the same
 /// set, at every level. Typedef sugar is looked through, and so is the alignment an `aligned`
@@ -461,7 +565,10 @@ bool QualType_isSameIgnoringAlignment(QualType a, QualType b);
 ///   the prototype is not variadic and no parameter type is changed by the default argument
 ///   promotions (`char`, `short`, `_Bool`, `float` and their kin are, `_Float16` is not; an
 ///   enumeration parameter is judged by its compatible integer type, and an incomplete one
-///   makes them incompatible, as in Clang);
+///   makes them incompatible, as in Clang; an atomic one by the type it wraps, as in GCC, where
+///   Clang 18 takes every atomic parameter);
+/// - atomic types: compatible wrapped types; an atomic type is never compatible with a type that
+///   is not atomic;
 /// - structures and unions: each only with itself;
 /// - an enumeration: with itself, and when complete with its compatible integer type (see
 ///   EnumType_compatibleType());
@@ -473,13 +580,19 @@ bool QualType_isSameIgnoringAlignment(QualType a, QualType b);
 /// \return whether they are compatible; the order does not matter.
 bool QualType_compatible(QualType a, QualType b);
 
+/// \param a A type.
+/// \param b A type.
+/// \return whether \p a and \p b are compatible once their qualifiers are dropped, as
+///   QualType_isSameUnqualified() drops them.
+bool QualType_compatibleUnqualified(QualType a, QualType b);
+
 /// Two hashes of what QualType_compatible() looks at, so that a set of types can be compared in
 /// groups that share a hash rather than in pairs (types that are not compatible may share one):
-/// - the full hash: the qualifiers at every level, the pointers, block pointers, arrays (and
-///   their constant sizes) and functions (the number of their parameters, whether variadic, and
-///   the parameters, adjusted and unqualified) down to the other types, an enumeration counting
-///   as its compatible integer type. It is the same for any two compatible types neither of
-///   which is a wildcard;
+/// - the full hash: the qualifiers at every level, the pointers, block pointers, atomic types,
+///   arrays (and their constant sizes) and functions (the number of their parameters, whether
+///   variadic, and the parameters, adjusted and unqualified) down to the other types, an
+///   enumeration counting as its compatible integer type. It is the same for any two compatible
+///   types neither of which is a wildcard;
 /// - the reduced hash: the same with the sizes of arrays and the parameters of functions left
 ///   out. It is the same for any two compatible types.
 ///
@@ -497,16 +610,16 @@ bool QualType_compatibilityHashes(QualType t, uint64_t *full, uint64_t *reduced)
 /// choice, as Clang 18 merges types, and with the typedef names of the side kept; a type made anew
 /// has none of its own, but its parts keep theirs. An array has the constant bound of either, else
 /// the variable or `[*]` bound of either (\p b's of two: `[*]` and `[n]` give `[*]` if \p b has
-/// it), else an unknown bound; a block pointer is to the
-/// composite function type; a function has the prototype of either, with the composite parameter
-/// types (of a transparent union and a type compatible with one of its members, the composite of
-/// that type and the member's, as in Clang); the parts are composite types; of an enumeration and
-/// its compatible integer type, the integer type.
+/// it), else an unknown bound; a block pointer is to the composite function type; an atomic type
+/// wraps the composite of the wrapped types; a function has the prototype of either, with the
+/// composite parameter types (of a transparent union and a type compatible with one of its members,
+/// the composite of that type and the member's, as in Clang); the parts are composite types; of an
+/// enumeration and its compatible integer type, the integer type.
 ///
 /// The order decides alignment, which Clang keeps as sugar and so takes from the side it keeps:
 /// when \p a and \p b are the same type apart from the alignment `aligned` typedefs gave them,
-/// \p b; otherwise, at each pointer, array and function, the side whose part already is the
-/// composite part apart from alignment (\p b first; for an array, among the sides with the
+/// \p b; otherwise, at each pointer, atomic type, array and function, the side whose part already
+/// is the composite part apart from alignment (\p b first; for an array, among the sides with the
 /// bound the composite takes; for a function, every part), with all its alignment; else a new
 /// type of the composite parts, without an alignment of its own. Clang prefers the later
 /// declaration's type for an object and the earlier one's for a function: after
@@ -514,9 +627,9 @@ bool QualType_compatibilityHashes(QualType t, uint64_t *full, uint64_t *reduced)
 /// the type `T1[3]` (alignment 1), `extern int y; extern T1 y;` gives `T1` and
 /// `void f(T1 *); void f(int *);` gives `void (T1 *)`.
 ///
-/// A pointer type made anew keeps the qualifiers of the two, as C11 and GCC have it; Clang 18
-/// drops them there: after `extern void (*const p)(int (*)[], int (*)[3]);` and `extern void
-/// (*const p)(int (*)[3], int (*)[]);` it lets the program assign to `p`.
+/// A pointer or atomic type made anew keeps the qualifiers of the two, as C11 and GCC have it;
+/// Clang 18 drops them there: after `extern void (*const p)(int (*)[], int (*)[3]);` and
+/// `extern void (*const p)(int (*)[3], int (*)[]);` it lets the program assign to `p`.
 ///
 /// \param tt The table (must not be NULL).
 /// \param a A type: of two declarations of an object, the earlier one's; of a function, the
@@ -525,6 +638,17 @@ bool QualType_compatibilityHashes(QualType t, uint64_t *full, uint64_t *reduced)
 ///   declarations of an object, the later one's; of a function, the earlier one's.
 /// \return the composite type.
 QualType TypeTable_composite(TypeTable *tt, QualType a, QualType b);
+
+/// The type of a conditional operator whose operands have the same type (see QualType_isSame()), as
+/// Clang 18 has it: with the alignment `aligned` typedefs gave its parts only where both types have
+/// it. After `typedef int A __attribute__((aligned(2)));` that of `A *` and `int *` is `int *`.
+/// Under a function type, those of \p a stay.
+///
+/// \param tt The table (must not be NULL).
+/// \param a A type.
+/// \param b The same type.
+/// \return \p a if the two have the same alignments, else a type without typedef names.
+QualType TypeTable_commonAligned(TypeTable *tt, QualType a, QualType b);
 
 /// What the assignment conversion (initialization, assignment, argument passing, return) of a
 /// value to a type makes of a block pointer on either side, as Clang 18 decides it in C
@@ -569,6 +693,12 @@ TypeKind QualType_kind(QualType t);
 unsigned QualType_quals(QualType t);
 
 /// \param t A type.
+/// \return the qualifiers of \p t; of an array type, those of its innermost element type, where
+///   Clang's canonical types have them on the array too: what the rules about the qualifiers of
+///   a type that may be an array ask for.
+unsigned QualType_elementQuals(QualType t);
+
+/// \param t A type.
 /// \param qual Qualifier bits (QUAL_*).
 /// \return whether \p t, or the innermost element type of an array, has one of \p qual: with
 ///   QUAL_CONST, whether it is a constant type (Clang's isConstant() in C).
@@ -581,8 +711,8 @@ unsigned QualType_alignedAttr(QualType t);
 
 /// \param t A type.
 /// \return whether \p t is a complete object type; false for an incomplete type (void, an array
-///   of unknown bound, a structure, union or enumeration not completed) and for a function
-///   type. A variable length array is complete.
+///   of unknown bound, a structure, union or enumeration not completed, an atomic type of an
+///   incomplete type) and for a function type. A variable length array is complete.
 bool QualType_isComplete(QualType t);
 
 /// \param t A type.
@@ -593,10 +723,11 @@ bool QualType_hasConstantSize(QualType t);
 
 /// \param tt The table that made \p t (must not be NULL).
 /// \param t An integer type or a complete enumeration type, perhaps under typedefs, qualifiers
-///   and an `aligned` attribute.
+///   and an `aligned` attribute; or an atomic type.
 /// \return whether it is signed: plain `char` per Target::charSigned, an enumeration as its
 ///   compatible integer type (see EnumType_compatibleType()), `_Bool` unsigned. A bit-field is
-///   signed or not as its declared type is.
+///   signed or not as its declared type is. An atomic type is not an integer type, whatever it
+///   wraps: false (ask for its QualType_valueType()).
 bool TypeTable_isSignedInteger(const TypeTable *tt, QualType t);
 
 /// \param tt The table (must not be NULL).
@@ -615,7 +746,8 @@ bool TypeTable_isUnsignedKind(const TypeTable *tt, TypeKind kind);
 /// \return whether \p t is an integer type (C11 6.2.5p17): `_Bool`, a character type, a signed
 ///   or unsigned integer type, `__int128` and its unsigned form, or a complete enumeration; an
 ///   incomplete enumeration is not one (as in Clang). Typedefs, qualifiers and an `aligned`
-///   attribute are looked through.
+///   attribute are looked through; an atomic type is not: no atomic type is an integer type, nor
+///   a real floating or arithmetic type below (ask for its QualType_valueType()).
 bool QualType_isIntegerType(QualType t);
 
 /// \param t A type.
@@ -710,9 +842,11 @@ QualType TypeTable_usualArithmetic(TypeTable *tt, QualType a, QualType b);
 /// Whether \p t is too large: its size in bytes would be TYPE_SIZE_LIMIT or more. That is
 /// - an array of constant bound whose element's size times its bound reaches the limit (an
 ///   element of size 0 never does), or an array of any bound whose element is too large: Clang
-///   18 reports `array is too large (N elements)`, N being the bound, and sema reports it so;
+///   18 reports `array is too large (N elements)`, N being the bound, and sema reports it so. So
+///   is one that reaches the limit once rounded up to its alignment (see QualType_sizeOf()), whose
+///   size Clang wraps to 0;
 /// - a structure or union that TypeTable_completeRecord() found too large;
-/// - a typedef, an aligned type or a qualified form of one of these.
+/// - a typedef, an aligned type, an atomic type or a qualified form of one of these.
 ///
 /// A too large type has no size: QualType_sizeOf() must not be asked for it, and a record with
 /// a member of that type is too large itself.
@@ -722,19 +856,36 @@ QualType TypeTable_usualArithmetic(TypeTable *tt, QualType a, QualType b);
 bool QualType_isTooLarge(QualType t);
 
 /// \param t A type.
-/// \return whether it is variably modified: a variable length array, or a pointer to or an array
-///   of a variably modified type. Known when the type is made: however long the chain of
-///   pointers and arrays, the question costs the same.
+/// \return whether it is variably modified: a variable length array, or a pointer to, an array of
+///   or the atomic type of a variably modified type. Known when the type is made: however long
+///   the chain of pointers and arrays, the question costs the same.
 bool QualType_isVariablyModified(QualType t);
 
 /// \param t A complete object type of constant size (see QualType_hasConstantSize()), not too
 ///   large (see QualType_isTooLarge()).
-/// \return its size in bytes, below TYPE_SIZE_LIMIT.
+/// \return its size in bytes, below TYPE_SIZE_LIMIT. That of an array is rounded up to its
+///   alignment, as in Clang, where an `aligned` typedef of an array gave its elements an alignment
+///   that their size is no multiple of: after `typedef char T[15] __attribute__((aligned(16)));`
+///   that of `T x[2]` is 32, though `x[1]` is at 15.
 uint64_t QualType_sizeOf(QualType t);
 
 /// \param t A complete object type, or an array of unknown bound.
-/// \return its alignment in bytes; that of a TY_ALIGNED type is its attribute's.
+/// \return its alignment in bytes; that of a TY_ALIGNED type is its attribute's, that of an
+///   array that of its elements (see QualType_elementAlignOf()), but for one that leaves out
+///   what an `aligned` typedef gave them (see TypeTable_declaredArray()).
 unsigned QualType_alignOf(QualType t);
+
+/// The alignment that \p t has as the element type of an array, and so the alignment of the array
+/// that TypeTable_array() makes.
+/// It is QualType_alignOf(), but on the Linux targets for the atomic type of a typedef with an
+/// `aligned` attribute that the size of the atomic type, at most 16, is no multiple of: the
+/// elements are aligned as without that attribute. After `typedef int A
+/// __attribute__((aligned(16)))` one `_Atomic(A)` is aligned to 16, as in GCC, and the elements of
+/// `_Atomic(A) x[2]` to 4, as in GCC and Clang.
+///
+/// \param t A complete object type.
+/// \return the alignment in bytes.
+unsigned QualType_elementAlignOf(QualType t);
 
 /// \param t A type whose canonical type is a pointer type (a TY_ALIGNED one looked through).
 /// \return the canonical type pointed to.
@@ -754,6 +905,16 @@ QualType BlockPointerType_pointeeAsWritten(QualType t);
 ///   and typeofs that name the pointer type are looked through, those of the pointee kept
 ///   (`'Fn'` after `typedef Fn *FP;`).
 QualType PointerType_pointeeAsWritten(QualType t);
+
+/// \param t A type whose canonical type is an atomic type (a TY_ALIGNED one looked through).
+/// \return the canonical type it wraps, unqualified.
+QualType AtomicType_value(QualType t);
+
+/// \param t A type whose canonical type is an atomic type (a TY_ALIGNED one looked through).
+/// \return the type it wraps with its sugar, unqualified: the typedefs and typeofs that name the
+///   atomic type are looked through, those of the wrapped type kept (`'T'` after `typedef
+///   _Atomic(T) AT;`).
+QualType AtomicType_valueAsWritten(QualType t);
 
 /// \param t A type whose canonical type is an array type (a TY_ALIGNED one looked through).
 /// \return the canonical element type, with the qualifiers of \p t.
@@ -989,8 +1150,9 @@ unsigned TypeTable_objectAlign(TypeTable *tt, QualType t, unsigned alignedAttr, 
 /// `const int *`, `size_t`, `int (*)(char)`, `struct S`, `int[3]`, `_Complex float`. A TY_ALIGNED
 /// type is spelled as its underlying type. An anonymous record or enumeration is `struct (unnamed
 /// struct at t.c:1:8)` where TagType_setWhere() gave it a place, else `struct (unnamed struct)`.
-/// The bound of a variable length array is spelled as its expression (see
-/// TypeTable_setSizeExprPrinter()), that of a `[*]` array `*`.
+/// An atomic type is `_Atomic(T)`, its qualifiers before it and T as written, also in what
+/// QualType_printQuoted() adds after "aka". The bound of a variable length array is spelled as its
+/// expression (see TypeTable_setSizeExprPrinter()), that of a `[*]` array `*`.
 ///
 /// \param t A type.
 /// \param out Receives the text (initialized, must not be NULL).

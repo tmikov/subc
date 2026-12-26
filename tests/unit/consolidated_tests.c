@@ -47,6 +47,8 @@ extern int test_token_stream_main(void);
 extern int test_token_stream_api_main(void);
 extern int test_type_main(void);
 extern int test_type_compat_main(void);
+extern int test_type_atomic_main(void);
+extern int test_type_atomic_layout_main(void);
 extern int test_decl_main(void);
 extern int test_scope_main(void);
 extern int test_sema_types_main(void);
@@ -56,6 +58,7 @@ extern int test_attr_main(void);
 extern int test_parse_expr_main(void);
 extern int test_parse_expr_warn_main(void);
 extern int test_parse_expr_forms_main(void);
+extern int test_parse_atomic_main(void);
 extern int test_sema_const_main(void);
 extern int test_type_arith_main(void);
 extern int test_int128_main(void);
@@ -64,6 +67,7 @@ extern int test_const_cases_main(void);
 extern int test_const_float_main(void);
 extern int test_const_complex_main(void);
 extern int test_const_address_main(void);
+extern int test_sema_atomic_main(void);
 extern int test_sema_init_main(void);
 extern int test_decl_dump_main(void);
 extern int test_layout_assert_main(void);
@@ -71,6 +75,7 @@ extern int test_float_conv_main(void);
 extern int test_float_format_main(void);
 extern int test_float_env_main(void);
 extern int test_float_literal_main(void);
+extern int test_type_size_main(void);
 extern int test_type_size_limit_main(void);
 extern int test_record_layout_main(void);
 extern int test_pragma_pack_main(void);
@@ -136,6 +141,8 @@ static Test tests[] = {
     {"token_stream_api", test_token_stream_api_main},
     {"type_table", test_type_main},
     {"type_compat", test_type_compat_main},
+    {"type_atomic", test_type_atomic_main},
+    {"type_atomic_layout", test_type_atomic_layout_main},
     {"decl", test_decl_main},
     {"scope", test_scope_main},
     {"sema_types", test_sema_types_main},
@@ -145,6 +152,7 @@ static Test tests[] = {
     {"parse_expr", test_parse_expr_main},
     {"parse_expr_warn", test_parse_expr_warn_main},
     {"parse_expr_forms", test_parse_expr_forms_main},
+    {"parse_atomic", test_parse_atomic_main},
     {"sema_const", test_sema_const_main},
     {"type_arith", test_type_arith_main},
     {"int128", test_int128_main},
@@ -153,6 +161,7 @@ static Test tests[] = {
     {"const_float", test_const_float_main},
     {"const_complex", test_const_complex_main},
     {"const_address", test_const_address_main},
+    {"sema_atomic", test_sema_atomic_main},
     {"sema_init", test_sema_init_main},
     {"decl_dump", test_decl_dump_main},
     {"layout_assert", test_layout_assert_main},
@@ -160,6 +169,7 @@ static Test tests[] = {
     {"float_format", test_float_format_main},
     {"float_env", test_float_env_main},
     {"float_literal", test_float_literal_main},
+    {"type_size", test_type_size_main},
     {"type_size_limit", test_type_size_limit_main},
     {"record_layout", test_record_layout_main},
     {"pragma_pack", test_pragma_pack_main},

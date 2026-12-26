@@ -75,6 +75,10 @@ typedef struct Parser {
   /// The number of malformed numeric constants consumed (flagged CTOKEN_FLAG_ERROR once
   /// converted): Clang's expression with one is invalid.
   unsigned badNumbers_;
+  /// What is added to the number of errors reported to give Parser_mark(): it changes with an
+  /// expression that is an error without one more report, and takes back the errors after which
+  /// an expression goes on as a valid one.
+  unsigned markOffset_;
   /// The end of the file, given after a cut-off.
   CToken eof_;
   /// Whether the current token is \c synthSemi_ (see Parser_synthesizeSemi()).
@@ -85,6 +89,13 @@ typedef struct Parser {
   /// The first token inside the parentheses of the parenthesized expression being parsed: an
   /// identifier there may have been meant as the start of a type name, for typo correction.
   SMLoc parenStart_;
+  /// Whether a `:` belongs to what is around the tokens being parsed (Clang's ColonIsSacred): the
+  /// one after the type name of a `_Generic` association, that of a conditional operator, that of
+  /// a bit-field. `enum E :` then has no fixed underlying type (see Parser_setColonTaken()).
+  bool colonTaken_;
+  /// Whether the innermost scope is the body of a structure or union (Clang's isClassScope()),
+  /// not that of an enumeration or a parameter list: `enum E : 3` may then be a bit-field.
+  bool inRecord_;
   /// Called with every token consumed, or NULL.
   ParserTokenObserver observer_;
   /// The context of \c observer_.
@@ -171,7 +182,8 @@ void Parser_parseTranslationUnit(Parser *p);
 /// Parse an expression (C11 6.5.17), as the parser does where the grammar has one.
 ///
 /// \param p The parser (must not be NULL).
-/// \return the expression, or NULL after an error.
+/// \return the expression, or NULL after an error, or if it uses an invalid declaration (which is
+///   not reported again).
 Expr *Parser_parseExpression(Parser *p);
 
 /// Parse a type name (C11 6.7.7), as the parser does in a cast or `sizeof`.

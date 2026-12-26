@@ -201,7 +201,7 @@ bool Sema_correctFunction(Sema *s, const Ident *id, TypoCorrection *out) {
 /// search.
 ///
 /// \param t The search.
-/// \param record A complete structure or union type.
+/// \param record A structure or union type.
 static void considerMembers(TypoSearch *t, QualType record) {
   // The records still to look into: anonymous members may nest deeply, so off the machine stack.
   size_t count = 0, capacity = 8;
@@ -215,8 +215,7 @@ static void considerMembers(TypoSearch *t, QualType record) {
       TypeKind k = QualType_kind(m->type);
       if (m->name) {
         consider(t, m->name->str.data, NULL, m);
-      } else if (
-          m->bitWidth < 0 && (k == TY_STRUCT || k == TY_UNION) && QualType_isComplete(m->type)) {
+      } else if (m->bitWidth < 0 && (k == TY_STRUCT || k == TY_UNION)) {
         if (count == capacity) {
           capacity *= 2;
           pending = xrealloc(pending, capacity * sizeof(QualType));

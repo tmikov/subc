@@ -20,10 +20,10 @@
 ///
 /// Sema's interface is split by subject: this header (declarations, specifiers, declarators),
 /// SemaExpr.h (expressions and constant expressions), SemaTag.h (structures, unions and
-/// enumerations), SemaAttr.h (attributes). Every function that takes sema's state takes it first
-/// and is named `Sema_*`, in these headers and in the internal ones that only sema's own files
-/// include (SemaExprInternal.h, SemaTagInternal.h); a function of another object sema defines is
-/// named after its type (`DeclSpec_*`).
+/// enumerations), SemaAttr.h (attributes), SemaQual.h (qualifiers and atomic types). Every
+/// function that takes sema's state takes it first and is named `Sema_*`, in these headers and in
+/// the internal ones that only sema's own files include (SemaExprInternal.h, SemaTagInternal.h); a
+/// function of another object sema defines is named after its type (`DeclSpec_*`).
 
 #include "Attr.h"
 #include "Decl.h"
@@ -186,6 +186,14 @@ void Sema_note(Sema *s, SMLoc loc, const char *format, ...);
 /// \param format The format (must not be NULL).
 void Sema_warning(Sema *s, SMLoc loc, WarningID id, const char *format, ...);
 
+/// \param t A type.
+/// \return whether it is `void` or the atomic type of `void`. Clang does not have the latter; GCC
+///   treats it as `void` as the type of a declaration, a result or a parameter, and where a pointer
+///   to it is dereferenced, subscripted or added to.
+static inline bool Sema_isVoidObject(QualType t) {
+  return QualType_kind(QualType_valueType(t)) == TY_VOID;
+}
+
 /// Declare a named declaration in the current scope, with the rules of its kind of scope:
 /// - an enumeration constant, in any scope: a name the scope declares already is `redefinition of
 ///   enumerator 'x'` (`redefinition of 'x'` after something else) with the note `previous
@@ -207,7 +215,7 @@ void Sema_warning(Sema *s, SMLoc loc, WarningID id, const char *format, ...);
 /// When a declaration of the name is already visible at file scope (the head of its chain):
 /// - of another kind: `redefinition of 'x' as different kind of symbol`;
 /// - typedef names: the underlying types must be the same (alignment aside, see
-///   QualType_isSameIgnoringAlignment()), else `typedef redefinition with different types ('T1'
+///   QualType_isSame()), else `typedef redefinition with different types ('T1'
 ///   vs 'T2')`;
 /// - objects: the types must be compatible (QualType_compatible()), else `redefinition` (for a
 ///   definition or a tentative definition) or `redeclaration of 'x' with a different type: 'T1'
@@ -342,6 +350,8 @@ typedef enum TypeSpecType {
   TST_TYPENAME,
   /// `__typeof__(type-name)`: DeclSpec::typeName.
   TST_TYPEOF,
+  /// `_Atomic(type-name)`: DeclSpec::typeName, the type in the parentheses.
+  TST_ATOMIC,
   /// A structure: DeclSpec::typeName, DeclSpec::tagDecl.
   TST_STRUCT,
   /// A union: DeclSpec::typeName, DeclSpec::tagDecl.
@@ -408,8 +418,12 @@ typedef struct DeclSpec {
   TypeSpecType type;
   /// Where \c type was written.
   SMLoc typeLoc;
-  /// The type of TST_TYPENAME, TST_TYPEOF, TST_STRUCT, TST_UNION and TST_ENUM.
+  /// The type of TST_TYPENAME, TST_TYPEOF, TST_STRUCT, TST_UNION and TST_ENUM; the type that
+  /// TST_ATOMIC makes atomic.
   QualType typeName;
+  /// For TST_ATOMIC, where the type specifiers of the type name in its parentheses start, those of
+  /// the innermost `_Atomic( )`.
+  SMLoc valueLoc;
   /// The declaration of the tag of TST_STRUCT, TST_UNION and TST_ENUM.
   struct Decl *tagDecl;
   /// Whether the specifier of TST_STRUCT, TST_UNION or TST_ENUM has a body: it defines its tag.
@@ -428,8 +442,12 @@ typedef struct DeclSpec {
   TypeSpecComplex complex;
   /// Where \c complex was written.
   SMLoc complexLoc;
-  /// The type qualifiers (QUAL_*).
+  /// The type qualifiers but `_Atomic` (QUAL_*).
   unsigned quals;
+  /// Whether `_Atomic` is written as a qualifier.
+  bool isAtomic;
+  /// Where the first such `_Atomic` was written.
+  SMLoc atomicLoc;
   /// Where the first `const` was written.
   SMLoc constLoc;
   /// Where the first `volatile` was written.
@@ -450,6 +468,9 @@ typedef struct DeclSpec {
   /// Whether the `_Alignas` specifiers of \c attrs are dropped, after an error that says the
   /// declaration cannot have them.
   bool alignAsDropped;
+  /// Whether they are those of a type name that is an operand of its own (see
+  /// Parser_beginOperandTypeName()) or of a fixed underlying type. Set by the parser.
+  bool isOperand;
   /// Whether an error made the declaration invalid (an unknown type name, an unsupported type).
   bool invalid;
 } DeclSpec;
@@ -466,17 +487,29 @@ const char *TypeSpecType_name(TypeSpecType tst);
 
 /// \param ds The specifiers (must not be NULL).
 /// \return whether a type specifier is written: a type keyword or name, `short`, `long`,
-///   `signed`, `unsigned`, `_Complex` or `_Imaginary` (Clang's DeclSpec::hasTypeSpecifier()).
-///   After it an identifier is never a typedef name.
+///   `signed`, `unsigned`, `_Complex`, `_Imaginary` or `_Atomic ( )` (Clang's
+///   DeclSpec::hasTypeSpecifier()). After it an identifier is never a typedef name.
 bool DeclSpec_hasTypeSpecifier(const DeclSpec *ds);
 
-/// Add a keyword specifier: a storage class, `_Thread_local`, a type qualifier, `inline`,
-/// `_Noreturn`, or a type specifier keyword (`void`, `char`, `short`, `int`, `long`, `float`,
-/// `double`, `signed`, `unsigned`, `_Bool`, `_Complex`, `_Imaginary`, `__int128`). One that cannot
-/// be combined with an earlier one is reported and dropped, as Clang does: `cannot combine with
-/// previous 'X' declaration specifier` (an error), `duplicate 'X' declaration specifier` (a
-/// warning for a qualifier, `inline` and `_Noreturn`, which C11 allows twice; an extension
-/// warning on by default for the others).
+/// \param ds The specifiers (must not be NULL).
+/// \return where the type specifiers start (Clang's DeclSpec::getTypeSpecStartLoc()): the first of
+///   the type keyword or name, `short` or `long`, `signed` or `unsigned`, `_Complex`; NULL if none
+///   is written.
+SMLoc DeclSpec_typeSpecStart(const DeclSpec *ds);
+
+/// \param ds The specifiers of a type name (must not be NULL).
+/// \return where Clang locates the type (its TypeLoc::getBeginLoc()): the start of the type
+///   specifiers, for `_Atomic( )` those of the type name in it; the start of \p ds if no type
+///   specifier is written.
+SMLoc DeclSpec_typeLoc(const DeclSpec *ds);
+
+/// Add a keyword specifier: a storage class, `_Thread_local`, a type qualifier (`_Atomic` that is
+/// not followed by `(` included), `inline`, `_Noreturn`, or a type specifier keyword (`void`,
+/// `char`, `short`, `int`, `long`, `float`, `double`, `signed`, `unsigned`, `_Bool`, `_Complex`,
+/// `_Imaginary`, `__int128`). One that cannot be combined with an earlier one is reported and
+/// dropped, as Clang does: `cannot combine with previous 'X' declaration specifier` (an error),
+/// `duplicate 'X' declaration specifier` (a warning for a qualifier, `inline` and `_Noreturn`,
+/// which C11 allows twice; an extension warning on by default for the others).
 ///
 /// \param s The state (must not be NULL).
 /// \param ds The specifiers (must not be NULL).
@@ -485,14 +518,15 @@ bool DeclSpec_hasTypeSpecifier(const DeclSpec *ds);
 void Sema_declSpecKeyword(Sema *s, DeclSpec *ds, Keyword kw, SMRange range);
 
 /// Add a type specifier that is not a keyword: a typedef name (TST_TYPENAME), `__typeof__` of a
-/// type name (TST_TYPEOF), or one already reported as an error (TST_ERROR: the declaration
-/// becomes invalid). After another type specifier it is reported as Sema_declSpecKeyword()
-/// does and dropped.
+/// type name (TST_TYPEOF), `_Atomic ( type-name )` (TST_ATOMIC), or one already reported as an
+/// error (TST_ERROR: the declaration becomes invalid). After another type specifier it is reported
+/// as Sema_declSpecKeyword() does and dropped.
 ///
 /// \param s The state (must not be NULL).
 /// \param ds The specifiers (must not be NULL).
-/// \param tst TST_TYPENAME, TST_TYPEOF or TST_ERROR.
-/// \param type The type it names; ignored for TST_ERROR.
+/// \param tst TST_TYPENAME, TST_TYPEOF, TST_ATOMIC or TST_ERROR.
+/// \param type The type it names, for TST_ATOMIC the one in the parentheses, checked by
+///   Sema_declSpecToType(); ignored for TST_ERROR.
 /// \param range Where it is written.
 void Sema_declSpecType(Sema *s, DeclSpec *ds, TypeSpecType tst, QualType type, SMRange range);
 
@@ -547,32 +581,34 @@ void Sema_finishDeclSpec(Sema *s, DeclSpec *ds);
 /// \param ds The specifiers, finished (must not be NULL).
 void Sema_checkTypeNameSpecifiers(Sema *s, DeclSpec *ds);
 
-/// Make the specifiers invalid after an error the parser reported about one of them.
-///
-/// \param ds The specifiers (must not be NULL).
-/// \param range Where that specifier is written: the specifiers' range covers it.
-void DeclSpec_setInvalid(DeclSpec *ds, SMRange range);
-
 /// The type the specifiers give one declarator (Clang's ConvertDeclSpecToType()): with no type
 /// specifier, `int` with Clang's error `type specifier missing, defaults to 'int'; ISO C99 and
 /// later do not support implicit int` at \p declLoc; with `_Imaginary`, the real type with the
-/// error `imaginary types are not supported`. The qualifiers are added as Clang's
+/// error `imaginary types are not supported`. `_Atomic ( type-name )` is checked as
+/// Sema_atomicType() describes, at the keyword. The qualifiers are added as Clang's
 /// BuildQualifiedType() adds them: on a function type, `const` and `volatile` are the warning
 /// `'const' qualifier on function type 'F' has unspecified behavior` at each and dropped;
-/// `restrict` on what is not a pointer is `restrict requires a pointer or reference ('int' is
-/// invalid)` at it, and on a pointer to a function `pointer to function type 'T' may not be
-/// 'restrict' qualified`, and dropped.
+/// `_Atomic`, reported at it, and `restrict` as Sema_qualifiedType() describes, a wrong `restrict`
+/// reported at it, or at \p declLoc when the qualifier `_Atomic` made the type atomic.
 ///
 /// \param s The state (must not be NULL).
 /// \param ds The specifiers, finished (see Sema_finishDeclSpec()) (must not be NULL).
-/// \param declLoc Where the declarator starts: its name, or where its name would be.
-/// \return the type.
-QualType Sema_declSpecToType(Sema *s, const DeclSpec *ds, SMLoc declLoc);
+/// \param declLoc The declarator's name, or where its name would be.
+/// \param invalid Set to true if there is no such atomic type (`_Atomic(int[3])`), which makes
+///   the declarator invalid (see Declarator::invalid); left alone otherwise (must not be NULL).
+/// \return the type; without such an atomic type, `int` for the specifier `_Atomic( )`, and the
+///   type without the qualifiers for the qualifier, as in Clang.
+QualType Sema_declSpecToType(Sema *s, const DeclSpec *ds, SMLoc declLoc, bool *invalid);
 
 /// \param s The state (must not be NULL).
 /// \param id An identifier (must not be NULL).
 /// \return the visible declaration of \p id if it is a typedef name, else NULL.
 Decl *Sema_lookupTypedef(Sema *s, const Ident *id);
+
+/// \param id An identifier (must not be NULL).
+/// \return whether \p id names nothing here: no declaration of an ordinary identifier (C11
+///   6.2.3) is visible, and it is not the name of a builtin function.
+bool Sema_isUndeclared(const Ident *id);
 
 // ---------------------------------------------------------------------------------------------
 // Declarators (SemaType.c, Sema.c)
@@ -599,15 +635,19 @@ typedef struct DeclChunk {
   union {
     /// CHUNK_POINTER.
     struct {
-      /// The qualifiers after the `*` or `^` (QUAL_*).
+      /// The qualifiers after the `*` or `^` but `_Atomic` (QUAL_*).
       unsigned quals;
+      /// Whether `_Atomic` is among them.
+      bool atomic;
       /// Whether it is `^`, a block pointer.
       bool block;
     } pointer;
     /// CHUNK_ARRAY.
     struct {
-      /// The qualifiers in the brackets (QUAL_*).
+      /// The qualifiers in the brackets but `_Atomic` (QUAL_*).
       unsigned quals;
+      /// Whether `_Atomic` is among them.
+      bool atomic;
       /// Whether `static` is in the brackets.
       bool isStatic;
       /// Whether the bound is `*`.
@@ -668,8 +708,8 @@ typedef struct Declarator {
   /// Clang does not declare.
   bool invalid;
   /// Whether an error made only the declaration of the declarator invalid, not the declarators
-  /// after it: a parameter that is invalid, a variably modified type at file scope, an object of
-  /// type `void` (Clang marks the declaration, not the declarator).
+  /// after it: an invalid parameter of the function it declares, a variably modified type at file
+  /// scope, an object of type `void` (Clang marks the declaration, not the declarator).
   bool declInvalid;
   /// Whether it is the declarator of a function definition: its first derivation may then have
   /// an identifier list.
@@ -705,12 +745,14 @@ bool Sema_checkBlocks(Sema *s, SMLoc caret);
 
 /// \param c A function derivation (must not be NULL).
 /// \return the number of its parameters: 0 for `(void)`, a single unnamed parameter of type
-///   `void` (a typedef of `void` included, C11 6.7.6.3p10), else DeclChunk::u.function.paramCount.
+///   `void` (a typedef of `void` included, C11 6.7.6.3p10; an atomic `void`, which is reported,
+///   too), else DeclChunk::u.function.paramCount.
 size_t DeclChunk_paramCount(const DeclChunk *c);
 
 /// The type of a declarator: \p base through its chunks, from the last to the first, checked as
 /// Clang's GetFullTypeForDeclarator() checks them, with its texts and recovery:
-/// - a pointer: its `restrict` as Sema_declSpecToType() checks it, at the `*`;
+/// - a pointer: `_Atomic` makes it atomic, and its `restrict` is checked, as
+///   Sema_qualifiedType() describes, at the `*`;
 /// - a block pointer (`^`): on a target without Blocks, Clang's error `blocks support disabled -
 ///   compile with -fblocks or pick a deployment target that supports them` at the `^` (see
 ///   Sema_checkBlocks()); a pointee that is not a function type, `block pointer to non-function
@@ -731,17 +773,17 @@ size_t DeclChunk_paramCount(const DeclChunk *c);
 ///   bound gives a variable length array; one of another type, or that this host cannot compute,
 ///   makes the type `int`;
 /// - a function: returning a function or an array (`function cannot return function type 'T'`,
-///   `... array type 'T'`) at the `(`, the return type becoming `int`; a definition returning a
-///   qualified `void` (the extension warning `function cannot return qualified void type 'const
-///   void'`); `...` without a parameter (`ISO C requires a named parameter before '...'`) unless
-///   the declaration is `overloadable` (see Declarator::overloadable); an identifier list outside
-///   the first derivation of a definition's declarator (C11 6.7.6.3p3), `a parameter list without
-///   types is only allowed in a function definition` at its first identifier, the function then
-///   without a prototype; the parameters of type `void` (C11 6.7.6.3p10: `'void' must be the first
-///   and only parameter if specified`, `argument may not have 'void' type`, each such parameter
-///   becoming an `int`; `'void' as parameter must not have type qualifiers`). A function derivation
-///   with an invalid parameter makes the declaration invalid (Declarator::declInvalid), not the
-///   declarator.
+///   `... array type 'T'`) at the `(`, not reported if the declarator is invalid already, the
+///   return type becoming `int` in any case; a definition returning a
+///   qualified or atomic `void` (the extension warning `function cannot return qualified void type
+///   'const void'`); `...` without a parameter (`ISO C requires a named parameter before '...'`)
+///   unless the declaration is `overloadable` (see Declarator::overloadable); an identifier list
+///   outside the first derivation of a definition's declarator (C11 6.7.6.3p3), `a parameter list
+///   without types is only allowed in a function definition` at its first identifier, the function
+///   then without a prototype; the parameters of type `void` (C11 6.7.6.3p10: `'void' must be the
+///   first and only parameter if specified`, `argument may not have 'void' type`, each such
+///   parameter becoming an `int`; `'void' as parameter must not have type qualifiers`). An invalid
+///   parameter does not make the declarator invalid.
 ///
 /// A derivation that drops the type makes it `int` at that point, the declarator invalid. At the
 /// end, each function derivation without parameters nor a prototype is Clang's extension `a
@@ -842,21 +884,22 @@ void Sema_actOnNoDeclarators(Sema *s, const DeclSpec *ds);
 /// initialized)` at its name, invalid; an object of incomplete type (but an array of unknown
 /// bound of a complete element type) is `variable has incomplete type 'T'`, invalid; an object
 /// with an earlier definition is `redefinition of 'x'` with the note `previous definition is
-/// here`, invalid; an object declared `extern` is Clang's warning `'extern' variable has an
-/// initializer`. Then the initializer, as Clang's InitializationSequence checks it (see
+/// here`, invalid. Then the initializer, as Clang's InitializationSequence checks it (see
 /// SemaInit.c): an expression is converted to the object's type (an array takes a string
 /// literal, or a compound literal of its type, which complete an array of unknown bound); a
 /// brace-enclosed list is checked as Clang's InitListChecker checks it (SemaInitList.c), the
-/// array of unknown bound completed. Then Clang's checks of the complete initializer, and its
-/// constant initializer (C11 6.7.9p4). The object becomes a definition, its typed initializer
-/// kept (Decl::u.var.init); after an error it stays a valid definition whose initializer is not
-/// known (NULL), as Clang's recovery expression has it.
+/// array of unknown bound completed. Then Clang's checks of the complete initializer; its warning
+/// `'extern' variable has an initializer` for an object declared `extern`, but not after an error
+/// in the initializer; and its constant initializer (C11 6.7.9p4). The object becomes a definition,
+/// its typed initializer kept (Decl::u.var.init); after an error it stays a valid definition whose
+/// initializer is not known (NULL), as Clang's recovery expression has it.
 ///
 /// \param s The state (must not be NULL).
 /// \param decl The declaration just made by Sema_actOnDeclarator() (must not be NULL).
 /// \param init The initializer when it is an assignment-expression, or NULL.
 /// \param list The initializer when it is a brace-enclosed list, or NULL; both NULL for one with
-///   a form that is not supported yet (the parser reports and skips them).
+///   a form that is not supported yet (the parser reports and skips them), or that names an
+///   invalid declaration.
 void Sema_actOnInitializer(Sema *s, Decl *decl, Expr *init, InitList *list);
 
 /// Make \p decl the object whose initializer is being parsed, the owner of the compound

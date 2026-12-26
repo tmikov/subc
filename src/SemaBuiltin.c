@@ -46,6 +46,9 @@ static const SpecialBuiltin kSpecial[] = {
     {"__builtin_align_up", BUILTIN_ALIGN_UP},
     {"__builtin_align_down", BUILTIN_ALIGN_DOWN},
     {"__builtin_is_aligned", BUILTIN_IS_ALIGNED},
+    {"__c11_atomic_is_lock_free", BUILTIN_C11_ATOMIC_IS_LOCK_FREE},
+    {"__atomic_is_lock_free", BUILTIN_ATOMIC_IS_LOCK_FREE},
+    {"__atomic_always_lock_free", BUILTIN_ATOMIC_ALWAYS_LOCK_FREE},
     {"__builtin_clz", BUILTIN_CLZ},
     {"__builtin_clzl", BUILTIN_CLZ},
     {"__builtin_clzll", BUILTIN_CLZ},
@@ -135,10 +138,10 @@ bool Sema_checkCustomBuiltinCall(
   return args[0] != NULL;
 }
 
-/// \param t The type of the operand of `__builtin_classify_type`, converted.
-/// \return GCC's class of the type.
+/// \param t The type of the operand of `__builtin_classify_type`, not converted.
+/// \return GCC's class of the type; of an atomic type, the class of the type it holds.
 static int classifyType(QualType t) {
-  switch (QualType_kind(t)) {
+  switch (QualType_kind(QualType_valueType(t))) {
   case TY_VOID:
     return 0;
   case TY_BOOL:
@@ -565,12 +568,59 @@ Expr *Sema_actOnTypesCompatible(Sema *s, SMLoc kwLoc, QualType a, QualType b, SM
   Expr *e = Expr_create(s->alloc, EXPR_TYPES_COMPATIBLE, Sema_builtinType(s, TY_INT), range, kwLoc);
   e->u.typesCompatible.a = a;
   e->u.typesCompatible.b = b;
-  e->u.typesCompatible.value =
-      QualType_compatible(QualType_unqualified(a), QualType_unqualified(b));
+  e->u.typesCompatible.value = QualType_compatibleUnqualified(a, b);
   return Sema_finishExpr(e);
 }
 
-Expr *Sema_actOnVaArg(Sema *s, SMLoc kwLoc, Expr *list, QualType type, SMLoc end) {
+/// Check the type of a `va_arg` as Clang's BuildVAArgExpr() does (see Sema_actOnVaArg()).
+///
+/// \param s The state.
+/// \param type The type name.
+/// \param loc Where its type specifier is.
+/// \return false if the type is incomplete, after the error.
+static bool checkVaArgType(Sema *s, QualType type, SMLoc loc) {
+  if (QualType_kind(type) != TY_FUNCTION && !QualType_isComplete(type)) {
+    Sema_error(s, loc, "second argument to 'va_arg' is of incomplete type %T", type);
+    Sema_noteIncompleteType(s, type);
+    return false;
+  }
+  QualType element = type;
+  while (QualType_kind(element) == TY_ARRAY)
+    element = ArrayType_element(element);
+  TypeKind k = QualType_kind(element);
+  if (k == TY_FUNCTION || k == TY_ATOMIC) {
+    // GCC accepts an atomic type, but no argument has one: the value of an atomic object has the
+    // wrapped type (C11 6.3.2.1p2).
+    Sema_warning(
+        s, loc, WARN_NON_POD_VARARGS, "second argument to 'va_arg' is of non-POD type %T", type);
+    return true;
+  }
+  if (!Sema_isEvaluatedContext(s))
+    return true;
+  QualType promoted = type;
+  if (QualType_kind(type) == TY_FLOAT) {
+    promoted = Sema_builtinType(s, TY_DOUBLE);
+  } else if (QualType_isIntegerType(type)) {
+    promoted = TypeTable_promote(s->types, type);
+    // An enumeration of the rank of `int` or above becomes its compatible type, which is no
+    // change for `va_arg`.
+    if (QualType_kind(type) == TY_ENUM && QualType_isSame(promoted, EnumType_compatibleType(type)))
+      promoted = type;
+  }
+  if (!QualType_isSame(promoted, type)) {
+    Sema_warning(
+        s,
+        loc,
+        WARN_VARARGS,
+        "second argument to 'va_arg' is of promotable type %T; this va_arg has undefined behavior "
+        "because arguments will be promoted to %T",
+        type,
+        promoted);
+  }
+  return true;
+}
+
+Expr *Sema_actOnVaArg(Sema *s, SMLoc kwLoc, Expr *list, QualType type, SMLoc typeLoc, SMLoc end) {
   if (!list)
     return NULL;
   // A `va_list` of array type is used through the pointer it decays to; another is an lvalue.
@@ -593,8 +643,13 @@ Expr *Sema_actOnVaArg(Sema *s, SMLoc kwLoc, Expr *list, QualType type, SMLoc end
         written);
     return NULL;
   }
+  if (!checkVaArgType(s, type, typeLoc))
+    return NULL;
   SMRange range = {kwLoc, end};
-  Expr *e = Expr_create(s->alloc, EXPR_VA_ARG, QualType_unqualified(type), range, kwLoc);
+  // A value, which has no atomic type.
+  Expr *e = Expr_create(s->alloc, EXPR_VA_ARG, QualType_valueType(type), range, kwLoc);
+  if (QualType_kind(type) == TY_FUNCTION)
+    e->category = VALUE_FUNCTION;
   e->u.vaArg.list = list;
   return Sema_finishExpr(e);
 }
@@ -675,6 +730,12 @@ Expr *Sema_actOnOffsetOf(
       continue;
     }
     TypeKind ck = QualType_kind(cur);
+    // A flexible array member, or a member whose type was reported at its declaration.
+    if (ck != TY_FUNCTION && !QualType_isComplete(cur)) {
+      Sema_error(s, part->startLoc, "offsetof of incomplete type %T", cur);
+      Sema_noteIncompleteType(s, cur);
+      goto done;
+    }
     if (ck != TY_STRUCT && ck != TY_UNION) {
       Sema_error(
           s, part->endLoc, "offsetof requires struct, union, or class type, %T invalid", cur);
@@ -750,7 +811,7 @@ QualType Sema_actOnTypeofExpr(Sema *s, Expr *e, SMLoc lparenLoc) {
     SourceMgr_reportError(s->sm, lparenLoc, "builtin functions must be directly called");
     return none;
   }
-  if (Expr_bitField(e)) {
+  if (Expr_refersToBitField(e)) {
     SourceMgr_reportError(s->sm, lparenLoc, "invalid application of 'typeof' to bit-field");
     return none;
   }

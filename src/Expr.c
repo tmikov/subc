@@ -235,6 +235,10 @@ const char *CastKind_name(CastKind kind) {
     return "FloatingCast";
   case CAST_LVALUE_TO_RVALUE:
     return "LValueToRValue";
+  case CAST_ATOMIC_TO_NON_ATOMIC:
+    return "AtomicToNonAtomic";
+  case CAST_NON_ATOMIC_TO_ATOMIC:
+    return "NonAtomicToAtomic";
   case CAST_ARRAY_TO_POINTER_DECAY:
     return "ArrayToPointerDecay";
   case CAST_FUNCTION_TO_POINTER_DECAY:
@@ -307,10 +311,56 @@ Decl *Expr_builtinCallee(const Expr *e) {
   return callee->kind == EXPR_DECL_REF ? callee->u.declRef.decl : NULL;
 }
 
-const RecordMember *Expr_bitField(const Expr *e) {
-  e = Expr_ignoreParenImpCasts(e);
+/// \param e An expression.
+/// \return the first node under \p e, \p e included, that is neither a parenthesized expression
+///   nor `__extension__`, a `_Generic` or a `__builtin_choose_expr`, which are what they select
+///   (Clang's IgnoreParens()).
+static const Expr *ignoreParensAndSelections(const Expr *e) {
+  for (;;) {
+    if (e->kind == EXPR_PAREN)
+      e = e->u.paren.sub;
+    else if (e->kind == EXPR_UNARY && e->u.unary.op == EXPR_OP_EXTENSION)
+      e = e->u.unary.operand;
+    else if (e->kind == EXPR_GENERIC)
+      e = e->u.generic.assocs[e->u.generic.selected].expr;
+    else if (e->kind == EXPR_CHOOSE)
+      e = e->u.choose.chooseLhs ? e->u.choose.lhs : e->u.choose.rhs;
+    else
+      return e;
+  }
+}
+
+/// \param e An expression.
+/// \return the member \p e accesses if it is a member access whose member is a bit-field; NULL
+///   otherwise.
+static const RecordMember *accessedBitField(const Expr *e) {
   if (e->kind != EXPR_MEMBER)
     return NULL;
   const RecordMember *m = RecordType_member(e->u.member.record, e->u.member.memberIndex);
   return m->bitWidth >= 0 ? m : NULL;
+}
+
+bool Expr_refersToBitField(const Expr *e) {
+  e = ignoreParensAndSelections(e);
+  return e->category == VALUE_LVALUE && accessedBitField(e);
+}
+
+const RecordMember *Expr_sourceBitField(const Expr *e) {
+  for (;;) {
+    e = ignoreParensAndSelections(e);
+    if (e->kind == EXPR_IMPLICIT_CAST &&
+        (e->u.cast.castKind == CAST_LVALUE_TO_RVALUE ||
+         (e->u.cast.castKind == CAST_NOOP && e->category == VALUE_LVALUE)))
+      e = e->u.cast.operand;
+    else if (e->kind == EXPR_ASSIGN)
+      e = e->u.assign.lhs;
+    else if (e->kind == EXPR_BINARY && e->u.binary.op == EXPR_OP_COMMA)
+      e = e->u.binary.rhs;
+    else if (
+        e->kind == EXPR_UNARY &&
+        (e->u.unary.op == EXPR_OP_PRE_INC || e->u.unary.op == EXPR_OP_PRE_DEC))
+      e = e->u.unary.operand;
+    else
+      return accessedBitField(e);
+  }
 }

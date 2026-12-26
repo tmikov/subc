@@ -126,15 +126,6 @@ typedef struct ArgConversion {
   QualType target;
 } ArgConversion;
 
-/// \param t A canonical type.
-/// \return the qualifiers of \p t as Clang's canonical types carry them: those of the innermost
-///   element of an array on the array itself.
-static unsigned levelQuals(QualType t) {
-  while (QualType_kind(t) == TY_ARRAY)
-    t = ArrayType_element(t);
-  return QualType_quals(t);
-}
-
 /// Clang's IsQualificationConversion() (C++'s rules, which Clang's overload resolution applies in
 /// C): \p from and \p to, unwrapped together through pointers and through arrays of the same
 /// bound, differ only by qualifiers \p to adds at levels below the top, every level above one
@@ -157,8 +148,8 @@ static bool isQualificationConversion(QualType from, QualType to) {
     if (fk == TY_POINTER && tk == TY_POINTER) {
       from = PointerType_pointee(from);
       to = PointerType_pointee(to);
-      fq = levelQuals(from);
-      tq = levelQuals(to);
+      fq = QualType_elementQuals(from);
+      tq = QualType_elementQuals(to);
     } else if (
         fk == TY_ARRAY && tk == TY_ARRAY && ArrayType_bound(from) == ArrayType_bound(to) &&
         (ArrayType_bound(from) == ARRAY_BOUND_CONSTANT ||
@@ -207,13 +198,14 @@ static bool isStringToCharPointer(const Expr *arg, QualType param) {
 /// \param arg The argument, converted (see Sema_defaultConversion()).
 /// \param param The parameter's type.
 /// \return the implicit conversion of \p arg to \p param (Clang's IsStandardConversion() in an
-///   overload resolution in C).
+///   overload resolution in C); to an atomic type, that to the type it holds, as in Clang's
+///   tryAtomicConversion().
 static ArgConversion argConversion(Sema *s, const Expr *arg, QualType param) {
   ArgConversion c;
   memset(&c, 0, sizeof(c));
   c.rank = RANK_NONE;
   QualType a = QualType_unqualified(QualType_canonical(arg->type));
-  QualType p = QualType_unqualified(QualType_canonical(param));
+  QualType p = QualType_unqualified(QualType_canonical(QualType_valueType(param)));
   c.middle = a;
   c.target = p;
   TypeKind ak = QualType_kind(a), pk = QualType_kind(p);
@@ -241,7 +233,7 @@ static ArgConversion argConversion(Sema *s, const Expr *arg, QualType param) {
       return c;
     }
     QualType ap = PointerType_pointee(a), pp = PointerType_pointee(p);
-    unsigned aq = QualType_quals(ap), pq = QualType_quals(pp);
+    unsigned aq = QualType_elementQuals(ap), pq = QualType_quals(pp);
     if ((pq & aq) == aq && QualType_kind(pp) == TY_VOID && QualType_kind(ap) != TY_FUNCTION) {
       // To a pointer to `void` qualified as the argument's pointee, then the qualifiers.
       c.rank = RANK_CONVERSION;
@@ -256,7 +248,9 @@ static ArgConversion argConversion(Sema *s, const Expr *arg, QualType param) {
   if (QualType_isArithmeticType(a) && QualType_isArithmeticType(p)) {
     c.second = SECOND_OTHER;
     if (QualType_isIntegerType(a) && QualType_isIntegerType(p) && pk != TY_BOOL) {
-      const RecordMember *bf = Expr_bitField(arg);
+      // As Clang's IsIntegralPromotion(), which takes the promoted type of an enumeration before it
+      // looks at the width of a bit-field, unlike the promotions of operands.
+      const RecordMember *bf = ak == TY_ENUM ? NULL : Expr_sourceBitField(arg);
       QualType promoted = bf && bf->bitWidth > 0
           ? TypeTable_promoteBitField(s->types, a, (unsigned)bf->bitWidth)
           : TypeTable_promote(s->types, a);
@@ -304,30 +298,6 @@ static ArgConversion argConversion(Sema *s, const Expr *arg, QualType param) {
   return c;
 }
 
-/// \param a A canonical unqualified type.
-/// \param b Another.
-/// \return whether they are similar (Clang's hasSimilarType()): the same but for the qualifiers
-///   at each level of pointers and arrays.
-static bool similarTypes(QualType a, QualType b) {
-  for (;;) {
-    a = QualType_unqualified(a);
-    b = QualType_unqualified(b);
-    TypeKind ak = QualType_kind(a), bk = QualType_kind(b);
-    if (ak == TY_POINTER && bk == TY_POINTER) {
-      a = PointerType_pointee(a);
-      b = PointerType_pointee(b);
-    } else if (
-        ak == TY_ARRAY && bk == TY_ARRAY && ArrayType_bound(a) == ArrayType_bound(b) &&
-        ArrayType_size(a) == ArrayType_size(b) && ArrayType_bound(a) != ARRAY_BOUND_VARIABLE &&
-        ArrayType_bound(a) != ARRAY_BOUND_STAR) {
-      a = ArrayType_element(a);
-      b = ArrayType_element(b);
-    } else {
-      return QualType_isSame(a, b);
-    }
-  }
-}
-
 /// \param a An argument's conversion for one candidate.
 /// \param b Its conversion for another.
 /// \return below 0 if \p a is better, above 0 if \p b is, 0 if neither (Clang's
@@ -344,7 +314,7 @@ static int compareConversions(ArgConversion a, ArgConversion b) {
   if (a.rank != b.rank)
     return a.rank < b.rank ? -1 : 1;
   if (a.second == b.second && a.qualification != b.qualification &&
-      similarTypes(a.middle, b.middle))
+      Sema_cvrSimilar(a.middle, b.middle))
     return a.qualification ? 1 : -1;
   if (a.pointerToBool != b.pointerToBool)
     return a.pointerToBool ? 1 : -1;
@@ -467,6 +437,9 @@ notViableNote(Sema *s, StringBuffer *out, const Candidate *c, Expr *const *args,
   if (c->failure == FAIL_CONVERSION) {
     const Expr *arg = args[c->badArg];
     QualType from = arg->type, to = FunctionType_param(fn, c->badArg);
+    // Clang names the type of an atomic object, before its value is read.
+    if (arg->kind == EXPR_IMPLICIT_CAST && arg->u.cast.castKind == CAST_ATOMIC_TO_NON_ATOMIC)
+      from = arg->u.cast.operand->type;
     QualType pointee = QualType_kind(from) == TY_POINTER ? PointerType_pointee(from) : from;
     bool incomplete = QualType_kind(pointee) == TY_VOID || !QualType_isComplete(pointee);
     StringBuffer_append(
@@ -841,7 +814,7 @@ static const Decl *calleeDecl(const Expr *callee) {
 /// or not.
 ///
 /// \param s The state.
-/// \param ret The return type, as written.
+/// \param ret The type of the value of the call.
 /// \param loc The start of the callee.
 /// \param fn The function the call names (see calleeDecl()), or NULL.
 /// \return false after the error.
@@ -918,7 +891,9 @@ Expr *Sema_actOnCall(
     return NULL;
   }
   QualType fnType = block ? BlockPointerType_pointee(ct) : Sema_pointee(s, ct);
-  QualType ret = QualType_unqualified(FunctionType_returnAsWritten(fnType));
+  // The value of the call has no atomic type (C17 6.7.6.3p5): that of a function that returns one
+  // has the type it holds.
+  QualType ret = QualType_valueType(FunctionType_returnAsWritten(fnType));
   if (Sema_isCustomBuiltin(builtin)) {
     if (!Sema_checkCustomBuiltinCall(s, builtin, callee, args, count, rparen.start))
       return NULL;

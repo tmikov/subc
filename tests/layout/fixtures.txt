@@ -1587,3 +1587,840 @@ struct S
   int :0 aligned(2)
   char b
 end
+
+# ---------------------------------------------------------------- atomic types
+# The size and the alignment of an atomic type, by those of the type it wraps.
+fixture atomic_scalars
+typedef Bool atomic:bool
+typedef Char atomic:char
+typedef Short atomic:ushort
+typedef Int atomic:int
+typedef Long atomic:long
+typedef LongLong atomic:ullong
+typedef Int128 atomic:int128
+typedef Float atomic:float
+typedef Double atomic:double
+typedef LongDouble atomic:ldouble
+typedef Pointer atomic:ptr
+object i atomic:int
+object q atomic:uint128
+
+fixture atomic_complex
+typedef F atomic:cfloat
+typedef D atomic:cdouble
+typedef L atomic:cldouble
+object f atomic:cfloat
+struct S
+  char c
+  atomic:cdouble d
+  char e
+  atomic:cldouble l
+end
+
+fixture atomic_enums
+enum E 0 1
+enum P packed 0
+enum H packed 300
+enum W 0x10000000000
+typedef AE atomic:enum:E
+typedef AP atomic:enum:P
+typedef AH atomic:enum:H
+typedef AW atomic:enum:W
+struct S
+  char c
+  atomic:enum:H h
+  atomic:enum:W w
+  atomic:enum:P p
+end
+
+fixture atomic_enum_aligned
+enum E aligned(16) 0
+typedef A atomic:enum:E
+
+# Structures of characters: sizes that are powers of two are aligned to it, the others are
+# rounded up by Clang alone.
+fixture atomic_record_powers
+struct C1
+  char a[1]
+end
+struct C2
+  char a[2]
+end
+struct C4
+  char a[4]
+end
+struct C8
+  char a[8]
+end
+struct C16
+  char a[16]
+end
+struct C32
+  char a[32]
+end
+typedef A1 atomic:struct:C1
+typedef A2 atomic:struct:C2
+typedef A4 atomic:struct:C4
+typedef A8 atomic:struct:C8
+typedef A16 atomic:struct:C16
+typedef A32 atomic:struct:C32
+struct S
+  char c1
+  A1 a1
+  char c2
+  A2 a2
+  char c4
+  A4 a4
+  char c8
+  A8 a8
+  char c16
+  A16 a16
+  char c32
+  A32 a32
+end
+
+fixture atomic_record_rounded
+struct C3
+  char a[3]
+end
+struct C5
+  char a[5]
+end
+struct C9
+  char a[9]
+end
+struct C15
+  char a[15]
+end
+struct C17
+  char a[17]
+end
+struct H3
+  short a[3]
+end
+struct I3
+  int a[3]
+end
+struct I5
+  int a[5]
+end
+typedef A3 atomic:struct:C3
+typedef A5 atomic:struct:C5
+typedef A9 atomic:struct:C9
+typedef A15 atomic:struct:C15
+typedef A17 atomic:struct:C17
+typedef AH3 atomic:struct:H3
+typedef AI3 atomic:struct:I3
+typedef AI5 atomic:struct:I5
+object o atomic:struct:C3
+
+fixture atomic_record_rounded_members
+struct C3
+  char a[3]
+end
+struct I3
+  int a[3]
+end
+struct S
+  char c
+  atomic:struct:C3 x
+  char d
+  atomic:struct:I3 y
+  char e
+end
+union U
+  char c
+  atomic:struct:C3 x
+end
+
+fixture atomic_empty
+struct E
+end
+struct Z
+  int a[0]
+end
+struct F
+  int n
+  char f[]
+end
+typedef AE atomic:struct:E
+typedef AZ atomic:struct:Z
+typedef AF atomic:struct:F
+struct S
+  char c
+  atomic:struct:E e
+  char d
+  atomic:struct:Z z
+  char g
+end
+
+fixture atomic_union
+union U
+  char a[5]
+  short b
+end
+union V
+  int a[2]
+  char c
+end
+typedef AU atomic:union:U
+typedef AV atomic:union:V
+union W
+  char c[9]
+  atomic:union:V v
+end
+
+fixture atomic_record_attrs
+struct P packed
+  char a
+  int b
+  short c
+  char d
+end
+struct A aligned(8)
+  char a[3]
+end
+struct B aligned(32)
+  char a
+end
+struct M
+  char c
+  char d alignas(4)
+end
+typedef AP atomic:struct:P
+typedef AA atomic:struct:A
+typedef AB atomic:struct:B
+struct S
+  char c
+  atomic:struct:P p
+  char d
+  atomic:struct:A a
+end
+
+# A typedef's `aligned` inside the atomic type: GCC keeps it when it is larger, Clang does not.
+fixture atomic_of_aligned_typedef
+typedef T1 int aligned(1)
+typedef T2 int aligned(2)
+typedef T16 int aligned(16)
+typedef C4 char aligned(4)
+typedef L4 llong aligned(4)
+typedef A1 atomic:T1
+typedef A2 atomic:T2
+typedef A16 atomic:T16
+typedef AC4 atomic:C4
+typedef AL4 atomic:L4
+struct S
+  char c
+  atomic:T16 x
+end
+struct R
+  char c
+  atomic:T1 y
+end
+object o atomic:T16
+
+fixture atomic_of_aligned_record_typedef
+struct C3
+  char a[3]
+end
+struct I5
+  int a[5]
+end
+struct L3
+  llong a[3]
+end
+typedef C32 struct:C3 aligned(32)
+typedef I1 struct:I5 aligned(1)
+typedef I32 struct:I5 aligned(32)
+typedef L2 struct:L3 aligned(2)
+typedef AC32 atomic:C32
+typedef AI1 atomic:I1
+typedef AI32 atomic:I32
+typedef AL2 atomic:L2
+
+# A typedef's `aligned` outside it, up and down, and an atomic type of a typedef of a typedef.
+fixture aligned_typedef_of_atomic
+struct C8
+  char a[8]
+end
+typedef B1 atomic:int aligned(1)
+typedef B2 atomic:int aligned(2)
+typedef B16 atomic:int aligned(16)
+typedef R4 atomic:struct:C8 aligned(4)
+typedef D B2
+typedef T int
+typedef TT T
+typedef E atomic:TT aligned(8)
+struct S
+  char c
+  B2 x
+  char d
+  B16 y
+  char e
+  R4 z
+end
+struct P packed
+  char c
+  B16 y
+end
+object o B2
+
+fixture atomic_members_packed
+struct I2
+  int a[2]
+end
+struct P packed
+  char c
+  atomic:int x
+  atomic:struct:I2 y
+  atomic:cdouble z
+end
+struct M
+  char c
+  atomic:int x packed
+  atomic:struct:I2 y packed aligned(2)
+  atomic:llong z aligned(2)
+end
+struct N
+  char c
+  struct:P p
+  struct:M m
+end
+
+fixture atomic_members_pragma_pack
+struct I2
+  int a[2]
+end
+pack push 1
+struct P1
+  char c
+  atomic:int x
+  atomic:struct:I2 y
+end
+pack 2
+struct P2
+  char c
+  atomic:int x
+  atomic:struct:I2 y
+  atomic:int z aligned(4)
+  atomic:int w alignas(4)
+end
+pack 4
+struct P4
+  char c
+  atomic:struct:I2 y
+  char d
+  atomic:int128 z
+end
+pack pop
+struct P
+  char c
+  atomic:struct:I2 y
+end
+
+fixture atomic_members_aligned
+struct I2
+  int a[2]
+end
+struct S
+  char c
+  atomic:int x alignas(16)
+  char d
+  atomic:int y aligned(16)
+  char e
+  atomic:struct:I2 z aligned(4)
+  char f
+  atomic:struct:I2 w alignas(8)
+end
+object x atomic:int aligned(2)
+object y atomic:int aligned(16)
+object z atomic:struct:I2 alignas(16)
+
+fixture atomic_members_and_bit_fields
+struct S
+  int a :3
+  atomic:char x
+  int b :5
+end
+struct T
+  int a :3
+  atomic:short x
+  int b :20
+end
+struct U
+  atomic:char x
+  int b :20
+end
+struct V
+  int x
+  int z :3
+  atomic:char c
+  int y :5
+end
+
+fixture atomic_nested
+struct I2
+  int a[2]
+end
+struct S
+  char c
+  struct
+    char d
+    atomic:struct:I2 x
+  end
+  struct
+    atomic:short s
+    char e
+  end n
+  union
+    char f
+    atomic:llong l
+  end
+end
+struct T
+  char c
+  struct:S s
+end
+typedef A atomic:struct:S
+
+# Arrays whose elements have the same alignment without `_Atomic`.
+fixture atomic_arrays
+typedef L int aligned(2)
+struct S
+  char c
+  atomic:int x[3]
+  char d
+  atomic:llong y[2][2]
+  atomic:int z[0]
+  atomic:L l[2]
+  atomic:ptr p[]
+end
+struct P packed
+  char c
+  atomic:int x[3]
+end
+
+# Arrays of a type that Clang alone rounds up: laid out as GCC does, like the type itself.
+fixture atomic_arrays_rounded
+struct C3
+  char a[3]
+end
+struct S
+  char c
+  atomic:struct:C3 x[3]
+  char d
+end
+
+# Arrays of a type that a typedef aligns to more than its size: the elements lose that alignment,
+# in GCC too, though a single object keeps it.
+fixture atomic_arrays_over_aligned
+struct C3
+  char a[3]
+end
+typedef A16 int aligned(16)
+typedef S3 struct:C3 aligned(8)
+object a[2] atomic:A16
+object s[3][2] atomic:S3
+struct A
+  char c
+  atomic:A16 x[2]
+end
+struct S
+  char c
+  atomic:S3 x[2]
+end
+
+# The same where `_Atomic` aligns the type: GCC forgets that as well.
+fixture atomic_arrays_over_aligned_records
+arrays clang
+struct C8
+  char a[8]
+end
+struct C16
+  char a[16]
+end
+typedef S8 struct:C8 aligned(16)
+typedef S16 struct:C16 aligned(32)
+object s[2] atomic:S8
+object t[2] atomic:S16
+struct S
+  char c
+  atomic:S8 x[2]
+end
+struct T
+  char c
+  atomic:S16 x[2]
+end
+
+# Arrays of a type that `_Atomic` aligns.
+fixture atomic_arrays_records
+arrays clang
+struct I2
+  int a[2]
+end
+typedef A atomic:struct:I2
+struct S
+  char c
+  atomic:struct:I2 x[3]
+  char d
+  A y[2][2]
+end
+struct T
+  char c
+  A x[0]
+  char d
+end
+struct F
+  char c
+  A x[]
+end
+union U
+  char c
+  A x[2]
+end
+
+fixture atomic_arrays_complex
+arrays clang
+struct S
+  char c
+  atomic:cfloat x[2]
+  char d
+  atomic:cdouble y[1]
+end
+
+fixture atomic_arrays_packed_members
+arrays clang
+struct I2
+  int a[2]
+end
+struct C2
+  char a[2]
+end
+struct P packed
+  char c
+  atomic:struct:I2 x[2]
+  atomic:struct:C2 y[2] aligned(4)
+end
+pack 4
+struct K
+  char c
+  atomic:struct:C2 y[3]
+  char d
+  atomic:struct:I2 x[2]
+end
+pack
+struct N
+  char c
+  struct:P p
+  struct:K k
+end
+
+fixture atomic_arrays_aligned_typedef
+arrays clang
+typedef B atomic:int aligned(2)
+struct S
+  char c
+  B x[2]
+end
+
+# On Linux an array of an `aligned` typedef that a typedef qualifies is aligned as without the
+# typedef's alignment; one that the declaration of the array qualifies is not.
+fixture qualified_arrays_objects
+typedef A int aligned(2)
+typedef CA const:int aligned(2)
+typedef VA volatile:int aligned(2)
+typedef CB const:A
+typedef VB volatile:A
+typedef CVB const:VB
+typedef CC CA
+typedef L CA aligned(1)
+object a[2] A
+object ca[2] CA
+object va[2] VA
+object cb[2] CB
+object vb[2] VB
+object cvb[2] CVB
+object cc[2] CC
+object l[2] L
+object ac[2] const:A
+object av[2] volatile:A
+object acv[2] const:volatile:A
+object cca[2] const:CA
+object vca[2] volatile:CA
+object one CA
+object onev volatile:CA
+object onec const:CB
+object none[0] CA
+object single[1] CA
+object dims[2][3] CA
+object acdims[2][3] const:A
+
+fixture qualified_arrays_types
+struct P
+  int a
+end
+struct Q
+  int a[4]
+end
+enum E 0 1
+typedef CS const:struct:P aligned(2)
+typedef CS1 const:struct:P aligned(1)
+typedef CQ const:struct:Q aligned(8)
+typedef Q8 struct:Q aligned(8)
+typedef CQ8 volatile:Q8
+typedef CE const:enum:E aligned(2)
+typedef CP const:ptr aligned(2)
+typedef PC ptr aligned(2)
+typedef C16 const:int128 aligned(4)
+typedef CD const:double aligned(4)
+typedef CL const:ldouble aligned(4)
+typedef CZ const:cdouble aligned(2)
+object cs[2] CS
+object cs1[2] CS1
+object cq[2] CQ
+object q8[2] Q8
+object q8c[2] const:Q8
+object cq8[2] CQ8
+object cq8s CQ8
+object ce[2] CE
+object cp[2] CP
+object pc[2] PC
+object pcc[2] const:PC
+object c16[2] C16
+object cd[2] CD
+object cl[2] CL
+object cz[2] CZ
+
+# The alignment of the structure itself, given by its definition, is not a typedef's.
+fixture qualified_arrays_aligned_record
+struct P aligned(8)
+  char c
+end
+struct K packed
+  int i
+end
+typedef CP const:struct:P
+typedef CK volatile:struct:K
+typedef CK4 const:struct:K aligned(4)
+object cp[2] CP
+object ck[2] CK
+object ck4[2] CK4
+struct S
+  char c
+  CP p[2]
+  char d
+  CK k[2]
+  char e
+  CK4 k4[2]
+end
+
+fixture qualified_arrays_members
+typedef A int aligned(2)
+typedef CA const:int aligned(2)
+typedef VB volatile:A
+struct S
+  char c
+  CA x[2]
+end
+struct V
+  char c
+  VB x[2][2]
+  char d
+  const:A y[2]
+  char e
+  CA z
+  char f
+  const:VB w
+end
+struct Z
+  char c
+  CA x[0]
+  char d
+end
+struct O
+  char c
+  CA x[1]
+end
+struct F
+  char c
+  CA x[]
+end
+struct G
+  char c
+  const:A x[]
+end
+union U
+  char c[5]
+  CA x[1]
+end
+
+fixture qualified_arrays_packed
+typedef CA const:int aligned(2)
+struct P packed
+  char c
+  CA x[2]
+  char d
+  CA y[2] aligned(2)
+end
+struct M
+  char c
+  CA x[2] packed
+  char d
+  CA y[2] packed aligned(2)
+  char e
+  CA z[2] aligned(2)
+  char f
+  CA w[2] aligned(8)
+end
+pack 1
+struct K1
+  char c
+  CA x[2]
+end
+pack 2
+struct K2
+  char c
+  CA x[2]
+  char d
+  CA y[2] aligned(8)
+end
+pack 4
+struct K4
+  char c
+  CA x[2]
+end
+pack
+struct N
+  char c
+  struct:K1 k1[2]
+  struct:K2 k2[2]
+  struct:K4 k4[2]
+  struct:P p[2]
+end
+
+# Typedefs of arrays: an array of one follows the rule of an element that is no array.
+fixture qualified_arrays_of_arrays
+typedef A int aligned(2)
+typedef CA const:int aligned(2)
+typedef T[2] CA
+typedef U[2] const:A
+typedef W[2] A
+typedef T2[2] const:int aligned(2)
+typedef T8[2] const:int aligned(8)
+typedef I2[2] int aligned(2)
+typedef CI2 const:I2
+typedef T1[2] CA aligned(1)
+typedef U1[2] const:A aligned(1)
+object t T
+object t3[3] T
+object u U
+object u3[3] U
+object wc const:W
+object wc3[3] const:W
+object t2 T2
+object t23[3] T2
+object t8 T8
+object t83[3] T8
+object i23[3] I2
+object ic23[3] const:I2
+object ci23[3] CI2
+object t1 T1
+object t13[3] T1
+object u13[3] U1
+struct S
+  char c
+  T t
+  char d
+  U u
+  char e
+  T2 t2
+  char f
+  T2 t22[2]
+end
+
+# A qualifier that the qualified typedef of an array does not have yet takes the typedef's
+# alignment on Linux; one that it has does not.
+fixture qualified_array_typedef_qualified
+typedef T[2] const:int aligned(2)
+typedef T8[2] const:int aligned(8)
+typedef I[2] int aligned(2)
+typedef VT volatile:T
+typedef VT1 volatile:T aligned(1)
+typedef CI const:I
+object t const:T
+object vt volatile:T
+object cvt const:volatile:T
+object vt8 volatile:T8
+object ci const:I
+object cvi const:volatile:I
+object vci volatile:CI
+object v VT
+object v1 VT1
+object v2[2] VT
+object v12[2] VT1
+struct S
+  char c
+  volatile:T x
+  char d
+  const:T y
+  char e
+  VT z[2]
+end
+
+# The size of an array is rounded up to its alignment on macOS (GCC takes only elements whose size
+# is a multiple of their alignment, or a qualified typedef, whose alignment it drops).
+fixture qualified_arrays_rounded
+typedef T[15] const:char aligned(16)
+typedef I[5] volatile:int aligned(16)
+typedef J[2] I aligned(4)
+typedef L[2] I aligned(32)
+object t0[0] T
+object t1[1] T
+object t2[2] T
+object t16[16] T
+object t17[17] T
+object i2[2] I
+object i23[2][3] I
+object j3[3] J
+object l3[3] L
+object l L
+struct S
+  char c
+  I x[2]
+  char d
+end
+struct P packed
+  char c
+  I x[2]
+  char d
+end
+struct F
+  char c
+  I x[]
+end
+union U
+  char c
+  I x[2]
+end
+pack 4
+struct K
+  char c
+  I x[2]
+  char d
+end
+
+# Arrays of atomic elements leave nothing out.
+fixture qualified_arrays_atomic
+arrays clang
+typedef Q const:atomic:int aligned(2)
+typedef T[2] const:atomic:int aligned(2)
+object q[2] Q
+object t T
+object t2[2] T
+object vt volatile:T
+struct S
+  char c
+  Q x[2]
+  char d
+  T y[2]
+end

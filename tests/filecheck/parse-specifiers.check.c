@@ -36,6 +36,6 @@ int g(void)(void);   // CHECK: {{.*}}.c:[[@LINE]]:6: error: function cannot retu
 int h[3](void);      // CHECK: {{.*}}.c:[[@LINE]]:6: error: 'h' declared as array of functions of type 'int (void)'
 void v[3];           // CHECK: {{.*}}.c:[[@LINE]]:7: error: array has incomplete element type 'void'
 int typeof, asm;
-_Atomic int at;      // CHECK: {{.*}}.c:[[@LINE]]:1: error: _Atomic is not supported
+_Atomic int at; _Atomic(int) at2;
 int after;
 // CHECK-NOT: {{^[^ ]+\.c:[0-9]+:[0-9]+: error}}

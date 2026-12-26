@@ -301,6 +301,21 @@ bool Sema_evaluateConstant(Sema *s, const Expr *e, ConstValue *out) {
   return true;
 }
 
+bool Sema_foldsToFalse(Sema *s, const Expr *e) {
+  QualType t = QualType_valueType(e->type);
+  if (!QualType_isArithmeticType(t) && QualType_kind(t) != TY_POINTER)
+    return false;
+  // The flags of the nodes known to have no value (see Evaluation::quiet) do not hold here.
+  Evaluation ev;
+  NodeResult r;
+  SemaConst_start(&ev, s);
+  ev.ignoreSideEffects = true;
+  SemaConst_evaluate(&ev, e, &r);
+  s->evalOverflows_.used = 0;
+  bool truth;
+  return SemaConst_truth(&r, &truth) && !truth;
+}
+
 bool Sema_isIntegerConstantExpr(Sema *s, const Expr *e, ConstValue *out) {
   if (Expr_hasFlag(e, EXPR_FLAG_NEVER_CONSTANT) || Expr_hasFlag(e, EXPR_FLAG_NOT_ICE))
     return false;
@@ -374,6 +389,8 @@ bool Sema_checkStaticInitializer(Sema *s, const Expr *init) {
         read = e;
         // fall through
       case CAST_NOOP:
+      case CAST_ATOMIC_TO_NON_ATOMIC:
+      case CAST_NON_ATOMIC_TO_ATOMIC:
       case CAST_TO_UNION:
       case CAST_NULL_TO_POINTER:
         e = e->u.cast.operand;
@@ -414,10 +431,23 @@ const Expr *SemaConst_copiedLvalue(const Expr *e) {
       return NULL;
     if (e->u.cast.castKind == CAST_LVALUE_TO_RVALUE)
       return e->u.cast.operand;
-    if (e->u.cast.castKind != CAST_NOOP)
+    if (e->u.cast.castKind != CAST_NOOP && e->u.cast.castKind != CAST_ATOMIC_TO_NON_ATOMIC &&
+        e->u.cast.castKind != CAST_NON_ATOMIC_TO_ATOMIC)
       return NULL;
     e = e->u.cast.operand;
   }
+}
+
+bool SemaConst_objectAddress(Sema *s, const Expr *lvalue, ConstAddress *out) {
+  Evaluation ev;
+  NodeResult r;
+  SemaConst_start(&ev, s);
+  SemaConst_evaluateAddress(&ev, lvalue, &r);
+  s->evalOverflows_.used = 0;
+  if (!r.hasValue || ev.state.failed || r.value.kind != CONST_VALUE_ADDRESS || r.value.u.a.invalid)
+    return false;
+  *out = r.value.u.a;
+  return true;
 }
 
 /// \param s The state.
@@ -426,23 +456,15 @@ const Expr *SemaConst_copiedLvalue(const Expr *e) {
 ///   lvalue converted), the address of that object, a constant one, in the compilation's arena;
 ///   NULL otherwise (see Init::source).
 static const ConstAddress *sourceObject(Sema *s, const Init *leaf) {
-  TypeKind k = QualType_kind(leaf->type);
-  if (k != TY_STRUCT && k != TY_UNION && k != TY_ARRAY)
+  if (!SemaConst_isAggregate(QualType_valueType(leaf->type)))
     return NULL;
   const Expr *lvalue = SemaConst_copiedLvalue(leaf->u.expr);
-  if (!lvalue)
+  ConstAddress a;
+  if (!lvalue || !SemaConst_objectAddress(s, lvalue, &a) || !ConstAddress_isGlobal(&a))
     return NULL;
-  Evaluation ev;
-  NodeResult r;
-  SemaConst_start(&ev, s);
-  SemaConst_evaluateAddress(&ev, lvalue, &r);
-  s->evalOverflows_.used = 0;
-  if (!r.hasValue || ev.state.failed || r.value.kind != CONST_VALUE_ADDRESS ||
-      r.value.u.a.invalid || !ConstAddress_isGlobal(&r.value.u.a))
-    return NULL;
-  ConstAddress *a = BumpAlloc_alloc(s->alloc, sizeof(ConstAddress));
-  *a = r.value.u.a;
-  return a;
+  ConstAddress *copy = BumpAlloc_alloc(s->alloc, sizeof(ConstAddress));
+  *copy = a;
+  return copy;
 }
 
 bool Sema_checkStaticInit(Sema *s, Init *init, bool cacheValues) {
@@ -505,18 +527,24 @@ bool Sema_checkStaticInit(Sema *s, Init *init, bool cacheValues) {
       GrowableBuffer_append(&work, kids, sizeof(kids));
       break;
     }
+    case INIT_ATOMIC: {
+      Pending value = {n->u.atomic.value, NULL};
+      GrowableBuffer_append(&work, &value, sizeof(value));
+      break;
+    }
     case INIT_LIST: {
       TypeKind k = QualType_kind(n->type);
       bool record = k == TY_STRUCT || k == TY_UNION;
       if (!record && k != TY_ARRAY) {
         // A scalar in braces (a complex number's parts): Clang evaluates the list, the culprit
-        // at its `{`.
+        // at its `{`. A part of a complex number must be a number, no address.
         for (uint64_t i = 0; i < Init_entryCount(n) && ok; ++i) {
           Init *value = SemaConst_unbracedPart(Init_entry(n, i, NULL, NULL));
           ConstValue v;
           if (!value || value->kind != INIT_EXPR)
             continue;
-          if (!evaluateRvalue(s, value->u.expr, &v)) {
+          if (!evaluateRvalue(s, value->u.expr, &v) ||
+              (k == TY_COMPLEX && v.kind == CONST_VALUE_ADDRESS)) {
             Sema_error(s, n->range.start, "initializer element is not a compile-time constant");
             ok = false;
           } else if (cacheValues) {
@@ -534,6 +562,11 @@ bool Sema_checkStaticInit(Sema *s, Init *init, bool cacheValues) {
           continue;
         Pending kid = {slot, record ? RecordType_member(n->type, i) : NULL};
         GrowableBuffer_append(&work, &kid, sizeof(kid));
+      }
+      if (n->u.list.overridden) {
+        // Clang checks it, as the base of an update.
+        Pending base = {n->u.list.overridden, cur.member};
+        GrowableBuffer_append(&work, &base, sizeof(base));
       }
       break;
     }
@@ -575,7 +608,15 @@ static bool allLeavesConstant(const Init *init) {
     case INIT_UPDATE:
       constant = false;
       break;
+    case INIT_ATOMIC:
+      GrowableBuffer_append(&work, &cur->u.atomic.value, sizeof(const Init *));
+      break;
     case INIT_LIST:
+      if (cur->u.list.overridden) {
+        // An update in Clang.
+        constant = false;
+        break;
+      }
       for (uint64_t i = 0; i < Init_entryCount(cur); ++i) {
         const Init *slot = Init_entry(cur, i, NULL, NULL);
         if (slot)
@@ -608,8 +649,10 @@ SMLoc Sema_firstUpdate(const Init *init) {
       if (!inserted)
         continue;
     }
-    if (cur->kind == INIT_UPDATE) {
-      loc = cur->range.start;
+    if (cur->kind == INIT_UPDATE || (cur->kind == INIT_LIST && cur->u.list.overridden)) {
+      loc = Init_start(cur);
+    } else if (cur->kind == INIT_ATOMIC) {
+      GrowableBuffer_append(&work, &cur->u.atomic.value, sizeof(const Init *));
     } else if (cur->kind == INIT_LIST) {
       for (uint64_t e = Init_entryCount(cur); e-- > 0;) {
         uint64_t i;
@@ -625,20 +668,20 @@ SMLoc Sema_firstUpdate(const Init *init) {
 }
 
 void Sema_cacheConstantObject(Sema *s, Decl *decl) {
-  const Init *init = decl->u.var.init;
+  const Init *init = Init_valueNode(decl->u.var.init);
   decl->u.var.constStatus = VAR_CONST_NONE;
   if (!init || decl->invalid || !QualType_hasElementQual(decl->type, QUAL_CONST))
     return;
-  TypeKind k = QualType_kind(decl->type);
-  if (k == TY_ARRAY || k == TY_STRUCT || k == TY_UNION) {
+  QualType type = QualType_valueType(decl->type);
+  if (SemaConst_isAggregate(type)) {
     // The values of the leaves were kept by the check of the initializer.
     decl->u.var.constStatus = allLeavesConstant(init) ? VAR_CONST_VALUE : VAR_CONST_NOT_CONSTANT;
     return;
   }
   ConstValue v;
-  if (init->kind == INIT_LIST && k == TY_COMPLEX) {
+  if (init->kind == INIT_LIST && QualType_kind(type) == TY_COMPLEX) {
     // The parts' values were kept by the check of the initializer.
-    if (!SemaConst_complexOfList(s->types, init, QualType_unqualified(decl->type), &v)) {
+    if (!SemaConst_complexOfList(s->types, init, type, &v)) {
       decl->u.var.constStatus = VAR_CONST_NOT_CONSTANT;
       return;
     }
@@ -646,18 +689,8 @@ void Sema_cacheConstantObject(Sema *s, Decl *decl) {
   } else if (init->kind == INIT_LIST) {
     // A scalar in braces.
     init = Init_slot(init, 0);
-    if (!init) {
-      ConstValue zero;
-      ConstDetail d;
-      memset(&d, 0, sizeof(d));
-      ConstValue_initInt(&zero, s->types, TypeTable_builtin(s->types, TY_INT), Int128_fromU64(0));
-      ConstValue_convert(s->types, &zero, QualType_unqualified(decl->type), &v, &d);
-      if (k == TY_POINTER) {
-        ConstAddress a;
-        ConstAddress_initNull(&a, PointerType_pointee(decl->type));
-        ConstValue_initAddress(&v, QualType_unqualified(decl->type), &a);
-      }
-    }
+    if (!init)
+      SemaConst_zeroValue(s->types, type, &v);
   }
   if (init && (init->kind != INIT_EXPR || !evaluateRvalue(s, init->u.expr, &v))) {
     decl->u.var.constStatus = VAR_CONST_NOT_CONSTANT;
@@ -671,13 +704,20 @@ void Sema_cacheConstantObject(Sema *s, Decl *decl) {
 
 /// \param e An expression.
 /// \return the first node under \p e, \p e included, that is neither a parenthesized expression
-///   nor a cast or an implicit conversion (Clang's IgnoreParenCasts()).
+///   nor a cast or an implicit conversion, `__extension__`, or a `_Generic` or
+///   `__builtin_choose_expr`, which are what they select (Clang's IgnoreParenCasts()).
 static const Expr *ignoreParenCasts(const Expr *e) {
   for (;;) {
     if (e->kind == EXPR_PAREN)
       e = e->u.paren.sub;
     else if (e->kind == EXPR_CAST || e->kind == EXPR_IMPLICIT_CAST)
       e = e->u.cast.operand;
+    else if (e->kind == EXPR_UNARY && e->u.unary.op == EXPR_OP_EXTENSION)
+      e = e->u.unary.operand;
+    else if (e->kind == EXPR_GENERIC)
+      e = e->u.generic.assocs[e->u.generic.selected].expr;
+    else if (e->kind == EXPR_CHOOSE)
+      e = e->u.choose.chooseLhs ? e->u.choose.lhs : e->u.choose.rhs;
     else
       return e;
   }
@@ -701,7 +741,11 @@ void Sema_checkIntOverflow(Sema *s, const Expr *e) {
       SemaConst_reportOverflows(s);
       s->evalOverflows_.used = 0;
     } else if (cur->kind == EXPR_CALL) {
-      for (unsigned i = cur->u.call.argCount; i-- > 0;)
+      // Not the operands of an AtomicExpr; the arguments of a call, the last first.
+      const Decl *builtin = Expr_builtinCallee(cur);
+      if (builtin && Sema_isAtomicOperation(builtin))
+        continue;
+      for (unsigned i = 0; i < cur->u.call.argCount; ++i)
         GrowableBuffer_append(&work, &cur->u.call.args[i], sizeof(const Expr *));
     } else if (cur->kind == EXPR_SUBSCRIPT) {
       const Expr *index = cur->u.subscript.swapped ? cur->u.subscript.lhs : cur->u.subscript.rhs;
@@ -765,15 +809,18 @@ void Sema_checkIntOverflowInit(Sema *s, const Init *init) {
       break;
     case INIT_STRING:
       break;
-    case INIT_UPDATE: {
-      const Init *base = cur->u.update.base, *updater = cur->u.update.updater;
-      Item kids[2] = {
-          {base, Init_isShared(base), Init_isShared(base), 0},
-          {updater, Init_isShared(updater), Init_isShared(updater), 0}};
-      GrowableBuffer_append(&work, kids, sizeof(kids));
+    case INIT_UPDATE:
+      // Clang looks into no update.
+      break;
+    case INIT_ATOMIC: {
+      const Init *value = cur->u.atomic.value;
+      Item kid = {value, Init_isShared(value), Init_isShared(value), 0};
+      GrowableBuffer_append(&work, &kid, sizeof(kid));
       break;
     }
     case INIT_LIST:
+      if (cur->u.list.overridden)
+        break;
       for (uint64_t i = 0; i < Init_entryCount(cur); ++i) {
         uint64_t firstIndex, lastIndex;
         const Init *slot = Init_entry(cur, i, &firstIndex, &lastIndex);

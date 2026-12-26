@@ -45,6 +45,7 @@ void SourceMgr_init(SourceMgr *sm) {
     sm->warningStates_[i] = WARN_STATE_DEFAULT;
 
   sm->errorCount_ = 0;
+  sm->promotedCount_ = 0;
   sm->warningCount_ = 0;
   sm->fatalCount_ = 0;
 
@@ -302,6 +303,11 @@ void SourceMgr_setDiagnosticStream(SourceMgr *sm, FILE *stream) {
 unsigned int SourceMgr_getErrorCount(const SourceMgr *sm) {
   assert(sm != NULL && "sm cannot be NULL");
   return sm->errorCount_;
+}
+
+unsigned int SourceMgr_getPromotedCount(const SourceMgr *sm) {
+  assert(sm != NULL && "sm cannot be NULL");
+  return sm->promotedCount_;
 }
 
 unsigned int SourceMgr_getWarningCount(const SourceMgr *sm) {
@@ -839,6 +845,8 @@ void SourceMgr_reportDiagnostic(SourceMgr *sm, const DiagnosticInfo *info) {
   switch (info->kind) {
   case DIAG_KIND_ERROR:
     incrementCount(&sm->errorCount_);
+    if (info == &errorInfo)
+      incrementCount(&sm->promotedCount_);
     break;
   case DIAG_KIND_WARNING:
     incrementCount(&sm->warningCount_);

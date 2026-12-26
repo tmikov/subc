@@ -159,6 +159,16 @@ typedef enum InitKind {
   /// that reach into it (`.s = t, .s.a = 3`, Clang's DesignatedInitUpdateExpr):
   /// Init::u.update.
   INIT_UPDATE,
+  /// An atomic object initialized as an object of the type it holds is by a list or an update of
+  /// one: braces around its initializer, designators into an atomic structure, its elided
+  /// braces. The type is the atomic type; the node under it, Init::u.atomic, is an INIT_LIST or
+  /// an INIT_UPDATE of the type held (AtomicType_value(), unqualified), made and checked as for
+  /// an object of that type; there is no atomic array, so no INIT_STRING. An atomic object
+  /// initialized by an expression is an INIT_EXPR, whose expression ends in the conversion to
+  /// the atomic type. So no list, update or string has an atomic type: whoever looks for one
+  /// looks under this node (Init_valueNode()), and a change of a part of the object replaces or
+  /// changes the node under it.
+  INIT_ATOMIC,
 } InitKind;
 
 /// A run of an array list kept sparse: consecutive elements that hold one node, in a skip list
@@ -223,7 +233,9 @@ typedef struct Init {
   InitKind kind;
   /// INIT_LIST: whether its holes keep the value of the expression of an update (the list is the
   /// updater of an INIT_UPDATE, or a list within one that designators made) rather than being
-  /// zero.
+  /// zero. The list of a union is so only while the member it initializes is the one the union
+  /// has in that expression, or that is not known: once it initializes another, nothing of the
+  /// expression is left in the union, and what is not in the list is zero (see SemaInitUnion.c).
   bool keepHoles;
   /// INIT_LIST: whether its slots are sparse (Init::u.list.head) rather than dense.
   bool sparse;
@@ -290,14 +302,30 @@ typedef struct Init {
       uint64_t filled;
       /// For a union, the index of the member a slot of which is set; SIZE_MAX for none.
       size_t unionMember;
+      /// With Init::keepHoles, for the check of the list alone: the list or string that
+      /// initializes the subobject in the expression updated; NULL if it is not known, or a hole.
+      const struct Init *prior;
+      /// For the diagnostics alone: the base of the update this list was the updater of, until
+      /// the list of a union initialized another member than the base had (it is then a list like
+      /// any other, no update). It gives nothing to the object, whose value is the list's; but
+      /// Clang keeps the update, reports what it reports about its base, and evaluates no
+      /// constant from it. NULL otherwise.
+      struct Init *overridden;
     } list;
     /// INIT_UPDATE.
     struct {
-      /// The expression of the whole subobject: an INIT_EXPR or INIT_STRING.
+      /// The expression of the whole subobject: an INIT_EXPR or INIT_STRING. Of an update under
+      /// an INIT_ATOMIC, the INIT_EXPR of the atomic type that initialized the atomic object:
+      /// other elements of a range may hold the node too, and its expression is evaluated once.
       struct Init *base;
       /// The changes made after it: an INIT_LIST of \c type with \c keepHoles.
       struct Init *updater;
     } update;
+    /// INIT_ATOMIC.
+    struct {
+      /// The initializer of the value: an INIT_LIST or an INIT_UPDATE.
+      struct Init *value;
+    } atomic;
   } u;
 } Init;
 
@@ -305,6 +333,21 @@ typedef struct Init {
 /// \return whether more than one place of the tree holds it: its expressions are evaluated once.
 static inline bool Init_isShared(const Init *init) {
   return init->refs > 1;
+}
+
+/// \param init A node (must not be NULL).
+/// \return where the diagnostics say it starts: its range's start, or for a list whose base was
+///   overridden (Init::u.list.overridden) that of the base, as that of the update it was.
+static inline SMLoc Init_start(const Init *init) {
+  bool wasUpdate = init->kind == INIT_LIST && init->u.list.overridden;
+  return (wasUpdate ? init->u.list.overridden : init)->range.start;
+}
+
+/// \param init A node, or NULL.
+/// \return the node that initializes the object as one of a type that is not atomic: under an
+///   INIT_ATOMIC the list or update of the type held, else \p init itself.
+static inline Init *Init_valueNode(const Init *init) {
+  return init && init->kind == INIT_ATOMIC ? init->u.atomic.value : (Init *)init;
 }
 
 /// Allocate a node of kind \p kind in \p alloc, every field zero but those given (and, for a
@@ -424,10 +467,10 @@ static inline Init *Init_retain(Init *init) {
 /// \param init A node, or NULL.
 void Init_release(Init *init);
 
-/// A shallow copy of a list or an update, held by no place yet, whose children gain a holder:
-/// the copy and the original share them.
+/// A shallow copy of a list, an update or an INIT_ATOMIC, held by no place yet, whose children
+/// gain a holder: the copy and the original share them.
 ///
-/// \param init A list or an update (must not be NULL).
+/// \param init A list, an update or an INIT_ATOMIC (must not be NULL).
 /// \param alloc The compilation's arena.
 /// \return the copy.
 Init *Init_copy(const Init *init, BumpAlloc *alloc);

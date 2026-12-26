@@ -8,10 +8,15 @@
 /// `-Winitializer-overrides`). A nested brace-enclosed list is checked on its own, as Clang's
 /// nested InitializationSequence does: its errors do not stop the walk of the outer list.
 ///
+/// Clang gives an atomic object no list. Here one, its braces written or elided, is checked
+/// against the type the atomic type holds, as C11 has it (6.7.9p11, p16, p20), and the tree of
+/// that type goes under an INIT_ATOMIC.
+///
 /// The walk recurses through braces, elided braces and designators, bounded by
 /// SEMA_INIT_MAX_DEPTH. Designators are SemaInitDesig.c's.
 
 #include "SemaInitInternal.h"
+#include "SemaTag.h"
 
 #include "StringBuffer.h"
 
@@ -44,13 +49,12 @@ static void checkListElementTypes(
 // ---------------------------------------------------------------------------------------------
 // Helpers
 
-/// \param t A type.
+/// \param t A type, not atomic.
 /// \return whether it is a scalar type as Clang's isScalarType() says: arithmetic (complex
-///   included), a pointer, a block pointer, an enumeration.
+///   included; an enumeration if it is complete), a pointer, a block pointer.
 static bool isScalar(QualType t) {
   TypeKind k = QualType_kind(t);
-  return QualType_isArithmeticType(t) || k == TY_COMPLEX || k == TY_POINTER ||
-      k == TY_BLOCK_POINTER || k == TY_ENUM;
+  return QualType_isArithmeticType(t) || k == TY_POINTER || k == TY_BLOCK_POINTER;
 }
 
 /// \param t A structure or union type.
@@ -100,7 +104,8 @@ COMPILER_NEVER_INLINE void InitChecker_reportFlexible(
 
 COMPILER_NEVER_INLINE void
 InitChecker_diagnoseOverride(InitChecker *c, const Init *old, SMLoc loc, bool fully) {
-  if (!old->range.start)
+  SMLoc start = Init_start(old);
+  if (!start)
     return;
   bool effects = fully && Sema_initHasSideEffects(c->s, old);
   DiagnosticInfo n = {
@@ -109,7 +114,7 @@ InitChecker_diagnoseOverride(InitChecker *c, const Init *old, SMLoc loc, bool fu
           ? "previous initialization with side effects is here (side effects will not occur at "
             "run time)"
           : "previous initialization is here",
-      .primaryLoc = old->range.start};
+      .primaryLoc = start};
   DiagnosticInfo info = {
       .kind = DIAG_KIND_WARNING,
       .warningId = WARN_INITIALIZER_OVERRIDES,
@@ -159,13 +164,30 @@ static void updateElement(InitChecker *c, Init *sl, uint64_t *si, Init *value) {
   ++*si;
 }
 
+Init *InitChecker_own(InitChecker *c, Init **held) {
+  Init *existing = *held;
+  if (Init_isShared(existing)) {
+    *held = Init_retain(Init_copy(existing, c->s->alloc));
+    Init_release(existing);
+  }
+  return *held;
+}
+
 Init *InitChecker_ownSlot(InitChecker *c, Init *sl, uint64_t i) {
   Init *existing = Init_slot(sl, i);
   if (Init_isShared(existing)) {
     existing = Init_copy(existing, c->s->alloc);
     Init_setSlot(sl, c->s->alloc, i, existing);
   }
-  return existing;
+  return existing->kind == INIT_ATOMIC ? InitChecker_own(c, &existing->u.atomic.value) : existing;
+}
+
+Init *InitChecker_wrap(InitChecker *c, QualType type, Init *value) {
+  if (QualType_kind(type) != TY_ATOMIC)
+    return value;
+  Init *atomic = Init_create(c->s->alloc, INIT_ATOMIC, type, value->range);
+  atomic->u.atomic.value = Init_retain(value);
+  return atomic;
 }
 
 Init *InitChecker_newList(InitChecker *c, QualType type, SMRange range, bool keepHoles) {
@@ -184,12 +206,18 @@ Init *InitChecker_getStructuredSubobject(
     uint64_t si,
     SMRange range) {
   Init *existing = Init_slot(sl, si);
-  if (existing && existing->kind == INIT_LIST)
+  const Init *value = Init_valueNode(existing);
+  bool isList = value && value->kind == INIT_LIST;
+  if (isList && !value->u.list.overridden)
     return InitChecker_ownSlot(c, sl, si);
   if (existing)
     InitChecker_diagnoseOverride(c, existing, range.start, true);
-  Init *list = InitChecker_newList(c, type, range, sl->keepHoles);
-  Init_setSlot(sl, c->s->alloc, si, list);
+  // A new list replaces an update; of one whose base was overridden, the union had already lost
+  // what \p sl may keep.
+  Init *list = InitChecker_newList(c, Sema_initializedType(type), range, sl->keepHoles && !isList);
+  if (list->keepHoles)
+    InitChecker_findPrior(c, list, existing, sl, si);
+  Init_setSlot(sl, c->s->alloc, si, InitChecker_wrap(c, type, list));
   return list;
 }
 
@@ -264,7 +292,7 @@ static void checkExplicitList(
 /// \param c The checker.
 /// \param ent What it initializes.
 /// \param parent The list the items are in.
-/// \param type The type of the aggregate.
+/// \param type The type of the aggregate, an atomic structure or union perhaps.
 /// \param index The item; advanced past those taken.
 /// \param sl The structured list of the aggregate's parent.
 /// \param si The slot of the aggregate in it.
@@ -276,10 +304,10 @@ static void checkImplicitList(
     size_t *index,
     Init *sl,
     uint64_t *si) {
-  bool isArray = QualType_kind(type) == TY_ARRAY;
-  uint64_t max = isArray
-      ? (ArrayType_bound(type) == ARRAY_BOUND_CONSTANT ? ArrayType_size(type) : 0x7FFFFFFF)
-      : recordElementCount(type);
+  QualType t = Sema_initializedType(type);
+  uint64_t max = QualType_kind(t) == TY_ARRAY
+      ? (ArrayType_bound(t) == ARRAY_BOUND_CONSTANT ? ArrayType_size(t) : 0x7FFFFFFF)
+      : recordElementCount(t);
   InitItem *item = itemAt(parent, *index);
   if (max == 0) {
     SourceMgr_reportError(
@@ -298,18 +326,20 @@ static void checkImplicitList(
   Init *sub = InitChecker_getStructuredSubobject(c, type, sl, *si, range);
   uint64_t subSi = 0;
   size_t start = *index;
-  QualType t = type;
   checkListElementTypes(c, ent, parent, &t, false, index, sub, &subSi, false);
   sub->type = t;
   size_t end = *index == start ? start : *index - 1;
   if (end < parent->count)
     sub->range.end = InitItem_end(itemAt(parent, end));
+  if (QualType_kind(type) == TY_ATOMIC)
+    Init_slot(sl, *si)->range = sub->range;
   --c->depth;
 }
 
 /// A nested brace-enclosed list for a subobject, checked on its own, as Clang's nested
 /// InitializationSequence checks it: of a type that is not an aggregate, a designator in it is
-/// `initialization of non-aggregate type 'T' with a designated initializer list` at its `{`.
+/// `initialization of non-aggregate type 'T' with a designated initializer list`; of an incomplete
+/// structure or union, any list is `initialization of incomplete type 'struct S'`; both at its `{`.
 ///
 /// \param c The checker.
 /// \param ent What it initializes.
@@ -323,6 +353,13 @@ static Init *checkNested(InitChecker *c, const InitEntity *ent, InitList *list, 
         list->lbrace,
         "initialization of non-aggregate type %T with a designated initializer list",
         type);
+    return NULL;
+  }
+  // The type of an invalid member, which a designator reaches in an element of an array.
+  TypeKind k = QualType_kind(Sema_initializedType(type));
+  if ((k == TY_STRUCT || k == TY_UNION) && !QualType_isComplete(type)) {
+    Sema_error(c->s, list->lbrace, "initialization of incomplete type %T", type);
+    Sema_noteIncompleteType(c->s, type);
     return NULL;
   }
   if (!InitChecker_enter(c, list->lbrace))
@@ -488,8 +525,11 @@ void InitChecker_checkSubElement(
     ++*index;
     return;
   }
-  TypeKind k = QualType_kind(elemType);
-  if (isScalar(elemType)) {
+  // An atomic subobject is initialized as one of the type it holds, the conversion of its
+  // expression ending in the atomic type.
+  QualType valueType = Sema_initializedType(elemType);
+  TypeKind k = QualType_kind(valueType);
+  if (isScalar(valueType)) {
     checkScalar(c, ent, il, elemType, index, sl, si);
     return;
   }
@@ -506,11 +546,11 @@ void InitChecker_checkSubElement(
     }
   } else if (k == TY_STRUCT || k == TY_UNION) {
     // C11 6.7.9p13: an expression of a compatible structure or union type.
-    TypeKind ek = QualType_kind(expr->type);
+    QualType exprType = QualType_valueType(expr->type);
+    TypeKind ek = QualType_kind(exprType);
     CastKind ck;
     if ((ek == TY_STRUCT || ek == TY_UNION) &&
-        Sema_assignmentConstraints(c->s, elemType, QualType_unqualified(expr->type), &ck) !=
-            ASSIGN_INCOMPATIBLE) {
+        Sema_assignmentConstraints(c->s, valueType, exprType, &ck) != ASSIGN_INCOMPATIBLE) {
       Init *leaf = rangeLeaf(c, expr);
       if (!leaf) {
         AssignSite site = {ASSIGN_INITIALIZING, expr->range.start, NULL, NULL};
@@ -655,6 +695,42 @@ void InitChecker_checkArray(
   }
 }
 
+/// \param init A node, or NULL.
+/// \return the first subobject of the list it is (of a union the member it initializes); NULL for
+///   a hole, or if it is not a list.
+static Init *firstPart(const Init *init) {
+  init = Init_valueNode(init);
+  if (!init || init->kind != INIT_LIST)
+    return NULL;
+  size_t member = QualType_kind(init->type) == TY_UNION ? init->u.list.unionMember : 0;
+  return member == SIZE_MAX ? NULL : Init_slot(init, member);
+}
+
+/// Diagnose the first member of a union, initialized with the braces of the union elided, that
+/// overrides another member. Clang takes the list of the other member for the new member's: it
+/// names the first subobject in it, if it is set, and the list keeps its place; but it leaves the
+/// other subobjects of the list in the union, where here they are gone.
+///
+/// \param c The checker.
+/// \param other What initialized the other member.
+/// \param now What initializes the first one now; NULL after an error.
+/// \param loc Where its value starts.
+static void diagnoseOtherMember(InitChecker *c, const Init *other, Init *now, SMLoc loc) {
+  if (!now)
+    return;
+  SMLoc start = Init_start(other);
+  for (Init *n = now; other && Init_valueNode(other)->kind == INIT_LIST; n = firstPart(n)) {
+    Init *value = Init_valueNode(n);
+    if (!value || value->kind != INIT_LIST)
+      break;
+    if (n == now)
+      n->range.start = value->range.start = start;
+    other = firstPart(other);
+  }
+  if (other)
+    InitChecker_diagnoseOverride(c, other, loc, true);
+}
+
 void InitChecker_checkStructUnion(
     InitChecker *c,
     const InitEntity *ent,
@@ -707,10 +783,13 @@ void InitChecker_checkStructUnion(
     }
     InitEntity memberEnt = {INIT_ENTITY_MEMBER, ent, m};
     *si = field;
+    Init *other = isUnion ? InitChecker_selectMember(c, sl, field) : NULL;
+    SMLoc valueStart = InitItem_valueStart(item);
     InitChecker_checkSubElement(c, &memberEnt, il, m->type, index, sl, si);
+    if (other)
+      diagnoseOtherMember(c, other, Init_slot(sl, field), valueStart);
+    Init_release(other);
     initializedSomething = true;
-    if (isUnion)
-      sl->u.list.unionMember = field;
     ++field;
   }
   if (field == n || *index >= il->count ||
@@ -773,9 +852,13 @@ Init *Sema_checkInitList(
   c.depth = depth;
   c.range = range;
   SMRange braces = {list->lbrace, list->rbrace};
-  c.full = InitChecker_newList(&c, *type, braces, false);
-  checkExplicitList(&c, entity, list, type, c.full, true);
+  bool isAtomic = QualType_kind(*type) == TY_ATOMIC;
+  QualType valueType = Sema_initializedType(*type);
+  c.full = InitChecker_newList(&c, valueType, braces, false);
+  checkExplicitList(&c, entity, list, &valueType, c.full, true);
+  if (!isAtomic)
+    *type = valueType;
   if (c.hadError)
     return NULL;
-  return c.full;
+  return InitChecker_wrap(&c, *type, c.full);
 }

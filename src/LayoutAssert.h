@@ -41,29 +41,43 @@
 /// its members asserted once: through its tag; without one, through the first typedef name of it
 /// (`__builtin_offsetof(R, a)`), else through the path of the first member of its type.
 ///
-/// An unnamed structure or union reached by none of these, but by a typedef name of an array of it
-/// or a pointer to it, or as the type of an object or the element or target of one, has its
-/// members asserted after everything else, by the first such declaration, X being a `__typeof__`:
+/// No member of an atomic structure can be named: that is undefined behavior (C11 6.5.2.3p5) and an
+/// error in Clang (`-Watomic-access`). A value read from it, such as the right operand of a comma,
+/// has the type without `_Atomic`, though. So the members of an unnamed structure or union that a
+/// member has the atomic type of are asserted in the type of that value, X being a `__typeof__`,
+/// with their offsets in it; in the path of the messages, a `@` stands for the value:
+///
+///     struct S { _Atomic(struct { int b; }) m; };
+///                       __typeof__((0, ((struct S *)0)->m))        "offsetof struct S m@.b"
+///     struct S { _Atomic(struct { int b; }) n[2]; };
+///                       __typeof__((0, ((struct S *)0)->n[0]))     "offsetof struct S n[0]@.b"
+///
+/// An unnamed structure or union reached by none of these, but by a typedef name of an array of it,
+/// a pointer to it or its atomic type, or as the type of an object or the element, target or value
+/// of one, has its members asserted after everything else, by the first such declaration, X being
+/// a `__typeof__`:
 ///
 ///     typedef struct { int b; } A[2][3];  __typeof__((*(A *)0)[0][0])  "offsetof A [0][0].b"
 ///     typedef struct { int b; } *P;       __typeof__(*(P)0)            "offsetof P *.b"
 ///     struct { int b; } v;                __typeof__(v)                "offsetof v b"
 ///     struct { int b; } *a[2];            __typeof__(*a[0])            "offsetof a [0]*.b"
+///     typedef _Atomic(struct { int b; }) T;  __typeof__((0, *(T *)0))  "offsetof T @.b"
+///     _Atomic(struct { int b; }) *p;      __typeof__((0, *p))          "offsetof p *@.b"
 ///
 /// In its messages, and in the comments of the bit-field objects below, it is called by the name
-/// declared, and the path starts with a `[0]` for each array and a `*` for each pointer on the way
-/// from the name to the structure, from the outermost, and a `.`. One reached only through a
-/// member that is a pointer to it, or through the return type or a parameter of a function, has no
-/// member asserted.
+/// declared, and the path starts with a `[0]` for each array, a `*` for each pointer and a `@` for
+/// each atomic type on the way from the name to the structure, from the outermost, and a `.`. One
+/// reached only through a member that is a pointer to it, or through the return type or a
+/// parameter of a function, has no member asserted.
 ///
 /// T is the type as declared, by the typedef names it was declared with (see
-/// QualType_printTypeName()): each of those has an assertion of its own, so that together they
-/// lead to built-in types and tags. As `__builtin_types_compatible_p` does, the assertions ignore
-/// the outermost qualifiers of a type. Each object and each function is declared once more instead,
-/// at the last of its declarations, with the type of that one (the composite type, completed;
-/// `_Thread_local` if it is): C requires a compatible type, qualifiers included, and a declaration
-/// is no use of the name, which an `unavailable` one would not allow. An `overloadable` function is
-/// not: each of its declarations needs the attribute.
+/// QualType_printTypeName()): each of those has an assertion of its own, so that together they lead
+/// to built-in types and tags. As `__builtin_types_compatible_p` does, the assertions ignore the
+/// outermost qualifiers of a type, for GCC `_Atomic` too. Each object and each function is declared
+/// once more instead, at the last of its declarations, with the type of that one (the composite
+/// type, completed; `_Thread_local` if it is): C requires a compatible type, qualifiers included,
+/// and a declaration is no use of the name, which an `unavailable` one would not allow. An
+/// `overloadable` function is not: each of its declarations needs the attribute.
 ///
 /// A type with an unnamed structure, union or enumeration in it cannot be written, nor one with a
 /// tag declared in a prototype. A member of such a type has no assertion of its type. A typedef
@@ -137,7 +151,7 @@
 /// object declared, in bits; its width; the name of the type and the path of the field, as the
 /// assertions spell them; and the T or the U of the field, which no assertion checks (`__typeof__`
 /// takes no bit-field). The object is of the type the assertions use, or, where the path goes
-/// through arrays of unnamed records, of the type of the element at the last `[0]` before the
+/// through arrays of unnamed records in it, of the type of the element at the last `[0]` before the
 /// field, the designator being the rest of the path: an initializer cannot designate an element of
 /// a zero-length array, nor, for every compiler, of a flexible one. The place of the element in the
 /// type named is what the assertions check.

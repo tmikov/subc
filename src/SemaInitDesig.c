@@ -3,7 +3,9 @@
 /// takes them: the walk of the check of a list (SemaInitList.c) jumps to the subobject they
 /// designate, through the members of anonymous members, the structured lists they cross made or
 /// copied, a subobject initialized whole by an expression updated rather than replaced, each
-/// element of a GNU range checked in turn; then the walk goes on after the subobject.
+/// element of a GNU range checked in turn; then the walk goes on after the subobject. A designator
+/// goes into an atomic structure or union as into one that is not atomic, which Clang rejects and
+/// C11 allows.
 
 #include "SemaInitInternal.h"
 
@@ -69,7 +71,6 @@ resolveField(InitChecker *c, InitList *il, InitItem *item, unsigned desigIdx, Qu
   const UniqString *name = d->name->name;
   if (!RecordType_findMember(record, name, path, SEMA_INIT_MAX_DEPTH, &depth, &bits)) {
     TypoCorrection tc;
-    QualType shown = QualType_unqualified(record);
     if (!Sema_correctDesignator(c->s, record, name, &tc) ||
         !RecordType_findMember(record, tc.member->name, path, SEMA_INIT_MAX_DEPTH, &depth, &bits)) {
       Sema_error(
@@ -77,7 +78,7 @@ resolveField(InitChecker *c, InitList *il, InitItem *item, unsigned desigIdx, Qu
           d->nameLoc ? d->nameLoc : il->lbrace,
           "field designator '%s' does not refer to any field in type %T",
           name->data,
-          shown);
+          record);
       return false;
     }
     Sema_error(
@@ -85,7 +86,7 @@ resolveField(InitChecker *c, InitList *il, InitItem *item, unsigned desigIdx, Qu
         d->nameLoc,
         "field designator '%s' does not refer to any field in type %T; did you mean '%s'?",
         name->data,
-        shown,
+        record,
         tc.name);
     if (tc.member->decl)
       SourceMgr_reportNote(
@@ -156,14 +157,10 @@ static bool checkFieldDesignator(
   size_t field = d->memberIndex;
   bool isUnion = k == TY_UNION;
   if (isUnion) {
-    size_t current = sl->u.list.unionMember;
-    if (current != SIZE_MAX && current != field) {
-      Init *existing = Init_slot(sl, current);
-      if (existing)
-        InitChecker_diagnoseOverride(c, existing, InitDesig_start(d), true);
-      Init_setSlot(sl, c->s->alloc, current, NULL);
-    }
-    sl->u.list.unionMember = field;
+    Init *other = InitChecker_selectMember(c, sl, field);
+    if (other)
+      InitChecker_diagnoseOverride(c, other, InitDesig_start(d), true);
+    Init_release(other);
   }
   const RecordMember *m = RecordType_member(*curType, field);
   InitEntity memberEnt = {INIT_ENTITY_MEMBER, ent, m};
@@ -344,7 +341,8 @@ static COMPILER_NEVER_INLINE bool checkRange(
   size_t count = il->count;
   bool hide = oldIndex + 1 < count && !il->items[oldIndex + 1].desigCount;
   Init_prepareRange(sl, alloc, first, last);
-  // By the node the elements held: what they come out as (a RangeMemo).
+  // By the node the elements held, or that a hole of an update goes over: what they come out as
+  // (a RangeMemo).
   UintptrVoidTable memos;
   UintptrVoidTable_initWithCapacity(&memos, 8);
   RangeMemo held = {NULL, NULL};
@@ -353,6 +351,8 @@ static COMPILER_NEVER_INLINE bool checkRange(
   for (uint64_t i = first;;) {
     uint64_t end;
     Init *orig = Init_stretch(sl, i, &end);
+    // What a union in a hole of an update comes out as depends on what the update goes over.
+    Init *key = orig ? orig : InitChecker_priorStretch(sl, i, &end);
     if (end > last)
       end = last;
     if (hide && i == last) {
@@ -363,10 +363,10 @@ static COMPILER_NEVER_INLINE bool checkRange(
     if (hide && end == last)
       --end;
     RangeMemo *memo = NULL;
-    if (i != first && !orig) {
+    if (i != first && !key) {
       memo = heldSet ? &held : NULL;
     } else if (i != first) {
-      UintptrVoidTableEntry *entry = UintptrVoidTable_find(&memos, (uintptr_t)orig);
+      UintptrVoidTableEntry *entry = UintptrVoidTable_find(&memos, (uintptr_t)key);
       memo = entry ? entry->value : NULL;
     }
     uint64_t from = i;
@@ -386,9 +386,9 @@ static COMPILER_NEVER_INLINE bool checkRange(
         ++i;
         continue;
       }
-      if (orig) {
+      if (key) {
         memo = BumpAlloc_alloc(alloc, sizeof(RangeMemo));
-        UintptrVoidTable_set(&memos, (uintptr_t)orig, memo);
+        UintptrVoidTable_set(&memos, (uintptr_t)key, memo);
       } else {
         memo = &held;
         heldSet = true;
@@ -547,36 +547,46 @@ bool InitChecker_checkDesignated(
   if (desigIdx == item->desigCount)
     return checkDesignatedValue(c, ent, il, item, *curType, index, sl, si);
   InitDesig *d = &item->desigs[desigIdx];
+  // The current subobject as one of the type it holds, if it is an atomic structure or union; a
+  // designator into another atomic object is an error, which names its type.
+  QualType valueType = Sema_isAggregateType(*curType) ? Sema_initializedType(*curType) : *curType;
+  Init *parent = NULL;
+  uint64_t slot = 0;
   if (desigIdx == 0) {
     sl = c->full;
   } else {
+    parent = sl;
+    slot = *si;
     // The structured list of the subobject the designators reached so far.
     SMRange range = {InitDesig_start(d), InitItem_end(item)};
-    Init *existing = Init_slot(sl, *si);
+    Init *existing = Init_slot(sl, *si), *value = Init_valueNode(existing);
     if (!existing) {
       sl = InitChecker_getStructuredSubobject(c, *curType, sl, *si, range);
-    } else if (existing->kind == INIT_LIST) {
+    } else if (value->kind == INIT_LIST) {
+      if (value->u.list.overridden) {
+        // An update in Clang.
+        InitChecker_diagnoseOverride(c, existing, InitDesig_start(d), false);
+      }
       sl = InitChecker_ownSlot(c, sl, *si);
     } else {
       // Initialized whole by an expression: what follows updates it.
       InitChecker_diagnoseOverride(c, existing, InitDesig_start(d), false);
-      if (existing->kind == INIT_UPDATE) {
+      if (value->kind == INIT_UPDATE) {
         Init *update = InitChecker_ownSlot(c, sl, *si);
-        Init *updater = update->u.update.updater;
-        if (Init_isShared(updater)) {
-          update->u.update.updater = Init_retain(Init_copy(updater, c->s->alloc));
-          Init_release(updater);
-        }
-        sl = update->u.update.updater;
-      } else {
-        Init *update = Init_create(c->s->alloc, INIT_UPDATE, *curType, existing->range);
+        sl = InitChecker_own(c, &update->u.update.updater);
+      } else if (QualType_kind(valueType) != TY_ATOMIC) {
+        Init *update = Init_create(c->s->alloc, INIT_UPDATE, valueType, existing->range);
         update->u.update.base = Init_retain(existing);
-        update->u.update.updater = Init_retain(InitChecker_newList(c, *curType, range, true));
-        Init_setSlot(sl, c->s->alloc, *si, update);
+        update->u.update.updater = Init_retain(InitChecker_newList(c, valueType, range, true));
+        InitChecker_findPrior(c, update->u.update.updater, existing, NULL, 0);
+        Init_setSlot(sl, c->s->alloc, *si, InitChecker_wrap(c, *curType, update));
         sl = update->u.update.updater;
       }
     }
   }
+  // An array of unknown bound is completed for the caller; there is none that is atomic.
+  if (QualType_kind(*curType) == TY_ATOMIC)
+    curType = &valueType;
   if (!InitChecker_enter(c, InitDesig_start(d))) {
     ++*index;
     return true;
@@ -598,5 +608,7 @@ bool InitChecker_checkDesignated(
       : checkArrayDesignator(
             c, ent, il, item, desigIdx, curType, nextElement, index, sl, si, finishSubobject);
   --c->depth;
+  if (parent && !error)
+    InitChecker_dropBase(c, parent, slot);
   return error;
 }

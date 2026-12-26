@@ -66,12 +66,18 @@ from it on a layout as the expectation file records it (its comment `# TARGET: G
 disagree; Clang gives ...`) or a file of --inputs does (its lines `LAYOUT-DIFFERS: TARGET
 MESSAGE`): such a failed assertion is reported as a disagreement, and so is a bit-field that is
 elsewhere, whose MESSAGE is `bit-field TYPE PATH`. An assertion for Clang alone has no reference
-to differ from: its failure is never excused. Any other failure, an error
+to differ from: its failure is never excused. On the Linux targets subc lays out one thing as Clang
+does, the arrays of atomic elements: there GCC, though the reference, may fail what the
+expectation file records as its difference (the comment `# TARGET: GCC and Clang disagree; GCC gives
+...` of a fixture with an `arrays clang` line) or a file of --inputs does (its lines
+`LAYOUT-FOLLOWS-CLANG: TARGET MESSAGE`), and nothing else. Any other failure, an error
 outside the assertions (in the preprocessed text), a line of subc's output that is no
 assertion or object, an object without data, a process that fails or exceeds its time limit,
-fails the check; so does a `LAYOUT-DIFFERS:` line that excused no failure of the other compiler
-in any run of its file on its target, when that compiler is there. An assertion must be in one of
-the forms of src/LayoutAssert.h, with the message that says what it asserts.
+fails the check; so does a `LAYOUT-DIFFERS:` or a `LAYOUT-FOLLOWS-CLANG:` line that excused no
+failure of the compiler it is about in any run of its file on its target, when that compiler is
+there, a `LAYOUT-FOLLOWS-CLANG:` line for a target whose reference is Clang, and a message in lines
+of both kinds for one target, which would leave no compiler to check it. An assertion must be in
+one of the forms of src/LayoutAssert.h, with the message that says what it asserts.
 
 Each process runs with a time limit, in a session of its own that is killed whole when the limit
 is exceeded or the process exits (so that no `cc1` outlives its driver), and, on Linux, with an
@@ -201,13 +207,14 @@ class Input:
     """A C source to check on one target."""
 
     def __init__(self, name, target, source, negative, required, differs, options=(),
-                 problem=None, stale_check=False):
+                 problem=None, stale_check=False, follows_clang=()):
         self.name = name  # for the messages
         self.target = target  # None if a file names none
         self.source = source  # the C text of a fixture, or the path of a file
         self.negative = negative  # whether subc must report an error
         self.required = required  # a fixture's messages that must be among the assertions
         self.differs = differs  # messages the other compiler than the reference may fail
+        self.follows_clang = set(follows_clang)  # messages the reference, GCC, may fail
         self.options = list(options)  # passed to both runs of subc
         self.problem = problem  # why the input cannot be checked, or None
         self.stale_check = stale_check  # whether each of differs must excuse a failure
@@ -218,21 +225,22 @@ def parse_fields(tokens):
 
 
 def read_layouts(text):
-    """{fixture: {target: (the expected {object: fields}, Clang's {object: fields} if the comment
-    says GCC and Clang disagree, else None)}}, object being `struct:S`, `typedef:T`, ..."""
+    """{fixture: {target: (the expected {object: fields}, the compiler that gives others by the
+    comment that GCC and Clang disagree, "GCC" or "Clang", or None, and its {object: fields})}},
+    object being `struct:S`, `typedef:T`, ..."""
     by = {}
     current = None
     for raw in text.splitlines():
         line = raw.strip()
-        m = re.match(r"^# (\S+): GCC and Clang disagree; Clang gives (.*)$", line)
+        m = re.match(r"^# (\S+): GCC and Clang disagree; (GCC|Clang) gives (.*)$", line)
         if m and current is not None:
-            clang = {}
-            if m.group(2) != "an error":
-                for part in m.group(2).split("; "):
+            other = {}
+            if m.group(3) != "an error":
+                for part in m.group(3).split("; "):
                     toks = part.split()
-                    clang[toks[0]] = parse_fields(toks[1:])
-            expected = by[current].setdefault(m.group(1), ({}, None))[0]
-            by[current][m.group(1)] = (expected, clang)
+                    other[toks[0]] = parse_fields(toks[1:])
+            expected = by[current].setdefault(m.group(1), ({}, None, {}))[0]
+            by[current][m.group(1)] = (expected, m.group(2), other)
             continue
         toks = line.split("#", 1)[0].split()
         if not toks:
@@ -242,7 +250,7 @@ def read_layouts(text):
             by[current] = {}
         elif toks[0] == "expect" and toks[2] != "error":
             for t in toks[1].split(","):
-                by[current].setdefault(t, ({}, None))[0][toks[2]] = parse_fields(toks[3:])
+                by[current].setdefault(t, ({}, None, {}))[0][toks[2]] = parse_fields(toks[3:])
     return by
 
 
@@ -279,18 +287,21 @@ def fixture_inputs(mod, text):
                          key=TARGETS.index)
         for t in targets:
             negative = any(items is None and t in ts for ts, items in expectations[fx.name])
-            expected, clang = layouts.get(fx.name, {}).get(t, ({}, None))
+            expected, compiler, other = layouts.get(fx.name, {}).get(t, ({}, None, {}))
             required = set()
             for obj, fields in expected.items():
                 required.update(messages_of(obj, fields).values())
-            # The assertions whose values Clang's layout, where it differs, does not give.
+            # The assertions whose values the other compiler's layout, if any, does not give.
             differs = set()
-            for obj in set(expected) | set(clang) if clang is not None else ():
-                ours, theirs = expected.get(obj, {}), clang.get(obj, {})
+            for obj in set(expected) | set(other) if compiler is not None else ():
+                ours, theirs = expected.get(obj, {}), other.get(obj, {})
                 msgs = messages_of(obj, {**ours, **theirs})
                 differs.update(msg for key, msg in msgs.items()
                                if ours.get(key) != theirs.get(key))
-            out.append(Input(f"fixture {fx.name}", t, decls, negative, required, differs))
+            by_gcc = compiler == "GCC"
+            out.append(Input(f"fixture {fx.name}", t, decls, negative, required,
+                             set() if by_gcc else differs,
+                             follows_clang=differs if by_gcc else ()))
     return out
 
 
@@ -362,17 +373,25 @@ def file_inputs(paths):
             for c in subc_commands(r, directory):
                 if c not in commands:
                     commands.append(c)
-        differs = {}
-        for t, msg in re.findall(r"LAYOUT-DIFFERS:\s*(\S+)\s+(.*?)\s*$", text, re.M):
-            differs.setdefault(t, set()).add(msg)
+        differs, follows_clang = {}, {}
+        for kind, t, msg in re.findall(
+                r"LAYOUT-(DIFFERS|FOLLOWS-CLANG):\s*(\S+)\s+(.*?)\s*$", text, re.M):
+            (differs if kind == "DIFFERS" else follows_clang).setdefault(t, set()).add(msg)
         inside = os.path.abspath(path).startswith(ROOT + os.sep)
         name = os.path.relpath(path, ROOT) if inside else path
         targeted = [c for c in commands if c[0] is not None or c[2] is not None]
         # A negative run compiles no assertion: it excuses nothing, nor keeps the others of its
         # target from being checked for stale entries.
         for t, options, problem, negative in targeted:
+            if problem is None and t in follows_clang and reference_family(t) == "clang":
+                problem = f"LAYOUT-FOLLOWS-CLANG: {t}: Clang is the reference of the target"
+            both = sorted(differs.get(t, set()) & follows_clang.get(t, set()))
+            if problem is None and both:
+                problem = (f"{t} {both[0]}: in a LAYOUT-DIFFERS: line and in a "
+                           f"LAYOUT-FOLLOWS-CLANG: line")
             out.append(Input(name, t, path, negative, None, differs.get(t, set()), options,
-                             problem, stale_check=not negative))
+                             problem, stale_check=not negative,
+                             follows_clang=follows_clang.get(t, ())))
         if not targeted:
             out.append(Input(name, None, path, any(c[3] for c in commands), None, set()))
     return out
@@ -384,8 +403,9 @@ def file_inputs(paths):
 
 def may_differ(c, inp, msg):
     """Whether a failure of c on what the message msg names is a recorded difference."""
-    return msg in inp.differs and not msg.startswith(CLANG_MARKS) and \
-        c.family != reference_family(inp.target)
+    if c.family == reference_family(inp.target):
+        return msg in inp.follows_clang
+    return msg in inp.differs and not msg.startswith(CLANG_MARKS)
 
 
 def compile_with(runner, c, inp, preprocessed, asserts, fields, workdir, tag):
@@ -405,7 +425,7 @@ def compile_with(runner, c, inp, preprocessed, asserts, fields, workdir, tag):
 
 def check_input(runner, subc, limit_subc, chosen, inp, workdir, index):
     """Check one input on its target; return ([disagreements], [failures], assertion count, the
-    set of messages its recorded differences excused, or None if its assertions were not
+    set of (compiler, message) its recorded differences excused, or None if its assertions were not
     compiled, the number of assertions of C23's typing, bit-field count). Without
     limit_subc, subc runs without the address space limit."""
     if inp.problem is not None:
@@ -451,31 +471,36 @@ def check_input(runner, subc, limit_subc, chosen, inp, workdir, index):
     if status != 0:
         return [], [f"{who}: subc -E: {err.strip() or f'status {status}'}"], \
             len(asserts), None, 0, len(fields)
-    agreed = []
+    agreed, excused = [], set()
     for c in chosen[inp.target]:
         a, f = compile_with(runner, c, inp, preprocessed, asserts, fields, workdir, tag)
         agreed += a
+        excused |= {(c.family, m) for _, m in a}
         failures += f
     return [f"{w}: {msg}" for w, msg in agreed], failures, len(asserts), \
-        {m for _, m in agreed}, sum(m.startswith(C23_MARKS) for _, m in asserts), len(fields)
+        excused, sum(m.startswith(C23_MARKS) for _, m in asserts), len(fields)
 
 
 def stale_differences(inputs, results, chosen):
-    """The failures of the `LAYOUT-DIFFERS:` entries that excused no failure: per file and
-    target, over all its runs on that target (each may have its own options), when every one of
-    them was compiled and the other compiler than the reference is there."""
+    """The failures of the `LAYOUT-DIFFERS:` and `LAYOUT-FOLLOWS-CLANG:` entries that excused no
+    failure: per file and target, over all its runs on that target (each may have its own options),
+    when every one of them was compiled and the compiler that the entry is about is there."""
     groups = {}
     for inp, r in zip(inputs, results):
         if inp.stale_check:
-            groups.setdefault((inp.name, inp.target), (inp.differs, []))[1].append(r[3])
+            groups.setdefault((inp.name, inp.target), (inp, []))[1].append(r[3])
     out = []
-    for (name, target), (differs, excused) in groups.items():
-        others = [c for c in chosen.get(target, []) if c.family != reference_family(target)]
-        if not others or any(e is None for e in excused):
+    for (name, target), (inp, excused) in groups.items():
+        if any(e is None for e in excused):
             continue
         done = set().union(*excused)
-        out += [f"{name} --target={target}, {others[0].name()}: LAYOUT-DIFFERS: {target} {msg}: "
-                f"excused no failure" for msg in sorted(differs - done)]
+        for c in chosen.get(target, []):
+            reference = c.family == reference_family(target)
+            kind = "FOLLOWS-CLANG" if reference else "DIFFERS"
+            out += [f"{name} --target={target}, {c.name()}: LAYOUT-{kind}: {target} {msg}: "
+                    f"excused no failure"
+                    for msg in sorted(inp.follows_clang if reference else inp.differs)
+                    if (c.family, msg) not in done]
     return out
 
 

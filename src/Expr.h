@@ -196,8 +196,15 @@ typedef enum CastKind {
   CAST_FLOATING_TO_BOOLEAN,
   /// A real floating value to another real floating type.
   CAST_FLOATING,
-  /// The value of an lvalue (C11 6.3.2.1p2), its qualifiers dropped.
+  /// The value of an lvalue (C11 6.3.2.1p2), its qualifiers dropped. The value read from an atomic
+  /// object keeps the atomic type, which a CAST_ATOMIC_TO_NON_ATOMIC over it drops.
   CAST_LVALUE_TO_RVALUE,
+  /// A value of atomic type to the type it holds. Also, for a member access, an atomic structure
+  /// or union as an lvalue to an lvalue of the type it holds, and a pointer to one to a pointer
+  /// to that type.
+  CAST_ATOMIC_TO_NON_ATOMIC,
+  /// A value to the atomic version of its type, to be stored in an object of that type.
+  CAST_NON_ATOMIC_TO_ATOMIC,
   /// An array to a pointer to its first element (C11 6.3.2.1p3).
   CAST_ARRAY_TO_POINTER_DECAY,
   /// A function designator to a pointer to the function (C11 6.3.2.1p4).
@@ -422,7 +429,8 @@ typedef struct Expr {
       CastKind castKind;
       /// The operand.
       struct Expr *operand;
-      /// EXPR_CAST: the type name as written (the node's type is unqualified).
+      /// EXPR_CAST: the type name as written. The node's type is that of the value, unqualified:
+      /// of an atomic type the type it holds.
       QualType writtenType;
     } cast;
     /// EXPR_SIZEOF and EXPR_ALIGNOF.
@@ -467,7 +475,13 @@ typedef struct Expr {
       /// The `]`.
       SMLoc rbracketLoc;
     } subscript;
-    /// EXPR_CALL.
+    /// EXPR_CALL. The node of an atomic builtin that adds to a pointer or subtracts from it does
+    /// not say what its operand counts, which the name of the builtin decides (as in Clang and
+    /// GCC): elements for `__c11_atomic_fetch_add` and `__c11_atomic_fetch_sub`, whose operand has
+    /// the type `ptrdiff_t` and must be multiplied by the size of what is pointed to; bytes for
+    /// the GNU `__atomic_fetch_add`, `__atomic_fetch_sub`, `__atomic_add_fetch` and
+    /// `__atomic_sub_fetch`, whose operand is a `ptrdiff_t` as well, and for `__sync_*`, whose
+    /// operand has the type of the pointer.
     struct {
       /// The called expression, converted to a pointer to a function.
       struct Expr *callee;
@@ -625,10 +639,21 @@ ExprOp ExprOp_compoundBinary(ExprOp op);
 struct Decl *Expr_builtinCallee(const Expr *e);
 
 /// \param e An expression (must not be NULL).
-/// \return the member of a structure or union \p e designates if it is a bit-field, looked for
-///   through parentheses and implicit conversions (Clang's getSourceBitField()); NULL
-///   otherwise.
-const RecordMember *Expr_bitField(const Expr *e);
+/// \return whether \p e designates a bit-field (Clang's refersToBitField()): what `sizeof`,
+///   `_Alignof`, `&` and `typeof` reject. Parentheses, `__extension__`, `_Generic` and
+///   `__builtin_choose_expr` designate what is in them; a value computed from a bit-field (`(b.u
+///   = 1)`, `(0, b.u)`) and the member of a structure that is a value (`f().u`) designate nothing.
+bool Expr_refersToBitField(const Expr *e);
+
+/// The bit-field the value of \p e comes from, whose width decides the integer promotion of the
+/// value (Clang's getSourceBitField()): the bit-field \p e designates (see
+/// Expr_refersToBitField()) or, looked for in turn, the one an assignment, simple or compound, or
+/// a prefix `++` or `--` stores to, or the one of the right operand of `,`. The value of a postfix
+/// `++` or `--` and that of `?:` come from no bit-field.
+///
+/// \param e An expression (must not be NULL).
+/// \return the member; NULL if there is none.
+const RecordMember *Expr_sourceBitField(const Expr *e);
 
 /// Append \p e to \p out as Clang prints an expression (its StmtPrinter, in the spelling of a
 /// type `typeof (e)` and the condition of a failed `_Static_assert`): the implicit conversions

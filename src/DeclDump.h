@@ -42,13 +42,15 @@
 /// The initializer of an object is indented under it: `init <expr>` for an expression,
 /// `string <literal> length=N` for a string literal that initializes an array (N the characters
 /// copied), `init-list '<type>'` for a list, and `update` for a subobject initialized whole and
-/// then in part: under it the whole initializer, then the list of the changes. Under a list,
+/// then in part: under it the whole initializer, then the list of the changes; `atomic '<type>'`
+/// for an atomic object initialized by a list or an update, which is under it. Under a list,
 /// its subobjects in layout order, each with a prefix: `[i]` (`[i...j]` for consecutive
 /// elements that hold one node, as those of a GNU range) in an array or a complex value,
 /// `.name` (`.(anonymous)`) in a structure or union, none for a braced scalar. A hole, zero,
 /// is shown only between subobjects that are initialized, consecutive ones at once:
 /// `[i...j] zero`, `.a zero`, `.a...c zero`. A hole of a list of changes keeps the value and is
-/// not shown.
+/// not shown. A list among the changes that keeps nothing of the value (braces, or a union
+/// whose member changed) ends its line in `from zero`: what is not under it is zero.
 ///
 /// A node that several places of the initializers hold (Init_isShared()) is written once: its
 /// first line ends in `#N`, N counting from 1 in the dump, and every later place says only

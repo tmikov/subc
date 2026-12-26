@@ -285,6 +285,39 @@ static void testArrayQualifiers(void) {
   TEST_ASSERT(
       QualType_hasElementQual(va, QUAL_VOLATILE) && !QualType_hasElementQual(va, QUAL_CONST),
       "an array of arrays of volatile int");
+  TEST_ASSERT(
+      QualType_elementQuals(QualType_withQuals(ca23, QUAL_VOLATILE)) ==
+          (QUAL_CONST | QUAL_VOLATILE),
+      "both");
+  TEST_ASSERT(QualType_elementQuals(constA) == QUAL_CONST, "through the typedef");
+  TEST_ASSERT(QualType_elementQuals(a23) == 0, "none");
+
+  // The same type without the qualifiers of the innermost element.
+  TEST_ASSERT(QualType_isSameUnqualified(ca23, va), "arrays of arrays of const and volatile int");
+  TEST_ASSERT(QualType_isSameUnqualified(constA, arrA), "const A and A");
+  TEST_ASSERT(QualType_isSameUnqualified(constInt, intT), "const int and int");
+  TEST_ASSERT(!QualType_isSameUnqualified(constA, ca23), "arrays of other dimensions");
+  TEST_ASSERT(!QualType_isSameUnqualified(constA, constInt), "an array and its element");
+  TEST_ASSERT(
+      !QualType_isSameUnqualified(
+          constA, TypeTable_array(&f.tt, intT, ARRAY_BOUND_CONSTANT, 4, NULL)),
+      "another bound");
+  QualType unknown = TypeTable_array(&f.tt, intT, ARRAY_BOUND_UNKNOWN, 0, NULL);
+  TEST_ASSERT(!QualType_isSameUnqualified(constA, unknown), "an unknown bound and a constant one");
+  TEST_ASSERT(
+      QualType_isSameUnqualified(QualType_withQuals(unknown, QUAL_CONST), unknown),
+      "two unknown bounds");
+  TEST_ASSERT(
+      !QualType_isSameUnqualified(
+          TypeTable_pointer(&f.tt, constInt), TypeTable_pointer(&f.tt, intT)),
+      "the qualifiers of what a pointer points to stay");
+  int size1 = 0, size2 = 0;
+  QualType vla = TypeTable_array(&f.tt, intT, ARRAY_BOUND_VARIABLE, 0, &size1);
+  TEST_ASSERT(QualType_isSameUnqualified(vla, vla), "one variable length array");
+  TEST_ASSERT(
+      !QualType_isSameUnqualified(
+          vla, TypeTable_array(&f.tt, constInt, ARRAY_BOUND_VARIABLE, 0, &size2)),
+      "two variable length arrays");
   TypeFixture_done(&f);
 }
 
@@ -479,8 +512,10 @@ static void testAlignedTypedef(void) {
   QualType c1 = QualType_canonical(i1);
   TEST_ASSERT(QualType_typeKind(c1) == TY_ALIGNED, "the canonical type is TY_ALIGNED");
   TEST_ASSERT(QualType_kind(c1) == TY_INT, "over int");
-  TEST_ASSERT(!QualType_isSame(i1, intT), "the aligned typedef is not int");
-  TEST_ASSERT(!QualType_isSame(i1, i16), "two alignments are two types");
+  TEST_ASSERT(!QualType_equals(c1, intT), "which is not int");
+  TEST_ASSERT(!QualType_equals(c1, QualType_canonical(i16)), "one per alignment");
+  TEST_ASSERT(QualType_isSame(i1, intT), "but the same type");
+  TEST_ASSERT(QualType_isSame(i1, i16), "two alignments of one type");
   TEST_ASSERT(
       QualType_alignedAttr(i1) == 1 && QualType_alignedAttr(i16) == 16,
       "the attribute's alignment");
@@ -526,10 +561,10 @@ static void testAlignedKept(void) {
   QualType carr = QualType_canonical(arr);
   TEST_ASSERT(hasLayout(carr, 8, 1), "the canonical I[2] is 8/1");
   TEST_ASSERT(
-      !QualType_isSame(arr, TypeTable_array(&f.tt, intT, ARRAY_BOUND_CONSTANT, 2, NULL)),
-      "I[2] is not int[2]");
+      QualType_isSame(arr, TypeTable_array(&f.tt, intT, ARRAY_BOUND_CONSTANT, 2, NULL)),
+      "I[2] is int[2], alignment aside");
   QualType p = TypeTable_pointer(&f.tt, i1);
-  TEST_ASSERT(!QualType_isSame(p, TypeTable_pointer(&f.tt, intT)), "I * is not int *");
+  TEST_ASSERT(QualType_isSame(p, TypeTable_pointer(&f.tt, intT)), "I * is int *");
   TEST_ASSERT(QualType_alignOf(PointerType_pointee(p)) == 1, "the pointee keeps aligned(1)");
   expectQuoted(p, "'I *' (aka 'int *')");
 

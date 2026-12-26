@@ -391,12 +391,20 @@ void Init_release(Init *init) {
     if (n->kind == INIT_UPDATE) {
       GrowableBuffer_append(&work, &n->u.update.base, sizeof(Init *));
       GrowableBuffer_append(&work, &n->u.update.updater, sizeof(Init *));
-    } else if (n->kind == INIT_LIST && n->sparse) {
+    } else if (n->kind == INIT_ATOMIC) {
+      GrowableBuffer_append(&work, &n->u.atomic.value, sizeof(Init *));
+      continue;
+    }
+    if (n->kind != INIT_LIST)
+      continue;
+    if (n->u.list.overridden)
+      GrowableBuffer_append(&work, &n->u.list.overridden, sizeof(Init *));
+    if (n->sparse) {
       for (InitRun *x = n->u.list.head->next[0]; x; x = x->next[0]) {
         for (unsigned w = weight(x->first, x->last); w; --w)
           GrowableBuffer_append(&work, &x->init, sizeof(Init *));
       }
-    } else if (n->kind == INIT_LIST) {
+    } else {
       for (uint64_t k = 0; k < n->u.list.count; ++k) {
         if (n->u.list.slots[k])
           GrowableBuffer_append(&work, &n->u.list.slots[k], sizeof(Init *));
@@ -415,6 +423,11 @@ Init *Init_copy(const Init *init, BumpAlloc *alloc) {
     Init_retain(init->u.update.updater);
     return copy;
   }
+  if (init->kind == INIT_ATOMIC) {
+    Init_retain(init->u.atomic.value);
+    return copy;
+  }
+  Init_retain(init->u.list.overridden);
   if (init->sparse) {
     startSparse(copy, alloc);
     copy->u.list.longRun = init->u.list.longRun;

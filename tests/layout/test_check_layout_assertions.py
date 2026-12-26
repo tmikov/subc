@@ -276,6 +276,69 @@ def case_reference_fails(c: Case) -> None:
                   "sizeof struct S\n")
 
 
+def case_reference_may_differ(c: Case) -> None:
+    # What a fixture records as GCC's own difference excuses GCC, on that, on its target; Clang
+    # is excused nothing there.
+    with open(c.expected, "w") as f:
+        f.write(EXPECTED.replace("Clang gives struct:S size=8", "GCC gives struct:S size=8"))
+    x86, arm = "x86_64-linux-gnu", "aarch64-linux-gnu"
+    p = c.run({"FAKE_FAIL": f"gcc@{x86}=sizeof struct S"})
+    expect_ok(c, "a recorded difference of GCC", p,
+              f"DISAGREE (recorded) fixture good --target={x86}, gcc: sizeof struct S\n",
+              "1 recorded disagreements: OK")
+    for who, compiler, message in (
+            (f"gcc@{x86}", "gcc", "_Alignof struct S"),
+            (f"clang@{x86}", f"clang --target={x86}", "sizeof struct S"),
+            (f"gcc@{arm}", "aarch64-linux-gnu-gcc", "sizeof struct S")):
+        p = c.run({"FAKE_FAIL": f"{who}={message}"})
+        expect_failed(c, f"a recorded difference of GCC: {who} fails `{message}`", p,
+                      f"FAIL fixture good --target={who.split('@')[1]}, {compiler}: assertion "
+                      f"failed: {message}\n")
+
+
+def case_atomic_members(c: Case) -> None:
+    # The members of an atomic structure: `@` in the message, the value of it in the type.
+    s, sizeof = "((struct S *)0)", '_Static_assert(sizeof(struct S) == 4, "sizeof struct S");'
+    good = [
+        ("struct S m@.a", f"__typeof__((0, {s}->m))", "a"),
+        ("struct S m[0]@.a", f"__typeof__((0, {s}->m[0]))", "a"),
+        ("struct S m@.n[0].a", f"__typeof__((0, {s}->m))", "n[0].a"),
+        ("struct S m@.n@.a", f"__typeof__((0, ((__typeof__((0, {s}->m)) *)0)->n))", "a"),
+        ("A @.a", "__typeof__((0, *(A *)0))", "a"),
+        ("v @.a", "__typeof__((0, v))", "a"),
+        ("v [0]*@.n@.a", "__typeof__((0, ((__typeof__((0, *v[0])) *)0)->n))", "a"),
+        ("P *@.a", "__typeof__((0, *(P)0))", "a"),
+        ("R @*.a", "__typeof__(*(0, *(R *)0))", "a"),
+        ("T [0]@.a", "__typeof__((0, (*(T *)0)[0]))", "a"),
+    ]
+    lines = PAIR_ASSERTS.splitlines()
+    for name, ty, path in good:
+        lines += [f'_Static_assert(__builtin_offsetof({ty}, {path}) == 0, "offsetof {name}");',
+                  f"_Static_assert(__builtin_types_compatible_p(__typeof__((({ty} *)0)->{path}), "
+                  f'int), "type {name}");']
+    ty = f"__typeof__((0, {s}->m))"
+    objects = f"""const {ty} subc_ones_0 = {{.b = -1}}; /* 0 1 struct S m@.b: int */
+const {ty} subc_bit_0_0 = {{.b = (unsigned __int128)1 << 0}};
+const __typeof__((({ty} *)0)->n[0]) subc_ones_1 = {{.b = -1}}; /* 0 1 struct S m@.n[0].b: int */
+const __typeof__((({ty} *)0)->n[0]) subc_bit_1_0 = {{.b = (unsigned __int128)1 << 0}};"""
+    p = c.run({"FAKE_ASSERTS": "\n".join(lines), "FAKE_OBJECTS": objects})
+    expect_ok(c, "the members of an atomic structure", p,
+              f"8 inputs (4 expected errors), {4 * len(lines)} assertions, 8 bit-fields, ")
+    # The type or the path is not what the message says.
+    wrong = [f'_Static_assert(__builtin_offsetof({ty}, {path}) == 0, "offsetof {name}");'
+             for name, ty, path in (
+                 ("struct S m@.a", "struct S", "m.a"),
+                 ("struct S m.a", f"__typeof__((0, {s}->m))", "a"),
+                 ("struct S m@.a", f"__typeof__({s}->m)", "a"),
+                 ("struct S m@.a", f"__typeof__((0, {s}->n))", "a"),
+                 ("A @.a", "__typeof__(*(A *)0)", "a"),
+                 ("struct S m@.n@.a", f"__typeof__((0, {s}->m))", "n.a"))]
+    p = c.run({"FAKE_ASSERTS": "\n".join([sizeof] + wrong)})
+    expect_failed(c, "wrong members of an atomic structure", p, *(
+        f"FAIL fixture good --target=x86_64-linux-gnu: a line of subc's output is no assertion: "
+        f"{line!r}\n" for line in wrong))
+
+
 def case_error_before(c: Case) -> None:
     p = c.run({"FAKE_MODE": "error-before"})
     expect_failed(c, "an error before the assertions", p,
@@ -601,6 +664,61 @@ def case_stale_layout_differs(c: Case) -> None:
     expect_ok(c, "a recorded difference without the other compiler", p)
 
 
+def case_layout_follows_clang(c: Case) -> None:
+    # Where an input says that subc follows Clang, GCC, and only it, may fail that assertion alone.
+    x86 = "x86_64-linux-gnu"
+    text = (f"// RUN: %subc --target={x86} -fsyntax-only -Xsubc-layout-asserts %s\n"
+            "// LAYOUT-FOLLOWS-CLANG: {0} sizeof struct S\n"
+            "struct S {{ int a; }};\n")
+    path = c.write_input(text.format(x86))
+    with open(c.expected, "w") as f:
+        f.write(EXPECTED.replace("fixture good\nstruct S", "fixture good\nstruct R")
+                .replace("struct:S", "struct:R"))
+    asserts = "\n".join(map(assertion, ("sizeof struct S", "_Alignof struct S",
+                                        "sizeof struct R", "_Alignof struct R",
+                                        "offsetof struct R a")))
+
+    def run(fail: str):
+        return c.run({"FAKE_ASSERTS": asserts, "FAKE_FAIL": fail,
+                      "FAKE_FAIL_IF": "LAYOUT-FOLLOWS-CLANG"}, inputs=[path])
+
+    expect_ok(c, "an input that follows Clang", run(f"gcc@{x86}=sizeof struct S"),
+              f"DISAGREE (recorded) {path} --target={x86}, gcc: sizeof struct S\n",
+              "1 recorded disagreements: OK")
+    expect_failed(c, "an input that follows Clang: another assertion",
+                  run(f"gcc@{x86}=sizeof struct S|gcc@{x86}=_Alignof struct S"),
+                  f"FAIL {path} --target={x86}, gcc: assertion failed: _Alignof struct S\n")
+    expect_failed(c, "an input that follows Clang: Clang fails it",
+                  run(f"clang@{x86}=sizeof struct S"),
+                  f"FAIL {path} --target={x86}, clang --target={x86}: assertion failed: sizeof "
+                  "struct S\n",
+                  f"FAIL {path} --target={x86}, gcc: LAYOUT-FOLLOWS-CLANG: {x86} sizeof struct S: "
+                  "excused no failure\n")
+    expect_failed(c, "an input that follows Clang where GCC agrees", run(""),
+                  f"FAIL {path} --target={x86}, gcc: LAYOUT-FOLLOWS-CLANG: {x86} sizeof struct S: "
+                  "excused no failure\n")
+    # An assertion that both compilers may fail would check nothing. The same message may be a
+    # difference of Clang on one target and of GCC on another.
+    both = text.format(x86) + f"// LAYOUT-DIFFERS: {x86} sizeof struct S\n"
+    path = c.write_input(both)
+    fails = f"gcc@{x86}=sizeof struct S|clang@{x86}=sizeof struct S"
+    expect_failed(c, "an assertion that both compilers may fail", run(fails),
+                  f"FAIL {path}: {x86} sizeof struct S: in a LAYOUT-DIFFERS: line and in a "
+                  "LAYOUT-FOLLOWS-CLANG: line\n", "0 recorded disagreements: FAILED")
+    arm = "aarch64-linux-gnu"
+    path = c.write_input(f"// RUN: %subc --target={arm} -fsyntax-only -Xsubc-layout-asserts %s\n"
+                         + both.replace(f"DIFFERS: {x86}", f"DIFFERS: {arm}"))
+    expect_ok(c, "a message in both lines for two targets",
+              run(f"gcc@{x86}=sizeof struct S|clang@{arm}=sizeof struct S"),
+              "2 recorded disagreements: OK")
+    # On macOS every layout follows Clang.
+    mac = "arm64-apple-macos"
+    path = c.write_input(text.replace(x86, mac).format(mac))
+    expect_failed(c, "an input that follows Clang on macOS", run(""),
+                  f"FAIL {path}: LAYOUT-FOLLOWS-CLANG: {mac}: Clang is the reference of the "
+                  "target\n")
+
+
 def case_stale_over_runs(c: Case) -> None:
     # Two runs on one target with their own options: an entry excused by one of them only is
     # not stale; one excused by neither is.
@@ -731,6 +849,8 @@ CASES = [
     ("unrecorded_failure", case_unrecorded_failure),
     ("disagreement_on_another_target", case_disagreement_on_another_target),
     ("reference_fails", case_reference_fails),
+    ("reference_may_differ", case_reference_may_differ),
+    ("atomic_members", case_atomic_members),
     ("error_before", case_error_before),
     ("fail_quiet", case_fail_quiet),
     ("early", case_early),
@@ -754,6 +874,7 @@ CASES = [
     ("input_options", case_input_options),
     ("input_unsupported_option", case_input_unsupported_option),
     ("stale_layout_differs", case_stale_layout_differs),
+    ("layout_follows_clang", case_layout_follows_clang),
     ("stale_over_runs", case_stale_over_runs),
     ("joined_options", case_joined_options),
     ("environments", case_environments),

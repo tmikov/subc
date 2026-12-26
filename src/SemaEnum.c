@@ -197,6 +197,7 @@ void Sema_actOnEnumerator(Sema *s, Ident *id, SMRange range, Expr *value, const 
   bool hasValue = false;
   bool wrapped = false;
   if (value) {
+    value = Sema_readIfAtomic(s, value);
     ConstStatus status = Sema_checkConstant(s, value, CONST_ENUMERATOR, &cv);
     hasValue = status == CONST_STATUS_ICE || status == CONST_STATUS_FOLDED;
   }

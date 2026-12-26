@@ -8,6 +8,9 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdnoreturn.h>
+#ifdef __clang__
+#include <stdatomic.h>
+#endif
 
 /* NAME has type TYPE. */
 #define HAS_TYPE(NAME, TYPE) _Static_assert(_Generic(NAME, TYPE: 1, default: 0), #NAME " type")
@@ -116,6 +119,15 @@ int spellings(int a, int b) {
   return (a and b) or (not a) or (a not_eq b) or (a bitand b) or (a bitor b) or (a xor b) or
       compl a or c;
 }
+
+/* stdatomic.h: GCC does not have its builtins. probe_atomic.c checks the rest of it. */
+#ifdef __clang__
+static atomic_uint_fast16_t counter = ATOMIC_VAR_INIT(0);
+int next(void) {
+  _Static_assert(_Generic(&counter, _Atomic(__UINT_FAST16_TYPE__) *: 1, default: 0), "the type");
+  return atomic_fetch_add_explicit(&counter, 1, memory_order_relaxed) > 0;
+}
+#endif
 
 /* Uses the static objects. */
 int use(void) {

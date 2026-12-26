@@ -58,9 +58,10 @@ typedef struct TypeLayer {
 } TypeLayer;
 
 /// \param t A pointer type or an array type.
-/// \return the type it points to, or its element type.
+/// \return the type it points to, or its element type, as written.
 static QualType innerType(QualType t) {
-  return QualType_kind(t) == TY_POINTER ? PointerType_pointee(t) : ArrayType_element(t);
+  return QualType_kind(t) == TY_POINTER ? PointerType_pointeeAsWritten(t)
+                                        : ArrayType_elementAsWritten(t);
 }
 
 VMFold Sema_foldVariablyModified(Sema *s, QualType t, QualType *fixed, ConstValue *bound) {
@@ -70,12 +71,15 @@ VMFold Sema_foldVariablyModified(Sema *s, QualType t, QualType *fixed, ConstValu
   TypeTable *tt = s->types;
   // How many pointers and arrays lead to the innermost variable length array.
   size_t depth = 0, layerCount = 0;
-  for (QualType cur = t; QualType_kind(cur) == TY_POINTER || QualType_kind(cur) == TY_ARRAY;
-       cur = innerType(cur)) {
+  QualType cur = t;
+  for (; QualType_kind(cur) == TY_POINTER || QualType_kind(cur) == TY_ARRAY; cur = innerType(cur)) {
     ++depth;
     if (QualType_kind(cur) == TY_ARRAY && ArrayType_bound(cur) == ARRAY_BOUND_VARIABLE)
       layerCount = depth;
   }
+  // Like Clang, look for no variable length array inside an atomic type: one there stays.
+  if (QualType_kind(cur) == TY_ATOMIC && QualType_isVariablyModified(cur))
+    return VM_FOLD_NOT_CONSTANT;
   assert(layerCount && "a variably modified type has a variable length array");
   // Those layers, outermost first, and the type under them, which stays as it is.
   GrowableBuffer layers;
@@ -86,7 +90,7 @@ VMFold Sema_foldVariablyModified(Sema *s, QualType t, QualType *fixed, ConstValu
     GrowableBuffer_append(&layers, &layer, sizeof(layer));
     base = innerType(base);
   }
-  // Rebuild them from the innermost out, each variable bound folded.
+  // Rebuild them from the innermost out as declared, each variable bound folded.
   VMFold result = VM_FOLD_FOLDED;
   const TypeLayer *l = (const TypeLayer *)layers.data;
   for (size_t i = layers.used / sizeof(TypeLayer); i-- > 0 && result == VM_FOLD_FOLDED;) {
@@ -97,7 +101,7 @@ VMFold Sema_foldVariablyModified(Sema *s, QualType t, QualType *fixed, ConstValu
     }
     ArrayBound kind = ArrayType_bound(type);
     if (kind != ARRAY_BOUND_VARIABLE) {
-      base = TypeTable_array(tt, base, kind, ArrayType_size(type), NULL);
+      base = TypeTable_declaredArray(tt, base, kind, ArrayType_size(type), NULL);
       continue;
     }
     ConstValue v;
@@ -112,7 +116,7 @@ VMFold Sema_foldVariablyModified(Sema *s, QualType t, QualType *fixed, ConstValu
       break;
     }
     QualType array =
-        TypeTable_array(tt, base, ARRAY_BOUND_CONSTANT, n.hi ? UINT64_MAX : n.lo, NULL);
+        TypeTable_declaredArray(tt, base, ARRAY_BOUND_CONSTANT, n.hi ? UINT64_MAX : n.lo, NULL);
     if (n.hi || QualType_isTooLarge(array)) {
       *bound = v;
       result = VM_FOLD_TOO_LARGE;

@@ -72,6 +72,14 @@ Expr *Sema_implicitCast(Sema *s, Expr *e, QualType to, CastKind kind) {
   return Sema_finishExpr(c);
 }
 
+Expr *Sema_implicitStore(Sema *s, Expr *e, QualType to, CastKind kind) {
+  if (QualType_kind(to) != TY_ATOMIC)
+    return Sema_implicitCast(s, e, to, kind);
+  if (kind != CAST_NOOP)
+    e = Sema_implicitCast(s, e, QualType_valueType(to), kind);
+  return Sema_implicitCast(s, e, to, CAST_NON_ATOMIC_TO_ATOMIC);
+}
+
 // ---------------------------------------------------------------------------------------------
 // The default conversions
 
@@ -96,16 +104,25 @@ Expr *Sema_defaultConversion(Sema *s, Expr *e) {
     QualType elem = ArrayType_element(e->type);
     return Sema_implicitCast(s, e, Sema_pointerTo(s, elem), CAST_ARRAY_TO_POINTER_DECAY);
   }
+  QualType value = QualType_valueType(e->type);
+  if (k == TY_ATOMIC && QualType_kind(value) == TY_VOID)
+    return Sema_implicitCast(s, e, value, CAST_TO_VOID);
   if (e->category == VALUE_LVALUE && k != TY_VOID)
-    return Sema_implicitCast(s, e, QualType_unqualified(e->type), CAST_LVALUE_TO_RVALUE);
+    e = Sema_implicitCast(s, e, QualType_unqualified(e->type), CAST_LVALUE_TO_RVALUE);
+  if (k == TY_ATOMIC)
+    e = Sema_implicitCast(s, e, value, CAST_ATOMIC_TO_NON_ATOMIC);
   return e;
+}
+
+Expr *Sema_readIfAtomic(Sema *s, Expr *e) {
+  return QualType_kind(e->type) == TY_ATOMIC ? Sema_defaultConversion(s, e) : e;
 }
 
 Expr *Sema_usualUnaryConversion(Sema *s, Expr *e) {
   e = Sema_defaultConversion(s, e);
   if (!e || !QualType_isIntegerType(e->type))
     return e;
-  const RecordMember *bf = Expr_bitField(e);
+  const RecordMember *bf = Expr_sourceBitField(e);
   QualType t = QualType_unqualified(e->type);
   QualType promoted = bf && bf->bitWidth > 0
       ? TypeTable_promoteBitField(s->types, t, (unsigned)bf->bitWidth)
@@ -119,17 +136,31 @@ static bool isComplex(QualType t) {
   return QualType_kind(t) == TY_COMPLEX;
 }
 
+/// \param t The type of an operand.
+/// \param other The type of the other operand.
+/// \param common Their common type.
+/// \return the type the operand is converted to: the common type, but for a real floating operand
+///   whose other operand is complex floating, which keeps its domain and gets the element type.
+static QualType operandType(QualType t, QualType other, QualType common) {
+  bool keepsDomain = QualType_isRealFloatingType(t) && isComplex(other) &&
+      QualType_isRealFloatingType(ComplexType_element(other));
+  return keepsDomain ? ComplexType_element(common) : common;
+}
+
+void Sema_convertScalar(Sema *s, Expr **e, QualType to) {
+  if (QualType_isSame((*e)->type, to))
+    return;
+  // It may replace *e, so that it comes before *e is read.
+  CastKind kind = Sema_prepareScalarCast(s, e, to);
+  *e = Sema_implicitCast(s, *e, to, kind);
+}
+
 QualType Sema_usualArithmetic(Sema *s, Expr **lhs, Expr **rhs) {
   QualType common = TypeTable_usualArithmetic(s->types, (*lhs)->type, (*rhs)->type);
-  // A real operand of a complex operation keeps its domain: it is converted to the element
-  // type.
-  QualType real = isComplex(common) ? ComplexType_element(common) : common;
-  QualType toL = isComplex((*lhs)->type) ? common : real;
-  QualType toR = isComplex((*rhs)->type) ? common : real;
-  if (!QualType_isSame((*lhs)->type, toL))
-    *lhs = Sema_implicitCast(s, *lhs, toL, Sema_prepareScalarCast(s, lhs, toL));
-  if (!QualType_isSame((*rhs)->type, toR))
-    *rhs = Sema_implicitCast(s, *rhs, toR, Sema_prepareScalarCast(s, rhs, toR));
+  QualType toL = operandType((*lhs)->type, (*rhs)->type, common);
+  QualType toR = operandType((*rhs)->type, (*lhs)->type, common);
+  Sema_convertScalar(s, lhs, toL);
+  Sema_convertScalar(s, rhs, toR);
   return common;
 }
 
@@ -152,7 +183,8 @@ typedef enum ScalarClass {
   SCALAR_FLOATING_COMPLEX,
 } ScalarClass;
 
-/// \param t A scalar type.
+/// \param t A scalar type, not an atomic one: the type of a value (or, of an operand that a
+///   constraint rejects later, any other type, taken for an integer one).
 /// \return its class.
 static ScalarClass scalarClass(QualType t) {
   switch (QualType_kind(t)) {
@@ -170,6 +202,7 @@ static ScalarClass scalarClass(QualType t) {
     return QualType_isRealFloatingType(ComplexType_element(t)) ? SCALAR_FLOATING_COMPLEX
                                                                : SCALAR_INTEGRAL_COMPLEX;
   default:
+    assert(QualType_kind(t) != TY_ATOMIC && "the type of a value");
     return SCALAR_INTEGRAL;
   }
 }
@@ -178,10 +211,19 @@ bool Sema_cvrSimilar(QualType a, QualType b) {
   for (;;) {
     a = QualType_unqualified(QualType_canonical(a));
     b = QualType_unqualified(QualType_canonical(b));
-    if (QualType_kind(a) != TY_POINTER || QualType_kind(b) != TY_POINTER)
+    TypeKind ak = QualType_kind(a), bk = QualType_kind(b);
+    if (ak == TY_POINTER && bk == TY_POINTER) {
+      a = PointerType_pointee(a);
+      b = PointerType_pointee(b);
+    } else if (
+        ak == TY_ARRAY && bk == TY_ARRAY && ArrayType_bound(a) == ArrayType_bound(b) &&
+        ArrayType_size(a) == ArrayType_size(b) && ArrayType_bound(a) != ARRAY_BOUND_VARIABLE &&
+        ArrayType_bound(a) != ARRAY_BOUND_STAR) {
+      a = ArrayType_element(a);
+      b = ArrayType_element(b);
+    } else {
       return QualType_isSame(a, b);
-    a = PointerType_pointee(a);
-    b = PointerType_pointee(b);
+    }
   }
 }
 
@@ -377,7 +419,11 @@ warnPointerIntegerCast(Sema *s, SMLoc lparenLoc, const Expr *operand, QualType f
 Expr *Sema_actOnCast(Sema *s, SMLoc lparenLoc, QualType type, Expr *operand) {
   if (!operand)
     return NULL;
-  QualType to = QualType_unqualified(type);
+  // The result has the type of a value, which an atomic type is not (C17 6.5.4p5); Clang's
+  // diagnostics name that type too.
+  QualType written = type, to = QualType_valueType(type);
+  if (QualType_kind(type) == TY_ATOMIC)
+    type = to;
   TypeKind k = QualType_kind(to);
   CastKind kind;
   if (k == TY_ARRAY || k == TY_FUNCTION) {
@@ -441,6 +487,6 @@ Expr *Sema_actOnCast(Sema *s, SMLoc lparenLoc, QualType type, Expr *operand) {
   Expr *e = Expr_create(s->alloc, EXPR_CAST, to, range, lparenLoc);
   e->u.cast.castKind = kind;
   e->u.cast.operand = operand;
-  e->u.cast.writtenType = type;
+  e->u.cast.writtenType = written;
   return Sema_finishExpr(e);
 }

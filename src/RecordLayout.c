@@ -13,13 +13,6 @@
 #include <assert.h>
 #include <string.h>
 
-/// \param target A target.
-/// \return whether layout follows GCC on \p target, where GCC and Clang differ: true on the
-///   Linux targets, false on the macOS targets, which follow Clang.
-static bool followsGcc(const Target *target) {
-  return target->os == TARGET_SYS_LINUX;
-}
-
 /// \param t A type made by TypeTable_newRecord() or TypeTable_newEnum(), perhaps under sugar
 ///   and qualifiers.
 /// \return its canonical type, the one that completion changes.
@@ -40,6 +33,14 @@ static const Type *canonRecord(QualType t) {
       (c->kind == TY_STRUCT || c->kind == TY_UNION) && c->u.tag.complete &&
       "not a complete structure or union type");
   return c;
+}
+
+/// \param t A type.
+/// \return the canonical record type of \p t, or NULL if it is incomplete: one without members.
+static const Type *canonRecordIfComplete(QualType t) {
+  const Type *c = QualType_canonBase(t);
+  assert((c->kind == TY_STRUCT || c->kind == TY_UNION) && "not a structure or union type");
+  return c->u.tag.complete ? c : NULL;
 }
 
 /// \param t A type.
@@ -436,7 +437,8 @@ bool RecordType_isTransparentUnion(QualType t) {
 }
 
 size_t RecordType_memberCount(QualType t) {
-  return canonRecord(t)->u.tag.memberCount;
+  const Type *r = canonRecordIfComplete(t);
+  return r ? r->u.tag.memberCount : 0;
 }
 
 const RecordMember *RecordType_member(QualType t, size_t i) {
@@ -459,8 +461,8 @@ bool RecordType_findMember(
     size_t *depth,
     uint64_t *bitOffset) {
   assert(name && maxDepth >= 1 && "a name and room for a path");
-  const Type *r = canonRecord(t);
-  for (size_t i = 0; i < r->u.tag.memberCount; ++i) {
+  const Type *r = canonRecordIfComplete(t);
+  for (size_t i = 0; r && i < r->u.tag.memberCount; ++i) {
     const RecordMember *m = &r->u.tag.members[i];
     if (m->name == name) {
       path[0] = i;

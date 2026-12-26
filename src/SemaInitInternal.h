@@ -3,8 +3,10 @@
 
 /// \file SemaInitInternal.h
 /// What the files of initializers share: `SemaInit.c` (the declarations' initializers, string
-/// literals into arrays, compound literals, array designators) and `SemaInitList.c` (the check of
-/// a brace-enclosed list against a type, Clang's InitListChecker). Nothing else may include it.
+/// literals into arrays, compound literals, array designators), `SemaInitList.c` (the check of a
+/// brace-enclosed list against a type, Clang's InitListChecker), `SemaInitDesig.c` (its
+/// designators) and `SemaInitUnion.c` (the member of a union a list initializes). Nothing else may
+/// include it.
 
 #include "Init.h"
 #include "SemaExprInternal.h"
@@ -42,7 +44,9 @@ typedef struct InitEntity {
 struct InitRange;
 
 /// Check a brace-enclosed list against the type of what it initializes, as Clang's
-/// InitListChecker does in its diagnosing pass, and make its typed tree (SemaInitList.c).
+/// InitListChecker does in its diagnosing pass, and make its typed tree (SemaInitList.c). That
+/// of an atomic object, which Clang rejects and C11 allows, is checked against the type the
+/// atomic type holds, its tree under an INIT_ATOMIC.
 ///
 /// \param s The state.
 /// \param entity What it initializes.
@@ -105,14 +109,20 @@ Init *Sema_exprInit(Sema *s, Expr *e, QualType type);
 /// \param s The state.
 /// \param init A node of the tree (must not be NULL).
 /// \return whether evaluating it may have side effects, as Clang's HasSideEffects() with the
-///   possible ones decides (SemaInit.c): an assignment, `++`, `--`, `__builtin_va_arg`, a call
-///   to a function that is not a builtin, a read of a volatile object.
+///   possible ones decides (SemaInit.c; see Sema_exprHasSideEffects()).
 bool Sema_initHasSideEffects(Sema *s, const Init *init);
 
+/// \param t The type of an object or a subobject.
+/// \return the type its initializer is checked against: the type an atomic type holds, else \p t.
+static inline QualType Sema_initializedType(QualType t) {
+  return QualType_kind(t) == TY_ATOMIC ? QualType_valueType(t) : t;
+}
+
 /// \param t A type.
-/// \return whether it is an aggregate type in C: an array or a structure or union type.
+/// \return whether its initializer is that of an aggregate in C: an array, a structure or a union
+///   type, or an atomic type that holds a structure or a union.
 static inline bool Sema_isAggregateType(QualType t) {
-  TypeKind k = QualType_kind(t);
+  TypeKind k = QualType_kind(Sema_initializedType(t));
   return k == TY_ARRAY || k == TY_STRUCT || k == TY_UNION;
 }
 
@@ -307,10 +317,10 @@ void InitChecker_checkArray(
 
 /// The structured list of the subobject in slot \p si of \p sl (Clang's
 /// getStructuredSubobjectInit()): the list there already, or a new one, which overrides what was
-/// there.
+/// there; for an atomic subobject, under an INIT_ATOMIC.
 ///
 /// \param c The checker.
-/// \param type The type of the subobject.
+/// \param type The type of the subobject, atomic perhaps.
 /// \param sl The structured list.
 /// \param si The slot.
 /// \param range Where the new list would be written.
@@ -322,17 +332,79 @@ Init *InitChecker_getStructuredSubobject(
     uint64_t si,
     SMRange range);
 
-/// The list in slot \p i of \p sl, which the walk is about to change: a list shared with other
-/// slots (a GNU range's) is copied first.
+/// The list or update in slot \p i of \p sl, which the walk is about to change: one shared with
+/// other slots (a GNU range's) is copied first, as is an INIT_ATOMIC over it.
 ///
 /// \param c The checker.
 /// \param sl The structured list.
-/// \param i The slot, which holds a list or an update.
-/// \return the list or update now in the slot.
+/// \param i The slot, which holds a list or an update, under an INIT_ATOMIC perhaps.
+/// \return the list or update now in the slot, or under its INIT_ATOMIC.
 Init *InitChecker_ownSlot(InitChecker *c, Init *sl, uint64_t i);
 
+/// The node a field of an update or of an INIT_ATOMIC holds, which the walk is about to change:
+/// one that other places hold too is copied first.
+///
 /// \param c The checker.
-/// \param type The type of the subobject.
+/// \param held The field, which holds a list or an update; receives the copy.
+/// \return the node now in the field.
+Init *InitChecker_own(InitChecker *c, Init **held);
+
+/// Record what a new list with Init::keepHoles goes over in the expression updated
+/// (Init::u.list.prior), and for a union the member it has there, if that is known, as its member
+/// so far (SemaInitUnion.c).
+///
+/// \param c The checker.
+/// \param list The list, of the type of the subobject, not an atomic type.
+/// \param existing What initialized the whole subobject before it, or NULL.
+/// \param parent When \p existing is NULL, the list the subobject is in, with Init::keepHoles.
+/// \param slot The slot of the subobject in \p parent.
+void InitChecker_findPrior(
+    InitChecker *c,
+    Init *list,
+    const Init *existing,
+    const Init *parent,
+    uint64_t slot);
+
+/// What a hole of a list with Init::keepHoles goes over in the expression updated
+/// (SemaInitUnion.c).
+///
+/// \param list A list of an array.
+/// \param i An element, a hole of \p list.
+/// \param last The last element of a stretch of holes from \p i on; lowered to the last one that
+///   goes over the same node.
+/// \return the node, NULL if it is a hole too, or not known.
+Init *InitChecker_priorStretch(const Init *list, uint64_t i, uint64_t *last);
+
+/// Make member \p field the one the list of a union initializes (SemaInitUnion.c). When it had
+/// another, all that was in the union before is gone (C11 6.7.9p19 and GCC): what initialized the
+/// other member, and what an update keeps of its base (Init::keepHoles). So going back to a member
+/// starts it from zero.
+///
+/// \param c The checker.
+/// \param list The list of the union, which the walk may change.
+/// \param field The member.
+/// \return what initialized the other member in the list, taken out of it but still retained,
+///   for the caller to diagnose and then release; NULL if there is none.
+Init *InitChecker_selectMember(InitChecker *c, Init *list, size_t field);
+
+/// When what is in slot \p slot of \p parent is the update of a union whose changes initialize
+/// another member than its base has, put the list of the changes in its place: the base gives the
+/// object nothing (SemaInitUnion.c).
+///
+/// \param c The checker.
+/// \param parent The structured list, which the walk may change.
+/// \param slot The slot.
+void InitChecker_dropBase(InitChecker *c, Init *parent, uint64_t slot);
+
+/// \param c The checker.
+/// \param type The type of a subobject.
+/// \param value A list or an update of its Sema_initializedType().
+/// \return the node of the subobject: a new INIT_ATOMIC over \p value for an atomic type, else
+///   \p value.
+Init *InitChecker_wrap(InitChecker *c, QualType type, Init *value);
+
+/// \param c The checker.
+/// \param type The type of the subobject, not an atomic type.
 /// \param range Where the list is written.
 /// \param keepHoles Whether its holes keep the value of an update.
 /// \return a new structured list for a subobject of type \p type.

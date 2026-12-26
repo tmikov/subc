@@ -371,6 +371,7 @@ static void test_warn_none_state(void) {
   SourceMgr_reportWarning(&sm, NULL, WARN_NONE, "promoted");
   TEST_ASSERT(ctx.errorCount == 1 && ctx.lastKind == DIAG_KIND_ERROR, "-Werror should promote");
   TEST_ASSERT(SourceMgr_getErrorCount(&sm) == 1, "a promoted warning should count as an error");
+  TEST_ASSERT(SourceMgr_getPromotedCount(&sm) == 1, "and as a promoted one");
   TEST_ASSERT(SourceMgr_getWarningCount(&sm) == 0, "a promoted warning is not a warning");
 
   SourceMgr_done(&sm);

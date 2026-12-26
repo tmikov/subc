@@ -139,12 +139,12 @@ static bool checkCompletePointee(Sema *s, SMLoc loc, QualType pointer) {
 }
 
 bool Sema_checkArithmeticPointer(Sema *s, SMLoc loc, QualType pointer) {
-  TypeKind k = QualType_kind(PointerType_pointee(pointer));
-  if (k == TY_VOID) {
+  QualType pointee = PointerType_pointee(pointer);
+  if (Sema_isVoidObject(pointee)) {
     warnVoidArithmetic(s, loc, false);
     return true;
   }
-  if (k == TY_FUNCTION) {
+  if (QualType_kind(pointee) == TY_FUNCTION) {
     warnFunctionArithmetic(s, loc, pointer, noType());
     return true;
   }
@@ -159,7 +159,8 @@ bool Sema_checkArithmeticPointer(Sema *s, SMLoc loc, QualType pointer) {
 /// \param rhs The right pointer's type.
 /// \return false after an error.
 static bool checkPointerDifference(Sema *s, SMLoc loc, QualType lhs, QualType rhs) {
-  bool lv = isVoidPointer(lhs), rv = isVoidPointer(rhs);
+  bool lv = Sema_isVoidObject(PointerType_pointee(lhs));
+  bool rv = Sema_isVoidObject(PointerType_pointee(rhs));
   if (lv || rv) {
     warnVoidArithmetic(s, loc, lv && rv);
     return true;
@@ -253,13 +254,16 @@ static void warnStringPlus(Sema *s, SMLoc opLoc, const Expr *lhs, const Expr *rh
 /// pointer plus or minus an integer is of the pointer's type (see Sema_checkArithmeticPointer();
 /// a null pointer to a character type plus an integer is a GNU extension); the difference of two
 /// pointers to compatible types is ptrdiff_t, of others Clang's error `'T' and 'U' are not
-/// pointers to compatible types`.
+/// pointers to compatible types`. The left operand of a compound assignment is an object that
+/// gets the result: an atomic one must hold a pointer and the other operand be an integer (C11
+/// 6.5.16.2p1), where Clang's error is about the operands.
 ///
 /// \param s The state.
 /// \param op EXPR_OP_ADD or EXPR_OP_SUB.
 /// \param opLoc The operator.
 /// \param lhs The left operand, converted.
 /// \param rhs The right operand, converted.
+/// \param compound Whether it is the operation of a compound assignment.
 /// \param type Receives the type, or a NULL type after an error.
 /// \return false if the operands are not of these forms (invalid operands, not reported).
 static bool pointerArithmetic(
@@ -268,12 +272,15 @@ static bool pointerArithmetic(
     SMLoc opLoc,
     const Expr *lhs,
     const Expr *rhs,
+    bool compound,
     QualType *type) {
   bool lp = isPointer(lhs->type), rp = isPointer(rhs->type);
   *type = noType();
+  if (compound && rp && QualType_kind(asWritten(lhs)->type) == TY_ATOMIC)
+    return false;
   if (op == EXPR_OP_SUB && lp && rp) {
     QualType a = PointerType_pointee(lhs->type), b = PointerType_pointee(rhs->type);
-    if (!QualType_compatible(QualType_unqualified(a), QualType_unqualified(b))) {
+    if (!QualType_compatibleUnqualified(a, b)) {
       Sema_error(s, opLoc, "%T and %T are not pointers to compatible types", lhs->type, rhs->type);
       return true;
     }
@@ -403,7 +410,7 @@ static void warnNullCharCompare(Sema *s, const Expr *e, const Expr *other) {
   if (e->kind == EXPR_CHAR_LITERAL)
     nullChar = Int128_isZero(e->u.intLiteral.value);
   else if (e->kind == EXPR_CAST)
-    nullChar = QualType_kind(QualType_unqualified(e->u.cast.writtenType)) == TY_CHAR;
+    nullChar = QualType_kind(e->type) == TY_CHAR;
   if (!nullChar)
     return;
   SourceMgr_reportWarning(
@@ -469,7 +476,7 @@ static QualType checkCompare(Sema *s, ExprOp op, SMLoc opLoc, Expr **lhsp, Expr 
   bool lint = QualType_isIntegerType(lt), rint = QualType_isIntegerType(rt);
   if (!(lint && !lnull) && !(rint && !rnull) && isPointer(lt) && isPointer(rt)) {
     QualType lp = PointerType_pointee(lt), rp = PointerType_pointee(rt);
-    if (QualType_compatible(QualType_unqualified(lp), QualType_unqualified(rp))) {
+    if (QualType_compatibleUnqualified(lp, rp)) {
       // Compatible.
     } else if (!ordered && (QualType_kind(lp) == TY_VOID || QualType_kind(rp) == TY_VOID)) {
       if ((QualType_kind(lp) == TY_FUNCTION || QualType_kind(rp) == TY_FUNCTION) && !lnull &&
@@ -625,7 +632,7 @@ checkOperands(Sema *s, ExprOp op, SMLoc opLoc, Expr **lhsp, Expr **rhsp, bool co
     }
     if (op == EXPR_OP_ADD && !compound)
       warnStringPlus(s, opLoc, lhs, rhs);
-    reported = pointerArithmetic(s, op, opLoc, lhs, rhs, &type);
+    reported = pointerArithmetic(s, op, opLoc, lhs, rhs, compound, &type);
     break;
   case EXPR_OP_REM:
   case EXPR_OP_AND:
@@ -722,11 +729,14 @@ Expr *Sema_actOnBinary(Sema *s, ExprOp op, SMLoc opLoc, Expr *lhs, Expr *rhs) {
 static QualType pointerComposite(Sema *s, SMLoc questionLoc, Expr **lhs, Expr **rhs) {
   QualType lt = (*lhs)->type, rt = (*rhs)->type;
   if (QualType_isSame(lt, rt))
-    return lt;
+    return TypeTable_commonAligned(s->types, lt, rt);
   bool block = isBlockPointer(lt);
-  QualType lp = block ? BlockPointerType_pointee(lt) : PointerType_pointee(lt);
-  QualType rp = block ? BlockPointerType_pointee(rt) : PointerType_pointee(rt);
-  unsigned quals = QualType_quals(lp) | QualType_quals(rp);
+  QualType lp = block ? BlockPointerType_pointee(lt) : PointerType_pointeeAsWritten(lt);
+  QualType rp = block ? BlockPointerType_pointee(rt) : PointerType_pointeeAsWritten(rt);
+  // As in Clang, the qualifiers are dropped from the types as written: those of `const A`, `A` an
+  // array type, but not those of the elements of `const int[2]`, which is not compatible with
+  // `int[2]`.
+  unsigned quals = QualType_elementQuals(lp) | QualType_elementQuals(rp);
   QualType ul = QualType_unqualified(lp), ur = QualType_unqualified(rp);
   if (!QualType_compatible(ul, ur)) {
     QualType vp = Sema_pointerTo(s, Sema_builtinType(s, TY_VOID));
@@ -771,11 +781,14 @@ static bool conditionalType(Sema *s, SMLoc questionLoc, Expr **lhs, Expr **rhs, 
   TypeKind lk = QualType_kind(lt), rk = QualType_kind(rt);
   if (QualType_isArithmeticType(lt) && QualType_isArithmeticType(rt)) {
     *type = Sema_usualArithmetic(s, lhs, rhs);
+    // Either may be the value, so that a real one is made complex here.
+    Sema_convertScalar(s, lhs, *type);
+    Sema_convertScalar(s, rhs, *type);
     return true;
   }
   if ((lk == TY_STRUCT || lk == TY_UNION) &&
       QualType_isSame(QualType_unqualified(lt), QualType_unqualified(rt))) {
-    *type = QualType_unqualified(lt);
+    *type = TypeTable_commonAligned(s->types, QualType_unqualified(lt), QualType_unqualified(rt));
     return true;
   }
   if (lk == TY_VOID || rk == TY_VOID) {
@@ -825,13 +838,13 @@ static bool conditionalType(Sema *s, SMLoc questionLoc, Expr **lhs, Expr **rhs, 
     QualType lp = PointerType_pointeeAsWritten(lt), rp = PointerType_pointeeAsWritten(rt);
     // A pointer to `void` and an object pointer: `void *` with the qualifiers of both.
     if (QualType_kind(lp) == TY_VOID && isObjectOrIncomplete(rp)) {
-      *type = Sema_pointerTo(s, QualType_withQuals(lp, QualType_quals(rp)));
+      *type = Sema_pointerTo(s, QualType_withQuals(lp, QualType_elementQuals(rp)));
       *lhs = Sema_implicitCast(s, *lhs, *type, CAST_NOOP);
       *rhs = Sema_implicitCast(s, *rhs, *type, CAST_BITCAST);
       return true;
     }
     if (QualType_kind(rp) == TY_VOID && isObjectOrIncomplete(lp)) {
-      *type = Sema_pointerTo(s, QualType_withQuals(rp, QualType_quals(lp)));
+      *type = Sema_pointerTo(s, QualType_withQuals(rp, QualType_elementQuals(lp)));
       *lhs = Sema_implicitCast(s, *lhs, *type, CAST_BITCAST);
       *rhs = Sema_implicitCast(s, *rhs, *type, CAST_NOOP);
       return true;
