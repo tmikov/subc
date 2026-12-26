@@ -165,8 +165,9 @@ error that leaves no statement skips to the `;` or the closing brace of its bloc
 Two deviations from Clang:
 
 - Where Clang gives up the rest of a function or of the file and subc does not today, subc stays as
-  it is. After `int b[] = { [1 + };`, and other lists and calls in which nothing is left inside an
-  open bracket, Clang skips to the end of the file; subc goes on with the next declaration.
+  it is: after a designator or an `_Alignas` in which nothing is left inside an open bracket (`int
+  b[] = { [1 + };`) Clang skips to the end of the file, subc goes on with the next declaration.
+  After an element of a list or an argument with an open bracket (`{(i[1] }`, `f1(i[1];`) both skip.
 - Clang reports an undeclared identifier at the end of the full expression, after the errors to its
   right, and offers a correction only if the expression around it is valid with it. subc reports it
   where it stands. (In 9,614 generated inputs this changes the order in 30 and the text in 60.)
