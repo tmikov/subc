@@ -126,6 +126,9 @@ static bool isBooleanValued(const Expr *e) {
 /// \param e A node whose children are complete.
 /// \return whether an unused value of it draws no warning (see EXPR_FLAG_UNUSED_QUIET).
 static bool isUnusedQuiet(const Expr *e) {
+  // Clang says nothing of a recovery expression, also of one whose type is known.
+  if (e->kind == EXPR_RECOVERY)
+    return true;
   // A volatile object is read; a `volatile void` lvalue is not converted to a value, and Clang
   // says so (see Sema_warnUnusedLeft()).
   if (e->category == VALUE_LVALUE && (QualType_quals(e->type) & QUAL_VOLATILE) &&
@@ -648,6 +651,16 @@ Expr *Sema_actOnParen(Sema *s, Expr *sub, SMRange range) {
   e->category = sub->category;
   e->u.paren.sub = sub;
   return finish(e);
+}
+
+Expr *Sema_actOnParenList(Sema *s, Expr *const *items, size_t count, SMRange range) {
+  Expr *e = items[0];
+  for (size_t i = 1; i < count; ++i) {
+    e = Sema_actOnBinary(s, EXPR_OP_COMMA, range.start, e, items[i]);
+    if (e->kind == EXPR_RECOVERY)
+      return NULL;
+  }
+  return Sema_actOnParen(s, e, range);
 }
 
 Expr *Sema_convertToBool(Sema *s, Expr *e) {

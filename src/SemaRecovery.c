@@ -9,7 +9,9 @@
 
 #include "GrowableBuffer.h"
 #include "Init.h"
+#include "xmalloc.h"
 
+#include <stdlib.h>
 #include <string.h>
 
 /// \param s The state.
@@ -35,6 +37,28 @@ Expr *Sema_recoveryExpr(Sema *s, SMRange range, SMLoc loc, Expr *const *subs, si
 Expr *Sema_recoveryOver(Sema *s, Expr *const *operands, size_t count) {
   SMRange range = Sema_spanning(operands[0], operands[count - 1]);
   return Sema_recoveryExpr(s, range, range.start, operands, count);
+}
+
+Expr *Sema_recoveryCall(
+    Sema *s,
+    Expr *callee,
+    Expr *const *args,
+    unsigned count,
+    SMRange rparen,
+    QualType type) {
+  Expr **subs = xmalloc((1 + (size_t)count) * sizeof(Expr *));
+  subs[0] = callee;
+  if (count)
+    memcpy(subs + 1, args, count * sizeof(Expr *));
+  SMRange range = {callee->range.start, rparen.end};
+  Expr *e = Sema_recoveryExpr(s, range, range.start, subs, 1 + (size_t)count);
+  free(subs);
+  if (type.type) {
+    e->type = type;
+    e->category = VALUE_RVALUE;
+    Sema_finishExpr(e);
+  }
+  return e;
 }
 
 // ---------------------------------------------------------------------------------------------

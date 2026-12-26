@@ -315,6 +315,9 @@ static void testErrors(void) {
       {"int x = nope + 1", EXPR_BINARY, NULL, UNCHECKED, "<recovery-expr>() + 1"},
       {"int x = T", EXPR_RECOVERY, NULL, UNCHECKED, "<recovery-expr>()"},
       {"int x = ^{ return 1; }", EXPR_RECOVERY, NULL, UNCHECKED, "<recovery-expr>()"},
+      // Over the list in the parentheses after a cast, of which no expression can be made.
+      {"int x = (int)(i++, ov)(1)", EXPR_CAST, "int", NO_VALUE, "(int)<recovery-expr>(i++, ov)(1)"},
+      {"int x = (int)(i, 1 = 2)", EXPR_CAST, "int", NO_VALUE, "(int)(i , <recovery-expr>(1, 2))"},
       // The functions that could be called return the same type.
       {"int x = ov(s)", EXPR_RECOVERY, "int", NO_VALUE, "<recovery-expr>(ov, s)"},
       {"int x = ow(s)", EXPR_RECOVERY, NULL, UNCHECKED, "<recovery-expr>(ow, s)"},
@@ -342,6 +345,9 @@ static void testErrors(void) {
       {"int x = s.zz + i[1]", 0, NULL, 0, NULL},
       {"int x = f1(i[1])", 0, NULL, 0, NULL},
       {"int x = (int)i[1]", 0, NULL, 0, NULL},
+      {"int x = (int)(i, 1 = 2, i[1])", 0, NULL, 0, NULL},
+      {"int x = (int)(i++, ov)", 0, NULL, 0, NULL},
+      {"int x = (int)(i++, nope)", 0, NULL, 0, NULL},
       {"int x = {i[1]}", 0, NULL, 0, NULL},
   };
   for (size_t i = 0; i < sizeof(rows) / sizeof(rows[0]); ++i) {

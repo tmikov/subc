@@ -799,7 +799,7 @@ void Sema_actOnMemberNoDeclarators(Sema *s, const DeclSpec *ds) {
   }
   // After a type specifier reported as an error, Clang says nothing more. In a record, only an
   // enumeration without a tag declares something (its constants).
-  if (ds->type == TST_ERROR)
+  if (ds->type == TST_ERROR && !ds->typeHasError)
     return;
   if (!isTag || ds->tagDecl->ident) {
     SourceMgr_reportWarningWithRange(

@@ -507,9 +507,12 @@ static Expr *parseCastExpression(Parser *p) {
     switch (tok->kind) {
     case TOK_LPAREN:
       if (!Parser_isTypeNameStart(p, Parser_peekNext(p))) {
-        if (ParserStack_count(stack, sizeof(pp)) > base &&
-            ((const PendingPrefix *)stack->data)[ParserStack_count(stack, sizeof(pp)) - 1].kind ==
-                PREFIX_TRAIT) {
+        size_t count = ParserStack_count(stack, sizeof(pp));
+        const PendingPrefix *before =
+            count > base ? &((const PendingPrefix *)stack->data)[count - 1] : NULL;
+        if (before && before->kind == PREFIX_CAST) {
+          e = Parser_parseCastOperand(p, before->typeResult != TYPE_NAME_INVALID);
+        } else if (before && before->kind == PREFIX_TRAIT) {
           // Clang leaves the postfix operators after the parentheses if nothing is left of them.
           e = Parser_parseParenExpression(p);
           if (e)

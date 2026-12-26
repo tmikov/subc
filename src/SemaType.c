@@ -41,14 +41,12 @@ SMLoc DeclSpec_typeLoc(const DeclSpec *ds) {
   return loc ? loc : ds->range.start;
 }
 
-/// Extend the range of \p ds to cover a specifier written at \p range.
+/// Extend the range of \p ds, which starts at the first token (see DeclSpec_init()), to cover a
+/// specifier written at \p range.
 ///
 /// \param ds The specifiers.
 /// \param range The specifier.
 static void extendRange(DeclSpec *ds, SMRange range) {
-  // Attributes before the first specifier are part of the range.
-  if (!ds->any && !ds->attrs.first)
-    ds->range.start = range.start;
   ds->any = true;
   ds->range.end = range.end;
 }
@@ -654,7 +652,7 @@ static void appendEntityName(const Declarator *d, StringBuffer *out) {
 /// The type of an array derivation of \p elem, as Clang's BuildArrayType() checks it.
 ///
 /// \param s The state.
-/// \param d The declarator, made invalid by an error.
+/// \param d The declarator, made invalid by an error, or marked as one with an error in a bound.
 /// \param c The array derivation.
 /// \param elem The element type.
 /// \param star Whether the bound is `[*]` (where it is allowed).
@@ -715,8 +713,10 @@ static QualType arrayType(Sema *s, Declarator *d, const DeclChunk *c, QualType e
   case CONST_STATUS_ICE:
     break;
   case CONST_STATUS_INVALID:
-    d->invalid = true;
-    d->boundHasError = Expr_hasFlag(size, EXPR_FLAG_VALUE_UNKNOWN);
+    if (Expr_hasFlag(size, EXPR_FLAG_VALUE_UNKNOWN))
+      d->boundHasError = true;
+    else
+      d->invalid = true;
     return TypeTable_builtin(tt, TY_INT);
   default:
     // Not an integer constant expression: a declaration that cannot have a variable length
@@ -1008,6 +1008,10 @@ QualType Sema_typeForDeclarator(Sema *s, QualType base, Declarator *d) {
       break;
     }
   }
+  if (d->invalid)
+    d->boundHasError = false;
+  else
+    d->invalid = d->boundHasError;
   warnStrictPrototypes(s, d);
   return t;
 }

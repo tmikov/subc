@@ -114,8 +114,8 @@ typedef struct Parser {
   /// ParserBracket[]: the brackets open in an expression being skipped as not supported yet,
   /// innermost last (ParseExpr.c).
   GrowableBuffer skipBrackets_;
-  /// Expr *[]: the arguments of the calls being parsed, the innermost call's last
-  /// (ParsePostfix.c).
+  /// Expr *[]: the arguments of the calls and the expressions in the parentheses after a cast
+  /// being parsed, the innermost last (ParsePostfix.c).
   GrowableBuffer callArgs_;
   /// GenericAssoc[]: the associations of the generic selections being parsed, the innermost
   /// one's last (ParsePostfix.c).

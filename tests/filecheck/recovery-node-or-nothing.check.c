@@ -971,6 +971,232 @@ int a207 = f1(p); int a207 = 3; int b207 = f1(p) + s;
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-6]]:47: error: incompatible pointer to integer conversion passing 'int *' to parameter of type 'int'; dereference with *{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-962]]:25: note: passing argument to parameter here{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-8]]:50: error: invalid operands to binary expression ('int' and 'struct S'){{$}}
+// Right after a cast, the parentheses hold a list of expressions, all parsed before the comma
+// operators are made. Nothing is left if nothing is left of one, or of a comma operator,
+int a208 = (int)(i, 1); int a208 = 3; int b208 = (int)(i, 1) + s;
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:18: warning: left operand of comma operator has no effect{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:17: error: initializer element is not a compile-time constant{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:29: error: redefinition of 'a208'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-4]]:5: note: previous definition is here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-5]]:56: warning: left operand of comma operator has no effect{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-6]]:62: error: invalid operands to binary expression ('int' and 'struct S'){{$}}
+int a209 = (int)(i, i++, 2); int a209 = 3; int b209 = (int)(i, i++, 2) + s;
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:18: warning: left operand of comma operator has no effect{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:17: error: initializer element is not a compile-time constant{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:34: error: redefinition of 'a209'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-4]]:5: note: previous definition is here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-5]]:61: warning: left operand of comma operator has no effect{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-6]]:72: error: invalid operands to binary expression ('int' and 'struct S'){{$}}
+int a210 = (int)(i, 1 = 2); int a210 = 3; int b210 = (int)(i, 1 = 2) + s;
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:23: error: expression is not assignable{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:33: error: redefinition of 'a210'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:5: note: previous definition is here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-4]]:65: error: expression is not assignable{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-5]]:70: error: invalid operands to binary expression ('int' and 'struct S'){{$}}
+int a211 = (int)(1 = 2, i); int a211 = 3; int b211 = (int)(1 = 2, i) + s;
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:20: error: expression is not assignable{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:33: error: redefinition of 'a211'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:5: note: previous definition is here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-4]]:62: error: expression is not assignable{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-5]]:70: error: invalid operands to binary expression ('int' and 'struct S'){{$}}
+int a212 = (int)(i[1], 1 = 2); int a212 = 3; int b212 = (int)(i[1], 1 = 2) + s;
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:19: error: subscripted value is not an array, pointer, or vector{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:64: error: subscripted value is not an array, pointer, or vector{{$}}
+int a213 = (int)(1 = 2, i[1], 3 = 4); int a213 = 3; int b213 = (int)(1 = 2, i[1], 3 = 4) + s;
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:20: error: expression is not assignable{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:26: error: subscripted value is not an array, pointer, or vector{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:72: error: expression is not assignable{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-4]]:78: error: subscripted value is not an array, pointer, or vector{{$}}
+int a214 = (int)(1, 2 +); int a214 = 3; int b214 = (int)(1, 2 +) + s;
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:24: error: expected expression{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:64: error: expected expression{{$}}
+int a215 = (int)(i++, ov); int a215 = 3; int b215 = (int)(i++, ov) + s;
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:23: error: reference to overloaded function could not be resolved; did you mean to call it?{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1003]]:78: note: possible target for call{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1004]]:35: note: possible target for call{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-4]]:64: error: reference to overloaded function could not be resolved; did you mean to call it?{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1006]]:78: note: possible target for call{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1007]]:35: note: possible target for call{{$}}
+int a216 = (int)(i++, ov, 2); int a216 = 3; int b216 = (int)(i++, ov, 2) + s;
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:23: error: reference to overloaded function could not be resolved; did you mean to call it?{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1010]]:78: note: possible target for call{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1011]]:35: note: possible target for call{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-4]]:67: error: reference to overloaded function could not be resolved; did you mean to call it?{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1013]]:78: note: possible target for call{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1014]]:35: note: possible target for call{{$}}
+int a217 = (int)(ov(s), 1); int a217 = 3; int b217 = (int)(ov(s), 1) + s;
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:18: error: no matching function for call to 'ov'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1017]]:35: note: candidate function not viable: no known conversion from 'struct S' to 'int' for 1st argument{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1018]]:78: note: candidate function not viable: no known conversion from 'struct S' to 'int *' for 1st argument; take the address of the argument with &{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-4]]:33: error: redefinition of 'a217'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-5]]:5: note: previous definition is here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-6]]:60: error: no matching function for call to 'ov'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1022]]:35: note: candidate function not viable: no known conversion from 'struct S' to 'int' for 1st argument{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1023]]:78: note: candidate function not viable: no known conversion from 'struct S' to 'int *' for 1st argument; take the address of the argument with &{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-9]]:70: error: invalid operands to binary expression ('int' and 'struct S'){{$}}
+int a218 = (int)(1, nope); int a218 = 3; int b218 = (int)(1, nope) + s;
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:21: error: use of undeclared identifier 'nope'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:62: error: use of undeclared identifier 'nope'{{$}}
+int a219 = (int)(nope, 1); int a219 = 3; int b219 = (int)(nope, 1) + s;
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:18: error: use of undeclared identifier 'nope'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:59: error: use of undeclared identifier 'nope'{{$}}
+int a220 = (int)(1, nope + 1, 2); int a220 = 3; int b220 = (int)(1, nope + 1, 2) + s;
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:21: error: use of undeclared identifier 'nope'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:69: error: use of undeclared identifier 'nope'{{$}}
+int a221 = (int)(); int a221 = 3; int b221 = (int)() + s;
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:18: error: expected expression{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:52: error: expected expression{{$}}
+int a222 = (int)(1, (1 = 2, nope)); int a222 = 3; int b222 = (int)(1, (1 = 2, nope)) + s;
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:24: error: expression is not assignable{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:29: error: use of undeclared identifier 'nope'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:74: error: expression is not assignable{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-4]]:79: error: use of undeclared identifier 'nope'{{$}}
+// and a recovery expression over the list if a call, a member access or `++` follows such a comma
+// operator, but not a subscript. (Clang prints the list in parentheses, and no operator.)
+int a223 = (int)(i++, ov)[1]; int a223 = 3; int b223 = (int)(i++, ov)[1] + s;
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:23: error: reference to overloaded function could not be resolved; did you mean to call it?{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1046]]:78: note: possible target for call{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1047]]:35: note: possible target for call{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-4]]:67: error: reference to overloaded function could not be resolved; did you mean to call it?{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1049]]:78: note: possible target for call{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1050]]:35: note: possible target for call{{$}}
+int a224 = (int)(i++, ov)(1); int a224 = 3; int b224 = (int)(i++, ov)(1) + s;
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:23: error: reference to overloaded function could not be resolved; did you mean to call it?{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1053]]:78: note: possible target for call{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1054]]:35: note: possible target for call{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-4]]:35: error: redefinition of 'a224'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-5]]:5: note: previous definition is here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-6]]:67: error: reference to overloaded function could not be resolved; did you mean to call it?{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1058]]:78: note: possible target for call{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1059]]:35: note: possible target for call{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-9]]:74: error: invalid operands to binary expression ('int' and 'struct S'){{$}}
+int a225 = (int)(i++, ov).a; int a225 = 3; int b225 = (int)(i++, ov).a + s;
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:23: error: reference to overloaded function could not be resolved; did you mean to call it?{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1063]]:78: note: possible target for call{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1064]]:35: note: possible target for call{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-4]]:34: error: redefinition of 'a225'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-5]]:5: note: previous definition is here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-6]]:66: error: reference to overloaded function could not be resolved; did you mean to call it?{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1068]]:78: note: possible target for call{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1069]]:35: note: possible target for call{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-9]]:72: error: invalid operands to binary expression ('int' and 'struct S'){{$}}
+int a226 = (int)(i++, ov)++; int a226 = 3; int b226 = (int)(i++, ov)++ + s;
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:23: error: reference to overloaded function could not be resolved; did you mean to call it?{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1073]]:78: note: possible target for call{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1074]]:35: note: possible target for call{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-4]]:34: error: redefinition of 'a226'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-5]]:5: note: previous definition is here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-6]]:66: error: reference to overloaded function could not be resolved; did you mean to call it?{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1078]]:78: note: possible target for call{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1079]]:35: note: possible target for call{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-9]]:72: error: invalid operands to binary expression ('int' and 'struct S'){{$}}
+int a227 = (int)(i, p)[1]; int a227 = 3; int b227 = (int)(i, p)[1] + s;
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:18: warning: left operand of comma operator has no effect{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:17: error: initializer element is not a compile-time constant{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:32: error: redefinition of 'a227'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-4]]:5: note: previous definition is here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-5]]:59: warning: left operand of comma operator has no effect{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-6]]:68: error: invalid operands to binary expression ('int' and 'struct S'){{$}}
+int a228 = (int)(i, f1)(1); int a228 = 3; int b228 = (int)(i, f1)(1) + s;
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:18: warning: left operand of comma operator has no effect{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:17: error: initializer element is not a compile-time constant{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:33: error: redefinition of 'a228'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-4]]:5: note: previous definition is here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-5]]:60: warning: left operand of comma operator has no effect{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-6]]:70: error: invalid operands to binary expression ('int' and 'struct S'){{$}}
+int a229 = (int)(i, f1)(s); int a229 = 3; int b229 = (int)(i, f1)(s) + s;
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:18: warning: left operand of comma operator has no effect{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:25: error: passing 'struct S' to parameter of incompatible type 'int'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:33: error: redefinition of 'a229'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-4]]:5: note: previous definition is here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-5]]:60: warning: left operand of comma operator has no effect{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-6]]:67: error: passing 'struct S' to parameter of incompatible type 'int'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-7]]:70: error: invalid operands to binary expression ('int' and 'struct S'){{$}}
+int a230 = (int)(i, s).a; int a230 = 3; int b230 = (int)(i, s).a + s;
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:18: warning: left operand of comma operator has no effect{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:24: error: initializer element is not a compile-time constant{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:31: error: redefinition of 'a230'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-4]]:5: note: previous definition is here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-5]]:58: warning: left operand of comma operator has no effect{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-6]]:66: error: invalid operands to binary expression ('int' and 'struct S'){{$}}
+int a231 = (int)(i, s).c; int a231 = 3; int b231 = (int)(i, s).c + s;
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:18: warning: left operand of comma operator has no effect{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:24: error: no member named 'c' in 'struct S'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:31: error: redefinition of 'a231'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-4]]:5: note: previous definition is here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-5]]:58: warning: left operand of comma operator has no effect{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-6]]:64: error: no member named 'c' in 'struct S'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-7]]:66: error: invalid operands to binary expression ('int' and 'struct S'){{$}}
+int a232 = (int)(i, 1)++; int a232 = 3; int b232 = (int)(i, 1)++ + s;
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:18: warning: left operand of comma operator has no effect{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:23: error: expression is not assignable{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:31: error: redefinition of 'a232'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-4]]:5: note: previous definition is here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-5]]:58: warning: left operand of comma operator has no effect{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-6]]:63: error: expression is not assignable{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-7]]:66: error: invalid operands to binary expression ('int' and 'struct S'){{$}}
+int a233 = (int)(1, nope)[1]; int a233 = 3; int b233 = (int)(1, nope)[1] + s;
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:21: error: use of undeclared identifier 'nope'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:65: error: use of undeclared identifier 'nope'{{$}}
+int a234 = (int)(1, nope)(1); int a234 = 3; int b234 = (int)(1, nope)(1) + s;
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:21: error: use of undeclared identifier 'nope'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:65: error: use of undeclared identifier 'nope'{{$}}
+int a235 = (int)(1, nope).a; int a235 = 3; int b235 = (int)(1, nope).a + s;
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:21: error: use of undeclared identifier 'nope'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:64: error: use of undeclared identifier 'nope'{{$}}
+int a236 = (int[-1])(1, 2); int a236 = 3; int b236 = (int[-1])(1, 2) + s;
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:17: error: array size is negative{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:59: error: array size is negative{{$}}
+int a237 = (struct S)(1, 2); int a237 = 3; int b237 = (struct S)(1, 2) + s;
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:23: warning: left operand of comma operator has no effect{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:12: error: used type 'struct S' where arithmetic or pointer type is required{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:66: warning: left operand of comma operator has no effect{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-4]]:55: error: used type 'struct S' where arithmetic or pointer type is required{{$}}
+// Nothing is said of the value of a recovery expression that a comma operator drops.
+int a238 = (ov(s), 1); int a238 = 3; int b238 = (ov(s), 1) + s;
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:13: error: no matching function for call to 'ov'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1146]]:35: note: candidate function not viable: no known conversion from 'struct S' to 'int' for 1st argument{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1147]]:78: note: candidate function not viable: no known conversion from 'struct S' to 'int *' for 1st argument; take the address of the argument with &{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-4]]:28: error: redefinition of 'a238'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-5]]:5: note: previous definition is here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-6]]:50: error: no matching function for call to 'ov'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1151]]:35: note: candidate function not viable: no known conversion from 'struct S' to 'int' for 1st argument{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1152]]:78: note: candidate function not viable: no known conversion from 'struct S' to 'int *' for 1st argument; take the address of the argument with &{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-9]]:60: error: invalid operands to binary expression ('int' and 'struct S'){{$}}
+int a239 = (1 = 2, 1); int a239 = 3; int b239 = (1 = 2, 1) + s;
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:15: error: expression is not assignable{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:28: error: redefinition of 'a239'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:5: note: previous definition is here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-4]]:52: error: expression is not assignable{{$}}
+int a240 = (i, 1); int a240 = 3; int b240 = (i, 1) + s;
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:13: warning: left operand of comma operator has no effect{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:14: error: initializer element is not a compile-time constant{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:24: error: redefinition of 'a240'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-4]]:5: note: previous definition is here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-5]]:46: warning: left operand of comma operator has no effect{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-6]]:52: error: invalid operands to binary expression ('int' and 'struct S'){{$}}
+// A type name with an error in a bound leaves a recovery expression, but not if there is another
+// error in it.
+int a241 = sizeof(int[-s][s]); int a241 = 3; int b241 = sizeof(int[-s][s]) + s;
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:23: error: invalid argument type 'struct S' to unary expression{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:27: error: size of array has non-integer type 'struct S'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:68: error: invalid argument type 'struct S' to unary expression{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-4]]:72: error: size of array has non-integer type 'struct S'{{$}}
+int a242 = sizeof(int[-1][-s]); int a242 = 3; int b242 = sizeof(int[-1][-s]) + s;
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:27: error: invalid argument type 'struct S' to unary expression{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:23: error: array size is negative{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:73: error: invalid argument type 'struct S' to unary expression{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-4]]:69: error: array size is negative{{$}}
+int a243 = (int[-s][s])1; int a243 = 3; int b243 = (int[-s][s])1 + s;
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:17: error: invalid argument type 'struct S' to unary expression{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:21: error: size of array has non-integer type 'struct S'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:57: error: invalid argument type 'struct S' to unary expression{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-4]]:61: error: size of array has non-integer type 'struct S'{{$}}
+int a244 = sizeof(_Atomic(int[-s])[-s]); int a244 = 3; int b244 = sizeof(_Atomic(int[-s])[-s]) + s;
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:31: error: invalid argument type 'struct S' to unary expression{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:36: error: invalid argument type 'struct S' to unary expression{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:86: error: invalid argument type 'struct S' to unary expression{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-4]]:91: error: invalid argument type 'struct S' to unary expression{{$}}
 // An undeclared identifier in each constant expression, bare, in brackets, in an operator and in
 // a call: one error, and what follows is parsed.
 _Static_assert(nope, ""); int c1 = -s;
@@ -1348,4 +1574,58 @@ int c25[4] = {[nope ... 2] = 1, [1 ... nope] = 1, [nope ... nope2] = 2, -s};
 // CHECK-NEXT: {{^}}b206: <recovery-expr>(*"", s){{$}}
 // CHECK-NEXT: {{^}}a207: f1(p){{$}}
 // CHECK-NEXT: {{^}}b207: <recovery-expr>(f1(p), s){{$}}
+// CHECK-NEXT: {{^}}a208: (int)(i , 1){{$}}
+// CHECK-NEXT: {{^}}b208: <recovery-expr>((int)(i , 1), s){{$}}
+// CHECK-NEXT: {{^}}a209: (int)(i , i++ , 2){{$}}
+// CHECK-NEXT: {{^}}b209: <recovery-expr>((int)(i , i++ , 2), s){{$}}
+// CHECK-NEXT: {{^}}a210: (int)(i , <recovery-expr>(1, 2)){{$}}
+// CHECK-NEXT: {{^}}b210: <recovery-expr>((int)(i , <recovery-expr>(1, 2)), s){{$}}
+// CHECK-NEXT: {{^}}a211: (int)(<recovery-expr>(1, 2) , i){{$}}
+// CHECK-NEXT: {{^}}b211: <recovery-expr>((int)(<recovery-expr>(1, 2) , i), s){{$}}
+// CHECK-NEXT: {{^}}a212: 3{{$}}
+// CHECK-NEXT: {{^}}a213: 3{{$}}
+// CHECK-NEXT: {{^}}a214: 3{{$}}
+// CHECK-NEXT: {{^}}a215: 3{{$}}
+// CHECK-NEXT: {{^}}a216: 3{{$}}
+// CHECK-NEXT: {{^}}a217: (int)(<recovery-expr>(ov, s) , 1){{$}}
+// CHECK-NEXT: {{^}}b217: <recovery-expr>((int)(<recovery-expr>(ov, s) , 1), s){{$}}
+// CHECK-NEXT: {{^}}a218: 3{{$}}
+// CHECK-NEXT: {{^}}a219: 3{{$}}
+// CHECK-NEXT: {{^}}a220: 3{{$}}
+// CHECK-NEXT: {{^}}a221: 3{{$}}
+// CHECK-NEXT: {{^}}a222: 3{{$}}
+// CHECK-NEXT: {{^}}a223: 3{{$}}
+// CHECK-NEXT: {{^}}a224: (int)<recovery-expr>(i++, ov)(1){{$}}
+// CHECK-NEXT: {{^}}b224: <recovery-expr>((int)<recovery-expr>(i++, ov)(1), s){{$}}
+// CHECK-NEXT: {{^}}a225: (int)<recovery-expr>(i++, ov).a{{$}}
+// CHECK-NEXT: {{^}}b225: <recovery-expr>((int)<recovery-expr>(i++, ov).a, s){{$}}
+// CHECK-NEXT: {{^}}a226: (int)<recovery-expr>(i++, ov)++{{$}}
+// CHECK-NEXT: {{^}}b226: <recovery-expr>((int)<recovery-expr>(i++, ov)++, s){{$}}
+// CHECK-NEXT: {{^}}a227: (int)(i , p)[1]{{$}}
+// CHECK-NEXT: {{^}}b227: <recovery-expr>((int)(i , p)[1], s){{$}}
+// CHECK-NEXT: {{^}}a228: (int)(i , f1)(1){{$}}
+// CHECK-NEXT: {{^}}b228: <recovery-expr>((int)(i , f1)(1), s){{$}}
+// CHECK-NEXT: {{^}}a229: (int)<recovery-expr>((i , f1), s){{$}}
+// CHECK-NEXT: {{^}}b229: <recovery-expr>((int)<recovery-expr>((i , f1), s), s){{$}}
+// CHECK-NEXT: {{^}}a230: (int)(i , s).a{{$}}
+// CHECK-NEXT: {{^}}b230: <recovery-expr>((int)(i , s).a, s){{$}}
+// CHECK-NEXT: {{^}}a231: (int)<recovery-expr>((i , s)){{$}}
+// CHECK-NEXT: {{^}}b231: <recovery-expr>((int)<recovery-expr>((i , s)), s){{$}}
+// CHECK-NEXT: {{^}}a232: (int)<recovery-expr>((i , 1)){{$}}
+// CHECK-NEXT: {{^}}b232: <recovery-expr>((int)<recovery-expr>((i , 1)), s){{$}}
+// CHECK-NEXT: {{^}}a233: 3{{$}}
+// CHECK-NEXT: {{^}}a234: 3{{$}}
+// CHECK-NEXT: {{^}}a235: 3{{$}}
+// CHECK-NEXT: {{^}}a236: 3{{$}}
+// CHECK-NEXT: {{^}}a237: 3{{$}}
+// CHECK-NEXT: {{^}}a238: (<recovery-expr>(ov, s) , 1){{$}}
+// CHECK-NEXT: {{^}}b238: <recovery-expr>((<recovery-expr>(ov, s) , 1), s){{$}}
+// CHECK-NEXT: {{^}}a239: (<recovery-expr>(1, 2) , 1){{$}}
+// CHECK-NEXT: {{^}}b239: (<recovery-expr>(1, 2) , 1) + s{{$}}
+// CHECK-NEXT: {{^}}a240: (i , 1){{$}}
+// CHECK-NEXT: {{^}}b240: <recovery-expr>((i , 1), s){{$}}
+// CHECK-NEXT: {{^}}a241: 3{{$}}
+// CHECK-NEXT: {{^}}a242: 3{{$}}
+// CHECK-NEXT: {{^}}a243: 3{{$}}
+// CHECK-NEXT: {{^}}a244: 3{{$}}
 // CHECK-NEXT: {{^}}END{{$}}

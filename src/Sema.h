@@ -496,9 +496,10 @@ typedef struct DeclSpec {
   bool isOperand;
   /// Whether an error made the declaration invalid (an unknown type name, an unsupported type).
   bool invalid;
-  /// Whether the type specifier is a `__typeof__` that gives no type for an error in its
-  /// expression, parsed whole: \c invalid, but not an error of the parse. Set by the parser.
-  bool typeofHasError;
+  /// Whether the type specifier is a `__typeof__` or an `_Atomic( )` that was parsed whole and
+  /// gives no type for an error in its expression or in a bound: \c invalid, but not an error of
+  /// the parse, nor a type specifier with an error in Clang. Set by the parser.
+  bool typeHasError;
 } DeclSpec;
 
 /// Start the specifiers of a declaration: none yet.
@@ -733,8 +734,8 @@ typedef struct Declarator {
   /// declaration it makes is invalid, and so is every later declarator of its declaration, which
   /// Clang does not declare.
   bool invalid;
-  /// Whether a bound has no value because of an error in it, which makes the declarator invalid
-  /// too: nothing is reported of its type (set by sema).
+  /// Whether a bound has no value because of an error in it, and nothing else is wrong with the
+  /// declarator, which this makes invalid too: nothing is reported of its type (set by sema).
   bool boundHasError;
   /// Whether an error made only the declaration of the declarator invalid, not the declarators
   /// after it: an invalid parameter of the function it declares, a variably modified type at file

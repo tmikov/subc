@@ -108,7 +108,7 @@ static TypeNameResult parseTypeName(Parser *p, QualType *type, bool operand);
 /// being `_Alignas`. The alignment of a type is taken when it is complete; an expression is
 /// evaluated for each declaration (see Sema_declSpecAlignAs()). Without its `(`, Clang's
 /// `expected '('` at the end of `_Alignas`, and the specifier is dropped, as it is when nothing is
-/// left of the expression.
+/// left of the expression; the `)` is wanted all the same.
 ///
 /// \param p The parser.
 /// \param ds The specifiers.
@@ -131,14 +131,25 @@ static COMPILER_NEVER_INLINE void parseAlignAs(Parser *p, DeclSpec *ds) {
   } else {
     e = Parser_parseConstantExpression(p);
     if (!e) {
-      Parser_skipUntil(p, TOK_RPAREN, 0, PARSER_SKIP_STOP_AT_SEMI);
-      Parser_abandonBracket(p, &br);
+      Parser_skipUntil(p, TOK_RPAREN, 0, PARSER_SKIP_STOP_AT_SEMI | PARSER_SKIP_STOP_BEFORE_MATCH);
+      Parser_closeBracket(p, &br);
       return;
     }
   }
   Parser_closeBracket(p, &br);
   range.end = p->prevEnd_;
   Sema_declSpecAlignAs(p->sema_, ds, e, isType, typeAlign, range);
+}
+
+/// Record a type specifier that depends on an error (see DeclSpec::typeHasError).
+///
+/// \param p The parser.
+/// \param ds The specifiers.
+/// \param range The specifier.
+static void declSpecTypeWithError(Parser *p, DeclSpec *ds, SMRange range) {
+  if (!ds->invalid)
+    ds->typeHasError = true;
+  Sema_declSpecType(p->sema_, ds, TST_ERROR, (QualType){NULL, 0}, range);
 }
 
 /// Parse `_Atomic ( type-name )` (C11 6.7.2.4), the current token being the `_Atomic` and the next
@@ -169,7 +180,7 @@ static COMPILER_NEVER_INLINE void parseAtomicSpecifier(Parser *p, DeclSpec *ds) 
   range.end = p->prevEnd_;
   if (result == TYPE_NAME_UNKNOWN) {
     // The declaration is invalid, as one of Clang's type is.
-    Sema_declSpecType(p->sema_, ds, TST_ERROR, (QualType){NULL, 0}, range);
+    declSpecTypeWithError(p, ds, range);
     return;
   }
   Sema_declSpecType(p->sema_, ds, TST_ATOMIC, t, range);
@@ -177,8 +188,7 @@ static COMPILER_NEVER_INLINE void parseAtomicSpecifier(Parser *p, DeclSpec *ds) 
   ds->valueLoc = valueLoc;
 }
 
-/// Record the type specifier `__typeof__ ( expression )`: without a type, an error, as Clang's is
-/// also where nothing is reported.
+/// Record the type specifier `__typeof__ ( expression )`.
 ///
 /// \param p The parser.
 /// \param ds The specifiers.
@@ -186,9 +196,10 @@ static COMPILER_NEVER_INLINE void parseAtomicSpecifier(Parser *p, DeclSpec *ds) 
 /// \param type Its type, or a NULL type.
 /// \param range The specifier.
 static void declSpecTypeof(Parser *p, DeclSpec *ds, const Expr *e, QualType type, SMRange range) {
-  if (!type.type && !ds->invalid && Expr_hasFlag(e, EXPR_FLAG_HAS_ERROR))
-    ds->typeofHasError = true;
-  Sema_declSpecType(p->sema_, ds, type.type ? TST_TYPEOF : TST_ERROR, type, range);
+  if (!type.type && Expr_hasFlag(e, EXPR_FLAG_HAS_ERROR))
+    declSpecTypeWithError(p, ds, range);
+  else
+    Sema_declSpecType(p->sema_, ds, type.type ? TST_TYPEOF : TST_ERROR, type, range);
 }
 
 /// Parse `__typeof__ ( type-name )` or `__typeof__ ( expression )`, the current token being
@@ -231,7 +242,8 @@ static COMPILER_NEVER_INLINE void parseTypeof(Parser *p, DeclSpec *ds) {
   Parser_beginTypeName(p, tn);
   Parser_setColonTaken(p, colonTaken);
   Parser_closeBracket(p, &br);
-  bool ok = Parser_endTypeName(p, tn, &t) == TYPE_NAME_VALID;
+  TypeNameResult result = Parser_endTypeName(p, tn, &t);
+  bool ok = result == TYPE_NAME_VALID;
   FixedSizePool_free(&p->frames_, tn);
   // `(T) {`: Clang takes the operand for a compound literal, an expression not evaluated,
   // without the postfix operators after it.
@@ -245,6 +257,10 @@ static COMPILER_NEVER_INLINE void parseTypeof(Parser *p, DeclSpec *ds) {
     return;
   }
   range.end = p->prevEnd_;
+  if (result == TYPE_NAME_UNKNOWN) {
+    declSpecTypeWithError(p, ds, range);
+    return;
+  }
   if (ok)
     t = TypeTable_typeof(p->sema_->types, t);
   Sema_declSpecType(p->sema_, ds, ok ? TST_TYPEOF : TST_ERROR, t, range);
@@ -824,7 +840,7 @@ void Parser_beginOperandTypeName(Parser *p, ParsedTypeName *tn) {
 TypeNameResult Parser_endTypeName(Parser *p, ParsedTypeName *tn, QualType *type) {
   DeclSpec *ds = &tn->ds;
   Declarator *d = &tn->d;
-  bool malformed = (ds->invalid && !ds->typeofHasError) || d->invalid;
+  bool malformed = (ds->invalid && !ds->typeHasError) || d->invalid;
   Parser_finishDeclarator(p, d, tn->base);
   QualType base = Sema_declSpecToType(p->sema_, ds, d->nameRange.start, &d->invalid);
   *type = Sema_typeForDeclarator(p->sema_, base, d);
@@ -834,7 +850,7 @@ TypeNameResult Parser_endTypeName(Parser *p, ParsedTypeName *tn, QualType *type)
   bool rejected = AttrList_hasRejected(&ds->attrs) || AttrList_hasRejected(&d->chunkAttrs);
   if (malformed)
     return TYPE_NAME_MALFORMED;
-  if (d->boundHasError)
+  if (d->boundHasError && !ds->invalid)
     return TYPE_NAME_UNKNOWN;
   return ds->invalid || d->invalid || rejected ? TYPE_NAME_INVALID : TYPE_NAME_VALID;
 }

@@ -491,6 +491,7 @@ static void testDiagnostics(void) {
       {"1 ? 2 3", 0, "error 1:7 expected ':' / note 1:3 to match this '?'"},
       {"(float)1", 0, ""},
       {"\"s\"", 0, ""},
+      {"(void)(1, 2)", 0, "warning 1:8 left operand of comma operator has no effect"},
   };
   for (size_t i = 0; i < sizeof(rows) / sizeof(rows[0]); ++i) {
     ParserFixture f;
@@ -499,67 +500,102 @@ static void testDiagnostics(void) {
   }
 }
 
-/// The errors of the operands of `&`, `*`, `++`, `--`, the postfix operators, the assignments
-/// and the builtins, each reported once, the rest of the expression parsed without another
-/// diagnostic; and a compound literal, which subc does not support yet, reported once at its
-/// start and skipped as a unit.
+/// An expression with an error in it, its diagnostics, and what is left of it.
+typedef struct ErrorRow {
+  /// The expression.
+  const char *src;
+  /// Its diagnostics.
+  const char *diags;
+  /// The text of the expression that is left (see Expr_print()), or NULL for nothing.
+  const char *text;
+} ErrorRow;
+
+/// The errors of the operands of `&`, `*`, `++`, `--`, the postfix operators, the assignments, the
+/// builtins and the compound literals: each is reported once, the rest of the expression is parsed
+/// without another diagnostic, and a recovery expression is left, or nothing.
 static void testOperandErrors(void) {
-  static const DiagRow rows[] = {
-      {"&1", 0, "error 1:1 cannot take the address of an rvalue of type 'int'"},
-      {"*&1 + 2", 0, "error 1:2 cannot take the address of an rvalue of type 'int'"},
-      {"++1", 0, "error 1:1 expression is not assignable"},
-      {"--1 * 2", 0, "error 1:1 expression is not assignable"},
-      {"1++ + 2", 0, "error 1:2 expression is not assignable"},
-      {"1-- - 2", 0, "error 1:2 expression is not assignable"},
-      {"1[2]", 0, "error 1:2 subscripted value is not an array, pointer, or vector"},
+  static const ErrorRow rows[] = {
+      {"&1", "error 1:1 cannot take the address of an rvalue of type 'int'", "<recovery-expr>(1)"},
+      {"*&1 + 2",
+       "error 1:2 cannot take the address of an rvalue of type 'int'",
+       "*<recovery-expr>(1) + 2"},
+      {"++1", "error 1:1 expression is not assignable", "<recovery-expr>(1)"},
+      {"--1 * 2", "error 1:1 expression is not assignable", "<recovery-expr>(1) * 2"},
+      {"1++ + 2", "error 1:2 expression is not assignable", "<recovery-expr>(1) + 2"},
+      {"1-- - 2", "error 1:2 expression is not assignable", "<recovery-expr>(1) - 2"},
+      {"1[2]", "error 1:2 subscripted value is not an array, pointer, or vector", NULL},
       {"1(2, 3)[4].m->n++",
-       0,
-       "error 1:2 called object type 'int' is not a function or function pointer"},
-      {"1 . m", 0, "error 1:3 member reference base type 'int' is not a structure or union"},
-      {"2 + 1->m", 0, "error 1:8 member reference type 'int' is not a pointer"},
+       "error 1:2 called object type 'int' is not a function or function pointer",
+       "<recovery-expr>(1, 2, 3)[4].m->n++"},
+      {"1 . m",
+       "error 1:3 member reference base type 'int' is not a structure or union",
+       "<recovery-expr>(1)"},
+      {"2 + 1->m",
+       "error 1:8 member reference type 'int' is not a pointer",
+       "2 + <recovery-expr>(1)"},
       {"__builtin_offsetof(int, m)",
-       0,
-       "error 1:1 offsetof requires struct, union, or class type, 'int' invalid"},
+       "error 1:1 offsetof requires struct, union, or class type, 'int' invalid",
+       NULL},
       {"__builtin_va_arg(1, int)",
-       0,
-       "error 1:18 first argument to 'va_arg' is of type 'int' and not 'va_list'"},
-      {"__builtin_foo", 0, "error 1:1 use of undeclared identifier '__builtin_foo'"},
-      {"({ 1; 2; })", 0, "error 1:1 statement expression not allowed at file scope"},
-      {"(void)(1, 2)", 0, "warning 1:8 left operand of comma operator has no effect"},
-      {"1 = 2", 0, "error 1:3 expression is not assignable"},
-      {"1 += 2 = 3, 4", 0, "error 1:8 expression is not assignable"},
-      {"(1 + 2) <<= 3", 0, "error 1:9 expression is not assignable"},
-      {"1 ? 2 : 3 = 4", 0, "error 1:11 expression is not assignable"},
-      {"1 ? 2 = 3 : 4", 0, "error 1:7 expression is not assignable"},
-      {"1 ? &1 : 2", 0, "error 1:5 cannot take the address of an rvalue of type 'int'"},
-      {"(1 ? 2 : &3) + 4", 0, "error 1:10 cannot take the address of an rvalue of type 'int'"},
-      {"&(1 + (2)) + 3", 0, "error 1:1 cannot take the address of an rvalue of type 'int'"},
-      {"sizeof(1 ? &1 : 2)", 0, "error 1:12 cannot take the address of an rvalue of type 'int'"},
-      {"&((((1))))", 0, "error 1:1 cannot take the address of an rvalue of type 'int'"},
-      {"y[1] + 2", 0, "error 1:1 use of undeclared identifier 'y'"},
-      {"y++ ? 1 : 2", 0, "error 1:1 use of undeclared identifier 'y'"},
+       "error 1:18 first argument to 'va_arg' is of type 'int' and not 'va_list'",
+       NULL},
+      {"__builtin_foo",
+       "error 1:1 use of undeclared identifier '__builtin_foo'",
+       "<recovery-expr>()"},
+      {"({ 1; 2; })", "error 1:1 statement expression not allowed at file scope", NULL},
+      {"1 = 2", "error 1:3 expression is not assignable", "<recovery-expr>(1, 2)"},
+      {"1 += 2 = 3, 4", "error 1:8 expression is not assignable", "1 += <recovery-expr>(2, 3) , 4"},
+      {"(1 + 2) <<= 3", "error 1:9 expression is not assignable", "<recovery-expr>((1 + 2), 3)"},
+      {"1 ? 2 : 3 = 4", "error 1:11 expression is not assignable", "<recovery-expr>(1 ? 2 : 3, 4)"},
+      {"1 ? 2 = 3 : 4", "error 1:7 expression is not assignable", "1 ? <recovery-expr>(2, 3) : 4"},
+      {"1 ? &1 : 2",
+       "error 1:5 cannot take the address of an rvalue of type 'int'",
+       "1 ? <recovery-expr>(1) : 2"},
+      {"(1 ? 2 : &3) + 4",
+       "error 1:10 cannot take the address of an rvalue of type 'int'",
+       "(1 ? 2 : <recovery-expr>(3)) + 4"},
+      {"&(1 + (2)) + 3",
+       "error 1:1 cannot take the address of an rvalue of type 'int'",
+       "<recovery-expr>((1 + (2))) + 3"},
+      {"sizeof(1 ? &1 : 2)",
+       "error 1:12 cannot take the address of an rvalue of type 'int'",
+       "sizeof (1 ? <recovery-expr>(1) : 2)"},
+      {"&((((1))))",
+       "error 1:1 cannot take the address of an rvalue of type 'int'",
+       "<recovery-expr>(((((1)))))"},
+      {"y[1] + 2", "error 1:1 use of undeclared identifier 'y'", NULL},
+      {"y++ ? 1 : 2", "error 1:1 use of undeclared identifier 'y'", "<recovery-expr>()++ ? 1 : 2"},
       {"y.m->n + z",
-       0,
        "error 1:1 use of undeclared identifier 'y' / error 1:10 use of undeclared "
-       "identifier 'z'"},
-      {"y = 1", 0, "error 1:1 use of undeclared identifier 'y'"},
+       "identifier 'z'",
+       "<recovery-expr>().m->n + <recovery-expr>()"},
+      {"y = 1", "error 1:1 use of undeclared identifier 'y'", "<recovery-expr>() = 1"},
       {"(1 = 2, y)",
-       0,
-       "error 1:4 expression is not assignable / error 1:9 use of undeclared identifier 'y'"},
+       "error 1:4 expression is not assignable / error 1:9 use of undeclared identifier 'y'",
+       NULL},
       {"(int){.m = 1}",
-       0,
-       "error 1:1 initialization of non-aggregate type 'int' with a designated initializer list"},
+       "error 1:1 initialization of non-aggregate type 'int' with a designated initializer list",
+       NULL},
       {"(int[2]){[2] = 1}[0] + 2",
-       0,
-       "error 1:11 array designator index (2) exceeds array bounds (2)"},
-      {"sizeof (void){0}", 0, "error 1:8 variable has incomplete type 'void'"},
+       "error 1:11 array designator index (2) exceeds array bounds (2)",
+       NULL},
+      {"sizeof (void){0}", "error 1:8 variable has incomplete type 'void'", NULL},
   };
   for (size_t i = 0; i < sizeof(rows) / sizeof(rows[0]); ++i) {
+    const ErrorRow *row = &rows[i];
     ParserFixture f;
-    Expr *e = ParserFixture_parseExprIn(
-        &f, "x86_64-linux-gnu", rows[i].src, rows[i].flags, rows[i].diags);
-    if (rows[i].diags[0] == 'e')
-      TEST_ASSERT(!e || Expr_hasFlag(e, EXPR_FLAG_HAS_ERROR), "nothing, or the error is in it");
+    Expr *e = ParserFixture_parseExprIn(&f, "x86_64-linux-gnu", row->src, 0, row->diags);
+    TEST_ASSERT((e != NULL) == (row->text != NULL), "an expression or nothing");
+    if (e) {
+      TEST_ASSERT(Expr_hasFlag(e, EXPR_FLAG_HAS_ERROR), "the error is in it");
+      StringBuffer text;
+      StringBuffer_init(&text);
+      Expr_print(e, &f.types, false, &text);
+      if (strcmp(text.data, row->text) != 0)
+        printf("  text '%s', expected '%s'\n", text.data, row->text);
+      TEST_ASSERT(strcmp(text.data, row->text) == 0, "the text");
+      StringBuffer_done(&text);
+    }
     ParserFixture_done(&f);
   }
   // A bracket is matched as the parser matches it. The declarations are kept, invalid where

@@ -522,4 +522,19 @@ Expr *Parser_parseParenExpression(Parser *p);
 /// \return the expression, or NULL if nothing is left of it.
 Expr *Parser_parsePostfixOperators(Parser *p, Expr *e, size_t open);
 
+/// Parse the parentheses right after the type name of a cast, the current token being their `(`,
+/// and the postfix operators after them. Clang parses them as a list of expressions (its
+/// ParenListExpr), and so does this: every comma is taken, the first expression of which nothing
+/// is left ends the list, the rest skipped to the `)`, and the postfix operators are then not
+/// parsed. The comma operators are made after the `)`, once the operator that follows is parsed:
+/// see Sema_actOnParenList(). A statement expression is as in Parser_parseParenExpression().
+///
+/// The undeclared identifiers in the list are left for the cast to take (see
+/// Sema_closeUndeclared()).
+///
+/// \param p The parser.
+/// \param typeOk Whether the cast makes something of the operand: its type is not invalid.
+/// \return the expression, or NULL if nothing is left of it, or the cast makes nothing of it.
+Expr *Parser_parseCastOperand(Parser *p, bool typeOk);
+
 #endif // PARSERINTERNAL_H

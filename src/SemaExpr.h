@@ -357,6 +357,16 @@ QualType Sema_actOnTypeofExpr(Sema *s, Expr *e, SMLoc lparenLoc);
 /// \return the node, or NULL.
 Expr *Sema_actOnParen(Sema *s, Expr *sub, SMRange range);
 
+/// The parenthesized expressions right after a cast, `(T)(a, b)`, which Clang parses as a list: the
+/// parenthesized expression whose comma operators, all at the `(`, are made of them here.
+///
+/// \param s The state (must not be NULL).
+/// \param items The expressions, none NULL.
+/// \param count Their number, not 0.
+/// \param range From the `(` to past the `)`.
+/// \return the node; NULL after an error in a comma operator.
+Expr *Sema_actOnParenList(Sema *s, Expr *const *items, size_t count, SMRange range);
+
 /// A prefix operator: `+` and `-` take an arithmetic operand, `~` an integer (or complex) one,
 /// promoted (C11 6.5.3.3), and have its promoted type; `!` takes a scalar operand with its
 /// default conversions only, as Clang does, and has the type `int`; `__extension__` has its

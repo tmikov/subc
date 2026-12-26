@@ -823,6 +823,24 @@ Expr *Sema_uncheckedInitList(Sema *s, const InitList *list);
 /// \return a recovery expression (see Sema_recoveryExpr()) over them, from the first to the last.
 Expr *Sema_recoveryOver(Sema *s, Expr *const *operands, size_t count);
 
+/// What stands for a call after an error in it.
+///
+/// \param s The state.
+/// \param callee The callee as written.
+/// \param args The arguments as written, copied.
+/// \param count Their number.
+/// \param rparen The `)`.
+/// \param type The type the call has all the same, or a NULL type if it is not known.
+/// \return a recovery expression over the callee and the arguments: an rvalue of \p type, if there
+///   is one (see Sema_recoveryExpr() for the others).
+Expr *Sema_recoveryCall(
+    Sema *s,
+    Expr *callee,
+    Expr *const *args,
+    unsigned count,
+    SMRange rparen,
+    QualType type);
+
 // ---------------------------------------------------------------------------------------------
 // The other files of expressions
 

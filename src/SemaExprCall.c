@@ -1000,20 +1000,5 @@ Expr *Sema_actOnCall(
   }
   QualType type = {NULL, 0};
   Expr *e = checkedCall(s, callee, lparenLoc, converted, count, rparen, &type);
-  if (e)
-    return e;
-  // The callee and the arguments as written.
-  Expr **subs = xmalloc((1 + (size_t)count) * sizeof(Expr *));
-  subs[0] = callee;
-  for (unsigned i = 0; i < count; ++i)
-    subs[1 + i] = args[i];
-  SMRange range = {callee->range.start, rparen.end};
-  e = Sema_recoveryExpr(s, range, range.start, subs, 1 + (size_t)count);
-  free(subs);
-  if (type.type) {
-    e->type = type;
-    e->category = VALUE_RVALUE;
-    Sema_finishExpr(e);
-  }
-  return e;
+  return e ? e : Sema_recoveryCall(s, callee, args, count, rparen, type);
 }

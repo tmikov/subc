@@ -627,7 +627,7 @@ void Sema_actOnNoDeclarators(Sema *s, const DeclSpec *ds) {
       !((ds->type == TST_STRUCT || ds->type == TST_UNION) && !ds->tagDecl->ident &&
         ds->tagDefinition && ds->storageClass != SC_TYPEDEF);
   // After a type specifier reported as an error, Clang says nothing more.
-  if (ds->type == TST_ERROR)
+  if (ds->type == TST_ERROR && !ds->typeHasError)
     return;
   if (!isTag || ds->storageClass == SC_TYPEDEF) {
     if (ds->storageClass == SC_TYPEDEF) {
