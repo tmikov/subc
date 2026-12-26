@@ -65,8 +65,9 @@ static Expr *unknownTypeNode(Parser *p, SMLoc start) {
 /// \param br The `(`.
 /// \return NULL, the expression.
 static Expr *skipToCloseParen(Parser *p, const ParserBracket *br) {
-  Parser_skipUntil(p, TOK_RPAREN, 0, PARSER_SKIP_STOP_AT_SEMI);
-  Parser_abandonBracket(p, br);
+  // The `)` that is found may be that of another bracket, still to be consumed then.
+  if (!Parser_skipUntil(p, TOK_RPAREN, 0, PARSER_SKIP_STOP_AT_SEMI))
+    Parser_abandonBracket(p, br);
   return NULL;
 }
 
@@ -341,11 +342,10 @@ static COMPILER_NEVER_INLINE Expr *parseVaArg(Parser *p) {
   else
     name = parseTypeName(p, &type, &typeLoc, NULL);
   bool nothing = !list || leavesNothing(name);
-  if (nothing && Parser_kind(p) == TOK_RPAREN) {
-    // As in Clang, the `)` is what follows the expression then.
-    Parser_abandonBracket(p, &br);
+  // As in Clang, the `)` is what follows the expression then, and closes the bracket when it is
+  // consumed.
+  if (nothing && Parser_kind(p) == TOK_RPAREN)
     return NULL;
-  }
   if (!expectCloseParen(p, &br) || nothing)
     return NULL;
   if (name == TYPE_NAME_UNKNOWN)

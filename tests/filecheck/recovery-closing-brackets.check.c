@@ -493,439 +493,460 @@ int y85 = __builtin_va_arg(i[1] 3, int) + (3 = 4);
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-5]]:46: error: expression is not assignable{{$}}
 int bad85 = 1.0 + "";
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:17: error: invalid operands to binary expression ('double' and 'char[1]'){{$}}
+// (the parenthesis that `__builtin_va_arg` leaves, if nothing is left of it, closes its own)
+int y86 = (__builtin_va_arg(p, ) int) + (3 = 4);
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:32: error: expected a type{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:37: error: expected ';' after top level declarator{{$}}
+int bad86 = 1.0 + "";
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:17: error: invalid operands to binary expression ('double' and 'char[1]'){{$}}
+int y87 = (__builtin_va_arg(i[1], int)) + (3 = 4);
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:30: error: subscripted value is not an array, pointer, or vector{{$}}
+int bad87 = 1.0 + "";
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:17: error: invalid operands to binary expression ('double' and 'char[1]'){{$}}
+int y88 = f2(__builtin_va_arg(i[1], int), 1 = 2);
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:32: error: subscripted value is not an array, pointer, or vector{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:43: error: expected identifier or '('{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:42: error: expected ';' after top level declarator{{$}}
+int bad88 = 1.0 + "";
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:17: error: invalid operands to binary expression ('double' and 'char[1]'){{$}}
+int y89 = sizeof(enum { A189 = __builtin_va_arg(p, ) 3 ) });
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:52: error: expected a type{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:56: error: expected '}' or ','{{$}}
+int bad89 = 1.0 + "";
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:17: error: invalid operands to binary expression ('double' and 'char[1]'){{$}}
 // in the middle of a conditional operator.
-int y86 = i ? 1 = 2 3;
+int y90 = i ? 1 = 2 3;
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:17: error: expression is not assignable{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:21: error: expected ':'{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:13: note: to match this '?'{{$}}
-int bad86 = 1.0 + "";
+int bad90 = 1.0 + "";
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:17: error: invalid operands to binary expression ('double' and 'char[1]'){{$}}
-int y87 = i ? 1 = 2;
+int y91 = i ? 1 = 2;
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:17: error: expression is not assignable{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:20: error: expected ':'{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:13: note: to match this '?'{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-4]]:20: error: expected expression{{$}}
-int bad87 = 1.0 + "";
+int bad91 = 1.0 + "";
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:17: error: invalid operands to binary expression ('double' and 'char[1]'){{$}}
-int y88 = (i ? 1 = 2) + 3;
+int y92 = (i ? 1 = 2) + 3;
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:18: error: expression is not assignable{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:21: error: expected ':'{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:14: note: to match this '?'{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-4]]:21: error: expected expression{{$}}
-int bad88 = 1.0 + "";
+int bad92 = 1.0 + "";
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:17: error: invalid operands to binary expression ('double' and 'char[1]'){{$}}
-int y89 = i ? i[1] 3;
+int y93 = i ? i[1] 3;
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:16: error: subscripted value is not an array, pointer, or vector{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:20: error: expected ':'{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:13: note: to match this '?'{{$}}
-int bad89 = 1.0 + "";
+int bad93 = 1.0 + "";
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:17: error: invalid operands to binary expression ('double' and 'char[1]'){{$}}
-int y90 = i ? i[1];
+int y94 = i ? i[1];
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:16: error: subscripted value is not an array, pointer, or vector{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:19: error: expected ':'{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:13: note: to match this '?'{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-4]]:19: error: expected expression{{$}}
-int bad90 = 1.0 + "";
+int bad94 = 1.0 + "";
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:17: error: invalid operands to binary expression ('double' and 'char[1]'){{$}}
 // (The undeclared identifier comes last in Clang.)
-int y91 = i ? nope;
+int y95 = i ? nope;
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:15: error: use of undeclared identifier 'nope'{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:19: error: expected ':'{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:13: note: to match this '?'{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-4]]:19: error: expected expression{{$}}
-int bad91 = 1.0 + "";
+int bad95 = 1.0 + "";
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:17: error: invalid operands to binary expression ('double' and 'char[1]'){{$}}
 // Right after a cast, the parentheses hold a list of expressions: every comma is taken, what is
 // after the first expression of which nothing is left is skipped to the parenthesis, and only then
 // are the comma operators made, at the parenthesis that opens the list.
-int y92 = (int)(i, char);
+int y96 = (int)(i, char);
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:20: error: expected expression{{$}}
-int bad92 = 1.0 + "";
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:17: error: invalid operands to binary expression ('double' and 'char[1]'){{$}}
-int y93 = (int)(i, T);
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:20: error: unexpected type name 'T': expected expression{{$}}
-int bad93 = 1.0 + "";
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:17: error: invalid operands to binary expression ('double' and 'char[1]'){{$}}
-int y94 = (int)(char)(i, char);
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:26: error: expected expression{{$}}
-int bad94 = 1.0 + "";
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:17: error: invalid operands to binary expression ('double' and 'char[1]'){{$}}
-int y95 = (int)(i, char)[1];
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:20: error: expected expression{{$}}
-int bad95 = 1.0 + "";
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:17: error: invalid operands to binary expression ('double' and 'char[1]'){{$}}
-int y96 = (int)(i, 1;
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:21: error: expected ')'{{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:16: note: to match this '('{{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:17: warning: left operand of comma operator has no effect{{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-4]]:16: error: initializer element is not a compile-time constant{{$}}
 int bad96 = 1.0 + "";
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:17: error: invalid operands to binary expression ('double' and 'char[1]'){{$}}
-int y97 = (int)(i, 1 = 2;
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:22: error: expression is not assignable{{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:25: error: expected ')'{{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:16: note: to match this '('{{$}}
+int y97 = (int)(i, T);
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:20: error: unexpected type name 'T': expected expression{{$}}
 int bad97 = 1.0 + "";
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:17: error: invalid operands to binary expression ('double' and 'char[1]'){{$}}
-int y98 = (int)(i, i[1];
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:21: error: subscripted value is not an array, pointer, or vector{{$}}
+int y98 = (int)(char)(i, char);
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:26: error: expected expression{{$}}
 int bad98 = 1.0 + "";
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:17: error: invalid operands to binary expression ('double' and 'char[1]'){{$}}
-int y99 = (int)(i, 1 2) + (3 = 4);
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:22: error: expected ')'{{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:16: note: to match this '('{{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:17: warning: left operand of comma operator has no effect{{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-4]]:30: error: expression is not assignable{{$}}
+int y99 = (int)(i, char)[1];
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:20: error: expected expression{{$}}
 int bad99 = 1.0 + "";
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:17: error: invalid operands to binary expression ('double' and 'char[1]'){{$}}
-int y100 = (int)(i, j, 1 = 2, i + 1);
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:26: error: expression is not assignable{{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:18: warning: left operand of comma operator has no effect{{$}}
+int y100 = (int)(i, 1;
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:22: error: expected ')'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:17: note: to match this '('{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:18: warning: left operand of comma operator has no effect{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-4]]:17: error: initializer element is not a compile-time constant{{$}}
 int bad100 = 1.0 + "";
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:18: error: invalid operands to binary expression ('double' and 'char[1]'){{$}}
-int y101 = (int)(i[1], 1 = 2) + (3 = 4);
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:19: error: subscripted value is not an array, pointer, or vector{{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:36: error: expression is not assignable{{$}}
+int y101 = (int)(i, 1 = 2;
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:23: error: expression is not assignable{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:26: error: expected ')'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:17: note: to match this '('{{$}}
 int bad101 = 1.0 + "";
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:18: error: invalid operands to binary expression ('double' and 'char[1]'){{$}}
-int y102 = (int)(1 = 2, i[1], 3 = 4);
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:20: error: expression is not assignable{{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:26: error: subscripted value is not an array, pointer, or vector{{$}}
+int y102 = (int)(i, i[1];
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:22: error: subscripted value is not an array, pointer, or vector{{$}}
 int bad102 = 1.0 + "";
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:18: error: invalid operands to binary expression ('double' and 'char[1]'){{$}}
-int y103 = (int)();
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:18: error: expected expression{{$}}
+int y103 = (int)(i, 1 2) + (3 = 4);
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:23: error: expected ')'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:17: note: to match this '('{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:18: warning: left operand of comma operator has no effect{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-4]]:31: error: expression is not assignable{{$}}
 int bad103 = 1.0 + "";
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:18: error: invalid operands to binary expression ('double' and 'char[1]'){{$}}
-int y104 = (int)(, 1);
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:18: error: expected expression{{$}}
+int y104 = (int)(i, j, 1 = 2, i + 1);
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:26: error: expression is not assignable{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:18: warning: left operand of comma operator has no effect{{$}}
 int bad104 = 1.0 + "";
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:18: error: invalid operands to binary expression ('double' and 'char[1]'){{$}}
-int y105 = (int)(1, );
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:21: error: expected expression{{$}}
+int y105 = (int)(i[1], 1 = 2) + (3 = 4);
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:19: error: subscripted value is not an array, pointer, or vector{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:36: error: expression is not assignable{{$}}
 int bad105 = 1.0 + "";
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:18: error: invalid operands to binary expression ('double' and 'char[1]'){{$}}
-int y106 = (int)(1);
+int y106 = (int)(1 = 2, i[1], 3 = 4);
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:20: error: expression is not assignable{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:26: error: subscripted value is not an array, pointer, or vector{{$}}
 int bad106 = 1.0 + "";
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:18: error: invalid operands to binary expression ('double' and 'char[1]'){{$}}
-int y107 = (int)(i == 2 ? 1 : 3, 1 = 2);
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:36: error: expression is not assignable{{$}}
+int y107 = (int)();
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:18: error: expected expression{{$}}
 int bad107 = 1.0 + "";
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:18: error: invalid operands to binary expression ('double' and 'char[1]'){{$}}
-int y108 = (int)(i, (int)(j, char));
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:30: error: expected expression{{$}}
+int y108 = (int)(, 1);
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:18: error: expected expression{{$}}
 int bad108 = 1.0 + "";
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:18: error: invalid operands to binary expression ('double' and 'char[1]'){{$}}
-int y109 = (int)(i, {1});
+int y109 = (int)(1, );
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:21: error: expected expression{{$}}
 int bad109 = 1.0 + "";
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:18: error: invalid operands to binary expression ('double' and 'char[1]'){{$}}
-int y110 = (int)({ 1; })[1 = 2];
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:17: error: statement expression not allowed at file scope{{$}}
+int y110 = (int)(1);
 int bad110 = 1.0 + "";
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:18: error: invalid operands to binary expression ('double' and 'char[1]'){{$}}
-int y111 = f1((int)(i, char), 1 = 2);
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:24: error: expected expression{{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:33: error: expression is not assignable{{$}}
+int y111 = (int)(i == 2 ? 1 : 3, 1 = 2);
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:36: error: expression is not assignable{{$}}
 int bad111 = 1.0 + "";
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:18: error: invalid operands to binary expression ('double' and 'char[1]'){{$}}
-int y112 = _Generic(1, int: (int)(i, char));
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:38: error: expected expression{{$}}
+int y112 = (int)(i, (int)(j, char));
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:30: error: expected expression{{$}}
 int bad112 = 1.0 + "";
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:18: error: invalid operands to binary expression ('double' and 'char[1]'){{$}}
-int y113 = _Generic((int)(i, char), int: 1) + (3 = 4);
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:30: error: expected expression{{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:50: error: expression is not assignable{{$}}
+int y113 = (int)(i, {1});
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:21: error: expected expression{{$}}
 int bad113 = 1.0 + "";
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:18: error: invalid operands to binary expression ('double' and 'char[1]'){{$}}
-int y114 = __extension__ (int)(i, char);
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:35: error: expected expression{{$}}
+int y114 = (int)({ 1; })[1 = 2];
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:17: error: statement expression not allowed at file scope{{$}}
 int bad114 = 1.0 + "";
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:18: error: invalid operands to binary expression ('double' and 'char[1]'){{$}}
-int y115 = _Alignof (int)(i, char);
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:26: error: expression cannot be followed by a postfix '(' operator; add parentheses{{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:30: error: expected expression{{$}}
+int y115 = f1((int)(i, char), 1 = 2);
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:24: error: expected expression{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:33: error: expression is not assignable{{$}}
 int bad115 = 1.0 + "";
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:18: error: invalid operands to binary expression ('double' and 'char[1]'){{$}}
-int y116[] = {(int)(i, 1 };
+int y116 = _Generic(1, int: (int)(i, char));
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:38: error: expected expression{{$}}
+int bad116 = 1.0 + "";
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:18: error: invalid operands to binary expression ('double' and 'char[1]'){{$}}
+int y117 = _Generic((int)(i, char), int: 1) + (3 = 4);
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:30: error: expected expression{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:50: error: expression is not assignable{{$}}
+int bad117 = 1.0 + "";
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:18: error: invalid operands to binary expression ('double' and 'char[1]'){{$}}
+int y118 = __extension__ (int)(i, char);
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:35: error: expected expression{{$}}
+int bad118 = 1.0 + "";
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:18: error: invalid operands to binary expression ('double' and 'char[1]'){{$}}
+int y119 = _Alignof (int)(i, char);
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:26: error: expression cannot be followed by a postfix '(' operator; add parentheses{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:30: error: expected expression{{$}}
+int bad119 = 1.0 + "";
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:18: error: invalid operands to binary expression ('double' and 'char[1]'){{$}}
+int y120[] = {(int)(i, 1 };
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:26: error: expected ')'{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:20: note: to match this '('{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:21: warning: left operand of comma operator has no effect{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-4]]:20: error: initializer element is not a compile-time constant{{$}}
-int bad116 = 1.0 + "";
+int bad120 = 1.0 + "";
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:18: error: invalid operands to binary expression ('double' and 'char[1]'){{$}}
-int y117[] = {(int)(1 = 2, 3 };
+int y121[] = {(int)(1 = 2, 3 };
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:23: error: expression is not assignable{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:30: error: expected ')'{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:20: note: to match this '('{{$}}
-int bad117 = 1.0 + "";
+int bad121 = 1.0 + "";
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:18: error: invalid operands to binary expression ('double' and 'char[1]'){{$}}
-int y118[(int)(i, char)];
+int y122[(int)(i, char)];
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:19: error: expected expression{{$}}
-int bad118 = 1.0 + "";
+int bad122 = 1.0 + "";
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:18: error: invalid operands to binary expression ('double' and 'char[1]'){{$}}
-enum { A1119 = (int)(i, char), B1119 = 3 = 4 };
+enum { A1123 = (int)(i, char), B1123 = 3 = 4 };
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:25: error: expected expression{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:42: error: expected '}' or ','{{$}}
-int bad119 = 1.0 + "";
+int bad123 = 1.0 + "";
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:18: error: invalid operands to binary expression ('double' and 'char[1]'){{$}}
 _Static_assert((int)(1, 1), "");
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:22: warning: left operand of comma operator has no effect{{$}}
-int bad120 = 1.0 + "";
+int bad124 = 1.0 + "";
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:18: error: invalid operands to binary expression ('double' and 'char[1]'){{$}}
 // (An undeclared identifier among them: nothing is said of the commas, as nothing is left. It comes
 // last in Clang.)
-int y121 = (int)(1, 2, nope);
+int y125 = (int)(1, 2, nope);
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:24: error: use of undeclared identifier 'nope'{{$}}
-int bad121 = 1.0 + "";
+int bad125 = 1.0 + "";
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:18: error: invalid operands to binary expression ('double' and 'char[1]'){{$}}
-int y122 = (int)(1, nope, 3 = 4);
+int y126 = (int)(1, nope, 3 = 4);
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:21: error: use of undeclared identifier 'nope'{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:29: error: expression is not assignable{{$}}
-int bad122 = 1.0 + "";
+int bad126 = 1.0 + "";
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:18: error: invalid operands to binary expression ('double' and 'char[1]'){{$}}
-int y123 = (int)(1, nope, char);
+int y127 = (int)(1, nope, char);
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:21: error: use of undeclared identifier 'nope'{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:27: error: expected expression{{$}}
-int bad123 = 1.0 + "";
+int bad127 = 1.0 + "";
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:18: error: invalid operands to binary expression ('double' and 'char[1]'){{$}}
-int y124 = (int)(1, nope;
+int y128 = (int)(1, nope;
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:21: error: use of undeclared identifier 'nope'{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:25: error: expected ')'{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:17: note: to match this '('{{$}}
-int bad124 = 1.0 + "";
+int bad128 = 1.0 + "";
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:18: error: invalid operands to binary expression ('double' and 'char[1]'){{$}}
-int y125 = (int)(1, nope 2);
+int y129 = (int)(1, nope 2);
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:21: error: use of undeclared identifier 'nope'{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:26: error: expected ')'{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:17: note: to match this '('{{$}}
-int bad125 = 1.0 + "";
+int bad129 = 1.0 + "";
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:18: error: invalid operands to binary expression ('double' and 'char[1]'){{$}}
 // The postfix operators after the list are parsed if something is left of each expression, and
 // before the commas are made; nothing is said of these if nothing is left of the operator.
-int y126 = (int)(i, p)[1];
+int y130 = (int)(i, p)[1];
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:18: warning: left operand of comma operator has no effect{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:17: error: initializer element is not a compile-time constant{{$}}
-int bad126 = 1.0 + "";
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:18: error: invalid operands to binary expression ('double' and 'char[1]'){{$}}
-int y127 = (int)(i, p)[1 = 2];
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:26: error: expression is not assignable{{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:18: warning: left operand of comma operator has no effect{{$}}
-int bad127 = 1.0 + "";
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:18: error: invalid operands to binary expression ('double' and 'char[1]'){{$}}
-int y128 = (int)(i, p)[i[1]];
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:25: error: subscripted value is not an array, pointer, or vector{{$}}
-int bad128 = 1.0 + "";
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:18: error: invalid operands to binary expression ('double' and 'char[1]'){{$}}
-int y129 = (int)(i, p)[1;
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:25: error: expected ']'{{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:23: note: to match this '['{{$}}
-int bad129 = 1.0 + "";
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:18: error: invalid operands to binary expression ('double' and 'char[1]'){{$}}
-int y130 = (int)(i, f1)(1 = 2);
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:27: error: expression is not assignable{{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:18: warning: left operand of comma operator has no effect{{$}}
 int bad130 = 1.0 + "";
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:18: error: invalid operands to binary expression ('double' and 'char[1]'){{$}}
-int y131 = (int)(i, f1)(i[1]);
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:26: error: subscripted value is not an array, pointer, or vector{{$}}
+int y131 = (int)(i, p)[1 = 2];
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:26: error: expression is not assignable{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:18: warning: left operand of comma operator has no effect{{$}}
 int bad131 = 1.0 + "";
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:18: error: invalid operands to binary expression ('double' and 'char[1]'){{$}}
-int y132 = (int)(i, f1)(1;
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:26: error: expected ')'{{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:24: note: to match this '('{{$}}
+int y132 = (int)(i, p)[i[1]];
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:25: error: subscripted value is not an array, pointer, or vector{{$}}
 int bad132 = 1.0 + "";
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:18: error: invalid operands to binary expression ('double' and 'char[1]'){{$}}
-int y133 = (int)(i, s).a;
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:18: warning: left operand of comma operator has no effect{{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:24: error: initializer element is not a compile-time constant{{$}}
+int y133 = (int)(i, p)[1;
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:25: error: expected ']'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:23: note: to match this '['{{$}}
 int bad133 = 1.0 + "";
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:18: error: invalid operands to binary expression ('double' and 'char[1]'){{$}}
-int y134 = (int)(i, s).1;
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:18: warning: left operand of comma operator has no effect{{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:17: error: operand of type 'struct S' where arithmetic or pointer type is required{{$}}
+int y134 = (int)(i, f1)(1 = 2);
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:27: error: expression is not assignable{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:18: warning: left operand of comma operator has no effect{{$}}
 int bad134 = 1.0 + "";
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:18: error: invalid operands to binary expression ('double' and 'char[1]'){{$}}
-int y135 = (int)(i, j)++;
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:18: warning: left operand of comma operator has no effect{{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:23: error: expression is not assignable{{$}}
+int y135 = (int)(i, f1)(i[1]);
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:26: error: subscripted value is not an array, pointer, or vector{{$}}
 int bad135 = 1.0 + "";
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:18: error: invalid operands to binary expression ('double' and 'char[1]'){{$}}
-int y136 = (int)(i[1])[1 = 2];
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:19: error: subscripted value is not an array, pointer, or vector{{$}}
+int y136 = (int)(i, f1)(1;
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:26: error: expected ')'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:24: note: to match this '('{{$}}
 int bad136 = 1.0 + "";
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:18: error: invalid operands to binary expression ('double' and 'char[1]'){{$}}
-int y137 = (int)(i[1], 2)(1 = 2);
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:19: error: subscripted value is not an array, pointer, or vector{{$}}
+int y137 = (int)(i, s).a;
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:18: warning: left operand of comma operator has no effect{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:24: error: initializer element is not a compile-time constant{{$}}
 int bad137 = 1.0 + "";
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:18: error: invalid operands to binary expression ('double' and 'char[1]'){{$}}
-int y138 = (int)()[1 = 2];
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:18: error: expected expression{{$}}
+int y138 = (int)(i, s).1;
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:18: warning: left operand of comma operator has no effect{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:17: error: operand of type 'struct S' where arithmetic or pointer type is required{{$}}
 int bad138 = 1.0 + "";
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:18: error: invalid operands to binary expression ('double' and 'char[1]'){{$}}
-int y139 = (int)(1, nope)[1 = 2];
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:21: error: use of undeclared identifier 'nope'{{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:29: error: expression is not assignable{{$}}
+int y139 = (int)(i, j)++;
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:18: warning: left operand of comma operator has no effect{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:23: error: expression is not assignable{{$}}
 int bad139 = 1.0 + "";
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:18: error: invalid operands to binary expression ('double' and 'char[1]'){{$}}
-int y140 = (int)(1, 2, nope).a;
+int y140 = (int)(i[1])[1 = 2];
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:19: error: subscripted value is not an array, pointer, or vector{{$}}
+int bad140 = 1.0 + "";
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:18: error: invalid operands to binary expression ('double' and 'char[1]'){{$}}
+int y141 = (int)(i[1], 2)(1 = 2);
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:19: error: subscripted value is not an array, pointer, or vector{{$}}
+int bad141 = 1.0 + "";
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:18: error: invalid operands to binary expression ('double' and 'char[1]'){{$}}
+int y142 = (int)()[1 = 2];
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:18: error: expected expression{{$}}
+int bad142 = 1.0 + "";
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:18: error: invalid operands to binary expression ('double' and 'char[1]'){{$}}
+int y143 = (int)(1, nope)[1 = 2];
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:21: error: use of undeclared identifier 'nope'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:29: error: expression is not assignable{{$}}
+int bad143 = 1.0 + "";
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:18: error: invalid operands to binary expression ('double' and 'char[1]'){{$}}
+int y144 = (int)(1, 2, nope).a;
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:24: error: use of undeclared identifier 'nope'{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:18: warning: left operand of comma operator has no effect{{$}}
-int bad140 = 1.0 + "";
+int bad144 = 1.0 + "";
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:18: error: invalid operands to binary expression ('double' and 'char[1]'){{$}}
 // The type of the cast: after an error in a bound the commas are made, but not for a type that
 // is invalid, unless an operator follows. (Clang reports the negative size last.)
-int y141 = (int[1 = 2])(i, 3 = 4);
+int y145 = (int[1 = 2])(i, 3 = 4);
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:19: error: expression is not assignable{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:30: error: expression is not assignable{{$}}
-int bad141 = 1.0 + "";
+int bad145 = 1.0 + "";
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:18: error: invalid operands to binary expression ('double' and 'char[1]'){{$}}
-int y142 = (int[-1])(i, 3 = 4);
+int y146 = (int[-1])(i, 3 = 4);
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:17: error: array size is negative{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:27: error: expression is not assignable{{$}}
-int bad142 = 1.0 + "";
+int bad146 = 1.0 + "";
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:18: error: invalid operands to binary expression ('double' and 'char[1]'){{$}}
-int y143 = (int[-1])(i, p)[1];
+int y147 = (int[-1])(i, p)[1];
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:17: error: array size is negative{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:22: warning: left operand of comma operator has no effect{{$}}
-int bad143 = 1.0 + "";
+int bad147 = 1.0 + "";
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:18: error: invalid operands to binary expression ('double' and 'char[1]'){{$}}
-int y144 = (struct I)(i, 1);
+int y148 = (struct I)(i, 1);
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:23: warning: left operand of comma operator has no effect{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:12: error: cast to incomplete type 'struct I'{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:{{[0-9]+:[0-9]+}}: note: forward declaration of 'struct I'{{$}}
-int bad144 = 1.0 + "";
+int bad148 = 1.0 + "";
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:18: error: invalid operands to binary expression ('double' and 'char[1]'){{$}}
-int y145 = (nopetype)(i, 1);
+int y149 = (nopetype)(i, 1);
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:13: error: use of undeclared identifier 'nopetype'{{$}}
-int bad145 = 1.0 + "";
+int bad149 = 1.0 + "";
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:18: error: invalid operands to binary expression ('double' and 'char[1]'){{$}}
 // Not so in other parentheses, where an expression is parsed.
-int y146 = (i, char);
+int y150 = (i, char);
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:14: error: expected ')'{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:12: note: to match this '('{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:13: error: initializer element is not a compile-time constant{{$}}
-int bad146 = 1.0 + "";
+int bad150 = 1.0 + "";
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:18: error: invalid operands to binary expression ('double' and 'char[1]'){{$}}
-int y147 = (int)((i, char));
+int y151 = (int)((i, char));
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:20: error: expected ')'{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:18: note: to match this '('{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:19: error: initializer element is not a compile-time constant{{$}}
-int bad147 = 1.0 + "";
+int bad151 = 1.0 + "";
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:18: error: invalid operands to binary expression ('double' and 'char[1]'){{$}}
-int y148 = (int)-(i, char);
+int y152 = (int)-(i, char);
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:20: error: expected ')'{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:18: note: to match this '('{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:17: error: initializer element is not a compile-time constant{{$}}
-int bad148 = 1.0 + "";
+int bad152 = 1.0 + "";
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:18: error: invalid operands to binary expression ('double' and 'char[1]'){{$}}
-int y149 = sizeof(i, char);
+int y153 = sizeof(i, char);
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:20: error: expected ')'{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:18: note: to match this '('{{$}}
-int bad149 = 1.0 + "";
+int bad153 = 1.0 + "";
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:18: error: invalid operands to binary expression ('double' and 'char[1]'){{$}}
-int y150 = sizeof (int)(i, char);
+int y154 = sizeof (int)(i, char);
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:24: error: expression cannot be followed by a postfix '(' operator; add parentheses{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:28: error: expected expression{{$}}
-int bad150 = 1.0 + "";
+int bad154 = 1.0 + "";
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:18: error: invalid operands to binary expression ('double' and 'char[1]'){{$}}
-int y151 = (int){(i, char)};
+int y155 = (int){(i, char)};
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:20: error: expected ')'{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:18: note: to match this '('{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:17: error: initializer element is not a compile-time constant{{$}}
-int bad151 = 1.0 + "";
+int bad155 = 1.0 + "";
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:18: error: invalid operands to binary expression ('double' and 'char[1]'){{$}}
 // `declaration does not declare anything` after a type specifier with an error in its operand,
 _Atomic(int[-s]);
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:13: error: invalid argument type 'struct S' to unary expression{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:1: warning: declaration does not declare anything{{$}}
-int bad152 = 1.0 + "";
+int bad156 = 1.0 + "";
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:18: error: invalid operands to binary expression ('double' and 'char[1]'){{$}}
 __typeof__(-s);
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:12: error: invalid argument type 'struct S' to unary expression{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:1: warning: declaration does not declare anything{{$}}
-int bad153 = 1.0 + "";
+int bad157 = 1.0 + "";
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:18: error: invalid operands to binary expression ('double' and 'char[1]'){{$}}
 __typeof__(-s;
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:12: error: invalid argument type 'struct S' to unary expression{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:14: error: expected ')'{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:11: note: to match this '('{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-4]]:1: warning: declaration does not declare anything{{$}}
-int bad154 = 1.0 + "";
+int bad158 = 1.0 + "";
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:18: error: invalid operands to binary expression ('double' and 'char[1]'){{$}}
 __typeof__(int[-s]);
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:16: error: invalid argument type 'struct S' to unary expression{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:1: warning: declaration does not declare anything{{$}}
-int bad155 = 1.0 + "";
+int bad159 = 1.0 + "";
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:18: error: invalid operands to binary expression ('double' and 'char[1]'){{$}}
-struct R156 { _Atomic(int[-s]); int n; };
+struct R160 { _Atomic(int[-s]); int n; };
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:27: error: invalid argument type 'struct S' to unary expression{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:15: warning: declaration does not declare anything{{$}}
-int bad156 = 1.0 + "";
+int bad160 = 1.0 + "";
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:18: error: invalid operands to binary expression ('double' and 'char[1]'){{$}}
 // but not after one that is invalid.
 _Atomic(int[-1]);
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:13: error: array size is negative{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:1: warning: declaration does not declare anything{{$}}
-int bad157 = 1.0 + "";
+int bad161 = 1.0 + "";
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:18: error: invalid operands to binary expression ('double' and 'char[1]'){{$}}
 __typeof__(i[1]);
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:13: error: subscripted value is not an array, pointer, or vector{{$}}
-int bad158 = 1.0 + "";
+int bad162 = 1.0 + "";
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:18: error: invalid operands to binary expression ('double' and 'char[1]'){{$}}
 // The declaration starts at an `_Alignas` of which nothing is left.
 _Alignas(i[1]) int;
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:11: error: subscripted value is not an array, pointer, or vector{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:1: warning: declaration does not declare anything{{$}}
-int bad159 = 1.0 + "";
+int bad163 = 1.0 + "";
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:18: error: invalid operands to binary expression ('double' and 'char[1]'){{$}}
 _Alignas() const int;
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:10: error: expected expression{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:1: warning: declaration does not declare anything{{$}}
-int bad160 = 1.0 + "";
+int bad164 = 1.0 + "";
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:18: error: invalid operands to binary expression ('double' and 'char[1]'){{$}}
 // A type name with an error in a bound and another one gives no type: nothing is left.
-int y161 = arr[sizeof(int[-s];
+int y165 = arr[sizeof(int[-s];
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:27: error: invalid argument type 'struct S' to unary expression{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:30: error: expected ')'{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:22: note: to match this '('{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-4]]:30: error: expected ']'{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-5]]:15: note: to match this '['{{$}}
-int bad161 = 1.0 + "";
+int bad165 = 1.0 + "";
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:18: error: invalid operands to binary expression ('double' and 'char[1]'){{$}}
-int y162 = arr[sizeof(int[-s][s];
+int y166 = arr[sizeof(int[-s][s];
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:27: error: invalid argument type 'struct S' to unary expression{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:33: error: expected ')'{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:22: note: to match this '('{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-4]]:31: error: size of array has non-integer type 'struct S'{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-5]]:33: error: expected ']'{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-6]]:15: note: to match this '['{{$}}
-int bad162 = 1.0 + "";
+int bad166 = 1.0 + "";
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:18: error: invalid operands to binary expression ('double' and 'char[1]'){{$}}
 // Clang skips to the end of the file after these; subc goes on after the brackets, or after the
 // semicolon.
-_Alignas(i[1] int y163;
+_Alignas(i[1] int y167;
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:11: error: subscripted value is not an array, pointer, or vector{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:23: error: expected ')'{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:9: note: to match this '('{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-4]]:1: warning: declaration does not declare anything{{$}}
-int bad163 = 1.0 + "";
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:18: error: invalid operands to binary expression ('double' and 'char[1]'){{$}}
-int y164[] = {[1 + };
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:20: error: expected expression{{$}}
-int bad164 = 1.0 + "";
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:18: error: invalid operands to binary expression ('double' and 'char[1]'){{$}}
-int y165[] = {[()};
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:17: error: expected expression{{$}}
-int bad165 = 1.0 + "";
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:18: error: invalid operands to binary expression ('double' and 'char[1]'){{$}}
-int y166[] = {[i[1] };
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:17: error: subscripted value is not an array, pointer, or vector{{$}}
-int bad166 = 1.0 + "";
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:18: error: invalid operands to binary expression ('double' and 'char[1]'){{$}}
-int y167[] = {[(int)s };
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:21: error: operand of type 'struct S' where arithmetic or pointer type is required{{$}}
 int bad167 = 1.0 + "";
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:18: error: invalid operands to binary expression ('double' and 'char[1]'){{$}}
+int y168[] = {[1 + };
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:20: error: expected expression{{$}}
+int bad168 = 1.0 + "";
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:18: error: invalid operands to binary expression ('double' and 'char[1]'){{$}}
+int y169[] = {[()};
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:17: error: expected expression{{$}}
+int bad169 = 1.0 + "";
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:18: error: invalid operands to binary expression ('double' and 'char[1]'){{$}}
+int y170[] = {[i[1] };
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:17: error: subscripted value is not an array, pointer, or vector{{$}}
+int bad170 = 1.0 + "";
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:18: error: invalid operands to binary expression ('double' and 'char[1]'){{$}}
+int y171[] = {[(int)s };
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:21: error: operand of type 'struct S' where arithmetic or pointer type is required{{$}}
+int bad171 = 1.0 + "";
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:18: error: invalid operands to binary expression ('double' and 'char[1]'){{$}}
 #endif
 // CHECK-NEXT: {{^}}END{{$}}
@@ -934,29 +955,29 @@ int bad167 = 1.0 + "";
 int i; int f1(int);
 #endif
 #if N == 1
-int y168 = f1(i[1];
-int bad168 = 1.0 + "";
+int y172 = f1(i[1];
+int bad172 = 1.0 + "";
 #endif
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:16: error: subscripted value is not an array, pointer, or vector{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:{{[0-9]+:[0-9]+}}: error: expected ';' after top level declarator{{$}}
 // CHECK-NEXT: {{^}}END{{$}}
 #if N == 2
-int y169 = f1(1 +;
-int bad169 = 1.0 + "";
+int y173 = f1(1 +;
+int bad173 = 1.0 + "";
 #endif
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:18: error: expected expression{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:{{[0-9]+:[0-9]+}}: error: expected ';' after top level declarator{{$}}
 // CHECK-NEXT: {{^}}END{{$}}
 #if N == 3
-int y170 = (int)(i, f1(i[1];
-int bad170 = 1.0 + "";
+int y174 = (int)(i, f1(i[1];
+int bad174 = 1.0 + "";
 #endif
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:25: error: subscripted value is not an array, pointer, or vector{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:{{[0-9]+:[0-9]+}}: error: expected ';' after top level declarator{{$}}
 // CHECK-NEXT: {{^}}END{{$}}
 #if N == 4
-_Alignas(f1(int y171;
-int bad171 = 1.0 + "";
+_Alignas(f1(int y175;
+int bad175 = 1.0 + "";
 #endif
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:13: error: expected expression{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:{{[0-9]+:[0-9]+}}: error: expected ')'{{$}}
@@ -965,7 +986,7 @@ int bad171 = 1.0 + "";
 // CHECK-NEXT: {{^}}END{{$}}
 #if N == 5
 _Alignas(f1(i[1];
-int bad172 = 1.0 + "";
+int bad176 = 1.0 + "";
 #endif
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:14: error: subscripted value is not an array, pointer, or vector{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:{{[0-9]+:[0-9]+}}: error: expected ')'{{$}}
@@ -973,8 +994,8 @@ int bad172 = 1.0 + "";
 // CHECK-NEXT: {{^}}{{.*}}:{{[0-9]+:[0-9]+}}: error: expected identifier or '('{{$}}
 // CHECK-NEXT: {{^}}END{{$}}
 #if N == 6
-int y173[] = {(i[1] };
-int bad173 = 1.0 + "";
+int y177[] = {(i[1] };
+int bad177 = 1.0 + "";
 #endif
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:17: error: subscripted value is not an array, pointer, or vector{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:{{[0-9]+:[0-9]+}}: error: expected '}'{{$}}
@@ -982,8 +1003,8 @@ int bad173 = 1.0 + "";
 // CHECK-NEXT: {{^}}{{.*}}:{{[0-9]+:[0-9]+}}: error: expected ';' after top level declarator{{$}}
 // CHECK-NEXT: {{^}}END{{$}}
 #if N == 7
-int y174[] = {(nope };
-int bad174 = 1.0 + "";
+int y178[] = {(nope };
+int bad178 = 1.0 + "";
 #endif
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:16: error: use of undeclared identifier 'nope'{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:{{[0-9]+:[0-9]+}}: error: expected '}'{{$}}
@@ -991,8 +1012,8 @@ int bad174 = 1.0 + "";
 // CHECK-NEXT: {{^}}{{.*}}:{{[0-9]+:[0-9]+}}: error: expected ';' after top level declarator{{$}}
 // CHECK-NEXT: {{^}}END{{$}}
 #if N == 8
-int y175[] = {(1 + };
-int bad175 = 1.0 + "";
+int y179[] = {(1 + };
+int bad179 = 1.0 + "";
 #endif
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:20: error: expected expression{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:{{[0-9]+:[0-9]+}}: error: expected '}'{{$}}
@@ -1000,8 +1021,8 @@ int bad175 = 1.0 + "";
 // CHECK-NEXT: {{^}}{{.*}}:{{[0-9]+:[0-9]+}}: error: expected ';' after top level declarator{{$}}
 // CHECK-NEXT: {{^}}END{{$}}
 #if N == 9
-int y176[] = {f1(i[1] };
-int bad176 = 1.0 + "";
+int y180[] = {f1(i[1] };
+int bad180 = 1.0 + "";
 #endif
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:19: error: subscripted value is not an array, pointer, or vector{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:{{[0-9]+:[0-9]+}}: error: expected '}'{{$}}
@@ -1009,11 +1030,11 @@ int bad176 = 1.0 + "";
 // CHECK-NEXT: {{^}}{{.*}}:{{[0-9]+:[0-9]+}}: error: expected ';' after top level declarator{{$}}
 // CHECK-NEXT: {{^}}END{{$}}
 #if N == 10
-enum { A1177 = (1 = 2, B1177 };
-int bad177 = 1.0 + "";
+enum { A1181 = (1 = 2, B1181 };
+int bad181 = 1.0 + "";
 #endif
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:19: error: expression is not assignable{{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-4]]:24: error: use of undeclared identifier 'B1177'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-4]]:24: error: use of undeclared identifier 'B1181'{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:{{[0-9]+:[0-9]+}}: error: expected '}' or ','{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:{{[0-9]+:[0-9]+}}: error: expected '}'{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-7]]:6: note: to match this '{'{{$}}
