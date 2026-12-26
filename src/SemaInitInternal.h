@@ -50,7 +50,7 @@ struct InitRange;
 ///
 /// \param s The state.
 /// \param entity What it initializes.
-/// \param list The list.
+/// \param list The list; its InitList::errorMarks become those of the values it sets.
 /// \param type The type; an array of unknown bound is completed (must not be NULL).
 /// \param depth The number of subobjects above it, for SEMA_INIT_MAX_DEPTH.
 /// \param range The GNU range whose elements it is checked for, if it is part of the item
@@ -176,6 +176,9 @@ typedef struct InitChecker {
   /// it completes would have 2^64 elements, subc's error `array is too large
   /// (18446744073709551616 elements)` (Clang 18 does not end).
   bool countOverflow;
+  /// EXPR_FLAG_VALUE_UNKNOWN and EXPR_FLAG_HAS_ERROR, those of the values set so far, one that
+  /// another overrides included, as in Clang.
+  unsigned char errorMarks;
   /// While the elements of a GNU range are checked, its state; NULL otherwise.
   InitRange *range;
 } InitChecker;

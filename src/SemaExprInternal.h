@@ -796,8 +796,9 @@ bool Sema_hasUnchecked(Expr *const *items, unsigned count);
 Expr *Sema_uncheckedCall(Sema *s, Expr *callee, Expr **args, unsigned count, SMRange rparen);
 
 /// A cast of an operand that is unchecked, or whose value depends on an error
-/// (EXPR_FLAG_VALUE_UNKNOWN): of the type as written (of the type it holds for an atomic one),
-/// whichever it is. One that no value, or not that of the operand, can be cast to is not reported.
+/// (EXPR_FLAG_VALUE_UNKNOWN), or one to a type with an error in a bound: of the type as written (of
+/// the type it holds for an atomic one), whichever it is. One that no value, or not that of the
+/// operand, can be cast to is not reported.
 ///
 /// \param s The state.
 /// \param lparenLoc The `(`.
@@ -805,6 +806,21 @@ Expr *Sema_uncheckedCall(Sema *s, Expr *callee, Expr **args, unsigned count, SMR
 /// \param operand The operand.
 /// \return the node.
 Expr *Sema_uncheckedCast(Sema *s, SMLoc lparenLoc, QualType type, Expr *operand);
+
+/// \param t The type of an expression.
+/// \return whether it depends on an error (Clang's dependent types): not known, or with an error in
+///   a bound. An expression of such a type is not checked (see Expr_isUnchecked()); one that is not
+///   checked may have another type, by which the operators that ask here go.
+static inline bool Sema_typeHasError(QualType t) {
+  return QualType_kind(t) == TY_UNKNOWN || QualType_hasBoundError(t);
+}
+
+/// \param t A type.
+/// \return whether an error is in one of the bounds it is written with, also one of a variable
+///   length array that shows only when it is evaluated (`int[k]` after `const int k = f(1, 2);`):
+///   what is declared with such a type is invalid, or a member of it. The latter is not looked for
+///   in what a function type is made of, which is not variably modified.
+bool Sema_boundsContainError(QualType t);
 
 /// What stands for a brace-enclosed initializer that is not checked because of a part of it (see
 /// InitList::errorMarks).
@@ -814,6 +830,16 @@ Expr *Sema_uncheckedCast(Sema *s, SMLoc lparenLoc, QualType type, Expr *operand)
 /// \return a recovery expression (see Sema_recoveryExpr()) over the expressions of the list and
 ///   of its nested lists, in order, without the designators.
 Expr *Sema_uncheckedInitList(Sema *s, const InitList *list);
+
+/// Take the initializer of an object whose type has an error in a bound as Clang does: as written,
+/// converted to nothing. It must still be a constant if its value is known, and no list is one:
+/// else the error of Sema_checkStaticInitializer().
+///
+/// \param s The state.
+/// \param init The expression; NULL for a list.
+/// \param list The list; NULL for an expression.
+/// \return the initializer: \p init, or the node that stands for \p list.
+Expr *Sema_unconvertedInit(Sema *s, Expr *init, const InitList *list);
 
 /// What stands for an operator whose operands it does not take, after the error.
 ///

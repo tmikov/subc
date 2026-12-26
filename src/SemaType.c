@@ -4,6 +4,7 @@
 /// derivations of a declarator (Clang's GetFullTypeForDeclarator()), with Clang 18's
 /// diagnostics and recovery.
 
+#include "SemaExprInternal.h"
 #include "SemaQual.h"
 #include "SemaTag.h"
 
@@ -540,6 +541,8 @@ static void functionQualifierWarning(Sema *s, SMLoc loc, const char *name, QualT
 }
 
 QualType Sema_declSpecToType(Sema *s, const DeclSpec *ds, SMLoc declLoc, bool *invalid) {
+  if (ds->typeHasError)
+    *invalid = true;
   TypeTable *tt = s->types;
   bool isUnsigned = ds->sign == TSS_UNSIGNED;
   QualType t;
@@ -607,12 +610,16 @@ QualType Sema_declSpecToType(Sema *s, const DeclSpec *ds, SMLoc declLoc, bool *i
   if (ds->type == TST_TYPENAME || ds->type == TST_TYPEOF || ds->type == TST_STRUCT ||
       ds->type == TST_UNION || ds->type == TST_ENUM)
     t = ds->typeName;
+  else if (ds->type == TST_ATOMIC && QualType_hasBoundError(ds->typeName))
+    t = ds->typeName;
   else if (ds->type == TST_ATOMIC)
     t = Sema_atomicType(s, ds->typeName, ds->typeLoc, invalid);
   else if (ds->complex == TSC_COMPLEX && kind != TY_VOID && kind != TY_BOOL)
     t = TypeTable_complex(tt, kind);
   else
     t = TypeTable_builtin(tt, kind);
+  if (Sema_boundsContainError(t))
+    *invalid = true;
   if (ds->complex == TSC_IMAGINARY)
     SourceMgr_reportError(s->sm, ds->complexLoc, "imaginary types are not supported");
   unsigned quals = ds->quals;
@@ -652,11 +659,12 @@ static void appendEntityName(const Declarator *d, StringBuffer *out) {
 /// The type of an array derivation of \p elem, as Clang's BuildArrayType() checks it.
 ///
 /// \param s The state.
-/// \param d The declarator, made invalid by an error, or marked as one with an error in a bound.
+/// \param d The declarator, made invalid by an error.
 /// \param c The array derivation.
 /// \param elem The element type.
 /// \param star Whether the bound is `[*]` (where it is allowed).
-/// \return the array type, or `int` after an error.
+/// \return the array type, ARRAY_BOUND_ERROR if an error leaves the value of the bound unknown;
+///   `int` after an error here.
 static QualType arrayType(Sema *s, Declarator *d, const DeclChunk *c, QualType elem, bool star) {
   TypeTable *tt = s->types;
   if (QualType_kind(elem) == TY_FUNCTION) {
@@ -712,11 +720,10 @@ static QualType arrayType(Sema *s, Declarator *d, const DeclChunk *c, QualType e
   switch (Sema_checkConstant(s, size, CONST_ARRAY_SIZE_FILE, &v)) {
   case CONST_STATUS_ICE:
     break;
+  case CONST_STATUS_UNKNOWN:
+    return TypeTable_declaredArray(tt, elem, ARRAY_BOUND_ERROR, 0, size);
   case CONST_STATUS_INVALID:
-    if (Expr_hasFlag(size, EXPR_FLAG_VALUE_UNKNOWN))
-      d->boundHasError = true;
-    else
-      d->invalid = true;
+    d->invalid = true;
     return TypeTable_builtin(tt, TY_INT);
   default:
     // Not an integer constant expression: a declaration that cannot have a variable length
@@ -843,9 +850,14 @@ static QualType functionType(Sema *s, Declarator *d, const DeclChunk *c, QualTyp
   QualType *params = count <= 8 ? small : xmallocArray(count, sizeof(QualType));
   // The parameters' own types keep the qualifiers written on them and in their brackets, which
   // the function type keeps as sugar (see TypeTable_function()).
-  for (size_t i = 0; i < count; ++i)
+  bool boundError = false;
+  for (size_t i = 0; i < count; ++i) {
     params[i] = c->u.function.params[i]->type;
+    boundError = boundError || QualType_hasBoundError(c->u.function.params[i]->u.param.writtenType);
+  }
   QualType t = TypeTable_function(tt, ret, params, count, c->u.function.variadic, true);
+  if (boundError)
+    t = TypeTable_paramBoundError(tt, t);
   if (params != small)
     free(params);
   return t;
@@ -1008,10 +1020,6 @@ QualType Sema_typeForDeclarator(Sema *s, QualType base, Declarator *d) {
       break;
     }
   }
-  if (d->invalid)
-    d->boundHasError = false;
-  else
-    d->invalid = d->boundHasError;
   warnStrictPrototypes(s, d);
   return t;
 }

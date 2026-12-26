@@ -144,6 +144,12 @@ typedef enum ArrayBound {
   ARRAY_BOUND_STAR,
   /// T[e], e not an integer constant expression: a variable length array.
   ARRAY_BOUND_VARIABLE,
+  /// T[e], e an expression whose value an error leaves unknown; or T[], of an object whose
+  /// initializer list would give the bound but for an error in it, without a size expression. The
+  /// type stands for any array in what is checked after the error, and a declaration that has it
+  /// is one with an error of its own (see QualType_hasBoundError()). It is complete, but has no
+  /// constant size.
+  ARRAY_BOUND_ERROR,
 } ArrayBound;
 
 /// The largest alignment in bytes an attribute may give (`aligned(N)`, `_Alignas(N)`, on a
@@ -261,15 +267,16 @@ QualType TypeTable_blockPointer(TypeTable *tt, QualType pointee);
 
 /// An array type. A constant, unknown or star bound array is unique like every other type. A
 /// variable length array is not: each call with ARRAY_BOUND_VARIABLE makes a new type holding
-/// \p sizeExpr, and two such types are never the same type. The qualifiers of \p elem stay on
-/// the element.
+/// \p sizeExpr, and two such types are never the same type. Nor is an array whose bound has an
+/// error, ARRAY_BOUND_ERROR, for the same reason. The qualifiers of \p elem stay on the element.
 ///
 /// \param tt The table (must not be NULL).
 /// \param elem The element type, a complete object type; its sugar and qualifiers are kept.
 /// \param bound The kind of bound.
 /// \param size The number of elements of an ARRAY_BOUND_CONSTANT array; ignored for the others.
 /// \param sizeExpr An opaque pointer the caller owns (its expression for the bound) for
-///   ARRAY_BOUND_VARIABLE; ignored for the others.
+///   ARRAY_BOUND_VARIABLE and ARRAY_BOUND_ERROR, NULL for an ARRAY_BOUND_ERROR array whose bound
+///   is not written; ignored for the others.
 /// \return the array type, unqualified.
 QualType TypeTable_array(
     TypeTable *tt,
@@ -392,6 +399,16 @@ QualType TypeTable_function(
     size_t count,
     bool variadic,
     bool prototyped);
+
+/// The function type \p function with a parameter written as an array that has an error in its
+/// bound (`int f(int a[undeclared])`): the adjusted parameter, a pointer, does not show it, but
+/// nothing that refers to the function is checked (see QualType_hasBoundError()). It is sugar: the
+/// canonical type is that of \p function.
+///
+/// \param tt The table (must not be NULL).
+/// \param function A type TypeTable_function() returned.
+/// \return the function type.
+QualType TypeTable_paramBoundError(TypeTable *tt, QualType function);
 
 /// The type a parameter declared with type \p t has in its own declaration (C11 6.7.6.3p7-8,
 /// as Clang's AST gives it): an array becomes a pointer to its element (the element's sugar
@@ -871,6 +888,14 @@ bool QualType_isTooLarge(QualType t);
 ///   the chain of pointers and arrays, the question costs the same.
 bool QualType_isVariablyModified(QualType t);
 
+/// \param t A type.
+/// \return whether it is an array whose bound has an error (ARRAY_BOUND_ERROR), or is made of one:
+///   a pointer to it, an array of it, its atomic type, a function that returns it, or has a
+///   parameter with such a type or written with one (see TypeTable_paramBoundError()), at any
+///   depth. Known when the type is made, as QualType_isVariablyModified() is. The last is sugar,
+///   that neither the canonical type nor a typedef of the type has, as in Clang.
+bool QualType_hasBoundError(QualType t);
+
 /// \param t A complete object type of constant size (see QualType_hasConstantSize()), not too
 ///   large (see QualType_isTooLarge()).
 /// \return its size in bytes, below TYPE_SIZE_LIMIT. That of an array is rounded up to its
@@ -949,7 +974,8 @@ ArrayBound ArrayType_bound(QualType t);
 uint64_t ArrayType_size(QualType t);
 
 /// \param t A type whose canonical type is an array type (a TY_ALIGNED one looked through).
-/// \return the size expression of an ARRAY_BOUND_VARIABLE array; NULL for the other bounds.
+/// \return the size expression of an ARRAY_BOUND_VARIABLE or ARRAY_BOUND_ERROR array, NULL if the
+///   latter's bound is not written; NULL for the other bounds.
 const void *ArrayType_sizeExpr(QualType t);
 
 /// \param t A type whose canonical type is a function type.

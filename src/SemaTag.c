@@ -5,6 +5,7 @@
 /// (ActOnFields()), with Clang 18's diagnostics and recovery. Enumerations' constants are in
 /// SemaEnum.c.
 
+#include "SemaExprInternal.h"
 #include "SemaTagInternal.h"
 
 #include "StringBuffer.h"
@@ -526,6 +527,9 @@ static unsigned intWidthOf(Sema *s, QualType t) {
 /// \return the width, or -1 after an error, which makes the member invalid.
 static int verifyBitField(Sema *s, const Declarator *d, SMLoc loc, QualType type, Expr *width) {
   const char *name = d->ident ? d->ident->name->str.data : NULL;
+  // Its error was reported, also if it has a value.
+  if (Expr_hasFlag(width, EXPR_FLAG_HAS_ERROR))
+    return -1;
   if (!QualType_isIntegerType(type)) {
     if (!QualType_isComplete(type) && QualType_kind(type) != TY_FUNCTION) {
       Sema_error(s, loc, "field has incomplete type %T", type);
@@ -665,17 +669,21 @@ Decl *Sema_actOnField(Sema *s, const DeclSpec *spec, Declarator *d, Expr *bitWid
   QualType base = Sema_declSpecToType(s, &ds, loc, &d->invalid);
   QualType type = Sema_typeForDeclarator(s, base, d);
   bool invalid = d->invalid || ds.invalid;
+  // As in Clang, a type with an error in it makes the member an invalid `int`.
+  if (Sema_boundsContainError(type) || ds.typeHasError) {
+    type = TypeTable_builtin(s->types, TY_INT);
+    invalid = true;
+  }
   Decl *prev = d->ident ? lookupMember(s, d->ident) : NULL;
   if (!checkFieldType(s, loc, &type))
     invalid = true;
-  // An error in the width, reported, leaves the member without one.
-  if (Expr_hasFlag(bitWidth, EXPR_FLAG_HAS_ERROR))
-    bitWidth = NULL;
   int width = -1;
   if (bitWidth && !invalid) {
     width = verifyBitField(s, d, loc, type, bitWidth);
-    if (width < 0)
+    if (width < 0) {
       invalid = true;
+      bitWidth = NULL;
+    }
   }
   if (prev) {
     SourceMgr_reportError(s->sm, loc, "duplicate member '%s'", d->ident->name->str.data);

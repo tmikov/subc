@@ -898,6 +898,12 @@ void ConstAddress_formatProblem(ConstProblem p, const ConstDetail *d, StringBuff
     StringBuffer_appendSprintf(
         out, "initializer of '%s' is not a constant expression", Decl_name(d->decl));
     return;
+  case CONST_PROBLEM_VAR_INIT_ERROR:
+    StringBuffer_appendSprintf(
+        out, "read of variable '%s' of non-integral, non-enumeration type ", Decl_name(d->decl));
+    QualType_printQuoted(d->type, out);
+    StringBuffer_append(out, " is not allowed in a constant expression");
+    return;
   case CONST_PROBLEM_VAR_INIT_WEAK:
     StringBuffer_appendSprintf(
         out,

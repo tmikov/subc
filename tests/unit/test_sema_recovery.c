@@ -44,13 +44,12 @@ typedef struct NodeRow {
   const char *text;
 } NodeRow;
 
-/// Start \p f over the prelude and a declaration, and parse it: the prelude's error is the only
-/// diagnostic.
+/// Start \p f over the prelude and declarations, and parse them.
 ///
 /// \param f The fixture to initialize; the caller frees it.
-/// \param decl The declaration, of an object `x`.
+/// \param decl The declarations, one of an object `x` among them.
 /// \return the expression that initializes `x`, with its implicit conversions.
-static Expr *parseInitializer(ParserFixture *f, const char *decl) {
+static Expr *parseDeclarations(ParserFixture *f, const char *decl) {
   StringBuffer src;
   StringBuffer_init(&src);
   StringBuffer_appendSprintf(&src, PRELUDE "%s;", decl);
@@ -58,12 +57,22 @@ static Expr *parseInitializer(ParserFixture *f, const char *decl) {
   ParserFixture_init(f, "x86_64-linux-gnu", src.data);
   ParserFixture_parse(f);
   StringBuffer_done(&src);
-  ParserFixture_expectDiags(f, PRELUDE_DIAGS);
   Decl *x = ParserFixture_lookup(f, "x");
   TEST_ASSERT(x && !x->invalid, "x is declared");
   Init *init = x->u.var.init;
   TEST_ASSERT(init && init->kind == INIT_EXPR, "x is initialized by an expression");
   return init->u.expr;
+}
+
+/// parseDeclarations(), with the prelude's error as the only diagnostic.
+///
+/// \param f The fixture to initialize; the caller frees it.
+/// \param decl The declaration, of an object `x`.
+/// \return the expression that initializes `x`, with its implicit conversions.
+static Expr *parseInitializer(ParserFixture *f, const char *decl) {
+  Expr *e = parseDeclarations(f, decl);
+  ParserFixture_expectDiags(f, PRELUDE_DIAGS);
+  return e;
 }
 
 /// \param e An expression.
@@ -570,11 +579,67 @@ static void testQuestions(void) {
   ConstAddress a;
   TEST_ASSERT(!SemaConst_objectAddress(&f.sema, e->u.unary.operand, &a), "no address");
   ParserFixture_done(&f);
-  // The value of a constant object is not looked for.
+  // A constant object without a value because of an error is not one without a constant value.
   e = parseInitializer(&f, "const int x = (int)bad");
   TEST_ASSERT(
-      ParserFixture_lookup(&f, "x")->u.var.constStatus == VAR_CONST_NONE, "nothing is kept");
+      ParserFixture_lookup(&f, "x")->u.var.constStatus == VAR_CONST_UNKNOWN, "no value is kept");
   ParserFixture_done(&f);
+}
+
+/// What the declarations a reference names give it.
+static void testReferences(void) {
+  static const struct {
+    /// The declarations before `x`, then `x`.
+    const char *decls;
+    /// The marks of the initializer of `x`.
+    unsigned marks;
+    /// Its text.
+    const char *text;
+  } rows[] = {
+      // An object whose initializer has an error, whatever the error leaves of it.
+      {"int k = (int)bad; int x = k", EXPR_FLAG_HAS_ERROR, "k"},
+      {"int k = bad; int x = k + 1", EXPR_FLAG_HAS_ERROR, "k + 1"},
+      {"int k = _Generic(1, int: 7, default: bad); int x = k", EXPR_FLAG_HAS_ERROR, "k"},
+      {"int k[] = {(int)bad, 1}; int x = k[1]", EXPR_FLAG_HAS_ERROR, "k[1]"},
+      {"int k[2] = {[(int)bad] = 1}; int x = k[1]", EXPR_FLAG_HAS_ERROR, "k[1]"},
+      {"int k[] = {[_Generic(1, int: 0, default: bad)] = 1}; int x = k[0]", 0, "k[0]"},
+      {"extern int k; int k = bad; extern int k; int x = k", EXPR_FLAG_HAS_ERROR, "k"},
+      {"int k = 1; int x = k", 0, "k"},
+      // An array whose bound has an error, or is not known because of one.
+      {"int k[] = {bad}; int x = k[0]", NO_VALUE, "k[0]"},
+      {"extern int k[bad]; int x = k[0]", NO_VALUE, "k[0]"},
+      {"extern int k[bad]; int x = *k", NO_VALUE, "*k"},
+      {"extern int k[bad]; int x = (int)sizeof k", NO_VALUE, "(int)sizeof k"},
+      {"extern int k[bad]; int x = (int)_Alignof(k)", NO_VALUE, "(int)_Alignof (k)"},
+      {"extern int (*k)[bad]; int x = !k", UNCHECKED, "!k"},
+      {"int k(int a[bad]); int x = k(0)", UNCHECKED, "k(0)"},
+      {"int k(int a[bad]); extern int k(int *); int x = k(0)", UNCHECKED, "k(0)"},
+      {"int x = (int)sizeof(int[bad])", NO_VALUE, "(int)sizeof(int[<recovery-expr>()])"},
+      {"int x = __builtin_types_compatible_p(int[bad], int)",
+       NO_VALUE,
+       "__builtin_types_compatible_p(int[<recovery-expr>()], int)"},
+      // An alignment with an error counts only for `_Alignof`.
+      {"_Alignas((int)bad) int k; int x = (int)_Alignof(k)", NO_VALUE, "(int)_Alignof (k)"},
+      {"_Alignas(_Generic(1, int: 8, default: bad)) int k; int x = (int)_Alignof(k)",
+       EXPR_FLAG_HAS_ERROR,
+       "(int)_Alignof (k)"},
+      {"_Alignas((int)bad) int k; int x = k + (int)sizeof k", 0, "k + (int)sizeof k"},
+      // A constant with an error, but inside its enumeration.
+      {"enum { K = bad, L }; int x = K + L", 0, "K + L"},
+  };
+  for (size_t i = 0; i < sizeof(rows) / sizeof(rows[0]); ++i) {
+    ParserFixture f;
+    const Expr *e = Expr_ignoreParenImpCasts(parseDeclarations(&f, rows[i].decls));
+    StringBuffer text;
+    StringBuffer_init(&text);
+    Expr_print(e, f.sema.types, false, &text);
+    if (strcmp(text.data, rows[i].text) != 0 || marksOf(e) != rows[i].marks)
+      printf("  '%s' marks %x, expected %x\n", text.data, marksOf(e), rows[i].marks);
+    TEST_ASSERT(strcmp(text.data, rows[i].text) == 0, "the text");
+    TEST_ASSERT(marksOf(e) == rows[i].marks, "the marks");
+    StringBuffer_done(&text);
+    ParserFixture_done(&f);
+  }
 }
 
 /// The initializer of an object that sema does not check, or that has no value.
@@ -629,6 +694,7 @@ int test_sema_recovery_main(void) {
   testConversions();
   testValues();
   testQuestions();
+  testReferences();
   testInitializers();
   return 0;
 }

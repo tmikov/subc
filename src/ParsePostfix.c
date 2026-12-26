@@ -42,22 +42,6 @@ parseTypeName(Parser *p, QualType *type, SMLoc *typeLoc, SMLoc *tagLoc) {
   return result;
 }
 
-/// \param name What a type name gives.
-/// \return whether nothing is left of the expression it is in.
-static bool leavesNothing(TypeNameResult name) {
-  return name == TYPE_NAME_INVALID || name == TYPE_NAME_MALFORMED;
-}
-
-/// What stands for an expression with a type name of TYPE_NAME_UNKNOWN, which ends at the previous
-/// token.
-///
-/// \param p The parser.
-/// \param start Where it starts.
-/// \return a recovery expression (see Sema_recoveryExpr()).
-static Expr *unknownTypeNode(Parser *p, SMLoc start) {
-  return Sema_recoveryExpr(p->sema_, (SMRange){start, p->prevEnd_}, start, NULL, 0);
-}
-
 /// Give up a builtin's parentheses after an error, as Clang's SkipUntil(r_paren, StopAtSemi)
 /// does: skip to its `)`, consumed, not past a `;`.
 ///
@@ -156,13 +140,9 @@ static COMPILER_NEVER_INLINE Expr *parseGeneric(Parser *p) {
   Expr *control = NULL;
   QualType controlType = {NULL, 0};
   SMLoc controlLoc = Parser_tokLoc(p);
-  // Whether a type name is one of TYPE_NAME_UNKNOWN.
-  bool unknown = false;
   if (Parser_isTypeNameStart(p, Parser_tok(p))) {
-    TypeNameResult name = parseTypeName(p, &controlType, &controlLoc, NULL);
-    if (leavesNothing(name))
+    if (parseTypeName(p, &controlType, &controlLoc, NULL) != TYPE_NAME_VALID)
       return skipToCloseParen(p, &br);
-    unknown = name == TYPE_NAME_UNKNOWN;
     SourceMgr_reportWarning(
         p->sm_,
         controlLoc,
@@ -203,9 +183,8 @@ static COMPILER_NEVER_INLINE Expr *parseGeneric(Parser *p) {
       bool colonTaken = Parser_setColonTaken(p, true);
       TypeNameResult name = parseTypeName(p, &a.type, &a.typeRange.start, NULL);
       Parser_setColonTaken(p, colonTaken);
-      if (leavesNothing(name))
+      if (name != TYPE_NAME_VALID)
         goto fail;
-      unknown = unknown || name == TYPE_NAME_UNKNOWN;
     }
     a.typeRange.end = p->prevEnd_;
     if (!expectAndConsume(p, TOK_COLON, "':'"))
@@ -218,14 +197,10 @@ static COMPILER_NEVER_INLINE Expr *parseGeneric(Parser *p) {
   } while (Parser_tryConsume(p, TOK_COMMA));
   if (Parser_endBracket(p, &br) == BRACKET_LEFT_OPEN)
     goto done;
-  if (unknown) {
-    result = unknownTypeNode(p, kwLoc);
-  } else {
-    unsigned count = (unsigned)(ParserStack_count(stack, sizeof(GenericAssoc)) - base);
-    GenericAssoc *assocs = (GenericAssoc *)stack->data + base;
-    result = Sema_actOnGeneric(
-        p->sema_, kwLoc, control, controlType, controlLoc, assocs, count, p->prevEnd_);
-  }
+  unsigned count = (unsigned)(ParserStack_count(stack, sizeof(GenericAssoc)) - base);
+  GenericAssoc *assocs = (GenericAssoc *)stack->data + base;
+  result = Sema_actOnGeneric(
+      p->sema_, kwLoc, control, controlType, controlLoc, assocs, count, p->prevEnd_);
   goto done;
 fail:
   skipToCloseParen(p, &br);
@@ -261,7 +236,7 @@ static COMPILER_NEVER_INLINE Expr *parseOffsetOf(Parser *p) {
         WARN_GNU_OFFSETOF_EXTENSIONS,
         "defining a type within '__builtin_offsetof' is a Clang extension");
   }
-  if (leavesNothing(name) || !expectComma(p))
+  if (name != TYPE_NAME_VALID || !expectComma(p))
     return skipToCloseParen(p, &br);
   GrowableBuffer *stack = &p->offsetofParts_;
   size_t base = ParserStack_count(stack, sizeof(OffsetOfDesignator));
@@ -304,13 +279,9 @@ static COMPILER_NEVER_INLINE Expr *parseOffsetOf(Parser *p) {
     ParserStack_push(stack, &d, sizeof(d));
   }
   if (Parser_closeBracket(p, &br)) {
-    if (name == TYPE_NAME_UNKNOWN) {
-      result = unknownTypeNode(p, kwLoc);
-    } else {
-      unsigned count = (unsigned)(ParserStack_count(stack, sizeof(OffsetOfDesignator)) - base);
-      const OffsetOfDesignator *parts = (const OffsetOfDesignator *)stack->data + base;
-      result = Sema_actOnOffsetOf(p->sema_, kwLoc, type, parts, count, p->prevEnd_);
-    }
+    unsigned count = (unsigned)(ParserStack_count(stack, sizeof(OffsetOfDesignator)) - base);
+    const OffsetOfDesignator *parts = (const OffsetOfDesignator *)stack->data + base;
+    result = Sema_actOnOffsetOf(p->sema_, kwLoc, type, parts, count, p->prevEnd_);
   }
 done:
   Sema_endDeferTypos(p->sema_, typoMark, result != NULL);
@@ -341,15 +312,13 @@ static COMPILER_NEVER_INLINE Expr *parseVaArg(Parser *p) {
     SourceMgr_reportError(p->sm_, typeLoc, "expected a type");
   else
     name = parseTypeName(p, &type, &typeLoc, NULL);
-  bool nothing = !list || leavesNothing(name);
+  bool nothing = !list || name != TYPE_NAME_VALID;
   // As in Clang, the `)` is what follows the expression then, and closes the bracket when it is
   // consumed.
   if (nothing && Parser_kind(p) == TOK_RPAREN)
     return NULL;
   if (!expectCloseParen(p, &br) || nothing)
     return NULL;
-  if (name == TYPE_NAME_UNKNOWN)
-    return unknownTypeNode(p, kwLoc);
   return Sema_actOnVaArg(p->sema_, kwLoc, list, type, typeLoc, p->prevEnd_);
 }
 
@@ -366,17 +335,14 @@ static COMPILER_NEVER_INLINE Expr *parseTypesCompatible(Parser *p) {
     return NULL;
   QualType types[2] = {{NULL, 0}, {NULL, 0}};
   unsigned count = 0;
-  bool unknown = false;
   do {
     QualType t;
     if (!Parser_isTypeNameStart(p, Parser_tok(p))) {
       SourceMgr_reportError(p->sm_, Parser_tokLoc(p), "expected a type");
       return skipToCloseParen(p, &br);
     }
-    TypeNameResult name = parseTypeName(p, &t, NULL, NULL);
-    if (leavesNothing(name))
+    if (parseTypeName(p, &t, NULL, NULL) != TYPE_NAME_VALID)
       return skipToCloseParen(p, &br);
-    unknown = unknown || name == TYPE_NAME_UNKNOWN;
     if (count < 2)
       types[count] = t;
     ++count;
@@ -392,8 +358,6 @@ static COMPILER_NEVER_INLINE Expr *parseTypesCompatible(Parser *p) {
         count == 1 ? "" : "s");
     return NULL;
   }
-  if (unknown)
-    return unknownTypeNode(p, kwLoc);
   return Sema_actOnTypesCompatible(p->sema_, kwLoc, types[0], types[1], p->prevEnd_);
 }
 

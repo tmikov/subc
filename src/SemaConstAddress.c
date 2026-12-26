@@ -121,7 +121,8 @@ static void subscriptNode(
 static void
 memberNode(Evaluation *ev, const Expr *e, bool evaluated, const NodeResult *base, NodeResult *r) {
   SemaConst_noValue(r);
-  if (!base->hasValue)
+  // As in Clang, the members of a record with an error in it have no addresses.
+  if (!base->hasValue || RecordType_isInvalid(e->u.member.record))
     return;
   if (base->value.kind != CONST_VALUE_ADDRESS) {
     // A structure or union that is not an object: no value of the evaluator's.
@@ -244,6 +245,7 @@ static void failRead(Evaluation *ev, bool evaluated, ConstProblem p, const Decl 
   d.problem = p;
   d.hasValue = false;
   d.decl = decl;
+  d.type = decl->type;
   SemaConst_record(ev, evaluated, p, &d, loc, NULL);
 }
 
@@ -547,6 +549,10 @@ static bool readDecl(
   bool isString = init->kind == INIT_STRING;
   if (!isString && def->u.var.constStatus == VAR_CONST_NOT_CONSTANT) {
     failRead(ev, evaluated, CONST_PROBLEM_VAR_INIT_NOT_CONSTANT, decl, loc);
+    return false;
+  }
+  if (def->u.var.constStatus == VAR_CONST_UNKNOWN) {
+    failRead(ev, evaluated, CONST_PROBLEM_VAR_INIT_ERROR, def, loc);
     return false;
   }
   if (!isString && def->u.var.constStatus != VAR_CONST_VALUE) {

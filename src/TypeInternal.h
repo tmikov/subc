@@ -26,6 +26,8 @@ typedef struct Type {
   /// Of a pointer, array or atomic type, whether it is variably modified (see
   /// QualType_isVariablyModified()); false for the others.
   bool variablyModified;
+  /// Whether it is an ARRAY_BOUND_ERROR array or is made of one (see QualType_hasBoundError()).
+  bool hasBoundError;
   /// What the kind needs.
   union {
     /// TY_COMPLEX.
@@ -49,12 +51,13 @@ typedef struct Type {
       ArrayBound bound;
       /// The number of elements of an ARRAY_BOUND_CONSTANT array; 0 for the others.
       uint64_t size;
-      /// The size expression of an ARRAY_BOUND_VARIABLE array; NULL for the others.
+      /// The size expression of an ARRAY_BOUND_VARIABLE or ARRAY_BOUND_ERROR array; NULL for the
+      /// others.
       const void *sizeExpr;
-      /// For an ARRAY_BOUND_VARIABLE array: the one made by TypeTable_array() that this one is
-      /// a form of (itself, or the one whose qualified or canonical form it is); NULL for the
-      /// other bounds.
-      const struct Type *vlaOrigin;
+      /// For an ARRAY_BOUND_VARIABLE or ARRAY_BOUND_ERROR array: the one made by
+      /// TypeTable_array() that this one is a form of (itself, or the one whose qualified or
+      /// canonical form it is); NULL for the other bounds.
+      const struct Type *boundOrigin;
       /// Of a canonical array, what is known of its size (ArraySizeState), computed when first
       /// asked for, so that a query on N nested arrays costs O(N) once and O(1) after.
       unsigned char sizeState;
@@ -80,6 +83,9 @@ typedef struct Type {
       bool variadic;
       /// Whether it has a prototype.
       bool prototyped;
+      /// Whether a parameter is written as an array with an error in a bound (see
+      /// TypeTable_paramBoundError()); false for a canonical type.
+      bool paramBoundError;
     } function;
     /// TY_STRUCT, TY_UNION and TY_ENUM.
     struct {
@@ -175,6 +181,12 @@ static inline QualType Type_namedType(const Type *t) {
 static inline const Type *QualType_canonBase(QualType t) {
   const Type *c = t.type->canon.type;
   return c->kind == TY_ALIGNED ? c->u.aligned.underlying : c;
+}
+
+/// \param bound The bound of an array.
+/// \return whether each array of that bound is a type of its own, with a size expression.
+static inline bool ArrayBound_hasOrigin(ArrayBound bound) {
+  return bound == ARRAY_BOUND_VARIABLE || bound == ARRAY_BOUND_ERROR;
 }
 
 /// \param t A type.

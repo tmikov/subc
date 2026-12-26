@@ -131,21 +131,22 @@ void Sema_startRecord(Sema *s, Decl *tag, const TagHead *head);
 
 /// A member declarator of the structure or union being defined, as Clang's HandleField() and
 /// CheckFieldDecl() take it, in their order: the type of the declarator (an error, as for an
-/// unknown type name, makes the member invalid); an incomplete type (`field has incomplete type
-/// 'T'`, with the note of Sema_noteIncompleteType()); a variably modified type, folded as at file
-/// scope or `fields must have a constant size: 'variable length array in structure' extension
-/// will never be supported`; the bit-field (its type must be an integer type, `bit-field 'x' has
-/// non-integral type 'T'`; its width an integer constant expression, see CONST_BIT_WIDTH, not 0
-/// with a name, not negative, at most the width of its type, with Clang's texts); a name already
-/// a member's (`duplicate member 'a'` with `previous declaration is here`); then its attributes
-/// (`_Alignas` on a bit-field is `'_Alignas' attribute cannot be applied to a bit-field`). An
-/// invalid member makes the record invalid, and so does, silently, a member of an invalid
-/// record type.
+/// unknown type name, makes the member invalid, and one in a bound makes it an `int` too); an
+/// incomplete type (`field has incomplete type 'T'`, with the note of Sema_noteIncompleteType()); a
+/// variably modified type, folded as at file scope or `fields must have a constant size: 'variable
+/// length array in structure' extension will never be supported`; the bit-field (its type must be
+/// an integer type, `bit-field 'x' has non-integral type 'T'`; its width an integer constant
+/// expression, see CONST_BIT_WIDTH, not 0 with a name, not negative, at most the width of its type,
+/// with Clang's texts); a name already a member's (`duplicate member 'a'` with `previous
+/// declaration is here`); then its attributes (`_Alignas` on a bit-field is `'_Alignas' attribute
+/// cannot be applied to a bit-field`). An invalid member makes the record invalid, and so does,
+/// silently, a member of an invalid record type.
 ///
 /// \param s The state, a structure or union being defined (must not be NULL).
 /// \param ds The specifiers, checked as a specifier-qualifier list (must not be NULL).
 /// \param d The declarator, perhaps abstract or invalid (must not be NULL).
-/// \param bitWidth The width of a bit-field; NULL for none, or after an error in it.
+/// \param bitWidth The width of a bit-field; NULL for none, or if an error leaves nothing of it.
+///   One with an error in it, even one with a value, makes the member invalid, and no bit-field.
 /// \return the member's declaration (DECL_FIELD).
 Decl *Sema_actOnField(Sema *s, const DeclSpec *ds, Declarator *d, Expr *bitWidth);
 
@@ -197,18 +198,20 @@ void Sema_startEnum(Sema *s, Decl *tag, const TagHead *head);
 /// integer constant expression (CONST_ENUMERATOR), in an enumeration with a fixed underlying
 /// type, that type (a value it cannot represent is `enumerator value is not representable in the
 /// underlying type 'T'`), else `int` if the value fits, or the type of the expression (the
-/// extension `ISO C restricts enumerator values to range of 'int' (N is too large)`); without one,
-/// or after an error in it, 0 for the first, else the one before plus 1 in that one's type, or in
-/// the next larger type when it does not fit (`overflow in enumeration value`), wrapping when none
-/// is larger (`incremented enumerator value N is not representable in the largest integer type`)
-/// or the type is fixed (`enumerator value N is not representable in the underlying type 'T'`). A
-/// name declared in the scope is `redefinition of enumerator 'A'` (or `redefinition of 'A'`) with
-/// `previous definition is here`: the constant is dropped, and the next one starts again from 0.
+/// extension `ISO C restricts enumerator values to range of 'int' (N is too large)`); with an
+/// expression that has an error in it, even one with a value, 0, and until the end of the
+/// enumeration nothing is known of a reference to it; without one, or if it is not a constant, 0
+/// for the first, else the one before plus 1 in that one's type, or in the next larger type when it
+/// does not fit (`overflow in enumeration value`), wrapping when none is larger (`incremented
+/// enumerator value N is not representable in the largest integer type`) or the type is fixed
+/// (`enumerator value N is not representable in the underlying type 'T'`). A name declared in the
+/// scope is `redefinition of enumerator 'A'` (or `redefinition of 'A'`) with `previous definition
+/// is here`: the constant is dropped, and the next one starts again from 0.
 ///
 /// \param s The state, an enumeration being defined (must not be NULL).
 /// \param id The name (must not be NULL).
 /// \param range Where it is written.
-/// \param value Its value expression; NULL for none, or after an error in it.
+/// \param value Its value expression; NULL for none, or if an error leaves nothing of it.
 /// \param attrs The GNU attributes after its name (must not be NULL).
 void Sema_actOnEnumerator(Sema *s, Ident *id, SMRange range, Expr *value, const AttrList *attrs);
 

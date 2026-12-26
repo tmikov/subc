@@ -160,6 +160,8 @@ static void updateElement(InitChecker *c, Init *sl, uint64_t *si, Init *value) {
   Init *prev = Init_slot(sl, *si);
   if (prev && value)
     InitChecker_diagnoseOverride(c, prev, value->range.start, true);
+  if (value && value->kind == INIT_EXPR)
+    c->errorMarks |= value->u.expr->flags & EXPR_ERROR_MARKS;
   Init_setSlot(sl, c->s->alloc, *si, value);
   ++*si;
 }
@@ -521,6 +523,7 @@ void InitChecker_checkSubElement(
                                                            : checkNested(c, ent, sub, elemType);
     if (!result)
       c->hadError = true;
+    c->errorMarks |= sub->errorMarks;
     updateElement(c, sl, si, result);
     ++*index;
     return;
@@ -860,5 +863,6 @@ Init *Sema_checkInitList(
     *type = valueType;
   if (c.hadError)
     return NULL;
+  list->errorMarks = c.errorMarks;
   return InitChecker_wrap(&c, *type, c.full);
 }

@@ -196,15 +196,17 @@ void Sema_actOnEnumerator(Sema *s, Ident *id, SMRange range, Expr *value, const 
   ConstValue cv;
   bool hasValue = false;
   bool wrapped = false;
-  // An error in the value, reported, leaves the constant without one.
-  if (value && !Expr_hasFlag(value, EXPR_FLAG_HAS_ERROR)) {
+  // As in Clang, a constant whose value has an error in it is 0, and the implicit increments after
+  // it go on from there.
+  bool ownError = Expr_hasFlag(value, EXPR_FLAG_HAS_ERROR);
+  if (value && !ownError) {
     value = Sema_readIfAtomic(s, value);
     ConstStatus status = Sema_checkConstant(s, value, CONST_ENUMERATOR, &cv);
     hasValue = status == CONST_STATUS_ICE || status == CONST_STATUS_FOLDED;
   }
   if (hasValue)
     v = valueOf(s, loc, &cv, headType, &type);
-  else if (f->lastConst)
+  else if (f->lastConst && !ownError)
     v = nextValue(s, loc, f->lastConst, fixed, &type, &wrapped);
   else
     type = fixed ? headType : TypeTable_builtin(s->types, TY_INT);
@@ -215,6 +217,8 @@ void Sema_actOnEnumerator(Sema *s, Ident *id, SMRange range, Expr *value, const 
   d->u.enumConst.wrapped = wrapped;
   d->u.enumConst.truncated = false;
   d->u.enumConst.negative = TypeTable_isSignedInteger(s->types, type) && Int128_isNegative(v);
+  d->u.enumConst.hasError =
+      ownError || (!hasValue && f->lastConst && f->lastConst->u.enumConst.hasError);
   if (!Sema_declare(s, d)) {
     f->lastConst = NULL;
     return;
@@ -325,6 +329,9 @@ void Sema_finishEnum(Sema *s, Decl *tag, const AttrList *attrs) {
   tag->packed = f->keywordAttrs.packed || after.packed;
   tag->alignedAttr = f->keywordAttrs.alignedAttr > after.alignedAttr ? f->keywordAttrs.alignedAttr
                                                                      : after.alignedAttr;
+  // Ordinary constants from here on.
+  for (size_t i = 0; i < count; ++i)
+    consts[i]->u.enumConst.hasError = false;
   Sema_setTagChildren(s, tag, consts, count);
   Decl *first = TagType_decl(tag->type);
   if (first) {

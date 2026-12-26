@@ -249,10 +249,13 @@ static bool checkMain(Sema *s, const DeclSpec *ds, const Declarator *d, QualType
 ///
 /// \param s The state.
 /// \param kind The kind of the declaration.
-/// \param d Its declarator, named and valid.
+/// \param d Its declarator, named.
+/// \param mayFold Whether the type may be folded: Clang does not fold one that depends on an error
+///   (see DeclSpec::typeIsDependent).
 /// \param type Its type, replaced by the folded one.
 /// \return false if the declaration is invalid.
-static bool foldFileScopeType(Sema *s, DeclKind kind, const Declarator *d, QualType *type) {
+static bool
+foldFileScopeType(Sema *s, DeclKind kind, const Declarator *d, bool mayFold, QualType *type) {
   SMLoc loc = d->nameRange.start;
   if (kind == DECL_FUNCTION) {
     if (!QualType_isVariablyModified(FunctionType_return(*type)))
@@ -265,7 +268,7 @@ static bool foldFileScopeType(Sema *s, DeclKind kind, const Declarator *d, QualT
   VMFold fold = Sema_foldVariablyModified(s, *type, &fixed, &bound);
   if (fold == VM_FOLD_NONE)
     return true;
-  if (fold == VM_FOLD_FOLDED) {
+  if (fold == VM_FOLD_FOLDED && mayFold) {
     SourceMgr_reportWarning(
         s->sm,
         loc,
@@ -432,7 +435,8 @@ Sema_actOnDeclarator(Sema *s, const DeclSpec *spec, Declarator *d, DefKind def, 
   bool valid = !d->invalid && !d->declInvalid && !ds.invalid && !attrs.invalid;
   if (valid && kind == DECL_VAR)
     Sema_checkAlignasUnderalignment(s, &attrs, type);
-  if (valid && !foldFileScopeType(s, kind, d, &type))
+  // Clang checks the type of a typedef even if the declarator is invalid.
+  if ((valid || kind == DECL_TYPEDEF) && !foldFileScopeType(s, kind, d, !ds.typeIsDependent, &type))
     valid = false;
   if (valid && kind == DECL_VAR && ds.storageClass != SC_EXTERN && Sema_isVoidObject(type)) {
     reportIncompleteVar(s, d, type);
@@ -449,6 +453,7 @@ Sema_actOnDeclarator(Sema *s, const DeclSpec *spec, Declarator *d, DefKind def, 
   Decl *decl = Decl_create(s->alloc, kind, d->ident, d->nameRange, declRange(&ds, d), type);
   applySpecifiers(decl, &ds);
   Sema_applyDeclAttrs(s, decl, &attrs, d);
+  decl->typeUnknown = kind == DECL_TYPEDEF && ds.type == TST_ERROR && ds.typeHasError;
   decl->storage = (decl->storage & ~(unsigned)SC_TYPEDEF) | (kind == DECL_TYPEDEF ? SC_TYPEDEF : 0);
   if (d->invalid || d->declInvalid)
     decl->invalid = true;

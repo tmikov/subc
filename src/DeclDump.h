@@ -19,12 +19,14 @@
 /// is for a typedef the type it stands for. `<storage>` is `extern` or `static`; `<linkage>`
 /// `external`, `internal` or `none`; `<definition>` `definition` or `tentative` (the object
 /// whose tentative definitions the end of the translation unit completed shows its completed
-/// type). `<attributes>` are what changes layout or the symbol: `packed`, `aligned=N` (the
-/// larger of `aligned` and `_Alignas`), `asm="name"` (`"`, `\` and non-printable bytes
-/// escaped). The line and the column are those of the name, without a file name.
+/// type), neither for a redefinition, which is not one. `invalid` is there where Clang's
+/// declaration is invalid. `<attributes>` are what changes layout or the symbol: `packed`,
+/// `aligned=N` (the larger of `aligned` and `_Alignas`), `asm="name"` (`"`, `\` and non-printable
+/// bytes escaped). The line and the column are those of the name, without a file name.
 ///
 /// `<layout>` is `size=N align=N` in bytes, for an object or a typedef of a complete type (the
-/// alignment of an object is the one its attributes give it) and for the definition of a
+/// alignment of an object is the one its attributes give it; an array with an error in its bound,
+/// which prints as it is written, or `[]`, has none) and for the definition of a
 /// structure, a union or an enumeration; a declaration of a tag that is nowhere defined says
 /// `incomplete`. Under a definition, indented:
 ///
@@ -39,13 +41,15 @@
 /// `param <name|(unnamed)> '<type>' [invalid]`, those of its type, unnamed, where the
 /// declaration writes none (`F f;` after `typedef int F(int);`).
 ///
-/// The initializer of an object is indented under it: `init <expr>` for an expression,
-/// `string <literal> length=N` for a string literal that initializes an array (N the characters
-/// copied), `init-list '<type>'` for a list, and `update` for a subobject initialized whole and
-/// then in part: under it the whole initializer, then the list of the changes; `atomic '<type>'`
-/// for an atomic object initialized by a list or an update, which is under it. Under a list,
-/// its subobjects in layout order, each with a prefix: `[i]` (`[i...j]` for consecutive
-/// elements that hold one node, as those of a GNU range) in an array or a complex value,
+/// The initializer of an object is indented under it: `init <expr>` for an expression
+/// (`init <recovery-expr>(...)` for an initializer that an error leaves unchecked, or that could
+/// not be converted), `string <literal> length=N` for a string literal that initializes an array
+/// (N the characters copied), `init-list '<type>'` for a list, and `update` for a subobject
+/// initialized whole and then in part: under it the whole initializer, then the list of the
+/// changes; `atomic '<type>'` for an atomic object initialized by a list or an update, which is
+/// under it. Under a list, its subobjects in layout order, each with a prefix: `[i]` (`[i...j]` for
+/// consecutive elements that hold one node, as those of a GNU range) in an array or a complex
+/// value,
 /// `.name` (`.(anonymous)`) in a structure or union, none for a braced scalar. A hole, zero,
 /// is shown only between subobjects that are initialized, consecutive ones at once:
 /// `[i...j] zero`, `.a zero`, `.a...c zero`. A hole of a list of changes keeps the value and is

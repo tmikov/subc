@@ -496,10 +496,14 @@ typedef struct DeclSpec {
   bool isOperand;
   /// Whether an error made the declaration invalid (an unknown type name, an unsupported type).
   bool invalid;
-  /// Whether the type specifier is a `__typeof__` or an `_Atomic( )` that was parsed whole and
-  /// gives no type for an error in its expression or in a bound: \c invalid, but not an error of
-  /// the parse, nor a type specifier with an error in Clang. Set by the parser.
+  /// Whether the type specifier is a `__typeof__` that was parsed whole of an expression with an
+  /// error in it, or a typedef name whose type is not known (Decl::typeUnknown): \c invalid, but
+  /// not an error of the parse, nor a type specifier with an error in Clang. TST_TYPEOF if the
+  /// expression has a type all the same, else TST_ERROR. Set by the parser.
   bool typeHasError;
+  /// Whether \c typeHasError and that expression has no value, or that typedef no type: its type
+  /// depends on the error for Clang. Set by the parser.
+  bool typeIsDependent;
 } DeclSpec;
 
 /// Start the specifiers of a declaration: none yet.
@@ -621,8 +625,10 @@ void Sema_checkTypeNameSpecifiers(Sema *s, DeclSpec *ds);
 /// \param s The state (must not be NULL).
 /// \param ds The specifiers, finished (see Sema_finishDeclSpec()) (must not be NULL).
 /// \param declLoc The declarator's name, or where its name would be.
-/// \param invalid Set to true if there is no such atomic type (`_Atomic(int[3])`), which makes
-///   the declarator invalid (see Declarator::invalid); left alone otherwise (must not be NULL).
+/// \param invalid Set to true if there is no such atomic type (`_Atomic(int[3])`), or if the
+///   specifiers name a type with an error in it (see DeclSpec::typeHasError and
+///   Sema_boundsContainError()), which makes the declarator invalid (see Declarator::invalid);
+///   left alone otherwise (must not be NULL).
 /// \return the type; without such an atomic type, `int` for the specifier `_Atomic( )`, and the
 ///   type without the qualifiers for the qualifier, as in Clang.
 QualType Sema_declSpecToType(Sema *s, const DeclSpec *ds, SMLoc declLoc, bool *invalid);
@@ -734,9 +740,6 @@ typedef struct Declarator {
   /// declaration it makes is invalid, and so is every later declarator of its declaration, which
   /// Clang does not declare.
   bool invalid;
-  /// Whether a bound has no value because of an error in it, and nothing else is wrong with the
-  /// declarator, which this makes invalid too: nothing is reported of its type (set by sema).
-  bool boundHasError;
   /// Whether an error made only the declaration of the declarator invalid, not the declarators
   /// after it: an invalid parameter of the function it declares, a variably modified type at file
   /// scope, an object of type `void` (Clang marks the declaration, not the declarator).
@@ -923,7 +926,9 @@ void Sema_actOnNoDeclarators(Sema *s, const DeclSpec *ds);
 /// in the initializer; and its constant initializer (C11 6.7.9p4). The object becomes a definition,
 /// its typed initializer kept (Decl::u.var.init): of an expression that is not converted, or a list
 /// with an error, a recovery expression over it, or over the elements of the list (see
-/// Sema_recoveryExpr()).
+/// Sema_recoveryExpr()). Decl::initHasError says that there is an error in it. A list that an error
+/// leaves unchecked gives an array of unknown bound one that is not known (ARRAY_BOUND_ERROR); an
+/// object whose type has such a bound takes any initializer as it is written.
 ///
 /// \param s The state (must not be NULL).
 /// \param decl The declaration just made by Sema_actOnDeclarator() (must not be NULL).

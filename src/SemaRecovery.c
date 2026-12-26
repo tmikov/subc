@@ -3,7 +3,9 @@
 /// an expression whose type its error leaves unknown, and what the operators make of an operand
 /// that is not checked (see Expr_isUnchecked()): a node with the operands as written, none of
 /// them converted, of which Clang reports only what the other operand says by itself. The
-/// operators that go by the type such an operand shows are with those over any other operand.
+/// operators that go by the type such an operand shows are with those over any other operand. So is
+/// what stands for an initializer that is not checked, or not converted because the type of its
+/// object has an error in a bound.
 
 #include "SemaExprInternal.h"
 
@@ -195,6 +197,36 @@ Expr *Sema_uncheckedCast(Sema *s, SMLoc lparenLoc, QualType type, Expr *operand)
 }
 
 // ---------------------------------------------------------------------------------------------
+// Types
+
+bool Sema_boundsContainError(QualType t) {
+  if (QualType_hasBoundError(t))
+    return true;
+  // A type derived from a variable length array has no error in it but in one of those.
+  while (QualType_isVariablyModified(t)) {
+    switch (QualType_kind(t)) {
+    case TY_ARRAY:
+      if (Expr_hasFlag(ArrayType_sizeExpr(t), EXPR_FLAG_HAS_ERROR))
+        return true;
+      t = ArrayType_element(t);
+      break;
+    case TY_POINTER:
+      t = PointerType_pointee(t);
+      break;
+    case TY_BLOCK_POINTER:
+      t = BlockPointerType_pointee(t);
+      break;
+    case TY_ATOMIC:
+      t = AtomicType_value(t);
+      break;
+    default:
+      return false;
+    }
+  }
+  return false;
+}
+
+// ---------------------------------------------------------------------------------------------
 // Initializer lists
 
 /// \param index The expression of an index of a designator, or NULL.
@@ -250,4 +282,33 @@ Expr *Sema_uncheckedInitList(Sema *s, const InitList *list) {
   GrowableBuffer_done(&subs);
   GrowableBuffer_done(&levels);
   return e;
+}
+
+/// Report an initializer that is not a constant, as Sema_checkStaticInitializer() does.
+///
+/// \param s The state.
+/// \param loc Where it is.
+static void errorNotConstant(Sema *s, SMLoc loc) {
+  SourceMgr_reportError(s->sm, loc, "initializer element is not a compile-time constant");
+}
+
+Expr *Sema_unconvertedInit(Sema *s, Expr *init, const InitList *list) {
+  bool hasValue = !((list ? list->errorMarks : init->flags) & EXPR_FLAG_VALUE_UNKNOWN);
+  if (list) {
+    if (hasValue)
+      errorNotConstant(s, list->lbrace);
+    return Sema_uncheckedInitList(s, list);
+  }
+  const Expr *e = Expr_ignoreParens(init);
+  // An array or a function is read, not taken for its address, unless it is a literal.
+  bool readsArray = QualType_kind(e->type) == TY_ARRAY && e->kind != EXPR_STRING_LITERAL &&
+      e->kind != EXPR_COMPOUND_LITERAL;
+  if (!hasValue)
+    return init;
+  if (e->category == VALUE_FUNCTION ||
+      (readsArray && !QualType_hasElementQual(e->type, QUAL_CONST)))
+    errorNotConstant(s, init->range.start);
+  else if (!readsArray)
+    Sema_checkStaticInitializer(s, init);
+  return init;
 }

@@ -278,6 +278,36 @@ static void testVla(CompatFixture *f) {
       QualType_equals(ArrayType_element(c4), ptr(f, i3)), "an element built anew has no alignment");
 }
 
+/// Arrays whose bound has an error: compatible with one another and with no other bound; the
+/// composite is the one preferred.
+///
+/// \param f The fixture.
+static void testBoundError(CompatFixture *f) {
+  TypeTable *tt = &f->tt;
+  QualType intT = builtin(f, TY_INT);
+  int e1 = 0, e2 = 0;
+  QualType b1 = TypeTable_array(tt, intT, ARRAY_BOUND_ERROR, 0, &e1);
+  QualType b2 = TypeTable_array(tt, intT, ARRAY_BOUND_ERROR, 0, &e2);
+  expectComposite(tt, b1, b2, b2);
+  expectComposite(tt, b2, b1, b1);
+  expectComposite(tt, ptr(f, b1), ptr(f, b2), ptr(f, b2));
+  TEST_ASSERT(QualType_compatibleUnqualified(b1, QualType_withQuals(b2, QUAL_CONST)), "bare");
+  uint64_t full1, full2, reduced1, reduced2;
+  TEST_ASSERT(!QualType_compatibilityHashes(ptr(f, b1), &full1, &reduced1), "one hash");
+  TEST_ASSERT(!QualType_compatibilityHashes(ptr(f, b2), &full2, &reduced2), "one hash");
+  TEST_ASSERT(full1 == full2 && reduced1 == reduced2, "compatible types have the same hashes");
+  expectCompatible(TypeTable_array(tt, builtin(f, TY_LONG), ARRAY_BOUND_ERROR, 0, &e1), b1, false);
+  static const ArrayBound others[] = {
+      ARRAY_BOUND_CONSTANT, ARRAY_BOUND_UNKNOWN, ARRAY_BOUND_STAR, ARRAY_BOUND_VARIABLE};
+  for (size_t i = 0; i < sizeof(others) / sizeof(others[0]); ++i) {
+    QualType a = TypeTable_array(tt, intT, others[i], 0, &e1);
+    expectCompatible(a, b1, false);
+    expectCompatible(ptr(f, a), ptr(f, b1), false);
+    TEST_ASSERT(!QualType_compatibleUnqualified(a, b1), "another bound, without qualifiers");
+    TEST_ASSERT(!QualType_compatibleUnqualified(b1, a), "the other order");
+  }
+}
+
 /// Functions: prototyped against prototyped, prototyped against unprototyped (with the default
 /// argument promotions), unprototyped against unprototyped.
 ///
@@ -937,6 +967,7 @@ static void testTarget(const char *targetName) {
   CompatFixture_init(&f, targetName);
   testArrays(&f);
   testVla(&f);
+  testBoundError(&f);
   testFunctions(&f);
   testScalars(&f);
   testAligned(&f);

@@ -11,15 +11,24 @@
 
 /// What the attributes of one declaration give it (see Sema_processDeclAttrs()).
 typedef struct DeclAttrs {
-  /// 0, or the largest value of its `_Alignas` specifiers.
+  /// 0, or the largest value of its `_Alignas` specifiers without an error in them.
   unsigned alignAs;
   /// Whether it has `_Alignas` (even `_Alignas(0)`).
   bool hasAlignAs;
   /// The last `_Alignas` written.
   SMLoc alignAsLoc;
   /// 0, or the alignment its `aligned` attributes give: for a typedef as the target combines
-  /// them (see TypeTable_typeAligned()), for anything else the largest.
+  /// them (see TypeTable_typeAligned()), for anything else the largest; one with an error in it is
+  /// left out.
   unsigned alignedAttr;
+  /// Whether one of these alignments has an error in it: it is checked if it has a value, never
+  /// applied.
+  bool alignHasError;
+  /// Whether one of them has no value because of an error.
+  bool alignUnknown;
+  /// 0, or the largest value of those with an error in them, for
+  /// Sema_checkAlignasUnderalignment().
+  unsigned errorAlign;
   /// Whether a function has `noreturn`.
   bool noreturn;
   /// Whether it has `deprecated`.
@@ -63,7 +72,9 @@ typedef struct DeclAttrs {
 ///   (see Sema_checkAlignment());
 /// - `aligned`: at most one argument (`'aligned' attribute takes no more than 1 argument`),
 ///   which must be an integer constant (a string literal is `'aligned' attribute requires
-///   integer constant` at it), see Sema_checkAlignment(); without one, the target's default;
+///   integer constant` at it), see Sema_checkAlignment(); without one, the target's default; one
+///   whose value is not known because of an error, on a typedef of a type that is known, is
+///   `requested alignment is dependent but declaration is not dependent`;
 /// - `packed`, `unused`, `may_alias`, `noreturn`, `gnu_inline`, `overloadable`,
 ///   `transparent_union` take no argument (`'x' attribute takes no arguments`), `deprecated` at
 ///   most two (`... takes no more than 2 arguments`), `mode` one identifier (`'mode' attribute
@@ -119,7 +130,8 @@ void Sema_applyDeclAttrs(Sema *s, Decl *decl, const DeclAttrs *a, const Declarat
 /// The check of Clang's CheckAlignasUnderalignment() on an object with `_Alignas` and a complete
 /// type: the largest of its `_Alignas` and `aligned` values, unless 0, must not be less than the
 /// alignment of its type, else `requested alignment is less than minimum alignment of N for
-/// type 'T'` at its last `_Alignas`.
+/// type 'T'` at its last `_Alignas`. The value of one with an error in it counts; one without a
+/// value, and nothing is checked.
 ///
 /// \param s The state (must not be NULL).
 /// \param a What Sema_processDeclAttrs() gave the object (must not be NULL).

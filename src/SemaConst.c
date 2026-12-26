@@ -693,6 +693,11 @@ offsetOfNode(Evaluation *ev, const Expr *e, bool evaluated, const NodeResult *ki
   for (unsigned i = 0; i < e->u.offsetOf.count; ++i) {
     const OffsetOfComponent *c = &e->u.offsetOf.comps[i];
     if (c->kind == OFFSETOF_FIELD) {
+      // As in Clang, a record with an error in it has no offsets.
+      if (RecordType_isInvalid(c->record)) {
+        SemaConst_noValue(r);
+        return;
+      }
       uint64_t bits = RecordType_memberBitOffset(c->record, c->memberIndex);
       offset = Int128_add(offset, Int128_fromU64(bits / 8));
       cur = RecordType_member(c->record, c->memberIndex)->type;

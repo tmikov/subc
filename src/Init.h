@@ -108,7 +108,8 @@ typedef struct InitList {
   /// The `}`.
   SMLoc rbrace;
   /// EXPR_FLAG_UNCHECKED, EXPR_FLAG_VALUE_UNKNOWN and EXPR_FLAG_HAS_ERROR, those of its parts
-  /// (see Sema_finishInitList()).
+  /// (see Sema_finishInitList()); once it is checked, those of the values it sets: an excess one
+  /// and the designators have none.
   unsigned char errorMarks;
 } InitList;
 

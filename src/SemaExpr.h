@@ -346,7 +346,8 @@ void Sema_reportStatementExpression(Sema *s, SMLoc lparenLoc, SMLoc lbraceLoc);
 /// \param e The operand, its parentheses included, or
 ///   NULL.
 /// \param lparenLoc The `(`.
-/// \return the type; a NULL type after an error.
+/// \return the type, also of an expression with an error that shows it; a NULL type after an error
+///   and for one that is not checked (see Expr_isUnchecked()).
 QualType Sema_actOnTypeofExpr(Sema *s, Expr *e, SMLoc lparenLoc);
 
 /// A parenthesized expression: its type and category are those of \p sub.
@@ -538,7 +539,8 @@ typedef enum ConstContext {
   /// The bound of an array outside a structure or union. Any other bound makes a variable length
   /// array, without a diagnostic: a declaration at file scope then folds it, or reports it, at
   /// its name (see Sema_foldVariablyModified()). A bound of another type than an integer type
-  /// is Clang's error `size of array has non-integer type 'T'`.
+  /// is Clang's error `size of array has non-integer type 'T'`, also if its value is not known
+  /// because of an error in it but its type is (`int a[(double)f(1, 2)]`).
   CONST_ARRAY_SIZE_FILE,
   /// The bound of an array in a member of a structure or union: as CONST_ARRAY_SIZE_FILE (the
   /// member reports what it cannot fold with its own text).
@@ -580,12 +582,14 @@ typedef enum ConstStatus {
   /// Not an integer constant expression, and not folded: reported, but for an array bound and
   /// CONST_ATTRIBUTE_ARG.
   CONST_STATUS_NOT_CONSTANT,
-  /// Without a value because of an error in it (EXPR_FLAG_VALUE_UNKNOWN; nothing more is
-  /// reported), not of an integer type (reported, but for CONST_ATTRIBUTE_ARG), or depending on
-  /// a value this host cannot compute (always reported): subc's own error `constant expression
-  /// cannot be evaluated on this host`, with the note that names the floating type whose format
-  /// the host lacks (see CONST_PROBLEM_NOT_EVALUABLE).
+  /// Not of an integer type (reported, but for CONST_ATTRIBUTE_ARG), or depending on a value
+  /// this host cannot compute (always reported): subc's own error `constant expression cannot be
+  /// evaluated on this host`, with the note that names the floating type whose format the host
+  /// lacks (see CONST_PROBLEM_NOT_EVALUABLE).
   CONST_STATUS_INVALID,
+  /// Without a value because of an error in it (EXPR_FLAG_VALUE_UNKNOWN): nothing more is
+  /// reported.
+  CONST_STATUS_UNKNOWN,
 } ConstStatus;
 
 /// Evaluate a constant expression where a declaration needs its value, with Clang 18's rules for
@@ -729,8 +733,9 @@ void Sema_cacheConstantObject(Sema *s, Decl *decl);
 /// \param e The operand (must not be NULL).
 /// \param loc The attribute's name or the `_Alignas` keyword.
 /// \param isAlignas Whether it is `_Alignas`.
-/// \param align Receives the alignment, capped at TYPE_MAX_ALIGN (must not be NULL).
-/// \return false after an error.
+/// \param align Receives the alignment, capped at TYPE_MAX_ALIGN; 0 if it is not known because of
+///   an error in \p e, reported (must not be NULL).
+/// \return false after an error here.
 bool Sema_checkAlignment(Sema *s, Expr *e, SMLoc loc, bool isAlignas, unsigned *align);
 
 /// What Sema_foldVariablyModified() made of a type.
@@ -750,7 +755,8 @@ typedef enum VMFold {
 /// \param t A type.
 /// \return whether it is a variable length array, or an array of arrays one of which is (Clang's
 ///   choice of `variable length array declaration not allowed at file scope` over `variably
-///   modified type declaration not allowed at file scope`).
+///   modified type declaration not allowed at file scope`), none under a bound that is unknown or
+///   has an error.
 bool Sema_isVariableLengthArray(QualType t);
 
 /// Fold the variable length arrays of the variably modified type of a declaration that cannot

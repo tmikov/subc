@@ -376,7 +376,7 @@ static void linkAssocs(AssocLinks *links, const GenericAssoc *assocs, unsigned c
   UintptrVoidTable_init(&wildcards);
   for (unsigned i = count; i-- > 0;) {
     links->nextFull[i] = links->nextReduced[i] = links->nextWildcard[i] = count;
-    if (!assocs[i].type.type)
+    if (!assocs[i].type.type || QualType_hasBoundError(assocs[i].type))
       continue;
     uint64_t f, r;
     bool wildcard = QualType_compatibilityHashes(assocs[i].type, &f, &r);
@@ -416,7 +416,8 @@ static void freeAssocLinks(AssocLinks *links) {
 /// wildcard with every later type of its reduced hash, another type with the later types of its
 /// full hash that are not wildcards and the later wildcards of its reduced hash. Without
 /// wildcards the cost is linear in the number of associations of incompatible types; W
-/// wildcards add at most W comparisons per association.
+/// wildcards add at most W comparisons per association. A type with an error in a bound is neither
+/// checked nor compared.
 ///
 /// \param s The state.
 /// \param hasControl Whether there is a controlling expression rather than a type name.
@@ -430,7 +431,7 @@ checkAssociations(Sema *s, bool hasControl, const GenericAssoc *assocs, unsigned
   bool ok = true;
   for (unsigned i = 0; i < count; ++i) {
     QualType t = assocs[i].type;
-    if (!t.type)
+    if (!t.type || QualType_hasBoundError(t))
       continue;
     SMLoc loc = assocs[i].typeRange.start;
     TypeKind k = QualType_kind(t);
@@ -494,7 +495,7 @@ Expr *Sema_actOnGeneric(
     unsigned count,
     SMLoc end) {
   QualType matched = controlType;
-  bool unchecked = false;
+  bool unchecked = !control && QualType_hasBoundError(controlType);
   if (control) {
     // The controlling expression takes its lvalue conversion; it is not evaluated.
     Expr *converted = Sema_defaultConversion(s, control);
@@ -507,6 +508,9 @@ Expr *Sema_actOnGeneric(
   }
   if (!checkAssociations(s, control != NULL, assocs, count))
     return NULL;
+  // Whether a type with an error in a bound is that of the controlling expression is not known.
+  for (unsigned i = 0; i < count; ++i)
+    unchecked = unchecked || (assocs[i].type.type && QualType_hasBoundError(assocs[i].type));
   // What a type that is not known selects is not known: no association is looked for.
   unsigned selected = unchecked ? 0 : count;
   unsigned dflt = count;
@@ -591,6 +595,8 @@ static bool checkVaArgType(Sema *s, QualType type, SMLoc loc) {
     Sema_noteIncompleteType(s, type);
     return false;
   }
+  if (QualType_hasBoundError(type))
+    return true;
   QualType element = type;
   while (QualType_kind(element) == TY_ARRAY)
     element = ArrayType_element(element);
@@ -709,11 +715,13 @@ Expr *Sema_actOnOffsetOf(
     unsigned count,
     SMLoc end) {
   TypeKind k = QualType_kind(type);
-  if (k != TY_STRUCT && k != TY_UNION) {
+  // Of a type with an error in a bound the members are not known: only the indexes are checked.
+  bool known = !QualType_hasBoundError(type);
+  if (known && k != TY_STRUCT && k != TY_UNION) {
     Sema_error(s, kwLoc, "offsetof requires struct, union, or class type, %T invalid", type);
     return NULL;
   }
-  if (!QualType_isComplete(type)) {
+  if (known && !QualType_isComplete(type)) {
     Sema_error(s, kwLoc, "offsetof of incomplete type %T", type);
     Sema_noteIncompleteType(s, type);
     return NULL;
@@ -728,7 +736,7 @@ Expr *Sema_actOnOffsetOf(
     memset(&c, 0, sizeof(c));
     c.range = part->range;
     if (!part->isField) {
-      if (QualType_kind(cur) != TY_ARRAY) {
+      if (known && QualType_kind(cur) != TY_ARRAY) {
         Sema_error(s, part->endLoc, "offsetof requires array type, %T invalid", cur);
         goto done;
       }
@@ -742,7 +750,14 @@ Expr *Sema_actOnOffsetOf(
       c.kind = OFFSETOF_ARRAY;
       c.index = index;
       GrowableBuffer_append(&comps, &c, sizeof(c));
-      cur = ArrayType_element(cur);
+      if (known)
+        cur = ArrayType_element(cur);
+      continue;
+    }
+    if (!known) {
+      c.kind = OFFSETOF_FIELD;
+      c.name = part->name->name;
+      GrowableBuffer_append(&comps, &c, sizeof(c));
       continue;
     }
     TypeKind ck = QualType_kind(cur);
@@ -821,8 +836,7 @@ QualType Sema_actOnTypeofExpr(Sema *s, Expr *e, SMLoc lparenLoc) {
     SourceMgr_reportError(s->sm, lparenLoc, "invalid application of 'typeof' to bit-field");
     return none;
   }
-  // As in Clang, no type whatever part of the expression the error is in.
-  if (Expr_hasFlag(e, EXPR_FLAG_HAS_ERROR))
+  if (Expr_isUnchecked(e))
     return none;
   const Expr *ovl = Sema_overloadPlaceholder(e);
   if (ovl) {

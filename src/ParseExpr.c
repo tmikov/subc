@@ -467,8 +467,6 @@ static Expr *parseTraitOfTypeName(Parser *p, Keyword spelling, SMLoc loc, size_t
   Expr *e = NULL;
   if (result == TYPE_NAME_VALID)
     e = Sema_actOnTraitType(p->sema_, spelling, loc, type, p->prevEnd_);
-  else if (result == TYPE_NAME_UNKNOWN)
-    e = Sema_recoveryExpr(p->sema_, (SMRange){loc, p->prevEnd_}, loc, NULL, 0);
   return parseSuffixAfterTrait(p, e, open);
 }
 
@@ -603,8 +601,6 @@ static Expr *parseCastExpression(Parser *p) {
       e = Sema_closeUndeclared(p->sema_, pp->open, e);
       if (pp->typeResult == TYPE_NAME_VALID)
         e = Sema_actOnCast(p->sema_, pp->loc, pp->type, e);
-      else if (e && pp->typeResult == TYPE_NAME_UNKNOWN)
-        e = Sema_recoveryExpr(p->sema_, (SMRange){pp->loc, e->range.end}, pp->loc, &e, 1);
       else
         e = NULL;
       break;

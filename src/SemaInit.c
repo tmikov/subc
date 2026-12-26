@@ -277,11 +277,12 @@ Decl *Sema_setInitOwner(Sema *s, Decl *decl) {
 ///
 /// \param s The state.
 /// \param lparen The `(`, where the errors about the type go.
-/// \param list The list; its marks say whether it is checked (see InitList::errorMarks).
+/// \param list The list; its marks say whether it is checked (see InitList::errorMarks), and it is
+///   not if \p type has an error in a bound.
 /// \param type The type; an array of unknown bound is completed.
 /// \return the tree, or NULL after an error.
 static Init *compoundInitializer(Sema *s, SMLoc lparen, InitList *list, QualType *type) {
-  if (list->errorMarks & EXPR_FLAG_UNCHECKED)
+  if ((list->errorMarks & EXPR_FLAG_UNCHECKED) || QualType_hasBoundError(*type))
     return Sema_exprInit(s, Sema_uncheckedInitList(s, list), *type);
   if (!Sema_isAggregateType(*type) && Sema_hasDesignatedInit(list)) {
     Sema_error(
@@ -330,7 +331,7 @@ Expr *Sema_actOnCompoundLiteral(Sema *s, SMLoc lparen, QualType type, InitList *
   object->updateLoc = Sema_firstUpdate(init);
   e->u.compound.object = object;
   Sema_finishExpr(e);
-  if (list->errorMarks & EXPR_FLAG_VALUE_UNKNOWN)
+  if (Expr_hasFlag(e, EXPR_FLAG_VALUE_UNKNOWN))
     return e;
   // C11 6.5.2.5p3: at file scope, a constant initializer; the values a constant expression may
   // read are kept.
@@ -432,6 +433,20 @@ static Init *arrayInitializer(Sema *s, Decl *decl, Expr *init) {
   return NULL;
 }
 
+/// Clang's warning about an initializer of an object declared `extern`, at its name.
+///
+/// \param s The state.
+/// \param decl The object.
+static void warnExtern(Sema *s, const Decl *decl) {
+  if (!(decl->storage & SC_EXTERN))
+    return;
+  SourceMgr_reportWarning(
+      s->sm,
+      decl->nameRange.start,
+      WARN_EXTERN_INITIALIZER,
+      "'extern' variable has an initializer");
+}
+
 void Sema_actOnInitializer(Sema *s, Decl *decl, Expr *init, InitList *list) {
   // As Clang's AddInitializerToDecl(): an invalid declaration ignores it.
   if (decl->invalid)
@@ -457,12 +472,24 @@ void Sema_actOnInitializer(Sema *s, Decl *decl, Expr *init, InitList *list) {
   if (p) {
     SourceMgr_reportError(s->sm, decl->nameRange.start, "redefinition of '%s'", Decl_name(decl));
     SourceMgr_reportNote(s->sm, p->nameRange.start, "previous definition is here");
+    // As in Clang, without its initializer it is no definition of any kind.
     decl->invalid = true;
+    decl->definition = DEF_NONE;
     return;
   }
   Init *result = NULL;
   unsigned marks = list ? list->errorMarks : init->flags & EXPR_ERROR_MARKS;
-  if (marks & EXPR_FLAG_UNCHECKED) {
+  bool boundError = QualType_hasBoundError(decl->type);
+  if (boundError) {
+    warnExtern(s, decl);
+    result = Sema_exprInit(s, Sema_unconvertedInit(s, init, list), decl->type);
+  } else if (marks & EXPR_FLAG_UNCHECKED) {
+    if (list && QualType_kind(decl->type) == TY_ARRAY &&
+        ArrayType_bound(decl->type) == ARRAY_BOUND_UNKNOWN) {
+      // The bound the list would give depends on the error.
+      QualType elem = ArrayType_elementAsWritten(decl->type);
+      decl->type = TypeTable_declaredArray(s->types, elem, ARRAY_BOUND_ERROR, 0, NULL);
+    }
     result = Sema_exprInit(s, list ? Sema_uncheckedInitList(s, list) : init, decl->type);
   } else if (list) {
     if (!Sema_isAggregateType(decl->type) && Sema_hasDesignatedInit(list)) {
@@ -477,6 +504,7 @@ void Sema_actOnInitializer(Sema *s, Decl *decl, Expr *init, InitList *list) {
       result = Sema_checkInitList(s, &entity, list, &t, 0, NULL);
       if (result) {
         decl->type = t;
+        marks = list->errorMarks;
         // Clang's checks of the complete initializer.
         if (!(marks & EXPR_FLAG_VALUE_UNKNOWN))
           Sema_checkCompletedInit(s, result, list->lbrace);
@@ -494,17 +522,13 @@ void Sema_actOnInitializer(Sema *s, Decl *decl, Expr *init, InitList *list) {
       result = Sema_exprInit(s, converted, decl->type);
   }
   // As Clang: not for an initializer that could not be converted.
-  if ((decl->storage & SC_EXTERN) && result) {
-    SourceMgr_reportWarning(
-        s->sm,
-        decl->nameRange.start,
-        WARN_EXTERN_INITIALIZER,
-        "'extern' variable has an initializer");
-  }
+  if (result && !boundError)
+    warnExtern(s, decl);
   // After an error, the object stays a valid definition. Every object declared outside a function
   // body has static storage duration: its initializer must be a constant (C11 6.7.9p4). One without
   // a value because of an error is neither said not to be one nor read.
-  bool hasValue = result && !(marks & EXPR_FLAG_VALUE_UNKNOWN);
+  bool hasValue = result && !(marks & EXPR_FLAG_VALUE_UNKNOWN) && !boundError;
+  decl->initHasError = !result || (marks & EXPR_FLAG_HAS_ERROR);
   if (!result) {
     Expr *left = list ? Sema_uncheckedInitList(s, list) : Sema_recoveryOver(s, &init, 1);
     result = Sema_exprInit(s, left, decl->type);
@@ -516,4 +540,6 @@ void Sema_actOnInitializer(Sema *s, Decl *decl, Expr *init, InitList *list) {
   Decl_recordDefinition(decl);
   if (hasValue)
     Sema_cacheConstantObject(s, decl);
+  else if (!boundError)
+    decl->u.var.constStatus = VAR_CONST_UNKNOWN;
 }

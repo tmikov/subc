@@ -93,12 +93,20 @@ static bool compatibleParams(QualType a, QualType b) {
 
 /// \param a A canonical array type.
 /// \param b A canonical array type.
-/// \return whether they are compatible.
-static bool compatibleArrays(const Type *a, const Type *b) {
-  if (!QualType_compatible(a->u.array.elem, b->u.array.elem))
+/// \return whether the bounds let them be compatible (C11 6.7.6.2p6): not two constant bounds that
+///   differ. Of bounds with an error only two let them, as in Clang, whatever their expressions.
+static bool compatibleBounds(const Type *a, const Type *b) {
+  if ((a->u.array.bound == ARRAY_BOUND_ERROR) != (b->u.array.bound == ARRAY_BOUND_ERROR))
     return false;
   return a->u.array.bound != ARRAY_BOUND_CONSTANT || b->u.array.bound != ARRAY_BOUND_CONSTANT ||
       a->u.array.size == b->u.array.size;
+}
+
+/// \param a A canonical array type.
+/// \param b A canonical array type.
+/// \return whether they are compatible.
+static bool compatibleArrays(const Type *a, const Type *b) {
+  return QualType_compatible(a->u.array.elem, b->u.array.elem) && compatibleBounds(a, b);
 }
 
 /// \param proto A canonical function type with a prototype.
@@ -166,8 +174,7 @@ bool QualType_compatible(QualType a, QualType b) {
 
 bool QualType_compatibleUnqualified(QualType a, QualType b) {
   while (QualType_kind(a) == TY_ARRAY && QualType_kind(b) == TY_ARRAY) {
-    if (ArrayType_bound(a) == ARRAY_BOUND_CONSTANT && ArrayType_bound(b) == ARRAY_BOUND_CONSTANT &&
-        ArrayType_size(a) != ArrayType_size(b))
+    if (!compatibleBounds(QualType_canonBase(a), QualType_canonBase(b)))
       return false;
     a = ArrayType_element(a);
     b = ArrayType_element(b);
@@ -222,6 +229,8 @@ bool QualType_compatibilityHashes(QualType t, uint64_t *full, uint64_t *reduced)
       token = token * 64 + (uint64_t)base->kind;
       if (base->u.array.bound == ARRAY_BOUND_CONSTANT)
         f = mixHash(f, base->u.array.size);
+      else if (base->u.array.bound == ARRAY_BOUND_ERROR)
+        f = mixHash(f, UINT64_MAX); // the bounds with an error, compatible with one another alone
       else
         wildcard = true;
       next = base->u.array.elem;
@@ -291,7 +300,7 @@ bool QualType_isSame(QualType a, QualType b) {
     return QualType_isSame(ta->u.atomic.value, tb->u.atomic.value);
   case TY_ARRAY:
     return ta->u.array.bound == tb->u.array.bound && ta->u.array.size == tb->u.array.size &&
-        ta->u.array.vlaOrigin == tb->u.array.vlaOrigin &&
+        ta->u.array.boundOrigin == tb->u.array.boundOrigin &&
         QualType_isSame(ta->u.array.elem, tb->u.array.elem);
   case TY_FUNCTION:
     if (ta->u.function.prototyped != tb->u.function.prototyped ||
@@ -362,13 +371,15 @@ static Composite composite(TypeTable *tt, QualType a, QualType b);
 /// \param bound The bound of an array.
 /// \return how strongly the bound decides the bound of a composite array type (C11 6.2.7p3):
 ///   a constant bound most, then a variable one or `[*]` alike (Clang 18 makes both a variable
-///   array type and keeps the preferred side of two), then an unknown one.
+///   array type and keeps the preferred side of two), then an unknown one. A bound with an error
+///   only ever meets another one: the preferred side.
 static unsigned boundRank(ArrayBound bound) {
   switch (bound) {
   case ARRAY_BOUND_CONSTANT:
     return 2;
   case ARRAY_BOUND_VARIABLE:
   case ARRAY_BOUND_STAR:
+  case ARRAY_BOUND_ERROR:
     return 1;
   case ARRAY_BOUND_UNKNOWN:
   default:
@@ -391,7 +402,7 @@ compositeArray(TypeTable *tt, const Type *a, const Type *b, QualType wholeA, Qua
   unsigned rankA = boundRank(a->u.array.bound);
   unsigned rankB = boundRank(b->u.array.bound);
   bool sameBound = a->u.array.bound == b->u.array.bound && a->u.array.size == b->u.array.size &&
-      a->u.array.vlaOrigin == b->u.array.vlaOrigin;
+      a->u.array.boundOrigin == b->u.array.boundOrigin;
   if (rankB >= rankA && elem.isB)
     return (Composite){wholeB, sameBound && elem.isA, true};
   if (rankA >= rankB && elem.isA)

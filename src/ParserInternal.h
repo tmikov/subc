@@ -326,11 +326,8 @@ typedef struct ParsedTypeName {
 
 /// What a type name gives.
 typedef enum TypeNameResult {
-  /// Its type.
+  /// Its type, which may be one with an error in a bound (see QualType_hasBoundError()).
   TYPE_NAME_VALID,
-  /// No type, for an error in a bound (see Declarator::boundHasError): Clang has one that depends
-  /// on it. What the type name is in goes on, and leaves a recovery expression.
-  TYPE_NAME_UNKNOWN,
   /// No type, once it was parsed. Nothing is left of the expression it is in.
   TYPE_NAME_INVALID,
   /// As TYPE_NAME_INVALID, but the error was one of the parse: Clang gives up a cast or a `sizeof`

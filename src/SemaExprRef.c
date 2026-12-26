@@ -78,7 +78,8 @@ Expr *Sema_makeDeclRef(Sema *s, Decl *d, SMRange range) {
 /// \return the reference to it.
 static Expr *referTo(Sema *s, Decl *d, SMRange range) {
   if (d->kind == DECL_ENUM_CONST) {
-    Expr *e = Expr_create(s->alloc, EXPR_ENUM_CONST, d->type, range, range.start);
+    QualType type = d->u.enumConst.hasError ? TypeTable_unknown(s->types) : d->type;
+    Expr *e = Expr_create(s->alloc, EXPR_ENUM_CONST, type, range, range.start);
     e->u.enumConst.decl = d;
     e->u.enumConst.value = d->u.enumConst.value;
     return Sema_finishExpr(e);
@@ -381,13 +382,27 @@ Expr *Sema_actOnPredefined(Sema *s, PredefinedKind kind, SMRange range) {
 // ---------------------------------------------------------------------------------------------
 // Subscripts
 
+/// \param s The state.
+/// \param lhs An operand of a subscript, converted.
+/// \param rhs The other one; the type of one of the two depends on an error.
+/// \return the type of the element: of a pointer whose element type has the error in a bound, with
+///   an integer, that type, else one that is not known.
+static QualType unknownElement(Sema *s, const Expr *lhs, const Expr *rhs) {
+  const Expr *base = QualType_isIntegerType(rhs->type) ? lhs
+      : QualType_isIntegerType(lhs->type)              ? rhs
+                                                       : NULL;
+  if (base && QualType_kind(base->type) == TY_POINTER)
+    return Sema_pointee(s, base->type);
+  return TypeTable_unknown(s->types);
+}
+
 Expr *Sema_actOnSubscript(Sema *s, Expr *lhs, SMLoc lbracketLoc, Expr *rhs, SMRange rbracket) {
   lhs = Sema_defaultConversion(s, lhs);
   rhs = Sema_defaultConversion(s, rhs);
   if (!lhs || !rhs)
     return NULL;
   // Without a type for one of them, the left one is taken for the pointer.
-  bool unknown = QualType_kind(lhs->type) == TY_UNKNOWN || QualType_kind(rhs->type) == TY_UNKNOWN;
+  bool unknown = Sema_typeHasError(lhs->type) || Sema_typeHasError(rhs->type);
   Expr *base = lhs, *index = rhs;
   if (!unknown && QualType_kind(lhs->type) != TY_POINTER &&
       QualType_kind(rhs->type) == TY_POINTER) {
@@ -403,7 +418,7 @@ Expr *Sema_actOnSubscript(Sema *s, Expr *lhs, SMLoc lbracketLoc, Expr *rhs, SMRa
     SourceMgr_reportError(s->sm, lbracketLoc, "array subscript is not an integer");
     return NULL;
   }
-  QualType elem = unknown ? TypeTable_unknown(s->types) : Sema_pointee(s, base->type);
+  QualType elem = unknown ? unknownElement(s, lhs, rhs) : Sema_pointee(s, base->type);
   if (QualType_kind(elem) == TY_FUNCTION) {
     Sema_error(s, base->range.start, "subscript of pointer to function type %T", elem);
     return NULL;
@@ -461,13 +476,15 @@ static QualType accessThroughAtomic(Sema *s, SMLoc opLoc, QualType type) {
 }
 
 /// \param base The operand of a member access.
+/// \param arrow Whether the operator is `->`: the `.` of a pointer is an error whatever it points
+///   to.
 /// \return whether nothing is known of it: it shows no type because of an error, or its type is
 ///   that of a compound literal of an array type that its list, not checked, does not complete
 ///   (Clang takes that type for one that is not known here alone).
-static bool isUnknownBase(const Expr *base) {
+static bool isUnknownBase(const Expr *base, bool arrow) {
   TypeKind k = QualType_kind(base->type);
-  if (k == TY_UNKNOWN)
-    return true;
+  if (Sema_typeHasError(base->type))
+    return arrow || k != TY_POINTER;
   if (!Expr_isUnchecked(base) || k != TY_ARRAY ||
       ArrayType_bound(base->type) != ARRAY_BOUND_UNKNOWN)
     return false;
@@ -501,7 +518,7 @@ static bool isUnknownBase(const Expr *base) {
 /// \return the node, or NULL after an error.
 static Expr *
 checkedMember(Sema *s, Expr *base, bool arrow, SMLoc opLoc, const Ident *name, SMRange nameRange) {
-  if (isUnknownBase(base))
+  if (isUnknownBase(base, arrow))
     return Sema_uncheckedMember(s, base, arrow, name, nameRange);
   QualType recordType;
   if (arrow) {

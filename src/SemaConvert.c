@@ -424,8 +424,9 @@ warnPointerIntegerCast(Sema *s, SMLoc lparenLoc, const Expr *operand, QualType f
 Expr *Sema_actOnCast(Sema *s, SMLoc lparenLoc, QualType type, Expr *operand) {
   if (!operand)
     return NULL;
-  // Clang checks no cast of an operand whose value depends on an error.
-  if (Expr_hasFlag(operand, EXPR_FLAG_VALUE_UNKNOWN))
+  // Clang checks no cast of an operand whose value depends on an error, nor one to a type that has
+  // an error.
+  if (Expr_hasFlag(operand, EXPR_FLAG_VALUE_UNKNOWN) || QualType_hasBoundError(type))
     return Sema_uncheckedCast(s, lparenLoc, type, operand);
   // The result has the type of a value, which an atomic type is not (C17 6.5.4p5); Clang's
   // diagnostics name that type too.

@@ -373,6 +373,9 @@ static bool actOnMode(Sema *s, DeclKind kind, const Attr *a, QualType *type, Dec
     return false;
   }
   QualType old = *type;
+  // As in Clang, a type that depends on an error is left alone.
+  if (QualType_hasBoundError(old))
+    return true;
   bool isInteger = QualType_isIntegerType(old);
   if (!isInteger) {
     TypeKind k = QualType_kind(old);
@@ -439,13 +442,41 @@ static bool takesNoreturn(DeclKind kind, QualType type) {
   }
 }
 
+/// Take an alignment with an error in it out of what the attributes give: it is not applied, and
+/// only the check of the natural alignment counts its value (see DeclAttrs::errorAlign).
+///
+/// \param e The operand of `_Alignas` or `aligned`, or NULL.
+/// \param out What the attributes give.
+/// \param align Its value, 0 if it is not known; 0 after an error in the operand.
+static void dropAlignWithError(const Expr *e, DeclAttrs *out, unsigned *align) {
+  if (!Expr_hasFlag(e, EXPR_FLAG_HAS_ERROR))
+    return;
+  out->alignHasError = true;
+  if (Expr_hasFlag(e, EXPR_FLAG_VALUE_UNKNOWN))
+    out->alignUnknown = true;
+  if (*align > out->errorAlign)
+    out->errorAlign = *align;
+  *align = 0;
+}
+
 /// Act on `aligned` for a declaration (see Sema_processDeclAttrs()).
 ///
 /// \param s The state.
+/// \param kind The kind of the declaration.
+/// \param ds Its specifiers.
 /// \param a The attribute.
-/// \param value Receives its alignment.
-/// \return false after an error, or if its operand uses an invalid declaration.
-static bool alignedValue(Sema *s, const Attr *a, unsigned *value) {
+/// \param type The type of the declaration.
+/// \param out What the attributes give.
+/// \param value Receives its alignment, 0 for one with an error in it.
+/// \return false after an error, or if nothing is left of its operand.
+static bool alignedValue(
+    Sema *s,
+    DeclKind kind,
+    const DeclSpec *ds,
+    const Attr *a,
+    QualType type,
+    DeclAttrs *out,
+    unsigned *value) {
   if (a->argCount > 1) {
     SourceMgr_reportError(s->sm, a->loc, "'%s' attribute takes no more than 1 argument", nameOf(a));
     return false;
@@ -461,7 +492,17 @@ static bool alignedValue(Sema *s, const Attr *a, unsigned *value) {
     }
     return false;
   }
-  return Sema_checkAlignment(s, a->u.align.expr, a->loc, false, value);
+  Expr *e = a->u.align.expr;
+  if (kind == DECL_TYPEDEF && Expr_hasFlag(e, EXPR_FLAG_VALUE_UNKNOWN) &&
+      !QualType_hasBoundError(type) && !ds->typeIsDependent) {
+    SourceMgr_reportError(
+        s->sm, a->loc, "requested alignment is dependent but declaration is not dependent");
+    return false;
+  }
+  if (!Sema_checkAlignment(s, e, a->loc, false, value))
+    return false;
+  dropAlignWithError(e, out, value);
+  return true;
 }
 
 /// Act on one attribute of a declaration (see Sema_processDeclAttrs()).
@@ -513,6 +554,7 @@ static bool actOnAttr(
     if (!a->u.align.isType &&
         (!a->u.align.expr || !Sema_checkAlignment(s, a->u.align.expr, a->loc, true, &align)))
       return false;
+    dropAlignWithError(a->u.align.expr, out, &align);
     out->hasAlignAs = true;
     out->alignAsLoc = a->loc;
     if (align > out->alignAs)
@@ -520,7 +562,7 @@ static bool actOnAttr(
     return true;
   }
   case ATTR_ALIGNED:
-    return alignedValue(s, a, value);
+    return alignedValue(s, kind, ds, a, *type, out, value);
   case ATTR_PACKED:
     if (!checkNoArguments(s, a))
       return false;
@@ -705,6 +747,8 @@ void Sema_applyDeclAttrs(Sema *s, Decl *decl, const DeclAttrs *a, const Declarat
   decl->alignAs = a->alignAs;
   decl->hasAlignAs = decl->ownAlignAs = a->hasAlignAs;
   decl->alignedAttr = a->alignedAttr;
+  decl->alignHasError = a->alignHasError;
+  decl->alignUnknown = a->alignUnknown;
   decl->noreturn = decl->noreturn || a->noreturn;
   decl->deprecated = a->deprecated;
   decl->unused = a->unused;
@@ -720,6 +764,7 @@ void Sema_applyDeclAttrs(Sema *s, Decl *decl, const DeclAttrs *a, const Declarat
     return;
   DeclExtra *extra = Decl_extraForWrite(decl, s->alloc);
   extra->alignAsLoc = a->alignAsLoc;
+  extra->errorAlign = a->errorAlign;
   extra->deprecatedMessage = a->deprecatedMessage;
   extra->attrs = a->kept;
   extra->attrCount = a->keptCount;
@@ -731,9 +776,12 @@ void Sema_applyDeclAttrs(Sema *s, Decl *decl, const DeclAttrs *a, const Declarat
 }
 
 void Sema_checkAlignasUnderalignment(Sema *s, const DeclAttrs *a, QualType type) {
-  if (!a->hasAlignAs || !QualType_isComplete(type))
+  if (!a->hasAlignAs || a->alignUnknown || !QualType_isComplete(type) ||
+      QualType_hasBoundError(type))
     return;
   unsigned align = a->alignAs > a->alignedAttr ? a->alignAs : a->alignedAttr;
+  if (a->errorAlign > align)
+    align = a->errorAlign;
   unsigned natural = QualType_alignOf(type);
   if (!align || align >= natural)
     return;
@@ -831,7 +879,8 @@ static bool definitionTakesForwardAttrs(Sema *s) {
 }
 
 unsigned DeclAttrs_tagBits(const DeclAttrs *a) {
-  return (a->packed ? TAG_ATTR_PACKED : 0) | (a->alignedAttr ? TAG_ATTR_ALIGNED : 0) |
+  return (a->packed ? TAG_ATTR_PACKED : 0) |
+      (a->alignedAttr || a->alignHasError ? TAG_ATTR_ALIGNED : 0) |
       (a->deprecated ? TAG_ATTR_DEPRECATED : 0) | (a->unused ? TAG_ATTR_UNUSED : 0) |
       (a->mayAlias ? TAG_ATTR_MAY_ALIAS : 0) | (a->mode ? TAG_ATTR_MODE : 0);
 }

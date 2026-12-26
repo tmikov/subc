@@ -18,9 +18,8 @@ static unsigned intWidth(TypeTable *tt, QualType t) {
 
 bool Sema_checkAlignment(Sema *s, Expr *e, SMLoc loc, bool isAlignas, unsigned *align) {
   *align = 0;
-  // Its error was reported; an alignment is not said to be wrong because of it.
-  if (Expr_hasFlag(e, EXPR_FLAG_HAS_ERROR))
-    return false;
+  if (Expr_hasFlag(e, EXPR_FLAG_VALUE_UNKNOWN))
+    return true;
   ConstValue v;
   if (Sema_checkConstant(s, e, CONST_ALIGNMENT, &v) != CONST_STATUS_ICE)
     return false;
@@ -50,6 +49,8 @@ bool Sema_isVariableLengthArray(QualType t) {
   for (; QualType_kind(t) == TY_ARRAY; t = ArrayType_element(t)) {
     if (ArrayType_bound(t) == ARRAY_BOUND_VARIABLE)
       return true;
+    if (ArrayType_bound(t) == ARRAY_BOUND_ERROR || ArrayType_bound(t) == ARRAY_BOUND_UNKNOWN)
+      return false;
   }
   return false;
 }
@@ -71,6 +72,9 @@ VMFold Sema_foldVariablyModified(Sema *s, QualType t, QualType *fixed, ConstValu
   // Asked first: the walk below is as long as the type, and each declaration comes here.
   if (!QualType_isVariablyModified(t))
     return VM_FOLD_NONE;
+  // As in Clang, a type with an error in another bound is not folded.
+  if (QualType_hasBoundError(t))
+    return VM_FOLD_NOT_CONSTANT;
   TypeTable *tt = s->types;
   // How many pointers and arrays lead to the innermost variable length array.
   size_t depth = 0, layerCount = 0;

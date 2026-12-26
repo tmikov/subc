@@ -280,8 +280,9 @@ static void inheritAttrs(Sema *s, Decl *d, const Decl *old) {
     d->deprecated = true;
     Decl_extraForWrite(d, s->alloc)->deprecatedMessage = oldExtra->deprecatedMessage;
   }
-  // The larger alignment wins, as in Clang's mergeAlignedAttrs().
-  if (old->alignedAttr > d->alignedAttr)
+  // The larger alignment wins, as in Clang's mergeAlignedAttrs(), which merges none if one is not
+  // known because of an error.
+  if (!old->alignUnknown && !d->alignUnknown && old->alignedAttr > d->alignedAttr)
     d->alignedAttr = old->alignedAttr;
   d->noreturn = d->noreturn || old->noreturn;
   d->unused = d->unused || old->unused;
@@ -374,12 +375,18 @@ static void linkRedeclaration(Sema *s, Decl *d, Decl *old, QualType type) {
 // Attributes of redeclarations
 
 /// \param a An attribute.
+/// \return whether it is `aligned` or `_Alignas`.
+static bool isAlignAttr(const Attr *a) {
+  return a->kind == ATTR_ALIGNED || a->kind == ATTR_ALIGNAS;
+}
+
+/// \param a An attribute.
 /// \param b Another.
 /// \return whether they are the same attribute for Clang: of the same kind, or of the same name
 ///   among those subc does not act on; `aligned` and `_Alignas` are one, as in Clang.
 static bool sameAttr(const Attr *a, const Attr *b) {
-  bool alignA = a->kind == ATTR_ALIGNED || a->kind == ATTR_ALIGNAS;
-  bool alignB = b->kind == ATTR_ALIGNED || b->kind == ATTR_ALIGNAS;
+  bool alignA = isAlignAttr(a);
+  bool alignB = isAlignAttr(b);
   if (alignA || alignB)
     return alignA == alignB;
   return a->kind == b->kind && (a->kind != ATTR_OTHER || a->info == b->info);
@@ -416,13 +423,15 @@ static bool listHasAttr(const Attr *const *list, size_t count, const Attr *a) {
 }
 
 /// Give \p d, which redeclares \p old, the kept attributes of the earlier declarations
-/// (DeclExtra::inherited): those \p old inherits and its own, each kind once.
+/// (DeclExtra::inherited): those \p old inherits and its own, each kind once; no alignment if one
+/// of the two is not known because of an error, as in Clang.
 ///
 /// \param s The state.
 /// \param d The new declaration.
 /// \param old The earlier one.
 static void inheritKeptAttrs(Sema *s, Decl *d, const Decl *old) {
   const DeclExtra *o = Decl_extra(old);
+  bool alignUnknown = old->alignUnknown || d->alignUnknown;
   size_t added = 0;
   for (size_t i = 0; i < o->attrCount; ++i) {
     if (!listHasAttr(o->inherited, o->inheritedCount, o->attrs[i]))
@@ -431,18 +440,21 @@ static void inheritKeptAttrs(Sema *s, Decl *d, const Decl *old) {
   if (!o->inheritedCount && !added)
     return;
   DeclExtra *e = Decl_extraForWrite(d, s->alloc);
-  if (!added) {
+  if (!added && !alignUnknown) {
     e->inherited = o->inherited;
     e->inheritedCount = o->inheritedCount;
     return;
   }
   const Attr **list = BumpAlloc_alloc(s->alloc, (o->inheritedCount + added) * sizeof(*list));
   size_t n = 0;
-  for (size_t i = 0; i < o->inheritedCount; ++i)
-    list[n++] = o->inherited[i];
+  for (size_t i = 0; i < o->inheritedCount; ++i) {
+    if (!alignUnknown || !isAlignAttr(o->inherited[i]))
+      list[n++] = o->inherited[i];
+  }
   for (size_t i = 0; i < o->attrCount; ++i) {
-    if (!listHasAttr(list, n, o->attrs[i]))
-      list[n++] = o->attrs[i];
+    const Attr *a = o->attrs[i];
+    if (!listHasAttr(list, n, a) && !(alignUnknown && isAlignAttr(a)))
+      list[n++] = a;
   }
   e->inherited = list;
   e->inheritedCount = n;
@@ -457,9 +469,11 @@ static void dropAttrEffect(Decl *d, AttrKind kind) {
   case ATTR_ALIGNAS:
     d->alignAs = 0;
     d->hasAlignAs = d->ownAlignAs = false;
+    d->alignHasError = d->alignUnknown = false;
     break;
   case ATTR_ALIGNED:
     d->alignedAttr = 0;
+    d->alignHasError = d->alignUnknown = false;
     break;
   case ATTR_DEPRECATED:
     d->deprecated = false;
@@ -570,7 +584,9 @@ static void redeclareTypedef(Sema *s, Decl *d, Decl *old) {
   }
   QualType oldType = TypedefType_underlying(old->type);
   QualType newType = TypedefType_underlying(d->type);
-  if (!QualType_isSame(oldType, newType)) {
+  // Types with an error in a bound are not compared: the latest one counts.
+  bool boundError = QualType_hasBoundError(oldType) || QualType_hasBoundError(newType);
+  if (!boundError && !QualType_isSame(oldType, newType)) {
     Sema_error(
         s,
         d->nameRange.start,
@@ -589,11 +605,20 @@ static void redeclareTypedef(Sema *s, Decl *d, Decl *old) {
 }
 
 /// \param d An object declaration with `_Alignas`.
+/// \return the largest value written in its `_Alignas`, also of one with an error in it; 0 for
+///   `_Alignas(0)`.
+static unsigned writtenAlignment(const Decl *d) {
+  unsigned withError = Decl_extra(d)->errorAlign;
+  return d->alignAs > withError ? d->alignAs : withError;
+}
+
+/// \param d An object declaration with `_Alignas`.
 /// \return the alignment its `_Alignas` requires: the value, or for `_Alignas(0)` that of its
 ///   type, as Clang reads it.
 static unsigned requiredAlignment(const Decl *d) {
-  if (d->alignAs || !QualType_isComplete(d->type))
-    return d->alignAs;
+  unsigned align = writtenAlignment(d);
+  if (align || !QualType_isComplete(d->type))
+    return align;
   return QualType_alignOf(d->type);
 }
 
@@ -604,16 +629,18 @@ static unsigned requiredAlignment(const Decl *d) {
 /// (a tentative one included) without one after a declaration with one is `'_Alignas' must be
 /// specified on definition if it is specified on any declaration` at its name, with the note
 /// `declared with '_Alignas' attribute here`. The new declaration then inherits the earlier
-/// one's `_Alignas` if it has none or a weaker one.
+/// one's `_Alignas` if it has none or a weaker one. Nothing is merged if one of the two has an
+/// alignment that is not known because of an error.
 ///
 /// \param s The state.
 /// \param d The new declaration.
 /// \param old The earlier declaration of the same object.
 static void mergeAlignAs(Sema *s, Decl *d, const Decl *old) {
-  if (!old->hasAlignAs)
+  if (!old->hasAlignAs || old->alignUnknown || d->alignUnknown)
     return;
+  unsigned oldWritten = writtenAlignment(old);
   if (d->ownAlignAs) {
-    unsigned oldAlign = old->alignAs ? old->alignAs : requiredAlignment(d);
+    unsigned oldAlign = oldWritten ? oldWritten : requiredAlignment(d);
     unsigned newAlign = requiredAlignment(d);
     if (oldAlign != newAlign) {
       SourceMgr_reportError(
@@ -632,11 +659,27 @@ static void mergeAlignAs(Sema *s, Decl *d, const Decl *old) {
     SourceMgr_reportNote(
         s->sm, Decl_extra(old)->alignAsLoc, "declared with '_Alignas' attribute here");
   }
-  if (!d->hasAlignAs || old->alignAs > d->alignAs)
+  if (!d->hasAlignAs)
     Decl_extraForWrite(d, s->alloc)->alignAsLoc = Decl_extra(old)->alignAsLoc;
-  if (old->alignAs > d->alignAs)
-    d->alignAs = old->alignAs;
+  if (oldWritten > writtenAlignment(d)) {
+    if (oldWritten == old->alignAs) {
+      d->alignAs = oldWritten;
+    } else {
+      // One with an error in it is inherited as it is, not applied.
+      Decl_extraForWrite(d, s->alloc)->errorAlign = oldWritten;
+      d->alignHasError = true;
+    }
+  }
   d->hasAlignAs = true;
+}
+
+/// \param t The type of an object.
+/// \return whether an error is in one of the bounds written in it: not of an array whose bound its
+///   initializer leaves unknown (`int a[] = {f(1, 2)};`), whose type is like no other.
+static bool hasWrittenBoundError(QualType t) {
+  bool unknownBound = QualType_kind(t) == TY_ARRAY && ArrayType_bound(t) == ARRAY_BOUND_ERROR &&
+      !ArrayType_sizeExpr(t);
+  return QualType_hasBoundError(unknownBound ? ArrayType_element(t) : t);
 }
 
 /// Redeclare an object (Clang's MergeVarDecl).
@@ -648,8 +691,9 @@ static void redeclareVar(Sema *s, Decl *d, Decl *old) {
   mergeAttrs(s, d, old);
   mergeAlignAs(s, d, old);
   QualType type = d->type;
-  // Clang compares no type with an invalid declaration's, and keeps the new one's.
-  if (!old->invalid) {
+  // Clang compares no type with an invalid declaration's, nor two of which one has an error in a
+  // bound, and keeps the new one's.
+  if (!old->invalid && !hasWrittenBoundError(old->type) && !hasWrittenBoundError(type)) {
     if (!QualType_compatible(old->type, d->type)) {
       Sema_error(
           s,

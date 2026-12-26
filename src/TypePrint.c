@@ -217,17 +217,21 @@ static void printParams(Printer *p, const Type *f, StringBuffer *decl) {
   StringBuffer_pushBack(decl, ')');
 }
 
-/// Append the brackets of a `[*]` array or a variable length array to \p decl: `[*]`, or the
-/// size expression as the table's printer spells it (see TypeTable_setSizeExprPrinter()), but not
-/// in a type name of C, where the parameters that the expression may use are not declared.
+/// Append the brackets of a `[*]` array or one with a size expression to \p decl: `[*]`, `[]` for
+/// a bound with an error that is not written, or the size expression as the table's printer spells
+/// it (see TypeTable_setSizeExprPrinter()), but not in a type name of C, where the parameters that
+/// the expression may use are not declared.
 ///
 /// \param p The printer.
-/// \param a An ARRAY_BOUND_STAR or ARRAY_BOUND_VARIABLE array type.
+/// \param a An array type whose bound is neither constant nor unknown.
 /// \param decl Receives the text.
 static void printVariableBound(const Printer *p, const Type *a, StringBuffer *decl) {
   const TypeTable *tt = a->u.array.table;
-  if (p->isNamed || a->u.array.bound != ARRAY_BOUND_VARIABLE || !a->u.array.sizeExpr ||
-      !tt->sizeExprPrinter_) {
+  if (a->u.array.bound == ARRAY_BOUND_ERROR && !a->u.array.sizeExpr) {
+    StringBuffer_append(decl, "[]");
+    return;
+  }
+  if (p->isNamed || !a->u.array.sizeExpr || !tt->sizeExprPrinter_) {
     StringBuffer_append(decl, "[*]");
     return;
   }

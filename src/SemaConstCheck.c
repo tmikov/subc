@@ -54,7 +54,8 @@ static void reportWithNote(
 /// \return whether its report adds Clang's note `declared here` at the object read.
 static bool notesDeclaration(ConstProblem p) {
   return p == CONST_PROBLEM_VAR_INIT_UNKNOWN || p == CONST_PROBLEM_VAR_INIT_NOT_CONSTANT ||
-      p == CONST_PROBLEM_VAR_INIT_WEAK || p == CONST_PROBLEM_READ_COMPOUND_LITERAL;
+      p == CONST_PROBLEM_VAR_INIT_ERROR || p == CONST_PROBLEM_VAR_INIT_WEAK ||
+      p == CONST_PROBLEM_READ_COMPOUND_LITERAL;
 }
 
 /// \param d The detail of a problem whose report adds the note `declared here`.
@@ -176,13 +177,16 @@ static void reportNotEvaluable(Evaluation *ev, const Expr *e) {
 // The contexts
 
 ConstStatus Sema_checkConstant(Sema *s, Expr *e, ConstContext ctx, ConstValue *out) {
-  // Its error was reported.
-  if (Expr_hasFlag(e, EXPR_FLAG_VALUE_UNKNOWN))
-    return CONST_STATUS_INVALID;
+  bool bound = ctx == CONST_ARRAY_SIZE_FILE || ctx == CONST_ARRAY_SIZE_FIELD;
+  // Its error was reported; a bound's type is checked if it is known.
+  if (Expr_hasFlag(e, EXPR_FLAG_VALUE_UNKNOWN) && (Expr_isUnchecked(e) || !bound))
+    return CONST_STATUS_UNKNOWN;
   if (!QualType_isIntegerType(e->type)) {
     reportNotInteger(s, e, ctx);
     return CONST_STATUS_INVALID;
   }
+  if (Expr_hasFlag(e, EXPR_FLAG_VALUE_UNKNOWN))
+    return CONST_STATUS_UNKNOWN;
   Evaluation ev;
   NodeResult r;
   SemaConst_start(&ev, s);

@@ -19,7 +19,7 @@ struct Never never;
 // CHECK-NEXT: var a 'int[1]' external tentative [[@LINE-12]]:5 size=4 align=4
 // CHECK-NEXT: var twice 'int' external definition [[@LINE-12]]:5 size=4 align=4
 // CHECK-NEXT:   init 1
-// CHECK-NEXT: var twice 'int' external tentative invalid [[@LINE-13]]:5 size=4 align=4
+// CHECK-NEXT: var twice 'int' external invalid [[@LINE-13]]:5 size=4 align=4
 // CHECK-NEXT: var x 'int' static internal tentative [[@LINE-12]]:12 size=4 align=4
 // CHECK-NEXT: var x 'int' external tentative invalid [[@LINE-12]]:5 size=4 align=4
 // CHECK-NEXT: struct Never 'struct Never' none [[@LINE-11]]:8 incomplete
