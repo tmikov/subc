@@ -18,9 +18,11 @@
 // An operand may also be an expression with an error in it (see Sema_recoveryExpr()). One whose
 // type depends on the error is not checked (see Expr_isUnchecked()): the node over it has its
 // operands as they are, without a diagnostic but for what another operand says by itself (an
-// overload set in `f + bad`, of which nothing selects a function). One whose value alone does is
-// checked as any other, and has no value where a constant is asked for, about which nothing is
-// reported.
+// overload set in `f + bad`, of which nothing selects a function). As in Clang, the unary `+`,
+// `-`, `~` and `!`, member accesses, subscripts and the constructs that convert an operand before
+// they look at it go by the type it shows, if it shows one: `-(s = bad)` is reported. One whose
+// value alone depends on the error is checked as any other, and has no value where a constant is
+// asked for, about which nothing is reported.
 
 /// What stands for an expression with an error (Clang's RecoveryExpr): an lvalue of the type
 /// TY_UNKNOWN, with the three marks of Expr::flags EXPR_ERROR_MARKS has. Reports nothing.

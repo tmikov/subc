@@ -2,7 +2,8 @@
 /// The nodes of expressions with an error in them (Clang's recovery expressions): what stands for
 /// an expression whose type its error leaves unknown, and what the operators make of an operand
 /// that is not checked (see Expr_isUnchecked()): a node with the operands as written, none of
-/// them converted, of which Clang reports only what the other operand says by itself.
+/// them converted, of which Clang reports only what the other operand says by itself. The
+/// operators that go by the type such an operand shows are with those over any other operand.
 
 #include "SemaExprInternal.h"
 
@@ -34,6 +35,12 @@ Expr *Sema_recoveryExpr(Sema *s, SMRange range, SMLoc loc, Expr *const *subs, si
 // ---------------------------------------------------------------------------------------------
 // Operators
 
+/// \param t The type an operator over an operand that is not checked shows.
+/// \return the category of its value.
+static ValueCategory valueCategory(QualType t) {
+  return QualType_kind(t) == TY_FUNCTION ? VALUE_FUNCTION : VALUE_RVALUE;
+}
+
 /// \param s The state.
 /// \param e An expression.
 /// \return false after the error for a builtin function that is not called; an overload set is
@@ -44,20 +51,11 @@ static bool checkNotBuiltin(Sema *s, const Expr *e) {
 
 Expr *Sema_uncheckedUnary(Sema *s, ExprOp op, SMRange opRange, Expr *operand) {
   bool postfix = op == EXPR_OP_POST_INC || op == EXPR_OP_POST_DEC;
-  QualType type = TypeTable_unknown(s->types);
-  ValueCategory category = VALUE_RVALUE;
-  if (op == EXPR_OP_LNOT) {
-    type = Sema_builtinType(s, TY_INT);
-  } else if (op == EXPR_OP_EXTENSION) {
-    type = operand->type;
-    category = operand->category;
-  } else if (op == EXPR_OP_DEREF) {
-    category = VALUE_LVALUE;
-  }
   SMRange range = postfix ? (SMRange){operand->range.start, opRange.end}
                           : (SMRange){opRange.start, operand->range.end};
-  Expr *e = Expr_create(s->alloc, EXPR_UNARY, type, range, opRange.start);
-  e->category = category;
+  Expr *e = Expr_create(s->alloc, EXPR_UNARY, TypeTable_unknown(s->types), range, opRange.start);
+  if (op == EXPR_OP_DEREF)
+    e->category = VALUE_LVALUE;
   e->u.unary.op = op;
   e->u.unary.operand = operand;
   return Sema_finishExpr(e);
@@ -72,6 +70,7 @@ Expr *Sema_uncheckedBinary(Sema *s, ExprOp op, SMLoc opLoc, Expr *lhs, Expr *rhs
   else if (op == EXPR_OP_LAND || op == EXPR_OP_LOR || ExprOp_isComparison(op))
     type = Sema_builtinType(s, TY_INT);
   Expr *e = Expr_create(s->alloc, EXPR_BINARY, type, Sema_spanning(lhs, rhs), opLoc);
+  e->category = valueCategory(type);
   e->u.binary.op = op;
   e->u.binary.lhs = lhs;
   e->u.binary.rhs = rhs;
@@ -112,31 +111,12 @@ Expr *Sema_uncheckedAssign(Sema *s, ExprOp op, SMLoc opLoc, Expr *lhs, Expr *rhs
     return NULL;
   if (op == EXPR_OP_ASSIGN ? !checkNotBuiltin(s, rhs) : !Sema_checkUnevaluatedOperand(s, rhs))
     return NULL;
-  QualType type = QualType_valueType(lhs->type);
+  QualType type = QualType_unqualified(lhs->type);
   Expr *e = Expr_create(s->alloc, EXPR_ASSIGN, type, Sema_spanning(lhs, rhs), opLoc);
+  e->category = valueCategory(type);
   e->u.assign.op = op;
   e->u.assign.lhs = lhs;
   e->u.assign.rhs = rhs;
-  return Sema_finishExpr(e);
-}
-
-Expr *Sema_uncheckedSubscript(Sema *s, Expr *lhs, SMLoc lbracketLoc, Expr *rhs, SMRange rbracket) {
-  lhs = Sema_defaultConversion(s, lhs);
-  rhs = Sema_defaultConversion(s, rhs);
-  if (!lhs || !rhs)
-    return NULL;
-  // Whatever the base is, a pointer or an integer, a checked index must be an integer.
-  if (!Expr_isUnchecked(rhs) && !QualType_isIntegerType(rhs->type)) {
-    SourceMgr_reportError(s->sm, lbracketLoc, "array subscript is not an integer");
-    return NULL;
-  }
-  SMRange range = {lhs->range.start, rbracket.end};
-  Expr *e =
-      Expr_create(s->alloc, EXPR_SUBSCRIPT, TypeTable_unknown(s->types), range, lhs->range.start);
-  e->category = VALUE_LVALUE;
-  e->u.subscript.lhs = lhs;
-  e->u.subscript.rhs = rhs;
-  e->u.subscript.rbracketLoc = rbracket.start;
   return Sema_finishExpr(e);
 }
 
@@ -178,8 +158,7 @@ Expr *Sema_uncheckedCast(Sema *s, SMLoc lparenLoc, QualType type, Expr *operand)
   QualType to = QualType_valueType(type);
   SMRange range = {lparenLoc, operand->range.end};
   Expr *e = Expr_create(s->alloc, EXPR_CAST, to, range, lparenLoc);
-  if (QualType_kind(to) == TY_FUNCTION)
-    e->category = VALUE_FUNCTION;
+  e->category = valueCategory(to);
   e->u.cast.castKind = QualType_kind(to) == TY_VOID ? CAST_TO_VOID : CAST_NOOP;
   e->u.cast.operand = operand;
   e->u.cast.writtenType = type;

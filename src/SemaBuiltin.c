@@ -499,16 +499,16 @@ Expr *Sema_actOnGeneric(
   if (!ok)
     return NULL;
   QualType matched = controlType;
-  bool unchecked = control && Expr_isUnchecked(control);
-  if (unchecked) {
-    matched = control->type;
-  } else if (control) {
+  bool unchecked = false;
+  if (control) {
     // The controlling expression takes its lvalue conversion; it is not evaluated.
-    Sema_warnUnevaluatedSideEffects(s, control);
     Expr *converted = Sema_defaultConversion(s, control);
     if (!converted)
       return NULL;
     matched = converted->type;
+    unchecked = Expr_isUnchecked(converted);
+    if (!unchecked)
+      Sema_warnUnevaluatedSideEffects(s, control);
   }
   if (!checkAssociations(s, control != NULL, assocs, count))
     return NULL;
@@ -647,11 +647,11 @@ static Expr *checkVaList(Sema *s, SMLoc kwLoc, Expr *list) {
     list = Sema_defaultConversion(s, list);
     if (!list)
       return NULL;
-  } else if (!Sema_checkModifiableLvalue(s, list, kwLoc)) {
+  } else if (!Expr_isUnchecked(list) && !Sema_checkModifiableLvalue(s, list, kwLoc)) {
     // `va_arg` modifies it.
     return NULL;
   }
-  if (!QualType_isSame(vaList, list->type)) {
+  if (!Expr_isUnchecked(list) && !QualType_isSame(vaList, list->type)) {
     Sema_error(
         s,
         list->range.start,
@@ -665,11 +665,9 @@ static Expr *checkVaList(Sema *s, SMLoc kwLoc, Expr *list) {
 Expr *Sema_actOnVaArg(Sema *s, SMLoc kwLoc, Expr *list, QualType type, SMLoc typeLoc, SMLoc end) {
   if (!list)
     return NULL;
-  if (!Expr_isUnchecked(list)) {
-    list = checkVaList(s, kwLoc, list);
-    if (!list)
-      return NULL;
-  }
+  list = checkVaList(s, kwLoc, list);
+  if (!list)
+    return NULL;
   if (!checkVaArgType(s, type, typeLoc))
     return NULL;
   SMRange range = {kwLoc, end};

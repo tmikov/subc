@@ -285,9 +285,9 @@ enum {
   /// (rememberFailure() in SemaConstCheck.c): the nodes are the arena's, never in read-only
   /// storage, and the flag changes no meaning of the node.
   EXPR_FLAG_FOLD_FAILED = 16,
-  /// Its type depends on an error (Clang's type-dependent expression): no operator over it is
-  /// checked (see Expr_isUnchecked()). Its type is what is known of it, TY_UNKNOWN if nothing
-  /// is. Always with EXPR_FLAG_VALUE_UNKNOWN.
+  /// Its type depends on an error (Clang's type-dependent expression): the operators over it are
+  /// not checked (see Expr_isUnchecked()), but for a few that go by the type it shows, which is
+  /// what is known of it, TY_UNKNOWN if nothing is. Always with EXPR_FLAG_VALUE_UNKNOWN.
   EXPR_FLAG_UNCHECKED = 32,
   /// Its value depends on an error (Clang's value-dependent expression): it is checked, by its
   /// type, but has no value as a constant, and nothing that needs one is said of it. Always with
@@ -513,7 +513,7 @@ typedef struct Expr {
       /// The structure or union, not converted for `.`; for `->`, the pointer to it, converted.
       struct Expr *base;
       /// The structure or union type whose member it is, as its definition completed it; a NULL
-      /// type if \c base is unchecked (see Expr_isUnchecked()).
+      /// type if none is known because of an error (see Sema_uncheckedMember()).
       QualType record;
       union {
         /// The index of the member in \c record (see RecordType_member()).
@@ -637,8 +637,9 @@ static inline bool Expr_hasFlag(const Expr *e, unsigned flag) {
 }
 
 /// \param e An expression (must not be NULL).
-/// \return whether the operators over \p e are not checked, because its type depends on an error:
-///   what to ask before any question about its type, which may be TY_UNKNOWN.
+/// \return whether the type of \p e depends on an error: what to ask before any question about
+///   its type, which may be TY_UNKNOWN. The operators over it are not checked, but for those that
+///   go by the type it shows (see SemaExprInternal.h).
 static inline bool Expr_isUnchecked(const Expr *e) {
   return (e->flags & EXPR_FLAG_UNCHECKED) != 0;
 }

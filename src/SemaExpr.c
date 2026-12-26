@@ -387,7 +387,8 @@ static bool isNotIce(const Expr *e) {
 /// The three marks of an expression with an error, as Clang's computeDependence() functions
 /// have them: an operator takes the marks of its operands, but that
 /// - a construct whose type is written (a cast, `__builtin_va_arg`, `__builtin_offsetof`, a
-///   compound literal) is checked by that type;
+///   compound literal) is checked by that type, and so is an implicit conversion, made only of an
+///   operand that shows a type;
 /// - `sizeof` and `_Alignof` have a value unless the type of their operand is not known;
 /// - `_Generic` and `__builtin_choose_expr` have the type and the value of the expression they
 ///   select, unless what selects it is not known.
@@ -418,8 +419,6 @@ static unsigned errorMarks(const Expr *e) {
     return (e->u.subscript.lhs->flags | e->u.subscript.rhs->flags) & EXPR_ERROR_MARKS;
   case EXPR_MEMBER:
     return e->u.member.base->flags & EXPR_ERROR_MARKS;
-  case EXPR_IMPLICIT_CAST:
-    return e->u.cast.operand->flags & EXPR_ERROR_MARKS;
   case EXPR_TRANSPARENT_UNION:
     return e->u.unionArg.operand->flags & EXPR_ERROR_MARKS;
   case EXPR_CONDITIONAL: {
@@ -434,6 +433,7 @@ static unsigned errorMarks(const Expr *e) {
       flags |= e->u.call.args[i]->flags;
     return flags & EXPR_ERROR_MARKS;
   }
+  case EXPR_IMPLICIT_CAST:
   case EXPR_CAST:
     return e->u.cast.operand->flags & CHECKED_ERROR_MARKS;
   case EXPR_VA_ARG:
@@ -454,9 +454,10 @@ static unsigned errorMarks(const Expr *e) {
     return Expr_isUnchecked(arg) ? CHECKED_ERROR_MARKS : arg->flags & EXPR_FLAG_HAS_ERROR;
   }
   case EXPR_GENERIC: {
-    const Expr *control = e->u.generic.control;
-    if (control && Expr_isUnchecked(control))
+    // The node over a control that is not checked shows no type.
+    if (QualType_kind(e->type) == TY_UNKNOWN)
       return EXPR_ERROR_MARKS;
+    const Expr *control = e->u.generic.control;
     unsigned flags = control ? control->flags : 0;
     for (unsigned i = 0; i < e->u.generic.assocCount; ++i)
       flags |= e->u.generic.assocs[i].expr->flags;
@@ -651,12 +652,15 @@ Expr *Sema_convertToBool(Sema *s, Expr *e) {
 // ---------------------------------------------------------------------------------------------
 // Unary operators
 
+/// \param e An operand.
+/// \return whether it shows no type to check, because of an error.
+static bool isUnknown(const Expr *e) {
+  return QualType_kind(e->type) == TY_UNKNOWN;
+}
+
 Expr *Sema_actOnUnary(Sema *s, ExprOp op, SMLoc opLoc, Expr *operand, bool addressOfOperand) {
   if (!operand)
     return NULL;
-  if (Expr_isUnchecked(operand))
-    return Sema_uncheckedUnary(s, op, (SMRange){opLoc, opLoc}, operand);
-  QualType type;
   ValueCategory category = VALUE_RVALUE;
   switch (op) {
   case EXPR_OP_ADDR:
@@ -669,7 +673,7 @@ Expr *Sema_actOnUnary(Sema *s, ExprOp op, SMLoc opLoc, Expr *operand, bool addre
   case EXPR_OP_PLUS:
   case EXPR_OP_MINUS:
     operand = Sema_usualUnaryConversion(s, operand);
-    if (operand && !QualType_isArithmeticType(operand->type)) {
+    if (operand && !isUnknown(operand) && !QualType_isArithmeticType(operand->type)) {
       Sema_error(s, opLoc, "invalid argument type %T to unary expression", operand->type);
       return NULL;
     }
@@ -684,14 +688,14 @@ Expr *Sema_actOnUnary(Sema *s, ExprOp op, SMLoc opLoc, Expr *operand, bool addre
           WARN_COMPLEX_EXTENSION,
           "ISO C does not support '~' for complex conjugation of %T",
           operand->type);
-    } else if (operand && !QualType_isIntegerType(operand->type)) {
+    } else if (operand && !isUnknown(operand) && !QualType_isIntegerType(operand->type)) {
       Sema_error(s, opLoc, "invalid argument type %T to unary expression", operand->type);
       return NULL;
     }
     break;
   case EXPR_OP_LNOT:
     operand = Sema_defaultConversion(s, operand);
-    if (operand && !Sema_isScalarType(operand->type)) {
+    if (operand && !isUnknown(operand) && !Sema_isScalarType(operand->type)) {
       Sema_error(s, opLoc, "invalid argument type %T to unary expression", operand->type);
       return NULL;
     }
@@ -706,7 +710,7 @@ Expr *Sema_actOnUnary(Sema *s, ExprOp op, SMLoc opLoc, Expr *operand, bool addre
   if (!operand)
     return NULL;
   Sema_checkArrayAccess(s, operand);
-  type = op == EXPR_OP_LNOT ? builtin(s, TY_INT) : operand->type;
+  QualType type = op == EXPR_OP_LNOT && !isUnknown(operand) ? builtin(s, TY_INT) : operand->type;
   SMRange range = {opLoc, operand->range.end};
   Expr *e = Expr_create(s->alloc, EXPR_UNARY, type, range, opLoc);
   e->category = category;

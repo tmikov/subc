@@ -336,7 +336,9 @@ Expr *Sema_implicitStore(Sema *s, Expr *e, QualType to, CastKind kind);
 /// read, to `void`): no converted operand has an atomic type. A reference to an overload set is
 /// Clang's error `reference to overloaded function could not be resolved; did you mean to call it?`
 /// with a note at each candidate, a builtin function not called `builtin functions must be directly
-/// called`.
+/// called`. An operand whose type depends on an error (see Expr_isUnchecked()) is converted by the
+/// type it shows, and is then checked, as in Clang; it stays unchecked if it shows none or needs no
+/// conversion (an atomic value that is not read from an lvalue has none).
 ///
 /// \param s The state.
 /// \param e An expression, or NULL.
@@ -709,9 +711,13 @@ bool Sema_correctDesignator(Sema *s, QualType record, const UniqString *name, Ty
 // the operands not converted, of the type TY_UNKNOWN unless said otherwise. The other operands
 // may still be in error by themselves: an overload set that nothing selects a member of, or a
 // builtin function that is not called (see Sema_checkUnevaluatedOperand()) leaves NULL.
+//
+// As in Clang, some constructs go by the type that such an operand shows, if it shows one: the
+// unary `+`, `-`, `~` and `!`, member accesses, subscripts. Their own functions check it as any
+// other operand. These, the unary `*`, `_Generic`, `?:` without a middle and `va_arg` convert it
+// first (see Sema_defaultConversion()), and what a conversion gives is checked by its type.
 
-/// A unary operator: of type `int` for `!`, an lvalue for `*`; `__extension__` has the type and
-/// the category of its operand.
+/// A unary operator `&`, `*`, `++` or `--`; `*` gives an lvalue.
 ///
 /// \param s The state.
 /// \param op The operator.
@@ -749,7 +755,8 @@ Expr *Sema_uncheckedConditional(
     SMLoc colonLoc,
     Expr *rhs);
 
-/// An assignment, of the type of its left operand. An overload set assigned by `=` is no error.
+/// An assignment, of the type of its left operand without its qualifiers, atomic if that is. An
+/// overload set assigned by `=` is no error.
 ///
 /// \param s The state.
 /// \param op The operator.
@@ -759,19 +766,8 @@ Expr *Sema_uncheckedConditional(
 /// \return the node, or NULL after an error.
 Expr *Sema_uncheckedAssign(Sema *s, ExprOp op, SMLoc opLoc, Expr *lhs, Expr *rhs);
 
-/// A subscript, an lvalue, its left operand taken for the array; the right operand, if it is
-/// checked, must be an integer whatever the left one is: Clang's `array subscript is not an
-/// integer` at the `[`.
-///
-/// \param s The state.
-/// \param lhs The operand before the `[`.
-/// \param lbracketLoc The `[`.
-/// \param rhs The operand between the brackets.
-/// \param rbracket The `]`.
-/// \return the node, or NULL after an error.
-Expr *Sema_uncheckedSubscript(Sema *s, Expr *lhs, SMLoc lbracketLoc, Expr *rhs, SMRange rbracket);
-
-/// A member access, an lvalue that names no member (see Expr::u.member.record).
+/// A member access whose operand shows no type, an lvalue that names no member (see
+/// Expr::u.member.record).
 ///
 /// \param s The state.
 /// \param base The operand, unchecked.

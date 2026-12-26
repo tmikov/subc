@@ -18,7 +18,7 @@
 /// The declarations before each expression; the error is that of `bad`.
 #define PRELUDE                                                                      \
   "struct S { int a; int b[3]; } s; int i, x2, arr[3]; int f1(int); int bad[nope]; " \
-  "__builtin_va_list ap; "
+  "__builtin_va_list ap; char c; double d; int *p; struct S *ps; _Atomic int ai; "
 
 /// The diagnostic of the prelude.
 #define PRELUDE_DIAGS "error 1:74 use of undeclared identifier 'nope'"
@@ -85,7 +85,7 @@ static void testNodes(void) {
       {"++bad", EXPR_UNARY, NULL, UNCHECKED, "++<recovery-expr>()"},
       {"bad--", EXPR_UNARY, NULL, UNCHECKED, "<recovery-expr>()--"},
       {"__extension__ bad", EXPR_UNARY, NULL, UNCHECKED, "__extension__ <recovery-expr>()"},
-      {"!bad", EXPR_UNARY, "int", UNCHECKED, "!<recovery-expr>()"},
+      {"!bad", EXPR_UNARY, NULL, UNCHECKED, "!<recovery-expr>()"},
       {"bad ? 1 : 2", EXPR_CONDITIONAL, NULL, UNCHECKED, "<recovery-expr>() ? 1 : 2"},
       {"i ? bad : 2", EXPR_CONDITIONAL, NULL, UNCHECKED, "i ? <recovery-expr>() : 2"},
       {"i ? 1 : bad", EXPR_CONDITIONAL, NULL, UNCHECKED, "i ? 1 : <recovery-expr>()"},
@@ -110,6 +110,55 @@ static void testNodes(void) {
       // An operator that is not checked marks the next one, whatever type it shows.
       {"(bad && 1) + 1", EXPR_BINARY, NULL, UNCHECKED, "(<recovery-expr>() && 1) + 1"},
       {"f1(x2 = bad)", EXPR_CALL, NULL, UNCHECKED, "f1(x2 = <recovery-expr>())"},
+      // The operators that go by the type an operand shows give the type they give any other.
+      {"-(i = bad)", EXPR_UNARY, "int", UNCHECKED, "-(i = <recovery-expr>())"},
+      {"~(bad && 1)", EXPR_UNARY, "int", UNCHECKED, "~(<recovery-expr>() && 1)"},
+      {"!(d = bad)", EXPR_UNARY, "int", UNCHECKED, "!(d = <recovery-expr>())"},
+      {"!!bad", EXPR_UNARY, NULL, UNCHECKED, "!!<recovery-expr>()"},
+      {"(ai = bad)", EXPR_PAREN, "_Atomic(int)", UNCHECKED, "(ai = <recovery-expr>())"},
+      {"(ps = bad)->a", EXPR_MEMBER, "int", UNCHECKED, "(ps = <recovery-expr>())->a"},
+      {"(s = bad).b", EXPR_MEMBER, "int[3]", UNCHECKED, "(s = <recovery-expr>()).b"},
+      {"(int[]){bad}.a", EXPR_MEMBER, NULL, UNCHECKED, "(int[]){<recovery-expr>()}.a"},
+      {"(i = bad)[arr]", EXPR_SUBSCRIPT, "int", UNCHECKED, "(i = <recovery-expr>())[arr]"},
+      {"arr[(d = bad)]", EXPR_SUBSCRIPT, "int", UNCHECKED, "arr[(d = <recovery-expr>())]"},
+      {"(p = bad)[bad]",
+       EXPR_SUBSCRIPT,
+       NULL,
+       UNCHECKED,
+       "(p = <recovery-expr>())[<recovery-expr>()]"},
+      {"&(ps = bad)->a", EXPR_UNARY, NULL, UNCHECKED, "&(ps = <recovery-expr>())->a"},
+      {"*(p = bad)", EXPR_UNARY, NULL, UNCHECKED, "*(p = <recovery-expr>())"},
+      {"_Generic((i = bad), double: 1)",
+       EXPR_GENERIC,
+       NULL,
+       UNCHECKED,
+       "_Generic((i = <recovery-expr>()), double: 1)"},
+      {"(i = bad) ?: 1", EXPR_CONDITIONAL, NULL, UNCHECKED, "(i = <recovery-expr>()) ?: 1"},
+      // Where they convert the operand first, the type it is converted to is known: checked.
+      {"-(c = bad)", EXPR_UNARY, "int", NO_VALUE, "-(c = <recovery-expr>())"},
+      {"-(ps = bad)->a", EXPR_UNARY, "int", NO_VALUE, "-(ps = <recovery-expr>())->a"},
+      {"!(bad, arr)", EXPR_UNARY, "int", NO_VALUE, "!(<recovery-expr>() , arr)"},
+      {"!(bad, f1)", EXPR_UNARY, "int", NO_VALUE, "!(<recovery-expr>() , f1)"},
+      {"*(bad, arr)", EXPR_UNARY, "int", NO_VALUE, "*(<recovery-expr>() , arr)"},
+      {"*(int[]){bad}", EXPR_UNARY, "int", NO_VALUE, "*(int[]){<recovery-expr>()}"},
+      {"(ps = bad)->b[1]", EXPR_SUBSCRIPT, "int", NO_VALUE, "(ps = <recovery-expr>())->b[1]"},
+      {"(bad, arr)[1]", EXPR_SUBSCRIPT, "int", NO_VALUE, "(<recovery-expr>() , arr)[1]"},
+      {"(bad, arr)[(d = bad)]",
+       EXPR_SUBSCRIPT,
+       "int",
+       UNCHECKED,
+       "(<recovery-expr>() , arr)[(d = <recovery-expr>())]"},
+      {"(c = bad) ?: 1", EXPR_CONDITIONAL, "int", NO_VALUE, "(c = <recovery-expr>()) ?: 1"},
+      {"_Generic((bad, arr), int *: 1)",
+       EXPR_GENERIC,
+       "int",
+       EXPR_FLAG_HAS_ERROR,
+       "_Generic((<recovery-expr>() , arr), int *: 1)"},
+      {"_Generic((bad, f1), int: s, default: 1)",
+       EXPR_GENERIC,
+       "int",
+       EXPR_FLAG_HAS_ERROR,
+       "_Generic((<recovery-expr>() , f1), int: s, default: 1)"},
       // A type as written, or of the operator's own: checked, without a value.
       {"(int)bad", EXPR_CAST, "int", NO_VALUE, "(int)<recovery-expr>()"},
       {"(int)bad + 1", EXPR_BINARY, "int", NO_VALUE, "(int)<recovery-expr>() + 1"},
@@ -260,6 +309,33 @@ static void testRecoveryNode(void) {
   ParserFixture_done(&f);
 }
 
+/// What an operator over an operand that is not checked gives is an lvalue, a function or a value
+/// by the operator and the type it shows.
+static void testCategories(void) {
+  static const struct {
+    /// The declaration.
+    const char *decl;
+    /// The category of its initializer.
+    ValueCategory category;
+  } rows[] = {
+      {"int x = *(p = bad)", VALUE_LVALUE},
+      {"int x = &bad", VALUE_RVALUE},
+      {"int x = (p = bad)[1]", VALUE_LVALUE},
+      {"int x = bad.zz", VALUE_LVALUE},
+      {"int x = (bad, f1)", VALUE_FUNCTION},
+      {"int x = (f1 = bad)", VALUE_FUNCTION},
+      {"int x = (bad, i)", VALUE_RVALUE},
+      {"int x = (i = bad)", VALUE_RVALUE},
+  };
+  for (size_t i = 0; i < sizeof(rows) / sizeof(rows[0]); ++i) {
+    ParserFixture f;
+    const Expr *e = parseInitializer(&f, rows[i].decl);
+    TEST_ASSERT(marksOf(e) == UNCHECKED, "not checked");
+    TEST_ASSERT(e->category == rows[i].category, "the category");
+    ParserFixture_done(&f);
+  }
+}
+
 /// The marks stay through the conversions C performs, whatever they convert.
 static void testConversions(void) {
   static const struct {
@@ -357,9 +433,18 @@ static void testValues(void) {
 /// What is asked of a node by its type or its operands, when they depend on an error.
 static void testQuestions(void) {
   ParserFixture f;
-  // The operand has a type that would be promoted.
-  Expr *e = parseInitializer(&f, "int x = *(char *)0 = bad");
-  TEST_ASSERT(Sema_usualUnaryConversion(&f.sema, e) == e, "not promoted");
+  // An operand is converted by the type it shows, and no longer depends on the error for it.
+  Expr *e = parseInitializer(&f, "int x = c = bad");
+  Expr *converted = Sema_usualUnaryConversion(&f.sema, e);
+  TEST_ASSERT(converted != e && marksOf(converted) == NO_VALUE, "promoted");
+  ParserFixture_expectTypeSpelled(converted->type, "int");
+  ParserFixture_done(&f);
+  // A value that needs no conversion stays as it is, also an atomic one.
+  e = parseInitializer(&f, "int x = i = bad");
+  TEST_ASSERT(Sema_usualUnaryConversion(&f.sema, e) == e, "not converted");
+  ParserFixture_done(&f);
+  e = parseInitializer(&f, "int x = ai = bad");
+  TEST_ASSERT(Sema_usualUnaryConversion(&f.sema, e) == e, "not converted from atomic");
   ParserFixture_done(&f);
   // A member that is not known.
   e = parseInitializer(&f, "int x = bad.a");
@@ -424,6 +509,7 @@ static void testInitializers(void) {
 int test_sema_recovery_main(void) {
   testRecoveryNode();
   testNodes();
+  testCategories();
   testConversions();
   testValues();
   testQuestions();

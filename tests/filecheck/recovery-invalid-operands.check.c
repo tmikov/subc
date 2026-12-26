@@ -203,4 +203,168 @@ union V { struct { int a, b; } n; int c; }; struct Z { union V v; };
 struct Z r08 = {.v = (union V)bad.x, .v.n.a = 1};
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:40: warning: initializer partially overrides prior initialization of this subobject{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:22: note: previous initialization is here{{$}}
+// The unary operators, the member accesses, the subscripts, `_Generic` and `?:` without a middle
+// go by the type that such an operand shows, if it shows one.
+struct N { int a, b[3]; char c; int m : 3; struct { int in; }; } n, *pn, an[2]; struct I *pi;
+int *p; char c; _Atomic int ai; _Atomic struct N as; _Atomic(int *) ap; union W2 { int a; } wu;
+int t01 = -(s = bad);
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:11: error: invalid argument type 'struct S' to unary expression{{$}}
+int t02 = +(bad, arr);
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:11: error: invalid argument type 'int *' to unary expression{{$}}
+int t03 = ~(d = bad);
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:11: error: invalid argument type 'double' to unary expression{{$}}
+int t04 = !(bad, s);
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:11: error: invalid argument type 'struct S' to unary expression{{$}}
+int t05 = -(p = bad);
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:11: error: invalid argument type 'int *' to unary expression{{$}}
+int t06 = -(bad, f1);
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:11: error: invalid argument type 'int (*)(int)' to unary expression{{$}}
+int t07 = !(bad, fv());
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:11: error: invalid argument type 'void' to unary expression{{$}}
+int t08 = -(ai = bad);
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:11: error: invalid argument type '_Atomic(int)' to unary expression{{$}}
+int t09 = -(i = bad) + !(s.a = bad) + ~(c = bad) + !(p = bad) + !(bad, f1);
+int t10 = -(bad && 1) + !!bad + -!bad + s;
+int t11 = -(c = bad) + s;
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:22: error: invalid operands to binary expression ('int' and 'struct S'){{$}}
+int t12 = !(bad, arr) + s;
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:23: error: invalid operands to binary expression ('int' and 'struct S'){{$}}
+int t13 = -(int[2]){bad};
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:11: error: invalid argument type 'int *' to unary expression{{$}}
+int u01 = (i = bad).a;
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:20: error: member reference base type 'int' is not a structure or union{{$}}
+int u02 = (i = bad)->a;
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:22: error: member reference type 'int' is not a pointer{{$}}
+int u03 = (pn = bad)->zz;
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:23: error: no member named 'zz' in 'struct N'{{$}}
+int u04 = (n = bad).zz;
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:21: error: no member named 'zz' in 'struct N'{{$}}
+int u05 = (pn = bad).a;
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:21: error: member reference type 'struct N *' is a pointer; did you mean to use '->'?{{$}}
+int u06 = (pi = bad)->a;
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:21: error: incomplete definition of type 'struct I'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-38]]:88: note: forward declaration of 'struct I'{{$}}
+int u07 = (bad && 1).a;
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:21: error: member reference base type 'int' is not a structure or union{{$}}
+int u08 = (bad, arr)->a;
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:21: error: member reference base type 'int' is not a structure or union{{$}}
+int u09 = (bad, an)->zz;
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:22: error: no member named 'zz' in 'struct N'{{$}}
+int u10 = (wu = bad).zz;
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:22: error: no member named 'zz' in 'union W2'{{$}}
+int u11 = (as = bad).a;
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:21: error: accessing a member of an atomic structure or union is undefined behavior{{$}}
+int u12 = (pn = bad)->a.a;
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:24: error: member reference base type 'int' is not a structure or union{{$}}
+int u13 = (!bad).zz + bad.a.b + (int[]){bad}.zz + (int[]){bad}->zz;
+int u14 = (pn = bad)->a + s; int u15 = (n = bad).a + s; int u16 = (pn = bad)->in + s;
+int u17 = &(n = bad).a; int u18 = &(pn = bad)->m; int u19 = (pn = bad)->m++;
+int u20 = ((pn = bad)->a = s); int u21 = f1((pn = bad)->b, 2); int u22 = (pn = bad)->a(1);
+int u23 = sizeof (pn = bad)->m + _Alignof((pn = bad)->m);
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:34: warning: '_Alignof' applied to an expression is a GNU extension{{$}}
+int u24 = -(pn = bad)->a + s;
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:26: error: invalid operands to binary expression ('int' and 'struct S'){{$}}
+int u25 = (bad, an)->a + s;
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:24: error: invalid operands to binary expression ('int' and 'struct S'){{$}}
+int u26 = ~(pn = bad)->b;
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:11: error: invalid argument type 'int *' to unary expression{{$}}
+struct Fl { int n; union Un { int a; } fl[]; } *pfl;
+int u27 = (pfl = bad)->fl.a; int u28 = (pfl = bad)->fl->a;
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:26: error: member reference base type 'union Un[]' is not a structure or union{{$}}
+int v01 = (i = bad)[arr] + s; int v02 = (i = bad)[p] + s; int v03 = (bad < 1)["abc"] + s;
+int v04 = (bad, i)[arr] + s; int v05 = (d = bad)[arr] + s; int v06 = (bad && 1)[p] + s;
+int v07 = arr[(d = bad)] + s; int v08 = p[(s = bad)] + s; int v09 = p[(p = bad)] + s;
+int v10 = (p = bad)[bad] + s; int v11 = bad[(s = bad)] + s; int v12 = s[bad] + s;
+int v13 = (pn = bad)[1].a + s; int v14 = (p = bad)[1] + s; int v15 = &(p = bad)[1];
+int v16 = bad[arr];
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:14: error: array subscript is not an integer{{$}}
+int v17 = (bad + 1)[arr];
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:20: error: array subscript is not an integer{{$}}
+int v18 = (!bad)[arr];
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:17: error: array subscript is not an integer{{$}}
+int v19 = arr[(bad, arr)];
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:14: error: array subscript is not an integer{{$}}
+int v20 = (bad, s)[1];
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:19: error: subscripted value is not an array, pointer, or vector{{$}}
+int v21 = i[(d = bad)];
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:12: error: subscripted value is not an array, pointer, or vector{{$}}
+int v22 = (bad, s)[s];
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:19: error: subscripted value is not an array, pointer, or vector{{$}}
+int v23 = (p = bad)[s];
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:20: error: array subscript is not an integer{{$}}
+int v24 = s[(p = bad)];
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:12: error: array subscript is not an integer{{$}}
+int v25 = (pn = bad)[0].zz;
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:25: error: no member named 'zz' in 'struct N'{{$}}
+int v26 = (pi = bad)[1];
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:21: error: subscript of pointer to incomplete type 'struct I'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-93]]:88: note: forward declaration of 'struct I'{{$}}
+int v27 = (bad, f1)[1];
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:11: error: subscript of pointer to function type 'int (int)'{{$}}
+int v28 = (pn = bad)->b[d];
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:24: error: array subscript is not an integer{{$}}
+int v29 = (pn = bad)->b[1] + s;
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:28: error: invalid operands to binary expression ('int' and 'struct S'){{$}}
+int v30 = (bad, arr)[1] + s;
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:25: error: invalid operands to binary expression ('int' and 'struct S'){{$}}
+int v31 = &(bad, arr)[1];
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:5: error: incompatible pointer to integer conversion initializing 'int' with an expression of type 'int *'; remove &{{$}}
+int v32 = (bad, arr)[7];
+int v33 = -(pn = bad)->b[7];
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:12: warning: array index 7 is past the end of the array (that has type 'int[3]'){{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-107]]:12: note: array 'b' declared here{{$}}
+int v34 = ((bad, arr)[1], 1);
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:24: warning: left operand of comma operator has no effect{{$}}
+int v35 = ((i = bad)[arr], 1);
+int v36 = *(bad, arr) + s;
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:23: error: invalid operands to binary expression ('int' and 'struct S'){{$}}
+int v37 = *(pn = bad)->a;
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:11: error: indirection requires pointer operand ('int' invalid){{$}}
+int v38 = *(i = bad) + s; int v39 = *(p = bad) + s; int v40 = *(bad, s) + s;
+int w01 = _Generic((bad, f1), int: 1);
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:20: error: controlling expression type 'int (*)(int)' not compatible with any generic association type{{$}}
+int w02 = _Generic((bad, arr), double: 1);
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:20: error: controlling expression type 'int *' not compatible with any generic association type{{$}}
+int w03 = _Generic((int[]){bad}, int *: s, default: 1);
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:5: error: initializing 'int' with an expression of incompatible type 'struct S'{{$}}
+int w04 = _Generic((bad, arr), int *: 1) + s;
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:42: error: invalid operands to binary expression ('int' and 'struct S'){{$}}
+int w05 = _Generic((bad, arr)[1], double: 1);
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:20: error: controlling expression type 'int' not compatible with any generic association type{{$}}
+int w06 = _Generic(((pn = bad)->a), double: 1);
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:20: warning: expression with side effects has no effect in an unevaluated context{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:20: error: controlling expression type 'int' not compatible with any generic association type{{$}}
+int w07 = _Generic(((pn = bad)->b), int *: 1);
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:20: warning: expression with side effects has no effect in an unevaluated context{{$}}
+int w08 = _Generic((i = bad), double: 1) + s; int w09 = _Generic((bad, s), double: 1) + s;
+int w10 = _Generic((bad, i++), double: 1) + s; int w11 = _Generic((ai = bad), double: 1);
+int w12 = 1 / (_Generic((bad, arr), int *: 7) - 7);
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:13: warning: division by zero is undefined{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:13: error: initializer element is not a compile-time constant{{$}}
+int w14 = _Generic((f1 = bad), double: 1);
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:20: warning: expression with side effects has no effect in an unevaluated context{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:20: error: controlling expression type 'int (*)(int)' not compatible with any generic association type{{$}}
+int w13 = 1 / (!(bad, arr) - 1);
+int y01 = (bad, arr) ?: 1;
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:22: warning: pointer/integer type mismatch in conditional expression ('int *' and 'int'){{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:5: error: incompatible pointer to integer conversion initializing 'int' with an expression of type 'int *'; dereference with *{{$}}
+int y02 = (bad, arr) ?: s;
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:22: error: incompatible operand types ('int *' and 'struct S'){{$}}
+int y03 = (pn = bad)->a ?: s;
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:25: error: incompatible operand types ('int' and 'struct S'){{$}}
+int y04 = (c = bad) ?: s;
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:21: error: incompatible operand types ('int' and 'struct S'){{$}}
+int y05 = (c = bad) ?: 1; int y06 = (bad, arr) ?: bad; int y07 = (bad, arr) ?: (i = bad);
+int y08 = (bad, s) ?: 1; int y09 = (i = bad) ?: s; int y10 = s ?: (bad, arr);
+int z01 = __builtin_va_arg((bad, arr), int);
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:28: error: first argument to 'va_arg' is of type 'int[3]' and not 'va_list'{{$}}
+int z02 = __builtin_va_arg((bad, s), int); __builtin_va_list ap2;
+int z03 = __builtin_va_arg((bad, ap2), int);
+// The others are not checked.
+int z04 = (i = bad)++ + (s = bad)++ + ++(s = bad) + (bad, s)--; int z05 = &(i = bad) + s;
+int z06 = (i = bad)(1); int z07 = (bad, f1)(1, s); int z08 = ((i = bad) = 1);
+int z09 = (s = bad) ? 1 : 2; int z10 = (bad, s) && 1; int z11 = (int)(s = bad);
+int z12 = __builtin_choose_expr((d = bad), 1, 2); int z13 = ((i = bad) += s);
+int z14 = sizeof(bad, fv()) + sizeof(bad, f1); int z15 = _Alignof(bad, i);
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:58: warning: '_Alignof' applied to an expression is a GNU extension{{$}}
 // CHECK-NEXT: {{^}}END{{$}}

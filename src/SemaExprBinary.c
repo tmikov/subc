@@ -928,12 +928,14 @@ Expr *Sema_actOnGnuConditional(Sema *s, Expr *cond, SMLoc questionLoc, SMLoc col
       "use of GNU ?: conditional expression extension, omitting middle operand");
   if (!cond || !rhs)
     return NULL;
-  if (Expr_isUnchecked(cond) || Expr_isUnchecked(rhs))
-    return Sema_uncheckedConditional(s, cond, questionLoc, NULL, colonLoc, rhs);
   // The condition's value, converted, is the second operand: only the third is converted here.
   cond = Sema_usualUnaryConversion(s, cond);
+  if (!cond)
+    return NULL;
+  if (Expr_isUnchecked(cond) || Expr_isUnchecked(rhs))
+    return Sema_uncheckedConditional(s, cond, questionLoc, NULL, colonLoc, rhs);
   rhs = Sema_usualUnaryConversion(s, rhs);
-  if (!cond || !rhs)
+  if (!rhs)
     return NULL;
   if (!Sema_isScalarType(cond->type)) {
     Sema_error(

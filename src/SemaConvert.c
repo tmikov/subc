@@ -84,7 +84,7 @@ Expr *Sema_implicitStore(Sema *s, Expr *e, QualType to, CastKind kind) {
 // The default conversions
 
 Expr *Sema_defaultConversion(Sema *s, Expr *e) {
-  if (!e || Expr_isUnchecked(e))
+  if (!e || QualType_kind(e->type) == TY_UNKNOWN)
     return e;
   const Expr *ovl = Sema_overloadPlaceholder(e);
   if (ovl) {
@@ -109,7 +109,9 @@ Expr *Sema_defaultConversion(Sema *s, Expr *e) {
     return Sema_implicitCast(s, e, value, CAST_TO_VOID);
   if (e->category == VALUE_LVALUE && k != TY_VOID)
     e = Sema_implicitCast(s, e, QualType_unqualified(e->type), CAST_LVALUE_TO_RVALUE);
-  if (k == TY_ATOMIC)
+  // An atomic value that was not read from an lvalue, `(ai = bad)`: as Clang, which has no
+  // conversion for it, one that is not checked stays so.
+  if (k == TY_ATOMIC && !Expr_isUnchecked(e))
     e = Sema_implicitCast(s, e, value, CAST_ATOMIC_TO_NON_ATOMIC);
   return e;
 }
@@ -120,7 +122,7 @@ Expr *Sema_readIfAtomic(Sema *s, Expr *e) {
 
 Expr *Sema_usualUnaryConversion(Sema *s, Expr *e) {
   e = Sema_defaultConversion(s, e);
-  if (!e || Expr_isUnchecked(e) || !QualType_isIntegerType(e->type))
+  if (!e || !QualType_isIntegerType(e->type))
     return e;
   const RecordMember *bf = Expr_sourceBitField(e);
   QualType t = QualType_unqualified(e->type);

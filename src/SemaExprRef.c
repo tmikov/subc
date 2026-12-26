@@ -345,34 +345,35 @@ Expr *Sema_actOnPredefined(Sema *s, PredefinedKind kind, SMRange range) {
 // Subscripts
 
 Expr *Sema_actOnSubscript(Sema *s, Expr *lhs, SMLoc lbracketLoc, Expr *rhs, SMRange rbracket) {
-  if (lhs && rhs && (Expr_isUnchecked(lhs) || Expr_isUnchecked(rhs)))
-    return Sema_uncheckedSubscript(s, lhs, lbracketLoc, rhs, rbracket);
   lhs = Sema_defaultConversion(s, lhs);
   rhs = Sema_defaultConversion(s, rhs);
   if (!lhs || !rhs)
     return NULL;
+  // Without a type for one of them, the left one is taken for the pointer.
+  bool unknown = QualType_kind(lhs->type) == TY_UNKNOWN || QualType_kind(rhs->type) == TY_UNKNOWN;
   bool swapped = false;
   Expr *base = lhs, *index = rhs;
-  if (QualType_kind(lhs->type) != TY_POINTER && QualType_kind(rhs->type) == TY_POINTER) {
+  if (!unknown && QualType_kind(lhs->type) != TY_POINTER &&
+      QualType_kind(rhs->type) == TY_POINTER) {
     swapped = true;
     base = rhs;
     index = lhs;
   }
-  if (QualType_kind(base->type) != TY_POINTER) {
+  if (!unknown && QualType_kind(base->type) != TY_POINTER) {
     SourceMgr_reportError(
         s->sm, lbracketLoc, "subscripted value is not an array, pointer, or vector");
     return NULL;
   }
-  if (!QualType_isIntegerType(index->type)) {
+  if (!Expr_isUnchecked(index) && !QualType_isIntegerType(index->type)) {
     SourceMgr_reportError(s->sm, lbracketLoc, "array subscript is not an integer");
     return NULL;
   }
-  QualType elem = Sema_pointee(s, base->type);
+  QualType elem = unknown ? TypeTable_unknown(s->types) : Sema_pointee(s, base->type);
   if (QualType_kind(elem) == TY_FUNCTION) {
     Sema_error(s, base->range.start, "subscript of pointer to function type %T", elem);
     return NULL;
   }
-  if (!Sema_isVoidObject(elem) && !QualType_isComplete(elem)) {
+  if (!unknown && !Sema_isVoidObject(elem) && !QualType_isComplete(elem)) {
     Sema_error(s, lbracketLoc, "subscript of pointer to incomplete type %T", elem);
     Sema_noteIncompleteType(s, elem);
     return NULL;
@@ -424,6 +425,19 @@ static QualType accessThroughAtomic(Sema *s, SMLoc opLoc, QualType type) {
   return QualType_valueType(type);
 }
 
+/// \param base The operand of a member access.
+/// \return whether nothing is known of it: it shows no type because of an error, or it is a
+///   compound literal of an array type that its list, not checked, does not complete (Clang takes
+///   its type for one that is not known here alone).
+static bool isUnknownBase(const Expr *base) {
+  TypeKind k = QualType_kind(base->type);
+  if (k == TY_UNKNOWN)
+    return true;
+  return Expr_isUnchecked(base) && k == TY_ARRAY && base->category == VALUE_LVALUE &&
+      ArrayType_bound(base->type) == ARRAY_BOUND_UNKNOWN &&
+      Expr_ignoreParens(base)->kind != EXPR_MEMBER;
+}
+
 Expr *Sema_actOnMember(
     Sema *s,
     Expr *base,
@@ -433,7 +447,7 @@ Expr *Sema_actOnMember(
     SMRange nameRange) {
   if (!base)
     return NULL;
-  if (Expr_isUnchecked(base))
+  if (isUnknownBase(base))
     return Sema_uncheckedMember(s, base, arrow, name, nameRange);
   QualType recordType;
   if (arrow) {
@@ -592,6 +606,8 @@ static const Decl *primaryDecl(const Expr *e) {
 }
 
 Expr *Sema_actOnAddressOf(Sema *s, SMLoc opLoc, Expr *operand) {
+  if (Expr_isUnchecked(operand))
+    return Sema_uncheckedUnary(s, EXPR_OP_ADDR, (SMRange){opLoc, opLoc}, operand);
   SMRange range = {opLoc, operand->range.end};
   if (Sema_overloadPlaceholder(operand)) {
     // Its target type may select a member of the set: it stays unresolved until then.
@@ -642,6 +658,8 @@ Expr *Sema_actOnDeref(Sema *s, SMLoc opLoc, Expr *operand, bool addressOfOperand
   operand = Sema_usualUnaryConversion(s, operand);
   if (!operand)
     return NULL;
+  if (Expr_isUnchecked(operand))
+    return Sema_uncheckedUnary(s, EXPR_OP_DEREF, (SMRange){opLoc, opLoc}, operand);
   if (QualType_kind(operand->type) != TY_POINTER) {
     Sema_error(s, opLoc, "indirection requires pointer operand (%T invalid)", operand->type);
     return NULL;
