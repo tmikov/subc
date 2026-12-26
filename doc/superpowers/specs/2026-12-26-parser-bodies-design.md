@@ -102,41 +102,69 @@ has used the body, and everything else stays valid. Everything else is in the co
   with linkage (measured: Clang reports `void f(void) { extern int x; } float x;`), static
   objects, tags and typedef names. The others can be reached from what stays: the bound in
   `extern void g(int (*)[n]);` names the local `n`, the initializer in `static void *t[] = {&&a};`
-  a label. When a body is given back, its automatic objects lose their initializers and its labels
-  their statements;
-- **types,** and so the expressions a type holds: the bound of a variable length array and the
-  operand of `typeof`, a statement expression in it included;
-- **the initializers of static objects.**
+  a label;
+- **types,** and the expressions a type holds: the bound of a variable length array and the operand
+  of `typeof`;
+- **the initializers of static objects;**
+- **what sema keeps for later:** the texts of diagnostics that wait, cached constant values.
 
-So the arena of an expression is known before it is parsed, from the declarator, the `typeof` or
-the storage class it belongs to, and nothing is moved or copied later.
+Sema has a current arena for expressions and statements, apart from the compilation's. The grammar
+selects it: entering the brackets of a declarator, the operand of `typeof` or the initializer of an
+object known by then to be static selects the compilation's, and leaving it goes back. **All that is
+built inside such an expression stays with it,** the statements and the automatic objects'
+initializers of a statement expression included: in `typeof(({ int x = 7; x; })) static y;` the 7
+stays as long as the type does. Nothing is moved or copied later.
 
-The driver gives each body back when its function is finished, unless a dump of the bodies was
-asked for. So the rule is exercised by every test, and the sanitizer builds check it.
+Giving a body back clears what points into its arena from outside, and only that: the initializer
+and the cached value of the automatic objects whose initializer is in it, the statement of a label
+that is in it. Sema notes these as it makes them. The plan of part 2 lists every other pointer to
+an expression that sema, a constant value (the base of an address, the owner of a compound literal)
+or a declaration keeps, with the arena it points to.
+
+The driver gives each body back as soon as its function is finished; the outputs for tests write a
+body before that. So every run of every test exercises the rule, and the sanitizer builds check it.
 
 ### Recovery
 
-An expression that breaks a rule becomes a node, as Clang's RecoveryExpr: it holds the operands that
-were parsed, and has the type if Clang knows it (that of a call whose arguments are wrong), else
-no known type. What uses it is not checked where that would need the type, and it carries the mark
-"contains an error" upwards. So `int u = undeclared; u + 1;` declares a valid `u`, and the errors
-after it are the ones Clang gives. This replaces today's "an expression, or NULL with or without
-a report" and the bookkeeping that tells the two apart (`Parser_failed()` and its marks). It
-changes stage 1's code more than anything else here, and so it is built first, alone, against
-stage 1's tests. It closes dz 01a29be4-99ea and 01a29ce1-c164.
+An error in an expression leaves one of two things, as in Clang. Which one belongs to the construct
+that reports it, not to the kind of mistake (measured:
+`../research/2026-12-26-recovery.md`, 1.1, whose tables are the specification of this section):
 
-A constant that contains an error has no value and is not reported again. A function whose body has
-an error keeps its tree, marked; a code generator never sees one, as the compilation has failed.
+- **a node,** like Clang's RecoveryExpr, over the operands as they were parsed: after the errors of
+  operators, assignments, calls, member accesses, checked builtins, conversions of initializers and
+  the checks of initializer lists, and for a use of an invalid declaration;
+- **nothing:** after a syntax error, and after the errors of subscripts, casts, `sizeof`,
+  `_Generic`, `offsetof`, `va_arg`, compound literals and malformed constants. An undeclared
+  identifier leaves one or the other by its place.
 
-A syntax error inside an expression leaves no expression, and what follows is skipped as Clang
-skips it: after `(1 = 2;` Clang still reports the missing `)`, after `(1 + ;` only `expected
-expression`. Statements recover as Clang's parser does: a missing `;` is reported and the
-statement goes on; an error that leaves no statement skips to the `;` or the closing brace of its
-block.
+**After a node the parser goes on as after a good expression; after nothing it skips.** After
+`(1 = 2;` the missing `)` is reported, after `(1 + ;` only `expected expression`. So "no expression"
+gets one meaning, and the bookkeeping that tells its two meanings apart today (`Parser_failed()`
+and its marks) goes. This changes stage 1's code more than anything else here, and so it is built
+first, alone, against stage 1's tests. It closes dz 01a29be4-99ea and 01a29ce1-c164.
 
-One deviation: where Clang gives up the rest of a function or of the file and subc does not today,
-subc stays as it is. After `int b[] = { [1 + };` Clang reports a missing `}` at the end of the file
-and nothing of what is between; subc goes on with the next declaration.
+What has an operand with an error is a node of its own kind with two marks, which are Clang's: it is
+**not checked** (no operator over it is; its type is not known, or is shown and means nothing), or
+only its **value is not known** (`(int)X`, `sizeof X`: they have a type and are checked by it). So
+`f1(s) + s` reports the call only, `(int)(1 = 2) + s` both errors. A constant expression with an
+error is not reported again. A declaration whose initializer has an error is valid and marked: `int
+u = undeclared; u + 1;` gives one error. What else declarations become (a definition or not, `int
+a[] = {bad}`, a bound or a width with an error, `typeof` of an error) is as measured there.
+
+A function whose body has an error keeps its tree; a code generator never sees one, as the
+compilation has failed.
+
+Statements recover as Clang's parser does: a missing `;` is reported and the statement goes on; an
+error that leaves no statement skips to the `;` or the closing brace of its block.
+
+Two deviations from Clang:
+
+- Where Clang gives up the rest of a function or of the file and subc does not today, subc stays as
+  it is. After `int b[] = { [1 + };`, and other lists and calls in which nothing is left inside an
+  open bracket, Clang skips to the end of the file; subc goes on with the next declaration.
+- Clang reports an undeclared identifier at the end of the full expression, after the errors to its
+  right, and offers a correction only if the expression around it is valid with it. subc reports it
+  where it stands. (In 9,614 generated inputs this changes the order in 30 and the text in 60.)
 
 ### Declarations in blocks
 
@@ -178,9 +206,11 @@ At the closing brace, by walks over the tree:
   missing `return`, a `noreturn` function that returns), and the warnings that Clang withholds
   where code cannot run (measured: none for `if (0) x = x << 40;`, nor after a `return`, nor after
   a call of a `noreturn` function; given again after a label that a reachable `goto` names). Sema
-  keeps those warnings with the statement they are in until the walk decides. Once the translation
-  unit has an error, Clang does no analysis: it gives those warnings unconditionally and no
-  warning of a missing `return`, and so does subc. The walk covers
+  keeps each of these warnings with the smallest expression whose evaluation decides it, not with
+  the statement: of `x && (1 << 40); 0 && (1 << 40);` Clang warns of the first shift only, though
+  both statements run. Warnings Clang gives in any case are not kept. Once the translation unit has
+  an error, Clang does no analysis: it gives those warnings unconditionally and no warning of a
+  missing `return`, and so does subc. The walk covers
   constant conditions, `&&`, `||`, `?:`, loops without an end, `switch`, `noreturn` calls, and
   `goto` by repeating until nothing changes. It must give Clang's answers; Clang's come from its
   graph, so generated functions are compared with Clang.
@@ -230,6 +260,11 @@ and subc's, and compares each function defined in it:
   with their storage, and the attributes that change what a body means;
 - not compared: source positions (the tests of diagnostics cover them) and Clang's marks for its
   own use;
+- not visible: Clang's dump shows no operand of `typeof` (the expression in a type is there for the
+  bound of an array only). The script counts the places where Clang's dump shows less than subc's
+  and names them in its report; what the two show there, the type, is compared. Tests cover such
+  expressions by writing them as statements too. Before the script is written, a set of inputs
+  with every kind of node in every place establishes what each Clang shows;
 - a difference that is meant (subc follows C11 or GCC on purpose) is a rule in the script, with
   its reason and the place in a design that decides it. Anything else fails. Where subc's tree
   differs from Clang's today for no reason (dz 01a29be4-9a5d, kinds of conversions), subc changes.
@@ -245,7 +280,7 @@ differs between the two Clangs is a rule of its own, for that version.
 
 1. **subc's own sources:** every `.c` file of `src/`, bodies included, without a diagnostic other
    than Clang's, and every tree equal to Clang's. A ctest test, where the host has a Clang the
-   script knows.
+   script knows. They are parsed without any output too, as a user would.
 2. **The system headers:** the sweep's `--parse` mode parses the bodies, so that no header clean
    today is lost, and compares their trees: x86-64 and AArch64 on Linux, arm64 and x86-64 on the
    Mac. Measured on Linux: 851 different bodies on x86-64, 356 in AArch64's own headers. The Mac's
@@ -256,8 +291,9 @@ differs between the two Clangs is a rule of its own, for that version.
 
 - **FileCheck tests** for each constraint of 6.8 and of declarations in blocks, for recovery and
   for the GNU forms, their texts measured with Clang 18.
-- **Unit tests** for the tree, the scopes, the memory rule (a body given back, then everything
-  that stays used), and the stack each parser and walk needs.
+- **Unit tests** for the tree, the scopes, the memory rule (a body is given back, its memory
+  overwritten, then types, declarations, constant values and waiting diagnostics that stay are used
+  while the next functions are parsed), and the stack each parser and walk needs.
 - **Generated functions,** valid and invalid, compared with Clang by diagnostics and by tree:
   jumps and reachability above all, where subc's method is not Clang's.
 - **The tests of the comparison script,** with a fake Clang, as for the other scripts: that it
@@ -277,9 +313,12 @@ Each part leaves the tree working and tested, and is planned and reviewed on its
 5. **GNU C:** inline assembly, statement expressions, computed `goto` and the rest.
 6. **The finish line:** the sweeps on the four targets, what they find, the measurements.
 
-One decision from stage 1.5 is carried out in part 1, as it touches the same code: an initializer
-with elided braces over a subobject that an expression initialized whole keeps the rest of its
-value, as in C11 and GCC, not as in Clang (dz 01a2af38-8445).
+One decision is carried out in part 1, as it touches the same code: what an initializer does not
+initialize keeps its value (C11 6.7.9p19), also with elided braces over a subobject that an
+expression initialized whole (dz 01a2af38-8445): `.s = (struct S){1, 2, 3, 4}, .s = 9` gives 9 2 3
+4. This is one rule for every storage duration. GCC does it for static storage only, and in
+automatic objects loses the rest of any expression's value; Clang loses it with elided braces and
+keeps it below a designator. The comparison of the trees has a rule for this difference.
 
 ## Calls made by the author
 
