@@ -3,8 +3,8 @@
 /// invalid declaration, of which nothing more is reported, the kind and the type of each operator's
 /// node and its marks, EXPR_FLAG_UNCHECKED, EXPR_FLAG_VALUE_UNKNOWN and EXPR_FLAG_HAS_ERROR, which
 /// are what Clang 18 calls type-dependent, value-dependent and containing errors; the marks after
-/// the implicit conversions of an initializer; how the nodes are printed; and what of them has a
-/// value.
+/// the implicit conversions of an initializer; how the nodes are printed; what of them has a
+/// value; and what each kind of error leaves of an expression.
 
 #include "Expr.h"
 #include "Init.h"
@@ -286,6 +286,104 @@ static void testNodes(void) {
   }
 }
 
+/// What each kind of error leaves of the expression that initializes an object: a node over the
+/// operands, what was meant, or nothing. In these rows `src` is the whole declaration, and a text
+/// of NULL means that nothing is left.
+static void testErrors(void) {
+  static const NodeRow rows[] = {
+      // Over the operands as written, without conversions.
+      {"int x = -s", EXPR_RECOVERY, NULL, UNCHECKED, "<recovery-expr>(s)"},
+      {"int x = s++", EXPR_RECOVERY, NULL, UNCHECKED, "<recovery-expr>(s)"},
+      {"int x = c + s", EXPR_RECOVERY, NULL, UNCHECKED, "<recovery-expr>(c, s)"},
+      {"int x = 1 = 2", EXPR_RECOVERY, NULL, UNCHECKED, "<recovery-expr>(1, 2)"},
+      {"int x = i += s", EXPR_RECOVERY, NULL, UNCHECKED, "<recovery-expr>(i, s)"},
+      {"int x = s ? 1 : 2", EXPR_RECOVERY, NULL, UNCHECKED, "<recovery-expr>(s, 1, 2)"},
+      {"int x = s ?: 1", EXPR_RECOVERY, NULL, UNCHECKED, "<recovery-expr>(s, 1)"},
+      {"int x = f1(1, 2)", EXPR_RECOVERY, NULL, UNCHECKED, "<recovery-expr>(f1, 1, 2)"},
+      {"int x = i(1)", EXPR_RECOVERY, NULL, UNCHECKED, "<recovery-expr>(i, 1)"},
+      {"int x = s.zz", EXPR_RECOVERY, NULL, UNCHECKED, "<recovery-expr>(s)"},
+      {"int x = __builtin_bswap16(s)",
+       EXPR_RECOVERY,
+       NULL,
+       UNCHECKED,
+       "<recovery-expr>(__builtin_bswap16, s)"},
+      {"int x = s", EXPR_RECOVERY, NULL, UNCHECKED, "<recovery-expr>(s)"},
+      {"int x = {s}", EXPR_RECOVERY, NULL, UNCHECKED, "<recovery-expr>(s)"},
+      {"int x = -s + 1", EXPR_BINARY, NULL, UNCHECKED, "<recovery-expr>(s) + 1"},
+      // Without operands.
+      {"int x = nope", EXPR_RECOVERY, NULL, UNCHECKED, "<recovery-expr>()"},
+      {"int x = nope + 1", EXPR_BINARY, NULL, UNCHECKED, "<recovery-expr>() + 1"},
+      {"int x = T", EXPR_RECOVERY, NULL, UNCHECKED, "<recovery-expr>()"},
+      {"int x = ^{ return 1; }", EXPR_RECOVERY, NULL, UNCHECKED, "<recovery-expr>()"},
+      // The functions that could be called return the same type.
+      {"int x = ov(s)", EXPR_RECOVERY, "int", NO_VALUE, "<recovery-expr>(ov, s)"},
+      {"int x = ow(s)", EXPR_RECOVERY, NULL, UNCHECKED, "<recovery-expr>(ow, s)"},
+      // What was meant.
+      {"int x = f1(p)", EXPR_CALL, "int", 0, "f1(p)"},
+      {"int x = nofunction(1)", EXPR_CALL, "int", 0, "nofunction(1)"},
+      // Nothing.
+      {"int x = 1 +", 0, NULL, 0, NULL},
+      {"int x = ()", 0, NULL, 0, NULL},
+      {"int x = i[1]", 0, NULL, 0, NULL},
+      {"int x = (int)s", 0, NULL, 0, NULL},
+      {"int x = sizeof(struct I)", 0, NULL, 0, NULL},
+      {"int x = _Alignof(struct I)", 0, NULL, 0, NULL},
+      {"int x = _Generic(1, double: 1)", 0, NULL, 0, NULL},
+      {"int x = __builtin_choose_expr(i, 1, 2)", 0, NULL, 0, NULL},
+      {"int x = __builtin_offsetof(struct S, zz)", 0, NULL, 0, NULL},
+      {"int x = __builtin_va_arg(i, int)", 0, NULL, 0, NULL},
+      {"int x = __builtin_types_compatible_p(int, struct)", 0, NULL, 0, NULL},
+      {"int x = (int){s}", 0, NULL, 0, NULL},
+      {"int x = 09", 0, NULL, 0, NULL},
+      {"int x = (nope)", 0, NULL, 0, NULL},
+      {"int x = {nope}", 0, NULL, 0, NULL},
+      // Nor of what is around it.
+      {"int x = 1 + i[1]", 0, NULL, 0, NULL},
+      {"int x = s.zz + i[1]", 0, NULL, 0, NULL},
+      {"int x = f1(i[1])", 0, NULL, 0, NULL},
+      {"int x = (int)i[1]", 0, NULL, 0, NULL},
+      {"int x = {i[1]}", 0, NULL, 0, NULL},
+  };
+  for (size_t i = 0; i < sizeof(rows) / sizeof(rows[0]); ++i) {
+    const NodeRow *row = &rows[i];
+    printf("  row: %s\n", row->src);
+    StringBuffer buf;
+    StringBuffer_init(&buf);
+    StringBuffer_appendSprintf(
+        &buf,
+        PRELUDE
+        "typedef int T; struct I; __attribute__((overloadable)) int ov(int);"
+        "__attribute__((overloadable)) int ov(int *);"
+        "__attribute__((overloadable)) int ow(int);"
+        "__attribute__((overloadable)) double ow(double *);\n%s;",
+        row->src);
+    ParserFixture f;
+    ParserFixture_init(&f, "x86_64-linux-gnu", buf.data);
+    ParserFixture_parse(&f);
+    TEST_ASSERT(TestSourceMgr_getDiagnosticCount(&f.pp.tsm) > 1, "the error is reported");
+    const Decl *x = ParserFixture_lookup(&f, "x");
+    TEST_ASSERT(x && !x->invalid, "x is declared");
+    const Init *init = x->u.var.init;
+    TEST_ASSERT((init != NULL) == (row->text != NULL), "an expression or nothing");
+    if (init) {
+      TEST_ASSERT(init->kind == INIT_EXPR, "x is initialized by an expression");
+      const Expr *e = init->u.expr;
+      TEST_ASSERT(e->kind == row->kind && marksOf(e) == row->marks, "the kind and the marks");
+      if (row->type)
+        ParserFixture_expectTypeSpelled(e->type, row->type);
+      else
+        TEST_ASSERT(QualType_kind(e->type) == TY_UNKNOWN, "no type is known");
+      StringBuffer_clear(&buf);
+      Expr_print(e, &f.types, false, &buf);
+      if (strcmp(buf.data, row->text) != 0)
+        printf("  text '%s', expected '%s'\n", buf.data, row->text);
+      TEST_ASSERT(strcmp(buf.data, row->text) == 0, "the text");
+    }
+    StringBuffer_done(&buf);
+    ParserFixture_done(&f);
+  }
+}
+
 /// What is left of the use of an invalid declaration: an lvalue without operands.
 static void testRecoveryNode(void) {
   ParserFixture f;
@@ -520,6 +618,7 @@ static void testInitializers(void) {
 int test_sema_recovery_main(void) {
   testRecoveryNode();
   testNodes();
+  testErrors();
   testCategories();
   testConversions();
   testValues();

@@ -33,13 +33,11 @@ static bool isStringArgument(Parser *p) {
 
 /// Parse the arguments of an attribute as a list of assignment-expressions, as Clang's
 /// ParseAttributeArgumentList() does; an argument that is a string literal alone is not parsed
-/// as an expression (see isStringArgument()). The first is recorded for `aligned`. An expression
-/// with a malformed numeric constant is an error, as Clang's is invalid.
+/// as an expression (see isStringArgument()). The first is recorded for `aligned`.
 ///
 /// \param p The parser.
 /// \param a The attribute.
-/// \return false after an error in an expression (reported); one that gave none otherwise (see
-///   Parser_failed()) counts as an argument.
+/// \return false if nothing is left of an expression, the last one parsed.
 static bool parseExpressionArguments(Parser *p, Attr *a) {
   do {
     SMLoc loc = Parser_tokLoc(p);
@@ -47,10 +45,9 @@ static bool parseExpressionArguments(Parser *p, Attr *a) {
     if (isStringArgument(p)) {
       Parser_consume(p);
     } else {
-      unsigned bad = p->badNumbers_, mark = Parser_mark(p);
-      e = Parser_parseAssignmentExpression(p);
-      // A malformed constant (reported) makes Clang's expression invalid.
-      if ((!e && Parser_failed(p, mark)) || p->badNumbers_ != bad)
+      size_t open = Sema_openUndeclared(p->sema_);
+      e = Sema_closeUndeclared(p->sema_, open, Parser_parseAssignmentExpression(p));
+      if (!e)
         return false;
       loc = NULL;
     }
@@ -204,10 +201,10 @@ static bool skipAttributeArguments(Parser *p, const Attr *a) {
     }
     bool postfix = !operand && (kind == TOK_PLUSPLUS || kind == TOK_MINUSMINUS);
     operand = kind == TOK_COMMA || (expectsOperand(kind) && !postfix);
-    unsigned bad = p->badNumbers_;
+    // Nothing is left of an expression with a malformed constant (reported).
+    bool unusable = Parser_tok(p)->flags & CTOKEN_FLAG_UNUSABLE;
     Parser_consume(p);
-    // A malformed constant (reported) makes Clang's expression invalid.
-    if (p->badNumbers_ != bad) {
+    if (unusable) {
       ok = false;
       exprError = true;
       break;

@@ -11,18 +11,24 @@
 // ---------------------------------------------------------------------------------------------
 // Expressions (SemaExpr.c)
 //
-// Each function takes operands that are NULL when parsing them failed, after the diagnostic:
-// it then returns NULL itself without another diagnostic. It also returns NULL after reporting
-// an operand of the wrong type.
+// An error leaves of an expression what it leaves in Clang, an expression or nothing, and the
+// parser goes on or skips by that alone. NULL is "nothing is left": after an error for which Clang
+// keeps no expression, or over an operand that is NULL (nothing more is reported then). An error
+// for which Clang keeps one returns it: a recovery expression over the operands as written (see
+// Sema_recoveryExpr()), or, where Clang goes on with what was meant (a typo corrected, a function
+// declared implicitly), that. Their own errors leave nothing of subscripts, casts, `sizeof` and
+// `_Alignof`, `_Generic`, the builtins that are keywords, compound literals, malformed constants
+// and strings; of the other operators, calls, members and identifiers they leave a node. What
+// Clang makes of an undeclared identifier is for the parser to ask (see Sema_openUndeclared()).
 //
-// An operand may also be an expression with an error in it (see Sema_recoveryExpr()). One whose
-// type depends on the error is not checked (see Expr_isUnchecked()): the node over it has its
-// operands as they are, without a diagnostic but for what another operand says by itself (an
-// overload set in `f + bad`, of which nothing selects a function). As in Clang, the unary `+`,
-// `-`, `~` and `!`, member accesses, subscripts and the constructs that convert an operand before
-// they look at it go by the type it shows, if it shows one: `-(s = bad)` is reported. One whose
-// value alone depends on the error is checked as any other, and has no value where a constant is
-// asked for, about which nothing is reported.
+// An operand may be an expression with an error in it. One whose type depends on the error is not
+// checked (see Expr_isUnchecked()): the node over it has its operands as they are, without a
+// diagnostic but for what another operand says by itself (an overload set in `f + bad`, of which
+// nothing selects a function). As in Clang, the unary `+`, `-`, `~` and `!`, member accesses,
+// subscripts and the constructs that convert an operand before they look at it go by the type it
+// shows, if it shows one: `-(s = bad)` is reported. One whose value alone depends on the error is
+// checked as any other, and has no value where a constant is asked for, about which nothing is
+// reported.
 
 /// What stands for an expression with an error (Clang's RecoveryExpr): an lvalue of the type
 /// TY_UNKNOWN, with the three marks of Expr::flags EXPR_ERROR_MARKS has. Reports nothing.
@@ -40,11 +46,12 @@ Expr *Sema_recoveryExpr(Sema *s, SMRange range, SMLoc loc, Expr *const *subs, si
 /// 6.4.4.1p5's list for its suffix and radix that can represent it, else (a decimal constant
 /// without `u` too large for `long long`) `unsigned long long` as in Clang; a floating constant
 /// the type of its suffix; a character constant `int`, or for a prefix `wchar_t`, `char16_t` or
-/// `char32_t` (the target's). A constant whose token has an error has the value 0.
+/// `char32_t` (the target's). One with an error that Clang corrects (a bad escape sequence, an
+/// integer too large) has the value the token has.
 ///
 /// \param s The state (must not be NULL).
 /// \param tok A CTOK_INT_CONST, CTOK_FLOAT_CONST or TOK_CHAR_CONST token (must not be NULL).
-/// \return the literal.
+/// \return the literal, or NULL for a malformed one (CTOKEN_FLAG_UNUSABLE).
 Expr *Sema_actOnLiteral(Sema *s, const CToken *tok);
 
 /// How the parser sees an identifier in an expression, which typo correction needs.
@@ -70,7 +77,8 @@ typedef struct IdentifierContext {
 /// correction (see Sema_correctIdentifier()): `...; did you mean 'y'?` and the note `'y' declared
 /// here`, the reference then made to `y`; for a keyword suggested, a reference to an empty
 /// overload set if a `)` follows (Clang's recovery), else the keyword the parser takes in place of
-/// the identifier.
+/// the identifier; without a correction, a recovery expression. An invalid declaration is one too,
+/// without a diagnostic.
 ///
 /// \param s The state (must not be NULL).
 /// \param id The identifier (must not be NULL).
@@ -78,7 +86,7 @@ typedef struct IdentifierContext {
 /// \param ctx How it is used (must not be NULL).
 /// \param replacement Receives the name of the keyword the parser must take in place of the
 ///   identifier, or NULL.
-/// \return the reference, or NULL after the error.
+/// \return the reference or the recovery expression; NULL with \p replacement.
 Expr *Sema_actOnIdentifier(
     Sema *s,
     Ident *id,
@@ -92,7 +100,7 @@ Expr *Sema_actOnIdentifier(
 ///
 /// \param s The state (must not be NULL).
 /// \param tok A TOK_STRING token (must not be NULL).
-/// \return the literal.
+/// \return the literal, or NULL for a malformed one (CTOKEN_FLAG_UNUSABLE).
 Expr *Sema_actOnStringLiteral(Sema *s, const CToken *tok);
 
 /// The predefined identifier `__func__` (C11 6.4.2.2), or GNU `__FUNCTION__` or
@@ -138,12 +146,17 @@ Expr *Sema_actOnSubscript(Sema *s, Expr *lhs, SMLoc lbracketLoc, Expr *rhs, SMRa
 /// \param s The state (must not be NULL).
 /// \param callee The called expression, or NULL.
 /// \param lparenLoc The `(`.
-/// \param args The arguments, or NULL ones after errors; converted in place.
+/// \param args The arguments, none NULL; copied.
 /// \param count Their number.
 /// \param rparen The `)`.
 /// \return the node, or NULL.
-Expr *
-Sema_actOnCall(Sema *s, Expr *callee, SMLoc lparenLoc, Expr **args, unsigned count, SMRange rparen);
+Expr *Sema_actOnCall(
+    Sema *s,
+    Expr *callee,
+    SMLoc lparenLoc,
+    Expr *const *args,
+    unsigned count,
+    SMRange rparen);
 
 /// A member access `s.m` or `p->m` (C11 6.5.2.3): the member found also through anonymous
 /// members (each access to an anonymous member a node of its own, flagged implicit), of the
@@ -212,12 +225,10 @@ Expr *Sema_actOnAssign(Sema *s, ExprOp op, SMLoc opLoc, Expr *lhs, Expr *rhs);
 ///
 /// \param s The state (must not be NULL).
 /// \param kwLoc The `_Generic`.
-/// \param control The controlling expression, not converted; NULL for a type name or after an
-///   error.
-/// \param controlType The controlling type name; a NULL type for an expression or after an
-///   error.
+/// \param control The controlling expression, not converted; NULL for a type name.
+/// \param controlType The controlling type name; a NULL type for an expression.
 /// \param controlLoc Where the controlling operand starts (of a type name, its type specifier).
-/// \param assocs The associations; copied (an expression NULL after an error).
+/// \param assocs The associations, no expression NULL; copied.
 /// \param count Their number.
 /// \param end Past the `)`.
 /// \return the node, or NULL.
@@ -289,7 +300,7 @@ typedef struct OffsetOfDesignator {
   SMLoc startLoc;
   /// Where Clang's diagnostics about it point: the member name, or the `]`.
   SMLoc endLoc;
-  /// The index of a subscript, not converted; NULL after an error.
+  /// The index of a subscript, not converted.
   Expr *index;
 } OffsetOfDesignator;
 
@@ -674,11 +685,12 @@ bool Sema_checkDesignatorIndex(Sema *s, Expr *index, uint64_t *value);
 /// aggregate, a designator is `initialization of non-aggregate type 'T' with a designated
 /// initializer list` at the `(`; then the list is checked as an initializer of the literal's
 /// object (an array of unknown bound completed). Outside a function body, its storage duration
-/// is static and its initializer must be a constant (see Sema_checkStaticInit()). An lvalue.
+/// is static and its initializer must be a constant (see Sema_checkStaticInit()). An lvalue. Of a
+/// type name with an error, the elements of the list are left, in a recovery expression.
 ///
 /// \param s The state (must not be NULL).
 /// \param lparen The `(` of the type name.
-/// \param type The type name.
+/// \param type The type name; a NULL type after an error in it.
 /// \param list The initializer (must not be NULL).
 /// \return the expression, or NULL after an error.
 Expr *Sema_actOnCompoundLiteral(Sema *s, SMLoc lparen, QualType type, InitList *list);

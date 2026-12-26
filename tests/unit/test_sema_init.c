@@ -861,8 +861,10 @@ static void testDepthLimit(void) {
   ParserFixture_init(&f, "x86_64-linux-gnu", src.data);
   ParserFixture_parse(&f);
   ParserFixture_expectDiags(&f, "error 301:11 initializer is nested too deeply");
-  TEST_ASSERT(!ParserFixture_lookup(&f, "x")->u.var.init, "x has no initializer");
-  TEST_ASSERT(ParserFixture_lookup(&f, "y")->u.var.init, "y is initialized");
+  const Init *x = ParserFixture_lookup(&f, "x")->u.var.init;
+  TEST_ASSERT(x && x->kind == INIT_EXPR && x->u.expr->kind == EXPR_RECOVERY, "x has the error");
+  const Init *y = ParserFixture_lookup(&f, "y")->u.var.init;
+  TEST_ASSERT(y && y->kind == INIT_LIST, "y is initialized");
   ParserFixture_done(&f);
   StringBuffer_done(&src);
 }

@@ -815,6 +815,14 @@ Expr *Sema_uncheckedCast(Sema *s, SMLoc lparenLoc, QualType type, Expr *operand)
 ///   of its nested lists, in order, without the designators.
 Expr *Sema_uncheckedInitList(Sema *s, const InitList *list);
 
+/// What stands for an operator whose operands it does not take, after the error.
+///
+/// \param s The state.
+/// \param operands The operands as written, in order (copied).
+/// \param count Their number, not 0.
+/// \return a recovery expression (see Sema_recoveryExpr()) over them, from the first to the last.
+Expr *Sema_recoveryOver(Sema *s, Expr *const *operands, size_t count);
+
 // ---------------------------------------------------------------------------------------------
 // The other files of expressions
 

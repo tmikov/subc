@@ -94,6 +94,9 @@ typedef struct Sema {
   /// diagnostics wait in \c deferredTypos_ until the operator is checked (see
   /// Sema_beginDeferTypos()), as Clang's delayed typo correction has them.
   unsigned deferTypos_;
+  /// The number of undeclared identifiers reported in the expressions being parsed that no place of
+  /// theirs has taken yet (see Sema_openUndeclared()).
+  size_t openUndeclared_;
   /// The number of typo corrections tried (SemaTypo.c): past Clang's limit of 50 (its
   /// `-fspell-checking-limit`), no more is tried, which keeps a broken file from costing
   /// quadratic time.
@@ -301,8 +304,28 @@ size_t Sema_beginDeferTypos(Sema *s);
 /// \param s The state (must not be NULL).
 /// \param mark What Sema_beginDeferTypos() gave.
 /// \param report Whether to report them now.
-/// \return whether there were any: the expression they are in is then invalid.
-bool Sema_endDeferTypos(Sema *s, size_t mark, bool report);
+void Sema_endDeferTypos(Sema *s, size_t mark, bool report);
+
+/// The number of undeclared identifiers that were reported and are not taken yet. An undeclared
+/// identifier (without a correction) leaves a node, but nothing of the innermost place it is in at
+/// whose end Clang corrects the delayed typos of an expression: parentheses, the operand of a
+/// cast, both operands of a subscript, the control and each association of `_Generic`, an element
+/// of a brace-enclosed list, a constant expression, the bound of an array, an argument of an
+/// attribute. The parser calls this where such a place starts and Sema_closeUndeclared() where it
+/// ends; the end of an initializer, and of an external declaration, takes them and keeps the
+/// expression.
+///
+/// \param s The state (must not be NULL).
+/// \return the number, to give Sema_closeUndeclared().
+size_t Sema_openUndeclared(const Sema *s);
+
+/// The end of a place that keeps nothing of an expression with an undeclared identifier in it.
+///
+/// \param s The state (must not be NULL).
+/// \param open What Sema_openUndeclared() gave where the place starts; the number is that again.
+/// \param e The expression, or NULL.
+/// \return NULL if an undeclared identifier was reported since and not taken, else \p e.
+Expr *Sema_closeUndeclared(Sema *s, size_t open, Expr *e);
 
 /// Set whether the expression being parsed is potentially evaluated (Sema::evaluated): the parser
 /// sets it while it parses an initializer.
@@ -473,6 +496,9 @@ typedef struct DeclSpec {
   bool isOperand;
   /// Whether an error made the declaration invalid (an unknown type name, an unsupported type).
   bool invalid;
+  /// Whether the type specifier is a `__typeof__` that gives no type for an error in its
+  /// expression, parsed whole: \c invalid, but not an error of the parse. Set by the parser.
+  bool typeofHasError;
 } DeclSpec;
 
 /// Start the specifiers of a declaration: none yet.
@@ -537,7 +563,7 @@ void Sema_declSpecType(Sema *s, DeclSpec *ds, TypeSpecType tst, QualType type, S
 ///
 /// \param s The state, whose arena records the specifier (must not be NULL).
 /// \param ds The specifiers (must not be NULL).
-/// \param expr The operand, an expression; NULL for a type name, or after an error.
+/// \param expr The operand, an expression; NULL for a type name.
 /// \param isType Whether the operand is a type name.
 /// \param typeAlign For a type name, its alignment; 0 if it is incomplete.
 /// \param range Where the specifier is written.
@@ -707,6 +733,9 @@ typedef struct Declarator {
   /// declaration it makes is invalid, and so is every later declarator of its declaration, which
   /// Clang does not declare.
   bool invalid;
+  /// Whether a bound has no value because of an error in it, which makes the declarator invalid
+  /// too: nothing is reported of its type (set by sema).
+  bool boundHasError;
   /// Whether an error made only the declaration of the declarator invalid, not the declarators
   /// after it: an invalid parameter of the function it declares, a variably modified type at file
   /// scope, an object of type `void` (Clang marks the declaration, not the declarator).
@@ -891,15 +920,15 @@ void Sema_actOnNoDeclarators(Sema *s, const DeclSpec *ds);
 /// array of unknown bound completed. Then Clang's checks of the complete initializer; its warning
 /// `'extern' variable has an initializer` for an object declared `extern`, but not after an error
 /// in the initializer; and its constant initializer (C11 6.7.9p4). The object becomes a definition,
-/// its typed initializer kept (Decl::u.var.init); after an error it stays a valid definition whose
-/// initializer is not known (NULL), as Clang's recovery expression has it.
+/// its typed initializer kept (Decl::u.var.init): of an expression that is not converted, or a list
+/// with an error, a recovery expression over it, or over the elements of the list (see
+/// Sema_recoveryExpr()).
 ///
 /// \param s The state (must not be NULL).
 /// \param decl The declaration just made by Sema_actOnDeclarator() (must not be NULL).
-/// \param init The initializer when it is an assignment-expression, or NULL.
-/// \param list The initializer when it is a brace-enclosed list, or NULL; both NULL for one with
-///   a form that is not supported yet (the parser reports and skips them), or that names an
-///   invalid declaration.
+/// \param init The initializer when it is an assignment-expression, else NULL.
+/// \param list The initializer when it is a brace-enclosed list, else NULL; one of the two is there
+///   (see Sema_actOnInitializerError() for one of which nothing is left).
 void Sema_actOnInitializer(Sema *s, Decl *decl, Expr *init, InitList *list);
 
 /// Make \p decl the object whose initializer is being parsed, the owner of the compound
@@ -910,7 +939,7 @@ void Sema_actOnInitializer(Sema *s, Decl *decl, Expr *init, InitList *list);
 /// \return the object before.
 Decl *Sema_setInitOwner(Sema *s, Decl *decl);
 
-/// An initializer after the declarator of \p decl that had an error, as Clang's
+/// An initializer after the declarator of \p decl of which an error leaves nothing, as Clang's
 /// ActOnInitializerError() takes it: the object stays as it was declared, but an object whose
 /// type, its arrays' elements, is incomplete is `variable has incomplete type 'T'`, invalid.
 ///

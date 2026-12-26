@@ -903,7 +903,7 @@ static void testTypecheckedBuiltins(void) {
         seams[i],
         0,
         "error 1:1 expressions of this kind are not supported yet");
-    TEST_ASSERT(!e, "no expression");
+    TEST_ASSERT(Expr_hasFlag(e, EXPR_FLAG_HAS_ERROR), "a node with an error");
     ParserFixture_done(&f);
   }
   // A declaration whose type or bound needs it is invalid; nothing else is reported.

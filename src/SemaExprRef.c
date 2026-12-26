@@ -99,7 +99,20 @@ typedef struct DeferredTypo {
   SMLoc noteLoc;
   /// The note's text, in the compilation's arena, or NULL.
   const char *note;
+  /// What Sema_openUndeclared() gave before the identifier.
+  size_t open;
 } DeferredTypo;
+
+/// \param s The state.
+/// \param typos Diagnostics to report.
+/// \param count Their number.
+static void reportTypos(Sema *s, const DeferredTypo *typos, size_t count) {
+  for (size_t i = 0; i < count; ++i) {
+    SourceMgr_reportError(s->sm, typos[i].loc, "%s", typos[i].message);
+    if (typos[i].note)
+      SourceMgr_reportNote(s->sm, typos[i].noteLoc, "%s", typos[i].note);
+  }
+}
 
 /// \param s The state.
 /// \param text A text.
@@ -116,32 +129,52 @@ size_t Sema_beginDeferTypos(Sema *s) {
   return s->deferredTypos_.used / sizeof(DeferredTypo);
 }
 
-bool Sema_endDeferTypos(Sema *s, size_t mark, bool report) {
+void Sema_endDeferTypos(Sema *s, size_t mark, bool report) {
   --s->deferTypos_;
   size_t count = s->deferredTypos_.used / sizeof(DeferredTypo);
-  const DeferredTypo *typos = (const DeferredTypo *)s->deferredTypos_.data;
-  for (size_t i = mark; i < count; ++i) {
-    if (!report) {
-      GrowableBuffer_append(&s->lateTypos_, &typos[i], sizeof(DeferredTypo));
-      continue;
-    }
-    SourceMgr_reportError(s->sm, typos[i].loc, "%s", typos[i].message);
-    if (typos[i].note)
-      SourceMgr_reportNote(s->sm, typos[i].noteLoc, "%s", typos[i].note);
+  if (count > mark) {
+    const DeferredTypo *typos = (const DeferredTypo *)s->deferredTypos_.data + mark;
+    if (report)
+      reportTypos(s, typos, count - mark);
+    else
+      GrowableBuffer_append(&s->lateTypos_, typos, (count - mark) * sizeof(DeferredTypo));
   }
   s->deferredTypos_.used = mark * sizeof(DeferredTypo);
-  return count > mark;
 }
 
 void Sema_reportLateTypos(Sema *s) {
-  size_t count = s->lateTypos_.used / sizeof(DeferredTypo);
-  const DeferredTypo *typos = (const DeferredTypo *)s->lateTypos_.data;
-  for (size_t i = 0; i < count; ++i) {
-    SourceMgr_reportError(s->sm, typos[i].loc, "%s", typos[i].message);
-    if (typos[i].note)
-      SourceMgr_reportNote(s->sm, typos[i].noteLoc, "%s", typos[i].note);
-  }
+  reportTypos(
+      s, (const DeferredTypo *)s->lateTypos_.data, s->lateTypos_.used / sizeof(DeferredTypo));
   s->lateTypos_.used = 0;
+}
+
+size_t Sema_openUndeclared(const Sema *s) {
+  return s->openUndeclared_;
+}
+
+Expr *Sema_closeUndeclared(Sema *s, size_t open, Expr *e) {
+  if (s->openUndeclared_ == open)
+    return e;
+  assert(s->openUndeclared_ > open && "the places nest");
+  s->openUndeclared_ = open;
+  // Those whose diagnostics wait are reported here, where Clang corrects them.
+  const DeferredTypo *typos = (const DeferredTypo *)s->deferredTypos_.data;
+  size_t count = s->deferredTypos_.used / sizeof(DeferredTypo), first = count;
+  while (first && typos[first - 1].open >= open)
+    --first;
+  if (first < count) {
+    reportTypos(s, typos + first, count - first);
+    s->deferredTypos_.used = first * sizeof(DeferredTypo);
+  }
+  return NULL;
+}
+
+/// \param s The state.
+/// \param range Where an undeclared identifier without a correction is written; it was reported.
+/// \return what stands for it.
+static Expr *undeclaredNode(Sema *s, SMRange range) {
+  ++s->openUndeclared_;
+  return Sema_recoveryExpr(s, range, range.start, NULL, 0);
 }
 
 /// Report an undeclared identifier that is not called, with Clang's typo correction: `use of
@@ -155,7 +188,8 @@ void Sema_reportLateTypos(Sema *s) {
 /// \param range Where it is written.
 /// \param ctx How it is used.
 /// \param replacement Receives the keyword the parser takes in place of the identifier, or NULL.
-/// \return the reference after a correction to a declaration or the empty set, else NULL.
+/// \return the reference after a correction to a declaration or the empty set, NULL with
+///   \p replacement, else a recovery expression (see Sema_openUndeclared()).
 static Expr *undeclared(
     Sema *s,
     Ident *id,
@@ -165,11 +199,13 @@ static Expr *undeclared(
   const char *name = id->name->str.data;
   TypoCorrection tc;
   if (s->deferTypos_) {
-    // Clang's delayed typo: its diagnostics wait, the expression is taken as an integer.
+    // Clang's delayed typo: its diagnostics wait. A correction that is no integer is not made, so
+    // that nothing is said of it before.
+    Expr *e = NULL;
     StringBuffer msg, note;
     StringBuffer_init(&msg);
     StringBuffer_init(&note);
-    DeferredTypo t = {range.start, NULL, NULL, NULL};
+    DeferredTypo t = {range.start, NULL, NULL, NULL, s->openUndeclared_};
     StringBuffer_appendSprintf(&msg, "use of undeclared identifier '%s'", name);
     if (Sema_correctIdentifier(s, id, ctx->typeCast, &tc)) {
       StringBuffer_appendSprintf(&msg, "; did you mean '%s'?", tc.name);
@@ -177,20 +213,19 @@ static Expr *undeclared(
         StringBuffer_appendSprintf(&note, "'%s' declared here", tc.name);
         t.noteLoc = tc.decl->nameRange.start;
         t.note = arenaCopy(s, note.data);
+        if (QualType_isIntegerType(tc.decl->type))
+          e = referTo(s, (Decl *)tc.decl, range);
       }
     }
     t.message = arenaCopy(s, msg.data);
     GrowableBuffer_append(&s->deferredTypos_, &t, sizeof(t));
     StringBuffer_done(&note);
     StringBuffer_done(&msg);
-    Expr *e =
-        Expr_create(s->alloc, EXPR_INT_LITERAL, Sema_builtinType(s, TY_INT), range, range.start);
-    e->u.intLiteral.value = Int128_fromU64(0);
-    return Sema_finishExpr(e);
+    return e ? e : undeclaredNode(s, range);
   }
   if (!Sema_correctIdentifier(s, id, ctx->typeCast, &tc)) {
     SourceMgr_reportError(s->sm, range.start, "use of undeclared identifier '%s'", name);
-    return NULL;
+    return undeclaredNode(s, range);
   }
   SourceMgr_reportError(
       s->sm, range.start, "use of undeclared identifier '%s'; did you mean '%s'?", name, tc.name);
@@ -278,6 +313,8 @@ Expr *Sema_actOnIdentifier(
 // String literals
 
 Expr *Sema_actOnStringLiteral(Sema *s, const CToken *tok) {
+  if (tok->flags & CTOKEN_FLAG_UNUSABLE)
+    return NULL;
   const Target *target = TypeTable_target(s->types);
   LiteralEncoding enc = tok->u.string.encoding;
   QualType elem;
@@ -453,15 +490,17 @@ static bool isUnknownBase(const Expr *base) {
   }
 }
 
-Expr *Sema_actOnMember(
-    Sema *s,
-    Expr *base,
-    bool arrow,
-    SMLoc opLoc,
-    const Ident *name,
-    SMRange nameRange) {
-  if (!base)
-    return NULL;
+/// Sema_actOnMember() for an operand.
+///
+/// \param s The state.
+/// \param base The operand.
+/// \param arrow Whether the operator is `->`.
+/// \param opLoc The operator.
+/// \param name The member's name.
+/// \param nameRange Where it is written.
+/// \return the node, or NULL after an error.
+static Expr *
+checkedMember(Sema *s, Expr *base, bool arrow, SMLoc opLoc, const Ident *name, SMRange nameRange) {
   if (isUnknownBase(base))
     return Sema_uncheckedMember(s, base, arrow, name, nameRange);
   QualType recordType;
@@ -575,6 +614,22 @@ Expr *Sema_actOnMember(
     quals = QualType_quals(t);
   }
   return e;
+}
+
+Expr *Sema_actOnMember(
+    Sema *s,
+    Expr *base,
+    bool arrow,
+    SMLoc opLoc,
+    const Ident *name,
+    SMRange nameRange) {
+  if (!base)
+    return NULL;
+  Expr *e = checkedMember(s, base, arrow, opLoc, name, nameRange);
+  if (e)
+    return e;
+  SMRange range = {base->range.start, nameRange.end};
+  return Sema_recoveryExpr(s, range, range.start, &base, 1);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -698,13 +753,27 @@ Expr *Sema_actOnDeref(Sema *s, SMLoc opLoc, Expr *operand, bool addressOfOperand
   return Sema_finishExpr(e);
 }
 
-Expr *Sema_actOnIncDec(Sema *s, ExprOp op, SMRange opRange, Expr *operand) {
-  if (!operand)
-    return NULL;
+/// \param op `++` or `--`.
+/// \param opRange Where it is.
+/// \param operand Its operand.
+/// \return the range of the expression.
+static SMRange incDecRange(ExprOp op, SMRange opRange, const Expr *operand) {
+  bool postfix = op == EXPR_OP_POST_INC || op == EXPR_OP_POST_DEC;
+  return postfix ? (SMRange){operand->range.start, opRange.end}
+                 : (SMRange){opRange.start, operand->range.end};
+}
+
+/// Sema_actOnIncDec() for an operand.
+///
+/// \param s The state.
+/// \param op The operator.
+/// \param opRange Where it is.
+/// \param operand The operand.
+/// \return the node, or NULL after an error.
+static Expr *checkedIncDec(Sema *s, ExprOp op, SMRange opRange, Expr *operand) {
   if (Expr_isUnchecked(operand))
     return Sema_uncheckedUnary(s, op, opRange, operand);
   SMLoc opLoc = opRange.start;
-  bool postfix = op == EXPR_OP_POST_INC || op == EXPR_OP_POST_DEC;
   if (!Sema_checkUnevaluatedOperand(s, operand))
     return NULL;
   // The operand itself is updated, not read: its value only says what the operator does.
@@ -729,10 +798,19 @@ Expr *Sema_actOnIncDec(Sema *s, ExprOp op, SMRange opRange, Expr *operand) {
   Sema_checkArrayAccess(s, operand);
   if (!Sema_checkModifiableLvalue(s, operand, opLoc))
     return NULL;
-  SMRange range =
-      postfix ? (SMRange){operand->range.start, opRange.end} : (SMRange){opLoc, operand->range.end};
-  Expr *e = Expr_create(s->alloc, EXPR_UNARY, QualType_unqualified(t), range, opLoc);
+  Expr *e = Expr_create(
+      s->alloc, EXPR_UNARY, QualType_unqualified(t), incDecRange(op, opRange, operand), opLoc);
   e->u.unary.op = op;
   e->u.unary.operand = operand;
   return Sema_finishExpr(e);
+}
+
+Expr *Sema_actOnIncDec(Sema *s, ExprOp op, SMRange opRange, Expr *operand) {
+  if (!operand)
+    return NULL;
+  Expr *e = checkedIncDec(s, op, opRange, operand);
+  if (e)
+    return e;
+  SMRange range = incDecRange(op, opRange, operand);
+  return Sema_recoveryExpr(s, range, range.start, &operand, 1);
 }

@@ -485,7 +485,7 @@ static void testGnuFormsAndSizeofErrors(void) {
        "<null>",
        "error 1:10 expected parentheses around type name in __alignof expression"},
       {"sizeof(int)(1)",
-       "<null>",
+       "(recovery (sizeof int) 1)",
        "error 1:12 expression cannot be followed by a postfix '(' operator; add parentheses / "
        "error 1:12 called object type 'unsigned long' is not a function or function pointer"},
       {"sizeof(int)[1]",
@@ -493,15 +493,15 @@ static void testGnuFormsAndSizeofErrors(void) {
        "error 1:12 expression cannot be followed by a postfix '[' operator; add parentheses / "
        "error 1:12 subscripted value is not an array, pointer, or vector"},
       {"sizeof(int)++",
-       "<null>",
+       "(recovery (sizeof int))",
        "error 1:12 expression cannot be followed by a postfix '++' operator; add parentheses / "
        "error 1:12 expression is not assignable"},
       {"sizeof(int).x",
-       "<null>",
+       "(recovery (sizeof int))",
        "error 1:12 expression cannot be followed by a postfix '.' operator; add parentheses / "
        "error 1:12 member reference base type 'unsigned long' is not a structure or union"},
       {"_Alignof(int)(1)",
-       "<null>",
+       "(recovery (_Alignof int) 1)",
        "error 1:14 expression cannot be followed by a postfix '(' operator; add parentheses / "
        "error 1:14 called object type 'unsigned long' is not a function or function pointer"},
   };

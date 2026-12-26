@@ -296,6 +296,8 @@ static Init *compoundInitializer(Sema *s, SMLoc lparen, InitList *list, QualType
 }
 
 Expr *Sema_actOnCompoundLiteral(Sema *s, SMLoc lparen, QualType type, InitList *list) {
+  if (!type.type)
+    return Sema_uncheckedInitList(s, list);
   TypeKind k = QualType_kind(type);
   if (k == TY_ARRAY) {
     ArrayBound bound = ArrayType_bound(type);
@@ -459,7 +461,7 @@ void Sema_actOnInitializer(Sema *s, Decl *decl, Expr *init, InitList *list) {
     return;
   }
   Init *result = NULL;
-  unsigned marks = list ? list->errorMarks : init ? init->flags & EXPR_ERROR_MARKS : 0;
+  unsigned marks = list ? list->errorMarks : init->flags & EXPR_ERROR_MARKS;
   if (marks & EXPR_FLAG_UNCHECKED) {
     result = Sema_exprInit(s, list ? Sema_uncheckedInitList(s, list) : init, decl->type);
   } else if (list) {
@@ -480,11 +482,11 @@ void Sema_actOnInitializer(Sema *s, Decl *decl, Expr *init, InitList *list) {
           Sema_checkCompletedInit(s, result, list->lbrace);
       }
     }
-  } else if (init && QualType_kind(decl->type) == TY_ARRAY) {
+  } else if (QualType_kind(decl->type) == TY_ARRAY) {
     result = arrayInitializer(s, decl, init);
     if (result && result->kind == INIT_EXPR)
       Sema_checkCompletedExpr(s, init, decl->nameRange.start);
-  } else if (init) {
+  } else {
     // The assignment conversion, its diagnostics at the name.
     AssignSite site = {ASSIGN_INITIALIZING, decl->nameRange.start, NULL, NULL};
     Expr *converted = Sema_checkInitializer(s, decl->type, init, &site);
@@ -492,19 +494,22 @@ void Sema_actOnInitializer(Sema *s, Decl *decl, Expr *init, InitList *list) {
       result = Sema_exprInit(s, converted, decl->type);
   }
   // As Clang: not for an initializer that could not be converted.
-  if ((decl->storage & SC_EXTERN) && (result || (!init && !list))) {
+  if ((decl->storage & SC_EXTERN) && result) {
     SourceMgr_reportWarning(
         s->sm,
         decl->nameRange.start,
         WARN_EXTERN_INITIALIZER,
         "'extern' variable has an initializer");
   }
-  // After an error, the object stays a valid definition, of an initializer whose value is not
-  // known, as Clang's recovery expression has it. Every object declared outside a function body
-  // has static storage duration: its initializer must be a constant (C11 6.7.9p4). One without a
-  // value because of an error is neither said not to be one nor read.
-  bool hasValue = !(marks & EXPR_FLAG_VALUE_UNKNOWN);
-  if (result && hasValue)
+  // After an error, the object stays a valid definition. Every object declared outside a function
+  // body has static storage duration: its initializer must be a constant (C11 6.7.9p4). One without
+  // a value because of an error is neither said not to be one nor read.
+  bool hasValue = result && !(marks & EXPR_FLAG_VALUE_UNKNOWN);
+  if (!result) {
+    Expr *left = list ? Sema_uncheckedInitList(s, list) : Sema_recoveryOver(s, &init, 1);
+    result = Sema_exprInit(s, left, decl->type);
+  }
+  if (hasValue)
     Sema_checkStaticInit(s, result, QualType_hasElementQual(decl->type, QUAL_CONST));
   decl->definition = DEF_FULL;
   decl->u.var.init = result;

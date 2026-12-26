@@ -479,8 +479,15 @@ static unsigned errorMarks(const Expr *e) {
         QualType_kind(e->type) == TY_ARRAY && ArrayType_bound(e->type) == ARRAY_BOUND_UNKNOWN;
     return unknownBound ? marks : marks & CHECKED_ERROR_MARKS;
   }
-  case EXPR_RECOVERY:
-    return EXPR_ERROR_MARKS;
+  case EXPR_RECOVERY: {
+    // Also one of a known type depends on an operand that is not checked.
+    if (QualType_kind(e->type) == TY_UNKNOWN)
+      return EXPR_ERROR_MARKS;
+    unsigned flags = CHECKED_ERROR_MARKS;
+    for (size_t i = 0; i < e->u.recovery.count; ++i)
+      flags |= e->u.recovery.subs[i]->flags;
+    return flags & EXPR_ERROR_MARKS;
+  }
   }
   assert(false && "unknown expression kind");
   return 0;
@@ -572,6 +579,8 @@ static QualType charLiteralType(Sema *s, LiteralEncoding encoding) {
 }
 
 Expr *Sema_actOnLiteral(Sema *s, const CToken *tok) {
+  if (tok->flags & CTOKEN_FLAG_UNUSABLE)
+    return NULL;
   TypeTable *tt = s->types;
   Expr *e;
   switch (tok->kind) {
@@ -658,18 +667,21 @@ static bool isUnknown(const Expr *e) {
   return QualType_kind(e->type) == TY_UNKNOWN;
 }
 
-Expr *Sema_actOnUnary(Sema *s, ExprOp op, SMLoc opLoc, Expr *operand, bool addressOfOperand) {
-  if (!operand)
-    return NULL;
+/// Sema_actOnUnary() but for `++` and `--`.
+///
+/// \param s The state.
+/// \param op The operator.
+/// \param opLoc Where it is.
+/// \param operand The operand.
+/// \param addressOfOperand See Sema_actOnUnary().
+/// \return the node, or NULL after an error.
+static Expr *checkedUnary(Sema *s, ExprOp op, SMLoc opLoc, Expr *operand, bool addressOfOperand) {
   ValueCategory category = VALUE_RVALUE;
   switch (op) {
   case EXPR_OP_ADDR:
     return Sema_actOnAddressOf(s, opLoc, operand);
   case EXPR_OP_DEREF:
     return Sema_actOnDeref(s, opLoc, operand, addressOfOperand);
-  case EXPR_OP_PRE_INC:
-  case EXPR_OP_PRE_DEC:
-    return Sema_actOnIncDec(s, op, (SMRange){opLoc, opLoc}, operand);
   case EXPR_OP_PLUS:
   case EXPR_OP_MINUS:
     operand = Sema_usualUnaryConversion(s, operand);
@@ -717,6 +729,17 @@ Expr *Sema_actOnUnary(Sema *s, ExprOp op, SMLoc opLoc, Expr *operand, bool addre
   e->u.unary.op = op;
   e->u.unary.operand = operand;
   return finish(e);
+}
+
+Expr *Sema_actOnUnary(Sema *s, ExprOp op, SMLoc opLoc, Expr *operand, bool addressOfOperand) {
+  if (op == EXPR_OP_PRE_INC || op == EXPR_OP_PRE_DEC)
+    return Sema_actOnIncDec(s, op, (SMRange){opLoc, opLoc}, operand);
+  if (!operand)
+    return NULL;
+  Expr *e = checkedUnary(s, op, opLoc, operand, addressOfOperand);
+  if (e)
+    return e;
+  return Sema_recoveryExpr(s, (SMRange){opLoc, operand->range.end}, opLoc, &operand, 1);
 }
 
 // ---------------------------------------------------------------------------------------------

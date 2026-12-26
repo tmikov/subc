@@ -716,6 +716,7 @@ static QualType arrayType(Sema *s, Declarator *d, const DeclChunk *c, QualType e
     break;
   case CONST_STATUS_INVALID:
     d->invalid = true;
+    d->boundHasError = Expr_hasFlag(size, EXPR_FLAG_VALUE_UNKNOWN);
     return TypeTable_builtin(tt, TY_INT);
   default:
     // Not an integer constant expression: a declaration that cannot have a variable length

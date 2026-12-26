@@ -32,6 +32,11 @@ Expr *Sema_recoveryExpr(Sema *s, SMRange range, SMLoc loc, Expr *const *subs, si
   return Sema_finishExpr(e);
 }
 
+Expr *Sema_recoveryOver(Sema *s, Expr *const *operands, size_t count) {
+  SMRange range = Sema_spanning(operands[0], operands[count - 1]);
+  return Sema_recoveryExpr(s, range, range.start, operands, count);
+}
+
 // ---------------------------------------------------------------------------------------------
 // Operators
 

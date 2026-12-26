@@ -559,7 +559,7 @@ static void testOperandErrors(void) {
     Expr *e = ParserFixture_parseExprIn(
         &f, "x86_64-linux-gnu", rows[i].src, rows[i].flags, rows[i].diags);
     if (rows[i].diags[0] == 'e')
-      TEST_ASSERT(!e, "no expression");
+      TEST_ASSERT(!e || Expr_hasFlag(e, EXPR_FLAG_HAS_ERROR), "nothing, or the error is in it");
     ParserFixture_done(&f);
   }
   // A bracket is matched as the parser matches it. The declarations are kept, invalid where

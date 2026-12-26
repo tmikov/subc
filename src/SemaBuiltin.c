@@ -493,11 +493,6 @@ Expr *Sema_actOnGeneric(
     GenericAssoc *assocs,
     unsigned count,
     SMLoc end) {
-  bool ok = control || controlType.type;
-  for (unsigned i = 0; i < count; ++i)
-    ok = ok && assocs[i].expr;
-  if (!ok)
-    return NULL;
   QualType matched = controlType;
   bool unchecked = false;
   if (control) {
@@ -722,10 +717,6 @@ Expr *Sema_actOnOffsetOf(
     Sema_error(s, kwLoc, "offsetof of incomplete type %T", type);
     Sema_noteIncompleteType(s, type);
     return NULL;
-  }
-  for (unsigned i = 0; i < count; ++i) {
-    if (!parts[i].isField && !parts[i].index)
-      return NULL;
   }
   GrowableBuffer comps;
   GrowableBuffer_init(&comps, 4 * sizeof(OffsetOfComponent));

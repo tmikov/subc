@@ -677,9 +677,15 @@ QualType Sema_checkCompoundOperands(Sema *s, ExprOp op, SMLoc opLoc, Expr **lhs,
   return checkOperands(s, op, opLoc, lhs, rhs, true);
 }
 
-Expr *Sema_actOnBinary(Sema *s, ExprOp op, SMLoc opLoc, Expr *lhs, Expr *rhs) {
-  if (!lhs || !rhs)
-    return NULL;
+/// Sema_actOnBinary() for two operands.
+///
+/// \param s The state.
+/// \param op The operator.
+/// \param opLoc Where it is.
+/// \param lhs The left operand.
+/// \param rhs The right operand.
+/// \return the node, or NULL after an error.
+static Expr *checkedBinary(Sema *s, ExprOp op, SMLoc opLoc, Expr *lhs, Expr *rhs) {
   Sema_warnPrecedence(s, op, opLoc, lhs, rhs);
   if (Expr_isUnchecked(lhs) || Expr_isUnchecked(rhs))
     return Sema_uncheckedBinary(s, op, opLoc, lhs, rhs);
@@ -714,6 +720,13 @@ Expr *Sema_actOnBinary(Sema *s, ExprOp op, SMLoc opLoc, Expr *lhs, Expr *rhs) {
   if (!type.type)
     return NULL;
   return makeBinary(s, op, opLoc, type, lhs, rhs);
+}
+
+Expr *Sema_actOnBinary(Sema *s, ExprOp op, SMLoc opLoc, Expr *lhs, Expr *rhs) {
+  if (!lhs || !rhs)
+    return NULL;
+  Expr *e = checkedBinary(s, op, opLoc, lhs, rhs);
+  return e ? e : Sema_recoveryOver(s, (Expr *[]){lhs, rhs}, 2);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -884,15 +897,17 @@ static bool conditionalType(Sema *s, SMLoc questionLoc, Expr **lhs, Expr **rhs, 
   return false;
 }
 
-Expr *Sema_actOnConditional(
-    Sema *s,
-    Expr *cond,
-    SMLoc questionLoc,
-    Expr *lhs,
-    SMLoc colonLoc,
-    Expr *rhs) {
-  if (!cond || !lhs || !rhs)
-    return NULL;
+/// Sema_actOnConditional() for three operands.
+///
+/// \param s The state.
+/// \param cond The condition.
+/// \param questionLoc The `?`.
+/// \param lhs The second operand.
+/// \param colonLoc The `:`.
+/// \param rhs The third operand.
+/// \return the node, or NULL after an error.
+static Expr *
+checkedConditional(Sema *s, Expr *cond, SMLoc questionLoc, Expr *lhs, SMLoc colonLoc, Expr *rhs) {
   if (Expr_isUnchecked(cond) || Expr_isUnchecked(lhs) || Expr_isUnchecked(rhs))
     return Sema_uncheckedConditional(s, cond, questionLoc, lhs, colonLoc, rhs);
   Sema_warnCondition(s, cond);
@@ -920,14 +935,29 @@ Expr *Sema_actOnConditional(
   return Sema_finishExpr(e);
 }
 
-Expr *Sema_actOnGnuConditional(Sema *s, Expr *cond, SMLoc questionLoc, SMLoc colonLoc, Expr *rhs) {
-  SourceMgr_reportWarning(
-      s->sm,
-      colonLoc,
-      WARN_GNU_CONDITIONAL_OMITTED,
-      "use of GNU ?: conditional expression extension, omitting middle operand");
-  if (!cond || !rhs)
+Expr *Sema_actOnConditional(
+    Sema *s,
+    Expr *cond,
+    SMLoc questionLoc,
+    Expr *lhs,
+    SMLoc colonLoc,
+    Expr *rhs) {
+  if (!cond || !lhs || !rhs)
     return NULL;
+  Expr *e = checkedConditional(s, cond, questionLoc, lhs, colonLoc, rhs);
+  return e ? e : Sema_recoveryOver(s, (Expr *[]){cond, lhs, rhs}, 3);
+}
+
+/// Sema_actOnGnuConditional() for two operands.
+///
+/// \param s The state.
+/// \param cond The condition.
+/// \param questionLoc The `?`.
+/// \param colonLoc The `:`.
+/// \param rhs The third operand.
+/// \return the node, or NULL after an error.
+static Expr *
+checkedGnuConditional(Sema *s, Expr *cond, SMLoc questionLoc, SMLoc colonLoc, Expr *rhs) {
   // The condition's value, converted, is the second operand: only the third is converted here.
   cond = Sema_usualUnaryConversion(s, cond);
   if (!cond)
@@ -952,4 +982,16 @@ Expr *Sema_actOnGnuConditional(Sema *s, Expr *cond, SMLoc questionLoc, SMLoc col
   e->u.conditional.rhs = rhs;
   e->u.conditional.colonLoc = colonLoc;
   return Sema_finishExpr(e);
+}
+
+Expr *Sema_actOnGnuConditional(Sema *s, Expr *cond, SMLoc questionLoc, SMLoc colonLoc, Expr *rhs) {
+  SourceMgr_reportWarning(
+      s->sm,
+      colonLoc,
+      WARN_GNU_CONDITIONAL_OMITTED,
+      "use of GNU ?: conditional expression extension, omitting middle operand");
+  if (!cond || !rhs)
+    return NULL;
+  Expr *e = checkedGnuConditional(s, cond, questionLoc, colonLoc, rhs);
+  return e ? e : Sema_recoveryOver(s, (Expr *[]){cond, rhs}, 2);
 }
