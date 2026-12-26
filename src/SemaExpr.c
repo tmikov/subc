@@ -75,6 +75,9 @@ bool Sema_setEvaluated(Sema *s, bool evaluated) {
 // ---------------------------------------------------------------------------------------------
 // Flags of nodes
 
+/// The marks that an operand without a known type leaves an expression of a written type.
+#define CHECKED_ERROR_MARKS (EXPR_FLAG_VALUE_UNKNOWN | EXPR_FLAG_HAS_ERROR)
+
 /// \param e A node whose children are complete.
 /// \return whether its value is known to be 0 or 1 (see EXPR_FLAG_BOOLEAN).
 static bool isBooleanValued(const Expr *e) {
@@ -134,8 +137,9 @@ static bool isUnusedQuiet(const Expr *e) {
   case EXPR_IMPLICIT_CAST:
     return Expr_hasFlag(e->u.cast.operand, EXPR_FLAG_UNUSED_QUIET);
   case EXPR_CAST:
-    // A cast to void says that the value is discarded.
-    return e->u.cast.castKind == CAST_TO_VOID;
+    // A cast to void says that the value is discarded; nothing is said of one that is not checked.
+    return e->u.cast.castKind == CAST_TO_VOID ||
+        Expr_hasFlag(e->u.cast.operand, EXPR_FLAG_VALUE_UNKNOWN);
   case EXPR_UNARY:
     switch (e->u.unary.op) {
     case EXPR_OP_PRE_INC:
@@ -380,10 +384,113 @@ static bool isNotIce(const Expr *e) {
   return result || !QualType_isIntegerType(e->type);
 }
 
+/// The three marks of an expression with an error, as Clang's computeDependence() functions
+/// have them: an operator takes the marks of its operands, but that
+/// - a construct whose type is written (a cast, `__builtin_va_arg`, `__builtin_offsetof`, a
+///   compound literal) is checked by that type;
+/// - `sizeof` and `_Alignof` have a value unless the type of their operand is not known;
+/// - `_Generic` and `__builtin_choose_expr` have the type and the value of the expression they
+///   select, unless what selects it is not known.
+///
+/// \param e A node whose children are complete.
+/// \return its EXPR_FLAG_UNCHECKED, EXPR_FLAG_VALUE_UNKNOWN and EXPR_FLAG_HAS_ERROR.
+static unsigned errorMarks(const Expr *e) {
+  switch (e->kind) {
+  case EXPR_INT_LITERAL:
+  case EXPR_FLOAT_LITERAL:
+  case EXPR_CHAR_LITERAL:
+  case EXPR_ENUM_CONST:
+  case EXPR_DECL_REF:
+  case EXPR_OVERLOAD_REF:
+  case EXPR_STRING_LITERAL:
+  case EXPR_TYPES_COMPATIBLE:
+  case EXPR_PREDEFINED:
+    return 0;
+  case EXPR_PAREN:
+    return e->u.paren.sub->flags & EXPR_ERROR_MARKS;
+  case EXPR_UNARY:
+    return e->u.unary.operand->flags & EXPR_ERROR_MARKS;
+  case EXPR_BINARY:
+    return (e->u.binary.lhs->flags | e->u.binary.rhs->flags) & EXPR_ERROR_MARKS;
+  case EXPR_ASSIGN:
+    return (e->u.assign.lhs->flags | e->u.assign.rhs->flags) & EXPR_ERROR_MARKS;
+  case EXPR_SUBSCRIPT:
+    return (e->u.subscript.lhs->flags | e->u.subscript.rhs->flags) & EXPR_ERROR_MARKS;
+  case EXPR_MEMBER:
+    return e->u.member.base->flags & EXPR_ERROR_MARKS;
+  case EXPR_IMPLICIT_CAST:
+    return e->u.cast.operand->flags & EXPR_ERROR_MARKS;
+  case EXPR_TRANSPARENT_UNION:
+    return e->u.unionArg.operand->flags & EXPR_ERROR_MARKS;
+  case EXPR_CONDITIONAL: {
+    unsigned flags = e->u.conditional.cond->flags | e->u.conditional.rhs->flags;
+    if (e->u.conditional.lhs)
+      flags |= e->u.conditional.lhs->flags;
+    return flags & EXPR_ERROR_MARKS;
+  }
+  case EXPR_CALL: {
+    unsigned flags = e->u.call.callee->flags;
+    for (unsigned i = 0; i < e->u.call.argCount; ++i)
+      flags |= e->u.call.args[i]->flags;
+    return flags & EXPR_ERROR_MARKS;
+  }
+  case EXPR_CAST:
+    return e->u.cast.operand->flags & CHECKED_ERROR_MARKS;
+  case EXPR_VA_ARG:
+    return e->u.vaArg.list->flags & CHECKED_ERROR_MARKS;
+  case EXPR_OFFSETOF: {
+    unsigned flags = 0;
+    for (unsigned i = 0; i < e->u.offsetOf.count; ++i) {
+      if (e->u.offsetOf.comps[i].kind == OFFSETOF_ARRAY)
+        flags |= e->u.offsetOf.comps[i].index->flags;
+    }
+    return flags & CHECKED_ERROR_MARKS;
+  }
+  case EXPR_SIZEOF:
+  case EXPR_ALIGNOF: {
+    const Expr *arg = e->u.trait.argExpr;
+    if (!arg)
+      return 0;
+    return Expr_isUnchecked(arg) ? CHECKED_ERROR_MARKS : arg->flags & EXPR_FLAG_HAS_ERROR;
+  }
+  case EXPR_GENERIC: {
+    const Expr *control = e->u.generic.control;
+    if (control && Expr_isUnchecked(control))
+      return EXPR_ERROR_MARKS;
+    unsigned flags = control ? control->flags : 0;
+    for (unsigned i = 0; i < e->u.generic.assocCount; ++i)
+      flags |= e->u.generic.assocs[i].expr->flags;
+    return (flags & EXPR_FLAG_HAS_ERROR) |
+        (e->u.generic.assocs[e->u.generic.selected].expr->flags & EXPR_ERROR_MARKS);
+  }
+  case EXPR_CHOOSE: {
+    const Expr *cond = e->u.choose.cond;
+    if (Expr_hasFlag(cond, EXPR_FLAG_VALUE_UNKNOWN))
+      return EXPR_ERROR_MARKS;
+    unsigned flags = cond->flags | e->u.choose.lhs->flags | e->u.choose.rhs->flags;
+    const Expr *chosen = e->u.choose.chooseLhs ? e->u.choose.lhs : e->u.choose.rhs;
+    return (flags & EXPR_FLAG_HAS_ERROR) | (chosen->flags & EXPR_ERROR_MARKS);
+  }
+  case EXPR_COMPOUND_LITERAL: {
+    // A list that is not checked does not complete an array of unknown bound.
+    unsigned marks = e->u.compound.syntax->errorMarks;
+    bool unknownBound =
+        QualType_kind(e->type) == TY_ARRAY && ArrayType_bound(e->type) == ARRAY_BOUND_UNKNOWN;
+    return unknownBound ? marks : marks & CHECKED_ERROR_MARKS;
+  }
+  case EXPR_RECOVERY:
+    return EXPR_ERROR_MARKS;
+  }
+  assert(false && "unknown expression kind");
+  return 0;
+}
+
 Expr *Sema_finishExpr(Expr *e) {
-  e->flags = (unsigned char)((isBooleanValued(e) ? EXPR_FLAG_BOOLEAN : 0) |
+  unsigned marks = errorMarks(e);
+  bool never = (marks & EXPR_FLAG_VALUE_UNKNOWN) || isNeverConstant(e);
+  e->flags = (unsigned char)(marks | (isBooleanValued(e) ? EXPR_FLAG_BOOLEAN : 0) |
                              (isUnusedQuiet(e) ? EXPR_FLAG_UNUSED_QUIET : 0) |
-                             (isNeverConstant(e) ? EXPR_FLAG_NEVER_CONSTANT : 0) |
+                             (never ? EXPR_FLAG_NEVER_CONSTANT : 0) |
                              (isNotIce(e) ? EXPR_FLAG_NOT_ICE : 0));
   return e;
 }
@@ -535,7 +642,7 @@ Expr *Sema_actOnParen(Sema *s, Expr *sub, SMRange range) {
 
 Expr *Sema_convertToBool(Sema *s, Expr *e) {
   QualType b = builtin(s, TY_BOOL);
-  if (QualType_isSame(e->type, b))
+  if (Expr_isUnchecked(e) || QualType_isSame(e->type, b))
     return e;
   CastKind kind = Sema_prepareScalarCast(s, &e, b);
   return Sema_implicitCast(s, e, b, kind);
@@ -547,6 +654,8 @@ Expr *Sema_convertToBool(Sema *s, Expr *e) {
 Expr *Sema_actOnUnary(Sema *s, ExprOp op, SMLoc opLoc, Expr *operand, bool addressOfOperand) {
   if (!operand)
     return NULL;
+  if (Expr_isUnchecked(operand))
+    return Sema_uncheckedUnary(s, op, (SMRange){opLoc, opLoc}, operand);
   QualType type;
   ValueCategory category = VALUE_RVALUE;
   switch (op) {
@@ -747,12 +856,35 @@ Expr *Sema_actOnTraitType(Sema *s, Keyword spelling, SMLoc kwLoc, QualType type,
   return finish(e);
 }
 
+/// Make the node of `sizeof` or `_Alignof` of an expression.
+///
+/// \param s The state.
+/// \param spelling The keyword of the operator.
+/// \param kwLoc Where it is.
+/// \param operand The operand, checked, or unchecked (see Expr_isUnchecked()).
+/// \return the node.
+static Expr *traitOfExpr(Sema *s, Keyword spelling, SMLoc kwLoc, Expr *operand) {
+  SMRange range = {kwLoc, operand->range.end};
+  Expr *e = Expr_create(s->alloc, traitKind(spelling), sizeType(s), range, kwLoc);
+  e->u.trait.spelling = spelling;
+  e->u.trait.isType = false;
+  e->u.trait.argType = operand->type;
+  e->u.trait.argExpr = operand;
+  if (spelling != KW_sizeof && !Expr_isUnchecked(operand))
+    e->u.trait.declAlign = declAlignment(operand);
+  return finish(e);
+}
+
 Expr *Sema_actOnTraitExpr(Sema *s, Keyword spelling, SMLoc kwLoc, Expr *operand) {
   if (spelling == KW__Alignof) {
     SourceMgr_reportWarning(
         s->sm, kwLoc, WARN_ALIGNOF_EXPR, "'_Alignof' applied to an expression is a GNU extension");
   }
-  if (!operand || !Sema_checkUnevaluatedOperand(s, operand))
+  if (!operand)
+    return NULL;
+  if (Expr_isUnchecked(operand))
+    return traitOfExpr(s, spelling, kwLoc, operand);
+  if (!Sema_checkUnevaluatedOperand(s, operand))
     return NULL;
   if (Expr_refersToBitField(operand)) {
     SourceMgr_reportError(
@@ -762,18 +894,11 @@ Expr *Sema_actOnTraitExpr(Sema *s, Keyword spelling, SMLoc kwLoc, Expr *operand)
         traitName(spelling));
     return NULL;
   }
-  Sema_warnUnevaluatedSideEffects(s, operand);
+  if (!Expr_hasFlag(operand, EXPR_FLAG_VALUE_UNKNOWN))
+    Sema_warnUnevaluatedSideEffects(s, operand);
   if (!checkTraitOperand(s, spelling, operand->range.start, operand->type))
     return NULL;
   if (spelling == KW_sizeof)
     warnSizeofArrayDecay(s, operand);
-  SMRange range = {kwLoc, operand->range.end};
-  Expr *e = Expr_create(s->alloc, traitKind(spelling), sizeType(s), range, kwLoc);
-  e->u.trait.spelling = spelling;
-  e->u.trait.isType = false;
-  e->u.trait.argType = operand->type;
-  e->u.trait.argExpr = operand;
-  if (spelling != KW_sizeof)
-    e->u.trait.declAlign = declAlignment(operand);
-  return finish(e);
+  return traitOfExpr(s, spelling, kwLoc, operand);
 }

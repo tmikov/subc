@@ -122,6 +122,7 @@ bool Sema_exprHasSideEffects(const Expr *e) {
     switch (e->kind) {
     case EXPR_ASSIGN:
     case EXPR_VA_ARG:
+    case EXPR_RECOVERY:
       found = true;
       continue;
     case EXPR_CALL: {
@@ -242,6 +243,9 @@ bool Sema_initHasSideEffects(Sema *s, const Init *init) {
 
 bool Sema_checkDesignatorIndex(Sema *s, Expr *index, uint64_t *value) {
   *value = 0;
+  // Its list is not checked (see Sema_finishInitList()).
+  if (Expr_hasFlag(index, EXPR_FLAG_VALUE_UNKNOWN))
+    return true;
   ConstValue v;
   // Clang's VerifyIntegerConstantExpression() with folding, whose texts an enumerator's has.
   ConstStatus status = Sema_checkConstant(s, index, CONST_ENUMERATOR, &v);
@@ -269,6 +273,28 @@ Decl *Sema_setInitOwner(Sema *s, Decl *decl) {
   return old;
 }
 
+/// The tree of the initializer of a compound literal.
+///
+/// \param s The state.
+/// \param lparen The `(`, where the errors about the type go.
+/// \param list The list; its marks say whether it is checked (see InitList::errorMarks).
+/// \param type The type; an array of unknown bound is completed.
+/// \return the tree, or NULL after an error.
+static Init *compoundInitializer(Sema *s, SMLoc lparen, InitList *list, QualType *type) {
+  if (list->errorMarks & EXPR_FLAG_UNCHECKED)
+    return Sema_exprInit(s, Sema_uncheckedInitList(s, list), *type);
+  if (!Sema_isAggregateType(*type) && Sema_hasDesignatedInit(list)) {
+    Sema_error(
+        s,
+        lparen,
+        "initialization of non-aggregate type %T with a designated initializer list",
+        *type);
+    return NULL;
+  }
+  InitEntity entity = {INIT_ENTITY_COMPOUND_LITERAL, NULL, NULL};
+  return Sema_checkInitList(s, &entity, list, type, 0, NULL);
+}
+
 Expr *Sema_actOnCompoundLiteral(Sema *s, SMLoc lparen, QualType type, InitList *list) {
   TypeKind k = QualType_kind(type);
   if (k == TY_ARRAY) {
@@ -282,22 +308,14 @@ Expr *Sema_actOnCompoundLiteral(Sema *s, SMLoc lparen, QualType type, InitList *
     Sema_noteIncompleteType(s, type);
     return NULL;
   }
-  if (!Sema_isAggregateType(type) && Sema_hasDesignatedInit(list)) {
-    Sema_error(
-        s,
-        lparen,
-        "initialization of non-aggregate type %T with a designated initializer list",
-        type);
-    return NULL;
-  }
-  InitEntity entity = {INIT_ENTITY_COMPOUND_LITERAL, NULL, NULL};
   QualType t = type;
-  Init *init = Sema_checkInitList(s, &entity, list, &t, 0, NULL);
+  Init *init = compoundInitializer(s, lparen, list, &t);
   if (!init)
     return NULL;
   SMRange range = {lparen, list->rbrace};
   Expr *e = Expr_create(s->alloc, EXPR_COMPOUND_LITERAL, t, range, lparen);
-  e->category = VALUE_LVALUE;
+  // Of a function type only if its list is not checked.
+  e->category = k == TY_FUNCTION ? VALUE_FUNCTION : VALUE_LVALUE;
   e->u.compound.writtenType = type;
   e->u.compound.syntax = list;
   e->u.compound.init = init;
@@ -310,6 +328,8 @@ Expr *Sema_actOnCompoundLiteral(Sema *s, SMLoc lparen, QualType type, InitList *
   object->updateLoc = Sema_firstUpdate(init);
   e->u.compound.object = object;
   Sema_finishExpr(e);
+  if (list->errorMarks & EXPR_FLAG_VALUE_UNKNOWN)
+    return e;
   // C11 6.5.2.5p3: at file scope, a constant initializer; the values a constant expression may
   // read are kept.
   bool readable = QualType_kind(t) != TY_ARRAY || QualType_hasElementQual(t, QUAL_CONST);
@@ -327,7 +347,8 @@ Expr *Sema_actOnCompoundLiteral(Sema *s, SMLoc lparen, QualType type, InitList *
 /// known bound for an array of unknown bound, which it completes), Clang's extension
 /// `initialization of an array of type 'int[]' from a compound literal of type 'int[2]' is a GNU
 /// extension` at the name, or `cannot initialize array of type 'T' with array of type 'U'` for
-/// another type; anything else `array initializer must be an initializer list` (`... or string
+/// another type, `... with non-constant array of type 'U'` for one with an error in it that may
+/// have side effects; anything else `array initializer must be an initializer list` (`... or string
 /// literal` for a character element, `... or wide string literal` for one compatible with a wide
 /// character type).
 ///
@@ -366,6 +387,17 @@ static Init *arrayInitializer(Sema *s, Decl *decl, Expr *init) {
          ArrayType_bound(from) == ARRAY_BOUND_CONSTANT && bound == ARRAY_BOUND_UNKNOWN);
     if (!compatible) {
       Sema_error(s, loc, "cannot initialize array of type %T with array of type %T", type, from);
+      return NULL;
+    }
+    // Every other literal here is a constant (see Sema_actOnCompoundLiteral()).
+    if (Expr_hasFlag(literal, EXPR_FLAG_VALUE_UNKNOWN) &&
+        Sema_initHasSideEffects(s, literal->u.compound.init)) {
+      Sema_error(
+          s,
+          loc,
+          "cannot initialize array of type %T with non-constant array of type %T",
+          type,
+          from);
       return NULL;
     }
     Sema_warning(
@@ -427,7 +459,10 @@ void Sema_actOnInitializer(Sema *s, Decl *decl, Expr *init, InitList *list) {
     return;
   }
   Init *result = NULL;
-  if (list) {
+  unsigned marks = list ? list->errorMarks : init ? init->flags & EXPR_ERROR_MARKS : 0;
+  if (marks & EXPR_FLAG_UNCHECKED) {
+    result = Sema_exprInit(s, list ? Sema_uncheckedInitList(s, list) : init, decl->type);
+  } else if (list) {
     if (!Sema_isAggregateType(decl->type) && Sema_hasDesignatedInit(list)) {
       Sema_error(
           s,
@@ -441,7 +476,8 @@ void Sema_actOnInitializer(Sema *s, Decl *decl, Expr *init, InitList *list) {
       if (result) {
         decl->type = t;
         // Clang's checks of the complete initializer.
-        Sema_checkCompletedInit(s, result, list->lbrace);
+        if (!(marks & EXPR_FLAG_VALUE_UNKNOWN))
+          Sema_checkCompletedInit(s, result, list->lbrace);
       }
     }
   } else if (init && QualType_kind(decl->type) == TY_ARRAY) {
@@ -465,11 +501,14 @@ void Sema_actOnInitializer(Sema *s, Decl *decl, Expr *init, InitList *list) {
   }
   // After an error, the object stays a valid definition, of an initializer whose value is not
   // known, as Clang's recovery expression has it. Every object declared outside a function body
-  // has static storage duration: its initializer must be a constant (C11 6.7.9p4).
-  if (result)
+  // has static storage duration: its initializer must be a constant (C11 6.7.9p4). One without a
+  // value because of an error is neither said not to be one nor read.
+  bool hasValue = !(marks & EXPR_FLAG_VALUE_UNKNOWN);
+  if (result && hasValue)
     Sema_checkStaticInit(s, result, QualType_hasElementQual(decl->type, QUAL_CONST));
   decl->definition = DEF_FULL;
   decl->u.var.init = result;
   Decl_recordDefinition(decl);
-  Sema_cacheConstantObject(s, decl);
+  if (hasValue)
+    Sema_cacheConstantObject(s, decl);
 }

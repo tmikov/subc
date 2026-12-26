@@ -804,7 +804,8 @@ nodeResult(Evaluation *ev, const Expr *e, bool evaluated, const NodeResult *kids
   case EXPR_ASSIGN:
   case EXPR_VA_ARG:
   case EXPR_TRANSPARENT_UNION:
-    // An assignment, a union, or an unresolved reference: not a constant.
+  case EXPR_RECOVERY:
+    // An assignment, a union, an unresolved reference, or an error: not a constant.
     r->ice = ICE_NO;
     r->hasValue = false;
     SemaConst_recordFailure(ev, evaluated, e->loc);

@@ -103,6 +103,10 @@ typedef enum TypeKind {
   TY_ATOMIC,
   /// Canonical: a type with the alignment an `aligned` attribute on a typedef gave it.
   TY_ALIGNED,
+  /// The type of an expression whose error leaves none (Clang's `<dependent type>`): not
+  /// complete, without a size, compatible with itself alone. No diagnostic prints it and no
+  /// declaration has it.
+  TY_UNKNOWN,
   /// Sugar: a named alias.
   TY_TYPEDEF,
   /// Sugar: `__typeof__` of a type name, which Clang spells `typeof(T)`.
@@ -187,6 +191,8 @@ typedef struct TypeTable {
   const struct Type *builtin_[TY_LDOUBLE + 1];
   /// The complex types made so far, indexed by the kind of their element; NULL for none yet.
   const struct Type *complex_[TY_LDOUBLE + 1];
+  /// The type of kind TY_UNKNOWN.
+  const struct Type *unknown_;
   /// The typedef __builtin_va_list; its type is NULL until it is first asked for.
   QualType vaList_;
   /// The typedefs __int128_t and __uint128_t; NULL types until first asked for.
@@ -233,6 +239,10 @@ void TypeTable_setSizeExprPrinter(TypeTable *tt, TypeSizeExprPrinter printer, vo
 /// \param kind A kind from TY_VOID to TY_LDOUBLE.
 /// \return the built-in type of that kind, unqualified.
 QualType TypeTable_builtin(TypeTable *tt, TypeKind kind);
+
+/// \param tt The table (must not be NULL).
+/// \return the table's one type of kind TY_UNKNOWN.
+QualType TypeTable_unknown(TypeTable *tt);
 
 /// \param tt The table (must not be NULL).
 /// \param elementKind A real floating kind, or (GNU) an integer kind other than TY_BOOL.

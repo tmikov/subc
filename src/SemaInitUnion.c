@@ -30,9 +30,12 @@
 /// \return the lvalue whose value it has, looked for through parentheses, `__extension__`,
 ///   conversions that change nothing, the operand that `,`, `_Generic`, `__builtin_choose_expr`
 ///   or a constant condition selects, and the members of a structure or union that is not itself
-///   an lvalue; NULL if there is none.
+///   an lvalue; NULL if there is none, or if it depends on an error.
 static const Expr *selectedLvalue(Sema *s, const Expr *e, GrowableBuffer *path) {
   for (;;) {
+    // What it is made of is not known.
+    if (Expr_isUnchecked(e))
+      return NULL;
     const Expr *lvalue = SemaConst_copiedLvalue(e);
     if (lvalue)
       return lvalue;

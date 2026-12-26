@@ -844,6 +844,8 @@ Expr *Sema_actOnCall(
     if (!args[i])
       return NULL;
   }
+  if (Expr_isUnchecked(callee) || Sema_hasUnchecked(args, count))
+    return Sema_uncheckedCall(s, callee, args, count, rparen);
   SMLoc calleeLoc = callee->range.start;
   const Expr *named = Expr_ignoreParens(callee);
   if (named->kind == EXPR_OVERLOAD_REF && !named->u.declRef.decl) {

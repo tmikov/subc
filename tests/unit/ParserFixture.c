@@ -244,7 +244,21 @@ void ParserFixture_describeExpr(const Expr *e, bool implicit, StringBuffer *out)
     }
     StringBuffer_append(out, ")");
     return;
+  case EXPR_RECOVERY:
+    StringBuffer_append(out, "(recovery");
+    for (size_t i = 0; i < e->u.recovery.count; ++i) {
+      StringBuffer_append(out, " ");
+      ParserFixture_describeExpr(e->u.recovery.subs[i], implicit, out);
+    }
+    StringBuffer_append(out, ")");
+    return;
   case EXPR_MEMBER: {
+    if (!e->u.member.record.type) {
+      StringBuffer_appendSprintf(out, "(%s ", e->u.member.arrow ? "->" : ".");
+      ParserFixture_describeExpr(e->u.member.base, implicit, out);
+      StringBuffer_appendSprintf(out, " %s)", e->u.member.name->data);
+      return;
+    }
     const RecordMember *m = RecordType_member(e->u.member.record, e->u.member.memberIndex);
     StringBuffer_appendSprintf(out, "(%s ", e->u.member.arrow ? "->" : ".");
     ParserFixture_describeExpr(e->u.member.base, implicit, out);

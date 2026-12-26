@@ -177,6 +177,9 @@ static bool checkIndexes(Parser *p, InitItem *item) {
       ok = false;
       continue;
     }
+    if (Expr_hasFlag(d->firstExpr, EXPR_FLAG_VALUE_UNKNOWN) ||
+        Expr_hasFlag(d->lastExpr, EXPR_FLAG_VALUE_UNKNOWN))
+      continue;
     if (d->last < d->first) {
       SourceMgr_reportError(
           p->sm_,
@@ -252,7 +255,10 @@ InitList *Parser_parseBraceInitializer(Parser *p) {
   }
   list->count = count;
   ParserStack_truncate(stack, base, sizeof(InitItem));
-  return ok && closed ? list : NULL;
+  if (!ok || !closed)
+    return NULL;
+  Sema_finishInitList(list);
+  return list;
 }
 
 Expr *Parser_parseCompoundLiteral(Parser *p, QualType type, bool typeOk, SMLoc lparen) {

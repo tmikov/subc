@@ -196,7 +196,8 @@ void Sema_actOnEnumerator(Sema *s, Ident *id, SMRange range, Expr *value, const 
   ConstValue cv;
   bool hasValue = false;
   bool wrapped = false;
-  if (value) {
+  // An error in the value, reported, leaves the constant without one.
+  if (value && !Expr_hasFlag(value, EXPR_FLAG_HAS_ERROR)) {
     value = Sema_readIfAtomic(s, value);
     ConstStatus status = Sema_checkConstant(s, value, CONST_ENUMERATOR, &cv);
     hasValue = status == CONST_STATUS_ICE || status == CONST_STATUS_FOLDED;

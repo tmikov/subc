@@ -468,20 +468,21 @@ static void testGnuFormsAndSizeofErrors(void) {
     /// Its diagnostics.
     const char *diags;
   } rows[] = {
+      // A type name without its parentheses leaves no expression.
       {"sizeof int",
-       "(sizeof int)",
+       "<null>",
        "error 1:7 expected parentheses around type name in sizeof expression"},
       {"sizeof int + 1",
-       "(+ (sizeof int) 1)",
+       "<null>",
        "error 1:7 expected parentheses around type name in sizeof expression"},
       {"_Alignof int",
-       "(_Alignof int)",
+       "<null>",
        "error 1:9 expected parentheses around type name in _Alignof expression"},
       {"__alignof__ const int *",
-       "(__alignof__ const int *)",
+       "<null>",
        "error 1:12 expected parentheses around type name in __alignof expression"},
       {"__alignof int",
-       "(__alignof int)",
+       "<null>",
        "error 1:10 expected parentheses around type name in __alignof expression"},
       {"sizeof(int)(1)",
        "<null>",

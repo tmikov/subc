@@ -219,8 +219,10 @@ Expr *Sema_actOnIdentifier(
   Decl *d = Scope_lookup(id, NS_ORDINARY);
   const char *name = id->name->str.data;
   // As Clang: the declaration was reported, and what names it reports nothing more.
+  if (d && d->invalid)
+    return Sema_recoveryExpr(s, range, range.start, NULL, 0);
   if (d)
-    return d->invalid ? NULL : referTo(s, d, range);
+    return referTo(s, d, range);
   d = Sema_lookupBuiltin(s, id, range);
   if (d)
     return Sema_makeDeclRef(s, d, range);
@@ -343,6 +345,8 @@ Expr *Sema_actOnPredefined(Sema *s, PredefinedKind kind, SMRange range) {
 // Subscripts
 
 Expr *Sema_actOnSubscript(Sema *s, Expr *lhs, SMLoc lbracketLoc, Expr *rhs, SMRange rbracket) {
+  if (lhs && rhs && (Expr_isUnchecked(lhs) || Expr_isUnchecked(rhs)))
+    return Sema_uncheckedSubscript(s, lhs, lbracketLoc, rhs, rbracket);
   lhs = Sema_defaultConversion(s, lhs);
   rhs = Sema_defaultConversion(s, rhs);
   if (!lhs || !rhs)
@@ -429,6 +433,8 @@ Expr *Sema_actOnMember(
     SMRange nameRange) {
   if (!base)
     return NULL;
+  if (Expr_isUnchecked(base))
+    return Sema_uncheckedMember(s, base, arrow, name, nameRange);
   QualType recordType;
   if (arrow) {
     base = Sema_defaultConversion(s, base);
@@ -512,8 +518,10 @@ Expr *Sema_actOnMember(
   const RecordMember *found = NULL;
   for (size_t i = 0; i < depth; ++i)
     found = RecordType_member(i ? found->type : recordType, path[i]);
-  if (found->decl && found->decl->invalid)
-    return NULL;
+  if (found->decl && found->decl->invalid) {
+    return Sema_recoveryExpr(
+        s, (SMRange){base->range.start, nameRange.end}, nameRange.start, &base, 1);
+  }
   unsigned quals = QualType_quals(recordType);
   bool lvalue = arrow || base->category == VALUE_LVALUE;
   QualType record = recordType;
@@ -658,6 +666,8 @@ Expr *Sema_actOnDeref(Sema *s, SMLoc opLoc, Expr *operand, bool addressOfOperand
 Expr *Sema_actOnIncDec(Sema *s, ExprOp op, SMRange opRange, Expr *operand) {
   if (!operand)
     return NULL;
+  if (Expr_isUnchecked(operand))
+    return Sema_uncheckedUnary(s, op, opRange, operand);
   SMLoc opLoc = opRange.start;
   bool postfix = op == EXPR_OP_POST_INC || op == EXPR_OP_POST_DEC;
   if (!Sema_checkUnevaluatedOperand(s, operand))

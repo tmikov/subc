@@ -531,18 +531,16 @@ static Expr *parseCastExpression(Parser *p) {
           break;
         }
         if (Parser_isTypeNameStart(p, Parser_tok(p))) {
-          // A type name without its parentheses: Clang's error, recovered as if they were
-          // there.
+          // A type name without its parentheses: Clang's error, after which there is no
+          // expression.
           QualType t;
-          bool ok = Parser_parseTypeName(p, &t);
+          Parser_parseTypeName(p, &t);
           SourceMgr_reportError(
               p->sm_,
               kwEnd,
               "expected parentheses around type name in %s expression",
               traitKeywordName(pp.spelling));
-          if (ok)
-            e = Sema_actOnTraitType(p->sema_, pp.spelling, pp.loc, t, p->prevEnd_);
-          e = parseSuffixAfterTrait(p, e, mark);
+          e = parseSuffixAfterTrait(p, NULL, mark);
           more = false;
           break;
         }
@@ -672,6 +670,7 @@ static void closeQuestion(Parser *p, SMLoc colonLoc) {
 static Expr *parseBinary(Parser *p, int minPrec) {
   size_t opBase = opCount(p);
   size_t questions = 0;
+  unsigned bad = p->badNumbers_;
   // Outside the second operands of its own conditional operators.
   bool colonTaken = p->colonTaken_;
   pushOperand(p, parseCastExpression(p));
@@ -753,7 +752,9 @@ static Expr *parseBinary(Parser *p, int minPrec) {
   }
   while (opCount(p) > opBase)
     reduce(p);
-  return popOperand(p);
+  Expr *e = popOperand(p);
+  // A malformed constant leaves Clang no expression, not even one that keeps another error.
+  return p->badNumbers_ != bad && Expr_hasFlag(e, EXPR_FLAG_HAS_ERROR) ? NULL : e;
 }
 
 Expr *Parser_parseCastExpression(Parser *p) {

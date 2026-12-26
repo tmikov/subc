@@ -499,7 +499,10 @@ Expr *Sema_actOnGeneric(
   if (!ok)
     return NULL;
   QualType matched = controlType;
-  if (control) {
+  bool unchecked = control && Expr_isUnchecked(control);
+  if (unchecked) {
+    matched = control->type;
+  } else if (control) {
     // The controlling expression takes its lvalue conversion; it is not evaluated.
     Sema_warnUnevaluatedSideEffects(s, control);
     Expr *converted = Sema_defaultConversion(s, control);
@@ -509,7 +512,8 @@ Expr *Sema_actOnGeneric(
   }
   if (!checkAssociations(s, control != NULL, assocs, count))
     return NULL;
-  unsigned selected = count;
+  // What a type that is not known selects is not known: no association is looked for.
+  unsigned selected = unchecked ? 0 : count;
   unsigned dflt = count;
   for (unsigned i = 0; i < count && selected == count; ++i) {
     if (!assocs[i].type.type)
@@ -529,8 +533,9 @@ Expr *Sema_actOnGeneric(
   }
   const Expr *result = assocs[selected].expr;
   SMRange range = {kwLoc, end};
-  Expr *e = Expr_create(s->alloc, EXPR_GENERIC, result->type, range, kwLoc);
-  e->category = result->category;
+  QualType type = unchecked ? TypeTable_unknown(s->types) : result->type;
+  Expr *e = Expr_create(s->alloc, EXPR_GENERIC, type, range, kwLoc);
+  e->category = unchecked ? VALUE_RVALUE : result->category;
   e->u.generic.control = control;
   e->u.generic.controlType = matched;
   e->u.generic.assocs = BumpAlloc_alloc(s->alloc, count * sizeof(GenericAssoc));
@@ -546,16 +551,23 @@ Expr *Sema_actOnGeneric(
 Expr *Sema_actOnChooseExpr(Sema *s, SMLoc kwLoc, Expr *cond, Expr *lhs, Expr *rhs, SMLoc end) {
   if (!cond || !lhs || !rhs)
     return NULL;
-  ConstValue v;
   bool truth = false;
-  ConstDetail d;
-  if (Sema_checkConstant(s, cond, CONST_CHOOSE_EXPR, &v) != CONST_STATUS_ICE)
-    return NULL;
-  ConstValue_isTrue(&v, &truth, &d);
-  const Expr *chosen = truth ? lhs : rhs;
+  QualType type = TypeTable_unknown(s->types);
+  ValueCategory category = VALUE_RVALUE;
+  // Which one a condition without a value chooses is not known.
+  if (!Expr_hasFlag(cond, EXPR_FLAG_VALUE_UNKNOWN)) {
+    ConstValue v;
+    ConstDetail d;
+    if (Sema_checkConstant(s, cond, CONST_CHOOSE_EXPR, &v) != CONST_STATUS_ICE)
+      return NULL;
+    ConstValue_isTrue(&v, &truth, &d);
+    const Expr *chosen = truth ? lhs : rhs;
+    type = chosen->type;
+    category = chosen->category;
+  }
   SMRange range = {kwLoc, end};
-  Expr *e = Expr_create(s->alloc, EXPR_CHOOSE, chosen->type, range, kwLoc);
-  e->category = chosen->category;
+  Expr *e = Expr_create(s->alloc, EXPR_CHOOSE, type, range, kwLoc);
+  e->category = category;
   e->u.choose.cond = cond;
   e->u.choose.lhs = lhs;
   e->u.choose.rhs = rhs;
@@ -620,9 +632,13 @@ static bool checkVaArgType(Sema *s, QualType type, SMLoc loc) {
   return true;
 }
 
-Expr *Sema_actOnVaArg(Sema *s, SMLoc kwLoc, Expr *list, QualType type, SMLoc typeLoc, SMLoc end) {
-  if (!list)
-    return NULL;
+/// Check the list of a `va_arg` (see Sema_actOnVaArg()).
+///
+/// \param s The state.
+/// \param kwLoc The keyword.
+/// \param list The list.
+/// \return the list, converted; NULL after an error.
+static Expr *checkVaList(Sema *s, SMLoc kwLoc, Expr *list) {
   // A `va_list` of array type is used through the pointer it decays to; another is an lvalue.
   QualType vaList = TypeTable_vaList(s->types);
   QualType written = list->type;
@@ -642,6 +658,17 @@ Expr *Sema_actOnVaArg(Sema *s, SMLoc kwLoc, Expr *list, QualType type, SMLoc typ
         "first argument to 'va_arg' is of type %T and not 'va_list'",
         written);
     return NULL;
+  }
+  return list;
+}
+
+Expr *Sema_actOnVaArg(Sema *s, SMLoc kwLoc, Expr *list, QualType type, SMLoc typeLoc, SMLoc end) {
+  if (!list)
+    return NULL;
+  if (!Expr_isUnchecked(list)) {
+    list = checkVaList(s, kwLoc, list);
+    if (!list)
+      return NULL;
   }
   if (!checkVaArgType(s, type, typeLoc))
     return NULL;
@@ -719,7 +746,7 @@ Expr *Sema_actOnOffsetOf(
       Expr *index = Sema_defaultConversion(s, part->index);
       if (!index)
         goto done;
-      if (!QualType_isIntegerType(index->type)) {
+      if (!Expr_hasFlag(index, EXPR_FLAG_VALUE_UNKNOWN) && !QualType_isIntegerType(index->type)) {
         SourceMgr_reportError(s->sm, index->range.start, "array subscript is not an integer");
         goto done;
       }
@@ -799,7 +826,8 @@ void Sema_reportStatementExpression(Sema *s, SMLoc lparenLoc, SMLoc lbraceLoc) {
 
 QualType Sema_actOnTypeofExpr(Sema *s, Expr *e, SMLoc lparenLoc) {
   QualType none = {NULL, 0};
-  if (!e)
+  // As in Clang, no type whatever part of the expression the error is in.
+  if (!e || Expr_hasFlag(e, EXPR_FLAG_HAS_ERROR))
     return none;
   const Expr *ovl = Sema_overloadPlaceholder(e);
   if (ovl) {

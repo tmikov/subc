@@ -84,8 +84,8 @@ Expr *Sema_implicitStore(Sema *s, Expr *e, QualType to, CastKind kind) {
 // The default conversions
 
 Expr *Sema_defaultConversion(Sema *s, Expr *e) {
-  if (!e)
-    return NULL;
+  if (!e || Expr_isUnchecked(e))
+    return e;
   const Expr *ovl = Sema_overloadPlaceholder(e);
   if (ovl) {
     Sema_reportUnresolvedOverload(s, ovl, e->range.start);
@@ -120,7 +120,7 @@ Expr *Sema_readIfAtomic(Sema *s, Expr *e) {
 
 Expr *Sema_usualUnaryConversion(Sema *s, Expr *e) {
   e = Sema_defaultConversion(s, e);
-  if (!e || !QualType_isIntegerType(e->type))
+  if (!e || Expr_isUnchecked(e) || !QualType_isIntegerType(e->type))
     return e;
   const RecordMember *bf = Expr_sourceBitField(e);
   QualType t = QualType_unqualified(e->type);
@@ -419,6 +419,9 @@ warnPointerIntegerCast(Sema *s, SMLoc lparenLoc, const Expr *operand, QualType f
 Expr *Sema_actOnCast(Sema *s, SMLoc lparenLoc, QualType type, Expr *operand) {
   if (!operand)
     return NULL;
+  // Clang checks no cast of an operand whose value depends on an error.
+  if (Expr_hasFlag(operand, EXPR_FLAG_VALUE_UNKNOWN))
+    return Sema_uncheckedCast(s, lparenLoc, type, operand);
   // The result has the type of a value, which an atomic type is not (C17 6.5.4p5); Clang's
   // diagnostics name that type too.
   QualType written = type, to = QualType_valueType(type);

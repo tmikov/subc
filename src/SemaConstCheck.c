@@ -176,6 +176,9 @@ static void reportNotEvaluable(Evaluation *ev, const Expr *e) {
 // The contexts
 
 ConstStatus Sema_checkConstant(Sema *s, Expr *e, ConstContext ctx, ConstValue *out) {
+  // Its error was reported.
+  if (Expr_hasFlag(e, EXPR_FLAG_VALUE_UNKNOWN))
+    return CONST_STATUS_INVALID;
   if (!QualType_isIntegerType(e->type)) {
     reportNotInteger(s, e, ctx);
     return CONST_STATUS_INVALID;
@@ -303,7 +306,8 @@ bool Sema_evaluateConstant(Sema *s, const Expr *e, ConstValue *out) {
 
 bool Sema_foldsToFalse(Sema *s, const Expr *e) {
   QualType t = QualType_valueType(e->type);
-  if (!QualType_isArithmeticType(t) && QualType_kind(t) != TY_POINTER)
+  if (Expr_hasFlag(e, EXPR_FLAG_VALUE_UNKNOWN) ||
+      (!QualType_isArithmeticType(t) && QualType_kind(t) != TY_POINTER))
     return false;
   // The flags of the nodes known to have no value (see Evaluation::quiet) do not hold here.
   Evaluation ev;
@@ -439,6 +443,8 @@ const Expr *SemaConst_copiedLvalue(const Expr *e) {
 }
 
 bool SemaConst_objectAddress(Sema *s, const Expr *lvalue, ConstAddress *out) {
+  if (Expr_hasFlag(lvalue, EXPR_FLAG_VALUE_UNKNOWN))
+    return false;
   Evaluation ev;
   NodeResult r;
   SemaConst_start(&ev, s);

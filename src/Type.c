@@ -312,6 +312,7 @@ void TypeTable_init(TypeTable *tt, const Target *target, BumpAlloc *alloc, Strin
   tt->builtin_[TY_DOUBLE] = newScalar(tt, TY_DOUBLE, target->doubleSize, target->doubleSize);
   tt->builtin_[TY_LDOUBLE] =
       newScalar(tt, TY_LDOUBLE, target->longDoubleSize, target->longDoubleAlign);
+  tt->unknown_ = newScalar(tt, TY_UNKNOWN, 0, 0);
 }
 
 void TypeTable_done(TypeTable *tt) {
@@ -330,6 +331,10 @@ const Target *TypeTable_target(const TypeTable *tt) {
 QualType TypeTable_builtin(TypeTable *tt, TypeKind kind) {
   assert(kind <= TY_LDOUBLE && "not a built-in kind");
   return (QualType){tt->builtin_[kind], 0};
+}
+
+QualType TypeTable_unknown(TypeTable *tt) {
+  return (QualType){tt->unknown_, 0};
 }
 
 QualType TypeTable_complex(TypeTable *tt, TypeKind elementKind) {

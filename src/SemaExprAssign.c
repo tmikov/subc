@@ -634,6 +634,8 @@ static Expr *transparentUnionArgument(Sema *s, QualType to, Expr *from) {
 }
 
 Expr *Sema_checkAssignment(Sema *s, QualType to, Expr *from, const AssignSite *site) {
+  if (Expr_isUnchecked(from))
+    return from;
   QualType src = from->type;
   const Expr *ovl = Sema_overloadPlaceholder(from);
   Expr *original = from;
@@ -733,6 +735,8 @@ static void warnNotCompoundAssign(Sema *s, SMLoc opLoc, const Expr *rhs) {
 Expr *Sema_actOnAssign(Sema *s, ExprOp op, SMLoc opLoc, Expr *lhs, Expr *rhs) {
   if (!lhs || !rhs)
     return NULL;
+  if (Expr_isUnchecked(lhs) || Expr_isUnchecked(rhs))
+    return Sema_uncheckedAssign(s, op, opLoc, lhs, rhs);
   if (!Sema_checkUnevaluatedOperand(s, lhs))
     return NULL;
   Sema_checkArrayAccess(s, lhs);

@@ -14,6 +14,25 @@
 // Each function takes operands that are NULL when parsing them failed, after the diagnostic:
 // it then returns NULL itself without another diagnostic. It also returns NULL after reporting
 // an operand of the wrong type.
+//
+// An operand may also be an expression with an error in it (see Sema_recoveryExpr()). One whose
+// type depends on the error is not checked (see Expr_isUnchecked()): the node over it has its
+// operands as they are, without a diagnostic but for what another operand says by itself (an
+// overload set in `f + bad`, of which nothing selects a function). One whose value alone does is
+// checked as any other, and has no value where a constant is asked for, about which nothing is
+// reported.
+
+/// What stands for an expression with an error (Clang's RecoveryExpr): an lvalue of the type
+/// TY_UNKNOWN, with the three marks of Expr::flags EXPR_ERROR_MARKS has. Reports nothing.
+///
+/// \param s The state (must not be NULL).
+/// \param range Where the expression is written.
+/// \param loc Where diagnostics about it as an operand would point.
+/// \param subs The operands it was made of that are left, none NULL; copied into the
+///   compilation's arena. May be NULL if \p count is 0.
+/// \param count Their number.
+/// \return the node (SemaRecovery.c).
+Expr *Sema_recoveryExpr(Sema *s, SMRange range, SMLoc loc, Expr *const *subs, size_t count);
 
 /// An integer, floating or character constant. An integer constant has the first type of C11
 /// 6.4.4.1p5's list for its suffix and radix that can represent it, else (a decimal constant
@@ -538,10 +557,11 @@ typedef enum ConstStatus {
   /// Not an integer constant expression, and not folded: reported, but for an array bound and
   /// CONST_ATTRIBUTE_ARG.
   CONST_STATUS_NOT_CONSTANT,
-  /// Not of an integer type (reported, but for CONST_ATTRIBUTE_ARG), or depending on a value
-  /// this host cannot compute (always reported): subc's own error `constant expression cannot be
-  /// evaluated on this host`, with the note that names the floating type whose format the host
-  /// lacks (see CONST_PROBLEM_NOT_EVALUABLE).
+  /// Without a value because of an error in it (EXPR_FLAG_VALUE_UNKNOWN; nothing more is
+  /// reported), not of an integer type (reported, but for CONST_ATTRIBUTE_ARG), or depending on
+  /// a value this host cannot compute (always reported): subc's own error `constant expression
+  /// cannot be evaluated on this host`, with the note that names the floating type whose format
+  /// the host lacks (see CONST_PROBLEM_NOT_EVALUABLE).
   CONST_STATUS_INVALID,
 } ConstStatus;
 
@@ -626,6 +646,14 @@ void Sema_replayRepeats(Sema *s, const DiagRecord *diags, uint64_t times);
 /// \return the start of its first update (INIT_UPDATE), or of what is one in Clang
 ///   (Init::u.list.overridden), in the order of the initializer, NULL if it has none.
 SMLoc Sema_firstUpdate(const Init *init);
+
+/// Set the marks of a brace-enclosed initializer, InitList::errorMarks, once its items are there:
+/// those of its values, its nested lists included; all three if an index of a designator has no
+/// value because of an error, so that what the list initializes is not known (as in Clang)
+/// (SemaRecovery.c).
+///
+/// \param list The list (must not be NULL).
+void Sema_finishInitList(InitList *list);
 
 /// Check the index of an array designator, as Clang's CheckArrayDesignatorExpr() does: an integer
 /// constant expression, folded with Clang's extension warning (the texts of an enumerator's

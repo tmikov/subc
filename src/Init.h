@@ -107,6 +107,9 @@ typedef struct InitList {
   SMLoc lbrace;
   /// The `}`.
   SMLoc rbrace;
+  /// EXPR_FLAG_UNCHECKED, EXPR_FLAG_VALUE_UNKNOWN and EXPR_FLAG_HAS_ERROR, those of its parts
+  /// (see Sema_finishInitList()).
+  unsigned char errorMarks;
 } InitList;
 
 /// \param item An item.

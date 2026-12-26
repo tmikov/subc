@@ -174,6 +174,9 @@ static void printName(Printer *p, const Type *t, StringBuffer *out) {
     printWith(p, t->u.typeof_.underlying, out);
     StringBuffer_pushBack(out, ')');
     return;
+  case TY_UNKNOWN:
+    StringBuffer_append(out, "<dependent type>");
+    return;
   default:
     assert(t->kind <= TY_LDOUBLE && "not a named type");
     StringBuffer_append(out, kBuiltinNames[t->kind]);

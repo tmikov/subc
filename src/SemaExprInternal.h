@@ -5,10 +5,9 @@
 /// What the files of sema's expressions share (SemaExpr.c, SemaExprBinary.c, SemaExprRef.c,
 /// SemaExprCall.c, SemaExprAssign.c, SemaExprLvalue.c, SemaExprConv.c, SemaConvert.c,
 /// SemaTypo.c, SemaBuiltin.c, SemaBuiltinTable.c, SemaBuiltinAtomic.c, SemaExprWarn.c,
-/// SemaConst.c): the conversions of operands, the assignment conversion, the builtin functions,
-/// the warnings about operators, called as the nodes are made, typo correction, and the folding
-/// they need. Not part of sema's interface; named `Sema_*` as it is
-/// (see Sema.h).
+/// SemaRecovery.c, SemaConst.c): the conversions of operands, the assignment conversion, the
+/// builtin functions, the warnings about operators, called as the nodes are made, typo correction,
+/// and the folding they need. Not part of sema's interface; named `Sema_*` as it is (see Sema.h).
 
 #include "SemaExpr.h"
 
@@ -704,9 +703,127 @@ bool Sema_correctMember(Sema *s, QualType record, const UniqString *name, TypoCo
 bool Sema_correctDesignator(Sema *s, QualType record, const UniqString *name, TypoCorrection *out);
 
 // ---------------------------------------------------------------------------------------------
+// Operators over an operand that is not checked (SemaRecovery.c)
+//
+// Each makes the node of an operator one of whose operands is unchecked (see Expr_isUnchecked()),
+// the operands not converted, of the type TY_UNKNOWN unless said otherwise. The other operands
+// may still be in error by themselves: an overload set that nothing selects a member of, or a
+// builtin function that is not called (see Sema_checkUnevaluatedOperand()) leaves NULL.
+
+/// A unary operator: of type `int` for `!`, an lvalue for `*`; `__extension__` has the type and
+/// the category of its operand.
+///
+/// \param s The state.
+/// \param op The operator.
+/// \param opRange Where it is.
+/// \param operand The operand, unchecked.
+/// \return the node.
+Expr *Sema_uncheckedUnary(Sema *s, ExprOp op, SMRange opRange, Expr *operand);
+
+/// A binary operator: of type `int` for the comparisons, `&&` and `||`, of the type of its right
+/// operand for the comma.
+///
+/// \param s The state.
+/// \param op The operator.
+/// \param opLoc Where it is.
+/// \param lhs The left operand.
+/// \param rhs The right operand.
+/// \return the node, or NULL after an error.
+Expr *Sema_uncheckedBinary(Sema *s, ExprOp op, SMLoc opLoc, Expr *lhs, Expr *rhs);
+
+/// A conditional operator; a condition that is checked still gets the warnings about its truth
+/// value (see Sema_warnCondition(), Sema_warnAlwaysNonNull()).
+///
+/// \param s The state.
+/// \param cond The condition.
+/// \param questionLoc The `?`.
+/// \param lhs The second operand, or NULL for GNU `a ?: b`.
+/// \param colonLoc The `:`.
+/// \param rhs The third operand.
+/// \return the node, or NULL after an error.
+Expr *Sema_uncheckedConditional(
+    Sema *s,
+    Expr *cond,
+    SMLoc questionLoc,
+    Expr *lhs,
+    SMLoc colonLoc,
+    Expr *rhs);
+
+/// An assignment, of the type of its left operand. An overload set assigned by `=` is no error.
+///
+/// \param s The state.
+/// \param op The operator.
+/// \param opLoc Where it is.
+/// \param lhs The left operand.
+/// \param rhs The right operand.
+/// \return the node, or NULL after an error.
+Expr *Sema_uncheckedAssign(Sema *s, ExprOp op, SMLoc opLoc, Expr *lhs, Expr *rhs);
+
+/// A subscript, an lvalue, its left operand taken for the array; the right operand, if it is
+/// checked, must be an integer whatever the left one is: Clang's `array subscript is not an
+/// integer` at the `[`.
+///
+/// \param s The state.
+/// \param lhs The operand before the `[`.
+/// \param lbracketLoc The `[`.
+/// \param rhs The operand between the brackets.
+/// \param rbracket The `]`.
+/// \return the node, or NULL after an error.
+Expr *Sema_uncheckedSubscript(Sema *s, Expr *lhs, SMLoc lbracketLoc, Expr *rhs, SMRange rbracket);
+
+/// A member access, an lvalue that names no member (see Expr::u.member.record).
+///
+/// \param s The state.
+/// \param base The operand, unchecked.
+/// \param arrow Whether it is `->`.
+/// \param name The name of the member.
+/// \param nameRange Where it is.
+/// \return the node.
+Expr *Sema_uncheckedMember(Sema *s, Expr *base, bool arrow, const Ident *name, SMRange nameRange);
+
+/// \param items Expressions, none NULL.
+/// \param count Their number.
+/// \return whether one of them is unchecked (see Expr_isUnchecked()).
+bool Sema_hasUnchecked(Expr *const *items, unsigned count);
+
+/// A call whose callee or one of whose arguments is unchecked: no function of an overload set is
+/// selected and no argument compared with a parameter; a builtin function as an argument is
+/// still an error, an overload set is not.
+///
+/// \param s The state.
+/// \param callee The callee.
+/// \param args The arguments, copied.
+/// \param count Their number.
+/// \param rparen The `)`.
+/// \return the node, or NULL after an error.
+Expr *Sema_uncheckedCall(Sema *s, Expr *callee, Expr **args, unsigned count, SMRange rparen);
+
+/// A cast of an operand that is unchecked, or whose value depends on an error
+/// (EXPR_FLAG_VALUE_UNKNOWN): of the type as written (of the type it holds for an atomic one),
+/// whichever it is. One that no value, or not that of the operand, can be cast to is not reported.
+///
+/// \param s The state.
+/// \param lparenLoc The `(`.
+/// \param type The type.
+/// \param operand The operand.
+/// \return the node.
+Expr *Sema_uncheckedCast(Sema *s, SMLoc lparenLoc, QualType type, Expr *operand);
+
+/// What stands for a brace-enclosed initializer that is not checked because of a part of it (see
+/// InitList::errorMarks).
+///
+/// \param s The state.
+/// \param list The list.
+/// \return a recovery expression (see Sema_recoveryExpr()) over the expressions of the list and
+///   of its nested lists, in order, without the designators.
+Expr *Sema_uncheckedInitList(Sema *s, const InitList *list);
+
+// ---------------------------------------------------------------------------------------------
 // The other files of expressions
 
-/// Set the flags of a node whose children are complete (SemaExpr.c).
+/// Set the flags of a node whose children are complete (SemaExpr.c). Every node goes through it
+/// once made, and again if a child or its kind changes: it alone sets the marks of the
+/// expressions with an error (EXPR_ERROR_MARKS).
 ///
 /// \param e The node.
 /// \return \p e.
@@ -955,7 +1072,7 @@ void Sema_warnUnevaluatedSideEffects(Sema *s, const Expr *e);
 /// \return whether evaluating it may have side effects, as Clang's HasSideEffects() with the
 ///   possible ones decides (SemaInit.c): an assignment, `++`, `--`, `__builtin_va_arg`, a call to
 ///   a function that is not a builtin or to an atomic builtin (see Sema_isAtomicBuiltin()), a read
-///   of a volatile object.
+///   of a volatile object, an expression with an error (EXPR_RECOVERY).
 bool Sema_exprHasSideEffects(const Expr *e);
 
 /// Fold \p e to an integer as Clang's EvaluateAsInt() folds an operand for a warning: without a

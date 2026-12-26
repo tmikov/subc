@@ -668,6 +668,9 @@ Decl *Sema_actOnField(Sema *s, const DeclSpec *spec, Declarator *d, Expr *bitWid
   Decl *prev = d->ident ? lookupMember(s, d->ident) : NULL;
   if (!checkFieldType(s, loc, &type))
     invalid = true;
+  // An error in the width, reported, leaves the member without one.
+  if (Expr_hasFlag(bitWidth, EXPR_FLAG_HAS_ERROR))
+    bitWidth = NULL;
   int width = -1;
   if (bitWidth && !invalid) {
     width = verifyBitField(s, d, loc, type, bitWidth);

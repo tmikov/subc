@@ -79,7 +79,7 @@ static const Decl *arrayDecl(const Expr *e) {
     e = ignoreParenCasts(e->u.subscript.swapped ? e->u.subscript.rhs : e->u.subscript.lhs);
   if (e->kind == EXPR_DECL_REF)
     return e->u.declRef.decl;
-  if (e->kind == EXPR_MEMBER)
+  if (e->kind == EXPR_MEMBER && e->u.member.record.type)
     return RecordType_member(e->u.member.record, e->u.member.memberIndex)->decl;
   return NULL;
 }
@@ -890,7 +890,7 @@ static void runStack(Sema *s, ConvStack *st) {
 }
 
 void Sema_checkCompletedExpr(Sema *s, const Expr *e, SMLoc ctx) {
-  if (!e || s->unevaluated)
+  if (!e || s->unevaluated || Expr_hasFlag(e, EXPR_FLAG_VALUE_UNKNOWN))
     return;
   Sema_checkArrayAccess(s, e);
   ConvStack st = {NULL, 0, 0, {NULL, 0, 0, 0}, false};
@@ -916,7 +916,7 @@ Expr *Sema_checkInitializer(Sema *s, QualType to, Expr *init, const AssignSite *
   init = Sema_checkAssignment(s, to, init, site);
   if (init) {
     Sema_checkCompletedExpr(s, init, site->loc);
-    if (!s->unevaluated)
+    if (!s->unevaluated && !Expr_hasFlag(init, EXPR_FLAG_VALUE_UNKNOWN))
       Sema_checkIntOverflow(s, init);
   }
   return init;

@@ -213,7 +213,8 @@ static void warnStringPlus(Sema *s, SMLoc opLoc, const Expr *lhs, const Expr *rh
   }
   StringBuffer msg;
   StringBuffer_init(&msg);
-  if (str->kind == EXPR_STRING_LITERAL && QualType_isIntegerType(index->type)) {
+  if (str->kind == EXPR_STRING_LITERAL && QualType_isIntegerType(index->type) &&
+      !Expr_hasFlag(index, EXPR_FLAG_VALUE_UNKNOWN)) {
     StringBuffer_append(&msg, "adding ");
     QualType_printQuoted(ignoreImpCasts(index)->type, &msg);
     StringBuffer_append(&msg, " to a string does not append to the string");
@@ -680,6 +681,8 @@ Expr *Sema_actOnBinary(Sema *s, ExprOp op, SMLoc opLoc, Expr *lhs, Expr *rhs) {
   if (!lhs || !rhs)
     return NULL;
   Sema_warnPrecedence(s, op, opLoc, lhs, rhs);
+  if (Expr_isUnchecked(lhs) || Expr_isUnchecked(rhs))
+    return Sema_uncheckedBinary(s, op, opLoc, lhs, rhs);
   Sema_checkArrayAccess(s, lhs);
   Sema_checkArrayAccess(s, rhs);
   if (op == EXPR_OP_COMMA) {
@@ -890,6 +893,8 @@ Expr *Sema_actOnConditional(
     Expr *rhs) {
   if (!cond || !lhs || !rhs)
     return NULL;
+  if (Expr_isUnchecked(cond) || Expr_isUnchecked(lhs) || Expr_isUnchecked(rhs))
+    return Sema_uncheckedConditional(s, cond, questionLoc, lhs, colonLoc, rhs);
   Sema_warnCondition(s, cond);
   cond = Sema_usualUnaryConversion(s, cond);
   lhs = Sema_usualUnaryConversion(s, lhs);
@@ -923,6 +928,8 @@ Expr *Sema_actOnGnuConditional(Sema *s, Expr *cond, SMLoc questionLoc, SMLoc col
       "use of GNU ?: conditional expression extension, omitting middle operand");
   if (!cond || !rhs)
     return NULL;
+  if (Expr_isUnchecked(cond) || Expr_isUnchecked(rhs))
+    return Sema_uncheckedConditional(s, cond, questionLoc, NULL, colonLoc, rhs);
   // The condition's value, converted, is the second operand: only the third is converted here.
   cond = Sema_usualUnaryConversion(s, cond);
   rhs = Sema_usualUnaryConversion(s, rhs);

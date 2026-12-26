@@ -18,6 +18,9 @@ static unsigned intWidth(TypeTable *tt, QualType t) {
 
 bool Sema_checkAlignment(Sema *s, Expr *e, SMLoc loc, bool isAlignas, unsigned *align) {
   *align = 0;
+  // Its error was reported; an alignment is not said to be wrong because of it.
+  if (Expr_hasFlag(e, EXPR_FLAG_HAS_ERROR))
+    return false;
   ConstValue v;
   if (Sema_checkConstant(s, e, CONST_ALIGNMENT, &v) != CONST_STATUS_ICE)
     return false;
