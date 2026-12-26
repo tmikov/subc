@@ -644,7 +644,7 @@ Decl *Sema_lookupTypedef(Sema *s, const Ident *id);
 bool Sema_isUndeclared(const Ident *id);
 
 // ---------------------------------------------------------------------------------------------
-// Declarators (SemaType.c, Sema.c)
+// Declarators (SemaType.c)
 
 /// The kind of a derivation of a declarator.
 typedef enum DeclChunkKind {

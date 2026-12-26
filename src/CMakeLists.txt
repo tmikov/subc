@@ -93,6 +93,7 @@ add_library(c99core STATIC
     SemaTag.c
     SemaQual.c
     SemaRecovery.c
+    SemaRedecl.c
     SemaTypo.c
     SemaType.c
     Expr.c
