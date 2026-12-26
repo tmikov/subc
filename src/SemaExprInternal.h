@@ -590,7 +590,8 @@ void Sema_checkArrayAccess(Sema *s, const Expr *e);
 /// truth value (`address of 'g' will always evaluate to 'true'`, `address of function 'f' will
 /// always evaluate to 'true'` with the note `prefix with the address-of operator to silence this
 /// warning`) or compared with a null pointer (`comparison of address of 'g' equal to a null
-/// pointer is always false`). Not in a macro's replacement list.
+/// pointer is always false`). Not in a macro's replacement list, nor for a truth value without a
+/// value because of an error (see EXPR_FLAG_VALUE_UNKNOWN).
 ///
 /// \param s The state.
 /// \param e The pointer.
@@ -1023,7 +1024,8 @@ void Sema_warnXorAsPow(Sema *s, SMLoc opLoc, const Expr *lhs, const Expr *rhs);
 /// (`false`), and a conditional whose second and third operands are integer literals not both 0
 /// or 1, none of them 0: `converting the result of '?:' with integer constants to a boolean
 /// always evaluates to 'true'`. Parentheses and implicit conversions are looked through, a cast
-/// is not.
+/// is not. Nothing is said of a condition without a value because of an error (see
+/// EXPR_FLAG_VALUE_UNKNOWN).
 ///
 /// \param s The state.
 /// \param cond The condition, before its conversion.

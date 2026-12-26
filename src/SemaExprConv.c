@@ -96,6 +96,9 @@ static const Decl *arrayDecl(const Expr *e) {
 static void checkSubscript(Sema *s, const Expr *sub, bool allowOnePastEnd) {
   const Expr *base = sub->u.subscript.swapped ? sub->u.subscript.rhs : sub->u.subscript.lhs;
   const Expr *index = sub->u.subscript.swapped ? sub->u.subscript.lhs : sub->u.subscript.rhs;
+  // Because of an error, the base may show no type, or be an index that is not an integer.
+  if (QualType_kind(base->type) != TY_POINTER)
+    return;
   QualType effective = PointerType_pointee(base->type);
   base = ignoreParenCasts(base);
   QualType at = base->type;
@@ -232,6 +235,9 @@ static bool inMacroBody(Sema *s, SMLoc loc) {
 }
 
 void Sema_warnAlwaysNonNull(Sema *s, const Expr *e, int compared, SMLoc ctx) {
+  // Clang compares an array without a value for an error, but does not convert it to `_Bool`.
+  if (compared < 0 && Expr_hasFlag(e, EXPR_FLAG_VALUE_UNKNOWN))
+    return;
   if (inMacroBody(s, e->loc) || (ctx && inMacroBody(s, ctx)))
     return;
   while (e->kind == EXPR_IMPLICIT_CAST)

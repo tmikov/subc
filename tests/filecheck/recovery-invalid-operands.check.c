@@ -367,4 +367,62 @@ int z09 = (s = bad) ? 1 : 2; int z10 = (bad, s) && 1; int z11 = (int)(s = bad);
 int z12 = __builtin_choose_expr((d = bad), 1, 2); int z13 = ((i = bad) += s);
 int z14 = sizeof(bad, fv()) + sizeof(bad, f1); int z15 = _Alignof(bad, i);
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:58: warning: '_Alignof' applied to an expression is a GNU extension{{$}}
+// The subscripts in an operand of a unary operator, whose arrays are looked at for their bounds:
+// of one that shows no type, or whose index is not an integer, there is none.
+int a01 = -bad[1]; int a02 = -bad[i]; int a03 = -i[bad]; int a04 = !bad[1].a; int a05 = -bad[1][2];
+int a06 = !(bad + 1)[1]; int a07 = __extension__ bad[1]; int a08 = !bad[1] && 1;
+int a09 = -(i ? bad[1] : 1); int a10 = ~&bad[1]; int a11 = +*bad[1]; int a12 = (-bad[1], 1);
+int m2[2][2];
+int a13 = -m2[7][bad]; int a14 = -m2[7][(d = bad)]; int a15 = -(bad, m2)[7][bad][1];
+int a16 = -m2[7][(i = bad)];
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:12: warning: array index 7 is past the end of the array (that has type 'int[2][2]'){{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-4]]:1: note: array 'm2' declared here{{$}}
+int a17 = -bad[1][m2[7][1]];
+// The operand of the unary `*` is promoted only once it is checked.
+_Bool bo; enum En { EA } en;
+int b01 = *(c = bad); int b02 = *(bo = bad); int b03 = *(en = bad); int b04 = *(c += bad);
+int b05 = *(bad, c); int b06 = *(c = bad) + s;
+int b07 = *(bad, arr)[1];
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:11: error: indirection requires pointer operand ('int' invalid){{$}}
+// A value that needs no promotion but for its `const` has none, and stays unchecked.
+const int ci = 1; const struct N cs; const char cc = 1;
+int c01 = -(bad, ci) + s; int c02 = ~(bad, ci) + s; int c03 = (bad, ci) ?: s; int c04 = *(bad, ci);
+int c05 = -(bad, cs).a + s; int c06 = -(bad, ci) << 100; int c07 = -(bad, ci) / 0;
+int c08 = -(bad, cc) + s;
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:22: error: invalid operands to binary expression ('int' and 'struct S'){{$}}
+// An array that its elements do not complete is of a type that is not known, but for its elements.
+extern struct N ext[];
+int d01 = (bad, (int[]){bad})->a; int d02 = (bad, (int[]){bad}).a; int d03 = (1, (int[]){bad})->a;
+int d04 = ((int[]){bad} = 1)->a; int d05 = (bad, (bad, (struct N[]){bad}))->zz;
+int d06 = _Generic(1, int: (int[]){bad})->a + __builtin_choose_expr(1, (int[]){bad}, 1)->a;
+int d07 = (__extension__ (int[]){bad})->a;
+int d08 = (bad, ext).a;
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:21: error: member reference base type 'struct N[]' is not a structure or union{{$}}
+int d09 = (bad, ext)->zz;
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:23: error: no member named 'zz' in 'struct N'{{$}}
+int d10 = (bad, pfl->fl)->a + s;
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:29: error: invalid operands to binary expression ('int' and 'struct S'){{$}}
+int d11 = (bad, (int[]){bad})[0].a;
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:33: error: member reference base type 'int' is not a structure or union{{$}}
+// Nothing is said of a condition without a value; a comparison goes by the array alone.
+int e01 = (struct S){bad}.b ? 1 : 2; int e02 = (struct S){bad}.b ? bad : 2;
+int e03 = &(struct S){bad}.b ? 1 : 2; int e04 = (0 << (int)bad) ? 1 : 2;
+int e05 = (0 << (int)bad) ? bad : 2; int e06 = ((int)bad ? 2 : 3) ? 1 : 2;
+int e07 = s.b ? bad : 2;
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:13: warning: address of array 's.b' will always evaluate to 'true'{{$}}
+int e08 = (0 << i) ? bad : 2;
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:14: warning: converting the result of '<<' to a boolean always evaluates to false{{$}}
+int e09 = (struct S){bad}.b == 0;
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:27: warning: comparison of array '(struct S){<recovery-expr>()}.b' equal to a null pointer is always false{{$}}
+// The list of `va_arg` is promoted where it decays; `__typeof__` looks for a bit-field first.
+int f01 = __builtin_va_arg((c = bad), int) + s;
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:28: error: first argument to 'va_arg' is of type 'char' and not 'va_list'{{$}}
+int f02 = __builtin_va_arg((i = bad), int) + s;
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:44: error: invalid operands to binary expression ('int' and 'struct S'){{$}}
+int f03 = __builtin_va_arg((bad, ci), int);
+__typeof__((pn = bad)->m) f04;
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:11: error: invalid application of 'typeof' to bit-field{{$}}
+__typeof__(_Generic(1, int: n.m, default: bad)) f05;
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:11: error: invalid application of 'typeof' to bit-field{{$}}
+__typeof__((n = bad).m) f06;
 // CHECK-NEXT: {{^}}END{{$}}

@@ -351,11 +351,9 @@ Expr *Sema_actOnSubscript(Sema *s, Expr *lhs, SMLoc lbracketLoc, Expr *rhs, SMRa
     return NULL;
   // Without a type for one of them, the left one is taken for the pointer.
   bool unknown = QualType_kind(lhs->type) == TY_UNKNOWN || QualType_kind(rhs->type) == TY_UNKNOWN;
-  bool swapped = false;
   Expr *base = lhs, *index = rhs;
   if (!unknown && QualType_kind(lhs->type) != TY_POINTER &&
       QualType_kind(rhs->type) == TY_POINTER) {
-    swapped = true;
     base = rhs;
     index = lhs;
   }
@@ -393,7 +391,7 @@ Expr *Sema_actOnSubscript(Sema *s, Expr *lhs, SMLoc lbracketLoc, Expr *rhs, SMRa
       QualType_kind(elem) == TY_VOID && !QualType_quals(elem) ? VALUE_RVALUE : VALUE_LVALUE;
   e->u.subscript.lhs = lhs;
   e->u.subscript.rhs = rhs;
-  e->u.subscript.swapped = swapped;
+  e->u.subscript.swapped = !QualType_isIntegerType(rhs->type);
   e->u.subscript.rbracketLoc = rbracket.start;
   return Sema_finishExpr(e);
 }
@@ -426,16 +424,33 @@ static QualType accessThroughAtomic(Sema *s, SMLoc opLoc, QualType type) {
 }
 
 /// \param base The operand of a member access.
-/// \return whether nothing is known of it: it shows no type because of an error, or it is a
-///   compound literal of an array type that its list, not checked, does not complete (Clang takes
-///   its type for one that is not known here alone).
+/// \return whether nothing is known of it: it shows no type because of an error, or its type is
+///   that of a compound literal of an array type that its list, not checked, does not complete
+///   (Clang takes that type for one that is not known here alone).
 static bool isUnknownBase(const Expr *base) {
   TypeKind k = QualType_kind(base->type);
   if (k == TY_UNKNOWN)
     return true;
-  return Expr_isUnchecked(base) && k == TY_ARRAY && base->category == VALUE_LVALUE &&
-      ArrayType_bound(base->type) == ARRAY_BOUND_UNKNOWN &&
-      Expr_ignoreParens(base)->kind != EXPR_MEMBER;
+  if (!Expr_isUnchecked(base) || k != TY_ARRAY ||
+      ArrayType_bound(base->type) != ARRAY_BOUND_UNKNOWN)
+    return false;
+  // The operand its type is of.
+  for (const Expr *e = base;;) {
+    if (e->kind == EXPR_PAREN)
+      e = e->u.paren.sub;
+    else if (e->kind == EXPR_UNARY && e->u.unary.op == EXPR_OP_EXTENSION)
+      e = e->u.unary.operand;
+    else if (e->kind == EXPR_BINARY && e->u.binary.op == EXPR_OP_COMMA)
+      e = e->u.binary.rhs;
+    else if (e->kind == EXPR_ASSIGN)
+      e = e->u.assign.lhs;
+    else if (e->kind == EXPR_GENERIC)
+      e = e->u.generic.assocs[e->u.generic.selected].expr;
+    else if (e->kind == EXPR_CHOOSE)
+      e = e->u.choose.chooseLhs ? e->u.choose.lhs : e->u.choose.rhs;
+    else
+      return e->kind == EXPR_COMPOUND_LITERAL;
+  }
 }
 
 Expr *Sema_actOnMember(
@@ -655,11 +670,13 @@ Expr *Sema_actOnAddressOf(Sema *s, SMLoc opLoc, Expr *operand) {
 }
 
 Expr *Sema_actOnDeref(Sema *s, SMLoc opLoc, Expr *operand, bool addressOfOperand) {
-  operand = Sema_usualUnaryConversion(s, operand);
+  operand = Sema_defaultConversion(s, operand);
   if (!operand)
     return NULL;
+  // Not promoted before: a promotion gives an operand that is checked.
   if (Expr_isUnchecked(operand))
     return Sema_uncheckedUnary(s, EXPR_OP_DEREF, (SMRange){opLoc, opLoc}, operand);
+  operand = Sema_usualUnaryConversion(s, operand);
   if (QualType_kind(operand->type) != TY_POINTER) {
     Sema_error(s, opLoc, "indirection requires pointer operand (%T invalid)", operand->type);
     return NULL;

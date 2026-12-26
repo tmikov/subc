@@ -644,7 +644,7 @@ static Expr *checkVaList(Sema *s, SMLoc kwLoc, Expr *list) {
   QualType written = list->type;
   if (QualType_kind(vaList) == TY_ARRAY) {
     vaList = Sema_pointerTo(s, ArrayType_element(vaList));
-    list = Sema_defaultConversion(s, list);
+    list = Sema_usualUnaryConversion(s, list);
     if (!list)
       return NULL;
   } else if (!Expr_isUnchecked(list) && !Sema_checkModifiableLvalue(s, list, kwLoc)) {
@@ -824,8 +824,14 @@ void Sema_reportStatementExpression(Sema *s, SMLoc lparenLoc, SMLoc lbraceLoc) {
 
 QualType Sema_actOnTypeofExpr(Sema *s, Expr *e, SMLoc lparenLoc) {
   QualType none = {NULL, 0};
+  if (!e)
+    return none;
+  if (Expr_refersToBitField(e)) {
+    SourceMgr_reportError(s->sm, lparenLoc, "invalid application of 'typeof' to bit-field");
+    return none;
+  }
   // As in Clang, no type whatever part of the expression the error is in.
-  if (!e || Expr_hasFlag(e, EXPR_FLAG_HAS_ERROR))
+  if (Expr_hasFlag(e, EXPR_FLAG_HAS_ERROR))
     return none;
   const Expr *ovl = Sema_overloadPlaceholder(e);
   if (ovl) {
@@ -835,10 +841,6 @@ QualType Sema_actOnTypeofExpr(Sema *s, Expr *e, SMLoc lparenLoc) {
   const Expr *ref = Expr_ignoreParens(e);
   if (ref->kind == EXPR_DECL_REF && Sema_builtinMustBeCalled(ref->u.declRef.decl)) {
     SourceMgr_reportError(s->sm, lparenLoc, "builtin functions must be directly called");
-    return none;
-  }
-  if (Expr_refersToBitField(e)) {
-    SourceMgr_reportError(s->sm, lparenLoc, "invalid application of 'typeof' to bit-field");
     return none;
   }
   StringBuffer text;

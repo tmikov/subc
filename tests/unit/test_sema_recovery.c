@@ -18,7 +18,8 @@
 /// The declarations before each expression; the error is that of `bad`.
 #define PRELUDE                                                                      \
   "struct S { int a; int b[3]; } s; int i, x2, arr[3]; int f1(int); int bad[nope]; " \
-  "__builtin_va_list ap; char c; double d; int *p; struct S *ps; _Atomic int ai; "
+  "__builtin_va_list ap; char c; double d; int *p; struct S *ps; _Atomic int ai; "   \
+  "extern const int ci; "
 
 /// The diagnostic of the prelude.
 #define PRELUDE_DIAGS "error 1:74 use of undeclared identifier 'nope'"
@@ -126,6 +127,16 @@ static void testNodes(void) {
        NULL,
        UNCHECKED,
        "(p = <recovery-expr>())[<recovery-expr>()]"},
+      {"i[bad][1]", EXPR_SUBSCRIPT, NULL, UNCHECKED, "i[<recovery-expr>()][1]"},
+      {"(bad, (int[]){bad})->a",
+       EXPR_MEMBER,
+       NULL,
+       UNCHECKED,
+       "(<recovery-expr>() , (int[]){<recovery-expr>()})->a"},
+      {"-bad[1]", EXPR_UNARY, NULL, UNCHECKED, "-<recovery-expr>()[1]"},
+      {"__extension__ i[bad]", EXPR_UNARY, NULL, UNCHECKED, "__extension__ i[<recovery-expr>()]"},
+      {"-(bad, ci)", EXPR_UNARY, "const int", UNCHECKED, "-(<recovery-expr>() , ci)"},
+      {"*(c = bad)", EXPR_UNARY, NULL, UNCHECKED, "*(c = <recovery-expr>())"},
       {"&(ps = bad)->a", EXPR_UNARY, NULL, UNCHECKED, "&(ps = <recovery-expr>())->a"},
       {"*(p = bad)", EXPR_UNARY, NULL, UNCHECKED, "*(p = <recovery-expr>())"},
       {"_Generic((i = bad), double: 1)",

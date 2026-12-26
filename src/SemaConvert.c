@@ -129,6 +129,9 @@ Expr *Sema_usualUnaryConversion(Sema *s, Expr *e) {
   QualType promoted = bf && bf->bitWidth > 0
       ? TypeTable_promoteBitField(s->types, t, (unsigned)bf->bitWidth)
       : TypeTable_promote(s->types, t);
+  // One that needs no promotion has none in Clang, whatever its qualifiers: it stays unchecked.
+  if (Expr_isUnchecked(e) && QualType_isSame(t, promoted))
+    return e;
   return Sema_implicitCast(s, e, promoted, CAST_INTEGRAL);
 }
 

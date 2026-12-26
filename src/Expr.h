@@ -487,7 +487,8 @@ typedef struct Expr {
       struct Expr *lhs;
       /// The operand in the brackets, converted.
       struct Expr *rhs;
-      /// Whether the pointer is \c rhs (`i[a]`).
+      /// Whether the pointer is \c rhs (`i[a]`): as in Clang, whenever \c rhs is no integer, so
+      /// that after an error (see Expr_isUnchecked()) it may be no pointer either (`bad[bad]`).
       bool swapped;
       /// The `]`.
       SMLoc rbracketLoc;
