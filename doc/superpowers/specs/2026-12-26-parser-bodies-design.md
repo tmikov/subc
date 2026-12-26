@@ -78,12 +78,12 @@ document or where the code makes it.
 ### The statement tree
 
 A `Stmt` is a node like `Expr`: a kind, a source range, and the room its kind needs. The kinds are
-Clang's: compound, declaration, expression, null, `if`, `switch`, `case`, `default`, `while`,
-`do`, `for`, label, `goto`, computed `goto`, `break`, `continue`, `return`, inline assembly. An
-expression statement is its expression. Labels, `case` and `default` hold the statement they are
-on. Resolved in the tree, so that nobody searches for them again: the label of a `goto`, the
-`switch` of a `case` with the constant converted to the promoted type of its condition, the
-statement a `break` or `continue` leaves.
+Clang's: compound, declaration, expression, null, `if`, `switch`, `case`, `default`, `while`, `do`,
+`for`, label, `goto`, computed `goto`, `break`, `continue`, `return`, inline assembly, and a
+statement with attributes. An expression statement is its expression. Labels, `case` and `default`
+hold the statement they are on. Resolved in the tree, so that nobody searches for them again: the
+label of a `goto`, the `switch` of a `case` with the constant converted to the promoted type of its
+condition, the statement a `break` or `continue` leaves.
 
 Conversions are expression nodes, as everywhere: of a `return` value to the function's type, of a
 condition to a value, of the operand of `switch` after its promotion.
@@ -94,24 +94,29 @@ it: a constant for static storage, any expression for automatic storage.
 
 ### Memory
 
-Each function's body is allocated in an arena of its own. The owner of the compilation can give it
-back as soon as it has used the body, and everything else stays valid. What outlives a body, or
-can be reached from what does, is in the compilation's arena:
+Each function's body has an arena of its own, which holds its statements, their expressions and the
+initializers of its automatic objects. The owner of the compilation can give it back as soon as it
+has used the body, and everything else stays valid. Everything else is in the compilation's arena:
 
-- declarations with linkage made in a block, since later declarations of the same function or
-  object are checked against them (measured: Clang reports `void f(void) { extern int x; } float
-  x;`), and local objects with static storage, with their initializers;
-- types, and so the expressions a type holds: the bound of a variable length array and the operand
-  of `typeof`. The expressions in the brackets of a declarator and in `typeof` are therefore built
-  in the compilation's arena from the start; nothing is moved or copied later;
-- local tags and typedef names, which types name.
+- **every declaration of a block, and every label.** Some are needed later for themselves: those
+  with linkage (measured: Clang reports `void f(void) { extern int x; } float x;`), static
+  objects, tags and typedef names. The others can be reached from what stays: the bound in
+  `extern void g(int (*)[n]);` names the local `n`, the initializer in `static void *t[] = {&&a};`
+  a label. When a body is given back, its automatic objects lose their initializers and its labels
+  their statements;
+- **types,** and so the expressions a type holds: the bound of a variable length array and the
+  operand of `typeof`, a statement expression in it included;
+- **the initializers of static objects.**
+
+So the arena of an expression is known before it is parsed, from the declarator, the `typeof` or
+the storage class it belongs to, and nothing is moved or copied later.
 
 The driver gives each body back when its function is finished, unless a dump of the bodies was
 asked for. So the rule is exercised by every test, and the sanitizer builds check it.
 
 ### Recovery
 
-An expression with an error becomes a node, as Clang's RecoveryExpr: it holds the operands that
+An expression that breaks a rule becomes a node, as Clang's RecoveryExpr: it holds the operands that
 were parsed, and has the type if Clang knows it (that of a call whose arguments are wrong), else
 no known type. What uses it is not checked where that would need the type, and it carries the mark
 "contains an error" upwards. So `int u = undeclared; u + 1;` declares a valid `u`, and the errors
@@ -123,8 +128,15 @@ stage 1's tests. It closes dz 01a29be4-99ea and 01a29ce1-c164.
 A constant that contains an error has no value and is not reported again. A function whose body has
 an error keeps its tree, marked; a code generator never sees one, as the compilation has failed.
 
-Statements recover as Clang's parser does: a missing `;` is reported and the statement goes on; an
-error that leaves no statement skips to the `;` or the closing brace of its block.
+A syntax error inside an expression leaves no expression, and what follows is skipped as Clang
+skips it: after `(1 = 2;` Clang still reports the missing `)`, after `(1 + ;` only `expected
+expression`. Statements recover as Clang's parser does: a missing `;` is reported and the
+statement goes on; an error that leaves no statement skips to the `;` or the closing brace of its
+block.
+
+One deviation: where Clang gives up the rest of a function or of the file and subc does not today,
+subc stays as it is. After `int b[] = { [1 + };` Clang reports a missing `}` at the end of the file
+and nothing of what is between; subc goes on with the next declaration.
 
 ### Declarations in blocks
 
@@ -137,11 +149,21 @@ scope:
 - **Linkage** (6.2.2p4 to p7): a local `extern` takes the linkage of a visible declaration, and is
   linked to the entity's other declarations, those of scopes already closed included.
 - **Variably modified types** become real: a bound that is not constant makes a variable length
-  array, evaluated where the declaration is reached; the errors of 6.7.6.2 (static storage,
-  linkage, an initializer). Folding a bound to a constant stays what Clang does at file scope only.
+  array, evaluated where the declaration is reached. Where one is not allowed, Clang folds a bound
+  it can compute, with the warning it gives at file scope, and so does subc. After
+  `const int n = 3;` the arrays of `static int a[n];`, `extern int b[n];`, `int c[n] = {1};` and a
+  member `int m[n];` have three elements, while `int q[n];` is of variable length and
+  `typedef int T[n]; static T t;` an error. What cannot be folded gets the errors of 6.7.6.2.
 - **`__func__`,** `__FUNCTION__` and `__PRETTY_FUNCTION__`, as in Clang.
 - **K&R definitions:** the declaration list gives the parameters their types, those not listed are
-  `int` with Clang's diagnostic, and calls are checked as for a function without a prototype.
+  `int` with Clang's diagnostic. The function's type has no prototype, but as in Clang its calls
+  are checked against the definition's parameters: after `int k(a) float a; {...}` the 1 of `k(1)`
+  is converted to `double`, and a wrong number of arguments is a warning.
+- **Attributes** that change what a body means are in the tree. `cleanup` belongs to the object
+  and names its function. `warn_unused_result`, `pure` and `const` are kept with a function, for
+  the warnings about unused results; `fallthrough` is on its statement. The first two and the last
+  are dropped silently today. One that changes the code and is not implemented (`musttail`) is an
+  error, as in stage 1. The plan goes through the whole table of attributes for bodies.
 - **Expressions** learn that they are evaluated: an automatic compound literal, reads of objects
   that are no constants, side effects. Every place that says "file scope" today is looked at.
 
@@ -149,14 +171,16 @@ scope:
 
 At the closing brace, by walks over the tree:
 
-- **Labels:** used but not defined (an error), defined twice.
-- **Jumps** into the scope of an object with a variably modified type, by `goto`, `case` or
-  computed `goto`, with Clang's notes; into a statement expression.
+- **Labels** used but not defined (one defined twice is reported where it is defined again).
+- **Jumps** into the scope of an object with a variably modified type or with `cleanup`, by `goto`,
+  `case` or computed `goto`, with Clang's notes; into a statement expression.
 - **What can be reached.** Two answers need it: whether control reaches the end of the function (a
   missing `return`, a `noreturn` function that returns), and the warnings that Clang withholds
   where code cannot run (measured: none for `if (0) x = x << 40;`, nor after a `return`, nor after
   a call of a `noreturn` function; given again after a label that a reachable `goto` names). Sema
-  keeps those warnings with the statement they are in until the walk decides. The walk covers
+  keeps those warnings with the statement they are in until the walk decides. Once the translation
+  unit has an error, Clang does no analysis: it gives those warnings unconditionally and no
+  warning of a missing `return`, and so does subc. The walk covers
   constant conditions, `&&`, `||`, `?:`, loops without an end, `switch`, `noreturn` calls, and
   `goto` by repeating until nothing changes. It must give Clang's answers; Clang's come from its
   graph, so generated functions are compared with Clang.
@@ -203,7 +227,7 @@ and subc's, and compares each function defined in it:
 - compared: the kind of every node, its type as written and its canonical type, its value
   category, the kind of each conversion, the operator, the name and the declaration referred to,
   the values of literals and of `case` constants, the initializers, the declarations in blocks
-  with their storage;
+  with their storage, and the attributes that change what a body means;
 - not compared: source positions (the tests of diagnostics cover them) and Clang's marks for its
   own use;
 - a difference that is meant (subc follows C11 or GCC on purpose) is a rule in the script, with
