@@ -5,6 +5,15 @@
 /// What the parts of the parser share: the token layer, brackets and skipping (Parser.c), and
 /// the entry points of declarations (ParseDecl.c) and expressions (ParseExpr.c) that the others
 /// call. Not part of the parser's interface.
+///
+/// After an error the parser does what Clang's does, by what the error leaves (see SemaExpr.h).
+/// An expression, maybe one with an error in it (EXPR_ERROR_MARKS): the parse goes on as after any
+/// other, a missing bracket is reported, a declaration is initialized. NULL, nothing: the error was
+/// reported, and whoever asked for the expression skips to where Clang goes on, its own closing
+/// bracket, a comma or the end of the declaration, and reports no missing bracket. No state of the
+/// parser says that an expression failed. Two deviations: where Clang then gives up the rest of the
+/// file (nothing is left inside a bracket that stays open), the parse goes on with the next
+/// declaration; and an undeclared identifier is reported where it stands.
 
 #include "Parser.h"
 #include "SemaExpr.h"

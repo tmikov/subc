@@ -12,6 +12,13 @@
 ///
 /// A node is allocated with the room its kind needs and no more (see Expr_create()), so only the
 /// member of Expr::u that belongs to its kind may be touched.
+///
+/// A tree may hold an error, already reported: EXPR_RECOVERY stands for the expression that has it,
+/// and three marks (EXPR_ERROR_MARKS in Expr::flags) say of every node above what depends on it:
+/// its type, so that the operators over it are not checked (EXPR_FLAG_UNCHECKED), its value, so
+/// that it is no constant and nobody says so (EXPR_FLAG_VALUE_UNKNOWN), or maybe neither
+/// (EXPR_FLAG_HAS_ERROR). Whatever reads the value of a tree must ask for them first. An error of
+/// which nothing is left makes no node: sema returns NULL (see SemaExpr.h).
 
 #include "BumpAlloc.h"
 #include "ConstValue.h"
