@@ -224,12 +224,8 @@ static void warnStringPlus(Sema *s, SMLoc opLoc, const Expr *lhs, const Expr *rh
   }
   if (chr->kind == EXPR_CHAR_LITERAL && isPointer(ref->type)) {
     TypeKind pk = QualType_kind(PointerType_pointee(ref->type));
-    const Target *target = TypeTable_target(s->types);
-    bool charType = pk == TY_CHAR || pk == TY_SCHAR || pk == TY_UCHAR ||
-        QualType_isSame(PointerType_pointee(ref->type), Sema_targetIntType(s, target->wcharType)) ||
-        QualType_isSame(PointerType_pointee(ref->type),
-                        Sema_targetIntType(s, target->char16Type)) ||
-        QualType_isSame(PointerType_pointee(ref->type), Sema_targetIntType(s, target->char32Type));
+    // In C the types of the elements of wide strings are integer types, not character types.
+    bool charType = pk == TY_CHAR || pk == TY_SCHAR || pk == TY_UCHAR;
     if (charType) {
       // A character constant whose value fits a `char` is a `char`, whatever its prefix (in C
       // the types of all of them are integer types, not character types).
