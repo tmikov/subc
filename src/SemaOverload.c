@@ -432,12 +432,15 @@ notViableNote(Sema *s, StringBuffer *out, const Candidate *c, Expr *const *args,
   StringBuffer_append(out, "candidate function not viable: ");
   if (c->failure == FAIL_CONVERSION) {
     const Expr *arg = args[c->badArg];
-    QualType from = arg->type, to = FunctionType_param(fn, c->badArg);
-    // Clang names the type of an atomic object, before its value is read.
-    if (arg->kind == EXPR_IMPLICIT_CAST && arg->u.cast.castKind == CAST_ATOMIC_TO_NON_ATOMIC)
-      from = arg->u.cast.operand->type;
+    // Clang names the type the argument has before it is converted: that of an array, a function,
+    // a qualified or atomic object.
+    const Expr *own = arg;
+    while (own->kind == EXPR_IMPLICIT_CAST)
+      own = own->u.cast.operand;
+    QualType from = own->type, to = FunctionType_param(fn, c->badArg);
     QualType pointee = QualType_kind(from) == TY_POINTER ? PointerType_pointee(from) : from;
-    bool incomplete = QualType_kind(pointee) == TY_VOID || !QualType_isComplete(pointee);
+    TypeKind k = QualType_kind(pointee);
+    bool incomplete = k == TY_VOID || (k != TY_FUNCTION && !QualType_isComplete(pointee));
     StringBuffer_append(
         out,
         incomplete ? "cannot convert argument of incomplete type " : "no known conversion from ");
