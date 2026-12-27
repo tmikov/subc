@@ -21,7 +21,7 @@ Measured 2026-12-27 at 79c9336 against Clang 18.1.3, x86-64 Linux, `-fsyntax-onl
    - `int f(int), cig; int x = f(cih;`: `expected ')'` and its note are subc's only. In a list, `int x[] = {f(cih};`, Clang then gives up the rest of the file (`expected '}'` at its end); subc goes on with the next declaration.
 4. **What it adds:** `struct S { int b[3]; }; int arr[3]; int x = __builtin_offsetof(struct S, b[arrr[0]]);`: after the correction Clang has `1:45: error: initializer element is not a compile-time constant`; without the misspelling neither has it. 01a29ce1-c1d3 is another case in `__builtin_offsetof`.
 
-In the 9614 generated inputs of facts 3 this is 49 (order) and 68 (corrections) of the 321 that differ.
+In the 9614 generated inputs described in doc/superpowers/research/2026-12-26-recovery.md, 3, this is 49 (order) and 63 (corrections) of the 321 that differ.
 
 ## Log
 
