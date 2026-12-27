@@ -23,7 +23,7 @@
 /// that (aligned) allocation instead, and later segments double from there.
 /// Large allocations (>= separateThreshold_) that don't fit in the current segment get their own
 /// segments; the current segment stays in use for later allocations.
-/// No segment reuse - allocation only moves forward in the current segment.
+/// Until BumpAlloc_reset(), allocation only moves forward: no segment is used again.
 /// An initialized allocator always has at least one allocated segment.
 ///
 /// All fields are private.
