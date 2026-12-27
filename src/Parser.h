@@ -103,7 +103,7 @@ typedef struct Parser {
   /// Decl *[]: the parameters of the function declarators being parsed; Ident *[] for the
   /// identifiers of an identifier list being parsed.
   GrowableBuffer params_;
-  /// Expr *[]: the operands of the binary operators being parsed.
+  /// The operands of the binary operators being parsed (ParseExpr.c).
   GrowableBuffer operands_;
   /// The operators being parsed, waiting for their right operands (ParseExpr.c).
   GrowableBuffer operators_;

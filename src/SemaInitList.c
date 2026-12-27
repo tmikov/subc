@@ -384,6 +384,28 @@ static void checkImplicitList(
   --c->depth;
 }
 
+/// \param c The checker.
+/// \param list A nested brace-enclosed list.
+/// \param type The type of the subobject it is for.
+/// \return whether it can be checked (see checkNested()); false after an error.
+static COMPILER_NEVER_INLINE bool isNestedAllowed(InitChecker *c, InitList *list, QualType type) {
+  if (!Sema_isAggregateType(type) && Sema_hasDesignatedInit(list)) {
+    Sema_error(
+        c->s,
+        list->lbrace,
+        "initialization of non-aggregate type %T with a designated initializer list",
+        type);
+    return false;
+  }
+  // The type of an invalid member, which a designator reaches in an element of an array.
+  TypeKind k = QualType_kind(Sema_initializedType(type));
+  if ((k == TY_STRUCT || k == TY_UNION) && !QualType_isComplete(type)) {
+    Sema_errorIncomplete(c->s, list->lbrace, type, "initialization of incomplete type %T", type);
+    return false;
+  }
+  return true;
+}
+
 /// A nested brace-enclosed list for a subobject, checked on its own, as Clang's nested
 /// InitializationSequence checks it: of a type that is not an aggregate, a designator in it is
 /// `initialization of non-aggregate type 'T' with a designated initializer list`; of an incomplete
@@ -395,21 +417,7 @@ static void checkImplicitList(
 /// \param type The type of the subobject.
 /// \return its tree, or NULL after an error.
 static Init *checkNested(InitChecker *c, const InitEntity *ent, InitList *list, QualType type) {
-  if (!Sema_isAggregateType(type) && Sema_hasDesignatedInit(list)) {
-    Sema_error(
-        c->s,
-        list->lbrace,
-        "initialization of non-aggregate type %T with a designated initializer list",
-        type);
-    return NULL;
-  }
-  // The type of an invalid member, which a designator reaches in an element of an array.
-  TypeKind k = QualType_kind(Sema_initializedType(type));
-  if ((k == TY_STRUCT || k == TY_UNION) && !QualType_isComplete(type)) {
-    Sema_errorIncomplete(c->s, list->lbrace, type, "initialization of incomplete type %T", type);
-    return NULL;
-  }
-  if (!InitChecker_enter(c, list->lbrace))
+  if (!isNestedAllowed(c, list, type) || !InitChecker_enter(c, list->lbrace))
     return NULL;
   QualType t = type;
   Init *result = Sema_checkInitList(c->s, ent, list, &t, c->depth, c->range);
