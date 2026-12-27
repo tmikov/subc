@@ -657,6 +657,8 @@ typedef struct ConvItem {
   bool fresh;
   /// For a shared node, the number of places after the first.
   uint64_t repeat;
+  /// For an assignment, whether its left operand was checked: its right one follows.
+  bool lhsDone;
 } ConvItem;
 
 /// What the check of a shared node of an initializer tree reported.
@@ -701,7 +703,7 @@ static void pushItem(ConvStack *st, ConvItem item) {
 /// \param to For a conditional operand, the type it is converted to.
 static void push(ConvStack *st, const Expr *e, SMLoc ctx, QualType to) {
   if (e)
-    pushItem(st, (ConvItem){e, ctx, to, NULL, false, false, 0});
+    pushItem(st, (ConvItem){e, ctx, to, NULL, false, false, 0, false});
 }
 
 /// Push a node of an initializer tree for \p places places that hold it (the elements of a run
@@ -715,7 +717,7 @@ static void pushInit(ConvStack *st, const Init *init, SMLoc ctx, uint64_t places
   if (!init)
     return;
   bool shared = Init_isShared(init);
-  pushItem(st, (ConvItem){NULL, ctx, {NULL, 0}, init, shared, shared, places - 1});
+  pushItem(st, (ConvItem){NULL, ctx, {NULL, 0}, init, shared, shared, places - 1, false});
 }
 
 /// \param st The stack.
@@ -751,7 +753,7 @@ static void analyzeInit(Sema *s, ConvStack *st, ConvItem item) {
       DiagRecorder_begin(&s->recorder, s->cur);
       item.fresh = false;
       pushItem(st, item);
-      pushItem(st, (ConvItem){NULL, item.ctx, {NULL, 0}, n, false, false, 0});
+      pushItem(st, (ConvItem){NULL, item.ctx, {NULL, 0}, n, false, false, 0, false});
     } else {
       ConvSeen *done = BumpAlloc_alloc(s->cur, sizeof(ConvSeen));
       done->ctx = item.ctx;
@@ -820,24 +822,33 @@ static void analyze(Sema *s, ConvStack *st, ConvItem item) {
   SMLoc ctx = item.ctx;
   if (e->kind == EXPR_CONDITIONAL) {
     // Clang's CheckConditionalOperator(): the condition, then each operand converted to the
-    // conditional's type.
-    push(st, e->u.conditional.cond, e->loc, (QualType){NULL, 0});
+    // conditional's type. The condition of GNU `a ?: b` is its first operand too, checked once.
     push(st, e->u.conditional.rhs, ctx, t);
-    push(st, e->u.conditional.lhs ? e->u.conditional.lhs : e->u.conditional.cond, ctx, t);
+    if (e->u.conditional.lhs) {
+      push(st, e->u.conditional.lhs, ctx, t);
+      push(st, e->u.conditional.cond, e->loc, (QualType){NULL, 0});
+    } else {
+      push(st, e->u.conditional.cond, ctx, t);
+    }
     if (QualType_kind(t) == TY_BOOL)
       Sema_warnCondition(s, e);
     return;
   }
-  if (!QualType_isSame(QualType_unqualified(e->type), QualType_unqualified(t)))
+  if (!item.lhsDone && !QualType_isSame(QualType_unqualified(e->type), QualType_unqualified(t)))
     checkImplicitConversion(s, e, t, ctx);
   switch (e->kind) {
   case EXPR_CAST:
     push(st, e->u.cast.operand, ctx, (QualType){NULL, 0});
     return;
   case EXPR_ASSIGN: {
+    if (!item.lhsDone) {
+      item.lhsDone = true;
+      pushItem(st, item);
+      push(st, e->u.assign.lhs, e->loc, (QualType){NULL, 0});
+      return;
+    }
     const RecordMember *bf =
         e->u.assign.op == EXPR_OP_ASSIGN ? Expr_sourceBitField(e->u.assign.lhs) : NULL;
-    push(st, e->u.assign.lhs, e->loc, (QualType){NULL, 0});
     if (bf && checkBitFieldAssignment(s, bf, e->u.assign.rhs, e->loc)) {
       push(st, ignoreParenImpCasts(e->u.assign.rhs), e->loc, (QualType){NULL, 0});
       return;
@@ -861,26 +872,33 @@ static void analyze(Sema *s, ConvStack *st, ConvItem item) {
   case EXPR_BINARY: {
     bool land = e->u.binary.op == EXPR_OP_LAND;
     // A string literal operand of `&&` is the idiom `assert(x && "message")`.
-    if (!(land && ignoreParenImpCasts(e->u.binary.rhs)->kind == EXPR_STRING_LITERAL))
+    bool lhs = !(land && ignoreParenImpCasts(e->u.binary.lhs)->kind == EXPR_STRING_LITERAL);
+    bool rhs = !(land && ignoreParenImpCasts(e->u.binary.rhs)->kind == EXPR_STRING_LITERAL);
+    // Clang checks the operands of a comparison itself, in order; it puts those of the other
+    // operators, subscripts and calls on its stack, and takes the last first.
+    bool inOrder = ExprOp_isComparison(e->u.binary.op);
+    if (inOrder)
       push(st, e->u.binary.rhs, ctx, (QualType){NULL, 0});
-    if (!(land && ignoreParenImpCasts(e->u.binary.lhs)->kind == EXPR_STRING_LITERAL))
+    if (lhs)
       push(st, e->u.binary.lhs, ctx, (QualType){NULL, 0});
+    if (rhs && !inOrder)
+      push(st, e->u.binary.rhs, ctx, (QualType){NULL, 0});
     if (isLogical(e)) {
-      if (!(land && ignoreParenImpCasts(e->u.binary.lhs)->kind == EXPR_STRING_LITERAL))
+      if (lhs)
         checkBoolLike(s, e->u.binary.lhs, ctx);
-      if (!(land && ignoreParenImpCasts(e->u.binary.rhs)->kind == EXPR_STRING_LITERAL))
+      if (rhs)
         checkBoolLike(s, e->u.binary.rhs, ctx);
     }
     break;
   }
   case EXPR_SUBSCRIPT:
-    push(st, e->u.subscript.rhs, ctx, (QualType){NULL, 0});
     push(st, e->u.subscript.lhs, ctx, (QualType){NULL, 0});
+    push(st, e->u.subscript.rhs, ctx, (QualType){NULL, 0});
     break;
   case EXPR_CALL:
-    for (unsigned i = e->u.call.argCount; i-- > 0;)
-      push(st, e->u.call.args[i], ctx, (QualType){NULL, 0});
     push(st, e->u.call.callee, ctx, (QualType){NULL, 0});
+    for (unsigned i = 0; i < e->u.call.argCount; ++i)
+      push(st, e->u.call.args[i], ctx, (QualType){NULL, 0});
     break;
   case EXPR_MEMBER:
     push(st, e->u.member.base, ctx, (QualType){NULL, 0});
