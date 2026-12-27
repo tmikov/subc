@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 test_filecheck_runner.py - tests of utils/run-filecheck-tests.py: what happens to the processes
-of a test that is stopped, and to a test whose subc ends as it never should.
+of a test that ends or is stopped, and to a test whose subc ends as it never should.
 
 Each case runs the runner on tests of its own, in a temporary directory. The RUN lines start
 processes that would sleep for minutes and write their process ids to files, or a fake subc, a
@@ -31,10 +31,12 @@ SLEEP = ("// RUN: sh -c 'echo $$ > %S/{name}.1.tmp; mv %S/{name}.1.tmp %S/{name}
          "sleep 300; true' | sh -c 'echo $$ > %S/{name}.2.tmp; mv %S/{name}.2.tmp "
          "%S/{name}.2.pid; exec sleep 300'\n")
 
-# A RUN line whose shell ends at once, and leaves a child that has its output open.
-LEFT = ("// RUN: echo $$ > %S/{name}.1.tmp; mv %S/{name}.1.tmp %S/{name}.1.pid; "
-        "sh -c 'echo $$ > %S/{name}.2.tmp; mv %S/{name}.2.tmp %S/{name}.2.pid; "
-        "exec sleep 300' & echo hi\n")
+# The start of a RUN line that leaves a child running, and waits until it runs: {before} is what the
+# child does first, {redirect} what becomes of its output.
+CHILD = ("// RUN: sh -c '{before}echo $$ > %S/{name}.1.tmp; mv %S/{name}.1.tmp %S/{name}.1.pid; "
+         "while :; do sleep 1; done' {redirect} & "
+         "while ! test -e %S/{name}.1.pid; do sleep 0.02; done; ")
+NO_OUTPUT = "</dev/null >/dev/null 2>&1"
 
 # The fake subc: it writes an error that the tests expect and ends as its first argument says. As
 # a sanitizer does, it takes a status from the options in the environment, the last one given.
@@ -161,23 +163,20 @@ def case_timeout_stops_all_processes():
             check_all_gone(tmp, 2)
 
 
-def interrupt(sig, jobs, line=SLEEP, shells_end=False):
-    """Interrupt the runner with a signal while tests of the RUN line `line` run, and their shells
-    too unless shells_end: they end, those that wait never start, and nothing is reported as a
+def interrupt(sig, jobs, line=SLEEP, count=2):
+    """Interrupt the runner with a signal while tests of the RUN line `line` run, each of which
+    writes count process ids: they end, those that wait never start, and nothing is reported as a
     result."""
     with tempfile.TemporaryDirectory() as tmp:
         for i in range(5):
             write_test(tmp, f"slow{i}", line.format(name=f"slow{i}"))
-        started = 2 * jobs
+        started = count * jobs
         # A session of its own, as the processes of the runner must end though the signal
         # reaches the runner alone.
         with subprocess.Popen(command(tmp, "-j", str(jobs)), stdout=subprocess.PIPE,
                               stderr=subprocess.STDOUT, encoding="utf-8",
                               start_new_session=True) as p:
             check(wait_until(lambda: len(pids(tmp)) == started), "the tests start")
-            if shells_end:
-                check(wait_until(lambda: sum(map(is_running, pids(tmp))) == jobs),
-                      "the shells end")
             p.send_signal(sig)
             try:
                 out, _ = p.communicate(timeout=20)
@@ -212,11 +211,53 @@ def run(tmp, *args, env=None):
                           env=dict(os.environ, **(env or {})), check=False)
 
 
-def case_shell_has_ended():
-    """What a shell that has ended left running is stopped, whatever the signal."""
-    for sig in (signal.SIGINT, signal.SIGTERM):
-        for jobs in (1, 3):
-            interrupt(sig, jobs, LEFT, shells_end=True)
+def case_child_left_behind():
+    """What a RUN line leaves running when it ends is stopped, whatever it does about its output
+    and about signals, and the test passes."""
+    for jobs in ("1", "3"):
+        with tempfile.TemporaryDirectory() as tmp:
+            for name, before, redirect in (("quiet", "", NO_OUTPUT), ("open", "", ""),
+                                           ("deaf", "trap \"\" TERM HUP INT; ", NO_OUTPUT)):
+                write_test(tmp, name,
+                           CHILD.format(name=name, before=before, redirect=redirect) + "echo hi\n")
+            p = run(tmp, "-j", jobs, "--timeout", "20")
+            check("Passed:              3" in p.stdout, f"-j {jobs}: passed: {p.stdout}")
+            check("illed" not in p.stdout and "erminated" not in p.stdout, "nothing is said of it")
+            check_all_gone(tmp, 3)
+
+
+def case_child_when_stopped():
+    """A child without output ends with its test, out of time or interrupted."""
+    line = CHILD.format(name="{name}", before="", redirect=NO_OUTPUT) + "sleep 300\n"
+    for jobs in (1, 3):
+        with tempfile.TemporaryDirectory() as tmp:
+            write_test(tmp, "slow", line.format(name="slow"))
+            p = run(tmp, "-j", str(jobs), "--timeout", "2")
+            check("Test timed out after 2 seconds" in p.stdout, f"-j {jobs}: out of time")
+            check_all_gone(tmp, 1)
+        for sig in (signal.SIGINT, signal.SIGTERM):
+            interrupt(sig, jobs, line, 1)
+
+
+def case_status_of_a_line():
+    """The status of a RUN line is that of its last command or its `exit`, a failure in a pipeline
+    counts, and its output is what its commands write."""
+    lines = {"exit 0; false": 0, "exit 3; true": 3, "false | true": 1, "true | true": 0,
+             "(exit 5)": 5, "kill -9 $$": -9, "exec sh -c 'exit 4'": 4, "if": 2,
+             "false; true": 0, "sh -c 'kill -9 $$'": 137, "echo a-word; false": 1,
+             "x=$(exit 6)": 6, "trap 'exit 7' EXIT; true": 7}
+    for jobs in ("1", "4"):
+        with tempfile.TemporaryDirectory() as tmp:
+            for i, line in enumerate(lines):
+                write_test(tmp, f"line{i:02}", f"// RUN: {line}\n")
+            p = run(tmp, "-j", jobs, "--output-on-failure")
+            for i, (line, status) in enumerate(lines.items()):
+                part = p.stdout.partition(f"  line{i:02}.check.c\n")[2].partition("  line")[0]
+                if status == 0:
+                    check(not part, f"`{line}` passes: {part}")
+                else:
+                    check(f"Command failed with exit code {status}\n" in part, f"`{line}`: {part}")
+            check("    a-word\n" in p.stdout, "the output is in the report")
 
 
 def fake_build(tmp):

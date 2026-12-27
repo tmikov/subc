@@ -9,7 +9,8 @@ A test passes if each of its RUN lines, a bash command, ends with the status 0, 
 that they started by the name %subc ended with a status that subc has. For the latter %subc is a
 small script that runs subc and records any other end: most RUN lines hide the status of subc, as
 they expect errors. An XFAIL does not cover such an end. A RUN line must read all that subc writes
-(`| grep error | sed -n 1p`, not `| grep -m 1 error`), as SIGPIPE is one too.
+(`| grep error | sed -n 1p`, not `| grep -m 1 error`), as SIGPIPE is one too. What a RUN line
+leaves running when its shell ends is killed.
 
 In a RUN line %subc is the compiler, %bin the directory of the compiler itself (for a test of how it
 is started), %filecheck utils/file-check.py, %s the test file, %S its directory as an absolute
@@ -105,8 +106,12 @@ class RunningProcesses:
         self.running_ = set()  # the shells, each the leader of its group
         self.stopped_ = False  # whether nothing may be started any more
 
-    def run(self, cmd: str, env: Dict[str, str], timeout: float) -> subprocess.CompletedProcess:
-        """Run cmd in a shell in the environment env and return its status and output.
+    def run(self, cmd: str, env: Dict[str, str], timeout: float,
+            status_path: str) -> subprocess.CompletedProcess:
+        """Run cmd in a shell in the environment env and return its status and output. When the
+        shell ends, so does the whole group, by a signal that nothing can ignore: the shell sends
+        it, being still there, so that the id of the group is no other's. It writes its status to
+        the file status_path first.
 
         If it takes more than timeout seconds, or anything else goes wrong, the whole group is
         killed and the exception raised (subprocess.TimeoutExpired). Not for the thread that
@@ -114,10 +119,11 @@ class RunningProcesses:
         with self.lock_:
             if self.stopped_:
                 raise RuntimeError("the runner is ending")
+        at_exit = f'echo $? >{shlex.quote(status_path)}; kill -KILL 0'
         # A session of its own, which is a group too. Nothing in it can wait for the terminal,
         # nor does Ctrl-C there reach it.
         proc = subprocess.Popen(
-            cmd,
+            f'trap {shlex.quote(at_exit)} EXIT; {cmd}',
             shell=True,
             executable='/bin/bash',  # Ensure we use bash for pipefail
             env=env,
@@ -132,7 +138,13 @@ class RunningProcesses:
                 if self.stopped_:  # since the shell was started
                     self.kill_group_(proc)
             stdout, stderr = proc.communicate(timeout=timeout)
-            return subprocess.CompletedProcess(cmd, proc.returncode, stdout, stderr)
+            status = proc.returncode
+            # There is no file if the shell was killed or became another program.
+            if status == -signal.SIGKILL and os.path.exists(status_path):
+                with open(status_path) as f:
+                    status = int(f.read())
+                os.unlink(status_path)
+            return subprocess.CompletedProcess(cmd, status, stdout, stderr)
         except BaseException:
             self.kill_group_(proc)
             proc.stdout.close()
@@ -285,7 +297,8 @@ class FileCheckTest:
         try:
             # With pipefail a pipeline fails if any command in it does. The shell handles '!' for
             # expecting failure, so only the final status counts.
-            result = processes.run(f"set -o pipefail; {cmd}", env, timeout)
+            result = processes.run(f"set -o pipefail; {cmd}", env, timeout,
+                                   os.path.join(directory, 'status'))
         except subprocess.TimeoutExpired:
             return f"Test timed out after {timeout:g} seconds", ""
         except Exception as e:
