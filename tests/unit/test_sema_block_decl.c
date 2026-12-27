@@ -121,10 +121,7 @@ static void testLinked(void) {
   TEST_ASSERT(!seen.decls[2]->ident->linked, "an object without linkage is not remembered");
   ParserFixture_done(&seen.f);
 
-  parse(
-      &seen,
-      "void f(void) { extern int x; } extern int x; void g(void) { float y = x; }",
-      "");
+  parse(&seen, "void f(void) { extern int x; } extern int x; void g(void) { float y = x; }", "");
   Decl *d = fileDecl(&seen, 1);
   TEST_ASSERT(d->first == seen.decls[0] && d->prev == d->first, "at file scope too");
   TEST_ASSERT(ParserFixture_lookup(&seen.f, "x") == d, "that one is visible");
@@ -152,7 +149,7 @@ static void testCompositeTypes(void) {
   ParserFixture_expectType(&seen.f, "a", "int[]");
   ParserFixture_done(&seen.f);
 
-#define NO_PROTOTYPE \
+#define NO_PROTOTYPE                                                                               \
   "warning 1:5 a function declaration without a prototype is deprecated in all versions of C and " \
   "is treated as a zero-parameter prototype in C23, conflicting with a subsequent declaration / "
   parse(
@@ -241,6 +238,23 @@ static void testFunctionsApart(void) {
   TEST_PASS();
 }
 
+/// An initializer in the arena of the body goes with it; one that an object with static storage
+/// duration or of a constant type has stays, as what reads it may outlive the body.
+static void testReleasedInitializers(void) {
+  Seen seen;
+  parse(
+      &seen,
+      "void f(int a) { int x = a; static int y = 1; const int z = 2; { int w[] = {a, a}; } }",
+      "");
+  TEST_ASSERT(seen.count == 4, "four declarations");
+  TEST_ASSERT(!seen.decls[0]->u.var.init, "an automatic object");
+  TEST_ASSERT(seen.decls[1]->u.var.init, "a static one");
+  TEST_ASSERT(seen.decls[2]->u.var.init, "a constant one");
+  TEST_ASSERT(!seen.decls[3]->u.var.init, "an array in a block inside");
+  ParserFixture_done(&seen.f);
+  TEST_PASS();
+}
+
 /// Where a function is declared implicitly.
 static void testImplicitFunctions(void) {
   Seen seen;
@@ -308,6 +322,7 @@ int test_sema_block_decl_main(void) {
   testCompositeTypes();
   testStorage();
   testFunctionsApart();
+  testReleasedInitializers();
   testImplicitFunctions();
   testManyDeclarations();
   return 0;

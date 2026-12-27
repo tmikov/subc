@@ -6,6 +6,7 @@
 /// the redeclarations of library functions with another type.
 
 #include "SemaExprInternal.h"
+#include "SemaRedeclInternal.h"
 
 #include "StringBuffer.h"
 #include "xmalloc.h"
@@ -381,8 +382,8 @@ bool Sema_checkBuiltinRedeclaration(Sema *s, Decl *d) {
     return false;
   }
   QualType t = entryType(s, index);
-  // One with the attribute `overloadable` is another function than the builtin.
-  if (d->overloadable || QualType_compatible(d->type, t))
+  // One with the attribute `overloadable` and other parameters is another function.
+  if ((d->overloadable && !Sema_isSameOverload(d->type, t)) || QualType_compatible(d->type, t))
     return true;
   if (strchr(kTable[index].attrs, 'f')) {
     Sema_warning(

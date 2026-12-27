@@ -105,4 +105,11 @@ void Sema_redeclareFunction(Sema *s, Decl *d, Decl *old, bool merge);
 /// \param merge Whether \p head was visible (see Sema_redeclareFunction()).
 void Sema_declareOverload(Sema *s, Decl *d, Decl *head, bool merge);
 
+/// \param a A function type.
+/// \param b Another.
+/// \return whether two functions of these types are one overload (Clang's IsOverload(), false,
+///   in C): either has no prototype, or their parameters are the same in number and types and
+///   both or neither are variadic. The return types do not count.
+bool Sema_isSameOverload(QualType a, QualType b);
+
 #endif // SEMAREDECLINTERNAL_H

@@ -129,12 +129,7 @@ static bool sameParamType(QualType a, QualType b) {
   return QualType_isSame(QualType_unqualified(a), QualType_unqualified(b));
 }
 
-/// \param a A function type.
-/// \param b Another.
-/// \return whether two functions of these types are one overload (Clang's IsOverload(), false,
-///   in C): either has no prototype, or their parameters are the same in number and types and
-///   both or neither are variadic. The return types do not count.
-static bool sameOverload(QualType a, QualType b) {
+bool Sema_isSameOverload(QualType a, QualType b) {
   if (!FunctionType_isPrototyped(a) || !FunctionType_isPrototyped(b))
     return true;
   size_t count = FunctionType_paramCount(a);
@@ -157,7 +152,7 @@ void Sema_declareOverload(Sema *s, Decl *d, Decl *head, bool merge) {
   for (Decl *p = closed ? NULL : head; p; p = Scope_shadowedInScope(p)) {
     if (p->kind != DECL_FUNCTION || p->replaced || p->first->invalid != onlyInvalid)
       continue;
-    if (sameOverload(p->type, d->type)) {
+    if (Sema_isSameOverload(p->type, d->type)) {
       Sema_redeclareFunction(s, d, p, merge);
       return;
     }
@@ -172,7 +167,7 @@ void Sema_declareOverload(Sema *s, Decl *d, Decl *head, bool merge) {
       Sema_keepConflicting(s, d);
       return;
     }
-    if ((!linked->overloadable && !d->overloadable) || sameOverload(linked->type, d->type)) {
+    if ((!linked->overloadable && !d->overloadable) || Sema_isSameOverload(linked->type, d->type)) {
       Sema_redeclareFunction(s, d, linked, false);
       return;
     }

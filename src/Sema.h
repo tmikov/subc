@@ -294,18 +294,21 @@ static inline bool Sema_isVoidObject(QualType t) {
 /// - in the scope of a function's parameters, a parameter: a name declared there already is
 ///   `redefinition of parameter 'a'` with the note `previous declaration is here`, and the
 ///   parameter becomes unnamed (Decl::ident NULL) and invalid;
-/// - at file scope, an object, a function or a typedef name, with the rules of C11 6.2.2
-///   (linkage), 6.2.7 (composite types) and 6.9 (definitions), and Clang's diagnostics, below.
-///
-/// Declarations in a block are not parsed yet: their branch is to come.
+/// - at file scope and in a block, an object, a function or a typedef name, with the rules of C11
+///   6.2.2 (linkage), 6.2.7 (composite types) and 6.9 (definitions), and Clang's diagnostics,
+///   below.
 ///
 /// Before the call the declaration has its name, ranges, type (resolved), storage class as
 /// written, attributes, parameters for a function, and DEF_FULL for a function with a body or an
 /// object with an initializer. Sema sets DEF_TENTATIVE for an object without `extern` and
-/// without an initializer, and the linkage: internal with `static`; for a redeclaration, that of
-/// the earlier declaration; else external for an object or a function, none for the others.
+/// without an initializer at file scope, DEF_FULL in a block, and the linkage: internal with
+/// `static` at file scope; for a redeclaration, that of the earlier declaration; else external for
+/// an object or a function, but none for an object of a block without `extern`, nor for the others.
 ///
-/// When a declaration of the name is already visible at file scope (the head of its chain):
+/// The earlier declaration is that of the current scope; without one, for a declaration with
+/// linkage in a block, the one with linkage that the scopes around have, that of the builtin of its
+/// name, or the first one of the name in a block that is closed (Ident::linked), whose type is
+/// compared but not taken over. With an earlier declaration:
 /// - of another kind: `redefinition of 'x' as different kind of symbol`;
 /// - typedef names: the underlying types must be the same (alignment aside, see
 ///   QualType_isSame()), else `typedef redefinition with different types ('T1'
@@ -314,7 +317,9 @@ static inline bool Sema_isVoidObject(QualType t) {
 ///   definition or a tentative definition) or `redeclaration of 'x' with a different type: 'T1'
 ///   vs 'T2'`; `static` after a declaration with external linkage is `static declaration of 'x'
 ///   follows non-static declaration`; neither `static` nor `extern` after a first declaration
-///   with `static` is `non-static declaration of 'x' follows static declaration`;
+///   with `static` is `non-static declaration of 'x' follows static declaration`; in a block,
+///   where one of the two has no linkage, `redefinition of 'x'`, `extern declaration of 'x' follows
+///   non-extern declaration` or `non-extern declaration of 'x' follows extern declaration`;
 ///   `_Thread_local` on one but not the other is an error, but the two are linked;
 /// - functions: after an invalid one, the new one is invalid, not linked and not made visible,
 ///   without a diagnostic; `static` after a declaration with external linkage is an error as for
@@ -333,7 +338,8 @@ static inline bool Sema_isVoidObject(QualType t) {
 /// a definition or a tentative definition, a typedef name, an enumeration constant, and every
 /// declaration of another kind) at the earlier declaration's name; no note for an implicit one.
 /// A conflicting declaration is invalid, keeps its own type, is not linked and is not made
-/// visible: the earlier one stays in force; it is kept among the file scope's declarations.
+/// visible if its own scope has the earlier one, which stays in force; at file scope it is kept
+/// among the declarations.
 ///
 /// Otherwise the declaration is linked to the earlier one (Decl::prev, Decl::first), gets the
 /// composite type (TypeTable_composite(), with the later type preferred for an object and the
@@ -366,7 +372,8 @@ static inline bool Sema_isVoidObject(QualType t) {
 ///
 /// \param s The state (must not be NULL).
 /// \param d A named declaration not yet declared (must not be NULL): DECL_ENUM_CONST; in the scope
-///   of the parameters DECL_PARAM; at file scope DECL_VAR, DECL_FUNCTION or DECL_TYPEDEF.
+///   of the parameters DECL_PARAM; at file scope and in a block DECL_VAR, DECL_FUNCTION or
+///   DECL_TYPEDEF.
 /// \return false if \p d is dropped: an enumeration constant that redefines a name, which Clang
 ///   leaves out of its enumeration; it is then not recorded at all. true otherwise.
 bool Sema_declare(Sema *s, Decl *d);
@@ -481,22 +488,25 @@ void Sema_popScope(Sema *s);
 // ---------------------------------------------------------------------------------------------
 // Declarations (SemaDecl.c)
 
-/// Make the declaration of a named declarator at file scope and declare it (see
+/// Make the declaration of a named declarator at file scope or in a block and declare it (see
 /// Sema_declare()): a typedef name with `typedef`, a function if its type is a function type,
 /// else an object. Each kind checks its specifiers as Clang does, in Clang's order, dropping
 /// those C11 does not allow:
 /// - a typedef name: `_Noreturn` and `inline` (`'X' can only appear on functions`), `_Alignas`
 ///   (`'_Alignas' attribute only applies to variables and fields`, at each);
 /// - a function: `auto` or `register` (`illegal storage class on function`, invalid),
-///   `_Thread_local` (`'_Thread_local' is only allowed on variable declarations`), `_Alignas`;
+///   `_Thread_local` (`'_Thread_local' is only allowed on variable declarations`), `_Alignas`; in a
+///   block `static` (C11 6.7.1p7);
 ///   for `main`, as Clang's CheckMain(): `static` (a warning), `inline` (an error), `_Noreturn` (an
 ///   extension warning with the note `remove '_Noreturn'`), a return type other than `int`
 ///   (`'main' must return 'int'`), its parameters (`...`, more than 3, 4 on the macOS targets,
 ///   each of the wrong type, one alone), each error making it invalid;
-/// - an object: `_Noreturn`, `auto` or `register` (`illegal storage class on file-scoped
-///   variable` at the name, invalid), `inline`, `_Alignas` with `register`.
+/// - an object: `_Noreturn`, `inline`, `_Alignas` with `register`; at file scope `auto` or
+///   `register` (`illegal storage class on file-scoped variable` at the name, invalid); in a block
+///   `_Thread_local` without `static` or `extern` (C11 6.7.1p3).
 ///
-/// A variably modified type, which C11 forbids at file scope, is folded (see
+/// A variably modified type is not supported yet in a block, but where C11 forbids it, as at file
+/// scope: on an object with linkage or an array that is `static`. It is folded there (see
 /// Sema_foldVariablyModified()) with Clang's warning `variable length array folded to constant
 /// array as an extension` at the name; when it cannot be folded, the declaration is invalid
 /// and keeps its type, with Clang's error at the name: `variable length array declaration not
@@ -528,7 +538,7 @@ void Sema_popScope(Sema *s);
 /// an object or a function. Once declared, an `overloadable` function whose type has no
 /// prototype is `'overloadable' function 'f' must have a prototype`, and loses the attribute.
 ///
-/// \param s The state, with only the file scope open (must not be NULL).
+/// \param s The state, at file scope or in a block (must not be NULL).
 /// \param ds The specifiers, finished (must not be NULL).
 /// \param d The declarator, named (must not be NULL).
 /// \param def DEF_FULL for a function definition, DEF_NONE otherwise.
@@ -566,21 +576,24 @@ void Sema_actOnNoDeclarators(Sema *s, const DeclSpec *ds);
 /// An initializer after the declarator of \p decl, parsed after the declaration was made (its
 /// name is in scope in it), as Clang's AddInitializerToDecl() takes it: an invalid declaration
 /// ignores it; a typedef name or a function is `illegal initializer (only variables can be
-/// initialized)` at its name, invalid; an object of incomplete type (but an array of unknown
-/// bound of a complete element type) is `variable has incomplete type 'T'`, invalid; an object
-/// with an earlier definition is `redefinition of 'x'` with the note `previous definition is
-/// here`, invalid. Then the initializer, as Clang's InitializationSequence checks it (see
-/// SemaInit.c): an expression is converted to the object's type (an array takes a string
-/// literal, or a compound literal of its type, which complete an array of unknown bound); a
-/// brace-enclosed list is checked as Clang's InitListChecker checks it (SemaInitList.c), the
-/// array of unknown bound completed. Then Clang's checks of the complete initializer; its warning
+/// initialized)` at its name, invalid; an `extern` object of a block (C11 6.7.9p5) is `declaration
+/// of block scope identifier with linkage cannot have an initializer`, invalid; an object of
+/// incomplete type (but an array of unknown bound of a complete element type) is `variable has
+/// incomplete type 'T'`, invalid; an object with an earlier definition is `redefinition of 'x'`
+/// with the note `previous definition is here`, invalid. Then the initializer, as Clang's
+/// InitializationSequence checks it (see SemaInit.c): an expression is converted to the object's
+/// type (an array takes a string literal, or a compound literal of its type, which complete an
+/// array of unknown bound); a brace-enclosed list is checked as Clang's InitListChecker checks it
+/// (SemaInitList.c), the array of unknown bound completed. Then Clang's checks of the complete
+/// initializer; its warning
 /// `'extern' variable has an initializer` for an object declared `extern`, but not after an error
-/// in the initializer; and its constant initializer (C11 6.7.9p4). The object becomes a definition,
-/// its typed initializer kept (Decl::u.var.init): of an expression that is not converted, or a list
-/// with an error, a recovery expression over it, or over the elements of the list (see
-/// Sema_recoveryExpr()). Decl::initHasError says that there is an error in it. A list that an error
-/// leaves unchecked gives an array of unknown bound one that is not known (ARRAY_BOUND_ERROR); an
-/// object whose type has such a bound takes any initializer as it is written.
+/// in the initializer; and, if it does not have automatic storage duration, its constant
+/// initializer (C11 6.7.9p4). The object becomes a definition, its typed initializer kept
+/// (Decl::u.var.init): of an expression that is not converted, or a list with an error, a recovery
+/// expression over it, or over the elements of the list (see Sema_recoveryExpr()).
+/// Decl::initHasError says that there is an error in it. A list that an error leaves unchecked
+/// gives an array of unknown bound one that is not known (ARRAY_BOUND_ERROR); an object whose type
+/// has such a bound takes any initializer as it is written.
 ///
 /// \param s The state (must not be NULL).
 /// \param decl The declaration just made by Sema_actOnDeclarator() (must not be NULL).
@@ -610,7 +623,10 @@ void Sema_actOnInitializerError(Sema *s, Decl *decl);
 /// with `static` (internal linkage), valid, of an incomplete type that is not an array (C11
 /// 6.9.2p3) is Clang's extension warning on by default `tentative definition of variable with
 /// internal linkage has incomplete non-array type 'T'`, with the note of
-/// Sema_noteIncompleteType(); it stays valid, as GCC accepts it.
+/// Sema_noteIncompleteType(); it stays valid, as GCC accepts it. An object of a block without
+/// `extern` must have a complete type (C11 6.7p7): an array of unknown bound is `definition of
+/// variable with array type needs an explicit size or an initializer`, invalid declarations
+/// included, another type `variable has incomplete type 'T'`; it is then invalid.
 ///
 /// \param s The state (must not be NULL).
 /// \param decl The declaration just made by Sema_actOnDeclarator() (must not be NULL).
