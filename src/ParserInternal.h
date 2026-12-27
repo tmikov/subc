@@ -3,8 +3,8 @@
 
 /// \file ParserInternal.h
 /// What the parts of the parser share: the token layer, brackets and skipping (Parser.c), and
-/// the entry points of declarations (ParseDecl.c) and expressions (ParseExpr.c) that the others
-/// call. Not part of the parser's interface.
+/// the entry points of declarations (ParseDecl.c, ParseDeclarator.c, ParseDeclaration.c) and
+/// expressions (ParseExpr.c) that the others call. Not part of the parser's interface.
 ///
 /// After an error the parser does what Clang's does, by what the error leaves (see SemaExpr.h).
 /// An expression, maybe one with an error in it (EXPR_ERROR_MARKS): the parse goes on as after any
@@ -282,7 +282,12 @@ void Parser_skipMalformedDecl(Parser *p);
 void Parser_skipFunctionBody(Parser *p);
 
 // ---------------------------------------------------------------------------------------------
-// Declarations (ParseDecl.c)
+// Declarations (ParseDecl.c, ParseDeclarator.c, ParseDeclaration.c, ParseExternal.c)
+
+/// \param p The parser.
+/// \param tok A token.
+/// \return whether \p tok is an identifier that names a type here: a typedef name.
+bool Parser_isTypeIdentifier(Parser *p, const CToken *tok);
 
 /// \param p The parser.
 /// \param tok A token.
@@ -322,6 +327,53 @@ void Parser_parseTagSpecifier(Parser *p, DeclSpec *ds, DeclaratorContext context
 /// \return the size of the elements of Parser::frames_: large enough for a ParsedTypeName and
 ///   for what ParseTag.c keeps there.
 size_t Parser_frameSize(void);
+
+/// Parse a declaration or a function definition at file scope (C11 6.7, 6.9.1) and declare each
+/// of its declarators through sema, with Clang's recovery (its ParseDeclGroup()):
+/// - a first declarator without a name gives up the declaration (Parser_skipMalformedDecl());
+/// - GNU attributes follow a function declarator (and a misplaced `_Noreturn`); then any
+///   declarator may have an asm label and GNU attributes (see parseDeclarationAfterDeclarator()),
+///   and a declarator after a comma GNU attributes before it, all its own; after an error in the
+///   asm label of the first declarator, the declaration ends there;
+/// - a function declarator that is followed neither by what ends a declarator nor by the start
+///   of a definition is `expected function body after function declarator`, unless a
+///   declaration specifier follows (a missing `;`): nothing is declared, and the rest is skipped
+///   to the next `;`;
+/// - a comma followed, on the next line, by a token that cannot start a declarator was meant
+///   for a `;`: `expected ';' at end of declaration` at the comma, and the declaration ends;
+/// - once a declarator is invalid (Declarator::invalid, set by the parser or by sema), every later
+///   one of the declaration is left out, as Clang's Declarator keeps its invalid flag from one
+///   declarator to the next; so is every later one after a type specifier reported as an error;
+/// - the `;` is expected as Parser_expectSemi() does, with `expected ';' after top level
+///   declarator`; when it is missing, the parse goes on if a declaration specifier follows, else
+///   the rest of the declaration is skipped (Parser_skipMalformedDecl()).
+///
+/// \param p The parser.
+/// \param leading The GNU attributes before the declaration, moved to its specifiers.
+/// \param leadingRange Where they are written.
+void Parser_parseDeclaration(Parser *p, AttrList *leading, SMRange leadingRange);
+
+/// Parse the rest of a function definition, the current token being the `{` of its body or,
+/// after an identifier list, the start of its declaration list: warn about the attributes after
+/// its declarator (see warnAttributesOnDefinition()), declare it as a definition and skip the
+/// body. A definition with an identifier list (a K&R definition) is reported once as
+/// not supported yet; its declaration list is skipped with the body, and the function is
+/// invalid.
+///
+/// \param p The parser.
+/// \param ds The specifiers.
+/// \param d The declarator, whose first derivation is a function.
+void Parser_parseFunctionDefinition(Parser *p, const DeclSpec *ds, Declarator *d);
+
+/// Expect the `;` that ends a declaration, as Clang's ExpectAndConsumeSemi() does: a `)` or `]`
+/// right before it is `extraneous ')' before ';'` and both are consumed; a `:` or `,` instead of
+/// it, a common typo, is \p message at it, and it is consumed as the `;`; anything else is
+/// \p message at the end of the previous token, and nothing is consumed.
+///
+/// \param p The parser.
+/// \param message The error, without its location.
+/// \return false if the `;` is missing.
+bool Parser_expectSemi(Parser *p, const char *message);
 
 /// Parse `_Static_assert ( constant-expression , string-literal ) ;`, the current token being
 /// `_Static_assert`, at file scope or among the members of a structure or union, as Clang's
@@ -394,6 +446,15 @@ void Parser_beginOperandTypeName(Parser *p, ParsedTypeName *tn);
 /// \param type Receives the type.
 /// \return what it gives; \p type is to be used only if it is TYPE_NAME_VALID.
 TypeNameResult Parser_endTypeName(Parser *p, ParsedTypeName *tn, QualType *type);
+
+/// Parse a type name (C11 6.7.7) and give its type at once (see Parser_beginTypeName()).
+///
+/// \param p The parser.
+/// \param type Receives the type.
+/// \param operand Whether the type name is an operand of its own (see
+///   Parser_beginOperandTypeName()).
+/// \return what it gives.
+TypeNameResult Parser_parseTypeNameResult(Parser *p, QualType *type, bool operand);
 
 /// Drop the derivations of a declarator from the stack.
 ///
