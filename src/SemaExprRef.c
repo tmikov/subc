@@ -392,8 +392,11 @@ static QualType unknownElement(Sema *s, const Expr *lhs, const Expr *rhs) {
   const Expr *base = QualType_isIntegerType(rhs->type) ? lhs
       : QualType_isIntegerType(lhs->type)              ? rhs
                                                        : NULL;
-  if (base && QualType_kind(base->type) == TY_POINTER)
-    return Sema_pointee(s, base->type);
+  if (base && QualType_kind(base->type) == TY_POINTER) {
+    QualType elem = Sema_pointee(s, base->type);
+    if (QualType_hasError(elem))
+      return elem;
+  }
   return TypeTable_unknown(s->types);
 }
 
@@ -476,15 +479,15 @@ static QualType accessThroughAtomic(Sema *s, SMLoc opLoc, QualType type) {
 }
 
 /// \param base The operand of a member access.
-/// \param arrow Whether the operator is `->`: the `.` of a pointer is an error whatever it points
-///   to.
+/// \param arrow Whether the operator is `->`: the `.` of a pointer, atomic or not, is an error
+///   whatever it points to.
 /// \return whether nothing is known of it: it shows no type because of an error, or its type is
 ///   that of a compound literal of an array type that its list, not checked, does not complete
 ///   (Clang takes that type for one that is not known here alone).
 static bool isUnknownBase(const Expr *base, bool arrow) {
   TypeKind k = QualType_kind(base->type);
   if (Sema_typeHasError(base->type))
-    return arrow || k != TY_POINTER;
+    return arrow || QualType_kind(QualType_valueType(base->type)) != TY_POINTER;
   if (!Expr_isUnchecked(base) || k != TY_ARRAY ||
       ArrayType_bound(base->type) != ARRAY_BOUND_UNKNOWN)
     return false;
@@ -597,7 +600,8 @@ findMemberBase(Sema *s, Expr **base, bool *arrow, SMLoc opLoc, SMLoc nameLoc, Qu
       *record = t;
       return true;
     }
-    if (!*arrow && isPointerToRecord(t)) {
+    // As Clang, not if the type of the pointer has an error in it.
+    if (!*arrow && isPointerToRecord(t) && !QualType_hasError((*base)->type)) {
       Sema_error(s, opLoc, "member reference type %T is a pointer; did you mean to use '->'?", t);
       *arrow = true;
       continue;

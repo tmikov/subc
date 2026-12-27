@@ -230,8 +230,9 @@ typedef int *P; P e01[2]; int e02 = e01[0] + s; int e03 = *e01 + s; int e04 = (e
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:44: error: invalid operands to binary expression ('P' (aka 'int *') and 'struct S'){{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:64: error: invalid operands to binary expression ('P' (aka 'int *') and 'struct S'){{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:89: error: invalid operands to binary expression ('P *' (aka 'int **') and 'struct S'){{$}}
-// A parameter whose array has an error in its bound is a pointer of which nothing is checked, but
-// with qualifiers in the brackets it is any other pointer.
+int *gp; int f1(int);
+// A parameter whose array has an error in its bound is a pointer of which nothing is checked. The
+// value read from one with qualifiers in the brackets is any other pointer.
 int p01(int a[(1 = 2)], int b[a], int c[a + s], int d[-a], int e[(a, s)], int f[sizeof(a) + s]);
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:18: error: expression is not assignable{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:91: error: invalid operands to binary expression ('unsigned long' and 'struct S'){{$}}
@@ -242,9 +243,222 @@ int p04(int a[const (1 = 2)], int b[-a], int c[a[0]]); int p05(int a[G], int b[-
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:24: error: expression is not assignable{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:37: error: invalid argument type 'int *' to unary expression{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:70: error: expression is not assignable{{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-238]]:43: note: expanded from macro 'G'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-239]]:43: note: expanded from macro 'G'{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-5]]:80: error: invalid argument type 'int *' to unary expression{{$}}
 typedef int TP[(1 = 2)]; int p06(TP a, int b[-a]); int p07(int a[2][(1 = 2)], int b[a + s]);
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:19: error: expression is not assignable{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:72: error: expression is not assignable{{$}}
+// Operators that convert nothing first: nothing more is said of either.
+int p08(int a[const (1 = 2)], int b[a + s], int c[(1 = 2)], int d[c + s]);
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:24: error: expression is not assignable{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:54: error: expression is not assignable{{$}}
+int p09(int a[const (1 = 2)], int b[s - a], int c[(1 = 2)], int d[s - c]);
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:24: error: expression is not assignable{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:54: error: expression is not assignable{{$}}
+int p10(int a[const (1 = 2)], int b[a == s], int c[(1 = 2)], int d[c == s]);
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:24: error: expression is not assignable{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:55: error: expression is not assignable{{$}}
+int p11(int a[const (1 = 2)], int b[a < s], int c[(1 = 2)], int d[c < s]);
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:24: error: expression is not assignable{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:54: error: expression is not assignable{{$}}
+int p12(int a[const (1 = 2)], int b[a && s], int c[(1 = 2)], int d[c && s]);
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:24: error: expression is not assignable{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:55: error: expression is not assignable{{$}}
+int p13(int a[const (1 = 2)], int b[s || a], int c[(1 = 2)], int d[s || c]);
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:24: error: expression is not assignable{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:55: error: expression is not assignable{{$}}
+int p14(int a[const (1 = 2)], int b[a ? s : 1], int c[(1 = 2)], int d[c ? s : 1]);
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:24: error: expression is not assignable{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:58: error: expression is not assignable{{$}}
+int p15(int a[const (1 = 2)], int b[i ? a : gp], int c[(1 = 2)], int d[i ? c : gp]);
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:24: error: expression is not assignable{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:59: error: expression is not assignable{{$}}
+int p16(int a[const (1 = 2)], int b[(a, s)], int c[(1 = 2)], int d[(c, s)]);
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:24: error: expression is not assignable{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:55: error: expression is not assignable{{$}}
+int p17(int a[const (1 = 2)], int b[a = 1], int c[(1 = 2)], int d[c = 1]);
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:24: error: expression is not assignable{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:54: error: expression is not assignable{{$}}
+int p18(int a[const (1 = 2)], int b[a += s], int c[(1 = 2)], int d[c += s]);
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:24: error: expression is not assignable{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:55: error: expression is not assignable{{$}}
+int p19(int a[const (1 = 2)], int b[i = a], int c[(1 = 2)], int d[i = c]);
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:24: error: expression is not assignable{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:54: error: expression is not assignable{{$}}
+int p20(int a[const (1 = 2)], int b[++a], int c[(1 = 2)], int d[++c]);
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:24: error: expression is not assignable{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:52: error: expression is not assignable{{$}}
+int p21(int a[const (1 = 2)], int b[a--], int c[(1 = 2)], int d[c--]);
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:24: error: expression is not assignable{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:52: error: expression is not assignable{{$}}
+int p22(int a[const (1 = 2)], int b[&a], int c[(1 = 2)], int d[&c]);
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:24: error: expression is not assignable{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:51: error: expression is not assignable{{$}}
+int p23(int a[const (1 = 2)], int b[*&a + s], int c[(1 = 2)], int d[*&c + s]);
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:24: error: expression is not assignable{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:56: error: expression is not assignable{{$}}
+int p24(int a[const (1 = 2)], int b[a->a], int c[(1 = 2)], int d[c->a]);
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:24: error: expression is not assignable{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:53: error: expression is not assignable{{$}}
+int p25(int a[const (1 = 2)], int b[a(1)], int c[(1 = 2)], int d[c(1)]);
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:24: error: expression is not assignable{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:53: error: expression is not assignable{{$}}
+int p26(int a[const (1 = 2)], int b[f1(a)], int c[(1 = 2)], int d[f1(c)]);
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:24: error: expression is not assignable{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:54: error: expression is not assignable{{$}}
+// Operators that read the value first: only that of the unqualified one is not checked.
+int p27(int a[const (1 = 2)], int b[gp[a]], int c[(1 = 2)], int d[gp[c]]);
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:24: error: expression is not assignable{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:39: error: array subscript is not an integer{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:54: error: expression is not assignable{{$}}
+int p28(int a[const (1 = 2)], int b[-a], int c[(1 = 2)], int d[-c]);
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:24: error: expression is not assignable{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:37: error: invalid argument type 'int *' to unary expression{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:51: error: expression is not assignable{{$}}
+int p29(int a[const (1 = 2)], int b[~a], int c[(1 = 2)], int d[~c]);
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:24: error: expression is not assignable{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:37: error: invalid argument type 'int *' to unary expression{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:51: error: expression is not assignable{{$}}
+int p30(int a[const (1 = 2)], int b[+a], int c[(1 = 2)], int d[+c]);
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:24: error: expression is not assignable{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:37: error: invalid argument type 'int *' to unary expression{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:51: error: expression is not assignable{{$}}
+int p31(int a[const (1 = 2)], int b[!a + s], int c[(1 = 2)], int d[!c + s]);
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:24: error: expression is not assignable{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:40: error: invalid operands to binary expression ('int' and 'struct S'){{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:55: error: expression is not assignable{{$}}
+int p32(int a[const (1 = 2)], int b[**a], int c[(1 = 2)], int d[**c]);
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:24: error: expression is not assignable{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:37: error: indirection requires pointer operand ('int' invalid){{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:52: error: expression is not assignable{{$}}
+int p33(int a[const (1 = 2)], int b[*a + s], int c[(1 = 2)], int d[*c + s]);
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:24: error: expression is not assignable{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:40: error: invalid operands to binary expression ('int' and 'struct S'){{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:55: error: expression is not assignable{{$}}
+int p34(int a[const (1 = 2)], int b[&*a + s], int c[(1 = 2)], int d[&*c + s]);
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:24: error: expression is not assignable{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:41: error: invalid operands to binary expression ('int *' and 'struct S'){{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:56: error: expression is not assignable{{$}}
+int p35(int a[const (1 = 2)], int b[*a = s], int c[(1 = 2)], int d[*c = s]);
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:24: error: expression is not assignable{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:40: error: assigning to 'int' from incompatible type 'struct S'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:55: error: expression is not assignable{{$}}
+int p36(int a[const (1 = 2)], int b[(*a).a], int c[(1 = 2)], int d[(*c).a]);
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:24: error: expression is not assignable{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:41: error: member reference base type 'int' is not a structure or union{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:55: error: expression is not assignable{{$}}
+int p37(int a[const (1 = 2)], int b[a.a], int c[(1 = 2)], int d[c.a]);
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:24: error: expression is not assignable{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:38: error: member reference base type 'int *const' is not a structure or union{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:52: error: expression is not assignable{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-4]]:66: error: member reference base type 'int *' is not a structure or union{{$}}
+int p38(int a[const (1 = 2)], int b[a[0] + s], int c[(1 = 2)], int d[c[0] + s]);
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:24: error: expression is not assignable{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:42: error: invalid operands to binary expression ('int' and 'struct S'){{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:57: error: expression is not assignable{{$}}
+int p39(int a[const (1 = 2)], int b[a[s]], int c[(1 = 2)], int d[c[s]]);
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:24: error: expression is not assignable{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:38: error: array subscript is not an integer{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:53: error: expression is not assignable{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-4]]:67: error: array subscript is not an integer{{$}}
+int p40(int a[const (1 = 2)], int b[a[0].a], int c[(1 = 2)], int d[c[0].a]);
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:24: error: expression is not assignable{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:41: error: member reference base type 'int' is not a structure or union{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:55: error: expression is not assignable{{$}}
+int p41(int a[const (1 = 2)], int b[a[0]->a], int c[(1 = 2)], int d[c[0]->a]);
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:24: error: expression is not assignable{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:43: error: member reference type 'int' is not a pointer{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:56: error: expression is not assignable{{$}}
+int p42(int a[const (1 = 2)], int b[a[0](1)], int c[(1 = 2)], int d[c[0](1)]);
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:24: error: expression is not assignable{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:41: error: called object type 'int' is not a function or function pointer{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:56: error: expression is not assignable{{$}}
+int p43(int a[const (1 = 2)], int b[-a[0] + s], int c[(1 = 2)], int d[-c[0] + s]);
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:24: error: expression is not assignable{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:43: error: invalid operands to binary expression ('int' and 'struct S'){{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:58: error: expression is not assignable{{$}}
+int p44(int a[const (1 = 2)], int b[a], int c[(1 = 2)], int d[c]);
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:24: error: expression is not assignable{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:37: error: size of array has non-integer type 'int *'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:50: error: expression is not assignable{{$}}
+int p45(int a[const (1 = 2)], int b[(a)], int c[(1 = 2)], int d[(c)]);
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:24: error: expression is not assignable{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:37: error: size of array has non-integer type 'int *'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:52: error: expression is not assignable{{$}}
+// A type of its own: both are checked by it.
+int p46(int a[const (1 = 2)], int b[(int)a + s], int c[(1 = 2)], int d[(int)c + s]);
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:24: error: expression is not assignable{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:44: error: invalid operands to binary expression ('int' and 'struct S'){{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:59: error: expression is not assignable{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-4]]:79: error: invalid operands to binary expression ('int' and 'struct S'){{$}}
+int p47(int a[const (1 = 2)], int b[(int *)a + s], int c[(1 = 2)], int d[(int *)c + s]);
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:24: error: expression is not assignable{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:46: error: invalid operands to binary expression ('int *' and 'struct S'){{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:61: error: expression is not assignable{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-4]]:83: error: invalid operands to binary expression ('int *' and 'struct S'){{$}}
+int p48(int a[const (1 = 2)], int b[sizeof(a) + s], int c[(1 = 2)], int d[sizeof(c) + s]);
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:24: error: expression is not assignable{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:47: error: invalid operands to binary expression ('unsigned long' and 'struct S'){{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:62: error: expression is not assignable{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-4]]:85: error: invalid operands to binary expression ('unsigned long' and 'struct S'){{$}}
+int p49(int a[const (1 = 2)], int b[(void)a], int c[(1 = 2)], int d[(void)c]);
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:24: error: expression is not assignable{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:37: error: size of array has non-integer type 'void'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:56: error: expression is not assignable{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-4]]:69: error: size of array has non-integer type 'void'{{$}}
+// The other qualifiers, and `static` and `_Atomic`.
+int p50(int a[volatile (1 = 2)], int b[a + s], int c[-a], int d[a[0].a], int e[&a]);
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:27: error: expression is not assignable{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:54: error: invalid argument type 'int *' to unary expression{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:69: error: member reference base type 'int' is not a structure or union{{$}}
+int p51(int a[restrict (1 = 2)], int b[a + s], int c[-a], int d[a[0].a], int e[&a]);
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:27: error: expression is not assignable{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:54: error: invalid argument type 'int *' to unary expression{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:69: error: member reference base type 'int' is not a structure or union{{$}}
+int p52(int a[const volatile (1 = 2)], int b[a + s], int c[-a], int d[a[0].a], int e[&a]);
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:33: error: expression is not assignable{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:60: error: invalid argument type 'int *' to unary expression{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:75: error: member reference base type 'int' is not a structure or union{{$}}
+int p53(int a[static const (1 = 2)], int b[a + s], int c[-a], int d[a[0].a], int e[&a]);
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:31: error: expression is not assignable{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:58: error: invalid argument type 'int *' to unary expression{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:73: error: member reference base type 'int' is not a structure or union{{$}}
+int p54(int a[static (1 = 2)], int b[a + s], int c[-a], int d[a[0].a], int e[&a]);
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:25: error: expression is not assignable{{$}}
+int p55(int a[_Atomic (1 = 2)], int b[a + s], int c[-a], int d[a[0].a], int e[&a]);
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:26: error: expression is not assignable{{$}}
+int p56(int a[const _Atomic (1 = 2)], int b[a + s], int c[-a], int d[a[0].a], int e[&a]);
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:32: error: expression is not assignable{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:59: error: invalid argument type 'int *' to unary expression{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:74: error: member reference base type 'int' is not a structure or union{{$}}
+// Elements that are structures or arrays.
+int p57(struct S a[const (1 = 2)], int b[a[0].z], int c[a.a]);
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:29: error: expression is not assignable{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:47: error: no member named 'z' in 'struct S'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:58: error: member reference base type 'struct S *const' is not a structure or union{{$}}
+int p58(struct S a[(1 = 2)], int b[a[0].z], int c[a.a]);
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:23: error: expression is not assignable{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:52: error: member reference base type 'struct S *' is not a structure or union{{$}}
+int p59(int a[const][(1 = 2)], int b[a[0] + 1.0], int c[-a]);
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:25: error: expression is not assignable{{$}}
+int p60(int a[][(1 = 2)], int b[a[0] + 1.0], int c[-a]);
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:20: error: expression is not assignable{{$}}
+// The size of an array is the value read from an lvalue: its type is known where the lvalue has an
+// error, and has no qualifiers.
+struct W { int *m; double e; int n; } *wp; int *const wcp;
+int q01[(wp = (1 = 2))->m]; int q02[wcp]; int q03[(wcp)];
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:18: error: expression is not assignable{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:9: error: size of array has non-integer type 'int *'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:37: error: size of array has non-integer type 'int *'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-4]]:51: error: size of array has non-integer type 'int *'{{$}}
+int q04[((wp = (1 = 2))->e)]; int q05[(wp = (1 = 2))->n]; int q06[*(wp = (1 = 2))];
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:19: error: expression is not assignable{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:9: error: size of array has non-integer type 'double'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:48: error: expression is not assignable{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-4]]:77: error: expression is not assignable{{$}}
+int q07[(wp = (1 = 2))[0]]; int p61(int a[(1 = 2)]); int q08 = p61[0];
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:18: error: expression is not assignable{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:9: error: size of array has non-integer type 'struct W'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:46: error: expression is not assignable{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-4]]:64: error: subscript of pointer to function type 'int (int *)'{{$}}
 // CHECK-NEXT: {{^}}END{{$}}

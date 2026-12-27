@@ -131,18 +131,19 @@ void SemaConst_reportOverflows(Sema *s) {
 ///
 /// \param s The state.
 /// \param e The expression.
+/// \param type Its type, that of its value for an array size.
 /// \param ctx The context.
-static void reportNotInteger(Sema *s, const Expr *e, ConstContext ctx) {
+static void reportNotInteger(Sema *s, const Expr *e, QualType type, ConstContext ctx) {
   switch (ctx) {
   case CONST_ARRAY_SIZE_FILE:
   case CONST_ARRAY_SIZE_FIELD:
-    Sema_error(s, e->range.start, "size of array has non-integer type %T", e->type);
+    Sema_error(s, e->range.start, "size of array has non-integer type %T", type);
     break;
   case CONST_ENUMERATOR:
   case CONST_BIT_WIDTH:
   case CONST_STATIC_ASSERT:
     Sema_error(
-        s, e->range.start, "integer constant expression must have integer type, not %T", e->type);
+        s, e->range.start, "integer constant expression must have integer type, not %T", type);
     break;
   case CONST_ALIGNMENT:
     SourceMgr_reportError(s->sm, e->range.start, "'aligned' attribute requires integer constant");
@@ -180,11 +181,16 @@ static void reportNotEvaluable(Evaluation *ev, const Expr *e) {
 
 ConstStatus Sema_checkConstant(Sema *s, Expr *e, ConstContext ctx, ConstValue *out) {
   bool bound = ctx == CONST_ARRAY_SIZE_FILE || ctx == CONST_ARRAY_SIZE_FIELD;
+  // As Clang, the size of an array is the value read from an lvalue, whose type may be known where
+  // the lvalue is not checked.
+  bool read = bound && e->category == VALUE_LVALUE;
+  QualType type = read ? QualType_unqualified(e->type) : e->type;
+  bool checked = read ? !Sema_typeHasError(type) : !Expr_isUnchecked(e);
   // Its error was reported; a bound's type is checked if it is known.
-  if (Expr_hasFlag(e, EXPR_FLAG_VALUE_UNKNOWN) && (Expr_isUnchecked(e) || !bound))
+  if (Expr_hasFlag(e, EXPR_FLAG_VALUE_UNKNOWN) && (!checked || !bound))
     return CONST_STATUS_UNKNOWN;
-  if (!QualType_isIntegerType(e->type)) {
-    reportNotInteger(s, e, ctx);
+  if (!QualType_isIntegerType(type)) {
+    reportNotInteger(s, e, type, ctx);
     return CONST_STATUS_INVALID;
   }
   if (Expr_hasFlag(e, EXPR_FLAG_VALUE_UNKNOWN))
