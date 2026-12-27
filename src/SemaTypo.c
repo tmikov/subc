@@ -307,16 +307,10 @@ StatementNameFix Sema_correctStatementName(
                                : d->kind != DECL_TYPEDEF || types;
     if (fits)
       consider(&t, d->ident->name->str.data, d, NULL);
-    else
-      candidateDistance(&t, d->ident->name->str.data);
   }
-  // Clang counts them as near always, and suggests them if any other keyword may be.
-  if (types || operators || statements) {
+  // As in Clang, wherever any other keyword may be.
+  if (types || operators || statements)
     CONSIDER_KEYWORDS(&t, s_simpleTypeKeywords);
-  } else {
-    for (size_t i = 0; i < sizeof(s_simpleTypeKeywords) / sizeof(s_simpleTypeKeywords[0]); ++i)
-      candidateDistance(&t, s_simpleTypeKeywords[i]);
-  }
   if (types)
     CONSIDER_KEYWORDS(&t, s_typeKeywords);
   if (operators)
@@ -329,8 +323,7 @@ StatementNameFix Sema_correctStatementName(
       consider(&t, "continue", NULL, NULL);
   }
   TypoCorrection tc;
-  // Measured: one that is farther than a candidate which cannot be there must be that near too.
-  if (!endSearch(&t, true, &tc) || t.length / t.best < 3) {
+  if (!endSearch(&t, true, &tc)) {
     // As in Clang, no other place looks for a correction of it again.
     s->failedTypo_ = range.start;
     return STATEMENT_NAME_KEPT;
