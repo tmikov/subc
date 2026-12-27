@@ -378,7 +378,7 @@ static unsigned declMarks(const Decl *d) {
   return def && def->initHasError ? EXPR_FLAG_HAS_ERROR : 0;
 }
 
-/// \param e The operand of `_Alignof`, parentheses ignored.
+/// \param e The operand of `_Alignof`, looked at with Expr_ignoreParensAndSelections().
 /// \return the marks the alignment written on what it names gives the operator, if it names a
 ///   declaration or a member.
 static unsigned alignMarks(const Expr *e) {
@@ -472,7 +472,8 @@ static unsigned errorMarks(const Expr *e) {
     if (Expr_isUnchecked(arg))
       return CHECKED_ERROR_MARKS;
     unsigned flags = arg->flags & EXPR_FLAG_HAS_ERROR;
-    return e->kind == EXPR_ALIGNOF ? flags | alignMarks(Expr_ignoreParens(arg)) : flags;
+    return e->kind == EXPR_ALIGNOF ? flags | alignMarks(Expr_ignoreParensAndSelections(arg))
+                                   : flags;
   }
   case EXPR_GENERIC: {
     // The node over a control that is not checked shows no type.

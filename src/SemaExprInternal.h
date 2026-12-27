@@ -1221,11 +1221,12 @@ void Sema_warnShiftOverflow(Sema *s, SMLoc opLoc, const Expr *lhs, const Expr *r
 
 /// Clang's warning for an unevaluated operand (of `sizeof`, `_Alignof`, the controlling expression
 /// of `_Generic`) that has side effects, without the possible ones (calls): `expression with side
-/// effects has no effect in an unevaluated context`, at the operand (SemaExprWarn.c).
+/// effects has no effect in an unevaluated context` (SemaExprWarn.c).
 ///
 /// \param s The state.
 /// \param e The operand.
-void Sema_warnUnevaluatedSideEffects(Sema *s, const Expr *e);
+/// \param loc Where the warning goes.
+void Sema_warnUnevaluatedSideEffects(Sema *s, const Expr *e, SMLoc loc);
 
 /// \param e An expression.
 /// \return whether evaluating it may have side effects, as Clang's HasSideEffects() with the

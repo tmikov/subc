@@ -1,7 +1,6 @@
 // RUN: { ! %subc --target=x86_64-linux-gnu -fsyntax-only -ferror-limit=0 -Xsubc-parse-bodies %s 2>&1 && echo END; } | grep -E '^END|^[^ ]+: (error|warning|note): ' | %filecheck %s
 
-// A compound literal in an operand that is not evaluated has the side effects of its initializer,
-// but outside of a function, where that is a constant expression for Clang.
+// A compound literal in an operand that is not evaluated has the side effects of its initializer.
 
 struct S { int a; int b; }; struct T { struct S s; int c; struct S t[3]; };
 extern int i, n; extern struct S s; extern struct S fs(int);
@@ -79,7 +78,7 @@ void f31(void) { (void)sizeof((struct T[3]){[0 ... 2].t[0 ... 1] = s, [1].t[1].a
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:68: note: previous initialization is here{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:30: warning: expression with side effects has no effect in an unevaluated context{{$}}
 
-// Outside of a function.
+// Outside of a function, where an initializer that is no constant is an error, without them.
 int x1 = sizeof((int){i++});
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:22: error: initializer element is not a compile-time constant{{$}}
 int x3 = _Generic((int){i++}, int: 1);
@@ -92,4 +91,62 @@ int x10 = sizeof((struct T){1, 2, 3, {{4, 5}, {6, i = 7}}});
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:53: error: initializer element is not a compile-time constant{{$}}
 void g(void) { (void)sizeof(struct { int m : sizeof((int){i++}); }); }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:58: error: initializer element is not a compile-time constant{{$}}
+int y1 = sizeof((int){0 && i++});
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:16: warning: expression with side effects has no effect in an unevaluated context{{$}}
+int y2 = _Alignof((int){0 && i++});
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:10: warning: '_Alignof' applied to an expression is a GNU extension{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:18: warning: expression with side effects has no effect in an unevaluated context{{$}}
+int y3 = _Generic((int){0 && i++}, int: 1);
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:19: warning: expression with side effects has no effect in an unevaluated context{{$}}
+int y4 = sizeof((struct S[]){[3] = {1, 1 || i++}});
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:16: warning: expression with side effects has no effect in an unevaluated context{{$}}
+int y5 = sizeof((int *[]){&(int){0 && i++}});
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:16: warning: expression with side effects has no effect in an unevaluated context{{$}}
+int y6[sizeof((int){0 && i++})];
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:14: warning: expression with side effects has no effect in an unevaluated context{{$}}
+struct Y { int a[sizeof((int){0 && i++})]; int b : sizeof((int){1 || i++}); };
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:24: warning: expression with side effects has no effect in an unevaluated context{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:58: warning: expression with side effects has no effect in an unevaluated context{{$}}
+void h(int a[sizeof((int){0 && i++})]);
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:20: warning: expression with side effects has no effect in an unevaluated context{{$}}
+void h1(void) { (void)sizeof(struct { int a[sizeof((struct S){1, 0 && i++})]; }); }
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:51: warning: expression with side effects has no effect in an unevaluated context{{$}}
+void h2(void) { (void)sizeof(enum { E = sizeof((int){0 && i++}) }); }
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:47: warning: expression with side effects has no effect in an unevaluated context{{$}}
+
+// Atomic members, and what another member of a union replaces.
+struct A { _Atomic int k; _Atomic(struct S) s; };
+union U { struct S s; int x; };
+struct W { union U u; int c; };
+extern union U fu(int);
+extern struct S fs(int);
+void u1(void) { (void)sizeof((struct A){i++}); }
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:29: warning: expression with side effects has no effect in an unevaluated context{{$}}
+void u2(void) { (void)sizeof((struct A){1, fs(i++)}); }
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:29: warning: expression with side effects has no effect in an unevaluated context{{$}}
+void u3(void) { (void)sizeof((struct W){.u = fu(i++), .u.x = 5}); }
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:57: warning: initializer partially overrides prior initialization of this subobject{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:46: note: previous initialization is here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:29: warning: expression with side effects has no effect in an unevaluated context{{$}}
+void u4(void) { (void)sizeof((struct W){.u = fu(i++), .u.s.a = 5}); }
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:57: warning: initializer partially overrides prior initialization of this subobject{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:46: note: previous initialization is here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:29: warning: expression with side effects has no effect in an unevaluated context{{$}}
+void u5(void) { (void)sizeof((struct W){.u = fu(i++), .u.s.a = 5, .u.x = 5}); }
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:57: warning: initializer partially overrides prior initialization of this subobject{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:46: note: previous initialization is here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:69: warning: initializer partially overrides prior initialization of this subobject{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-4]]:46: note: previous initialization is here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-5]]:69: warning: initializer overrides prior initialization of this subobject{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-6]]:59: note: previous initialization is here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-7]]:29: warning: expression with side effects has no effect in an unevaluated context{{$}}
+void u6(void) { (void)sizeof((struct W){.u.s = fs(i++), .u.s.a = 5, .u.x = 5}); }
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:61: warning: initializer partially overrides prior initialization of this subobject{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:48: note: previous initialization is here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:71: warning: initializer overrides prior initialization of this subobject{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-4]]:48: note: previous initialization with side effects is here (side effects will not occur at run time){{$}}
+void u7(void) { (void)sizeof((struct W){.u = fu(1), .u.s.a = i++}); }
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:55: warning: initializer partially overrides prior initialization of this subobject{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:46: note: previous initialization is here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:29: warning: expression with side effects has no effect in an unevaluated context{{$}}
 // CHECK-NEXT: {{^}}END{{$}}

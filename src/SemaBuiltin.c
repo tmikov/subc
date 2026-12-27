@@ -503,8 +503,11 @@ Expr *Sema_actOnGeneric(
       return NULL;
     matched = converted->type;
     unchecked = Expr_isUnchecked(converted);
+    // At the start of what an implicit conversion converts (Clang's getExprLoc() of one).
+    bool isCast = converted->kind == EXPR_IMPLICIT_CAST;
     if (!unchecked)
-      Sema_warnUnevaluatedSideEffects(s, control);
+      Sema_warnUnevaluatedSideEffects(
+          s, control, isCast ? control->range.start : Sema_exprLoc(control));
   }
   if (!checkAssociations(s, control != NULL, assocs, count))
     return NULL;

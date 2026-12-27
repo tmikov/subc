@@ -107,7 +107,7 @@ static unsigned alignOrOne(QualType t) {
 /// \param operand The operand.
 /// \return the alignment, or 0 for an operand whose type's alignment is taken.
 static unsigned declAlignment(const Expr *operand) {
-  const Expr *e = Expr_ignoreParens(operand);
+  const Expr *e = Expr_ignoreParensAndSelections(operand);
   if (e->kind == EXPR_DECL_REF) {
     const Decl *d = e->u.declRef.decl;
     unsigned attr = d->alignedAttr > d->alignAs ? d->alignedAttr : d->alignAs;
@@ -191,10 +191,12 @@ Expr *Sema_actOnTraitExpr(Sema *s, Keyword spelling, SMLoc kwLoc, Expr *operand)
         traitName(spelling));
     return NULL;
   }
-  // An operand that `sizeof` evaluates; Clang says nothing of it for `_Alignof` either.
-  bool evaluated = Sema_isVariableArray(operand->type);
-  if (!Expr_hasFlag(operand, EXPR_FLAG_VALUE_UNKNOWN) && !evaluated)
-    Sema_warnUnevaluatedSideEffects(s, operand);
+  // Not of an operand that `sizeof` evaluates; Clang says nothing of it for `_Alignof` either, nor
+  // of a member, whose declaration alone `_Alignof` looks at.
+  bool silent = Sema_isVariableArray(operand->type) ||
+      (spelling != KW_sizeof && Expr_ignoreParensAndSelections(operand)->kind == EXPR_MEMBER);
+  if (!Expr_hasFlag(operand, EXPR_FLAG_VALUE_UNKNOWN) && !silent)
+    Sema_warnUnevaluatedSideEffects(s, operand, Sema_exprLoc(operand));
   if (!checkTraitOperand(s, spelling, operand->range.start, operand->type))
     return NULL;
   if (spelling == KW_sizeof)

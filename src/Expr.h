@@ -753,6 +753,12 @@ const char *CastKind_name(CastKind kind);
 /// \return the first node under \p e, \p e included, that is not EXPR_PAREN.
 const Expr *Expr_ignoreParens(const Expr *e);
 
+/// \param e An expression (must not be NULL).
+/// \return the first node under \p e, \p e included, that is neither a parenthesized expression
+///   nor `__extension__`, a `_Generic` or a `__builtin_choose_expr`, which are what they select
+///   (Clang's IgnoreParens()).
+const Expr *Expr_ignoreParensAndSelections(const Expr *e);
+
 /// Look through the parentheses and the implicit conversions around \p e.
 ///
 /// \param e An expression (must not be NULL).

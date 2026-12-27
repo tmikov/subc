@@ -546,9 +546,8 @@ static void pushInitSideEffects(Sema *s, SideEffectSearch *st, const Init *init)
 ///   possible ones: an assignment, `++`, `--`, `__builtin_va_arg` or an operation of
 ///   `__c11_atomic_*` or `__atomic_*` on an object reached through any operand (other calls are
 ///   not side effects), the selected association of `_Generic` and the chosen operand of
-///   `__builtin_choose_expr` alone, not the operands of `sizeof` and `_Alignof`, nor the
-///   initializer of a compound literal outside of a function (a constant expression for Clang); a
-///   node from a macro expansion has none.
+///   `__builtin_choose_expr` alone, not the operands of `sizeof` and `_Alignof`; a node from a
+///   macro expansion has none.
 static bool hasSideEffects(Sema *s, const Expr *e) {
   SideEffectSearch st;
   st.stack = st.local;
@@ -632,8 +631,7 @@ static bool hasSideEffects(Sema *s, const Expr *e) {
       kids[0] = e->u.unionArg.operand;
       break;
     case EXPR_COMPOUND_LITERAL:
-      if (!e->u.compound.object->isStatic)
-        pushSideEffect(&st, NULL, e->u.compound.init);
+      pushSideEffect(&st, NULL, e->u.compound.init);
       continue;
     default:
       continue;
@@ -650,11 +648,11 @@ static bool hasSideEffects(Sema *s, const Expr *e) {
   return found;
 }
 
-void Sema_warnUnevaluatedSideEffects(Sema *s, const Expr *e) {
+void Sema_warnUnevaluatedSideEffects(Sema *s, const Expr *e, SMLoc loc) {
   if (hasSideEffects(s, e)) {
     SourceMgr_reportWarning(
         s->sm,
-        Sema_exprLoc(e),
+        loc,
         WARN_UNEVALUATED_EXPRESSION,
         "expression with side effects has no effect in an unevaluated context");
   }
