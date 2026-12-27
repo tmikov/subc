@@ -43,6 +43,7 @@ void Sema_init(
   PragmaPack_init(&s->pack, TypeTable_target(types));
   s->unevaluated = 0;
   s->evaluated = false;
+  s->initOwner = NULL;
   s->deferTypos_ = 0;
   s->openUndeclared_ = 0;
   s->typosCorrected_ = 0;
