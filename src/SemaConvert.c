@@ -66,7 +66,7 @@ static bool keepsSameType(CastKind kind) {
 Expr *Sema_implicitCast(Sema *s, Expr *e, QualType to, CastKind kind) {
   if (!keepsSameType(kind) && QualType_isSame(e->type, to))
     return e;
-  Expr *c = Expr_create(s->alloc, EXPR_IMPLICIT_CAST, to, e->range, e->range.start);
+  Expr *c = Expr_create(s->cur, EXPR_IMPLICIT_CAST, to, e->range, e->range.start);
   c->u.cast.castKind = kind;
   c->u.cast.operand = e;
   return Sema_finishExpr(c);
@@ -496,7 +496,7 @@ Expr *Sema_actOnCast(Sema *s, SMLoc lparenLoc, QualType type, Expr *operand) {
     warnPointerIntegerCast(s, lparenLoc, operand, from, to);
   }
   SMRange range = {lparenLoc, operand->range.end};
-  Expr *e = Expr_create(s->alloc, EXPR_CAST, to, range, lparenLoc);
+  Expr *e = Expr_create(s->cur, EXPR_CAST, to, range, lparenLoc);
   e->u.cast.castKind = kind;
   e->u.cast.operand = operand;
   e->u.cast.writtenType = written;

@@ -41,8 +41,8 @@ typedef enum ConstBaseKind {
 /// a compound literal in the source is one object, whatever the number of evaluations of its
 /// expression, so the identity of the object is the identity of the expression. Its storage
 /// duration is static outside a function body (C11 6.5.2.5p5) and automatic within one; only a
-/// static one has an address constant. Allocated by whoever makes the compound literal, for as
-/// long as the compilation.
+/// static one has an address constant. Allocated by whoever makes the compound literal, in the
+/// arena of its expression.
 typedef struct ConstCompoundLiteral {
   /// The compound literal expression: the identity of the object.
   const struct Expr *expr;
@@ -63,9 +63,9 @@ typedef struct ConstCompoundLiteral {
 
 /// An entry of the path of an address, from its base to the subobject it designates: a member of
 /// a structure or union, or an element of an array. Entries are immutable and shared: each refers
-/// to the entry before it, and an operation that changes a path makes new entries (in the
-/// compilation's arena) on the unchanged part of the old one; but for the last entry of an
-/// address a walk over an array moves in place, in an entry the walk owns (ConstAddress_step()).
+/// to the entry before it, and an operation that changes a path makes new entries (in the arena
+/// given to it) on the unchanged part of the old one; but for the last entry of an address a walk
+/// over an array moves in place, in an entry the walk owns (ConstAddress_step()).
 typedef struct ConstPathEntry {
   /// The entry before this one; NULL for the first.
   const struct ConstPathEntry *parent;
@@ -78,6 +78,11 @@ typedef struct ConstPathEntry {
 } ConstPathEntry;
 
 /// An address constant (Clang's LValue).
+///
+/// A copy of it shares the entries of its path, and what its base points to: an address that is
+/// kept (the value of a constant object, Init::source) was made with the arena of what keeps it,
+/// and one read from it refers only to what lives as long. Sema has no other (see Sema_setArena()):
+/// the constant objects an evaluation reads have their initializers in the compilation's arena.
 typedef struct ConstAddress {
   /// What the base is; selects the member of \c base.
   ConstBaseKind baseKind;

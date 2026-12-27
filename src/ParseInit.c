@@ -52,7 +52,7 @@ static bool parseIndex(Parser *p, bool last, const ParserBracket *br, Expr **e) 
 /// number, then the `=` (Clang's `expected '=' or another designator` at what follows, but after a
 /// single array designator, which is GNU's `[index] value`, with Clang's warning); a `.` must be
 /// followed by a name (Clang's `expected a field designator, such as '.field = 4'`). The
-/// designators go to the compilation's arena.
+/// designators go to the arena of the initializer (Sema::cur).
 ///
 /// \param p The parser.
 /// \param item Receives the designators.
@@ -121,7 +121,7 @@ static bool parseDesignators(Parser *p, InitItem *item) {
         WARN_GNU_OLD_STYLE_DESIGNATOR,
         "use of GNU old-style field designator extension");
     item->gnuColon = true;
-    item->desigs = BumpAlloc_alloc(p->sema_->alloc, sizeof(InitDesig));
+    item->desigs = BumpAlloc_alloc(p->sema_->cur, sizeof(InitDesig));
     item->desigs[0] = d;
     item->desigCount = 1;
     return true;
@@ -131,7 +131,7 @@ static bool parseDesignators(Parser *p, InitItem *item) {
   bool ok = pushDesignators(p);
   size_t count = ParserStack_count(stack, sizeof(InitDesig)) - base;
   if (ok) {
-    item->desigs = BumpAlloc_alloc(p->sema_->alloc, count * sizeof(InitDesig));
+    item->desigs = BumpAlloc_alloc(p->sema_->cur, count * sizeof(InitDesig));
     memcpy(item->desigs, (const InitDesig *)stack->data + base, count * sizeof(InitDesig));
     item->desigCount = (unsigned)count;
   }
@@ -236,7 +236,7 @@ InitList *Parser_parseBraceInitializer(Parser *p) {
   ParserBracket br;
   if (!Parser_openBracket(p, &br))
     return NULL;
-  InitList *list = BumpAlloc_alloc(p->sema_->alloc, sizeof(InitList));
+  InitList *list = BumpAlloc_alloc(p->sema_->cur, sizeof(InitList));
   memset(list, 0, sizeof(*list));
   list->lbrace = br.openLoc;
   if (Parser_kind(p) == TOK_RBRACE) {
@@ -266,7 +266,7 @@ InitList *Parser_parseBraceInitializer(Parser *p) {
   list->rbrace = Parser_kind(p) == TOK_RBRACE ? Parser_tokLoc(p) : p->prevEnd_;
   bool closed = Parser_closeBracket(p, &br);
   if (count) {
-    list->items = BumpAlloc_alloc(p->sema_->alloc, count * sizeof(InitItem));
+    list->items = BumpAlloc_alloc(p->sema_->cur, count * sizeof(InitItem));
     memcpy(list->items, (const InitItem *)stack->data + base, count * sizeof(InitItem));
   }
   list->count = count;

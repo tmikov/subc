@@ -103,6 +103,9 @@ static bool parseDeclarationAfterDeclarator(Parser *p, const DeclSpec *ds, Decla
     // literals in it belong to the object.
     bool evaluated = Sema_setEvaluated(p->sema_, true);
     Decl *owner = Sema_setInitOwner(p->sema_, decl);
+    // Every object at file scope has static storage duration: its initializer, and the values
+    // sema computes from it, are kept.
+    BumpAlloc *saved = Sema_setArena(p->sema_, p->sema_->alloc);
     Expr *init = NULL;
     InitList *list = NULL;
     if (Parser_kind(p) == TOK_LBRACE)
@@ -113,6 +116,7 @@ static bool parseDeclarationAfterDeclarator(Parser *p, const DeclSpec *ds, Decla
     Sema_closeUndeclared(p->sema_, open, NULL);
     if (init || list)
       Sema_actOnInitializer(p->sema_, decl, init, list);
+    Sema_setArena(p->sema_, saved);
     Sema_setInitOwner(p->sema_, owner);
     Sema_setEvaluated(p->sema_, evaluated);
     if (!init && !list) {

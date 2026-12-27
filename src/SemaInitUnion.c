@@ -190,7 +190,7 @@ Init *InitChecker_selectMember(InitChecker *c, Init *list, size_t field) {
   Init *other = NULL;
   if (current != SIZE_MAX && current != field) {
     other = Init_retain(Init_slot(list, current));
-    Init_setSlot(list, c->s->alloc, current, NULL);
+    Init_setSlot(list, c->s->cur, current, NULL);
     // Clang keeps the base of an update here (see the head of this file).
     list->keepHoles = false;
     list->u.list.prior = NULL;
@@ -210,7 +210,7 @@ void InitChecker_dropBase(InitChecker *c, Init *parent, uint64_t slot) {
     node->u.atomic.value = Init_retain(list);
     Init_release(update);
   } else {
-    Init_setSlot(parent, c->s->alloc, slot, list);
+    Init_setSlot(parent, c->s->cur, slot, list);
   }
   Init_release(list);
 }

@@ -94,7 +94,7 @@ static bool followPath(
     const ConstPathEntry *const *entries,
     size_t from,
     size_t n) {
-  BumpAlloc *alloc = ev->s->alloc;
+  BumpAlloc *alloc = ev->s->cur;
   ConstDetail d;
   for (size_t i = from; i < n && !a->invalid; ++i) {
     const ConstPathEntry *e = entries[i];

@@ -11,7 +11,8 @@
 /// and makes the typed initializer tree (Init): for each object, its subobjects in layout order,
 /// the designators resolved and the elided braces made explicit; each leaf an expression
 /// converted to the type of its subobject; the subobjects nothing initializes are holes, zero
-/// (or, in an update, kept from what is updated). Both live in the compilation's arena.
+/// (or, in an update, kept from what is updated). Both live in the arena of the expressions in them
+/// (see Sema_setArena()).
 
 #include "BumpAlloc.h"
 #include "ConstValue.h"
@@ -85,7 +86,7 @@ struct InitList;
 
 /// An item of a brace-enclosed initializer as written: designators, perhaps, and a value.
 typedef struct InitItem {
-  /// The designators, in order, in the compilation's arena; NULL if there are none.
+  /// The designators, in order, in the arena of the list; NULL if there are none.
   InitDesig *desigs;
   /// The number of \c desigs.
   unsigned desigCount;
@@ -99,7 +100,7 @@ typedef struct InitItem {
 
 /// A brace-enclosed initializer as written.
 typedef struct InitList {
-  /// The items, in order, in the compilation's arena; NULL if there are none.
+  /// The items, in order, in the arena of the list; NULL if there are none.
   InitItem *items;
   /// The number of \c items.
   size_t count;
@@ -178,7 +179,7 @@ typedef enum InitKind {
 } InitKind;
 
 /// A run of an array list kept sparse: consecutive elements that hold one node, in a skip list
-/// ordered by index (in the compilation's arena).
+/// ordered by index (in the arena of the list).
 typedef struct InitRun {
   /// The first element of the run.
   uint64_t first;
@@ -257,13 +258,13 @@ typedef struct Init {
   /// Init::u.update.elided that of its changes.
   SMRange range;
   /// For a leaf of the initializer of an object of a constant type or of a compound literal,
-  /// once the constant evaluator computed it (see Sema_checkStaticInit()): its value; NULL
-  /// otherwise.
+  /// once the constant evaluator computed it (see Sema_checkStaticInit()): its value, in
+  /// the arena of the leaf; NULL otherwise.
   const ConstValue *value;
   /// For such a leaf of a structure, union or array type whose expression reads an object (an
   /// lvalue converted, `cs` or `(struct S){1, 2}`), once the constant evaluator found where that
-  /// object is: its address, through which a read of a subobject of the leaf goes on (Clang
-  /// evaluates the copy); NULL otherwise.
+  /// object is: its address, in the arena of the leaf, through which a read of a subobject of the
+  /// leaf goes on (Clang evaluates the copy); NULL otherwise.
   const ConstAddress *source;
   /// What the kind needs.
   union {
@@ -279,14 +280,14 @@ typedef struct Init {
     } string;
     /// INIT_LIST.
     struct {
-      /// Dense: the slots, in the compilation's arena; NULL entries are holes.
+      /// Dense: the slots, in the arena of the list; NULL entries are holes.
       struct Init **slots;
       /// Dense: the number of slots allocated (those after the last one set are not).
       uint64_t count;
       /// Dense: the room in \c slots.
       uint64_t capacity;
-      /// Sparse: the head of the skip list of the runs (its \c next only), in the compilation's
-      /// arena.
+      /// Sparse: the head of the skip list of the runs (its \c next only), in the arena
+      /// of the list.
       InitRun *head;
       /// Sparse: the number of runs.
       uint64_t runCount;
@@ -294,9 +295,9 @@ typedef struct Init {
       uint64_t lastIndex;
       /// Sparse: the state of the generator of the heights of new runs.
       uint64_t seed;
-      /// Sparse: the compilation's arena, for \c entries.
+      /// Sparse: the arena of the list, for \c entries, which a later read may make.
       BumpAlloc *alloc;
-      /// Sparse: the runs in order for Init_entry(), in the compilation's arena; made anew by the
+      /// Sparse: the runs in order for Init_entry(), in the arena of the list; made anew by the
       /// first call after a change.
       InitEntry *entries;
       /// Sparse: the room in \c entries.
@@ -376,7 +377,7 @@ static inline Init *Init_diagNode(const Init *init) {
 /// Allocate a node of kind \p kind in \p alloc, every field zero but those given (and, for a
 /// list, no member of a union set).
 ///
-/// \param alloc The compilation's arena (must not be NULL).
+/// \param alloc The arena, that of its expressions or one given back before it (must not be NULL).
 /// \param kind The kind.
 /// \param type The type.
 /// \param range Where it is written.
@@ -440,7 +441,7 @@ Init *Init_stretch(const Init *init, uint64_t i, uint64_t *last);
 /// union's slots for its members).
 ///
 /// \param init A dense list (must not be NULL).
-/// \param alloc The compilation's arena.
+/// \param alloc The arena of the list.
 /// \param count The number of slots wanted.
 void Init_reserve(Init *init, BumpAlloc *alloc, uint64_t count);
 
@@ -449,7 +450,7 @@ void Init_reserve(Init *init, BumpAlloc *alloc, uint64_t count);
 /// INIT_SPARSE_SLACK).
 ///
 /// \param init A list (must not be NULL).
-/// \param alloc The compilation's arena.
+/// \param alloc The arena of the list.
 /// \param i The slot.
 /// \param value Its value, or NULL for a hole.
 void Init_setSlot(Init *init, BumpAlloc *alloc, uint64_t i, Init *value);
@@ -459,7 +460,7 @@ void Init_setSlot(Init *init, BumpAlloc *alloc, uint64_t i, Init *value);
 /// INIT_RUN_EXPAND); in O(log n) for a sparse list.
 ///
 /// \param init An array list (must not be NULL).
-/// \param alloc The compilation's arena.
+/// \param alloc The arena of the list.
 /// \param first The first element.
 /// \param last The last element, not below \p first.
 /// \param value Their value, or NULL for holes.
@@ -469,7 +470,7 @@ void Init_setRun(Init *init, BumpAlloc *alloc, uint64_t first, uint64_t last, In
 /// sparse for good, so that the range is one run.
 ///
 /// \param init An array list (must not be NULL).
-/// \param alloc The compilation's arena.
+/// \param alloc The arena of the list.
 /// \param first The first element of the range.
 /// \param last The last element of the range.
 void Init_prepareRange(Init *init, BumpAlloc *alloc, uint64_t first, uint64_t last);
@@ -494,7 +495,7 @@ void Init_release(Init *init);
 /// gain a holder: the copy and the original share them.
 ///
 /// \param init A list, an update or an INIT_ATOMIC (must not be NULL).
-/// \param alloc The compilation's arena.
+/// \param alloc The arena of the list.
 /// \return the copy.
 Init *Init_copy(const Init *init, BumpAlloc *alloc);
 

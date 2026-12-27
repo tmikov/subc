@@ -70,9 +70,9 @@ static void observe(const DiagnosticInfo *info, void *context) {
     r->prevObserver_(info, r->prevContext_);
 }
 
-void DiagRecorder_init(DiagRecorder *r, SourceMgr *sm, BumpAlloc *alloc) {
+void DiagRecorder_init(DiagRecorder *r, SourceMgr *sm) {
   r->sm_ = sm;
-  r->alloc_ = alloc;
+  r->alloc_ = NULL;
   GrowableBuffer_init(&r->entries_, 16 * sizeof(DiagRecordEntry));
   GrowableBuffer_init(&r->starts_, 16 * sizeof(size_t));
   r->replaying_ = false;
@@ -86,8 +86,10 @@ void DiagRecorder_done(DiagRecorder *r) {
   GrowableBuffer_done(&r->starts_);
 }
 
-void DiagRecorder_begin(DiagRecorder *r) {
+void DiagRecorder_begin(DiagRecorder *r, BumpAlloc *alloc) {
+  assert((!r->starts_.used || alloc == r->alloc_) && "nested records are in one arena");
   if (!r->starts_.used) {
+    r->alloc_ = alloc;
     r->prevObserver_ = SourceMgr_getDiagnosticObserver(r->sm_, &r->prevContext_);
     SourceMgr_setDiagnosticObserver(r->sm_, observe, r);
   }
@@ -108,10 +110,12 @@ const DiagRecord *DiagRecorder_end(DiagRecorder *r) {
     memcpy(record->entries, r->entries_.data + start, count * sizeof(DiagRecordEntry));
   }
   r->entries_.used = start;
-  if (!r->starts_.used)
+  if (!r->starts_.used) {
     SourceMgr_setDiagnosticObserver(r->sm_, r->prevObserver_, r->prevContext_);
-  else if (record)
+    r->alloc_ = NULL;
+  } else if (record) {
     append(r, (DiagRecordEntry){NULL, record, 1});
+  }
   return record;
 }
 

@@ -98,7 +98,7 @@ static void subscriptNode(
   }
   ConstAddress a = ptr->value.u.a;
   ConstDetail d;
-  ConstProblem p = ConstAddress_adjust(ev->s->alloc, &a, ConstValue_int(&idx->value), size, &d);
+  ConstProblem p = ConstAddress_adjust(ev->s->cur, &a, ConstValue_int(&idx->value), size, &d);
   SemaConst_record(ev, evaluated, p, &d, SemaConst_exprLoc(e), NULL);
   SemaConst_addressValue(r, e->type, &a);
 }
@@ -129,7 +129,7 @@ memberNode(Evaluation *ev, const Expr *e, bool evaluated, const NodeResult *base
   ConstAddress a = base->value.u.a;
   ConstDetail d;
   ConstProblem p =
-      ConstAddress_member(ev->s->alloc, &a, e->u.member.record, e->u.member.memberIndex, &d);
+      ConstAddress_member(ev->s->cur, &a, e->u.member.record, e->u.member.memberIndex, &d);
   if (!d.hasValue)
     return;
   SemaConst_record(ev, evaluated, p, &d, e->loc, NULL);
@@ -324,7 +324,7 @@ bool SemaConst_addressCast(
   }
   switch (k) {
   case CAST_ARRAY_TO_POINTER_DECAY: {
-    ConstProblem p = ConstAddress_decay(ev->s->alloc, &addr, operand->type, &d);
+    ConstProblem p = ConstAddress_decay(ev->s->cur, &addr, operand->type, &d);
     addr.isOfValue |= operand->category == VALUE_RVALUE;
     SemaConst_record(ev, evaluated, p, &d, SemaConst_exprLoc(e), NULL);
     SemaConst_addressValue(r, type, &addr);
@@ -417,7 +417,7 @@ static void pointerArithmetic(
     count = Int128_neg(count);
   ConstAddress a = ptr->u.a;
   ConstDetail d;
-  ConstProblem p = ConstAddress_adjust(ev->s->alloc, &a, count, size, &d);
+  ConstProblem p = ConstAddress_adjust(ev->s->cur, &a, count, size, &d);
   SemaConst_record(ev, evaluated, p, &d, e->loc, NULL);
   SemaConst_addressValue(r, e->type, &a);
 }

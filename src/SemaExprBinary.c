@@ -582,7 +582,7 @@ static QualType checkCompare(Sema *s, ExprOp op, SMLoc opLoc, Expr **lhsp, Expr 
 /// \param rhs The right operand, converted.
 /// \return the node.
 static Expr *makeBinary(Sema *s, ExprOp op, SMLoc opLoc, QualType type, Expr *lhs, Expr *rhs) {
-  Expr *e = Expr_create(s->alloc, EXPR_BINARY, type, Sema_spanning(lhs, rhs), opLoc);
+  Expr *e = Expr_create(s->cur, EXPR_BINARY, type, Sema_spanning(lhs, rhs), opLoc);
   e->u.binary.op = op;
   e->u.binary.lhs = lhs;
   e->u.binary.rhs = rhs;

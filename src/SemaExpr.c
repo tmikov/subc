@@ -619,7 +619,7 @@ Expr *Sema_actOnLiteral(Sema *s, const CToken *tok) {
   switch (tok->kind) {
   case CTOK_INT_CONST: {
     QualType t = intLiteralType(s, tok);
-    e = Expr_create(s->alloc, EXPR_INT_LITERAL, t, tok->range, tok->range.start);
+    e = Expr_create(s->cur, EXPR_INT_LITERAL, t, tok->range, tok->range.start);
     ConstValue v;
     ConstValue_initInt(&v, tt, t, Int128_fromU64(hostmax_to_uintmax_t(tok->u.intConst.value)));
     e->u.intLiteral.value = ConstValue_int(&v);
@@ -633,8 +633,8 @@ Expr *Sema_actOnLiteral(Sema *s, const CToken *tok) {
             : suffix == 'L' ? TY_LDOUBLE
             : suffix == 'h' ? TY_FLOAT16
                             : TY_DOUBLE);
-    e = Expr_create(s->alloc, EXPR_FLOAT_LITERAL, t, tok->range, tok->range.start);
-    ConstValue *v = BumpAlloc_alloc(s->alloc, sizeof(ConstValue));
+    e = Expr_create(s->cur, EXPR_FLOAT_LITERAL, t, tok->range, tok->range.start);
+    ConstValue *v = BumpAlloc_alloc(s->cur, sizeof(ConstValue));
     ConstValue_fromFloatLiteral(tt, tok->range, t, v);
     e->u.floatLiteral.value = v;
     return finish(e);
@@ -646,7 +646,7 @@ Expr *Sema_actOnLiteral(Sema *s, const CToken *tok) {
     // An ordinary constant holds the 32 bits of an int; a prefixed one its code unit.
     Int128 value =
         encoding == LITERAL_ENCODING_ORDINARY ? Int128_fromS64((int32_t)v) : Int128_fromU64(v);
-    e = Expr_create(s->alloc, EXPR_CHAR_LITERAL, t, tok->range, tok->range.start);
+    e = Expr_create(s->cur, EXPR_CHAR_LITERAL, t, tok->range, tok->range.start);
     e->u.intLiteral.encoding = (unsigned char)encoding;
     ConstValue cv;
     ConstValue_initInt(&cv, tt, t, value);
@@ -677,7 +677,7 @@ void Sema_reportUnsupportedExpr(Sema *s, SMLoc loc) {
 Expr *Sema_actOnParen(Sema *s, Expr *sub, SMRange range) {
   if (!sub)
     return NULL;
-  Expr *e = Expr_create(s->alloc, EXPR_PAREN, sub->type, range, range.start);
+  Expr *e = Expr_create(s->cur, EXPR_PAREN, sub->type, range, range.start);
   e->category = sub->category;
   e->u.paren.sub = sub;
   return finish(e);
@@ -767,7 +767,7 @@ static Expr *checkedUnary(Sema *s, ExprOp op, SMLoc opLoc, Expr *operand, bool a
   Sema_checkArrayAccess(s, operand);
   QualType type = op == EXPR_OP_LNOT && !isUnknown(operand) ? builtin(s, TY_INT) : operand->type;
   SMRange range = {opLoc, operand->range.end};
-  Expr *e = Expr_create(s->alloc, EXPR_UNARY, type, range, opLoc);
+  Expr *e = Expr_create(s->cur, EXPR_UNARY, type, range, opLoc);
   e->category = category;
   e->u.unary.op = op;
   e->u.unary.operand = operand;

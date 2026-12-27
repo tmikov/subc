@@ -1,6 +1,6 @@
 /// \file Sema.c
-/// Sema's state, the built-in typedefs, the texts of its diagnostics, and the opening and closing
-/// of scopes.
+/// Sema's state, the arena of expressions, the built-in typedefs, the texts of its diagnostics, and
+/// the opening and closing of scopes.
 
 #include "SemaExprInternal.h"
 #include "SemaTagInternal.h"
@@ -37,7 +37,7 @@ void Sema_init(
   s->types = types;
   s->idents = idents;
   s->strings = strings;
-  s->alloc = alloc;
+  s->alloc = s->cur = alloc;
   Scopes_init(&s->scopes);
   Scope_push(&s->scopes, SCOPE_FILE);
   PragmaPack_init(&s->pack, TypeTable_target(types));
@@ -52,7 +52,7 @@ void Sema_init(
   GrowableBuffer_init(&s->evalFrames_, 64 * sizeof(void *));
   GrowableBuffer_init(&s->evalResults_, 4096);
   GrowableBuffer_init(&s->evalOverflows_, 4 * sizeof(void *));
-  DiagRecorder_init(&s->recorder, sm, alloc);
+  DiagRecorder_init(&s->recorder, sm);
   s->evaluatedNodes = 0;
   s->genericPairsCompared = 0;
   s->initItemsChecked = 0;
@@ -77,6 +77,21 @@ void Sema_done(Sema *s) {
   PragmaPack_done(&s->pack);
   Scopes_done(&s->scopes);
   free(s->builtinDecls_);
+}
+
+BumpAlloc *Sema_setArena(Sema *s, BumpAlloc *arena) {
+  BumpAlloc *old = s->cur;
+  s->cur = arena;
+  return old;
+}
+
+bool Sema_isBetweenDeclarations(const Sema *s) {
+  const SemaTags *t = &s->tags_;
+  return Scope_currentKind(&s->scopes) == SCOPE_FILE && !t->frames_.used && !t->members_.used &&
+      !t->names_.used && !t->enumConsts_.used && !t->children_.used && !s->evalFrames_.used &&
+      !s->evalResults_.used && !s->evalOverflows_.used && !s->openUndeclared_ && !s->deferTypos_ &&
+      !s->deferredTypos_.used && !s->initOwner && !s->unevaluated && !s->evaluated &&
+      !DiagRecorder_isOpen(&s->recorder);
 }
 
 // ---------------------------------------------------------------------------------------------

@@ -162,14 +162,14 @@ static void updateElement(InitChecker *c, Init *sl, uint64_t *si, Init *value) {
     InitChecker_diagnoseOverride(c, prev, value->range.start, true);
   if (value && value->kind == INIT_EXPR)
     c->errorMarks |= value->u.expr->flags & EXPR_ERROR_MARKS;
-  Init_setSlot(sl, c->s->alloc, *si, value);
+  Init_setSlot(sl, c->s->cur, *si, value);
   ++*si;
 }
 
 Init *InitChecker_own(InitChecker *c, Init **held) {
   Init *existing = *held;
   if (Init_isShared(existing)) {
-    *held = Init_retain(Init_copy(existing, c->s->alloc));
+    *held = Init_retain(Init_copy(existing, c->s->cur));
     Init_release(existing);
   }
   return *held;
@@ -178,8 +178,8 @@ Init *InitChecker_own(InitChecker *c, Init **held) {
 Init *InitChecker_ownSlot(InitChecker *c, Init *sl, uint64_t i) {
   Init *existing = Init_slot(sl, i);
   if (Init_isShared(existing)) {
-    existing = Init_copy(existing, c->s->alloc);
-    Init_setSlot(sl, c->s->alloc, i, existing);
+    existing = Init_copy(existing, c->s->cur);
+    Init_setSlot(sl, c->s->cur, i, existing);
   }
   return existing->kind == INIT_ATOMIC ? InitChecker_own(c, &existing->u.atomic.value) : existing;
 }
@@ -192,17 +192,17 @@ Init *InitChecker_ownList(InitChecker *c, Init *sl, uint64_t i) {
 Init *InitChecker_wrap(InitChecker *c, QualType type, Init *value) {
   if (QualType_kind(type) != TY_ATOMIC)
     return value;
-  Init *atomic = Init_create(c->s->alloc, INIT_ATOMIC, type, value->range);
+  Init *atomic = Init_create(c->s->cur, INIT_ATOMIC, type, value->range);
   atomic->u.atomic.value = Init_retain(value);
   return atomic;
 }
 
 Init *InitChecker_newList(InitChecker *c, QualType type, SMRange range, bool keepHoles) {
-  Init *list = Init_create(c->s->alloc, INIT_LIST, type, range);
+  Init *list = Init_create(c->s->cur, INIT_LIST, type, range);
   list->keepHoles = keepHoles;
   TypeKind k = QualType_kind(type);
   if (k == TY_STRUCT || k == TY_UNION)
-    Init_reserve(list, c->s->alloc, RecordType_memberCount(type));
+    Init_reserve(list, c->s->cur, RecordType_memberCount(type));
   return list;
 }
 
@@ -215,13 +215,13 @@ Init *InitChecker_startUpdate(
     bool elided) {
   Init *existing = Init_slot(sl, si), *base = Init_valueNode(existing);
   QualType valueType = Sema_initializedType(type);
-  Init *update = Init_create(c->s->alloc, INIT_UPDATE, valueType, existing->range);
+  Init *update = Init_create(c->s->cur, INIT_UPDATE, valueType, existing->range);
   Init *updater = InitChecker_newList(c, valueType, range, true);
   update->u.update.base = Init_retain(base);
   update->u.update.updater = Init_retain(updater);
   update->u.update.elided = elided;
   InitChecker_findPrior(c, updater, base, NULL, 0);
-  Init_setSlot(sl, c->s->alloc, si, InitChecker_wrap(c, type, update));
+  Init_setSlot(sl, c->s->cur, si, InitChecker_wrap(c, type, update));
   return updater;
 }
 
@@ -236,7 +236,7 @@ Init *InitChecker_getStructuredSubobject(
     Init *list = InitChecker_newList(c, Sema_initializedType(type), range, sl->keepHoles);
     if (list->keepHoles)
       InitChecker_findPrior(c, list, NULL, sl, si);
-    Init_setSlot(sl, c->s->alloc, si, InitChecker_wrap(c, type, list));
+    Init_setSlot(sl, c->s->cur, si, InitChecker_wrap(c, type, list));
     return list;
   }
   const Init *list = Init_diagNode(existing);
@@ -367,7 +367,7 @@ static void checkImplicitList(
     sub->range.end = InitItem_end(itemAt(parent, end));
   if (sub->kind == INIT_STRING) {
     // The whole of a flexible array member: nothing of what was there is left.
-    Init_setSlot(sl, c->s->alloc, *si, sub);
+    Init_setSlot(sl, c->s->cur, *si, sub);
   } else {
     // An update, or an INIT_ATOMIC, over the list is written where the list is.
     if (QualType_kind(t) == TY_ARRAY && ArrayType_bound(t) == ARRAY_BOUND_CONSTANT &&
@@ -443,7 +443,7 @@ checkRangeList(InitChecker *c, const InitEntity *ent, InitList *list, QualType t
     return r->list;
   }
   size_t converted = UintptrVoidTable_size(&r->leaves);
-  DiagRecorder_begin(&c->s->recorder);
+  DiagRecorder_begin(&c->s->recorder, c->s->cur);
   Init *node = checkNested(c, ent, list, type);
   const DiagRecord *diags = DiagRecorder_end(&c->s->recorder);
   if (!node)

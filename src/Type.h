@@ -274,9 +274,9 @@ QualType TypeTable_blockPointer(TypeTable *tt, QualType pointee);
 /// \param elem The element type, a complete object type; its sugar and qualifiers are kept.
 /// \param bound The kind of bound.
 /// \param size The number of elements of an ARRAY_BOUND_CONSTANT array; ignored for the others.
-/// \param sizeExpr An opaque pointer the caller owns (its expression for the bound) for
-///   ARRAY_BOUND_VARIABLE and ARRAY_BOUND_ERROR, NULL for an ARRAY_BOUND_ERROR array whose bound
-///   is not written; ignored for the others.
+/// \param sizeExpr An opaque pointer the caller owns (its expression for the bound), valid as
+///   long as the type, for ARRAY_BOUND_VARIABLE and ARRAY_BOUND_ERROR, NULL for an
+///   ARRAY_BOUND_ERROR array whose bound is not written; ignored for the others.
 /// \return the array type, unqualified.
 QualType TypeTable_array(
     TypeTable *tt,

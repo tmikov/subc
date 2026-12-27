@@ -33,7 +33,8 @@ static bool isStringArgument(Parser *p) {
 
 /// Parse the arguments of an attribute as a list of assignment-expressions, as Clang's
 /// ParseAttributeArgumentList() does; an argument that is a string literal alone is not parsed
-/// as an expression (see isStringArgument()). The first is recorded for `aligned`.
+/// as an expression (see isStringArgument()). The first is recorded for `aligned`: they go to the
+/// compilation's arena, as the attribute does.
 ///
 /// \param p The parser.
 /// \param a The attribute.
@@ -46,7 +47,9 @@ static bool parseExpressionArguments(Parser *p, Attr *a) {
       Parser_consume(p);
     } else {
       UndeclaredMark open = Sema_openUndeclared(p->sema_);
+      BumpAlloc *saved = Sema_setArena(p->sema_, p->sema_->alloc);
       e = Sema_closeUndeclared(p->sema_, open, Parser_parseAssignmentExpression(p));
+      Sema_setArena(p->sema_, saved);
       if (!e)
         return false;
       loc = NULL;

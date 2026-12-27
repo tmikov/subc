@@ -52,8 +52,8 @@ typedef struct Type {
       ArrayBound bound;
       /// The number of elements of an ARRAY_BOUND_CONSTANT array; 0 for the others.
       uint64_t size;
-      /// The size expression of an ARRAY_BOUND_VARIABLE or ARRAY_BOUND_ERROR array; NULL for the
-      /// others.
+      /// The size expression of an ARRAY_BOUND_VARIABLE or ARRAY_BOUND_ERROR array, valid as long
+      /// as the type; NULL for the others.
       const void *sizeExpr;
       /// For an ARRAY_BOUND_VARIABLE or ARRAY_BOUND_ERROR array: the one made by
       /// TypeTable_array() that this one is a form of (itself, or the one whose qualified or

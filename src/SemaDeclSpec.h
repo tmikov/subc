@@ -360,7 +360,8 @@ typedef struct DeclChunk {
       bool isStatic;
       /// Whether the bound is `*`.
       bool isStar;
-      /// The bound, or NULL for none (or `*`, or one that failed to parse).
+      /// The bound, in the compilation's arena, or NULL for none (or `*`, or one that failed to
+      /// parse).
       Expr *size;
     } array;
     /// CHUNK_FUNCTION.

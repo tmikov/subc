@@ -91,7 +91,7 @@ writeEntry(ConstPathEntry *e, const ConstPathEntry *parent, QualType record, uin
   return e;
 }
 
-/// \param alloc The compilation's arena.
+/// \param alloc The arena of the entries of the path.
 /// \param parent The entry before the new one, or NULL.
 /// \param record The structure or union of a member; a NULL type for an array element.
 /// \param index The index of the member or of the element.
@@ -103,7 +103,7 @@ pushEntry(BumpAlloc *alloc, const ConstPathEntry *parent, QualType record, uint6
 
 /// The entry that replaces the last one of a path.
 ///
-/// \param alloc The compilation's arena, where a new entry is made if \p scratch is NULL.
+/// \param alloc The arena a new entry is made in if \p scratch is NULL.
 /// \param scratch An entry its caller owns to write instead, or NULL (see ConstAddress_step()).
 /// \param parent The entry before the new one, or NULL.
 /// \param record The structure or union of a member; a NULL type for an array element.
@@ -263,7 +263,7 @@ ConstProblem ConstAddress_decay(BumpAlloc *alloc, ConstAddress *a, QualType arra
 /// Clang's adjustIndex(): move the index of the array element the path of \p a ends in by
 /// \p count, checking the bounds.
 ///
-/// \param alloc The compilation's arena.
+/// \param alloc The arena of the entries of the path.
 /// \param scratch The entry to write the new last entry of the path to, or NULL to make one in
 ///   \p alloc (see ConstAddress_step()).
 /// \param a The address, its path known.
@@ -306,7 +306,7 @@ static void adjustIndex(
 
 /// ConstAddress_adjust() and ConstAddress_step().
 ///
-/// \param alloc The compilation's arena, or NULL with \p scratch.
+/// \param alloc The arena of a new entry, or NULL with \p scratch.
 /// \param scratch The entry to write a new last entry of the path to, or NULL.
 /// \param a The address, changed.
 /// \param count The number of elements, negative to move back.

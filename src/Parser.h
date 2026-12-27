@@ -27,9 +27,15 @@
 /// (`!!!...x`, `a ? b : c ?
 /// ...`, `1 + 1 + ...`, `****p`) are parsed iteratively, on stacks of the parser's own.
 ///
+/// The memory of an expression ends with the external declaration it is in, but for what a type, a
+/// declaration or an attribute keeps: the parser has sema make expressions in an arena of its own,
+/// which it resets after each external declaration, and in the compilation's arena those that are
+/// kept (see Sema_setArena()).
+///
 /// The error limit (SourceMgr_setErrorLimit()) only silences the diagnostics, as in Clang: the
 /// parser goes on to the end.
 
+#include "BumpAlloc.h"
 #include "FixedSizePool.h"
 #include "GrowableBuffer.h"
 #include "Sema.h"
@@ -132,6 +138,8 @@ typedef struct Parser {
   /// parenthesized type names (ParseExpr.c), structure, union and enumeration specifiers and
   /// member declarations (ParseTag.c); each element of Parser_frameSize() bytes.
   FixedSizePool frames_;
+  /// The arena of the external declaration being parsed (Sema::cur), reset after each one.
+  BumpAlloc declArena_;
 } Parser;
 
 /// Start a parser on \p ts, reporting to \p sema. The stream converts a numeric constant only
@@ -151,8 +159,8 @@ typedef struct Parser {
 void Parser_init(Parser *p, TokenStream *ts, Sema *sema);
 
 /// Free the parser's memory and set again the preprocessor's observer of included files that
-/// Parser_init() found. The declarations and expressions it made stay valid as long as sema's
-/// arena.
+/// Parser_init() found. The declarations it made, and the expressions they keep, stay valid as long
+/// as the compilation's arena (Sema::alloc).
 ///
 /// \param p The parser (must not be NULL).
 void Parser_done(Parser *p);
@@ -165,12 +173,14 @@ void Parser_done(Parser *p);
 void Parser_setTokenObserver(Parser *p, ParserTokenObserver observer, void *context);
 
 /// Parse the translation unit to its end (C11 6.9): each external declaration is declared
-/// through sema; the body of a function definition is skipped.
+/// through sema; the body of a function definition is skipped. The expressions of each one that no
+/// type, declaration or attribute keeps are given back after it.
 ///
 /// \param p The parser (must not be NULL).
 void Parser_parseTranslationUnit(Parser *p);
 
-/// Parse an expression (C11 6.5.17), as the parser does where the grammar has one.
+/// Parse an expression (C11 6.5.17), as the parser does where the grammar has one. It is in the
+/// arena sema makes expressions in (Sema::cur).
 ///
 /// \param p The parser (must not be NULL).
 /// \return the expression, or NULL after an error, or if it uses an invalid declaration (which is

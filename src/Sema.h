@@ -81,8 +81,13 @@ struct Sema {
   IdentTable *idents;
   /// The strings of the identifiers.
   StringTable *strings;
-  /// The compilation's arena: the declarations.
+  /// The compilation's arena: the declarations, the types, the texts kept for later, and every
+  /// expression that something of them points to (the bound of an array, the initializer of an
+  /// object with static storage duration, the operands of attributes and of `_Static_assert`).
   BumpAlloc *alloc;
+  /// The arena of expressions, statements and initializers that nothing reads after the external
+  /// declaration they are in; \c alloc when nobody set another (see Sema_setArena()).
+  BumpAlloc *cur;
   /// The open scopes.
   Scopes scopes;
   /// The `#pragma pack` state of the translation unit.
@@ -160,7 +165,8 @@ struct Sema {
 /// \param types The compilation's types (must not be NULL).
 /// \param idents The compilation's identifiers (must not be NULL).
 /// \param strings The strings of \p idents (must not be NULL).
-/// \param alloc The compilation's arena (must not be NULL).
+/// \param alloc The compilation's arena (must not be NULL), the one of expressions too until
+///   Sema_setArena().
 /// All of them must outlive the state.
 void Sema_init(
     Sema *s,
@@ -176,6 +182,28 @@ void Sema_init(
 ///
 /// \param s The state (must not be NULL).
 void Sema_done(Sema *s);
+
+/// Make \p arena the one new expressions, statements and initializers go to.
+///
+/// The parser gives them an arena of its own, which it resets after each external declaration, and
+/// sets the compilation's (Sema::alloc) while it parses an expression that is kept longer: the
+/// bound of an array, the operand of `typeof`, `_Alignas`, an attribute or `_Static_assert`, and
+/// the initializer of an object with static storage duration, with all that is built inside. What
+/// sema computes from an initializer and keeps in it is in the arena set then.
+///
+/// \param s The state (must not be NULL).
+/// \param arena The arena (must not be NULL).
+/// \return the one until now, to be set again.
+BumpAlloc *Sema_setArena(Sema *s, BumpAlloc *arena);
+
+/// For the assertion that the arena of expressions may be reset: sema holds no expression of a
+/// declaration being parsed.
+///
+/// \param s The state (must not be NULL).
+/// \return whether nothing is open but the file scope: no structure, union or enumeration being
+///   defined, no evaluation, no record of diagnostics, no initializer nor operand, no undeclared
+///   identifier that no place has taken or whose diagnostics wait.
+bool Sema_isBetweenDeclarations(const Sema *s);
 
 /// Report an error whose text may quote types as Clang quotes them. The format is printf's,
 /// restricted to `%s`, `%d`, `%u`, `%llu`, `%zu` and `%%`, with `%T`, which takes a QualType and

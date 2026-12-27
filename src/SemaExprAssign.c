@@ -620,11 +620,7 @@ static Expr *transparentUnionArgument(Sema *s, QualType to, Expr *from) {
     }
     if (converted) {
       Expr *u = Expr_create(
-          s->alloc,
-          EXPR_TRANSPARENT_UNION,
-          QualType_unqualified(to),
-          from->range,
-          from->range.start);
+          s->cur, EXPR_TRANSPARENT_UNION, QualType_unqualified(to), from->range, from->range.start);
       u->u.unionArg.operand = converted;
       u->u.unionArg.memberIndex = i;
       return Sema_finishExpr(u);
@@ -774,7 +770,7 @@ static Expr *checkedAssign(Sema *s, ExprOp op, SMLoc opLoc, Expr *lhs, Expr *rhs
     if (!diagnoseAssignment(s, result, &site, lhs->type, computeType, rhs, false, NULL, 0))
       return NULL;
   }
-  Expr *e = Expr_create(s->alloc, EXPR_ASSIGN, type, Sema_spanning(lhs, rhs), opLoc);
+  Expr *e = Expr_create(s->cur, EXPR_ASSIGN, type, Sema_spanning(lhs, rhs), opLoc);
   e->u.assign.op = op;
   e->u.assign.lhs = lhs;
   e->u.assign.rhs = rhs;

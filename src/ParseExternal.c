@@ -200,7 +200,10 @@ void Parser_parseStaticAssert(Parser *p) {
   ParserBracket br;
   if (!Parser_openBracket(p, &br))
     return;
+  // The declaration keeps it.
+  BumpAlloc *saved = Sema_setArena(p->sema_, p->sema_->alloc);
   Expr *cond = Parser_parseConstantExpression(p);
+  Sema_setArena(p->sema_, saved);
   if (!cond) {
     Parser_skipMalformedDecl(p);
     Parser_abandonBracket(p, &br);
@@ -310,6 +313,20 @@ static void parseExternalDeclaration(Parser *p) {
     SourceMgr_popExtensionsSilenced(p->sm_);
 }
 
+/// Give back the expressions of an external declaration that nothing keeps: what is read later is
+/// in the compilation's arena (see Sema_setArena()).
+///
+/// \param p The parser, after the declaration.
+static void resetDeclArena(Parser *p) {
+  assert(p->sema_->cur == &p->declArena_ && "each place that sets another arena sets it back");
+  assert(Sema_isBetweenDeclarations(p->sema_) && "nothing of the declaration is open in sema");
+  // The stacks whose items point to expressions.
+  assert(!p->chunks_.used && !p->operands_.used && !p->prefixes_.used && "nor in the parser");
+  assert(!p->callArgs_.used && !p->genericAssocs_.used && !p->offsetofParts_.used && "nor a call");
+  assert(!p->initItems_.used && !p->initDesigs_.used && "nor an initializer");
+  BumpAlloc_reset(&p->declArena_);
+}
+
 void Parser_parseTranslationUnit(Parser *p) {
   // C11 6.9p1 asks for one external declaration at least. As in Clang, a pragma its parser
   // takes is one, and the warning is located at the end of the main file.
@@ -319,11 +336,11 @@ void Parser_parseTranslationUnit(Parser *p) {
         Parser_tokLoc(p),
         WARN_EMPTY_TRANSLATION_UNIT,
         "ISO C requires a translation unit to contain at least one declaration");
+  BumpAlloc *outer = Sema_setArena(p->sema_, &p->declArena_);
   while (Parser_kind(p) != TOK_EOF) {
     parseExternalDeclaration(p);
-    UndeclaredMark open = Sema_openUndeclared(p->sema_);
-    assert(!open.count && !open.waiting && "each place has taken its undeclared identifiers");
-    (void)open;
+    resetDeclArena(p);
   }
+  Sema_setArena(p->sema_, outer);
   Sema_actOnEndOfTranslationUnit(p->sema_);
 }

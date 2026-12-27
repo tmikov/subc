@@ -533,11 +533,11 @@ Expr *Sema_actOnGeneric(
   const Expr *result = assocs[selected].expr;
   SMRange range = {kwLoc, end};
   QualType type = unchecked ? TypeTable_unknown(s->types) : result->type;
-  Expr *e = Expr_create(s->alloc, EXPR_GENERIC, type, range, kwLoc);
+  Expr *e = Expr_create(s->cur, EXPR_GENERIC, type, range, kwLoc);
   e->category = unchecked ? VALUE_RVALUE : result->category;
   e->u.generic.control = control;
   e->u.generic.controlType = matched;
-  e->u.generic.assocs = BumpAlloc_alloc(s->alloc, count * sizeof(GenericAssoc));
+  e->u.generic.assocs = BumpAlloc_alloc(s->cur, count * sizeof(GenericAssoc));
   memcpy(e->u.generic.assocs, assocs, count * sizeof(GenericAssoc));
   e->u.generic.assocCount = count;
   e->u.generic.selected = selected;
@@ -565,7 +565,7 @@ Expr *Sema_actOnChooseExpr(Sema *s, SMLoc kwLoc, Expr *cond, Expr *lhs, Expr *rh
     category = chosen->category;
   }
   SMRange range = {kwLoc, end};
-  Expr *e = Expr_create(s->alloc, EXPR_CHOOSE, type, range, kwLoc);
+  Expr *e = Expr_create(s->cur, EXPR_CHOOSE, type, range, kwLoc);
   e->category = category;
   e->u.choose.cond = cond;
   e->u.choose.lhs = lhs;
@@ -576,7 +576,7 @@ Expr *Sema_actOnChooseExpr(Sema *s, SMLoc kwLoc, Expr *cond, Expr *lhs, Expr *rh
 
 Expr *Sema_actOnTypesCompatible(Sema *s, SMLoc kwLoc, QualType a, QualType b, SMLoc end) {
   SMRange range = {kwLoc, end};
-  Expr *e = Expr_create(s->alloc, EXPR_TYPES_COMPATIBLE, Sema_builtinType(s, TY_INT), range, kwLoc);
+  Expr *e = Expr_create(s->cur, EXPR_TYPES_COMPATIBLE, Sema_builtinType(s, TY_INT), range, kwLoc);
   e->u.typesCompatible.a = a;
   e->u.typesCompatible.b = b;
   e->u.typesCompatible.value = QualType_compatibleUnqualified(a, b);
@@ -673,7 +673,7 @@ Expr *Sema_actOnVaArg(Sema *s, SMLoc kwLoc, Expr *list, QualType type, SMLoc typ
     return NULL;
   SMRange range = {kwLoc, end};
   // A value, which has no atomic type.
-  Expr *e = Expr_create(s->alloc, EXPR_VA_ARG, QualType_valueType(type), range, kwLoc);
+  Expr *e = Expr_create(s->cur, EXPR_VA_ARG, QualType_valueType(type), range, kwLoc);
   if (QualType_kind(type) == TY_FUNCTION)
     e->category = VALUE_FUNCTION;
   e->u.vaArg.list = list;
@@ -805,10 +805,10 @@ Expr *Sema_actOnOffsetOf(
   {
     SMRange range = {kwLoc, end};
     QualType size = Sema_targetIntType(s, TypeTable_target(s->types)->sizeType);
-    result = Expr_create(s->alloc, EXPR_OFFSETOF, size, range, kwLoc);
+    result = Expr_create(s->cur, EXPR_OFFSETOF, size, range, kwLoc);
     result->u.offsetOf.type = type;
     result->u.offsetOf.count = (unsigned)(comps.used / sizeof(OffsetOfComponent));
-    result->u.offsetOf.comps = BumpAlloc_alloc(s->alloc, comps.used ? comps.used : 1);
+    result->u.offsetOf.comps = BumpAlloc_alloc(s->cur, comps.used ? comps.used : 1);
     memcpy(result->u.offsetOf.comps, comps.data, comps.used);
     Sema_finishExpr(result);
   }

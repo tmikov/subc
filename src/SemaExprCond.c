@@ -206,7 +206,7 @@ checkedConditional(Sema *s, Expr *cond, SMLoc questionLoc, Expr *lhs, SMLoc colo
   // Clang's CheckBoolLikeConversion() of the condition: an address used as a truth value.
   if (QualType_kind(cond->type) == TY_POINTER)
     Sema_warnAlwaysNonNull(s, cond, -1, questionLoc);
-  Expr *e = Expr_create(s->alloc, EXPR_CONDITIONAL, type, Sema_spanning(cond, rhs), questionLoc);
+  Expr *e = Expr_create(s->cur, EXPR_CONDITIONAL, type, Sema_spanning(cond, rhs), questionLoc);
   e->u.conditional.cond = cond;
   e->u.conditional.lhs = lhs;
   e->u.conditional.rhs = rhs;
@@ -255,7 +255,7 @@ checkedGnuConditional(Sema *s, Expr *cond, SMLoc questionLoc, SMLoc colonLoc, Ex
   QualType type;
   if (!conditionalType(s, questionLoc, &middle, &rhs, &type))
     return NULL;
-  Expr *e = Expr_create(s->alloc, EXPR_CONDITIONAL, type, Sema_spanning(cond, rhs), questionLoc);
+  Expr *e = Expr_create(s->cur, EXPR_CONDITIONAL, type, Sema_spanning(cond, rhs), questionLoc);
   e->u.conditional.cond = cond;
   e->u.conditional.lhs = NULL;
   e->u.conditional.rhs = rhs;

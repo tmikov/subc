@@ -224,7 +224,7 @@ static bool checkReturnType(Sema *s, QualType ret, SMLoc loc, const Decl *fn) {
 /// \param s The state.
 /// \param callee The called expression.
 /// \param lparenLoc The `(`.
-/// \param args The arguments, in the compilation's arena, converted in place; the node has them.
+/// \param args The arguments, in the arena of the node, converted in place; the node has them.
 /// \param count Their number.
 /// \param rparen The `)`.
 /// \param type Set to the type the call has all the same after an error, if it is known (see
@@ -339,7 +339,7 @@ static Expr *checkedCall(
     }
   }
   SMRange range = {callee->range.start, rparen.end};
-  Expr *e = Expr_create(s->alloc, EXPR_CALL, ret, range, callee->range.start);
+  Expr *e = Expr_create(s->cur, EXPR_CALL, ret, range, callee->range.start);
   e->u.call.callee = callee;
   e->u.call.argCount = count;
   e->u.call.args = args;
@@ -357,7 +357,7 @@ Expr *Sema_actOnCall(
     return NULL;
   Expr **converted = NULL;
   if (count) {
-    converted = BumpAlloc_alloc(s->alloc, count * sizeof(Expr *));
+    converted = BumpAlloc_alloc(s->cur, count * sizeof(Expr *));
     memcpy(converted, args, count * sizeof(Expr *));
   }
   QualType type = {NULL, 0};

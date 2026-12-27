@@ -111,7 +111,10 @@ COMPILER_ALWAYS_INLINE void parseArraySuffix(Parser *p, Declarator *d) {
     // The bound is evaluated, also in the type name of `sizeof`.
     unsigned unevaluated = Sema_setUnevaluated(p->sema_, 0);
     UndeclaredMark open = Sema_openUndeclared(p->sema_);
+    // The type keeps it.
+    BumpAlloc *saved = Sema_setArena(p->sema_, p->sema_->alloc);
     size = Sema_closeUndeclared(p->sema_, open, Parser_parseAssignmentExpression(p));
+    Sema_setArena(p->sema_, saved);
     Sema_setUnevaluated(p->sema_, unevaluated);
     if (!size && !numberAlone) {
       d->invalid = true;

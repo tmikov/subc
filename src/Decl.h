@@ -284,7 +284,7 @@ typedef struct Decl {
     struct {
       /// On the first declaration, the definitions of the object (see Decl_defs()).
       DeclDefs defs;
-      /// The initializer, resolved (see Init.h), or NULL.
+      /// The initializer, resolved (see Init.h), in the compilation's arena, or NULL.
       struct Init *init;
       /// For a definition of an object of a constant type, whose value a constant expression
       /// may read: what the evaluation of its initializer gave (a VarConstStatus).
@@ -310,7 +310,8 @@ typedef struct Decl {
       /// The type as written, before the adjustment of Decl_setParamType(): `int[4]` for
       /// `int a[const static 4]`.
       QualType writtenType;
-      /// The expression of the bound of an array as written, or NULL.
+      /// The expression of the bound of an array as written, in the compilation's arena, or
+      /// NULL.
       struct Expr *bound;
       /// Whether `static` is written in the brackets of an array.
       bool bracketStatic;
@@ -355,7 +356,7 @@ typedef struct Decl {
     } tag;
     /// DECL_STATIC_ASSERT.
     struct {
-      /// The condition.
+      /// The condition, in the compilation's arena.
       struct Expr *cond;
     } staticAssert;
   } u;

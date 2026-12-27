@@ -150,7 +150,7 @@ bool SemaConst_objectAddress(Sema *s, const Expr *lvalue, ConstAddress *out) {
 /// \param leaf A leaf whose value the evaluation kept.
 /// \return for a leaf of a structure, union or array type whose expression reads an object (an
 ///   lvalue converted, or a member of the value read from one), the address of that object, a
-///   constant one, in the compilation's arena; NULL otherwise (see Init::source).
+///   constant one, in the arena of the leaf (Sema::cur); NULL otherwise (see Init::source).
 static const ConstAddress *sourceObject(Sema *s, const Init *leaf) {
   if (!SemaConst_isAggregate(QualType_valueType(leaf->type)))
     return NULL;
@@ -161,7 +161,7 @@ static const ConstAddress *sourceObject(Sema *s, const Init *leaf) {
   a.isOfValue = false;
   if (!ConstAddress_isGlobal(&a))
     return NULL;
-  ConstAddress *copy = BumpAlloc_alloc(s->alloc, sizeof(ConstAddress));
+  ConstAddress *copy = BumpAlloc_alloc(s->cur, sizeof(ConstAddress));
   *copy = a;
   return copy;
 }
@@ -172,7 +172,7 @@ static const ConstAddress *sourceObject(Sema *s, const Init *leaf) {
 /// \param leaf An INIT_EXPR.
 /// \param v Its value.
 static void keepValue(Sema *s, Init *leaf, const ConstValue *v) {
-  ConstValue *copy = BumpAlloc_alloc(s->alloc, sizeof(ConstValue));
+  ConstValue *copy = BumpAlloc_alloc(s->cur, sizeof(ConstValue));
   *copy = *v;
   leaf->value = copy;
 }
@@ -493,7 +493,7 @@ void Sema_cacheConstantObject(Sema *s, Decl *decl) {
     decl->u.var.constStatus = VAR_CONST_NOT_CONSTANT;
     return;
   }
-  ConstValue *copy = BumpAlloc_alloc(s->alloc, sizeof(ConstValue));
+  ConstValue *copy = BumpAlloc_alloc(s->cur, sizeof(ConstValue));
   *copy = v;
   decl->u.var.constValue = copy;
   decl->u.var.constStatus = VAR_CONST_VALUE;

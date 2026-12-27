@@ -83,7 +83,10 @@ static QualType arrayType(Sema *s, Declarator *d, const DeclChunk *c, QualType e
   Expr *size = c->u.array.size;
   if (!size)
     return TypeTable_declaredArray(tt, elem, ARRAY_BOUND_UNKNOWN, 0, NULL);
+  // The type keeps the bound, with the conversion made here.
+  BumpAlloc *saved = Sema_setArena(s, s->alloc);
   size = Sema_readIfAtomic(s, size);
+  Sema_setArena(s, saved);
   ConstValue v;
   switch (Sema_checkConstant(s, size, CONST_ARRAY_SIZE_FILE, &v)) {
   case CONST_STATUS_ICE:

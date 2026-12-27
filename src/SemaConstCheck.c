@@ -434,7 +434,7 @@ void Sema_checkIntOverflowInit(Sema *s, const Init *init) {
         continue;
       }
       // Back once the node is checked.
-      DiagRecorder_begin(&s->recorder);
+      DiagRecorder_begin(&s->recorder, s->cur);
       item.fresh = false;
       Item node = {cur, false, false, 0};
       GrowableBuffer_append(&work, &item, sizeof(item));

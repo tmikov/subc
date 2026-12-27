@@ -655,7 +655,7 @@ typedef struct ConvStack {
   size_t count;
   /// The room.
   size_t capacity;
-  /// The shared nodes checked (Init * to ConvSeen *, in the compilation's arena), once \c hasSeen.
+  /// The shared nodes checked (Init * to ConvSeen *, in the arena set, Sema::cur), once \c hasSeen.
   UintptrVoidTable seen;
   /// Whether \c seen is initialized.
   bool hasSeen;
@@ -728,12 +728,12 @@ static void analyzeInit(Sema *s, ConvStack *st, ConvItem item) {
         return;
       }
       // Back once the node is checked.
-      DiagRecorder_begin(&s->recorder);
+      DiagRecorder_begin(&s->recorder, s->cur);
       item.fresh = false;
       pushItem(st, item);
       pushItem(st, (ConvItem){NULL, item.ctx, {NULL, 0}, n, false, false, 0});
     } else {
-      ConvSeen *done = BumpAlloc_alloc(s->alloc, sizeof(ConvSeen));
+      ConvSeen *done = BumpAlloc_alloc(s->cur, sizeof(ConvSeen));
       done->ctx = item.ctx;
       done->diags = DiagRecorder_end(&s->recorder);
       UintptrVoidTable_set(seen, (uintptr_t)n, done);

@@ -19,17 +19,17 @@
 /// \param s The state.
 /// \param items Pointers to expressions; NULL if \p count is 0.
 /// \param count Their number.
-/// \return a copy of the array in the compilation's arena; NULL if \p count is 0.
+/// \return a copy of the array in the arena of expressions (Sema::cur); NULL if \p count is 0.
 static Expr **copyExprs(Sema *s, Expr *const *items, size_t count) {
   if (!count)
     return NULL;
-  Expr **copy = BumpAlloc_alloc(s->alloc, count * sizeof(Expr *));
+  Expr **copy = BumpAlloc_alloc(s->cur, count * sizeof(Expr *));
   memcpy(copy, items, count * sizeof(Expr *));
   return copy;
 }
 
 Expr *Sema_recoveryExpr(Sema *s, SMRange range, SMLoc loc, Expr *const *subs, size_t count) {
-  Expr *e = Expr_create(s->alloc, EXPR_RECOVERY, TypeTable_unknown(s->types), range, loc);
+  Expr *e = Expr_create(s->cur, EXPR_RECOVERY, TypeTable_unknown(s->types), range, loc);
   e->category = VALUE_LVALUE;
   e->u.recovery.subs = copyExprs(s, subs, count);
   e->u.recovery.count = count;
@@ -84,7 +84,7 @@ Expr *Sema_uncheckedUnary(Sema *s, ExprOp op, SMRange opRange, Expr *operand) {
   bool postfix = op == EXPR_OP_POST_INC || op == EXPR_OP_POST_DEC;
   SMRange range = postfix ? (SMRange){operand->range.start, opRange.end}
                           : (SMRange){opRange.start, operand->range.end};
-  Expr *e = Expr_create(s->alloc, EXPR_UNARY, TypeTable_unknown(s->types), range, opRange.start);
+  Expr *e = Expr_create(s->cur, EXPR_UNARY, TypeTable_unknown(s->types), range, opRange.start);
   if (op == EXPR_OP_DEREF)
     e->category = VALUE_LVALUE;
   e->u.unary.op = op;
@@ -100,7 +100,7 @@ Expr *Sema_uncheckedBinary(Sema *s, ExprOp op, SMLoc opLoc, Expr *lhs, Expr *rhs
     type = rhs->type;
   else if (op == EXPR_OP_LAND || op == EXPR_OP_LOR || ExprOp_isComparison(op))
     type = Sema_builtinType(s, TY_INT);
-  Expr *e = Expr_create(s->alloc, EXPR_BINARY, type, Sema_spanning(lhs, rhs), opLoc);
+  Expr *e = Expr_create(s->cur, EXPR_BINARY, type, Sema_spanning(lhs, rhs), opLoc);
   e->category = valueCategory(type);
   e->u.binary.op = op;
   e->u.binary.lhs = lhs;
@@ -125,11 +125,7 @@ Expr *Sema_uncheckedConditional(
       Sema_warnAlwaysNonNull(s, cond, -1, questionLoc);
   }
   Expr *e = Expr_create(
-      s->alloc,
-      EXPR_CONDITIONAL,
-      TypeTable_unknown(s->types),
-      Sema_spanning(cond, rhs),
-      questionLoc);
+      s->cur, EXPR_CONDITIONAL, TypeTable_unknown(s->types), Sema_spanning(cond, rhs), questionLoc);
   e->u.conditional.cond = cond;
   e->u.conditional.lhs = lhs;
   e->u.conditional.rhs = rhs;
@@ -143,7 +139,7 @@ Expr *Sema_uncheckedAssign(Sema *s, ExprOp op, SMLoc opLoc, Expr *lhs, Expr *rhs
   if (op == EXPR_OP_ASSIGN ? !checkNotBuiltin(s, rhs) : !Sema_checkUnevaluatedOperand(s, rhs))
     return NULL;
   QualType type = QualType_unqualified(lhs->type);
-  Expr *e = Expr_create(s->alloc, EXPR_ASSIGN, type, Sema_spanning(lhs, rhs), opLoc);
+  Expr *e = Expr_create(s->cur, EXPR_ASSIGN, type, Sema_spanning(lhs, rhs), opLoc);
   e->category = valueCategory(type);
   e->u.assign.op = op;
   e->u.assign.lhs = lhs;
@@ -153,7 +149,7 @@ Expr *Sema_uncheckedAssign(Sema *s, ExprOp op, SMLoc opLoc, Expr *lhs, Expr *rhs
 
 Expr *Sema_uncheckedMember(Sema *s, Expr *base, bool arrow, const Ident *name, SMRange nameRange) {
   SMRange range = {base->range.start, nameRange.end};
-  Expr *e = Expr_create(s->alloc, EXPR_MEMBER, TypeTable_unknown(s->types), range, nameRange.start);
+  Expr *e = Expr_create(s->cur, EXPR_MEMBER, TypeTable_unknown(s->types), range, nameRange.start);
   e->category = VALUE_LVALUE;
   e->u.member.base = base;
   e->u.member.name = name->name;
@@ -177,8 +173,7 @@ Expr *Sema_uncheckedCall(Sema *s, Expr *callee, Expr **args, unsigned count, SMR
   if (!ok)
     return NULL;
   SMRange range = {callee->range.start, rparen.end};
-  Expr *e =
-      Expr_create(s->alloc, EXPR_CALL, TypeTable_unknown(s->types), range, callee->range.start);
+  Expr *e = Expr_create(s->cur, EXPR_CALL, TypeTable_unknown(s->types), range, callee->range.start);
   e->u.call.callee = callee;
   e->u.call.args = args;
   e->u.call.argCount = count;
@@ -188,7 +183,7 @@ Expr *Sema_uncheckedCall(Sema *s, Expr *callee, Expr **args, unsigned count, SMR
 Expr *Sema_uncheckedCast(Sema *s, SMLoc lparenLoc, QualType type, Expr *operand) {
   QualType to = QualType_valueType(type);
   SMRange range = {lparenLoc, operand->range.end};
-  Expr *e = Expr_create(s->alloc, EXPR_CAST, to, range, lparenLoc);
+  Expr *e = Expr_create(s->cur, EXPR_CAST, to, range, lparenLoc);
   e->category = valueCategory(to);
   e->u.cast.castKind = QualType_kind(to) == TY_VOID ? CAST_TO_VOID : CAST_NOOP;
   e->u.cast.operand = operand;

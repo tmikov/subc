@@ -9,7 +9,7 @@
 /// Records nest: what an inner record holds is part of the record around it, and a replay while
 /// a record is open is recorded as a reference to the replayed record and its count, not as a
 /// copy, so that a record is as large as what was reported in it directly. The records and the
-/// copies of the diagnostics live in the arena given to DiagRecorder_init().
+/// copies of the diagnostics live in the arena given to DiagRecorder_begin().
 
 #include "BumpAlloc.h"
 #include "GrowableBuffer.h"
@@ -24,7 +24,7 @@ typedef struct DiagRecord DiagRecord;
 typedef struct DiagRecorder {
   /// Where the diagnostics are reported.
   SourceMgr *sm_;
-  /// Where the records live.
+  /// Where the open records live, once closed too; NULL if none is open.
   BumpAlloc *alloc_;
   /// The entries of the open records, the innermost last (DiagRecordEntry).
   GrowableBuffer entries_;
@@ -42,10 +42,9 @@ typedef struct DiagRecorder {
 ///
 /// \param r The recorder.
 /// \param sm The SourceMgr whose diagnostics it records.
-/// \param alloc The arena of the records; it must outlive them.
-void DiagRecorder_init(DiagRecorder *r, SourceMgr *sm, BumpAlloc *alloc);
+void DiagRecorder_init(DiagRecorder *r, SourceMgr *sm);
 
-/// Free a recorder, which must have no open record. The records stay valid while the arena
+/// Free a recorder, which must have no open record. The records stay valid while their arena
 /// does.
 ///
 /// \param r The recorder.
@@ -56,7 +55,15 @@ void DiagRecorder_done(DiagRecorder *r);
 /// attached to another, which come with it) is recorded, deep copied.
 ///
 /// \param r The recorder.
-void DiagRecorder_begin(DiagRecorder *r);
+/// \param alloc The arena of the record; that of the open record around it, if there is one, which
+///   refers to it.
+void DiagRecorder_begin(DiagRecorder *r, BumpAlloc *alloc);
+
+/// \param r The recorder.
+/// \return whether a record is open.
+static inline bool DiagRecorder_isOpen(const DiagRecorder *r) {
+  return r->starts_.used != 0;
+}
 
 /// Close the innermost open record; the one around it, if any, records it as part of itself.
 ///
@@ -66,7 +73,7 @@ const DiagRecord *DiagRecorder_end(DiagRecorder *r);
 
 /// Report the diagnostics of a record again, in order, \p times times over (stopping early when
 /// the SourceMgr is silenced after a fatal error). The innermost open record, if any, records
-/// the replay.
+/// the replay, and must be in the arena of \p record.
 ///
 /// \param r The recorder.
 /// \param record The record, or NULL (nothing to report).

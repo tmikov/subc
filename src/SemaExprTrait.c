@@ -146,7 +146,7 @@ Expr *Sema_actOnTraitType(Sema *s, Keyword spelling, SMLoc kwLoc, QualType type,
   if (!checkTraitOperand(s, spelling, kwLoc, type))
     return NULL;
   SMRange range = {kwLoc, end};
-  Expr *e = Expr_create(s->alloc, traitKind(spelling), sizeType(s), range, kwLoc);
+  Expr *e = Expr_create(s->cur, traitKind(spelling), sizeType(s), range, kwLoc);
   e->u.trait.spelling = spelling;
   e->u.trait.isType = true;
   e->u.trait.argType = type;
@@ -162,7 +162,7 @@ Expr *Sema_actOnTraitType(Sema *s, Keyword spelling, SMLoc kwLoc, QualType type,
 /// \return the node.
 static Expr *traitOfExpr(Sema *s, Keyword spelling, SMLoc kwLoc, Expr *operand) {
   SMRange range = {kwLoc, operand->range.end};
-  Expr *e = Expr_create(s->alloc, traitKind(spelling), sizeType(s), range, kwLoc);
+  Expr *e = Expr_create(s->cur, traitKind(spelling), sizeType(s), range, kwLoc);
   e->u.trait.spelling = spelling;
   e->u.trait.isType = false;
   e->u.trait.argType = operand->type;

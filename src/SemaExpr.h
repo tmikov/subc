@@ -37,8 +37,8 @@
 /// \param s The state (must not be NULL).
 /// \param range Where the expression is written.
 /// \param loc Where diagnostics about it as an operand would point.
-/// \param subs The operands it was made of that are left, none NULL; copied into the
-///   compilation's arena. May be NULL if \p count is 0.
+/// \param subs The operands it was made of that are left, none NULL; copied into its
+///   arena. May be NULL if \p count is 0.
 /// \param count Their number.
 /// \return the node (SemaRecovery.c).
 Expr *Sema_recoveryExpr(Sema *s, SMRange range, SMLoc loc, Expr *const *subs, size_t count);
@@ -97,7 +97,7 @@ Expr *Sema_actOnIdentifier(
 
 /// A string literal (C11 6.4.5), adjacent ones joined: an lvalue of type array of `char` (also
 /// for `u8`), of the target's wchar_t, char16_t or char32_t, of the length of its contents and
-/// the terminating NUL. Its contents are copied into the compilation's arena.
+/// the terminating NUL. Its contents are copied into its arena (Sema::cur).
 ///
 /// \param s The state (must not be NULL).
 /// \param tok A TOK_STRING token (must not be NULL).
@@ -724,7 +724,8 @@ Expr *Sema_actOnCompoundLiteral(Sema *s, SMLoc lparen, QualType type, InitList *
 /// gets VAR_CONST_VALUE, one whose initializer does not VAR_CONST_NOT_CONSTANT; a structure, a
 /// union or an array gets VAR_CONST_VALUE when the check of its initializer kept the value of
 /// every expression in it (see Sema_checkStaticInit()) and the tree has no update (Clang's
-/// evaluator does not take a DesignatedInitUpdateExpr).
+/// evaluator does not take a DesignatedInitUpdateExpr). The value goes where the initializer is,
+/// whose arena is the one set (see Sema_setArena()).
 ///
 /// \param s The state (must not be NULL).
 /// \param decl The definition, a DECL_VAR with its converted initializer (must not be NULL).

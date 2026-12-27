@@ -17,7 +17,7 @@
 // Leaves
 
 Init *Sema_exprInit(Sema *s, Expr *e, QualType type) {
-  Init *init = Init_create(s->alloc, INIT_EXPR, type, e->range);
+  Init *init = Init_create(s->cur, INIT_EXPR, type, e->range);
   init->u.expr = e;
   return init;
 }
@@ -100,7 +100,7 @@ Init *Sema_stringInit(Sema *s, Expr *literal, QualType *type) {
     if (copied > size)
       copied = size;
   }
-  Init *init = Init_create(s->alloc, INIT_STRING, *type, literal->range);
+  Init *init = Init_create(s->cur, INIT_STRING, *type, literal->range);
   init->u.string.literal = literal;
   init->u.string.length = copied;
   return init;
@@ -316,13 +316,13 @@ Expr *Sema_actOnCompoundLiteral(Sema *s, SMLoc lparen, QualType type, InitList *
   if (!init)
     return NULL;
   SMRange range = {lparen, list->rbrace};
-  Expr *e = Expr_create(s->alloc, EXPR_COMPOUND_LITERAL, t, range, lparen);
+  Expr *e = Expr_create(s->cur, EXPR_COMPOUND_LITERAL, t, range, lparen);
   // Of a function type only if its list is not checked.
   e->category = k == TY_FUNCTION ? VALUE_FUNCTION : VALUE_LVALUE;
   e->u.compound.writtenType = type;
   e->u.compound.syntax = list;
   e->u.compound.init = init;
-  ConstCompoundLiteral *object = BumpAlloc_alloc(s->alloc, sizeof(ConstCompoundLiteral));
+  ConstCompoundLiteral *object = BumpAlloc_alloc(s->cur, sizeof(ConstCompoundLiteral));
   object->expr = e;
   object->type = t;
   // Outside a function body (as everything is, for now): static storage duration.

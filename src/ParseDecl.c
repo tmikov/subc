@@ -118,6 +118,8 @@ static COMPILER_NEVER_INLINE void parseAlignAs(Parser *p, DeclSpec *ds) {
   unsigned typeAlign = 0;
   Expr *e = NULL;
   bool isType = Parser_isTypeNameStart(p, Parser_tok(p));
+  // The attribute it becomes keeps the expression.
+  BumpAlloc *saved = Sema_setArena(p->sema_, p->sema_->alloc);
   if (isType) {
     QualType t;
     bool valid = Parser_parseTypeNameResult(p, &t, true) == TYPE_NAME_VALID;
@@ -136,6 +138,7 @@ static COMPILER_NEVER_INLINE void parseAlignAs(Parser *p, DeclSpec *ds) {
     if (!e)
       Parser_skipUntil(p, TOK_RPAREN, 0, PARSER_SKIP_STOP_AT_SEMI | PARSER_SKIP_STOP_BEFORE_MATCH);
   }
+  Sema_setArena(p->sema_, saved);
   Parser_closeBracket(p, &br);
   if (!e && !typeAlign)
     return;
@@ -212,8 +215,9 @@ static void declSpecTypeof(Parser *p, DeclSpec *ds, const Expr *e, QualType type
 /// expression whose type it is. Of an
 /// expression, an unevaluated operand: the parenthesized expression alone (a postfix operator
 /// after it belongs to the declarator, as in Clang), whose type is that of
-/// Sema_actOnTypeofExpr(). Without its `(`, Clang's `expected
-/// '(' after '__typeof__'` (the keyword as written), and the type specifier is an error.
+/// Sema_actOnTypeofExpr(). The expression goes to the compilation's arena, as a type does. Without
+/// its `(`, Clang's `expected '(' after '__typeof__'` (the keyword as written), and the type
+/// specifier is an error.
 ///
 /// \param p The parser.
 /// \param ds The specifiers.
@@ -229,7 +233,9 @@ static COMPILER_NEVER_INLINE void parseTypeof(Parser *p, DeclSpec *ds) {
   if (!Parser_isTypeNameStart(p, Parser_peekNext(p))) {
     SMLoc lparenLoc = Parser_tokLoc(p);
     unsigned depth = Sema_setUnevaluated(p->sema_, p->sema_->unevaluated + 1);
+    BumpAlloc *saved = Sema_setArena(p->sema_, p->sema_->alloc);
     Expr *e = Parser_parseParenExpression(p);
+    Sema_setArena(p->sema_, saved);
     Sema_setUnevaluated(p->sema_, depth);
     t = Sema_actOnTypeofExpr(p->sema_, e, lparenLoc);
     range.end = p->prevEnd_;
@@ -252,7 +258,9 @@ static COMPILER_NEVER_INLINE void parseTypeof(Parser *p, DeclSpec *ds) {
   // without the postfix operators after it.
   if (Parser_kind(p) == TOK_LBRACE) {
     unsigned depth = Sema_setUnevaluated(p->sema_, p->sema_->unevaluated + 1);
+    BumpAlloc *saved = Sema_setArena(p->sema_, p->sema_->alloc);
     Expr *e = Parser_parseCompoundLiteral(p, ok ? t : (QualType){NULL, 0}, br.openLoc);
+    Sema_setArena(p->sema_, saved);
     Sema_setUnevaluated(p->sema_, depth);
     t = Sema_actOnTypeofExpr(p->sema_, e, br.openLoc);
     range.end = p->prevEnd_;

@@ -65,7 +65,7 @@ static Decl *declareImplicitFunction(Sema *s, Ident *id, SMRange range) {
 Expr *Sema_makeDeclRef(Sema *s, Decl *d, SMRange range) {
   bool fn = d->kind == DECL_FUNCTION;
   ExprKind kind = fn && Sema_isOverloadSet(d) ? EXPR_OVERLOAD_REF : EXPR_DECL_REF;
-  Expr *e = Expr_create(s->alloc, kind, d->type, range, range.start);
+  Expr *e = Expr_create(s->cur, kind, d->type, range, range.start);
   e->category = fn ? VALUE_FUNCTION : VALUE_LVALUE;
   e->u.declRef.decl = d;
   return Sema_finishExpr(e);
@@ -79,7 +79,7 @@ Expr *Sema_makeDeclRef(Sema *s, Decl *d, SMRange range) {
 static Expr *referTo(Sema *s, Decl *d, SMRange range) {
   if (d->kind == DECL_ENUM_CONST) {
     QualType type = d->u.enumConst.hasError ? TypeTable_unknown(s->types) : d->type;
-    Expr *e = Expr_create(s->alloc, EXPR_ENUM_CONST, type, range, range.start);
+    Expr *e = Expr_create(s->cur, EXPR_ENUM_CONST, type, range, range.start);
     e->u.enumConst.decl = d;
     e->u.enumConst.value = d->u.enumConst.value;
     return Sema_finishExpr(e);
@@ -240,7 +240,7 @@ static Expr *undeclared(
     return NULL;
   }
   Expr *e =
-      Expr_create(s->alloc, EXPR_OVERLOAD_REF, Sema_builtinType(s, TY_VOID), range, range.start);
+      Expr_create(s->cur, EXPR_OVERLOAD_REF, Sema_builtinType(s, TY_VOID), range, range.start);
   e->category = VALUE_FUNCTION;
   e->u.declRef.decl = NULL;
   return Sema_finishExpr(e);
@@ -340,12 +340,12 @@ Expr *Sema_actOnStringLiteral(Sema *s, const CToken *tok) {
   SMRange range = tok->range;
   if (tok->u.string.pieceCount > 1)
     range.end = tok->u.string.pieces[tok->u.string.pieceCount - 1].end;
-  Expr *e = Expr_create(s->alloc, EXPR_STRING_LITERAL, t, range, range.start);
+  Expr *e = Expr_create(s->cur, EXPR_STRING_LITERAL, t, range, range.start);
   e->category = VALUE_LVALUE;
   size_t bytes = enc == LITERAL_ENCODING_ORDINARY || enc == LITERAL_ENCODING_UTF8
       ? length
       : length * sizeof(uint32_t);
-  char *data = BumpAlloc_alloc(s->alloc, bytes ? bytes : 1);
+  char *data = BumpAlloc_alloc(s->cur, bytes ? bytes : 1);
   if (bytes)
     memcpy(data, tok->u.string.data, bytes);
   e->u.string.data = data;
@@ -365,15 +365,15 @@ Expr *Sema_actOnPredefined(Sema *s, PredefinedKind kind, SMRange range) {
       "predefined identifier is only valid inside function");
   QualType elem = QualType_withQuals(Sema_builtinType(s, TY_CHAR), QUAL_CONST);
   QualType t = TypeTable_array(s->types, elem, ARRAY_BOUND_CONSTANT, length + 1, NULL);
-  Expr *str = Expr_create(s->alloc, EXPR_STRING_LITERAL, t, range, range.start);
+  Expr *str = Expr_create(s->cur, EXPR_STRING_LITERAL, t, range, range.start);
   str->category = VALUE_LVALUE;
-  char *data = BumpAlloc_alloc(s->alloc, length + 1);
+  char *data = BumpAlloc_alloc(s->cur, length + 1);
   memcpy(data, text, length + 1);
   str->u.string.data = data;
   str->u.string.length = length;
   str->u.string.encoding = LITERAL_ENCODING_ORDINARY;
   Sema_finishExpr(str);
-  Expr *e = Expr_create(s->alloc, EXPR_PREDEFINED, t, range, range.start);
+  Expr *e = Expr_create(s->cur, EXPR_PREDEFINED, t, range, range.start);
   e->category = VALUE_LVALUE;
   e->u.predefined.kind = kind;
   e->u.predefined.string = str;
@@ -439,7 +439,7 @@ Expr *Sema_actOnSubscript(Sema *s, Expr *lhs, SMLoc lbracketLoc, Expr *rhs, SMRa
         "subscript of a pointer to void is a GNU extension");
   }
   SMRange range = {lhs->range.start, rbracket.end};
-  Expr *e = Expr_create(s->alloc, EXPR_SUBSCRIPT, elem, range, lhs->range.start);
+  Expr *e = Expr_create(s->cur, EXPR_SUBSCRIPT, elem, range, lhs->range.start);
   // C forbids an lvalue of unqualified `void`: Clang makes the element a value (but classifies
   // the subscript as an lvalue for `&` and the assignments).
   e->category =
@@ -682,7 +682,7 @@ checkedMember(Sema *s, Expr *base, bool arrow, SMLoc opLoc, const Ident *name, S
     if (quals & ~memberQuals)
       t = QualType_withQuals(t, quals | memberQuals);
     SMRange range = {base->range.start, nameRange.end};
-    Expr *access = Expr_create(s->alloc, EXPR_MEMBER, t, range, nameRange.start);
+    Expr *access = Expr_create(s->cur, EXPR_MEMBER, t, range, nameRange.start);
     access->category = lvalue ? VALUE_LVALUE : VALUE_RVALUE;
     access->u.member.base = e;
     access->u.member.record = record;
@@ -761,7 +761,7 @@ Expr *Sema_actOnAddressOf(Sema *s, SMLoc opLoc, Expr *operand) {
   SMRange range = {opLoc, operand->range.end};
   if (Sema_overloadPlaceholder(operand)) {
     // Its target type may select a member of the set: it stays unresolved until then.
-    Expr *e = Expr_create(s->alloc, EXPR_UNARY, operand->type, range, opLoc);
+    Expr *e = Expr_create(s->cur, EXPR_UNARY, operand->type, range, opLoc);
     e->u.unary.op = EXPR_OP_ADDR;
     e->u.unary.operand = operand;
     return Sema_finishExpr(e);
@@ -769,7 +769,7 @@ Expr *Sema_actOnAddressOf(Sema *s, SMLoc opLoc, Expr *operand) {
   const Expr *inner = Expr_ignoreParens(operand);
   if (inner->kind == EXPR_UNARY && inner->u.unary.op == EXPR_OP_DEREF) {
     // C11 6.5.3.2p3: `&*E` is E, whatever E's operand is.
-    Expr *e = Expr_create(s->alloc, EXPR_UNARY, inner->u.unary.operand->type, range, opLoc);
+    Expr *e = Expr_create(s->cur, EXPR_UNARY, inner->u.unary.operand->type, range, opLoc);
     e->u.unary.op = EXPR_OP_ADDR;
     e->u.unary.operand = operand;
     return Sema_finishExpr(e);
@@ -798,7 +798,7 @@ Expr *Sema_actOnAddressOf(Sema *s, SMLoc opLoc, Expr *operand) {
           "ISO C forbids taking the address of an expression of type 'void'");
     }
   }
-  Expr *e = Expr_create(s->alloc, EXPR_UNARY, Sema_pointerTo(s, operand->type), range, opLoc);
+  Expr *e = Expr_create(s->cur, EXPR_UNARY, Sema_pointerTo(s, operand->type), range, opLoc);
   e->u.unary.op = EXPR_OP_ADDR;
   e->u.unary.operand = operand;
   return Sema_finishExpr(e);
@@ -826,7 +826,7 @@ Expr *Sema_actOnDeref(Sema *s, SMLoc opLoc, Expr *operand, bool addressOfOperand
         operand->type);
   }
   SMRange range = {opLoc, operand->range.end};
-  Expr *e = Expr_create(s->alloc, EXPR_UNARY, t, range, opLoc);
+  Expr *e = Expr_create(s->cur, EXPR_UNARY, t, range, opLoc);
   e->category = QualType_kind(t) == TY_FUNCTION ? VALUE_FUNCTION : VALUE_LVALUE;
   e->u.unary.op = EXPR_OP_DEREF;
   e->u.unary.operand = operand;
@@ -879,7 +879,7 @@ static Expr *checkedIncDec(Sema *s, ExprOp op, SMRange opRange, Expr *operand) {
   if (!Sema_checkModifiableLvalue(s, operand, opLoc))
     return NULL;
   Expr *e = Expr_create(
-      s->alloc, EXPR_UNARY, QualType_unqualified(t), incDecRange(op, opRange, operand), opLoc);
+      s->cur, EXPR_UNARY, QualType_unqualified(t), incDecRange(op, opRange, operand), opLoc);
   e->u.unary.op = op;
   e->u.unary.operand = operand;
   return Sema_finishExpr(e);
