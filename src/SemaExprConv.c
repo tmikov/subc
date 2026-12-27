@@ -616,12 +616,13 @@ static void checkImplicitConversion(Sema *s, const Expr *e, QualType t, SMLoc ct
   if (sk == TY_COMPLEX)
     return;
   if (QualType_isRealFloatingType(source)) {
-    if (QualType_isIntegerType(target) && !inSystemMacro(s, ctx))
-      checkFloatToInteger(s, e, target);
+    // Clang says nothing for an enumeration.
+    if (QualType_isIntegerType(target) && tk != TY_ENUM && !inSystemMacro(s, ctx))
+      checkFloatToInteger(s, e, t);
     return;
   }
   if (QualType_isIntegerType(source) && QualType_isRealFloatingType(target))
-    checkIntegerToFloat(s, e, target);
+    checkIntegerToFloat(s, e, t);
   if (tk == TY_BOOL)
     Sema_warnCondition(s, e);
   if (!QualType_isIntegerType(source) || !QualType_isIntegerType(target) || tk == TY_BOOL)
