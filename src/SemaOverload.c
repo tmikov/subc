@@ -21,7 +21,7 @@ size_t Sema_overloadCandidates(Decl *d, Decl ***out) {
   // Each entity once, by its first declaration: the latest declaration of it the chain meets.
   UintptrVoidTable seen;
   UintptrVoidTable_init(&seen);
-  for (Decl *c = d; c && c->kind == DECL_FUNCTION; c = c->shadowed) {
+  for (Decl *c = d; c && c->kind == DECL_FUNCTION; c = Scope_shadowedInScope(c)) {
     bool inserted;
     UintptrVoidTable_insertKey(&seen, (uintptr_t)c->first, &inserted);
     if (!inserted)
@@ -40,7 +40,8 @@ size_t Sema_overloadCandidates(Decl *d, Decl ***out) {
 bool Sema_isOverloadSet(const Decl *d) {
   if (!d->overloadSet)
     return false;
-  for (const Decl *c = d->shadowed; c && c->kind == DECL_FUNCTION; c = c->shadowed) {
+  for (const Decl *c = Scope_shadowedInScope(d); c && c->kind == DECL_FUNCTION;
+       c = Scope_shadowedInScope(c)) {
     if (c->first != d->first)
       return true;
   }

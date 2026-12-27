@@ -158,12 +158,9 @@ static void appendLayout(Dump *d, const Decl *decl) {
   StringBuffer_appendSprintf(d->out_, " size=%" PRIu64 " align=%u", QualType_sizeOf(t), align);
 }
 
-/// Append the line of a file-scope declaration and the lines under it.
-///
-/// \param d The dump.
-/// \param decl The declaration.
-static void dumpDecl(Dump *d, const Decl *decl) {
+void Dump_appendDecl(Dump *d, const Decl *decl, unsigned depth) {
   StringBuffer *out = d->out_;
+  Dump_indent(d, depth);
   StringBuffer_appendSprintf(
       out, "%s %s", kindWord(decl), decl->ident ? Decl_name(decl) : "(unnamed)");
   // The type a typedef name stands for, not the name again.
@@ -200,12 +197,13 @@ static void dumpDecl(Dump *d, const Decl *decl) {
   switch (decl->kind) {
   case DECL_VAR:
     if (decl->u.var.init)
-      Dump_appendInit(d, decl->u.var.init, 1);
+      Dump_appendInit(d, decl->u.var.init, depth + 1);
     break;
   case DECL_FUNCTION:
     for (unsigned i = 0; i < decl->u.function.paramCount; ++i) {
       const Decl *p = decl->u.function.params[i];
-      StringBuffer_appendSprintf(out, "  param %s", p->ident ? Decl_name(p) : "(unnamed)");
+      Dump_indent(d, depth + 1);
+      StringBuffer_appendSprintf(out, "param %s", p->ident ? Decl_name(p) : "(unnamed)");
       Dump_appendType(d, p->type);
       StringBuffer_append(out, p->invalid ? " invalid\n" : "\n");
     }
@@ -214,7 +212,8 @@ static void dumpDecl(Dump *d, const Decl *decl) {
     if (!decl->u.function.paramCount && QualType_kind(decl->type) == TY_FUNCTION) {
       size_t count = FunctionType_paramCount(decl->type);
       for (size_t i = 0; i < count; ++i) {
-        StringBuffer_append(out, "  param (unnamed)");
+        Dump_indent(d, depth + 1);
+        StringBuffer_append(out, "param (unnamed)");
         Dump_appendType(d, FunctionType_paramAsWritten(decl->type, i));
         StringBuffer_pushBack(out, '\n');
       }
@@ -231,12 +230,13 @@ static void dumpDecl(Dump *d, const Decl *decl) {
     if (QualType_kind(decl->type) != TY_ENUM) {
       if (QualType_isComplete(decl->type) &&
           !UintptrVoidTable_find(&d->shownElsewhere_, (uintptr_t)decl))
-        dumpMembers(d, decl->type, 1, 0);
+        dumpMembers(d, decl->type, depth + 1, 0);
       break;
     }
     for (unsigned i = 0; i < decl->u.tag.childCount; ++i) {
       const Decl *c = decl->u.tag.children[i];
-      StringBuffer_appendSprintf(out, "  enum-const %s", Decl_name(c));
+      Dump_indent(d, depth + 1);
+      StringBuffer_appendSprintf(out, "enum-const %s", Decl_name(c));
       Dump_appendType(d, c->type);
       appendValue(d, c);
       StringBuffer_append(out, c->invalid ? " invalid\n" : "\n");
@@ -276,18 +276,31 @@ static void noteShownElsewhere(Dump *d, size_t count) {
   }
 }
 
+void Dump_init(Dump *d, Sema *s, BodyDump *bodies, StringBuffer *out) {
+  d->s_ = s;
+  d->out_ = out;
+  d->bodies_ = bodies;
+  UintptrVoidTable_initWithCapacity(&d->numbers_, 8);
+  d->numberCount_ = 0;
+  UintptrVoidTable_initWithCapacity(&d->previous_, 8);
+  UintptrVoidTable_initWithCapacity(&d->holders_, 8);
+  UintptrVoidTable_initWithCapacity(&d->shownElsewhere_, 8);
+  GrowableBuffer_init(&d->lines_, 1024);
+  GrowableBuffer_init(&d->children_, 1024);
+}
+
+void Dump_done(Dump *d) {
+  GrowableBuffer_done(&d->children_);
+  GrowableBuffer_done(&d->lines_);
+  UintptrVoidTable_done(&d->shownElsewhere_);
+  UintptrVoidTable_done(&d->holders_);
+  UintptrVoidTable_done(&d->previous_);
+  UintptrVoidTable_done(&d->numbers_);
+}
+
 void DeclDump_print(Sema *s, BodyDump *bodies, StringBuffer *out) {
   Dump d;
-  d.s_ = s;
-  d.out_ = out;
-  d.bodies_ = bodies;
-  UintptrVoidTable_initWithCapacity(&d.numbers_, 8);
-  d.numberCount_ = 0;
-  UintptrVoidTable_initWithCapacity(&d.previous_, 8);
-  UintptrVoidTable_initWithCapacity(&d.holders_, 8);
-  UintptrVoidTable_initWithCapacity(&d.shownElsewhere_, 8);
-  GrowableBuffer_init(&d.lines_, 1024);
-  GrowableBuffer_init(&d.children_, 1024);
+  Dump_init(&d, s, bodies, out);
 
   size_t count = Scope_fileDeclCount(&s->scopes);
   noteShownElsewhere(&d, count);
@@ -297,13 +310,8 @@ void DeclDump_print(Sema *s, BodyDump *bodies, StringBuffer *out) {
       continue;
     if (decl->kind == DECL_ENUM_CONST && UintptrVoidTable_find(&d.shownElsewhere_, (uintptr_t)decl))
       continue;
-    dumpDecl(&d, decl);
+    Dump_appendDecl(&d, decl, 0);
   }
 
-  GrowableBuffer_done(&d.children_);
-  GrowableBuffer_done(&d.lines_);
-  UintptrVoidTable_done(&d.shownElsewhere_);
-  UintptrVoidTable_done(&d.holders_);
-  UintptrVoidTable_done(&d.previous_);
-  UintptrVoidTable_done(&d.numbers_);
+  Dump_done(&d);
 }

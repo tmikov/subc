@@ -264,7 +264,7 @@ static void appendEscaped(const StringBuffer *msg, StringBuffer *out) {
   }
 }
 
-void Sema_actOnStaticAssert(Sema *s, SMLoc kwLoc, Expr *cond, const StringBuffer *message) {
+Decl *Sema_actOnStaticAssert(Sema *s, SMLoc kwLoc, Expr *cond, const StringBuffer *message) {
   SMRange name = {kwLoc, kwLoc};
   SMRange range = {kwLoc, cond->range.end};
   Decl *d = Decl_create(
@@ -283,10 +283,10 @@ void Sema_actOnStaticAssert(Sema *s, SMLoc kwLoc, Expr *cond, const StringBuffer
   ConstStatus status = Sema_checkConstant(s, truth, CONST_STATIC_ASSERT, &v);
   if (status != CONST_STATUS_ICE && status != CONST_STATUS_FOLDED) {
     d->invalid = true;
-    return;
+    return d;
   }
   if (!Int128_isZero(ConstValue_int(&v)))
-    return;
+    return d;
   const char *sep = message ? ": " : "";
   StringBuffer escaped;
   StringBuffer_init(&escaped);
@@ -297,7 +297,7 @@ void Sema_actOnStaticAssert(Sema *s, SMLoc kwLoc, Expr *cond, const StringBuffer
   if (failed->kind == EXPR_INT_LITERAL) {
     SourceMgr_reportError(s->sm, cond->range.start, "static assertion failed%s%s", sep, text);
     StringBuffer_done(&escaped);
-    return;
+    return d;
   }
   StringBuffer requirement;
   StringBuffer_init(&requirement);
@@ -312,4 +312,5 @@ void Sema_actOnStaticAssert(Sema *s, SMLoc kwLoc, Expr *cond, const StringBuffer
   StringBuffer_done(&requirement);
   StringBuffer_done(&escaped);
   noteDetails(s, failed);
+  return d;
 }

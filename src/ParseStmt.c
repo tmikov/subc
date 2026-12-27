@@ -66,7 +66,7 @@ static void pushPending(Parser *p, PendingStmtKind kind, Stmt *node, bool isNoth
   ParserStack_push(&p->pendingStmts_, &s, sizeof(s));
   if (kind != PENDING_THEN)
     p->stmtContext_ = (ParserStmtContext){node, node};
-  Sema_pushScope(p->sema_, SCOPE_BLOCK);
+  Sema_pushScope(p->sema_, SCOPE_CONTROL);
 }
 
 /// \param p The parser.
@@ -213,7 +213,7 @@ static COMPILER_NEVER_INLINE bool parseIf(Parser *p) {
     return false;
   }
   Stmt *s = Stmt_create(p->sema_->cur, STMT_IF, kw);
-  Sema_pushScope(p->sema_, SCOPE_BLOCK);
+  Sema_pushScope(p->sema_, SCOPE_CONTROL);
   if (!parseCondition(p, kw.start, "if", &s->u.ifElse.cond)) {
     Sema_popScope(p->sema_);
     return false;
@@ -229,7 +229,7 @@ static COMPILER_NEVER_INLINE bool parseIf(Parser *p) {
 static COMPILER_NEVER_INLINE bool parseWhile(Parser *p) {
   SMRange kw = Parser_consume(p);
   Stmt *s = Stmt_create(p->sema_->cur, STMT_WHILE, kw);
-  Sema_pushScope(p->sema_, SCOPE_BLOCK);
+  Sema_pushScope(p->sema_, SCOPE_CONTROL);
   if (!parseCondition(p, kw.start, "while", &s->u.loop.cond)) {
     Sema_popScope(p->sema_);
     return false;
@@ -243,7 +243,7 @@ static COMPILER_NEVER_INLINE bool parseWhile(Parser *p) {
 /// \param p The parser.
 static void parseDo(Parser *p) {
   Stmt *s = Stmt_create(p->sema_->cur, STMT_DO, Parser_consume(p));
-  Sema_pushScope(p->sema_, SCOPE_BLOCK);
+  Sema_pushScope(p->sema_, SCOPE_CONTROL);
   pushPending(p, PENDING_DO, s, false);
 }
 
@@ -261,19 +261,51 @@ static void skipForClause(Parser *p) {
   Parser_skipUntil(p, TOK_RPAREN, 0, PARSER_SKIP_STOP_AT_SEMI | PARSER_SKIP_STOP_BEFORE_MATCH);
 }
 
-/// Parse the first clause of a `for`, an expression, and its `;`. One of which nothing is left is
-/// as if it was not there.
+/// Make the statement of a declaration.
+///
+/// \param p The parser.
+/// \param range Where it is.
+/// \param group What it declares.
+/// \param errors The number of errors reported before it.
+/// \return the statement, or NULL if it declares nothing, as in Clang.
+static Stmt *declStmt(Parser *p, SMRange range, const DeclGroup *group, unsigned errors) {
+  if (!group->count)
+    return NULL;
+  Stmt *s = Stmt_create(p->sema_->cur, STMT_DECL, range);
+  s->u.decl.decls = group->decls;
+  s->u.decl.count = group->count;
+  s->hasError = SourceMgr_getErrorCount(p->sm_) != errors;
+  return s;
+}
+
+/// Parse a declaration as the first clause of a `for`, and its `;`.
+///
+/// \param p The parser.
+/// \param s The statement.
+static void parseForDeclaration(Parser *p, Stmt *s) {
+  SMLoc start = Parser_tokLoc(p);
+  BracketDepths depths = Parser_bracketDepths(p);
+  AttrList none;
+  AttrList_init(&none);
+  DeclGroup group;
+  unsigned errors = SourceMgr_getErrorCount(p->sm_);
+  Parser_parseDeclaration(p, DECLARATOR_FOR, &none, (SMRange){NULL, NULL}, &group);
+  s->u.forLoop.init = declStmt(p, (SMRange){start, p->prevEnd_}, &group, errors);
+  if (!Parser_tryConsume(p, TOK_SEMI))
+    reportMissingForSemi(p);
+  Parser_restoreDepths(p, depths);
+}
+
+/// Parse the first clause of a `for`, a declaration or an expression, and its `;`. One of which
+/// nothing is left is as if it was not there.
 ///
 /// \param p The parser.
 /// \param s The statement.
 static void parseForInit(Parser *p, Stmt *s) {
   if (Parser_tryConsume(p, TOK_SEMI))
     return;
-  if (Parser_isDeclarationSpecifier(p, Parser_tok(p)) || Parser_isAttributeStart(p)) {
-    reportUnsupported(p, "declarations in a function body are");
-    s->hasError = true;
-    skipForClause(p);
-    Parser_tryConsume(p, TOK_SEMI);
+  if (Parser_isDeclarationSpecifier(p, Parser_tok(p))) {
+    parseForDeclaration(p, s);
     return;
   }
   SMLoc start = Parser_tokLoc(p);
@@ -341,7 +373,7 @@ static COMPILER_NEVER_INLINE bool parseFor(Parser *p) {
     return false;
   }
   Stmt *s = Stmt_create(p->sema_->cur, STMT_FOR, kw);
-  Sema_pushScope(p->sema_, SCOPE_BLOCK);
+  Sema_pushScope(p->sema_, SCOPE_CONTROL);
   parseForInit(p, s);
   bool ok = parseForCondition(p, s);
   if (Parser_kind(p) != TOK_RPAREN) {
@@ -428,7 +460,7 @@ static bool completeInnermost(Parser *p, Stmt **stmt) {
     if (Parser_keyword(p) == KW_else) {
       s->range.end = Parser_consume(p).end;
       top->kind = PENDING_ELSE;
-      Sema_pushScope(p->sema_, SCOPE_BLOCK);
+      Sema_pushScope(p->sema_, SCOPE_CONTROL);
       return false;
     }
     break;
@@ -459,6 +491,8 @@ static bool completeInnermost(Parser *p, Stmt **stmt) {
     s->range.end = part->range.end;
   if (kind == PENDING_DO)
     result = finishDo(p, s);
+  if (result && result->kind == STMT_FOR)
+    Sema_checkForDeclaration(p->sema_, result->u.forLoop.init);
   if (result)
     Stmt_noteErrors(result);
   Sema_popScope(p->sema_);
@@ -551,23 +585,144 @@ static Stmt *parseJump(Parser *p, StmtKind kind) {
 }
 
 // ---------------------------------------------------------------------------------------------
-// What is not supported yet
+// Declarations
 
-/// \param p The parser, at the start of a statement of a block.
-/// \return whether a declaration starts there.
-static bool isDeclarationStart(Parser *p) {
-  const CToken *tok = Parser_tok(p);
-  if (Parser_keyword(p) == KW___extension__)
-    tok = Parser_peekNext(p);
-  return Parser_isDeclarationSpecifier(p, tok) ||
-      (tok->kind == CTOK_KEYWORD && tok->u.ident->canonical == KW__Static_assert);
+/// Parse a declaration of a block (C11 6.8.2).
+///
+/// \param p The parser.
+/// \param start Where it starts.
+/// \param leading The attributes before it.
+/// \param leadingRange Where they are written.
+/// \return the statement, or NULL if it declares nothing.
+static COMPILER_NEVER_INLINE Stmt *
+parseBlockDeclaration(Parser *p, SMLoc start, AttrList *leading, SMRange leadingRange) {
+  DeclGroup group = {NULL, 0};
+  unsigned errors = SourceMgr_getErrorCount(p->sm_);
+  if (Parser_keyword(p) == KW__Static_assert) {
+    if (leading->first)
+      SourceMgr_reportError(p->sm_, leadingRange.start, "an attribute list cannot appear here");
+    Decl *d = Parser_parseStaticAssert(p);
+    if (d) {
+      group.decls = BumpAlloc_alloc(p->sema_->cur, sizeof(Decl *));
+      group.decls[0] = d;
+      group.count = 1;
+    }
+  } else {
+    Parser_parseDeclaration(p, DECLARATOR_BLOCK, leading, leadingRange, &group);
+  }
+  return declStmt(p, (SMRange){start, p->prevEnd_}, &group, errors);
 }
+
+/// Parse an item of a block that starts with `__extension__`, the current token: a declaration,
+/// whose extensions are not reported, or an expression. Of several, all but the last are dropped.
+///
+/// \param p The parser.
+/// \return the statement, or NULL if nothing is left of it.
+static COMPILER_NEVER_INLINE Stmt *parseExtension(Parser *p) {
+  SMLoc start = Parser_tokLoc(p);
+  const CToken *next = Parser_peekNext(p);
+  while (next->kind == CTOK_KEYWORD && next->u.ident->canonical == KW___extension__) {
+    Parser_consume(p);
+    next = Parser_peekNext(p);
+  }
+  if (!Parser_isDeclarationSpecifier(p, next))
+    return parseExprStatement(p, true);
+  Parser_consume(p);
+  // As in Clang, the token after it is read before the extensions are silenced, and that after the
+  // declaration while they are.
+  Parser_tok(p);
+  SourceMgr_pushExtensionsSilenced(p->sm_);
+  AttrList none;
+  AttrList_init(&none);
+  Stmt *s = parseBlockDeclaration(p, start, &none, (SMRange){NULL, NULL});
+  Parser_tok(p);
+  SourceMgr_popExtensionsSilenced(p->sm_);
+  return s;
+}
+
+/// \param attrs Attributes.
+/// \return whether there are some, and Clang has each for statements.
+static bool areStmtAttrs(const AttrList *attrs) {
+  static const char *const kNames[] = {
+      "always_inline", "fallthrough", "musttail", "noinline", "nomerge", "suppress"};
+  for (const Attr *a = attrs->first; a; a = a->next) {
+    bool found = false;
+    for (size_t i = 0; i < sizeof(kNames) / sizeof(kNames[0]) && !found; ++i)
+      found = a->info && !strcmp(a->info->name, kNames[i]);
+    if (!found)
+      return false;
+  }
+  return attrs->first != NULL;
+}
+
+/// \param p The parser, after attributes in a block.
+/// \return whether a statement of a keyword, a label or a block starts at the current token, which
+///   the attributes are then on.
+static bool isAttributedStatement(Parser *p) {
+  switch (Parser_kind(p)) {
+  case TOK_LBRACE:
+  case TOK_SEMI:
+    return true;
+  case TOK_IDENT:
+    return Parser_peekNext(p)->kind == TOK_COLON;
+  case CTOK_KEYWORD:
+    switch (Parser_keyword(p)) {
+    case KW_if:
+    case KW_while:
+    case KW_for:
+    case KW_do:
+    case KW_return:
+    case KW_break:
+    case KW_continue:
+    case KW_switch:
+    case KW_goto:
+    case KW___asm__:
+    case KW_case:
+    case KW_default:
+      return true;
+    default:
+      return false;
+    }
+  default:
+    return false;
+  }
+}
+
+/// Parse a statement that starts with GNU attributes, the current token. One of a block is a
+/// declaration, unless a keyword of a statement, a label or a block follows, or Clang has the
+/// attributes for statements and what follows is no declaration. A part of another statement is
+/// none. Attributes on a statement are not supported yet, and it is skipped.
+///
+/// \param p The parser.
+/// \param blockItem Whether it is one of the statements of a block.
+/// \return the statement, or NULL if nothing is left of it.
+static COMPILER_NEVER_INLINE Stmt *parseAttributed(Parser *p, bool blockItem) {
+  AttrList attrs;
+  AttrList_init(&attrs);
+  SMRange range = {Parser_tokLoc(p), NULL};
+  Parser_parseAttributes(p, &attrs, 0);
+  range.end = p->prevEnd_;
+  if (!isAttributedStatement(p)) {
+    bool declares = Parser_isDeclarationSpecifier(p, Parser_tok(p));
+    if (blockItem && (declares || !areStmtAttrs(&attrs)))
+      return parseBlockDeclaration(p, range.start, &attrs, range);
+    // A declaration is not a statement: this reports it.
+    if (declares)
+      return parseExprStatement(p, false);
+  }
+  SourceMgr_reportError(p->sm_, range.start, "attributes on a statement are not supported yet");
+  skipStatement(p, true);
+  return NULL;
+}
+
+// ---------------------------------------------------------------------------------------------
+// What is not supported yet
 
 /// Report and skip a statement that is not supported yet, the current token being its keyword: a
 /// `switch` with its body, another one past its `;`.
 ///
 /// \param p The parser.
-/// \param keyword The keyword.
+/// \param keyword KW_switch, KW_goto or KW___asm__.
 static COMPILER_NEVER_INLINE void skipUnsupportedStmt(Parser *p, Keyword keyword) {
   switch (keyword) {
   case KW_switch:
@@ -576,11 +731,8 @@ static COMPILER_NEVER_INLINE void skipUnsupportedStmt(Parser *p, Keyword keyword
   case KW_goto:
     reportUnsupported(p, "'goto' is");
     break;
-  case KW___asm__:
-    reportUnsupported(p, "'asm' is");
-    break;
   default:
-    reportUnsupported(p, "attributes in a function body are");
+    reportUnsupported(p, "'asm' is");
     break;
   }
   Parser_consume(p);
@@ -679,8 +831,15 @@ static bool parseStatement(Parser *p, bool blockItem, Stmt **stmt) {
     case KW_switch:
     case KW_goto:
     case KW___asm__:
-    case KW___attribute__:
       skipUnsupportedStmt(p, keyword);
+      return true;
+    case KW___attribute__:
+      *stmt = parseAttributed(p, blockItem);
+      return true;
+    case KW___extension__:
+      if (!blockItem)
+        break;
+      *stmt = parseExtension(p);
       return true;
     case KW_case:
     case KW_default:
@@ -694,9 +853,10 @@ static bool parseStatement(Parser *p, bool blockItem, Stmt **stmt) {
   default:
     break;
   }
-  if (blockItem && isDeclarationStart(p)) {
-    reportUnsupported(p, "declarations in a function body are");
-    skipStatement(p, true);
+  if (blockItem && Parser_isDeclarationSpecifier(p, Parser_tok(p))) {
+    AttrList none;
+    AttrList_init(&none);
+    *stmt = parseBlockDeclaration(p, Parser_tokLoc(p), &none, (SMRange){NULL, NULL});
     return true;
   }
   *stmt = parseExprStatement(p, blockItem);
@@ -716,6 +876,7 @@ static Stmt *parseCompound(Parser *p) {
       break;
     size_t pending = pendingCount(p);
     BracketDepths start = Parser_bracketDepths(p);
+    unsigned errors = SourceMgr_getErrorCount(p->sm_);
     Stmt *stmt;
     if (!parseStatement(p, blockItem, &stmt)) {
       if (pendingCount(p) != pending)
@@ -729,7 +890,8 @@ static Stmt *parseCompound(Parser *p) {
       done = completeInnermost(p, &stmt);
     if (!done)
       continue;
-    if (!stmt || stmt->hasError)
+    // `int;` leaves nothing without an error.
+    if (stmt ? stmt->hasError : SourceMgr_getErrorCount(p->sm_) != errors || !blockItem)
       hasError = true;
     if (stmt)
       ParserStack_push(&p->stmtItems_, &stmt, sizeof(stmt));
@@ -762,4 +924,5 @@ void Parser_parseFunctionBody(Parser *p, Decl *fn, const DeclChunk *params) {
   if (body && p->bodyObserver_)
     p->bodyObserver_(p->bodyObserverContext_, fn);
   fn->u.function.body = NULL;
+  Sema_releaseBody(p->sema_);
 }

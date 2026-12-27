@@ -168,6 +168,8 @@ typedef struct Parser {
   /// Stmt *[]: the statements of the blocks being parsed, the innermost block's last
   /// (ParseStmt.c).
   GrowableBuffer stmtItems_;
+  /// Decl *[]: what the declaration of a block being parsed declares so far (ParseDeclaration.c).
+  GrowableBuffer groupDecls_;
   /// The state of constructs being parsed that recurse through brackets, kept off the stack:
   /// parenthesized type names (ParseExpr.c), structure, union and enumeration specifiers and
   /// member declarations (ParseTag.c); each element of Parser_frameSize() bytes.

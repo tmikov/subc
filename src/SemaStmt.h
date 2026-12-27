@@ -39,6 +39,27 @@ void Sema_startFunctionBody(Sema *s, FunctionState *f, Decl *fn);
 /// \param body The body, or NULL if nothing is left of it.
 void Sema_finishFunctionBody(Sema *s, struct Stmt *body);
 
+/// Forget what the declarations of the body that was finished keep of the arena of expressions
+/// (Sema::cur), once nobody looks at the body any more: the initializers of the objects with
+/// automatic storage duration and no constant type (SemaBlockDecl.c).
+///
+/// \param s The state (must not be NULL).
+void Sema_releaseBody(Sema *s);
+
+// ---------------------------------------------------------------------------------------------
+// Declarations (SemaBlockDecl.c)
+
+/// Check the declaration of a `for` (C11 6.8.5p3), as Clang does once the loop is complete: an
+/// object with static storage duration is `declaration of non-local variable in 'for' loop` at its
+/// name, and becomes invalid; without any object, `non-variable declaration in 'for' loop` at the
+/// first declaration. Beside an object, Clang allows any name; here each name of something else,
+/// the enumeration constants of a new enumeration too, is reported so as an extension.
+///
+/// \param s The state (must not be NULL).
+/// \param init The first clause of the loop (Stmt::u.forLoop.init), or NULL; an expression is left
+///   alone.
+void Sema_checkForDeclaration(Sema *s, const Stmt *init);
+
 // ---------------------------------------------------------------------------------------------
 // Statements (SemaStmt.c)
 

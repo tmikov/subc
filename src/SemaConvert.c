@@ -101,6 +101,12 @@ Expr *Sema_defaultConversion(Sema *s, Expr *e) {
     return Sema_implicitCast(s, e, Sema_pointerTo(s, e->type), CAST_FUNCTION_TO_POINTER_DECAY);
   }
   if (k == TY_ARRAY) {
+    // C11 footnote 121: the address of a register array is not computed, implicitly either. Clang
+    // looks at the name alone: not at one in parentheses, nor at a member.
+    if (e->kind == EXPR_DECL_REF && (e->u.declRef.decl->storage & SC_REGISTER)) {
+      SourceMgr_reportError(s->sm, e->range.start, "address of register variable requested");
+      return NULL;
+    }
     QualType elem = ArrayType_elementAsWritten(e->type);
     return Sema_implicitCast(s, e, Sema_pointerTo(s, elem), CAST_ARRAY_TO_POINTER_DECAY);
   }

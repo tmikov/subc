@@ -3,8 +3,8 @@
 
 /// \file SemaFunction.h
 /// The checks of the declarations of functions that SemaDecl.c makes (SemaFunction.c): those of
-/// `main` and of the parameters of a function definition. Not part of sema's interface; named
-/// `Sema_*` as it is (see Sema.h).
+/// `main`, of the parameters of a function definition and of what its body has. Not part of sema's
+/// interface; named `Sema_*` as it is (see Sema.h).
 
 #include "Sema.h"
 
@@ -35,5 +35,15 @@ bool Sema_checkMain(Sema *s, const DeclSpec *ds, const Declarator *d, QualType t
 /// \param s The state.
 /// \param fn The function derivation of the definition's declarator.
 void Sema_checkDefinitionParams(Sema *s, const DeclChunk *fn);
+
+/// Clang's warning about an object that is not constant, `static` in the body of an inline
+/// definition (C11 6.7.4p7), which each translation unit has a copy of: `non-constant static local
+/// variable in inline function may be different in different files` at its `static`, with the note
+/// `use 'static' to give inline function 'f' internal linkage` at the first declaration of the
+/// function, unless a storage class is written on it. Nothing in the body of another function.
+///
+/// \param s The state, in a function body.
+/// \param loc The `static`.
+void Sema_warnStaticInInline(Sema *s, SMLoc loc);
 
 #endif // SEMAFUNCTION_H

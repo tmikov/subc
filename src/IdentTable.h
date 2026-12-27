@@ -42,6 +42,11 @@ typedef struct Ident {
   /// labels (Decl.h); NULL when none is. Each heads a chain through Decl::shadowed, which the
   /// scopes maintain (Scope.h).
   struct Decl *ordinary, *tag, *label;
+  /// The first declaration, in a function body, of an object or a function with external linkage
+  /// that no declaration before it declared; NULL for none. It stays once its scope is closed:
+  /// where nothing of the name is visible, a new declaration with linkage is checked against it
+  /// (Clang's findLocallyScopedExternCDecl()).
+  struct Decl *linked;
 } Ident;
 
 /// The compiler proper's identifiers of one compilation. All fields private.

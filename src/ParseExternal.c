@@ -183,8 +183,8 @@ bool Parser_parseUnevaluatedString(Parser *p, StringBuffer *out) {
   return ok;
 }
 
-/// Parse `_Static_assert ( constant-expression , string-literal ) ;`, at file scope or among the
-/// members of a record, the current token being `_Static_assert`, as Clang's
+/// Parse `_Static_assert ( constant-expression , string-literal ) ;`, at file scope, in a block or
+/// among the members of a record, the current token being `_Static_assert`, as Clang's
 /// ParseStaticAssertDeclaration() does, and act on it
 /// (see Sema_actOnStaticAssert()). Without its `(`, Clang's `expected '('` at the next token;
 /// without the message, the C23 extension `'_Static_assert' with no message is a C23 extension`
@@ -195,16 +195,17 @@ bool Parser_parseUnevaluatedString(Parser *p, StringBuffer *out) {
 /// rest of the declaration is skipped (Parser_skipMalformedDecl()) and nothing is checked.
 ///
 /// \param p The parser.
-void Parser_parseStaticAssert(Parser *p) {
+/// \return the declaration, or NULL.
+Decl *Parser_parseStaticAssert(Parser *p) {
   SMLoc kwLoc = Parser_consume(p).start;
   if (Parser_kind(p) != TOK_LPAREN) {
     Parser_errorExpected(p, "'('");
     Parser_skipMalformedDecl(p);
-    return;
+    return NULL;
   }
   ParserBracket br;
   if (!Parser_openBracket(p, &br))
-    return;
+    return NULL;
   // The declaration keeps it.
   BumpAlloc *saved = Sema_setArena(p->sema_, p->sema_->alloc);
   Expr *cond = Parser_parseConstantExpression(p);
@@ -212,7 +213,7 @@ void Parser_parseStaticAssert(Parser *p) {
   if (!cond) {
     Parser_skipMalformedDecl(p);
     Parser_abandonBracket(p, &br);
-    return;
+    return NULL;
   }
   StringBuffer message;
   StringBuffer_init(&message);
@@ -228,7 +229,7 @@ void Parser_parseStaticAssert(Parser *p) {
     Parser_skipUntil(p, TOK_SEMI, 0, 0);
     Parser_abandonBracket(p, &br);
     StringBuffer_done(&message);
-    return;
+    return NULL;
   } else if (Parser_kind(p) != TOK_STRING) {
     SourceMgr_reportError(
         p->sm_,
@@ -237,19 +238,20 @@ void Parser_parseStaticAssert(Parser *p) {
     Parser_skipMalformedDecl(p);
     Parser_abandonBracket(p, &br);
     StringBuffer_done(&message);
-    return;
+    return NULL;
   } else if (!Parser_parseUnevaluatedString(p, &message)) {
     Parser_skipMalformedDecl(p);
     Parser_abandonBracket(p, &br);
     StringBuffer_done(&message);
-    return;
+    return NULL;
   } else {
     hasMessage = true;
   }
   Parser_closeBracket(p, &br);
   Parser_expectSemi(p, "expected ';' after '_Static_assert'");
-  Sema_actOnStaticAssert(p->sema_, kwLoc, cond, hasMessage ? &message : NULL);
+  Decl *d = Sema_actOnStaticAssert(p->sema_, kwLoc, cond, hasMessage ? &message : NULL);
   StringBuffer_done(&message);
+  return d;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -302,7 +304,7 @@ static void parseExternalDeclaration(Parser *p) {
     break;
   default:
     if (Parser_keyword(p) != KW__Static_assert) {
-      Parser_parseDeclaration(p, &leading, leadingRange);
+      Parser_parseDeclaration(p, DECLARATOR_FILE, &leading, leadingRange, NULL);
       break;
     }
     if (leading.first)
@@ -330,6 +332,7 @@ static void resetDeclArena(Parser *p) {
   assert(!p->callArgs_.used && !p->genericAssocs_.used && !p->offsetofParts_.used && "nor a call");
   assert(!p->initItems_.used && !p->initDesigs_.used && "nor an initializer");
   assert(!p->pendingStmts_.used && !p->stmtItems_.used && "nor a statement");
+  assert(!p->groupDecls_.used && "nor a declaration");
   assert(!p->stmtContext_.breakTarget && !p->stmtContext_.continueTarget && "nor a loop");
   BumpAlloc_reset(&p->declArena_);
 }

@@ -463,6 +463,15 @@ void Sema_actOnInitializer(Sema *s, Decl *decl, Expr *init, InitList *list) {
     decl->invalid = true;
     return;
   }
+  if (decl->inBlock && (decl->storage & SC_EXTERN)) {
+    // C11 6.7.9p5.
+    SourceMgr_reportError(
+        s->sm,
+        decl->nameRange.start,
+        "declaration of block scope identifier with linkage cannot have an initializer");
+    decl->invalid = true;
+    return;
+  }
   // A definition has a complete type, but an array of unknown bound its initializer completes.
   QualType base = decl->type;
   if (QualType_kind(base) == TY_ARRAY && ArrayType_bound(base) == ARRAY_BOUND_UNKNOWN)
@@ -472,9 +481,10 @@ void Sema_actOnInitializer(Sema *s, Decl *decl, Expr *init, InitList *list) {
     decl->invalid = true;
     return;
   }
-  // The latest earlier definition of the object, an invalid one included.
+  // The latest earlier definition of the object, an invalid one included; that of a block is one
+  // already.
   const Decl *p = Decl_defs(decl)->last;
-  if (p) {
+  if (p && p != decl) {
     SourceMgr_reportError(s->sm, decl->nameRange.start, "redefinition of '%s'", Decl_name(decl));
     SourceMgr_reportNote(s->sm, p->nameRange.start, "previous definition is here");
     // As in Clang, without its initializer it is no definition of any kind.
@@ -504,7 +514,10 @@ void Sema_actOnInitializer(Sema *s, Decl *decl, Expr *init, InitList *list) {
           "initialization of non-aggregate type %T with a designated initializer list",
           decl->type);
     } else {
-      InitEntity entity = {INIT_ENTITY_VARIABLE, NULL, NULL};
+      InitEntity entity = {
+          decl->duration == STORAGE_AUTOMATIC ? INIT_ENTITY_AUTOMATIC : INIT_ENTITY_VARIABLE,
+          NULL,
+          NULL};
       QualType t = decl->type;
       result = Sema_checkInitList(s, &entity, list, &t, 0, NULL);
       if (result) {
@@ -529,19 +542,24 @@ void Sema_actOnInitializer(Sema *s, Decl *decl, Expr *init, InitList *list) {
   // As Clang: not for an initializer that could not be converted.
   if (result && !typeHasError)
     warnExtern(s, decl);
-  // After an error, the object stays a valid definition. Every object declared outside a function
-  // body has static storage duration: its initializer must be a constant (C11 6.7.9p4). One without
-  // a value because of an error is neither said not to be one nor read.
+  // After an error, the object stays a valid definition. The initializer of an object that lives as
+  // long as the program or a thread must be a constant (C11 6.7.9p4). One without a value because
+  // of an error is neither said not to be one nor read.
   bool hasValue = result && !(marks & EXPR_FLAG_VALUE_UNKNOWN) && !typeHasError;
   decl->initHasError = !result || (marks & EXPR_FLAG_HAS_ERROR);
   if (!result) {
     Expr *left = list ? Sema_uncheckedInitList(s, list) : Sema_recoveryOver(s, &init, 1);
     result = Sema_exprInit(s, left, decl->type);
   }
-  if (hasValue)
-    Sema_checkStaticInit(s, result, QualType_hasElementQual(decl->type, QUAL_CONST));
+  bool isConst = QualType_hasElementQual(decl->type, QUAL_CONST);
+  if (hasValue && decl->duration != STORAGE_AUTOMATIC)
+    Sema_checkStaticInit(s, result, isConst);
+  else if (hasValue && isConst)
+    Sema_evaluateConstInit(s, result);
   decl->definition = DEF_FULL;
   decl->u.var.init = result;
+  if (decl->duration == STORAGE_AUTOMATIC && !isConst)
+    GrowableBuffer_append(&s->bodyInits_, &decl, sizeof(decl));
   Decl_recordDefinition(decl);
   if (hasValue)
     Sema_cacheConstantObject(s, decl);

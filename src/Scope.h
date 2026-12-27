@@ -25,8 +25,11 @@
 typedef enum ScopeKind {
   /// The file scope, the outermost one.
   SCOPE_FILE,
-  /// A block, or the parameters of a function definition.
+  /// A block (C11 6.8.2), that of a function body with the parameters of the definition.
   SCOPE_BLOCK,
+  /// A selection or iteration statement, or the statement in one (C11 6.8.4p3, 6.8.5p5), which are
+  /// blocks of the standard without being written `{ }`.
+  SCOPE_CONTROL,
   /// The parameters of a function declarator that is not part of a definition.
   SCOPE_PROTOTYPE,
   /// A function's scope, for its labels.
@@ -109,6 +112,24 @@ void Scope_declareAgain(Scopes *scopes, Decl *d);
 /// \param d A declaration not made visible (must not be NULL).
 void Scope_recordHidden(Scopes *scopes, Decl *d);
 
+/// Make \p d visible in the innermost open scope of kind \p kind or in the file scope, under the
+/// scopes open inside that one: a function declared implicitly belongs to the block around it
+/// (SCOPE_BLOCK), a builtin to the translation unit (SCOPE_FILE). Declarations of its name that
+/// those inner scopes have go on hiding it.
+///
+/// \param scopes The stack, with a scope open (must not be NULL).
+/// \param d A named declaration not yet made visible (must not be NULL).
+/// \param ns The name space of its name.
+/// \param kind The kind of scope.
+void Scope_declareAround(Scopes *scopes, Decl *d, NameSpace ns, ScopeKind kind);
+
+/// \param d A visible declaration (must not be NULL).
+/// \return the declaration of its name it hides that the same scope made visible, or NULL.
+static inline Decl *Scope_shadowedInScope(const Decl *d) {
+  Decl *under = d->shadowed;
+  return under && under->scopeDepth_ == d->scopeDepth_ ? under : NULL;
+}
+
 /// \param id An identifier (must not be NULL).
 /// \param ns A name space.
 /// \return the innermost visible declaration of \p id in \p ns, or NULL.
@@ -134,6 +155,11 @@ Decl *Scope_fileDecl(const Scopes *scopes, size_t i);
 /// \param scopes The stack (must not be NULL).
 /// \return the number of declarations the open scopes made visible (see Scope_visible()).
 size_t Scope_visibleCount(const Scopes *scopes);
+
+/// \param scopes The stack (must not be NULL; a scope must be open).
+/// \return the index of the first declaration of the innermost scope: those from it on are its own.
+///   Scope_declareAround() moves it.
+size_t Scope_firstVisible(const Scopes *scopes);
 
 /// \param scopes The stack (must not be NULL).
 /// \param i An index below Scope_visibleCount().

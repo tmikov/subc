@@ -332,7 +332,8 @@ bool Parser_isTypeNameStart(Parser *p, const CToken *tok);
 /// \param p The parser.
 /// \param tok A token.
 /// \return whether \p tok can start declaration specifiers: a type name, a storage class,
-///   `_Thread_local`, a function specifier or `_Alignas`.
+///   `_Thread_local`, a function specifier or `_Alignas`; or as in Clang `__attribute__`, or
+///   `_Static_assert`, a declaration of its own.
 bool Parser_isDeclarationSpecifier(Parser *p, const CToken *tok);
 
 /// Parse declaration specifiers (C11 6.7.1-6.7.5), as many as there are, applying a `#pragma
@@ -362,8 +363,18 @@ void Parser_parseTagSpecifier(Parser *p, DeclSpec *ds, DeclaratorContext context
 ///   for what ParseTag.c keeps there.
 size_t Parser_frameSize(void);
 
-/// Parse a declaration or a function definition at file scope (C11 6.7, 6.9.1) and declare each
-/// of its declarators through sema, with Clang's recovery (its ParseDeclGroup()):
+/// What a declaration of a block or of a `for` declares, in the arena of statements.
+typedef struct DeclGroup {
+  /// The declarations in order, invalid ones too, a tag its specifiers define or declare first;
+  /// NULL if there are none.
+  Decl **decls;
+  /// Their number.
+  size_t count;
+} DeclGroup;
+
+/// Parse a declaration (C11 6.7) at file scope, in a block or in the first clause of a `for`, or a
+/// function definition at file scope (6.9.1), and declare each of its declarators through sema in
+/// the current scope, with Clang's recovery (its ParseDeclGroup()):
 /// - a first declarator without a name gives up the declaration (Parser_skipMalformedDecl());
 /// - GNU attributes follow a function declarator (and a misplaced `_Noreturn`); then any
 ///   declarator may have an asm label, GNU attributes and an initializer, and a declarator after
@@ -373,20 +384,30 @@ size_t Parser_frameSize(void);
 /// - a function declarator that is followed neither by what ends a declarator nor by the start
 ///   of a definition is `expected function body after function declarator`, unless a
 ///   declaration specifier follows (a missing `;`): nothing is declared, and the rest is skipped
-///   to the next `;`;
+///   to the next `;`; not at file scope, one followed by a `{` is `function definition is not
+///   allowed here` at it: nothing is declared, and the body is skipped
+///   (Parser_skipMalformedDecl()); anything else is a missing `;`;
 /// - a comma followed, on the next line, by a token that cannot start a declarator was meant
 ///   for a `;`: `expected ';' at end of declaration` at the comma, and the declaration ends;
 /// - once a declarator is invalid (Declarator::invalid, set by the parser or by sema), every later
 ///   one of the declaration is left out, as Clang's Declarator keeps its invalid flag from one
 ///   declarator to the next; so is every later one after a type specifier reported as an error;
 /// - the `;` is expected as Parser_expectSemi() does, with `expected ';' after top level
-///   declarator`; when it is missing, the parse goes on if a declaration specifier follows, else
-///   the rest of the declaration is skipped (Parser_skipMalformedDecl()).
+///   declarator`, in a block `expected ';' at end of declaration`; that of a `for` is left to its
+///   parser, there or not; when it is missing, the parse goes on if a declaration specifier
+///   follows, else the rest of the declaration is skipped (Parser_skipMalformedDecl()).
 ///
 /// \param p The parser.
+/// \param context DECLARATOR_FILE, DECLARATOR_BLOCK or DECLARATOR_FOR.
 /// \param leading The GNU attributes before the declaration, moved to its specifiers.
 /// \param leadingRange Where they are written.
-void Parser_parseDeclaration(Parser *p, AttrList *leading, SMRange leadingRange);
+/// \param out Receives what it declares; NULL at file scope, where the scope keeps it.
+void Parser_parseDeclaration(
+    Parser *p,
+    DeclaratorContext context,
+    AttrList *leading,
+    SMRange leadingRange,
+    DeclGroup *out);
 
 /// Parse the rest of a function definition, the current token being the `{` of its body or,
 /// after an identifier list, the start of its declaration list: warn about the attributes after
@@ -412,11 +433,12 @@ void Parser_parseFunctionDefinition(Parser *p, const DeclSpec *ds, Declarator *d
 bool Parser_expectSemi(Parser *p, const char *message);
 
 /// Parse `_Static_assert ( constant-expression , string-literal ) ;`, the current token being
-/// `_Static_assert`, at file scope or among the members of a structure or union, as Clang's
-/// ParseStaticAssertDeclaration() does, and act on it (see Sema_actOnStaticAssert()).
+/// `_Static_assert`, at file scope, in a block or among the members of a structure or union, as
+/// Clang's ParseStaticAssertDeclaration() does, and act on it (see Sema_actOnStaticAssert()).
 ///
 /// \param p The parser.
-void Parser_parseStaticAssert(Parser *p);
+/// \return the declaration, or NULL after an error in its syntax.
+Decl *Parser_parseStaticAssert(Parser *p);
 
 /// Parse a declarator, its derivations appended to the parser's stack of derivations.
 ///

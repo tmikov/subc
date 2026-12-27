@@ -24,6 +24,10 @@ Decl *Decl_create(
   d->first = d;
   if (kind == DECL_TYPEDEF)
     d->storage = SC_TYPEDEF;
+  else if (kind == DECL_VAR)
+    d->duration = STORAGE_STATIC;
+  else if (kind == DECL_PARAM)
+    d->duration = STORAGE_AUTOMATIC;
   return d;
 }
 

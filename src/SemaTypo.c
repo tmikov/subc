@@ -185,9 +185,10 @@ bool Sema_correctIdentifier(Sema *s, const Ident *id, bool typeKeywords, TypoCor
         (d->kind != DECL_VAR && d->kind != DECL_FUNCTION && d->kind != DECL_PARAM &&
          d->kind != DECL_ENUM_CONST))
       continue;
-    // The declaration lookup finds: not one hidden since, nor sema's own. An invalid one is not
-    // suggested, as in Clang.
-    if (d->implicit || d->invalid || Scope_lookup(d->ident, NS_ORDINARY) != d)
+    // The declaration lookup finds, not one hidden since; an implicit one too. An invalid one is
+    // not suggested, as in Clang, nor a builtin that must be called: Clang takes that back wherever
+    // an operator is around it.
+    if (d->invalid || Sema_builtinMustBeCalled(d) || Scope_lookup(d->ident, NS_ORDINARY) != d)
       continue;
     consider(&t, d->ident->name->str.data, d, NULL);
   }
@@ -209,12 +210,12 @@ bool Sema_correctFunction(Sema *s, const Ident *id, TypoCorrection *out) {
   size_t count = Scope_visibleCount(&s->scopes);
   for (size_t i = 0; i < count; ++i) {
     const Decl *d = Scope_visible(&s->scopes, i);
-    if (!d->ident || d->kind != DECL_FUNCTION || d->implicit ||
-        Scope_lookup(d->ident, NS_ORDINARY) != d)
+    if (!d->ident || d->kind != DECL_FUNCTION || Scope_lookup(d->ident, NS_ORDINARY) != d)
       continue;
     consider(&t, d->ident->name->str.data, d, NULL);
   }
-  return endSearch(&t, true, out);
+  // An implicit declaration is as near as any other, but Clang does not suggest it.
+  return endSearch(&t, true, out) && !out->decl->implicit;
 }
 
 /// Add the named members of \p record, and those of its anonymous members at any depth, to the

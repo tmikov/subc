@@ -9,23 +9,14 @@
 
 #include <assert.h>
 
-/// The state of the dump of a statement.
-typedef struct StmtDump {
-  /// The state the statement was made with.
-  Sema *s;
-  /// The text.
-  StringBuffer *out;
-} StmtDump;
-
 /// Start a line.
 ///
 /// \param d The dump.
 /// \param depth The levels of indentation.
 /// \param word Its first word.
-static void startLine(StmtDump *d, unsigned depth, const char *word) {
-  for (unsigned i = 0; i < depth; ++i)
-    StringBuffer_append(d->out, "  ");
-  StringBuffer_append(d->out, word);
+static void startLine(Dump *d, unsigned depth, const char *word) {
+  Dump_indent(d, depth);
+  StringBuffer_append(d->out_, word);
 }
 
 /// Append an expression: as it is written, its type, and the implicit conversions around it from
@@ -33,26 +24,26 @@ static void startLine(StmtDump *d, unsigned depth, const char *word) {
 ///
 /// \param d The dump.
 /// \param e The expression.
-static void appendExpr(StmtDump *d, const Expr *e) {
+static void appendExpr(Dump *d, const Expr *e) {
   const Expr *written = e;
   while (written->kind == EXPR_IMPLICIT_CAST)
     written = written->u.cast.operand;
-  StringBuffer_pushBack(d->out, ' ');
-  Expr_print(written, d->s->types, false, d->out);
+  StringBuffer_pushBack(d->out_, ' ');
+  Expr_print(written, d->s_->types, false, d->out_);
   if (Expr_isUnchecked(written)) {
-    StringBuffer_append(d->out, " unchecked");
+    StringBuffer_append(d->out_, " unchecked");
   } else {
-    StringBuffer_pushBack(d->out, ' ');
-    QualType_printQuoted(written->type, d->out);
+    StringBuffer_pushBack(d->out_, ' ');
+    QualType_printQuoted(written->type, d->out_);
   }
   // Seldom more than three, so that finding each from the outside again costs nothing.
   for (const Expr *inner = written; inner != e;) {
     const Expr *cast = e;
     while (cast->u.cast.operand != inner)
       cast = cast->u.cast.operand;
-    StringBuffer_appendSprintf(d->out, " <%s ", CastKind_name(cast->u.cast.castKind));
-    QualType_printQuoted(cast->type, d->out);
-    StringBuffer_pushBack(d->out, '>');
+    StringBuffer_appendSprintf(d->out_, " <%s ", CastKind_name(cast->u.cast.castKind));
+    QualType_printQuoted(cast->type, d->out_);
+    StringBuffer_pushBack(d->out_, '>');
     inner = cast;
   }
 }
@@ -63,12 +54,12 @@ static void appendExpr(StmtDump *d, const Expr *e) {
 /// \param depth The levels of indentation.
 /// \param word Its first word.
 /// \param e The expression, or NULL: there is no line then.
-static void exprLine(StmtDump *d, unsigned depth, const char *word, const Expr *e) {
+static void exprLine(Dump *d, unsigned depth, const char *word, const Expr *e) {
   if (!e)
     return;
   startLine(d, depth, word);
   appendExpr(d, e);
-  StringBuffer_pushBack(d->out, '\n');
+  StringBuffer_pushBack(d->out_, '\n');
 }
 
 /// \param stmt A statement.
@@ -96,6 +87,7 @@ static const char *kindWord(const Stmt *stmt) {
   case STMT_RETURN:
     return "return";
   case STMT_DECL:
+    return "decl";
   case STMT_SWITCH:
   case STMT_CASE:
   case STMT_DEFAULT:
@@ -114,7 +106,7 @@ static const char *kindWord(const Stmt *stmt) {
 /// \param stmt The part.
 /// \param parent The statement it is in.
 /// \param depth The levels of indentation of \p parent.
-static void beforePart(StmtDump *d, const Stmt *stmt, const Stmt *parent, unsigned depth) {
+static void beforePart(Dump *d, const Stmt *stmt, const Stmt *parent, unsigned depth) {
   if (parent->kind == STMT_IF && stmt == parent->u.ifElse.otherwise) {
     startLine(d, depth, "else\n");
   } else if (parent->kind == STMT_FOR && stmt == parent->u.forLoop.body) {
@@ -123,13 +115,13 @@ static void beforePart(StmtDump *d, const Stmt *stmt, const Stmt *parent, unsign
   }
 }
 
-/// Write the line of a statement.
+/// Write the line of a statement, with the declarations of a declaration under it.
 ///
 /// \param d The dump.
 /// \param stmt The statement.
 /// \param parent The statement it is in, or NULL.
 /// \param depth The levels of indentation.
-static void stmtLine(StmtDump *d, const Stmt *stmt, const Stmt *parent, unsigned depth) {
+static void stmtLine(Dump *d, const Stmt *stmt, const Stmt *parent, unsigned depth) {
   bool isInit = parent && parent->kind == STMT_FOR && stmt == parent->u.forLoop.init;
   startLine(d, depth, isInit ? "init" : kindWord(stmt));
   switch (stmt->kind) {
@@ -148,17 +140,22 @@ static void stmtLine(StmtDump *d, const Stmt *stmt, const Stmt *parent, unsigned
     break;
   case STMT_BREAK:
   case STMT_CONTINUE:
-    StringBuffer_appendSprintf(d->out, " -> %s", kindWord(stmt->u.jump.target));
-    Dump_appendPlace(d->s->sm, stmt->u.jump.target->range.start, d->out);
+    StringBuffer_appendSprintf(d->out_, " -> %s", kindWord(stmt->u.jump.target));
+    Dump_appendPlace(d->s_->sm, stmt->u.jump.target->range.start, d->out_);
     break;
   default:
     break;
   }
-  StringBuffer_append(d->out, stmt->hasError ? " error\n" : "\n");
+  StringBuffer_append(d->out_, stmt->hasError ? " error\n" : "\n");
+  if (stmt->kind == STMT_DECL) {
+    for (size_t i = 0; i < stmt->u.decl.count; ++i)
+      Dump_appendDecl(d, stmt->u.decl.decls[i], depth + 1);
+  }
 }
 
 void StmtDump_print(Sema *s, Stmt *stmt, unsigned depth, StringBuffer *out) {
-  StmtDump d = {s, out};
+  Dump d;
+  Dump_init(&d, s, NULL, out);
   StmtWalk w;
   StmtWalk_init(&w, stmt);
   bool entering;
@@ -176,6 +173,7 @@ void StmtDump_print(Sema *s, Stmt *stmt, unsigned depth, StringBuffer *out) {
     ++depth;
   }
   StmtWalk_done(&w);
+  Dump_done(&d);
 }
 
 void BodyDump_init(BodyDump *b, Sema *s) {

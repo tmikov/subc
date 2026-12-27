@@ -2,12 +2,23 @@
 #define SEMAREDECLINTERNAL_H
 
 /// \file SemaRedeclInternal.h
-/// What the files of the redeclarations at file scope share: SemaRedecl.c (declarations in their
+/// What the files of the redeclarations share: SemaRedecl.c (declarations in their
 /// scopes, objects, typedef names, and what every redeclaration does) and SemaRedeclFunction.c
 /// (functions and overload sets). Not part of sema's interface; named `Sema_*` as it is (see
 /// Sema.h).
 
 #include "Sema.h"
+
+/// Report the note Clang attaches to an error about a redeclaration, at the earlier
+/// declaration's name: `previous definition is here` or `previous declaration is here`; for a
+/// function sema declared where it was called, `previous implicit declaration is here`, or for a
+/// builtin `'f' is a builtin with type 'T'` (unless \p asDefinition). A built-in typedef has no
+/// location and gets none, as in Clang.
+///
+/// \param s The state.
+/// \param old The earlier declaration.
+/// \param asDefinition Whether to say `definition`.
+void Sema_noteEarlierDecl(Sema *s, const Decl *old, bool asDefinition);
 
 /// Report the usual note at an earlier declaration (Clang's getNoteDiagForInvalidRedeclaration):
 /// `definition` if it is a definition or a tentative definition. An object without `extern` is
@@ -25,14 +36,24 @@ void Sema_notePreviousDecl(Sema *s, const Decl *old);
 /// \param format A format with one `%s`, which receives the name.
 void Sema_errorNamed(Sema *s, const Decl *d, const char *format);
 
-/// Keep \p d, which conflicts with an earlier declaration, invalid and out of sight.
+/// Report a declaration of a name that an earlier one gives to something else: `redefinition of 'x'
+/// as different kind of symbol`, with its note at the earlier one; a builtin that Clang declares
+/// where the new one is, just before it, has a note of its own there too.
+///
+/// \param s The state.
+/// \param d The new declaration.
+/// \param old The earlier one.
+void Sema_errorOtherKind(Sema *s, const Decl *d, const Decl *old);
+
+/// Keep \p d, which is invalid or conflicts with an earlier declaration, marked invalid: out of
+/// sight if the current scope has a declaration of its name, else visible, as in Clang.
 ///
 /// \param s The state.
 /// \param d The declaration.
 void Sema_keepConflicting(Sema *s, Decl *d);
 
-/// Make \p d the visible declaration of its name at file scope, and record whether the name is
-/// an overload set there (Decl::overloadSet).
+/// Make \p d the visible declaration of its name in the current scope, and record whether the name
+/// is an overload set there (Decl::overloadSet).
 ///
 /// \param s The state.
 /// \param d The declaration.
@@ -44,7 +65,7 @@ void Sema_makeVisible(Sema *s, Decl *d);
 ///
 /// \param s The state.
 /// \param d The new declaration.
-/// \param old The visible declaration of the same entity.
+/// \param old The declaration of the same entity found for it, visible or not.
 /// \param type The type to give \p d.
 void Sema_linkRedeclaration(Sema *s, Decl *d, Decl *old, QualType type);
 
@@ -63,8 +84,9 @@ void Sema_mergeAttrs(Sema *s, Decl *d, const Decl *old);
 ///
 /// \param s The state.
 /// \param d The new declaration.
-/// \param old The visible declaration of the same function.
-void Sema_redeclareFunction(Sema *s, Decl *d, Decl *old);
+/// \param old The declaration found for it, of the same function, visible or not.
+/// \param merge Whether \p old was visible, so that its type is taken over (C11 6.2.7p4).
+void Sema_redeclareFunction(Sema *s, Decl *d, Decl *old, bool merge);
 
 /// Declare a function of a name that is an overload set, or that has the `overloadable`
 /// attribute (Clang's CheckOverload() in C): it redeclares the function of the set that it is
@@ -73,11 +95,14 @@ void Sema_redeclareFunction(Sema *s, Decl *d, Decl *old);
 /// a new function of the set, visible beside the others, and without the attribute itself, when
 /// another function of the set lacks it too, Clang's `at most one overload for a given name may
 /// lack the 'overloadable' attribute` with the note `previous unmarked overload of function is
-/// here`, after which it has the attribute.
+/// here`, after which it has the attribute. An overload set is what one scope declares. A function
+/// that is none of the set is, last, compared with the one of a closed block (Ident::linked).
 ///
 /// \param s The state.
 /// \param d The new function.
-/// \param head The visible declaration of its name, a function.
-void Sema_declareOverload(Sema *s, Decl *d, Decl *head);
+/// \param head The declaration found for it, a function: the visible one of the scope it is in, or
+///   that of a closed block.
+/// \param merge Whether \p head was visible (see Sema_redeclareFunction()).
+void Sema_declareOverload(Sema *s, Decl *d, Decl *head, bool merge);
 
 #endif // SEMAREDECLINTERNAL_H

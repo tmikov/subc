@@ -1,5 +1,5 @@
 /// \file SemaRedeclFunction.c
-/// The functions that redeclare another at file scope (Clang's MergeFunctionDecl(), for C):
+/// The functions that redeclare another (Clang's MergeFunctionDecl(), for C):
 /// prototypes, library functions, overload sets (its CheckOverload()), with Clang 18's diagnostics.
 /// What they share with the other redeclarations is SemaRedecl.c's.
 
@@ -12,7 +12,7 @@ static bool typeHasPrototype(const Decl *fn) {
   return FunctionType_isPrototyped(fn->type);
 }
 
-void Sema_redeclareFunction(Sema *s, Decl *d, Decl *old) {
+void Sema_redeclareFunction(Sema *s, Decl *d, Decl *old, bool merge) {
   // Clang gives up after an invalid declaration, silently: the new one is invalid too.
   if (old->invalid) {
     Sema_keepConflicting(s, d);
@@ -20,6 +20,12 @@ void Sema_redeclareFunction(Sema *s, Decl *d, Decl *old) {
   }
   if (Sema_builtinChecksItsType(old)) {
     Sema_errorBuiltinRedeclared(s, d, old);
+    Sema_keepConflicting(s, d);
+    return;
+  }
+  if ((d->storage & SC_STATIC) && old->linkage == LINKAGE_EXTERNAL) {
+    Sema_errorNamed(s, d, "static declaration of '%s' follows non-static declaration");
+    Sema_notePreviousDecl(s, old);
     Sema_keepConflicting(s, d);
     return;
   }
@@ -35,13 +41,8 @@ void Sema_redeclareFunction(Sema *s, Decl *d, Decl *old) {
     Sema_makeVisible(s, d);
     return;
   }
-  if ((d->storage & SC_STATIC) && old->linkage == LINKAGE_EXTERNAL) {
-    Sema_errorNamed(s, d, "static declaration of '%s' follows non-static declaration");
-    Sema_notePreviousDecl(s, old);
-    Sema_keepConflicting(s, d);
-    return;
-  }
-  if (old->overloadable != d->overloadable) {
+  // An implicit declaration does not have the attribute, and need not.
+  if (old->overloadable != d->overloadable && !old->implicit) {
     // Clang's note goes to a declaration that has the attribute written, if any.
     const Decl *noted = old;
     if (old->overloadable) {
@@ -116,7 +117,8 @@ void Sema_redeclareFunction(Sema *s, Decl *d, Decl *old) {
   }
   Sema_mergeAttrs(s, d, old);
   // Functions: the earlier declaration's type is preferred.
-  Sema_linkRedeclaration(s, d, old, TypeTable_composite(s->types, d->type, old->type));
+  QualType type = merge ? TypeTable_composite(s->types, d->type, old->type) : d->type;
+  Sema_linkRedeclaration(s, d, old, type);
 }
 
 /// \param a A parameter type.
@@ -146,21 +148,35 @@ static bool sameOverload(QualType a, QualType b) {
   return true;
 }
 
-void Sema_declareOverload(Sema *s, Decl *d, Decl *head) {
+void Sema_declareOverload(Sema *s, Decl *d, Decl *head, bool merge) {
   const Decl *unmarked = NULL;
   // As Clang's lookup: the latest declaration of each entity, and those of an entity whose first
   // declaration is invalid only when that is all there is (see previousDecl()).
   bool onlyInvalid = head->first->invalid;
-  // Only the file scope is open: every declaration of the chain is at file scope.
-  for (Decl *p = head; p; p = p->shadowed) {
-    if (p->kind != DECL_FUNCTION || Decl_defs(p)->latest != p || p->first->invalid != onlyInvalid)
+  bool closed = head == d->ident->linked && !merge;
+  for (Decl *p = closed ? NULL : head; p; p = Scope_shadowedInScope(p)) {
+    if (p->kind != DECL_FUNCTION || p->replaced || p->first->invalid != onlyInvalid)
       continue;
     if (sameOverload(p->type, d->type)) {
-      Sema_redeclareFunction(s, d, p);
+      Sema_redeclareFunction(s, d, p, merge);
       return;
     }
     if (!p->overloadable && !unmarked)
       unmarked = p;
+  }
+  // As Clang, which then looks at the one of a closed block, and no more at those of the set.
+  Decl *linked = d->ident->linked;
+  if (linked) {
+    if (linked->kind != DECL_FUNCTION) {
+      Sema_errorOtherKind(s, d, linked);
+      Sema_keepConflicting(s, d);
+      return;
+    }
+    if ((!linked->overloadable && !d->overloadable) || sameOverload(linked->type, d->type)) {
+      Sema_redeclareFunction(s, d, linked, false);
+      return;
+    }
+    unmarked = linked->overloadable ? NULL : linked;
   }
   if (!d->overloadable && unmarked) {
     SourceMgr_reportError(

@@ -38,6 +38,26 @@ typedef struct Dump {
   GrowableBuffer children_;
 } Dump;
 
+/// Start a dump.
+///
+/// \param d The dump to initialize.
+/// \param s The compilation.
+/// \param bodies The bodies of the functions, or NULL.
+/// \param out Receives the text; not freed with the dump.
+void Dump_init(Dump *d, Sema *s, BodyDump *bodies, StringBuffer *out);
+
+/// Free what the dump holds.
+///
+/// \param d The dump.
+void Dump_done(Dump *d);
+
+/// Append the line of a declaration and the lines under it.
+///
+/// \param d The dump.
+/// \param decl The declaration.
+/// \param depth The levels of indentation of its line.
+void Dump_appendDecl(Dump *d, const Decl *decl, unsigned depth);
+
 /// Start a line.
 ///
 /// \param d The dump.

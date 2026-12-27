@@ -8,6 +8,7 @@
 
 #include "SemaExprInternal.h"
 #include "SemaTag.h"
+#include "SemaTagInternal.h"
 
 #include "StringBuffer.h"
 
@@ -41,8 +42,8 @@ bool Sema_checkUnevaluatedOperand(Sema *s, const Expr *e) {
 // ---------------------------------------------------------------------------------------------
 // Identifiers
 
-/// Declare implicitly a function called without a declaration, as Clang does: `int ()`,
-/// external, made visible in the current scope (but in a prototype scope it is not made visible).
+/// Declare implicitly a function called without a declaration, as Clang does: `int ()`, external,
+/// in the innermost block, or at file scope outside of a body.
 ///
 /// \param s The state.
 /// \param id Its name.
@@ -54,11 +55,11 @@ static Decl *declareImplicitFunction(Sema *s, Ident *id, SMRange range) {
   d->storage = SC_EXTERN;
   d->linkage = LINKAGE_EXTERNAL;
   d->implicit = true;
-  ScopeKind scope = Scope_currentKind(&s->scopes);
-  if (scope == SCOPE_FILE || scope == SCOPE_BLOCK) {
-    Scope_declare(&s->scopes, d, NS_ORDINARY);
+  Scope_declareAround(&s->scopes, d, NS_ORDINARY, SCOPE_BLOCK);
+  if (s->function)
+    id->linked = d;
+  else
     Decl_defs(d)->latest = d;
-  }
   return d;
 }
 
@@ -265,6 +266,26 @@ Expr *Sema_actOnIdentifier(
     return Sema_makeDeclRef(s, d, range);
   if (!ctx->called)
     return undeclared(s, id, range, ctx, replacement);
+  // As Clang's ImplicitlyDefineFunction(): one that a closed block declared is visible again.
+  Decl *linked = id->linked;
+  if (linked) {
+    linked->replaced = false;
+    Scope_declareAround(&s->scopes, linked, NS_ORDINARY, SCOPE_BLOCK);
+    if (linked->kind == DECL_FUNCTION)
+      Sema_updateOverloadSet(linked);
+    QualType implicit =
+        TypeTable_function(s->types, Sema_builtinType(s, TY_INT), NULL, 0, false, false);
+    if (linked->kind != DECL_FUNCTION || !QualType_compatible(linked->type, implicit)) {
+      SourceMgr_reportWarning(
+          s->sm,
+          range.start,
+          WARN_OUT_OF_SCOPE_DECLARATION,
+          "use of out-of-scope declaration of '%s'",
+          name);
+      SourceMgr_reportNote(s->sm, linked->nameRange.start, "previous declaration is here");
+      return referTo(s, linked, range);
+    }
+  }
   if (strncmp(name, "__builtin_", 10) == 0) {
     SourceMgr_reportWarning(
         s->sm, range.start, WARN_UNKNOWN_BUILTIN, "use of unknown builtin '%s'", name);
@@ -272,8 +293,8 @@ Expr *Sema_actOnIdentifier(
     // Clang looks for a function the call may have meant only where the warning is not
     // dropped (an error by default).
     TypoCorrection tc;
-    bool corrected =
-        !SourceMgr_isInSystemHeader(s->sm, range.start) && Sema_correctFunction(s, id, &tc);
+    bool corrected = !linked && !SourceMgr_isInSystemHeader(s->sm, range.start) &&
+        Sema_correctFunction(s, id, &tc);
     StringBuffer msg, n1, n2;
     StringBuffer_init(&msg);
     StringBuffer_init(&n1);
@@ -308,7 +329,7 @@ Expr *Sema_actOnIdentifier(
           header);
     }
   }
-  return Sema_makeDeclRef(s, declareImplicitFunction(s, id, range), range);
+  return Sema_makeDeclRef(s, linked ? linked : declareImplicitFunction(s, id, range), range);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -672,7 +693,11 @@ checkedMember(Sema *s, Expr *base, bool arrow, SMLoc opLoc, const Ident *name, S
     return NULL;
   if (!QualType_isComplete(recordType)) {
     Sema_errorIncomplete(
-        s, opLoc, recordType, "incomplete definition of type %T", QualType_unqualified(recordType));
+        s,
+        opLoc,
+        recordType,
+        "incomplete definition of type %T",
+        QualType_unqualified(QualType_canonical(recordType)));
     return NULL;
   }
   size_t path[MEMBER_PATH_MAX];

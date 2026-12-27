@@ -55,6 +55,10 @@ typedef struct FunctionState {
   QualType resultType;
   /// Whether the body lost something to an error (see Stmt::hasError), once it is finished.
   bool hasError;
+  /// Whether the definition is an inline one (C11 6.7.4p7), not the external definition.
+  bool isInlineDefinition;
+  /// The number of the body: the bodies of a compilation are numbered from 1.
+  unsigned number;
   /// The context around the body, for its end.
   EvalContext around_;
 } FunctionState;
@@ -114,6 +118,11 @@ struct Sema {
   EvalContext context;
   /// The function whose body is being parsed; NULL outside of a body.
   FunctionState *function;
+  /// Decl *[]: the objects of the body being parsed whose initializers are in the arena of
+  /// expressions (see Sema_releaseBody()).
+  GrowableBuffer bodyInits_;
+  /// The number of function bodies started.
+  unsigned bodyCount_;
   /// While the initializer of an object is parsed, the object: the owner of the compound
   /// literals in it (see Sema_setInitOwner()); NULL otherwise.
   Decl *initOwner;
@@ -446,6 +455,19 @@ Expr *Sema_closeUndeclared(Sema *s, UndeclaredMark open, Expr *e);
 /// \param kind The kind of the scope, not SCOPE_FILE.
 void Sema_pushScope(Sema *s, ScopeKind kind);
 
+/// \param s The state (must not be NULL).
+/// \return whether the current scope is the file scope.
+static inline bool Sema_atFileScope(const Sema *s) {
+  return Scope_currentKind(&s->scopes) == SCOPE_FILE;
+}
+
+/// \param s The state (must not be NULL).
+/// \return the number of the function body being parsed (FunctionState::number), or 0 outside of
+/// one.
+static inline unsigned Sema_bodyNumber(const Sema *s) {
+  return s->function ? s->function->number : 0;
+}
+
 /// Close the current scope (see Scope_pop()), not the file scope.
 ///
 /// \param s The state (must not be NULL).
@@ -589,20 +611,21 @@ void Sema_actOnInitializerError(Sema *s, Decl *decl);
 /// \param decl The declaration just made by Sema_actOnDeclarator() (must not be NULL).
 void Sema_actOnUninitializedDecl(Sema *s, Decl *decl);
 
-/// A `_Static_assert` at file scope (C11 6.7.10): its condition, converted to `_Bool`, is
+/// A `_Static_assert` (C11 6.7.10): its condition, converted to `_Bool`, is
 /// checked as CONST_STATIC_ASSERT (see Sema_checkConstant()). When it is 0, Clang's error:
 /// `static assertion failed: msg` at the condition when it, or the part of it that failed (the
 /// first operand of a chain of `&&` that is not an integer constant and evaluates to false), is
 /// an integer constant; otherwise `static assertion failed due to requirement 'expr': msg` at
 /// that part, printed as Clang prints it, followed for a binary operator other than `||` by the
 /// note `expression evaluates to '4 == 8'` at the operator when an operand is worth it. Without a
-/// message, the text ends before the `:`. The declaration is recorded among the file scope's.
+/// message, the text ends before the `:`. At file scope the declaration is recorded among its own.
 ///
 /// \param s The state (must not be NULL).
 /// \param kwLoc The `_Static_assert`.
 /// \param cond The condition (must not be NULL).
 /// \param message The message, decoded; NULL for none.
-void Sema_actOnStaticAssert(Sema *s, SMLoc kwLoc, Expr *cond, const StringBuffer *message);
+/// \return the declaration, invalid if its condition is no constant.
+Decl *Sema_actOnStaticAssert(Sema *s, SMLoc kwLoc, Expr *cond, const StringBuffer *message);
 
 /// At the end of the translation unit, as Clang's ActOnEndOfTranslationUnit(): the `#pragma
 /// pack` pushes left on the stack (PragmaPack_reportUnterminated()), then the tentative

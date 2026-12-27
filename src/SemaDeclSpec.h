@@ -123,6 +123,9 @@ typedef struct DeclSpec {
   SMLoc valueLoc;
   /// The declaration of the tag of TST_STRUCT, TST_UNION and TST_ENUM.
   struct Decl *tagDecl;
+  /// Whether the specifier of TST_STRUCT, TST_UNION or TST_ENUM made \c tagDecl: it is not one
+  /// found.
+  bool tagIsNew;
   /// Whether the specifier of TST_STRUCT, TST_UNION or TST_ENUM has a body: it defines its tag.
   bool tagDefinition;
   /// The end of the closing brace of a specifier with a body.
@@ -397,6 +400,10 @@ typedef struct DeclChunk {
 typedef enum DeclaratorContext {
   /// A declaration at file scope: it must have a name.
   DECLARATOR_FILE,
+  /// A declaration in a block: it must have a name.
+  DECLARATOR_BLOCK,
+  /// The declaration in the first clause of a `for`: it must have a name.
+  DECLARATOR_FOR,
   /// A parameter: it may have a name.
   DECLARATOR_PARAM,
   /// A type name (C11 6.7.7): it has no name.
@@ -404,6 +411,12 @@ typedef enum DeclaratorContext {
   /// A member of a structure or union: it must have a name, but for a bit-field.
   DECLARATOR_MEMBER,
 } DeclaratorContext;
+
+/// \param context Where a declarator is parsed.
+/// \return whether it is one of a declaration, not of a parameter, a member or a type name.
+static inline bool DeclaratorContext_isDeclaration(DeclaratorContext context) {
+  return context == DECLARATOR_FILE || context == DECLARATOR_BLOCK || context == DECLARATOR_FOR;
+}
 
 /// A declarator, parsed: its name and its derivations.
 typedef struct Declarator {

@@ -7,6 +7,9 @@
 
 #include "SemaTag.h"
 
+#include <assert.h>
+#include <string.h>
+
 // ---------------------------------------------------------------------------------------------
 // After a declarator
 
@@ -23,8 +26,8 @@ static bool isDeclarationAfterDeclarator(const CToken *tok) {
 }
 
 /// \param p The parser.
-/// \return whether the current token, after a comma, might start a declarator at file scope
-///   (Clang's MightBeDeclarator()): `*`, `(`, `^`, `...`, `__attribute__`, or an identifier
+/// \return whether the current token, after a comma, might start a declarator (Clang's
+/// MightBeDeclarator()): `*`, `(`, `^`, `...`, `__attribute__`, or an identifier
 ///   followed by a token that can follow the name of a declarator.
 static bool mightBeDeclarator(Parser *p) {
   switch (Parser_kind(p)) {
@@ -90,10 +93,10 @@ bool Parser_expectSemi(Parser *p, const char *message) {
 /// \param p The parser.
 /// \param ds The specifiers.
 /// \param d The declarator, named.
-/// \return false after an error in the asm label.
-static bool parseDeclarationAfterDeclarator(Parser *p, const DeclSpec *ds, Declarator *d) {
+/// \return the declaration, or NULL after an error in the asm label.
+static Decl *parseDeclarationAfterDeclarator(Parser *p, const DeclSpec *ds, Declarator *d) {
   if (Parser_keyword(p) == KW___asm__ && !Parser_parseAsmLabel(p, d))
-    return false;
+    return NULL;
   Parser_parseDeclaratorAttributes(p, d);
   d->hasInitializer = Parser_kind(p) == TOK_EQ;
   Decl *decl = Sema_actOnDeclarator(p->sema_, ds, d, DEF_NONE, NULL);
@@ -103,9 +106,11 @@ static bool parseDeclarationAfterDeclarator(Parser *p, const DeclSpec *ds, Decla
     // literals in it belong to the object.
     EvalContext around = Sema_enterContext(p->sema_, EVAL_PLACE_INITIALIZER);
     Decl *owner = Sema_setInitOwner(p->sema_, decl);
-    // Every object at file scope has static storage duration: its initializer, and the values
-    // sema computes from it, are kept.
-    BumpAlloc *saved = Sema_setArena(p->sema_, p->sema_->alloc);
+    // The initializer of an object that outlives the function, and the values sema computes from
+    // it, are kept; those of a constant one too, which others may be made of.
+    bool kept =
+        decl->duration != STORAGE_AUTOMATIC || QualType_hasElementQual(decl->type, QUAL_CONST);
+    BumpAlloc *saved = Sema_setArena(p->sema_, kept ? p->sema_->alloc : p->sema_->cur);
     Expr *init = NULL;
     InitList *list = NULL;
     if (Parser_kind(p) == TOK_LBRACE)
@@ -127,7 +132,22 @@ static bool parseDeclarationAfterDeclarator(Parser *p, const DeclSpec *ds, Decla
   } else {
     Sema_actOnUninitializedDecl(p->sema_, decl);
   }
-  return true;
+  return decl;
+}
+
+/// Declare and parse what follows a declarator (see parseDeclarationAfterDeclarator()), and add the
+/// declaration to those of its group.
+///
+/// \param p The parser.
+/// \param ds The specifiers.
+/// \param d The declarator, named.
+/// \param group Whether the group is kept.
+/// \return false after an error in the asm label.
+static bool parseGroupMember(Parser *p, const DeclSpec *ds, Declarator *d, bool group) {
+  Decl *decl = parseDeclarationAfterDeclarator(p, ds, d);
+  if (decl && group)
+    ParserStack_push(&p->groupDecls_, &decl, sizeof(decl));
+  return decl != NULL;
 }
 
 /// After the declarator of a function, `_Noreturn` written there: Clang's error `'_Noreturn'
@@ -167,60 +187,71 @@ static bool missingSemiAfterTagDefinition(Parser *p, DeclSpec *ds) {
   return true;
 }
 
-void Parser_parseDeclaration(Parser *p, AttrList *leading, SMRange leadingRange) {
-  DeclSpec ds;
-  DeclSpec_init(&ds, Parser_tokLoc(p));
-  if (leading->first)
-    DeclSpec_addAttributes(&ds, leading, leadingRange);
-  Parser_parseDeclarationSpecifiers(p, &ds, DECLARATOR_FILE);
-  if (ds.tagDefinition && missingSemiAfterTagDefinition(p, &ds))
-    Parser_parseDeclarationSpecifiers(p, &ds, DECLARATOR_FILE);
-  Sema_finishDeclSpec(p->sema_, &ds);
-  if (Parser_kind(p) == TOK_SEMI) {
-    Parser_consume(p);
-    Sema_actOnNoDeclarators(p->sema_, &ds);
-    return;
+/// Parse a function definition, or report what follows the declarator of a function that neither
+/// ends it nor starts a definition (see Parser_parseDeclaration()).
+///
+/// \param p The parser.
+/// \param context Where the declaration is.
+/// \param ds The specifiers.
+/// \param d The declarator, of a function.
+/// \return whether the declaration ends there; if not, it goes on as one without a body.
+static bool parseFunctionRest(Parser *p, DeclaratorContext context, DeclSpec *ds, Declarator *d) {
+  Parser_parseDeclaratorAttributes(p, d);
+  if (Parser_keyword(p) == KW__Noreturn)
+    misplacedNoreturn(p, ds, d);
+  const CToken *tok = Parser_tok(p);
+  if (isDeclarationAfterDeclarator(tok))
+    return false;
+  if (context != DECLARATOR_FILE) {
+    if (tok->kind != TOK_LBRACE)
+      return false;
+    SourceMgr_reportError(p->sm_, tok->range.start, "function definition is not allowed here");
+    Parser_skipMalformedDecl(p);
+    return true;
   }
+  bool isSpecifier = Parser_isDeclarationSpecifier(p, tok);
+  if (tok->kind == TOK_LBRACE || (d->chunks[0].u.function.identList && isSpecifier)) {
+    Parser_parseFunctionDefinition(p, ds, d);
+    return true;
+  }
+  // A declaration specifier is a missing `;`, reported below.
+  if (isSpecifier)
+    return false;
+  Parser_errorExpected(p, "function body after function declarator");
+  Parser_skipUntil(p, TOK_SEMI, 0, 0);
+  return true;
+}
+
+/// Parse the declarators of a declaration, to its `;` (see Parser_parseDeclaration()).
+///
+/// \param p The parser.
+/// \param context Where the declaration is.
+/// \param ds The specifiers.
+static void parseDeclarators(Parser *p, DeclaratorContext context, DeclSpec *ds) {
   Declarator d;
-  size_t base = Parser_parseDeclarator(p, &d, DECLARATOR_FILE);
+  size_t base = Parser_parseDeclarator(p, &d, context);
   Parser_finishDeclarator(p, &d, base);
   if (!d.ident) {
     Parser_popChunks(p, base);
     Parser_skipMalformedDecl(p);
     return;
   }
-  if (d.chunkCount && d.chunks[0].kind == CHUNK_FUNCTION) {
-    Parser_parseDeclaratorAttributes(p, &d);
-    if (Parser_keyword(p) == KW__Noreturn)
-      misplacedNoreturn(p, &ds, &d);
-    const CToken *tok = Parser_tok(p);
-    if (!isDeclarationAfterDeclarator(tok)) {
-      if (tok->kind == TOK_LBRACE ||
-          (d.chunks[0].u.function.identList && Parser_isDeclarationSpecifier(p, tok))) {
-        Parser_parseFunctionDefinition(p, &ds, &d);
-        Parser_popChunks(p, base);
-        return;
-      }
-      // A declaration specifier is a missing `;`, reported below.
-      if (!Parser_isDeclarationSpecifier(p, tok)) {
-        Parser_errorExpected(p, "function body after function declarator");
-        Parser_popChunks(p, base);
-        Parser_skipUntil(p, TOK_SEMI, 0, 0);
-        return;
-      }
-    }
+  if (d.chunkCount && d.chunks[0].kind == CHUNK_FUNCTION && parseFunctionRest(p, context, ds, &d)) {
+    Parser_popChunks(p, base);
+    return;
   }
-  bool declared = parseDeclarationAfterDeclarator(p, &ds, &d);
+  bool group = context != DECLARATOR_FILE;
+  bool declared = parseGroupMember(p, ds, &d, group);
   Parser_popChunks(p, base);
   // After an error in its asm label, Clang gives up the declaration where it stands: the `;`
   // is left for the next one.
   if (!declared)
     return;
-  bool spoiled = d.invalid || ds.type == TST_ERROR;
-  bool semiExpected = true;
+  bool spoiled = d.invalid || ds->type == TST_ERROR;
+  bool semiExpected = context != DECLARATOR_FOR;
   while (Parser_kind(p) == TOK_COMMA) {
     SMLoc commaLoc = Parser_consume(p).start;
-    if ((Parser_tok(p)->flags & CTOKEN_FLAG_LINE_START) && !mightBeDeclarator(p)) {
+    if (semiExpected && (Parser_tok(p)->flags & CTOKEN_FLAG_LINE_START) && !mightBeDeclarator(p)) {
       SourceMgr_reportError(p->sm_, commaLoc, "expected ';' at end of declaration");
       semiExpected = false;
       break;
@@ -229,17 +260,55 @@ void Parser_parseDeclaration(Parser *p, AttrList *leading, SMRange leadingRange)
     AttrList attrs;
     AttrList_init(&attrs);
     Parser_parseAttributes(p, &attrs, 0);
-    base = Parser_parseDeclarator(p, &d, DECLARATOR_FILE);
+    base = Parser_parseDeclarator(p, &d, context);
     Parser_finishDeclarator(p, &d, base);
     d.attrs = attrs;
     d.attrBatches = d.leadingAttrs = attrs.first != NULL;
     if (!spoiled && !d.invalid && d.ident)
-      parseDeclarationAfterDeclarator(p, &ds, &d);
+      parseGroupMember(p, ds, &d, group);
     spoiled = spoiled || d.invalid;
     Parser_popChunks(p, base);
   }
-  if (semiExpected && !Parser_expectSemi(p, "expected ';' after top level declarator") &&
+  const char *message = context == DECLARATOR_FILE ? "expected ';' after top level declarator"
+                                                   : "expected ';' at end of declaration";
+  if (semiExpected && !Parser_expectSemi(p, message) &&
       !Parser_isDeclarationSpecifier(p, Parser_tok(p))) {
     Parser_skipMalformedDecl(p);
   }
+}
+
+void Parser_parseDeclaration(
+    Parser *p,
+    DeclaratorContext context,
+    AttrList *leading,
+    SMRange leadingRange,
+    DeclGroup *out) {
+  assert((context == DECLARATOR_FILE) == !out && "the file scope keeps its declarations");
+  DeclSpec ds;
+  DeclSpec_init(&ds, Parser_tokLoc(p));
+  if (leading->first)
+    DeclSpec_addAttributes(&ds, leading, leadingRange);
+  Parser_parseDeclarationSpecifiers(p, &ds, context);
+  if (ds.tagDefinition && missingSemiAfterTagDefinition(p, &ds))
+    Parser_parseDeclarationSpecifiers(p, &ds, context);
+  Sema_finishDeclSpec(p->sema_, &ds);
+  size_t first = ParserStack_count(&p->groupDecls_, sizeof(Decl *));
+  if (out && ds.tagDecl && ds.tagIsNew)
+    ParserStack_push(&p->groupDecls_, &ds.tagDecl, sizeof(Decl *));
+  if (Parser_kind(p) == TOK_SEMI) {
+    if (context != DECLARATOR_FOR)
+      Parser_consume(p);
+    Sema_actOnNoDeclarators(p->sema_, &ds);
+  } else {
+    parseDeclarators(p, context, &ds);
+  }
+  if (!out)
+    return;
+  size_t count = ParserStack_count(&p->groupDecls_, sizeof(Decl *)) - first;
+  *out = (DeclGroup){NULL, count};
+  if (count) {
+    out->decls = BumpAlloc_alloc(p->sema_->cur, count * sizeof(Decl *));
+    memcpy(out->decls, (Decl **)p->groupDecls_.data + first, count * sizeof(Decl *));
+  }
+  ParserStack_truncate(&p->groupDecls_, first, sizeof(Decl *));
 }

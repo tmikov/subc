@@ -88,8 +88,13 @@ static QualType incompletePart(QualType t) {
 }
 
 bool Sema_isIncompleteReported(Sema *s, QualType t) {
-  const TagFrame *f = beingDefined(s, incompletePart(t));
-  return f && f->invalid;
+  t = incompletePart(t);
+  const TagFrame *f = beingDefined(s, t);
+  if (f)
+    return f->invalid;
+  TypeKind k = QualType_kind(t);
+  const Decl *tag = k == TY_STRUCT || k == TY_UNION || k == TY_ENUM ? TagType_decl(t) : NULL;
+  return tag && tag->invalid;
 }
 
 bool Sema_makeIncompleteTypeNote(Sema *s, QualType t, StringBuffer *text, DiagnosticInfo *note) {

@@ -281,7 +281,20 @@ static QualType entryType(Sema *s, int index) {
 // ---------------------------------------------------------------------------------------------
 // Declarations
 
-Decl *Sema_lookupBuiltin(Sema *s, Ident *id, SMRange range) {
+bool Sema_isBuiltinName(const Ident *id) {
+  return Sema_findBuiltin(id->name->str.data) >= 0;
+}
+
+/// Declare a builtin, if it is not yet, as Clang does: in the scope of the translation unit,
+/// wherever its name is first met.
+///
+/// \param s The state.
+/// \param id Its name.
+/// \param range Where it is met.
+/// \param isNew Receives whether it was not declared before.
+/// \return the declaration, or NULL if there is no builtin of that name.
+static Decl *declareBuiltin(Sema *s, Ident *id, SMRange range, bool *isNew) {
+  *isNew = false;
   int index = Sema_findBuiltin(id->name->str.data);
   if (index < 0)
     return NULL;
@@ -289,8 +302,8 @@ Decl *Sema_lookupBuiltin(Sema *s, Ident *id, SMRange range) {
     s->builtinDecls_ = xcalloc(BUILTIN_TABLE_COUNT, sizeof(Decl *));
   if (s->builtinDecls_[index])
     return s->builtinDecls_[index];
-  QualType t = entryType(s, index);
-  Decl *d = Decl_create(s->alloc, DECL_FUNCTION, id, range, range, t);
+  *isNew = true;
+  Decl *d = Decl_create(s->alloc, DECL_FUNCTION, id, range, range, entryType(s, index));
   d->storage = SC_EXTERN;
   d->linkage = LINKAGE_EXTERNAL;
   d->implicit = true;
@@ -298,18 +311,29 @@ Decl *Sema_lookupBuiltin(Sema *s, Ident *id, SMRange range) {
   extra->builtinIndex = (unsigned)index + 1;
   extra->builtinId = Sema_specialBuiltin(kTable[index].name);
   s->builtinDecls_[index] = d;
-  // As Clang declares it, in the scope of the translation unit.
-  if (Scope_currentKind(&s->scopes) == SCOPE_FILE) {
-    Scope_declare(&s->scopes, d, NS_ORDINARY);
-    Decl_defs(d)->latest = d;
-  }
+  Scope_declareAround(&s->scopes, d, NS_ORDINARY, SCOPE_FILE);
+  Decl_defs(d)->latest = d;
+  return d;
+}
+
+Decl *Sema_declareBuiltin(Sema *s, Ident *id, SMRange range) {
+  bool isNew;
+  return declareBuiltin(s, id, range, &isNew);
+}
+
+Decl *Sema_lookupBuiltin(Sema *s, Ident *id, SMRange range) {
+  bool isNew;
+  Decl *d = declareBuiltin(s, id, range, &isNew);
+  if (!isNew)
+    return d;
+  const BuiltinEntry *entry = &kTable[Decl_extra(d)->builtinIndex - 1];
   if (Sema_isLibraryBuiltin(d)) {
     StringBuffer text, noteText;
     StringBuffer_init(&text);
     StringBuffer_init(&noteText);
     StringBuffer_appendSprintf(
-        &text, "call to undeclared library function '%s' with type ", kTable[index].name);
-    QualType_printQuoted(t, &text);
+        &text, "call to undeclared library function '%s' with type ", entry->name);
+    QualType_printQuoted(d->type, &text);
     StringBuffer_append(&text, "; ISO C99 and later do not support implicit function declarations");
     DiagnosticInfo info = {
         .kind = DIAG_KIND_WARNING,
@@ -317,12 +341,12 @@ Decl *Sema_lookupBuiltin(Sema *s, Ident *id, SMRange range) {
         .message = text.data,
         .primaryLoc = range.start};
     DiagnosticInfo note = {.kind = DIAG_KIND_NOTE, .primaryLoc = range.start};
-    if (kTable[index].header) {
+    if (entry->header) {
       StringBuffer_appendSprintf(
           &noteText,
           "include the header <%s> or explicitly provide a declaration for '%s'",
-          kTable[index].header,
-          kTable[index].name);
+          entry->header,
+          entry->name);
       note.message = noteText.data;
       // Attached, so that it goes with the warning when the warning is dropped.
       DiagnosticInfo_addNote(&info, &note);
@@ -348,18 +372,17 @@ void Sema_errorBuiltinRedeclared(Sema *s, const Decl *d, const Decl *builtin) {
 }
 
 bool Sema_checkBuiltinRedeclaration(Sema *s, Decl *d) {
-  int index = Sema_findBuiltin(d->ident->name->str.data);
+  // Clang does not look for the builtin where the declaration is `static`.
+  int index = d->storage & SC_STATIC ? -1 : Sema_findBuiltin(d->ident->name->str.data);
   if (index < 0)
     return true;
   if (strchr(kTable[index].attrs, 't')) {
-    // Clang does not look for the builtin where the declaration is `static`.
-    if (d->storage & SC_STATIC)
-      return true;
     Sema_errorBuiltinRedeclared(s, d, Sema_lookupBuiltin(s, d->ident, d->nameRange));
     return false;
   }
   QualType t = entryType(s, index);
-  if (QualType_compatible(d->type, t))
+  // One with the attribute `overloadable` is another function than the builtin.
+  if (d->overloadable || QualType_compatible(d->type, t))
     return true;
   if (strchr(kTable[index].attrs, 'f')) {
     Sema_warning(

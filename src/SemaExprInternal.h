@@ -213,7 +213,7 @@ bool Sema_checkTypecheckedBuiltinCall(Sema *s, const Decl *builtin, TypecheckedC
 /// The declaration of the builtin function named \p id, if it is in the table of Clang's
 /// target-independent builtins: made the first time, as Clang declares a builtin when its name is
 /// first used, with the type Clang's type string gives it on the target, at the use, made
-/// visible at file scope (not from an inner scope). A library function (`strlen`) is Clang's
+/// visible at file scope, also from an inner scope. A library function (`strlen`) is Clang's
 /// default error `call to undeclared library function 'strlen' with type 'T'; ISO C99 and later
 /// do not support implicit function declarations` with the note `include the header <string.h> or
 /// explicitly provide a declaration for 'strlen'` (SemaBuiltinTable.c).
@@ -223,6 +223,19 @@ bool Sema_checkTypecheckedBuiltinCall(Sema *s, const Decl *builtin, TypecheckedC
 /// \param range Where it is used.
 /// \return the declaration, or NULL if \p id names no builtin function of the table.
 Decl *Sema_lookupBuiltin(Sema *s, Ident *id, SMRange range);
+
+/// Declare the builtin function named \p id where a new declaration of the name is, if it is not
+/// yet (see Sema_lookupBuiltin()), without the error about a library function (SemaBuiltinTable.c).
+///
+/// \param s The state.
+/// \param id An identifier with no visible declaration that has a linkage.
+/// \param range Where it is declared.
+/// \return the builtin's declaration, or NULL if \p id names no builtin function of the table.
+Decl *Sema_declareBuiltin(Sema *s, Ident *id, SMRange range);
+
+/// \param id An identifier (must not be NULL).
+/// \return whether the table has a builtin function of that name (SemaBuiltinTable.c).
+bool Sema_isBuiltinName(const Ident *id);
 
 /// Report Clang's note `'f' is a builtin with type 'T'` (SemaBuiltinTable.c).
 ///
@@ -740,7 +753,7 @@ typedef struct TypoCorrection {
 
 /// Look for the name an undeclared identifier in an expression may have meant, with Clang's
 /// measured rules: the visible objects, functions, parameters and enumeration constants (not the
-/// typedef names, the invalid ones, nor the declarations sema made itself), the keywords `sizeof`
+/// typedef names, the invalid ones, nor the builtins that must be called), the keywords `sizeof`
 /// and `_Alignof`, and where a type name may start the type specifiers; a typo of at least 3
 /// characters, a candidate whose length is not too far from it (`|len(typo) - len(name)| * 3 <=
 /// len(typo)`) at an edit distance of at most `(len(typo) + 2) / 3`, the closest, if no other name
@@ -755,8 +768,9 @@ typedef struct TypoCorrection {
 bool Sema_correctIdentifier(Sema *s, const Ident *id, bool typeKeywords, TypoCorrection *out);
 
 /// Look for the function an undeclared function that is called may have meant: as
-/// Sema_correctIdentifier() among the visible functions declared in the source, the typo also
-/// at least three times as long as the distance (Clang's CorrectTypo()); an invalid function too.
+/// Sema_correctIdentifier() among the visible functions, the typo also at least three times as
+/// long as the distance (Clang's CorrectTypo()); an invalid function too. An implicitly declared
+/// one is not suggested, but another one as near is not either then.
 ///
 /// \param s The state.
 /// \param id The identifier.

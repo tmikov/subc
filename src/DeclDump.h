@@ -76,17 +76,19 @@
 ///     while <expr>
 ///     do                     its body under it, then the line `while <expr>`
 ///     for                    under it `init <expr>`, `cond <expr>`, `step <expr>`, those that are
-///                            there, and its body
+///                            there, and its body; the declarations are under `init`
 ///     break -> <loop> <line>:<col>
 ///     continue -> <loop> <line>:<col>
 ///     return [<expr>]
+///     decl                   the declarations under it, as those of the file scope
 ///
 /// `<expr>` is the expression as written and its type, then the implicit conversions of the whole
 /// of it, the innermost first, each with Clang's name for it and the type it gives: `c 'char'
 /// <LValueToRValue 'char'> <IntegralCast 'int'>`. One whose type is not known because of an error
 /// is
 /// `<recovery-expr>(c) unchecked`. `null` is also what stands for a statement an error left nothing
-/// of, which has `error` then. `<loop>` is `while`, `do` or `for`, and its place.
+/// of, which has `error` then. The initializers of a body are numbered from 1 again. `<loop>` is
+/// `while`, `do` or `for`, and its place.
 #include "Sema.h"
 #include "StmtDump.h"
 #include "StringBuffer.h"

@@ -241,7 +241,8 @@ void Sema_addTagChild(Sema *s, Decl *d);
 /// \param s The state (must not be NULL).
 /// \param t An incomplete type.
 /// \return whether Clang reports no error about its being incomplete: it is a structure or union
-///   being defined (or its atomic type, or an array) that an invalid member has made invalid.
+///   being defined that an invalid member has made invalid, or a tag that is invalid itself
+///   (`enum S x;` where `S` is a structure); or the atomic type of one, or an array.
 bool Sema_isIncompleteReported(Sema *s, QualType t);
 
 /// After an error about the incomplete type \p t (or its atomic type, or an array), Clang's note on

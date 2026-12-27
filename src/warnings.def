@@ -206,6 +206,14 @@ WARNING_KIND(WARN_TENTATIVE_INCOMPLETE_TYPE, EXT_WARN)
 /// `call to undeclared function 'f'; ISO C99 and later do not support implicit function
 /// declarations` (Clang's ext_implicit_function_decl_c99, an error by default).
 WARNING_KIND(WARN_IMPLICIT_FUNCTION_DECL, DEFAULT_ERROR)
+/// `non-variable declaration in 'for' loop`, beside an object (Clang says nothing there).
+WARNING_KIND(WARN_NON_VARIABLE_IN_FOR, EXTENSION)
+/// `ignored asm label 'x' on automatic variable`.
+WARNING_KIND(WARN_ASM_LABEL_ON_AUTOMATIC, WARNING)
+/// `non-constant static local variable in inline function may be different in different files`.
+WARNING_KIND(WARN_STATIC_LOCAL_IN_INLINE, WARNING)
+/// `use of out-of-scope declaration of 'f'`.
+WARNING_KIND(WARN_OUT_OF_SCOPE_DECLARATION, EXT_WARN)
 /// `use of unknown builtin '__builtin_x'` (Clang's warn_builtin_unknown, an error by default).
 WARNING_KIND(WARN_UNKNOWN_BUILTIN, DEFAULT_ERROR)
 /// `use of GNU statement expression extension`.

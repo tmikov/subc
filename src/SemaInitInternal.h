@@ -15,8 +15,10 @@
 /// What an initializer initializes, as Clang's InitializedEntity tells it: some diagnostics
 /// depend on it.
 typedef enum InitEntityKind {
-  /// An object a declaration declares.
+  /// An object of static duration that a declaration declares.
   INIT_ENTITY_VARIABLE,
+  /// An automatic object that a declaration declares.
+  INIT_ENTITY_AUTOMATIC,
   /// The object of a compound literal.
   INIT_ENTITY_COMPOUND_LITERAL,
   /// A member of a structure or union.
@@ -474,9 +476,9 @@ void InitChecker_reportFlexible(
 
 /// Check a flexible array member's initializer (Clang's CheckFlexibleArrayInit()): `{}` is
 /// always the GNU extension `flexible array initialization is a GNU extension`, and so is any
-/// initializer of the whole object a declaration initializes; that of a subobject or of a
-/// compound literal is the error `initialization of flexible array member is not allowed`; both
-/// with the note at the member, at the start of the initializer.
+/// initializer of the whole object of static duration that a declaration initializes; that of a
+/// subobject, an automatic object or a compound literal is the error `initialization of flexible
+/// array member is not allowed`; both with the note at the member, at the start of the initializer.
 ///
 /// \param c The checker.
 /// \param ent What the record is.

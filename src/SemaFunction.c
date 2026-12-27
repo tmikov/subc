@@ -144,6 +144,47 @@ void Sema_checkDefinitionParams(Sema *s, const DeclChunk *fn) {
 // ---------------------------------------------------------------------------------------------
 // Bodies
 
+/// \param fn The declaration of a function definition.
+/// \return whether the definition is an inline one (C11 6.7.4p7), not seen by other translation
+///   units (Clang's isInlineDefinitionExternallyVisible(), false, of an inline function with
+///   external linkage): every declaration of it at file scope has `inline` and none `extern`; or,
+///   with `gnu_inline`, every one with `inline` has `extern`.
+static bool isInlineDefinition(const Decl *fn) {
+  if (fn->linkage != LINKAGE_EXTERNAL)
+    return false;
+  bool anyInline = false;
+  if (fn->gnuInline && !(fn->isInline && (fn->storage & SC_EXTERN)))
+    return false;
+  for (const Decl *d = fn; d; d = d->prev) {
+    anyInline = anyInline || d->isInline;
+    if (fn->gnuInline ? d->isInline && !(d->storage & SC_EXTERN)
+                      : !d->inBlock && !d->implicit && (!d->isInline || (d->storage & SC_EXTERN)))
+      return false;
+  }
+  return anyInline;
+}
+
+void Sema_warnStaticInInline(Sema *s, SMLoc loc) {
+  if (!s->function || !s->function->isInlineDefinition)
+    return;
+  const Decl *fn = s->function->fn;
+  SourceMgr_reportWarning(
+      s->sm,
+      loc,
+      WARN_STATIC_LOCAL_IN_INLINE,
+      "non-constant static local variable in inline function may be different in different files");
+  bool hasStorage = false;
+  for (const Decl *d = fn; d && !hasStorage; d = d->prev)
+    hasStorage = (d->storage & (SC_EXTERN | SC_STATIC)) != 0;
+  if (!hasStorage) {
+    SourceMgr_reportNote(
+        s->sm,
+        fn->first->range.start,
+        "use 'static' to give inline function '%s' internal linkage",
+        Decl_name(fn));
+  }
+}
+
 void Sema_enterBodyScope(Sema *s, const DeclChunk *fn) {
   Sema_pushScope(s, SCOPE_BLOCK);
   for (size_t i = 0; i < fn->u.function.visibleCount; ++i)
@@ -158,6 +199,8 @@ void Sema_startFunctionBody(Sema *s, FunctionState *f, Decl *fn) {
   if (QualType_kind(fn->type) == TY_FUNCTION)
     f->resultType = FunctionType_returnAsWritten(fn->type);
   f->hasError = false;
+  f->number = ++s->bodyCount_;
+  f->isInlineDefinition = isInlineDefinition(fn);
   s->function = f;
   f->around_ = Sema_enterContext(s, EVAL_PLACE_BODY);
 }

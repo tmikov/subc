@@ -157,12 +157,10 @@ bool SemaConst_objectAddress(Sema *s, const Expr *lvalue, ConstAddress *out) {
 
 /// \param s The state.
 /// \param leaf A leaf whose value the evaluation kept.
-/// \param automatic Whether it is of an automatic object.
 /// \return for a leaf of a structure, union or array type whose expression reads an object (an
-///   lvalue converted, or a member of the value read from one), the address of that object, a
-///   constant one unless \p automatic, in the arena of the leaf (Sema::cur); NULL otherwise (see
-///   Init::source).
-static const ConstAddress *sourceObject(Sema *s, const Init *leaf, bool automatic) {
+///   lvalue converted, or a member of the value read from one), the address of that object, maybe
+///   an automatic one, in the arena of the leaf (Sema::cur); NULL otherwise (see Init::source).
+static const ConstAddress *sourceObject(Sema *s, const Init *leaf) {
   if (!SemaConst_isAggregate(QualType_valueType(leaf->type)))
     return NULL;
   ConstAddress a;
@@ -170,8 +168,6 @@ static const ConstAddress *sourceObject(Sema *s, const Init *leaf, bool automati
     return NULL;
   // What an element of an array of a value holds is read from the object.
   a.isOfValue = false;
-  if (!automatic && !ConstAddress_isGlobal(&a))
-    return NULL;
   ConstAddress *copy = BumpAlloc_alloc(s->cur, sizeof(ConstAddress));
   *copy = a;
   return copy;
@@ -224,7 +220,7 @@ static SMLoc checkLeaf(Sema *s, const SemaConstLeaf *leaf, Evaluation *found, bo
     }
     if (cacheValues && (found || evaluateRvalue(s, n->u.expr, NULL, &v))) {
       keepValue(s, n, &v);
-      n->source = sourceObject(s, n, found);
+      n->source = sourceObject(s, n);
     }
     return NULL;
   }
@@ -374,6 +370,10 @@ bool Sema_checkStaticInit(Sema *s, Init *init, bool cacheValues) {
   if (loc)
     reportNotConstant(s, loc);
   return !loc;
+}
+
+void Sema_evaluateConstInit(Sema *s, Init *init) {
+  checkInit(s, init, NULL, true);
 }
 
 const ConstInitProblem *Sema_evaluateAutomaticInit(Sema *s, Init *init, bool cacheValues) {

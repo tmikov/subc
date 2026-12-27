@@ -71,8 +71,9 @@ typedef struct IdentifierContext {
 /// constant, an object or a parameter (an lvalue), a function (a function designator), a builtin
 /// function sema knows (see SemaExprInternal.h), or an overload set of more than one function
 /// with the `overloadable` attribute (EXPR_OVERLOAD_REF). An undeclared one that is called is
-/// declared implicitly as `int ()`, made visible at file scope, with Clang's default error `call
-/// to undeclared function 'f'; ISO C99 and later do not support implicit function declarations`
+/// declared implicitly as `int ()`, made visible in the innermost block, with Clang's default error
+/// `call to undeclared function 'f'; ISO C99 and later do not support implicit function
+/// declarations`
 /// (with the notes `did you mean 'g'?` and `'g' declared here` for a function it may have meant,
 /// see Sema_correctFunction()), or `use of unknown builtin '__builtin_x'` for a name of that form;
 /// any other undeclared one is the error `use of undeclared identifier 'x'`, with Clang's typo
@@ -732,6 +733,15 @@ bool Sema_checkStaticInit(Sema *s, Init *init, bool cacheValues);
 /// \return what its expressions report, to the first that is not constant, in the arena set now;
 ///   NULL if there is nothing.
 const ConstInitProblem *Sema_evaluateAutomaticInit(Sema *s, Init *init, bool cacheValues);
+
+/// Evaluate the initializer tree of an object of a constant type with automatic storage duration,
+/// for the constant expressions that read the object (Clang's VarDecl::evaluateValue()): the values
+/// are kept as Sema_checkStaticInit() keeps them, to the first expression that would not be a
+/// constant there, and nothing is reported.
+///
+/// \param s The state (must not be NULL).
+/// \param init The tree (must not be NULL).
+void Sema_evaluateConstInit(Sema *s, Init *init);
 
 /// The most times the diagnostics of one element are reported again for the other elements that
 /// come out the same: those of a stretch of a GNU range (SemaInitDesig.c), those of a run in the

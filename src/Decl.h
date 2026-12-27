@@ -102,6 +102,18 @@ typedef enum DefKind {
   DEF_FULL,
 } DefKind;
 
+/// How long an object lives (C11 6.2.4).
+typedef enum StorageDuration {
+  /// Not an object or a parameter.
+  STORAGE_NONE,
+  /// Automatic: an object of a block without `static` or `extern`, a parameter.
+  STORAGE_AUTOMATIC,
+  /// Static: an object of the file scope, or one with `static` or `extern`.
+  STORAGE_STATIC,
+  /// Thread: with `_Thread_local`.
+  STORAGE_THREAD,
+} StorageDuration;
+
 /// The definitions of an object or a function, as sema keeps them on its first declaration (see
 /// Decl::first, Decl_defs()), so that no redeclaration walks the declarations before it. Only the
 /// declarations linked to the first one (see Decl::prev) count.
@@ -115,8 +127,13 @@ typedef struct DeclDefs {
   /// (an initializer may make it a definition since); NULL for none.
   struct Decl *lastTentative;
   /// The latest declaration made visible at file scope, the one Clang's lookup finds for the
-  /// entity; NULL for none.
+  /// entity; NULL for none. A declaration in a block does not count.
   struct Decl *latest;
+  /// The latest declaration linked, of any scope, closed ones included (Clang's
+  /// getMostRecentDecl()); NULL while the first one is the only one.
+  struct Decl *newest;
+  /// The function body \c newest is in, as Sema::bodyCount_ numbers them; 0 at file scope.
+  unsigned newestBody;
 } DeclDefs;
 
 /// What the evaluation of the initializer of an object of a constant type gave (see
@@ -182,12 +199,17 @@ typedef struct Decl {
   /// Whether it is a definition (a DefKind). The parser sets DEF_FULL for a function with a body
   /// and an object with an initializer; sema sets DEF_TENTATIVE (see Sema_declare()).
   unsigned definition : 2;
+  /// Of an object or a parameter, how long it lives (a StorageDuration); STORAGE_NONE for the other
+  /// kinds.
+  unsigned duration : 2;
   /// The name space (a NameSpace) Scope_declare() made it visible in. Private to Scope.
   unsigned ns_ : 2;
   /// Whether it is invalid: a diagnosed error made it so. It is kept, with the type it was given.
   bool invalid : 1;
   /// Whether sema made it itself (the built-in typedefs), with no location.
   bool implicit : 1;
+  /// Whether an object, a function or a typedef name is declared in a block (C11 6.2.1p4).
+  bool inBlock : 1;
   /// Whether it has `_Alignas`, written on it (even `_Alignas(0)`, the natural alignment) or
   /// inherited from an earlier declaration of the same object (see Sema_declare()).
   bool hasAlignAs : 1;
@@ -230,10 +252,13 @@ typedef struct Decl {
   /// type that has one (Clang's hasFlexibleArrayMember()); set on the first declaration of its
   /// tag, the one its type leads to (see TagType_decl()).
   bool hasFlexibleArray : 1;
-  /// For a function made visible at file scope, whether its name is an overload set there: it
-  /// or a function it hides (see \c shadowed) has the `overloadable` attribute (Clang's
-  /// AllowOverloadingOfFunction()).
+  /// For a visible function, whether its name is an overload set in its scope: it or a function of
+  /// the same scope it hides (see Scope_shadowedInScope()) has the `overloadable` attribute
+  /// (Clang's AllowOverloadingOfFunction()).
   bool overloadSet : 1;
+  /// Whether a later declaration of the same entity in the same scope is visible in its place: of
+  /// an overload set, only the others count, one for each function.
+  bool replaced : 1;
   /// For an object, whether its initializer contains an error (see EXPR_FLAG_HAS_ERROR), or could
   /// not be converted to its type.
   bool initHasError : 1;
@@ -367,7 +392,8 @@ typedef struct Decl {
 } Decl;
 
 /// Allocate a declaration in \p alloc, every field zero but those given, \c first (the new
-/// declaration itself) and, for a typedef, \c storage (SC_TYPEDEF).
+/// declaration itself), for a typedef \c storage (SC_TYPEDEF), and \c duration: that of a
+/// parameter, or of an object with static storage duration until sema knows better.
 ///
 /// \param alloc The compilation's arena (must not be NULL).
 /// \param kind The kind.

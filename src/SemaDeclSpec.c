@@ -362,6 +362,7 @@ void Sema_declSpecTag(
     return;
   ds->typeName = tag->type;
   ds->tagDecl = tag;
+  ds->tagIsNew = tag->range.start == range.start;
   ds->tagDefinition = braceEnd != NULL;
   ds->tagEnd = braceEnd;
 }
@@ -371,6 +372,7 @@ void DeclSpec_clearTypeSpec(DeclSpec *ds) {
   ds->typeLoc = NULL;
   ds->typeName = (QualType){NULL, 0};
   ds->tagDecl = NULL;
+  ds->tagIsNew = false;
   ds->tagDefinition = false;
   ds->tagEnd = NULL;
 }

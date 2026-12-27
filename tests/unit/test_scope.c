@@ -133,6 +133,55 @@ static void testBlockShadowing(void) {
   ScopeFixture_done(&f);
 }
 
+/// A declaration made visible in a scope around the current ones goes with that scope: it is under
+/// what the scopes inside have of its name, and theirs go first.
+static void testDeclareAround(void) {
+  ScopeFixture f;
+  ScopeFixture_init(&f);
+  Ident *x = ident(&f, "x"), *y = ident(&f, "y"), *z = ident(&f, "z");
+  Decl *file = decl(&f, DECL_VAR, "x");
+  Scope_declare(&f.scopes, file, NS_ORDINARY);
+  Scope_push(&f.scopes, SCOPE_BLOCK);
+  Decl *before = decl(&f, DECL_VAR, "y");
+  Scope_declare(&f.scopes, before, NS_ORDINARY);
+  Scope_push(&f.scopes, SCOPE_CONTROL);
+  Decl *control = decl(&f, DECL_VAR, "x");
+  Scope_declare(&f.scopes, control, NS_ORDINARY);
+  Scope_push(&f.scopes, SCOPE_PROTOTYPE);
+  TEST_ASSERT(Scope_firstVisible(&f.scopes) == 3, "three declarations in the scopes around");
+  Decl *param = decl(&f, DECL_PARAM, "y");
+  Scope_declare(&f.scopes, param, NS_ORDINARY);
+
+  Decl *hidden = decl(&f, DECL_FUNCTION, "x"), *seen = decl(&f, DECL_FUNCTION, "z");
+  Scope_declareAround(&f.scopes, hidden, NS_ORDINARY, SCOPE_BLOCK);
+  Scope_declareAround(&f.scopes, seen, NS_ORDINARY, SCOPE_BLOCK);
+  TEST_ASSERT(Scope_lookup(x, NS_ORDINARY) == control, "the inner x hides it");
+  TEST_ASSERT(control->shadowed == hidden && hidden->shadowed == file, "between the two others");
+  TEST_ASSERT(!Scope_shadowedInScope(control), "x is of another scope");
+  TEST_ASSERT(Scope_lookup(z, NS_ORDINARY) == seen, "the one nothing hides is visible");
+  TEST_ASSERT(!Scope_lookupCurrent(&f.scopes, z, NS_ORDINARY), "not as the prototype's");
+  TEST_ASSERT(Scope_firstVisible(&f.scopes) == 5, "the prototype's own begin later");
+  TEST_ASSERT(Scope_visible(&f.scopes, 5) == param, "with its parameter");
+  Decl *builtin = decl(&f, DECL_FUNCTION, "builtin");
+  Scope_declareAround(&f.scopes, builtin, NS_ORDINARY, SCOPE_FILE);
+  TEST_ASSERT(Scope_fileDecl(&f.scopes, 1) == builtin, "a declaration of the file scope");
+  TEST_ASSERT(Scope_fileDeclCount(&f.scopes) == 2, "and the only new one");
+
+  Scope_pop(&f.scopes);
+  TEST_ASSERT(Scope_lookup(y, NS_ORDINARY) == before, "the parameter is gone");
+  TEST_ASSERT(Scope_lookup(z, NS_ORDINARY) == seen, "the function is not");
+  Scope_pop(&f.scopes);
+  TEST_ASSERT(Scope_lookupCurrent(&f.scopes, x, NS_ORDINARY) == hidden, "it is the block's");
+  Decl *again = decl(&f, DECL_FUNCTION, "x");
+  Scope_declareAround(&f.scopes, again, NS_ORDINARY, SCOPE_BLOCK);
+  TEST_ASSERT(Scope_shadowedInScope(again) == hidden, "in the current scope as Scope_declare()");
+  Scope_pop(&f.scopes);
+  TEST_ASSERT(Scope_lookup(x, NS_ORDINARY) == file, "both are gone with the block");
+  TEST_ASSERT(!Scope_lookup(z, NS_ORDINARY), "and the other one");
+  TEST_ASSERT(Scope_lookup(ident(&f, "builtin"), NS_ORDINARY) == builtin, "the builtin stays");
+  ScopeFixture_done(&f);
+}
+
 /// A parameter in a prototype scope hides a typedef of the same name (`typedef int T; void
 /// f(int T);`), until the prototype ends.
 static void testPrototypeShadowing(void) {
@@ -281,6 +330,7 @@ int test_scope_main(void) {
   testDeclare();
   testUndeclared();
   testBlockShadowing();
+  testDeclareAround();
   testPrototypeShadowing();
   testNameSpacesApart();
   testRedeclarationInScope();

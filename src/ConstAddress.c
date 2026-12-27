@@ -470,8 +470,8 @@ bool ConstAddress_sameBase(const ConstAddress *a, const ConstAddress *b) {
 bool ConstAddress_isWeakDecl(const Decl *decl) {
   if (decl->kind != DECL_VAR && decl->kind != DECL_FUNCTION)
     return false;
-  const Decl *latest = Decl_defs(decl)->latest;
-  const DeclExtra *x = Decl_extra(latest ? latest : decl);
+  const Decl *newest = Decl_defs(decl)->newest;
+  const DeclExtra *x = Decl_extra(newest ? newest : decl);
   for (int pass = 0; pass < 2; ++pass) {
     const Attr *const *attrs = pass ? x->inherited : x->attrs;
     size_t count = pass ? x->inheritedCount : x->attrCount;
@@ -503,9 +503,7 @@ bool ConstAddress_isGlobal(const ConstAddress *a) {
   case CONST_BASE_STRING:
     return true;
   case CONST_BASE_DECL:
-    // Every object declared outside a function body has static storage duration.
-    return a->base.decl->kind == DECL_FUNCTION ||
-        (a->base.decl->kind == DECL_VAR && !(a->base.decl->storage & SC_THREAD_LOCAL));
+    return a->base.decl->kind == DECL_FUNCTION || a->base.decl->duration == STORAGE_STATIC;
   case CONST_BASE_COMPOUND_LITERAL:
     return a->base.literal->isStatic;
   }

@@ -255,10 +255,10 @@ static Decl *parseParameter(Parser *p, AttrList *firstAttrs) {
 /// for the body of a definition (see DeclChunk::u.function.visible).
 ///
 /// \param p The parser.
-/// \param first The number of declarations visible when the scope was opened.
 /// \param c The derivation.
-static COMPILER_NEVER_INLINE void keepVisible(Parser *p, size_t first, DeclChunk *c) {
+static COMPILER_NEVER_INLINE void keepVisible(Parser *p, DeclChunk *c) {
   const Scopes *scopes = &p->sema_->scopes;
+  size_t first = Scope_firstVisible(scopes);
   size_t count = Scope_visibleCount(scopes) - first;
   if (!count)
     return;
@@ -286,7 +286,6 @@ static void parseFunctionParams(Parser *p, ParserBracket *br, AttrList *firstAtt
   c.loc = br->openLoc;
   size_t base = ParserStack_count(&p->params_, sizeof(Decl *));
   Sema_pushScope(p->sema_, SCOPE_PROTOTYPE);
-  size_t firstVisible = Scope_visibleCount(&p->sema_->scopes);
   ++p->prototypeDepth_;
   bool inRecord = p->inRecord_;
   p->inRecord_ = false;
@@ -332,7 +331,7 @@ static void parseFunctionParams(Parser *p, ParserBracket *br, AttrList *firstAtt
   p->inRecord_ = inRecord;
   --p->prototypeDepth_;
   if (p->parseBodies_)
-    keepVisible(p, firstVisible, &c);
+    keepVisible(p, &c);
   Sema_popScope(p->sema_);
   size_t count = ParserStack_count(&p->params_, sizeof(Decl *)) - base;
   if (count) {
@@ -372,7 +371,7 @@ static void parseParenWithAttributes(Parser *p, Declarator *d) {
   AttrList_init(&attrs);
   Parser_parseAttributes(p, &attrs, 0);
   const CToken *tok = Parser_tok(p);
-  if (d->context == DECLARATOR_FILE || d->context == DECLARATOR_MEMBER ||
+  if (DeclaratorContext_isDeclaration(d->context) || d->context == DECLARATOR_MEMBER ||
       (tok->kind != TOK_RPAREN && !Parser_isDeclarationSpecifier(p, tok))) {
     d->grouped = true;
     parseDeclaratorLevel(p, d);
@@ -403,8 +402,9 @@ static COMPILER_NEVER_INLINE bool parseMisplacedBrackets(Parser *p, Declarator *
   SourceMgr_reportError(
       p->sm_,
       bracketLoc,
-      d->context == DECLARATOR_FILE ? "expected identifier or '('"
-                                    : "expected member name or ';' after declaration specifiers");
+      DeclaratorContext_isDeclaration(d->context)
+          ? "expected identifier or '('"
+          : "expected member name or ';' after declaration specifiers");
   d->invalid = true;
   return false;
 }
@@ -461,7 +461,8 @@ static void parseDirectDeclarator(Parser *p, Declarator *d) {
     // In a declarator that may be abstract, `(` starts the parameters of a function when what
     // follows is `)` or a declaration specifier (C11 6.7.6.3p11); otherwise it groups.
     const CToken *next = Parser_peekNext(p);
-    bool grouping = d->context == DECLARATOR_FILE || d->context == DECLARATOR_MEMBER ||
+    bool grouping = DeclaratorContext_isDeclaration(d->context) ||
+        d->context == DECLARATOR_MEMBER ||
         (next->kind != TOK_RPAREN && !Parser_isDeclarationSpecifier(p, next));
     if (grouping) {
       ParserBracket br;
@@ -473,7 +474,7 @@ static void parseDirectDeclarator(Parser *p, Declarator *d) {
     } else {
       d->nameRange.start = d->nameRange.end = tok->range.start;
     }
-  } else if (d->context == DECLARATOR_FILE) {
+  } else if (DeclaratorContext_isDeclaration(d->context)) {
     Parser_errorExpected(p, "identifier or '('");
     d->invalid = true;
     return;
@@ -541,7 +542,7 @@ static void parseDeclaratorLevel(Parser *p, Declarator *d) {
   size_t misplaced = 0, misplacedEnd = 0;
   bool named = true;
   if (Parser_kind(p) == TOK_LBRACKET &&
-      (d->context == DECLARATOR_FILE || d->context == DECLARATOR_MEMBER)) {
+      (DeclaratorContext_isDeclaration(d->context) || d->context == DECLARATOR_MEMBER)) {
     misplaced = ParserStack_count(&p->chunks_, sizeof(DeclChunk));
     named = parseMisplacedBrackets(p, d);
     misplacedEnd = ParserStack_count(&p->chunks_, sizeof(DeclChunk));

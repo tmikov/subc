@@ -66,6 +66,8 @@ bool Parser_isDeclarationSpecifier(Parser *p, const CToken *tok) {
   case KW_inline:
   case KW__Noreturn:
   case KW__Alignas:
+  case KW__Static_assert:
+  case KW___attribute__:
     return true;
   default:
     return false;
@@ -329,7 +331,7 @@ void Parser_parseDeclarationSpecifiers(Parser *p, DeclSpec *ds, DeclaratorContex
         continue;
       }
       default:
-        if (!Parser_isDeclarationSpecifier(p, tok))
+        if (kw == KW__Static_assert || !Parser_isDeclarationSpecifier(p, tok))
           return;
         Parser_consume(p);
         Sema_declSpecKeyword(p->sema_, ds, kw, range);
