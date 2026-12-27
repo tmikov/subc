@@ -1,0 +1,28 @@
+---
+id: 01a2b65c-70b8-7ecc-b2c1-ebded43ecd30
+title: "Sema: an undeclared identifier is reported where it stands, and
+  corrected without a look at the expression around it"
+type: bug
+status: open
+resolution: null
+component: project
+assignee: null
+created: 2026-12-27T07:17:21.209Z
+creator: Tzvetan Mikov <tmikov@gmail.com>
+---
+
+Measured 2026-12-27 at 79c9336 against Clang 18.1.3, x86-64 Linux, `-fsyntax-only -ferror-limit=0`. A named deviation (doc/superpowers/specs/2026-12-26-parser-bodies-design.md, "Recovery"); what Clang does is in doc/superpowers/research/2026-12-26-recovery.md, 1.4. Clang keeps a placeholder in the tree and reports the identifier at the end of the full expression, or at the `)`, `]` or element around it; it offers a correction only if the expression is valid with it, and builds the expression again with the correction. subc has no way to build a tree again.
+
+1. **Order.** `int f(int); int x = f(nope, 1 = 2);`: Clang `expression is not assignable`, then `use of undeclared identifier 'nope'`; subc the reverse. With an error limit other errors are the ones seen.
+2. **A correction the expression does not fit.** `struct S { int a; } s; int cig; int x = cih + s;`: Clang `1:41: error: use of undeclared identifier 'cih'` alone; subc adds `; did you mean 'cig'?`, the note `'cig' declared here` and `1:45: error: invalid operands to binary expression ('int' and 'struct S')`. So for `int x[] = cih;` (`array initializer must be ...`), a designator's index and the condition of `__builtin_choose_expr` that are no constants, an argument of a wrong type. The same for the name of a member: `struct T { int arr[2]; } t; struct S { int a; } s; int x = t.arrr + s;`: Clang `no member named 'arrr' in 'struct T'` alone.
+3. **What Clang loses after a correction:**
+   - `int arr[3], f(int); int x = f(arrr);`: `incompatible pointer to integer conversion passing ...` and its note are subc's only;
+   - `int cig; int x = (1, cih);`: `left operand of comma operator has no effect` is subc's only;
+   - `int f(int), cig; int x = f(cih;`: `expected ')'` and its note are subc's only. In a list, `int x[] = {f(cih};`, Clang then gives up the rest of the file (`expected '}'` at its end); subc goes on with the next declaration.
+4. **What it adds:** `struct S { int b[3]; }; int arr[3]; int x = __builtin_offsetof(struct S, b[arrr[0]]);`: after the correction Clang has `1:45: error: initializer element is not a compile-time constant`; without the misspelling neither has it. 01a29ce1-c1d3 is another case in `__builtin_offsetof`.
+
+In the 9614 generated inputs of facts 3 this is 49 (order) and 68 (corrections) of the 321 that differ.
+
+## Log
+
+- 2026-12-27T07:17:21.209Z  Tzvetan Mikov <tmikov@gmail.com>  created
