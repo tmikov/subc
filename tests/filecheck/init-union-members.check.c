@@ -9,6 +9,7 @@
 struct T { char a, b, c; };
 union U { struct T s; int i; char z; short h[2]; char t[4]; };
 struct O { char x; union U u; };
+struct D { struct O o; };
 union A { struct { char a, b; }; int i; };
 union N { union U u; char y[4]; };
 struct AT { _Atomic union U u; };
@@ -46,6 +47,21 @@ const union U select2[1] = {[0] = _Generic(0, int: (union U){.i = 7}, default: c
 const union U select3[1] = {[0] = __builtin_choose_expr(0, 0, (union U){.i = 7}), [0].s.b = 7};
 const union U select4[1] = {[0] = 1 ? (union U){.i = 7} : cs, [0].s.b = 7};
 const union U select5[1] = {[0] = (0, ci), [0].s.b = 7};
+// A member of a structure that is a value itself, no object: 00070000;
+// CLANG 07070000. The last keeps the member it has: 01020700, but 00000700 in GCC, as object1.
+const struct O oi = {9, {.i = 7}};
+const struct D deep = {{9, {.i = 7}}};
+const union U part1[1] = {[0] = (0, oi).u, [0].s.b = 7};
+const union U part2[1] = {[0] = (1 ? oi : co).u, [0].s.b = 7};
+const union U part3[1] = {[0] = _Generic(0, int: (0, oi)).u, [0].s.b = 7};
+const union U part4[1] = {[0] = __builtin_choose_expr(1, (0, oi), 0).u, [0].s.b = 7};
+const union U part5[1] = {[0] = (0, deep).o.u, [0].s.b = 7};
+const union U part6[1] = {[0] = (0, (0, deep).o).u, [0].s.b = 7};
+const union U part7[1] = {[0] = (0, co).u, [0].s.c = 7};
+// The member of an object that is not constant (an error not shown here) is known too: 00070000.
+int variable;
+const struct O computed = {variable, {.i = 7}};
+const union U part8[1] = {[0] = (0, computed).u, [0].s.b = 7};
 // Members of an anonymous structure: 00070000; CLANG cannot compile it.
 const union A anonymous[1] = {[0] = (union A){.i = 0x01020304}, [0].b = 7};
 // A union in a union: 00070000; CLANG 01070300.
@@ -181,6 +197,65 @@ union U unknown5[1] = {[0] = changes, [0].s.c = 7};
 // CHECK-NEXT: {{^}}      .s init-list 'struct T'{{$}}
 // CHECK-NEXT: {{^}}        .b init 7{{$}}
 // CHECK-NEXT: {{^}}var select5 'const union U[1]'{{$}}
+// CHECK-NEXT: {{^}}  init-list 'const union U[1]'{{$}}
+// CHECK-NEXT: {{^}}    [0] init-list 'const union U'{{$}}
+// CHECK-NEXT: {{^}}      .s init-list 'struct T'{{$}}
+// CHECK-NEXT: {{^}}        .b init 7{{$}}
+// CHECK-NEXT: {{^}}var oi 'const struct O'{{$}}
+// CHECK-NEXT: {{^}}  init-list 'const struct O'{{$}}
+// CHECK-NEXT: {{^}}    .x init 9{{$}}
+// CHECK-NEXT: {{^}}    .u init-list 'union U'{{$}}
+// CHECK-NEXT: {{^}}      .i init 7{{$}}
+// CHECK-NEXT: {{^}}var deep 'const struct D'{{$}}
+// CHECK-NEXT: {{^}}  init-list 'const struct D'{{$}}
+// CHECK-NEXT: {{^}}    .o init-list 'struct O'{{$}}
+// CHECK-NEXT: {{^}}      .x init 9{{$}}
+// CHECK-NEXT: {{^}}      .u init-list 'union U'{{$}}
+// CHECK-NEXT: {{^}}        .i init 7{{$}}
+// CHECK-NEXT: {{^}}var part1 'const union U[1]'{{$}}
+// CHECK-NEXT: {{^}}  init-list 'const union U[1]'{{$}}
+// CHECK-NEXT: {{^}}    [0] init-list 'const union U'{{$}}
+// CHECK-NEXT: {{^}}      .s init-list 'struct T'{{$}}
+// CHECK-NEXT: {{^}}        .b init 7{{$}}
+// CHECK-NEXT: {{^}}var part2 'const union U[1]'{{$}}
+// CHECK-NEXT: {{^}}  init-list 'const union U[1]'{{$}}
+// CHECK-NEXT: {{^}}    [0] init-list 'const union U'{{$}}
+// CHECK-NEXT: {{^}}      .s init-list 'struct T'{{$}}
+// CHECK-NEXT: {{^}}        .b init 7{{$}}
+// CHECK-NEXT: {{^}}var part3 'const union U[1]'{{$}}
+// CHECK-NEXT: {{^}}  init-list 'const union U[1]'{{$}}
+// CHECK-NEXT: {{^}}    [0] init-list 'const union U'{{$}}
+// CHECK-NEXT: {{^}}      .s init-list 'struct T'{{$}}
+// CHECK-NEXT: {{^}}        .b init 7{{$}}
+// CHECK-NEXT: {{^}}var part4 'const union U[1]'{{$}}
+// CHECK-NEXT: {{^}}  init-list 'const union U[1]'{{$}}
+// CHECK-NEXT: {{^}}    [0] init-list 'const union U'{{$}}
+// CHECK-NEXT: {{^}}      .s init-list 'struct T'{{$}}
+// CHECK-NEXT: {{^}}        .b init 7{{$}}
+// CHECK-NEXT: {{^}}var part5 'const union U[1]'{{$}}
+// CHECK-NEXT: {{^}}  init-list 'const union U[1]'{{$}}
+// CHECK-NEXT: {{^}}    [0] init-list 'const union U'{{$}}
+// CHECK-NEXT: {{^}}      .s init-list 'struct T'{{$}}
+// CHECK-NEXT: {{^}}        .b init 7{{$}}
+// CHECK-NEXT: {{^}}var part6 'const union U[1]'{{$}}
+// CHECK-NEXT: {{^}}  init-list 'const union U[1]'{{$}}
+// CHECK-NEXT: {{^}}    [0] init-list 'const union U'{{$}}
+// CHECK-NEXT: {{^}}      .s init-list 'struct T'{{$}}
+// CHECK-NEXT: {{^}}        .b init 7{{$}}
+// CHECK-NEXT: {{^}}var part7 'const union U[1]'{{$}}
+// CHECK-NEXT: {{^}}  init-list 'const union U[1]'{{$}}
+// CHECK-NEXT: {{^}}    [0] update{{$}}
+// CHECK-NEXT: {{^}}      init (0 , co).u{{$}}
+// CHECK-NEXT: {{^}}      init-list 'const union U'{{$}}
+// CHECK-NEXT: {{^}}        .s init-list 'struct T'{{$}}
+// CHECK-NEXT: {{^}}          .c init 7{{$}}
+// CHECK-NEXT: {{^}}var variable 'int'{{$}}
+// CHECK-NEXT: {{^}}var computed 'const struct O'{{$}}
+// CHECK-NEXT: {{^}}  init-list 'const struct O'{{$}}
+// CHECK-NEXT: {{^}}    .x init variable{{$}}
+// CHECK-NEXT: {{^}}    .u init-list 'union U'{{$}}
+// CHECK-NEXT: {{^}}      .i init 7{{$}}
+// CHECK-NEXT: {{^}}var part8 'const union U[1]'{{$}}
 // CHECK-NEXT: {{^}}  init-list 'const union U[1]'{{$}}
 // CHECK-NEXT: {{^}}    [0] init-list 'const union U'{{$}}
 // CHECK-NEXT: {{^}}      .s init-list 'struct T'{{$}}

@@ -437,8 +437,6 @@ const Expr *SemaConst_copiedLvalue(const Expr *e) {
       e = e->u.paren.sub;
       continue;
     }
-    if (e->kind == EXPR_MEMBER && e->category == VALUE_RVALUE)
-      return e;
     if (e->kind != EXPR_CAST && e->kind != EXPR_IMPLICIT_CAST)
       return NULL;
     if (e->u.cast.castKind == CAST_LVALUE_TO_RVALUE)

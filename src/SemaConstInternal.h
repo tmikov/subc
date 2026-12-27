@@ -99,8 +99,7 @@ void SemaConst_evaluate(Evaluation *ev, const Expr *root, NodeResult *out);
 
 /// \param e An expression of a structure, union or array type.
 /// \return the lvalue whose object \p e reads (converted to its value, through parentheses and
-///   conversions that change nothing), or the member of a value that it is, which may have been
-///   read from one; NULL if it reads none (SemaConstCheck.c).
+///   conversions that change nothing), NULL if it reads none (SemaConstCheck.c).
 const Expr *SemaConst_copiedLvalue(const Expr *e);
 
 /// Find the object an lvalue designates, or one that a member of a value is part of, without a
