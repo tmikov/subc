@@ -111,6 +111,9 @@ bool ParseString_parseLiteral(
 /// \param sm The source manager used for error reporting; must not be NULL.
 /// \param range The whole constant, including the quotes, without a prefix; it must not have been
 ///   marked TOKEN_FLAG_ERROR by the lexer.
+/// \param unusable Set to true if the constant has an error after which Clang makes nothing of it:
+///   any but `\x` without digits, an octal escape out of range and an unknown escape sequence.
+///   NULL if the caller does not ask.
 /// \param bytes Receives the decoded bytes (initialized; cleared first); on success, one byte per
 ///   character. \p range must not point into its storage.
 /// \param chars Receives the number of characters on success; must not be NULL.
@@ -118,6 +121,7 @@ bool ParseString_parseLiteral(
 bool ParseString_parseCharConstant(
     SourceMgr *sm,
     SMRange range,
+    bool *unusable,
     StringBuffer *bytes,
     size_t *chars);
 
@@ -147,6 +151,8 @@ bool ParseString_parseCharConstant(
 /// \param unitSize The size of a code unit of \p encoding in bytes (see
 ///   ParseString_getUnitSize()): 2 for UTF-16, 4 for UTF-32, the target's sizeof(wchar_t) for
 ///   wide (2 or 4).
+/// \param unusable As for ParseString_parseCharConstant(); of a string literal, set to true after
+///   the errors ParseString_parsePiece() lists for its \c groupError.
 /// \param units Receives the code units, each stored as one uint32_t in host byte order (the
 ///   buffer's length is 4 times their number); cleared first.
 /// \return false if an error was reported (units then holds a best-effort decoding, as for
@@ -157,6 +163,7 @@ bool ParseString_parseWideLiteral(
     bool isChar,
     LiteralEncoding encoding,
     unsigned unitSize,
+    bool *unusable,
     StringBuffer *units);
 
 /// Decode one piece of a string literal of several pieces (C11 6.4.5p5) in the encoding of the

@@ -533,7 +533,7 @@ static void writeNode(Dump *d, const InitLine *line) {
       StringBuffer_append(d->out_, " from zero");
     break;
   case INIT_UPDATE:
-    StringBuffer_append(d->out_, "update");
+    StringBuffer_append(d->out_, n->u.update.elided ? "update elided" : "update");
     break;
   case INIT_ATOMIC:
     StringBuffer_append(d->out_, "atomic");

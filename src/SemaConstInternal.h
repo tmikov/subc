@@ -3,11 +3,12 @@
 
 /// \file SemaConstInternal.h
 /// What the files of the constant evaluator share: `SemaConst.c` (the walk of a tree and the
-/// arithmetic nodes), `SemaConstAddress.c` (lvalues, addresses and the reads of constant
-/// objects), `SemaConstInit.c` (the values the nodes of an initializer give), `SemaConstBuiltin.c`
-/// (the calls of builtin functions it folds) and `SemaConstCheck.c` (the contexts: what each makes
-/// of an evaluation, with Clang 18's diagnostics, and the static initializers). Nothing else may
-/// include it but `SemaInitUnion.c`, which looks for the object an initializer copies.
+/// arithmetic nodes), `SemaConstAddress.c` (lvalues and addresses), `SemaConstRead.c` (the reads of
+/// constant objects), `SemaConstInit.c` (the values the nodes of an initializer give),
+/// `SemaConstBuiltin.c` (the calls of builtin functions it folds) and `SemaConstCheck.c` (the
+/// contexts: what each makes of an evaluation, with Clang 18's diagnostics, and the static
+/// initializers). Nothing else may include it but `SemaInitUnion.c`, which looks for the object an
+/// initializer copies.
 
 #include "SemaExprInternal.h"
 
@@ -68,7 +69,7 @@ typedef struct Evaluation {
   /// The problems of the evaluated operations.
   ConstEvalState state;
   /// Where the problem \c state keeps comes from: its operator, or the operand that is not a
-  /// constant of a failure without a problem.
+  /// constant of a failure without a problem (NULL if Clang says nothing of that operand).
   SMLoc noteLoc;
   /// Whether only the value matters, not the diagnostics nor the integer-constant-expression
   /// status: an evaluated operand known to have no value (EXPR_FLAG_NEVER_CONSTANT,
@@ -102,10 +103,11 @@ void SemaConst_evaluate(Evaluation *ev, const Expr *root, NodeResult *out);
 ///   conversions that change nothing), NULL if it reads none (SemaConstCheck.c).
 const Expr *SemaConst_copiedLvalue(const Expr *e);
 
-/// Find the object an lvalue designates, without a diagnostic (SemaConstCheck.c).
+/// Find the object an lvalue designates, or one that a member of a value is part of, without a
+/// diagnostic (SemaConstCheck.c).
 ///
 /// \param s The state.
-/// \param lvalue The lvalue.
+/// \param lvalue The lvalue, or a value of a structure, union or array type.
 /// \param out Receives its address, whose path is known.
 /// \return whether it is a constant.
 bool SemaConst_objectAddress(Sema *s, const Expr *lvalue, ConstAddress *out);
@@ -114,7 +116,7 @@ bool SemaConst_objectAddress(Sema *s, const Expr *lvalue, ConstAddress *out);
 /// designates, not read (SemaConst.c).
 ///
 /// \param ev The evaluation, started.
-/// \param lvalue The lvalue.
+/// \param lvalue The lvalue, or a value of a structure, union or array type.
 /// \param out Receives its result.
 void SemaConst_evaluateAddress(Evaluation *ev, const Expr *lvalue, NodeResult *out);
 
@@ -142,7 +144,8 @@ void SemaConst_record(
 ///
 /// \param ev The evaluation.
 /// \param evaluated Whether the operand is evaluated.
-/// \param loc The operand.
+/// \param loc The operand, or NULL for a failure Clang has no note for at all: a problem kept
+///     before stays, and without one the error is at the start of the whole expression.
 void SemaConst_recordFailure(Evaluation *ev, bool evaluated, SMLoc loc);
 
 /// Report the overflow warnings an evaluation recorded, in the order of its operations
@@ -173,7 +176,8 @@ bool SemaConst_truth(const NodeResult *r, bool *truth);
 void SemaConst_enter(Evaluation *ev, const Expr *e);
 
 /// The result of a reference to an object or function, a string literal, a subscript, a member
-/// access, `&` or `*` (SemaConstAddress.c): the address of what it designates.
+/// access, `&` or `*` (SemaConstAddress.c): the address of what it designates; of a member of the
+/// value read from an object, the member's value, but for a structure, union or array its address.
 ///
 /// \param ev The evaluation.
 /// \param e The node.
@@ -187,7 +191,7 @@ void SemaConst_lvalueNode(
     const NodeResult *kids,
     NodeResult *r);
 
-/// Convert the result of an lvalue to the value of the object it designates (SemaConstAddress.c),
+/// Convert the result of an lvalue to the value of the object it designates (SemaConstRead.c),
 /// as the lvalue-to-rvalue conversion does: the root of an expression whose value a context
 /// needs is converted so (Clang's DefaultLvalueConversion()).
 ///
@@ -281,6 +285,20 @@ static inline bool SemaConst_isAggregate(QualType t) {
   return k == TY_ARRAY || k == TY_STRUCT || k == TY_UNION;
 }
 
+/// \param t A type pointed to.
+/// \param size Receives its size for pointer arithmetic: 1 for `void` and functions (GNU C).
+/// \return whether it has one (Clang's HandleSizeof(); SemaConstAddress.c): not for an incomplete
+///   type or a variable length array.
+bool SemaConst_elementSize(QualType t, uint64_t *size);
+
+/// A leaf of an initializer tree: an INIT_EXPR, or the braced list of a scalar or complex type.
+typedef struct SemaConstLeaf {
+  /// The leaf.
+  struct Init *init;
+  /// The member of a structure or union it initializes, or NULL.
+  const RecordMember *member;
+} SemaConstLeaf;
+
 /// The value zero of a type, as a hole of an initializer has it (SemaConstInit.c): a null
 /// pointer, or 0; of a whole structure, union or array a value that is not computed.
 ///
@@ -307,9 +325,29 @@ Init *SemaConst_unbracedPart(Init *part);
 ///   address in `{(long)&g, 0}`).
 bool SemaConst_complexOfList(TypeTable *tt, const Init *list, QualType type, ConstValue *out);
 
+/// The leaves under the bases of updates that elided braces made (Init::u.update.elided), which
+/// Clang has no more in the initializer (SemaConstInit.c).
+///
+/// \param updates The updates (const Init *).
+/// \param leaves Receives them (SemaConstLeaf), each node once, those of the first update first.
+void SemaConst_replacedLeaves(const GrowableBuffer *updates, GrowableBuffer *leaves);
+
+/// Look for a leaf under the bases of such updates of which something is left in the value of the
+/// object: a part that holds a value (QualType_holdsValue()) and that no later change replaced. Of
+/// a union only the member the changes initialize counts, if they do one (SemaConstInit.c).
+///
+/// \param updates The updates (const Init *), also those within the changes of another one, but not
+///   those within a base.
+/// \param wanted The leaves looked for, the keys, among those of SemaConst_replacedLeaves().
+/// \return the first one of which something is left, in the order of the updates, then of the
+///   object; NULL if there is none.
+const Init *SemaConst_replacedLeafLeft(
+    const GrowableBuffer *updates,
+    const UintptrVoidTable *wanted);
+
 /// Read the object at an address (Clang's handleLValueToRValueConversion()): a constant object
 /// with a constant initializer, a string literal, a compound literal, with Clang's notes when
-/// the read fails (SemaConstAddress.c).
+/// the read fails (SemaConstRead.c).
 ///
 /// \param ev The evaluation.
 /// \param evaluated Whether the read is evaluated.

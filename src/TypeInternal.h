@@ -26,6 +26,9 @@ typedef struct Type {
   /// Of a pointer, array or atomic type, whether it is variably modified (see
   /// QualType_isVariablyModified()); false for the others.
   bool variablyModified;
+  /// The error in it: TYPE_ERROR_WRITTEN for an ARRAY_BOUND_ERROR array, that of the mark for a
+  /// type made by TypeTable_withError(), and for any other the strongest of what it is made of.
+  TypeError error;
   /// What the kind needs.
   union {
     /// TY_COMPLEX.
@@ -49,12 +52,13 @@ typedef struct Type {
       ArrayBound bound;
       /// The number of elements of an ARRAY_BOUND_CONSTANT array; 0 for the others.
       uint64_t size;
-      /// The size expression of an ARRAY_BOUND_VARIABLE array; NULL for the others.
+      /// The size expression of an ARRAY_BOUND_VARIABLE or ARRAY_BOUND_ERROR array; NULL for the
+      /// others.
       const void *sizeExpr;
-      /// For an ARRAY_BOUND_VARIABLE array: the one made by TypeTable_array() that this one is
-      /// a form of (itself, or the one whose qualified or canonical form it is); NULL for the
-      /// other bounds.
-      const struct Type *vlaOrigin;
+      /// For an ARRAY_BOUND_VARIABLE or ARRAY_BOUND_ERROR array: the one made by
+      /// TypeTable_array() that this one is a form of (itself, or the one whose qualified or
+      /// canonical form it is); NULL for the other bounds.
+      const struct Type *boundOrigin;
       /// Of a canonical array, what is known of its size (ArraySizeState), computed when first
       /// asked for, so that a query on N nested arrays costs O(N) once and O(1) after.
       unsigned char sizeState;
@@ -110,6 +114,8 @@ typedef struct Type {
       bool transparent;
       /// Whether a complete record's definition has the `packed` attribute.
       bool packed;
+      /// Whether a member of a complete record holds a value (see QualType_holdsValue()).
+      bool holdsValue;
       /// Where an anonymous tag is declared, as diagnostics print it (see TagType_setWhere());
       /// NULL if not given.
       const char *where;
@@ -154,6 +160,9 @@ typedef struct Type {
       /// For `__typeof__` of an expression, the expression in its parentheses as Clang prints
       /// it; NULL for a type name.
       const char *exprText;
+      /// Whether it is no `__typeof__`, but a mark on the type, which it is printed as (see
+      /// TypeTable_withError()); Type::error tells which.
+      bool isErrorMark;
     } typeof_;
   } u;
 } Type;
@@ -175,6 +184,12 @@ static inline QualType Type_namedType(const Type *t) {
 static inline const Type *QualType_canonBase(QualType t) {
   const Type *c = t.type->canon.type;
   return c->kind == TY_ALIGNED ? c->u.aligned.underlying : c;
+}
+
+/// \param bound The bound of an array.
+/// \return whether each array of that bound is a type of its own, with a size expression.
+static inline bool ArrayBound_hasOrigin(ArrayBound bound) {
+  return bound == ARRAY_BOUND_VARIABLE || bound == ARRAY_BOUND_ERROR;
 }
 
 /// \param t A type.

@@ -296,6 +296,8 @@ void Sema_warnXorAsPow(Sema *s, SMLoc opLoc, const Expr *lhs, const Expr *rhs) {
 }
 
 void Sema_warnCondition(Sema *s, const Expr *cond) {
+  if (Expr_hasFlag(cond, EXPR_FLAG_VALUE_UNKNOWN))
+    return;
   const Expr *e = ignoreParenImpCasts(cond);
   // A floating literal, or its negation, that is not 0 or 1 changes value as a boolean.
   const Expr *lit = e;

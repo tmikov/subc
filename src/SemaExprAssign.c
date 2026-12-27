@@ -634,6 +634,8 @@ static Expr *transparentUnionArgument(Sema *s, QualType to, Expr *from) {
 }
 
 Expr *Sema_checkAssignment(Sema *s, QualType to, Expr *from, const AssignSite *site) {
+  if (Expr_isUnchecked(from))
+    return from;
   QualType src = from->type;
   const Expr *ovl = Sema_overloadPlaceholder(from);
   Expr *original = from;
@@ -730,9 +732,17 @@ static void warnNotCompoundAssign(Sema *s, SMLoc opLoc, const Expr *rhs) {
       rhs->u.unary.op == EXPR_OP_PLUS ? "+" : "-");
 }
 
-Expr *Sema_actOnAssign(Sema *s, ExprOp op, SMLoc opLoc, Expr *lhs, Expr *rhs) {
-  if (!lhs || !rhs)
-    return NULL;
+/// Sema_actOnAssign() for two operands.
+///
+/// \param s The state.
+/// \param op The operator.
+/// \param opLoc Where it is.
+/// \param lhs The left operand.
+/// \param rhs The right operand.
+/// \return the node, or NULL after an error.
+static Expr *checkedAssign(Sema *s, ExprOp op, SMLoc opLoc, Expr *lhs, Expr *rhs) {
+  if (Expr_isUnchecked(lhs) || Expr_isUnchecked(rhs))
+    return Sema_uncheckedAssign(s, op, opLoc, lhs, rhs);
   if (!Sema_checkUnevaluatedOperand(s, lhs))
     return NULL;
   Sema_checkArrayAccess(s, lhs);
@@ -770,4 +780,11 @@ Expr *Sema_actOnAssign(Sema *s, ExprOp op, SMLoc opLoc, Expr *lhs, Expr *rhs) {
   e->u.assign.rhs = rhs;
   e->u.assign.computeType = computeType;
   return Sema_finishExpr(e);
+}
+
+Expr *Sema_actOnAssign(Sema *s, ExprOp op, SMLoc opLoc, Expr *lhs, Expr *rhs) {
+  if (!lhs || !rhs)
+    return NULL;
+  Expr *e = checkedAssign(s, op, opLoc, lhs, rhs);
+  return e ? e : Sema_recoveryOver(s, (Expr *[]){lhs, rhs}, 2);
 }

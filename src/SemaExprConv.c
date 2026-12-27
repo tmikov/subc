@@ -79,7 +79,7 @@ static const Decl *arrayDecl(const Expr *e) {
     e = ignoreParenCasts(e->u.subscript.swapped ? e->u.subscript.rhs : e->u.subscript.lhs);
   if (e->kind == EXPR_DECL_REF)
     return e->u.declRef.decl;
-  if (e->kind == EXPR_MEMBER)
+  if (e->kind == EXPR_MEMBER && e->u.member.record.type)
     return RecordType_member(e->u.member.record, e->u.member.memberIndex)->decl;
   return NULL;
 }
@@ -96,7 +96,13 @@ static const Decl *arrayDecl(const Expr *e) {
 static void checkSubscript(Sema *s, const Expr *sub, bool allowOnePastEnd) {
   const Expr *base = sub->u.subscript.swapped ? sub->u.subscript.rhs : sub->u.subscript.lhs;
   const Expr *index = sub->u.subscript.swapped ? sub->u.subscript.lhs : sub->u.subscript.rhs;
+  // Because of an error, the base may show no type, or be an index that is not an integer.
+  if (QualType_kind(base->type) != TY_POINTER)
+    return;
   QualType effective = PointerType_pointee(base->type);
+  // Elements with an error in it have no size.
+  if (QualType_hasError(effective))
+    return;
   base = ignoreParenCasts(base);
   QualType at = base->type;
   if (QualType_kind(at) != TY_ARRAY || ArrayType_bound(at) != ARRAY_BOUND_CONSTANT ||
@@ -232,6 +238,9 @@ static bool inMacroBody(Sema *s, SMLoc loc) {
 }
 
 void Sema_warnAlwaysNonNull(Sema *s, const Expr *e, int compared, SMLoc ctx) {
+  // Clang compares an array without a value for an error, but does not convert it to `_Bool`.
+  if (compared < 0 && Expr_hasFlag(e, EXPR_FLAG_VALUE_UNKNOWN))
+    return;
   if (inMacroBody(s, e->loc) || (ctx && inMacroBody(s, ctx)))
     return;
   while (e->kind == EXPR_IMPLICIT_CAST)
@@ -570,13 +579,14 @@ static bool checkBitFieldAssignment(Sema *s, const RecordMember *bf, const Expr 
   Int128 val = ConstValue_int(&v);
   bool valSigned = TypeTable_isSignedInteger(s->types, original->type);
   unsigned fieldWidth = (unsigned)bf->bitWidth;
-  unsigned originalWidth =
-      TypeTable_intWidth(s->types, QualType_kind(canonicalUnqualified(original->type)));
-  if (QualType_kind(original->type) == TY_ENUM)
-    originalWidth = typeRange(s, canonicalUnqualified(original->type)).width;
+  unsigned originalWidth = typeRange(s, canonicalUnqualified(original->type)).width;
   if ((!valSigned || Int128_isNegative(val)) && original->kind == EXPR_UNARY &&
-      (original->u.unary.op == EXPR_OP_MINUS || original->u.unary.op == EXPR_OP_NOT))
-    originalWidth = valueRange(val, true).width;
+      (original->u.unary.op == EXPR_OP_MINUS || original->u.unary.op == EXPR_OP_NOT)) {
+    // Clang's getSignificantBits(), which counts the sign bit and takes an unsigned value as if it
+    // were signed: `~0u` has one bit, 7 has four.
+    Int128 bits = Int128_truncate(val, originalWidth, true);
+    originalWidth = Int128_bitLength(Int128_isNegative(bits) ? Int128_not(bits) : bits) + 1;
+  }
   if (originalWidth <= fieldWidth)
     return false;
   bool fieldSigned = TypeTable_isSignedInteger(s->types, canonicalUnqualified(bf->type));
@@ -738,7 +748,8 @@ static void analyzeInit(Sema *s, ConvStack *st, ConvItem item) {
   case INIT_STRING:
     break;
   case INIT_UPDATE:
-    pushInit(st, n->u.update.base, item.ctx, 1);
+    if (!n->u.update.elided)
+      pushInit(st, n->u.update.base, item.ctx, 1);
     pushInit(st, n->u.update.updater, item.ctx, 1);
     break;
   case INIT_ATOMIC:
@@ -890,7 +901,7 @@ static void runStack(Sema *s, ConvStack *st) {
 }
 
 void Sema_checkCompletedExpr(Sema *s, const Expr *e, SMLoc ctx) {
-  if (!e || s->unevaluated)
+  if (!e || s->unevaluated || Expr_hasFlag(e, EXPR_FLAG_VALUE_UNKNOWN))
     return;
   Sema_checkArrayAccess(s, e);
   ConvStack st = {NULL, 0, 0, {NULL, 0, 0, 0}, false};
@@ -916,7 +927,7 @@ Expr *Sema_checkInitializer(Sema *s, QualType to, Expr *init, const AssignSite *
   init = Sema_checkAssignment(s, to, init, site);
   if (init) {
     Sema_checkCompletedExpr(s, init, site->loc);
-    if (!s->unevaluated)
+    if (!s->unevaluated && !Expr_hasFlag(init, EXPR_FLAG_VALUE_UNKNOWN))
       Sema_checkIntOverflow(s, init);
   }
   return init;

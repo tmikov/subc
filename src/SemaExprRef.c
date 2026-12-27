@@ -78,7 +78,8 @@ Expr *Sema_makeDeclRef(Sema *s, Decl *d, SMRange range) {
 /// \return the reference to it.
 static Expr *referTo(Sema *s, Decl *d, SMRange range) {
   if (d->kind == DECL_ENUM_CONST) {
-    Expr *e = Expr_create(s->alloc, EXPR_ENUM_CONST, d->type, range, range.start);
+    QualType type = d->u.enumConst.hasError ? TypeTable_unknown(s->types) : d->type;
+    Expr *e = Expr_create(s->alloc, EXPR_ENUM_CONST, type, range, range.start);
     e->u.enumConst.decl = d;
     e->u.enumConst.value = d->u.enumConst.value;
     return Sema_finishExpr(e);
@@ -99,6 +100,8 @@ typedef struct DeferredTypo {
   SMLoc noteLoc;
   /// The note's text, in the compilation's arena, or NULL.
   const char *note;
+  /// The length of the text without the correction.
+  int plainLength;
 } DeferredTypo;
 
 /// \param s The state.
@@ -111,37 +114,68 @@ static const char *arenaCopy(Sema *s, const char *text) {
   return copy;
 }
 
-size_t Sema_beginDeferTypos(Sema *s) {
+UndeclaredMark Sema_beginDeferTypos(Sema *s) {
   ++s->deferTypos_;
-  return s->deferredTypos_.used / sizeof(DeferredTypo);
+  return Sema_openUndeclared(s);
 }
 
-bool Sema_endDeferTypos(Sema *s, size_t mark, bool report) {
+void Sema_endDeferTypos(Sema *s, UndeclaredMark open, bool valid) {
   --s->deferTypos_;
-  size_t count = s->deferredTypos_.used / sizeof(DeferredTypo);
-  const DeferredTypo *typos = (const DeferredTypo *)s->deferredTypos_.data;
-  for (size_t i = mark; i < count; ++i) {
-    if (!report) {
-      GrowableBuffer_append(&s->lateTypos_, &typos[i], sizeof(DeferredTypo));
-      continue;
-    }
-    SourceMgr_reportError(s->sm, typos[i].loc, "%s", typos[i].message);
-    if (typos[i].note)
-      SourceMgr_reportNote(s->sm, typos[i].noteLoc, "%s", typos[i].note);
+  if (!valid)
+    Sema_loseWaitingTypos(s, open);
+  else if (!s->deferTypos_)
+    Sema_reportWaitingTypos(s, open);
+}
+
+void Sema_loseWaitingTypos(Sema *s, UndeclaredMark open) {
+  assert(s->deferredTypos_.used >= open.waiting && "the places nest");
+  size_t size = s->deferredTypos_.used - open.waiting;
+  if (!size)
+    return;
+  GrowableBuffer_append(&s->lateTypos_, s->deferredTypos_.data + open.waiting, size);
+  s->deferredTypos_.used = open.waiting;
+}
+
+void Sema_reportWaitingTypos(Sema *s, UndeclaredMark open) {
+  if (s->deferredTypos_.used <= open.waiting)
+    return;
+  for (size_t at = open.waiting; at < s->deferredTypos_.used; at += sizeof(DeferredTypo)) {
+    const DeferredTypo *typo = (const DeferredTypo *)(s->deferredTypos_.data + at);
+    SourceMgr_reportError(s->sm, typo->loc, "%s", typo->message);
+    if (typo->note)
+      SourceMgr_reportNote(s->sm, typo->noteLoc, "%s", typo->note);
   }
-  s->deferredTypos_.used = mark * sizeof(DeferredTypo);
-  return count > mark;
+  s->deferredTypos_.used = open.waiting;
 }
 
 void Sema_reportLateTypos(Sema *s) {
-  size_t count = s->lateTypos_.used / sizeof(DeferredTypo);
+  // As in Clang, without the corrections, which were to be tried in the expression.
   const DeferredTypo *typos = (const DeferredTypo *)s->lateTypos_.data;
-  for (size_t i = 0; i < count; ++i) {
-    SourceMgr_reportError(s->sm, typos[i].loc, "%s", typos[i].message);
-    if (typos[i].note)
-      SourceMgr_reportNote(s->sm, typos[i].noteLoc, "%s", typos[i].note);
-  }
+  for (size_t i = 0; i < s->lateTypos_.used / sizeof(DeferredTypo); ++i)
+    SourceMgr_reportError(s->sm, typos[i].loc, "%.*s", typos[i].plainLength, typos[i].message);
   s->lateTypos_.used = 0;
+}
+
+bool Sema_hasUndeclared(const Sema *s, UndeclaredMark open) {
+  assert(s->openUndeclared_ >= open.count && "the places nest");
+  return s->openUndeclared_ > open.count;
+}
+
+Expr *Sema_closeUndeclared(Sema *s, UndeclaredMark open, Expr *e) {
+  bool undeclared = Sema_hasUndeclared(s, open);
+  s->openUndeclared_ = open.count;
+  if (e || undeclared)
+    Sema_reportWaitingTypos(s, open);
+  return undeclared ? NULL : e;
+}
+
+/// \param s The state.
+/// \param range Where an undeclared identifier without a correction is written, or the name of a
+///   member there is not, with candidates for a correction; it was reported.
+/// \return what stands for it.
+static Expr *undeclaredNode(Sema *s, SMRange range) {
+  ++s->openUndeclared_;
+  return Sema_recoveryExpr(s, range, range.start, NULL, 0);
 }
 
 /// Report an undeclared identifier that is not called, with Clang's typo correction: `use of
@@ -155,7 +189,8 @@ void Sema_reportLateTypos(Sema *s) {
 /// \param range Where it is written.
 /// \param ctx How it is used.
 /// \param replacement Receives the keyword the parser takes in place of the identifier, or NULL.
-/// \return the reference after a correction to a declaration or the empty set, else NULL.
+/// \return the reference after a correction to a declaration or the empty set, NULL with
+///   \p replacement, else a recovery expression (see Sema_openUndeclared()).
 static Expr *undeclared(
     Sema *s,
     Ident *id,
@@ -165,32 +200,34 @@ static Expr *undeclared(
   const char *name = id->name->str.data;
   TypoCorrection tc;
   if (s->deferTypos_) {
-    // Clang's delayed typo: its diagnostics wait, the expression is taken as an integer.
+    // Clang's delayed typo: its diagnostics wait. A correction that is no integer is not made, so
+    // that nothing is said of it before.
+    Expr *e = NULL;
     StringBuffer msg, note;
     StringBuffer_init(&msg);
     StringBuffer_init(&note);
-    DeferredTypo t = {range.start, NULL, NULL, NULL};
+    DeferredTypo t = {range.start, NULL, NULL, NULL, 0};
     StringBuffer_appendSprintf(&msg, "use of undeclared identifier '%s'", name);
+    t.plainLength = (int)strlen(msg.data);
     if (Sema_correctIdentifier(s, id, ctx->typeCast, &tc)) {
       StringBuffer_appendSprintf(&msg, "; did you mean '%s'?", tc.name);
       if (tc.decl) {
         StringBuffer_appendSprintf(&note, "'%s' declared here", tc.name);
         t.noteLoc = tc.decl->nameRange.start;
         t.note = arenaCopy(s, note.data);
+        if (QualType_isIntegerType(tc.decl->type))
+          e = referTo(s, (Decl *)tc.decl, range);
       }
     }
     t.message = arenaCopy(s, msg.data);
     GrowableBuffer_append(&s->deferredTypos_, &t, sizeof(t));
     StringBuffer_done(&note);
     StringBuffer_done(&msg);
-    Expr *e =
-        Expr_create(s->alloc, EXPR_INT_LITERAL, Sema_builtinType(s, TY_INT), range, range.start);
-    e->u.intLiteral.value = Int128_fromU64(0);
-    return Sema_finishExpr(e);
+    return e ? e : undeclaredNode(s, range);
   }
   if (!Sema_correctIdentifier(s, id, ctx->typeCast, &tc)) {
     SourceMgr_reportError(s->sm, range.start, "use of undeclared identifier '%s'", name);
-    return NULL;
+    return undeclaredNode(s, range);
   }
   SourceMgr_reportError(
       s->sm, range.start, "use of undeclared identifier '%s'; did you mean '%s'?", name, tc.name);
@@ -219,8 +256,10 @@ Expr *Sema_actOnIdentifier(
   Decl *d = Scope_lookup(id, NS_ORDINARY);
   const char *name = id->name->str.data;
   // As Clang: the declaration was reported, and what names it reports nothing more.
+  if (d && d->invalid)
+    return Sema_recoveryExpr(s, range, range.start, NULL, 0);
   if (d)
-    return d->invalid ? NULL : referTo(s, d, range);
+    return referTo(s, d, range);
   d = Sema_lookupBuiltin(s, id, range);
   if (d)
     return Sema_makeDeclRef(s, d, range);
@@ -276,6 +315,8 @@ Expr *Sema_actOnIdentifier(
 // String literals
 
 Expr *Sema_actOnStringLiteral(Sema *s, const CToken *tok) {
+  if (tok->flags & CTOKEN_FLAG_UNUSABLE)
+    return NULL;
   const Target *target = TypeTable_target(s->types);
   LiteralEncoding enc = tok->u.string.encoding;
   QualType elem;
@@ -342,35 +383,52 @@ Expr *Sema_actOnPredefined(Sema *s, PredefinedKind kind, SMRange range) {
 // ---------------------------------------------------------------------------------------------
 // Subscripts
 
+/// \param s The state.
+/// \param lhs An operand of a subscript, converted.
+/// \param rhs The other one; the type of one of the two depends on an error.
+/// \return the type of the element: of a pointer whose element type has the error in it, with
+///   an integer, that type, else one that is not known.
+static QualType unknownElement(Sema *s, const Expr *lhs, const Expr *rhs) {
+  const Expr *base = QualType_isIntegerType(rhs->type) ? lhs
+      : QualType_isIntegerType(lhs->type)              ? rhs
+                                                       : NULL;
+  if (base && QualType_kind(base->type) == TY_POINTER) {
+    QualType elem = Sema_pointee(s, base->type);
+    if (QualType_hasError(elem))
+      return elem;
+  }
+  return TypeTable_unknown(s->types);
+}
+
 Expr *Sema_actOnSubscript(Sema *s, Expr *lhs, SMLoc lbracketLoc, Expr *rhs, SMRange rbracket) {
   lhs = Sema_defaultConversion(s, lhs);
   rhs = Sema_defaultConversion(s, rhs);
   if (!lhs || !rhs)
     return NULL;
-  bool swapped = false;
+  // Without a type for one of them, the left one is taken for the pointer.
+  bool unknown = Sema_typeHasError(lhs->type) || Sema_typeHasError(rhs->type);
   Expr *base = lhs, *index = rhs;
-  if (QualType_kind(lhs->type) != TY_POINTER && QualType_kind(rhs->type) == TY_POINTER) {
-    swapped = true;
+  if (!unknown && QualType_kind(lhs->type) != TY_POINTER &&
+      QualType_kind(rhs->type) == TY_POINTER) {
     base = rhs;
     index = lhs;
   }
-  if (QualType_kind(base->type) != TY_POINTER) {
+  if (!unknown && QualType_kind(base->type) != TY_POINTER) {
     SourceMgr_reportError(
         s->sm, lbracketLoc, "subscripted value is not an array, pointer, or vector");
     return NULL;
   }
-  if (!QualType_isIntegerType(index->type)) {
+  if (!Expr_isUnchecked(index) && !QualType_isIntegerType(index->type)) {
     SourceMgr_reportError(s->sm, lbracketLoc, "array subscript is not an integer");
     return NULL;
   }
-  QualType elem = Sema_pointee(s, base->type);
+  QualType elem = unknown ? unknownElement(s, lhs, rhs) : Sema_pointee(s, base->type);
   if (QualType_kind(elem) == TY_FUNCTION) {
     Sema_error(s, base->range.start, "subscript of pointer to function type %T", elem);
     return NULL;
   }
-  if (!Sema_isVoidObject(elem) && !QualType_isComplete(elem)) {
-    Sema_error(s, lbracketLoc, "subscript of pointer to incomplete type %T", elem);
-    Sema_noteIncompleteType(s, elem);
+  if (!unknown && !Sema_isVoidObject(elem) && !QualType_isComplete(elem)) {
+    Sema_errorIncomplete(s, lbracketLoc, elem, "subscript of pointer to incomplete type %T", elem);
     return NULL;
   }
   if (Sema_isVoidObject(elem)) {
@@ -388,7 +446,7 @@ Expr *Sema_actOnSubscript(Sema *s, Expr *lhs, SMLoc lbracketLoc, Expr *rhs, SMRa
       QualType_kind(elem) == TY_VOID && !QualType_quals(elem) ? VALUE_RVALUE : VALUE_LVALUE;
   e->u.subscript.lhs = lhs;
   e->u.subscript.rhs = rhs;
-  e->u.subscript.swapped = swapped;
+  e->u.subscript.swapped = !QualType_isIntegerType(rhs->type);
   e->u.subscript.rbracketLoc = rbracket.start;
   return Sema_finishExpr(e);
 }
@@ -420,68 +478,164 @@ static QualType accessThroughAtomic(Sema *s, SMLoc opLoc, QualType type) {
   return QualType_valueType(type);
 }
 
-Expr *Sema_actOnMember(
-    Sema *s,
-    Expr *base,
-    bool arrow,
-    SMLoc opLoc,
-    const Ident *name,
-    SMRange nameRange) {
-  if (!base)
+/// \param base The operand of a member access.
+/// \param arrow Whether the operator is `->`: the `.` of a pointer, atomic or not, is an error
+///   whatever it points to.
+/// \return whether nothing is known of it: it shows no type because of an error, or its type is
+///   that of a compound literal of an array type that its list, not checked, does not complete
+///   (Clang takes that type for one that is not known here alone).
+static bool isUnknownBase(const Expr *base, bool arrow) {
+  TypeKind k = QualType_kind(base->type);
+  if (Sema_typeHasError(base->type))
+    return arrow || QualType_kind(QualType_valueType(base->type)) != TY_POINTER;
+  if (!Expr_isUnchecked(base) || k != TY_ARRAY ||
+      ArrayType_bound(base->type) != ARRAY_BOUND_UNKNOWN)
+    return false;
+  // The operand its type is of.
+  for (const Expr *e = base;;) {
+    if (e->kind == EXPR_PAREN)
+      e = e->u.paren.sub;
+    else if (e->kind == EXPR_UNARY && e->u.unary.op == EXPR_OP_EXTENSION)
+      e = e->u.unary.operand;
+    else if (e->kind == EXPR_BINARY && e->u.binary.op == EXPR_OP_COMMA)
+      e = e->u.binary.rhs;
+    else if (e->kind == EXPR_ASSIGN)
+      e = e->u.assign.lhs;
+    else if (e->kind == EXPR_GENERIC)
+      e = e->u.generic.assocs[e->u.generic.selected].expr;
+    else if (e->kind == EXPR_CHOOSE)
+      e = e->u.choose.chooseLhs ? e->u.choose.lhs : e->u.choose.rhs;
+    else
+      return e->kind == EXPR_COMPOUND_LITERAL;
+  }
+}
+
+/// \param t A type.
+/// \return whether it is a structure or union type.
+static bool isRecord(QualType t) {
+  TypeKind k = QualType_kind(t);
+  return k == TY_STRUCT || k == TY_UNION;
+}
+
+/// \param t A type.
+/// \return whether it is a pointer to a structure or union.
+static bool isPointerToRecord(QualType t) {
+  return QualType_kind(t) == TY_POINTER && isRecord(PointerType_pointee(t));
+}
+
+/// The function that is the operand of a member access was meant to be called, as Clang takes it
+/// (its tryToRecoverWithCall()), if it takes no arguments and returns what the operator is for:
+/// `base of member reference is a function; perhaps you meant to call it with no arguments?` at
+/// the operand.
+///
+/// \param s The state.
+/// \param base The operand.
+/// \param arrow Whether the operator is `->`.
+/// \return the call, a recovery expression after an error in it; NULL, and nothing is reported, if
+///   the operand is no such function.
+static Expr *callMemberBase(Sema *s, Expr *base, bool arrow) {
+  QualType fn = base->type;
+  if (QualType_kind(fn) == TY_POINTER)
+    fn = PointerType_pointee(fn);
+  if (QualType_kind(fn) != TY_FUNCTION || FunctionType_paramCount(fn) != 0)
     return NULL;
-  QualType recordType;
-  if (arrow) {
-    base = Sema_defaultConversion(s, base);
-    if (!base)
-      return NULL;
-    TypeKind k = QualType_kind(base->type);
-    if (k == TY_STRUCT || k == TY_UNION) {
+  // As Clang: a function without a prototype only by its name.
+  const Expr *named = Expr_ignoreParens(base);
+  if (named->kind == EXPR_IMPLICIT_CAST && named->u.cast.castKind == CAST_FUNCTION_TO_POINTER_DECAY)
+    named = Expr_ignoreParens(named->u.cast.operand);
+  bool isName = named->kind == EXPR_DECL_REF && named->u.declRef.decl->kind == DECL_FUNCTION;
+  if (!FunctionType_isPrototyped(fn) ? !isName : FunctionType_isVariadic(fn))
+    return NULL;
+  QualType result = FunctionType_return(fn);
+  if (arrow ? !isPointerToRecord(result) : !isRecord(result))
+    return NULL;
+  SourceMgr_reportError(
+      s->sm,
+      base->loc,
+      "base of member reference is a function; perhaps you meant to call it with no arguments?");
+  SMLoc end = base->range.end;
+  return Sema_actOnCall(s, base, end, NULL, 0, (SMRange){end, end});
+}
+
+/// Find the structure or union whose member an access names, as Clang's LookupMemberExpr() does. It
+/// goes on after three of the errors: with the other operator after `->` on a structure or union
+/// (`member reference type 'T' is not a pointer; did you mean to use '.'?`) and after `.` on a
+/// pointer to one (`... is a pointer; did you mean to use '->'?`), and with the call of a function
+/// (see callMemberBase()).
+///
+/// \param s The state.
+/// \param base The operand; receives the one of the access.
+/// \param arrow Whether the operator is `->`; receives the one of the access.
+/// \param opLoc The operator.
+/// \param nameLoc The member's name.
+/// \param record Receives the type of the structure or union.
+/// \return false after an error that leaves none.
+static bool
+findMemberBase(Sema *s, Expr **base, bool *arrow, SMLoc opLoc, SMLoc nameLoc, QualType *record) {
+  for (;;) {
+    if (*arrow)
+      *base = Sema_defaultConversion(s, *base);
+    if (!*base || (!*arrow && !Sema_checkUnevaluatedOperand(s, *base)))
+      return false;
+    QualType t = (*base)->type;
+    if (*arrow && isRecord(t)) {
       Sema_error(
-          s,
-          opLoc,
-          "member reference type %T is not a pointer; did you mean to use '.'?",
-          base->type);
-      return NULL;
-    }
-    if (k != TY_POINTER) {
-      Sema_error(s, nameRange.start, "member reference type %T is not a pointer", base->type);
-      return NULL;
-    }
-    recordType = Sema_pointee(s, base->type);
-    if (QualType_kind(recordType) == TY_ATOMIC) {
-      recordType = accessThroughAtomic(s, opLoc, recordType);
-      base = Sema_implicitCast(s, base, Sema_pointerTo(s, recordType), CAST_ATOMIC_TO_NON_ATOMIC);
-    }
-  } else {
-    if (!Sema_checkUnevaluatedOperand(s, base))
-      return NULL;
-    recordType = base->type;
-    if (QualType_kind(recordType) == TY_ATOMIC) {
-      ValueCategory category = base->category;
-      recordType = accessThroughAtomic(s, opLoc, recordType);
-      base = Sema_implicitCast(s, base, recordType, CAST_ATOMIC_TO_NON_ATOMIC);
-      base->category = category;
-    }
-    if (QualType_kind(recordType) == TY_POINTER) {
-      QualType pk = PointerType_pointee(recordType);
-      if (QualType_kind(pk) == TY_STRUCT || QualType_kind(pk) == TY_UNION) {
-        Sema_error(
-            s,
-            opLoc,
-            "member reference type %T is a pointer; did you mean to use '->'?",
-            recordType);
-        return NULL;
+          s, opLoc, "member reference type %T is not a pointer; did you mean to use '.'?", t);
+      *arrow = false;
+    } else if (*arrow) {
+      if (QualType_kind(t) != TY_POINTER) {
+        Sema_error(s, nameLoc, "member reference type %T is not a pointer", t);
+        return false;
       }
+      t = Sema_pointee(s, t);
     }
+    if (QualType_kind(t) == TY_ATOMIC) {
+      ValueCategory category = (*base)->category;
+      t = accessThroughAtomic(s, opLoc, t);
+      *base =
+          Sema_implicitCast(s, *base, *arrow ? Sema_pointerTo(s, t) : t, CAST_ATOMIC_TO_NON_ATOMIC);
+      (*base)->category = category;
+    }
+    if (isRecord(t)) {
+      *record = t;
+      return true;
+    }
+    // As Clang, not if the type of the pointer has an error in it.
+    if (!*arrow && isPointerToRecord(t) && !QualType_hasError((*base)->type)) {
+      Sema_error(s, opLoc, "member reference type %T is a pointer; did you mean to use '->'?", t);
+      *arrow = true;
+      continue;
+    }
+    Expr *call = callMemberBase(s, *base, *arrow);
+    if (!call) {
+      Sema_error(s, opLoc, "member reference base type %T is not a structure or union", t);
+      return false;
+    }
+    if (Expr_isUnchecked(call))
+      return false;
+    *base = call;
   }
-  TypeKind rk = QualType_kind(recordType);
-  if (rk != TY_STRUCT && rk != TY_UNION) {
-    Sema_error(s, opLoc, "member reference base type %T is not a structure or union", recordType);
+}
+
+/// Sema_actOnMember() for an operand.
+///
+/// \param s The state.
+/// \param base The operand.
+/// \param arrow Whether the operator is `->`.
+/// \param opLoc The operator.
+/// \param name The member's name.
+/// \param nameRange Where it is written.
+/// \return the node, or NULL after an error that leaves none.
+static Expr *
+checkedMember(Sema *s, Expr *base, bool arrow, SMLoc opLoc, const Ident *name, SMRange nameRange) {
+  if (isUnknownBase(base, arrow))
+    return Sema_uncheckedMember(s, base, arrow, name, nameRange);
+  QualType recordType;
+  if (!findMemberBase(s, &base, &arrow, opLoc, nameRange.start, &recordType))
     return NULL;
-  }
   if (!QualType_isComplete(recordType)) {
-    Sema_error(s, opLoc, "incomplete definition of type %T", QualType_unqualified(recordType));
-    Sema_noteIncompleteType(s, recordType);
+    Sema_errorIncomplete(
+        s, opLoc, recordType, "incomplete definition of type %T", QualType_unqualified(recordType));
     return NULL;
   }
   size_t path[MEMBER_PATH_MAX];
@@ -492,7 +646,7 @@ Expr *Sema_actOnMember(
     TypoCorrection tc;
     if (!Sema_correctMember(s, recordType, name->name, &tc)) {
       Sema_error(s, nameRange.start, "no member named '%s' in %T", name->name->str.data, shown);
-      return NULL;
+      return tc.near ? undeclaredNode(s, nameRange) : NULL;
     }
     Sema_error(
         s,
@@ -512,8 +666,10 @@ Expr *Sema_actOnMember(
   const RecordMember *found = NULL;
   for (size_t i = 0; i < depth; ++i)
     found = RecordType_member(i ? found->type : recordType, path[i]);
-  if (found->decl && found->decl->invalid)
-    return NULL;
+  if (found->decl && found->decl->invalid) {
+    return Sema_recoveryExpr(
+        s, (SMRange){base->range.start, nameRange.end}, nameRange.start, &base, 1);
+  }
   unsigned quals = QualType_quals(recordType);
   bool lvalue = arrow || base->category == VALUE_LVALUE;
   QualType record = recordType;
@@ -538,6 +694,22 @@ Expr *Sema_actOnMember(
     quals = QualType_quals(t);
   }
   return e;
+}
+
+Expr *Sema_actOnMember(
+    Sema *s,
+    Expr *base,
+    bool arrow,
+    SMLoc opLoc,
+    const Ident *name,
+    SMRange nameRange) {
+  if (!base)
+    return NULL;
+  Expr *e = checkedMember(s, base, arrow, opLoc, name, nameRange);
+  if (e)
+    return e;
+  SMRange range = {base->range.start, nameRange.end};
+  return Sema_recoveryExpr(s, range, range.start, &base, 1);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -584,6 +756,8 @@ static const Decl *primaryDecl(const Expr *e) {
 }
 
 Expr *Sema_actOnAddressOf(Sema *s, SMLoc opLoc, Expr *operand) {
+  if (Expr_isUnchecked(operand))
+    return Sema_uncheckedUnary(s, EXPR_OP_ADDR, (SMRange){opLoc, opLoc}, operand);
   SMRange range = {opLoc, operand->range.end};
   if (Sema_overloadPlaceholder(operand)) {
     // Its target type may select a member of the set: it stays unresolved until then.
@@ -631,9 +805,13 @@ Expr *Sema_actOnAddressOf(Sema *s, SMLoc opLoc, Expr *operand) {
 }
 
 Expr *Sema_actOnDeref(Sema *s, SMLoc opLoc, Expr *operand, bool addressOfOperand) {
-  operand = Sema_usualUnaryConversion(s, operand);
+  operand = Sema_defaultConversion(s, operand);
   if (!operand)
     return NULL;
+  // Not promoted before: a promotion gives an operand that is checked.
+  if (Expr_isUnchecked(operand))
+    return Sema_uncheckedUnary(s, EXPR_OP_DEREF, (SMRange){opLoc, opLoc}, operand);
+  operand = Sema_usualUnaryConversion(s, operand);
   if (QualType_kind(operand->type) != TY_POINTER) {
     Sema_error(s, opLoc, "indirection requires pointer operand (%T invalid)", operand->type);
     return NULL;
@@ -655,11 +833,27 @@ Expr *Sema_actOnDeref(Sema *s, SMLoc opLoc, Expr *operand, bool addressOfOperand
   return Sema_finishExpr(e);
 }
 
-Expr *Sema_actOnIncDec(Sema *s, ExprOp op, SMRange opRange, Expr *operand) {
-  if (!operand)
-    return NULL;
-  SMLoc opLoc = opRange.start;
+/// \param op `++` or `--`.
+/// \param opRange Where it is.
+/// \param operand Its operand.
+/// \return the range of the expression.
+static SMRange incDecRange(ExprOp op, SMRange opRange, const Expr *operand) {
   bool postfix = op == EXPR_OP_POST_INC || op == EXPR_OP_POST_DEC;
+  return postfix ? (SMRange){operand->range.start, opRange.end}
+                 : (SMRange){opRange.start, operand->range.end};
+}
+
+/// Sema_actOnIncDec() for an operand.
+///
+/// \param s The state.
+/// \param op The operator.
+/// \param opRange Where it is.
+/// \param operand The operand.
+/// \return the node, or NULL after an error.
+static Expr *checkedIncDec(Sema *s, ExprOp op, SMRange opRange, Expr *operand) {
+  if (Expr_isUnchecked(operand))
+    return Sema_uncheckedUnary(s, op, opRange, operand);
+  SMLoc opLoc = opRange.start;
   if (!Sema_checkUnevaluatedOperand(s, operand))
     return NULL;
   // The operand itself is updated, not read: its value only says what the operator does.
@@ -684,10 +878,19 @@ Expr *Sema_actOnIncDec(Sema *s, ExprOp op, SMRange opRange, Expr *operand) {
   Sema_checkArrayAccess(s, operand);
   if (!Sema_checkModifiableLvalue(s, operand, opLoc))
     return NULL;
-  SMRange range =
-      postfix ? (SMRange){operand->range.start, opRange.end} : (SMRange){opLoc, operand->range.end};
-  Expr *e = Expr_create(s->alloc, EXPR_UNARY, QualType_unqualified(t), range, opLoc);
+  Expr *e = Expr_create(
+      s->alloc, EXPR_UNARY, QualType_unqualified(t), incDecRange(op, opRange, operand), opLoc);
   e->u.unary.op = op;
   e->u.unary.operand = operand;
   return Sema_finishExpr(e);
+}
+
+Expr *Sema_actOnIncDec(Sema *s, ExprOp op, SMRange opRange, Expr *operand) {
+  if (!operand)
+    return NULL;
+  Expr *e = checkedIncDec(s, op, opRange, operand);
+  if (e)
+    return e;
+  SMRange range = incDecRange(op, opRange, operand);
+  return Sema_recoveryExpr(s, range, range.start, &operand, 1);
 }

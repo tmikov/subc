@@ -62,6 +62,15 @@ typedef struct SemaTags {
   GrowableBuffer children_;
 } SemaTags;
 
+/// A point in the parse of an expression, for the undeclared identifiers after it (see
+/// Sema_openUndeclared()).
+typedef struct UndeclaredMark {
+  /// The number of those before it that no place has taken yet (Sema::openUndeclared_).
+  size_t count;
+  /// The size of the diagnostics of those before it that wait (Sema::deferredTypos_), in bytes.
+  size_t waiting;
+} UndeclaredMark;
+
 /// The semantic state of one compilation. The fields may be read; they are set by Sema_init().
 typedef struct Sema {
   /// Receives the diagnostics.
@@ -90,18 +99,25 @@ typedef struct Sema {
   /// While the initializer of an object is parsed, the object: the owner of the compound
   /// literals in it (see Sema_setInitOwner()); NULL otherwise.
   Decl *initOwner;
-  /// Above 0 while the indexes of `__builtin_offsetof` are parsed: an undeclared identifier's
-  /// diagnostics wait in \c deferredTypos_ until the operator is checked (see
-  /// Sema_beginDeferTypos()), as Clang's delayed typo correction has them.
+  /// Above 0 while the indexes of `__builtin_offsetof` are parsed, by the number of such operators
+  /// around: an undeclared identifier's diagnostics wait in \c deferredTypos_, as Clang's delayed
+  /// typo correction has them, until the outermost operator is checked (see
+  /// Sema_beginDeferTypos()), or before that the place or the operator they are in reports them
+  /// (see Sema_closeUndeclared() and Sema_reportWaitingTypos()).
   unsigned deferTypos_;
+  /// The number of undeclared identifiers reported in the expressions being parsed that no place of
+  /// theirs has taken yet (see Sema_openUndeclared()).
+  size_t openUndeclared_;
   /// The number of typo corrections tried (SemaTypo.c): past Clang's limit of 50 (its
   /// `-fspell-checking-limit`), no more is tried, which keeps a broken file from costing
   /// quadratic time.
   unsigned typosCorrected_;
   /// DeferredTypo[]: the diagnostics waiting (SemaExprRef.c).
   GrowableBuffer deferredTypos_;
-  /// DeferredTypo[]: those of an expression that failed first, which Clang reports at the end of
-  /// the translation unit.
+  /// DeferredTypo[]: those that waited in a `__builtin_offsetof` which is wrong for a reason of its
+  /// own (it names no member, its index is no integer), or in such an item of a brace-enclosed list
+  /// (a designator's index is no constant): with it Clang loses the expression they are in, and
+  /// reports them at the end of the translation unit.
   GrowableBuffer lateTypos_;
   /// The nodes being evaluated by the evaluation of a constant expression, the deepest last
   /// (SemaConst.c); empty between evaluations.
@@ -170,6 +186,15 @@ void Sema_done(Sema *s);
 /// \param loc Where the error is.
 /// \param format The format (must not be NULL).
 void Sema_error(Sema *s, SMLoc loc, const char *format, ...);
+
+/// Report an error about a type that is not complete, as Sema_error() does, and the note of
+/// Sema_noteIncompleteType(); neither if Sema_isIncompleteReported().
+///
+/// \param s The state (must not be NULL).
+/// \param loc Where the error is.
+/// \param t The incomplete type.
+/// \param format The format (must not be NULL).
+void Sema_errorIncomplete(Sema *s, SMLoc loc, QualType t, const char *format, ...);
 
 /// Report a note whose text may quote types, as Sema_error() does.
 ///
@@ -291,18 +316,66 @@ unsigned Sema_setUnevaluated(Sema *s, unsigned depth);
 /// calls it before the indexes of `__builtin_offsetof`.
 ///
 /// \param s The state (must not be NULL).
-/// \return the mark to give Sema_endDeferTypos().
-size_t Sema_beginDeferTypos(Sema *s);
+/// \return what to give Sema_endDeferTypos().
+UndeclaredMark Sema_beginDeferTypos(Sema *s);
 
-/// Stop deferring the diagnostics of undeclared identifiers begun at \p mark: report them, or
-/// keep them for the end of the translation unit (where Clang reports the delayed typos of an
-/// expression that failed first).
+/// Stop deferring the diagnostics of undeclared identifiers begun by Sema_beginDeferTypos(), after
+/// the operator. Those that still wait are reported if it is valid; in another such operator they
+/// go on waiting. If nothing is left of it they are kept for the end of the translation unit (see
+/// Sema::lateTypos_).
 ///
 /// \param s The state (must not be NULL).
-/// \param mark What Sema_beginDeferTypos() gave.
-/// \param report Whether to report them now.
-/// \return whether there were any: the expression they are in is then invalid.
-bool Sema_endDeferTypos(Sema *s, size_t mark, bool report);
+/// \param open What Sema_beginDeferTypos() gave.
+/// \param valid Whether the operator is valid.
+void Sema_endDeferTypos(Sema *s, UndeclaredMark open, bool valid);
+
+/// Report the diagnostics of undeclared identifiers that wait since \p open. The parser calls it
+/// where nothing is left of an operand, for the other operands of the same operator, as Clang does.
+/// Nothing waits outside the indexes of `__builtin_offsetof`.
+///
+/// \param s The state (must not be NULL).
+/// \param open What Sema_openUndeclared() gave before the first operand.
+void Sema_reportWaitingTypos(Sema *s, UndeclaredMark open);
+
+/// Leave the diagnostics of undeclared identifiers that wait since \p open to the end of the
+/// translation unit (see Sema::lateTypos_): what they are in is wrong for a reason of its own.
+///
+/// \param s The state (must not be NULL).
+/// \param open What Sema_openUndeclared() gave before it.
+void Sema_loseWaitingTypos(Sema *s, UndeclaredMark open);
+
+/// The start of a place that takes the undeclared identifiers in it. An undeclared
+/// identifier (without a correction), or the name of an unknown member with candidates none of
+/// which is suggested, leaves a node, but nothing of the innermost place it is in at whose end
+/// Clang corrects the delayed typos of an expression: parentheses, the operand of a cast, both
+/// operands of a subscript, the control and each association of `_Generic`, an element of a
+/// brace-enclosed list, a constant expression, the bound of an array, an argument of an attribute.
+/// The parser calls this where such a place starts and Sema_closeUndeclared() where it ends; the
+/// end of an initializer, and of an external declaration, takes them and keeps the expression.
+///
+/// \param s The state (must not be NULL).
+/// \return where it starts, to give Sema_closeUndeclared().
+static inline UndeclaredMark Sema_openUndeclared(const Sema *s) {
+  // Asked before every operand.
+  return (UndeclaredMark){s->openUndeclared_, s->deferredTypos_.used};
+}
+
+/// \param s The state (must not be NULL).
+/// \param open What Sema_openUndeclared() gave.
+/// \return whether there was an undeclared identifier since that no place in between has taken.
+bool Sema_hasUndeclared(const Sema *s, UndeclaredMark open);
+
+/// The end of a place that keeps nothing of an expression with an undeclared identifier in it. The
+/// diagnostics that wait since its start (see Sema::deferTypos_), those of corrected identifiers
+/// too, are reported: not if nothing is left of the expression for another reason. What waited
+/// before is not of the place.
+///
+/// \param s The state (must not be NULL).
+/// \param open What Sema_openUndeclared() gave where the place starts; what the place takes is no
+///   longer counted.
+/// \param e The expression, or NULL.
+/// \return NULL if an undeclared identifier was reported since and not taken, else \p e.
+Expr *Sema_closeUndeclared(Sema *s, UndeclaredMark open, Expr *e);
 
 /// Set whether the expression being parsed is potentially evaluated (Sema::evaluated): the parser
 /// sets it while it parses an initializer.
@@ -473,6 +546,14 @@ typedef struct DeclSpec {
   bool isOperand;
   /// Whether an error made the declaration invalid (an unknown type name, an unsupported type).
   bool invalid;
+  /// Whether the type specifier is a `__typeof__` that was parsed whole of an expression with an
+  /// error in it: \c invalid, but not an error of the parse, nor a type specifier with an error in
+  /// Clang. TST_TYPEOF if the expression has a type all the same, else TST_ERROR. Set by the
+  /// parser.
+  bool typeHasError;
+  /// Whether \c typeHasError and that expression has no value: its type depends on the error for
+  /// Clang. Set by the parser.
+  bool typeIsDependent;
 } DeclSpec;
 
 /// Start the specifiers of a declaration: none yet.
@@ -537,7 +618,7 @@ void Sema_declSpecType(Sema *s, DeclSpec *ds, TypeSpecType tst, QualType type, S
 ///
 /// \param s The state, whose arena records the specifier (must not be NULL).
 /// \param ds The specifiers (must not be NULL).
-/// \param expr The operand, an expression; NULL for a type name, or after an error.
+/// \param expr The operand, an expression; NULL for a type name.
 /// \param isType Whether the operand is a type name.
 /// \param typeAlign For a type name, its alignment; 0 if it is incomplete.
 /// \param range Where the specifier is written.
@@ -589,13 +670,16 @@ void Sema_checkTypeNameSpecifiers(Sema *s, DeclSpec *ds);
 /// BuildQualifiedType() adds them: on a function type, `const` and `volatile` are the warning
 /// `'const' qualifier on function type 'F' has unspecified behavior` at each and dropped;
 /// `_Atomic`, reported at it, and `restrict` as Sema_qualifiedType() describes, a wrong `restrict`
-/// reported at it, or at \p declLoc when the qualifier `_Atomic` made the type atomic.
+/// reported at it, or at \p declLoc when the qualifier `_Atomic` made the type atomic. A type
+/// specifier with an error (DeclSpec::typeHasError) marks the type (see TypeTable_withError()).
 ///
 /// \param s The state (must not be NULL).
 /// \param ds The specifiers, finished (see Sema_finishDeclSpec()) (must not be NULL).
 /// \param declLoc The declarator's name, or where its name would be.
-/// \param invalid Set to true if there is no such atomic type (`_Atomic(int[3])`), which makes
-///   the declarator invalid (see Declarator::invalid); left alone otherwise (must not be NULL).
+/// \param invalid Set to true if there is no such atomic type (`_Atomic(int[3])`), or if the
+///   specifiers name a type with an error in it (see DeclSpec::typeHasError and
+///   Sema_writtenTypeHasError()), which makes the declarator invalid (see Declarator::invalid);
+///   left alone otherwise (must not be NULL).
 /// \return the type; without such an atomic type, `int` for the specifier `_Atomic( )`, and the
 ///   type without the qualifiers for the qualifier, as in Clang.
 QualType Sema_declSpecToType(Sema *s, const DeclSpec *ds, SMLoc declLoc, bool *invalid);
@@ -611,7 +695,7 @@ Decl *Sema_lookupTypedef(Sema *s, const Ident *id);
 bool Sema_isUndeclared(const Ident *id);
 
 // ---------------------------------------------------------------------------------------------
-// Declarators (SemaType.c, Sema.c)
+// Declarators (SemaType.c)
 
 /// The kind of a derivation of a declarator.
 typedef enum DeclChunkKind {
@@ -714,6 +798,8 @@ typedef struct Declarator {
   /// Whether it is the declarator of a function definition: its first derivation may then have
   /// an identifier list.
   bool isDefinition;
+  /// Whether an initializer follows. Set by the parser.
+  bool hasInitializer;
   /// The GNU attributes written after the declarator, and, for a declarator after a comma,
   /// before it: they belong to this declarator only. They are in the order written; Clang
   /// handles each `__attribute__` list (see Attr::batch) in turn, the last one first.
@@ -820,8 +906,10 @@ QualType Sema_typeForDeclarator(Sema *s, QualType base, Declarator *d);
 /// allowed at file scope` (Sema_isVariableLengthArray()) or `variably modified type declaration
 /// not allowed at file scope`; for a typedef name, before both `array size is negative`, and
 /// between them `array is too large (N elements)`. A function whose return type is variably
-/// modified is `function declaration cannot have variably modified type`, invalid. An object of
-/// type `void` without `extern` is `variable has incomplete type 'void'`, invalid.
+/// modified is `function declaration cannot have variably modified type`, invalid. The variable
+/// length array of an object with an initializer is folded before its attributes, and also if the
+/// declaration is invalid; it is then reported as that of a typedef name is. An object of type
+/// `void` without `extern` is `variable has incomplete type 'void'`, invalid.
 ///
 /// The specifiers left are recorded; a function gets the parameters of its first chunk if that
 /// is a function derivation. A typedef whose specifiers define an anonymous structure, union or
@@ -891,15 +979,17 @@ void Sema_actOnNoDeclarators(Sema *s, const DeclSpec *ds);
 /// array of unknown bound completed. Then Clang's checks of the complete initializer; its warning
 /// `'extern' variable has an initializer` for an object declared `extern`, but not after an error
 /// in the initializer; and its constant initializer (C11 6.7.9p4). The object becomes a definition,
-/// its typed initializer kept (Decl::u.var.init); after an error it stays a valid definition whose
-/// initializer is not known (NULL), as Clang's recovery expression has it.
+/// its typed initializer kept (Decl::u.var.init): of an expression that is not converted, or a list
+/// with an error, a recovery expression over it, or over the elements of the list (see
+/// Sema_recoveryExpr()). Decl::initHasError says that there is an error in it. A list that an error
+/// leaves unchecked gives an array of unknown bound one that is not known (ARRAY_BOUND_ERROR); an
+/// object whose type has such a bound takes any initializer as it is written.
 ///
 /// \param s The state (must not be NULL).
 /// \param decl The declaration just made by Sema_actOnDeclarator() (must not be NULL).
-/// \param init The initializer when it is an assignment-expression, or NULL.
-/// \param list The initializer when it is a brace-enclosed list, or NULL; both NULL for one with
-///   a form that is not supported yet (the parser reports and skips them), or that names an
-///   invalid declaration.
+/// \param init The initializer when it is an assignment-expression, else NULL.
+/// \param list The initializer when it is a brace-enclosed list, else NULL; one of the two is there
+///   (see Sema_actOnInitializerError() for one of which nothing is left).
 void Sema_actOnInitializer(Sema *s, Decl *decl, Expr *init, InitList *list);
 
 /// Make \p decl the object whose initializer is being parsed, the owner of the compound
@@ -910,7 +1000,7 @@ void Sema_actOnInitializer(Sema *s, Decl *decl, Expr *init, InitList *list);
 /// \return the object before.
 Decl *Sema_setInitOwner(Sema *s, Decl *decl);
 
-/// An initializer after the declarator of \p decl that had an error, as Clang's
+/// An initializer after the declarator of \p decl of which an error leaves nothing, as Clang's
 /// ActOnInitializerError() takes it: the object stays as it was declared, but an object whose
 /// type, its arrays' elements, is incomplete is `variable has incomplete type 'T'`, invalid.
 ///

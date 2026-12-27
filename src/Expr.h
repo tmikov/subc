@@ -12,6 +12,14 @@
 ///
 /// A node is allocated with the room its kind needs and no more (see Expr_create()), so only the
 /// member of Expr::u that belongs to its kind may be touched.
+///
+/// A tree may hold an error, already reported: EXPR_RECOVERY stands for the expression that has it,
+/// and three marks (EXPR_ERROR_MARKS in Expr::flags) say of every node above what depends on it:
+/// its type, so that the operators over it are not checked (EXPR_FLAG_UNCHECKED), its value, so
+/// that it is no constant and nobody says so (EXPR_FLAG_VALUE_UNKNOWN), or maybe neither
+/// (EXPR_FLAG_HAS_ERROR). Whatever reads the value of a tree must ask for the first two first; the
+/// third alone changes nothing of the value. An error of which nothing is left makes no node: sema
+/// returns NULL (see SemaExpr.h).
 
 #include "BumpAlloc.h"
 #include "ConstValue.h"
@@ -92,6 +100,9 @@ typedef enum ExprKind {
   EXPR_TRANSPARENT_UNION,
   /// A compound literal (C11 6.5.2.5), `(T){...}`, an lvalue: Expr::u.compound.
   EXPR_COMPOUND_LITERAL,
+  /// What is left of an expression with an error: its operands (Clang's RecoveryExpr), an lvalue
+  /// of the type TY_UNKNOWN: Expr::u.recovery. See Sema_recoveryExpr().
+  EXPR_RECOVERY,
 } ExprKind;
 
 /// The operator of an EXPR_UNARY or EXPR_BINARY node.
@@ -263,7 +274,7 @@ enum {
   /// not a builtin, `__builtin_va_arg`, a read of an object that is not of a constant type or is
   /// volatile, or of a parameter): it is neither an integer constant expression nor foldable,
   /// which the evaluation then need not walk. The operands of `&&`, `||` and `?:` that the first
-  /// one selects are not looked at.
+  /// one selects are not looked at. Also an expression with EXPR_FLAG_VALUE_UNKNOWN.
   EXPR_FLAG_NEVER_CONSTANT = 4,
   /// It is not an integer constant expression (C11 6.6p6, Clang's CheckICE()), which looks into
   /// every operand but those of `sizeof` and `_Alignof`, the indexes of `__builtin_offsetof`
@@ -282,6 +293,20 @@ enum {
   /// (rememberFailure() in SemaConstCheck.c): the nodes are the arena's, never in read-only
   /// storage, and the flag changes no meaning of the node.
   EXPR_FLAG_FOLD_FAILED = 16,
+  /// Its type depends on an error (Clang's type-dependent expression): the operators over it are
+  /// not checked (see Expr_isUnchecked()), but for a few that go by the type it shows, which is
+  /// what is known of it, TY_UNKNOWN if nothing is. Always with EXPR_FLAG_VALUE_UNKNOWN.
+  EXPR_FLAG_UNCHECKED = 32,
+  /// Its value depends on an error (Clang's value-dependent expression): it is checked, by its
+  /// type, but has no value as a constant, and nothing that needs one is said of it. Always with
+  /// EXPR_FLAG_HAS_ERROR.
+  EXPR_FLAG_VALUE_UNKNOWN = 64,
+  /// It, or a part of it, has an error, maybe one that no value and no type depend on (an
+  /// association of `_Generic` not selected). Alone it changes nothing of how the expression is
+  /// checked and evaluated.
+  EXPR_FLAG_HAS_ERROR = 128,
+  /// The three marks of an expression with an error.
+  EXPR_ERROR_MARKS = EXPR_FLAG_UNCHECKED | EXPR_FLAG_VALUE_UNKNOWN | EXPR_FLAG_HAS_ERROR,
 };
 
 /// The value category of an expression (C11 6.3.2.1).
@@ -334,7 +359,8 @@ typedef enum OffsetOfKind {
 typedef struct OffsetOfComponent {
   /// What it designates.
   OffsetOfKind kind;
-  /// OFFSETOF_FIELD: the structure or union type the member belongs to.
+  /// OFFSETOF_FIELD: the structure or union type the member belongs to; a NULL type if it is not
+  /// known, for a type name with an error in it.
   QualType record;
   /// OFFSETOF_FIELD: the index of the member in \c record (see RecordType_member()).
   size_t memberIndex;
@@ -470,7 +496,8 @@ typedef struct Expr {
       struct Expr *lhs;
       /// The operand in the brackets, converted.
       struct Expr *rhs;
-      /// Whether the pointer is \c rhs (`i[a]`).
+      /// Whether the pointer is \c rhs (`i[a]`): as in Clang, whenever \c rhs is no integer, so
+      /// that after an error (see Expr_isUnchecked()) it may be no pointer either (`bad[bad]`).
       bool swapped;
       /// The `]`.
       SMLoc rbracketLoc;
@@ -495,10 +522,15 @@ typedef struct Expr {
     struct {
       /// The structure or union, not converted for `.`; for `->`, the pointer to it, converted.
       struct Expr *base;
-      /// The structure or union type whose member it is, as its definition completed it.
+      /// The structure or union type whose member it is, as its definition completed it; a NULL
+      /// type if none is known because of an error (see Sema_uncheckedMember()).
       QualType record;
-      /// The index of the member in \c record (see RecordType_member()).
-      size_t memberIndex;
+      union {
+        /// The index of the member in \c record (see RecordType_member()).
+        size_t memberIndex;
+        /// Without a \c record, the name as written.
+        const UniqString *name;
+      };
       /// Whether it is `->`.
       bool arrow;
       /// Whether it is the access to an anonymous member that a name reaches through, not
@@ -597,6 +629,13 @@ typedef struct Expr {
       /// The string literal it stands for, of the node's type.
       struct Expr *string;
     } predefined;
+    /// EXPR_RECOVERY.
+    struct {
+      /// The operands as parsed, in the compilation's arena; NULL if there are none.
+      struct Expr **subs;
+      /// The number of operands.
+      size_t count;
+    } recovery;
   } u;
 } Expr;
 
@@ -605,6 +644,14 @@ typedef struct Expr {
 /// \return whether \p e has \p flag.
 static inline bool Expr_hasFlag(const Expr *e, unsigned flag) {
   return e && (e->flags & flag);
+}
+
+/// \param e An expression (must not be NULL).
+/// \return whether the type of \p e depends on an error: what to ask before any question about
+///   its type, which may be TY_UNKNOWN. The operators over it are not checked, but for those that
+///   go by the type it shows (see SemaExprInternal.h).
+static inline bool Expr_isUnchecked(const Expr *e) {
+  return (e->flags & EXPR_FLAG_UNCHECKED) != 0;
 }
 
 /// \param e An integer or character literal, or a reference to an enumeration constant (must not

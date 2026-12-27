@@ -240,13 +240,30 @@ static bool checkFieldDesignator(
   return c->hadError && !prev;
 }
 
-/// What the elements of a GNU range that held one node before it come out as (see
-/// checkRange()).
+/// What elements of a GNU range held before it, in any of the arrays the designators before the
+/// range reach: with the range's designator, all that what they come out as depends on.
+typedef struct RangeKey {
+  /// The node they held, or that a hole of an update goes over; NULL for another hole.
+  const Init *node;
+  /// The range's designator.
+  const InitDesig *desig;
+  /// Whether they were holes: 0 for no, 1 for yes, 2 if those keep a value (Init::keepHoles). A
+  /// whole word: the key, compared as characters, has no padding.
+  uintptr_t holes;
+} RangeKey;
+
+/// What the elements of a GNU range with one RangeKey come out as (see checkRange()).
 typedef struct RangeMemo {
+  /// The key of the memo.
+  RangeKey key;
   /// The node of the element checked, retained.
   Init *result;
   /// What its check reported, or NULL.
   const DiagRecord *diags;
+  /// The item's index after its check.
+  size_t index;
+  /// What its check added to InitChecker::errorMarks.
+  unsigned char errorMarks;
 } RangeMemo;
 
 /// Check element \p i of a GNU range: the designators after the range's, then the value.
@@ -301,8 +318,10 @@ static bool checkRangeElement(
 /// those of any stretch that held the same node, once the conversions of the value are checked
 /// (see InitRange): one of them is checked, what its check reports recorded, and the others take
 /// its node as one run, the record reported again for each (up to SEMA_REPEAT_MAX times a
-/// stretch). The first element is checked first; it stands for the others only if it converted
-/// nothing (an enclosing range did), else the next one is checked too.
+/// stretch). So do the elements of the other arrays the same designator reaches, when a range
+/// before it leads to several (InitRange::memos): the nodes many paths lead to stay shared. The
+/// first element is checked first; it stands for the others only if it converted nothing (an
+/// enclosing range did), else the next one is checked too.
 ///
 /// The items after the value that its elided braces take land in the last element only, where
 /// GCC puts them (Clang puts them in each element): the other elements are checked without
@@ -341,18 +360,18 @@ static COMPILER_NEVER_INLINE bool checkRange(
   size_t count = il->count;
   bool hide = oldIndex + 1 < count && !il->items[oldIndex + 1].desigCount;
   Init_prepareRange(sl, alloc, first, last);
-  // By the node the elements held, or that a hole of an update goes over: what they come out as
-  // (a RangeMemo).
-  UintptrVoidTable memos;
-  UintptrVoidTable_initWithCapacity(&memos, 8);
-  RangeMemo held = {NULL, NULL};
-  bool heldSet = false;
+  StringRefVoidTable *memos = &c->range->memos;
   bool error = false;
   for (uint64_t i = first;;) {
     uint64_t end;
     Init *orig = Init_stretch(sl, i, &end);
     // What a union in a hole of an update comes out as depends on what the update goes over.
-    Init *key = orig ? orig : InitChecker_priorStretch(sl, i, &end);
+    RangeKey key = {
+        orig ? orig : InitChecker_priorStretch(sl, i, &end),
+        &item->desigs[desigIdx],
+        orig                ? 0
+            : sl->keepHoles ? 2
+                            : 1};
     if (end > last)
       end = last;
     if (hide && i == last) {
@@ -362,21 +381,21 @@ static COMPILER_NEVER_INLINE bool checkRange(
     }
     if (hide && end == last)
       --end;
-    RangeMemo *memo = NULL;
-    if (i != first && !key) {
-      memo = heldSet ? &held : NULL;
-    } else if (i != first) {
-      UintptrVoidTableEntry *entry = UintptrVoidTable_find(&memos, (uintptr_t)key);
-      memo = entry ? entry->value : NULL;
-    }
+    StringRefVoidTableEntry *entry =
+        StringRefVoidTable_find(memos, (StringRef){(const char *)&key, sizeof(key)});
+    RangeMemo *memo = entry ? entry->value : NULL;
     uint64_t from = i;
     if (!memo) {
       size_t converted = UintptrVoidTable_size(&c->range->leaves);
+      unsigned char errorMarks = c->errorMarks;
+      c->errorMarks = 0;
       DiagRecorder_begin(recorder);
       il->count = hide ? oldIndex + 1 : count;
       error = checkRangeElement(
           c, elemEnt, il, item, desigIdx, elemType, oldIndex, index, sl, i, false);
       il->count = count;
+      unsigned char added = c->errorMarks;
+      c->errorMarks |= errorMarks;
       const DiagRecord *diags = DiagRecorder_end(recorder);
       if (error)
         break;
@@ -386,16 +405,17 @@ static COMPILER_NEVER_INLINE bool checkRange(
         ++i;
         continue;
       }
-      if (key) {
-        memo = BumpAlloc_alloc(alloc, sizeof(RangeMemo));
-        UintptrVoidTable_set(&memos, (uintptr_t)key, memo);
-      } else {
-        memo = &held;
-        heldSet = true;
-      }
+      memo = BumpAlloc_alloc(alloc, sizeof(RangeMemo));
+      memo->key = key;
+      StringRefVoidTable_set(memos, (StringRef){(const char *)&memo->key, sizeof(memo->key)}, memo);
       memo->result = Init_retain(Init_slot(sl, i));
       memo->diags = diags;
+      memo->index = *index;
+      memo->errorMarks = added;
     }
+    // An array in which no element was checked is as one in which they were.
+    *index = memo->index;
+    c->errorMarks |= memo->errorMarks;
     if (from <= end) {
       Init_setRun(sl, alloc, from, end, memo->result);
       Sema_replayRepeats(c->s, memo->diags, end - from + 1);
@@ -404,13 +424,6 @@ static COMPILER_NEVER_INLINE bool checkRange(
       break;
     i = end + 1;
   }
-  UintptrVoidTableIterator it;
-  UintptrVoidTable_createIterator(&memos, &it);
-  for (UintptrVoidTableEntry *entry; (entry = UintptrVoidTable_iteratorNext(&it));)
-    Init_release(((RangeMemo *)entry->value)->result);
-  UintptrVoidTable_done(&memos);
-  if (heldSet)
-    Init_release(held.result);
   return error;
 }
 
@@ -434,10 +447,16 @@ static COMPILER_NEVER_INLINE bool checkOwnRange(
   memset(&range, 0, sizeof(range));
   range.item = item;
   UintptrVoidTable_initWithCapacity(&range.leaves, 16);
+  StringRefVoidTable_initWithCapacity(&range.memos, 8);
   c->range = &range;
   bool error =
       checkRange(c, elemEnt, il, item, desigIdx, elemType, index, sl, first, last, finishSubobject);
   c->range = NULL;
+  StringRefVoidTableIterator it;
+  StringRefVoidTable_createIterator(&range.memos, &it);
+  for (StringRefVoidTableEntry *entry; (entry = StringRefVoidTable_iteratorNext(&it));)
+    Init_release(((RangeMemo *)entry->value)->result);
+  StringRefVoidTable_done(&range.memos);
   UintptrVoidTable_done(&range.leaves);
   return error;
 }
@@ -559,29 +578,18 @@ bool InitChecker_checkDesignated(
     slot = *si;
     // The structured list of the subobject the designators reached so far.
     SMRange range = {InitDesig_start(d), InitItem_end(item)};
-    Init *existing = Init_slot(sl, *si), *value = Init_valueNode(existing);
+    Init *existing = Init_slot(sl, *si), *value = Init_diagNode(existing);
     if (!existing) {
       sl = InitChecker_getStructuredSubobject(c, *curType, sl, *si, range);
-    } else if (value->kind == INIT_LIST) {
-      if (value->u.list.overridden) {
-        // An update in Clang.
-        InitChecker_diagnoseOverride(c, existing, InitDesig_start(d), false);
-      }
-      sl = InitChecker_ownSlot(c, sl, *si);
     } else {
-      // Initialized whole by an expression: what follows updates it.
-      InitChecker_diagnoseOverride(c, existing, InitDesig_start(d), false);
-      if (value->kind == INIT_UPDATE) {
-        Init *update = InitChecker_ownSlot(c, sl, *si);
-        sl = InitChecker_own(c, &update->u.update.updater);
-      } else if (QualType_kind(valueType) != TY_ATOMIC) {
-        Init *update = Init_create(c->s->alloc, INIT_UPDATE, valueType, existing->range);
-        update->u.update.base = Init_retain(existing);
-        update->u.update.updater = Init_retain(InitChecker_newList(c, valueType, range, true));
-        InitChecker_findPrior(c, update->u.update.updater, existing, NULL, 0);
-        Init_setSlot(sl, c->s->alloc, *si, InitChecker_wrap(c, *curType, update));
-        sl = update->u.update.updater;
-      }
+      // Initialized whole by an expression, what follows updates it; so it is in Clang still for
+      // the list of a union that lost the expression.
+      if (value->kind != INIT_LIST || value->u.list.overridden)
+        InitChecker_diagnoseOverride(c, existing, InitDesig_start(d), false);
+      if (value->kind == INIT_LIST || value->kind == INIT_UPDATE)
+        sl = InitChecker_ownList(c, sl, *si);
+      else if (QualType_kind(valueType) != TY_ATOMIC)
+        sl = InitChecker_startUpdate(c, *curType, sl, *si, range, false);
     }
   }
   // An array of unknown bound is completed for the caller; there is none that is atomic.

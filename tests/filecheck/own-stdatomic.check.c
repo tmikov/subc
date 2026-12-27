@@ -1,5 +1,5 @@
 // RUN: for t in x86_64-linux-gnu aarch64-linux-gnu arm64-apple-macos x86_64-apple-macos; do out=$(%subc --target=$t -nostdlibinc -Wsystem-headers -pedantic-errors -fsyntax-only -DVALID %s 2>&1) && test -z "$out" || { echo "$t: $out"; exit 1; }; done
-// RUN: { %subc --target=x86_64-linux-gnu -nostdlibinc -E -DEXPANSIONS %s | sed -n '/^BEGIN/,/^END/p' | tr -s ' '; echo WRONG; %subc --target=x86_64-linux-gnu -nostdlibinc -fsyntax-only %s 2>&1 | grep -E '^[^ ]+: (error|warning|note): ' | grep -v 'expanded from macro'; echo "status=${PIPESTATUS[0]}"; echo UNDEF; %subc -undef -nostdlibinc -fsyntax-only -DVALID %s 2>&1 | grep -m 1 error; echo DONE; } | %filecheck %s
+// RUN: { %subc --target=x86_64-linux-gnu -nostdlibinc -E -DEXPANSIONS %s | sed -n '/^BEGIN/,/^END/p' | tr -s ' '; echo WRONG; %subc --target=x86_64-linux-gnu -nostdlibinc -fsyntax-only %s 2>&1 | grep -E '^[^ ]+: (error|warning|note): ' | grep -v 'expanded from macro'; echo "status=${PIPESTATUS[0]}"; echo UNDEF; %subc -undef -nostdlibinc -fsyntax-only -DVALID %s 2>&1 | grep error | sed -n 1p; echo DONE; } | %filecheck %s
 
 // subc's stdatomic.h, everything that C11 7.17 lists: the types, those of the target's C library;
 // the macros; the generic functions, which are macros; and the functions, which are declared and

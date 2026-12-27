@@ -43,7 +43,8 @@ which then answer what the file says. Each --subc-arg (`--subc-arg=--target=aarc
 is added to every run of subc.
 
 Each header ends in one result:
-  crashed    subc is killed by a signal or times out, whatever the reference did;
+  crashed    subc is killed by a signal or times out, or ends with a status that it does not use,
+             that of a sanitizer's report too, whatever the reference did;
   timeout    the reference times out;
   same       both sides exit 0 and their tokens are equal;
   different  both exit 0 with different tokens, or the reference exits 0 and subc does not;
@@ -111,6 +112,8 @@ from typing import Dict, List, Optional, Tuple
 sys.dont_write_bytecode = True
 # For the tests, which load this file as a module, and for the worker processes of --parse.
 sys.path.append(os.path.dirname(os.path.abspath(__file__)))
+
+from subc_status import abnormal_end, set_sanitizer_status
 
 # The headers of the C library and of the kernel: the files at the top of a directory and
 # everything under the directories that they install. Other packages' directories are left out.
@@ -565,6 +568,9 @@ def sweep_one(args, work: str, inputs: Inputs, index: int, name: str) -> Result:
     if r.subc.crashed():
         r.kind = "crashed"
         r.detail = "subc: " + describe_failure(r.subc)
+    elif abnormal_end(r.subc.status):
+        r.kind = "crashed"
+        r.detail = f"subc: {abnormal_end(r.subc.status)}"
     elif r.ref.timed_out:
         r.kind = "timeout"
         r.detail = "reference: timed out"
@@ -699,6 +705,7 @@ def parse_args(argv):
 def main(argv) -> int:
     """Run the sweep and return the exit status."""
     args = parse_args(argv)
+    set_sanitizer_status(os.environ)
     parser_mode = None
     stops: Tuple[type, ...] = (SweepError,)
     if args.parse:

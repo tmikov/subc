@@ -178,7 +178,7 @@ typedef struct { int t; } Other[2], First;
 // CHECK-NEXT: extern __typeof__(Inc) inc; /* type inc */
 // CHECK-NEXT: extern _Thread_local __typeof__(int) local; /* type local */
 // CHECK-NEXT: extern __typeof__(const size_t[3]) alike; /* type alike */
-// CHECK-NEXT: extern __typeof__(const unsigned long *) elem; /* type elem */
+// CHECK-NEXT: extern __typeof__(const size_t *) elem; /* type elem */
 // CHECK-NEXT: _Static_assert(sizeof(A) == 32, "sizeof A");
 // CHECK-NEXT: _Static_assert(_Alignof(A) == 8, "_Alignof A");
 // CHECK-NEXT: _Static_assert(__builtin_types_compatible_p(A, A), "name A"); /* struct (unnamed)[2] */

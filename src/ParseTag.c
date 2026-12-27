@@ -178,13 +178,10 @@ static void parseStructDeclaration(Parser *p) {
       }
       Expr *width = NULL;
       if (Parser_tryConsume(p, TOK_COLON)) {
-        unsigned bad = p->badNumbers_, mark = Parser_mark(p);
         width = Parser_parseConstantExpression(p);
-        if (!width && Parser_failed(p, mark))
+        // Without a width, the member is not a bit-field.
+        if (!width)
           Parser_skipUntil(p, TOK_SEMI, 0, PARSER_SKIP_STOP_BEFORE_MATCH);
-        // A malformed constant (reported) drops Clang's width: the member is not a bit-field.
-        else if (p->badNumbers_ != bad)
-          width = NULL;
       }
       Parser_parseDeclaratorAttributes(p, d);
       Parser_finishDeclarator(p, d, base);
@@ -313,13 +310,10 @@ static COMPILER_NEVER_INLINE SMLoc parseEnumBody(Parser *p, Decl *tag, const Tag
     Expr *value = NULL;
     bool hasEqual = Parser_tryConsume(p, TOK_EQ);
     if (hasEqual) {
-      unsigned bad = p->badNumbers_, mark = Parser_mark(p);
       value = Parser_parseConstantExpression(p);
-      if (!value && Parser_failed(p, mark))
+      // Without a value, the constant takes the next one.
+      if (!value)
         Parser_skipUntil(p, TOK_COMMA, TOK_RBRACE, PARSER_SKIP_STOP_BEFORE_MATCH);
-      // A malformed constant (reported) drops Clang's value: the constant takes the next one.
-      else if (p->badNumbers_ != bad)
-        value = NULL;
     }
     Sema_actOnEnumerator(p->sema_, id, range, value, &attrs);
     if (Parser_kind(p) == TOK_IDENT) {

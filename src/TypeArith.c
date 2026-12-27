@@ -134,24 +134,6 @@ QualType QualType_unqualified(QualType t) {
   return (QualType){result, 0};
 }
 
-/// \param a A type without qualifiers.
-/// \param b A type without qualifiers, the same type as \p a.
-/// \return the first type of the typedef chain of \p a that is in that of \p b too, without
-///   qualifiers: the sugar the two share.
-static QualType commonSugar(QualType a, QualType b) {
-  for (const Type *x = a.type;; x = Type_namedType(x).type) {
-    for (const Type *y = b.type;; y = Type_namedType(y).type) {
-      if (x == y)
-        return (QualType){x, 0};
-      if (!Type_isNamingSugar(y))
-        break;
-    }
-    if (!Type_isNamingSugar(x))
-      break;
-  }
-  return (QualType){QualType_canonBase(a), 0};
-}
-
 /// The integer conversion of two integer kinds, the last step of the usual arithmetic
 /// conversions.
 ///
@@ -194,7 +176,7 @@ QualType TypeTable_usualArithmetic(TypeTable *tt, QualType a, QualType b) {
   b = QualType_unqualified(TypeTable_promote(tt, b));
   const Type *ca = QualType_canonBase(a), *cb = QualType_canonBase(b);
   if (ca == cb)
-    return commonSugar(a, b);
+    return TypeTable_commonType(tt, a, b);
 
   if (isComplexFloating(ca) || isComplexFloating(cb)) {
     // With an integer or complex integer operand, the complex floating type.

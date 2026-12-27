@@ -101,6 +101,11 @@ enum CTokenFlag {
   /// A numeric constant not converted yet (see TokenStream_setDeferNumbers()): its value is not
   /// meaningful, and its errors are not reported yet.
   CTOKEN_FLAG_UNCONVERTED = 4,
+  /// The error of a constant or a string flagged CTOKEN_FLAG_ERROR is one after which Clang makes
+  /// no expression of it: any error of the lexer or of a number, prefixes that cannot be joined, a
+  /// character constant whose character does not fit, and every bad escape sequence but `\x`
+  /// without digits, an octal one out of range and an unknown one.
+  CTOKEN_FLAG_UNUSABLE = 8,
 };
 
 /// A C token.

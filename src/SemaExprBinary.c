@@ -133,8 +133,8 @@ static bool checkCompletePointee(Sema *s, SMLoc loc, QualType pointer) {
   QualType pointee = Sema_pointee(s, pointer);
   if (QualType_isComplete(pointee))
     return true;
-  Sema_error(s, loc, "arithmetic on a pointer to an incomplete type %T", pointee);
-  Sema_noteIncompleteType(s, pointee);
+  Sema_errorIncomplete(
+      s, loc, pointee, "arithmetic on a pointer to an incomplete type %T", pointee);
   return false;
 }
 
@@ -213,7 +213,8 @@ static void warnStringPlus(Sema *s, SMLoc opLoc, const Expr *lhs, const Expr *rh
   }
   StringBuffer msg;
   StringBuffer_init(&msg);
-  if (str->kind == EXPR_STRING_LITERAL && QualType_isIntegerType(index->type)) {
+  if (str->kind == EXPR_STRING_LITERAL && QualType_isIntegerType(index->type) &&
+      !Expr_hasFlag(index, EXPR_FLAG_VALUE_UNKNOWN)) {
     StringBuffer_append(&msg, "adding ");
     QualType_printQuoted(ignoreImpCasts(index)->type, &msg);
     StringBuffer_append(&msg, " to a string does not append to the string");
@@ -676,10 +677,18 @@ QualType Sema_checkCompoundOperands(Sema *s, ExprOp op, SMLoc opLoc, Expr **lhs,
   return checkOperands(s, op, opLoc, lhs, rhs, true);
 }
 
-Expr *Sema_actOnBinary(Sema *s, ExprOp op, SMLoc opLoc, Expr *lhs, Expr *rhs) {
-  if (!lhs || !rhs)
-    return NULL;
+/// Sema_actOnBinary() for two operands.
+///
+/// \param s The state.
+/// \param op The operator.
+/// \param opLoc Where it is.
+/// \param lhs The left operand.
+/// \param rhs The right operand.
+/// \return the node, or NULL after an error.
+static Expr *checkedBinary(Sema *s, ExprOp op, SMLoc opLoc, Expr *lhs, Expr *rhs) {
   Sema_warnPrecedence(s, op, opLoc, lhs, rhs);
+  if (Expr_isUnchecked(lhs) || Expr_isUnchecked(rhs))
+    return Sema_uncheckedBinary(s, op, opLoc, lhs, rhs);
   Sema_checkArrayAccess(s, lhs);
   Sema_checkArrayAccess(s, rhs);
   if (op == EXPR_OP_COMMA) {
@@ -713,6 +722,13 @@ Expr *Sema_actOnBinary(Sema *s, ExprOp op, SMLoc opLoc, Expr *lhs, Expr *rhs) {
   return makeBinary(s, op, opLoc, type, lhs, rhs);
 }
 
+Expr *Sema_actOnBinary(Sema *s, ExprOp op, SMLoc opLoc, Expr *lhs, Expr *rhs) {
+  if (!lhs || !rhs)
+    return NULL;
+  Expr *e = checkedBinary(s, op, opLoc, lhs, rhs);
+  return e ? e : Sema_recoveryOver(s, (Expr *[]){lhs, rhs}, 2);
+}
+
 // ---------------------------------------------------------------------------------------------
 // The conditional operator
 
@@ -729,7 +745,7 @@ Expr *Sema_actOnBinary(Sema *s, ExprOp op, SMLoc opLoc, Expr *lhs, Expr *rhs) {
 static QualType pointerComposite(Sema *s, SMLoc questionLoc, Expr **lhs, Expr **rhs) {
   QualType lt = (*lhs)->type, rt = (*rhs)->type;
   if (QualType_isSame(lt, rt))
-    return TypeTable_commonAligned(s->types, lt, rt);
+    return TypeTable_commonType(s->types, lt, rt);
   bool block = isBlockPointer(lt);
   QualType lp = block ? BlockPointerType_pointee(lt) : PointerType_pointeeAsWritten(lt);
   QualType rp = block ? BlockPointerType_pointee(rt) : PointerType_pointeeAsWritten(rt);
@@ -746,7 +762,8 @@ static QualType pointerComposite(Sema *s, SMLoc questionLoc, Expr **lhs, Expr **
         s, questionLoc, WARN_POINTER_TYPE_MISMATCH, "pointer type mismatch (%T and %T)", lt, rt);
     return vp;
   }
-  QualType pointee = QualType_withQuals(TypeTable_composite(s->types, ul, ur), quals);
+  // Clang prefers the second operand's type.
+  QualType pointee = QualType_withQuals(TypeTable_composite(s->types, ur, ul), quals);
   QualType common = block ? TypeTable_blockPointer(s->types, pointee) : Sema_pointerTo(s, pointee);
   *lhs = Sema_implicitCast(s, *lhs, common, CAST_BITCAST);
   *rhs = Sema_implicitCast(s, *rhs, common, CAST_BITCAST);
@@ -788,11 +805,13 @@ static bool conditionalType(Sema *s, SMLoc questionLoc, Expr **lhs, Expr **rhs, 
   }
   if ((lk == TY_STRUCT || lk == TY_UNION) &&
       QualType_isSame(QualType_unqualified(lt), QualType_unqualified(rt))) {
-    *type = TypeTable_commonAligned(s->types, QualType_unqualified(lt), QualType_unqualified(rt));
+    *type = TypeTable_commonType(s->types, QualType_unqualified(lt), QualType_unqualified(rt));
     return true;
   }
   if (lk == TY_VOID || rk == TY_VOID) {
-    *type = Sema_builtinType(s, TY_VOID);
+    *type = QualType_isSame(lt, rt) ? TypeTable_commonType(s->types, lt, rt)
+        : lk == TY_VOID             ? lt
+                                    : rt;
     if (lk != TY_VOID)
       SourceMgr_reportWarning(
           s->sm,
@@ -881,15 +900,19 @@ static bool conditionalType(Sema *s, SMLoc questionLoc, Expr **lhs, Expr **rhs, 
   return false;
 }
 
-Expr *Sema_actOnConditional(
-    Sema *s,
-    Expr *cond,
-    SMLoc questionLoc,
-    Expr *lhs,
-    SMLoc colonLoc,
-    Expr *rhs) {
-  if (!cond || !lhs || !rhs)
-    return NULL;
+/// Sema_actOnConditional() for three operands.
+///
+/// \param s The state.
+/// \param cond The condition.
+/// \param questionLoc The `?`.
+/// \param lhs The second operand.
+/// \param colonLoc The `:`.
+/// \param rhs The third operand.
+/// \return the node, or NULL after an error.
+static Expr *
+checkedConditional(Sema *s, Expr *cond, SMLoc questionLoc, Expr *lhs, SMLoc colonLoc, Expr *rhs) {
+  if (Expr_isUnchecked(cond) || Expr_isUnchecked(lhs) || Expr_isUnchecked(rhs))
+    return Sema_uncheckedConditional(s, cond, questionLoc, lhs, colonLoc, rhs);
   Sema_warnCondition(s, cond);
   cond = Sema_usualUnaryConversion(s, cond);
   lhs = Sema_usualUnaryConversion(s, lhs);
@@ -915,18 +938,37 @@ Expr *Sema_actOnConditional(
   return Sema_finishExpr(e);
 }
 
-Expr *Sema_actOnGnuConditional(Sema *s, Expr *cond, SMLoc questionLoc, SMLoc colonLoc, Expr *rhs) {
-  SourceMgr_reportWarning(
-      s->sm,
-      colonLoc,
-      WARN_GNU_CONDITIONAL_OMITTED,
-      "use of GNU ?: conditional expression extension, omitting middle operand");
-  if (!cond || !rhs)
+Expr *Sema_actOnConditional(
+    Sema *s,
+    Expr *cond,
+    SMLoc questionLoc,
+    Expr *lhs,
+    SMLoc colonLoc,
+    Expr *rhs) {
+  if (!cond || !lhs || !rhs)
     return NULL;
+  Expr *e = checkedConditional(s, cond, questionLoc, lhs, colonLoc, rhs);
+  return e ? e : Sema_recoveryOver(s, (Expr *[]){cond, lhs, rhs}, 3);
+}
+
+/// Sema_actOnGnuConditional() for two operands.
+///
+/// \param s The state.
+/// \param cond The condition.
+/// \param questionLoc The `?`.
+/// \param colonLoc The `:`.
+/// \param rhs The third operand.
+/// \return the node, or NULL after an error.
+static Expr *
+checkedGnuConditional(Sema *s, Expr *cond, SMLoc questionLoc, SMLoc colonLoc, Expr *rhs) {
   // The condition's value, converted, is the second operand: only the third is converted here.
   cond = Sema_usualUnaryConversion(s, cond);
+  if (!cond)
+    return NULL;
+  if (Expr_isUnchecked(cond) || Expr_isUnchecked(rhs))
+    return Sema_uncheckedConditional(s, cond, questionLoc, NULL, colonLoc, rhs);
   rhs = Sema_usualUnaryConversion(s, rhs);
-  if (!cond || !rhs)
+  if (!rhs)
     return NULL;
   if (!Sema_isScalarType(cond->type)) {
     Sema_error(
@@ -943,4 +985,16 @@ Expr *Sema_actOnGnuConditional(Sema *s, Expr *cond, SMLoc questionLoc, SMLoc col
   e->u.conditional.rhs = rhs;
   e->u.conditional.colonLoc = colonLoc;
   return Sema_finishExpr(e);
+}
+
+Expr *Sema_actOnGnuConditional(Sema *s, Expr *cond, SMLoc questionLoc, SMLoc colonLoc, Expr *rhs) {
+  SourceMgr_reportWarning(
+      s->sm,
+      colonLoc,
+      WARN_GNU_CONDITIONAL_OMITTED,
+      "use of GNU ?: conditional expression extension, omitting middle operand");
+  if (!cond || !rhs)
+    return NULL;
+  Expr *e = checkedGnuConditional(s, cond, questionLoc, colonLoc, rhs);
+  return e ? e : Sema_recoveryOver(s, (Expr *[]){cond, rhs}, 2);
 }

@@ -70,15 +70,6 @@ typedef struct Parser {
   /// Above 0 while tokens are skipped as Clang's SkipUntil() skips them: a numeric constant met
   /// is not converted, nor diagnosed (see TokenStream_setDeferNumbers()).
   unsigned skipping_;
-  /// The number of block literals reported as not supported (see Parser_blockLiteral()).
-  unsigned unsupported_;
-  /// The number of malformed numeric constants consumed (flagged CTOKEN_FLAG_ERROR once
-  /// converted): Clang's expression with one is invalid.
-  unsigned badNumbers_;
-  /// What is added to the number of errors reported to give Parser_mark(): it changes with an
-  /// expression that is an error without one more report, and takes back the errors after which
-  /// an expression goes on as a valid one.
-  unsigned markOffset_;
   /// The end of the file, given after a cut-off.
   CToken eof_;
   /// Whether the current token is \c synthSemi_ (see Parser_synthesizeSemi()).
@@ -123,8 +114,8 @@ typedef struct Parser {
   /// ParserBracket[]: the brackets open in an expression being skipped as not supported yet,
   /// innermost last (ParseExpr.c).
   GrowableBuffer skipBrackets_;
-  /// Expr *[]: the arguments of the calls being parsed, the innermost call's last
-  /// (ParsePostfix.c).
+  /// Expr *[]: the arguments of the calls and the expressions in the parentheses after a cast
+  /// being parsed, the innermost last (ParsePostfix.c).
   GrowableBuffer callArgs_;
   /// GenericAssoc[]: the associations of the generic selections being parsed, the innermost
   /// one's last (ParsePostfix.c).

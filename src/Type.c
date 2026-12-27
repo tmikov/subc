@@ -77,7 +77,7 @@ static bool sameStructure(const Type *a, const Type *b) {
   case TY_ARRAY:
     return QualType_equals(a->u.array.elem, b->u.array.elem) &&
         a->u.array.bound == b->u.array.bound && a->u.array.size == b->u.array.size &&
-        a->u.array.vlaOrigin == b->u.array.vlaOrigin &&
+        a->u.array.boundOrigin == b->u.array.boundOrigin &&
         a->u.array.elemAlignLeftOut == b->u.array.elemAlignLeftOut;
   case TY_FUNCTION:
     if (!QualType_equals(a->u.function.ret, b->u.function.ret) ||
@@ -101,7 +101,9 @@ static bool sameStructure(const Type *a, const Type *b) {
         a->u.typedef_.align == b->u.typedef_.align;
   case TY_TYPEOF:
     return QualType_equals(a->u.typeof_.underlying, b->u.typeof_.underlying) &&
-        a->u.typeof_.exprText == b->u.typeof_.exprText;
+        a->u.typeof_.exprText == b->u.typeof_.exprText &&
+        a->u.typeof_.isErrorMark == b->u.typeof_.isErrorMark &&
+        (!a->u.typeof_.isErrorMark || a->error == b->error);
   default:
     assert(false && "the kind is not made unique by structure");
     return false;
@@ -140,10 +142,18 @@ const Type *TypeTable_alignedType(TypeTable *tt, const Type *underlying, unsigne
   probe.u.aligned.table = tt;
   probe.u.aligned.underlying = underlying;
   probe.u.aligned.align = align;
+  probe.error = underlying->error;
   uintptr_t key =
       hashKey(tt, hashMix(hashMix(hashMix(0, TY_ALIGNED), (uint64_t)(uintptr_t)underlying), align));
   const Type *found = TypeTable_findUnique(tt, key, &probe);
   return found ? found : TypeTable_insertUnique(tt, key, &probe);
+}
+
+/// \param error A TypeError.
+/// \param part A type that another is made of.
+/// \return the stronger of \p error and that of \p part.
+static TypeError worseError(TypeError error, QualType part) {
+  return part.type->error > error ? part.type->error : error;
 }
 
 /// \param tt The table.
@@ -153,7 +163,7 @@ static uintptr_t arrayKey(const TypeTable *tt, const Type *t) {
   uint64_t h = hashQualType(hashMix(0, TY_ARRAY), t->u.array.elem);
   h = hashMix(hashMix(h, t->u.array.bound), t->u.array.size);
   h = hashMix(h, t->u.array.elemAlignLeftOut);
-  return hashKey(tt, hashMix(h, (uint64_t)(uintptr_t)t->u.array.vlaOrigin));
+  return hashKey(tt, hashMix(h, (uint64_t)(uintptr_t)t->u.array.boundOrigin));
 }
 
 /// \param elem The element type of an array.
@@ -171,9 +181,9 @@ static bool hasAlignToLeaveOut(QualType elem) {
 /// \param elem The element type.
 /// \param bound The kind of bound.
 /// \param size The number of elements of an ARRAY_BOUND_CONSTANT array.
-/// \param sizeExpr The size expression of an ARRAY_BOUND_VARIABLE array.
-/// \param vlaOrigin For ARRAY_BOUND_VARIABLE: NULL to make a new variable length array, or the
-///   one this is a form of, to find or make that form.
+/// \param sizeExpr The size expression of an ARRAY_BOUND_VARIABLE or ARRAY_BOUND_ERROR array.
+/// \param boundOrigin For an array with a size expression: NULL to make a new one, or the one this
+///   is a form of, to find or make that form.
 /// \param elemAlignLeftOut Whether to leave out the alignment an `aligned` typedef gave \p elem,
 ///   if one did.
 /// \return the array type.
@@ -183,7 +193,7 @@ static const Type *makeArray(
     ArrayBound bound,
     uint64_t size,
     const void *sizeExpr,
-    const Type *vlaOrigin,
+    const Type *boundOrigin,
     bool elemAlignLeftOut) {
   elemAlignLeftOut = elemAlignLeftOut && hasAlignToLeaveOut(elem);
   Type probe;
@@ -193,19 +203,20 @@ static const Type *makeArray(
   probe.u.array.elem = elem;
   probe.u.array.bound = bound;
   probe.u.array.size = bound == ARRAY_BOUND_CONSTANT ? size : 0;
-  probe.u.array.sizeExpr = bound == ARRAY_BOUND_VARIABLE ? sizeExpr : NULL;
-  probe.u.array.vlaOrigin = vlaOrigin;
+  probe.u.array.sizeExpr = ArrayBound_hasOrigin(bound) ? sizeExpr : NULL;
+  probe.u.array.boundOrigin = boundOrigin;
   probe.u.array.elemAlignLeftOut = elemAlignLeftOut;
   probe.variablyModified = bound == ARRAY_BOUND_VARIABLE || QualType_isVariablyModified(elem);
+  probe.error = worseError(bound == ARRAY_BOUND_ERROR ? TYPE_ERROR_WRITTEN : TYPE_ERROR_NONE, elem);
 
-  if (bound == ARRAY_BOUND_VARIABLE && !vlaOrigin) {
-    // A new variable length array, its own origin. It is recorded under that origin, so that a
-    // form of it with the same element is itself. Its canonical form, if it is not canonical,
-    // is a form of it.
+  if (ArrayBound_hasOrigin(bound) && !boundOrigin) {
+    // A new array, its own origin. It is recorded under that origin, so that a form of it with
+    // the same element is itself. Its canonical form, if it is not canonical, is a form of it.
     Type *t = newType(tt, TY_ARRAY);
-    t->variablyModified = true;
+    t->variablyModified = probe.variablyModified;
+    t->error = probe.error;
     t->u.array = probe.u.array;
-    t->u.array.vlaOrigin = t;
+    t->u.array.boundOrigin = t;
     UintptrVoidTableEntry *entry = UintptrVoidTable_insertKey(&tt->unique_, arrayKey(tt, t), NULL);
     t->hashNext = entry->value;
     entry->value = t;
@@ -221,8 +232,8 @@ static const Type *makeArray(
     return found;
   QualType canonElem = QualType_canonical(elem);
   if (!QualType_equals(canonElem, elem))
-    probe.canon =
-        (QualType){makeArray(tt, canonElem, bound, size, sizeExpr, vlaOrigin, elemAlignLeftOut), 0};
+    probe.canon = (QualType){
+        makeArray(tt, canonElem, bound, size, sizeExpr, boundOrigin, elemAlignLeftOut), 0};
   return TypeTable_insertUnique(tt, key, &probe);
 }
 
@@ -258,10 +269,10 @@ bool QualType_equals(QualType a, QualType b) {
 
 bool QualType_isSameUnqualified(QualType a, QualType b) {
   while (!QualType_isSame(a, b) && QualType_kind(a) == TY_ARRAY && QualType_kind(b) == TY_ARRAY) {
-    // The bound of a variable length array is its own.
+    // A bound with a size expression is its own.
     ArrayBound bound = ArrayType_bound(a);
     if (bound != ArrayType_bound(b) || ArrayType_size(a) != ArrayType_size(b) ||
-        bound == ARRAY_BOUND_VARIABLE || bound == ARRAY_BOUND_STAR)
+        ArrayBound_hasOrigin(bound) || bound == ARRAY_BOUND_STAR)
       return false;
     a = ArrayType_element(a);
     b = ArrayType_element(b);
@@ -312,6 +323,7 @@ void TypeTable_init(TypeTable *tt, const Target *target, BumpAlloc *alloc, Strin
   tt->builtin_[TY_DOUBLE] = newScalar(tt, TY_DOUBLE, target->doubleSize, target->doubleSize);
   tt->builtin_[TY_LDOUBLE] =
       newScalar(tt, TY_LDOUBLE, target->longDoubleSize, target->longDoubleAlign);
+  tt->unknown_ = newScalar(tt, TY_UNKNOWN, 0, 0);
 }
 
 void TypeTable_done(TypeTable *tt) {
@@ -330,6 +342,10 @@ const Target *TypeTable_target(const TypeTable *tt) {
 QualType TypeTable_builtin(TypeTable *tt, TypeKind kind) {
   assert(kind <= TY_LDOUBLE && "not a built-in kind");
   return (QualType){tt->builtin_[kind], 0};
+}
+
+QualType TypeTable_unknown(TypeTable *tt) {
+  return (QualType){tt->unknown_, 0};
 }
 
 QualType TypeTable_complex(TypeTable *tt, TypeKind elementKind) {
@@ -356,6 +372,7 @@ static QualType makePointer(TypeTable *tt, TypeKind kind, QualType pointee) {
   probe.size = tt->target_->pointerSize;
   probe.align = tt->target_->pointerSize;
   probe.variablyModified = QualType_isVariablyModified(pointee);
+  probe.error = pointee.type->error;
   probe.u.pointer.pointee = pointee;
   uintptr_t key = TypeTable_derivedKey(tt, kind, pointee);
   const Type *found = TypeTable_findUnique(tt, key, &probe);
@@ -384,7 +401,7 @@ const Type *TypeTable_arrayForm(TypeTable *tt, const Type *array, QualType elem)
       array->u.array.bound,
       array->u.array.size,
       array->u.array.sizeExpr,
-      array->u.array.vlaOrigin,
+      array->u.array.boundOrigin,
       array->u.array.elemAlignLeftOut);
 }
 
@@ -450,10 +467,16 @@ static const Type *makeFunction(
   probe.u.function.count = count;
   probe.u.function.variadic = variadic;
   probe.u.function.prototyped = prototyped;
+  probe.error = ret.type->error;
+  // As in Clang, a function type without a prototype is known whatever it returns.
+  if (!prototyped && probe.error > TYPE_ERROR_CONTAINED)
+    probe.error = TYPE_ERROR_CONTAINED;
   uint64_t h = hashQualType(hashMix(0, TY_FUNCTION), ret);
   h = hashMix(hashMix(hashMix(h, count), variadic), prototyped);
-  for (size_t i = 0; i < count; ++i)
+  for (size_t i = 0; i < count; ++i) {
     h = hashQualType(h, params[i]);
+    probe.error = worseError(probe.error, params[i]);
+  }
   uintptr_t key = hashKey(tt, h);
   const Type *found = TypeTable_findUnique(tt, key, &probe);
   if (found)
@@ -531,6 +554,8 @@ TypeTable_typedef(TypeTable *tt, const UniqString *name, QualType underlying, un
   if (found)
     return (QualType){found, 0};
   probe.canon = typedefCanonical(tt, underlying, align);
+  probe.error =
+      underlying.type->error == TYPE_ERROR_LASTING ? TYPE_ERROR_LASTING : probe.canon.type->error;
   return (QualType){TypeTable_insertUnique(tt, key, &probe), 0};
 }
 
@@ -544,6 +569,22 @@ QualType TypeTable_typeof(TypeTable *tt, QualType underlying) {
   if (found)
     return (QualType){found, 0};
   probe.canon = QualType_canonical(underlying);
+  probe.error = underlying.type->error;
+  return (QualType){TypeTable_insertUnique(tt, key, &probe), 0};
+}
+
+QualType TypeTable_withError(TypeTable *tt, QualType t, TypeError error) {
+  Type probe;
+  memset(&probe, 0, sizeof(probe));
+  probe.kind = TY_TYPEOF;
+  probe.u.typeof_.underlying = t;
+  probe.u.typeof_.isErrorMark = true;
+  probe.error = worseError(error, t);
+  uintptr_t key = hashKey(tt, hashQualType(hashMix(hashMix(0, TY_TYPEOF), probe.error), t));
+  const Type *found = TypeTable_findUnique(tt, key, &probe);
+  if (found)
+    return (QualType){found, 0};
+  probe.canon = QualType_canonical(t);
   return (QualType){TypeTable_insertUnique(tt, key, &probe), 0};
 }
 
@@ -552,6 +593,7 @@ QualType TypeTable_typeofExpr(TypeTable *tt, QualType underlying, const char *te
   t->u.typeof_.underlying = underlying;
   t->u.typeof_.exprText = text;
   t->canon = QualType_canonical(underlying);
+  t->error = underlying.type->error;
   return (QualType){t, 0};
 }
 
@@ -637,6 +679,8 @@ static QualType withoutTypedefAlign(TypeTable *tt, QualType t) {
     bare = TypeTable_typedef(tt, t.type->u.typedef_.name, bare, 0);
   else if (t.type->kind == TY_TYPEOF && t.type->u.typeof_.exprText)
     bare = TypeTable_typeofExpr(tt, bare, t.type->u.typeof_.exprText);
+  else if (t.type->kind == TY_TYPEOF && t.type->u.typeof_.isErrorMark)
+    bare = TypeTable_withError(tt, bare, t.type->error);
   else if (t.type->kind == TY_TYPEOF)
     bare = TypeTable_typeof(tt, bare);
   return QualType_withQuals(bare, t.quals);
@@ -661,7 +705,7 @@ QualType TypeTable_declaredArray(
   if (named && (elem.quals & ~named))
     elem = withoutTypedefAlign(tt, elem);
   else if (
-      named && bound != ARRAY_BOUND_VARIABLE && QualType_kind(elem) == TY_ARRAY &&
+      named && !ArrayBound_hasOrigin(bound) && QualType_kind(elem) == TY_ARRAY &&
       isRefusedQualifiedElement(elem))
     named = 0;
   return (QualType){makeArray(tt, elem, bound, size, sizeExpr, NULL, named != 0), 0};
@@ -728,6 +772,14 @@ unsigned QualType_quals(QualType t) {
 
 bool QualType_isVariablyModified(QualType t) {
   return QualType_canonBase(t)->variablyModified;
+}
+
+bool QualType_hasError(QualType t) {
+  return t.type->error >= TYPE_ERROR_WRITTEN;
+}
+
+TypeError QualType_error(QualType t) {
+  return t.type->error;
 }
 
 unsigned QualType_elementQuals(QualType t) {
@@ -916,4 +968,10 @@ void TagType_setDecl(QualType t, struct Decl *decl) {
 QualType TypedefType_underlying(QualType t) {
   assert(t.type->kind == TY_TYPEDEF && "not a typedef");
   return t.type->u.typedef_.underlying;
+}
+
+bool QualType_isNamed(QualType t) {
+  while (t.type->kind == TY_TYPEOF && t.type->u.typeof_.isErrorMark)
+    t = t.type->u.typeof_.underlying;
+  return t.type->kind == TY_TYPEDEF || t.type->kind == TY_TYPEOF;
 }

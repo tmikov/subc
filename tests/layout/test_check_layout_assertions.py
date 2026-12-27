@@ -22,6 +22,7 @@ sys.dont_write_bytecode = True
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SCRIPT = os.path.join(HERE, "check_layout_assertions.py")
+PARSER_SCRIPT = os.path.join(HERE, "check_parser_layouts.py")
 FAKE = os.path.join(HERE, "fake_layout_tools.py")
 ALL = "x86_64-linux-gnu,aarch64-linux-gnu,arm64-apple-macos,x86_64-apple-macos"
 COMPILERS = ["gcc", "cc", "aarch64-linux-gnu-gcc", "x86_64-linux-gnu-gcc", "clang"]
@@ -99,6 +100,13 @@ class Case:
         p = subprocess.CompletedProcess(cmd, proc.returncode, out, err)
         p.pid = proc.pid
         return p
+
+    def run_parser_check(self, env: Dict[str, str]):
+        """Run check_parser_layouts.py on the same fixtures."""
+        cmd = [sys.executable, "-B", PARSER_SCRIPT, "--subc", self.subc, "--expected",
+               self.expected]
+        return subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                              env={**os.environ, **env}, check=False)
 
     def compiled(self) -> List[str]:
         """The compilations logged: `NAME TARGET FAMILY`, sorted, each once."""
@@ -468,6 +476,21 @@ def case_negative_accepted(c: Case) -> None:
     expect_failed(c, "an error fixture accepted", p,
                   "FAIL fixture bad --target=x86_64-linux-gnu: subc reports no error where one "
                   "is expected")
+
+
+def case_negative_abnormal(c: Case) -> None:
+    # An error is expected, and is there, but subc does not end as after an error. The same of
+    # check_parser_layouts.py, which has the same fixtures.
+    for mode, how in (("subc-dies", "signal 11"),
+                      ("subc-reports", "status 86, that of a sanitizer's report")):
+        p = c.run({"FAKE_MODE": mode})
+        expect_failed(c, f"an error fixture, {mode}", p,
+                      "FAIL fixture bad --target=x86_64-linux-gnu: subc: ", how)
+        p = c.run_parser_check({"FAKE_MODE": mode})
+        expect_failed(c, f"an error fixture parsed, {mode}", p,
+                      "FAIL bad --target=x86_64-linux-gnu: ", how)
+    p = c.run_parser_check({})
+    expect_ok(c, "the fixtures parsed", p, "8 files (2 fixtures)")
 
 
 def case_negative_with_assertions(c: Case) -> None:
@@ -860,6 +883,7 @@ CASES = [
     ("bit_fields", case_bit_fields),
     ("missing_assertion", case_missing_assertion),
     ("negative_accepted", case_negative_accepted),
+    ("negative_abnormal", case_negative_abnormal),
     ("negative_with_assertions", case_negative_with_assertions),
     ("no_cross_gcc", case_no_cross_gcc),
     ("no_reference_on_host", case_no_reference_on_host),

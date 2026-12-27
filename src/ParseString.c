@@ -25,11 +25,11 @@ typedef struct LiteralDecoder {
   /// True if an out-of-range hex escape was found and not reported (see \c groupError): the
   /// literal has failed all the same.
   bool quietError;
-  /// For a piece of a string of several pieces, whether the string has had an error after which
-  /// Clang does not report an out-of-range hex escape: an out-of-range hex escape, an invalid
-  /// universal character name, an invalid UTF-8 byte, or an incompatible prefix (set by the
-  /// caller). Set by the decoder when it finds one of the first three; NULL for a literal on its
-  /// own.
+  /// Whether the literal, or the string it is a piece of, has had an error after which Clang makes
+  /// nothing of it, and does not report an out-of-range hex escape: an out-of-range hex escape, an
+  /// invalid universal character name, an invalid UTF-8 byte, a character constant that does not
+  /// have one character that fits, or an incompatible prefix (set by the caller). Set by the
+  /// decoder when it finds one of the others; NULL if the caller does not ask.
   bool *groupError;
   /// True once the unescaped closing quote has been found.
   bool terminated;
@@ -185,6 +185,7 @@ static void markGroupError(LiteralDecoder *d) {
 /// \param d the decoder
 /// \param range the whole literal
 static void reportTooLarge(LiteralDecoder *d, SMRange range) {
+  markGroupError(d);
   if (firstError(d)) {
     SourceMgr_reportErrorWithRange(
         d->sm, range, "character too large for enclosing character literal type");
@@ -671,6 +672,8 @@ static bool parseWideLiteral(
   }
   if (tooLarge)
     reportTooLarge(&d, range);
+  if (isChar && numChars > 1)
+    markGroupError(&d);
 
   if (!LiteralDecoder_finish(&d, range, prefixLength, isChar))
     return false;
@@ -705,8 +708,9 @@ bool ParseString_parseWideLiteral(
     bool isChar,
     LiteralEncoding encoding,
     unsigned unitSize,
+    bool *unusable,
     StringBuffer *units) {
-  return parseWideLiteral(sm, range, isChar, encoding, unitSize, NULL, units);
+  return parseWideLiteral(sm, range, isChar, encoding, unitSize, unusable, units);
 }
 
 bool ParseString_parsePiece(
@@ -761,13 +765,16 @@ static size_t countChars(SMRange range) {
 bool ParseString_parseCharConstant(
     SourceMgr *sm,
     SMRange range,
+    bool *unusable,
     StringBuffer *bytes,
     size_t *chars) {
   assert(chars != NULL && "chars cannot be NULL");
-  if (!ParseString_parseLiteral(sm, range, true, LITERAL_ENCODING_ORDINARY, bytes))
+  if (!parseLiteral(sm, range, true, LITERAL_ENCODING_ORDINARY, unusable, bytes))
     return false;
   size_t count = countChars(range);
   if (bytes->length > count) {
+    if (unusable)
+      *unusable = true;
     SourceMgr_reportErrorWithRange(
         sm, range, "character too large for enclosing character literal type");
     return false;

@@ -93,12 +93,20 @@ static bool compatibleParams(QualType a, QualType b) {
 
 /// \param a A canonical array type.
 /// \param b A canonical array type.
-/// \return whether they are compatible.
-static bool compatibleArrays(const Type *a, const Type *b) {
-  if (!QualType_compatible(a->u.array.elem, b->u.array.elem))
+/// \return whether the bounds let them be compatible (C11 6.7.6.2p6): not two constant bounds that
+///   differ. Of bounds with an error only two let them, as in Clang, whatever their expressions.
+static bool compatibleBounds(const Type *a, const Type *b) {
+  if ((a->u.array.bound == ARRAY_BOUND_ERROR) != (b->u.array.bound == ARRAY_BOUND_ERROR))
     return false;
   return a->u.array.bound != ARRAY_BOUND_CONSTANT || b->u.array.bound != ARRAY_BOUND_CONSTANT ||
       a->u.array.size == b->u.array.size;
+}
+
+/// \param a A canonical array type.
+/// \param b A canonical array type.
+/// \return whether they are compatible.
+static bool compatibleArrays(const Type *a, const Type *b) {
+  return QualType_compatible(a->u.array.elem, b->u.array.elem) && compatibleBounds(a, b);
 }
 
 /// \param proto A canonical function type with a prototype.
@@ -166,8 +174,7 @@ bool QualType_compatible(QualType a, QualType b) {
 
 bool QualType_compatibleUnqualified(QualType a, QualType b) {
   while (QualType_kind(a) == TY_ARRAY && QualType_kind(b) == TY_ARRAY) {
-    if (ArrayType_bound(a) == ARRAY_BOUND_CONSTANT && ArrayType_bound(b) == ARRAY_BOUND_CONSTANT &&
-        ArrayType_size(a) != ArrayType_size(b))
+    if (!compatibleBounds(QualType_canonBase(a), QualType_canonBase(b)))
       return false;
     a = ArrayType_element(a);
     b = ArrayType_element(b);
@@ -222,6 +229,8 @@ bool QualType_compatibilityHashes(QualType t, uint64_t *full, uint64_t *reduced)
       token = token * 64 + (uint64_t)base->kind;
       if (base->u.array.bound == ARRAY_BOUND_CONSTANT)
         f = mixHash(f, base->u.array.size);
+      else if (base->u.array.bound == ARRAY_BOUND_ERROR)
+        f = mixHash(f, UINT64_MAX); // the bounds with an error, compatible with one another alone
       else
         wildcard = true;
       next = base->u.array.elem;
@@ -291,7 +300,7 @@ bool QualType_isSame(QualType a, QualType b) {
     return QualType_isSame(ta->u.atomic.value, tb->u.atomic.value);
   case TY_ARRAY:
     return ta->u.array.bound == tb->u.array.bound && ta->u.array.size == tb->u.array.size &&
-        ta->u.array.vlaOrigin == tb->u.array.vlaOrigin &&
+        ta->u.array.boundOrigin == tb->u.array.boundOrigin &&
         QualType_isSame(ta->u.array.elem, tb->u.array.elem);
   case TY_FUNCTION:
     if (ta->u.function.prototyped != tb->u.function.prototyped ||
@@ -309,35 +318,124 @@ bool QualType_isSame(QualType a, QualType b) {
   }
 }
 
-QualType TypeTable_commonAligned(TypeTable *tt, QualType a, QualType b) {
-  assert(QualType_isSame(a, b) && "not the same type");
-  QualType ca = QualType_canonical(a), cb = QualType_canonical(b);
-  if (QualType_equals(ca, cb))
-    return a;
-  const Type *ta = canonicalBase(ca).type, *tb = canonicalBase(cb).type;
-  QualType common = {ta, 0};
-  if (ta != tb) {
-    switch (ta->kind) {
-    case TY_POINTER:
-      common = TypeTable_pointer(
-          tt, TypeTable_commonAligned(tt, ta->u.pointer.pointee, tb->u.pointer.pointee));
-      break;
-    case TY_ATOMIC:
-      common =
-          TypeTable_atomic(tt, TypeTable_commonAligned(tt, ta->u.atomic.value, tb->u.atomic.value));
-      break;
-    case TY_ARRAY:
-      common.type = TypeTable_arrayForm(
-          tt, ta, TypeTable_commonAligned(tt, ta->u.array.elem, tb->u.array.elem));
-      break;
-    default:
-      break;
-    }
+/// \param t A type without its sugar at the top (see QualType_desugarTop()).
+/// \return the type of \p t with a TY_ALIGNED type looked through.
+static const Type *bareType(QualType t) {
+  return t.type->kind == TY_ALIGNED ? t.type->u.aligned.underlying : t.type;
+}
+
+/// The most types commonType() looks at the parts of in one call: function types whose parameters
+/// are pointers to function types would else take exponential time, and its recursion is as deep as
+/// the types nest. The parts past it are as the first type has them, the same types.
+#define COMMON_TYPE_LIMIT 1000
+
+/// TypeTable_commonType(), with what is left of its limit.
+///
+/// \param tt The table.
+/// \param a A type.
+/// \param b The same type.
+/// \param left How many types may still be made anew, of COMMON_TYPE_LIMIT.
+/// \return the type, with the qualifiers of the two.
+static QualType commonType(TypeTable *tt, QualType a, QualType b, unsigned *left);
+
+/// commonType() for two types that share no sugar at the top: the type made anew of the common
+/// types of their parts.
+///
+/// \param tt The table.
+/// \param a A type.
+/// \param b The same type.
+/// \param left As for commonType().
+/// \return the type, without qualifiers of its own.
+static QualType commonOfParts(TypeTable *tt, QualType a, QualType b, unsigned *left) {
+  const Type *bare = bareType(QualType_desugarTop(a));
+  if (bare == bareType(QualType_desugarTop(b)))
+    return (QualType){bare, 0};
+  switch (bare->kind) {
+  case TY_POINTER:
+    return TypeTable_pointer(
+        tt, commonType(tt, PointerType_pointeeAsWritten(a), PointerType_pointeeAsWritten(b), left));
+  case TY_BLOCK_POINTER:
+    return TypeTable_blockPointer(
+        tt,
+        commonType(
+            tt, BlockPointerType_pointeeAsWritten(a), BlockPointerType_pointeeAsWritten(b), left));
+  case TY_ATOMIC:
+    return TypeTable_atomic(
+        tt, commonType(tt, AtomicType_valueAsWritten(a), AtomicType_valueAsWritten(b), left));
+  case TY_ARRAY: {
+    QualType elem =
+        commonType(tt, ArrayType_elementAsWritten(a), ArrayType_elementAsWritten(b), left);
+    return (QualType){TypeTable_arrayForm(tt, bare, elem), 0};
   }
-  unsigned align = QualType_alignedAttr(ca);
-  if (align && align == QualType_alignedAttr(cb))
-    common.type = TypeTable_alignedType(tt, QualType_canonBase(common), align);
-  return QualType_withQuals(common, ca.quals);
+  case TY_FUNCTION: {
+    size_t count = bare->u.function.count;
+    QualType local[LOCAL_PARAMS];
+    QualType *params = count <= LOCAL_PARAMS ? local : xmalloc(count * sizeof(QualType));
+    // Without the qualifiers of the parameters themselves, which are no part of the function type.
+    for (size_t i = 0; i < count; ++i)
+      params[i] = commonType(
+          tt,
+          QualType_unqualified(FunctionType_paramAsWritten(a, i)),
+          QualType_unqualified(FunctionType_paramAsWritten(b, i)),
+          left);
+    QualType ret =
+        commonType(tt, FunctionType_returnAsWritten(a), FunctionType_returnAsWritten(b), left);
+    QualType result = TypeTable_function(
+        tt, ret, params, count, bare->u.function.variadic, bare->u.function.prototyped);
+    if (params != local)
+      free(params);
+    return result;
+  }
+  default:
+    assert(false && "the other types are unique");
+    return (QualType){bare, 0};
+  }
+}
+
+/// \param t A type.
+/// \return the number of names (see Type_isNamingSugar()) from \p t to the type they stand for.
+static size_t nameCount(const Type *t) {
+  size_t n = 0;
+  for (; Type_isNamingSugar(t); t = Type_namedType(t).type)
+    ++n;
+  return n;
+}
+
+/// \param a A type.
+/// \param b The same type.
+/// \return the first type that the typedef names of both lead to, NULL if there is none. Linear in
+///   their number: once they meet, they stay together.
+static const Type *commonName(const Type *a, const Type *b) {
+  size_t na = nameCount(a), nb = nameCount(b);
+  for (; na > nb; --na)
+    a = Type_namedType(a).type;
+  for (; nb > na; --nb)
+    b = Type_namedType(b).type;
+  for (; a != b; a = Type_namedType(a).type, b = Type_namedType(b).type) {
+    if (na-- == 0)
+      return NULL;
+  }
+  return a;
+}
+
+static QualType commonType(TypeTable *tt, QualType a, QualType b, unsigned *left) {
+  if (QualType_equals(a, b))
+    return a;
+  QualType common = {commonName(a.type, b.type), 0};
+  if (!common.type) {
+    if (*left == 0)
+      return a;
+    --*left;
+    common = commonOfParts(tt, a, b, left);
+  }
+  // Its own qualifiers are not written again.
+  return QualType_withQuals(common, QualType_elementQuals(a) & ~QualType_elementQuals(common));
+}
+
+QualType TypeTable_commonType(TypeTable *tt, QualType a, QualType b) {
+  assert(QualType_isSame(a, b) && "not the same type");
+  unsigned left = COMMON_TYPE_LIMIT;
+  return commonType(tt, a, b, &left);
 }
 
 /// A composite type, and which of the two types it was made from it is, alignment aside (see
@@ -362,13 +460,15 @@ static Composite composite(TypeTable *tt, QualType a, QualType b);
 /// \param bound The bound of an array.
 /// \return how strongly the bound decides the bound of a composite array type (C11 6.2.7p3):
 ///   a constant bound most, then a variable one or `[*]` alike (Clang 18 makes both a variable
-///   array type and keeps the preferred side of two), then an unknown one.
+///   array type and keeps the preferred side of two), then an unknown one. A bound with an error
+///   only ever meets another one: the preferred side.
 static unsigned boundRank(ArrayBound bound) {
   switch (bound) {
   case ARRAY_BOUND_CONSTANT:
     return 2;
   case ARRAY_BOUND_VARIABLE:
   case ARRAY_BOUND_STAR:
+  case ARRAY_BOUND_ERROR:
     return 1;
   case ARRAY_BOUND_UNKNOWN:
   default:
@@ -391,7 +491,7 @@ compositeArray(TypeTable *tt, const Type *a, const Type *b, QualType wholeA, Qua
   unsigned rankA = boundRank(a->u.array.bound);
   unsigned rankB = boundRank(b->u.array.bound);
   bool sameBound = a->u.array.bound == b->u.array.bound && a->u.array.size == b->u.array.size &&
-      a->u.array.vlaOrigin == b->u.array.vlaOrigin;
+      a->u.array.boundOrigin == b->u.array.boundOrigin;
   if (rankB >= rankA && elem.isB)
     return (Composite){wholeB, sameBound && elem.isA, true};
   if (rankA >= rankB && elem.isA)

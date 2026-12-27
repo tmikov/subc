@@ -103,6 +103,10 @@ typedef enum TypeKind {
   TY_ATOMIC,
   /// Canonical: a type with the alignment an `aligned` attribute on a typedef gave it.
   TY_ALIGNED,
+  /// The type of an expression whose error leaves none (Clang's `<dependent type>`): not
+  /// complete, without a size, compatible with itself alone. No diagnostic prints it and no
+  /// declaration has it.
+  TY_UNKNOWN,
   /// Sugar: a named alias.
   TY_TYPEDEF,
   /// Sugar: `__typeof__` of a type name, which Clang spells `typeof(T)`.
@@ -140,6 +144,12 @@ typedef enum ArrayBound {
   ARRAY_BOUND_STAR,
   /// T[e], e not an integer constant expression: a variable length array.
   ARRAY_BOUND_VARIABLE,
+  /// T[e], e an expression whose value an error leaves unknown; or T[], of an object whose
+  /// initializer list would give the bound but for an error in it, without a size expression. The
+  /// type stands for any array in what is checked after the error, and a declaration that has it
+  /// is one with an error of its own (see QualType_hasError()). It is complete, but has no
+  /// constant size.
+  ARRAY_BOUND_ERROR,
 } ArrayBound;
 
 /// The largest alignment in bytes an attribute may give (`aligned(N)`, `_Alignas(N)`, on a
@@ -187,6 +197,8 @@ typedef struct TypeTable {
   const struct Type *builtin_[TY_LDOUBLE + 1];
   /// The complex types made so far, indexed by the kind of their element; NULL for none yet.
   const struct Type *complex_[TY_LDOUBLE + 1];
+  /// The type of kind TY_UNKNOWN.
+  const struct Type *unknown_;
   /// The typedef __builtin_va_list; its type is NULL until it is first asked for.
   QualType vaList_;
   /// The typedefs __int128_t and __uint128_t; NULL types until first asked for.
@@ -235,6 +247,10 @@ void TypeTable_setSizeExprPrinter(TypeTable *tt, TypeSizeExprPrinter printer, vo
 QualType TypeTable_builtin(TypeTable *tt, TypeKind kind);
 
 /// \param tt The table (must not be NULL).
+/// \return the table's one type of kind TY_UNKNOWN.
+QualType TypeTable_unknown(TypeTable *tt);
+
+/// \param tt The table (must not be NULL).
 /// \param elementKind A real floating kind, or (GNU) an integer kind other than TY_BOOL.
 /// \return the complex type of that element type, unqualified.
 QualType TypeTable_complex(TypeTable *tt, TypeKind elementKind);
@@ -251,15 +267,16 @@ QualType TypeTable_blockPointer(TypeTable *tt, QualType pointee);
 
 /// An array type. A constant, unknown or star bound array is unique like every other type. A
 /// variable length array is not: each call with ARRAY_BOUND_VARIABLE makes a new type holding
-/// \p sizeExpr, and two such types are never the same type. The qualifiers of \p elem stay on
-/// the element.
+/// \p sizeExpr, and two such types are never the same type. Nor is an array whose bound has an
+/// error, ARRAY_BOUND_ERROR, for the same reason. The qualifiers of \p elem stay on the element.
 ///
 /// \param tt The table (must not be NULL).
 /// \param elem The element type, a complete object type; its sugar and qualifiers are kept.
 /// \param bound The kind of bound.
 /// \param size The number of elements of an ARRAY_BOUND_CONSTANT array; ignored for the others.
 /// \param sizeExpr An opaque pointer the caller owns (its expression for the bound) for
-///   ARRAY_BOUND_VARIABLE; ignored for the others.
+///   ARRAY_BOUND_VARIABLE and ARRAY_BOUND_ERROR, NULL for an ARRAY_BOUND_ERROR array whose bound
+///   is not written; ignored for the others.
 /// \return the array type, unqualified.
 QualType TypeTable_array(
     TypeTable *tt,
@@ -382,6 +399,32 @@ QualType TypeTable_function(
     size_t count,
     bool variadic,
     bool prototyped);
+
+/// What an error in the way a type is written leaves of it, as Clang has it; the stronger last, and
+/// a type has the strongest of what it is made of (see QualType_error()).
+typedef enum TypeError {
+  /// No error is in it.
+  TYPE_ERROR_NONE,
+  /// An error is in an expression it is written with, whose type and value are known all the same
+  /// (Clang's `contains-errors`). Neither a typedef of the type nor its canonical type has it.
+  TYPE_ERROR_CONTAINED,
+  /// Something of it is not known, as a bound (Clang's `dependent`): nothing of such a type is
+  /// checked. A typedef of the type has it only if its canonical type has.
+  TYPE_ERROR_WRITTEN,
+  /// The type itself is not known: a typedef has it too.
+  TYPE_ERROR_LASTING,
+} TypeError;
+
+/// The type \p t with an error that it does not show: the type of a parameter written as an array
+/// with an error in its bound (`int a[undeclared]`), a pointer; that of a `__typeof__` of an
+/// expression with an error, or `int` if the expression has none. It is sugar, of which diagnostics
+/// show nothing: the canonical type is that of \p t.
+///
+/// \param tt The table (must not be NULL).
+/// \param t A type.
+/// \param error The error, not TYPE_ERROR_NONE.
+/// \return the type.
+QualType TypeTable_withError(TypeTable *tt, QualType t, TypeError error);
 
 /// The type a parameter declared with type \p t has in its own declaration (C11 6.7.6.3p7-8,
 /// as Clang's AST gives it): an array becomes a pointer to its element (the element's sugar
@@ -639,16 +682,17 @@ bool QualType_compatibilityHashes(QualType t, uint64_t *full, uint64_t *reduced)
 /// \return the composite type.
 QualType TypeTable_composite(TypeTable *tt, QualType a, QualType b);
 
-/// The type of a conditional operator whose operands have the same type (see QualType_isSame()), as
-/// Clang 18 has it: with the alignment `aligned` typedefs gave its parts only where both types have
-/// it. After `typedef int A __attribute__((aligned(2)));` that of `A *` and `int *` is `int *`.
-/// Under a function type, those of \p a stay.
+/// The type an operator gives two operands of the same type (see QualType_isSame()), as Clang 18
+/// has it (its getCommonSugaredType()): the one spelled with what the spellings of both have in
+/// common, at every depth. After `typedef int T; typedef T U;` that of `U *` and `T *` is `T *`,
+/// that of `T *` and `int *` is `int *`, that of `T (*)(U)` and `T (*)(int)` is `T (*)(int)`. So it
+/// has the alignment of an `aligned` typedef only if both types are named with that typedef.
 ///
 /// \param tt The table (must not be NULL).
 /// \param a A type.
 /// \param b The same type.
-/// \return \p a if the two have the same alignments, else a type without typedef names.
-QualType TypeTable_commonAligned(TypeTable *tt, QualType a, QualType b);
+/// \return the type, with the qualifiers of the two.
+QualType TypeTable_commonType(TypeTable *tt, QualType a, QualType b);
 
 /// What the assignment conversion (initialization, assignment, argument passing, return) of a
 /// value to a type makes of a block pointer on either side, as Clang 18 decides it in C
@@ -861,6 +905,20 @@ bool QualType_isTooLarge(QualType t);
 ///   the chain of pointers and arrays, the question costs the same.
 bool QualType_isVariablyModified(QualType t);
 
+/// \param t A type.
+/// \return whether an error leaves something of it unknown: it is an array whose bound has an error
+///   (ARRAY_BOUND_ERROR), a type made so by TypeTable_withError(), or made of one: a pointer to it,
+///   an array of it, its atomic type, a function with a prototype that returns it or has a
+///   parameter of it, at any depth (without one, the function type has TYPE_ERROR_CONTAINED). Known
+///   when the type is made, as QualType_isVariablyModified() is. The canonical type has only the
+///   errors of arrays, and a typedef those and the lasting ones.
+bool QualType_hasError(QualType t);
+
+/// \param t A type.
+/// \return the error in it, the strongest of what it is made of; TYPE_ERROR_WRITTEN and what is
+///   stronger is what QualType_hasError() tells.
+TypeError QualType_error(QualType t);
+
 /// \param t A complete object type of constant size (see QualType_hasConstantSize()), not too
 ///   large (see QualType_isTooLarge()).
 /// \return its size in bytes, below TYPE_SIZE_LIMIT. That of an array is rounded up to its
@@ -939,7 +997,8 @@ ArrayBound ArrayType_bound(QualType t);
 uint64_t ArrayType_size(QualType t);
 
 /// \param t A type whose canonical type is an array type (a TY_ALIGNED one looked through).
-/// \return the size expression of an ARRAY_BOUND_VARIABLE array; NULL for the other bounds.
+/// \return the size expression of an ARRAY_BOUND_VARIABLE or ARRAY_BOUND_ERROR array, NULL if the
+///   latter's bound is not written; NULL for the other bounds.
 const void *ArrayType_sizeExpr(QualType t);
 
 /// \param t A type whose canonical type is a function type.
@@ -1020,6 +1079,11 @@ void TagType_setDecl(QualType t, struct Decl *decl);
 /// \return the type the typedef stands for, as given to TypeTable_typedef(), its sugar and
 ///   qualifiers kept, without the qualifiers of \p t itself.
 QualType TypedefType_underlying(QualType t);
+
+/// \param t A type.
+/// \return whether it is written as a typedef name or a `__typeof__`, and not as what it stands
+/// for.
+bool QualType_isNamed(QualType t);
 
 /// Complete an enumeration made by TypeTable_newEnum() with the values of its constants: set
 /// its compatible integer type, size and alignment, and give back the type and value of each

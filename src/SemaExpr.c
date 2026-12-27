@@ -75,6 +75,9 @@ bool Sema_setEvaluated(Sema *s, bool evaluated) {
 // ---------------------------------------------------------------------------------------------
 // Flags of nodes
 
+/// The marks that an operand without a known type leaves an expression of a written type.
+#define CHECKED_ERROR_MARKS (EXPR_FLAG_VALUE_UNKNOWN | EXPR_FLAG_HAS_ERROR)
+
 /// \param e A node whose children are complete.
 /// \return whether its value is known to be 0 or 1 (see EXPR_FLAG_BOOLEAN).
 static bool isBooleanValued(const Expr *e) {
@@ -123,6 +126,9 @@ static bool isBooleanValued(const Expr *e) {
 /// \param e A node whose children are complete.
 /// \return whether an unused value of it draws no warning (see EXPR_FLAG_UNUSED_QUIET).
 static bool isUnusedQuiet(const Expr *e) {
+  // Clang says nothing of a recovery expression, also of one whose type is known.
+  if (e->kind == EXPR_RECOVERY)
+    return true;
   // A volatile object is read; a `volatile void` lvalue is not converted to a value, and Clang
   // says so (see Sema_warnUnusedLeft()).
   if (e->category == VALUE_LVALUE && (QualType_quals(e->type) & QUAL_VOLATILE) &&
@@ -134,8 +140,9 @@ static bool isUnusedQuiet(const Expr *e) {
   case EXPR_IMPLICIT_CAST:
     return Expr_hasFlag(e->u.cast.operand, EXPR_FLAG_UNUSED_QUIET);
   case EXPR_CAST:
-    // A cast to void says that the value is discarded.
-    return e->u.cast.castKind == CAST_TO_VOID;
+    // A cast to void says that the value is discarded; nothing is said of one that is not checked.
+    return e->u.cast.castKind == CAST_TO_VOID ||
+        Expr_hasFlag(e->u.cast.operand, EXPR_FLAG_VALUE_UNKNOWN);
   case EXPR_UNARY:
     switch (e->u.unary.op) {
     case EXPR_OP_PRE_INC:
@@ -380,10 +387,158 @@ static bool isNotIce(const Expr *e) {
   return result || !QualType_isIntegerType(e->type);
 }
 
+/// \param d An object, a function or a parameter.
+/// \return the marks of a reference to it whose type has no error: an object whose initializer
+///   has one contains it.
+static unsigned declMarks(const Decl *d) {
+  if (d->kind != DECL_VAR)
+    return 0;
+  const Decl *def = Decl_defs(d)->lastValid;
+  return def && def->initHasError ? EXPR_FLAG_HAS_ERROR : 0;
+}
+
+/// \param e The operand of `_Alignof`, parentheses ignored.
+/// \return the marks the alignment written on what it names gives the operator, if it names a
+///   declaration or a member.
+static unsigned alignMarks(const Expr *e) {
+  const Decl *d = NULL;
+  if (e->kind == EXPR_DECL_REF)
+    d = e->u.declRef.decl;
+  else if (e->kind == EXPR_MEMBER)
+    d = RecordType_member(e->u.member.record, e->u.member.memberIndex)->decl;
+  if (!d || !d->alignHasError)
+    return 0;
+  return d->alignUnknown ? CHECKED_ERROR_MARKS : EXPR_FLAG_HAS_ERROR;
+}
+
+/// The three marks of an expression with an error, as Clang's computeDependence() functions
+/// have them: an operator takes the marks of its operands, but that
+/// - a construct whose type is written (a cast, `__builtin_va_arg`, `__builtin_offsetof`, a
+///   compound literal) is checked by that type, and so is an implicit conversion, made only of an
+///   operand that shows a type;
+/// - `sizeof` and `_Alignof` have a value unless the type of their operand is not known;
+/// - `_Generic` and `__builtin_choose_expr` have the type and the value of the expression they
+///   select, unless what selects it is not known.
+///
+/// \param e A node whose children are complete.
+/// \return its EXPR_FLAG_UNCHECKED, EXPR_FLAG_VALUE_UNKNOWN and EXPR_FLAG_HAS_ERROR.
+static unsigned errorMarks(const Expr *e) {
+  // Whatever made it, an expression of a type with an error in it depends on the error.
+  // An unresolved reference shows the type of one of its set.
+  if (QualType_hasError(e->type) && !Sema_overloadPlaceholder(e))
+    return EXPR_ERROR_MARKS;
+  switch (e->kind) {
+  case EXPR_INT_LITERAL:
+  case EXPR_FLOAT_LITERAL:
+  case EXPR_CHAR_LITERAL:
+  case EXPR_OVERLOAD_REF:
+  case EXPR_STRING_LITERAL:
+  case EXPR_PREDEFINED:
+    return 0;
+  case EXPR_ENUM_CONST:
+    // Without a type, a constant with an error in the enumeration being defined.
+    return QualType_kind(e->type) == TY_UNKNOWN ? EXPR_ERROR_MARKS : 0;
+  case EXPR_DECL_REF:
+    return declMarks(e->u.declRef.decl);
+  case EXPR_TYPES_COMPATIBLE:
+    return QualType_hasError(e->u.typesCompatible.a) || QualType_hasError(e->u.typesCompatible.b)
+        ? CHECKED_ERROR_MARKS
+        : 0;
+  case EXPR_PAREN:
+    return e->u.paren.sub->flags & EXPR_ERROR_MARKS;
+  case EXPR_UNARY:
+    return e->u.unary.operand->flags & EXPR_ERROR_MARKS;
+  case EXPR_BINARY:
+    return (e->u.binary.lhs->flags | e->u.binary.rhs->flags) & EXPR_ERROR_MARKS;
+  case EXPR_ASSIGN:
+    return (e->u.assign.lhs->flags | e->u.assign.rhs->flags) & EXPR_ERROR_MARKS;
+  case EXPR_SUBSCRIPT:
+    return (e->u.subscript.lhs->flags | e->u.subscript.rhs->flags) & EXPR_ERROR_MARKS;
+  case EXPR_MEMBER:
+    return e->u.member.base->flags & EXPR_ERROR_MARKS;
+  case EXPR_TRANSPARENT_UNION:
+    return e->u.unionArg.operand->flags & EXPR_ERROR_MARKS;
+  case EXPR_CONDITIONAL: {
+    unsigned flags = e->u.conditional.cond->flags | e->u.conditional.rhs->flags;
+    if (e->u.conditional.lhs)
+      flags |= e->u.conditional.lhs->flags;
+    return flags & EXPR_ERROR_MARKS;
+  }
+  case EXPR_CALL: {
+    unsigned flags = e->u.call.callee->flags;
+    for (unsigned i = 0; i < e->u.call.argCount; ++i)
+      flags |= e->u.call.args[i]->flags;
+    return flags & EXPR_ERROR_MARKS;
+  }
+  case EXPR_IMPLICIT_CAST:
+  case EXPR_CAST:
+    return e->u.cast.operand->flags & CHECKED_ERROR_MARKS;
+  case EXPR_VA_ARG:
+    return e->u.vaArg.list->flags & CHECKED_ERROR_MARKS;
+  case EXPR_OFFSETOF: {
+    unsigned flags = QualType_hasError(e->u.offsetOf.type) ? CHECKED_ERROR_MARKS : 0;
+    for (unsigned i = 0; i < e->u.offsetOf.count; ++i) {
+      if (e->u.offsetOf.comps[i].kind == OFFSETOF_ARRAY)
+        flags |= e->u.offsetOf.comps[i].index->flags;
+    }
+    return flags & CHECKED_ERROR_MARKS;
+  }
+  case EXPR_SIZEOF:
+  case EXPR_ALIGNOF: {
+    const Expr *arg = e->u.trait.argExpr;
+    if (!arg)
+      return QualType_hasError(e->u.trait.argType) ? CHECKED_ERROR_MARKS : 0;
+    if (Expr_isUnchecked(arg))
+      return CHECKED_ERROR_MARKS;
+    unsigned flags = arg->flags & EXPR_FLAG_HAS_ERROR;
+    return e->kind == EXPR_ALIGNOF ? flags | alignMarks(Expr_ignoreParens(arg)) : flags;
+  }
+  case EXPR_GENERIC: {
+    // The node over a control that is not checked shows no type.
+    if (QualType_kind(e->type) == TY_UNKNOWN)
+      return EXPR_ERROR_MARKS;
+    const Expr *control = e->u.generic.control;
+    unsigned flags = control ? control->flags : 0;
+    for (unsigned i = 0; i < e->u.generic.assocCount; ++i)
+      flags |= e->u.generic.assocs[i].expr->flags;
+    return (flags & EXPR_FLAG_HAS_ERROR) |
+        (e->u.generic.assocs[e->u.generic.selected].expr->flags & EXPR_ERROR_MARKS);
+  }
+  case EXPR_CHOOSE: {
+    const Expr *cond = e->u.choose.cond;
+    if (Expr_hasFlag(cond, EXPR_FLAG_VALUE_UNKNOWN))
+      return EXPR_ERROR_MARKS;
+    unsigned flags = cond->flags | e->u.choose.lhs->flags | e->u.choose.rhs->flags;
+    const Expr *chosen = e->u.choose.chooseLhs ? e->u.choose.lhs : e->u.choose.rhs;
+    return (flags & EXPR_FLAG_HAS_ERROR) | (chosen->flags & EXPR_ERROR_MARKS);
+  }
+  case EXPR_COMPOUND_LITERAL: {
+    // A list that is not checked does not complete an array of unknown bound.
+    unsigned marks = e->u.compound.syntax->errorMarks;
+    bool unknownBound =
+        QualType_kind(e->type) == TY_ARRAY && ArrayType_bound(e->type) == ARRAY_BOUND_UNKNOWN;
+    return unknownBound ? marks : marks & CHECKED_ERROR_MARKS;
+  }
+  case EXPR_RECOVERY: {
+    // Also one of a known type depends on an operand that is not checked.
+    if (QualType_kind(e->type) == TY_UNKNOWN)
+      return EXPR_ERROR_MARKS;
+    unsigned flags = CHECKED_ERROR_MARKS;
+    for (size_t i = 0; i < e->u.recovery.count; ++i)
+      flags |= e->u.recovery.subs[i]->flags;
+    return flags & EXPR_ERROR_MARKS;
+  }
+  }
+  assert(false && "unknown expression kind");
+  return 0;
+}
+
 Expr *Sema_finishExpr(Expr *e) {
-  e->flags = (unsigned char)((isBooleanValued(e) ? EXPR_FLAG_BOOLEAN : 0) |
+  unsigned marks = errorMarks(e);
+  bool never = (marks & EXPR_FLAG_VALUE_UNKNOWN) || isNeverConstant(e);
+  e->flags = (unsigned char)(marks | (isBooleanValued(e) ? EXPR_FLAG_BOOLEAN : 0) |
                              (isUnusedQuiet(e) ? EXPR_FLAG_UNUSED_QUIET : 0) |
-                             (isNeverConstant(e) ? EXPR_FLAG_NEVER_CONSTANT : 0) |
+                             (never ? EXPR_FLAG_NEVER_CONSTANT : 0) |
                              (isNotIce(e) ? EXPR_FLAG_NOT_ICE : 0));
   return e;
 }
@@ -464,6 +619,8 @@ static QualType charLiteralType(Sema *s, LiteralEncoding encoding) {
 }
 
 Expr *Sema_actOnLiteral(Sema *s, const CToken *tok) {
+  if (tok->flags & CTOKEN_FLAG_UNUSABLE)
+    return NULL;
   TypeTable *tt = s->types;
   Expr *e;
   switch (tok->kind) {
@@ -533,9 +690,19 @@ Expr *Sema_actOnParen(Sema *s, Expr *sub, SMRange range) {
   return finish(e);
 }
 
+Expr *Sema_actOnParenList(Sema *s, Expr *const *items, size_t count, SMRange range) {
+  Expr *e = items[0];
+  for (size_t i = 1; i < count; ++i) {
+    e = Sema_actOnBinary(s, EXPR_OP_COMMA, range.start, e, items[i]);
+    if (e->kind == EXPR_RECOVERY)
+      return NULL;
+  }
+  return Sema_actOnParen(s, e, range);
+}
+
 Expr *Sema_convertToBool(Sema *s, Expr *e) {
   QualType b = builtin(s, TY_BOOL);
-  if (QualType_isSame(e->type, b))
+  if (Expr_isUnchecked(e) || QualType_isSame(e->type, b))
     return e;
   CastKind kind = Sema_prepareScalarCast(s, &e, b);
   return Sema_implicitCast(s, e, b, kind);
@@ -544,23 +711,31 @@ Expr *Sema_convertToBool(Sema *s, Expr *e) {
 // ---------------------------------------------------------------------------------------------
 // Unary operators
 
-Expr *Sema_actOnUnary(Sema *s, ExprOp op, SMLoc opLoc, Expr *operand, bool addressOfOperand) {
-  if (!operand)
-    return NULL;
-  QualType type;
+/// \param e An operand.
+/// \return whether it shows no type to check, because of an error.
+static bool isUnknown(const Expr *e) {
+  return Sema_typeHasError(e->type);
+}
+
+/// Sema_actOnUnary() but for `++` and `--`.
+///
+/// \param s The state.
+/// \param op The operator.
+/// \param opLoc Where it is.
+/// \param operand The operand.
+/// \param addressOfOperand See Sema_actOnUnary().
+/// \return the node, or NULL after an error.
+static Expr *checkedUnary(Sema *s, ExprOp op, SMLoc opLoc, Expr *operand, bool addressOfOperand) {
   ValueCategory category = VALUE_RVALUE;
   switch (op) {
   case EXPR_OP_ADDR:
     return Sema_actOnAddressOf(s, opLoc, operand);
   case EXPR_OP_DEREF:
     return Sema_actOnDeref(s, opLoc, operand, addressOfOperand);
-  case EXPR_OP_PRE_INC:
-  case EXPR_OP_PRE_DEC:
-    return Sema_actOnIncDec(s, op, (SMRange){opLoc, opLoc}, operand);
   case EXPR_OP_PLUS:
   case EXPR_OP_MINUS:
     operand = Sema_usualUnaryConversion(s, operand);
-    if (operand && !QualType_isArithmeticType(operand->type)) {
+    if (operand && !isUnknown(operand) && !QualType_isArithmeticType(operand->type)) {
       Sema_error(s, opLoc, "invalid argument type %T to unary expression", operand->type);
       return NULL;
     }
@@ -575,14 +750,14 @@ Expr *Sema_actOnUnary(Sema *s, ExprOp op, SMLoc opLoc, Expr *operand, bool addre
           WARN_COMPLEX_EXTENSION,
           "ISO C does not support '~' for complex conjugation of %T",
           operand->type);
-    } else if (operand && !QualType_isIntegerType(operand->type)) {
+    } else if (operand && !isUnknown(operand) && !QualType_isIntegerType(operand->type)) {
       Sema_error(s, opLoc, "invalid argument type %T to unary expression", operand->type);
       return NULL;
     }
     break;
   case EXPR_OP_LNOT:
     operand = Sema_defaultConversion(s, operand);
-    if (operand && !Sema_isScalarType(operand->type)) {
+    if (operand && !isUnknown(operand) && !Sema_isScalarType(operand->type)) {
       Sema_error(s, opLoc, "invalid argument type %T to unary expression", operand->type);
       return NULL;
     }
@@ -597,7 +772,7 @@ Expr *Sema_actOnUnary(Sema *s, ExprOp op, SMLoc opLoc, Expr *operand, bool addre
   if (!operand)
     return NULL;
   Sema_checkArrayAccess(s, operand);
-  type = op == EXPR_OP_LNOT ? builtin(s, TY_INT) : operand->type;
+  QualType type = op == EXPR_OP_LNOT && !isUnknown(operand) ? builtin(s, TY_INT) : operand->type;
   SMRange range = {opLoc, operand->range.end};
   Expr *e = Expr_create(s->alloc, EXPR_UNARY, type, range, opLoc);
   e->category = category;
@@ -606,18 +781,31 @@ Expr *Sema_actOnUnary(Sema *s, ExprOp op, SMLoc opLoc, Expr *operand, bool addre
   return finish(e);
 }
 
+Expr *Sema_actOnUnary(Sema *s, ExprOp op, SMLoc opLoc, Expr *operand, bool addressOfOperand) {
+  if (op == EXPR_OP_PRE_INC || op == EXPR_OP_PRE_DEC)
+    return Sema_actOnIncDec(s, op, (SMRange){opLoc, opLoc}, operand);
+  if (!operand)
+    return NULL;
+  Expr *e = checkedUnary(s, op, opLoc, operand, addressOfOperand);
+  if (e)
+    return e;
+  return Sema_recoveryExpr(s, (SMRange){opLoc, operand->range.end}, opLoc, &operand, 1);
+}
+
 // ---------------------------------------------------------------------------------------------
 // sizeof and _Alignof
 
 /// \param spelling The keyword of the operator.
-/// \return its name in Clang's diagnostics: `sizeof`, `alignof` for `_Alignof`, `__alignof` for
-///   the GNU spellings.
+/// \return its name in Clang's diagnostics: `sizeof`, `alignof` for `_Alignof`, `_Alignas` for the
+///   type name of that specifier, `__alignof` for the GNU spellings.
 static const char *traitName(Keyword spelling) {
   switch (spelling) {
   case KW_sizeof:
     return "sizeof";
   case KW__Alignof:
     return "alignof";
+  case KW__Alignas:
+    return "_Alignas";
   default:
     return "__alignof";
   }
@@ -644,10 +832,13 @@ static bool checkTraitOperand(Sema *s, Keyword spelling, SMLoc loc, QualType t) 
         k == TY_VOID ? "void" : "function");
     return true;
   }
+  // The alignment of an array is that of its elements (C11 6.5.3.4p3), which are complete: it needs
+  // no bound.
+  if (spelling != KW_sizeof && k == TY_ARRAY)
+    return true;
   if (!QualType_isComplete(t)) {
-    Sema_error(
-        s, loc, "invalid application of '%s' to an incomplete type %T", traitName(spelling), t);
-    Sema_noteIncompleteType(s, t);
+    Sema_errorIncomplete(
+        s, loc, t, "invalid application of '%s' to an incomplete type %T", traitName(spelling), t);
     return false;
   }
   return true;
@@ -747,12 +938,35 @@ Expr *Sema_actOnTraitType(Sema *s, Keyword spelling, SMLoc kwLoc, QualType type,
   return finish(e);
 }
 
+/// Make the node of `sizeof` or `_Alignof` of an expression.
+///
+/// \param s The state.
+/// \param spelling The keyword of the operator.
+/// \param kwLoc Where it is.
+/// \param operand The operand, checked, or unchecked (see Expr_isUnchecked()).
+/// \return the node.
+static Expr *traitOfExpr(Sema *s, Keyword spelling, SMLoc kwLoc, Expr *operand) {
+  SMRange range = {kwLoc, operand->range.end};
+  Expr *e = Expr_create(s->alloc, traitKind(spelling), sizeType(s), range, kwLoc);
+  e->u.trait.spelling = spelling;
+  e->u.trait.isType = false;
+  e->u.trait.argType = operand->type;
+  e->u.trait.argExpr = operand;
+  if (spelling != KW_sizeof && !Expr_isUnchecked(operand))
+    e->u.trait.declAlign = declAlignment(operand);
+  return finish(e);
+}
+
 Expr *Sema_actOnTraitExpr(Sema *s, Keyword spelling, SMLoc kwLoc, Expr *operand) {
   if (spelling == KW__Alignof) {
     SourceMgr_reportWarning(
         s->sm, kwLoc, WARN_ALIGNOF_EXPR, "'_Alignof' applied to an expression is a GNU extension");
   }
-  if (!operand || !Sema_checkUnevaluatedOperand(s, operand))
+  if (!operand)
+    return NULL;
+  if (Expr_isUnchecked(operand))
+    return traitOfExpr(s, spelling, kwLoc, operand);
+  if (!Sema_checkUnevaluatedOperand(s, operand))
     return NULL;
   if (Expr_refersToBitField(operand)) {
     SourceMgr_reportError(
@@ -762,18 +976,11 @@ Expr *Sema_actOnTraitExpr(Sema *s, Keyword spelling, SMLoc kwLoc, Expr *operand)
         traitName(spelling));
     return NULL;
   }
-  Sema_warnUnevaluatedSideEffects(s, operand);
+  if (!Expr_hasFlag(operand, EXPR_FLAG_VALUE_UNKNOWN))
+    Sema_warnUnevaluatedSideEffects(s, operand);
   if (!checkTraitOperand(s, spelling, operand->range.start, operand->type))
     return NULL;
   if (spelling == KW_sizeof)
     warnSizeofArrayDecay(s, operand);
-  SMRange range = {kwLoc, operand->range.end};
-  Expr *e = Expr_create(s->alloc, traitKind(spelling), sizeType(s), range, kwLoc);
-  e->u.trait.spelling = spelling;
-  e->u.trait.isType = false;
-  e->u.trait.argType = operand->type;
-  e->u.trait.argExpr = operand;
-  if (spelling != KW_sizeof)
-    e->u.trait.declAlign = declAlignment(operand);
-  return finish(e);
+  return traitOfExpr(s, spelling, kwLoc, operand);
 }

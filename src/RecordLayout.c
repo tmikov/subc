@@ -325,6 +325,17 @@ static uint64_t placeMember(RecordLayout *l, const RecordMember *m) {
   return offset;
 }
 
+/// \param members The members of a structure or union.
+/// \param count Their number.
+/// \return whether one holds a value.
+static bool anyHoldsValue(const RecordMember *members, size_t count) {
+  for (size_t i = 0; i < count; ++i) {
+    if (!RecordMember_isUnnamedBitField(&members[i]) && QualType_holdsValue(members[i].type))
+      return true;
+  }
+  return false;
+}
+
 void TypeTable_completeRecord(
     TypeTable *tt,
     QualType record,
@@ -373,6 +384,7 @@ void TypeTable_completeRecord(
   rec->size = size;
   rec->align = align;
   rec->u.tag.packed = attrs->packed;
+  rec->u.tag.holdsValue = anyHoldsValue(copy, count);
   rec->u.tag.members = copy;
   rec->u.tag.bitOffsets = offsets;
   rec->u.tag.memberCount = count;
@@ -396,6 +408,7 @@ void TypeTable_completeInvalidRecord(
   }
   rec->size = 1;
   rec->align = 1;
+  rec->u.tag.holdsValue = anyHoldsValue(copy, count);
   rec->u.tag.members = copy;
   rec->u.tag.bitOffsets = offsets;
   rec->u.tag.memberCount = count;
@@ -434,6 +447,19 @@ bool RecordType_isPacked(QualType t) {
 bool RecordType_isTransparentUnion(QualType t) {
   const Type *c = QualType_canonBase(t);
   return c->kind == TY_UNION && c->u.tag.transparent;
+}
+
+bool QualType_holdsValue(QualType t) {
+  for (; QualType_kind(t) == TY_ARRAY; t = ArrayType_element(t)) {
+    if (ArrayType_bound(t) != ARRAY_BOUND_CONSTANT || !ArrayType_size(t))
+      return false;
+  }
+  t = QualType_valueType(t);
+  TypeKind k = QualType_kind(t);
+  if (k != TY_STRUCT && k != TY_UNION)
+    return true;
+  const Type *r = canonRecordIfComplete(t);
+  return r && r->u.tag.holdsValue;
 }
 
 size_t RecordType_memberCount(QualType t) {

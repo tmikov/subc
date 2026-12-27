@@ -107,9 +107,19 @@ static const Expr *offsetOfIndex(const Expr *e, unsigned i) {
   }
 }
 
+/// \param e A binary operator.
+/// \return whether its right operand is evaluated first, as in Clang: that of a comparison of real
+///   floating values.
+static bool evaluatesRightFirst(const Expr *e) {
+  return ExprOp_isComparison(e->u.binary.op) &&
+      QualType_isRealFloatingType(e->u.binary.lhs->type) &&
+      QualType_isRealFloatingType(e->u.binary.rhs->type);
+}
+
 /// \param e A node.
 /// \param i The index of one of its children (see childCount()): of a conditional, the
-///   condition, the second operand unless it is GNU `a ?: b`, then the third.
+///   condition, the second operand unless it is GNU `a ?: b`, then the third; of a binary operator,
+///   the operand evaluated first, then the other (see evaluatesRightFirst()).
 /// \return the child.
 static const Expr *childAt(const Expr *e, unsigned i) {
   switch (e->kind) {
@@ -121,7 +131,7 @@ static const Expr *childAt(const Expr *e, unsigned i) {
   case EXPR_IMPLICIT_CAST:
     return e->u.cast.operand;
   case EXPR_BINARY:
-    return i == 0 ? e->u.binary.lhs : e->u.binary.rhs;
+    return (i == 0) != evaluatesRightFirst(e) ? e->u.binary.lhs : e->u.binary.rhs;
   case EXPR_SUBSCRIPT:
     return i == 0 ? e->u.subscript.lhs : e->u.subscript.rhs;
   case EXPR_MEMBER:
@@ -226,6 +236,11 @@ void SemaConst_record(
 void SemaConst_recordFailure(Evaluation *ev, bool evaluated, SMLoc loc) {
   if (!evaluated)
     return;
+  if (!loc && ev->state.problem != CONST_PROBLEM_NONE) {
+    // The problem found before is all there is to say.
+    ev->state.failed = true;
+    return;
+  }
   bool failedBefore = ev->state.failed;
   ConstEvalState_recordFailure(&ev->state);
   if (!failedBefore)
@@ -369,7 +384,8 @@ static void logicalValue(
 static void
 binaryNode(Evaluation *ev, const Expr *e, bool evaluated, const NodeResult *kids, NodeResult *r) {
   ExprOp op = e->u.binary.op;
-  const NodeResult *a = &kids[0], *b = &kids[1];
+  bool swapped = evaluatesRightFirst(e);
+  const NodeResult *a = &kids[swapped], *b = &kids[!swapped];
   r->ice = binaryIce(ev->s, op, a, b);
   if (op == EXPR_OP_LAND || op == EXPR_OP_LOR) {
     logicalValue(ev, e, evaluated, a, b, r);
@@ -693,6 +709,12 @@ offsetOfNode(Evaluation *ev, const Expr *e, bool evaluated, const NodeResult *ki
   for (unsigned i = 0; i < e->u.offsetOf.count; ++i) {
     const OffsetOfComponent *c = &e->u.offsetOf.comps[i];
     if (c->kind == OFFSETOF_FIELD) {
+      // As in Clang, a record with an error in it has no offsets.
+      if (RecordType_isInvalid(c->record)) {
+        SemaConst_noValue(r);
+        SemaConst_recordFailure(ev, evaluated, NULL);
+        return;
+      }
       uint64_t bits = RecordType_memberBitOffset(c->record, c->memberIndex);
       offset = Int128_add(offset, Int128_fromU64(bits / 8));
       cur = RecordType_member(c->record, c->memberIndex)->type;
@@ -804,7 +826,8 @@ nodeResult(Evaluation *ev, const Expr *e, bool evaluated, const NodeResult *kids
   case EXPR_ASSIGN:
   case EXPR_VA_ARG:
   case EXPR_TRANSPARENT_UNION:
-    // An assignment, a union, or an unresolved reference: not a constant.
+  case EXPR_RECOVERY:
+    // An assignment, a union, an unresolved reference, or an error: not a constant.
     r->ice = ICE_NO;
     r->hasValue = false;
     SemaConst_recordFailure(ev, evaluated, e->loc);
@@ -874,13 +897,20 @@ static void evaluateTree(Evaluation *ev, const Expr *root, NodeResult *out) {
 }
 
 void SemaConst_evaluateAddress(Evaluation *ev, const Expr *lvalue, NodeResult *out) {
-  assert(lvalue->category == VALUE_LVALUE && "an lvalue");
+  assert(
+      (lvalue->category == VALUE_LVALUE ||
+       SemaConst_isAggregate(QualType_valueType(lvalue->type))) &&
+      "an lvalue, or a value of a structure, union or array type");
   evaluateTree(ev, lvalue, out);
 }
 
 void SemaConst_evaluate(Evaluation *ev, const Expr *root, NodeResult *out) {
   evaluateTree(ev, root, out);
-  if (root->category == VALUE_LVALUE) {
+  // Of a member of a value too, the address is what the evaluation gives (see
+  // SemaConst_lvalueNode()).
+  if (root->category == VALUE_LVALUE ||
+      (out->hasValue && out->value.kind == CONST_VALUE_ADDRESS &&
+       SemaConst_isAggregate(QualType_valueType(root->type)))) {
     // The value of the object, as the context converts it.
     IceKind ice = out->ice;
     SemaConst_readLvalue(ev, root, true, out);
