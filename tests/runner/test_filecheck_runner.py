@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """
 test_filecheck_runner.py - tests of utils/run-filecheck-tests.py: what happens to the processes
-of a test that is stopped.
+of a test that is stopped, and to a test whose subc ends as it never should.
 
-Each case runs the runner on tests of its own, in a temporary directory, whose RUN lines start
-processes that would sleep for minutes and write their process ids to files.
+Each case runs the runner on tests of its own, in a temporary directory. The RUN lines start
+processes that would sleep for minutes and write their process ids to files, or a fake subc, a
+shell script that ends as its first argument says.
 
 Usage: test_filecheck_runner.py [PATTERN]   (runs the cases whose names contain PATTERN)
 """
@@ -34,6 +35,33 @@ SLEEP = ("// RUN: sh -c 'echo $$ > %S/{name}.1.tmp; mv %S/{name}.1.tmp %S/{name}
 LEFT = ("// RUN: echo $$ > %S/{name}.1.tmp; mv %S/{name}.1.tmp %S/{name}.1.pid; "
         "sh -c 'echo $$ > %S/{name}.2.tmp; mv %S/{name}.2.tmp %S/{name}.2.pid; "
         "exec sleep 300' & echo hi\n")
+
+# The fake subc: it writes an error that the tests expect and ends as its first argument says. As
+# a sanitizer does, it takes a status from the options in the environment, the last one given.
+FAKE_SUBC = """#!/bin/sh
+ulimit -c 0
+echo "in.c:1:1: error: expected"
+cat
+case $1 in
+--segv) kill -SEGV $$ ;;
+--abort) kill -ABRT $$ ;;
+--pipe) kill -PIPE $$ ;;
+--asan) o=${ASAN_OPTIONS##*exitcode=}; echo "ERROR: AddressSanitizer" >&2; exit "${o%%:*}" ;;
+--ubsan) o=${UBSAN_OPTIONS##*exitcode=}; echo "runtime error" >&2; exit "${o%%:*}" ;;
+--status) exit "$2" ;;
+esac
+"""
+# RUN lines that hide the status of subc: {args} are its arguments.
+HIDDEN = {
+    "block": "// RUN: {{ %subc {args} 2>&1; echo END; }} | grep END\n",
+    "negated": "// RUN: {{ ! %subc {args} 2>&1; }} | grep expected\n",
+    "chain": "// RUN: {{ ! %subc {args} 2>&1 && echo END; }} | grep -E '^END|error: ' | grep END\n",
+    "status": "// RUN: s=$(%subc {args} 2>&1); test -n \"$s\"\n",
+    "function": "// RUN: c() {{ %subc \"$@\" 2>&1 | grep expected; }}; c {args}; true\n",
+    "path": "// RUN: PATH=\"$(dirname %subc):$PATH\" subc {args} | grep expected || true\n",
+    "xargs": "// RUN: echo {args} | xargs %subc | grep expected || true\n",
+    "second": "// RUN: true\n// RUN: %subc {args} || true\n// RUN: true\n",
+}
 
 # A program that runs the runner (the arguments after the first two), and as soon as the runner has
 # started a process and a file named *.2.pid is in a directory (the first argument), before the
@@ -177,11 +205,88 @@ def case_terminated():
     interrupt(signal.SIGTERM, 3)
 
 
+def run(tmp, *args, env=None):
+    """Run the runner on the tests in tmp; return what it did."""
+    return subprocess.run(command(tmp, *args), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                          stderr=subprocess.STDOUT, encoding="utf-8", timeout=PATIENCE,
+                          env=dict(os.environ, **(env or {})), check=False)
+
+
 def case_shell_has_ended():
     """What a shell that has ended left running is stopped, whatever the signal."""
     for sig in (signal.SIGINT, signal.SIGTERM):
         for jobs in (1, 3):
             interrupt(sig, jobs, LEFT, shells_end=True)
+
+
+def fake_build(tmp):
+    """Make a build directory with the fake subc in it; return its path."""
+    build = os.path.join(tmp, "a build")
+    os.makedirs(os.path.join(build, "src"))
+    path = os.path.join(build, "src", "subc")
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(FAKE_SUBC)
+    os.chmod(path, 0o755)
+    return build
+
+
+def case_abnormal_end():
+    """A test fails if subc ends by a signal, with a status it does not use or with that of a
+    sanitizer, though the RUN line succeeds; the report has the command and how it ended."""
+    ends = {"--segv": "SIGSEGV", "--abort": "SIGABRT", "--status 139": "SIGSEGV",
+            "--status 2": "status 2", "--pipe": "SIGPIPE",
+            "--asan": "sanitizer", "--ubsan": "sanitizer"}
+    for jobs in ("1", "4"):
+        with tempfile.TemporaryDirectory() as tmp, tempfile.TemporaryDirectory() as other:
+            names = {}
+            for i, (end, how) in enumerate(ends.items()):
+                for form, line in HIDDEN.items():
+                    write_test(tmp, f"{form}{i}", line.format(args=end + " 'a b'"))
+                    names[f"{form}{i}"] = (end, how)
+            # Nobody reads the end of its output, nor what the shell says of the signal.
+            write_test(tmp, "unread", "// RUN: sleep 0.5 | %subc --segv 2>&1 | head -n 1 || true\n")
+            names["unread"] = ("--segv", "SIGSEGV")
+            # The options of the caller stay, but for its status.
+            p = run(tmp, "-j", jobs, "--build-dir", fake_build(other), "--output-on-failure",
+                    env={"ASAN_OPTIONS": "exitcode=1:x=y", "UBSAN_OPTIONS": "exitcode=0"})
+            check(p.returncode == 1, f"-j {jobs}: status 1, not {p.returncode}")
+            check("Passed:              0" in p.stdout, f"-j {jobs}: none passes")
+            for name, (end, how) in names.items():
+                part = p.stdout.partition(f"  {name}.check.c\n")[2].partition(".check.c")[0]
+                ended = [x for x in part.splitlines() if "ended abnormally" in x]
+                check(len(ended) == 1 and how in ended[0], f"{name}: {how}: {part}")
+                check(end in part, f"{name}: the command: {part}")
+            check(os.listdir(other) == ["a build"], "nothing is written beside the build")
+            check(all(n.endswith(".check.c") for n in os.listdir(tmp)), "nor beside the tests")
+
+
+def case_ordinary_end():
+    """The statuses 0 and 1 are ordinary, and subc has its input, output and status as ever."""
+    for jobs in ("1", "4"):
+        with tempfile.TemporaryDirectory() as tmp, tempfile.TemporaryDirectory() as other:
+            count = 0
+            for i, end in enumerate(("--status 0", "--status 1")):
+                for form, line in HIDDEN.items():
+                    if form in ("negated", "chain") and i == 0:
+                        continue
+                    write_test(tmp, f"{form}{i}", line.format(args=end))
+                    count += 1
+            write_test(tmp, "stdin", "// RUN: echo to-subc | %subc --status 0 | grep -q to-subc\n")
+            write_test(tmp, "status", "// RUN: %subc --status 1 </dev/null; test $? = 1\n")
+            build = fake_build(other)
+            write_test(tmp, "dir", f"// RUN: test %bin = '{build}/src'\n")
+            p = run(tmp, "-j", jobs, "--build-dir", build, "--output-on-failure")
+            check(f"Passed:           {count + 3:4d}" in p.stdout, f"-j {jobs}: {p.stdout}")
+
+
+def case_abnormal_end_and_xfail():
+    """A test expected to fail must not do it by an abnormal end."""
+    with tempfile.TemporaryDirectory() as tmp, tempfile.TemporaryDirectory() as other:
+        write_test(tmp, "dies", "// XFAIL: *\n// RUN: %subc --segv </dev/null\n")
+        write_test(tmp, "fails", "// XFAIL: *\n// RUN: %subc --status 1 </dev/null\n")
+        p = run(tmp, "--build-dir", fake_build(other))
+        check("Failed:              1" in p.stdout and "Expected Fail:       1" in p.stdout,
+              f"one fails, one as expected: {p.stdout}")
 
 
 def case_signal_while_starting():

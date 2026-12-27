@@ -110,6 +110,7 @@ sys.path.append(os.path.join(ROOT, "utils"))
 from reference_compilers import (C23_MARKS, CLANG_MARKS, DIAG_RE, TARGETS, Runner, TextCompiler,
                                  ask_enum_typing, parse_output, probe, reference_family,
                                  run_tasks, sanitized)
+from subc_status import abnormal_end, set_sanitizer_status
 
 # The constructed SDK the FileCheck tests give subc, so that it looks for no SDK of the host.
 TEST_SDK = os.path.join(ROOT, "tests", "filecheck", "Inputs", "macos-bare-sdk")
@@ -131,10 +132,12 @@ CPL = load_module("check_parser_layouts", os.path.join(HERE, "check_parser_layou
 
 
 def subc_environment():
-    """The environment of subc: the one of the FileCheck tests."""
+    """The environment of subc: the one of the FileCheck tests, with a status of their own for the
+    sanitizers."""
     env = dict(os.environ)
     env.pop("MACOSX_DEPLOYMENT_TARGET", None)
     env["SDKROOT"] = TEST_SDK
+    set_sanitizer_status(env)
     return env
 
 
@@ -444,6 +447,8 @@ def check_input(runner, subc, limit_subc, chosen, inp, workdir, index):
                                   + inp.options + [src], limit_subc, subc=True)
     if status is None:
         return [], [f"{who}: subc: {err}"], 0, None, 0, 0
+    if abnormal_end(status):
+        return [], [f"{who}: subc: {abnormal_end(status)}\n{err.strip()}"], 0, None, 0, 0
     errors = [l for l in err.splitlines() if DIAG_RE.match(l)]
     if inp.negative:
         if status == 0 or not errors:

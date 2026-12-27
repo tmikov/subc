@@ -36,7 +36,8 @@ built in and answers 1 for the reference and 0 for subc, which answers "no". A m
 and #error end the run with status 1.
 
 `#fake subc-error` makes subc fail with an error, `#fake subc-signal` makes subc kill itself
-with a signal, and `#fake subc-token TEXT` makes subc print TEXT. The reference ignores them.
+with a signal, `#fake subc-sanitizer` makes subc report an error and exit with the status that
+ASAN_OPTIONS gives, as a sanitizer does, and `#fake subc-token TEXT` makes subc print TEXT. The reference ignores them.
 With -dM it prints the macros defined at the end of the input instead of the text.
 
 Compiling, for the --parse mode of the script: with -fsyntax-only or -S it plays subc or a
@@ -203,6 +204,9 @@ class FakePP:
         if op == "subc-signal":
             sys.stdout.flush()
             os.kill(os.getpid(), signal.SIGTERM)
+        if op == "subc-sanitizer":
+            print(f"{path}:{line_no}:2: error: before the report", file=sys.stderr, flush=True)
+            os._exit(int(os.environ.get("ASAN_OPTIONS", "exitcode=1").split("exitcode=")[-1]))
         if op == "subc-token":
             self.out.append(text)
 

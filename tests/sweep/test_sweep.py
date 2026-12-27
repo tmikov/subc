@@ -440,6 +440,13 @@ def case_subc_fails(c: Case) -> None:
           "FAIL k.h: crashed: subc: killed by signal 15" in out
           and "FAIL kerr.h: crashed: subc: killed by signal 15" in out
           and "crashed: 2," in out and st == 1, out)
+    inc = c.tree("inc2", {"s.h": "int s;\n#fake subc-sanitizer\n",
+                          "serr.h": "#fake subc-sanitizer\n#error the reference fails too\n"})
+    st, out = sweep(standard(c, ["--dir", inc]))
+    check("results: the report of a sanitizer in subc is crashed, even if skipped",
+          "FAIL s.h: crashed: subc: status 86, that of a sanitizer's report" in out
+          and "FAIL serr.h: crashed: subc: status 86, that of a sanitizer's report" in out
+          and "crashed: 2," in out and st == 1, out)
 
 
 def case_nested_missing(c: Case) -> None:
@@ -982,6 +989,7 @@ def case_script_alone(c: Case) -> None:
     """Without --parse the script needs none of the modules of the parser mode."""
     alone = c.file("sweep-alone.py", "")
     shutil.copyfile(SCRIPT, alone)
+    shutil.copy(os.path.join(os.path.dirname(SCRIPT), "subc_status.py"), os.path.dirname(alone))
     inc = c.tree("inc", {"a.h": "int a;\n"})
     p = subprocess.run([sys.executable, "-B", alone] + standard(c, ["--dir", inc]),
                        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)

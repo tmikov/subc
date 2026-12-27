@@ -50,7 +50,8 @@ FAKE_MODE changes what the compilers do when they compile (not when they are pro
 and what subc does: subc-malformed adds a line that is no assertion; subc-no-marker leaves the
 assertions' marker out; subc-no-objects leaves the objects' marker out; subc-no-error accepts a
 source that holds `fixture bad`; subc-asserts-after-error prints its assertions after that
-error; subc-sanitized aborts as a subc built with AddressSanitizer does under a limit of its
+error; subc-dies kills itself after that error with SIGSEGV, and subc-reports exits after it with
+the status that ASAN_OPTIONS gives, as a sanitizer does; subc-sanitized aborts as a subc built with AddressSanitizer does under a limit of its
 address space. In the mode require-limit, subc and the compilers report an error if their
 address space is not limited; in the mode check-env, subc reports an error unless SDKROOT names
 the constructed SDK of the FileCheck tests and MACOSX_DEPLOYMENT_TARGET is not set, and the
@@ -139,6 +140,11 @@ def subc(args):
     status = 0
     if ("fixture bad" in text or "-DFAIL" in args) and mode != "subc-no-error":
         sys.stderr.write(f"{path}:1:1: error: a bad fixture\n")
+        sys.stderr.flush()
+        if mode == "subc-dies":
+            os.kill(os.getpid(), signal.SIGSEGV)
+        if mode == "subc-reports":
+            return int(os.environ.get("ASAN_OPTIONS", "exitcode=1").split("exitcode=")[-1])
         if mode != "subc-asserts-after-error":
             return 1
         status = 1
