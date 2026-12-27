@@ -9,6 +9,7 @@ const int ci = 1; volatile int vi; _Atomic int ai; int arr[3]; struct S { int a,
 union U { int a; double d; } un; struct I; extern struct I inc; struct I *pi; enum E { EA, EB, EC
 = 5 } e; _Complex double cd; int f0(void); int f1(int); void fv(void); struct S fs(void); int
 (*fp)(int); __attribute__((noreturn)) void die(void);
+int (*parr)[4]; enum { K = 2 };
 void b01(int n) { int x[n]; }
 void b02(void) { const int cn = 3; int x[cn]; }
 void b03(void) { static const int sn = 4; int x[sn]; }
@@ -234,7 +235,7 @@ void b137(int n) { void x[n]; }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:26: error: array has incomplete element type 'void'{{$}}
 void b138(int n) { struct I x[n]; }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:30: error: array has incomplete element type 'struct I'{{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-228]]:41: note: forward declaration of 'struct I'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-229]]:41: note: forward declaration of 'struct I'{{$}}
 void b139(int n) { int x[n](void); }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:25: error: 'x' declared as array of functions of type 'int (void)'{{$}}
 void b140(int n) { int (*x[n])(void); }

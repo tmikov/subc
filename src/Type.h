@@ -269,7 +269,9 @@ QualType TypeTable_blockPointer(TypeTable *tt, QualType pointee);
 /// An array type. A constant, unknown or star bound array is unique like every other type. A
 /// variable length array is not: each call with ARRAY_BOUND_VARIABLE makes a new type holding
 /// \p sizeExpr, and two such types are never the same type. Nor is an array whose bound has an
-/// error, ARRAY_BOUND_ERROR, for the same reason. The qualifiers of \p elem stay on the element.
+/// error, ARRAY_BOUND_ERROR, for the same reason; nor, as in Clang, is one with a constant bound
+/// whose elements are arrays of variable length, if its size expression is given: diagnostics spell
+/// it (`int[1 + 1][n]`). The qualifiers of \p elem stay on the element.
 ///
 /// \param tt The table (must not be NULL).
 /// \param elem The element type, a complete object type; its sugar and qualifiers are kept.
@@ -277,7 +279,8 @@ QualType TypeTable_blockPointer(TypeTable *tt, QualType pointee);
 /// \param size The number of elements of an ARRAY_BOUND_CONSTANT array; ignored for the others.
 /// \param sizeExpr An opaque pointer the caller owns (its expression for the bound), valid as
 ///   long as the type, for ARRAY_BOUND_VARIABLE and ARRAY_BOUND_ERROR, NULL for an
-///   ARRAY_BOUND_ERROR array whose bound is not written; ignored for the others.
+///   ARRAY_BOUND_ERROR array whose bound is not written; for ARRAY_BOUND_CONSTANT it may be NULL,
+///   and is ignored unless QualType_isVariableArray(\p elem); ignored for the others.
 /// \return the array type, unqualified.
 QualType TypeTable_array(
     TypeTable *tt,
@@ -904,7 +907,8 @@ QualType TypeTable_usualArithmetic(TypeTable *tt, QualType a, QualType b);
 bool QualType_isTooLarge(QualType t);
 
 /// \param t A type.
-/// \return whether it is variably modified (C11 6.7.6p3): a variable length array, or a pointer to,
+/// \return whether it is variably modified (C11 6.7.6p3): a variable length array (also `[*]`), or
+/// a pointer to,
 ///   an array of, a function that returns or the atomic type of a variably modified type. Known
 ///   when the type is made: however long the chain of pointers and arrays, the question costs the
 ///   same.
@@ -1009,7 +1013,8 @@ uint64_t ArrayType_size(QualType t);
 
 /// \param t A type whose canonical type is an array type (a TY_ALIGNED one looked through).
 /// \return the size expression of an ARRAY_BOUND_VARIABLE or ARRAY_BOUND_ERROR array, NULL if the
-///   latter's bound is not written; NULL for the other bounds.
+///   latter's bound is not written; that of an ARRAY_BOUND_CONSTANT array of arrays of variable
+///   length, if it was made with it; NULL for the other bounds.
 const void *ArrayType_sizeExpr(QualType t);
 
 /// \param t A type whose canonical type is a function type.

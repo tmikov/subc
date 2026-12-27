@@ -227,7 +227,7 @@ static void printParams(Printer *p, const Type *f, StringBuffer *decl) {
 /// the expression may use are not declared.
 ///
 /// \param p The printer.
-/// \param a An array type whose bound is neither constant nor unknown.
+/// \param a An array type whose bound is not unknown, and has a size expression if it is constant.
 /// \param before What is written before the bound (see Printer::inBrackets), not NULL.
 /// \param decl Receives the text.
 static void
@@ -290,7 +290,7 @@ static void printType(Printer *p, QualType t, StringBuffer *decl, StringBuffer *
       const Type *a = t.type;
       const char *before = p->inBrackets ? p->inBrackets : "";
       p->inBrackets = NULL;
-      if (a->u.array.bound == ARRAY_BOUND_CONSTANT)
+      if (a->u.array.bound == ARRAY_BOUND_CONSTANT && !a->u.array.sizeExpr)
         StringBuffer_appendSprintf(decl, "[%s%llu]", before, (unsigned long long)a->u.array.size);
       else if (a->u.array.bound == ARRAY_BOUND_UNKNOWN)
         StringBuffer_append(decl, "[]");

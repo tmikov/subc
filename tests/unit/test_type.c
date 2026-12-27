@@ -1144,7 +1144,27 @@ static void testVariablyModified(void) {
       !QualType_isVariablyModified(TypeTable_function(&f.tt, intT, &param, 1, false, true)),
       "not a function with a parameter of such a type");
   TEST_ASSERT(!QualType_isVariablyModified(intT), "not int");
-  static const ArrayBound others[] = {ARRAY_BOUND_CONSTANT, ARRAY_BOUND_UNKNOWN, ARRAY_BOUND_STAR};
+  // One of constant length of such arrays with its size expression is a type of its own, as in
+  // Clang; its qualified form is not another one.
+  int two = 0;
+  QualType own = TypeTable_array(&f.tt, vla, ARRAY_BOUND_CONSTANT, 2, &two);
+  QualType shared = TypeTable_array(&f.tt, vla, ARRAY_BOUND_CONSTANT, 2, NULL);
+  TEST_ASSERT(ArrayType_sizeExpr(own) == &two && ArrayType_size(own) == 2, "both are there");
+  TEST_ASSERT(!ArrayType_sizeExpr(shared), "none was given");
+  TEST_ASSERT(!QualType_isSame(own, shared) && QualType_compatible(own, shared), "compatible");
+  TEST_ASSERT(
+      !QualType_isSame(own, TypeTable_array(&f.tt, vla, ARRAY_BOUND_CONSTANT, 2, &two)),
+      "another one");
+  QualType constOwn = QualType_withQuals(own, QUAL_CONST);
+  TEST_ASSERT(ArrayType_sizeExpr(constOwn) == &two, "its qualified form has the expression");
+  TEST_ASSERT(QualType_isSame(constOwn, QualType_withQuals(own, QUAL_CONST)), "and is one type");
+  TEST_ASSERT(
+      !ArrayType_sizeExpr(TypeTable_array(&f.tt, intT, ARRAY_BOUND_CONSTANT, 2, &two)),
+      "an array of constant size has no use for it");
+  QualType star = TypeTable_array(&f.tt, intT, ARRAY_BOUND_STAR, 0, NULL);
+  TEST_ASSERT(QualType_isVariablyModified(star), "an array of unspecified size is one too");
+  TEST_ASSERT(QualType_isVariableArray(star), "and of variable length");
+  static const ArrayBound others[] = {ARRAY_BOUND_CONSTANT, ARRAY_BOUND_UNKNOWN};
   for (size_t i = 0; i < sizeof(others) / sizeof(others[0]); ++i) {
     QualType a = TypeTable_array(&f.tt, intT, others[i], i == 0 ? 3 : 0, NULL);
     TEST_ASSERT(!QualType_isVariablyModified(a), "not an array of another bound");

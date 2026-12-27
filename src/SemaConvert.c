@@ -464,7 +464,7 @@ Expr *Sema_actOnCast(Sema *s, SMLoc lparenLoc, QualType type, Expr *operand) {
     type = to;
   TypeKind k = QualType_kind(to);
   CastKind kind;
-  if (k == TY_ARRAY || k == TY_FUNCTION) {
+  if ((k == TY_ARRAY && QualType_isComplete(to)) || k == TY_FUNCTION) {
     Sema_error(s, lparenLoc, "used type %T where arithmetic or pointer type is required", type);
     return NULL;
   }

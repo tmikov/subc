@@ -501,7 +501,7 @@ void Sema_actOnInitializer(Sema *s, Decl *decl, Expr *init, InitList *list) {
   bool typeHasError = QualType_hasError(decl->type);
   if (typeHasError) {
     warnExtern(s, decl);
-    result = Sema_exprInit(s, Sema_unconvertedInit(s, init, list), decl->type);
+    result = Sema_exprInit(s, Sema_unconvertedInit(s, decl, init, list), decl->type);
   } else if (marks & EXPR_FLAG_UNCHECKED) {
     if (list && QualType_kind(decl->type) == TY_ARRAY &&
         ArrayType_bound(decl->type) == ARRAY_BOUND_UNKNOWN) {

@@ -47,9 +47,9 @@ bool Sema_checkAlignment(Sema *s, Expr *e, SMLoc loc, bool isAlignas, unsigned *
 // ---------------------------------------------------------------------------------------------
 // Variably modified types
 
-/// One pointer or array of a type that Sema_foldVariablyModified() takes apart.
+/// One pointer, array or atomic type of a type that is taken apart.
 typedef struct TypeLayer {
-  /// The pointer type or the array type.
+  /// The type.
   QualType type;
 } TypeLayer;
 
@@ -63,11 +63,12 @@ typedef struct TypeLayer {
 /// \return what was made of it, not VM_FOLD_NONE.
 static VMFold foldArray(Sema *s, QualType type, QualType elem, QualType *array, ConstValue *bound) {
   TypeTable *tt = s->types;
-  if (ArrayType_bound(type) == ARRAY_BOUND_CONSTANT) {
+  const Expr *size = ArrayType_sizeExpr(type);
+  if (!size) {
     // Of variable length for its elements alone.
     ConstValue_initInt(
         bound, tt, TypeTable_builtin(tt, TY_ULLONG), Int128_fromU64(ArrayType_size(type)));
-  } else if (!Sema_foldConstant(s, (const Expr *)ArrayType_sizeExpr(type), bound)) {
+  } else if (!Sema_foldConstant(s, size, bound)) {
     return VM_FOLD_NOT_CONSTANT;
   }
   Int128 n = ConstValue_int(bound);
@@ -115,6 +116,43 @@ VMFold Sema_foldVariablyModified(Sema *s, QualType t, QualType *fixed, ConstValu
   if (result == VM_FOLD_FOLDED)
     *fixed = base;
   return result;
+}
+
+QualType Sema_passedParamType(Sema *s, QualType t) {
+  if (!QualType_isVariablyModified(t))
+    return t;
+  TypeTable *tt = s->types;
+  // The types with an array in them, outermost first, then what is under them, which stays.
+  GrowableBuffer layers;
+  GrowableBuffer_init(&layers, 8 * sizeof(TypeLayer));
+  QualType base = t;
+  while (QualType_isVariablyModified(base)) {
+    TypeLayer layer = {base};
+    TypeKind k = QualType_kind(base);
+    if (k == TY_POINTER)
+      base = PointerType_pointeeAsWritten(base);
+    else if (k == TY_ARRAY)
+      base = ArrayType_elementAsWritten(base);
+    else if (k == TY_ATOMIC)
+      base = AtomicType_valueAsWritten(base);
+    else
+      break;
+    GrowableBuffer_append(&layers, &layer, sizeof(layer));
+  }
+  const TypeLayer *l = (const TypeLayer *)layers.data;
+  for (size_t i = layers.used / sizeof(TypeLayer); i-- > 0;) {
+    QualType type = l[i].type;
+    TypeKind k = QualType_kind(type);
+    if (k == TY_ARRAY) {
+      ArrayBound bound = QualType_isVariableArray(type) ? ARRAY_BOUND_STAR : ArrayType_bound(type);
+      base = TypeTable_array(tt, base, bound, ArrayType_size(type), NULL);
+    } else {
+      base = k == TY_POINTER ? TypeTable_pointer(tt, base) : TypeTable_atomic(tt, base);
+      base = QualType_withQuals(base, QualType_quals(type));
+    }
+  }
+  GrowableBuffer_done(&layers);
+  return base;
 }
 
 void Sema_reportFold(Sema *s, SMLoc loc, VMFold fold, const ConstValue *bound) {

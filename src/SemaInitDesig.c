@@ -500,7 +500,7 @@ static bool checkArrayDesignator(
     ++*index;
     return true;
   }
-  QualType elemType = ArrayType_element(*curType);
+  QualType elemType = ArrayType_elementAsWritten(*curType);
   InitEntity elemEnt = {INIT_ENTITY_ELEMENT, ent, NULL};
   bool error;
   if (first == last) {

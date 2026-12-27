@@ -941,14 +941,15 @@ bool Sema_writtenTypeHasError(QualType t);
 Expr *Sema_uncheckedInitList(Sema *s, const InitList *list);
 
 /// Take the initializer of an object whose type has an error in it as Clang does: as written,
-/// converted to nothing. It must still be a constant if its value is known, and no list is one:
-/// else the error of Sema_checkStaticInitializer().
+/// converted to nothing. That of an object that is not automatic must still be a constant if its
+/// value is known, and no list is one: else the error of Sema_checkStaticInitializer().
 ///
 /// \param s The state.
+/// \param decl The object.
 /// \param init The expression; NULL for a list.
 /// \param list The list; NULL for an expression.
 /// \return the initializer: \p init, or the node that stands for \p list.
-Expr *Sema_unconvertedInit(Sema *s, Expr *init, const InitList *list);
+Expr *Sema_unconvertedInit(Sema *s, const Decl *decl, Expr *init, const InitList *list);
 
 /// What stands for an operator whose operands it does not take, after the error.
 ///

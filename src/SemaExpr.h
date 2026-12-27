@@ -870,6 +870,17 @@ typedef enum VMFold {
 /// \return what was made of the type.
 VMFold Sema_foldVariablyModified(Sema *s, QualType t, QualType *fixed, ConstValue *bound);
 
+/// The type to which an argument is converted, for a parameter of variably modified type (Clang's
+/// getVariableArrayDecayedType()): the bounds are in terms of the parameters of the function, which
+/// mean nothing where it is called, so that each array of variable length is `[*]` (`int (*)[*]`
+/// for `int (*a)[n]`). As in Clang, that is one of `int[2][n]` too, whose first bound is not
+/// compared with the argument's then, and no typedef name is kept above such an array.
+///
+/// \param s The state (must not be NULL).
+/// \param t The type of the parameter.
+/// \return the type; \p t if it is not variably modified.
+QualType Sema_passedParamType(Sema *s, QualType t);
+
 /// Report how a variably modified type was folded: the warning `variable length array folded to
 /// constant array as an extension`, `array size is negative` or `array is too large (N elements)`.
 ///

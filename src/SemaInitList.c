@@ -672,7 +672,7 @@ void InitChecker_checkArray(
     size_t *index,
     Init *sl,
     uint64_t *si) {
-  QualType elemType = ArrayType_element(*type);
+  QualType elemType = ArrayType_elementAsWritten(*type);
   if (*index < il->count) {
     InitItem *item = itemAt(il, *index);
     if (!item->desigCount && item->expr &&
@@ -690,8 +690,7 @@ void InitChecker_checkArray(
       return;
     }
   }
-  ArrayBound bound = ArrayType_bound(*type);
-  if (bound == ARRAY_BOUND_VARIABLE || bound == ARRAY_BOUND_STAR) {
+  if (QualType_isVariableArray(*type)) {
     bool error = il->count != 0;
     if (error) {
       const Expr *size = ArrayType_sizeExpr(*type);
@@ -705,6 +704,7 @@ void InitChecker_checkArray(
     ++*si;
     return;
   }
+  ArrayBound bound = ArrayType_bound(*type);
   bool maxKnown = bound == ARRAY_BOUND_CONSTANT;
   uint64_t max = maxKnown ? ArrayType_size(*type) : 0;
   InitEntity elemEnt = {INIT_ENTITY_ELEMENT, ent, NULL};

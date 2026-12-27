@@ -55,16 +55,22 @@ typedef struct Type {
       ArrayBound bound;
       /// The number of elements of an ARRAY_BOUND_CONSTANT array; 0 for the others.
       uint64_t size;
-      /// The size expression of an ARRAY_BOUND_VARIABLE or ARRAY_BOUND_ERROR array, valid as long
-      /// as the type; NULL for the others.
+      /// The size expression of an ARRAY_BOUND_VARIABLE or ARRAY_BOUND_ERROR array, or of an
+      /// ARRAY_BOUND_CONSTANT one of arrays of variable length, if it was made with it, valid as
+      /// long as the type; NULL for the others.
       const void *sizeExpr;
-      /// For an ARRAY_BOUND_VARIABLE or ARRAY_BOUND_ERROR array: the one made by
-      /// TypeTable_array() that this one is a form of (itself, or the one whose qualified or
-      /// canonical form it is); NULL for the other bounds.
+      /// For an ARRAY_BOUND_VARIABLE or ARRAY_BOUND_ERROR array, or one with a \c sizeExpr: the
+      /// one made by TypeTable_array() that this one is a form of (itself, or the one whose
+      /// qualified or canonical form it is); NULL for the other bounds.
       const struct Type *boundOrigin;
       /// Of a canonical array, what is known of its size (ArraySizeState), computed when first
       /// asked for, so that a query on N nested arrays costs O(N) once and O(1) after.
       unsigned char sizeState;
+      /// Of a canonical array without a constant size, whether it is known to be complete, for the
+      /// same reason: what is complete stays so.
+      bool isComplete;
+      /// Of such an array, whether its elements are too large.
+      bool elemTooLarge;
       /// Of a canonical array whose ArraySizeState is ARRAY_SIZE_KNOWN, its size in bytes.
       uint64_t byteSize;
       /// Its alignment in bytes, for the same arrays.

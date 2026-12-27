@@ -10,6 +10,7 @@ const int ci = 1; volatile int vi; _Atomic int ai; int arr[3]; struct S { int a,
 union U { int a; double d; } un; struct I; extern struct I inc; struct I *pi; enum E { EA, EB, EC
 = 5 } e; _Complex double cd; int f0(void); int f1(int); void fv(void); struct S fs(void); int
 (*fp)(int); __attribute__((noreturn)) void die(void);
+int (*parr)[4]; enum { K = 2 };
 void u01(int n) { int v[n]; i = sizeof v; }
 void u02(int n) { int v[n]; (void)(sizeof v); }
 void u03(int n) { (void)(sizeof(int[n])); }
@@ -161,4 +162,22 @@ void u94(void) { int v[2]; const int w[2]; v += 1; v -= p; w += 1; fv -= 1; }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:54: error: invalid operands to binary expression ('int[2]' and 'int *'){{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:62: error: invalid operands to binary expression ('const int[2]' and 'int'){{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-4]]:71: error: invalid operands to binary expression ('void (void)' and 'int'){{$}}
+// At the bound of the array that cannot be initialized.
+void u95(int n) { int v[K][n] = {1}, w[n][K] = {{1}, {2}}, x[2][n] = {}; }
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:25: error: variable-sized object may not be initialized{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:40: error: variable-sized object may not be initialized{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:70: warning: use of an empty initializer is a C23 extension{{$}}
+void u96(int n) { __typeof__(int[n]) v[4] = {0}; int (*w[2])[n] = {1}; }
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:40: error: variable-sized object may not be initialized{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:68: error: incompatible integer to pointer conversion initializing 'int (*)[n]' with an expression of type 'int'{{$}}
+// An array of unknown length is no array for a cast.
+void u97(int n) { (void)(int[])0; (void)(int[][n])0; (void)(int[n])0; (void)(int[2])0; }
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:25: error: cast to incomplete type 'int[]'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:41: error: cast to incomplete type 'int[][n]'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:60: error: used type 'int[n]' where arithmetic or pointer type is required{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-4]]:77: error: used type 'int[2]' where arithmetic or pointer type is required{{$}}
+// After an error in the type of an automatic object its initializer need not be constant.
+void u98(int v[nope]) { int (*w)[sizeof(*v)] = parr; static int (*x)[sizeof(*v)] = parr; }
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:16: error: use of undeclared identifier 'nope'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:84: error: initializer element is not a compile-time constant{{$}}
 // CHECK-NEXT: {{^}}END{{$}}

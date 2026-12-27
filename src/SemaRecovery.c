@@ -290,7 +290,9 @@ static void errorNotConstant(Sema *s, SMLoc loc) {
   SourceMgr_reportError(s->sm, loc, "initializer element is not a compile-time constant");
 }
 
-Expr *Sema_unconvertedInit(Sema *s, Expr *init, const InitList *list) {
+Expr *Sema_unconvertedInit(Sema *s, const Decl *decl, Expr *init, const InitList *list) {
+  if (decl->duration == STORAGE_AUTOMATIC)
+    return list ? Sema_uncheckedInitList(s, list) : init;
   bool hasValue = !((list ? list->errorMarks : init->flags) & EXPR_FLAG_VALUE_UNKNOWN);
   if (list) {
     if (hasValue)

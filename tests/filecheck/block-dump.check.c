@@ -77,7 +77,7 @@ void a08(void) { typedef struct { int a; } T; T x[2] = {[1].a = 3}; }
 // CHECK-NEXT: {{^}}    decl{{$}}
 // CHECK-NEXT: {{^}}      var x 'T[2]' none definition [[@LINE-8]]:49 size=8 align=4{{$}}
 // CHECK-NEXT: {{^}}        init-list 'T[2]'{{$}}
-// CHECK-NEXT: {{^}}          [1] init-list 'struct T'{{$}}
+// CHECK-NEXT: {{^}}          [1] init-list 'T'{{$}}
 // CHECK-NEXT: {{^}}            .a init 3{{$}}
 void a09(void) { extern int x; extern int i; { extern float ex; } }
 // CHECK-NEXT: {{^}}function a09{{$}}
