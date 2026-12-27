@@ -101,7 +101,7 @@ static bool parseDeclarationAfterDeclarator(Parser *p, const DeclSpec *ds, Decla
     UndeclaredMark open = Sema_openUndeclared(p->sema_);
     // An initializer is evaluated, unlike the constant expressions of declarations; the compound
     // literals in it belong to the object.
-    EvalContext around = Sema_enterContext(p->sema_, EVAL_PLACE_RUNNING);
+    EvalContext around = Sema_enterContext(p->sema_, EVAL_PLACE_INITIALIZER);
     Decl *owner = Sema_setInitOwner(p->sema_, decl);
     // Every object at file scope has static storage duration: its initializer, and the values
     // sema computes from it, are kept.

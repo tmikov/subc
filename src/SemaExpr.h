@@ -540,6 +540,20 @@ void Sema_setBoundRuns(Sema *s, size_t bound);
 /// \param mark What Sema_markAgain() gave before it.
 void Sema_finishTypeName(Sema *s, size_t mark);
 
+/// Whether the operand of `sizeof`, `_Alignof` or `typeof` is evaluated.
+typedef enum OperandRun {
+  /// It is not: any other expression.
+  OPERAND_RUN_NONE,
+  /// It is not, but it is a type name: Clang builds it again, with an operand it is in, in the
+  /// context around its operator.
+  OPERAND_RUN_AROUND,
+  /// It is. The operator is `sizeof`, the operand a type name of a variably modified type (see
+  /// Sema_isVariablyModified()) or an expression of the type of an array of variable length (see
+  /// Sema_isVariableArray()), and the operator has no error; or it is `typeof`, the operand an
+  /// expression of a variably modified type.
+  OPERAND_RUN,
+} OperandRun;
+
 /// The end of an operand of `sizeof`, `_Alignof` or `typeof`, after Sema_leaveContext() and once
 /// the operator is checked. If the operand runs and the operator is not itself in an operand that
 /// is not evaluated, what it gives when it is built again is given now: in a constant expression
@@ -548,11 +562,8 @@ void Sema_finishTypeName(Sema *s, size_t mark);
 ///
 /// \param s The state (must not be NULL).
 /// \param mark What Sema_markAgain() gave before the operand.
-/// \param runs Whether it runs: the operator is `sizeof`, the operand a type name of a variably
-///   modified type (see Sema_isVariablyModified()) or an expression of the type of an array of
-///   variable length (see Sema_isVariableArray()), and the operator has no error; or it is
-///   `typeof`, the operand an expression of a variably modified type.
-void Sema_finishOperand(Sema *s, size_t mark, bool runs);
+/// \param run Whether it runs.
+void Sema_finishOperand(Sema *s, size_t mark, OperandRun run);
 
 /// \param type A type.
 /// \return whether it is variably modified as Clang has it: also a function that returns a variably

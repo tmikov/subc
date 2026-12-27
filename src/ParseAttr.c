@@ -47,9 +47,11 @@ static bool parseExpressionArguments(Parser *p, Attr *a) {
       Parser_consume(p);
     } else {
       UndeclaredMark open = Sema_openUndeclared(p->sema_);
+      EvalContext around = Sema_enterContext(p->sema_, EVAL_PLACE_ONCE);
       BumpAlloc *saved = Sema_setArena(p->sema_, p->sema_->alloc);
       e = Sema_closeUndeclared(p->sema_, open, Parser_parseAssignmentExpression(p));
       Sema_setArena(p->sema_, saved);
+      Sema_leaveContext(p->sema_, around);
       if (!e)
         return false;
       loc = NULL;

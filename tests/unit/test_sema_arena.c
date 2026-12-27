@@ -158,7 +158,7 @@ static void testBetweenDeclarations(void) {
   EvalContext around = Sema_enterContext(s, EVAL_PLACE_OPERAND);
   TEST_ASSERT(!Sema_isBetweenDeclarations(s), "an operand is parsed");
   Sema_leaveContext(s, around);
-  around = Sema_enterContext(s, EVAL_PLACE_RUNNING);
+  around = Sema_enterContext(s, EVAL_PLACE_INITIALIZER);
   TEST_ASSERT(!Sema_isBetweenDeclarations(s), "an initializer is parsed");
   Sema_leaveContext(s, around);
   around = Sema_enterContext(s, EVAL_PLACE_OPERAND);

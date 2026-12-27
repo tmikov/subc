@@ -14,6 +14,8 @@
 /// SemaWaiting.c), and is given at the end or not (Sema_finishOperand()). What an operand has there
 /// stays for the `sizeof` around it.
 
+#include <stdbool.h>
+
 /// How an expression is evaluated.
 typedef enum EvalKind {
   /// Not at all: the operand of `sizeof`, `_Alignof` or `typeof`, the controlling expression of
@@ -44,22 +46,30 @@ typedef enum EvalAgain {
 } EvalAgain;
 
 /// How the expression being parsed is evaluated. The one between declarations is {EVAL_CONSTANT,
-/// EVAL_AGAIN_NEVER}.
+/// EVAL_AGAIN_NEVER, false}.
 typedef struct EvalContext {
   /// Where it is written.
   EvalKind kind;
   /// When it is built again.
   EvalAgain again;
+  /// Whether the warnings about what the program does wait for the end of the function body: in
+  /// one, but not in a structure or union defined in it.
+  bool waits;
 } EvalContext;
 
 /// A place that is evaluated in a way of its own.
 typedef enum EvalPlace {
-  /// An initializer, the body of a function.
-  EVAL_PLACE_RUNNING,
+  /// The body of a function.
+  EVAL_PLACE_BODY,
+  /// An initializer.
+  EVAL_PLACE_INITIALIZER,
   /// A constant expression.
   EVAL_PLACE_CONSTANT,
-  /// The body of a structure, union or enumeration, which is not built again.
-  EVAL_PLACE_DEFINITION,
+  /// The body of a structure or union, which is not built again.
+  EVAL_PLACE_RECORD,
+  /// The body of an enumeration, or an argument of an attribute: constant expressions that are not
+  /// built again.
+  EVAL_PLACE_ONCE,
   /// The operand of `sizeof` or `_Alignof`, a type name or an expression, or of `typeof`, an
   /// expression. Whether it runs is known at its end.
   EVAL_PLACE_OPERAND,

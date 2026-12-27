@@ -41,7 +41,7 @@ void Sema_init(
   Scopes_init(&s->scopes);
   Scope_push(&s->scopes, SCOPE_FILE);
   PragmaPack_init(&s->pack, TypeTable_target(types));
-  s->context = (EvalContext){EVAL_CONSTANT, EVAL_AGAIN_NEVER};
+  s->context = (EvalContext){EVAL_CONSTANT, EVAL_AGAIN_NEVER, false};
   s->function = NULL;
   s->initOwner = NULL;
   s->deferTypos_ = 0;

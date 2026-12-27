@@ -520,7 +520,7 @@ static Expr *finishTraitExpr(
   Sema_leaveContext(p->sema_, around);
   bool runs = spelling == KW_sizeof && operand && Sema_isVariableArray(operand->type);
   Expr *e = Sema_actOnTraitExpr(p->sema_, spelling, loc, operand);
-  Sema_finishOperand(p->sema_, mark, runs);
+  Sema_finishOperand(p->sema_, mark, runs ? OPERAND_RUN : OPERAND_RUN_NONE);
   return e;
 }
 
@@ -551,7 +551,7 @@ static COMPILER_NEVER_INLINE Expr *parseTraitOfTypeName(Parser *p, Keyword spell
   if (result == TYPE_NAME_VALID && !p->cutOff_)
     e = Sema_actOnTraitType(p->sema_, spelling, loc, type, p->prevEnd_);
   bool runs = e && spelling == KW_sizeof && Sema_isVariablyModified(type);
-  Sema_finishOperand(p->sema_, mark, runs);
+  Sema_finishOperand(p->sema_, mark, runs ? OPERAND_RUN : OPERAND_RUN_AROUND);
   if (p->cutOff_)
     return NULL;
   return parseSuffixAfterTrait(p, e, open);

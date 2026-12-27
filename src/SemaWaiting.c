@@ -86,17 +86,23 @@ typedef struct WaitingEntry {
 EvalContext Sema_enterContext(Sema *s, EvalPlace place) {
   EvalContext around = s->context;
   switch (place) {
-  case EVAL_PLACE_RUNNING:
-    s->context = (EvalContext){EVAL_EVALUATED, EVAL_AGAIN_NEVER};
+  case EVAL_PLACE_BODY:
+    s->context = (EvalContext){EVAL_EVALUATED, EVAL_AGAIN_NEVER, true};
+    break;
+  case EVAL_PLACE_INITIALIZER:
+    s->context = (EvalContext){EVAL_EVALUATED, EVAL_AGAIN_NEVER, around.waits};
     break;
   case EVAL_PLACE_CONSTANT:
     s->context.kind = EVAL_CONSTANT;
     break;
-  case EVAL_PLACE_DEFINITION:
-    s->context = (EvalContext){EVAL_CONSTANT, EVAL_AGAIN_NEVER};
+  case EVAL_PLACE_RECORD:
+    s->context = (EvalContext){EVAL_CONSTANT, EVAL_AGAIN_NEVER, false};
+    break;
+  case EVAL_PLACE_ONCE:
+    s->context = (EvalContext){EVAL_CONSTANT, EVAL_AGAIN_NEVER, around.waits};
     break;
   case EVAL_PLACE_OPERAND:
-    s->context = (EvalContext){EVAL_UNEVALUATED, EVAL_AGAIN_OPEN};
+    s->context = (EvalContext){EVAL_UNEVALUATED, EVAL_AGAIN_OPEN, around.waits};
     break;
   case EVAL_PLACE_CONTROL:
     s->context.kind = EVAL_UNEVALUATED;
@@ -116,7 +122,7 @@ void Sema_leaveContext(Sema *s, EvalContext around) {
 
 bool Sema_isInitialContext(const Sema *s) {
   return s->context.kind == EVAL_CONSTANT && s->context.again == EVAL_AGAIN_NEVER &&
-      !s->again_.used;
+      !s->context.waits && !s->again_.used;
 }
 
 bool Sema_mayRun(const Sema *s) {
@@ -180,7 +186,7 @@ static void reportEntry(Sema *s, const WaitingEntry *entry) {
 /// \param s The state.
 /// \param entry A warning or a record.
 static void give(Sema *s, const WaitingEntry *entry) {
-  if (s->function && !(entry->kind == WAITING_WARNING && !entry->u.warning->e))
+  if (s->context.waits && !(entry->kind == WAITING_WARNING && !entry->u.warning->e))
     GrowableBuffer_append(&s->waiting_, entry, sizeof(*entry));
   else
     reportEntry(s, entry);
@@ -208,7 +214,7 @@ void Sema_warnWhenRun(Sema *s, const Expr *e, SMLoc loc, WarningID id, const cha
   bool again = s->context.again >= EVAL_AGAIN_OPEN;
   bool now = s->context.kind == EVAL_EVALUATED ||
       (s->context.kind == EVAL_CONSTANT && (isForConstants(w) || !again));
-  bool waits = now && s->function && e;
+  bool waits = now && s->context.waits && e;
   if (now)
     give(s, &entry);
   if (again)
@@ -363,7 +369,7 @@ static void giveAgain(Sema *s, size_t mark) {
     if (entry.kind == WAITING_CHECK) {
       assert(
           !Expr_hasFlag(entry.u.bound, EXPR_FLAG_VALUE_UNKNOWN) && "the type would have an error");
-      s->context = (EvalContext){kind, EVAL_AGAIN_NEVER};
+      s->context = (EvalContext){kind, EVAL_AGAIN_NEVER, around.waits};
       Sema_checkCompletedExpr(s, entry.u.bound, entry.u.bound->range.start);
       Sema_checkIntOverflow(s, entry.u.bound);
       s->context = around;
@@ -375,19 +381,19 @@ static void giveAgain(Sema *s, size_t mark) {
   }
 }
 
-void Sema_finishOperand(Sema *s, size_t mark, bool runs) {
+void Sema_finishOperand(Sema *s, size_t mark, OperandRun run) {
   if (s->again_.used == mark)
     return;
   s->lastWaiting_ = NULL;
   EvalContext around = s->context;
-  if (runs && around.kind != EVAL_UNEVALUATED)
+  if (run == OPERAND_RUN && around.kind != EVAL_UNEVALUATED)
     giveAgain(s, mark);
   if (around.again == EVAL_AGAIN_NEVER) {
     s->again_.used = mark;
     return;
   }
   // For the sizeof around.
-  EvalAgain as = runs ? around.again : EVAL_AGAIN_UNEVALUATED;
+  EvalAgain as = run == OPERAND_RUN_NONE ? EVAL_AGAIN_UNEVALUATED : around.again;
   WaitingEntry *entries = againEntries(s);
   size_t count = s->again_.used / sizeof(WaitingEntry), kept = mark / sizeof(WaitingEntry);
   for (size_t i = kept; i < count; ++i) {

@@ -133,4 +133,68 @@ void compatible(void) {
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-7]]:17: note: passing argument to parameter 'a' here{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-4]]:8: warning: incompatible pointer types passing 'int (*)[0][n]' to parameter of type 'int (*)[3][3]'{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-9]]:17: note: passing argument to parameter 'a' here{{$}}
+
+// A type name that does not run is built again in the context around its operator, with the operand
+// that is around that; an expression is not evaluated then either.
+extern int j;
+extern int f1(char);
+void around(int (*vp)[n]) {
+  (void)sizeof(vp[_Alignof(int[arr[5]])]);
+  (void)sizeof(vp[_Alignof(int (*[2])[arr[5]])]);
+  (void)sizeof(vp[_Alignof(int (*[(i , 1)])[arr[5]])]);
+  (void)sizeof(vp[((int[2]){1, _Alignof(int (*)[arr[5]])})[0]]);
+  (void)sizeof(int[((int[2]){1, _Alignof(int (*)[arr[5]])})[0]]);
+  (void)sizeof(int[((int[2]){1, _Alignof(int [arr[5]])})[0]]);
+  (void)sizeof(int[f1(_Alignof(int [arr[5]]))]);
+  (void)sizeof(int[((int[2]){1, _Alignof(int [arr[5]])})[i]]);
+  (void)sizeof(vp[sizeof(int (*)(int [arr[5]]))]);
+  (void)sizeof(vp[_Alignof(vp[arr[5]])]);
+  (void)sizeof(vp[_Alignof(sizeof(vp[arr[5]]))]);
+  (void)_Alignof(int[_Alignof(int[arr[5]])]);
+  (void)_Alignof(int[sizeof(int[_Alignof(int[arr[5]])])]);
+  (void)sizeof(int[_Alignof(int[(i, i / 0)])]);
+  (void)sizeof(int[_Alignof(sizeof(int[(i, i / 0)]))]);
+  (void)sizeof(vp[sizeof(int (*)(int [2147483647 + 1]))]);
+  (void)sizeof(vp[_Generic((int (*)[arr[5]])0, default: 1)]);
+  (void)sizeof(vp[_Alignof(int[sizeof(int[arr[5]])])]);
+  (void)sizeof(vp[_Alignof(__typeof__(int[arr[5]]))]);
+  (void)sizeof(vp[_Alignof(__typeof__(vp[arr[5]]))]);
+  (void)sizeof(vp[_Alignof(__typeof__((*vp)[arr[5]]))]);
+  (void)sizeof(vp[_Alignof(__typeof__((int (*)[arr[5]])q))]);
+}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-14]]:19: warning: '_Alignof' applied to an expression is a GNU extension{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-14]]:19: warning: '_Alignof' applied to an expression is a GNU extension{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-11]]:20: warning: '_Alignof' applied to an expression is a GNU extension{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-11]]:50: warning: overflow in expression; result is -2147483648 with type 'int'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-12]]:39: error: array size is negative{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-28]]:32: warning: array index 5 is past the end of the array (that has type 'int[4]'){{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-165]]:1: note: array 'arr' declared here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-29]]:39: warning: array index 5 is past the end of the array (that has type 'int[4]'){{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-167]]:1: note: array 'arr' declared here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-30]]:36: warning: left operand of comma operator has no effect{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-31]]:45: warning: array index 5 is past the end of the array (that has type 'int[4]'){{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-170]]:1: note: array 'arr' declared here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-33]]:36: warning: left operand of comma operator has no effect{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-33]]:49: warning: array index 5 is past the end of the array (that has type 'int[4]'){{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-173]]:1: note: array 'arr' declared here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-34]]:50: warning: array index 5 is past the end of the array (that has type 'int[4]'){{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-175]]:1: note: array 'arr' declared here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-35]]:47: warning: array index 5 is past the end of the array (that has type 'int[4]'){{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-177]]:1: note: array 'arr' declared here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-36]]:37: warning: array index 5 is past the end of the array (that has type 'int[4]'){{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-179]]:1: note: array 'arr' declared here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-37]]:47: warning: array index 5 is past the end of the array (that has type 'int[4]'){{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-181]]:1: note: array 'arr' declared here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-38]]:39: warning: array index 5 is past the end of the array (that has type 'int[4]'){{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-183]]:1: note: array 'arr' declared here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-35]]:34: warning: left operand of comma operator has no effect{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-35]]:41: warning: left operand of comma operator has no effect{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-34]]:37: warning: array index 5 is past the end of the array (that has type 'int[4]'){{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-187]]:1: note: array 'arr' declared here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-35]]:43: warning: array index 5 is past the end of the array (that has type 'int[4]'){{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-189]]:1: note: array 'arr' declared here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-36]]:43: warning: array index 5 is past the end of the array (that has type 'int[4]'){{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-191]]:1: note: array 'arr' declared here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-35]]:48: warning: array index 5 is past the end of the array (that has type 'int[4]'){{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-193]]:1: note: array 'arr' declared here{{$}}
 // CHECK-NEXT: {{^}}END{{$}}
