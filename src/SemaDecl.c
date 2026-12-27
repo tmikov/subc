@@ -593,6 +593,11 @@ Decl *Sema_actOnParam(Sema *s, const DeclSpec *spec, Declarator *d) {
       array && array->u.array.atomic,
       array && array->u.array.isStatic,
       array ? array->u.array.size : NULL);
+  // The pointer that an array becomes does not show an error in the array's bound, and still its
+  // uses depend on it. Not so in Clang if it is qualified in the brackets.
+  TypeError error = QualType_error(type);
+  if (error > QualType_error(decl->type) && !(array && array->u.array.quals))
+    decl->type = TypeTable_withError(s->types, decl->type, error);
   return decl;
 }
 

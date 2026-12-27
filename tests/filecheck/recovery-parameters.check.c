@@ -230,4 +230,21 @@ typedef int *P; P e01[2]; int e02 = e01[0] + s; int e03 = *e01 + s; int e04 = (e
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:44: error: invalid operands to binary expression ('P' (aka 'int *') and 'struct S'){{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:64: error: invalid operands to binary expression ('P' (aka 'int *') and 'struct S'){{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:89: error: invalid operands to binary expression ('P *' (aka 'int **') and 'struct S'){{$}}
+// A parameter whose array has an error in its bound is a pointer of which nothing is checked, but
+// with qualifiers in the brackets it is any other pointer.
+int p01(int a[(1 = 2)], int b[a], int c[a + s], int d[-a], int e[(a, s)], int f[sizeof(a) + s]);
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:18: error: expression is not assignable{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:91: error: invalid operands to binary expression ('unsigned long' and 'struct S'){{$}}
+int p02(const int a[static (1 = 2)], int b[-a]); int p03(int a[_Atomic (1 = 2)], int b[-a]);
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:31: error: expression is not assignable{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:75: error: expression is not assignable{{$}}
+int p04(int a[const (1 = 2)], int b[-a], int c[a[0]]); int p05(int a[G], int b[-a]);
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:24: error: expression is not assignable{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:37: error: invalid argument type 'int *' to unary expression{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:70: error: expression is not assignable{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-238]]:43: note: expanded from macro 'G'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-5]]:80: error: invalid argument type 'int *' to unary expression{{$}}
+typedef int TP[(1 = 2)]; int p06(TP a, int b[-a]); int p07(int a[2][(1 = 2)], int b[a + s]);
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:19: error: expression is not assignable{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:72: error: expression is not assignable{{$}}
 // CHECK-NEXT: {{^}}END{{$}}
