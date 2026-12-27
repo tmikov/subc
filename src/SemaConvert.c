@@ -234,6 +234,9 @@ bool Sema_cvrSimilar(QualType a, QualType b) {
 
 CastKind Sema_prepareScalarCast(Sema *s, Expr **e, QualType to) {
   QualType from = (*e)->type;
+  if (QualType_isSameUnqualified(from, to))
+    // A member of a value has the qualifiers it is declared with.
+    return CAST_NOOP;
   ScalarClass src = scalarClass(from);
   ScalarClass dst = scalarClass(to);
   QualType toElem = dst >= SCALAR_INTEGRAL_COMPLEX ? ComplexType_element(to) : to;

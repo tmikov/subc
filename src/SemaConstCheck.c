@@ -467,14 +467,17 @@ bool SemaConst_objectAddress(Sema *s, const Expr *lvalue, ConstAddress *out) {
 /// \param s The state.
 /// \param leaf A leaf whose value the evaluation kept.
 /// \return for a leaf of a structure, union or array type whose expression reads an object (an
-///   lvalue converted), the address of that object, a constant one, in the compilation's arena;
-///   NULL otherwise (see Init::source).
+///   lvalue converted, or a member of the value read from one), the address of that object, a
+///   constant one, in the compilation's arena; NULL otherwise (see Init::source).
 static const ConstAddress *sourceObject(Sema *s, const Init *leaf) {
   if (!SemaConst_isAggregate(QualType_valueType(leaf->type)))
     return NULL;
-  const Expr *lvalue = SemaConst_copiedLvalue(leaf->u.expr);
   ConstAddress a;
-  if (!lvalue || !SemaConst_objectAddress(s, lvalue, &a) || !ConstAddress_isGlobal(&a))
+  if (!SemaConst_objectAddress(s, leaf->u.expr, &a))
+    return NULL;
+  // What an element of an array of a value holds is read from the object.
+  a.isOfValue = false;
+  if (!ConstAddress_isGlobal(&a))
     return NULL;
   ConstAddress *copy = BumpAlloc_alloc(s->alloc, sizeof(ConstAddress));
   *copy = a;

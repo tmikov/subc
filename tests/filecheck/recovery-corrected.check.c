@@ -240,6 +240,36 @@ _Static_assert(k9.x == 5, "");
 _Static_assert((volatile struct S){1}->a, "");
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:38: error: member reference type 'struct S' is not a pointer; did you mean to use '.'?{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:16: error: static assertion expression is not an integral constant expression{{$}}
+// One that cannot be read is reported at the member's name.
+struct V {
+  volatile int a;
+  union W { int i; float f; } u;
+};
+const struct V cv = {1, {2}};
+const union W cu = {2};
+int kv = cv->a;
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:12: error: member reference type 'struct V' is not a pointer; did you mean to use '.'?{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:14: error: initializer element is not a compile-time constant{{$}}
+int ku = cu->f;
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:12: error: member reference type 'union W' is not a pointer; did you mean to use '.'?{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:10: error: initializer element is not a compile-time constant{{$}}
+_Static_assert(cv->a == 1, "");
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:18: error: member reference type 'struct V' is not a pointer; did you mean to use '.'?{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:20: error: static assertion expression is not an integral constant expression{{$}}
+_Static_assert(cu->i == 2, "");
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:18: error: member reference type 'union W' is not a pointer; did you mean to use '.'?{{$}}
+_Static_assert(cu->f == 2, "");
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:18: error: member reference type 'union W' is not a pointer; did you mean to use '.'?{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:16: error: static assertion expression is not an integral constant expression{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:20: note: read of member 'f' of union with active member 'i' is not allowed in a constant expression{{$}}
+_Static_assert(cv->u.f == 2, "");
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:18: error: member reference type 'struct V' is not a pointer; did you mean to use '.'?{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:16: error: static assertion expression is not an integral constant expression{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:22: note: read of member 'f' of union with active member 'i' is not allowed in a constant expression{{$}}
+_Static_assert((1 + cu->f) == 2, "");
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:23: error: member reference type 'union W' is not a pointer; did you mean to use '.'?{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:16: error: static assertion expression is not an integral constant expression{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:25: note: read of member 'f' of union with active member 'i' is not allowed in a constant expression{{$}}
 
 // The operand of a cast is reported at the member's name.
 int l1 = (int)s->t;
@@ -290,8 +320,8 @@ int n4 = fs.nope;
 int n5 = fi.a;
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:10: error: base of member reference is a function; perhaps you meant to call it with no arguments?{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:10: error: calling 'fi' with incomplete return type 'struct Inc'{{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-264]]:12: note: 'fi' declared here{{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-269]]:8: note: forward declaration of 'struct Inc'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-294]]:12: note: 'fi' declared here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-299]]:8: note: forward declaration of 'struct Inc'{{$}}
 int n6 = fv.a;
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:12: error: member reference base type 'void (void)' is not a structure or union{{$}}
 int n7 = fn.a;

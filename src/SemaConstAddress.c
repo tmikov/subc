@@ -111,15 +111,6 @@ static void subscriptNode(
   SemaConst_addressValue(r, e->type, &a);
 }
 
-const Expr *SemaConst_memberObject(const Expr *e) {
-  const Expr *base = e->u.member.base;
-  if (!e->u.member.arrow && base->kind == EXPR_IMPLICIT_CAST &&
-      base->u.cast.castKind == CAST_LVALUE_TO_RVALUE &&
-      !(QualType_quals(base->u.cast.operand->type) & QUAL_VOLATILE))
-    return base->u.cast.operand;
-  return base;
-}
-
 /// A member access: the member of the structure or union designated, or pointed to.
 ///
 /// \param ev The evaluation.
@@ -150,8 +141,11 @@ memberNode(Evaluation *ev, const Expr *e, bool evaluated, const NodeResult *base
   if (!d.hasValue)
     return;
   SemaConst_record(ev, evaluated, p, &d, e->loc, NULL);
-  if (e->category == VALUE_RVALUE && !SemaConst_isAggregate(QualType_valueType(e->type)))
-    SemaConst_readAddress(ev, evaluated, &a, e->type, e->range.start, r, NULL);
+  if (e->category == VALUE_RVALUE && QualType_kind(e->type) == TY_ATOMIC)
+    // Clang does not convert it to the value it holds.
+    SemaConst_recordFailure(ev, evaluated, e->loc);
+  else if (e->category == VALUE_RVALUE && !SemaConst_isAggregate(e->type))
+    SemaConst_readAddress(ev, evaluated, &a, e->type, e->loc, r, NULL);
   else
     SemaConst_addressValue(r, e->type, &a);
 }
@@ -378,7 +372,7 @@ static void setRun(uint64_t *run, const ConstAddress *a, uint64_t last) {
 /// \param r Receives the value.
 /// \param next Receives, when the read goes on in another object, the address of the subobject
 ///   read there.
-/// \param nextLoc Receives, when the read goes on in another object, where that read is: the
+/// \param copyLoc Receives, when the read goes on in another object, where that one is copied: the
 ///   start of the leaf's lvalue.
 /// \param run If not NULL, receives the number of elements that hold the value read (see
 ///   SemaConst_readAddress()); 1 when the read goes on in another object.
@@ -392,7 +386,7 @@ static bool readInit(
     SMLoc loc,
     NodeResult *r,
     ConstAddress *next,
-    SMLoc *nextLoc,
+    SMLoc *copyLoc,
     uint64_t *run) {
   if (run)
     *run = 1;
@@ -407,6 +401,7 @@ static bool readInit(
   for (const ConstPathEntry *e = a->path; e; e = e->parent)
     entries[--i] = e;
   const Init *cur = init;
+  const Expr *lvalue;
   bool failed = false, goesOn = false;
   for (i = 0; i < n && cur && !failed && !goesOn; ++i) {
     uint64_t index = entries[i]->index;
@@ -451,7 +446,8 @@ static bool readInit(
       *next = *cur->source;
       failed = !followPath(ev, next, entries, i, n);
       goesOn = !failed;
-      *nextLoc = SemaConst_copiedLvalue(cur->u.expr)->range.start;
+      lvalue = SemaConst_copiedLvalue(cur->u.expr);
+      *copyLoc = (lvalue ? lvalue : cur->u.expr)->range.start;
       break;
     default:
       failed = true;
@@ -532,7 +528,6 @@ static bool readInit(
 /// \param r Receives the value.
 /// \param next Receives, when the read goes on in another object, the address read there (see
 ///   readInit()).
-/// \param nextLoc Receives, when the read goes on in another object, where that read is.
 /// \param run As for readInit().
 /// \return whether the read goes on in another object.
 static bool readDecl(
@@ -543,7 +538,6 @@ static bool readDecl(
     SMLoc loc,
     NodeResult *r,
     ConstAddress *next,
-    SMLoc *nextLoc,
     uint64_t *run) {
   const Decl *decl = a->base.decl;
   if (decl->kind != DECL_VAR || QualType_hasElementQual(a->baseType, QUAL_VOLATILE) ||
@@ -580,8 +574,11 @@ static bool readDecl(
     failRead(ev, evaluated, CONST_PROBLEM_VAR_INIT_WEAK, decl, loc);
     return false;
   }
-  if (isString || SemaConst_isAggregate(QualType_valueType(def->type)))
-    return readInit(ev, evaluated, init, a, type, loc, r, next, nextLoc, run);
+  if (isString || SemaConst_isAggregate(QualType_valueType(def->type))) {
+    // The copy was made when the object was initialized: this read is where it was.
+    SMLoc copyLoc;
+    return readInit(ev, evaluated, init, a, type, loc, r, next, &copyLoc, run);
+  }
   if (a->path || a->onePastTheEnd) {
     SemaConst_recordFailure(ev, evaluated, loc);
     return false;
@@ -652,7 +649,7 @@ void SemaConst_readAddress(
       SemaConst_recordFailure(ev, evaluated, loc);
       return;
     }
-    if (!readDecl(ev, evaluated, &cur, type, loc, r, &next, &loc, run))
+    if (!readDecl(ev, evaluated, &cur, type, loc, r, &next, run))
       return;
   }
 }
@@ -779,6 +776,9 @@ bool SemaConst_addressCast(
   case CAST_LVALUE_TO_RVALUE:
     if (operandAddress)
       SemaConst_readAddress(ev, evaluated, &addr, operand->type, operand->range.start, r, NULL);
+    if (r->hasValue && SemaConst_isAggregate(type))
+      // Read whole: its members are read from the object.
+      SemaConst_addressValue(r, type, &addr);
     return true;
   case CAST_TO_VOID:
     r->hasValue = true;
