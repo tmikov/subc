@@ -284,7 +284,9 @@ void Sema_warning(Sema *s, SMLoc loc, WarningID id, const char *format, ...);
 ///   treats it as `void` as the type of a declaration, a result or a parameter, and where a pointer
 ///   to it is dereferenced, subscripted or added to.
 static inline bool Sema_isVoidObject(QualType t) {
-  return QualType_kind(QualType_valueType(t)) == TY_VOID;
+  // Asked of each object: not by a walk of the names of the type.
+  TypeKind k = QualType_kind(t);
+  return k == TY_VOID || (k == TY_ATOMIC && QualType_kind(AtomicType_value(t)) == TY_VOID);
 }
 
 /// Declare a named declaration in the current scope, with the rules of its kind of scope:

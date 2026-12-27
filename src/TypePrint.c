@@ -224,7 +224,7 @@ static void printParams(Printer *p, const Type *f, StringBuffer *decl) {
 /// Append the brackets of a `[*]` array or one with a size expression to \p decl: `[*]`, `[]` for
 /// a bound with an error that is not written, or the size expression as the table's printer spells
 /// it (see TypeTable_setSizeExprPrinter()), but not in a type name of C, where the parameters that
-/// the expression may use are not declared.
+/// the expression may use are not declared: there a constant bound is its value.
 ///
 /// \param p The printer.
 /// \param a An array type whose bound is not unknown, and has a size expression if it is constant.
@@ -235,6 +235,10 @@ printVariableBound(const Printer *p, const Type *a, const char *before, StringBu
   const TypeTable *tt = a->u.array.table;
   if (a->u.array.bound == ARRAY_BOUND_ERROR && !a->u.array.sizeExpr) {
     StringBuffer_append(decl, "[]");
+    return;
+  }
+  if (p->isNamed && a->u.array.bound == ARRAY_BOUND_CONSTANT) {
+    StringBuffer_appendSprintf(decl, "[%s%llu]", before, (unsigned long long)a->u.array.size);
     return;
   }
   if (p->isNamed || !a->u.array.sizeExpr || !tt->sizeExprPrinter_) {

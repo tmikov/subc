@@ -68,8 +68,7 @@ static QualType canonicalUnqualified(QualType t) {
 
 /// \param t A type.
 /// \return what the typedef names and typeofs at its top stand for, with the qualifiers of \p t;
-/// the
-///   names under it are kept.
+///   the names under it are kept.
 static QualType withoutNames(QualType t) {
   while (QualType_isNamed(t)) {
     QualType u =

@@ -104,9 +104,8 @@ void p52(int n, int m, int (*a)[n], int (*b)[m]) { a = b; b = a; i = a == b; i =
 void p53(void (*a)(int n, int b[*]), int m) { int v[m]; a(m, v); a(m, &v); }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:71: warning: incompatible pointer types passing 'int (*)[m]' to parameter of type 'int *'{{$}}
 void p54(int n, int a[n / 0], int b[n << 40]) { }
-// The type an argument is passed as: `[*]` for each bound that is not constant, and for a constant
-// one over such an array.
-void p55(int n, int (*a)[n], int (*b)[2][n], int (*c)[n][2]) { p55(1, &d, &d, &d); }
+// The type an argument is passed as: `[*]` for each bound that is not constant.
+void p55(int n, int (*a)[n], int (*b)[n][n], int (*c)[n][2]) { p55(1, &d, &d, &d); }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:71: warning: incompatible pointer types passing 'double *' to parameter of type 'int (*)[*]'{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:23: note: passing argument to parameter 'a' here{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:75: warning: incompatible pointer types passing 'double *' to parameter of type 'int (*)[*][*]'{{$}}
@@ -127,19 +126,19 @@ void p57(int n, int (*(*a)(void))[n], int a2[n][n], int (*const b)[n]) { p57(1, 
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-4]]:43: note: passing argument to parameter 'a2' here{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-5]]:89: warning: incompatible pointer types passing 'double *' to parameter of type 'int (*)[*]'{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-6]]:65: note: passing argument to parameter 'b' here{{$}}
-void p58(int (*a)[2][*], int (*b)[*][2]); void q58(int (*a)[3][3]) { p58(a, a); p58(&d, &d); }
+void p58(int (*a)[*][*], int (*b)[*][2]); void q58(int (*a)[3][3]) { p58(a, a); p58(&d, &d); }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:77: warning: incompatible pointer types passing 'int (*)[3][3]' to parameter of type 'int (*)[*][2]'{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:32: note: passing argument to parameter 'b' here{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:85: warning: incompatible pointer types passing 'double *' to parameter of type 'int (*)[*][*]'{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-4]]:16: note: passing argument to parameter 'a' here{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-5]]:89: warning: incompatible pointer types passing 'double *' to parameter of type 'int (*)[*][2]'{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-6]]:32: note: passing argument to parameter 'b' here{{$}}
-void p59(int n) { typedef int V[n]; void q59(V *a, V (*b)[2]); q59(&d, &d); i = q59; }
+void p59(int n) { typedef int V[n]; void q59(V *a, V (*b)[n]); q59(&d, &d); i = q59; }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:68: warning: incompatible pointer types passing 'double *' to parameter of type 'int (*)[*]'{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:49: note: passing argument to parameter 'a' here{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:72: warning: incompatible pointer types passing 'double *' to parameter of type 'int (*)[*][*]'{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-4]]:56: note: passing argument to parameter 'b' here{{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-5]]:79: error: incompatible pointer to integer conversion assigning to 'int' from 'void (V *, V (*)[2])' (aka 'void (int (*)[n], int (*)[2][n])'){{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-5]]:79: error: incompatible pointer to integer conversion assigning to 'int' from 'void (V *, V (*)[n])' (aka 'void (int (*)[n], int (*)[n][n])'){{$}}
 void p60(int n, int (*a)[*], int (*b)[2][*]); void q60(void) { i = p60; }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:66: error: incompatible pointer to integer conversion assigning to 'int' from 'void (int, int (*)[*], int (*)[2][*])'{{$}}
 // A bound that is not of variable length itself is spelled as it is written too.

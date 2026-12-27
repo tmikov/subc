@@ -483,7 +483,7 @@ static QualType paramType(Sema *s, char param, QualType value, QualType address)
 /// \return false after an error.
 static bool convertArg(Sema *s, Expr **arg, QualType type) {
   AssignSite site = {ASSIGN_PASSING, (*arg)->range.start, NULL, NULL};
-  *arg = Sema_checkAssignment(s, type, *arg, &site);
+  *arg = Sema_checkAssignment(s, TypeTable_passedParam(s->types, type), *arg, &site);
   return *arg != NULL;
 }
 

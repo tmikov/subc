@@ -140,50 +140,57 @@ void u87(int n, int m, int (*a)[n], int (*b)[m]) { cp = i ? a : b; cp = i ? b : 
 void u88(int n, int (*a)[n], int (*b)[]) { cp = i ? a : b; cp = i ? b : a; }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:47: warning: incompatible pointer types assigning to 'char *' from 'int (*)[n]'{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:63: warning: incompatible pointer types assigning to 'char *' from 'int (*)[n]'{{$}}
-void u89(int n, int (*a)[n][2], int (*b)[3][n]) { cp = i ? a : b; cp = i ? b : a; }
+void u89(int n, int (*a)[n][2], int (*b)[n][n]) { cp = i ? a : b; cp = i ? b : a; }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:54: warning: incompatible pointer types assigning to 'char *' from 'int (*)[n][2]'{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:70: warning: incompatible pointer types assigning to 'char *' from 'int (*)[n][2]'{{$}}
+// What an atomic builtin stores is passed to it: its type is that of a parameter.
+void u90(int n, int (*q)[n]) { __sync_fetch_and_add(&q, 1); __atomic_store_n(&q, 1, 0); }
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:57: error: incompatible integer to pointer conversion passing 'int' to parameter of type 'int (*)[*]'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:82: error: incompatible integer to pointer conversion passing 'int' to parameter of type 'int (*)[*]'{{$}}
+void u91(int n, int (*q)[n], int (*r)[4]) { __atomic_store_n(&q, r, 0); }
+void u92(int n, int (*q)[n], int (*r)[4]) { r = __sync_lock_test_and_set(&q, &d); }
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:78: warning: incompatible pointer types passing 'double *' to parameter of type 'int (*)[*]'{{$}}
 // Types that are compatible with one of variable or unknown length, but not with each other.
-void u90(int n, int (*a)[n]) { i = _Generic(a, int (*)[4]: 1, int *: 2, int (*)[3]: 3); }
+void u93(int n, int (*a)[n]) { i = _Generic(a, int (*)[4]: 1, int *: 2, int (*)[3]: 3); }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:45: error: controlling expression type 'int (*)[n]' compatible with 2 generic association types{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:48: note: compatible type 'int (*)[4]' specified here{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:73: note: compatible type 'int (*)[3]' specified here{{$}}
-void u91(int (*a)[]) { i = _Generic(a, int (*)[4]: 1, default: 2, int (*)[3]: 3); }
+void u94(int (*a)[]) { i = _Generic(a, int (*)[4]: 1, default: 2, int (*)[3]: 3); }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:37: error: controlling expression type 'int (*)[]' compatible with 2 generic association types{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:40: note: compatible type 'int (*)[4]' specified here{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:67: note: compatible type 'int (*)[3]' specified here{{$}}
-void u92(int n, int (*a)[n]) { i = _Generic(a, int (*)[]: 1, default: 2); }
+void u95(int n, int (*a)[n]) { i = _Generic(a, int (*)[]: 1, default: 2); }
 // An array that is assigned to is no pointer.
-void u93(int n) { int v[n]; v += 1; v -= p; }
+void u96(int n) { int v[n]; v += 1; v -= p; }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:31: error: invalid operands to binary expression ('int[n]' and 'int'){{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:39: error: invalid operands to binary expression ('int[n]' and 'int *'){{$}}
-void u94(void) { int v[2]; const int w[2]; v += 1; v -= p; w += 1; fv -= 1; }
+void u97(void) { int v[2]; const int w[2]; v += 1; v -= p; w += 1; fv -= 1; }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:46: error: invalid operands to binary expression ('int[2]' and 'int'){{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:54: error: invalid operands to binary expression ('int[2]' and 'int *'){{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:62: error: invalid operands to binary expression ('const int[2]' and 'int'){{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-4]]:71: error: invalid operands to binary expression ('void (void)' and 'int'){{$}}
 // At the bound of the array that cannot be initialized.
-void u95(int n) { int v[K][n] = {1}, w[n][K] = {{1}, {2}}, x[2][n] = {}; }
+void u98(int n) { int v[K][n] = {1}, w[n][K] = {{1}, {2}}, x[2][n] = {}; }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:25: error: variable-sized object may not be initialized{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:40: error: variable-sized object may not be initialized{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:70: warning: use of an empty initializer is a C23 extension{{$}}
-void u96(int n) { __typeof__(int[n]) v[4] = {0}; int (*w[2])[n] = {1}; }
+void u99(int n) { __typeof__(int[n]) v[4] = {0}; int (*w[2])[n] = {1}; }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:40: error: variable-sized object may not be initialized{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:68: error: incompatible integer to pointer conversion initializing 'int (*)[n]' with an expression of type 'int'{{$}}
 // An array of unknown length is no array for a cast.
-void u97(int n) { (void)(int[])0; (void)(int[][n])0; (void)(int[n])0; (void)(int[2])0; }
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:25: error: cast to incomplete type 'int[]'{{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:41: error: cast to incomplete type 'int[][n]'{{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:60: error: used type 'int[n]' where arithmetic or pointer type is required{{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-4]]:77: error: used type 'int[2]' where arithmetic or pointer type is required{{$}}
+void u100(int n) { (void)(int[])0; (void)(int[][n])0; (void)(int[n])0; (void)(int[2])0; }
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:26: error: cast to incomplete type 'int[]'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:42: error: cast to incomplete type 'int[][n]'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:61: error: used type 'int[n]' where arithmetic or pointer type is required{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-4]]:78: error: used type 'int[2]' where arithmetic or pointer type is required{{$}}
 // After an error in the type of an automatic object its initializer need not be constant.
-void u98(int v[nope]) { int (*w)[sizeof(*v)] = parr; static int (*x)[sizeof(*v)] = parr; }
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:16: error: use of undeclared identifier 'nope'{{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:84: error: initializer element is not a compile-time constant{{$}}
+void u101(int v[nope]) { int (*w)[sizeof(*v)] = parr; static int (*x)[sizeof(*v)] = parr; }
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:17: error: use of undeclared identifier 'nope'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:85: error: initializer element is not a compile-time constant{{$}}
 // The difference of pointers to a type of size zero; a type of variable length has no such size.
-void u99(int n, int (*a)[0], int (*b)[2][0], int (*c)[n]) { l = a - a; l = b - b; l = c - c; }
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:26: warning: zero size arrays are an extension{{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:42: warning: zero size arrays are an extension{{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:67: warning: subtraction of pointers to type 'int[0]' of zero size has undefined behavior{{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-4]]:78: warning: subtraction of pointers to type 'int[2][0]' of zero size has undefined behavior{{$}}
+void u102(int n, int (*a)[0], int (*b)[2][0], int (*c)[n]) { l = a - a; l = b - b; l = c - c; }
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:27: warning: zero size arrays are an extension{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:43: warning: zero size arrays are an extension{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:68: warning: subtraction of pointers to type 'int[0]' of zero size has undefined behavior{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-4]]:79: warning: subtraction of pointers to type 'int[2][0]' of zero size has undefined behavior{{$}}
 // CHECK-NEXT: {{^}}END{{$}}

@@ -606,7 +606,8 @@ bool QualType_isSameUnqualified(QualType a, QualType b);
 /// - pointers: compatible pointees; block pointers likewise, compatible function types (Clang's
 ///   typesAreBlockPointerCompatible()), and never with a pointer;
 /// - arrays: compatible elements, and the same number of elements when both bounds are
-///   constant; an unknown, `[*]` or variable bound is compatible with any bound;
+///   constant, also over elements of variable length, where Clang does not compare the bounds of
+///   `int[2][n]` and `int[3][n]`; an unknown, `[*]` or variable bound is compatible with any bound;
 /// - functions: compatible return types, and when both have prototypes, the same number of
 ///   parameters, both variadic or neither, each parameter compatible after adjustment (its
 ///   top-level qualifiers ignored), or (GNU) a transparent union and a type compatible with one
@@ -656,15 +657,31 @@ bool QualType_compatibleUnqualified(QualType a, QualType b);
 /// \return whether \p t is a wildcard.
 bool QualType_compatibilityHashes(QualType t, uint64_t *full, uint64_t *reduced);
 
+/// The type to which an argument is converted, for a parameter of variably modified type (Clang's
+/// getVariableArrayDecayedType()): the bounds that are not constant are in terms of the parameters
+/// of the function, which mean nothing where it is called, and are `[*]` (`int (*)[*]` for
+/// `int (*a)[n]`). No typedef name is kept above such an array. Made once for each type.
+///
+/// A constant bound over an array of variable length stays: `int (*)[2][*]` for `int (*a)[2][n]`.
+/// Clang has `int (*)[*][*]` there and says nothing of an argument `int (*)[5][3]`, which is not
+/// compatible (C11 6.5.2.2p2, 6.7.6.2p6).
+///
+/// \param tt The table (must not be NULL).
+/// \param t The type of the parameter.
+/// \return the type; \p t if it is not variably modified.
+QualType TypeTable_passedParam(TypeTable *tt, QualType t);
+
 /// The composite type of two compatible types (C11 6.2.7p3), with \p b preferred where C11 leaves a
 /// choice, as Clang 18 merges types, and with the typedef names of the side kept; a type made anew
 /// has none of its own, but its parts keep theirs. An array has the constant bound of either, else
 /// the variable or `[*]` bound of either (\p b's of two: `[*]` and `[n]` give `[*]` if \p b has
-/// it), else an unknown bound; a block pointer is to the composite function type; an atomic type
-/// wraps the composite of the wrapped types; a function has the prototype of either, with the
-/// composite parameter types (of a transparent union and a type compatible with one of its members,
-/// the composite of that type and the member's, as in Clang); the parts are composite types; of an
-/// enumeration and its compatible integer type, the integer type.
+/// it), else an unknown bound: `int[3][n]` and `int[n][2]` give `int[3][2]`, where Clang, for which
+/// `int[3][n]` is of variable length, keeps one of the two as it is; a block pointer is to the
+/// composite function type; an atomic type wraps the composite of the wrapped types; a function has
+/// the prototype of either, with the composite parameter types (of a transparent union and a type
+/// compatible with one of its members, the composite of that type and the member's, as in Clang);
+/// the parts are composite types; of an enumeration and its compatible integer type, the integer
+/// type.
 ///
 /// The order decides alignment, which Clang keeps as sugar and so takes from the side it keeps:
 /// when \p a and \p b are the same type apart from the alignment `aligned` typedefs gave them,

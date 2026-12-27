@@ -32,6 +32,9 @@ typedef struct Type {
   /// Of a canonical variably modified type, whether its bounds are known to have no error (see
   /// QualType_setBoundsChecked()).
   bool boundsChecked;
+  /// Of a variably modified type, what TypeTable_passedParam() made of it without qualifiers; a
+  /// NULL type if it was not asked yet.
+  QualType passed;
   /// The error in it: TYPE_ERROR_WRITTEN for an ARRAY_BOUND_ERROR array, that of the mark for a
   /// type made by TypeTable_withError(), and for any other the strongest of what it is made of.
   TypeError error;

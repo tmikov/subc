@@ -1,9 +1,10 @@
 /// \file TypeCompat.c
-/// Compatible types and composite types (C11 6.2.7), and what the assignment conversion makes of
-/// a block pointer.
+/// Compatible types and composite types (C11 6.2.7), what an argument is converted to, and what the
+/// assignment conversion makes of a block pointer.
 
 #include "Type.h"
 
+#include "GrowableBuffer.h"
 #include "TypeInternal.h"
 #include "xmalloc.h"
 
@@ -94,7 +95,9 @@ static bool compatibleParams(QualType a, QualType b) {
 /// \param a A canonical array type.
 /// \param b A canonical array type.
 /// \return whether the bounds let them be compatible (C11 6.7.6.2p6): not two constant bounds that
-///   differ. Of bounds with an error only two let them, as in Clang, whatever their expressions.
+///   differ. Also not where the elements are of variable length, as in `int[2][n]` and
+///   `int[3][n]`, of which Clang says nothing: they break the same rule. Of bounds with an error
+///   only two let them, as in Clang, whatever their expressions.
 static bool compatibleBounds(const Type *a, const Type *b) {
   if ((a->u.array.bound == ARRAY_BOUND_ERROR) != (b->u.array.bound == ARRAY_BOUND_ERROR))
     return false;
@@ -457,17 +460,16 @@ typedef struct Composite {
 ///   \p a if it is the same as \p a.
 static Composite composite(TypeTable *tt, QualType a, QualType b);
 
-/// \param array An array type.
-/// \param bound Its bound.
+/// \param bound The bound of an array.
 /// \return how strongly the bound decides the bound of a composite array type (C11 6.2.7p3):
-///   a constant bound most, then a variable one or `[*]` alike (Clang 18 makes both a variable
-///   array type and keeps the preferred side of two), then an unknown one. For Clang `int[3][n]`
-///   is a variable array type too, so that of it and `int[n][2]` one is kept as it is, where C11
-///   has `int[3][2]`. A bound with an error only ever meets another one: the preferred side.
-static unsigned boundRank(QualType array, ArrayBound bound) {
+///   a constant bound most, also over an array of variable length, where Clang does not follow C11
+///   (see TypeTable_composite()); then a variable one or `[*]` alike (Clang 18 makes both a
+///   variable array type and keeps the preferred side of two), then an unknown one. A bound with
+///   an error only ever meets another one: the preferred side.
+static unsigned boundRank(ArrayBound bound) {
   switch (bound) {
   case ARRAY_BOUND_CONSTANT:
-    return QualType_isVariableArray(array) ? 1 : 2;
+    return 2;
   case ARRAY_BOUND_VARIABLE:
   case ARRAY_BOUND_STAR:
   case ARRAY_BOUND_ERROR:
@@ -490,8 +492,8 @@ static Composite
 compositeArray(TypeTable *tt, const Type *a, const Type *b, QualType wholeA, QualType wholeB) {
   Composite elem =
       composite(tt, ArrayType_elementAsWritten(wholeA), ArrayType_elementAsWritten(wholeB));
-  unsigned rankA = boundRank(wholeA, a->u.array.bound);
-  unsigned rankB = boundRank(wholeB, b->u.array.bound);
+  unsigned rankA = boundRank(a->u.array.bound);
+  unsigned rankB = boundRank(b->u.array.bound);
   bool sameBound = a->u.array.bound == b->u.array.bound && a->u.array.size == b->u.array.size &&
       a->u.array.boundOrigin == b->u.array.boundOrigin;
   if (rankB >= rankA && elem.isB)
@@ -633,6 +635,56 @@ static Composite composite(TypeTable *tt, QualType a, QualType b) {
 QualType TypeTable_composite(TypeTable *tt, QualType a, QualType b) {
   assert(QualType_compatible(a, b) && "the types are not compatible");
   return composite(tt, a, b).type;
+}
+
+/// TypeTable_passedParam() of a type that is variably modified and was not asked for before.
+///
+/// \param tt The table.
+/// \param t The type.
+/// \return the type to which an argument is converted.
+static QualType makePassedParam(TypeTable *tt, QualType t) {
+  // The types with an array of variable length in them, outermost first, then what is under them,
+  // which stays.
+  GrowableBuffer layers;
+  GrowableBuffer_init(&layers, 8 * sizeof(QualType));
+  while (QualType_isVariablyModified(t)) {
+    QualType under;
+    TypeKind k = QualType_kind(t);
+    if (k == TY_POINTER)
+      under = PointerType_pointeeAsWritten(t);
+    else if (k == TY_ARRAY)
+      under = ArrayType_elementAsWritten(t);
+    else if (k == TY_ATOMIC)
+      under = AtomicType_valueAsWritten(t);
+    else
+      break;
+    GrowableBuffer_append(&layers, &t, sizeof(t));
+    t = under;
+  }
+  const QualType *l = (const QualType *)layers.data;
+  for (size_t i = layers.used / sizeof(QualType); i-- > 0;) {
+    TypeKind k = QualType_kind(l[i]);
+    if (k == TY_ARRAY) {
+      ArrayBound bound = ArrayType_bound(l[i]);
+      if (bound == ARRAY_BOUND_VARIABLE)
+        bound = ARRAY_BOUND_STAR;
+      t = TypeTable_array(tt, t, bound, ArrayType_size(l[i]), NULL);
+    } else {
+      t = k == TY_POINTER ? TypeTable_pointer(tt, t) : TypeTable_atomic(tt, t);
+      t = QualType_withQuals(t, QualType_quals(l[i]));
+    }
+  }
+  GrowableBuffer_done(&layers);
+  return t;
+}
+
+QualType TypeTable_passedParam(TypeTable *tt, QualType t) {
+  if (!QualType_isVariablyModified(t))
+    return t;
+  // Asked for each argument of each call.
+  if (!t.type->passed.type)
+    ((Type *)t.type)->passed = makePassedParam(tt, (QualType){t.type, 0});
+  return QualType_withQuals(t.type->passed, t.quals);
 }
 
 /// \param t A type.

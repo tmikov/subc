@@ -159,7 +159,7 @@ convertArguments(Sema *s, QualType fnType, const Decl *fn, Expr **args, unsigned
       // A function declared by a typedef of its type: its parameters are at its name.
       site.paramLoc = fn->nameRange.start;
     }
-    args[i] = Sema_checkAssignment(s, Sema_passedParamType(s, pt), args[i], &site);
+    args[i] = Sema_checkAssignment(s, TypeTable_passedParam(s->types, pt), args[i], &site);
     if (!args[i])
       return false;
     Sema_checkArrayAccess(s, args[i]);

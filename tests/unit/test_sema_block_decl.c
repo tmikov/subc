@@ -316,6 +316,32 @@ static void testManyDeclarations(void) {
   TEST_PASS();
 }
 
+/// The typedef names of the chain in testTypedefChain().
+#define CHAIN 80000
+
+/// Typedef names each of the one before, with an object of each: what is asked of the type of an
+/// object is not looked for through all the names.
+static void testTypedefChain(void) {
+  StringBuffer src;
+  StringBuffer_init(&src);
+  StringBuffer_append(&src, "void f(void) { typedef int T0;\n");
+  for (int k = 1; k <= CHAIN; ++k)
+    StringBuffer_appendSprintf(&src, "typedef T%d T%d; T%d o%d;\n", k - 1, k, k, k);
+  StringBuffer_append(&src, "}");
+  Seen seen = {.count = SEEN_MAX};
+  ParserFixture_init(&seen.f, "x86_64-linux-gnu", src.data);
+  Parser_setParseBodies(&seen.f.parser, true);
+  clock_t start = clock();
+  ParserFixture_parse(&seen.f);
+  double seconds = (double)(clock() - start) / CLOCKS_PER_SEC;
+  printf("  %d typedef names: %.3f s\n", CHAIN, seconds);
+  TEST_ASSERT(seconds < 6, "the time is linear in the number of names");
+  ParserFixture_expectDiags(&seen.f, "");
+  ParserFixture_done(&seen.f);
+  StringBuffer_done(&src);
+  TEST_PASS();
+}
+
 int test_sema_block_decl_main(void) {
   testChains();
   testLinked();
@@ -325,5 +351,6 @@ int test_sema_block_decl_main(void) {
   testReleasedInitializers();
   testImplicitFunctions();
   testManyDeclarations();
+  testTypedefChain();
   return 0;
 }
