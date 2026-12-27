@@ -34,3 +34,5 @@ In the 9614 generated inputs described in doc/superpowers/research/2026-12-26-re
     - `int x = arr ? nope : 1;`: Clang has the warning `address of array 'arr' will always evaluate to 'true'` twice, before the error and after it; subc once, after it. So for `2.5 ? nope : 1` (`implicit conversion from 'double' to '_Bool' changes value from 2.5 to true`).
 - 2026-12-27T18:02:53.353Z  Tzvetan Mikov <tmikov@gmail.com>  comment
     The expression built again for the identifier also has its warnings again, or for the first time (01a2b851-9086, a): `i = _Alignof(int[arr[5]]) + nope;` has `array index 5 is past the end of the array` twice in Clang, never in subc.
+- 2026-12-27T21:53:05.845Z  Tzvetan Mikov <tmikov@gmail.com>  comment
+    More of 3, 2026-12-27: the outermost assignment. 'void f(void) { char *cp; int a58; cp = &a55; }' (and '= a55', '= a55 + 1', '= *a55'): after the correction to a58 Clang says nothing of the types, subc has 'incompatible pointer types assigning to ...'. As an initializer, or with a55 in parentheses or subscripted, both have it.
