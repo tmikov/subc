@@ -254,13 +254,13 @@ static SMLoc checkLeaf(Sema *s, const SemaConstLeaf *leaf, Evaluation *found, bo
 ///
 /// \param s The state.
 /// \param updates The updates (const Init *) of an initializer.
-/// \param found If the object is automatic, receives what is reported (see checkLeaf()); NULL if it
-///   is not.
+/// \param automatic Whether the object is automatic: the values are kept, nothing is reported (what
+///   Clang evaluates is the list alone).
 /// \param cacheValues Whether to keep the values of the leaves.
 /// \return where the first expression of which something is left is that is not constant; NULL if
 ///   there is none.
 static SMLoc
-checkReplaced(Sema *s, const GrowableBuffer *updates, Evaluation *found, bool cacheValues) {
+checkReplaced(Sema *s, const GrowableBuffer *updates, bool automatic, bool cacheValues) {
   GrowableBuffer leaves;
   GrowableBuffer_init(&leaves, 16 * sizeof(SemaConstLeaf));
   SemaConst_replacedLeaves(updates, &leaves);
@@ -271,10 +271,9 @@ checkReplaced(Sema *s, const GrowableBuffer *updates, Evaluation *found, bool ca
   for (size_t i = 0; i < leaves.used; i += sizeof(SemaConstLeaf)) {
     SemaConstLeaf leaf;
     memcpy(&leaf, leaves.data + i, sizeof(leaf));
-    // What it reports does not count if nothing of it is left.
     Evaluation dropped;
     SemaConst_start(&dropped, s);
-    SMLoc loc = checkLeaf(s, &leaf, found ? &dropped : NULL, cacheValues);
+    SMLoc loc = checkLeaf(s, &leaf, automatic ? &dropped : NULL, cacheValues);
     if (loc) {
       UintptrVoidTable_set(&notConstant, (uintptr_t)leaf.init, (void *)loc);
       any = true;
@@ -282,8 +281,6 @@ checkReplaced(Sema *s, const GrowableBuffer *updates, Evaluation *found, bool ca
   }
   const Init *left = any ? SemaConst_replacedLeafLeft(updates, &notConstant) : NULL;
   SMLoc loc = left ? UintptrVoidTable_find(&notConstant, (uintptr_t)left)->value : NULL;
-  if (loc && found)
-    SemaConst_recordFailure(found, true, loc);
   UintptrVoidTable_done(&notConstant);
   GrowableBuffer_done(&leaves);
   return loc;
@@ -365,7 +362,7 @@ static SMLoc checkInit(Sema *s, Init *init, Evaluation *found, bool cacheValues)
     }
   }
   if (!loc && updates.used)
-    loc = checkReplaced(s, &updates, found, cacheValues);
+    loc = checkReplaced(s, &updates, found != NULL, cacheValues);
   GrowableBuffer_done(&work);
   GrowableBuffer_done(&updates);
   UintptrVoidTable_done(&seen);

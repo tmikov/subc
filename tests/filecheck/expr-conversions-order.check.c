@@ -200,4 +200,29 @@ int g5 = f5((int){5000000000}, 5000000000);
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:32: warning: implicit conversion from 'long' to 'char' changes value from 5000000000 to 0{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:19: warning: implicit conversion from 'long' to 'int' changes value from 5000000000 to 705032704{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:10: error: initializer element is not a compile-time constant{{$}}
+
+// An assignment converted, whose left operand is checked once.
+enum OE { OA };
+enum OF { OB };
+enum OG { OC };
+extern enum OE en;
+extern enum OF ef;
+extern enum OG eg;
+int fe(enum OE, enum OF);
+extern struct SE { enum OE e : 3; } se;
+void assigned(void) {
+  en = (ef = OB);
+  en = (ef = OC);
+  fe((ef = OC), (eg = OA));
+  se.e = (ef = OC);
+}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-5]]:12: warning: implicit conversion from enumeration type 'enum OF' to different enumeration type 'enum OE'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-5]]:12: warning: implicit conversion from enumeration type 'enum OF' to different enumeration type 'enum OE'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-6]]:14: warning: implicit conversion from enumeration type 'enum OG' to different enumeration type 'enum OF'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-6]]:21: warning: implicit conversion from enumeration type 'enum OG' to different enumeration type 'enum OF'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-7]]:23: warning: implicit conversion from enumeration type 'enum OE' to different enumeration type 'enum OG'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-8]]:10: warning: implicit conversion from enumeration type 'enum OF' to different enumeration type 'enum OE'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-9]]:12: warning: implicit conversion from enumeration type 'enum OG' to different enumeration type 'enum OF'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-9]]:14: warning: implicit conversion from enumeration type 'enum OF' to different enumeration type 'enum OE'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-10]]:16: warning: implicit conversion from enumeration type 'enum OG' to different enumeration type 'enum OF'{{$}}
 // CHECK-NEXT: {{^}}END{{$}}

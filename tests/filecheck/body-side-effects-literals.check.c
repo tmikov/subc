@@ -149,4 +149,35 @@ void u7(void) { (void)sizeof((struct W){.u = fu(1), .u.s.a = i++}); }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:55: warning: initializer partially overrides prior initialization of this subobject{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:46: note: previous initialization is here{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:29: warning: expression with side effects has no effect in an unevaluated context{{$}}
+
+// A base that items with elided braces change.
+struct I { int x; };
+struct H { struct I a[3]; int b; };
+struct K { struct H h; int k; };
+extern struct H fh(int);
+void e1(void) { (void)sizeof((struct K){.h = fh(i++), .h.a = 1, 2, 3, 4}); }
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:57: warning: initializer partially overrides prior initialization of this subobject{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:46: note: previous initialization is here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:29: warning: expression with side effects has no effect in an unevaluated context{{$}}
+void e2(void) { (void)sizeof((struct K){.h = fh(i++), .h = 1, 2, 3, 4, 5}); }
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:60: warning: initializer overrides prior initialization of this subobject{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:46: note: previous initialization with side effects is here (side effects will not occur at run time){{$}}
+void e3(void) { (void)sizeof((struct K){.h = fh(i++), .h = 1}); }
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:60: warning: initializer overrides prior initialization of this subobject{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:46: note: previous initialization with side effects is here (side effects will not occur at run time){{$}}
+void e4(void) { (void)sizeof((struct K){.h = fh(i++), .h.b = i++, .h = 1}); }
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:57: warning: initializer partially overrides prior initialization of this subobject{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:46: note: previous initialization is here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:72: warning: initializer overrides prior initialization of this subobject{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-4]]:46: note: previous initialization with side effects is here (side effects will not occur at run time){{$}}
+void e5(void) { (void)sizeof((struct K){.h.b = i++, .h = 1}); }
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:29: warning: expression with side effects has no effect in an unevaluated context{{$}}
+void e6(void) { (void)sizeof((struct K){.h = fh(1), .h = 1, i++}); }
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:58: warning: initializer overrides prior initialization of this subobject{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:46: note: previous initialization with side effects is here (side effects will not occur at run time){{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:29: warning: expression with side effects has no effect in an unevaluated context{{$}}
+void e7(void) { (void)sizeof((struct H[2]){[0 ... 1] = fh(i++), [0] = {{1, 2, 3}, 2}}); }
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:71: warning: initializer overrides prior initialization of this subobject{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:56: note: previous initialization with side effects is here (side effects will not occur at run time){{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:29: warning: expression with side effects has no effect in an unevaluated context{{$}}
 // CHECK-NEXT: {{^}}END{{$}}

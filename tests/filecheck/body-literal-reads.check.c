@@ -276,4 +276,63 @@ void r86(void) { (void)__builtin_choose_expr((1 << 33) + (const int){1 / 0}, 1, 
 void r87(void) { (void)__builtin_choose_expr((1 << 33) + (const int){i}, 1, 2); }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:70: error: '__builtin_choose_expr' requires a constant expression{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:49: warning: shift count >= width of type{{$}}
+
+// What later items with elided braces have replaced does not count.
+struct RS { int a, b; };
+struct RT { struct RS s; int c; };
+extern const struct RS es;
+void replaced(void) {
+  i = 1 << (const struct RT){.s = (struct RS){1 / 0, 2}, .s = 77, 1}.s.a;
+  i = 1 << (const struct RT){.s = (struct RS){2147483647 + 1, 2}, .s = 77, 1}.s.a;
+  i = 1 << (const struct RT){.s = es, .s = 77, 1}.s.a;
+  i = 1 / (const struct RT){.s = (struct RS){1 / 0, 4}, .s = 0, 0}.s.a;
+  i = 1 / (const struct RT){.s = es, .s = 0, 0}.s.a;
+  i = 1 << (const struct RT){.s = es, .s = 77}.s.a;
+  i = 1 << (const struct RT){.s = es, .s = 77, .c = 99}.c;
+  i = 1 << (const struct RT){.s = es, .s.a = 77, .c = 99}.c;
+  i = __builtin_choose_expr((const struct RT){.s = es, .s = 77}.s.a, 1, 2);
+}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-10]]:63: warning: initializer overrides prior initialization of this subobject{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-11]]:35: note: previous initialization is here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-11]]:72: warning: initializer overrides prior initialization of this subobject{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-12]]:35: note: previous initialization is here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-12]]:44: warning: initializer overrides prior initialization of this subobject{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-13]]:35: note: previous initialization is here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-13]]:62: warning: initializer overrides prior initialization of this subobject{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-14]]:34: note: previous initialization is here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-14]]:43: warning: initializer overrides prior initialization of this subobject{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-15]]:34: note: previous initialization is here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-15]]:44: warning: initializer overrides prior initialization of this subobject{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-16]]:35: note: previous initialization is here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-16]]:44: warning: initializer overrides prior initialization of this subobject{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-17]]:35: note: previous initialization is here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-17]]:41: warning: initializer partially overrides prior initialization of this subobject{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-18]]:35: note: previous initialization is here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-18]]:61: warning: initializer overrides prior initialization of this subobject{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-19]]:52: note: previous initialization is here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-20]]:29: error: '__builtin_choose_expr' requires a constant expression{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-29]]:49: warning: division by zero is undefined{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-30]]:9: warning: shift count >= width of type{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-30]]:9: warning: shift count >= width of type{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-30]]:9: warning: shift count >= width of type{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-30]]:48: warning: division by zero is undefined{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-31]]:9: warning: division by zero is undefined{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-31]]:9: warning: division by zero is undefined{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-31]]:9: warning: shift count >= width of type{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-31]]:9: warning: shift count >= width of type{{$}}
+
+// An address in a bit-field or in a complex number is no constant value.
+struct RB { int k; long m : 40; };
+struct RC { int k; _Complex long z; };
+struct RL { int k; long l; };
+void addresses(void) {
+  i = 1 << (const struct RB){77, (long)&i}.k;
+  i = 1 << (const struct RB){77, 5}.k;
+  i = 1 << (const struct RC){77, {(long)&i, 1}}.k;
+  i = 1 << (const struct RC){77, {5, 1}}.k;
+  i = 1 << (const struct RL){77, (long)&i}.k;
+}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-5]]:9: warning: shift count >= width of type{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-4]]:9: warning: shift count >= width of type{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-4]]:9: warning: shift count >= width of type{{$}}
 // CHECK-NEXT: {{^}}END{{$}}
