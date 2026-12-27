@@ -582,8 +582,10 @@ static bool checkBitFieldAssignment(Sema *s, const RecordMember *bf, const Expr 
   unsigned originalWidth = typeRange(s, canonicalUnqualified(original->type)).width;
   if ((!valSigned || Int128_isNegative(val)) && original->kind == EXPR_UNARY &&
       (original->u.unary.op == EXPR_OP_MINUS || original->u.unary.op == EXPR_OP_NOT)) {
-    // An unsigned value too as if it were signed: `~0u` has one bit.
-    originalWidth = valueRange(Int128_truncate(val, originalWidth, true), true).width;
+    // Clang's getSignificantBits(), which counts the sign bit and takes an unsigned value as if it
+    // were signed: `~0u` has one bit, 7 has four.
+    Int128 bits = Int128_truncate(val, originalWidth, true);
+    originalWidth = Int128_bitLength(Int128_isNegative(bits) ? Int128_not(bits) : bits) + 1;
   }
   if (originalWidth <= fieldWidth)
     return false;

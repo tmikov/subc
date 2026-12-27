@@ -44,6 +44,13 @@ struct S range[2] = {[0 ... 1] = {(enum E)200}};
 // Of `-` and `~` the bits of the result count, taken as signed whatever the type: `~0u` has one.
 struct S minus = {-(enum E)200};
 struct S not[] = {{~(enum E)0}, {.s = ~(enum E)0}, {~0u}, {.w40 = ~0ul}, {~7u}, {~8u}};
+// So a value that is not negative has a bit for its sign: 7 has 4 bits, which 3 cannot hold.
+struct T { int b3 : 3; int b4 : 4; unsigned u3 : 3; int one : 1; unsigned uone : 1; };
+struct T sign3[] = {{~0xFFFFFFF8u}, {-0xFFFFFFF9u}, {~0xFFFFFFFBu}, {~0xFFFFFFFFFFFFFFF8ul}};
+struct T sign1 = {.one = ~0xFFFFFFFEu};
+struct T signed3 = {-(-5)};
+struct T signFits[] = {{~0xFFFFFFFCu}, {.b4 = ~0xFFFFFFF8u}, {.b4 = -0xFFFFFFF9u},
+                       {.u3 = ~0xFFFFFFF8u}, {.uone = ~0xFFFFFFFEu}, {.one = -0u}, {-4}};
 
 // CHECK: {{^}}BEGIN{{$}}
 // CHECK-NEXT: {{.*}}.c:16:38: warning: implicit truncation from 'enum E' to bit-field changes value from 200 to 0{{( .*)?$}}
@@ -68,4 +75,10 @@ struct S not[] = {{~(enum E)0}, {.s = ~(enum E)0}, {~0u}, {.w40 = ~0ul}, {~7u}, 
 // CHECK-NEXT: {{.*}}.c:45:19: warning: implicit truncation from 'unsigned int' to bit-field changes value from 4294967096 to 0{{( .*)?$}}
 // CHECK-NEXT: {{.*}}.c:46:75: warning: implicit truncation from 'unsigned int' to bit-field changes value from 4294967288 to 0{{( .*)?$}}
 // CHECK-NEXT: {{.*}}.c:46:82: warning: implicit truncation from 'unsigned int' to bit-field changes value from 4294967287 to 7{{( .*)?$}}
+// CHECK-NEXT: {{.*}}.c:49:22: warning: implicit truncation from 'unsigned int' to bit-field changes value from 7 to -1{{( .*)?$}}
+// CHECK-NEXT: {{.*}}.c:49:38: warning: implicit truncation from 'unsigned int' to bit-field changes value from 7 to -1{{( .*)?$}}
+// CHECK-NEXT: {{.*}}.c:49:54: warning: implicit truncation from 'unsigned int' to bit-field changes value from 4 to -4{{( .*)?$}}
+// CHECK-NEXT: {{.*}}.c:49:70: warning: implicit truncation from 'unsigned long' to bit-field changes value from 7 to -1{{( .*)?$}}
+// CHECK-NEXT: {{.*}}.c:50:26: warning: implicit truncation from 'unsigned int' to a one-bit wide bit-field changes value from 1 to -1{{( .*)?$}}
+// CHECK-NEXT: {{.*}}.c:51:21: warning: implicit truncation from 'int' to bit-field changes value from 5 to -3{{( .*)?$}}
 // CHECK-NEXT: {{^}}END{{$}}
