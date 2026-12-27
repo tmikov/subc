@@ -225,6 +225,21 @@ void s04(void) { __builtin_types_compatible_p(int, int;); }
 // CHECK-NEXT: {{^}}function s04{{$}}
 // CHECK-NEXT: {{^}}  compound{{$}}
 // CHECK-NEXT: {{^}}    expr __builtin_types_compatible_p(int, int) 'int'{{$}}
+// Of a `do` nothing is left if its condition is none, but the others stay.
+void s05(void) { do ; while (s); do ; while (__builtin_fabs); j; }
+// CHECK-NEXT: {{^}}function s05{{$}}
+// CHECK-NEXT: {{^}}  compound error{{$}}
+// CHECK-NEXT: {{^}}    expr j 'int' <LValueToRValue 'int'>{{$}}
+void s06(void) { if (__builtin_fabs) ; while (__builtin_fabs) ; for (; __builtin_fabs; ) ; }
+// CHECK-NEXT: {{^}}function s06{{$}}
+// CHECK-NEXT: {{^}}  compound error{{$}}
+// CHECK-NEXT: {{^}}    if <recovery-expr>(__builtin_fabs) unchecked error{{$}}
+// CHECK-NEXT: {{^}}      null{{$}}
+// CHECK-NEXT: {{^}}    while <recovery-expr>(__builtin_fabs) unchecked error{{$}}
+// CHECK-NEXT: {{^}}      null{{$}}
+// CHECK-NEXT: {{^}}    for error{{$}}
+// CHECK-NEXT: {{^}}      cond <recovery-expr>(__builtin_fabs) unchecked{{$}}
+// CHECK-NEXT: {{^}}      null{{$}}
 // Without its `}`.
 void s02(void) { j;
 // CHECK-NEXT: {{^}}function s02{{$}}

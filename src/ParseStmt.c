@@ -116,8 +116,16 @@ static void finishWithSemi(Parser *p, Stmt *stmt, const char *name) {
     stmt->range.end = p->prevEnd_;
 }
 
-/// Consume the `(` after the keyword of a statement. Without it, Clang's `expected '(' after 'if'`
-/// at the token in its place.
+/// Report the `(` after the keyword of a statement as missing: Clang's `expected '(' after 'if'`,
+/// at the current token.
+///
+/// \param p The parser.
+/// \param name The keyword, as Clang names it.
+static void reportMissingParen(Parser *p, const char *name) {
+  SourceMgr_reportError(p->sm_, Parser_tokLoc(p), "expected '(' after '%s'", name);
+}
+
+/// Consume the `(` after the keyword of a statement, or report it (see reportMissingParen()).
 ///
 /// \param p The parser.
 /// \param name The keyword, as Clang names it.
@@ -126,7 +134,7 @@ static void finishWithSemi(Parser *p, Stmt *stmt, const char *name) {
 static bool openAfter(Parser *p, const char *name, ParserBracket *br) {
   if (Parser_kind(p) == TOK_LPAREN)
     return Parser_openBracket(p, br);
-  SourceMgr_reportError(p->sm_, Parser_tokLoc(p), "expected '(' after '%s'", name);
+  reportMissingParen(p, name);
   return false;
 }
 
@@ -158,11 +166,10 @@ parseCondition(Parser *p, SMLoc kwLoc, const char *name, Expr **cond) {
   SMLoc start = Parser_tokLoc(p);
   UndeclaredMark open = Sema_openUndeclared(p->sema_);
   Expr *e = Parser_parseExpression(p);
-  if (e)
-    e = Sema_actOnCondition(p->sema_, kwLoc, open, e);
-  else
+  if (e) {
+    Sema_actOnCondition(p->sema_, kwLoc, open, &e);
+  } else {
     Sema_closeUndeclared(p->sema_, open, NULL);
-  if (!e) {
     if (Parser_kind(p) != TOK_RPAREN) {
       Parser_skipUntil(p, TOK_SEMI, 0, 0);
       if (Parser_kind(p) != TOK_RPAREN) {
@@ -193,12 +200,18 @@ static void reportUnsupported(Parser *p, const char *what) {
 // ---------------------------------------------------------------------------------------------
 // The beginnings of statements
 
-/// Parse `if (c)`, the current token being the `if`, and leave it waiting.
+/// Parse `if (c)`, the current token being the `if`, and leave it waiting. A `!` before the `(` is
+/// consumed, and the `(` then reported as missing all the same: Clang takes `if !consteval` here.
 ///
 /// \param p The parser.
 /// \return false if nothing is left of the statement.
 static COMPILER_NEVER_INLINE bool parseIf(Parser *p) {
   SMRange kw = Parser_consume(p);
+  if (Parser_tryConsume(p, TOK_BANG)) {
+    reportMissingParen(p, "if");
+    Parser_skipUntil(p, TOK_SEMI, 0, 0);
+    return false;
+  }
   Stmt *s = Stmt_create(p->sema_->cur, STMT_IF, kw);
   Sema_pushScope(p->sema_, SCOPE_BLOCK);
   if (!parseCondition(p, kw.start, "if", &s->u.ifElse.cond)) {
@@ -300,7 +313,7 @@ static bool parseForCondition(Parser *p, Stmt *s) {
     UndeclaredMark open = Sema_openUndeclared(p->sema_);
     Expr *e = Parser_parseExpression(p);
     if (e)
-      e = Sema_actOnCondition(p->sema_, s->range.start, open, e);
+      Sema_actOnCondition(p->sema_, s->range.start, open, &e);
     else
       Sema_closeUndeclared(p->sema_, open, NULL);
     s->u.forLoop.cond = e;
@@ -380,15 +393,18 @@ static COMPILER_NEVER_INLINE Stmt *finishDo(Parser *p, Stmt *s) {
     Parser_skipUntil(p, TOK_SEMI, 0, 0);
   SMLoc lostEnd = Parser_tokLoc(p) == start ? start : p->prevEnd_;
   Parser_closeBracket(p, &br);
-  // As in Clang, the condition is checked last, and not without a body.
+  s->range.end = p->prevEnd_;
+  // As in Clang, the condition is checked last, and not without a body. One that is none leaves
+  // nothing of the statement, while one that an error in its syntax leaves nothing of is replaced.
+  bool ok = true;
   if (e && hasBody)
-    e = Sema_actOnCondition(p->sema_, s->range.start, open, e);
+    ok = Sema_actOnCondition(p->sema_, s->range.start, open, &e);
   else
     Sema_closeUndeclared(p->sema_, open, NULL);
   if (!e)
     e = Sema_recoveryExpr(p->sema_, (SMRange){start, lostEnd}, start, NULL, 0);
   s->u.loop.cond = e;
-  Stmt *result = hasBody ? s : NULL;
+  Stmt *result = ok && hasBody ? s : NULL;
   finishWithSemi(p, result, "do/while");
   return result;
 }
@@ -410,7 +426,7 @@ static bool completeInnermost(Parser *p, Stmt **stmt) {
   case PENDING_THEN:
     s->u.ifElse.then = part;
     if (Parser_keyword(p) == KW_else) {
-      Parser_consume(p);
+      s->range.end = Parser_consume(p).end;
       top->kind = PENDING_ELSE;
       Sema_pushScope(p->sema_, SCOPE_BLOCK);
       return false;
@@ -421,7 +437,7 @@ static bool completeInnermost(Parser *p, Stmt **stmt) {
     if (part && !s->u.ifElse.then)
       s->u.ifElse.then = lostStmt(p, part->range.start);
     else if (!part && s->u.ifElse.then)
-      part = lostStmt(p, s->u.ifElse.then->range.end);
+      part = lostStmt(p, s->range.end);
     s->u.ifElse.otherwise = part;
     result = part ? s : NULL;
     break;

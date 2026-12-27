@@ -47,21 +47,25 @@ Expr *Sema_finishFullExpr(Sema *s, UndeclaredMark open, Expr *e, SMLoc ctx) {
   return e;
 }
 
-Expr *Sema_actOnCondition(Sema *s, SMLoc kwLoc, UndeclaredMark open, Expr *e) {
-  if (!Expr_isUnchecked(e)) {
-    Expr *value = Sema_defaultConversion(s, e);
+bool Sema_actOnCondition(Sema *s, SMLoc kwLoc, UndeclaredMark open, Expr **e) {
+  bool ok = true;
+  if (!Expr_isUnchecked(*e)) {
+    Expr *value = Sema_defaultConversion(s, *e);
     if (value && !Sema_isScalarType(value->type)) {
       Sema_error(
           s, kwLoc, "statement requires expression of scalar type (%T invalid)", value->type);
-      value = Sema_recoveryOver(s, &e, 1);
+      value = NULL;
     } else if (value) {
-      Sema_warnCondition(s, e);
+      Sema_warnCondition(s, *e);
       if (QualType_kind(value->type) == TY_POINTER)
         Sema_warnAlwaysNonNull(s, value, -1, kwLoc);
     }
-    e = value;
+    ok = value != NULL;
+    *e = ok ? value : Sema_recoveryOver(s, e, 1);
   }
-  return Sema_finishFullExpr(s, open, e, kwLoc);
+  *e = Sema_finishFullExpr(s, open, *e, kwLoc);
+  assert(*e && "a value, or a recovery expression");
+  return ok;
 }
 
 /// Check the value of a `return` in a function that returns `void`, and convert it to `void`.

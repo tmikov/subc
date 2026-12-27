@@ -466,6 +466,70 @@ static void testNothingInside(void) {
   TEST_PASS();
 }
 
+/// Statements, and the text of the range of each.
+typedef struct RangeRow {
+  /// The statements.
+  const char *src;
+  /// The texts, each after a `|`, in the order of the walk, without the body itself.
+  const char *texts;
+} RangeRow;
+
+// clang-format off
+static const RangeRow kRanges[] = {
+    {"i = 1; ; i j;", "|i = 1;|;|i|j;"},
+    {"if (i) ; else j;", "|if (i) ; else j;|;|j;"},
+    {"if (i) ; else ) i; j;", "|if (i) ; else|;||j;"},
+    {"if (i) i[1]; else j;", "|if (i) i[1]; else j;||j;"},
+    {"while (i) break; for (j; i; j) continue;",
+     "|while (i) break;|break;|for (j; i; j) continue;|j|continue;"},
+    {"while (i) break j; j;", "|while (i) break|break|;|j;"},
+    {"do ; while (i) ;", "|do ; while (i) ;|;"},
+    {"do ; while (i) j; j;", "|do ; while (i)|;|;|j;"},
+    {"do ; while () j; j;", "|do ; while ()|;|;|j;"},
+    {"if (i) do ; while (i) j; j;", "|if (i) do ; while (i)|do ; while (i)|;|;|j;"},
+    {"return ; return 1; return (1) j;", "|return ;|return 1;|return (1)|;"},
+    {"{ i; } { j; ) }", "|{ i; }|i;|{ j; ) }|j;"},
+};
+// clang-format on
+
+/// A Reader::read: the text of each statement in the body.
+static void appendTexts(Reader *r, Stmt *body) {
+  StmtWalk w;
+  StmtWalk_init(&w, body);
+  Stmt *s;
+  bool entering;
+  while (StmtWalk_next(&w, &s, &entering)) {
+    if (!entering || s == body)
+      continue;
+    StringBuffer_append(&r->text, "|");
+    size_t length = (size_t)(s->range.end - s->range.start);
+    StringBuffer_appendSprintf(&r->text, "%.*s", (int)length, s->range.start);
+  }
+  StmtWalk_done(&w);
+}
+
+/// The ranges of statements, with errors in them too.
+static void testRanges(void) {
+  size_t failures = 0;
+  for (size_t k = 0; k < sizeof(kRanges) / sizeof(kRanges[0]); ++k) {
+    StringBuffer src;
+    StringBuffer_init(&src);
+    StringBuffer_appendSprintf(&src, "int i, j; void f(void) { %s }\n", kRanges[k].src);
+    ParserFixture f;
+    Reader r;
+    parseBodies(&f, src.data, &r, appendTexts);
+    if (strcmp(r.text.data, kRanges[k].texts) != 0) {
+      printf("  %s: %s, expected %s\n", kRanges[k].src, r.text.data, kRanges[k].texts);
+      ++failures;
+    }
+    StringBuffer_done(&r.text);
+    ParserFixture_done(&f);
+    StringBuffer_done(&src);
+  }
+  TEST_ASSERT(!failures, "each range goes from the first token to the last");
+  TEST_PASS();
+}
+
 // ---------------------------------------------------------------------------------------------
 // The targets of `break` and `continue`
 
@@ -768,6 +832,7 @@ int test_parse_stmt_main(void) {
   testBrackets();
   testStackPerLevel();
   testNothingInside();
+  testRanges();
   testTargets();
   testCutOff();
   testEndOfFile();

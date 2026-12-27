@@ -287,4 +287,22 @@ void a102(void) { do ] while (s); i = (1 = 2); }
 void a103(void) { do i[1]; while (s); i = (1 = 2); }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:23: error: subscripted value is not an array, pointer, or vector{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:46: error: expression is not assignable{{$}}
+// A `!` between `if` and its condition is consumed.
+void b001(void) { if !(i) i; }
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:23: error: expected '(' after 'if'{{$}}
+void b002(void) { if !;nope; }
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:23: error: expected '(' after 'if'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:24: error: use of undeclared identifier 'nope'{{$}}
+void b003(void) { if ! nope; nope; }
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:24: error: expected '(' after 'if'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:30: error: use of undeclared identifier 'nope'{{$}}
+void b004(void) { if !!(i) ; nope; }
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:23: error: expected '(' after 'if'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:30: error: use of undeclared identifier 'nope'{{$}}
+void b005(void) { while !(i) ; nope; }
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:25: error: expected '(' after 'while'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:32: error: use of undeclared identifier 'nope'{{$}}
+void b006(void) { if ! } nope; i = (1 = 2); }
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:24: error: expected '(' after 'if'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:39: error: expression is not assignable{{$}}
 // CHECK-NEXT: {{^}}END{{$}}

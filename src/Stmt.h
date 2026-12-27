@@ -71,7 +71,10 @@ typedef struct Stmt {
   /// Whether something in it was lost to an error: an expression in it contains one
   /// (EXPR_FLAG_HAS_ERROR), or a part of it, or a statement of a block, is missing because of one.
   bool hasError;
-  /// From its first token to its last one, the `;` included.
+  /// From its first token to its last one: its `;` if it has one, but for the first clause of a
+  /// `for`, whose `;` is the loop's. Without its `;`, a statement ends before what is reported in
+  /// the place of the `;`, but an expression statement has a `:` or a `,` there. What stands for
+  /// one lost to an error is empty.
   SMRange range;
   /// What the kind needs. A part is NULL only where the source may leave it out.
   union {

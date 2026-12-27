@@ -57,16 +57,17 @@ Expr *Sema_finishFullExpr(Sema *s, UndeclaredMark open, Expr *e, SMLoc ctx);
 
 /// Finish the condition of `if` or of a loop (C11 6.8.4.1p1, 6.8.5p2): its value, not converted to
 /// a truth value. One that is not of scalar type is Clang's `statement requires expression of
-/// scalar type ('T' invalid)` at the keyword, and leaves a recovery expression; the warnings about
-/// a truth value that is always the same are given (see Sema_warnCondition(),
-/// Sema_warnAlwaysNonNull()).
+/// scalar type ('T' invalid)` at the keyword, and like a builtin function not called leaves a
+/// recovery expression over it; the warnings about a truth value that is always the same are given
+/// (see Sema_warnCondition(), Sema_warnAlwaysNonNull()).
 ///
 /// \param s The state (must not be NULL).
 /// \param kwLoc The keyword of the statement.
 /// \param open What Sema_openUndeclared() gave before the condition.
-/// \param e The condition (must not be NULL).
-/// \return the condition, or NULL if nothing is left of it.
-Expr *Sema_actOnCondition(Sema *s, SMLoc kwLoc, UndeclaredMark open, Expr *e);
+/// \param e The condition (must not be NULL, nor point to NULL); receives what it is finished,
+///   never NULL.
+/// \return false if it cannot be a condition. An error in an expression in it is none here.
+bool Sema_actOnCondition(Sema *s, SMLoc kwLoc, UndeclaredMark open, Expr **e);
 
 /// Make a `return` in the current function (C11 6.8.6.4). Its value is converted as if assigned to
 /// an object of the result type, with Clang's texts (`returning 'U' from a function with
