@@ -928,7 +928,7 @@ static inline bool Sema_typeHasError(QualType t) {
 /// \return whether an error is in what it is written with (see QualType_error()), or in a bound of
 ///   a variable length array that shows only when it is evaluated (`int[k]` after `const int k =
 ///   f(1, 2);`): what is declared with such a type is invalid, or a member of it. The latter is not
-///   looked for in what a function type is made of, which is not variably modified.
+///   looked for in the parameters of a function type.
 bool Sema_writtenTypeHasError(QualType t);
 
 /// What stands for a brace-enclosed initializer that is not checked because of a part of it (see

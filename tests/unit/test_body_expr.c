@@ -419,6 +419,56 @@ static void testKeptTypes(void) {
   TEST_PASS();
 }
 
+// ---------------------------------------------------------------------------------------------
+// Casts between pointers
+
+/// The kinds of the conversions of the right operands of the assignments of a body.
+typedef struct CastKinds {
+  /// The kinds.
+  CastKind kinds[8];
+  /// The number of \c kinds.
+  size_t count;
+} CastKinds;
+
+/// A ParserBodyObserver that fills a CastKinds.
+static void keepCastKinds(void *context, const Decl *fn) {
+  CastKinds *kept = context;
+  const Stmt *body = fn->u.function.body;
+  for (size_t i = 0; i < body->u.compound.count; ++i) {
+    const Stmt *item = body->u.compound.items[i];
+    if (item->kind != STMT_EXPR)
+      continue;
+    const Expr *e = item->u.expr.expr;
+    TEST_ASSERT(e->kind == EXPR_ASSIGN, "an assignment");
+    TEST_ASSERT(e->u.assign.rhs->kind == EXPR_IMPLICIT_CAST, "whose value is converted");
+    TEST_ASSERT(kept->count < sizeof(kept->kinds) / sizeof(kept->kinds[0]), "it fits");
+    kept->kinds[kept->count++] = e->u.assign.rhs->u.cast.castKind;
+  }
+}
+
+/// Of pointers to arrays that differ in the qualifiers of their elements alone, the conversion
+/// does nothing, but if the arrays are of variable length, as in Clang.
+static void testCastKinds(void) {
+  ParserFixture f;
+  ParserFixture_init(
+      &f,
+      "x86_64-linux-gnu",
+      "void f(int n, int (*c)[2][3], int (*v)[n], int (*w)[2][n]) {\n"
+      "  const int (*cc)[2][3], (*cv)[n], (*cw)[2][n];\n"
+      "  cc = c; cv = v; cw = w;\n}\n");
+  Parser_setParseBodies(&f.parser, true);
+  CastKinds kept = {.count = 0};
+  Parser_setBodyObserver(&f.parser, keepCastKinds, &kept);
+  ParserFixture_parse(&f);
+  TestSourceMgr_clearDiagnostics(&f.pp.tsm);
+  TEST_ASSERT(kept.count == 3, "three assignments");
+  TEST_ASSERT(kept.kinds[0] == CAST_NOOP, "of constant length");
+  TEST_ASSERT(kept.kinds[1] == CAST_BITCAST, "of variable length");
+  TEST_ASSERT(kept.kinds[2] == CAST_BITCAST, "of two of variable length");
+  ParserFixture_done(&f);
+  TEST_PASS();
+}
+
 int test_body_expr_main(void) {
   testWaiting();
   testErrorLimit();
@@ -428,5 +478,6 @@ int test_body_expr_main(void) {
   testUses();
   testCompoundLiterals();
   testKeptTypes();
+  testCastKinds();
   return 0;
 }

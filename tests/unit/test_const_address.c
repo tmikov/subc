@@ -114,6 +114,16 @@ static void testMembers(void) {
           CONST_PROBLEM_UNSIZED_ARRAY_DECAY,
       "s.fam decays without a bound");
   TEST_ASSERT(a.invalid, "its path is unknown");
+
+  // For Clang `int[2][n]` is an array of variable length itself.
+  TypeTable *tt = f.sema.types;
+  QualType row = TypeTable_array(tt, TypeTable_builtin(tt, TY_INT), ARRAY_BOUND_VARIABLE, 0, NULL);
+  a = addressOf(&f, "s");
+  TEST_ASSERT(
+      ConstAddress_decay(alloc, &a, TypeTable_array(tt, row, ARRAY_BOUND_CONSTANT, 2, NULL), &d) ==
+          CONST_PROBLEM_NONE,
+      "it decays");
+  TEST_ASSERT(a.firstEntryIsUnsizedArray, "without its bound");
   ParserFixture_done(&f);
 }
 

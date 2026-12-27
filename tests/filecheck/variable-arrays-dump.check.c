@@ -136,3 +136,20 @@ void a07(int, int a[e(1)], ...) {}
 // CHECK-NEXT: {{^}}  param a 'int *'{{$}}
 // CHECK-NEXT: {{^}}    bound e(1){{$}}
 // CHECK-NEXT: {{^}}  compound{{$}}
+void a08(int n) {
+  // A qualifier added to that of an `aligned` name makes another type of it.
+  typedef const int T[e(1)] __attribute__((aligned(8)));
+  T *p;
+  volatile __typeof__(*(e(2), p)) x;
+}
+// CHECK-NEXT: {{^}}function a08 'void (int)' external definition {{[0-9]+}}:6{{$}}
+// CHECK-NEXT: {{^}}  param n 'int'{{$}}
+// CHECK-NEXT: {{^}}  compound{{$}}
+// CHECK-NEXT: {{^}}    decl{{$}}
+// CHECK-NEXT: {{^}}      typedef T 'const int[e(1)]' none aligned=8 {{[0-9]+}}:21{{$}}
+// CHECK-NEXT: {{^}}        bound e(1){{$}}
+// CHECK-NEXT: {{^}}    decl{{$}}
+// CHECK-NEXT: {{^}}      var p 'T *' (aka 'const int (*)[e(1)]') none definition {{[0-9]+}}:6 size=8 align=8{{$}}
+// CHECK-NEXT: {{^}}    decl{{$}}
+// CHECK-NEXT: {{^}}      var x 'volatile typeof (*(e(2) , p))' (aka 'const volatile int[e(1)]') none definition {{[0-9]+}}:35{{$}}
+// CHECK-NEXT: {{^}}        typeof (*(e(2) , p)){{$}}

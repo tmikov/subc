@@ -93,4 +93,15 @@ extern int x37[cn]; extern int x37[3]; extern int x37[4];
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:12: warning: variable length array folded to constant array as an extension{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:51: error: redeclaration of 'x37' with a different type: 'int[4]' vs 'int[3]'{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:32: note: previous declaration is here{{$}}
+// With an error in what the bound evaluates: the first of them alone is reported.
+int g38(int); const int bad = g38(1, 2);
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:38: error: too many arguments to function call, expected 1, have 2{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:5: note: 'g38' declared here{{$}}
+int (*x39)[bad]; int (*y39)[bad];
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:7: error: variably modified type declaration not allowed at file scope{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:24: error: variably modified type declaration not allowed at file scope{{$}}
+int (*(*x40)(void))[bad]; struct S40 { int (*(*m)(void))[bad]; int k; } s40;
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:9: error: variably modified type declaration not allowed at file scope{{$}}
+typedef int (*(*T41)(void))[bad]; T41 x41;
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:17: error: variably modified type declaration not allowed at file scope{{$}}
 // CHECK-NEXT: {{^}}END{{$}}
