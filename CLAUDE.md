@@ -310,6 +310,9 @@ cmake --build cmake-build-debug --target gen-templates
   from the facts first, then generated; and `expected.txt`, the same cases with the value, the
   problem and the undefined behaviour Clang 18 gives them on the four targets. `expected.txt` is
   the output of `utils/measure-consteval.py`: never edit it by hand.
+- `tests/runner/` - `test_filecheck_runner.py`, the tests of `utils/run-filecheck-tests.py`: what
+  happens to the processes of a test out of time or interrupted (the ctest test
+  `filecheck_runner_script`).
 - `tests/measure/` - `test_measure.py`, the tests of `utils/measure-layout.py`, with
   `fake_cc.py`, a fake compiler that plays Clang and GCC; `test_measure_consteval.py`, the tests
   of `utils/measure-consteval.py`, with `fake_consteval_cc.py`, which plays Clang.
@@ -318,7 +321,8 @@ cmake --build cmake-build-debug --target gen-templates
   output, the compilation of the assertions and of the bit-field objects after a text),
   `templ.py` (template processor), `gen-builtins.py` (writes `src/builtins.def` from
   Clang 18's `Builtins.def`), `file-check.py` (FileCheck clone, see `--man`),
-  `run-filecheck-tests.py`, `format.sh`, `sweep-system-headers.py` (compares subc's
+  `run-filecheck-tests.py` (each RUN line in a process group of its own, killed whole when its
+  time is out, `--timeout`), `format.sh`, `sweep-system-headers.py` (compares subc's
   preprocessor with a reference compiler on the machine's system headers; the headers that must
   match are in `sweep-promised.txt`, the known differences with their reasons in
   `sweep-expected.txt`, and for macOS in `sweep-promised-macos.txt` and

@@ -26,6 +26,9 @@ import tempfile
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
 
+sys.path.append(os.path.join(ROOT, "utils"))
+from subc_status import abnormal_end, set_sanitizer_status
+
 
 def load_measure_layout():
     """The module utils/measure-layout.py, whose fixture parser and C writer are reused."""
@@ -102,6 +105,9 @@ def check(subc, workdir, job):
         f.write(text)
     proc = subprocess.run([subc, "-fsyntax-only", "-ferror-limit=0", f"--target={target}", path],
                           capture_output=True, text=True)
+    how = abnormal_end(proc.returncode)
+    if how:
+        return f"{how}\n{proc.stderr.strip()}"
     errors = [l for l in proc.stderr.splitlines() if ": error: " in l or ": fatal error: " in l]
     if error:
         return None if errors and proc.returncode != 0 else "no error where one is expected"
@@ -119,6 +125,7 @@ def main():
     ap.add_argument("--jobs", type=int, default=os.cpu_count() or 1)
     args = ap.parse_args()
 
+    set_sanitizer_status(os.environ)
     mod = load_measure_layout()
     with open(args.expected) as f:
         text = f.read()

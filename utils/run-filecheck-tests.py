@@ -4,21 +4,42 @@ run-filecheck-tests.py - Test runner for FileCheck-style compiler tests
 
 This script discovers and runs compiler tests that use file-check.py to verify
 compiler output against expected patterns.
+
+A test passes if each of its RUN lines, a bash command, ends with the status 0, and if every subc
+that they started by the name %subc ended with a status that subc has. For the latter %subc is a
+small script that runs subc and records any other end: most RUN lines hide the status of subc, as
+they expect errors. An XFAIL does not cover such an end. A RUN line must read all that subc writes
+(`| grep error | sed -n 1p`, not `| grep -m 1 error`), as SIGPIPE is one too. What a RUN line
+leaves running when its shell ends is killed, but for what has left its process group (`setsid`,
+`set -m`).
+
+In a RUN line %subc is the compiler, %bin the directory of the compiler itself (for a test of how it
+is started), %filecheck utils/file-check.py, %s the test file, %S its directory as an absolute
+path, and %t a file name in a temporary directory of the test's own.
 """
 
 import os
 import sys
 import re
 import shlex
+import shutil
+import signal
 import subprocess
 import tempfile
+import threading
 import time
 import argparse
 import platform
 from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor, as_completed
+from contextlib import contextmanager
 from dataclasses import dataclass
-from typing import List, Dict, Optional, Tuple
+from typing import List, Dict, Iterator, Optional, Tuple
+
+sys.dont_write_bytecode = True
+sys.path.append(os.path.dirname(os.path.abspath(__file__)))
+
+from subc_status import abnormal_end, set_sanitizer_status
 
 
 # Variables of the environment that would change the result of a test (the deployment target
@@ -32,14 +53,46 @@ REMOVED_ENVIRONMENT_VARIABLES = ('MACOSX_DEPLOYMENT_TARGET',)
 # machine's SDK. A test that wants another value sets the variable in its RUN line.
 TEST_SDK = Path('tests') / 'filecheck' / 'Inputs' / 'macos-bare-sdk'
 
+# The shell of the RUN lines: they need its pipefail.
+SHELL = '/bin/bash'
+
+# What the leader of the process group of a RUN line runs, for SHELL; {cmd} is the RUN line and
+# {status} the path of a file for its status, both quoted. The RUN line has a shell of its own, so
+# that nothing it does to that shell (`exec`, `trap`) stops the leader from killing the group. The
+# leader says nothing, not even that a signal ended that shell. That shell is not the last command,
+# as SHELL may become the last program it starts.
+LEADER = """trap 'kill -KILL 0' EXIT
+exec 3>&2 2>/dev/null
+{shell} -c {cmd} 2>&3 3>&-
+echo $? >{status}
+"""
+
+# What %subc runs, for /bin/sh; {subc} is the quoted path of subc. It is started through a symbolic
+# link in the directory of the test, where it leaves a file for each abnormal end: the status, the
+# number of arguments and the arguments, each followed by a NUL. The shell must not end by SIGPIPE
+# before that, when it writes that subc was killed and nobody reads it. If subc does, that is an
+# abnormal end too, as a sanitizer's report ends so: a RUN line reads all that subc writes.
+SUBC_WRAPPER = r"""#!/bin/sh
+trap : PIPE
+{subc} "$@"
+status=$?
+case $status in
+0 | 1) ;;
+*) printf '%s\0' "$status" "$#" "$@" >>"${{0%/*}}/ended.$$" ;;
+esac
+exit $status
+"""
+
 
 def test_environment(source_dir: Path) -> Dict[str, str]:
     """The environment of the runner without REMOVED_ENVIRONMENT_VARIABLES, with SDKROOT set to
-    the absolute path of TEST_SDK under source_dir"""
+    the absolute path of TEST_SDK under source_dir, and a status of their own for the
+    sanitizers"""
     env = dict(os.environ)
     for name in REMOVED_ENVIRONMENT_VARIABLES:
         env.pop(name, None)
     env['SDKROOT'] = str((source_dir / TEST_SDK).absolute())
+    set_sanitizer_status(env)
     return env
 
 
@@ -50,9 +103,99 @@ class TestResult:
     passed: bool
     output: str
     elapsed_time: float
+    abnormal: bool = False  # whether a subc ended abnormally
     was_xfailed: bool = False
     was_skipped: bool = False
     skip_reason: str = ""
+
+
+class RunningProcesses:
+    """The processes of the RUN lines that run now, so that all of them can be stopped.
+
+    Each RUN line has a process group of its own: a shell that runs LEADER, the shell of the line,
+    and what that one starts. To kill a shell alone would leave a compiler that does not end
+    running for ever.
+    """
+
+    def __init__(self):
+        self.lock_ = threading.Lock()  # guards the fields below
+        self.running_ = set()  # the leaders of the groups
+        self.stopped_ = False  # whether nothing may be started any more
+
+    def run(self, cmd: str, env: Dict[str, str], timeout: float,
+            status_path: str) -> subprocess.CompletedProcess:
+        """Run cmd in a shell in the environment env and return its status (128 and the number of
+        the signal that ended it) and its output. When the shell ends, so does the whole group, by a
+        signal that nothing can ignore: its leader sends it, being still there, so that the id of
+        the group is no other's. It writes the status to the file status_path first.
+
+        If it takes more than timeout seconds, or anything else goes wrong, the whole group is
+        killed and the exception raised (subprocess.TimeoutExpired). Not for the thread that
+        handles signals: one that comes inside Popen() leaves a shell that nobody knows of."""
+        with self.lock_:
+            if self.stopped_:
+                raise RuntimeError("the runner is ending")
+        # A session of its own, which is a group too. Nothing in it can wait for the terminal,
+        # nor does Ctrl-C there reach it.
+        proc = subprocess.Popen(
+            [SHELL, '-c', LEADER.format(shell=SHELL, cmd=shlex.quote(cmd),
+                                        status=shlex.quote(status_path))],
+            env=env,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            start_new_session=True
+        )
+        try:
+            with self.lock_:
+                self.running_.add(proc)
+                if self.stopped_:  # since the shell was started
+                    self.kill_group_(proc)
+            stdout, stderr = proc.communicate(timeout=timeout)
+            status = proc.returncode
+            # There is no file if cmd sent the whole group a signal.
+            if status == -signal.SIGKILL and os.path.exists(status_path):
+                with open(status_path) as f:
+                    status = int(f.read())
+                os.unlink(status_path)
+            return subprocess.CompletedProcess(cmd, status, stdout, stderr)
+        except BaseException:
+            self.kill_group_(proc)
+            proc.stdout.close()
+            proc.stderr.close()
+            proc.wait()
+            raise
+        finally:
+            with self.lock_:
+                self.running_.discard(proc)
+
+    def stop(self):
+        """Kill all that runs, and let nothing start from now on."""
+        with self.lock_:
+            self.stopped_ = True
+            for proc in self.running_:
+                self.kill_group_(proc)
+
+    @contextmanager
+    def stopped_on_error(self):
+        """A context that calls stop() if it is left by an exception. Inside the context of an
+        executor, it lets the executor's threads end."""
+        try:
+            yield
+        except BaseException:
+            self.stop()
+            raise
+
+    @staticmethod
+    def kill_group_(proc: subprocess.Popen):
+        """Kill the group of a leader, unless the leader has ended and been waited for: its process
+        id may be another's by now."""
+        if proc.returncode is None:
+            try:
+                os.killpg(proc.pid, signal.SIGKILL)
+            except (ProcessLookupError, PermissionError):
+                # All of it has ended (macOS: "not permitted" for a group of ended processes).
+                pass
 
 
 class FileCheckTest:
@@ -126,98 +269,85 @@ class FileCheckTest:
 
         return False
 
-    def execute(self, substitutions: Dict[str, str], env: Dict[str, str],
+    def execute(self, processes: RunningProcesses, substitutions: Dict[str, str],
+                env: Dict[str, str], directory: str, timeout: float,
                 verbose: bool = False) -> TestResult:
-        """Run the test in the environment env and return TestResult"""
-        if not self.run_lines:
-            return TestResult(
-                test=self,
-                passed=False,
-                output="No RUN lines found in test file",
-                elapsed_time=0.0
-            )
-
+        """Run the test through processes in the environment env, each RUN line for at most
+        timeout seconds, and return TestResult. The directory, which must exist, is the test's
+        own; %subc must be in it."""
         start_time = time.time()
+        failure = None if self.run_lines else "No RUN lines found in test file"
+        abnormal = []
+        output = ""
+        for run_line in self.run_lines:
+            failure, output = self.execute_line(run_line, processes, substitutions, env, directory,
+                                                timeout, verbose)
+            abnormal = abnormal_ends(directory)
+            if failure or abnormal:
+                break
+        return TestResult(
+            test=self,
+            passed=not failure and not abnormal,
+            output="\n".join(abnormal + [failure or (output if verbose or abnormal else "")]),
+            elapsed_time=time.time() - start_time,
+            abnormal=bool(abnormal)
+        )
 
-        # Create temporary file for %t substitution
-        with tempfile.NamedTemporaryFile(mode='w', suffix='.s', delete=False) as tmp:
-            temp_path = tmp.name
-
+    def execute_line(self, run_line: str, processes: RunningProcesses,
+                     substitutions: Dict[str, str], env: Dict[str, str], directory: str,
+                     timeout: float, verbose: bool) -> Tuple[Optional[str], str]:
+        """Run one RUN line; return why it failed, or None, and its output"""
+        cmd = run_line
+        # %subc and %S (the absolute path of the directory of the test file, so that a test can give
+        # it to SDKROOT, which must be absolute) go before %s.
+        for key, value in {**substitutions,
+                           '%subc': shlex.quote(os.path.join(directory, 'subc')),
+                           '%S': str(self.path.parent.absolute()),
+                           '%s': str(self.path),
+                           '%t': os.path.join(directory, 't.s')}.items():
+            cmd = cmd.replace(key, value)
+        if verbose:
+            print(f"Executing: {cmd}")
         try:
-            # Run each RUN line
-            for run_line in self.run_lines:
-                # Apply substitutions
-                cmd = run_line
-                for key, value in substitutions.items():
-                    cmd = cmd.replace(key, value)
+            # With pipefail a pipeline fails if any command in it does. The shell handles '!' for
+            # expecting failure, so only the final status counts.
+            result = processes.run(f"set -o pipefail; {cmd}", env, timeout,
+                                   os.path.join(directory, 'status'))
+        except subprocess.TimeoutExpired:
+            return f"Test timed out after {timeout:g} seconds", ""
+        except Exception as e:
+            return f"Failed to execute command: {e}", ""
+        if result.returncode != 0:
+            return (f"Command failed with exit code {result.returncode}\n"
+                    f"stdout:\n{result.stdout}\n"
+                    f"stderr:\n{result.stderr}"), ""
+        return None, result.stdout + result.stderr
 
-                # Special substitutions. %S (the absolute path of the directory of the test
-                # file, so that a test can give it to SDKROOT, which must be absolute) goes
-                # before %s, and after %subc, which contains %s.
-                cmd = cmd.replace('%S', str(self.path.parent.absolute()))
-                cmd = cmd.replace('%s', str(self.path))
-                cmd = cmd.replace('%t', temp_path)
 
-                if verbose:
-                    print(f"Executing: {cmd}")
+def abnormal_ends(directory: str) -> List[str]:
+    """The abnormal ends of subc that SUBC_WRAPPER recorded in the directory, a line for each"""
+    res = []
+    for name in sorted(os.listdir(directory)):
+        if not name.startswith('ended.'):
+            continue
+        with open(os.path.join(directory, name), errors='surrogateescape', newline='') as f:
+            fields = f.read().split('\0')[:-1]
+        while fields:
+            status, count = int(fields[0]), int(fields[1])
+            args, fields = fields[2:2 + count], fields[2 + count:]
+            command = ' '.join(['%subc'] + [shlex.quote(a) for a in args])
+            res.append(f"subc ended abnormally ({abnormal_end(status)}): {command}")
+    return res
 
-                # Execute the command
-                try:
-                    # Use 'set -o pipefail' for bash to fail on any command in pipeline
-                    # This ensures that if any command in a pipe fails, the whole pipeline fails
-                    full_cmd = f"set -o pipefail; {cmd}"
 
-                    result = subprocess.run(
-                        full_cmd,
-                        shell=True,
-                        executable='/bin/bash',  # Ensure we use bash for pipefail
-                        env=env,
-                        capture_output=True,
-                        text=True,
-                        timeout=30  # 30 second timeout per test
-                    )
-
-                    # The shell handles '!' for expecting failure, so we just check the final exit code
-                    if result.returncode != 0:
-                        return TestResult(
-                            test=self,
-                            passed=False,
-                            output=f"Command failed with exit code {result.returncode}\n"
-                                   f"stdout:\n{result.stdout}\n"
-                                   f"stderr:\n{result.stderr}",
-                            elapsed_time=time.time() - start_time
-                        )
-
-                    # If we get here, the test passed this RUN line
-                    output = result.stdout + result.stderr
-
-                except subprocess.TimeoutExpired:
-                    return TestResult(
-                        test=self,
-                        passed=False,
-                        output="Test timed out after 30 seconds",
-                        elapsed_time=time.time() - start_time
-                    )
-                except Exception as e:
-                    return TestResult(
-                        test=self,
-                        passed=False,
-                        output=f"Failed to execute command: {e}",
-                        elapsed_time=time.time() - start_time
-                    )
-
-            # All RUN lines passed
-            return TestResult(
-                test=self,
-                passed=True,
-                output=output if verbose else "",
-                elapsed_time=time.time() - start_time
-            )
-
-        finally:
-            # Clean up temporary file
-            if os.path.exists(temp_path):
-                os.unlink(temp_path)
+@contextmanager
+def scratch_directory() -> Iterator[str]:
+    """A temporary directory; what cannot be removed at the end is left"""
+    path = tempfile.mkdtemp(prefix='subc-filecheck-')
+    try:
+        yield path
+    finally:
+        shutil.rmtree(path, ignore_errors=True)
 
 
 def discover_tests(root_path: Path, filter_pattern: Optional[str] = None) -> List[FileCheckTest]:
@@ -254,9 +384,12 @@ def discover_tests(root_path: Path, filter_pattern: Optional[str] = None) -> Lis
     return tests
 
 
-def run_test_wrapper(test: FileCheckTest, substitutions: Dict[str, str], env: Dict[str, str],
-                    available_features: set, verbose: bool) -> TestResult:
-    """Wrapper function for running a single test with all checks"""
+def run_test_wrapper(test: FileCheckTest, processes: RunningProcesses,
+                     substitutions: Dict[str, str], env: Dict[str, str],
+                     available_features: set, wrapper: str, timeout: float,
+                     verbose: bool) -> TestResult:
+    """Wrapper function for running a single test with all checks, in a directory of its own beside
+    wrapper, the file with SUBC_WRAPPER"""
     # Check if test should be skipped
     should_run, skip_reason = test.should_run(available_features)
     if not should_run:
@@ -269,11 +402,14 @@ def run_test_wrapper(test: FileCheckTest, substitutions: Dict[str, str], env: Di
             skip_reason=skip_reason
         )
 
-    # Run the test
-    result = test.execute(substitutions, env, verbose)
+    # Run the test. %subc is a link, as no thread may write a file that is to be executed: another
+    # thread's new process has it open for a moment, and it cannot be executed until then.
+    directory = tempfile.mkdtemp(dir=os.path.dirname(wrapper))
+    os.symlink(wrapper, os.path.join(directory, 'subc'))
+    result = test.execute(processes, substitutions, env, directory, timeout, verbose)
 
-    # Check if test was expected to fail
-    if test.is_expected_to_fail():
+    # Check if test was expected to fail, which no abnormal end is
+    if test.is_expected_to_fail() and not result.abnormal:
         result.was_xfailed = True
         # Flip the result for XFAIL tests
         result.passed = not result.passed
@@ -281,13 +417,15 @@ def run_test_wrapper(test: FileCheckTest, substitutions: Dict[str, str], env: Di
     return result
 
 
-def run_tests(tests: List[FileCheckTest], parallelism: int, substitutions: Dict[str, str],
-              env: Dict[str, str], available_features: set, verbose: bool = False,
+def run_tests(tests: List[FileCheckTest], parallelism: int, subc: Path,
+              substitutions: Dict[str, str], env: Dict[str, str], available_features: set,
+              timeout: float, verbose: bool = False,
               show_progress: bool = True) -> List[TestResult]:
-    """Execute tests with specified parallelism"""
-    results = []
+    """Execute tests of subc with specified parallelism, each RUN line for at most timeout
+    seconds, and return their results in the order of the tests"""
     total = len(tests)
-    completed = 0
+    results = [None] * total
+    processes = RunningProcesses()
 
     # Check for parallel override from environment
     env_parallel = os.environ.get('FILECHECK_PARALLEL')
@@ -297,50 +435,41 @@ def run_tests(tests: List[FileCheckTest], parallelism: int, substitutions: Dict[
         except ValueError:
             pass
 
-    if parallelism == 1:
-        # Sequential execution
-        for i, test in enumerate(tests):
+    # One job has a thread of its own too: a signal then never interrupts the starting of a
+    # process, nor the waiting for one, only this thread, which stops them all.
+    with scratch_directory() as scratch, \
+            ThreadPoolExecutor(max_workers=parallelism) as executor, processes.stopped_on_error():
+        wrapper = os.path.join(scratch, 'subc')
+        with open(wrapper, 'w') as f:
+            f.write(SUBC_WRAPPER.format(subc=shlex.quote(str(subc.absolute()))))
+        os.chmod(wrapper, 0o755)
+
+        # Submit all tests
+        future_to_index = {
+            executor.submit(run_test_wrapper, test, processes, substitutions, env,
+                            available_features, wrapper, timeout, verbose): i
+            for i, test in enumerate(tests)
+        }
+
+        # Process results as they complete
+        for completed, future in enumerate(as_completed(future_to_index), 1):
+            index = future_to_index[future]
+            test = tests[index]
+            try:
+                results[index] = future.result()
+            except Exception as e:
+                # Create a failure result for exceptions
+                results[index] = TestResult(
+                    test=test,
+                    passed=False,
+                    output=f"Test execution failed: {e}",
+                    elapsed_time=0.0
+                )
+
             if show_progress:
-                progress = int((i / total) * 50)
+                progress = int((completed / total) * 50)
                 bar = '=' * progress + '-' * (50 - progress)
-                print(f'\r[{bar}] {i+1}/{total} {test.relative_path}', end='', flush=True)
-
-            result = run_test_wrapper(test, substitutions, env, available_features, verbose)
-            results.append(result)
-            completed += 1
-    else:
-        # Parallel execution
-        with ThreadPoolExecutor(max_workers=parallelism) as executor:
-            # Submit all tests
-            future_to_test = {
-                executor.submit(run_test_wrapper, test, substitutions, env,
-                               available_features, verbose): test
-                for test in tests
-            }
-
-            # Process results as they complete
-            for future in as_completed(future_to_test):
-                test = future_to_test[future]
-                try:
-                    result = future.result()
-                    results.append(result)
-                    completed += 1
-
-                    if show_progress:
-                        progress = int((completed / total) * 50)
-                        bar = '=' * progress + '-' * (50 - progress)
-                        print(f'\r[{bar}] {completed}/{total} {test.relative_path}',
-                              end='', flush=True)
-
-                except Exception as e:
-                    # Create a failure result for exceptions
-                    results.append(TestResult(
-                        test=test,
-                        passed=False,
-                        output=f"Test execution failed: {e}",
-                        elapsed_time=0.0
-                    ))
-                    completed += 1
+                print(f'\r[{bar}] {completed}/{total} {test.relative_path}', end='', flush=True)
 
     if show_progress:
         print()  # New line after progress bar
@@ -349,9 +478,10 @@ def run_tests(tests: List[FileCheckTest], parallelism: int, substitutions: Dict[
 
 
 def create_substitutions(build_dir: Path, source_dir: Path) -> Dict[str, str]:
-    """Create substitution dictionary for test RUN lines"""
+    """Create substitution dictionary for test RUN lines, but for those that depend on the test:
+    %bin is the directory of subc itself, for a test of how it is started"""
     return {
-        '%subc': str(build_dir / 'src' / 'subc'),
+        '%bin': shlex.quote(str((build_dir / 'src').absolute())),
         '%filecheck': shlex.quote(sys.executable) + ' '
                       + str(source_dir / 'utils' / 'file-check.py'),
     }
@@ -434,6 +564,26 @@ def report_results(results: List[TestResult], verbose: bool = False,
     return 0
 
 
+# The signals that ask the runner to end
+ENDING_SIGNALS = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
+
+
+class Interrupted(KeyboardInterrupt):
+    """A signal asked the runner to end"""
+
+    def __init__(self, signum: int):
+        super().__init__()
+        self.signum = signum
+
+
+def raise_interrupted(signum: int, _frame):
+    """Handle a signal: raise Interrupted, once; the signals after it are ignored while the
+    processes of the tests are stopped"""
+    for sig in ENDING_SIGNALS:
+        signal.signal(sig, signal.SIG_IGN)
+    raise Interrupted(signum)
+
+
 def main():
     parser = argparse.ArgumentParser(
         description='Run FileCheck-style compiler tests',
@@ -469,6 +619,13 @@ def main():
         '--time',
         action='store_true',
         help='Show execution time for each test'
+    )
+    parser.add_argument(
+        '--timeout',
+        type=float,
+        default=30,
+        metavar='SECONDS',
+        help='Time limit of each RUN line (default: 30)'
     )
     parser.add_argument(
         '--build-dir',
@@ -525,16 +682,26 @@ def main():
     if sys.platform == 'darwin':
         available_features.add('macos')
 
-    # Run tests
-    results = run_tests(
-        tests,
-        args.parallel,
-        substitutions,
-        test_environment(args.source_dir),
-        available_features,
-        verbose=args.verbose,
-        show_progress=not args.no_progress and not args.verbose
-    )
+    # Run tests. What would end the runner must end the processes of the tests too, which the
+    # signals of the terminal do not reach.
+    for sig in ENDING_SIGNALS:
+        if signal.getsignal(sig) != signal.SIG_IGN:  # as under nohup
+            signal.signal(sig, raise_interrupted)
+    try:
+        results = run_tests(
+            tests,
+            args.parallel,
+            args.build_dir / 'src' / 'subc',
+            substitutions,
+            test_environment(args.source_dir),
+            available_features,
+            args.timeout,
+            verbose=args.verbose,
+            show_progress=not args.no_progress and not args.verbose
+        )
+    except Interrupted as e:
+        print(f"\nInterrupted by {signal.Signals(e.signum).name}", file=sys.stderr)
+        return 128 + e.signum
 
     # Report results
     exit_code = report_results(
