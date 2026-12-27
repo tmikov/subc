@@ -289,7 +289,7 @@ static void testUses(void) {
 ///
 /// \param fn The function.
 /// \param value The value assigned.
-/// \return the start of the first expression that is not constant in the initializer, or NULL.
+/// \return where the first expression is that is not constant in the initializer, or NULL.
 static SMLoc checkObject(const Decl *fn, const Expr *value) {
   TEST_ASSERT(value->kind == EXPR_UNARY && value->u.unary.op == EXPR_OP_ADDR, "an address");
   const Expr *literal = value->u.unary.operand;
@@ -298,7 +298,7 @@ static SMLoc checkObject(const Decl *fn, const Expr *value) {
   TEST_ASSERT(object->expr == literal, "the object is that of the expression");
   TEST_ASSERT(!object->isStatic, "it is automatic");
   TEST_ASSERT(object->owner == fn, "whose it is");
-  return object->notConstantLoc;
+  return object->problem ? object->problem->loc : NULL;
 }
 
 /// A Bodies::read: an automatic object, its initializer constant.

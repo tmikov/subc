@@ -332,7 +332,7 @@ Expr *Sema_actOnCompoundLiteral(Sema *s, SMLoc lparen, QualType type, InitList *
   if (s->context.kind == EVAL_UNEVALUATED)
     object->owner = NULL;
   object->updateLoc = Sema_firstUpdate(init);
-  object->notConstantLoc = NULL;
+  object->problem = NULL;
   e->u.compound.object = object;
   Sema_finishExpr(e);
   if (Expr_hasFlag(e, EXPR_FLAG_VALUE_UNKNOWN))
@@ -341,7 +341,7 @@ Expr *Sema_actOnCompoundLiteral(Sema *s, SMLoc lparen, QualType type, InitList *
   // read are kept.
   bool readable = QualType_kind(t) != TY_ARRAY || QualType_hasElementQual(t, QUAL_CONST);
   if (!object->isStatic)
-    object->notConstantLoc = Sema_evaluateAutomaticInit(s, init, readable);
+    object->problem = Sema_evaluateAutomaticInit(s, init, readable);
   else if (!Sema_checkStaticInit(s, init, readable))
     return NULL;
   return e;

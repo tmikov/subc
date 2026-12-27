@@ -498,9 +498,10 @@ void SemaConst_readAddress(
         SemaConst_recordFailure(ev, evaluated, literal->updateLoc);
         return;
       }
-      if (literal->notConstantLoc) {
-        SemaConst_recordFailure(ev, evaluated, literal->notConstantLoc);
-        return;
+      if (literal->problem) {
+        SemaConst_recordProblem(ev, evaluated, literal->problem);
+        if (literal->problem->state.failed)
+          return;
       }
       bool goesOn = readInit(
           ev, evaluated, literal->expr->u.compound.init, &cur, type, loc, r, &next, &loc, run);

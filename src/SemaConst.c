@@ -242,6 +242,22 @@ void SemaConst_record(
   }
 }
 
+void SemaConst_recordProblem(Evaluation *ev, bool evaluated, const ConstInitProblem *p) {
+  if (!evaluated)
+    return;
+  if (p->state.failed && p->state.problem == CONST_PROBLEM_NONE) {
+    SemaConst_recordFailure(ev, evaluated, p->loc);
+    return;
+  }
+  ConstProblem before = ev->state.problem;
+  bool failedBefore = ev->state.failed;
+  ConstEvalState_record(&ev->state, p->state.problem, &p->state.detail);
+  if (ev->state.problem != before || ev->state.failed != failedBefore)
+    ev->noteLoc = p->loc;
+  // A failure after a problem that keeps a value, which is all there is to say.
+  ev->state.failed = ev->state.failed || p->state.failed;
+}
+
 void SemaConst_recordFailure(Evaluation *ev, bool evaluated, SMLoc loc) {
   if (!evaluated)
     return;

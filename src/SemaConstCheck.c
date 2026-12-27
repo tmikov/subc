@@ -281,7 +281,14 @@ static void rememberFailure(const Expr *e, const NodeResult *r, const Evaluation
     ((Expr *)e)->flags |= EXPR_FLAG_FOLD_FAILED;
 }
 
-bool Sema_foldConstant(Sema *s, const Expr *e, ConstValue *out) {
+/// Sema_foldConstant() and Sema_foldWrapped().
+///
+/// \param s The state.
+/// \param e An expression.
+/// \param allowUndefined Whether undefined behaviour is allowed.
+/// \param out Receives the value, an integer.
+/// \return whether \p e folded.
+static bool foldInteger(Sema *s, const Expr *e, bool allowUndefined, ConstValue *out) {
   if (Expr_hasFlag(e, EXPR_FLAG_NEVER_CONSTANT | EXPR_FLAG_FOLD_FAILED))
     return false;
   Evaluation ev;
@@ -291,11 +298,19 @@ bool Sema_foldConstant(Sema *s, const Expr *e, ConstValue *out) {
   SemaConst_evaluate(&ev, e, &r);
   s->evalOverflows_.used = 0;
   rememberFailure(e, &r, &ev);
-  if (!r.hasValue || ev.state.failed || ev.state.undefined || !ConstValue_isKnown(&r.value) ||
-      r.value.kind != CONST_VALUE_INT)
+  if (!r.hasValue || ev.state.failed || (ev.state.undefined && !allowUndefined) ||
+      !ConstValue_isKnown(&r.value) || r.value.kind != CONST_VALUE_INT)
     return false;
   *out = r.value;
   return true;
+}
+
+bool Sema_foldConstant(Sema *s, const Expr *e, ConstValue *out) {
+  return foldInteger(s, e, false, out);
+}
+
+bool Sema_foldWrapped(Sema *s, const Expr *e, ConstValue *out) {
+  return foldInteger(s, e, true, out);
 }
 
 bool Sema_evaluateConstant(Sema *s, const Expr *e, ConstValue *out) {

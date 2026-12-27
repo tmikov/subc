@@ -90,7 +90,7 @@ static const Decl *arrayDecl(const Expr *e) {
   return NULL;
 }
 
-/// Clang's CheckArrayAccess() of a subscript: an index that folds (see Sema_foldConstant()) out
+/// Clang's CheckArrayAccess() of a subscript: an index that folds (see Sema_foldWrapped()) out
 /// of the bounds of an array of constant size, not a structure's last member: `array index 5 is
 /// past the end of the array (that has type 'int[4]')` (the index one past the end allowed under
 /// `&`) or `array index -1 is before the beginning of the array`, at the array, with the note
@@ -115,7 +115,7 @@ static void checkSubscript(Sema *s, const Expr *sub, bool allowOnePastEnd) {
       isTrailingMember(base))
     return;
   ConstValue v;
-  if (!Sema_foldConstant(s, index, &v))
+  if (!Sema_foldWrapped(s, index, &v))
     return;
   Int128 i = ConstValue_int(&v);
   bool isSigned = TypeTable_isSignedInteger(s->types, v.type);
@@ -444,7 +444,7 @@ static void checkIntegerToFloat(Sema *s, const Expr *e, QualType t) {
   unsigned precision = ConstFloat_precision(format);
   ConstValue v;
   // A warning about what the conversion does when it runs.
-  if (!Sema_mayRun(s) || !Sema_foldConstant(s, e, &v))
+  if (!Sema_mayRun(s) || !Sema_foldWrapped(s, e, &v))
     return;
   bool isSigned = TypeTable_isSignedInteger(s->types, e->type);
   if (valueRange(ConstValue_int(&v), isSigned).width <= precision ||
@@ -514,7 +514,7 @@ static void checkIntegerToInteger(Sema *s, const Expr *e, QualType t, SMLoc ctx)
   IntRange tr = typeRange(s, target);
   ConstValue v;
   // A warning about what the conversion does when it runs.
-  if (Sema_mayRun(s) && Sema_foldConstant(s, e, &v)) {
+  if (Sema_mayRun(s) && Sema_foldWrapped(s, e, &v)) {
     Int128 value = ConstValue_int(&v);
     bool sourceSigned = TypeTable_isSignedInteger(s->types, source);
     IntRange vr = valueRange(value, sourceSigned);
@@ -594,7 +594,7 @@ static bool checkBitFieldAssignment(Sema *s, const RecordMember *bf, const Expr 
   // Of an atomic object, whose value is read by a conversion, Clang says nothing.
   const Expr *original = ignoreParenImpCasts(value);
   ConstValue v;
-  if (!QualType_isIntegerType(original->type) || !Sema_foldConstant(s, original, &v))
+  if (!QualType_isIntegerType(original->type) || !Sema_foldWrapped(s, original, &v))
     return false;
   Int128 val = ConstValue_int(&v);
   bool valSigned = TypeTable_isSignedInteger(s->types, original->type);

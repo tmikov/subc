@@ -151,6 +151,14 @@ void SemaConst_record(
 ///     before stays, and without one the error is at the start of the whole expression.
 void SemaConst_recordFailure(Evaluation *ev, bool evaluated, SMLoc loc);
 
+/// Record what another evaluation reported, if what it is part of here is evaluated: all but its
+/// overflow warnings, which are given once (SemaConst.c).
+///
+/// \param ev The evaluation.
+/// \param evaluated Whether it is evaluated.
+/// \param p What the other reported.
+void SemaConst_recordProblem(Evaluation *ev, bool evaluated, const ConstInitProblem *p);
+
 /// Report the overflow warnings an evaluation recorded, in the order of its operations
 /// (SemaConstCheck.c).
 ///

@@ -734,8 +734,9 @@ bool Sema_checkStaticInit(Sema *s, Init *init, bool cacheValues);
 /// \param s The state (must not be NULL).
 /// \param init The tree (must not be NULL).
 /// \param cacheValues Whether the values are kept.
-/// \return where the first expression in it is that is not constant; NULL if there is none.
-SMLoc Sema_evaluateAutomaticInit(Sema *s, Init *init, bool cacheValues);
+/// \return what its expressions report, to the first that is not constant, in the arena set now;
+///   NULL if there is nothing.
+const ConstInitProblem *Sema_evaluateAutomaticInit(Sema *s, Init *init, bool cacheValues);
 
 /// The most times the diagnostics of one element are reported again for the other elements that
 /// come out the same: those of a stretch of a GNU range (SemaInitDesig.c), those of a run in the

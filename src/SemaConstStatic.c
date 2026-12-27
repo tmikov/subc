@@ -19,20 +19,27 @@
 ///
 /// \param s The state.
 /// \param e The expression, an rvalue.
-/// \param automatic Whether it initializes an automatic object.
+/// \param found If it initializes an automatic object, receives what the evaluation reports, after
+///   what is there; NULL if not.
 /// \param out Receives the value (may be NULL).
 /// \return whether it is a constant.
-static bool evaluateRvalue(Sema *s, const Expr *e, bool automatic, ConstValue *out) {
-  if (Expr_hasFlag(e, EXPR_FLAG_NEVER_CONSTANT))
+static bool evaluateRvalue(Sema *s, const Expr *e, Evaluation *found, ConstValue *out) {
+  if (!found && Expr_hasFlag(e, EXPR_FLAG_NEVER_CONSTANT))
     return false;
   Evaluation ev;
   NodeResult r;
   SemaConst_start(&ev, s);
   SemaConst_evaluate(&ev, e, &r);
   s->evalOverflows_.used = 0;
+  if (found) {
+    if (!r.hasValue && !ev.state.failed)
+      SemaConst_recordFailure(&ev, true, NULL);
+    ConstInitProblem problem = {ev.state, ev.noteLoc};
+    SemaConst_recordProblem(found, true, &problem);
+  }
   if (!r.hasValue || ev.state.failed)
     return false;
-  if (r.value.kind == CONST_VALUE_ADDRESS && !automatic && !ConstAddress_isGlobal(&r.value.u.a))
+  if (r.value.kind == CONST_VALUE_ADDRESS && !found && !ConstAddress_isGlobal(&r.value.u.a))
     return false;
   if (out)
     *out = r.value;
@@ -91,7 +98,7 @@ static SMLoc notConstantAt(Sema *s, const Expr *init) {
     }
     break;
   }
-  if (evaluateRvalue(s, e->category == VALUE_LVALUE && read ? read : e, false, NULL))
+  if (evaluateRvalue(s, e->category == VALUE_LVALUE && read ? read : e, NULL, NULL))
     return NULL;
   return SemaConst_exprLoc(e);
 }
@@ -185,29 +192,39 @@ static void keepValue(Sema *s, Init *leaf, const ConstValue *v) {
 ///
 /// \param s The state.
 /// \param leaf The leaf.
-/// \param automatic Whether the object is automatic: any expression with a value is then constant.
+/// \param found If the object is automatic, receives what the evaluation of the leaf reports: any
+///   expression with a value is then constant. NULL if it is not.
 /// \param cacheValues Whether to keep its value, or those of its parts.
 /// \return where the first expression in it is that is not a constant; NULL if there is none.
-static SMLoc checkLeaf(Sema *s, const SemaConstLeaf *leaf, bool automatic, bool cacheValues) {
+static SMLoc checkLeaf(Sema *s, const SemaConstLeaf *leaf, Evaluation *found, bool cacheValues) {
   Init *n = leaf->init;
   ConstValue v;
   if (n->kind == INIT_EXPR) {
     if (isBitField(leaf->member)) {
-      // A bit-field must evaluate to an integer (Clang's EvaluateAsInt()), else the element is
-      // the culprit.
-      if (!evaluateRvalue(s, n->u.expr, automatic, &v) || v.kind != CONST_VALUE_INT)
-        return SemaConst_exprLoc(n->u.expr);
-    } else if (automatic) {
-      if (!evaluateRvalue(s, n->u.expr, true, &v))
+      // A bit-field must evaluate to an integer (Clang's EvaluateAsInt()), without an overflow if
+      // the object is static, else the element is the culprit.
+      SMLoc loc = SemaConst_exprLoc(n->u.expr);
+      if (!evaluateRvalue(s, n->u.expr, found, &v))
+        return loc;
+      if (v.kind != CONST_VALUE_INT) {
+        if (found)
+          SemaConst_recordFailure(found, true, loc);
+        return loc;
+      }
+      ConstValue folded;
+      if (!found && ConstValue_isKnown(&v) && !Sema_foldConstant(s, n->u.expr, &folded))
+        return loc;
+    } else if (found) {
+      if (!evaluateRvalue(s, n->u.expr, found, &v))
         return SemaConst_exprLoc(n->u.expr);
     } else {
       SMLoc loc = notConstantAt(s, n->u.expr);
       if (loc)
         return loc;
     }
-    if (cacheValues && evaluateRvalue(s, n->u.expr, automatic, &v)) {
+    if (cacheValues && (found || evaluateRvalue(s, n->u.expr, NULL, &v))) {
       keepValue(s, n, &v);
-      n->source = sourceObject(s, n, automatic);
+      n->source = sourceObject(s, n, found);
     }
     return NULL;
   }
@@ -218,9 +235,14 @@ static SMLoc checkLeaf(Sema *s, const SemaConstLeaf *leaf, bool automatic, bool 
     Init *part = SemaConst_unbracedPart(Init_entry(n, i, NULL, NULL));
     if (!part || part->kind != INIT_EXPR)
       continue;
-    if (!evaluateRvalue(s, part->u.expr, automatic, &v) ||
-        (QualType_kind(n->type) == TY_COMPLEX && v.kind == CONST_VALUE_ADDRESS))
-      return automatic ? SemaConst_exprLoc(part->u.expr) : n->range.start;
+    bool isConstant = evaluateRvalue(s, part->u.expr, found, &v);
+    if (isConstant && QualType_kind(n->type) == TY_COMPLEX && v.kind == CONST_VALUE_ADDRESS) {
+      isConstant = false;
+      if (found)
+        SemaConst_recordFailure(found, true, SemaConst_exprLoc(part->u.expr));
+    }
+    if (!isConstant)
+      return found ? SemaConst_exprLoc(part->u.expr) : n->range.start;
     if (cacheValues)
       keepValue(s, part, &v);
   }
@@ -232,12 +254,13 @@ static SMLoc checkLeaf(Sema *s, const SemaConstLeaf *leaf, bool automatic, bool 
 ///
 /// \param s The state.
 /// \param updates The updates (const Init *) of an initializer.
-/// \param automatic Whether the object is automatic (see checkLeaf()).
+/// \param found If the object is automatic, receives what is reported (see checkLeaf()); NULL if it
+///   is not.
 /// \param cacheValues Whether to keep the values of the leaves.
 /// \return where the first expression of which something is left is that is not constant; NULL if
 ///   there is none.
 static SMLoc
-checkReplaced(Sema *s, const GrowableBuffer *updates, bool automatic, bool cacheValues) {
+checkReplaced(Sema *s, const GrowableBuffer *updates, Evaluation *found, bool cacheValues) {
   GrowableBuffer leaves;
   GrowableBuffer_init(&leaves, 16 * sizeof(SemaConstLeaf));
   SemaConst_replacedLeaves(updates, &leaves);
@@ -248,7 +271,10 @@ checkReplaced(Sema *s, const GrowableBuffer *updates, bool automatic, bool cache
   for (size_t i = 0; i < leaves.used; i += sizeof(SemaConstLeaf)) {
     SemaConstLeaf leaf;
     memcpy(&leaf, leaves.data + i, sizeof(leaf));
-    SMLoc loc = checkLeaf(s, &leaf, automatic, cacheValues);
+    // What it reports does not count if nothing of it is left.
+    Evaluation dropped;
+    SemaConst_start(&dropped, s);
+    SMLoc loc = checkLeaf(s, &leaf, found ? &dropped : NULL, cacheValues);
     if (loc) {
       UintptrVoidTable_set(&notConstant, (uintptr_t)leaf.init, (void *)loc);
       any = true;
@@ -256,6 +282,8 @@ checkReplaced(Sema *s, const GrowableBuffer *updates, bool automatic, bool cache
   }
   const Init *left = any ? SemaConst_replacedLeafLeft(updates, &notConstant) : NULL;
   SMLoc loc = left ? UintptrVoidTable_find(&notConstant, (uintptr_t)left)->value : NULL;
+  if (loc && found)
+    SemaConst_recordFailure(found, true, loc);
   UintptrVoidTable_done(&notConstant);
   GrowableBuffer_done(&leaves);
   return loc;
@@ -265,10 +293,11 @@ checkReplaced(Sema *s, const GrowableBuffer *updates, bool automatic, bool cache
 ///
 /// \param s The state.
 /// \param init The tree.
-/// \param automatic Whether the object is automatic (see checkLeaf()).
+/// \param found If the object is automatic, receives what is reported (see checkLeaf()); NULL if it
+///   is not.
 /// \param cacheValues Whether the values are kept.
 /// \return where the first expression in it is that is not constant; NULL if there is none.
-static SMLoc checkInit(Sema *s, Init *init, bool automatic, bool cacheValues) {
+static SMLoc checkInit(Sema *s, Init *init, Evaluation *found, bool cacheValues) {
   // Clang's isConstantInitializer() on an initializer list: each subobject in order, to the
   // first that is not a constant; off the machine stack. The bases that Clang has no more in the
   // initializer (Init::u.update.elided), which may be part of the value here, are checked after
@@ -314,7 +343,7 @@ static SMLoc checkInit(Sema *s, Init *init, bool automatic, bool cacheValues) {
     case INIT_EXPR:
     case INIT_LIST: {
       if (n->kind == INIT_EXPR || !SemaConst_isAggregate(n->type)) {
-        loc = checkLeaf(s, &cur, automatic, cacheValues);
+        loc = checkLeaf(s, &cur, found, cacheValues);
         break;
       }
       TypeKind k = QualType_kind(n->type);
@@ -336,7 +365,7 @@ static SMLoc checkInit(Sema *s, Init *init, bool automatic, bool cacheValues) {
     }
   }
   if (!loc && updates.used)
-    loc = checkReplaced(s, &updates, automatic, cacheValues);
+    loc = checkReplaced(s, &updates, found, cacheValues);
   GrowableBuffer_done(&work);
   GrowableBuffer_done(&updates);
   UintptrVoidTable_done(&seen);
@@ -344,14 +373,21 @@ static SMLoc checkInit(Sema *s, Init *init, bool automatic, bool cacheValues) {
 }
 
 bool Sema_checkStaticInit(Sema *s, Init *init, bool cacheValues) {
-  SMLoc loc = checkInit(s, init, false, cacheValues);
+  SMLoc loc = checkInit(s, init, NULL, cacheValues);
   if (loc)
     reportNotConstant(s, loc);
   return !loc;
 }
 
-SMLoc Sema_evaluateAutomaticInit(Sema *s, Init *init, bool cacheValues) {
-  return checkInit(s, init, true, cacheValues);
+const ConstInitProblem *Sema_evaluateAutomaticInit(Sema *s, Init *init, bool cacheValues) {
+  Evaluation found;
+  SemaConst_start(&found, s);
+  checkInit(s, init, &found, cacheValues);
+  if (!found.state.failed && found.state.problem == CONST_PROBLEM_NONE)
+    return NULL;
+  ConstInitProblem *problem = BumpAlloc_alloc(s->cur, sizeof(*problem));
+  *problem = (ConstInitProblem){found.state, found.noteLoc};
+  return problem;
 }
 
 /// \param leaf A leaf (see SemaConstLeaf).
@@ -515,7 +551,7 @@ void Sema_cacheConstantObject(Sema *s, Decl *decl) {
     if (!init)
       SemaConst_zeroValue(s->types, type, &v);
   }
-  if (init && (init->kind != INIT_EXPR || !evaluateRvalue(s, init->u.expr, false, &v))) {
+  if (init && (init->kind != INIT_EXPR || !evaluateRvalue(s, init->u.expr, NULL, &v))) {
     decl->u.var.constStatus = VAR_CONST_NOT_CONSTANT;
     return;
   }

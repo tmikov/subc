@@ -390,6 +390,16 @@ typedef struct ConstEvalState {
   bool undefined;
 } ConstEvalState;
 
+/// What the evaluation of the initializer of a compound literal reported (see
+/// ConstCompoundLiteral::problem).
+typedef struct ConstInitProblem {
+  /// The problem of its expressions, or that one is not a constant.
+  ConstEvalState state;
+  /// Where the problem comes from, or the operand that is not a constant; NULL if Clang says
+  /// nothing of that operand.
+  SMLoc loc;
+} ConstInitProblem;
+
 /// Initialize \p v as an integer of type \p type.
 ///
 /// \param v The value to initialize (must not be NULL).

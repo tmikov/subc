@@ -1246,6 +1246,15 @@ bool Sema_exprHasSideEffects(const Expr *e);
 /// \return whether \p e folded.
 bool Sema_foldConstant(Sema *s, const Expr *e, ConstValue *out);
 
+/// Sema_foldConstant() where Clang allows undefined behaviour (its SE_AllowSideEffects): an
+/// overflow has the value that wraps. For the warnings about an index and about a value converted.
+///
+/// \param s The state.
+/// \param e An expression.
+/// \param out Receives the value, an integer.
+/// \return whether \p e folded.
+bool Sema_foldWrapped(Sema *s, const Expr *e, ConstValue *out);
+
 /// Clang's CheckForIntOverflow() of a complete expression in an evaluated context (an
 /// initializer): through parentheses and casts to a unary or binary operator, the arguments of
 /// a call, the last first (but not those of an atomic operation, see Sema_isAtomicOperation()),
