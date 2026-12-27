@@ -144,7 +144,8 @@ bool Parser_tryConsume(Parser *p, int kind);
 
 /// Put the keyword or identifier \p name before the current token, as the current token, at \p
 /// range: Clang's recovery from a typo of it (see Sema_actOnIdentifier(),
-/// Sema_correctStatementName()).
+/// Sema_correctStatementName()), or from a tag without its keyword (see Sema_reportMissingTag()).
+/// The current token may itself be such a word, not two.
 ///
 /// \param p The parser.
 /// \param name The word.

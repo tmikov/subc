@@ -98,11 +98,14 @@ typedef struct Parser {
   unsigned skipping_;
   /// The end of the file, given after a cut-off.
   CToken eof_;
-  /// Whether the current token is \c synthSemi_ (see Parser_synthesizeSemi()).
-  bool synthesized_;
-  /// The token synthesized before the current token of the stream: a `;`, a keyword typo
-  /// correction put in place of an identifier, or an operator put back.
-  CToken synthSemi_;
+  /// The number of tokens synthesized before the current token of the stream, at most 2: with any,
+  /// \c synth_ is the current token (see Parser_synthesizeSemi(), Parser_synthesizeWord()).
+  unsigned synthCount_;
+  /// The first synthesized token: a `;`, a word that a correction put in place of an identifier or
+  /// before it, or an operator put back.
+  CToken synth_;
+  /// The second one: the corrected identifier after the keyword of its tag.
+  CToken synthNext_;
   /// The first token inside the parentheses of the parenthesized expression being parsed: an
   /// identifier there may have been meant as the start of a type name, for typo correction.
   SMLoc parenStart_;

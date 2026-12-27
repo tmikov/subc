@@ -349,6 +349,11 @@ void Parser_parseDeclarationSpecifiers(Parser *p, DeclSpec *ds, DeclaratorContex
     }
     if (context != DECLARATOR_TYPE_NAME && isValidAfterIdentifierInDeclarator(Parser_peekNext(p)))
       return;
+    const char *keyword = Sema_reportMissingTag(p->sema_, id, range.start);
+    if (keyword) {
+      Parser_synthesizeWord(p, keyword, range);
+      continue;
+    }
     Parser_consume(p);
     SourceMgr_reportError(p->sm_, range.start, "unknown type name '%s'", id->name->str.data);
     Sema_declSpecType(p->sema_, ds, TST_ERROR, (QualType){NULL, 0}, range);

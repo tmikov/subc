@@ -120,8 +120,8 @@ static const CToken *consumeRaw(Parser *p) {
 const CToken *Parser_tok(Parser *p) {
   if (p->cutOff_)
     return &p->eof_;
-  if (p->synthesized_)
-    return &p->synthSemi_;
+  if (p->synthCount_)
+    return &p->synth_;
   const CToken *tok = TokenStream_peek(p->ts_, 0);
   if ((tok->flags & CTOKEN_FLAG_UNCONVERTED) && !p->skipping_)
     tok = TokenStream_convertNumber(p->ts_);
@@ -151,44 +151,49 @@ Keyword Parser_keyword(Parser *p) {
 const CToken *Parser_peekNext(Parser *p) {
   if (Parser_tok(p)->kind == TOK_EOF)
     return Parser_tok(p);
-  return TokenStream_peek(p->ts_, p->synthesized_ ? 0 : 1);
+  if (p->synthCount_ == 2)
+    return &p->synthNext_;
+  return TokenStream_peek(p->ts_, 1 - p->synthCount_);
 }
 
 const CToken *Parser_peekSecond(Parser *p) {
   const CToken *next = Parser_peekNext(p);
   if (next->kind == TOK_EOF)
     return next;
-  return TokenStream_peek(p->ts_, p->synthesized_ ? 1 : 2);
+  return TokenStream_peek(p->ts_, 2 - p->synthCount_);
 }
 
 void Parser_synthesizeSemi(Parser *p) {
   if (p->cutOff_)
     return;
-  p->synthSemi_ = *Parser_tok(p);
-  p->synthSemi_.kind = TOK_SEMI;
-  p->synthesized_ = true;
+  p->synth_ = *Parser_tok(p);
+  p->synth_.kind = TOK_SEMI;
+  p->synthCount_ = 1;
 }
 
 void Parser_putBack(Parser *p, TokenKind kind, SMRange range) {
   if (p->cutOff_)
     return;
-  assert(!p->synthesized_ && "one token at most is before those of the stream");
-  p->synthSemi_ = *Parser_tok(p);
-  p->synthSemi_.kind = kind;
-  p->synthSemi_.range = range;
-  p->synthesized_ = true;
+  assert(!p->synthCount_ && "one token at most is before those of the stream");
+  p->synth_ = *Parser_tok(p);
+  p->synth_.kind = kind;
+  p->synth_.range = range;
+  p->synthCount_ = 1;
 }
 
 void Parser_synthesizeWord(Parser *p, const char *name, SMRange range) {
   if (p->cutOff_)
     return;
-  p->synthSemi_ = *Parser_tok(p);
+  assert(p->synthCount_ < 2 && "a word before two synthesized tokens");
+  if (p->synthCount_)
+    p->synthNext_ = p->synth_;
+  p->synth_ = *Parser_tok(p);
   Ident *id = IdentTable_get(
       p->sema_->idents, StringTable_getString(p->sema_->strings, StringRef_fromCString(name)));
-  p->synthSemi_.kind = id->keyword == KW_NONE ? (int)TOK_IDENT : (int)CTOK_KEYWORD;
-  p->synthSemi_.range = range;
-  p->synthSemi_.u.ident = id;
-  p->synthesized_ = true;
+  p->synth_.kind = id->keyword == KW_NONE ? (int)TOK_IDENT : (int)CTOK_KEYWORD;
+  p->synth_.range = range;
+  p->synth_.u.ident = id;
+  ++p->synthCount_;
 }
 
 /// \param kind A closer: TOK_RPAREN, TOK_RBRACKET or TOK_RBRACE.
@@ -202,8 +207,9 @@ SMRange Parser_consume(Parser *p) {
   SMRange range = tok->range;
   if (tok->kind == TOK_EOF)
     return range;
-  if (p->synthesized_) {
-    p->synthesized_ = false;
+  if (p->synthCount_) {
+    if (--p->synthCount_)
+      p->synth_ = p->synthNext_;
     p->prevEnd_ = range.end;
     return range;
   }

@@ -775,15 +775,15 @@ static COMPILER_NEVER_INLINE void skipUnsupportedLabel(Parser *p, Keyword keywor
 /// \return the statement, or NULL if the parse was cut off at the `{`.
 static Stmt *parseCompound(Parser *p);
 
-/// Correct the identifier a statement starts with, the current token, if it is not declared and is
-/// neither called nor a label (see Sema_correctStatementName()): what it may have meant is the
-/// current token then.
+/// Correct the identifier a statement starts with, the current token, if it is not declared or
+/// hides a tag, and is neither called nor a label (see Sema_correctStatementName()): what it may
+/// have meant is the current token then.
 ///
 /// \param p The parser.
 /// \param blockItem Whether the statement is one of those of a block.
 static COMPILER_NEVER_INLINE void correctFirstName(Parser *p, bool blockItem) {
   const Ident *id = Parser_tok(p)->u.ident;
-  if (!Sema_isUndeclared(id))
+  if (!Sema_isUndeclared(id) && !Scope_lookup(id, NS_TAG))
     return;
   StatementNameContext ctx = {
       Parser_peekNext(p)->kind,
@@ -799,14 +799,18 @@ static COMPILER_NEVER_INLINE void correctFirstName(Parser *p, bool blockItem) {
     return;
   case STATEMENT_NAME_REPLACED:
     Parser_consume(p);
-    break;
+    Parser_synthesizeWord(p, word, range);
+    // What it is now may hide a tag.
+    if (Parser_kind(p) == TOK_IDENT)
+      correctFirstName(p, blockItem);
+    return;
   case STATEMENT_NAME_TAG:
-    break;
+    Parser_synthesizeWord(p, word, range);
+    return;
   case STATEMENT_NAME_DROPPED:
     Parser_consume(p);
     return;
   }
-  Parser_synthesizeWord(p, word, range);
 }
 
 /// Parse a statement, or the beginning of one that others are in, which is left waiting (see

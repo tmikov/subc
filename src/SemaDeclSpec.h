@@ -321,6 +321,17 @@ Decl *Sema_lookupTypedef(Sema *s, const Ident *id);
 ///   6.2.3) is visible, and it is not the name of a builtin function.
 bool Sema_isUndeclared(const Ident *id);
 
+/// Report the name of a structure, a union or an enumeration written without its keyword where a
+/// type is wanted: `must use 'struct' tag to refer to type 'S'`, with the note `struct 'S' is
+/// hidden by a non-type declaration of 'S' here` for what the name is as an ordinary identifier.
+///
+/// \param s The state (must not be NULL).
+/// \param id The identifier (must not be NULL).
+/// \param loc Where it is.
+/// \return the keyword the caller goes on with, or NULL, with nothing reported, if no tag of this
+///   name is visible.
+const char *Sema_reportMissingTag(Sema *s, const Ident *id, SMLoc loc);
+
 // ---------------------------------------------------------------------------------------------
 // Declarators (SemaType.c)
 

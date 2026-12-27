@@ -63,7 +63,7 @@ void Sema_checkForDeclaration(Sema *s, const Stmt *init);
 // ---------------------------------------------------------------------------------------------
 // Statements (SemaStmt.c)
 
-/// What becomes of an undeclared identifier at the start of a statement (see
+/// What becomes of an identifier at the start of a statement (see
 /// Sema_correctStatementName()).
 typedef enum StatementNameFix {
   /// It stays as it is, not reported.
@@ -94,11 +94,14 @@ typedef struct StatementNameContext {
 /// dropped there); else the only name closest to it among those that may start a statement with
 /// such a token after them: `use of undeclared identifier 'x'; did you mean 'y'?` for an object, a
 /// function, an enumeration constant or a keyword, `unknown type name 'x'; did you mean 'y'?` for a
-/// typedef name, with the note `'y' declared here`; before a `=`, only an object.
+/// typedef name, with the note `'y' declared here`; before a `=`, only an object. A declared one
+/// that is no type and hides a tag is meant for the tag if another identifier follows, or after a
+/// function `*` or `&`: the same error, with the note `struct 'S' is hidden by a non-type
+/// declaration of 'S' here`.
 /// Without a correction nothing is reported, and none is looked for in the expression.
 ///
 /// \param s The state (must not be NULL).
-/// \param id The identifier; it is not declared and no builtin.
+/// \param id The identifier.
 /// \param range Where it is.
 /// \param ctx What is around it.
 /// \param replacement Receives the word that takes its place, or the keyword of the tag.

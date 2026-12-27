@@ -235,29 +235,58 @@ bool Sema_correctIdentifier(Sema *s, const Ident *id, bool typeKeywords, TypoCor
   return endSearch(&t, false, out);
 }
 
+const char *Sema_reportMissingTag(Sema *s, const Ident *id, SMLoc loc) {
+  const Decl *tag = Scope_lookup(id, NS_TAG);
+  if (!tag)
+    return NULL;
+  TypeKind k = QualType_kind(tag->type);
+  const char *keyword = k == TY_STRUCT ? "struct" : k == TY_UNION ? "union" : "enum";
+  const char *name = id->name->str.data;
+  SourceMgr_reportError(s->sm, loc, "must use '%s' tag to refer to type '%s'", keyword, name);
+  // What hides it: each function of an overload set, else the declaration.
+  Decl *d = Scope_lookup(id, NS_ORDINARY);
+  Decl **set = NULL;
+  size_t count = !d ? 0 : d->kind == DECL_FUNCTION ? Sema_overloadCandidates(d, &set) : 1;
+  for (size_t i = 0; i < count; ++i) {
+    SourceMgr_reportNote(
+        s->sm,
+        (set ? set[i] : d)->nameRange.start,
+        "%s '%s' is hidden by a non-type declaration of '%s' here",
+        keyword,
+        name,
+        name);
+  }
+  free(set);
+  return keyword;
+}
+
 StatementNameFix Sema_correctStatementName(
     Sema *s,
     const Ident *id,
     SMRange range,
     const StatementNameContext *ctx,
     const char **replacement) {
-  assert(!Scope_lookup(id, NS_ORDINARY) && "a declared name");
-  const Decl *tag = Scope_lookup(id, NS_TAG);
-  if (tag) {
-    TypeKind k = QualType_kind(tag->type);
-    *replacement = k == TY_STRUCT ? "struct" : k == TY_UNION ? "union" : "enum";
-    SourceMgr_reportError(
-        s->sm,
-        range.start,
-        "must use '%s' tag to refer to type '%s'",
-        *replacement,
-        id->name->str.data);
+  const Decl *d = Scope_lookup(id, NS_ORDINARY);
+  if (d) {
+    // Clang takes it for the tag it hides only where a type is likely.
+    bool function = d->kind == DECL_FUNCTION;
+    if (d->kind == DECL_TYPEDEF ||
+        !(ctx->next == TOK_IDENT || (function && (ctx->next == TOK_STAR || ctx->next == TOK_AMP))))
+      return STATEMENT_NAME_KEPT;
+  } else if (!Sema_isUndeclared(id)) {
+    return STATEMENT_NAME_KEPT;
+  }
+  const char *keyword = Sema_reportMissingTag(s, id, range.start);
+  if (keyword) {
+    *replacement = keyword;
     if (ctx->next != TOK_SEMI || !ctx->blockItem)
       return STATEMENT_NAME_TAG;
     SourceMgr_reportWarningWithRange(
         s->sm, range, WARN_NO_DECLARATORS, "declaration does not declare anything");
     return STATEMENT_NAME_DROPPED;
   }
+  if (d)
+    return STATEMENT_NAME_KEPT;
   if (!mayCorrect(s))
     return STATEMENT_NAME_KEPT;
   // Clang's StatementFilterCCC: what may start a statement with such a token after it.
