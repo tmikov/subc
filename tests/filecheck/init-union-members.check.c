@@ -304,35 +304,28 @@ union U unknown5[1] = {[0] = changes, [0].s.c = 7};
 // CHECK-NEXT: {{^}}var range3 'const struct R[2]'{{$}}
 // CHECK-NEXT: {{^}}  init-list 'const struct R[2]'{{$}}
 // CHECK-NEXT: {{^}}    [0] init-list 'const struct R'{{$}}
-// CHECK-NEXT: {{^}}      .u init-list 'union U[3]'{{$}}
+// CHECK-NEXT: {{^}}      .u init-list 'union U[3]' #8{{$}}
 // CHECK-NEXT: {{^}}        [0] update{{$}}
-// CHECK-NEXT: {{^}}          init (union U){{[{][{]}}1, 2, 3}} #8{{$}}
+// CHECK-NEXT: {{^}}          init (union U){{[{][{]}}1, 2, 3}} #9{{$}}
 // CHECK-NEXT: {{^}}          init-list 'union U'{{$}}
-// CHECK-NEXT: {{^}}            .s init-list 'struct T' #9{{$}}
-// CHECK-NEXT: {{^}}              .c init 7 #10{{$}}
-// CHECK-NEXT: {{^}}        [1] init-list 'union U'{{$}}
-// CHECK-NEXT: {{^}}          .s init-list 'struct T' #11{{$}}
-// CHECK-NEXT: {{^}}            .c -> #10{{$}}
-// CHECK-NEXT: {{^}}        [2] update{{$}}
-// CHECK-NEXT: {{^}}          init (union U){{[{][{]}}1, 2, 3}} #12{{$}}
+// CHECK-NEXT: {{^}}            .s init-list 'struct T' #10{{$}}
+// CHECK-NEXT: {{^}}              .c init 7 #11{{$}}
+// CHECK-NEXT: {{^}}        [1] init-list 'union U' #12{{$}}
+// CHECK-NEXT: {{^}}          .s init-list 'struct T' #13{{$}}
+// CHECK-NEXT: {{^}}            .c -> #11{{$}}
+// CHECK-NEXT: {{^}}        [2] update #14{{$}}
+// CHECK-NEXT: {{^}}          init (union U){{[{][{]}}1, 2, 3}}{{$}}
 // CHECK-NEXT: {{^}}          init-list 'union U'{{$}}
-// CHECK-NEXT: {{^}}            .s init-list 'struct T' #13{{$}}
-// CHECK-NEXT: {{^}}              .c -> #10{{$}}
+// CHECK-NEXT: {{^}}            .s init-list 'struct T' #15{{$}}
+// CHECK-NEXT: {{^}}              .c -> #11{{$}}
 // CHECK-NEXT: {{^}}    [1] init-list 'const struct R'{{$}}
-// CHECK-NEXT: {{^}}      .u init-list 'union U[3]'{{$}}
+// CHECK-NEXT: {{^}}      .u init-list 'union U[3]' #16{{$}}
 // CHECK-NEXT: {{^}}        [0] update{{$}}
-// CHECK-NEXT: {{^}}          -> #8{{$}}
+// CHECK-NEXT: {{^}}          -> #9{{$}}
 // CHECK-NEXT: {{^}}          init-list 'union U'{{$}}
-// CHECK-NEXT: {{^}}            .s init-list 'struct T' #14{{$}}
-// CHECK-NEXT: {{^}}              .c -> #10{{$}}
-// CHECK-NEXT: {{^}}        [1] init-list 'union U'{{$}}
-// CHECK-NEXT: {{^}}          .s init-list 'struct T' #15{{$}}
-// CHECK-NEXT: {{^}}            .c -> #10{{$}}
-// CHECK-NEXT: {{^}}        [2] update{{$}}
-// CHECK-NEXT: {{^}}          -> #12{{$}}
-// CHECK-NEXT: {{^}}          init-list 'union U'{{$}}
-// CHECK-NEXT: {{^}}            .s init-list 'struct T' #16{{$}}
-// CHECK-NEXT: {{^}}              .c -> #10{{$}}
+// CHECK-NEXT: {{^}}            .s init-list 'struct T' #17{{$}}
+// CHECK-NEXT: {{^}}              .c -> #11{{$}}
+// CHECK-NEXT: {{^}}        [1...2] as in #8{{$}}
 // CHECK-NEXT: {{^}}var range4 'const struct R[1]'{{$}}
 // CHECK-NEXT: {{^}}  init-list 'const struct R[1]'{{$}}
 // CHECK-NEXT: {{^}}    [0] update{{$}}
@@ -340,14 +333,14 @@ union U unknown5[1] = {[0] = changes, [0].s.c = 7};
 // CHECK-NEXT: {{^}}      init-list 'const struct R'{{$}}
 // CHECK-NEXT: {{^}}        .u init-list 'union U[3]'{{$}}
 // CHECK-NEXT: {{^}}          [0] init-list 'union U'{{$}}
-// CHECK-NEXT: {{^}}            .s init-list 'struct T' #17{{$}}
-// CHECK-NEXT: {{^}}              .c init 7 #18{{$}}
+// CHECK-NEXT: {{^}}            .s init-list 'struct T' #18{{$}}
+// CHECK-NEXT: {{^}}              .c init 7 #19{{$}}
 // CHECK-NEXT: {{^}}          [1] init-list 'union U' from zero{{$}}
-// CHECK-NEXT: {{^}}            .s init-list 'struct T' #19{{$}}
-// CHECK-NEXT: {{^}}              .c -> #18{{$}}
-// CHECK-NEXT: {{^}}          [2] init-list 'union U'{{$}}
 // CHECK-NEXT: {{^}}            .s init-list 'struct T' #20{{$}}
-// CHECK-NEXT: {{^}}              .c -> #18{{$}}
+// CHECK-NEXT: {{^}}              .c -> #19{{$}}
+// CHECK-NEXT: {{^}}          [2] init-list 'union U'{{$}}
+// CHECK-NEXT: {{^}}            .s init-list 'struct T' #21{{$}}
+// CHECK-NEXT: {{^}}              .c -> #19{{$}}
 // CHECK-NEXT: {{^}}var string1 'const union U[1]'{{$}}
 // CHECK-NEXT: {{^}}  init-list 'const union U[1]'{{$}}
 // CHECK-NEXT: {{^}}    [0] init-list 'const union U'{{$}}

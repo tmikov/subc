@@ -10,6 +10,7 @@
 
 #include "Init.h"
 #include "SemaExprInternal.h"
+#include "StringRefVoidTable.h"
 
 /// What an initializer initializes, as Clang's InitializedEntity tells it: some diagnostics
 /// depend on it.
@@ -150,6 +151,9 @@ typedef struct InitRange {
   /// What each expression checked while the range is became the first time: the leaf, which the
   /// later checks take as it is (Expr * to Init *).
   UintptrVoidTable leaves;
+  /// What the elements of the ranges among the designators of \c item, and of the items of the
+  /// lists in its value, come out as, by what they held (SemaInitDesig.c).
+  StringRefVoidTable memos;
   /// When the value of \c item is a braced list, its node, made by its first check; NULL before.
   Init *list;
   /// Whether a check of the list converted nothing: what it reported is what each check of it
