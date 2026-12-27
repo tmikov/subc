@@ -26,3 +26,9 @@ In the 9614 generated inputs described in doc/superpowers/research/2026-12-26-re
 ## Log
 
 - 2026-12-27T07:17:21.209Z  Tzvetan Mikov <tmikov@gmail.com>  created
+- 2026-12-27T15:23:47.521Z  Tzvetan Mikov <tmikov@gmail.com>  comment
+    More of 1, measured 2026-12-27 against Clang 18.1.3, x86-64 Linux, `-fsyntax-only -ferror-limit=0`, with `struct S { int a; } s; int i, arr[3];`.
+
+    - In a function body (`-Xsubc-parse-bodies`), before a missing `;`: `i = und 1;` Clang: `expected ';' after expression`, then `use of undeclared identifier 'und'`; subc the reverse. At file scope (`int x = und 1;`) the two agree.
+    - `int x = und + s.nope;`: Clang `no member named 'nope' in 'struct S'`, then `use of undeclared identifier 'und'`; subc the reverse. So for `und + (i = s)`.
+    - `int x = arr ? nope : 1;`: Clang has the warning `address of array 'arr' will always evaluate to 'true'` twice, before the error and after it; subc once, after it. So for `2.5 ? nope : 1` (`implicit conversion from 'double' to '_Bool' changes value from 2.5 to true`).
