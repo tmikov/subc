@@ -47,6 +47,9 @@ typedef struct EvalFrame {
   /// Whether it is the operand of `&` (through parentheses): an lvalue of type `void` (`*` of a
   /// `void *`) designates an object only there; elsewhere its value is wanted, which it has not.
   bool addressed;
+  /// ConstEvalState::undefined before it: while a node is evaluated, that says whether something in
+  /// the node was undefined behaviour.
+  bool undefinedBefore;
   /// The number of its children visited.
   unsigned next;
 } EvalFrame;

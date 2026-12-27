@@ -192,6 +192,10 @@ void Sema_checkArrayAccess(Sema *s, const Expr *e) {
         e = e->u.unary.operand;
         break;
       case EXPR_CONDITIONAL:
+        more = false;
+        // Clang looks in no operand of GNU `a ?: b`, whose first one is shared.
+        if (!e->u.conditional.lhs)
+          break;
         // Each branch on its own, the second first, as Clang does.
         if (count + 2 > capacity) {
           size_t grown = capacity * 2;
@@ -203,9 +207,7 @@ void Sema_checkArrayAccess(Sema *s, const Expr *e) {
           capacity = grown;
         }
         pending[count++] = e->u.conditional.rhs;
-        if (e->u.conditional.lhs)
-          pending[count++] = e->u.conditional.lhs;
-        more = false;
+        pending[count++] = e->u.conditional.lhs;
         break;
       default:
         more = false;

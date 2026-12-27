@@ -568,7 +568,8 @@ castNode(Evaluation *ev, const Expr *e, bool evaluated, const NodeResult *a, Nod
   }
   if (e->kind == EXPR_CAST && QualType_isIntegerType(e->type)) {
     // A floating literal cast to an integer type that can represent it is one (C11 6.6p6),
-    // through parentheses, conversions and `__extension__`, as Clang looks through them.
+    // through parentheses, conversions, `__extension__` and what `_Generic` or
+    // `__builtin_choose_expr` selects, as Clang looks through them.
     const Expr *lit = e->u.cast.operand;
     for (;;) {
       if (lit->kind == EXPR_PAREN)
@@ -577,6 +578,10 @@ castNode(Evaluation *ev, const Expr *e, bool evaluated, const NodeResult *a, Nod
         lit = lit->u.cast.operand;
       else if (lit->kind == EXPR_UNARY && lit->u.unary.op == EXPR_OP_EXTENSION)
         lit = lit->u.unary.operand;
+      else if (lit->kind == EXPR_GENERIC)
+        lit = lit->u.generic.assocs[lit->u.generic.selected].expr;
+      else if (lit->kind == EXPR_CHOOSE)
+        lit = lit->u.choose.chooseLhs ? lit->u.choose.lhs : lit->u.choose.rhs;
       else
         break;
     }
@@ -871,7 +876,8 @@ nodeResult(Evaluation *ev, const Expr *e, bool evaluated, const NodeResult *kids
 static void evaluateTree(Evaluation *ev, const Expr *root, NodeResult *out) {
   GrowableBuffer *frames = &ev->s->evalFrames_, *results = &ev->s->evalResults_;
   assert(!frames->used && !results->used && "evaluations do not nest");
-  EvalFrame first = {root, true, false, 0};
+  EvalFrame first = {root, true, false, ev->state.undefined, 0};
+  ev->state.undefined = false;
   SemaConst_enter(ev, root);
   GrowableBuffer_append(frames, &first, sizeof(first));
   while (frames->used) {
@@ -887,7 +893,8 @@ static void evaluateTree(Evaluation *ev, const Expr *root, NodeResult *out) {
       const NodeResult *done = top - f->next;
       if (f->next == 1 && ignoresLeft(ev, f, done))
         ev->sideEffects = true;
-      EvalFrame child = {childAt(e, f->next), isChildEvaluated(ev, f, f->next, done), addressed, 0};
+      EvalFrame child = {
+          childAt(e, f->next), isChildEvaluated(ev, f, f->next, done), addressed, false, 0};
       ++f->next;
       if (ev->quiet && child.evaluated && !child.addressed &&
           Expr_hasFlag(child.e, EXPR_FLAG_NEVER_CONSTANT | EXPR_FLAG_FOLD_FAILED)) {
@@ -898,6 +905,8 @@ static void evaluateTree(Evaluation *ev, const Expr *root, NodeResult *out) {
         GrowableBuffer_append(results, &none, sizeof(none));
         continue;
       }
+      child.undefinedBefore = ev->state.undefined;
+      ev->state.undefined = false;
       if (child.evaluated)
         SemaConst_enter(ev, child.e);
       GrowableBuffer_append(frames, &child, sizeof(child));
@@ -911,7 +920,12 @@ static void evaluateTree(Evaluation *ev, const Expr *root, NodeResult *out) {
       SemaConst_recordFailure(ev, f->evaluated, SemaConst_exprLoc(f->e));
     } else {
       nodeResult(ev, f->e, f->evaluated, top - count, &r);
+      // Clang's CheckEvalInICE(), which stops at undefined behaviour, unlike the evaluation of the
+      // whole expression.
+      if ((f->e->kind == EXPR_CALL || f->e->kind == EXPR_OFFSETOF) && ev->state.undefined)
+        r.ice = ICE_NO;
     }
+    ev->state.undefined = ev->state.undefined || f->undefinedBefore;
     results->used -= count * sizeof(NodeResult);
     frames->used -= sizeof(EvalFrame);
     GrowableBuffer_append(results, &r, sizeof(r));
