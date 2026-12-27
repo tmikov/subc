@@ -124,7 +124,9 @@ add_library(c99core STATIC
     ParseExpr.c
     ParseInit.c
     ParsePostfix.c
+    ParseBody.c
     ParseStmt.c
+    ParseStmtDecl.c
     ParseTag.c
 
 )

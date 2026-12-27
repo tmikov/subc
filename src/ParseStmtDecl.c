@@ -1,0 +1,157 @@
+/// \file ParseStmtDecl.c
+/// The declarations among the statements of a block (C11 6.8.2), what may start with an attribute
+/// or with `__extension__`, and Clang 18's corrections of the name a statement starts with.
+
+#include "ParseStmtInternal.h"
+
+#include <string.h>
+
+Stmt *Parser_declStmt(Parser *p, SMRange range, const DeclGroup *group, unsigned errors) {
+  if (!group->count)
+    return NULL;
+  Stmt *s = Stmt_create(p->sema_->cur, STMT_DECL, range);
+  s->u.decl.decls = group->decls;
+  s->u.decl.count = group->count;
+  s->hasError = SourceMgr_getErrorCount(p->sm_) != errors;
+  return s;
+}
+
+COMPILER_NEVER_INLINE Stmt *
+Parser_parseBlockDeclaration(Parser *p, SMLoc start, AttrList *leading, SMRange leadingRange) {
+  DeclGroup group = {NULL, 0};
+  unsigned errors = SourceMgr_getErrorCount(p->sm_);
+  if (Parser_keyword(p) == KW__Static_assert) {
+    if (leading->first)
+      SourceMgr_reportError(p->sm_, leadingRange.start, "an attribute list cannot appear here");
+    Decl *d = Parser_parseStaticAssert(p);
+    if (d) {
+      group.decls = BumpAlloc_alloc(p->sema_->cur, sizeof(Decl *));
+      group.decls[0] = d;
+      group.count = 1;
+    }
+  } else {
+    Parser_parseDeclaration(p, DECLARATOR_BLOCK, leading, leadingRange, &group);
+  }
+  return Parser_declStmt(p, (SMRange){start, p->prevEnd_}, &group, errors);
+}
+
+COMPILER_NEVER_INLINE Stmt *Parser_parseExtension(Parser *p) {
+  SMLoc start = Parser_tokLoc(p);
+  const CToken *next = Parser_peekNext(p);
+  while (next->kind == CTOK_KEYWORD && next->u.ident->canonical == KW___extension__) {
+    Parser_consume(p);
+    next = Parser_peekNext(p);
+  }
+  if (!Parser_isDeclarationSpecifier(p, next))
+    return Parser_parseExprStatement(p, true);
+  Parser_consume(p);
+  // As in Clang, the token after it is read before the extensions are silenced, and that after the
+  // declaration while they are.
+  Parser_tok(p);
+  SourceMgr_pushExtensionsSilenced(p->sm_);
+  AttrList none;
+  AttrList_init(&none);
+  Stmt *s = Parser_parseBlockDeclaration(p, start, &none, (SMRange){NULL, NULL});
+  Parser_tok(p);
+  SourceMgr_popExtensionsSilenced(p->sm_);
+  return s;
+}
+
+/// \param attrs Attributes.
+/// \return whether there are some, and Clang has each for statements.
+static bool areStmtAttrs(const AttrList *attrs) {
+  static const char *const kNames[] = {
+      "always_inline", "fallthrough", "musttail", "noinline", "nomerge", "suppress"};
+  for (const Attr *a = attrs->first; a; a = a->next) {
+    bool found = false;
+    for (size_t i = 0; i < sizeof(kNames) / sizeof(kNames[0]) && !found; ++i)
+      found = a->info && !strcmp(a->info->name, kNames[i]);
+    if (!found)
+      return false;
+  }
+  return attrs->first != NULL;
+}
+
+/// \param p The parser, after attributes in a block.
+/// \return whether a statement of a keyword, a label or a block starts at the current token, which
+///   the attributes are then on.
+static bool isAttributedStatement(Parser *p) {
+  switch (Parser_kind(p)) {
+  case TOK_LBRACE:
+  case TOK_SEMI:
+    return true;
+  case TOK_IDENT:
+    return Parser_peekNext(p)->kind == TOK_COLON;
+  case CTOK_KEYWORD:
+    switch (Parser_keyword(p)) {
+    case KW_if:
+    case KW_while:
+    case KW_for:
+    case KW_do:
+    case KW_return:
+    case KW_break:
+    case KW_continue:
+    case KW_switch:
+    case KW_goto:
+    case KW___asm__:
+    case KW_case:
+    case KW_default:
+      return true;
+    default:
+      return false;
+    }
+  default:
+    return false;
+  }
+}
+
+COMPILER_NEVER_INLINE Stmt *Parser_parseAttributed(Parser *p, bool blockItem) {
+  AttrList attrs;
+  AttrList_init(&attrs);
+  SMRange range = {Parser_tokLoc(p), NULL};
+  Parser_parseAttributes(p, &attrs, 0);
+  range.end = p->prevEnd_;
+  if (!isAttributedStatement(p)) {
+    bool declares = Parser_isDeclarationSpecifier(p, Parser_tok(p));
+    if (blockItem && (declares || !areStmtAttrs(&attrs)))
+      return Parser_parseBlockDeclaration(p, range.start, &attrs, range);
+    // A declaration is not a statement: this reports it.
+    if (declares)
+      return Parser_parseExprStatement(p, false);
+  }
+  SourceMgr_reportError(p->sm_, range.start, "attributes on a statement are not supported yet");
+  Parser_skipStatement(p, true);
+  return NULL;
+}
+
+COMPILER_NEVER_INLINE void Parser_correctFirstName(Parser *p, bool blockItem) {
+  const Ident *id = Parser_tok(p)->u.ident;
+  if (!Sema_isUndeclared(id) && !Scope_lookup(id, NS_TAG))
+    return;
+  StatementNameContext ctx = {
+      Parser_peekNext(p)->kind,
+      blockItem,
+      p->stmtContext_.breakTarget != NULL,
+      p->stmtContext_.continueTarget != NULL};
+  if (ctx.next == TOK_COLON || ctx.next == TOK_LPAREN)
+    return;
+  SMRange range = Parser_tok(p)->range;
+  const char *word;
+  switch (Sema_correctStatementName(p->sema_, id, range, &ctx, &word)) {
+  case STATEMENT_NAME_KEPT:
+    return;
+  case STATEMENT_NAME_REPLACED:
+    Parser_consume(p);
+    Parser_synthesizeWord(p, word, range);
+    // What it is now may hide a tag.
+    if (Parser_kind(p) == TOK_IDENT)
+      Parser_correctFirstName(p, blockItem);
+    return;
+  case STATEMENT_NAME_TAG:
+    Parser_synthesizeWord(p, word, range);
+    return;
+  case STATEMENT_NAME_DROPPED:
+    Parser_consume(p);
+    return;
+  }
+}
