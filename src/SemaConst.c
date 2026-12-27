@@ -107,9 +107,19 @@ static const Expr *offsetOfIndex(const Expr *e, unsigned i) {
   }
 }
 
+/// \param e A binary operator.
+/// \return whether its right operand is evaluated first, as in Clang: that of a comparison of real
+///   floating values.
+static bool evaluatesRightFirst(const Expr *e) {
+  return ExprOp_isComparison(e->u.binary.op) &&
+      QualType_isRealFloatingType(e->u.binary.lhs->type) &&
+      QualType_isRealFloatingType(e->u.binary.rhs->type);
+}
+
 /// \param e A node.
 /// \param i The index of one of its children (see childCount()): of a conditional, the
-///   condition, the second operand unless it is GNU `a ?: b`, then the third.
+///   condition, the second operand unless it is GNU `a ?: b`, then the third; of a binary operator,
+///   the operand evaluated first, then the other (see evaluatesRightFirst()).
 /// \return the child.
 static const Expr *childAt(const Expr *e, unsigned i) {
   switch (e->kind) {
@@ -121,7 +131,7 @@ static const Expr *childAt(const Expr *e, unsigned i) {
   case EXPR_IMPLICIT_CAST:
     return e->u.cast.operand;
   case EXPR_BINARY:
-    return i == 0 ? e->u.binary.lhs : e->u.binary.rhs;
+    return (i == 0) != evaluatesRightFirst(e) ? e->u.binary.lhs : e->u.binary.rhs;
   case EXPR_SUBSCRIPT:
     return i == 0 ? e->u.subscript.lhs : e->u.subscript.rhs;
   case EXPR_MEMBER:
@@ -374,7 +384,8 @@ static void logicalValue(
 static void
 binaryNode(Evaluation *ev, const Expr *e, bool evaluated, const NodeResult *kids, NodeResult *r) {
   ExprOp op = e->u.binary.op;
-  const NodeResult *a = &kids[0], *b = &kids[1];
+  bool swapped = evaluatesRightFirst(e);
+  const NodeResult *a = &kids[swapped], *b = &kids[!swapped];
   r->ice = binaryIce(ev->s, op, a, b);
   if (op == EXPR_OP_LAND || op == EXPR_OP_LOR) {
     logicalValue(ev, e, evaluated, a, b, r);
