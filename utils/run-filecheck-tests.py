@@ -74,7 +74,8 @@ class RunningProcesses:
         """Run cmd in a shell in the environment env and return its status and output.
 
         If it takes more than timeout seconds, or anything else goes wrong, the whole group is
-        killed and the exception raised (subprocess.TimeoutExpired, KeyboardInterrupt)."""
+        killed and the exception raised (subprocess.TimeoutExpired). Not for the thread that
+        handles signals: one that comes inside Popen() leaves a shell that nobody knows of."""
         with self.lock_:
             if self.stopped_:
                 raise RuntimeError("the runner is ending")
@@ -359,10 +360,10 @@ def run_test_wrapper(test: FileCheckTest, processes: RunningProcesses,
 def run_tests(tests: List[FileCheckTest], parallelism: int, substitutions: Dict[str, str],
               env: Dict[str, str], available_features: set, timeout: float,
               verbose: bool = False, show_progress: bool = True) -> List[TestResult]:
-    """Execute tests with specified parallelism, each RUN line for at most timeout seconds"""
-    results = []
+    """Execute tests with specified parallelism, each RUN line for at most timeout seconds, and
+    return their results in the order of the tests"""
     total = len(tests)
-    completed = 0
+    results = [None] * total
     processes = RunningProcesses()
 
     # Check for parallel override from environment
@@ -373,52 +374,35 @@ def run_tests(tests: List[FileCheckTest], parallelism: int, substitutions: Dict[
         except ValueError:
             pass
 
-    if parallelism == 1:
-        # Sequential execution
-        for i, test in enumerate(tests):
+    # One job has a thread of its own too: a signal then never interrupts the starting of a
+    # process, nor the waiting for one, only this thread, which stops them all.
+    with ThreadPoolExecutor(max_workers=parallelism) as executor, processes.stopped_on_error():
+        # Submit all tests
+        future_to_index = {
+            executor.submit(run_test_wrapper, test, processes, substitutions, env,
+                            available_features, timeout, verbose): i
+            for i, test in enumerate(tests)
+        }
+
+        # Process results as they complete
+        for completed, future in enumerate(as_completed(future_to_index), 1):
+            index = future_to_index[future]
+            test = tests[index]
+            try:
+                results[index] = future.result()
+            except Exception as e:
+                # Create a failure result for exceptions
+                results[index] = TestResult(
+                    test=test,
+                    passed=False,
+                    output=f"Test execution failed: {e}",
+                    elapsed_time=0.0
+                )
+
             if show_progress:
-                progress = int((i / total) * 50)
+                progress = int((completed / total) * 50)
                 bar = '=' * progress + '-' * (50 - progress)
-                print(f'\r[{bar}] {i+1}/{total} {test.relative_path}', end='', flush=True)
-
-            result = run_test_wrapper(test, processes, substitutions, env,
-                                      available_features, timeout, verbose)
-            results.append(result)
-            completed += 1
-    else:
-        # Parallel execution
-        with ThreadPoolExecutor(max_workers=parallelism) as executor, \
-                processes.stopped_on_error():
-            # Submit all tests
-            future_to_test = {
-                executor.submit(run_test_wrapper, test, processes, substitutions, env,
-                                available_features, timeout, verbose): test
-                for test in tests
-            }
-
-            # Process results as they complete
-            for future in as_completed(future_to_test):
-                test = future_to_test[future]
-                try:
-                    result = future.result()
-                    results.append(result)
-                    completed += 1
-
-                    if show_progress:
-                        progress = int((completed / total) * 50)
-                        bar = '=' * progress + '-' * (50 - progress)
-                        print(f'\r[{bar}] {completed}/{total} {test.relative_path}',
-                              end='', flush=True)
-
-                except Exception as e:
-                    # Create a failure result for exceptions
-                    results.append(TestResult(
-                        test=test,
-                        passed=False,
-                        output=f"Test execution failed: {e}",
-                        elapsed_time=0.0
-                    ))
-                    completed += 1
+                print(f'\r[{bar}] {completed}/{total} {test.relative_path}', end='', flush=True)
 
     if show_progress:
         print()  # New line after progress bar

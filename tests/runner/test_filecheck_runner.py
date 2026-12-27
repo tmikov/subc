@@ -30,6 +30,31 @@ SLEEP = ("// RUN: sh -c 'echo $$ > %S/{name}.1.tmp; mv %S/{name}.1.tmp %S/{name}
          "sleep 300; true' | sh -c 'echo $$ > %S/{name}.2.tmp; mv %S/{name}.2.tmp "
          "%S/{name}.2.pid; exec sleep 300'\n")
 
+# A RUN line whose shell ends at once, and leaves a child that has its output open.
+LEFT = ("// RUN: echo $$ > %S/{name}.1.tmp; mv %S/{name}.1.tmp %S/{name}.1.pid; "
+        "sh -c 'echo $$ > %S/{name}.2.tmp; mv %S/{name}.2.tmp %S/{name}.2.pid; "
+        "exec sleep 300' & echo hi\n")
+
+# A program that runs the runner (the arguments after the first two), and as soon as the runner has
+# started a process and a file named *.2.pid is in a directory (the first argument), before the
+# runner is told of the process, sends it a signal (the second one).
+SIGNAL_IN_POPEN = """
+import glob, os, runpy, subprocess, sys, time
+tmp, sig = sys.argv[1], int(sys.argv[2])
+sys.argv = sys.argv[3:]
+start = subprocess.Popen.__init__
+
+def start_and_signal(self, *args, **kwargs):
+    start(self, *args, **kwargs)
+    while not glob.glob(os.path.join(tmp, "*.2.pid")):
+        time.sleep(0.01)
+    os.kill(os.getpid(), sig)
+    time.sleep(0.1)
+
+subprocess.Popen.__init__ = start_and_signal
+runpy.run_path(sys.argv[0], run_name="__main__")
+"""
+
 FAILED = []
 
 
@@ -108,12 +133,13 @@ def case_timeout_stops_all_processes():
             check_all_gone(tmp, 2)
 
 
-def interrupt(sig, jobs):
-    """Interrupt the runner with a signal while tests run: they end, those that wait never start,
-    and nothing is reported as a result."""
+def interrupt(sig, jobs, line=SLEEP, shells_end=False):
+    """Interrupt the runner with a signal while tests of the RUN line `line` run, and their shells
+    too unless shells_end: they end, those that wait never start, and nothing is reported as a
+    result."""
     with tempfile.TemporaryDirectory() as tmp:
         for i in range(5):
-            write_test(tmp, f"slow{i}", SLEEP.format(name=f"slow{i}"))
+            write_test(tmp, f"slow{i}", line.format(name=f"slow{i}"))
         started = 2 * jobs
         # A session of its own, as the processes of the runner must end though the signal
         # reaches the runner alone.
@@ -121,6 +147,9 @@ def interrupt(sig, jobs):
                               stderr=subprocess.STDOUT, encoding="utf-8",
                               start_new_session=True) as p:
             check(wait_until(lambda: len(pids(tmp)) == started), "the tests start")
+            if shells_end:
+                check(wait_until(lambda: sum(map(is_running, pids(tmp))) == jobs),
+                      "the shells end")
             p.send_signal(sig)
             try:
                 out, _ = p.communicate(timeout=20)
@@ -146,6 +175,40 @@ def case_ctrl_c_parallel():
 def case_terminated():
     """What stops the runner politely stops the tests too."""
     interrupt(signal.SIGTERM, 3)
+
+
+def case_shell_has_ended():
+    """What a shell that has ended left running is stopped, whatever the signal."""
+    for sig in (signal.SIGINT, signal.SIGTERM):
+        for jobs in (1, 3):
+            interrupt(sig, jobs, LEFT, shells_end=True)
+
+
+def case_signal_while_starting():
+    """A signal that comes while the runner starts a process stops that process too."""
+    for sig in (signal.SIGINT, signal.SIGTERM):
+        for jobs in ("1", "3"):
+            with tempfile.TemporaryDirectory() as tmp:
+                write_test(tmp, "slow", SLEEP.format(name="slow"))
+                p = subprocess.run([sys.executable, "-B", "-c", SIGNAL_IN_POPEN, tmp,
+                                    str(int(sig)), *command(tmp, "-j", jobs)[2:]],
+                                   stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                   encoding="utf-8", timeout=PATIENCE, check=False)
+                check(p.returncode == 128 + sig, f"status {128 + sig}, not {p.returncode}")
+                check_all_gone(tmp, 2)
+
+
+def case_results_in_order():
+    """The results are in the order of the tests, however many run at a time."""
+    for jobs in ("1", "4"):
+        with tempfile.TemporaryDirectory() as tmp:
+            for i in range(8):
+                write_test(tmp, f"bad{i}", f"// RUN: sleep 0.{8 - i}; false\n")
+            p = subprocess.run(command(tmp, "-j", jobs), stdout=subprocess.PIPE,
+                               stderr=subprocess.STDOUT, encoding="utf-8", timeout=PATIENCE,
+                               check=False)
+            names = [w for w in p.stdout.split() if w.endswith(".check.c")]
+            check(names == [f"bad{i}.check.c" for i in range(8)], f"-j {jobs}: {names}")
 
 
 def case_output_and_status():
