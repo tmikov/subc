@@ -5,12 +5,12 @@
 /// Scope - the scopes of C11 6.2.1 and the declarations visible in them.
 ///
 /// Declarations hang on the identifiers: each Ident heads a chain per name space (Ident::ordinary,
-/// Ident::tag, Ident::label) whose first declaration is the innermost visible one, so a lookup is
-/// one load. The scopes form a stack. Declaring a name in the current scope pushes the
-/// declaration on its identifier's chain (Decl::shadowed leads to the one it hides) and records
-/// it in the scope; leaving the scope takes off the chains what it recorded, which makes the
-/// outer declarations visible again. A redeclaration in the same scope is found at the head of
-/// the chain (Scope_lookupCurrent()).
+/// Ident::tag) whose first declaration is the innermost visible one, so a lookup is one load.
+/// Labels, which a whole function sees, are in no scope of these (see Ident::label). The scopes
+/// form a stack. Declaring a name in the current scope pushes the declaration on its identifier's
+/// chain (Decl::shadowed leads to the one it hides) and records it in the scope; leaving the scope
+/// takes off the chains what it recorded, which makes the outer declarations visible again. A
+/// redeclaration in the same scope is found at the head of the chain (Scope_lookupCurrent()).
 ///
 /// The file scope also keeps every declaration made in it, in order, the hidden ones included
 /// (see Scope_recordHidden()).
@@ -32,8 +32,6 @@ typedef enum ScopeKind {
   SCOPE_CONTROL,
   /// The parameters of a function declarator that is not part of a definition.
   SCOPE_PROTOTYPE,
-  /// A function's scope, for its labels.
-  SCOPE_FUNCTION,
 } ScopeKind;
 
 /// One open scope. All fields are private.

@@ -45,6 +45,7 @@ void Sema_init(
   s->function = NULL;
   s->bodyCount_ = 0;
   GrowableBuffer_init(&s->bodyInits_, 16 * sizeof(void *));
+  GrowableBuffer_init(&s->bodyLabels_, 16 * sizeof(void *));
   s->initOwner = NULL;
   s->deferTypos_ = 0;
   s->openUndeclared_ = 0;
@@ -79,6 +80,7 @@ void Sema_done(Sema *s) {
   GrowableBuffer_done(&s->evalOverflows_);
   DiagRecorder_done(&s->recorder);
   GrowableBuffer_done(&s->bodyInits_);
+  GrowableBuffer_done(&s->bodyLabels_);
   GrowableBuffer_done(&s->waiting_);
   GrowableBuffer_done(&s->again_);
   GrowableBuffer_done(&s->deferredTypos_);
@@ -100,8 +102,8 @@ bool Sema_isBetweenDeclarations(const Sema *s) {
       !t->names_.used && !t->enumConsts_.used && !t->children_.used && !s->evalFrames_.used &&
       !s->evalResults_.used && !s->evalOverflows_.used && !s->openUndeclared_ && !s->deferTypos_ &&
       !s->deferredTypos_.used && !s->initOwner && Sema_isInitialContext(s) && !s->function &&
-      !DiagRecorder_isOpen(&s->recorder) && !s->bodyInits_.used && !s->waiting_.used &&
-      !s->lastWaiting_;
+      !DiagRecorder_isOpen(&s->recorder) && !s->bodyInits_.used && !s->bodyLabels_.used &&
+      !s->waiting_.used && !s->lastWaiting_;
 }
 
 // ---------------------------------------------------------------------------------------------

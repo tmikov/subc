@@ -84,8 +84,15 @@
 ///     do                     its body under it, then the line `while <expr>`
 ///     for                    under it `init <expr>`, `cond <expr>`, `step <expr>`, those that are
 ///                            there, and its body; the declarations are under `init`
-///     break -> <loop> <line>:<col>
-///     continue -> <loop> <line>:<col>
+///     switch <expr>          its body under it
+///     case <expr> [= <value>] -> switch <line>:<col>
+///                            the value converted, then its `switch`; the statement it is on under
+///                            it
+///     default -> switch <line>:<col>
+///     label <name>           the statement it is on under it
+///     goto <name> [-> label <line>:<col>]
+///     break -> <stmt> <line>:<col>
+///     continue -> <stmt> <line>:<col>
 ///     return [<expr>]
 ///     decl                   the declarations under it, as those of the file scope
 ///
@@ -94,8 +101,9 @@
 /// <LValueToRValue 'char'> <IntegralCast 'int'>`. One whose type is not known because of an error
 /// is
 /// `<recovery-expr>(c) unchecked`. `null` is also what stands for a statement an error left nothing
-/// of, which has `error` then. The initializers of a body are numbered from 1 again. `<loop>` is
-/// `while`, `do` or `for`, and its place.
+/// of, which has `error` then, and for none after a label at the end of a block. The initializers
+/// of a body are numbered from 1 again. `<stmt>` is `while`, `do`, `for` or `switch`, and its
+/// place.
 #include "Sema.h"
 #include "StmtDump.h"
 #include "StringBuffer.h"

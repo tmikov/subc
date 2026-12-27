@@ -89,10 +89,15 @@ static const char *kindWord(const Stmt *stmt) {
   case STMT_DECL:
     return "decl";
   case STMT_SWITCH:
+    return "switch";
   case STMT_CASE:
+    return "case";
   case STMT_DEFAULT:
+    return "default";
   case STMT_LABEL:
+    return "label";
   case STMT_GOTO:
+    return "goto";
   case STMT_ATTRIBUTED:
     break;
   }
@@ -115,6 +120,27 @@ static void beforePart(Dump *d, const Stmt *stmt, const Stmt *parent, unsigned d
   }
 }
 
+/// Append what a statement refers to: ` -> `, its kind and its place.
+///
+/// \param d The dump.
+/// \param target The statement.
+static void appendTarget(Dump *d, const Stmt *target) {
+  StringBuffer_appendSprintf(d->out_, " -> %s", kindWord(target));
+  Dump_appendPlace(d->s_->sm, target->range.start, d->out_);
+}
+
+/// Append the constant of a `case`: the expression and its value.
+///
+/// \param d The dump.
+/// \param stmt The `case`.
+static void appendCase(Dump *d, const Stmt *stmt) {
+  appendExpr(d, stmt->u.caseLabel.value);
+  if (stmt->u.caseLabel.constant) {
+    StringBuffer_append(d->out_, " = ");
+    ConstValue_format(d->s_->types, stmt->u.caseLabel.constant, d->out_);
+  }
+}
+
 /// Write the line of a statement, with the declarations of a declaration under it.
 ///
 /// \param d The dump.
@@ -134,14 +160,31 @@ static void stmtLine(Dump *d, const Stmt *stmt, const Stmt *parent, unsigned dep
   case STMT_WHILE:
     appendExpr(d, stmt->u.loop.cond);
     break;
+  case STMT_SWITCH:
+    appendExpr(d, stmt->u.switchOn.cond);
+    break;
+  case STMT_CASE:
+    appendCase(d, stmt);
+    appendTarget(d, stmt->u.caseLabel.target);
+    break;
+  case STMT_DEFAULT:
+    appendTarget(d, stmt->u.caseLabel.target);
+    break;
+  case STMT_LABEL:
+    StringBuffer_appendSprintf(d->out_, " %s", Decl_name(stmt->u.label.decl));
+    break;
+  case STMT_GOTO:
+    StringBuffer_appendSprintf(d->out_, " %s", Decl_name(stmt->u.label.decl));
+    if (stmt->u.label.decl->u.label.stmt)
+      appendTarget(d, stmt->u.label.decl->u.label.stmt);
+    break;
   case STMT_RETURN:
     if (stmt->u.ret.value)
       appendExpr(d, stmt->u.ret.value);
     break;
   case STMT_BREAK:
   case STMT_CONTINUE:
-    StringBuffer_appendSprintf(d->out_, " -> %s", kindWord(stmt->u.jump.target));
-    Dump_appendPlace(d->s_->sm, stmt->u.jump.target->range.start, d->out_);
+    appendTarget(d, stmt->u.jump.target);
     break;
   default:
     break;

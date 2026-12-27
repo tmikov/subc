@@ -993,11 +993,15 @@ Expr *Parser_parseAssignmentExpression(Parser *p) {
   return parseBinary(p, PREC_ASSIGNMENT);
 }
 
-Expr *Parser_parseConstantExpression(Parser *p) {
-  UndeclaredMark open = Sema_openUndeclared(p->sema_);
+Expr *Parser_parseOpenConstant(Parser *p) {
   // It does not run, whatever it is in.
   EvalContext around = Sema_enterContext(p->sema_, EVAL_PLACE_CONSTANT);
   Expr *e = parseBinary(p, PREC_CONDITIONAL);
   Sema_leaveContext(p->sema_, around);
-  return Sema_closeUndeclared(p->sema_, open, e);
+  return e;
+}
+
+Expr *Parser_parseConstantExpression(Parser *p) {
+  UndeclaredMark open = Sema_openUndeclared(p->sema_);
+  return Sema_closeUndeclared(p->sema_, open, Parser_parseOpenConstant(p));
 }

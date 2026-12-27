@@ -35,7 +35,7 @@ Parser_parseBlockDeclaration(Parser *p, SMLoc start, AttrList *leading, SMRange 
   return Parser_declStmt(p, (SMRange){start, p->prevEnd_}, &group, errors);
 }
 
-COMPILER_NEVER_INLINE Stmt *Parser_parseExtension(Parser *p) {
+COMPILER_NEVER_INLINE bool Parser_parseExtension(Parser *p, Stmt **stmt) {
   SMLoc start = Parser_tokLoc(p);
   const CToken *next = Parser_peekNext(p);
   while (next->kind == CTOK_KEYWORD && next->u.ident->canonical == KW___extension__) {
@@ -43,7 +43,7 @@ COMPILER_NEVER_INLINE Stmt *Parser_parseExtension(Parser *p) {
     next = Parser_peekNext(p);
   }
   if (!Parser_isDeclarationSpecifier(p, next))
-    return Parser_parseExprStatement(p, true);
+    return Parser_parseExprStatement(p, STMT_PLACE_ITEM, stmt);
   Parser_consume(p);
   // As in Clang, the token after it is read before the extensions are silenced, and that after the
   // declaration while they are.
@@ -51,10 +51,10 @@ COMPILER_NEVER_INLINE Stmt *Parser_parseExtension(Parser *p) {
   SourceMgr_pushExtensionsSilenced(p->sm_);
   AttrList none;
   AttrList_init(&none);
-  Stmt *s = Parser_parseBlockDeclaration(p, start, &none, (SMRange){NULL, NULL});
+  *stmt = Parser_parseBlockDeclaration(p, start, &none, (SMRange){NULL, NULL});
   Parser_tok(p);
   SourceMgr_popExtensionsSilenced(p->sm_);
-  return s;
+  return true;
 }
 
 /// \param attrs Attributes.
@@ -73,15 +73,13 @@ static bool areStmtAttrs(const AttrList *attrs) {
 }
 
 /// \param p The parser, after attributes in a block.
-/// \return whether a statement of a keyword, a label or a block starts at the current token, which
-///   the attributes are then on.
+/// \return whether a statement of a keyword or a block starts at the current token, which the
+///   attributes are then on.
 static bool isAttributedStatement(Parser *p) {
   switch (Parser_kind(p)) {
   case TOK_LBRACE:
   case TOK_SEMI:
     return true;
-  case TOK_IDENT:
-    return Parser_peekNext(p)->kind == TOK_COLON;
   case CTOK_KEYWORD:
     switch (Parser_keyword(p)) {
     case KW_if:
@@ -105,34 +103,42 @@ static bool isAttributedStatement(Parser *p) {
   }
 }
 
-COMPILER_NEVER_INLINE Stmt *Parser_parseAttributed(Parser *p, bool blockItem) {
+COMPILER_NEVER_INLINE bool Parser_parseAttributed(Parser *p, StmtPlace place, Stmt **stmt) {
   AttrList attrs;
   AttrList_init(&attrs);
   SMRange range = {Parser_tokLoc(p), NULL};
   Parser_parseAttributes(p, &attrs, 0);
   range.end = p->prevEnd_;
+  if (Parser_kind(p) == TOK_IDENT && Parser_peekNext(p)->kind == TOK_COLON) {
+    Parser_parseLabel(p, place, &attrs);
+    return false;
+  }
   if (!isAttributedStatement(p)) {
     bool declares = Parser_isDeclarationSpecifier(p, Parser_tok(p));
-    if (blockItem && (declares || !areStmtAttrs(&attrs)))
-      return Parser_parseBlockDeclaration(p, range.start, &attrs, range);
+    if (place != STMT_PLACE_PART && (declares || !areStmtAttrs(&attrs))) {
+      *stmt = Parser_parseBlockDeclaration(p, range.start, &attrs, range);
+      return true;
+    }
     // A declaration is not a statement: this reports it.
     if (declares)
-      return Parser_parseExprStatement(p, false);
+      return Parser_parseExprStatement(p, place, stmt);
   }
   SourceMgr_reportError(p->sm_, range.start, "attributes on a statement are not supported yet");
   Parser_skipStatement(p, true);
-  return NULL;
+  *stmt = NULL;
+  return true;
 }
 
-COMPILER_NEVER_INLINE void Parser_correctFirstName(Parser *p, bool blockItem) {
+COMPILER_NEVER_INLINE void Parser_correctFirstName(Parser *p, StmtPlace place) {
   const Ident *id = Parser_tok(p)->u.ident;
   if (!Sema_isUndeclared(id) && !Scope_lookup(id, NS_TAG))
     return;
   StatementNameContext ctx = {
       Parser_peekNext(p)->kind,
-      blockItem,
+      place != STMT_PLACE_PART,
       p->stmtContext_.breakTarget != NULL,
-      p->stmtContext_.continueTarget != NULL};
+      p->stmtContext_.continueTarget != NULL,
+      p->stmtContext_.switchTarget != NULL};
   if (ctx.next == TOK_COLON || ctx.next == TOK_LPAREN)
     return;
   SMRange range = Parser_tok(p)->range;
@@ -145,7 +151,7 @@ COMPILER_NEVER_INLINE void Parser_correctFirstName(Parser *p, bool blockItem) {
     Parser_synthesizeWord(p, word, range);
     // What it is now may hide a tag.
     if (Parser_kind(p) == TOK_IDENT)
-      Parser_correctFirstName(p, blockItem);
+      Parser_correctFirstName(p, place);
     return;
   case STATEMENT_NAME_TAG:
     Parser_synthesizeWord(p, word, range);

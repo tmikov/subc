@@ -28,6 +28,7 @@
 
 struct Attr;
 struct Expr;
+struct Stmt;
 
 /// The kind of a declaration.
 typedef enum DeclKind {
@@ -47,17 +48,18 @@ typedef enum DeclKind {
   DECL_FIELD,
   /// A `_Static_assert` declaration, which has no name.
   DECL_STATIC_ASSERT,
+  /// A label of a function body, or what a `goto` names in the place of one.
+  DECL_LABEL,
 } DeclKind;
 
-/// The name spaces of C11 6.2.3 whose names hang on the identifiers (the members of a structure
-/// or union belong to it instead).
+/// The name spaces of C11 6.2.3 whose names the scopes hang on the identifiers. The members of a
+/// structure or union belong to it instead; the labels of a function are in no scope (see
+/// Ident::label).
 typedef enum NameSpace {
   /// Objects, functions, typedef names, enumeration constants.
   NS_ORDINARY,
   /// The tags of structures, unions and enumerations.
   NS_TAG,
-  /// Labels.
-  NS_LABEL,
 } NameSpace;
 
 /// The storage-class specifiers written on a declaration (C11 6.7.1), as bits: `_Thread_local`
@@ -393,6 +395,13 @@ typedef struct Decl {
       /// The condition, in the compilation's arena.
       struct Expr *cond;
     } staticAssert;
+    /// DECL_LABEL. Its name is where it is defined, or the first `goto` to it before that; its
+    /// type is `void`.
+    struct {
+      /// The statement it is on (STMT_LABEL), once that is parsed; NULL before, for a label that no
+      /// statement has, and once the body it is in is given back (see Sema_releaseBody()).
+      struct Stmt *stmt;
+    } label;
   } u;
 } Decl;
 

@@ -656,7 +656,8 @@ static COMPILER_NEVER_INLINE Expr *parseIdentifier(Parser *p, bool *whole, bool 
       range.start == p->parenStart_,
       Parser_kind(p) == TOK_RPAREN,
       p->stmtContext_.breakTarget != NULL,
-      p->stmtContext_.continueTarget != NULL};
+      p->stmtContext_.continueTarget != NULL,
+      p->stmtContext_.switchTarget != NULL};
   const char *replacement;
   Expr *e = Sema_actOnIdentifier(p->sema_, id, range, &ctx, &replacement);
   if (replacement) {
@@ -695,6 +696,22 @@ static bool startsCxxConversion(Keyword kw) {
   }
 }
 
+/// Report GNU's `&&L`, the address of a label, the current token being the `&&`, as not supported
+/// yet. Without a name after it, it is Clang's `expected identifier`.
+///
+/// \param p The parser, in a function body.
+/// \return what stands for the address, or NULL without a name.
+static COMPILER_NEVER_INLINE Expr *parseLabelAddress(Parser *p) {
+  SMRange range = Parser_consume(p);
+  if (Parser_kind(p) != TOK_IDENT) {
+    Parser_errorExpected(p, "identifier");
+    return NULL;
+  }
+  range.end = Parser_consume(p).end;
+  SourceMgr_reportError(p->sm_, range.start, "addresses of labels are not supported yet");
+  return Sema_recoveryExpr(p->sema_, range, range.start, NULL, 0);
+}
+
 Expr *Parser_parsePostfixExpression(Parser *p, bool *none) {
   *none = false;
   const CToken *tok = Parser_tok(p);
@@ -723,6 +740,11 @@ Expr *Parser_parsePostfixExpression(Parser *p, bool *none) {
     break;
   case TOK_CARET:
     return Parser_blockLiteral(p);
+  case TOK_AMPAMP:
+    if (p->sema_->function)
+      return parseLabelAddress(p);
+    *none = true;
+    return NULL;
   case CTOK_KEYWORD:
     switch (tok->u.ident->canonical) {
     case KW__Generic:

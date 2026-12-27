@@ -73,6 +73,7 @@ extern int test_const_address_main(void);
 extern int test_sema_arena_main(void);
 extern int test_sema_atomic_main(void);
 extern int test_sema_block_decl_main(void);
+extern int test_sema_switch_main(void);
 extern int test_sema_init_main(void);
 extern int test_sema_recovery_main(void);
 extern int test_decl_dump_main(void);
@@ -173,6 +174,7 @@ static Test tests[] = {
     {"sema_arena", test_sema_arena_main},
     {"sema_atomic", test_sema_atomic_main},
     {"sema_block_decl", test_sema_block_decl_main},
+    {"sema_switch", test_sema_switch_main},
     {"sema_init", test_sema_init_main},
     {"sema_recovery", test_sema_recovery_main},
     {"decl_dump", test_decl_dump_main},

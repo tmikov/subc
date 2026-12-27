@@ -140,6 +140,7 @@ static void reportNotInteger(Sema *s, const Expr *e, QualType type, ConstContext
     break;
   case CONST_ENUMERATOR:
   case CONST_BIT_WIDTH:
+  case CONST_CASE:
   case CONST_STATIC_ASSERT:
     Sema_error(
         s, e->range.start, "integer constant expression must have integer type, not %T", type);
@@ -205,7 +206,7 @@ ConstStatus Sema_checkConstant(Sema *s, Expr *e, ConstContext ctx, ConstValue *o
     reportNotEvaluable(&ev, e);
     status = CONST_STATUS_INVALID;
   } else if (r.ice == ICE_YES) {
-    if (ctx != CONST_ATTRIBUTE_ARG)
+    if (ctx != CONST_ATTRIBUTE_ARG && ctx != CONST_CASE)
       SemaConst_reportOverflows(s);
     status = CONST_STATUS_ICE;
   } else {
@@ -235,6 +236,7 @@ ConstStatus Sema_checkConstant(Sema *s, Expr *e, ConstContext ctx, ConstValue *o
       break;
     case CONST_ENUMERATOR:
     case CONST_BIT_WIDTH:
+    case CONST_CASE:
     case CONST_STATIC_ASSERT:
       if (folded) {
         reportNotIce(

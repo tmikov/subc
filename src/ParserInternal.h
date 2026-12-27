@@ -601,6 +601,13 @@ Expr *Parser_parseAssignmentExpression(Parser *p);
 /// \return the expression, or NULL if nothing is left of it.
 Expr *Parser_parseConstantExpression(Parser *p);
 
+/// Parser_parseConstantExpression() for a caller that takes the undeclared identifiers in it itself
+/// (see Sema_openUndeclared()).
+///
+/// \param p The parser.
+/// \return the expression, or NULL if nothing is left of it.
+Expr *Parser_parseOpenConstant(Parser *p);
+
 /// Parse and skip a block literal (`^{...}`, `^(params){...}`, `^type{...}`), the current token
 /// being its `^`, as Clang's ParseBlockLiteralExpression() reads it:
 /// - after `^`, a parenthesized parameter list is skipped; anything else but `{` is parsed as a

@@ -127,6 +127,7 @@ static const char *kindWord(const Decl *decl) {
     return "static-assert";
   case DECL_PARAM:
   case DECL_FIELD:
+  case DECL_LABEL:
     break;
   }
   assert(false && "not a declaration of the file scope");

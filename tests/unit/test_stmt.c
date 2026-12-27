@@ -117,9 +117,9 @@ static void testKinds(void) {
   loop->u.loop.body = NEW(STMT_CONTINUE);
   loop->u.loop.body->u.jump.target = loop;
   checkWalk(loop, STMT_NULL, "O(c())");
-  loop = NEW(STMT_SWITCH);
-  loop->u.loop.body = compound;
-  checkWalk(loop, STMT_NULL, "S(C(e()n()r()))");
+  Stmt *switchOn = NEW(STMT_SWITCH);
+  switchOn->u.switchOn.body = compound;
+  checkWalk(switchOn, STMT_NULL, "S(C(e()n()r()))");
 
   Stmt *forLoop = NEW(STMT_FOR);
   forLoop->u.forLoop.body = NEW(STMT_NULL);
@@ -263,7 +263,7 @@ static void testErrors(void) {
   } while (0)
   CHECK_BAD(STMT_EXPR, u.expr.expr);
   CHECK_BAD(STMT_IF, u.ifElse.cond);
-  CHECK_BAD(STMT_SWITCH, u.loop.cond);
+  CHECK_BAD(STMT_SWITCH, u.switchOn.cond);
   CHECK_BAD(STMT_WHILE, u.loop.cond);
   CHECK_BAD(STMT_DO, u.loop.cond);
   CHECK_BAD(STMT_CASE, u.caseLabel.value);

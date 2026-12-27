@@ -15,6 +15,7 @@ add_executable(all_tests
     SearchFixture.c
     SemaFixture.c
     StreamFixture.c
+    BodyReader.c
     ParserFixture.c
     TestSourceMgr.c
     test_algo.c
@@ -27,6 +28,7 @@ add_executable(all_tests
     test_sema_arena.c
     test_sema_atomic.c
     test_sema_block_decl.c
+    test_sema_switch.c
     test_sema_init.c
     test_sema_recovery.c
     test_const_complex.c
@@ -199,6 +201,7 @@ add_test(NAME const_address COMMAND all_tests const_address)
 add_test(NAME sema_arena COMMAND all_tests sema_arena)
 add_test(NAME sema_atomic COMMAND all_tests sema_atomic)
 add_test(NAME sema_block_decl COMMAND all_tests sema_block_decl)
+add_test(NAME sema_switch COMMAND all_tests sema_switch)
 add_test(NAME sema_init COMMAND all_tests sema_init)
 add_test(NAME sema_recovery COMMAND all_tests sema_recovery)
 add_test(NAME decl_dump COMMAND all_tests decl_dump)

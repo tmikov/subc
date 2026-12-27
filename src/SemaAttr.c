@@ -196,7 +196,7 @@ static QualType intTypeOfWidth(TypeTable *tt, unsigned width, bool isSigned) {
 /// \param out What the attributes give: made invalid by a mode subc does not support.
 /// \return whether Clang keeps the attribute on the declaration.
 static bool actOnMode(Sema *s, DeclKind kind, const Attr *a, QualType *type, DeclAttrs *out) {
-  if (kind == DECL_FUNCTION || kind == DECL_TAG) {
+  if (kind == DECL_FUNCTION || kind == DECL_TAG || kind == DECL_LABEL) {
     SourceMgr_reportError(
         s->sm,
         a->loc,
@@ -417,7 +417,7 @@ bool Sema_actOnAttr(
   case ATTR_NORETURN:
     if (!Sema_checkNoAttrArguments(s, a))
       return false;
-    if (kind == DECL_TAG)
+    if (kind == DECL_TAG || kind == DECL_LABEL)
       Sema_warnIgnoredAttr(s, a, "'%s' attribute only applies to functions and methods");
     else if (!takesNoreturn(kind, *type))
       checkNoreturnType(s, a, *type);

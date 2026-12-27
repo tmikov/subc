@@ -38,10 +38,13 @@ typedef struct Ident {
   Keyword keyword;
   /// Keyword_canonical() of \c keyword: the keyword the parser acts on, KW_NONE if it is none.
   Keyword canonical;
-  /// The innermost visible declaration in the name space of ordinary identifiers, of tags and of
-  /// labels (Decl.h); NULL when none is. Each heads a chain through Decl::shadowed, which the
-  /// scopes maintain (Scope.h).
-  struct Decl *ordinary, *tag, *label;
+  /// The innermost visible declaration in the name space of ordinary identifiers and of tags
+  /// (Decl.h); NULL when none is. Each heads a chain through Decl::shadowed, which the scopes
+  /// maintain (Scope.h).
+  struct Decl *ordinary, *tag;
+  /// The label of that name in the function body being parsed (DECL_LABEL), from its first use on,
+  /// be it a `goto`; NULL for none, and outside of a body (see Sema_lookupLabel()).
+  struct Decl *label;
   /// The first declaration, in a function body, of an object or a function with external linkage
   /// that no declaration before it declared; NULL for none. It stays once its scope is closed:
   /// where nothing of the name is visible, a new declaration with linkage is checked against it

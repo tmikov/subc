@@ -5,88 +5,16 @@
 ///
 /// The expectations of the tables are Clang 18's.
 
-#include "ParserFixture.h"
+#include "BodyReader.h"
 
-#include "StmtDump.h"
 #include "test_common.h"
 #include "xmalloc.h"
 
 #include <pthread.h>
 #include <stdint.h>
 
-/// A function body's reader: the observer of a parse.
-typedef struct Reader {
-  /// Called with the body of each function.
-  void (*read)(struct Reader *r, Stmt *body);
-  /// The state of sema.
-  Sema *sema;
-  /// The number of functions whose body was read.
-  size_t bodies;
-  /// The number of statements read, of all of them.
-  size_t statements;
-  /// The deepest nesting.
-  size_t depth;
-  /// What the reader writes.
-  StringBuffer text;
-} Reader;
-
-/// A ParserBodyObserver: \p context is the Reader.
-static void observe(void *context, const Decl *fn) {
-  Reader *r = context;
-  ++r->bodies;
-  TEST_ASSERT(fn->u.function.body, "the observer has the body");
-  TEST_ASSERT(!r->sema->function, "the function is not current any more");
-  if (r->read)
-    r->read(r, fn->u.function.body);
-}
-
-/// Parse a source with the bodies of its functions.
-///
-/// \param f The fixture to initialize; the caller frees it.
-/// \param src The source.
-/// \param r The reader to initialize; the caller frees its text.
-/// \param read Called with each body, or NULL.
-static void
-parseBodies(ParserFixture *f, const char *src, Reader *r, void (*read)(Reader *r, Stmt *body)) {
-  ParserFixture_init(f, "x86_64-linux-gnu", src);
-  *r = (Reader){.read = read, .sema = &f->sema};
-  StringBuffer_init(&r->text);
-  Parser_setParseBodies(&f->parser, true);
-  Parser_setBodyObserver(&f->parser, observe, r);
-  ParserFixture_parse(f);
-}
-
-/// Fail unless nothing of a body is left open after a parse.
-///
-/// \param f The fixture.
-static void checkClosed(ParserFixture *f) {
-  TEST_ASSERT(Parser_atEnd(&f->parser), "the parse goes to the end of the file");
-  TEST_ASSERT(Scope_currentKind(&f->sema.scopes) == SCOPE_FILE, "no scope is open");
-  TEST_ASSERT(!f->sema.function, "no function is current");
-}
-
 // ---------------------------------------------------------------------------------------------
 // Sizes
-
-/// A Reader::read: count the statements, and dump them.
-static void countAndDump(Reader *r, Stmt *body) {
-  StmtWalk w;
-  StmtWalk_init(&w, body);
-  Stmt *s;
-  bool entering;
-  size_t depth = 0;
-  while (StmtWalk_next(&w, &s, &entering)) {
-    if (!entering) {
-      --depth;
-      continue;
-    }
-    ++r->statements;
-    if (++depth > r->depth)
-      r->depth = depth;
-  }
-  StmtWalk_done(&w);
-  StmtDump_print(r->sema, body, 0, &r->text);
-}
 
 /// The nestings that no brackets bound.
 typedef struct Nesting {
@@ -100,14 +28,19 @@ typedef struct Nesting {
   const char *close;
   /// The number of statements of a level.
   unsigned perLevel;
+  /// How many of them are in each other.
+  unsigned deep;
 } Nesting;
 
 static const Nesting kNestings[] = {
-    {"if", "if (i) ", ";", "", 1},
-    {"else if", "if (i) i = 1; else ", ";", "", 2},
-    {"while", "while (i) ", "break;", "", 1},
-    {"for", "for (;;) ", "continue;", "", 1},
-    {"do", "do ", ";", " while (i);", 1},
+    {"if", "if (i) ", ";", "", 1, 1},
+    {"else if", "if (i) i = 1; else ", ";", "", 2, 1},
+    {"while", "while (i) ", "break;", "", 1, 1},
+    {"for", "for (;;) ", "continue;", "", 1, 1},
+    {"do", "do ", ";", " while (i);", 1, 1},
+    {"switch", "switch (i) ", "break;", "", 1, 1},
+    {"case", "switch (i) case 1: ", ";", "", 2, 2},
+    {"default", "switch (i) default: ", ";", "", 2, 2},
 };
 
 /// How deep they are nested.
@@ -127,15 +60,15 @@ static void checkNesting(const Nesting *nesting) {
     StringBuffer_append(&src, nesting->close);
   StringBuffer_append(&src, " }\nint after = \"\" * 1;\n");
   ParserFixture *f = xmalloc(sizeof(ParserFixture));
-  Reader r;
-  parseBodies(f, src.data, &r, countAndDump);
+  BodyReader r;
+  BodyReader_parse(f, src.data, &r, BodyReader_countAndDump);
   printf("  %s: %zu statements, %zu deep\n", nesting->name, r.statements, r.depth);
   ParserFixture_expectDiags(
       f, "error 2:16 invalid operands to binary expression ('char[1]' and 'int')");
-  checkClosed(f);
+  BodyReader_expectClosed(f);
   TEST_ASSERT(r.bodies == 1, "one body");
   TEST_ASSERT(r.statements == (size_t)LEVELS * nesting->perLevel + 2, "each level is there");
-  TEST_ASSERT(r.depth == LEVELS + 2, "each is in the one before");
+  TEST_ASSERT(r.depth == (size_t)LEVELS * nesting->deep + 2, "each is in the one before");
   size_t lines = 0;
   for (size_t k = 0; k < r.text.length; ++k)
     lines += r.text.data[k] == '\n';
@@ -175,11 +108,11 @@ static void testManyStatements(void) {
     StringBuffer_append(&src, "i = 1;\n");
   StringBuffer_append(&src, "}\nint after = \"\" * 1;\n");
   ParserFixture f;
-  Reader r;
-  parseBodies(&f, src.data, &r, countAndDump);
+  BodyReader r;
+  BodyReader_parse(&f, src.data, &r, BodyReader_countAndDump);
   ParserFixture_expectDiags(
       &f, "error 100003:16 invalid operands to binary expression ('char[1]' and 'int')");
-  checkClosed(&f);
+  BodyReader_expectClosed(&f);
   TEST_ASSERT(r.statements == 100001, "each statement is there");
   StringBuffer_done(&r.text);
   ParserFixture_done(&f);
@@ -209,11 +142,11 @@ static void checkBrackets(int braces, int parens, const char *expected) {
     StringBuffer_append(&src, "}");
   StringBuffer_append(&src, "\nint after = \"\" * 1;\n");
   ParserFixture f;
-  Reader r;
-  parseBodies(&f, src.data, &r, NULL);
+  BodyReader r;
+  BodyReader_parse(&f, src.data, &r, NULL);
   printf("  %d braces, %d parentheses\n", braces, parens);
   ParserFixture_expectDiags(&f, expected);
-  checkClosed(&f);
+  BodyReader_expectClosed(&f);
   StringBuffer_done(&r.text);
   ParserFixture_done(&f);
   StringBuffer_done(&src);
@@ -265,60 +198,9 @@ static void testStackPerLevel(void) {
 // ---------------------------------------------------------------------------------------------
 // What is left of a statement
 
-/// Append the shape of a statement: its kind and the statements in it. Recursive: for small trees.
-///
-/// \param s The statement.
-/// \param out Receives the text.
-static void describe(const Stmt *s, StringBuffer *out) {
-  switch (s->kind) {
-  case STMT_NULL:
-    StringBuffer_append(out, ";");
-    return;
-  case STMT_EXPR:
-    StringBuffer_append(out, "e");
-    return;
-  case STMT_BREAK:
-    StringBuffer_append(out, "break");
-    return;
-  case STMT_COMPOUND:
-    StringBuffer_append(out, "{");
-    for (size_t k = 0; k < s->u.compound.count; ++k) {
-      if (k)
-        StringBuffer_append(out, " ");
-      describe(s->u.compound.items[k], out);
-    }
-    StringBuffer_append(out, "}");
-    return;
-  case STMT_IF:
-    StringBuffer_append(out, "if(");
-    describe(s->u.ifElse.then, out);
-    if (s->u.ifElse.otherwise) {
-      StringBuffer_append(out, ", ");
-      describe(s->u.ifElse.otherwise, out);
-    }
-    break;
-  case STMT_WHILE:
-  case STMT_DO:
-    StringBuffer_append(out, s->kind == STMT_DO ? "do(" : "while(");
-    describe(s->u.loop.body, out);
-    break;
-  case STMT_FOR:
-    StringBuffer_append(out, "for(");
-    describe(s->u.forLoop.body, out);
-    break;
-  default:
-    TEST_FAIL("not in the table");
-  }
-  StringBuffer_append(out, ")");
-}
-
-/// A Reader::read: describe the body.
-static void describeBody(Reader *r, Stmt *body) {
-  describe(body, &r->text);
-}
-
 /// Statements in each other, nothing left of the innermost one: `i[1];`, or the `)` that no
-/// statement starts with (after a condition it is one too many, and is dropped).
+/// statement starts with (after a condition it is one too many, and is dropped); and labels that
+/// are not left, before a statement that is.
 typedef struct PairRow {
   /// The statements; ` j;` follows them.
   const char *src;
@@ -440,6 +322,135 @@ static const PairRow kPairs[] = {
     {"if (i) if (i) ; else ) else i[1];", "{if(if(;, ;)) e}"},
     {"if (i) if (i) i[1]; else i[1]; else i[1];", "{e}"},
     {"if (i) if (i) ) else i[1]; else i[1];", "{e}"},
+    {"i[1];", "{e}"},
+    {")", "{}"},
+    {"goto;", "{e}"},
+    {"case 1.0: ;", "{; e}"},
+    {"case 1.0: i[1];", "{e}"},
+    {"case 1: case 1: ;", "{; e}"},
+    {"default: default: ;", "{; e}"},
+    {"case 1: i[1];", "{e}"},
+    {"case 1: )", "{}"},
+    {"L: i[1];", "{L(;) e}"},
+    {"L: )", "{L(;)}"},
+    {"L: L: ;", "{L(;) e}"},
+    {"L: L: i[1];", "{L(;) e}"},
+    {"case 5: M: case 1.0: ;", "{M(;) e}"},
+    {"case 5: M: case 1.0: i[1];", "{M(;) e}"},
+    {"switch (i) )", "{switch(e)}"},
+    {"switch (i) i[1];", "{e}"},
+    {"switch (i) )", "{switch(e)}"},
+    {"switch (i) goto;", "{e}"},
+    {"switch (i) case 1.0: ;", "{switch(;) e}"},
+    {"switch (i) case 1.0: i[1];", "{e}"},
+    {"switch (i) case 1: case 1: ;", "{e}"},
+    {"switch (i) default: default: ;", "{e}"},
+    {"switch (i) case 1: i[1];", "{switch(case(;)) e}"},
+    {"switch (i) case 1: )", "{switch(case(;))}"},
+    {"switch (i) L: i[1];", "{switch(L(;)) e}"},
+    {"switch (i) L: )", "{switch(L(;))}"},
+    {"switch (i) L: L: ;", "{switch(L(;)) e}"},
+    {"switch (i) L: L: i[1];", "{switch(L(;)) e}"},
+    {"switch (i) case 5: M: case 1.0: ;", "{switch(case(M(;))) e}"},
+    {"switch (i) case 5: M: case 1.0: i[1];", "{switch(case(M(;))) e}"},
+    {"switch (i) switch (i) )", "{switch(switch(e))}"},
+    {"switch (i) { i[1]; }", "{switch({}) e}"},
+    {"switch (i) { ) }", "{switch({}) e}"},
+    {"switch (i) { goto; }", "{switch({}) e}"},
+    {"switch (i) { case 1.0: ; }", "{switch({;}) e}"},
+    {"switch (i) { case 1.0: i[1]; }", "{switch({}) e}"},
+    {"switch (i) { case 1: case 1: ; }", "{e}"},
+    {"switch (i) { default: default: ; }", "{e}"},
+    {"switch (i) { case 1: i[1]; }", "{switch({case(;)}) e}"},
+    {"switch (i) { case 1: ) }", "{switch({case(;)}) e}"},
+    {"switch (i) { L: i[1]; }", "{switch({L(;)}) e}"},
+    {"switch (i) { L: ) }", "{switch({L(;)}) e}"},
+    {"switch (i) { L: L: ; }", "{switch({L(;)}) e}"},
+    {"switch (i) { L: L: i[1]; }", "{switch({L(;)}) e}"},
+    {"switch (i) { case 5: M: case 1.0: ; }", "{switch({case(M(;))}) e}"},
+    {"switch (i) { case 5: M: case 1.0: i[1]; }", "{switch({case(M(;))}) e}"},
+    {"switch (i) { switch (i) ) }", "{switch({}) e}"},
+    {"K: i[1];", "{K(;) e}"},
+    {"K: )", "{K(;)}"},
+    {"K: goto;", "{K(;) e}"},
+    {"K: case 1.0: ;", "{K(;) e}"},
+    {"K: case 1.0: i[1];", "{K(;) e}"},
+    {"K: case 1: case 1: ;", "{K(;) e}"},
+    {"K: default: default: ;", "{K(;) e}"},
+    {"K: case 1: i[1];", "{K(;) e}"},
+    {"K: case 1: )", "{K(;)}"},
+    {"K: L: i[1];", "{K(L(;)) e}"},
+    {"K: L: )", "{K(L(;))}"},
+    {"K: L: L: ;", "{K(L(;)) e}"},
+    {"K: L: L: i[1];", "{K(L(;)) e}"},
+    {"K: case 5: M: case 1.0: ;", "{K(M(;)) e}"},
+    {"K: case 5: M: case 1.0: i[1];", "{K(M(;)) e}"},
+    {"K: switch (i) )", "{K(switch(e))}"},
+    {"while (i) i[1];", "{e}"},
+    {"while (i) )", "{while(e)}"},
+    {"while (i) goto;", "{e}"},
+    {"while (i) case 1.0: ;", "{while(;) e}"},
+    {"while (i) case 1.0: i[1];", "{e}"},
+    {"while (i) case 1: case 1: ;", "{while(;) e}"},
+    {"while (i) default: default: ;", "{while(;) e}"},
+    {"while (i) case 1: i[1];", "{e}"},
+    {"while (i) case 1: )", "{}"},
+    {"while (i) L: i[1];", "{while(L(;)) e}"},
+    {"while (i) L: )", "{while(L(;))}"},
+    {"while (i) L: L: ;", "{while(L(;)) e}"},
+    {"while (i) L: L: i[1];", "{while(L(;)) e}"},
+    {"while (i) case 5: M: case 1.0: ;", "{while(M(;)) e}"},
+    {"while (i) case 5: M: case 1.0: i[1];", "{while(M(;)) e}"},
+    {"while (i) switch (i) )", "{while(switch(e))}"},
+    {"if (i) i[1]; else ;", "{if(;, ;) e}"},
+    {"if (i) ) else ;", "{e}"},
+    {"if (i) goto; else ;", "{if(;, ;) e}"},
+    {"if (i) case 1.0: ; else ;", "{if(;, ;) e}"},
+    {"if (i) case 1.0: i[1]; else ;", "{if(;, ;) e}"},
+    {"if (i) case 1: case 1: ; else ;", "{if(;, ;) e}"},
+    {"if (i) default: default: ; else ;", "{if(;, ;) e}"},
+    {"if (i) case 1: i[1]; else ;", "{if(;, ;) e}"},
+    {"if (i) case 1: ) else ;", "{e}"},
+    {"if (i) L: i[1]; else ;", "{if(L(;), ;) e}"},
+    {"if (i) L: ) else ;", "{if(L(;)) e}"},
+    {"if (i) L: L: ; else ;", "{if(L(;), ;) e}"},
+    {"if (i) L: L: i[1]; else ;", "{if(L(;), ;) e}"},
+    {"if (i) case 5: M: case 1.0: ; else ;", "{if(M(;), ;) e}"},
+    {"if (i) case 5: M: case 1.0: i[1]; else ;", "{if(M(;), ;) e}"},
+    {"if (i) switch (i) ) else ;", "{e}"},
+    {"do i[1]; while (i);", "{e}"},
+    {"do ) while (i);", "{e}"},
+    {"do goto; while (i);", "{e}"},
+    {"do case 1.0: ; while (i);", "{do(;) e}"},
+    {"do case 1.0: i[1]; while (i);", "{e}"},
+    {"do case 1: case 1: ; while (i);", "{do(;) e}"},
+    {"do default: default: ; while (i);", "{do(;) e}"},
+    {"do case 1: i[1]; while (i);", "{e}"},
+    {"do case 1: ) while (i);", "{e}"},
+    {"do L: i[1]; while (i);", "{do(L(;)) e}"},
+    {"do L: ) while (i);", "{}"},
+    {"do L: L: ; while (i);", "{do(L(;)) e}"},
+    {"do L: L: i[1]; while (i);", "{do(L(;)) e}"},
+    {"do case 5: M: case 1.0: ; while (i);", "{do(M(;)) e}"},
+    {"do case 5: M: case 1.0: i[1]; while (i);", "{do(M(;)) e}"},
+    {"do switch (i) ) while (i);", "{}"},
+    {"switch (i) { case 7: K: i[1]; j; }", "{switch({case(K(;)) e}) e}"},
+    {"switch (i) { case 7: K: ) j; }", "{switch({case(K(;))}) e}"},
+    {"switch (i) { case 7: K: goto; j; }", "{switch({case(K(;)) e}) e}"},
+    {"switch (i) { case 7: K: case 1.0: ; j; }", "{switch({case(K(;)) e}) e}"},
+    {"switch (i) { case 7: K: case 1.0: i[1]; j; }", "{switch({case(K(;)) e}) e}"},
+    {"switch (i) { case 7: K: case 1: case 1: ; j; }", "{e}"},
+    {"switch (i) { case 7: K: default: default: ; j; }", "{e}"},
+    {"switch (i) { case 7: K: case 1: i[1]; j; }", "{switch({case(K(case(;))) e}) e}"},
+    {"switch (i) { case 7: K: case 1: ) j; }", "{switch({case(K(case(;)))}) e}"},
+    {"switch (i) { case 7: K: L: i[1]; j; }", "{switch({case(K(L(;))) e}) e}"},
+    {"switch (i) { case 7: K: L: ) j; }", "{switch({case(K(L(;)))}) e}"},
+    {"switch (i) { case 7: K: L: L: ; j; }", "{switch({case(K(L(;))) e}) e}"},
+    {"switch (i) { case 7: K: L: L: i[1]; j; }", "{switch({case(K(L(;))) e}) e}"},
+    {"switch (i) { case 7: K: case 5: M: case 1.0: ; j; }", "{switch({case(K(case(M(;)))) e}) e}"},
+    {"switch (i) { case 7: K: case 5: M: case 1.0: i[1]; j; }",
+     "{switch({case(K(case(M(;)))) e}) e}"},
+    {"switch (i) { case 7: K: switch (i) ) j; }", "{switch({case(K(switch(e)))}) e}"},
 };
 // clang-format on
 
@@ -451,9 +462,9 @@ static void testNothingInside(void) {
     StringBuffer_init(&src);
     StringBuffer_appendSprintf(&src, "int i, j; void f(void) { %s j; }\n", kPairs[k].src);
     ParserFixture f;
-    Reader r;
-    parseBodies(&f, src.data, &r, describeBody);
-    checkClosed(&f);
+    BodyReader r;
+    BodyReader_parse(&f, src.data, &r, BodyReader_describe);
+    BodyReader_expectClosed(&f);
     if (strcmp(r.text.data, kPairs[k].shape) != 0) {
       printf("  %s: %s, expected %s\n", kPairs[k].src, r.text.data, kPairs[k].shape);
       ++failures;
@@ -492,8 +503,8 @@ static const RangeRow kRanges[] = {
 };
 // clang-format on
 
-/// A Reader::read: the text of each statement in the body.
-static void appendTexts(Reader *r, Stmt *body) {
+/// A BodyReader::read: the text of each statement in the body.
+static void appendTexts(BodyReader *r, Stmt *body) {
   StmtWalk w;
   StmtWalk_init(&w, body);
   Stmt *s;
@@ -516,8 +527,8 @@ static void testRanges(void) {
     StringBuffer_init(&src);
     StringBuffer_appendSprintf(&src, "int i, j; void f(void) { %s }\n", kRanges[k].src);
     ParserFixture f;
-    Reader r;
-    parseBodies(&f, src.data, &r, appendTexts);
+    BodyReader r;
+    BodyReader_parse(&f, src.data, &r, appendTexts);
     if (strcmp(r.text.data, kRanges[k].texts) != 0) {
       printf("  %s: %s, expected %s\n", kRanges[k].src, r.text.data, kRanges[k].texts);
       ++failures;
@@ -533,9 +544,9 @@ static void testRanges(void) {
 // ---------------------------------------------------------------------------------------------
 // The targets of `break` and `continue`
 
-/// A Reader::read: append for each `break` and `continue` which statement of the walk, counted
+/// A BodyReader::read: append for each `break` and `continue` which statement of the walk, counted
 /// from 0, it leaves or continues.
-static void numberTargets(Reader *r, Stmt *body) {
+static void numberTargets(BodyReader *r, Stmt *body) {
   enum { MAX = 1000 };
   const Stmt *seen[MAX];
   size_t count = 0;
@@ -569,8 +580,8 @@ static void checkTargets(const char *src, const char *expected) {
   StringBuffer_init(&unit);
   StringBuffer_appendSprintf(&unit, "int i, j; void f(void) { %s }\n", src);
   ParserFixture f;
-  Reader r;
-  parseBodies(&f, unit.data, &r, numberTargets);
+  BodyReader r;
+  BodyReader_parse(&f, unit.data, &r, numberTargets);
   bool same = strcmp(r.text.data, expected) == 0;
   if (!same)
     printf("  %.60s: '%s', expected '%s'\n", src, r.text.data, expected);
@@ -590,6 +601,14 @@ static void testTargets(void) {
   checkTargets("while (i) { do break; while (j); break; for (;;) { } continue; }", "b 3, b 1, c 1");
   checkTargets(
       "for (i = 0; ; ) { if (i) break; else { while (j) continue; continue; } }", "b 1, c 7, c 1");
+  // A `switch` takes the `break`s in it and leaves the `continue`s to the loop around it.
+  checkTargets("while (i) switch (j) { case 1: break; default: continue; }", "b 2, c 1");
+  checkTargets(
+      "while (i) { switch (j) L: break; break; if (i) goto L; continue; }", "b 3, b 1, c 1");
+  checkTargets(
+      "switch (i) { case 1: while (j) { break; continue; } break; default: switch (j) break; }",
+      "b 4, c 4, b 1, b 10");
+  checkTargets("do switch (i) while (j) continue; while (i);", "c 3");
   // The stacks of the parser grow between the `for` and the `continue`.
   StringBuffer src;
   StringBuffer_init(&src);
@@ -644,6 +663,17 @@ static const CutRow kCuts[] = {
     {"if ( i ) while ( j ) for ( ; ; ) do return ; while ( i ) ;",
      "1001100110001111001111",
      "1111111111011100111111"},
+    {"switch ( i ) j = 1 ;", "100111111", "111111111"},
+    {"switch ( i ) { case 1 : j ; break ; default : ; }", "10011000000000001", "11111000000000001"},
+    {"switch ( i ) case 1 : case 2 + 1 : j ;", "100111111111111", "111111111111111"},
+    {"switch ( i ) { case 1 : { } default : }", "10011000000001", "11111000000001"},
+    {"case 1 : i ;", "111111", "111111"},
+    {"default : i ;", "11111", "11111"},
+    {"L : i = 1 ;", "1111111", "1111111"},
+    {"L : { M : } goto L ;", "1110001111", "1110001111"},
+    {"goto L ; L : ;", "1111111", "1111111"},
+    {"switch ( i ) { 1 : i ; }", "10011000001", "11111000001"},
+    {"if ( i ) L : i ; else goto L ;", "1001111111111", "1111111111111"},
     {"nope ;", "111", "111"},
     {"nope = 1 ;", "11111", "11111"},
     {"i = nope ;", "11111", "11111"},
@@ -667,9 +697,9 @@ static bool reachesNext(const char *tokens, size_t length, const char *end) {
       tokens,
       end);
   ParserFixture f;
-  Reader r;
-  parseBodies(&f, src.data, &r, NULL);
-  checkClosed(&f);
+  BodyReader r;
+  BodyReader_parse(&f, src.data, &r, NULL);
+  BodyReader_expectClosed(&f);
   bool found = false;
   for (unsigned k = 0; k < TestSourceMgr_getDiagnosticCount(&f.pp.tsm); ++k)
     found = found || strstr(TestSourceMgr_getDiagnostic(&f.pp.tsm, k)->message, "not assignable");
@@ -771,6 +801,63 @@ static const EndRow kEnds[] = {
      "error 2:21 expected '}' / note 2:20 to match this '{' / error 2:21 expected '}' / "
      "note 2:18 to match this '{' / error 2:21 expected '}' / note 2:16 to match this '{' / "
      "error 2:21 expected '}' / note 2:14 to match this '{'"},
+    {"void f(void) { switch",
+     "error 2:22 expected '(' after 'switch' / error 2:22 expected '}' / note 2:14 to "
+     "match this '{'"},
+    {"void f(void) { switch (",
+     "error 2:24 expected expression / error 2:24 expected '}' / note 2:14 to match "
+     "this '{'"},
+    {"void f(void) { switch (i)",
+     "error 2:26 expected expression / error 2:26 expected '}' / note 2:14 to match "
+     "this '{'"},
+    {"void f(void) { switch (i) {",
+     "error 2:28 expected '}' / note 2:27 to match this '{' / error 2:28 expected '}' "
+     "/ note 2:14 to match this '{'"},
+    {"void f(void) { switch (i) { case",
+     "error 2:33 expected expression / error 2:33 expected '}' / note 2:27 to match "
+     "this '{' / error 2:33 expected '}' / note 2:14 to match this '{'"},
+    {"void f(void) { switch (i) { case 1",
+     "error 2:35 expected ':' after 'case' / error 2:35 expected expression / error "
+     "2:35 expected '}' / note 2:27 to match this '{' / error 2:35 expected '}' / "
+     "note 2:14 to match this '{'"},
+    {"void f(void) { switch (i) { case 1:",
+     "error 2:36 expected expression / error 2:36 expected '}' / note 2:27 to match "
+     "this '{' / error 2:36 expected '}' / note 2:14 to match this '{'"},
+    {"void f(void) { switch (i) { default",
+     "error 2:36 expected ':' after 'default' / error 2:36 expected expression / "
+     "error 2:36 expected '}' / note 2:27 to match this '{' / error 2:36 expected '}' "
+     "/ note 2:14 to match this '{'"},
+    {"void f(void) { switch (i) { default:",
+     "error 2:37 expected expression / error 2:37 expected '}' / note 2:27 to match "
+     "this '{' / error 2:37 expected '}' / note 2:14 to match this '{'"},
+    {"void f(void) { switch (i) case 1:",
+     "error 2:34 expected expression / error 2:34 expected '}' / note 2:14 to match "
+     "this '{'"},
+    {"void f(void) { L:",
+     "error 2:18 expected expression / error 2:18 expected '}' / note 2:14 to match "
+     "this '{'"},
+    {"void f(void) { L",
+     "error 2:16 use of undeclared identifier 'L' / error 2:17 expected '}' / note "
+     "2:14 to match this '{'"},
+    {"void f(void) { goto",
+     "error 2:20 expected identifier / error 2:20 expected '}' / note 2:14 to match "
+     "this '{'"},
+    {"void f(void) { goto L",
+     "error 2:22 expected ';' after goto statement / error 2:22 expected '}' / note "
+     "2:14 to match this '{' / error 2:21 use of undeclared label 'L'"},
+    {"void f(void) { goto L;",
+     "error 2:23 expected '}' / note 2:14 to match this '{' / error 2:21 use of "
+     "undeclared label 'L'"},
+    {"void f(void) { L: ; goto M; { goto L;",
+     "error 2:38 expected '}' / note 2:29 to match this '{' / error 2:38 expected '}' "
+     "/ note 2:14 to match this '{' / error 2:26 use of undeclared label 'M'"},
+    {"void f(void) { switch (i) { 1",
+     "error 2:30 expected ';' after expression / error 2:30 expected '}' / note 2:27 "
+     "to match this '{' / error 2:30 expected '}' / note 2:14 to match this '{'"},
+    {"void f(void) { switch (i) { 1:",
+     "error 2:29 expected 'case' keyword before expression / error 2:31 expected "
+     "expression / error 2:31 expected '}' / note 2:27 to match this '{' / error 2:31 "
+     "expected '}' / note 2:14 to match this '{'"},
     // The `{` of a list that is left open does not count after its statement.
     {"void f(void) { { (int[]){ 1 ] } ( } } void g(void) { 1 = 2; }",
      "error 2:29 expected '}' / note 2:25 to match this '{' / error 2:35 expected "
@@ -785,11 +872,11 @@ static void testEndOfFile(void) {
     StringBuffer_init(&src);
     StringBuffer_appendSprintf(&src, "int i, *p; int f1(int);\n%s", kEnds[k].src);
     ParserFixture f;
-    Reader r;
-    parseBodies(&f, src.data, &r, NULL);
+    BodyReader r;
+    BodyReader_parse(&f, src.data, &r, NULL);
     printf("  row: %s\n", kEnds[k].src);
     ParserFixture_expectDiags(&f, kEnds[k].diags);
-    checkClosed(&f);
+    BodyReader_expectClosed(&f);
     TEST_ASSERT(r.bodies == 1, "the function has a body all the same");
     StringBuffer_done(&r.text);
     ParserFixture_done(&f);
@@ -809,16 +896,16 @@ static void testBodies(void) {
       "declaration of 'struct I' / error 2:5 redefinition of 'g' / note 1:40 previous definition "
       "is here / error 2:33 K&R-style function definitions are not supported yet";
   ParserFixture f;
-  Reader r;
-  parseBodies(&f, kSrc, &r, countAndDump);
+  BodyReader r;
+  BodyReader_parse(&f, kSrc, &r, BodyReader_countAndDump);
   ParserFixture_expectDiags(&f, kDiags);
   TEST_ASSERT(r.bodies == 3, "each but the K&R one");
   TEST_ASSERT(!ParserFixture_lookup(&f, "g")->u.function.body, "the body has gone");
   StringBuffer_done(&r.text);
   ParserFixture_done(&f);
   ParserFixture_init(&f, "x86_64-linux-gnu", kSrc);
-  r = (Reader){.sema = &f.sema};
-  Parser_setBodyObserver(&f.parser, observe, &r);
+  r = (BodyReader){.sema = &f.sema};
+  Parser_setBodyObserver(&f.parser, BodyReader_observe, &r);
   ParserFixture_parse(&f);
   ParserFixture_expectDiags(&f, kDiags);
   TEST_ASSERT(!r.bodies, "no body is parsed");

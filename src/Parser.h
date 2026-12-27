@@ -71,12 +71,14 @@ typedef void (*ParserTokenObserver)(void *context, const CToken *tok);
 ///   during the call.
 typedef void (*ParserBodyObserver)(void *context, const Decl *fn);
 
-/// What `break` and `continue` mean where the parser is, in a function body.
+/// What `break`, `continue` and `case` mean where the parser is, in a function body.
 typedef struct ParserStmtContext {
   /// The innermost loop or `switch`: what `break` leaves; NULL for none.
   struct Stmt *breakTarget;
   /// The innermost loop: what `continue` continues; NULL for none.
   struct Stmt *continueTarget;
+  /// The innermost `switch`: what `case` and `default` select in; NULL for none.
+  struct Stmt *switchTarget;
 } ParserStmtContext;
 
 /// The state of the parser of one translation unit. All fields are private.

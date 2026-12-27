@@ -959,6 +959,14 @@ Expr *Sema_unconvertedInit(Sema *s, const Decl *decl, Expr *init, const InitList
 /// \return a recovery expression (see Sema_recoveryExpr()) over them, from the first to the last.
 Expr *Sema_recoveryOver(Sema *s, Expr *const *operands, size_t count);
 
+/// Give a recovery expression the type that what it stands for has all the same: it is an rvalue
+/// then, whose value alone is not known.
+///
+/// \param e What Sema_recoveryExpr() gave.
+/// \param type The type.
+/// \return \p e.
+Expr *Sema_typeRecovery(Expr *e, QualType type);
+
 /// What stands for a call after an error in it.
 ///
 /// \param s The state.

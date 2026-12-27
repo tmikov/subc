@@ -38,6 +38,12 @@ static void reportMissingParen(Parser *p, const char *name) {
   SourceMgr_reportError(p->sm_, Parser_tokLoc(p), "expected '(' after '%s'", name);
 }
 
+/// \param kind STMT_IF, STMT_WHILE or STMT_SWITCH.
+/// \return the keyword.
+static const char *keywordOf(StmtKind kind) {
+  return kind == STMT_IF ? "if" : kind == STMT_WHILE ? "while" : "switch";
+}
+
 /// Consume the `(` after the keyword of a statement, or report it (see reportMissingParen()).
 ///
 /// \param p The parser.
@@ -52,24 +58,29 @@ static bool openAfter(Parser *p, const char *name, ParserBracket *br) {
 }
 
 /// \param p The parser.
+/// \param kind What it is the condition of.
 /// \param start Where the condition should have started.
 /// \return what stands for a condition of which nothing is left.
-static Expr *lostCondition(Parser *p, SMLoc start) {
+static Expr *lostCondition(Parser *p, StmtKind kind, SMLoc start) {
   SMRange range = {start, start == Parser_tokLoc(p) ? start : p->prevEnd_};
+  if (kind == STMT_SWITCH)
+    return Sema_lostSwitchCondition(p->sema_, range);
   return Sema_recoveryExpr(p->sema_, range, start, NULL, 0);
 }
 
 COMPILER_NEVER_INLINE bool
-Parser_parseCondition(Parser *p, SMLoc kwLoc, const char *name, Expr **cond) {
+Parser_parseCondition(Parser *p, SMLoc kwLoc, StmtKind kind, Expr **cond) {
   ParserBracket br;
-  if (!openAfter(p, name, &br)) {
+  if (!openAfter(p, keywordOf(kind), &br)) {
     Parser_skipUntil(p, TOK_SEMI, 0, 0);
     return false;
   }
   SMLoc start = Parser_tokLoc(p);
   UndeclaredMark open = Sema_openUndeclared(p->sema_);
   Expr *e = Parser_parseExpression(p);
-  if (e) {
+  if (e && kind == STMT_SWITCH) {
+    e = Sema_actOnSwitchCondition(p->sema_, kwLoc, open, e);
+  } else if (e) {
     Sema_actOnCondition(p->sema_, kwLoc, open, &e);
   } else {
     Sema_closeUndeclared(p->sema_, open, NULL);
@@ -80,7 +91,7 @@ Parser_parseCondition(Parser *p, SMLoc kwLoc, const char *name, Expr **cond) {
         return false;
       }
     }
-    e = lostCondition(p, start);
+    e = lostCondition(p, kind, start);
   }
   Parser_closeBracket(p, &br);
   while (Parser_kind(p) == TOK_RPAREN) {
@@ -92,11 +103,7 @@ Parser_parseCondition(Parser *p, SMLoc kwLoc, const char *name, Expr **cond) {
   return true;
 }
 
-/// Report a construct as not supported yet, at the current token.
-///
-/// \param p The parser.
-/// \param what What is not, with its verb: `labels are`.
-static void reportUnsupported(Parser *p, const char *what) {
+void Parser_reportUnsupported(Parser *p, const char *what) {
   SourceMgr_reportError(p->sm_, Parser_tokLoc(p), "%s not supported yet", what);
 }
 
@@ -117,7 +124,7 @@ static COMPILER_NEVER_INLINE bool parseIf(Parser *p) {
   }
   Stmt *s = Stmt_create(p->sema_->cur, STMT_IF, kw);
   Sema_pushScope(p->sema_, SCOPE_CONTROL);
-  if (!Parser_parseCondition(p, kw.start, "if", &s->u.ifElse.cond)) {
+  if (!Parser_parseCondition(p, kw.start, STMT_IF, &s->u.ifElse.cond)) {
     Sema_popScope(p->sema_);
     return false;
   }
@@ -134,7 +141,7 @@ static COMPILER_NEVER_INLINE bool parseWhile(Parser *p) {
   Stmt *s = Stmt_create(p->sema_->cur, STMT_WHILE, kw);
   Sema_pushScope(p->sema_, SCOPE_CONTROL);
   ParserStmtContext outer = Parser_enterLoop(p, s);
-  bool ok = Parser_parseCondition(p, kw.start, "while", &s->u.loop.cond);
+  bool ok = Parser_parseCondition(p, kw.start, STMT_WHILE, &s->u.loop.cond);
   p->stmtContext_ = outer;
   if (!ok) {
     Sema_popScope(p->sema_);
@@ -338,10 +345,11 @@ static bool startsUndeclared(Parser *p) {
       Parser_peekNext(p)->kind != TOK_LPAREN;
 }
 
-COMPILER_NEVER_INLINE Stmt *Parser_parseExprStatement(Parser *p, bool blockItem) {
+COMPILER_NEVER_INLINE bool Parser_parseExprStatement(Parser *p, StmtPlace place, Stmt **stmt) {
+  *stmt = NULL;
   SMLoc start = Parser_tokLoc(p);
   // Clang has a way of its own here with `__extension__` at the start of a block item.
-  bool extension = blockItem && Parser_keyword(p) == KW___extension__;
+  bool extension = place == STMT_PLACE_ITEM && Parser_keyword(p) == KW___extension__;
   // An identifier that typo correction finds a name for counts as undeclared only beside another
   // one that is.
   bool undeclared = startsUndeclared(p);
@@ -354,16 +362,23 @@ COMPILER_NEVER_INLINE Stmt *Parser_parseExprStatement(Parser *p, bool blockItem)
       Parser_skipUntil(p, TOK_SEMI, 0, 0);
     else
       Parser_skipStatement(p, true);
-    return NULL;
+    return true;
+  }
+  if (Parser_kind(p) == TOK_COLON && p->stmtContext_.switchTarget && !extension &&
+      Sema_isCaseValue(p->sema_, e)) {
+    Sema_closeUndeclared(p->sema_, open, NULL);
+    Parser_parseCaseWithoutKeyword(p, place, e);
+    return false;
   }
   Parser_expectSemi(p, "expected ';' after expression");
   e = Sema_finishFullExpr(p->sema_, open, e, e->loc);
   if (!e)
-    return NULL;
+    return true;
   Stmt *s = Stmt_create(p->sema_->cur, STMT_EXPR, (SMRange){start, p->prevEnd_});
   s->u.expr.expr = e;
   Stmt_noteErrors(s);
-  return s;
+  *stmt = s;
+  return true;
 }
 
 /// Parse a `return` statement (C11 6.8.6.4), the current token being the `return`. After an error
@@ -405,61 +420,19 @@ static Stmt *parseJump(Parser *p, StmtKind kind) {
 // ---------------------------------------------------------------------------------------------
 // What is not supported yet
 
-/// Report and skip a statement that is not supported yet, the current token being its keyword: a
-/// `switch` with its body, another one past its `;`.
+/// Report and skip an `asm` statement, the current token being its keyword.
 ///
 /// \param p The parser.
-/// \param keyword KW_switch, KW_goto or KW___asm__.
-static COMPILER_NEVER_INLINE void skipUnsupportedStmt(Parser *p, Keyword keyword) {
-  switch (keyword) {
-  case KW_switch:
-    reportUnsupported(p, "'switch' is");
-    break;
-  case KW_goto:
-    reportUnsupported(p, "'goto' is");
-    break;
-  default:
-    reportUnsupported(p, "'asm' is");
-    break;
-  }
-  Parser_consume(p);
-  if (keyword == KW_switch && Parser_tryConsume(p, TOK_LPAREN)) {
-    Parser_skipUntil(p, TOK_RPAREN, 0, 0);
-    if (Parser_tryConsume(p, TOK_LBRACE)) {
-      Parser_skipUntil(p, TOK_RBRACE, 0, 0);
-      return;
-    }
-  }
+static COMPILER_NEVER_INLINE void skipAsm(Parser *p) {
+  Parser_reportUnsupported(p, "'asm' is");
   Parser_skipStatement(p, true);
 }
 
-/// Report and consume a label that is not supported yet, `case`, `default` or an identifier, the
-/// current token its first one, to its `:`. What follows is parsed as a statement.
-///
-/// \param p The parser.
-/// \param keyword KW_case, KW_default, or KW_NONE for an identifier.
-static COMPILER_NEVER_INLINE void skipUnsupportedLabel(Parser *p, Keyword keyword) {
-  if (keyword == KW_case)
-    reportUnsupported(p, "'case' is");
-  else if (keyword == KW_default)
-    reportUnsupported(p, "'default' is");
-  else
-    reportUnsupported(p, "labels are");
-  Parser_consume(p);
-  int kind = Parser_kind(p);
-  if (keyword == KW_case && kind != TOK_RBRACE && kind != TOK_COLON)
-    Parser_skipUntil(p, TOK_COLON, 0, PARSER_SKIP_STOP_AT_SEMI | PARSER_SKIP_STOP_BEFORE_MATCH);
-  Parser_tryConsume(p, TOK_COLON);
-}
-
-bool Parser_parseStatement(Parser *p, bool blockItem, Stmt **stmt) {
+bool Parser_parseStatement(Parser *p, StmtPlace place, Stmt **stmt) {
   *stmt = NULL;
   if (Parser_kind(p) == TOK_IDENT)
-    Parser_correctFirstName(p, blockItem);
+    Parser_correctFirstName(p, place);
   switch (Parser_kind(p)) {
-  case CTOK_PRAGMA_PACK:
-    Parser_applyPragma(p);
-    return false;
   case TOK_LBRACE:
     Sema_pushScope(p->sema_, SCOPE_BLOCK);
     *stmt = Parser_parseCompound(p);
@@ -474,10 +447,14 @@ bool Parser_parseStatement(Parser *p, bool blockItem, Stmt **stmt) {
     return true;
   case TOK_IDENT:
     if (Parser_peekNext(p)->kind == TOK_COLON) {
-      skipUnsupportedLabel(p, KW_NONE);
+      Parser_parseLabel(p, place, NULL);
       return false;
     }
-    if (!blockItem && Parser_isDeclarationSpecifier(p, Parser_tok(p))) {
+    if (place == STMT_PLACE_ITEM && Parser_isLocalLabels(p)) {
+      Parser_skipLocalLabels(p);
+      return true;
+    }
+    if (place == STMT_PLACE_PART && Parser_isDeclarationSpecifier(p, Parser_tok(p))) {
       // A typedef name: no expression follows it as after one inside of an expression.
       Parser_errorExpected(p, "expression");
       Parser_skipStatement(p, true);
@@ -506,22 +483,24 @@ bool Parser_parseStatement(Parser *p, bool blockItem, Stmt **stmt) {
       *stmt = parseJump(p, STMT_CONTINUE);
       return true;
     case KW_switch:
+      return !Parser_parseSwitch(p);
+    case KW_case:
+      return !Parser_parseCase(p, place);
+    case KW_default:
+      Parser_parseDefault(p, place);
+      return false;
     case KW_goto:
+      *stmt = Parser_parseGoto(p);
+      return true;
     case KW___asm__:
-      skipUnsupportedStmt(p, keyword);
+      skipAsm(p);
       return true;
     case KW___attribute__:
-      *stmt = Parser_parseAttributed(p, blockItem);
-      return true;
+      return Parser_parseAttributed(p, place, stmt);
     case KW___extension__:
-      if (!blockItem)
+      if (place != STMT_PLACE_ITEM)
         break;
-      *stmt = Parser_parseExtension(p);
-      return true;
-    case KW_case:
-    case KW_default:
-      skipUnsupportedLabel(p, keyword);
-      return false;
+      return Parser_parseExtension(p, stmt);
     default:
       break;
     }
@@ -530,12 +509,11 @@ bool Parser_parseStatement(Parser *p, bool blockItem, Stmt **stmt) {
   default:
     break;
   }
-  if (blockItem && Parser_isDeclarationSpecifier(p, Parser_tok(p))) {
+  if (place != STMT_PLACE_PART && Parser_isDeclarationSpecifier(p, Parser_tok(p))) {
     AttrList none;
     AttrList_init(&none);
     *stmt = Parser_parseBlockDeclaration(p, Parser_tokLoc(p), &none, (SMRange){NULL, NULL});
     return true;
   }
-  *stmt = Parser_parseExprStatement(p, blockItem);
-  return true;
+  return Parser_parseExprStatement(p, place, stmt);
 }

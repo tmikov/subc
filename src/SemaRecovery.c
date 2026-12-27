@@ -41,6 +41,12 @@ Expr *Sema_recoveryOver(Sema *s, Expr *const *operands, size_t count) {
   return Sema_recoveryExpr(s, range, range.start, operands, count);
 }
 
+Expr *Sema_typeRecovery(Expr *e, QualType type) {
+  e->type = type;
+  e->category = VALUE_RVALUE;
+  return Sema_finishExpr(e);
+}
+
 Expr *Sema_recoveryCall(
     Sema *s,
     Expr *callee,
@@ -55,12 +61,7 @@ Expr *Sema_recoveryCall(
   SMRange range = {callee->range.start, rparen.end};
   Expr *e = Sema_recoveryExpr(s, range, range.start, subs, 1 + (size_t)count);
   free(subs);
-  if (type.type) {
-    e->type = type;
-    e->category = VALUE_RVALUE;
-    Sema_finishExpr(e);
-  }
-  return e;
+  return type.type ? Sema_typeRecovery(e, type) : e;
 }
 
 // ---------------------------------------------------------------------------------------------

@@ -10,6 +10,10 @@ void Sema_releaseBody(Sema *s) {
   for (size_t i = 0; i < s->bodyInits_.used / sizeof(Decl *); ++i)
     decls[i]->u.var.init = NULL;
   s->bodyInits_.used = 0;
+  Decl *const *labels = (Decl *const *)s->bodyLabels_.data;
+  for (size_t i = 0; i < s->bodyLabels_.used / sizeof(Decl *); ++i)
+    labels[i]->u.label.stmt = NULL;
+  s->bodyLabels_.used = 0;
 }
 
 /// Report the name of something that is no object in the declaration of a `for`, beside an object.

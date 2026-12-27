@@ -81,7 +81,6 @@ static void testUndeclared(void) {
   Ident *y = ident(&f, "y");
   TEST_ASSERT(Scope_lookup(y, NS_ORDINARY) == NULL, "y is not declared");
   TEST_ASSERT(Scope_lookup(y, NS_TAG) == NULL, "no tag y");
-  TEST_ASSERT(Scope_lookup(y, NS_LABEL) == NULL, "no label y");
   TEST_ASSERT(Scope_lookupCurrent(&f.scopes, y, NS_ORDINARY) == NULL, "not in the current scope");
   Scope_push(&f.scopes, SCOPE_BLOCK);
   TEST_ASSERT(Scope_lookup(y, NS_ORDINARY) == NULL, "y is not declared in a block");
@@ -230,13 +229,6 @@ static void testNameSpacesApart(void) {
   TEST_ASSERT(Scope_lookup(s, NS_TAG) == tag, "popping restores the outer tag");
   TEST_ASSERT(Scope_lookup(s, NS_ORDINARY) == var, "and leaves the variable");
 
-  Scope_push(&f.scopes, SCOPE_FUNCTION);
-  Decl *label = decl(&f, DECL_VAR, "S");
-  Scope_declare(&f.scopes, label, NS_LABEL);
-  TEST_ASSERT(Scope_lookup(s, NS_LABEL) == label, "a label S in the function scope");
-  TEST_ASSERT(s->label == label, "it heads the label chain");
-  Scope_pop(&f.scopes);
-  TEST_ASSERT(Scope_lookup(s, NS_LABEL) == NULL, "the label is gone");
   TEST_ASSERT(Scope_fileDeclCount(&f.scopes) == 2, "the tag and the variable at file scope");
   ScopeFixture_done(&f);
 }

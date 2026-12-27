@@ -101,6 +101,8 @@ add_library(c99core STATIC
     SemaEnum.c
     SemaStaticAssert.c
     SemaStmt.c
+    SemaSwitch.c
+    SemaLabel.c
     SemaTag.c
     SemaQual.c
     SemaRecovery.c
@@ -127,6 +129,7 @@ add_library(c99core STATIC
     ParseBody.c
     ParseStmt.c
     ParseStmtDecl.c
+    ParseLabel.c
     ParseTag.c
 
 )

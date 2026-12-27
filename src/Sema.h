@@ -123,6 +123,9 @@ struct Sema {
   /// Decl *[]: the objects of the body being parsed whose initializers are in the arena of
   /// expressions (see Sema_releaseBody()).
   GrowableBuffer bodyInits_;
+  /// Decl *[]: the labels of the body being parsed, those that are only named by a `goto` too, in
+  /// the order in which they are named (see Sema_lookupLabel()).
+  GrowableBuffer bodyLabels_;
   /// The number of function bodies started.
   unsigned bodyCount_;
   /// While the initializer of an object is parsed, the object: the owner of the compound

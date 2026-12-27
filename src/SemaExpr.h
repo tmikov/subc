@@ -69,6 +69,8 @@ typedef struct IdentifierContext {
   bool canBreak;
   /// Whether a `continue` may be there.
   bool canContinue;
+  /// Whether a `case` or a `default` may be there.
+  bool canCase;
 } IdentifierContext;
 
 /// An identifier in an expression (it does not name a typedef): a reference to an enumeration
@@ -610,8 +612,8 @@ bool Sema_literalValue(const Expr *e, uint64_t *value);
 /// Where a declaration needs the value of a constant expression, and so which of Clang 18's
 /// rules apply. Every context takes an integer constant expression (C11 6.6p6, as Clang decides
 /// it), with Clang's warning `overflow in expression; result is V with type 'T'` at each of its
-/// evaluated operations that overflows, but CONST_ATTRIBUTE_ARG; they differ in what they make
-/// of another expression, which is evaluated with Clang's evaluator's rules.
+/// evaluated operations that overflows, but CONST_ATTRIBUTE_ARG and CONST_CASE; they differ in what
+/// they make of another expression, which is evaluated with Clang's evaluator's rules.
 typedef enum ConstContext {
   /// The bound of an array outside a structure or union. Any other bound makes a variable length
   /// array, without a diagnostic: a declaration at file scope then folds it, or reports it, at
@@ -631,6 +633,9 @@ typedef enum ConstContext {
   CONST_ENUMERATOR,
   /// The width of a bit-field: as CONST_ENUMERATOR.
   CONST_BIT_WIDTH,
+  /// The constant of a `case`: as CONST_ENUMERATOR, but its overflows are reported as those of any
+  /// full expression, when it is finished.
+  CONST_CASE,
   /// The condition of `_Static_assert`, converted to `_Bool` by the caller: as CONST_ENUMERATOR,
   /// but its error is `static assertion expression is not an integral constant expression`.
   CONST_STATIC_ASSERT,

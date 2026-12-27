@@ -9,8 +9,9 @@
 /// and end with it, once the external declaration they are in has been parsed.
 ///
 /// The node of a statement that others are in (`if`, a loop, a label ...) is made before what is in
-/// it, so that a `break` or a `continue` can point to the statement it leaves or continues. Such a
-/// pointer is a reference: only the parts of a statement make the tree.
+/// it, so that a `break` or a `continue` can point to the statement it leaves or continues, and a
+/// `case` to its `switch`. Such a pointer is a reference, as that of a `goto` to its label or of a
+/// `switch` to its `case`s: only the parts of a statement make the tree.
 ///
 /// Statements nest as deep as the source writes them (`else if`, `case` after `case`), so that
 /// nothing may walk them by recursion: StmtWalk does it for everyone.
@@ -24,6 +25,7 @@
 #include <stddef.h>
 
 struct Attr;
+struct ConstValue;
 struct Decl;
 
 /// The kind of a statement.
@@ -69,8 +71,8 @@ typedef struct Stmt {
   /// The kind; selects the member of \c u.
   StmtKind kind;
   /// Whether something in it was lost to an error: an expression in it contains one
-  /// (EXPR_FLAG_HAS_ERROR), or a part of it, or a statement of a block, is missing because of one.
-  /// Of a declaration, whether an error was reported in it.
+  /// (EXPR_FLAG_HAS_ERROR), or a part of it, or a statement of a block, or a label on it, is
+  /// missing because of one. Of a declaration, whether an error was reported in it.
   bool hasError;
   /// From its first token to its last one: its `;` if it has one, but for the first clause of a
   /// `for`, whose `;` is the loop's. Without its `;`, a statement ends before what is reported in
@@ -107,9 +109,25 @@ typedef struct Stmt {
       /// The statement after `else`; NULL without `else`.
       struct Stmt *otherwise;
     } ifElse;
-    /// STMT_WHILE, STMT_DO and STMT_SWITCH.
+    /// STMT_SWITCH.
     struct {
-      /// The condition, as Stmt::u.ifElse.cond, or what a `switch` selects by.
+      /// What it selects by, of integer type and promoted (C11 6.8.4.2p5); what stands for one with
+      /// an error is of type `int`, or of no known type.
+      Expr *cond;
+      /// The body.
+      struct Stmt *body;
+      /// The `case`s that select in it, of whatever statements they are in, in the order of the
+      /// source, and its `default`, which comes after those in the statement on it: references,
+      /// linked by Stmt::u.caseLabel.next. NULL for none.
+      struct Stmt *firstLabel;
+      /// The last one of them; NULL for none.
+      struct Stmt *lastLabel;
+      /// Its `default`, one of them; NULL for none.
+      struct Stmt *defaultLabel;
+    } switchOn;
+    /// STMT_WHILE and STMT_DO.
+    struct {
+      /// The condition, as Stmt::u.ifElse.cond.
       Expr *cond;
       /// The body.
       struct Stmt *body;
@@ -127,16 +145,24 @@ typedef struct Stmt {
     } forLoop;
     /// STMT_CASE and STMT_DEFAULT.
     struct {
-      /// The constant of a `case`, or the first one of a GNU range; NULL for `default`.
+      /// The constant of a `case`, or the first one of a GNU range, converted to the type of what
+      /// its `switch` selects by, if both have one; NULL for `default`.
       Expr *value;
       /// The last constant of a GNU range; NULL otherwise.
       Expr *last;
       /// The statement on it.
       struct Stmt *body;
+      /// The value of \c value, in the arena of the statement; NULL if an error leaves none, and
+      /// for `default`.
+      const struct ConstValue *constant;
+      /// The `switch` it is a label of: a reference, not a part.
+      struct Stmt *target;
+      /// The next label of the same `switch` (see Stmt::u.switchOn.firstLabel); NULL for the last.
+      struct Stmt *next;
     } caseLabel;
     /// STMT_LABEL and STMT_GOTO.
     struct {
-      /// The label.
+      /// The label (DECL_LABEL): of a `goto`, a reference.
       struct Decl *decl;
       /// The statement on it; NULL for STMT_GOTO.
       struct Stmt *body;

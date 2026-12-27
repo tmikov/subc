@@ -6,12 +6,12 @@
 /// parses the beginning of a statement (`if (a)`), makes its node, and leaves on a stack of the
 /// parser's own that it waits for a statement; the next one goes there, which may complete the one
 /// that waited, and so on outwards. An `else` or the `while` of a `do` is looked for when the
-/// statement before it is complete.
+/// statement before it is complete. A label waits so for the statement it is on.
 ///
 /// What an error leaves of a statement is the statement, marked (Stmt::hasError), or nothing, as in
 /// Clang. In the place of a statement, nothing completes the one that waits as a statement does: a
 /// loop around nothing is itself nothing; an `if` is, unless one of its two statements is left, and
-/// has an empty statement for the other one.
+/// has an empty statement for the other one; a label is on an empty statement.
 
 #include "ParseStmtInternal.h"
 
@@ -26,16 +26,58 @@ static size_t pendingCount(const Parser *p) {
 
 ParserStmtContext Parser_enterLoop(Parser *p, Stmt *loop) {
   ParserStmtContext outer = p->stmtContext_;
-  p->stmtContext_ = (ParserStmtContext){loop, loop};
+  p->stmtContext_.breakTarget = p->stmtContext_.continueTarget = loop;
   return outer;
 }
 
 void Parser_pushPending(Parser *p, PendingStmtKind kind, Stmt *node, bool isNothing) {
-  PendingStmt s = {kind, isNothing, node, p->stmtContext_, {0, 0, 0}};
+  PendingStmt s = {.kind = kind, .isNothing = isNothing, .node = node, .outer = p->stmtContext_};
   ParserStack_push(&p->pendingStmts_, &s, sizeof(s));
-  if (kind != PENDING_THEN)
+  if (kind == PENDING_SWITCH)
+    p->stmtContext_.breakTarget = p->stmtContext_.switchTarget = node;
+  else if (kind != PENDING_THEN)
     Parser_enterLoop(p, node);
   Sema_pushScope(p->sema_, SCOPE_CONTROL);
+}
+
+void Parser_pushLabel(
+    Parser *p,
+    PendingStmtKind kind,
+    StmtPlace place,
+    Stmt *node,
+    const AttrList *attrs) {
+  PendingStmt s = {
+      .kind = kind, .place = place, .node = node, .attrs = attrs, .outer = p->stmtContext_};
+  ParserStack_push(&p->pendingStmts_, &s, sizeof(s));
+}
+
+/// \param p The parser.
+/// \param place Where the current token is.
+/// \return the innermost statement that waits, if it is a `case` right before the current token;
+///   NULL otherwise.
+static PendingStmt *caseBefore(Parser *p, StmtPlace place) {
+  if (place == STMT_PLACE_ITEM)
+    return NULL;
+  PendingStmt *top = ParserStack_top(&p->pendingStmts_, sizeof(PendingStmt));
+  return top->kind == PENDING_CASE ? top : NULL;
+}
+
+void Parser_loseCase(Parser *p, StmtPlace place) {
+  PendingStmt *before = caseBefore(p, place);
+  if (!before)
+    Parser_pushLabel(p, PENDING_LOST_CASE, place, NULL, NULL);
+  else if (before->node)
+    before->node->hasError = true;
+}
+
+void Parser_dropCases(Parser *p, StmtPlace place) {
+  PendingStmt *s = caseBefore(p, place);
+  if (!s)
+    return;
+  // One that is no item of the block has what waits before it in the same block.
+  s->isNothing = true;
+  while (s->place != STMT_PLACE_ITEM && s[-1].kind == PENDING_CASE)
+    (--s)->isNothing = true;
 }
 
 /// \param p The parser.
@@ -47,6 +89,46 @@ static Stmt *lostStmt(Parser *p, SMLoc loc) {
   return s;
 }
 
+/// Give the innermost label that waits the statement it is on.
+///
+/// \param p The parser.
+/// \param stmt The statement, or NULL for nothing; receives the label with it, or the statement
+///   alone, marked, if nothing is left of the label.
+static void completeLabel(Parser *p, Stmt **stmt) {
+  PendingStmt top = *(PendingStmt *)ParserStack_top(&p->pendingStmts_, sizeof(PendingStmt));
+  ParserStack_truncate(&p->pendingStmts_, pendingCount(p) - 1, sizeof(PendingStmt));
+  Parser_restoreDepths(p, top.start);
+  Stmt *s = top.node;
+  Stmt *part = *stmt;
+  if (top.kind != PENDING_LOST_CASE) {
+    if (part && part->kind == STMT_DECL) {
+      SourceMgr_reportWarning(
+          p->sm_,
+          part->range.start,
+          WARN_C23_FREE_LABEL,
+          "label followed by a declaration is a C23 extension");
+    }
+    if (!part)
+      part = lostStmt(p, p->prevEnd_);
+  }
+  bool ok = s != NULL;
+  if (top.kind == PENDING_LABEL) {
+    s->u.label.body = part;
+    ok = Sema_actOnLabel(p->sema_, s, top.attrs);
+  } else if (ok) {
+    s->u.caseLabel.body = part;
+    if (top.kind == PENDING_DEFAULT)
+      ok = Sema_actOnDefault(p->sema_, s, p->stmtContext_.switchTarget);
+  }
+  if (ok) {
+    s->range.end = part->range.end;
+    Stmt_noteErrors(s);
+  } else if (part) {
+    part->hasError = true;
+  }
+  *stmt = top.isNothing ? NULL : ok ? s : part;
+}
+
 /// Give the innermost statement that waits the statement in it, and close their scopes. If it is an
 /// `if` with an `else` after that statement, it goes on waiting.
 ///
@@ -55,8 +137,12 @@ static Stmt *lostStmt(Parser *p, SMLoc loc) {
 ///   which is NULL if nothing is left of it.
 /// \return false if it goes on waiting.
 static bool completeInnermost(Parser *p, Stmt **stmt) {
-  Sema_popScope(p->sema_);
   PendingStmt *top = ParserStack_top(&p->pendingStmts_, sizeof(PendingStmt));
+  if (PendingStmtKind_isLabel(top->kind)) {
+    completeLabel(p, stmt);
+    return true;
+  }
+  Sema_popScope(p->sema_);
   Stmt *s = top->node;
   Stmt *part = *stmt;
   Stmt *result = part && !top->isNothing ? s : NULL;
@@ -88,6 +174,14 @@ static bool completeInnermost(Parser *p, Stmt **stmt) {
   case PENDING_DO:
     s->u.loop.body = part;
     break;
+  case PENDING_SWITCH:
+    s->u.switchOn.body = part;
+    break;
+  case PENDING_CASE:
+  case PENDING_DEFAULT:
+  case PENDING_LABEL:
+  case PENDING_LOST_CASE:
+    break;
   }
   PendingStmtKind kind = top->kind;
   BracketDepths start = top->start;
@@ -100,12 +194,55 @@ static bool completeInnermost(Parser *p, Stmt **stmt) {
   p->stmtContext_ = outer;
   if (result && result->kind == STMT_FOR)
     Sema_checkForDeclaration(p->sema_, result->u.forLoop.init);
+  if (result && kind == PENDING_SWITCH && !Sema_finishSwitch(p->sema_, s))
+    result = NULL;
   if (result)
     Stmt_noteErrors(result);
   Sema_popScope(p->sema_);
   Parser_restoreDepths(p, start);
   *stmt = result;
   return true;
+}
+
+/// Parse a statement, or the beginning of one, after a label or not. A `}` right after a label ends
+/// a block without a statement, which is C23's.
+///
+/// \param p The parser.
+/// \param place Where it is.
+/// \param stmt Receives the statement, or NULL if nothing is left of it.
+/// \return false if a statement is wanted still.
+static bool parseInBlock(Parser *p, StmtPlace place, Stmt **stmt) {
+  size_t pending = pendingCount(p);
+  BracketDepths start = Parser_bracketDepths(p);
+  if (Parser_parseStatement(p, place, stmt)) {
+    Parser_restoreDepths(p, start);
+    return true;
+  }
+  PendingStmt *top = ParserStack_top(&p->pendingStmts_, sizeof(PendingStmt));
+  if (pendingCount(p) != pending)
+    top->start = start;
+  if (Parser_kind(p) != TOK_RBRACE || !PendingStmtKind_isLabel(top->kind) ||
+      top->kind == PENDING_LOST_CASE)
+    return false;
+  SourceMgr_reportWarning(
+      p->sm_,
+      Parser_tokLoc(p),
+      WARN_C23_FREE_LABEL,
+      "label at end of compound statement is a C23 extension");
+  *stmt = Stmt_create(p->sema_->cur, STMT_NULL, (SMRange){p->prevEnd_, p->prevEnd_});
+  return true;
+}
+
+/// \param p The parser, in a block.
+/// \param base The number of statements that waited before the block.
+/// \return where the statement at the current token is.
+static StmtPlace currentPlace(Parser *p, size_t base) {
+  if (pendingCount(p) == base)
+    return STMT_PLACE_ITEM;
+  const PendingStmt *top = ParserStack_top(&p->pendingStmts_, sizeof(PendingStmt));
+  if (!PendingStmtKind_isLabel(top->kind))
+    return STMT_PLACE_PART;
+  return top->place == STMT_PLACE_ITEM ? STMT_PLACE_LABELED : top->place;
 }
 
 Stmt *Parser_parseCompound(Parser *p) {
@@ -116,19 +253,17 @@ Stmt *Parser_parseCompound(Parser *p) {
   size_t first = ParserStack_count(&p->stmtItems_, sizeof(Stmt *));
   bool hasError = false;
   for (;;) {
-    bool blockItem = pendingCount(p) == base;
-    if (blockItem && (Parser_kind(p) == TOK_RBRACE || Parser_kind(p) == TOK_EOF))
-      break;
-    size_t pending = pendingCount(p);
-    BracketDepths start = Parser_bracketDepths(p);
-    unsigned errors = SourceMgr_getErrorCount(p->sm_);
-    Stmt *stmt;
-    if (!Parser_parseStatement(p, blockItem, &stmt)) {
-      if (pendingCount(p) != pending)
-        ((PendingStmt *)ParserStack_top(&p->pendingStmts_, sizeof(PendingStmt)))->start = start;
+    StmtPlace place = currentPlace(p, base);
+    if (Parser_kind(p) == CTOK_PRAGMA_PACK) {
+      Parser_applyPragma(p);
       continue;
     }
-    Parser_restoreDepths(p, start);
+    if (place == STMT_PLACE_ITEM && (Parser_kind(p) == TOK_RBRACE || Parser_kind(p) == TOK_EOF))
+      break;
+    unsigned errors = SourceMgr_getErrorCount(p->sm_);
+    Stmt *stmt;
+    if (!parseInBlock(p, place, &stmt))
+      continue;
     // It may complete those that wait, the innermost first.
     bool done = true;
     while (done && pendingCount(p) > base)
@@ -136,7 +271,8 @@ Stmt *Parser_parseCompound(Parser *p) {
     if (!done)
       continue;
     // `int;` leaves nothing without an error.
-    if (stmt ? stmt->hasError : SourceMgr_getErrorCount(p->sm_) != errors || !blockItem)
+    if (stmt ? stmt->hasError
+             : SourceMgr_getErrorCount(p->sm_) != errors || place != STMT_PLACE_ITEM)
       hasError = true;
     if (stmt)
       ParserStack_push(&p->stmtItems_, &stmt, sizeof(stmt));
@@ -161,7 +297,7 @@ void Parser_parseFunctionBody(Parser *p, Decl *fn, const DeclChunk *params) {
   Sema_startFunctionBody(p->sema_, &state, fn);
   Sema_enterBodyScope(p->sema_, params);
   ParserStmtContext outer = p->stmtContext_;
-  p->stmtContext_ = (ParserStmtContext){NULL, NULL};
+  p->stmtContext_ = (ParserStmtContext){NULL, NULL, NULL};
   Stmt *body = Parser_parseCompound(p);
   p->stmtContext_ = outer;
   Sema_popScope(p->sema_);

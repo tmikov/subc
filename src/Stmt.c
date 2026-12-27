@@ -23,6 +23,7 @@ static size_t payloadSize(StmtKind kind) {
   case STMT_IF:
     return sizeof(s->u.ifElse);
   case STMT_SWITCH:
+    return sizeof(s->u.switchOn);
   case STMT_WHILE:
   case STMT_DO:
     return sizeof(s->u.loop);
@@ -81,6 +82,8 @@ static bool partAt(const Stmt *s, size_t i, Stmt **part) {
     *part = i ? s->u.ifElse.otherwise : s->u.ifElse.then;
     return i < 2;
   case STMT_SWITCH:
+    *part = s->u.switchOn.body;
+    return i < 1;
   case STMT_WHILE:
   case STMT_DO:
     *part = s->u.loop.body;
@@ -127,6 +130,7 @@ static bool hasBadExpr(const Stmt *s) {
   case STMT_IF:
     return exprHasError(s->u.ifElse.cond);
   case STMT_SWITCH:
+    return exprHasError(s->u.switchOn.cond);
   case STMT_WHILE:
   case STMT_DO:
     return exprHasError(s->u.loop.cond);

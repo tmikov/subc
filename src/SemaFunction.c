@@ -208,6 +208,8 @@ void Sema_startFunctionBody(Sema *s, FunctionState *f, Decl *fn) {
 void Sema_finishFunctionBody(Sema *s, Stmt *body) {
   FunctionState *f = s->function;
   assert(f && "a body was started");
+  if (!Sema_finishLabels(s) && body)
+    body->hasError = true;
   f->hasError = !body || body->hasError;
   f->fn->u.function.body = body;
   Sema_leaveContext(s, f->around_);

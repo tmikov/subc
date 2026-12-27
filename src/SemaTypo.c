@@ -226,8 +226,13 @@ static bool inFunction(const Sema *s) {
 /// \param t The search.
 /// \param canBreak Whether `break` is one.
 /// \param canContinue Whether `continue` is one.
-static void considerStatementWords(TypoSearch *t, bool canBreak, bool canContinue) {
+/// \param canCase Whether `case` and `default` are.
+static void considerStatementWords(TypoSearch *t, bool canBreak, bool canContinue, bool canCase) {
   CONSIDER_KEYWORDS(t, s_statementKeywords);
+  if (canCase) {
+    consider(t, "case", NULL, NULL);
+    consider(t, "default", NULL, NULL);
+  }
   if (canBreak)
     consider(t, "break", NULL, NULL);
   if (canContinue)
@@ -266,7 +271,7 @@ bool Sema_correctIdentifier(
   if (inFunction(s) && !ctx->beforeRParen) {
     // They yield to a name as close.
     TypoSearch names = t;
-    considerStatementWords(&t, ctx->canBreak, ctx->canContinue);
+    considerStatementWords(&t, ctx->canBreak, ctx->canContinue, ctx->canCase);
     if (t.best == names.best)
       t = names;
   }
@@ -354,7 +359,7 @@ StatementNameFix Sema_correctStatementName(
   if (operators)
     CONSIDER_KEYWORDS(&t, s_exprKeywords);
   if (statements)
-    considerStatementWords(&t, ctx->canBreak, ctx->canContinue);
+    considerStatementWords(&t, ctx->canBreak, ctx->canContinue, ctx->canCase);
   TypoCorrection tc;
   if (!endSearch(&t, true, &tc)) {
     // As in Clang, no other place looks for a correction of it again.

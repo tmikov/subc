@@ -18,8 +18,6 @@ static Decl **chainOf(Ident *id, NameSpace ns) {
     return &id->ordinary;
   case NS_TAG:
     return &id->tag;
-  case NS_LABEL:
-    return &id->label;
   }
   assert(false && "unknown name space");
   return &id->ordinary;
@@ -137,8 +135,6 @@ Decl *Scope_lookup(const Ident *id, NameSpace ns) {
     return id->ordinary;
   case NS_TAG:
     return id->tag;
-  case NS_LABEL:
-    return id->label;
   }
   assert(false && "unknown name space");
   return NULL;

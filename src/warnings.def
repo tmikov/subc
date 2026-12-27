@@ -360,6 +360,10 @@ WARNING_KIND(WARN_SHIFT_NEGATIVE_VALUE, WARNING)
 /// before the beginning of the array`.
 WARNING_KIND(WARN_ARRAY_BOUNDS, WARNING)
 
+/// `label at end of compound statement is a C23 extension` and `label followed by a declaration is
+/// a C23 extension`.
+WARNING_KIND(WARN_C23_FREE_LABEL, EXT_WARN)
+
 /// `use of an empty initializer is a C23 extension`.
 WARNING_KIND(WARN_C23_EMPTY_INITIALIZER, EXTENSION)
 /// `use of GNU array range extension`.

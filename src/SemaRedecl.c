@@ -750,9 +750,7 @@ bool Sema_declare(Sema *s, Decl *d) {
     assert(d->kind == DECL_PARAM && "only parameters are declared in a prototype");
     declareParam(s, d);
     return true;
-  case SCOPE_FUNCTION:
-    break;
   }
-  assert(false && "labels are not parsed yet");
+  assert(false && "unknown kind of scope");
   return true;
 }
