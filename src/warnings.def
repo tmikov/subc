@@ -328,6 +328,8 @@ WARNING_KIND(WARN_INT_TO_POINTER_CAST, WARNING)
 WARNING_KIND(WARN_UNREACHABLE_GENERIC_ASSOC, WARNING)
 /// `expression with side effects has no effect in an unevaluated context`.
 WARNING_KIND(WARN_UNEVALUATED_EXPRESSION, WARNING)
+/// `sizeof on array function parameter will return size of 'int *' instead of 'int[3]'`.
+WARNING_KIND(WARN_SIZEOF_ARRAY_PARAM, WARNING)
 /// `sizeof on pointer operation will return size of 'int *' instead of 'int[3]'`.
 WARNING_KIND(WARN_SIZEOF_ARRAY_DECAY, WARNING)
 /// `implicit conversion from 'int' to 'char' changes value from 300 to 44`.

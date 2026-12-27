@@ -4,6 +4,8 @@
 
 #include "SemaExprInternal.h"
 
+#include "StringBuffer.h"
+
 /// \param s The state.
 /// \return the type of `sizeof`: the target's size_t, without its typedef, as in Clang.
 static QualType sizeType(Sema *s) {
@@ -59,6 +61,36 @@ static bool checkTraitOperand(Sema *s, Keyword spelling, SMLoc loc, QualType t) 
   return true;
 }
 
+/// The operand of `sizeof` is a parameter written as an array, which is a pointer (C11 6.7.6.3p7):
+/// Clang's `sizeof on array function parameter will return size of 'int *' instead of 'int[3]'`,
+/// with the note `declared here`.
+///
+/// \param s The state.
+/// \param operand The operand of `sizeof`.
+static void warnSizeofArrayParam(Sema *s, const Expr *operand) {
+  const Expr *e = Expr_ignoreParensAndSelections(operand);
+  if (e->kind != EXPR_DECL_REF || e->u.declRef.decl->kind != DECL_PARAM)
+    return;
+  const Decl *param = e->u.declRef.decl;
+  QualType written = param->u.param.writtenType;
+  if (QualType_kind(written) != TY_ARRAY)
+    return;
+  // For Clang an `_Atomic` in the brackets says nothing.
+  unsigned quals = QualType_quals(param->type);
+  QualType pointer = QualType_kind(param->type) == TY_ATOMIC
+      ? QualType_withQuals(AtomicType_valueAsWritten(param->type), quals)
+      : param->type;
+  StringBuffer text;
+  StringBuffer_init(&text);
+  StringBuffer_append(&text, "sizeof on array function parameter will return size of ");
+  QualType_printQuoted(pointer, &text);
+  StringBuffer_append(&text, " instead of ");
+  QualType_printQuotedParam(written, quals, param->u.param.bracketStatic, &text);
+  SourceMgr_reportWarning(s->sm, Sema_exprLoc(operand), WARN_SIZEOF_ARRAY_PARAM, "%s", text.data);
+  SourceMgr_reportNote(s->sm, param->nameRange.start, "declared here");
+  StringBuffer_done(&text);
+}
+
 /// Clang's warnOnSizeofOnArrayDecay(): the operand of `sizeof` is a binary operator one of whose
 /// operands is an array decayed to the pointer that is the operator's type: `sizeof on pointer
 /// operation will return size of 'int *' instead of 'int[3]'`, at the operator.
@@ -66,7 +98,7 @@ static bool checkTraitOperand(Sema *s, Keyword spelling, SMLoc loc, QualType t) 
 /// \param s The state.
 /// \param operand The operand of `sizeof`.
 static void warnSizeofArrayDecay(Sema *s, const Expr *operand) {
-  const Expr *e = Expr_ignoreParens(operand);
+  const Expr *e = Expr_ignoreParensAndSelections(operand);
   if (e->kind != EXPR_BINARY)
     return;
   const Expr *sides[2] = {e->u.binary.lhs, e->u.binary.rhs};
@@ -199,7 +231,9 @@ Expr *Sema_actOnTraitExpr(Sema *s, Keyword spelling, SMLoc kwLoc, Expr *operand)
     Sema_warnUnevaluatedSideEffects(s, operand, Sema_exprLoc(operand));
   if (!checkTraitOperand(s, spelling, operand->range.start, operand->type))
     return NULL;
-  if (spelling == KW_sizeof)
+  if (spelling == KW_sizeof) {
+    warnSizeofArrayParam(s, operand);
     warnSizeofArrayDecay(s, operand);
+  }
   return traitOfExpr(s, spelling, kwLoc, operand);
 }
