@@ -518,7 +518,7 @@ static Expr *finishTraitExpr(
     EvalContext around,
     size_t mark) {
   Sema_leaveContext(p->sema_, around);
-  bool runs = spelling == KW_sizeof && operand && Sema_isVariableArray(operand->type);
+  bool runs = spelling == KW_sizeof && operand && QualType_isVariableArray(operand->type);
   Expr *e = Sema_actOnTraitExpr(p->sema_, spelling, loc, operand);
   Sema_finishOperand(p->sema_, mark, runs ? OPERAND_RUN : OPERAND_RUN_NONE);
   return e;

@@ -207,6 +207,7 @@ static const Type *makeArray(
   probe.u.array.boundOrigin = boundOrigin;
   probe.u.array.elemAlignLeftOut = elemAlignLeftOut;
   probe.variablyModified = bound == ARRAY_BOUND_VARIABLE || QualType_isVariablyModified(elem);
+  probe.variableArray = bound == ARRAY_BOUND_VARIABLE || QualType_isVariableArray(elem);
   probe.error = worseError(bound == ARRAY_BOUND_ERROR ? TYPE_ERROR_WRITTEN : TYPE_ERROR_NONE, elem);
 
   if (ArrayBound_hasOrigin(bound) && !boundOrigin) {
@@ -214,6 +215,7 @@ static const Type *makeArray(
     // the same element is itself. Its canonical form, if it is not canonical, is a form of it.
     Type *t = newType(tt, TY_ARRAY);
     t->variablyModified = probe.variablyModified;
+    t->variableArray = probe.variableArray;
     t->error = probe.error;
     t->u.array = probe.u.array;
     t->u.array.boundOrigin = t;
@@ -772,6 +774,10 @@ unsigned QualType_quals(QualType t) {
 
 bool QualType_isVariablyModified(QualType t) {
   return QualType_canonBase(t)->variablyModified;
+}
+
+bool QualType_isVariableArray(QualType t) {
+  return QualType_canonBase(t)->variableArray;
 }
 
 bool QualType_hasError(QualType t) {

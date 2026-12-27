@@ -419,12 +419,3 @@ bool Sema_isVariablyModified(QualType type) {
   }
   return true;
 }
-
-bool Sema_isVariableArray(QualType type) {
-  while (QualType_kind(type) == TY_ARRAY) {
-    if (ArrayType_bound(type) == ARRAY_BOUND_VARIABLE)
-      return true;
-    type = ArrayType_element(type);
-  }
-  return false;
-}

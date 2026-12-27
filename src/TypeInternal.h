@@ -26,6 +26,9 @@ typedef struct Type {
   /// Of a pointer, array or atomic type, whether it is variably modified (see
   /// QualType_isVariablyModified()); false for the others.
   bool variablyModified;
+  /// Of an array type, whether it is one of variable length, or of such arrays (see
+  /// QualType_isVariableArray()); false for the others.
+  bool variableArray;
   /// The error in it: TYPE_ERROR_WRITTEN for an ARRAY_BOUND_ERROR array, that of the mark for a
   /// type made by TypeTable_withError(), and for any other the strongest of what it is made of.
   TypeError error;

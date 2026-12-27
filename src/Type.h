@@ -906,6 +906,11 @@ bool QualType_isTooLarge(QualType t);
 bool QualType_isVariablyModified(QualType t);
 
 /// \param t A type.
+/// \return whether it is an array of variable length, or an array of such arrays (C11 6.7.6.2p4).
+///   Known when the type is made, as QualType_isVariablyModified() is.
+bool QualType_isVariableArray(QualType t);
+
+/// \param t A type.
 /// \return whether an error leaves something of it unknown: it is an array whose bound has an error
 ///   (ARRAY_BOUND_ERROR), a type made so by TypeTable_withError(), or made of one: a pointer to it,
 ///   an array of it, its atomic type, a function with a prototype that returns it or has a

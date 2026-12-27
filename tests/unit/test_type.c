@@ -1103,8 +1103,9 @@ static void testTwoTables(void) {
   TypeFixture_done(&b);
 }
 
-/// Which types are variably modified, through sugar, qualifiers and alignments; and a chain of
-/// pointers so long that a walk of it for each of its types does not end.
+/// Which types are variably modified, and which are arrays of variable length, through sugar,
+/// qualifiers and alignments; and chains of pointers and of arrays so long that a walk of one for
+/// each of its types does not end.
 static void testVariablyModified(void) {
   TypeFixture f;
   TypeFixture_init(&f, "x86_64-linux-gnu");
@@ -1116,13 +1117,19 @@ static void testVariablyModified(void) {
   const QualType leaves[] = {vla, sugar, aligned, QualType_withQuals(vla, QUAL_CONST)};
   for (size_t i = 0; i < sizeof(leaves) / sizeof(leaves[0]); ++i) {
     TEST_ASSERT(QualType_isVariablyModified(leaves[i]), "a VLA is variably modified");
+    TEST_ASSERT(QualType_isVariableArray(leaves[i]), "and an array of variable length");
+    QualType outer = TypeTable_array(&f.tt, leaves[i], ARRAY_BOUND_CONSTANT, 3, NULL);
+    TEST_ASSERT(QualType_isVariableArray(outer), "an array of them is one too");
+    TEST_ASSERT(QualType_isVariableArray(QualType_canonical(outer)), "its canonical form");
     QualType p = TypeTable_pointer(&f.tt, leaves[i]);
     TEST_ASSERT(QualType_isVariablyModified(p), "a pointer to a VLA");
+    TEST_ASSERT(!QualType_isVariableArray(p), "which is no array of variable length");
     TEST_ASSERT(QualType_isVariablyModified(QualType_canonical(p)), "its canonical form");
     TEST_ASSERT(
         QualType_isVariablyModified(QualType_withQuals(p, QUAL_CONST)), "its qualified form");
     QualType a = TypeTable_array(&f.tt, p, ARRAY_BOUND_CONSTANT, 3, NULL);
     TEST_ASSERT(QualType_isVariablyModified(a), "an array of pointers to a VLA");
+    TEST_ASSERT(!QualType_isVariableArray(a), "which is not of variable length");
     TEST_ASSERT(
         QualType_isVariablyModified(QualType_withQuals(a, QUAL_CONST)), "its qualified form");
     TEST_ASSERT(
@@ -1134,17 +1141,21 @@ static void testVariablyModified(void) {
   for (size_t i = 0; i < sizeof(others) / sizeof(others[0]); ++i) {
     QualType a = TypeTable_array(&f.tt, intT, others[i], i == 0 ? 3 : 0, NULL);
     TEST_ASSERT(!QualType_isVariablyModified(a), "not an array of another bound");
+    TEST_ASSERT(!QualType_isVariableArray(a), "nor of variable length");
     TEST_ASSERT(!QualType_isVariablyModified(TypeTable_pointer(&f.tt, a)), "nor a pointer to it");
   }
 
-  QualType plain = intT, modified = vla;
+  QualType plain = intT, modified = vla, fixed = intT, variable = vla;
   bool ok = true;
   for (unsigned i = 0; i < 200000; ++i) {
     plain = TypeTable_pointer(&f.tt, plain);
     modified = TypeTable_pointer(&f.tt, modified);
     ok = ok && !QualType_isVariablyModified(plain) && QualType_isVariablyModified(modified);
+    fixed = TypeTable_array(&f.tt, fixed, ARRAY_BOUND_CONSTANT, 1, NULL);
+    variable = TypeTable_array(&f.tt, variable, ARRAY_BOUND_CONSTANT, 1, NULL);
+    ok = ok && !QualType_isVariableArray(fixed) && QualType_isVariableArray(variable);
   }
-  TEST_ASSERT(ok, "each type of two long chains");
+  TEST_ASSERT(ok, "each type of the long chains");
   TypeFixture_done(&f);
 }
 

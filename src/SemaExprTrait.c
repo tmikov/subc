@@ -193,7 +193,7 @@ Expr *Sema_actOnTraitExpr(Sema *s, Keyword spelling, SMLoc kwLoc, Expr *operand)
   }
   // Not of an operand that `sizeof` evaluates; Clang says nothing of it for `_Alignof` either, nor
   // of a member, whose declaration alone `_Alignof` looks at.
-  bool silent = Sema_isVariableArray(operand->type) ||
+  bool silent = QualType_isVariableArray(operand->type) ||
       (spelling != KW_sizeof && Expr_ignoreParensAndSelections(operand)->kind == EXPR_MEMBER);
   if (!Expr_hasFlag(operand, EXPR_FLAG_VALUE_UNKNOWN) && !silent)
     Sema_warnUnevaluatedSideEffects(s, operand, Sema_exprLoc(operand));

@@ -103,7 +103,7 @@ static QualType arrayType(Sema *s, Declarator *d, const DeclChunk *c, QualType e
     return TypeTable_declaredArray(tt, elem, ARRAY_BOUND_VARIABLE, 0, size);
   }
   Int128 n = ConstValue_int(&v);
-  if (Sema_isVariableArray(elem)) {
+  if (QualType_isVariableArray(elem)) {
     // An array of arrays of variable length is one itself (C11 6.7.6.2p4), and Clang does not check
     // the value of its bound. A value that is a size stays, for the compatibility of the type.
     Sema_setBoundRuns(s, c->u.array.bound);

@@ -549,7 +549,7 @@ typedef enum OperandRun {
   OPERAND_RUN_AROUND,
   /// It is. The operator is `sizeof`, the operand a type name of a variably modified type (see
   /// Sema_isVariablyModified()) or an expression of the type of an array of variable length (see
-  /// Sema_isVariableArray()), and the operator has no error; or it is `typeof`, the operand an
+  /// QualType_isVariableArray()), and the operator has no error; or it is `typeof`, the operand an
   /// expression of a variably modified type.
   OPERAND_RUN,
 } OperandRun;
@@ -569,11 +569,6 @@ void Sema_finishOperand(Sema *s, size_t mark, OperandRun run);
 /// \return whether it is variably modified as Clang has it: also a function that returns a variably
 ///   modified type.
 bool Sema_isVariablyModified(QualType type);
-
-/// \param type The type of the operand of a `sizeof`, an expression.
-/// \return whether the operand is evaluated: the type is that of an array of variable length, or of
-///   an array of such arrays.
-bool Sema_isVariableArray(QualType type);
 
 /// `sizeof` or `_Alignof` (any spelling) of an expression, with the type `size_t`, checked as
 /// Sema_actOnTraitType() checks the expression's type (SemaExprTrait.c). `_Alignof` so spelled is
