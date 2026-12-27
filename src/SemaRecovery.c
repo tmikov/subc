@@ -197,8 +197,9 @@ Expr *Sema_uncheckedCast(Sema *s, SMLoc lparenLoc, QualType type, Expr *operand)
 bool Sema_writtenTypeHasError(QualType t) {
   if (QualType_error(t) != TYPE_ERROR_NONE)
     return true;
+  QualType whole = t;
   // A type derived from a variable length array has no error in it but in one of those.
-  while (QualType_isVariablyModified(t)) {
+  while (QualType_isVariablyModified(t) && !QualType_boundsChecked(t)) {
     switch (QualType_kind(t)) {
     case TY_ARRAY:
       if (Expr_hasFlag(ArrayType_sizeExpr(t), EXPR_FLAG_HAS_ERROR))
@@ -221,6 +222,8 @@ bool Sema_writtenTypeHasError(QualType t) {
       return false;
     }
   }
+  if (QualType_isVariablyModified(whole))
+    QualType_setBoundsChecked(whole);
   return false;
 }
 

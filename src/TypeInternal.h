@@ -29,6 +29,9 @@ typedef struct Type {
   /// Of an array type, whether it is one of variable length, or of constant length of such (see
   /// QualType_isVariableArray()); false for the others.
   bool variableArray;
+  /// Of a canonical variably modified type, whether its bounds are known to have no error (see
+  /// QualType_setBoundsChecked()).
+  bool boundsChecked;
   /// The error in it: TYPE_ERROR_WRITTEN for an ARRAY_BOUND_ERROR array, that of the mark for a
   /// type made by TypeTable_withError(), and for any other the strongest of what it is made of.
   TypeError error;

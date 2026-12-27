@@ -908,11 +908,21 @@ bool QualType_isTooLarge(QualType t);
 
 /// \param t A type.
 /// \return whether it is variably modified (C11 6.7.6p3): a variable length array (also `[*]`), or
-/// a pointer to,
-///   an array of, a function that returns or the atomic type of a variably modified type. Known
-///   when the type is made: however long the chain of pointers and arrays, the question costs the
-///   same.
+///   a pointer to, an array of, a function that returns or the atomic type of a variably modified
+///   type. Known when the type is made: however long the chain of pointers and arrays, the question
+///   costs the same.
 bool QualType_isVariablyModified(QualType t);
+
+/// Remember that no bound in a variably modified type has an expression with an error, for whoever
+/// makes a type of it and asks again: a bound does not change once the type is made.
+///
+/// \param t The type.
+void QualType_setBoundsChecked(QualType t);
+
+/// \param t A type.
+/// \return whether QualType_setBoundsChecked() was called for it, under any name and with any
+///   qualifiers.
+bool QualType_boundsChecked(QualType t);
 
 /// \param t A type.
 /// \return whether it is an array of variable length, or an array of constant length of such arrays

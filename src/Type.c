@@ -788,6 +788,14 @@ bool QualType_isVariablyModified(QualType t) {
   return QualType_canonBase(t)->variablyModified;
 }
 
+void QualType_setBoundsChecked(QualType t) {
+  ((Type *)QualType_canonBase(t))->boundsChecked = true;
+}
+
+bool QualType_boundsChecked(QualType t) {
+  return QualType_canonBase(t)->boundsChecked;
+}
+
 bool QualType_isVariableArray(QualType t) {
   return QualType_canonBase(t)->variableArray;
 }

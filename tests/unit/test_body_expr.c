@@ -167,6 +167,32 @@ static void testMany(void) {
   TEST_PASS();
 }
 
+/// 20,000 typedef names, each of an array of variable length of the one before: whether a bound
+/// in them has an error is looked for once in each type, not at each declaration in all below it.
+static void testManyVariable(void) {
+  enum { COUNT = 20000 };
+  StringBuffer src;
+  StringBuffer_init(&src);
+  StringBuffer_append(&src, "void f(int n) {\ntypedef int T0[n];\n");
+  for (int k = 1; k < COUNT; ++k)
+    StringBuffer_appendSprintf(&src, "typedef T%d T%d[n];\n", k - 1, k);
+  StringBuffer_append(&src, "}\n");
+  ParserFixture f;
+  Bodies b;
+  start(&f, &b, src.data, NULL);
+  ParserFixture_parse(&f);
+  ParserFixture_expectDiags(&f, "");
+  TypeTable *tt = f.sema.types;
+  QualType row = TypeTable_array(tt, TypeTable_builtin(tt, TY_INT), ARRAY_BOUND_VARIABLE, 0, NULL);
+  TEST_ASSERT(!QualType_boundsChecked(row), "a new type");
+  TEST_ASSERT(!Sema_writtenTypeHasError(row) && QualType_boundsChecked(row), "looked at");
+  QualType above = TypeTable_pointer(tt, row);
+  TEST_ASSERT(!QualType_boundsChecked(above), "not what is made of it");
+  ParserFixture_done(&f);
+  StringBuffer_done(&src);
+  TEST_PASS();
+}
+
 /// A warning about the value of a GNU range waits for each element, as Clang gives it.
 static void testRange(void) {
   enum { COUNT = 100 };
@@ -473,6 +499,7 @@ int test_body_expr_main(void) {
   testWaiting();
   testErrorLimit();
   testMany();
+  testManyVariable();
   testRange();
   testNestedBounds();
   testUses();
