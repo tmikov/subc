@@ -79,12 +79,14 @@ bool Parser_isDeclarationSpecifier(Parser *p, const CToken *tok) {
   }
 }
 
-/// \param kind A token kind.
-/// \return whether a token of that kind can follow the name in a declarator (Clang's
+/// \param tok A token.
+/// \return whether it can follow the name in a declarator (Clang's
 ///   isValidAfterIdentifierInDeclarator()): an identifier followed by one is taken as the name
 ///   being declared, with an implicit `int`, rather than as a type name that is not declared.
-static bool isValidAfterIdentifierInDeclarator(int kind) {
-  switch (kind) {
+static bool isValidAfterIdentifierInDeclarator(const CToken *tok) {
+  switch (tok->kind) {
+  case CTOK_KEYWORD:
+    return tok->u.ident->canonical == KW___asm__;
   case TOK_LBRACKET:
   case TOK_LPAREN:
   case TOK_RPAREN:
@@ -143,11 +145,9 @@ static COMPILER_NEVER_INLINE void parseAlignAs(Parser *p, DeclSpec *ds) {
     if (!e)
       Parser_skipUntil(p, TOK_RPAREN, 0, PARSER_SKIP_STOP_AT_SEMI | PARSER_SKIP_STOP_BEFORE_MATCH);
   }
-  if (!e && !typeAlign) {
-    Parser_closeBracket(p, &br);
-    return;
-  }
   Parser_closeBracket(p, &br);
+  if (!e && !typeAlign)
+    return;
   range.end = p->prevEnd_;
   Sema_declSpecAlignAs(p->sema_, ds, e, isType, typeAlign, range);
 }
@@ -330,8 +330,7 @@ void Parser_parseDeclarationSpecifiers(Parser *p, DeclSpec *ds, DeclaratorContex
       Sema_declSpecType(p->sema_, ds, TST_TYPENAME, td->type, range);
       continue;
     }
-    if (context != DECLARATOR_TYPE_NAME &&
-        isValidAfterIdentifierInDeclarator(Parser_peekNext(p)->kind))
+    if (context != DECLARATOR_TYPE_NAME && isValidAfterIdentifierInDeclarator(Parser_peekNext(p)))
       return;
     Parser_consume(p);
     SourceMgr_reportError(p->sm_, range.start, "unknown type name '%s'", id->name->str.data);
@@ -505,9 +504,29 @@ static void parseIdentifierList(Parser *p, DeclChunk *c) {
   ParserStack_truncate(&p->params_, base, sizeof(Ident *));
 }
 
+/// Parse the default argument of a parameter, which C++ has, the current token being its `=`, as
+/// Clang does: the expression, and if anything is left of it, `C does not support default
+/// arguments`. The parameter is invalid from there on, and with it the function. In the declarator
+/// of a member Clang keeps the tokens for later, and never says anything; subc has no such
+/// exception.
+///
+/// \param p The parser.
+/// \param param The parameter.
+static COMPILER_NEVER_INLINE void parseDefaultArgument(Parser *p, Decl *param) {
+  SMLoc equalLoc = Parser_consume(p).start;
+  UndeclaredMark open = Sema_openUndeclared(p->sema_);
+  if (Sema_closeUndeclared(p->sema_, open, Parser_parseAssignmentExpression(p))) {
+    SourceMgr_reportError(p->sm_, equalLoc, "C does not support default arguments");
+  } else {
+    Parser_skipUntil(
+        p, TOK_COMMA, TOK_RPAREN, PARSER_SKIP_STOP_AT_SEMI | PARSER_SKIP_STOP_BEFORE_MATCH);
+  }
+  param->invalid = true;
+}
+
 /// Parse a parameter declaration (C11 6.7.6.3), with GNU attributes after its declarator, and
 /// declare it in the prototype scope. Nothing at all where a parameter should be is Clang's
-/// `expected parameter declarator`.
+/// `expected parameter declarator`. A default argument is an error (see parseDefaultArgument()).
 ///
 /// \param p The parser.
 /// \param firstAttrs Attributes written before it, after the `(` of the parameters (see
@@ -529,6 +548,8 @@ static Decl *parseParameter(Parser *p, AttrList *firstAttrs) {
     SourceMgr_reportError(p->sm_, ds.range.start, "expected parameter declarator");
   } else {
     param = Sema_actOnParam(p->sema_, &ds, &d);
+    if (Parser_kind(p) == TOK_EQ)
+      parseDefaultArgument(p, param);
   }
   Parser_popChunks(p, base);
   return param;

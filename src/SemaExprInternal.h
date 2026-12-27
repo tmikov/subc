@@ -792,7 +792,7 @@ bool Sema_hasUnchecked(Expr *const *items, unsigned count);
 ///
 /// \param s The state.
 /// \param callee The callee.
-/// \param args The arguments, copied.
+/// \param args The arguments, in the compilation's arena; the node has them.
 /// \param count Their number.
 /// \param rparen The `)`.
 /// \return the node, or NULL after an error.

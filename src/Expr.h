@@ -17,8 +17,9 @@
 /// and three marks (EXPR_ERROR_MARKS in Expr::flags) say of every node above what depends on it:
 /// its type, so that the operators over it are not checked (EXPR_FLAG_UNCHECKED), its value, so
 /// that it is no constant and nobody says so (EXPR_FLAG_VALUE_UNKNOWN), or maybe neither
-/// (EXPR_FLAG_HAS_ERROR). Whatever reads the value of a tree must ask for them first. An error of
-/// which nothing is left makes no node: sema returns NULL (see SemaExpr.h).
+/// (EXPR_FLAG_HAS_ERROR). Whatever reads the value of a tree must ask for the first two first; the
+/// third alone changes nothing of the value. An error of which nothing is left makes no node: sema
+/// returns NULL (see SemaExpr.h).
 
 #include "BumpAlloc.h"
 #include "ConstValue.h"

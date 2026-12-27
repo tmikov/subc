@@ -353,7 +353,7 @@ Expr *Sema_actOnCompoundLiteral(Sema *s, SMLoc lparen, QualType type, InitList *
 /// another type, `... with non-constant array of type 'U'` for one with an error in it that may
 /// have side effects; anything else `array initializer must be an initializer list` (`... or string
 /// literal` for a character element, `... or wide string literal` for one compatible with a wide
-/// character type).
+/// character type and without qualifiers).
 ///
 /// \param s The state.
 /// \param decl The object, of array type; completed.
@@ -425,7 +425,7 @@ static Init *arrayInitializer(Sema *s, Decl *decl, Expr *init) {
   if (!error) {
     QualType elem = ArrayType_element(type);
     error = isCharType(elem) ? "array initializer must be an initializer list or string literal"
-        : isWideCharCompatible(s, elem)
+        : !QualType_quals(elem) && isWideCharCompatible(s, elem)
         ? "array initializer must be an initializer list or wide string literal"
         : "array initializer must be an initializer list";
   }

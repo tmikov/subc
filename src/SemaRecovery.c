@@ -180,7 +180,7 @@ Expr *Sema_uncheckedCall(Sema *s, Expr *callee, Expr **args, unsigned count, SMR
   Expr *e =
       Expr_create(s->alloc, EXPR_CALL, TypeTable_unknown(s->types), range, callee->range.start);
   e->u.call.callee = callee;
-  e->u.call.args = copyExprs(s, args, count);
+  e->u.call.args = args;
   e->u.call.argCount = count;
   return Sema_finishExpr(e);
 }

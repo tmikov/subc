@@ -182,8 +182,8 @@ static void reportNotEvaluable(Evaluation *ev, const Expr *e) {
 ConstStatus Sema_checkConstant(Sema *s, Expr *e, ConstContext ctx, ConstValue *out) {
   bool bound = ctx == CONST_ARRAY_SIZE_FILE || ctx == CONST_ARRAY_SIZE_FIELD;
   // As Clang, the size of an array is the value read from an lvalue, whose type may be known where
-  // the lvalue is not checked.
-  bool read = bound && e->category == VALUE_LVALUE;
+  // the lvalue is not checked. An array is not read.
+  bool read = bound && e->category == VALUE_LVALUE && QualType_kind(e->type) != TY_ARRAY;
   QualType type = read ? QualType_unqualified(e->type) : e->type;
   bool checked = read ? !Sema_typeHasError(type) : !Expr_isUnchecked(e);
   // Its error was reported; a bound's type is checked if it is known.

@@ -10,7 +10,8 @@
 /// An expression, maybe one with an error in it (EXPR_ERROR_MARKS): the parse goes on as after any
 /// other, a missing bracket is reported, a declaration is initialized. NULL, nothing: the error was
 /// reported, and whoever asked for the expression skips to where Clang goes on, its own closing
-/// bracket, a comma or the end of the declaration, and reports no missing bracket. No state of the
+/// bracket, a comma or the end of the declaration. Most report no missing bracket then; a
+/// subscript, a brace-enclosed list, `_Alignas` and an attribute do, as in Clang. No state of the
 /// parser says that an expression failed. Two deviations: where Clang then gives up the rest of the
 /// file (nothing is left inside a bracket that stays open), the parse goes on with the next
 /// declaration; and an undeclared identifier is reported where it stands.
