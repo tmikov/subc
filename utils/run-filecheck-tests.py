@@ -10,13 +10,16 @@ import os
 import sys
 import re
 import shlex
+import signal
 import subprocess
 import tempfile
+import threading
 import time
 import argparse
 import platform
 from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor, as_completed
+from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import List, Dict, Optional, Tuple
 
@@ -53,6 +56,84 @@ class TestResult:
     was_xfailed: bool = False
     was_skipped: bool = False
     skip_reason: str = ""
+
+
+class RunningProcesses:
+    """The processes of the RUN lines that run now, so that all of them can be stopped.
+
+    Each RUN line has a process group of its own: its shell, and what the shell starts. To kill
+    the shell alone would leave a compiler that does not end running for ever.
+    """
+
+    def __init__(self):
+        self.lock_ = threading.Lock()  # guards the fields below
+        self.running_ = set()  # the shells, each the leader of its group
+        self.stopped_ = False  # whether nothing may be started any more
+
+    def run(self, cmd: str, env: Dict[str, str], timeout: float) -> subprocess.CompletedProcess:
+        """Run cmd in a shell in the environment env and return its status and output.
+
+        If it takes more than timeout seconds, or anything else goes wrong, the whole group is
+        killed and the exception raised (subprocess.TimeoutExpired, KeyboardInterrupt)."""
+        with self.lock_:
+            if self.stopped_:
+                raise RuntimeError("the runner is ending")
+        # A session of its own, which is a group too. Nothing in it can wait for the terminal,
+        # nor does Ctrl-C there reach it.
+        proc = subprocess.Popen(
+            cmd,
+            shell=True,
+            executable='/bin/bash',  # Ensure we use bash for pipefail
+            env=env,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            start_new_session=True
+        )
+        try:
+            with self.lock_:
+                self.running_.add(proc)
+                if self.stopped_:  # since the shell was started
+                    self.kill_group_(proc)
+            stdout, stderr = proc.communicate(timeout=timeout)
+            return subprocess.CompletedProcess(cmd, proc.returncode, stdout, stderr)
+        except BaseException:
+            self.kill_group_(proc)
+            proc.stdout.close()
+            proc.stderr.close()
+            proc.wait()
+            raise
+        finally:
+            with self.lock_:
+                self.running_.discard(proc)
+
+    def stop(self):
+        """Kill all that runs, and let nothing start from now on."""
+        with self.lock_:
+            self.stopped_ = True
+            for proc in self.running_:
+                self.kill_group_(proc)
+
+    @contextmanager
+    def stopped_on_error(self):
+        """A context that calls stop() if it is left by an exception. Inside the context of an
+        executor, it lets the executor's threads end."""
+        try:
+            yield
+        except BaseException:
+            self.stop()
+            raise
+
+    @staticmethod
+    def kill_group_(proc: subprocess.Popen):
+        """Kill the group of a shell, unless the shell has ended and been waited for: its process
+        id may be another's by now."""
+        if proc.returncode is None:
+            try:
+                os.killpg(proc.pid, signal.SIGKILL)
+            except (ProcessLookupError, PermissionError):
+                # All of it has ended (macOS: "not permitted" for a group of ended processes).
+                pass
 
 
 class FileCheckTest:
@@ -126,9 +207,10 @@ class FileCheckTest:
 
         return False
 
-    def execute(self, substitutions: Dict[str, str], env: Dict[str, str],
-                verbose: bool = False) -> TestResult:
-        """Run the test in the environment env and return TestResult"""
+    def execute(self, processes: RunningProcesses, substitutions: Dict[str, str],
+                env: Dict[str, str], timeout: float, verbose: bool = False) -> TestResult:
+        """Run the test through processes in the environment env, each RUN line for at most
+        timeout seconds, and return TestResult"""
         if not self.run_lines:
             return TestResult(
                 test=self,
@@ -167,15 +249,7 @@ class FileCheckTest:
                     # This ensures that if any command in a pipe fails, the whole pipeline fails
                     full_cmd = f"set -o pipefail; {cmd}"
 
-                    result = subprocess.run(
-                        full_cmd,
-                        shell=True,
-                        executable='/bin/bash',  # Ensure we use bash for pipefail
-                        env=env,
-                        capture_output=True,
-                        text=True,
-                        timeout=30  # 30 second timeout per test
-                    )
+                    result = processes.run(full_cmd, env, timeout)
 
                     # The shell handles '!' for expecting failure, so we just check the final exit code
                     if result.returncode != 0:
@@ -195,7 +269,7 @@ class FileCheckTest:
                     return TestResult(
                         test=self,
                         passed=False,
-                        output="Test timed out after 30 seconds",
+                        output=f"Test timed out after {timeout:g} seconds",
                         elapsed_time=time.time() - start_time
                     )
                 except Exception as e:
@@ -254,8 +328,9 @@ def discover_tests(root_path: Path, filter_pattern: Optional[str] = None) -> Lis
     return tests
 
 
-def run_test_wrapper(test: FileCheckTest, substitutions: Dict[str, str], env: Dict[str, str],
-                    available_features: set, verbose: bool) -> TestResult:
+def run_test_wrapper(test: FileCheckTest, processes: RunningProcesses,
+                     substitutions: Dict[str, str], env: Dict[str, str],
+                     available_features: set, timeout: float, verbose: bool) -> TestResult:
     """Wrapper function for running a single test with all checks"""
     # Check if test should be skipped
     should_run, skip_reason = test.should_run(available_features)
@@ -270,7 +345,7 @@ def run_test_wrapper(test: FileCheckTest, substitutions: Dict[str, str], env: Di
         )
 
     # Run the test
-    result = test.execute(substitutions, env, verbose)
+    result = test.execute(processes, substitutions, env, timeout, verbose)
 
     # Check if test was expected to fail
     if test.is_expected_to_fail():
@@ -282,12 +357,13 @@ def run_test_wrapper(test: FileCheckTest, substitutions: Dict[str, str], env: Di
 
 
 def run_tests(tests: List[FileCheckTest], parallelism: int, substitutions: Dict[str, str],
-              env: Dict[str, str], available_features: set, verbose: bool = False,
-              show_progress: bool = True) -> List[TestResult]:
-    """Execute tests with specified parallelism"""
+              env: Dict[str, str], available_features: set, timeout: float,
+              verbose: bool = False, show_progress: bool = True) -> List[TestResult]:
+    """Execute tests with specified parallelism, each RUN line for at most timeout seconds"""
     results = []
     total = len(tests)
     completed = 0
+    processes = RunningProcesses()
 
     # Check for parallel override from environment
     env_parallel = os.environ.get('FILECHECK_PARALLEL')
@@ -305,16 +381,18 @@ def run_tests(tests: List[FileCheckTest], parallelism: int, substitutions: Dict[
                 bar = '=' * progress + '-' * (50 - progress)
                 print(f'\r[{bar}] {i+1}/{total} {test.relative_path}', end='', flush=True)
 
-            result = run_test_wrapper(test, substitutions, env, available_features, verbose)
+            result = run_test_wrapper(test, processes, substitutions, env,
+                                      available_features, timeout, verbose)
             results.append(result)
             completed += 1
     else:
         # Parallel execution
-        with ThreadPoolExecutor(max_workers=parallelism) as executor:
+        with ThreadPoolExecutor(max_workers=parallelism) as executor, \
+                processes.stopped_on_error():
             # Submit all tests
             future_to_test = {
-                executor.submit(run_test_wrapper, test, substitutions, env,
-                               available_features, verbose): test
+                executor.submit(run_test_wrapper, test, processes, substitutions, env,
+                                available_features, timeout, verbose): test
                 for test in tests
             }
 
@@ -434,6 +512,26 @@ def report_results(results: List[TestResult], verbose: bool = False,
     return 0
 
 
+# The signals that ask the runner to end
+ENDING_SIGNALS = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
+
+
+class Interrupted(KeyboardInterrupt):
+    """A signal asked the runner to end"""
+
+    def __init__(self, signum: int):
+        super().__init__()
+        self.signum = signum
+
+
+def raise_interrupted(signum: int, _frame):
+    """Handle a signal: raise Interrupted, once; the signals after it are ignored while the
+    processes of the tests are stopped"""
+    for sig in ENDING_SIGNALS:
+        signal.signal(sig, signal.SIG_IGN)
+    raise Interrupted(signum)
+
+
 def main():
     parser = argparse.ArgumentParser(
         description='Run FileCheck-style compiler tests',
@@ -469,6 +567,13 @@ def main():
         '--time',
         action='store_true',
         help='Show execution time for each test'
+    )
+    parser.add_argument(
+        '--timeout',
+        type=float,
+        default=30,
+        metavar='SECONDS',
+        help='Time limit of each RUN line (default: 30)'
     )
     parser.add_argument(
         '--build-dir',
@@ -525,16 +630,25 @@ def main():
     if sys.platform == 'darwin':
         available_features.add('macos')
 
-    # Run tests
-    results = run_tests(
-        tests,
-        args.parallel,
-        substitutions,
-        test_environment(args.source_dir),
-        available_features,
-        verbose=args.verbose,
-        show_progress=not args.no_progress and not args.verbose
-    )
+    # Run tests. What would end the runner must end the processes of the tests too, which the
+    # signals of the terminal do not reach.
+    for sig in ENDING_SIGNALS:
+        if signal.getsignal(sig) != signal.SIG_IGN:  # as under nohup
+            signal.signal(sig, raise_interrupted)
+    try:
+        results = run_tests(
+            tests,
+            args.parallel,
+            substitutions,
+            test_environment(args.source_dir),
+            available_features,
+            args.timeout,
+            verbose=args.verbose,
+            show_progress=not args.no_progress and not args.verbose
+        )
+    except Interrupted as e:
+        print(f"\nInterrupted by {signal.Signals(e.signum).name}", file=sys.stderr)
+        return 128 + e.signum
 
     # Report results
     exit_code = report_results(

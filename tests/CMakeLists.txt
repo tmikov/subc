@@ -44,6 +44,17 @@ if(EXISTS ${PROJECT_SOURCE_DIR}/tests/filecheck)
     endforeach()
 endif()
 
+# The tests of utils/run-filecheck-tests.py, on tests of their own
+if(EXISTS ${PROJECT_SOURCE_DIR}/tests/runner/test_filecheck_runner.py)
+    find_package(Python3 3.8 REQUIRED COMPONENTS Interpreter)
+    add_test(
+        NAME filecheck_runner_script
+        COMMAND ${Python3_EXECUTABLE} -B
+                ${PROJECT_SOURCE_DIR}/tests/runner/test_filecheck_runner.py
+    )
+    set_tests_properties(filecheck_runner_script PROPERTIES TIMEOUT 300)
+endif()
+
 # The tests of utils/sweep-system-headers.py, with fake compilers
 if(EXISTS ${PROJECT_SOURCE_DIR}/tests/sweep/test_sweep.py)
     find_package(Python3 3.8 REQUIRED COMPONENTS Interpreter)
