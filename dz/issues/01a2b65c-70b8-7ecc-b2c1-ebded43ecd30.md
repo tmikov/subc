@@ -32,3 +32,5 @@ In the 9614 generated inputs described in doc/superpowers/research/2026-12-26-re
     - In a function body (`-Xsubc-parse-bodies`), before a missing `;`: `i = und 1;` Clang: `expected ';' after expression`, then `use of undeclared identifier 'und'`; subc the reverse. At file scope (`int x = und 1;`) the two agree.
     - `int x = und + s.nope;`: Clang `no member named 'nope' in 'struct S'`, then `use of undeclared identifier 'und'`; subc the reverse. So for `und + (i = s)`.
     - `int x = arr ? nope : 1;`: Clang has the warning `address of array 'arr' will always evaluate to 'true'` twice, before the error and after it; subc once, after it. So for `2.5 ? nope : 1` (`implicit conversion from 'double' to '_Bool' changes value from 2.5 to true`).
+- 2026-12-27T18:02:53.353Z  Tzvetan Mikov <tmikov@gmail.com>  comment
+    The expression built again for the identifier also has its warnings again, or for the first time (01a2b851-9086, a): `i = _Alignof(int[arr[5]]) + nope;` has `array index 5 is past the end of the array` twice in Clang, never in subc.
