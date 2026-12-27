@@ -1,10 +1,10 @@
 /// \file SemaDecl.c
 /// The declarations that declarators make at file scope and in prototypes (Clang's
 /// HandleDeclarator() and ActOnParamDeclarator()): the constraints C11 puts on the specifiers of
-/// each kind of declaration, checked and repaired as Clang 18 does and in its order; the checks
-/// of a function definition's parameters, an initializer's errors (the initializers themselves
-/// are SemaInit.c's), declarations without a declarator, and the tentative definitions left at
-/// the end of the translation unit.
+/// each kind of declaration, checked and repaired as Clang 18 does and in its order, an
+/// initializer's errors (the initializers themselves are SemaInit.c's), declarations without a
+/// declarator, and the tentative definitions left at the end of the translation unit. The checks of
+/// `main` and of a function definition's parameters are SemaFunction.c's.
 
 #include "SemaExprInternal.h"
 #include "SemaTagInternal.h"
@@ -192,105 +192,6 @@ static void checkVarSpecifiers(Sema *s, DeclSpec *ds, Declarator *d, QualType *t
   }
 }
 
-/// \param t The type of a parameter of `main` after the first.
-/// \return whether it is what Clang's CheckMain() takes there: `char **` with any qualifiers at
-///   the top, or with `const` alone at any of the three levels.
-static bool isMainArrayType(QualType t) {
-  QualType outer = QualType_canonical(t);
-  if (QualType_kind(outer) != TY_POINTER)
-    return false;
-  QualType middle = QualType_canonical(PointerType_pointee(outer));
-  if (QualType_kind(middle) != TY_POINTER)
-    return false;
-  QualType inner = QualType_canonical(PointerType_pointee(middle));
-  if (QualType_kind(inner) != TY_CHAR)
-    return false;
-  unsigned innerQuals = QualType_quals(middle) | QualType_quals(inner);
-  if (!innerQuals)
-    return true;
-  return ((innerQuals | QualType_quals(outer)) & ~(unsigned)QUAL_CONST) == 0;
-}
-
-/// The checks of Clang's CheckMain() in C, in its order: on the specifiers, `static` (a warning),
-/// `inline` (an error), `_Noreturn` (an extension warning on by default, with a note); a return
-/// type other than `int` (`'main' must return 'int'` where the type specifiers start); for a
-/// prototype, `...` (the extension `'main' is not allowed to be declared variadic`), more than 3
-/// parameters (4 on the macOS targets: `too many parameters (N) for 'main': must be 0, 2, or 3`),
-/// each of the first 3 (or 4) of another type than `int`, `char **`, `char **`, `char **` (`first
-/// parameter of 'main' (argument count) must be of type 'int'`, ...), and one parameter alone
-/// (the warning `only one parameter on 'main' declaration`, unless an error came before), all at
-/// the name. Each error makes the declaration invalid.
-///
-/// \param s The state.
-/// \param ds The specifiers.
-/// \param d The declarator.
-/// \param type The type of the function.
-/// \return false after an error.
-static bool checkMain(Sema *s, const DeclSpec *ds, const Declarator *d, QualType type) {
-  if (ds->storageClass == SC_STATIC) {
-    SourceMgr_reportWarning(
-        s->sm, ds->storageLoc, WARN_STATIC_MAIN, "'main' should not be declared static");
-  }
-  if (ds->isInline)
-    SourceMgr_reportError(s->sm, ds->inlineLoc, "'main' is not allowed to be declared inline");
-  if (ds->isNoreturn) {
-    DiagnosticInfo note = {
-        .kind = DIAG_KIND_NOTE, .message = "remove '_Noreturn'", .primaryLoc = ds->noreturnLoc};
-    DiagnosticInfo info = {
-        .kind = DIAG_KIND_WARNING,
-        .warningId = WARN_NORETURN_MAIN,
-        .message = "'main' is not allowed to be declared _Noreturn",
-        .primaryLoc = ds->noreturnLoc};
-    DiagnosticInfo_addNote(&info, &note);
-    SourceMgr_reportDiagnostic(s->sm, &info);
-  }
-  bool valid = true;
-  QualType ret = QualType_canonical(FunctionType_return(type));
-  if (QualType_kind(ret) != TY_INT || QualType_quals(ret)) {
-    SMLoc loc = DeclSpec_typeSpecStart(ds);
-    SourceMgr_reportError(s->sm, loc ? loc : d->nameRange.start, "'main' must return 'int'");
-    valid = false;
-  }
-  // A function without a prototype counts as one without parameters.
-  if (!FunctionType_isPrototyped(type))
-    return valid;
-  SMLoc loc = d->nameRange.start;
-  size_t count = FunctionType_paramCount(type);
-  if (FunctionType_isVariadic(type)) {
-    SourceMgr_reportWarning(
-        s->sm, loc, WARN_VARIADIC_MAIN, "'main' is not allowed to be declared variadic");
-  }
-  // Darwin passes a fourth argument, `char **`.
-  size_t max = TypeTable_target(s->types)->os == TARGET_SYS_MACOS ? 4 : 3;
-  if (count > max) {
-    SourceMgr_reportError(
-        s->sm, loc, "too many parameters (%zu) for 'main': must be 0, 2, or 3", count);
-    valid = false;
-    count = 3;
-  }
-  static const char *const kOrdinal[] = {"first", "second", "third", "fourth"};
-  static const char *const kRole[] = {
-      "argument count", "argument array", "environment", "platform-specific data"};
-  for (size_t i = 0; i < count; ++i) {
-    QualType t = FunctionType_param(type, i);
-    bool ok = i == 0 ? QualType_kind(QualType_canonical(t)) == TY_INT : isMainArrayType(t);
-    if (!ok) {
-      SourceMgr_reportError(
-          s->sm,
-          loc,
-          "%s parameter of 'main' (%s) must be of type '%s'",
-          kOrdinal[i],
-          kRole[i],
-          i == 0 ? "int" : "char **");
-      valid = false;
-    }
-  }
-  if (count == 1 && valid)
-    SourceMgr_reportWarning(
-        s->sm, loc, WARN_MAIN_ONE_ARG, "only one parameter on 'main' declaration");
-  return valid;
-}
-
 // ---------------------------------------------------------------------------------------------
 // Declarators
 
@@ -339,61 +240,6 @@ static bool foldFileScopeType(Sema *s, DeclKind kind, const Declarator *d, QualT
 /// \return whether it is `main`.
 static bool isMain(const Ident *id) {
   return StringRef_equals(id->name->str, StringRef_fromCString("main"));
-}
-
-/// \param t A type.
-/// \return whether it is, or has among the types it is derived from through pointers and
-///   arrays, atomic or not, an array of `[*]` bound.
-static bool hasStarArray(QualType t) {
-  for (;;) {
-    switch (QualType_kind(t)) {
-    case TY_ATOMIC:
-      t = AtomicType_value(t);
-      continue;
-    case TY_POINTER:
-      t = PointerType_pointee(t);
-      continue;
-    case TY_ARRAY:
-      if (ArrayType_bound(t) == ARRAY_BOUND_STAR)
-        return true;
-      t = ArrayType_element(t);
-      continue;
-    default:
-      return false;
-    }
-  }
-}
-
-/// Check the parameters of a function definition as Clang's CheckParmsForFunctionDef() does,
-/// each in turn: a valid one of incomplete type is `variable has incomplete type 'T'` with the
-/// note of Sema_noteIncompleteType(), and becomes invalid (C11 6.9.1p7); one without a name is
-/// the C23 extension `omitting the parameter name in a function definition is a C23 extension`
-/// (C11 6.9.1p5); one whose type has a `[*]` bound the error `variable length array must be bound
-/// in function definition`; all where its name is or would be.
-///
-/// \param s The state.
-/// \param fn The function derivation of the definition's declarator.
-static void checkDefinitionParams(Sema *s, const DeclChunk *fn) {
-  size_t count = DeclChunk_paramCount(fn);
-  for (size_t i = 0; i < count; ++i) {
-    Decl *p = fn->u.function.params[i];
-    if (!p->invalid && !QualType_isComplete(p->type)) {
-      Sema_errorIncomplete(
-          s, p->nameRange.start, p->type, "variable has incomplete type %T", p->type);
-      p->invalid = true;
-    }
-    if (!p->ident) {
-      SourceMgr_reportWarning(
-          s->sm,
-          p->nameRange.start,
-          WARN_PARAM_NAME_OMITTED,
-          "omitting the parameter name in a function definition is a C23 extension");
-    }
-    if (hasStarArray(p->u.param.writtenType)) {
-      SourceMgr_reportError(
-          s->sm, p->nameRange.start, "variable length array must be bound in function definition");
-    }
-  }
 }
 
 /// \param fn A function derivation.
@@ -481,7 +327,7 @@ Sema_actOnDeclarator(Sema *s, const DeclSpec *spec, Declarator *d, DefKind def, 
     reportIncompleteVar(s, d, type);
     valid = false;
   }
-  if (valid && kind == DECL_FUNCTION && isMain(d->ident) && !checkMain(s, &ds, d, type))
+  if (valid && kind == DECL_FUNCTION && isMain(d->ident) && !Sema_checkMain(s, &ds, d, type))
     valid = false;
   if (!valid && !d->invalid)
     d->declInvalid = true;
@@ -530,7 +376,7 @@ Sema_actOnDeclarator(Sema *s, const DeclSpec *spec, Declarator *d, DefKind def, 
       Sema_invalidateDefinition(decl);
     }
     if (fn && fn->u.function.prototyped)
-      checkDefinitionParams(s, fn);
+      Sema_checkDefinitionParams(s, fn);
   }
   if (kind == DECL_VAR && isMain(d->ident) && decl->linkage == LINKAGE_EXTERNAL) {
     SourceMgr_reportWarning(

@@ -2,9 +2,9 @@
 #define SEMAATTR_H
 
 /// \file SemaAttr.h
-/// The attributes of declarations, as sema takes them (SemaAttr.c): what each attribute subc
-/// acts on gives a declaration, with Clang 18's checks and diagnostics, and the attributes of
-/// type names and of structures, unions and enumerations.
+/// The attributes of declarations, as sema takes them (SemaAttr.c, SemaAttrTag.c): what each
+/// attribute subc acts on gives a declaration, with Clang 18's checks and diagnostics, and the
+/// attributes of type names and of structures, unions and enumerations.
 
 #include "RecordLayout.h"
 #include "SemaExpr.h"

@@ -1,0 +1,175 @@
+/// \file SemaRedeclFunction.c
+/// The functions that redeclare another at file scope (Clang's MergeFunctionDecl(), for C):
+/// prototypes, library functions, overload sets (its CheckOverload()), with Clang 18's diagnostics.
+/// What they share with the other redeclarations is SemaRedecl.c's.
+
+#include "SemaExprInternal.h"
+#include "SemaRedeclInternal.h"
+
+/// \param fn A function declaration.
+/// \return whether its type has a prototype, written or taken from an earlier declaration.
+static bool typeHasPrototype(const Decl *fn) {
+  return FunctionType_isPrototyped(fn->type);
+}
+
+void Sema_redeclareFunction(Sema *s, Decl *d, Decl *old) {
+  // Clang gives up after an invalid declaration, silently: the new one is invalid too.
+  if (old->invalid) {
+    Sema_keepConflicting(s, d);
+    return;
+  }
+  if (Sema_builtinChecksItsType(old)) {
+    Sema_errorBuiltinRedeclared(s, d, old);
+    Sema_keepConflicting(s, d);
+    return;
+  }
+  // A library function declared with another type replaces the builtin, with Clang's warning.
+  if (Sema_isLibraryBuiltin(old) && !QualType_compatible(old->type, d->type)) {
+    Sema_warning(
+        s,
+        d->nameRange.start,
+        WARN_INCOMPATIBLE_LIBRARY_REDECLARATION,
+        "incompatible redeclaration of library function '%s'",
+        Decl_name(d));
+    Sema_noteBuiltinType(s, Decl_name(old), old->nameRange.start, old->type);
+    Sema_makeVisible(s, d);
+    return;
+  }
+  if ((d->storage & SC_STATIC) && old->linkage == LINKAGE_EXTERNAL) {
+    Sema_errorNamed(s, d, "static declaration of '%s' follows non-static declaration");
+    Sema_notePreviousDecl(s, old);
+    Sema_keepConflicting(s, d);
+    return;
+  }
+  if (old->overloadable != d->overloadable) {
+    // Clang's note goes to a declaration that has the attribute written, if any.
+    const Decl *noted = old;
+    if (old->overloadable) {
+      while (noted && (!noted->overloadable || noted->implicitOverloadable))
+        noted = noted->prev;
+    }
+    Sema_errorNamed(
+        s,
+        d,
+        old->overloadable ? "redeclaration of '%s' must have the 'overloadable' attribute"
+                          : "redeclaration of '%s' must not have the 'overloadable' attribute");
+    if (noted) {
+      SourceMgr_reportNote(
+          s->sm,
+          noted->nameRange.start,
+          old->overloadable ? "previous overload of function is here"
+                            : "previous unmarked overload of function is here");
+    }
+    d->overloadable = old->overloadable;
+    d->implicitOverloadable = old->overloadable;
+  }
+  bool newProto = d->u.function.hasPrototype;
+  bool oldProto = old->u.function.hasPrototype;
+  // A definition without a parameter type list must have as many parameters as an earlier
+  // prototype (C11 6.7.6.3p15); the note goes to the declaration that wrote the prototype.
+  if (typeHasPrototype(old) && !newProto && d->definition == DEF_FULL &&
+      FunctionType_paramCount(old->type) != FunctionType_paramCount(d->type)) {
+    Sema_errorNamed(s, d, "conflicting types for '%s'");
+    Sema_notePreviousDecl(s, oldProto ? old : old->first);
+    Sema_keepConflicting(s, d);
+    return;
+  }
+  // A declaration sema made where a function was called is not one the user wrote.
+  if (newProto != oldProto && !old->implicit) {
+    const Decl *withProto = newProto ? d : old;
+    const Decl *withoutProto = newProto ? old : d;
+    if (FunctionType_paramCount(withProto->type) != 0) {
+      // As in Clang, only the new declaration is called a definition.
+      bool withoutIsDef = withoutProto == d && d->definition == DEF_FULL;
+      bool withIsDef = withProto == d && d->definition == DEF_FULL;
+      if (FunctionType_paramCount(withoutProto->type) != 0) {
+        // Its type has parameters, which a declaration without a prototype cannot have in C23.
+        SourceMgr_reportWarning(
+            s->sm,
+            withoutProto->nameRange.start,
+            WARN_DEPRECATED_NON_PROTOTYPE,
+            "a function %s without a prototype is deprecated in all versions of C and is not "
+            "supported in C23",
+            withoutIsDef ? "definition" : "declaration");
+      } else {
+        // C23 gives `()` the meaning `(void)`, which conflicts with the other declaration.
+        SourceMgr_reportWarning(
+            s->sm,
+            withoutProto->nameRange.start,
+            WARN_DEPRECATED_NON_PROTOTYPE,
+            "a function %s without a prototype is deprecated in all versions of C and is "
+            "treated as a zero-parameter prototype in C23, conflicting with a %s %s",
+            withoutIsDef ? "definition" : "declaration",
+            withoutProto == old ? "subsequent" : "previous",
+            withIsDef ? "definition" : "declaration");
+      }
+      // A new definition without a prototype is not changed by the earlier prototype: no note.
+      if (!withoutIsDef)
+        SourceMgr_reportNote(s->sm, withProto->nameRange.start, "conflicting prototype is here");
+    }
+  }
+  if (!QualType_compatible(old->type, d->type)) {
+    Sema_errorNamed(s, d, "conflicting types for '%s'");
+    Sema_notePreviousDecl(s, old);
+    Sema_keepConflicting(s, d);
+    return;
+  }
+  Sema_mergeAttrs(s, d, old);
+  // Functions: the earlier declaration's type is preferred.
+  Sema_linkRedeclaration(s, d, old, TypeTable_composite(s->types, d->type, old->type));
+}
+
+/// \param a A parameter type.
+/// \param b Another.
+/// \return whether they are the same for overloading: the same type without its qualifiers,
+///   the alignment of `aligned` typedefs looked through (Clang's sugar).
+static bool sameParamType(QualType a, QualType b) {
+  return QualType_isSame(QualType_unqualified(a), QualType_unqualified(b));
+}
+
+/// \param a A function type.
+/// \param b Another.
+/// \return whether two functions of these types are one overload (Clang's IsOverload(), false,
+///   in C): either has no prototype, or their parameters are the same in number and types and
+///   both or neither are variadic. The return types do not count.
+static bool sameOverload(QualType a, QualType b) {
+  if (!FunctionType_isPrototyped(a) || !FunctionType_isPrototyped(b))
+    return true;
+  size_t count = FunctionType_paramCount(a);
+  if (count != FunctionType_paramCount(b) ||
+      FunctionType_isVariadic(a) != FunctionType_isVariadic(b))
+    return false;
+  for (size_t i = 0; i < count; ++i) {
+    if (!sameParamType(FunctionType_param(a, i), FunctionType_param(b, i)))
+      return false;
+  }
+  return true;
+}
+
+void Sema_declareOverload(Sema *s, Decl *d, Decl *head) {
+  const Decl *unmarked = NULL;
+  // As Clang's lookup: the latest declaration of each entity, and those of an entity whose first
+  // declaration is invalid only when that is all there is (see previousDecl()).
+  bool onlyInvalid = head->first->invalid;
+  // Only the file scope is open: every declaration of the chain is at file scope.
+  for (Decl *p = head; p; p = p->shadowed) {
+    if (p->kind != DECL_FUNCTION || Decl_defs(p)->latest != p || p->first->invalid != onlyInvalid)
+      continue;
+    if (sameOverload(p->type, d->type)) {
+      Sema_redeclareFunction(s, d, p);
+      return;
+    }
+    if (!p->overloadable && !unmarked)
+      unmarked = p;
+  }
+  if (!d->overloadable && unmarked) {
+    SourceMgr_reportError(
+        s->sm,
+        d->nameRange.start,
+        "at most one overload for a given name may lack the 'overloadable' attribute");
+    SourceMgr_reportNote(
+        s->sm, unmarked->nameRange.start, "previous unmarked overload of function is here");
+    d->overloadable = d->implicitOverloadable = true;
+  }
+  Sema_makeVisible(s, d);
+}

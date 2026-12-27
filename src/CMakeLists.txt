@@ -65,6 +65,7 @@ add_library(c99core STATIC
     Scope.c
     Sema.c
     SemaAttr.c
+    SemaAttrTag.c
     SemaBuiltin.c
     SemaBuiltinTable.c
     SemaBuiltinAtomic.c
@@ -84,7 +85,10 @@ add_library(c99core STATIC
     SemaExprLvalue.c
     SemaExprRef.c
     SemaExprWarn.c
+    SemaField.c
+    SemaFunction.c
     SemaDecl.c
+    SemaDeclSpec.c
     SemaInit.c
     SemaInitList.c
     SemaInitDesig.c
@@ -95,6 +99,7 @@ add_library(c99core STATIC
     SemaQual.c
     SemaRecovery.c
     SemaRedecl.c
+    SemaRedeclFunction.c
     SemaTypo.c
     SemaType.c
     Expr.c

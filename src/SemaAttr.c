@@ -2,10 +2,11 @@
 /// The attributes of declarations, as Clang 18's ProcessDeclAttributes() takes them: what each
 /// attribute subc acts on gives a declaration, the checks Clang makes of each (its arguments,
 /// what it applies to) with Clang's diagnostics, the `mode` attribute's integer types, and the
-/// attributes of type names and of structures, unions and enumerations.
+/// attributes of type names. Those of structures, unions and enumerations are SemaAttrTag.c's.
 
 #include "SemaAttr.h"
 
+#include "SemaTagInternal.h"
 #include "StringBuffer.h"
 #include "xmalloc.h"
 
@@ -85,163 +86,15 @@ static const char *nameOf(const Attr *a) {
   return a->name->name->str.data;
 }
 
-/// Report `'x' attribute takes no arguments` if \p a has any.
-///
-/// \param s The state.
-/// \param a The attribute.
-/// \return whether it has none.
-static bool checkNoArguments(Sema *s, const Attr *a) {
+bool Sema_checkNoAttrArguments(Sema *s, const Attr *a) {
   if (!a->argCount)
     return true;
   SourceMgr_reportError(s->sm, a->loc, "'%s' attribute takes no arguments", nameOf(a));
   return false;
 }
 
-/// Report an attribute without effect where it is written: \p format at it, with its name for
-/// the first `%s`.
-///
-/// \param s The state.
-/// \param a The attribute.
-/// \param format The text.
-static void warnIgnored(Sema *s, const Attr *a, const char *format) {
+void Sema_warnIgnoredAttr(Sema *s, const Attr *a, const char *format) {
   SourceMgr_reportWarning(s->sm, a->loc, WARN_IGNORED_ATTRIBUTE, format, nameOf(a));
-}
-
-// ---------------------------------------------------------------------------------------------
-// transparent_union
-
-/// The text of Clang's warning for `transparent_union` on a union that is not defined there.
-static const char kNotUnionDefinition[] =
-    "transparent_union attribute can only be applied to a union definition; attribute ignored";
-
-/// \param t A type.
-/// \return whether it has a floating representation (Clang's hasFloatingRepresentation()): a
-///   real floating type, or a complex type of one.
-static bool isFloatingRepresentation(QualType t) {
-  if (QualType_kind(t) == TY_COMPLEX)
-    t = ComplexType_element(t);
-  return QualType_isRealFloatingType(t);
-}
-
-/// \param t The type of a member of a union: a complete object type or a function type.
-/// \return its size in bits as Clang's getTypeSize() has it: 0 for a function and for an array of
-///   variable length, errors at their declarations. For a type that is too large it is the largest
-///   size, where Clang's wraps around at 64 bits and depends on the type.
-static uint64_t sizeInBits(QualType t) {
-  if (!QualType_hasConstantSize(t))
-    return 0;
-  return QualType_isTooLarge(t) ? UINT64_MAX - 7 : QualType_sizeOf(t) * 8;
-}
-
-/// \param t The type of a member of a union: a complete object type or a function type.
-/// \return its alignment in bits as Clang's getTypeAlign() has it: 32 for a function.
-static uint64_t alignInBits(QualType t) {
-  return QualType_kind(t) == TY_FUNCTION ? 32 : (uint64_t)QualType_alignOf(t) * 8;
-}
-
-/// \param t The type of a member of a union.
-/// \return whether it has neither a size nor an alignment.
-static bool isIncompleteMember(QualType t) {
-  return QualType_kind(t) != TY_FUNCTION && !QualType_isComplete(t);
-}
-
-bool Sema_checkTransparentUnion(Sema *s, const Attr *a, const RecordMember *members, size_t count) {
-  if (!count) {
-    warnIgnored(
-        s,
-        a,
-        "transparent union definition must contain at least one field; transparent_union "
-        "attribute ignored");
-    return false;
-  }
-  const Decl *first = members[0].decl;
-  QualType firstType = members[0].type;
-  if (isFloatingRepresentation(firstType)) {
-    Sema_warning(
-        s,
-        first->nameRange.start,
-        WARN_IGNORED_ATTRIBUTE,
-        "first field of a transparent union cannot have floating point type %T; "
-        "transparent_union attribute ignored",
-        firstType);
-    return false;
-  }
-  if (isIncompleteMember(firstType))
-    return false;
-  uint64_t firstSize = sizeInBits(firstType), firstAlign = alignInBits(firstType);
-  for (size_t i = 1; i < count; ++i) {
-    QualType t = members[i].type;
-    if (isIncompleteMember(t))
-      return false;
-    uint64_t size = sizeInBits(t), align = alignInBits(t);
-    if (size == firstSize && align <= firstAlign)
-      continue;
-    // Clang reports the size if it differs, else the alignment, as an `unsigned int`.
-    bool isSize = size != firstSize;
-    const Decl *d = members[i].decl;
-    SourceMgr_reportWarning(
-        s->sm,
-        d->nameRange.start,
-        WARN_IGNORED_ATTRIBUTE,
-        "%s of field '%s' (%u bits) does not match the %s of the first field in transparent "
-        "union; transparent_union attribute ignored",
-        isSize ? "size" : "alignment",
-        d->ident ? d->ident->name->str.data : "",
-        (unsigned)(isSize ? size : align),
-        isSize ? "size" : "alignment");
-    SourceMgr_reportNote(
-        s->sm,
-        first->nameRange.start,
-        "%s of first field is %u bits",
-        isSize ? "size" : "alignment",
-        (unsigned)(isSize ? firstSize : firstAlign));
-    return false;
-  }
-  return true;
-}
-
-/// `transparent_union` on a typedef of a union, as Clang's handleTransparentUnionAttr() takes
-/// it: on a union not defined, `transparent_union attribute can only be applied to a union
-/// definition; attribute ignored`; else the union is checked (see Sema_checkTransparentUnion())
-/// and becomes transparent.
-///
-/// \param s The state.
-/// \param a The attribute.
-/// \param type The union type.
-/// \return whether the union is transparent.
-static bool typedefTransparentUnion(Sema *s, const Attr *a, QualType type) {
-  if (!QualType_isComplete(type)) {
-    warnIgnored(s, a, kNotUnionDefinition);
-    return false;
-  }
-  size_t count = RecordType_memberCount(type);
-  RecordMember *members = count ? xmallocArray(count, sizeof(RecordMember)) : NULL;
-  for (size_t i = 0; i < count; ++i)
-    members[i] = *RecordType_member(type, i);
-  bool ok = Sema_checkTransparentUnion(s, a, members, count);
-  free(members);
-  if (ok)
-    RecordType_setTransparentUnion(type);
-  return ok;
-}
-
-void Sema_recheckTransparentUnion(
-    Sema *s,
-    const Attr *a,
-    QualType tag,
-    bool definition,
-    const RecordMember *members,
-    size_t count) {
-  if (QualType_kind(tag) != TY_UNION) {
-    warnIgnored(s, a, "'%s' attribute only applies to unions");
-    return;
-  }
-  if (!definition) {
-    warnIgnored(s, a, kNotUnionDefinition);
-    return;
-  }
-  if (Sema_checkTransparentUnion(s, a, members, count))
-    RecordType_setTransparentUnion(tag);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -505,18 +358,7 @@ static bool alignedValue(
   return true;
 }
 
-/// Act on one attribute of a declaration (see Sema_processDeclAttrs()).
-///
-/// \param s The state.
-/// \param kind The kind of the declaration.
-/// \param ds Its specifiers.
-/// \param isInline Whether `inline` is written on it.
-/// \param a The attribute.
-/// \param type The type of the declaration, replaced by `mode`.
-/// \param out What the attributes give.
-/// \param value Receives the alignment of `aligned`, 0 after an error.
-/// \return whether Clang keeps the attribute on the declaration (see DeclExtra::attrs).
-static bool actOnAttr(
+bool Sema_actOnAttr(
     Sema *s,
     DeclKind kind,
     const DeclSpec *ds,
@@ -533,7 +375,7 @@ static bool actOnAttr(
     return false;
   case ATTR_OTHER:
     if (a->info->action == ATTR_IGNORE)
-      warnIgnored(s, a, "'%s' attribute ignored");
+      Sema_warnIgnoredAttr(s, a, "'%s' attribute ignored");
     else if (a->info->action == ATTR_REJECT)
       out->invalid = true;
     // Clang keeps those on a declaration; it reports them after a definition.
@@ -544,7 +386,7 @@ static bool actOnAttr(
       SourceMgr_reportError(s->sm, a->loc, "'%s' attribute is not supported", nameOf(a));
       out->invalid = true;
     } else {
-      warnIgnored(s, a, "'%s' attribute only applies to structs, unions, and classes");
+      Sema_warnIgnoredAttr(s, a, "'%s' attribute only applies to structs, unions, and classes");
     }
     return false;
   case ATTR_ALIGNAS: {
@@ -564,19 +406,19 @@ static bool actOnAttr(
   case ATTR_ALIGNED:
     return alignedValue(s, kind, ds, a, *type, out, value);
   case ATTR_PACKED:
-    if (!checkNoArguments(s, a))
+    if (!Sema_checkNoAttrArguments(s, a))
       return false;
     // It applies to records, enumerations and members; Clang ignores it elsewhere.
     if (kind == DECL_TAG || kind == DECL_FIELD)
       out->packed = true;
     else
-      warnIgnored(s, a, "'%s' attribute ignored");
+      Sema_warnIgnoredAttr(s, a, "'%s' attribute ignored");
     return false;
   case ATTR_NORETURN:
-    if (!checkNoArguments(s, a))
+    if (!Sema_checkNoAttrArguments(s, a))
       return false;
     if (kind == DECL_TAG)
-      warnIgnored(s, a, "'%s' attribute only applies to functions and methods");
+      Sema_warnIgnoredAttr(s, a, "'%s' attribute only applies to functions and methods");
     else if (!takesNoreturn(kind, *type))
       checkNoreturnType(s, a, *type);
     else if (kind == DECL_FUNCTION) {
@@ -594,35 +436,35 @@ static bool actOnAttr(
     out->deprecatedMessage = a->u.message;
     return true;
   case ATTR_UNUSED:
-    if (!checkNoArguments(s, a))
+    if (!Sema_checkNoAttrArguments(s, a))
       return false;
     out->unused = true;
     return true;
   case ATTR_MAY_ALIAS:
-    if (!checkNoArguments(s, a))
+    if (!Sema_checkNoAttrArguments(s, a))
       return false;
     out->mayAlias = true;
     return true;
   case ATTR_TRANSPARENT_UNION:
-    if (!checkNoArguments(s, a))
+    if (!Sema_checkNoAttrArguments(s, a))
       return false;
     if ((kind != DECL_TYPEDEF && kind != DECL_TAG) || QualType_kind(*type) != TY_UNION) {
-      warnIgnored(s, a, "'%s' attribute only applies to unions");
+      Sema_warnIgnoredAttr(s, a, "'%s' attribute only applies to unions");
       return false;
     }
-    if (kind == DECL_TYPEDEF && !typedefTransparentUnion(s, a, *type))
+    if (kind == DECL_TYPEDEF && !Sema_typedefTransparentUnion(s, a, *type))
       return false;
     out->transparentUnion = true;
     return true;
   case ATTR_GNU_INLINE:
     if (kind != DECL_FUNCTION) {
-      warnIgnored(s, a, "'%s' attribute only applies to functions");
+      Sema_warnIgnoredAttr(s, a, "'%s' attribute only applies to functions");
       return false;
     }
-    if (!checkNoArguments(s, a))
+    if (!Sema_checkNoAttrArguments(s, a))
       return false;
     if (!isInline) {
-      warnIgnored(
+      Sema_warnIgnoredAttr(
           s, a, "'%s' attribute requires function to be marked 'inline', attribute ignored");
       return false;
     }
@@ -633,7 +475,7 @@ static bool actOnAttr(
       SourceMgr_reportError(s->sm, a->loc, "'%s' attribute only applies to functions", nameOf(a));
       return false;
     }
-    if (!checkNoArguments(s, a))
+    if (!Sema_checkNoAttrArguments(s, a))
       return false;
     out->overloadable = true;
     return false;
@@ -730,7 +572,7 @@ void Sema_processDeclAttrs(
       const Attr *a = o.items[i];
       if ((a->kind == ATTR_NORETURN) != (pass == 0))
         continue;
-      if (actOnAttr(s, kind, ds, isInline, a, type, out, &values[i]))
+      if (Sema_actOnAttr(s, kind, ds, isInline, a, type, out, &values[i]))
         kept[out->keptCount++] = a;
       if (a->kind == ATTR_ALIGNED && values[i] > out->alignedAttr)
         out->alignedAttr = values[i];
@@ -837,129 +679,4 @@ bool Sema_enumModeType(Sema *s, const Attr *mode, QualType *type) {
   memset(&out, 0, sizeof(out));
   *type = TypeTable_builtin(s->types, TY_INT);
   return actOnMode(s, DECL_VAR, mode, type, &out);
-}
-
-void Sema_processTagAttrs(Sema *s, const AttrList *attrs, QualType tag, DeclAttrs *out) {
-  Sema_processTagAttrsAt(s, attrs, tag, TAG_ATTRS_HEAD, NULL, 0, out);
-}
-
-void Sema_processTagAttrsAt(
-    Sema *s,
-    const AttrList *attrs,
-    QualType tag,
-    TagAttrPlace place,
-    const RecordMember *members,
-    size_t count,
-    DeclAttrs *out) {
-  memset(out, 0, sizeof(*out));
-  QualType type = tag;
-  for (const Attr *a = attrs->first; a; a = a->next) {
-    if (a->kind == ATTR_TRANSPARENT_UNION && QualType_kind(tag) == TY_UNION) {
-      if (!checkNoArguments(s, a))
-        continue;
-      // After the keyword of a definition, Clang checks it once the union is complete (see
-      // Sema_recheckTransparentUnion()).
-      if (place == TAG_ATTRS_DECLARATION)
-        warnIgnored(s, a, kNotUnionDefinition);
-      else if (place == TAG_ATTRS_HEAD || Sema_checkTransparentUnion(s, a, members, count))
-        out->transparentUnion = true;
-      continue;
-    }
-    unsigned value;
-    actOnAttr(s, DECL_TAG, NULL, false, a, &type, out, &value);
-    if (value)
-      out->alignedAttr = TypeTable_typeAligned(s->types, out->alignedAttr, value);
-  }
-}
-
-// ---------------------------------------------------------------------------------------------
-// The attributes of the declarations of a tag
-
-/// \param s The state.
-/// \return whether the definition of a structure, union or enumeration takes the attributes of
-///   its earlier declarations, as Clang does (on the macOS targets); GCC drops them (on the Linux
-///   targets, whose layout follows GCC).
-static bool definitionTakesForwardAttrs(Sema *s) {
-  return TypeTable_target(s->types)->os != TARGET_SYS_LINUX;
-}
-
-unsigned DeclAttrs_tagBits(const DeclAttrs *a) {
-  return (a->packed ? TAG_ATTR_PACKED : 0) |
-      (a->alignedAttr || a->alignHasError ? TAG_ATTR_ALIGNED : 0) |
-      (a->deprecated ? TAG_ATTR_DEPRECATED : 0) | (a->unused ? TAG_ATTR_UNUSED : 0) |
-      (a->mayAlias ? TAG_ATTR_MAY_ALIAS : 0) | (a->mode ? TAG_ATTR_MODE : 0);
-}
-
-/// The attributes of a declaration of, or a reference to, a tag after its definition (see
-/// Sema_processTagDeclarationAttrs()).
-///
-/// \param s The state.
-/// \param attrs The attributes.
-/// \param type The tag's type, complete.
-/// \param first The tag's first declaration.
-static void attrsAfterDefinition(Sema *s, const AttrList *attrs, QualType type, const Decl *first) {
-  bool isEnum = QualType_kind(type) == TY_ENUM;
-  for (const Attr *a = attrs->first; a; a = a->next) {
-    unsigned bits;
-    if (a->kind == ATTR_TRANSPARENT_UNION && QualType_kind(type) == TY_UNION) {
-      if (checkNoArguments(s, a))
-        warnIgnored(s, a, kNotUnionDefinition);
-      continue;
-    }
-    if (a->kind == ATTR_MS_STRUCT && !isEnum) {
-      // Kept by Clang, which does not reject it once the layout is done.
-      bits = TAG_ATTR_MS_STRUCT;
-    } else {
-      DeclAttrs one;
-      memset(&one, 0, sizeof(one));
-      QualType t = type;
-      unsigned value;
-      actOnAttr(s, DECL_TAG, NULL, false, a, &t, &one, &value);
-      if (value)
-        one.alignedAttr = value;
-      bits = DeclAttrs_tagBits(&one);
-    }
-    if (!(bits & ~first->u.tag.attrBits))
-      continue;
-    SourceMgr_reportWarning(
-        s->sm,
-        a->loc,
-        WARN_ATTRIBUTE_AFTER_DEFINITION,
-        "attribute declaration must precede definition");
-    SourceMgr_reportNote(
-        s->sm, first->u.tag.definition->nameRange.start, "previous definition is here");
-  }
-}
-
-void Sema_processTagDeclarationAttrs(Sema *s, const AttrList *attrs, QualType type, bool forward) {
-  Decl *first = TagType_decl(type);
-  DeclAttrs a;
-  if (first && first->u.tag.definition)
-    attrsAfterDefinition(s, attrs, type, first);
-  else
-    Sema_processTagAttrsAt(s, attrs, type, TAG_ATTRS_DECLARATION, NULL, 0, &a);
-  if (QualType_kind(type) != TY_ENUM) {
-    const Attr *transparent = AttrList_find(attrs, ATTR_TRANSPARENT_UNION);
-    if (transparent)
-      Sema_recheckTransparentUnion(s, transparent, type, false, NULL, 0);
-  }
-  if (!forward || !first || first->u.tag.definition)
-    return;
-  first->u.tag.attrBits |= DeclAttrs_tagBits(&a);
-  if (!definitionTakesForwardAttrs(s))
-    return;
-  first->packed = first->packed || a.packed;
-  if (a.alignedAttr > first->alignedAttr)
-    first->alignedAttr = a.alignedAttr;
-}
-
-void Sema_takeForwardAttrs(Sema *s, QualType type, DeclAttrs *a) {
-  (void)s;
-  const Decl *first = TagType_decl(type);
-  if (!first)
-    return;
-  a->packed = a->packed || first->packed;
-  // As the macOS targets combine them (see TypeTable_typeAligned()): the largest.
-  if (first->alignedAttr > a->alignedAttr)
-    a->alignedAttr = first->alignedAttr;
 }

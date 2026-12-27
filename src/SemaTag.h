@@ -2,9 +2,9 @@
 #define SEMATAG_H
 
 /// \file SemaTag.h
-/// Structures, unions and enumerations, as sema takes them (SemaTag.c, SemaEnum.c): their tags
-/// (C11 6.7.2.3), the members of structures and unions and their layout at the closing brace,
-/// the constants of enumerations and their types, with Clang 18's diagnostics and recovery.
+/// Structures, unions and enumerations, as sema takes them (SemaTag.c, SemaField.c, SemaEnum.c):
+/// their tags (C11 6.7.2.3), the members of structures and unions and their layout at the closing
+/// brace, the constants of enumerations and their types, with Clang 18's diagnostics and recovery.
 ///
 /// A tag is declared in the innermost scope that is not a structure or union: C has no scope for
 /// the members, so a structure defined in a member's type, and the constants of an enumeration

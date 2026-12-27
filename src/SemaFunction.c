@@ -1,0 +1,135 @@
+/// \file SemaFunction.c
+/// The checks of the declarations of functions that sema makes in SemaDecl.c: Clang 18's of `main`
+/// (its CheckMain()) and of the parameters of a function definition (CheckParmsForFunctionDef()).
+
+#include "SemaTagInternal.h"
+
+/// \param t The type of a parameter of `main` after the first.
+/// \return whether it is what Clang's CheckMain() takes there: `char **` with any qualifiers at
+///   the top, or with `const` alone at any of the three levels.
+static bool isMainArrayType(QualType t) {
+  QualType outer = QualType_canonical(t);
+  if (QualType_kind(outer) != TY_POINTER)
+    return false;
+  QualType middle = QualType_canonical(PointerType_pointee(outer));
+  if (QualType_kind(middle) != TY_POINTER)
+    return false;
+  QualType inner = QualType_canonical(PointerType_pointee(middle));
+  if (QualType_kind(inner) != TY_CHAR)
+    return false;
+  unsigned innerQuals = QualType_quals(middle) | QualType_quals(inner);
+  if (!innerQuals)
+    return true;
+  return ((innerQuals | QualType_quals(outer)) & ~(unsigned)QUAL_CONST) == 0;
+}
+
+bool Sema_checkMain(Sema *s, const DeclSpec *ds, const Declarator *d, QualType type) {
+  if (ds->storageClass == SC_STATIC) {
+    SourceMgr_reportWarning(
+        s->sm, ds->storageLoc, WARN_STATIC_MAIN, "'main' should not be declared static");
+  }
+  if (ds->isInline)
+    SourceMgr_reportError(s->sm, ds->inlineLoc, "'main' is not allowed to be declared inline");
+  if (ds->isNoreturn) {
+    DiagnosticInfo note = {
+        .kind = DIAG_KIND_NOTE, .message = "remove '_Noreturn'", .primaryLoc = ds->noreturnLoc};
+    DiagnosticInfo info = {
+        .kind = DIAG_KIND_WARNING,
+        .warningId = WARN_NORETURN_MAIN,
+        .message = "'main' is not allowed to be declared _Noreturn",
+        .primaryLoc = ds->noreturnLoc};
+    DiagnosticInfo_addNote(&info, &note);
+    SourceMgr_reportDiagnostic(s->sm, &info);
+  }
+  bool valid = true;
+  QualType ret = QualType_canonical(FunctionType_return(type));
+  if (QualType_kind(ret) != TY_INT || QualType_quals(ret)) {
+    SMLoc loc = DeclSpec_typeSpecStart(ds);
+    SourceMgr_reportError(s->sm, loc ? loc : d->nameRange.start, "'main' must return 'int'");
+    valid = false;
+  }
+  // A function without a prototype counts as one without parameters.
+  if (!FunctionType_isPrototyped(type))
+    return valid;
+  SMLoc loc = d->nameRange.start;
+  size_t count = FunctionType_paramCount(type);
+  if (FunctionType_isVariadic(type)) {
+    SourceMgr_reportWarning(
+        s->sm, loc, WARN_VARIADIC_MAIN, "'main' is not allowed to be declared variadic");
+  }
+  // Darwin passes a fourth argument, `char **`.
+  size_t max = TypeTable_target(s->types)->os == TARGET_SYS_MACOS ? 4 : 3;
+  if (count > max) {
+    SourceMgr_reportError(
+        s->sm, loc, "too many parameters (%zu) for 'main': must be 0, 2, or 3", count);
+    valid = false;
+    count = 3;
+  }
+  static const char *const kOrdinal[] = {"first", "second", "third", "fourth"};
+  static const char *const kRole[] = {
+      "argument count", "argument array", "environment", "platform-specific data"};
+  for (size_t i = 0; i < count; ++i) {
+    QualType t = FunctionType_param(type, i);
+    bool ok = i == 0 ? QualType_kind(QualType_canonical(t)) == TY_INT : isMainArrayType(t);
+    if (!ok) {
+      SourceMgr_reportError(
+          s->sm,
+          loc,
+          "%s parameter of 'main' (%s) must be of type '%s'",
+          kOrdinal[i],
+          kRole[i],
+          i == 0 ? "int" : "char **");
+      valid = false;
+    }
+  }
+  if (count == 1 && valid)
+    SourceMgr_reportWarning(
+        s->sm, loc, WARN_MAIN_ONE_ARG, "only one parameter on 'main' declaration");
+  return valid;
+}
+
+/// \param t A type.
+/// \return whether it is, or has among the types it is derived from through pointers and
+///   arrays, atomic or not, an array of `[*]` bound.
+static bool hasStarArray(QualType t) {
+  for (;;) {
+    switch (QualType_kind(t)) {
+    case TY_ATOMIC:
+      t = AtomicType_value(t);
+      continue;
+    case TY_POINTER:
+      t = PointerType_pointee(t);
+      continue;
+    case TY_ARRAY:
+      if (ArrayType_bound(t) == ARRAY_BOUND_STAR)
+        return true;
+      t = ArrayType_element(t);
+      continue;
+    default:
+      return false;
+    }
+  }
+}
+
+void Sema_checkDefinitionParams(Sema *s, const DeclChunk *fn) {
+  size_t count = DeclChunk_paramCount(fn);
+  for (size_t i = 0; i < count; ++i) {
+    Decl *p = fn->u.function.params[i];
+    if (!p->invalid && !QualType_isComplete(p->type)) {
+      Sema_errorIncomplete(
+          s, p->nameRange.start, p->type, "variable has incomplete type %T", p->type);
+      p->invalid = true;
+    }
+    if (!p->ident) {
+      SourceMgr_reportWarning(
+          s->sm,
+          p->nameRange.start,
+          WARN_PARAM_NAME_OMITTED,
+          "omitting the parameter name in a function definition is a C23 extension");
+    }
+    if (hasStarArray(p->u.param.writtenType)) {
+      SourceMgr_reportError(
+          s->sm, p->nameRange.start, "variable length array must be bound in function definition");
+    }
+  }
+}
