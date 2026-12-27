@@ -484,23 +484,38 @@ static const ConstAddress *sourceObject(Sema *s, const Init *leaf) {
 
 bool Sema_checkStaticInit(Sema *s, Init *init, bool cacheValues) {
   // Clang's isConstantInitializer() on an initializer list: each subobject in order, to the
-  // first that is not a constant; off the machine stack.
+  // first that is not a constant; off the machine stack. The bases that Clang has no more in the
+  // initializer (Init::u.update.elided), which are part of the value here, are checked after the
+  // rest, so that the error is Clang's if it has one.
   typedef struct Pending {
+    /// The node.
     Init *init;
+    /// The member of a structure or union it initializes, or NULL.
     const RecordMember *member;
+    /// Whether it is under the base of an update that is no more in Clang's initializer
+    /// (Init::u.update.elided): a base that gives the object nothing is then not looked at.
+    bool replaced;
   } Pending;
-  GrowableBuffer work;
+  GrowableBuffer work, replacedBases;
   GrowableBuffer_init(&work, 16 * sizeof(Pending));
-  Pending first = {init, NULL};
+  GrowableBuffer_init(&replacedBases, 16 * sizeof(Pending));
+  Pending first = {init, NULL, false};
   GrowableBuffer_append(&work, &first, sizeof(first));
-  // The nodes held by several places checked (to the member they are under): once is enough.
+  // The nodes held by several places checked (to the member they are under): once is enough, also
+  // for the replaced bases, which come after all that Clang has.
   UintptrVoidTable seen;
   UintptrVoidTable_initWithCapacity(&seen, 8);
   bool ok = true;
-  while (work.used && ok) {
-    work.used -= sizeof(Pending);
+  size_t nextBase = 0;
+  while ((work.used || nextBase < replacedBases.used) && ok) {
     Pending cur;
-    memcpy(&cur, work.data + work.used, sizeof(cur));
+    if (work.used) {
+      work.used -= sizeof(cur);
+      memcpy(&cur, work.data + work.used, sizeof(cur));
+    } else {
+      memcpy(&cur, replacedBases.data + nextBase, sizeof(cur));
+      nextBase += sizeof(cur);
+    }
     Init *n = cur.init;
     if (Init_isShared(n)) {
       bool inserted;
@@ -538,12 +553,14 @@ bool Sema_checkStaticInit(Sema *s, Init *init, bool cacheValues) {
       break;
     }
     case INIT_UPDATE: {
-      Pending kids[2] = {{n->u.update.updater, NULL}, {n->u.update.base, cur.member}};
-      GrowableBuffer_append(&work, kids, sizeof(kids));
+      Pending updater = {n->u.update.updater, NULL, cur.replaced};
+      Pending base = {n->u.update.base, cur.member, cur.replaced || n->u.update.elided};
+      GrowableBuffer_append(&work, &updater, sizeof(updater));
+      GrowableBuffer_append(base.replaced ? &replacedBases : &work, &base, sizeof(base));
       break;
     }
     case INIT_ATOMIC: {
-      Pending value = {n->u.atomic.value, NULL};
+      Pending value = {n->u.atomic.value, NULL, cur.replaced};
       GrowableBuffer_append(&work, &value, sizeof(value));
       break;
     }
@@ -575,12 +592,12 @@ bool Sema_checkStaticInit(Sema *s, Init *init, bool cacheValues) {
         Init *slot = Init_entry(n, e, &i, NULL);
         if (!slot || (k == TY_UNION && i != n->u.list.unionMember))
           continue;
-        Pending kid = {slot, record ? RecordType_member(n->type, i) : NULL};
+        Pending kid = {slot, record ? RecordType_member(n->type, i) : NULL, cur.replaced};
         GrowableBuffer_append(&work, &kid, sizeof(kid));
       }
-      if (n->u.list.overridden) {
+      if (n->u.list.overridden && !cur.replaced) {
         // Clang checks it, as the base of an update.
-        Pending base = {n->u.list.overridden, cur.member};
+        Pending base = {n->u.list.overridden, cur.member, false};
         GrowableBuffer_append(&work, &base, sizeof(base));
       }
       break;
@@ -588,29 +605,39 @@ bool Sema_checkStaticInit(Sema *s, Init *init, bool cacheValues) {
     }
   }
   GrowableBuffer_done(&work);
+  GrowableBuffer_done(&replacedBases);
   UintptrVoidTable_done(&seen);
   return ok;
 }
 
 /// \param init A node of an initializer tree.
-/// \return whether every leaf under it has the value the evaluation kept, and no update is in it
-///   (Clang's evaluator does not take a DesignatedInitUpdateExpr: the object's initializer is
-///   not a constant expression). Off the machine stack, a node held by several places looked at
-///   once.
+/// \return whether every leaf under it has the value the evaluation kept, and Clang has no update
+///   in it (its evaluator does not take a DesignatedInitUpdateExpr: the object's initializer is
+///   not a constant expression). What an update with Init::u.update.elided goes over may hold
+///   any update, as it is no more in Clang's initializer. Off the machine stack, a node held by
+///   several places looked at once.
 static bool allLeavesConstant(const Init *init) {
+  typedef struct Item {
+    /// The node.
+    const Init *init;
+    /// Whether it is under the base of an update with Init::u.update.elided.
+    bool replaced;
+  } Item;
   GrowableBuffer work;
-  GrowableBuffer_init(&work, 16 * sizeof(const Init *));
-  GrowableBuffer_append(&work, &init, sizeof(init));
+  GrowableBuffer_init(&work, 16 * sizeof(Item));
+  Item first = {init, false};
+  GrowableBuffer_append(&work, &first, sizeof(first));
   UintptrVoidTable seen;
   UintptrVoidTable_initWithCapacity(&seen, 8);
   bool constant = true;
   while (work.used && constant) {
-    const Init *cur;
-    work.used -= sizeof(cur);
-    memcpy(&cur, work.data + work.used, sizeof(cur));
+    Item item;
+    work.used -= sizeof(item);
+    memcpy(&item, work.data + work.used, sizeof(item));
+    const Init *cur = item.init;
     if (Init_isShared(cur)) {
       bool inserted;
-      UintptrVoidTable_insertKey(&seen, (uintptr_t)cur, &inserted);
+      UintptrVoidTable_insertKey(&seen, (uintptr_t)cur | item.replaced, &inserted);
       if (!inserted)
         continue;
     }
@@ -620,21 +647,30 @@ static bool allLeavesConstant(const Init *init) {
     case INIT_EXPR:
       constant = cur->value != NULL;
       break;
-    case INIT_UPDATE:
-      constant = false;
+    case INIT_UPDATE: {
+      Item kids[2] = {
+          {cur->u.update.updater, item.replaced},
+          {cur->u.update.base, item.replaced || cur->u.update.elided}};
+      if (kids[1].replaced)
+        GrowableBuffer_append(&work, kids, sizeof(kids));
+      else
+        constant = false;
       break;
-    case INIT_ATOMIC:
-      GrowableBuffer_append(&work, &cur->u.atomic.value, sizeof(const Init *));
+    }
+    case INIT_ATOMIC: {
+      Item value = {cur->u.atomic.value, item.replaced};
+      GrowableBuffer_append(&work, &value, sizeof(value));
       break;
+    }
     case INIT_LIST:
-      if (cur->u.list.overridden) {
+      if (cur->u.list.overridden && !item.replaced) {
         // An update in Clang.
         constant = false;
         break;
       }
       for (uint64_t i = 0; i < Init_entryCount(cur); ++i) {
-        const Init *slot = Init_entry(cur, i, NULL, NULL);
-        if (slot)
+        Item slot = {Init_entry(cur, i, NULL, NULL), item.replaced};
+        if (slot.init)
           GrowableBuffer_append(&work, &slot, sizeof(slot));
       }
       break;
@@ -664,7 +700,9 @@ SMLoc Sema_firstUpdate(const Init *init) {
       if (!inserted)
         continue;
     }
-    if (cur->kind == INIT_UPDATE || (cur->kind == INIT_LIST && cur->u.list.overridden)) {
+    if (cur->kind == INIT_UPDATE && cur->u.update.elided) {
+      GrowableBuffer_append(&work, &cur->u.update.updater, sizeof(const Init *));
+    } else if (cur->kind == INIT_UPDATE || (cur->kind == INIT_LIST && cur->u.list.overridden)) {
       loc = Init_start(cur);
     } else if (cur->kind == INIT_ATOMIC) {
       GrowableBuffer_append(&work, &cur->u.atomic.value, sizeof(const Init *));
@@ -826,6 +864,11 @@ void Sema_checkIntOverflowInit(Sema *s, const Init *init) {
       break;
     case INIT_UPDATE:
       // Clang looks into no update.
+      if (cur->u.update.elided) {
+        const Init *updater = cur->u.update.updater;
+        Item kid = {updater, Init_isShared(updater), Init_isShared(updater), 0};
+        GrowableBuffer_append(&work, &kid, sizeof(kid));
+      }
       break;
     case INIT_ATOMIC: {
       const Init *value = cur->u.atomic.value;

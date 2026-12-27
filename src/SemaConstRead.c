@@ -9,6 +9,7 @@
 #include "Init.h"
 #include "xmalloc.h"
 
+#include <assert.h>
 #include <stdlib.h>
 
 /// Read element \p index of the characters of a string literal.
@@ -176,10 +177,9 @@ static void setRun(uint64_t *run, const ConstAddress *a, uint64_t last) {
 /// evaluation of the initializer kept (see Sema_checkStaticInit()); a whole structure, union or
 /// array read is a value that is not computed. A subobject of a leaf of a whole aggregate that
 /// reads an object (`{cs, 3}`, Init::source) is that object's: the read goes on there, as Clang
-/// evaluates the copy. An update (which the initializer of an object read has not, see
-/// Sema_cacheConstantObject()), a subobject of another expression of a whole aggregate, an inactive
-/// member of a union, a leaf whose value was not kept, and an address one past the end are not
-/// read.
+/// evaluates the copy. What the changes of an update do not initialize is read from its base. A
+/// subobject of another expression of a whole aggregate, an inactive member of a union, a leaf
+/// whose value was not kept, and an address one past the end are not read.
 ///
 /// \param ev The evaluation.
 /// \param evaluated Whether the read is evaluated.
@@ -193,7 +193,8 @@ static void setRun(uint64_t *run, const ConstAddress *a, uint64_t last) {
 /// \param copyLoc Receives, when the read goes on in another object, where that one is copied: the
 ///   start of the leaf's lvalue.
 /// \param run If not NULL, receives the number of elements that hold the value read (see
-///   SemaConst_readAddress()); 1 when the read goes on in another object.
+///   SemaConst_readAddress()); when the read goes on in another object, the most elements from
+///   the one read on that are read there.
 /// \return whether the read goes on in another object.
 static bool readInit(
     Evaluation *ev,
@@ -218,12 +219,26 @@ static bool readInit(
   size_t i = n;
   for (const ConstPathEntry *e = a->path; e; e = e->parent)
     entries[--i] = e;
-  const Init *cur = init;
+  const Init *cur = init, *base = NULL;
   const Expr *lvalue;
+  // The base of the innermost update on the way, how many entries of the path lead to it, and the
+  // last element of the stretch its changes leave to it.
+  size_t baseDepth = 0;
+  uint64_t baseLast = UINT64_MAX;
   bool failed = false, goesOn = false;
-  for (i = 0; i < n && cur && !failed && !goesOn; ++i) {
-    uint64_t index = entries[i]->index;
+  i = 0;
+  while (cur && !failed && !goesOn) {
     cur = Init_valueNode(cur);
+    if (cur->kind == INIT_UPDATE) {
+      base = cur->u.update.base;
+      baseDepth = i;
+      cur = cur->u.update.updater;
+      continue;
+    }
+    if (i == n)
+      break;
+    const Init *list = cur;
+    uint64_t index = entries[i]->index;
     switch (cur->kind) {
     case INIT_LIST:
       if (QualType_kind(cur->type) == TY_UNION && cur->u.list.unionMember != index) {
@@ -239,7 +254,11 @@ static bool readInit(
         uint64_t last;
         bool past = !cur->sparse && index >= cur->u.list.count;
         cur = Init_stretch(cur, index, &last);
-        setRun(run, a, past ? UINT64_MAX : last);
+        if (past)
+          last = UINT64_MAX;
+        if (last < baseLast)
+          baseLast = last;
+        setRun(run, a, baseLast);
         break;
       }
       cur = Init_slot(cur, index);
@@ -251,7 +270,7 @@ static bool readInit(
       }
       readChar(ev, Expr_ignoreParens(cur->u.string.literal), index, type, r);
       // The elements after the characters copied are zero.
-      setRun(run, a, index >= cur->u.string.length ? UINT64_MAX : index);
+      setRun(run, a, index >= cur->u.string.length ? baseLast : index);
       if (entries != local)
         free(entries);
       return false;
@@ -264,12 +283,19 @@ static bool readInit(
       *next = *cur->source;
       failed = !followPath(ev, next, entries, i, n);
       goesOn = !failed;
+      setRun(run, a, baseLast);
       lvalue = SemaConst_copiedLvalue(cur->u.expr);
       *copyLoc = (lvalue ? lvalue : cur->u.expr)->range.start;
       break;
     default:
       failed = true;
       break;
+    }
+    ++i;
+    if (!cur && list->keepHoles) {
+      assert(base && "only the changes of an update keep what is in their holes");
+      cur = base;
+      i = baseDepth;
     }
   }
   bool inactive = false;
@@ -312,7 +338,7 @@ static bool readInit(
   if (!cur) {
     if (i < n)
       // A hole holds the whole array of the element read: every element of it is zero.
-      setRun(run, a, UINT64_MAX);
+      setRun(run, a, baseLast);
     r->hasValue = true;
     SemaConst_zeroValue(ev->s->types, type, &r->value);
     return false;
@@ -407,6 +433,16 @@ static bool readDecl(
   return false;
 }
 
+/// \param run A number of elements, lowered to \p most; or NULL.
+/// \param most Lowered to \p run.
+static void limitRun(uint64_t *run, uint64_t *most) {
+  if (!run)
+    return;
+  if (*run < *most)
+    *most = *run;
+  *run = *most;
+}
+
 void SemaConst_readAddress(
     Evaluation *ev,
     bool evaluated,
@@ -426,7 +462,11 @@ void SemaConst_readAddress(
   // A read that goes on in the object a leaf of a whole aggregate copies (see readInit()): in a
   // loop, as long as such copies are chained.
   ConstAddress cur = *a, next;
+  // The most elements a run may have, by the updates of the initializers read before.
+  uint64_t most = UINT64_MAX;
   for (;; cur = next) {
+    if (run)
+      *run = 1;
     if (cur.baseKind == CONST_BASE_STRING && !isVolatile) {
       readString(ev, evaluated, cur.base.string, &cur, type, loc, r);
       return;
@@ -458,8 +498,10 @@ void SemaConst_readAddress(
         SemaConst_recordFailure(ev, evaluated, literal->updateLoc);
         return;
       }
-      if (!readInit(
-              ev, evaluated, literal->expr->u.compound.init, &cur, type, loc, r, &next, &loc, run))
+      bool goesOn = readInit(
+          ev, evaluated, literal->expr->u.compound.init, &cur, type, loc, r, &next, &loc, run);
+      limitRun(run, &most);
+      if (!goesOn)
         return;
       continue;
     }
@@ -467,7 +509,9 @@ void SemaConst_readAddress(
       SemaConst_recordFailure(ev, evaluated, loc);
       return;
     }
-    if (!readDecl(ev, evaluated, &cur, type, loc, r, &next, run))
+    bool goesOn = readDecl(ev, evaluated, &cur, type, loc, r, &next, run);
+    limitRun(run, &most);
+    if (!goesOn)
       return;
   }
 }

@@ -746,7 +746,8 @@ static void analyzeInit(Sema *s, ConvStack *st, ConvItem item) {
   case INIT_STRING:
     break;
   case INIT_UPDATE:
-    pushInit(st, n->u.update.base, item.ctx, 1);
+    if (!n->u.update.elided)
+      pushInit(st, n->u.update.base, item.ctx, 1);
     pushInit(st, n->u.update.updater, item.ctx, 1);
     break;
   case INIT_ATOMIC:

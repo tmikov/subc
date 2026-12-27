@@ -675,8 +675,9 @@ bool Sema_checkStaticInit(Sema *s, Init *init, bool cacheValues);
 void Sema_replayRepeats(Sema *s, const DiagRecord *diags, uint64_t times);
 
 /// \param init An initializer tree (must not be NULL).
-/// \return the start of its first update (INIT_UPDATE), or of what is one in Clang
-///   (Init::u.list.overridden), in the order of the initializer, NULL if it has none.
+/// \return the start of the first update Clang has in it (an INIT_UPDATE that is not
+///   Init::u.update.elided, or a list with Init::u.list.overridden), in the order of the
+///   initializer, NULL if there is none.
 SMLoc Sema_firstUpdate(const Init *init);
 
 /// Set the marks of a brace-enclosed initializer, InitList::errorMarks, once its items are there:

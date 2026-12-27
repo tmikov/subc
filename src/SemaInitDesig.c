@@ -559,29 +559,18 @@ bool InitChecker_checkDesignated(
     slot = *si;
     // The structured list of the subobject the designators reached so far.
     SMRange range = {InitDesig_start(d), InitItem_end(item)};
-    Init *existing = Init_slot(sl, *si), *value = Init_valueNode(existing);
+    Init *existing = Init_slot(sl, *si), *value = Init_diagNode(existing);
     if (!existing) {
       sl = InitChecker_getStructuredSubobject(c, *curType, sl, *si, range);
-    } else if (value->kind == INIT_LIST) {
-      if (value->u.list.overridden) {
-        // An update in Clang.
-        InitChecker_diagnoseOverride(c, existing, InitDesig_start(d), false);
-      }
-      sl = InitChecker_ownSlot(c, sl, *si);
     } else {
-      // Initialized whole by an expression: what follows updates it.
-      InitChecker_diagnoseOverride(c, existing, InitDesig_start(d), false);
-      if (value->kind == INIT_UPDATE) {
-        Init *update = InitChecker_ownSlot(c, sl, *si);
-        sl = InitChecker_own(c, &update->u.update.updater);
-      } else if (QualType_kind(valueType) != TY_ATOMIC) {
-        Init *update = Init_create(c->s->alloc, INIT_UPDATE, valueType, existing->range);
-        update->u.update.base = Init_retain(existing);
-        update->u.update.updater = Init_retain(InitChecker_newList(c, valueType, range, true));
-        InitChecker_findPrior(c, update->u.update.updater, existing, NULL, 0);
-        Init_setSlot(sl, c->s->alloc, *si, InitChecker_wrap(c, *curType, update));
-        sl = update->u.update.updater;
-      }
+      // Initialized whole by an expression, what follows updates it; so it is in Clang still for
+      // the list of a union that lost the expression.
+      if (value->kind != INIT_LIST || value->u.list.overridden)
+        InitChecker_diagnoseOverride(c, existing, InitDesig_start(d), false);
+      if (value->kind == INIT_LIST || value->kind == INIT_UPDATE)
+        sl = InitChecker_ownList(c, sl, *si);
+      else if (QualType_kind(valueType) != TY_ATOMIC)
+        sl = InitChecker_startUpdate(c, *curType, sl, *si, range, false);
     }
   }
   // An array of unknown bound is completed for the caller; there is none that is atomic.

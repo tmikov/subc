@@ -204,7 +204,8 @@ void InitChecker_dropBase(InitChecker *c, Init *parent, uint64_t slot) {
   if (!update || update->kind != INIT_UPDATE || update->u.update.updater->keepHoles)
     return;
   Init *list = Init_retain(update->u.update.updater);
-  list->u.list.overridden = Init_retain(update->u.update.base);
+  if (!update->u.update.elided)
+    list->u.list.overridden = Init_retain(update->u.update.base);
   if (node->kind == INIT_ATOMIC) {
     node->u.atomic.value = Init_retain(list);
     Init_release(update);

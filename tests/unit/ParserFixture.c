@@ -101,7 +101,7 @@ void ParserFixture_describeInit(const Init *init, StringBuffer *out) {
     StringBuffer_appendSprintf(out, "#%llu", (unsigned long long)init->u.string.length);
     return;
   case INIT_UPDATE:
-    StringBuffer_append(out, "update(");
+    StringBuffer_append(out, init->u.update.elided ? "elided(" : "update(");
     ParserFixture_describeInit(init->u.update.base, out);
     StringBuffer_append(out, ", ");
     ParserFixture_describeInit(init->u.update.updater, out);

@@ -319,8 +319,10 @@ void InitChecker_checkArray(
     uint64_t *si);
 
 /// The structured list of the subobject in slot \p si of \p sl (Clang's
-/// getStructuredSubobjectInit()): the list there already, or a new one, which overrides what was
-/// there; for an atomic subobject, under an INIT_ATOMIC.
+/// getStructuredSubobjectInit()): the list there already, or a new one, which in Clang overrides
+/// what was there, and is reported so; here the subobject keeps what the list does not initialize
+/// (C11 6.7.9p19): over an expression, a string or an update, the list is the changes of an
+/// update (Init::u.update.elided). For an atomic subobject, under an INIT_ATOMIC.
 ///
 /// \param c The checker.
 /// \param type The type of the subobject, atomic perhaps.
@@ -343,6 +345,35 @@ Init *InitChecker_getStructuredSubobject(
 /// \param i The slot, which holds a list or an update, under an INIT_ATOMIC perhaps.
 /// \return the list or update now in the slot, or under its INIT_ATOMIC.
 Init *InitChecker_ownSlot(InitChecker *c, Init *sl, uint64_t i);
+
+/// The list Clang has in slot \p i of \p sl, which the walk is about to change, or that of the
+/// changes of the update there, a shared node on the way to it copied first as by
+/// InitChecker_ownSlot().
+///
+/// \param c The checker.
+/// \param sl The structured list.
+/// \param i The slot, which holds a list or an update, under an INIT_ATOMIC perhaps.
+/// \return the list.
+Init *InitChecker_ownList(InitChecker *c, Init *sl, uint64_t i);
+
+/// Put an update in slot \p si of \p sl, over what initializes the subobject there; for an
+/// atomic subobject, under an INIT_ATOMIC.
+///
+/// \param c The checker.
+/// \param type The type of the subobject, atomic perhaps.
+/// \param sl The structured list.
+/// \param si The slot, not a hole.
+/// \param range Where the changes are written.
+/// \param elided Whether they begin with an item whose braces are elided (see
+///   Init::u.update.elided).
+/// \return the list of the changes, empty yet.
+Init *InitChecker_startUpdate(
+    InitChecker *c,
+    QualType type,
+    Init *sl,
+    uint64_t si,
+    SMRange range,
+    bool elided);
 
 /// The node a field of an update or of an INIT_ATOMIC holds, which the walk is about to change:
 /// one that other places hold too is copied first.
@@ -392,7 +423,8 @@ Init *InitChecker_selectMember(InitChecker *c, Init *list, size_t field);
 
 /// When what is in slot \p slot of \p parent is the update of a union whose changes initialize
 /// another member than its base has, put the list of the changes in its place: the base gives the
-/// object nothing (SemaInitUnion.c).
+/// object nothing. The list remembers it if Clang has the update still (Init::u.list.overridden)
+/// (SemaInitUnion.c).
 ///
 /// \param c The checker.
 /// \param parent The structured list, which the walk may change.

@@ -11,7 +11,7 @@
 /// and makes the typed initializer tree (Init): for each object, its subobjects in layout order,
 /// the designators resolved and the elided braces made explicit; each leaf an expression
 /// converted to the type of its subobject; the subobjects nothing initializes are holes, zero
-/// (or, in an update, kept from the expression updated). Both live in the compilation's arena.
+/// (or, in an update, kept from what is updated). Both live in the compilation's arena.
 
 #include "BumpAlloc.h"
 #include "ConstValue.h"
@@ -159,9 +159,10 @@ typedef enum InitKind {
   /// was set (see INIT_SPARSE_SLACK); Init_slot() reads either form, Init_entryCount() and
   /// Init_entry() walk either in order, a run as one entry.
   INIT_LIST,
-  /// A subobject initialized by an expression of its whole type, then partly by designators
-  /// that reach into it (`.s = t, .s.a = 3`, Clang's DesignatedInitUpdateExpr):
-  /// Init::u.update.
+  /// A subobject initialized whole, by an expression of its type or a string literal, then partly
+  /// by designators that reach into it (`.s = t, .s.a = 3`, Clang's DesignatedInitUpdateExpr) or
+  /// by items whose braces around it are elided (`.s = t, .s = 3`): Init::u.update. What the
+  /// later items do not initialize keeps its value (C11 6.7.9p19).
   INIT_UPDATE,
   /// An atomic object initialized as an object of the type it holds is by a list or an update of
   /// one: braces around its initializer, designators into an atomic structure, its elided
@@ -251,7 +252,8 @@ typedef struct Init {
   /// completes.
   QualType type;
   /// Where it is written: the expression; the braces of a list, or, for braces elided or a list
-  /// designators made, from its first item or designator.
+  /// designators made, from its first item or designator; of an update its base's, or with
+  /// Init::u.update.elided that of its changes.
   SMRange range;
   /// For a leaf of the initializer of an object of a constant type or of a compound literal,
   /// once the constant evaluator computed it (see Sema_checkStaticInit()): its value; NULL
@@ -318,12 +320,19 @@ typedef struct Init {
     } list;
     /// INIT_UPDATE.
     struct {
-      /// The expression of the whole subobject: an INIT_EXPR or INIT_STRING. Of an update under
+      /// The initializer of the whole subobject: an INIT_EXPR or INIT_STRING. Of an update under
       /// an INIT_ATOMIC, the INIT_EXPR of the atomic type that initialized the atomic object:
       /// other elements of a range may hold the node too, and its expression is evaluated once.
+      /// With \c elided, also what designators had made of one: an INIT_UPDATE that is not
+      /// \c elided, or for a union the INIT_LIST left of one.
       struct Init *base;
       /// The changes made after it: an INIT_LIST of \c type with \c keepHoles.
       struct Init *updater;
+      /// Whether the changes began with an item whose braces around the subobject are elided. In
+      /// Clang the subobject then has the list of the changes alone, the base is gone: so the
+      /// diagnostics have it (see Init_diagNode()), but for the value of the object, which the
+      /// base is part of.
+      bool elided;
     } update;
     /// INIT_ATOMIC.
     struct {
@@ -352,6 +361,15 @@ static inline SMLoc Init_start(const Init *init) {
 ///   INIT_ATOMIC the list or update of the type held, else \p init itself.
 static inline Init *Init_valueNode(const Init *init) {
   return init && init->kind == INIT_ATOMIC ? init->u.atomic.value : (Init *)init;
+}
+
+/// \param init A node, or NULL.
+/// \return the node Clang has for what \p init initializes, which the diagnostics are about:
+///   Init_valueNode(), but for an update that elided braces made the list of its changes.
+static inline Init *Init_diagNode(const Init *init) {
+  Init *value = Init_valueNode(init);
+  return value && value->kind == INIT_UPDATE && value->u.update.elided ? value->u.update.updater
+                                                                       : value;
 }
 
 /// Allocate a node of kind \p kind in \p alloc, every field zero but those given (and, for a

@@ -216,7 +216,8 @@ bool Sema_initHasSideEffects(Sema *s, const Init *init) {
     case INIT_STRING:
       break;
     case INIT_UPDATE:
-      GrowableBuffer_append(&work, &cur->u.update.base, sizeof(const Init *));
+      if (!cur->u.update.elided)
+        GrowableBuffer_append(&work, &cur->u.update.base, sizeof(const Init *));
       GrowableBuffer_append(&work, &cur->u.update.updater, sizeof(const Init *));
       break;
     case INIT_ATOMIC:

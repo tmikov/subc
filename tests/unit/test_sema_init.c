@@ -47,18 +47,24 @@ static void checkNodes(const Init *init, bool isRoot) {
   case INIT_STRING:
     TEST_ASSERT(!isAtomic, "a string literal initializes an array");
     return;
-  case INIT_UPDATE:
+  case INIT_UPDATE: {
+    const Init *base = init->u.update.base;
     TEST_ASSERT(!isAtomic, "an update is of the type an atomic type holds");
     TEST_ASSERT(
-        init->u.update.base->kind == INIT_EXPR || init->u.update.base->kind == INIT_STRING,
-        "the base of an update is a leaf");
+        base->kind == INIT_EXPR || base->kind == INIT_STRING ||
+            (init->u.update.elided &&
+             (base->kind == INIT_UPDATE
+                  ? !base->u.update.elided
+                  : base->kind == INIT_LIST && !base->keepHoles && !base->u.list.overridden)),
+        "the base of an update is a leaf, or what designators made of one");
     TEST_ASSERT(
         init->u.update.updater->kind == INIT_LIST && init->u.update.updater->keepHoles &&
             QualType_isSame(init->u.update.updater->type, init->type),
         "the changes of an update are a list of its type");
-    checkNodes(init->u.update.base, false);
+    checkNodes(base, false);
     checkNodes(init->u.update.updater, false);
     return;
+  }
   case INIT_ATOMIC: {
     const Init *value = init->u.atomic.value;
     TEST_ASSERT(isAtomic, "of an atomic type");
@@ -119,6 +125,11 @@ static void checkTree(const TreeRow *row) {
 
 /// The type of the rows of unions.
 #define UN "union U { struct { int a, b; } s; int i; }; union U "
+
+/// The types of the rows of elided braces over an initializer of the whole.
+#define EL                                   \
+  "typedef struct { int a, b; } S; typedef " \
+  "struct { S s; char t[4]; } R; typedef union { S s; int i; } U;\n"
 
 /// The trees: elided braces, designators, overrides, ranges, strings, updates, unions,
 /// flexible array members, anonymous members, braced scalars, compound literals.
@@ -376,8 +387,60 @@ static void testTrees(void) {
        "{{.0={_, 4}}}",
        "union U[1]",
        UPDATES("1:89", "1:67") " / " UPDATES("1:100", "1:67") " / " OVERRIDES("1:100", "1:94")},
+      // Elided braces over an expression or a string literal update it; Clang has a new list, which
+      // what follows goes into.
+      {EL "R x = {.s = (S){1, 2}, .s = 3, .s.b = 4, .s = 5};",
+       "{elided((compound S {1, 2}), {~5, 4}), _}",
+       "R",
+       OVERRIDES("2:29", "2:13") " / " OVERRIDES("2:47", "2:29")},
+      {EL "R x = {.t = \"abc\", .t = 'x'};",
+       "{_, elided(\"abc\"#4, {~'x'})}",
+       "R",
+       OVERRIDES("2:25", "2:13")},
+      // Over an update: it stays under the new list. Nothing of the first expression comes back
+      // when another one was updated.
+      {EL "R x = {.s = (S){1, 2}, .s.b = 3, .s = 4};",
+       "{elided(update((compound S {1, 2}), {~_, 3}), {~4, _}), _}",
+       "R",
+       UPDATES("2:26", "2:13") " / " OVERRIDES("2:39", "2:13")},
+      {EL "R x[1] = {[0] = (R){{1, 2}}, [0].s = (S){3, 4}, [0].s = 5};",
+       "{update((compound R {{1, 2}, _}), {~elided((compound S {3, 4}), {~5, _}), _})}",
+       "R[1]",
+       UPDATES("2:33", "2:17") " / " UPDATES("2:52", "2:17") " / " OVERRIDES("2:57", "2:38")},
+      // Over the list a union was left with after its update; and a union that changes its member,
+      // which is no update any more, nor one in Clang.
+      {EL "U x[1] = {[0] = (U){{1, 2}}, [0].i = 3, [0].s.b = 4, [0] = 5};",
+       "{elided({.0={_, 4}}, {~.0={~5, _}})}",
+       "U[1]",
+       UPDATES("2:33", "2:17") " / " UPDATES("2:44", "2:17") " / " OVERRIDES(
+           "2:44", "2:38") " / " OVERRIDES("2:60", "2:17")},
+      {EL "U x[1] = {[0] = (U){.i = 1}, [0] = 5, [0].s.b = 6};",
+       "{{.0={5, 6}}}",
+       "U[1]",
+       OVERRIDES("2:36", "2:17")},
+      // The elements of a range apart once one of them changes.
+      {EL "S x[3] = {[0 ... 2] = (S){1, 2}, [0 ... 1] = 3, [1].b = 4};",
+       "{elided(*(compound S {1, 2}), {~*3, _}), elided(*(compound S {1, 2}), {~*3, 4}), "
+       "*(compound S {1, 2})}",
+       "S[3]",
+       OVERRIDES("2:46", "2:23") " / " OVERRIDES("2:46", "2:23")},
+      // A member that an item with elided braces initialized, overridden by another member's: in
+      // Clang its list goes on as that of the first member.
+      {EL "union { S s; S t; } x = {.t = (S){1, 2}, .t = 3, .s = 4};",
+       "{.0={4, _}}",
+       "union (unnamed union at test.c:2:1)",
+       OVERRIDES("2:47", "2:31") " / " OVERRIDES("2:50", "2:47")},
       // A flexible array member, its list of the type it completes.
       {"struct F { int n; int d[]; } x = {1, {2, 3}};", "{1, {2, 3}}", "struct F", ""},
+      // Items without braces after it: the elements they do not initialize stay, the length too.
+      {"struct F { int n; char d[]; } x = {.d = \"abc\", .n = 1, 'x'};",
+       "{1, elided(\"abc\"#4, {~'x'})}",
+       "struct F",
+       OVERRIDES("1:56", "1:41")},
+      {"struct F { int n; char d[]; } x = {.d = \"abc\", .n = 1, \"xy\"};",
+       "{1, \"xy\"#3}",
+       "struct F",
+       OVERRIDES("1:56", "1:41")},
       // Members of anonymous members, reached through them.
       {"struct A { int a; struct { int b; int c; }; } x = {.c = 2, 1};",
        "{_, {_, 2}}",
@@ -577,6 +640,30 @@ static void testSourceObjects(void) {
   TEST_ASSERT(!q->updateLoc, "q has no update");
   ParserFixture_done(&f);
 
+  // An update by elided braces is none in Clang: the object is a constant, the leaves of the base
+  // evaluated too.
+  ParserFixture_init(
+      &f,
+      "x86_64-linux-gnu",
+      "struct S { int a, b; }; struct R { struct S s; int c; };\n"
+      "const struct S cs = {1, 2};\n"
+      "const struct R r = {.s = cs, .s.b = 7, .s = 8};\n"
+      "struct R *p = &(struct R){.s = cs, .s = 7};\n"
+      "_Static_assert(r.s.a == 8 && r.s.b == 7, \"\");");
+  ParserFixture_parse(&f);
+  ParserFixture_expectDiags(
+      &f, UPDATES("3:32", "3:26") " / " OVERRIDES("3:45", "3:26") " / " OVERRIDES("4:41", "4:32"));
+  TEST_ASSERT(
+      ParserFixture_lookup(&f, "r")->u.var.constStatus == VAR_CONST_VALUE, "r is a constant");
+  const Init *update = Init_slot(ParserFixture_lookup(&f, "r")->u.var.init, 0);
+  TEST_ASSERT(
+      update->kind == INIT_UPDATE && update->u.update.elided &&
+          update->u.update.base->kind == INIT_UPDATE &&
+          update->u.update.base->u.update.base->source,
+      "cs is what r.s starts from");
+  TEST_ASSERT(!literalOf(&f, "p")->updateLoc, "p's literal has no update");
+  ParserFixture_done(&f);
+
   ParserFixture_init(
       &f,
       "x86_64-linux-gnu",
@@ -591,7 +678,8 @@ static void testSourceObjects(void) {
 }
 
 /// A large initializer: 10000 elements, then 10000 designators in the reverse order; and a
-/// chain of 199 designators into nested structures, 50 times, each overriding the last.
+/// chain of 199 designators into nested structures, 50 times, each overriding the last; and many
+/// items that update one array or structure.
 static void testLarge(void) {
   enum { N = 10000 };
   StringBuffer src;
@@ -639,6 +727,41 @@ static void testLarge(void) {
       init && init->kind == INIT_EXPR &&
           Int128_ucmp(Expr_intValue(init->u.expr), Int128_fromU64(CHAINS - 1)) == 0,
       "the last chain wins");
+  ParserFixture_done(&f);
+
+  // Elided braces over an expression: 10000 items over one array, and 1000 updates of one
+  // structure, by designators and by elided braces in turn. The updates do not pile up.
+  StringBuffer_clear(&src);
+  StringBuffer_append(
+      &src, "struct A { int m[10000]; } a; int x = sizeof((struct { struct A s; })");
+  StringBuffer_append(&src, "{.s = a, .s = 0");
+  for (int i = 1; i < N; ++i)
+    StringBuffer_appendSprintf(&src, ", %d", i);
+  StringBuffer_append(&src, "});\nstruct S { int a, b; }; struct { struct S s; } y = {.s = {}");
+  StringBuffer_append(&src, ", .s = (struct S){1, 2}");
+  enum { UPDATES_OF_ONE = 1000 };
+  for (int i = 0; i < UPDATES_OF_ONE; ++i)
+    StringBuffer_appendSprintf(&src, i % 2 ? ", .s = %d" : ", .s.b = %d", i);
+  StringBuffer_append(&src, "};");
+  ParserFixture_init(&f, "x86_64-linux-gnu", src.data);
+  uint64_t before = f.sema.initItemsChecked;
+  ParserFixture_parse(&f);
+  uint64_t checked = f.sema.initItemsChecked - before;
+  printf("  %llu items checked\n", (unsigned long long)checked);
+  TEST_ASSERT(checked <= 2 * (N + UPDATES_OF_ONE) + 10, "each item is checked once a level");
+  init = Init_slot(ParserFixture_lookup(&f, "y")->u.var.init, 0);
+  TEST_ASSERT(
+      init->kind == INIT_UPDATE && init->u.update.elided &&
+          init->u.update.base->kind == INIT_UPDATE &&
+          init->u.update.base->u.update.base->kind == INIT_EXPR,
+      "two updates over the expression");
+  StringBuffer text;
+  StringBuffer_init(&text);
+  ParserFixture_describeInit(init, &text);
+  TEST_ASSERT(
+      strcmp(text.data, "elided(update((compound struct S {1, 2}), {~_, 0}), {~999, 998})") == 0,
+      "the last values");
+  StringBuffer_done(&text);
   ParserFixture_done(&f);
   StringBuffer_done(&src);
 }

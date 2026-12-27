@@ -113,8 +113,8 @@ void ParserFixture_describeExpr(const Expr *e, bool implicit, StringBuffer *out)
 /// ParserFixture_describeExpr() describes its expression (`(compound T X)` for a compound
 /// literal), a string literal as its spelling and `#N` the characters copied, a list as `{X, Y}`
 /// (`{~X}` when its holes keep an update's values; a hole `_`; of a union only its member, `.N=X`),
-/// an update `update(BASE, LIST)`; a node a GNU range shares is marked `*`. Recursive: for small
-/// trees.
+/// an update `update(BASE, LIST)`, or `elided(BASE, LIST)` with Init::u.update.elided; a node a GNU
+/// range shares is marked `*`. Recursive: for small trees.
 ///
 /// \param init A node, or NULL (described as `_`).
 /// \param out Receives the text (initialized, must not be NULL).
