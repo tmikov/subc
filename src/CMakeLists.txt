@@ -74,6 +74,7 @@ add_library(c99core STATIC
     SemaConstRead.c
     SemaConstBuiltin.c
     SemaConstCheck.c
+    SemaConstStatic.c
     SemaConstInit.c
     SemaConstType.c
     SemaConvert.c
@@ -81,9 +82,11 @@ add_library(c99core STATIC
     SemaExprAssign.c
     SemaExprBinary.c
     SemaExprCall.c
+    SemaExprCond.c
     SemaExprConv.c
     SemaExprLvalue.c
     SemaExprRef.c
+    SemaExprTrait.c
     SemaExprWarn.c
     SemaField.c
     SemaFunction.c
@@ -93,6 +96,7 @@ add_library(c99core STATIC
     SemaInitList.c
     SemaInitDesig.c
     SemaInitUnion.c
+    SemaOverload.c
     SemaEnum.c
     SemaStaticAssert.c
     SemaTag.c

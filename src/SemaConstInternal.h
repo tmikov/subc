@@ -5,10 +5,10 @@
 /// What the files of the constant evaluator share: `SemaConst.c` (the walk of a tree and the
 /// arithmetic nodes), `SemaConstAddress.c` (lvalues and addresses), `SemaConstRead.c` (the reads of
 /// constant objects), `SemaConstInit.c` (the values the nodes of an initializer give),
-/// `SemaConstBuiltin.c` (the calls of builtin functions it folds) and `SemaConstCheck.c` (the
-/// contexts: what each makes of an evaluation, with Clang 18's diagnostics, and the static
-/// initializers). Nothing else may include it but `SemaInitUnion.c`, which looks for the object an
-/// initializer copies.
+/// `SemaConstBuiltin.c` (the calls of builtin functions it folds), `SemaConstCheck.c` (the
+/// contexts: what each makes of an evaluation, with Clang 18's diagnostics) and
+/// `SemaConstStatic.c` (the static initializers). Nothing else may include it but
+/// `SemaInitUnion.c`, which looks for the object an initializer copies.
 
 #include "SemaExprInternal.h"
 
@@ -100,11 +100,11 @@ void SemaConst_evaluate(Evaluation *ev, const Expr *root, NodeResult *out);
 
 /// \param e An expression of a structure, union or array type.
 /// \return the lvalue whose object \p e reads (converted to its value, through parentheses and
-///   conversions that change nothing), NULL if it reads none (SemaConstCheck.c).
+///   conversions that change nothing), NULL if it reads none (SemaConstStatic.c).
 const Expr *SemaConst_copiedLvalue(const Expr *e);
 
 /// Find the object an lvalue designates, or one that a member of a value is part of, without a
-/// diagnostic (SemaConstCheck.c).
+/// diagnostic (SemaConstStatic.c).
 ///
 /// \param s The state.
 /// \param lvalue The lvalue, or a value of a structure, union or array type.

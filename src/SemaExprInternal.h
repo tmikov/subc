@@ -2,12 +2,13 @@
 #define SEMAEXPRINTERNAL_H
 
 /// \file SemaExprInternal.h
-/// What the files of sema's expressions share (SemaExpr.c, SemaExprBinary.c, SemaExprRef.c,
-/// SemaExprCall.c, SemaExprAssign.c, SemaExprLvalue.c, SemaExprConv.c, SemaConvert.c,
-/// SemaTypo.c, SemaBuiltin.c, SemaBuiltinTable.c, SemaBuiltinAtomic.c, SemaExprWarn.c,
-/// SemaRecovery.c, SemaConst.c): the conversions of operands, the assignment conversion, the
-/// builtin functions, the warnings about operators, called as the nodes are made, typo correction,
-/// and the folding they need. Not part of sema's interface; named `Sema_*` as it is (see Sema.h).
+/// What the files of sema's expressions share (SemaExpr.c, SemaExprBinary.c, SemaExprCond.c,
+/// SemaExprTrait.c, SemaExprRef.c, SemaExprCall.c, SemaOverload.c, SemaExprAssign.c,
+/// SemaExprLvalue.c, SemaExprConv.c, SemaConvert.c, SemaTypo.c, SemaBuiltin.c, SemaBuiltinTable.c,
+/// SemaBuiltinAtomic.c, SemaExprWarn.c, SemaRecovery.c, SemaConst.c): the conversions of operands,
+/// the assignment conversion, the builtin functions, the warnings about operators, called as the
+/// nodes are made, typo correction, and the folding they need. Not part of sema's interface; named
+/// `Sema_*` as it is (see Sema.h).
 
 #include "SemaExpr.h"
 
@@ -909,6 +910,14 @@ static inline QualType Sema_builtinType(Sema *s, TypeKind kind) {
 /// \return that type.
 QualType Sema_targetIntType(Sema *s, TargetIntType t);
 
+/// \param t A type.
+/// \return whether it is a block pointer type.
+bool Sema_isBlockPointer(QualType t);
+
+/// \param t A type.
+/// \return whether it is a pointer to `void`, qualified or not.
+bool Sema_isVoidPointer(QualType t);
+
 /// Clang's checkArithmeticOpPointerOperand(): arithmetic on a pointer to `void` or to a function
 /// is Clang's extension `arithmetic on a pointer to void is a GNU extension` (`... to the function
 /// type 'T' ...`), on a pointer to an incomplete type its error `arithmetic on a pointer to an
@@ -934,7 +943,7 @@ bool Sema_checkArithmeticPointer(Sema *s, SMLoc loc, QualType pointer);
 /// \return the type of the operation; a NULL type after the error.
 QualType Sema_checkCompoundOperands(Sema *s, ExprOp op, SMLoc opLoc, Expr **lhs, Expr **rhs);
 
-/// The members of an overload set (SemaExprCall.c).
+/// The members of an overload set (SemaOverload.c).
 ///
 /// \param d The declaration visible for a name, a function.
 /// \param out Receives the latest declaration of each entity of the set, in the order of the
@@ -943,8 +952,26 @@ QualType Sema_checkCompoundOperands(Sema *s, ExprOp op, SMLoc opLoc, Expr **lhs,
 size_t Sema_overloadCandidates(Decl *d, Decl ***out);
 
 /// \param d A function visible for its name.
-/// \return whether its name is an overload set of more than one function (SemaExprCall.c).
+/// \return whether its name is an overload set of more than one function (SemaOverload.c).
 bool Sema_isOverloadSet(const Decl *d);
+
+/// Choose the member of an overload set a call calls, as Clang's overload resolution does in C:
+/// each candidate that takes that many arguments, each converting implicitly to its parameter, is
+/// viable; the best is the one better than every other (see betterCandidate()). Otherwise Clang's
+/// `call to 'f' is ambiguous` with the note `candidate function` at each of the best (in the
+/// order of rankedBefore()), or `no matching function for call to 'f'` with a note at each
+/// candidate saying why it is not viable, at the callee.
+///
+/// \param s The state.
+/// \param ref The reference to the set.
+/// \param args The arguments, converted.
+/// \param count Their number.
+/// \param type Set after the error to the type the call has whichever was meant (Clang's
+///   chooseRecoveryType()): the return type of the viable candidates, or of all if none is
+///   viable, where it is the same; left as it is otherwise.
+/// \return the declaration called, or NULL after the error.
+Decl *
+Sema_resolveOverload(Sema *s, const Expr *ref, Expr *const *args, unsigned count, QualType *type);
 
 /// \param s The state.
 /// \param d A declaration of an object, a function or a parameter.

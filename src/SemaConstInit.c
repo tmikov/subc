@@ -3,7 +3,7 @@
 /// zero of a hole, the expression in the braces of a scalar, the complex number of a braced list;
 /// and what later changes leave of the values that elided braces updated.
 /// The reads of the objects initialized are SemaConstRead.c's, the check of an initializer,
-/// which keeps the values of its leaves, SemaConstCheck.c's.
+/// which keeps the values of its leaves, SemaConstStatic.c's.
 
 #include "SemaConstInternal.h"
 
