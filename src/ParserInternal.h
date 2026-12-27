@@ -16,9 +16,11 @@
 /// file (nothing is left inside a bracket that stays open), the parse goes on with the next
 /// declaration; and an undeclared identifier is reported where it stands.
 
+#include "CompilerSupport.h"
 #include "Parser.h"
 #include "SemaExpr.h"
 
+#include <assert.h>
 #include <stdbool.h>
 #include <stddef.h>
 
@@ -39,6 +41,27 @@ static inline size_t ParserStack_count(const GrowableBuffer *gb, size_t size) {
 /// \param size The size of an element.
 static inline void ParserStack_push(GrowableBuffer *gb, const void *elem, size_t size) {
   GrowableBuffer_append(gb, elem, size);
+}
+
+/// Append an element, for the caller to write.
+///
+/// \param gb A buffer holding an array of elements of \p size bytes.
+/// \param size The size of an element.
+/// \return the element, valid until the buffer grows.
+static inline void *ParserStack_add(GrowableBuffer *gb, size_t size) {
+  if (UNLIKELY(gb->capacity - gb->used < size))
+    GrowableBuffer_ensureCapacity(gb, gb->used + size);
+  void *elem = gb->data + gb->used;
+  gb->used += size;
+  return elem;
+}
+
+/// \param gb A buffer holding an array of elements of \p size bytes, not empty.
+/// \param size The size of an element.
+/// \return the last element, valid until the buffer grows.
+static inline void *ParserStack_top(const GrowableBuffer *gb, size_t size) {
+  assert(gb->used >= size && "an element is there");
+  return gb->data + gb->used - size;
 }
 
 /// Drop the elements from \p count on.

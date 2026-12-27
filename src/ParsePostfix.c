@@ -410,46 +410,41 @@ Expr *Parser_parseParenExpression(Parser *p) {
   return Sema_actOnParen(p->sema_, e, range);
 }
 
-/// The operand of a postfix operator.
-typedef struct PostfixOperand {
-  /// The expression, or NULL if nothing is left of it; unused for a list.
-  Expr *expr;
-  /// Whether it is the list of expressions in the parentheses after a cast, on the parser's stack
-  /// Parser::callArgs_, of which no expression is made yet.
-  bool isList;
-  /// The index in the stack of the first one, for a list.
+/// The list of expressions in the parentheses after a cast, before the postfix operators after
+/// them: on the parser's stack Parser::callArgs_, no expression made of it yet.
+typedef struct ParenList {
+  /// The index in the stack of the first one.
   size_t base;
-  /// The number of expressions, for a list.
+  /// The number of expressions.
   size_t count;
-  /// The parentheses, for a list.
+  /// The parentheses.
   SMRange range;
-} PostfixOperand;
+} ParenList;
 
 /// \param p The parser.
-/// \param operand An operand; if it is a list, the expression is made of it here.
-/// \return the expression, or NULL if nothing is left of it.
-static Expr *takeOperand(Parser *p, PostfixOperand *operand) {
-  if (operand->isList) {
-    Expr *const *items = (Expr *const *)p->callArgs_.data + operand->base;
-    operand->expr = Sema_actOnParenList(p->sema_, items, operand->count, operand->range);
-    operand->isList = false;
-  }
-  return operand->expr;
+/// \param e The operand of a postfix operator, or NULL if nothing is left of it.
+/// \param list NULL, or the list that is the operand in its place.
+/// \return the operand; that made of the list, NULL if none can be made.
+static Expr *takeOperand(Parser *p, Expr *e, const ParenList *list) {
+  if (LIKELY(!list))
+    return e;
+  Expr *const *items = (Expr *const *)p->callArgs_.data + list->base;
+  return Sema_actOnParenList(p->sema_, items, list->count, list->range);
 }
 
 /// takeOperand() for the operators that leave a node after an error in their operand: so they do
 /// if no expression can be made of a list.
 ///
 /// \param p The parser.
-/// \param operand An operand.
+/// \param e The operand, or NULL if nothing is left of it.
+/// \param list NULL, or the list that is the operand in its place.
 /// \return the expression, or NULL if nothing is left of it.
-static Expr *takeOperandOrNode(Parser *p, PostfixOperand *operand) {
-  bool isList = operand->isList;
-  Expr *e = takeOperand(p, operand);
-  if (e || !isList)
+static Expr *takeOperandOrNode(Parser *p, Expr *e, const ParenList *list) {
+  e = takeOperand(p, e, list);
+  if (e || !list)
     return e;
-  Expr *const *items = (Expr *const *)p->callArgs_.data + operand->base;
-  return Sema_recoveryExpr(p->sema_, operand->range, operand->range.start, items, operand->count);
+  Expr *const *items = (Expr *const *)p->callArgs_.data + list->base;
+  return Sema_recoveryExpr(p->sema_, list->range, list->range.start, items, list->count);
 }
 
 /// Parse the arguments of a call and its `)`, the current token being its `(`, and make the
@@ -459,17 +454,18 @@ static Expr *takeOperandOrNode(Parser *p, PostfixOperand *operand) {
 /// where the `)` is missing after an undeclared identifier.
 ///
 /// \param p The parser.
-/// \param callee The called expression.
+/// \param callee The called expression, or NULL if nothing is left of it.
+/// \param list NULL, or the list that is called in its place.
 /// \param open What Sema_openUndeclared() gave before it.
 /// \return the call, or NULL if nothing is left of it.
 static COMPILER_NEVER_INLINE Expr *
-parseCall(Parser *p, PostfixOperand *callee, UndeclaredMark open) {
+parseCall(Parser *p, Expr *callee, const ParenList *list, UndeclaredMark open) {
   ParserBracket br;
   if (!Parser_openBracket(p, &br))
     return NULL;
   GrowableBuffer *stack = &p->callArgs_;
   size_t base = ParserStack_count(stack, sizeof(Expr *));
-  bool complete = callee->isList || callee->expr;
+  bool complete = callee || list;
   if (Parser_kind(p) != TOK_RPAREN) {
     do {
       Expr *arg = Parser_parseAssignmentExpression(p);
@@ -491,7 +487,7 @@ parseCall(Parser *p, PostfixOperand *callee, UndeclaredMark open) {
   } else {
     if (Parser_closeBracket(p, &br)) {
       unsigned count = (unsigned)(ParserStack_count(stack, sizeof(Expr *)) - base);
-      Expr *called = takeOperandOrNode(p, callee);
+      Expr *called = takeOperandOrNode(p, callee, list);
       result = Sema_actOnCall(
           p->sema_, called, br.openLoc, (Expr *const *)stack->data + base, count, rparen);
     } else {
@@ -506,10 +502,12 @@ parseCall(Parser *p, PostfixOperand *callee, UndeclaredMark open) {
 /// matched even after an error.
 ///
 /// \param p The parser.
-/// \param base The operand before it.
+/// \param base The operand before it, or NULL if nothing is left of it.
+/// \param list NULL, or the list that is the operand in its place.
 /// \param open What Sema_openUndeclared() gave before it.
 /// \return the subscript, or NULL if nothing is left of it.
-static Expr *parseSubscript(Parser *p, PostfixOperand *base, UndeclaredMark open) {
+static COMPILER_NEVER_INLINE Expr *
+parseSubscript(Parser *p, Expr *base, const ParenList *list, UndeclaredMark open) {
   ParserBracket br;
   if (!Parser_openBracket(p, &br))
     return NULL;
@@ -519,7 +517,7 @@ static Expr *parseSubscript(Parser *p, PostfixOperand *base, UndeclaredMark open
   SMRange rbracket = Parser_tok(p)->range;
   if (!Parser_closeBracket(p, &br) || !index)
     return NULL;
-  Expr *indexed = takeOperand(p, base);
+  Expr *indexed = takeOperand(p, base, list);
   return indexed ? Sema_actOnSubscript(p->sema_, indexed, br.openLoc, index, rbracket) : NULL;
 }
 
@@ -534,47 +532,64 @@ static bool isPostfixOperator(int kind) {
 /// expression is made once the operator after it is parsed.
 ///
 /// \param p The parser.
-/// \param operand The operand.
+/// \param e The operand, or NULL if nothing is left of it.
+/// \param list NULL, or the list that is the operand in its place.
 /// \param open What Sema_openUndeclared() gave before it.
 /// \return the expression, or NULL if nothing is left of it.
-static Expr *parsePostfixOperators(Parser *p, PostfixOperand operand, UndeclaredMark open) {
-  while (isPostfixOperator(Parser_kind(p))) {
-    Expr *e = NULL;
-    switch (Parser_kind(p)) {
+static Expr *parsePostfixOperators(Parser *p, Expr *e, const ParenList *list, UndeclaredMark open) {
+  for (;; list = NULL) {
+    int kind = Parser_kind(p);
+    switch (kind) {
     case TOK_LBRACKET:
-      e = parseSubscript(p, &operand, open);
+      e = parseSubscript(p, e, list, open);
       break;
     case TOK_LPAREN:
-      e = parseCall(p, &operand, open);
+      e = parseCall(p, e, list, open);
       break;
     case TOK_DOT:
     case TOK_ARROW: {
-      bool arrow = Parser_kind(p) == TOK_ARROW;
       SMLoc opLoc = Parser_consume(p).start;
       if (Parser_kind(p) != TOK_IDENT) {
         Parser_errorExpected(p, "identifier");
+        e = NULL;
         break;
       }
       const Ident *name = Parser_tok(p)->u.ident;
       SMRange nameRange = Parser_consume(p);
-      Expr *base = takeOperandOrNode(p, &operand);
-      e = Sema_actOnMember(p->sema_, base, arrow, opLoc, name, nameRange);
+      e = takeOperandOrNode(p, e, list);
+      e = Sema_actOnMember(p->sema_, e, kind == TOK_ARROW, opLoc, name, nameRange);
       break;
     }
-    default: { // `++` or `--`
-      ExprOp op = Parser_kind(p) == TOK_PLUSPLUS ? EXPR_OP_POST_INC : EXPR_OP_POST_DEC;
+    case TOK_PLUSPLUS:
+    case TOK_MINUSMINUS: {
+      ExprOp op = kind == TOK_PLUSPLUS ? EXPR_OP_POST_INC : EXPR_OP_POST_DEC;
       SMRange opRange = Parser_consume(p);
-      e = Sema_actOnIncDec(p->sema_, op, opRange, takeOperandOrNode(p, &operand));
+      e = Sema_actOnIncDec(p->sema_, op, opRange, takeOperandOrNode(p, e, list));
       break;
     }
+    default:
+      return takeOperand(p, e, list);
     }
-    operand = (PostfixOperand){.expr = e};
   }
-  return takeOperand(p, &operand);
 }
 
 Expr *Parser_parsePostfixOperators(Parser *p, Expr *e, UndeclaredMark open) {
-  return parsePostfixOperators(p, (PostfixOperand){.expr = e}, open);
+  return parsePostfixOperators(p, e, NULL, open);
+}
+
+/// Parse the postfix operators after the parentheses after a cast.
+///
+/// \param p The parser.
+/// \param base The index in Parser::callArgs_ of the first expression in them, which are the last
+///   ones there.
+/// \param openLoc The `(`; the `)` was the last token.
+/// \param open What Sema_openUndeclared() gave before it.
+/// \return the expression, or NULL if nothing is left of it.
+static COMPILER_NEVER_INLINE Expr *
+parseListOperators(Parser *p, size_t base, SMLoc openLoc, UndeclaredMark open) {
+  ParenList list = {
+      base, ParserStack_count(&p->callArgs_, sizeof(Expr *)) - base, {openLoc, p->prevEnd_}};
+  return parsePostfixOperators(p, NULL, &list, open);
 }
 
 Expr *Parser_parseCastOperand(Parser *p, bool typeOk) {
@@ -587,7 +602,7 @@ Expr *Parser_parseCastOperand(Parser *p, bool typeOk) {
     return skipToCloseParen(p, &br);
   }
   GrowableBuffer *stack = &p->callArgs_;
-  PostfixOperand operand = {.isList = true, .base = ParserStack_count(stack, sizeof(Expr *))};
+  size_t base = ParserStack_count(stack, sizeof(Expr *));
   p->parenStart_ = Parser_tokLoc(p);
   bool colonTaken = Parser_setColonTaken(p, false);
   Expr *item;
@@ -602,14 +617,12 @@ Expr *Parser_parseCastOperand(Parser *p, bool typeOk) {
     skipToCloseParen(p, &br);
   } else {
     Parser_closeBracket(p, &br);
-    operand.range = (SMRange){br.openLoc, p->prevEnd_};
-    operand.count = ParserStack_count(stack, sizeof(Expr *)) - operand.base;
     // The cast makes nothing of a list with an undeclared identifier, or for a type that is
     // invalid, and says nothing of its commas.
     if (isPostfixOperator(Parser_kind(p)) || (typeOk && !Sema_hasUndeclared(p->sema_, open)))
-      e = parsePostfixOperators(p, operand, open);
+      e = parseListOperators(p, base, br.openLoc, open);
   }
-  ParserStack_truncate(stack, operand.base, sizeof(Expr *));
+  ParserStack_truncate(stack, base, sizeof(Expr *));
   return e;
 }
 
@@ -632,6 +645,50 @@ static bool predefinedName(const Ident *id, PredefinedKind *kind) {
   return false;
 }
 
+/// Parse an identifier as a primary expression, the current token.
+///
+/// \param p The parser.
+/// \param whole Receives whether the expression is a whole cast-expression, or nothing: no postfix
+///   operators follow it.
+/// \return the expression, or NULL if nothing is left of it.
+static COMPILER_NEVER_INLINE Expr *parseIdentifier(Parser *p, bool *whole) {
+  Ident *id = Parser_tok(p)->u.ident;
+  *whole = false;
+  PredefinedKind predefined;
+  // A keyword in Clang: no declaration hides it.
+  if (predefinedName(id, &predefined))
+    return Sema_actOnPredefined(p->sema_, predefined, Parser_consume(p));
+  SMRange range = Parser_consume(p);
+  const Decl *type = Sema_lookupTypedef(p->sema_, id);
+  if (type) {
+    // The error of an invalid one was reported where it is declared.
+    if (!type->invalid) {
+      SourceMgr_reportError(
+          p->sm_,
+          range.start,
+          "unexpected type name '%s': expected expression",
+          id->name->str.data);
+    }
+    return Sema_recoveryExpr(p->sema_, range, range.start, NULL, 0);
+  }
+  IdentifierContext ctx = {
+      Parser_kind(p) == TOK_LPAREN, range.start == p->parenStart_, Parser_kind(p) == TOK_RPAREN};
+  const char *replacement;
+  Expr *e = Sema_actOnIdentifier(p->sema_, id, range, &ctx, &replacement);
+  if (replacement) {
+    // Clang takes the keyword its typo correction suggests in place of the identifier and
+    // parses the cast-expression again: a type specifier cannot start one.
+    *whole = true;
+    if (strcmp(replacement, "sizeof") != 0 && strcmp(replacement, "_Alignof") != 0) {
+      SourceMgr_reportError(p->sm_, range.start, "expected expression");
+      return NULL;
+    }
+    Parser_synthesizeKeyword(p, replacement, range);
+    return Parser_parseCastExpression(p);
+  }
+  return e;
+}
+
 Expr *Parser_parsePostfixExpression(Parser *p) {
   const CToken *tok = Parser_tok(p);
   UndeclaredMark open = Sema_openUndeclared(p->sema_);
@@ -648,41 +705,10 @@ Expr *Parser_parsePostfixExpression(Parser *p) {
     Parser_consume(p);
     break;
   case TOK_IDENT: {
-    Ident *id = tok->u.ident;
-    PredefinedKind predefined;
-    if (predefinedName(id, &predefined)) {
-      // A keyword in Clang: no declaration hides it.
-      e = Sema_actOnPredefined(p->sema_, predefined, Parser_consume(p));
-      break;
-    }
-    SMRange range = Parser_consume(p);
-    const Decl *type = Sema_lookupTypedef(p->sema_, id);
-    if (type) {
-      // The error of an invalid one was reported where it is declared.
-      if (!type->invalid) {
-        SourceMgr_reportError(
-            p->sm_,
-            range.start,
-            "unexpected type name '%s': expected expression",
-            id->name->str.data);
-      }
-      e = Sema_recoveryExpr(p->sema_, range, range.start, NULL, 0);
-      break;
-    }
-    IdentifierContext ctx = {
-        Parser_kind(p) == TOK_LPAREN, range.start == p->parenStart_, Parser_kind(p) == TOK_RPAREN};
-    const char *replacement;
-    e = Sema_actOnIdentifier(p->sema_, id, range, &ctx, &replacement);
-    if (replacement) {
-      // Clang takes the keyword its typo correction suggests in place of the identifier and
-      // parses the cast-expression again: a type specifier cannot start one.
-      if (strcmp(replacement, "sizeof") != 0 && strcmp(replacement, "_Alignof") != 0) {
-        SourceMgr_reportError(p->sm_, range.start, "expected expression");
-        return NULL;
-      }
-      Parser_synthesizeKeyword(p, replacement, range);
-      return Parser_parseCastExpression(p);
-    }
+    bool whole;
+    e = parseIdentifier(p, &whole);
+    if (whole)
+      return e;
     break;
   }
   case TOK_LPAREN:
@@ -722,5 +748,5 @@ Expr *Parser_parsePostfixExpression(Parser *p) {
     Parser_errorExpected(p, "expression");
     return NULL;
   }
-  return Parser_parsePostfixOperators(p, e, open);
+  return isPostfixOperator(Parser_kind(p)) ? Parser_parsePostfixOperators(p, e, open) : e;
 }

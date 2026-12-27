@@ -191,13 +191,13 @@ static bool checkIndexes(Parser *p, InitItem *item) {
   return ok;
 }
 
-/// Parse an item of a brace-enclosed list: designators, if the current token may start them (a
-/// `.`, a `[`, a name followed by `:`), and the value.
+/// Parse the parts of an item of a brace-enclosed list: designators, if the current token may start
+/// them (a `.`, a `[`, a name followed by `:`), and the value.
 ///
 /// \param p The parser.
 /// \param item Receives the item.
-/// \return false if nothing is left of it.
-static COMPILER_NEVER_INLINE bool parseItem(Parser *p, InitItem *item) {
+/// \return false if the item is wrong for a reason of its own.
+static bool parseItemParts(Parser *p, InitItem *item) {
   memset(item, 0, sizeof(*item));
   int kind = Parser_kind(p);
   bool designated = kind == TOK_DOT || kind == TOK_LBRACKET ||
@@ -208,6 +208,28 @@ static COMPILER_NEVER_INLINE bool parseItem(Parser *p, InitItem *item) {
     return false;
   bool value = parseValue(p, item);
   return checkIndexes(p, item) && value;
+}
+
+/// Parse an item of a brace-enclosed list and put it on the parser's stack of items. It is a place
+/// of its own, where what waits in it is reported, unless it is wrong for a reason of its own.
+/// Nothing is left of one with an undeclared identifier, in its designators too.
+///
+/// \param p The parser.
+/// \return false if nothing is left of it.
+static COMPILER_NEVER_INLINE bool parseItem(Parser *p) {
+  UndeclaredMark open = Sema_openUndeclared(p->sema_);
+  InitItem item;
+  if (!parseItemParts(p, &item)) {
+    Sema_loseWaitingTypos(p->sema_, open);
+  } else {
+    Sema_reportWaitingTypos(p->sema_, open);
+    if (!Sema_hasUndeclared(p->sema_, open)) {
+      ParserStack_push(&p->initItems_, &item, sizeof(item));
+      return true;
+    }
+  }
+  Sema_closeUndeclared(p->sema_, open, NULL);
+  return false;
 }
 
 InitList *Parser_parseBraceInitializer(Parser *p) {
@@ -228,23 +250,10 @@ InitList *Parser_parseBraceInitializer(Parser *p) {
   }
   GrowableBuffer *stack = &p->initItems_;
   size_t base = ParserStack_count(stack, sizeof(InitItem));
-  UndeclaredMark open = Sema_openUndeclared(p->sema_);
   bool ok = true;
   for (;;) {
-    InitItem item;
-    bool usable = parseItem(p, &item);
-    // Each item is a place of its own, where what waits in it is reported, unless the item is wrong
-    // for a reason of its own. Nothing is left of one with an undeclared identifier, in its
-    // designators too.
-    if (usable)
-      Sema_reportWaitingTypos(p->sema_, open);
-    else
-      Sema_loseWaitingTypos(p->sema_, open);
-    if (usable && !Sema_hasUndeclared(p->sema_, open)) {
-      ParserStack_push(stack, &item, sizeof(item));
-    } else {
+    if (!parseItem(p)) {
       ok = false;
-      Sema_closeUndeclared(p->sema_, open, NULL);
       if (Parser_kind(p) != TOK_COMMA) {
         Parser_skipUntil(p, TOK_RBRACE, 0, PARSER_SKIP_STOP_BEFORE_MATCH);
         break;

@@ -349,7 +349,8 @@ void Parser_parseDeclarationSpecifiers(Parser *p, DeclSpec *ds, DeclaratorContex
 ///   (NULL if it is not there); NULL after a `*` or `^`.
 /// \param atomic Receives whether `_Atomic` is among them.
 /// \return the other qualifiers (QUAL_*).
-static unsigned parseTypeQualifiers(Parser *p, Declarator *d, SMLoc *staticLoc, bool *atomic) {
+static COMPILER_NEVER_INLINE unsigned
+parseTypeQualifiers(Parser *p, Declarator *d, SMLoc *staticLoc, bool *atomic) {
   DeclSpec qs;
   DeclSpec_init(&qs, Parser_tokLoc(p));
   for (;;) {
@@ -411,27 +412,27 @@ COMPILER_ALWAYS_INLINE void parseArraySuffix(Parser *p, Declarator *d) {
   ParserBracket br;
   if (!Parser_openBracket(p, &br))
     return;
-  DeclChunk c;
-  memset(&c, 0, sizeof(c));
-  c.kind = CHUNK_ARRAY;
-  c.loc = br.openLoc;
+  // The derivation is made after the bound, whose parse may recurse, to keep it off the stack.
   SMLoc staticLoc = NULL;
-  c.u.array.quals = parseTypeQualifiers(p, d, &staticLoc, &c.u.array.atomic);
-  c.u.array.isStatic = staticLoc != NULL;
+  bool atomic = false;
+  unsigned quals = parseTypeQualifiers(p, d, &staticLoc, &atomic);
+  bool isStatic = staticLoc != NULL;
+  bool isStar = false;
+  Expr *size = NULL;
   if (Parser_kind(p) == TOK_STAR && Parser_peekNext(p)->kind == TOK_RBRACKET) {
     Parser_consume(p);
-    c.u.array.isStar = true;
+    isStar = true;
     if (staticLoc) {
       SourceMgr_reportError(
           p->sm_,
           staticLoc,
           "'static' may not be used with an unspecified variable length array size");
-      c.u.array.isStatic = false;
+      isStatic = false;
     }
   } else if (Parser_kind(p) == TOK_RBRACKET) {
     if (staticLoc) {
       SourceMgr_reportError(p->sm_, staticLoc, "'static' may not be used without an array size");
-      c.u.array.isStatic = false;
+      isStatic = false;
     }
   } else {
     bool numberAlone = (Parser_kind(p) == CTOK_INT_CONST || Parser_kind(p) == CTOK_FLOAT_CONST) &&
@@ -439,10 +440,9 @@ COMPILER_ALWAYS_INLINE void parseArraySuffix(Parser *p, Declarator *d) {
     // The bound is evaluated, also in the type name of `sizeof`.
     unsigned unevaluated = Sema_setUnevaluated(p->sema_, 0);
     UndeclaredMark open = Sema_openUndeclared(p->sema_);
-    Expr *size = Parser_parseAssignmentExpression(p);
-    c.u.array.size = Sema_closeUndeclared(p->sema_, open, size);
+    size = Sema_closeUndeclared(p->sema_, open, Parser_parseAssignmentExpression(p));
     Sema_setUnevaluated(p->sema_, unevaluated);
-    if (!c.u.array.size && !numberAlone) {
+    if (!size && !numberAlone) {
       d->invalid = true;
       Parser_skipUntil(p, TOK_RBRACKET, 0, PARSER_SKIP_STOP_AT_SEMI);
       Parser_abandonBracket(p, &br);
@@ -450,8 +450,16 @@ COMPILER_ALWAYS_INLINE void parseArraySuffix(Parser *p, Declarator *d) {
     }
   }
   Parser_closeBracket(p, &br);
-  c.end = p->prevEnd_;
-  ParserStack_push(&p->chunks_, &c, sizeof(c));
+  DeclChunk *c = ParserStack_add(&p->chunks_, sizeof(DeclChunk));
+  memset(c, 0, sizeof(*c));
+  c->kind = CHUNK_ARRAY;
+  c->loc = br.openLoc;
+  c->end = p->prevEnd_;
+  c->u.array.quals = quals;
+  c->u.array.atomic = atomic;
+  c->u.array.isStatic = isStatic;
+  c->u.array.isStar = isStar;
+  c->u.array.size = size;
 }
 
 /// \param p The parser.
