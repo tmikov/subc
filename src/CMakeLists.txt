@@ -70,6 +70,7 @@ add_library(c99core STATIC
     SemaBuiltinAtomic.c
     SemaConst.c
     SemaConstAddress.c
+    SemaConstRead.c
     SemaConstBuiltin.c
     SemaConstCheck.c
     SemaConstInit.c

@@ -3,11 +3,12 @@
 
 /// \file SemaConstInternal.h
 /// What the files of the constant evaluator share: `SemaConst.c` (the walk of a tree and the
-/// arithmetic nodes), `SemaConstAddress.c` (lvalues, addresses and the reads of constant
-/// objects), `SemaConstInit.c` (the values the nodes of an initializer give), `SemaConstBuiltin.c`
-/// (the calls of builtin functions it folds) and `SemaConstCheck.c` (the contexts: what each makes
-/// of an evaluation, with Clang 18's diagnostics, and the static initializers). Nothing else may
-/// include it but `SemaInitUnion.c`, which looks for the object an initializer copies.
+/// arithmetic nodes), `SemaConstAddress.c` (lvalues and addresses), `SemaConstRead.c` (the reads of
+/// constant objects), `SemaConstInit.c` (the values the nodes of an initializer give),
+/// `SemaConstBuiltin.c` (the calls of builtin functions it folds) and `SemaConstCheck.c` (the
+/// contexts: what each makes of an evaluation, with Clang 18's diagnostics, and the static
+/// initializers). Nothing else may include it but `SemaInitUnion.c`, which looks for the object an
+/// initializer copies.
 
 #include "SemaExprInternal.h"
 
@@ -190,7 +191,7 @@ void SemaConst_lvalueNode(
     const NodeResult *kids,
     NodeResult *r);
 
-/// Convert the result of an lvalue to the value of the object it designates (SemaConstAddress.c),
+/// Convert the result of an lvalue to the value of the object it designates (SemaConstRead.c),
 /// as the lvalue-to-rvalue conversion does: the root of an expression whose value a context
 /// needs is converted so (Clang's DefaultLvalueConversion()).
 ///
@@ -284,6 +285,12 @@ static inline bool SemaConst_isAggregate(QualType t) {
   return k == TY_ARRAY || k == TY_STRUCT || k == TY_UNION;
 }
 
+/// \param t A type pointed to.
+/// \param size Receives its size for pointer arithmetic: 1 for `void` and functions (GNU C).
+/// \return whether it has one (Clang's HandleSizeof(); SemaConstAddress.c): not for an incomplete
+///   type or a variable length array.
+bool SemaConst_elementSize(QualType t, uint64_t *size);
+
 /// The value zero of a type, as a hole of an initializer has it (SemaConstInit.c): a null
 /// pointer, or 0; of a whole structure, union or array a value that is not computed.
 ///
@@ -312,7 +319,7 @@ bool SemaConst_complexOfList(TypeTable *tt, const Init *list, QualType type, Con
 
 /// Read the object at an address (Clang's handleLValueToRValueConversion()): a constant object
 /// with a constant initializer, a string literal, a compound literal, with Clang's notes when
-/// the read fails (SemaConstAddress.c).
+/// the read fails (SemaConstRead.c).
 ///
 /// \param ev The evaluation.
 /// \param evaluated Whether the read is evaluated.

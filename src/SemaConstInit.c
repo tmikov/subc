@@ -1,7 +1,7 @@
 /// \file SemaConstInit.c
 /// The values the nodes of an initializer give, for the constant evaluator (see SemaConst.c): the
 /// zero of a hole, the expression in the braces of a scalar, the complex number of a braced list.
-/// The reads of the objects initialized are SemaConstAddress.c's, the check of an initializer,
+/// The reads of the objects initialized are SemaConstRead.c's, the check of an initializer,
 /// which keeps the values of its leaves, SemaConstCheck.c's.
 
 #include "SemaConstInternal.h"
