@@ -173,10 +173,7 @@ void Sema_warnStaticInInline(Sema *s, SMLoc loc) {
       loc,
       WARN_STATIC_LOCAL_IN_INLINE,
       "non-constant static local variable in inline function may be different in different files");
-  bool hasStorage = false;
-  for (const Decl *d = fn; d && !hasStorage; d = d->prev)
-    hasStorage = (d->storage & (SC_EXTERN | SC_STATIC)) != 0;
-  if (!hasStorage) {
+  if (!s->function->hasStorageClass) {
     SourceMgr_reportNote(
         s->sm,
         fn->first->range.start,
@@ -201,6 +198,9 @@ void Sema_startFunctionBody(Sema *s, FunctionState *f, Decl *fn) {
   f->hasError = false;
   f->number = ++s->bodyCount_;
   f->isInlineDefinition = isInlineDefinition(fn);
+  f->hasStorageClass = false;
+  for (const Decl *d = fn; f->isInlineDefinition && d && !f->hasStorageClass; d = d->prev)
+    f->hasStorageClass = (d->storage & (SC_EXTERN | SC_STATIC)) != 0;
   s->function = f;
   f->around_ = Sema_enterContext(s, EVAL_PLACE_BODY);
 }

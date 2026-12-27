@@ -57,6 +57,8 @@ typedef struct FunctionState {
   bool hasError;
   /// Whether the definition is an inline one (C11 6.7.4p7), not the external definition.
   bool isInlineDefinition;
+  /// Whether a declaration of an inline definition, up to it, has `extern` or `static`.
+  bool hasStorageClass;
   /// The number of the body: the bodies of a compilation are numbered from 1.
   unsigned number;
   /// The context around the body, for its end.
