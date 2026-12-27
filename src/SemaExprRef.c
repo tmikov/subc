@@ -385,7 +385,7 @@ Expr *Sema_actOnPredefined(Sema *s, PredefinedKind kind, SMRange range) {
 /// \param s The state.
 /// \param lhs An operand of a subscript, converted.
 /// \param rhs The other one; the type of one of the two depends on an error.
-/// \return the type of the element: of a pointer whose element type has the error in a bound, with
+/// \return the type of the element: of a pointer whose element type has the error in it, with
 ///   an integer, that type, else one that is not known.
 static QualType unknownElement(Sema *s, const Expr *lhs, const Expr *rhs) {
   const Expr *base = QualType_isIntegerType(rhs->type) ? lhs
@@ -424,8 +424,7 @@ Expr *Sema_actOnSubscript(Sema *s, Expr *lhs, SMLoc lbracketLoc, Expr *rhs, SMRa
     return NULL;
   }
   if (!unknown && !Sema_isVoidObject(elem) && !QualType_isComplete(elem)) {
-    Sema_error(s, lbracketLoc, "subscript of pointer to incomplete type %T", elem);
-    Sema_noteIncompleteType(s, elem);
+    Sema_errorIncomplete(s, lbracketLoc, elem, "subscript of pointer to incomplete type %T", elem);
     return NULL;
   }
   if (Sema_isVoidObject(elem)) {
@@ -571,8 +570,8 @@ checkedMember(Sema *s, Expr *base, bool arrow, SMLoc opLoc, const Ident *name, S
     return NULL;
   }
   if (!QualType_isComplete(recordType)) {
-    Sema_error(s, opLoc, "incomplete definition of type %T", QualType_unqualified(recordType));
-    Sema_noteIncompleteType(s, recordType);
+    Sema_errorIncomplete(
+        s, opLoc, recordType, "incomplete definition of type %T", QualType_unqualified(recordType));
     return NULL;
   }
   size_t path[MEMBER_PATH_MAX];

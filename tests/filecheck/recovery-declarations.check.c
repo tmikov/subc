@@ -417,7 +417,7 @@ struct M5 { int m[v140]; int q; } v152 = {1, s}; int v153 = v152.m + s;
 // CHECK-NEXT: {{^}}function v43 'typeof (sizeof <recovery-expr>()) *(int)' (aka 'unsigned long *(int)') external invalid {{[0-9:]+}}{{$}}
 // CHECK-NEXT: {{^}}var v45 'typeof(int[(<recovery-expr>(1, 2))])' (aka 'int[(<recovery-expr>(1, 2))]') external tentative invalid {{[0-9:]+}}{{$}}
 // CHECK-NEXT: {{^}}var v46 'T46' (aka 'int') external tentative {{[0-9:]+}} size=4 align=4{{$}}
-// CHECK-NEXT: {{^}}var v47 'int' external tentative invalid {{[0-9:]+}} size=4 align=4{{$}}
+// CHECK-NEXT: {{^}}var v47 'T47' (aka 'int') external tentative invalid {{[0-9:]+}} size=4 align=4{{$}}
 // CHECK-NEXT: {{^}}var v48 'struct M48' external tentative {{[0-9:]+}} size=1 align=1{{$}}
 // CHECK-NEXT: {{^}}function v49 'typeof ((int)<recovery-expr>(f1)) (int)' (aka 'int (int)') external invalid {{[0-9:]+}}{{$}}
 // CHECK-NEXT: {{^}}var v50 'int' external tentative invalid {{[0-9:]+}} size=4 align=4{{$}}

@@ -141,17 +141,37 @@ static void formatWithTypes(StringBuffer *out, const char *format, va_list ap) {
   }
 }
 
-void Sema_error(Sema *s, SMLoc loc, const char *format, ...) {
+/// Sema_error() with the arguments of \p format in \p ap.
+///
+/// \param s The state.
+/// \param loc The location.
+/// \param format The format.
+/// \param ap The arguments.
+static void reportError(Sema *s, SMLoc loc, const char *format, va_list ap) {
   if (SourceMgr_isSilenced(s->sm))
     return;
   StringBuffer msg;
   StringBuffer_init(&msg);
-  va_list ap;
-  va_start(ap, format);
   formatWithTypes(&msg, format, ap);
-  va_end(ap);
   SourceMgr_reportError(s->sm, loc, "%s", msg.data);
   StringBuffer_done(&msg);
+}
+
+void Sema_error(Sema *s, SMLoc loc, const char *format, ...) {
+  va_list ap;
+  va_start(ap, format);
+  reportError(s, loc, format, ap);
+  va_end(ap);
+}
+
+void Sema_errorIncomplete(Sema *s, SMLoc loc, QualType t, const char *format, ...) {
+  if (Sema_isIncompleteReported(s, t))
+    return;
+  va_list ap;
+  va_start(ap, format);
+  reportError(s, loc, format, ap);
+  va_end(ap);
+  Sema_noteIncompleteType(s, t);
 }
 
 void Sema_note(Sema *s, SMLoc loc, const char *format, ...) {

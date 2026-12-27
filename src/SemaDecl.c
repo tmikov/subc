@@ -119,20 +119,70 @@ static void checkFunctionSpecifiers(Sema *s, DeclSpec *ds, Declarator *d) {
   alignAsNotAllowed(s, ds, "'_Alignas' attribute only applies to variables and fields");
 }
 
+/// Report how a variably modified type was folded, at a declaration's name: the warning `variable
+/// length array folded to constant array as an extension`, `array size is negative` or `array is
+/// too large (N elements)`.
+///
+/// \param s The state.
+/// \param loc The name.
+/// \param fold What Sema_foldVariablyModified() returned: one of those three.
+/// \param bound The bound of an array that is too large.
+static void reportFold(Sema *s, SMLoc loc, VMFold fold, const ConstValue *bound) {
+  if (fold == VM_FOLD_FOLDED) {
+    SourceMgr_reportWarning(
+        s->sm,
+        loc,
+        WARN_VLA_FOLDED,
+        "variable length array folded to constant array as an extension");
+  } else if (fold == VM_FOLD_NEGATIVE) {
+    SourceMgr_reportError(s->sm, loc, "array size is negative");
+  } else {
+    assert(fold == VM_FOLD_TOO_LARGE && "a bound with a value");
+    StringBuffer sb;
+    StringBuffer_init(&sb);
+    ConstValue_format(s->types, bound, &sb);
+    SourceMgr_reportError(s->sm, loc, "array is too large (%s elements)", sb.data);
+    StringBuffer_done(&sb);
+  }
+}
+
+/// Fold the type of an object with an initializer if it is a variable length array, before most
+/// checks and also of an invalid declaration, as Clang's ActOnVariableDeclarator() does (see
+/// reportFold()); one that has no constant size, or that depends on an error, is left alone.
+///
+/// \param s The state.
+/// \param d The declarator.
+/// \param type Its type, replaced by the folded one.
+static void foldInitializedArray(Sema *s, const Declarator *d, QualType *type) {
+  if (!d->hasInitializer || !Sema_isVariableLengthArray(*type))
+    return;
+  QualType fixed;
+  ConstValue bound;
+  VMFold fold = Sema_foldVariablyModified(s, *type, &fixed, &bound);
+  if (fold == VM_FOLD_NOT_CONSTANT)
+    return;
+  reportFold(s, d->nameRange.start, fold, &bound);
+  if (fold == VM_FOLD_FOLDED)
+    *type = fixed;
+}
+
 /// The checks of Clang's ActOnVariableDeclarator() on the specifiers of an object at file
 /// scope: `_Noreturn`, `auto` or `register` (C11 6.9p2: `illegal storage class on file-scoped
-/// variable` at the name, the declaration invalid), `inline`, `_Alignas` with `register`.
+/// variable` at the name, the declaration invalid), the type of one with an initializer (see
+/// foldInitializedArray()), `inline`, `_Alignas` with `register`.
 ///
 /// \param s The state.
 /// \param ds The specifiers.
 /// \param d The declarator.
-static void checkVarSpecifiers(Sema *s, DeclSpec *ds, Declarator *d) {
+/// \param type Its type, replaced if it is folded.
+static void checkVarSpecifiers(Sema *s, DeclSpec *ds, Declarator *d, QualType *type) {
   noreturnNonFunction(s, ds);
   if (ds->storageClass == SC_AUTO || ds->storageClass == SC_REGISTER) {
     SourceMgr_reportError(
         s->sm, d->nameRange.start, "illegal storage class on file-scoped variable");
     d->invalid = true;
   }
+  foldInitializedArray(s, d, type);
   inlineNonFunction(s, ds);
   if (ds->storageClass == SC_REGISTER) {
     alignAsNotAllowed(
@@ -250,12 +300,9 @@ static bool checkMain(Sema *s, const DeclSpec *ds, const Declarator *d, QualType
 /// \param s The state.
 /// \param kind The kind of the declaration.
 /// \param d Its declarator, named.
-/// \param mayFold Whether the type may be folded: Clang does not fold one that depends on an error
-///   (see DeclSpec::typeIsDependent).
 /// \param type Its type, replaced by the folded one.
 /// \return false if the declaration is invalid.
-static bool
-foldFileScopeType(Sema *s, DeclKind kind, const Declarator *d, bool mayFold, QualType *type) {
+static bool foldFileScopeType(Sema *s, DeclKind kind, const Declarator *d, QualType *type) {
   SMLoc loc = d->nameRange.start;
   if (kind == DECL_FUNCTION) {
     if (!QualType_isVariablyModified(FunctionType_return(*type)))
@@ -268,27 +315,19 @@ foldFileScopeType(Sema *s, DeclKind kind, const Declarator *d, bool mayFold, Qua
   VMFold fold = Sema_foldVariablyModified(s, *type, &fixed, &bound);
   if (fold == VM_FOLD_NONE)
     return true;
-  if (fold == VM_FOLD_FOLDED && mayFold) {
-    SourceMgr_reportWarning(
-        s->sm,
-        loc,
-        WARN_VLA_FOLDED,
-        "variable length array folded to constant array as an extension");
+  if (fold == VM_FOLD_FOLDED) {
+    reportFold(s, loc, fold, &bound);
     *type = fixed;
     return true;
   }
   bool vla = Sema_isVariableLengthArray(*type);
   if (kind == DECL_TYPEDEF && fold == VM_FOLD_NEGATIVE) {
-    SourceMgr_reportError(s->sm, loc, "array size is negative");
+    reportFold(s, loc, fold, &bound);
   } else if (vla) {
     SourceMgr_reportError(
         s->sm, loc, "variable length array declaration not allowed at file scope");
   } else if (kind == DECL_TYPEDEF && fold == VM_FOLD_TOO_LARGE) {
-    StringBuffer sb;
-    StringBuffer_init(&sb);
-    ConstValue_format(s->types, &bound, &sb);
-    SourceMgr_reportError(s->sm, loc, "array is too large (%s elements)", sb.data);
-    StringBuffer_done(&sb);
+    reportFold(s, loc, fold, &bound);
   } else {
     SourceMgr_reportError(
         s->sm, loc, "variably modified type declaration not allowed at file scope");
@@ -339,8 +378,8 @@ static void checkDefinitionParams(Sema *s, const DeclChunk *fn) {
   for (size_t i = 0; i < count; ++i) {
     Decl *p = fn->u.function.params[i];
     if (!p->invalid && !QualType_isComplete(p->type)) {
-      Sema_error(s, p->nameRange.start, "variable has incomplete type %T", p->type);
-      Sema_noteIncompleteType(s, p->type);
+      Sema_errorIncomplete(
+          s, p->nameRange.start, p->type, "variable has incomplete type %T", p->type);
       p->invalid = true;
     }
     if (!p->ident) {
@@ -421,7 +460,7 @@ Sema_actOnDeclarator(Sema *s, const DeclSpec *spec, Declarator *d, DefKind def, 
     checkFunctionSpecifiers(s, &ds, d);
     break;
   default:
-    checkVarSpecifiers(s, &ds, d);
+    checkVarSpecifiers(s, &ds, d, &type);
     break;
   }
   DeclAttrs attrs;
@@ -436,7 +475,7 @@ Sema_actOnDeclarator(Sema *s, const DeclSpec *spec, Declarator *d, DefKind def, 
   if (valid && kind == DECL_VAR)
     Sema_checkAlignasUnderalignment(s, &attrs, type);
   // Clang checks the type of a typedef even if the declarator is invalid.
-  if ((valid || kind == DECL_TYPEDEF) && !foldFileScopeType(s, kind, d, !ds.typeIsDependent, &type))
+  if ((valid || kind == DECL_TYPEDEF) && !foldFileScopeType(s, kind, d, &type))
     valid = false;
   if (valid && kind == DECL_VAR && ds.storageClass != SC_EXTERN && Sema_isVoidObject(type)) {
     reportIncompleteVar(s, d, type);
@@ -453,7 +492,6 @@ Sema_actOnDeclarator(Sema *s, const DeclSpec *spec, Declarator *d, DefKind def, 
   Decl *decl = Decl_create(s->alloc, kind, d->ident, d->nameRange, declRange(&ds, d), type);
   applySpecifiers(decl, &ds);
   Sema_applyDeclAttrs(s, decl, &attrs, d);
-  decl->typeUnknown = kind == DECL_TYPEDEF && ds.type == TST_ERROR && ds.typeHasError;
   decl->storage = (decl->storage & ~(unsigned)SC_TYPEDEF) | (kind == DECL_TYPEDEF ? SC_TYPEDEF : 0);
   if (d->invalid || d->declInvalid)
     decl->invalid = true;
@@ -486,8 +524,8 @@ Sema_actOnDeclarator(Sema *s, const DeclSpec *spec, Declarator *d, DefKind def, 
     // C11 6.9.1p3: not for a declaration invalid already, as in Clang.
     QualType ret = FunctionType_returnAsWritten(type);
     if (!decl->invalid && !Sema_isVoidObject(ret) && !QualType_isComplete(ret)) {
-      Sema_error(s, decl->nameRange.start, "incomplete result type %T in function definition", ret);
-      Sema_noteIncompleteType(s, ret);
+      Sema_errorIncomplete(
+          s, decl->nameRange.start, ret, "incomplete result type %T in function definition", ret);
       // Declared already: its entity's state learns it too.
       Sema_invalidateDefinition(decl);
     }
@@ -693,8 +731,7 @@ void Sema_actOnInitializerError(Sema *s, Decl *decl) {
   while (QualType_kind(base) == TY_ARRAY)
     base = ArrayType_element(base);
   if (!QualType_isComplete(base)) {
-    Sema_error(s, decl->nameRange.start, "variable has incomplete type %T", base);
-    Sema_noteIncompleteType(s, base);
+    Sema_errorIncomplete(s, decl->nameRange.start, base, "variable has incomplete type %T", base);
     decl->invalid = true;
     return;
   }
@@ -743,8 +780,7 @@ void Sema_actOnEndOfTranslationUnit(Sema *s) {
     if ((k == TY_STRUCT || k == TY_UNION || k == TY_ENUM) && TagType_decl(value) &&
         TagType_decl(value)->invalid)
       continue;
-    Sema_error(
-        s, d->nameRange.start, "tentative definition has type %T that is never completed", t);
-    Sema_noteIncompleteType(s, t);
+    Sema_errorIncomplete(
+        s, d->nameRange.start, t, "tentative definition has type %T that is never completed", t);
   }
 }

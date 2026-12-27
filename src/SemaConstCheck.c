@@ -67,7 +67,8 @@ static SMLoc declaredLoc(const ConstDetail *d) {
 /// Report that an expression is not an integer constant expression, as Clang's
 /// VerifyIntegerConstantExpression() does: at its start with the evaluator's note, or, when the
 /// evaluation failed on an operand that is not a constant (a failure without a note) or kept
-/// only Clang's note without a text (CONST_PROBLEM_READ_CONST), at that operand without a note.
+/// only Clang's note without a text (CONST_PROBLEM_READ_CONST), at that operand without a note
+/// (at the start of the expression if the failure has no location).
 ///
 /// \param ev The evaluation of \p e.
 /// \param e The expression.
@@ -83,7 +84,8 @@ static void reportNotIce(
   ConstEvalState *st = &ev->state;
   if ((st->failed && st->problem == CONST_PROBLEM_NONE) ||
       st->problem == CONST_PROBLEM_READ_CONST) {
-    reportWithNote(ev->s, kind, id, ev->noteLoc, message, NULL, NULL, NULL);
+    SMLoc loc = ev->noteLoc ? ev->noteLoc : e->range.start;
+    reportWithNote(ev->s, kind, id, loc, message, NULL, NULL, NULL);
     return;
   }
   // The value is known: a value this host cannot compute is not why it is not a constant.

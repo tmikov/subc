@@ -59,15 +59,16 @@ static bool looksThrough(const Printer *p, const Type *t) {
 /// \param p The printer.
 /// \param t A type.
 /// \param record Whether to record in \p p that sugar was looked through.
-/// \return \p t without what \p p does not show: a TY_ALIGNED type, and the typedefs and
-///   typeofs \p p prints as what they stand for.
+/// \return \p t without what \p p does not show: a TY_ALIGNED type, the mark of an error (see
+///   TypeTable_withError()), and the typedefs and typeofs \p p prints as what they stand for.
 static QualType printedType(Printer *p, QualType t, bool record) {
   for (;;) {
     if (t.type->kind == TY_ALIGNED) {
       t = (QualType){t.type->u.aligned.underlying, t.quals};
     } else if (
         (t.type->kind == TY_TYPEDEF && looksThrough(p, t.type)) ||
-        (t.type->kind == TY_TYPEOF && (p->desugar || p->isNamed))) {
+        (t.type->kind == TY_TYPEOF &&
+         (p->desugar || p->isNamed || t.type->u.typeof_.isErrorMark))) {
       if (record)
         p->lookedThrough = true;
       QualType u = Type_namedType(t.type);

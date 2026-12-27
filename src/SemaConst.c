@@ -226,6 +226,11 @@ void SemaConst_record(
 void SemaConst_recordFailure(Evaluation *ev, bool evaluated, SMLoc loc) {
   if (!evaluated)
     return;
+  if (!loc && ev->state.problem != CONST_PROBLEM_NONE) {
+    // The problem found before is all there is to say.
+    ev->state.failed = true;
+    return;
+  }
   bool failedBefore = ev->state.failed;
   ConstEvalState_recordFailure(&ev->state);
   if (!failedBefore)
@@ -696,6 +701,7 @@ offsetOfNode(Evaluation *ev, const Expr *e, bool evaluated, const NodeResult *ki
       // As in Clang, a record with an error in it has no offsets.
       if (RecordType_isInvalid(c->record)) {
         SemaConst_noValue(r);
+        SemaConst_recordFailure(ev, evaluated, NULL);
         return;
       }
       uint64_t bits = RecordType_memberBitOffset(c->record, c->memberIndex);

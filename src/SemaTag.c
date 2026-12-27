@@ -81,29 +81,42 @@ void Sema_popTagFrame(Sema *s) {
 
 /// \param s The state.
 /// \param t A structure, union or enumeration type.
-/// \return the declaration of its definition being parsed, or NULL if it is not being defined.
-static Decl *beingDefined(Sema *s, QualType t) {
+/// \return the frame of its definition being parsed, or NULL if it is not being defined.
+static const TagFrame *beingDefined(Sema *s, QualType t) {
   GrowableBuffer *gb = &s->tags_.frames_;
   size_t count = gb->used / sizeof(TagFrame);
   for (size_t i = count; i-- > 0;) {
     const TagFrame *f = &((const TagFrame *)gb->data)[i];
     if (QualType_isSame(f->type, QualType_unqualified(t)))
-      return f->tag;
+      return f;
   }
   return NULL;
 }
 
-bool Sema_makeIncompleteTypeNote(Sema *s, QualType t, StringBuffer *text, DiagnosticInfo *note) {
+/// \param t A type.
+/// \return what makes it incomplete, if it is: the element of an array, the value of an atomic
+/// type.
+static QualType incompletePart(QualType t) {
   while (QualType_kind(t) == TY_ARRAY)
     t = ArrayType_element(t);
-  t = QualType_valueType(t);
+  return QualType_valueType(t);
+}
+
+bool Sema_isIncompleteReported(Sema *s, QualType t) {
+  const TagFrame *f = beingDefined(s, incompletePart(t));
+  return f && f->invalid;
+}
+
+bool Sema_makeIncompleteTypeNote(Sema *s, QualType t, StringBuffer *text, DiagnosticInfo *note) {
+  t = incompletePart(t);
   TypeKind k = QualType_kind(t);
   if ((k != TY_STRUCT && k != TY_UNION && k != TY_ENUM) || QualType_isComplete(t))
     return false;
   Decl *tag = TagType_decl(t);
   if (!tag)
     return false;
-  Decl *def = beingDefined(s, t);
+  const TagFrame *f = beingDefined(s, t);
+  const Decl *def = f ? f->tag : NULL;
   StringBuffer_append(text, def ? "definition of " : "forward declaration of ");
   QualType_printQuoted(tag->type, text);
   if (def)
@@ -363,7 +376,7 @@ Decl *Sema_actOnTag(Sema *s, const TagHead *head) {
     return prev;
   }
   if (prev && head->use == TAG_DEFINITION) {
-    Decl *nested = beingDefined(s, prev->type);
+    bool nested = beingDefined(s, prev->type) != NULL;
     Decl *def = nested ? NULL : definitionOf(prev);
     if (nested || def) {
       if (nested) {
@@ -532,8 +545,7 @@ static int verifyBitField(Sema *s, const Declarator *d, SMLoc loc, QualType type
     return -1;
   if (!QualType_isIntegerType(type)) {
     if (!QualType_isComplete(type) && QualType_kind(type) != TY_FUNCTION) {
-      Sema_error(s, loc, "field has incomplete type %T", type);
-      Sema_noteIncompleteType(s, type);
+      Sema_errorIncomplete(s, loc, type, "field has incomplete type %T", type);
     } else if (name) {
       Sema_error(s, loc, "bit-field '%s' has non-integral type %T", name, type);
     } else {
@@ -586,25 +598,27 @@ static int verifyBitField(Sema *s, const Declarator *d, SMLoc loc, QualType type
 
 /// The checks of Clang's CheckFieldDecl() on the type of a member before its bit-field: an
 /// incomplete element type, an element of an invalid record (silently), then a variably modified
-/// type, which is folded as at file scope.
+/// type, which is folded as at file scope; the last only of a member that is still valid.
 ///
 /// \param s The state.
 /// \param loc Where the member's diagnostics go.
 /// \param type The type, replaced by the folded one.
-/// \return false after an error, which makes the member invalid.
-static bool checkFieldType(Sema *s, SMLoc loc, QualType *type) {
+/// \param valid Whether nothing made the member invalid yet.
+/// \return whether the member is valid; false after an error.
+static bool checkFieldType(Sema *s, SMLoc loc, QualType *type, bool valid) {
   QualType elem = *type;
   while (QualType_kind(elem) == TY_ARRAY)
     elem = ArrayType_element(elem);
   if (QualType_kind(elem) != TY_FUNCTION && !QualType_isComplete(elem)) {
-    Sema_error(s, loc, "field has incomplete type %T", elem);
-    Sema_noteIncompleteType(s, elem);
+    Sema_errorIncomplete(s, loc, elem, "field has incomplete type %T", elem);
     return false;
   }
   // A member of an invalid record makes its record invalid, silently (Clang's CheckFieldDecl());
   // one of its atomic type does not.
   TypeKind ek = QualType_kind(elem);
   if ((ek == TY_STRUCT || ek == TY_UNION) && RecordType_isInvalid(elem))
+    return false;
+  if (!valid)
     return false;
   QualType fixed;
   ConstValue bound;
@@ -668,27 +682,26 @@ Decl *Sema_actOnField(Sema *s, const DeclSpec *spec, Declarator *d, Expr *bitWid
   SMLoc loc = d->ident ? d->nameRange.start : ds.range.start;
   QualType base = Sema_declSpecToType(s, &ds, loc, &d->invalid);
   QualType type = Sema_typeForDeclarator(s, base, d);
-  bool invalid = d->invalid || ds.invalid;
+  bool valid = !d->invalid && !ds.invalid;
   // As in Clang, a type with an error in it makes the member an invalid `int`.
-  if (Sema_boundsContainError(type) || ds.typeHasError) {
+  if (Sema_writtenTypeHasError(type)) {
     type = TypeTable_builtin(s->types, TY_INT);
-    invalid = true;
+    valid = false;
   }
   Decl *prev = d->ident ? lookupMember(s, d->ident) : NULL;
-  if (!checkFieldType(s, loc, &type))
-    invalid = true;
+  valid = checkFieldType(s, loc, &type, valid);
   int width = -1;
-  if (bitWidth && !invalid) {
+  if (bitWidth && valid) {
     width = verifyBitField(s, d, loc, type, bitWidth);
-    if (width < 0) {
-      invalid = true;
-      bitWidth = NULL;
-    }
+    valid = width >= 0;
   }
+  // An invalid member is no bit-field for the checks of its attributes.
+  if (!valid)
+    bitWidth = NULL;
   if (prev) {
     SourceMgr_reportError(s->sm, loc, "duplicate member '%s'", d->ident->name->str.data);
     SourceMgr_reportNote(s->sm, prev->nameRange.start, "previous declaration is here");
-    invalid = true;
+    valid = false;
   }
   if (bitWidth) {
     for (const Attr *a = ds.attrs.first; a && !ds.alignAsDropped; a = a->next) {
@@ -700,14 +713,14 @@ Decl *Sema_actOnField(Sema *s, const DeclSpec *spec, Declarator *d, Expr *bitWid
   }
   DeclAttrs attrs;
   Sema_processDeclAttrs(s, DECL_FIELD, &ds, d, false, &type, &attrs);
-  if (!invalid && !attrs.invalid)
+  if (!attrs.invalid)
     Sema_checkAlignasUnderalignment(s, &attrs, type);
   SMRange range = {ds.any ? ds.range.start : d->range.start, d->range.end};
   SMRange nameRange = d->ident ? d->nameRange : (SMRange){loc, loc};
   Decl *decl = Decl_create(s->alloc, DECL_FIELD, d->ident, nameRange, range, type);
   Sema_applyDeclAttrs(s, decl, &attrs, d);
   decl->packed = attrs.packed;
-  if (invalid)
+  if (!valid)
     decl->invalid = true;
   // As in Clang, an invalid duplicate does not take the name.
   if (d->ident && !(decl->invalid && prev))

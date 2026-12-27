@@ -278,11 +278,11 @@ Decl *Sema_setInitOwner(Sema *s, Decl *decl) {
 /// \param s The state.
 /// \param lparen The `(`, where the errors about the type go.
 /// \param list The list; its marks say whether it is checked (see InitList::errorMarks), and it is
-///   not if \p type has an error in a bound.
+///   not if \p type has an error in it.
 /// \param type The type; an array of unknown bound is completed.
 /// \return the tree, or NULL after an error.
 static Init *compoundInitializer(Sema *s, SMLoc lparen, InitList *list, QualType *type) {
-  if ((list->errorMarks & EXPR_FLAG_UNCHECKED) || QualType_hasBoundError(*type))
+  if ((list->errorMarks & EXPR_FLAG_UNCHECKED) || QualType_hasError(*type))
     return Sema_exprInit(s, Sema_uncheckedInitList(s, list), *type);
   if (!Sema_isAggregateType(*type) && Sema_hasDesignatedInit(list)) {
     Sema_error(
@@ -307,8 +307,7 @@ Expr *Sema_actOnCompoundLiteral(Sema *s, SMLoc lparen, QualType type, InitList *
       return NULL;
     }
   } else if (k != TY_FUNCTION && !QualType_isComplete(type)) {
-    Sema_error(s, lparen, "variable has incomplete type %T", type);
-    Sema_noteIncompleteType(s, type);
+    Sema_errorIncomplete(s, lparen, type, "variable has incomplete type %T", type);
     return NULL;
   }
   QualType t = type;
@@ -462,8 +461,7 @@ void Sema_actOnInitializer(Sema *s, Decl *decl, Expr *init, InitList *list) {
   if (QualType_kind(base) == TY_ARRAY && ArrayType_bound(base) == ARRAY_BOUND_UNKNOWN)
     base = ArrayType_element(base);
   if (!QualType_isComplete(base)) {
-    Sema_error(s, decl->nameRange.start, "variable has incomplete type %T", base);
-    Sema_noteIncompleteType(s, base);
+    Sema_errorIncomplete(s, decl->nameRange.start, base, "variable has incomplete type %T", base);
     decl->invalid = true;
     return;
   }
@@ -479,8 +477,8 @@ void Sema_actOnInitializer(Sema *s, Decl *decl, Expr *init, InitList *list) {
   }
   Init *result = NULL;
   unsigned marks = list ? list->errorMarks : init->flags & EXPR_ERROR_MARKS;
-  bool boundError = QualType_hasBoundError(decl->type);
-  if (boundError) {
+  bool typeHasError = QualType_hasError(decl->type);
+  if (typeHasError) {
     warnExtern(s, decl);
     result = Sema_exprInit(s, Sema_unconvertedInit(s, init, list), decl->type);
   } else if (marks & EXPR_FLAG_UNCHECKED) {
@@ -522,12 +520,12 @@ void Sema_actOnInitializer(Sema *s, Decl *decl, Expr *init, InitList *list) {
       result = Sema_exprInit(s, converted, decl->type);
   }
   // As Clang: not for an initializer that could not be converted.
-  if (result && !boundError)
+  if (result && !typeHasError)
     warnExtern(s, decl);
   // After an error, the object stays a valid definition. Every object declared outside a function
   // body has static storage duration: its initializer must be a constant (C11 6.7.9p4). One without
   // a value because of an error is neither said not to be one nor read.
-  bool hasValue = result && !(marks & EXPR_FLAG_VALUE_UNKNOWN) && !boundError;
+  bool hasValue = result && !(marks & EXPR_FLAG_VALUE_UNKNOWN) && !typeHasError;
   decl->initHasError = !result || (marks & EXPR_FLAG_HAS_ERROR);
   if (!result) {
     Expr *left = list ? Sema_uncheckedInitList(s, list) : Sema_recoveryOver(s, &init, 1);
@@ -540,6 +538,6 @@ void Sema_actOnInitializer(Sema *s, Decl *decl, Expr *init, InitList *list) {
   Decl_recordDefinition(decl);
   if (hasValue)
     Sema_cacheConstantObject(s, decl);
-  else if (!boundError)
+  else if (!typeHasError)
     decl->u.var.constStatus = VAR_CONST_UNKNOWN;
 }

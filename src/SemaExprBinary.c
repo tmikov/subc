@@ -133,8 +133,8 @@ static bool checkCompletePointee(Sema *s, SMLoc loc, QualType pointer) {
   QualType pointee = Sema_pointee(s, pointer);
   if (QualType_isComplete(pointee))
     return true;
-  Sema_error(s, loc, "arithmetic on a pointer to an incomplete type %T", pointee);
-  Sema_noteIncompleteType(s, pointee);
+  Sema_errorIncomplete(
+      s, loc, pointee, "arithmetic on a pointer to an incomplete type %T", pointee);
   return false;
 }
 

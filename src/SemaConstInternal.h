@@ -68,7 +68,7 @@ typedef struct Evaluation {
   /// The problems of the evaluated operations.
   ConstEvalState state;
   /// Where the problem \c state keeps comes from: its operator, or the operand that is not a
-  /// constant of a failure without a problem.
+  /// constant of a failure without a problem (NULL if Clang says nothing of that operand).
   SMLoc noteLoc;
   /// Whether only the value matters, not the diagnostics nor the integer-constant-expression
   /// status: an evaluated operand known to have no value (EXPR_FLAG_NEVER_CONSTANT,
@@ -142,7 +142,8 @@ void SemaConst_record(
 ///
 /// \param ev The evaluation.
 /// \param evaluated Whether the operand is evaluated.
-/// \param loc The operand.
+/// \param loc The operand, or NULL for a failure Clang has no note for at all: a problem kept
+///     before stays, and without one the error is at the start of the whole expression.
 void SemaConst_recordFailure(Evaluation *ev, bool evaluated, SMLoc loc);
 
 /// Report the overflow warnings an evaluation recorded, in the order of its operations

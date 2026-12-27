@@ -121,9 +121,14 @@ static void subscriptNode(
 static void
 memberNode(Evaluation *ev, const Expr *e, bool evaluated, const NodeResult *base, NodeResult *r) {
   SemaConst_noValue(r);
-  // As in Clang, the members of a record with an error in it have no addresses.
-  if (!base->hasValue || RecordType_isInvalid(e->u.member.record))
+  if (!base->hasValue)
     return;
+  if (RecordType_isInvalid(e->u.member.record)) {
+    // As in Clang, the members of a record with an error in it have no addresses, and nothing
+    // says so.
+    SemaConst_recordFailure(ev, evaluated, NULL);
+    return;
+  }
   if (base->value.kind != CONST_VALUE_ADDRESS) {
     // A structure or union that is not an object: no value of the evaluator's.
     SemaConst_recordFailure(ev, evaluated, e->loc);

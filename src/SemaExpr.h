@@ -744,7 +744,8 @@ typedef enum VMFold {
   VM_FOLD_NONE,
   /// Every variable length array in it was folded to a constant array.
   VM_FOLD_FOLDED,
-  /// A bound did not fold, or is inside an atomic type, where none is folded.
+  /// A bound did not fold, or is inside an atomic type, where none is folded, or has no valid value
+  /// and is under a typedef name or a `__typeof__`.
   VM_FOLD_NOT_CONSTANT,
   /// A bound folded to a negative value.
   VM_FOLD_NEGATIVE,
@@ -765,7 +766,9 @@ bool Sema_isVariableLengthArray(QualType t);
 /// folded as Clang's EvaluateAsInt() folds it (a failure, undefined behaviour or a value this host
 /// cannot compute make it fail), and must be neither negative nor so large that its array is too
 /// large. A variable length array inside an atomic type, as in `_Atomic(int (*)[n])`, is not
-/// folded, nor then is one outside it. Nothing is reported.
+/// folded, nor then is one outside it. Clang does not fold one under a typedef name or a
+/// `__typeof__` either: it is folded here, but a bound that is negative or too large is then only
+/// one that did not fold. Nothing is reported.
 ///
 /// \param s The state (must not be NULL).
 /// \param t The type.

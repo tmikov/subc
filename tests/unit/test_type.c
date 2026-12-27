@@ -1036,6 +1036,14 @@ static void testDegenerateHash(void) {
   expectDistinct(&d, cv1, QualType_withQuals(v1, QUAL_CONST), "const int[e1]");
   expectDistinct(&d, QualType_withQuals(v2, QUAL_CONST), QualType_withQuals(v2, QUAL_CONST), "e2");
 
+  // The marks of an error: the type and the error.
+  for (TypeError error = TYPE_ERROR_CONTAINED; error <= TYPE_ERROR_LASTING; ++error) {
+    expectDistinct(
+        &d, TypeTable_withError(tt, intT, error), TypeTable_withError(tt, intT, error), "int");
+    expectDistinct(
+        &d, TypeTable_withError(tt, longT, error), TypeTable_withError(tt, longT, error), "long");
+  }
+
   // Functions: the return type, the parameters, `...`, the prototype.
   const QualType two[2] = {intT, intT}, intLong[2] = {intT, longT};
   QualType fn[7], again[7];
@@ -1193,41 +1201,98 @@ static void testBoundError(void) {
         QualType_withQuals(p, QUAL_CONST),
         TypeTable_array(&f.tt, p, ARRAY_BOUND_CONSTANT, 3, NULL),
         TypeTable_atomic(&f.tt, p),
-        TypeTable_function(&f.tt, p, NULL, 0, false, false),
+        TypeTable_function(&f.tt, p, NULL, 0, false, true),
         fromP,
         TypeTable_pointer(&f.tt, fromP),
         TypeTable_blockPointer(&f.tt, fromP),
         TypeTable_function(&f.tt, intT, &fromP, 1, false, true)};
     for (size_t j = 0; j < sizeof(made) / sizeof(made[0]); ++j)
-      TEST_ASSERT(QualType_hasBoundError(made[j]), "a type made of an array with an error");
+      TEST_ASSERT(QualType_hasError(made[j]), "a type made of an array with an error");
+    // A function without a prototype is known, whatever it returns.
+    QualType old = TypeTable_function(&f.tt, p, NULL, 0, false, false);
+    TEST_ASSERT(QualType_error(old) == TYPE_ERROR_CONTAINED, "a function without a prototype");
+    TEST_ASSERT(QualType_error(QualType_canonical(old)) == TYPE_ERROR_CONTAINED, "canonical");
   }
   static const ArrayBound others[] = {
       ARRAY_BOUND_CONSTANT, ARRAY_BOUND_UNKNOWN, ARRAY_BOUND_STAR, ARRAY_BOUND_VARIABLE};
   for (size_t i = 0; i < sizeof(others) / sizeof(others[0]); ++i) {
     QualType a = TypeTable_array(&f.tt, intT, others[i], 0, &e1);
-    TEST_ASSERT(!QualType_hasBoundError(a), "not an array of another bound");
-    TEST_ASSERT(!QualType_hasBoundError(TypeTable_pointer(&f.tt, a)), "nor a pointer to it");
+    TEST_ASSERT(!QualType_hasError(a), "not an array of another bound");
+    TEST_ASSERT(!QualType_hasError(TypeTable_pointer(&f.tt, a)), "nor a pointer to it");
   }
   // One without an expression, of an initializer that does not give the bound.
   QualType none = TypeTable_array(&f.tt, intT, ARRAY_BOUND_ERROR, 0, NULL);
-  TEST_ASSERT(QualType_hasBoundError(none) && !ArrayType_sizeExpr(none), "no expression");
+  TEST_ASSERT(QualType_hasError(none) && !ArrayType_sizeExpr(none), "no expression");
   TEST_ASSERT(QualType_isComplete(none), "complete all the same");
   expectPrint(none, "int[]");
 
-  // The type of a parameter is a pointer, which does not show the error; the function type that
-  // does is sugar, that a typedef drops and `typeof` keeps.
+  // The type of a parameter is a pointer, which does not show the error.
   QualType plain = TypeTable_function(&f.tt, intT, &b1, 1, false, true);
-  TEST_ASSERT(!QualType_hasBoundError(plain), "a parameter of such an array type is a pointer");
-  QualType marked = TypeTable_paramBoundError(&f.tt, plain);
-  TEST_ASSERT(QualType_hasBoundError(marked), "the function type with the error");
-  TEST_ASSERT(QualType_equals(marked, TypeTable_paramBoundError(&f.tt, plain)), "one such type");
-  TEST_ASSERT(QualType_isSame(marked, plain), "the same type as without it");
-  TEST_ASSERT(!QualType_hasBoundError(QualType_canonical(marked)), "its canonical type");
-  TEST_ASSERT(QualType_hasBoundError(TypeTable_pointer(&f.tt, marked)), "a pointer to it");
-  TEST_ASSERT(
-      !QualType_hasBoundError(TypeTable_typedef(&f.tt, name(&f, "F"), marked, 0)), "a typedef");
-  TEST_ASSERT(QualType_hasBoundError(TypeTable_typeof(&f.tt, marked)), "typeof");
-  expectPrint(marked, "int (int *)");
+  TEST_ASSERT(!QualType_hasError(plain), "a parameter of such an array type is a pointer");
+  TypeFixture_done(&f);
+}
+
+/// The mark of an error on a type that does not show it: sugar that nothing prints, on what is
+/// made of the type too; a typedef drops it unless it lasts, its canonical type always does.
+static void testWithError(void) {
+  TypeFixture f;
+  TypeFixture_init(&f, "x86_64-linux-gnu");
+  QualType intT = TypeTable_builtin(&f.tt, TY_INT);
+  QualType ptr = TypeTable_pointer(&f.tt, TypeTable_typedef(&f.tt, name(&f, "T"), intT, 0));
+  TEST_ASSERT(QualType_error(ptr) == TYPE_ERROR_NONE && !QualType_hasError(ptr), "no mark");
+  for (TypeError error = TYPE_ERROR_CONTAINED; error <= TYPE_ERROR_LASTING; ++error) {
+    TypeError kept = error == TYPE_ERROR_LASTING ? error : TYPE_ERROR_NONE;
+    QualType p = TypeTable_withError(&f.tt, ptr, error);
+    TEST_ASSERT(QualType_error(p) == error, "the mark");
+    TEST_ASSERT(QualType_hasError(p) == (error != TYPE_ERROR_CONTAINED), "what it says");
+    TEST_ASSERT(QualType_equals(p, TypeTable_withError(&f.tt, ptr, error)), "one such type");
+    for (TypeError other = TYPE_ERROR_CONTAINED; other < error; ++other) {
+      TEST_ASSERT(!QualType_equals(p, TypeTable_withError(&f.tt, ptr, other)), "another mark");
+      TEST_ASSERT(
+          QualType_error(TypeTable_withError(&f.tt, p, other)) == error, "a weaker one on it");
+    }
+    TEST_ASSERT(QualType_isSame(p, ptr), "the same type as without it");
+    TEST_ASSERT(QualType_error(QualType_canonical(p)) == TYPE_ERROR_NONE, "its canonical type");
+    expectPrint(p, "T *");
+    expectQuoted(p, "'T *' (aka 'int *')");
+    expectQuoted(TypeTable_withError(&f.tt, intT, error), "'int'");
+    expectQuoted(QualType_withQuals(p, QUAL_CONST), "'T *const' (aka 'int *const')");
+    QualType fn = TypeTable_function(&f.tt, intT, &p, 1, false, true);
+    expectQuoted(fn, "'int (T *)' (aka 'int (int *)')");
+    TEST_ASSERT(QualType_error(FunctionType_paramAsWritten(fn, 0)) == error, "the parameter of it");
+    QualType made[] = {
+        fn,
+        TypeTable_pointer(&f.tt, fn),
+        TypeTable_function(&f.tt, p, NULL, 0, false, true),
+        TypeTable_atomic(&f.tt, p),
+        TypeTable_typeof(&f.tt, p),
+        TypeTable_typeofExpr(&f.tt, p, "(p)"),
+        TypeTable_array(&f.tt, p, ARRAY_BOUND_CONSTANT, 2, NULL)};
+    for (size_t i = 0; i < sizeof(made) / sizeof(made[0]); ++i) {
+      TEST_ASSERT(QualType_error(made[i]) == error, "a type made of it");
+      TEST_ASSERT(
+          QualType_error(QualType_canonical(made[i])) == TYPE_ERROR_NONE,
+          "the canonical type of that");
+      QualType td = TypeTable_typedef(&f.tt, name(&f, "F"), made[i], 0);
+      TEST_ASSERT(QualType_error(td) == kept, "a typedef of that");
+      QualType again = TypeTable_typedef(&f.tt, name(&f, "G"), TypeTable_pointer(&f.tt, td), 0);
+      TEST_ASSERT(QualType_error(again) == kept, "a typedef of a type made of it");
+    }
+    expectPrint(made[1], "int (*)(T *)");
+    TEST_ASSERT(
+        QualType_error(PointerType_pointeeAsWritten(made[1])) == error, "what a pointer points to");
+    TEST_ASSERT(
+        QualType_error(ArrayType_elementAsWritten(made[6])) == error, "the element of an array");
+    // An alignment dropped from under it, for a qualifier GCC does not combine with it.
+    QualType elem = QualType_withQuals(intT, QUAL_CONST);
+    QualType array = TypeTable_array(&f.tt, elem, ARRAY_BOUND_CONSTANT, 2, NULL);
+    QualType aligned = TypeTable_typedef(&f.tt, name(&f, "A"), array, 16);
+    QualType marked = TypeTable_withError(&f.tt, aligned, error);
+    TEST_ASSERT(QualType_alignedAttr(marked) == 16, "the alignment under the mark");
+    QualType q = TypeTable_declaredQualified(&f.tt, marked, QUAL_VOLATILE);
+    TEST_ASSERT(QualType_alignedAttr(q) == 0, "dropped");
+    TEST_ASSERT(QualType_error(q) == error, "the mark is not");
+  }
   TypeFixture_done(&f);
 }
 
@@ -1245,6 +1310,7 @@ int test_type_main(void) {
   testVlaNested();
   testVariablyModified();
   testBoundError();
+  testWithError();
   testRecords();
   testVaList();
   testPrint();

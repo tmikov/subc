@@ -131,15 +131,17 @@ void Sema_startRecord(Sema *s, Decl *tag, const TagHead *head);
 
 /// A member declarator of the structure or union being defined, as Clang's HandleField() and
 /// CheckFieldDecl() take it, in their order: the type of the declarator (an error, as for an
-/// unknown type name, makes the member invalid, and one in a bound makes it an `int` too); an
-/// incomplete type (`field has incomplete type 'T'`, with the note of Sema_noteIncompleteType()); a
-/// variably modified type, folded as at file scope or `fields must have a constant size: 'variable
-/// length array in structure' extension will never be supported`; the bit-field (its type must be
-/// an integer type, `bit-field 'x' has non-integral type 'T'`; its width an integer constant
-/// expression, see CONST_BIT_WIDTH, not 0 with a name, not negative, at most the width of its type,
-/// with Clang's texts); a name already a member's (`duplicate member 'a'` with `previous
-/// declaration is here`); then its attributes (`_Alignas` on a bit-field is `'_Alignas' attribute
-/// cannot be applied to a bit-field`). An invalid member makes the record invalid, and so does,
+/// unknown type name, makes the member invalid, and one that the type is written with makes it an
+/// `int` too); an incomplete type (`field has incomplete type 'T'`, with the note of
+/// Sema_noteIncompleteType()); a variably modified type, folded as at file scope or `fields must
+/// have a constant size: 'variable length array in structure' extension will never be supported`;
+/// the bit-field (its type must be an integer type, `bit-field 'x' has non-integral type 'T'`; its
+/// width an integer constant expression, see CONST_BIT_WIDTH, not 0 with a name, not negative, at
+/// most the width of its type, with Clang's texts); a name already a member's (`duplicate member
+/// 'a'` with `previous declaration is here`); then its attributes (`_Alignas` on a bit-field is
+/// `'_Alignas' attribute cannot be applied to a bit-field`). A member that is invalid is no
+/// bit-field, and its type is not looked at for a variable length array; its `_Alignas` is checked
+/// against its type all the same. An invalid member makes the record invalid, and so does,
 /// silently, a member of an invalid record type.
 ///
 /// \param s The state, a structure or union being defined (must not be NULL).
@@ -235,6 +237,12 @@ void Sema_finishEnum(Sema *s, Decl *tag, const AttrList *attrs);
 /// \param s The state (must not be NULL).
 /// \param d The declaration (must not be NULL).
 void Sema_addTagChild(Sema *s, Decl *d);
+
+/// \param s The state (must not be NULL).
+/// \param t An incomplete type.
+/// \return whether Clang reports no error about its being incomplete: it is a structure or union
+///   being defined (or its atomic type, or an array) that an invalid member has made invalid.
+bool Sema_isIncompleteReported(Sema *s, QualType t);
 
 /// After an error about the incomplete type \p t (or its atomic type, or an array), Clang's note on
 /// its tag: `definition of 'struct S' is not complete until the closing '}'` for a structure, union

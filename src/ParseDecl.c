@@ -131,7 +131,7 @@ static COMPILER_NEVER_INLINE void parseAlignAs(Parser *p, DeclSpec *ds) {
     if (valid && QualType_kind(t) == TY_FUNCTION) {
       // Clang's alignment of a function type here; that of `_Alignof` is 1.
       typeAlign = 4;
-    } else if (valid && (QualType_hasBoundError(t) || !QualType_isComplete(t))) {
+    } else if (valid && (QualType_hasError(t) || !QualType_isComplete(t))) {
       // Checked, or not known, as that of `_Alignof` is.
       e = Sema_actOnTraitType(p->sema_, KW__Alignas, typeLoc, t, p->prevEnd_);
       isType = false;
@@ -327,10 +327,7 @@ void Parser_parseDeclarationSpecifiers(Parser *p, DeclSpec *ds, DeclaratorContex
     Decl *td = Sema_lookupTypedef(p->sema_, id);
     if (td) {
       Parser_consume(p);
-      if (td->typeUnknown)
-        declSpecTypeWithError(p, ds, (QualType){NULL, 0}, true, range);
-      else
-        Sema_declSpecType(p->sema_, ds, TST_TYPENAME, td->type, range);
+      Sema_declSpecType(p->sema_, ds, TST_TYPENAME, td->type, range);
       continue;
     }
     if (context != DECLARATOR_TYPE_NAME &&

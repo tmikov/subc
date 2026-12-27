@@ -174,6 +174,15 @@ void Sema_done(Sema *s);
 /// \param format The format (must not be NULL).
 void Sema_error(Sema *s, SMLoc loc, const char *format, ...);
 
+/// Report an error about a type that is not complete, as Sema_error() does, and the note of
+/// Sema_noteIncompleteType(); neither if Sema_isIncompleteReported().
+///
+/// \param s The state (must not be NULL).
+/// \param loc Where the error is.
+/// \param t The incomplete type.
+/// \param format The format (must not be NULL).
+void Sema_errorIncomplete(Sema *s, SMLoc loc, QualType t, const char *format, ...);
+
 /// Report a note whose text may quote types, as Sema_error() does.
 ///
 /// \param s The state (must not be NULL).
@@ -497,12 +506,12 @@ typedef struct DeclSpec {
   /// Whether an error made the declaration invalid (an unknown type name, an unsupported type).
   bool invalid;
   /// Whether the type specifier is a `__typeof__` that was parsed whole of an expression with an
-  /// error in it, or a typedef name whose type is not known (Decl::typeUnknown): \c invalid, but
-  /// not an error of the parse, nor a type specifier with an error in Clang. TST_TYPEOF if the
-  /// expression has a type all the same, else TST_ERROR. Set by the parser.
+  /// error in it: \c invalid, but not an error of the parse, nor a type specifier with an error in
+  /// Clang. TST_TYPEOF if the expression has a type all the same, else TST_ERROR. Set by the
+  /// parser.
   bool typeHasError;
-  /// Whether \c typeHasError and that expression has no value, or that typedef no type: its type
-  /// depends on the error for Clang. Set by the parser.
+  /// Whether \c typeHasError and that expression has no value: its type depends on the error for
+  /// Clang. Set by the parser.
   bool typeIsDependent;
 } DeclSpec;
 
@@ -620,14 +629,15 @@ void Sema_checkTypeNameSpecifiers(Sema *s, DeclSpec *ds);
 /// BuildQualifiedType() adds them: on a function type, `const` and `volatile` are the warning
 /// `'const' qualifier on function type 'F' has unspecified behavior` at each and dropped;
 /// `_Atomic`, reported at it, and `restrict` as Sema_qualifiedType() describes, a wrong `restrict`
-/// reported at it, or at \p declLoc when the qualifier `_Atomic` made the type atomic.
+/// reported at it, or at \p declLoc when the qualifier `_Atomic` made the type atomic. A type
+/// specifier with an error (DeclSpec::typeHasError) marks the type (see TypeTable_withError()).
 ///
 /// \param s The state (must not be NULL).
 /// \param ds The specifiers, finished (see Sema_finishDeclSpec()) (must not be NULL).
 /// \param declLoc The declarator's name, or where its name would be.
 /// \param invalid Set to true if there is no such atomic type (`_Atomic(int[3])`), or if the
 ///   specifiers name a type with an error in it (see DeclSpec::typeHasError and
-///   Sema_boundsContainError()), which makes the declarator invalid (see Declarator::invalid);
+///   Sema_writtenTypeHasError()), which makes the declarator invalid (see Declarator::invalid);
 ///   left alone otherwise (must not be NULL).
 /// \return the type; without such an atomic type, `int` for the specifier `_Atomic( )`, and the
 ///   type without the qualifiers for the qualifier, as in Clang.
@@ -747,6 +757,8 @@ typedef struct Declarator {
   /// Whether it is the declarator of a function definition: its first derivation may then have
   /// an identifier list.
   bool isDefinition;
+  /// Whether an initializer follows. Set by the parser.
+  bool hasInitializer;
   /// The GNU attributes written after the declarator, and, for a declarator after a comma,
   /// before it: they belong to this declarator only. They are in the order written; Clang
   /// handles each `__attribute__` list (see Attr::batch) in turn, the last one first.
@@ -853,8 +865,10 @@ QualType Sema_typeForDeclarator(Sema *s, QualType base, Declarator *d);
 /// allowed at file scope` (Sema_isVariableLengthArray()) or `variably modified type declaration
 /// not allowed at file scope`; for a typedef name, before both `array size is negative`, and
 /// between them `array is too large (N elements)`. A function whose return type is variably
-/// modified is `function declaration cannot have variably modified type`, invalid. An object of
-/// type `void` without `extern` is `variable has incomplete type 'void'`, invalid.
+/// modified is `function declaration cannot have variably modified type`, invalid. The variable
+/// length array of an object with an initializer is folded before its attributes, and also if the
+/// declaration is invalid; it is then reported as that of a typedef name is. An object of type
+/// `void` without `extern` is `variable has incomplete type 'void'`, invalid.
 ///
 /// The specifiers left are recorded; a function gets the parameters of its first chunk if that
 /// is a function derivation. A typedef whose specifiers define an anonymous structure, union or

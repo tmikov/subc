@@ -326,7 +326,7 @@ typedef struct ParsedTypeName {
 
 /// What a type name gives.
 typedef enum TypeNameResult {
-  /// Its type, which may be one with an error in a bound (see QualType_hasBoundError()).
+  /// Its type, which may be one with an error in it (see QualType_hasError()).
   TYPE_NAME_VALID,
   /// No type, once it was parsed. Nothing is left of the expression it is in.
   TYPE_NAME_INVALID,

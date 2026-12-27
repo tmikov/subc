@@ -610,7 +610,7 @@ QualType Sema_declSpecToType(Sema *s, const DeclSpec *ds, SMLoc declLoc, bool *i
   if (ds->type == TST_TYPENAME || ds->type == TST_TYPEOF || ds->type == TST_STRUCT ||
       ds->type == TST_UNION || ds->type == TST_ENUM)
     t = ds->typeName;
-  else if (ds->type == TST_ATOMIC && QualType_hasBoundError(ds->typeName))
+  else if (ds->type == TST_ATOMIC && QualType_hasError(ds->typeName))
     t = ds->typeName;
   else if (ds->type == TST_ATOMIC)
     t = Sema_atomicType(s, ds->typeName, ds->typeLoc, invalid);
@@ -618,7 +618,15 @@ QualType Sema_declSpecToType(Sema *s, const DeclSpec *ds, SMLoc declLoc, bool *i
     t = TypeTable_complex(tt, kind);
   else
     t = TypeTable_builtin(tt, kind);
-  if (Sema_boundsContainError(t))
+  // A typedef of a type that is not known is not known; one of `__typeof__((int)undeclared)` is
+  // an `int`.
+  if (ds->typeHasError) {
+    TypeError error = !ds->typeIsDependent ? TYPE_ERROR_CONTAINED
+        : ds->type == TST_ERROR            ? TYPE_ERROR_LASTING
+                                           : TYPE_ERROR_WRITTEN;
+    t = TypeTable_withError(tt, t, error);
+  }
+  if (Sema_writtenTypeHasError(t))
     *invalid = true;
   if (ds->complex == TSC_IMAGINARY)
     SourceMgr_reportError(s->sm, ds->complexLoc, "imaginary types are not supported");
@@ -680,8 +688,7 @@ static QualType arrayType(Sema *s, Declarator *d, const DeclChunk *c, QualType e
     return TypeTable_builtin(tt, TY_INT);
   }
   if (!QualType_isComplete(elem)) {
-    Sema_error(s, c->loc, "array has incomplete element type %T", elem);
-    Sema_noteIncompleteType(s, elem);
+    Sema_errorIncomplete(s, c->loc, elem, "array has incomplete element type %T", elem);
     d->invalid = true;
     return TypeTable_builtin(tt, TY_INT);
   }
@@ -808,6 +815,9 @@ static QualType functionType(Sema *s, Declarator *d, const DeclChunk *c, QualTyp
   TypeTable *tt = s->types;
   TypeKind rk = QualType_kind(ret);
   if (rk == TY_FUNCTION || rk == TY_ARRAY) {
+    // Nothing is reported of an array whose specifiers have an error, but the type is not known
+    // then, also under a typedef name.
+    bool unknown = d->invalid && QualType_hasError(ret);
     if (!d->invalid) {
       Sema_error(
           s,
@@ -818,6 +828,8 @@ static QualType functionType(Sema *s, Declarator *d, const DeclChunk *c, QualTyp
     }
     d->invalid = true;
     ret = TypeTable_builtin(tt, TY_INT);
+    if (unknown)
+      ret = TypeTable_withError(tt, ret, TYPE_ERROR_LASTING);
   }
   // C11 6.9.1p3: a definition does not return a qualified void, nor an atomic one.
   if (Sema_isVoidObject(ret) && (rk == TY_ATOMIC || QualType_quals(ret)) && d->isDefinition) {
@@ -850,14 +862,18 @@ static QualType functionType(Sema *s, Declarator *d, const DeclChunk *c, QualTyp
   QualType *params = count <= 8 ? small : xmallocArray(count, sizeof(QualType));
   // The parameters' own types keep the qualifiers written on them and in their brackets, which
   // the function type keeps as sugar (see TypeTable_function()).
-  bool boundError = false;
   for (size_t i = 0; i < count; ++i) {
-    params[i] = c->u.function.params[i]->type;
-    boundError = boundError || QualType_hasBoundError(c->u.function.params[i]->u.param.writtenType);
+    const Decl *p = c->u.function.params[i];
+    params[i] = p->type;
+    // An error in a bound that its pointer does not show, or that shows only when the bound is
+    // evaluated.
+    TypeError error = QualType_error(p->u.param.writtenType);
+    if (error == TYPE_ERROR_NONE && Sema_writtenTypeHasError(p->u.param.writtenType))
+      error = TYPE_ERROR_CONTAINED;
+    if (error > QualType_error(p->type))
+      params[i] = TypeTable_withError(tt, p->type, error);
   }
   QualType t = TypeTable_function(tt, ret, params, count, c->u.function.variadic, true);
-  if (boundError)
-    t = TypeTable_paramBoundError(tt, t);
   if (params != small)
     free(params);
   return t;

@@ -921,7 +921,7 @@ static void testTypecheckedBuiltins(void) {
       "this kind are not supported yet / error 2:16 expressions of this kind are not supported "
       "yet / error 2:57 expressions of this kind are not supported yet");
   TEST_ASSERT(!ParserFixture_lookup(&f, "n")->invalid, "n is valid");
-  TEST_ASSERT(QualType_hasBoundError(ParserFixture_lookup(&f, "n")->type), "its bound is unknown");
+  TEST_ASSERT(QualType_hasError(ParserFixture_lookup(&f, "n")->type), "its bound is unknown");
   TEST_ASSERT(ParserFixture_lookup(&f, "t")->invalid, "t is invalid");
   ParserFixture_done(&f);
 }

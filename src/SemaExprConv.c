@@ -100,8 +100,8 @@ static void checkSubscript(Sema *s, const Expr *sub, bool allowOnePastEnd) {
   if (QualType_kind(base->type) != TY_POINTER)
     return;
   QualType effective = PointerType_pointee(base->type);
-  // Elements with an error in a bound have no size.
-  if (QualType_hasBoundError(effective))
+  // Elements with an error in it have no size.
+  if (QualType_hasError(effective))
     return;
   base = ignoreParenCasts(base);
   QualType at = base->type;

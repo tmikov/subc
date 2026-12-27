@@ -147,7 +147,7 @@ typedef enum ArrayBound {
   /// T[e], e an expression whose value an error leaves unknown; or T[], of an object whose
   /// initializer list would give the bound but for an error in it, without a size expression. The
   /// type stands for any array in what is checked after the error, and a declaration that has it
-  /// is one with an error of its own (see QualType_hasBoundError()). It is complete, but has no
+  /// is one with an error of its own (see QualType_hasError()). It is complete, but has no
   /// constant size.
   ARRAY_BOUND_ERROR,
 } ArrayBound;
@@ -400,15 +400,31 @@ QualType TypeTable_function(
     bool variadic,
     bool prototyped);
 
-/// The function type \p function with a parameter written as an array that has an error in its
-/// bound (`int f(int a[undeclared])`): the adjusted parameter, a pointer, does not show it, but
-/// nothing that refers to the function is checked (see QualType_hasBoundError()). It is sugar: the
-/// canonical type is that of \p function.
+/// What an error in the way a type is written leaves of it, as Clang has it; the stronger last, and
+/// a type has the strongest of what it is made of (see QualType_error()).
+typedef enum TypeError {
+  /// No error is in it.
+  TYPE_ERROR_NONE,
+  /// An error is in an expression it is written with, whose type and value are known all the same
+  /// (Clang's `contains-errors`). Neither a typedef of the type nor its canonical type has it.
+  TYPE_ERROR_CONTAINED,
+  /// Something of it is not known, as a bound (Clang's `dependent`): nothing of such a type is
+  /// checked. A typedef of the type has it only if its canonical type has.
+  TYPE_ERROR_WRITTEN,
+  /// The type itself is not known: a typedef has it too.
+  TYPE_ERROR_LASTING,
+} TypeError;
+
+/// The type \p t with an error that it does not show: the type of a parameter written as an array
+/// with an error in its bound (`int a[undeclared]`), a pointer; that of a `__typeof__` of an
+/// expression with an error, or `int` if the expression has none. It is sugar, of which diagnostics
+/// show nothing: the canonical type is that of \p t.
 ///
 /// \param tt The table (must not be NULL).
-/// \param function A type TypeTable_function() returned.
-/// \return the function type.
-QualType TypeTable_paramBoundError(TypeTable *tt, QualType function);
+/// \param t A type.
+/// \param error The error, not TYPE_ERROR_NONE.
+/// \return the type.
+QualType TypeTable_withError(TypeTable *tt, QualType t, TypeError error);
 
 /// The type a parameter declared with type \p t has in its own declaration (C11 6.7.6.3p7-8,
 /// as Clang's AST gives it): an array becomes a pointer to its element (the element's sugar
@@ -889,12 +905,18 @@ bool QualType_isTooLarge(QualType t);
 bool QualType_isVariablyModified(QualType t);
 
 /// \param t A type.
-/// \return whether it is an array whose bound has an error (ARRAY_BOUND_ERROR), or is made of one:
-///   a pointer to it, an array of it, its atomic type, a function that returns it, or has a
-///   parameter with such a type or written with one (see TypeTable_paramBoundError()), at any
-///   depth. Known when the type is made, as QualType_isVariablyModified() is. The last is sugar,
-///   that neither the canonical type nor a typedef of the type has, as in Clang.
-bool QualType_hasBoundError(QualType t);
+/// \return whether an error leaves something of it unknown: it is an array whose bound has an error
+///   (ARRAY_BOUND_ERROR), a type made so by TypeTable_withError(), or made of one: a pointer to it,
+///   an array of it, its atomic type, a function with a prototype that returns it or has a
+///   parameter of it, at any depth (without one, the function type has TYPE_ERROR_CONTAINED). Known
+///   when the type is made, as QualType_isVariablyModified() is. The canonical type has only the
+///   errors of arrays, and a typedef those and the lasting ones.
+bool QualType_hasError(QualType t);
+
+/// \param t A type.
+/// \return the error in it, the strongest of what it is made of; TYPE_ERROR_WRITTEN and what is
+///   stronger is what QualType_hasError() tells.
+TypeError QualType_error(QualType t);
 
 /// \param t A complete object type of constant size (see QualType_hasConstantSize()), not too
 ///   large (see QualType_isTooLarge()).
@@ -1056,6 +1078,11 @@ void TagType_setDecl(QualType t, struct Decl *decl);
 /// \return the type the typedef stands for, as given to TypeTable_typedef(), its sugar and
 ///   qualifiers kept, without the qualifiers of \p t itself.
 QualType TypedefType_underlying(QualType t);
+
+/// \param t A type.
+/// \return whether it is written as a typedef name or a `__typeof__`, and not as what it stands
+/// for.
+bool QualType_isNamed(QualType t);
 
 /// Complete an enumeration made by TypeTable_newEnum() with the values of its constants: set
 /// its compatible integer type, size and alignment, and give back the type and value of each

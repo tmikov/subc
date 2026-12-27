@@ -5,7 +5,7 @@
 /// them converted, of which Clang reports only what the other operand says by itself. The
 /// operators that go by the type such an operand shows are with those over any other operand. So is
 /// what stands for an initializer that is not checked, or not converted because the type of its
-/// object has an error in a bound.
+/// object has an error in it.
 
 #include "SemaExprInternal.h"
 
@@ -199,8 +199,8 @@ Expr *Sema_uncheckedCast(Sema *s, SMLoc lparenLoc, QualType type, Expr *operand)
 // ---------------------------------------------------------------------------------------------
 // Types
 
-bool Sema_boundsContainError(QualType t) {
-  if (QualType_hasBoundError(t))
+bool Sema_writtenTypeHasError(QualType t) {
+  if (QualType_error(t) != TYPE_ERROR_NONE)
     return true;
   // A type derived from a variable length array has no error in it but in one of those.
   while (QualType_isVariablyModified(t)) {

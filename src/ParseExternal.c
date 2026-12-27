@@ -108,6 +108,7 @@ static bool parseDeclarationAfterDeclarator(Parser *p, const DeclSpec *ds, Decla
   if (Parser_keyword(p) == KW___asm__ && !Parser_parseAsmLabel(p, d))
     return false;
   Parser_parseDeclaratorAttributes(p, d);
+  d->hasInitializer = Parser_kind(p) == TOK_EQ;
   Decl *decl = Sema_actOnDeclarator(p->sema_, ds, d, DEF_NONE, NULL);
   if (Parser_tryConsume(p, TOK_EQ)) {
     size_t open = Sema_openUndeclared(p->sema_);

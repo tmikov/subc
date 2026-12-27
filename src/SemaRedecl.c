@@ -403,9 +403,9 @@ static void redeclareTypedef(Sema *s, Decl *d, Decl *old) {
   }
   QualType oldType = TypedefType_underlying(old->type);
   QualType newType = TypedefType_underlying(d->type);
-  // Types with an error in a bound are not compared: the latest one counts.
-  bool boundError = QualType_hasBoundError(oldType) || QualType_hasBoundError(newType);
-  if (!boundError && !QualType_isSame(oldType, newType)) {
+  // Types with an error in it are not compared: the latest one counts.
+  bool typeHasError = QualType_hasError(oldType) || QualType_hasError(newType);
+  if (!typeHasError && !QualType_isSame(oldType, newType)) {
     Sema_error(
         s,
         d->nameRange.start,
@@ -493,12 +493,13 @@ static void mergeAlignAs(Sema *s, Decl *d, const Decl *old) {
 }
 
 /// \param t The type of an object.
-/// \return whether an error is in one of the bounds written in it: not of an array whose bound its
-///   initializer leaves unknown (`int a[] = {f(1, 2)};`), whose type is like no other.
-static bool hasWrittenBoundError(QualType t) {
+/// \return whether an error is in what it is written with (see QualType_error()): not of an array
+///   whose bound its initializer leaves unknown (`int a[] = {f(1, 2)};`), whose type is like no
+///   other.
+static bool hasWrittenError(QualType t) {
   bool unknownBound = QualType_kind(t) == TY_ARRAY && ArrayType_bound(t) == ARRAY_BOUND_ERROR &&
       !ArrayType_sizeExpr(t);
-  return QualType_hasBoundError(unknownBound ? ArrayType_element(t) : t);
+  return QualType_error(unknownBound ? ArrayType_elementAsWritten(t) : t) != TYPE_ERROR_NONE;
 }
 
 /// Redeclare an object (Clang's MergeVarDecl).
@@ -510,9 +511,9 @@ static void redeclareVar(Sema *s, Decl *d, Decl *old) {
   mergeAttrs(s, d, old);
   mergeAlignAs(s, d, old);
   QualType type = d->type;
-  // Clang compares no type with an invalid declaration's, nor two of which one has an error in a
-  // bound, and keeps the new one's.
-  if (!old->invalid && !hasWrittenBoundError(old->type) && !hasWrittenBoundError(type)) {
+  // Clang compares no type with an invalid declaration's, nor two of which one has an error in it,
+  // and keeps the new one's.
+  if (!old->invalid && !hasWrittenError(old->type) && !hasWrittenError(type)) {
     if (!QualType_compatible(old->type, d->type)) {
       Sema_error(
           s,

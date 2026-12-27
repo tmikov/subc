@@ -352,7 +352,7 @@ typedef struct OffsetOfComponent {
   /// What it designates.
   OffsetOfKind kind;
   /// OFFSETOF_FIELD: the structure or union type the member belongs to; a NULL type if it is not
-  /// known, for a type name with an error in a bound.
+  /// known, for a type name with an error in it.
   QualType record;
   /// OFFSETOF_FIELD: the index of the member in \c record (see RecordType_member()).
   size_t memberIndex;

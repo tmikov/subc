@@ -61,6 +61,9 @@ QualType Sema_qualifiedType(
   QualType shown = !pointer ? t : pointee ? *pointee : PointerType_pointeeAsWritten(t);
   if (pointer && QualType_kind(shown) != TY_FUNCTION)
     return QualType_withQuals(t, quals);
+  // As in Clang, a type that depends on an error may be a pointer.
+  if (!pointer && QualType_hasError(t))
+    return TypeTable_declaredQualified(s->types, t, quals & ~(unsigned)QUAL_RESTRICT);
   if (pointer)
     Sema_error(
         s, restrictLoc, "pointer to function type %T may not be 'restrict' qualified", shown);

@@ -668,9 +668,7 @@ static Expr *promoteArgument(Sema *s, Expr *e) {
   if (!e)
     return NULL;
   if (QualType_kind(e->type) == TY_VOID || !QualType_isComplete(e->type)) {
-    Sema_error(s, e->range.start, "argument type %T is incomplete", e->type);
-    if (QualType_kind(e->type) != TY_VOID)
-      Sema_noteIncompleteType(s, e->type);
+    Sema_errorIncomplete(s, e->range.start, e->type, "argument type %T is incomplete", e->type);
     return NULL;
   }
   if (QualType_kind(e->type) == TY_FLOAT)
@@ -762,8 +760,8 @@ static bool checkArgumentCount(
 
 /// Convert the arguments of a call to a function with a prototype: each one with a parameter by
 /// the assignment conversion (its parameter's type complete, else Clang's `argument type 'T' is
-/// incomplete`), with the note at the parameter of the function the call names; the others by
-/// the default argument promotions.
+/// incomplete`; none if an error leaves something of it unknown), with the note at the parameter
+/// of the function the call names; the others by the default argument promotions.
 ///
 /// \param s The state.
 /// \param fnType The function type.
@@ -783,10 +781,12 @@ convertArguments(Sema *s, QualType fnType, const Decl *fn, Expr **args, unsigned
     }
     QualType pt = QualType_unqualified(FunctionType_paramAsWritten(fnType, i));
     if (QualType_kind(pt) != TY_VOID && !QualType_isComplete(pt)) {
-      Sema_error(s, args[i]->range.start, "argument type %T is incomplete", pt);
-      Sema_noteIncompleteType(s, pt);
+      Sema_errorIncomplete(s, args[i]->range.start, pt, "argument type %T is incomplete", pt);
       return false;
     }
+    // Clang does not convert an argument to a type that depends on an error.
+    if (QualType_hasError(pt))
+      continue;
     AssignSite site = {ASSIGN_PASSING, args[i]->range.start, NULL, NULL};
     if (fn && fn->kind == DECL_FUNCTION && i < fn->u.function.paramCount) {
       const Decl *p = fn->u.function.params[i];
@@ -847,6 +847,8 @@ static const Decl *calleeDecl(const Expr *callee) {
 static bool checkReturnType(Sema *s, QualType ret, SMLoc loc, const Decl *fn) {
   if (QualType_kind(ret) == TY_VOID || QualType_isComplete(ret))
     return true;
+  if (Sema_isIncompleteReported(s, ret))
+    return false;
   if (fn) {
     Sema_error(s, loc, "calling '%s' with incomplete return type %T", Decl_name(fn), ret);
     SourceMgr_reportNote(s->sm, fn->nameRange.start, "'%s' declared here", Decl_name(fn));

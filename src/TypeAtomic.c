@@ -21,7 +21,7 @@ QualType TypeTable_atomic(TypeTable *tt, QualType value) {
   memset(&probe, 0, sizeof(probe));
   probe.kind = TY_ATOMIC;
   probe.variablyModified = QualType_isVariablyModified(value);
-  probe.hasBoundError = QualType_hasBoundError(value);
+  probe.error = value.type->error;
   probe.u.atomic.target = tt->target_;
   probe.u.atomic.value = value;
   uintptr_t key = TypeTable_derivedKey(tt, TY_ATOMIC, value);

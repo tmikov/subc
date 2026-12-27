@@ -374,7 +374,7 @@ static bool actOnMode(Sema *s, DeclKind kind, const Attr *a, QualType *type, Dec
   }
   QualType old = *type;
   // As in Clang, a type that depends on an error is left alone.
-  if (QualType_hasBoundError(old))
+  if (QualType_hasError(old))
     return true;
   bool isInteger = QualType_isIntegerType(old);
   if (!isInteger) {
@@ -494,7 +494,7 @@ static bool alignedValue(
   }
   Expr *e = a->u.align.expr;
   if (kind == DECL_TYPEDEF && Expr_hasFlag(e, EXPR_FLAG_VALUE_UNKNOWN) &&
-      !QualType_hasBoundError(type) && !ds->typeIsDependent) {
+      !QualType_hasError(type)) {
     SourceMgr_reportError(
         s->sm, a->loc, "requested alignment is dependent but declaration is not dependent");
     return false;
@@ -776,13 +776,18 @@ void Sema_applyDeclAttrs(Sema *s, Decl *decl, const DeclAttrs *a, const Declarat
 }
 
 void Sema_checkAlignasUnderalignment(Sema *s, const DeclAttrs *a, QualType type) {
-  if (!a->hasAlignAs || a->alignUnknown || !QualType_isComplete(type) ||
-      QualType_hasBoundError(type))
+  // Clang gives a function type, of an invalid member, an alignment of 4, but for the
+  // `aligned` of its typedef name.
+  bool function = QualType_kind(type) == TY_FUNCTION;
+  if (!a->hasAlignAs || a->alignUnknown || QualType_hasError(type) ||
+      (!function && !QualType_isComplete(type)))
     return;
   unsigned align = a->alignAs > a->alignedAttr ? a->alignAs : a->alignedAttr;
   if (a->errorAlign > align)
     align = a->errorAlign;
-  unsigned natural = QualType_alignOf(type);
+  unsigned natural = function ? QualType_alignedAttr(type) : QualType_alignOf(type);
+  if (!natural)
+    natural = 4;
   if (!align || align >= natural)
     return;
   Sema_error(

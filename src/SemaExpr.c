@@ -423,9 +423,9 @@ static unsigned alignMarks(const Expr *e) {
 /// \param e A node whose children are complete.
 /// \return its EXPR_FLAG_UNCHECKED, EXPR_FLAG_VALUE_UNKNOWN and EXPR_FLAG_HAS_ERROR.
 static unsigned errorMarks(const Expr *e) {
-  // Whatever made it, an expression of a type with an error in a bound depends on the error.
+  // Whatever made it, an expression of a type with an error in it depends on the error.
   // An unresolved reference shows the type of one of its set.
-  if (QualType_hasBoundError(e->type) && !Sema_overloadPlaceholder(e))
+  if (QualType_hasError(e->type) && !Sema_overloadPlaceholder(e))
     return EXPR_ERROR_MARKS;
   switch (e->kind) {
   case EXPR_INT_LITERAL:
@@ -441,8 +441,7 @@ static unsigned errorMarks(const Expr *e) {
   case EXPR_DECL_REF:
     return declMarks(e->u.declRef.decl);
   case EXPR_TYPES_COMPATIBLE:
-    return QualType_hasBoundError(e->u.typesCompatible.a) ||
-            QualType_hasBoundError(e->u.typesCompatible.b)
+    return QualType_hasError(e->u.typesCompatible.a) || QualType_hasError(e->u.typesCompatible.b)
         ? CHECKED_ERROR_MARKS
         : 0;
   case EXPR_PAREN:
@@ -477,7 +476,7 @@ static unsigned errorMarks(const Expr *e) {
   case EXPR_VA_ARG:
     return e->u.vaArg.list->flags & CHECKED_ERROR_MARKS;
   case EXPR_OFFSETOF: {
-    unsigned flags = QualType_hasBoundError(e->u.offsetOf.type) ? CHECKED_ERROR_MARKS : 0;
+    unsigned flags = QualType_hasError(e->u.offsetOf.type) ? CHECKED_ERROR_MARKS : 0;
     for (unsigned i = 0; i < e->u.offsetOf.count; ++i) {
       if (e->u.offsetOf.comps[i].kind == OFFSETOF_ARRAY)
         flags |= e->u.offsetOf.comps[i].index->flags;
@@ -488,7 +487,7 @@ static unsigned errorMarks(const Expr *e) {
   case EXPR_ALIGNOF: {
     const Expr *arg = e->u.trait.argExpr;
     if (!arg)
-      return QualType_hasBoundError(e->u.trait.argType) ? CHECKED_ERROR_MARKS : 0;
+      return QualType_hasError(e->u.trait.argType) ? CHECKED_ERROR_MARKS : 0;
     if (Expr_isUnchecked(arg))
       return CHECKED_ERROR_MARKS;
     unsigned flags = arg->flags & EXPR_FLAG_HAS_ERROR;
@@ -838,9 +837,8 @@ static bool checkTraitOperand(Sema *s, Keyword spelling, SMLoc loc, QualType t) 
   if (spelling != KW_sizeof && k == TY_ARRAY)
     return true;
   if (!QualType_isComplete(t)) {
-    Sema_error(
-        s, loc, "invalid application of '%s' to an incomplete type %T", traitName(spelling), t);
-    Sema_noteIncompleteType(s, t);
+    Sema_errorIncomplete(
+        s, loc, t, "invalid application of '%s' to an incomplete type %T", traitName(spelling), t);
     return false;
   }
   return true;

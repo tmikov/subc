@@ -346,8 +346,8 @@ static bool convertAddress(Sema *s, TypecheckedCall *call, QualType *pointee) {
 /// \param ptr The address argument.
 /// \param type The type.
 static void errorIncomplete(Sema *s, const Expr *ptr, QualType type) {
-  Sema_error(s, ptr->range.start, "incomplete type %T where a complete type is required", type);
-  Sema_noteIncompleteType(s, type);
+  Sema_errorIncomplete(
+      s, ptr->range.start, type, "incomplete type %T where a complete type is required", type);
 }
 
 /// Check what the address argument of `__c11_atomic_*` points to, as Clang does, with its errors at
@@ -677,8 +677,8 @@ static bool checkLaunder(Sema *s, TypecheckedCall *call) {
     return false;
   }
   if (!QualType_isComplete(pointee)) {
-    Sema_error(s, loc, "incomplete type %T where a complete type is required", pointee);
-    Sema_noteIncompleteType(s, pointee);
+    Sema_errorIncomplete(
+        s, loc, pointee, "incomplete type %T where a complete type is required", pointee);
     return false;
   }
   call->args[0] = Sema_defaultConversion(s, call->args[0]);

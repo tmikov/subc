@@ -26,8 +26,9 @@ typedef struct Type {
   /// Of a pointer, array or atomic type, whether it is variably modified (see
   /// QualType_isVariablyModified()); false for the others.
   bool variablyModified;
-  /// Whether it is an ARRAY_BOUND_ERROR array or is made of one (see QualType_hasBoundError()).
-  bool hasBoundError;
+  /// The error in it: TYPE_ERROR_WRITTEN for an ARRAY_BOUND_ERROR array, that of the mark for a
+  /// type made by TypeTable_withError(), and for any other the strongest of what it is made of.
+  TypeError error;
   /// What the kind needs.
   union {
     /// TY_COMPLEX.
@@ -83,9 +84,6 @@ typedef struct Type {
       bool variadic;
       /// Whether it has a prototype.
       bool prototyped;
-      /// Whether a parameter is written as an array with an error in a bound (see
-      /// TypeTable_paramBoundError()); false for a canonical type.
-      bool paramBoundError;
     } function;
     /// TY_STRUCT, TY_UNION and TY_ENUM.
     struct {
@@ -160,6 +158,9 @@ typedef struct Type {
       /// For `__typeof__` of an expression, the expression in its parentheses as Clang prints
       /// it; NULL for a type name.
       const char *exprText;
+      /// Whether it is no `__typeof__`, but a mark on the type, which it is printed as (see
+      /// TypeTable_withError()); Type::error tells which.
+      bool isErrorMark;
     } typeof_;
   } u;
 } Type;

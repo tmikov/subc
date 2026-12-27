@@ -101,7 +101,7 @@ Expr *Sema_defaultConversion(Sema *s, Expr *e) {
     return Sema_implicitCast(s, e, Sema_pointerTo(s, e->type), CAST_FUNCTION_TO_POINTER_DECAY);
   }
   if (k == TY_ARRAY) {
-    QualType elem = ArrayType_element(e->type);
+    QualType elem = ArrayType_elementAsWritten(e->type);
     return Sema_implicitCast(s, e, Sema_pointerTo(s, elem), CAST_ARRAY_TO_POINTER_DECAY);
   }
   QualType value = QualType_valueType(e->type);
@@ -426,7 +426,7 @@ Expr *Sema_actOnCast(Sema *s, SMLoc lparenLoc, QualType type, Expr *operand) {
     return NULL;
   // Clang checks no cast of an operand whose value depends on an error, nor one to a type that has
   // an error.
-  if (Expr_hasFlag(operand, EXPR_FLAG_VALUE_UNKNOWN) || QualType_hasBoundError(type))
+  if (Expr_hasFlag(operand, EXPR_FLAG_VALUE_UNKNOWN) || QualType_hasError(type))
     return Sema_uncheckedCast(s, lparenLoc, type, operand);
   // The result has the type of a value, which an atomic type is not (C17 6.5.4p5); Clang's
   // diagnostics name that type too.
@@ -440,8 +440,7 @@ Expr *Sema_actOnCast(Sema *s, SMLoc lparenLoc, QualType type, Expr *operand) {
     return NULL;
   }
   if (k != TY_VOID && !QualType_isComplete(to)) {
-    Sema_error(s, lparenLoc, "cast to incomplete type %T", type);
-    Sema_noteIncompleteType(s, to);
+    Sema_errorIncomplete(s, lparenLoc, to, "cast to incomplete type %T", type);
     return NULL;
   }
   operand = Sema_defaultConversion(s, operand);

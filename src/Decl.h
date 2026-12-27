@@ -234,10 +234,6 @@ typedef struct Decl {
   /// or a function it hides (see \c shadowed) has the `overloadable` attribute (Clang's
   /// AllowOverloadingOfFunction()).
   bool overloadSet : 1;
-  /// For a typedef name, whether the type it stands for is not known because of an error
-  /// (`typedef __typeof__(f(1, 2)) T;`): \c type is a repaired one, and what is declared with the
-  /// name is invalid.
-  bool typeUnknown : 1;
   /// For an object, whether its initializer contains an error (see EXPR_FLAG_HAS_ERROR), or could
   /// not be converted to its type.
   bool initHasError : 1;

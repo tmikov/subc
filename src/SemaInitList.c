@@ -360,8 +360,7 @@ static Init *checkNested(InitChecker *c, const InitEntity *ent, InitList *list, 
   // The type of an invalid member, which a designator reaches in an element of an array.
   TypeKind k = QualType_kind(Sema_initializedType(type));
   if ((k == TY_STRUCT || k == TY_UNION) && !QualType_isComplete(type)) {
-    Sema_error(c->s, list->lbrace, "initialization of incomplete type %T", type);
-    Sema_noteIncompleteType(c->s, type);
+    Sema_errorIncomplete(c->s, list->lbrace, type, "initialization of incomplete type %T", type);
     return NULL;
   }
   if (!InitChecker_enter(c, list->lbrace))
