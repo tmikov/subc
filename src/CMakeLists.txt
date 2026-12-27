@@ -109,6 +109,7 @@ add_library(c99core STATIC
     Expr.c
     ExprPrint.c
     Init.c
+    InitDump.c
     Parser.c
     ParseAttr.c
     ParseDecl.c
