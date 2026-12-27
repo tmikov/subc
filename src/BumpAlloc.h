@@ -7,7 +7,8 @@
 /// BumpAlloc provides fast memory allocation using a bump pointer strategy
 /// within the current segment. It automatically manages segment growth and handles
 /// large allocations separately to minimize fragmentation. Individual allocations
-/// cannot be freed; all memory is released at once by BumpAlloc_done().
+/// cannot be freed; all memory is given back at once, by BumpAlloc_reset() to be allocated again,
+/// or by BumpAlloc_done().
 
 #include "VoidVector.h"
 
@@ -39,6 +40,8 @@ struct BumpAlloc {
   size_t separateThreshold_;
   /// Size of the current regular segment.
   size_t curSegmentSize_;
+  /// Size of the first segment, segments_[0], which BumpAlloc_reset() goes back to.
+  size_t firstSegmentSize_;
 };
 typedef struct BumpAlloc BumpAlloc;
 
@@ -68,6 +71,16 @@ void BumpAlloc_init(
 /// \param alloc Pointer to the BumpAlloc structure to destroy, must not be NULL
 void BumpAlloc_done(BumpAlloc *alloc);
 
+/// Give back everything allocated since BumpAlloc_init(), keeping the first segment for what comes
+/// next. In a build with assertions the memory kept is overwritten; under AddressSanitizer it is
+/// freed and allocated anew, so that a use of it is found.
+///
+/// All pointers returned by the allocator become invalid. The cost is that of the segments after
+/// the first one; without them, and without assertions or a sanitizer, it is constant.
+///
+/// \param alloc Pointer to the BumpAlloc allocator, must not be NULL
+void BumpAlloc_reset(BumpAlloc *alloc);
+
 /// Slow path for allocation when the allocation does not fit in the current segment. Internal to
 /// BumpAlloc_alloc().
 ///
@@ -79,7 +92,7 @@ void *BumpAlloc_allocSlow(BumpAlloc *alloc, size_t alignedSize);
 /// Allocate memory with specified size.
 ///
 /// All allocations are aligned to max_align_t. The memory is uninitialized and stays valid
-/// until BumpAlloc_done().
+/// until BumpAlloc_reset() or BumpAlloc_done().
 ///
 /// \param alloc Pointer to the BumpAlloc allocator, must not be NULL
 /// \param size Number of bytes to allocate, must be greater than 0 and must not overflow when
