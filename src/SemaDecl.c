@@ -7,6 +7,7 @@
 /// `main` and of a function definition's parameters are SemaFunction.c's.
 
 #include "SemaExprInternal.h"
+#include "SemaFunction.h"
 #include "SemaTagInternal.h"
 
 #include "StringBuffer.h"

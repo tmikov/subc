@@ -3,9 +3,9 @@
 
 /// \file SemaTagInternal.h
 /// What the parts of sema that take structures, unions and enumerations share (SemaTag.c,
-/// SemaField.c, SemaEnum.c, SemaAttrTag.c): the frame of a definition being parsed, and what they
-/// need of the other declarations (SemaDecl.c, SemaFunction.c, SemaRedecl.c, SemaAttr.c). Not part
-/// of sema's interface; named `Sema_*` as it is (see Sema.h).
+/// SemaField.c, SemaEnum.c): the frame of a definition being parsed; and what the files of the
+/// other declarations share (SemaDecl.c, SemaRedecl.c). Not part of sema's interface; named
+/// `Sema_*` as it is (see Sema.h).
 
 #include "SemaTag.h"
 
@@ -101,80 +101,5 @@ void Sema_invalidateDefinition(Decl *d);
 /// \param s The state.
 /// \param ds The specifiers.
 void Sema_warnTagDeclSpecifiers(Sema *s, const DeclSpec *ds);
-
-/// The checks of Clang's CheckMain() in C, in its order: on the specifiers, `static` (a warning),
-/// `inline` (an error), `_Noreturn` (an extension warning on by default, with a note); a return
-/// type other than `int` (`'main' must return 'int'` where the type specifiers start); for a
-/// prototype, `...` (the extension `'main' is not allowed to be declared variadic`), more than 3
-/// parameters (4 on the macOS targets: `too many parameters (N) for 'main': must be 0, 2, or 3`),
-/// each of the first 3 (or 4) of another type than `int`, `char **`, `char **`, `char **` (`first
-/// parameter of 'main' (argument count) must be of type 'int'`, ...), and one parameter alone
-/// (the warning `only one parameter on 'main' declaration`, unless an error came before), all at
-/// the name. Each error makes the declaration invalid.
-///
-/// \param s The state.
-/// \param ds The specifiers.
-/// \param d The declarator.
-/// \param type The type of the function.
-/// \return false after an error.
-bool Sema_checkMain(Sema *s, const DeclSpec *ds, const Declarator *d, QualType type);
-
-/// Check the parameters of a function definition as Clang's CheckParmsForFunctionDef() does,
-/// each in turn: a valid one of incomplete type is `variable has incomplete type 'T'` with the
-/// note of Sema_noteIncompleteType(), and becomes invalid (C11 6.9.1p7); one without a name is
-/// the C23 extension `omitting the parameter name in a function definition is a C23 extension`
-/// (C11 6.9.1p5); one whose type has a `[*]` bound the error `variable length array must be bound
-/// in function definition`; all where its name is or would be.
-///
-/// \param s The state.
-/// \param fn The function derivation of the definition's declarator.
-void Sema_checkDefinitionParams(Sema *s, const DeclChunk *fn);
-
-/// Report `'x' attribute takes no arguments` if \p a has any.
-///
-/// \param s The state.
-/// \param a The attribute.
-/// \return whether it has none.
-bool Sema_checkNoAttrArguments(Sema *s, const Attr *a);
-
-/// Report an attribute without effect where it is written: \p format at it, with its name for
-/// the first `%s`.
-///
-/// \param s The state.
-/// \param a The attribute.
-/// \param format The text.
-void Sema_warnIgnoredAttr(Sema *s, const Attr *a, const char *format);
-
-/// Act on one attribute of a declaration (see Sema_processDeclAttrs()).
-///
-/// \param s The state.
-/// \param kind The kind of the declaration.
-/// \param ds Its specifiers.
-/// \param isInline Whether `inline` is written on it.
-/// \param a The attribute.
-/// \param type The type of the declaration, replaced by `mode`.
-/// \param out What the attributes give.
-/// \param value Receives the alignment of `aligned`, 0 after an error.
-/// \return whether Clang keeps the attribute on the declaration (see DeclExtra::attrs).
-bool Sema_actOnAttr(
-    Sema *s,
-    DeclKind kind,
-    const DeclSpec *ds,
-    bool isInline,
-    const Attr *a,
-    QualType *type,
-    DeclAttrs *out,
-    unsigned *value);
-
-/// `transparent_union` on a typedef of a union, as Clang's handleTransparentUnionAttr() takes
-/// it: on a union not defined, `transparent_union attribute can only be applied to a union
-/// definition; attribute ignored`; else the union is checked (see Sema_checkTransparentUnion())
-/// and becomes transparent.
-///
-/// \param s The state.
-/// \param a The attribute.
-/// \param type The union type.
-/// \return whether the union is transparent.
-bool Sema_typedefTransparentUnion(Sema *s, const Attr *a, QualType type);
 
 #endif // SEMATAGINTERNAL_H

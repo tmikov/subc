@@ -22,8 +22,9 @@
 /// declarators), SemaExpr.h (expressions and constant expressions), SemaTag.h (structures, unions
 /// and enumerations), SemaAttr.h (attributes), SemaQual.h (qualifiers and atomic types). Every
 /// function that takes sema's state takes it first and is named `Sema_*`, in these headers and in
-/// the internal ones that only sema's own files include (SemaExprInternal.h, SemaTagInternal.h); a
-/// function of another object sema defines is named after its type (`DeclSpec_*`).
+/// those that only sema's own files include (SemaFunction.h, SemaExprInternal.h and the other
+/// `Internal.h` ones); a function of another object sema defines is named after its type
+/// (`DeclSpec_*`).
 
 #include "Decl.h"
 #include "DiagRecorder.h"

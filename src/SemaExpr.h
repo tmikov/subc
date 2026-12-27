@@ -2,7 +2,8 @@
 #define SEMAEXPR_H
 
 /// \file SemaExpr.h
-/// The expressions of sema (SemaExpr.c) and the constant expressions that declarations need
+/// The expressions of sema (SemaExpr.c, and SemaExprTrait.c, SemaExprBinary.c, SemaExprCond.c and
+/// the others named at their functions) and the constant expressions that declarations need
 /// (SemaConst.c): the parser hands sema the operands and operators of each expression, which sema
 /// builds into typed trees (Expr.h), and asks it for the value of those a declaration needs.
 
@@ -419,12 +420,12 @@ Expr *Sema_actOnUnary(Sema *s, ExprOp op, SMLoc opLoc, Expr *operand, bool addre
 Expr *Sema_actOnBinary(Sema *s, ExprOp op, SMLoc opLoc, Expr *lhs, Expr *rhs);
 
 /// The conditional operator (C11 6.5.15) on a scalar condition (promoted) and operands that
-/// take their default conversions: of arithmetic types the usual arithmetic conversions; the
-/// same structure or union; `void` (on one side only, a C99 extension); a pointer and a null
-/// pointer constant, the pointer's type; a pointer to `void` and an object pointer, `void *` with
-/// the qualifiers of both; two pointers (or block pointers) to compatible types, the composite
-/// type, otherwise `void *` with Clang's warning `pointer type mismatch ('T1' and 'T2')`; a
-/// pointer and an integer, the pointer's type with `pointer/integer type mismatch in conditional
+/// take their default conversions (SemaExprCond.c): of arithmetic types the usual arithmetic
+/// conversions; the same structure or union; `void` (on one side only, a C99 extension); a pointer
+/// and a null pointer constant, the pointer's type; a pointer to `void` and an object pointer,
+/// `void *` with the qualifiers of both; two pointers (or block pointers) to compatible types, the
+/// composite type, otherwise `void *` with Clang's warning `pointer type mismatch ('T1' and 'T2')`;
+/// a pointer and an integer, the pointer's type with `pointer/integer type mismatch in conditional
 /// expression`. Others are Clang's `incompatible operand types ('T1' and 'T2')` at the `?`; a
 /// condition not scalar `used type 'T' where arithmetic or pointer type is required`, also at the
 /// `?`. A condition whose truth is known from integer constants (`1
@@ -441,10 +442,10 @@ Expr *Sema_actOnBinary(Sema *s, ExprOp op, SMLoc opLoc, Expr *lhs, Expr *rhs);
 Expr *
 Sema_actOnConditional(Sema *s, Expr *cond, SMLoc questionLoc, Expr *lhs, SMLoc colonLoc, Expr *rhs);
 
-/// GNU `a ?: b`: the conditional operator whose second operand is the value of its condition
-/// (see Expr::u.conditional), its type that of Sema_actOnConditional() for the converted
-/// condition and the third operand. Clang's extension `use of GNU ?: conditional expression
-/// extension, omitting middle operand` at the `:`.
+/// GNU `a ?: b` (SemaExprCond.c): the conditional operator whose second operand is the value of
+/// its condition (see Expr::u.conditional), its type that of Sema_actOnConditional() for the
+/// converted condition and the third operand. Clang's extension `use of GNU ?: conditional
+/// expression extension, omitting middle operand` at the `:`.
 ///
 /// \param s The state (must not be NULL).
 /// \param cond The condition, or NULL.
@@ -489,11 +490,11 @@ Expr *Sema_readIfAtomic(Sema *s, Expr *e);
 /// \return the node, or NULL.
 Expr *Sema_actOnCast(Sema *s, SMLoc lparenLoc, QualType type, Expr *operand);
 
-/// `sizeof` or `_Alignof` (any spelling) of a type name, with the type `size_t`. A function
-/// type and `void` are Clang's extension `invalid application of 'sizeof' to a function type`
-/// (`a void type`; `alignof` for the other operator), which counts their size and alignment as
-/// 1; an incomplete type is the error `invalid application of 'sizeof' to an incomplete type
-/// 'T'`.
+/// `sizeof` or `_Alignof` (any spelling) of a type name, with the type `size_t`
+/// (SemaExprTrait.c). A function type and `void` are Clang's extension `invalid application of
+/// 'sizeof' to a function type` (`a void type`; `alignof` for the other operator), which counts
+/// their size and alignment as 1; an incomplete type is the error `invalid application of 'sizeof'
+/// to an incomplete type 'T'`.
 ///
 /// \param s The state (must not be NULL).
 /// \param spelling KW_sizeof, KW__Alignof, KW___alignof or KW___alignof__.
@@ -504,9 +505,9 @@ Expr *Sema_actOnCast(Sema *s, SMLoc lparenLoc, QualType type, Expr *operand);
 Expr *Sema_actOnTraitType(Sema *s, Keyword spelling, SMLoc kwLoc, QualType type, SMLoc end);
 
 /// `sizeof` or `_Alignof` (any spelling) of an expression, with the type `size_t`, checked as
-/// Sema_actOnTraitType() checks the expression's type. `_Alignof` so spelled is Clang's
-/// extension warning `'_Alignof' applied to an expression is a GNU extension`; `__alignof` and
-/// `__alignof__` are silent. Side effects in the operand are `expression with side effects has
+/// Sema_actOnTraitType() checks the expression's type (SemaExprTrait.c). `_Alignof` so spelled is
+/// Clang's extension warning `'_Alignof' applied to an expression is a GNU extension`; `__alignof`
+/// and `__alignof__` are silent. Side effects in the operand are `expression with side effects has
 /// no effect in an unevaluated context`; an array decayed to the pointer that is the type of a
 /// binary operand of `sizeof`, `sizeof on pointer operation will return size of 'int *' instead
 /// of 'int[3]'`. The alignment of an object or a member is its declaration's (see

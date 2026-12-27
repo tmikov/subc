@@ -11,6 +11,49 @@
 #include <stdint.h>
 #include <string.h>
 
+/// The prefix of the line of a subobject.
+typedef enum Label {
+  /// None: the initializer of an object, the base and the changes of an update, the expression
+  /// of a braced scalar.
+  LABEL_NONE,
+  /// `[first]` or `[first...last]`.
+  LABEL_ELEMENT,
+  /// `.name` or `.name...lastName`.
+  LABEL_MEMBER,
+} Label;
+
+/// What an entry of the stack of the walk of an initializer is.
+typedef enum LineKind {
+  /// The line of a node, or of a hole.
+  LINE_NODE,
+  /// The line of subobjects that hold what those of a numbered list do.
+  LINE_AS,
+  /// The lines under a list, an update or an INIT_ATOMIC, to be collected once what precedes them
+  /// is written.
+  LINE_BODY,
+} LineKind;
+
+/// An entry of the stack of the walk of an initializer.
+typedef struct InitLine {
+  /// What it is.
+  LineKind kind;
+  /// The node; NULL for a hole.
+  const Init *init;
+  /// The levels of indentation.
+  unsigned depth;
+  /// The prefix.
+  Label label;
+  /// LABEL_ELEMENT and LABEL_MEMBER: the first and the last element or member.
+  uint64_t first, last;
+  /// LABEL_MEMBER: the first and the last member, NULL for an anonymous one.
+  const UniqString *name, *lastName;
+  /// The list whose subobject it is, or NULL; for a list under an INIT_ATOMIC, that of the atomic
+  /// subobject.
+  const Init *list;
+  /// LINE_AS: the number of the list referred to.
+  size_t number;
+} InitLine;
+
 /// Add a subobject of the list being walked.
 ///
 /// \param d The dump.

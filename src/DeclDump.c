@@ -284,8 +284,8 @@ void DeclDump_print(Sema *s, StringBuffer *out) {
   UintptrVoidTable_initWithCapacity(&d.previous_, 8);
   UintptrVoidTable_initWithCapacity(&d.holders_, 8);
   UintptrVoidTable_initWithCapacity(&d.shownElsewhere_, 8);
-  GrowableBuffer_init(&d.lines_, 16 * sizeof(InitLine));
-  GrowableBuffer_init(&d.children_, 16 * sizeof(InitLine));
+  GrowableBuffer_init(&d.lines_, 1024);
+  GrowableBuffer_init(&d.children_, 1024);
 
   size_t count = Scope_fileDeclCount(&s->scopes);
   noteShownElsewhere(&d, count);

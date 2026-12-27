@@ -48,10 +48,11 @@ void Sema_makeVisible(Sema *s, Decl *d);
 /// \param type The type to give \p d.
 void Sema_linkRedeclaration(Sema *s, Decl *d, Decl *old, QualType type);
 
-/// Merge the attributes of a redeclaration as Clang's mergeDeclAttributes() does: those added
-/// after the definition (see checkAttrsAfterDefinition()), then an asm label that differs from
-/// the earlier one's, `conflicting asm label` at the name, with the note `previous declaration
-/// is here` at the earlier label; the new one keeps its own.
+/// Merge the attributes of a redeclaration as Clang's mergeDeclAttributes() does: those that \p d
+/// adds after the definition of its entity are dropped, with the warning `attribute declaration
+/// must precede definition` (`_Alignas` with an error at the definition); then an asm label that
+/// differs from the earlier one's, `conflicting asm label` at the name, with the note `previous
+/// declaration is here` at the earlier label; the new one keeps its own.
 ///
 /// \param s The state.
 /// \param d The new declaration.
@@ -67,11 +68,12 @@ void Sema_redeclareFunction(Sema *s, Decl *d, Decl *old);
 
 /// Declare a function of a name that is an overload set, or that has the `overloadable`
 /// attribute (Clang's CheckOverload() in C): it redeclares the function of the set that it is
-/// one overload with (see sameOverload(), the latest such declaration), as any function
-/// redeclares another; otherwise it is a new function of the set, visible beside the others,
-/// and without the attribute itself, when another function of the set lacks it too, Clang's
-/// `at most one overload for a given name may lack the 'overloadable' attribute` with the note
-/// `previous unmarked overload of function is here`, after which it has the attribute.
+/// one overload with (either has no prototype, or their parameters are the same, whatever the
+/// return types; the latest such declaration), as any function redeclares another; otherwise it is
+/// a new function of the set, visible beside the others, and without the attribute itself, when
+/// another function of the set lacks it too, Clang's `at most one overload for a given name may
+/// lack the 'overloadable' attribute` with the note `previous unmarked overload of function is
+/// here`, after which it has the attribute.
 ///
 /// \param s The state.
 /// \param d The new function.

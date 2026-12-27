@@ -6,7 +6,7 @@
 
 #include "SemaAttr.h"
 
-#include "SemaTagInternal.h"
+#include "SemaAttrInternal.h"
 #include "StringBuffer.h"
 #include "xmalloc.h"
 

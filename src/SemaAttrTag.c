@@ -3,7 +3,7 @@
 /// other declarations, and `transparent_union`, also on a typedef of a union, with the checks and
 /// the diagnostics of Clang 18. The attributes of the other declarations are SemaAttr.c's.
 
-#include "SemaTagInternal.h"
+#include "SemaAttrInternal.h"
 
 #include "xmalloc.h"
 

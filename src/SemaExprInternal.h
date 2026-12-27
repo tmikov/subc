@@ -933,7 +933,7 @@ bool Sema_checkArithmeticPointer(Sema *s, SMLoc loc, QualType pointer);
 /// operand, both converted by Sema_usualUnaryConversion(), as the binary operator checks and
 /// converts them, without the binary operator's own warnings about the operands' forms (`2 ^
 /// 3`, `!x & y`): `invalid operands to binary expression ('T1' and 'T2')` for an operand of the
-/// wrong type (SemaExpr.c).
+/// wrong type (SemaExprBinary.c).
 ///
 /// \param s The state.
 /// \param op The binary operator, from EXPR_OP_MUL to EXPR_OP_OR.
@@ -957,10 +957,11 @@ bool Sema_isOverloadSet(const Decl *d);
 
 /// Choose the member of an overload set a call calls, as Clang's overload resolution does in C:
 /// each candidate that takes that many arguments, each converting implicitly to its parameter, is
-/// viable; the best is the one better than every other (see betterCandidate()). Otherwise Clang's
-/// `call to 'f' is ambiguous` with the note `candidate function` at each of the best (in the
-/// order of rankedBefore()), or `no matching function for call to 'f'` with a note at each
-/// candidate saying why it is not viable, at the callee.
+/// viable; the best is the one better than every other: it has no incompatible pointer conversion
+/// where the other has one, else none of its conversions is worse and one is better. Otherwise
+/// Clang's `call to 'f' is ambiguous` with the note `candidate function` at each of the best (by
+/// the ranks of their conversions, then by their places), or `no matching function for call to 'f'`
+/// with a note at each candidate saying why it is not viable, at the callee.
 ///
 /// \param s The state.
 /// \param ref The reference to the set.

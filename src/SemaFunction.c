@@ -2,7 +2,9 @@
 /// The checks of the declarations of functions that sema makes in SemaDecl.c: Clang 18's of `main`
 /// (its CheckMain()) and of the parameters of a function definition (CheckParmsForFunctionDef()).
 
-#include "SemaTagInternal.h"
+#include "SemaFunction.h"
+
+#include "SemaTag.h"
 
 /// \param t The type of a parameter of `main` after the first.
 /// \return whether it is what Clang's CheckMain() takes there: `char **` with any qualifiers at

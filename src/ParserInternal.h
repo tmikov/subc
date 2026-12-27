@@ -332,9 +332,10 @@ size_t Parser_frameSize(void);
 /// of its declarators through sema, with Clang's recovery (its ParseDeclGroup()):
 /// - a first declarator without a name gives up the declaration (Parser_skipMalformedDecl());
 /// - GNU attributes follow a function declarator (and a misplaced `_Noreturn`); then any
-///   declarator may have an asm label and GNU attributes (see parseDeclarationAfterDeclarator()),
-///   and a declarator after a comma GNU attributes before it, all its own; after an error in the
-///   asm label of the first declarator, the declaration ends there;
+///   declarator may have an asm label, GNU attributes and an initializer, and a declarator after
+///   a comma GNU attributes before it, all its own; after an error in the asm label of the first
+///   declarator, the declaration ends there; after one that leaves nothing of an initializer, the
+///   tokens up to the next `,` or `;` are skipped;
 /// - a function declarator that is followed neither by what ends a declarator nor by the start
 ///   of a definition is `expected function body after function declarator`, unless a
 ///   declaration specifier follows (a missing `;`): nothing is declared, and the rest is skipped
@@ -355,10 +356,10 @@ void Parser_parseDeclaration(Parser *p, AttrList *leading, SMRange leadingRange)
 
 /// Parse the rest of a function definition, the current token being the `{` of its body or,
 /// after an identifier list, the start of its declaration list: warn about the attributes after
-/// its declarator (see warnAttributesOnDefinition()), declare it as a definition and skip the
-/// body. A definition with an identifier list (a K&R definition) is reported once as
-/// not supported yet; its declaration list is skipped with the body, and the function is
-/// invalid.
+/// its declarator (Clang's `GCC does not allow 'x' attribute in this position on a function
+/// definition`, for those GCC knows), declare it as a definition and skip the body. A definition
+/// with an identifier list (a K&R definition) is reported once as not supported yet; its
+/// declaration list is skipped with the body, and the function is invalid.
 ///
 /// \param p The parser.
 /// \param ds The specifiers.
