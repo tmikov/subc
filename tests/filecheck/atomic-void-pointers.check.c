@@ -67,7 +67,7 @@ int c4 = (*(_Atomic void *)na, 1);
 int c5 = ((void)(((_Atomic void *)na)[17], 1), 1);
 // CHECK-NEXT: {{.*}}.c:[[@LINE-1]]:38: warning: subscript of a pointer to void is a GNU extension{{$}}
 // CHECK-NEXT: {{.*}}.c:[[@LINE-2]]:41: warning: left operand of comma operator has no effect{{$}}
-// CHECK-NEXT: {{.*}}.c:[[@LINE-3]]:35: warning: array index 17 is past the end of the array (that has type 'int[4]'){{$}}
+// CHECK-NEXT: {{.*}}.c:[[@LINE-3]]:35: warning: array index 17 is past the end of the array (that has type 'int[4]', cast to '_Atomic(void) *'){{$}}
 // CHECK-NEXT: {{.*}}.c:8:{{[0-9]+}}: note: array 'na' declared here{{$}}
 // CHECK-NEXT: {{.*}}.c:[[@LINE-5]]:46: error: initializer element is not a compile-time constant{{$}}
 int c6 = ((void)(((_Atomic void *)na)[15], 1), 1);

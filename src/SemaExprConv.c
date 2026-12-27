@@ -66,6 +66,19 @@ static QualType canonicalUnqualified(QualType t) {
   return QualType_unqualified(QualType_canonical(t));
 }
 
+/// \param t A type.
+/// \return what the typedef names and typeofs at its top stand for, with the qualifiers of \p t;
+/// the
+///   names under it are kept.
+static QualType withoutNames(QualType t) {
+  while (QualType_isNamed(t)) {
+    QualType u =
+        QualType_typeKind(t) == TY_TYPEDEF ? TypedefType_underlying(t) : TypeofType_underlying(t);
+    t = QualType_withQuals(u, t.quals);
+  }
+  return t;
+}
+
 // ---------------------------------------------------------------------------------------------
 // Indexes out of bounds
 
@@ -95,6 +108,9 @@ static const Decl *arrayDecl(const Expr *e) {
 /// past the end of the array (that has type 'int[4]')` (the index one past the end allowed under
 /// `&`) or `array index -1 is before the beginning of the array`, at the array, with the note
 /// `array 'a' declared here` at its declaration.
+/// If the array is cast to a pointer to another type, the bound is in elements of that one, and the
+/// first text ends in `'int[4]', cast to 'char *')`. The index of an array of no elements is not
+/// checked.
 ///
 /// \param s The state.
 /// \param sub The subscript.
@@ -112,7 +128,7 @@ static void checkSubscript(Sema *s, const Expr *sub, bool allowOnePastEnd) {
   base = ignoreParenCasts(base);
   QualType at = base->type;
   if (QualType_kind(at) != TY_ARRAY || ArrayType_bound(at) != ARRAY_BOUND_CONSTANT ||
-      QualType_isVariableArray(at) || isTrailingMember(base))
+      QualType_isVariableArray(at) || !ArrayType_size(at) || isTrailingMember(base))
     return;
   ConstValue v;
   if (!Sema_foldWrapped(s, index, &v))
@@ -128,28 +144,39 @@ static void checkSubscript(Sema *s, const Expr *sub, bool allowOnePastEnd) {
     if (!QualType_isComplete(elem))
       return;
     uint64_t size = ArrayType_size(at);
-    // An element of another size than the array's: the bound in elements of that size. In Clang
-    // one of size zero, as it has it for an array of variable length, is of one bit.
-    uint64_t es = Sema_isVoidObject(effective) || QualType_kind(effective) == TY_FUNCTION ? 1
-        : QualType_hasConstantSize(effective) ? QualType_sizeOf(effective)
-                                              : 0;
-    uint64_t as = QualType_sizeOf(elem);
+    // An element of another size than the array's: the bound in elements of that size, for Clang
+    // one byte if it has none or is not constant.
+    bool hasSize = !Sema_isVoidObject(effective) && QualType_kind(effective) != TY_FUNCTION &&
+        QualType_hasConstantSize(effective);
+    uint64_t es = hasSize ? QualType_sizeOf(effective) : 0;
     if (!es)
-      size *= as * 8;
-    else if (as != es && as % es == 0)
+      es = 1;
+    uint64_t as = QualType_sizeOf(elem);
+    StringBuffer cast;
+    StringBuffer_init(&cast);
+    if (!QualType_isSameUnqualified(effective, elem)) {
+      // Clang names the type of the operand on the left, also if that is the index.
+      StringBuffer_append(&cast, ", cast to ");
+      QualType_printQuoted(sub->u.subscript.lhs->type, &cast);
+    }
+    if (as != es && as % es == 0)
       size *= as / es;
     Int128 bound = Int128_fromU64(size);
     int c = Int128_ucmp(i, bound);
-    if (c < 0 || (c == 0 && allowOnePastEnd))
+    bool inBounds = c < 0 || (c == 0 && allowOnePastEnd);
+    if (!inBounds)
+      Sema_warnWhenRun(
+          s,
+          base,
+          base->range.start,
+          WARN_ARRAY_BOUNDS,
+          "array index %s is past the end of the array (that has type %T%s)",
+          buf,
+          withoutNames(at),
+          cast.data);
+    StringBuffer_done(&cast);
+    if (inBounds)
       return;
-    Sema_warnWhenRun(
-        s,
-        base,
-        base->range.start,
-        WARN_ARRAY_BOUNDS,
-        "array index %s is past the end of the array (that has type %T)",
-        buf,
-        QualType_canonical(at));
   } else {
     Sema_warnWhenRun(
         s,
