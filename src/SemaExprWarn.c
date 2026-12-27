@@ -6,7 +6,9 @@
 
 #include "SemaExprInternal.h"
 
+#include "Init.h"
 #include "StringBuffer.h"
+#include "UintptrVoidTable.h"
 #include "xmalloc.h"
 
 #include <assert.h>
@@ -460,22 +462,108 @@ void Sema_warnShiftOverflow(Sema *s, SMLoc opLoc, const Expr *lhs, const Expr *r
 /// the heap.
 #define SIDE_EFFECT_STACK 64
 
+/// What the search for side effects still has to look at.
+typedef struct SideEffectItem {
+  /// An expression; NULL for a node of an initializer.
+  const Expr *e;
+  /// The node of the initializer of a compound literal.
+  const Init *init;
+} SideEffectItem;
+
+/// The state of the search for side effects.
+typedef struct SideEffectSearch {
+  /// What is left: \c local until it is full, then in the heap.
+  SideEffectItem *stack;
+  /// The number of items of \c stack, and its room.
+  size_t count, capacity;
+  /// Whether \c seen is initialized.
+  bool anyShared;
+  /// The nodes held by several places (Init_isShared()) seen, as keys.
+  UintptrVoidTable seen;
+  /// The room for a few items.
+  SideEffectItem local[SIDE_EFFECT_STACK];
+} SideEffectSearch;
+
+/// \param st The search.
+/// \param e An expression to look at, or NULL.
+/// \param init A node to look at, or NULL. One held by several places is looked at once.
+static void pushSideEffect(SideEffectSearch *st, const Expr *e, const Init *init) {
+  if (!e && !init)
+    return;
+  if (init && Init_isShared(init)) {
+    if (!st->anyShared)
+      UintptrVoidTable_initWithCapacity(&st->seen, 8);
+    st->anyShared = true;
+    if (UintptrVoidTable_find(&st->seen, (uintptr_t)init))
+      return;
+    UintptrVoidTable_set(&st->seen, (uintptr_t)init, NULL);
+  }
+  if (st->count == st->capacity) {
+    size_t capacity = st->capacity * 2;
+    SideEffectItem *heap = xmalloc(capacity * sizeof(*heap));
+    memcpy(heap, st->stack, st->count * sizeof(*heap));
+    if (st->stack != st->local)
+      free(st->stack);
+    st->stack = heap;
+    st->capacity = capacity;
+  }
+  st->stack[st->count++] = (SideEffectItem){e, init};
+}
+
+/// Look at the parts of a node of the initializer of a compound literal.
+///
+/// \param s The state.
+/// \param st The search.
+/// \param init The node.
+static void pushInitSideEffects(Sema *s, SideEffectSearch *st, const Init *init) {
+  switch (init->kind) {
+  case INIT_EXPR:
+    pushSideEffect(st, init->u.expr, NULL);
+    break;
+  case INIT_STRING:
+    break;
+  case INIT_ATOMIC:
+    pushSideEffect(st, NULL, init->u.atomic.value);
+    break;
+  case INIT_UPDATE:
+    if (!init->u.update.elided)
+      pushSideEffect(st, NULL, init->u.update.base);
+    pushSideEffect(st, NULL, init->u.update.updater);
+    break;
+  case INIT_LIST:
+    if (inMacro(s, init->range.start))
+      break;
+    pushSideEffect(st, NULL, init->u.list.overridden);
+    for (uint64_t i = 0; i < Init_entryCount(init); ++i)
+      pushSideEffect(st, NULL, Init_entry(init, i, NULL, NULL));
+    break;
+  }
+}
+
 /// \param s The state.
 /// \param e An expression.
 /// \return whether it has side effects as Clang's HasSideEffects() decides it without the
 ///   possible ones: an assignment, `++`, `--`, `__builtin_va_arg` or an operation of
 ///   `__c11_atomic_*` or `__atomic_*` on an object reached through any operand (other calls are
 ///   not side effects), the selected association of `_Generic` and the chosen operand of
-///   `__builtin_choose_expr` alone, not the operands of `sizeof` and `_Alignof`; a node from a
-///   macro expansion has none.
+///   `__builtin_choose_expr` alone, not the operands of `sizeof` and `_Alignof`, nor the
+///   initializer of a compound literal outside of a function (a constant expression for Clang); a
+///   node from a macro expansion has none.
 static bool hasSideEffects(Sema *s, const Expr *e) {
-  const Expr *local[SIDE_EFFECT_STACK];
-  const Expr **stack = local;
-  size_t count = 0, capacity = SIDE_EFFECT_STACK;
+  SideEffectSearch st;
+  st.stack = st.local;
+  st.count = 0;
+  st.capacity = SIDE_EFFECT_STACK;
+  st.anyShared = false;
   bool found = false;
-  stack[count++] = e;
-  while (count && !found) {
-    e = stack[--count];
+  pushSideEffect(&st, e, NULL);
+  while (st.count && !found) {
+    SideEffectItem item = st.stack[--st.count];
+    if (item.init) {
+      pushInitSideEffects(s, &st, item.init);
+      continue;
+    }
+    e = item.e;
     if (inMacro(s, e->loc))
       continue;
     const Expr *kids[3] = {NULL, NULL, NULL};
@@ -543,27 +631,22 @@ static bool hasSideEffects(Sema *s, const Expr *e) {
     case EXPR_TRANSPARENT_UNION:
       kids[0] = e->u.unionArg.operand;
       break;
+    case EXPR_COMPOUND_LITERAL:
+      if (!e->u.compound.object->isStatic)
+        pushSideEffect(&st, NULL, e->u.compound.init);
+      continue;
     default:
       continue;
     }
-    if (count + 3 + moreCount > capacity) {
-      size_t grown = (count + 3 + moreCount) * 2;
-      const Expr **heap = xmalloc(grown * sizeof(const Expr *));
-      memcpy(heap, stack, count * sizeof(const Expr *));
-      if (stack != local)
-        free(stack);
-      stack = heap;
-      capacity = grown;
-    }
-    for (unsigned i = 0; i < 3; ++i) {
-      if (kids[i])
-        stack[count++] = kids[i];
-    }
+    for (unsigned i = 0; i < 3; ++i)
+      pushSideEffect(&st, kids[i], NULL);
     for (unsigned i = 0; i < moreCount; ++i)
-      stack[count++] = more[i];
+      pushSideEffect(&st, more[i], NULL);
   }
-  if (stack != local)
-    free(stack);
+  if (st.stack != st.local)
+    free(st.stack);
+  if (st.anyShared)
+    UintptrVoidTable_done(&st.seen);
   return found;
 }
 
