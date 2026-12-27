@@ -111,7 +111,7 @@ static bool parseDeclarationAfterDeclarator(Parser *p, const DeclSpec *ds, Decla
   d->hasInitializer = Parser_kind(p) == TOK_EQ;
   Decl *decl = Sema_actOnDeclarator(p->sema_, ds, d, DEF_NONE, NULL);
   if (Parser_tryConsume(p, TOK_EQ)) {
-    size_t open = Sema_openUndeclared(p->sema_);
+    UndeclaredMark open = Sema_openUndeclared(p->sema_);
     // An initializer is evaluated, unlike the constant expressions of declarations; the compound
     // literals in it belong to the object.
     bool evaluated = Sema_setEvaluated(p->sema_, true);
@@ -598,7 +598,9 @@ void Parser_parseTranslationUnit(Parser *p) {
         "ISO C requires a translation unit to contain at least one declaration");
   while (Parser_kind(p) != TOK_EOF) {
     parseExternalDeclaration(p);
-    assert(Sema_openUndeclared(p->sema_) == 0 && "each place has taken its undeclared identifiers");
+    UndeclaredMark open = Sema_openUndeclared(p->sema_);
+    assert(!open.count && !open.waiting && "each place has taken its undeclared identifiers");
+    (void)open;
   }
   Sema_actOnEndOfTranslationUnit(p->sema_);
 }

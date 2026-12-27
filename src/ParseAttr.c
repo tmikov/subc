@@ -45,7 +45,7 @@ static bool parseExpressionArguments(Parser *p, Attr *a) {
     if (isStringArgument(p)) {
       Parser_consume(p);
     } else {
-      size_t open = Sema_openUndeclared(p->sema_);
+      UndeclaredMark open = Sema_openUndeclared(p->sema_);
       e = Sema_closeUndeclared(p->sema_, open, Parser_parseAssignmentExpression(p));
       if (!e)
         return false;

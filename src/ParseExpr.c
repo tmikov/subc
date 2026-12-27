@@ -64,6 +64,8 @@ typedef struct PendingOp {
   SMLoc colonLoc;
   /// The second operand of PENDING_CONDITIONAL, or NULL if nothing is left of it.
   Expr *middle;
+  /// What Sema_openUndeclared() gave before the first operand, and before the operand after it.
+  UndeclaredMark first, last;
 } PendingOp;
 
 /// What a pending prefix is.
@@ -93,7 +95,7 @@ typedef struct PendingPrefix {
   /// What the type name of PREFIX_CAST gave.
   TypeNameResult typeResult;
   /// What Sema_openUndeclared() gave before the operand of PREFIX_CAST.
-  size_t open;
+  UndeclaredMark open;
 } PendingPrefix;
 
 /// \param kind A token kind.
@@ -404,7 +406,7 @@ static bool atStartOfLine(Parser *p) {
 /// \param e The `sizeof` or `_Alignof` expression, or NULL: nothing is parsed then.
 /// \param open What Sema_openUndeclared() gave before it.
 /// \return \p e, or what the postfix operator after it gives.
-static Expr *parseSuffixAfterTrait(Parser *p, Expr *e, size_t open) {
+static Expr *parseSuffixAfterTrait(Parser *p, Expr *e, UndeclaredMark open) {
   if (!e)
     return NULL;
   const char *spelling;
@@ -449,7 +451,7 @@ static Expr *parseSuffixAfterTrait(Parser *p, Expr *e, size_t open) {
 /// \param loc The keyword.
 /// \param open What Sema_openUndeclared() gave before it.
 /// \return the expression, or NULL if nothing is left of it.
-static Expr *parseTraitOfTypeName(Parser *p, Keyword spelling, SMLoc loc, size_t open) {
+static Expr *parseTraitOfTypeName(Parser *p, Keyword spelling, SMLoc loc, UndeclaredMark open) {
   QualType type;
   SMLoc openLoc;
   bool compound;
@@ -492,7 +494,7 @@ static Expr *parseCastExpression(Parser *p) {
   Expr *e = NULL;
   for (bool more = true; more;) {
     const CToken *tok = Parser_tok(p);
-    size_t open = Sema_openUndeclared(p->sema_);
+    UndeclaredMark open = Sema_openUndeclared(p->sema_);
     PendingPrefix pp;
     memset(&pp, 0, sizeof(pp));
     pp.loc = tok->range.start;
@@ -659,6 +661,9 @@ static void reduce(Parser *p) {
   ParserStack_truncate(&p->operators_, top, sizeof(PendingOp));
   Expr *rhs = popOperand(p);
   Expr *lhs = popOperand(p);
+  // As in Clang, where nothing is left of an operand, what waits of the others is reported.
+  if (!lhs || !rhs || (op.kind == PENDING_CONDITIONAL && !op.middle))
+    Sema_reportWaitingTypos(p->sema_, op.first);
   if (op.kind == PENDING_CONDITIONAL) {
     pushOperand(p, Sema_actOnConditional(p->sema_, lhs, op.loc, op.middle, op.colonLoc, rhs));
     return;
@@ -675,6 +680,33 @@ static void reduce(Parser *p) {
   pushOperand(p, Sema_actOnBinary(p->sema_, op.op, op.loc, lhs, rhs));
 }
 
+/// Parse the operand after an operator. As in Clang, if nothing is left of it, what waits of the
+/// operands before it is reported at once.
+///
+/// \param p The parser.
+/// \param first PendingOp::first of the operator.
+static void parseNextOperand(Parser *p, UndeclaredMark first) {
+  Expr *e = parseCastExpression(p);
+  if (!e)
+    Sema_reportWaitingTypos(p->sema_, first);
+  pushOperand(p, e);
+}
+
+/// Put an operator on the stack, and parse the operand after it.
+///
+/// \param p The parser.
+/// \param op The operator, consumed; receives its marks.
+/// \param base The number of operators below those of the expression.
+/// \param start What Sema_openUndeclared() gave before the expression.
+static void pushOperator(Parser *p, PendingOp *op, size_t base, UndeclaredMark start) {
+  size_t count = opCount(p);
+  op->first = count > base ? opAt(p, count - 1)->last : start;
+  op->last = Sema_openUndeclared(p->sema_);
+  ParserStack_push(&p->operators_, op, sizeof(*op));
+  // The second operand of a `?` is an expression of its own.
+  parseNextOperand(p, op->kind == PENDING_QUESTION ? op->last : op->first);
+}
+
 /// Apply the operators after the innermost pending `?`: its second operand has ended.
 ///
 /// \param p The parser.
@@ -689,11 +721,16 @@ static PendingOp *endMiddle(Parser *p) {
 ///
 /// \param p The parser.
 /// \param colonLoc Where its `:` is.
-static void closeQuestion(Parser *p, SMLoc colonLoc) {
+/// \return PendingOp::first of the operator.
+static UndeclaredMark closeQuestion(Parser *p, SMLoc colonLoc) {
   PendingOp *q = endMiddle(p);
   q->kind = PENDING_CONDITIONAL;
   q->colonLoc = colonLoc;
   q->middle = popOperand(p);
+  if (!q->middle)
+    Sema_reportWaitingTypos(p->sema_, q->first);
+  q->last = Sema_openUndeclared(p->sema_);
+  return q->first;
 }
 
 /// \param p The parser.
@@ -733,6 +770,7 @@ static bool cannotStartOperand(Parser *p, const CToken *tok) {
 /// \return the expression, or NULL if nothing is left of it.
 static Expr *parseBinary(Parser *p, int minPrec) {
   size_t opBase = opCount(p);
+  UndeclaredMark start = Sema_openUndeclared(p->sema_);
   size_t questions = 0;
   // Outside the second operands of its own conditional operators.
   bool colonTaken = p->colonTaken_;
@@ -752,14 +790,13 @@ static Expr *parseBinary(Parser *p, int minPrec) {
       pending.op = assignOp;
       pending.prec = PREC_ASSIGNMENT;
       pending.loc = Parser_consume(p).start;
-      ParserStack_push(&p->operators_, &pending, sizeof(pending));
-      pushOperand(p, parseCastExpression(p));
+      pushOperator(p, &pending, opBase, start);
       continue;
     }
     if (questions && kind == TOK_COLON) {
-      closeQuestion(p, Parser_consume(p).start);
+      UndeclaredMark first = closeQuestion(p, Parser_consume(p).start);
       Parser_setColonTaken(p, --questions || colonTaken);
-      pushOperand(p, parseCastExpression(p));
+      parseNextOperand(p, first);
       continue;
     }
     ExprOp op = EXPR_OP_COMMA;
@@ -775,9 +812,9 @@ static Expr *parseBinary(Parser *p, int minPrec) {
       SMLoc loc = Parser_tokLoc(p);
       Parser_errorExpected(p, "':'");
       SourceMgr_reportNote(p->sm_, question->loc, "to match this '?'");
-      closeQuestion(p, loc);
+      UndeclaredMark first = closeQuestion(p, loc);
       Parser_setColonTaken(p, --questions || colonTaken);
-      pushOperand(p, parseCastExpression(p));
+      parseNextOperand(p, first);
       continue;
     }
     PendingOp pending;
@@ -793,8 +830,7 @@ static Expr *parseBinary(Parser *p, int minPrec) {
         pending.kind = PENDING_GNU_CONDITIONAL;
         pending.loc = Parser_consume(p).start;
         pending.colonLoc = Parser_consume(p).start;
-        ParserStack_push(&p->operators_, &pending, sizeof(pending));
-        pushOperand(p, parseCastExpression(p));
+        pushOperator(p, &pending, opBase, start);
         continue;
       }
       pending.kind = PENDING_QUESTION;
@@ -809,8 +845,7 @@ static Expr *parseBinary(Parser *p, int minPrec) {
       pending.op = op;
     }
     pending.loc = Parser_consume(p).start;
-    ParserStack_push(&p->operators_, &pending, sizeof(pending));
-    pushOperand(p, parseCastExpression(p));
+    pushOperator(p, &pending, opBase, start);
   }
   while (opCount(p) > opBase)
     reduce(p);
@@ -830,7 +865,7 @@ Expr *Parser_parseAssignmentExpression(Parser *p) {
 }
 
 Expr *Parser_parseConstantExpression(Parser *p) {
-  size_t open = Sema_openUndeclared(p->sema_);
+  UndeclaredMark open = Sema_openUndeclared(p->sema_);
   Expr *e = parseBinary(p, PREC_CONDITIONAL);
   return Sema_closeUndeclared(p->sema_, open, e);
 }

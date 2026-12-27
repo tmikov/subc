@@ -439,7 +439,7 @@ COMPILER_ALWAYS_INLINE void parseArraySuffix(Parser *p, Declarator *d) {
         Parser_peekNext(p)->kind == TOK_RBRACKET;
     // The bound is evaluated, also in the type name of `sizeof`.
     unsigned unevaluated = Sema_setUnevaluated(p->sema_, 0);
-    size_t open = Sema_openUndeclared(p->sema_);
+    UndeclaredMark open = Sema_openUndeclared(p->sema_);
     Expr *size = Parser_parseAssignmentExpression(p);
     c.u.array.size = Sema_closeUndeclared(p->sema_, open, size);
     Sema_setUnevaluated(p->sema_, unevaluated);

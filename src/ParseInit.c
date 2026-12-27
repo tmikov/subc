@@ -228,12 +228,12 @@ InitList *Parser_parseBraceInitializer(Parser *p) {
   }
   GrowableBuffer *stack = &p->initItems_;
   size_t base = ParserStack_count(stack, sizeof(InitItem));
-  size_t open = Sema_openUndeclared(p->sema_);
+  UndeclaredMark open = Sema_openUndeclared(p->sema_);
   bool ok = true;
   for (;;) {
     InitItem item;
     // Nothing is left of an item with an undeclared identifier, in its designators too.
-    if (parseItem(p, &item) && Sema_openUndeclared(p->sema_) == open) {
+    if (parseItem(p, &item) && !Sema_hasUndeclared(p->sema_, open)) {
       ParserStack_push(stack, &item, sizeof(item));
     } else {
       ok = false;

@@ -149,7 +149,7 @@ static COMPILER_NEVER_INLINE Expr *parseGeneric(Parser *p) {
         WARN_GENERIC_TYPE_EXTENSION,
         "passing a type argument as the first operand to '_Generic' is a Clang extension");
   } else {
-    size_t open = Sema_openUndeclared(p->sema_);
+    UndeclaredMark open = Sema_openUndeclared(p->sema_);
     Sema_setUnevaluated(p->sema_, p->sema_->unevaluated + 1);
     control = Parser_parseAssignmentExpression(p);
     Sema_setUnevaluated(p->sema_, p->sema_->unevaluated - 1);
@@ -189,7 +189,7 @@ static COMPILER_NEVER_INLINE Expr *parseGeneric(Parser *p) {
     a.typeRange.end = p->prevEnd_;
     if (!expectAndConsume(p, TOK_COLON, "':'"))
       goto fail;
-    size_t open = Sema_openUndeclared(p->sema_);
+    UndeclaredMark open = Sema_openUndeclared(p->sema_);
     a.expr = Sema_closeUndeclared(p->sema_, open, Parser_parseAssignmentExpression(p));
     if (!a.expr)
       goto fail;
@@ -242,7 +242,7 @@ static COMPILER_NEVER_INLINE Expr *parseOffsetOf(Parser *p) {
   size_t base = ParserStack_count(stack, sizeof(OffsetOfDesignator));
   Expr *result = NULL;
   // An undeclared identifier in an index is reported once the operator is found valid.
-  size_t typoMark = Sema_beginDeferTypos(p->sema_);
+  UndeclaredMark open = Sema_beginDeferTypos(p->sema_);
   for (bool first = true;; first = false) {
     OffsetOfDesignator d;
     memset(&d, 0, sizeof(d));
@@ -284,7 +284,7 @@ static COMPILER_NEVER_INLINE Expr *parseOffsetOf(Parser *p) {
     result = Sema_actOnOffsetOf(p->sema_, kwLoc, type, parts, count, p->prevEnd_);
   }
 done:
-  Sema_endDeferTypos(p->sema_, typoMark, result != NULL);
+  Sema_endDeferTypos(p->sema_, open, result != NULL);
   ParserStack_truncate(stack, base, sizeof(OffsetOfDesignator));
   return result;
 }
@@ -397,7 +397,7 @@ Expr *Parser_parseParenExpression(Parser *p) {
     return skipToCloseParen(p, &br);
   }
   p->parenStart_ = Parser_tokLoc(p);
-  size_t open = Sema_openUndeclared(p->sema_);
+  UndeclaredMark open = Sema_openUndeclared(p->sema_);
   bool colonTaken = Parser_setColonTaken(p, false);
   Expr *e = Sema_closeUndeclared(p->sema_, open, Parser_parseExpression(p));
   Parser_setColonTaken(p, colonTaken);
@@ -462,7 +462,8 @@ static Expr *takeOperandOrNode(Parser *p, PostfixOperand *operand) {
 /// \param callee The called expression.
 /// \param open What Sema_openUndeclared() gave before it.
 /// \return the call, or NULL if nothing is left of it.
-static COMPILER_NEVER_INLINE Expr *parseCall(Parser *p, PostfixOperand *callee, size_t open) {
+static COMPILER_NEVER_INLINE Expr *
+parseCall(Parser *p, PostfixOperand *callee, UndeclaredMark open) {
   ParserBracket br;
   if (!Parser_openBracket(p, &br))
     return NULL;
@@ -482,8 +483,10 @@ static COMPILER_NEVER_INLINE Expr *parseCall(Parser *p, PostfixOperand *callee, 
   }
   Expr *result = NULL;
   SMRange rparen = Parser_tok(p)->range;
-  bool undeclared = Sema_openUndeclared(p->sema_) > open;
+  bool undeclared = Sema_hasUndeclared(p->sema_, open);
   if (!complete || (undeclared && Parser_kind(p) != TOK_RPAREN)) {
+    // As in Clang, where nothing is left of one of them, what waits of the others is reported.
+    Sema_reportWaitingTypos(p->sema_, open);
     skipToCloseParen(p, &br);
   } else {
     if (Parser_closeBracket(p, &br)) {
@@ -491,6 +494,8 @@ static COMPILER_NEVER_INLINE Expr *parseCall(Parser *p, PostfixOperand *callee, 
       Expr *called = takeOperandOrNode(p, callee);
       result = Sema_actOnCall(
           p->sema_, called, br.openLoc, (Expr *const *)stack->data + base, count, rparen);
+    } else {
+      Sema_reportWaitingTypos(p->sema_, open);
     }
   }
   ParserStack_truncate(stack, base, sizeof(Expr *));
@@ -504,11 +509,13 @@ static COMPILER_NEVER_INLINE Expr *parseCall(Parser *p, PostfixOperand *callee, 
 /// \param base The operand before it.
 /// \param open What Sema_openUndeclared() gave before it.
 /// \return the subscript, or NULL if nothing is left of it.
-static Expr *parseSubscript(Parser *p, PostfixOperand *base, size_t open) {
+static Expr *parseSubscript(Parser *p, PostfixOperand *base, UndeclaredMark open) {
   ParserBracket br;
   if (!Parser_openBracket(p, &br))
     return NULL;
   Expr *index = Sema_closeUndeclared(p->sema_, open, Parser_parseExpression(p));
+  if (!index)
+    Sema_reportWaitingTypos(p->sema_, open);
   SMRange rbracket = Parser_tok(p)->range;
   if (!Parser_closeBracket(p, &br) || !index)
     return NULL;
@@ -530,7 +537,7 @@ static bool isPostfixOperator(int kind) {
 /// \param operand The operand.
 /// \param open What Sema_openUndeclared() gave before it.
 /// \return the expression, or NULL if nothing is left of it.
-static Expr *parsePostfixOperators(Parser *p, PostfixOperand operand, size_t open) {
+static Expr *parsePostfixOperators(Parser *p, PostfixOperand operand, UndeclaredMark open) {
   while (isPostfixOperator(Parser_kind(p))) {
     Expr *e = NULL;
     switch (Parser_kind(p)) {
@@ -566,12 +573,12 @@ static Expr *parsePostfixOperators(Parser *p, PostfixOperand operand, size_t ope
   return takeOperand(p, &operand);
 }
 
-Expr *Parser_parsePostfixOperators(Parser *p, Expr *e, size_t open) {
+Expr *Parser_parsePostfixOperators(Parser *p, Expr *e, UndeclaredMark open) {
   return parsePostfixOperators(p, (PostfixOperand){.expr = e}, open);
 }
 
 Expr *Parser_parseCastOperand(Parser *p, bool typeOk) {
-  size_t open = Sema_openUndeclared(p->sema_);
+  UndeclaredMark open = Sema_openUndeclared(p->sema_);
   ParserBracket br;
   if (!Parser_openBracket(p, &br))
     return NULL;
@@ -599,7 +606,7 @@ Expr *Parser_parseCastOperand(Parser *p, bool typeOk) {
     operand.count = ParserStack_count(stack, sizeof(Expr *)) - operand.base;
     // The cast makes nothing of a list with an undeclared identifier, or for a type that is
     // invalid, and says nothing of its commas.
-    if (isPostfixOperator(Parser_kind(p)) || (typeOk && Sema_openUndeclared(p->sema_) == open))
+    if (isPostfixOperator(Parser_kind(p)) || (typeOk && !Sema_hasUndeclared(p->sema_, open)))
       e = parsePostfixOperators(p, operand, open);
   }
   ParserStack_truncate(stack, operand.base, sizeof(Expr *));
@@ -627,7 +634,7 @@ static bool predefinedName(const Ident *id, PredefinedKind *kind) {
 
 Expr *Parser_parsePostfixExpression(Parser *p) {
   const CToken *tok = Parser_tok(p);
-  size_t open = Sema_openUndeclared(p->sema_);
+  UndeclaredMark open = Sema_openUndeclared(p->sema_);
   Expr *e;
   switch (tok->kind) {
   case CTOK_INT_CONST:

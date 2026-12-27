@@ -62,6 +62,15 @@ typedef struct SemaTags {
   GrowableBuffer children_;
 } SemaTags;
 
+/// A point in the parse of an expression, for the undeclared identifiers after it (see
+/// Sema_openUndeclared()).
+typedef struct UndeclaredMark {
+  /// The number of those before it that no place has taken yet (Sema::openUndeclared_).
+  size_t count;
+  /// The number of those before it whose diagnostics wait (Sema::deferredTypos_).
+  size_t waiting;
+} UndeclaredMark;
+
 /// The semantic state of one compilation. The fields may be read; they are set by Sema_init().
 typedef struct Sema {
   /// Receives the diagnostics.
@@ -90,9 +99,11 @@ typedef struct Sema {
   /// While the initializer of an object is parsed, the object: the owner of the compound
   /// literals in it (see Sema_setInitOwner()); NULL otherwise.
   Decl *initOwner;
-  /// Above 0 while the indexes of `__builtin_offsetof` are parsed: an undeclared identifier's
-  /// diagnostics wait in \c deferredTypos_ until the operator is checked (see
-  /// Sema_beginDeferTypos()), as Clang's delayed typo correction has them.
+  /// Above 0 while the indexes of `__builtin_offsetof` are parsed, by the number of such operators
+  /// around: an undeclared identifier's diagnostics wait in \c deferredTypos_, as Clang's delayed
+  /// typo correction has them, until the outermost operator is checked (see
+  /// Sema_beginDeferTypos()), or before that the place or the operator they are in reports them
+  /// (see Sema_closeUndeclared() and Sema_reportWaitingTypos()).
   unsigned deferTypos_;
   /// The number of undeclared identifiers reported in the expressions being parsed that no place of
   /// theirs has taken yet (see Sema_openUndeclared()).
@@ -103,8 +114,9 @@ typedef struct Sema {
   unsigned typosCorrected_;
   /// DeferredTypo[]: the diagnostics waiting (SemaExprRef.c).
   GrowableBuffer deferredTypos_;
-  /// DeferredTypo[]: those of an expression that failed first, which Clang reports at the end of
-  /// the translation unit.
+  /// DeferredTypo[]: those that waited in a `__builtin_offsetof` which is wrong for a reason of its
+  /// own (it names no member, its index is no integer): with it Clang loses the expression they are
+  /// in, and reports them at the end of the translation unit.
   GrowableBuffer lateTypos_;
   /// The nodes being evaluated by the evaluation of a constant expression, the deepest last
   /// (SemaConst.c); empty between evaluations.
@@ -303,19 +315,28 @@ unsigned Sema_setUnevaluated(Sema *s, unsigned depth);
 /// calls it before the indexes of `__builtin_offsetof`.
 ///
 /// \param s The state (must not be NULL).
-/// \return the mark to give Sema_endDeferTypos().
-size_t Sema_beginDeferTypos(Sema *s);
+/// \return what to give Sema_endDeferTypos().
+UndeclaredMark Sema_beginDeferTypos(Sema *s);
 
-/// Stop deferring the diagnostics of undeclared identifiers begun at \p mark: report them, or
-/// keep them for the end of the translation unit (where Clang reports the delayed typos of an
-/// expression that failed first).
+/// Stop deferring the diagnostics of undeclared identifiers begun by Sema_beginDeferTypos(), after
+/// the operator. Those that still wait are reported if it is valid; in another such operator they
+/// go on waiting. If nothing is left of it they are kept for the end of the translation unit (see
+/// Sema::lateTypos_).
 ///
 /// \param s The state (must not be NULL).
-/// \param mark What Sema_beginDeferTypos() gave.
-/// \param report Whether to report them now.
-void Sema_endDeferTypos(Sema *s, size_t mark, bool report);
+/// \param open What Sema_beginDeferTypos() gave.
+/// \param valid Whether the operator is valid.
+void Sema_endDeferTypos(Sema *s, UndeclaredMark open, bool valid);
 
-/// The number of undeclared identifiers that were reported and are not taken yet. An undeclared
+/// Report the diagnostics of undeclared identifiers that wait since \p open. The parser calls it
+/// where nothing is left of an operand, for the other operands of the same operator, as Clang does.
+/// Nothing waits outside the indexes of `__builtin_offsetof`.
+///
+/// \param s The state (must not be NULL).
+/// \param open What Sema_openUndeclared() gave before the first operand.
+void Sema_reportWaitingTypos(Sema *s, UndeclaredMark open);
+
+/// The start of a place that takes the undeclared identifiers in it. An undeclared
 /// identifier (without a correction), or the name of an unknown member with candidates none of
 /// which is suggested, leaves a node, but nothing of the innermost place it is in at whose end
 /// Clang corrects the delayed typos of an expression: parentheses, the operand of a cast, both
@@ -325,16 +346,25 @@ void Sema_endDeferTypos(Sema *s, size_t mark, bool report);
 /// end of an initializer, and of an external declaration, takes them and keeps the expression.
 ///
 /// \param s The state (must not be NULL).
-/// \return the number, to give Sema_closeUndeclared().
-size_t Sema_openUndeclared(const Sema *s);
+/// \return where it starts, to give Sema_closeUndeclared().
+UndeclaredMark Sema_openUndeclared(const Sema *s);
 
-/// The end of a place that keeps nothing of an expression with an undeclared identifier in it.
+/// \param s The state (must not be NULL).
+/// \param open What Sema_openUndeclared() gave.
+/// \return whether there was an undeclared identifier since that no place in between has taken.
+bool Sema_hasUndeclared(const Sema *s, UndeclaredMark open);
+
+/// The end of a place that keeps nothing of an expression with an undeclared identifier in it. The
+/// diagnostics that wait since its start (see Sema::deferTypos_), those of corrected identifiers
+/// too, are reported: not if nothing is left of the expression for another reason. What waited
+/// before is not of the place.
 ///
 /// \param s The state (must not be NULL).
-/// \param open What Sema_openUndeclared() gave where the place starts; the number is that again.
+/// \param open What Sema_openUndeclared() gave where the place starts; what the place takes is no
+///   longer counted.
 /// \param e The expression, or NULL.
 /// \return NULL if an undeclared identifier was reported since and not taken, else \p e.
-Expr *Sema_closeUndeclared(Sema *s, size_t open, Expr *e);
+Expr *Sema_closeUndeclared(Sema *s, UndeclaredMark open, Expr *e);
 
 /// Set whether the expression being parsed is potentially evaluated (Sema::evaluated): the parser
 /// sets it while it parses an initializer.

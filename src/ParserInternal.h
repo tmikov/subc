@@ -528,7 +528,7 @@ Expr *Parser_parseParenExpression(Parser *p);
 /// \param e The operand, or NULL.
 /// \param open What Sema_openUndeclared() gave before the operand.
 /// \return the expression, or NULL if nothing is left of it.
-Expr *Parser_parsePostfixOperators(Parser *p, Expr *e, size_t open);
+Expr *Parser_parsePostfixOperators(Parser *p, Expr *e, UndeclaredMark open);
 
 /// Parse the parentheses right after the type name of a cast, the current token being their `(`,
 /// and the postfix operators after them. Clang parses them as a list of expressions (its

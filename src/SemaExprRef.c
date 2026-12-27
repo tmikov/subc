@@ -100,8 +100,8 @@ typedef struct DeferredTypo {
   SMLoc noteLoc;
   /// The note's text, in the compilation's arena, or NULL.
   const char *note;
-  /// What Sema_openUndeclared() gave before the identifier.
-  size_t open;
+  /// The length of the text without the correction.
+  int plainLength;
 } DeferredTypo;
 
 /// \param s The state.
@@ -125,49 +125,58 @@ static const char *arenaCopy(Sema *s, const char *text) {
   return copy;
 }
 
-size_t Sema_beginDeferTypos(Sema *s) {
+UndeclaredMark Sema_beginDeferTypos(Sema *s) {
   ++s->deferTypos_;
-  return s->deferredTypos_.used / sizeof(DeferredTypo);
+  return Sema_openUndeclared(s);
 }
 
-void Sema_endDeferTypos(Sema *s, size_t mark, bool report) {
+void Sema_endDeferTypos(Sema *s, UndeclaredMark open, bool valid) {
   --s->deferTypos_;
-  size_t count = s->deferredTypos_.used / sizeof(DeferredTypo);
-  if (count > mark) {
-    const DeferredTypo *typos = (const DeferredTypo *)s->deferredTypos_.data + mark;
-    if (report)
-      reportTypos(s, typos, count - mark);
-    else
-      GrowableBuffer_append(&s->lateTypos_, typos, (count - mark) * sizeof(DeferredTypo));
+  if (!valid) {
+    size_t count = s->deferredTypos_.used / sizeof(DeferredTypo);
+    assert(count >= open.waiting && "the places nest");
+    const DeferredTypo *typos = (const DeferredTypo *)s->deferredTypos_.data + open.waiting;
+    if (count > open.waiting) {
+      GrowableBuffer_append(&s->lateTypos_, typos, (count - open.waiting) * sizeof(DeferredTypo));
+      s->deferredTypos_.used = open.waiting * sizeof(DeferredTypo);
+    }
+  } else if (!s->deferTypos_) {
+    Sema_reportWaitingTypos(s, open);
   }
-  s->deferredTypos_.used = mark * sizeof(DeferredTypo);
+}
+
+void Sema_reportWaitingTypos(Sema *s, UndeclaredMark open) {
+  size_t count = s->deferredTypos_.used / sizeof(DeferredTypo);
+  if (count <= open.waiting)
+    return;
+  const DeferredTypo *typos = (const DeferredTypo *)s->deferredTypos_.data;
+  reportTypos(s, typos + open.waiting, count - open.waiting);
+  s->deferredTypos_.used = open.waiting * sizeof(DeferredTypo);
 }
 
 void Sema_reportLateTypos(Sema *s) {
-  reportTypos(
-      s, (const DeferredTypo *)s->lateTypos_.data, s->lateTypos_.used / sizeof(DeferredTypo));
+  // As in Clang, without the corrections, which were to be tried in the expression.
+  const DeferredTypo *typos = (const DeferredTypo *)s->lateTypos_.data;
+  for (size_t i = 0; i < s->lateTypos_.used / sizeof(DeferredTypo); ++i)
+    SourceMgr_reportError(s->sm, typos[i].loc, "%.*s", typos[i].plainLength, typos[i].message);
   s->lateTypos_.used = 0;
 }
 
-size_t Sema_openUndeclared(const Sema *s) {
-  return s->openUndeclared_;
+UndeclaredMark Sema_openUndeclared(const Sema *s) {
+  return (UndeclaredMark){s->openUndeclared_, s->deferredTypos_.used / sizeof(DeferredTypo)};
 }
 
-Expr *Sema_closeUndeclared(Sema *s, size_t open, Expr *e) {
-  if (s->openUndeclared_ == open)
-    return e;
-  assert(s->openUndeclared_ > open && "the places nest");
-  s->openUndeclared_ = open;
-  // Those whose diagnostics wait are reported here, where Clang corrects them.
-  const DeferredTypo *typos = (const DeferredTypo *)s->deferredTypos_.data;
-  size_t count = s->deferredTypos_.used / sizeof(DeferredTypo), first = count;
-  while (first && typos[first - 1].open >= open)
-    --first;
-  if (first < count) {
-    reportTypos(s, typos + first, count - first);
-    s->deferredTypos_.used = first * sizeof(DeferredTypo);
-  }
-  return NULL;
+bool Sema_hasUndeclared(const Sema *s, UndeclaredMark open) {
+  assert(s->openUndeclared_ >= open.count && "the places nest");
+  return s->openUndeclared_ > open.count;
+}
+
+Expr *Sema_closeUndeclared(Sema *s, UndeclaredMark open, Expr *e) {
+  bool undeclared = Sema_hasUndeclared(s, open);
+  s->openUndeclared_ = open.count;
+  if (e || undeclared)
+    Sema_reportWaitingTypos(s, open);
+  return undeclared ? NULL : e;
 }
 
 /// \param s The state.
@@ -207,8 +216,9 @@ static Expr *undeclared(
     StringBuffer msg, note;
     StringBuffer_init(&msg);
     StringBuffer_init(&note);
-    DeferredTypo t = {range.start, NULL, NULL, NULL, s->openUndeclared_};
+    DeferredTypo t = {range.start, NULL, NULL, NULL, 0};
     StringBuffer_appendSprintf(&msg, "use of undeclared identifier '%s'", name);
+    t.plainLength = (int)strlen(msg.data);
     if (Sema_correctIdentifier(s, id, ctx->typeCast, &tc)) {
       StringBuffer_appendSprintf(&msg, "; did you mean '%s'?", tc.name);
       if (tc.decl) {
