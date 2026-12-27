@@ -115,14 +115,17 @@ struct Sema {
   /// in an unevaluated operand (see \c unevaluated) in it. False in the constant expressions of
   /// declarations (array bounds, enumerators, bit-field widths, `_Static_assert`).
   bool evaluated;
-  /// Whether the expression being parsed is, in a function body, the bound of an array in the type
-  /// name of a `sizeof`, which runs only when Clang makes the type a second time (see
-  /// Sema_startSizeofType()): the accesses to members of atomic objects are not checked then.
+  /// Whether the expression being parsed is the bound of an array in the type name of a `sizeof`,
+  /// which runs only when Clang makes the type a second time (see Sema_startSizeofType()): the
+  /// accesses to members of atomic objects are not checked then.
   bool inSizeofBound;
-  /// Whether the operand at depth 1 of \c unevaluated is, in a function body, that of a `sizeof`
-  /// which is evaluated itself: if its type is that of an array of variable length it runs (see
+  /// Whether the operand at depth 1 of \c unevaluated is that of a `sizeof` which is evaluated
+  /// itself: if its type is that of an array of variable length it runs (see
   /// Sema_startSizeofOperand()).
   bool sizeofOperandMayRun;
+  /// The number of `sizeof`s whose type name or operand is being parsed and may run, one in the
+  /// other: what the operators in them do when they run waits (SemaWaiting.c).
+  unsigned runningSizeofs_;
   /// The function whose body is being parsed; NULL outside of a body.
   FunctionState *function;
   /// While the initializer of an object is parsed, the object: the owner of the compound
@@ -182,7 +185,8 @@ struct Sema {
   /// WaitingEntry[]: the warnings about what the function being parsed does when it runs, which
   /// wait for the end of its body, in the order they arose (SemaWaiting.c). What an entry points to
   /// is in the arena that was set when it arose (\c cur, or \c alloc for what is kept longer), so
-  /// that it is there until the external declaration is finished. Empty outside of a body.
+  /// that it is there until the external declaration is finished. Outside of a body it is empty but
+  /// in the operand of a `sizeof` that may run.
   GrowableBuffer waiting_;
   /// The last warning given to Sema_warnWhenRun(), if it waits: the notes that follow go with it.
   /// NULL if it was reported at once.

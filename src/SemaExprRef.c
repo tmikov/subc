@@ -912,10 +912,9 @@ static Expr *checkedIncDec(Sema *s, ExprOp op, SMRange opRange, Expr *operand) {
         "ISO C does not support '++'/'--' on complex integer type %T",
         t);
   }
-  Sema_checkAccessesBefore(s, operand, NULL);
   if (!Sema_checkModifiableLvalue(s, operand, opLoc))
     return NULL;
-  Sema_checkAccessesAfter(s, operand, NULL);
+  Sema_checkArrayAccess(s, operand);
   Expr *e = Expr_create(
       s->cur, EXPR_UNARY, QualType_unqualified(t), incDecRange(op, opRange, operand), opLoc);
   e->u.unary.op = op;

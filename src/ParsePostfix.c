@@ -627,25 +627,6 @@ Expr *Parser_parseCastOperand(Parser *p, bool typeOk) {
   return e;
 }
 
-/// \param id An identifier.
-/// \param kind Receives which predefined identifier it is.
-/// \return whether it is a predefined identifier: `__func__`, `__FUNCTION__` or
-///   `__PRETTY_FUNCTION__`.
-static bool predefinedName(const Ident *id, PredefinedKind *kind) {
-  static const PredefinedKind kinds[] = {
-      PREDEFINED_FUNC, PREDEFINED_FUNCTION, PREDEFINED_PRETTY_FUNCTION};
-  const char *name = id->name->str.data;
-  if (name[0] != '_' || name[1] != '_')
-    return false;
-  for (unsigned i = 0; i < 3; ++i) {
-    if (strcmp(name, PredefinedKind_name(kinds[i])) == 0) {
-      *kind = kinds[i];
-      return true;
-    }
-  }
-  return false;
-}
-
 /// Parse an identifier as a primary expression, the current token.
 ///
 /// \param p The parser.
@@ -655,10 +636,6 @@ static bool predefinedName(const Ident *id, PredefinedKind *kind) {
 static COMPILER_NEVER_INLINE Expr *parseIdentifier(Parser *p, bool *whole) {
   Ident *id = Parser_tok(p)->u.ident;
   *whole = false;
-  PredefinedKind predefined;
-  // A keyword in Clang: no declaration hides it.
-  if (predefinedName(id, &predefined))
-    return Sema_actOnPredefined(p->sema_, predefined, Parser_consume(p));
   SMRange range = Parser_consume(p);
   const Decl *type = Sema_lookupTypedef(p->sema_, id);
   if (type) {
@@ -764,6 +741,15 @@ Expr *Parser_parsePostfixExpression(Parser *p, bool *none) {
       e = parseChooseExpr(p);
       if (!e)
         return NULL;
+      break;
+    case KW___func__:
+      e = Sema_actOnPredefined(p->sema_, PREDEFINED_FUNC, Parser_consume(p));
+      break;
+    case KW___FUNCTION__:
+      e = Sema_actOnPredefined(p->sema_, PREDEFINED_FUNCTION, Parser_consume(p));
+      break;
+    case KW___PRETTY_FUNCTION__:
+      e = Sema_actOnPredefined(p->sema_, PREDEFINED_PRETTY_FUNCTION, Parser_consume(p));
       break;
     default:
       if (startsCxxConversion(tok->u.ident->canonical))

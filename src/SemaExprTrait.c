@@ -191,8 +191,8 @@ Expr *Sema_actOnTraitExpr(Sema *s, Keyword spelling, SMLoc kwLoc, Expr *operand)
         traitName(spelling));
     return NULL;
   }
-  // In a body, an operand that `sizeof` evaluates; Clang says nothing of it for `_Alignof` either.
-  bool evaluated = s->function && Sema_isVariableArray(operand->type);
+  // An operand that `sizeof` evaluates; Clang says nothing of it for `_Alignof` either.
+  bool evaluated = Sema_isVariableArray(operand->type);
   if (!Expr_hasFlag(operand, EXPR_FLAG_VALUE_UNKNOWN) && !evaluated)
     Sema_warnUnevaluatedSideEffects(s, operand);
   if (!checkTraitOperand(s, spelling, operand->range.start, operand->type))

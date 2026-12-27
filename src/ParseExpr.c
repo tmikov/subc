@@ -512,7 +512,7 @@ static COMPILER_NEVER_INLINE Expr *parseTraitOfTypeName(Parser *p, Keyword spell
   QualType type;
   SMLoc openLoc;
   bool compound;
-  // In a function body, the bounds of the type of a `sizeof` that is evaluated run.
+  // The bounds of the type of a `sizeof` that is evaluated may run.
   size_t mark;
   bool boundsRun = spelling == KW_sizeof && Sema_startSizeofType(p->sema_, &mark);
   p->nextBoundsRun_ = boundsRun;
@@ -980,10 +980,8 @@ Expr *Parser_parseAssignmentExpression(Parser *p) {
 
 Expr *Parser_parseConstantExpression(Parser *p) {
   UndeclaredMark open = Sema_openUndeclared(p->sema_);
-  // In a function body too, it is not what runs.
-  bool evaluated = p->sema_->evaluated;
-  if (p->sema_->function)
-    Sema_setEvaluated(p->sema_, false);
+  // It does not run, whatever it is in.
+  bool evaluated = Sema_setEvaluated(p->sema_, false);
   Expr *e = parseBinary(p, PREC_CONDITIONAL);
   Sema_setEvaluated(p->sema_, evaluated);
   return Sema_closeUndeclared(p->sema_, open, e);

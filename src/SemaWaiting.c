@@ -1,7 +1,9 @@
 /// \file SemaWaiting.c
-/// The warnings about what a function does when it runs, which Clang keeps until it has seen the
-/// whole body (its FunctionScopeInfo::PossiblyUnreachableDiags): a queue, reported at the closing
-/// brace of the body in the order the warnings arose.
+/// The warnings about what an expression does when it runs. In a function body Clang keeps them
+/// until it has seen the whole body (its FunctionScopeInfo::PossiblyUnreachableDiags): a queue,
+/// reported at the closing brace of the body in the order the warnings arose. Elsewhere they are
+/// reported at once, but for those in the operand of a `sizeof`, which wait there until it is known
+/// whether it runs.
 
 #include "SemaExprInternal.h"
 
@@ -52,6 +54,9 @@ typedef struct WaitingEntry {
   /// Whether it arose in the operand of a `sizeof`, for Sema_finishSizeofOperand(); not what arose
   /// in the bound of an array there.
   bool inOperand;
+  /// Whether it was reported when it arose, which Sema_flushWaiting() then does not do: outside of
+  /// a function body, a warning that Clang gives in the bound of a `sizeof` whether it runs or not.
+  bool given;
 } WaitingEntry;
 
 /// \param s The state.
@@ -80,7 +85,7 @@ void Sema_warnWhenRun(Sema *s, const Expr *e, SMLoc loc, WarningID id, const cha
     return;
   va_list ap;
   va_start(ap, format);
-  if (!s->function || !e) {
+  if (!e || (!s->function && !s->runningSizeofs_)) {
     StringBuffer text;
     StringBuffer_init(&text);
     Sema_formatText(&text, format, ap);
@@ -89,7 +94,10 @@ void Sema_warnWhenRun(Sema *s, const Expr *e, SMLoc loc, WarningID id, const cha
   } else {
     WaitingWarning *w = BumpAlloc_alloc(s->cur, sizeof(WaitingWarning));
     *w = (WaitingWarning){e, id, loc, keepText(s, format, ap), {NULL, NULL}};
-    enqueue(s, (WaitingEntry){w, NULL, 0, false, NULL, s->unevaluated != 0});
+    bool given = !s->function && id == WARN_UNUSED_VALUE && !s->unevaluated;
+    if (given)
+      SourceMgr_reportWarning(s->sm, loc, id, "%s", w->text);
+    enqueue(s, (WaitingEntry){w, NULL, 0, false, NULL, s->unevaluated != 0, given});
     DiagRecorder_addItem(&s->recorder, w);
     s->lastWaiting_ = w;
   }
@@ -130,6 +138,8 @@ void Sema_flushWaiting(Sema *s) {
   const WaitingEntry *entries = (const WaitingEntry *)(const void *)s->waiting_.data;
   size_t count = s->waiting_.used / sizeof(WaitingEntry);
   for (size_t i = 0; i < count && !SourceMgr_isSilenced(s->sm); ++i) {
+    if (entries[i].given)
+      continue;
     if (entries[i].warning)
       report(entries[i].warning, s);
     else
@@ -144,15 +154,32 @@ void Sema_replayDiags(Sema *s, const DiagRecord *diags, uint64_t times) {
     return;
   DiagRecorder_replay(&s->recorder, diags, times);
   if (DiagRecord_hasItems(diags))
-    enqueue(s, (WaitingEntry){NULL, diags, times, false, NULL, s->unevaluated != 0});
+    enqueue(s, (WaitingEntry){NULL, diags, times, false, NULL, s->unevaluated != 0, false});
 }
 
 // ---------------------------------------------------------------------------------------------
 // The operand of a sizeof
 
-bool Sema_startSizeofType(const Sema *s, size_t *mark) {
+/// After the operand of a `sizeof` that might run, or a part of what is left of it: outside of a
+/// function body, where nothing waits longer, report what waits, unless it is in another such
+/// operand.
+///
+/// \param s The state.
+static void settle(Sema *s) {
+  if (!s->function && !s->runningSizeofs_)
+    Sema_flushWaiting(s);
+}
+
+bool Sema_startSizeofType(Sema *s, size_t *mark) {
   *mark = s->waiting_.used;
-  return s->function && Sema_isEvaluatedContext(s);
+  if (!Sema_isEvaluatedContext(s))
+    return false;
+  ++s->runningSizeofs_;
+  return true;
+}
+
+size_t Sema_startSizeofBound(const Sema *s) {
+  return s->waiting_.used;
 }
 
 void Sema_finishSizeofBound(Sema *s, size_t mark, const Expr *bound) {
@@ -210,6 +237,7 @@ static void runBounds(Sema *s, QualType type, const WaitingEntry *entries, size_
            e != entries + count && e->bound == bound->range.start;
            ++e)
         enqueue(s, *e);
+      settle(s);
     }
     if (Expr_hasFlag(bound, EXPR_FLAG_VALUE_UNKNOWN))
       continue;
@@ -221,6 +249,8 @@ static void runBounds(Sema *s, QualType type, const WaitingEntry *entries, size_
 }
 
 void Sema_finishSizeofType(Sema *s, size_t mark, QualType type) {
+  assert(s->runningSizeofs_ && "a sizeof was started");
+  --s->runningSizeofs_;
   bool run = type.type && QualType_isVariablyModified(type);
   size_t count = (s->waiting_.used - mark) / sizeof(WaitingEntry);
   if (!count && !run)
@@ -235,10 +265,13 @@ void Sema_finishSizeofType(Sema *s, size_t mark, QualType type) {
     if (entry->warning && entry->warning->id == WARN_UNUSED_VALUE && !(run && entry->doubled)) {
       entry->doubled = run;
       enqueue(s, *entry);
+      // The other of the two is still to be reported.
+      entry->given = false;
     }
   }
   if (run)
     runBounds(s, type, entries, count);
+  settle(s);
   GrowableBuffer_done(&all);
 }
 
@@ -253,16 +286,22 @@ bool Sema_isVariableArray(QualType type) {
 
 void Sema_startSizeofOperand(Sema *s, size_t *mark) {
   *mark = s->waiting_.used;
-  if (s->function && Sema_isEvaluatedContext(s))
+  if (Sema_isEvaluatedContext(s)) {
     s->sizeofOperandMayRun = true;
+    ++s->runningSizeofs_;
+  }
 }
 
 void Sema_finishSizeofOperand(Sema *s, size_t mark, const Expr *operand) {
-  if (!s->function || !Sema_isEvaluatedContext(s))
+  if (!Sema_isEvaluatedContext(s))
     return;
   s->sizeofOperandMayRun = false;
-  if (operand && Sema_isVariableArray(operand->type))
+  assert(s->runningSizeofs_ && "a sizeof was started");
+  --s->runningSizeofs_;
+  if (operand && Sema_isVariableArray(operand->type)) {
+    settle(s);
     return;
+  }
   const WaitingEntry *entries = (const WaitingEntry *)(const void *)s->waiting_.data;
   size_t count = s->waiting_.used / sizeof(WaitingEntry);
   s->waiting_.used = mark;
@@ -271,4 +310,5 @@ void Sema_finishSizeofOperand(Sema *s, size_t mark, const Expr *operand) {
       enqueue(s, entries[i]);
   }
   s->lastWaiting_ = NULL;
+  settle(s);
 }

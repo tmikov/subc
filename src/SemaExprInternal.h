@@ -617,9 +617,12 @@ bool Sema_isVariableArray(QualType type);
 void Sema_formatText(StringBuffer *out, const char *format, va_list ap);
 
 /// Give a warning about what \p e does when it runs (Clang's DiagRuntimeBehavior() and
-/// DiagIfReachable()). Outside of a function body it is reported at once; in one it waits for
-/// Sema_flushWaiting(), with the notes given to it by Sema_noteWaiting(). It is the caller's affair
-/// whether such warnings are given where the parser is (see Sema_isEvaluatedContext()).
+/// DiagIfReachable()). In a function body it waits for Sema_flushWaiting(), with the notes given to
+/// it by Sema_noteWaiting(). Outside of one it is reported at once, but in the operand of a
+/// `sizeof` that may run it waits for the end of that operand (see Sema_finishSizeofType() and
+/// Sema_finishSizeofOperand()); `left operand of comma operator has no effect` in a bound there is
+/// reported at once too. It is the caller's affair whether such warnings are given where the parser
+/// is (see Sema_isEvaluatedContext()).
 ///
 /// \param s The state.
 /// \param e What must be reached for the warning to be of use: the expression Clang gives; it is
@@ -638,8 +641,9 @@ void Sema_warnWhenRun(Sema *s, const Expr *e, SMLoc loc, WarningID id, const cha
 void Sema_noteWaiting(Sema *s, SMLoc loc, const char *format, ...);
 
 /// Report what waits, in the order it arose. Called at the closing brace of the function, after
-/// every other diagnostic of its body. What SourceMgr makes of each warning (`-w`, the error limit)
-/// is decided now, by the place it has.
+/// every other diagnostic of its body, and outside of a body by what ends a `sizeof` that may run.
+/// What SourceMgr makes of each warning (`-w`, the error limit) is decided now, by the place it
+/// has.
 ///
 /// \param s The state.
 void Sema_flushWaiting(Sema *s);
@@ -668,23 +672,6 @@ const Expr *Sema_selectedExpr(const Expr *e);
 /// \param s The state.
 /// \param e The operand, or NULL.
 void Sema_checkArrayAccess(Sema *s, const Expr *e);
-
-/// Sema_checkArrayAccess() of the operands of an operator where file scope has it: before the
-/// operator's own checks. Nothing in a function body (see Sema_checkAccessesAfter()).
-///
-/// \param s The state.
-/// \param lhs The left or only operand.
-/// \param rhs The right operand, or NULL.
-void Sema_checkAccessesBefore(Sema *s, const Expr *lhs, const Expr *rhs);
-
-/// Sema_checkArrayAccess() of the operands of an operator where Clang has it, in a function body:
-/// after the operator's own checks, and only if it has no error; and of an argument of a call.
-/// Nothing at file scope.
-///
-/// \param s The state.
-/// \param lhs The left or only operand.
-/// \param rhs The right operand, or NULL.
-void Sema_checkAccessesAfter(Sema *s, const Expr *lhs, const Expr *rhs);
 
 /// Clang's DiagnoseAlwaysNonNullPointer(): an address (`&g`), a function or an array used as a
 /// truth value (`address of 'g' will always evaluate to 'true'`, `address of function 'f' will
@@ -1275,8 +1262,8 @@ bool Sema_foldConstant(Sema *s, const Expr *e, ConstValue *out);
 /// and the index of a subscript, each operator is evaluated as Clang's EvaluateForOverflow()
 /// evaluates it, and each evaluated signed operation that overflows is the warning `overflow in
 /// expression; result is -2147483648 with type 'int'`, whether the whole is a constant or not
-/// (SemaConstCheck.c). In a function body, both operands of an assignment of an integer to an
-/// object of an integer type are evaluated too, as in Clang.
+/// (SemaConstCheck.c). Both operands of an assignment of an integer to an object of an integer
+/// type are evaluated too, as in Clang.
 ///
 /// \param s The state.
 /// \param e The expression.

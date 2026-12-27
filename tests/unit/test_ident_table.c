@@ -93,6 +93,9 @@ static const KeywordRow kKeywordRows[] = {
      KW___builtin_types_compatible_p,
      KW___builtin_types_compatible_p},
     {"__builtin_choose_expr", KW___builtin_choose_expr, KW___builtin_choose_expr},
+    {"__func__", KW___func__, KW___func__},
+    {"__FUNCTION__", KW___FUNCTION__, KW___FUNCTION__},
+    {"__PRETTY_FUNCTION__", KW___PRETTY_FUNCTION__, KW___PRETTY_FUNCTION__},
     {"_Float16", KW__Float16, KW__Float16},
 };
 
@@ -101,7 +104,6 @@ static const char *const kNotKeywords[] = {
     "typeof",
     "asm",
     "__builtin_va_list",
-    "__func__",
     "__int128_t",
     "__uint128_t",
     "__alignas",

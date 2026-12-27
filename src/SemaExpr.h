@@ -504,27 +504,36 @@ Expr *Sema_actOnCast(Sema *s, SMLoc lparenLoc, QualType type, Expr *operand);
 /// \return the node, or NULL after an error.
 Expr *Sema_actOnTraitType(Sema *s, Keyword spelling, SMLoc kwLoc, QualType type, SMLoc end);
 
-/// Before the type name of a `sizeof`. In a function body Clang makes a variably modified type
-/// there a second time, to evaluate it, and finds then what its bounds do when they run; the bounds
-/// of other type names are constant expressions for it.
+/// Before the type name of a `sizeof`. Clang makes a variably modified type there a second time, to
+/// evaluate it, and finds then what its bounds do when they run; the bounds of other type names are
+/// constant expressions for it.
 ///
 /// \param s The state (must not be NULL).
 /// \param mark Receives what Sema_finishSizeofType() needs, if the bounds may run.
-/// \return whether the bounds of the type may run: the `sizeof` is evaluated, in a function body.
-bool Sema_startSizeofType(const Sema *s, size_t *mark);
+/// \return whether the bounds of the type may run: the `sizeof` is evaluated.
+///   Sema_finishSizeofType() must then follow.
+bool Sema_startSizeofType(Sema *s, size_t *mark);
+
+/// Before a bound of the declarator in the type name of a `sizeof` whose bounds may run.
+///
+/// \param s The state (must not be NULL).
+/// \return what Sema_finishSizeofBound() needs.
+size_t Sema_startSizeofBound(const Sema *s);
 
 /// After a bound of the declarator in the type name of a `sizeof` whose bounds may run.
 ///
 /// \param s The state (must not be NULL).
-/// \param mark What Sema_startSizeofType() gives before the bound.
+/// \param mark What Sema_startSizeofBound() gave.
 /// \param bound The bound (must not be NULL).
 void Sema_finishSizeofBound(Sema *s, size_t mark, const Expr *bound);
 
 /// After the type name of a `sizeof` whose bounds may run. Those of a variably modified type do:
-/// what the variable ones gave to Sema_warnWhenRun() waits, and they are checked as completed
+/// what the variable ones gave to Sema_warnWhenRun() is kept, and they are checked as completed
 /// expressions, those of the innermost array first. All the rest is dropped; but
 /// for `left operand of comma operator has no effect`, which Clang gives in constant expressions
-/// too, and so for a variably modified type twice, the first time before the rest.
+/// too, and so for a variably modified type twice, the first time before the rest. What is kept
+/// waits for the end of the function body; outside of one it is reported now, unless the `sizeof`
+/// is in the operand of another that may run.
 ///
 /// \param s The state (must not be NULL).
 /// \param mark What Sema_startSizeofType() gave.
@@ -532,9 +541,9 @@ void Sema_finishSizeofBound(Sema *s, size_t mark, const Expr *bound);
 ///   is that of a compound literal.
 void Sema_finishSizeofType(Sema *s, size_t mark, QualType type);
 
-/// Before the operand of a `sizeof` that is an expression. In a function body the operand is
-/// evaluated if its type is that of an array of variable length (C11 6.5.3.4p2), which is known
-/// only after it: until then what its operators do when they run waits.
+/// Before the operand of a `sizeof` that is an expression. It is evaluated if its type is that of
+/// an array of variable length (C11 6.5.3.4p2), which is known only after it: until then what its
+/// operators do when they run waits. Sema_finishSizeofOperand() must follow.
 ///
 /// \param s The state (must not be NULL).
 /// \param mark Receives what Sema_finishSizeofOperand() needs.

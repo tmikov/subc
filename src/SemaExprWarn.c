@@ -415,7 +415,7 @@ void Sema_warnUnusedLeft(Sema *s, const Expr *lhs) {
       e = e->u.binary.rhs;
     else if (e->kind == EXPR_CONDITIONAL)
       e = e->u.conditional.rhs;
-    else if (s->function && Sema_selectedExpr(e))
+    else if (Sema_selectedExpr(e))
       e = Sema_selectedExpr(e);
     else
       break;

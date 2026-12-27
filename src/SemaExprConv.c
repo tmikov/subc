@@ -33,41 +33,35 @@ const Expr *Sema_selectedExpr(const Expr *e) {
   return NULL;
 }
 
-/// \param s The state.
 /// \param e An expression.
-/// \return the operand of \p e if Clang takes \p e for a parenthesized expression, else NULL. At
-///   file scope only the parentheses are looked through here; in a function body also
-///   `__extension__`, and `_Generic` and `__builtin_choose_expr` for what they select.
-static const Expr *parenOperand(const Sema *s, const Expr *e) {
+/// \return the operand of \p e if Clang takes \p e for a parenthesized expression, else NULL: that
+///   of parentheses and of `__extension__`, and what `_Generic` and `__builtin_choose_expr` select.
+static const Expr *parenOperand(const Expr *e) {
   if (e->kind == EXPR_PAREN)
     return e->u.paren.sub;
-  if (!s->function)
-    return NULL;
   if (e->kind == EXPR_UNARY && e->u.unary.op == EXPR_OP_EXTENSION)
     return e->u.unary.operand;
   return Sema_selectedExpr(e);
 }
 
-/// \param s The state.
 /// \param e An expression.
 /// \return \p e with its parentheses (see parenOperand()) and implicit conversions looked through.
-static const Expr *ignoreParenImpCasts(const Sema *s, const Expr *e) {
+static const Expr *ignoreParenImpCasts(const Expr *e) {
   for (;;) {
-    const Expr *sub = e->kind == EXPR_IMPLICIT_CAST ? e->u.cast.operand : parenOperand(s, e);
+    const Expr *sub = e->kind == EXPR_IMPLICIT_CAST ? e->u.cast.operand : parenOperand(e);
     if (!sub)
       return e;
     e = sub;
   }
 }
 
-/// \param s The state.
 /// \param e An expression.
 /// \return \p e with its parentheses (see parenOperand()) and casts, written or implicit, looked
 ///   through.
-static const Expr *ignoreParenCasts(const Sema *s, const Expr *e) {
+static const Expr *ignoreParenCasts(const Expr *e) {
   for (;;) {
-    const Expr *sub = e->kind == EXPR_IMPLICIT_CAST || e->kind == EXPR_CAST ? e->u.cast.operand
-                                                                            : parenOperand(s, e);
+    const Expr *sub =
+        e->kind == EXPR_IMPLICIT_CAST || e->kind == EXPR_CAST ? e->u.cast.operand : parenOperand(e);
     if (!sub)
       return e;
     e = sub;
@@ -92,12 +86,11 @@ static bool isTrailingMember(const Expr *e) {
   return e->u.member.memberIndex + 1 == RecordType_memberCount(e->u.member.record);
 }
 
-/// \param s The state.
 /// \param e The base of a subscript, its parentheses and casts looked through.
 /// \return the declaration Clang's note names: of an object, or of a member; NULL for none.
-static const Decl *arrayDecl(const Sema *s, const Expr *e) {
+static const Decl *arrayDecl(const Expr *e) {
   while (e->kind == EXPR_SUBSCRIPT)
-    e = ignoreParenCasts(s, e->u.subscript.swapped ? e->u.subscript.rhs : e->u.subscript.lhs);
+    e = ignoreParenCasts(e->u.subscript.swapped ? e->u.subscript.rhs : e->u.subscript.lhs);
   if (e->kind == EXPR_DECL_REF)
     return e->u.declRef.decl;
   if (e->kind == EXPR_MEMBER && e->u.member.record.type)
@@ -124,7 +117,7 @@ static void checkSubscript(Sema *s, const Expr *sub, bool allowOnePastEnd) {
   // Elements with an error in it have no size.
   if (QualType_hasError(effective))
     return;
-  base = ignoreParenCasts(s, base);
+  base = ignoreParenCasts(base);
   QualType at = base->type;
   if (QualType_kind(at) != TY_ARRAY || ArrayType_bound(at) != ARRAY_BOUND_CONSTANT ||
       isTrailingMember(base))
@@ -169,7 +162,7 @@ static void checkSubscript(Sema *s, const Expr *sub, bool allowOnePastEnd) {
         "array index %s is before the beginning of the array",
         buf);
   }
-  const Decl *d = arrayDecl(s, base);
+  const Decl *d = arrayDecl(base);
   if (d)
     Sema_noteWaiting(s, d->range.start, "array '%s' declared here", Decl_name(d));
 }
@@ -186,7 +179,7 @@ void Sema_checkArrayAccess(Sema *s, const Expr *e) {
     int allowOnePastEnd = 0;
     bool more = true;
     while (more) {
-      e = ignoreParenImpCasts(s, e);
+      e = ignoreParenImpCasts(e);
       switch (e->kind) {
       case EXPR_SUBSCRIPT:
         checkSubscript(s, e, allowOnePastEnd > 0);
@@ -233,20 +226,6 @@ void Sema_checkArrayAccess(Sema *s, const Expr *e) {
     free(pending);
 }
 
-void Sema_checkAccessesBefore(Sema *s, const Expr *lhs, const Expr *rhs) {
-  if (s->function)
-    return;
-  Sema_checkArrayAccess(s, lhs);
-  Sema_checkArrayAccess(s, rhs);
-}
-
-void Sema_checkAccessesAfter(Sema *s, const Expr *lhs, const Expr *rhs) {
-  if (!s->function)
-    return;
-  Sema_checkArrayAccess(s, lhs);
-  Sema_checkArrayAccess(s, rhs);
-}
-
 // ---------------------------------------------------------------------------------------------
 // Addresses as truth values
 
@@ -264,7 +243,7 @@ void Sema_warnAlwaysNonNull(Sema *s, const Expr *e, int compared, SMLoc ctx) {
     return;
   // What is converted to `_Bool` is what the parentheses hold.
   if (compared < 0)
-    e = ignoreParenImpCasts(s, e);
+    e = ignoreParenImpCasts(e);
   // The context counts only for what is in a macro itself, an argument of it.
   SourceExpansionInfo info;
   if (SourceMgr_getExpansionInfo(s->sm, e->loc, &info) &&
@@ -412,7 +391,7 @@ static void checkFloatToInteger(Sema *s, const Expr *e, QualType t) {
   const Expr *inner = e;
   if (inner->kind == EXPR_UNARY &&
       (inner->u.unary.op == EXPR_OP_MINUS || inner->u.unary.op == EXPR_OP_PLUS))
-    inner = ignoreParenImpCasts(s, inner->u.unary.operand);
+    inner = ignoreParenImpCasts(inner->u.unary.operand);
   if (e->kind != EXPR_FLOAT_LITERAL && inner->kind != EXPR_FLOAT_LITERAL)
     return;
   ConstValue v;
@@ -530,7 +509,7 @@ static bool isCharType(QualType t) {
 /// Clang's checks of an integer value converted to another integer type: a constant whose value
 /// changes (`implicit conversion from 'int' to 'char' changes value from 300 to 44`, also to a
 /// signed type of the same width from a non-negative value, unless it is written with a leading
-/// 0, nor in a body to a character type directly in the braces of an initializer), and a value of
+/// 0, nor to a character type directly in the braces of an initializer), and a value of
 /// an enumeration type converted to another (`implicit conversion from enumeration type 'enum E' to
 /// different enumeration type 'enum F'`).
 ///
@@ -551,7 +530,7 @@ static void checkIntegerToInteger(Sema *s, const Expr *e, QualType t, SMLoc ctx)
     if (!warn && vr.width == tr.width && !tr.nonNegative && vr.nonNegative && sourceSigned) {
       // Not for a constant written with a leading 0: hexadecimal, octal or binary.
       warn = !(e->kind == EXPR_INT_LITERAL && e->range.start[0] == '0') &&
-          !(s->function && ctx && *ctx == '{' && isCharType(target));
+          !(ctx && *ctx == '{' && isCharType(target));
     }
     if (warn) {
       char a[INT128_DECIMAL_SIZE], b[INT128_DECIMAL_SIZE];
@@ -621,7 +600,7 @@ static bool checkBitFieldAssignment(Sema *s, const RecordMember *bf, const Expr 
   if (QualType_kind(bf->type) == TY_BOOL || bf->bitWidth <= 0)
     return false;
   // Of an atomic object, whose value is read by a conversion, Clang says nothing.
-  const Expr *original = ignoreParenImpCasts(s, value);
+  const Expr *original = ignoreParenImpCasts(value);
   ConstValue v;
   if (!QualType_isIntegerType(original->type) || !Sema_foldConstant(s, original, &v))
     return false;
@@ -830,7 +809,7 @@ static bool isLogical(const Expr *e) {
 /// \param e The operand.
 /// \param ctx The operator.
 static void checkBoolLike(Sema *s, const Expr *e, SMLoc ctx) {
-  checkImplicitConversion(s, ignoreParenImpCasts(s, e), Sema_builtinType(s, TY_BOOL), ctx);
+  checkImplicitConversion(s, ignoreParenImpCasts(e), Sema_builtinType(s, TY_BOOL), ctx);
 }
 
 /// One step of Clang's AnalyzeImplicitConversions().
@@ -845,7 +824,7 @@ static void analyze(Sema *s, ConvStack *st, ConvItem item) {
   }
   const Expr *orig = item.e;
   QualType t = item.to.type ? item.to : orig->type;
-  const Expr *e = ignoreParenImpCasts(s, orig);
+  const Expr *e = ignoreParenImpCasts(orig);
   SMLoc ctx = item.ctx;
   if (e->kind == EXPR_CONDITIONAL) {
     // Clang's CheckConditionalOperator(): the condition, then each operand converted to the
@@ -868,7 +847,7 @@ static void analyze(Sema *s, ConvStack *st, ConvItem item) {
         e->u.assign.op == EXPR_OP_ASSIGN ? Expr_sourceBitField(e->u.assign.lhs) : NULL;
     push(st, e->u.assign.lhs, e->loc, (QualType){NULL, 0});
     if (bf && checkBitFieldAssignment(s, bf, e->u.assign.rhs, e->loc)) {
-      push(st, ignoreParenImpCasts(s, e->u.assign.rhs), e->loc, (QualType){NULL, 0});
+      push(st, ignoreParenImpCasts(e->u.assign.rhs), e->loc, (QualType){NULL, 0});
       return;
     }
     push(st, e->u.assign.rhs, e->loc, (QualType){NULL, 0});
@@ -890,14 +869,14 @@ static void analyze(Sema *s, ConvStack *st, ConvItem item) {
   case EXPR_BINARY: {
     bool land = e->u.binary.op == EXPR_OP_LAND;
     // A string literal operand of `&&` is the idiom `assert(x && "message")`.
-    if (!(land && ignoreParenImpCasts(s, e->u.binary.rhs)->kind == EXPR_STRING_LITERAL))
+    if (!(land && ignoreParenImpCasts(e->u.binary.rhs)->kind == EXPR_STRING_LITERAL))
       push(st, e->u.binary.rhs, ctx, (QualType){NULL, 0});
-    if (!(land && ignoreParenImpCasts(s, e->u.binary.lhs)->kind == EXPR_STRING_LITERAL))
+    if (!(land && ignoreParenImpCasts(e->u.binary.lhs)->kind == EXPR_STRING_LITERAL))
       push(st, e->u.binary.lhs, ctx, (QualType){NULL, 0});
     if (isLogical(e)) {
-      if (!(land && ignoreParenImpCasts(s, e->u.binary.lhs)->kind == EXPR_STRING_LITERAL))
+      if (!(land && ignoreParenImpCasts(e->u.binary.lhs)->kind == EXPR_STRING_LITERAL))
         checkBoolLike(s, e->u.binary.lhs, ctx);
-      if (!(land && ignoreParenImpCasts(s, e->u.binary.rhs)->kind == EXPR_STRING_LITERAL))
+      if (!(land && ignoreParenImpCasts(e->u.binary.rhs)->kind == EXPR_STRING_LITERAL))
         checkBoolLike(s, e->u.binary.rhs, ctx);
     }
     break;

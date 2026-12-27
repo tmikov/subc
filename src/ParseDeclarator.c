@@ -110,16 +110,15 @@ COMPILER_ALWAYS_INLINE void parseArraySuffix(Parser *p, Declarator *d) {
   } else {
     bool numberAlone = (Parser_kind(p) == CTOK_INT_CONST || Parser_kind(p) == CTOK_FLOAT_CONST) &&
         Parser_peekNext(p)->kind == TOK_RBRACKET;
-    // What the bound refers to is used, also in the type name of `sizeof`; but in a function body
-    // it is not what runs, but for the one of a `sizeof`.
+    // What the bound refers to is used, also in the type name of `sizeof`; but it is a constant
+    // expression, which does not run, but for the one of a `sizeof`.
     unsigned unevaluated = Sema_setUnevaluated(p->sema_, 0);
     bool evaluated = p->sema_->evaluated;
     bool inSizeofBound = p->sema_->inSizeofBound;
-    if (p->sema_->function && !d->boundsRun)
+    if (!d->boundsRun)
       Sema_setEvaluated(p->sema_, false);
     p->sema_->inSizeofBound = d->boundsRun;
-    size_t mark;
-    Sema_startSizeofType(p->sema_, &mark);
+    size_t mark = Sema_startSizeofBound(p->sema_);
     UndeclaredMark open = Sema_openUndeclared(p->sema_);
     // The type keeps it.
     BumpAlloc *saved = Sema_setArena(p->sema_, p->sema_->alloc);
@@ -222,7 +221,9 @@ static COMPILER_NEVER_INLINE void parseDefaultArgument(Parser *p, Decl *param) {
 
 /// Parse a parameter declaration (C11 6.7.6.3), with GNU attributes after its declarator, and
 /// declare it in the prototype scope. Nothing at all where a parameter should be is Clang's
-/// `expected parameter declarator`. A default argument is an error (see parseDefaultArgument()).
+/// `expected parameter declarator`. A keyword in the place of the name, after a declarator that is
+/// valid without one, is `invalid parameter name: 'if' is a keyword`, and is left out. A default
+/// argument is an error (see parseDefaultArgument()).
 ///
 /// \param p The parser.
 /// \param firstAttrs Attributes written before it, after the `(` of the parameters (see
@@ -243,6 +244,14 @@ static Decl *parseParameter(Parser *p, AttrList *firstAttrs) {
   if (!ds.any && !d.ident && !d.chunkCount) {
     SourceMgr_reportError(p->sm_, ds.range.start, "expected parameter declarator");
   } else {
+    if (!d.invalid && !d.ident && Parser_kind(p) == CTOK_KEYWORD) {
+      SourceMgr_reportError(
+          p->sm_,
+          Parser_tokLoc(p),
+          "invalid parameter name: '%s' is a keyword",
+          Parser_tok(p)->u.ident->name->str.data);
+      Parser_consume(p);
+    }
     param = Sema_actOnParam(p->sema_, &ds, &d);
     if (Parser_kind(p) == TOK_EQ)
       parseDefaultArgument(p, param);

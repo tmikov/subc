@@ -361,8 +361,8 @@ warnShift(Sema *s, ExprOp op, SMLoc opLoc, const Expr *lhs, const Expr *rhs, boo
     return;
   }
   unsigned width = TypeTable_intWidth(s->types, QualType_kind(lhs->type));
-  // Clang takes the width of the object that a compound assignment changes; only in a body here.
-  if (compound && s->function)
+  // Clang takes the width of the object that a compound assignment changes.
+  if (compound)
     width = (unsigned)QualType_sizeOf(ignoreImpCasts(lhs)->type) * 8;
   if (Int128_ucmp(c, Int128_fromU64(width)) >= 0) {
     if (evaluated)
@@ -737,10 +737,11 @@ static Expr *checkedBinary(Sema *s, ExprOp op, SMLoc opLoc, Expr *lhs, Expr *rhs
   Sema_warnPrecedence(s, op, opLoc, lhs, rhs);
   if (Expr_isUnchecked(lhs) || Expr_isUnchecked(rhs))
     return Sema_uncheckedBinary(s, op, opLoc, lhs, rhs);
-  Sema_checkAccessesBefore(s, lhs, rhs);
   Expr *e = convertedBinary(s, op, opLoc, lhs, rhs);
-  if (e)
-    Sema_checkAccessesAfter(s, e->u.binary.lhs, e->u.binary.rhs);
+  if (e) {
+    Sema_checkArrayAccess(s, e->u.binary.lhs);
+    Sema_checkArrayAccess(s, e->u.binary.rhs);
+  }
   return e;
 }
 

@@ -751,7 +751,6 @@ static Expr *checkedAssign(Sema *s, ExprOp op, SMLoc opLoc, Expr *lhs, Expr *rhs
     return Sema_uncheckedAssign(s, op, opLoc, lhs, rhs);
   if (!Sema_checkUnevaluatedOperand(s, lhs))
     return NULL;
-  Sema_checkAccessesBefore(s, lhs, rhs);
   // The type of the value the object gets (C11 6.5.16p3), of an atomic object the type it holds.
   QualType type = QualType_valueType(lhs->type);
   QualType computeType = {NULL, 0};
@@ -784,7 +783,8 @@ static Expr *checkedAssign(Sema *s, ExprOp op, SMLoc opLoc, Expr *lhs, Expr *rhs
   e->u.assign.lhs = lhs;
   e->u.assign.rhs = rhs;
   e->u.assign.computeType = computeType;
-  Sema_checkAccessesAfter(s, lhs, rhs);
+  Sema_checkArrayAccess(s, lhs);
+  Sema_checkArrayAccess(s, rhs);
   return Sema_finishExpr(e);
 }
 

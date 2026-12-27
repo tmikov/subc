@@ -85,6 +85,11 @@ C_KW(__builtin_offsetof, "__builtin_offsetof", __builtin_offsetof)
 C_KW(__builtin_types_compatible_p, "__builtin_types_compatible_p", __builtin_types_compatible_p)
 C_KW(__builtin_choose_expr, "__builtin_choose_expr", __builtin_choose_expr)
 
+// The predefined identifiers (C11 6.4.2.2, and GNU's): keywords in Clang, which nothing declares.
+C_KW(__func__, "__func__", __func__)
+C_KW(__FUNCTION__, "__FUNCTION__", __FUNCTION__)
+C_KW(__PRETTY_FUNCTION__, "__PRETTY_FUNCTION__", __PRETTY_FUNCTION__)
+
 // _Float16 (ISO/IEC TS 18661-3, C23), a keyword in Clang's C on every target.
 C_KW(_Float16, "_Float16", _Float16)
 
