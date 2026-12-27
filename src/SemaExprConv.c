@@ -579,13 +579,12 @@ static bool checkBitFieldAssignment(Sema *s, const RecordMember *bf, const Expr 
   Int128 val = ConstValue_int(&v);
   bool valSigned = TypeTable_isSignedInteger(s->types, original->type);
   unsigned fieldWidth = (unsigned)bf->bitWidth;
-  unsigned originalWidth =
-      TypeTable_intWidth(s->types, QualType_kind(canonicalUnqualified(original->type)));
-  if (QualType_kind(original->type) == TY_ENUM)
-    originalWidth = typeRange(s, canonicalUnqualified(original->type)).width;
+  unsigned originalWidth = typeRange(s, canonicalUnqualified(original->type)).width;
   if ((!valSigned || Int128_isNegative(val)) && original->kind == EXPR_UNARY &&
-      (original->u.unary.op == EXPR_OP_MINUS || original->u.unary.op == EXPR_OP_NOT))
-    originalWidth = valueRange(val, true).width;
+      (original->u.unary.op == EXPR_OP_MINUS || original->u.unary.op == EXPR_OP_NOT)) {
+    // An unsigned value too as if it were signed: `~0u` has one bit.
+    originalWidth = valueRange(Int128_truncate(val, originalWidth, true), true).width;
+  }
   if (originalWidth <= fieldWidth)
     return false;
   bool fieldSigned = TypeTable_isSignedInteger(s->types, canonicalUnqualified(bf->type));
