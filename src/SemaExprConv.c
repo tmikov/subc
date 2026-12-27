@@ -120,7 +120,9 @@ static void checkSubscript(Sema *s, const Expr *sub, bool allowOnePastEnd) {
   Int128 i = ConstValue_int(&v);
   bool isSigned = TypeTable_isSignedInteger(s->types, v.type);
   char buf[INT128_DECIMAL_SIZE];
-  Int128_toDecimal(i, isSigned, buf);
+  // Clang prints an index as a signed number of at least the width of a size.
+  unsigned width = QualType_sizeOf(v.type) > 8 ? 128 : 64;
+  Int128_toDecimal(isSigned ? i : Int128_truncate(i, width, true), true, buf);
   if (!isSigned || !Int128_isNegative(i)) {
     QualType elem = ArrayType_element(at);
     if (!QualType_isComplete(elem))
@@ -227,6 +229,20 @@ void Sema_checkArrayAccess(Sema *s, const Expr *e) {
 static bool inMacroBody(Sema *s, SMLoc loc) {
   SourceExpansionInfo info;
   return SourceMgr_getExpansionInfo(s->sm, loc, &info) && !info.isArgument;
+}
+
+/// \param s The state.
+/// \param ctx Where the context of a conversion is, or NULL.
+/// \return whether it was written in a macro of a system header, where Clang says nothing about
+///   most conversions, not even of an argument of the macro (its isInSystemMacro()). What `##`
+///   made was written where the `##` is.
+static bool inSystemMacro(Sema *s, SMLoc ctx) {
+  SourceExpansionInfo info;
+  if (!ctx || !SourceMgr_getExpansionInfo(s->sm, ctx, &info))
+    return false;
+  SMLoc loc = SourceMgr_getSpellingLoc(s->sm, ctx);
+  SMLoc paste = SourceMgr_getOperatorLoc(s->sm, loc);
+  return SourceMgr_isInSystemHeader(s->sm, paste ? paste : loc);
 }
 
 void Sema_warnAlwaysNonNull(Sema *s, const Expr *e, int compared, SMLoc ctx) {
@@ -525,6 +541,8 @@ static void checkIntegerToInteger(Sema *s, const Expr *e, QualType t, SMLoc ctx)
           !(ctx && *ctx == '{' && isCharType(target));
     }
     if (warn) {
+      if (inSystemMacro(s, ctx))
+        return;
       char a[INT128_DECIMAL_SIZE], b[INT128_DECIMAL_SIZE];
       Int128_toDecimal(value, sourceSigned, a);
       Int128_toDecimal(Int128_truncate(value, tr.width, !tr.nonNegative), !tr.nonNegative, b);
@@ -536,7 +554,7 @@ static void checkIntegerToInteger(Sema *s, const Expr *e, QualType t, SMLoc ctx)
   QualType st = enumCoercedType(e);
   if (QualType_kind(st) == TY_ENUM && QualType_kind(target) == TY_ENUM &&
       !QualType_isSame(canonicalUnqualified(st), target) && enumHasName(st) &&
-      enumHasName(target)) {
+      enumHasName(target) && !inSystemMacro(s, ctx)) {
     StringBuffer msg;
     StringBuffer_init(&msg);
     StringBuffer_append(&msg, "implicit conversion from enumeration type ");
@@ -565,7 +583,7 @@ static void checkImplicitConversion(Sema *s, const Expr *e, QualType t, SMLoc ct
   if (sk == TY_COMPLEX)
     return;
   if (QualType_isRealFloatingType(source)) {
-    if (QualType_isIntegerType(target))
+    if (QualType_isIntegerType(target) && !inSystemMacro(s, ctx))
       checkFloatToInteger(s, e, target);
     return;
   }
@@ -918,6 +936,12 @@ static void analyze(Sema *s, ConvStack *st, ConvItem item) {
     break;
   case EXPR_COMPOUND_LITERAL:
     pushInit(st, e->u.compound.init, ctx, 1);
+    break;
+  case EXPR_OFFSETOF:
+    for (unsigned i = 0; i < e->u.offsetOf.count; ++i) {
+      if (e->u.offsetOf.comps[i].kind == OFFSETOF_ARRAY)
+        push(st, e->u.offsetOf.comps[i].index, ctx, (QualType){NULL, 0});
+    }
     break;
   default:
     break;
