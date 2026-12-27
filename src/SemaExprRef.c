@@ -171,7 +171,8 @@ Expr *Sema_closeUndeclared(Sema *s, size_t open, Expr *e) {
 }
 
 /// \param s The state.
-/// \param range Where an undeclared identifier without a correction is written; it was reported.
+/// \param range Where an undeclared identifier without a correction is written, or the name of a
+///   member there is not, with candidates for a correction; it was reported.
 /// \return what stands for it.
 static Expr *undeclaredNode(Sema *s, SMRange range) {
   ++s->openUndeclared_;
@@ -506,6 +507,112 @@ static bool isUnknownBase(const Expr *base, bool arrow) {
   }
 }
 
+/// \param t A type.
+/// \return whether it is a structure or union type.
+static bool isRecord(QualType t) {
+  TypeKind k = QualType_kind(t);
+  return k == TY_STRUCT || k == TY_UNION;
+}
+
+/// \param t A type.
+/// \return whether it is a pointer to a structure or union.
+static bool isPointerToRecord(QualType t) {
+  return QualType_kind(t) == TY_POINTER && isRecord(PointerType_pointee(t));
+}
+
+/// The function that is the operand of a member access was meant to be called, as Clang takes it
+/// (its tryToRecoverWithCall()), if it takes no arguments and returns what the operator is for:
+/// `base of member reference is a function; perhaps you meant to call it with no arguments?` at
+/// the operand.
+///
+/// \param s The state.
+/// \param base The operand.
+/// \param arrow Whether the operator is `->`.
+/// \return the call, a recovery expression after an error in it; NULL, and nothing is reported, if
+///   the operand is no such function.
+static Expr *callMemberBase(Sema *s, Expr *base, bool arrow) {
+  QualType fn = base->type;
+  if (QualType_kind(fn) == TY_POINTER)
+    fn = PointerType_pointee(fn);
+  if (QualType_kind(fn) != TY_FUNCTION || FunctionType_paramCount(fn) != 0)
+    return NULL;
+  // As Clang: a function without a prototype only by its name.
+  const Expr *named = Expr_ignoreParens(base);
+  if (named->kind == EXPR_IMPLICIT_CAST && named->u.cast.castKind == CAST_FUNCTION_TO_POINTER_DECAY)
+    named = Expr_ignoreParens(named->u.cast.operand);
+  bool isName = named->kind == EXPR_DECL_REF && named->u.declRef.decl->kind == DECL_FUNCTION;
+  if (!FunctionType_isPrototyped(fn) ? !isName : FunctionType_isVariadic(fn))
+    return NULL;
+  QualType result = FunctionType_return(fn);
+  if (arrow ? !isPointerToRecord(result) : !isRecord(result))
+    return NULL;
+  SourceMgr_reportError(
+      s->sm,
+      base->loc,
+      "base of member reference is a function; perhaps you meant to call it with no arguments?");
+  SMLoc end = base->range.end;
+  return Sema_actOnCall(s, base, end, NULL, 0, (SMRange){end, end});
+}
+
+/// Find the structure or union whose member an access names, as Clang's LookupMemberExpr() does. It
+/// goes on after three of the errors: with the other operator after `->` on a structure or union
+/// (`member reference type 'T' is not a pointer; did you mean to use '.'?`) and after `.` on a
+/// pointer to one (`... is a pointer; did you mean to use '->'?`), and with the call of a function
+/// (see callMemberBase()).
+///
+/// \param s The state.
+/// \param base The operand; receives the one of the access.
+/// \param arrow Whether the operator is `->`; receives the one of the access.
+/// \param opLoc The operator.
+/// \param nameLoc The member's name.
+/// \param record Receives the type of the structure or union.
+/// \return false after an error that leaves none.
+static bool
+findMemberBase(Sema *s, Expr **base, bool *arrow, SMLoc opLoc, SMLoc nameLoc, QualType *record) {
+  for (;;) {
+    if (*arrow)
+      *base = Sema_defaultConversion(s, *base);
+    if (!*base || (!*arrow && !Sema_checkUnevaluatedOperand(s, *base)))
+      return false;
+    QualType t = (*base)->type;
+    if (*arrow && isRecord(t)) {
+      Sema_error(
+          s, opLoc, "member reference type %T is not a pointer; did you mean to use '.'?", t);
+      *arrow = false;
+    } else if (*arrow) {
+      if (QualType_kind(t) != TY_POINTER) {
+        Sema_error(s, nameLoc, "member reference type %T is not a pointer", t);
+        return false;
+      }
+      t = Sema_pointee(s, t);
+    }
+    if (QualType_kind(t) == TY_ATOMIC) {
+      ValueCategory category = (*base)->category;
+      t = accessThroughAtomic(s, opLoc, t);
+      *base =
+          Sema_implicitCast(s, *base, *arrow ? Sema_pointerTo(s, t) : t, CAST_ATOMIC_TO_NON_ATOMIC);
+      (*base)->category = category;
+    }
+    if (isRecord(t)) {
+      *record = t;
+      return true;
+    }
+    if (!*arrow && isPointerToRecord(t)) {
+      Sema_error(s, opLoc, "member reference type %T is a pointer; did you mean to use '->'?", t);
+      *arrow = true;
+      continue;
+    }
+    Expr *call = callMemberBase(s, *base, *arrow);
+    if (!call) {
+      Sema_error(s, opLoc, "member reference base type %T is not a structure or union", t);
+      return false;
+    }
+    if (Expr_isUnchecked(call))
+      return false;
+    *base = call;
+  }
+}
+
 /// Sema_actOnMember() for an operand.
 ///
 /// \param s The state.
@@ -514,61 +621,14 @@ static bool isUnknownBase(const Expr *base, bool arrow) {
 /// \param opLoc The operator.
 /// \param name The member's name.
 /// \param nameRange Where it is written.
-/// \return the node, or NULL after an error.
+/// \return the node, or NULL after an error that leaves none.
 static Expr *
 checkedMember(Sema *s, Expr *base, bool arrow, SMLoc opLoc, const Ident *name, SMRange nameRange) {
   if (isUnknownBase(base, arrow))
     return Sema_uncheckedMember(s, base, arrow, name, nameRange);
   QualType recordType;
-  if (arrow) {
-    base = Sema_defaultConversion(s, base);
-    if (!base)
-      return NULL;
-    TypeKind k = QualType_kind(base->type);
-    if (k == TY_STRUCT || k == TY_UNION) {
-      Sema_error(
-          s,
-          opLoc,
-          "member reference type %T is not a pointer; did you mean to use '.'?",
-          base->type);
-      return NULL;
-    }
-    if (k != TY_POINTER) {
-      Sema_error(s, nameRange.start, "member reference type %T is not a pointer", base->type);
-      return NULL;
-    }
-    recordType = Sema_pointee(s, base->type);
-    if (QualType_kind(recordType) == TY_ATOMIC) {
-      recordType = accessThroughAtomic(s, opLoc, recordType);
-      base = Sema_implicitCast(s, base, Sema_pointerTo(s, recordType), CAST_ATOMIC_TO_NON_ATOMIC);
-    }
-  } else {
-    if (!Sema_checkUnevaluatedOperand(s, base))
-      return NULL;
-    recordType = base->type;
-    if (QualType_kind(recordType) == TY_ATOMIC) {
-      ValueCategory category = base->category;
-      recordType = accessThroughAtomic(s, opLoc, recordType);
-      base = Sema_implicitCast(s, base, recordType, CAST_ATOMIC_TO_NON_ATOMIC);
-      base->category = category;
-    }
-    if (QualType_kind(recordType) == TY_POINTER) {
-      QualType pk = PointerType_pointee(recordType);
-      if (QualType_kind(pk) == TY_STRUCT || QualType_kind(pk) == TY_UNION) {
-        Sema_error(
-            s,
-            opLoc,
-            "member reference type %T is a pointer; did you mean to use '->'?",
-            recordType);
-        return NULL;
-      }
-    }
-  }
-  TypeKind rk = QualType_kind(recordType);
-  if (rk != TY_STRUCT && rk != TY_UNION) {
-    Sema_error(s, opLoc, "member reference base type %T is not a structure or union", recordType);
+  if (!findMemberBase(s, &base, &arrow, opLoc, nameRange.start, &recordType))
     return NULL;
-  }
   if (!QualType_isComplete(recordType)) {
     Sema_errorIncomplete(
         s, opLoc, recordType, "incomplete definition of type %T", QualType_unqualified(recordType));
@@ -582,7 +642,7 @@ checkedMember(Sema *s, Expr *base, bool arrow, SMLoc opLoc, const Ident *name, S
     TypoCorrection tc;
     if (!Sema_correctMember(s, recordType, name->name, &tc)) {
       Sema_error(s, nameRange.start, "no member named '%s' in %T", name->name->str.data, shown);
-      return NULL;
+      return tc.near ? undeclaredNode(s, nameRange) : NULL;
     }
     Sema_error(
         s,

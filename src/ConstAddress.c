@@ -496,6 +496,8 @@ bool ConstAddress_isTrue(const ConstAddress *a, bool *result) {
 }
 
 bool ConstAddress_isGlobal(const ConstAddress *a) {
+  if (a->isOfValue)
+    return false;
   switch (a->baseKind) {
   case CONST_BASE_NONE:
   case CONST_BASE_STRING:

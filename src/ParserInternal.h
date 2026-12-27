@@ -495,8 +495,9 @@ Expr *Parser_parseCompoundLiteral(Parser *p, QualType type, SMLoc lparen);
 
 /// Parse a postfix-expression (C11 6.5.2): a primary expression (6.5.1) and its postfix
 /// operators. Where none can start, Clang's `expected expression`, and nothing is consumed; a
-/// typedef name is `unexpected type name 'T': expected expression`, and leaves a recovery
-/// expression if it is valid. A block literal is reported and skipped (see Parser_blockLiteral()).
+/// typedef name is `unexpected type name 'T': expected expression` (nothing is said of an invalid
+/// one), and leaves a recovery expression. A block literal is reported and skipped (see
+/// Parser_blockLiteral()).
 ///
 /// \param p The parser.
 /// \return the expression, or NULL if nothing is left of it.
@@ -506,7 +507,8 @@ Expr *Parser_parsePostfixExpression(Parser *p);
 /// statement expression, reported as Clang reports it at file scope and skipped to the `)`.
 ///
 /// \param p The parser.
-/// \return the expression (EXPR_PAREN), or NULL if nothing is left of it.
+/// \return the expression, EXPR_PAREN but for one without its `)`, which is as Clang has it the
+///   expression inside; NULL if nothing is left of it.
 Expr *Parser_parseParenExpression(Parser *p);
 
 /// Parse the postfix operators after an operand, as many as follow: subscripts, calls, `.` and

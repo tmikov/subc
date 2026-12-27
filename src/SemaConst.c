@@ -120,7 +120,8 @@ static bool evaluatesRightFirst(const Expr *e) {
 /// \param i The index of one of its children (see childCount()): of a conditional, the
 ///   condition, the second operand unless it is GNU `a ?: b`, then the third; of a binary operator,
 ///   the operand evaluated first, then the other (see evaluatesRightFirst()).
-/// \return the child.
+/// \return the child; of a member access to the value read from an object, that object, whose
+///   member SemaConst_lvalueNode() reads.
 static const Expr *childAt(const Expr *e, unsigned i) {
   switch (e->kind) {
   case EXPR_PAREN:
@@ -135,7 +136,7 @@ static const Expr *childAt(const Expr *e, unsigned i) {
   case EXPR_SUBSCRIPT:
     return i == 0 ? e->u.subscript.lhs : e->u.subscript.rhs;
   case EXPR_MEMBER:
-    return e->u.member.base;
+    return SemaConst_memberObject(e);
   case EXPR_GENERIC:
     return e->u.generic.assocs[e->u.generic.selected].expr;
   case EXPR_CHOOSE:
@@ -897,13 +898,19 @@ static void evaluateTree(Evaluation *ev, const Expr *root, NodeResult *out) {
 }
 
 void SemaConst_evaluateAddress(Evaluation *ev, const Expr *lvalue, NodeResult *out) {
-  assert(lvalue->category == VALUE_LVALUE && "an lvalue");
+  assert(
+      (lvalue->category == VALUE_LVALUE || lvalue->kind == EXPR_MEMBER) &&
+      "an lvalue, or a member of the value of one");
   evaluateTree(ev, lvalue, out);
 }
 
 void SemaConst_evaluate(Evaluation *ev, const Expr *root, NodeResult *out) {
   evaluateTree(ev, root, out);
-  if (root->category == VALUE_LVALUE) {
+  // Of a member of a value too, the address is what the evaluation gives (see
+  // SemaConst_lvalueNode()).
+  if (root->category == VALUE_LVALUE ||
+      (out->hasValue && out->value.kind == CONST_VALUE_ADDRESS &&
+       SemaConst_isAggregate(QualType_valueType(root->type)))) {
     // The value of the object, as the context converts it.
     IceKind ice = out->ice;
     SemaConst_readLvalue(ev, root, true, out);

@@ -403,7 +403,9 @@ Expr *Parser_parseParenExpression(Parser *p) {
   Parser_setColonTaken(p, colonTaken);
   if (!e)
     return skipToCloseParen(p, &br);
-  Parser_closeBracket(p, &br);
+  // As in Clang, without its `)` it is the expression alone.
+  if (!Parser_closeBracket(p, &br))
+    return e;
   SMRange range = {br.openLoc, p->prevEnd_};
   return Sema_actOnParen(p->sema_, e, range);
 }
@@ -649,12 +651,15 @@ Expr *Parser_parsePostfixExpression(Parser *p) {
     SMRange range = Parser_consume(p);
     const Decl *type = Sema_lookupTypedef(p->sema_, id);
     if (type) {
-      SourceMgr_reportError(
-          p->sm_,
-          range.start,
-          "unexpected type name '%s': expected expression",
-          id->name->str.data);
-      e = type->invalid ? NULL : Sema_recoveryExpr(p->sema_, range, range.start, NULL, 0);
+      // The error of an invalid one was reported where it is declared.
+      if (!type->invalid) {
+        SourceMgr_reportError(
+            p->sm_,
+            range.start,
+            "unexpected type name '%s': expected expression",
+            id->name->str.data);
+      }
+      e = Sema_recoveryExpr(p->sema_, range, range.start, NULL, 0);
       break;
     }
     IdentifierContext ctx = {

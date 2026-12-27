@@ -40,6 +40,9 @@ typedef struct TypoSearch {
   const RecordMember *bestMember;
   /// Whether another candidate of another name is as close as the best one.
   bool tie;
+  /// The least distance of a candidate, the invalid ones that are not suggested included; above
+  /// every distance allowed while none.
+  unsigned nearest;
   /// A row of the edit distance, xmalloc'ed, of length + 1 entries.
   unsigned *row;
 } TypoSearch;
@@ -55,6 +58,7 @@ static void beginSearch(TypoSearch *t, const char *typo) {
   t->bestName = NULL;
   t->bestDecl = NULL;
   t->bestMember = NULL;
+  t->nearest = UINT32_MAX;
   t->tie = false;
   t->row = xmalloc((t->length + 1) * sizeof(unsigned));
 }
@@ -94,22 +98,36 @@ static unsigned editDistance(TypoSearch *t, const char *name, size_t len, unsign
   return row[n];
 }
 
-/// Compare a candidate with the typo, as Clang's TypoCorrectionConsumer::addName() does: a length
-/// too far from the typo's (`|len(typo) - len(name)| * 3 > len(typo)`) or a distance above
-/// `(len(typo) + 2) / 3` is not one; a typo shorter than 3 characters has none.
+/// Compare a name with the typo, as Clang's TypoCorrectionConsumer::addName() does: a length too
+/// far from the typo's (`|len(typo) - len(name)| * 3 > len(typo)`) or a distance above
+/// `(len(typo) + 2) / 3` makes no candidate; a typo shorter than 3 characters has none.
 ///
-/// \param t The search.
-/// \param name The candidate.
-/// \param d Its declaration, or NULL.
-/// \param m The member it is, or NULL.
-static void consider(TypoSearch *t, const char *name, const Decl *d, const RecordMember *m) {
+/// \param t The search; a candidate is counted in its `nearest`.
+/// \param name The name.
+/// \return its distance, or UINT32_MAX if it is no candidate.
+static unsigned candidateDistance(TypoSearch *t, const char *name) {
   size_t len = strlen(name);
   size_t minED = len > t->length ? len - t->length : t->length - len;
   if (t->length < 3 || (minED && t->length / minED < 3))
-    return;
+    return UINT32_MAX;
   unsigned bound = (unsigned)(t->length + 2) / 3;
   unsigned ed = editDistance(t, name, len, bound);
   if (ed > bound)
+    return UINT32_MAX;
+  if (ed < t->nearest)
+    t->nearest = ed;
+  return ed;
+}
+
+/// Consider a name for the typo.
+///
+/// \param t The search.
+/// \param name The name.
+/// \param d Its declaration, or NULL.
+/// \param m The member it is, or NULL.
+static void consider(TypoSearch *t, const char *name, const Decl *d, const RecordMember *m) {
+  unsigned ed = candidateDistance(t, name);
+  if (ed == UINT32_MAX)
     return;
   if (ed < t->best) {
     t->best = ed;
@@ -125,15 +143,14 @@ static void consider(TypoSearch *t, const char *name, const Decl *d, const Recor
 /// End a search.
 ///
 /// \param t The search.
-/// \param strict Whether the typo must also be at least three times as long as the distance
-///   (Clang's rule for members and functions).
+/// \param strict Whether the typo must also be at least three times as long as the distance of the
+///   nearest candidate (Clang's rule for members and functions).
 /// \param out Receives the correction.
 /// \return whether there is one.
 static bool endSearch(TypoSearch *t, bool strict, TypoCorrection *out) {
   free(t->row);
-  if (!t->bestName || t->tie || t->best == 0)
-    return false;
-  if (strict && t->length / t->best < 3)
+  out->near = t->nearest && t->nearest != UINT32_MAX && !(strict && t->length / t->nearest < 3);
+  if (!out->near || !t->bestName || t->tie)
     return false;
   out->name = t->bestName;
   out->decl = t->bestDecl;
@@ -156,6 +173,7 @@ static bool mayCorrect(Sema *s) {
 }
 
 bool Sema_correctIdentifier(Sema *s, const Ident *id, bool typeKeywords, TypoCorrection *out) {
+  out->near = false;
   if (!mayCorrect(s))
     return false;
   TypoSearch t;
@@ -167,8 +185,9 @@ bool Sema_correctIdentifier(Sema *s, const Ident *id, bool typeKeywords, TypoCor
         (d->kind != DECL_VAR && d->kind != DECL_FUNCTION && d->kind != DECL_PARAM &&
          d->kind != DECL_ENUM_CONST))
       continue;
-    // The declaration lookup finds: not one hidden since, nor sema's own.
-    if (d->implicit || Scope_lookup(d->ident, NS_ORDINARY) != d)
+    // The declaration lookup finds: not one hidden since, nor sema's own. An invalid one is not
+    // suggested, as in Clang.
+    if (d->implicit || d->invalid || Scope_lookup(d->ident, NS_ORDINARY) != d)
       continue;
     consider(&t, d->ident->name->str.data, d, NULL);
   }
@@ -182,6 +201,7 @@ bool Sema_correctIdentifier(Sema *s, const Ident *id, bool typeKeywords, TypoCor
 }
 
 bool Sema_correctFunction(Sema *s, const Ident *id, TypoCorrection *out) {
+  out->near = false;
   if (!mayCorrect(s))
     return false;
   TypoSearch t;
@@ -198,7 +218,7 @@ bool Sema_correctFunction(Sema *s, const Ident *id, TypoCorrection *out) {
 }
 
 /// Add the named members of \p record, and those of its anonymous members at any depth, to the
-/// search.
+/// search. As in Clang, an invalid one is not suggested; it is a candidate all the same.
 ///
 /// \param t The search.
 /// \param record A structure or union type.
@@ -214,7 +234,10 @@ static void considerMembers(TypoSearch *t, QualType record) {
       const RecordMember *m = RecordType_member(r, i);
       TypeKind k = QualType_kind(m->type);
       if (m->name) {
-        consider(t, m->name->str.data, NULL, m);
+        if (!m->decl || !m->decl->invalid)
+          consider(t, m->name->str.data, NULL, m);
+        else
+          candidateDistance(t, m->name->str.data);
       } else if (m->bitWidth < 0 && (k == TY_STRUCT || k == TY_UNION)) {
         if (count == capacity) {
           capacity *= 2;
@@ -228,6 +251,7 @@ static void considerMembers(TypoSearch *t, QualType record) {
 }
 
 bool Sema_correctDesignator(Sema *s, QualType record, const UniqString *name, TypoCorrection *out) {
+  out->near = false;
   if (!mayCorrect(s))
     return false;
   TypoSearch t;
@@ -242,6 +266,7 @@ bool Sema_correctDesignator(Sema *s, QualType record, const UniqString *name, Ty
 }
 
 bool Sema_correctMember(Sema *s, QualType record, const UniqString *name, TypoCorrection *out) {
+  out->near = false;
   if (!mayCorrect(s))
     return false;
   TypoSearch t;

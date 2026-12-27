@@ -99,13 +99,14 @@ void SemaConst_evaluate(Evaluation *ev, const Expr *root, NodeResult *out);
 
 /// \param e An expression of a structure, union or array type.
 /// \return the lvalue whose object \p e reads (converted to its value, through parentheses and
-///   conversions that change nothing), NULL if it reads none (SemaConstCheck.c).
+///   conversions that change nothing), or the member of a value that it is, which may have been
+///   read from one; NULL if it reads none (SemaConstCheck.c).
 const Expr *SemaConst_copiedLvalue(const Expr *e);
 
 /// Find the object an lvalue designates, without a diagnostic (SemaConstCheck.c).
 ///
 /// \param s The state.
-/// \param lvalue The lvalue.
+/// \param lvalue The lvalue, or the member of a value (see SemaConst_copiedLvalue()).
 /// \param out Receives its address, whose path is known.
 /// \return whether it is a constant.
 bool SemaConst_objectAddress(Sema *s, const Expr *lvalue, ConstAddress *out);
@@ -114,7 +115,7 @@ bool SemaConst_objectAddress(Sema *s, const Expr *lvalue, ConstAddress *out);
 /// designates, not read (SemaConst.c).
 ///
 /// \param ev The evaluation, started.
-/// \param lvalue The lvalue.
+/// \param lvalue The lvalue, or the member of a value (see SemaConst_copiedLvalue()).
 /// \param out Receives its result.
 void SemaConst_evaluateAddress(Evaluation *ev, const Expr *lvalue, NodeResult *out);
 
@@ -173,8 +174,14 @@ bool SemaConst_truth(const NodeResult *r, bool *truth);
 /// \param e The node.
 void SemaConst_enter(Evaluation *ev, const Expr *e);
 
+/// \param e A member access.
+/// \return the operand its evaluation starts from (SemaConstAddress.c): the object, if the operand
+///   is the value read from one (as `s->a`, taken as `s.a`, has it), unless volatile.
+const Expr *SemaConst_memberObject(const Expr *e);
+
 /// The result of a reference to an object or function, a string literal, a subscript, a member
-/// access, `&` or `*` (SemaConstAddress.c): the address of what it designates.
+/// access, `&` or `*` (SemaConstAddress.c): the address of what it designates; of a member of the
+/// value read from an object, the member's value, but for a structure, union or array its address.
 ///
 /// \param ev The evaluation.
 /// \param e The node.

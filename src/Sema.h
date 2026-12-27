@@ -316,13 +316,13 @@ size_t Sema_beginDeferTypos(Sema *s);
 void Sema_endDeferTypos(Sema *s, size_t mark, bool report);
 
 /// The number of undeclared identifiers that were reported and are not taken yet. An undeclared
-/// identifier (without a correction) leaves a node, but nothing of the innermost place it is in at
-/// whose end Clang corrects the delayed typos of an expression: parentheses, the operand of a
-/// cast, both operands of a subscript, the control and each association of `_Generic`, an element
-/// of a brace-enclosed list, a constant expression, the bound of an array, an argument of an
-/// attribute. The parser calls this where such a place starts and Sema_closeUndeclared() where it
-/// ends; the end of an initializer, and of an external declaration, takes them and keeps the
-/// expression.
+/// identifier (without a correction), or the name of an unknown member with candidates none of
+/// which is suggested, leaves a node, but nothing of the innermost place it is in at whose end
+/// Clang corrects the delayed typos of an expression: parentheses, the operand of a cast, both
+/// operands of a subscript, the control and each association of `_Generic`, an element of a
+/// brace-enclosed list, a constant expression, the bound of an array, an argument of an attribute.
+/// The parser calls this where such a place starts and Sema_closeUndeclared() where it ends; the
+/// end of an initializer, and of an external declaration, takes them and keeps the expression.
 ///
 /// \param s The state (must not be NULL).
 /// \return the number, to give Sema_closeUndeclared().

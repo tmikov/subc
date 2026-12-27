@@ -876,7 +876,7 @@ bool ConstAddress_sameBase(const ConstAddress *a, const ConstAddress *b);
 /// \return whether it may be the value of an address constant (Clang's IsGlobalLValue() and the
 ///   checks of CheckLValueConstantExpression()): no base, a function, an object with static
 ///   storage duration that is not thread-local, a string literal, or a compound literal with
-///   static storage duration.
+///   static storage duration; not of a part of a value (see ConstAddress::isOfValue).
 bool ConstAddress_isGlobal(const ConstAddress *a);
 
 /// \param a An address whose path is known (must not be NULL).

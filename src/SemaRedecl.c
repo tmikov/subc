@@ -37,12 +37,15 @@ static void notePrevious(Sema *s, const Decl *old, bool asDefinition) {
 }
 
 /// Report the usual note at an earlier declaration (Clang's getNoteDiagForInvalidRedeclaration):
-/// `definition` if it is a definition or a tentative definition.
+/// `definition` if it is a definition or a tentative definition. An object without `extern` is
+/// called one also if an error left nothing of its initializer, or it is a redefinition, although
+/// it is no definition then (DEF_NONE).
 ///
 /// \param s The state.
 /// \param old The earlier declaration.
 static void notePreviousDecl(Sema *s, const Decl *old) {
-  notePrevious(s, old, old->definition != DEF_NONE);
+  bool object = old->kind == DECL_VAR && !(old->storage & SC_EXTERN);
+  notePrevious(s, old, object || old->definition != DEF_NONE);
 }
 
 /// Report an error at \p d's name, naming \p d.

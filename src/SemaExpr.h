@@ -16,10 +16,11 @@
 // keeps no expression, or over an operand that is NULL (nothing more is reported then). An error
 // for which Clang keeps one returns it: a recovery expression over the operands as written (see
 // Sema_recoveryExpr()), or, where Clang goes on with what was meant (a typo corrected, a function
-// declared implicitly), that. Their own errors leave nothing of subscripts, casts, `sizeof` and
-// `_Alignof`, `_Generic`, the builtins that are keywords, compound literals, malformed constants
-// and strings; of the other operators, calls, members and identifiers they leave a node. What
-// Clang makes of an undeclared identifier is for the parser to ask (see Sema_openUndeclared()).
+// declared implicitly, the other one of `.` and `->`), that. Their own errors leave nothing of
+// subscripts, casts, `sizeof` and `_Alignof`, `_Generic`, the builtins that are keywords, compound
+// literals, malformed constants and strings; of the other operators, calls, members and identifiers
+// they leave a node. What Clang makes of an undeclared identifier is for the parser to ask (see
+// Sema_openUndeclared()).
 //
 // An operand may be an expression with an error in it. One whose type depends on the error is not
 // checked (see Expr_isUnchecked()): the node over it has its operands as they are, without a
@@ -166,7 +167,11 @@ Expr *Sema_actOnCall(
 /// mean to use '->'?` (`is not a pointer; did you mean to use '.'?`), `member reference type 'T'
 /// is not a pointer`, `incomplete definition of type 'T'`, `no member named 'm' in 'T'` (with
 /// `; did you mean 'n'?` and the note `'n' declared here` for a member it may have meant, see
-/// Sema_correctMember(), the access then made to that member).
+/// Sema_correctMember(), the access then made to that member). After the wrong one of `.` and
+/// `->`, the access is made with the other: `s->m` is then a member of the value of `s`, no
+/// lvalue. A function that takes no arguments and returns what the operator is for is `base of
+/// member reference is a function; perhaps you meant to call it with no arguments?`, the access
+/// then made to the result of that call.
 ///
 /// \param s The state (must not be NULL).
 /// \param base The operand, or NULL.

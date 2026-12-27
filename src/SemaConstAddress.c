@@ -111,6 +111,15 @@ static void subscriptNode(
   SemaConst_addressValue(r, e->type, &a);
 }
 
+const Expr *SemaConst_memberObject(const Expr *e) {
+  const Expr *base = e->u.member.base;
+  if (!e->u.member.arrow && base->kind == EXPR_IMPLICIT_CAST &&
+      base->u.cast.castKind == CAST_LVALUE_TO_RVALUE &&
+      !(QualType_quals(base->u.cast.operand->type) & QUAL_VOLATILE))
+    return base->u.cast.operand;
+  return base;
+}
+
 /// A member access: the member of the structure or union designated, or pointed to.
 ///
 /// \param ev The evaluation.
@@ -141,7 +150,10 @@ memberNode(Evaluation *ev, const Expr *e, bool evaluated, const NodeResult *base
   if (!d.hasValue)
     return;
   SemaConst_record(ev, evaluated, p, &d, e->loc, NULL);
-  SemaConst_addressValue(r, e->type, &a);
+  if (e->category == VALUE_RVALUE && !SemaConst_isAggregate(QualType_valueType(e->type)))
+    SemaConst_readAddress(ev, evaluated, &a, e->type, e->range.start, r, NULL);
+  else
+    SemaConst_addressValue(r, e->type, &a);
 }
 
 void SemaConst_lvalueNode(
@@ -795,6 +807,7 @@ bool SemaConst_addressCast(
   switch (k) {
   case CAST_ARRAY_TO_POINTER_DECAY: {
     ConstProblem p = ConstAddress_decay(ev->s->alloc, &addr, operand->type, &d);
+    addr.isOfValue |= operand->category == VALUE_RVALUE;
     SemaConst_record(ev, evaluated, p, &d, SemaConst_exprLoc(e), NULL);
     SemaConst_addressValue(r, type, &addr);
     return true;

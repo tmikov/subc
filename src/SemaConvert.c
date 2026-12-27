@@ -471,9 +471,10 @@ Expr *Sema_actOnCast(Sema *s, SMLoc lparenLoc, QualType type, Expr *operand) {
     }
   } else {
     if (!Sema_isScalarType(from)) {
+      // At the name of a member that is no lvalue, as Clang.
       Sema_error(
           s,
-          operand->range.start,
+          operand->kind == EXPR_MEMBER ? operand->loc : operand->range.start,
           "operand of type %T where arithmetic or pointer type is required",
           from);
       return NULL;

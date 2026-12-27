@@ -655,15 +655,18 @@ typedef struct TypoCorrection {
   const Decl *decl;
   /// The member it names, or NULL.
   const RecordMember *member;
+  /// Set also without a correction: whether there are candidates close enough. Without one they
+  /// are as close as each other, or invalid.
+  bool near;
 } TypoCorrection;
 
 /// Look for the name an undeclared identifier in an expression may have meant, with Clang's
 /// measured rules: the visible objects, functions, parameters and enumeration constants (not the
-/// typedef names, nor the declarations sema made itself), the keywords `sizeof` and `_Alignof`,
-/// and where a type name may start the type specifiers; a typo of at least 3 characters, a
-/// candidate whose length is not too far from it (`|len(typo) - len(name)| * 3 <= len(typo)`)
-/// at an edit distance of at most `(len(typo) + 2) / 3`, the closest, if no other name is as
-/// close.
+/// typedef names, the invalid ones, nor the declarations sema made itself), the keywords `sizeof`
+/// and `_Alignof`, and where a type name may start the type specifiers; a typo of at least 3
+/// characters, a candidate whose length is not too far from it (`|len(typo) - len(name)| * 3 <=
+/// len(typo)`) at an edit distance of at most `(len(typo) + 2) / 3`, the closest, if no other name
+/// is as close.
 ///
 /// \param s The state.
 /// \param id The identifier.
@@ -675,7 +678,7 @@ bool Sema_correctIdentifier(Sema *s, const Ident *id, bool typeKeywords, TypoCor
 
 /// Look for the function an undeclared function that is called may have meant: as
 /// Sema_correctIdentifier() among the visible functions declared in the source, the typo also
-/// at least three times as long as the distance (Clang's CorrectTypo()).
+/// at least three times as long as the distance (Clang's CorrectTypo()); an invalid function too.
 ///
 /// \param s The state.
 /// \param id The identifier.
@@ -685,7 +688,7 @@ bool Sema_correctFunction(Sema *s, const Ident *id, TypoCorrection *out);
 
 /// Look for the member of \p record (or of its anonymous members) an unknown member name may have
 /// meant: as Sema_correctIdentifier(), the typo also at least three times as long as the
-/// distance.
+/// distance of the nearest candidate.
 ///
 /// \param s The state.
 /// \param record A complete structure or union type.

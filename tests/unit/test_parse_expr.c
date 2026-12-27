@@ -608,7 +608,7 @@ static void testOperandErrors(void) {
       "error 1:10 expected ')' / note 1:8 to match this '(' / error 1:7 cannot take the address "
       "of an rvalue of type 'int' / error 1:24 cannot take the address of an rvalue of type "
       "'int'");
-  ParserFixture_expectType(&f, "a", "int[<recovery-expr>((1))]");
+  ParserFixture_expectType(&f, "a", "int[<recovery-expr>(1)]");
   TEST_ASSERT(!ParserFixture_lookup(&f, "a")->invalid, "a is valid");
   ParserFixture_expectType(&f, "t", "int");
   TEST_ASSERT(ParserFixture_lookup(&f, "t")->invalid, "t is invalid");
