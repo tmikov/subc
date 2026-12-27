@@ -67,7 +67,7 @@ typedef struct SemaTags {
 typedef struct UndeclaredMark {
   /// The number of those before it that no place has taken yet (Sema::openUndeclared_).
   size_t count;
-  /// The number of those before it whose diagnostics wait (Sema::deferredTypos_).
+  /// The size of the diagnostics of those before it that wait (Sema::deferredTypos_), in bytes.
   size_t waiting;
 } UndeclaredMark;
 
@@ -115,8 +115,9 @@ typedef struct Sema {
   /// DeferredTypo[]: the diagnostics waiting (SemaExprRef.c).
   GrowableBuffer deferredTypos_;
   /// DeferredTypo[]: those that waited in a `__builtin_offsetof` which is wrong for a reason of its
-  /// own (it names no member, its index is no integer): with it Clang loses the expression they are
-  /// in, and reports them at the end of the translation unit.
+  /// own (it names no member, its index is no integer), or in such an item of a brace-enclosed list
+  /// (a designator's index is no constant): with it Clang loses the expression they are in, and
+  /// reports them at the end of the translation unit.
   GrowableBuffer lateTypos_;
   /// The nodes being evaluated by the evaluation of a constant expression, the deepest last
   /// (SemaConst.c); empty between evaluations.
@@ -336,6 +337,13 @@ void Sema_endDeferTypos(Sema *s, UndeclaredMark open, bool valid);
 /// \param open What Sema_openUndeclared() gave before the first operand.
 void Sema_reportWaitingTypos(Sema *s, UndeclaredMark open);
 
+/// Leave the diagnostics of undeclared identifiers that wait since \p open to the end of the
+/// translation unit (see Sema::lateTypos_): what they are in is wrong for a reason of its own.
+///
+/// \param s The state (must not be NULL).
+/// \param open What Sema_openUndeclared() gave before it.
+void Sema_loseWaitingTypos(Sema *s, UndeclaredMark open);
+
 /// The start of a place that takes the undeclared identifiers in it. An undeclared
 /// identifier (without a correction), or the name of an unknown member with candidates none of
 /// which is suggested, leaves a node, but nothing of the innermost place it is in at whose end
@@ -347,7 +355,10 @@ void Sema_reportWaitingTypos(Sema *s, UndeclaredMark open);
 ///
 /// \param s The state (must not be NULL).
 /// \return where it starts, to give Sema_closeUndeclared().
-UndeclaredMark Sema_openUndeclared(const Sema *s);
+static inline UndeclaredMark Sema_openUndeclared(const Sema *s) {
+  // Asked before every operand.
+  return (UndeclaredMark){s->openUndeclared_, s->deferredTypos_.used};
+}
 
 /// \param s The state (must not be NULL).
 /// \param open What Sema_openUndeclared() gave.

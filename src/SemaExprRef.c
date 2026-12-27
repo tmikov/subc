@@ -105,17 +105,6 @@ typedef struct DeferredTypo {
 } DeferredTypo;
 
 /// \param s The state.
-/// \param typos Diagnostics to report.
-/// \param count Their number.
-static void reportTypos(Sema *s, const DeferredTypo *typos, size_t count) {
-  for (size_t i = 0; i < count; ++i) {
-    SourceMgr_reportError(s->sm, typos[i].loc, "%s", typos[i].message);
-    if (typos[i].note)
-      SourceMgr_reportNote(s->sm, typos[i].noteLoc, "%s", typos[i].note);
-  }
-}
-
-/// \param s The state.
 /// \param text A text.
 /// \return a copy of \p text in the compilation's arena.
 static const char *arenaCopy(Sema *s, const char *text) {
@@ -132,26 +121,31 @@ UndeclaredMark Sema_beginDeferTypos(Sema *s) {
 
 void Sema_endDeferTypos(Sema *s, UndeclaredMark open, bool valid) {
   --s->deferTypos_;
-  if (!valid) {
-    size_t count = s->deferredTypos_.used / sizeof(DeferredTypo);
-    assert(count >= open.waiting && "the places nest");
-    const DeferredTypo *typos = (const DeferredTypo *)s->deferredTypos_.data + open.waiting;
-    if (count > open.waiting) {
-      GrowableBuffer_append(&s->lateTypos_, typos, (count - open.waiting) * sizeof(DeferredTypo));
-      s->deferredTypos_.used = open.waiting * sizeof(DeferredTypo);
-    }
-  } else if (!s->deferTypos_) {
+  if (!valid)
+    Sema_loseWaitingTypos(s, open);
+  else if (!s->deferTypos_)
     Sema_reportWaitingTypos(s, open);
-  }
+}
+
+void Sema_loseWaitingTypos(Sema *s, UndeclaredMark open) {
+  assert(s->deferredTypos_.used >= open.waiting && "the places nest");
+  size_t size = s->deferredTypos_.used - open.waiting;
+  if (!size)
+    return;
+  GrowableBuffer_append(&s->lateTypos_, s->deferredTypos_.data + open.waiting, size);
+  s->deferredTypos_.used = open.waiting;
 }
 
 void Sema_reportWaitingTypos(Sema *s, UndeclaredMark open) {
-  size_t count = s->deferredTypos_.used / sizeof(DeferredTypo);
-  if (count <= open.waiting)
+  if (s->deferredTypos_.used <= open.waiting)
     return;
-  const DeferredTypo *typos = (const DeferredTypo *)s->deferredTypos_.data;
-  reportTypos(s, typos + open.waiting, count - open.waiting);
-  s->deferredTypos_.used = open.waiting * sizeof(DeferredTypo);
+  for (size_t at = open.waiting; at < s->deferredTypos_.used; at += sizeof(DeferredTypo)) {
+    const DeferredTypo *typo = (const DeferredTypo *)(s->deferredTypos_.data + at);
+    SourceMgr_reportError(s->sm, typo->loc, "%s", typo->message);
+    if (typo->note)
+      SourceMgr_reportNote(s->sm, typo->noteLoc, "%s", typo->note);
+  }
+  s->deferredTypos_.used = open.waiting;
 }
 
 void Sema_reportLateTypos(Sema *s) {
@@ -160,10 +154,6 @@ void Sema_reportLateTypos(Sema *s) {
   for (size_t i = 0; i < s->lateTypos_.used / sizeof(DeferredTypo); ++i)
     SourceMgr_reportError(s->sm, typos[i].loc, "%.*s", typos[i].plainLength, typos[i].message);
   s->lateTypos_.used = 0;
-}
-
-UndeclaredMark Sema_openUndeclared(const Sema *s) {
-  return (UndeclaredMark){s->openUndeclared_, s->deferredTypos_.used / sizeof(DeferredTypo)};
 }
 
 bool Sema_hasUndeclared(const Sema *s, UndeclaredMark open) {

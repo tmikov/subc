@@ -232,8 +232,15 @@ InitList *Parser_parseBraceInitializer(Parser *p) {
   bool ok = true;
   for (;;) {
     InitItem item;
-    // Nothing is left of an item with an undeclared identifier, in its designators too.
-    if (parseItem(p, &item) && !Sema_hasUndeclared(p->sema_, open)) {
+    bool usable = parseItem(p, &item);
+    // Each item is a place of its own, where what waits in it is reported, unless the item is wrong
+    // for a reason of its own. Nothing is left of one with an undeclared identifier, in its
+    // designators too.
+    if (usable)
+      Sema_reportWaitingTypos(p->sema_, open);
+    else
+      Sema_loseWaitingTypos(p->sema_, open);
+    if (usable && !Sema_hasUndeclared(p->sema_, open)) {
       ParserStack_push(stack, &item, sizeof(item));
     } else {
       ok = false;

@@ -37,8 +37,9 @@ and #error end the run with status 1.
 
 `#fake subc-error` makes subc fail with an error, `#fake subc-signal` makes subc kill itself
 with a signal, `#fake subc-sanitizer` makes subc report an error and exit with the status that
-ASAN_OPTIONS gives, as a sanitizer does, and `#fake subc-token TEXT` makes subc print TEXT. The reference ignores them.
-With -dM it prints the macros defined at the end of the input instead of the text.
+ASAN_OPTIONS gives, as a sanitizer does, and `#fake subc-token TEXT` makes subc print TEXT. The
+reference ignores them. With -dM it prints the macros defined at the end of the input instead of
+the text.
 
 Compiling, for the --parse mode of the script: with -fsyntax-only or -S it plays subc or a
 reference compiler as the JSON file that the environment variable FAKE_PARSE names says. The
