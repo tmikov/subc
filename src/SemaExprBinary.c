@@ -146,7 +146,8 @@ bool Sema_checkArithmeticPointer(Sema *s, SMLoc loc, QualType pointer) {
   return checkCompletePointee(s, loc, pointer);
 }
 
-/// Clang's checkArithmeticBinOpPointerOperands() for the difference of two pointers.
+/// Clang's checkArithmeticBinOpPointerOperands() for the difference of two pointers, and its
+/// warning if what they point to has no size.
 ///
 /// \param s The state.
 /// \param loc The operator.
@@ -168,7 +169,19 @@ static bool checkPointerDifference(Sema *s, SMLoc loc, QualType lhs, QualType rh
       warnFunctionArithmetic(s, loc, lf ? lhs : rhs, noType());
     return true;
   }
-  return checkCompletePointee(s, loc, lhs) && checkCompletePointee(s, loc, rhs);
+  if (!checkCompletePointee(s, loc, lhs) || !checkCompletePointee(s, loc, rhs))
+    return false;
+  // Not of arrays of variable length, whose size Clang takes for zero.
+  QualType pointee = PointerType_pointee(rhs);
+  if (QualType_hasConstantSize(pointee) && !QualType_isTooLarge(pointee) &&
+      !QualType_sizeOf(pointee))
+    Sema_warning(
+        s,
+        loc,
+        WARN_SUB_PTR_ZERO_SIZE,
+        "subtraction of pointers to type %T of zero size has undefined behavior",
+        QualType_unqualified(PointerType_pointeeAsWritten(rhs)));
+  return true;
 }
 
 /// \param e An expression.

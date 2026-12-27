@@ -144,23 +144,22 @@ static void checkSubscript(Sema *s, const Expr *sub, bool allowOnePastEnd) {
     if (!QualType_isComplete(elem))
       return;
     uint64_t size = ArrayType_size(at);
-    // An element of another size than the array's: the bound in elements of that size, for Clang
-    // one byte if it has none or is not constant.
-    bool hasSize = !Sema_isVoidObject(effective) && QualType_kind(effective) != TY_FUNCTION &&
-        QualType_hasConstantSize(effective);
-    uint64_t es = hasSize ? QualType_sizeOf(effective) : 0;
-    if (!es)
-      es = 1;
-    uint64_t as = QualType_sizeOf(elem);
     StringBuffer cast;
     StringBuffer_init(&cast);
     if (!QualType_isSameUnqualified(effective, elem)) {
       // Clang names the type of the operand on the left, also if that is the index.
       StringBuffer_append(&cast, ", cast to ");
       QualType_printQuoted(sub->u.subscript.lhs->type, &cast);
+      // The bound in elements of that type, for Clang of one byte if it has no size or one that is
+      // not constant.
+      bool hasSize = !Sema_isVoidObject(effective) && QualType_kind(effective) != TY_FUNCTION &&
+          QualType_hasConstantSize(effective);
+      uint64_t es = hasSize ? QualType_sizeOf(effective) : 0, as = QualType_sizeOf(elem);
+      if (!es)
+        es = 1;
+      if (as % es == 0)
+        size *= as / es;
     }
-    if (as != es && as % es == 0)
-      size *= as / es;
     Int128 bound = Int128_fromU64(size);
     int c = Int128_ucmp(i, bound);
     bool inBounds = c < 0 || (c == 0 && allowOnePastEnd);

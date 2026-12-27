@@ -180,4 +180,10 @@ void u97(int n) { (void)(int[])0; (void)(int[][n])0; (void)(int[n])0; (void)(int
 void u98(int v[nope]) { int (*w)[sizeof(*v)] = parr; static int (*x)[sizeof(*v)] = parr; }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:16: error: use of undeclared identifier 'nope'{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:84: error: initializer element is not a compile-time constant{{$}}
+// The difference of pointers to a type of size zero; a type of variable length has no such size.
+void u99(int n, int (*a)[0], int (*b)[2][0], int (*c)[n]) { l = a - a; l = b - b; l = c - c; }
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:26: warning: zero size arrays are an extension{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:42: warning: zero size arrays are an extension{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:67: warning: subtraction of pointers to type 'int[0]' of zero size has undefined behavior{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-4]]:78: warning: subtraction of pointers to type 'int[2][0]' of zero size has undefined behavior{{$}}
 // CHECK-NEXT: {{^}}END{{$}}

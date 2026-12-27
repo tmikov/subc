@@ -65,4 +65,8 @@ void x07(int n) { ((int (*)[n])a)[15][0] = 1; ((int (*)[n])a)[16][0] = 1; }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-49]]:1: note: array 'a' declared here{{$}}
 // Of no elements: nothing is known of its size.
 int x08(void) { return z[0] + z[1] + z[-1] + zz[3][1] + s.z[2]; }
+// The same type with a size of zero.
+void x09(int (*v)[0]) { (void)v[5]; } int e09[2][0]; int *f09(void) { return &e09[1][0]; }
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:19: warning: zero size arrays are an extension{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:50: warning: zero size arrays are an extension{{$}}
 // CHECK-NEXT: {{^}}END{{$}}
