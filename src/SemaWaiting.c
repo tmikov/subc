@@ -402,20 +402,3 @@ void Sema_finishOperand(Sema *s, size_t mark, OperandRun run) {
   }
   s->again_.used = kept * sizeof(WaitingEntry);
 }
-
-bool Sema_isVariablyModified(QualType type) {
-  while (!QualType_isVariablyModified(type)) {
-    TypeKind k = QualType_typeKind(type);
-    if (k == TY_POINTER)
-      type = PointerType_pointee(type);
-    else if (k == TY_BLOCK_POINTER)
-      type = BlockPointerType_pointee(type);
-    else if (k == TY_ARRAY)
-      type = ArrayType_element(type);
-    else if (k == TY_FUNCTION)
-      type = FunctionType_return(type);
-    else
-      return false;
-  }
-  return true;
-}

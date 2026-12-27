@@ -302,11 +302,10 @@ Expr *Sema_actOnCompoundLiteral(Sema *s, SMLoc lparen, QualType type, InitList *
     return Sema_uncheckedInitList(s, list);
   TypeKind k = QualType_kind(type);
   if (k == TY_ARRAY) {
-    ArrayBound bound = ArrayType_bound(type);
-    if ((bound == ARRAY_BOUND_VARIABLE || bound == ARRAY_BOUND_STAR) && list->count) {
-      SourceMgr_reportError(s->sm, lparen, "variable-sized object may not be initialized");
+    // C11 6.5.2.5p1; as in Clang, `{}` is allowed.
+    if (QualType_isVariableArray(type) && list->count &&
+        !Sema_foldOrReport(s, lparen, &type, "variable-sized object may not be initialized"))
       return NULL;
-    }
   } else if (k != TY_FUNCTION && !QualType_isComplete(type)) {
     Sema_errorIncomplete(s, lparen, type, "variable has incomplete type %T", type);
     return NULL;
@@ -351,9 +350,10 @@ Expr *Sema_actOnCompoundLiteral(Sema *s, SMLoc lparen, QualType type, InitList *
 // The initializers of declarations
 
 /// The initializer of an array that is not brace-enclosed, as Clang's InitializationSequence
-/// takes it: a string literal (see Sema_isStringInit(), Sema_stringInit()), with Clang's errors
-/// at the name for one of another encoding; (GNU) a compound literal of the array type (of a
-/// known bound for an array of unknown bound, which it completes), Clang's extension
+/// takes it: nothing for an array of variable length (C11 6.7.9p3), `variable-sized object may not
+/// be initialized` at the name; a string literal (see Sema_isStringInit(), Sema_stringInit()), with
+/// Clang's errors at the name for one of another encoding; (GNU) a compound literal of the array
+/// type (of a known bound for an array of unknown bound, which it completes), Clang's extension
 /// `initialization of an array of type 'int[]' from a compound literal of type 'int[2]' is a GNU
 /// extension` at the name, or `cannot initialize array of type 'T' with array of type 'U'` for
 /// another type, `... with non-constant array of type 'U'` for one with an error in it that may
@@ -369,6 +369,10 @@ static Init *arrayInitializer(Sema *s, Decl *decl, Expr *init) {
   QualType type = decl->type;
   SMLoc loc = decl->nameRange.start;
   const char *error = NULL;
+  if (QualType_isVariableArray(type)) {
+    SourceMgr_reportError(s->sm, loc, "variable-sized object may not be initialized");
+    return NULL;
+  }
   switch (Sema_isStringInit(s, init, type)) {
   case STRING_INIT_OK: {
     Init *str = Sema_stringInit(s, init, &type);

@@ -861,5 +861,6 @@ QualType Sema_actOnTypeofExpr(Sema *s, Expr *e, SMLoc lparenLoc) {
   char *copy = BumpAlloc_alloc(s->alloc, text.length + 1);
   memcpy(copy, text.data, text.length + 1);
   StringBuffer_done(&text);
-  return TypeTable_typeofExpr(s->types, e->type, copy);
+  return TypeTable_typeofExpr(
+      s->types, e->type, copy, QualType_isVariablyModified(e->type) ? e : NULL);
 }

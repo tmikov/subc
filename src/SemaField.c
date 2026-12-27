@@ -183,39 +183,12 @@ static bool checkFieldType(Sema *s, SMLoc loc, QualType *type, bool valid) {
     return false;
   if (!valid)
     return false;
-  QualType fixed;
-  ConstValue bound;
-  switch (Sema_foldVariablyModified(s, *type, &fixed, &bound)) {
-  case VM_FOLD_NONE:
-    return true;
-  case VM_FOLD_FOLDED:
-    SourceMgr_reportWarning(
-        s->sm,
-        loc,
-        WARN_VLA_FOLDED,
-        "variable length array folded to constant array as an extension");
-    *type = fixed;
-    return true;
-  case VM_FOLD_NEGATIVE:
-    SourceMgr_reportError(s->sm, loc, "array size is negative");
-    return false;
-  case VM_FOLD_TOO_LARGE: {
-    StringBuffer sb;
-    StringBuffer_init(&sb);
-    ConstValue_format(s->types, &bound, &sb);
-    SourceMgr_reportError(s->sm, loc, "array is too large (%s elements)", sb.data);
-    StringBuffer_done(&sb);
-    return false;
-  }
-  case VM_FOLD_NOT_CONSTANT:
-  default:
-    SourceMgr_reportError(
-        s->sm,
-        loc,
-        "fields must have a constant size: 'variable length array in structure' extension will "
-        "never be supported");
-    return false;
-  }
+  return Sema_foldOrReport(
+      s,
+      loc,
+      type,
+      "fields must have a constant size: 'variable length array in structure' extension will never "
+      "be supported");
 }
 
 /// Add a member to the record being defined.

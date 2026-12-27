@@ -553,7 +553,7 @@ typedef enum OperandRun {
   /// context around its operator.
   OPERAND_RUN_AROUND,
   /// It is. The operator is `sizeof`, the operand a type name of a variably modified type (see
-  /// Sema_isVariablyModified()) or an expression of the type of an array of variable length (see
+  /// QualType_isVariablyModified()) or an expression whose type is an array of variable length (see
   /// QualType_isVariableArray()), and the operator has no error; or it is `typeof`, the operand an
   /// expression of a variably modified type.
   OPERAND_RUN,
@@ -570,18 +570,15 @@ typedef enum OperandRun {
 /// \param run Whether it runs.
 void Sema_finishOperand(Sema *s, size_t mark, OperandRun run);
 
-/// \param type A type.
-/// \return whether it is variably modified as Clang has it: also a function that returns a variably
-///   modified type.
-bool Sema_isVariablyModified(QualType type);
-
 /// `sizeof` or `_Alignof` (any spelling) of an expression, with the type `size_t`, checked as
 /// Sema_actOnTraitType() checks the expression's type (SemaExprTrait.c). `_Alignof` so spelled is
 /// Clang's extension warning `'_Alignof' applied to an expression is a GNU extension`; `__alignof`
 /// and `__alignof__` are silent. Side effects in the operand are `expression with side effects has
-/// no effect in an unevaluated context`; an array decayed to the pointer that is the type of a
-/// binary operand of `sizeof`, `sizeof on pointer operation will return size of 'int *' instead
-/// of 'int[3]'`. The alignment of an object or a member is its declaration's (see
+/// no effect in an unevaluated context`; a parameter written as an array as the operand of
+/// `sizeof`, `sizeof on array function parameter will return size of 'int *' instead of 'int[3]'`,
+/// with the note `declared here`; an array decayed to the pointer that is the type of a binary
+/// operand of `sizeof`, `sizeof on pointer operation will return size of 'int *' instead of
+/// 'int[3]'`. The alignment of an object or a member is its declaration's (see
 /// Expr::u.trait.declAlign).
 ///
 /// \param s The state (must not be NULL).
@@ -793,9 +790,10 @@ void Sema_finishInitList(InitList *list);
 /// \return false after an error.
 bool Sema_checkDesignatorIndex(Sema *s, Expr *index, uint64_t *value);
 
-/// A compound literal (C11 6.5.2.5), as Clang's BuildCompoundLiteralExpr() makes it: of a
-/// variable length array type, a list that is not empty is `variable-sized object may not be
-/// initialized` at the `(`; of another incomplete type (but an array of unknown bound and a
+/// A compound literal (C11 6.5.2.5), as Clang's BuildCompoundLiteralExpr() makes it: of an
+/// array of variable length, a list that is not empty makes it one of constant length, with Clang's
+/// extension warning, or, if that cannot be done, is `variable-sized object may not be
+/// initialized`, both at the `(`; of another incomplete type (but an array of unknown bound and a
 /// function type), `variable has incomplete type 'T'` with its note; of a type that is not an
 /// aggregate, a designator is `initialization of non-aggregate type 'T' with a designated
 /// initializer list` at the `(`; then the list is checked as an initializer of the literal's
@@ -846,8 +844,7 @@ typedef enum VMFold {
   VM_FOLD_NONE,
   /// Every variable length array in it was folded to a constant array.
   VM_FOLD_FOLDED,
-  /// A bound did not fold, or is inside an atomic type, where none is folded, or has no valid value
-  /// and is under a typedef name or a `__typeof__`.
+  /// A bound did not fold, or is where none is folded.
   VM_FOLD_NOT_CONSTANT,
   /// A bound folded to a negative value.
   VM_FOLD_NEGATIVE,
@@ -855,30 +852,42 @@ typedef enum VMFold {
   VM_FOLD_TOO_LARGE,
 } VMFold;
 
-/// \param t A type.
-/// \return whether it is a variable length array, or an array of arrays one of which is (Clang's
-///   choice of `variable length array declaration not allowed at file scope` over `variably
-///   modified type declaration not allowed at file scope`), none under a bound that is unknown or
-///   has an error.
-bool Sema_isVariableLengthArray(QualType t);
-
 /// Fold the variable length arrays of the variably modified type of a declaration that cannot
-/// have one (at file scope, a member), as Clang's TryToFixInvalidVariablyModifiedType() does:
-/// through pointers and arrays, the bound of each variable length array, the innermost first, is
+/// have one, as Clang's TryToFixInvalidVariablyModifiedType() does: through the pointers and the
+/// arrays of variable length of the declarator, the bound of each array, the innermost first, is
 /// folded as Clang's EvaluateAsInt() folds it (a failure, undefined behaviour or a value this host
 /// cannot compute make it fail), and must be neither negative nor so large that its array is too
-/// large. A variable length array inside an atomic type, as in `_Atomic(int (*)[n])`, is not
-/// folded, nor then is one outside it. Clang does not fold one under a typedef name or a
-/// `__typeof__` either: it is folded here, but a bound that is negative or too large is then only
-/// one that did not fold. Nothing is reported.
+/// large. A variable length array anywhere else is not folded, nor then is one outside it: under a
+/// typedef name or a `__typeof__` (after `const int n = 3;` `static __typeof__(int[n]) x;` is an
+/// error, `static int x[n];` is folded), in the elements of an array of constant length (`int
+/// (*x[2])[n]`), in the return type of a function or in an atomic type. Nothing is reported.
 ///
 /// \param s The state (must not be NULL).
 /// \param t The type.
-/// \param fixed Receives the type with constant arrays for VM_FOLD_FOLDED, its sugar dropped
-///   above the innermost variable length array (must not be NULL).
+/// \param fixed Receives the type with constant arrays for VM_FOLD_FOLDED (must not be NULL).
 /// \param bound Receives, for VM_FOLD_TOO_LARGE, the bound that makes its array too large
 ///   (must not be NULL).
 /// \return what was made of the type.
 VMFold Sema_foldVariablyModified(Sema *s, QualType t, QualType *fixed, ConstValue *bound);
+
+/// Report how a variably modified type was folded: the warning `variable length array folded to
+/// constant array as an extension`, `array size is negative` or `array is too large (N elements)`.
+///
+/// \param s The state (must not be NULL).
+/// \param loc Where: the name of the declaration, or what stands for it.
+/// \param fold What Sema_foldVariablyModified() returned: VM_FOLD_FOLDED, VM_FOLD_NEGATIVE or
+///   VM_FOLD_TOO_LARGE.
+/// \param bound The bound of an array that is too large (must not be NULL).
+void Sema_reportFold(Sema *s, SMLoc loc, VMFold fold, const ConstValue *bound);
+
+/// Fold a type that may not be variably modified and report what was made of it (Clang's
+/// tryToFixVariablyModifiedVarType()): see Sema_foldVariablyModified() and Sema_reportFold().
+///
+/// \param s The state (must not be NULL).
+/// \param loc Where the diagnostics go.
+/// \param type The type, replaced by the folded one (must not be NULL).
+/// \param failure The error if it is no constant; NULL for none.
+/// \return whether the type is not variably modified now.
+bool Sema_foldOrReport(Sema *s, SMLoc loc, QualType *type, const char *failure);
 
 #endif // SEMAEXPR_H

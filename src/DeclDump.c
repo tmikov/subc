@@ -158,6 +158,57 @@ static void appendLayout(Dump *d, const Decl *decl) {
   StringBuffer_appendSprintf(d->out_, " size=%" PRIu64 " align=%u", QualType_sizeOf(t), align);
 }
 
+/// Append the lines of what a variably modified type evaluates where the declaration that writes it
+/// is reached, in Clang's order: the bounds and the operands of `__typeof__`, from the outside in.
+/// What a typedef name stands for was evaluated at its own declaration, and what is in the operand
+/// of a `__typeof__` is evaluated with it.
+///
+/// \param d The dump.
+/// \param t The type as written.
+/// \param depth The levels of indentation.
+static void appendEvaluated(Dump *d, QualType t, unsigned depth) {
+  while (QualType_isVariablyModified(t)) {
+    const char *what = "bound";
+    const Expr *e = NULL;
+    bool last = false;
+    switch (QualType_typeKind(t)) {
+    case TY_TYPEOF:
+      what = "typeof";
+      e = Type_typeofOperand(t.type);
+      last = e != NULL;
+      t = TypeofType_underlying(t);
+      break;
+    case TY_ARRAY:
+      if (ArrayType_bound(t) == ARRAY_BOUND_VARIABLE)
+        e = ArrayType_sizeExpr(t);
+      t = ArrayType_elementAsWritten(t);
+      break;
+    case TY_POINTER:
+      t = PointerType_pointeeAsWritten(t);
+      break;
+    case TY_BLOCK_POINTER:
+      t = BlockPointerType_pointeeAsWritten(t);
+      break;
+    case TY_FUNCTION:
+      t = FunctionType_returnAsWritten(t);
+      break;
+    case TY_ATOMIC:
+      t = AtomicType_valueAsWritten(t);
+      break;
+    default:
+      return;
+    }
+    if (e) {
+      Dump_indent(d, depth);
+      StringBuffer_appendSprintf(d->out_, "%s ", what);
+      Expr_print(e, d->s_->types, false, d->out_);
+      StringBuffer_pushBack(d->out_, '\n');
+    }
+    if (last)
+      return;
+  }
+}
+
 void Dump_appendDecl(Dump *d, const Decl *decl, unsigned depth) {
   StringBuffer *out = d->out_;
   Dump_indent(d, depth);
@@ -194,8 +245,14 @@ void Dump_appendDecl(Dump *d, const Decl *decl, unsigned depth) {
     appendValue(d, decl);
   StringBuffer_pushBack(out, '\n');
 
+  const char *body =
+      decl->kind == DECL_FUNCTION && d->bodies_ ? BodyDump_find(d->bodies_, decl) : NULL;
   switch (decl->kind) {
+  case DECL_TYPEDEF:
+    appendEvaluated(d, t, depth + 1);
+    break;
   case DECL_VAR:
+    appendEvaluated(d, t, depth + 1);
     if (decl->u.var.init)
       Dump_appendInit(d, decl->u.var.init, depth + 1);
     break;
@@ -206,6 +263,8 @@ void Dump_appendDecl(Dump *d, const Decl *decl, unsigned depth) {
       StringBuffer_appendSprintf(out, "param %s", p->ident ? Decl_name(p) : "(unnamed)");
       Dump_appendType(d, p->type);
       StringBuffer_append(out, p->invalid ? " invalid\n" : "\n");
+      if (body)
+        appendEvaluated(d, p->u.param.writtenType, depth + 2);
     }
     // Declared with no parameters written (through a typedef of a function type, or with `()`
     // after a prototype): those of its type.
@@ -218,11 +277,8 @@ void Dump_appendDecl(Dump *d, const Decl *decl, unsigned depth) {
         StringBuffer_pushBack(out, '\n');
       }
     }
-    if (d->bodies_) {
-      const char *body = BodyDump_find(d->bodies_, decl);
-      if (body)
-        StringBuffer_append(out, body);
-    }
+    if (body)
+      StringBuffer_append(out, body);
     break;
   case DECL_TAG:
     if (decl->first->u.tag.definition != decl)

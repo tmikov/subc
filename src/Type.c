@@ -207,7 +207,8 @@ static const Type *makeArray(
   probe.u.array.boundOrigin = boundOrigin;
   probe.u.array.elemAlignLeftOut = elemAlignLeftOut;
   probe.variablyModified = bound == ARRAY_BOUND_VARIABLE || QualType_isVariablyModified(elem);
-  probe.variableArray = bound == ARRAY_BOUND_VARIABLE || QualType_isVariableArray(elem);
+  probe.variableArray = bound == ARRAY_BOUND_VARIABLE ||
+      (bound == ARRAY_BOUND_CONSTANT && QualType_isVariableArray(elem));
   probe.error = worseError(bound == ARRAY_BOUND_ERROR ? TYPE_ERROR_WRITTEN : TYPE_ERROR_NONE, elem);
 
   if (ArrayBound_hasOrigin(bound) && !boundOrigin) {
@@ -469,6 +470,7 @@ static const Type *makeFunction(
   probe.u.function.count = count;
   probe.u.function.variadic = variadic;
   probe.u.function.prototyped = prototyped;
+  probe.variablyModified = QualType_isVariablyModified(ret);
   probe.error = ret.type->error;
   // As in Clang, a function type without a prototype is known whatever it returns.
   if (!prototyped && probe.error > TYPE_ERROR_CONTAINED)
@@ -590,10 +592,13 @@ QualType TypeTable_withError(TypeTable *tt, QualType t, TypeError error) {
   return (QualType){TypeTable_insertUnique(tt, key, &probe), 0};
 }
 
-QualType TypeTable_typeofExpr(TypeTable *tt, QualType underlying, const char *text) {
+QualType
+TypeTable_typeofExpr(TypeTable *tt, QualType underlying, const char *text, struct Expr *operand) {
+  assert((!operand || QualType_isVariablyModified(underlying)) && "the operand is evaluated");
   Type *t = newType(tt, TY_TYPEOF);
   t->u.typeof_.underlying = underlying;
   t->u.typeof_.exprText = text;
+  t->u.typeof_.operand = operand;
   t->canon = QualType_canonical(underlying);
   t->error = underlying.type->error;
   return (QualType){t, 0};
@@ -680,7 +685,7 @@ static QualType withoutTypedefAlign(TypeTable *tt, QualType t) {
   if (t.type->kind == TY_TYPEDEF)
     bare = TypeTable_typedef(tt, t.type->u.typedef_.name, bare, 0);
   else if (t.type->kind == TY_TYPEOF && t.type->u.typeof_.exprText)
-    bare = TypeTable_typeofExpr(tt, bare, t.type->u.typeof_.exprText);
+    bare = TypeTable_typeofExpr(tt, bare, t.type->u.typeof_.exprText, t.type->u.typeof_.operand);
   else if (t.type->kind == TY_TYPEOF && t.type->u.typeof_.isErrorMark)
     bare = TypeTable_withError(tt, bare, t.type->error);
   else if (t.type->kind == TY_TYPEOF)
@@ -974,6 +979,15 @@ void TagType_setDecl(QualType t, struct Decl *decl) {
 QualType TypedefType_underlying(QualType t) {
   assert(t.type->kind == TY_TYPEDEF && "not a typedef");
   return t.type->u.typedef_.underlying;
+}
+
+struct Expr *Type_typeofOperand(const struct Type *t) {
+  return t->kind == TY_TYPEOF ? t->u.typeof_.operand : NULL;
+}
+
+QualType TypeofType_underlying(QualType t) {
+  assert(t.type->kind == TY_TYPEOF && "not a typeof");
+  return t.type->u.typeof_.underlying;
 }
 
 bool QualType_isNamed(QualType t) {

@@ -23,10 +23,10 @@ typedef struct Type {
   uint64_t size;
   /// The alignment in bytes, for the same types as \c size.
   unsigned align;
-  /// Of a pointer, array or atomic type, whether it is variably modified (see
+  /// Of a pointer, array, function or atomic type, whether it is variably modified (see
   /// QualType_isVariablyModified()); false for the others.
   bool variablyModified;
-  /// Of an array type, whether it is one of variable length, or of such arrays (see
+  /// Of an array type, whether it is one of variable length, or of constant length of such (see
   /// QualType_isVariableArray()); false for the others.
   bool variableArray;
   /// The error in it: TYPE_ERROR_WRITTEN for an ARRAY_BOUND_ERROR array, that of the mark for a
@@ -163,6 +163,8 @@ typedef struct Type {
       /// For `__typeof__` of an expression, the expression in its parentheses as Clang prints
       /// it; NULL for a type name.
       const char *exprText;
+      /// The expression, if its type is variably modified (see Type_typeofOperand()); else NULL.
+      struct Expr *operand;
       /// Whether it is no `__typeof__`, but a mark on the type, which it is printed as (see
       /// TypeTable_withError()); Type::error tells which.
       bool isErrorMark;

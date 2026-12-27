@@ -125,6 +125,7 @@ enum {
 
 struct Type;
 struct Decl;
+struct Expr;
 
 /// A type with its qualifiers, passed by value. Accessed only through the functions below.
 typedef struct QualType {
@@ -480,8 +481,11 @@ QualType TypeTable_typeof(TypeTable *tt, QualType underlying);
 /// \param underlying The type of the expression; its sugar and qualifiers are kept.
 /// \param text The expression as Clang prints it (see Expr_print()), in its parentheses (`(x)`),
 ///   NUL-terminated; it must outlive the table.
+/// \param operand The expression, if \p underlying is variably modified (see
+///   Type_typeofOperand()), which must live as long as the type; else NULL.
 /// \return the typeof type, unqualified.
-QualType TypeTable_typeofExpr(TypeTable *tt, QualType underlying, const char *text);
+QualType
+TypeTable_typeofExpr(TypeTable *tt, QualType underlying, const char *text, struct Expr *operand);
 
 /// Combine the `aligned` attributes of one structure or union definition, or of one typedef,
 /// as the target's reference compiler does: call it for each attribute in the order given
@@ -900,14 +904,16 @@ QualType TypeTable_usualArithmetic(TypeTable *tt, QualType a, QualType b);
 bool QualType_isTooLarge(QualType t);
 
 /// \param t A type.
-/// \return whether it is variably modified: a variable length array, or a pointer to, an array of
-///   or the atomic type of a variably modified type. Known when the type is made: however long
-///   the chain of pointers and arrays, the question costs the same.
+/// \return whether it is variably modified (C11 6.7.6p3): a variable length array, or a pointer to,
+///   an array of, a function that returns or the atomic type of a variably modified type. Known
+///   when the type is made: however long the chain of pointers and arrays, the question costs the
+///   same.
 bool QualType_isVariablyModified(QualType t);
 
 /// \param t A type.
-/// \return whether it is an array of variable length, or an array of such arrays (C11 6.7.6.2p4).
-///   Known when the type is made, as QualType_isVariablyModified() is.
+/// \return whether it is an array of variable length, or an array of constant length of such arrays
+///   (C11 6.7.6.2p4); not one whose bound is unknown (`int[][n]`) or has an error. Known when the
+///   type is made, as QualType_isVariablyModified() is.
 bool QualType_isVariableArray(QualType t);
 
 /// \param t A type.
@@ -1085,6 +1091,20 @@ void TagType_setDecl(QualType t, struct Decl *decl);
 ///   qualifiers kept, without the qualifiers of \p t itself.
 QualType TypedefType_underlying(QualType t);
 
+/// \param t A type whose type object is a `__typeof__` (QualType_typeKind() is TY_TYPEOF).
+/// \return the type it stands for, its sugar and qualifiers kept, without the qualifiers of \p t
+///   itself.
+QualType TypeofType_underlying(QualType t);
+
+/// The operand of a `__typeof__` of an expression whose type is variably modified: as that of
+/// `sizeof`, it is evaluated, each time the declaration or type name that has the `__typeof__` is
+/// reached (`__typeof__(*(i++, q)) x;` with `int (*q)[n]` increments `i`). The operand of any other
+/// is not evaluated, and no type has it.
+///
+/// \param t A type, not what sugar stands for (QualType::type).
+/// \return the expression, in its parentheses, in the compilation's arena; NULL for any other type.
+struct Expr *Type_typeofOperand(const struct Type *t);
+
 /// \param t A type.
 /// \return whether it is written as a typedef name or a `__typeof__`, and not as what it stands
 /// for.
@@ -1261,5 +1281,15 @@ bool QualType_printTypeName(QualType t, TagNameTest isNamed, StringBuffer *out);
 /// \param t A type.
 /// \param out Receives the text (initialized, must not be NULL).
 void QualType_printQuoted(QualType t, StringBuffer *out);
+
+/// Append the type of a parameter written as an array, quoted as QualType_printQuoted() does, with
+/// what is written in its brackets: `'int[const static 3]'` for `int a[static const 3]`. Of an
+/// array of unknown bound Clang leaves that out: `'int[]'` for `int a[const]`.
+///
+/// \param t A type whose canonical type is an array type.
+/// \param quals The qualifiers (QUAL_*) in the brackets.
+/// \param isStatic Whether `static` is in the brackets.
+/// \param out Receives the text (initialized, must not be NULL).
+void QualType_printQuotedParam(QualType t, unsigned quals, bool isStatic, StringBuffer *out);
 
 #endif // TYPE_H

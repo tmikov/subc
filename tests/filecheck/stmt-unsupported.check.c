@@ -67,19 +67,6 @@ void a30(void) { if (i) __attribute__((unused)) j = 2; else 1 = 2; 3 = 4; }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:25: error: attributes on a statement are not supported yet{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:63: error: expression is not assignable{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:70: error: expression is not assignable{{$}}
-void a31(void) { int a[i], b = zz; 1 = 2; }
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:22: error: variable length arrays are not supported yet{{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:32: error: use of undeclared identifier 'zz'{{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:38: error: expression is not assignable{{$}}
-void a32(void) { typedef int A[i]; int (*p)[i]; 1 = 2; }
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:30: error: variable length arrays are not supported yet{{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:42: error: variable length arrays are not supported yet{{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:51: error: expression is not assignable{{$}}
-void a33(void) { int a[i / 0]; a[zz]; int b[(int)sizeof(int[j / 0])]; 1 = 2; }
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:22: error: variable length arrays are not supported yet{{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:34: error: use of undeclared identifier 'zz'{{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:43: error: variable length arrays are not supported yet{{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-4]]:73: error: expression is not assignable{{$}}
 int kr(a) int a; { 1 = 2; }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:8: error: K&R-style function definitions are not supported yet{{$}}
 // CHECK-NEXT: {{^}}END{{$}}

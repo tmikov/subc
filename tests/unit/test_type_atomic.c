@@ -639,12 +639,12 @@ static void testPrint(void) {
       "'void (_Atomic(T), T)' (aka 'void (_Atomic(T), int)')");
 
   // `__typeof__`.
-  QualType typeofX = TypeTable_typeofExpr(tt, a, "(x)");
+  QualType typeofX = TypeTable_typeofExpr(tt, a, "(x)", NULL);
   expectQuoted(ptr(&f, typeofX), "'typeof (x) *' (aka '_Atomic(int) *')");
   expectQuoted(ptr(&f, constOf(typeofX)), "'const typeof (x) *' (aka 'const _Atomic(int) *')");
   expectQuoted(ptr(&f, TypeTable_typeof(tt, a)), "'typeof(_Atomic(int)) *' (aka '_Atomic(int) *')");
   expectQuoted(
-      ptr(&f, atomic(&f, TypeTable_typeofExpr(tt, intT, "(1)"))), "'_Atomic(typeof (1)) *'");
+      ptr(&f, atomic(&f, TypeTable_typeofExpr(tt, intT, "(1)", NULL))), "'_Atomic(typeof (1)) *'");
 
   // Other built-in types.
   expectQuoted(
@@ -656,7 +656,7 @@ static void testPrint(void) {
   // Type names of C: a tag is found inside, and `__typeof__` looked through.
   expectTypeName(constOf(at), "const _Atomic(T)", true);
   expectTypeName(ptr(&f, atomic(&f, anon)), "_Atomic(struct (unnamed)) *", false);
-  expectTypeName(atomic(&f, TypeTable_typeofExpr(tt, t, "(1)")), "_Atomic(T)", true);
+  expectTypeName(atomic(&f, TypeTable_typeofExpr(tt, t, "(1)", NULL)), "_Atomic(T)", true);
   SemaFixture_done(&f);
 }
 

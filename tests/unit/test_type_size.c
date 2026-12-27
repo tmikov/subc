@@ -128,7 +128,8 @@ static void testDeclaredQualified(SemaFixture *f, unsigned align) {
   TEST_ASSERT(SemaFixture_spelled(vu, "volatile U8"), "the spelling of volatile U8");
   QualType vv = TypeTable_declaredQualified(tt, TypeTable_typeof(tt, t), QUAL_VOLATILE);
   TEST_ASSERT(hasLayout(vv, 8, align), "volatile typeof(T8)");
-  QualType ve = TypeTable_declaredQualified(tt, TypeTable_typeofExpr(tt, t, "(x)"), QUAL_VOLATILE);
+  QualType ve =
+      TypeTable_declaredQualified(tt, TypeTable_typeofExpr(tt, t, "(x)", NULL), QUAL_VOLATILE);
   TEST_ASSERT(hasLayout(ve, 8, align), "volatile typeof (x)");
   TEST_ASSERT(SemaFixture_spelled(ve, "volatile typeof (x)"), "the spelling of typeof (x)");
   TEST_ASSERT(hasLayout(TypeTable_declaredQualified(tt, t, QUAL_CONST), 8, 8), "const T8");

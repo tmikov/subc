@@ -343,7 +343,9 @@ typedef struct Decl {
       /// `int a[const static 4]`.
       QualType writtenType;
       /// The expression of the bound of an array as written, in the compilation's arena, or
-      /// NULL.
+      /// NULL. If it is not constant it is evaluated at each entry to the function, though the
+      /// parameter is a pointer (C11 6.9.1p10), and so is every other bound of \c writtenType:
+      /// that of `int a[i++]` increments `i`. A function that is only declared evaluates none.
       struct Expr *bound;
       /// Whether `static` is written in the brackets of an array.
       bool bracketStatic;

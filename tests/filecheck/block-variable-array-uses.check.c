@@ -1,0 +1,124 @@
+// RUN: { ! %subc --target=x86_64-linux-gnu -fsyntax-only -pedantic -ferror-limit=0 -Xsubc-parse-bodies %s 2>&1 && echo END; } | grep -E '^END|^[^ ]+: (error|warning|note): ' | %filecheck %s
+
+// Arrays of variable length in the expressions and declarations of blocks: `sizeof`, casts,
+// compound literals, `__typeof__`, `_Generic`, conversions of pointers to them, calls. The
+// expectations are what Clang 18 says, but for its warning that such an array has no size
+// (`q - q`).
+// clang-format off
+int i, j, k; unsigned u; long l; _Bool b; char c; double d; float fl; int *p; void *vp; char *cp;
+const int ci = 1; volatile int vi; _Atomic int ai; int arr[3]; struct S { int a, b; } s, s2, *ps;
+union U { int a; double d; } un; struct I; extern struct I inc; struct I *pi; enum E { EA, EB, EC
+= 5 } e; _Complex double cd; int f0(void); int f1(int); void fv(void); struct S fs(void); int
+(*fp)(int); __attribute__((noreturn)) void die(void);
+void u01(int n) { int v[n]; i = sizeof v; }
+void u02(int n) { int v[n]; (void)(sizeof v); }
+void u03(int n) { (void)(sizeof(int[n])); }
+void u04(int n) { (void)(sizeof(int[n++])); }
+void u05(int n) { (void)(sizeof(int (*)[n++])); }
+void u06(void) { const int cn = 3; (void)(sizeof(int[cn])); }
+void u07(int n, int m) { (void)(sizeof(int[n][m])); }
+void u08(int n) { int v[n]; (void)(sizeof v[n++]); }
+// CHECK: {{^}}{{.*}}:[[@LINE-1]]:43: warning: expression with side effects has no effect in an unevaluated context{{$}}
+void u09(int n) { int v[n]; (void)(sizeof(v[0])); }
+void u10(int n) { int v[n]; static int x = sizeof v; }
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:44: error: initializer element is not a compile-time constant{{$}}
+void u11(void) { const int cn = 3; static int x = sizeof(int[cn]); }
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:51: error: initializer element is not a compile-time constant{{$}}
+void u12(int n) { static int x = sizeof(int[n]); }
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:34: error: initializer element is not a compile-time constant{{$}}
+void u13(void) { const int cn = 3; _Static_assert(sizeof(int[cn]) == 12, ""); }
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:51: error: static assertion expression is not an integral constant expression{{$}}
+void u14(int n) { int v[n]; enum { Z = sizeof v }; }
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:40: error: expression is not an integer constant expression{{$}}
+void u15(void) { const int cn = 3; enum { Z = sizeof(int[cn]) }; }
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:47: error: expression is not an integer constant expression{{$}}
+void u16(int n) { int x[sizeof(int[n])]; }
+void u17(int n) { (void)(_Alignof(int[n])); }
+void u18(int n) { int v[n]; (void)(_Alignof(v)); }
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:36: warning: '_Alignof' applied to an expression is a GNU extension{{$}}
+void u19(int n) { _Alignas(int[n]) int x; }
+void u20(int n) { __builtin_offsetof(int[n], [1]); }
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:46: error: expected identifier{{$}}
+void u21(int n) { int v[n]; struct { int a : sizeof v; } x; }
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:46: error: expression is not an integer constant expression{{$}}
+void u22(int n) { (void)((int (*)[n])p); }
+void u23(int n) { int (*q)[n] = (int (*)[n])p; }
+void u24(int n) { int (*q)[n] = p; }
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:25: warning: incompatible pointer types initializing 'int (*)[n]' with an expression of type 'int *'{{$}}
+void u25(int n) { int v[n]; int (*q)[n] = &v; }
+void u26(int n, int m) { int v[n]; int (*q)[m] = &v; }
+void u27(int n) { int v[n]; int (*q)[3] = &v; }
+void u28(int n) { int (*q)[n] = &arr; }
+void u29(void) { const int cn = 3; int (*q)[cn] = &arr; }
+void u30(void) { const int cn = 3; int (*q)[4] = (int (*)[cn])p; }
+void u31(int n) { (int[n]){ 1 }; }
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:19: error: variable-sized object may not be initialized{{$}}
+void u32(int n) { (void)((int[n]){ }); }
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:34: warning: use of an empty initializer is a C23 extension{{$}}
+void u33(void) { const int cn = 3; (void)((int[cn]){ 1 }); }
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:43: warning: variable length array folded to constant array as an extension{{$}}
+void u34(int n) { (void)((int (*)[n]){ p }); }
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:40: warning: incompatible pointer types initializing 'int (*)[n]' with an expression of type 'int *'{{$}}
+void u35(void) { const int cn = 3; i = (int[cn]){ 1 }[0]; }
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:40: warning: variable length array folded to constant array as an extension{{$}}
+void u36(int n) { (int[n])p; }
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:19: error: used type 'int[n]' where arithmetic or pointer type is required{{$}}
+void u37(int n) { int v[n]; (int[n])v; }
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:29: error: used type 'int[n]' where arithmetic or pointer type is required{{$}}
+void u38(int n) { int v[n]; v = 0; }
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:31: error: array type 'int[n]' is not assignable{{$}}
+void u39(int n) { int v[n]; v++; }
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:30: error: cannot increment value of type 'int[n]'{{$}}
+void u40(int n) { int v[n]; (void)(&v); }
+void u41(int n) { int v[n]; *v = 1; }
+void u42(int n) { int v[n]; v[0] = 1; }
+void u43(int n) { int v[n]; v[5] = 1; }
+void u44(int n) { int v[n]; int *q = v; q = v + 1; }
+void u45(int n) { int v[n]; int (*q)[n] = &v; q++; }
+void u46(int n) { int (*q)[n]; i = q - q; }
+void u47(int n) { int (*q)[n]; (void)(sizeof *q); }
+void u48(int n) { typedef int T[n]; T x; n++; T y; (void)(sizeof(T)); }
+void u49(int n) { typedef int T[n]; (void)(sizeof(T)); }
+void u50(int n) { int v[n]; typedef int (*T)[n]; T x = &v; }
+void u51(void) { const int cn = 3; typedef int T[cn]; _Static_assert(sizeof(T) == 12, ""); }
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:70: error: static assertion expression is not an integral constant expression{{$}}
+void u52(int n) { typedef int T[n]; { typedef int T[n]; } }
+void u53(int n) { typedef int T[n]; typedef int T[n]; }
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:49: error: redefinition of typedef for variably-modified type 'int[n]'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:31: note: previous definition is here{{$}}
+void u54(void) { const int cn = 3; typedef int T[cn]; typedef int T[3]; }
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:67: error: typedef redefinition with different types ('int[3]' vs 'int[cn]'){{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:48: note: previous definition is here{{$}}
+void u55(int n) { int x[n], *y = x, (*z)[n] = &x; }
+void u56(int n) { int v[n]; (void)(_Generic(v, int *: 1)); }
+void u57(int n) { int v[n]; _Generic(v, int[n]: 1, default: 2); }
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:41: error: type 'int[n]' in generic association is a variably modified type{{$}}
+void u58(int n) { int v[n]; _Generic(&v, int (*)[n]: 1, default: 2); }
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:42: error: type 'int (*)[n]' in generic association is a variably modified type{{$}}
+void u59(int n) { int v[n]; (void)(_Generic(&v, int (*)[3]: 1, default: 2)); }
+void u60(int n) { (void)(__builtin_types_compatible_p(int[n], int[3])); }
+void u61(int n) { int v[n]; (void)(__builtin_choose_expr(1, v, 0)); }
+void u62(int n) { int v[n]; __typeof__(v) x; }
+void u63(int n) { int v[n]; static __typeof__(v) x; }
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:50: error: variable length array declaration cannot have 'static' storage duration{{$}}
+void u64(int n) { __typeof__(int[n]) x; }
+void u65(int n) { int v[n]; __typeof__(&v) x = &v; }
+void u66(int n) { int v[n]; __typeof__(sizeof v) x; }
+void u67(int n) { int v[n]; __typeof__(v) *x; }
+void u68(int n) { int v[n]; return (void)v; }
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:29: warning: void function 'u68' should not return void expression{{$}}
+void u69(int n) { (void)sizeof(int[n = 2]); }
+void u70(int n) { __builtin_va_list ap; __builtin_va_arg(ap, int[n]); }
+void u71(int n) { __builtin_va_list ap; __builtin_va_arg(ap, int (*)[n]); }
+void u72(int n) { int v[n]; extern int g72(int [n]); g72(v); }
+void u73(int n) { int v[n]; extern int g73(int [*]); g73(v); }
+void u74(int n) { int v[n]; extern int g74(int, int (*)[*]); g74(1, &v); }
+void u75(int n, int m) { int (*q)[n][m]; (*q)[1][1] = 2; }
+void u76(int n, int m) { int x[n][m]; x[1][2] = 3; (void)(sizeof x[1]); }
+void u77(int n) { int v[n]; (void)(i ? v : p); }
+void u78(int n, int m) { int v[n]; (void)(i ? &v : (int (*)[m])p); }
+void u79(int n) { int v[n]; (void)(i ? &v : (int (*)[3])p); }
+void u80(int n) { struct { int a[n]; } x; }
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:32: error: fields must have a constant size: 'variable length array in structure' extension will never be supported{{$}}
+void u81(int n) { while (sizeof(int[n])) { } }
+// CHECK-NEXT: {{^}}END{{$}}

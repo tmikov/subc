@@ -550,7 +550,7 @@ static COMPILER_NEVER_INLINE Expr *parseTraitOfTypeName(Parser *p, Keyword spell
   Expr *e = NULL;
   if (result == TYPE_NAME_VALID && !p->cutOff_)
     e = Sema_actOnTraitType(p->sema_, spelling, loc, type, p->prevEnd_);
-  bool runs = e && spelling == KW_sizeof && Sema_isVariablyModified(type);
+  bool runs = e && spelling == KW_sizeof && QualType_isVariablyModified(type);
   Sema_finishOperand(p->sema_, mark, runs ? OPERAND_RUN : OPERAND_RUN_AROUND);
   if (p->cutOff_)
     return NULL;

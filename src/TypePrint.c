@@ -40,6 +40,9 @@ typedef struct Printer {
   TagNameTest isNamed;
   /// Set, with \c isNamed, when the type has a tag that cannot be named: the text is no C.
   bool unnamed;
+  /// What to print in the brackets of the next array, before its bound: qualifiers and `static`,
+  /// each with a space after it; NULL for nothing.
+  const char *inBrackets;
 } Printer;
 
 /// \param p The printer.
@@ -225,18 +228,20 @@ static void printParams(Printer *p, const Type *f, StringBuffer *decl) {
 ///
 /// \param p The printer.
 /// \param a An array type whose bound is neither constant nor unknown.
+/// \param before What is written before the bound (see Printer::inBrackets), not NULL.
 /// \param decl Receives the text.
-static void printVariableBound(const Printer *p, const Type *a, StringBuffer *decl) {
+static void
+printVariableBound(const Printer *p, const Type *a, const char *before, StringBuffer *decl) {
   const TypeTable *tt = a->u.array.table;
   if (a->u.array.bound == ARRAY_BOUND_ERROR && !a->u.array.sizeExpr) {
     StringBuffer_append(decl, "[]");
     return;
   }
   if (p->isNamed || !a->u.array.sizeExpr || !tt->sizeExprPrinter_) {
-    StringBuffer_append(decl, "[*]");
+    StringBuffer_appendSprintf(decl, "[%s*]", before);
     return;
   }
-  StringBuffer_pushBack(decl, '[');
+  StringBuffer_appendSprintf(decl, "[%s", before);
   tt->sizeExprPrinter_(a->u.array.sizeExpr, tt->sizeExprPrinterCtx_, decl);
   StringBuffer_pushBack(decl, ']');
 }
@@ -283,12 +288,14 @@ static void printType(Printer *p, QualType t, StringBuffer *decl, StringBuffer *
     }
     case TY_ARRAY: {
       const Type *a = t.type;
+      const char *before = p->inBrackets ? p->inBrackets : "";
+      p->inBrackets = NULL;
       if (a->u.array.bound == ARRAY_BOUND_CONSTANT)
-        StringBuffer_appendSprintf(decl, "[%llu]", (unsigned long long)a->u.array.size);
+        StringBuffer_appendSprintf(decl, "[%s%llu]", before, (unsigned long long)a->u.array.size);
       else if (a->u.array.bound == ARRAY_BOUND_UNKNOWN)
         StringBuffer_append(decl, "[]");
       else
-        printVariableBound(p, a, decl);
+        printVariableBound(p, a, before, decl);
       // A qualifier of an array type (from a typedef) belongs to the element.
       t = (QualType){a->u.array.elem.type, a->u.array.elem.quals | t.quals};
       continue;
@@ -366,13 +373,18 @@ bool QualType_printTypeName(QualType t, TagNameTest isNamed, StringBuffer *out) 
   return !p.unnamed;
 }
 
-void QualType_printQuoted(QualType t, StringBuffer *out) {
+/// Append \p t to \p out in single quotes, and what it stands for after "aka".
+///
+/// \param t The type.
+/// \param inBrackets See Printer::inBrackets.
+/// \param out Receives the text.
+static void printQuoted(QualType t, const char *inBrackets, StringBuffer *out) {
   StringBuffer plain, desugared;
   StringBuffer_init(&plain);
   StringBuffer_init(&desugared);
-  Printer p = {.desugar = false};
+  Printer p = {.desugar = false, .inBrackets = inBrackets};
   printWith(&p, t, &plain);
-  Printer d = {.desugar = true};
+  Printer d = {.desugar = true, .inBrackets = inBrackets};
   printWith(&d, t, &desugared);
   StringBuffer_pushBack(out, '\'');
   StringBuffer_appendStringBuffer(out, &plain);
@@ -384,4 +396,22 @@ void QualType_printQuoted(QualType t, StringBuffer *out) {
   }
   StringBuffer_done(&plain);
   StringBuffer_done(&desugared);
+}
+
+void QualType_printQuoted(QualType t, StringBuffer *out) {
+  printQuoted(t, NULL, out);
+}
+
+void QualType_printQuotedParam(QualType t, unsigned quals, bool isStatic, StringBuffer *out) {
+  assert(QualType_kind(t) == TY_ARRAY && "only an array has brackets");
+  StringBuffer inBrackets;
+  StringBuffer_init(&inBrackets);
+  if (quals) {
+    printQuals(quals, &inBrackets);
+    StringBuffer_pushBack(&inBrackets, ' ');
+  }
+  if (isStatic)
+    StringBuffer_append(&inBrackets, "static ");
+  printQuoted(t, inBrackets.data, out);
+  StringBuffer_done(&inBrackets);
 }

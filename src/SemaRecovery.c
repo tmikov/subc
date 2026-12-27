@@ -211,6 +211,9 @@ bool Sema_writtenTypeHasError(QualType t) {
     case TY_BLOCK_POINTER:
       t = BlockPointerType_pointee(t);
       break;
+    case TY_FUNCTION:
+      t = FunctionType_return(t);
+      break;
     case TY_ATOMIC:
       t = AtomicType_value(t);
       break;

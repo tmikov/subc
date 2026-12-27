@@ -371,8 +371,8 @@ void Sema_mergeAttrs(Sema *s, Decl *d, const Decl *old) {
   }
 }
 
-/// Redeclare a typedef name (Clang's MergeTypedefNameDecl): C11 allows it with the same type. The
-/// new one keeps the earlier one's `aligned` if it is larger than its own.
+/// Redeclare a typedef name (Clang's MergeTypedefNameDecl): C11 allows it with the same type, not
+/// variably modified. The new one keeps the earlier one's `aligned` if it is larger than its own.
 ///
 /// \param s The state.
 /// \param d The new typedef.
@@ -386,6 +386,14 @@ static void redeclareTypedef(Sema *s, Decl *d, Decl *old) {
   QualType newType = TypedefType_underlying(d->type);
   // Types with an error in it are not compared: the latest one counts.
   bool typeHasError = QualType_hasError(oldType) || QualType_hasError(newType);
+  if (!typeHasError && QualType_isVariablyModified(newType)) {
+    // C11 6.7p3.
+    Sema_error(
+        s, d->nameRange.start, "redefinition of typedef for variably-modified type %T", newType);
+    Sema_noteEarlierDecl(s, old, true);
+    Sema_keepConflicting(s, d);
+    return;
+  }
   if (!typeHasError && !QualType_isSame(oldType, newType)) {
     Sema_error(
         s,

@@ -128,60 +128,13 @@ static void checkFunctionSpecifiers(Sema *s, DeclSpec *ds, Declarator *d) {
   alignAsNotAllowed(s, ds, "'_Alignas' attribute only applies to variables and fields");
 }
 
-/// Report how a variably modified type was folded, at a declaration's name: the warning `variable
-/// length array folded to constant array as an extension`, `array size is negative` or `array is
-/// too large (N elements)`.
-///
-/// \param s The state.
-/// \param loc The name.
-/// \param fold What Sema_foldVariablyModified() returned: one of those three.
-/// \param bound The bound of an array that is too large.
-static void reportFold(Sema *s, SMLoc loc, VMFold fold, const ConstValue *bound) {
-  if (fold == VM_FOLD_FOLDED) {
-    SourceMgr_reportWarning(
-        s->sm,
-        loc,
-        WARN_VLA_FOLDED,
-        "variable length array folded to constant array as an extension");
-  } else if (fold == VM_FOLD_NEGATIVE) {
-    SourceMgr_reportError(s->sm, loc, "array size is negative");
-  } else {
-    assert(fold == VM_FOLD_TOO_LARGE && "a bound with a value");
-    StringBuffer sb;
-    StringBuffer_init(&sb);
-    ConstValue_format(s->types, bound, &sb);
-    SourceMgr_reportError(s->sm, loc, "array is too large (%s elements)", sb.data);
-    StringBuffer_done(&sb);
-  }
-}
-
-/// Fold the type of an object with an initializer if it is a variable length array, before most
-/// checks and also of an invalid declaration, as Clang's ActOnVariableDeclarator() does (see
-/// reportFold()); one that has no constant size, or that depends on an error, is left alone.
-///
-/// \param s The state.
-/// \param d The declarator.
-/// \param type Its type, replaced by the folded one.
-static void foldInitializedArray(Sema *s, const Declarator *d, QualType *type) {
-  if (!d->hasInitializer || !Sema_isVariableLengthArray(*type))
-    return;
-  QualType fixed;
-  ConstValue bound;
-  VMFold fold = Sema_foldVariablyModified(s, *type, &fixed, &bound);
-  if (fold == VM_FOLD_NOT_CONSTANT)
-    return;
-  reportFold(s, d->nameRange.start, fold, &bound);
-  if (fold == VM_FOLD_FOLDED)
-    *type = fixed;
-}
-
 /// The checks of Clang's ActOnVariableDeclarator() on the specifiers of an object: `_Noreturn`; at
 /// file scope `auto` or `register` (C11 6.9p2: `illegal storage class on file-scoped variable` at
-/// the name, the declaration invalid); the type of one with an initializer (see
-/// foldInitializedArray()); `inline`; in a block `_Thread_local` without `static` or `extern` (C11
-/// 6.7.1p3: `'_Thread_local' variables must have global storage` at it, dropped) and an object with
-/// static storage duration in an inline function (see Sema_warnStaticInInline()); `_Alignas` with
-/// `register`.
+/// the name, the declaration invalid); the type of one with an initializer, an array of variable
+/// length, is folded if it can be, also if the declaration is invalid; `inline`; in a block
+/// `_Thread_local` without `static` or `extern` (C11 6.7.1p3: `'_Thread_local' variables must have
+/// global storage` at it, dropped) and an object with static storage duration in an inline function
+/// (see Sema_warnStaticInInline()); `_Alignas` with `register`.
 ///
 /// \param s The state.
 /// \param ds The specifiers.
@@ -195,7 +148,8 @@ static void checkVarSpecifiers(Sema *s, DeclSpec *ds, Declarator *d, QualType *t
         s->sm, d->nameRange.start, "illegal storage class on file-scoped variable");
     d->invalid = true;
   }
-  foldInitializedArray(s, d, type);
+  if (d->hasInitializer && QualType_isVariableArray(*type))
+    Sema_foldOrReport(s, d->nameRange.start, type, NULL);
   inlineNonFunction(s, ds);
   if (!fileScope && ds->threadLocal && ds->storageClass != SC_STATIC &&
       ds->storageClass != SC_EXTERN) {
@@ -216,36 +170,41 @@ static void checkVarSpecifiers(Sema *s, DeclSpec *ds, Declarator *d, QualType *t
 // ---------------------------------------------------------------------------------------------
 // Declarators
 
-/// Clang's error about a variably modified type that has no constant size where a declaration
-/// cannot have one.
-///
-/// \param vla Whether it is a variable length array itself.
-/// \param fileScope Whether the declaration is at file scope.
-/// \param isStatic Whether it is `static`, in a block; `extern` if neither.
-/// \return the text.
-static const char *variablyModifiedError(bool vla, bool fileScope, bool isStatic) {
-  if (fileScope)
-    return vla ? "variable length array declaration not allowed at file scope"
-               : "variably modified type declaration not allowed at file scope";
-  if (!vla)
-    return "variably modified type declaration cannot have 'extern' linkage";
-  return isStatic ? "variable length array declaration cannot have 'static' storage duration"
-                  : "variable length array declaration cannot have 'extern' linkage";
+/// \param s The state.
+/// \param ds The specifiers of an object declared in the current scope, as the checks left them.
+/// \return how long it lives (C11 6.2.4).
+static StorageDuration durationOf(const Sema *s, const DeclSpec *ds) {
+  if (ds->threadLocal)
+    return STORAGE_THREAD;
+  if (Sema_atFileScope(s) || ds->storageClass == SC_STATIC || ds->storageClass == SC_EXTERN)
+    return STORAGE_STATIC;
+  return STORAGE_AUTOMATIC;
 }
 
-/// Check the variably modified type of a declaration, as Clang does: one that cannot have one, at
-/// file scope or with linkage, or a variable length array with static storage duration (C11
-/// 6.7.6.2p2), is folded (see Sema_actOnDeclarator()), which is reported at the declaration's name.
-/// The others are not supported yet.
+/// Decide what a declaration makes of a variably modified type (C11 6.7.6.2p2, 6.7.8p2), as Clang
+/// does:
+/// - a function that returns one is an error;
+/// - an automatic object, a typedef name of a block and a `static` pointer of a block have it as it
+///   is, also if every bound could be folded;
+/// - an object with linkage, an array of variable length that lives as long as the program or a
+///   thread, and a typedef name of the file scope are folded (see Sema_foldVariablyModified()),
+///   which is reported at the name, or are an error there, by whether the type is such an array
+///   itself.
+///
+/// (Clang folds that of an object with an initializer earlier, see checkVarSpecifiers().)
 ///
 /// \param s The state.
 /// \param kind The kind of the declaration.
-/// \param sc Its storage class (SC_*).
+/// \param ds Its specifiers, as the checks of its kind left them.
 /// \param d Its declarator, named.
 /// \param type Its type, replaced by the folded one.
 /// \return false if the declaration is invalid.
-static bool
-checkVariablyModified(Sema *s, DeclKind kind, unsigned sc, const Declarator *d, QualType *type) {
+static bool checkVariablyModified(
+    Sema *s,
+    DeclKind kind,
+    const DeclSpec *ds,
+    const Declarator *d,
+    QualType *type) {
   SMLoc loc = d->nameRange.start;
   if (kind == DECL_FUNCTION) {
     if (!QualType_isVariablyModified(FunctionType_return(*type)))
@@ -256,25 +215,27 @@ checkVariablyModified(Sema *s, DeclKind kind, unsigned sc, const Declarator *d, 
   if (!QualType_isVariablyModified(*type))
     return true;
   bool fileScope = Sema_atFileScope(s);
-  bool vla = Sema_isVariableLengthArray(*type);
-  if (!fileScope && (kind == DECL_TYPEDEF || (sc != SC_EXTERN && !(vla && sc == SC_STATIC)))) {
-    SourceMgr_reportError(s->sm, loc, "variable length arrays are not supported yet");
-    return false;
-  }
+  bool vla = QualType_isVariableArray(*type);
+  bool linkage = fileScope || (kind == DECL_VAR && ds->storageClass == SC_EXTERN);
+  if (!linkage && (kind == DECL_TYPEDEF || !vla || durationOf(s, ds) == STORAGE_AUTOMATIC))
+    return true;
   QualType fixed;
   ConstValue bound;
   VMFold fold = Sema_foldVariablyModified(s, *type, &fixed, &bound);
-  if (fold == VM_FOLD_NONE)
-    return true;
   if (fold == VM_FOLD_FOLDED) {
-    reportFold(s, loc, fold, &bound);
+    Sema_reportFold(s, loc, fold, &bound);
     *type = fixed;
     return true;
   }
-  if (kind == DECL_TYPEDEF && (fold == VM_FOLD_NEGATIVE || (!vla && fold == VM_FOLD_TOO_LARGE)))
-    reportFold(s, loc, fold, &bound);
-  else
-    SourceMgr_reportError(s->sm, loc, "%s", variablyModifiedError(vla, fileScope, sc == SC_STATIC));
+  if (kind == DECL_TYPEDEF && (fold == VM_FOLD_NEGATIVE || (!vla && fold == VM_FOLD_TOO_LARGE))) {
+    Sema_reportFold(s, loc, fold, &bound);
+    return false;
+  }
+  const char *what = vla ? "variable length array" : "variably modified type";
+  const char *why = fileScope         ? "not allowed at file scope"
+      : ds->storageClass == SC_EXTERN ? "cannot have 'extern' linkage"
+                                      : "cannot have 'static' storage duration";
+  SourceMgr_reportError(s->sm, loc, "%s declaration %s", what, why);
   return false;
 }
 
@@ -282,17 +243,6 @@ checkVariablyModified(Sema *s, DeclKind kind, unsigned sc, const Declarator *d, 
 /// \return whether it is `main`.
 static bool isMain(const Ident *id) {
   return StringRef_equals(id->name->str, StringRef_fromCString("main"));
-}
-
-/// \param s The state.
-/// \param ds The specifiers of an object declared in the current scope, as the checks left them.
-/// \return how long it lives (C11 6.2.4).
-static StorageDuration durationOf(const Sema *s, const DeclSpec *ds) {
-  if (ds->threadLocal)
-    return STORAGE_THREAD;
-  if (Sema_atFileScope(s) || ds->storageClass == SC_STATIC || ds->storageClass == SC_EXTERN)
-    return STORAGE_STATIC;
-  return STORAGE_AUTOMATIC;
 }
 
 /// \param fn A function derivation.
@@ -394,7 +344,7 @@ Sema_actOnDeclarator(Sema *s, const DeclSpec *spec, Declarator *d, DefKind def, 
   if (valid && kind == DECL_VAR)
     Sema_checkAlignasUnderalignment(s, &attrs, type);
   // Clang checks the type of a typedef even if the declarator is invalid.
-  if ((valid || kind == DECL_TYPEDEF) && !checkVariablyModified(s, kind, ds.storageClass, d, &type))
+  if ((valid || kind == DECL_TYPEDEF) && !checkVariablyModified(s, kind, &ds, d, &type))
     valid = false;
   if (valid && kind == DECL_VAR && ds.storageClass != SC_EXTERN && Sema_isVoidObject(type)) {
     reportIncompleteVar(s, d, type);

@@ -1,8 +1,8 @@
 /// \file test_body_expr.c
 /// Unit tests of the expressions of function bodies: the warnings that wait for the closing brace
 /// (a queue empty after each body, however it ends, reported under the limits and the warning
-/// states of that time, of any length), where a reference is a use, and the objects of compound
-/// literals.
+/// states of that time, of any length), where a reference is a use, the objects of compound
+/// literals, and the expressions of variably modified types, which outlive the body.
 ///
 /// The expectations are Clang 18's.
 
@@ -335,6 +335,90 @@ static void testCompoundLiterals(void) {
   TEST_PASS();
 }
 
+// ---------------------------------------------------------------------------------------------
+// Types that outlive a body
+
+/// The types of the first declaration of each declaration statement of a body.
+typedef struct KeptTypes {
+  /// The types.
+  QualType types[8];
+  /// The number of \c types.
+  size_t count;
+} KeptTypes;
+
+/// A ParserBodyObserver that fills a KeptTypes.
+static void keepTypes(void *context, const Decl *fn) {
+  KeptTypes *kept = context;
+  const Stmt *body = fn->u.function.body;
+  for (size_t i = 0; i < body->u.compound.count; ++i) {
+    const Stmt *item = body->u.compound.items[i];
+    if (item->kind != STMT_DECL)
+      continue;
+    TEST_ASSERT(kept->count < sizeof(kept->types) / sizeof(kept->types[0]), "it fits");
+    kept->types[kept->count++] = item->u.decl.decls[0]->type;
+  }
+}
+
+/// \param tt The types.
+/// \param e An expression.
+/// \param text The expected text.
+static void expectExpr(TypeTable *tt, const Expr *e, const char *text) {
+  TEST_ASSERT(e, "there is an expression");
+  StringBuffer out;
+  StringBuffer_init(&out);
+  Expr_print(e, tt, false, &out);
+  printf("  %s\n", out.data);
+  TEST_ASSERT(!strcmp(out.data, text), "the expression");
+  StringBuffer_done(&out);
+}
+
+/// What a variably modified type evaluates is there when the body and its expressions are gone:
+/// the operand of a `__typeof__` (none if it is not evaluated), the bounds, and those of the
+/// parameters.
+static void testKeptTypes(void) {
+  ParserFixture f;
+  ParserFixture_init(
+      &f,
+      "x86_64-linux-gnu",
+      "int f(int n, int a[n + 1], int b[static 3], int (*c)[n - 1]) {\n"
+      "  int i = 0; int (*q)[n] = 0;\n"
+      "  __typeof__(*(i++, q)) x; __typeof__(i++) y; __typeof__(int[n * 2]) z;\n"
+      "  return 0;\n}\n"
+      // Expressions in the place of those of the body.
+      "int g(int i, int j) { return i + j * i - j / i + (i ? j : i) + (i & j) + (i | j); }\n");
+  Parser_setParseBodies(&f.parser, true);
+  KeptTypes kept = {.count = 0};
+  Parser_setBodyObserver(&f.parser, keepTypes, &kept);
+  ParserFixture_parse(&f);
+  TestSourceMgr_clearDiagnostics(&f.pp.tsm);
+  TypeTable *tt = f.sema.types;
+  TEST_ASSERT(kept.count == 5, "five declarations");
+  expectExpr(tt, ArrayType_sizeExpr(PointerType_pointee(kept.types[1])), "n");
+  QualType x = kept.types[2], y = kept.types[3], z = kept.types[4];
+  TEST_ASSERT(QualType_typeKind(x) == TY_TYPEOF, "the sugar is there");
+  expectExpr(tt, Type_typeofOperand(x.type), "(*(i++ , q))");
+  expectExpr(tt, ArrayType_sizeExpr(x), "n");
+  TEST_ASSERT(QualType_typeKind(y) == TY_TYPEOF, "the sugar is there");
+  TEST_ASSERT(!Type_typeofOperand(y.type), "an operand that is not evaluated");
+  TEST_ASSERT(QualType_typeKind(z) == TY_TYPEOF, "the sugar is there");
+  TEST_ASSERT(!Type_typeofOperand(z.type), "of a type name");
+  TEST_ASSERT(!Type_typeofOperand(kept.types[0].type), "no `__typeof__`");
+  expectExpr(tt, ArrayType_sizeExpr(TypeofType_underlying(z)), "n * 2");
+
+  const Decl *fn = Scope_fileDecl(&f.sema.scopes, Scope_fileDeclCount(&f.sema.scopes) - 2);
+  TEST_ASSERT(fn->kind == DECL_FUNCTION && fn->u.function.paramCount == 4, "the function");
+  Decl *const *params = fn->u.function.params;
+  TEST_ASSERT(!params[0]->u.param.bound, "not an array");
+  expectExpr(tt, params[1]->u.param.bound, "n + 1");
+  TEST_ASSERT(QualType_isVariableArray(params[1]->u.param.writtenType), "as written");
+  expectExpr(tt, ArrayType_sizeExpr(params[1]->u.param.writtenType), "n + 1");
+  expectExpr(tt, params[2]->u.param.bound, "3");
+  TEST_ASSERT(!params[3]->u.param.bound, "a pointer to an array");
+  expectExpr(tt, ArrayType_sizeExpr(PointerType_pointee(params[3]->type)), "n - 1");
+  ParserFixture_done(&f);
+  TEST_PASS();
+}
+
 int test_body_expr_main(void) {
   testWaiting();
   testErrorLimit();
@@ -343,5 +427,6 @@ int test_body_expr_main(void) {
   testNestedBounds();
   testUses();
   testCompoundLiterals();
+  testKeptTypes();
   return 0;
 }

@@ -41,6 +41,13 @@
 /// `param <name|(unnamed)> '<type>' [invalid]`, those of its type, unnamed, where the
 /// declaration writes none (`F f;` after `typedef int F(int);`).
 ///
+/// What the declaration of an object or a typedef of variably modified type evaluates where it is
+/// reached is under it, first, in the order in which it does: `bound <expr>` for the bound of an
+/// array of variable length, `typeof <expr>` for the operand of a `__typeof__` (see
+/// Type_typeofOperand()), as Expr_print() writes them; what a typedef name in the type stands for
+/// is under the declaration of that name alone. Under a parameter of a function whose body was
+/// parsed is what its type as written (Decl::u.param.writtenType) evaluates at the entry.
+///
 /// The initializer of an object is indented under it: `init <expr>` for an expression
 /// (`init <recovery-expr>(...)` for an initializer that an error leaves unchecked, or that could
 /// not be converted), `string <literal> length=N` for a string literal that initializes an array

@@ -505,17 +505,20 @@ void Sema_popScope(Sema *s);
 ///   `register` (`illegal storage class on file-scoped variable` at the name, invalid); in a block
 ///   `_Thread_local` without `static` or `extern` (C11 6.7.1p3).
 ///
-/// A variably modified type is not supported yet in a block, but where C11 forbids it, as at file
-/// scope: on an object with linkage or an array that is `static`. It is folded there (see
+/// A variably modified type is what a typedef name, an automatic object and a `static` pointer of a
+/// block may have. Where C11 6.7.6.2p2 forbids it (the file scope, an object with linkage, an array
+/// of variable length that is `static` or `_Thread_local`) it is folded (see
 /// Sema_foldVariablyModified()) with Clang's warning `variable length array folded to constant
 /// array as an extension` at the name; when it cannot be folded, the declaration is invalid
 /// and keeps its type, with Clang's error at the name: `variable length array declaration not
-/// allowed at file scope` (Sema_isVariableLengthArray()) or `variably modified type declaration
-/// not allowed at file scope`; for a typedef name, before both `array size is negative`, and
-/// between them `array is too large (N elements)`. A function whose return type is variably
-/// modified is `function declaration cannot have variably modified type`, invalid. The variable
-/// length array of an object with an initializer is folded before its attributes, and also if the
-/// declaration is invalid; it is then reported as that of a typedef name is. An object of type
+/// allowed at file scope` (see QualType_isVariableArray()) or `variably modified type declaration
+/// not allowed at file scope`, in a block `cannot have 'extern' linkage` or `cannot have 'static'
+/// storage duration` in the place of `not allowed at file scope`; for a typedef name of the file
+/// scope, before both `array size is negative`, and between them `array is too large (N
+/// elements)`. A function whose return type is variably modified is `function declaration cannot
+/// have variably modified type`, invalid. The variable length array of any object with an
+/// initializer is folded before its attributes, and also if the declaration is invalid; it is then
+/// reported as that of a typedef name is. An object of type
 /// `void` without `extern` is `variable has incomplete type 'void'`, invalid.
 ///
 /// The specifiers left are recorded; a function gets the parameters of its first chunk if that

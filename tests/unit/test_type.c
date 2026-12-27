@@ -1133,9 +1133,16 @@ static void testVariablyModified(void) {
     TEST_ASSERT(
         QualType_isVariablyModified(QualType_withQuals(a, QUAL_CONST)), "its qualified form");
     TEST_ASSERT(
-        !QualType_isVariablyModified(TypeTable_function(&f.tt, p, NULL, 0, false, false)),
-        "not a function that returns one");
+        QualType_isVariablyModified(TypeTable_function(&f.tt, p, NULL, 0, false, false)),
+        "a function that returns one");
+    QualType open = TypeTable_array(&f.tt, leaves[i], ARRAY_BOUND_UNKNOWN, 0, NULL);
+    TEST_ASSERT(QualType_isVariablyModified(open), "an array of unknown length of VLAs");
+    TEST_ASSERT(!QualType_isVariableArray(open), "which has no variable length itself");
   }
+  QualType param = TypeTable_pointer(&f.tt, vla);
+  TEST_ASSERT(
+      !QualType_isVariablyModified(TypeTable_function(&f.tt, intT, &param, 1, false, true)),
+      "not a function with a parameter of such a type");
   TEST_ASSERT(!QualType_isVariablyModified(intT), "not int");
   static const ArrayBound others[] = {ARRAY_BOUND_CONSTANT, ARRAY_BOUND_UNKNOWN, ARRAY_BOUND_STAR};
   for (size_t i = 0; i < sizeof(others) / sizeof(others[0]); ++i) {
@@ -1277,7 +1284,7 @@ static void testWithError(void) {
         TypeTable_function(&f.tt, p, NULL, 0, false, true),
         TypeTable_atomic(&f.tt, p),
         TypeTable_typeof(&f.tt, p),
-        TypeTable_typeofExpr(&f.tt, p, "(p)"),
+        TypeTable_typeofExpr(&f.tt, p, "(p)", NULL),
         TypeTable_array(&f.tt, p, ARRAY_BOUND_CONSTANT, 2, NULL)};
     for (size_t i = 0; i < sizeof(made) / sizeof(made[0]); ++i) {
       TEST_ASSERT(QualType_error(made[i]) == error, "a type made of it");
