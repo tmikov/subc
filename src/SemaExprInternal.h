@@ -765,15 +765,20 @@ typedef struct TypoCorrection {
 /// and `_Alignof`, and where a type name may start the type specifiers; a typo of at least 3
 /// characters, a candidate whose length is not too far from it (`|len(typo) - len(name)| * 3 <=
 /// len(typo)`) at an edit distance of at most `(len(typo) + 2) / 3`, the closest, if no other name
-/// is as close.
+/// is as close. In a function, but not in a structure or union there, nor before a `)`, a keyword
+/// that starts a statement is suggested too, if it is closer than all of those. (Of a name and a
+/// keyword as close as each other Clang takes the one its hash table has first.)
 ///
 /// \param s The state.
 /// \param id The identifier.
-/// \param typeKeywords Whether the type specifiers and storage-class specifiers are
-///   candidates: the identifier is the first token in parentheses, which may be a type name.
+/// \param ctx How it is used.
 /// \param out Receives the correction.
 /// \return whether there is one.
-bool Sema_correctIdentifier(Sema *s, const Ident *id, bool typeKeywords, TypoCorrection *out);
+bool Sema_correctIdentifier(
+    Sema *s,
+    const Ident *id,
+    const IdentifierContext *ctx,
+    TypoCorrection *out);
 
 /// Look for the function an undeclared function that is called may have meant: as
 /// Sema_correctIdentifier() among the visible functions, the typo also at least three times as

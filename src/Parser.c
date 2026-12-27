@@ -163,37 +163,42 @@ const CToken *Parser_peekSecond(Parser *p) {
   return TokenStream_peek(p->ts_, 2 - p->synthCount_);
 }
 
+/// Synthesize a token before the current one, as the current token. Its fields are those of the one
+/// it is before, for the caller to change.
+///
+/// \param p The parser.
+/// \return the token.
+static CToken *synthesize(Parser *p) {
+  assert(p->synthCount_ < 2 && "a token before two synthesized ones");
+  p->synthNext_ = p->synth_;
+  p->synth_ = *Parser_tok(p);
+  ++p->synthCount_;
+  return &p->synth_;
+}
+
 void Parser_synthesizeSemi(Parser *p) {
   if (p->cutOff_)
     return;
-  p->synth_ = *Parser_tok(p);
-  p->synth_.kind = TOK_SEMI;
-  p->synthCount_ = 1;
+  synthesize(p)->kind = TOK_SEMI;
 }
 
 void Parser_putBack(Parser *p, TokenKind kind, SMRange range) {
   if (p->cutOff_)
     return;
-  assert(!p->synthCount_ && "one token at most is before those of the stream");
-  p->synth_ = *Parser_tok(p);
-  p->synth_.kind = kind;
-  p->synth_.range = range;
-  p->synthCount_ = 1;
+  CToken *tok = synthesize(p);
+  tok->kind = kind;
+  tok->range = range;
 }
 
 void Parser_synthesizeWord(Parser *p, const char *name, SMRange range) {
   if (p->cutOff_)
     return;
-  assert(p->synthCount_ < 2 && "a word before two synthesized tokens");
-  if (p->synthCount_)
-    p->synthNext_ = p->synth_;
-  p->synth_ = *Parser_tok(p);
   Ident *id = IdentTable_get(
       p->sema_->idents, StringTable_getString(p->sema_->strings, StringRef_fromCString(name)));
-  p->synth_.kind = id->keyword == KW_NONE ? (int)TOK_IDENT : (int)CTOK_KEYWORD;
-  p->synth_.range = range;
-  p->synth_.u.ident = id;
-  ++p->synthCount_;
+  CToken *tok = synthesize(p);
+  tok->kind = id->keyword == KW_NONE ? (int)TOK_IDENT : (int)CTOK_KEYWORD;
+  tok->range = range;
+  tok->u.ident = id;
 }
 
 /// \param kind A closer: TOK_RPAREN, TOK_RBRACKET or TOK_RBRACE.

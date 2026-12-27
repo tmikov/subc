@@ -632,8 +632,10 @@ Expr *Parser_parseCastOperand(Parser *p, bool typeOk) {
 /// \param p The parser.
 /// \param whole Receives whether the expression is a whole cast-expression, or nothing: no postfix
 ///   operators follow it.
+/// \param none Receives whether it is nothing because no expression starts with the keyword that
+///   took its place, now the current token (see Parser_parsePostfixExpression()).
 /// \return the expression, or NULL if nothing is left of it.
-static COMPILER_NEVER_INLINE Expr *parseIdentifier(Parser *p, bool *whole) {
+static COMPILER_NEVER_INLINE Expr *parseIdentifier(Parser *p, bool *whole, bool *none) {
   Ident *id = Parser_tok(p)->u.ident;
   *whole = false;
   SMRange range = Parser_consume(p);
@@ -650,19 +652,21 @@ static COMPILER_NEVER_INLINE Expr *parseIdentifier(Parser *p, bool *whole) {
     return Sema_recoveryExpr(p->sema_, range, range.start, NULL, 0);
   }
   IdentifierContext ctx = {
-      Parser_kind(p) == TOK_LPAREN, range.start == p->parenStart_, Parser_kind(p) == TOK_RPAREN};
+      Parser_kind(p) == TOK_LPAREN,
+      range.start == p->parenStart_,
+      Parser_kind(p) == TOK_RPAREN,
+      p->stmtContext_.breakTarget != NULL,
+      p->stmtContext_.continueTarget != NULL};
   const char *replacement;
   Expr *e = Sema_actOnIdentifier(p->sema_, id, range, &ctx, &replacement);
   if (replacement) {
     // Clang takes the keyword its typo correction suggests in place of the identifier and
-    // parses the cast-expression again: a type specifier cannot start one.
+    // parses the cast-expression again.
     *whole = true;
-    if (strcmp(replacement, "sizeof") != 0 && strcmp(replacement, "_Alignof") != 0) {
-      SourceMgr_reportError(p->sm_, range.start, "expected expression");
-      return NULL;
-    }
     Parser_synthesizeWord(p, replacement, range);
-    return Parser_parseCastExpression(p);
+    if (Parser_keyword(p) == KW_sizeof || Parser_keyword(p) == KW__Alignof)
+      return Parser_parseCastExpression(p);
+    return Parser_parsePostfixExpression(p, none);
   }
   return e;
 }
@@ -709,7 +713,7 @@ Expr *Parser_parsePostfixExpression(Parser *p, bool *none) {
     break;
   case TOK_IDENT: {
     bool whole;
-    e = parseIdentifier(p, &whole);
+    e = parseIdentifier(p, &whole, none);
     if (whole)
       return e;
     break;

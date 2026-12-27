@@ -7,7 +7,7 @@
 
 #include "SemaExprInternal.h"
 #include "SemaStmt.h"
-#include "SemaTag.h"
+#include "SemaTagInternal.h"
 
 #include "xmalloc.h"
 
@@ -38,11 +38,11 @@ static const char *const s_typeKeywords[] = {
     "typedef",
     "restrict",
     "_Bool",
-    "typeof",
 };
 
-/// The keywords Clang adds where a statement may start: those that start one, but for `break`,
-/// `continue`, `case` and `default`, which must be in a statement of theirs.
+/// The keywords Clang adds where a statement may start, and in the expressions of a function: those
+/// that start one, but for `break`, `continue`, `case` and `default`, which must be in a statement
+/// of theirs.
 static const char *const s_statementKeywords[] =
     {"do", "else", "for", "goto", "if", "return", "switch", "while"};
 
@@ -207,7 +207,38 @@ static bool mayCorrect(Sema *s) {
   return true;
 }
 
-bool Sema_correctIdentifier(Sema *s, const Ident *id, bool typeKeywords, TypoCorrection *out) {
+/// \param s The state.
+/// \return whether what is parsed is in a function body, and not in a structure or union there
+///   (Clang's getCurFunctionOrMethodDecl()).
+static bool inFunction(const Sema *s) {
+  if (!s->function)
+    return false;
+  const TagFrame *frames = (const TagFrame *)s->tags_.frames_.data;
+  for (size_t i = s->tags_.frames_.used / sizeof(TagFrame); i > 0; --i) {
+    if (QualType_kind(frames[i - 1].type) != TY_ENUM)
+      return false;
+  }
+  return true;
+}
+
+/// Consider the keywords that start a statement.
+///
+/// \param t The search.
+/// \param canBreak Whether `break` is one.
+/// \param canContinue Whether `continue` is one.
+static void considerStatementWords(TypoSearch *t, bool canBreak, bool canContinue) {
+  CONSIDER_KEYWORDS(t, s_statementKeywords);
+  if (canBreak)
+    consider(t, "break", NULL, NULL);
+  if (canContinue)
+    consider(t, "continue", NULL, NULL);
+}
+
+bool Sema_correctIdentifier(
+    Sema *s,
+    const Ident *id,
+    const IdentifierContext *ctx,
+    TypoCorrection *out) {
   out->near = false;
   if (!mayCorrect(s))
     return false;
@@ -228,9 +259,16 @@ bool Sema_correctIdentifier(Sema *s, const Ident *id, bool typeKeywords, TypoCor
     consider(&t, d->ident->name->str.data, d, NULL);
   }
   CONSIDER_KEYWORDS(&t, s_exprKeywords);
-  if (typeKeywords) {
+  if (ctx->typeCast) {
     CONSIDER_KEYWORDS(&t, s_simpleTypeKeywords);
     CONSIDER_KEYWORDS(&t, s_typeKeywords);
+  }
+  if (inFunction(s) && !ctx->beforeRParen) {
+    // They yield to a name as close.
+    TypoSearch names = t;
+    considerStatementWords(&t, ctx->canBreak, ctx->canContinue);
+    if (t.best == names.best)
+      t = names;
   }
   return endSearch(&t, false, out);
 }
@@ -315,13 +353,8 @@ StatementNameFix Sema_correctStatementName(
     CONSIDER_KEYWORDS(&t, s_typeKeywords);
   if (operators)
     CONSIDER_KEYWORDS(&t, s_exprKeywords);
-  if (statements) {
-    CONSIDER_KEYWORDS(&t, s_statementKeywords);
-    if (ctx->canBreak)
-      consider(&t, "break", NULL, NULL);
-    if (ctx->canContinue)
-      consider(&t, "continue", NULL, NULL);
-  }
+  if (statements)
+    considerStatementWords(&t, ctx->canBreak, ctx->canContinue);
   TypoCorrection tc;
   if (!endSearch(&t, true, &tc)) {
     // As in Clang, no other place looks for a correction of it again.

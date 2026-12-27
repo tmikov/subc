@@ -200,9 +200,10 @@ static Expr *undeclared(
     const char **replacement) {
   const char *name = id->name->str.data;
   TypoCorrection tc;
-  if (s->deferTypos_) {
-    // Clang's delayed typo: its diagnostics wait. A correction that is no integer is not made, so
-    // that nothing is said of it before.
+  bool corrected = range.start != s->failedTypo_ && Sema_correctIdentifier(s, id, ctx, &tc);
+  if (s->deferTypos_ && !(corrected && !tc.decl)) {
+    // Clang's delayed typo: its diagnostics wait, but for a keyword. A correction that is no
+    // integer is not made, so that nothing is said of it before.
     Expr *e = NULL;
     StringBuffer msg, note;
     StringBuffer_init(&msg);
@@ -210,15 +211,13 @@ static Expr *undeclared(
     DeferredTypo t = {range.start, NULL, NULL, NULL, 0};
     StringBuffer_appendSprintf(&msg, "use of undeclared identifier '%s'", name);
     t.plainLength = (int)strlen(msg.data);
-    if (Sema_correctIdentifier(s, id, ctx->typeCast, &tc)) {
+    if (corrected) {
       StringBuffer_appendSprintf(&msg, "; did you mean '%s'?", tc.name);
-      if (tc.decl) {
-        StringBuffer_appendSprintf(&note, "'%s' declared here", tc.name);
-        t.noteLoc = tc.decl->nameRange.start;
-        t.note = arenaCopy(s, note.data);
-        if (QualType_isIntegerType(tc.decl->type))
-          e = referTo(s, (Decl *)tc.decl, range);
-      }
+      StringBuffer_appendSprintf(&note, "'%s' declared here", tc.name);
+      t.noteLoc = tc.decl->nameRange.start;
+      t.note = arenaCopy(s, note.data);
+      if (QualType_isIntegerType(tc.decl->type))
+        e = referTo(s, (Decl *)tc.decl, range);
     }
     t.message = arenaCopy(s, msg.data);
     GrowableBuffer_append(&s->deferredTypos_, &t, sizeof(t));
@@ -226,7 +225,7 @@ static Expr *undeclared(
     StringBuffer_done(&msg);
     return e ? e : undeclaredNode(s, range);
   }
-  if (range.start == s->failedTypo_ || !Sema_correctIdentifier(s, id, ctx->typeCast, &tc)) {
+  if (!corrected) {
     SourceMgr_reportError(s->sm, range.start, "use of undeclared identifier '%s'", name);
     return undeclaredNode(s, range);
   }

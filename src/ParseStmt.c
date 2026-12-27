@@ -54,6 +54,18 @@ static size_t pendingCount(const Parser *p) {
   return ParserStack_count(&p->pendingStmts_, sizeof(PendingStmt));
 }
 
+/// Make a loop what `break` and `continue` leave from here on: its condition, the last clause of a
+/// `for` and its body. Clang counts the first two in when it corrects a name there.
+///
+/// \param p The parser.
+/// \param loop The loop.
+/// \return what they meant before, for Parser::stmtContext_ after it.
+static ParserStmtContext enterLoop(Parser *p, Stmt *loop) {
+  ParserStmtContext outer = p->stmtContext_;
+  p->stmtContext_ = (ParserStmtContext){loop, loop};
+  return outer;
+}
+
 /// Leave a statement waiting for the one in it, and open their scopes. In a loop, `break` and
 /// `continue` are its own from here on. PendingStmt::start is left to parseCompound().
 ///
@@ -65,7 +77,7 @@ static void pushPending(Parser *p, PendingStmtKind kind, Stmt *node, bool isNoth
   PendingStmt s = {kind, isNothing, node, p->stmtContext_, {0, 0, 0}};
   ParserStack_push(&p->pendingStmts_, &s, sizeof(s));
   if (kind != PENDING_THEN)
-    p->stmtContext_ = (ParserStmtContext){node, node};
+    enterLoop(p, node);
   Sema_pushScope(p->sema_, SCOPE_CONTROL);
 }
 
@@ -230,7 +242,10 @@ static COMPILER_NEVER_INLINE bool parseWhile(Parser *p) {
   SMRange kw = Parser_consume(p);
   Stmt *s = Stmt_create(p->sema_->cur, STMT_WHILE, kw);
   Sema_pushScope(p->sema_, SCOPE_CONTROL);
-  if (!parseCondition(p, kw.start, "while", &s->u.loop.cond)) {
+  ParserStmtContext outer = enterLoop(p, s);
+  bool ok = parseCondition(p, kw.start, "while", &s->u.loop.cond);
+  p->stmtContext_ = outer;
+  if (!ok) {
     Sema_popScope(p->sema_);
     return false;
   }
@@ -376,6 +391,7 @@ static COMPILER_NEVER_INLINE bool parseFor(Parser *p) {
   Stmt *s = Stmt_create(p->sema_->cur, STMT_FOR, kw);
   Sema_pushScope(p->sema_, SCOPE_CONTROL);
   parseForInit(p, s);
+  ParserStmtContext outer = enterLoop(p, s);
   bool ok = parseForCondition(p, s);
   if (Parser_kind(p) != TOK_RPAREN) {
     UndeclaredMark open = Sema_openUndeclared(p->sema_);
@@ -385,6 +401,7 @@ static COMPILER_NEVER_INLINE bool parseFor(Parser *p) {
     if (!e)
       s->hasError = true;
   }
+  p->stmtContext_ = outer;
   Parser_closeBracket(p, &br);
   pushPending(p, PENDING_LOOP, s, !ok);
   return true;
@@ -486,12 +503,13 @@ static bool completeInnermost(Parser *p, Stmt **stmt) {
   }
   PendingStmtKind kind = top->kind;
   BracketDepths start = top->start;
-  p->stmtContext_ = top->outer;
+  ParserStmtContext outer = top->outer;
   ParserStack_truncate(&p->pendingStmts_, pendingCount(p) - 1, sizeof(PendingStmt));
   if (part)
     s->range.end = part->range.end;
   if (kind == PENDING_DO)
     result = finishDo(p, s);
+  p->stmtContext_ = outer;
   if (result && result->kind == STMT_FOR)
     Sema_checkForDeclaration(p->sema_, result->u.forLoop.init);
   if (result)

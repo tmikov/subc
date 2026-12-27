@@ -65,6 +65,10 @@ typedef struct IdentifierContext {
   bool typeCast;
   /// Whether a `)` follows it.
   bool beforeRParen;
+  /// Whether a `break` may be there, were it a statement.
+  bool canBreak;
+  /// Whether a `continue` may be there.
+  bool canContinue;
 } IdentifierContext;
 
 /// An identifier in an expression (it does not name a typedef): a reference to an enumeration
@@ -80,8 +84,8 @@ typedef struct IdentifierContext {
 /// correction (see Sema_correctIdentifier()): `...; did you mean 'y'?` and the note `'y' declared
 /// here`, the reference then made to `y`; for a keyword suggested, a reference to an empty
 /// overload set if a `)` follows (Clang's recovery), else the keyword the parser takes in place of
-/// the identifier; without a correction, a recovery expression. An invalid declaration is one too,
-/// without a diagnostic.
+/// the identifier, whether an expression may start with it or not; without a correction, a recovery
+/// expression. An invalid declaration is one too, without a diagnostic.
 ///
 /// \param s The state (must not be NULL).
 /// \param id The identifier (must not be NULL).

@@ -145,7 +145,7 @@ bool Parser_tryConsume(Parser *p, int kind);
 /// Put the keyword or identifier \p name before the current token, as the current token, at \p
 /// range: Clang's recovery from a typo of it (see Sema_actOnIdentifier(),
 /// Sema_correctStatementName()), or from a tag without its keyword (see Sema_reportMissingTag()).
-/// The current token may itself be such a word, not two.
+/// The current token may itself be a synthesized one, not two.
 ///
 /// \param p The parser.
 /// \param name The word.
@@ -153,7 +153,8 @@ bool Parser_tryConsume(Parser *p, int kind);
 void Parser_synthesizeWord(Parser *p, const char *name, SMRange range);
 
 /// Put a token already consumed before the current token, as the current token (Clang's
-/// UnconsumeToken()). The end of the last token stays where it is.
+/// UnconsumeToken()). The end of the last token stays where it is. The current token may itself be
+/// a synthesized one, not two.
 ///
 /// \param p The parser.
 /// \param kind Its kind: a punctuator that is no bracket.
