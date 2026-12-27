@@ -111,6 +111,9 @@ typedef struct ConstAddress {
   /// Whether the first entry of the path is an element of an array of unknown bound (`extern
   /// int a[];`), whose bounds are not checked.
   bool firstEntryIsUnsizedArray;
+  /// Whether it is of an element of an array that is a member of a value, not of an object (`s->b`,
+  /// taken as `s.b`, has it): what is read through it is the object's, but it is no constant.
+  bool isOfValue;
   /// Whether the subobject the path designates is an array element. (Every entry of a path in C
   /// designates a most derived object, as Clang calls it: C has no base classes.)
   bool mostDerivedIsArrayElement;

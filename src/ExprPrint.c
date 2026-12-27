@@ -327,9 +327,32 @@ static void memberParts(const Expr *e, PrintParts *parts) {
   bool afterAnonymous = base->kind == EXPR_MEMBER && base->u.member.implicit;
   if (!afterAnonymous)
     addText(parts, e->u.member.arrow ? "->" : ".");
+  if (!e->u.member.record.type) {
+    addText(parts, e->u.member.name->data);
+    return;
+  }
   const RecordMember *m = RecordType_member(e->u.member.record, e->u.member.memberIndex);
   if (m->name)
     addText(parts, m->name->data);
+}
+
+/// Push operands separated by commas, and the `)` after them.
+///
+/// \param operands The operands; NULL if there are none.
+/// \param count Their number.
+/// \param stack The stack of parts still to print.
+static void pushOperands(Expr *const *operands, size_t count, GrowableBuffer *stack) {
+  // On the stack in reverse, each after its separator.
+  PrintItem close = {PRINT_TEXT, NULL, ")", {NULL, 0}, NULL};
+  GrowableBuffer_append(stack, &close, sizeof(close));
+  for (size_t i = count; i-- > 0;) {
+    PrintItem operand = {PRINT_NODE, operands[i], NULL, {NULL, 0}, NULL};
+    GrowableBuffer_append(stack, &operand, sizeof(operand));
+    if (i) {
+      PrintItem comma = {PRINT_TEXT, NULL, ", ", {NULL, 0}, NULL};
+      GrowableBuffer_append(stack, &comma, sizeof(comma));
+    }
+  }
 }
 
 /// Print the text of a node that has no children, or expand a node into its parts.
@@ -440,22 +463,11 @@ static void printNode(const Expr *e, TypeTable *tt, GrowableBuffer *stack, Strin
     addNode(&parts, e->u.subscript.rhs);
     addText(&parts, "]");
     break;
-  case EXPR_CALL: {
-    // The arguments go on the stack in reverse, each after its separator.
-    PrintItem close = {PRINT_TEXT, NULL, ")", {NULL, 0}, NULL};
-    GrowableBuffer_append(stack, &close, sizeof(close));
-    for (unsigned i = e->u.call.argCount; i-- > 0;) {
-      PrintItem arg = {PRINT_NODE, e->u.call.args[i], NULL, {NULL, 0}, NULL};
-      GrowableBuffer_append(stack, &arg, sizeof(arg));
-      if (i) {
-        PrintItem comma = {PRINT_TEXT, NULL, ", ", {NULL, 0}, NULL};
-        GrowableBuffer_append(stack, &comma, sizeof(comma));
-      }
-    }
+  case EXPR_CALL:
+    pushOperands(e->u.call.args, e->u.call.argCount, stack);
     addNode(&parts, e->u.call.callee);
     addText(&parts, "(");
     break;
-  }
   case EXPR_MEMBER:
     memberParts(e, &parts);
     break;
@@ -557,6 +569,10 @@ static void printNode(const Expr *e, TypeTable *tt, GrowableBuffer *stack, Strin
     addText(&parts, ", ");
     addType(&parts, e->type);
     addText(&parts, ")");
+    break;
+  case EXPR_RECOVERY:
+    pushOperands(e->u.recovery.subs, e->u.recovery.count, stack);
+    addText(&parts, "<recovery-expr>(");
     break;
   }
   pushParts(stack, &parts);

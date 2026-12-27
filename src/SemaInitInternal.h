@@ -10,6 +10,7 @@
 
 #include "Init.h"
 #include "SemaExprInternal.h"
+#include "StringRefVoidTable.h"
 
 /// What an initializer initializes, as Clang's InitializedEntity tells it: some diagnostics
 /// depend on it.
@@ -50,7 +51,7 @@ struct InitRange;
 ///
 /// \param s The state.
 /// \param entity What it initializes.
-/// \param list The list.
+/// \param list The list; its InitList::errorMarks become those of the values it sets.
 /// \param type The type; an array of unknown bound is completed (must not be NULL).
 /// \param depth The number of subobjects above it, for SEMA_INIT_MAX_DEPTH.
 /// \param range The GNU range whose elements it is checked for, if it is part of the item
@@ -150,6 +151,9 @@ typedef struct InitRange {
   /// What each expression checked while the range is became the first time: the leaf, which the
   /// later checks take as it is (Expr * to Init *).
   UintptrVoidTable leaves;
+  /// What the elements of the ranges among the designators of \c item, and of the items of the
+  /// lists in its value, come out as, by what they held (SemaInitDesig.c).
+  StringRefVoidTable memos;
   /// When the value of \c item is a braced list, its node, made by its first check; NULL before.
   Init *list;
   /// Whether a check of the list converted nothing: what it reported is what each check of it
@@ -176,15 +180,12 @@ typedef struct InitChecker {
   /// it completes would have 2^64 elements, subc's error `array is too large
   /// (18446744073709551616 elements)` (Clang 18 does not end).
   bool countOverflow;
+  /// EXPR_FLAG_VALUE_UNKNOWN and EXPR_FLAG_HAS_ERROR, those of the values set so far, one that
+  /// another overrides included, as in Clang.
+  unsigned char errorMarks;
   /// While the elements of a GNU range are checked, its state; NULL otherwise.
   InitRange *range;
 } InitChecker;
-
-/// \param m A member.
-/// \return whether it is an unnamed bit-field, which initializers skip.
-static inline bool RecordMember_isUnnamedBitField(const RecordMember *m) {
-  return !m->name && m->bitWidth >= 0;
-}
 
 /// \param m A member.
 /// \return whether it is a flexible array member.
@@ -316,8 +317,10 @@ void InitChecker_checkArray(
     uint64_t *si);
 
 /// The structured list of the subobject in slot \p si of \p sl (Clang's
-/// getStructuredSubobjectInit()): the list there already, or a new one, which overrides what was
-/// there; for an atomic subobject, under an INIT_ATOMIC.
+/// getStructuredSubobjectInit()): the list there already, or a new one, which in Clang overrides
+/// what was there, and is reported so; here the subobject keeps what the list does not initialize
+/// (C11 6.7.9p19): over an expression, a string or an update, the list is the changes of an
+/// update (Init::u.update.elided). For an atomic subobject, under an INIT_ATOMIC.
 ///
 /// \param c The checker.
 /// \param type The type of the subobject, atomic perhaps.
@@ -340,6 +343,35 @@ Init *InitChecker_getStructuredSubobject(
 /// \param i The slot, which holds a list or an update, under an INIT_ATOMIC perhaps.
 /// \return the list or update now in the slot, or under its INIT_ATOMIC.
 Init *InitChecker_ownSlot(InitChecker *c, Init *sl, uint64_t i);
+
+/// The list Clang has in slot \p i of \p sl, which the walk is about to change, or that of the
+/// changes of the update there, a shared node on the way to it copied first as by
+/// InitChecker_ownSlot().
+///
+/// \param c The checker.
+/// \param sl The structured list.
+/// \param i The slot, which holds a list or an update, under an INIT_ATOMIC perhaps.
+/// \return the list.
+Init *InitChecker_ownList(InitChecker *c, Init *sl, uint64_t i);
+
+/// Put an update in slot \p si of \p sl, over what initializes the subobject there; for an
+/// atomic subobject, under an INIT_ATOMIC.
+///
+/// \param c The checker.
+/// \param type The type of the subobject, atomic perhaps.
+/// \param sl The structured list.
+/// \param si The slot, not a hole.
+/// \param range Where the changes are written.
+/// \param elided Whether they begin with an item whose braces are elided (see
+///   Init::u.update.elided).
+/// \return the list of the changes, empty yet.
+Init *InitChecker_startUpdate(
+    InitChecker *c,
+    QualType type,
+    Init *sl,
+    uint64_t si,
+    SMRange range,
+    bool elided);
 
 /// The node a field of an update or of an INIT_ATOMIC holds, which the walk is about to change:
 /// one that other places hold too is copied first.
@@ -389,7 +421,8 @@ Init *InitChecker_selectMember(InitChecker *c, Init *list, size_t field);
 
 /// When what is in slot \p slot of \p parent is the update of a union whose changes initialize
 /// another member than its base has, put the list of the changes in its place: the base gives the
-/// object nothing (SemaInitUnion.c).
+/// object nothing. The list remembers it if Clang has the update still (Init::u.list.overridden)
+/// (SemaInitUnion.c).
 ///
 /// \param c The checker.
 /// \param parent The structured list, which the walk may change.

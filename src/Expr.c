@@ -64,6 +64,8 @@ static size_t payloadSize(ExprKind kind) {
     return sizeof(e->u.unionArg);
   case EXPR_COMPOUND_LITERAL:
     return sizeof(e->u.compound);
+  case EXPR_RECOVERY:
+    return sizeof(e->u.recovery);
   }
   assert(false && "unknown expression kind");
   return sizeof(e->u);
@@ -332,9 +334,9 @@ static const Expr *ignoreParensAndSelections(const Expr *e) {
 
 /// \param e An expression.
 /// \return the member \p e accesses if it is a member access whose member is a bit-field; NULL
-///   otherwise.
+///   otherwise, also if it is unchecked.
 static const RecordMember *accessedBitField(const Expr *e) {
-  if (e->kind != EXPR_MEMBER)
+  if (e->kind != EXPR_MEMBER || !e->u.member.record.type)
     return NULL;
   const RecordMember *m = RecordType_member(e->u.member.record, e->u.member.memberIndex);
   return m->bitWidth >= 0 ? m : NULL;

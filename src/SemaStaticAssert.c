@@ -13,8 +13,8 @@
 #include <string.h>
 
 /// \param e An expression.
-/// \return \p e without the parentheses, implicit conversions and `__extension__` around it
-///   (Clang's IgnoreParenImpCasts()).
+/// \return \p e without the parentheses, implicit conversions, `__extension__` and the selections
+///   of `_Generic` and `__builtin_choose_expr` around it (Clang's IgnoreParenImpCasts()).
 static const Expr *ignoreParenImpCasts(const Expr *e) {
   for (;;) {
     if (e->kind == EXPR_PAREN)
@@ -23,6 +23,10 @@ static const Expr *ignoreParenImpCasts(const Expr *e) {
       e = e->u.cast.operand;
     else if (e->kind == EXPR_UNARY && e->u.unary.op == EXPR_OP_EXTENSION)
       e = e->u.unary.operand;
+    else if (e->kind == EXPR_GENERIC)
+      e = e->u.generic.assocs[e->u.generic.selected].expr;
+    else if (e->kind == EXPR_CHOOSE)
+      e = e->u.choose.chooseLhs ? e->u.choose.lhs : e->u.choose.rhs;
     else
       return e;
   }

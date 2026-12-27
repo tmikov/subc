@@ -157,7 +157,7 @@ static void testStates(void) {
        "a",
        "int",
        true,
-       DEF_TENTATIVE,
+       DEF_NONE,
        SC_NONE,
        false,
        false,

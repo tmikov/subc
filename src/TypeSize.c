@@ -27,6 +27,7 @@ bool Type_canonIsComplete(const Type *t) {
   switch (t->kind) {
   case TY_VOID:
   case TY_FUNCTION:
+  case TY_UNKNOWN:
     return false;
   case TY_ARRAY: {
     if (t->u.array.bound == ARRAY_BOUND_UNKNOWN)

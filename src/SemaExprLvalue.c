@@ -379,8 +379,7 @@ bool Sema_checkModifiableLvalue(Sema *s, const Expr *e, SMLoc opLoc) {
     return false;
   }
   if (!QualType_isComplete(t)) {
-    Sema_error(s, opLoc, "incomplete type %T is not assignable", t);
-    Sema_noteIncompleteType(s, t);
+    Sema_errorIncomplete(s, opLoc, t, "incomplete type %T is not assignable", t);
     return false;
   }
   if (holdsRecord(t) && hasConstFields(t)) {

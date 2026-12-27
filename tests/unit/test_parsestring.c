@@ -506,7 +506,7 @@ static void checkWideAs(
   TestSourceMgr_setSource(&sm, literal, "test.c");
 
   bool ok = ParseString_parseWideLiteral(
-      &sm.sm, TestSourceMgr_getSourceRange(&sm), isChar, encoding, unitSize, &units);
+      &sm.sm, TestSourceMgr_getSourceRange(&sm), isChar, encoding, unitSize, NULL, &units);
   if (message) {
     TEST_ASSERT(!ok, "Decoding should fail");
     expectOneErrorAt(&sm, message, column);
@@ -897,7 +897,7 @@ static void expectTruncatedAtEnd(const char *source, size_t column) {
   LiteralEncoding encoding = ParseString_getEncoding(range, NULL);
   bool ok = encoding == LITERAL_ENCODING_UTF8
       ? ParseString_parseLiteral(&sm.sm, range, false, encoding, &output)
-      : ParseString_parseWideLiteral(&sm.sm, range, false, encoding, 2, &output);
+      : ParseString_parseWideLiteral(&sm.sm, range, false, encoding, 2, NULL, &output);
   TEST_ASSERT(!ok, "Decoding should fail");
   expectOneErrorAt(&sm, "illegal character encoding in string literal", column);
 

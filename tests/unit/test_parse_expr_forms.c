@@ -903,10 +903,11 @@ static void testTypecheckedBuiltins(void) {
         seams[i],
         0,
         "error 1:1 expressions of this kind are not supported yet");
-    TEST_ASSERT(!e, "no expression");
+    TEST_ASSERT(Expr_hasFlag(e, EXPR_FLAG_HAS_ERROR), "a node with an error");
     ParserFixture_done(&f);
   }
-  // A declaration whose type or bound needs it is invalid; nothing else is reported.
+  // A declaration whose type needs it is invalid, one whose bound does is not; nothing else is
+  // reported.
   ParserFixture f;
   ParserFixture_init(
       &f,
@@ -919,7 +920,8 @@ static void testTypecheckedBuiltins(void) {
       "error 1:14 expressions of this kind are not supported yet / error 1:52 expressions of "
       "this kind are not supported yet / error 2:16 expressions of this kind are not supported "
       "yet / error 2:57 expressions of this kind are not supported yet");
-  TEST_ASSERT(ParserFixture_lookup(&f, "n")->invalid, "n is invalid");
+  TEST_ASSERT(!ParserFixture_lookup(&f, "n")->invalid, "n is valid");
+  TEST_ASSERT(QualType_hasError(ParserFixture_lookup(&f, "n")->type), "its bound is unknown");
   TEST_ASSERT(ParserFixture_lookup(&f, "t")->invalid, "t is invalid");
   ParserFixture_done(&f);
 }

@@ -260,6 +260,10 @@ typedef enum ConstProblem {
   /// A read of a constant object whose initializer is not a constant: `initializer of 'k' is not
   /// a constant expression`, with the note `declared here`. No value.
   CONST_PROBLEM_VAR_INIT_NOT_CONSTANT,
+  /// A read of a constant object whose initializer has no value because of an error in it: `read of
+  /// variable 'k' of non-integral, non-enumeration type 'const int' is not allowed in a constant
+  /// expression` (ConstDetail::type, whatever it is), with the note `declared here`. No value.
+  CONST_PROBLEM_VAR_INIT_ERROR,
   /// A read of a weak constant object: `initializer of weak variable 'k' is not considered
   /// constant because it may be different at runtime`, with the note `declared here`. No value.
   CONST_PROBLEM_VAR_INIT_WEAK,
@@ -350,8 +354,9 @@ typedef struct ConstDetail {
   /// The table the texts of the comparisons' problems print with (must not be NULL for them).
   TypeTable *types;
   /// CONST_PROBLEM_VAR_INIT_UNKNOWN, CONST_PROBLEM_VAR_INIT_NOT_CONSTANT,
-  /// CONST_PROBLEM_VAR_INIT_WEAK: the declaration read, whose name the texts give and where the
-  /// note `declared here` goes; for CONST_PROBLEM_COMPARE_WEAK, the weak declaration.
+  /// CONST_PROBLEM_VAR_INIT_ERROR, CONST_PROBLEM_VAR_INIT_WEAK: the declaration read, whose name
+  /// the texts give and where the note `declared here` goes; for CONST_PROBLEM_COMPARE_WEAK, the
+  /// weak declaration.
   const struct Decl *decl;
   /// CONST_PROBLEM_READ_COMPOUND_LITERAL: the compound literal, where the note `declared here`
   /// goes.
@@ -871,7 +876,7 @@ bool ConstAddress_sameBase(const ConstAddress *a, const ConstAddress *b);
 /// \return whether it may be the value of an address constant (Clang's IsGlobalLValue() and the
 ///   checks of CheckLValueConstantExpression()): no base, a function, an object with static
 ///   storage duration that is not thread-local, a string literal, or a compound literal with
-///   static storage duration.
+///   static storage duration; not of a part of a value (see ConstAddress::isOfValue).
 bool ConstAddress_isGlobal(const ConstAddress *a);
 
 /// \param a An address whose path is known (must not be NULL).

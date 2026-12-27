@@ -99,10 +99,10 @@ void ParserFixture_spellType(QualType t, StringBuffer *out);
 /// unary operator (`(post++ X)` for a postfix one), `(OP X Y)` for a binary one or an
 /// assignment, `(?: X Y Z)` (`(?: X <omitted> Z)` for GNU `X ?: Z`), `(cast T X)`, `(sizeof T)`,
 /// `(sizeof X)` (the keyword as written), `([] X Y)`, `(call F X Y)`, `(. X m)` and `(-> X m)`
-/// (`<anonymous>` for an anonymous member), `(_Generic X #N Y)` (the index and the expression of
-/// the selected association), `(choose C [X] Y)` (the chosen one in brackets), `(offsetof T .m
-/// [X])`, `(types_compatible_p T, U)`, `(va_arg X T)`, and with \p implicit, `(implicit T Kind
-/// X)` for a conversion, which is otherwise left out. Recursive: for small trees.
+/// (`<anonymous>` for an anonymous member), `(recovery X Y)`, `(_Generic X #N Y)` (the index and
+/// the expression of the selected association), `(choose C [X] Y)` (the chosen one in brackets),
+/// `(offsetof T .m [X])`, `(types_compatible_p T, U)`, `(va_arg X T)`, and with \p implicit,
+/// `(implicit T Kind X)` for a conversion, which is otherwise left out. Recursive: for small trees.
 ///
 /// \param e An expression, or NULL (described as `<null>`).
 /// \param implicit Whether to show the implicit conversions.
@@ -113,8 +113,8 @@ void ParserFixture_describeExpr(const Expr *e, bool implicit, StringBuffer *out)
 /// ParserFixture_describeExpr() describes its expression (`(compound T X)` for a compound
 /// literal), a string literal as its spelling and `#N` the characters copied, a list as `{X, Y}`
 /// (`{~X}` when its holes keep an update's values; a hole `_`; of a union only its member, `.N=X`),
-/// an update `update(BASE, LIST)`; a node a GNU range shares is marked `*`. Recursive: for small
-/// trees.
+/// an update `update(BASE, LIST)`, or `elided(BASE, LIST)` with Init::u.update.elided; a node a GNU
+/// range shares is marked `*`. Recursive: for small trees.
 ///
 /// \param init A node, or NULL (described as `_`).
 /// \param out Receives the text (initialized, must not be NULL).

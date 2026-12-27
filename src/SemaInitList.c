@@ -160,6 +160,8 @@ static void updateElement(InitChecker *c, Init *sl, uint64_t *si, Init *value) {
   Init *prev = Init_slot(sl, *si);
   if (prev && value)
     InitChecker_diagnoseOverride(c, prev, value->range.start, true);
+  if (value && value->kind == INIT_EXPR)
+    c->errorMarks |= value->u.expr->flags & EXPR_ERROR_MARKS;
   Init_setSlot(sl, c->s->alloc, *si, value);
   ++*si;
 }
@@ -182,6 +184,11 @@ Init *InitChecker_ownSlot(InitChecker *c, Init *sl, uint64_t i) {
   return existing->kind == INIT_ATOMIC ? InitChecker_own(c, &existing->u.atomic.value) : existing;
 }
 
+Init *InitChecker_ownList(InitChecker *c, Init *sl, uint64_t i) {
+  Init *value = InitChecker_ownSlot(c, sl, i);
+  return value->kind == INIT_UPDATE ? InitChecker_own(c, &value->u.update.updater) : value;
+}
+
 Init *InitChecker_wrap(InitChecker *c, QualType type, Init *value) {
   if (QualType_kind(type) != TY_ATOMIC)
     return value;
@@ -199,6 +206,25 @@ Init *InitChecker_newList(InitChecker *c, QualType type, SMRange range, bool kee
   return list;
 }
 
+Init *InitChecker_startUpdate(
+    InitChecker *c,
+    QualType type,
+    Init *sl,
+    uint64_t si,
+    SMRange range,
+    bool elided) {
+  Init *existing = Init_slot(sl, si), *base = Init_valueNode(existing);
+  QualType valueType = Sema_initializedType(type);
+  Init *update = Init_create(c->s->alloc, INIT_UPDATE, valueType, existing->range);
+  Init *updater = InitChecker_newList(c, valueType, range, true);
+  update->u.update.base = Init_retain(base);
+  update->u.update.updater = Init_retain(updater);
+  update->u.update.elided = elided;
+  InitChecker_findPrior(c, updater, base, NULL, 0);
+  Init_setSlot(sl, c->s->alloc, si, InitChecker_wrap(c, type, update));
+  return updater;
+}
+
 Init *InitChecker_getStructuredSubobject(
     InitChecker *c,
     QualType type,
@@ -206,19 +232,26 @@ Init *InitChecker_getStructuredSubobject(
     uint64_t si,
     SMRange range) {
   Init *existing = Init_slot(sl, si);
-  const Init *value = Init_valueNode(existing);
-  bool isList = value && value->kind == INIT_LIST;
-  if (isList && !value->u.list.overridden)
-    return InitChecker_ownSlot(c, sl, si);
-  if (existing)
-    InitChecker_diagnoseOverride(c, existing, range.start, true);
-  // A new list replaces an update; of one whose base was overridden, the union had already lost
-  // what \p sl may keep.
-  Init *list = InitChecker_newList(c, Sema_initializedType(type), range, sl->keepHoles && !isList);
-  if (list->keepHoles)
-    InitChecker_findPrior(c, list, existing, sl, si);
-  Init_setSlot(sl, c->s->alloc, si, InitChecker_wrap(c, type, list));
-  return list;
+  if (!existing) {
+    Init *list = InitChecker_newList(c, Sema_initializedType(type), range, sl->keepHoles);
+    if (list->keepHoles)
+      InitChecker_findPrior(c, list, NULL, sl, si);
+    Init_setSlot(sl, c->s->alloc, si, InitChecker_wrap(c, type, list));
+    return list;
+  }
+  const Init *list = Init_diagNode(existing);
+  if (list->kind == INIT_LIST && !list->u.list.overridden)
+    return InitChecker_ownList(c, sl, si);
+  // Clang has a new list here, which replaces an expression, a string or an update. The object
+  // keeps what the list does not initialize.
+  InitChecker_diagnoseOverride(c, existing, range.start, true);
+  if (list->kind == INIT_LIST) {
+    // Of an update the list of a union is left, and no update any more.
+    Init *left = InitChecker_ownSlot(c, sl, si);
+    Init_release(left->u.list.overridden);
+    left->u.list.overridden = NULL;
+  }
+  return InitChecker_startUpdate(c, type, sl, si, range, true);
 }
 
 bool InitChecker_enter(InitChecker *c, SMLoc loc) {
@@ -323,17 +356,54 @@ static void checkImplicitList(
     return;
   }
   SMRange range = {InitItem_start(item), parent->rbrace};
+  const Init *before = Init_valueNode(Init_slot(sl, *si));
+  QualType typeBefore = before ? before->type : t;
   Init *sub = InitChecker_getStructuredSubobject(c, type, sl, *si, range);
   uint64_t subSi = 0;
   size_t start = *index;
   checkListElementTypes(c, ent, parent, &t, false, index, sub, &subSi, false);
-  sub->type = t;
   size_t end = *index == start ? start : *index - 1;
   if (end < parent->count)
     sub->range.end = InitItem_end(itemAt(parent, end));
-  if (QualType_kind(type) == TY_ATOMIC)
-    Init_slot(sl, *si)->range = sub->range;
+  if (sub->kind == INIT_STRING) {
+    // The whole of a flexible array member: nothing of what was there is left.
+    Init_setSlot(sl, c->s->alloc, *si, sub);
+  } else {
+    // An update, or an INIT_ATOMIC, over the list is written where the list is.
+    if (QualType_kind(t) == TY_ARRAY && ArrayType_bound(t) == ARRAY_BOUND_CONSTANT &&
+        ArrayType_bound(typeBefore) == ARRAY_BOUND_CONSTANT &&
+        ArrayType_size(typeBefore) > ArrayType_size(t)) {
+      // A flexible array member keeps the elements after those taken.
+      t = typeBefore;
+    }
+    Init *node = Init_slot(sl, *si), *value = Init_valueNode(node);
+    node->range = value->range = sub->range;
+    sub->type = value->type = t;
+    InitChecker_dropBase(c, sl, *si);
+  }
   --c->depth;
+}
+
+/// \param c The checker.
+/// \param list A nested brace-enclosed list.
+/// \param type The type of the subobject it is for.
+/// \return whether it can be checked (see checkNested()); false after an error.
+static COMPILER_NEVER_INLINE bool isNestedAllowed(InitChecker *c, InitList *list, QualType type) {
+  if (!Sema_isAggregateType(type) && Sema_hasDesignatedInit(list)) {
+    Sema_error(
+        c->s,
+        list->lbrace,
+        "initialization of non-aggregate type %T with a designated initializer list",
+        type);
+    return false;
+  }
+  // The type of an invalid member, which a designator reaches in an element of an array.
+  TypeKind k = QualType_kind(Sema_initializedType(type));
+  if ((k == TY_STRUCT || k == TY_UNION) && !QualType_isComplete(type)) {
+    Sema_errorIncomplete(c->s, list->lbrace, type, "initialization of incomplete type %T", type);
+    return false;
+  }
+  return true;
 }
 
 /// A nested brace-enclosed list for a subobject, checked on its own, as Clang's nested
@@ -347,22 +417,7 @@ static void checkImplicitList(
 /// \param type The type of the subobject.
 /// \return its tree, or NULL after an error.
 static Init *checkNested(InitChecker *c, const InitEntity *ent, InitList *list, QualType type) {
-  if (!Sema_isAggregateType(type) && Sema_hasDesignatedInit(list)) {
-    Sema_error(
-        c->s,
-        list->lbrace,
-        "initialization of non-aggregate type %T with a designated initializer list",
-        type);
-    return NULL;
-  }
-  // The type of an invalid member, which a designator reaches in an element of an array.
-  TypeKind k = QualType_kind(Sema_initializedType(type));
-  if ((k == TY_STRUCT || k == TY_UNION) && !QualType_isComplete(type)) {
-    Sema_error(c->s, list->lbrace, "initialization of incomplete type %T", type);
-    Sema_noteIncompleteType(c->s, type);
-    return NULL;
-  }
-  if (!InitChecker_enter(c, list->lbrace))
+  if (!isNestedAllowed(c, list, type) || !InitChecker_enter(c, list->lbrace))
     return NULL;
   QualType t = type;
   Init *result = Sema_checkInitList(c->s, ent, list, &t, c->depth, c->range);
@@ -521,6 +576,7 @@ void InitChecker_checkSubElement(
                                                            : checkNested(c, ent, sub, elemType);
     if (!result)
       c->hadError = true;
+    c->errorMarks |= sub->errorMarks;
     updateElement(c, sl, si, result);
     ++*index;
     return;
@@ -699,7 +755,7 @@ void InitChecker_checkArray(
 /// \return the first subobject of the list it is (of a union the member it initializes); NULL for
 ///   a hole, or if it is not a list.
 static Init *firstPart(const Init *init) {
-  init = Init_valueNode(init);
+  init = Init_diagNode(init);
   if (!init || init->kind != INIT_LIST)
     return NULL;
   size_t member = QualType_kind(init->type) == TY_UNION ? init->u.list.unionMember : 0;
@@ -719,7 +775,7 @@ static void diagnoseOtherMember(InitChecker *c, const Init *other, Init *now, SM
   if (!now)
     return;
   SMLoc start = Init_start(other);
-  for (Init *n = now; other && Init_valueNode(other)->kind == INIT_LIST; n = firstPart(n)) {
+  for (Init *n = now; other && Init_diagNode(other)->kind == INIT_LIST; n = firstPart(n)) {
     Init *value = Init_valueNode(n);
     if (!value || value->kind != INIT_LIST)
       break;
@@ -860,5 +916,6 @@ Init *Sema_checkInitList(
     *type = valueType;
   if (c.hadError)
     return NULL;
+  list->errorMarks = c.errorMarks;
   return InitChecker_wrap(&c, *type, c.full);
 }

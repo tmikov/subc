@@ -496,6 +496,8 @@ bool ConstAddress_isTrue(const ConstAddress *a, bool *result) {
 }
 
 bool ConstAddress_isGlobal(const ConstAddress *a) {
+  if (a->isOfValue)
+    return false;
   switch (a->baseKind) {
   case CONST_BASE_NONE:
   case CONST_BASE_STRING:
@@ -897,6 +899,12 @@ void ConstAddress_formatProblem(ConstProblem p, const ConstDetail *d, StringBuff
   case CONST_PROBLEM_VAR_INIT_NOT_CONSTANT:
     StringBuffer_appendSprintf(
         out, "initializer of '%s' is not a constant expression", Decl_name(d->decl));
+    return;
+  case CONST_PROBLEM_VAR_INIT_ERROR:
+    StringBuffer_appendSprintf(
+        out, "read of variable '%s' of non-integral, non-enumeration type ", Decl_name(d->decl));
+    QualType_printQuoted(d->type, out);
+    StringBuffer_append(out, " is not allowed in a constant expression");
     return;
   case CONST_PROBLEM_VAR_INIT_WEAK:
     StringBuffer_appendSprintf(

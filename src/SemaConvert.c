@@ -84,8 +84,8 @@ Expr *Sema_implicitStore(Sema *s, Expr *e, QualType to, CastKind kind) {
 // The default conversions
 
 Expr *Sema_defaultConversion(Sema *s, Expr *e) {
-  if (!e)
-    return NULL;
+  if (!e || QualType_kind(e->type) == TY_UNKNOWN)
+    return e;
   const Expr *ovl = Sema_overloadPlaceholder(e);
   if (ovl) {
     Sema_reportUnresolvedOverload(s, ovl, e->range.start);
@@ -101,7 +101,7 @@ Expr *Sema_defaultConversion(Sema *s, Expr *e) {
     return Sema_implicitCast(s, e, Sema_pointerTo(s, e->type), CAST_FUNCTION_TO_POINTER_DECAY);
   }
   if (k == TY_ARRAY) {
-    QualType elem = ArrayType_element(e->type);
+    QualType elem = ArrayType_elementAsWritten(e->type);
     return Sema_implicitCast(s, e, Sema_pointerTo(s, elem), CAST_ARRAY_TO_POINTER_DECAY);
   }
   QualType value = QualType_valueType(e->type);
@@ -109,7 +109,9 @@ Expr *Sema_defaultConversion(Sema *s, Expr *e) {
     return Sema_implicitCast(s, e, value, CAST_TO_VOID);
   if (e->category == VALUE_LVALUE && k != TY_VOID)
     e = Sema_implicitCast(s, e, QualType_unqualified(e->type), CAST_LVALUE_TO_RVALUE);
-  if (k == TY_ATOMIC)
+  // An atomic value that was not read from an lvalue, `(ai = bad)`: as Clang, which has no
+  // conversion for it, one that is not checked stays so.
+  if (k == TY_ATOMIC && !Expr_isUnchecked(e))
     e = Sema_implicitCast(s, e, value, CAST_ATOMIC_TO_NON_ATOMIC);
   return e;
 }
@@ -127,6 +129,9 @@ Expr *Sema_usualUnaryConversion(Sema *s, Expr *e) {
   QualType promoted = bf && bf->bitWidth > 0
       ? TypeTable_promoteBitField(s->types, t, (unsigned)bf->bitWidth)
       : TypeTable_promote(s->types, t);
+  // One that needs no promotion has none in Clang, whatever its qualifiers: it stays unchecked.
+  if (Expr_isUnchecked(e) && QualType_isSame(t, promoted))
+    return e;
   return Sema_implicitCast(s, e, promoted, CAST_INTEGRAL);
 }
 
@@ -229,6 +234,9 @@ bool Sema_cvrSimilar(QualType a, QualType b) {
 
 CastKind Sema_prepareScalarCast(Sema *s, Expr **e, QualType to) {
   QualType from = (*e)->type;
+  if (QualType_isSameUnqualified(from, to))
+    // A member of a value has the qualifiers it is declared with.
+    return CAST_NOOP;
   ScalarClass src = scalarClass(from);
   ScalarClass dst = scalarClass(to);
   QualType toElem = dst >= SCALAR_INTEGRAL_COMPLEX ? ComplexType_element(to) : to;
@@ -419,6 +427,10 @@ warnPointerIntegerCast(Sema *s, SMLoc lparenLoc, const Expr *operand, QualType f
 Expr *Sema_actOnCast(Sema *s, SMLoc lparenLoc, QualType type, Expr *operand) {
   if (!operand)
     return NULL;
+  // Clang checks no cast of an operand whose value depends on an error, nor one to a type that has
+  // an error.
+  if (Expr_hasFlag(operand, EXPR_FLAG_VALUE_UNKNOWN) || QualType_hasError(type))
+    return Sema_uncheckedCast(s, lparenLoc, type, operand);
   // The result has the type of a value, which an atomic type is not (C17 6.5.4p5); Clang's
   // diagnostics name that type too.
   QualType written = type, to = QualType_valueType(type);
@@ -431,8 +443,7 @@ Expr *Sema_actOnCast(Sema *s, SMLoc lparenLoc, QualType type, Expr *operand) {
     return NULL;
   }
   if (k != TY_VOID && !QualType_isComplete(to)) {
-    Sema_error(s, lparenLoc, "cast to incomplete type %T", type);
-    Sema_noteIncompleteType(s, to);
+    Sema_errorIncomplete(s, lparenLoc, to, "cast to incomplete type %T", type);
     return NULL;
   }
   operand = Sema_defaultConversion(s, operand);
@@ -463,9 +474,10 @@ Expr *Sema_actOnCast(Sema *s, SMLoc lparenLoc, QualType type, Expr *operand) {
     }
   } else {
     if (!Sema_isScalarType(from)) {
+      // At the name of a member that is no lvalue, as Clang.
       Sema_error(
           s,
-          operand->range.start,
+          operand->kind == EXPR_MEMBER ? operand->loc : operand->range.start,
           "operand of type %T where arithmetic or pointer type is required",
           from);
       return NULL;

@@ -376,7 +376,7 @@ static void linkAssocs(AssocLinks *links, const GenericAssoc *assocs, unsigned c
   UintptrVoidTable_init(&wildcards);
   for (unsigned i = count; i-- > 0;) {
     links->nextFull[i] = links->nextReduced[i] = links->nextWildcard[i] = count;
-    if (!assocs[i].type.type)
+    if (!assocs[i].type.type || QualType_hasError(assocs[i].type))
       continue;
     uint64_t f, r;
     bool wildcard = QualType_compatibilityHashes(assocs[i].type, &f, &r);
@@ -416,7 +416,8 @@ static void freeAssocLinks(AssocLinks *links) {
 /// wildcard with every later type of its reduced hash, another type with the later types of its
 /// full hash that are not wildcards and the later wildcards of its reduced hash. Without
 /// wildcards the cost is linear in the number of associations of incompatible types; W
-/// wildcards add at most W comparisons per association.
+/// wildcards add at most W comparisons per association. A type with an error in it is neither
+/// checked nor compared.
 ///
 /// \param s The state.
 /// \param hasControl Whether there is a controlling expression rather than a type name.
@@ -430,7 +431,7 @@ checkAssociations(Sema *s, bool hasControl, const GenericAssoc *assocs, unsigned
   bool ok = true;
   for (unsigned i = 0; i < count; ++i) {
     QualType t = assocs[i].type;
-    if (!t.type)
+    if (!t.type || QualType_hasError(t))
       continue;
     SMLoc loc = assocs[i].typeRange.start;
     TypeKind k = QualType_kind(t);
@@ -493,23 +494,25 @@ Expr *Sema_actOnGeneric(
     GenericAssoc *assocs,
     unsigned count,
     SMLoc end) {
-  bool ok = control || controlType.type;
-  for (unsigned i = 0; i < count; ++i)
-    ok = ok && assocs[i].expr;
-  if (!ok)
-    return NULL;
   QualType matched = controlType;
+  bool unchecked = !control && QualType_hasError(controlType);
   if (control) {
     // The controlling expression takes its lvalue conversion; it is not evaluated.
-    Sema_warnUnevaluatedSideEffects(s, control);
     Expr *converted = Sema_defaultConversion(s, control);
     if (!converted)
       return NULL;
     matched = converted->type;
+    unchecked = Expr_isUnchecked(converted);
+    if (!unchecked)
+      Sema_warnUnevaluatedSideEffects(s, control);
   }
   if (!checkAssociations(s, control != NULL, assocs, count))
     return NULL;
-  unsigned selected = count;
+  // Whether a type with an error in it is that of the controlling expression is not known.
+  for (unsigned i = 0; i < count; ++i)
+    unchecked = unchecked || (assocs[i].type.type && QualType_hasError(assocs[i].type));
+  // What a type that is not known selects is not known: no association is looked for.
+  unsigned selected = unchecked ? 0 : count;
   unsigned dflt = count;
   for (unsigned i = 0; i < count && selected == count; ++i) {
     if (!assocs[i].type.type)
@@ -529,8 +532,9 @@ Expr *Sema_actOnGeneric(
   }
   const Expr *result = assocs[selected].expr;
   SMRange range = {kwLoc, end};
-  Expr *e = Expr_create(s->alloc, EXPR_GENERIC, result->type, range, kwLoc);
-  e->category = result->category;
+  QualType type = unchecked ? TypeTable_unknown(s->types) : result->type;
+  Expr *e = Expr_create(s->alloc, EXPR_GENERIC, type, range, kwLoc);
+  e->category = unchecked ? VALUE_RVALUE : result->category;
   e->u.generic.control = control;
   e->u.generic.controlType = matched;
   e->u.generic.assocs = BumpAlloc_alloc(s->alloc, count * sizeof(GenericAssoc));
@@ -546,16 +550,23 @@ Expr *Sema_actOnGeneric(
 Expr *Sema_actOnChooseExpr(Sema *s, SMLoc kwLoc, Expr *cond, Expr *lhs, Expr *rhs, SMLoc end) {
   if (!cond || !lhs || !rhs)
     return NULL;
-  ConstValue v;
   bool truth = false;
-  ConstDetail d;
-  if (Sema_checkConstant(s, cond, CONST_CHOOSE_EXPR, &v) != CONST_STATUS_ICE)
-    return NULL;
-  ConstValue_isTrue(&v, &truth, &d);
-  const Expr *chosen = truth ? lhs : rhs;
+  QualType type = TypeTable_unknown(s->types);
+  ValueCategory category = VALUE_RVALUE;
+  // Which one a condition without a value chooses is not known.
+  if (!Expr_hasFlag(cond, EXPR_FLAG_VALUE_UNKNOWN)) {
+    ConstValue v;
+    ConstDetail d;
+    if (Sema_checkConstant(s, cond, CONST_CHOOSE_EXPR, &v) != CONST_STATUS_ICE)
+      return NULL;
+    ConstValue_isTrue(&v, &truth, &d);
+    const Expr *chosen = truth ? lhs : rhs;
+    type = chosen->type;
+    category = chosen->category;
+  }
   SMRange range = {kwLoc, end};
-  Expr *e = Expr_create(s->alloc, EXPR_CHOOSE, chosen->type, range, kwLoc);
-  e->category = chosen->category;
+  Expr *e = Expr_create(s->alloc, EXPR_CHOOSE, type, range, kwLoc);
+  e->category = category;
   e->u.choose.cond = cond;
   e->u.choose.lhs = lhs;
   e->u.choose.rhs = rhs;
@@ -580,10 +591,12 @@ Expr *Sema_actOnTypesCompatible(Sema *s, SMLoc kwLoc, QualType a, QualType b, SM
 /// \return false if the type is incomplete, after the error.
 static bool checkVaArgType(Sema *s, QualType type, SMLoc loc) {
   if (QualType_kind(type) != TY_FUNCTION && !QualType_isComplete(type)) {
-    Sema_error(s, loc, "second argument to 'va_arg' is of incomplete type %T", type);
-    Sema_noteIncompleteType(s, type);
+    Sema_errorIncomplete(
+        s, loc, type, "second argument to 'va_arg' is of incomplete type %T", type);
     return false;
   }
+  if (QualType_hasError(type))
+    return true;
   QualType element = type;
   while (QualType_kind(element) == TY_ARRAY)
     element = ArrayType_element(element);
@@ -620,22 +633,26 @@ static bool checkVaArgType(Sema *s, QualType type, SMLoc loc) {
   return true;
 }
 
-Expr *Sema_actOnVaArg(Sema *s, SMLoc kwLoc, Expr *list, QualType type, SMLoc typeLoc, SMLoc end) {
-  if (!list)
-    return NULL;
+/// Check the list of a `va_arg` (see Sema_actOnVaArg()).
+///
+/// \param s The state.
+/// \param kwLoc The keyword.
+/// \param list The list.
+/// \return the list, converted; NULL after an error.
+static Expr *checkVaList(Sema *s, SMLoc kwLoc, Expr *list) {
   // A `va_list` of array type is used through the pointer it decays to; another is an lvalue.
   QualType vaList = TypeTable_vaList(s->types);
   QualType written = list->type;
   if (QualType_kind(vaList) == TY_ARRAY) {
     vaList = Sema_pointerTo(s, ArrayType_element(vaList));
-    list = Sema_defaultConversion(s, list);
+    list = Sema_usualUnaryConversion(s, list);
     if (!list)
       return NULL;
-  } else if (!Sema_checkModifiableLvalue(s, list, kwLoc)) {
+  } else if (!Expr_isUnchecked(list) && !Sema_checkModifiableLvalue(s, list, kwLoc)) {
     // `va_arg` modifies it.
     return NULL;
   }
-  if (!QualType_isSame(vaList, list->type)) {
+  if (!Expr_isUnchecked(list) && !QualType_isSame(vaList, list->type)) {
     Sema_error(
         s,
         list->range.start,
@@ -643,6 +660,15 @@ Expr *Sema_actOnVaArg(Sema *s, SMLoc kwLoc, Expr *list, QualType type, SMLoc typ
         written);
     return NULL;
   }
+  return list;
+}
+
+Expr *Sema_actOnVaArg(Sema *s, SMLoc kwLoc, Expr *list, QualType type, SMLoc typeLoc, SMLoc end) {
+  if (!list)
+    return NULL;
+  list = checkVaList(s, kwLoc, list);
+  if (!list)
+    return NULL;
   if (!checkVaArgType(s, type, typeLoc))
     return NULL;
   SMRange range = {kwLoc, end};
@@ -689,18 +715,15 @@ Expr *Sema_actOnOffsetOf(
     unsigned count,
     SMLoc end) {
   TypeKind k = QualType_kind(type);
-  if (k != TY_STRUCT && k != TY_UNION) {
+  // Of a type with an error in it the members are not known: only the indexes are checked.
+  bool known = !QualType_hasError(type);
+  if (known && k != TY_STRUCT && k != TY_UNION) {
     Sema_error(s, kwLoc, "offsetof requires struct, union, or class type, %T invalid", type);
     return NULL;
   }
-  if (!QualType_isComplete(type)) {
-    Sema_error(s, kwLoc, "offsetof of incomplete type %T", type);
-    Sema_noteIncompleteType(s, type);
+  if (known && !QualType_isComplete(type)) {
+    Sema_errorIncomplete(s, kwLoc, type, "offsetof of incomplete type %T", type);
     return NULL;
-  }
-  for (unsigned i = 0; i < count; ++i) {
-    if (!parts[i].isField && !parts[i].index)
-      return NULL;
   }
   GrowableBuffer comps;
   GrowableBuffer_init(&comps, 4 * sizeof(OffsetOfComponent));
@@ -712,28 +735,34 @@ Expr *Sema_actOnOffsetOf(
     memset(&c, 0, sizeof(c));
     c.range = part->range;
     if (!part->isField) {
-      if (QualType_kind(cur) != TY_ARRAY) {
+      if (known && QualType_kind(cur) != TY_ARRAY) {
         Sema_error(s, part->endLoc, "offsetof requires array type, %T invalid", cur);
         goto done;
       }
       Expr *index = Sema_defaultConversion(s, part->index);
       if (!index)
         goto done;
-      if (!QualType_isIntegerType(index->type)) {
+      if (!Expr_hasFlag(index, EXPR_FLAG_VALUE_UNKNOWN) && !QualType_isIntegerType(index->type)) {
         SourceMgr_reportError(s->sm, index->range.start, "array subscript is not an integer");
         goto done;
       }
       c.kind = OFFSETOF_ARRAY;
       c.index = index;
       GrowableBuffer_append(&comps, &c, sizeof(c));
-      cur = ArrayType_element(cur);
+      if (known)
+        cur = ArrayType_element(cur);
+      continue;
+    }
+    if (!known) {
+      c.kind = OFFSETOF_FIELD;
+      c.name = part->name->name;
+      GrowableBuffer_append(&comps, &c, sizeof(c));
       continue;
     }
     TypeKind ck = QualType_kind(cur);
     // A flexible array member, or a member whose type was reported at its declaration.
     if (ck != TY_FUNCTION && !QualType_isComplete(cur)) {
-      Sema_error(s, part->startLoc, "offsetof of incomplete type %T", cur);
-      Sema_noteIncompleteType(s, cur);
+      Sema_errorIncomplete(s, part->startLoc, cur, "offsetof of incomplete type %T", cur);
       goto done;
     }
     if (ck != TY_STRUCT && ck != TY_UNION) {
@@ -801,6 +830,12 @@ QualType Sema_actOnTypeofExpr(Sema *s, Expr *e, SMLoc lparenLoc) {
   QualType none = {NULL, 0};
   if (!e)
     return none;
+  if (Expr_refersToBitField(e)) {
+    SourceMgr_reportError(s->sm, lparenLoc, "invalid application of 'typeof' to bit-field");
+    return none;
+  }
+  if (Expr_isUnchecked(e))
+    return none;
   const Expr *ovl = Sema_overloadPlaceholder(e);
   if (ovl) {
     Sema_reportUnresolvedOverload(s, ovl, lparenLoc);
@@ -809,10 +844,6 @@ QualType Sema_actOnTypeofExpr(Sema *s, Expr *e, SMLoc lparenLoc) {
   const Expr *ref = Expr_ignoreParens(e);
   if (ref->kind == EXPR_DECL_REF && Sema_builtinMustBeCalled(ref->u.declRef.decl)) {
     SourceMgr_reportError(s->sm, lparenLoc, "builtin functions must be directly called");
-    return none;
-  }
-  if (Expr_refersToBitField(e)) {
-    SourceMgr_reportError(s->sm, lparenLoc, "invalid application of 'typeof' to bit-field");
     return none;
   }
   StringBuffer text;

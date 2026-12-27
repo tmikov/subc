@@ -49,7 +49,11 @@ meets them in the system headers: in stage 1, the extensions specified in goal 6
    with brace elision, string literals for character arrays). When an initializer list
    initializes another member of a union than the one it has, all that was in the union before is
    gone, an expression that initialized it whole included, as C11 6.7.9p19 has it and GCC, not
-   Clang, whose diagnostics stay (decided by the owner, 2026-12-25).
+   Clang, whose diagnostics stay (decided by the owner, 2026-12-25). Items that enter a subobject
+   by elided braces update what is in it already, whatever gave it (an expression, a string
+   literal, a list), and in an object of any storage duration: the rest keeps its value, by the
+   same paragraph and as GCC has it for static storage, not Clang, whose diagnostics stay
+   (decided by the owner, 2026-12-26).
 4. **C11's constraints on declarations**, all diagnosed: redeclarations must have compatible
    types (and get the composite type), linkage must agree, tags and typedefs must not be
    redefined incompatibly, incomplete types where a complete one is needed, invalid

@@ -146,7 +146,7 @@ static void convertInt(TokenStream *ts, SMRange range, CToken *out) {
   ParsedInt pi;
   bool tooLarge = false;
   if (!parseInt(ts, range, &pi, &tooLarge))
-    out->flags |= CTOKEN_FLAG_ERROR;
+    out->flags |= CTOKEN_FLAG_ERROR | CTOKEN_FLAG_UNUSABLE;
   out->u.intConst.tooLarge = tooLarge;
   out->u.intConst.value = pi.value;
   out->u.intConst.radix = pi.radix;
@@ -163,7 +163,7 @@ static void convertInt(TokenStream *ts, SMRange range, CToken *out) {
 static void convertFloat(TokenStream *ts, SMRange range, CToken *out) {
   ParsedFloatKind kind = PARSED_DOUBLE;
   if (!checkFloatingConstant(ts, range, &kind)) {
-    out->flags |= CTOKEN_FLAG_ERROR;
+    out->flags |= CTOKEN_FLAG_ERROR | CTOKEN_FLAG_UNUSABLE;
     kind = PARSED_DOUBLE;
   }
   static const char suffixes[] = {
@@ -192,10 +192,11 @@ static void convertNumber(TokenStream *ts, CToken *out) {
 static void convertChar(TokenStream *ts, const Token *tok, StringBuffer *buf, CToken *out) {
   LiteralEncoding encoding = ParseString_getEncoding(tok->range, NULL);
   out->u.charConst.encoding = encoding;
+  bool unusable = false;
   if (encoding != LITERAL_ENCODING_ORDINARY) {
     if (!ParseString_parseWideLiteral(
-            ts->sm_, tok->range, true, encoding, ts->unitSizes_[encoding], buf)) {
-      out->flags |= CTOKEN_FLAG_ERROR;
+            ts->sm_, tok->range, true, encoding, ts->unitSizes_[encoding], &unusable, buf)) {
+      out->flags |= CTOKEN_FLAG_ERROR | (unusable ? CTOKEN_FLAG_UNUSABLE : 0);
       return;
     }
     assert(buf->length == sizeof(uint32_t) && "a valid character constant has one code unit");
@@ -204,8 +205,8 @@ static void convertChar(TokenStream *ts, const Token *tok, StringBuffer *buf, CT
   }
 
   size_t chars = 0;
-  if (!ParseString_parseCharConstant(ts->sm_, tok->range, buf, &chars)) {
-    out->flags |= CTOKEN_FLAG_ERROR;
+  if (!ParseString_parseCharConstant(ts->sm_, tok->range, &unusable, buf, &chars)) {
+    out->flags |= CTOKEN_FLAG_ERROR | (unusable ? CTOKEN_FLAG_UNUSABLE : 0);
     return;
   }
   uint32_t value = 0;
@@ -540,6 +541,8 @@ static void convertString(TokenStream *ts, const Token *first, TokenStreamSlot *
     out->flags |= CTOKEN_FLAG_ERROR;
     StringBuffer_clear(&slot->data_);
   }
+  if (lexError || groupError)
+    out->flags |= CTOKEN_FLAG_UNUSABLE;
 
   out->u.string.data = slot->data_.data;
   out->u.string.length = encoding == LITERAL_ENCODING_ORDINARY || encoding == LITERAL_ENCODING_UTF8
@@ -580,7 +583,7 @@ static void fill(TokenStream *ts, TokenStreamSlot *slot) {
   out->range = tok->range;
   // The lexer has reported the error of a malformed token: it is not decoded again.
   if (tok->flags & TOKEN_FLAG_ERROR)
-    out->flags |= CTOKEN_FLAG_ERROR;
+    out->flags |= CTOKEN_FLAG_ERROR | CTOKEN_FLAG_UNUSABLE;
   if (ts->lineStart_)
     out->flags |= CTOKEN_FLAG_LINE_START;
 

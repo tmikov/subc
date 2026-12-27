@@ -59,15 +59,16 @@ static bool looksThrough(const Printer *p, const Type *t) {
 /// \param p The printer.
 /// \param t A type.
 /// \param record Whether to record in \p p that sugar was looked through.
-/// \return \p t without what \p p does not show: a TY_ALIGNED type, and the typedefs and
-///   typeofs \p p prints as what they stand for.
+/// \return \p t without what \p p does not show: a TY_ALIGNED type, the mark of an error (see
+///   TypeTable_withError()), and the typedefs and typeofs \p p prints as what they stand for.
 static QualType printedType(Printer *p, QualType t, bool record) {
   for (;;) {
     if (t.type->kind == TY_ALIGNED) {
       t = (QualType){t.type->u.aligned.underlying, t.quals};
     } else if (
         (t.type->kind == TY_TYPEDEF && looksThrough(p, t.type)) ||
-        (t.type->kind == TY_TYPEOF && (p->desugar || p->isNamed))) {
+        (t.type->kind == TY_TYPEOF &&
+         (p->desugar || p->isNamed || t.type->u.typeof_.isErrorMark))) {
       if (record)
         p->lookedThrough = true;
       QualType u = Type_namedType(t.type);
@@ -174,6 +175,9 @@ static void printName(Printer *p, const Type *t, StringBuffer *out) {
     printWith(p, t->u.typeof_.underlying, out);
     StringBuffer_pushBack(out, ')');
     return;
+  case TY_UNKNOWN:
+    StringBuffer_append(out, "<dependent type>");
+    return;
   default:
     assert(t->kind <= TY_LDOUBLE && "not a named type");
     StringBuffer_append(out, kBuiltinNames[t->kind]);
@@ -214,17 +218,21 @@ static void printParams(Printer *p, const Type *f, StringBuffer *decl) {
   StringBuffer_pushBack(decl, ')');
 }
 
-/// Append the brackets of a `[*]` array or a variable length array to \p decl: `[*]`, or the
-/// size expression as the table's printer spells it (see TypeTable_setSizeExprPrinter()), but not
-/// in a type name of C, where the parameters that the expression may use are not declared.
+/// Append the brackets of a `[*]` array or one with a size expression to \p decl: `[*]`, `[]` for
+/// a bound with an error that is not written, or the size expression as the table's printer spells
+/// it (see TypeTable_setSizeExprPrinter()), but not in a type name of C, where the parameters that
+/// the expression may use are not declared.
 ///
 /// \param p The printer.
-/// \param a An ARRAY_BOUND_STAR or ARRAY_BOUND_VARIABLE array type.
+/// \param a An array type whose bound is neither constant nor unknown.
 /// \param decl Receives the text.
 static void printVariableBound(const Printer *p, const Type *a, StringBuffer *decl) {
   const TypeTable *tt = a->u.array.table;
-  if (p->isNamed || a->u.array.bound != ARRAY_BOUND_VARIABLE || !a->u.array.sizeExpr ||
-      !tt->sizeExprPrinter_) {
+  if (a->u.array.bound == ARRAY_BOUND_ERROR && !a->u.array.sizeExpr) {
+    StringBuffer_append(decl, "[]");
+    return;
+  }
+  if (p->isNamed || !a->u.array.sizeExpr || !tt->sizeExprPrinter_) {
     StringBuffer_append(decl, "[*]");
     return;
   }

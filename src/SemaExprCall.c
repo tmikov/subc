@@ -475,19 +475,6 @@ notViableNote(Sema *s, StringBuffer *out, const Candidate *c, Expr *const *args,
       count == 1 ? "was" : "were");
 }
 
-/// Choose the member of an overload set a call calls, as Clang's overload resolution does in C:
-/// each candidate that takes that many arguments, each converting implicitly to its parameter, is
-/// viable; the best is the one better than every other (see betterCandidate()). Otherwise Clang's
-/// `call to 'f' is ambiguous` with the note `candidate function` at each of the best (in the
-/// order of rankedBefore()), or `no
-/// matching function for call to 'f'` with a note at each candidate saying why it is not viable,
-/// at the callee.
-///
-/// \param s The state.
-/// \param ref The reference to the set.
-/// \param args The arguments, converted.
-/// \param count Their number.
-/// \return the declaration called, or NULL after the error.
 /// Whether one candidate's note comes before another's.
 ///
 /// \param a A candidate.
@@ -537,7 +524,41 @@ static void sortCandidates(Candidate **items, size_t n, CandidateOrder before, u
   free(tmp);
 }
 
-static Decl *resolveOverload(Sema *s, const Expr *ref, Expr *const *args, unsigned count) {
+/// \param cands The candidates of a call that chooses none of them.
+/// \param n Their number.
+/// \param viable Whether only those that are viable count.
+/// \return the return type of all of them as written, or a NULL type if they do not all have the
+///   same, invalid declarations not counted.
+static QualType commonReturnType(const Candidate *cands, size_t n, bool viable) {
+  QualType common = {NULL, 0};
+  for (size_t i = 0; i < n; ++i) {
+    if ((viable && cands[i].failure != FAIL_NONE) || cands[i].decl->invalid)
+      continue;
+    QualType t = FunctionType_returnAsWritten(cands[i].decl->type);
+    if (common.type && !QualType_equals(common, t))
+      return (QualType){NULL, 0};
+    common = t;
+  }
+  return common;
+}
+
+/// Choose the member of an overload set a call calls, as Clang's overload resolution does in C:
+/// each candidate that takes that many arguments, each converting implicitly to its parameter, is
+/// viable; the best is the one better than every other (see betterCandidate()). Otherwise Clang's
+/// `call to 'f' is ambiguous` with the note `candidate function` at each of the best (in the
+/// order of rankedBefore()), or `no matching function for call to 'f'` with a note at each
+/// candidate saying why it is not viable, at the callee.
+///
+/// \param s The state.
+/// \param ref The reference to the set.
+/// \param args The arguments, converted.
+/// \param count Their number.
+/// \param type Set after the error to the type the call has whichever was meant (Clang's
+///   chooseRecoveryType()): the return type of the viable candidates, or of all if none is
+///   viable, where it is the same; left as it is otherwise.
+/// \return the declaration called, or NULL after the error.
+static Decl *
+resolveOverload(Sema *s, const Expr *ref, Expr *const *args, unsigned count, QualType *type) {
   Decl **decls;
   size_t n = Sema_overloadCandidates(ref->u.declRef.decl, &decls);
   Candidate *cands = xcalloc(n ? n : 1, sizeof(Candidate));
@@ -621,6 +642,11 @@ static Decl *resolveOverload(Sema *s, const Expr *ref, Expr *const *args, unsign
       StringBuffer_done(&text);
     }
   }
+  if (!result) {
+    QualType common = commonReturnType(cands, n, best != NULL);
+    if (common.type)
+      *type = common;
+  }
   free(order);
   free(convs);
   free(cands);
@@ -642,9 +668,7 @@ static Expr *promoteArgument(Sema *s, Expr *e) {
   if (!e)
     return NULL;
   if (QualType_kind(e->type) == TY_VOID || !QualType_isComplete(e->type)) {
-    Sema_error(s, e->range.start, "argument type %T is incomplete", e->type);
-    if (QualType_kind(e->type) != TY_VOID)
-      Sema_noteIncompleteType(s, e->type);
+    Sema_errorIncomplete(s, e->range.start, e->type, "argument type %T is incomplete", e->type);
     return NULL;
   }
   if (QualType_kind(e->type) == TY_FLOAT)
@@ -736,8 +760,8 @@ static bool checkArgumentCount(
 
 /// Convert the arguments of a call to a function with a prototype: each one with a parameter by
 /// the assignment conversion (its parameter's type complete, else Clang's `argument type 'T' is
-/// incomplete`), with the note at the parameter of the function the call names; the others by
-/// the default argument promotions.
+/// incomplete`; none if an error leaves something of it unknown), with the note at the parameter
+/// of the function the call names; the others by the default argument promotions.
 ///
 /// \param s The state.
 /// \param fnType The function type.
@@ -757,10 +781,12 @@ convertArguments(Sema *s, QualType fnType, const Decl *fn, Expr **args, unsigned
     }
     QualType pt = QualType_unqualified(FunctionType_paramAsWritten(fnType, i));
     if (QualType_kind(pt) != TY_VOID && !QualType_isComplete(pt)) {
-      Sema_error(s, args[i]->range.start, "argument type %T is incomplete", pt);
-      Sema_noteIncompleteType(s, pt);
+      Sema_errorIncomplete(s, args[i]->range.start, pt, "argument type %T is incomplete", pt);
       return false;
     }
+    // Clang does not convert an argument to a type that depends on an error.
+    if (QualType_hasError(pt))
+      continue;
     AssignSite site = {ASSIGN_PASSING, args[i]->range.start, NULL, NULL};
     if (fn && fn->kind == DECL_FUNCTION && i < fn->u.function.paramCount) {
       const Decl *p = fn->u.function.params[i];
@@ -821,6 +847,8 @@ static const Decl *calleeDecl(const Expr *callee) {
 static bool checkReturnType(Sema *s, QualType ret, SMLoc loc, const Decl *fn) {
   if (QualType_kind(ret) == TY_VOID || QualType_isComplete(ret))
     return true;
+  if (Sema_isIncompleteReported(s, ret))
+    return false;
   if (fn) {
     Sema_error(s, loc, "calling '%s' with incomplete return type %T", Decl_name(fn), ret);
     SourceMgr_reportNote(s->sm, fn->nameRange.start, "'%s' declared here", Decl_name(fn));
@@ -831,19 +859,27 @@ static bool checkReturnType(Sema *s, QualType ret, SMLoc loc, const Decl *fn) {
   return false;
 }
 
-Expr *Sema_actOnCall(
+/// Sema_actOnCall() for a callee and arguments that are there.
+///
+/// \param s The state.
+/// \param callee The called expression.
+/// \param lparenLoc The `(`.
+/// \param args The arguments, in the compilation's arena, converted in place; the node has them.
+/// \param count Their number.
+/// \param rparen The `)`.
+/// \param type Set to the type the call has all the same after an error, if it is known (see
+///   resolveOverload()).
+/// \return the node, or NULL after an error.
+static Expr *checkedCall(
     Sema *s,
     Expr *callee,
     SMLoc lparenLoc,
     Expr **args,
     unsigned count,
-    SMRange rparen) {
-  if (!callee)
-    return NULL;
-  for (unsigned i = 0; i < count; ++i) {
-    if (!args[i])
-      return NULL;
-  }
+    SMRange rparen,
+    QualType *type) {
+  if (Expr_isUnchecked(callee) || Sema_hasUnchecked(args, count))
+    return Sema_uncheckedCall(s, callee, args, count, rparen);
   SMLoc calleeLoc = callee->range.start;
   const Expr *named = Expr_ignoreParens(callee);
   if (named->kind == EXPR_OVERLOAD_REF && !named->u.declRef.decl) {
@@ -862,7 +898,7 @@ Expr *Sema_actOnCall(
         break;
     }
     if (i == count)
-      chosen = resolveOverload(s, named, converted, count);
+      chosen = resolveOverload(s, named, converted, count, type);
     free(converted);
     if (!chosen)
       return NULL;
@@ -946,9 +982,25 @@ Expr *Sema_actOnCall(
   Expr *e = Expr_create(s->alloc, EXPR_CALL, ret, range, callee->range.start);
   e->u.call.callee = callee;
   e->u.call.argCount = count;
-  if (count) {
-    e->u.call.args = BumpAlloc_alloc(s->alloc, count * sizeof(Expr *));
-    memcpy(e->u.call.args, args, count * sizeof(Expr *));
-  }
+  e->u.call.args = args;
   return Sema_finishExpr(e);
+}
+
+Expr *Sema_actOnCall(
+    Sema *s,
+    Expr *callee,
+    SMLoc lparenLoc,
+    Expr *const *args,
+    unsigned count,
+    SMRange rparen) {
+  if (!callee)
+    return NULL;
+  Expr **converted = NULL;
+  if (count) {
+    converted = BumpAlloc_alloc(s->alloc, count * sizeof(Expr *));
+    memcpy(converted, args, count * sizeof(Expr *));
+  }
+  QualType type = {NULL, 0};
+  Expr *e = checkedCall(s, callee, lparenLoc, converted, count, rparen, &type);
+  return e ? e : Sema_recoveryCall(s, callee, args, count, rparen, type);
 }

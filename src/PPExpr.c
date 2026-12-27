@@ -284,7 +284,7 @@ parseWideChar(PPExprParser *p, LiteralEncoding encoding, PPValue *out) {
   bool isSigned = encoding == LITERAL_ENCODING_WIDE && !p->pp->wcharUnsigned_;
   StringBuffer units;
   StringBuffer_init(&units);
-  if (!ParseString_parseWideLiteral(p->sm, tok->range, true, encoding, unitSize, &units)) {
+  if (!ParseString_parseWideLiteral(p->sm, tok->range, true, encoding, unitSize, NULL, &units)) {
     StringBuffer_done(&units);
     return false;
   }
@@ -320,7 +320,7 @@ static COMPILER_NEVER_INLINE bool parseChar(PPExprParser *p, PPValue *out) {
   StringBuffer bytes;
   StringBuffer_init(&bytes);
   size_t chars = 0;
-  if (!ParseString_parseCharConstant(p->sm, tok->range, &bytes, &chars)) {
+  if (!ParseString_parseCharConstant(p->sm, tok->range, NULL, &bytes, &chars)) {
     StringBuffer_done(&bytes);
     return false;
   }

@@ -129,6 +129,8 @@ typedef enum VarConstStatus {
   VAR_CONST_VALUE,
   /// Not a constant.
   VAR_CONST_NOT_CONSTANT,
+  /// Not known, because of an error in the initializer.
+  VAR_CONST_UNKNOWN,
 } VarConstStatus;
 
 /// The data of the attributes that few declarations have, kept out of Decl (see Decl::extra) to
@@ -144,6 +146,9 @@ typedef struct DeclExtra {
   /// Where the `_Alignas` that sema refers to is (see Decl::alignAs): the last one written on the
   /// declaration, or the earlier declaration's whose alignment it inherits.
   SMLoc alignAsLoc;
+  /// 0, or the largest value of the declaration's `_Alignas` and `aligned` with an error in them
+  /// (see Decl::alignHasError), which the merge with another declaration's `_Alignas` counts.
+  unsigned errorAlign;
   /// The attributes written on the declaration that Clang keeps on it (`_Alignas`, `aligned`,
   /// `deprecated`, `unused`, `may_alias`, `gnu_inline`, `mode`, and those subc drops that Clang
   /// keeps on a function or an object, see ATTR_FLAG_KEPT_FUNCTION), in the order sema took them,
@@ -188,6 +193,12 @@ typedef struct Decl {
   bool hasAlignAs : 1;
   /// Whether `_Alignas` is written on it.
   bool ownAlignAs : 1;
+  /// Whether an alignment written on it (`_Alignas`, `aligned`), or an `_Alignas` it inherits, has
+  /// an error in it: such an alignment is not in \c alignAs nor \c alignedAttr, as it is never
+  /// applied.
+  bool alignHasError : 1;
+  /// Whether the value of such an alignment is not known because of the error.
+  bool alignUnknown : 1;
   /// Whether it has the `packed` attribute. On the first declaration of a tag, whether one of its
   /// declarations before its definition has it, as for \c alignedAttr. On the declaration that
   /// defines a tag, once its body is complete, whether the definition has it.
@@ -223,6 +234,9 @@ typedef struct Decl {
   /// or a function it hides (see \c shadowed) has the `overloadable` attribute (Clang's
   /// AllowOverloadingOfFunction()).
   bool overloadSet : 1;
+  /// For an object, whether its initializer contains an error (see EXPR_FLAG_HAS_ERROR), or could
+  /// not be converted to its type.
+  bool initHasError : 1;
   /// On the first declaration of an object, whether the end of the translation unit has looked at
   /// its tentative definitions (see Sema_actOnEndOfTranslationUnit()). Private to sema.
   bool tentativeChecked_ : 1;
@@ -242,7 +256,7 @@ typedef struct Decl {
   /// union or enumeration type; of a member, its type. Sema gives a redeclaration the composite
   /// type (see Sema_declare()).
   QualType type;
-  /// 0, or the value of `_Alignas`; the largest of several.
+  /// 0, or the value of `_Alignas`; the largest of several (see also \c alignHasError).
   unsigned alignAs;
   /// 0, or the N of the `aligned(N)` attributes, combined as the declaration's kind wants (see
   /// TypeTable_typeAligned() and TypeTable_objectAlign()). On the first declaration of a tag, the
@@ -317,6 +331,10 @@ typedef struct Decl {
       bool truncated;
       /// Whether the value was negative before that conversion.
       bool negative;
+      /// While its enumeration is being defined, whether its value has an error in it, or comes
+      /// after that of such a constant by implicit increments: the type of a reference to it is
+      /// then not known. An ordinary constant once the enumeration is complete.
+      bool hasError;
     } enumConst;
     /// DECL_TAG.
     struct {
