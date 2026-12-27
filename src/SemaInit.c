@@ -329,7 +329,7 @@ Expr *Sema_actOnCompoundLiteral(Sema *s, SMLoc lparen, QualType type, InitList *
   // Clang, outside of the function.
   object->isStatic = !s->function || s->tags_.frames_.used;
   object->owner = object->isStatic || s->initOwner ? s->initOwner : s->function->fn;
-  if (s->unevaluated)
+  if (s->context.kind == EVAL_UNEVALUATED)
     object->owner = NULL;
   object->updateLoc = Sema_firstUpdate(init);
   object->notConstantLoc = NULL;

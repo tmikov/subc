@@ -408,7 +408,7 @@ Expr *Sema_actOnUnary(Sema *s, ExprOp op, SMLoc opLoc, Expr *operand, bool addre
 /// `int`), none for the comma (whose type is the right operand's). An operand of the wrong type
 /// (not arithmetic, or for `% << >> & ^ |` not an integer) is Clang's `invalid operands to binary
 /// expression ('T1' and 'T2')` at the operator. In an evaluated expression (see
-/// Sema::evaluated), a division by zero, a shift count out of range and an index out of bounds
+/// EVAL_EVALUATED), a division by zero, a shift count out of range and an index out of bounds
 /// are Clang's warnings.
 ///
 /// \param s The state (must not be NULL).
@@ -504,58 +504,65 @@ Expr *Sema_actOnCast(Sema *s, SMLoc lparenLoc, QualType type, Expr *operand);
 /// \return the node, or NULL after an error.
 Expr *Sema_actOnTraitType(Sema *s, Keyword spelling, SMLoc kwLoc, QualType type, SMLoc end);
 
-/// Before the type name of a `sizeof`. Clang makes a variably modified type there a second time, to
-/// evaluate it, and finds then what its bounds do when they run; the bounds of other type names are
-/// constant expressions for it.
+/// Where an operand of `sizeof`, `_Alignof` or `typeof`, or a type name in an expression, starts,
+/// for what is built again of it (see SemaContext.h).
 ///
 /// \param s The state (must not be NULL).
-/// \param mark Receives what Sema_finishSizeofType() needs, if the bounds may run.
-/// \return whether the bounds of the type may run: the `sizeof` is evaluated.
-///   Sema_finishSizeofType() must then follow.
-bool Sema_startSizeofType(Sema *s, size_t *mark);
+/// \return what to give Sema_finishOperand() or Sema_finishTypeName().
+size_t Sema_markAgain(const Sema *s);
 
-/// Before a bound of the declarator in the type name of a `sizeof` whose bounds may run.
+/// The start of the bound of an array, after Sema_enterContext(), or of the parameters of a
+/// function.
 ///
 /// \param s The state (must not be NULL).
-/// \return what Sema_finishSizeofBound() needs.
-size_t Sema_startSizeofBound(const Sema *s);
+/// \return what to give Sema_finishBound() and Sema_setBoundRuns(), valid until the end of the
+///   type name; 0 if the bound is not built again.
+size_t Sema_startBound(Sema *s);
 
-/// After a bound of the declarator in the type name of a `sizeof` whose bounds may run.
+/// The end of the bound of an array, or of the parameters of a function.
 ///
 /// \param s The state (must not be NULL).
-/// \param mark What Sema_startSizeofBound() gave.
-/// \param bound The bound (must not be NULL).
-void Sema_finishSizeofBound(Sema *s, size_t mark, const Expr *bound);
+/// \param bound What Sema_startBound() gave.
+/// \param e The bound; NULL for parameters, or if nothing is left of it.
+void Sema_finishBound(Sema *s, size_t bound, const Expr *e);
 
-/// After the type name of a `sizeof` whose bounds may run. Those of a variably modified type do:
-/// what the variable ones gave to Sema_warnWhenRun() is kept, and they are checked as completed
-/// expressions, those of the innermost array first. All the rest is dropped; but
-/// for `left operand of comma operator has no effect`, which Clang gives in constant expressions
-/// too, and so for a variably modified type twice, the first time before the rest. What is kept
-/// waits for the end of the function body; outside of one it is reported now, unless the `sizeof`
-/// is in the operand of another that may run.
+/// Record that a bound is that of an array of variable length, which runs when it is built again.
 ///
 /// \param s The state (must not be NULL).
-/// \param mark What Sema_startSizeofType() gave.
-/// \param type The type; a NULL type if there is none, because of an error or because the type name
-///   is that of a compound literal.
-void Sema_finishSizeofType(Sema *s, size_t mark, QualType type);
+/// \param bound What Sema_startBound() gave.
+void Sema_setBoundRuns(Sema *s, size_t bound);
 
-/// Before the operand of a `sizeof` that is an expression. It is evaluated if its type is that of
-/// an array of variable length (C11 6.5.3.4p2), which is known only after it: until then what its
-/// operators do when they run waits. Sema_finishSizeofOperand() must follow.
+/// The end of a type name or of a parameter, once its type is made. How its bounds are evaluated
+/// when it is built again is then known; Clang builds that of the innermost array first. If the
+/// type has an error, the operand around it has one too.
 ///
 /// \param s The state (must not be NULL).
-/// \param mark Receives what Sema_finishSizeofOperand() needs.
-void Sema_startSizeofOperand(Sema *s, size_t *mark);
+/// \param mark What Sema_markAgain() gave before it.
+void Sema_finishTypeName(Sema *s, size_t mark);
 
-/// After the operand of a `sizeof`: drop what waits of it if it is not evaluated, but not what
-/// waits of the bounds of arrays in it.
+/// The end of an operand of `sizeof`, `_Alignof` or `typeof`, after Sema_leaveContext() and once
+/// the operator is checked. If the operand runs and the operator is not itself in an operand that
+/// is not evaluated, what it gives when it is built again is given now: in a constant expression
+/// only the warnings about unused values, and what its bounds of variable length do. It stays for
+/// the `sizeof` around this one, if there is one, but for what does not run there.
 ///
 /// \param s The state (must not be NULL).
-/// \param mark What Sema_startSizeofOperand() gave.
-/// \param operand The operand, or NULL if nothing is left of it.
-void Sema_finishSizeofOperand(Sema *s, size_t mark, const Expr *operand);
+/// \param mark What Sema_markAgain() gave before the operand.
+/// \param runs Whether it runs: the operator is `sizeof`, the operand a type name of a variably
+///   modified type (see Sema_isVariablyModified()) or an expression of the type of an array of
+///   variable length (see Sema_isVariableArray()), and the operator has no error; or it is
+///   `typeof`, the operand an expression of a variably modified type.
+void Sema_finishOperand(Sema *s, size_t mark, bool runs);
+
+/// \param type A type.
+/// \return whether it is variably modified as Clang has it: also a function that returns a variably
+///   modified type.
+bool Sema_isVariablyModified(QualType type);
+
+/// \param type The type of the operand of a `sizeof`, an expression.
+/// \return whether the operand is evaluated: the type is that of an array of variable length, or of
+///   an array of such arrays.
+bool Sema_isVariableArray(QualType type);
 
 /// `sizeof` or `_Alignof` (any spelling) of an expression, with the type `size_t`, checked as
 /// Sema_actOnTraitType() checks the expression's type (SemaExprTrait.c). `_Alignof` so spelled is

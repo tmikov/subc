@@ -159,7 +159,7 @@ void Sema_startFunctionBody(Sema *s, FunctionState *f, Decl *fn) {
     f->resultType = FunctionType_returnAsWritten(fn->type);
   f->hasError = false;
   s->function = f;
-  Sema_setEvaluated(s, true);
+  f->around_ = Sema_enterContext(s, EVAL_PLACE_RUNNING);
 }
 
 void Sema_finishFunctionBody(Sema *s, Stmt *body) {
@@ -167,7 +167,7 @@ void Sema_finishFunctionBody(Sema *s, Stmt *body) {
   assert(f && "a body was started");
   f->hasError = !body || body->hasError;
   f->fn->u.function.body = body;
-  Sema_setEvaluated(s, false);
+  Sema_leaveContext(s, f->around_);
   s->function = NULL;
   Sema_flushWaiting(s);
 }

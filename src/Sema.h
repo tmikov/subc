@@ -34,6 +34,7 @@
 #include "Init.h"
 #include "PragmaPack.h"
 #include "Scope.h"
+#include "SemaContext.h"
 #include "SemaDeclSpec.h"
 #include "SourceMgr.h"
 #include "StringTable.h"
@@ -54,6 +55,8 @@ typedef struct FunctionState {
   QualType resultType;
   /// Whether the body lost something to an error (see Stmt::hasError), once it is finished.
   bool hasError;
+  /// The context around the body, for its end.
+  EvalContext around_;
 } FunctionState;
 
 /// The state of the structures, unions and enumerations being defined (see SemaTag.h). All
@@ -106,26 +109,9 @@ struct Sema {
   Scopes scopes;
   /// The `#pragma pack` state of the translation unit.
   PragmaPack pack;
-  /// Above 0 while the operand of a `sizeof` or `_Alignof` is parsed: it is not evaluated, and
-  /// Clang's warnings about unused values are not given there (see Sema_setUnevaluated()).
-  unsigned unevaluated;
-  /// Whether the expression being parsed is potentially evaluated, as an initializer is (see
-  /// Sema_setEvaluated()): Clang's warnings about what an operator does when it runs (a division
-  /// by zero, a shift count out of range, an index out of bounds) are given there only, and not
-  /// in an unevaluated operand (see \c unevaluated) in it. False in the constant expressions of
-  /// declarations (array bounds, enumerators, bit-field widths, `_Static_assert`).
-  bool evaluated;
-  /// Whether the expression being parsed is the bound of an array in the type name of a `sizeof`,
-  /// which runs only when Clang makes the type a second time (see Sema_startSizeofType()): the
-  /// accesses to members of atomic objects are not checked then.
-  bool inSizeofBound;
-  /// Whether the operand at depth 1 of \c unevaluated is that of a `sizeof` which is evaluated
-  /// itself: if its type is that of an array of variable length it runs (see
-  /// Sema_startSizeofOperand()).
-  bool sizeofOperandMayRun;
-  /// The number of `sizeof`s whose type name or operand is being parsed and may run, one in the
-  /// other: what the operators in them do when they run waits (SemaWaiting.c).
-  unsigned runningSizeofs_;
+  /// How the expression being parsed is evaluated (see SemaContext.h). Set by Sema_enterContext()
+  /// and Sema_leaveContext().
+  EvalContext context;
   /// The function whose body is being parsed; NULL outside of a body.
   FunctionState *function;
   /// While the initializer of an object is parsed, the object: the owner of the compound
@@ -185,9 +171,12 @@ struct Sema {
   /// WaitingEntry[]: the warnings about what the function being parsed does when it runs, which
   /// wait for the end of its body, in the order they arose (SemaWaiting.c). What an entry points to
   /// is in the arena that was set when it arose (\c cur, or \c alloc for what is kept longer), so
-  /// that it is there until the external declaration is finished. Outside of a body it is empty but
-  /// in the operand of a `sizeof` that may run.
+  /// that it is there until the external declaration is finished. Empty outside of a body.
   GrowableBuffer waiting_;
+  /// WaitingEntry[]: what the operands being parsed would give if they were built again (see
+  /// SemaContext.h). Empty when EvalContext::again of \c context is EVAL_AGAIN_NEVER, but for what
+  /// is of the operands around it.
+  GrowableBuffer again_;
   /// The last warning given to Sema_warnWhenRun(), if it waits: the notes that follow go with it.
   /// NULL if it was reported at once.
   struct WaitingWarning *lastWaiting_;
@@ -368,14 +357,23 @@ static inline bool Sema_isVoidObject(QualType t) {
 ///   leaves out of its enumeration; it is then not recorded at all. true otherwise.
 bool Sema_declare(Sema *s, Decl *d);
 
-/// Set the depth of unevaluated operands (Sema::unevaluated): the parser adds one while it
-/// parses the operand of `sizeof` or `_Alignof`, and sets 0 while it parses an array bound in a
-/// type name, which is evaluated again, as in Clang.
+/// Enter a place where expressions are evaluated in a way of its own: Sema::context is what \p
+/// place makes of the one around it.
 ///
 /// \param s The state (must not be NULL).
-/// \param depth The new depth.
-/// \return the depth before.
-unsigned Sema_setUnevaluated(Sema *s, unsigned depth);
+/// \param place The place.
+/// \return the context around it, to give Sema_leaveContext().
+EvalContext Sema_enterContext(Sema *s, EvalPlace place);
+
+/// Leave the place entered last.
+///
+/// \param s The state (must not be NULL).
+/// \param around What Sema_enterContext() gave.
+void Sema_leaveContext(Sema *s, EvalContext around);
+
+/// \param s The state (must not be NULL).
+/// \return whether the context is the one between declarations, with nothing of an operand left.
+bool Sema_isInitialContext(const Sema *s);
 
 /// Start deferring the diagnostics of undeclared identifiers (see Sema::deferTypos_): the parser
 /// calls it before the indexes of `__builtin_offsetof`.
@@ -441,14 +439,6 @@ bool Sema_hasUndeclared(const Sema *s, UndeclaredMark open);
 /// \param e The expression, or NULL.
 /// \return NULL if an undeclared identifier was reported since and not taken, else \p e.
 Expr *Sema_closeUndeclared(Sema *s, UndeclaredMark open, Expr *e);
-
-/// Set whether the expression being parsed is potentially evaluated (Sema::evaluated): the parser
-/// sets it while it parses an initializer, sema itself for the body of a function.
-///
-/// \param s The state (must not be NULL).
-/// \param evaluated Whether it is.
-/// \return the value before.
-bool Sema_setEvaluated(Sema *s, bool evaluated);
 
 /// Open a scope inside the current one (see Scope_push()).
 ///

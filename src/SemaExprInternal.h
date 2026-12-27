@@ -584,14 +584,10 @@ void Sema_reportWithNotes(
 // Warnings about the values of evaluated expressions (SemaExprConv.c)
 
 /// \param s The state.
-/// \return whether the expression being parsed is potentially evaluated (see Sema::evaluated),
-///   where Clang gives its warnings about what the program does.
-bool Sema_isEvaluatedContext(const Sema *s);
-
-/// \param s The state.
-/// \return whether the warnings about what operators do when they run are given for the expression
-///   being parsed: it is potentially evaluated, or it is the operand of a `sizeof`, for which
-///   Sema_warnWhenRun() alone may give them (see Sema_startSizeofOperand()).
+/// \return whether the warnings about what operators do when they run are asked for where the
+/// parser
+///   is: it is evaluated there, or may be when it is built again (see SemaContext.h).
+///   Sema_warnWhenRun() alone may give them.
 bool Sema_mayRun(const Sema *s);
 
 /// \param s The state.
@@ -604,11 +600,6 @@ bool Sema_isUse(const Sema *s);
 // ---------------------------------------------------------------------------------------------
 // Warnings that wait for the end of the function (SemaWaiting.c)
 
-/// \param type The type of the operand of a `sizeof`.
-/// \return whether the operand is evaluated: the type is that of an array of variable length, or of
-///   an array of such arrays.
-bool Sema_isVariableArray(QualType type);
-
 /// Append to \p out the text of \p format with its arguments (see Sema_error()) (Sema.c).
 ///
 /// \param out Receives the text.
@@ -617,16 +608,15 @@ bool Sema_isVariableArray(QualType type);
 void Sema_formatText(StringBuffer *out, const char *format, va_list ap);
 
 /// Give a warning about what \p e does when it runs (Clang's DiagRuntimeBehavior() and
-/// DiagIfReachable()). In a function body it waits for Sema_flushWaiting(), with the notes given to
-/// it by Sema_noteWaiting(). Outside of one it is reported at once, but in the operand of a
-/// `sizeof` that may run it waits for the end of that operand (see Sema_finishSizeofType() and
-/// Sema_finishSizeofOperand()); `left operand of comma operator has no effect` in a bound there is
-/// reported at once too. It is the caller's affair whether such warnings are given where the parser
-/// is (see Sema_isEvaluatedContext()).
+/// DiagIfReachable()), or about an unused value. In a function body it waits for
+/// Sema_flushWaiting(), with the notes given to it by Sema_noteWaiting(); outside of one it is
+/// reported at once. In an operand that may be built again it is kept for then too, and given now
+/// only if it is that of an unused value in a constant expression (see Sema_finishOperand()). It is
+/// the caller's affair whether such warnings are given where the parser is (see Sema_mayRun()).
 ///
 /// \param s The state.
 /// \param e What must be reached for the warning to be of use: the expression Clang gives; it is
-///   kept until the end of the body. NULL for a warning that does not wait.
+///   kept until the end of the body. NULL for a warning that does not wait for that.
 /// \param loc Where the warning is.
 /// \param id The warning.
 /// \param format The format, as for Sema_error().
@@ -641,7 +631,7 @@ void Sema_warnWhenRun(Sema *s, const Expr *e, SMLoc loc, WarningID id, const cha
 void Sema_noteWaiting(Sema *s, SMLoc loc, const char *format, ...);
 
 /// Report what waits, in the order it arose. Called at the closing brace of the function, after
-/// every other diagnostic of its body, and outside of a body by what ends a `sizeof` that may run.
+/// every other diagnostic of its body.
 /// What SourceMgr makes of each warning (`-w`, the error limit) is decided now, by the place it
 /// has.
 ///

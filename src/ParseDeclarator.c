@@ -56,8 +56,6 @@ size_t Parser_parseDeclarator(Parser *p, Declarator *d, DeclaratorContext contex
   d->context = context;
   d->range.start = Parser_tokLoc(p);
   d->nameRange.start = d->nameRange.end = d->range.start;
-  d->boundsRun = p->nextBoundsRun_;
-  p->nextBoundsRun_ = false;
   size_t base = ParserStack_count(&p->chunks_, sizeof(DeclChunk));
   SMLoc before = p->prevEnd_;
   parseDeclaratorLevel(p, d);
@@ -92,6 +90,7 @@ COMPILER_ALWAYS_INLINE void parseArraySuffix(Parser *p, Declarator *d) {
   bool isStatic = staticLoc != NULL;
   bool isStar = false;
   Expr *size = NULL;
+  size_t bound = 0;
   if (Parser_kind(p) == TOK_STAR && Parser_peekNext(p)->kind == TOK_RBRACKET) {
     Parser_consume(p);
     isStar = true;
@@ -110,25 +109,16 @@ COMPILER_ALWAYS_INLINE void parseArraySuffix(Parser *p, Declarator *d) {
   } else {
     bool numberAlone = (Parser_kind(p) == CTOK_INT_CONST || Parser_kind(p) == CTOK_FLOAT_CONST) &&
         Parser_peekNext(p)->kind == TOK_RBRACKET;
-    // What the bound refers to is used, also in the type name of `sizeof`; but it is a constant
-    // expression, which does not run, but for the one of a `sizeof`.
-    unsigned unevaluated = Sema_setUnevaluated(p->sema_, 0);
-    bool evaluated = p->sema_->evaluated;
-    bool inSizeofBound = p->sema_->inSizeofBound;
-    if (!d->boundsRun)
-      Sema_setEvaluated(p->sema_, false);
-    p->sema_->inSizeofBound = d->boundsRun;
-    size_t mark = Sema_startSizeofBound(p->sema_);
+    // What the bound refers to is used, also in the type name of `sizeof`.
+    EvalContext around = Sema_enterContext(p->sema_, EVAL_PLACE_BOUND);
+    bound = Sema_startBound(p->sema_);
     UndeclaredMark open = Sema_openUndeclared(p->sema_);
     // The type keeps it.
     BumpAlloc *saved = Sema_setArena(p->sema_, p->sema_->alloc);
     size = Sema_closeUndeclared(p->sema_, open, Parser_parseAssignmentExpression(p));
     Sema_setArena(p->sema_, saved);
-    if (size && d->boundsRun)
-      Sema_finishSizeofBound(p->sema_, mark, size);
-    p->sema_->inSizeofBound = inSizeofBound;
-    Sema_setEvaluated(p->sema_, evaluated);
-    Sema_setUnevaluated(p->sema_, unevaluated);
+    Sema_finishBound(p->sema_, bound, size);
+    Sema_leaveContext(p->sema_, around);
     if (!size && !numberAlone) {
       d->invalid = true;
       Parser_skipUntil(p, TOK_RBRACKET, 0, PARSER_SKIP_STOP_AT_SEMI);
@@ -147,6 +137,7 @@ COMPILER_ALWAYS_INLINE void parseArraySuffix(Parser *p, Declarator *d) {
   c->u.array.isStatic = isStatic;
   c->u.array.isStar = isStar;
   c->u.array.size = size;
+  c->u.array.bound = bound;
 }
 
 /// \param p The parser.
@@ -311,13 +302,16 @@ static void parseFunctionParams(Parser *p, ParserBracket *br, AttrList *firstAtt
         p->sm_, loc, "function scope depth exceeded maximum of %d", PARSER_MAX_PROTOTYPE_DEPTH);
     Parser_cutOff(p, loc);
   } else {
+    size_t params = Sema_startBound(p->sema_);
     do {
       if (Parser_kind(p) == TOK_DOTDOTDOT) {
         c.u.function.ellipsisLoc = Parser_consume(p).start;
         c.u.function.variadic = true;
         break;
       }
+      size_t mark = Sema_markAgain(p->sema_);
       Decl *param = parseParameter(p, firstAttrs);
+      Sema_finishTypeName(p->sema_, mark);
       firstAttrs = NULL;
       if (param)
         ParserStack_push(&p->params_, &param, sizeof(param));
@@ -332,6 +326,7 @@ static void parseFunctionParams(Parser *p, ParserBracket *br, AttrList *firstAtt
         break;
       }
     } while (Parser_tryConsume(p, TOK_COMMA));
+    Sema_finishBound(p->sema_, params, NULL);
   }
   Parser_closeBracket(p, br);
   p->inRecord_ = inRecord;
@@ -572,9 +567,7 @@ static void parseDeclaratorLevel(Parser *p, Declarator *d) {
 static void beginTypeName(Parser *p, ParsedTypeName *tn, bool operand) {
   DeclSpec_init(&tn->ds, Parser_tokLoc(p));
   tn->ds.isOperand = operand;
-  // It is the declarator's, not that of one in the specifiers.
-  bool boundsRun = p->nextBoundsRun_;
-  p->nextBoundsRun_ = false;
+  tn->mark = Sema_markAgain(p->sema_);
   Parser_parseDeclarationSpecifiers(p, &tn->ds, DECLARATOR_TYPE_NAME);
   // Nothing left of the specifiers (after an anonymous structure that is not a definition).
   if (!operand && !tn->ds.any && !tn->ds.attrs.first) {
@@ -589,7 +582,6 @@ static void beginTypeName(Parser *p, ParsedTypeName *tn, bool operand) {
     Sema_declSpecType(p->sema_, &tn->ds, TST_ERROR, (QualType){NULL, 0}, (SMRange){loc, loc});
   }
   Sema_checkTypeNameSpecifiers(p->sema_, &tn->ds);
-  p->nextBoundsRun_ = boundsRun;
   tn->base = Parser_parseDeclarator(p, &tn->d, DECLARATOR_TYPE_NAME);
 }
 
@@ -612,9 +604,11 @@ TypeNameResult Parser_endTypeName(Parser *p, ParsedTypeName *tn, QualType *type)
   Parser_popChunks(p, tn->base);
   // A type subc cannot represent (see ATTR_REJECT).
   bool rejected = AttrList_hasRejected(&ds->attrs) || AttrList_hasRejected(&d->chunkAttrs);
-  if (malformed)
-    return TYPE_NAME_MALFORMED;
-  return ds->invalid || d->invalid || rejected ? TYPE_NAME_INVALID : TYPE_NAME_VALID;
+  TypeNameResult result = malformed           ? TYPE_NAME_MALFORMED
+      : ds->invalid || d->invalid || rejected ? TYPE_NAME_INVALID
+                                              : TYPE_NAME_VALID;
+  Sema_finishTypeName(p->sema_, tn->mark);
+  return result;
 }
 
 TypeNameResult Parser_parseTypeNameResult(Parser *p, QualType *type, bool operand) {

@@ -24,7 +24,7 @@
 void Sema_enterBodyScope(Sema *s, const DeclChunk *fn);
 
 /// Start the body of a function: \p f becomes the current function (Sema::function), and the
-/// expressions parsed are evaluated ones (see Sema_setEvaluated()).
+/// expressions parsed are evaluated ones (EVAL_PLACE_RUNNING).
 ///
 /// \param s The state, outside of a body (must not be NULL).
 /// \param f The function's state to initialize (must not be NULL); it must stay where it is until

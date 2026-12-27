@@ -505,7 +505,7 @@ Expr *Sema_actOnSubscript(Sema *s, Expr *lhs, SMLoc lbracketLoc, Expr *rhs, SMRa
 /// \return the type that \p type holds, without the qualifiers of \p type, which the member then
 ///   does not have either, as in Clang.
 static QualType accessThroughAtomic(Sema *s, SMLoc opLoc, QualType type) {
-  if (Sema_isEvaluatedContext(s) && !s->inSizeofBound) {
+  if (s->context.kind == EVAL_EVALUATED) {
     SourceMgr_reportWarning(
         s->sm,
         opLoc,
@@ -854,7 +854,7 @@ Expr *Sema_actOnDeref(Sema *s, SMLoc opLoc, Expr *operand, bool addressOfOperand
     return NULL;
   }
   QualType t = Sema_pointee(s, operand->type);
-  if (Sema_isVoidObject(t) && !addressOfOperand && !s->unevaluated) {
+  if (Sema_isVoidObject(t) && !addressOfOperand && s->context.kind != EVAL_UNEVALUATED) {
     Sema_warning(
         s,
         opLoc,

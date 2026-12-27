@@ -188,8 +188,8 @@ static void testRange(void) {
   TEST_PASS();
 }
 
-/// Bounds of `sizeof` in each other: Clang gives the warning about a comma in one again each time
-/// it builds a type around it, subc twice, so that their number does not grow with the nesting.
+/// Bounds of `sizeof` in each other: as in Clang, the warning about a comma in one is given when it
+/// is written, and again for its own type and each type around it.
 static void testNestedBounds(void) {
   enum { LEVELS = 100 };
   StringBuffer src;
@@ -206,7 +206,9 @@ static void testNestedBounds(void) {
   start(&f, &b, src.data, NULL);
   ParserFixture_parse(&f);
   TestSourceMgr *tsm = &f.pp.tsm;
-  TEST_ASSERT(TestSourceMgr_getDiagnosticCount(tsm) == 2 * LEVELS, "each comma twice");
+  TEST_ASSERT(
+      TestSourceMgr_getDiagnosticCount(tsm) == LEVELS * (LEVELS + 3) / 2,
+      "each comma for each type it is in");
   TestSourceMgr_clearDiagnostics(tsm);
   ParserFixture_done(&f);
   StringBuffer_done(&src);

@@ -195,6 +195,19 @@ static COMPILER_NEVER_INLINE void parseAtomicSpecifier(Parser *p, DeclSpec *ds) 
   ds->valueLoc = valueLoc;
 }
 
+/// Make the type of `__typeof__` of an expression, once its context is left.
+///
+/// \param p The parser.
+/// \param e The expression, or NULL if nothing is left of it.
+/// \param lparenLoc The `(` before it.
+/// \param mark What Sema_markAgain() gave before it.
+/// \return the type; a NULL type after an error.
+static QualType finishTypeofExpr(Parser *p, Expr *e, SMLoc lparenLoc, size_t mark) {
+  QualType t = Sema_actOnTypeofExpr(p->sema_, e, lparenLoc);
+  Sema_finishOperand(p->sema_, mark, t.type && Sema_isVariablyModified(t));
+  return t;
+}
+
 /// Record the type specifier `__typeof__ ( expression )`.
 ///
 /// \param p The parser.
@@ -232,12 +245,13 @@ static COMPILER_NEVER_INLINE void parseTypeof(Parser *p, DeclSpec *ds) {
   QualType t = {NULL, 0};
   if (!Parser_isTypeNameStart(p, Parser_peekNext(p))) {
     SMLoc lparenLoc = Parser_tokLoc(p);
-    unsigned depth = Sema_setUnevaluated(p->sema_, p->sema_->unevaluated + 1);
+    size_t mark = Sema_markAgain(p->sema_);
+    EvalContext around = Sema_enterContext(p->sema_, EVAL_PLACE_OPERAND);
     BumpAlloc *saved = Sema_setArena(p->sema_, p->sema_->alloc);
     Expr *e = Parser_parseParenExpression(p);
     Sema_setArena(p->sema_, saved);
-    Sema_setUnevaluated(p->sema_, depth);
-    t = Sema_actOnTypeofExpr(p->sema_, e, lparenLoc);
+    Sema_leaveContext(p->sema_, around);
+    t = finishTypeofExpr(p, e, lparenLoc, mark);
     range.end = p->prevEnd_;
     declSpecTypeof(p, ds, e, t, range);
     return;
@@ -257,12 +271,13 @@ static COMPILER_NEVER_INLINE void parseTypeof(Parser *p, DeclSpec *ds) {
   // `(T) {`: Clang takes the operand for a compound literal, an expression not evaluated,
   // without the postfix operators after it.
   if (Parser_kind(p) == TOK_LBRACE) {
-    unsigned depth = Sema_setUnevaluated(p->sema_, p->sema_->unevaluated + 1);
+    size_t mark = Sema_markAgain(p->sema_);
+    EvalContext around = Sema_enterContext(p->sema_, EVAL_PLACE_OPERAND);
     BumpAlloc *saved = Sema_setArena(p->sema_, p->sema_->alloc);
     Expr *e = Parser_parseCompoundLiteral(p, ok ? t : (QualType){NULL, 0}, br.openLoc);
     Sema_setArena(p->sema_, saved);
-    Sema_setUnevaluated(p->sema_, depth);
-    t = Sema_actOnTypeofExpr(p->sema_, e, br.openLoc);
+    Sema_leaveContext(p->sema_, around);
+    t = finishTypeofExpr(p, e, br.openLoc, mark);
     range.end = p->prevEnd_;
     declSpecTypeof(p, ds, e, t, range);
     return;

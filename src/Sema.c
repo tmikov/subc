@@ -41,11 +41,7 @@ void Sema_init(
   Scopes_init(&s->scopes);
   Scope_push(&s->scopes, SCOPE_FILE);
   PragmaPack_init(&s->pack, TypeTable_target(types));
-  s->unevaluated = 0;
-  s->evaluated = false;
-  s->inSizeofBound = false;
-  s->sizeofOperandMayRun = false;
-  s->runningSizeofs_ = 0;
+  s->context = (EvalContext){EVAL_CONSTANT, EVAL_AGAIN_NEVER};
   s->function = NULL;
   s->initOwner = NULL;
   s->deferTypos_ = 0;
@@ -58,6 +54,7 @@ void Sema_init(
   GrowableBuffer_init(&s->evalOverflows_, 4 * sizeof(void *));
   DiagRecorder_init(&s->recorder, sm);
   GrowableBuffer_init(&s->waiting_, 64);
+  GrowableBuffer_init(&s->again_, 64);
   s->lastWaiting_ = NULL;
   s->evaluatedNodes = 0;
   s->genericPairsCompared = 0;
@@ -79,6 +76,7 @@ void Sema_done(Sema *s) {
   GrowableBuffer_done(&s->evalOverflows_);
   DiagRecorder_done(&s->recorder);
   GrowableBuffer_done(&s->waiting_);
+  GrowableBuffer_done(&s->again_);
   GrowableBuffer_done(&s->deferredTypos_);
   GrowableBuffer_done(&s->lateTypos_);
   PragmaPack_done(&s->pack);
@@ -97,9 +95,8 @@ bool Sema_isBetweenDeclarations(const Sema *s) {
   return Scope_currentKind(&s->scopes) == SCOPE_FILE && !t->frames_.used && !t->members_.used &&
       !t->names_.used && !t->enumConsts_.used && !t->children_.used && !s->evalFrames_.used &&
       !s->evalResults_.used && !s->evalOverflows_.used && !s->openUndeclared_ && !s->deferTypos_ &&
-      !s->deferredTypos_.used && !s->initOwner && !s->unevaluated && !s->evaluated &&
-      !s->runningSizeofs_ && !s->function && !DiagRecorder_isOpen(&s->recorder) &&
-      !s->waiting_.used && !s->lastWaiting_;
+      !s->deferredTypos_.used && !s->initOwner && Sema_isInitialContext(s) && !s->function &&
+      !DiagRecorder_isOpen(&s->recorder) && !s->waiting_.used && !s->lastWaiting_;
 }
 
 // ---------------------------------------------------------------------------------------------

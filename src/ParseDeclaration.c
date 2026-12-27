@@ -101,7 +101,7 @@ static bool parseDeclarationAfterDeclarator(Parser *p, const DeclSpec *ds, Decla
     UndeclaredMark open = Sema_openUndeclared(p->sema_);
     // An initializer is evaluated, unlike the constant expressions of declarations; the compound
     // literals in it belong to the object.
-    bool evaluated = Sema_setEvaluated(p->sema_, true);
+    EvalContext around = Sema_enterContext(p->sema_, EVAL_PLACE_RUNNING);
     Decl *owner = Sema_setInitOwner(p->sema_, decl);
     // Every object at file scope has static storage duration: its initializer, and the values
     // sema computes from it, are kept.
@@ -118,7 +118,7 @@ static bool parseDeclarationAfterDeclarator(Parser *p, const DeclSpec *ds, Decla
       Sema_actOnInitializer(p->sema_, decl, init, list);
     Sema_setArena(p->sema_, saved);
     Sema_setInitOwner(p->sema_, owner);
-    Sema_setEvaluated(p->sema_, evaluated);
+    Sema_leaveContext(p->sema_, around);
     if (!init && !list) {
       // As Clang: the rest of the initializer, up to the `,` or `;` after it.
       Parser_skipUntil(p, TOK_COMMA, 0, PARSER_SKIP_STOP_AT_SEMI | PARSER_SKIP_STOP_BEFORE_MATCH);

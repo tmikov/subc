@@ -150,9 +150,9 @@ static COMPILER_NEVER_INLINE Expr *parseGeneric(Parser *p) {
         "passing a type argument as the first operand to '_Generic' is a Clang extension");
   } else {
     UndeclaredMark open = Sema_openUndeclared(p->sema_);
-    Sema_setUnevaluated(p->sema_, p->sema_->unevaluated + 1);
+    EvalContext around = Sema_enterContext(p->sema_, EVAL_PLACE_CONTROL);
     control = Parser_parseAssignmentExpression(p);
-    Sema_setUnevaluated(p->sema_, p->sema_->unevaluated - 1);
+    Sema_leaveContext(p->sema_, around);
     control = Sema_closeUndeclared(p->sema_, open, control);
     if (!control)
       return skipToCloseParen(p, &br);

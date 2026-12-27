@@ -17,14 +17,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-bool Sema_isEvaluatedContext(const Sema *s) {
-  return s->evaluated && !s->unevaluated;
-}
-
-bool Sema_mayRun(const Sema *s) {
-  return s->evaluated && (!s->unevaluated || (s->unevaluated == 1 && s->sizeofOperandMayRun));
-}
-
 const Expr *Sema_selectedExpr(const Expr *e) {
   if (e->kind == EXPR_GENERIC)
     return e->u.generic.assocs[e->u.generic.selected].expr;
@@ -929,7 +921,7 @@ static void runStack(Sema *s, ConvStack *st) {
 }
 
 void Sema_checkCompletedExpr(Sema *s, const Expr *e, SMLoc ctx) {
-  if (!e || s->unevaluated || Expr_hasFlag(e, EXPR_FLAG_VALUE_UNKNOWN))
+  if (!e || s->context.kind == EVAL_UNEVALUATED || Expr_hasFlag(e, EXPR_FLAG_VALUE_UNKNOWN))
     return;
   Sema_checkArrayAccess(s, e);
   ConvStack st = {NULL, 0, 0, {NULL, 0, 0, 0}, false};
@@ -938,12 +930,12 @@ void Sema_checkCompletedExpr(Sema *s, const Expr *e, SMLoc ctx) {
 }
 
 void Sema_checkBitFieldInit(Sema *s, const RecordMember *bf, const Expr *value, SMLoc loc) {
-  if (!s->unevaluated)
+  if (s->context.kind != EVAL_UNEVALUATED)
     checkBitFieldAssignment(s, bf, value, loc);
 }
 
 void Sema_checkCompletedInit(Sema *s, const Init *init, SMLoc ctx) {
-  if (s->unevaluated)
+  if (s->context.kind == EVAL_UNEVALUATED)
     return;
   ConvStack st = {NULL, 0, 0, {NULL, 0, 0, 0}, false};
   pushInit(&st, init, ctx, 1);
@@ -955,7 +947,7 @@ Expr *Sema_checkInitializer(Sema *s, QualType to, Expr *init, const AssignSite *
   init = Sema_checkAssignment(s, to, init, site);
   if (init) {
     Sema_checkCompletedExpr(s, init, site->loc);
-    if (!s->unevaluated && !Expr_hasFlag(init, EXPR_FLAG_VALUE_UNKNOWN))
+    if (s->context.kind != EVAL_UNEVALUATED && !Expr_hasFlag(init, EXPR_FLAG_VALUE_UNKNOWN))
       Sema_checkIntOverflow(s, init);
   }
   return init;

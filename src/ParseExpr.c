@@ -107,7 +107,9 @@ typedef struct PendingPrefix {
   TypeNameResult typeResult;
   /// What Sema_openUndeclared() gave before the operand of PREFIX_CAST.
   UndeclaredMark open;
-  /// What Sema_startSizeofOperand() gave before the operand of PREFIX_TRAIT, for `sizeof`.
+  /// The context around the operand of PREFIX_TRAIT.
+  EvalContext around;
+  /// What Sema_markAgain() gave before the operand of PREFIX_TRAIT.
   size_t mark;
 } PendingPrefix;
 
@@ -499,6 +501,29 @@ static COMPILER_NEVER_INLINE bool parseCastPrefix(Parser *p, Expr **e) {
   return true;
 }
 
+/// Leave the operand of `sizeof` or `_Alignof`, an expression, and make the operator.
+///
+/// \param p The parser.
+/// \param spelling The keyword as written.
+/// \param loc The keyword.
+/// \param operand The operand, or NULL if nothing is left of it.
+/// \param around The context around it.
+/// \param mark What Sema_markAgain() gave before it.
+/// \return the expression, or NULL if nothing is left of it.
+static Expr *finishTraitExpr(
+    Parser *p,
+    Keyword spelling,
+    SMLoc loc,
+    Expr *operand,
+    EvalContext around,
+    size_t mark) {
+  Sema_leaveContext(p->sema_, around);
+  bool runs = spelling == KW_sizeof && operand && Sema_isVariableArray(operand->type);
+  Expr *e = Sema_actOnTraitExpr(p->sema_, spelling, loc, operand);
+  Sema_finishOperand(p->sema_, mark, runs);
+  return e;
+}
+
 /// Parse the operand of `sizeof` or `_Alignof` that starts with a parenthesized type name, and its
 /// postfix operators, the current token being its `(`: the type, or a compound literal, an
 /// expression that is not evaluated.
@@ -512,29 +537,23 @@ static COMPILER_NEVER_INLINE Expr *parseTraitOfTypeName(Parser *p, Keyword spell
   QualType type;
   SMLoc openLoc;
   bool compound;
-  // The bounds of the type of a `sizeof` that is evaluated may run.
-  size_t mark;
-  bool boundsRun = spelling == KW_sizeof && Sema_startSizeofType(p->sema_, &mark);
-  p->nextBoundsRun_ = boundsRun;
+  size_t mark = Sema_markAgain(p->sema_);
+  EvalContext around = Sema_enterContext(p->sema_, EVAL_PLACE_OPERAND);
   TypeNameResult result = parseParenTypeName(p, &type, &openLoc, &compound);
-  p->nextBoundsRun_ = false;
-  if (boundsRun) {
-    // A NULL type if it has an error.
-    Sema_finishSizeofType(p->sema_, mark, compound ? (QualType){NULL, 0} : type);
-  }
-  if (p->cutOff_)
-    return NULL;
-  if (compound) {
-    Sema_setUnevaluated(p->sema_, p->sema_->unevaluated + 1);
+  if (compound && !p->cutOff_) {
     Expr *operand = Parser_parseCompoundLiteral(p, type, openLoc);
     if (operand)
       operand = Parser_parsePostfixOperators(p, operand, open);
-    Sema_setUnevaluated(p->sema_, p->sema_->unevaluated - 1);
-    return Sema_actOnTraitExpr(p->sema_, spelling, loc, operand);
+    return finishTraitExpr(p, spelling, loc, operand, around, mark);
   }
+  Sema_leaveContext(p->sema_, around);
   Expr *e = NULL;
-  if (result == TYPE_NAME_VALID)
+  if (result == TYPE_NAME_VALID && !p->cutOff_)
     e = Sema_actOnTraitType(p->sema_, spelling, loc, type, p->prevEnd_);
+  bool runs = e && spelling == KW_sizeof && Sema_isVariablyModified(type);
+  Sema_finishOperand(p->sema_, mark, runs);
+  if (p->cutOff_)
+    return NULL;
   return parseSuffixAfterTrait(p, e, open);
 }
 
@@ -584,9 +603,8 @@ static bool parseTraitPrefix(Parser *p, Expr **e) {
   // The operand is not evaluated.
   PendingPrefix *pp = pushPrefix(p, PREFIX_TRAIT, range.start);
   pp->spelling = spelling;
-  if (spelling == KW_sizeof)
-    Sema_startSizeofOperand(p->sema_, &pp->mark);
-  Sema_setUnevaluated(p->sema_, p->sema_->unevaluated + 1);
+  pp->mark = Sema_markAgain(p->sema_);
+  pp->around = Sema_enterContext(p->sema_, EVAL_PLACE_OPERAND);
   return true;
 }
 
@@ -629,10 +647,7 @@ static COMPILER_NEVER_INLINE Expr *applyPrefixes(Parser *p, size_t base, Expr *e
         e = NULL;
       break;
     case PREFIX_TRAIT:
-      Sema_setUnevaluated(p->sema_, p->sema_->unevaluated - 1);
-      if (pp->spelling == KW_sizeof)
-        Sema_finishSizeofOperand(p->sema_, pp->mark, e);
-      e = Sema_actOnTraitExpr(p->sema_, pp->spelling, pp->loc, e);
+      e = finishTraitExpr(p, pp->spelling, pp->loc, e, pp->around, pp->mark);
       break;
     case PREFIX_EXTENSION:
       e = Sema_actOnUnary(p->sema_, EXPR_OP_EXTENSION, pp->loc, e, false);
@@ -981,8 +996,8 @@ Expr *Parser_parseAssignmentExpression(Parser *p) {
 Expr *Parser_parseConstantExpression(Parser *p) {
   UndeclaredMark open = Sema_openUndeclared(p->sema_);
   // It does not run, whatever it is in.
-  bool evaluated = Sema_setEvaluated(p->sema_, false);
+  EvalContext around = Sema_enterContext(p->sema_, EVAL_PLACE_CONSTANT);
   Expr *e = parseBinary(p, PREC_CONDITIONAL);
-  Sema_setEvaluated(p->sema_, evaluated);
+  Sema_leaveContext(p->sema_, around);
   return Sema_closeUndeclared(p->sema_, open, e);
 }

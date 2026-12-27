@@ -227,6 +227,7 @@ static SMLoc parseRecordBody(Parser *p, Decl *tag, const TagHead *head) {
   if (!Parser_openBracket(p, &br))
     return p->prevEnd_;
   Sema_startRecord(p->sema_, tag, head);
+  EvalContext around = Sema_enterContext(p->sema_, EVAL_PLACE_DEFINITION);
   bool inRecord = p->inRecord_;
   p->inRecord_ = true;
   const char *kind = Keyword_spelling(head->keyword);
@@ -264,6 +265,7 @@ static SMLoc parseRecordBody(Parser *p, Decl *tag, const TagHead *head) {
   AttrList attrs;
   AttrList_init(&attrs);
   Parser_parseAttributes(p, &attrs, 0);
+  Sema_leaveContext(p->sema_, around);
   Sema_finishRecord(p->sema_, tag, &attrs);
   return end;
 }
@@ -289,6 +291,7 @@ static COMPILER_NEVER_INLINE SMLoc parseEnumBody(Parser *p, Decl *tag, const Tag
   if (!Parser_openBracket(p, &br))
     return p->prevEnd_;
   Sema_startEnum(p->sema_, tag, head);
+  EvalContext around = Sema_enterContext(p->sema_, EVAL_PLACE_DEFINITION);
   bool inRecord = p->inRecord_;
   p->inRecord_ = false;
   if (Parser_kind(p) == TOK_RBRACE)
@@ -348,6 +351,7 @@ static COMPILER_NEVER_INLINE SMLoc parseEnumBody(Parser *p, Decl *tag, const Tag
   AttrList attrs;
   AttrList_init(&attrs);
   Parser_parseAttributes(p, &attrs, 0);
+  Sema_leaveContext(p->sema_, around);
   Sema_finishEnum(p->sema_, tag, &attrs);
   return end;
 }

@@ -383,16 +383,15 @@ void Sema_warnCondition(Sema *s, const Expr *cond) {
 }
 
 void Sema_warnUnusedLeft(Sema *s, const Expr *lhs) {
-  if ((s->unevaluated && !Sema_mayRun(s)) || Expr_hasFlag(lhs, EXPR_FLAG_UNUSED_QUIET))
+  if ((s->context.kind == EVAL_UNEVALUATED && !Sema_mayRun(s)) ||
+      Expr_hasFlag(lhs, EXPR_FLAG_UNUSED_QUIET))
     return;
-  // What does not wait is not given in the operand of a `sizeof`, evaluated or not.
   if (lhs->kind == EXPR_BINARY && ExprOp_isComparison(lhs->u.binary.op) &&
       !inMacroBody(s, lhs->loc)) {
-    if (s->unevaluated)
-      return;
     ExprOp op = lhs->u.binary.op;
-    SourceMgr_reportWarning(
-        s->sm,
+    Sema_warnWhenRun(
+        s,
+        NULL,
         lhs->loc,
         WARN_UNUSED_COMPARISON,
         "%s comparison result unused",
@@ -425,10 +424,9 @@ void Sema_warnUnusedLeft(Sema *s, const Expr *lhs) {
   // An lvalue left as it is, `volatile` and not an array: a `volatile void` one, as `*p`.
   if (e->category == VALUE_LVALUE && (QualType_quals(e->type) & QUAL_VOLATILE) &&
       QualType_kind(e->type) != TY_ARRAY) {
-    if (s->unevaluated)
-      return;
-    SourceMgr_reportWarning(
-        s->sm,
+    Sema_warnWhenRun(
+        s,
+        NULL,
         loc,
         WARN_UNUSED_VOLATILE_LVALUE,
         "expression result unused; assign into a variable to force a volatile load");

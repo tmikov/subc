@@ -443,6 +443,8 @@ typedef struct ParsedTypeName {
   Declarator d;
   /// Where its derivations start on the stack.
   size_t base;
+  /// What Sema_markAgain() gave before it.
+  size_t mark;
 } ParsedTypeName;
 
 /// What a type name gives.

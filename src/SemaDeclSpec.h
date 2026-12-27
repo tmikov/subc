@@ -363,6 +363,8 @@ typedef struct DeclChunk {
       /// The bound, in the compilation's arena, or NULL for none (or `*`, or one that failed to
       /// parse).
       Expr *size;
+      /// What Sema_startBound() gave for the bound; 0 for none.
+      size_t bound;
     } array;
     /// CHUNK_FUNCTION.
     struct {
@@ -435,9 +437,6 @@ typedef struct Declarator {
   /// Whether parentheses that group a declarator were opened: in a type name, which has no name, an
   /// identifier there is reported as one (`sizeof(int (x))`). Set by the parser.
   bool grouped;
-  /// Whether the bounds of its arrays may run where it is: those of the type name of a `sizeof`
-  /// that is evaluated. Set by the parser.
-  bool boundsRun;
   /// The GNU attributes written after the declarator, and, for a declarator after a comma,
   /// before it: they belong to this declarator only. They are in the order written; Clang
   /// handles each `__attribute__` list (see Attr::batch) in turn, the last one first.

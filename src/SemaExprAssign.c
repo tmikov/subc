@@ -662,7 +662,7 @@ Expr *Sema_checkAssignment(Sema *s, QualType to, Expr *from, const AssignSite *s
     NullPointerKind npk = Sema_nullPointerKind(s, from);
     if (npk != NULL_POINTER_NONE) {
       if (npk == NULL_POINTER_ZERO_EXPRESSION && QualType_kind(from->type) != TY_POINTER &&
-          !s->unevaluated) {
+          s->context.kind != EVAL_UNEVALUATED) {
         Sema_warning(
             s,
             Sema_exprLoc(from),
