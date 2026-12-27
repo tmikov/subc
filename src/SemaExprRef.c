@@ -283,6 +283,8 @@ Expr *Sema_actOnIdentifier(
           "use of out-of-scope declaration of '%s'",
           name);
       SourceMgr_reportNote(s->sm, linked->nameRange.start, "previous declaration is here");
+      if (linked->invalid)
+        return Sema_recoveryExpr(s, range, range.start, NULL, 0);
       return referTo(s, linked, range);
     }
   }

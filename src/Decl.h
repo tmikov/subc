@@ -259,6 +259,9 @@ typedef struct Decl {
   /// Whether a later declaration of the same entity in the same scope is visible in its place: of
   /// an overload set, only the others count, one for each function.
   bool replaced : 1;
+  /// For a name without linkage in a block, whether a later declaration with linkage conflicted
+  /// with it in its scope: a declaration in a block inside looks no further, as in Clang.
+  bool hidesLinked : 1;
   /// For an object, whether its initializer contains an error (see EXPR_FLAG_HAS_ERROR), or could
   /// not be converted to its type.
   bool initHasError : 1;

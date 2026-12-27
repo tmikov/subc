@@ -56,10 +56,13 @@ static Linkage ownLinkage(const Sema *s, const Decl *d) {
 void Sema_keepConflicting(Sema *s, Decl *d) {
   d->invalid = true;
   // What it conflicts with may be out of sight or in a scope around: its name is then this one's.
-  if (Scope_lookupCurrent(&s->scopes, d->ident, NS_ORDINARY))
-    Scope_recordHidden(&s->scopes, d);
-  else
+  Decl *kept = Scope_lookupCurrent(&s->scopes, d->ident, NS_ORDINARY);
+  if (!kept) {
     Sema_makeVisible(s, d);
+    return;
+  }
+  Scope_recordHidden(&s->scopes, d);
+  kept->hidesLinked = kept->hidesLinked || d->linkage != LINKAGE_NONE;
 }
 
 /// \param fn A function declaration.
@@ -558,6 +561,8 @@ static void redeclareVar(Sema *s, Decl *d, Decl *old, bool merge) {
     return;
   const char *conflict = storageConflict(s, d, old);
   if (conflict) {
+    // An array of unknown bound has that of the earlier one, and nothing more is said of it.
+    d->type = type;
     Sema_errorNamed(s, d, conflict);
     Sema_notePreviousDecl(s, old);
     Sema_keepConflicting(s, d);
@@ -614,7 +619,8 @@ void Sema_errorOtherKind(Sema *s, const Decl *d, const Decl *old) {
 /// checkForConflictWithNonVisibleExternC() do: what the current scope has of its name; for one with
 /// linkage in a block also what the scopes around have, but for names without linkage; the builtin
 /// of the name, for an object with external linkage or a function of a block; else, for one with
-/// linkage, the first declaration of a closed block (Ident::linked).
+/// linkage, the first declaration of a closed block (Ident::linked). The scopes around one that has
+/// an invalid declaration with linkage (Decl::hidesLinked) are not looked into.
 ///
 /// \param s The state.
 /// \param d The new declaration, its own linkage known.
@@ -631,6 +637,8 @@ static Decl *findPrevious(Sema *s, const Decl *d, bool *merge) {
     old = Scope_lookup(d->ident, NS_ORDINARY);
     while (old && old->linkage == LINKAGE_NONE) {
       *merge = false;
+      if (old->hidesLinked)
+        return d->ident->linked;
       old = old->shadowed;
     }
     old = previousDecl(old);
