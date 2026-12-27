@@ -69,4 +69,20 @@ int x08(void) { return z[0] + z[1] + z[-1] + zz[3][1] + s.z[2]; }
 void x09(int (*v)[0]) { (void)v[5]; } int e09[2][0]; int *f09(void) { return &e09[1][0]; }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:19: warning: zero size arrays are an extension{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:50: warning: zero size arrays are an extension{{$}}
+// A type of another name is another type, its qualifiers aside.
+int x10(void) { return ((I *)a)[5] + ((int *)ia)[5] + ((const I *)ia)[5] + ((I *)ia)[5]; }
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:30: warning: array index 5 is past the end of the array (that has type 'int[4]', cast to 'I *' (aka 'int *')){{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-59]]:1: note: array 'a' declared here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:46: warning: array index 5 is past the end of the array (that has type 'I[2]' (aka 'int[2]'), cast to 'int *'){{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-65]]:1: note: array 'ia' declared here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-5]]:67: warning: array index 5 is past the end of the array (that has type 'I[2]' (aka 'int[2]')){{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-67]]:1: note: array 'ia' declared here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-7]]:82: warning: array index 5 is past the end of the array (that has type 'I[2]' (aka 'int[2]')){{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-69]]:1: note: array 'ia' declared here{{$}}
+void x11(void) { ((int (*)[2])ab)[3][0] = 1; ((A *)ab)[3][0] = 1; }
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:31: warning: array index 3 is past the end of the array (that has type 'A[3]' (aka 'int[3][2]'), cast to 'int (*)[2]'){{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-71]]:1: note: array 'ab' declared here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:52: warning: array index 3 is past the end of the array (that has type 'A[3]' (aka 'int[3][2]')){{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-73]]:1: note: array 'ab' declared here{{$}}
+void x12(void) { (void)((__typeof__(a[0]) *)a)[5]; }
 // CHECK-NEXT: {{^}}END{{$}}

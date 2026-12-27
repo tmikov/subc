@@ -119,9 +119,10 @@ static void checkSubscript(Sema *s, const Expr *sub, bool allowOnePastEnd) {
   const Expr *base = sub->u.subscript.swapped ? sub->u.subscript.rhs : sub->u.subscript.lhs;
   const Expr *index = sub->u.subscript.swapped ? sub->u.subscript.lhs : sub->u.subscript.rhs;
   // Because of an error, the base may show no type, or be an index that is not an integer.
-  if (QualType_kind(base->type) != TY_POINTER)
+  QualType ptr = base->type;
+  if (QualType_kind(ptr) != TY_POINTER)
     return;
-  QualType effective = PointerType_pointee(base->type);
+  QualType effective = PointerType_pointee(ptr);
   // Elements with an error in it have no size.
   if (QualType_hasError(effective))
     return;
@@ -146,7 +147,8 @@ static void checkSubscript(Sema *s, const Expr *sub, bool allowOnePastEnd) {
     uint64_t size = ArrayType_size(at);
     StringBuffer cast;
     StringBuffer_init(&cast);
-    if (!QualType_isSameUnqualified(effective, elem)) {
+    // For Clang a type of another name is another one.
+    if (PointerType_pointeeAsWritten(ptr).type != ArrayType_elementAsWritten(at).type) {
       // Clang names the type of the operand on the left, also if that is the index.
       StringBuffer_append(&cast, ", cast to ");
       QualType_printQuoted(sub->u.subscript.lhs->type, &cast);
