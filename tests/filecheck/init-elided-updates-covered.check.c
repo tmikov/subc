@@ -93,6 +93,18 @@ struct { struct H h; Q q; } hole24 = {.h.o = one, .h = 9, .q.s = es, .q = 1};
 struct Far { int a; struct { int m[0x1000000]; } q; }; const struct Far cfar = {1};
 struct { struct Far r; } hole25 = {.r = cfar, .r.q = cfar.q, .r.q.m[0x100000] = 5, .r.q = 1,
                                    .r.q.m[100] = f(), .r = 9};
+// What designators changed, then elided braces: parts with a gap between them, and braces, which
+// leave nothing of the expression.
+typedef struct { int a; char b; } P; typedef struct { P s[3]; int k; } Row; extern Row er3;
+struct { Row r; } full24 = {.r = er3, .r.s[1] = {1, 2}, .r.k = 3, .r = 4, 5, .r.s[2] = {6, 7}};
+struct { Row r; } hole27 = {.r = er3, .r.s[1] = {1, 2}, .r.k = 3, .r = 4, .r.s[2] = {6, 7}};
+struct { Row r; } full25 = {.r = er3, .r.s = {{1}}, .r.k = 2, .r = 3};
+struct { Row r; } hole28 = {.r = er3, .r.s = {{1}}, .r = 3};
+struct { Row r; } hole29 = {.r = er3, .r.k = 1, .r = 2, .r.s[0 ... 2].b = 3};
+// Elements of ranges, once with the expression under them and once without.
+Row full26[3] = {[2] = er3, [0 ... 2].s[0 ... 2] = 1, 2, [0 ... 2] = 3, 4, 5, 6, 7, 8,
+                 [2].s[0 ... 1] = {4, 5}, [0 ... 2].k = 9};
+Row hole30[3] = {[2] = er3, [0 ... 2].s[0 ... 2] = 1, [0 ... 2] = 2, [0 ... 2].k = 3};
 
 // The objects are constants, or not, for what reads them.
 const struct H readOne = {.o = one, .o = 9};
@@ -107,6 +119,14 @@ const Q readRange[2] = {[0 ... 1].s = es, [0 ... 1] = 1, 2, 3, 4, [0] = {{1}}};
 _Static_assert(readRange[1].s.d == 4 && readRange[0].s.a == 1, "");
 const struct { struct Complex z; } readComplex = {.z = cc, .z.c = {2, 3}, .z = 1};
 _Static_assert(readComplex.z.k == 1, "");
+// The elements 1 of s: in element 0 under the changes, in element 1 among them.
+const P cp = {8, 9}; const Row crow = {{{1, 2}, {3, 4}, {5, 6}}, 7};
+const Row readUnder[2] = {[0 ... 1] = crow, [0 ... 1].s[1] = cp, [0] = 10,
+                          [0 ... 1].s[0 ... 2].b = 11, [1] = 12};
+_Static_assert(readUnder[0].s[1].a == 8 && readUnder[1].s[1].a == 8, "");
+_Static_assert(readUnder[0].s[1].b == 11 && readUnder[1].s[1].b == 11, "");
+_Static_assert(readUnder[0].s[0].a == 10 && readUnder[1].s[0].a == 12, "");
+_Static_assert(readUnder[0].s[2].a == 5 && readUnder[1].k == 7, "");
 int literal = sizeof(&(const Q){.s = es, .s = 1, 2, 3, 4});
 _Static_assert(((const Q){.s = es, .s = 1, 2, 3, 4}).s.d == 4, "");
 const Q *hole = &(const Q){.s = es, .s = 1, 2, 3};
@@ -135,9 +155,13 @@ const Q *hole = &(const Q){.s = es, .s = 1, 2, 3};
 // CHECK-NEXT: {{.*}}.c:90:36: error: initializer element is not a compile-time constant{{$}}
 // CHECK-NEXT: {{.*}}.c:92:66: error: initializer element is not a compile-time constant{{$}}
 // CHECK-NEXT: {{.*}}.c:95:50: error: initializer element is not a compile-time constant{{$}}
-// CHECK-NEXT: {{.*}}.c:104:26: error: initializer element is not a compile-time constant{{$}}
-// CHECK-NEXT: {{.*}}.c:105:16: error: static assertion expression is not an integral constant expression{{$}}
-// CHECK-NEXT: {{.*}}.c:105:16: note: initializer of 'readHole' is not a constant expression{{$}}
-// CHECK-NEXT: {{.*}}.c:104:9: note: declared here{{$}}
-// CHECK-NEXT: {{.*}}.c:112:33: error: initializer element is not a compile-time constant{{$}}
+// CHECK-NEXT: {{.*}}.c:100:34: error: initializer element is not a compile-time constant{{$}}
+// CHECK-NEXT: {{.*}}.c:102:34: error: initializer element is not a compile-time constant{{$}}
+// CHECK-NEXT: {{.*}}.c:103:34: error: initializer element is not a compile-time constant{{$}}
+// CHECK-NEXT: {{.*}}.c:107:24: error: initializer element is not a compile-time constant{{$}}
+// CHECK-NEXT: {{.*}}.c:116:26: error: initializer element is not a compile-time constant{{$}}
+// CHECK-NEXT: {{.*}}.c:117:16: error: static assertion expression is not an integral constant expression{{$}}
+// CHECK-NEXT: {{.*}}.c:117:16: note: initializer of 'readHole' is not a constant expression{{$}}
+// CHECK-NEXT: {{.*}}.c:116:9: note: declared here{{$}}
+// CHECK-NEXT: {{.*}}.c:132:33: error: initializer element is not a compile-time constant{{$}}
 // CHECK-NEXT: {{^}}END{{$}}

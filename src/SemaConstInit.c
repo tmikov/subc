@@ -7,7 +7,9 @@
 
 #include "SemaConstInternal.h"
 
+#include "BumpAlloc.h"
 #include "Init.h"
+#include "StringRefVoidTable.h"
 
 #include <assert.h>
 #include <string.h>
@@ -134,202 +136,319 @@ void SemaConst_replacedLeaves(const GrowableBuffer *updates, GrowableBuffer *lea
   UintptrVoidTable_done(&seen);
 }
 
-/// A subobject of an object with updates: the nodes that give it its value, one over the other.
-typedef struct Place {
-  /// Its first layer in Places::layers. A layer is a list with Init::keepHoles: what is not in it
-  /// comes from the next one.
-  size_t firstLayer;
-  /// The number of layers.
-  size_t layerCount;
-  /// Whether the first layer is of the initializer as Clang has it, in which nothing is looked
-  /// for.
-  bool firstIsClangs;
-  /// What is under the layers: a leaf looked for, of the subobject or of an object it is part of,
-  /// or a list of the subobjects of an aggregate, whose holes are zero; NULL if it is neither.
-  const Init *rest;
-} Place;
+/// Consecutive subobjects of which the same is left.
+typedef struct LeftRun {
+  /// The index of the first one.
+  uint64_t first;
+  /// The index of the last one, not below \c first.
+  uint64_t last;
+  /// What is left in each, not NULL.
+  const struct Left *left;
+} LeftRun;
 
-/// The places still to be looked at.
-typedef struct Places {
-  /// A stack of Place.
-  GrowableBuffer work;
-  /// The layers of the places (const Init *).
-  GrowableBuffer layers;
+/// What is left of the leaves looked for in the value of a subobject; NULL for nothing. Many
+/// subobjects may hold one, as they may hold one node.
+typedef struct Left {
+  /// The first leaf of which something is left, in the order of the subobject.
+  const Init *leaf;
+  /// The number of \c runs. 0: the whole of the subobject is a value of \c leaf, or a part of one.
+  size_t count;
+  /// The subobjects of the subobject in which something is left, in order.
+  LeftRun runs[];
+} Left;
+
+/// A list or an update being looked at: what is left when its value goes over that of what it
+/// updates.
+typedef struct LeftStep {
+  /// The INIT_LIST of the subobjects of an aggregate, or the INIT_UPDATE.
+  const Init *node;
+  /// What is left in what the list updates, or NULL.
+  const Left *under;
+  /// Whether \c node is of the initializer as Clang has it, in which nothing is looked for: an
+  /// update in it is one of the updates looked at, on its own.
+  bool isClangs;
+  /// Of a list, the subobjects being looked at: the first one, and the last one with the same node
+  /// over the same. Of an update, \c first alone: 0, 1 once its base was begun, 2 once its changes
+  /// were.
+  uint64_t first, last;
+  /// Of a list, the number of its subobjects, or the end of those that count.
+  uint64_t end;
+  /// The first run of \c under that does not end before \c first.
+  size_t underRun;
+  /// Where the runs found begin in LeftWalk::runs.
+  size_t firstRun;
+} LeftStep;
+
+/// What identifies a step: it always finds the same.
+typedef struct LeftKey {
+  /// See LeftStep.
+  const Init *node;
+  /// See LeftStep.
+  const Left *under;
+  /// See LeftStep (a whole word: the key has no padding).
+  uintptr_t isClangs;
+} LeftKey;
+
+/// The walk that finds what is left.
+typedef struct LeftWalk {
   /// The leaves looked for, the keys.
   const UintptrVoidTable *wanted;
-} Places;
+  /// Holds what is found, and the keys of \c done.
+  BumpAlloc alloc;
+  /// The steps begun (LeftStep), each inside the one before.
+  GrowableBuffer steps;
+  /// The runs found of the lists begun (LeftRun), those of the innermost last.
+  GrowableBuffer runs;
+  /// The leaves met, to the Left of a subobject that is a value of one: one for each leaf.
+  UintptrVoidTable wholes;
+  /// The steps done, the characters of a LeftKey to what was found. So a node in many places is
+  /// looked at once for each thing that is left under it, not for each place.
+  StringRefVoidTable done;
+} LeftWalk;
 
-/// Put a layer under those of a place being made.
-///
-/// \param ps The places.
-/// \param p The place, the last one with layers.
-/// \param list A list with Init::keepHoles.
-static void addLayer(Places *ps, Place *p, const Init *list) {
-  GrowableBuffer_append(&ps->layers, &list, sizeof(list));
-  ++p->layerCount;
-}
-
-/// Put a node under the layers of a place being made.
-///
-/// \param ps The places.
-/// \param p The place, the last one with layers.
-/// \param node The node.
-/// \param isClangs Whether it is of the initializer as Clang has it: an update in it is one of the
-///   updates looked at, on its own.
-/// \return whether nothing under it is left.
-static bool addNode(Places *ps, Place *p, const Init *node, bool isClangs) {
-  for (;;) {
-    node = Init_valueNode(node);
-    if (node->kind == INIT_LIST && node->keepHoles) {
-      addLayer(ps, p, node);
-      if (isClangs)
-        p->firstIsClangs = true;
-      return false;
-    }
-    if (isClangs)
-      return true;
-    if (node->kind != INIT_UPDATE)
-      break;
-    addLayer(ps, p, node->u.update.updater);
-    node = node->u.update.base;
-  }
-  p->rest = node;
-  return true;
-}
-
-/// Push a place, unless no leaf looked for can be left in it.
-///
-/// \param ps The places.
-/// \param p The place, the last one with layers.
-static void pushPlace(Places *ps, Place *p) {
-  if (p->rest && isLeaf(p->rest) &&
-      (!QualType_holdsValue(p->rest->type) ||
-       !UintptrVoidTable_find((UintptrVoidTable *)ps->wanted, (uintptr_t)p->rest)))
-    p->rest = NULL;
-  if (p->rest || p->layerCount > p->firstIsClangs)
-    GrowableBuffer_append(&ps->work, p, sizeof(*p));
-  else
-    ps->layers.used = p->firstLayer;
-}
-
-/// \param list A list.
-/// \param i The index of a subobject.
-/// \param last For an array, lowered to the last element from \p i on that holds the same node.
-/// \return the node there, NULL for a hole.
-static const Init *slotAt(const Init *list, uint64_t i, uint64_t *last) {
-  if (QualType_kind(list->type) != TY_ARRAY)
-    return Init_slot(list, i);
-  if (!list->sparse && i >= list->u.list.count)
+/// \param w The walk.
+/// \param leaf A leaf or a string literal.
+/// \return what is left in a subobject whose value it gives.
+static const Left *leftOfLeaf(LeftWalk *w, const Init *leaf) {
+  if (!UintptrVoidTable_find((UintptrVoidTable *)w->wanted, (uintptr_t)leaf) ||
+      !QualType_holdsValue(leaf->type))
     return NULL;
-  uint64_t end;
-  const Init *node = Init_stretch(list, i, &end);
+  bool inserted;
+  UintptrVoidTableEntry *entry = UintptrVoidTable_insertKey(&w->wholes, (uintptr_t)leaf, &inserted);
+  if (inserted) {
+    Left *whole = BumpAlloc_alloc(&w->alloc, sizeof(Left));
+    whole->leaf = leaf;
+    whole->count = 0;
+    entry->value = whole;
+  }
+  return entry->value;
+}
+
+/// \param under What is left in an object, or NULL.
+/// \param i The index of a subobject.
+/// \param type Its type.
+/// \param run The first run of \p under that may have it; advanced.
+/// \param last Lowered to the last subobject from \p i on of which the same is left, if they have
+///   the same type.
+/// \return what is left in the subobject.
+static const Left *
+leftOfPart(const Left *under, uint64_t i, QualType type, size_t *run, uint64_t *last) {
+  if (!under)
+    return NULL;
+  if (!under->count)
+    return QualType_holdsValue(type) ? under : NULL;
+  while (*run < under->count && under->runs[*run].last < i)
+    ++*run;
+  if (*run == under->count)
+    return NULL;
+  const LeftRun *r = &under->runs[*run];
+  bool in = r->first <= i;
+  uint64_t end = in ? r->last : r->first - 1;
   if (end < *last)
     *last = end;
-  return node;
+  return in ? r->left : NULL;
 }
 
-/// Push the place of a subobject.
+/// Look at a node that goes over a value.
 ///
-/// \param ps The places.
-/// \param p The place of the object it is part of, with layers.
-/// \param i Its index.
-/// \param type Its type.
-/// \return the last element from \p i on whose place is the same (of an array).
-static uint64_t pushPart(Places *ps, const Place *p, uint64_t i, QualType type) {
-  Place part = {ps->layers.used, 0, false, NULL};
-  uint64_t last = UINT64_MAX;
-  bool whole = false;
-  for (size_t l = 0; l < p->layerCount && !whole; ++l) {
-    const Init *layer;
-    memcpy(&layer, ps->layers.data + p->firstLayer + l * sizeof(layer), sizeof(layer));
-    const Init *node = slotAt(layer, i, &last);
-    if (node)
-      whole = addNode(ps, &part, node, p->firstIsClangs && l == 0);
+/// \param w The walk.
+/// \param node The node.
+/// \param under What is left in that value, or NULL.
+/// \param isClangs As LeftStep::isClangs.
+/// \param out Receives what is left.
+/// \return false if that is not known yet: a step was begun.
+static bool
+beginNode(LeftWalk *w, const Init *node, const Left *under, bool isClangs, const Left **out) {
+  node = Init_valueNode(node);
+  bool isList = node->kind == INIT_LIST && !isLeaf(node);
+  *out = NULL;
+  if (isClangs && (!under || !isList || !node->keepHoles))
+    // Nothing was left, or the node replaces it.
+    return true;
+  if (!isList && node->kind != INIT_UPDATE) {
+    *out = leftOfLeaf(w, node);
+    return true;
   }
-  if (!whole && p->rest) {
-    if (!isLeaf(p->rest)) {
-      const Init *node = slotAt(p->rest, i, &last);
-      if (node)
-        addNode(ps, &part, node, false);
-    } else if (QualType_holdsValue(type)) {
-      part.rest = p->rest;
+  if (!isList || !node->keepHoles)
+    under = NULL;
+  LeftKey key = {node, under, isClangs};
+  StringRefVoidTableEntry *entry =
+      StringRefVoidTable_find(&w->done, (StringRef){(const char *)&key, sizeof(key)});
+  if (entry) {
+    *out = entry->value;
+    return true;
+  }
+  LeftStep step = {node, under, isClangs, 0, 0, 0, 0, w->runs.used};
+  if (isList) {
+    switch (QualType_kind(node->type)) {
+    case TY_ARRAY:
+      assert(ArrayType_bound(node->type) == ARRAY_BOUND_CONSTANT && "a list completes its type");
+      step.end = ArrayType_size(node->type);
+      break;
+    case TY_UNION:
+      // The member it initializes; no other has a value.
+      if (node->u.list.unionMember != SIZE_MAX) {
+        step.first = node->u.list.unionMember;
+        step.end = step.first + 1;
+      }
+      break;
+    default:
+      step.end = RecordType_memberCount(node->type);
+      break;
     }
   }
-  pushPlace(ps, &part);
-  return last;
+  GrowableBuffer_append(&w->steps, &step, sizeof(step));
+  return false;
 }
 
-/// Push the places of the subobjects of an object with layers, or with a list under them.
+/// \param w The walk.
+/// \return the innermost step begun; valid until the next one begins.
+static LeftStep *innermost(LeftWalk *w) {
+  return (LeftStep *)(w->steps.data + w->steps.used) - 1;
+}
+
+/// End the look at some subobjects of the innermost step, a list: go on after them.
 ///
-/// \param ps The places.
-/// \param p The object's place.
-static void pushParts(Places *ps, const Place *p) {
-  size_t start = ps->work.used;
-  const Init *list = p->rest;
-  if (p->layerCount)
-    memcpy(&list, ps->layers.data + p->firstLayer, sizeof(list));
-  QualType type = list->type;
-  if (QualType_kind(type) == TY_ARRAY) {
-    assert(ArrayType_bound(type) == ARRAY_BOUND_CONSTANT && "a list completes its type");
-    uint64_t size = ArrayType_size(type), i = 0, last;
-    for (; i < size; i = last + 1) {
-      last = pushPart(ps, p, i, ArrayType_element(type));
-      if (last >= size)
-        break;
-    }
-  } else if (QualType_kind(type) == TY_UNION) {
-    size_t member = list->u.list.unionMember;
-    if (member != SIZE_MAX)
-      pushPart(ps, p, member, RecordType_member(type, member)->type);
-  } else {
-    assert(QualType_kind(type) == TY_STRUCT && "a list of the subobjects of an aggregate");
-    for (size_t i = 0; i < RecordType_memberCount(type); ++i) {
-      const RecordMember *m = RecordType_member(type, i);
-      if (!RecordMember_isUnnamedBitField(m))
-        pushPart(ps, p, i, m->type);
+/// \param w The walk.
+/// \param left What is left in each of LeftStep::first to LeftStep::last.
+static void endPart(LeftWalk *w, const Left *left) {
+  LeftStep *step = innermost(w);
+  LeftRun run = {step->first, step->last, left};
+  step->first = step->last + 1;
+  if (!left)
+    return;
+  if (w->runs.used > step->firstRun) {
+    LeftRun *prev = (LeftRun *)(w->runs.data + w->runs.used) - 1;
+    if (prev->left == left && prev->last + 1 == run.first) {
+      prev->last = run.last;
+      return;
     }
   }
-  // The first subobject is looked at first.
-  Place *places = (Place *)(ps->work.data + start);
-  for (size_t i = 0, j = (ps->work.used - start) / sizeof(Place); i + 1 < j; ++i) {
-    Place swapped = places[i];
-    places[i] = places[--j];
-    places[j] = swapped;
+  GrowableBuffer_append(&w->runs, &run, sizeof(run));
+}
+
+/// Go on with the innermost step, a list, to the next node in it that has to be looked at.
+///
+/// \param w The walk.
+/// \return whether a step was begun for one; false at the end of the list.
+static bool nextPart(LeftWalk *w) {
+  for (;;) {
+    LeftStep *step = innermost(w);
+    uint64_t i = step->first;
+    if (i >= step->end)
+      return false;
+    const Init *list = step->node, *node;
+    QualType type;
+    if (QualType_kind(list->type) == TY_ARRAY) {
+      type = ArrayType_element(list->type);
+      step->last = step->end - 1;
+      node = NULL;
+      if (list->sparse || i < list->u.list.count) {
+        uint64_t last;
+        node = Init_stretch(list, i, &last);
+        if (last < step->last)
+          step->last = last;
+      }
+    } else {
+      const RecordMember *m = RecordType_member(list->type, i);
+      type = m->type;
+      step->last = i;
+      if (RecordMember_isUnnamedBitField(m)) {
+        endPart(w, NULL);
+        continue;
+      }
+      node = Init_slot(list, i);
+    }
+    const Left *left = leftOfPart(step->under, i, type, &step->underRun, &step->last);
+    if (node && !beginNode(w, node, left, step->isClangs, &left))
+      return true;
+    endPart(w, left);
   }
+}
+
+/// End the innermost step.
+///
+/// \param w The walk.
+/// \param left What it found.
+static void endStep(LeftWalk *w, const Left *left) {
+  LeftStep *step = innermost(w);
+  LeftKey *key = BumpAlloc_alloc(&w->alloc, sizeof(LeftKey));
+  *key = (LeftKey){step->node, step->under, step->isClangs};
+  StringRefVoidTable_set(&w->done, (StringRef){(const char *)key, sizeof(*key)}, (void *)left);
+  w->steps.used -= sizeof(*step);
+}
+
+/// \param w The walk.
+/// \return what the runs found of the innermost step, a list, are: what is left in it.
+static const Left *takeRuns(LeftWalk *w) {
+  size_t start = innermost(w)->firstRun, size = w->runs.used - start;
+  if (!size)
+    return NULL;
+  Left *left = BumpAlloc_alloc(&w->alloc, sizeof(Left) + size);
+  left->count = size / sizeof(LeftRun);
+  memcpy(left->runs, w->runs.data + start, size);
+  left->leaf = left->runs[0].left->leaf;
+  w->runs.used = start;
+  return left;
+}
+
+/// Find what is left when the value of a node goes over another, off the machine stack.
+///
+/// \param w The walk.
+/// \param node The node.
+/// \param under What is left in the other value, or NULL.
+/// \param isClangs As LeftStep::isClangs.
+/// \return what is left.
+static const Left *leftOver(LeftWalk *w, const Init *node, const Left *under, bool isClangs) {
+  const Left *left;
+  // Whether left is what the step just ended found, or a node that needed none.
+  bool known = beginNode(w, node, under, isClangs, &left);
+  while (w->steps.used) {
+    LeftStep *step = innermost(w);
+    const Init *cur = step->node;
+    if (cur->kind == INIT_LIST) {
+      if (known)
+        endPart(w, left);
+      known = false;
+      if (nextPart(w))
+        continue;
+      left = takeRuns(w);
+    } else if (step->first < 2) {
+      // The base, then the changes over what is left in it.
+      known = step->first++ == 0 ? beginNode(w, cur->u.update.base, NULL, false, &left)
+                                 : beginNode(w, cur->u.update.updater, left, false, &left);
+      continue;
+    }
+    endStep(w, left);
+    known = true;
+  }
+  return left;
 }
 
 const Init *SemaConst_replacedLeafLeft(
     const GrowableBuffer *updates,
     const UintptrVoidTable *wanted) {
-  Places ps;
-  GrowableBuffer_init(&ps.work, 16 * sizeof(Place));
-  GrowableBuffer_init(&ps.layers, 16 * sizeof(const Init *));
-  ps.wanted = wanted;
-  // The lists looked at of which all is left.
-  UintptrVoidTable seen;
-  UintptrVoidTable_initWithCapacity(&seen, 8);
-  const Init *found = NULL;
-  for (size_t u = 0; u < updates->used && !found; u += sizeof(const Init *)) {
+  // From the innermost base outwards, one list of changes at a time over what is left under it:
+  // so two things alone, the list and that, decide what a step finds.
+  LeftWalk w;
+  w.wanted = wanted;
+  BumpAlloc_init(&w.alloc, 4096, 1 << 20, 1 << 18);
+  GrowableBuffer_init(&w.steps, 16 * sizeof(LeftStep));
+  GrowableBuffer_init(&w.runs, 16 * sizeof(LeftRun));
+  UintptrVoidTable_initWithCapacity(&w.wholes, 8);
+  StringRefVoidTable_initWithCapacity(&w.done, 8);
+  const Left *left = NULL;
+  for (size_t u = 0; u < updates->used && !left; u += sizeof(const Init *)) {
     const Init *update;
     memcpy(&update, updates->data + u, sizeof(update));
-    ps.layers.used = 0;
-    Place p = {0, 0, false, NULL};
-    addNode(&ps, &p, update->u.update.updater, true);
-    addNode(&ps, &p, update->u.update.base, false);
-    pushPlace(&ps, &p);
-    while (ps.work.used && !found) {
-      ps.work.used -= sizeof(p);
-      memcpy(&p, ps.work.data + ps.work.used, sizeof(p));
-      if (p.layerCount || !isLeaf(p.rest)) {
-        if (p.layerCount || !wasSeen(&seen, p.rest))
-          pushParts(&ps, &p);
-      } else {
-        found = p.rest;
-      }
-    }
+    left = leftOver(&w, update->u.update.base, NULL, false);
+    left = leftOver(&w, update->u.update.updater, left, true);
   }
-  GrowableBuffer_done(&ps.work);
-  GrowableBuffer_done(&ps.layers);
-  UintptrVoidTable_done(&seen);
-  return found;
+  const Init *leaf = left ? left->leaf : NULL;
+  StringRefVoidTable_done(&w.done);
+  UintptrVoidTable_done(&w.wholes);
+  GrowableBuffer_done(&w.runs);
+  GrowableBuffer_done(&w.steps);
+  BumpAlloc_done(&w.alloc);
+  return leaf;
 }
