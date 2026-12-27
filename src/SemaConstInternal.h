@@ -291,6 +291,14 @@ static inline bool SemaConst_isAggregate(QualType t) {
 ///   type or a variable length array.
 bool SemaConst_elementSize(QualType t, uint64_t *size);
 
+/// A leaf of an initializer tree: an INIT_EXPR, or the braced list of a scalar or complex type.
+typedef struct SemaConstLeaf {
+  /// The leaf.
+  struct Init *init;
+  /// The member of a structure or union it initializes, or NULL.
+  const RecordMember *member;
+} SemaConstLeaf;
+
 /// The value zero of a type, as a hole of an initializer has it (SemaConstInit.c): a null
 /// pointer, or 0; of a whole structure, union or array a value that is not computed.
 ///
@@ -316,6 +324,26 @@ Init *SemaConst_unbracedPart(Init *part);
 /// \return false if the check of the list kept no value of a part, or one is not a number (the
 ///   address in `{(long)&g, 0}`).
 bool SemaConst_complexOfList(TypeTable *tt, const Init *list, QualType type, ConstValue *out);
+
+/// The leaves under the bases of updates that elided braces made (Init::u.update.elided), which
+/// Clang has no more in the initializer (SemaConstInit.c).
+///
+/// \param updates The updates (const Init *).
+/// \param leaves Receives them (SemaConstLeaf), each node once, those of the first update first.
+void SemaConst_replacedLeaves(const GrowableBuffer *updates, GrowableBuffer *leaves);
+
+/// Look for a leaf under the bases of such updates of which something is left in the value of the
+/// object: a part that holds a value (QualType_holdsValue()) and that no later change replaced. Of
+/// a union only the member the changes initialize counts, if they do one (SemaConstInit.c).
+///
+/// \param updates The updates (const Init *), also those within the changes of another one, but not
+///   those within a base.
+/// \param wanted The leaves looked for, the keys, among those of SemaConst_replacedLeaves().
+/// \return the first one of which something is left, in the order of the updates, then of the
+///   object; NULL if there is none.
+const Init *SemaConst_replacedLeafLeft(
+    const GrowableBuffer *updates,
+    const UintptrVoidTable *wanted);
 
 /// Read the object at an address (Clang's handleLValueToRValueConversion()): a constant object
 /// with a constant initializer, a string literal, a compound literal, with Clang's notes when

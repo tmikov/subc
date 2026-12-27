@@ -29,6 +29,12 @@ typedef struct RecordMember {
   struct Decl *decl;
 } RecordMember;
 
+/// \param m A member.
+/// \return whether it is an unnamed bit-field, which initializers skip.
+static inline bool RecordMember_isUnnamedBitField(const RecordMember *m) {
+  return !m->name && m->bitWidth >= 0;
+}
+
 /// The attributes of a structure or union definition, and the `#pragma pack` state at its
 /// opening and at its closing brace (0: no packing). Which state lays the record out is the
 /// target's rule, measured: on the Linux targets the closing brace's, as GCC lays a record out
@@ -132,6 +138,12 @@ bool RecordType_isTransparentUnion(QualType t);
 /// \param t A type whose canonical type is a complete structure or union type.
 /// \return whether its definition has the `packed` attribute.
 bool RecordType_isPacked(QualType t);
+
+/// \param t A type, not a function type or `void`.
+/// \return whether an object of the type holds a value: not a structure or union without members,
+///   or whose members are unnamed bit-fields and such types, nor an array of no elements or of
+///   such a type. An array of unknown bound and an incomplete type hold none.
+bool QualType_holdsValue(QualType t);
 
 /// \param t A type whose canonical type is a structure or union type (a TY_ALIGNED one looked
 ///   through). It may be incomplete: a member of an incomplete type, an error at its declaration,

@@ -140,6 +140,7 @@ IS_RUN(run7.u.s.b.t, 1, 99, zeros);
 // (One element at a time this would take minutes.)
 const struct H run8 = {.b = ones};
 _Static_assert(__builtin_memcmp(run8.b.t, ones.t, N) == 0, "");
+_Static_assert(run8.b.t[0] == 2, "it gets here");
 #else
 // Members of atomic types, which Clang does not initialize so; the bytes of GCC: 0902030405,
 // 090203040600.
@@ -337,6 +338,8 @@ struct X known = {.u = (0, (U){.i = 1}), .u = 9};
 // CHECK-NEXT: {{.*}}.c:138:10: note: previous initialization is here{{( .*)?$}}
 // CHECK-NEXT: {{.*}}.c:138:39: warning: initializer overrides prior initialization of this subobject{{( .*)?$}}
 // CHECK-NEXT: {{.*}}.c:138:10: note: previous initialization is here{{( .*)?$}}
+// CHECK-NEXT: {{.*}}.c:143:16: error: static assertion failed due to requirement 'run8.b.t[0] == 2': it gets here{{( .*)?$}}
+// CHECK-NEXT: {{.*}}.c:143:28: note: expression evaluates to ''<U+0001>' (0x01, 1) == 2'{{( .*)?$}}
 // CHECK-NEXT: {{^}}var atomic1 'struct AQ'{{$}}
 // CHECK-NEXT: {{^}}  init-list 'struct AQ'{{$}}
 // CHECK-NEXT: {{^}}    .s atomic '_Atomic(S)'{{$}}
@@ -357,7 +360,7 @@ struct X known = {.u = (0, (U){.i = 1}), .u = 9};
 // CHECK-NEXT: {{^}}          .s init-list 'S' (aka 'struct S'){{$}}
 // CHECK-NEXT: {{^}}            .a init 9{{$}}
 // CHECK-NEXT: {{^}}          .y init 6{{$}}
-// CHECK-NEXT: {{^}}struct F 'struct F' none definition 152:8 size=4 align=4{{$}}
+// CHECK-NEXT: {{^}}struct F 'struct F' none definition 153:8 size=4 align=4{{$}}
 // CHECK-NEXT: {{^}}  member n 'int' offset=0{{$}}
 // CHECK-NEXT: {{^}}  member f 'char[]' offset=4{{$}}
 // CHECK-NEXT: {{^}}var flexible1 'struct F'{{$}}

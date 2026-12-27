@@ -87,6 +87,15 @@ static RecordMember member(const UniqString *memberName, QualType type) {
   return m;
 }
 
+/// \param f The test.
+/// \param elem The element type.
+/// \param bound The kind of bound.
+/// \param size The number of elements, if it is constant.
+/// \return the array type.
+static QualType array(LayoutTest *f, QualType elem, ArrayBound bound, uint64_t size) {
+  return TypeTable_array(&f->tt, elem, bound, size, NULL);
+}
+
 /// \return the attributes of a definition without any, outside `#pragma pack`.
 static RecordAttrs noAttrs(void) {
   RecordAttrs a;
@@ -990,6 +999,39 @@ static void testRecordIdentity(void) {
   LayoutTest_done(&f);
 }
 
+/// The types whose objects hold a value: empty records, unnamed bit-fields, arrays of no elements
+/// and of unknown bound hold none, to any depth.
+static void testHoldsValue(void) {
+  LayoutTest f;
+  LayoutTest_init(&f, "x86_64-linux-gnu");
+  RecordAttrs attrs = noAttrs();
+  QualType i = builtin(&f, TY_INT);
+  QualType none = TypeTable_newRecord(&f.tt, false, name(&f, "None"));
+  TEST_ASSERT(!QualType_holdsValue(none), "an incomplete structure");
+  TypeTable_completeRecord(&f.tt, none, NULL, 0, &attrs);
+  TEST_ASSERT(!QualType_holdsValue(none), "a structure without members");
+  RecordMember m[4] = {
+      member(NULL, i),
+      member(name(&f, "e"), none),
+      member(name(&f, "z"), array(&f, i, ARRAY_BOUND_CONSTANT, 0)),
+      member(name(&f, "a"), array(&f, none, ARRAY_BOUND_CONSTANT, 3))};
+  m[0].bitWidth = 5;
+  QualType padding = TypeTable_newRecord(&f.tt, false, name(&f, "Padding"));
+  TypeTable_completeRecord(&f.tt, padding, m, 4, &attrs);
+  TEST_ASSERT(QualType_sizeOf(padding) > 0 && !QualType_holdsValue(padding), "nothing but padding");
+  RecordMember n[2] = {
+      member(name(&f, "p"), padding), member(NULL, TypeTable_newRecord(&f.tt, true, NULL))};
+  RecordMember c = member(name(&f, "c"), i);
+  TypeTable_completeRecord(&f.tt, n[1].type, &c, 1, &attrs);
+  QualType outer = TypeTable_newRecord(&f.tt, false, name(&f, "Outer"));
+  TypeTable_completeRecord(&f.tt, outer, n, 2, &attrs);
+  TEST_ASSERT(QualType_holdsValue(outer), "a member of an anonymous union");
+  TEST_ASSERT(QualType_holdsValue(array(&f, outer, ARRAY_BOUND_CONSTANT, 2)), "an array of them");
+  TEST_ASSERT(!QualType_holdsValue(array(&f, outer, ARRAY_BOUND_UNKNOWN, 0)), "of unknown bound");
+  TEST_ASSERT(QualType_holdsValue(i), "an integer");
+  LayoutTest_done(&f);
+}
+
 /// The `#pragma pack` state that lays a record out: the closing brace's on Linux, the opening
 /// brace's on macOS (`#pragma pack(1)` / `struct T { char a; #pragma pack() int b; }` is 8/4 on
 /// Linux and 5/1 on macOS; `struct U { char a; #pragma pack(1) int b; }` the other way round).
@@ -1053,6 +1095,7 @@ int test_record_layout_main(void) {
   testBitFieldTraversal();
   testBitFieldSignedness();
   testRecordIdentity();
+  testHoldsValue();
   testPackOpenClose();
   testObjectAlign();
   return 0;

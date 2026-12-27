@@ -114,6 +114,8 @@ typedef struct Type {
       bool transparent;
       /// Whether a complete record's definition has the `packed` attribute.
       bool packed;
+      /// Whether a member of a complete record holds a value (see QualType_holdsValue()).
+      bool holdsValue;
       /// Where an anonymous tag is declared, as diagnostics print it (see TagType_setWhere());
       /// NULL if not given.
       const char *where;

@@ -153,7 +153,8 @@ typedef enum InitKind {
   /// array, a slot per element; of a complex type (GNU `{re, im}`), the real and the imaginary
   /// part; of a scalar type (braces around its expression, `{x}`, or `{}`), one, a hole for the
   /// value zero. An empty slot is a hole: zero (implicitly initialized), or, in a list with
-  /// Init::keepHoles, the value of the expression an update starts from. The slots of an array
+  /// Init::keepHoles, the value the base of an update gives it (Init::u.update.base): an
+  /// expression, a string literal, an update or a list. The slots of an array
   /// are dense, or sparse: runs of elements that hold one node (a GNU range is one run, however
   /// many elements it has), when far more elements lie between them than are set or a long range
   /// was set (see INIT_SPARSE_SLACK); Init_slot() reads either form, Init_entryCount() and
@@ -236,11 +237,11 @@ typedef struct InitEntry {
 typedef struct Init {
   /// The kind; selects the member of \c u.
   InitKind kind;
-  /// INIT_LIST: whether its holes keep the value of the expression of an update (the list is the
+  /// INIT_LIST: whether its holes keep the value the base of an update gives them (the list is the
   /// updater of an INIT_UPDATE, or a list within one that designators made) rather than being
   /// zero. The list of a union is so only while the member it initializes is the one the union
-  /// has in that expression, or that is not known: once it initializes another, nothing of the
-  /// expression is left in the union, and what is not in the list is zero (see SemaInitUnion.c).
+  /// has in that base, or that is not known: once it initializes another, nothing of the base
+  /// is left in the union, and what is not in the list is zero (see SemaInitUnion.c).
   bool keepHoles;
   /// INIT_LIST: whether its slots are sparse (Init::u.list.head) rather than dense.
   bool sparse;

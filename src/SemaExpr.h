@@ -644,7 +644,9 @@ bool Sema_checkStaticInitializer(Sema *s, const Expr *init);
 /// Sema_checkStaticInitializer() checks it (a bit-field's must evaluate to an integer), to the
 /// first that is not a constant, the error at it. With \p cacheValues, the value of each
 /// expression is kept in its leaf (Init::value), for the constant expressions that read the
-/// object.
+/// object. After them, what elided braces updated (Init::u.update.elided), which Clang has no more
+/// in the initializer: an expression there that is not a constant is an error only if something
+/// of it is left in the value of the object.
 ///
 /// \param s The state (must not be NULL).
 /// \param init The tree (must not be NULL).

@@ -184,12 +184,6 @@ typedef struct InitChecker {
 } InitChecker;
 
 /// \param m A member.
-/// \return whether it is an unnamed bit-field, which initializers skip.
-static inline bool RecordMember_isUnnamedBitField(const RecordMember *m) {
-  return !m->name && m->bitWidth >= 0;
-}
-
-/// \param m A member.
 /// \return whether it is a flexible array member.
 static inline bool RecordMember_isFlexibleArray(const RecordMember *m) {
   return QualType_kind(m->type) == TY_ARRAY && ArrayType_bound(m->type) == ARRAY_BOUND_UNKNOWN;
