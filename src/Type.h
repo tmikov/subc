@@ -682,16 +682,17 @@ bool QualType_compatibilityHashes(QualType t, uint64_t *full, uint64_t *reduced)
 /// \return the composite type.
 QualType TypeTable_composite(TypeTable *tt, QualType a, QualType b);
 
-/// The type of a conditional operator whose operands have the same type (see QualType_isSame()), as
-/// Clang 18 has it: with the alignment `aligned` typedefs gave its parts only where both types have
-/// it. After `typedef int A __attribute__((aligned(2)));` that of `A *` and `int *` is `int *`.
-/// Under a function type, those of \p a stay.
+/// The type an operator gives two operands of the same type (see QualType_isSame()), as Clang 18
+/// has it (its getCommonSugaredType()): the one spelled with what the spellings of both have in
+/// common, at every depth. After `typedef int T; typedef T U;` that of `U *` and `T *` is `T *`,
+/// that of `T *` and `int *` is `int *`, that of `T (*)(U)` and `T (*)(int)` is `T (*)(int)`. So it
+/// has the alignment of an `aligned` typedef only if both types are named with that typedef.
 ///
 /// \param tt The table (must not be NULL).
 /// \param a A type.
 /// \param b The same type.
-/// \return \p a if the two have the same alignments, else a type without typedef names.
-QualType TypeTable_commonAligned(TypeTable *tt, QualType a, QualType b);
+/// \return the type, with the qualifiers of the two.
+QualType TypeTable_commonType(TypeTable *tt, QualType a, QualType b);
 
 /// What the assignment conversion (initialization, assignment, argument passing, return) of a
 /// value to a type makes of a block pointer on either side, as Clang 18 decides it in C

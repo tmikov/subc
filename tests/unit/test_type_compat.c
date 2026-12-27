@@ -980,49 +980,111 @@ static void testTarget(const char *targetName) {
   CompatFixture_done(&f);
 }
 
-/// The common type of two that are the same but for the alignment of their parts: only the
-/// alignment that both have.
-static void testCommonAligned(void) {
+/// The common type of two that are the same: what their spellings have in common, at every depth,
+/// and so the alignment of an `aligned` typedef only if both are named with it.
+static void testCommonType(void) {
   SemaFixture f;
   SemaFixture_init(&f, "x86_64-linux-gnu", "");
   TypeTable *tt = &f.tt;
   QualType intT = TypeTable_builtin(tt, TY_INT);
+  QualType t = SemaFixture_typedef(&f, "T", intT, 0), u = SemaFixture_typedef(&f, "U", t, 0);
+  QualType v = SemaFixture_typedef(&f, "V", intT, 0);
+  QualType cint = QualType_withQuals(intT, QUAL_CONST), ct = QualType_withQuals(t, QUAL_CONST);
+  QualType ctName = SemaFixture_typedef(&f, "CT", ct, 0);
+#define COMMON(a, b, expected, msg)                                       \
+  do {                                                                    \
+    QualType c1 = TypeTable_commonType(tt, a, b);                         \
+    QualType c2 = TypeTable_commonType(tt, b, a);                         \
+    TEST_ASSERT(QualType_equals(c1, expected), msg);                      \
+    TEST_ASSERT(QualType_equals(c2, expected), msg ", in reverse order"); \
+  } while (0)
+  COMMON(u, u, u, "one type");
+  COMMON(u, t, t, "a name of a name");
+  COMMON(t, v, intT, "two names");
+  COMMON(ctName, ct, ct, "the qualifiers in a name");
+  COMMON(ctName, cint, cint, "the qualifiers in a name for a type without one");
+  QualType ctOfName = SemaFixture_typedef(&f, "CT2", ctName, 0);
+  COMMON(ctOfName, QualType_withQuals(ctName, QUAL_CONST), ctName, "qualifiers a name has already");
+  // Under pointers, arrays, atomic types and functions.
+  QualType pt = TypeTable_pointer(tt, t), pint = TypeTable_pointer(tt, intT);
+  QualType ptName = SemaFixture_typedef(&f, "PT", pt, 0);
+  COMMON(ptName, pt, pt, "a name of a pointer");
+  COMMON(ptName, pint, pint, "a pointer without names");
+  COMMON(TypeTable_pointer(tt, u), ptName, pt, "a name of what is pointed to");
+  COMMON(TypeTable_atomic(tt, u), TypeTable_atomic(tt, t), TypeTable_atomic(tt, t), "atomic types");
+  QualType at = TypeTable_array(tt, t, ARRAY_BOUND_CONSTANT, 2, NULL);
+  QualType atName = SemaFixture_typedef(&f, "AT", at, 0);
+  QualType aint = TypeTable_array(tt, intT, ARRAY_BOUND_CONSTANT, 2, NULL);
+  COMMON(atName, at, at, "a name of an array");
+  COMMON(
+      QualType_withQuals(atName, QUAL_CONST),
+      QualType_withQuals(aint, QUAL_CONST),
+      QualType_withQuals(aint, QUAL_CONST),
+      "a qualified array");
+  QualType params1[] = {u, ct, intT}, params2[] = {t, t, u}, params3[] = {t, t, intT};
+  COMMON(
+      TypeTable_function(tt, u, params1, 3, true, true),
+      TypeTable_function(tt, v, params2, 3, true, true),
+      TypeTable_function(tt, intT, params3, 3, true, true),
+      "functions, without the qualifiers of parameters");
+  COMMON(
+      TypeTable_blockPointer(tt, TypeTable_function(tt, u, NULL, 0, false, false)),
+      TypeTable_blockPointer(tt, TypeTable_function(tt, t, NULL, 0, false, false)),
+      TypeTable_blockPointer(tt, TypeTable_function(tt, t, NULL, 0, false, false)),
+      "block pointers");
+  // Alignments.
   QualType a2 = SemaFixture_typedef(&f, "A2", intT, 2);
   QualType b2 = SemaFixture_typedef(&f, "B2", intT, 2);
-  QualType a8 = SemaFixture_typedef(&f, "A8", intT, 8);
-  TEST_ASSERT(QualType_equals(TypeTable_commonAligned(tt, a2, b2), a2), "the same alignment");
-  TEST_ASSERT(QualType_equals(TypeTable_commonAligned(tt, a2, intT), intT), "one without");
-  TEST_ASSERT(QualType_equals(TypeTable_commonAligned(tt, intT, a2), intT), "the other without");
-  TEST_ASSERT(QualType_equals(TypeTable_commonAligned(tt, a2, a8), intT), "two alignments");
-  QualType ca = QualType_withQuals(a2, QUAL_CONST), cint = QualType_withQuals(intT, QUAL_CONST);
-  TEST_ASSERT(QualType_equals(TypeTable_commonAligned(tt, ca, cint), cint), "the qualifiers");
-  QualType pp = TypeTable_commonAligned(
-      tt,
-      TypeTable_pointer(tt, TypeTable_pointer(tt, a2)),
-      TypeTable_pointer(tt, TypeTable_pointer(tt, a8)));
-  TEST_ASSERT(
-      QualType_equals(pp, TypeTable_pointer(tt, TypeTable_pointer(tt, intT))), "under pointers");
-  TEST_ASSERT(
-      QualType_equals(
-          TypeTable_commonAligned(tt, TypeTable_atomic(tt, a2), TypeTable_atomic(tt, intT)),
-          TypeTable_atomic(tt, intT)),
-      "of the atomic types");
-  // Arrays: the alignment of their elements, and their own.
+  QualType a2Name = SemaFixture_typedef(&f, "A2Name", a2, 0);
+  COMMON(a2Name, a2, a2, "one alignment, of one name");
+  COMMON(a2, b2, intT, "one alignment, of two names");
+  COMMON(a2, intT, intT, "one without");
+  COMMON(QualType_withQuals(a2, QUAL_CONST), cint, cint, "one without, qualified");
   QualType arrA = TypeTable_array(tt, a2, ARRAY_BOUND_CONSTANT, 2, NULL);
-  QualType arr = TypeTable_array(tt, intT, ARRAY_BOUND_CONSTANT, 2, NULL);
-  TEST_ASSERT(QualType_equals(TypeTable_commonAligned(tt, arrA, arr), arr), "the elements");
-  QualType t8 = SemaFixture_typedef(&f, "T8", arr, 8);
-  QualType u8 = SemaFixture_typedef(&f, "U8", arrA, 8);
-  TEST_ASSERT(QualType_equals(TypeTable_commonAligned(tt, t8, arr), arr), "the array");
-  TEST_ASSERT(
-      QualType_equals(TypeTable_commonAligned(tt, u8, t8), QualType_canonical(t8)),
-      "the array's alone");
+  COMMON(arrA, aint, aint, "the elements");
+  COMMON(SemaFixture_typedef(&f, "T8", aint, 8), aint, aint, "the array");
+#undef COMMON
+  SemaFixture_done(&f);
+}
+
+/// The common type of two types nested too deeply, or with too many parts, for their parts to be
+/// looked at one by one is still the same type, found in no more time and stack than others.
+static void testCommonTypeLimits(void) {
+  SemaFixture f;
+  SemaFixture_init(&f, "x86_64-linux-gnu", "");
+  TypeTable *tt = &f.tt;
+  QualType intT = TypeTable_builtin(tt, TY_INT);
+  QualType t = SemaFixture_typedef(&f, "T", intT, 0);
+  QualType a = intT, b = t;
+  for (int i = 0; i < 200000; ++i) {
+    a = TypeTable_pointer(tt, a);
+    b = TypeTable_pointer(tt, b);
+  }
+  TEST_ASSERT(QualType_isSame(TypeTable_commonType(tt, a, b), a), "nested pointers");
+  // Twice as many parts at each level.
+  a = intT;
+  b = t;
+  for (int i = 0; i < 60; ++i) {
+    QualType pa[] = {a, a}, pb[] = {b, b};
+    a = TypeTable_pointer(tt, TypeTable_function(tt, intT, pa, 2, false, true));
+    b = TypeTable_pointer(tt, TypeTable_function(tt, t, pb, 2, false, true));
+  }
+  TEST_ASSERT(QualType_isSame(TypeTable_commonType(tt, a, b), a), "functions of functions");
+  // Names of names.
+  a = intT;
+  b = intT;
+  for (int i = 0; i < 200000; ++i) {
+    a = SemaFixture_typedef(&f, "A", a, 0);
+    b = SemaFixture_typedef(&f, "B", b, 0);
+  }
+  TEST_ASSERT(QualType_equals(TypeTable_commonType(tt, a, b), intT), "names");
   SemaFixture_done(&f);
 }
 
 int test_type_compat_main(void) {
   for (unsigned i = 0; i < 4; ++i)
     testTarget(kTargetNames[i]);
-  testCommonAligned();
+  testCommonType();
+  testCommonTypeLimits();
   return 0;
 }

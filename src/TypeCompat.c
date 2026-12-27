@@ -318,35 +318,124 @@ bool QualType_isSame(QualType a, QualType b) {
   }
 }
 
-QualType TypeTable_commonAligned(TypeTable *tt, QualType a, QualType b) {
-  assert(QualType_isSame(a, b) && "not the same type");
-  QualType ca = QualType_canonical(a), cb = QualType_canonical(b);
-  if (QualType_equals(ca, cb))
-    return a;
-  const Type *ta = canonicalBase(ca).type, *tb = canonicalBase(cb).type;
-  QualType common = {ta, 0};
-  if (ta != tb) {
-    switch (ta->kind) {
-    case TY_POINTER:
-      common = TypeTable_pointer(
-          tt, TypeTable_commonAligned(tt, ta->u.pointer.pointee, tb->u.pointer.pointee));
-      break;
-    case TY_ATOMIC:
-      common =
-          TypeTable_atomic(tt, TypeTable_commonAligned(tt, ta->u.atomic.value, tb->u.atomic.value));
-      break;
-    case TY_ARRAY:
-      common.type = TypeTable_arrayForm(
-          tt, ta, TypeTable_commonAligned(tt, ta->u.array.elem, tb->u.array.elem));
-      break;
-    default:
-      break;
-    }
+/// \param t A type without its sugar at the top (see QualType_desugarTop()).
+/// \return the type of \p t with a TY_ALIGNED type looked through.
+static const Type *bareType(QualType t) {
+  return t.type->kind == TY_ALIGNED ? t.type->u.aligned.underlying : t.type;
+}
+
+/// The most types commonType() looks at the parts of in one call: function types whose parameters
+/// are pointers to function types would else take exponential time, and its recursion is as deep as
+/// the types nest. The parts past it are as the first type has them, the same types.
+#define COMMON_TYPE_LIMIT 1000
+
+/// TypeTable_commonType(), with what is left of its limit.
+///
+/// \param tt The table.
+/// \param a A type.
+/// \param b The same type.
+/// \param left How many types may still be made anew, of COMMON_TYPE_LIMIT.
+/// \return the type, with the qualifiers of the two.
+static QualType commonType(TypeTable *tt, QualType a, QualType b, unsigned *left);
+
+/// commonType() for two types that share no sugar at the top: the type made anew of the common
+/// types of their parts.
+///
+/// \param tt The table.
+/// \param a A type.
+/// \param b The same type.
+/// \param left As for commonType().
+/// \return the type, without qualifiers of its own.
+static QualType commonOfParts(TypeTable *tt, QualType a, QualType b, unsigned *left) {
+  const Type *bare = bareType(QualType_desugarTop(a));
+  if (bare == bareType(QualType_desugarTop(b)))
+    return (QualType){bare, 0};
+  switch (bare->kind) {
+  case TY_POINTER:
+    return TypeTable_pointer(
+        tt, commonType(tt, PointerType_pointeeAsWritten(a), PointerType_pointeeAsWritten(b), left));
+  case TY_BLOCK_POINTER:
+    return TypeTable_blockPointer(
+        tt,
+        commonType(
+            tt, BlockPointerType_pointeeAsWritten(a), BlockPointerType_pointeeAsWritten(b), left));
+  case TY_ATOMIC:
+    return TypeTable_atomic(
+        tt, commonType(tt, AtomicType_valueAsWritten(a), AtomicType_valueAsWritten(b), left));
+  case TY_ARRAY: {
+    QualType elem =
+        commonType(tt, ArrayType_elementAsWritten(a), ArrayType_elementAsWritten(b), left);
+    return (QualType){TypeTable_arrayForm(tt, bare, elem), 0};
   }
-  unsigned align = QualType_alignedAttr(ca);
-  if (align && align == QualType_alignedAttr(cb))
-    common.type = TypeTable_alignedType(tt, QualType_canonBase(common), align);
-  return QualType_withQuals(common, ca.quals);
+  case TY_FUNCTION: {
+    size_t count = bare->u.function.count;
+    QualType local[LOCAL_PARAMS];
+    QualType *params = count <= LOCAL_PARAMS ? local : xmalloc(count * sizeof(QualType));
+    // Without the qualifiers of the parameters themselves, which are no part of the function type.
+    for (size_t i = 0; i < count; ++i)
+      params[i] = commonType(
+          tt,
+          QualType_unqualified(FunctionType_paramAsWritten(a, i)),
+          QualType_unqualified(FunctionType_paramAsWritten(b, i)),
+          left);
+    QualType ret =
+        commonType(tt, FunctionType_returnAsWritten(a), FunctionType_returnAsWritten(b), left);
+    QualType result = TypeTable_function(
+        tt, ret, params, count, bare->u.function.variadic, bare->u.function.prototyped);
+    if (params != local)
+      free(params);
+    return result;
+  }
+  default:
+    assert(false && "the other types are unique");
+    return (QualType){bare, 0};
+  }
+}
+
+/// \param t A type.
+/// \return the number of names (see Type_isNamingSugar()) from \p t to the type they stand for.
+static size_t nameCount(const Type *t) {
+  size_t n = 0;
+  for (; Type_isNamingSugar(t); t = Type_namedType(t).type)
+    ++n;
+  return n;
+}
+
+/// \param a A type.
+/// \param b The same type.
+/// \return the first type that the typedef names of both lead to, NULL if there is none. Linear in
+///   their number: once they meet, they stay together.
+static const Type *commonName(const Type *a, const Type *b) {
+  size_t na = nameCount(a), nb = nameCount(b);
+  for (; na > nb; --na)
+    a = Type_namedType(a).type;
+  for (; nb > na; --nb)
+    b = Type_namedType(b).type;
+  for (; a != b; a = Type_namedType(a).type, b = Type_namedType(b).type) {
+    if (na-- == 0)
+      return NULL;
+  }
+  return a;
+}
+
+static QualType commonType(TypeTable *tt, QualType a, QualType b, unsigned *left) {
+  if (QualType_equals(a, b))
+    return a;
+  QualType common = {commonName(a.type, b.type), 0};
+  if (!common.type) {
+    if (*left == 0)
+      return a;
+    --*left;
+    common = commonOfParts(tt, a, b, left);
+  }
+  // Its own qualifiers are not written again.
+  return QualType_withQuals(common, QualType_elementQuals(a) & ~QualType_elementQuals(common));
+}
+
+QualType TypeTable_commonType(TypeTable *tt, QualType a, QualType b) {
+  assert(QualType_isSame(a, b) && "not the same type");
+  unsigned left = COMMON_TYPE_LIMIT;
+  return commonType(tt, a, b, &left);
 }
 
 /// A composite type, and which of the two types it was made from it is, alignment aside (see

@@ -745,7 +745,7 @@ Expr *Sema_actOnBinary(Sema *s, ExprOp op, SMLoc opLoc, Expr *lhs, Expr *rhs) {
 static QualType pointerComposite(Sema *s, SMLoc questionLoc, Expr **lhs, Expr **rhs) {
   QualType lt = (*lhs)->type, rt = (*rhs)->type;
   if (QualType_isSame(lt, rt))
-    return TypeTable_commonAligned(s->types, lt, rt);
+    return TypeTable_commonType(s->types, lt, rt);
   bool block = isBlockPointer(lt);
   QualType lp = block ? BlockPointerType_pointee(lt) : PointerType_pointeeAsWritten(lt);
   QualType rp = block ? BlockPointerType_pointee(rt) : PointerType_pointeeAsWritten(rt);
@@ -762,7 +762,8 @@ static QualType pointerComposite(Sema *s, SMLoc questionLoc, Expr **lhs, Expr **
         s, questionLoc, WARN_POINTER_TYPE_MISMATCH, "pointer type mismatch (%T and %T)", lt, rt);
     return vp;
   }
-  QualType pointee = QualType_withQuals(TypeTable_composite(s->types, ul, ur), quals);
+  // Clang prefers the second operand's type.
+  QualType pointee = QualType_withQuals(TypeTable_composite(s->types, ur, ul), quals);
   QualType common = block ? TypeTable_blockPointer(s->types, pointee) : Sema_pointerTo(s, pointee);
   *lhs = Sema_implicitCast(s, *lhs, common, CAST_BITCAST);
   *rhs = Sema_implicitCast(s, *rhs, common, CAST_BITCAST);
@@ -804,11 +805,13 @@ static bool conditionalType(Sema *s, SMLoc questionLoc, Expr **lhs, Expr **rhs, 
   }
   if ((lk == TY_STRUCT || lk == TY_UNION) &&
       QualType_isSame(QualType_unqualified(lt), QualType_unqualified(rt))) {
-    *type = TypeTable_commonAligned(s->types, QualType_unqualified(lt), QualType_unqualified(rt));
+    *type = TypeTable_commonType(s->types, QualType_unqualified(lt), QualType_unqualified(rt));
     return true;
   }
   if (lk == TY_VOID || rk == TY_VOID) {
-    *type = Sema_builtinType(s, TY_VOID);
+    *type = QualType_isSame(lt, rt) ? TypeTable_commonType(s->types, lt, rt)
+        : lk == TY_VOID             ? lt
+                                    : rt;
     if (lk != TY_VOID)
       SourceMgr_reportWarning(
           s->sm,
