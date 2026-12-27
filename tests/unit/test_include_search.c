@@ -851,11 +851,11 @@ static void test_with_pp(void) {
 
   // The name and the text of an included buffer outlive the search and the file system.
   size_t mark = outputSize;
-  SourceMgr_reportNote(&sm, inB, "here");
+  SourceMgr_reportError(&sm, inB, "here");
   fflush(stream);
-  if (!strstr(output + mark, "b.h:2:1: note: here") || !strstr(output + mark, "B __FILE__")) {
+  if (!strstr(output + mark, "b.h:2:1: error: here") || !strstr(output + mark, "B __FILE__")) {
     printf("  diagnostics:\n%s\n", output + mark);
-    TEST_FAIL("a note in b.h after the release of the search");
+    TEST_FAIL("an error in b.h after the release of the search");
   }
 
   SourceMgr_done(&sm);

@@ -334,6 +334,9 @@ struct SourceMgr {
   bool fatalReported_;
   /// Whether every diagnostic is dropped, after a fatal error (see \c fatalReported_).
   bool silenced_;
+  /// Whether the last diagnostic that is not a note was a dropped warning: the notes after it are
+  /// about it, and are dropped too.
+  bool lastDropped_;
 
   /// The include location of the last error, warning or fatal error rendered by the default
   /// rendering, or NULL: the include chain is printed only when it changes.
@@ -575,11 +578,11 @@ bool SourceMgr_shouldReportWarning(const SourceMgr *sm, WarningID id);
 /// resolved with SourceMgr_resolveWarning(): one it drops is dropped without being counted, and
 /// so is a warning whose primary location is in a system header (see
 /// SourceMgr_isInSystemHeader()), unless SourceMgr_setSystemHeaderWarnings() turned that off;
-/// the notes of a dropped warning are dropped with it. One it makes an error is reported as an
-/// error. An error that would go past the error limit is replaced by the fatal error "too many
-/// errors emitted, stopping now", without a location (and marked
-/// DiagnosticInfo::noLocationPrefix), which reaches the limit. Errors, warnings
-/// and fatal errors are counted. One that would exceed DiagnosticOptions::maxDiagnostics is
+/// the notes of a dropped warning are dropped with it, those reported on their own after it too.
+/// One it makes an error is reported as an error. An error that would go past the error limit is
+/// replaced by the fatal error "too many errors emitted, stopping now", without a location (and
+/// marked DiagnosticInfo::noLocationPrefix), which reaches the limit. Errors, warnings and fatal
+/// errors are counted. One that would exceed DiagnosticOptions::maxDiagnostics is
 /// replaced by a "diagnostic limit reached" note, after which everything is dropped (but still
 /// counted).
 /// Otherwise the diagnostic is passed to the handler or rendered, and followed by its notes.
