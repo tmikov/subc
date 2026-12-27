@@ -83,6 +83,9 @@ typedef struct Evaluation {
   /// Whether \c ignoreSideEffects made a difference so far: an operand that has no value was
   /// ignored.
   bool sideEffects;
+  /// Whether the operands of an assignment of integers, which has no value, are evaluated all the
+  /// same, for the overflows in them (see Sema_checkIntOverflow()).
+  bool walksAssignments;
 } Evaluation;
 
 /// Start an evaluation: nothing recorded (SemaConst.c).

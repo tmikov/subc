@@ -56,6 +56,8 @@ size_t Parser_parseDeclarator(Parser *p, Declarator *d, DeclaratorContext contex
   d->context = context;
   d->range.start = Parser_tokLoc(p);
   d->nameRange.start = d->nameRange.end = d->range.start;
+  d->boundsRun = p->nextBoundsRun_;
+  p->nextBoundsRun_ = false;
   size_t base = ParserStack_count(&p->chunks_, sizeof(DeclChunk));
   SMLoc before = p->prevEnd_;
   parseDeclaratorLevel(p, d);
@@ -108,13 +110,25 @@ COMPILER_ALWAYS_INLINE void parseArraySuffix(Parser *p, Declarator *d) {
   } else {
     bool numberAlone = (Parser_kind(p) == CTOK_INT_CONST || Parser_kind(p) == CTOK_FLOAT_CONST) &&
         Parser_peekNext(p)->kind == TOK_RBRACKET;
-    // The bound is evaluated, also in the type name of `sizeof`.
+    // What the bound refers to is used, also in the type name of `sizeof`; but in a function body
+    // it is not what runs, but for the one of a `sizeof`.
     unsigned unevaluated = Sema_setUnevaluated(p->sema_, 0);
+    bool evaluated = p->sema_->evaluated;
+    bool inSizeofBound = p->sema_->inSizeofBound;
+    if (p->sema_->function && !d->boundsRun)
+      Sema_setEvaluated(p->sema_, false);
+    p->sema_->inSizeofBound = d->boundsRun;
+    size_t mark;
+    Sema_startSizeofType(p->sema_, &mark);
     UndeclaredMark open = Sema_openUndeclared(p->sema_);
     // The type keeps it.
     BumpAlloc *saved = Sema_setArena(p->sema_, p->sema_->alloc);
     size = Sema_closeUndeclared(p->sema_, open, Parser_parseAssignmentExpression(p));
     Sema_setArena(p->sema_, saved);
+    if (size && d->boundsRun)
+      Sema_finishSizeofBound(p->sema_, mark, size);
+    p->sema_->inSizeofBound = inSizeofBound;
+    Sema_setEvaluated(p->sema_, evaluated);
     Sema_setUnevaluated(p->sema_, unevaluated);
     if (!size && !numberAlone) {
       d->invalid = true;
@@ -549,6 +563,9 @@ static void parseDeclaratorLevel(Parser *p, Declarator *d) {
 static void beginTypeName(Parser *p, ParsedTypeName *tn, bool operand) {
   DeclSpec_init(&tn->ds, Parser_tokLoc(p));
   tn->ds.isOperand = operand;
+  // It is the declarator's, not that of one in the specifiers.
+  bool boundsRun = p->nextBoundsRun_;
+  p->nextBoundsRun_ = false;
   Parser_parseDeclarationSpecifiers(p, &tn->ds, DECLARATOR_TYPE_NAME);
   // Nothing left of the specifiers (after an anonymous structure that is not a definition).
   if (!operand && !tn->ds.any && !tn->ds.attrs.first) {
@@ -563,6 +580,7 @@ static void beginTypeName(Parser *p, ParsedTypeName *tn, bool operand) {
     Sema_declSpecType(p->sema_, &tn->ds, TST_ERROR, (QualType){NULL, 0}, (SMRange){loc, loc});
   }
   Sema_checkTypeNameSpecifiers(p->sema_, &tn->ds);
+  p->nextBoundsRun_ = boundsRun;
   tn->base = Parser_parseDeclarator(p, &tn->d, DECLARATOR_TYPE_NAME);
 }
 

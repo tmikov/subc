@@ -585,8 +585,78 @@ void Sema_reportWithNotes(
 
 /// \param s The state.
 /// \return whether the expression being parsed is potentially evaluated (see Sema::evaluated),
-///   where Clang gives its warnings about what operators do when they run.
+///   where Clang gives its warnings about what the program does.
 bool Sema_isEvaluatedContext(const Sema *s);
+
+/// \param s The state.
+/// \return whether the warnings about what operators do when they run are given for the expression
+///   being parsed: it is potentially evaluated, or it is the operand of a `sizeof`, for which
+///   Sema_warnWhenRun() alone may give them (see Sema_startSizeofOperand()).
+bool Sema_mayRun(const Sema *s);
+
+/// \param s The state.
+/// \return whether a reference where the parser is uses what it names, as Clang's evaluation
+///   contexts decide it: not in the operand of `sizeof`, `_Alignof` or `typeof`, nor in the
+///   controlling expression of `_Generic`; but in the bound of an array anywhere, in those too, and
+///   in every association of `_Generic` and operand of `__builtin_choose_expr`, selected or not.
+bool Sema_isUse(const Sema *s);
+
+// ---------------------------------------------------------------------------------------------
+// Warnings that wait for the end of the function (SemaWaiting.c)
+
+/// \param type The type of the operand of a `sizeof`.
+/// \return whether the operand is evaluated: the type is that of an array of variable length, or of
+///   an array of such arrays.
+bool Sema_isVariableArray(QualType type);
+
+/// Append to \p out the text of \p format with its arguments (see Sema_error()) (Sema.c).
+///
+/// \param out Receives the text.
+/// \param format The format.
+/// \param ap The arguments.
+void Sema_formatText(StringBuffer *out, const char *format, va_list ap);
+
+/// Give a warning about what \p e does when it runs (Clang's DiagRuntimeBehavior() and
+/// DiagIfReachable()). Outside of a function body it is reported at once; in one it waits for
+/// Sema_flushWaiting(), with the notes given to it by Sema_noteWaiting(). It is the caller's affair
+/// whether such warnings are given where the parser is (see Sema_isEvaluatedContext()).
+///
+/// \param s The state.
+/// \param e What must be reached for the warning to be of use: the expression Clang gives; it is
+///   kept until the end of the body. NULL for a warning that does not wait.
+/// \param loc Where the warning is.
+/// \param id The warning.
+/// \param format The format, as for Sema_error().
+void Sema_warnWhenRun(Sema *s, const Expr *e, SMLoc loc, WarningID id, const char *format, ...);
+
+/// Give a note to the warning last given to Sema_warnWhenRun(): it is reported after it, when it
+/// is.
+///
+/// \param s The state.
+/// \param loc Where the note is.
+/// \param format The format, as for Sema_error().
+void Sema_noteWaiting(Sema *s, SMLoc loc, const char *format, ...);
+
+/// Report what waits, in the order it arose. Called at the closing brace of the function, after
+/// every other diagnostic of its body. What SourceMgr makes of each warning (`-w`, the error limit)
+/// is decided now, by the place it has.
+///
+/// \param s The state.
+void Sema_flushWaiting(Sema *s);
+
+/// Report what a record holds again (see DiagRecorder_replay()); what waits in it waits again, as
+/// many times.
+///
+/// \param s The state.
+/// \param diags The record, or NULL (nothing to report); it must be in the arena set now
+///   (Sema::cur), or live longer.
+/// \param times How many times.
+void Sema_replayDiags(Sema *s, const DiagRecord *diags, uint64_t times);
+
+/// \param e An expression.
+/// \return what a `_Generic` or `__builtin_choose_expr` selects; NULL for any other node
+///   (SemaExprConv.c).
+const Expr *Sema_selectedExpr(const Expr *e);
 
 /// Clang's CheckArrayAccess() of an operand, in a potentially evaluated expression only: each
 /// subscript reached through member accesses, `&` and `*` (and both operands of a conditional)
@@ -598,6 +668,23 @@ bool Sema_isEvaluatedContext(const Sema *s);
 /// \param s The state.
 /// \param e The operand, or NULL.
 void Sema_checkArrayAccess(Sema *s, const Expr *e);
+
+/// Sema_checkArrayAccess() of the operands of an operator where file scope has it: before the
+/// operator's own checks. Nothing in a function body (see Sema_checkAccessesAfter()).
+///
+/// \param s The state.
+/// \param lhs The left or only operand.
+/// \param rhs The right operand, or NULL.
+void Sema_checkAccessesBefore(Sema *s, const Expr *lhs, const Expr *rhs);
+
+/// Sema_checkArrayAccess() of the operands of an operator where Clang has it, in a function body:
+/// after the operator's own checks, and only if it has no error; and of an argument of a call.
+/// Nothing at file scope.
+///
+/// \param s The state.
+/// \param lhs The left or only operand.
+/// \param rhs The right operand, or NULL.
+void Sema_checkAccessesAfter(Sema *s, const Expr *lhs, const Expr *rhs);
 
 /// Clang's DiagnoseAlwaysNonNullPointer(): an address (`&g`), a function or an array used as a
 /// truth value (`address of 'g' will always evaluate to 'true'`, `address of function 'f' will
@@ -1188,7 +1275,8 @@ bool Sema_foldConstant(Sema *s, const Expr *e, ConstValue *out);
 /// and the index of a subscript, each operator is evaluated as Clang's EvaluateForOverflow()
 /// evaluates it, and each evaluated signed operation that overflows is the warning `overflow in
 /// expression; result is -2147483648 with type 'int'`, whether the whole is a constant or not
-/// (SemaConstCheck.c).
+/// (SemaConstCheck.c). In a function body, both operands of an assignment of an integer to an
+/// object of an integer type are evaluated too, as in Clang.
 ///
 /// \param s The state.
 /// \param e The expression.

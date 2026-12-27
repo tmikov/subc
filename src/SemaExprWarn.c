@@ -383,10 +383,13 @@ void Sema_warnCondition(Sema *s, const Expr *cond) {
 }
 
 void Sema_warnUnusedLeft(Sema *s, const Expr *lhs) {
-  if (s->unevaluated || Expr_hasFlag(lhs, EXPR_FLAG_UNUSED_QUIET))
+  if ((s->unevaluated && !Sema_mayRun(s)) || Expr_hasFlag(lhs, EXPR_FLAG_UNUSED_QUIET))
     return;
+  // What does not wait is not given in the operand of a `sizeof`, evaluated or not.
   if (lhs->kind == EXPR_BINARY && ExprOp_isComparison(lhs->u.binary.op) &&
       !inMacroBody(s, lhs->loc)) {
+    if (s->unevaluated)
+      return;
     ExprOp op = lhs->u.binary.op;
     SourceMgr_reportWarning(
         s->sm,
@@ -412,6 +415,8 @@ void Sema_warnUnusedLeft(Sema *s, const Expr *lhs) {
       e = e->u.binary.rhs;
     else if (e->kind == EXPR_CONDITIONAL)
       e = e->u.conditional.rhs;
+    else if (s->function && Sema_selectedExpr(e))
+      e = Sema_selectedExpr(e);
     else
       break;
   }
@@ -420,6 +425,8 @@ void Sema_warnUnusedLeft(Sema *s, const Expr *lhs) {
   // An lvalue left as it is, `volatile` and not an array: a `volatile void` one, as `*p`.
   if (e->category == VALUE_LVALUE && (QualType_quals(e->type) & QUAL_VOLATILE) &&
       QualType_kind(e->type) != TY_ARRAY) {
+    if (s->unevaluated)
+      return;
     SourceMgr_reportWarning(
         s->sm,
         loc,
@@ -427,8 +434,8 @@ void Sema_warnUnusedLeft(Sema *s, const Expr *lhs) {
         "expression result unused; assign into a variable to force a volatile load");
     return;
   }
-  SourceMgr_reportWarning(
-      s->sm, loc, WARN_UNUSED_VALUE, "left operand of comma operator has no effect");
+  // Also in a constant expression, as in Clang.
+  Sema_warnWhenRun(s, lhs, loc, WARN_UNUSED_VALUE, "left operand of comma operator has no effect");
 }
 
 void Sema_warnShiftOverflow(Sema *s, SMLoc opLoc, const Expr *lhs, const Expr *rhs) {

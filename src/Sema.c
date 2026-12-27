@@ -43,6 +43,8 @@ void Sema_init(
   PragmaPack_init(&s->pack, TypeTable_target(types));
   s->unevaluated = 0;
   s->evaluated = false;
+  s->inSizeofBound = false;
+  s->sizeofOperandMayRun = false;
   s->function = NULL;
   s->initOwner = NULL;
   s->deferTypos_ = 0;
@@ -54,6 +56,8 @@ void Sema_init(
   GrowableBuffer_init(&s->evalResults_, 4096);
   GrowableBuffer_init(&s->evalOverflows_, 4 * sizeof(void *));
   DiagRecorder_init(&s->recorder, sm);
+  GrowableBuffer_init(&s->waiting_, 64);
+  s->lastWaiting_ = NULL;
   s->evaluatedNodes = 0;
   s->genericPairsCompared = 0;
   s->initItemsChecked = 0;
@@ -73,6 +77,7 @@ void Sema_done(Sema *s) {
   GrowableBuffer_done(&s->evalResults_);
   GrowableBuffer_done(&s->evalOverflows_);
   DiagRecorder_done(&s->recorder);
+  GrowableBuffer_done(&s->waiting_);
   GrowableBuffer_done(&s->deferredTypos_);
   GrowableBuffer_done(&s->lateTypos_);
   PragmaPack_done(&s->pack);
@@ -92,18 +97,13 @@ bool Sema_isBetweenDeclarations(const Sema *s) {
       !t->names_.used && !t->enumConsts_.used && !t->children_.used && !s->evalFrames_.used &&
       !s->evalResults_.used && !s->evalOverflows_.used && !s->openUndeclared_ && !s->deferTypos_ &&
       !s->deferredTypos_.used && !s->initOwner && !s->unevaluated && !s->evaluated &&
-      !s->function && !DiagRecorder_isOpen(&s->recorder);
+      !s->function && !DiagRecorder_isOpen(&s->recorder) && !s->waiting_.used && !s->lastWaiting_;
 }
 
 // ---------------------------------------------------------------------------------------------
 // Diagnostics
 
-/// Append to \p out the text of \p format with its arguments (see Sema_error()).
-///
-/// \param out Receives the text.
-/// \param format The format.
-/// \param ap The arguments.
-static void formatWithTypes(StringBuffer *out, const char *format, va_list ap) {
+void Sema_formatText(StringBuffer *out, const char *format, va_list ap) {
   // A type already given in the text gets no `aka` again, as in Clang.
   QualType seen[4];
   unsigned seenCount = 0;
@@ -169,7 +169,7 @@ static void reportError(Sema *s, SMLoc loc, const char *format, va_list ap) {
     return;
   StringBuffer msg;
   StringBuffer_init(&msg);
-  formatWithTypes(&msg, format, ap);
+  Sema_formatText(&msg, format, ap);
   SourceMgr_reportError(s->sm, loc, "%s", msg.data);
   StringBuffer_done(&msg);
 }
@@ -198,7 +198,7 @@ void Sema_note(Sema *s, SMLoc loc, const char *format, ...) {
   StringBuffer_init(&msg);
   va_list ap;
   va_start(ap, format);
-  formatWithTypes(&msg, format, ap);
+  Sema_formatText(&msg, format, ap);
   va_end(ap);
   SourceMgr_reportNote(s->sm, loc, "%s", msg.data);
   StringBuffer_done(&msg);
@@ -211,7 +211,7 @@ void Sema_warning(Sema *s, SMLoc loc, WarningID id, const char *format, ...) {
   StringBuffer_init(&msg);
   va_list ap;
   va_start(ap, format);
-  formatWithTypes(&msg, format, ap);
+  Sema_formatText(&msg, format, ap);
   va_end(ap);
   SourceMgr_reportWarning(s->sm, loc, id, "%s", msg.data);
   StringBuffer_done(&msg);

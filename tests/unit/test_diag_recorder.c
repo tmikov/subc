@@ -2,8 +2,8 @@
 /// Unit tests for DiagRecorder: what a record holds (deep copies, notes with their diagnostic,
 /// not what the filter drops, a promoted warning as an error), the replay (in order, the given
 /// number of times, stopping once the SourceMgr is silenced), nested records and replays
-/// recorded by reference, the arena of each record, and the observer of the SourceMgr kept and
-/// restored.
+/// recorded by reference, the arena of each record, the items (in order, through nested records and
+/// replays, never reported), and the observer of the SourceMgr kept and restored.
 
 #include "DiagRecorder.h"
 #include "SourceMgr.h"
@@ -205,6 +205,98 @@ static void test_arena_of_each(void) {
   doneFixture(&f);
 }
 
+/// What appendItem() needs.
+typedef struct ItemReader {
+  /// The fixture.
+  Fixture *f;
+  /// The items given, one character each.
+  StringBuffer text;
+  /// The number of items after which the SourceMgr is silenced, 0 for never.
+  size_t silenceAfter;
+} ItemReader;
+
+/// A DiagItemHandler: append the item, a string, to the text of the ItemReader.
+static void appendItem(const void *item, void *context) {
+  ItemReader *reader = context;
+  StringBuffer_append(&reader->text, item);
+  if (reader->text.length == reader->silenceAfter) {
+    // What follows a fatal error is what silences the SourceMgr.
+    SourceMgr_reportFatal(&reader->f->tsm.sm, reader->f->loc, "stop");
+    SourceMgr_reportError(&reader->f->tsm.sm, reader->f->loc, "dropped");
+  }
+}
+
+/// Check the items of a record.
+///
+/// \param f The fixture.
+/// \param record The record.
+/// \param times How many times over they are asked for.
+/// \param silenceAfter See ItemReader::silenceAfter.
+/// \param expected The items, in order.
+static void expectItems(
+    Fixture *f,
+    const DiagRecord *record,
+    uint64_t times,
+    size_t silenceAfter,
+    const char *expected) {
+  ItemReader reader = {.f = f, .silenceAfter = silenceAfter};
+  StringBuffer_init(&reader.text);
+  DiagRecorder_replayItems(&f->r, record, times, appendItem, &reader);
+  if (strcmp(reader.text.data, expected) != 0) {
+    printf("  expected: '%s'\n  actual:   '%s'\n", expected, reader.text.data);
+    TEST_FAIL("unexpected items");
+  }
+  StringBuffer_done(&reader.text);
+}
+
+/// The items of a record come in the order they were added in, those of the records in it and of
+/// the ones replayed in it at their places, as many times as replayed; a replay of the record
+/// reports the diagnostics alone.
+static void test_items(void) {
+  Fixture f;
+  initFixture(&f);
+  DiagRecorder_addItem(&f.r, "x");
+  TEST_ASSERT(!f.r.entries_.used, "nothing is recorded outside of a record");
+  DiagRecorder_begin(&f.r, &f.alloc);
+  DiagRecorder_addItem(&f.r, "a");
+  SourceMgr_reportError(&f.tsm.sm, f.loc, "e");
+  DiagRecorder_begin(&f.r, &f.alloc);
+  DiagRecorder_addItem(&f.r, "b");
+  const DiagRecord *inner = DiagRecorder_end(&f.r);
+  TEST_ASSERT(inner != NULL, "an item alone is a record");
+  DiagRecorder_begin(&f.r, &f.alloc);
+  SourceMgr_reportError(&f.tsm.sm, f.loc, "plain");
+  const DiagRecord *plain = DiagRecorder_end(&f.r);
+  DiagRecorder_replay(&f.r, inner, 3);
+  DiagRecorder_replay(&f.r, plain, 1);
+  DiagRecorder_addItem(&f.r, "c");
+  const DiagRecord *outer = DiagRecorder_end(&f.r);
+  expectDiags(&f, "E e / E plain / E plain", "the items are not reported");
+  TestSourceMgr_clearDiagnostics(&f.tsm);
+  TEST_ASSERT(!DiagRecord_hasItems(plain), "a record of diagnostics alone");
+  TEST_ASSERT(DiagRecord_hasItems(inner), "a record of an item alone");
+  TEST_ASSERT(DiagRecord_hasItems(outer), "a record of both");
+  // A record whose only items are those of a record replayed in it, twice over.
+  DiagRecorder_begin(&f.r, &f.alloc);
+  DiagRecorder_replay(&f.r, outer, 2);
+  const DiagRecord *by = DiagRecorder_end(&f.r);
+  expectDiags(&f, "E e / E plain / E plain / E e / E plain / E plain", "the diagnostics alone");
+  TestSourceMgr_clearDiagnostics(&f.tsm);
+  TEST_ASSERT(DiagRecord_hasItems(by), "items by reference");
+  expectItems(&f, plain, 4, 0, "");
+  expectItems(&f, inner, 2, 0, "bb");
+  expectItems(&f, outer, 1, 0, "abbbbc");
+  expectItems(&f, by, 2, 0, "abbbbcabbbbcabbbbcabbbbc");
+  expectDiags(&f, "", "asking for the items reports nothing");
+  DiagRecorder_replay(&f.r, by, 1);
+  expectDiags(&f, "E e / E plain / E plain / E e / E plain / E plain", "replayed by reference");
+  TestSourceMgr_clearDiagnostics(&f.tsm);
+  // Asked for 2^64 - 1 times over, they stop where the SourceMgr is silenced.
+  expectItems(&f, by, UINT64_MAX, 8, "abbbbcab");
+  expectDiags(&f, "F stop", "silenced");
+  doneFixture(&f);
+}
+
 int test_diag_recorder_main(void) {
   printf("Running DiagRecorder tests...\n");
   test_record_and_replay();
@@ -213,6 +305,7 @@ int test_diag_recorder_main(void) {
   test_stops_when_silenced();
   test_observer_kept();
   test_arena_of_each();
+  test_items();
   TEST_PASS();
   return 0;
 }

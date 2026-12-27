@@ -325,11 +325,12 @@ static bool pointerArithmetic(
 /// \param isDiv Whether it is `/`.
 static void warnDivisionByZero(Sema *s, SMLoc opLoc, const Expr *rhs, bool isDiv) {
   ConstValue v;
-  if (!Sema_isEvaluatedContext(s) || !QualType_isIntegerType(rhs->type) ||
-      !Sema_foldConstant(s, rhs, &v) || !Int128_isZero(ConstValue_int(&v)))
+  if (!Sema_mayRun(s) || !QualType_isIntegerType(rhs->type) || !Sema_foldConstant(s, rhs, &v) ||
+      !Int128_isZero(ConstValue_int(&v)))
     return;
-  SourceMgr_reportWarning(
-      s->sm,
+  Sema_warnWhenRun(
+      s,
+      rhs,
       opLoc,
       WARN_DIVISION_BY_ZERO,
       isDiv ? "division by zero is undefined" : "remainder by zero is undefined");
@@ -346,22 +347,26 @@ static void warnDivisionByZero(Sema *s, SMLoc opLoc, const Expr *rhs, bool isDiv
 /// \param opLoc The operator.
 /// \param lhs The promoted left operand.
 /// \param rhs The promoted right operand.
-static void warnShift(Sema *s, ExprOp op, SMLoc opLoc, const Expr *lhs, const Expr *rhs) {
+/// \param compound Whether it is the operator of a compound assignment.
+static void
+warnShift(Sema *s, ExprOp op, SMLoc opLoc, const Expr *lhs, const Expr *rhs, bool compound) {
   ConstValue count;
   if (!Sema_foldConstant(s, rhs, &count))
     return;
   Int128 c = ConstValue_int(&count);
-  bool evaluated = Sema_isEvaluatedContext(s);
+  bool evaluated = Sema_mayRun(s);
   if (TypeTable_isSignedInteger(s->types, count.type) && Int128_isNegative(c)) {
     if (evaluated)
-      SourceMgr_reportWarning(s->sm, opLoc, WARN_SHIFT_COUNT_NEGATIVE, "shift count is negative");
+      Sema_warnWhenRun(s, rhs, opLoc, WARN_SHIFT_COUNT_NEGATIVE, "shift count is negative");
     return;
   }
   unsigned width = TypeTable_intWidth(s->types, QualType_kind(lhs->type));
+  // Clang takes the width of the object that a compound assignment changes; only in a body here.
+  if (compound && s->function)
+    width = (unsigned)QualType_sizeOf(ignoreImpCasts(lhs)->type) * 8;
   if (Int128_ucmp(c, Int128_fromU64(width)) >= 0) {
     if (evaluated)
-      SourceMgr_reportWarning(
-          s->sm, opLoc, WARN_SHIFT_COUNT_OVERFLOW, "shift count >= width of type");
+      Sema_warnWhenRun(s, rhs, opLoc, WARN_SHIFT_COUNT_OVERFLOW, "shift count >= width of type");
     return;
   }
   if (op != EXPR_OP_SHL)
@@ -370,8 +375,12 @@ static void warnShift(Sema *s, ExprOp op, SMLoc opLoc, const Expr *lhs, const Ex
   if (TypeTable_isSignedInteger(s->types, lhs->type) && Sema_foldConstant(s, lhs, &left) &&
       Int128_isNegative(ConstValue_int(&left))) {
     if (evaluated) {
-      SourceMgr_reportWarning(
-          s->sm, opLoc, WARN_SHIFT_NEGATIVE_VALUE, "shifting a negative signed value is undefined");
+      Sema_warnWhenRun(
+          s,
+          lhs,
+          opLoc,
+          WARN_SHIFT_NEGATIVE_VALUE,
+          "shifting a negative signed value is undefined");
     }
     return;
   }
@@ -649,7 +658,7 @@ checkOperands(Sema *s, ExprOp op, SMLoc opLoc, Expr **lhsp, Expr **rhsp, bool co
     if (!integers)
       break;
     type = lhs->type;
-    warnShift(s, op, opLoc, lhs, rhs);
+    warnShift(s, op, opLoc, lhs, rhs, compound);
     break;
   case EXPR_OP_LAND:
   case EXPR_OP_LOR:
@@ -672,7 +681,7 @@ QualType Sema_checkCompoundOperands(Sema *s, ExprOp op, SMLoc opLoc, Expr **lhs,
   return checkOperands(s, op, opLoc, lhs, rhs, true);
 }
 
-/// Sema_actOnBinary() for two operands.
+/// checkedBinary() for two operands that are checked, but for the indexes out of bounds in them.
 ///
 /// \param s The state.
 /// \param op The operator.
@@ -680,12 +689,7 @@ QualType Sema_checkCompoundOperands(Sema *s, ExprOp op, SMLoc opLoc, Expr **lhs,
 /// \param lhs The left operand.
 /// \param rhs The right operand.
 /// \return the node, or NULL after an error.
-static Expr *checkedBinary(Sema *s, ExprOp op, SMLoc opLoc, Expr *lhs, Expr *rhs) {
-  Sema_warnPrecedence(s, op, opLoc, lhs, rhs);
-  if (Expr_isUnchecked(lhs) || Expr_isUnchecked(rhs))
-    return Sema_uncheckedBinary(s, op, opLoc, lhs, rhs);
-  Sema_checkArrayAccess(s, lhs);
-  Sema_checkArrayAccess(s, rhs);
+static Expr *convertedBinary(Sema *s, ExprOp op, SMLoc opLoc, Expr *lhs, Expr *rhs) {
   if (op == EXPR_OP_COMMA) {
     lhs = Sema_unusedValue(s, lhs);
     rhs = Sema_defaultConversion(s, rhs);
@@ -719,6 +723,25 @@ static Expr *checkedBinary(Sema *s, ExprOp op, SMLoc opLoc, Expr *lhs, Expr *rhs
   if (!type.type)
     return NULL;
   return makeBinary(s, op, opLoc, type, lhs, rhs);
+}
+
+/// Sema_actOnBinary() for two operands.
+///
+/// \param s The state.
+/// \param op The operator.
+/// \param opLoc Where it is.
+/// \param lhs The left operand.
+/// \param rhs The right operand.
+/// \return the node, or NULL after an error.
+static Expr *checkedBinary(Sema *s, ExprOp op, SMLoc opLoc, Expr *lhs, Expr *rhs) {
+  Sema_warnPrecedence(s, op, opLoc, lhs, rhs);
+  if (Expr_isUnchecked(lhs) || Expr_isUnchecked(rhs))
+    return Sema_uncheckedBinary(s, op, opLoc, lhs, rhs);
+  Sema_checkAccessesBefore(s, lhs, rhs);
+  Expr *e = convertedBinary(s, op, opLoc, lhs, rhs);
+  if (e)
+    Sema_checkAccessesAfter(s, e->u.binary.lhs, e->u.binary.rhs);
+  return e;
 }
 
 Expr *Sema_actOnBinary(Sema *s, ExprOp op, SMLoc opLoc, Expr *lhs, Expr *rhs) {

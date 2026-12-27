@@ -59,6 +59,10 @@ unsigned Sema_setUnevaluated(Sema *s, unsigned depth) {
   return before;
 }
 
+bool Sema_isUse(const Sema *s) {
+  return !s->unevaluated;
+}
+
 bool Sema_setEvaluated(Sema *s, bool evaluated) {
   bool before = s->evaluated;
   s->evaluated = evaluated;

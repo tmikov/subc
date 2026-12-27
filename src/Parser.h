@@ -91,6 +91,9 @@ typedef struct Parser {
   SMLoc prevEnd_;
   /// Whether a fatal error cut the parse off: every token is then \c eof_.
   bool cutOff_;
+  /// Whether the bounds of the next declarator parsed run (see Declarator::boundsRun), which takes
+  /// it; false but between the `(` of a `sizeof` and its declarator.
+  bool nextBoundsRun_;
   /// The number of parameter lists of function declarators being parsed, one inside the other.
   unsigned prototypeDepth_;
   /// Above 0 while tokens are skipped as Clang's SkipUntil() skips them: a numeric constant met

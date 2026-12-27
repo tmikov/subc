@@ -107,6 +107,8 @@ typedef struct PendingPrefix {
   TypeNameResult typeResult;
   /// What Sema_openUndeclared() gave before the operand of PREFIX_CAST.
   UndeclaredMark open;
+  /// What Sema_startSizeofOperand() gave before the operand of PREFIX_TRAIT, for `sizeof`.
+  size_t mark;
 } PendingPrefix;
 
 /// \param kind A token kind.
@@ -510,7 +512,16 @@ static COMPILER_NEVER_INLINE Expr *parseTraitOfTypeName(Parser *p, Keyword spell
   QualType type;
   SMLoc openLoc;
   bool compound;
+  // In a function body, the bounds of the type of a `sizeof` that is evaluated run.
+  size_t mark;
+  bool boundsRun = spelling == KW_sizeof && Sema_startSizeofType(p->sema_, &mark);
+  p->nextBoundsRun_ = boundsRun;
   TypeNameResult result = parseParenTypeName(p, &type, &openLoc, &compound);
+  p->nextBoundsRun_ = false;
+  if (boundsRun) {
+    // A NULL type if it has an error.
+    Sema_finishSizeofType(p->sema_, mark, compound ? (QualType){NULL, 0} : type);
+  }
   if (p->cutOff_)
     return NULL;
   if (compound) {
@@ -571,8 +582,11 @@ static bool parseTraitPrefix(Parser *p, Expr **e) {
     return false;
   }
   // The operand is not evaluated.
+  PendingPrefix *pp = pushPrefix(p, PREFIX_TRAIT, range.start);
+  pp->spelling = spelling;
+  if (spelling == KW_sizeof)
+    Sema_startSizeofOperand(p->sema_, &pp->mark);
   Sema_setUnevaluated(p->sema_, p->sema_->unevaluated + 1);
-  pushPrefix(p, PREFIX_TRAIT, range.start)->spelling = spelling;
   return true;
 }
 
@@ -616,6 +630,8 @@ static COMPILER_NEVER_INLINE Expr *applyPrefixes(Parser *p, size_t base, Expr *e
       break;
     case PREFIX_TRAIT:
       Sema_setUnevaluated(p->sema_, p->sema_->unevaluated - 1);
+      if (pp->spelling == KW_sizeof)
+        Sema_finishSizeofOperand(p->sema_, pp->mark, e);
       e = Sema_actOnTraitExpr(p->sema_, pp->spelling, pp->loc, e);
       break;
     case PREFIX_EXTENSION:
@@ -964,6 +980,11 @@ Expr *Parser_parseAssignmentExpression(Parser *p) {
 
 Expr *Parser_parseConstantExpression(Parser *p) {
   UndeclaredMark open = Sema_openUndeclared(p->sema_);
+  // In a function body too, it is not what runs.
+  bool evaluated = p->sema_->evaluated;
+  if (p->sema_->function)
+    Sema_setEvaluated(p->sema_, false);
   Expr *e = parseBinary(p, PREC_CONDITIONAL);
+  Sema_setEvaluated(p->sema_, evaluated);
   return Sema_closeUndeclared(p->sema_, open, e);
 }

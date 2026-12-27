@@ -115,6 +115,14 @@ struct Sema {
   /// in an unevaluated operand (see \c unevaluated) in it. False in the constant expressions of
   /// declarations (array bounds, enumerators, bit-field widths, `_Static_assert`).
   bool evaluated;
+  /// Whether the expression being parsed is, in a function body, the bound of an array in the type
+  /// name of a `sizeof`, which runs only when Clang makes the type a second time (see
+  /// Sema_startSizeofType()): the accesses to members of atomic objects are not checked then.
+  bool inSizeofBound;
+  /// Whether the operand at depth 1 of \c unevaluated is, in a function body, that of a `sizeof`
+  /// which is evaluated itself: if its type is that of an array of variable length it runs (see
+  /// Sema_startSizeofOperand()).
+  bool sizeofOperandMayRun;
   /// The function whose body is being parsed; NULL outside of a body.
   FunctionState *function;
   /// While the initializer of an object is parsed, the object: the owner of the compound
@@ -171,6 +179,14 @@ struct Sema {
   /// elements of a run, reports, to report it again for the others (SemaInitDesig.c,
   /// SemaExprConv.c, SemaConstCheck.c).
   DiagRecorder recorder;
+  /// WaitingEntry[]: the warnings about what the function being parsed does when it runs, which
+  /// wait for the end of its body, in the order they arose (SemaWaiting.c). What an entry points to
+  /// is in the arena that was set when it arose (\c cur, or \c alloc for what is kept longer), so
+  /// that it is there until the external declaration is finished. Empty outside of a body.
+  GrowableBuffer waiting_;
+  /// The last warning given to Sema_warnWhenRun(), if it waits: the notes that follow go with it.
+  /// NULL if it was reported at once.
+  struct WaitingWarning *lastWaiting_;
 };
 
 /// Open the file scope and declare the built-in typedefs in it; start the `#pragma pack` state
@@ -218,7 +234,8 @@ BumpAlloc *Sema_setArena(Sema *s, BumpAlloc *arena);
 /// \param s The state (must not be NULL).
 /// \return whether nothing is open but the file scope: no structure, union or enumeration being
 ///   defined, no function body, no evaluation, no record of diagnostics, no initializer nor
-///   operand, no undeclared identifier that no place has taken or whose diagnostics wait.
+///   operand, no undeclared identifier that no place has taken or whose diagnostics wait, no
+///   warning that waits for the end of a body.
 bool Sema_isBetweenDeclarations(const Sema *s);
 
 /// Report an error whose text may quote types as Clang quotes them. The format is printf's,

@@ -5,6 +5,7 @@
 
 #include "SemaFunction.h"
 
+#include "SemaExprInternal.h"
 #include "SemaStmt.h"
 #include "SemaTag.h"
 
@@ -168,4 +169,5 @@ void Sema_finishFunctionBody(Sema *s, Stmt *body) {
   f->fn->u.function.body = body;
   Sema_setEvaluated(s, false);
   s->function = NULL;
+  Sema_flushWaiting(s);
 }

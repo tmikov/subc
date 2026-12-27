@@ -439,7 +439,7 @@ static COMPILER_NEVER_INLINE Init *
 checkRangeList(InitChecker *c, const InitEntity *ent, InitList *list, QualType type) {
   InitRange *r = c->range;
   if (r->listRecorded) {
-    DiagRecorder_replay(&c->s->recorder, r->listDiags, 1);
+    Sema_replayDiags(c->s, r->listDiags, 1);
     return r->list;
   }
   size_t converted = UintptrVoidTable_size(&r->leaves);

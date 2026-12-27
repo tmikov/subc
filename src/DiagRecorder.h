@@ -10,6 +10,10 @@
 /// a record is open is recorded as a reference to the replayed record and its count, not as a
 /// copy, so that a record is as large as what was reported in it directly. The records and the
 /// copies of the diagnostics live in the arena given to DiagRecorder_begin().
+///
+/// What was not reported but waits to be (see Sema_warnWhenRun()) is recorded as an item, which
+/// only its owner can read (DiagRecorder_addItem()): a replay leaves the items out, and gives them
+/// to whoever asks for them later (DiagRecorder_replayItems()).
 
 #include "BumpAlloc.h"
 #include "GrowableBuffer.h"
@@ -19,6 +23,12 @@
 
 /// A sequence of recorded diagnostics (see DiagRecorder_end()).
 typedef struct DiagRecord DiagRecord;
+
+/// What an item of a record is given to (see DiagRecorder_replayItems()).
+///
+/// \param item The item.
+/// \param context The context given with the function.
+typedef void (*DiagItemHandler)(const void *item, void *context);
 
 /// The recorder of a SourceMgr. All fields are private.
 typedef struct DiagRecorder {
@@ -65,19 +75,46 @@ static inline bool DiagRecorder_isOpen(const DiagRecorder *r) {
   return r->starts_.used != 0;
 }
 
+/// Record \p item in the innermost open record, after what was recorded in it before; nothing if
+/// no record is open.
+///
+/// \param r The recorder.
+/// \param item What it means is its owner's affair (must not be NULL). It must stay valid as long
+///   as the record is used.
+void DiagRecorder_addItem(DiagRecorder *r, const void *item);
+
 /// Close the innermost open record; the one around it, if any, records it as part of itself.
 ///
 /// \param r The recorder.
-/// \return the record, or NULL if nothing was reported in it.
+/// \return the record, or NULL if nothing was reported in it and no item added.
 const DiagRecord *DiagRecorder_end(DiagRecorder *r);
 
-/// Report the diagnostics of a record again, in order, \p times times over (stopping early when
-/// the SourceMgr is silenced after a fatal error). The innermost open record, if any, records
-/// the replay, and must be in the arena of \p record.
+/// \param record A record.
+/// \return whether there is an item in it, or in a record replayed in it.
+bool DiagRecord_hasItems(const DiagRecord *record);
+
+/// Report the diagnostics of a record again, but not its items, in order, \p times times over
+/// (stopping early when the SourceMgr is silenced after a fatal error). The innermost open record,
+/// if any, records the replay, items included, and must be in the arena of \p record.
 ///
 /// \param r The recorder.
 /// \param record The record, or NULL (nothing to report).
 /// \param times How many times.
 void DiagRecorder_replay(DiagRecorder *r, const DiagRecord *record, uint64_t times);
+
+/// Give the items of a record to \p handler, in order, \p times times over (stopping early when the
+/// SourceMgr is silenced after a fatal error).
+///
+/// \param r The recorder.
+/// \param record The record (must not be NULL).
+/// \param times How many times.
+/// \param handler Called with each item; it must not record anything.
+/// \param context Its context.
+void DiagRecorder_replayItems(
+    DiagRecorder *r,
+    const DiagRecord *record,
+    uint64_t times,
+    DiagItemHandler handler,
+    void *context);
 
 #endif // DIAG_RECORDER_H

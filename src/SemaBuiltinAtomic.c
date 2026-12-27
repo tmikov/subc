@@ -495,8 +495,9 @@ static bool convertArg(Sema *s, Expr **arg, QualType type) {
 /// \param arg The argument, not converted to the type of its parameter.
 /// \param loc The callee.
 static void checkNotNull(Sema *s, const Expr *arg, SMLoc loc) {
-  if (Sema_isEvaluatedContext(s) && Sema_foldsToFalse(s, arg))
-    Sema_warning(s, loc, WARN_NONNULL, "null passed to a callee that requires a non-null argument");
+  if (Sema_mayRun(s) && Sema_foldsToFalse(s, arg))
+    Sema_warnWhenRun(
+        s, arg, loc, WARN_NONNULL, "null passed to a callee that requires a non-null argument");
 }
 
 /// The values of the memory orders, those of `__ATOMIC_RELAXED` and the other macros.

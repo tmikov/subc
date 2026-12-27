@@ -1222,6 +1222,14 @@ unsigned TypeTable_objectAlign(TypeTable *tt, QualType t, unsigned alignedAttr, 
 /// \param out Receives the text (initialized, must not be NULL).
 void QualType_print(QualType t, StringBuffer *out);
 
+/// Append a declaration of type \p t to \p out, spelled as QualType_print() does: for a pointer to
+/// `int[3]` and the declarator `f(int)`, that of a function that returns it, `int (*f(int))[3]`.
+///
+/// \param t A type.
+/// \param declarator The declarator that \p t is the type of, a name first (must not be NULL).
+/// \param out Receives the text (initialized, must not be NULL).
+void QualType_printDeclaration(QualType t, const char *declarator, StringBuffer *out);
+
 /// \param decl The first declaration of a tag (see TagType_decl(); never NULL).
 /// \return whether the tag still names its type where a type name is to be used.
 typedef bool (*TagNameTest)(const struct Decl *decl);

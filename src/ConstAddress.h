@@ -59,6 +59,10 @@ typedef struct ConstCompoundLiteral {
   /// a read of the object fails without a note (Clang's evaluator does not take a
   /// DesignatedInitUpdateExpr); NULL if there is none.
   SMLoc updateLoc;
+  /// For an automatic one, the start of the first expression in its initializer that is not
+  /// constant, where a read of the object fails (Clang's evaluator evaluates the whole
+  /// initializer); NULL if there is none, as in a static one, whose initializer is constant.
+  SMLoc notConstantLoc;
 } ConstCompoundLiteral;
 
 /// An entry of the path of an address, from its base to the subobject it designates: a member of

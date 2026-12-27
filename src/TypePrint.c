@@ -352,6 +352,14 @@ void QualType_print(QualType t, StringBuffer *out) {
   printWith(&p, t, out);
 }
 
+void QualType_printDeclaration(QualType t, const char *declarator, StringBuffer *out) {
+  Printer p = {.desugar = false};
+  StringBuffer decl;
+  StringBuffer_initFromCString(&decl, declarator);
+  printType(&p, t, &decl, out);
+  StringBuffer_done(&decl);
+}
+
 bool QualType_printTypeName(QualType t, TagNameTest isNamed, StringBuffer *out) {
   Printer p = {.isNamed = isNamed};
   printWith(&p, t, out);

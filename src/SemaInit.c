@@ -265,7 +265,7 @@ bool Sema_checkDesignatorIndex(Sema *s, Expr *index, uint64_t *value) {
 }
 
 void Sema_replayRepeats(Sema *s, const DiagRecord *diags, uint64_t times) {
-  DiagRecorder_replay(&s->recorder, diags, times < SEMA_REPEAT_MAX ? times : SEMA_REPEAT_MAX);
+  Sema_replayDiags(s, diags, times < SEMA_REPEAT_MAX ? times : SEMA_REPEAT_MAX);
 }
 
 Decl *Sema_setInitOwner(Sema *s, Decl *decl) {
@@ -325,10 +325,14 @@ Expr *Sema_actOnCompoundLiteral(Sema *s, SMLoc lparen, QualType type, InitList *
   ConstCompoundLiteral *object = BumpAlloc_alloc(s->cur, sizeof(ConstCompoundLiteral));
   object->expr = e;
   object->type = t;
-  // Outside a function body (as everything is, for now): static storage duration.
-  object->isStatic = true;
-  object->owner = s->unevaluated ? NULL : s->initOwner;
+  // C11 6.5.2.5p5; a structure or enumeration defined in a function is a scope of its own for
+  // Clang, outside of the function.
+  object->isStatic = !s->function || s->tags_.frames_.used;
+  object->owner = object->isStatic || s->initOwner ? s->initOwner : s->function->fn;
+  if (s->unevaluated)
+    object->owner = NULL;
   object->updateLoc = Sema_firstUpdate(init);
+  object->notConstantLoc = NULL;
   e->u.compound.object = object;
   Sema_finishExpr(e);
   if (Expr_hasFlag(e, EXPR_FLAG_VALUE_UNKNOWN))
@@ -336,7 +340,9 @@ Expr *Sema_actOnCompoundLiteral(Sema *s, SMLoc lparen, QualType type, InitList *
   // C11 6.5.2.5p3: at file scope, a constant initializer; the values a constant expression may
   // read are kept.
   bool readable = QualType_kind(t) != TY_ARRAY || QualType_hasElementQual(t, QUAL_CONST);
-  if (!Sema_checkStaticInit(s, init, readable))
+  if (!object->isStatic)
+    object->notConstantLoc = Sema_evaluateAutomaticInit(s, init, readable);
+  else if (!Sema_checkStaticInit(s, init, readable))
     return NULL;
   return e;
 }

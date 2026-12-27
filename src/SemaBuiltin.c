@@ -586,10 +586,11 @@ Expr *Sema_actOnTypesCompatible(Sema *s, SMLoc kwLoc, QualType a, QualType b, SM
 /// Check the type of a `va_arg` as Clang's BuildVAArgExpr() does (see Sema_actOnVaArg()).
 ///
 /// \param s The state.
+/// \param list The list, converted.
 /// \param type The type name.
 /// \param loc Where its type specifier is.
 /// \return false if the type is incomplete, after the error.
-static bool checkVaArgType(Sema *s, QualType type, SMLoc loc) {
+static bool checkVaArgType(Sema *s, const Expr *list, QualType type, SMLoc loc) {
   if (QualType_kind(type) != TY_FUNCTION && !QualType_isComplete(type)) {
     Sema_errorIncomplete(
         s, loc, type, "second argument to 'va_arg' is of incomplete type %T", type);
@@ -608,7 +609,7 @@ static bool checkVaArgType(Sema *s, QualType type, SMLoc loc) {
         s, loc, WARN_NON_POD_VARARGS, "second argument to 'va_arg' is of non-POD type %T", type);
     return true;
   }
-  if (!Sema_isEvaluatedContext(s))
+  if (!Sema_mayRun(s))
     return true;
   QualType promoted = type;
   if (QualType_kind(type) == TY_FLOAT) {
@@ -621,8 +622,9 @@ static bool checkVaArgType(Sema *s, QualType type, SMLoc loc) {
       promoted = type;
   }
   if (!QualType_isSame(promoted, type)) {
-    Sema_warning(
+    Sema_warnWhenRun(
         s,
+        list,
         loc,
         WARN_VARARGS,
         "second argument to 'va_arg' is of promotable type %T; this va_arg has undefined behavior "
@@ -669,7 +671,7 @@ Expr *Sema_actOnVaArg(Sema *s, SMLoc kwLoc, Expr *list, QualType type, SMLoc typ
   list = checkVaList(s, kwLoc, list);
   if (!list)
     return NULL;
-  if (!checkVaArgType(s, type, typeLoc))
+  if (!checkVaArgType(s, list, type, typeLoc))
     return NULL;
   SMRange range = {kwLoc, end};
   // A value, which has no atomic type.

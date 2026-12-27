@@ -504,6 +504,50 @@ Expr *Sema_actOnCast(Sema *s, SMLoc lparenLoc, QualType type, Expr *operand);
 /// \return the node, or NULL after an error.
 Expr *Sema_actOnTraitType(Sema *s, Keyword spelling, SMLoc kwLoc, QualType type, SMLoc end);
 
+/// Before the type name of a `sizeof`. In a function body Clang makes a variably modified type
+/// there a second time, to evaluate it, and finds then what its bounds do when they run; the bounds
+/// of other type names are constant expressions for it.
+///
+/// \param s The state (must not be NULL).
+/// \param mark Receives what Sema_finishSizeofType() needs, if the bounds may run.
+/// \return whether the bounds of the type may run: the `sizeof` is evaluated, in a function body.
+bool Sema_startSizeofType(const Sema *s, size_t *mark);
+
+/// After a bound of the declarator in the type name of a `sizeof` whose bounds may run.
+///
+/// \param s The state (must not be NULL).
+/// \param mark What Sema_startSizeofType() gives before the bound.
+/// \param bound The bound (must not be NULL).
+void Sema_finishSizeofBound(Sema *s, size_t mark, const Expr *bound);
+
+/// After the type name of a `sizeof` whose bounds may run. Those of a variably modified type do:
+/// what the variable ones gave to Sema_warnWhenRun() waits, and they are checked as completed
+/// expressions, those of the innermost array first. All the rest is dropped; but
+/// for `left operand of comma operator has no effect`, which Clang gives in constant expressions
+/// too, and so for a variably modified type twice, the first time before the rest.
+///
+/// \param s The state (must not be NULL).
+/// \param mark What Sema_startSizeofType() gave.
+/// \param type The type; a NULL type if there is none, because of an error or because the type name
+///   is that of a compound literal.
+void Sema_finishSizeofType(Sema *s, size_t mark, QualType type);
+
+/// Before the operand of a `sizeof` that is an expression. In a function body the operand is
+/// evaluated if its type is that of an array of variable length (C11 6.5.3.4p2), which is known
+/// only after it: until then what its operators do when they run waits.
+///
+/// \param s The state (must not be NULL).
+/// \param mark Receives what Sema_finishSizeofOperand() needs.
+void Sema_startSizeofOperand(Sema *s, size_t *mark);
+
+/// After the operand of a `sizeof`: drop what waits of it if it is not evaluated, but not what
+/// waits of the bounds of arrays in it.
+///
+/// \param s The state (must not be NULL).
+/// \param mark What Sema_startSizeofOperand() gave.
+/// \param operand The operand, or NULL if nothing is left of it.
+void Sema_finishSizeofOperand(Sema *s, size_t mark, const Expr *operand);
+
 /// `sizeof` or `_Alignof` (any spelling) of an expression, with the type `size_t`, checked as
 /// Sema_actOnTraitType() checks the expression's type (SemaExprTrait.c). `_Alignof` so spelled is
 /// Clang's extension warning `'_Alignof' applied to an expression is a GNU extension`; `__alignof`
@@ -654,6 +698,17 @@ bool Sema_checkStaticInitializer(Sema *s, const Expr *init);
 /// \param cacheValues Whether the values are kept.
 /// \return false after the error.
 bool Sema_checkStaticInit(Sema *s, Init *init, bool cacheValues);
+
+/// Evaluate the initializer tree of a compound literal with automatic storage duration, which may
+/// have any expression in it, for the constant expressions that read the literal: as
+/// Sema_checkStaticInit(), but that an expression is constant if it has a value, be it the address
+/// of an automatic object, and that nothing is reported.
+///
+/// \param s The state (must not be NULL).
+/// \param init The tree (must not be NULL).
+/// \param cacheValues Whether the values are kept.
+/// \return where the first expression in it is that is not constant; NULL if there is none.
+SMLoc Sema_evaluateAutomaticInit(Sema *s, Init *init, bool cacheValues);
 
 /// The most times the diagnostics of one element are reported again for the other elements that
 /// come out the same: those of a stretch of a GNU range (SemaInitDesig.c), those of a run in the

@@ -136,6 +136,7 @@ convertArguments(Sema *s, QualType fnType, const Decl *fn, Expr **args, unsigned
   for (unsigned i = 0; i < count; ++i) {
     if (i >= params) {
       args[i] = promoteArgument(s, args[i]);
+      Sema_checkAccessesAfter(s, args[i], NULL);
       ok = ok && args[i];
       continue;
     }
@@ -145,8 +146,10 @@ convertArguments(Sema *s, QualType fnType, const Decl *fn, Expr **args, unsigned
       return false;
     }
     // Clang does not convert an argument to a type that depends on an error.
-    if (QualType_hasError(pt))
+    if (QualType_hasError(pt)) {
+      Sema_checkAccessesAfter(s, args[i], NULL);
       continue;
+    }
     AssignSite site = {ASSIGN_PASSING, args[i]->range.start, NULL, NULL};
     if (fn && fn->kind == DECL_FUNCTION && i < fn->u.function.paramCount) {
       const Decl *p = fn->u.function.params[i];
@@ -159,6 +162,7 @@ convertArguments(Sema *s, QualType fnType, const Decl *fn, Expr **args, unsigned
     args[i] = Sema_checkAssignment(s, pt, args[i], &site);
     if (!args[i])
       return false;
+    Sema_checkAccessesAfter(s, args[i], NULL);
   }
   return ok;
 }

@@ -377,10 +377,13 @@ void Sema_checkIntOverflow(Sema *s, const Expr *e) {
     const Expr *cur;
     memcpy(&cur, work.data + work.used, sizeof(cur));
     cur = ignoreParenCasts(cur);
-    if (cur->kind == EXPR_BINARY || cur->kind == EXPR_UNARY) {
+    // An assignment is a binary operator too, in a body.
+    if (cur->kind == EXPR_BINARY || cur->kind == EXPR_UNARY ||
+        (s->function && cur->kind == EXPR_ASSIGN)) {
       Evaluation ev;
       NodeResult r;
       SemaConst_start(&ev, s);
+      ev.walksAssignments = s->function != NULL;
       SemaConst_evaluate(&ev, cur, &r);
       SemaConst_reportOverflows(s);
       s->evalOverflows_.used = 0;

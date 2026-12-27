@@ -59,14 +59,16 @@ static BuiltinId calledBuiltin(const Expr *e) {
   return d ? Sema_builtinId(d) : BUILTIN_NONE;
 }
 
+/// \param ev The evaluation.
 /// \param e A node.
 /// \return the number of its children that the walk visits: none for `sizeof` and `_Alignof`,
 ///   whose operand is not evaluated and does not matter to Clang's CheckICE() but for its type;
 ///   only the selected association of `_Generic` and the chosen operand of `__builtin_choose_expr`;
 ///   the indexes of `__builtin_offsetof`; the arguments of the builtins that fold among calls
 ///   (see SemaConst_builtinChildCount()); the operand of `&`, `*` and of a member access and the
-///   operands of a subscript, which give addresses.
-static unsigned childCount(const Expr *e) {
+///   operands of a subscript, which give addresses; none for an assignment, unless
+///   Evaluation::walksAssignments.
+static unsigned childCount(const Evaluation *ev, const Expr *e) {
   switch (e->kind) {
   case EXPR_UNARY:
     return isIncDec(e) ? 0 : 1;
@@ -92,6 +94,11 @@ static unsigned childCount(const Expr *e) {
   }
   case EXPR_CALL:
     return SemaConst_builtinChildCount(e, calledBuiltin(e));
+  case EXPR_ASSIGN:
+    return ev->walksAssignments && QualType_isIntegerType(e->u.assign.lhs->type) &&
+            QualType_isIntegerType(e->u.assign.rhs->type)
+        ? 2
+        : 0;
   default:
     return 0;
   }
@@ -132,6 +139,8 @@ static const Expr *childAt(const Expr *e, unsigned i) {
     return e->u.cast.operand;
   case EXPR_BINARY:
     return (i == 0) != evaluatesRightFirst(e) ? e->u.binary.lhs : e->u.binary.rhs;
+  case EXPR_ASSIGN:
+    return i == 0 ? e->u.assign.lhs : e->u.assign.rhs;
   case EXPR_SUBSCRIPT:
     return i == 0 ? e->u.subscript.lhs : e->u.subscript.rhs;
   case EXPR_MEMBER:
@@ -650,7 +659,7 @@ static void traitNode(Evaluation *ev, const Expr *e, bool evaluated, NodeResult 
 static void
 callNode(Evaluation *ev, const Expr *e, bool evaluated, const NodeResult *kids, NodeResult *r) {
   BuiltinId id = calledBuiltin(e);
-  unsigned count = childCount(e);
+  unsigned count = childCount(ev, e);
   if (SemaConst_addressBuiltin(ev, e, evaluated, id, kids, r) ||
       SemaConst_foldBuiltin(ev, e, evaluated, id, kids, r))
     return;
@@ -852,7 +861,7 @@ static void evaluateTree(Evaluation *ev, const Expr *root, NodeResult *out) {
   while (frames->used) {
     EvalFrame *f = (EvalFrame *)(frames->data + frames->used) - 1;
     bool voidValue = isVoidValue(f);
-    unsigned count = voidValue ? 0 : childCount(f->e);
+    unsigned count = voidValue ? 0 : childCount(ev, f->e);
     const NodeResult *top = (const NodeResult *)(results->data + results->used);
     if (f->next < count) {
       const Expr *e = f->e;
@@ -923,6 +932,7 @@ void SemaConst_start(Evaluation *ev, Sema *s) {
   ev->quiet = false;
   ev->ignoreSideEffects = false;
   ev->sideEffects = false;
+  ev->walksAssignments = false;
   ConstEvalState_init(&ev->state);
   ev->noteLoc = NULL;
   s->evalOverflows_.used = 0;

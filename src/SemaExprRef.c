@@ -354,21 +354,58 @@ Expr *Sema_actOnStringLiteral(Sema *s, const CToken *tok) {
   return Sema_finishExpr(e);
 }
 
+/// Append the declaration of a function as `__PRETTY_FUNCTION__` has it, `int *f(char *, ...)`: the
+/// types as written, the parameters adjusted; without a parameter type list `int f()`.
+///
+/// \param fn The declaration of the function.
+/// \param out Receives the text.
+static void appendSignature(const Decl *fn, StringBuffer *out) {
+  StringBuffer declarator;
+  StringBuffer_initFromCString(&declarator, Decl_name(fn));
+  StringBuffer_pushBack(&declarator, '(');
+  if (fn->u.function.hasPrototype) {
+    unsigned count = fn->u.function.paramCount;
+    for (unsigned i = 0; i < count; ++i) {
+      if (i)
+        StringBuffer_append(&declarator, ", ");
+      QualType_print(fn->u.function.params[i]->type, &declarator);
+    }
+    if (FunctionType_isVariadic(fn->type))
+      StringBuffer_append(&declarator, count ? ", ..." : "...");
+    else if (!count)
+      StringBuffer_append(&declarator, "void");
+  }
+  StringBuffer_pushBack(&declarator, ')');
+  QualType_printDeclaration(FunctionType_returnAsWritten(fn->type), declarator.data, out);
+  StringBuffer_done(&declarator);
+}
+
 Expr *Sema_actOnPredefined(Sema *s, PredefinedKind kind, SMRange range) {
-  // Outside a function, Clang's strings.
-  const char *text = kind == PREDEFINED_PRETTY_FUNCTION ? "top level" : "";
-  size_t length = strlen(text);
-  SourceMgr_reportWarning(
-      s->sm,
-      range.start,
-      WARN_PREDEFINED_IDENTIFIER_OUTSIDE_FUNCTION,
-      "predefined identifier is only valid inside function");
+  StringBuffer text;
+  StringBuffer_init(&text);
+  if (!s->function) {
+    // Clang's strings.
+    if (kind == PREDEFINED_PRETTY_FUNCTION)
+      StringBuffer_append(&text, "top level");
+    SourceMgr_reportWarning(
+        s->sm,
+        range.start,
+        WARN_PREDEFINED_IDENTIFIER_OUTSIDE_FUNCTION,
+        "predefined identifier is only valid inside function");
+  } else if (
+      kind == PREDEFINED_PRETTY_FUNCTION && QualType_kind(s->function->fn->type) == TY_FUNCTION) {
+    appendSignature(s->function->fn, &text);
+  } else {
+    StringBuffer_append(&text, Decl_name(s->function->fn));
+  }
+  size_t length = text.length;
   QualType elem = QualType_withQuals(Sema_builtinType(s, TY_CHAR), QUAL_CONST);
   QualType t = TypeTable_array(s->types, elem, ARRAY_BOUND_CONSTANT, length + 1, NULL);
   Expr *str = Expr_create(s->cur, EXPR_STRING_LITERAL, t, range, range.start);
   str->category = VALUE_LVALUE;
   char *data = BumpAlloc_alloc(s->cur, length + 1);
-  memcpy(data, text, length + 1);
+  memcpy(data, text.data, length + 1);
+  StringBuffer_done(&text);
   str->u.string.data = data;
   str->u.string.length = length;
   str->u.string.encoding = LITERAL_ENCODING_ORDINARY;
@@ -468,7 +505,7 @@ Expr *Sema_actOnSubscript(Sema *s, Expr *lhs, SMLoc lbracketLoc, Expr *rhs, SMRa
 /// \return the type that \p type holds, without the qualifiers of \p type, which the member then
 ///   does not have either, as in Clang.
 static QualType accessThroughAtomic(Sema *s, SMLoc opLoc, QualType type) {
-  if (Sema_isEvaluatedContext(s)) {
+  if (Sema_isEvaluatedContext(s) && !s->inSizeofBound) {
     SourceMgr_reportWarning(
         s->sm,
         opLoc,
@@ -875,9 +912,10 @@ static Expr *checkedIncDec(Sema *s, ExprOp op, SMRange opRange, Expr *operand) {
         "ISO C does not support '++'/'--' on complex integer type %T",
         t);
   }
-  Sema_checkArrayAccess(s, operand);
+  Sema_checkAccessesBefore(s, operand, NULL);
   if (!Sema_checkModifiableLvalue(s, operand, opLoc))
     return NULL;
+  Sema_checkAccessesAfter(s, operand, NULL);
   Expr *e = Expr_create(
       s->cur, EXPR_UNARY, QualType_unqualified(t), incDecRange(op, opRange, operand), opLoc);
   e->u.unary.op = op;
