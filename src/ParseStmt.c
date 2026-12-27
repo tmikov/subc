@@ -312,6 +312,7 @@ static void parseForInit(Parser *p, Stmt *s) {
   UndeclaredMark open = Sema_openUndeclared(p->sema_);
   // Unlike in an expression statement, an undeclared identifier anywhere leaves nothing.
   Expr *e = Sema_closeUndeclared(p->sema_, open, Parser_parseExpression(p));
+  bool parsed = e != NULL;
   if (e)
     e = Sema_finishFullExpr(p->sema_, open, e, e->loc);
   if (e) {
@@ -324,7 +325,7 @@ static void parseForInit(Parser *p, Stmt *s) {
   }
   if (Parser_tryConsume(p, TOK_SEMI))
     return;
-  if (e) {
+  if (parsed) {
     reportMissingForSemi(p);
   } else {
     skipForClause(p);
