@@ -264,7 +264,8 @@ InitList *Parser_parseBraceInitializer(Parser *p) {
   }
   size_t count = ParserStack_count(stack, sizeof(InitItem)) - base;
   list->rbrace = Parser_kind(p) == TOK_RBRACE ? Parser_tokLoc(p) : p->prevEnd_;
-  bool closed = Parser_closeBracket(p, &br);
+  BracketEnd end = Parser_endBracket(p, &br);
+  bool closed = end == BRACKET_CLOSED || end == BRACKET_CLOSED_AFTER_SEMI;
   if (count) {
     list->items = BumpAlloc_alloc(p->sema_->cur, count * sizeof(InitItem));
     memcpy(list->items, (const InitItem *)stack->data + base, count * sizeof(InitItem));

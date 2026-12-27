@@ -2,8 +2,9 @@
 #define DECLDUMPINTERNAL_H
 
 /// \file DeclDumpInternal.h
-/// What the files of the dump of a translation unit share: DeclDump.c (the declarations) and
-/// InitDump.c (their initializers). Not part of the interface of the dump, DeclDump.h.
+/// What the files of the dump of a translation unit share: DeclDump.c (the declarations),
+/// InitDump.c (their initializers) and StmtDump.c (the bodies of functions). Not part of the
+/// interface of the dump, DeclDump.h.
 
 #include "DeclDump.h"
 
@@ -17,6 +18,8 @@ typedef struct Dump {
   Sema *s_;
   /// The text.
   StringBuffer *out_;
+  /// The bodies of the functions, or NULL.
+  BodyDump *bodies_;
   /// The nodes of initializers written already that a later line may refer to, each with its
   /// number.
   UintptrVoidTable numbers_;
@@ -46,6 +49,13 @@ void Dump_indent(Dump *d, unsigned depth);
 /// \param d The dump.
 /// \param t The type.
 void Dump_appendType(Dump *d, QualType t);
+
+/// Append the line and the column of a place, as Clang counts them in a diagnostic: ` L:C`.
+///
+/// \param sm The sources.
+/// \param loc The place.
+/// \param out Receives the text.
+void Dump_appendPlace(const SourceMgr *sm, SMLoc loc, StringBuffer *out);
 
 /// Append the lines of an initializer.
 ///

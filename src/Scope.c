@@ -88,6 +88,10 @@ void Scope_declare(Scopes *scopes, Decl *d, NameSpace ns) {
     VoidVector_pushBack(&scopes->fileDecls_, d);
 }
 
+void Scope_declareAgain(Scopes *scopes, Decl *d) {
+  Scope_declare(scopes, d, (NameSpace)d->ns_);
+}
+
 void Scope_recordHidden(Scopes *scopes, Decl *d) {
   assert(scopes->depth_ && "no scope is open");
   assert(d->scopeDepth_ == 0 && "a visible declaration");

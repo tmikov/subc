@@ -477,14 +477,17 @@ typedef enum AssignContext {
   ASSIGN_PASSING,
   /// An initializer: `initializing 'T' with an expression of type 'U'`.
   ASSIGN_INITIALIZING,
+  /// The value of `return`: `returning 'U' from a function with result type 'T'`, the value's type
+  /// first.
+  ASSIGN_RETURNING,
 } AssignContext;
 
 /// An assignment conversion's place and what its diagnostics need.
 typedef struct AssignSite {
   /// Where it is.
   AssignContext context;
-  /// Where its diagnostic goes: the `=` of an assignment, the start of an argument, the name of
-  /// the object an initializer initializes.
+  /// Where its diagnostic goes: the `=` of an assignment, the start of an argument or of a returned
+  /// value, the name of the object an initializer initializes.
   SMLoc loc;
   /// ASSIGN_PASSING: where the note `passing argument to parameter 'x' here` goes; NULL for
   /// none (a call through a pointer).
@@ -508,8 +511,8 @@ typedef struct AssignSite {
 AssignResult Sema_assignmentConstraints(Sema *s, QualType to, QualType from, CastKind *kind);
 
 /// The assignment conversion of \p from to \p to (C11 6.5.16.1), of an initializer, the right
-/// operand of `=` or an argument, as Clang's CheckSingleAssignmentConstraints() and
-/// DiagnoseAssignmentResult() have it: the value's default conversions (a reference to an
+/// operand of `=`, an argument or a returned value, as Clang's CheckSingleAssignmentConstraints()
+/// and DiagnoseAssignmentResult() have it: the value's default conversions (a reference to an
 /// overload set is the member the target type selects, see the note), a null pointer constant
 /// to any pointer (`-Wnon-literal-null-conversion` for one that is not a literal 0), an
 /// argument to a transparent union (the first member that takes it), then the constraints (see

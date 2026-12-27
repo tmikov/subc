@@ -20,11 +20,11 @@
 ///
 /// Sema's interface is split by subject: this header (declarations), SemaDeclSpec.h (specifiers,
 /// declarators), SemaExpr.h (expressions and constant expressions), SemaTag.h (structures, unions
-/// and enumerations), SemaAttr.h (attributes), SemaQual.h (qualifiers and atomic types). Every
-/// function that takes sema's state takes it first and is named `Sema_*`, in these headers and in
-/// those that only sema's own files include (SemaFunction.h, SemaExprInternal.h and the other
-/// `Internal.h` ones); a function of another object sema defines is named after its type
-/// (`DeclSpec_*`).
+/// and enumerations), SemaStmt.h (function bodies and statements), SemaAttr.h (attributes),
+/// SemaQual.h (qualifiers and atomic types). Every function that takes sema's state takes it first
+/// and is named `Sema_*`, in these headers and in those that only sema's own files include
+/// (SemaFunction.h, SemaExprInternal.h and the other `Internal.h` ones); a function of another
+/// object sema defines is named after its type (`DeclSpec_*`).
 
 #include "Decl.h"
 #include "DiagRecorder.h"
@@ -42,6 +42,19 @@
 #include "UintptrVoidTable.h"
 
 #include <stdbool.h>
+
+struct Stmt;
+
+/// The function whose body is being parsed. The parser keeps it on its machine stack (see
+/// Sema_startFunctionBody()).
+typedef struct FunctionState {
+  /// The declaration of the definition, maybe an invalid one.
+  Decl *fn;
+  /// What the function returns, as written; NULL if it is not known because of an error.
+  QualType resultType;
+  /// Whether the body lost something to an error (see Stmt::hasError), once it is finished.
+  bool hasError;
+} FunctionState;
 
 /// The state of the structures, unions and enumerations being defined (see SemaTag.h). All
 /// fields are private.
@@ -102,6 +115,8 @@ struct Sema {
   /// in an unevaluated operand (see \c unevaluated) in it. False in the constant expressions of
   /// declarations (array bounds, enumerators, bit-field widths, `_Static_assert`).
   bool evaluated;
+  /// The function whose body is being parsed; NULL outside of a body.
+  FunctionState *function;
   /// While the initializer of an object is parsed, the object: the owner of the compound
   /// literals in it (see Sema_setInitOwner()); NULL otherwise.
   Decl *initOwner;
@@ -202,8 +217,8 @@ BumpAlloc *Sema_setArena(Sema *s, BumpAlloc *arena);
 ///
 /// \param s The state (must not be NULL).
 /// \return whether nothing is open but the file scope: no structure, union or enumeration being
-///   defined, no evaluation, no record of diagnostics, no initializer nor operand, no undeclared
-///   identifier that no place has taken or whose diagnostics wait.
+///   defined, no function body, no evaluation, no record of diagnostics, no initializer nor
+///   operand, no undeclared identifier that no place has taken or whose diagnostics wait.
 bool Sema_isBetweenDeclarations(const Sema *s);
 
 /// Report an error whose text may quote types as Clang quotes them. The format is printf's,
@@ -407,7 +422,7 @@ bool Sema_hasUndeclared(const Sema *s, UndeclaredMark open);
 Expr *Sema_closeUndeclared(Sema *s, UndeclaredMark open, Expr *e);
 
 /// Set whether the expression being parsed is potentially evaluated (Sema::evaluated): the parser
-/// sets it while it parses an initializer.
+/// sets it while it parses an initializer, sema itself for the body of a function.
 ///
 /// \param s The state (must not be NULL).
 /// \param evaluated Whether it is.

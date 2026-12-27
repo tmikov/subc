@@ -54,6 +54,8 @@ void Parser_init(Parser *p, TokenStream *ts, Sema *sema) {
   GrowableBuffer_init(&p->offsetofParts_, 4 * sizeof(OffsetOfDesignator));
   GrowableBuffer_init(&p->initItems_, 16 * sizeof(InitItem));
   GrowableBuffer_init(&p->initDesigs_, 4 * sizeof(InitDesig));
+  GrowableBuffer_init(&p->pendingStmts_, 256);
+  GrowableBuffer_init(&p->stmtItems_, 256);
   FixedSizePool_init(&p->frames_, Parser_frameSize(), 16);
   BumpAlloc_init(&p->declArena_, 16384, 262144, 16384);
 }
@@ -75,6 +77,8 @@ void Parser_done(Parser *p) {
   GrowableBuffer_done(&p->offsetofParts_);
   GrowableBuffer_done(&p->initItems_);
   GrowableBuffer_done(&p->initDesigs_);
+  GrowableBuffer_done(&p->pendingStmts_);
+  GrowableBuffer_done(&p->stmtItems_);
   FixedSizePool_done(&p->frames_);
   BumpAlloc_done(&p->declArena_);
 }
@@ -82,6 +86,15 @@ void Parser_done(Parser *p) {
 void Parser_setTokenObserver(Parser *p, ParserTokenObserver observer, void *context) {
   p->observer_ = observer;
   p->observerContext_ = context;
+}
+
+void Parser_setParseBodies(Parser *p, bool parse) {
+  p->parseBodies_ = parse;
+}
+
+void Parser_setBodyObserver(Parser *p, ParserBodyObserver observer, void *context) {
+  p->bodyObserver_ = observer;
+  p->bodyObserverContext_ = context;
 }
 
 bool Parser_atEnd(Parser *p) {
@@ -265,6 +278,13 @@ BracketEnd Parser_endBracket(Parser *p, const ParserBracket *br) {
     return BRACKET_CLOSED;
   if (p->cutOff_)
     return BRACKET_LEFT_OPEN;
+  if (p->sema_->function && Parser_kind(p) == TOK_SEMI && Parser_peekNext(p)->kind == br->close) {
+    SourceMgr_reportError(
+        p->sm_, Parser_tokLoc(p), "unexpected ';' before %s", quotedBracket(br->close));
+    Parser_consume(p);
+    Parser_consume(p);
+    return BRACKET_CLOSED_AFTER_SEMI;
+  }
   Parser_errorExpected(p, quotedBracket(br->close));
   SourceMgr_reportNote(p->sm_, br->openLoc, "to match this %s", quotedBracket(br->open));
   int kind = Parser_kind(p);
@@ -278,6 +298,8 @@ BracketEnd Parser_endBracket(Parser *p, const ParserBracket *br) {
 }
 
 void Parser_abandonBracket(Parser *p, const ParserBracket *br) {
+  if (p->sema_->function)
+    return;
   if (!p->cutOff_ && TokenStream_depth(p->ts_, (TokenKind)br->open) >= br->depth)
     TokenStream_setDepth(p->ts_, (TokenKind)br->open, br->depth - 1);
 }
@@ -422,22 +444,23 @@ static void skipMalformedDecl(Parser *p) {
   }
 }
 
-/// Give the parentheses and the square brackets the depths they had before a skipped body, whose
-/// own may be left open (see Parser_skipFunctionBody()).
-///
-/// \param p The parser.
-/// \param parens The depth of the parentheses before the body.
-/// \param squares The depth of the square brackets before the body.
-static void restoreDepths(Parser *p, int parens, int squares) {
+BracketDepths Parser_bracketDepths(Parser *p) {
+  return (BracketDepths){
+      TokenStream_depth(p->ts_, TOK_LPAREN),
+      TokenStream_depth(p->ts_, TOK_LBRACKET),
+      TokenStream_depth(p->ts_, TOK_LBRACE)};
+}
+
+void Parser_restoreDepths(Parser *p, BracketDepths depths) {
   if (p->cutOff_)
     return;
-  TokenStream_setDepth(p->ts_, TOK_LPAREN, parens);
-  TokenStream_setDepth(p->ts_, TOK_LBRACKET, squares);
+  TokenStream_setDepth(p->ts_, TOK_LPAREN, depths.parens);
+  TokenStream_setDepth(p->ts_, TOK_LBRACKET, depths.squares);
+  TokenStream_setDepth(p->ts_, TOK_LBRACE, depths.braces);
 }
 
 void Parser_skipFunctionBody(Parser *p) {
-  int parens = TokenStream_depth(p->ts_, TOK_LPAREN);
-  int squares = TokenStream_depth(p->ts_, TOK_LBRACKET);
+  BracketDepths outer = Parser_bracketDepths(p);
   ParserBracket body;
   if (!Parser_openBracket(p, &body))
     return;
@@ -446,14 +469,14 @@ void Parser_skipFunctionBody(Parser *p) {
     case TOK_RBRACE:
       if (TokenStream_depth(p->ts_, TOK_LBRACE) == body.depth) {
         Parser_consume(p);
-        restoreDepths(p, parens, squares);
+        Parser_restoreDepths(p, outer);
         return;
       }
       Parser_consume(p);
       continue;
     case TOK_EOF:
       Parser_closeBracket(p, &body);
-      restoreDepths(p, parens, squares);
+      Parser_restoreDepths(p, outer);
       return;
     case CTOK_PRAGMA_PACK:
       Parser_applyPragma(p);

@@ -42,8 +42,7 @@ bool Sema_checkUnevaluatedOperand(Sema *s, const Expr *e) {
 // Identifiers
 
 /// Declare implicitly a function called without a declaration, as Clang does: `int ()`,
-/// external, made visible at file scope (from inside a prototype scope it is not made
-/// visible).
+/// external, made visible in the current scope (but in a prototype scope it is not made visible).
 ///
 /// \param s The state.
 /// \param id Its name.
@@ -55,7 +54,8 @@ static Decl *declareImplicitFunction(Sema *s, Ident *id, SMRange range) {
   d->storage = SC_EXTERN;
   d->linkage = LINKAGE_EXTERNAL;
   d->implicit = true;
-  if (Scope_currentKind(&s->scopes) == SCOPE_FILE) {
+  ScopeKind scope = Scope_currentKind(&s->scopes);
+  if (scope == SCOPE_FILE || scope == SCOPE_BLOCK) {
     Scope_declare(&s->scopes, d, NS_ORDINARY);
     Decl_defs(d)->latest = d;
   }

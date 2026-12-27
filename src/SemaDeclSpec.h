@@ -380,6 +380,13 @@ typedef struct DeclChunk {
       bool identList;
       /// The first identifier of an identifier list.
       SMLoc identLoc;
+      /// What the scope of the parameters made visible, in order: those with a name, and the tags
+      /// and enumeration constants declared among them. In the arena of expressions, for the body
+      /// of a definition (see Sema_enterBodyScope()); NULL if there is nothing, or no body is
+      /// parsed.
+      Decl **visible;
+      /// The number of \c visible.
+      size_t visibleCount;
     } function;
   } u;
 } DeclChunk;

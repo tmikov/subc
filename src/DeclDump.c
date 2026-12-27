@@ -101,16 +101,12 @@ static void appendAsmLabel(Dump *d, StringRef label) {
   StringBuffer_pushBack(d->out_, '"');
 }
 
-/// Append the line and the column of the name of \p decl, as Clang counts them in a diagnostic.
-///
-/// \param d The dump.
-/// \param decl A declaration written in the source.
-static void appendPlace(Dump *d, const Decl *decl) {
-  SMLoc loc = SourceMgr_getFileLoc(d->s_->sm, decl->nameRange.start);
+void Dump_appendPlace(const SourceMgr *sm, SMLoc loc, StringBuffer *out) {
+  loc = SourceMgr_getFileLoc(sm, loc);
   SourceBufferLineInfo info;
-  if (SourceMgr_getLineInfo(d->s_->sm, loc, &info))
+  if (SourceMgr_getLineInfo(sm, loc, &info))
     StringBuffer_appendSprintf(
-        d->out_, " %zu:%zu", info.logicalLineNo, (size_t)(loc - info.lineContents.data) + 1);
+        out, " %zu:%zu", info.logicalLineNo, (size_t)(loc - info.lineContents.data) + 1);
 }
 
 /// \param decl A file-scope declaration.
@@ -195,7 +191,7 @@ static void dumpDecl(Dump *d, const Decl *decl) {
     StringBuffer_appendSprintf(out, " aligned=%u", aligned);
   if (Decl_extra(decl)->asmLabel.data)
     appendAsmLabel(d, Decl_extra(decl)->asmLabel);
-  appendPlace(d, decl);
+  Dump_appendPlace(d->s_->sm, decl->nameRange.start, out);
   appendLayout(d, decl);
   if (decl->kind == DECL_ENUM_CONST)
     appendValue(d, decl);
@@ -222,6 +218,11 @@ static void dumpDecl(Dump *d, const Decl *decl) {
         Dump_appendType(d, FunctionType_paramAsWritten(decl->type, i));
         StringBuffer_pushBack(out, '\n');
       }
+    }
+    if (d->bodies_) {
+      const char *body = BodyDump_find(d->bodies_, decl);
+      if (body)
+        StringBuffer_append(out, body);
     }
     break;
   case DECL_TAG:
@@ -275,10 +276,11 @@ static void noteShownElsewhere(Dump *d, size_t count) {
   }
 }
 
-void DeclDump_print(Sema *s, StringBuffer *out) {
+void DeclDump_print(Sema *s, BodyDump *bodies, StringBuffer *out) {
   Dump d;
   d.s_ = s;
   d.out_ = out;
+  d.bodies_ = bodies;
   UintptrVoidTable_initWithCapacity(&d.numbers_, 8);
   d.numberCount_ = 0;
   UintptrVoidTable_initWithCapacity(&d.previous_, 8);

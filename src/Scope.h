@@ -93,6 +93,14 @@ ScopeKind Scope_currentKind(const Scopes *scopes);
 /// \param ns The name space of its name.
 void Scope_declare(Scopes *scopes, Decl *d, NameSpace ns);
 
+/// Make \p d visible in the current scope again, as Scope_declare() does, in the name space it was
+/// visible in before its scope was closed: a parameter of a definition, or a tag or an enumeration
+/// constant declared among them, in the scope of its body (C11 6.2.1p4).
+///
+/// \param scopes The stack, with a scope open (must not be NULL).
+/// \param d A declaration that a closed scope made visible (must not be NULL).
+void Scope_declareAgain(Scopes *scopes, Decl *d);
+
 /// Record \p d among the declarations of the file scope without making its name visible: an
 /// unnamed declaration (`_Static_assert`), or a conflicting redeclaration that lookup must not
 /// find. In another scope nothing is recorded: only the file scope keeps its declarations.

@@ -180,4 +180,11 @@ void ParserFixture_checkStackPerLevel(
     bool unit,
     unsigned levels);
 
+/// ParserFixture_checkStackPerLevel() of a translation unit whose function bodies are parsed.
+///
+/// \param what The recursion, for the messages.
+/// \param src The source.
+/// \param levels The number of levels of recursion at the limit.
+void ParserFixture_checkBodyStackPerLevel(const char *what, const char *src, unsigned levels);
+
 #endif // PARSERFIXTURE_H

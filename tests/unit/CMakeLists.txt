@@ -100,6 +100,8 @@ add_executable(all_tests
     test_parse_expr_warn.c
     test_parse_expr_forms.c
     test_parse_atomic.c
+    test_parse_stmt.c
+    test_stmt.c
     test_sema_const.c
     test_type_size.c
     test_type_size_limit.c
@@ -118,6 +120,10 @@ add_executable(all_tests
 )
 # The template tests call the templates' placeholder functions directly.
 target_link_libraries(all_tests incsearch c99core template_check)
+# test_parse_stmt.c parses on a thread with a small stack.
+set(THREADS_PREFER_PTHREAD_FLAG ON)
+find_package(Threads REQUIRED)
+target_link_libraries(all_tests Threads::Threads)
 # test_parsehostfloat.c changes the floating-point environment; GCC needs this instead of
 # "#pragma STDC FENV_ACCESS ON", which it does not implement.
 if(CMAKE_C_COMPILER_ID STREQUAL "GNU")
@@ -177,6 +183,8 @@ add_test(NAME parse_expr COMMAND all_tests parse_expr)
 add_test(NAME parse_expr_warn COMMAND all_tests parse_expr_warn)
 add_test(NAME parse_expr_forms COMMAND all_tests parse_expr_forms)
 add_test(NAME parse_atomic COMMAND all_tests parse_atomic)
+add_test(NAME stmt COMMAND all_tests stmt)
+add_test(NAME parse_stmt COMMAND all_tests parse_stmt)
 add_test(NAME sema_const COMMAND all_tests sema_const)
 add_test(NAME type_arith COMMAND all_tests type_arith)
 add_test(NAME int128 COMMAND all_tests int128)

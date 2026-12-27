@@ -99,6 +99,7 @@ add_library(c99core STATIC
     SemaOverload.c
     SemaEnum.c
     SemaStaticAssert.c
+    SemaStmt.c
     SemaTag.c
     SemaQual.c
     SemaRecovery.c
@@ -107,6 +108,8 @@ add_library(c99core STATIC
     SemaTypo.c
     SemaType.c
     Expr.c
+    Stmt.c
+    StmtDump.c
     ExprPrint.c
     Init.c
     InitDump.c
@@ -119,6 +122,7 @@ add_library(c99core STATIC
     ParseExpr.c
     ParseInit.c
     ParsePostfix.c
+    ParseStmt.c
     ParseTag.c
 
 )

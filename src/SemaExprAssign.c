@@ -376,10 +376,12 @@ static bool diagnoseAssignment(
     break;
   }
   bool incompatible = result == ASSIGN_INCOMPATIBLE;
-  // An argument is named first, an assigned or initialized object first.
+  // The value is named first when it is passed or returned, the object when one is assigned or
+  // initialized.
   bool passing = site->context == ASSIGN_PASSING;
-  QualType first = passing ? src : dst, second = passing ? dst : src;
-  bool firstOverloaded = passing && overloaded, secondOverloaded = !passing && overloaded;
+  bool sourceFirst = passing || site->context == ASSIGN_RETURNING;
+  QualType first = sourceFirst ? src : dst, second = sourceFirst ? dst : src;
+  bool firstOverloaded = sourceFirst && overloaded, secondOverloaded = !sourceFirst && overloaded;
   StringBuffer msg;
   StringBuffer_init(&msg);
   StringBuffer_append(&msg, prefix);
@@ -402,6 +404,14 @@ static bool diagnoseAssignment(
         &msg,
         incompatible ? " with an expression of incompatible type "
                      : " with an expression of type ");
+    break;
+  case ASSIGN_RETURNING:
+    StringBuffer_append(&msg, "returning ");
+    appendType(&msg, first, firstOverloaded);
+    StringBuffer_append(
+        &msg,
+        incompatible ? " from a function with incompatible result type "
+                     : " from a function with result type ");
     break;
   }
   appendType(&msg, second, secondOverloaded);

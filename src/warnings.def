@@ -274,6 +274,10 @@ WARNING_KIND(WARN_NOT_COMPOUND_ASSIGN, WARNING)
 WARNING_KIND(WARN_GNU_POINTER_ARITH, EXTENSION)
 /// `ISO C forbids taking the address of an expression of type 'void'`.
 WARNING_KIND(WARN_ADDRESS_OF_VOID, EXTENSION)
+/// `non-void function 'f' should return a value`, `void function 'f' should not return a value`.
+WARNING_KIND(WARN_RETURN_MISMATCH, DEFAULT_ERROR)
+/// `void function 'f' should not return void expression`.
+WARNING_KIND(WARN_RETURN_VOID_EXPRESSION, EXTENSION)
 /// `ISO C does not allow indirection on operand of type 'T'` (Clang's -Wvoid-ptr-dereference).
 WARNING_KIND(WARN_VOID_PTR_DEREFERENCE, EXT_WARN)
 /// `adding 'int' to a string does not append to the string`.

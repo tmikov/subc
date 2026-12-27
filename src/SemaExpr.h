@@ -334,9 +334,9 @@ Expr *Sema_actOnOffsetOf(
     unsigned count,
     SMLoc end);
 
-/// Report a GNU statement expression at file scope, as Clang does: the extension `use of GNU
+/// Report a GNU statement expression, at file scope as Clang does: the extension `use of GNU
 /// statement expression extension` at the `{`, then the error `statement expression not allowed
-/// at file scope` at the `(`.
+/// at file scope` at the `(`; in a function body that it is not supported yet.
 ///
 /// \param s The state (must not be NULL).
 /// \param lparenLoc The `(`.

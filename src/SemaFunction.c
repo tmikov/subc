@@ -1,10 +1,14 @@
 /// \file SemaFunction.c
 /// The checks of the declarations of functions that sema makes in SemaDecl.c: Clang 18's of `main`
-/// (its CheckMain()) and of the parameters of a function definition (CheckParmsForFunctionDef()).
+/// (its CheckMain()) and of the parameters of a function definition (CheckParmsForFunctionDef());
+/// and the start and the end of a function's body.
 
 #include "SemaFunction.h"
 
+#include "SemaStmt.h"
 #include "SemaTag.h"
+
+#include <assert.h>
 
 /// \param t The type of a parameter of `main` after the first.
 /// \return whether it is what Clang's CheckMain() takes there: `char **` with any qualifiers at
@@ -134,4 +138,34 @@ void Sema_checkDefinitionParams(Sema *s, const DeclChunk *fn) {
           s->sm, p->nameRange.start, "variable length array must be bound in function definition");
     }
   }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Bodies
+
+void Sema_enterBodyScope(Sema *s, const DeclChunk *fn) {
+  Sema_pushScope(s, SCOPE_BLOCK);
+  for (size_t i = 0; i < fn->u.function.visibleCount; ++i)
+    Scope_declareAgain(&s->scopes, fn->u.function.visible[i]);
+}
+
+void Sema_startFunctionBody(Sema *s, FunctionState *f, Decl *fn) {
+  assert(!s->function && "no function is defined in another");
+  assert(fn->kind == DECL_FUNCTION && "a function has a body");
+  f->fn = fn;
+  f->resultType = (QualType){NULL, 0};
+  if (QualType_kind(fn->type) == TY_FUNCTION)
+    f->resultType = FunctionType_returnAsWritten(fn->type);
+  f->hasError = false;
+  s->function = f;
+  Sema_setEvaluated(s, true);
+}
+
+void Sema_finishFunctionBody(Sema *s, Stmt *body) {
+  FunctionState *f = s->function;
+  assert(f && "a body was started");
+  f->hasError = !body || body->hasError;
+  f->fn->u.function.body = body;
+  Sema_setEvaluated(s, false);
+  s->function = NULL;
 }

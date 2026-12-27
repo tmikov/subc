@@ -43,6 +43,7 @@ void Sema_init(
   PragmaPack_init(&s->pack, TypeTable_target(types));
   s->unevaluated = 0;
   s->evaluated = false;
+  s->function = NULL;
   s->initOwner = NULL;
   s->deferTypos_ = 0;
   s->openUndeclared_ = 0;
@@ -91,7 +92,7 @@ bool Sema_isBetweenDeclarations(const Sema *s) {
       !t->names_.used && !t->enumConsts_.used && !t->children_.used && !s->evalFrames_.used &&
       !s->evalResults_.used && !s->evalOverflows_.used && !s->openUndeclared_ && !s->deferTypos_ &&
       !s->deferredTypos_.used && !s->initOwner && !s->unevaluated && !s->evaluated &&
-      !DiagRecorder_isOpen(&s->recorder);
+      !s->function && !DiagRecorder_isOpen(&s->recorder);
 }
 
 // ---------------------------------------------------------------------------------------------

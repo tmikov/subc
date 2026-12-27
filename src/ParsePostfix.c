@@ -1,6 +1,6 @@
 /// \file ParsePostfix.c
 /// The parser of primary and postfix expressions (C11 6.5.1, 6.5.2): literals, identifiers,
-/// parenthesized expressions, GNU statement expressions (reported at file scope), string
+/// parenthesized expressions, GNU statement expressions (reported), string
 /// literals, `_Generic`, the builtins that are keywords (`__builtin_offsetof`,
 /// `__builtin_va_arg`, `__builtin_types_compatible_p`, `__builtin_choose_expr`), the predefined
 /// identifiers (`__func__`), then the postfix
@@ -347,7 +347,8 @@ static COMPILER_NEVER_INLINE Expr *parseTypesCompatible(Parser *p) {
       types[count] = t;
     ++count;
   } while (Parser_tryConsume(p, TOK_COMMA));
-  if (!Parser_closeBracket(p, &br))
+  BracketEnd end = Parser_endBracket(p, &br);
+  if (end != BRACKET_CLOSED && end != BRACKET_CLOSED_AFTER_SEMI)
     return NULL;
   if (count != 2) {
     SourceMgr_reportError(

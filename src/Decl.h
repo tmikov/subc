@@ -304,6 +304,10 @@ typedef struct Decl {
       /// Whether this declaration has a parameter type list. Its type may still have a
       /// prototype without it, from an earlier declaration (see Sema_declare()).
       bool hasPrototype;
+      /// The body (STMT_COMPOUND), in the arena of expressions, which the parser resets after each
+      /// external declaration: there only while the observer of bodies is told of the function (see
+      /// Parser_setBodyObserver()), NULL at any other time.
+      struct Stmt *body;
     } function;
     /// DECL_PARAM.
     struct {

@@ -820,7 +820,11 @@ done:
 void Sema_reportStatementExpression(Sema *s, SMLoc lparenLoc, SMLoc lbraceLoc) {
   SourceMgr_reportWarning(
       s->sm, lbraceLoc, WARN_GNU_STATEMENT_EXPRESSION, "use of GNU statement expression extension");
-  SourceMgr_reportError(s->sm, lparenLoc, "statement expression not allowed at file scope");
+  SourceMgr_reportError(
+      s->sm,
+      lparenLoc,
+      s->function ? "statement expressions are not supported yet"
+                  : "statement expression not allowed at file scope");
 }
 
 // ---------------------------------------------------------------------------------------------

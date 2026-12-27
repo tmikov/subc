@@ -237,6 +237,23 @@ static Decl *parseParameter(Parser *p, AttrList *firstAttrs) {
   return param;
 }
 
+/// Keep what the scope of the parameters of a function derivation made visible, before it closes,
+/// for the body of a definition (see DeclChunk::u.function.visible).
+///
+/// \param p The parser.
+/// \param first The number of declarations visible when the scope was opened.
+/// \param c The derivation.
+static COMPILER_NEVER_INLINE void keepVisible(Parser *p, size_t first, DeclChunk *c) {
+  const Scopes *scopes = &p->sema_->scopes;
+  size_t count = Scope_visibleCount(scopes) - first;
+  if (!count)
+    return;
+  c->u.function.visible = BumpAlloc_alloc(p->sema_->cur, count * sizeof(Decl *));
+  c->u.function.visibleCount = count;
+  for (size_t i = 0; i < count; ++i)
+    c->u.function.visible[i] = Scope_visible(scopes, first + i);
+}
+
 /// Parse the parentheses of a function derivation (C11 6.7.6.3), whose `(` is consumed: nothing,
 /// an identifier list, or a parameter type list, declared in a prototype scope of their own. The
 /// derivation has a prototype when it has a parameter or `...`; `...` right after a parameter
@@ -255,6 +272,7 @@ static void parseFunctionParams(Parser *p, ParserBracket *br, AttrList *firstAtt
   c.loc = br->openLoc;
   size_t base = ParserStack_count(&p->params_, sizeof(Decl *));
   Sema_pushScope(p->sema_, SCOPE_PROTOTYPE);
+  size_t firstVisible = Scope_visibleCount(&p->sema_->scopes);
   ++p->prototypeDepth_;
   bool inRecord = p->inRecord_;
   p->inRecord_ = false;
@@ -295,6 +313,8 @@ static void parseFunctionParams(Parser *p, ParserBracket *br, AttrList *firstAtt
   Parser_closeBracket(p, br);
   p->inRecord_ = inRecord;
   --p->prototypeDepth_;
+  if (p->parseBodies_)
+    keepVisible(p, firstVisible, &c);
   Sema_popScope(p->sema_);
   size_t count = ParserStack_count(&p->params_, sizeof(Decl *)) - base;
   if (count) {

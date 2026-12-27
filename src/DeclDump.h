@@ -65,13 +65,37 @@
 /// `.a...e as in #K`, `[i...j] as in #K`. Every other subobject has its own line. So a list that
 /// differs from an earlier one in a few places costs a few lines, not one for each subobject.
 ///
+/// The body of a function, if it was parsed (see Parser_setParseBodies()), is under its parameters:
+/// a line for each statement, those in it indented under it, ending in `error` if something in it
+/// was lost to an error (Stmt::hasError):
+///
+///     compound
+///     null
+///     expr <expr>
+///     if <expr>              its statement under it, then `else` and the other one
+///     while <expr>
+///     do                     its body under it, then the line `while <expr>`
+///     for                    under it `init <expr>`, `cond <expr>`, `step <expr>`, those that are
+///                            there, and its body
+///     break -> <loop> <line>:<col>
+///     continue -> <loop> <line>:<col>
+///     return [<expr>]
+///
+/// `<expr>` is the expression as written and its type, then the implicit conversions of the whole
+/// of it, the innermost first, each with Clang's name for it and the type it gives: `c 'char'
+/// <LValueToRValue 'char'> <IntegralCast 'int'>`. One whose type is not known because of an error
+/// is
+/// `<recovery-expr>(c) unchecked`. `null` is also what stands for a statement an error left nothing
+/// of, which has `error` then. `<loop>` is `while`, `do` or `for`, and its place.
 #include "Sema.h"
+#include "StmtDump.h"
 #include "StringBuffer.h"
 
 /// Append the dump of the translation unit \p s has parsed to \p out.
 ///
 /// \param s The state, after Sema_actOnEndOfTranslationUnit() (must not be NULL).
+/// \param bodies The bodies of its functions, or NULL to leave them out.
 /// \param out Receives the text (initialized, must not be NULL).
-void DeclDump_print(Sema *s, StringBuffer *out);
+void DeclDump_print(Sema *s, BodyDump *bodies, StringBuffer *out);
 
 #endif // DECLDUMP_H

@@ -1,6 +1,7 @@
 /// \file ParseExternal.c
-/// The parser of external declarations (C11 6.9) at file scope: function definitions, whose bodies
-/// are skipped, `_Static_assert`, and the translation unit. Declarations are in ParseDeclaration.c.
+/// The parser of external declarations (C11 6.9) at file scope: function definitions,
+/// `_Static_assert`, and the translation unit. Declarations are in ParseDeclaration.c, function
+/// bodies in ParseStmt.c.
 
 #include "ParserInternal.h"
 
@@ -40,8 +41,12 @@ void Parser_parseFunctionDefinition(Parser *p, const DeclSpec *ds, Declarator *d
   }
   warnAttributesOnDefinition(p, d);
   SMLoc bodyLoc = Parser_tokLoc(p);
-  Sema_actOnDeclarator(p->sema_, ds, d, DEF_FULL, bodyLoc);
-  if (Parser_kind(p) == TOK_LBRACE)
+  Decl *decl = Sema_actOnDeclarator(p->sema_, ds, d, DEF_FULL, bodyLoc);
+  if (Parser_kind(p) != TOK_LBRACE)
+    return;
+  if (p->parseBodies_ && !fn->u.function.identList)
+    Parser_parseFunctionBody(p, decl, fn);
+  else
     Parser_skipFunctionBody(p);
 }
 
@@ -313,8 +318,8 @@ static void parseExternalDeclaration(Parser *p) {
     SourceMgr_popExtensionsSilenced(p->sm_);
 }
 
-/// Give back the expressions of an external declaration that nothing keeps: what is read later is
-/// in the compilation's arena (see Sema_setArena()).
+/// Give back the statements and the expressions of an external declaration that nothing keeps: what
+/// is read later is in the compilation's arena (see Sema_setArena()).
 ///
 /// \param p The parser, after the declaration.
 static void resetDeclArena(Parser *p) {
@@ -324,6 +329,8 @@ static void resetDeclArena(Parser *p) {
   assert(!p->chunks_.used && !p->operands_.used && !p->prefixes_.used && "nor in the parser");
   assert(!p->callArgs_.used && !p->genericAssocs_.used && !p->offsetofParts_.used && "nor a call");
   assert(!p->initItems_.used && !p->initDesigs_.used && "nor an initializer");
+  assert(!p->pendingStmts_.used && !p->stmtItems_.used && "nor a statement");
+  assert(!p->stmtContext_.breakTarget && !p->stmtContext_.continueTarget && "nor a loop");
   BumpAlloc_reset(&p->declArena_);
 }
 

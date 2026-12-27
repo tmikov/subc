@@ -195,11 +195,12 @@ typedef struct ParserBracket {
 /// \return false if the parse was cut off.
 bool Parser_openBracket(Parser *p, ParserBracket *br);
 
-/// Consume the closer of \p br. If it is not the current token: Clang's `expected ')'` (or
+/// Consume the closer of \p br. In a function body, a `;` right before the closer is Clang's
+/// `unexpected ';' before ')'`, consumed with it, as if it was not there; at file scope it is not
+/// (Clang does there too). If the closer is not the current token: Clang's `expected ')'` (or
 /// `']'`, `'}'`) with the note `to match this '('` at the opener; then, unless the current token
 /// is a closer of any kind, skip to the closer, stopping at a `;`, and consume it if it is found.
-/// A bracket that stays open is given up: the depth of its kind goes back to what it was before
-/// the opener.
+/// A bracket that stays open is given up (see Parser_abandonBracket()).
 ///
 /// \param p The parser.
 /// \param br The bracket.
@@ -210,14 +211,16 @@ bool Parser_closeBracket(Parser *p, const ParserBracket *br);
 typedef enum BracketEnd {
   /// The closer, the current token.
   BRACKET_CLOSED,
+  /// The closer, after a `;` reported as unexpected before it.
+  BRACKET_CLOSED_AFTER_SEMI,
   /// The closer, after tokens that were skipped to it.
   BRACKET_CLOSED_LATER,
   /// No closer: the bracket is given up.
   BRACKET_LEFT_OPEN,
 } BracketEnd;
 
-/// Parser_closeBracket() for a caller that needs to know whether the closer was found by the
-/// skipping.
+/// Parser_closeBracket() for a caller that needs to know where the closer was if it was not the
+/// current token.
 ///
 /// \param p The parser.
 /// \param br The bracket.
@@ -230,8 +233,10 @@ BracketEnd Parser_endBracket(Parser *p, const ParserBracket *br);
 /// \param loc Where the end of the file is said to be: where the fatal error is.
 void Parser_cutOff(Parser *p, SMLoc loc);
 
-/// Give up \p br after an error, if it is still open: the depth of its kind goes back to what
-/// it was before the opener, so that brackets never closed do not count against the limit.
+/// Give up \p br after an error, if it is still open: at file scope the depth of its kind goes back
+/// to what it was before the opener, so that brackets never closed do not count against the limit.
+/// In a function body it stays open to the end of the statement, as in Clang: skipping stops at its
+/// closer (see Parser_skipUntil()), and it counts.
 ///
 /// \param p The parser.
 /// \param br The bracket.
@@ -280,6 +285,27 @@ void Parser_skipMalformedDecl(Parser *p);
 ///
 /// \param p The parser.
 void Parser_skipFunctionBody(Parser *p);
+
+/// How many brackets of each kind are open.
+typedef struct BracketDepths {
+  /// The parentheses.
+  int parens;
+  /// The square brackets.
+  int squares;
+  /// The braces.
+  int braces;
+} BracketDepths;
+
+/// \param p The parser.
+/// \return how many brackets are open.
+BracketDepths Parser_bracketDepths(Parser *p);
+
+/// Forget the brackets that a statement, or a function body that is skipped, left open. Nothing
+/// happens after a cut-off.
+///
+/// \param p The parser.
+/// \param depths How many were open before it.
+void Parser_restoreDepths(Parser *p, BracketDepths depths);
 
 // ---------------------------------------------------------------------------------------------
 // Declarations (ParseDecl.c, ParseDeclarator.c, ParseDeclaration.c, ParseExternal.c)
@@ -357,9 +383,10 @@ void Parser_parseDeclaration(Parser *p, AttrList *leading, SMRange leadingRange)
 /// Parse the rest of a function definition, the current token being the `{` of its body or,
 /// after an identifier list, the start of its declaration list: warn about the attributes after
 /// its declarator (Clang's `GCC does not allow 'x' attribute in this position on a function
-/// definition`, for those GCC knows), declare it as a definition and skip the body. A definition
-/// with an identifier list (a K&R definition) is reported once as not supported yet; its
-/// declaration list is skipped with the body, and the function is invalid.
+/// definition`, for those GCC knows), declare it as a definition and parse the body, or skip it
+/// (see Parser_setParseBodies()). A definition with an identifier list (a K&R definition) is
+/// reported once as not supported yet; its declaration list is skipped with the body, and the
+/// function is invalid.
 ///
 /// \param p The parser.
 /// \param ds The specifiers.
@@ -599,7 +626,7 @@ Expr *Parser_parseCompoundLiteral(Parser *p, QualType type, SMLoc lparen);
 Expr *Parser_parsePostfixExpression(Parser *p);
 
 /// Parse a parenthesized expression, the current token being its `(`; a `{` after it is a GNU
-/// statement expression, reported as Clang reports it at file scope and skipped to the `)`.
+/// statement expression, reported (see Sema_reportStatementExpression()) and skipped to the `)`.
 ///
 /// \param p The parser.
 /// \return the expression, EXPR_PAREN but for one without its `)`, which is as Clang has it the
@@ -630,5 +657,20 @@ Expr *Parser_parsePostfixOperators(Parser *p, Expr *e, UndeclaredMark open);
 /// \param typeOk Whether the cast makes something of the operand: its type is not invalid.
 /// \return the expression, or NULL if nothing is left of it, or the cast makes nothing of it.
 Expr *Parser_parseCastOperand(Parser *p, bool typeOk);
+
+// ---------------------------------------------------------------------------------------------
+// Statements (ParseStmt.c)
+
+/// Parse the body of a function definition, the current token being its `{`, in a scope of its own
+/// with the parameters, and tell the observer of bodies. The body has gone from the declaration
+/// when this returns.
+///
+/// Declarations, labels, `switch`, `goto`, `asm` and attributes in it are each reported once as not
+/// supported yet, and skipped.
+///
+/// \param p The parser.
+/// \param fn The declaration of the definition, valid or not.
+/// \param params The function derivation of its declarator.
+void Parser_parseFunctionBody(Parser *p, Decl *fn, const DeclChunk *params);
 
 #endif // PARSERINTERNAL_H
