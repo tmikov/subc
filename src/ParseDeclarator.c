@@ -356,6 +356,7 @@ static void parseParenWithAttributes(Parser *p, Declarator *d) {
   const CToken *tok = Parser_tok(p);
   if (d->context == DECLARATOR_FILE || d->context == DECLARATOR_MEMBER ||
       (tok->kind != TOK_RPAREN && !Parser_isDeclarationSpecifier(p, tok))) {
+    d->grouped = true;
     parseDeclaratorLevel(p, d);
     Parser_closeBracket(p, &br);
     AttrList_appendList(&d->chunkAttrs, &attrs);
@@ -421,7 +422,8 @@ finishMisplacedBrackets(Parser *p, const Declarator *d, size_t start, size_t mid
 /// for an abstract one; then its array and function derivations. At file scope and in a member
 /// a declarator must have a name: anything else is Clang's `expected identifier or '('` (in a
 /// member `expected member name or ';' after declaration specifiers`), and the declarator is
-/// invalid.
+/// invalid. A type name has no name: in parentheses that group, one is Clang's `type-id cannot have
+/// a name`, and dropped; elsewhere the declarator ends before it.
 ///
 /// \param p The parser.
 /// \param d The declarator.
@@ -429,6 +431,9 @@ static void parseDirectDeclarator(Parser *p, Declarator *d) {
   const CToken *tok = Parser_tok(p);
   if (tok->kind == TOK_IDENT && d->context != DECLARATOR_TYPE_NAME) {
     d->ident = tok->u.ident;
+    d->nameRange = Parser_consume(p);
+  } else if (tok->kind == TOK_IDENT && d->grouped) {
+    SourceMgr_reportError(p->sm_, tok->range.start, "type-id cannot have a name");
     d->nameRange = Parser_consume(p);
   } else if (
       tok->kind == TOK_LPAREN && Parser_peekNext(p)->kind == CTOK_KEYWORD &&
@@ -444,6 +449,7 @@ static void parseDirectDeclarator(Parser *p, Declarator *d) {
       ParserBracket br;
       if (!Parser_openBracket(p, &br))
         return;
+      d->grouped = true;
       parseDeclaratorLevel(p, d);
       Parser_closeBracket(p, &br);
     } else {

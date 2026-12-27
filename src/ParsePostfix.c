@@ -690,7 +690,32 @@ static COMPILER_NEVER_INLINE Expr *parseIdentifier(Parser *p, bool *whole) {
   return e;
 }
 
-Expr *Parser_parsePostfixExpression(Parser *p) {
+/// \param kw A canonical keyword that starts no expression.
+/// \return whether Clang's parser knows it as a type specifier that would start one in C++, and
+///   reports it by itself.
+static bool startsCxxConversion(Keyword kw) {
+  switch (kw) {
+  case KW_void:
+  case KW_char:
+  case KW_short:
+  case KW_int:
+  case KW_long:
+  case KW___int128:
+  case KW_signed:
+  case KW_unsigned:
+  case KW__Float16:
+  case KW_float:
+  case KW_double:
+  case KW_auto:
+  case KW___typeof__:
+    return true;
+  default:
+    return false;
+  }
+}
+
+Expr *Parser_parsePostfixExpression(Parser *p, bool *none) {
+  *none = false;
   const CToken *tok = Parser_tok(p);
   UndeclaredMark open = Sema_openUndeclared(p->sema_);
   Expr *e;
@@ -741,12 +766,15 @@ Expr *Parser_parsePostfixExpression(Parser *p) {
         return NULL;
       break;
     default:
-      Parser_errorExpected(p, "expression");
+      if (startsCxxConversion(tok->u.ident->canonical))
+        Parser_errorExpected(p, "expression");
+      else
+        *none = true;
       return NULL;
     }
     break;
   default:
-    Parser_errorExpected(p, "expression");
+    *none = true;
     return NULL;
   }
   return isPostfixOperator(Parser_kind(p)) ? Parser_parsePostfixOperators(p, e, open) : e;

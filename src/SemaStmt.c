@@ -8,37 +8,10 @@
 
 #include <assert.h>
 
-/// Convert the value of an expression that nothing uses, as Clang's IgnoredValueConversions() does
-/// in C: a function designator decays, an lvalue is read (one of an incomplete enumeration type
-/// becomes `void`), its type must be complete; any other value stays as it is.
-///
-/// \param s The state.
-/// \param e The expression.
-/// \return its value, or NULL after an error that leaves none (a builtin function not called).
-static Expr *unusedValue(Sema *s, Expr *e) {
-  if (Expr_isUnchecked(e))
-    return e;
-  TypeKind kind = QualType_kind(e->type);
-  if (e->category != VALUE_LVALUE && kind != TY_FUNCTION && !Sema_overloadPlaceholder(e))
-    return e;
-  if (kind == TY_ENUM && !QualType_isComplete(e->type))
-    return Sema_implicitCast(s, e, Sema_builtinType(s, TY_VOID), CAST_TO_VOID);
-  Expr *value = Sema_defaultConversion(s, e);
-  if (value && QualType_kind(value->type) != TY_VOID && !QualType_isComplete(value->type)) {
-    Sema_errorIncomplete(
-        s,
-        Sema_exprLoc(value),
-        value->type,
-        "incomplete type %T where a complete type is required",
-        value->type);
-  }
-  return value;
-}
-
 Expr *Sema_finishFullExpr(Sema *s, UndeclaredMark open, Expr *e, SMLoc ctx) {
   Sema_closeUndeclared(s, open, NULL);
   if (e)
-    e = unusedValue(s, e);
+    e = Sema_unusedValue(s, e);
   if (!e)
     return NULL;
   Sema_checkCompletedExpr(s, e, ctx);
@@ -88,7 +61,7 @@ static Expr *valueForVoid(Sema *s, SMLoc loc, Expr *value) {
         name);
     return value;
   }
-  Expr *unused = unusedValue(s, value);
+  Expr *unused = Sema_unusedValue(s, value);
   Sema_warning(s, loc, WARN_RETURN_MISMATCH, "void function '%s' should not return a value", name);
   if (!unused)
     return Sema_recoveryOver(s, &value, 1);

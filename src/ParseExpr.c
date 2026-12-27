@@ -99,6 +99,8 @@ typedef struct PendingPrefix {
   Keyword spelling;
   /// The operator, the `(` of a cast, or the keyword.
   SMLoc loc;
+  /// The operator of PREFIX_UNARY, whole.
+  SMRange range;
   /// The type of PREFIX_CAST.
   QualType type;
   /// What the type name of PREFIX_CAST gave.
@@ -625,6 +627,28 @@ static COMPILER_NEVER_INLINE Expr *applyPrefixes(Parser *p, size_t base, Expr *e
   return e;
 }
 
+/// Report that no expression starts at the current token. After `++` or `--` Clang reports it at
+/// the operator, the first of several in a row, and puts it back: what then skips the rest begins
+/// with it.
+///
+/// \param p The parser.
+/// \param base The size of the stack of prefixes below those in front of the token, in bytes.
+static COMPILER_NEVER_INLINE void reportNoOperand(Parser *p, size_t base) {
+  GrowableBuffer *stack = &p->prefixes_;
+  const PendingPrefix *first = NULL;
+  while (stack->used > base) {
+    const PendingPrefix *pp = ParserStack_top(stack, sizeof(PendingPrefix));
+    if (pp->kind != PREFIX_UNARY || (pp->op != EXPR_OP_PRE_INC && pp->op != EXPR_OP_PRE_DEC))
+      break;
+    first = pp;
+    stack->used -= sizeof(PendingPrefix);
+  }
+  if (first) {
+    Parser_putBack(p, first->op == EXPR_OP_PRE_INC ? TOK_PLUSPLUS : TOK_MINUSMINUS, first->range);
+  }
+  Parser_errorExpected(p, "expression");
+}
+
 /// Parse an operand that starts with a `(`, the current token, and no type name after it.
 ///
 /// \param p The parser.
@@ -638,7 +662,8 @@ static Expr *parseParenOperand(Parser *p, size_t base) {
     if (before->kind == PREFIX_TRAIT)
       return parseTraitParenOperand(p);
   }
-  return Parser_parsePostfixExpression(p);
+  bool none;
+  return Parser_parsePostfixExpression(p, &none);
 }
 
 /// Parse a cast-expression (C11 6.5.4) or a unary-expression (6.5.3): the prefix operators and
@@ -657,8 +682,10 @@ static Expr *parseCastExpression(Parser *p) {
     const CToken *tok = Parser_tok(p);
     ExprOp op;
     if (unaryOp(tok->kind, &op)) {
-      SMLoc loc = Parser_consume(p).start;
-      pushPrefix(p, PREFIX_UNARY, loc)->op = op;
+      SMRange range = Parser_consume(p);
+      PendingPrefix *pp = pushPrefix(p, PREFIX_UNARY, range.start);
+      pp->op = op;
+      pp->range = range;
       continue;
     }
     if (tok->kind == TOK_LPAREN) {
@@ -684,7 +711,10 @@ static Expr *parseCastExpression(Parser *p) {
         break;
       }
     }
-    e = Parser_parsePostfixExpression(p);
+    bool none;
+    e = Parser_parsePostfixExpression(p, &none);
+    if (none)
+      reportNoOperand(p, base);
     break;
   }
   return p->prefixes_.used > base ? applyPrefixes(p, base, e) : e;

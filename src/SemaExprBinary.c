@@ -687,11 +687,15 @@ static Expr *checkedBinary(Sema *s, ExprOp op, SMLoc opLoc, Expr *lhs, Expr *rhs
   Sema_checkArrayAccess(s, lhs);
   Sema_checkArrayAccess(s, rhs);
   if (op == EXPR_OP_COMMA) {
-    lhs = Sema_defaultConversion(s, lhs);
+    lhs = Sema_unusedValue(s, lhs);
     rhs = Sema_defaultConversion(s, rhs);
     if (!lhs || !rhs)
       return NULL;
     Sema_warnUnusedLeft(s, lhs);
+    if (QualType_kind(rhs->type) != TY_VOID && !QualType_isComplete(rhs->type)) {
+      Sema_errorIncomplete(
+          s, opLoc, rhs->type, "incomplete type %T where a complete type is required", rhs->type);
+    }
     return makeBinary(s, op, opLoc, rhs->type, lhs, rhs);
   }
   if (ExprOp_isComparison(op)) {

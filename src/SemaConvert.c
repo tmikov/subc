@@ -424,6 +424,26 @@ warnPointerIntegerCast(Sema *s, SMLoc lparenLoc, const Expr *operand, QualType f
   }
 }
 
+Expr *Sema_unusedValue(Sema *s, Expr *e) {
+  if (Expr_isUnchecked(e))
+    return e;
+  TypeKind kind = QualType_kind(e->type);
+  if (e->category != VALUE_LVALUE && kind != TY_FUNCTION && !Sema_overloadPlaceholder(e))
+    return e;
+  if (kind == TY_ENUM && !QualType_isComplete(e->type))
+    return Sema_implicitCast(s, e, Sema_builtinType(s, TY_VOID), CAST_TO_VOID);
+  Expr *value = Sema_defaultConversion(s, e);
+  if (value && QualType_kind(value->type) != TY_VOID && !QualType_isComplete(value->type)) {
+    Sema_errorIncomplete(
+        s,
+        Sema_exprLoc(value),
+        value->type,
+        "incomplete type %T where a complete type is required",
+        value->type);
+  }
+  return value;
+}
+
 Expr *Sema_actOnCast(Sema *s, SMLoc lparenLoc, QualType type, Expr *operand) {
   if (!operand)
     return NULL;
@@ -446,7 +466,7 @@ Expr *Sema_actOnCast(Sema *s, SMLoc lparenLoc, QualType type, Expr *operand) {
     Sema_errorIncomplete(s, lparenLoc, to, "cast to incomplete type %T", type);
     return NULL;
   }
-  operand = Sema_defaultConversion(s, operand);
+  operand = k == TY_VOID ? Sema_unusedValue(s, operand) : Sema_defaultConversion(s, operand);
   if (!operand)
     return NULL;
   QualType from = operand->type;

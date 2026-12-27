@@ -346,6 +346,15 @@ Expr *Sema_implicitStore(Sema *s, Expr *e, QualType to, CastKind kind);
 /// \return the converted expression, or NULL (for NULL, or after the error).
 Expr *Sema_defaultConversion(Sema *s, Expr *e);
 
+/// Convert the value of an expression that nothing uses, as Clang's IgnoredValueConversions() does
+/// in C: a function designator decays, an lvalue is read (one of an incomplete enumeration type
+/// becomes `void`), its type must be complete; any other value stays as it is.
+///
+/// \param s The state.
+/// \param e The expression.
+/// \return its value, or NULL after an error that leaves none (a builtin function not called).
+Expr *Sema_unusedValue(Sema *s, Expr *e);
+
 /// The default conversions of Sema_defaultConversion(), then the integer promotions of an
 /// operand of integer type, a bit-field promoted as Clang promotes it (Clang's
 /// UsualUnaryConversions()).
@@ -594,8 +603,9 @@ void Sema_checkArrayAccess(Sema *s, const Expr *e);
 /// truth value (`address of 'g' will always evaluate to 'true'`, `address of function 'f' will
 /// always evaluate to 'true'` with the note `prefix with the address-of operator to silence this
 /// warning`) or compared with a null pointer (`comparison of address of 'g' equal to a null
-/// pointer is always false`). Not in a macro's replacement list, nor for a truth value without a
-/// value because of an error (see EXPR_FLAG_VALUE_UNKNOWN).
+/// pointer is always false`). Not in a macro's replacement list, nor in an argument of a macro if
+/// the context is in a replacement list, nor for a truth value without a value because of an error
+/// (see EXPR_FLAG_VALUE_UNKNOWN). The parentheses around a truth value are looked through.
 ///
 /// \param s The state.
 /// \param e The pointer.

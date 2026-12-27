@@ -432,6 +432,9 @@ typedef struct Declarator {
   bool isDefinition;
   /// Whether an initializer follows. Set by the parser.
   bool hasInitializer;
+  /// Whether parentheses that group a declarator were opened: in a type name, which has no name, an
+  /// identifier there is reported as one (`sizeof(int (x))`). Set by the parser.
+  bool grouped;
   /// The GNU attributes written after the declarator, and, for a declarator after a comma,
   /// before it: they belong to this declarator only. They are in the order written; Clang
   /// handles each `__attribute__` list (see Attr::batch) in turn, the last one first.

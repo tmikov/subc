@@ -150,6 +150,14 @@ bool Parser_tryConsume(Parser *p, int kind);
 /// \param range Where the identifier it replaces was written.
 void Parser_synthesizeKeyword(Parser *p, const char *name, SMRange range);
 
+/// Put a token already consumed before the current token, as the current token (Clang's
+/// UnconsumeToken()). The end of the last token stays where it is.
+///
+/// \param p The parser.
+/// \param kind Its kind: a punctuator that is no bracket.
+/// \param range Its range.
+void Parser_putBack(Parser *p, TokenKind kind, SMRange range);
+
 /// Parse a cast-expression (C11 6.5.4), the current token its first.
 ///
 /// \param p The parser.
@@ -195,11 +203,11 @@ typedef struct ParserBracket {
 /// \return false if the parse was cut off.
 bool Parser_openBracket(Parser *p, ParserBracket *br);
 
-/// Consume the closer of \p br. In a function body, a `;` right before the closer is Clang's
-/// `unexpected ';' before ')'`, consumed with it, as if it was not there; at file scope it is not
-/// (Clang does there too). If the closer is not the current token: Clang's `expected ')'` (or
-/// `']'`, `'}'`) with the note `to match this '('` at the opener; then, unless the current token
-/// is a closer of any kind, skip to the closer, stopping at a `;`, and consume it if it is found.
+/// Consume the closer of \p br. A `;` right before the closer is Clang's `unexpected ';' before
+/// ')'`, consumed with it; most callers go on as if it was not there. If the closer is not the
+/// current token: Clang's `expected ')'` (or `']'`, `'}'`) with the note `to match this '('` at the
+/// opener; then, unless the current token is a closer of any kind, skip to the closer, stopping at
+/// a `;`, and consume it if it is found.
 /// A bracket that stays open is given up (see Parser_abandonBracket()).
 ///
 /// \param p The parser.
@@ -616,14 +624,16 @@ Expr *Parser_parseCompoundLiteral(Parser *p, QualType type, SMLoc lparen);
 // Primary and postfix expressions (ParsePostfix.c)
 
 /// Parse a postfix-expression (C11 6.5.2): a primary expression (6.5.1) and its postfix
-/// operators. Where none can start, Clang's `expected expression`, and nothing is consumed; a
-/// typedef name is `unexpected type name 'T': expected expression` (nothing is said of an invalid
-/// one), and leaves a recovery expression. A block literal is reported and skipped (see
-/// Parser_blockLiteral()).
+/// operators. Where none can start, nothing is consumed nor reported, but for some type specifiers,
+/// Clang's `expected expression`; a typedef name is `unexpected type name 'T': expected expression`
+/// (nothing is said of an invalid one), and leaves a recovery expression. A block literal is
+/// reported and skipped (see Parser_blockLiteral()).
 ///
 /// \param p The parser.
+/// \param none Receives whether no expression starts at the current token, for the caller to
+///   report.
 /// \return the expression, or NULL if nothing is left of it.
-Expr *Parser_parsePostfixExpression(Parser *p);
+Expr *Parser_parsePostfixExpression(Parser *p, bool *none);
 
 /// Parse a parenthesized expression, the current token being its `(`; a `{` after it is a GNU
 /// statement expression, reported (see Sema_reportStatementExpression()) and skipped to the `)`.

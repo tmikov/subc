@@ -167,6 +167,16 @@ void Parser_synthesizeSemi(Parser *p) {
   p->synthesized_ = true;
 }
 
+void Parser_putBack(Parser *p, TokenKind kind, SMRange range) {
+  if (p->cutOff_)
+    return;
+  assert(!p->synthesized_ && "one token at most is before those of the stream");
+  p->synthSemi_ = *Parser_tok(p);
+  p->synthSemi_.kind = kind;
+  p->synthSemi_.range = range;
+  p->synthesized_ = true;
+}
+
 void Parser_synthesizeKeyword(Parser *p, const char *name, SMRange range) {
   if (p->cutOff_)
     return;
@@ -278,7 +288,7 @@ BracketEnd Parser_endBracket(Parser *p, const ParserBracket *br) {
     return BRACKET_CLOSED;
   if (p->cutOff_)
     return BRACKET_LEFT_OPEN;
-  if (p->sema_->function && Parser_kind(p) == TOK_SEMI && Parser_peekNext(p)->kind == br->close) {
+  if (Parser_kind(p) == TOK_SEMI && Parser_peekNext(p)->kind == br->close) {
     SourceMgr_reportError(
         p->sm_, Parser_tokLoc(p), "unexpected ';' before %s", quotedBracket(br->close));
     Parser_consume(p);

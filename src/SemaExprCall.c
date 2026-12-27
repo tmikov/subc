@@ -266,6 +266,8 @@ static Expr *checkedCall(
     callee->kind = EXPR_DECL_REF;
   }
   const Decl *noted = calleeDecl(callee);
+  // An array is called by its own type, not that of the pointer it decays to.
+  QualType array = QualType_kind(callee->type) == TY_ARRAY ? callee->type : (QualType){NULL, 0};
   named = Expr_ignoreParens(callee);
   const Decl *fn = named->kind == EXPR_DECL_REF && named->u.declRef.decl->kind == DECL_FUNCTION
       ? named->u.declRef.decl
@@ -283,7 +285,11 @@ static Expr *checkedCall(
   bool block = QualType_kind(ct) == TY_BLOCK_POINTER;
   if (!block &&
       (QualType_kind(ct) != TY_POINTER || QualType_kind(PointerType_pointee(ct)) != TY_FUNCTION)) {
-    Sema_error(s, lparenLoc, "called object type %T is not a function or function pointer", ct);
+    Sema_error(
+        s,
+        lparenLoc,
+        "called object type %T is not a function or function pointer",
+        array.type ? array : ct);
     return NULL;
   }
   QualType fnType = block ? BlockPointerType_pointee(ct) : Sema_pointee(s, ct);

@@ -241,7 +241,13 @@ void Sema_warnAlwaysNonNull(Sema *s, const Expr *e, int compared, SMLoc ctx) {
   // Clang compares an array without a value for an error, but does not convert it to `_Bool`.
   if (compared < 0 && Expr_hasFlag(e, EXPR_FLAG_VALUE_UNKNOWN))
     return;
-  if (inMacroBody(s, e->loc) || (ctx && inMacroBody(s, ctx)))
+  // What is converted to `_Bool` is what the parentheses hold.
+  if (compared < 0)
+    e = ignoreParenImpCasts(e);
+  // The context counts only for what is in a macro itself, an argument of it.
+  SourceExpansionInfo info;
+  if (SourceMgr_getExpansionInfo(s->sm, e->loc, &info) &&
+      (!info.isArgument || (ctx && inMacroBody(s, ctx))))
     return;
   while (e->kind == EXPR_IMPLICIT_CAST)
     e = e->u.cast.operand;

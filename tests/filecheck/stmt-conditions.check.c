@@ -87,8 +87,8 @@ void a907(void) { for (; i) ; }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:27: error: expected ';' in 'for' statement specifier{{$}}
 void a908(void) { for (; i i) ; }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:28: error: expected ';' in 'for' statement specifier{{$}}
-// After a condition that is none, nothing is left of a `do`, and a missing `;` is not reported; after
-// an error in its syntax, or in an expression in it, it is.
+// After a condition that is none, nothing is left of a `do`, and a missing `;` is not reported;
+// after an error in its syntax, or in an expression in it, it is.
 void b001(void) { do ; while (s) nope; }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:19: error: statement requires expression of scalar type ('struct S' invalid){{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:34: error: use of undeclared identifier 'nope'{{$}}
@@ -130,4 +130,7 @@ void b011(void) { for (; __builtin_fabs i; ) nope; }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:26: error: builtin functions must be directly called{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:41: error: expected ';' in 'for' statement specifier{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:46: error: use of undeclared identifier 'nope'{{$}}
+void b012(void) { do ; while (__builtin_fabs) nope; }
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:31: error: builtin functions must be directly called{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:47: error: use of undeclared identifier 'nope'{{$}}
 // CHECK-NEXT: {{^}}END{{$}}

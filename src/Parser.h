@@ -100,8 +100,8 @@ typedef struct Parser {
   CToken eof_;
   /// Whether the current token is \c synthSemi_ (see Parser_synthesizeSemi()).
   bool synthesized_;
-  /// The token synthesized before the current token of the stream: a `;`, or a keyword typo
-  /// correction put in place of an identifier.
+  /// The token synthesized before the current token of the stream: a `;`, a keyword typo
+  /// correction put in place of an identifier, or an operator put back.
   CToken synthSemi_;
   /// The first token inside the parentheses of the parenthesized expression being parsed: an
   /// identifier there may have been meant as the start of a type name, for typo correction.
