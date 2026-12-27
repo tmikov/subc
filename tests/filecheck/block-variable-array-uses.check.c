@@ -121,4 +121,44 @@ void u79(int n) { int v[n]; (void)(i ? &v : (int (*)[3])p); }
 void u80(int n) { struct { int a[n]; } x; }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:32: error: fields must have a constant size: 'variable length array in structure' extension will never be supported{{$}}
 void u81(int n) { while (sizeof(int[n])) { } }
+// `int[2][n]` is of variable length too: nothing is known of its size, or of an index into it.
+void u82(int n) { int w[2][n]; w[3][0] = 1; w[-1][0] = 0; int (*q)[n] = w + 3; q = &w[4]; }
+void u83(int n) { int w[n][2]; w[0][2] = 1; w[9][0] = 1; }
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:32: warning: array index 2 is past the end of the array (that has type 'int[2]'){{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:19: note: array 'w' declared here{{$}}
+void u84(int n) { int (*q)[2][n] = 0; int (*r)[2][3] = q; int (*t)[3][3] = q; r = 0; t = 0; }
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:65: warning: incompatible pointer types initializing 'int (*)[3][3]' with an expression of type 'int (*)[2][n]'{{$}}
+void u85(int n) { static int (*q)[2][n] = (int (*)[2][n])&arr[1]; }
+// The composite type of two, spelled in the warning (C11 6.2.7p3).
+void u86(int n, int (*a)[n], int (*b)[3], int (*c)[]) { cp = i ? a : b; cp = i ? b : a; }
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:60: warning: incompatible pointer types assigning to 'char *' from 'int (*)[3]'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:76: warning: incompatible pointer types assigning to 'char *' from 'int (*)[3]'{{$}}
+void u87(int n, int m, int (*a)[n], int (*b)[m]) { cp = i ? a : b; cp = i ? b : a; }
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:55: warning: incompatible pointer types assigning to 'char *' from 'int (*)[n]'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:71: warning: incompatible pointer types assigning to 'char *' from 'int (*)[m]'{{$}}
+void u88(int n, int (*a)[n], int (*b)[]) { cp = i ? a : b; cp = i ? b : a; }
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:47: warning: incompatible pointer types assigning to 'char *' from 'int (*)[n]'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:63: warning: incompatible pointer types assigning to 'char *' from 'int (*)[n]'{{$}}
+void u89(int n, int (*a)[n][2], int (*b)[3][n]) { cp = i ? a : b; cp = i ? b : a; }
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:54: warning: incompatible pointer types assigning to 'char *' from 'int (*)[n][2]'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:70: warning: incompatible pointer types assigning to 'char *' from 'int (*)[n][2]'{{$}}
+// Types that are compatible with one of variable or unknown length, but not with each other.
+void u90(int n, int (*a)[n]) { i = _Generic(a, int (*)[4]: 1, int *: 2, int (*)[3]: 3); }
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:45: error: controlling expression type 'int (*)[n]' compatible with 2 generic association types{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:48: note: compatible type 'int (*)[4]' specified here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:73: note: compatible type 'int (*)[3]' specified here{{$}}
+void u91(int (*a)[]) { i = _Generic(a, int (*)[4]: 1, default: 2, int (*)[3]: 3); }
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:37: error: controlling expression type 'int (*)[]' compatible with 2 generic association types{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:40: note: compatible type 'int (*)[4]' specified here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:67: note: compatible type 'int (*)[3]' specified here{{$}}
+void u92(int n, int (*a)[n]) { i = _Generic(a, int (*)[]: 1, default: 2); }
+// An array that is assigned to is no pointer.
+void u93(int n) { int v[n]; v += 1; v -= p; }
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:31: error: invalid operands to binary expression ('int[n]' and 'int'){{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:39: error: invalid operands to binary expression ('int[n]' and 'int *'){{$}}
+void u94(void) { int v[2]; const int w[2]; v += 1; v -= p; w += 1; fv -= 1; }
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:46: error: invalid operands to binary expression ('int[2]' and 'int'){{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:54: error: invalid operands to binary expression ('int[2]' and 'int *'){{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:62: error: invalid operands to binary expression ('const int[2]' and 'int'){{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-4]]:71: error: invalid operands to binary expression ('void (void)' and 'int'){{$}}
 // CHECK-NEXT: {{^}}END{{$}}

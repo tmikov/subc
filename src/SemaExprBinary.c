@@ -247,8 +247,9 @@ static void warnStringPlus(Sema *s, SMLoc opLoc, const Expr *lhs, const Expr *rh
 /// a null pointer to a character type plus an integer is a GNU extension); the difference of two
 /// pointers to compatible types is ptrdiff_t, of others Clang's error `'T' and 'U' are not
 /// pointers to compatible types`. The left operand of a compound assignment is an object that
-/// gets the result: an atomic one must hold a pointer and the other operand be an integer (C11
-/// 6.5.16.2p1), where Clang's error is about the operands.
+/// gets the result: an array or a function is no pointer there, and an atomic object must hold a
+/// pointer and the other operand be an integer (C11 6.5.16.2p1), where Clang's error is about the
+/// operands.
 ///
 /// \param s The state.
 /// \param op EXPR_OP_ADD or EXPR_OP_SUB.
@@ -268,7 +269,8 @@ static bool pointerArithmetic(
     QualType *type) {
   bool lp = isPointer(lhs->type), rp = isPointer(rhs->type);
   *type = noType();
-  if (compound && rp && QualType_kind(asWritten(lhs)->type) == TY_ATOMIC)
+  TypeKind object = QualType_kind(asWritten(lhs)->type);
+  if (compound && (object == TY_ARRAY || object == TY_FUNCTION || (rp && object == TY_ATOMIC)))
     return false;
   if (op == EXPR_OP_SUB && lp && rp) {
     QualType a = PointerType_pointee(lhs->type), b = PointerType_pointee(rhs->type);

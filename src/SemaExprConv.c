@@ -112,7 +112,7 @@ static void checkSubscript(Sema *s, const Expr *sub, bool allowOnePastEnd) {
   base = ignoreParenCasts(base);
   QualType at = base->type;
   if (QualType_kind(at) != TY_ARRAY || ArrayType_bound(at) != ARRAY_BOUND_CONSTANT ||
-      isTrailingMember(base))
+      QualType_isVariableArray(at) || isTrailingMember(base))
     return;
   ConstValue v;
   if (!Sema_foldWrapped(s, index, &v))
@@ -128,12 +128,15 @@ static void checkSubscript(Sema *s, const Expr *sub, bool allowOnePastEnd) {
     if (!QualType_isComplete(elem))
       return;
     uint64_t size = ArrayType_size(at);
-    // An element of another size than the array's: the bound in elements of that size.
-    uint64_t es = Sema_isVoidObject(effective) || QualType_kind(effective) == TY_FUNCTION
-        ? 1
-        : QualType_sizeOf(effective);
+    // An element of another size than the array's: the bound in elements of that size. In Clang
+    // one of size zero, as it has it for an array of variable length, is of one bit.
+    uint64_t es = Sema_isVoidObject(effective) || QualType_kind(effective) == TY_FUNCTION ? 1
+        : QualType_hasConstantSize(effective) ? QualType_sizeOf(effective)
+                                              : 0;
     uint64_t as = QualType_sizeOf(elem);
-    if (es && as != es && as % es == 0)
+    if (!es)
+      size *= as * 8;
+    else if (as != es && as % es == 0)
       size *= as / es;
     Int128 bound = Int128_fromU64(size);
     int c = Int128_ucmp(i, bound);

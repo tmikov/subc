@@ -516,12 +516,30 @@ Expr *Sema_actOnGeneric(
     unchecked = unchecked || (assocs[i].type.type && QualType_hasError(assocs[i].type));
   // What a type that is not known selects is not known: no association is looked for.
   unsigned selected = unchecked ? 0 : count;
-  unsigned dflt = count;
-  for (unsigned i = 0; i < count && selected == count; ++i) {
-    if (!assocs[i].type.type)
+  unsigned dflt = count, matching = 0;
+  for (unsigned i = 0; i < count && !unchecked; ++i) {
+    if (!assocs[i].type.type) {
       dflt = i;
-    else if (QualType_compatible(assocs[i].type, matched))
-      selected = i;
+    } else if (QualType_compatible(assocs[i].type, matched)) {
+      if (!matching++)
+        selected = i;
+    }
+  }
+  // Types that are not compatible with each other may both be with the array types of unknown or
+  // variable length and the functions without a prototype.
+  if (matching > 1) {
+    Sema_error(
+        s,
+        controlLoc,
+        "controlling expression type %T compatible with %u generic association types",
+        matched,
+        matching);
+    for (unsigned i = selected; i < count; ++i) {
+      if (assocs[i].type.type && QualType_compatible(assocs[i].type, matched))
+        Sema_note(
+            s, assocs[i].typeRange.start, "compatible type %T specified here", assocs[i].type);
+    }
+    return NULL;
   }
   if (selected == count)
     selected = dflt;

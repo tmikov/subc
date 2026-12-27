@@ -457,15 +457,17 @@ typedef struct Composite {
 ///   \p a if it is the same as \p a.
 static Composite composite(TypeTable *tt, QualType a, QualType b);
 
-/// \param bound The bound of an array.
+/// \param array An array type.
+/// \param bound Its bound.
 /// \return how strongly the bound decides the bound of a composite array type (C11 6.2.7p3):
 ///   a constant bound most, then a variable one or `[*]` alike (Clang 18 makes both a variable
-///   array type and keeps the preferred side of two), then an unknown one. A bound with an error
-///   only ever meets another one: the preferred side.
-static unsigned boundRank(ArrayBound bound) {
+///   array type and keeps the preferred side of two), then an unknown one. For Clang `int[3][n]`
+///   is a variable array type too, so that of it and `int[n][2]` one is kept as it is, where C11
+///   has `int[3][2]`. A bound with an error only ever meets another one: the preferred side.
+static unsigned boundRank(QualType array, ArrayBound bound) {
   switch (bound) {
   case ARRAY_BOUND_CONSTANT:
-    return 2;
+    return QualType_isVariableArray(array) ? 1 : 2;
   case ARRAY_BOUND_VARIABLE:
   case ARRAY_BOUND_STAR:
   case ARRAY_BOUND_ERROR:
@@ -488,8 +490,8 @@ static Composite
 compositeArray(TypeTable *tt, const Type *a, const Type *b, QualType wholeA, QualType wholeB) {
   Composite elem =
       composite(tt, ArrayType_elementAsWritten(wholeA), ArrayType_elementAsWritten(wholeB));
-  unsigned rankA = boundRank(a->u.array.bound);
-  unsigned rankB = boundRank(b->u.array.bound);
+  unsigned rankA = boundRank(wholeA, a->u.array.bound);
+  unsigned rankB = boundRank(wholeB, b->u.array.bound);
   bool sameBound = a->u.array.bound == b->u.array.bound && a->u.array.size == b->u.array.size &&
       a->u.array.boundOrigin == b->u.array.boundOrigin;
   if (rankB >= rankA && elem.isB)

@@ -228,7 +228,7 @@ bool Sema_cvrSimilar(QualType a, QualType b) {
       b = PointerType_pointee(b);
     } else if (
         ak == TY_ARRAY && bk == TY_ARRAY && ArrayType_bound(a) == ArrayType_bound(b) &&
-        ArrayType_size(a) == ArrayType_size(b) && ArrayType_bound(a) != ARRAY_BOUND_VARIABLE &&
+        ArrayType_size(a) == ArrayType_size(b) && !QualType_isVariableArray(a) &&
         ArrayType_bound(a) != ARRAY_BOUND_STAR) {
       a = ArrayType_element(a);
       b = ArrayType_element(b);

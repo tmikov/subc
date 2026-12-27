@@ -237,7 +237,7 @@ ConstProblem ConstAddress_member(
 ConstProblem ConstAddress_decay(BumpAlloc *alloc, ConstAddress *a, QualType array, ConstDetail *d) {
   ConstValue_detailInit(d);
   QualType elem = ArrayType_element(array);
-  if (ArrayType_bound(array) == ARRAY_BOUND_CONSTANT) {
+  if (ArrayType_bound(array) == ARRAY_BOUND_CONSTANT && !QualType_isVariableArray(array)) {
     if (checkSubobject(a, CONST_SUBOBJECT_ARRAY_ELEMENT, d)) {
       a->path = pushEntry(alloc, a->path, (QualType){NULL, 0}, 0);
       a->mostDerivedType = elem;
