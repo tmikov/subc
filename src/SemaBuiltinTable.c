@@ -287,7 +287,10 @@ bool Sema_isBuiltinName(const Ident *id) {
 }
 
 /// Declare a builtin, if it is not yet, as Clang does: in the scope of the translation unit,
-/// wherever its name is first met.
+/// wherever its name is first met. But where the file scope has the name, that of an enumeration
+/// constant or a typedef, it stays out of sight: Clang makes it visible beside the other one, and
+/// each use of the name after the block is then an error, `reference to 'x' is ambiguous`, in a
+/// program that is valid C.
 ///
 /// \param s The state.
 /// \param id Its name.
@@ -312,7 +315,8 @@ static Decl *declareBuiltin(Sema *s, Ident *id, SMRange range, bool *isNew) {
   extra->builtinIndex = (unsigned)index + 1;
   extra->builtinId = Sema_specialBuiltin(kTable[index].name);
   s->builtinDecls_[index] = d;
-  Scope_declareAround(&s->scopes, d, NS_ORDINARY, SCOPE_FILE);
+  if (!Scope_lookupFile(id, NS_ORDINARY))
+    Scope_declareAround(&s->scopes, d, NS_ORDINARY, SCOPE_FILE);
   Decl_defs(d)->latest = d;
   return d;
 }
@@ -372,6 +376,13 @@ void Sema_errorBuiltinRedeclared(Sema *s, const Decl *d, const Decl *builtin) {
   Sema_noteBuiltinType(s, Decl_name(d), builtin->nameRange.start, builtin->type);
 }
 
+bool Sema_declaresBuiltin(Sema *s, const Decl *d) {
+  if (((d->storage | d->first->storage) & SC_STATIC) || d->overloadable)
+    return false;
+  int index = Sema_findBuiltin(d->ident->name->str.data);
+  return index >= 0 && QualType_compatible(d->type, entryType(s, index));
+}
+
 bool Sema_checkBuiltinRedeclaration(Sema *s, Decl *d) {
   // Clang does not look for the builtin where the declaration is `static`.
   int index = d->storage & SC_STATIC ? -1 : Sema_findBuiltin(d->ident->name->str.data);
@@ -383,8 +394,14 @@ bool Sema_checkBuiltinRedeclaration(Sema *s, Decl *d) {
   }
   QualType t = entryType(s, index);
   // One with the attribute `overloadable` and other parameters is another function.
-  if ((d->overloadable && !Sema_isSameOverload(d->type, t)) || QualType_compatible(d->type, t))
+  if (d->overloadable && !Sema_isSameOverload(d->type, t))
     return true;
+  if (QualType_compatible(d->type, t)) {
+    // It has the prototype of the builtin, which its calls are checked against.
+    if (!FunctionType_isPrototyped(d->type))
+      d->type = TypeTable_composite(s->types, d->type, t);
+    return true;
+  }
   if (strchr(kTable[index].attrs, 'f')) {
     Sema_warning(
         s,

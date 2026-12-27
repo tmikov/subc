@@ -151,6 +151,13 @@ Decl *Scope_lookupCurrent(const Scopes *scopes, const Ident *id, NameSpace ns) {
   return d && d->scopeDepth_ == scopes->depth_ ? d : NULL;
 }
 
+Decl *Scope_lookupFile(const Ident *id, NameSpace ns) {
+  Decl *d = Scope_lookup(id, ns);
+  while (d && d->scopeDepth_ > 1)
+    d = d->shadowed;
+  return d;
+}
+
 size_t Scope_fileDeclCount(const Scopes *scopes) {
   return scopes->fileDecls_.size;
 }

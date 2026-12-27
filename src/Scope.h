@@ -142,6 +142,12 @@ Decl *Scope_lookup(const Ident *id, NameSpace ns);
 ///   declaration that a new one would redeclare), else NULL.
 Decl *Scope_lookupCurrent(const Scopes *scopes, const Ident *id, NameSpace ns);
 
+/// \param id An identifier (must not be NULL).
+/// \param ns A name space.
+/// \return the latest declaration of \p id in \p ns that the file scope made visible, hidden by
+///   those of the inner scopes or not; NULL for none.
+Decl *Scope_lookupFile(const Ident *id, NameSpace ns);
+
 /// \param scopes The stack (must not be NULL).
 /// \return the number of declarations of the file scope (see Scope_fileDecl()).
 size_t Scope_fileDeclCount(const Scopes *scopes);

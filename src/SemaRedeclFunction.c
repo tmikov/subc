@@ -67,8 +67,9 @@ void Sema_redeclareFunction(Sema *s, Decl *d, Decl *old, bool merge) {
   bool newProto = d->u.function.hasPrototype;
   bool oldProto = old->u.function.hasPrototype;
   // A definition without a parameter type list must have as many parameters as an earlier
-  // prototype (C11 6.7.6.3p15); the note goes to the declaration that wrote the prototype.
-  if (typeHasPrototype(old) && !newProto && d->definition == DEF_FULL &&
+  // prototype (C11 6.7.6.3p15); the note goes to the declaration that wrote the prototype. That of
+  // a builtin does not count, but as in Clang one that a declaration took from it does.
+  if (typeHasPrototype(old) && !newProto && d->definition == DEF_FULL && !old->implicit &&
       FunctionType_paramCount(old->type) != FunctionType_paramCount(d->type)) {
     Sema_errorNamed(s, d, "conflicting types for '%s'");
     Sema_notePreviousDecl(s, oldProto ? old : old->first);
@@ -79,7 +80,10 @@ void Sema_redeclareFunction(Sema *s, Decl *d, Decl *old, bool merge) {
   if (newProto != oldProto && !old->implicit) {
     const Decl *withProto = newProto ? d : old;
     const Decl *withoutProto = newProto ? old : d;
-    if (FunctionType_paramCount(withProto->type) != 0) {
+    // An earlier declaration of a builtin has its prototype, written or not: it is not warned of,
+    // and is no cause.
+    bool builtin = Sema_declaresBuiltin(s, old);
+    if (FunctionType_paramCount(withProto->type) != 0 && !(builtin && newProto)) {
       // As in Clang, only the new declaration is called a definition.
       bool withoutIsDef = withoutProto == d && d->definition == DEF_FULL;
       bool withIsDef = withProto == d && d->definition == DEF_FULL;
@@ -105,7 +109,7 @@ void Sema_redeclareFunction(Sema *s, Decl *d, Decl *old, bool merge) {
             withIsDef ? "definition" : "declaration");
       }
       // A new definition without a prototype is not changed by the earlier prototype: no note.
-      if (!withoutIsDef)
+      if (!withoutIsDef && !builtin)
         SourceMgr_reportNote(s->sm, withProto->nameRange.start, "conflicting prototype is here");
     }
   }
@@ -162,6 +166,8 @@ void Sema_declareOverload(Sema *s, Decl *d, Decl *head, bool merge) {
   // As Clang, which then looks at the one of a closed block, and no more at those of the set.
   Decl *linked = d->ident->linked;
   if (linked) {
+    // An object, on purpose: Clang 18 says nothing of it, only because it takes the object for a
+    // function there without a look at what it is.
     if (linked->kind != DECL_FUNCTION) {
       Sema_errorOtherKind(s, d, linked);
       Sema_keepConflicting(s, d);

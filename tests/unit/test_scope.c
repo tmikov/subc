@@ -160,6 +160,8 @@ static void testDeclareAround(void) {
   TEST_ASSERT(!Scope_shadowedInScope(control), "x is of another scope");
   TEST_ASSERT(Scope_lookup(z, NS_ORDINARY) == seen, "the one nothing hides is visible");
   TEST_ASSERT(!Scope_lookupCurrent(&f.scopes, z, NS_ORDINARY), "not as the prototype's");
+  TEST_ASSERT(Scope_lookupFile(x, NS_ORDINARY) == file, "the one of the file scope, under both");
+  TEST_ASSERT(!Scope_lookupFile(z, NS_ORDINARY), "the file scope has none");
   TEST_ASSERT(Scope_firstVisible(&f.scopes) == 5, "the prototype's own begin later");
   TEST_ASSERT(Scope_visible(&f.scopes, 5) == param, "with its parameter");
   Decl *builtin = decl(&f, DECL_FUNCTION, "builtin");

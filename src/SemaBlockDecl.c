@@ -45,8 +45,7 @@ void Sema_checkForDeclaration(Sema *s, const Stmt *init) {
   if (!other)
     return;
   if (!object) {
-    SourceMgr_reportError(
-        s->sm, other->nameRange.start, "non-variable declaration in 'for' loop");
+    SourceMgr_reportError(s->sm, other->nameRange.start, "non-variable declaration in 'for' loop");
     return;
   }
   for (size_t i = 0; i < init->u.decl.count; ++i) {

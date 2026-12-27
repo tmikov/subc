@@ -255,12 +255,20 @@ void Sema_noteBuiltinType(Sema *s, const char *name, SMLoc loc, QualType type);
 /// \param builtin The builtin's declaration.
 void Sema_errorBuiltinRedeclared(Sema *s, const Decl *d, const Decl *builtin);
 
+/// \param s The state.
+/// \param d A declaration of a function (must not be NULL).
+/// \return whether it declares the builtin of its name (Clang's getBuiltinID()), not another
+///   function: not a `static` or an `overloadable` one, nor one of another type
+///   (SemaBuiltinTable.c).
+bool Sema_declaresBuiltin(Sema *s, const Decl *d);
+
 /// Check the first visible declaration of a function at file scope against the builtin of the
 /// table of its name, which was not declared yet, as Clang does: a builtin whose type is checked
 /// apart cannot be declared again (see Sema_errorBuiltinRedeclared()), but by a `static` function,
 /// which hides it; another type for a library function is Clang's warning `incompatible
 /// redeclaration of library function 'f'`, for another builtin the error `conflicting types for
-/// 'f'`, each with the note of Sema_noteBuiltinType() at the declaration (SemaBuiltinTable.c).
+/// 'f'`, each with the note of Sema_noteBuiltinType() at the declaration. One without a prototype
+/// takes the builtin's (SemaBuiltinTable.c).
 ///
 /// \param s The state.
 /// \param d The declaration, a named function.
