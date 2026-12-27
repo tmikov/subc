@@ -10,7 +10,8 @@ that they started by the name %subc ended with a status that subc has. For the l
 small script that runs subc and records any other end: most RUN lines hide the status of subc, as
 they expect errors. An XFAIL does not cover such an end. A RUN line must read all that subc writes
 (`| grep error | sed -n 1p`, not `| grep -m 1 error`), as SIGPIPE is one too. What a RUN line
-leaves running when its shell ends is killed.
+leaves running when its shell ends is killed, but for what has left its process group (`setsid`,
+`set -m`).
 
 In a RUN line %subc is the compiler, %bin the directory of the compiler itself (for a test of how it
 is started), %filecheck utils/file-check.py, %s the test file, %S its directory as an absolute
@@ -51,6 +52,20 @@ REMOVED_ENVIRONMENT_VARIABLES = ('MACOSX_DEPLOYMENT_TARGET',)
 # list and deployment target on every host, and a macOS host does not ask xcrun for the
 # machine's SDK. A test that wants another value sets the variable in its RUN line.
 TEST_SDK = Path('tests') / 'filecheck' / 'Inputs' / 'macos-bare-sdk'
+
+# The shell of the RUN lines: they need its pipefail.
+SHELL = '/bin/bash'
+
+# What the leader of the process group of a RUN line runs, for SHELL; {cmd} is the RUN line and
+# {status} the path of a file for its status, both quoted. The RUN line has a shell of its own, so
+# that nothing it does to that shell (`exec`, `trap`) stops the leader from killing the group. The
+# leader says nothing, not even that a signal ended that shell. That shell is not the last command,
+# as SHELL may become the last program it starts.
+LEADER = """trap 'kill -KILL 0' EXIT
+exec 3>&2 2>/dev/null
+{shell} -c {cmd} 2>&3 3>&-
+echo $? >{status}
+"""
 
 # What %subc runs, for /bin/sh; {subc} is the quoted path of subc. It is started through a symbolic
 # link in the directory of the test, where it leaves a file for each abnormal end: the status, the
@@ -97,21 +112,22 @@ class TestResult:
 class RunningProcesses:
     """The processes of the RUN lines that run now, so that all of them can be stopped.
 
-    Each RUN line has a process group of its own: its shell, and what the shell starts. To kill
-    the shell alone would leave a compiler that does not end running for ever.
+    Each RUN line has a process group of its own: a shell that runs LEADER, the shell of the line,
+    and what that one starts. To kill a shell alone would leave a compiler that does not end
+    running for ever.
     """
 
     def __init__(self):
         self.lock_ = threading.Lock()  # guards the fields below
-        self.running_ = set()  # the shells, each the leader of its group
+        self.running_ = set()  # the leaders of the groups
         self.stopped_ = False  # whether nothing may be started any more
 
     def run(self, cmd: str, env: Dict[str, str], timeout: float,
             status_path: str) -> subprocess.CompletedProcess:
-        """Run cmd in a shell in the environment env and return its status and output. When the
-        shell ends, so does the whole group, by a signal that nothing can ignore: the shell sends
-        it, being still there, so that the id of the group is no other's. It writes its status to
-        the file status_path first.
+        """Run cmd in a shell in the environment env and return its status (128 and the number of
+        the signal that ended it) and its output. When the shell ends, so does the whole group, by a
+        signal that nothing can ignore: its leader sends it, being still there, so that the id of
+        the group is no other's. It writes the status to the file status_path first.
 
         If it takes more than timeout seconds, or anything else goes wrong, the whole group is
         killed and the exception raised (subprocess.TimeoutExpired). Not for the thread that
@@ -119,13 +135,11 @@ class RunningProcesses:
         with self.lock_:
             if self.stopped_:
                 raise RuntimeError("the runner is ending")
-        at_exit = f'echo $? >{shlex.quote(status_path)}; kill -KILL 0'
         # A session of its own, which is a group too. Nothing in it can wait for the terminal,
         # nor does Ctrl-C there reach it.
         proc = subprocess.Popen(
-            f'trap {shlex.quote(at_exit)} EXIT; {cmd}',
-            shell=True,
-            executable='/bin/bash',  # Ensure we use bash for pipefail
+            [SHELL, '-c', LEADER.format(shell=SHELL, cmd=shlex.quote(cmd),
+                                        status=shlex.quote(status_path))],
             env=env,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
@@ -139,7 +153,7 @@ class RunningProcesses:
                     self.kill_group_(proc)
             stdout, stderr = proc.communicate(timeout=timeout)
             status = proc.returncode
-            # There is no file if the shell was killed or became another program.
+            # There is no file if cmd sent the whole group a signal.
             if status == -signal.SIGKILL and os.path.exists(status_path):
                 with open(status_path) as f:
                     status = int(f.read())
@@ -174,7 +188,7 @@ class RunningProcesses:
 
     @staticmethod
     def kill_group_(proc: subprocess.Popen):
-        """Kill the group of a shell, unless the shell has ended and been waited for: its process
+        """Kill the group of a leader, unless the leader has ended and been waited for: its process
         id may be another's by now."""
         if proc.returncode is None:
             try:

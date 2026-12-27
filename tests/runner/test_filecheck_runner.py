@@ -10,6 +10,7 @@ shell script that ends as its first argument says.
 Usage: test_filecheck_runner.py [PATTERN]   (runs the cases whose names contain PATTERN)
 """
 
+import itertools
 import os
 import signal
 import subprocess
@@ -37,6 +38,9 @@ CHILD = ("// RUN: sh -c '{before}echo $$ > %S/{name}.1.tmp; mv %S/{name}.1.tmp %
          "while :; do sleep 1; done' {redirect} & "
          "while ! test -e %S/{name}.1.pid; do sleep 0.02; done; ")
 NO_OUTPUT = "</dev/null >/dev/null 2>&1"
+# What a RUN line does to its own shell before its last command: nothing, it makes the shell another
+# program, or it takes the trap that a shell has for its end.
+SHELL_CHANGES = ("", "exec ", "trap ':' EXIT; ")
 
 # The fake subc: it writes an error that the tests expect and ends as its first argument says. As
 # a sanitizer does, it takes a status from the options in the environment, the last one given.
@@ -226,10 +230,24 @@ def case_child_left_behind():
             check_all_gone(tmp, 3)
 
 
+def case_child_whatever_the_shell_does():
+    """What a RUN line leaves running is stopped too if its shell has become another program or has
+    a trap of its own."""
+    for jobs in ("1", "3"):
+        for change in SHELL_CHANGES:
+            with tempfile.TemporaryDirectory() as tmp:
+                line = CHILD.format(name="child", before="", redirect=NO_OUTPUT) + change
+                write_test(tmp, "child", line + "true\n")
+                p = run(tmp, "-j", jobs, "--timeout", "20")
+                check("Passed:              1" in p.stdout, f"-j {jobs}: passed: {p.stdout}")
+                check_all_gone(tmp, 1)
+
+
 def case_child_when_stopped():
     """A child without output ends with its test, out of time or interrupted."""
-    line = CHILD.format(name="{name}", before="", redirect=NO_OUTPUT) + "sleep 300\n"
-    for jobs in (1, 3):
+    child = CHILD.format(name="{name}", before="", redirect=NO_OUTPUT)
+    for jobs, change in itertools.product((1, 3), SHELL_CHANGES):
+        line = child + change + "sleep 300\n"
         with tempfile.TemporaryDirectory() as tmp:
             write_test(tmp, "slow", line.format(name="slow"))
             p = run(tmp, "-j", str(jobs), "--timeout", "2")
@@ -243,9 +261,11 @@ def case_status_of_a_line():
     """The status of a RUN line is that of its last command or its `exit`, a failure in a pipeline
     counts, and its output is what its commands write."""
     lines = {"exit 0; false": 0, "exit 3; true": 3, "false | true": 1, "true | true": 0,
-             "(exit 5)": 5, "kill -9 $$": -9, "exec sh -c 'exit 4'": 4, "if": 2,
+             "(exit 5)": 5, "kill -9 $$": 137, "kill -9 0": -9, "exec sh -c 'exit 4'": 4, "if": 2,
              "false; true": 0, "sh -c 'kill -9 $$'": 137, "echo a-word; false": 1,
-             "x=$(exit 6)": 6, "trap 'exit 7' EXIT; true": 7}
+             "x=$(exit 6)": 6, "trap 'exit 7' EXIT; true": 7,
+             "exec true": 0, "exec sh -c 'kill -9 $$'": 137, "kill $$": 143, "kill 0": -9,
+             "set -e; false; true": 1}
     for jobs in ("1", "4"):
         with tempfile.TemporaryDirectory() as tmp:
             for i, line in enumerate(lines):
@@ -258,6 +278,27 @@ def case_status_of_a_line():
                 else:
                     check(f"Command failed with exit code {status}\n" in part, f"`{line}`: {part}")
             check("    a-word\n" in p.stdout, "the output is in the report")
+
+
+def case_input_and_output():
+    """A RUN line has the input of the runner, and no descriptor but the standard ones. Its output
+    is what its commands write, also if a signal ends its shell."""
+    with tempfile.TemporaryDirectory() as tmp:
+        write_test(tmp, "input", "// RUN: read x; test \"$x\" = a-word\n")
+        p = subprocess.run(command(tmp), input="a-word\n", stdout=subprocess.PIPE,
+                           stderr=subprocess.STDOUT, encoding="utf-8", timeout=PATIENCE,
+                           check=False)
+        check(p.returncode == 0, f"the input: {p.stdout}")
+    with tempfile.TemporaryDirectory() as tmp:
+        write_test(tmp, "descriptor", "// RUN: ! { true >&3; } 2>/dev/null\n")
+        check(run(tmp).returncode == 0, "the descriptor 3 is closed")
+    for end in ("kill -9 $$", "kill -SEGV $$", "kill $$", "kill -9 0", "false"):
+        with tempfile.TemporaryDirectory() as tmp:
+            write_test(tmp, "killed", f"// RUN: ulimit -c 0; echo out; echo err >&2; {end}\n")
+            p = run(tmp, "--output-on-failure")
+            lines = [x.strip() for x in p.stdout.partition("Command failed")[2].splitlines()[1:]]
+            check([x for x in lines if x] == ["stdout:", "out", "stderr:", "err"],
+                  f"`{end}`: {lines}")
 
 
 def fake_build(tmp):
