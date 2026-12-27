@@ -226,7 +226,7 @@ static Expr *undeclared(
     StringBuffer_done(&msg);
     return e ? e : undeclaredNode(s, range);
   }
-  if (!Sema_correctIdentifier(s, id, ctx->typeCast, &tc)) {
+  if (range.start == s->failedTypo_ || !Sema_correctIdentifier(s, id, ctx->typeCast, &tc)) {
     SourceMgr_reportError(s->sm, range.start, "use of undeclared identifier '%s'", name);
     return undeclaredNode(s, range);
   }

@@ -142,13 +142,14 @@ SMRange Parser_consume(Parser *p);
 /// \return whether it was.
 bool Parser_tryConsume(Parser *p, int kind);
 
-/// Put the keyword \p name before the current token, as the current token, at \p range: Clang's
-/// recovery from a typo of the keyword (see Sema_actOnIdentifier()).
+/// Put the keyword or identifier \p name before the current token, as the current token, at \p
+/// range: Clang's recovery from a typo of it (see Sema_actOnIdentifier(),
+/// Sema_correctStatementName()).
 ///
 /// \param p The parser.
-/// \param name The keyword.
+/// \param name The word.
 /// \param range Where the identifier it replaces was written.
-void Parser_synthesizeKeyword(Parser *p, const char *name, SMRange range);
+void Parser_synthesizeWord(Parser *p, const char *name, SMRange range);
 
 /// Put a token already consumed before the current token, as the current token (Clang's
 /// UnconsumeToken()). The end of the last token stays where it is.

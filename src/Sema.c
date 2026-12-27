@@ -49,6 +49,7 @@ void Sema_init(
   s->deferTypos_ = 0;
   s->openUndeclared_ = 0;
   s->typosCorrected_ = 0;
+  s->failedTypo_ = NULL;
   GrowableBuffer_init(&s->deferredTypos_, 4 * sizeof(void *));
   GrowableBuffer_init(&s->lateTypos_, 4 * sizeof(void *));
   GrowableBuffer_init(&s->evalFrames_, 64 * sizeof(void *));

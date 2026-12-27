@@ -661,7 +661,7 @@ static COMPILER_NEVER_INLINE Expr *parseIdentifier(Parser *p, bool *whole) {
       SourceMgr_reportError(p->sm_, range.start, "expected expression");
       return NULL;
     }
-    Parser_synthesizeKeyword(p, replacement, range);
+    Parser_synthesizeWord(p, replacement, range);
     return Parser_parseCastExpression(p);
   }
   return e;

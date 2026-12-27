@@ -775,6 +775,40 @@ static COMPILER_NEVER_INLINE void skipUnsupportedLabel(Parser *p, Keyword keywor
 /// \return the statement, or NULL if the parse was cut off at the `{`.
 static Stmt *parseCompound(Parser *p);
 
+/// Correct the identifier a statement starts with, the current token, if it is not declared and is
+/// neither called nor a label (see Sema_correctStatementName()): what it may have meant is the
+/// current token then.
+///
+/// \param p The parser.
+/// \param blockItem Whether the statement is one of those of a block.
+static COMPILER_NEVER_INLINE void correctFirstName(Parser *p, bool blockItem) {
+  const Ident *id = Parser_tok(p)->u.ident;
+  if (!Sema_isUndeclared(id))
+    return;
+  StatementNameContext ctx = {
+      Parser_peekNext(p)->kind,
+      blockItem,
+      p->stmtContext_.breakTarget != NULL,
+      p->stmtContext_.continueTarget != NULL};
+  if (ctx.next == TOK_COLON || ctx.next == TOK_LPAREN)
+    return;
+  SMRange range = Parser_tok(p)->range;
+  const char *word;
+  switch (Sema_correctStatementName(p->sema_, id, range, &ctx, &word)) {
+  case STATEMENT_NAME_KEPT:
+    return;
+  case STATEMENT_NAME_REPLACED:
+    Parser_consume(p);
+    break;
+  case STATEMENT_NAME_TAG:
+    break;
+  case STATEMENT_NAME_DROPPED:
+    Parser_consume(p);
+    return;
+  }
+  Parser_synthesizeWord(p, word, range);
+}
+
 /// Parse a statement, or the beginning of one that others are in, which is left waiting (see
 /// PendingStmt).
 ///
@@ -785,6 +819,8 @@ static Stmt *parseCompound(Parser *p);
 /// \return false if a statement is wanted still.
 static bool parseStatement(Parser *p, bool blockItem, Stmt **stmt) {
   *stmt = NULL;
+  if (Parser_kind(p) == TOK_IDENT)
+    correctFirstName(p, blockItem);
   switch (Parser_kind(p)) {
   case CTOK_PRAGMA_PACK:
     Parser_applyPragma(p);
@@ -805,6 +841,12 @@ static bool parseStatement(Parser *p, bool blockItem, Stmt **stmt) {
     if (Parser_peekNext(p)->kind == TOK_COLON) {
       skipUnsupportedLabel(p, KW_NONE);
       return false;
+    }
+    if (!blockItem && Parser_isDeclarationSpecifier(p, Parser_tok(p))) {
+      // A typedef name: no expression follows it as after one inside of an expression.
+      Parser_errorExpected(p, "expression");
+      skipStatement(p, true);
+      return true;
     }
     break;
   case CTOK_KEYWORD: {

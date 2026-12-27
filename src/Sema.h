@@ -139,6 +139,9 @@ struct Sema {
   /// `-fspell-checking-limit`), no more is tried, which keeps a broken file from costing
   /// quadratic time.
   unsigned typosCorrected_;
+  /// The place of the last undeclared identifier no correction was found for where a statement
+  /// starts (see Sema_correctStatementName()): the expression does not look for one again.
+  SMLoc failedTypo_;
   /// DeferredTypo[]: the diagnostics waiting (SemaExprRef.c).
   GrowableBuffer deferredTypos_;
   /// DeferredTypo[]: those that waited in a `__builtin_offsetof` which is wrong for a reason of its

@@ -63,6 +63,53 @@ void Sema_checkForDeclaration(Sema *s, const Stmt *init);
 // ---------------------------------------------------------------------------------------------
 // Statements (SemaStmt.c)
 
+/// What becomes of an undeclared identifier at the start of a statement (see
+/// Sema_correctStatementName()).
+typedef enum StatementNameFix {
+  /// It stays as it is, not reported.
+  STATEMENT_NAME_KEPT,
+  /// Another word takes its place.
+  STATEMENT_NAME_REPLACED,
+  /// It is a tag, written without its keyword.
+  STATEMENT_NAME_TAG,
+  /// It is a tag, written without its keyword, and alone: nothing is left of it but the `;`.
+  STATEMENT_NAME_DROPPED,
+} StatementNameFix;
+
+/// What decides what an identifier at the start of a statement may have meant.
+typedef struct StatementNameContext {
+  /// The kind of the token after it: no `(`, which makes it a function.
+  int next;
+  /// Whether the statement is one of those of a block, and may be a declaration.
+  bool blockItem;
+  /// Whether a `break` may be there.
+  bool canBreak;
+  /// Whether a `continue` may be there.
+  bool canContinue;
+} StatementNameContext;
+
+/// Look for what an undeclared identifier at the start of a statement may have meant, as Clang's
+/// ClassifyName() does with the parser's StatementFilterCCC: a tag of its name, `must use 'struct'
+/// tag to refer to type 'S'` (its keyword would declare another one before a `;`, so that it is
+/// dropped there); else the only name closest to it among those that may start a statement with
+/// such a token after them: `use of undeclared identifier 'x'; did you mean 'y'?` for an object, a
+/// function, an enumeration constant or a keyword, `unknown type name 'x'; did you mean 'y'?` for a
+/// typedef name, with the note `'y' declared here`; before a `=`, only an object.
+/// Without a correction nothing is reported, and none is looked for in the expression.
+///
+/// \param s The state (must not be NULL).
+/// \param id The identifier; it is not declared and no builtin.
+/// \param range Where it is.
+/// \param ctx What is around it.
+/// \param replacement Receives the word that takes its place, or the keyword of the tag.
+/// \return what becomes of it.
+StatementNameFix Sema_correctStatementName(
+    Sema *s,
+    const Ident *id,
+    SMRange range,
+    const StatementNameContext *ctx,
+    const char **replacement);
+
 /// What every full expression of a statement ends with, whatever the statement did with it before:
 /// the undeclared identifiers in it are taken (see Sema_closeUndeclared()), the expression kept;
 /// the value of an expression used for nothing more, an lvalue still, is converted (C11 6.3.2.1),
