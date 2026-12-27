@@ -56,4 +56,25 @@ int f217(int n) { if (n) n = brek; else n = brek; while (n) if (n) n = 1; else n
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:45: error: use of undeclared identifier 'brek'{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:84: error: use of undeclared identifier 'brek'; did you mean 'break'?{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-4]]:84: error: expected expression{{$}}
+void f218(int n) { while (brek < n) ; n = brek; }
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:27: error: use of undeclared identifier 'brek'; did you mean 'break'?{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:27: error: expected expression{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:43: error: use of undeclared identifier 'brek'{{$}}
+void f219(int n) { while (contnue < n) ; n = contnue; }
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:27: error: use of undeclared identifier 'contnue'; did you mean 'continue'?{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:27: error: expected expression{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:46: error: use of undeclared identifier 'contnue'{{$}}
+void f220(int n) { for (; brek < n; ) ; n = brek; }
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:27: error: use of undeclared identifier 'brek'; did you mean 'break'?{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:27: error: expected expression{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:45: error: use of undeclared identifier 'brek'{{$}}
+void f221(int n) { for (; ; n = brek + 1) ; n = brek; }
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:33: error: use of undeclared identifier 'brek'; did you mean 'break'?{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:33: error: expected expression{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:33: error: expected ')'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-4]]:24: note: to match this '('{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-5]]:49: error: use of undeclared identifier 'brek'{{$}}
+void f222(int n) { while (n) { while (brek[) ; n = brek; } }
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:39: error: use of undeclared identifier 'brek'; did you mean 'break'?{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:39: error: expected expression{{$}}
 // CHECK-NEXT: {{^}}END{{$}}

@@ -83,4 +83,10 @@ void f10(void) { int inner(); { int inner(int); } }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:37: note: conflicting prototype is here{{$}}
 void f11(void) { double atan(); atan("a"); double atan(double); }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:38: error: passing 'char[2]' to parameter of incompatible type 'double'{{$}}
+double atan2(double, double) __attribute__((overloadable)); double atan2() __attribute__((overloadable));
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:68: warning: a function declaration without a prototype is deprecated in all versions of C and is treated as a zero-parameter prototype in C23, conflicting with a previous declaration{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:8: note: conflicting prototype is here{{$}}
+void f12(void) { double pow() __attribute__((overloadable)); double pow(double, double) __attribute__((overloadable)); }
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:25: warning: a function declaration without a prototype is deprecated in all versions of C and is not supported in C23{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:69: note: conflicting prototype is here{{$}}
 // CHECK-NEXT: {{^}}END{{$}}
