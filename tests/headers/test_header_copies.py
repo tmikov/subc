@@ -172,6 +172,16 @@ def test_destination(cmake, function_file, tmp):
         status, out = resolve(path)
         check(f"the relative path '{path}' is refused",
               status != 0 and "DEST_DIR is not an absolute path" in out, out)
+    # CMake would take it for a slash.
+    for path in (f"{tmp}/one\\two", f"{tmp}/one\\", f"{tmp}/\\..", "/\\"):
+        status, out = resolve(path)
+        check(f"the path {path} is refused", status != 0 and "DEST_DIR has a backslash" in out, out)
+    os.makedirs(os.path.join(tmp, "back\\slash"))
+    os.symlink("back\\slash", os.path.join(tmp, "backslash"))
+    for path in (f"{tmp}/backslash", f"{tmp}/backslash/x"):
+        status, out = resolve(path)
+        check(f"the path {path} is refused",
+              status != 0 and "DEST_DIR leads to a name with a backslash" in out, out)
     for path, want in ((tmp, tmp), (f"/{tmp}/one/", f"{tmp}/one"),
                        (f"{tmp}/link", f"{tmp}/one/two"), (f"{tmp}/link/..", f"{tmp}/one"),
                        (f"{tmp}/./none/a;b", f"{tmp}/none/a;b"),
@@ -206,10 +216,22 @@ def test_sync_refused(cmake, script, tmp):
     refused("a listed file that is not there", dest, ["a.h", "sys/none.h"],
             "sys/none.h is not a file")
     refused("a listed directory", dest, ["a.h", "sys"], "sys is not a file")
-    # All of these are there, from source.
-    for name in ("/a.h", "../source/a.h", "sys/../a.h", ".."):
+    # All of these are there, from source, for CMake.
+    for name in ("/a.h", "../source/a.h", "sys/../a.h", "..", "..\\source\\a.h", "sys\\c.h"):
         refused(f"the listed name {name}", dest, ["a.h", name],
-                f"'{name}' is absolute or has a '..'")
+                f"'{name}' is absolute or has a '..' or a backslash")
+    # CMake would remove source/a.h in tmp, dir/keep.h, all of tmp, and source/a.h again.
+    everything = read_tree(source)
+    for name, listed_too in (("..\\source\\a.h", []), ("dir\\keep.h", []), ("x;..", []),
+                             ("sys/..\\..\\source\\a.h", ["sys/c.h"])):
+        here = {name: "odd", **({"sys/c.h": "old"} if listed_too else {})}
+        write_tree(dest, here)
+        there.update(here, **({"sys": None} if listed_too else {}))
+        refused(f"the name {name} in the directory", dest, ["a.h", *listed_too],
+                "is not a name in")
+        check(f"{name}: the sources are not touched", read_tree(source) == everything)
+        os.remove(os.path.join(dest, name))
+        del there[name]
 
 
 def read_bytes(path):
