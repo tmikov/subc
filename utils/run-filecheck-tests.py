@@ -65,6 +65,11 @@ DEFAULT_TIMEOUT = 120
 # system gives to another thread.
 SIGNAL_DELAY = 0.5
 
+# How long the processes of a group are killed again and again, at most, and the time between two
+# signals, in seconds: only where one signal is not enough (see Leader).
+KILL_TIME = 10
+KILL_DELAY = 0.01
+
 # The shell of the RUN lines: they need its pipefail.
 SHELL = '/bin/bash'
 
@@ -126,6 +131,52 @@ class TestResult:
     skip_reason: str = ""
 
 
+class Leader(subprocess.Popen):
+    """The leader of the process group of a RUN line, which runs LEADER.
+
+    On macOS a signal to a group misses a process that is being forked. The whole group is killed
+    only when a signal to it finds nothing any more. While the leader has not been waited for, the
+    id of the group is no other's."""
+
+    def __init__(self, cmd: str, env: Dict[str, str], status_path: str):
+        # A session of its own, which is a group too. Nothing in it can wait for the terminal,
+        # nor does Ctrl-C there reach it.
+        super().__init__(
+            [SHELL, '-c', LEADER.format(shell=SHELL, cmd=shlex.quote(cmd),
+                                        status=shlex.quote(status_path))],
+            env=env,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            start_new_session=True
+        )
+
+    def signal_group(self) -> bool:
+        """Kill what is in the group now, unless the leader has been waited for; return whether
+        there was anything"""
+        if self.returncode is not None:
+            return False
+        try:
+            os.killpg(self.pid, signal.SIGKILL)
+            return True
+        except (ProcessLookupError, PermissionError):
+            # All of it has ended (macOS: "not permitted" for a group of ended processes).
+            return False
+
+    def kill_group(self):
+        """Kill the whole group"""
+        end = time.monotonic() + KILL_TIME
+        # Elsewhere one signal gets all, and always finds the leader that has ended.
+        while self.signal_group() and sys.platform == 'darwin' and time.monotonic() < end:
+            time.sleep(KILL_DELAY)
+
+    def wait(self, timeout: Optional[float] = None) -> int:
+        """Wait for the leader, after the whole group is killed. communicate() calls this when
+        nobody has the output open any more: the leader, which has it to its end, is gone."""
+        self.kill_group()
+        return super().wait(timeout)
+
+
 class RunningProcesses:
     """The processes of the RUN lines that run now, so that all of them can be stopped.
 
@@ -152,22 +203,12 @@ class RunningProcesses:
         with self.lock_:
             if self.stopped_:
                 raise RuntimeError("the runner is ending")
-        # A session of its own, which is a group too. Nothing in it can wait for the terminal,
-        # nor does Ctrl-C there reach it.
-        proc = subprocess.Popen(
-            [SHELL, '-c', LEADER.format(shell=SHELL, cmd=shlex.quote(cmd),
-                                        status=shlex.quote(status_path))],
-            env=env,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            text=True,
-            start_new_session=True
-        )
+        proc = Leader(cmd, env, status_path)
         try:
             with self.lock_:
                 self.running_.add(proc)
                 if self.stopped_:  # since the shell was started
-                    self.kill_group_(proc)
+                    proc.kill_group()
             stdout, stderr = proc.communicate(timeout=timeout)
             status = proc.returncode
             # There is no file if cmd sent the whole group a signal.
@@ -177,7 +218,7 @@ class RunningProcesses:
                 os.unlink(status_path)
             return subprocess.CompletedProcess(cmd, status, stdout, stderr)
         except BaseException:
-            self.kill_group_(proc)
+            proc.kill_group()
             proc.stdout.close()
             proc.stderr.close()
             proc.wait()
@@ -191,7 +232,9 @@ class RunningProcesses:
         with self.lock_:
             self.stopped_ = True
             for proc in self.running_:
-                self.kill_group_(proc)
+                proc.signal_group()
+            for proc in self.running_:
+                proc.kill_group()
 
     @contextmanager
     def stopped_on_error(self):
@@ -202,17 +245,6 @@ class RunningProcesses:
         except BaseException:
             self.stop()
             raise
-
-    @staticmethod
-    def kill_group_(proc: subprocess.Popen):
-        """Kill the group of a leader, unless the leader has ended and been waited for: its process
-        id may be another's by now."""
-        if proc.returncode is None:
-            try:
-                os.killpg(proc.pid, signal.SIGKILL)
-            except (ProcessLookupError, PermissionError):
-                # All of it has ended (macOS: "not permitted" for a group of ended processes).
-                pass
 
 
 class FileCheckTest:

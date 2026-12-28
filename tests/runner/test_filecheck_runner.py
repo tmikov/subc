@@ -94,7 +94,7 @@ def start_and_signal(self, *args, **kwargs):
         time.sleep(0.01)
     os.kill(os.getpid(), sig)
     # The runner stops its processes in another thread; this one is not known to it yet.
-    processes = sys._getframe(1).f_locals["self"]
+    processes = sys._getframe(2).f_locals["self"]
     end = time.monotonic() + PATIENCE
     while not processes.stopped_ and time.monotonic() < end:
         time.sleep(0.01)
@@ -138,6 +138,41 @@ def unblock_and_start(self, *args, **kwargs):
 
 subprocess.Popen.__init__ = unblock_and_start
 signal.pthread_sigmask(signal.SIG_BLOCK, [sig])
+runpy.run_path(sys.argv[0], run_name="__main__")
+"""
+
+# The start of a program that runs the runner, whose last argument is the directory of the tests:
+# killpg() is what it is on macOS, which misses a process that is being forked. The first calls for a
+# group miss the processes whose ids are in the files *.1.pid of that directory, as if a process
+# forked another one before each; one for a group in which all have ended is "not permitted".
+KILLPG_MISSES_ONE = """
+import glob, os, runpy, signal, subprocess, sys
+sys.platform = "darwin"
+calls = {}
+
+def killpg(group, sig):
+    spared = set()
+    calls[group] = calls.get(group, 0) + 1
+    if calls[group] <= 6:
+        spared = {int(open(x).read()) for x in glob.glob(os.path.join(sys.argv[-1], "*.1.pid"))}
+    out = subprocess.run(["ps", "-A", "-o", "pid=,pgid=,stat="], stdout=subprocess.PIPE,
+                         encoding="utf-8", check=True).stdout
+    members = [int(x[0]) for x in map(str.split, out.splitlines())
+               if int(x[1]) == group and not x[2].startswith("Z")]
+    if not members:
+        raise PermissionError
+    for pid in members:
+        if pid not in spared:
+            try:
+                os.kill(pid, sig)
+            except ProcessLookupError:
+                pass
+
+os.killpg = killpg
+"""
+# The rest of such a program, if nothing else is to be different.
+RUN_RUNNER = """
+sys.argv = sys.argv[1:]
 runpy.run_path(sys.argv[0], run_name="__main__")
 """
 
@@ -226,10 +261,10 @@ def run_command(cmd, env=None, stdin=""):
                           check=False)
 
 
-def run_until_started(tmp, count, *args):
+def run_until_started(tmp, count, *args, before=""):
     """Run the runner on the tests in tmp, those that sleep out of time once count processes have
-    written their ids; return what it did."""
-    return run_command([sys.executable, "-B", "-c", TIMEOUT_WHEN_STARTED, tmp, str(count),
+    written their ids, after the start of a program, before; return what it did."""
+    return run_command([sys.executable, "-B", "-c", before + TIMEOUT_WHEN_STARTED, tmp, str(count),
                         *command(tmp, *args)[2:]])
 
 
@@ -346,6 +381,22 @@ def case_child_when_stopped(jobs, change, sig):
     with tempfile.TemporaryDirectory() as tmp:
         write_test(tmp, "slow", line.format(name="slow"))
         p = run_until_started(tmp, 1, "-j", str(jobs))
+        check(f"Test timed out after {PATIENCE} seconds" in p.stdout, "out of time")
+        check_all_gone(tmp, 1)
+
+
+@variants((1, 3), ("open", "quiet"), (None, signal.SIGINT, signal.SIGTERM))
+def case_killpg_misses_a_process(jobs, output, sig):
+    """A process that the signal to the group misses ends too, whether it has the output of the
+    RUN line open or not, and the runner does not wait for it."""
+    line = CHILD.format(name="{name}", before=DEAF,
+                        redirect=NO_OUTPUT if output == "quiet" else "") + "sleep 300\n"
+    if sig:
+        interrupt(sig, jobs, line, 1, program=("-c", KILLPG_MISSES_ONE + RUN_RUNNER))
+        return
+    with tempfile.TemporaryDirectory() as tmp:
+        write_test(tmp, "slow", line.format(name="slow"))
+        p = run_until_started(tmp, 1, "-j", str(jobs), before=KILLPG_MISSES_ONE)
         check(f"Test timed out after {PATIENCE} seconds" in p.stdout, "out of time")
         check_all_gone(tmp, 1)
 
