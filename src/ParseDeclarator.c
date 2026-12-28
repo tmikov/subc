@@ -237,8 +237,8 @@ static Decl *parseParameter(Parser *p, AttrList *firstAttrs) {
   Sema_finishDeclSpec(p->sema_, &ds);
   Declarator d;
   size_t base = Parser_parseDeclarator(p, &d, DECLARATOR_PARAM);
-  Parser_parseDeclaratorAttributes(p, &d, false);
   Parser_finishDeclarator(p, &d, base);
+  Parser_parseDeclaratorAttributes(p, &d, false);
   Decl *param = NULL;
   if (!ds.any && !d.ident && !d.chunkCount) {
     SourceMgr_reportError(p->sm_, ds.range.start, "expected parameter declarator");

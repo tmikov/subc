@@ -147,13 +147,14 @@ enum {
   ATTR_FLAG_CALL_X86_64 = 1024,
   /// A calling convention of AArch64.
   ATTR_FLAG_CALL_AARCH64 = 2048,
-  /// One of Clang's thread safety: its arguments are expressions that are not evaluated, parsed
-  /// after the declaration if it follows the declarator of a function, whose parameters are then in
-  /// scope.
-  ATTR_FLAG_LOCK = 4096,
+  /// Its arguments are expressions that are not evaluated.
+  ATTR_FLAG_UNEVALUATED = 4096,
+  /// Its arguments are expressions that Clang parses after the declaration if it follows the
+  /// declarator of a function, whose parameters are then in scope.
+  ATTR_FLAG_LATE = 8192,
   /// Its arguments are expressions in which the parameters of the function whose declarator it
   /// follows are in scope.
-  ATTR_FLAG_PARAMS = 8192,
+  ATTR_FLAG_PARAMS = 16384,
 };
 
 /// The declarations and the statements an attribute can be on (AttrSubjects::on), and what a

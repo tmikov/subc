@@ -183,8 +183,8 @@ static void parseStructDeclaration(Parser *p) {
         if (!width)
           Parser_skipUntil(p, TOK_SEMI, 0, PARSER_SKIP_STOP_BEFORE_MATCH);
       }
-      Parser_parseDeclaratorAttributes(p, d, false);
       Parser_finishDeclarator(p, d, base);
+      Parser_parseDeclaratorAttributes(p, d, false);
       Sema_actOnField(p->sema_, ds, d, width);
       Parser_popChunks(p, base);
       if (!Parser_tryConsume(p, TOK_COMMA))

@@ -68,7 +68,7 @@ static bool parseStringArgument(Parser *p, const Attr *a, StringBuffer *out) {
 static Expr *parseExpressionArgument(Parser *p, const Attr *a) {
   UndeclaredMark open = Sema_openUndeclared(p->sema_);
   EvalContext around = Sema_enterContext(p->sema_, EVAL_PLACE_ONCE);
-  if (a->info && (a->info->flags & ATTR_FLAG_LOCK))
+  if (a->info && (a->info->flags & ATTR_FLAG_UNEVALUATED))
     Sema_enterContext(p->sema_, EVAL_PLACE_CONTROL);
   BumpAlloc *saved = NULL;
   if (a->kind == ATTR_ALIGNED)
@@ -105,8 +105,9 @@ static bool isStringArgument(const Attr *a, unsigned i) {
 
 /// What an attribute list follows.
 typedef struct AttrPlace {
-  /// The declarator; NULL for anything else.
-  const Declarator *declarator;
+  /// The declarator; NULL for anything else. Its derivations are pointed at anew after the
+  /// arguments of each attribute, as the type names in them may move the parser's stack.
+  Declarator *declarator;
   /// Whether that is the first declarator of a declaration, of a function, and nothing is between.
   bool afterFunction;
 } AttrPlace;
@@ -229,8 +230,8 @@ static bool skipAttributeArguments(Parser *p, const Attr *a) {
 }
 
 /// Parse the arguments of an attribute (see parseArguments()), with the parameters of the function
-/// in scope where Clang has them there: it parses the arguments of its thread safety attributes
-/// after the declaration, if they follow the declarator of a function.
+/// in scope where Clang has them there: it parses the arguments of its thread safety attributes and
+/// of `diagnose_if` after the declaration, if they follow the declarator of a function.
 ///
 /// \param p The parser, at the `(`.
 /// \param a The attribute.
@@ -238,14 +239,18 @@ static bool skipAttributeArguments(Parser *p, const Attr *a) {
 /// \return whether the attribute is kept.
 static bool parseArgumentsInScope(Parser *p, Attr *a, const AttrPlace *place) {
   unsigned flags = a->info ? a->info->flags : 0;
-  const DeclChunk *fn =
-      place->declarator && place->declarator->chunkCount ? &place->declarator->chunks[0] : NULL;
-  bool late = place->afterFunction && (flags & ATTR_FLAG_LOCK);
-  if (!fn || fn->kind != CHUNK_FUNCTION || !(late || (flags & ATTR_FLAG_PARAMS)))
+  Declarator *d = place->declarator;
+  if (!d || !d->chunkCount)
     return parseArguments(p, a);
-  Sema_enterAttrScope(p->sema_, fn, late ? place->declarator : NULL);
+  size_t base = (size_t)(d->chunks - (const DeclChunk *)(void *)p->chunks_.data);
+  bool late = place->afterFunction && (flags & ATTR_FLAG_LATE);
+  bool scoped = d->chunks[0].kind == CHUNK_FUNCTION && (late || (flags & ATTR_FLAG_PARAMS));
+  if (scoped)
+    Sema_enterAttrScope(p->sema_, &d->chunks[0], late ? d : NULL);
   bool kept = parseArguments(p, a);
-  Sema_popScope(p->sema_);
+  if (scoped)
+    Sema_popScope(p->sema_);
+  d->chunks = (const DeclChunk *)(void *)p->chunks_.data + base;
   return kept;
 }
 
@@ -342,11 +347,7 @@ void Parser_parseDeclaratorAttributes(Parser *p, Declarator *d, bool afterFuncti
   if (!Parser_isAttributeStart(p))
     return;
   AttrPlace place = {d, afterFunction};
-  size_t base = d->chunks ? (size_t)(d->chunks - (const DeclChunk *)(void *)p->chunks_.data) : 0;
   parseAttributeLists(p, &d->attrs, d->attrBatches++, &place);
-  // The type names in the arguments may have moved the derivations.
-  if (d->chunks)
-    d->chunks = (const DeclChunk *)(void *)p->chunks_.data + base;
 }
 
 /// Give up an asm label after an error, as Clang's ParseSimpleAsm() and

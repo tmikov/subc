@@ -24,7 +24,7 @@
 ///   `'x' calling convention is not supported for this target`;
 /// - F_KEPT_FUNCTION and F_KEPT_OBJECT were measured: a redeclaration with the attribute after a
 ///   definition is `attribute declaration must precede definition`;
-/// - F_LOCK is `ParseArgumentsAsUnevaluated` and `LateParsed`.
+/// - F_LATE is `LateParsed`, F_LOCK that and `ParseArgumentsAsUnevaluated`.
 /// \c subjects is the \c id of an ATTR_SUBJECTS, or ANYTHING for an attribute that has none, which
 /// can be on every declaration and no statement. \c min and \c max are the numbers of arguments
 /// it takes, MANY for no limit; 0 and MANY too for a few attributes of other languages and targets
@@ -340,7 +340,7 @@ ATTR(device_builtin, OTHER, DROP, F_TYPE | F_SILENT, ANYTHING, 0, 0, 0)
 ATTR(device_builtin_surface_type, OTHER, IGNORE, 0, ANYTHING, 0, 0, 0)
 ATTR(device_builtin_texture_type, OTHER, IGNORE, 0, ANYTHING, 0, 0, 0)
 ATTR(diagnose_as_builtin, OTHER, DROP, 0, FUNCTIONS, 1, MANY, 0)
-ATTR(diagnose_if, OTHER, DROP, F_PARAMS, FUNCTIONS_OBJC_METHODS_PROPERTIES, 3, 3, 6)
+ATTR(diagnose_if, OTHER, DROP, F_LATE, FUNCTIONS_OBJC_METHODS_PROPERTIES, 3, 3, 6)
 ATTR(
     disable_sanitizer_instrumentation,
     OTHER,

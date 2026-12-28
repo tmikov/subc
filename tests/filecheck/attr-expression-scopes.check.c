@@ -50,7 +50,7 @@ int st(int k) __attribute__((lock_returned(k))), su(int k) __attribute__((lock_r
 // CHECK-NEXT: {{.*}}.c:23:62: error: expected ';' at end of declaration
 // CHECK-NEXT: {{.*}}.c:23:6: warning: a function definition without a prototype is deprecated in all versions of C and is not supported in C23
 // CHECK-NEXT: {{.*}}.c:25:46: error: use of undeclared identifier 'k'
-// CHECK-NEXT: {{.*}}.c:28:9: warning: declaration of 'enum (unnamed at tests/filecheck/attr-expression-scopes.check.c:28:9)' will not be visible outside of this function
+// CHECK-NEXT: {{.*}}.c:28:9: warning: declaration of 'enum (unnamed at {{.*}}attr-expression-scopes.check.c:28:9)' will not be visible outside of this function
 // CHECK-NEXT: {{.*}}.c:28:31: warning: declaration of 'struct TT' will not be visible outside of this function
 // CHECK-NEXT: {{.*}}.c:28:88: error: use of undeclared identifier 'QQ'
 // CHECK-NEXT: {{.*}}.c:29:19: error: redefinition of parameter 'k'
