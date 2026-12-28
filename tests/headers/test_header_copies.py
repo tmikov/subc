@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """The tests of the copies of subc's own headers: those that cmake/SyncFiles.cmake makes in the
-directory of the build, on trees of their own, and those of an installation.
+directory of the build, on trees of their own, and those of an installation. The check of the
+directory, cmake/SyncDestination.cmake, is tested alone.
 
 Usage: test_header_copies.py --cmake CMAKE --source DIR --build DIR [--config CONFIG]
 
@@ -114,6 +115,72 @@ def test_sync(cmake, script, tmp):
     check("what a link leads to is not touched", read_tree(outside) == {"keep.h": "k"})
 
 
+def test_sync_paths(cmake, script, tmp):
+    """Directories by unusual paths: the copies are where the system finds that path, and nothing is
+    touched elsewhere."""
+    source, listed = os.path.join(tmp, "source"), os.path.join(tmp, "list")
+    write_tree(source, {"a..h": "a"})
+    write_tree(tmp, {"list": "a..h\n"})
+    # The parent of link is one/two.
+    write_tree(tmp, {"one/two/three/keep.h": "k", "dest/keep.h": "k"})
+    os.symlink(os.path.join("one", "two", "three"), os.path.join(tmp, "link"))
+    # A pattern [ab]? or [ab]* would match a1.
+    others = {"[ab]?": "a1", "[ab]*": "b2", "?]": "c]"}
+    for name, other in others.items():
+        write_tree(tmp, {f"{name}/dest/old.h": "", f"{other}/dest/keep.h": "k"})
+
+    for path in ("link/../dest", *(f"{name}/dest" for name in others)):
+        status, out = run([cmake, f"-DSOURCE_DIR={source}", f"-DDEST_DIR={tmp}/{path}",
+                           f"-DLIST_FILE={listed}", "-P", script])
+        found = read_tree(os.path.join(tmp, path))
+        check(f"copies in {path}", status == 0 and found == {"a..h": "a"}, out or found)
+    for path in ("one/two/three", "dest", *(f"{other}/dest" for other in others.values())):
+        found = read_tree(os.path.join(tmp, path))
+        check(f"{path} is not touched", found == {"keep.h": "k"}, found)
+
+
+def test_destination(cmake, function_file, tmp):
+    """The function that resolves the directory for the script and refuses a root of the file
+    system. It runs without the script, which would empty the file system if it took such a path:
+    never give these paths to the script, nor to a changed copy of it."""
+    caller = os.path.join(tmp, "caller.cmake")
+    write_tree(tmp, {"caller.cmake": "cmake_minimum_required(VERSION 3.27.7)\n"
+                                     f'include("{function_file}")\n'
+                                     'resolve_sync_destination("${DIR}" res)\n'
+                                     'message(STATUS "<${res}>")\n'})
+    tmp = os.path.realpath(tmp)
+    os.makedirs(os.path.join(tmp, "one", "two"))
+    os.symlink("/", os.path.join(tmp, "root"))
+    os.symlink("root", os.path.join(tmp, "root-by-link"))
+    os.symlink("../" * tmp.count("/"), os.path.join(tmp, "root-by-parents"))
+    os.symlink("one/two", os.path.join(tmp, "link"))
+
+    def resolve(path):
+        """What the function says of path."""
+        status, out = run([cmake, f"-DDIR={path}", "-P", caller], cwd=tmp)
+        return status, " ".join(out.split())  # CMake breaks the lines of a message.
+
+    up = "/.." * (tmp.count("/") + 1)
+    for path in ("/", "//", "///", "/.", "/..", "/./../", f"{tmp}{up}", f"/{tmp}{up}",
+                 f"{tmp}/root", f"{tmp}/root/", f"{tmp}/root/.", f"{tmp}/root-by-link",
+                 f"{tmp}/root-by-parents", f"{tmp}/link/..{up}", f"{tmp}/root{tmp}{up}",
+                 f"{tmp}/none/../root"):
+        status, out = resolve(path)
+        check(f"the root {path} is refused",
+              status != 0 and "DEST_DIR is a root of the file system" in out, out)
+    for path in ("", ".", "..", "one", "~", "~/one"):
+        status, out = resolve(path)
+        check(f"the relative path '{path}' is refused",
+              status != 0 and "DEST_DIR is not an absolute path" in out, out)
+    for path, want in ((tmp, tmp), (f"/{tmp}/one/", f"{tmp}/one"),
+                       (f"{tmp}/link", f"{tmp}/one/two"), (f"{tmp}/link/..", f"{tmp}/one"),
+                       (f"{tmp}/./none/a;b", f"{tmp}/none/a;b"),
+                       (f"{tmp}/none/../one", f"{tmp}/one"), (f"{tmp}/root{tmp}/one", f"{tmp}/one"),
+                       (f"{tmp}/link/../../new/x", f"{tmp}/new/x")):
+        status, out = resolve(path)
+        check(f"{path} is {want}", status == 0 and out == f"-- <{want}>", out)
+
+
 def test_sync_refused(cmake, script, tmp):
     """What the script does not take: it stops before it removes anything."""
     source, dest = os.path.join(tmp, "source"), os.path.join(tmp, "dest")
@@ -133,12 +200,16 @@ def test_sync_refused(cmake, script, tmp):
         found = read_tree(dest)
         check(f"{what}: nothing is touched", found == there, found)
 
-    # An empty name of the directory is refused for the same reason. Never try that one: if it were
+    # What else is refused of the directory is in test_destination(). Never try it here: if it were
     # not refused, the script would empty the root of the file system.
     refused("a relative directory", "dest", ["a.h"], "DEST_DIR is not an absolute path")
     refused("a listed file that is not there", dest, ["a.h", "sys/none.h"],
             "sys/none.h is not a file")
     refused("a listed directory", dest, ["a.h", "sys"], "sys is not a file")
+    # All of these are there, from source.
+    for name in ("/a.h", "../source/a.h", "sys/../a.h", ".."):
+        refused(f"the listed name {name}", dest, ["a.h", name],
+                f"'{name}' is absolute or has a '..'")
 
 
 def read_bytes(path):
@@ -195,10 +266,13 @@ def main():
     ap.add_argument("--build", required=True, help="the directory of the build")
     ap.add_argument("--config", help="its configuration")
     args = ap.parse_args()
+    script = os.path.join(args.source, "cmake", "SyncFiles.cmake")
+    for test in (test_sync, test_sync_paths, test_sync_refused):
+        with tempfile.TemporaryDirectory(prefix="subc-headers-") as tmp:
+            test(args.cmake, script, tmp)
     with tempfile.TemporaryDirectory(prefix="subc-headers-") as tmp:
-        test_sync(args.cmake, os.path.join(args.source, "cmake", "SyncFiles.cmake"), tmp)
-    with tempfile.TemporaryDirectory(prefix="subc-headers-") as tmp:
-        test_sync_refused(args.cmake, os.path.join(args.source, "cmake", "SyncFiles.cmake"), tmp)
+        test_destination(args.cmake, os.path.join(args.source, "cmake", "SyncDestination.cmake"),
+                         tmp)
     with tempfile.TemporaryDirectory(prefix="subc-headers-") as tmp:
         test_install(args.cmake, args.build, args.config,
                      os.path.join(args.source, "lib", "include"), tmp)
