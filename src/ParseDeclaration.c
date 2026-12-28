@@ -99,7 +99,7 @@ static Decl *parseDeclarationAfterDeclarator(Parser *p, const DeclSpec *ds, Decl
     return NULL;
   Parser_parseDeclaratorAttributes(p, d);
   d->hasInitializer = Parser_kind(p) == TOK_EQ;
-  Decl *decl = Sema_actOnDeclarator(p->sema_, ds, d, DEF_NONE, NULL);
+  Decl *decl = Sema_actOnDeclarator(p->sema_, ds, d, DEF_NONE);
   if (Parser_tryConsume(p, TOK_EQ)) {
     UndeclaredMark open = Sema_openUndeclared(p->sema_);
     // An initializer is evaluated, unlike the constant expressions of declarations; the compound

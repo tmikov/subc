@@ -302,21 +302,14 @@ static void nameAnonymousTag(const DeclSpec *ds, const Declarator *d, QualType t
   TagType_setTypedefName(tagType, d->ident->name);
 }
 
-void Sema_reportTypedefDefinition(Sema *s, SMLoc loc) {
-  SourceMgr_reportError(s->sm, loc, "function definition declared 'typedef'");
-}
-
-Decl *
-Sema_actOnDeclarator(Sema *s, const DeclSpec *spec, Declarator *d, DefKind def, SMLoc bodyLoc) {
+Decl *Sema_actOnDeclarator(Sema *s, const DeclSpec *spec, Declarator *d, DefKind def) {
   assert(d->ident && "a named declarator");
   // The checks below drop the specifiers C11 does not allow, as Clang does.
   DeclSpec ds = *spec;
   d->isDefinition = def == DEF_FULL;
-  if (ds.storageClass == SC_TYPEDEF && def == DEF_FULL) {
-    if (bodyLoc)
-      Sema_reportTypedefDefinition(s, bodyLoc);
+  // The parser has reported it.
+  if (ds.storageClass == SC_TYPEDEF && def == DEF_FULL)
     ds.storageClass = SC_NONE;
-  }
   d->overloadable =
       AttrList_has(&ds.attrs, ATTR_OVERLOADABLE) || AttrList_has(&d->attrs, ATTR_OVERLOADABLE);
   QualType base = Sema_declSpecToType(s, &ds, d->nameRange.start, &d->invalid);

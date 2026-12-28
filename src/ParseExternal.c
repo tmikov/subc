@@ -33,12 +33,9 @@ static void warnAttributesOnDefinition(Parser *p, const Declarator *d) {
 }
 
 void Parser_parseFunctionDefinition(Parser *p, const DeclSpec *ds, Declarator *d) {
-  SMLoc bodyLoc = Parser_tokLoc(p);
+  if (ds->storageClass == SC_TYPEDEF)
+    SourceMgr_reportError(p->sm_, Parser_tokLoc(p), "function definition declared 'typedef'");
   if (d->chunks[0].u.function.identList) {
-    // Clang's place for it is before the declaration list.
-    if (ds->storageClass == SC_TYPEDEF)
-      Sema_reportTypedefDefinition(p->sema_, bodyLoc);
-    bodyLoc = NULL;
     // The derivations are on a stack that the declarators of the list use too.
     DeclChunk *chunks = BumpAlloc_alloc(p->sema_->cur, d->chunkCount * sizeof(DeclChunk));
     memcpy(chunks, d->chunks, d->chunkCount * sizeof(DeclChunk));
@@ -52,7 +49,7 @@ void Parser_parseFunctionDefinition(Parser *p, const DeclSpec *ds, Declarator *d
     }
   }
   warnAttributesOnDefinition(p, d);
-  Decl *decl = Sema_actOnDeclarator(p->sema_, ds, d, DEF_FULL, bodyLoc);
+  Decl *decl = Sema_actOnDeclarator(p->sema_, ds, d, DEF_FULL);
   if (p->parseBodies_) {
     Parser_parseFunctionBody(p, decl, &d->chunks[0]);
   } else {

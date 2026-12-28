@@ -434,7 +434,8 @@ void Parser_keepVisible(Parser *p, DeclChunk *c);
 void Parser_parseDeclarationList(Parser *p, DeclChunk *c);
 
 /// Parse the rest of a function definition, the current token being the `{` of its body or,
-/// after an identifier list, the start of its declaration list, which is parsed first (see
+/// after an identifier list, the start of its declaration list: with `typedef`, that is `function
+/// definition declared 'typedef'` there. The declaration list is parsed first (see
 /// Parser_parseDeclarationList()): without a `{` after it, that is `expected function body after
 /// function declarator`, and nothing is declared unless one is found before a `;`. Then warn about
 /// the attributes after its declarator (Clang's `GCC does not allow 'x' attribute in this position

@@ -393,4 +393,25 @@ int k09(X, a) enum K9 { X } a; { return a = nope; }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-5]]:9: warning: omitting the parameter name in a function definition is a C23 extension{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-6]]:45: error: use of undeclared identifier 'nope'{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-7]]:5: warning: a function definition without a prototype is deprecated in all versions of C and is not supported in C23{{$}}
+
+// A definition with `typedef`, of either form: the first thing reported.
+typedef int m01(void) __attribute__((weak)) __attribute__((cold)) { return nope; }
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:67: error: function definition declared 'typedef'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:38: warning: GCC does not allow 'weak' attribute in this position on a function definition{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:60: warning: GCC does not allow 'cold' attribute in this position on a function definition{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-4]]:76: error: use of undeclared identifier 'nope'{{$}}
+typedef int m02(a) int a; __attribute__((weak)) { return nope; }
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:20: error: function definition declared 'typedef'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:49: error: expected identifier or '('{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:49: error: type specifier missing, defaults to 'int'; ISO C99 and later do not support implicit int{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-4]]:48: error: expected ';' at end of declaration{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-5]]:58: error: use of undeclared identifier 'nope'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-6]]:13: warning: a function definition without a prototype is deprecated in all versions of C and is not supported in C23{{$}}
+typedef struct S { int f; } m03(int a, struct T b) __attribute__((hot)) { return nope; }
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:47: warning: declaration of 'struct T' will not be visible outside of this function{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:73: error: function definition declared 'typedef'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:67: warning: GCC does not allow 'hot' attribute in this position on a function definition{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-4]]:49: error: variable has incomplete type 'struct T'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-5]]:47: note: forward declaration of 'struct T'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-6]]:82: error: use of undeclared identifier 'nope'{{$}}
 // CHECK-NEXT: {{^}}END{{$}}

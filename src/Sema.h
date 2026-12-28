@@ -529,16 +529,16 @@ void Sema_popScope(Sema *s);
 /// The specifiers left are recorded; a function gets the parameters of its first chunk if that
 /// is a function derivation. A typedef whose specifiers define an anonymous structure, union or
 /// enumeration of exactly its type names it, if it is the first (see TagType_setTypedefName()). A
-/// definition with `typedef` is Clang's `function definition declared 'typedef'` at \p bodyLoc, and
-/// declares a function. After a function definition is declared, a valid one whose result type is
-/// incomplete (but `void`) is `incomplete result type 'T' in function definition` at its name, with
-/// the note of Sema_noteIncompleteType(), and becomes invalid; then its parameters are checked as
-/// Clang's CheckParmsForFunctionDef() does: one of incomplete type is `variable has incomplete type
-/// 'T'` with the note, and becomes invalid; an unnamed one is the C23 extension `omitting the
-/// parameter name in a function definition is a C23 extension`; a `[*]` bound in one's type the
-/// error `variable length array must be bound in function definition`. An object named `main` with
-/// external linkage is, once declared, Clang's warning `variable named 'main' with external linkage
-/// has undefined behavior` where its declaration starts.
+/// definition with `typedef`, which the parser has reported, declares a function. After a function
+/// definition is declared, a valid one whose result type is incomplete (but `void`) is `incomplete
+/// result type 'T' in function definition` at its name, with the note of Sema_noteIncompleteType(),
+/// and becomes invalid; then its parameters are checked as Clang's CheckParmsForFunctionDef() does:
+/// one of incomplete type is `variable has incomplete type 'T'` with the note, and becomes invalid;
+/// an unnamed one is the C23 extension `omitting the parameter name in a function definition is a
+/// C23 extension`; a `[*]` bound in one's type the error `variable length array must be bound in
+/// function definition`. An object named `main` with external linkage is, once declared, Clang's
+/// warning `variable named 'main' with external linkage has undefined behavior` where its
+/// declaration starts.
 ///
 /// The attributes of the declaration are taken after the checks of its specifiers (see
 /// Sema_processDeclAttrs()), `mode` changing its type; an object with `_Alignas` is checked
@@ -550,17 +550,8 @@ void Sema_popScope(Sema *s);
 /// \param ds The specifiers, finished (must not be NULL).
 /// \param d The declarator, named (must not be NULL).
 /// \param def DEF_FULL for a function definition, DEF_NONE otherwise.
-/// \param bodyLoc The `{` of a function definition; NULL otherwise, or if the parser has reported
-///   the `typedef` of one (see Sema_reportTypedefDefinition()).
 /// \return the declaration.
-Decl *Sema_actOnDeclarator(Sema *s, const DeclSpec *ds, Declarator *d, DefKind def, SMLoc bodyLoc);
-
-/// Report a function definition with `typedef` before what the definition itself reports:
-/// `function definition declared 'typedef'` (see Sema_actOnDeclarator()).
-///
-/// \param s The state (must not be NULL).
-/// \param loc The first token after the declarator.
-void Sema_reportTypedefDefinition(Sema *s, SMLoc loc);
+Decl *Sema_actOnDeclarator(Sema *s, const DeclSpec *ds, Declarator *d, DefKind def);
 
 /// Make the declaration of a parameter, with its declared type (see Decl_setParamType(); the
 /// qualifiers, `static` and the bound of an array derivation written first are kept), and if it
