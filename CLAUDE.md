@@ -339,11 +339,13 @@ cmake --build cmake-build-debug --target gen-templates
   standard: it includes the C library's (`#include_next`) and takes back glibc's definition of
   `__attribute__` as nothing for a compiler that is neither GCC nor Clang. The build
   copies them to `lib/subc/include/` next to the executable's directory (`cmake/SyncFiles.cmake`,
-  which removes everything else there; `tests/headers/test_header_copies.py` tests it and an
-  installation, the ctest test `own_headers_copied`). `tests/headers/probe.c`
-  checks them against the building compiler (the ctest test `own_headers_compile`; on macOS
-  `own_headers_compile_arm64` and `own_headers_compile_x86_64`), with `stdatomic.h` if that is
-  Clang. `tests/headers/check_probe_atomic.py` compiles what `subc -E` makes of
+  which removes everything else there; `cmake/SyncDestination.cmake` checks the directory first and
+  is tested alone: never run the script with a path that leads to `/`;
+  `tests/headers/test_header_copies.py` tests both and an installation, the ctest test
+  `own_headers_copied`). `tests/headers/probe.c` checks them against the building compiler (the
+  ctest test `own_headers_compile`; on macOS `own_headers_compile_arm64` and
+  `own_headers_compile_x86_64`), with `stdatomic.h` if that is Clang.
+  `tests/headers/check_probe_atomic.py` compiles what `subc -E` makes of
   `tests/headers/probe_atomic.c`, all of `stdatomic.h` in use, with the host's Clang, if it has one
   (`own_stdatomic_compiled`; on macOS with `_arm64` and `_x86_64` too).
   `tests/headers/probe_cdefs.c` checks the attributes in and after the headers of the host's C
@@ -459,8 +461,9 @@ the same arguments, input, output and status, and records an end that subc does 
 signal, with another status than 0 and 1, or with that of a sanitizer's report (the runner gives
 those one of their own, 86, through `ASAN_OPTIONS`, `LSAN_OPTIONS` and `UBSAN_OPTIONS`). A test
 fails if one of its RUN lines ends with another status than 0 or in time-out, and also, whatever its
-RUN lines say, after such an end of subc; an `XFAIL` does not cover that. So a RUN line must read
-all that subc writes (`| grep error | sed -n 1p`, not `| grep -m 1 error`): SIGPIPE is such an end
+RUN lines say, after such an end of subc. An `XFAIL` covers neither that, nor a RUN line that is out
+of time or cannot be executed, nor a test without RUN lines. So a RUN line must read all that subc
+writes (`| grep error | sed -n 1p`, not `| grep -m 1 error`): SIGPIPE is such an end
 too. When a RUN line ends, all that it left running is killed.
 
 `%bin` is the directory of the compiler itself (for a test of how it is started), `%filecheck` is
