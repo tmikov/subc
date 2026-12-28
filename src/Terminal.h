@@ -5,9 +5,9 @@
 /// Terminal utilities for querying dimensions and controlling text attributes.
 ///
 /// This module provides functions to query whether a stream is a terminal and its dimensions,
-/// and to control text colors and attributes on output streams. All functions are stateless.
+/// and to control the colors and attributes of a text. All functions are stateless.
 ///
-/// The color/attribute functions write ANSI escape sequences unconditionally: the caller decides
+/// The color/attribute functions append ANSI escape sequences unconditionally: the caller decides
 /// whether to use them, typically with Terminal_isTerminal(), so that colors can also be forced
 /// on or off. Nothing checks what the terminal actually supports: an ANSI-compatible terminal is
 /// assumed, and neither TERM (e.g. TERM=dumb) nor NO_COLOR is consulted.
@@ -17,6 +17,8 @@
 /// - Control text colors (normal, red, green)
 /// - Control text attributes (bold)
 /// - No initialization or cleanup required
+
+#include "StringBuffer.h"
 
 #include <stdbool.h>
 #include <stdio.h>
@@ -55,37 +57,34 @@ bool Terminal_isTerminal(FILE *stream);
 ///   \p size->columns is the default
 bool Terminal_getSize(FILE *stream, TerminalSize *size);
 
-/// Resets text attributes to normal on the given stream.
+/// Resets text attributes to normal in a text for a terminal.
 ///
-/// Writes the ANSI escape sequence that resets all text attributes (color, bold, etc.)
-/// to their default state. It is written whether or not the stream is a terminal.
+/// Appends the ANSI escape sequence that resets all text attributes (color, bold, etc.)
+/// to their default state.
 ///
-/// \param stream Output stream to write to (must not be NULL)
-void Terminal_setNormal(FILE *stream);
+/// \param out Text to append to (must not be NULL)
+void Terminal_setNormal(StringBuffer *out);
 
-/// Sets text color to red on the given stream.
+/// Sets text color to red in a text for a terminal.
 ///
-/// Writes the ANSI escape sequence that sets the foreground color to red. It is written
-/// whether or not the stream is a terminal.
+/// Appends the ANSI escape sequence that sets the foreground color to red.
 ///
-/// \param stream Output stream to write to (must not be NULL)
-void Terminal_setRed(FILE *stream);
+/// \param out Text to append to (must not be NULL)
+void Terminal_setRed(StringBuffer *out);
 
-/// Sets text color to green on the given stream.
+/// Sets text color to green in a text for a terminal.
 ///
-/// Writes the ANSI escape sequence that sets the foreground color to green. It is written
-/// whether or not the stream is a terminal.
+/// Appends the ANSI escape sequence that sets the foreground color to green.
 ///
-/// \param stream Output stream to write to (must not be NULL)
-void Terminal_setGreen(FILE *stream);
+/// \param out Text to append to (must not be NULL)
+void Terminal_setGreen(StringBuffer *out);
 
-/// Enables bold text attribute on the given stream.
+/// Enables bold text attribute in a text for a terminal.
 ///
-/// Writes the ANSI escape sequence that enables bold/bright text. It is written whether or
-/// not the stream is a terminal. Bold text remains in effect until explicitly reset with
-/// Terminal_setNormal().
+/// Appends the ANSI escape sequence that enables bold/bright text. Bold text remains in effect
+/// until explicitly reset with Terminal_setNormal().
 ///
-/// \param stream Output stream to write to (must not be NULL)
-void Terminal_setBold(FILE *stream);
+/// \param out Text to append to (must not be NULL)
+void Terminal_setBold(StringBuffer *out);
 
 #endif // TERMINAL_H
