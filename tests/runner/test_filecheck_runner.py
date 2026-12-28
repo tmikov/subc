@@ -239,6 +239,17 @@ def case_timeout(jobs):
         check("Test timed out after 0.2 seconds" in p.stdout, "the reason is given")
 
 
+def case_timeout_by_default():
+    """The time a test has without the option is far above what one takes on a loaded machine."""
+    with tempfile.TemporaryDirectory() as tmp:
+        write_test(tmp, "slow", SLEEP.format(name="slow"))
+        cmd = command(tmp)
+        i = cmd.index("--timeout")
+        p = run_command([sys.executable, "-B", "-c", TIMEOUT_WHEN_STARTED, tmp, "2",
+                         *cmd[2:i], *cmd[i + 2:]])
+        check("Test timed out after 120 seconds" in p.stdout, f"the time: {p.stdout}")
+
+
 def interrupt(sig, jobs, line=SLEEP, count=2):
     """Interrupt the runner with a signal while tests of the RUN line `line` run, each of which
     writes count process ids: they end, those that wait never start, and nothing is reported as a

@@ -20,8 +20,6 @@ if(EXISTS ${PROJECT_SOURCE_DIR}/tests/filecheck)
                 ${PROJECT_SOURCE_DIR}/utils/run-filecheck-tests.py
                 --build-dir ${CMAKE_BINARY_DIR}
                 --source-dir ${PROJECT_SOURCE_DIR}
-                # Enough on a machine that runs other builds and tests at once.
-                --timeout 120
                 ${PROJECT_SOURCE_DIR}/tests/filecheck
         WORKING_DIRECTORY ${CMAKE_BINARY_DIR}
     )

@@ -56,6 +56,10 @@ REMOVED_ENVIRONMENT_VARIABLES = ('MACOSX_DEPLOYMENT_TARGET',)
 # machine's SDK. A test that wants another value sets the variable in its RUN line.
 TEST_SDK = Path('tests') / 'filecheck' / 'Inputs' / 'macos-bare-sdk'
 
+# The time limit of each RUN line in seconds, unless --timeout gives another: enough on a machine
+# that runs other builds and tests at once.
+DEFAULT_TIMEOUT = 120
+
 # The shell of the RUN lines: they need its pipefail.
 SHELL = '/bin/bash'
 
@@ -634,9 +638,9 @@ def main():
     parser.add_argument(
         '--timeout',
         type=float,
-        default=30,
+        default=DEFAULT_TIMEOUT,
         metavar='SECONDS',
-        help='Time limit of each RUN line (default: 30)'
+        help='Time limit of each RUN line (default: %(default)s)'
     )
     parser.add_argument(
         '--build-dir',
