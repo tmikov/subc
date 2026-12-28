@@ -21,3 +21,5 @@ With `overloadable`, `enable_if` also makes two functions of the same type diffe
 ## Log
 
 - 2026-12-28T03:27:55.174Z  Tzvetan Mikov <tmikov@gmail.com>  created
+- 2026-12-28T04:42:32.521Z  Tzvetan Mikov <tmikov@gmail.com>  comment
+    Their arguments are parsed now, with the parameters in scope: `enable_if(nope, "no")` is `use of undeclared identifier 'nope'`. Neither the condition nor the kind of `diagnose_if` is acted on yet: `invalid diagnostic type for 'diagnose_if'` and `is a clang extension` are still missing.
