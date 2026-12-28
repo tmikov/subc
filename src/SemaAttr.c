@@ -273,16 +273,33 @@ static bool hasFunctionType(QualType type) {
 /// \param a An attribute.
 /// \return whether Clang takes it with the type of a declarator, before the others.
 static bool isFunctionTypeAttr(const Attr *a) {
-  return a->kind == ATTR_NORETURN || a->kind == ATTR_CALLING_CONV;
+  return a->kind == ATTR_NORETURN || a->kind == ATTR_CALLING_CONV || a->kind == ATTR_NOCF_CHECK;
 }
 
-/// \param o The attributes of a declaration in Clang's order.
-/// \param i The index of one of them.
-/// \return the first from \p i on that is taken with the declaration, not with its type; the one at
-///   \p i if there is none.
-static const Attr *firstOfDecl(const AttrOrder *o, size_t i) {
+/// \param d A declarator.
+/// \param type The type it makes.
+/// \param a One of its attributes.
+/// \return whether Clang takes the attribute out of the list, for the type: a function derivation
+///   has it then, or nothing. It stays if the type of the specifiers takes it.
+static bool isTakenFromList(const Declarator *d, QualType type, const Attr *a) {
+  if (!isFunctionTypeAttr(a))
+    return false;
+  for (size_t i = 0; i < d->chunkCount; ++i) {
+    if (d->chunks[i].kind == CHUNK_FUNCTION)
+      return true;
+  }
+  return a->kind != ATTR_NOCF_CHECK && !hasFunctionType(type);
+}
+
+/// \param d A declarator.
+/// \param type The type it makes.
+/// \param o The attributes of its declaration in Clang's order.
+/// \param i The index of the first one of the declarator, less than their number.
+/// \return the first one of the declarator that Clang leaves in the list, or the one at \p i.
+static const Attr *
+firstOfDeclarator(const Declarator *d, QualType type, const AttrOrder *o, size_t i) {
   size_t first = i;
-  while (first < o->count && isFunctionTypeAttr(o->items[first]))
+  while (first < o->count && isTakenFromList(d, type, o->items[first]))
     ++first;
   return o->items[first < o->count ? first : i];
 }
@@ -297,6 +314,19 @@ static void checkCallingConvention(Sema *s, const Attr *a) {
     Sema_warnIgnoredAttr(s, a, "'%s' calling convention is not supported for this target");
 }
 
+/// Warn about a `nocf_check` that a type takes. Clang looks neither at the type nor at the
+/// arguments, and writes the name in this way however it is spelled.
+///
+/// \param s The state.
+/// \param a The attribute.
+static void warnNocfCheck(Sema *s, const Attr *a) {
+  SourceMgr_reportWarning(
+      s->sm,
+      a->loc,
+      WARN_IGNORED_ATTRIBUTE,
+      "'nocf_check' attribute ignored; use -fcf-protection to enable the attribute");
+}
+
 /// Act on an attribute of function types, which is not kept on the declaration (see
 /// Sema_processDeclAttrs()).
 ///
@@ -308,8 +338,12 @@ static void checkCallingConvention(Sema *s, const Attr *a) {
 static void
 actOnFunctionTypeAttr(Sema *s, DeclKind kind, const Attr *a, QualType type, DeclAttrs *out) {
   if (kind == DECL_TAG || kind == DECL_LABEL || kind == DECL_ENUM_CONST) {
-    if (Sema_checkAttrArgCount(s, a))
+    if (a->kind == ATTR_NOCF_CHECK)
+      Sema_checkAttr(s, a, Sema_attrOn(kind, type));
+    else if (Sema_checkAttrArgCount(s, a))
       Sema_warnIgnoredAttr(s, a, "'%s' attribute only applies to functions and methods");
+  } else if (a->kind == ATTR_NOCF_CHECK) {
+    warnNocfCheck(s, a);
   } else if (!hasFunctionType(type)) {
     if (a->kind != ATTR_NORETURN || Sema_checkAttrArgCount(s, a))
       checkFunctionTypeAttr(s, a, type);
@@ -571,7 +605,11 @@ void Sema_processDeclAttrs(
           out->alignedAttr = values[i];
       }
       if (pass == 1 && (i + 1 == specCount || i + 1 == o.count))
-        Sema_finishAttrList(s, &owner, firstOfDecl(&o, i < specCount ? 0 : specCount), out);
+        Sema_finishAttrList(
+            s,
+            &owner,
+            i < specCount ? o.items[0] : firstOfDeclarator(d, *type, &o, specCount),
+            out);
     }
   }
   if (kind == DECL_TYPEDEF)
@@ -668,6 +706,10 @@ void Sema_checkTypeNameAttrs(Sema *s, const DeclSpec *ds, const Declarator *d, Q
     for (const Attr *a = lists[i]->first; a; a = a->next) {
       if (!isFunctionTypeAttr(a))
         continue;
+      if (a->kind == ATTR_NOCF_CHECK) {
+        warnNocfCheck(s, a);
+        continue;
+      }
       bool isOnFunction = hasFunctionType(type);
       if ((isOnFunction || a->kind == ATTR_NORETURN) && !Sema_checkAttrArgCount(s, a))
         continue;

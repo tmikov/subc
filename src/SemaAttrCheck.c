@@ -42,6 +42,11 @@ unsigned Sema_attrOn(DeclKind kind, QualType type) {
   return on | (FunctionType_isPrototyped(type) ? ATTR_ON_PROTOTYPED : 0);
 }
 
+bool Sema_isKnownAttr(const Sema *s, const Attr *a) {
+  return a->info &&
+      (a->kind != ATTR_NOCF_CHECK || TypeTable_target(s->types)->arch == TARGET_ARCH_X86_64);
+}
+
 bool Sema_checkAttrArgCount(Sema *s, const Attr *a) {
   if (a->info->flags & ATTR_FLAG_SKIP_ARGS && a->argCount)
     return true;
@@ -71,7 +76,7 @@ bool Sema_checkAttrArgCount(Sema *s, const Attr *a) {
 
 bool Sema_checkAttr(Sema *s, const Attr *a, unsigned on) {
   const char *name = a->name->name->str.data;
-  if (!a->info) {
+  if (!Sema_isKnownAttr(s, a)) {
     SourceMgr_reportWarning(
         s->sm, a->loc, WARN_UNKNOWN_ATTRIBUTE, "unknown attribute '%s' ignored", name);
     return false;

@@ -33,7 +33,8 @@ static unsigned stmtOn(const Stmt *stmt) {
 /// \param on What the statement is.
 /// \return whether the attribute stays.
 static bool checkStmtAttr(Sema *s, const Attr *a, unsigned on) {
-  if (!a->info || a->info->action == ATTR_IGNORE || (a->info->flags & ATTR_FLAG_SILENT))
+  if (!Sema_isKnownAttr(s, a) || a->info->action == ATTR_IGNORE ||
+      (a->info->flags & ATTR_FLAG_SILENT))
     return Sema_checkAttr(s, a, on);
   // The parser has reported it.
   if (a->info->action == ATTR_REJECT && a->kind == ATTR_OTHER)

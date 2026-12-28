@@ -11,6 +11,12 @@
 
 #include "SemaAttr.h"
 
+/// \param s The state.
+/// \param a An attribute.
+/// \return whether the attribute exists on the target, for a declaration or a statement that takes
+///   it itself. Clang looks at that only then: a type takes `nocf_check` on every target.
+bool Sema_isKnownAttr(const Sema *s, const Attr *a);
+
 /// Check an attribute of a declaration as Clang does before what is particular to it, in its order:
 /// - an unknown one is `unknown attribute 'x' ignored`, one of another language (ATTR_IGNORE)
 ///   `'x' attribute ignored`;

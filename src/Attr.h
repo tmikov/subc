@@ -58,6 +58,10 @@ typedef enum AttrKind {
   /// A calling convention, such as `cdecl` or `ms_abi`: a part of a function type, which subc
   /// checks and drops.
   ATTR_CALLING_CONV,
+  /// `nocf_check`, a part of a function type under `-fcf-protection`: subc does not have that
+  /// option, and Clang without it warns wherever a type takes the attribute, on every target;
+  /// elsewhere it is an attribute of x86-64 (see Sema_isKnownAttr()).
+  ATTR_NOCF_CHECK,
   /// `cleanup(f)`: the function to call when an object of a block goes out of scope.
   ATTR_CLEANUP,
   /// `section("name")`.
