@@ -35,8 +35,9 @@ void Sema_markUsed(Sema *s, Decl *d, SMLoc loc) {
   // An object of the file scope without a definition is external, or is completed at the end.
   if (d->kind != DECL_FUNCTION)
     return;
-  const DeclDefs *defs = Decl_defs(first);
-  if (!defs->last && (d->linkage == LINKAGE_INTERNAL || (defs->anyInline && !d->gnuInline)))
+  if (Decl_entityDefinition(first))
+    return;
+  if (d->linkage == LINKAGE_INTERNAL || (Decl_defs(first)->anyInline && !d->gnuInline))
     needDefinition(s, first, loc);
 }
 
@@ -115,8 +116,9 @@ void Sema_reportUndefined(Sema *s) {
   for (size_t i = 0; i < count; ++i) {
     const Decl *first = uses[i];
     const DeclDefs *defs = Decl_defs(first);
-    bool internal = first->linkage == LINKAGE_INTERNAL;
-    if (!defs->needed || first->invalid || defs->last || Sema_isBuiltinFunction(s, first))
+    bool internal = Decl_entityLinkage(first) == LINKAGE_INTERNAL;
+    if (!defs->needed || first->invalid || Decl_entityDefinition(first) ||
+        Sema_isBuiltinFunction(s, first))
       continue;
     if (!internal && !defs->anyInline)
       continue;

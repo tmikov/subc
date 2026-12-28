@@ -132,7 +132,9 @@ typedef enum PrototypeOrigin {
 /// declarations linked to the first one (see Decl::prev) count.
 typedef struct DeclDefs {
   /// The latest declaration that is a definition (DEF_FULL), an invalid one (a redefinition)
-  /// included; NULL for none.
+  /// included; NULL for none. It may be a GNU89 inline definition (`extern inline` with
+  /// `gnu_inline`) of a function that a later `static` declaration made internal, which that body
+  /// does not define: see Decl_entityDefinition().
   struct Decl *last;
   /// The latest valid declaration that is a definition; NULL for none.
   struct Decl *lastValid;
@@ -143,7 +145,8 @@ typedef struct DeclDefs {
   /// entity; NULL for none. A declaration in a block does not count.
   struct Decl *latest;
   /// The latest declaration linked, of any scope, closed ones included (Clang's
-  /// getMostRecentDecl()); NULL while the first one is the only one.
+  /// getMostRecentDecl()); NULL while the first one is the only one. The linkage of the entity is
+  /// its linkage, not that of the first one (see Decl_entityLinkage()).
   struct Decl *newest;
   /// The function body \c newest is in, as Sema::bodyCount_ numbers them; 0 at file scope.
   unsigned newestBody;
@@ -549,6 +552,24 @@ static inline DeclDefs *Decl_defs(const Decl *d) {
   Decl *first = d->first;
   assert((first->kind == DECL_VAR || first->kind == DECL_FUNCTION) && "not an object or function");
   return first->kind == DECL_VAR ? &first->u.var.defs : &first->u.function.defs;
+}
+
+/// \param d A DECL_VAR or DECL_FUNCTION declaration (must not be NULL).
+/// \return the linkage of its entity: that of the latest declaration. An earlier one may have
+///   another: a `static` function may follow a GNU89 inline definition, with external linkage, and
+///   has internal linkage, as in GCC (C11 6.2.2p3).
+static inline Linkage Decl_entityLinkage(const Decl *d) {
+  const Decl *newest = Decl_defs(d)->newest;
+  return (Linkage)(newest ? newest : d->first)->linkage;
+}
+
+/// \param d A DECL_VAR or DECL_FUNCTION declaration (must not be NULL).
+/// \return the latest definition (DEF_FULL) of its entity, an invalid one included; NULL for none.
+///   A GNU89 inline definition before a `static` declaration is not one: calls of the function that
+///   the `static` one declares do not mean that body.
+static inline Decl *Decl_entityDefinition(const Decl *d) {
+  Decl *last = Decl_defs(d)->last;
+  return last && (Linkage)last->linkage == Decl_entityLinkage(d) ? last : NULL;
 }
 
 /// \param d A declaration (must not be NULL).

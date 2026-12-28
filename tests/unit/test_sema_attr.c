@@ -274,6 +274,50 @@ static void testUsed(void) {
   TEST_PASS();
 }
 
+/// The linkage of an entity is that of its latest declaration, and its definition is one with that
+/// linkage: not a GNU89 inline definition before a `static` declaration.
+static void testEntityDefinition(void) {
+#define GNU_INLINE "extern inline __attribute__((gnu_inline)) "
+  static const struct {
+    const char *src;
+    Linkage linkage;
+    /// The number of declarations after the definition; -1 for no definition.
+    int later;
+  } kCases[] = {
+      {"int f(void);", LINKAGE_EXTERNAL, -1},
+      {"static int f(void); int f(void) { return 1; }", LINKAGE_INTERNAL, 0},
+      {"int f(void) { return 1; } int f(void);", LINKAGE_EXTERNAL, 1},
+      {GNU_INLINE "int f(void) { return 1; }", LINKAGE_EXTERNAL, 0},
+      {GNU_INLINE "int f(void) { return 1; } int f(void);", LINKAGE_EXTERNAL, 1},
+      {GNU_INLINE "int f(void); static int f(void);", LINKAGE_INTERNAL, -1},
+      {GNU_INLINE "int f(void) { return 1; } static int f(void);", LINKAGE_INTERNAL, -1},
+      {GNU_INLINE "int f(void) { return 1; } static int f(void); int f(void);",
+       LINKAGE_INTERNAL,
+       -1},
+      {GNU_INLINE "int f(void) { return 1; } static int f(void) { return 2; } int f(void);",
+       LINKAGE_INTERNAL,
+       1},
+  };
+#undef GNU_INLINE
+  for (size_t i = 0; i < sizeof(kCases) / sizeof(kCases[0]); ++i) {
+    ParserFixture f;
+    parse(&f, "x86_64-linux-gnu", kCases[i].src);
+    const Decl *d = ParserFixture_lookup(&f, "f");
+    const Decl *definition = NULL;
+    if (kCases[i].later >= 0) {
+      definition = d;
+      for (int n = kCases[i].later; n; --n)
+        definition = definition->prev;
+    }
+    TEST_ASSERT(Decl_entityLinkage(d) == kCases[i].linkage, kCases[i].src);
+    TEST_ASSERT(Decl_entityLinkage(d->first) == kCases[i].linkage, kCases[i].src);
+    TEST_ASSERT_PTR_EQ(definition, Decl_entityDefinition(d), kCases[i].src);
+    TEST_ASSERT_PTR_EQ(definition, Decl_entityDefinition(d->first), kCases[i].src);
+    ParserFixture_done(&f);
+  }
+  TEST_PASS();
+}
+
 /// An `alias` or `weakref("target")` makes a declaration a definition, but not after an error.
 static void testAliasDefinition(void) {
   static const struct {
@@ -510,6 +554,7 @@ int test_sema_attr_main(void) {
   testNoreturnMarks();
   testCleanup();
   testUsed();
+  testEntityDefinition();
   testAliasDefinition();
   testKeptAttrs();
   testKeptSection();
