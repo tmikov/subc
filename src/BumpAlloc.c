@@ -3,10 +3,12 @@
 
 #include "BumpAlloc.h"
 
+#include "CompilerSupport.h"
 #include "xmalloc.h"
 
 #include <assert.h>
 #include <stdlib.h>
+#include <string.h>
 
 void BumpAlloc_init(
     BumpAlloc *alloc,
@@ -23,6 +25,7 @@ void BumpAlloc_init(
   alloc->maxSegmentSize_ = maxSegmentSize;
   alloc->separateThreshold_ = separateThreshold;
   alloc->curSegmentSize_ = initialSegmentSize;
+  alloc->firstSegmentSize_ = initialSegmentSize;
 
   // Always allocate the first segment
   void *segment = xmalloc(initialSegmentSize);
@@ -40,6 +43,35 @@ void BumpAlloc_done(BumpAlloc *alloc) {
   alloc->current_ = NULL;
   alloc->end_ = NULL;
   alloc->curSegmentSize_ = 0;
+}
+
+void BumpAlloc_reset(BumpAlloc *alloc) {
+  assert(alloc && "alloc must not be NULL");
+  assert(alloc->current_ && "alloc is not initialized");
+
+  char *first = *VoidVector_at(&alloc->segments_, 0);
+  size_t size = alloc->firstSegmentSize_;
+  if (alloc->segments_.size == 1 && alloc->current_ == first)
+    return;
+
+  if (COMPILER_ADDRESS_SANITIZER) {
+    // The new segment comes first, so that it is not the old one's memory.
+    char *fresh = xmalloc(size);
+    free(first);
+    first = fresh;
+    *VoidVector_at(&alloc->segments_, 0) = first;
+  } else {
+#ifndef NDEBUG
+    // Of the first segment, what was allocated: all of it if a later one took its place.
+    size_t used = alloc->end_ == first + size ? (size_t)(alloc->current_ - first) : size;
+    memset(first, 0xDB, used);
+#endif
+  }
+  while (alloc->segments_.size > 1)
+    free(*VoidVector_popBack(&alloc->segments_));
+  alloc->current_ = first;
+  alloc->end_ = first + size;
+  alloc->curSegmentSize_ = size;
 }
 
 void *BumpAlloc_allocSlow(BumpAlloc *alloc, size_t alignedSize) {

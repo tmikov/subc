@@ -20,9 +20,11 @@
 /// `external`, `internal` or `none`; `<definition>` `definition` or `tentative` (the object
 /// whose tentative definitions the end of the translation unit completed shows its completed
 /// type), neither for a redefinition, which is not one. `invalid` is there where Clang's
-/// declaration is invalid. `<attributes>` are what changes layout or the symbol: `packed`,
-/// `aligned=N` (the larger of `aligned` and `_Alignas`), `asm="name"` (`"`, `\` and non-printable
-/// bytes escaped). The line and the column are those of the name, without a file name.
+/// declaration is invalid. `<attributes>` are what changes layout or the symbol, or what calls and
+/// scopes do with it: `packed`, `pure`, `const` and `warn_unused_result` (the marks of Decl, also
+/// those a builtin has), `cleanup=<function>`, `aligned=N` (the larger of `aligned` and
+/// `_Alignas`), `asm="name"` (`"`, `\` and non-printable bytes escaped). The line and the column
+/// are those of the name, without a file name.
 ///
 /// `<layout>` is `size=N align=N` in bytes, for an object or a typedef of a complete type (the
 /// alignment of an object is the one its attributes give it; an array with an error in its bound,
@@ -30,16 +32,25 @@
 /// structure, a union or an enumeration; a declaration of a tag that is nowhere defined says
 /// `incomplete`. Under a definition, indented:
 ///
-///     member <name|(anonymous)|(unnamed bit-field)> '<type>' offset=N [invalid]
+///     member <name|(anonymous)> '<type>' offset=N [invalid] [warn_unused_result]
+///
 ///     member <name|(unnamed bit-field)> '<type>' bit-offset=N width=W [invalid]
+///
 ///     enum-const <name> '<type>' = <value> [invalid]
 ///
 /// The members of an anonymous member are indented under it, and all offsets are from the start
 /// of the structure or union of the definition. They are listed there only: the line of the
 /// definition of the anonymous member's type has no members under it, so that nested anonymous
 /// members are listed once. Under a function its parameters:
-/// `param <name|(unnamed)> '<type>' [invalid]`, those of its type, unnamed, where the
-/// declaration writes none (`F f;` after `typedef int F(int);`).
+/// `param <name|(unnamed)> '<type>' [invalid] [warn_unused_result]`, those of its type, unnamed,
+/// where the declaration writes none (`F f;` after `typedef int F(int);`).
+///
+/// What the declaration of an object or a typedef of variably modified type evaluates where it is
+/// reached is under it, first, in the order in which it does: `bound <expr>` for the bound of an
+/// array of variable length, `typeof <expr>` for the operand of a `__typeof__` (see
+/// Type_typeofOperand()), as Expr_print() writes them; what a typedef name in the type stands for
+/// is under the declaration of that name alone. Under a parameter of a function definition is
+/// what its type as written (Decl::u.param.writtenType) evaluates at the entry.
 ///
 /// The initializer of an object is indented under it: `init <expr>` for an expression
 /// (`init <recovery-expr>(...)` for an initializer that an error leaves unchecked, or that could
@@ -65,13 +76,47 @@
 /// `.a...e as in #K`, `[i...j] as in #K`. Every other subobject has its own line. So a list that
 /// differs from an earlier one in a few places costs a few lines, not one for each subobject.
 ///
+/// The body of a function is under its parameters:
+/// a line for each statement, those in it (but for a label's) indented under it, ending in `error`
+/// if something in it was lost to an error (Stmt::hasError):
+///
+///     compound
+///     null
+///     expr <expr>
+///     if <expr>              its statement under it, then `else` and the other one
+///     while <expr>
+///     do                     its body under it, then the line `while <expr>`
+///     for                    under it `init <expr>`, `cond <expr>`, `step <expr>`, those that are
+///                            there, and its body; the declarations are under `init`
+///     switch <expr>          its body under it
+///     case <expr> [= <value>] -> switch <line>:<col>
+///                            the value converted, then its `switch`; the statement it is on is
+///                            the next line, not indented under it: labels may be many
+///     default -> switch <line>:<col>
+///     label <name>           the statement it is on is the next line too
+///     goto <name> [-> label <line>:<col>]
+///     break -> <stmt> <line>:<col>
+///     continue -> <stmt> <line>:<col>
+///     return [<expr>]
+///     decl                   the declarations under it, as those of the file scope
+///
+/// `<expr>` is the expression as written and its type, then the implicit conversions of the whole
+/// of it, the innermost first, each with Clang's name for it and the type it gives: `c 'char'
+/// <LValueToRValue 'char'> <IntegralCast 'int'>`. One whose type is not known because of an error
+/// is
+/// `<recovery-expr>(c) unchecked`. `null` is also what stands for a statement an error left nothing
+/// of, which has `error` then, and for none after a label at the end of a block. The initializers
+/// of a body are numbered from 1 again. `<stmt>` is `while`, `do`, `for` or `switch`, and its
+/// place.
 #include "Sema.h"
+#include "StmtDump.h"
 #include "StringBuffer.h"
 
 /// Append the dump of the translation unit \p s has parsed to \p out.
 ///
 /// \param s The state, after Sema_actOnEndOfTranslationUnit() (must not be NULL).
+/// \param bodies The bodies of its functions, or NULL to leave them out.
 /// \param out Receives the text (initialized, must not be NULL).
-void DeclDump_print(Sema *s, StringBuffer *out);
+void DeclDump_print(Sema *s, BodyDump *bodies, StringBuffer *out);
 
 #endif // DECLDUMP_H

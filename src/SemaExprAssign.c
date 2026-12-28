@@ -376,10 +376,12 @@ static bool diagnoseAssignment(
     break;
   }
   bool incompatible = result == ASSIGN_INCOMPATIBLE;
-  // An argument is named first, an assigned or initialized object first.
+  // The value is named first when it is passed or returned, the object when one is assigned or
+  // initialized.
   bool passing = site->context == ASSIGN_PASSING;
-  QualType first = passing ? src : dst, second = passing ? dst : src;
-  bool firstOverloaded = passing && overloaded, secondOverloaded = !passing && overloaded;
+  bool sourceFirst = passing || site->context == ASSIGN_RETURNING;
+  QualType first = sourceFirst ? src : dst, second = sourceFirst ? dst : src;
+  bool firstOverloaded = sourceFirst && overloaded, secondOverloaded = !sourceFirst && overloaded;
   StringBuffer msg;
   StringBuffer_init(&msg);
   StringBuffer_append(&msg, prefix);
@@ -402,6 +404,14 @@ static bool diagnoseAssignment(
         &msg,
         incompatible ? " with an expression of incompatible type "
                      : " with an expression of type ");
+    break;
+  case ASSIGN_RETURNING:
+    StringBuffer_append(&msg, "returning ");
+    appendType(&msg, first, firstOverloaded);
+    StringBuffer_append(
+        &msg,
+        incompatible ? " from a function with incompatible result type "
+                     : " from a function with result type ");
     break;
   }
   appendType(&msg, second, secondOverloaded);
@@ -548,6 +558,7 @@ resolveOverloadByTarget(Sema *s, QualType to, Expr *from, const Expr *ovl, const
     free(cands);
     Expr *ref = Sema_makeDeclRef(s, d, ovl->range);
     ref->kind = EXPR_DECL_REF;
+    Sema_useDecl(s, d, ovl->range.start);
     Sema_finishExpr(ref);
     if (isUnary(Expr_ignoreParens(from), EXPR_OP_ADDR))
       return Sema_actOnAddressOf(s, from->range.start, ref);
@@ -620,11 +631,7 @@ static Expr *transparentUnionArgument(Sema *s, QualType to, Expr *from) {
     }
     if (converted) {
       Expr *u = Expr_create(
-          s->alloc,
-          EXPR_TRANSPARENT_UNION,
-          QualType_unqualified(to),
-          from->range,
-          from->range.start);
+          s->cur, EXPR_TRANSPARENT_UNION, QualType_unqualified(to), from->range, from->range.start);
       u->u.unionArg.operand = converted;
       u->u.unionArg.memberIndex = i;
       return Sema_finishExpr(u);
@@ -656,7 +663,7 @@ Expr *Sema_checkAssignment(Sema *s, QualType to, Expr *from, const AssignSite *s
     NullPointerKind npk = Sema_nullPointerKind(s, from);
     if (npk != NULL_POINTER_NONE) {
       if (npk == NULL_POINTER_ZERO_EXPRESSION && QualType_kind(from->type) != TY_POINTER &&
-          !s->unevaluated) {
+          s->context.kind != EVAL_UNEVALUATED) {
         Sema_warning(
             s,
             Sema_exprLoc(from),
@@ -745,8 +752,6 @@ static Expr *checkedAssign(Sema *s, ExprOp op, SMLoc opLoc, Expr *lhs, Expr *rhs
     return Sema_uncheckedAssign(s, op, opLoc, lhs, rhs);
   if (!Sema_checkUnevaluatedOperand(s, lhs))
     return NULL;
-  Sema_checkArrayAccess(s, lhs);
-  Sema_checkArrayAccess(s, rhs);
   // The type of the value the object gets (C11 6.5.16p3), of an atomic object the type it holds.
   QualType type = QualType_valueType(lhs->type);
   QualType computeType = {NULL, 0};
@@ -774,11 +779,13 @@ static Expr *checkedAssign(Sema *s, ExprOp op, SMLoc opLoc, Expr *lhs, Expr *rhs
     if (!diagnoseAssignment(s, result, &site, lhs->type, computeType, rhs, false, NULL, 0))
       return NULL;
   }
-  Expr *e = Expr_create(s->alloc, EXPR_ASSIGN, type, Sema_spanning(lhs, rhs), opLoc);
+  Expr *e = Expr_create(s->cur, EXPR_ASSIGN, type, Sema_spanning(lhs, rhs), opLoc);
   e->u.assign.op = op;
   e->u.assign.lhs = lhs;
   e->u.assign.rhs = rhs;
   e->u.assign.computeType = computeType;
+  Sema_checkArrayAccess(s, lhs);
+  Sema_checkArrayAccess(s, rhs);
   return Sema_finishExpr(e);
 }
 

@@ -94,7 +94,7 @@ static bool followPath(
     const ConstPathEntry *const *entries,
     size_t from,
     size_t n) {
-  BumpAlloc *alloc = ev->s->alloc;
+  BumpAlloc *alloc = ev->s->cur;
   ConstDetail d;
   for (size_t i = from; i < n && !a->invalid; ++i) {
     const ConstPathEntry *e = entries[i];
@@ -414,7 +414,7 @@ static bool readDecl(
     SemaConst_recordFailure(ev, evaluated, loc);
     return false;
   }
-  if (ConstAddress_isWeakDecl(decl)) {
+  if (Decl_isWeak(decl->first)) {
     failRead(ev, evaluated, CONST_PROBLEM_VAR_INIT_WEAK, decl, loc);
     return false;
   }
@@ -480,9 +480,20 @@ void SemaConst_readAddress(
       return;
     }
     if (cur.baseKind == CONST_BASE_COMPOUND_LITERAL && !isVolatile) {
+      const ConstCompoundLiteral *literal = cur.base.literal;
+      // As in Clang, its initializer is evaluated before anything is read.
+      if (literal->updateLoc) {
+        // That evaluation stops at the update.
+        SemaConst_recordFailure(ev, evaluated, literal->updateLoc);
+        return;
+      }
+      if (literal->problem) {
+        SemaConst_recordProblem(ev, evaluated, literal->problem);
+        if (literal->problem->state.failed)
+          return;
+      }
       // Clang's rule for GCC: an element of a compound literal of an array type is read only if
       // the type is constant.
-      const ConstCompoundLiteral *literal = cur.base.literal;
       if (QualType_kind(literal->type) == TY_ARRAY && !SemaConst_isAggregate(type) &&
           !QualType_hasElementQual(literal->type, QUAL_CONST)) {
         ConstDetail d;
@@ -491,11 +502,6 @@ void SemaConst_readAddress(
         d.hasValue = false;
         d.literal = literal->expr;
         SemaConst_record(ev, evaluated, CONST_PROBLEM_READ_COMPOUND_LITERAL, &d, loc, NULL);
-        return;
-      }
-      if (literal->updateLoc) {
-        // Clang's evaluation of the initializer stops at the update.
-        SemaConst_recordFailure(ev, evaluated, literal->updateLoc);
         return;
       }
       bool goesOn = readInit(

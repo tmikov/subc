@@ -478,12 +478,12 @@ const Q tree6[3] = AS(Q[3]) {[0 ... 2] = (Q){{1, 2, 3, 4}, 5}, [0 ... 1] = 9, 8}
 // CHECK-NEXT: {{^}}  init-list 'const Q[3]' (aka 'const struct Q[3]'){{$}}
 // CHECK-NEXT: {{^}}    [0] update elided{{$}}
 // CHECK-NEXT: {{^}}      init (Q){{[{][{]}}1, 2, 3, 4}, 5} #1{{$}}
-// CHECK-NEXT: {{^}}      init-list 'const struct Q'{{$}}
+// CHECK-NEXT: {{^}}      init-list 'const Q' (aka 'const struct Q'){{$}}
 // CHECK-NEXT: {{^}}        .s init-list 'S' (aka 'struct S') #2{{$}}
 // CHECK-NEXT: {{^}}          .a init 9 #3{{$}}
 // CHECK-NEXT: {{^}}    [1] update elided{{$}}
 // CHECK-NEXT: {{^}}      -> #1{{$}}
-// CHECK-NEXT: {{^}}      init-list 'const struct Q'{{$}}
+// CHECK-NEXT: {{^}}      init-list 'const Q' (aka 'const struct Q'){{$}}
 // CHECK-NEXT: {{^}}        .s init-list 'S' (aka 'struct S') #4{{$}}
 // CHECK-NEXT: {{^}}          .a -> #3{{$}}
 // CHECK-NEXT: {{^}}          .b init 8{{$}}

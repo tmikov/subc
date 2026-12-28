@@ -2,305 +2,15 @@
 #define SEMAEXPRINTERNAL_H
 
 /// \file SemaExprInternal.h
-/// What the files of sema's expressions share (SemaExpr.c, SemaExprBinary.c, SemaExprRef.c,
-/// SemaExprCall.c, SemaExprAssign.c, SemaExprLvalue.c, SemaExprConv.c, SemaConvert.c,
-/// SemaTypo.c, SemaBuiltin.c, SemaBuiltinTable.c, SemaBuiltinAtomic.c, SemaExprWarn.c,
-/// SemaRecovery.c, SemaConst.c): the conversions of operands, the assignment conversion, the
-/// builtin functions, the warnings about operators, called as the nodes are made, typo correction,
-/// and the folding they need. Not part of sema's interface; named `Sema_*` as it is (see Sema.h).
+/// What the files of sema's expressions share (SemaExpr.c, SemaExprBinary.c, SemaExprCond.c,
+/// SemaExprTrait.c, SemaExprRef.c, SemaExprCall.c, SemaOverload.c, SemaExprAssign.c,
+/// SemaExprLvalue.c, SemaExprConv.c, SemaConvert.c, SemaTypo.c, SemaBuiltin.c, SemaBuiltinTable.c,
+/// SemaBuiltinAtomic.c, SemaExprWarn.c, SemaRecovery.c, SemaConst.c): the conversions of operands,
+/// the assignment conversion, the warnings about operators, called as the nodes are made, typo
+/// correction, and the folding they need; the builtin functions are in SemaBuiltinInternal.h. Not
+/// part of sema's interface; named `Sema_*` as it is (see Sema.h).
 
 #include "SemaExpr.h"
-
-// ---------------------------------------------------------------------------------------------
-// Builtin functions (SemaBuiltin.c)
-
-/// The builtin functions whose calls sema folds or checks itself (see Sema_lookupBuiltin()); their
-/// declarations carry the id (DeclExtra::builtinId).
-typedef enum BuiltinId {
-  /// Not a builtin.
-  BUILTIN_NONE,
-  /// `int __builtin_constant_p()`: whether its operand folds to a constant.
-  BUILTIN_CONSTANT_P,
-  /// `int __builtin_classify_type()`: GCC's class of its operand's type.
-  BUILTIN_CLASSIFY_TYPE,
-  /// `long __builtin_expect(long, long)` and `__builtin_expect_with_probability(long, long,
-  /// double)`: the first argument, the only one evaluated.
-  BUILTIN_EXPECT,
-  /// `size_t __builtin_strlen(const char *)`.
-  BUILTIN_STRLEN,
-  /// `double __builtin_huge_val(void)`: infinity.
-  BUILTIN_HUGE_VAL,
-  /// `float __builtin_huge_valf(void)`.
-  BUILTIN_HUGE_VALF,
-  /// `long double __builtin_huge_vall(void)`.
-  BUILTIN_HUGE_VALL,
-  /// `double __builtin_inf(void)`.
-  BUILTIN_INF,
-  /// `float __builtin_inff(void)`.
-  BUILTIN_INFF,
-  /// `long double __builtin_infl(void)`.
-  BUILTIN_INFL,
-  /// `double __builtin_nan(const char *)`: a quiet NaN whose payload the string gives.
-  BUILTIN_NAN,
-  /// `float __builtin_nanf(const char *)`.
-  BUILTIN_NANF,
-  /// `long double __builtin_nanl(const char *)`.
-  BUILTIN_NANL,
-  /// `double __builtin_nans(const char *)`: a signaling NaN.
-  BUILTIN_NANS,
-  /// `float __builtin_nansf(const char *)`.
-  BUILTIN_NANSF,
-  /// `long double __builtin_nansl(const char *)`.
-  BUILTIN_NANSL,
-  /// `T __builtin_align_up(T, size_t)`: an integer rounded up to a multiple of a power of 2.
-  BUILTIN_ALIGN_UP,
-  /// `T __builtin_align_down(T, size_t)`: rounded down.
-  BUILTIN_ALIGN_DOWN,
-  /// `_Bool __builtin_is_aligned(T, size_t)`: whether an integer is a multiple of a power of 2.
-  BUILTIN_IS_ALIGNED,
-  /// `_Bool __c11_atomic_is_lock_free(size_t)`: whether objects of a size are lock-free.
-  BUILTIN_C11_ATOMIC_IS_LOCK_FREE,
-  /// `_Bool __atomic_is_lock_free(size_t, const volatile void *)`: whether an object of a size at
-  /// an address is; like the other two, only its first argument is evaluated.
-  BUILTIN_ATOMIC_IS_LOCK_FREE,
-  /// `_Bool __atomic_always_lock_free(size_t, const volatile void *)`: false where the other two
-  /// are not known.
-  BUILTIN_ATOMIC_ALWAYS_LOCK_FREE,
-  /// `int __builtin_clz(unsigned)`, `__builtin_clzl` and `__builtin_clzll`: the leading zero
-  /// bits of a value other than 0.
-  BUILTIN_CLZ,
-  /// `__builtin_ctz`, `__builtin_ctzl`, `__builtin_ctzll`: the trailing zero bits of a value
-  /// other than 0.
-  BUILTIN_CTZ,
-  /// `__builtin_popcount`, `__builtin_popcountl`, `__builtin_popcountll`: the bits set.
-  BUILTIN_POPCOUNT,
-  /// `__builtin_parity`, `__builtin_parityl`, `__builtin_parityll`: the bits set, modulo 2.
-  BUILTIN_PARITY,
-  /// `int __builtin_ffs(int)`, `__builtin_ffsl`, `__builtin_ffsll`: one plus the index of the
-  /// lowest bit set, 0 for 0.
-  BUILTIN_FFS,
-  /// `int __builtin_clrsb(int)`, `__builtin_clrsbl`, `__builtin_clrsbll`: the leading bits
-  /// equal to the sign bit, after it.
-  BUILTIN_CLRSB,
-  /// `__builtin_bswap16`, `__builtin_bswap32`, `__builtin_bswap64`: the bytes reversed.
-  BUILTIN_BSWAP,
-  /// `double __builtin_fabs(double)`, `__builtin_fabsf`, `__builtin_fabsl`.
-  BUILTIN_FABS,
-  /// `double __builtin_copysign(double, double)`, `__builtin_copysignf`, `__builtin_copysignl`.
-  BUILTIN_COPYSIGN,
-  /// `double __builtin_fmax(double, double)`, `__builtin_fmaxf`, `__builtin_fmaxl`.
-  BUILTIN_FMAX,
-  /// `double __builtin_fmin(double, double)`, `__builtin_fminf`, `__builtin_fminl`.
-  BUILTIN_FMIN,
-  /// `int __builtin_isnan(...)`: whether a floating value is a NaN.
-  BUILTIN_ISNAN,
-  /// `int __builtin_isinf(...)`: whether it is an infinity.
-  BUILTIN_ISINF,
-  /// `int __builtin_isfinite(...)`: whether it is neither an infinity nor a NaN.
-  BUILTIN_ISFINITE,
-  /// `int __builtin_isnormal(...)`: whether it is finite, not zero and not subnormal.
-  BUILTIN_ISNORMAL,
-  /// `int __builtin_isinf_sign(...)`: -1 for -infinity, 1 for +infinity, else 0.
-  BUILTIN_ISINF_SIGN,
-  /// `int __builtin_fpclassify(int, int, int, int, int, ...)`: the argument the class of the
-  /// floating value (the sixth) selects, NaN, infinite, normal, subnormal or zero.
-  BUILTIN_FPCLASSIFY,
-  /// `int __builtin_strcmp(const char *, const char *)`.
-  BUILTIN_STRCMP,
-  /// `int __builtin_strncmp(const char *, const char *, size_t)`.
-  BUILTIN_STRNCMP,
-  /// `int __builtin_memcmp(const void *, const void *, size_t)`.
-  BUILTIN_MEMCMP,
-  /// The number of ids.
-  BUILTIN_COUNT,
-} BuiltinId;
-
-/// \param d A declaration (must not be NULL).
-/// \return the builtin function it declares whose calls sema folds or checks, or BUILTIN_NONE.
-BuiltinId Sema_builtinId(const Decl *d);
-
-/// \param name The name of a builtin of the table.
-/// \return the BuiltinId of that name, or BUILTIN_NONE (SemaBuiltin.c).
-BuiltinId Sema_specialBuiltin(const char *name);
-
-/// \param name A name.
-/// \return its entry in the table of Clang's target-independent builtins (builtins.def), or -1
-///   (SemaBuiltinTable.c).
-int Sema_findBuiltin(const char *name);
-
-/// \param name A name.
-/// \return the header of the library function of that name whose type needs FILE, which Clang
-///   declares only once FILE is (`fprintf`), or NULL (SemaBuiltinTable.c).
-const char *Sema_builtinRequiredHeader(const char *name);
-
-/// \param d A declaration (must not be NULL).
-/// \return whether it is a builtin of the table that sema declared (SemaBuiltinTable.c).
-bool Sema_isTableBuiltin(const Decl *d);
-
-/// \param d A declaration (must not be NULL).
-/// \return whether it is a library function of the table (`strlen`), which Clang declares like
-///   any function, with its default error (SemaBuiltinTable.c).
-bool Sema_isLibraryBuiltin(const Decl *d);
-
-/// \param d A declaration (must not be NULL).
-/// \return whether it is a builtin of the table that is not a library function
-///   (`__builtin_abs`): its name must be called (SemaBuiltinTable.c).
-bool Sema_builtinMustBeCalled(const Decl *d);
-
-/// \param d A declaration (must not be NULL).
-/// \return whether it is a builtin of the table whose type Clang checks apart (attribute `t`),
-///   rather than against the type its type string gives (SemaBuiltinTable.c).
-bool Sema_builtinChecksItsType(const Decl *d);
-
-/// \param d A declaration (must not be NULL).
-/// \return whether it is a builtin of the table whose type string gives no type, but a
-///   placeholder for Clang's own checks (`v.`, `__atomic_load_n`) (SemaBuiltinTable.c).
-bool Sema_builtinHasNoType(const Decl *d);
-
-/// A call to a builtin whose type is checked apart (see Sema_checkTypecheckedBuiltinCall()).
-typedef struct TypecheckedCall {
-  /// Where the callee is written.
-  SMRange calleeRange;
-  /// The arguments, not converted; converted in place.
-  Expr **args;
-  /// Their number.
-  unsigned count;
-  /// The `)`.
-  SMLoc rparenLoc;
-  /// Receives the type of the result.
-  QualType result;
-  /// Receives the builtin the call is made to instead (`__sync_fetch_and_add_4` for
-  /// `__sync_fetch_and_add` of an `int *`), or NULL.
-  Decl *callTo;
-} TypecheckedCall;
-
-/// \param d A declaration (must not be NULL).
-/// \return whether it is a builtin whose calls Sema_checkTypecheckedBuiltinCall() checks: one
-///   whose type Clang checks apart (see Sema_builtinChecksItsType()) that is atomic, `__sync_*`,
-///   `__c11_atomic_*`, `__builtin_launder`, `__builtin_align_up`, `__builtin_align_down` or
-///   `__builtin_is_aligned`, or that has no type (see Sema_builtinHasNoType())
-///   (SemaBuiltinAtomic.c).
-bool Sema_isTypecheckedBuiltin(const Decl *d);
-
-/// \param builtin A builtin (must not be NULL).
-/// \return whether it is of the families `__c11_atomic_*`, `__atomic_*` and `__sync_*`, the fences,
-///   the builtins of flags and the lock-free ones included (SemaBuiltinAtomic.c).
-bool Sema_isAtomicBuiltin(const Decl *builtin);
-
-/// \param builtin A builtin (must not be NULL).
-/// \return whether its calls are Clang's AtomicExpr, not a CallExpr: the operations of
-///   `__c11_atomic_*` and `__atomic_*` on an object, whose type is checked apart; not `__sync_*`,
-///   the fences, the builtins of flags nor the lock-free ones (SemaBuiltinAtomic.c).
-bool Sema_isAtomicOperation(const Decl *builtin);
-
-/// Check a call to a builtin whose type is checked apart (see Sema_isTypecheckedBuiltin()) as
-/// Clang does, with its diagnostics, and give the type of its result: of `__atomic_*`,
-/// `__sync_*` and `__c11_atomic_*`, the number of arguments, the address argument (the type it
-/// points to, unqualified and not atomic, is the value type; a `__sync_*` call is made to the
-/// builtin of the value's size), the values, converted as arguments are, and the memory orders; of
-/// `__builtin_launder`, its pointer argument; of `__builtin_align_up` and
-/// `__builtin_align_down`, the operand and the alignment (the operand's type, `_Bool` for
-/// `__builtin_is_aligned`). Any other is Clang's `expressions of this kind are not supported yet`
-/// (see Sema_reportUnsupportedExpr()) at the callee (SemaBuiltinAtomic.c).
-///
-/// \param s The state.
-/// \param builtin The builtin.
-/// \param call The call.
-/// \return false after an error.
-bool Sema_checkTypecheckedBuiltinCall(Sema *s, const Decl *builtin, TypecheckedCall *call);
-
-/// The declaration of the builtin function named \p id, if it is in the table of Clang's
-/// target-independent builtins: made the first time, as Clang declares a builtin when its name is
-/// first used, with the type Clang's type string gives it on the target, at the use, made
-/// visible at file scope (not from an inner scope). A library function (`strlen`) is Clang's
-/// default error `call to undeclared library function 'strlen' with type 'T'; ISO C99 and later
-/// do not support implicit function declarations` with the note `include the header <string.h> or
-/// explicitly provide a declaration for 'strlen'` (SemaBuiltinTable.c).
-///
-/// \param s The state.
-/// \param id An identifier with no visible declaration.
-/// \param range Where it is used.
-/// \return the declaration, or NULL if \p id names no builtin function of the table.
-Decl *Sema_lookupBuiltin(Sema *s, Ident *id, SMRange range);
-
-/// Report Clang's note `'f' is a builtin with type 'T'` (SemaBuiltinTable.c).
-///
-/// \param s The state.
-/// \param name The builtin's name.
-/// \param loc Where the note goes.
-/// \param type The builtin's type.
-void Sema_noteBuiltinType(Sema *s, const char *name, SMLoc loc, QualType type);
-
-/// Report the declaration of a function that has the name of a builtin whose type is checked apart
-/// (see Sema_builtinChecksItsType()), which no declaration can give, not even the builtin's own:
-/// Clang's error `cannot redeclare builtin function 'f'`, with the note of Sema_noteBuiltinType()
-/// where the builtin was first used or declared (SemaBuiltinTable.c).
-///
-/// \param s The state.
-/// \param d The declaration.
-/// \param builtin The builtin's declaration.
-void Sema_errorBuiltinRedeclared(Sema *s, const Decl *d, const Decl *builtin);
-
-/// Check the first visible declaration of a function at file scope against the builtin of the
-/// table of its name, which was not declared yet, as Clang does: a builtin whose type is checked
-/// apart cannot be declared again (see Sema_errorBuiltinRedeclared()), but by a `static` function,
-/// which hides it; another type for a library function is Clang's warning `incompatible
-/// redeclaration of library function 'f'`, for another builtin the error `conflicting types for
-/// 'f'`, each with the note of Sema_noteBuiltinType() at the declaration (SemaBuiltinTable.c).
-///
-/// \param s The state.
-/// \param d The declaration, a named function.
-/// \return false after the error.
-bool Sema_checkBuiltinRedeclaration(Sema *s, Decl *d);
-
-/// Check the arguments of a call to a builtin function whose arguments are not checked against
-/// a prototype (`__builtin_constant_p`, `__builtin_classify_type`): one argument, which takes
-/// only its default conversion (see Sema_defaultConversion()) for `__builtin_constant_p` and
-/// none for `__builtin_classify_type`, as in Clang; else Clang's `too few arguments to function
-/// call, expected 1, have 0` at the `)`, `too many arguments to function call, expected 1, have
-/// N` at the second argument.
-///
-/// \param s The state.
-/// \param id The builtin.
-/// \param callee The reference to it.
-/// \param args The arguments, not converted; converted in place.
-/// \param count Their number.
-/// \param rparenLoc The `)`.
-/// \return false after an error.
-bool Sema_checkCustomBuiltinCall(
-    Sema *s,
-    BuiltinId id,
-    const Expr *callee,
-    Expr **args,
-    unsigned count,
-    SMLoc rparenLoc);
-
-/// \param id A builtin whose arguments are checked apart (see Sema_checkCustomBuiltinCall()).
-/// \return whether it is one.
-bool Sema_isCustomBuiltin(BuiltinId id);
-
-/// Fold a call to a builtin function: `__builtin_constant_p` from its operand's folding (\p
-/// operandFolds), `__builtin_classify_type` from its operand's type, `__builtin_strlen` of a
-/// string literal, the floating constants (`__builtin_huge_val`, `__builtin_inf`,
-/// `__builtin_nan` with an integer payload), `__builtin_align_up`, `__builtin_align_down` and
-/// `__builtin_is_aligned` of an integer. The builtins the constant evaluator folds from the
-/// values of their arguments are SemaConstBuiltin.c's (SemaConst_foldBuiltin()).
-///
-/// \param s The state.
-/// \param e The call.
-/// \param id Its builtin (not BUILTIN_NONE).
-/// \param operandFolds For BUILTIN_CONSTANT_P, whether the operand folds.
-/// \param args For the alignment builtins, the values of the two arguments, or NULL if one has
-///   none.
-/// \param out Receives the value, of the type of \p e.
-/// \return whether the call has a value.
-bool Sema_foldBuiltinCall(
-    Sema *s,
-    const Expr *e,
-    BuiltinId id,
-    bool operandFolds,
-    const ConstValue *args,
-    ConstValue *out);
 
 // ---------------------------------------------------------------------------------------------
 // Conversions (SemaConvert.c)
@@ -344,6 +54,15 @@ Expr *Sema_implicitStore(Sema *s, Expr *e, QualType to, CastKind kind);
 /// \param e An expression, or NULL.
 /// \return the converted expression, or NULL (for NULL, or after the error).
 Expr *Sema_defaultConversion(Sema *s, Expr *e);
+
+/// Convert the value of an expression that nothing uses, as Clang's IgnoredValueConversions() does
+/// in C: a function designator decays, an lvalue is read (one of an incomplete enumeration type
+/// becomes `void`), its type must be complete; any other value stays as it is.
+///
+/// \param s The state.
+/// \param e The expression.
+/// \return its value, or NULL after an error that leaves none (a builtin function not called).
+Expr *Sema_unusedValue(Sema *s, Expr *e);
 
 /// The default conversions of Sema_defaultConversion(), then the integer promotions of an
 /// operand of integer type, a bit-field promoted as Clang promotes it (Clang's
@@ -476,14 +195,17 @@ typedef enum AssignContext {
   ASSIGN_PASSING,
   /// An initializer: `initializing 'T' with an expression of type 'U'`.
   ASSIGN_INITIALIZING,
+  /// The value of `return`: `returning 'U' from a function with result type 'T'`, the value's type
+  /// first.
+  ASSIGN_RETURNING,
 } AssignContext;
 
 /// An assignment conversion's place and what its diagnostics need.
 typedef struct AssignSite {
   /// Where it is.
   AssignContext context;
-  /// Where its diagnostic goes: the `=` of an assignment, the start of an argument, the name of
-  /// the object an initializer initializes.
+  /// Where its diagnostic goes: the `=` of an assignment, the start of an argument or of a returned
+  /// value, the name of the object an initializer initializes.
   SMLoc loc;
   /// ASSIGN_PASSING: where the note `passing argument to parameter 'x' here` goes; NULL for
   /// none (a call through a pointer).
@@ -507,8 +229,8 @@ typedef struct AssignSite {
 AssignResult Sema_assignmentConstraints(Sema *s, QualType to, QualType from, CastKind *kind);
 
 /// The assignment conversion of \p from to \p to (C11 6.5.16.1), of an initializer, the right
-/// operand of `=` or an argument, as Clang's CheckSingleAssignmentConstraints() and
-/// DiagnoseAssignmentResult() have it: the value's default conversions (a reference to an
+/// operand of `=`, an argument or a returned value, as Clang's CheckSingleAssignmentConstraints()
+/// and DiagnoseAssignmentResult() have it: the value's default conversions (a reference to an
 /// overload set is the member the target type selects, see the note), a null pointer constant
 /// to any pointer (`-Wnon-literal-null-conversion` for one that is not a literal 0), an
 /// argument to a transparent union (the first member that takes it), then the constraints (see
@@ -571,9 +293,114 @@ void Sema_reportWithNotes(
 // Warnings about the values of evaluated expressions (SemaExprConv.c)
 
 /// \param s The state.
-/// \return whether the expression being parsed is potentially evaluated (see Sema::evaluated),
-///   where Clang gives its warnings about what operators do when they run.
-bool Sema_isEvaluatedContext(const Sema *s);
+/// \return whether the warnings about what operators do when they run are asked for where the
+/// parser
+///   is: it is evaluated there, or may be when it is built again (see SemaContext.h).
+///   Sema_warnWhenRun() alone may give them.
+bool Sema_mayRun(const Sema *s);
+
+/// \param s The state.
+/// \return whether a reference where the parser is uses what it names, as Clang's evaluation
+///   contexts decide it: not in the operand of `sizeof`, `_Alignof` or `typeof`, nor in the
+///   controlling expression of `_Generic`; but in the bound of an array anywhere, in those too, and
+///   in every association of `_Generic` and operand of `__builtin_choose_expr`, selected or not.
+bool Sema_isUse(const Sema *s);
+
+/// A reference to an object or a function where the parser is, once it is known which one of an
+/// overload set it is (Clang's DiagnoseUseOfDecl() and MarkAnyDeclReferenced()): it is used
+/// (Decl::used) if Sema_isUse(), or once the operand it is in turns out to run; in an inline
+/// function with external linkage, one with internal linkage is `static function 'g' is used in an
+/// inline function with external linkage`, with the notes `use 'static' to give inline function 'f'
+/// internal linkage` and `'g' declared here`, evaluated or not (SemaUse.c). Nothing for a
+/// declaration of another kind.
+///
+/// \param s The state.
+/// \param d The declaration.
+/// \param loc Where it is named.
+void Sema_useDecl(Sema *s, Decl *d, SMLoc loc);
+
+/// Keep a use for when the operand the parser is in is built again (SemaWaiting.c):
+/// Sema_useAgain() is called for it then.
+///
+/// \param s The state, in such an operand (see EvalContext::again).
+/// \param d The declaration.
+/// \param loc Where it is named.
+void Sema_pushUse(Sema *s, Decl *d, SMLoc loc);
+
+/// What Sema_useDecl() does of a reference, when the operand it is in is built again.
+///
+/// \param s The state.
+/// \param d The declaration.
+/// \param loc Where it is named.
+/// \param evaluated Whether it is evaluated then.
+void Sema_useAgain(Sema *s, Decl *d, SMLoc loc, bool evaluated);
+
+/// \param s The state.
+/// \param d A function.
+/// \return whether it is a builtin, declared by sema or by the program (Clang's getBuiltinID())
+///   (SemaBuiltinTable.c).
+bool Sema_isBuiltinFunction(Sema *s, const Decl *d);
+
+/// \param s The state.
+/// \param d A function (must not be NULL).
+/// \return whether it is a builtin that is no library function, such as `__builtin_abs`, which no
+///   file can define (SemaBuiltinTable.c).
+bool Sema_isBuiltinAlone(Sema *s, const Decl *d);
+
+// ---------------------------------------------------------------------------------------------
+// Warnings that wait for the end of the function (SemaWaiting.c)
+
+/// Append to \p out the text of \p format with its arguments (see Sema_error()) (Sema.c).
+///
+/// \param out Receives the text.
+/// \param format The format.
+/// \param ap The arguments.
+void Sema_formatText(StringBuffer *out, const char *format, va_list ap);
+
+/// Give a warning about what \p e does when it runs (Clang's DiagRuntimeBehavior() and
+/// DiagIfReachable()), or about an unused value. In a function body it waits for
+/// Sema_flushWaiting(), with the notes given to it by Sema_noteWaiting(); outside of one it is
+/// reported at once. In an operand that may be built again it is kept for then too, and given now
+/// only if it is that of an unused value in a constant expression (see Sema_finishOperand()). It is
+/// the caller's affair whether such warnings are given where the parser is (see Sema_mayRun()).
+///
+/// \param s The state.
+/// \param e What must be reached for the warning to be of use: the expression Clang gives; it is
+///   kept until the end of the body. NULL for a warning that does not wait for that.
+/// \param loc Where the warning is.
+/// \param id The warning.
+/// \param format The format, as for Sema_error().
+void Sema_warnWhenRun(Sema *s, const Expr *e, SMLoc loc, WarningID id, const char *format, ...);
+
+/// Give a note to the warning last given to Sema_warnWhenRun(): it is reported after it, when it
+/// is.
+///
+/// \param s The state.
+/// \param loc Where the note is.
+/// \param format The format, as for Sema_error().
+void Sema_noteWaiting(Sema *s, SMLoc loc, const char *format, ...);
+
+/// Report what waits, in the order it arose. Called at the closing brace of the function, after
+/// every other diagnostic of its body.
+/// What SourceMgr makes of each warning (`-w`, the error limit) is decided now, by the place it
+/// has.
+///
+/// \param s The state.
+void Sema_flushWaiting(Sema *s);
+
+/// Report what a record holds again (see DiagRecorder_replay()); what waits in it waits again, as
+/// many times.
+///
+/// \param s The state.
+/// \param diags The record, or NULL (nothing to report); it must be in the arena set now
+///   (Sema::cur), or live longer.
+/// \param times How many times.
+void Sema_replayDiags(Sema *s, const DiagRecord *diags, uint64_t times);
+
+/// \param e An expression.
+/// \return what a `_Generic` or `__builtin_choose_expr` selects; NULL for any other node
+///   (SemaExprConv.c).
+const Expr *Sema_selectedExpr(const Expr *e);
 
 /// Clang's CheckArrayAccess() of an operand, in a potentially evaluated expression only: each
 /// subscript reached through member accesses, `&` and `*` (and both operands of a conditional)
@@ -590,8 +417,9 @@ void Sema_checkArrayAccess(Sema *s, const Expr *e);
 /// truth value (`address of 'g' will always evaluate to 'true'`, `address of function 'f' will
 /// always evaluate to 'true'` with the note `prefix with the address-of operator to silence this
 /// warning`) or compared with a null pointer (`comparison of address of 'g' equal to a null
-/// pointer is always false`). Not in a macro's replacement list, nor for a truth value without a
-/// value because of an error (see EXPR_FLAG_VALUE_UNKNOWN).
+/// pointer is always false`). Not in a macro's replacement list, nor in an argument of a macro if
+/// the context is in a replacement list, nor for a truth value without a value because of an error
+/// (see EXPR_FLAG_VALUE_UNKNOWN). The parentheses around a truth value are looked through.
 ///
 /// \param s The state.
 /// \param e The pointer.
@@ -662,23 +490,29 @@ typedef struct TypoCorrection {
 
 /// Look for the name an undeclared identifier in an expression may have meant, with Clang's
 /// measured rules: the visible objects, functions, parameters and enumeration constants (not the
-/// typedef names, the invalid ones, nor the declarations sema made itself), the keywords `sizeof`
+/// typedef names, the invalid ones, nor the builtins that must be called), the keywords `sizeof`
 /// and `_Alignof`, and where a type name may start the type specifiers; a typo of at least 3
 /// characters, a candidate whose length is not too far from it (`|len(typo) - len(name)| * 3 <=
 /// len(typo)`) at an edit distance of at most `(len(typo) + 2) / 3`, the closest, if no other name
-/// is as close.
+/// is as close. In a function, but not in a structure or union there, nor before a `)`, a keyword
+/// that starts a statement is suggested too, if it is closer than all of those. (Of a name and a
+/// keyword as close as each other Clang takes the one its hash table has first.)
 ///
 /// \param s The state.
 /// \param id The identifier.
-/// \param typeKeywords Whether the type specifiers and storage-class specifiers are
-///   candidates: the identifier is the first token in parentheses, which may be a type name.
+/// \param ctx How it is used.
 /// \param out Receives the correction.
 /// \return whether there is one.
-bool Sema_correctIdentifier(Sema *s, const Ident *id, bool typeKeywords, TypoCorrection *out);
+bool Sema_correctIdentifier(
+    Sema *s,
+    const Ident *id,
+    const IdentifierContext *ctx,
+    TypoCorrection *out);
 
 /// Look for the function an undeclared function that is called may have meant: as
-/// Sema_correctIdentifier() among the visible functions declared in the source, the typo also
-/// at least three times as long as the distance (Clang's CorrectTypo()); an invalid function too.
+/// Sema_correctIdentifier() among the visible functions, the typo also at least three times as
+/// long as the distance (Clang's CorrectTypo()); an invalid function too. An implicitly declared
+/// one is not suggested, but another one as near is not either then.
 ///
 /// \param s The state.
 /// \param id The identifier.
@@ -792,7 +626,7 @@ bool Sema_hasUnchecked(Expr *const *items, unsigned count);
 ///
 /// \param s The state.
 /// \param callee The callee.
-/// \param args The arguments, in the compilation's arena; the node has them.
+/// \param args The arguments, in the arena of the node; the node has them.
 /// \param count Their number.
 /// \param rparen The `)`.
 /// \return the node, or NULL after an error.
@@ -823,7 +657,7 @@ static inline bool Sema_typeHasError(QualType t) {
 /// \return whether an error is in what it is written with (see QualType_error()), or in a bound of
 ///   a variable length array that shows only when it is evaluated (`int[k]` after `const int k =
 ///   f(1, 2);`): what is declared with such a type is invalid, or a member of it. The latter is not
-///   looked for in what a function type is made of, which is not variably modified.
+///   looked for in the parameters of a function type.
 bool Sema_writtenTypeHasError(QualType t);
 
 /// What stands for a brace-enclosed initializer that is not checked because of a part of it (see
@@ -836,14 +670,15 @@ bool Sema_writtenTypeHasError(QualType t);
 Expr *Sema_uncheckedInitList(Sema *s, const InitList *list);
 
 /// Take the initializer of an object whose type has an error in it as Clang does: as written,
-/// converted to nothing. It must still be a constant if its value is known, and no list is one:
-/// else the error of Sema_checkStaticInitializer().
+/// converted to nothing. That of an object that is not automatic must still be a constant if its
+/// value is known, and no list is one: else the error of Sema_checkStaticInitializer().
 ///
 /// \param s The state.
+/// \param decl The object.
 /// \param init The expression; NULL for a list.
 /// \param list The list; NULL for an expression.
 /// \return the initializer: \p init, or the node that stands for \p list.
-Expr *Sema_unconvertedInit(Sema *s, Expr *init, const InitList *list);
+Expr *Sema_unconvertedInit(Sema *s, const Decl *decl, Expr *init, const InitList *list);
 
 /// What stands for an operator whose operands it does not take, after the error.
 ///
@@ -852,6 +687,14 @@ Expr *Sema_unconvertedInit(Sema *s, Expr *init, const InitList *list);
 /// \param count Their number, not 0.
 /// \return a recovery expression (see Sema_recoveryExpr()) over them, from the first to the last.
 Expr *Sema_recoveryOver(Sema *s, Expr *const *operands, size_t count);
+
+/// Give a recovery expression the type that what it stands for has all the same: it is an rvalue
+/// then, whose value alone is not known.
+///
+/// \param e What Sema_recoveryExpr() gave.
+/// \param type The type.
+/// \return \p e.
+Expr *Sema_typeRecovery(Expr *e, QualType type);
 
 /// What stands for a call after an error in it.
 ///
@@ -909,6 +752,14 @@ static inline QualType Sema_builtinType(Sema *s, TypeKind kind) {
 /// \return that type.
 QualType Sema_targetIntType(Sema *s, TargetIntType t);
 
+/// \param t A type.
+/// \return whether it is a block pointer type.
+bool Sema_isBlockPointer(QualType t);
+
+/// \param t A type.
+/// \return whether it is a pointer to `void`, qualified or not.
+bool Sema_isVoidPointer(QualType t);
+
 /// Clang's checkArithmeticOpPointerOperand(): arithmetic on a pointer to `void` or to a function
 /// is Clang's extension `arithmetic on a pointer to void is a GNU extension` (`... to the function
 /// type 'T' ...`), on a pointer to an incomplete type its error `arithmetic on a pointer to an
@@ -924,7 +775,7 @@ bool Sema_checkArithmeticPointer(Sema *s, SMLoc loc, QualType pointer);
 /// operand, both converted by Sema_usualUnaryConversion(), as the binary operator checks and
 /// converts them, without the binary operator's own warnings about the operands' forms (`2 ^
 /// 3`, `!x & y`): `invalid operands to binary expression ('T1' and 'T2')` for an operand of the
-/// wrong type (SemaExpr.c).
+/// wrong type (SemaExprBinary.c).
 ///
 /// \param s The state.
 /// \param op The binary operator, from EXPR_OP_MUL to EXPR_OP_OR.
@@ -934,7 +785,7 @@ bool Sema_checkArithmeticPointer(Sema *s, SMLoc loc, QualType pointer);
 /// \return the type of the operation; a NULL type after the error.
 QualType Sema_checkCompoundOperands(Sema *s, ExprOp op, SMLoc opLoc, Expr **lhs, Expr **rhs);
 
-/// The members of an overload set (SemaExprCall.c).
+/// The members of an overload set (SemaOverload.c).
 ///
 /// \param d The declaration visible for a name, a function.
 /// \param out Receives the latest declaration of each entity of the set, in the order of the
@@ -943,8 +794,27 @@ QualType Sema_checkCompoundOperands(Sema *s, ExprOp op, SMLoc opLoc, Expr **lhs,
 size_t Sema_overloadCandidates(Decl *d, Decl ***out);
 
 /// \param d A function visible for its name.
-/// \return whether its name is an overload set of more than one function (SemaExprCall.c).
+/// \return whether its name is an overload set of more than one function (SemaOverload.c).
 bool Sema_isOverloadSet(const Decl *d);
+
+/// Choose the member of an overload set a call calls, as Clang's overload resolution does in C:
+/// each candidate that takes that many arguments, each converting implicitly to its parameter, is
+/// viable; the best is the one better than every other: it has no incompatible pointer conversion
+/// where the other has one, else none of its conversions is worse and one is better. Otherwise
+/// Clang's `call to 'f' is ambiguous` with the note `candidate function` at each of the best (by
+/// the ranks of their conversions, then by their places), or `no matching function for call to 'f'`
+/// with a note at each candidate saying why it is not viable, at the callee.
+///
+/// \param s The state.
+/// \param ref The reference to the set.
+/// \param args The arguments, converted.
+/// \param count Their number.
+/// \param type Set after the error to the type the call has whichever was meant (Clang's
+///   chooseRecoveryType()): the return type of the viable candidates, or of all if none is
+///   viable, where it is the same; left as it is otherwise.
+/// \return the declaration called, or NULL after the error.
+Decl *
+Sema_resolveOverload(Sema *s, const Expr *ref, Expr *const *args, unsigned count, QualType *type);
 
 /// \param s The state.
 /// \param d A declaration of an object, a function or a parameter.
@@ -1116,11 +986,12 @@ void Sema_warnShiftOverflow(Sema *s, SMLoc opLoc, const Expr *lhs, const Expr *r
 
 /// Clang's warning for an unevaluated operand (of `sizeof`, `_Alignof`, the controlling expression
 /// of `_Generic`) that has side effects, without the possible ones (calls): `expression with side
-/// effects has no effect in an unevaluated context`, at the operand (SemaExprWarn.c).
+/// effects has no effect in an unevaluated context` (SemaExprWarn.c).
 ///
 /// \param s The state.
 /// \param e The operand.
-void Sema_warnUnevaluatedSideEffects(Sema *s, const Expr *e);
+/// \param loc Where the warning goes.
+void Sema_warnUnevaluatedSideEffects(Sema *s, const Expr *e, SMLoc loc);
 
 /// \param e An expression.
 /// \return whether evaluating it may have side effects, as Clang's HasSideEffects() with the
@@ -1141,13 +1012,23 @@ bool Sema_exprHasSideEffects(const Expr *e);
 /// \return whether \p e folded.
 bool Sema_foldConstant(Sema *s, const Expr *e, ConstValue *out);
 
+/// Sema_foldConstant() where Clang allows undefined behaviour (its SE_AllowSideEffects): an
+/// overflow has the value that wraps. For the warnings about an index and about a value converted.
+///
+/// \param s The state.
+/// \param e An expression.
+/// \param out Receives the value, an integer.
+/// \return whether \p e folded.
+bool Sema_foldWrapped(Sema *s, const Expr *e, ConstValue *out);
+
 /// Clang's CheckForIntOverflow() of a complete expression in an evaluated context (an
 /// initializer): through parentheses and casts to a unary or binary operator, the arguments of
 /// a call, the last first (but not those of an atomic operation, see Sema_isAtomicOperation()),
 /// and the index of a subscript, each operator is evaluated as Clang's EvaluateForOverflow()
 /// evaluates it, and each evaluated signed operation that overflows is the warning `overflow in
 /// expression; result is -2147483648 with type 'int'`, whether the whole is a constant or not
-/// (SemaConstCheck.c).
+/// (SemaConstCheck.c). Both operands of an assignment of an integer to an object of an integer
+/// type are evaluated too, as in Clang.
 ///
 /// \param s The state.
 /// \param e The expression.

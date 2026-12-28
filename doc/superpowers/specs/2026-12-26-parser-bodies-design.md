@@ -94,35 +94,41 @@ it: a constant for static storage, any expression for automatic storage.
 
 ### Memory
 
-Each function's body has an arena of its own, which holds its statements, their expressions and the
-initializers of its automatic objects. The owner of the compilation can give it back as soon as it
-has used the body, and everything else stays valid. Everything else is in the compilation's arena:
+A function's body, its statements, their expressions and the initializers of its automatic objects,
+is in an arena that is given back when the function is finished and whoever wants the body has seen
+it. Everything else stays valid. The expressions of the other external declarations use the same
+arena in the same way, so that there is one rule. What stays is in the compilation's arena:
 
 - **every declaration of a block, and every label.** Some are needed later for themselves: those
   with linkage (measured: Clang reports `void f(void) { extern int x; } float x;`), static
   objects, tags and typedef names. The others can be reached from what stays: the bound in
   `extern void g(int (*)[n]);` names the local `n`, the initializer in `static void *t[] = {&&a};`
   a label;
-- **types,** and the expressions a type holds: the bound of a variable length array and the operand
-  of `typeof`;
-- **the initializers of static objects;**
+- **types,** and the expression a type holds: the bound of an array, with the conversion sema makes
+  of it when the declarator becomes a type, and the operand of a `typeof` that gives a variably
+  modified type, which is evaluated then (of another operand a type keeps the text only);
+- **the initializers of static objects, and of every object of a `const`-qualified type:** Clang
+  takes the value of an automatic one as a constant (`char *const q = "abc"; static char *const r =
+  q;`), so that addresses, strings and whole aggregates are copied from it into what stays;
 - **what sema keeps for later:** the texts of diagnostics that wait, cached constant values.
 
 Sema has a current arena for expressions and statements, apart from the compilation's. The grammar
 selects it: entering the brackets of a declarator, the operand of `typeof` or the initializer of an
-object known by then to be static selects the compilation's, and leaving it goes back. **All that is
-built inside such an expression stays with it,** the statements and the automatic objects'
-initializers of a statement expression included: in `typeof(({ int x = 7; x; })) static y;` the 7
-stays as long as the type does. Nothing is moved or copied later.
+object known by then to be static or `const` selects the compilation's, and leaving it goes back.
+**All that is built inside such an expression stays with it,** the statements and the automatic
+objects' initializers of a statement expression included: in
+`typeof(({ int x = 7; x; })) static y;` the 7 stays as long as the type does. Nothing
+is moved or copied later.
 
 Giving a body back clears what points into its arena from outside, and only that: the initializer
-and the cached value of the automatic objects whose initializer is in it, the statement of a label
-that is in it. Sema notes these as it makes them. The plan of part 2 lists every other pointer to
-an expression that sema, a constant value (the base of an address, the owner of a compound literal)
-or a declaration keeps, with the arena it points to.
+of the automatic objects whose initializer is in it, the statement of a label that is in it, the
+body of the function. Sema notes these as it makes them. Every other pointer to an expression that
+sema, a constant value or a declaration keeps is listed, with its arena, in
+`../research/2026-12-27-bodies-code.md`, 2.2.
 
-The driver gives each body back as soon as its function is finished; the outputs for tests write a
-body before that. So every run of every test exercises the rule, and the sanitizer builds check it.
+The parser gives each body back as soon as its function is finished and an observer, if there is
+one, has seen it: the outputs for tests are such an observer, a code generator will be another. So
+every run of every test exercises the rule, and the sanitizer builds check it.
 
 ### Recovery
 
@@ -159,10 +165,14 @@ else declarations become (a definition or not, `int a[] = {bad}`, a bound or a w
 A function whose body has an error keeps its tree; a code generator never sees one, as the
 compilation has failed.
 
-Statements recover as Clang's parser does: a missing `;` is reported and the statement goes on; an
-error that leaves no statement skips to the `;` or the closing brace of its block.
+Statements recover as Clang's parser does (measured: `../research/2026-12-27-bodies-clang.md`,
+part 2, whose tables 2.1 and 2.3 are the specification of this paragraph). A missing `;` is
+reported; after an expression what follows is a new statement, after `return`, `goto`, `break`,
+`continue` and `do` the rest is skipped to the next `;` or closing brace, after a declaration it is
+skipped unless another declaration begins there. A statement whose condition is nothing stays, with
+its bodies checked.
 
-Two deviations from Clang:
+Four deviations from Clang:
 
 - Where Clang gives up the rest of a function or of the file and subc does not today, subc stays as
   it is: after a designator or an `_Alignas` in which nothing is left inside an open bracket (`int
@@ -171,14 +181,21 @@ Two deviations from Clang:
 - Clang reports an undeclared identifier at the end of the full expression, after the errors to its
   right, and offers a correction only if the expression around it is valid with it. subc reports it
   where it stands. (In 9,614 generated inputs this changes the order in 30 and the text in 60.)
+- Clang 18 takes a declaration as the body of an `if` or a loop (`if (i) int x;`) without a word,
+  even with `-pedantic-errors`. C11's syntax wants a statement there and a diagnostic otherwise
+  (5.1.1.3); GCC 13 and later Clangs give the error `expected expression`, and so does subc.
+- Clang takes any declaration in the first clause of `for` that declares an object, whatever else it
+  declares (`for (int x, g(void);;)`, a tag, an enumerator), without a word. C11 6.8.5p3 allows
+  objects only, and GCC gives an error. subc reports it as an extension: a warning with `-pedantic`,
+  an error with `-pedantic-errors`, nothing by default.
 
 ### Declarations in blocks
 
 The declaration code of stage 1 is used as it is; what is added are the rules that depend on the
 scope:
 
-- **Scopes.** The function has a scope for its labels, the parameters share the scope of the
-  body's outermost block (C11 6.2.1p4), `for` has a scope around its clauses, and each `if`,
+- **Scopes.** The function keeps its labels, which no block hides; the parameters share the scope
+  of the body's outermost block (C11 6.2.1p4), `for` has a scope around its clauses, and each `if`,
   `switch` and loop with its parts is a block (6.8.4p3, 6.8.5p5).
 - **Linkage** (6.2.2p4 to p7): a local `extern` takes the linkage of a visible declaration, and is
   linked to the entity's other declarations, those of scopes already closed included.
@@ -190,22 +207,30 @@ scope:
   `typedef int T[n]; static T t;` an error. What cannot be folded gets the errors of 6.7.6.2.
 - **`__func__`,** `__FUNCTION__` and `__PRETTY_FUNCTION__`, as in Clang.
 - **K&R definitions:** the declaration list gives the parameters their types, those not listed are
-  `int` with Clang's diagnostic. The function's type has no prototype, but as in Clang its calls
-  are checked against the definition's parameters: after `int k(a) float a; {...}` the 1 of `k(1)`
-  is converted to `double`, and a wrong number of arguments is a warning.
+  `int` with Clang's diagnostic. As in Clang the definition is declared with the prototype made of
+  the promoted types of its parameters, a reference to it has the type `int ()`, and its calls are
+  checked against that prototype: after `int k(a) float a; {...}` the 1 of `k(1)` is converted to
+  `double`, and a wrong number of arguments is a warning.
 - **Attributes** that change what a body means are in the tree. `cleanup` belongs to the object
   and names its function. `warn_unused_result`, `pure` and `const` are kept with a function, for
   the warnings about unused results; `fallthrough` is on its statement. The first two and the last
-  are dropped silently today. One that changes the code and is not implemented (`musttail`) is an
-  error, as in stage 1. The plan goes through the whole table of attributes for bodies.
+  are dropped silently today. One that changes the code and is not implemented (`musttail`,
+  `naked`) is an error, as in stage 1. What else is dropped today and has a diagnostic or a meaning
+  in Clang (`noreturn` in a function type, `deprecated`, `unavailable`, `nonnull`, `sentinel`)
+  comes with the checks of the whole function; an issue records `enable_if` and `diagnose_if`.
+- **Functions used and not defined,** with internal linkage or `inline`, and what an external
+  `inline` function may not refer to: Clang's four warnings.
 - **Expressions** learn that they are evaluated: an automatic compound literal, reads of objects
   that are no constants, side effects. Every place that says "file scope" today is looked at.
 
 ### Checks of the whole function
 
-At the closing brace, by walks over the tree:
+At the closing brace, in this order: labels used but not defined (one defined twice is reported
+where it is defined again), jumps, the warnings that waited, a missing `return`. The warnings that
+wait are those which Clang withholds where code cannot run; it gives them at the closing brace, in
+the order they arose, and so does subc from the start (part 2), which at first takes all code as
+reached. By walks over the tree:
 
-- **Labels** used but not defined (one defined twice is reported where it is defined again).
 - **Jumps** into the scope of an object with a variably modified type or with `cleanup`, by `goto`,
   `case` or computed `goto`, with Clang's notes; into a statement expression.
 - **What can be reached.** Two answers need it: whether control reaches the end of the function (a
@@ -226,8 +251,14 @@ At the closing brace, by walks over the tree:
 Those Clang 18 gives by default for statements and conditions: unused results of expressions and
 calls, an assignment used as a condition, superfluous parentheses around a comparison, a dangling
 `else`, empty bodies, `switch` over an enumeration without some of its values, values not of the
-enumeration, duplicate and overflowing `case` values, the address of a local object returned. The
-plan lists them all, from a measurement of Clang, each with its default.
+enumeration, overflowing `case` values, the address of a local object returned. They are listed in
+the appendix A of `../research/2026-12-27-bodies-clang.md`, each with its default.
+
+The same measurement found warnings of expressions that Clang gives by default at file scope and in
+bodies and subc does not have: comparisons that are always true or false, unsequenced
+modifications (a walk over each full expression, hit by real code: `i = i++`), the dereference of a
+null pointer, `sizeof` of an array divided by that of something else, comparisons with a string
+literal, arrays too small for a `static` parameter. They come with these.
 
 ### GNU C
 
@@ -311,11 +342,11 @@ Each part leaves the tree working and tested, and is planned and reviewed on its
 
 1. **Recovery:** the error node, stage 1's code moved to it, the two issues closed.
 2. **Bodies:** the tree and its memory, blocks, declarations in blocks, `__func__`, K&R
-   definitions, all statements of C11 with their constraints; the dump. After this part subc
-   parses its own sources.
+   definitions, all statements of C11 with their constraints but those on jumps into a scope
+   (part 4), labels; the dump. After this part subc parses its own sources.
 3. **The comparison:** the script and its tests, own sources equal to Clang's.
-4. **The whole function:** labels and jumps, reachability, the withheld warnings, the statement
-   warnings.
+4. **The whole function:** jumps, reachability, the withheld warnings, the warnings of statements
+   and those of expressions that are missing, the attributes named above.
 5. **GNU C:** inline assembly, statement expressions, computed `goto` and the rest.
 6. **The finish line:** the sweeps on the four targets, what they find, the measurements.
 
@@ -329,7 +360,13 @@ keeps it below a designator. The comparison of the trees has a rule for this dif
 ## Calls made by the author
 
 - Statements that need GNU C are errors between parts 2 and 5 ("not supported yet", once each);
-  headers that have them are the known exceptions of the sweep until part 5.
+  headers that have them are the known exceptions of the sweep until part 5, in a recorded list
+  like that of the headers a reference rejects (Linux x86-64: 84 headers, through two bodies with
+  `asm`; AArch64: none).
+- Clang's warning about the difference of two pointers to arrays of variable length ("of zero
+  size") is a mistake and is not given.
+- Two pragmas Clang reports in a wrong place inside a body (`STDC FP_CONTRACT`, `unroll`), which
+  subc drops: an issue.
 - `__auto_type`, register variables with an asm label and assembly at file scope come with the GNU
   part although no body of the corpus needs them, because macros in real programs do.
 - The walks answer reachability on the tree; if generated functions show answers that cannot be

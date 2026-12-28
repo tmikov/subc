@@ -4,6 +4,7 @@
 /// scalar values and their kinds as Clang names them, null pointer constants. Each conversion is
 /// an implicit conversion node.
 
+#include "SemaBuiltinInternal.h"
 #include "SemaExprInternal.h"
 #include "SemaTag.h"
 
@@ -66,7 +67,7 @@ static bool keepsSameType(CastKind kind) {
 Expr *Sema_implicitCast(Sema *s, Expr *e, QualType to, CastKind kind) {
   if (!keepsSameType(kind) && QualType_isSame(e->type, to))
     return e;
-  Expr *c = Expr_create(s->alloc, EXPR_IMPLICIT_CAST, to, e->range, e->range.start);
+  Expr *c = Expr_create(s->cur, EXPR_IMPLICIT_CAST, to, e->range, e->range.start);
   c->u.cast.castKind = kind;
   c->u.cast.operand = e;
   return Sema_finishExpr(c);
@@ -101,6 +102,12 @@ Expr *Sema_defaultConversion(Sema *s, Expr *e) {
     return Sema_implicitCast(s, e, Sema_pointerTo(s, e->type), CAST_FUNCTION_TO_POINTER_DECAY);
   }
   if (k == TY_ARRAY) {
+    // C11 footnote 121: the address of a register array is not computed, implicitly either. Clang
+    // looks at the name alone: not at one in parentheses, nor at a member.
+    if (e->kind == EXPR_DECL_REF && (e->u.declRef.decl->storage & SC_REGISTER)) {
+      SourceMgr_reportError(s->sm, e->range.start, "address of register variable requested");
+      return NULL;
+    }
     QualType elem = ArrayType_elementAsWritten(e->type);
     return Sema_implicitCast(s, e, Sema_pointerTo(s, elem), CAST_ARRAY_TO_POINTER_DECAY);
   }
@@ -222,7 +229,7 @@ bool Sema_cvrSimilar(QualType a, QualType b) {
       b = PointerType_pointee(b);
     } else if (
         ak == TY_ARRAY && bk == TY_ARRAY && ArrayType_bound(a) == ArrayType_bound(b) &&
-        ArrayType_size(a) == ArrayType_size(b) && ArrayType_bound(a) != ARRAY_BOUND_VARIABLE &&
+        ArrayType_size(a) == ArrayType_size(b) && !QualType_isVariableArray(a) &&
         ArrayType_bound(a) != ARRAY_BOUND_STAR) {
       a = ArrayType_element(a);
       b = ArrayType_element(b);
@@ -424,6 +431,26 @@ warnPointerIntegerCast(Sema *s, SMLoc lparenLoc, const Expr *operand, QualType f
   }
 }
 
+Expr *Sema_unusedValue(Sema *s, Expr *e) {
+  if (Expr_isUnchecked(e))
+    return e;
+  TypeKind kind = QualType_kind(e->type);
+  if (e->category != VALUE_LVALUE && kind != TY_FUNCTION && !Sema_overloadPlaceholder(e))
+    return e;
+  if (kind == TY_ENUM && !QualType_isComplete(e->type))
+    return Sema_implicitCast(s, e, Sema_builtinType(s, TY_VOID), CAST_TO_VOID);
+  Expr *value = Sema_defaultConversion(s, e);
+  if (value && QualType_kind(value->type) != TY_VOID && !QualType_isComplete(value->type)) {
+    Sema_errorIncomplete(
+        s,
+        Sema_exprLoc(value),
+        value->type,
+        "incomplete type %T where a complete type is required",
+        value->type);
+  }
+  return value;
+}
+
 Expr *Sema_actOnCast(Sema *s, SMLoc lparenLoc, QualType type, Expr *operand) {
   if (!operand)
     return NULL;
@@ -438,7 +465,7 @@ Expr *Sema_actOnCast(Sema *s, SMLoc lparenLoc, QualType type, Expr *operand) {
     type = to;
   TypeKind k = QualType_kind(to);
   CastKind kind;
-  if (k == TY_ARRAY || k == TY_FUNCTION) {
+  if ((k == TY_ARRAY && QualType_isComplete(to)) || k == TY_FUNCTION) {
     Sema_error(s, lparenLoc, "used type %T where arithmetic or pointer type is required", type);
     return NULL;
   }
@@ -446,7 +473,7 @@ Expr *Sema_actOnCast(Sema *s, SMLoc lparenLoc, QualType type, Expr *operand) {
     Sema_errorIncomplete(s, lparenLoc, to, "cast to incomplete type %T", type);
     return NULL;
   }
-  operand = Sema_defaultConversion(s, operand);
+  operand = k == TY_VOID ? Sema_unusedValue(s, operand) : Sema_defaultConversion(s, operand);
   if (!operand)
     return NULL;
   QualType from = operand->type;
@@ -496,7 +523,7 @@ Expr *Sema_actOnCast(Sema *s, SMLoc lparenLoc, QualType type, Expr *operand) {
     warnPointerIntegerCast(s, lparenLoc, operand, from, to);
   }
   SMRange range = {lparenLoc, operand->range.end};
-  Expr *e = Expr_create(s->alloc, EXPR_CAST, to, range, lparenLoc);
+  Expr *e = Expr_create(s->cur, EXPR_CAST, to, range, lparenLoc);
   e->u.cast.castKind = kind;
   e->u.cast.operand = operand;
   e->u.cast.writtenType = written;

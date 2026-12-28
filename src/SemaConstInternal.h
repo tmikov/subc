@@ -5,11 +5,12 @@
 /// What the files of the constant evaluator share: `SemaConst.c` (the walk of a tree and the
 /// arithmetic nodes), `SemaConstAddress.c` (lvalues and addresses), `SemaConstRead.c` (the reads of
 /// constant objects), `SemaConstInit.c` (the values the nodes of an initializer give),
-/// `SemaConstBuiltin.c` (the calls of builtin functions it folds) and `SemaConstCheck.c` (the
-/// contexts: what each makes of an evaluation, with Clang 18's diagnostics, and the static
-/// initializers). Nothing else may include it but `SemaInitUnion.c`, which looks for the object an
-/// initializer copies.
+/// `SemaConstBuiltin.c` (the calls of builtin functions it folds), `SemaConstCheck.c` (the
+/// contexts: what each makes of an evaluation, with Clang 18's diagnostics) and
+/// `SemaConstStatic.c` (the static initializers). Nothing else may include it but
+/// `SemaInitUnion.c`, which looks for the object an initializer copies.
 
+#include "SemaBuiltinInternal.h"
 #include "SemaExprInternal.h"
 
 /// Whether a subexpression is an integer constant expression, as Clang's CheckICE() classifies
@@ -47,6 +48,9 @@ typedef struct EvalFrame {
   /// Whether it is the operand of `&` (through parentheses): an lvalue of type `void` (`*` of a
   /// `void *`) designates an object only there; elsewhere its value is wanted, which it has not.
   bool addressed;
+  /// ConstEvalState::undefined before it: while a node is evaluated, that says whether something in
+  /// the node was undefined behaviour.
+  bool undefinedBefore;
   /// The number of its children visited.
   unsigned next;
 } EvalFrame;
@@ -83,6 +87,9 @@ typedef struct Evaluation {
   /// Whether \c ignoreSideEffects made a difference so far: an operand that has no value was
   /// ignored.
   bool sideEffects;
+  /// Whether the operands of an assignment of integers, which has no value, are evaluated all the
+  /// same, for the overflows in them (see Sema_checkIntOverflow()).
+  bool walksAssignments;
 } Evaluation;
 
 /// Start an evaluation: nothing recorded (SemaConst.c).
@@ -100,11 +107,11 @@ void SemaConst_evaluate(Evaluation *ev, const Expr *root, NodeResult *out);
 
 /// \param e An expression of a structure, union or array type.
 /// \return the lvalue whose object \p e reads (converted to its value, through parentheses and
-///   conversions that change nothing), NULL if it reads none (SemaConstCheck.c).
+///   conversions that change nothing), NULL if it reads none (SemaConstStatic.c).
 const Expr *SemaConst_copiedLvalue(const Expr *e);
 
 /// Find the object an lvalue designates, or one that a member of a value is part of, without a
-/// diagnostic (SemaConstCheck.c).
+/// diagnostic (SemaConstStatic.c).
 ///
 /// \param s The state.
 /// \param lvalue The lvalue, or a value of a structure, union or array type.
@@ -147,6 +154,14 @@ void SemaConst_record(
 /// \param loc The operand, or NULL for a failure Clang has no note for at all: a problem kept
 ///     before stays, and without one the error is at the start of the whole expression.
 void SemaConst_recordFailure(Evaluation *ev, bool evaluated, SMLoc loc);
+
+/// Record what another evaluation reported, if what it is part of here is evaluated: all but its
+/// overflow warnings, which are given once (SemaConst.c).
+///
+/// \param ev The evaluation.
+/// \param evaluated Whether it is evaluated.
+/// \param p What the other reported.
+void SemaConst_recordProblem(Evaluation *ev, bool evaluated, const ConstInitProblem *p);
 
 /// Report the overflow warnings an evaluation recorded, in the order of its operations
 /// (SemaConstCheck.c).

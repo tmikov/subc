@@ -1,7 +1,8 @@
 /// \file test_type_size.c
 /// Unit tests for the alignment and the size of arrays whose elements an `aligned` typedef aligns:
 /// what an array leaves out of the alignment on the Linux targets, and the size rounded up. (The
-/// layout fixtures of test_record_layout.c have the measured layouts.)
+/// layout fixtures of test_record_layout.c have the measured layouts.) And whether arrays without a
+/// constant size are complete.
 
 #include "SemaFixture.h"
 
@@ -128,7 +129,8 @@ static void testDeclaredQualified(SemaFixture *f, unsigned align) {
   TEST_ASSERT(SemaFixture_spelled(vu, "volatile U8"), "the spelling of volatile U8");
   QualType vv = TypeTable_declaredQualified(tt, TypeTable_typeof(tt, t), QUAL_VOLATILE);
   TEST_ASSERT(hasLayout(vv, 8, align), "volatile typeof(T8)");
-  QualType ve = TypeTable_declaredQualified(tt, TypeTable_typeofExpr(tt, t, "(x)"), QUAL_VOLATILE);
+  QualType ve =
+      TypeTable_declaredQualified(tt, TypeTable_typeofExpr(tt, t, "(x)", NULL), QUAL_VOLATILE);
   TEST_ASSERT(hasLayout(ve, 8, align), "volatile typeof (x)");
   TEST_ASSERT(SemaFixture_spelled(ve, "volatile typeof (x)"), "the spelling of typeof (x)");
   TEST_ASSERT(hasLayout(TypeTable_declaredQualified(tt, t, QUAL_CONST), 8, 8), "const T8");
@@ -231,6 +233,44 @@ static void testRoundedSize(SemaFixture *f) {
   TEST_ASSERT(QualType_isTooLarge(declared(f, declared(f, one, TYPE_SIZE_LIMIT - 1), 0)), "of it");
 }
 
+/// Arrays without a constant size in one another, whether each is complete and too large asked as
+/// it is made: so many that a walk of the elements for each question does not end.
+static void testNestedWithoutSize(void) {
+  SemaFixture f;
+  SemaFixture_init(&f, kTargetNames[0], "");
+  QualType intT = TypeTable_builtin(&f.tt, TY_INT);
+  int e = 0;
+  QualType big = TypeTable_array(&f.tt, intT, ARRAY_BOUND_CONSTANT, UINT64_MAX, NULL);
+  const struct {
+    QualType first;
+    bool tooLarge;
+  } kRows[] = {
+      {TypeTable_array(&f.tt, intT, ARRAY_BOUND_VARIABLE, 0, &e), false},
+      {TypeTable_array(&f.tt, intT, ARRAY_BOUND_ERROR, 0, &e), false},
+      {TypeTable_array(&f.tt, big, ARRAY_BOUND_VARIABLE, 0, &e), true},
+  };
+  for (size_t k = 0; k < sizeof(kRows) / sizeof(kRows[0]); ++k) {
+    QualType t = kRows[k].first;
+    bool complete = true, sameSize = true;
+    for (unsigned i = 0; i < 200000; ++i) {
+      t = TypeTable_array(&f.tt, t, ARRAY_BOUND_CONSTANT, 2, NULL);
+      complete = complete && QualType_isComplete(t) && !QualType_hasConstantSize(t);
+      sameSize = sameSize && QualType_isTooLarge(t) == kRows[k].tooLarge;
+    }
+    TEST_ASSERT(complete, "complete, of no constant size");
+    TEST_ASSERT(sameSize, "too large if its elements are");
+  }
+
+  // An array of what is not complete yet is asked again.
+  QualType later = TypeTable_newRecord(&f.tt, false, NULL);
+  QualType open = TypeTable_array(&f.tt, later, ARRAY_BOUND_VARIABLE, 0, &e);
+  open = TypeTable_array(&f.tt, open, ARRAY_BOUND_CONSTANT, 2, NULL);
+  TEST_ASSERT(!QualType_isComplete(open), "not complete");
+  TypeTable_completeInvalidRecord(&f.tt, later, NULL, 0);
+  TEST_ASSERT(QualType_isComplete(open), "complete with its elements");
+  SemaFixture_done(&f);
+}
+
 int test_type_size_main(void) {
   for (size_t i = 0; i < 4; ++i) {
     SemaFixture f;
@@ -243,5 +283,6 @@ int test_type_size_main(void) {
     testRoundedSize(&f);
     SemaFixture_done(&f);
   }
+  testNestedWithoutSize();
   return 0;
 }

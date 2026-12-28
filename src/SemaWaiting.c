@@ -1,0 +1,420 @@
+/// \file SemaWaiting.c
+/// The context of evaluation (SemaContext.h), and the warnings that are given later than they
+/// arise.
+///
+/// In a function body Clang keeps the warnings about what an expression does when it runs until it
+/// has seen the whole body (its FunctionScopeInfo::PossiblyUnreachableDiags): a queue
+/// (Sema::waiting_), reported at the closing brace of the body in the order the warnings arose.
+///
+/// What an operand would give if it were built again (see SemaContext.h) is on a stack
+/// (Sema::again_). It is given at the end of a `sizeof` whose operand runs, and stays while there
+/// is a `sizeof` around, which builds it again too. Clang builds the bounds of a type name from the
+/// innermost array out, and so they are put in that order at the end of each type name
+/// (Sema_finishTypeName()).
+
+#include "SemaExprInternal.h"
+
+#include "StringBuffer.h"
+
+#include <assert.h>
+#include <stdarg.h>
+#include <string.h>
+
+/// The note of a warning that waits.
+typedef struct WaitingNote {
+  /// Where it is.
+  SMLoc loc;
+  /// Its text.
+  const char *text;
+} WaitingNote;
+
+/// A warning that waits. It and the texts are in the arena set when it arose
+/// (Sema::cur).
+typedef struct WaitingWarning {
+  /// What must be reached for the warning to be given; NULL if it is given whether it is or not,
+  /// and so does not wait for the end of a body.
+  const Expr *e;
+  /// The warning.
+  WarningID id;
+  /// Where it is.
+  SMLoc loc;
+  /// Its text.
+  const char *text;
+  /// Its note; one with no text if it has none.
+  WaitingNote note;
+} WaitingWarning;
+
+/// What an entry of Sema::waiting_ or Sema::again_ is.
+typedef enum WaitingKind {
+  /// A warning.
+  WAITING_WARNING,
+  /// The warnings of a record of diagnostics a number of times over, which are one entry whatever
+  /// that number is.
+  WAITING_RECORD,
+  /// In Sema::again_ alone: the start of the bound of an array, or of the parameters of a function,
+  /// whose entries follow, until the end of the type name.
+  WAITING_BOUND,
+  /// In Sema::again_ alone: the checks of a bound as a completed expression, in the context of the
+  /// type name.
+  WAITING_CHECK,
+  /// In Sema::again_ alone: the use of an object or a function.
+  WAITING_USE,
+} WaitingKind;
+
+/// An entry of Sema::waiting_ or Sema::again_.
+typedef struct WaitingEntry {
+  /// What it is.
+  WaitingKind kind;
+  /// In Sema::again_, how it is evaluated when it is built again.
+  EvalAgain again;
+  /// WAITING_BOUND: whether its array has a variable length, and so runs.
+  bool runs;
+  /// WAITING_RECORD: how many times over its warnings are given.
+  /// WAITING_BOUND: the number of the entries of the bound after this one.
+  uint64_t count;
+  union {
+    /// WAITING_WARNING.
+    const WaitingWarning *warning;
+    /// WAITING_RECORD: the record, whose items are WaitingWarning.
+    const DiagRecord *record;
+    /// WAITING_BOUND and WAITING_CHECK: the bound; NULL for parameters.
+    const Expr *bound;
+    /// WAITING_USE.
+    struct {
+      /// What is used.
+      Decl *decl;
+      /// Where.
+      SMLoc loc;
+    } use;
+  } u;
+} WaitingEntry;
+
+// ---------------------------------------------------------------------------------------------
+// The context
+
+EvalContext Sema_enterContext(Sema *s, EvalPlace place) {
+  EvalContext around = s->context;
+  switch (place) {
+  case EVAL_PLACE_BODY:
+    s->context = (EvalContext){EVAL_EVALUATED, EVAL_AGAIN_NEVER, true};
+    break;
+  case EVAL_PLACE_INITIALIZER:
+    s->context = (EvalContext){EVAL_EVALUATED, EVAL_AGAIN_NEVER, around.waits};
+    break;
+  case EVAL_PLACE_CONSTANT:
+    s->context.kind = EVAL_CONSTANT;
+    break;
+  case EVAL_PLACE_RECORD:
+    s->context = (EvalContext){EVAL_CONSTANT, EVAL_AGAIN_NEVER, false};
+    break;
+  case EVAL_PLACE_ONCE:
+    s->context = (EvalContext){EVAL_CONSTANT, EVAL_AGAIN_NEVER, around.waits};
+    break;
+  case EVAL_PLACE_OPERAND:
+    s->context = (EvalContext){EVAL_UNEVALUATED, EVAL_AGAIN_OPEN, around.waits};
+    break;
+  case EVAL_PLACE_CONTROL:
+    s->context.kind = EVAL_UNEVALUATED;
+    break;
+  case EVAL_PLACE_BOUND:
+    s->context.kind = EVAL_CONSTANT;
+    if (around.again != EVAL_AGAIN_NEVER)
+      s->context.again = EVAL_AGAIN_OPEN;
+    break;
+  }
+  return around;
+}
+
+void Sema_leaveContext(Sema *s, EvalContext around) {
+  s->context = around;
+}
+
+bool Sema_isInitialContext(const Sema *s) {
+  return s->context.kind == EVAL_CONSTANT && s->context.again == EVAL_AGAIN_NEVER &&
+      !s->context.waits && !s->again_.used;
+}
+
+bool Sema_mayRun(const Sema *s) {
+  return s->context.kind == EVAL_EVALUATED || s->context.again >= EVAL_AGAIN_OPEN;
+}
+
+bool Sema_isUse(const Sema *s) {
+  return s->context.kind != EVAL_UNEVALUATED;
+}
+
+// ---------------------------------------------------------------------------------------------
+// The warnings
+
+/// \param s The state.
+/// \param format A format, as for Sema_error().
+/// \param ap Its arguments.
+/// \return the text, in the arena set now.
+static const char *keepText(Sema *s, const char *format, va_list ap) {
+  StringBuffer text;
+  StringBuffer_init(&text);
+  Sema_formatText(&text, format, ap);
+  char *copy = BumpAlloc_alloc(s->cur, text.length + 1);
+  memcpy(copy, text.data, text.length + 1);
+  StringBuffer_done(&text);
+  return copy;
+}
+
+/// \param w A warning.
+/// \return whether Clang gives it in a constant expression too: that of an unused value.
+static bool isForConstants(const WaitingWarning *w) {
+  return w->id == WARN_UNUSED_VALUE || w->id == WARN_UNUSED_COMPARISON ||
+      w->id == WARN_UNUSED_VOLATILE_LVALUE;
+}
+
+/// Report a warning, and its note.
+///
+/// \param item The warning (WaitingWarning).
+/// \param context The state of sema.
+static void report(const void *item, void *context) {
+  const WaitingWarning *w = item;
+  Sema *s = context;
+  SourceMgr_reportWarning(s->sm, w->loc, w->id, "%s", w->text);
+  if (w->note.text)
+    SourceMgr_reportNote(s->sm, w->note.loc, "%s", w->note.text);
+}
+
+/// Report the warnings of an entry.
+///
+/// \param s The state.
+/// \param entry A warning or a record.
+static void reportEntry(Sema *s, const WaitingEntry *entry) {
+  if (entry->kind == WAITING_WARNING)
+    report(entry->u.warning, s);
+  else
+    DiagRecorder_replayItems(&s->recorder, entry->u.record, entry->count, report, s);
+}
+
+/// Give the warnings of an entry to what gives them now: the queue of a function body, or
+/// SourceMgr.
+///
+/// \param s The state.
+/// \param entry A warning or a record.
+static void give(Sema *s, const WaitingEntry *entry) {
+  if (s->context.waits && !(entry->kind == WAITING_WARNING && !entry->u.warning->e))
+    GrowableBuffer_append(&s->waiting_, entry, sizeof(*entry));
+  else
+    reportEntry(s, entry);
+}
+
+/// Put an entry on the stack of what is built again.
+///
+/// \param s The state.
+/// \param entry The entry but for WaitingEntry::again, which is set.
+static void pushAgain(Sema *s, WaitingEntry entry) {
+  entry.again = s->context.again;
+  GrowableBuffer_append(&s->again_, &entry, sizeof(entry));
+}
+
+void Sema_warnWhenRun(Sema *s, const Expr *e, SMLoc loc, WarningID id, const char *format, ...) {
+  s->lastWaiting_ = NULL;
+  if (SourceMgr_isSilenced(s->sm))
+    return;
+  va_list ap;
+  va_start(ap, format);
+  WaitingWarning *w = BumpAlloc_alloc(s->cur, sizeof(WaitingWarning));
+  *w = (WaitingWarning){e, id, loc, keepText(s, format, ap), {NULL, NULL}};
+  va_end(ap);
+  WaitingEntry entry = {WAITING_WARNING, EVAL_AGAIN_NEVER, false, 0, {.warning = w}};
+  bool again = s->context.again >= EVAL_AGAIN_OPEN;
+  bool now = s->context.kind == EVAL_EVALUATED ||
+      (s->context.kind == EVAL_CONSTANT && (isForConstants(w) || !again));
+  bool waits = now && s->context.waits && e;
+  if (now)
+    give(s, &entry);
+  if (again)
+    pushAgain(s, entry);
+  if (waits || again) {
+    DiagRecorder_addItem(&s->recorder, w);
+    s->lastWaiting_ = w;
+  }
+}
+
+void Sema_pushUse(Sema *s, Decl *d, SMLoc loc) {
+  pushAgain(s, (WaitingEntry){WAITING_USE, EVAL_AGAIN_NEVER, false, 0, {.use = {d, loc}}});
+}
+
+void Sema_noteWaiting(Sema *s, SMLoc loc, const char *format, ...) {
+  if (SourceMgr_isSilenced(s->sm))
+    return;
+  va_list ap;
+  va_start(ap, format);
+  if (!s->lastWaiting_) {
+    StringBuffer text;
+    StringBuffer_init(&text);
+    Sema_formatText(&text, format, ap);
+    SourceMgr_reportNote(s->sm, loc, "%s", text.data);
+    StringBuffer_done(&text);
+  } else {
+    assert(!s->lastWaiting_->note.text && "one note");
+    s->lastWaiting_->note = (WaitingNote){loc, keepText(s, format, ap)};
+  }
+  va_end(ap);
+}
+
+void Sema_flushWaiting(Sema *s) {
+  const WaitingEntry *entries = (const WaitingEntry *)(const void *)s->waiting_.data;
+  size_t count = s->waiting_.used / sizeof(WaitingEntry);
+  for (size_t i = 0; i < count && !SourceMgr_isSilenced(s->sm); ++i)
+    reportEntry(s, &entries[i]);
+  s->waiting_.used = 0;
+  s->lastWaiting_ = NULL;
+}
+
+void Sema_replayDiags(Sema *s, const DiagRecord *diags, uint64_t times) {
+  if (!diags || !times)
+    return;
+  DiagRecorder_replay(&s->recorder, diags, times);
+  if (!DiagRecord_hasItems(diags))
+    return;
+  WaitingEntry entry = {WAITING_RECORD, EVAL_AGAIN_NEVER, false, times, {.record = diags}};
+  if (s->context.again >= EVAL_AGAIN_OPEN)
+    pushAgain(s, entry);
+  else
+    give(s, &entry);
+}
+
+// ---------------------------------------------------------------------------------------------
+// What is built again
+
+size_t Sema_markAgain(const Sema *s) {
+  return s->again_.used;
+}
+
+/// \param s The state.
+/// \return the entries of Sema::again_.
+static WaitingEntry *againEntries(Sema *s) {
+  return (WaitingEntry *)(void *)s->again_.data;
+}
+
+size_t Sema_startBound(Sema *s) {
+  if (s->context.again == EVAL_AGAIN_NEVER)
+    return 0;
+  pushAgain(s, (WaitingEntry){WAITING_BOUND, EVAL_AGAIN_NEVER, false, 0, {.bound = NULL}});
+  return s->again_.used / sizeof(WaitingEntry);
+}
+
+void Sema_finishBound(Sema *s, size_t bound, const Expr *e) {
+  if (!bound)
+    return;
+  WaitingEntry *entry = &againEntries(s)[bound - 1];
+  entry->u.bound = e;
+  entry->count = s->again_.used / sizeof(WaitingEntry) - bound;
+}
+
+void Sema_setBoundRuns(Sema *s, size_t bound) {
+  if (bound)
+    againEntries(s)[bound - 1].runs = true;
+}
+
+/// Settle how an entry is evaluated when it is built again, once what it is in is known.
+///
+/// \param entry An entry of Sema::again_ but a bound.
+/// \param as What EVAL_AGAIN_OPEN is.
+/// \return whether it still gives something. (The conversions of a bound are checked, but for its
+///   integer overflows, only where it is evaluated. A use gives a warning wherever it is.)
+static bool settle(WaitingEntry *entry, EvalAgain as) {
+  if (entry->again == EVAL_AGAIN_OPEN)
+    entry->again = as;
+  return entry->again != EVAL_AGAIN_UNEVALUATED || entry->kind == WAITING_CHECK ||
+      entry->kind == WAITING_USE;
+}
+
+void Sema_finishTypeName(Sema *s, size_t mark) {
+  if (s->again_.used == mark)
+    return;
+  s->lastWaiting_ = NULL;
+  GrowableBuffer all;
+  GrowableBuffer_init(&all, s->again_.used - mark);
+  GrowableBuffer_append(&all, s->again_.data + mark, s->again_.used - mark);
+  s->again_.used = mark;
+  WaitingEntry *entries = (WaitingEntry *)(void *)all.data;
+  size_t count = all.used / sizeof(WaitingEntry);
+  // What is not in a bound of the declarator is of its specifiers: the element of the innermost
+  // array.
+  GrowableBuffer bounds;
+  GrowableBuffer_init(&bounds, 8 * sizeof(size_t));
+  for (size_t i = 0; i < count; ++i) {
+    if (entries[i].kind != WAITING_BOUND) {
+      GrowableBuffer_append(&s->again_, &entries[i], sizeof(WaitingEntry));
+    } else {
+      GrowableBuffer_append(&bounds, &i, sizeof(i));
+      i += entries[i].count;
+    }
+  }
+  // The bounds follow, the last first. How the parameters of a function are evaluated was settled
+  // at the end of each.
+  while (bounds.used) {
+    bounds.used -= sizeof(size_t);
+    size_t at;
+    memcpy(&at, bounds.data + bounds.used, sizeof(at));
+    const WaitingEntry *bound = &entries[at];
+    EvalAgain as = !bound->u.bound ? EVAL_AGAIN_OPEN
+        : bound->runs              ? EVAL_AGAIN_EVALUATED
+                                   : EVAL_AGAIN_CONSTANT;
+    for (size_t i = at + 1; i <= at + bound->count; ++i) {
+      if (settle(&entries[i], as))
+        GrowableBuffer_append(&s->again_, &entries[i], sizeof(WaitingEntry));
+    }
+    if (bound->runs)
+      pushAgain(s, (WaitingEntry){WAITING_CHECK, EVAL_AGAIN_NEVER, false, 0, bound->u});
+  }
+  GrowableBuffer_done(&bounds);
+  GrowableBuffer_done(&all);
+}
+
+/// Give what an operand gives when it is built again.
+///
+/// \param s The state, in the context around the operand.
+/// \param mark Where the entries of the operand start.
+static void giveAgain(Sema *s, size_t mark) {
+  EvalContext around = s->context;
+  size_t count = s->again_.used / sizeof(WaitingEntry);
+  for (size_t i = mark / sizeof(WaitingEntry); i < count; ++i) {
+    WaitingEntry entry = againEntries(s)[i];
+    EvalKind kind = entry.again == EVAL_AGAIN_OPEN ? around.kind
+        : entry.again == EVAL_AGAIN_EVALUATED      ? EVAL_EVALUATED
+        : entry.again == EVAL_AGAIN_CONSTANT       ? EVAL_CONSTANT
+                                                   : EVAL_UNEVALUATED;
+    if (entry.kind == WAITING_CHECK) {
+      assert(
+          !Expr_hasFlag(entry.u.bound, EXPR_FLAG_VALUE_UNKNOWN) && "the type would have an error");
+      s->context = (EvalContext){kind, EVAL_AGAIN_NEVER, around.waits};
+      Sema_checkCompletedExpr(s, entry.u.bound, entry.u.bound->range.start);
+      Sema_checkIntOverflow(s, entry.u.bound);
+      s->context = around;
+    } else if (entry.kind == WAITING_USE) {
+      Sema_useAgain(s, entry.u.use.decl, entry.u.use.loc, kind != EVAL_UNEVALUATED);
+    } else if (
+        kind == EVAL_EVALUATED ||
+        (entry.kind == WAITING_WARNING && isForConstants(entry.u.warning))) {
+      give(s, &entry);
+    }
+  }
+}
+
+void Sema_finishOperand(Sema *s, size_t mark, OperandRun run) {
+  if (s->again_.used == mark)
+    return;
+  s->lastWaiting_ = NULL;
+  EvalContext around = s->context;
+  if (run == OPERAND_RUN && around.kind != EVAL_UNEVALUATED)
+    giveAgain(s, mark);
+  if (around.again == EVAL_AGAIN_NEVER) {
+    s->again_.used = mark;
+    return;
+  }
+  // For the sizeof around.
+  EvalAgain as = run == OPERAND_RUN_NONE ? EVAL_AGAIN_UNEVALUATED : around.again;
+  WaitingEntry *entries = againEntries(s);
+  size_t count = s->again_.used / sizeof(WaitingEntry), kept = mark / sizeof(WaitingEntry);
+  for (size_t i = kept; i < count; ++i) {
+    if (settle(&entries[i], as))
+      entries[kept++] = entries[i];
+  }
+  s->again_.used = kept * sizeof(WaitingEntry);
+}

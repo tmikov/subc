@@ -358,9 +358,10 @@ bool Sema_checkModifiableLvalue(Sema *s, const Expr *e, SMLoc opLoc) {
     return false;
   }
   if (!classifiedLvalue(e)) {
-    // A cast of an lvalue, `(int)i = 1`, at the cast.
+    // A cast of an lvalue, `(int)i = 1`, at the cast; but `void` has no lvalue it could have been.
     const Expr *inner = Expr_ignoreParens(e);
-    if (inner->kind == EXPR_CAST && classifiedLvalue(ignoreParenImpCasts(inner->u.cast.operand))) {
+    if (inner->kind == EXPR_CAST && QualType_kind(inner->type) != TY_VOID &&
+        classifiedLvalue(ignoreParenImpCasts(inner->u.cast.operand))) {
       SourceMgr_reportError(
           s->sm, inner->loc, "assignment to cast is illegal, lvalue casts are not supported");
       return false;

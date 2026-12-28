@@ -21,7 +21,7 @@ static void dumpSource(const char *src, const char *diags, StringBuffer *out) {
   ParserFixture_parse(&f);
   if (diags)
     ParserFixture_expectDiags(&f, diags);
-  DeclDump_print(&f.sema, out);
+  DeclDump_print(&f.sema, NULL, out);
   ParserFixture_done(&f);
 }
 

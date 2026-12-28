@@ -22,6 +22,7 @@ enum ArraySizeState {
 };
 
 static unsigned arraySizeState(const Type *t);
+static bool typeIsTooLarge(const Type *t);
 
 bool Type_canonIsComplete(const Type *t) {
   switch (t->kind) {
@@ -36,7 +37,15 @@ bool Type_canonIsComplete(const Type *t) {
     unsigned state = arraySizeState(t);
     if (state == ARRAY_SIZE_KNOWN || state == ARRAY_SIZE_TOO_LARGE)
       return true;
-    return Type_canonIsComplete(t->u.array.elem.type->canon.type);
+    if (t->u.array.isComplete)
+      return true;
+    const Type *elem = t->u.array.elem.type->canon.type;
+    if (!Type_canonIsComplete(elem))
+      return false;
+    Type *a = (Type *)t;
+    a->u.array.elemTooLarge = typeIsTooLarge(elem);
+    a->u.array.isComplete = true;
+    return true;
   }
   case TY_STRUCT:
   case TY_UNION:
@@ -55,7 +64,6 @@ bool QualType_isComplete(QualType t) {
   return Type_canonIsComplete(t.type->canon.type);
 }
 
-static bool typeIsTooLarge(const Type *t);
 static uint64_t typeSize(const Type *t);
 static unsigned arrayAlign(const Type *t);
 
@@ -159,6 +167,8 @@ static bool typeIsTooLarge(const Type *t) {
     if (state == ARRAY_SIZE_KNOWN || state == ARRAY_SIZE_TOO_LARGE)
       return state == ARRAY_SIZE_TOO_LARGE;
     // Without a constant size, too large only through its element.
+    if (t->u.array.isComplete)
+      return t->u.array.elemTooLarge;
     return typeIsTooLarge(t->u.array.elem.type->canon.type);
   }
   case TY_ATOMIC:

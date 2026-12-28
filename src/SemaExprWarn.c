@@ -4,9 +4,12 @@
 /// unused left operands of commas, and a signed `<<` of constants that loses bits; some of them
 /// fold an operand (Sema_foldConstant()).
 
+#include "SemaBuiltinInternal.h"
 #include "SemaExprInternal.h"
 
+#include "Init.h"
 #include "StringBuffer.h"
+#include "UintptrVoidTable.h"
 #include "xmalloc.h"
 
 #include <assert.h>
@@ -383,13 +386,15 @@ void Sema_warnCondition(Sema *s, const Expr *cond) {
 }
 
 void Sema_warnUnusedLeft(Sema *s, const Expr *lhs) {
-  if (s->unevaluated || Expr_hasFlag(lhs, EXPR_FLAG_UNUSED_QUIET))
+  if ((s->context.kind == EVAL_UNEVALUATED && !Sema_mayRun(s)) ||
+      Expr_hasFlag(lhs, EXPR_FLAG_UNUSED_QUIET))
     return;
   if (lhs->kind == EXPR_BINARY && ExprOp_isComparison(lhs->u.binary.op) &&
       !inMacroBody(s, lhs->loc)) {
     ExprOp op = lhs->u.binary.op;
-    SourceMgr_reportWarning(
-        s->sm,
+    Sema_warnWhenRun(
+        s,
+        NULL,
         lhs->loc,
         WARN_UNUSED_COMPARISON,
         "%s comparison result unused",
@@ -412,6 +417,8 @@ void Sema_warnUnusedLeft(Sema *s, const Expr *lhs) {
       e = e->u.binary.rhs;
     else if (e->kind == EXPR_CONDITIONAL)
       e = e->u.conditional.rhs;
+    else if (Sema_selectedExpr(e))
+      e = Sema_selectedExpr(e);
     else
       break;
   }
@@ -420,15 +427,16 @@ void Sema_warnUnusedLeft(Sema *s, const Expr *lhs) {
   // An lvalue left as it is, `volatile` and not an array: a `volatile void` one, as `*p`.
   if (e->category == VALUE_LVALUE && (QualType_quals(e->type) & QUAL_VOLATILE) &&
       QualType_kind(e->type) != TY_ARRAY) {
-    SourceMgr_reportWarning(
-        s->sm,
+    Sema_warnWhenRun(
+        s,
+        NULL,
         loc,
         WARN_UNUSED_VOLATILE_LVALUE,
         "expression result unused; assign into a variable to force a volatile load");
     return;
   }
-  SourceMgr_reportWarning(
-      s->sm, loc, WARN_UNUSED_VALUE, "left operand of comma operator has no effect");
+  // Also in a constant expression, as in Clang.
+  Sema_warnWhenRun(s, lhs, loc, WARN_UNUSED_VALUE, "left operand of comma operator has no effect");
 }
 
 void Sema_warnShiftOverflow(Sema *s, SMLoc opLoc, const Expr *lhs, const Expr *rhs) {
@@ -455,6 +463,84 @@ void Sema_warnShiftOverflow(Sema *s, SMLoc opLoc, const Expr *lhs, const Expr *r
 /// the heap.
 #define SIDE_EFFECT_STACK 64
 
+/// What the search for side effects still has to look at.
+typedef struct SideEffectItem {
+  /// An expression; NULL for a node of an initializer.
+  const Expr *e;
+  /// The node of the initializer of a compound literal.
+  const Init *init;
+} SideEffectItem;
+
+/// The state of the search for side effects.
+typedef struct SideEffectSearch {
+  /// What is left: \c local until it is full, then in the heap.
+  SideEffectItem *stack;
+  /// The number of items of \c stack, and its room.
+  size_t count, capacity;
+  /// Whether \c seen is initialized.
+  bool anyShared;
+  /// The nodes held by several places (Init_isShared()) seen, as keys.
+  UintptrVoidTable seen;
+  /// The room for a few items.
+  SideEffectItem local[SIDE_EFFECT_STACK];
+} SideEffectSearch;
+
+/// \param st The search.
+/// \param e An expression to look at, or NULL.
+/// \param init A node to look at, or NULL. One held by several places is looked at once.
+static void pushSideEffect(SideEffectSearch *st, const Expr *e, const Init *init) {
+  if (!e && !init)
+    return;
+  if (init && Init_isShared(init)) {
+    if (!st->anyShared)
+      UintptrVoidTable_initWithCapacity(&st->seen, 8);
+    st->anyShared = true;
+    if (UintptrVoidTable_find(&st->seen, (uintptr_t)init))
+      return;
+    UintptrVoidTable_set(&st->seen, (uintptr_t)init, NULL);
+  }
+  if (st->count == st->capacity) {
+    size_t capacity = st->capacity * 2;
+    SideEffectItem *heap = xmalloc(capacity * sizeof(*heap));
+    memcpy(heap, st->stack, st->count * sizeof(*heap));
+    if (st->stack != st->local)
+      free(st->stack);
+    st->stack = heap;
+    st->capacity = capacity;
+  }
+  st->stack[st->count++] = (SideEffectItem){e, init};
+}
+
+/// Look at the parts of a node of the initializer of a compound literal.
+///
+/// \param s The state.
+/// \param st The search.
+/// \param init The node.
+static void pushInitSideEffects(Sema *s, SideEffectSearch *st, const Init *init) {
+  switch (init->kind) {
+  case INIT_EXPR:
+    pushSideEffect(st, init->u.expr, NULL);
+    break;
+  case INIT_STRING:
+    break;
+  case INIT_ATOMIC:
+    pushSideEffect(st, NULL, init->u.atomic.value);
+    break;
+  case INIT_UPDATE:
+    if (!init->u.update.elided)
+      pushSideEffect(st, NULL, init->u.update.base);
+    pushSideEffect(st, NULL, init->u.update.updater);
+    break;
+  case INIT_LIST:
+    if (inMacro(s, init->range.start))
+      break;
+    pushSideEffect(st, NULL, init->u.list.overridden);
+    for (uint64_t i = 0; i < Init_entryCount(init); ++i)
+      pushSideEffect(st, NULL, Init_entry(init, i, NULL, NULL));
+    break;
+  }
+}
+
 /// \param s The state.
 /// \param e An expression.
 /// \return whether it has side effects as Clang's HasSideEffects() decides it without the
@@ -464,13 +550,20 @@ void Sema_warnShiftOverflow(Sema *s, SMLoc opLoc, const Expr *lhs, const Expr *r
 ///   `__builtin_choose_expr` alone, not the operands of `sizeof` and `_Alignof`; a node from a
 ///   macro expansion has none.
 static bool hasSideEffects(Sema *s, const Expr *e) {
-  const Expr *local[SIDE_EFFECT_STACK];
-  const Expr **stack = local;
-  size_t count = 0, capacity = SIDE_EFFECT_STACK;
+  SideEffectSearch st;
+  st.stack = st.local;
+  st.count = 0;
+  st.capacity = SIDE_EFFECT_STACK;
+  st.anyShared = false;
   bool found = false;
-  stack[count++] = e;
-  while (count && !found) {
-    e = stack[--count];
+  pushSideEffect(&st, e, NULL);
+  while (st.count && !found) {
+    SideEffectItem item = st.stack[--st.count];
+    if (item.init) {
+      pushInitSideEffects(s, &st, item.init);
+      continue;
+    }
+    e = item.e;
     if (inMacro(s, e->loc))
       continue;
     const Expr *kids[3] = {NULL, NULL, NULL};
@@ -538,35 +631,29 @@ static bool hasSideEffects(Sema *s, const Expr *e) {
     case EXPR_TRANSPARENT_UNION:
       kids[0] = e->u.unionArg.operand;
       break;
+    case EXPR_COMPOUND_LITERAL:
+      pushSideEffect(&st, NULL, e->u.compound.init);
+      continue;
     default:
       continue;
     }
-    if (count + 3 + moreCount > capacity) {
-      size_t grown = (count + 3 + moreCount) * 2;
-      const Expr **heap = xmalloc(grown * sizeof(const Expr *));
-      memcpy(heap, stack, count * sizeof(const Expr *));
-      if (stack != local)
-        free(stack);
-      stack = heap;
-      capacity = grown;
-    }
-    for (unsigned i = 0; i < 3; ++i) {
-      if (kids[i])
-        stack[count++] = kids[i];
-    }
+    for (unsigned i = 0; i < 3; ++i)
+      pushSideEffect(&st, kids[i], NULL);
     for (unsigned i = 0; i < moreCount; ++i)
-      stack[count++] = more[i];
+      pushSideEffect(&st, more[i], NULL);
   }
-  if (stack != local)
-    free(stack);
+  if (st.stack != st.local)
+    free(st.stack);
+  if (st.anyShared)
+    UintptrVoidTable_done(&st.seen);
   return found;
 }
 
-void Sema_warnUnevaluatedSideEffects(Sema *s, const Expr *e) {
+void Sema_warnUnevaluatedSideEffects(Sema *s, const Expr *e, SMLoc loc) {
   if (hasSideEffects(s, e)) {
     SourceMgr_reportWarning(
         s->sm,
-        Sema_exprLoc(e),
+        loc,
         WARN_UNEVALUATED_EXPRESSION,
         "expression with side effects has no effect in an unevaluated context");
   }

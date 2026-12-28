@@ -87,6 +87,8 @@ typedef enum PendingPrefixKind {
   PREFIX_TRAIT,
   /// GNU `__extension__`, whose operand is parsed with the extensions silenced.
   PREFIX_EXTENSION,
+  /// GNU `__real__` or `__imag__`, reported as not supported yet.
+  PREFIX_UNSUPPORTED,
 } PendingPrefixKind;
 
 /// A prefix operator or a cast waiting for its operand.
@@ -99,12 +101,18 @@ typedef struct PendingPrefix {
   Keyword spelling;
   /// The operator, the `(` of a cast, or the keyword.
   SMLoc loc;
+  /// The operator of PREFIX_UNARY, whole.
+  SMRange range;
   /// The type of PREFIX_CAST.
   QualType type;
   /// What the type name of PREFIX_CAST gave.
   TypeNameResult typeResult;
   /// What Sema_openUndeclared() gave before the operand of PREFIX_CAST.
   UndeclaredMark open;
+  /// The context around the operand of PREFIX_TRAIT.
+  EvalContext around;
+  /// What Sema_markAgain() gave before the operand of PREFIX_TRAIT.
+  size_t mark;
 } PendingPrefix;
 
 /// \param kind A token kind.
@@ -226,7 +234,7 @@ static bool assignmentOperator(int kind, ExprOp *op) {
 /// Skip a bracketed group, the current token being its opener, to its closer, as parsing it
 /// would: each opener under the bracket limit; a closer of another kind, a `;` (but in braces)
 /// or the end of the file is Clang's `expected ')'` (or `']'`, `'}'`) for the innermost group,
-/// and the groups still open are given up.
+/// and the groups still open are left so.
 ///
 /// \param p The parser.
 static void skipBracketed(Parser *p) {
@@ -271,8 +279,6 @@ static void skipBracketed(Parser *p) {
       continue;
     }
     Parser_closeBracket(p, &cur);
-    for (size_t i = top; i-- > base;)
-      Parser_abandonBracket(p, &((const ParserBracket *)stack->data)[i]);
     ParserStack_truncate(stack, base, sizeof(ParserBracket));
   }
 }
@@ -495,6 +501,29 @@ static COMPILER_NEVER_INLINE bool parseCastPrefix(Parser *p, Expr **e) {
   return true;
 }
 
+/// Leave the operand of `sizeof` or `_Alignof`, an expression, and make the operator.
+///
+/// \param p The parser.
+/// \param spelling The keyword as written.
+/// \param loc The keyword.
+/// \param operand The operand, or NULL if nothing is left of it.
+/// \param around The context around it.
+/// \param mark What Sema_markAgain() gave before it.
+/// \return the expression, or NULL if nothing is left of it.
+static Expr *finishTraitExpr(
+    Parser *p,
+    Keyword spelling,
+    SMLoc loc,
+    Expr *operand,
+    EvalContext around,
+    size_t mark) {
+  Sema_leaveContext(p->sema_, around);
+  bool runs = spelling == KW_sizeof && operand && QualType_isVariableArray(operand->type);
+  Expr *e = Sema_actOnTraitExpr(p->sema_, spelling, loc, operand);
+  Sema_finishOperand(p->sema_, mark, runs ? OPERAND_RUN : OPERAND_RUN_NONE);
+  return e;
+}
+
 /// Parse the operand of `sizeof` or `_Alignof` that starts with a parenthesized type name, and its
 /// postfix operators, the current token being its `(`: the type, or a compound literal, an
 /// expression that is not evaluated.
@@ -508,20 +537,23 @@ static COMPILER_NEVER_INLINE Expr *parseTraitOfTypeName(Parser *p, Keyword spell
   QualType type;
   SMLoc openLoc;
   bool compound;
+  size_t mark = Sema_markAgain(p->sema_);
+  EvalContext around = Sema_enterContext(p->sema_, EVAL_PLACE_OPERAND);
   TypeNameResult result = parseParenTypeName(p, &type, &openLoc, &compound);
-  if (p->cutOff_)
-    return NULL;
-  if (compound) {
-    Sema_setUnevaluated(p->sema_, p->sema_->unevaluated + 1);
+  if (compound && !p->cutOff_) {
     Expr *operand = Parser_parseCompoundLiteral(p, type, openLoc);
     if (operand)
       operand = Parser_parsePostfixOperators(p, operand, open);
-    Sema_setUnevaluated(p->sema_, p->sema_->unevaluated - 1);
-    return Sema_actOnTraitExpr(p->sema_, spelling, loc, operand);
+    return finishTraitExpr(p, spelling, loc, operand, around, mark);
   }
+  Sema_leaveContext(p->sema_, around);
   Expr *e = NULL;
-  if (result == TYPE_NAME_VALID)
+  if (result == TYPE_NAME_VALID && !p->cutOff_)
     e = Sema_actOnTraitType(p->sema_, spelling, loc, type, p->prevEnd_);
+  bool runs = e && spelling == KW_sizeof && QualType_isVariablyModified(type);
+  Sema_finishOperand(p->sema_, mark, runs ? OPERAND_RUN : OPERAND_RUN_AROUND);
+  if (p->cutOff_)
+    return NULL;
   return parseSuffixAfterTrait(p, e, open);
 }
 
@@ -553,8 +585,7 @@ static COMPILER_NEVER_INLINE void parseBareTypeName(Parser *p, Keyword spelling,
 ///
 /// \param p The parser.
 /// \param e Receives the expression, or NULL if nothing is left of it; not written if the operand
-/// is
-///   still to come.
+///   is still to come.
 /// \return whether the operand is still to come.
 static bool parseTraitPrefix(Parser *p, Expr **e) {
   Keyword spelling = Parser_tok(p)->u.ident->keyword;
@@ -569,8 +600,10 @@ static bool parseTraitPrefix(Parser *p, Expr **e) {
     return false;
   }
   // The operand is not evaluated.
-  Sema_setUnevaluated(p->sema_, p->sema_->unevaluated + 1);
-  pushPrefix(p, PREFIX_TRAIT, range.start)->spelling = spelling;
+  PendingPrefix *pp = pushPrefix(p, PREFIX_TRAIT, range.start);
+  pp->spelling = spelling;
+  pp->mark = Sema_markAgain(p->sema_);
+  pp->around = Sema_enterContext(p->sema_, EVAL_PLACE_OPERAND);
   return true;
 }
 
@@ -613,16 +646,42 @@ static COMPILER_NEVER_INLINE Expr *applyPrefixes(Parser *p, size_t base, Expr *e
         e = NULL;
       break;
     case PREFIX_TRAIT:
-      Sema_setUnevaluated(p->sema_, p->sema_->unevaluated - 1);
-      e = Sema_actOnTraitExpr(p->sema_, pp->spelling, pp->loc, e);
+      e = finishTraitExpr(p, pp->spelling, pp->loc, e, pp->around, pp->mark);
       break;
     case PREFIX_EXTENSION:
       e = Sema_actOnUnary(p->sema_, EXPR_OP_EXTENSION, pp->loc, e, false);
       SourceMgr_popExtensionsSilenced(p->sm_);
       break;
+    case PREFIX_UNSUPPORTED:
+      // Nothing is said about what depends on its value or its type.
+      if (e)
+        e = Sema_recoveryExpr(p->sema_, (SMRange){pp->loc, e->range.end}, pp->loc, &e, 1);
+      break;
     }
   }
   return e;
+}
+
+/// Report that no expression starts at the current token. After `++` or `--` Clang reports it at
+/// the operator, the first of several in a row, and puts it back: what then skips the rest begins
+/// with it.
+///
+/// \param p The parser.
+/// \param base The size of the stack of prefixes below those in front of the token, in bytes.
+static COMPILER_NEVER_INLINE void reportNoOperand(Parser *p, size_t base) {
+  GrowableBuffer *stack = &p->prefixes_;
+  const PendingPrefix *first = NULL;
+  while (stack->used > base) {
+    const PendingPrefix *pp = ParserStack_top(stack, sizeof(PendingPrefix));
+    if (pp->kind != PREFIX_UNARY || (pp->op != EXPR_OP_PRE_INC && pp->op != EXPR_OP_PRE_DEC))
+      break;
+    first = pp;
+    stack->used -= sizeof(PendingPrefix);
+  }
+  if (first) {
+    Parser_putBack(p, first->op == EXPR_OP_PRE_INC ? TOK_PLUSPLUS : TOK_MINUSMINUS, first->range);
+  }
+  Parser_errorExpected(p, "expression");
 }
 
 /// Parse an operand that starts with a `(`, the current token, and no type name after it.
@@ -638,7 +697,8 @@ static Expr *parseParenOperand(Parser *p, size_t base) {
     if (before->kind == PREFIX_TRAIT)
       return parseTraitParenOperand(p);
   }
-  return Parser_parsePostfixExpression(p);
+  bool none;
+  return Parser_parsePostfixExpression(p, &none);
 }
 
 /// Parse a cast-expression (C11 6.5.4) or a unary-expression (6.5.3): the prefix operators and
@@ -646,7 +706,8 @@ static Expr *parseParenOperand(Parser *p, size_t base) {
 /// the innermost out. `sizeof` and `_Alignof` followed by a parenthesized type name are an
 /// operand of their own; followed by anything else they take a unary-expression, which is not
 /// evaluated. A cast to a type name with an error of the parse is given up there; to one whose type
-/// is invalid, once its operand is parsed.
+/// is invalid, once its operand is parsed. GNU's `__real__` and `__imag__` are subc's error
+/// `'__real__' is not supported yet`, and with their operand an expression with an error.
 ///
 /// \param p The parser.
 /// \return the expression, or NULL if nothing is left of it.
@@ -657,8 +718,10 @@ static Expr *parseCastExpression(Parser *p) {
     const CToken *tok = Parser_tok(p);
     ExprOp op;
     if (unaryOp(tok->kind, &op)) {
-      SMLoc loc = Parser_consume(p).start;
-      pushPrefix(p, PREFIX_UNARY, loc)->op = op;
+      SMRange range = Parser_consume(p);
+      PendingPrefix *pp = pushPrefix(p, PREFIX_UNARY, range.start);
+      pp->op = op;
+      pp->range = range;
       continue;
     }
     if (tok->kind == TOK_LPAREN) {
@@ -678,13 +741,25 @@ static Expr *parseCastExpression(Parser *p) {
         pushPrefix(p, PREFIX_EXTENSION, loc);
         continue;
       }
+      if (canonical == KW___real__ || canonical == KW___imag__) {
+        SourceMgr_reportError(
+            p->sm_,
+            tok->range.start,
+            "'%s' is not supported yet",
+            canonical == KW___real__ ? "__real__" : "__imag__");
+        pushPrefix(p, PREFIX_UNSUPPORTED, Parser_consume(p).start);
+        continue;
+      }
       if (canonical == KW_sizeof || canonical == KW__Alignof) {
         if (parseTraitPrefix(p, &e))
           continue;
         break;
       }
     }
-    e = Parser_parsePostfixExpression(p);
+    bool none;
+    e = Parser_parsePostfixExpression(p, &none);
+    if (none)
+      reportNoOperand(p, base);
     break;
   }
   return p->prefixes_.used > base ? applyPrefixes(p, base, e) : e;
@@ -932,8 +1007,15 @@ Expr *Parser_parseAssignmentExpression(Parser *p) {
   return parseBinary(p, PREC_ASSIGNMENT);
 }
 
+Expr *Parser_parseOpenConstant(Parser *p) {
+  // It does not run, whatever it is in.
+  EvalContext around = Sema_enterContext(p->sema_, EVAL_PLACE_CONSTANT);
+  Expr *e = parseBinary(p, PREC_CONDITIONAL);
+  Sema_leaveContext(p->sema_, around);
+  return e;
+}
+
 Expr *Parser_parseConstantExpression(Parser *p) {
   UndeclaredMark open = Sema_openUndeclared(p->sema_);
-  Expr *e = parseBinary(p, PREC_CONDITIONAL);
-  return Sema_closeUndeclared(p->sema_, open, e);
+  return Sema_closeUndeclared(p->sema_, open, Parser_parseOpenConstant(p));
 }

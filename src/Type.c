@@ -181,7 +181,8 @@ static bool hasAlignToLeaveOut(QualType elem) {
 /// \param elem The element type.
 /// \param bound The kind of bound.
 /// \param size The number of elements of an ARRAY_BOUND_CONSTANT array.
-/// \param sizeExpr The size expression of an ARRAY_BOUND_VARIABLE or ARRAY_BOUND_ERROR array.
+/// \param sizeExpr The size expression of an ARRAY_BOUND_VARIABLE or ARRAY_BOUND_ERROR array, or
+///   of an ARRAY_BOUND_CONSTANT one of arrays of variable length (of others it is left out).
 /// \param boundOrigin For an array with a size expression: NULL to make a new one, or the one this
 ///   is a form of, to find or make that form.
 /// \param elemAlignLeftOut Whether to leave out the alignment an `aligned` typedef gave \p elem,
@@ -196,6 +197,9 @@ static const Type *makeArray(
     const Type *boundOrigin,
     bool elemAlignLeftOut) {
   elemAlignLeftOut = elemAlignLeftOut && hasAlignToLeaveOut(elem);
+  // Whether each such array is a type of its own.
+  bool own = ArrayBound_hasOrigin(bound) ||
+      (bound == ARRAY_BOUND_CONSTANT && sizeExpr && QualType_isVariableArray(elem));
   Type probe;
   memset(&probe, 0, sizeof(probe));
   probe.kind = TY_ARRAY;
@@ -203,17 +207,22 @@ static const Type *makeArray(
   probe.u.array.elem = elem;
   probe.u.array.bound = bound;
   probe.u.array.size = bound == ARRAY_BOUND_CONSTANT ? size : 0;
-  probe.u.array.sizeExpr = ArrayBound_hasOrigin(bound) ? sizeExpr : NULL;
-  probe.u.array.boundOrigin = boundOrigin;
+  probe.u.array.sizeExpr = own ? sizeExpr : NULL;
+  probe.u.array.boundOrigin = own ? boundOrigin : NULL;
   probe.u.array.elemAlignLeftOut = elemAlignLeftOut;
-  probe.variablyModified = bound == ARRAY_BOUND_VARIABLE || QualType_isVariablyModified(elem);
+  // `[*]` stands for a bound that is not constant (C11 6.7.6.2p4).
+  bool variable = bound == ARRAY_BOUND_VARIABLE || bound == ARRAY_BOUND_STAR;
+  probe.variablyModified = variable || QualType_isVariablyModified(elem);
+  probe.variableArray =
+      variable || (bound == ARRAY_BOUND_CONSTANT && QualType_isVariableArray(elem));
   probe.error = worseError(bound == ARRAY_BOUND_ERROR ? TYPE_ERROR_WRITTEN : TYPE_ERROR_NONE, elem);
 
-  if (ArrayBound_hasOrigin(bound) && !boundOrigin) {
+  if (own && !boundOrigin) {
     // A new array, its own origin. It is recorded under that origin, so that a form of it with
     // the same element is itself. Its canonical form, if it is not canonical, is a form of it.
     Type *t = newType(tt, TY_ARRAY);
     t->variablyModified = probe.variablyModified;
+    t->variableArray = probe.variableArray;
     t->error = probe.error;
     t->u.array = probe.u.array;
     t->u.array.boundOrigin = t;
@@ -222,7 +231,8 @@ static const Type *makeArray(
     entry->value = t;
     QualType canonElem = QualType_canonical(elem);
     if (!QualType_equals(canonElem, elem))
-      t->canon = (QualType){makeArray(tt, canonElem, bound, 0, sizeExpr, t, elemAlignLeftOut), 0};
+      t->canon =
+          (QualType){makeArray(tt, canonElem, bound, size, sizeExpr, t, elemAlignLeftOut), 0};
     return t;
   }
 
@@ -272,7 +282,7 @@ bool QualType_isSameUnqualified(QualType a, QualType b) {
     // A bound with a size expression is its own.
     ArrayBound bound = ArrayType_bound(a);
     if (bound != ArrayType_bound(b) || ArrayType_size(a) != ArrayType_size(b) ||
-        ArrayBound_hasOrigin(bound) || bound == ARRAY_BOUND_STAR)
+        ArrayType_sizeExpr(a) || ArrayBound_hasOrigin(bound) || bound == ARRAY_BOUND_STAR)
       return false;
     a = ArrayType_element(a);
     b = ArrayType_element(b);
@@ -467,6 +477,7 @@ static const Type *makeFunction(
   probe.u.function.count = count;
   probe.u.function.variadic = variadic;
   probe.u.function.prototyped = prototyped;
+  probe.variablyModified = QualType_isVariablyModified(ret);
   probe.error = ret.type->error;
   // As in Clang, a function type without a prototype is known whatever it returns.
   if (!prototyped && probe.error > TYPE_ERROR_CONTAINED)
@@ -588,10 +599,13 @@ QualType TypeTable_withError(TypeTable *tt, QualType t, TypeError error) {
   return (QualType){TypeTable_insertUnique(tt, key, &probe), 0};
 }
 
-QualType TypeTable_typeofExpr(TypeTable *tt, QualType underlying, const char *text) {
+QualType
+TypeTable_typeofExpr(TypeTable *tt, QualType underlying, const char *text, struct Expr *operand) {
+  assert((!operand || QualType_isVariablyModified(underlying)) && "the operand is evaluated");
   Type *t = newType(tt, TY_TYPEOF);
   t->u.typeof_.underlying = underlying;
   t->u.typeof_.exprText = text;
+  t->u.typeof_.operand = operand;
   t->canon = QualType_canonical(underlying);
   t->error = underlying.type->error;
   return (QualType){t, 0};
@@ -678,7 +692,7 @@ static QualType withoutTypedefAlign(TypeTable *tt, QualType t) {
   if (t.type->kind == TY_TYPEDEF)
     bare = TypeTable_typedef(tt, t.type->u.typedef_.name, bare, 0);
   else if (t.type->kind == TY_TYPEOF && t.type->u.typeof_.exprText)
-    bare = TypeTable_typeofExpr(tt, bare, t.type->u.typeof_.exprText);
+    bare = TypeTable_typeofExpr(tt, bare, t.type->u.typeof_.exprText, t.type->u.typeof_.operand);
   else if (t.type->kind == TY_TYPEOF && t.type->u.typeof_.isErrorMark)
     bare = TypeTable_withError(tt, bare, t.type->error);
   else if (t.type->kind == TY_TYPEOF)
@@ -772,6 +786,18 @@ unsigned QualType_quals(QualType t) {
 
 bool QualType_isVariablyModified(QualType t) {
   return QualType_canonBase(t)->variablyModified;
+}
+
+void QualType_setBoundsChecked(QualType t) {
+  ((Type *)QualType_canonBase(t))->boundsChecked = true;
+}
+
+bool QualType_boundsChecked(QualType t) {
+  return QualType_canonBase(t)->boundsChecked;
+}
+
+bool QualType_isVariableArray(QualType t) {
+  return QualType_canonBase(t)->variableArray;
 }
 
 bool QualType_hasError(QualType t) {
@@ -968,6 +994,15 @@ void TagType_setDecl(QualType t, struct Decl *decl) {
 QualType TypedefType_underlying(QualType t) {
   assert(t.type->kind == TY_TYPEDEF && "not a typedef");
   return t.type->u.typedef_.underlying;
+}
+
+struct Expr *Type_typeofOperand(const struct Type *t) {
+  return t->kind == TY_TYPEOF ? t->u.typeof_.operand : NULL;
+}
+
+QualType TypeofType_underlying(QualType t) {
+  assert(t.type->kind == TY_TYPEOF && "not a typeof");
+  return t.type->u.typeof_.underlying;
 }
 
 bool QualType_isNamed(QualType t) {

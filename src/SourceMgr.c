@@ -75,6 +75,7 @@ void SourceMgr_init(SourceMgr *sm) {
   sm->errorLimitReached_ = false;
   sm->fatalReported_ = false;
   sm->silenced_ = false;
+  sm->lastDropped_ = false;
   sm->lastIncludeLoc_ = NULL;
 }
 
@@ -804,6 +805,14 @@ static void reportUnwritten(SourceMgr *sm, const DiagnosticInfo *info) {
     return;
   }
 
+  // A note reported on its own after a dropped warning is dropped too, as in Clang.
+  if (info->kind == DIAG_KIND_NOTE) {
+    if (sm->lastDropped_)
+      return;
+  } else {
+    sm->lastDropped_ = false;
+  }
+
   // A copy in case a warning is promoted to an error.
   DiagnosticInfo errorInfo;
   if (info->kind == DIAG_KIND_WARNING) {
@@ -812,10 +821,11 @@ static void reportUnwritten(SourceMgr *sm, const DiagnosticInfo *info) {
             sm,
             SourceMgr_getWarningKind(info->warningId),
             sm->warningStates_[info->warningId],
-            &kind))
+            &kind) ||
+        (!sm->systemHeaderWarnings_ && SourceMgr_isInSystemHeader(sm, info->primaryLoc))) {
+      sm->lastDropped_ = true;
       return;
-    if (!sm->systemHeaderWarnings_ && SourceMgr_isInSystemHeader(sm, info->primaryLoc))
-      return;
+    }
     if (kind == DIAG_KIND_ERROR) {
       errorInfo = *info;
       errorInfo.kind = DIAG_KIND_ERROR;
