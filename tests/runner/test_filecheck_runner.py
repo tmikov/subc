@@ -62,6 +62,7 @@ case $1 in
 --asan) o=${ASAN_OPTIONS##*exitcode=}; echo "ERROR: AddressSanitizer" >&2; exit "${o%%:*}" ;;
 --ubsan) o=${UBSAN_OPTIONS##*exitcode=}; echo "runtime error" >&2; exit "${o%%:*}" ;;
 --status) exit "$2" ;;
+--hang) sleep 300 ;;
 esac
 """
 # RUN lines that hide the status of subc: {args} are its arguments.
@@ -120,6 +121,23 @@ def communicate_until_started(self, input=None, timeout=None):
     return communicate(self, input, timeout)
 
 subprocess.Popen.communicate = communicate_until_started
+runpy.run_path(sys.argv[0], run_name="__main__")
+"""
+
+# A program that runs the runner (the arguments after the first one) with a main thread that a
+# signal (the first argument) does not wake: a thread that starts a process gets it.
+SIGNAL_TO_ANOTHER_THREAD = """
+import runpy, signal, subprocess, sys
+sig = int(sys.argv[1])
+sys.argv = sys.argv[2:]
+start = subprocess.Popen.__init__
+
+def unblock_and_start(self, *args, **kwargs):
+    signal.pthread_sigmask(signal.SIG_UNBLOCK, [sig])
+    start(self, *args, **kwargs)
+
+subprocess.Popen.__init__ = unblock_and_start
+signal.pthread_sigmask(signal.SIG_BLOCK, [sig])
 runpy.run_path(sys.argv[0], run_name="__main__")
 """
 
@@ -238,17 +256,30 @@ def case_timeout(jobs):
         check("Test timed out after 0.2 seconds" in p.stdout, "the reason is given")
 
 
-def interrupt(sig, jobs, line=SLEEP, count=2):
+def case_timeout_by_default():
+    """The time a test has without the option is far above what one takes on a loaded machine."""
+    with tempfile.TemporaryDirectory() as tmp:
+        write_test(tmp, "slow", SLEEP.format(name="slow"))
+        cmd = command(tmp)
+        i = cmd.index("--timeout")
+        p = run_command([sys.executable, "-B", "-c", TIMEOUT_WHEN_STARTED, tmp, "2",
+                         *cmd[2:i], *cmd[i + 2:]])
+        check("Test timed out after 120 seconds" in p.stdout, f"the time: {p.stdout}")
+
+
+def interrupt(sig, jobs, line=SLEEP, count=2, program=()):
     """Interrupt the runner with a signal while tests of the RUN line `line` run, each of which
     writes count process ids: they end, those that wait never start, and nothing is reported as a
-    result."""
+    result. Python runs the runner through program, if any, its options and arguments."""
     with tempfile.TemporaryDirectory() as tmp:
         for i in range(5):
             write_test(tmp, f"slow{i}", line.format(name=f"slow{i}"))
         started = count * jobs
+        # No RUN line is out of time before the runner is: it must end for the signal.
+        cmd = command(tmp, "-j", str(jobs), "--timeout", str(3 * PATIENCE))
         # A session of its own, as the processes of the runner must end though the signal
         # reaches the runner alone.
-        with subprocess.Popen(command(tmp, "-j", str(jobs)), stdout=subprocess.PIPE,
+        with subprocess.Popen([*cmd[:2], *program, *cmd[2:]], stdout=subprocess.PIPE,
                               stderr=subprocess.STDOUT, encoding="utf-8",
                               start_new_session=True) as p:
             check(wait_until(lambda: len(pids(tmp)) == started), "the tests start")
@@ -268,6 +299,13 @@ def interrupt(sig, jobs, line=SLEEP, count=2):
 def case_interrupted(jobs, sig):
     """Ctrl-C and what stops the runner politely stop the tests too."""
     interrupt(sig, jobs)
+
+
+@variants((1, 3), (signal.SIGINT, signal.SIGTERM))
+def case_interrupted_while_another_thread_runs(jobs, sig):
+    """A signal stops the tests at once, not when the next one ends, also if it does not wake the
+    thread that waits for them: it may come just before that thread starts to wait."""
+    interrupt(sig, jobs, program=("-c", SIGNAL_TO_ANOTHER_THREAD, str(int(sig))))
 
 
 @variants(("1", "3"))
@@ -425,6 +463,27 @@ def case_abnormal_end_and_xfail():
         p = run(tmp, "--build-dir", BUILD)
         check("Failed:              1" in p.stdout and "Expected Fail:       1" in p.stdout,
               f"one fails, one as expected: {p.stdout}")
+
+
+@variants(("", "// XFAIL: *\n"),
+          (("%subc --hang </dev/null", "Test timed out after 0.2 seconds"),
+           ("! %subc --hang </dev/null | grep error", "Test timed out after 0.2 seconds"),
+           ("sleep 300", "Test timed out after 0.2 seconds"),
+           ("true\n// RUN: sleep 300", "Test timed out after 0.2 seconds"),
+           ("true \0", "Failed to execute command"),
+           ("no-such-command", "Command failed with exit code 127"),
+           ("%S", "Command failed with exit code 126"),
+           (None, "No RUN lines found in test file")))
+def case_not_run_to_its_end(xfail, line_and_reason):
+    """A test fails if a RUN line is out of time or cannot be executed, or if there is none, also
+    if it is expected to fail."""
+    line, reason = line_and_reason
+    with tempfile.TemporaryDirectory() as tmp:
+        write_test(tmp, "bad", xfail + (f"// RUN: {line}\n" if line else ""))
+        limit = ("--timeout", "0.2") if "timed out" in reason else ()
+        p = run(tmp, "--build-dir", BUILD, *limit)
+        check(p.returncode == 1, f"status 1, not {p.returncode}")
+        check("Failed:              1" in p.stdout and reason in p.stdout, f"it fails: {p.stdout}")
 
 
 @variants((signal.SIGINT, signal.SIGTERM), ("1", "3"))
