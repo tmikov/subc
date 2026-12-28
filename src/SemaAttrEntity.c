@@ -266,6 +266,16 @@ bool Sema_actOnEntityAttr(Sema *s, const AttrOwner *owner, const Attr *a, DeclAt
   case ATTR_ALIAS:
   case ATTR_IFUNC:
     return actOnAlias(s, owner, a, out);
+  case ATTR_WEAK_IMPORT:
+    if (owner->kind == DECL_FUNCTION ||
+        (owner->kind == DECL_VAR && (owner->ds->storageClass & SC_EXTERN)))
+      return true;
+    // An enumeration is let pass where a deployment target may lack it.
+    if (owner->kind == DECL_VAR || owner->kind == DECL_PARAM)
+      Sema_warnIgnoredAttr(s, a, "'%s' attribute cannot be specified on a definition");
+    else if (!(owner->on & ATTR_ON_ENUM) || TypeTable_target(s->types)->os != TARGET_SYS_MACOS)
+      Sema_warnIgnoredAttr(s, a, "'%s' attribute only applies to variables and functions");
+    return false;
   case ATTR_WEAKREF:
     // Clang takes a declaration with linkage in a block for one of the file scope here.
     if (!Sema_atFileScope(s) && owner->kind == DECL_VAR && !(owner->ds->storageClass & SC_EXTERN)) {

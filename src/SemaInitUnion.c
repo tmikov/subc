@@ -94,7 +94,7 @@ static const Init *baseInitializer(const ConstAddress *a) {
     return a->base.literal->expr->u.compound.init;
   if (a->baseKind != CONST_BASE_DECL || a->base.decl->kind != DECL_VAR ||
       !QualType_hasElementQual(a->baseType, QUAL_CONST) ||
-      QualType_hasElementQual(a->baseType, QUAL_VOLATILE) || ConstAddress_isWeakDecl(a->base.decl))
+      QualType_hasElementQual(a->baseType, QUAL_VOLATILE) || Decl_isWeak(a->base.decl->first))
     return NULL;
   const Decl *def = Decl_defs(a->base.decl)->lastValid;
   return def ? def->u.var.init : NULL;

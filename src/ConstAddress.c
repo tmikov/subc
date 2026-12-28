@@ -3,7 +3,6 @@
 /// SubobjectDesignator, their pointer arithmetic, differences, comparisons and truth, the checks
 /// that an address may be a constant, and the texts of their problems in Clang's notes.
 
-#include "Attr.h"
 #include "ConstValueInternal.h"
 #include "Decl.h"
 #include "Expr.h"
@@ -467,32 +466,13 @@ bool ConstAddress_sameBase(const ConstAddress *a, const ConstAddress *b) {
   return false;
 }
 
-bool ConstAddress_isWeakDecl(const Decl *decl) {
-  if (decl->kind != DECL_VAR && decl->kind != DECL_FUNCTION)
-    return false;
-  const Decl *newest = Decl_defs(decl)->newest;
-  const DeclExtra *x = Decl_extra(newest ? newest : decl);
-  for (int pass = 0; pass < 2; ++pass) {
-    const Attr *const *attrs = pass ? x->inherited : x->attrs;
-    size_t count = pass ? x->inheritedCount : x->attrCount;
-    for (size_t i = 0; i < count; ++i) {
-      const AttrInfo *info = attrs[i]->info;
-      if (info &&
-          (!strcmp(info->name, "weak") || !strcmp(info->name, "weakref") ||
-           !strcmp(info->name, "weak_import")))
-        return true;
-    }
-  }
-  return false;
-}
-
 bool ConstAddress_isTrue(const ConstAddress *a, bool *result) {
   if (a->baseKind == CONST_BASE_NONE) {
     *result = a->offset != 0;
     return true;
   }
   *result = true;
-  return a->baseKind != CONST_BASE_DECL || !ConstAddress_isWeakDecl(a->base.decl);
+  return a->baseKind != CONST_BASE_DECL || !Decl_isWeak(a->base.decl->first);
 }
 
 bool ConstAddress_isGlobal(const ConstAddress *a) {
@@ -600,8 +580,8 @@ static ConstProblem compareBases(
   bool bothBased = x->baseKind != CONST_BASE_NONE && y->baseKind != CONST_BASE_NONE;
   if ((isLiteral(x) || isLiteral(y)) && bothBased)
     return failComparison(tt, d, CONST_PROBLEM_COMPARE_LITERALS, a, b, false);
-  bool xWeak = x->baseKind == CONST_BASE_DECL && ConstAddress_isWeakDecl(x->base.decl);
-  bool yWeak = y->baseKind == CONST_BASE_DECL && ConstAddress_isWeakDecl(y->base.decl);
+  bool xWeak = x->baseKind == CONST_BASE_DECL && Decl_isWeak(x->base.decl->first);
+  bool yWeak = y->baseKind == CONST_BASE_DECL && Decl_isWeak(y->base.decl->first);
   if (xWeak || yWeak) {
     failComparison(tt, d, CONST_PROBLEM_COMPARE_WEAK, a, b, !xWeak);
     d->decl = xWeak ? x->base.decl : y->base.decl;

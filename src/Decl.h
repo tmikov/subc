@@ -519,6 +519,12 @@ const char *Decl_name(const Decl *d);
 const DeclExtra *Decl_extra(const Decl *d);
 
 /// \param d A declaration (must not be NULL).
+/// \return whether it is an object or a function that may have no definition in the program, its
+///   address null then (Clang's isWeak()): its latest declaration has, or inherits, `weak`,
+///   `weakref`, or `weak_import` while \p d, or of a function any declaration, is no definition.
+bool Decl_isWeak(const Decl *d);
+
+/// \param d A declaration (must not be NULL).
 /// \param alloc The compilation's arena, where it is made if \p d has none yet (must not be
 ///   NULL).
 /// \return the data of its rarely used attributes (Decl::extra), to change.

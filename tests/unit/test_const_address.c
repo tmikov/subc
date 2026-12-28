@@ -415,7 +415,7 @@ static void testTruthAndGlobal(void) {
   TEST_ASSERT(ConstAddress_isTrue(&a, &truth) && truth, "&g is true");
   a = addressOf(&f, "w");
   TEST_ASSERT(!ConstAddress_isTrue(&a, &truth), "&w may be null");
-  TEST_ASSERT(ConstAddress_isWeakDecl(a.base.decl), "w is weak");
+  TEST_ASSERT(Decl_isWeak(a.base.decl), "w is weak");
 
   a = addressOf(&f, "g");
   TEST_ASSERT(ConstAddress_isGlobal(&a), "&g is an address constant");

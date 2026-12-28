@@ -454,6 +454,7 @@ bool Sema_actOnAttr(
   case ATTR_ALIAS:
   case ATTR_IFUNC:
   case ATTR_WEAK:
+  case ATTR_WEAK_IMPORT:
   case ATTR_WEAKREF:
   case ATTR_TLS_MODEL:
   case ATTR_PURE:

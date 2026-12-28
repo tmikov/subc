@@ -70,6 +70,8 @@ typedef enum AttrKind {
   ATTR_IFUNC,
   /// `weak`.
   ATTR_WEAK,
+  /// `weak_import`, of a declaration that is no definition.
+  ATTR_WEAK_IMPORT,
   /// `weakref` or `weakref("target")`.
   ATTR_WEAKREF,
   /// `tls_model("model")`.

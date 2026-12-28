@@ -898,11 +898,6 @@ bool ConstAddress_isOnePastTheEnd(const ConstAddress *a);
 /// \return the type of the subobject it designates (Clang's designator getType()).
 QualType ConstAddress_subobjectType(const ConstAddress *a);
 
-/// \param decl A declaration of an object or a function (must not be NULL).
-/// \return whether it is weak (Clang's isWeak()): its latest declaration has, or inherits, the
-///   `weak`, `weakref` or `weak_import` attribute.
-bool ConstAddress_isWeakDecl(const struct Decl *decl);
-
 /// Append \p a to \p out as Clang's notes print a pointer of type \p type (its APValue
 /// printPretty()): `0` for a null pointer, `(int *)4` for an integer converted to a pointer,
 /// `&arr[3]`, `&s.b[1]`, `&g + 1` past an object, `&"abc"[1]`, and for an unknown path the

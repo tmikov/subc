@@ -299,10 +299,12 @@ void Sema_warnAlwaysNonNull(Sema *s, const Expr *e, int compared, SMLoc ctx) {
     addressOf = true;
     e = inner->u.unary.operand;
   }
-  const Decl *d = NULL;
   QualType t;
   if (e->kind == EXPR_DECL_REF) {
-    d = e->u.declRef.decl;
+    const Decl *d = e->u.declRef.decl;
+    // The address of a weak one may be null.
+    if (Decl_isWeak(d))
+      return;
     t = d->type;
   } else if (e->kind == EXPR_MEMBER) {
     const RecordMember *m = RecordType_member(e->u.member.record, e->u.member.memberIndex);
@@ -314,7 +316,6 @@ void Sema_warnAlwaysNonNull(Sema *s, const Expr *e, int compared, SMLoc ctx) {
   bool isFunction = k == TY_FUNCTION, isArray = k == TY_ARRAY;
   if ((addressOf && isFunction) || (!addressOf && !isFunction && !isArray))
     return;
-  (void)d;
   StringBuffer text, msg;
   StringBuffer_init(&text);
   StringBuffer_init(&msg);

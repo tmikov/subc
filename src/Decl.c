@@ -3,6 +3,8 @@
 
 #include "Decl.h"
 
+#include "Attr.h"
+
 #include <assert.h>
 #include <limits.h>
 #include <string.h>
@@ -74,6 +76,34 @@ const char *Decl_name(const Decl *d) {
 const DeclExtra *Decl_extra(const Decl *d) {
   static const DeclExtra kNone = {.deprecatedMessage = {NULL, 0}};
   return d->extra ? d->extra : &kNone;
+}
+
+/// \param d An object or a function.
+/// \param a An attribute of its latest declaration.
+/// \return whether the attribute makes it weak (see Decl_isWeak()).
+static bool makesWeak(const Decl *d, const Attr *a) {
+  if (a->kind != ATTR_WEAK_IMPORT)
+    return a->kind == ATTR_WEAK || a->kind == ATTR_WEAKREF;
+  if (d->kind == DECL_VAR)
+    return d->definition == DEF_NONE;
+  const Decl *def = Decl_defs(d)->last;
+  return !def || def->isAlias;
+}
+
+bool Decl_isWeak(const Decl *d) {
+  if (d->kind != DECL_VAR && d->kind != DECL_FUNCTION)
+    return false;
+  const Decl *newest = Decl_defs(d)->newest;
+  const DeclExtra *extra = Decl_extra(newest ? newest : d);
+  for (size_t i = 0; i < extra->attrCount; ++i) {
+    if (makesWeak(d, extra->attrs[i]))
+      return true;
+  }
+  for (size_t i = 0; i < extra->inheritedCount; ++i) {
+    if (makesWeak(d, extra->inherited[i]))
+      return true;
+  }
+  return false;
 }
 
 DeclExtra *Decl_extraForWrite(Decl *d, BumpAlloc *alloc) {

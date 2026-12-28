@@ -414,7 +414,7 @@ static bool readDecl(
     SemaConst_recordFailure(ev, evaluated, loc);
     return false;
   }
-  if (ConstAddress_isWeakDecl(decl)) {
+  if (Decl_isWeak(decl->first)) {
     failRead(ev, evaluated, CONST_PROBLEM_VAR_INIT_WEAK, decl, loc);
     return false;
   }
