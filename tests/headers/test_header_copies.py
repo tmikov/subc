@@ -29,9 +29,9 @@ def check(what, ok, detail=""):
         print(f"FAIL {what}" + (f": {detail}" if detail != "" else ""))
 
 
-def run(cmd):
-    """Run cmd; return (status, what it wrote)."""
-    p = subprocess.run(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+def run(cmd, cwd=None):
+    """Run cmd in the directory cwd; return (status, what it wrote)."""
+    p = subprocess.run(cmd, cwd=cwd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                        stderr=subprocess.STDOUT, encoding="utf-8", errors="replace",
                        timeout=TIMEOUT)
     return p.returncode, p.stdout
@@ -114,12 +114,66 @@ def test_sync(cmake, script, tmp):
     check("what a link leads to is not touched", read_tree(outside) == {"keep.h": "k"})
 
 
+def test_sync_refused(cmake, script, tmp):
+    """What the script does not take: it stops before it removes anything."""
+    source, dest = os.path.join(tmp, "source"), os.path.join(tmp, "dest")
+    listed = os.path.join(tmp, "list")
+    write_tree(source, {"a.h": "a", "sys/c.h": "c"})
+    there = {"a.h": "old", "keep.h": "k", "dir": None, "dir/keep.h": "k"}
+    write_tree(dest, {n: text for n, text in there.items() if text is not None})
+
+    def refused(what, dest_arg, names, message):
+        """Give the script dest_arg, which is dest or leads there from tmp, and the list names."""
+        with open(listed, "w", encoding="utf-8") as f:
+            f.write("".join(n + "\n" for n in names))
+        status, out = run([cmake, f"-DSOURCE_DIR={source}", f"-DDEST_DIR={dest_arg}",
+                           f"-DLIST_FILE={listed}", "-P", script], cwd=tmp)
+        # CMake breaks the lines of a message.
+        check(f"{what} is an error", status != 0 and message in " ".join(out.split()), out)
+        found = read_tree(dest)
+        check(f"{what}: nothing is touched", found == there, found)
+
+    # An empty name of the directory is refused for the same reason. Never try that one: if it were
+    # not refused, the script would empty the root of the file system.
+    refused("a relative directory", "dest", ["a.h"], "DEST_DIR is not an absolute path")
+    refused("a listed file that is not there", dest, ["a.h", "sys/none.h"],
+            "sys/none.h is not a file")
+    refused("a listed directory", dest, ["a.h", "sys"], "sys is not a file")
+
+
+def read_bytes(path):
+    """The contents of the file path, or None if there is none."""
+    try:
+        with open(path, "rb") as f:
+            return f.read()
+    except FileNotFoundError:
+        return None
+
+
+def install(cmake, build, config, prefix):
+    """Install build under prefix; return (status, what it wrote). The list of installed files that
+    CMake leaves in build is the one that was there before."""
+    manifest = os.path.join(build, "install_manifest.txt")
+    before = read_bytes(manifest)
+    try:
+        return run([cmake, "--install", build, "--prefix", prefix]
+                   + (["--config", config] if config else []))
+    finally:
+        if before is not None:
+            with open(manifest, "wb") as f:
+                f.write(before)
+        elif os.path.exists(manifest):
+            os.remove(manifest)
+
+
 def test_install(cmake, build, config, headers, tmp):
     """Install subc: its headers are those of the sources, and it finds them."""
     prefix = os.path.join(tmp, "prefix")
-    status, out = run([cmake, "--install", build, "--prefix", prefix]
-                      + (["--config", config] if config else []))
+    before = read_bytes(os.path.join(build, "install_manifest.txt"))
+    status, out = install(cmake, build, config, prefix)
     check("installation", status == 0, out)
+    check("the build's list of installed files is the same",
+          read_bytes(os.path.join(build, "install_manifest.txt")) == before)
     if status != 0:
         return
     include = os.path.join(prefix, "lib", "subc", "include")
@@ -143,6 +197,8 @@ def main():
     args = ap.parse_args()
     with tempfile.TemporaryDirectory(prefix="subc-headers-") as tmp:
         test_sync(args.cmake, os.path.join(args.source, "cmake", "SyncFiles.cmake"), tmp)
+    with tempfile.TemporaryDirectory(prefix="subc-headers-") as tmp:
+        test_sync_refused(args.cmake, os.path.join(args.source, "cmake", "SyncFiles.cmake"), tmp)
     with tempfile.TemporaryDirectory(prefix="subc-headers-") as tmp:
         test_install(args.cmake, args.build, args.config,
                      os.path.join(args.source, "lib", "include"), tmp)
