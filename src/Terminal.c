@@ -44,29 +44,18 @@ bool Terminal_getSize(FILE *stream, TerminalSize *size) {
 #endif
 }
 
-/// Writes an escape sequence to a stream.
-///
-/// \param stream Output stream to write to (must not be NULL)
-/// \param sequence ANSI escape sequence to write (must not be NULL)
-static void writeSequence(FILE *stream, const char *sequence) {
-  assert(stream != NULL && "stream cannot be NULL");
-  assert(sequence != NULL && "sequence cannot be NULL");
-
-  fputs(sequence, stream);
+void Terminal_setNormal(StringBuffer *out) {
+  StringBuffer_append(out, ANSI_RESET);
 }
 
-void Terminal_setNormal(FILE *stream) {
-  writeSequence(stream, ANSI_RESET);
+void Terminal_setRed(StringBuffer *out) {
+  StringBuffer_append(out, ANSI_RED);
 }
 
-void Terminal_setRed(FILE *stream) {
-  writeSequence(stream, ANSI_RED);
+void Terminal_setGreen(StringBuffer *out) {
+  StringBuffer_append(out, ANSI_GREEN);
 }
 
-void Terminal_setGreen(FILE *stream) {
-  writeSequence(stream, ANSI_GREEN);
-}
-
-void Terminal_setBold(FILE *stream) {
-  writeSequence(stream, ANSI_BOLD);
+void Terminal_setBold(StringBuffer *out) {
+  StringBuffer_append(out, ANSI_BOLD);
 }

@@ -9,7 +9,8 @@
 #include "SourceMgr.h"
 
 /// Pass a diagnostic to the custom handler, or render it if there is none, preceded by its
-/// include chain if that changed (see SourceMgr.h). Nothing is resolved or counted.
+/// include chain if that changed (see SourceMgr.h); SourceMgr_reportDiagnostic() writes what is
+/// rendered. Nothing is resolved or counted.
 ///
 /// \param sm The SourceMgr (must not be NULL)
 /// \param info The diagnostic (must not be NULL)
