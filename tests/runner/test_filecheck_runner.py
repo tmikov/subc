@@ -142,8 +142,8 @@ runpy.run_path(sys.argv[0], run_name="__main__")
 """
 
 # The start of a program that runs the runner, whose last argument is the directory of the tests:
-# killpg() is what it is on macOS, which misses a process that is being forked. The first calls for a
-# group miss the processes whose ids are in the files *.1.pid of that directory, as if a process
+# killpg() is what it is on macOS, which misses a process that is being forked. The first calls for
+# a group miss the processes whose ids are in the files *.1.pid of that directory, as if a process
 # forked another one before each; one for a group in which all have ended is "not permitted".
 KILLPG_MISSES_ONE = """
 import glob, os, runpy, signal, subprocess, sys
@@ -167,6 +167,32 @@ def killpg(group, sig):
                 os.kill(pid, sig)
             except ProcessLookupError:
                 pass
+
+os.killpg = killpg
+"""
+# The start of such a program too: just as the thread that stops the tests is to send the signal,
+# the RUN line ends (it waits for the file `go`), and the other thread has a second to wait for the
+# leader of its group. If it does, the id of the group may be another's: the file `late` says so.
+KILLPG_WHEN_ENDED = """
+import os, runpy, subprocess, sys, threading, time
+real_killpg = os.killpg
+
+def state(pid):
+    return subprocess.run(["ps", "-o", "stat=", "-p", str(pid)], stdout=subprocess.PIPE,
+                          encoding="utf-8", check=False).stdout.strip()
+
+def killpg(group, sig):
+    if threading.current_thread() is threading.main_thread():
+        open(os.path.join(sys.argv[-1], "go"), "w").close()
+        while state(group)[:1] not in ("", "Z"):
+            time.sleep(0.01)
+        end = time.monotonic() + 1
+        while state(group) and time.monotonic() < end:
+            time.sleep(0.01)
+        if not state(group):
+            open(os.path.join(sys.argv[-1], "late"), "w").close()
+            raise ProcessLookupError
+    real_killpg(group, sig)
 
 os.killpg = killpg
 """
@@ -399,6 +425,23 @@ def case_killpg_misses_a_process(jobs, output, sig):
         p = run_until_started(tmp, 1, "-j", str(jobs), before=KILLPG_MISSES_ONE)
         check(f"Test timed out after {PATIENCE} seconds" in p.stdout, "out of time")
         check_all_gone(tmp, 1)
+
+
+@variants((signal.SIGINT, signal.SIGTERM))
+def case_stopped_as_it_ends(sig):
+    """No signal goes to the group of a RUN line whose leader has been waited for."""
+    line = ("// RUN: echo $$ >%S/{name}.tmp; mv %S/{name}.tmp %S/{name}.pid; "
+            "while ! test -e %S/go; do sleep 0.02; done\n")
+    with tempfile.TemporaryDirectory() as tmp:
+        write_test(tmp, "ends", line.format(name="ends"))
+        cmd = command(tmp, "-j", "1")
+        with subprocess.Popen([*cmd[:2], "-c", KILLPG_WHEN_ENDED + RUN_RUNNER, *cmd[2:]],
+                              stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT) as p:
+            check(wait_until(lambda: pids(tmp)), "the test starts")
+            p.send_signal(sig)
+            check(p.wait(PATIENCE) == 128 + sig, f"status {128 + sig}, not {p.returncode}")
+        check(os.path.exists(os.path.join(tmp, "go")), "the signal is held back")
+        check(not os.path.exists(os.path.join(tmp, "late")), "the group is there")
 
 
 @variants(("1", "4"))
