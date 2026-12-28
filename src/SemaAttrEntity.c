@@ -19,6 +19,13 @@ static const char *nameOf(const Attr *a) {
   return a->name->name->str.data;
 }
 
+/// \param owner A declaration with a declarator.
+/// \return its name for a diagnostic: empty for one without a name (a parameter), as in Clang.
+static const char *nameOfOwner(const AttrOwner *owner) {
+  const Ident *ident = owner->d->ident;
+  return ident ? ident->name->str.data : "";
+}
+
 /// \param type A type.
 /// \return the function type it is, or that it points to; {NULL, 0} for any other type (Clang's
 ///   Decl::getFunctionType()).
@@ -241,7 +248,7 @@ static bool actOnAlias(Sema *s, const AttrOwner *owner, const Attr *a, DeclAttrs
         s->sm,
         a->loc,
         "definition '%s' cannot also be an %s",
-        owner->d->ident->name->str.data,
+        nameOfOwner(owner),
         isAlias ? "alias" : "ifunc");
     out->aliasOnDefinition = owner->kind == DECL_FUNCTION && isDefinition;
     return false;
@@ -283,7 +290,7 @@ bool Sema_actOnEntityAttr(Sema *s, const AttrOwner *owner, const Attr *a, DeclAt
           s->sm,
           a->loc,
           "weakref declaration of '%s' must be in a global context",
-          owner->d->ident->name->str.data);
+          nameOfOwner(owner));
       return false;
     }
     out->weakref = a;
@@ -344,7 +351,7 @@ bool Sema_actOnEntityAttr(Sema *s, const AttrOwner *owner, const Attr *a, DeclAt
           WARN_IGNORED_ATTRIBUTE,
           "'%s' attribute is ignored because '%s' is not a function pointer",
           nameOf(a),
-          owner->d->ident ? owner->d->ident->name->str.data : "");
+          nameOfOwner(owner));
       return false;
     }
     return true;
@@ -361,7 +368,7 @@ void Sema_finishAttrList(Sema *s, const AttrOwner *owner, const Attr *first, Dec
       s->sm,
       first->loc,
       "weakref declaration of '%s' must also have an alias attribute",
-      owner->d->ident->name->str.data);
+      nameOfOwner(owner));
   size_t n = 0;
   for (size_t i = 0; i < out->keptCount; ++i) {
     if (out->kept[i]->kind != ATTR_WEAKREF)

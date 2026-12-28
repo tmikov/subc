@@ -439,6 +439,45 @@ static void checkMany(const char *what, const char *before, const char *line, co
   StringBuffer_done(&src);
 }
 
+/// Every attribute of the table, with arguments of each shape, on a parameter without a name: sema
+/// goes on to the next declaration, whatever it says.
+static void testUnnamedParameters(void) {
+  static const char *const kNames[] = {
+#define ATTR(name, kind, action, flags, subjects, min, max, strings) #name,
+#include "attrs.def"
+  };
+  static const char *const kArgs[] = {
+      "", "(\"g\")", "(1)", "(g)", "(int)", "(1, 2)", "(printf, 1, 2)", "(\"g\"), alias(\"g\")"};
+  StringBuffer src;
+  StringBuffer_init(&src);
+  StringBuffer_append(&src, "void g(int *);\n");
+  size_t count = sizeof(kNames) / sizeof(kNames[0]);
+  size_t shapes = sizeof(kArgs) / sizeof(kArgs[0]);
+  for (size_t i = 0; i < count * shapes; ++i) {
+    StringBuffer_appendSprintf(
+        &src,
+        "void f%zu(int __attribute__((%s%s)), int (*)(int) __attribute__((%s%s)));\n",
+        i,
+        kNames[i / shapes],
+        kArgs[i % shapes],
+        kNames[i / shapes],
+        kArgs[i % shapes]);
+  }
+  ParserFixture f;
+  parse(&f, "x86_64-linux-gnu", src.data);
+  size_t declared = 0;
+  for (size_t i = 0; i < count * shapes; ++i) {
+    char name[32];
+    snprintf(name, sizeof(name), "f%zu", i);
+    const Decl *d = ParserFixture_lookup(&f, name);
+    declared += d && d->kind == DECL_FUNCTION && d->u.function.paramCount == 2;
+  }
+  TEST_ASSERT_INT_EQ(count * shapes, declared, "each function has its two parameters");
+  ParserFixture_done(&f);
+  StringBuffer_done(&src);
+  TEST_PASS();
+}
+
 static void testMany(void) {
   checkMany("functions used and not defined", "", "static int f#(void); int g# = f#();\n", "");
   checkMany(
@@ -475,6 +514,7 @@ int test_sema_attr_main(void) {
   testKeptAttrs();
   testKeptSection();
   testRejected();
+  testUnnamedParameters();
   testMany();
   return 0;
 }
