@@ -637,6 +637,14 @@ bool QualType_compatible(QualType a, QualType b);
 ///   QualType_isSameUnqualified() drops them.
 bool QualType_compatibleUnqualified(QualType a, QualType b);
 
+/// \param a A type.
+/// \param b A type.
+/// \return whether \p a and \p b are compatible but for their qualifiers at every level, as
+///   `const char *` and `char *`; those of the elements of an array must still be the same (the
+///   `Unqualified` of Clang's mergeTypes()). For what Clang lets pass with a warning only: C11 has
+///   no such rule.
+bool QualType_compatibleButQualifiers(QualType a, QualType b);
+
 /// Two hashes of what QualType_compatible() looks at, so that a set of types can be compared in
 /// groups that share a hash rather than in pairs (types that are not compatible may share one):
 /// - the full hash: the qualifiers at every level, the pointers, block pointers, atomic types,

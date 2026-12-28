@@ -385,4 +385,12 @@ int k07[sizeof k08(1)]; int k08(); int k08(a) int a; { return a; }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:16: error: call to undeclared function 'k08'; ISO C99 and later do not support implicit function declarations{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:40: warning: a function definition without a prototype is deprecated in all versions of C and is not supported in C23{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:29: warning: a function declaration without a prototype is deprecated in all versions of C and is treated as a zero-parameter prototype in C23, conflicting with a subsequent definition{{$}}
+int k09(X, a) enum K9 { X } a; { return a = nope; }
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:20: warning: declaration of 'enum K9' will not be visible outside of this function{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:9: error: parameter 'X' was not declared, defaults to 'int'; ISO C99 and later do not support implicit int{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:9: error: redefinition of parameter 'X'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-4]]:25: note: previous declaration is here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-5]]:9: warning: omitting the parameter name in a function definition is a C23 extension{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-6]]:45: error: use of undeclared identifier 'nope'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-7]]:5: warning: a function definition without a prototype is deprecated in all versions of C and is not supported in C23{{$}}
 // CHECK-NEXT: {{^}}END{{$}}

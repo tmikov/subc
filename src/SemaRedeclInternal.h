@@ -91,7 +91,8 @@ void Sema_redeclareFunction(Sema *s, Decl *d, Decl *old, bool merge);
 /// Merge the type of a definition with an identifier list with that of an earlier prototype it is
 /// not compatible with, as Clang's MergeFunctionDecl() does (a GNU extension: C11 6.7.6.3p15
 /// compares the promoted types): the return types are compatible, the parameters are as many, and
-/// each one's promoted type, or its own, is compatible with the prototype's. Each parameter of
+/// each one's promoted type, or its own but for the qualifiers at every level (see
+/// QualType_compatibleButQualifiers()), is compatible with the prototype's. Each parameter of
 /// which only its own type is gives the warning `promoted type 'double' of K&R function parameter
 /// is not compatible with the parameter type 'float' declared in a previous prototype` at it, with
 /// the note `previous declaration is here` at the prototype's parameter. The merged type has the

@@ -396,4 +396,216 @@ int n06(void); int n06() { return 1; } int n06(a) int a; { return a; }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:44: error: conflicting types for 'n06'{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:5: note: previous definition is here{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:44: warning: a function definition without a prototype is deprecated in all versions of C and is not supported in C23{{$}}
+int q01(char *); int q01(a) const char *a; { return q01("x") + q01(a); }
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:22: warning: a function definition without a prototype is deprecated in all versions of C and is not supported in C23{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:41: warning: promoted type 'const char *' of K&R function parameter is not compatible with the parameter type 'char *' declared in a previous prototype{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:15: note: previous declaration is here{{$}}
+int q02(const char *, float, int (*)(char *)); int q02(a, b, c) char *a; float b; int (*c)(const char *); { return 1; }
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:52: warning: a function definition without a prototype is deprecated in all versions of C and is not supported in C23{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:71: warning: promoted type 'char *' of K&R function parameter is not compatible with the parameter type 'const char *' declared in a previous prototype{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:21: note: previous declaration is here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-4]]:80: warning: promoted type 'double' of K&R function parameter is not compatible with the parameter type 'float' declared in a previous prototype{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-5]]:28: note: previous declaration is here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-6]]:89: warning: promoted type 'int (*)(const char *)' of K&R function parameter is not compatible with the parameter type 'int (*)(char *)' declared in a previous prototype{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-7]]:36: note: previous declaration is here{{$}}
+int q03(char **); int q03(a) char *const *a; { return 1; } int q03(char **);
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:23: warning: a function definition without a prototype is deprecated in all versions of C and is not supported in C23{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:43: warning: promoted type 'char *const *' of K&R function parameter is not compatible with the parameter type 'char **' declared in a previous prototype{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:16: note: previous declaration is here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-4]]:23: warning: a function declaration without a prototype is deprecated in all versions of C and is not supported in C23{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-5]]:64: note: conflicting prototype is here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-6]]:64: error: conflicting types for 'q03'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-7]]:23: note: previous definition is here{{$}}
+int q04(char (*)[2]); int q04(a) const char (*a)[2]; { return 1; }
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:27: warning: a function definition without a prototype is deprecated in all versions of C and is not supported in C23{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:27: error: conflicting types for 'q04'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:5: note: previous declaration is here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-4]]:27: warning: a function definition without a prototype is deprecated in all versions of C and is not supported in C23{{$}}
+int q05(unsigned char *); int q05(a) const char *a; { return 1; }
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:31: warning: a function definition without a prototype is deprecated in all versions of C and is not supported in C23{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:31: error: conflicting types for 'q05'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:5: note: previous declaration is here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-4]]:31: warning: a function definition without a prototype is deprecated in all versions of C and is not supported in C23{{$}}
+int n07(void); int n07(); int n07() { return n07(1); }
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:50: error: too many arguments to function call, expected 0, have 1{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:31: note: 'n07' declared here{{$}}
+int r00(a) char *a; { return 1; }
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:5: warning: a function definition without a prototype is deprecated in all versions of C and is not supported in C23{{$}}
+int r00(a) const char *a; { return 1; }
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:5: error: conflicting types for 'r00'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-4]]:5: note: previous definition is here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:5: warning: a function definition without a prototype is deprecated in all versions of C and is not supported in C23{{$}}
+int r03(int, float);
+int r03(a, b) char a; float b; { return 1; }
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:5: warning: a function definition without a prototype is deprecated in all versions of C and is not supported in C23{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:29: warning: promoted type 'double' of K&R function parameter is not compatible with the parameter type 'float' declared in a previous prototype{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-4]]:19: note: previous declaration is here{{$}}
+int r04(unsigned, float);
+int r04(a, b) char a; float b; { return 1; }
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:5: warning: a function definition without a prototype is deprecated in all versions of C and is not supported in C23{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:5: error: conflicting types for 'r04'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-4]]:5: note: previous declaration is here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-4]]:5: warning: a function definition without a prototype is deprecated in all versions of C and is not supported in C23{{$}}
+int r05(float);
+int r05();
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:5: warning: a function declaration without a prototype is deprecated in all versions of C and is treated as a zero-parameter prototype in C23, conflicting with a previous declaration{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:5: note: conflicting prototype is here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:5: error: conflicting types for 'r05'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-5]]:5: note: previous declaration is here{{$}}
+int r05(a) float a; { return 1; }
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:5: warning: a function definition without a prototype is deprecated in all versions of C and is not supported in C23{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:18: warning: promoted type 'double' of K&R function parameter is not compatible with the parameter type 'float' declared in a previous prototype{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-9]]:14: note: previous declaration is here{{$}}
+int r06(a) _Atomic float a; { return 1; }
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:5: warning: a function definition without a prototype is deprecated in all versions of C and is not supported in C23{{$}}
+int r06();
+int r06(_Atomic int);
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:5: warning: a function declaration without a prototype is deprecated in all versions of C and is not supported in C23{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:5: note: conflicting prototype is here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:5: error: conflicting types for 'r06'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-5]]:5: note: previous declaration is here{{$}}
+int r07(a) _Atomic float a; { return 1; }
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:5: warning: a function definition without a prototype is deprecated in all versions of C and is not supported in C23{{$}}
+int r07();
+int r07(_Atomic float);
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:5: warning: a function declaration without a prototype is deprecated in all versions of C and is not supported in C23{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:5: note: conflicting prototype is here{{$}}
+int r07(double);
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:5: error: conflicting types for 'r07'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-5]]:5: note: previous declaration is here{{$}}
+int r08(_Atomic float);
+int r08(a) _Atomic float a; { return 1; }
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:5: warning: a function definition without a prototype is deprecated in all versions of C and is not supported in C23{{$}}
+int r08();
+int r09(int, ...);
+int r09(a) int a; { return 1; }
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:5: warning: a function definition without a prototype is deprecated in all versions of C and is not supported in C23{{$}}
+int r09();
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:5: error: conflicting types for 'r09'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-4]]:5: note: previous definition is here{{$}}
+int r10(float);
+int r10(a) float a; { return 1; }
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:5: warning: a function definition without a prototype is deprecated in all versions of C and is not supported in C23{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:18: warning: promoted type 'double' of K&R function parameter is not compatible with the parameter type 'float' declared in a previous prototype{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-4]]:14: note: previous declaration is here{{$}}
+int r10();
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:5: error: conflicting types for 'r10'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-6]]:5: note: previous definition is here{{$}}
+int r11(a) int a; { return 1; }
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:5: warning: a function definition without a prototype is deprecated in all versions of C and is not supported in C23{{$}}
+int r11(a, b) int a, b; { r11(1); r11(1, 2); return 1; }
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:5: error: conflicting types for 'r11'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-4]]:5: note: previous definition is here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:43: warning: too many arguments in call to 'r11'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-4]]:5: warning: a function definition without a prototype is deprecated in all versions of C and is not supported in C23{{$}}
+void g11(void) { r11(1); r11(1, 2); }
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:34: warning: too many arguments in call to 'r11'{{$}}
+int r12(a) int a; { return 1; }
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:5: warning: a function definition without a prototype is deprecated in all versions of C and is not supported in C23{{$}}
+int r12() { r12(1); r12(1, 2); return 1; }
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:5: error: redefinition of 'r12'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-4]]:5: note: previous definition is here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:5: warning: a function definition without a prototype is deprecated in all versions of C and is not supported in C23{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-6]]:5: warning: a function declaration without a prototype is deprecated in all versions of C and is treated as a zero-parameter prototype in C23, conflicting with a subsequent definition{{$}}
+void g12(void) { r12(1); r12(1, 2); r12(); }
+int r13() { return 1; }
+int r13(a) int a; { r13(1); r13(1, 2); return 1; }
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:5: error: redefinition of 'r13'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:5: note: previous definition is here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:5: warning: a function definition without a prototype is deprecated in all versions of C and is not supported in C23{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-5]]:5: warning: a function declaration without a prototype is deprecated in all versions of C and is treated as a zero-parameter prototype in C23, conflicting with a subsequent definition{{$}}
+void g13(void) { r13(1); r13(1, 2); r13(); }
+int r14(a) int a; { return 1; }
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:5: warning: a function definition without a prototype is deprecated in all versions of C and is not supported in C23{{$}}
+int r14(a) char *a; { r14(1); r14(1, 2); return 1; }
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:5: error: conflicting types for 'r14'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-4]]:5: note: previous definition is here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:39: warning: too many arguments in call to 'r14'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-4]]:5: warning: a function definition without a prototype is deprecated in all versions of C and is not supported in C23{{$}}
+void g14(void) { r14(1); r14(1, 2); r14(); }
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:34: warning: too many arguments in call to 'r14'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:41: warning: too few arguments in call to 'r14'{{$}}
+int r15(a) int a; { return 1; }
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:5: warning: a function definition without a prototype is deprecated in all versions of C and is not supported in C23{{$}}
+int r15(a, b) char *a, *b; { r15(1); r15(1, 2); return 1; }
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:5: error: conflicting types for 'r15'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-4]]:5: note: previous definition is here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:46: warning: too many arguments in call to 'r15'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-4]]:5: warning: a function definition without a prototype is deprecated in all versions of C and is not supported in C23{{$}}
+int r15();
+void g15(void) { r15(1); r15(1, 2); r15(); }
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:33: error: too many arguments to function call, expected 1, have 2{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:5: note: 'r15' declared here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:41: error: too few arguments to function call, expected 1, have 0{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-5]]:5: note: 'r15' declared here{{$}}
+int r16(a) int a; { return 1; }
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:5: warning: a function definition without a prototype is deprecated in all versions of C and is not supported in C23{{$}}
+int r16();
+void g16(void) { r16(1); r16(1, 2); r16(); }
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:33: error: too many arguments to function call, expected 1, have 2{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:5: note: 'r16' declared here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:41: error: too few arguments to function call, expected 1, have 0{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-5]]:5: note: 'r16' declared here{{$}}
+void g17(void) { int r17(); r17(1); }
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:32: warning: passing arguments to 'r17' without a prototype is deprecated in all versions of C and is not supported in C23{{$}}
+int r17(a, b) int a, b; { return 1; }
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:5: warning: a function definition without a prototype is deprecated in all versions of C and is not supported in C23{{$}}
+void h17(void) { int r17(); r17(1); { extern int r17(); r17(1); } }
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:34: error: too few arguments to function call, expected 2, have 1{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:22: note: 'r17' declared here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:62: error: too few arguments to function call, expected 2, have 1{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-4]]:50: note: 'r17' declared here{{$}}
+int r18(a) int a; { return 1; }
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:5: warning: a function definition without a prototype is deprecated in all versions of C and is not supported in C23{{$}}
+int r18(a) nope a; { return 1; }
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:12: error: expected function body after function declarator{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:20: error: expected identifier or '('{{$}}
+void g18(void) { r18(1); r18(1, 2); r18(); }
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:34: warning: too many arguments in call to 'r18'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:41: warning: too few arguments in call to 'r18'{{$}}
+int r19(a, b) int a; nope b; { return 1; }
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:12: error: parameter 'b' was not declared, defaults to 'int'; ISO C99 and later do not support implicit int{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:22: error: expected function body after function declarator{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:30: error: expected identifier or '('{{$}}
+void g19(void) { r19(1); r19(1, 2); r19(); }
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:18: error: call to undeclared function 'r19'; ISO C99 and later do not support implicit function declarations{{$}}
+int r20(a) int (*a)[nope]; { r20("x"); return 1; }
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:21: error: use of undeclared identifier 'nope'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:5: warning: a function definition without a prototype is deprecated in all versions of C and is not supported in C23{{$}}
+void g20(void) { r20("x"); }
+int r21(a) __typeof__(nope) *a; { r21("x"); return 1; }
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:23: error: use of undeclared identifier 'nope'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:5: warning: a function definition without a prototype is deprecated in all versions of C and is not supported in C23{{$}}
+void g21(void) { r21("x"); }
+int r22(a) int a[sizeof(nope)]; { r22("x"); return 1; }
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:25: error: use of undeclared identifier 'nope'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:5: warning: a function definition without a prototype is deprecated in all versions of C and is not supported in C23{{$}}
+void g22(void) { r22("x"); r22(1.5); }
+int r23(a) int a[nope ? 1 : 2]; { r23("x"); return 1; }
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:18: error: use of undeclared identifier 'nope'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:5: warning: a function definition without a prototype is deprecated in all versions of C and is not supported in C23{{$}}
+void g23(void) { r23("x"); r23(1.5); }
+int r24(a, n) int a[n + nope]; int n; { r24("x", 1); return 1; }
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:21: error: use of undeclared identifier 'n'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:25: error: use of undeclared identifier 'nope'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:5: warning: a function definition without a prototype is deprecated in all versions of C and is not supported in C23{{$}}
+void g24(void) { r24("x", 1); r24(1.5); }
+int r25(n, a) int n; int a[2][n + nope]; { r25(1, "x"); return 1; }
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:35: error: use of undeclared identifier 'nope'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:5: warning: a function definition without a prototype is deprecated in all versions of C and is not supported in C23{{$}}
+void g25(void) { r25(1, "x"); r25(1, 1.5); }
+int r26(n, a) int n; __typeof__(int [n + nope]) *a; { r26(1, "x"); return 1; }
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:42: error: use of undeclared identifier 'nope'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:5: warning: a function definition without a prototype is deprecated in all versions of C and is not supported in C23{{$}}
+void g26(void) { r26(1, "x"); r26(1, 1.5); }
+int q06(int *(*)(void)); int q06(a) const int *(*a)(void); { return 1; }
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:30: warning: a function definition without a prototype is deprecated in all versions of C and is not supported in C23{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:50: warning: promoted type 'const int *(*)(void)' of K&R function parameter is not compatible with the parameter type 'int *(*)(void)' declared in a previous prototype{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:16: note: previous declaration is here{{$}}
+int q07(char *); int q07(); int q07(a) const char *a; { return 1; }
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:22: warning: a function declaration without a prototype is deprecated in all versions of C and is treated as a zero-parameter prototype in C23, conflicting with a previous declaration{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:5: note: conflicting prototype is here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:52: warning: promoted type 'const char *' of K&R function parameter is not compatible with the parameter type 'char *' declared in a previous prototype{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-4]]:33: warning: a function definition without a prototype is deprecated in all versions of C and is not supported in C23{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-5]]:22: warning: a function declaration without a prototype is deprecated in all versions of C and is treated as a zero-parameter prototype in C23, conflicting with a subsequent definition{{$}}
 // CHECK-NEXT: {{^}}END{{$}}

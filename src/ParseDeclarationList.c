@@ -57,8 +57,7 @@ static bool parseListedDeclaration(Parser *p, DeclChunk *c, size_t *next) {
   Parser_parseDeclarationSpecifiers(p, &ds, DECLARATOR_LISTED_PARAM);
   Sema_finishDeclSpec(p->sema_, &ds);
   if (Parser_tryConsume(p, TOK_SEMI)) {
-    SourceMgr_reportError(
-        p->sm_, ds.range.start, "declaration does not declare a parameter");
+    SourceMgr_reportError(p->sm_, ds.range.start, "declaration does not declare a parameter");
     return true;
   }
   checkStorageClass(p, &ds);
@@ -73,13 +72,11 @@ void Parser_parseDeclarationList(Parser *p, DeclChunk *c) {
   assert(c->u.function.identList && "an identifier list");
   Sema_startListedParams(p->sema_, c);
   Sema_pushScope(p->sema_, SCOPE_PROTOTYPE);
-  ++p->prototypeDepth_;
   size_t next = 0;
   bool more = true;
   while (more && Parser_isDeclarationSpecifier(p, Parser_tok(p)))
     more = parseListedDeclaration(p, c, &next);
   Sema_finishListedParams(p->sema_, c);
-  --p->prototypeDepth_;
   Parser_keepVisible(p, c);
   Sema_popScope(p->sema_);
 }

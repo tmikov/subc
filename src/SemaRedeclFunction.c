@@ -40,7 +40,7 @@ bool Sema_mergeListedParams(
   for (size_t i = 0; i < count; ++i) {
     QualType declared = declaredParamType(oldType, old, i);
     if (!QualType_compatible(declared, FunctionType_param(d->type, i)) &&
-        !QualType_compatibleUnqualified(declared, d->u.function.params[i]->type))
+        !QualType_compatibleButQualifiers(declared, d->u.function.params[i]->type))
       return false;
   }
   QualType *params = xmallocArray(count, sizeof(QualType));
@@ -86,8 +86,7 @@ static bool matchesBareType(Sema *s, QualType listed, QualType bare) {
     return false;
   for (size_t i = 0; i < FunctionType_paramCount(listed); ++i) {
     QualType t = FunctionType_param(listed, i);
-    if (QualType_kind(t) != TY_ATOMIC &&
-        !QualType_compatible(TypeTable_promoteParam(s->types, t), t))
+    if (!QualType_compatible(TypeTable_promoteParam(s->types, t), t))
       return false;
   }
   return !FunctionType_isVariadic(listed);

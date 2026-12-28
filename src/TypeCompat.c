@@ -25,6 +25,14 @@ static QualType canonicalBase(QualType t) {
   return c;
 }
 
+/// QualType_compatible(), or QualType_compatibleButQualifiers().
+///
+/// \param a A type.
+/// \param b A type.
+/// \param loose Whether qualifiers are ignored, but those of the elements of arrays.
+/// \return whether they are compatible.
+static bool compatible(QualType a, QualType b, bool loose);
+
 /// \param t A canonical type, unqualified.
 /// \return the compatible integer type of \p t if it is a complete enumeration, else NULL.
 static const Type *enumIntegerType(const Type *t) {
@@ -85,11 +93,11 @@ static bool transparentMember(QualType u, QualType t, QualType *member) {
 
 /// \param a The type of a parameter.
 /// \param b The type of the parameter of another function type at the same place.
+/// \param loose See compatible().
 /// \return whether they are compatible as parameters: compatible types, or a transparent union
 ///   and the type of one of its members (see transparentMember()).
-static bool compatibleParams(QualType a, QualType b) {
-  return QualType_compatible(a, b) || transparentMember(a, b, NULL) ||
-      transparentMember(b, a, NULL);
+static bool compatibleParams(QualType a, QualType b, bool loose) {
+  return compatible(a, b, loose) || transparentMember(a, b, NULL) || transparentMember(b, a, NULL);
 }
 
 /// \param a A canonical array type.
@@ -107,9 +115,13 @@ static bool compatibleBounds(const Type *a, const Type *b) {
 
 /// \param a A canonical array type.
 /// \param b A canonical array type.
+/// \param loose See compatible().
 /// \return whether they are compatible.
-static bool compatibleArrays(const Type *a, const Type *b) {
-  return QualType_compatible(a->u.array.elem, b->u.array.elem) && compatibleBounds(a, b);
+static bool compatibleArrays(const Type *a, const Type *b, bool loose) {
+  QualType x = a->u.array.elem;
+  QualType y = b->u.array.elem;
+  return (!loose || canonicalBase(x).quals == canonicalBase(y).quals) && compatible(x, y, loose) &&
+      compatibleBounds(a, b);
 }
 
 /// \param proto A canonical function type with a prototype.
@@ -127,9 +139,10 @@ static bool prototypeMatchesNone(const Type *proto) {
 
 /// \param a A canonical function type.
 /// \param b A canonical function type.
+/// \param loose See compatible().
 /// \return whether they are compatible.
-static bool compatibleFunctions(const Type *a, const Type *b) {
-  if (!QualType_compatible(a->u.function.ret, b->u.function.ret))
+static bool compatibleFunctions(const Type *a, const Type *b, bool loose) {
+  if (!compatible(a->u.function.ret, b->u.function.ret, loose))
     return false;
   if (!a->u.function.prototyped || !b->u.function.prototyped) {
     if (a->u.function.prototyped)
@@ -142,16 +155,16 @@ static bool compatibleFunctions(const Type *a, const Type *b) {
       a->u.function.variadic != b->u.function.variadic)
     return false;
   for (size_t i = 0; i < a->u.function.count; ++i) {
-    if (!compatibleParams(a->u.function.params[i], b->u.function.params[i]))
+    if (!compatibleParams(a->u.function.params[i], b->u.function.params[i], loose))
       return false;
   }
   return true;
 }
 
-bool QualType_compatible(QualType a, QualType b) {
+static bool compatible(QualType a, QualType b, bool loose) {
   QualType ca = canonicalBase(a);
   QualType cb = canonicalBase(b);
-  if (ca.quals != cb.quals)
+  if (!loose && ca.quals != cb.quals)
     return false;
   if (ca.type == cb.type)
     return true;
@@ -162,17 +175,25 @@ bool QualType_compatible(QualType a, QualType b) {
   switch (ca.type->kind) {
   case TY_POINTER:
   case TY_BLOCK_POINTER:
-    return QualType_compatible(ca.type->u.pointer.pointee, cb.type->u.pointer.pointee);
+    return compatible(ca.type->u.pointer.pointee, cb.type->u.pointer.pointee, loose);
   case TY_ARRAY:
-    return compatibleArrays(ca.type, cb.type);
+    return compatibleArrays(ca.type, cb.type, loose);
   case TY_FUNCTION:
-    return compatibleFunctions(ca.type, cb.type);
+    return compatibleFunctions(ca.type, cb.type, loose);
   case TY_ATOMIC:
-    return QualType_compatible(ca.type->u.atomic.value, cb.type->u.atomic.value);
+    return compatible(ca.type->u.atomic.value, cb.type->u.atomic.value, loose);
   default:
     // The built-in and complex types are unique, records and enumerations unique by identity.
     return false;
   }
+}
+
+bool QualType_compatible(QualType a, QualType b) {
+  return compatible(a, b, false);
+}
+
+bool QualType_compatibleButQualifiers(QualType a, QualType b) {
+  return compatible(a, b, true);
 }
 
 bool QualType_compatibleUnqualified(QualType a, QualType b) {

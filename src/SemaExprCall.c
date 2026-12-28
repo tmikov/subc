@@ -200,15 +200,11 @@ static const Decl *calleeDecl(const Expr *callee) {
 }
 
 /// \param fn A function a call names.
-/// \return its definition, if its body was parsed: the function that is being defined has none yet;
-///   NULL if there is none.
+/// \return its valid definition, if its body was parsed: a function that is being defined has none
+///   yet; NULL if there is none.
 static const Decl *parsedDefinition(const Decl *fn) {
-  if (fn->u.function.bodyParsed)
-    return fn;
-  const DeclDefs *defs = Decl_defs(fn);
-  if (defs->last && defs->last->u.function.bodyParsed)
-    return defs->last;
-  return defs->lastValid && defs->lastValid->u.function.bodyParsed ? defs->lastValid : NULL;
+  const Decl *def = Decl_defs(fn)->lastValid;
+  return def && def->u.function.bodyParsed ? def : NULL;
 }
 
 /// Convert the arguments of a call to a function whose type has no prototype, as Clang does. If the
@@ -282,7 +278,7 @@ static bool convertUnprototyped(
       type = FunctionType_paramAsWritten(fn->type, i);
     if (i >= params) {
       args[i] = promoteArgument(s, args[i]);
-    } else if (!QualType_hasError(type)) {
+    } else {
       AssignSite site = {ASSIGN_PASSING, args[i]->range.start, NULL, NULL};
       const Decl *p = chosen ? fn->u.function.params[i] : NULL;
       if (p) {

@@ -102,4 +102,9 @@ void calls(void) {
 int main(argc, argv) int argc; char *argv[]; { return nope; }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:55: error: use of undeclared identifier 'nope'{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:5: warning: a function definition without a prototype is deprecated in all versions of C and is not supported in C23{{$}}
+void *memmove(a, b) void *a; const void *b; { return a; }
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:7: warning: incompatible redeclaration of library function 'memmove'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:7: note: 'memmove' is a builtin with type 'void *(void *, const void *, unsigned long)'{{$}}
+void *mempcpy(a, b, c, d) void *a; const void *b; unsigned long c; int d; { return a; }
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:7: warning: a function definition without a prototype is deprecated in all versions of C and is not supported in C23{{$}}
 // CHECK-NEXT: {{^}}END{{$}}
