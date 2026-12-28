@@ -235,11 +235,32 @@ endif()
 # subc's own sources through its parser, with the directories the build searches for them
 if(EXISTS ${PROJECT_SOURCE_DIR}/tests/own_sources.py)
     find_package(Python3 3.8 REQUIRED COMPONENTS Interpreter)
+    # The headers of the macOS SDK have `asm` in inline functions for x86-64
+    # (libkern/i386/_OSByteOrder.h), and those for arm64 have none.
+    include(CheckCSourceCompiles)
+    check_c_source_compiles(
+        "#if !defined __APPLE__ || !defined __x86_64__
+         #error
+         #endif
+         int main(void) { return 0; }"
+        SUBC_HOST_IS_MACOS_X86_64
+    )
+    set(OWN_SOURCES_KNOWN "")
+    if(SUBC_HOST_IS_MACOS_X86_64)
+        set(OWN_SOURCES_KNOWN --unsupported-outside ${PROJECT_SOURCE_DIR})
+    endif()
     add_test(
         NAME own_sources_parse
         COMMAND ${Python3_EXECUTABLE} -B ${PROJECT_SOURCE_DIR}/tests/own_sources.py
                 --subc $<TARGET_FILE:subc> --dir ${PROJECT_SOURCE_DIR}/src
-                -I ${EXTERNAL_DIR}/hashmap
+                -I ${EXTERNAL_DIR}/hashmap ${OWN_SOURCES_KNOWN}
     )
     set_tests_properties(own_sources_parse PROPERTIES TIMEOUT 300)
+
+    # The tests of that script, with a fake subc
+    add_test(
+        NAME own_sources_script
+        COMMAND ${Python3_EXECUTABLE} -B ${PROJECT_SOURCE_DIR}/tests/test_own_sources.py
+    )
+    set_tests_properties(own_sources_script PROPERTIES TIMEOUT 300)
 endif()
