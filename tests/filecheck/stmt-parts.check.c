@@ -1,4 +1,4 @@
-// RUN: { ! %subc --target=x86_64-linux-gnu -fsyntax-only -ferror-limit=0 -Xsubc-parse-bodies -Xsubc-dump-decls %s 2>/dev/null && echo END; } | awk '/^[^ ]/ { p = $1 == "function" && $2 ~ /^[a-z]+[0-9][0-9]$/; if (p) print $1, $2; if (/^END/) print; next } p' | %filecheck %s
+// RUN: { ! %subc --target=x86_64-linux-gnu -fsyntax-only -ferror-limit=0 -Xsubc-dump-decls %s 2>/dev/null && echo END; } | awk '/^[^ ]/ { p = $1 == "function" && $2 ~ /^[a-z]+[0-9][0-9]$/; if (p) print $1, $2; if (/^END/) print; next } p' | %filecheck %s
 
 // What a statement becomes when an error leaves nothing of one of its parts: a condition stays as a
 // recovery expression, but not that of a `for`, of which nothing is left then; so is nothing left

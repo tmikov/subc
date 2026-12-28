@@ -1,4 +1,4 @@
-// RUN: { ! %subc --target=x86_64-linux-gnu -fsyntax-only -ferror-limit=0 -Xsubc-parse-bodies %s 2>&1 && echo END; } | grep -E '^END|^[^ ]+: (error|warning|note): ' | %filecheck %s
+// RUN: { ! %subc --target=x86_64-linux-gnu -fsyntax-only -ferror-limit=0 %s 2>&1 && echo END; } | grep -E '^END|^[^ ]+: (error|warning|note): ' | %filecheck %s
 
 // Whether a function defined with an identifier list has a prototype (C11 6.2.7p3): one that was
 // declared before the definition stays, and `()` after the definition gives none. Clang 18 has both

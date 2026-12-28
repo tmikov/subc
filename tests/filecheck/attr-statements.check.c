@@ -1,4 +1,4 @@
-// RUN: { s() { %subc --target=x86_64-linux-gnu -fsyntax-only -ferror-limit=0 -Xsubc-parse-bodies "$@" %s 2>&1; }; echo BEGIN; s | grep -E '^[^ ]+:[0-9]+:[0-9]+: '; s -Xsubc-dump-decls | grep -A999 '^function b1 '; echo END; } | %filecheck %s
+// RUN: { s() { %subc --target=x86_64-linux-gnu -fsyntax-only -ferror-limit=0 "$@" %s 2>&1; }; echo BEGIN; s | grep -E '^[^ ]+:[0-9]+:[0-9]+: '; s -Xsubc-dump-decls | grep -A999 '^function b1 '; echo END; } | %filecheck %s
 
 // Attributes before a statement, with Clang 18's diagnostics, and what the statement keeps: those
 // that can be on it and those that cannot, before each kind of statement, before a label and a

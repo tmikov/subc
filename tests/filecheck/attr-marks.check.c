@@ -1,4 +1,4 @@
-// RUN: { o() { echo "== $*"; %subc -fsyntax-only -Xsubc-parse-bodies -Xsubc-dump-decls "$@" %s 2>/dev/null; }; echo BEGIN; o --target=x86_64-linux-gnu; o --target=arm64-apple-macos | grep -E 'function (sqrt|fma|strlen|nan)'; echo END; } | %filecheck %s
+// RUN: { o() { echo "== $*"; %subc -fsyntax-only -Xsubc-dump-decls "$@" %s 2>/dev/null; }; echo BEGIN; o --target=x86_64-linux-gnu; o --target=arm64-apple-macos | grep -E 'function (sqrt|fma|strlen|nan)'; echo END; } | %filecheck %s
 
 // The marks that attributes and builtins leave on declarations, as the dump shows them: `pure`,
 // `const` and `warn_unused_result`, inherited by later declarations, dropped after a definition

@@ -1,4 +1,4 @@
-// RUN: { s() { echo "== $1"; ! %subc --target=$1 -fsyntax-only -ferror-limit=0 -Xsubc-parse-bodies %s 2>&1 | grep -E '^[^ ]+:[0-9]+:[0-9]+: '; }; echo BEGIN; s x86_64-linux-gnu; s arm64-apple-macos14; echo END; } | %filecheck %s
+// RUN: { s() { echo "== $1"; ! %subc --target=$1 -fsyntax-only -ferror-limit=0 %s 2>&1 | grep -E '^[^ ]+:[0-9]+:[0-9]+: '; }; echo BEGIN; s x86_64-linux-gnu; s arm64-apple-macos14; echo END; } | %filecheck %s
 
 // Weak objects and functions: their address may be null, so that no comparison of it with a null
 // pointer is known, nor a constant; and where `weak_import` can be. The expectations are Clang 18's

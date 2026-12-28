@@ -1,7 +1,7 @@
 /// \file ParseExternal.c
 /// The parser of external declarations (C11 6.9) at file scope: function definitions,
 /// `_Static_assert`, and the translation unit. Declarations are in ParseDeclaration.c, function
-/// bodies in ParseStmt.c.
+/// bodies in ParseBody.c.
 
 #include "ParserInternal.h"
 
@@ -50,12 +50,7 @@ void Parser_parseFunctionDefinition(Parser *p, const DeclSpec *ds, Declarator *d
   }
   warnAttributesOnDefinition(p, d);
   Decl *decl = Sema_actOnDeclarator(p->sema_, ds, d, DEF_FULL);
-  if (p->parseBodies_) {
-    Parser_parseFunctionBody(p, decl, &d->chunks[0]);
-  } else {
-    Parser_skipFunctionBody(p);
-    Sema_warnNoPrototype(p->sema_, decl);
-  }
+  Parser_parseFunctionBody(p, decl, &d->chunks[0]);
 }
 
 // ---------------------------------------------------------------------------------------------

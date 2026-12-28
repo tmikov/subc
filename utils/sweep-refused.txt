@@ -1,0 +1,92 @@
+# The system headers of Linux that subc refuses, as a function body in them has a form of GNU C that
+# subc does not support yet, so that the sweep checks no layout for them, one per line:
+# TARGET<TAB>HEADER<TAB>REASON, the reason being subc's first error. A header with an error of
+# another kind is a failure and has no place here.
+# utils/sweep-system-headers.py reads this file with --refused, and writes it with --write-refused
+# (once per target; comments are kept). A header that is refused for the first time is missing from
+# the totals in utils/sweep-rejected.txt, which are then written too:
+#   python3 -B utils/sweep-system-headers.py --subc SUBC --native --cc gcc \
+#       --promised utils/sweep-promised.txt --expected utils/sweep-expected.txt \
+#       --parse --parse-cc clang --write-rejected utils/sweep-rejected.txt \
+#       --write-refused utils/sweep-refused.txt
+#   python3 -B utils/sweep-system-headers.py --subc SUBC --subc-arg=--target=aarch64-linux-gnu \
+#       --native --cc aarch64-linux-gnu-gcc \
+#       --promised utils/sweep-promised.txt --expected utils/sweep-expected.txt \
+#       --parse --parse-cc "clang --target=aarch64-linux-gnu" \
+#       --write-rejected utils/sweep-rejected.txt --write-refused utils/sweep-refused.txt
+# No header is refused for aarch64-linux-gnu.
+x86_64-linux-gnu	asm/byteorder.h	swab.h:10:2: error: 'asm' is not supported yet
+x86_64-linux-gnu	asm/swab.h	swab.h:10:2: error: 'asm' is not supported yet
+x86_64-linux-gnu	linux/acct.h	swab.h:10:2: error: 'asm' is not supported yet
+x86_64-linux-gnu	linux/aio_abi.h	swab.h:10:2: error: 'asm' is not supported yet
+x86_64-linux-gnu	linux/atalk.h	swab.h:10:2: error: 'asm' is not supported yet
+x86_64-linux-gnu	linux/batadv_packet.h	swab.h:10:2: error: 'asm' is not supported yet
+x86_64-linux-gnu	linux/byteorder/big_endian.h	swab.h:10:2: error: 'asm' is not supported yet
+x86_64-linux-gnu	linux/byteorder/little_endian.h	swab.h:10:2: error: 'asm' is not supported yet
+x86_64-linux-gnu	linux/cdrom.h	swab.h:10:2: error: 'asm' is not supported yet
+x86_64-linux-gnu	linux/dccp.h	swab.h:10:2: error: 'asm' is not supported yet
+x86_64-linux-gnu	linux/erspan.h	swab.h:10:2: error: 'asm' is not supported yet
+x86_64-linux-gnu	linux/icmp.h	swab.h:10:2: error: 'asm' is not supported yet
+x86_64-linux-gnu	linux/icmpv6.h	swab.h:10:2: error: 'asm' is not supported yet
+x86_64-linux-gnu	linux/if_arp.h	swab.h:10:2: error: 'asm' is not supported yet
+x86_64-linux-gnu	linux/if_hippi.h	swab.h:10:2: error: 'asm' is not supported yet
+x86_64-linux-gnu	linux/if_packet.h	swab.h:10:2: error: 'asm' is not supported yet
+x86_64-linux-gnu	linux/if_pppol2tp.h	swab.h:10:2: error: 'asm' is not supported yet
+x86_64-linux-gnu	linux/if_pppox.h	swab.h:10:2: error: 'asm' is not supported yet
+x86_64-linux-gnu	linux/if_tunnel.h	swab.h:10:2: error: 'asm' is not supported yet
+x86_64-linux-gnu	linux/igmp.h	swab.h:10:2: error: 'asm' is not supported yet
+x86_64-linux-gnu	linux/in.h	swab.h:10:2: error: 'asm' is not supported yet
+x86_64-linux-gnu	linux/ioam6.h	swab.h:10:2: error: 'asm' is not supported yet
+x86_64-linux-gnu	linux/ip.h	swab.h:10:2: error: 'asm' is not supported yet
+x86_64-linux-gnu	linux/ipv6.h	swab.h:10:2: error: 'asm' is not supported yet
+x86_64-linux-gnu	linux/l2tp.h	swab.h:10:2: error: 'asm' is not supported yet
+x86_64-linux-gnu	linux/map_to_14segment.h	swab.h:10:2: error: 'asm' is not supported yet
+x86_64-linux-gnu	linux/mctp.h	swab.h:10:2: error: 'asm' is not supported yet
+x86_64-linux-gnu	linux/mpls.h	swab.h:10:2: error: 'asm' is not supported yet
+x86_64-linux-gnu	linux/mptcp.h	swab.h:10:2: error: 'asm' is not supported yet
+x86_64-linux-gnu	linux/mroute.h	swab.h:10:2: error: 'asm' is not supported yet
+x86_64-linux-gnu	linux/msdos_fs.h	swab.h:10:2: error: 'asm' is not supported yet
+x86_64-linux-gnu	linux/netdevice.h	swab.h:10:2: error: 'asm' is not supported yet
+x86_64-linux-gnu	linux/netfilter.h	swab.h:10:2: error: 'asm' is not supported yet
+x86_64-linux-gnu	linux/netfilter/nf_conntrack_sctp.h	swab.h:10:2: error: 'asm' is not supported yet
+x86_64-linux-gnu	linux/netfilter/nf_conntrack_tuple_common.h	swab.h:10:2: error: 'asm' is not supported yet
+x86_64-linux-gnu	linux/netfilter/nf_nat.h	swab.h:10:2: error: 'asm' is not supported yet
+x86_64-linux-gnu	linux/netfilter/nfnetlink_osf.h	swab.h:10:2: error: 'asm' is not supported yet
+x86_64-linux-gnu	linux/netfilter/xt_HMARK.h	swab.h:10:2: error: 'asm' is not supported yet
+x86_64-linux-gnu	linux/netfilter/xt_TEE.h	swab.h:10:2: error: 'asm' is not supported yet
+x86_64-linux-gnu	linux/netfilter/xt_TPROXY.h	swab.h:10:2: error: 'asm' is not supported yet
+x86_64-linux-gnu	linux/netfilter/xt_connlimit.h	swab.h:10:2: error: 'asm' is not supported yet
+x86_64-linux-gnu	linux/netfilter/xt_conntrack.h	swab.h:10:2: error: 'asm' is not supported yet
+x86_64-linux-gnu	linux/netfilter/xt_iprange.h	swab.h:10:2: error: 'asm' is not supported yet
+x86_64-linux-gnu	linux/netfilter/xt_ipvs.h	swab.h:10:2: error: 'asm' is not supported yet
+x86_64-linux-gnu	linux/netfilter/xt_osf.h	swab.h:10:2: error: 'asm' is not supported yet
+x86_64-linux-gnu	linux/netfilter/xt_policy.h	swab.h:10:2: error: 'asm' is not supported yet
+x86_64-linux-gnu	linux/netfilter/xt_recent.h	swab.h:10:2: error: 'asm' is not supported yet
+x86_64-linux-gnu	linux/netfilter_arp.h	swab.h:10:2: error: 'asm' is not supported yet
+x86_64-linux-gnu	linux/netfilter_arp/arp_tables.h	swab.h:10:2: error: 'asm' is not supported yet
+x86_64-linux-gnu	linux/netfilter_arp/arpt_mangle.h	swab.h:10:2: error: 'asm' is not supported yet
+x86_64-linux-gnu	linux/netfilter_bridge.h	swab.h:10:2: error: 'asm' is not supported yet
+x86_64-linux-gnu	linux/netfilter_bridge/ebtables.h	swab.h:10:2: error: 'asm' is not supported yet
+x86_64-linux-gnu	linux/netfilter_ipv4.h	swab.h:10:2: error: 'asm' is not supported yet
+x86_64-linux-gnu	linux/netfilter_ipv4/ip_tables.h	swab.h:10:2: error: 'asm' is not supported yet
+x86_64-linux-gnu	linux/netfilter_ipv6.h	swab.h:10:2: error: 'asm' is not supported yet
+x86_64-linux-gnu	linux/netfilter_ipv6/ip6_tables.h	swab.h:10:2: error: 'asm' is not supported yet
+x86_64-linux-gnu	linux/netfilter_ipv6/ip6t_NPT.h	swab.h:10:2: error: 'asm' is not supported yet
+x86_64-linux-gnu	linux/netfilter_ipv6/ip6t_srh.h	swab.h:10:2: error: 'asm' is not supported yet
+x86_64-linux-gnu	linux/nfs_mount.h	swab.h:10:2: error: 'asm' is not supported yet
+x86_64-linux-gnu	linux/nilfs2_ondisk.h	swab.h:10:2: error: 'asm' is not supported yet
+x86_64-linux-gnu	linux/perf_event.h	swab.h:10:2: error: 'asm' is not supported yet
+x86_64-linux-gnu	linux/raid/md_p.h	swab.h:10:2: error: 'asm' is not supported yet
+x86_64-linux-gnu	linux/rpl.h	swab.h:10:2: error: 'asm' is not supported yet
+x86_64-linux-gnu	linux/rseq.h	swab.h:10:2: error: 'asm' is not supported yet
+x86_64-linux-gnu	linux/rxrpc.h	swab.h:10:2: error: 'asm' is not supported yet
+x86_64-linux-gnu	linux/swab.h	swab.h:10:2: error: 'asm' is not supported yet
+x86_64-linux-gnu	linux/tcp.h	swab.h:10:2: error: 'asm' is not supported yet
+x86_64-linux-gnu	linux/tipc_config.h	swab.h:10:2: error: 'asm' is not supported yet
+x86_64-linux-gnu	linux/usb/ch9.h	swab.h:10:2: error: 'asm' is not supported yet
+x86_64-linux-gnu	linux/usb/functionfs.h	swab.h:10:2: error: 'asm' is not supported yet
+x86_64-linux-gnu	linux/usb/g_uvc.h	swab.h:10:2: error: 'asm' is not supported yet
+x86_64-linux-gnu	linux/usb/gadgetfs.h	swab.h:10:2: error: 'asm' is not supported yet
+x86_64-linux-gnu	linux/usb/raw_gadget.h	swab.h:10:2: error: 'asm' is not supported yet
+x86_64-linux-gnu	sys/platform/x86.h	features.h:37:3: error: 'asm' is not supported yet
+x86_64-linux-gnu	sys/rseq.h	swab.h:10:2: error: 'asm' is not supported yet

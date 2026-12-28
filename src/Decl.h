@@ -286,8 +286,8 @@ typedef struct Decl {
   /// pointer to a function, a member and a parameter too, a call through it.
   bool warnUnusedResult : 1;
   /// On the first declaration of an object or a function, whether it is used where an expression
-  /// may be evaluated, or is the target of an `alias` (Clang's isUsed()): a use in `sizeof` or in
-  /// a function body that was skipped does not count.
+  /// may be evaluated, or is the target of an `alias` (Clang's isUsed()): a use in `sizeof` does
+  /// not count.
   bool used : 1;
   /// Whether it is a definition only because of its `alias`, `ifunc` or `weakref("target")`: the
   /// name of another object or function.
@@ -382,8 +382,7 @@ typedef struct Decl {
       bool hasPrototype;
       /// Where the prototype of its type is from (a PrototypeOrigin).
       unsigned char prototypeOrigin;
-      /// Whether the body of the definition was parsed, to its end: not while it is, nor if it was
-      /// skipped.
+      /// Whether this is a definition whose body is parsed to its end: not while it is.
       bool bodyParsed;
       /// The body (STMT_COMPOUND), in the arena of expressions, which the parser resets after each
       /// external declaration: there only while the observer of bodies is told of the function (see

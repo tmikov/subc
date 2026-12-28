@@ -1,4 +1,4 @@
-// RUN: { echo BEGIN; ! %subc --target=arm64-apple-macos14 -fsyntax-only -ferror-limit=0 -Xsubc-parse-bodies %s 2>&1 | grep -E '^[^ ]+:[0-9]+:[0-9]+: '; echo END; } | %filecheck %s
+// RUN: { echo BEGIN; ! %subc --target=arm64-apple-macos14 -fsyntax-only -ferror-limit=0 %s 2>&1 | grep -E '^[^ ]+:[0-9]+:[0-9]+: '; echo END; } | %filecheck %s
 
 // The section names of Mach-O: a segment, a comma and a section of 1 to 16 characters, with spaces
 // around them; a name with an error is no section. The expectations are Clang 18's.

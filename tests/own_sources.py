@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Parse subc's own sources with subc: each .c file of a directory but the templates, on the
-headers of the host, must give the exit status 0 and no diagnostic, and be parsed to its end.
+headers of the host, must give the exit status 0 and no diagnostic, and be parsed to its end, the
+bodies of its functions and of those in the headers too.
 
 Usage: own_sources.py --subc SUBC --dir DIR [-I DIR]...
 

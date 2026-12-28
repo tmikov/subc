@@ -1,4 +1,4 @@
-// RUN: { echo BEGIN; ! %subc --target=x86_64-linux-gnu -pedantic -fsyntax-only -ferror-limit=0 -Xsubc-parse-bodies %s 2>&1 | grep -E '^[^ ]+:[0-9]+:[0-9]+: '; echo END; } | %filecheck %s
+// RUN: { echo BEGIN; ! %subc --target=x86_64-linux-gnu -pedantic -fsyntax-only -ferror-limit=0 %s 2>&1 | grep -E '^[^ ]+:[0-9]+:[0-9]+: '; echo END; } | %filecheck %s
 
 // The `static` function after a GNU89 inline definition has internal linkage, as in GCC and by C11
 // 6.2.2p3. Clang 18 gives it that of the inline definition: it exports the function, and rejects a

@@ -1,4 +1,4 @@
-// RUN: { echo BEGIN; %subc --target=x86_64-linux-gnu -fsyntax-only -Xsubc-parse-bodies %s 2>&1 | grep -E '^[^ ]+:[0-9]+:[0-9]+: '; echo END; } | %filecheck %s
+// RUN: { echo BEGIN; %subc --target=x86_64-linux-gnu -fsyntax-only %s 2>&1 | grep -E '^[^ ]+:[0-9]+:[0-9]+: '; echo END; } | %filecheck %s
 
 // Functions used and not defined whose declarations are inline in GNU's sense and in C11's, and
 // uses in an operand that is not evaluated, after an attribute with an operand of its own. The

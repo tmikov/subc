@@ -1,4 +1,4 @@
-// RUN: { o() { echo "== $*"; %subc -fsyntax-only -ferror-limit=0 -Xsubc-parse-bodies "$@" %s 2>&1 | grep -E '^[^ ]+:[0-9]+:[0-9]+: '; }; echo BEGIN; o --target=x86_64-linux-gnu; o --target=aarch64-linux-gnu; echo END; } | %filecheck %s
+// RUN: { o() { echo "== $*"; %subc -fsyntax-only -ferror-limit=0 "$@" %s 2>&1 | grep -E '^[^ ]+:[0-9]+:[0-9]+: '; }; echo BEGIN; o --target=x86_64-linux-gnu; o --target=aarch64-linux-gnu; echo END; } | %filecheck %s
 
 // What each attribute can be on and the arguments it takes, with Clang 18's diagnostics, those of
 // attributes that have no effect in subc too: at file scope and in blocks, on objects of each

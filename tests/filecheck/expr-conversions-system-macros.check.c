@@ -1,4 +1,4 @@
-// RUN: { %subc --target=x86_64-linux-gnu -fsyntax-only -ferror-limit=0 -Xsubc-parse-bodies -isystem %S/Inputs/system-macros %s 2>&1 && echo END; } | grep -E '^END|^[^ ]+: (error|warning|note): ' | grep -v "note: expanded from" | %filecheck %s
+// RUN: { %subc --target=x86_64-linux-gnu -fsyntax-only -ferror-limit=0 -isystem %S/Inputs/system-macros %s 2>&1 && echo END; } | grep -E '^END|^[^ ]+: (error|warning|note): ' | grep -v "note: expanded from" | %filecheck %s
 
 // Clang says nothing about most conversions whose context, the operator or the brace around the
 // value, is in a macro of a system header, even if the value is an argument the user wrote.

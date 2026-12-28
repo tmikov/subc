@@ -1,4 +1,4 @@
-// RUN: { echo BEGIN; ! %subc --target=x86_64-linux-gnu -fsyntax-only -Xsubc-parse-bodies %s 2>&1 | grep -E '^[^ ]+:[0-9]+:[0-9]+: '; echo END; } | %filecheck %s
+// RUN: { echo BEGIN; ! %subc --target=x86_64-linux-gnu -fsyntax-only %s 2>&1 | grep -E '^[^ ]+:[0-9]+:[0-9]+: '; echo END; } | %filecheck %s
 
 // A type name of many derivations in the arguments of an attribute, before another attribute of the
 // same list that needs the parameters of the function, and before what uses the declarator. The

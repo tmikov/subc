@@ -27,13 +27,7 @@ typedef struct BodyReader {
   StringBuffer text;
 } BodyReader;
 
-/// The ParserBodyObserver of a reader, for a parser that BodyReader_parse() does not start.
-///
-/// \param context The BodyReader.
-/// \param fn The function, with its body.
-void BodyReader_observe(void *context, const Decl *fn);
-
-/// Parse a source for x86-64 Linux with the bodies of its functions.
+/// Parse a source for x86-64 Linux and read the bodies of its functions.
 ///
 /// \param f The fixture to initialize; the caller frees it.
 /// \param src The source.

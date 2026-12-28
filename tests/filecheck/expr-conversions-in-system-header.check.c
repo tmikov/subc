@@ -1,4 +1,4 @@
-// RUN: { %subc --target=x86_64-linux-gnu -fsyntax-only -Wsystem-headers -Xsubc-parse-bodies -isystem %S/Inputs/system-macros %s 2>&1 && echo END; } | grep -E '^END|^[^ ]+: (error|warning|note): ' | %filecheck %s
+// RUN: { %subc --target=x86_64-linux-gnu -fsyntax-only -Wsystem-headers -isystem %S/Inputs/system-macros %s 2>&1 && echo END; } | grep -E '^END|^[^ ]+: (error|warning|note): ' | %filecheck %s
 
 // With -Wsystem-headers a conversion in a system header gives its warning, but not one in a macro.
 

@@ -12,11 +12,10 @@
 /// Every token passes through one consumption function. A `#pragma pack` token
 /// (CTOK_PRAGMA_PACK) is applied to sema's PragmaPack where Clang applies it: between external
 /// declarations, among declaration specifiers (so at the start of a parameter declaration and
-/// of a type name too), between the members of a structure or union, where a statement may start
-/// (a statement is still wanted after it), and while a function body is skipped. Anywhere else it
-/// is a token the grammar does not expect, with Clang's error (`expected expression`, `expected
-/// identifier or '('` ...), and skipping a malformed construct consumes it without applying it, as
-/// Clang does.
+/// of a type name too), between the members of a structure or union, and where a statement may
+/// start (a statement is still wanted after it). Anywhere else it is a token the grammar does not
+/// expect, with Clang's error (`expected expression`, `expected identifier or '('` ...), and
+/// skipping a malformed construct consumes it without applying it, as Clang does.
 ///
 /// Recursion is bounded. The parser recurses only into brackets: a parenthesized declarator or
 /// expression, the parameters of a function declarator, the bound of an array, a type name in
@@ -28,9 +27,8 @@
 /// (`!!!...x`, `a ? b : c ? ...`, `1 + 1 + ...`, `****p`, `if (a) while (b) ...`, `else if` after
 /// `else if`) are parsed iteratively, on stacks of the parser's own.
 ///
-/// The body of a function is skipped unless Parser_setParseBodies() was called: only its brackets
-/// and its `#pragma pack` matter then. Parsed, it is told to an observer
-/// (Parser_setBodyObserver()), and given back.
+/// The body of a function is there while an observer is told of it (Parser_setBodyObserver()); then
+/// it is given back.
 ///
 /// The memory of an expression or a statement ends with the external declaration it is in, but for
 /// what a type, a declaration or an attribute keeps: the parser has sema make expressions in an
@@ -124,9 +122,7 @@ typedef struct Parser {
   ParserTokenObserver observer_;
   /// The context of \c observer_.
   void *observerContext_;
-  /// Whether function bodies are parsed (see Parser_setParseBodies()).
-  bool parseBodies_;
-  /// Called with each function whose body was parsed, or NULL.
+  /// Called with each function defined, after its body, or NULL.
   ParserBodyObserver bodyObserver_;
   /// The context of \c bodyObserver_.
   void *bodyObserverContext_;
@@ -219,13 +215,7 @@ void Parser_done(Parser *p);
 /// \param context Passed to \p observer.
 void Parser_setTokenObserver(Parser *p, ParserTokenObserver observer, void *context);
 
-/// Parse the bodies of functions, or skip them.
-///
-/// \param p The parser (must not be NULL).
-/// \param parse Whether to parse them: false after Parser_init().
-void Parser_setParseBodies(Parser *p, bool parse);
-
-/// Call \p observer with each function whose body was parsed; the body (Decl::u.function.body) is
+/// Call \p observer with each function defined, after its body; the body (Decl::u.function.body) is
 /// valid until it returns.
 ///
 /// \param p The parser (must not be NULL).
@@ -234,9 +224,8 @@ void Parser_setParseBodies(Parser *p, bool parse);
 void Parser_setBodyObserver(Parser *p, ParserBodyObserver observer, void *context);
 
 /// Parse the translation unit to its end (C11 6.9): each external declaration is declared
-/// through sema; the body of a function definition is parsed (see Parser_setParseBodies()) or
-/// skipped. The statements of each one, and the expressions that no type, declaration or attribute
-/// keeps, are given back after it.
+/// through sema, and the bodies of function definitions are parsed. The statements of each one, and
+/// the expressions that no type, declaration or attribute keeps, are given back after it.
 ///
 /// \param p The parser (must not be NULL).
 void Parser_parseTranslationUnit(Parser *p);

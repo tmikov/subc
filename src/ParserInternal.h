@@ -289,14 +289,6 @@ bool Parser_skipUntil(Parser *p, int kind1, int kind2, unsigned flags);
 /// \param p The parser.
 void Parser_skipMalformedDecl(Parser *p);
 
-/// Skip the body of a function definition, the current token being its `{`, to its matching
-/// `}`, applying the `#pragma pack` tokens in it. Its brackets are subject to the bracket limit,
-/// as Clang parses them. At the end of the
-/// file Clang's `expected '}'` with its note.
-///
-/// \param p The parser.
-void Parser_skipFunctionBody(Parser *p);
-
 /// How many brackets of each kind are open.
 typedef struct BracketDepths {
   /// The parentheses.
@@ -311,8 +303,7 @@ typedef struct BracketDepths {
 /// \return how many brackets are open.
 BracketDepths Parser_bracketDepths(Parser *p);
 
-/// Forget the brackets that a statement, or a function body that is skipped, left open. Nothing
-/// happens after a cut-off.
+/// Forget the brackets that a statement left open. Nothing happens after a cut-off.
 ///
 /// \param p The parser.
 /// \param depths How many were open before it.
@@ -413,8 +404,7 @@ void Parser_parseDeclaration(
     DeclGroup *out);
 
 /// Keep what the scope of the parameters of a function derivation made visible, before it closes,
-/// for the body of a definition (see DeclChunk::u.function.visible); nothing if bodies are not
-/// parsed.
+/// for the body of a definition (see DeclChunk::u.function.visible).
 ///
 /// \param p The parser.
 /// \param c The derivation.
@@ -439,8 +429,7 @@ void Parser_parseDeclarationList(Parser *p, DeclChunk *c);
 /// Parser_parseDeclarationList()): without a `{` after it, that is `expected function body after
 /// function declarator`, and nothing is declared unless one is found before a `;`. Then warn about
 /// the attributes after its declarator (Clang's `GCC does not allow 'x' attribute in this position
-/// on a function definition`, for those GCC knows), declare it as a definition and parse the body,
-/// or skip it (see Parser_setParseBodies()).
+/// on a function definition`, for those GCC knows), declare it as a definition and parse the body.
 ///
 /// \param p The parser.
 /// \param ds The specifiers.

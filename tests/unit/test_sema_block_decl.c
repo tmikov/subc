@@ -57,7 +57,6 @@ static void parse(Seen *seen, const char *src, const char *diags) {
   seen->count = 0;
   seen->functions = 0;
   ParserFixture_init(&seen->f, "x86_64-linux-gnu", src);
-  Parser_setParseBodies(&seen->f.parser, true);
   Parser_setBodyObserver(&seen->f.parser, observe, seen);
   ParserFixture_parse(&seen->f);
   ParserFixture_expectDiags(&seen->f, diags);
@@ -303,7 +302,6 @@ static void testManyDeclarations(void) {
     StringBuffer_append(&src, "}");
     Seen seen = {.count = SEEN_MAX};
     ParserFixture_init(&seen.f, "x86_64-linux-gnu", src.data);
-    Parser_setParseBodies(&seen.f.parser, true);
     clock_t start = clock();
     ParserFixture_parse(&seen.f);
     double seconds = (double)(clock() - start) / CLOCKS_PER_SEC;
@@ -330,7 +328,6 @@ static void testTypedefChain(void) {
   StringBuffer_append(&src, "}");
   Seen seen = {.count = SEEN_MAX};
   ParserFixture_init(&seen.f, "x86_64-linux-gnu", src.data);
-  Parser_setParseBodies(&seen.f.parser, true);
   clock_t start = clock();
   ParserFixture_parse(&seen.f);
   double seconds = (double)(clock() - start) / CLOCKS_PER_SEC;

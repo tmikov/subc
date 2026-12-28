@@ -1,15 +1,15 @@
 // RUN: { o() { echo "== $*"; %subc -fsyntax-only -ferror-limit=0 "$@" %s 2>&1 | grep -E '^[^ ]+:[0-9]+:[0-9]+: '; }; echo BEGIN; o --target=x86_64-linux-gnu; o --target=aarch64-linux-gnu; o --target=arm64-apple-macos; o --target=x86_64-apple-macos; echo END; } | %filecheck %s
 
 // Where `#pragma pack` applies, through the layout of the records after it: between external
-// declarations, between members, among specifiers, while a function body is skipped (it
-// applies), and while recovery skips a malformed declaration (it does not, as in Clang); and
+// declarations, between members, among specifiers, in a function body, and not while recovery
+// skips a malformed declaration, as in Clang; and
 // `#pragma pack(show)`, Clang's warning.
 // clang-format off
 void f1(void) {
 #pragma pack(1)
 }
 struct S1 { char c; int i; };
-_Static_assert(sizeof(struct S1) == 5, "applied in a skipped function body");
+_Static_assert(sizeof(struct S1) == 5, "applied in a function body");
 #pragma pack()
 int a2 b2
 #pragma pack(1)

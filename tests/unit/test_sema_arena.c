@@ -7,6 +7,7 @@
 #include "SemaExpr.h"
 #include "test_common.h"
 
+#include <stddef.h>
 #include <string.h>
 
 /// A fixture whose sema makes expressions in an arena of the test's, of one segment.
@@ -70,29 +71,32 @@ typedef struct TypeRow {
   /// The type name.
   const char *src;
   /// Whether a type, a declaration or an attribute keeps the expression, and nothing goes to the
-  /// arena set.
+  /// arena set but the list of \c names.
   bool kept;
+  /// How many names the parameters of the function in it declare, one or none: they are listed in
+  /// the arena set for the body of a definition (see Parser_keepVisible()).
+  size_t names;
 } TypeRow;
 
 /// The expressions in types: those that something keeps are not in the arena set.
 static void testTypes(void) {
   static const TypeRow rows[] = {
-      {"int", true},
+      {"int", true, 0},
       // The bound of an array, and the conversion made of it once the declarator is a type.
-      {"int[1 + 2]", true},
-      {"int (*)(int n, int (*)[n + 1])", true},
-      {"int (*)(_Atomic(int) n, int (*)[n])", true},
-      {"int[sizeof(struct { int a : 1 + 2; }) + sizeof(int){1}]", true},
+      {"int[1 + 2]", true, 0},
+      {"int (*)(int n, int (*)[n + 1])", true, 1},
+      {"int (*)(_Atomic(int) n, int (*)[n])", true, 1},
+      {"int[sizeof(struct { int a : 1 + 2; }) + sizeof(int){1}]", true, 0},
       // The operand of typeof, a compound literal without parentheses of its own too.
-      {"__typeof__(1 + 2)", true},
-      {"__typeof__((struct { int a; }){1 + 2})", true},
-      {"__typeof__(struct { int a; }){1 + 2}", true},
+      {"__typeof__(1 + 2)", true, 0},
+      {"__typeof__((struct { int a; }){1 + 2})", true, 0},
+      {"__typeof__(struct { int a; }){1 + 2}", true, 0},
       // The operands of _Alignas and of an attribute.
-      {"struct { _Alignas(8 * 2) int a; }", true},
-      {"struct { int a __attribute__((aligned(4 * 2))); }", true},
+      {"struct { _Alignas(8 * 2) int a; }", true, 0},
+      {"struct { int a __attribute__((aligned(4 * 2))); }", true, 0},
       // The width of a bit-field and the value of an enumerator are taken at once.
-      {"struct { int a : 1 + 2; }", false},
-      {"enum { A = 1 + 2 } *", false},
+      {"struct { int a : 1 + 2; }", false, 0},
+      {"enum { A = 1 + 2 } *", false, 0},
   };
   for (size_t i = 0; i < COUNT_OF(rows); ++i) {
     printf("  row: %s\n", rows[i].src);
@@ -103,7 +107,10 @@ static void testTypes(void) {
     TEST_ASSERT(Parser_atEnd(&a.f.parser), "the whole source");
     ParserFixture_expectDiags(&a.f, "");
     TEST_ASSERT(!isInArena(&a, t.type), "the type is not in the arena");
-    TEST_ASSERT((a.arena.current_ == a.start) == rows[i].kept, "what is kept is not in the arena");
+    size_t used = (size_t)(a.arena.current_ - a.start);
+    TEST_ASSERT(
+        (used == rows[i].names * _Alignof(max_align_t)) == rows[i].kept,
+        "what is kept is not in the arena");
     doneFixture(&a);
   }
 }

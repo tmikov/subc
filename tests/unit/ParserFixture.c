@@ -441,17 +441,13 @@ static void stackProbeHandler(const DiagnosticInfo *info, void *context) {
 #endif
 #endif
 
-/// Check the stack per level of a recursion (see ParserFixture_checkStackPerLevel()).
-///
-/// \param what The recursion.
-/// \param src The source.
-/// \param unit Whether it is a translation unit.
-/// \param bodies Whether the bodies of its functions are parsed.
-/// \param levels The number of levels.
-static void checkStack(const char *what, const char *src, bool unit, bool bodies, unsigned levels) {
+void ParserFixture_checkStackPerLevel(
+    const char *what,
+    const char *src,
+    bool unit,
+    unsigned levels) {
   ParserFixture f;
   ParserFixture_init(&f, "x86_64-linux-gnu", src);
-  Parser_setParseBodies(&f.parser, bodies);
   StackProbe probe = {false, 0};
   SourceMgr_setDiagnosticHandler(&f.pp.tsm.sm, stackProbeHandler, &probe);
   uintptr_t top;
@@ -467,16 +463,4 @@ static void checkStack(const char *what, const char *src, bool unit, bool bodies
   if (CHECK_PARSER_STACK)
     TEST_ASSERT(used / levels <= MAX_STACK_PER_LEVEL, "a level of recursion fits its budget");
   ParserFixture_done(&f);
-}
-
-void ParserFixture_checkStackPerLevel(
-    const char *what,
-    const char *src,
-    bool unit,
-    unsigned levels) {
-  checkStack(what, src, unit, false, levels);
-}
-
-void ParserFixture_checkBodyStackPerLevel(const char *what, const char *src, unsigned levels) {
-  checkStack(what, src, true, true, levels);
 }

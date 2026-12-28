@@ -59,7 +59,6 @@ static void start(
     void (*read)(const Decl *fn, const Expr *value)) {
   ParserFixture_init(f, "x86_64-linux-gnu", src);
   *b = (Bodies){.sema = &f->sema, .read = read};
-  Parser_setParseBodies(&f->parser, true);
   Parser_setBodyObserver(&f->parser, observeBody, b);
 }
 
@@ -412,7 +411,6 @@ static void testKeptTypes(void) {
       "  return 0;\n}\n"
       // Expressions in the place of those of the body.
       "int g(int i, int j) { return i + j * i - j / i + (i ? j : i) + (i & j) + (i | j); }\n");
-  Parser_setParseBodies(&f.parser, true);
   KeptTypes kept = {.count = 0};
   Parser_setBodyObserver(&f.parser, keepTypes, &kept);
   ParserFixture_parse(&f);
@@ -482,7 +480,6 @@ static void testCastKinds(void) {
       "void f(int n, int (*c)[2][3], int (*v)[n], int (*w)[2][n]) {\n"
       "  const int (*cc)[2][3], (*cv)[n], (*cw)[2][n];\n"
       "  cc = c; cv = v; cw = w;\n}\n");
-  Parser_setParseBodies(&f.parser, true);
   CastKinds kept = {.count = 0};
   Parser_setBodyObserver(&f.parser, keepCastKinds, &kept);
   ParserFixture_parse(&f);

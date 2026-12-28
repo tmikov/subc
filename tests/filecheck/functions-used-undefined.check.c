@@ -1,10 +1,10 @@
-// RUN: { o() { echo "== $*"; %subc --target=x86_64-linux-gnu -fsyntax-only -isystem %S/Inputs/functions-used/sys -I%S/Inputs/functions-used "$@" %s 2>&1; echo "exit $?"; }; echo BEGIN; o; o -Xsubc-parse-bodies; o -Xsubc-parse-bodies -DHEADERS; o -Xsubc-parse-bodies -DINLINE -pedantic; o -Xsubc-parse-bodies -DERROR; o -Xsubc-parse-bodies -Wsystem-headers -DSYSTEM; echo END; } | sed -nE "s,^.*/([a-z-]*[.](h|check[.]c):),\\1,; /^[ ]*\\^$/d; /^(BEGIN|END|== |exit |[a-z-]*[.](h|check[.]c):[0-9]+:[0-9]+: )/p" | %filecheck %s
+// RUN: { o() { echo "== $*"; %subc --target=x86_64-linux-gnu -fsyntax-only -isystem %S/Inputs/functions-used/sys -I%S/Inputs/functions-used "$@" %s 2>&1; echo "exit $?"; }; echo BEGIN; o; o -DHEADERS; o -DINLINE -pedantic; o -DERROR; o -Wsystem-headers -DSYSTEM; echo END; } | sed -nE "s,^.*/([a-z-]*[.](h|check[.]c):),\\1,; /^[ ]*\\^$/d; /^(BEGIN|END|== |exit |[a-z-]*[.](h|check[.]c):[0-9]+:[0-9]+: )/p" | %filecheck %s
 
 // The functions a file uses and must define itself, those with internal linkage and the inline
 // ones, but does not: warnings at the end of the file, in the order of the first uses that may be
-// evaluated, and none after an error. A body that is skipped says nothing of what it uses. And
-// names with internal linkage in inline functions with external linkage. The expectations are
-// Clang 18's.
+// evaluated, and none after an error. And names with internal linkage in inline functions with
+// external linkage.
+// The expectations are Clang 18's.
 // clang-format off
 #if defined HEADERS
 #include <used.h>
@@ -91,16 +91,6 @@ int declared(void) { extern int a5(void), b9(void); return a5() + b9() + abs(1) 
 // CHECK-NEXT: {{.*}}.c:37:40: note: used here
 // CHECK-NEXT: {{.*}}.c:41:12: warning: function 'a5' has internal linkage but is not defined
 // CHECK-NEXT: {{.*}}.c:41:41: note: used here
-// CHECK-NEXT: {{.*}}.c:57:12: warning: function 'd1' has internal linkage but is not defined
-// CHECK-NEXT: {{.*}}.c:58:18: note: used here
-// CHECK-NEXT: {{.*}}.c:57:22: warning: function 'd2' has internal linkage but is not defined
-// CHECK-NEXT: {{.*}}.c:59:26: note: used here
-// CHECK-NEXT: {{^}}exit 0{{$}}
-// CHECK-NEXT: {{^}}== -Xsubc-parse-bodies{{$}}
-// CHECK-NEXT: {{.*}}.c:37:12: warning: function 'a1' has internal linkage but is not defined
-// CHECK-NEXT: {{.*}}.c:37:40: note: used here
-// CHECK-NEXT: {{.*}}.c:41:12: warning: function 'a5' has internal linkage but is not defined
-// CHECK-NEXT: {{.*}}.c:41:41: note: used here
 // CHECK-NEXT: {{.*}}.c:43:22: warning: function 'b2' has internal linkage but is not defined
 // CHECK-NEXT: {{.*}}.c:45:3: note: used here
 // CHECK-NEXT: {{.*}}.c:43:12: warning: function 'b1' has internal linkage but is not defined
@@ -143,7 +133,7 @@ int declared(void) { extern int a5(void), b9(void); return a5() + b9() + abs(1) 
 // CHECK-NEXT: {{.*}}.c:81:65: warning: function 'i1' has internal linkage but is not defined
 // CHECK-NEXT: {{.*}}.c:83:85: note: used here
 // CHECK-NEXT: {{^}}exit 0{{$}}
-// CHECK-NEXT: {{^}}== -Xsubc-parse-bodies -DHEADERS{{$}}
+// CHECK-NEXT: {{^}}== -DHEADERS{{$}}
 // CHECK-NEXT: {{^}}used.h:10:3: warning: static variable 'h_object' is used in an inline function with external linkage{{$}}
 // CHECK-NEXT: {{^}}used.h:9:1: note: use 'static' to give inline function 'h_external' internal linkage{{$}}
 // CHECK-NEXT: {{^}}used.h:4:12: note: 'h_object' declared here{{$}}
@@ -172,7 +162,7 @@ int declared(void) { extern int a5(void), b9(void); return a5() + b9() + abs(1) 
 // CHECK-NEXT: {{^}}used.h:19:12: warning: function 'h_undefined' has internal linkage but is not defined{{$}}
 // CHECK-NEXT: {{^}}used.h:20:41: note: used here{{$}}
 // CHECK-NEXT: {{^}}exit 0{{$}}
-// CHECK-NEXT: {{^}}== -Xsubc-parse-bodies -DINLINE -pedantic{{$}}
+// CHECK-NEXT: {{^}}== -DINLINE -pedantic{{$}}
 // CHECK-NEXT: {{.*}}.c:16:30: warning: static variable 'object' is used in an inline function with external linkage
 // CHECK-NEXT: {{.*}}.c:16:1: note: use 'static' to give inline function 'f1' internal linkage
 // CHECK-NEXT: {{.*}}.c:15:12: note: 'object' declared here
@@ -201,10 +191,10 @@ int declared(void) { extern int a5(void), b9(void); return a5() + b9() + abs(1) 
 // CHECK-NEXT: {{.*}}.c:29:1: note: use 'static' to give inline function 'g1' internal linkage
 // CHECK-NEXT: {{.*}}.c:15:12: note: 'object' declared here
 // CHECK-NEXT: {{^}}exit 0{{$}}
-// CHECK-NEXT: {{^}}== -Xsubc-parse-bodies -DERROR{{$}}
+// CHECK-NEXT: {{^}}== -DERROR{{$}}
 // CHECK-NEXT: {{.*}}.c:34:23: error: use of undeclared identifier 'missing'
 // CHECK-NEXT: {{^}}exit 1{{$}}
-// CHECK-NEXT: {{^}}== -Xsubc-parse-bodies -Wsystem-headers -DSYSTEM{{$}}
+// CHECK-NEXT: {{^}}== -Wsystem-headers -DSYSTEM{{$}}
 // CHECK-NEXT: {{^}}system.h:6:38: warning: static variable 's_object' is used in an inline function with external linkage{{$}}
 // CHECK-NEXT: {{^}}system.h:6:1: note: use 'static' to give inline function 's_external' internal linkage{{$}}
 // CHECK-NEXT: {{^}}system.h:3:12: note: 's_object' declared here{{$}}

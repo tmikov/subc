@@ -47,8 +47,8 @@
 /// reached is under it, first, in the order in which it does: `bound <expr>` for the bound of an
 /// array of variable length, `typeof <expr>` for the operand of a `__typeof__` (see
 /// Type_typeofOperand()), as Expr_print() writes them; what a typedef name in the type stands for
-/// is under the declaration of that name alone. Under a parameter of a function whose body was
-/// parsed is what its type as written (Decl::u.param.writtenType) evaluates at the entry.
+/// is under the declaration of that name alone. Under a parameter of a function definition is
+/// what its type as written (Decl::u.param.writtenType) evaluates at the entry.
 ///
 /// The initializer of an object is indented under it: `init <expr>` for an expression
 /// (`init <recovery-expr>(...)` for an initializer that an error leaves unchecked, or that could
@@ -74,7 +74,7 @@
 /// `.a...e as in #K`, `[i...j] as in #K`. Every other subobject has its own line. So a list that
 /// differs from an earlier one in a few places costs a few lines, not one for each subobject.
 ///
-/// The body of a function, if it was parsed (see Parser_setParseBodies()), is under its parameters:
+/// The body of a function is under its parameters:
 /// a line for each statement, those in it (but for a label's) indented under it, ending in `error`
 /// if something in it was lost to an error (Stmt::hasError):
 ///

@@ -195,6 +195,8 @@ void f19(int a[_Atomic static]);
 // CHECK-NEXT: var b10 '_Atomic(int *)' external tentative 23:15 size=8 align=8
 // CHECK-NEXT: var b11 '_Atomic(int *)' external tentative 23:34 size=8 align=8
 // CHECK-NEXT: function f3 '_Atomic(int) (void)' external definition 24:13
+// CHECK-NEXT:   compound
+// CHECK-NEXT:     return 0 'int' <NonAtomicToAtomic '_Atomic(int)'>
 // CHECK-NEXT: var c1 '_Atomic(int)' external tentative 25:14 size=4 align=4
 // CHECK-NEXT: var c2 '_Atomic(int) *' external tentative 25:19 size=8 align=8
 // CHECK-NEXT: var c3 '_Atomic(int)[3]' external tentative 25:23 size=12 align=4

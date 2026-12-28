@@ -72,40 +72,37 @@ static void testCalls(void) {
   TEST_PASS();
 }
 
-/// What the declaration of a definition holds, with its body parsed and skipped.
+/// What the declaration of a definition holds, after its body.
 static void testDeclaration(void) {
   static const char kSrc[] =
       "int f(a, b, c) register char *c; float b; { return 1; }\n"
       "int g() { return 1; }\n";
-  for (int bodies = 0; bodies < 2; ++bodies) {
-    ParserFixture f;
-    ParserFixture_init(&f, "x86_64-linux-gnu", kSrc);
-    Parser_setParseBodies(&f.parser, bodies != 0);
-    ParserFixture_parse(&f);
-    ParserFixture_expectDiags(
-        &f,
-        "error 1:7 parameter 'a' was not declared, defaults to 'int'; ISO C99 and later do not "
-        "support implicit int / warning 1:5 a function definition without a prototype is "
-        "deprecated in all versions of C and is not supported in C23");
-    const Decl *fn = ParserFixture_lookup(&f, "f");
-    TEST_ASSERT(Decl_hasIdentifierList(fn), "f has an identifier list");
-    TEST_ASSERT(!fn->u.function.hasPrototype, "and no parameter type list");
-    TEST_ASSERT(FunctionType_isPrototyped(fn->type), "and its type has the parameters");
-    TEST_ASSERT(fn->u.function.bodyParsed == (bodies != 0), "its body is parsed with the option");
-    TEST_ASSERT(!fn->invalid && fn->definition == DEF_FULL, "a valid definition");
-    TEST_ASSERT(fn->u.function.paramCount == 3, "three parameters");
-    Decl *const *params = fn->u.function.params;
-    TEST_ASSERT(strcmp(Decl_name(params[0]), "a") == 0, "in the order of the list: a");
-    TEST_ASSERT(strcmp(Decl_name(params[1]), "b") == 0, "b");
-    TEST_ASSERT(strcmp(Decl_name(params[2]), "c") == 0, "c");
-    TEST_ASSERT(QualType_kind(params[0]->type) == TY_INT, "a is an int");
-    TEST_ASSERT(QualType_kind(params[1]->type) == TY_FLOAT, "b has its own type");
-    TEST_ASSERT(params[2]->storage == SC_REGISTER, "c is a register");
-    TEST_ASSERT(params[2]->duration == STORAGE_AUTOMATIC, "that lives as the call does");
-    const Decl *g = ParserFixture_lookup(&f, "g");
-    TEST_ASSERT(!Decl_hasIdentifierList(g), "g has none");
-    ParserFixture_done(&f);
-  }
+  ParserFixture f;
+  ParserFixture_init(&f, "x86_64-linux-gnu", kSrc);
+  ParserFixture_parse(&f);
+  ParserFixture_expectDiags(
+      &f,
+      "error 1:7 parameter 'a' was not declared, defaults to 'int'; ISO C99 and later do not "
+      "support implicit int / warning 1:5 a function definition without a prototype is "
+      "deprecated in all versions of C and is not supported in C23");
+  const Decl *fn = ParserFixture_lookup(&f, "f");
+  TEST_ASSERT(Decl_hasIdentifierList(fn), "f has an identifier list");
+  TEST_ASSERT(!fn->u.function.hasPrototype, "and no parameter type list");
+  TEST_ASSERT(FunctionType_isPrototyped(fn->type), "and its type has the parameters");
+  TEST_ASSERT(fn->u.function.bodyParsed, "its body is parsed");
+  TEST_ASSERT(!fn->invalid && fn->definition == DEF_FULL, "a valid definition");
+  TEST_ASSERT(fn->u.function.paramCount == 3, "three parameters");
+  Decl *const *params = fn->u.function.params;
+  TEST_ASSERT(strcmp(Decl_name(params[0]), "a") == 0, "in the order of the list: a");
+  TEST_ASSERT(strcmp(Decl_name(params[1]), "b") == 0, "b");
+  TEST_ASSERT(strcmp(Decl_name(params[2]), "c") == 0, "c");
+  TEST_ASSERT(QualType_kind(params[0]->type) == TY_INT, "a is an int");
+  TEST_ASSERT(QualType_kind(params[1]->type) == TY_FLOAT, "b has its own type");
+  TEST_ASSERT(params[2]->storage == SC_REGISTER, "c is a register");
+  TEST_ASSERT(params[2]->duration == STORAGE_AUTOMATIC, "that lives as the call does");
+  const Decl *g = ParserFixture_lookup(&f, "g");
+  TEST_ASSERT(!Decl_hasIdentifierList(g), "g has none");
+  ParserFixture_done(&f);
   TEST_PASS();
 }
 
@@ -135,7 +132,6 @@ static void testPrototypeOrigin(void) {
   for (size_t i = 0; i < sizeof(kCases) / sizeof(kCases[0]); ++i) {
     ParserFixture f;
     ParserFixture_init(&f, "x86_64-linux-gnu", kCases[i].src);
-    Parser_setParseBodies(&f.parser, true);
     ParserFixture_parse(&f);
     TestSourceMgr_clearDiagnostics(&f.pp.tsm);
     const Decl *fn = ParserFixture_lookup(&f, strstr(kCases[i].src, "cos") ? "cos" : "f");
@@ -170,7 +166,6 @@ static void checkMany(const char *what, const char *prefix, bool backwards) {
   StringBuffer_append(&src, "{ }\n");
   ParserFixture f;
   ParserFixture_init(&f, "x86_64-linux-gnu", src.data);
-  Parser_setParseBodies(&f.parser, true);
   clock_t start = clock();
   ParserFixture_parse(&f);
   double seconds = (double)(clock() - start) / CLOCKS_PER_SEC;

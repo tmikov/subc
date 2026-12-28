@@ -44,24 +44,13 @@ void Sema_startFunctionBody(Sema *s, FunctionState *f, Decl *fn);
 
 /// End the body of the current function, at its `}` or where the parse gave it up, and give it to
 /// the function (Decl::u.function.body). Its labels are checked (see Sema_finishLabels()), then
-/// Sema_warnNoPrototype() is given. There is no current function any more.
+/// that it has a prototype: of a definition with an identifier list, or with `()` after such a one,
+/// Clang warns that it has none, and of the declaration before it if that has none either, unless
+/// the definition was warned of where it was declared. There is no current function any more.
 ///
 /// \param s The state (must not be NULL).
 /// \param body The body, or NULL if nothing is left of it.
 void Sema_finishFunctionBody(Sema *s, struct Stmt *body);
-
-/// The end of a function definition, parsed or skipped, without a parameter type list but with
-/// parameters in its type (an identifier list, or `()` after such a definition): Clang's warning `a
-/// function definition without a prototype is deprecated in all versions of C and is not supported
-/// in C23` at its name, unless the declaration before it at file scope has a parameter type list
-/// (the definition was then warned of where it was declared), is a builtin or was made by a call
-/// outside of a body; if there is one without, the warning `a function declaration without a
-/// prototype is deprecated in all versions of C and is treated as a zero-parameter prototype in
-/// C23, conflicting with a subsequent definition` at it.
-///
-/// \param s The state (must not be NULL).
-/// \param fn The declaration of the definition (must not be NULL).
-void Sema_warnNoPrototype(Sema *s, const Decl *fn);
 
 /// Forget what the declarations of the body that was finished keep of the arena of expressions
 /// (Sema::cur), once nobody looks at the body any more: the initializers of the objects with

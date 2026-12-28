@@ -189,7 +189,7 @@ static void testStackPerLevel(void) {
     StringBuffer_append(&src, "void f(void) { ");
     for (int k = 0; k < 256; ++k)
       StringBuffer_append(&src, kRows[row].open);
-    ParserFixture_checkBodyStackPerLevel(kRows[row].what, src.data, 256);
+    ParserFixture_checkStackPerLevel(kRows[row].what, src.data, true, 256);
     StringBuffer_done(&src);
   }
   TEST_PASS();
@@ -893,8 +893,8 @@ static void testEndOfFile(void) {
   TEST_PASS();
 }
 
-/// The bodies of invalid functions and of second definitions are parsed as any other, without the
-/// option none is, and the declaration has none once the parse is over.
+/// The bodies of invalid functions and of second definitions are parsed as any other, and the
+/// declaration has none once the parse is over.
 static void testBodies(void) {
   static const char kSrc[] =
       "struct I; struct I f(int a) { a; } int g(void) { return 1; }\n"
@@ -911,13 +911,6 @@ static void testBodies(void) {
   TEST_ASSERT(r.bodies == 4, "each of them");
   TEST_ASSERT(!ParserFixture_lookup(&f, "g")->u.function.body, "the body has gone");
   StringBuffer_done(&r.text);
-  ParserFixture_done(&f);
-  ParserFixture_init(&f, "x86_64-linux-gnu", kSrc);
-  r = (BodyReader){.sema = &f.sema};
-  Parser_setBodyObserver(&f.parser, BodyReader_observe, &r);
-  ParserFixture_parse(&f);
-  ParserFixture_expectDiags(&f, kDiags);
-  TEST_ASSERT(!r.bodies, "no body is parsed");
   ParserFixture_done(&f);
   TEST_PASS();
 }

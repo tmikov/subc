@@ -260,8 +260,6 @@ static Decl *parseParameter(Parser *p, AttrList *firstAttrs) {
 }
 
 COMPILER_NEVER_INLINE void Parser_keepVisible(Parser *p, DeclChunk *c) {
-  if (!p->parseBodies_)
-    return;
   const Scopes *scopes = &p->sema_->scopes;
   size_t first = Scope_firstVisible(scopes);
   size_t count = Scope_visibleCount(scopes) - first;

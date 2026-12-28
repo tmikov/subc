@@ -1,4 +1,4 @@
-// RUN: { o() { echo "== $*"; %subc -fsyntax-only -ferror-limit=0 -Xsubc-parse-bodies "$@" %s 2>&1 | grep -E '^[^ ]+:[0-9]+:[0-9]+: '; }; echo BEGIN; o --target=x86_64-linux-gnu; o --target=arm64-apple-macos -DMACOS; echo END; } | %filecheck %s
+// RUN: { o() { echo "== $*"; %subc -fsyntax-only -ferror-limit=0 "$@" %s 2>&1 | grep -E '^[^ ]+:[0-9]+:[0-9]+: '; }; echo BEGIN; o --target=x86_64-linux-gnu; o --target=arm64-apple-macos -DMACOS; echo END; } | %filecheck %s
 
 // The attributes that say how an object or a function is linked, called or generated, at file scope
 // and in blocks, with Clang 18's diagnostics: `cleanup` and what its function must be, `section`,

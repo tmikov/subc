@@ -1,4 +1,4 @@
-// RUN: %subc --target=x86_64-linux-gnu -fsyntax-only -w -Xsubc-parse-bodies -Xsubc-dump-decls %s | %filecheck %s
+// RUN: %subc --target=x86_64-linux-gnu -fsyntax-only -w -Xsubc-dump-decls %s | %filecheck %s
 
 // What the variably modified types of declarations evaluate where these are reached, in the dump
 // (see DeclDump.h): the bounds of their arrays and the operands of `__typeof__`, numbered in the

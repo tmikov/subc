@@ -13,15 +13,13 @@
 #include <string.h>
 #include <time.h>
 
-/// Parse a source with its function bodies and forget the diagnostics.
+/// Parse a source and forget the diagnostics.
 ///
 /// \param f The fixture to initialize; the caller frees it.
 /// \param target The target.
 /// \param src The source.
-/// \param bodies Whether the bodies are parsed.
-static void parse(ParserFixture *f, const char *target, const char *src, bool bodies) {
+static void parse(ParserFixture *f, const char *target, const char *src) {
   ParserFixture_init(f, target, src);
-  Parser_setParseBodies(&f->parser, bodies);
   ParserFixture_parse(f);
   TestSourceMgr_clearDiagnostics(&f->pp.tsm);
 }
@@ -65,7 +63,7 @@ static void testFunctionMarks(void) {
   };
   for (size_t i = 0; i < sizeof(kCases) / sizeof(kCases[0]); ++i) {
     ParserFixture f;
-    parse(&f, "x86_64-linux-gnu", kCases[i].src, true);
+    parse(&f, "x86_64-linux-gnu", kCases[i].src);
     const Decl *d = ParserFixture_lookup(&f, "f");
     TEST_ASSERT(d->isPure == kCases[i].isPure, kCases[i].src);
     TEST_ASSERT(d->isConst == kCases[i].isConst, kCases[i].src);
@@ -94,7 +92,7 @@ static void testTagMark(void) {
   };
   for (size_t i = 0; i < sizeof(kCases) / sizeof(kCases[0]); ++i) {
     ParserFixture f;
-    parse(&f, "x86_64-linux-gnu", kCases[i].src, true);
+    parse(&f, "x86_64-linux-gnu", kCases[i].src);
     const Decl *d = ParserFixture_lookup(&f, "f");
     const Decl *tag = TagType_decl(FunctionType_return(d->type));
     TEST_ASSERT(tag->warnUnusedResult == kCases[i].marked, kCases[i].src);
@@ -115,7 +113,7 @@ static void testBuiltinMarks(void) {
   } kTargets[] = {{"x86_64-linux-gnu", false}, {"arm64-apple-macos", true}};
   for (size_t i = 0; i < 2; ++i) {
     ParserFixture f;
-    parse(&f, kTargets[i].target, kSrc, true);
+    parse(&f, kTargets[i].target, kSrc);
     TEST_ASSERT(ParserFixture_lookup(&f, "fabs")->isConst, "fabs");
     TEST_ASSERT(ParserFixture_lookup(&f, "abs")->isConst, "abs");
     TEST_ASSERT(ParserFixture_lookup(&f, "fma")->isConst, "fma");
@@ -132,8 +130,7 @@ static void testUndeclaredBuiltinMarks(void) {
   parse(
       &f,
       "x86_64-linux-gnu",
-      "int f(void) { return __builtin_abs(1) + __builtin_ffs(1); } void g(void) { exit(1); }",
-      true);
+      "int f(void) { return __builtin_abs(1) + __builtin_ffs(1); } void g(void) { exit(1); }");
   TEST_ASSERT(ParserFixture_lookup(&f, "__builtin_abs")->isConst, "__builtin_abs");
   TEST_ASSERT(!ParserFixture_lookup(&f, "__builtin_abs")->noreturn, "it returns");
   TEST_ASSERT(!ParserFixture_lookup(&f, "exit")->isConst, "exit");
@@ -166,7 +163,7 @@ static void testNoreturnMarks(void) {
   };
   for (size_t i = 0; i < sizeof(kCases) / sizeof(kCases[0]); ++i) {
     ParserFixture f;
-    parse(&f, "x86_64-linux-gnu", kCases[i].src, true);
+    parse(&f, "x86_64-linux-gnu", kCases[i].src);
     TEST_ASSERT(
         ParserFixture_lookup(&f, kCases[i].name)->noreturn == kCases[i].noreturn, kCases[i].src);
     ParserFixture_done(&f);
@@ -259,7 +256,7 @@ static void testUsed(void) {
   };
   for (size_t i = 0; i < sizeof(kCases) / sizeof(kCases[0]); ++i) {
     ParserFixture f;
-    parse(&f, "x86_64-linux-gnu", kCases[i].src, true);
+    parse(&f, "x86_64-linux-gnu", kCases[i].src);
     const Decl *first = ParserFixture_lookup(&f, "g")->first;
     TEST_ASSERT(first->used == kCases[i].used, kCases[i].src);
     SMLoc loc = Decl_extra(first)->usedLoc;
@@ -274,11 +271,6 @@ static void testUsed(void) {
     }
     ParserFixture_done(&f);
   }
-  // A body that is skipped uses nothing.
-  ParserFixture f;
-  parse(&f, "x86_64-linux-gnu", kCases[1].src, false);
-  TEST_ASSERT(!ParserFixture_lookup(&f, "g")->first->used, "in a skipped body");
-  ParserFixture_done(&f);
   TEST_PASS();
 }
 
@@ -304,7 +296,7 @@ static void testAliasDefinition(void) {
   };
   for (size_t i = 0; i < sizeof(kCases) / sizeof(kCases[0]); ++i) {
     ParserFixture f;
-    parse(&f, "x86_64-linux-gnu", kCases[i].src, true);
+    parse(&f, "x86_64-linux-gnu", kCases[i].src);
     const Decl *d = ParserFixture_lookup(&f, "f");
     if (d->definition != kCases[i].definition || d->invalid != kCases[i].invalid)
       printf("  definition %d, invalid %d\n", (int)d->definition, d->invalid);
@@ -360,7 +352,7 @@ static void testKeptAttrs(void) {
   };
   for (size_t i = 0; i < sizeof(kCases) / sizeof(kCases[0]); ++i) {
     ParserFixture f;
-    parse(&f, "x86_64-linux-gnu", kCases[i].src, true);
+    parse(&f, "x86_64-linux-gnu", kCases[i].src);
     const Decl *d = ParserFixture_lookup(&f, "f");
     TEST_ASSERT((Decl_findAttr(d, kCases[i].kind) != NULL) == kCases[i].kept, kCases[i].src);
     ParserFixture_done(&f);
@@ -383,7 +375,7 @@ static void testRejected(void) {
   };
   for (size_t i = 0; i < sizeof(kCases) / sizeof(kCases[0]); ++i) {
     ParserFixture f;
-    parse(&f, "x86_64-linux-gnu", kCases[i].src, true);
+    parse(&f, "x86_64-linux-gnu", kCases[i].src);
     TEST_ASSERT(ParserFixture_lookup(&f, "f")->invalid == kCases[i].invalid, kCases[i].src);
     ParserFixture_done(&f);
   }
@@ -404,7 +396,7 @@ static void testKeptSection(void) {
   };
   for (size_t i = 0; i < sizeof(kCases) / sizeof(kCases[0]); ++i) {
     ParserFixture f;
-    parse(&f, kCases[i].target, kCases[i].src, true);
+    parse(&f, kCases[i].target, kCases[i].src);
     const Attr *a = Decl_findAttr(ParserFixture_lookup(&f, "f"), ATTR_SECTION);
     TEST_ASSERT((a != NULL) == (kCases[i].section != NULL), kCases[i].src);
     if (a)
@@ -437,7 +429,6 @@ static void checkMany(const char *what, const char *before, const char *line, co
   StringBuffer_append(&src, after);
   ParserFixture f;
   ParserFixture_init(&f, "x86_64-linux-gnu", src.data);
-  Parser_setParseBodies(&f.parser, true);
   clock_t start = clock();
   ParserFixture_parse(&f);
   double seconds = (double)(clock() - start) / CLOCKS_PER_SEC;

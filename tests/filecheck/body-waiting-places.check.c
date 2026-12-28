@@ -1,5 +1,5 @@
-// RUN: { ! %subc --target=x86_64-linux-gnu -fsyntax-only -isystem %S/Inputs/body-waiting/sys -Xsubc-parse-bodies %s 2>&1 && echo END; } | grep -E '^END|^In file|^[^ ]+: (error|warning|note): ' | %filecheck %s
-// RUN: { ! %subc --target=x86_64-linux-gnu -w -fsyntax-only -isystem %S/Inputs/body-waiting/sys -Xsubc-parse-bodies %s 2>&1; } | { ! grep 'warning:\|declared here\|expanded'; }
+// RUN: { ! %subc --target=x86_64-linux-gnu -fsyntax-only -isystem %S/Inputs/body-waiting/sys %s 2>&1 && echo END; } | grep -E '^END|^In file|^[^ ]+: (error|warning|note): ' | %filecheck %s
+// RUN: { ! %subc --target=x86_64-linux-gnu -w -fsyntax-only -isystem %S/Inputs/body-waiting/sys %s 2>&1; } | { ! grep 'warning:\|declared here\|expanded'; }
 
 #include <sys.h>
 

@@ -4,9 +4,6 @@
 /// define and does not (its UndefinedButUsed and checkUndefinedButUsed()), and names with internal
 /// linkage in inline functions with external linkage
 /// (diagnoseUseOfInternalDeclInInlineFunction()).
-///
-/// A function body that is skipped says nothing here. So a function used only in one is not known
-/// to be used, and nothing is said of it.
 
 #include "SemaFunction.h"
 

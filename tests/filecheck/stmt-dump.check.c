@@ -1,4 +1,4 @@
-// RUN: { %subc --target=x86_64-linux-gnu -fsyntax-only -ferror-limit=0 -Xsubc-parse-bodies -Xsubc-dump-decls %s 2>/dev/null && echo END; } | awk '/^[^ ]/ { p = $1 == "function" && $2 ~ /^[a-z]+[0-9][0-9]$/; if (p) print $1, $2; if (/^END/) print; next } p' | %filecheck %s
+// RUN: { %subc --target=x86_64-linux-gnu -fsyntax-only -ferror-limit=0 -Xsubc-dump-decls %s 2>/dev/null && echo END; } | awk '/^[^ ]/ { p = $1 == "function" && $2 ~ /^[a-z]+[0-9][0-9]$/; if (p) print $1, $2; if (/^END/) print; next } p' | %filecheck %s
 
 // The bodies in the dump of the declarations (see DeclDump.h). The trees are Clang's, the implicit
 // conversions of a whole expression included.

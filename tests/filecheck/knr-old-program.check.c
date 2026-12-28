@@ -1,8 +1,6 @@
-// RUN: { echo BEGIN; %subc --target=x86_64-linux-gnu -w -fsyntax-only -Xsubc-parse-bodies %s 2>&1 && echo END; } | %filecheck %s
 // RUN: { echo BEGIN; %subc --target=x86_64-linux-gnu -w -fsyntax-only %s 2>&1 && echo END; } | %filecheck %s
 
-// A program as they were written before prototypes: nothing is wrong with it, with the bodies and
-// without.
+// A program as they were written before prototypes: nothing is wrong with it.
 // CHECK: {{^}}BEGIN{{$}}
 // CHECK-NEXT: {{^}}END{{$}}
 

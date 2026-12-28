@@ -6,7 +6,11 @@
 #include "StmtDump.h"
 #include "test_common.h"
 
-void BodyReader_observe(void *context, const Decl *fn) {
+/// A ParserBodyObserver.
+///
+/// \param context The BodyReader.
+/// \param fn The function, with its body.
+static void observe(void *context, const Decl *fn) {
   BodyReader *r = context;
   ++r->bodies;
   TEST_ASSERT(fn->u.function.body, "the observer has the body");
@@ -23,8 +27,7 @@ void BodyReader_parse(
   ParserFixture_init(f, "x86_64-linux-gnu", src);
   *r = (BodyReader){.read = read, .sema = &f->sema};
   StringBuffer_init(&r->text);
-  Parser_setParseBodies(&f->parser, true);
-  Parser_setBodyObserver(&f->parser, BodyReader_observe, r);
+  Parser_setBodyObserver(&f->parser, observe, r);
   ParserFixture_parse(f);
 }
 

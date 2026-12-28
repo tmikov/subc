@@ -243,7 +243,18 @@ void Sema_startFunctionBody(Sema *s, FunctionState *f, Decl *fn) {
   f->around_ = Sema_enterContext(s, EVAL_PLACE_BODY);
 }
 
-void Sema_warnNoPrototype(Sema *s, const Decl *fn) {
+/// The end of a function definition without a parameter type list but with parameters in its type
+/// (an identifier list, or `()` after such a definition): Clang's warning `a function definition
+/// without a prototype is deprecated in all versions of C and is not supported in C23` at its name,
+/// unless the declaration before it at file scope has a parameter type list (the definition was
+/// then warned of where it was declared), is a builtin or was made by a call outside of a body; if
+/// there is one without, the warning `a function declaration without a prototype is deprecated in
+/// all versions of C and is treated as a zero-parameter prototype in C23, conflicting with a
+/// subsequent definition` at it.
+///
+/// \param s The state.
+/// \param fn The declaration of the definition.
+static void warnNoPrototype(Sema *s, const Decl *fn) {
   if (fn->u.function.hasPrototype || !FunctionType_isPrototyped(fn->type) ||
       !FunctionType_paramCount(fn->type))
     return;
@@ -329,7 +340,7 @@ void Sema_finishFunctionBody(Sema *s, Stmt *body) {
   f->hasError = !body || body->hasError;
   f->fn->u.function.body = body;
   f->fn->u.function.bodyParsed = true;
-  Sema_warnNoPrototype(s, f->fn);
+  warnNoPrototype(s, f->fn);
   if (body)
     checkNakedBody(s, f->fn, body);
   Sema_leaveContext(s, f->around_);

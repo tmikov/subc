@@ -88,7 +88,6 @@ int DriverOptions_init(DriverOptions *opts, int argc, char *argv[]) {
   opts->mode = MODE_COMPILER;
   opts->debug = false;
   opts->tokenStreamOnly = false;
-  opts->parseBodies = false;
   opts->dumpDecls = false;
   opts->layoutAsserts = false;
   opts->bitFieldObjects = false;
@@ -213,8 +212,6 @@ int DriverOptions_init(DriverOptions *opts, int argc, char *argv[]) {
     } else if (strcmp(argv[arg], "-Xsubc-token-stream") == 0) {
       // Hidden, for the tests: not in the help text.
       opts->tokenStreamOnly = true;
-    } else if (strcmp(argv[arg], "-Xsubc-parse-bodies") == 0) {
-      opts->parseBodies = true;
     } else if (strcmp(argv[arg], "-Xsubc-dump-decls") == 0) {
       opts->dumpDecls = true;
     } else if (strcmp(argv[arg], "-Xsubc-layout-asserts") == 0) {

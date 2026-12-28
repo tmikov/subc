@@ -806,8 +806,8 @@ static void testAtomic(void) {
   checkDeclRows("x86_64-linux-gnu", rows, sizeof(rows) / sizeof(rows[0]), 0);
 }
 
-/// Function definitions with an identifier list, their bodies skipped: the type of the declaration
-/// is the prototype made of the promoted types, and the declarations after it are declared.
+/// Function definitions with an identifier list: the type of the declaration is the prototype made
+/// of the promoted types, and the declarations after it are declared.
 static void testIdentifierLists(void) {
   static const DeclRow rows[] = {
       {"int x(a, b) int a; int b; { return a + b; } int y;",

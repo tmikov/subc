@@ -81,7 +81,6 @@ compile(PP *pp, StringTable *identStrings, BumpAlloc *alloc, const DriverOptions
     Parser_init(&parser, &ts, &sema);
     if (opts->debug)
       Parser_setTokenObserver(&parser, debugParsedToken, sm);
-    Parser_setParseBodies(&parser, opts->parseBodies);
     BodyDump bodies;
     BodyDump_init(&bodies, &sema);
     if (opts->dumpDecls)

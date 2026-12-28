@@ -92,10 +92,6 @@ void Parser_setTokenObserver(Parser *p, ParserTokenObserver observer, void *cont
   p->observerContext_ = context;
 }
 
-void Parser_setParseBodies(Parser *p, bool parse) {
-  p->parseBodies_ = parse;
-}
-
 void Parser_setBodyObserver(Parser *p, ParserBodyObserver observer, void *context) {
   p->bodyObserver_ = observer;
   p->bodyObserverContext_ = context;
@@ -491,41 +487,4 @@ void Parser_restoreDepths(Parser *p, BracketDepths depths) {
   TokenStream_setDepth(p->ts_, TOK_LPAREN, depths.parens);
   TokenStream_setDepth(p->ts_, TOK_LBRACKET, depths.squares);
   TokenStream_setDepth(p->ts_, TOK_LBRACE, depths.braces);
-}
-
-void Parser_skipFunctionBody(Parser *p) {
-  BracketDepths outer = Parser_bracketDepths(p);
-  ParserBracket body;
-  if (!Parser_openBracket(p, &body))
-    return;
-  for (;;) {
-    switch (Parser_kind(p)) {
-    case TOK_RBRACE:
-      if (TokenStream_depth(p->ts_, TOK_LBRACE) == body.depth) {
-        Parser_consume(p);
-        Parser_restoreDepths(p, outer);
-        return;
-      }
-      Parser_consume(p);
-      continue;
-    case TOK_EOF:
-      Parser_closeBracket(p, &body);
-      Parser_restoreDepths(p, outer);
-      return;
-    case CTOK_PRAGMA_PACK:
-      Parser_applyPragma(p);
-      continue;
-    case TOK_LPAREN:
-    case TOK_LBRACKET:
-    case TOK_LBRACE: {
-      ParserBracket inner;
-      if (!Parser_openBracket(p, &inner))
-        return;
-      continue;
-    }
-    default:
-      Parser_consume(p);
-      continue;
-    }
-  }
 }

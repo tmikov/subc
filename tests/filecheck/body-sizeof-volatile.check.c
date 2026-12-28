@@ -1,4 +1,4 @@
-// RUN: { %subc --target=x86_64-linux-gnu -fsyntax-only -Xsubc-parse-bodies %s 2>&1 && echo END; } | grep -E '^END|^[^ ]+: warning: expression result unused; ' | %filecheck %s
+// RUN: { %subc --target=x86_64-linux-gnu -fsyntax-only %s 2>&1 && echo END; } | grep -E '^END|^[^ ]+: warning: expression result unused; ' | %filecheck %s
 
 // Clang gives the warning about a value of `volatile void` that is not used again with the operand
 // of `sizeof`, whether the bound is constant or not. (So it does the one about the `*`, which subc

@@ -79,11 +79,6 @@ typedef struct DriverOptions {
   /// end of the source file, without the parser. A hidden option for the tests, not in the help
   /// text.
   bool tokenStreamOnly;
-  /// Whether -Xsubc-parse-bodies was given: the parser parses the bodies of functions instead of
-  /// skipping them (see Parser_setParseBodies()), and the dump of the declarations has them. A
-  /// hidden option while that is being built, not in the help text; nothing with -E or
-  /// -Xsubc-token-stream.
-  bool parseBodies;
   /// Whether -Xsubc-dump-decls was given: the compile modes write the dump of the declarations
   /// (see DeclDump.h) to stdout after the parse. A hidden option for the tests, not in the help
   /// text; nothing with -E or -Xsubc-token-stream.
