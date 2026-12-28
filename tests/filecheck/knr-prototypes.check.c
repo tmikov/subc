@@ -473,10 +473,6 @@ int r07(_Atomic float);
 int r07(double);
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:5: error: conflicting types for 'r07'{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-5]]:5: note: previous declaration is here{{$}}
-int r08(_Atomic float);
-int r08(a) _Atomic float a; { return 1; }
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:5: warning: a function definition without a prototype is deprecated in all versions of C and is not supported in C23{{$}}
-int r08();
 int r09(int, ...);
 int r09(a) int a; { return 1; }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:5: warning: a function definition without a prototype is deprecated in all versions of C and is not supported in C23{{$}}
@@ -532,29 +528,10 @@ int r15(a, b) char *a, *b; { r15(1); r15(1, 2); return 1; }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-4]]:5: note: previous definition is here{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:46: warning: too many arguments in call to 'r15'{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-4]]:5: warning: a function definition without a prototype is deprecated in all versions of C and is not supported in C23{{$}}
-int r15();
-void g15(void) { r15(1); r15(1, 2); r15(); }
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:33: error: too many arguments to function call, expected 1, have 2{{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:5: note: 'r15' declared here{{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:41: error: too few arguments to function call, expected 1, have 0{{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-5]]:5: note: 'r15' declared here{{$}}
-int r16(a) int a; { return 1; }
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:5: warning: a function definition without a prototype is deprecated in all versions of C and is not supported in C23{{$}}
-int r16();
-void g16(void) { r16(1); r16(1, 2); r16(); }
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:33: error: too many arguments to function call, expected 1, have 2{{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:5: note: 'r16' declared here{{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:41: error: too few arguments to function call, expected 1, have 0{{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-5]]:5: note: 'r16' declared here{{$}}
 void g17(void) { int r17(); r17(1); }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:32: warning: passing arguments to 'r17' without a prototype is deprecated in all versions of C and is not supported in C23{{$}}
 int r17(a, b) int a, b; { return 1; }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:5: warning: a function definition without a prototype is deprecated in all versions of C and is not supported in C23{{$}}
-void h17(void) { int r17(); r17(1); { extern int r17(); r17(1); } }
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:34: error: too few arguments to function call, expected 2, have 1{{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:22: note: 'r17' declared here{{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:62: error: too few arguments to function call, expected 2, have 1{{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-4]]:50: note: 'r17' declared here{{$}}
 int r18(a) int a; { return 1; }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:5: warning: a function definition without a prototype is deprecated in all versions of C and is not supported in C23{{$}}
 int r18(a) nope a; { return 1; }

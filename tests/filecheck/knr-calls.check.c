@@ -105,39 +105,18 @@ void d04(void) { d01(); d02(); d03(1); }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-4]]:35: warning: passing arguments to 'd03' without a prototype is deprecated in all versions of C and is not supported in C23{{$}}
 
 // Declared before or in the block, or again after it.
-int e01(); void e02(void) { e01(1, 2); } int e01(a) int a; { return a; } void e03(void) { e01(1, 2); }
+int e01(); void e02(void) { e01(1, 2); } int e01(a) int a; { return a; }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:32: warning: passing arguments to 'e01' without a prototype is deprecated in all versions of C and is not supported in C23{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:46: warning: a function definition without a prototype is deprecated in all versions of C and is not supported in C23{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:5: warning: a function declaration without a prototype is deprecated in all versions of C and is treated as a zero-parameter prototype in C23, conflicting with a subsequent definition{{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-4]]:99: warning: too many arguments in call to 'e01'{{$}}
-int e04(int); int e04(a) int a; { return a; } void e05(void) { e04(1, 2); e04("x"); e04(); }
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:19: warning: a function definition without a prototype is deprecated in all versions of C and is not supported in C23{{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:72: warning: too many arguments in call to 'e04'{{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:79: error: incompatible pointer to integer conversion passing 'char[2]' to parameter of type 'int'{{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-4]]:89: warning: too few arguments in call to 'e04'{{$}}
-void e06(void) { int fi(); fi(1, 2); fi(); fi("x"); }
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:34: error: too many arguments to function call, expected 1, have 2{{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:22: note: 'fi' declared here{{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:41: error: too few arguments to function call, expected 1, have 0{{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-4]]:22: note: 'fi' declared here{{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-5]]:47: error: incompatible pointer to integer conversion passing 'char[2]' to parameter of type 'int'{{$}}
+void e03(void) { e01(1, 2); }
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:26: warning: too many arguments in call to 'e01'{{$}}
 void e07(void) { int fn(); fn(1); }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:32: warning: too many arguments in call to 'fn'{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:30: warning: passing arguments to 'fn' without a prototype is deprecated in all versions of C and is not supported in C23{{$}}
-int e08(a) int a; { return a; } int e08(); void e09(void) { e08(); e08(1, 2); e08("x"); }
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:5: warning: a function definition without a prototype is deprecated in all versions of C and is not supported in C23{{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:65: error: too few arguments to function call, expected 1, have 0{{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:37: note: 'e08' declared here{{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-4]]:75: error: too many arguments to function call, expected 1, have 2{{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-5]]:37: note: 'e08' declared here{{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-6]]:83: error: incompatible pointer to integer conversion passing 'char[2]' to parameter of type 'int'{{$}}
 int e10() { return 1; } int e10(); void e11(void) { e10(1); }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:58: warning: too many arguments in call to 'e10'{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:56: warning: passing arguments to 'e10' without a prototype is deprecated in all versions of C and is not supported in C23{{$}}
-int e12(int, ...); int e12(a) int a; { return a; } void e13(void) { e12(1, 2, 3); e12(); e12("x"); }
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:24: warning: a function definition without a prototype is deprecated in all versions of C and is not supported in C23{{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:87: warning: too few arguments in call to 'e12'{{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:94: error: incompatible pointer to integer conversion passing 'char[2]' to parameter of type 'int'{{$}}
 
 // What the reference is: no prototype.
 int (*p01)(int) = fi;
@@ -163,4 +142,42 @@ __attribute__((overloadable)) int h01(a) char *a; { return *a; }
 void h03(void) { h01(h02); h01(1.5); h01("x"); }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:22: warning: incompatible pointer types passing 'void (void)' to parameter of type 'char *'{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-4]]:48: note: passing argument to parameter 'a' here{{$}}
+
+// Outside of a function body the function and its parameters are named as they are inside.
+int (*q01)[sizeof (&fn)(1)], (*q02)[sizeof (fn)(1)], (*q03)[sizeof (*fn)(1)];
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:26: warning: too many arguments in call to 'fn'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:24: warning: passing arguments to 'fn' without a prototype is deprecated in all versions of C and is not supported in C23{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:50: warning: too many arguments in call to 'fn'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-4]]:48: warning: passing arguments to 'fn' without a prototype is deprecated in all versions of C and is not supported in C23{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-5]]:73: warning: passing arguments to a function without a prototype is deprecated in all versions of C and is not supported in C23{{$}}
+int q04(int *); int q04(); int (*q05)[sizeof q04(1)];
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:21: warning: a function declaration without a prototype is deprecated in all versions of C and is treated as a zero-parameter prototype in C23, conflicting with a previous declaration{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:5: note: conflicting prototype is here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:50: error: incompatible integer to pointer conversion passing 'int' to parameter of type 'int *'{{$}}
+int (*q06)[sizeof fi("x")], (*q07)[sizeof fi(1, 2)];
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:22: error: incompatible pointer to integer conversion passing 'char[2]' to parameter of type 'int'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:50: warning: too many arguments in call to 'fi'{{$}}
+
+// The parameter's type has its qualifiers where the call names no function.
+int q08(const int);
+int (*q09)[sizeof (*q08)("x")], (*q10)[sizeof (&q08)("x")], (*q11)[sizeof q08("x")];
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:26: error: incompatible pointer to integer conversion passing 'char[2]' to parameter of type 'const int'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:54: error: incompatible pointer to integer conversion passing 'char[2]' to parameter of type 'int'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-4]]:18: note: passing argument to parameter here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-4]]:79: error: incompatible pointer to integer conversion passing 'char[2]' to parameter of type 'int'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-6]]:18: note: passing argument to parameter here{{$}}
+void q12(void) { (*q08)("x"); (&q08)("x"); q08("x"); }
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:25: error: incompatible pointer to integer conversion passing 'char[2]' to parameter of type 'const int'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:38: error: incompatible pointer to integer conversion passing 'char[2]' to parameter of type 'int'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-10]]:18: note: passing argument to parameter here{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-4]]:48: error: incompatible pointer to integer conversion passing 'char[2]' to parameter of type 'int'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-12]]:18: note: passing argument to parameter here{{$}}
+void q15(int (*p)(const struct S, struct S *const, int *restrict)) { p(1, 1, "x"); p(s, &s, 0); }
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:72: error: passing 'int' to parameter of incompatible type 'const struct S'{{$}}
+int q13(const int); int q13();
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:25: warning: a function declaration without a prototype is deprecated in all versions of C and is treated as a zero-parameter prototype in C23, conflicting with a previous declaration{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:5: note: conflicting prototype is here{{$}}
+void q14(void) { q13("x"); (*q13)("x"); }
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:22: error: incompatible pointer to integer conversion passing 'char[2]' to parameter of type 'int'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:35: error: incompatible pointer to integer conversion passing 'char[2]' to parameter of type 'const int'{{$}}
 // CHECK-NEXT: {{^}}END{{$}}

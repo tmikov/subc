@@ -116,6 +116,16 @@ typedef enum StorageDuration {
   STORAGE_THREAD,
 } StorageDuration;
 
+/// Where the prototype of the type of a function declaration is from.
+typedef enum PrototypeOrigin {
+  /// The type has none, or that of a library function which only the table of builtins gives.
+  PROTOTYPE_NONE,
+  /// The identifier list of a definition, and no parameter type list (see Decl_isUnprototyped()).
+  PROTOTYPE_LISTED,
+  /// A parameter type list, of the declaration or of an earlier one that was visible.
+  PROTOTYPE_WRITTEN,
+} PrototypeOrigin;
+
 /// The definitions of an object or a function, as sema keeps them on its first declaration (see
 /// Decl::first, Decl_defs()), so that no redeclaration walks the declarations before it. Only the
 /// declarations linked to the first one (see Decl::prev) count.
@@ -336,6 +346,8 @@ typedef struct Decl {
       /// prototype without it, from an earlier declaration (see Sema_declare()), or made of the
       /// promoted types of the parameters of an identifier list.
       bool hasPrototype;
+      /// Where the prototype of its type is from (a PrototypeOrigin).
+      unsigned char prototypeOrigin;
       /// Whether the body of the definition was parsed, to its end: not while it is, nor if it was
       /// skipped.
       bool bodyParsed;
@@ -429,7 +441,8 @@ Decl *Decl_create(
     SMRange range,
     QualType type);
 
-/// Give a function declaration its parameters and say whether it has a parameter type list.
+/// Give a function declaration its parameters and say whether it has a parameter type list; that
+/// also sets where its prototype is from, before it is linked to an earlier declaration.
 ///
 /// \param fn A DECL_FUNCTION declaration (must not be NULL).
 /// \param alloc The compilation's arena, where the array is copied (must not be NULL).
@@ -501,11 +514,25 @@ static inline DeclDefs *Decl_defs(const Decl *d) {
 
 /// \param d A declaration (must not be NULL).
 /// \return whether it is a function definition with an identifier list (C11 6.9.1p6): its type is
-///   the prototype made of the promoted types of its parameters, or an earlier one that declares
-///   them, but as it has no parameter type list, a reference to the function has a type without a
-///   prototype, as in Clang.
+///   the prototype made of the promoted types of its parameters, or after an earlier prototype
+///   the composite type (`int (float, char)` after `int f(float, char);`: the parameters' own
+///   types). So what a call passes is in the type of the declaration, for both, not in the types of
+///   \c params. Whether the type of the function has that prototype for the program is another
+///   matter: see Decl_isUnprototyped().
 static inline bool Decl_hasIdentifierList(const Decl *d) {
   return d->kind == DECL_FUNCTION && !d->u.function.hasPrototype && d->u.function.paramCount;
+}
+
+/// \param d A declaration (must not be NULL).
+/// \return whether it declares a function whose parameters are known from the identifier list of a
+///   definition alone, this declaration or an earlier one. That gives the function no prototype
+///   (C11 6.7.6.3p14, 6.9.1p7), so the type of a reference to it has none, though that of the
+///   declaration has the promoted types, for the comparison with later prototypes (6.7.6.3p15) and
+///   for what calls pass. A prototype declared before the definition is part of the composite type
+///   (6.2.7p3) and stays. Clang differs in both: for it the definition hides an earlier prototype,
+///   and after the definition a declaration with `()` has a prototype.
+static inline bool Decl_isUnprototyped(const Decl *d) {
+  return d->kind == DECL_FUNCTION && d->u.function.prototypeOrigin == PROTOTYPE_LISTED;
 }
 
 /// Record \p d among the definitions of its entity (see DeclDefs) as what it is now: a

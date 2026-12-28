@@ -56,8 +56,8 @@ static void testCalls(void) {
       "<IntegralCast>\n"
       "int (*)(): double <IntegralToFloating>\n"
       "int (*)(): double <FloatingCast>, int <IntegralCast>, int * <LValueToRValue>\n"
-      "int (*)(): float <IntegralToFloating>\n"
-      "int (*)(double): double <IntegralToFloating>\n"
+      "int (*)(float): float <IntegralToFloating>\n"
+      "int (*)(): double <IntegralToFloating>\n"
       "int (*)(): double <FloatingCast>, long\n"
       "int (*)(): double <IntegralToFloating>, int * <NullToPointer>, double <FloatingCast>\n";
   ParserFixture f;
@@ -109,6 +109,49 @@ static void testDeclaration(void) {
   TEST_PASS();
 }
 
+/// The type of the last declaration of a function, which has the types that calls pass, and whether
+/// the identifier list of its definition alone gives it its parameters.
+static void testPrototypeOrigin(void) {
+  static const struct {
+    const char *src;
+    const char *type;
+    bool unprototyped;
+  } kCases[] = {
+      {"int f(a, b) float a; char b; { return 1; }", "int (double, int)", true},
+      {"int f(a, b) float a; char b; { return 1; } int f(); int f();", "int (double, int)", true},
+      {"int f(float, char); int f(a, b) float a; char b; { return 1; }",
+       "int (float, char)",
+       false},
+      {"int f(int); int f(a) int a; { return 1; } int f();", "int (int)", false},
+      {"int f(int); int f(); int f(a) int a; { return 1; }", "int (int)", false},
+      {"int f(a) int a; { return 1; } int f(int); int f();", "int (int)", false},
+      {"int f(int *); int f(a) const int *a; { return 1; }", "int (const int *)", true},
+      {"void g(void) { int f(int); } int f(a) int a; { return 1; }", "int (int)", true},
+      {"int f(); int f(a) int a; { return 1; }", "int (int)", true},
+      {"int f() { return 1; } int f();", "int ()", false},
+      {"double cos();", "double (double)", false},
+      {"int f(int); int f();", "int (int)", false},
+  };
+  for (size_t i = 0; i < sizeof(kCases) / sizeof(kCases[0]); ++i) {
+    ParserFixture f;
+    ParserFixture_init(&f, "x86_64-linux-gnu", kCases[i].src);
+    Parser_setParseBodies(&f.parser, true);
+    ParserFixture_parse(&f);
+    TestSourceMgr_clearDiagnostics(&f.pp.tsm);
+    const Decl *fn = ParserFixture_lookup(&f, strstr(kCases[i].src, "cos") ? "cos" : "f");
+    StringBuffer type;
+    StringBuffer_init(&type);
+    QualType_print(fn->type, &type);
+    if (strcmp(type.data, kCases[i].type) != 0)
+      printf("  %s: %s\n", kCases[i].src, type.data);
+    TEST_ASSERT(strcmp(type.data, kCases[i].type) == 0, "the type of the declaration");
+    TEST_ASSERT(Decl_isUnprototyped(fn) == kCases[i].unprototyped, kCases[i].src);
+    StringBuffer_done(&type);
+    ParserFixture_done(&f);
+  }
+  TEST_PASS();
+}
+
 /// Parse a definition of 10,000 parameters, declared one by one, in time linear enough.
 ///
 /// \param what What the declarations are.
@@ -151,6 +194,7 @@ static void testMany(void) {
 int test_sema_knr_main(void) {
   testCalls();
   testDeclaration();
+  testPrototypeOrigin();
   testMany();
   return 0;
 }

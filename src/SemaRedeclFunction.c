@@ -210,7 +210,7 @@ void Sema_redeclareFunction(Sema *s, Decl *d, Decl *old, bool merge) {
   }
   if (!compatible && !FunctionType_isPrototyped(old->type) && Decl_hasIdentifierList(d)) {
     compatible = matchesBareType(s, d->type, old->type);
-  } else if (!compatible && !FunctionType_isPrototyped(d->type) && Decl_hasIdentifierList(old)) {
+  } else if (!compatible && !FunctionType_isPrototyped(d->type) && Decl_isUnprototyped(old)) {
     compatible = matchesBareType(s, old->type, d->type);
     if (compatible && merge)
       type = old->type;
@@ -221,8 +221,17 @@ void Sema_redeclareFunction(Sema *s, Decl *d, Decl *old, bool merge) {
     Sema_keepConflicting(s, d);
     return;
   }
-  if (!merge)
+  if (!merge) {
     type = d->type;
+  } else if (
+      !newProto && old->u.function.prototypeOrigin != PROTOTYPE_NONE &&
+      QualType_compatible(type, old->type)) {
+    // A definition with an identifier list keeps the prototype declared before it, and `()` after
+    // such a definition has none (C11 6.2.7p3): Clang has both the other way round. Where the
+    // definition differs from the prototype in qualifiers, which C11 does not allow, there is no
+    // composite type, and what the definition says counts alone, as in Clang.
+    d->u.function.prototypeOrigin = old->u.function.prototypeOrigin;
+  }
   Sema_mergeAttrs(s, d, old);
   Sema_linkRedeclaration(s, d, old, type);
 }

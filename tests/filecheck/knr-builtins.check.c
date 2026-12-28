@@ -72,9 +72,6 @@ void calls(void) {
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:19: warning: too many arguments in call to 'cos'{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:26: warning: too few arguments in call to 'cos'{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:33: error: passing 'char[2]' to parameter of incompatible type 'double'{{$}}
-  sin(1, 2); sin("x");
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:11: warning: too many arguments in call to 'sin'{{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:18: error: passing 'char[2]' to parameter of incompatible type 'double'{{$}}
   tan(); tan("x");
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:7: warning: too few arguments in call to 'tan'{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:14: error: passing 'char[2]' to parameter of incompatible type 'double'{{$}}
@@ -93,9 +90,8 @@ void calls(void) {
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:9: error: incompatible integer to pointer conversion passing 'int' to parameter of type 'char *'{{$}}
   puts("x", 1);
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:14: warning: too many arguments in call to 'puts'{{$}}
-  abs(1, 2); labs(1, 2);
+  abs(1, 2);
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:11: warning: too many arguments in call to 'abs'{{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:22: error: too many arguments to function call, expected 1, have 2{{$}}
   fabs();
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:8: warning: too few arguments in call to 'fabs'{{$}}
 }

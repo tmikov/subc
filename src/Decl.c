@@ -46,6 +46,9 @@ void Decl_setParams(
   assert(count <= UINT_MAX && "too many parameters");
   fn->u.function.paramCount = (unsigned)count;
   fn->u.function.hasPrototype = hasPrototype;
+  fn->u.function.prototypeOrigin = hasPrototype ? PROTOTYPE_WRITTEN
+      : count                                   ? PROTOTYPE_LISTED
+                                                : PROTOTYPE_NONE;
 }
 
 void Decl_setParamType(
