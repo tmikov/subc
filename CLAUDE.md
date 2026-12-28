@@ -103,8 +103,10 @@ python3 -B utils/sweep-system-headers.py --subc cmake-build-debug/src/subc --nat
 # (GCC, Clang on macOS) also checks the sizes, offsets and constants after its own reading of each
 # clean header, with its own macros (`__GNUC__`): the third list has the assertions known to fail
 # there, each with its cause, written by hand; another one fails, and so does one that fails nowhere
-# any more. A run of some of the headers
-# (`--glob`, `--scan`) needs `--partial`: its totals are neither judged nor written.
+# any more. The totals have how many assertions that check covered, and how many it left out, as
+# what they are about is not there: fewer, or more left out, fail; a line without the two numbers
+# is not judged on them. A run of some of the headers (`--glob`, `--scan`) needs `--partial`: its
+# totals are neither judged nor written.
 # `--keep DIR` keeps what was compiled for a header that fails; `-v` also names the members that
 # nothing can name, which are not checked.
 python3 -B utils/sweep-system-headers.py --subc cmake-build-debug/src/subc --native --cc gcc \
