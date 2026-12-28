@@ -248,7 +248,8 @@ Decl *Sema_actOnField(Sema *s, const DeclSpec *spec, Declarator *d, Expr *bitWid
     ds.alignAsDropped = true;
   }
   DeclAttrs attrs;
-  Sema_processDeclAttrs(s, DECL_FIELD, &ds, d, false, &type, &attrs);
+  unsigned on = Sema_attrOn(DECL_FIELD, type) | (bitWidth ? ATTR_ON_BIT_FIELD : 0);
+  Sema_processDeclAttrs(s, DECL_FIELD, &ds, d, on, &type, &attrs);
   if (!attrs.invalid)
     Sema_checkAlignasUnderalignment(s, &attrs, type);
   SMRange range = {ds.any ? ds.range.start : d->range.start, d->range.end};
@@ -345,7 +346,7 @@ void Sema_actOnMemberNoDeclarators(Sema *s, const DeclSpec *ds) {
       type = QualType_withQuals(record, QualType_quals(type));
     }
     DeclAttrs attrs;
-    Sema_processDeclAttrs(s, DECL_FIELD, ds, &d, false, &type, &attrs);
+    Sema_processDeclAttrs(s, DECL_FIELD, ds, &d, ATTR_ON_FIELD, &type, &attrs);
     Decl *decl = Decl_create(s->alloc, DECL_FIELD, NULL, d.nameRange, ds->range, type);
     Sema_applyDeclAttrs(s, decl, &attrs, &d);
     decl->packed = attrs.packed;

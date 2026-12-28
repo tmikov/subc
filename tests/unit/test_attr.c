@@ -65,6 +65,19 @@ static void testTable(void) {
   const AttrInfo *format = Attr_lookup(StringRef_fromCString("__format__"), x86);
   TEST_ASSERT(format && format->action == ATTR_DROP && format->kind == ATTR_OTHER, "format");
   TEST_ASSERT(
+      format->minArgs == 3 && format->maxArgs == 3 && (format->flags & ATTR_FLAG_IDENT) &&
+          Attr_subjects(format)->on == ATTR_ON_PROTOTYPED && !Attr_subjects(format)->isError,
+      "what format takes and is on");
+  const AttrInfo *cold = Attr_lookup(StringRef_fromCString("cold"), x86);
+  TEST_ASSERT(strcmp(Attr_subjects(cold)->text, "functions") == 0, "cold is for functions");
+  TEST_ASSERT(!Attr_subjects(packed)->text && !Attr_isStatementOnly(packed), "packed is not");
+  TEST_ASSERT(
+      Attr_isStatementOnly(Attr_lookup(StringRef_fromCString("fallthrough"), x86)) &&
+          !Attr_isStatementOnly(Attr_lookup(StringRef_fromCString("noinline"), x86)),
+      "fallthrough is for statements, noinline for functions too");
+  const AttrInfo *deprecated = Attr_lookup(StringRef_fromCString("deprecated"), x86);
+  TEST_ASSERT(deprecated->stringArgs == 3 && deprecated->maxArgs == 2, "two string literals");
+  TEST_ASSERT(
       (Attr_lookup(StringRef_fromCString("may_alias"), x86)->flags & ATTR_FLAG_TYPE) &&
           !(packed->flags & ATTR_FLAG_TYPE),
       "Clang takes may_alias as a type attribute, not packed");
@@ -79,7 +92,7 @@ static void testParse(void) {
   ParserFixture_init(
       &f,
       "x86_64-linux-gnu",
-      "__attribute__((packed, , aligned(8))) __attribute((__mode__(QI), foo(a b), "
+      "__attribute__((packed, , aligned(8))) __attribute((__mode__(QI), foo(a, 2), "
       "deprecated(\"m\" \"n\", \"r\"), format(printf, 1, 2), aligned)) int\n");
   AttrList list;
   AttrList_init(&list);
@@ -93,7 +106,7 @@ static void testParse(void) {
       ATTR_DEPRECATED,
       ATTR_OTHER,
       ATTR_ALIGNED};
-  const unsigned args[] = {0, 1, 1, 1, 2, 1, 0};
+  const unsigned args[] = {0, 1, 1, 2, 2, 3, 0};
   size_t n = 0;
   for (const Attr *a = list.first; a; a = a->next, ++n) {
     TEST_ASSERT(n < 7 && a->kind == kinds[n] && a->argCount == args[n], "kind and arguments");
@@ -101,10 +114,10 @@ static void testParse(void) {
   }
   TEST_ASSERT(n == 7, "seven attributes");
   const Attr *mode = list.first->next->next;
-  TEST_ASSERT(strcmp(mode->u.mode.ident->name->str.data, "QI") == 0, "the mode");
+  TEST_ASSERT(strcmp(mode->arg.ident->name->str.data, "QI") == 0, "the mode");
   const Attr *dep = mode->next->next;
-  TEST_ASSERT(StringRef_equals(dep->u.message, StringRef_fromCString("mn")), "joined message");
-  TEST_ASSERT(list.first->next->u.align.expr != NULL, "the operand of aligned");
+  TEST_ASSERT(StringRef_equals(dep->arg.string, StringRef_fromCString("mn")), "joined message");
+  TEST_ASSERT(list.first->next->arg.expr != NULL, "the operand of aligned");
   TEST_ASSERT(Parser_keyword(&f.parser) == KW_int, "the attributes end before int");
   ParserFixture_done(&f);
 
@@ -350,7 +363,7 @@ static void testFieldAttrs(void) {
   Parser_parseDeclaratorAttributes(&f.parser, &d);
   QualType type = TypeTable_builtin(&f.types, TY_INT);
   DeclAttrs out;
-  Sema_processDeclAttrs(&f.sema, DECL_FIELD, &ds, &d, false, &type, &out);
+  Sema_processDeclAttrs(&f.sema, DECL_FIELD, &ds, &d, ATTR_ON_FIELD, &type, &out);
   ParserFixture_expectDiags(
       &f,
       "warning 1:69 'noreturn' only applies to function types; type here is 'int' / "

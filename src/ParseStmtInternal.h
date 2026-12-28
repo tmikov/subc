@@ -45,17 +45,19 @@ typedef enum PendingStmtKind {
   PENDING_LABEL,
   /// A `case` with an error in it: the statement it would be on, which is there without it.
   PENDING_LOST_CASE,
+  /// Attributes: the statement they are on.
+  PENDING_ATTRIBUTED,
 } PendingStmtKind;
 
-/// A statement that waits for a statement in it. Two scopes are open for it, but for a label: its
-/// own, and that of the statement in it (C11 6.8.4p3, 6.8.5p5).
+/// A statement that waits for a statement in it. Two scopes are open for it, but for a label or
+/// attributes: its own, and that of the statement in it (C11 6.8.4p3, 6.8.5p5).
 typedef struct PendingStmt {
   /// What it waits for.
   PendingStmtKind kind;
   /// Whether it is nothing whatever comes: of the condition of a `for`, or of a `case` after it,
   /// nothing is left.
   bool isNothing;
-  /// Of a label, where it is.
+  /// Of a label or attributes, where it is.
   StmtPlace place;
   /// Its node. What is known of it already is there. NULL for PENDING_LOST_CASE, and for a `case`
   /// that is not supported yet: what is left of them is the statement they are on.
@@ -70,10 +72,10 @@ typedef struct PendingStmt {
 } PendingStmt;
 
 /// \param kind What a statement waits for.
-/// \return whether that is the statement a label is on.
-static inline bool PendingStmtKind_isLabel(PendingStmtKind kind) {
+/// \return whether that is the statement a label or attributes are on.
+static inline bool PendingStmtKind_isPrefix(PendingStmtKind kind) {
   return kind == PENDING_CASE || kind == PENDING_DEFAULT || kind == PENDING_LABEL ||
-      kind == PENDING_LOST_CASE;
+      kind == PENDING_LOST_CASE || kind == PENDING_ATTRIBUTED;
 }
 
 /// Make a loop what `break` and `continue` leave from here on: its condition, the last clause of a
@@ -235,7 +237,7 @@ void Parser_parseDefault(Parser *p, StmtPlace place);
 /// \param p The parser.
 /// \param place Where it is.
 /// \param leading The attributes before it, or NULL for none.
-void Parser_parseLabel(Parser *p, StmtPlace place, const AttrList *leading);
+void Parser_parseLabel(Parser *p, StmtPlace place, AttrList *leading);
 
 /// Parse a `goto` statement (C11 6.8.6.1), the current token being the `goto`. Anything but a name
 /// after it is `expected identifier`, and what follows is the next statement; a `*`, GNU's jump to
@@ -286,8 +288,10 @@ bool Parser_parseExtension(Parser *p, Stmt **stmt);
 
 /// Parse a statement that starts with GNU attributes, the current token. They are a label's before
 /// one. One of a block is a declaration, unless a keyword of a statement or a block follows, or
-/// Clang has the attributes for statements and what follows is no declaration. A part of another
-/// statement is none. Attributes on a statement are not supported yet, and it is skipped.
+/// Clang has the attributes for statements and what follows is no declaration: an identifier
+/// declared as anything but a type is then Clang's `expected identifier or '('`, as Clang has
+/// looked it up already. A declaration that is a part of another statement is reported as
+/// anywhere. Before an `asm`, the attributes are `an attribute list cannot appear here`.
 ///
 /// \param p The parser.
 /// \param place Where it is.

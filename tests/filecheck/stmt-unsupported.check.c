@@ -30,7 +30,7 @@ void a17(void) { __asm__ volatile ("nop" : "=r" (i) : "r" (j)); 1 = 2; }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:18: error: 'asm' is not supported yet{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:67: error: expression is not assignable{{$}}
 void a18(void) { __attribute__((unused)) ; 1 = 2; }
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:18: error: attributes on a statement are not supported yet{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:33: error: 'unused' attribute cannot be applied to a statement{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:46: error: expression is not assignable{{$}}
 void a19(void) { i = ({ int x; x; }); 1 = 2; }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:22: error: statement expressions are not supported yet{{$}}
@@ -63,7 +63,7 @@ void a29(void) { if (i) int x; 1 = 2; }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:25: error: expected expression{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:34: error: expression is not assignable{{$}}
 void a30(void) { if (i) __attribute__((unused)) j = 2; else 1 = 2; 3 = 4; }
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:25: error: attributes on a statement are not supported yet{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:49: error: expected identifier or '('{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:63: error: expression is not assignable{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:70: error: expression is not assignable{{$}}
 // CHECK-NEXT: {{^}}END{{$}}

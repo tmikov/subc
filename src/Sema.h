@@ -61,6 +61,8 @@ typedef struct FunctionState {
   bool hasStorageClass;
   /// The number of the body: the bodies of a compilation are numbered from 1.
   unsigned number;
+  /// The number of the calls in it so far that may run.
+  unsigned callCount;
   /// The context around the body, for its end.
   EvalContext around_;
 } FunctionState;

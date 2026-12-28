@@ -155,9 +155,10 @@ void Sema_processTagAttrsAt(
     DeclAttrs *out) {
   memset(out, 0, sizeof(*out));
   QualType type = tag;
+  unsigned on = Sema_attrOn(DECL_TAG, tag);
   for (const Attr *a = attrs->first; a; a = a->next) {
     if (a->kind == ATTR_TRANSPARENT_UNION && QualType_kind(tag) == TY_UNION) {
-      if (!Sema_checkNoAttrArguments(s, a))
+      if (!Sema_checkAttr(s, a, on))
         continue;
       // After the keyword of a definition, Clang checks it once the union is complete (see
       // Sema_recheckTransparentUnion()).
@@ -168,7 +169,7 @@ void Sema_processTagAttrsAt(
       continue;
     }
     unsigned value;
-    Sema_actOnAttr(s, DECL_TAG, NULL, false, a, &type, out, &value);
+    Sema_actOnAttr(s, DECL_TAG, on, NULL, a, &type, out, &value);
     if (value)
       out->alignedAttr = TypeTable_typeAligned(s->types, out->alignedAttr, value);
   }
@@ -201,10 +202,11 @@ unsigned DeclAttrs_tagBits(const DeclAttrs *a) {
 /// \param first The tag's first declaration.
 static void attrsAfterDefinition(Sema *s, const AttrList *attrs, QualType type, const Decl *first) {
   bool isEnum = QualType_kind(type) == TY_ENUM;
+  unsigned on = Sema_attrOn(DECL_TAG, type);
   for (const Attr *a = attrs->first; a; a = a->next) {
     unsigned bits;
     if (a->kind == ATTR_TRANSPARENT_UNION && QualType_kind(type) == TY_UNION) {
-      if (Sema_checkNoAttrArguments(s, a))
+      if (Sema_checkAttr(s, a, on))
         Sema_warnIgnoredAttr(s, a, kNotUnionDefinition);
       continue;
     }
@@ -216,7 +218,7 @@ static void attrsAfterDefinition(Sema *s, const AttrList *attrs, QualType type, 
       memset(&one, 0, sizeof(one));
       QualType t = type;
       unsigned value;
-      Sema_actOnAttr(s, DECL_TAG, NULL, false, a, &t, &one, &value);
+      Sema_actOnAttr(s, DECL_TAG, on, NULL, a, &t, &one, &value);
       if (value)
         one.alignedAttr = value;
       bits = DeclAttrs_tagBits(&one);

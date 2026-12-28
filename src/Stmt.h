@@ -180,8 +180,10 @@ typedef struct Stmt {
     } ret;
     /// STMT_ATTRIBUTED.
     struct {
-      /// The attributes.
-      const struct Attr *attrs;
+      /// The attributes, those of attrs.def.
+      struct Attr *attrs;
+      /// How many calls the function had before the statement (FunctionState::callCount).
+      unsigned callsBefore;
       /// The statement they are on.
       struct Stmt *body;
     } attributed;

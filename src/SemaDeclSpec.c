@@ -391,9 +391,9 @@ void Sema_declSpecAlignAs(
   a->loc = range.start;
   a->argCount = 1;
   a->beforeTypeSpec = !DeclSpec_hasTypeSpecifier(ds);
-  a->u.align.expr = expr;
-  a->u.align.isType = isType;
-  a->u.align.typeAlign = typeAlign;
+  a->arg.expr = expr;
+  a->isType = isType;
+  a->typeAlign = typeAlign;
   AttrList_append(&ds->attrs, a);
 }
 

@@ -99,17 +99,18 @@ static const char *kindWord(const Stmt *stmt) {
   case STMT_GOTO:
     return "goto";
   case STMT_ATTRIBUTED:
-    break;
+    return "attributed";
   }
-  assert(false && "the parser makes no such statement");
+  assert(false && "unknown statement kind");
   return "";
 }
 
 /// \param stmt A statement.
-/// \return the levels of indentation it adds for what is in it: none if it is a label, of which any
-///   number may be on one statement.
+/// \return the levels of indentation it adds for what is in it: none if it is a label or
+///   attributes, of which any number may be on one statement.
 static unsigned addedDepth(const Stmt *stmt) {
-  return stmt->kind != STMT_CASE && stmt->kind != STMT_DEFAULT && stmt->kind != STMT_LABEL;
+  return stmt->kind != STMT_CASE && stmt->kind != STMT_DEFAULT && stmt->kind != STMT_LABEL &&
+      stmt->kind != STMT_ATTRIBUTED;
 }
 
 /// Write what belongs before a statement that is a part of another one.
@@ -192,6 +193,10 @@ static void stmtLine(Dump *d, const Stmt *stmt, const Stmt *parent, unsigned dep
   case STMT_BREAK:
   case STMT_CONTINUE:
     appendTarget(d, stmt->u.jump.target);
+    break;
+  case STMT_ATTRIBUTED:
+    for (const Attr *a = stmt->u.attributed.attrs; a; a = a->next)
+      StringBuffer_appendSprintf(d->out_, " %s", a->info->name);
     break;
   default:
     break;

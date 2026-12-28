@@ -2,18 +2,37 @@
 #define SEMAATTRINTERNAL_H
 
 /// \file SemaAttrInternal.h
-/// What the files of the attributes share: SemaAttr.c (the attributes of declarations) and
-/// SemaAttrTag.c (those of structures, unions and enumerations, and `transparent_union`). Not part
-/// of sema's interface; named `Sema_*` as it is (see Sema.h).
+/// What the files of the attributes share: SemaAttr.c (the attributes of declarations),
+/// SemaAttrTag.c (those of structures, unions and enumerations, and `transparent_union`),
+/// SemaAttrStmt.c (those of statements) and SemaAttrCheck.c (what any of them can be on, and the
+/// number of their arguments). Not part of sema's interface; named `Sema_*` as it is (see
+/// Sema.h).
 
 #include "SemaAttr.h"
 
-/// Report `'x' attribute takes no arguments` if \p a has any.
+/// Check an attribute of a declaration as Clang does before what is particular to it, in its order:
+/// - an unknown one is `unknown attribute 'x' ignored`, one of another language (ATTR_IGNORE)
+///   `'x' attribute ignored`;
+/// - one that is only for statements is the error `'x' attribute cannot be applied to a
+///   declaration`;
+/// - one that cannot be on the declaration (see AttrSubjects) is `'x' attribute only applies to
+///   ...`, an error or a warning;
+/// - the number of its arguments (see Sema_checkAttrArgCount()).
 ///
 /// \param s The state.
-/// \param a The attribute.
-/// \return whether it has none.
-bool Sema_checkNoAttrArguments(Sema *s, const Attr *a);
+/// \param a The attribute, with a name.
+/// \param on What the declaration is (see Sema_attrOn()).
+/// \return whether the attribute stays.
+bool Sema_checkAttr(Sema *s, const Attr *a, unsigned on);
+
+/// Check the number of arguments of an attribute, with the errors of Clang: `'x' attribute takes
+/// no arguments`, `takes one argument`, `requires exactly N arguments`, `takes at least N
+/// arguments`, `takes no more than N arguments`.
+///
+/// \param s The state.
+/// \param a The attribute, one of the table.
+/// \return whether it is right, or not known (see ATTR_FLAG_SKIP_ARGS).
+bool Sema_checkAttrArgCount(Sema *s, const Attr *a);
 
 /// Report an attribute without effect where it is written: \p format at it, with its name for
 /// the first `%s`.
@@ -27,8 +46,8 @@ void Sema_warnIgnoredAttr(Sema *s, const Attr *a, const char *format);
 ///
 /// \param s The state.
 /// \param kind The kind of the declaration.
+/// \param on What it is (see Sema_attrOn()).
 /// \param ds Its specifiers.
-/// \param isInline Whether `inline` is written on it.
 /// \param a The attribute.
 /// \param type The type of the declaration, replaced by `mode`.
 /// \param out What the attributes give.
@@ -37,8 +56,8 @@ void Sema_warnIgnoredAttr(Sema *s, const Attr *a, const char *format);
 bool Sema_actOnAttr(
     Sema *s,
     DeclKind kind,
+    unsigned on,
     const DeclSpec *ds,
-    bool isInline,
     const Attr *a,
     QualType *type,
     DeclAttrs *out,

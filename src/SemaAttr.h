@@ -59,41 +59,40 @@ typedef struct DeclAttrs {
   size_t keptCount;
 } DeclAttrs;
 
+/// \param kind The kind of a declaration.
+/// \param type Its type; for a typedef, the type it stands for.
+/// \return what it is for its attributes (ATTR_ON_* bits), but for what its type does not say: the
+///   storage duration of an object, `inline` and whether a member is a bit-field.
+unsigned Sema_attrOn(DeclKind kind, QualType type);
+
 /// Take the attributes of one declaration, as Clang's ProcessDeclAttributes() does, in its
 /// order: those of the specifiers (`_Alignas` among them) as written, those among the
 /// derivations, then those after the declarator (each `__attribute__` list in turn, the last
-/// one first); `noreturn`, a type attribute in Clang, before all the others. Each is checked for
-/// the declaration that has it, as Clang checks it, and one with an error has no effect:
-/// - an unknown attribute is `unknown attribute 'x' ignored`; one of ATTR_IGNORE `'x' attribute
-///   ignored`; one of ATTR_REJECT (reported by the parser) makes the declaration invalid; one
-///   subc drops is kept on a function or an object if Clang keeps it there
-///   (ATTR_FLAG_KEPT_FUNCTION, ATTR_FLAG_KEPT_OBJECT);
+/// one first); those of function types, type attributes in Clang, before all the others. Each is
+/// checked for the declaration that has it, as Clang checks it, and one with an error has no
+/// effect:
+/// - an attribute that cannot be on the declaration, or with the wrong number of arguments, is
+///   reported as Clang reports it (see attrs.def and Sema_checkAttr()); one of ATTR_REJECT
+///   (reported by the parser) makes the declaration invalid; one subc drops is kept on a function
+///   or an object if Clang keeps it there (ATTR_FLAG_KEPT_FUNCTION, ATTR_FLAG_KEPT_OBJECT);
 /// - `_Alignas`, unless the declaration cannot have it (DeclSpec::alignAsDropped): its operand
 ///   (see Sema_checkAlignment());
-/// - `aligned`: at most one argument (`'aligned' attribute takes no more than 1 argument`),
-///   which must be an integer constant (a string literal is `'aligned' attribute requires
-///   integer constant` at it), see Sema_checkAlignment(); without one, the target's default; one
-///   whose value is not known because of an error, on a typedef of a type that is known, is
-///   `requested alignment is dependent but declaration is not dependent`;
-/// - `packed`, `unused`, `may_alias`, `noreturn`, `gnu_inline`, `overloadable`,
-///   `transparent_union` take no argument (`'x' attribute takes no arguments`), `deprecated` at
-///   most two (`... takes no more than 2 arguments`), `mode` one identifier (`'mode' attribute
-///   takes one argument`, `'mode' attribute requires an identifier`);
+/// - `aligned`: its operand must be an integer constant, see Sema_checkAlignment(); without one,
+///   the target's default; one whose value is not known because of an error, on a typedef of a
+///   type that is known, is `requested alignment is dependent but declaration is not dependent`;
 /// - `packed` is `'packed' attribute ignored` but on a member;
-/// - `ms_struct` is `'ms_struct' attribute only applies to structs, unions, and classes`;
-/// - `noreturn` on what is neither a function nor of a function type under pointers and arrays
-///   is `'noreturn' only applies to function types; type here is 'T'`;
-/// - `gnu_inline` on what is not a function is `'gnu_inline' attribute only applies to
-///   functions`, on a function not declared `inline` `'gnu_inline' attribute requires function
-///   to be marked 'inline', attribute ignored`; `overloadable` on what is not a function the
-///   error `'overloadable' attribute only applies to functions`;
+/// - `noreturn` and the calling conventions on what has no function type under pointers and arrays
+///   are `'noreturn' only applies to function types; type here is 'T'`; a calling convention the
+///   target does not have is `'fastcall' calling convention is not supported for this target`;
+/// - `gnu_inline` on a function not declared `inline` is `'gnu_inline' attribute requires function
+///   to be marked 'inline', attribute ignored`;
 /// - `transparent_union` on what is not a typedef of a union is `'transparent_union' attribute
 ///   only applies to unions`; on a typedef of a union not defined `transparent_union attribute can
 ///   only be applied to a union definition; attribute ignored`; a union defined is checked (see
 ///   Sema_checkTransparentUnion()) and becomes transparent (see RecordType_setTransparentUnion());
-/// - `mode` on a function is `'mode' attribute only applies to variables, enums, typedefs, and
-///   non-static data members`; an integer mode (`QI`, `HI`, `SI`, `DI`, `TI`, `word`, `byte`,
-///   `pointer`, `unwind_word`, spelled with or without `__`) gives the integer type of its width
+/// - `mode` must have an identifier (`'mode' attribute requires an identifier`); an integer mode
+///   (`QI`, `HI`, `SI`, `DI`, `TI`, `word`, `byte`, `pointer`, `unwind_word`, spelled with or
+///   without `__`) gives the integer type of its width
 ///   (of its signedness for an integer type, else unsigned), after Clang's `type of machine mode
 ///   does not match type of base type` for a floating or `void` type and `mode attribute only
 ///   supported for integer and floating-point types` for any other non-integer type; a mode
@@ -106,7 +105,7 @@ typedef struct DeclAttrs {
 ///   or DECL_FIELD (a member: `packed` applies, DeclAttrs::packed).
 /// \param ds Its specifiers, as the checks of its kind left them (must not be NULL).
 /// \param d Its declarator (must not be NULL).
-/// \param isInline Whether `inline` is written on it.
+/// \param on What the declaration is (see Sema_attrOn()).
 /// \param type Its type (for a typedef, the type it stands for), replaced by the one `mode`
 ///   gives (must not be NULL).
 /// \param out Receives what the attributes give (must not be NULL).
@@ -115,7 +114,7 @@ void Sema_processDeclAttrs(
     DeclKind kind,
     const DeclSpec *ds,
     const Declarator *d,
-    bool isInline,
+    unsigned on,
     QualType *type,
     DeclAttrs *out);
 

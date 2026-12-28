@@ -451,7 +451,8 @@ finishMisplacedBrackets(Parser *p, const Declarator *d, size_t start, size_t mid
 /// \param d The declarator.
 static void parseDirectDeclarator(Parser *p, Declarator *d) {
   const CToken *tok = Parser_tok(p);
-  if (tok->kind == TOK_IDENT && d->context != DECLARATOR_TYPE_NAME) {
+  if (tok->kind == TOK_IDENT && d->context != DECLARATOR_TYPE_NAME &&
+      tok->range.start != p->notName_) {
     d->ident = tok->u.ident;
     d->nameRange = Parser_consume(p);
   } else if (tok->kind == TOK_IDENT && d->grouped) {

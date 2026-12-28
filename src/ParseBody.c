@@ -6,7 +6,7 @@
 /// parses the beginning of a statement (`if (a)`), makes its node, and leaves on a stack of the
 /// parser's own that it waits for a statement; the next one goes there, which may complete the one
 /// that waited, and so on outwards. An `else` or the `while` of a `do` is looked for when the
-/// statement before it is complete. A label waits so for the statement it is on.
+/// statement before it is complete. A label or attributes wait so for the statement they are on.
 ///
 /// What an error leaves of a statement is the statement, marked (Stmt::hasError), or nothing, as in
 /// Clang. In the place of a statement, nothing completes the one that waits as a statement does: a
@@ -89,17 +89,23 @@ static Stmt *lostStmt(Parser *p, SMLoc loc) {
   return s;
 }
 
-/// Give the innermost label that waits the statement it is on.
+/// Give the innermost label or attributes that wait the statement they are on.
 ///
 /// \param p The parser.
 /// \param stmt The statement, or NULL for nothing; receives the label with it, or the statement
-///   alone, marked, if nothing is left of the label.
-static void completeLabel(Parser *p, Stmt **stmt) {
+///   alone, marked, if nothing is left of the label; or the statement with its attributes, or alone
+///   if it keeps none.
+static void completePrefix(Parser *p, Stmt **stmt) {
   PendingStmt top = *(PendingStmt *)ParserStack_top(&p->pendingStmts_, sizeof(PendingStmt));
   ParserStack_truncate(&p->pendingStmts_, pendingCount(p) - 1, sizeof(PendingStmt));
   Parser_restoreDepths(p, top.start);
   Stmt *s = top.node;
   Stmt *part = *stmt;
+  if (top.kind == PENDING_ATTRIBUTED) {
+    if (part)
+      *stmt = Sema_actOnAttributed(p->sema_, s, part);
+    return;
+  }
   if (top.kind != PENDING_LOST_CASE) {
     if (part && part->kind == STMT_DECL) {
       SourceMgr_reportWarning(
@@ -138,8 +144,8 @@ static void completeLabel(Parser *p, Stmt **stmt) {
 /// \return false if it goes on waiting.
 static bool completeInnermost(Parser *p, Stmt **stmt) {
   PendingStmt *top = ParserStack_top(&p->pendingStmts_, sizeof(PendingStmt));
-  if (PendingStmtKind_isLabel(top->kind)) {
-    completeLabel(p, stmt);
+  if (PendingStmtKind_isPrefix(top->kind)) {
+    completePrefix(p, stmt);
     return true;
   }
   Sema_popScope(p->sema_);
@@ -181,6 +187,7 @@ static bool completeInnermost(Parser *p, Stmt **stmt) {
   case PENDING_DEFAULT:
   case PENDING_LABEL:
   case PENDING_LOST_CASE:
+  case PENDING_ATTRIBUTED:
     break;
   }
   PendingStmtKind kind = top->kind;
@@ -221,8 +228,8 @@ static bool parseInBlock(Parser *p, StmtPlace place, Stmt **stmt) {
   PendingStmt *top = ParserStack_top(&p->pendingStmts_, sizeof(PendingStmt));
   if (pendingCount(p) != pending)
     top->start = start;
-  if (Parser_kind(p) != TOK_RBRACE || !PendingStmtKind_isLabel(top->kind) ||
-      top->kind == PENDING_LOST_CASE)
+  if (Parser_kind(p) != TOK_RBRACE || !PendingStmtKind_isPrefix(top->kind) ||
+      top->kind == PENDING_LOST_CASE || top->kind == PENDING_ATTRIBUTED)
     return false;
   SourceMgr_reportWarning(
       p->sm_,
@@ -240,7 +247,7 @@ static StmtPlace currentPlace(Parser *p, size_t base) {
   if (pendingCount(p) == base)
     return STMT_PLACE_ITEM;
   const PendingStmt *top = ParserStack_top(&p->pendingStmts_, sizeof(PendingStmt));
-  if (!PendingStmtKind_isLabel(top->kind))
+  if (!PendingStmtKind_isPrefix(top->kind))
     return STMT_PLACE_PART;
   return top->place == STMT_PLACE_ITEM ? STMT_PLACE_LABELED : top->place;
 }

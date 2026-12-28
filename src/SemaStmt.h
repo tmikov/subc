@@ -2,8 +2,8 @@
 #define SEMASTMT_H
 
 /// \file SemaStmt.h
-/// The statements of sema (SemaStmt.c, SemaSwitch.c, SemaLabel.c) and the bodies they are in
-/// (SemaFunction.c).
+/// The statements of sema (SemaStmt.c, SemaSwitch.c, SemaLabel.c, SemaAttrStmt.c) and the bodies
+/// they are in (SemaFunction.c).
 ///
 /// The parser makes the nodes of the statements that others are in, since they have their address
 /// before what is in them is parsed (see Stmt.h), and hands sema the expressions: each full
@@ -309,5 +309,32 @@ Stmt *Sema_actOnGoto(Sema *s, SMRange range, Decl *label);
 /// \param s The state, at the end of a function body (must not be NULL).
 /// \return false after an error.
 bool Sema_finishLabels(Sema *s);
+
+// ---------------------------------------------------------------------------------------------
+// Attributes (SemaAttrStmt.c)
+
+/// Take the attributes of a statement once it is parsed, each as Clang's ProcessStmtAttribute()
+/// does:
+/// - an unknown one is `unknown attribute 'x' ignored`, one of another language `'x' attribute
+///   ignored`; one that is for declarations is the error `'x' attribute cannot be applied to a
+///   statement`; one that is for other statements `'x' attribute only applies to ...`; the number
+///   of its arguments is checked (see Sema_checkAttrArgCount());
+/// - `fallthrough` on a `case` or a `default` is `'fallthrough' attribute is only allowed on empty
+///   statements` with the note `did you forget ';'?`; it is not checked here that a label of a
+///   `switch` follows;
+/// - `noinline` and `always_inline` are `attribute is ignored on this statement as it only applies
+///   to functions; use '[[clang::noinline]]' on statements`;
+/// - `nomerge` on a statement without a call is `'nomerge' attribute is ignored because there
+///   exists no call expression inside the statement`;
+/// - `opencl_unroll_hint` takes a positive integer constant;
+/// - `musttail` on a `return` is subc's error `'musttail' attribute is not supported yet`: the
+///   call must become a jump.
+///
+/// \param s The state, in a function body (must not be NULL).
+/// \param stmt The attributes, a statement of kind STMT_ATTRIBUTED without its statement (must not
+///   be NULL).
+/// \param body The statement they are on (must not be NULL).
+/// \return \p stmt, with the statement and the attributes that stay; or \p body if none does.
+Stmt *Sema_actOnAttributed(Sema *s, Stmt *stmt, Stmt *body);
 
 #endif // SEMASTMT_H

@@ -34,7 +34,7 @@ static void takeAttrs(Sema *s, Decl *label, const AttrList *attrs) {
   memset(&d, 0, sizeof(d));
   QualType type = label->type;
   DeclAttrs taken;
-  Sema_processDeclAttrs(s, DECL_LABEL, &ds, &d, false, &type, &taken);
+  Sema_processDeclAttrs(s, DECL_LABEL, &ds, &d, 0, &type, &taken);
   Sema_applyDeclAttrs(s, label, &taken, &d);
 }
 

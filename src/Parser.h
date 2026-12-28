@@ -156,6 +156,9 @@ typedef struct Parser {
   /// ParserBracket[]: the brackets open in an expression being skipped as not supported yet,
   /// innermost last (ParseExpr.c).
   GrowableBuffer skipBrackets_;
+  /// An identifier after attributes in a block that is declared, and no type: as in Clang, it is
+  /// no declarator's name. NULL if there is none.
+  SMLoc notName_;
   /// Expr *[]: the arguments of the calls and the expressions in the parentheses after a cast
   /// being parsed, the innermost last (ParsePostfix.c).
   GrowableBuffer callArgs_;

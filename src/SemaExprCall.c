@@ -419,6 +419,8 @@ static Expr *checkedCall(
       return NULL;
   }
   SMRange range = {callee->range.start, rparen.end};
+  if (s->function && Sema_isUse(s))
+    ++s->function->callCount;
   Expr *e = Expr_create(s->cur, EXPR_CALL, ret, range, callee->range.start);
   e->u.call.callee = callee;
   e->u.call.argCount = count;

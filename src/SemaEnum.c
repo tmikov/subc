@@ -237,7 +237,7 @@ void Sema_actOnEnumerator(Sema *s, Ident *id, SMRange range, Expr *value, const 
     }
     QualType t = type;
     DeclAttrs da;
-    Sema_processDeclAttrs(s, DECL_ENUM_CONST, &ds, &dc, false, &t, &da);
+    Sema_processDeclAttrs(s, DECL_ENUM_CONST, &ds, &dc, 0, &t, &da);
     Sema_applyDeclAttrs(s, d, &da, &dc);
   }
   GrowableBuffer_append(&s->tags_.enumConsts_, &d, sizeof(d));

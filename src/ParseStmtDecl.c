@@ -4,8 +4,6 @@
 
 #include "ParseStmtInternal.h"
 
-#include <string.h>
-
 Stmt *Parser_declStmt(Parser *p, SMRange range, const DeclGroup *group, unsigned errors) {
   if (!group->count)
     return NULL;
@@ -60,13 +58,8 @@ COMPILER_NEVER_INLINE bool Parser_parseExtension(Parser *p, Stmt **stmt) {
 /// \param attrs Attributes.
 /// \return whether there are some, and Clang has each for statements.
 static bool areStmtAttrs(const AttrList *attrs) {
-  static const char *const kNames[] = {
-      "always_inline", "fallthrough", "musttail", "noinline", "nomerge", "suppress"};
   for (const Attr *a = attrs->first; a; a = a->next) {
-    bool found = false;
-    for (size_t i = 0; i < sizeof(kNames) / sizeof(kNames[0]) && !found; ++i)
-      found = a->info && !strcmp(a->info->name, kNames[i]);
-    if (!found)
+    if (!a->info || !(Attr_subjects(a->info)->on & ATTR_ON_STATEMENTS))
       return false;
   }
   return attrs->first != NULL;
@@ -115,18 +108,26 @@ COMPILER_NEVER_INLINE bool Parser_parseAttributed(Parser *p, StmtPlace place, St
   }
   if (!isAttributedStatement(p)) {
     bool declares = Parser_isDeclarationSpecifier(p, Parser_tok(p));
-    if (place != STMT_PLACE_PART && (declares || !areStmtAttrs(&attrs))) {
+    // A declaration is not a statement: this reports it.
+    if (declares && place == STMT_PLACE_PART)
+      return Parser_parseExprStatement(p, place, stmt);
+    if (declares || !areStmtAttrs(&attrs)) {
+      if (Parser_kind(p) == TOK_IDENT && Scope_lookup(Parser_tok(p)->u.ident, NS_ORDINARY))
+        p->notName_ = Parser_tokLoc(p);
       *stmt = Parser_parseBlockDeclaration(p, range.start, &attrs, range);
+      p->notName_ = NULL;
       return true;
     }
-    // A declaration is not a statement: this reports it.
-    if (declares)
-      return Parser_parseExprStatement(p, place, stmt);
   }
-  SourceMgr_reportError(p->sm_, range.start, "attributes on a statement are not supported yet");
-  Parser_skipStatement(p, true);
-  *stmt = NULL;
-  return true;
+  if (Parser_keyword(p) == KW___asm__) {
+    SourceMgr_reportError(p->sm_, range.start, "an attribute list cannot appear here");
+    return Parser_parseStatement(p, place, stmt);
+  }
+  Stmt *s = Stmt_create(p->sema_->cur, STMT_ATTRIBUTED, range);
+  s->u.attributed.attrs = attrs.first;
+  s->u.attributed.callsBefore = p->sema_->function->callCount;
+  Parser_pushLabel(p, PENDING_ATTRIBUTED, place, s, NULL);
+  return false;
 }
 
 COMPILER_NEVER_INLINE void Parser_correctFirstName(Parser *p, StmtPlace place) {

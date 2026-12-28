@@ -94,7 +94,7 @@ COMPILER_NEVER_INLINE void Parser_parseDefault(Parser *p, StmtPlace place) {
   Parser_pushLabel(p, PENDING_DEFAULT, place, s, NULL);
 }
 
-COMPILER_NEVER_INLINE void Parser_parseLabel(Parser *p, StmtPlace place, const AttrList *leading) {
+COMPILER_NEVER_INLINE void Parser_parseLabel(Parser *p, StmtPlace place, AttrList *leading) {
   Ident *id = Parser_tok(p)->u.ident;
   SMRange range = Parser_consume(p);
   Stmt *s = Stmt_create(p->sema_->cur, STMT_LABEL, range);
@@ -102,10 +102,11 @@ COMPILER_NEVER_INLINE void Parser_parseLabel(Parser *p, StmtPlace place, const A
   Parser_consume(p);
   AttrList attrs;
   AttrList_init(&attrs);
-  if (leading)
-    attrs = *leading;
   if (Parser_keyword(p) == KW___attribute__)
     Parser_parseAttributes(p, &attrs, 0);
+  // As in Clang, those before the label come last.
+  if (leading)
+    AttrList_appendList(&attrs, leading);
   s->range.end = p->prevEnd_;
   AttrList *kept = NULL;
   if (attrs.first) {

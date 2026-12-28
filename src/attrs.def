@@ -1,0 +1,719 @@
+/// \file attrs.def
+/// The GNU attributes Clang 18 knows on subc's targets, for Attr.c: what each can be on, how many
+/// arguments it takes and of what kind, and what subc does with it (see Attr.h).
+///
+/// Extracted from Clang 18's `clang/include/clang/Basic/Attr.td` (llvmorg-18.1.3, sha256
+/// fa238313b86eb1211bd0d9661a14822d03bb0f11a65fb4c996db345cdb6ddb7b), as `llvm-tblgen --dump-json`
+/// writes it: every spelling `GNU<"x">`, `GCC<"x">` and `Clang<"x">` of an attribute, those
+/// restricted by `TargetSpecificAttr` to a target that is none of subc's left out. Each entry was
+/// compared with Clang 18 on the four targets: every attribute with ten shapes of arguments on
+/// each kind of declaration, tag, label and statement.
+///
+/// ATTR_SUBJECTS(id, on, isError, text): the `Subjects` of some attributes. \c on is the
+/// ATTR_ON_* bits of the declarations and statements one can be on, \c isError whether it is an
+/// error elsewhere rather than a warning, \c text what it `only applies to`.
+///
+/// ATTR(name, kind, action, flags, subjects, min, max, strings): an attribute, sorted by name
+/// (bytewise). \c kind and \c action are an AttrKind and an AttrAction without their prefixes,
+/// subc's choices but for IGNORE: an attribute restricted by `LangOpts` to another language, for
+/// which Clang 18 says `'x' attribute ignored`. \c flags are bits of ATTR_FLAG_* written F_*:
+/// - F_GCC is a `GCC<>` spelling (Clang's isKnownToGCC());
+/// - F_TYPE was measured: `sizeof(int __attribute__((x)))` has no `'x' attribute ignored when
+///   parsing type`;
+/// - F_CALL_X86_64 and F_CALL_AARCH64 were measured: a function with the calling convention has no
+///   `'x' calling convention is not supported for this target`;
+/// - F_KEPT_FUNCTION and F_KEPT_OBJECT were measured: a redeclaration with the attribute after a
+///   definition is `attribute declaration must precede definition`.
+/// \c subjects is the \c id of an ATTR_SUBJECTS, or ANYTHING for an attribute that has none, which
+/// can be on every declaration and no statement. \c min and \c max are the numbers of arguments
+/// it takes, MANY for no limit; 0 and MANY too for a few attributes of other languages and targets
+/// that Clang takes with a type and checks in a way of its own. \c strings has bit N set if
+/// argument N is a string literal, ALL for all of them.
+
+#ifndef ATTR_SUBJECTS
+#define ATTR_SUBJECTS(id, on, isError, text)
+#endif
+#ifndef ATTR
+#define ATTR(name, kind, action, flags, subjects, min, max, strings)
+#endif
+
+ATTR_SUBJECTS(FUNCTIONS_ERROR, ATTR_ON_FUNCTION, true, "functions")
+ATTR_SUBJECTS(
+    STRUCTS_VARIABLES_FUNCTIONS_ERROR,
+    ATTR_ON_FUNCTION | ATTR_ON_VAR | ATTR_ON_STRUCT,
+    true,
+    "structs, variables, functions, and namespaces")
+ATTR_SUBJECTS(FUNCTIONS, ATTR_ON_FUNCTION, false, "functions")
+ATTR_SUBJECTS(
+    FUNCTIONS_TYPEDEFS_PARAMETERS,
+    ATTR_ON_FUNCTION | ATTR_ON_PARAM | ATTR_ON_TYPEDEF,
+    false,
+    "functions, typedefs, and parameters")
+ATTR_SUBJECTS(
+    MEMBERS_GLOBAL_VARIABLES,
+    ATTR_ON_STATIC | ATTR_ON_FIELD,
+    false,
+    "non-static data members and global variables")
+ATTR_SUBJECTS(
+    FUNCTIONS_GLOBAL_VARIABLES_ERROR,
+    ATTR_ON_FUNCTION | ATTR_ON_STATIC | ATTR_ON_THREAD,
+    true,
+    "functions and global variables")
+ATTR_SUBJECTS(VARIABLES_TYPEDEFS, ATTR_ON_VAR | ATTR_ON_TYPEDEF, false, "variables and typedefs")
+ATTR_SUBJECTS(KNOWN_FUNCTIONS, ATTR_ON_PROTOTYPED, false, "non-K&R-style functions")
+ATTR_SUBJECTS(VARIABLES, ATTR_ON_VAR, false, "variables")
+ATTR_SUBJECTS(
+    FUNCTIONS_STATEMENTS,
+    ATTR_ON_FUNCTION | ATTR_ON_STMT,
+    false,
+    "functions and statements")
+ATTR_SUBJECTS(KERNEL_FUNCTIONS_ERROR, ATTR_ON_FUNCTION, true, "kernel functions")
+ATTR_SUBJECTS(KNOWN_FUNCTIONS_ERROR, ATTR_ON_PROTOTYPED, true, "non-K&R-style functions")
+ATTR_SUBJECTS(INLINE_FUNCTIONS, ATTR_ON_INLINE, false, "inline functions")
+ATTR_SUBJECTS(FUNCTIONS_OBJC_METHODS, ATTR_ON_FUNCTION, false, "functions and Objective-C methods")
+ATTR_SUBJECTS(OBJC_METHODS_FUNCTIONS, ATTR_ON_FUNCTION, false, "Objective-C methods and functions")
+ATTR_SUBJECTS(TYPEDEFS_ERROR, ATTR_ON_TYPEDEF, true, "typedefs")
+ATTR_SUBJECTS(
+    BTF_DECL_TAG,
+    ATTR_ON_FUNCTION | ATTR_ON_VAR | ATTR_ON_FIELD | ATTR_ON_TYPEDEF | ATTR_ON_RECORD,
+    true,
+    "variables, functions, structs, unions, classes, non-static data members, and typedefs")
+ATTR_SUBJECTS(MEMBER_FUNCTIONS, 0, false, "functions")
+ATTR_SUBJECTS(
+    RECORDS_TYPEDEFS_ERROR,
+    ATTR_ON_TYPEDEF | ATTR_ON_RECORD,
+    true,
+    "structs, unions, classes, and typedefs")
+ATTR_SUBJECTS(
+    PARAMETERS_OBJC_METHODS_FUNCTIONS_ERROR,
+    ATTR_ON_FUNCTION | ATTR_ON_PARAM,
+    true,
+    "parameters, Objective-C methods, and functions")
+ATTR_SUBJECTS(PARAMETERS, ATTR_ON_PARAM, false, "parameters")
+ATTR_SUBJECTS(LOCAL_VARIABLES, ATTR_ON_AUTOMATIC, false, "local variables")
+ATTR_SUBJECTS(CLASSES, 0, false, "classes")
+ATTR_SUBJECTS(MEMBERS, ATTR_ON_FIELD, false, "non-static data members")
+ATTR_SUBJECTS(
+    FUNCTIONS_OBJC_METHODS_PROPERTIES,
+    ATTR_ON_FUNCTION,
+    false,
+    "functions, Objective-C methods, and Objective-C properties")
+ATTR_SUBJECTS(
+    FUNCTIONS_OBJC_METHODS_GLOBALS,
+    ATTR_ON_FUNCTION | ATTR_ON_STATIC | ATTR_ON_THREAD,
+    false,
+    "functions, Objective-C methods, and global variables")
+ATTR_SUBJECTS(RECORDS, ATTR_ON_RECORD, false, "structs, unions, and classes")
+ATTR_SUBJECTS(ENUMS, ATTR_ON_ENUM, false, "enums")
+ATTR_SUBJECTS(
+    VARIABLES_FUNCTIONS_CLASSES,
+    ATTR_ON_FUNCTION | ATTR_ON_VAR,
+    false,
+    "variables, functions, and classes")
+ATTR_SUBJECTS(
+    OBJC_METHODS_BLOCKS_KNOWN_FUNCTIONS,
+    ATTR_ON_PROTOTYPED,
+    false,
+    "Objective-C methods, blocks, and non-K&R-style functions")
+ATTR_SUBJECTS(
+    OBJC_METHODS_KNOWN_FUNCTIONS,
+    ATTR_ON_PROTOTYPED,
+    false,
+    "Objective-C methods and non-K&R-style functions")
+ATTR_SUBJECTS(OBJC_INSTANCE_METHODS, 0, false, "Objective-C instance methods")
+ATTR_SUBJECTS(VARIABLES_ERROR, ATTR_ON_VAR, true, "variables")
+ATTR_SUBJECTS(GLOBAL_VARIABLES, ATTR_ON_STATIC | ATTR_ON_THREAD, false, "global variables")
+ATTR_SUBJECTS(
+    FUNCTIONS_OBJC_METHODS_BLOCKS,
+    ATTR_ON_FUNCTION,
+    false,
+    "functions, Objective-C methods, and blocks")
+ATTR_SUBJECTS(
+    FUNCTIONS_OBJC_METHODS_ERROR,
+    ATTR_ON_FUNCTION,
+    true,
+    "functions and Objective-C methods")
+ATTR_SUBJECTS(
+    MODE,
+    ATTR_ON_VAR | ATTR_ON_FIELD | ATTR_ON_TYPEDEF | ATTR_ON_ENUM,
+    true,
+    "variables, enums, typedefs, and non-static data members")
+ATTR_SUBJECTS(
+    FUNCTIONS_OBJC_METHODS_GLOBALS_ERROR,
+    ATTR_ON_FUNCTION | ATTR_ON_STATIC | ATTR_ON_THREAD,
+    true,
+    "functions, Objective-C methods, and global variables")
+ATTR_SUBJECTS(
+    FUNCTIONS_FUNCTION_POINTERS,
+    ATTR_ON_FUNCTION_LIKE,
+    false,
+    "functions and function pointers")
+ATTR_SUBJECTS(
+    NODEBUG,
+    ATTR_ON_FUNCTION_LIKE | ATTR_ON_AUTOMATIC | ATTR_ON_STATIC | ATTR_ON_THREAD | ATTR_ON_TYPEDEF,
+    false,
+    "typedefs, functions, function pointers, Objective-C methods, and variables")
+ATTR_SUBJECTS(
+    FUNCTIONS_STATEMENTS_VARIABLES_ERROR,
+    ATTR_ON_FUNCTION | ATTR_ON_VAR | ATTR_ON_STMT,
+    true,
+    "functions, statements and variables")
+ATTR_SUBJECTS(
+    FUNCTIONS_METHODS_PARAMETERS,
+    ATTR_ON_PROTOTYPED | ATTR_ON_PARAM,
+    false,
+    "functions, methods, and parameters")
+ATTR_SUBJECTS(OBJC_METHODS, 0, false, "Objective-C methods")
+ATTR_SUBJECTS(ENUMS_ERROR, ATTR_ON_ENUM, true, "enums")
+ATTR_SUBJECTS(OBJC_INTERFACES_ERROR, 0, true, "Objective-C interfaces")
+ATTR_SUBJECTS(RECORDS_ERROR, ATTR_ON_RECORD, true, "structs, unions, and classes")
+ATTR_SUBJECTS(OBJC_METHODS_ERROR, 0, true, "Objective-C methods")
+ATTR_SUBJECTS(OBJC_PROTOCOLS_ERROR, 0, true, "Objective-C protocols")
+ATTR_SUBJECTS(
+    OBJC_METHODS_PROPERTIES_ERROR,
+    0,
+    true,
+    "Objective-C methods and Objective-C properties")
+ATTR_SUBJECTS(
+    OBJC_INTERFACES_PROTOCOLS_ERROR,
+    0,
+    true,
+    "Objective-C interfaces and Objective-C protocols")
+ATTR_SUBJECTS(NON_STATIC_MEMBER_FUNCTIONS, 0, false, "non-static member functions")
+ATTR_SUBJECTS(
+    FUNCTIONS_OBJC_METHODS_PROPERTIES_PARAMETERS,
+    ATTR_ON_FUNCTION | ATTR_ON_PARAM,
+    false,
+    "functions, Objective-C methods, Objective-C properties, and parameters")
+ATTR_SUBJECTS(CLASS_TEMPLATES, 0, false, "class templates")
+ATTR_SUBJECTS(BIT_FIELDS_ERROR, ATTR_ON_BIT_FIELD, true, "bit-field data members")
+ATTR_SUBJECTS(NON_CONST_MEMBER_FUNCTIONS_ERROR, 0, true, "non-static non-const member functions")
+ATTR_SUBJECTS(
+    NON_LOCAL_VARIABLES_FUNCTIONS_OBJC_METHODS,
+    ATTR_ON_FUNCTION | ATTR_ON_STATIC | ATTR_ON_THREAD,
+    false,
+    "variables with non-local storage, functions, and Objective-C methods")
+ATTR_SUBJECTS(
+    FUNCTIONS_PARAMETERS,
+    ATTR_ON_FUNCTION | ATTR_ON_PARAM,
+    false,
+    "functions and parameters")
+ATTR_SUBJECTS(
+    SECTION,
+    ATTR_ON_FUNCTION | ATTR_ON_STATIC | ATTR_ON_THREAD,
+    true,
+    "functions, global variables, Objective-C methods, and Objective-C properties")
+ATTR_SUBJECTS(
+    OBJC_METHODS_FUNCTIONS_ERROR,
+    ATTR_ON_FUNCTION,
+    true,
+    "Objective-C methods and functions")
+ATTR_SUBJECTS(
+    SWIFT_BRIDGE,
+    ATTR_ON_TYPEDEF | ATTR_ON_RECORD | ATTR_ON_ENUM,
+    true,
+    "tag types, typedefs, Objective-C interfaces, and Objective-C protocols")
+ATTR_SUBJECTS(THREAD_LOCAL_VARIABLES_ERROR, ATTR_ON_THREAD, true, "thread-local variables")
+ATTR_SUBJECTS(USING_IF_EXISTS, 0, true, "named declarations, types, and value declarations")
+ATTR_SUBJECTS(CLASSES_ERROR, 0, true, "classes")
+ATTR_SUBJECTS(
+    WARN_UNUSED_RESULT,
+    ATTR_ON_FUNCTION_LIKE | ATTR_ON_TYPEDEF | ATTR_ON_RECORD | ATTR_ON_ENUM,
+    false,
+    "Objective-C methods, enums, structs, unions, classes, functions, function pointers, and "
+    "typedefs")
+ATTR_SUBJECTS(
+    VARIABLES_FUNCTIONS_ERROR,
+    ATTR_ON_FUNCTION | ATTR_ON_VAR,
+    true,
+    "variables and functions")
+ATTR_SUBJECTS(
+    VARIABLES_STATEMENTS_ERROR,
+    ATTR_ON_VAR | ATTR_ON_STMT,
+    true,
+    "variables and statements")
+ATTR_SUBJECTS(
+    EMPTY_STATEMENTS_ERROR,
+    ATTR_ON_NULL_STMT | ATTR_ON_CASE_STMT,
+    true,
+    "empty statements")
+ATTR_SUBJECTS(RETURN_STATEMENTS_ERROR, ATTR_ON_RETURN_STMT, true, "return statements")
+ATTR_SUBJECTS(LOOPS_ERROR, ATTR_ON_LOOP_STMT, true, "'for', 'while', and 'do' statements")
+
+ATTR(NSObject, OTHER, DROP, F_KEPT_FUNCTION | F_KEPT_OBJECT, ANYTHING, 0, 0, 0)
+ATTR(__clang_arm_builtin_alias, OTHER, DROP, F_AARCH64 | F_IDENT, FUNCTIONS_ERROR, 1, 1, 0)
+ATTR(__clang_arm_mve_strict_polymorphism, OTHER, DROP, F_TYPE, ANYTHING, 0, MANY, 0)
+ATTR(__const, CONST, ACT, F_GCC | F_KEPT_FUNCTION | F_KEPT_OBJECT, ANYTHING, 0, 0, 0)
+ATTR(aarch64_sve_pcs, CALLING_CONV, ACT, F_TYPE | F_CALL_AARCH64, ANYTHING, 0, 0, 0)
+ATTR(aarch64_vector_pcs, CALLING_CONV, ACT, F_TYPE | F_CALL_AARCH64, ANYTHING, 0, 0, 0)
+ATTR(
+    abi_tag,
+    OTHER,
+    DROP,
+    F_GCC | F_KEPT_FUNCTION | F_KEPT_OBJECT,
+    STRUCTS_VARIABLES_FUNCTIONS_ERROR,
+    0,
+    MANY,
+    ALL)
+ATTR(acquire_capability, OTHER, DROP, F_KEPT_FUNCTION | F_SKIP_ARGS, FUNCTIONS, 0, MANY, 0)
+ATTR(acquire_handle, OTHER, DROP, 0, FUNCTIONS_TYPEDEFS_PARAMETERS, 1, 1, 1)
+ATTR(acquire_shared_capability, OTHER, DROP, F_KEPT_FUNCTION | F_SKIP_ARGS, FUNCTIONS, 0, MANY, 0)
+ATTR(acquired_after, OTHER, DROP, F_SKIP_ARGS, MEMBERS_GLOBAL_VARIABLES, 0, MANY, 0)
+ATTR(acquired_before, OTHER, DROP, F_SKIP_ARGS, MEMBERS_GLOBAL_VARIABLES, 0, MANY, 0)
+ATTR(address_space, OTHER, DROP, F_TYPE, ANYTHING, 0, MANY, 0)
+ATTR(alias, ALIAS, ACT, F_GCC, FUNCTIONS_GLOBAL_VARIABLES_ERROR, 1, 1, 1)
+ATTR(align_value, OTHER, DROP, 0, VARIABLES_TYPEDEFS, 1, 1, 0)
+ATTR(aligned, ALIGNED, ACT, F_GCC, ANYTHING, 0, 1, 0)
+ATTR(alloc_align, OTHER, DROP, F_GCC, KNOWN_FUNCTIONS, 1, 1, 0)
+ATTR(alloc_size, OTHER, DROP, F_GCC, KNOWN_FUNCTIONS, 1, 2, 0)
+ATTR(always_destroy, OTHER, DROP, F_KEPT_OBJECT, VARIABLES, 0, 0, 0)
+ATTR(always_inline, INLINE_HINT, ACT, F_GCC | F_KEPT_FUNCTION, FUNCTIONS_STATEMENTS, 0, 0, 0)
+ATTR(amdgpu_flat_work_group_size, OTHER, DROP, 0, KERNEL_FUNCTIONS_ERROR, 2, 2, 0)
+ATTR(amdgpu_kernel, CALLING_CONV, ACT, F_TYPE, ANYTHING, 0, 0, 0)
+ATTR(amdgpu_num_sgpr, OTHER, DROP, 0, KERNEL_FUNCTIONS_ERROR, 1, 1, 0)
+ATTR(amdgpu_num_vgpr, OTHER, DROP, 0, KERNEL_FUNCTIONS_ERROR, 1, 1, 0)
+ATTR(amdgpu_waves_per_eu, OTHER, DROP, 0, KERNEL_FUNCTIONS_ERROR, 1, 2, 0)
+ATTR(analyzer_noreturn, OTHER, DROP, F_KEPT_FUNCTION, ANYTHING, 0, 0, 0)
+ATTR(annotate, OTHER, DROP, F_KEPT_FUNCTION | F_KEPT_OBJECT, ANYTHING, 1, MANY, 1)
+ATTR(argument_with_type_tag, OTHER, DROP, F_KEPT_FUNCTION | F_IDENT, KNOWN_FUNCTIONS_ERROR, 3, 3, 0)
+ATTR(arm_sve_vector_bits, OTHER, REJECT, F_TYPE, ANYTHING, 1, 1, 0)
+ATTR(artificial, OTHER, DROP, F_GCC, INLINE_FUNCTIONS, 0, 0, 0)
+ATTR(assert_capability, OTHER, DROP, F_KEPT_FUNCTION | F_SKIP_ARGS, FUNCTIONS, 0, MANY, 0)
+ATTR(assert_exclusive_lock, OTHER, DROP, F_KEPT_FUNCTION | F_SKIP_ARGS, FUNCTIONS, 0, MANY, 0)
+ATTR(assert_shared_capability, OTHER, DROP, F_KEPT_FUNCTION | F_SKIP_ARGS, FUNCTIONS, 0, MANY, 0)
+ATTR(assert_shared_lock, OTHER, DROP, F_KEPT_FUNCTION | F_SKIP_ARGS, FUNCTIONS, 0, MANY, 0)
+ATTR(assume, OTHER, DROP, F_KEPT_FUNCTION, FUNCTIONS_OBJC_METHODS, 1, 1, 1)
+ATTR(assume_aligned, OTHER, DROP, F_GCC | F_KEPT_FUNCTION, OBJC_METHODS_FUNCTIONS, 1, 2, 0)
+ATTR(availability, OTHER, DROP, F_KEPT_FUNCTION | F_KEPT_OBJECT | F_SKIP_ARGS, ANYTHING, 0, MANY, 0)
+ATTR(available_only_in_default_eval_method, OTHER, DROP, 0, TYPEDEFS_ERROR, 0, 0, 0)
+ATTR(blocks, OTHER, DROP, F_IDENT, ANYTHING, 1, 1, 0)
+ATTR(bounded, OTHER, DROP, F_TYPE | F_SILENT, ANYTHING, 0, 0, 0)
+ATTR(btf_decl_tag, OTHER, DROP, F_KEPT_FUNCTION | F_KEPT_OBJECT, BTF_DECL_TAG, 1, 1, 1)
+ATTR(btf_type_tag, OTHER, DROP, F_TYPE, ANYTHING, 1, 1, 1)
+ATTR(callable_when, OTHER, DROP, F_IDENT, MEMBER_FUNCTIONS, 0, MANY, 0)
+ATTR(callback, OTHER, DROP, F_IDENTS, FUNCTIONS, 0, MANY, 0)
+ATTR(called_once, OTHER, IGNORE, 0, ANYTHING, 0, 0, 0)
+ATTR(capability, OTHER, DROP, 0, RECORDS_TYPEDEFS_ERROR, 1, 1, 1)
+ATTR(
+    carries_dependency,
+    OTHER,
+    DROP,
+    F_KEPT_FUNCTION,
+    PARAMETERS_OBJC_METHODS_FUNCTIONS_ERROR,
+    0,
+    0,
+    0)
+ATTR(cdecl, CALLING_CONV, ACT, F_GCC | F_TYPE | F_CALL_X86_64 | F_CALL_AARCH64, ANYTHING, 0, 0, 0)
+ATTR(cf_audited_transfer, OTHER, DROP, F_KEPT_FUNCTION, FUNCTIONS_ERROR, 0, 0, 0)
+ATTR(cf_consumed, OTHER, DROP, 0, PARAMETERS, 0, 0, 0)
+ATTR(cf_returns_not_retained, OTHER, DROP, F_KEPT_FUNCTION, ANYTHING, 0, 0, 0)
+ATTR(cf_returns_retained, OTHER, DROP, F_KEPT_FUNCTION, ANYTHING, 0, 0, 0)
+ATTR(cf_unknown_transfer, OTHER, DROP, F_KEPT_FUNCTION, FUNCTIONS_ERROR, 0, 0, 0)
+ATTR(cfi_canonical_jump_table, OTHER, DROP, F_KEPT_FUNCTION, FUNCTIONS_ERROR, 0, 0, 0)
+ATTR(clang_builtin_alias, OTHER, DROP, F_IDENT, FUNCTIONS_ERROR, 1, 1, 0)
+ATTR(cleanup, CLEANUP, ACT, F_GCC, LOCAL_VARIABLES, 1, 1, 0)
+ATTR(cmse_nonsecure_call, OTHER, DROP, F_TYPE, ANYTHING, 0, MANY, 0)
+ATTR(code_align, OTHER, DROP, 0, LOOPS_ERROR, 1, 1, 0)
+ATTR(cold, OTHER, DROP, F_GCC | F_KEPT_FUNCTION, FUNCTIONS, 0, 0, 0)
+ATTR(common, OTHER, DROP, F_GCC | F_KEPT_OBJECT, VARIABLES, 0, 0, 0)
+ATTR(const, CONST, ACT, F_GCC | F_KEPT_FUNCTION | F_KEPT_OBJECT, ANYTHING, 0, 0, 0)
+ATTR(constant, OTHER, IGNORE, 0, ANYTHING, 0, 0, 0)
+ATTR(constructor, OTHER, DROP, F_GCC | F_KEPT_FUNCTION, FUNCTIONS, 0, 1, 0)
+ATTR(consumable, OTHER, DROP, F_IDENT, CLASSES, 1, 1, 0)
+ATTR(consumable_auto_cast_state, OTHER, DROP, 0, CLASSES, 0, 0, 0)
+ATTR(consumable_set_state_on_read, OTHER, DROP, 0, CLASSES, 0, 0, 0)
+ATTR(convergent, OTHER, DROP, F_KEPT_FUNCTION, FUNCTIONS, 0, 0, 0)
+ATTR(coro_disable_lifetimebound, OTHER, IGNORE, 0, ANYTHING, 0, 0, 0)
+ATTR(coro_lifetimebound, OTHER, IGNORE, 0, ANYTHING, 0, 0, 0)
+ATTR(coro_only_destroy_when_complete, OTHER, IGNORE, 0, ANYTHING, 0, 0, 0)
+ATTR(coro_return_type, OTHER, IGNORE, 0, ANYTHING, 0, 0, 0)
+ATTR(coro_wrapper, OTHER, IGNORE, 0, ANYTHING, 0, 0, 0)
+ATTR(counted_by, OTHER, DROP, F_IDENT, MEMBERS, 1, 1, 0)
+ATTR(cpu_dispatch, OTHER, DROP, F_IDENTS, FUNCTIONS, 0, MANY, 0)
+ATTR(cpu_specific, OTHER, DROP, F_IDENTS, FUNCTIONS, 0, MANY, 0)
+ATTR(cudart_builtin, OTHER, DROP, F_TYPE | F_SILENT, ANYTHING, 0, 0, 0)
+ATTR(deprecated, DEPRECATED, ACT, F_GCC, ANYTHING, 0, 2, 3)
+ATTR(destructor, OTHER, DROP, F_GCC | F_KEPT_FUNCTION, FUNCTIONS, 0, 1, 0)
+ATTR(device, OTHER, IGNORE, 0, ANYTHING, 0, 0, 0)
+ATTR(device_builtin, OTHER, DROP, F_TYPE | F_SILENT, ANYTHING, 0, 0, 0)
+ATTR(device_builtin_surface_type, OTHER, IGNORE, 0, ANYTHING, 0, 0, 0)
+ATTR(device_builtin_texture_type, OTHER, IGNORE, 0, ANYTHING, 0, 0, 0)
+ATTR(diagnose_as_builtin, OTHER, DROP, 0, FUNCTIONS, 1, MANY, 0)
+ATTR(diagnose_if, OTHER, DROP, F_SKIP_ARGS, FUNCTIONS_OBJC_METHODS_PROPERTIES, 3, 3, 0)
+ATTR(
+    disable_sanitizer_instrumentation,
+    OTHER,
+    DROP,
+    F_KEPT_FUNCTION | F_KEPT_OBJECT,
+    FUNCTIONS_OBJC_METHODS_GLOBALS,
+    0,
+    0,
+    0)
+ATTR(disable_tail_calls, OTHER, DROP, F_KEPT_FUNCTION, FUNCTIONS_OBJC_METHODS, 0, 0, 0)
+ATTR(enable_if, OTHER, DROP, F_SKIP_ARGS, FUNCTIONS, 2, 2, 0)
+ATTR(enforce_read_only_placement, OTHER, DROP, 0, RECORDS, 0, 0, 0)
+ATTR(enforce_tcb, OTHER, DROP, F_KEPT_FUNCTION, FUNCTIONS_OBJC_METHODS, 1, 1, 1)
+ATTR(enforce_tcb_leaf, OTHER, DROP, F_KEPT_FUNCTION, FUNCTIONS_OBJC_METHODS, 1, 1, 1)
+ATTR(enum_extensibility, OTHER, DROP, F_IDENT, ENUMS, 1, 1, 0)
+ATTR(error, OTHER, DROP, F_GCC, FUNCTIONS_ERROR, 1, 1, 1)
+ATTR(
+    exclude_from_explicit_instantiation,
+    OTHER,
+    DROP,
+    F_KEPT_FUNCTION | F_KEPT_OBJECT,
+    VARIABLES_FUNCTIONS_CLASSES,
+    0,
+    0,
+    0)
+ATTR(exclusive_lock_function, OTHER, DROP, F_KEPT_FUNCTION | F_SKIP_ARGS, FUNCTIONS, 0, MANY, 0)
+ATTR(exclusive_locks_required, OTHER, DROP, F_SKIP_ARGS, FUNCTIONS, 0, MANY, 0)
+ATTR(exclusive_trylock_function, OTHER, DROP, F_SKIP_ARGS, FUNCTIONS, 1, MANY, 0)
+ATTR(ext_vector_type, OTHER, REJECT, F_TYPE, ANYTHING, 1, 1, 0)
+ATTR(external_source_symbol, OTHER, DROP, F_SKIP_ARGS, ANYTHING, 0, MANY, 0)
+ATTR(fallthrough, FALLTHROUGH, ACT, F_GCC, EMPTY_STATEMENTS_ERROR, 0, 0, 0)
+ATTR(fastcall, CALLING_CONV, ACT, F_GCC | F_TYPE, ANYTHING, 0, 0, 0)
+ATTR(flag_enum, OTHER, DROP, 0, ENUMS, 0, 0, 0)
+ATTR(flatten, OTHER, DROP, F_GCC | F_KEPT_FUNCTION, FUNCTIONS_ERROR, 0, 0, 0)
+ATTR(force_align_arg_pointer, OTHER, DROP, F_GCC | F_X86_64 | F_KEPT_FUNCTION, ANYTHING, 0, 0, 0)
+ATTR(
+    format,
+    OTHER,
+    DROP,
+    F_GCC | F_KEPT_FUNCTION | F_IDENT,
+    OBJC_METHODS_BLOCKS_KNOWN_FUNCTIONS,
+    3,
+    3,
+    0)
+ATTR(format_arg, OTHER, DROP, F_GCC | F_KEPT_FUNCTION, OBJC_METHODS_KNOWN_FUNCTIONS, 1, 1, 0)
+ATTR(function_return, OTHER, DROP, F_GCC | F_X86_64 | F_IDENT, FUNCTIONS, 1, 1, 0)
+ATTR(global, OTHER, IGNORE, 0, ANYTHING, 0, 0, 0)
+ATTR(gnu_inline, GNU_INLINE, ACT, F_GCC, FUNCTIONS, 0, 0, 0)
+ATTR(guarded_by, OTHER, DROP, F_KEPT_OBJECT | F_SKIP_ARGS, MEMBERS_GLOBAL_VARIABLES, 1, 1, 0)
+ATTR(guarded_var, OTHER, DROP, F_KEPT_OBJECT, MEMBERS_GLOBAL_VARIABLES, 0, 0, 0)
+ATTR(host, OTHER, IGNORE, 0, ANYTHING, 0, 0, 0)
+ATTR(hot, OTHER, DROP, F_GCC | F_KEPT_FUNCTION, FUNCTIONS, 0, 0, 0)
+ATTR(ibaction, OTHER, DROP, 0, OBJC_INSTANCE_METHODS, 0, 0, 0)
+ATTR(iboutlet, OTHER, DROP, 0, ANYTHING, 0, 0, 0)
+ATTR(iboutletcollection, OTHER, DROP, F_SKIP_ARGS, ANYTHING, 0, 1, 0)
+ATTR(ifunc, IFUNC, ACT, F_GCC, FUNCTIONS, 1, 1, 1)
+ATTR(init_priority, OTHER, DROP, F_GCC, VARIABLES_ERROR, 1, 1, 0)
+ATTR(intel_ocl_bicc, CALLING_CONV, ACT, F_TYPE | F_CALL_X86_64, ANYTHING, 0, 0, 0)
+ATTR(intel_reqd_sub_group_size, OTHER, DROP, 0, FUNCTIONS_ERROR, 1, 1, 0)
+ATTR(internal_linkage, OTHER, DROP, F_KEPT_OBJECT, VARIABLES_FUNCTIONS_CLASSES, 0, 0, 0)
+ATTR(interrupt, OTHER, DROP, F_GCC | F_X86_64 | F_IDENT, KNOWN_FUNCTIONS, 0, MANY, 0)
+ATTR(kernel, OTHER, IGNORE, 0, ANYTHING, 0, 0, 0)
+ATTR(launch_bounds, OTHER, IGNORE, 0, ANYTHING, 1, 3, 0)
+ATTR(leaf, OTHER, DROP, F_GCC | F_KEPT_FUNCTION, FUNCTIONS, 0, 0, 0)
+ATTR(lifetimebound, OTHER, IGNORE, 0, ANYTHING, 0, 0, 0)
+ATTR(loader_uninitialized, OTHER, DROP, 0, GLOBAL_VARIABLES, 0, 0, 0)
+ATTR(lock_returned, OTHER, DROP, F_SKIP_ARGS, FUNCTIONS, 1, 1, 0)
+ATTR(lockable, OTHER, DROP, 0, RECORDS, 0, 0, 0)
+ATTR(locks_excluded, OTHER, DROP, F_SKIP_ARGS, FUNCTIONS, 0, MANY, 0)
+ATTR(lto_visibility_public, OTHER, DROP, 0, RECORDS, 0, 0, 0)
+ATTR(m68k_rtd, CALLING_CONV, ACT, F_TYPE, ANYTHING, 0, 0, 0)
+ATTR(malloc, OTHER, DROP, F_GCC | F_KEPT_FUNCTION, FUNCTIONS, 0, 0, 0)
+ATTR(managed, OTHER, IGNORE, 0, ANYTHING, 0, 0, 0)
+ATTR(matrix_type, OTHER, REJECT, F_TYPE, ANYTHING, 2, 2, 0)
+ATTR(may_alias, MAY_ALIAS, ACT, F_GCC | F_TYPE, ANYTHING, 0, 0, 0)
+ATTR(maybe_undef, OTHER, DROP, 0, PARAMETERS, 0, 0, 0)
+ATTR(mig_server_routine, OTHER, DROP, 0, FUNCTIONS_OBJC_METHODS_BLOCKS, 0, 0, 0)
+ATTR(min_vector_width, OTHER, DROP, F_KEPT_FUNCTION, FUNCTIONS_ERROR, 1, 1, 0)
+ATTR(minsize, OTHER, DROP, F_KEPT_FUNCTION, FUNCTIONS_OBJC_METHODS_ERROR, 0, 0, 0)
+ATTR(mode, MODE, ACT, F_GCC | F_IDENT, MODE, 1, 1, 0)
+ATTR(ms_abi, CALLING_CONV, ACT, F_GCC | F_TYPE | F_CALL_X86_64 | F_CALL_AARCH64, ANYTHING, 0, 0, 0)
+ATTR(ms_struct, MS_STRUCT, REJECT, F_GCC, RECORDS, 0, 0, 0)
+ATTR(musttail, MUSTTAIL, ACT, 0, RETURN_STATEMENTS_ERROR, 0, 0, 0)
+ATTR(naked, NAKED, ACT, F_GCC | F_KEPT_FUNCTION, FUNCTIONS, 0, 0, 0)
+ATTR(neon_polyvector_type, OTHER, REJECT, F_TYPE, ANYTHING, 1, 1, 0)
+ATTR(neon_vector_type, OTHER, REJECT, F_TYPE, ANYTHING, 1, 1, 0)
+ATTR(
+    no_address_safety_analysis,
+    OTHER,
+    DROP,
+    F_GCC | F_KEPT_FUNCTION | F_KEPT_OBJECT,
+    FUNCTIONS_GLOBAL_VARIABLES_ERROR,
+    0,
+    0,
+    0)
+ATTR(no_builtin, OTHER, DROP, F_KEPT_FUNCTION, FUNCTIONS, 0, MANY, ALL)
+ATTR(no_caller_saved_registers, OTHER, DROP, F_GCC | F_TYPE | F_X86_64, ANYTHING, 0, 0, 0)
+ATTR(no_destroy, OTHER, DROP, F_KEPT_OBJECT, VARIABLES, 0, 0, 0)
+ATTR(no_instrument_function, OTHER, DROP, F_GCC | F_KEPT_FUNCTION, FUNCTIONS_OBJC_METHODS, 0, 0, 0)
+ATTR(no_profile_instrument_function, OTHER, DROP, F_GCC | F_KEPT_FUNCTION, FUNCTIONS, 0, 0, 0)
+ATTR(no_randomize_layout, OTHER, DROP, F_GCC, RECORDS, 0, 0, 0)
+ATTR(
+    no_sanitize,
+    OTHER,
+    DROP,
+    F_KEPT_FUNCTION | F_KEPT_OBJECT,
+    FUNCTIONS_OBJC_METHODS_GLOBALS_ERROR,
+    0,
+    MANY,
+    ALL)
+ATTR(
+    no_sanitize_address,
+    OTHER,
+    DROP,
+    F_GCC | F_KEPT_FUNCTION | F_KEPT_OBJECT,
+    FUNCTIONS_GLOBAL_VARIABLES_ERROR,
+    0,
+    0,
+    0)
+ATTR(
+    no_sanitize_memory,
+    OTHER,
+    DROP,
+    F_GCC | F_KEPT_FUNCTION | F_KEPT_OBJECT,
+    FUNCTIONS_GLOBAL_VARIABLES_ERROR,
+    0,
+    0,
+    0)
+ATTR(
+    no_sanitize_thread,
+    OTHER,
+    DROP,
+    F_GCC | F_KEPT_FUNCTION | F_KEPT_OBJECT,
+    FUNCTIONS_GLOBAL_VARIABLES_ERROR,
+    0,
+    0,
+    0)
+ATTR(
+    no_speculative_load_hardening,
+    OTHER,
+    DROP,
+    F_KEPT_FUNCTION,
+    FUNCTIONS_OBJC_METHODS_ERROR,
+    0,
+    0,
+    0)
+ATTR(no_split_stack, OTHER, DROP, F_GCC | F_KEPT_FUNCTION, FUNCTIONS_ERROR, 0, 0, 0)
+ATTR(no_stack_protector, OTHER, DROP, F_KEPT_FUNCTION, FUNCTIONS, 0, 0, 0)
+ATTR(no_thread_safety_analysis, OTHER, DROP, F_KEPT_FUNCTION, FUNCTIONS, 0, 0, 0)
+ATTR(nocf_check, OTHER, DROP, F_GCC | F_TYPE, FUNCTIONS_FUNCTION_POINTERS, 0, 0, 0)
+ATTR(nocommon, OTHER, DROP, F_GCC | F_KEPT_OBJECT, VARIABLES, 0, 0, 0)
+ATTR(nodebug, OTHER, DROP, F_GCC | F_KEPT_FUNCTION | F_KEPT_OBJECT, NODEBUG, 0, 0, 0)
+ATTR(noderef, OTHER, DROP, F_TYPE, ANYTHING, 0, 0, 0)
+ATTR(noduplicate, OTHER, DROP, F_KEPT_FUNCTION, FUNCTIONS, 0, 0, 0)
+ATTR(noescape, OTHER, DROP, 0, PARAMETERS, 0, 0, 0)
+ATTR(noinline, INLINE_HINT, ACT, F_GCC | F_KEPT_FUNCTION, FUNCTIONS_STATEMENTS, 0, 0, 0)
+ATTR(nomerge, NOMERGE, ACT, F_KEPT_FUNCTION, FUNCTIONS_STATEMENTS_VARIABLES_ERROR, 0, 0, 0)
+ATTR(nonnull, OTHER, DROP, F_GCC | F_KEPT_FUNCTION, FUNCTIONS_METHODS_PARAMETERS, 0, MANY, 0)
+ATTR(noreturn, NORETURN, ACT, F_GCC | F_TYPE, ANYTHING, 0, 0, 0)
+ATTR(nosvm, OTHER, IGNORE, 0, ANYTHING, 0, 0, 0)
+ATTR(not_tail_called, OTHER, DROP, F_KEPT_FUNCTION, FUNCTIONS, 0, 0, 0)
+ATTR(nothrow, OTHER, DROP, F_GCC | F_KEPT_FUNCTION, FUNCTIONS_FUNCTION_POINTERS, 0, 0, 0)
+ATTR(nouwtable, OTHER, DROP, F_KEPT_FUNCTION, FUNCTIONS_FUNCTION_POINTERS, 0, 0, 0)
+ATTR(ns_consumed, OTHER, DROP, 0, PARAMETERS, 0, 0, 0)
+ATTR(ns_consumes_self, OTHER, DROP, 0, OBJC_METHODS, 0, 0, 0)
+ATTR(ns_error_domain, OTHER, DROP, F_IDENT, ENUMS_ERROR, 1, 1, 0)
+ATTR(ns_returns_autoreleased, OTHER, DROP, 0, ANYTHING, 0, 0, 0)
+ATTR(ns_returns_not_retained, OTHER, DROP, 0, ANYTHING, 0, 0, 0)
+ATTR(ns_returns_retained, OTHER, DROP, F_TYPE, ANYTHING, 0, 0, 0)
+ATTR(nv_weak, OTHER, DROP, F_TYPE | F_SILENT, ANYTHING, 0, 0, 0)
+ATTR(objc_arc_weak_reference_unavailable, OTHER, DROP, 0, OBJC_INTERFACES_ERROR, 0, 0, 0)
+ATTR(objc_boxable, OTHER, DROP, 0, RECORDS_ERROR, 0, 0, 0)
+ATTR(objc_bridge, OTHER, DROP, F_IDENT, RECORDS_TYPEDEFS_ERROR, 1, 1, 0)
+ATTR(objc_bridge_mutable, OTHER, DROP, F_IDENT, RECORDS_ERROR, 1, 1, 0)
+ATTR(objc_bridge_related, OTHER, DROP, F_SKIP_ARGS, RECORDS_ERROR, 0, MANY, 0)
+ATTR(objc_class_stub, OTHER, DROP, 0, OBJC_INTERFACES_ERROR, 0, 0, 0)
+ATTR(objc_designated_initializer, OTHER, DROP, 0, OBJC_METHODS_ERROR, 0, 0, 0)
+ATTR(objc_direct, OTHER, IGNORE, 0, ANYTHING, 0, 0, 0)
+ATTR(objc_direct_members, OTHER, IGNORE, 0, ANYTHING, 0, 0, 0)
+ATTR(objc_exception, OTHER, DROP, 0, OBJC_INTERFACES_ERROR, 0, 0, 0)
+ATTR(objc_externally_retained, OTHER, IGNORE, 0, ANYTHING, 0, 0, 0)
+ATTR(objc_gc, OTHER, DROP, F_TYPE | F_IDENT, ANYTHING, 0, MANY, 0)
+ATTR(objc_independent_class, OTHER, DROP, 0, ANYTHING, 0, 0, 0)
+ATTR(objc_method_family, OTHER, DROP, F_IDENT, OBJC_METHODS_ERROR, 1, 1, 0)
+ATTR(objc_non_runtime_protocol, OTHER, IGNORE, 0, ANYTHING, 0, 0, 0)
+ATTR(objc_nonlazy_class, OTHER, IGNORE, 0, ANYTHING, 0, 0, 0)
+ATTR(objc_ownership, OTHER, DROP, F_TYPE | F_IDENT, ANYTHING, 0, MANY, 0)
+ATTR(objc_precise_lifetime, OTHER, DROP, 0, VARIABLES_ERROR, 0, 0, 0)
+ATTR(objc_protocol_requires_explicit_implementation, OTHER, DROP, 0, OBJC_PROTOCOLS_ERROR, 0, 0, 0)
+ATTR(objc_requires_property_definitions, OTHER, DROP, 0, OBJC_INTERFACES_ERROR, 0, 0, 0)
+ATTR(objc_requires_super, OTHER, DROP, 0, OBJC_METHODS_ERROR, 0, 0, 0)
+ATTR(objc_returns_inner_pointer, OTHER, DROP, 0, OBJC_METHODS_PROPERTIES_ERROR, 0, 0, 0)
+ATTR(objc_root_class, OTHER, DROP, 0, OBJC_INTERFACES_ERROR, 0, 0, 0)
+ATTR(objc_runtime_name, OTHER, DROP, 0, OBJC_INTERFACES_PROTOCOLS_ERROR, 1, 1, 1)
+ATTR(objc_runtime_visible, OTHER, DROP, 0, OBJC_INTERFACES_ERROR, 0, 0, 0)
+ATTR(objc_subclassing_restricted, OTHER, DROP, 0, OBJC_INTERFACES_ERROR, 0, 0, 0)
+ATTR(opencl_constant, OTHER, DROP, F_TYPE, ANYTHING, 0, MANY, 0)
+ATTR(opencl_generic, OTHER, DROP, F_TYPE, ANYTHING, 0, MANY, 0)
+ATTR(opencl_global, OTHER, DROP, F_TYPE, ANYTHING, 0, MANY, 0)
+ATTR(opencl_global_device, OTHER, DROP, F_TYPE, ANYTHING, 0, MANY, 0)
+ATTR(opencl_global_host, OTHER, DROP, F_TYPE, ANYTHING, 0, MANY, 0)
+ATTR(opencl_local, OTHER, DROP, F_TYPE, ANYTHING, 0, MANY, 0)
+ATTR(opencl_private, OTHER, DROP, F_TYPE, ANYTHING, 0, MANY, 0)
+ATTR(opencl_unroll_hint, UNROLL_HINT, ACT, 0, LOOPS_ERROR, 0, 1, 0)
+ATTR(optnone, OTHER, DROP, F_KEPT_FUNCTION, FUNCTIONS_OBJC_METHODS, 0, 0, 0)
+ATTR(os_consumed, OTHER, DROP, 0, PARAMETERS, 0, 0, 0)
+ATTR(os_consumes_this, OTHER, DROP, 0, NON_STATIC_MEMBER_FUNCTIONS, 0, 0, 0)
+ATTR(os_returns_not_retained, OTHER, DROP, 0, FUNCTIONS_OBJC_METHODS_PROPERTIES_PARAMETERS, 0, 0, 0)
+ATTR(os_returns_retained, OTHER, DROP, 0, FUNCTIONS_OBJC_METHODS_PROPERTIES_PARAMETERS, 0, 0, 0)
+ATTR(os_returns_retained_on_non_zero, OTHER, DROP, 0, PARAMETERS, 0, 0, 0)
+ATTR(os_returns_retained_on_zero, OTHER, DROP, 0, PARAMETERS, 0, 0, 0)
+ATTR(overloadable, OVERLOADABLE, ACT, 0, FUNCTIONS_ERROR, 0, 0, 0)
+ATTR(ownership_holds, OTHER, DROP, F_IDENT, KNOWN_FUNCTIONS, 1, MANY, 0)
+ATTR(ownership_returns, OTHER, DROP, F_KEPT_FUNCTION | F_IDENT, KNOWN_FUNCTIONS, 1, MANY, 0)
+ATTR(ownership_takes, OTHER, DROP, F_IDENT, KNOWN_FUNCTIONS, 1, MANY, 0)
+ATTR(packed, PACKED, ACT, F_GCC, ANYTHING, 0, 0, 0)
+ATTR(param_typestate, OTHER, DROP, F_IDENT, PARAMETERS, 1, 1, 0)
+ATTR(pascal, CALLING_CONV, ACT, F_TYPE, ANYTHING, 0, 0, 0)
+ATTR(pass_dynamic_object_size, OTHER, DROP, 0, PARAMETERS, 1, 1, 0)
+ATTR(pass_object_size, OTHER, DROP, 0, PARAMETERS, 1, 1, 0)
+ATTR(
+    patchable_function_entry,
+    OTHER,
+    DROP,
+    F_GCC | F_KEPT_FUNCTION,
+    FUNCTIONS_OBJC_METHODS,
+    1,
+    2,
+    0)
+ATTR(pcs, CALLING_CONV, ACT, F_GCC | F_TYPE | F_IDENT, ANYTHING, 1, 1, 0)
+ATTR(pointer_with_type_tag, OTHER, DROP, F_KEPT_FUNCTION | F_IDENT, KNOWN_FUNCTIONS_ERROR, 3, 3, 0)
+ATTR(preferred_name, OTHER, DROP, F_SKIP_ARGS, CLASS_TEMPLATES, 1, 1, 0)
+ATTR(preferred_type, OTHER, DROP, F_SKIP_ARGS, BIT_FIELDS_ERROR, 0, 1, 0)
+ATTR(preserve_all, CALLING_CONV, ACT, F_TYPE | F_CALL_X86_64 | F_CALL_AARCH64, ANYTHING, 0, 0, 0)
+ATTR(preserve_most, CALLING_CONV, ACT, F_TYPE | F_CALL_X86_64 | F_CALL_AARCH64, ANYTHING, 0, 0, 0)
+ATTR(pt_guarded_by, OTHER, DROP, F_SKIP_ARGS, MEMBERS_GLOBAL_VARIABLES, 1, 1, 0)
+ATTR(pt_guarded_var, OTHER, DROP, 0, MEMBERS_GLOBAL_VARIABLES, 0, 0, 0)
+ATTR(pure, PURE, ACT, F_GCC | F_KEPT_FUNCTION | F_KEPT_OBJECT, ANYTHING, 0, 0, 0)
+ATTR(randomize_layout, OTHER, DROP, F_GCC, RECORDS, 0, 0, 0)
+ATTR(regcall, CALLING_CONV, ACT, F_GCC | F_TYPE | F_CALL_X86_64, ANYTHING, 0, 0, 0)
+ATTR(regparm, OTHER, DROP, F_GCC | F_TYPE, ANYTHING, 1, 1, 0)
+ATTR(reinitializes, OTHER, DROP, 0, NON_CONST_MEMBER_FUNCTIONS_ERROR, 0, 0, 0)
+ATTR(release_capability, OTHER, DROP, F_KEPT_FUNCTION | F_SKIP_ARGS, FUNCTIONS, 0, MANY, 0)
+ATTR(release_generic_capability, OTHER, DROP, F_KEPT_FUNCTION | F_SKIP_ARGS, FUNCTIONS, 0, MANY, 0)
+ATTR(release_handle, OTHER, DROP, 0, PARAMETERS, 1, 1, 1)
+ATTR(release_shared_capability, OTHER, DROP, F_KEPT_FUNCTION | F_SKIP_ARGS, FUNCTIONS, 0, MANY, 0)
+ATTR(reqd_work_group_size, OTHER, DROP, 0, FUNCTIONS_ERROR, 3, 3, 0)
+ATTR(require_constant_initialization, OTHER, IGNORE, 0, ANYTHING, 0, 0, 0)
+ATTR(requires_capability, OTHER, DROP, F_SKIP_ARGS, FUNCTIONS, 0, MANY, 0)
+ATTR(requires_shared_capability, OTHER, DROP, F_SKIP_ARGS, FUNCTIONS, 0, MANY, 0)
+ATTR(
+    retain,
+    OTHER,
+    DROP,
+    F_GCC | F_KEPT_FUNCTION | F_KEPT_OBJECT,
+    NON_LOCAL_VARIABLES_FUNCTIONS_OBJC_METHODS,
+    0,
+    0,
+    0)
+ATTR(return_typestate, OTHER, DROP, F_IDENT, FUNCTIONS_PARAMETERS, 1, 1, 0)
+ATTR(returns_nonnull, OTHER, DROP, F_GCC | F_KEPT_FUNCTION, OBJC_METHODS_FUNCTIONS, 0, 0, 0)
+ATTR(returns_twice, OTHER, DROP, F_GCC | F_KEPT_FUNCTION, FUNCTIONS, 0, 0, 0)
+ATTR(riscv_rvv_vector_bits, OTHER, REJECT, F_TYPE, ANYTHING, 1, 1, 0)
+ATTR(scoped_lockable, OTHER, DROP, 0, RECORDS, 0, 0, 0)
+ATTR(section, SECTION, ACT, F_GCC | F_KEPT_FUNCTION | F_KEPT_OBJECT, SECTION, 1, 1, 1)
+ATTR(selectany, OTHER, DROP, F_GCC | F_KEPT_FUNCTION | F_KEPT_OBJECT, ANYTHING, 0, 0, 0)
+ATTR(sentinel, OTHER, DROP, F_GCC | F_KEPT_FUNCTION, ANYTHING, 0, 2, 0)
+ATTR(set_typestate, OTHER, DROP, F_IDENT, MEMBER_FUNCTIONS, 1, 1, 0)
+ATTR(shared, OTHER, IGNORE, 0, ANYTHING, 0, 0, 0)
+ATTR(shared_capability, OTHER, DROP, 0, RECORDS_TYPEDEFS_ERROR, 1, 1, 1)
+ATTR(shared_lock_function, OTHER, DROP, F_KEPT_FUNCTION | F_SKIP_ARGS, FUNCTIONS, 0, MANY, 0)
+ATTR(shared_locks_required, OTHER, DROP, F_SKIP_ARGS, FUNCTIONS, 0, MANY, 0)
+ATTR(shared_trylock_function, OTHER, DROP, F_SKIP_ARGS, FUNCTIONS, 1, MANY, 0)
+ATTR(
+    speculative_load_hardening,
+    OTHER,
+    DROP,
+    F_KEPT_FUNCTION,
+    FUNCTIONS_OBJC_METHODS_ERROR,
+    0,
+    0,
+    0)
+ATTR(standalone_debug, OTHER, IGNORE, 0, ANYTHING, 0, 0, 0)
+ATTR(stdcall, CALLING_CONV, ACT, F_GCC | F_TYPE, ANYTHING, 0, 0, 0)
+ATTR(suppress, OTHER, DROP, F_KEPT_OBJECT, VARIABLES_STATEMENTS_ERROR, 0, MANY, ALL)
+ATTR(swift_async, OTHER, DROP, F_IDENT, FUNCTIONS_OBJC_METHODS, 1, 2, 0)
+ATTR(swift_async_context, OTHER, DROP, 0, PARAMETERS, 0, 0, 0)
+ATTR(swift_async_error, OTHER, DROP, F_IDENT, FUNCTIONS_OBJC_METHODS, 1, 2, 0)
+ATTR(swift_async_name, OTHER, DROP, 0, OBJC_METHODS_FUNCTIONS_ERROR, 1, 1, 1)
+ATTR(swift_attr, OTHER, DROP, F_KEPT_FUNCTION | F_KEPT_OBJECT, ANYTHING, 1, 1, 1)
+ATTR(swift_bridge, OTHER, DROP, 0, SWIFT_BRIDGE, 1, 1, 1)
+ATTR(swift_bridged_typedef, OTHER, DROP, 0, TYPEDEFS_ERROR, 0, 0, 0)
+ATTR(swift_context, OTHER, DROP, 0, PARAMETERS, 0, 0, 0)
+ATTR(swift_error, OTHER, DROP, F_IDENT, FUNCTIONS_OBJC_METHODS_ERROR, 1, 1, 0)
+ATTR(swift_error_result, OTHER, DROP, 0, PARAMETERS, 0, 0, 0)
+ATTR(swift_indirect_result, OTHER, DROP, 0, PARAMETERS, 0, 0, 0)
+ATTR(swift_name, OTHER, DROP, F_KEPT_OBJECT, ANYTHING, 1, 1, 1)
+ATTR(swift_newtype, OTHER, DROP, F_SKIP_ARGS, TYPEDEFS_ERROR, 0, MANY, 0)
+ATTR(swift_objc_members, OTHER, DROP, 0, OBJC_INTERFACES_ERROR, 0, 0, 0)
+ATTR(swift_private, OTHER, DROP, F_KEPT_FUNCTION | F_KEPT_OBJECT, ANYTHING, 0, 0, 0)
+ATTR(swift_wrapper, OTHER, DROP, F_SKIP_ARGS, TYPEDEFS_ERROR, 0, MANY, 0)
+ATTR(swiftasynccall, CALLING_CONV, ACT, F_TYPE | F_CALL_X86_64 | F_CALL_AARCH64, ANYTHING, 0, 0, 0)
+ATTR(swiftcall, CALLING_CONV, ACT, F_TYPE | F_CALL_X86_64 | F_CALL_AARCH64, ANYTHING, 0, 0, 0)
+ATTR(sycl_kernel, OTHER, IGNORE, 0, ANYTHING, 0, 0, 0)
+ATTR(sycl_special_class, OTHER, IGNORE, 0, ANYTHING, 0, 0, 0)
+ATTR(
+    sysv_abi,
+    CALLING_CONV,
+    ACT,
+    F_GCC | F_TYPE | F_CALL_X86_64 | F_CALL_AARCH64,
+    ANYTHING,
+    0,
+    0,
+    0)
+ATTR(target, OTHER, DROP, F_GCC | F_KEPT_FUNCTION, FUNCTIONS_ERROR, 1, 1, 1)
+ATTR(target_clones, OTHER, DROP, F_GCC | F_KEPT_FUNCTION, FUNCTIONS_ERROR, 0, MANY, ALL)
+ATTR(target_version, OTHER, DROP, F_GCC, FUNCTIONS_ERROR, 1, 1, 1)
+ATTR(test_typestate, OTHER, DROP, F_IDENT, MEMBER_FUNCTIONS, 1, 1, 0)
+ATTR(thiscall, CALLING_CONV, ACT, F_GCC | F_TYPE, ANYTHING, 0, 0, 0)
+ATTR(tls_model, TLS_MODEL, ACT, F_GCC, THREAD_LOCAL_VARIABLES_ERROR, 1, 1, 1)
+ATTR(transparent_union, TRANSPARENT_UNION, ACT, F_GCC, ANYTHING, 0, 0, 0)
+ATTR(trivial_abi, OTHER, IGNORE, 0, ANYTHING, 0, 0, 0)
+ATTR(try_acquire_capability, OTHER, DROP, F_SKIP_ARGS, FUNCTIONS_ERROR, 1, MANY, 0)
+ATTR(try_acquire_shared_capability, OTHER, DROP, F_SKIP_ARGS, FUNCTIONS_ERROR, 1, MANY, 0)
+ATTR(type_tag_for_datatype, OTHER, DROP, F_SKIP_ARGS, ANYTHING, 0, MANY, 0)
+ATTR(type_visibility, OTHER, DROP, F_IDENT, ANYTHING, 1, 1, 0)
+ATTR(unavailable, OTHER, DROP, F_KEPT_FUNCTION | F_KEPT_OBJECT, ANYTHING, 0, 1, 1)
+ATTR(uninitialized, OTHER, DROP, 0, LOCAL_VARIABLES, 0, 0, 0)
+ATTR(unlock_function, OTHER, DROP, F_KEPT_FUNCTION | F_SKIP_ARGS, FUNCTIONS, 0, MANY, 0)
+ATTR(unsafe_buffer_usage, OTHER, DROP, F_KEPT_FUNCTION, FUNCTIONS, 0, 0, 0)
+ATTR(unused, UNUSED, ACT, F_GCC, ANYTHING, 0, 0, 0)
+ATTR(use_handle, OTHER, DROP, 0, PARAMETERS, 1, 1, 1)
+ATTR(
+    used,
+    USED,
+    ACT,
+    F_GCC | F_KEPT_FUNCTION | F_KEPT_OBJECT,
+    NON_LOCAL_VARIABLES_FUNCTIONS_OBJC_METHODS,
+    0,
+    0,
+    0)
+ATTR(using_if_exists, OTHER, DROP, 0, USING_IF_EXISTS, 0, 0, 0)
+ATTR(vec_type_hint, OTHER, DROP, F_SKIP_ARGS, FUNCTIONS_ERROR, 1, 1, 0)
+ATTR(vecreturn, OTHER, DROP, 0, CLASSES_ERROR, 0, 0, 0)
+ATTR(vector_size, OTHER, REJECT, F_GCC | F_TYPE, ANYTHING, 1, 1, 0)
+ATTR(vectorcall, CALLING_CONV, ACT, F_TYPE | F_CALL_X86_64, ANYTHING, 0, 0, 0)
+ATTR(visibility, OTHER, DROP, F_GCC | F_KEPT_FUNCTION | F_KEPT_OBJECT | F_IDENT, ANYTHING, 1, 1, 0)
+ATTR(warn_unused, OTHER, DROP, F_GCC, RECORDS, 0, 0, 0)
+ATTR(
+    warn_unused_result,
+    WARN_UNUSED_RESULT,
+    ACT,
+    F_GCC | F_KEPT_FUNCTION,
+    WARN_UNUSED_RESULT,
+    0,
+    1,
+    1)
+ATTR(warning, OTHER, DROP, F_GCC, FUNCTIONS_ERROR, 1, 1, 1)
+ATTR(weak, WEAK, ACT, F_GCC | F_KEPT_FUNCTION | F_KEPT_OBJECT, VARIABLES_FUNCTIONS_CLASSES, 0, 0, 0)
+ATTR(weak_import, OTHER, DROP, F_KEPT_FUNCTION | F_KEPT_OBJECT, ANYTHING, 0, 0, 0)
+ATTR(
+    weakref,
+    WEAKREF,
+    ACT,
+    F_GCC | F_KEPT_FUNCTION | F_KEPT_OBJECT,
+    VARIABLES_FUNCTIONS_ERROR,
+    0,
+    1,
+    1)
+ATTR(work_group_size_hint, OTHER, DROP, 0, FUNCTIONS_ERROR, 3, 3, 0)
+ATTR(xray_always_instrument, OTHER, DROP, F_KEPT_FUNCTION, FUNCTIONS_OBJC_METHODS, 0, 0, 0)
+ATTR(xray_log_args, OTHER, DROP, F_KEPT_FUNCTION, FUNCTIONS_OBJC_METHODS, 1, 1, 0)
+ATTR(xray_never_instrument, OTHER, DROP, F_KEPT_FUNCTION, FUNCTIONS_OBJC_METHODS, 0, 0, 0)
+ATTR(zero_call_used_regs, OTHER, DROP, F_GCC | F_IDENT, FUNCTIONS_ERROR, 1, 1, 0)
+
+#undef ATTR_SUBJECTS
+#undef ATTR

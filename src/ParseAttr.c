@@ -21,101 +21,129 @@ static bool expectRParen(Parser *p) {
   return false;
 }
 
-/// \param p The parser.
-/// \return whether the current token is a string literal followed by `,` or `)`: an argument
-///   that is a string literal alone, which subc's expressions do not take.
-static bool isStringArgument(Parser *p) {
-  if (Parser_kind(p) != TOK_STRING)
-    return false;
-  int next = Parser_peekNext(p)->kind;
-  return next == TOK_COMMA || next == TOK_RPAREN;
-}
-
-/// Parse the arguments of an attribute as a list of assignment-expressions, as Clang's
-/// ParseAttributeArgumentList() does; an argument that is a string literal alone is not parsed
-/// as an expression (see isStringArgument()). The first is recorded for `aligned`: they go to the
-/// compilation's arena, as the attribute does.
+/// Parse the string literal that an attribute takes, as Clang's
+/// ParseUnevaluatedStringInAttribute() does: parentheses around it are allowed, and anything else
+/// is `expected string literal as argument of 'x' attribute`.
 ///
 /// \param p The parser.
 /// \param a The attribute.
-/// \return false if nothing is left of an expression, the last one parsed.
-static bool parseExpressionArguments(Parser *p, Attr *a) {
-  do {
-    SMLoc loc = Parser_tokLoc(p);
-    Expr *e = NULL;
-    if (isStringArgument(p)) {
-      Parser_consume(p);
-    } else {
-      UndeclaredMark open = Sema_openUndeclared(p->sema_);
-      EvalContext around = Sema_enterContext(p->sema_, EVAL_PLACE_ONCE);
-      BumpAlloc *saved = Sema_setArena(p->sema_, p->sema_->alloc);
-      e = Sema_closeUndeclared(p->sema_, open, Parser_parseAssignmentExpression(p));
-      Sema_setArena(p->sema_, saved);
-      Sema_leaveContext(p->sema_, around);
-      if (!e)
-        return false;
-      loc = NULL;
-    }
-    if (a->argCount++ == 0 && a->kind == ATTR_ALIGNED) {
-      a->u.align.expr = e;
-      a->u.align.stringLoc = loc;
-    }
-  } while (Parser_tryConsume(p, TOK_COMMA));
-  return true;
-}
-
-/// Parse the arguments of `deprecated`, string literals (Clang's StringArgument), each decoded
-/// as an unevaluated string (see Parser_parseUnevaluatedString()); the first is the message.
-/// Anything else is Clang's `expected string literal as argument of 'deprecated' attribute`.
-///
-/// \param p The parser.
-/// \param a The attribute.
+/// \param out Receives its bytes, decoded (see Parser_parseUnevaluatedString()).
 /// \return false after an error (reported).
-static bool parseStringArguments(Parser *p, Attr *a) {
-  do {
-    if (Parser_kind(p) != TOK_STRING) {
-      SourceMgr_reportError(
-          p->sm_,
-          Parser_tokLoc(p),
-          "expected string literal as argument of '%s' attribute",
-          a->name->name->str.data);
-      return false;
-    }
-    StringBuffer sb;
-    StringBuffer_init(&sb);
-    bool ok = Parser_parseUnevaluatedString(p, &sb);
-    if (ok && a->argCount == 0) {
-      char *copy = BumpAlloc_alloc(p->sema_->alloc, sb.length + 1);
-      memcpy(copy, sb.data, sb.length + 1);
-      a->u.message = StringRef_fromData(copy, sb.length);
-    }
-    StringBuffer_done(&sb);
-    if (!ok)
-      return false;
-    ++a->argCount;
-  } while (Parser_tryConsume(p, TOK_COMMA));
-  return true;
+static bool parseStringArgument(Parser *p, const Attr *a, StringBuffer *out) {
+  GrowableBuffer *stack = &p->skipBrackets_;
+  size_t base = ParserStack_count(stack, sizeof(ParserBracket));
+  bool ok = true;
+  while (ok && Parser_kind(p) == TOK_LPAREN) {
+    ParserBracket br;
+    ok = Parser_openBracket(p, &br);
+    if (ok)
+      ParserStack_push(stack, &br, sizeof(br));
+  }
+  if (ok && Parser_kind(p) != TOK_STRING) {
+    SourceMgr_reportError(
+        p->sm_,
+        Parser_tokLoc(p),
+        "expected string literal as argument of '%s' attribute",
+        a->name->name->str.data);
+    ok = false;
+  }
+  if (ok)
+    ok = Parser_parseUnevaluatedString(p, out);
+  // As in Clang, each parenthesis is closed after an error too.
+  for (size_t i = ParserStack_count(stack, sizeof(ParserBracket)); i-- > base;) {
+    ParserBracket br = ((const ParserBracket *)stack->data)[i];
+    ParserStack_truncate(stack, i, sizeof(ParserBracket));
+    Parser_closeBracket(p, &br);
+  }
+  return ok;
 }
 
-/// Parse the arguments of an attribute subc acts on, the current token being their `(`, as
-/// Clang's ParseAttributeArgsCommon() does: `mode` takes an identifier first; `deprecated`
-/// string literals; the others expressions. After an error in them, the rest is skipped to the
-/// `)` and the attribute is dropped.
+/// Parse an argument of an attribute that is an expression.
+///
+/// \param p The parser.
+/// \param a The attribute.
+/// \return the expression, that of `aligned` in the compilation's arena; NULL if nothing is left
+///   of it.
+static Expr *parseExpressionArgument(Parser *p, const Attr *a) {
+  UndeclaredMark open = Sema_openUndeclared(p->sema_);
+  EvalContext around = Sema_enterContext(p->sema_, EVAL_PLACE_ONCE);
+  BumpAlloc *saved = NULL;
+  if (a->kind == ATTR_ALIGNED)
+    saved = Sema_setArena(p->sema_, p->sema_->alloc);
+  Expr *e = Sema_closeUndeclared(p->sema_, open, Parser_parseAssignmentExpression(p));
+  if (a->kind == ATTR_ALIGNED)
+    Sema_setArena(p->sema_, saved);
+  Sema_leaveContext(p->sema_, around);
+  return e;
+}
+
+/// \param p The parser, at an identifier.
+/// \param a The attribute.
+/// \param first Whether it starts the first argument.
+/// \return whether the identifier is the argument, not the start of an expression: where the
+///   attribute takes an identifier, and, as Clang cannot know, alone as the first argument of an
+///   attribute that is unknown or that Clang ignores.
+static bool isIdentifierArgument(Parser *p, const Attr *a, bool first) {
+  if (!a->info || (a->info->flags & ATTR_FLAG_SILENT)) {
+    int next = first ? Parser_peekNext(p)->kind : TOK_EOF;
+    return next == TOK_COMMA || next == TOK_RPAREN;
+  }
+  return (a->info->flags & ATTR_FLAG_IDENTS) || (first && (a->info->flags & ATTR_FLAG_IDENT));
+}
+
+/// \param p The parser.
+/// \param a The attribute.
+/// \param i The number of an argument, without an identifier before it.
+/// \return whether it is a string literal.
+static bool isStringArgument(const Attr *a, unsigned i) {
+  unsigned strings = a->info ? a->info->stringArgs : 0;
+  return strings == ATTR_STRINGS_ALL || (i < 8 && (strings >> i & 1));
+}
+
+/// Parse the arguments of an attribute, the current token being their `(`, as Clang's
+/// ParseAttributeArgsCommon() does (see the table for what each is). After an error in one, the
+/// rest is skipped to the `)` and the attribute is dropped.
 ///
 /// \param p The parser.
 /// \param a The attribute.
 /// \return whether the attribute is kept.
-static bool parseActedOnArguments(Parser *p, Attr *a) {
+static bool parseArguments(Parser *p, Attr *a) {
   Parser_consume(p);
   bool ok = true;
-  if (a->kind == ATTR_MODE && Parser_kind(p) == TOK_IDENT) {
-    a->u.mode.ident = Parser_tok(p)->u.ident;
-    a->argCount = 1;
-    Parser_consume(p);
-    if (Parser_tryConsume(p, TOK_COMMA))
-      ok = parseExpressionArguments(p, a);
-  } else if (Parser_kind(p) != TOK_RPAREN) {
-    ok = a->kind == ATTR_DEPRECATED ? parseStringArguments(p, a) : parseExpressionArguments(p, a);
+  // Clang counts the string literals after an identifier from 0.
+  unsigned expressions = 0;
+  if (Parser_kind(p) != TOK_RPAREN) {
+    do {
+      bool first = a->argCount == 0;
+      AttrArg arg;
+      memset(&arg, 0, sizeof(arg));
+      arg.range.start = Parser_tokLoc(p);
+      if (Parser_kind(p) == TOK_IDENT && isIdentifierArgument(p, a, first)) {
+        arg.ident = Parser_tok(p)->u.ident;
+        Parser_consume(p);
+      } else if (isStringArgument(a, expressions)) {
+        StringBuffer sb;
+        StringBuffer_init(&sb);
+        ok = parseStringArgument(p, a, &sb);
+        if (ok && first) {
+          char *copy = BumpAlloc_alloc(p->sema_->alloc, sb.length + 1);
+          memcpy(copy, sb.data, sb.length + 1);
+          arg.string = StringRef_fromData(copy, sb.length);
+        }
+        StringBuffer_done(&sb);
+        ++expressions;
+      } else {
+        arg.expr = parseExpressionArgument(p, a);
+        ok = arg.expr != NULL;
+        ++expressions;
+      }
+      if (!ok)
+        break;
+      arg.range.end = p->prevEnd_;
+      if (first)
+        a->arg = arg;
+      ++a->argCount;
+    } while (Parser_tryConsume(p, TOK_COMMA));
   }
   if (!ok) {
     Parser_skipUntil(p, TOK_RPAREN, 0, PARSER_SKIP_STOP_AT_SEMI);
@@ -133,7 +161,8 @@ static bool expectsOperand(int kind) {
       kind == TOK_ARROW;
 }
 
-/// Skip the arguments of an attribute subc does not parse, whose `(` is consumed, to their `)`,
+/// Skip the arguments of an attribute that Clang parses with a parser of its own (see
+/// ATTR_FLAG_SKIP_ARGS), whose `(` is consumed, to their `)`,
 /// as balanced tokens, with the errors of Clang's parse of them as an expression list that a
 /// balanced skip can see, and its recovery:
 /// - where an operand is expected (after the `(`, a `,`, an operator, a `(` or `[`), a `[`,
@@ -235,7 +264,6 @@ static bool skipAttributeArguments(Parser *p, const Attr *a) {
 
 /// Parse one attribute of a list, the current token being its name (an identifier or a
 /// keyword), and append it to \p list. One subc rejects is reported here (see ATTR_REJECT).
-/// The arguments of one it does not act on, or does not know, are skipped as balanced tokens.
 ///
 /// \param p The parser.
 /// \param list Receives the attribute.
@@ -256,12 +284,12 @@ static void parseAttribute(Parser *p, AttrList *list, unsigned batch) {
   }
   if (Parser_kind(p) == TOK_LPAREN) {
     bool kept;
-    if (a->info && a->info->action == ATTR_ACT) {
-      kept = parseActedOnArguments(p, a);
-    } else {
+    if (a->info && (a->info->flags & ATTR_FLAG_SKIP_ARGS)) {
       Parser_consume(p);
       kept = skipAttributeArguments(p, a);
       a->argCount = 1;
+    } else {
+      kept = parseArguments(p, a);
     }
     if (!kept)
       return;

@@ -302,6 +302,14 @@ static void nameAnonymousTag(const DeclSpec *ds, const Declarator *d, QualType t
   TagType_setTypedefName(tagType, d->ident->name);
 }
 
+/// \param duration The storage duration of an object.
+/// \return what it is for its attributes (see Sema_attrOn()).
+static unsigned attrOnDuration(StorageDuration duration) {
+  return duration == STORAGE_AUTOMATIC ? ATTR_ON_AUTOMATIC
+      : duration == STORAGE_THREAD     ? ATTR_ON_THREAD
+                                       : ATTR_ON_STATIC;
+}
+
 Decl *Sema_actOnDeclarator(Sema *s, const DeclSpec *spec, Declarator *d, DefKind def) {
   assert(d->ident && "a named declarator");
   // The checks below drop the specifiers C11 does not allow, as Clang does.
@@ -330,7 +338,10 @@ Decl *Sema_actOnDeclarator(Sema *s, const DeclSpec *spec, Declarator *d, DefKind
     break;
   }
   DeclAttrs attrs;
-  Sema_processDeclAttrs(s, kind, &ds, d, ds.isInline, &type, &attrs);
+  unsigned on = Sema_attrOn(kind, type) | (ds.isInline ? ATTR_ON_INLINE : 0);
+  if (kind == DECL_VAR)
+    on |= attrOnDuration(durationOf(s, &ds));
+  Sema_processDeclAttrs(s, kind, &ds, d, on, &type, &attrs);
   // An invalid parameter makes the function declared invalid, as in Clang's
   // ActOnFunctionDeclarator(): not what only has such a function in its type, and not the
   // declarator, as the declarators after it are declared.
@@ -444,7 +455,7 @@ Decl *Sema_actOnParam(Sema *s, const DeclSpec *spec, Declarator *d) {
   }
   alignAsNotAllowed(s, &ds, "'_Alignas' attribute cannot be applied to a function parameter");
   DeclAttrs attrs;
-  Sema_processDeclAttrs(s, DECL_PARAM, &ds, d, false, &type, &attrs);
+  Sema_processDeclAttrs(s, DECL_PARAM, &ds, d, Sema_attrOn(DECL_PARAM, type), &type, &attrs);
   if (attrs.invalid)
     d->declInvalid = true;
   applySpecifiers(decl, &ds);
