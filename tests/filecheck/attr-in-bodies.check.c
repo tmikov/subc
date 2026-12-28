@@ -116,7 +116,8 @@ void weaks(int par __attribute__((weak))) {
 _Thread_local int h1 __attribute__((tls_model("fast")));
 _Thread_local int h2 __attribute__((tls_model("global-dynamic"), tls_model("local-exec")));
 void models(void) {
-  static _Thread_local int a1 __attribute__((tls_model("x"))), a2 __attribute__((tls_model("local-dynamic")));
+  static _Thread_local int a1 __attribute__((tls_model("x"))),
+    a2 __attribute__((tls_model("local-dynamic")));
   int a3 __attribute__((tls_model("initial-exec")));
 }
 
@@ -146,7 +147,8 @@ struct __attribute__((warn_unused_result)) k9;
 extern int l1 __attribute__((used)), l2 __attribute__((retain, used)), l3 __attribute__((used)) ;
 int l3 __attribute__((used)), l4 __attribute__((used));
 extern int l4 __attribute__((used));
-int l5 __attribute__((nomerge)), (*l6)(void) __attribute__((nomerge)), (*l7[2])(void) __attribute__((nomerge));
+int l5 __attribute__((nomerge)), (*l6)(void) __attribute__((nomerge)), (*l7[2])(void)
+  __attribute__((nomerge));
 void kept(void) {
   int a1 __attribute__((used));
   static int a2 __attribute__((used, retain));
@@ -156,13 +158,15 @@ void kept(void) {
 __attribute__((naked)) int m1(void) { return 1; }
 int m2(void) __attribute__((naked));
 int m2(void) { ; int local; }
-__attribute__((naked)) void m3(void) { register int a __asm__("rax"); register int b __asm__("rbx") = 1; }
+__attribute__((naked)) void m3(void) { register int a __asm__("rax"); register int b __asm__("rbx")
+  = 1; }
 __attribute__((naked)) void m4(void) { typedef int T; }
 __attribute__((naked)) void m5(void) { ; { } }
 #else
 int n1 __attribute__((section("x"))), n2 __attribute__((section("__DATA, ")));
 int n3 __attribute__((section("__DATA,x"))), n4 __attribute__((section(" __DATA , x ,regular")));
-int n5 __attribute__((section("__DATA,sixteen_letters_"))), n6 __attribute__((section("__DATA,seventeen_letters")));
+int n5 __attribute__((section("__DATA,sixteen_letters_"))),
+  n6 __attribute__((section("__DATA,seventeen_letters")));
 void n7(void) __attribute__((alias("n8")));
 int n8(void) __attribute__((ifunc("n7")));
 #endif
@@ -247,38 +251,38 @@ int n8(void) __attribute__((ifunc("n7")));
 // CHECK-NEXT: {{.*}}.c:113:25: error: weakref declaration of 'a8' must be in a global context
 // CHECK-NEXT: {{.*}}.c:116:47: error: tls_model must be "global-dynamic", "local-dynamic", "initial-exec" or "local-exec"
 // CHECK-NEXT: {{.*}}.c:119:56: error: tls_model must be "global-dynamic", "local-dynamic", "initial-exec" or "local-exec"
-// CHECK-NEXT: {{.*}}.c:120:25: error: 'tls_model' attribute only applies to thread-local variables
-// CHECK-NEXT: {{.*}}.c:123:6: warning: 'pure' attribute on function returning 'void'; attribute ignored
-// CHECK-NEXT: {{.*}}.c:124:6: warning: 'const' attribute on function returning 'void'; attribute ignored
-// CHECK-NEXT: {{.*}}.c:125:5: warning: 'const' attribute imposes more restrictions; 'pure' attribute ignored
-// CHECK-NEXT: {{.*}}.c:126:6: warning: 'const' attribute imposes more restrictions; 'pure' attribute ignored
-// CHECK-NEXT: {{.*}}.c:126:6: warning: 'const' attribute on function returning 'void'; attribute ignored
-// CHECK-NEXT: {{.*}}.c:131:8: warning: 'pure' attribute on function returning 'void'; attribute ignored
-// CHECK-NEXT: {{.*}}.c:132:7: warning: 'const' attribute imposes more restrictions; 'pure' attribute ignored
-// CHECK-NEXT: {{.*}}.c:135:30: warning: attribute 'warn_unused_result' cannot be applied to functions without return value
-// CHECK-NEXT: {{.*}}.c:137:33: warning: attribute 'warn_unused_result' cannot be applied to functions without return value
-// CHECK-NEXT: {{.*}}.c:138:38: warning: attribute 'warn_unused_result' cannot be applied to functions without return value
-// CHECK-NEXT: {{.*}}.c:140:23: warning: 'warn_unused_result' attribute only applies to Objective-C methods, enums, structs, unions, classes, functions, function pointers, and typedefs
-// CHECK-NEXT: {{.*}}.c:142:23: warning: attribute declaration must precede definition
-// CHECK-NEXT: {{.*}}.c:141:8: note: previous definition is here
-// CHECK-NEXT: {{.*}}.c:146:30: warning: 'used' attribute ignored on a non-definition declaration
-// CHECK-NEXT: {{.*}}.c:146:64: warning: 'used' attribute ignored on a non-definition declaration
-// CHECK-NEXT: {{.*}}.c:146:56: warning: 'retain' attribute ignored on a non-definition declaration
-// CHECK-NEXT: {{.*}}.c:146:90: warning: 'used' attribute ignored on a non-definition declaration
-// CHECK-NEXT: {{.*}}.c:149:23: warning: 'nomerge' attribute is ignored because 'l5' is not a function pointer
-// CHECK-NEXT: {{.*}}.c:149:102: warning: 'nomerge' attribute is ignored because 'l7' is not a function pointer
-// CHECK-NEXT: {{.*}}.c:151:25: warning: 'used' attribute only applies to variables with non-local storage, functions, and Objective-C methods
-// CHECK-NEXT: {{.*}}.c:153:32: warning: 'used' attribute ignored on a non-definition declaration
-// CHECK-NEXT: {{.*}}.c:156:39: error: non-ASM statement in naked function is not supported
-// CHECK-NEXT: {{.*}}.c:156:16: note: attribute is here
-// CHECK-NEXT: {{.*}}.c:158:18: error: non-ASM statement in naked function is not supported
-// CHECK-NEXT: {{.*}}.c:157:29: note: attribute is here
-// CHECK-NEXT: {{.*}}.c:159:71: error: non-ASM statement in naked function is not supported
-// CHECK-NEXT: {{.*}}.c:159:16: note: attribute is here
-// CHECK-NEXT: {{.*}}.c:160:40: error: non-ASM statement in naked function is not supported
-// CHECK-NEXT: {{.*}}.c:160:16: note: attribute is here
-// CHECK-NEXT: {{.*}}.c:161:42: error: non-ASM statement in naked function is not supported
+// CHECK-NEXT: {{.*}}.c:121:25: error: 'tls_model' attribute only applies to thread-local variables
+// CHECK-NEXT: {{.*}}.c:124:6: warning: 'pure' attribute on function returning 'void'; attribute ignored
+// CHECK-NEXT: {{.*}}.c:125:6: warning: 'const' attribute on function returning 'void'; attribute ignored
+// CHECK-NEXT: {{.*}}.c:126:5: warning: 'const' attribute imposes more restrictions; 'pure' attribute ignored
+// CHECK-NEXT: {{.*}}.c:127:6: warning: 'const' attribute imposes more restrictions; 'pure' attribute ignored
+// CHECK-NEXT: {{.*}}.c:127:6: warning: 'const' attribute on function returning 'void'; attribute ignored
+// CHECK-NEXT: {{.*}}.c:132:8: warning: 'pure' attribute on function returning 'void'; attribute ignored
+// CHECK-NEXT: {{.*}}.c:133:7: warning: 'const' attribute imposes more restrictions; 'pure' attribute ignored
+// CHECK-NEXT: {{.*}}.c:136:30: warning: attribute 'warn_unused_result' cannot be applied to functions without return value
+// CHECK-NEXT: {{.*}}.c:138:33: warning: attribute 'warn_unused_result' cannot be applied to functions without return value
+// CHECK-NEXT: {{.*}}.c:139:38: warning: attribute 'warn_unused_result' cannot be applied to functions without return value
+// CHECK-NEXT: {{.*}}.c:141:23: warning: 'warn_unused_result' attribute only applies to Objective-C methods, enums, structs, unions, classes, functions, function pointers, and typedefs
+// CHECK-NEXT: {{.*}}.c:143:23: warning: attribute declaration must precede definition
+// CHECK-NEXT: {{.*}}.c:142:8: note: previous definition is here
+// CHECK-NEXT: {{.*}}.c:147:30: warning: 'used' attribute ignored on a non-definition declaration
+// CHECK-NEXT: {{.*}}.c:147:64: warning: 'used' attribute ignored on a non-definition declaration
+// CHECK-NEXT: {{.*}}.c:147:56: warning: 'retain' attribute ignored on a non-definition declaration
+// CHECK-NEXT: {{.*}}.c:147:90: warning: 'used' attribute ignored on a non-definition declaration
+// CHECK-NEXT: {{.*}}.c:150:23: warning: 'nomerge' attribute is ignored because 'l5' is not a function pointer
+// CHECK-NEXT: {{.*}}.c:151:18: warning: 'nomerge' attribute is ignored because 'l7' is not a function pointer
+// CHECK-NEXT: {{.*}}.c:153:25: warning: 'used' attribute only applies to variables with non-local storage, functions, and Objective-C methods
+// CHECK-NEXT: {{.*}}.c:155:32: warning: 'used' attribute ignored on a non-definition declaration
+// CHECK-NEXT: {{.*}}.c:158:39: error: non-ASM statement in naked function is not supported
+// CHECK-NEXT: {{.*}}.c:158:16: note: attribute is here
+// CHECK-NEXT: {{.*}}.c:160:18: error: non-ASM statement in naked function is not supported
+// CHECK-NEXT: {{.*}}.c:159:29: note: attribute is here
+// CHECK-NEXT: {{.*}}.c:161:71: error: non-ASM statement in naked function is not supported
 // CHECK-NEXT: {{.*}}.c:161:16: note: attribute is here
+// CHECK-NEXT: {{.*}}.c:163:40: error: non-ASM statement in naked function is not supported
+// CHECK-NEXT: {{.*}}.c:163:16: note: attribute is here
+// CHECK-NEXT: {{.*}}.c:164:42: error: non-ASM statement in naked function is not supported
+// CHECK-NEXT: {{.*}}.c:164:16: note: attribute is here
 // CHECK-NEXT: {{.*}}.c:58:5: error: 'd3' causes a section type conflict with 'd1'
 // CHECK-NEXT: {{.*}}.c:53:6: note: declared here
 // CHECK-NEXT: {{.*}}.c:60:5: error: 'd5' causes a section type conflict with 'd4'
@@ -286,8 +290,8 @@ int n8(void) __attribute__((ifunc("n7")));
 // CHECK-NEXT: {{.*}}.c:64:11: error: 'd9' causes a section type conflict with 'd8'
 // CHECK-NEXT: {{.*}}.c:63:5: note: declared here
 // CHECK-NEXT: {{^}}== --target=arm64-apple-macos -DMACOS{{$}}
-// CHECK-NEXT: {{.*}}.c:163:31: error: argument to 'section' attribute is not valid for this target: mach-o section specifier requires a segment and section separated by a comma
-// CHECK-NEXT: {{.*}}.c:163:65: error: argument to 'section' attribute is not valid for this target: mach-o section specifier requires a segment and section separated by a comma
-// CHECK-NEXT: {{.*}}.c:165:87: error: argument to 'section' attribute is not valid for this target: mach-o section specifier requires a section whose length is between 1 and 16 characters
-// CHECK-NEXT: {{.*}}.c:166:30: error: aliases are not supported on darwin
+// CHECK-NEXT: {{.*}}.c:166:31: error: argument to 'section' attribute is not valid for this target: mach-o section specifier requires a segment and section separated by a comma
+// CHECK-NEXT: {{.*}}.c:166:65: error: argument to 'section' attribute is not valid for this target: mach-o section specifier requires a segment and section separated by a comma
+// CHECK-NEXT: {{.*}}.c:169:29: error: argument to 'section' attribute is not valid for this target: mach-o section specifier requires a section whose length is between 1 and 16 characters
+// CHECK-NEXT: {{.*}}.c:170:30: error: aliases are not supported on darwin
 // CHECK-NEXT: {{^}}END{{$}}

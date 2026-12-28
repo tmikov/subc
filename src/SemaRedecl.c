@@ -353,7 +353,12 @@ static void checkAttrsAfterDefinition(Sema *s, Decl *d, const Decl *old) {
   const Attr **attrs = NULL;
   for (size_t i = 0; i < count; ++i) {
     const Attr *a = d->extra->attrs[i];
-    // A second definition is reported as such.
+    if (a->kind == ATTR_ALIAS && d->kind == DECL_VAR) {
+      Sema_errorNamed(s, d, "redefinition of '%s'");
+      Sema_noteEarlierDecl(s, def, true);
+      d->invalid = true;
+    }
+    // A second definition of a function is reported as such.
     if (isAliasAttr(a) || chainHasAttr(def, a)) {
       if (!attrs)
         attrs = BumpAlloc_alloc(s->alloc, count * sizeof(*attrs));
@@ -382,13 +387,13 @@ static void checkAttrsAfterDefinition(Sema *s, Decl *d, const Decl *old) {
 
 void Sema_mergeAttrs(Sema *s, Decl *d, const Decl *old) {
   checkAttrsAfterDefinition(s, d, old);
-  Sema_checkMergedSection(s, d, old);
   const DeclExtra *oldExtra = Decl_extra(old);
   if (d->ownAsmLabel && oldExtra->asmLabel.data &&
       !StringRef_equals(d->extra->asmLabel, oldExtra->asmLabel)) {
     SourceMgr_reportError(s->sm, d->nameRange.start, "conflicting asm label");
     SourceMgr_reportNote(s->sm, oldExtra->asmLabelLoc, "previous declaration is here");
   }
+  Sema_checkMergedSection(s, d, old);
 }
 
 /// Redeclare a typedef name (Clang's MergeTypedefNameDecl): C11 allows it with the same type, not
@@ -575,6 +580,11 @@ static const char *storageConflict(const Sema *s, const Decl *d, const Decl *old
 /// \param merge Whether \p old was visible, so that its type is taken over (C11 6.2.7p4).
 static void redeclareVar(Sema *s, Decl *d, Decl *old, bool merge) {
   Sema_mergeAttrs(s, d, old);
+  if (d->invalid) {
+    // An `alias` after a definition: nothing more is said of it.
+    Sema_keepConflicting(s, d);
+    return;
+  }
   mergeAlignAs(s, d, old);
   QualType type = d->type;
   const DeclDefs *defs = old->kind == DECL_VAR ? Decl_defs(old) : NULL;
@@ -732,6 +742,11 @@ static void declareOrdinary(Sema *s, Decl *d) {
   }
   if (d->kind == DECL_TYPEDEF)
     return;
+  if (d->isAlias && d->linkage == LINKAGE_EXTERNAL && Decl_findAttr(d, ATTR_WEAKREF)) {
+    // An error, which Sema_checkMergedAttrs() reports.
+    d->isAlias = false;
+    d->definition = DEF_NONE;
+  }
   Decl_recordDefinition(d);
   if (!fileScope && d->first == d && !d->invalid && d->linkage == LINKAGE_EXTERNAL &&
       !d->ident->linked && !Sema_isBuiltinName(d->ident))

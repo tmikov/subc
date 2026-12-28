@@ -7,6 +7,8 @@
 
 #include "SemaAttrInternal.h"
 #include "SemaExprInternal.h"
+#include "SemaRedeclInternal.h"
+#include "SemaTagInternal.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -233,13 +235,15 @@ static bool actOnAlias(Sema *s, const AttrOwner *owner, const Attr *a, DeclAttrs
   bool isDefinition = owner->kind == DECL_FUNCTION
       ? owner->d->isDefinition
       : Sema_atFileScope(s) && !(owner->ds->storageClass & (SC_EXTERN | SC_STATIC));
-  if (isDefinition) {
+  // A second one is on a definition too.
+  if (isDefinition || out->alias) {
     SourceMgr_reportError(
         s->sm,
         a->loc,
         "definition '%s' cannot also be an %s",
         owner->d->ident->name->str.data,
         isAlias ? "alias" : "ifunc");
+    out->aliasOnDefinition = owner->kind == DECL_FUNCTION && isDefinition;
     return false;
   }
   if (isAlias)
@@ -306,6 +310,14 @@ bool Sema_actOnEntityAttr(Sema *s, const AttrOwner *owner, const Attr *a, DeclAt
     out->warnUnusedResult = true;
     return true;
   }
+  case ATTR_POINTER_RESULT: {
+    QualType fn = functionTypeOf(*owner->type);
+    if (fn.type && QualType_kind(FunctionType_return(fn)) != TY_POINTER) {
+      Sema_warnIgnoredAttr(s, a, "'%s' attribute only applies to return values that are pointers");
+      return false;
+    }
+    return true;
+  }
   case ATTR_NOMERGE:
     if (owner->kind != DECL_FUNCTION &&
         (QualType_kind(*owner->type) != TY_POINTER || !functionTypeOf(*owner->type).type)) {
@@ -326,7 +338,7 @@ bool Sema_actOnEntityAttr(Sema *s, const AttrOwner *owner, const Attr *a, DeclAt
 }
 
 void Sema_finishAttrList(Sema *s, const AttrOwner *owner, const Attr *first, DeclAttrs *out) {
-  if (!out->weakref || out->alias)
+  if (!out->weakref || (out->alias && out->alias->kind != ATTR_IFUNC))
     return;
   SourceMgr_reportError(
       s->sm,
@@ -433,18 +445,19 @@ void Sema_checkPureUsage(Sema *s, Decl *fn) {
   }
 }
 
-/// \param d An object.
-/// \return the attribute that makes it a name of another one: `alias` or `weakref("target")`; NULL
-///   for none.
+/// \param d An object or a function.
+/// \return the attribute written on it that makes it a name of another one: `alias` or
+///   `weakref("target")`; NULL for none.
 static const Attr *aliasOf(const Decl *d) {
-  const Attr *a = Decl_findAttr(d, ATTR_ALIAS);
+  const DeclExtra *extra = Decl_extra(d);
+  const Attr *a = findIn(extra->attrs, extra->attrCount, ATTR_ALIAS);
   if (a)
     return a;
-  a = Decl_findAttr(d, ATTR_WEAKREF);
+  a = findIn(extra->attrs, extra->attrCount, ATTR_WEAKREF);
   return a && a->argCount ? a : NULL;
 }
 
-void Sema_checkMergedAttrs(Sema *s, Decl *d) {
+void Sema_checkMergedAttrs(Sema *s, Decl *d, bool hasBody) {
   const DeclExtra *extra = Decl_extra(d);
   if (!extra->attrCount && !extra->inheritedCount)
     return;
@@ -459,13 +472,17 @@ void Sema_checkMergedAttrs(Sema *s, Decl *d) {
     dropAttr(s, d, ATTR_WEAKREF);
     dropAttr(s, d, ATTR_ALIAS);
   }
-  if (d->kind != DECL_VAR)
-    return;
+  // `weakref("name")` of a function: its `alias` was checked when it was applied.
   a = aliasOf(d);
-  if (a && d->u.var.init) {
+  if (a && (hasBody || (d->kind == DECL_VAR && d->u.var.init))) {
     SourceMgr_reportError(s->sm, a->loc, "definition '%s' cannot also be an alias", Decl_name(d));
     dropAttr(s, d, ATTR_ALIAS);
+    d->isAlias = false;
+    if (hasBody && !d->invalid)
+      Sema_invalidateDefinition(d);
   }
+  if (d->kind != DECL_VAR)
+    return;
   if (d->definition != DEF_NONE)
     return;
   // Not one the object has from an earlier declaration too.
@@ -490,6 +507,14 @@ void Sema_enterObjectSection(Sema *s, const Decl *d) {
 void Sema_checkMergedSection(Sema *s, const Decl *d, const Decl *old) {
   const Attr *own = findIn(Decl_extra(d)->attrs, Decl_extra(d)->attrCount, ATTR_SECTION);
   const Attr *earlier = own ? Decl_findAttr(old, ATTR_SECTION) : NULL;
+  if (own && !earlier && d->kind == DECL_VAR && d->definition == DEF_NONE) {
+    SourceMgr_reportWarning(
+        s->sm,
+        d->nameRange.start,
+        WARN_SECTION,
+        "section attribute is specified on redeclared variable");
+    Sema_noteEarlierDecl(s, old, false);
+  }
   if (earlier && !StringRef_equals(own->arg.string, earlier->arg.string))
     warnSectionMismatch(s, own, earlier);
 }

@@ -15,7 +15,8 @@ int (*a4)(int) __attribute__((format(printf, 1), nothrow, cold));
 int (*a5)() __attribute__((format(printf, 1, 2), nothrow));
 int b1() __attribute__((format(printf, 1, 2), cold, artificial));
 inline int b2(int) __attribute__((artificial, unknown_one, malloc(1)));
-int b3(int) __attribute__((flag_enum, warn_unused, tls_model("local-exec"), lockable, counted_by(i)));
+int b3(int)
+  __attribute__((flag_enum, warn_unused, tls_model("local-exec"), lockable, counted_by(i)));
 int b4(int) __attribute__((fallthrough, musttail));
 typedef int c1 __attribute__((cold, overloadable, noescape, alias("i"), alloc_size(1)));
 void c2(int p __attribute__((cold, section("x"), cleanup(c2), weak, used, format(printf, 1, 2))));
@@ -25,8 +26,10 @@ struct c3 {
   int (*f)(int) __attribute__((nothrow, hot));
 };
 struct __attribute__((flag_enum, cold, weak, section("x"), warn_unused, alias("x"))) c4 { int a; };
-union __attribute__((abi_tag("x"), warn_unused_result, no_randomize_layout)) c5 { int a; } __attribute__((hot));
-enum __attribute__((flag_enum, warn_unused, enum_extensibility(open))) c6 { E1 __attribute__((cold, deprecated)) };
+union __attribute__((abi_tag("x"), warn_unused_result, no_randomize_layout)) c5 { int a; }
+  __attribute__((hot));
+enum __attribute__((flag_enum, warn_unused, enum_extensibility(open))) c6 {
+  E1 __attribute__((cold, deprecated)) };
 
 int d1 __attribute__((common(1), unused(1), nocommon(1, 2)));
 int d2(char *) __attribute__((format(printf, 1), format, format_arg, alloc_size(1, 2, 3)));
@@ -73,86 +76,86 @@ void g(void) {
 // CHECK-NEXT: {{.*}}.c:16:53: warning: 'artificial' attribute only applies to inline functions
 // CHECK-NEXT: {{.*}}.c:17:47: warning: unknown attribute 'unknown_one' ignored
 // CHECK-NEXT: {{.*}}.c:17:60: error: 'malloc' attribute takes no arguments
-// CHECK-NEXT: {{.*}}.c:18:28: warning: 'flag_enum' attribute only applies to enums
-// CHECK-NEXT: {{.*}}.c:18:39: warning: 'warn_unused' attribute only applies to structs, unions, and classes
-// CHECK-NEXT: {{.*}}.c:18:52: error: 'tls_model' attribute only applies to thread-local variables
-// CHECK-NEXT: {{.*}}.c:18:77: warning: 'lockable' attribute only applies to structs, unions, and classes
-// CHECK-NEXT: {{.*}}.c:18:87: warning: 'counted_by' attribute only applies to non-static data members
-// CHECK-NEXT: {{.*}}.c:19:28: error: 'fallthrough' attribute cannot be applied to a declaration
-// CHECK-NEXT: {{.*}}.c:19:41: error: 'musttail' attribute cannot be applied to a declaration
-// CHECK-NEXT: {{.*}}.c:20:31: warning: 'cold' attribute only applies to functions
-// CHECK-NEXT: {{.*}}.c:20:37: error: 'overloadable' attribute only applies to functions
-// CHECK-NEXT: {{.*}}.c:20:51: warning: 'noescape' attribute only applies to parameters
-// CHECK-NEXT: {{.*}}.c:20:61: error: 'alias' attribute only applies to functions and global variables
-// CHECK-NEXT: {{.*}}.c:20:73: warning: 'alloc_size' attribute only applies to non-K&R-style functions
-// CHECK-NEXT: {{.*}}.c:21:58: error: use of undeclared identifier 'c2'
-// CHECK-NEXT: {{.*}}.c:21:30: warning: 'cold' attribute only applies to functions
-// CHECK-NEXT: {{.*}}.c:21:36: error: 'section' attribute only applies to functions, global variables, Objective-C methods, and Objective-C properties
-// CHECK-NEXT: {{.*}}.c:21:69: warning: 'used' attribute only applies to variables with non-local storage, functions, and Objective-C methods
-// CHECK-NEXT: {{.*}}.c:21:75: warning: 'format' attribute only applies to Objective-C methods, blocks, and non-K&R-style functions
-// CHECK-NEXT: {{.*}}.c:23:37: warning: 'cold' attribute only applies to functions
-// CHECK-NEXT: {{.*}}.c:23:43: warning: 'weak' attribute only applies to variables, functions, and classes
-// CHECK-NEXT: {{.*}}.c:23:49: error: 'section' attribute only applies to functions, global variables, Objective-C methods, and Objective-C properties
-// CHECK-NEXT: {{.*}}.c:24:28: warning: 'noinline' attribute only applies to functions and statements
-// CHECK-NEXT: {{.*}}.c:24:38: error: 'alias' attribute only applies to functions and global variables
-// CHECK-NEXT: {{.*}}.c:25:41: warning: 'hot' attribute only applies to functions
-// CHECK-NEXT: {{.*}}.c:27:23: warning: 'flag_enum' attribute only applies to enums
-// CHECK-NEXT: {{.*}}.c:27:34: warning: 'cold' attribute only applies to functions
-// CHECK-NEXT: {{.*}}.c:27:40: warning: 'weak' attribute only applies to variables, functions, and classes
-// CHECK-NEXT: {{.*}}.c:27:46: error: 'section' attribute only applies to functions, global variables, Objective-C methods, and Objective-C properties
-// CHECK-NEXT: {{.*}}.c:27:73: error: 'alias' attribute only applies to functions and global variables
-// CHECK-NEXT: {{.*}}.c:28:22: error: 'abi_tag' attribute only applies to structs, variables, functions, and namespaces
-// CHECK-NEXT: {{.*}}.c:28:107: warning: 'hot' attribute only applies to functions
-// CHECK-NEXT: {{.*}}.c:29:32: warning: 'warn_unused' attribute only applies to structs, unions, and classes
-// CHECK-NEXT: {{.*}}.c:29:95: warning: 'cold' attribute only applies to functions
-// CHECK-NEXT: {{.*}}.c:31:23: error: 'common' attribute takes no arguments
-// CHECK-NEXT: {{.*}}.c:31:34: error: 'unused' attribute takes no arguments
-// CHECK-NEXT: {{.*}}.c:31:45: error: 'nocommon' attribute takes no arguments
-// CHECK-NEXT: {{.*}}.c:32:31: error: 'format' attribute requires exactly 3 arguments
-// CHECK-NEXT: {{.*}}.c:32:50: error: 'format' attribute requires exactly 3 arguments
-// CHECK-NEXT: {{.*}}.c:32:58: error: 'format_arg' attribute takes one argument
-// CHECK-NEXT: {{.*}}.c:32:70: error: 'alloc_size' attribute takes no more than 2 arguments
-// CHECK-NEXT: {{.*}}.c:33:28: error: 'assume_aligned' attribute takes at least 1 argument
-// CHECK-NEXT: {{.*}}.c:33:44: error: 'patchable_function_entry' attribute takes at least 1 argument
-// CHECK-NEXT: {{.*}}.c:33:70: error: 'alloc_size' attribute takes at least 1 argument
-// CHECK-NEXT: {{.*}}.c:34:29: error: 'constructor' attribute takes no more than 1 argument
-// CHECK-NEXT: {{.*}}.c:34:48: error: 'assume_aligned' attribute takes no more than 2 arguments
-// CHECK-NEXT: {{.*}}.c:35:36: error: expected string literal as argument of 'section' attribute
-// CHECK-NEXT: {{.*}}.c:35:46: error: expected string literal as argument of 'alias' attribute
-// CHECK-NEXT: {{.*}}.c:35:58: error: expected string literal as argument of 'weakref' attribute
-// CHECK-NEXT: {{.*}}.c:36:56: error: expected string literal as argument of 'annotate' attribute
-// CHECK-NEXT: {{.*}}.c:37:63: error: expected expression
-// CHECK-NEXT: {{.*}}.c:38:40: error: use of undeclared identifier 'zz'
-// CHECK-NEXT: {{.*}}.c:39:72: error: use of undeclared identifier 'zz'
-// CHECK-NEXT: {{.*}}.c:39:88: error: use of undeclared identifier 'zz'
-// CHECK-NEXT: {{.*}}.c:39:23: warning: unknown attribute 'unknown_one' ignored
-// CHECK-NEXT: {{.*}}.c:39:40: warning: unknown attribute 'unknown_one' ignored
-// CHECK-NEXT: {{.*}}.c:40:60: error: expected ')'
-// CHECK-NEXT: {{.*}}.c:40:60: error: expected ')'
-// CHECK-NEXT: {{.*}}.c:40:23: warning: unknown attribute 'unknown_one' ignored
-// CHECK-NEXT: {{.*}}.c:40:64: error: extraneous ')' before ';'
-// CHECK-NEXT: {{.*}}.c:42:23: warning: 'cdecl' only applies to function types; type here is 'int'
-// CHECK-NEXT: {{.*}}.c:42:30: warning: 'noreturn' only applies to function types; type here is 'int'
-// CHECK-NEXT: {{.*}}.c:43:38: warning: 'fastcall' calling convention is not supported for this target
-// CHECK-NEXT: {{.*}}.c:43:48: warning: 'amdgpu_kernel' calling convention is not supported for this target
-// CHECK-NEXT: {{.*}}.c:44:30: warning: 'stdcall' calling convention is not supported for this target
-// CHECK-NEXT: {{.*}}.c:44:39: warning: 'pcs' calling convention is not supported for this target
-// CHECK-NEXT: {{.*}}.c:44:53: error: 'swiftcall' attribute takes no arguments
-// CHECK-NEXT: {{.*}}.c:46:30: warning: 'aarch64_vector_pcs' calling convention is not supported for this target
-// CHECK-NEXT: {{.*}}.c:47:23: warning: 'cdecl' attribute only applies to functions and methods
-// CHECK-NEXT: {{.*}}.c:47:30: warning: 'noreturn' attribute only applies to functions and methods
-// CHECK-NEXT: {{.*}}.c:50:24: warning: 'cold' attribute only applies to functions
-// CHECK-NEXT: {{.*}}.c:51:31: warning: 'uninitialized' attribute only applies to local variables
-// CHECK-NEXT: {{.*}}.c:52:35: warning: 'warn_unused' attribute only applies to structs, unions, and classes
-// CHECK-NEXT: {{.*}}.c:52:48: error: 'format_arg' attribute takes one argument
-// CHECK-NEXT: {{.*}}.c:53:32: warning: 'cold' attribute only applies to functions
-// CHECK-NEXT: {{.*}}.c:53:38: error: 'section' attribute only applies to functions, global variables, Objective-C methods, and Objective-C properties
-// CHECK-NEXT: {{.*}}.c:54:31: warning: 'cold' attribute only applies to functions
-// CHECK-NEXT: {{.*}}.c:55:25: warning: 'cold' attribute only applies to functions
-// CHECK-NEXT: {{.*}}.c:55:57: warning: 'hot' attribute only applies to functions
-// CHECK-NEXT: {{.*}}.c:56:21: warning: 'cold' attribute only applies to functions
-// CHECK-NEXT: {{.*}}.c:56:35: warning: 'hot' attribute only applies to functions
-// CHECK-NEXT: {{.*}}.c:56:43: error: 'fallthrough' attribute cannot be applied to a declaration
+// CHECK-NEXT: {{.*}}.c:19:18: warning: 'flag_enum' attribute only applies to enums
+// CHECK-NEXT: {{.*}}.c:19:29: warning: 'warn_unused' attribute only applies to structs, unions, and classes
+// CHECK-NEXT: {{.*}}.c:19:42: error: 'tls_model' attribute only applies to thread-local variables
+// CHECK-NEXT: {{.*}}.c:19:67: warning: 'lockable' attribute only applies to structs, unions, and classes
+// CHECK-NEXT: {{.*}}.c:19:77: warning: 'counted_by' attribute only applies to non-static data members
+// CHECK-NEXT: {{.*}}.c:20:28: error: 'fallthrough' attribute cannot be applied to a declaration
+// CHECK-NEXT: {{.*}}.c:20:41: error: 'musttail' attribute cannot be applied to a declaration
+// CHECK-NEXT: {{.*}}.c:21:31: warning: 'cold' attribute only applies to functions
+// CHECK-NEXT: {{.*}}.c:21:37: error: 'overloadable' attribute only applies to functions
+// CHECK-NEXT: {{.*}}.c:21:51: warning: 'noescape' attribute only applies to parameters
+// CHECK-NEXT: {{.*}}.c:21:61: error: 'alias' attribute only applies to functions and global variables
+// CHECK-NEXT: {{.*}}.c:21:73: warning: 'alloc_size' attribute only applies to non-K&R-style functions
+// CHECK-NEXT: {{.*}}.c:22:58: error: use of undeclared identifier 'c2'
+// CHECK-NEXT: {{.*}}.c:22:30: warning: 'cold' attribute only applies to functions
+// CHECK-NEXT: {{.*}}.c:22:36: error: 'section' attribute only applies to functions, global variables, Objective-C methods, and Objective-C properties
+// CHECK-NEXT: {{.*}}.c:22:69: warning: 'used' attribute only applies to variables with non-local storage, functions, and Objective-C methods
+// CHECK-NEXT: {{.*}}.c:22:75: warning: 'format' attribute only applies to Objective-C methods, blocks, and non-K&R-style functions
+// CHECK-NEXT: {{.*}}.c:24:37: warning: 'cold' attribute only applies to functions
+// CHECK-NEXT: {{.*}}.c:24:43: warning: 'weak' attribute only applies to variables, functions, and classes
+// CHECK-NEXT: {{.*}}.c:24:49: error: 'section' attribute only applies to functions, global variables, Objective-C methods, and Objective-C properties
+// CHECK-NEXT: {{.*}}.c:25:28: warning: 'noinline' attribute only applies to functions and statements
+// CHECK-NEXT: {{.*}}.c:25:38: error: 'alias' attribute only applies to functions and global variables
+// CHECK-NEXT: {{.*}}.c:26:41: warning: 'hot' attribute only applies to functions
+// CHECK-NEXT: {{.*}}.c:28:23: warning: 'flag_enum' attribute only applies to enums
+// CHECK-NEXT: {{.*}}.c:28:34: warning: 'cold' attribute only applies to functions
+// CHECK-NEXT: {{.*}}.c:28:40: warning: 'weak' attribute only applies to variables, functions, and classes
+// CHECK-NEXT: {{.*}}.c:28:46: error: 'section' attribute only applies to functions, global variables, Objective-C methods, and Objective-C properties
+// CHECK-NEXT: {{.*}}.c:28:73: error: 'alias' attribute only applies to functions and global variables
+// CHECK-NEXT: {{.*}}.c:29:22: error: 'abi_tag' attribute only applies to structs, variables, functions, and namespaces
+// CHECK-NEXT: {{.*}}.c:30:18: warning: 'hot' attribute only applies to functions
+// CHECK-NEXT: {{.*}}.c:31:32: warning: 'warn_unused' attribute only applies to structs, unions, and classes
+// CHECK-NEXT: {{.*}}.c:32:21: warning: 'cold' attribute only applies to functions
+// CHECK-NEXT: {{.*}}.c:34:23: error: 'common' attribute takes no arguments
+// CHECK-NEXT: {{.*}}.c:34:34: error: 'unused' attribute takes no arguments
+// CHECK-NEXT: {{.*}}.c:34:45: error: 'nocommon' attribute takes no arguments
+// CHECK-NEXT: {{.*}}.c:35:31: error: 'format' attribute requires exactly 3 arguments
+// CHECK-NEXT: {{.*}}.c:35:50: error: 'format' attribute requires exactly 3 arguments
+// CHECK-NEXT: {{.*}}.c:35:58: error: 'format_arg' attribute takes one argument
+// CHECK-NEXT: {{.*}}.c:35:70: error: 'alloc_size' attribute takes no more than 2 arguments
+// CHECK-NEXT: {{.*}}.c:36:28: error: 'assume_aligned' attribute takes at least 1 argument
+// CHECK-NEXT: {{.*}}.c:36:44: error: 'patchable_function_entry' attribute takes at least 1 argument
+// CHECK-NEXT: {{.*}}.c:36:70: error: 'alloc_size' attribute takes at least 1 argument
+// CHECK-NEXT: {{.*}}.c:37:29: error: 'constructor' attribute takes no more than 1 argument
+// CHECK-NEXT: {{.*}}.c:37:48: error: 'assume_aligned' attribute takes no more than 2 arguments
+// CHECK-NEXT: {{.*}}.c:38:36: error: expected string literal as argument of 'section' attribute
+// CHECK-NEXT: {{.*}}.c:38:46: error: expected string literal as argument of 'alias' attribute
+// CHECK-NEXT: {{.*}}.c:38:58: error: expected string literal as argument of 'weakref' attribute
+// CHECK-NEXT: {{.*}}.c:39:56: error: expected string literal as argument of 'annotate' attribute
+// CHECK-NEXT: {{.*}}.c:40:63: error: expected expression
+// CHECK-NEXT: {{.*}}.c:41:40: error: use of undeclared identifier 'zz'
+// CHECK-NEXT: {{.*}}.c:42:72: error: use of undeclared identifier 'zz'
+// CHECK-NEXT: {{.*}}.c:42:88: error: use of undeclared identifier 'zz'
+// CHECK-NEXT: {{.*}}.c:42:23: warning: unknown attribute 'unknown_one' ignored
+// CHECK-NEXT: {{.*}}.c:42:40: warning: unknown attribute 'unknown_one' ignored
+// CHECK-NEXT: {{.*}}.c:43:60: error: expected ')'
+// CHECK-NEXT: {{.*}}.c:43:60: error: expected ')'
+// CHECK-NEXT: {{.*}}.c:43:23: warning: unknown attribute 'unknown_one' ignored
+// CHECK-NEXT: {{.*}}.c:43:64: error: extraneous ')' before ';'
+// CHECK-NEXT: {{.*}}.c:45:23: warning: 'cdecl' only applies to function types; type here is 'int'
+// CHECK-NEXT: {{.*}}.c:45:30: warning: 'noreturn' only applies to function types; type here is 'int'
+// CHECK-NEXT: {{.*}}.c:46:38: warning: 'fastcall' calling convention is not supported for this target
+// CHECK-NEXT: {{.*}}.c:46:48: warning: 'amdgpu_kernel' calling convention is not supported for this target
+// CHECK-NEXT: {{.*}}.c:47:30: warning: 'stdcall' calling convention is not supported for this target
+// CHECK-NEXT: {{.*}}.c:47:39: warning: 'pcs' calling convention is not supported for this target
+// CHECK-NEXT: {{.*}}.c:47:53: error: 'swiftcall' attribute takes no arguments
+// CHECK-NEXT: {{.*}}.c:49:30: warning: 'aarch64_vector_pcs' calling convention is not supported for this target
+// CHECK-NEXT: {{.*}}.c:50:23: warning: 'cdecl' attribute only applies to functions and methods
+// CHECK-NEXT: {{.*}}.c:50:30: warning: 'noreturn' attribute only applies to functions and methods
+// CHECK-NEXT: {{.*}}.c:53:24: warning: 'cold' attribute only applies to functions
+// CHECK-NEXT: {{.*}}.c:54:31: warning: 'uninitialized' attribute only applies to local variables
+// CHECK-NEXT: {{.*}}.c:55:35: warning: 'warn_unused' attribute only applies to structs, unions, and classes
+// CHECK-NEXT: {{.*}}.c:55:48: error: 'format_arg' attribute takes one argument
+// CHECK-NEXT: {{.*}}.c:56:32: warning: 'cold' attribute only applies to functions
+// CHECK-NEXT: {{.*}}.c:56:38: error: 'section' attribute only applies to functions, global variables, Objective-C methods, and Objective-C properties
+// CHECK-NEXT: {{.*}}.c:57:31: warning: 'cold' attribute only applies to functions
+// CHECK-NEXT: {{.*}}.c:58:25: warning: 'cold' attribute only applies to functions
+// CHECK-NEXT: {{.*}}.c:58:57: warning: 'hot' attribute only applies to functions
+// CHECK-NEXT: {{.*}}.c:59:21: warning: 'cold' attribute only applies to functions
+// CHECK-NEXT: {{.*}}.c:59:35: warning: 'hot' attribute only applies to functions
+// CHECK-NEXT: {{.*}}.c:59:43: error: 'fallthrough' attribute cannot be applied to a declaration
 // CHECK-NEXT: {{^}}== --target=aarch64-linux-gnu{{$}}
 // CHECK-NEXT: {{.*}}.c:11:23: warning: 'cold' attribute only applies to functions
 // CHECK-NEXT: {{.*}}.c:11:29: warning: 'hot' attribute only applies to functions
@@ -169,84 +172,84 @@ void g(void) {
 // CHECK-NEXT: {{.*}}.c:16:53: warning: 'artificial' attribute only applies to inline functions
 // CHECK-NEXT: {{.*}}.c:17:47: warning: unknown attribute 'unknown_one' ignored
 // CHECK-NEXT: {{.*}}.c:17:60: error: 'malloc' attribute takes no arguments
-// CHECK-NEXT: {{.*}}.c:18:28: warning: 'flag_enum' attribute only applies to enums
-// CHECK-NEXT: {{.*}}.c:18:39: warning: 'warn_unused' attribute only applies to structs, unions, and classes
-// CHECK-NEXT: {{.*}}.c:18:52: error: 'tls_model' attribute only applies to thread-local variables
-// CHECK-NEXT: {{.*}}.c:18:77: warning: 'lockable' attribute only applies to structs, unions, and classes
-// CHECK-NEXT: {{.*}}.c:18:87: warning: 'counted_by' attribute only applies to non-static data members
-// CHECK-NEXT: {{.*}}.c:19:28: error: 'fallthrough' attribute cannot be applied to a declaration
-// CHECK-NEXT: {{.*}}.c:19:41: error: 'musttail' attribute cannot be applied to a declaration
-// CHECK-NEXT: {{.*}}.c:20:31: warning: 'cold' attribute only applies to functions
-// CHECK-NEXT: {{.*}}.c:20:37: error: 'overloadable' attribute only applies to functions
-// CHECK-NEXT: {{.*}}.c:20:51: warning: 'noescape' attribute only applies to parameters
-// CHECK-NEXT: {{.*}}.c:20:61: error: 'alias' attribute only applies to functions and global variables
-// CHECK-NEXT: {{.*}}.c:20:73: warning: 'alloc_size' attribute only applies to non-K&R-style functions
-// CHECK-NEXT: {{.*}}.c:21:58: error: use of undeclared identifier 'c2'
-// CHECK-NEXT: {{.*}}.c:21:30: warning: 'cold' attribute only applies to functions
-// CHECK-NEXT: {{.*}}.c:21:36: error: 'section' attribute only applies to functions, global variables, Objective-C methods, and Objective-C properties
-// CHECK-NEXT: {{.*}}.c:21:69: warning: 'used' attribute only applies to variables with non-local storage, functions, and Objective-C methods
-// CHECK-NEXT: {{.*}}.c:21:75: warning: 'format' attribute only applies to Objective-C methods, blocks, and non-K&R-style functions
-// CHECK-NEXT: {{.*}}.c:23:37: warning: 'cold' attribute only applies to functions
-// CHECK-NEXT: {{.*}}.c:23:43: warning: 'weak' attribute only applies to variables, functions, and classes
-// CHECK-NEXT: {{.*}}.c:23:49: error: 'section' attribute only applies to functions, global variables, Objective-C methods, and Objective-C properties
-// CHECK-NEXT: {{.*}}.c:24:28: warning: 'noinline' attribute only applies to functions and statements
-// CHECK-NEXT: {{.*}}.c:24:38: error: 'alias' attribute only applies to functions and global variables
-// CHECK-NEXT: {{.*}}.c:25:41: warning: 'hot' attribute only applies to functions
-// CHECK-NEXT: {{.*}}.c:27:23: warning: 'flag_enum' attribute only applies to enums
-// CHECK-NEXT: {{.*}}.c:27:34: warning: 'cold' attribute only applies to functions
-// CHECK-NEXT: {{.*}}.c:27:40: warning: 'weak' attribute only applies to variables, functions, and classes
-// CHECK-NEXT: {{.*}}.c:27:46: error: 'section' attribute only applies to functions, global variables, Objective-C methods, and Objective-C properties
-// CHECK-NEXT: {{.*}}.c:27:73: error: 'alias' attribute only applies to functions and global variables
-// CHECK-NEXT: {{.*}}.c:28:22: error: 'abi_tag' attribute only applies to structs, variables, functions, and namespaces
-// CHECK-NEXT: {{.*}}.c:28:107: warning: 'hot' attribute only applies to functions
-// CHECK-NEXT: {{.*}}.c:29:32: warning: 'warn_unused' attribute only applies to structs, unions, and classes
-// CHECK-NEXT: {{.*}}.c:29:95: warning: 'cold' attribute only applies to functions
-// CHECK-NEXT: {{.*}}.c:31:23: error: 'common' attribute takes no arguments
-// CHECK-NEXT: {{.*}}.c:31:34: error: 'unused' attribute takes no arguments
-// CHECK-NEXT: {{.*}}.c:31:45: error: 'nocommon' attribute takes no arguments
-// CHECK-NEXT: {{.*}}.c:32:31: error: 'format' attribute requires exactly 3 arguments
-// CHECK-NEXT: {{.*}}.c:32:50: error: 'format' attribute requires exactly 3 arguments
-// CHECK-NEXT: {{.*}}.c:32:58: error: 'format_arg' attribute takes one argument
-// CHECK-NEXT: {{.*}}.c:32:70: error: 'alloc_size' attribute takes no more than 2 arguments
-// CHECK-NEXT: {{.*}}.c:33:28: error: 'assume_aligned' attribute takes at least 1 argument
-// CHECK-NEXT: {{.*}}.c:33:44: error: 'patchable_function_entry' attribute takes at least 1 argument
-// CHECK-NEXT: {{.*}}.c:33:70: error: 'alloc_size' attribute takes at least 1 argument
-// CHECK-NEXT: {{.*}}.c:34:29: error: 'constructor' attribute takes no more than 1 argument
-// CHECK-NEXT: {{.*}}.c:34:48: error: 'assume_aligned' attribute takes no more than 2 arguments
-// CHECK-NEXT: {{.*}}.c:35:36: error: expected string literal as argument of 'section' attribute
-// CHECK-NEXT: {{.*}}.c:35:46: error: expected string literal as argument of 'alias' attribute
-// CHECK-NEXT: {{.*}}.c:35:58: error: expected string literal as argument of 'weakref' attribute
-// CHECK-NEXT: {{.*}}.c:36:56: error: expected string literal as argument of 'annotate' attribute
-// CHECK-NEXT: {{.*}}.c:37:63: error: expected expression
-// CHECK-NEXT: {{.*}}.c:38:40: error: use of undeclared identifier 'zz'
-// CHECK-NEXT: {{.*}}.c:39:72: error: use of undeclared identifier 'zz'
-// CHECK-NEXT: {{.*}}.c:39:88: error: use of undeclared identifier 'zz'
-// CHECK-NEXT: {{.*}}.c:39:23: warning: unknown attribute 'unknown_one' ignored
-// CHECK-NEXT: {{.*}}.c:39:40: warning: unknown attribute 'unknown_one' ignored
-// CHECK-NEXT: {{.*}}.c:40:60: error: expected ')'
-// CHECK-NEXT: {{.*}}.c:40:60: error: expected ')'
-// CHECK-NEXT: {{.*}}.c:40:23: warning: unknown attribute 'unknown_one' ignored
-// CHECK-NEXT: {{.*}}.c:40:64: error: extraneous ')' before ';'
-// CHECK-NEXT: {{.*}}.c:42:23: warning: 'cdecl' only applies to function types; type here is 'int'
-// CHECK-NEXT: {{.*}}.c:42:30: warning: 'noreturn' only applies to function types; type here is 'int'
-// CHECK-NEXT: {{.*}}.c:43:38: warning: 'fastcall' calling convention is not supported for this target
-// CHECK-NEXT: {{.*}}.c:43:48: warning: 'amdgpu_kernel' calling convention is not supported for this target
-// CHECK-NEXT: {{.*}}.c:44:30: warning: 'stdcall' calling convention is not supported for this target
-// CHECK-NEXT: {{.*}}.c:44:39: warning: 'pcs' calling convention is not supported for this target
-// CHECK-NEXT: {{.*}}.c:44:53: error: 'swiftcall' attribute takes no arguments
-// CHECK-NEXT: {{.*}}.c:45:30: warning: 'regcall' calling convention is not supported for this target
-// CHECK-NEXT: {{.*}}.c:47:23: warning: 'cdecl' attribute only applies to functions and methods
-// CHECK-NEXT: {{.*}}.c:47:30: warning: 'noreturn' attribute only applies to functions and methods
-// CHECK-NEXT: {{.*}}.c:50:24: warning: 'cold' attribute only applies to functions
-// CHECK-NEXT: {{.*}}.c:51:31: warning: 'uninitialized' attribute only applies to local variables
-// CHECK-NEXT: {{.*}}.c:52:35: warning: 'warn_unused' attribute only applies to structs, unions, and classes
-// CHECK-NEXT: {{.*}}.c:52:48: error: 'format_arg' attribute takes one argument
-// CHECK-NEXT: {{.*}}.c:53:32: warning: 'cold' attribute only applies to functions
-// CHECK-NEXT: {{.*}}.c:53:38: error: 'section' attribute only applies to functions, global variables, Objective-C methods, and Objective-C properties
-// CHECK-NEXT: {{.*}}.c:54:31: warning: 'cold' attribute only applies to functions
-// CHECK-NEXT: {{.*}}.c:55:25: warning: 'cold' attribute only applies to functions
-// CHECK-NEXT: {{.*}}.c:55:57: warning: 'hot' attribute only applies to functions
-// CHECK-NEXT: {{.*}}.c:56:21: warning: 'cold' attribute only applies to functions
-// CHECK-NEXT: {{.*}}.c:56:35: warning: 'hot' attribute only applies to functions
-// CHECK-NEXT: {{.*}}.c:56:43: error: 'fallthrough' attribute cannot be applied to a declaration
+// CHECK-NEXT: {{.*}}.c:19:18: warning: 'flag_enum' attribute only applies to enums
+// CHECK-NEXT: {{.*}}.c:19:29: warning: 'warn_unused' attribute only applies to structs, unions, and classes
+// CHECK-NEXT: {{.*}}.c:19:42: error: 'tls_model' attribute only applies to thread-local variables
+// CHECK-NEXT: {{.*}}.c:19:67: warning: 'lockable' attribute only applies to structs, unions, and classes
+// CHECK-NEXT: {{.*}}.c:19:77: warning: 'counted_by' attribute only applies to non-static data members
+// CHECK-NEXT: {{.*}}.c:20:28: error: 'fallthrough' attribute cannot be applied to a declaration
+// CHECK-NEXT: {{.*}}.c:20:41: error: 'musttail' attribute cannot be applied to a declaration
+// CHECK-NEXT: {{.*}}.c:21:31: warning: 'cold' attribute only applies to functions
+// CHECK-NEXT: {{.*}}.c:21:37: error: 'overloadable' attribute only applies to functions
+// CHECK-NEXT: {{.*}}.c:21:51: warning: 'noescape' attribute only applies to parameters
+// CHECK-NEXT: {{.*}}.c:21:61: error: 'alias' attribute only applies to functions and global variables
+// CHECK-NEXT: {{.*}}.c:21:73: warning: 'alloc_size' attribute only applies to non-K&R-style functions
+// CHECK-NEXT: {{.*}}.c:22:58: error: use of undeclared identifier 'c2'
+// CHECK-NEXT: {{.*}}.c:22:30: warning: 'cold' attribute only applies to functions
+// CHECK-NEXT: {{.*}}.c:22:36: error: 'section' attribute only applies to functions, global variables, Objective-C methods, and Objective-C properties
+// CHECK-NEXT: {{.*}}.c:22:69: warning: 'used' attribute only applies to variables with non-local storage, functions, and Objective-C methods
+// CHECK-NEXT: {{.*}}.c:22:75: warning: 'format' attribute only applies to Objective-C methods, blocks, and non-K&R-style functions
+// CHECK-NEXT: {{.*}}.c:24:37: warning: 'cold' attribute only applies to functions
+// CHECK-NEXT: {{.*}}.c:24:43: warning: 'weak' attribute only applies to variables, functions, and classes
+// CHECK-NEXT: {{.*}}.c:24:49: error: 'section' attribute only applies to functions, global variables, Objective-C methods, and Objective-C properties
+// CHECK-NEXT: {{.*}}.c:25:28: warning: 'noinline' attribute only applies to functions and statements
+// CHECK-NEXT: {{.*}}.c:25:38: error: 'alias' attribute only applies to functions and global variables
+// CHECK-NEXT: {{.*}}.c:26:41: warning: 'hot' attribute only applies to functions
+// CHECK-NEXT: {{.*}}.c:28:23: warning: 'flag_enum' attribute only applies to enums
+// CHECK-NEXT: {{.*}}.c:28:34: warning: 'cold' attribute only applies to functions
+// CHECK-NEXT: {{.*}}.c:28:40: warning: 'weak' attribute only applies to variables, functions, and classes
+// CHECK-NEXT: {{.*}}.c:28:46: error: 'section' attribute only applies to functions, global variables, Objective-C methods, and Objective-C properties
+// CHECK-NEXT: {{.*}}.c:28:73: error: 'alias' attribute only applies to functions and global variables
+// CHECK-NEXT: {{.*}}.c:29:22: error: 'abi_tag' attribute only applies to structs, variables, functions, and namespaces
+// CHECK-NEXT: {{.*}}.c:30:18: warning: 'hot' attribute only applies to functions
+// CHECK-NEXT: {{.*}}.c:31:32: warning: 'warn_unused' attribute only applies to structs, unions, and classes
+// CHECK-NEXT: {{.*}}.c:32:21: warning: 'cold' attribute only applies to functions
+// CHECK-NEXT: {{.*}}.c:34:23: error: 'common' attribute takes no arguments
+// CHECK-NEXT: {{.*}}.c:34:34: error: 'unused' attribute takes no arguments
+// CHECK-NEXT: {{.*}}.c:34:45: error: 'nocommon' attribute takes no arguments
+// CHECK-NEXT: {{.*}}.c:35:31: error: 'format' attribute requires exactly 3 arguments
+// CHECK-NEXT: {{.*}}.c:35:50: error: 'format' attribute requires exactly 3 arguments
+// CHECK-NEXT: {{.*}}.c:35:58: error: 'format_arg' attribute takes one argument
+// CHECK-NEXT: {{.*}}.c:35:70: error: 'alloc_size' attribute takes no more than 2 arguments
+// CHECK-NEXT: {{.*}}.c:36:28: error: 'assume_aligned' attribute takes at least 1 argument
+// CHECK-NEXT: {{.*}}.c:36:44: error: 'patchable_function_entry' attribute takes at least 1 argument
+// CHECK-NEXT: {{.*}}.c:36:70: error: 'alloc_size' attribute takes at least 1 argument
+// CHECK-NEXT: {{.*}}.c:37:29: error: 'constructor' attribute takes no more than 1 argument
+// CHECK-NEXT: {{.*}}.c:37:48: error: 'assume_aligned' attribute takes no more than 2 arguments
+// CHECK-NEXT: {{.*}}.c:38:36: error: expected string literal as argument of 'section' attribute
+// CHECK-NEXT: {{.*}}.c:38:46: error: expected string literal as argument of 'alias' attribute
+// CHECK-NEXT: {{.*}}.c:38:58: error: expected string literal as argument of 'weakref' attribute
+// CHECK-NEXT: {{.*}}.c:39:56: error: expected string literal as argument of 'annotate' attribute
+// CHECK-NEXT: {{.*}}.c:40:63: error: expected expression
+// CHECK-NEXT: {{.*}}.c:41:40: error: use of undeclared identifier 'zz'
+// CHECK-NEXT: {{.*}}.c:42:72: error: use of undeclared identifier 'zz'
+// CHECK-NEXT: {{.*}}.c:42:88: error: use of undeclared identifier 'zz'
+// CHECK-NEXT: {{.*}}.c:42:23: warning: unknown attribute 'unknown_one' ignored
+// CHECK-NEXT: {{.*}}.c:42:40: warning: unknown attribute 'unknown_one' ignored
+// CHECK-NEXT: {{.*}}.c:43:60: error: expected ')'
+// CHECK-NEXT: {{.*}}.c:43:60: error: expected ')'
+// CHECK-NEXT: {{.*}}.c:43:23: warning: unknown attribute 'unknown_one' ignored
+// CHECK-NEXT: {{.*}}.c:43:64: error: extraneous ')' before ';'
+// CHECK-NEXT: {{.*}}.c:45:23: warning: 'cdecl' only applies to function types; type here is 'int'
+// CHECK-NEXT: {{.*}}.c:45:30: warning: 'noreturn' only applies to function types; type here is 'int'
+// CHECK-NEXT: {{.*}}.c:46:38: warning: 'fastcall' calling convention is not supported for this target
+// CHECK-NEXT: {{.*}}.c:46:48: warning: 'amdgpu_kernel' calling convention is not supported for this target
+// CHECK-NEXT: {{.*}}.c:47:30: warning: 'stdcall' calling convention is not supported for this target
+// CHECK-NEXT: {{.*}}.c:47:39: warning: 'pcs' calling convention is not supported for this target
+// CHECK-NEXT: {{.*}}.c:47:53: error: 'swiftcall' attribute takes no arguments
+// CHECK-NEXT: {{.*}}.c:48:30: warning: 'regcall' calling convention is not supported for this target
+// CHECK-NEXT: {{.*}}.c:50:23: warning: 'cdecl' attribute only applies to functions and methods
+// CHECK-NEXT: {{.*}}.c:50:30: warning: 'noreturn' attribute only applies to functions and methods
+// CHECK-NEXT: {{.*}}.c:53:24: warning: 'cold' attribute only applies to functions
+// CHECK-NEXT: {{.*}}.c:54:31: warning: 'uninitialized' attribute only applies to local variables
+// CHECK-NEXT: {{.*}}.c:55:35: warning: 'warn_unused' attribute only applies to structs, unions, and classes
+// CHECK-NEXT: {{.*}}.c:55:48: error: 'format_arg' attribute takes one argument
+// CHECK-NEXT: {{.*}}.c:56:32: warning: 'cold' attribute only applies to functions
+// CHECK-NEXT: {{.*}}.c:56:38: error: 'section' attribute only applies to functions, global variables, Objective-C methods, and Objective-C properties
+// CHECK-NEXT: {{.*}}.c:57:31: warning: 'cold' attribute only applies to functions
+// CHECK-NEXT: {{.*}}.c:58:25: warning: 'cold' attribute only applies to functions
+// CHECK-NEXT: {{.*}}.c:58:57: warning: 'hot' attribute only applies to functions
+// CHECK-NEXT: {{.*}}.c:59:21: warning: 'cold' attribute only applies to functions
+// CHECK-NEXT: {{.*}}.c:59:35: warning: 'hot' attribute only applies to functions
+// CHECK-NEXT: {{.*}}.c:59:43: error: 'fallthrough' attribute cannot be applied to a declaration
 // CHECK-NEXT: {{^}}END{{$}}

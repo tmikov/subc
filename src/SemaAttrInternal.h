@@ -99,11 +99,11 @@ bool Sema_actOnEntityAttr(Sema *s, const AttrOwner *owner, const Attr *a, DeclAt
 
 /// What Clang checks at the end of each list of attributes: a `weakref` without the name of its
 /// target, there or in an `alias`, is `weakref declaration of 'f' must also have an alias
-/// attribute` at the first attribute of the list, and is dropped.
+/// attribute` at the first attribute of the list that is not one of function types, and is dropped.
 ///
 /// \param s The state.
 /// \param owner The declaration.
-/// \param first The first attribute of the list.
+/// \param first That attribute of the list.
 /// \param out What the attributes give so far.
 void Sema_finishAttrList(Sema *s, const AttrOwner *owner, const Attr *first, DeclAttrs *out);
 

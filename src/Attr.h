@@ -62,6 +62,8 @@ typedef enum AttrKind {
   ATTR_CLEANUP,
   /// `section("name")`.
   ATTR_SECTION,
+  /// `malloc` or `returns_nonnull`, of a function that returns a pointer.
+  ATTR_POINTER_RESULT,
   /// `alias("target")`.
   ATTR_ALIAS,
   /// `ifunc("resolver")`.

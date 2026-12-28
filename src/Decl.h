@@ -282,6 +282,9 @@ typedef struct Decl {
   /// may be evaluated, or is the target of an `alias` (Clang's isUsed()): a use in `sizeof` or in
   /// a function body that was skipped does not count.
   bool used : 1;
+  /// Whether it is a definition only because of its `alias`, `ifunc` or `weakref("target")`: the
+  /// name of another object or function.
+  bool isAlias : 1;
   /// Whether a typedef of a union has the `transparent_union` attribute.
   bool transparentUnion : 1;
   /// Whether a structure or union, once complete, has a flexible array member or a member of a

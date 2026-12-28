@@ -54,6 +54,9 @@ typedef struct DeclAttrs {
   const Attr *alias;
   /// See \c section.
   const Attr *weakref;
+  /// Whether an `alias` or `ifunc` was on the definition of a function, an error that makes the
+  /// definition invalid.
+  bool aliasOnDefinition;
   /// Whether a function has `pure`.
   bool isPure;
   /// Whether a function has `const`.
@@ -160,13 +163,15 @@ void Sema_checkPureUsage(Sema *s, Decl *fn);
 /// Check the attributes of an object or a function that depend on its earlier declarations or on
 /// its initializer, once it has both, and drop those with an error:
 /// - `weak declaration cannot have internal linkage`, also of an object without linkage;
-/// - `weakref declaration must have internal linkage`;
-/// - `definition 'x' cannot also be an alias` of an object with an initializer;
+/// - `weakref declaration must have internal linkage`; one with a name is then no definition;
+/// - `definition 'x' cannot also be an alias` of an object with an initializer, or of
+///   a function definition with `weakref("name")`, which is then invalid;
 /// - `'used' attribute ignored on a non-definition declaration` (and `retain`) of an object.
 ///
 /// \param s The state (must not be NULL).
 /// \param d The declaration, declared (must not be NULL).
-void Sema_checkMergedAttrs(Sema *s, Decl *d);
+/// \param hasBody Whether it is a function definition.
+void Sema_checkMergedAttrs(Sema *s, Decl *d, bool hasBody);
 
 /// Put an object that is defined in the section of its `section` attribute, if it has one, which
 /// what is there already may conflict with: `'x' causes a section type conflict with 'y'`.
@@ -176,7 +181,9 @@ void Sema_checkMergedAttrs(Sema *s, Decl *d);
 void Sema_enterObjectSection(Sema *s, const Decl *d);
 
 /// Compare the `section` attribute written on a declaration with that of the earlier ones:
-/// `section does not match previous declaration` if they differ; the new one stays.
+/// `section does not match previous declaration` if they differ; the new one stays. On an object
+/// that has none, one that is no definition gets `section attribute is specified on redeclared
+/// variable`.
 ///
 /// \param s The state (must not be NULL).
 /// \param d The new declaration (must not be NULL).

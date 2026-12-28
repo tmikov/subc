@@ -276,6 +276,17 @@ static bool isFunctionTypeAttr(const Attr *a) {
   return a->kind == ATTR_NORETURN || a->kind == ATTR_CALLING_CONV;
 }
 
+/// \param o The attributes of a declaration in Clang's order.
+/// \param i The index of one of them.
+/// \return the first from \p i on that is taken with the declaration, not with its type; the one at
+///   \p i if there is none.
+static const Attr *firstOfDecl(const AttrOrder *o, size_t i) {
+  size_t first = i;
+  while (first < o->count && isFunctionTypeAttr(o->items[first]))
+    ++first;
+  return o->items[first < o->count ? first : i];
+}
+
 /// Act on an attribute of function types, which is not kept on the declaration (see
 /// Sema_processDeclAttrs()).
 ///
@@ -451,6 +462,7 @@ bool Sema_actOnAttr(
   case ATTR_NAKED:
   case ATTR_USED:
   case ATTR_NOMERGE:
+  case ATTR_POINTER_RESULT:
     return Sema_actOnEntityAttr(s, owner, a, out);
   default:
     // Clang keeps those on a declaration; it reports them after a definition.
@@ -550,7 +562,7 @@ void Sema_processDeclAttrs(
           out->alignedAttr = values[i];
       }
       if (pass == 1 && (i + 1 == specCount || i + 1 == o.count))
-        Sema_finishAttrList(s, &owner, o.items[i < specCount ? 0 : specCount], out);
+        Sema_finishAttrList(s, &owner, firstOfDecl(&o, i < specCount ? 0 : specCount), out);
     }
   }
   if (kind == DECL_TYPEDEF)

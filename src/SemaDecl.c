@@ -390,13 +390,15 @@ Decl *Sema_actOnDeclarator(Sema *s, const DeclSpec *spec, Declarator *d, DefKind
     warnAutomaticAsmLabel(s, decl, ds.storageClass == SC_REGISTER);
   decl->definition = def;
   // The name of another entity is a definition too, as for Clang.
-  if (attrs.alias && (kind == DECL_VAR || kind == DECL_FUNCTION))
+  if (attrs.alias && (kind == DECL_VAR || kind == DECL_FUNCTION) && def != DEF_FULL) {
     decl->definition = DEF_FULL;
+    decl->isAlias = true;
+  }
   if (kind == DECL_FUNCTION && !decl->invalid)
     Sema_checkPureUsage(s, decl);
   Sema_declare(s, decl);
   if (kind == DECL_FUNCTION) {
-    Sema_checkMergedAttrs(s, decl);
+    Sema_checkMergedAttrs(s, decl, def == DEF_FULL);
     Sema_addBuiltinMarks(s, decl);
   }
   // Once merged with the earlier declarations, which may give it a prototype.
@@ -419,6 +421,8 @@ Decl *Sema_actOnDeclarator(Sema *s, const DeclSpec *spec, Declarator *d, DefKind
       // Declared already: its entity's state learns it too.
       Sema_invalidateDefinition(decl);
     }
+    if (attrs.aliasOnDefinition && !decl->invalid)
+      Sema_invalidateDefinition(decl);
     if (fn)
       Sema_checkDefinitionParams(s, fn);
   }
@@ -724,7 +728,7 @@ void Sema_finishObject(Sema *s, Decl *decl) {
     return;
   if (decl->definition == DEF_FULL)
     Sema_enterObjectSection(s, decl);
-  Sema_checkMergedAttrs(s, decl);
+  Sema_checkMergedAttrs(s, decl, false);
 }
 
 // ---------------------------------------------------------------------------------------------
