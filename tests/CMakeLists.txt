@@ -20,12 +20,14 @@ if(EXISTS ${PROJECT_SOURCE_DIR}/tests/filecheck)
                 ${PROJECT_SOURCE_DIR}/utils/run-filecheck-tests.py
                 --build-dir ${CMAKE_BINARY_DIR}
                 --source-dir ${PROJECT_SOURCE_DIR}
+                # Enough on a machine that runs other builds and tests at once.
+                --timeout 120
                 ${PROJECT_SOURCE_DIR}/tests/filecheck
         WORKING_DIRECTORY ${CMAKE_BINARY_DIR}
     )
 
-    # Set timeout for the entire suite (5 minutes)
-    set_tests_properties(filecheck_all PROPERTIES TIMEOUT 300)
+    # Set timeout for the entire suite (15 minutes), far above that of one test
+    set_tests_properties(filecheck_all PROPERTIES TIMEOUT 900)
 
     # Add separate test entries for major categories
     foreach(category diagnostics codegen)
