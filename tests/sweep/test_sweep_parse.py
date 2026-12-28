@@ -10,7 +10,7 @@ Usage: test_sweep_parse.py [PATTERN]   (runs the cases whose names contain PATTE
 import os
 import re
 import sys
-from typing import Dict, Optional, Tuple
+from typing import Dict, List, Optional, Tuple
 
 import parse_case
 from parse_case import (A, APPLE, ARM_LINUX, A_ASSERTS, B, B_H, C23, CLANG, CLEAN, Case, GCC, LINUX,
@@ -261,6 +261,12 @@ def refusing(c: Case, *errors: str, **own) -> Dict[str, dict]:
     return {"h_a": A, "h_f": {"subc": {"status": 1, "stderr": stderr, "stdout": "", **own}}}
 
 
+def saying(says: Dict[str, dict], lines: List[str]) -> Dict[str, dict]:
+    """What refusing() returned, with the lines that subc writes about f.h."""
+    return {**says, "h_f": {"subc": {**says["h_f"]["subc"],
+                                     "stderr": "".join(l + "\n" for l in lines)}}}
+
+
 def case_refused_forms(c: Case) -> None:
     """The recorded refusals: headers with forms of GNU C that subc does not support yet."""
     both = refusing(c)
@@ -329,6 +335,44 @@ def case_refused_forms(c: Case) -> None:
                 "--partial", option, c.file("r.txt", line) if option == "--refused" else path])
             expect(f"{what}, {option}", (st, out), 1, summary)
             check(f"{what}, {option}: a failure", "FAIL f.h: refused: " in out, out)
+        check(f"{what}: not recorded", open_text(path) == "", open_text(path))
+    # What subc writes with such an error belongs to it; anything else is a failure, and is shown.
+    error, source, marker = f"/x/{ASM}", "  asm;", "  ^~~"
+    included = "In file included from x.c:1:"
+    parts = [included, included, error, source, marker]
+    note = ["/x/a.h:2:9: note: expanded from macro 'A'", "#define A asm;", "        ^",
+            "note: (skipping 3 expansions in backtrace)"]
+    for what, lines in (
+            ("notes", parts + note),
+            ("a line that is not shown", [included, error, error, source, marker] + note[:1]),
+            ("a source line like an error", [error, "// x.c:1:1: error: bad", marker]),
+            ("a source line of nothing", [error, "", "^"])):
+        expect(f"an error with {what}", run(saying(both, lines), line), 0, summary,
+               absent=("FAIL ",))
+    ubsan = "/x/Sema.c:12:3: runtime error: signed integer overflow"
+    warning = "/x/a.h:5:1: warning: unused"
+    for what, lines, shown in (
+            ("undefined behaviour after a form", parts + [ubsan], ubsan),
+            ("undefined behaviour before a form", [ubsan] + parts, ubsan),
+            ("undefined behaviour between an error and its line",
+             [error, ubsan, source, marker], ubsan),
+            ("undefined behaviour with a line of its own", [error, ubsan, source, marker, error],
+             ubsan),
+            ("a report of a sanitizer", parts + ["=" * 65, "==9==ERROR: AddressSanitizer: leaks"],
+             "=" * 65),
+            ("a warning", parts + [warning, source, marker], warning),
+            ("no memory", parts + ["subc: error: out of memory"], "subc: error: out of memory"),
+            ("an error at no place", parts + ["<unknown>: error: 'asm' is not supported yet"],
+             "<unknown>: error: 'asm' is not supported yet"),
+            ("a source line without an error", parts + [source, marker], source),
+            ("a blank line", parts + [""], ""),
+            ("a note without an error", parts + [included] + note, note[0]),
+            ("files included for nothing", parts + [included], included)):
+        path = c.file("w.txt", "")
+        for option in ("--refused", "--write-refused"):
+            st, out = c.run(saying(both, lines), extra=[
+                "--partial", option, c.file("r.txt", line) if option == "--refused" else path])
+            expect(f"{what}, {option}", (st, out), 1, summary, f"FAIL f.h: refused: {shown}")
         check(f"{what}: not recorded", open_text(path) == "", open_text(path))
     st, out = run(both, f"{X86} f.h {ASM}\n")
     expect("a malformed list", (st, out), 1, "SWEEP: FAILED (bad list of refusals)",

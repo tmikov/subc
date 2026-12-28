@@ -100,6 +100,11 @@ PLACE_RE = re.compile(r"^(.*?):\d+:(?:\d+:)? ")
 # An error of subc about a form of GNU C that it does not support yet, but for the one text of Clang
 # that says the same of an expression that is no GNU C.
 FORM_RE = re.compile(r"(?!expressions of this kind ).* (?:is|are) not supported yet")
+# What subc writes with a diagnostic: where its file is included, before it; its notes, after it,
+# some without a location; and the marker below its source line.
+INCLUDED_RE = re.compile(r"In file included from .+:\d+:")
+NOTE_RE = re.compile(r"(?:.+:\d+:\d+: )?note: .*")
+MARKER_RE = re.compile(r"[ ~]*\^[ ~]*")
 # The kinds of files of records: what their records are called and the fields of a line. The
 # last field is the reason, the others are the key.
 REJECTIONS = ("rejections", ("TARGET", "COMPILER", "HEADER", "REASON"))
@@ -213,14 +218,39 @@ def without_directory(error):
     return os.path.basename(error.group(1)) + text[len(error.group(1)):]
 
 
+def form_error(line):
+    """The match of DIAG_RE if a line is an error about a form of GNU C that subc does not support
+    yet, or None."""
+    m = rc.DIAG_RE.match(line)
+    return m if m and m.group(3) == "error" and FORM_RE.fullmatch(m.group(4)) else None
+
+
 def unsupported_form(stderr):
-    """The first error in what subc wrote to stderr, as a reason to record, if there are errors and
-    all are of forms of GNU C that it does not support yet; None if not."""
-    errors = [m for m in map(rc.DIAG_RE.match, stderr.splitlines()) if m]
-    if not errors or not all(m.group(3) == "error" and FORM_RE.fullmatch(m.group(4))
-                             for m in errors):
-        return None
-    return " ".join(without_directory(errors[0]).split())
+    """(the first error in what subc wrote to stderr, as a reason to record, None) if all of it is
+    errors about forms of GNU C that subc does not support yet; (None, the first line that is not a
+    part of one) if not. A sanitizer's report or a warning among them is no such part."""
+    lines = stderr.split("\n")
+    if lines[-1] == "":
+        lines.pop()
+    first = None
+    in_error = False  # whether notes may follow
+    i = 0
+    while i < len(lines):
+        m = form_error(lines[i])
+        if m:
+            first = first or m
+            in_error = True
+        elif INCLUDED_RE.fullmatch(lines[i]):
+            in_error = False
+            i += 1
+            continue
+        elif not in_error or not NOTE_RE.fullmatch(lines[i]):
+            return None, lines[i]
+        # Its source line and the marker, if they are shown.
+        i += 3 if i + 2 < len(lines) and MARKER_RE.fullmatch(lines[i + 2]) else 1
+    if not in_error:
+        return None, lines[-1] if lines else ""
+    return " ".join(without_directory(first).split()), None
 
 
 class HeaderCheck:
@@ -307,8 +337,11 @@ class HeaderCheck:
             elif status not in (0, 1) or not lines:
                 how = [f"exit status {status}"]
             shown = [l for l in lines if rc.DIAG_RE.match(l)] or lines
-            if status == 1:
-                self.verdict.refusal = unsupported_form(err)
+            if status == 1 and lines:
+                self.verdict.refusal, other = unsupported_form(err)
+                # A known form is not what makes it a failure.
+                if other is not None and form_error(shown[0]):
+                    shown = [other]
             self.add("refused", ": ".join(how + shown[:1]))
             return None
         asserts, bit_fields, wrong = rc.parse_output(out)
