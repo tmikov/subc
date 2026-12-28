@@ -244,6 +244,10 @@ void Sema_declSpecKeyword(Sema *s, DeclSpec *ds, Keyword kw, SMRange range) {
     ds->threadLocal = true;
     ds->threadLoc = loc;
     break;
+  case KW___thread:
+    SourceMgr_reportError(s->sm, loc, "'__thread' is not supported yet");
+    ds->gnuThread = true;
+    break;
   case KW_const:
     addQual(s, ds, QUAL_CONST, "const", loc, &ds->constLoc);
     break;
@@ -326,6 +330,11 @@ void Sema_declSpecKeyword(Sema *s, DeclSpec *ds, Keyword kw, SMRange range) {
     break;
   case KW__Bool:
     setTypeSpec(s, ds, TST_BOOL, loc);
+    break;
+  case KW___auto_type:
+    SourceMgr_reportError(s->sm, loc, "'__auto_type' is not supported yet");
+    ds->typeHasError = ds->typeIsDependent = ds->isAutoType = true;
+    Sema_declSpecType(s, ds, TST_ERROR, (QualType){NULL, 0}, range);
     break;
   default:
     assert(false && "not a declaration specifier keyword");

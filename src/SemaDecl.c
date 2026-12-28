@@ -152,8 +152,10 @@ static void checkVarSpecifiers(Sema *s, DeclSpec *ds, Declarator *d, QualType *t
   if (d->hasInitializer && QualType_isVariableArray(*type))
     Sema_foldOrReport(s, d->nameRange.start, type, NULL);
   inlineNonFunction(s, ds);
-  if (!fileScope && ds->threadLocal && ds->storageClass != SC_STATIC &&
-      ds->storageClass != SC_EXTERN) {
+  bool global = fileScope || ds->storageClass == SC_STATIC || ds->storageClass == SC_EXTERN;
+  if (ds->gnuThread && global)
+    ds->threadLocal = true;
+  if (ds->threadLocal && !global) {
     SourceMgr_reportError(
         s->sm, ds->threadLoc, "'_Thread_local' variables must have global storage");
     ds->threadLocal = false;

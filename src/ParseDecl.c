@@ -30,6 +30,7 @@ static bool isTypeKeyword(Keyword kw) {
   case KW_restrict:
   case KW__Atomic:
   case KW___typeof__:
+  case KW___auto_type:
   case KW_struct:
   case KW_union:
   case KW_enum:
@@ -63,6 +64,7 @@ bool Parser_isDeclarationSpecifier(Parser *p, const CToken *tok) {
   case KW_auto:
   case KW_register:
   case KW__Thread_local:
+  case KW___thread:
   case KW_inline:
   case KW__Noreturn:
   case KW__Alignas:

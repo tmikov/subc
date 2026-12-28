@@ -263,7 +263,9 @@ static void parseDeclarators(Parser *p, DeclaratorContext context, DeclSpec *ds)
   // is left for the next one.
   if (!declared)
     return;
-  bool spoiled = d.invalid || ds->type == TST_ERROR;
+  // Not by `__auto_type`: the declarators after the first are parsed as if it were known.
+  bool canSpoil = !ds->isAutoType;
+  bool spoiled = canSpoil && (d.invalid || ds->type == TST_ERROR);
   bool semiExpected = context != DECLARATOR_FOR;
   while (Parser_kind(p) == TOK_COMMA) {
     SMLoc commaLoc = Parser_consume(p).start;
@@ -282,7 +284,7 @@ static void parseDeclarators(Parser *p, DeclaratorContext context, DeclSpec *ds)
     d.attrBatches = d.leadingAttrs = attrs.first != NULL;
     if (!spoiled && !d.invalid && d.ident)
       parseGroupMember(p, ds, &d, group);
-    spoiled = spoiled || d.invalid;
+    spoiled = spoiled || (canSpoil && d.invalid);
     Parser_popChunks(p, base);
   }
   const char *message = context == DECLARATOR_FILE ? "expected ';' after top level declarator"

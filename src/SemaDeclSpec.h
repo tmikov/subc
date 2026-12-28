@@ -111,6 +111,9 @@ typedef struct DeclSpec {
   bool threadLocal;
   /// Where `_Thread_local` was written.
   SMLoc threadLoc;
+  /// Whether GNU's `__thread` is written, which was reported as not supported yet: an object that
+  /// can live as long as a thread does then, and nothing is said where `__thread` cannot be.
+  bool gnuThread;
   /// The type specifier keyword or name.
   TypeSpecType type;
   /// Where \c type was written.
@@ -181,6 +184,10 @@ typedef struct DeclSpec {
   /// Whether \c typeHasError and that expression has no value: its type depends on the error for
   /// Clang. Set by the parser.
   bool typeIsDependent;
+  /// Whether the type specifier is GNU's `__auto_type`, which was reported as not supported yet:
+  /// TST_ERROR, with \c typeHasError and \c typeIsDependent, so that nothing is said about what
+  /// the type of a declaration depends on; and nothing about its other declarators.
+  bool isAutoType;
 } DeclSpec;
 
 /// Start the specifiers of a declaration: none yet.
@@ -217,7 +224,9 @@ SMLoc DeclSpec_typeLoc(const DeclSpec *ds);
 /// `_Imaginary`, `__int128`). One that cannot be combined with an earlier one is reported and
 /// dropped, as Clang does: `cannot combine with previous 'X' declaration specifier` (an error),
 /// `duplicate 'X' declaration specifier` (a warning for a qualifier, `inline` and `_Noreturn`,
-/// which C11 allows twice; an extension warning on by default for the others).
+/// which C11 allows twice; an extension warning on by default for the others). GNU's `__thread` and
+/// `__auto_type` are subc's error `'__thread' is not supported yet`, and what follows from them is
+/// not reported (see DeclSpec::gnuThread and DeclSpec::isAutoType).
 ///
 /// \param s The state (must not be NULL).
 /// \param ds The specifiers (must not be NULL).

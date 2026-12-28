@@ -85,6 +85,14 @@ C_KW(__builtin_offsetof, "__builtin_offsetof", __builtin_offsetof)
 C_KW(__builtin_types_compatible_p, "__builtin_types_compatible_p", __builtin_types_compatible_p)
 C_KW(__builtin_choose_expr, "__builtin_choose_expr", __builtin_choose_expr)
 
+// GNU keywords that are not supported yet, known so that each is one error.
+C_KW(__auto_type, "__auto_type", __auto_type)
+C_KW(__thread, "__thread", __thread)
+C_KW(__real, "__real", __real__)
+C_KW(__real__, "__real__", __real__)
+C_KW(__imag, "__imag", __imag__)
+C_KW(__imag__, "__imag__", __imag__)
+
 // The predefined identifiers (C11 6.4.2.2, and GNU's): keywords in Clang, which nothing declares.
 C_KW(__func__, "__func__", __func__)
 C_KW(__FUNCTION__, "__FUNCTION__", __FUNCTION__)

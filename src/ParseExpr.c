@@ -87,6 +87,8 @@ typedef enum PendingPrefixKind {
   PREFIX_TRAIT,
   /// GNU `__extension__`, whose operand is parsed with the extensions silenced.
   PREFIX_EXTENSION,
+  /// GNU `__real__` or `__imag__`, reported as not supported yet.
+  PREFIX_UNSUPPORTED,
 } PendingPrefixKind;
 
 /// A prefix operator or a cast waiting for its operand.
@@ -650,6 +652,11 @@ static COMPILER_NEVER_INLINE Expr *applyPrefixes(Parser *p, size_t base, Expr *e
       e = Sema_actOnUnary(p->sema_, EXPR_OP_EXTENSION, pp->loc, e, false);
       SourceMgr_popExtensionsSilenced(p->sm_);
       break;
+    case PREFIX_UNSUPPORTED:
+      // Nothing is said about what depends on its value or its type.
+      if (e)
+        e = Sema_recoveryExpr(p->sema_, (SMRange){pp->loc, e->range.end}, pp->loc, &e, 1);
+      break;
     }
   }
   return e;
@@ -699,7 +706,8 @@ static Expr *parseParenOperand(Parser *p, size_t base) {
 /// the innermost out. `sizeof` and `_Alignof` followed by a parenthesized type name are an
 /// operand of their own; followed by anything else they take a unary-expression, which is not
 /// evaluated. A cast to a type name with an error of the parse is given up there; to one whose type
-/// is invalid, once its operand is parsed.
+/// is invalid, once its operand is parsed. GNU's `__real__` and `__imag__` are subc's error
+/// `'__real__' is not supported yet`, and with their operand an expression with an error.
 ///
 /// \param p The parser.
 /// \return the expression, or NULL if nothing is left of it.
@@ -731,6 +739,15 @@ static Expr *parseCastExpression(Parser *p) {
         SourceMgr_pushExtensionsSilenced(p->sm_);
         SMLoc loc = Parser_consume(p).start;
         pushPrefix(p, PREFIX_EXTENSION, loc);
+        continue;
+      }
+      if (canonical == KW___real__ || canonical == KW___imag__) {
+        SourceMgr_reportError(
+            p->sm_,
+            tok->range.start,
+            "'%s' is not supported yet",
+            canonical == KW___real__ ? "__real__" : "__imag__");
+        pushPrefix(p, PREFIX_UNSUPPORTED, Parser_consume(p).start);
         continue;
       }
       if (canonical == KW_sizeof || canonical == KW__Alignof) {
