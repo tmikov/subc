@@ -324,6 +324,7 @@ int s4 = (0x) + [1e];
 // CHECK-NEXT: {{.*}}.c:134:34: error: expected expression
 // CHECK-NEXT: {{.*}}.c:136:37: error: argument required after attribute
 // CHECK-NEXT: {{.*}}.c:138:29: error: requested alignment is not a power of 2
+// CHECK-NEXT: {{.*}}.c:162:5: warning: 'const' attribute imposes more restrictions; 'pure' attribute ignored
 // CHECK-NEXT: {{.*}}.c:163:9: error: expected parameter declarator
 // CHECK-NEXT: {{.*}}.c:164:14: error: expected parameter declarator
 // CHECK-NEXT: {{.*}}.c:165:30: warning: unknown attribute 'foo' ignored
@@ -501,6 +502,7 @@ int s4 = (0x) + [1e];
 // CHECK-NEXT: {{.*}}.c:134:34: error: expected expression
 // CHECK-NEXT: {{.*}}.c:136:37: error: argument required after attribute
 // CHECK-NEXT: {{.*}}.c:138:29: error: requested alignment is not a power of 2
+// CHECK-NEXT: {{.*}}.c:162:5: warning: 'const' attribute imposes more restrictions; 'pure' attribute ignored
 // CHECK-NEXT: {{.*}}.c:163:9: error: expected parameter declarator
 // CHECK-NEXT: {{.*}}.c:164:14: error: expected parameter declarator
 // CHECK-NEXT: {{.*}}.c:165:30: warning: unknown attribute 'foo' ignored

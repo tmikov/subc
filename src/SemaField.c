@@ -535,7 +535,8 @@ void Sema_finishRecord(Sema *s, Decl *tag, const AttrList *attrs) {
   if (f->keywordTransparent)
     Sema_recheckTransparentUnion(s, f->keywordTransparent, tag->type, true, members, count);
   if (first) {
-    first->u.tag.attrBits |= DeclAttrs_tagBits(&f->keywordAttrs) | DeclAttrs_tagBits(&after);
+    Sema_recordTagAttrs(first, &f->keywordAttrs);
+    Sema_recordTagAttrs(first, &after);
     first->u.tag.definition = tag;
   }
 

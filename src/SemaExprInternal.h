@@ -134,6 +134,15 @@ int Sema_findBuiltin(const char *name);
 ///   declares only once FILE is (`fprintf`), or NULL (SemaBuiltinTable.c).
 const char *Sema_builtinRequiredHeader(const char *name);
 
+/// Give a function the marks that Clang gives the builtin it is (its AddKnownFunctionAttributes()):
+/// Decl::isPure and Decl::isConst, by the letters of its entry, the target and the default
+/// floating-point environment, in which nothing traps (`sqrt` sets `errno` on Linux, not on
+/// macOS), and Decl::noreturn for one sema declared itself (SemaBuiltinTable.c).
+///
+/// \param s The state.
+/// \param d A function, declared by the program or by sema; it may be no builtin.
+void Sema_addBuiltinMarks(Sema *s, Decl *d);
+
 /// \param d A declaration (must not be NULL).
 /// \return whether it is a builtin of the table that sema declared (SemaBuiltinTable.c).
 bool Sema_isTableBuiltin(const Decl *d);

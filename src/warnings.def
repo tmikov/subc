@@ -163,6 +163,8 @@ WARNING_KIND(WARN_MAIN_VARIABLE, WARNING)
 WARNING_KIND(WARN_UNKNOWN_ATTRIBUTE, WARNING)
 /// An attribute that has no effect where it is written (Clang's -Wignored-attributes).
 WARNING_KIND(WARN_IGNORED_ATTRIBUTE, WARNING)
+/// Two `section` attributes with different names on an entity (Clang's -Wsection).
+WARNING_KIND(WARN_SECTION, WARNING)
 /// An attribute on a redeclaration after the definition, which does not have it.
 WARNING_KIND(WARN_ATTRIBUTE_AFTER_DEFINITION, WARNING)
 /// An attribute after the declarator of a function definition, where GCC does not allow it.

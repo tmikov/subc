@@ -389,7 +389,16 @@ Decl *Sema_actOnDeclarator(Sema *s, const DeclSpec *spec, Declarator *d, DefKind
   if (decl->duration == STORAGE_AUTOMATIC && Decl_extra(decl)->asmLabel.data)
     warnAutomaticAsmLabel(s, decl, ds.storageClass == SC_REGISTER);
   decl->definition = def;
+  // The name of another entity is a definition too, as for Clang.
+  if (attrs.alias && (kind == DECL_VAR || kind == DECL_FUNCTION))
+    decl->definition = DEF_FULL;
+  if (kind == DECL_FUNCTION && !decl->invalid)
+    Sema_checkPureUsage(s, decl);
   Sema_declare(s, decl);
+  if (kind == DECL_FUNCTION) {
+    Sema_checkMergedAttrs(s, decl);
+    Sema_addBuiltinMarks(s, decl);
+  }
   // Once merged with the earlier declarations, which may give it a prototype.
   if (kind == DECL_FUNCTION && decl->overloadable && !FunctionType_isPrototyped(decl->type)) {
     SourceMgr_reportError(
@@ -710,6 +719,14 @@ void Sema_actOnInitializerError(Sema *s, Decl *decl) {
     decl->definition = DEF_NONE;
 }
 
+void Sema_finishObject(Sema *s, Decl *decl) {
+  if (decl->kind != DECL_VAR)
+    return;
+  if (decl->definition == DEF_FULL)
+    Sema_enterObjectSection(s, decl);
+  Sema_checkMergedAttrs(s, decl);
+}
+
 // ---------------------------------------------------------------------------------------------
 // The end of the translation unit
 
@@ -729,6 +746,7 @@ void Sema_actOnEndOfTranslationUnit(Sema *s) {
     Decl *d = defs->lastTentative;
     if (defs->last || !d || d->invalid)
       continue;
+    Sema_enterObjectSection(s, d);
     QualType t = d->type;
     if (QualType_kind(t) == TY_ARRAY && ArrayType_bound(t) == ARRAY_BOUND_UNKNOWN) {
       SourceMgr_reportWarning(

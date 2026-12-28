@@ -335,7 +335,8 @@ void Sema_finishEnum(Sema *s, Decl *tag, const AttrList *attrs) {
   Sema_setTagChildren(s, tag, consts, count);
   Decl *first = TagType_decl(tag->type);
   if (first) {
-    first->u.tag.attrBits |= DeclAttrs_tagBits(&f->keywordAttrs) | DeclAttrs_tagBits(&after);
+    Sema_recordTagAttrs(first, &f->keywordAttrs);
+    Sema_recordTagAttrs(first, &after);
     first->u.tag.definition = tag;
   }
   tags->enumConsts_.used = f->memberStart * sizeof(Decl *);

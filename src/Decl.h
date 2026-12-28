@@ -100,7 +100,8 @@ typedef enum DefKind {
   /// without `extern`. Several are allowed; one with no definition of the same object is
   /// completed at the end of the translation unit (C11 6.9.2p2).
   DEF_TENTATIVE,
-  /// A definition: a function with its body, an object with an initializer.
+  /// A definition: a function with its body, an object with an initializer, either with the
+  /// `alias` attribute (or a function with `ifunc`).
   DEF_FULL,
 } DefKind;
 
@@ -192,6 +193,13 @@ typedef struct DeclExtra {
   const struct Attr *const *inherited;
   /// The number of \c inherited.
   size_t inheritedCount;
+  /// The function of the `cleanup` attribute of an automatic object, which is called with the
+  /// address of the object where its scope is left; NULL for none.
+  struct Decl *cleanup;
+  /// On the first declaration of a function, where it is first used (see Decl::used) while it has
+  /// no definition and needs one in this translation unit (with internal linkage, or `inline`):
+  /// see Sema_reportUndefined(). NULL if it is not, or was used before it became `inline`.
+  SMLoc usedLoc;
   /// For a builtin function sema declared itself (`__builtin_expect`, `strlen`), its entry in
   /// the table of builtins plus 1 (see SemaBuiltinTable.c); 0 for any other declaration.
   unsigned builtinIndex;
@@ -258,6 +266,22 @@ typedef struct Decl {
   bool unused : 1;
   /// Whether it has the `may_alias` attribute.
   bool mayAlias : 1;
+  /// Whether a function has the `pure` attribute, or is a builtin Clang knows to be so: a call has
+  /// no effect but its value, which may depend on memory. A call whose value is not used does
+  /// nothing. Never with \c isConst.
+  bool isPure : 1;
+  /// Whether a function has the `const` attribute, or is a builtin Clang knows to be so: the value
+  /// of a call depends on its arguments alone, and it has no effect.
+  bool isConst : 1;
+  /// Whether it has the `warn_unused_result` attribute: of a function, a call whose value is not
+  /// used is worth a warning; of the first declaration of a tag (the one its type leads to, see
+  /// TagType_decl()) and of a typedef name, a call of any function that returns the type; of a
+  /// pointer to a function, a call through it.
+  bool warnUnusedResult : 1;
+  /// On the first declaration of an object or a function, whether it is used where an expression
+  /// may be evaluated, or is the target of an `alias` (Clang's isUsed()): a use in `sizeof` or in
+  /// a function body that was skipped does not count.
+  bool used : 1;
   /// Whether a typedef of a union has the `transparent_union` attribute.
   bool transparentUnion : 1;
   /// Whether a structure or union, once complete, has a flexible array member or a member of a

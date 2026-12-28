@@ -66,6 +66,7 @@ void Sema_init(
   s->compareSteps = 0;
   Sema_initTags(s);
   s->builtinDecls_ = NULL;
+  StringRefVoidTable_initWithCapacity(&s->sections_, 8);
   TypeTable_setSizeExprPrinter(types, Expr_printArrayBound, types);
   // Clang declares these first, in this order (`-ast-dump`).
   declareBuiltinTypedef(s, "__int128_t", TypeTable_int128Typedef(types, false));
@@ -88,6 +89,7 @@ void Sema_done(Sema *s) {
   PragmaPack_done(&s->pack);
   Scopes_done(&s->scopes);
   free(s->builtinDecls_);
+  StringRefVoidTable_done(&s->sections_);
 }
 
 BumpAlloc *Sema_setArena(Sema *s, BumpAlloc *arena) {

@@ -137,6 +137,7 @@ static Decl *parseDeclarationAfterDeclarator(Parser *p, const DeclSpec *ds, Decl
   } else {
     Sema_actOnUninitializedDecl(p->sema_, decl);
   }
+  Sema_finishObject(p->sema_, decl);
   return decl;
 }
 

@@ -432,7 +432,7 @@ Decl *Sema_actOnTag(Sema *s, const TagHead *head) {
         TypeTable_alignFixedEnum(s->types, type, attrs.alignedAttr);
       // What the definition then has, which a declaration after it does not report.
       if (first)
-        first->u.tag.attrBits |= DeclAttrs_tagBits(&attrs);
+        Sema_recordTagAttrs(first, &attrs);
     } else {
       Sema_processTagDeclarationAttrs(
           s, &head->attrs, type, !QualType_isComplete(type) && !invalid);

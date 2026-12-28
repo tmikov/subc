@@ -37,6 +37,7 @@
 #include "SemaContext.h"
 #include "SemaDeclSpec.h"
 #include "SourceMgr.h"
+#include "StringRefVoidTable.h"
 #include "StringTable.h"
 #include "TokenStream.h"
 #include "Type.h"
@@ -183,6 +184,9 @@ struct Sema {
   /// functions sema declared, once their name was first used, NULL for the others; xmalloc'ed
   /// when the first one is, NULL before.
   struct Decl **builtinDecls_;
+  /// By name: what is known of the sections that `section` attributes put something in
+  /// (SemaAttrEntity.c).
+  StringRefVoidTable sections_;
   /// Records what the check of one element of a GNU range, or the walk of a node shared by the
   /// elements of a run, reports, to report it again for the others (SemaInitDesig.c,
   /// SemaExprConv.c, SemaConstCheck.c).
@@ -654,6 +658,14 @@ Decl *Sema_setInitOwner(Sema *s, Decl *decl);
 /// \param s The state (must not be NULL).
 /// \param decl The declaration just made by Sema_actOnDeclarator() (must not be NULL).
 void Sema_actOnInitializerError(Sema *s, Decl *decl);
+
+/// The end of a declaration that a declarator made, after its initializer if it has one: what is
+/// checked of the attributes of an object then (Clang's FinalizeDeclaration(); see
+/// Sema_checkMergedAttrs() and Sema_enterObjectSection()). Nothing for one of another kind.
+///
+/// \param s The state (must not be NULL).
+/// \param decl The declaration (must not be NULL).
+void Sema_finishObject(Sema *s, Decl *decl);
 
 /// The end of the declarator of \p decl without an initializer, as Clang's
 /// ActOnUninitializedDecl() takes it: the first declaration of an object, a tentative definition

@@ -314,11 +314,34 @@ static Decl *declareBuiltin(Sema *s, Ident *id, SMRange range, bool *isNew) {
   DeclExtra *extra = Decl_extraForWrite(d, s->alloc);
   extra->builtinIndex = (unsigned)index + 1;
   extra->builtinId = Sema_specialBuiltin(kTable[index].name);
+  Sema_addBuiltinMarks(s, d);
   s->builtinDecls_[index] = d;
   if (!Scope_lookupFile(id, NS_ORDINARY))
     Scope_declareAround(&s->scopes, d, NS_ORDINARY, SCOPE_FILE);
   Decl_defs(d)->latest = d;
   return d;
+}
+
+void Sema_addBuiltinMarks(Sema *s, Decl *d) {
+  int index = entryOf(d);
+  if (index < 0) {
+    if (!Sema_declaresBuiltin(s, d))
+      return;
+    index = Sema_findBuiltin(Decl_name(d));
+  } else if (strchr(kTable[index].attrs, 'r')) {
+    d->noreturn = true;
+  }
+  const char *attrs = kTable[index].attrs;
+  const char *name = kTable[index].name;
+  bool isLinux = TypeTable_target(s->types)->os == TARGET_SYS_LINUX;
+  if (strncmp(name, "__builtin_", 10) == 0)
+    name += 10;
+  // The GNU C library's do not set `errno`.
+  bool isFma = !strcmp(name, "fma") || !strcmp(name, "fmaf") || !strcmp(name, "fmal");
+  if (strchr(attrs, 'c') || strchr(attrs, 'g') || (!isLinux && strchr(attrs, 'e')) ||
+      (isLinux && isFma))
+    d->isConst = true;
+  d->isPure = !d->isConst && (d->isPure || strchr(attrs, 'U'));
 }
 
 Decl *Sema_declareBuiltin(Sema *s, Ident *id, SMRange range) {

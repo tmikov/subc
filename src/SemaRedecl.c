@@ -99,6 +99,9 @@ static void inheritAttrs(Sema *s, Decl *d, const Decl *old) {
   d->mayAlias = d->mayAlias || old->mayAlias;
   d->gnuInline = d->gnuInline || old->gnuInline;
   d->transparentUnion = d->transparentUnion || old->transparentUnion;
+  d->isConst = d->isConst || old->isConst;
+  d->isPure = !d->isConst && (d->isPure || old->isPure);
+  d->warnUnusedResult = d->warnUnusedResult || old->warnUnusedResult;
 }
 
 void Sema_makeVisible(Sema *s, Decl *d) {
@@ -189,15 +192,22 @@ static bool isAlignAttr(const Attr *a) {
 }
 
 /// \param a An attribute.
+/// \return whether it is `alias` or `ifunc`, which no later declaration inherits.
+static bool isAliasAttr(const Attr *a) {
+  return a->kind == ATTR_ALIAS || a->kind == ATTR_IFUNC;
+}
+
+/// \param a An attribute.
 /// \param b Another.
 /// \return whether they are the same attribute for Clang: of the same kind, or of the same name
-///   among those subc does not act on; `aligned` and `_Alignas` are one, as in Clang.
+///   among those of a kind (`always_inline` and `noinline`); `aligned` and `_Alignas` are one, as
+///   in Clang.
 static bool sameAttr(const Attr *a, const Attr *b) {
   bool alignA = isAlignAttr(a);
   bool alignB = isAlignAttr(b);
   if (alignA || alignB)
     return alignA == alignB;
-  return a->kind == b->kind && (a->kind != ATTR_OTHER || a->info == b->info);
+  return a->kind == b->kind && (a->kind == ATTR_CONST || a->info == b->info);
 }
 
 /// \param d A declaration.
@@ -231,37 +241,29 @@ static bool listHasAttr(const Attr *const *list, size_t count, const Attr *a) {
 }
 
 /// Give \p d, which redeclares \p old, the kept attributes of the earlier declarations
-/// (DeclExtra::inherited): those \p old inherits and its own, each kind once; no alignment if one
-/// of the two is not known because of an error, as in Clang.
+/// (DeclExtra::inherited): those of \p old, then those it inherits, each kind once; no alignment
+/// if one of the two is not known because of an error, as in Clang.
 ///
 /// \param s The state.
 /// \param d The new declaration.
 /// \param old The earlier one.
 static void inheritKeptAttrs(Sema *s, Decl *d, const Decl *old) {
   const DeclExtra *o = Decl_extra(old);
-  bool alignUnknown = old->alignUnknown || d->alignUnknown;
-  size_t added = 0;
-  for (size_t i = 0; i < o->attrCount; ++i) {
-    if (!listHasAttr(o->inherited, o->inheritedCount, o->attrs[i]))
-      ++added;
-  }
-  if (!o->inheritedCount && !added)
+  if (!o->attrCount && !o->inheritedCount)
     return;
+  bool alignUnknown = old->alignUnknown || d->alignUnknown;
   DeclExtra *e = Decl_extraForWrite(d, s->alloc);
-  if (!added && !alignUnknown) {
+  if (!o->attrCount && !alignUnknown) {
     e->inherited = o->inherited;
     e->inheritedCount = o->inheritedCount;
     return;
   }
-  const Attr **list = BumpAlloc_alloc(s->alloc, (o->inheritedCount + added) * sizeof(*list));
+  // Its own first: what it inherits of the same kind does not count.
+  const Attr **list = BumpAlloc_alloc(s->alloc, (o->inheritedCount + o->attrCount) * sizeof(*list));
   size_t n = 0;
-  for (size_t i = 0; i < o->inheritedCount; ++i) {
-    if (!alignUnknown || !isAlignAttr(o->inherited[i]))
-      list[n++] = o->inherited[i];
-  }
-  for (size_t i = 0; i < o->attrCount; ++i) {
-    const Attr *a = o->attrs[i];
-    if (!listHasAttr(list, n, a) && !(alignUnknown && isAlignAttr(a)))
+  for (size_t i = 0; i < o->attrCount + o->inheritedCount; ++i) {
+    const Attr *a = i < o->attrCount ? o->attrs[i] : o->inherited[i - o->attrCount];
+    if (!isAliasAttr(a) && !listHasAttr(list, n, a) && !(alignUnknown && isAlignAttr(a)))
       list[n++] = a;
   }
   e->inherited = list;
@@ -297,6 +299,15 @@ static void dropAttrEffect(Decl *d, AttrKind kind) {
   case ATTR_GNU_INLINE:
     d->gnuInline = false;
     break;
+  case ATTR_PURE:
+    d->isPure = false;
+    break;
+  case ATTR_CONST:
+    d->isConst = false;
+    break;
+  case ATTR_WARN_UNUSED_RESULT:
+    d->warnUnusedResult = false;
+    break;
   default:
     // `mode` has changed the type, which stays.
     break;
@@ -316,8 +327,15 @@ static void dropAttrEffect(Decl *d, AttrKind kind) {
 /// \param old The visible declaration of its entity.
 static void checkAttrsAfterDefinition(Sema *s, Decl *d, const Decl *old) {
   const Decl *def = old->kind == DECL_PARAM ? old : Decl_defs(old)->last;
-  if (!def)
+  if (!def) {
+    const Decl *tentative = old->kind == DECL_VAR ? Decl_defs(old)->lastTentative : NULL;
+    if (tentative && Decl_findAttr(d, ATTR_ALIAS)) {
+      Sema_errorNamed(s, d, "alias definition of '%s' after tentative definition");
+      Sema_noteEarlierDecl(s, tentative, true);
+      d->invalid = true;
+    }
     return;
+  }
   if (d->ownAsmLabel && !Decl_extra(def)->asmLabel.data) {
     SourceMgr_reportWarning(
         s->sm,
@@ -335,7 +353,8 @@ static void checkAttrsAfterDefinition(Sema *s, Decl *d, const Decl *old) {
   const Attr **attrs = NULL;
   for (size_t i = 0; i < count; ++i) {
     const Attr *a = d->extra->attrs[i];
-    if (chainHasAttr(def, a)) {
+    // A second definition is reported as such.
+    if (isAliasAttr(a) || chainHasAttr(def, a)) {
       if (!attrs)
         attrs = BumpAlloc_alloc(s->alloc, count * sizeof(*attrs));
       attrs[kept++] = a;
@@ -363,6 +382,7 @@ static void checkAttrsAfterDefinition(Sema *s, Decl *d, const Decl *old) {
 
 void Sema_mergeAttrs(Sema *s, Decl *d, const Decl *old) {
   checkAttrsAfterDefinition(s, d, old);
+  Sema_checkMergedSection(s, d, old);
   const DeclExtra *oldExtra = Decl_extra(old);
   if (d->ownAsmLabel && oldExtra->asmLabel.data &&
       !StringRef_equals(d->extra->asmLabel, oldExtra->asmLabel)) {

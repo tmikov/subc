@@ -1,10 +1,11 @@
 /// \file SemaFunction.c
 /// The checks of the declarations of functions that sema makes in SemaDecl.c: Clang 18's of `main`
 /// (its CheckMain()) and of the parameters of a function definition (CheckParmsForFunctionDef());
-/// and the start and the end of a function's body.
+/// and the start and the end of a function's body, with the check of a `naked` one.
 
 #include "SemaFunction.h"
 
+#include "SemaAttr.h"
 #include "SemaExprInternal.h"
 #include "SemaStmt.h"
 #include "SemaTag.h"
@@ -244,6 +245,55 @@ void Sema_warnNoPrototype(Sema *s, const Decl *fn) {
       "treated as a zero-parameter prototype in C23, conflicting with a subsequent definition");
 }
 
+/// \param st A statement of the body of a `naked` function.
+/// \return whether Clang accepts it there: a null statement, or the declaration of objects each
+/// with
+///   an asm label and no initializer (registers). (An `asm` statement too, which subc does not
+///   support.)
+static bool isAllowedInNaked(const Stmt *st) {
+  if (st->kind == STMT_NULL)
+    return true;
+  if (st->kind != STMT_DECL)
+    return false;
+  bool registers = false;
+  for (size_t i = 0; i < st->u.decl.count; ++i) {
+    const Decl *d = st->u.decl.decls[i];
+    if (d->kind != DECL_VAR)
+      continue;
+    registers = Decl_extra(d)->asmLabel.data && !d->u.var.init;
+    if (!registers)
+      return false;
+  }
+  return registers;
+}
+
+/// Check the body of a function with the `naked` attribute: the first statement that is no
+/// assembly is Clang's error `non-ASM statement in naked function is not supported`, with the note
+/// `attribute is here`; a body without one is subc's `'naked' attribute is not supported yet`.
+///
+/// \param s The state.
+/// \param fn The function.
+/// \param body Its body.
+static void checkNakedBody(Sema *s, Decl *fn, const Stmt *body) {
+  const Attr *naked = Decl_findAttr(fn, ATTR_NAKED);
+  if (!naked)
+    return;
+  for (size_t i = 0; i < body->u.compound.count; ++i) {
+    const Stmt *st = body->u.compound.items[i];
+    if (isAllowedInNaked(st))
+      continue;
+    SourceMgr_reportError(
+        s->sm, st->range.start, "non-ASM statement in naked function is not supported");
+    SourceMgr_reportNote(s->sm, naked->loc, "attribute is here");
+    fn->invalid = true;
+    return;
+  }
+  // Unless the body has an error already, such as that of `asm`.
+  if (!body->hasError)
+    SourceMgr_reportError(s->sm, naked->loc, "'naked' attribute is not supported yet");
+  fn->invalid = true;
+}
+
 void Sema_finishFunctionBody(Sema *s, Stmt *body) {
   FunctionState *f = s->function;
   assert(f && "a body was started");
@@ -253,6 +303,8 @@ void Sema_finishFunctionBody(Sema *s, Stmt *body) {
   f->fn->u.function.body = body;
   f->fn->u.function.bodyParsed = true;
   Sema_warnNoPrototype(s, f->fn);
+  if (body)
+    checkNakedBody(s, f->fn, body);
   Sema_leaveContext(s, f->around_);
   s->function = NULL;
   Sema_flushWaiting(s);

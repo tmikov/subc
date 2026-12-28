@@ -235,6 +235,14 @@ void Dump_appendDecl(Dump *d, const Decl *decl, unsigned depth) {
     StringBuffer_append(out, " invalid");
   if (decl->packed)
     StringBuffer_append(out, " packed");
+  if (decl->isPure)
+    StringBuffer_append(out, " pure");
+  if (decl->isConst)
+    StringBuffer_append(out, " const");
+  if (decl->warnUnusedResult)
+    StringBuffer_append(out, " warn_unused_result");
+  if (Decl_extra(decl)->cleanup)
+    StringBuffer_appendSprintf(out, " cleanup=%s", Decl_name(Decl_extra(decl)->cleanup));
   unsigned aligned = decl->alignedAttr > decl->alignAs ? decl->alignedAttr : decl->alignAs;
   if (aligned)
     StringBuffer_appendSprintf(out, " aligned=%u", aligned);

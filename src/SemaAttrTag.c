@@ -156,6 +156,7 @@ void Sema_processTagAttrsAt(
   memset(out, 0, sizeof(*out));
   QualType type = tag;
   unsigned on = Sema_attrOn(DECL_TAG, tag);
+  AttrOwner owner = {DECL_TAG, on, NULL, NULL, &type};
   for (const Attr *a = attrs->first; a; a = a->next) {
     if (a->kind == ATTR_TRANSPARENT_UNION && QualType_kind(tag) == TY_UNION) {
       if (!Sema_checkAttr(s, a, on))
@@ -169,7 +170,7 @@ void Sema_processTagAttrsAt(
       continue;
     }
     unsigned value;
-    Sema_actOnAttr(s, DECL_TAG, on, NULL, a, &type, out, &value);
+    Sema_actOnAttr(s, &owner, a, out, &value);
     if (value)
       out->alignedAttr = TypeTable_typeAligned(s->types, out->alignedAttr, value);
   }
@@ -186,11 +187,19 @@ static bool definitionTakesForwardAttrs(Sema *s) {
   return TypeTable_target(s->types)->os != TARGET_SYS_LINUX;
 }
 
-unsigned DeclAttrs_tagBits(const DeclAttrs *a) {
+/// \param a What the attributes of a tag give.
+/// \return the TAG_ATTR_* bits of what they give.
+static unsigned tagBits(const DeclAttrs *a) {
   return (a->packed ? TAG_ATTR_PACKED : 0) |
       (a->alignedAttr || a->alignHasError ? TAG_ATTR_ALIGNED : 0) |
       (a->deprecated ? TAG_ATTR_DEPRECATED : 0) | (a->unused ? TAG_ATTR_UNUSED : 0) |
-      (a->mayAlias ? TAG_ATTR_MAY_ALIAS : 0) | (a->mode ? TAG_ATTR_MODE : 0);
+      (a->mayAlias ? TAG_ATTR_MAY_ALIAS : 0) | (a->mode ? TAG_ATTR_MODE : 0) |
+      (a->warnUnusedResult ? TAG_ATTR_WARN_UNUSED_RESULT : 0);
+}
+
+void Sema_recordTagAttrs(Decl *first, const DeclAttrs *a) {
+  first->u.tag.attrBits |= tagBits(a);
+  first->warnUnusedResult = first->warnUnusedResult || a->warnUnusedResult;
 }
 
 /// The attributes of a declaration of, or a reference to, a tag after its definition (see
@@ -218,10 +227,11 @@ static void attrsAfterDefinition(Sema *s, const AttrList *attrs, QualType type, 
       memset(&one, 0, sizeof(one));
       QualType t = type;
       unsigned value;
-      Sema_actOnAttr(s, DECL_TAG, on, NULL, a, &t, &one, &value);
+      AttrOwner owner = {DECL_TAG, on, NULL, NULL, &t};
+      Sema_actOnAttr(s, &owner, a, &one, &value);
       if (value)
         one.alignedAttr = value;
-      bits = DeclAttrs_tagBits(&one);
+      bits = tagBits(&one);
     }
     if (!(bits & ~first->u.tag.attrBits))
       continue;
@@ -249,7 +259,7 @@ void Sema_processTagDeclarationAttrs(Sema *s, const AttrList *attrs, QualType ty
   }
   if (!forward || !first || first->u.tag.definition)
     return;
-  first->u.tag.attrBits |= DeclAttrs_tagBits(&a);
+  Sema_recordTagAttrs(first, &a);
   if (!definitionTakesForwardAttrs(s))
     return;
   first->packed = first->packed || a.packed;

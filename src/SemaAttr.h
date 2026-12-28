@@ -45,6 +45,21 @@ typedef struct DeclAttrs {
   bool gnuInline;
   /// Whether a function has `overloadable`.
   bool overloadable;
+  /// The function of the `cleanup` attribute of an automatic object; NULL for none.
+  Decl *cleanup;
+  /// The first `section`, `alias` (or `ifunc`) and `weakref` that stay; NULL for none. A `weakref`
+  /// with the name of its target is an `alias` too, as in Clang.
+  const Attr *section;
+  /// See \c section.
+  const Attr *alias;
+  /// See \c section.
+  const Attr *weakref;
+  /// Whether a function has `pure`.
+  bool isPure;
+  /// Whether a function has `const`.
+  bool isConst;
+  /// Whether it has `warn_unused_result`.
+  bool warnUnusedResult;
   /// Whether a structure, union, enumeration or member has `packed`.
   bool packed;
   /// The `mode` attribute of an enumeration, which its code applies; NULL for none.
@@ -125,6 +140,48 @@ void Sema_processDeclAttrs(
 /// \param a What Sema_processDeclAttrs() gave (must not be NULL).
 /// \param d Its declarator (must not be NULL).
 void Sema_applyDeclAttrs(Sema *s, Decl *decl, const DeclAttrs *a, const Declarator *d);
+
+/// \param d A declaration (must not be NULL).
+/// \param kind A kind of attribute.
+/// \return the first attribute of that kind Clang keeps on it, written on it or inherited from an
+///   earlier declaration (see DeclExtra::attrs); NULL for none. `alias` and `ifunc` are not
+///   inherited.
+const Attr *Decl_findAttr(const Decl *d, AttrKind kind);
+
+/// Check the `pure` and `const` attributes written on a function, before it is merged with its
+/// earlier declarations (Clang's CheckConstPureAttributesUsage()): with both, `'const' attribute
+/// imposes more restrictions; 'pure' attribute ignored`; on one that returns `void`, `'pure'
+/// attribute on function returning 'void'; attribute ignored`, both at its name.
+///
+/// \param s The state (must not be NULL).
+/// \param fn The function, valid, its attributes applied (must not be NULL).
+void Sema_checkPureUsage(Sema *s, Decl *fn);
+
+/// Check the attributes of an object or a function that depend on its earlier declarations or on
+/// its initializer, once it has both, and drop those with an error:
+/// - `weak declaration cannot have internal linkage`, also of an object without linkage;
+/// - `weakref declaration must have internal linkage`;
+/// - `definition 'x' cannot also be an alias` of an object with an initializer;
+/// - `'used' attribute ignored on a non-definition declaration` (and `retain`) of an object.
+///
+/// \param s The state (must not be NULL).
+/// \param d The declaration, declared (must not be NULL).
+void Sema_checkMergedAttrs(Sema *s, Decl *d);
+
+/// Put an object that is defined in the section of its `section` attribute, if it has one, which
+/// what is there already may conflict with: `'x' causes a section type conflict with 'y'`.
+///
+/// \param s The state (must not be NULL).
+/// \param d The object, complete (must not be NULL).
+void Sema_enterObjectSection(Sema *s, const Decl *d);
+
+/// Compare the `section` attribute written on a declaration with that of the earlier ones:
+/// `section does not match previous declaration` if they differ; the new one stays.
+///
+/// \param s The state (must not be NULL).
+/// \param d The new declaration (must not be NULL).
+/// \param old The earlier one (must not be NULL).
+void Sema_checkMergedSection(Sema *s, const Decl *d, const Decl *old);
 
 /// The check of Clang's CheckAlignasUnderalignment() on an object with `_Alignas` and a complete
 /// type: the largest of its `_Alignas` and `aligned` values, unless 0, must not be less than the
@@ -268,11 +325,16 @@ enum {
   TAG_ATTR_MODE = 32,
   /// `ms_struct` on a structure or union.
   TAG_ATTR_MS_STRUCT = 64,
+  /// `warn_unused_result`.
+  TAG_ATTR_WARN_UNUSED_RESULT = 128,
 };
 
-/// \param a What the attributes of a tag give.
-/// \return the TAG_ATTR_* bits of what they give.
-unsigned DeclAttrs_tagBits(const DeclAttrs *a);
+/// Record on the first declaration of a tag the attributes that its definition has: their
+/// TAG_ATTR_* bits (Decl::u.tag.attrBits) and Decl::warnUnusedResult.
+///
+/// \param first The declaration (must not be NULL).
+/// \param a What the attributes of a declaration of the tag give (must not be NULL).
+void Sema_recordTagAttrs(Decl *first, const DeclAttrs *a);
 
 /// Take the attributes after the keyword of a declaration of, or a reference to, a structure,
 /// union or enumeration that is not a definition (see Sema_processTagAttrsAt()), then, on a

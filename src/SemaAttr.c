@@ -355,13 +355,13 @@ static bool alignedValue(
 
 bool Sema_actOnAttr(
     Sema *s,
-    DeclKind kind,
-    unsigned on,
-    const DeclSpec *ds,
+    const AttrOwner *owner,
     const Attr *a,
-    QualType *type,
     DeclAttrs *out,
     unsigned *value) {
+  DeclKind kind = owner->kind;
+  const DeclSpec *ds = owner->ds;
+  QualType *type = owner->type;
   *value = 0;
   if (a->kind == ATTR_ALIGNAS) {
     if (!ds || ds->alignAsDropped)
@@ -385,7 +385,7 @@ bool Sema_actOnAttr(
     actOnFunctionTypeAttr(s, kind, a, *type, out);
     return false;
   }
-  if (!Sema_checkAttr(s, a, on))
+  if (!Sema_checkAttr(s, a, owner->on))
     return false;
   switch (a->kind) {
   case ATTR_MS_STRUCT:
@@ -421,7 +421,7 @@ bool Sema_actOnAttr(
     out->transparentUnion = true;
     return true;
   case ATTR_GNU_INLINE:
-    if (!(on & ATTR_ON_INLINE)) {
+    if (!(owner->on & ATTR_ON_INLINE)) {
       Sema_warnIgnoredAttr(
           s, a, "'%s' attribute requires function to be marked 'inline', attribute ignored");
       return false;
@@ -438,6 +438,20 @@ bool Sema_actOnAttr(
       return true;
     }
     return actOnMode(s, a, type, out);
+  case ATTR_CLEANUP:
+  case ATTR_SECTION:
+  case ATTR_ALIAS:
+  case ATTR_IFUNC:
+  case ATTR_WEAK:
+  case ATTR_WEAKREF:
+  case ATTR_TLS_MODEL:
+  case ATTR_PURE:
+  case ATTR_CONST:
+  case ATTR_WARN_UNUSED_RESULT:
+  case ATTR_NAKED:
+  case ATTR_USED:
+  case ATTR_NOMERGE:
+    return Sema_actOnEntityAttr(s, owner, a, out);
   default:
     // Clang keeps those on a declaration; it reports them after a definition.
     return (kind == DECL_FUNCTION && (a->info->flags & ATTR_FLAG_KEPT_FUNCTION)) ||
@@ -520,21 +534,29 @@ void Sema_processDeclAttrs(
   }
   unsigned *values = xmallocArray(o.count, sizeof(unsigned));
   const Attr **kept = BumpAlloc_alloc(s->alloc, o.count * sizeof(const Attr *));
+  out->kept = kept;
+  AttrOwner owner = {kind, on, ds, d, type};
+  size_t specCount = 0;
+  for (const Attr *a = ds->attrs.first; a; a = a->next)
+    ++specCount;
   // Clang takes the attributes of function types with the type, before the others.
   for (int pass = 0; pass < 2; ++pass) {
     for (size_t i = 0; i < o.count; ++i) {
       const Attr *a = o.items[i];
-      if (isFunctionTypeAttr(a) != (pass == 0))
-        continue;
-      if (Sema_actOnAttr(s, kind, on, ds, a, type, out, &values[i]))
-        kept[out->keptCount++] = a;
-      if (a->kind == ATTR_ALIGNED && values[i] > out->alignedAttr)
-        out->alignedAttr = values[i];
+      if (isFunctionTypeAttr(a) == (pass == 0)) {
+        if (Sema_actOnAttr(s, &owner, a, out, &values[i]))
+          kept[out->keptCount++] = a;
+        if (a->kind == ATTR_ALIGNED && values[i] > out->alignedAttr)
+          out->alignedAttr = values[i];
+      }
+      if (pass == 1 && (i + 1 == specCount || i + 1 == o.count))
+        Sema_finishAttrList(s, &owner, o.items[i < specCount ? 0 : specCount], out);
     }
   }
   if (kind == DECL_TYPEDEF)
     out->alignedAttr = typedefAligned(s, ds, d, &o, values);
-  out->kept = out->keptCount ? kept : NULL;
+  if (!out->keptCount)
+    out->kept = NULL;
   free(values);
   AttrOrder_done(&o);
 }
@@ -552,11 +574,14 @@ void Sema_applyDeclAttrs(Sema *s, Decl *decl, const DeclAttrs *a, const Declarat
   decl->transparentUnion = a->transparentUnion;
   decl->gnuInline = a->gnuInline;
   decl->overloadable = a->overloadable;
+  decl->isPure = a->isPure;
+  decl->isConst = a->isConst;
+  decl->warnUnusedResult = a->warnUnusedResult;
   if (a->invalid)
     decl->invalid = true;
   bool asmLabel = d->asmLabel.data && (decl->kind == DECL_VAR || decl->kind == DECL_FUNCTION);
   // The rarer data, out of the declaration (see DeclExtra).
-  if (!a->hasAlignAs && !a->deprecatedMessage.data && !a->keptCount && !asmLabel)
+  if (!a->hasAlignAs && !a->deprecatedMessage.data && !a->keptCount && !asmLabel && !a->cleanup)
     return;
   DeclExtra *extra = Decl_extraForWrite(decl, s->alloc);
   extra->alignAsLoc = a->alignAsLoc;
@@ -564,6 +589,7 @@ void Sema_applyDeclAttrs(Sema *s, Decl *decl, const DeclAttrs *a, const Declarat
   extra->deprecatedMessage = a->deprecatedMessage;
   extra->attrs = a->kept;
   extra->attrCount = a->keptCount;
+  extra->cleanup = a->cleanup;
   if (asmLabel) {
     extra->asmLabel = d->asmLabel;
     extra->asmLabelLoc = d->asmLoc;
