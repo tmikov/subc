@@ -321,6 +321,8 @@ static void testReset(void) {
   BumpAlloc alloc;
   BumpAlloc_init(&alloc, 1024, 8192, 4096);
   char *first = alloc.current_;
+  // What an allocation of 100 bytes takes.
+  size_t taken = (100 + _Alignof(max_align_t) - 1) / _Alignof(max_align_t) * _Alignof(max_align_t);
 
   for (int pass = 0; pass < 2; ++pass) {
     char *p = allocFilled(&alloc, 100);
@@ -328,7 +330,7 @@ static void testReset(void) {
     TEST_ASSERT(COMPILER_ADDRESS_SANITIZER || p == first, "the first segment should be kept");
     allocFilled(&alloc, 5000);
     TEST_ASSERT(alloc.segments_.size == 2, "a large allocation should have its own segment");
-    TEST_ASSERT(allocFilled(&alloc, 1) == p + 112, "the first segment should stay in use");
+    TEST_ASSERT(allocFilled(&alloc, 1) == p + taken, "the first segment should stay in use");
     allocFilled(&alloc, 1000);
     allocFilled(&alloc, 2000);
     TEST_ASSERT(alloc.segments_.size == 4, "the regular segments should grow");
