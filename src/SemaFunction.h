@@ -55,7 +55,8 @@ void Sema_noteUseStatic(Sema *s);
 
 /// Mark an object or a function as used (Decl::used). A function that has no definition when it is
 /// first used, and must have one in this translation unit, is recorded with the place of the use
-/// for Sema_reportUndefined() (SemaUse.c).
+/// for Sema_reportUndefined() (SemaUse.c). The first use after a `static` declaration that gave the
+/// function internal linkage counts as the first one.
 ///
 /// \param s The state.
 /// \param d A declaration of it.

@@ -27,10 +27,20 @@ static void needDefinition(Sema *s, Decl *first, SMLoc loc) {
   GrowableBuffer_append(&s->undefinedUses_, &first, sizeof(first));
 }
 
+/// \param d An object or a function.
+/// \return whether another use of it changes nothing: it is used, and not only by what comes before
+///   the `static` declaration of a function that was a GNU89 inline one with external linkage. A
+///   use after that one needs a definition of the internal function, as in GCC.
+static bool isUseKnown(const Decl *d) {
+  const Decl *first = d->first;
+  return first->used &&
+      (first->linkage == LINKAGE_INTERNAL || Decl_entityLinkage(first) != LINKAGE_INTERNAL);
+}
+
 void Sema_markUsed(Sema *s, Decl *d, SMLoc loc) {
-  Decl *first = d->first;
-  if (first->used)
+  if (isUseKnown(d))
     return;
+  Decl *first = d->first;
   first->used = true;
   // An object of the file scope without a definition is external, or is completed at the end.
   if (d->kind != DECL_FUNCTION)
@@ -86,7 +96,7 @@ void Sema_useDecl(Sema *s, Decl *d, SMLoc loc) {
   warnInternalInInline(s, d, loc);
   if (Sema_isUse(s))
     Sema_markUsed(s, d, loc);
-  if (s->context.again != EVAL_AGAIN_NEVER && (!d->first->used || isInternalInInline(s, d)))
+  if (s->context.again != EVAL_AGAIN_NEVER && (!isUseKnown(d) || isInternalInInline(s, d)))
     Sema_pushUse(s, d, loc);
 }
 

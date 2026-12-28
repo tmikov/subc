@@ -207,7 +207,8 @@ typedef struct DeclExtra {
   struct Decl *cleanup;
   /// On the first declaration of a function, where it is first used (see Decl::used) while it has
   /// no definition and needs one in this translation unit (with internal linkage, or `inline`):
-  /// see Sema_reportUndefined(). NULL if it is not, or was used before it became `inline`.
+  /// see Sema_reportUndefined(). NULL if it is not, or was used before it became `inline`; a use
+  /// before it became `static` does not count.
   SMLoc usedLoc;
   /// For a builtin function sema declared itself (`__builtin_expect`, `strlen`), its entry in
   /// the table of builtins plus 1 (see SemaBuiltinTable.c); 0 for any other declaration.
