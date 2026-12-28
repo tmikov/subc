@@ -397,6 +397,15 @@ static void logicalValue(
   ConstValue_initInt(&r->value, tt, e->type, Int128_fromS64(truth));
 }
 
+/// \param e A binary operator.
+/// \return whether it is a `/` or `%` of (complex) integers, which has no value for a divisor of 0.
+static bool isIntegerDivision(const Expr *e) {
+  if (e->u.binary.op != EXPR_OP_DIV && e->u.binary.op != EXPR_OP_REM)
+    return false;
+  QualType t = e->type;
+  return QualType_isIntegerType(QualType_kind(t) == TY_COMPLEX ? ComplexType_element(t) : t);
+}
+
 /// A binary operator.
 ///
 /// \param ev The evaluation.
@@ -424,9 +433,18 @@ binaryNode(Evaluation *ev, const Expr *e, bool evaluated, const NodeResult *kids
   }
   if (SemaConst_addressBinary(ev, e, evaluated, kids, r))
     return;
+  const ConstValue *left = &a->value;
+  ConstValue one;
   ConstDetail d;
-  ConstProblem p =
-      ConstValue_binary(ev->s->types, kBinaryOps[op], &a->value, &b->value, &r->value, &d);
+  bool truth;
+  if (!ConstValue_isKnown(left) && isIntegerDivision(e) && SemaConst_truth(b, &truth) && !truth) {
+    // A division by zero, whatever the dividend is that this host cannot compute.
+    TypeTable *tt = ev->s->types;
+    ConstValue_initInt(&one, tt, TypeTable_builtin(tt, TY_INT), Int128_fromU64(1));
+    ConstValue_convert(tt, &one, left->type, &one, &d);
+    left = &one;
+  }
+  ConstProblem p = ConstValue_binary(ev->s->types, kBinaryOps[op], left, &b->value, &r->value, &d);
   r->hasValue = d.hasValue;
   SemaConst_record(ev, evaluated, p, &d, e->loc, &r->value);
 }
@@ -473,6 +491,12 @@ static void conditionalNode(
     return;
   }
   if (p != CONST_PROBLEM_NONE) {
+    if (!t->hasValue && !f->hasValue) {
+      // Whatever the condition is.
+      SemaConst_noValue(r);
+      SemaConst_recordFailure(ev, evaluated, SemaConst_exprLoc(e));
+      return;
+    }
     SemaConst_record(ev, evaluated, p, &d, e->loc, NULL);
     if (QualType_isArithmeticType(e->type)) {
       ConstValue_initUnknown(&r->value, tt, e->type, c->value.unknownCause);
@@ -654,8 +678,9 @@ callNode(Evaluation *ev, const Expr *e, bool evaluated, const NodeResult *kids, 
   bool kidsOk = true;
   for (unsigned i = 0; i < count && id != BUILTIN_CONSTANT_P; ++i)
     kidsOk = kidsOk && kids[i].hasValue;
+  // A value this host cannot compute is one, too.
   bool operandFolds = id == BUILTIN_CONSTANT_P && count && kids[0].hasValue &&
-      ConstValue_isKnown(&kids[0].value) && QualType_isArithmeticType(e->u.call.args[0]->type);
+      QualType_isArithmeticType(e->u.call.args[0]->type);
   // The two arguments of the alignment builtins.
   ConstValue args[2];
   for (unsigned i = 0; i < count && i < 2 && id != BUILTIN_CONSTANT_P; ++i)
@@ -856,6 +881,56 @@ nodeResult(Evaluation *ev, const Expr *e, bool evaluated, const NodeResult *kids
     r->ice = ICE_NO;
 }
 
+/// \param r A result.
+/// \return the floating type whose format this host lacks, if \p r has a value that is unknown for
+///   that; otherwise its type is NULL.
+static QualType unknownCause(const NodeResult *r) {
+  return r->hasValue && !ConstValue_isKnown(&r->value) ? r->value.unknownCause
+                                                       : (QualType){NULL, 0};
+}
+
+/// \param r The result of an operand that is not evaluated if another one has some value.
+/// \param decider The cause of that value's being unknown, not NULL.
+/// \return NodeResult::undecidedCause of the two.
+static QualType undecidedOperand(const NodeResult *r, QualType decider) {
+  return r->hasValue ? r->undecidedCause : decider;
+}
+
+/// \param e A node.
+/// \param kids The results of its children (see childAt()), or that of the source of an
+///   EXPR_OPAQUE_VALUE.
+/// \param count Their number.
+/// \return its NodeResult::undecidedCause, if it has a value.
+static QualType undecidedCause(const Expr *e, const NodeResult *kids, unsigned count) {
+  const QualType none = {NULL, 0};
+  // The operand of `&&`, `||` and `?:` that is not selected does not matter.
+  bool isLogical =
+      e->kind == EXPR_BINARY && (e->u.binary.op == EXPR_OP_LAND || e->u.binary.op == EXPR_OP_LOR);
+  if (isLogical || e->kind == EXPR_CONDITIONAL) {
+    if (kids[0].undecidedCause.type)
+      return kids[0].undecidedCause;
+    QualType cause = unknownCause(&kids[0]);
+    if (cause.type) {
+      QualType second = undecidedOperand(&kids[1], cause);
+      return second.type || isLogical ? second : undecidedOperand(&kids[2], cause);
+    }
+    bool truth = false;
+    SemaConst_truth(&kids[0], &truth);
+    if (isLogical)
+      return truth == (e->u.binary.op == EXPR_OP_LAND) ? kids[1].undecidedCause : none;
+    return kids[truth ? 1 : 2].undecidedCause;
+  }
+  for (unsigned i = 0; i < count; ++i) {
+    if (kids[i].hasValue && kids[i].undecidedCause.type)
+      return kids[i].undecidedCause;
+  }
+  if (e->kind == EXPR_BINARY && isIntegerDivision(e))
+    return unknownCause(&kids[1]);
+  if (e->kind == EXPR_CALL)
+    return SemaConst_undecidedCall(calledBuiltin(e), kids, count);
+  return none;
+}
+
 /// Evaluate \p root, which is evaluated, without recursion: of an lvalue, its address.
 ///
 /// \param ev The evaluation, started.
@@ -893,6 +968,7 @@ static void evaluateTree(Evaluation *ev, const Expr *root, NodeResult *out) {
         NodeResult none;
         none.ice = ICE_NO;
         none.hasValue = false;
+        none.undecidedCause = (QualType){NULL, 0};
         GrowableBuffer_append(results, &none, sizeof(none));
         continue;
       }
@@ -904,18 +980,23 @@ static void evaluateTree(Evaluation *ev, const Expr *root, NodeResult *out) {
       continue;
     }
     NodeResult r;
+    QualType undecided = {NULL, 0};
     ++ev->s->evaluatedNodes;
     if (voidValue) {
       r.ice = ICE_NO;
       r.hasValue = false;
       SemaConst_recordFailure(ev, f->evaluated, SemaConst_exprLoc(f->e));
     } else {
-      nodeResult(ev, f->e, f->evaluated, shared ? shared : top - count, &r);
+      const NodeResult *kids = shared ? shared : top - count;
+      nodeResult(ev, f->e, f->evaluated, kids, &r);
+      if (r.hasValue)
+        undecided = undecidedCause(f->e, kids, shared ? 1 : count);
       // Clang's CheckEvalInICE(), which stops at undefined behaviour, unlike the evaluation of the
       // whole expression.
       if ((f->e->kind == EXPR_CALL || f->e->kind == EXPR_OFFSETOF) && ev->state.undefined)
         r.ice = ICE_NO;
     }
+    r.undecidedCause = undecided;
     ev->state.undefined = ev->state.undefined || f->undefinedBefore;
     results->used -= count * sizeof(NodeResult);
     frames->used -= sizeof(EvalFrame);

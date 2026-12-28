@@ -44,18 +44,18 @@ static void fail(Evaluation *ev, const Expr *e, bool evaluated, NodeResult *r) {
 /// \param ev The evaluation.
 /// \param e The call.
 /// \param evaluated Whether it is evaluated.
-/// \param arg The unknown value.
+/// \param cause The floating type that made it unknown (see ConstValue::unknownCause).
 /// \param r Receives the result.
 static void
-unknownResult(Evaluation *ev, const Expr *e, bool evaluated, const ConstValue *arg, NodeResult *r) {
+unknownResult(Evaluation *ev, const Expr *e, bool evaluated, QualType cause, NodeResult *r) {
   r->ice = ICE_YES;
   r->hasValue = true;
-  ConstValue_initUnknown(&r->value, ev->s->types, e->type, arg->unknownCause);
+  ConstValue_initUnknown(&r->value, ev->s->types, e->type, cause);
   ConstDetail d;
   SemaConst_startDetail(&d);
   d.problem = CONST_PROBLEM_NOT_EVALUABLE;
   d.type = e->type;
-  d.floatType = arg->unknownCause;
+  d.floatType = cause;
   SemaConst_record(ev, evaluated, CONST_PROBLEM_NOT_EVALUABLE, &d, SemaConst_exprLoc(e), &r->value);
 }
 
@@ -151,7 +151,13 @@ bool SemaConst_addressBuiltin(
     NodeResult *r) {
   switch (id) {
   case BUILTIN_CONSTANT_P: {
-    if (!kids[0].hasValue || kids[0].value.kind != CONST_VALUE_ADDRESS)
+    if (!kids[0].hasValue)
+      return false;
+    if (kids[0].undecidedCause.type && QualType_isArithmeticType(e->u.call.args[0]->type)) {
+      unknownResult(ev, e, evaluated, kids[0].undecidedCause, r);
+      return true;
+    }
+    if (kids[0].value.kind != CONST_VALUE_ADDRESS)
       return false;
     // Clang's EvaluateBuiltinConstantPForLValue(): an address without a base, or the start of a
     // string literal; nothing else is constant enough for GCC.
@@ -183,7 +189,7 @@ bool SemaConst_addressBuiltin(
       if (ConstValue_isKnown(&kids[i].value))
         continue;
       if (QualType_isIntegerType(e->type))
-        unknownResult(ev, e, evaluated, &kids[i].value, r);
+        unknownResult(ev, e, evaluated, kids[i].value.unknownCause, r);
       else
         fail(ev, e, evaluated, r);
       return true;
@@ -368,7 +374,7 @@ static void foldBits(
     return;
   }
   if (!ConstValue_isKnown(v)) {
-    unknownResult(ev, e, evaluated, v, r);
+    unknownResult(ev, e, evaluated, v->unknownCause, r);
     return;
   }
   QualType t = ConstValue_type(v);
@@ -431,7 +437,7 @@ static void foldFloat(
       return;
     }
     if (!ConstValue_isKnown(&kids[i].value)) {
-      unknownResult(ev, e, evaluated, &kids[i].value, r);
+      unknownResult(ev, e, evaluated, kids[i].value.unknownCause, r);
       return;
     }
   }
@@ -478,7 +484,7 @@ static void foldClass(
     return;
   }
   if (!ConstValue_isKnown(&arg->value)) {
-    unknownResult(ev, e, evaluated, &arg->value, r);
+    unknownResult(ev, e, evaluated, arg->value.unknownCause, r);
     return;
   }
   const ConstFloat *f = ConstValue_float(&arg->value);
@@ -526,7 +532,7 @@ static void foldFpclassify(
     return;
   }
   if (!ConstValue_isKnown(&kids[0].value)) {
-    unknownResult(ev, e, evaluated, &kids[0].value, r);
+    unknownResult(ev, e, evaluated, kids[0].value.unknownCause, r);
     return;
   }
   const NodeResult *chosen = &kids[1 + fpclassifyIndex(ConstValue_float(&kids[0].value))];
@@ -611,7 +617,7 @@ static void foldCompare(
       return;
     }
     if (!ConstValue_isKnown(n)) {
-      unknownResult(ev, e, evaluated, n, r);
+      unknownResult(ev, e, evaluated, n->unknownCause, r);
       return;
     }
     max = ConstValue_int(n).lo;
@@ -735,6 +741,42 @@ static void foldLockFree(
     intResult(ev, e, Int128_fromU64(yes), r);
   else
     fail(ev, e, evaluated, r);
+}
+
+QualType SemaConst_undecidedCall(BuiltinId id, const NodeResult *kids, unsigned count) {
+  const QualType none = {NULL, 0};
+  const NodeResult *decider;
+  switch (id) {
+  case BUILTIN_CLZ:
+  case BUILTIN_CTZ:
+    // Of 0.
+    decider = &kids[0];
+    break;
+  case BUILTIN_ALIGN_UP:
+  case BUILTIN_ALIGN_DOWN:
+  case BUILTIN_IS_ALIGNED:
+    // For an alignment that is not a power of 2.
+    decider = &kids[1];
+    break;
+  case BUILTIN_STRNCMP:
+  case BUILTIN_MEMCMP:
+    // Past the end of an object.
+    decider = &kids[2];
+    break;
+  case BUILTIN_FPCLASSIFY: {
+    // Where the argument selected has no value.
+    bool all = true;
+    for (unsigned i = 1; i < count; ++i)
+      all = all && kids[i].hasValue;
+    if (all)
+      return none;
+    decider = &kids[0];
+    break;
+  }
+  default:
+    return none;
+  }
+  return count && !ConstValue_isKnown(&decider->value) ? decider->value.unknownCause : none;
 }
 
 bool SemaConst_foldBuiltin(

@@ -38,6 +38,10 @@ typedef struct NodeResult {
   /// Of an lvalue (and a function designator), the address of the object (or function) it
   /// designates, of the node's type.
   ConstValue value;
+  /// Of a node with \c hasValue: if a value this host cannot compute decides whether it has one, as
+  /// in `1.0L ? 1 : i` and `1 / (int)1.0L`, the floating type whose format the host lacks (see
+  /// ConstValue::unknownCause); otherwise its type is NULL. `__builtin_constant_p` depends on it.
+  QualType undecidedCause;
 } NodeResult;
 
 /// A node on the path of the walk.
@@ -410,6 +414,14 @@ const Expr *SemaConst_builtinChild(const Expr *call, BuiltinId id, unsigned i);
 /// \return whether child \p i is evaluated: not the operand of `__builtin_constant_p`, which is
 ///   folded only, nor the results of `__builtin_fpclassify` but the one its value selects.
 bool SemaConst_isBuiltinChildEvaluated(BuiltinId id, unsigned i, const NodeResult *done);
+
+/// \param id The builtin of a call that has a value.
+/// \param kids The results of its children (see SemaConst_builtinChildCount()), none of them with a
+///   NodeResult::undecidedCause.
+/// \param count Their number.
+/// \return the NodeResult::undecidedCause of the call: of a builtin that has no result for some
+///   value of an argument this host cannot compute.
+QualType SemaConst_undecidedCall(BuiltinId id, const NodeResult *kids, unsigned count);
 
 /// Fold a call of one of the builtins SemaConstBuiltin.c lists from the values of its children,
 /// as Clang does: an integer constant expression when its value is an integer.

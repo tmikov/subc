@@ -736,6 +736,108 @@ static void testNotEvaluable(void) {
   ParserFixture_done(&f);
 }
 
+/// `__builtin_constant_p` over values this host cannot compute: whether the operand is a constant
+/// is known without its value, but where that value selects what is evaluated, or a zero has no
+/// result, and there the answer is an error where it is required, not a guess.
+static void testUnknownConstantP(void) {
+  static const struct {
+    /// The operand.
+    const char *operand;
+    /// Clang's answer.
+    int value;
+  } rows[] = {
+      {"1.0L", 1},
+      {"(int)1.0L", 1},
+      {"(_Bool)1.0L", 1},
+      {"(float)1.0L", 1},
+      {"1.0L + 1", 1},
+      {"-1.0L", 1},
+      {"1.0L / 0", 1},
+      {"(int)1.0L / 1", 1},
+      {"(int)1.0L / 0", 0},
+      {"(_Complex int)1.0L / 0", 0},
+      {"1 << (int)99.0L", 1},
+      {"1.0L == 2.0L", 1},
+      {"(1.0L, 2)", 1},
+      {"(_Complex long double)1.0L", 1},
+      {"kl", 1},
+      {"1.0L ? 1 : 2.0", 1},
+      {"1.0L && 2.0L", 1},
+      {"0 && (1.0L ? 1 : i)", 1},
+      {"1 ? 2.0L : (1.0L ? 1 : i)", 1},
+      {"1.0L ? i : j", 0},
+      {"1.0L * i", 0},
+      {"(int)1.0L + i", 0},
+      {"(1.0L, i)", 0},
+      {"(void)1.0L", 0},
+      {"(void)(1.0L || i)", 0},
+      {"__builtin_fabsl(-1.0L)", 1},
+      {"__builtin_isnan(1.0L)", 1},
+      {"__builtin_popcount((int)3.0L)", 1},
+      {"__builtin_fpclassify(0, 1, 2, 3, 4, 1.0L)", 1},
+      {"__builtin_constant_p(1.0L)", 1},
+      {"i", 0},
+      {"&i", 0},
+      {"\"abc\"", 1},
+  };
+  StringBuffer src;
+  ParserFixture f;
+  for (size_t i = 0; i < sizeof(rows) / sizeof(rows[0]); ++i) {
+    const char *e = rows[i].operand;
+    int value = rows[i].value;
+    printf("  row: %s\n", e);
+    StringBuffer_init(&src);
+    StringBuffer_append(&src, "int i, j; const long double kl = 1.0L;\n");
+    StringBuffer_appendSprintf(&src, "enum { E = __builtin_constant_p(%s) };\n", e);
+    StringBuffer_appendSprintf(&src, "_Static_assert(E == %d, \"\");\n", value);
+    StringBuffer_appendSprintf(&src, "int a[1 + __builtin_constant_p(%s)];\n", e);
+    StringBuffer_appendSprintf(&src, "int s = __builtin_constant_p(%s) ? 3 : 4;\n", e);
+    ParserFixture_init(&f, "aarch64-linux-gnu", src.data);
+    ParserFixture_parse(&f);
+    // Clang's warnings about some of the operands need the value.
+    TEST_ASSERT(SourceMgr_getErrorCount(&f.pp.tsm.sm) == 0, "no error");
+    TestSourceMgr_clearDiagnostics(&f.pp.tsm);
+    ParserFixture_expectType(&f, "a", value ? "int[2]" : "int[1]");
+    ParserFixture_done(&f);
+    StringBuffer_done(&src);
+  }
+
+  static const char *const depending[] = {
+      "1.0L ? 1 : i",
+      "1.0L ?: i",
+      "1.0L && i",
+      "1.0L || i",
+      "1 / (int)1.0L",
+      "1 % (int)1.0L",
+      "(_Complex int)1 / (int)1.0L",
+      "((void)(1.0L || i), 2)",
+      "((void)(1.0L || i), 1) ? 2 : 3",
+      "1 && (1.0L || i)",
+      "1.0L ? (1.0L || i) : 2",
+      "1 + (int)(1.0L ? 1 : i)",
+      "__builtin_clz((int)1.0L)",
+      "__builtin_ctz((int)1.0L)",
+      "__builtin_memcmp(\"a\", \"b\", (int)1.0L)",
+      "__builtin_strncmp(\"a\", \"b\", (int)1.0L)",
+      "__builtin_is_aligned(16, (int)16.0L)",
+      "__builtin_fpclassify(0, 1, i, 3, 4, 1.0L)",
+  };
+  for (size_t i = 0; i < sizeof(depending) / sizeof(depending[0]); ++i) {
+    printf("  row: %s\n", depending[i]);
+    StringBuffer_init(&src);
+    StringBuffer_appendSprintf(&src, "int i; enum { E = __builtin_constant_p(%s) };", depending[i]);
+    ParserFixture_init(&f, unfoldableTarget(), src.data);
+    ParserFixture_parse(&f);
+    ParserFixture_expectDiags(
+        &f,
+        "error 1:19 constant expression cannot be evaluated on this host / note 1:19 cannot "
+        "compute a value of type 'long double' on this host, whose format for it differs from the "
+        "target's");
+    ParserFixture_done(&f);
+    StringBuffer_done(&src);
+  }
+}
+
 /// The memory order of an atomic operation that this host cannot compute is not checked.
 static void testUnknownMemoryOrder(void) {
   ParserFixture f;
@@ -809,6 +911,7 @@ int test_sema_const_main(void) {
   testArrayDeclarations();
   testAlignAs();
   testNotEvaluable();
+  testUnknownConstantP();
   testUnknownMemoryOrder();
   testUnknownNotEvaluated();
   return 0;
