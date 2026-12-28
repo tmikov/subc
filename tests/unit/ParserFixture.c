@@ -173,13 +173,13 @@ void ParserFixture_describeExpr(const Expr *e, bool implicit, StringBuffer *out)
     StringBuffer_append(out, "(?: ");
     ParserFixture_describeExpr(e->u.conditional.cond, implicit, out);
     StringBuffer_append(out, " ");
-    if (e->u.conditional.lhs)
-      ParserFixture_describeExpr(e->u.conditional.lhs, implicit, out);
-    else
-      StringBuffer_append(out, "<omitted>");
+    ParserFixture_describeExpr(e->u.conditional.lhs, implicit, out);
     StringBuffer_append(out, " ");
     ParserFixture_describeExpr(e->u.conditional.rhs, implicit, out);
     StringBuffer_append(out, ")");
+    return;
+  case EXPR_OPAQUE_VALUE:
+    StringBuffer_append(out, "<omitted>");
     return;
   case EXPR_CAST:
     StringBuffer_append(out, "(cast ");

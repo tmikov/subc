@@ -660,7 +660,7 @@ Expr *Sema_checkAssignment(Sema *s, QualType to, Expr *from, const AssignSite *s
   QualType dst = QualType_unqualified(to);
   TypeKind dk = QualType_kind(QualType_valueType(to));
   // A null pointer constant becomes any pointer, an atomic one too, in one conversion, which alone
-  // Clang makes to the qualified type.
+  // Clang makes to the qualified type, but for a member of a transparent union.
   if (dk == TY_POINTER || dk == TY_BLOCK_POINTER) {
     NullPointerKind npk = Sema_nullPointerKind(s, from);
     if (npk != NULL_POINTER_NONE) {

@@ -98,6 +98,7 @@ add_executable(all_tests
     test_sema_types.c
     test_sema_decl.c
     test_sema_expr_convert.c
+    test_sema_gnu_conditional.c
     test_parse_decl.c
     test_attr.c
     test_parse_expr.c
@@ -186,6 +187,7 @@ add_test(NAME scope COMMAND all_tests scope)
 add_test(NAME sema_types COMMAND all_tests sema_types)
 add_test(NAME sema_decl COMMAND all_tests sema_decl)
 add_test(NAME sema_expr_convert COMMAND all_tests sema_expr_convert)
+add_test(NAME sema_gnu_conditional COMMAND all_tests sema_gnu_conditional)
 add_test(NAME parse_decl COMMAND all_tests parse_decl)
 add_test(NAME attr COMMAND all_tests attr)
 add_test(NAME parse_expr COMMAND all_tests parse_expr)

@@ -341,13 +341,15 @@ CastKind Sema_prepareScalarCast(Sema *s, Expr **e, QualType to) {
 
 NullPointerKind Sema_nullPointerKind(Sema *s, const Expr *e) {
   // As Clang's isNullPointerConstant(): parentheses, implicit conversions, the selected operand of
-  // `_Generic` and `__builtin_choose_expr`, and a cast of an integer to an unqualified `void *`
-  // are looked through.
+  // `_Generic` and `__builtin_choose_expr`, a cast of an integer to an unqualified `void *`, and
+  // the source of the second operand of GNU `a ?: b` are looked through.
   for (;;) {
     if (e->kind == EXPR_PAREN) {
       e = e->u.paren.sub;
     } else if (e->kind == EXPR_IMPLICIT_CAST) {
       e = e->u.cast.operand;
+    } else if (e->kind == EXPR_OPAQUE_VALUE) {
+      e = e->u.opaque.source;
     } else if (e->kind == EXPR_GENERIC) {
       e = e->u.generic.assocs[e->u.generic.selected].expr;
     } else if (e->kind == EXPR_CHOOSE) {

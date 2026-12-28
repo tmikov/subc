@@ -97,12 +97,13 @@ void ParserFixture_spellType(QualType t, StringBuffer *out);
 /// Describe \p e in \p out (appended), as an S-expression: a literal, a reference or a string
 /// literal as its spelling, an enumeration constant as its name, `paren(X)`, `(OP X)` for a
 /// unary operator (`(post++ X)` for a postfix one), `(OP X Y)` for a binary one or an
-/// assignment, `(?: X Y Z)` (`(?: X <omitted> Z)` for GNU `X ?: Z`), `(cast T X)`, `(sizeof T)`,
-/// `(sizeof X)` (the keyword as written), `([] X Y)`, `(call F X Y)`, `(. X m)` and `(-> X m)`
-/// (`<anonymous>` for an anonymous member), `(recovery X Y)`, `(_Generic X #N Y)` (the index and
-/// the expression of the selected association), `(choose C [X] Y)` (the chosen one in brackets),
-/// `(offsetof T .m [X])`, `(types_compatible_p T, U)`, `(va_arg X T)`, and with \p implicit,
-/// `(implicit T Kind X)` for a conversion, which is otherwise left out. Recursive: for small trees.
+/// assignment, `(?: X Y Z)` (`(?: X <omitted> Z)` for GNU `X ?: Z`, `<omitted>` the value of X,
+/// under its conversions), `(cast T X)`, `(sizeof T)`, `(sizeof X)` (the keyword as written),
+/// `([] X Y)`, `(call F X Y)`, `(. X m)` and `(-> X m)` (`<anonymous>` for an anonymous member),
+/// `(recovery X Y)`, `(_Generic X #N Y)` (the index and the expression of the selected
+/// association), `(choose C [X] Y)` (the chosen one in brackets), `(offsetof T .m [X])`,
+/// `(types_compatible_p T, U)`, `(va_arg X T)`, and with \p implicit, `(implicit T Kind X)` for a
+/// conversion, which is otherwise left out. Recursive: for small trees.
 ///
 /// \param e An expression, or NULL (described as `<null>`).
 /// \param implicit Whether to show the implicit conversions.

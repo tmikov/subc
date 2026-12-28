@@ -249,11 +249,15 @@ static bool truthValue(NodeResult *r, TypeTable *tt, QualType type, const ConstA
   return true;
 }
 
-bool SemaConst_integerToPointer(
-    NodeResult *r,
-    const TypeTable *tt,
-    const ConstValue *v,
-    QualType type) {
+/// Give \p r the pointer an integer value converts to.
+///
+/// \param r The result.
+/// \param tt The table.
+/// \param v The value.
+/// \param type The pointer type.
+/// \return whether \p v is a known integer; otherwise nothing is done.
+static bool
+integerToPointer(NodeResult *r, const TypeTable *tt, const ConstValue *v, QualType type) {
   if (v->kind != CONST_VALUE_INT || !ConstValue_isKnown(v))
     return false;
   unsigned bits = TypeTable_target(tt)->pointerSize * 8u;
@@ -310,7 +314,7 @@ bool SemaConst_addressCast(
   case CAST_INTEGRAL_TO_POINTER:
     if (operandAddress)
       SemaConst_addressValue(r, type, &addr);
-    else if (!SemaConst_integerToPointer(r, tt, &a->value, type))
+    else if (!integerToPointer(r, tt, &a->value, type))
       break;
     return true;
   default:

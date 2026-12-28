@@ -453,7 +453,7 @@ Expr *
 Sema_actOnConditional(Sema *s, Expr *cond, SMLoc questionLoc, Expr *lhs, SMLoc colonLoc, Expr *rhs);
 
 /// GNU `a ?: b` (SemaExprCond.c): the conditional operator whose second operand is the value of
-/// its condition (see Expr::u.conditional), its type that of Sema_actOnConditional() for the
+/// its condition (EXPR_OPAQUE_VALUE), its type that of Sema_actOnConditional() for the
 /// converted condition and the third operand. Clang's extension `use of GNU ?: conditional
 /// expression extension, omitting middle operand` at the `:`.
 ///

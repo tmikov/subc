@@ -364,7 +364,8 @@ void Sema_warnCondition(Sema *s, const Expr *cond) {
     }
     return;
   }
-  if (e->kind != EXPR_CONDITIONAL || !e->u.conditional.lhs)
+  // The second operand of GNU `a ?: b` is no literal.
+  if (e->kind != EXPR_CONDITIONAL)
     return;
   const Expr *t = ignoreParenImpCasts(e->u.conditional.lhs);
   const Expr *f = ignoreParenImpCasts(e->u.conditional.rhs);

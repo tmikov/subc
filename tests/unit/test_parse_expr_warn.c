@@ -442,7 +442,8 @@ static void testGnuFormsAndSizeofErrors(void) {
       {"x86_64-linux-gnu", "1 ?: 2", "(?: 1 <omitted> 2)", true, "int"},
       {"x86_64-linux-gnu",
        "(char)1 ?: 2.0",
-       "(?: (implicit int IntegralCast (cast char 1)) <omitted> 2.0)",
+       "(?: (implicit int IntegralCast (cast char 1)) (implicit double IntegralToFloating "
+       "<omitted>) 2.0)",
        true,
        "double"},
       {"x86_64-linux-gnu", "1 ?: 2 ?: 3", "(?: 1 <omitted> (?: 2 <omitted> 3))", false, "int"},

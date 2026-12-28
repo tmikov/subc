@@ -224,7 +224,7 @@ void Sema_checkArrayAccess(Sema *s, const Expr *e) {
       case EXPR_CONDITIONAL:
         more = false;
         // Clang looks in no operand of GNU `a ?: b`, whose first one is shared.
-        if (!e->u.conditional.lhs)
+        if (e->u.conditional.omitted)
           break;
         // Each branch on its own, the second first, as Clang does.
         if (count + 2 > capacity) {
@@ -876,11 +876,11 @@ static void analyze(Sema *s, ConvStack *st, ConvItem item) {
     // Clang's CheckConditionalOperator(): the condition, then each operand converted to the
     // conditional's type. The condition of GNU `a ?: b` is its first operand too, checked once.
     push(st, e->u.conditional.rhs, ctx, t);
-    if (e->u.conditional.lhs) {
+    if (e->u.conditional.omitted) {
+      push(st, e->u.conditional.cond, ctx, t);
+    } else {
       push(st, e->u.conditional.lhs, ctx, t);
       push(st, e->u.conditional.cond, e->loc, (QualType){NULL, 0});
-    } else {
-      push(st, e->u.conditional.cond, ctx, t);
     }
     if (QualType_kind(t) == TY_BOOL)
       Sema_warnCondition(s, e);

@@ -577,6 +577,13 @@ Expr *Sema_uncheckedUnary(Sema *s, ExprOp op, SMRange opRange, Expr *operand);
 /// \return the node, or NULL after an error.
 Expr *Sema_uncheckedBinary(Sema *s, ExprOp op, SMLoc opLoc, Expr *lhs, Expr *rhs);
 
+/// The second operand of GNU `a ?: b`, before its conversions (SemaExprCond.c).
+///
+/// \param s The state.
+/// \param source The condition, converted as an operand.
+/// \return the EXPR_OPAQUE_VALUE, whose type, value category and place are those of \p source.
+Expr *Sema_opaqueValue(Sema *s, Expr *source);
+
 /// A conditional operator; a condition that is checked still gets the warnings about its truth
 /// value (see Sema_warnCondition(), Sema_warnAlwaysNonNull()).
 ///

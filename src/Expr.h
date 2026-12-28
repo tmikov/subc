@@ -58,6 +58,9 @@ typedef enum ExprKind {
   EXPR_BINARY,
   /// The conditional operator: Expr::u.conditional.
   EXPR_CONDITIONAL,
+  /// The value of another expression, computed once and used here again: the second operand of GNU
+  /// `a ?: b` (Clang's OpaqueValueExpr). Its type is that of the value: Expr::u.opaque.
+  EXPR_OPAQUE_VALUE,
   /// A cast written in the source, `(T)e`: Expr::u.cast.
   EXPR_CAST,
   /// A conversion C performs without a cast: Expr::u.cast.
@@ -442,15 +445,22 @@ typedef struct Expr {
     struct {
       /// The condition.
       struct Expr *cond;
-      /// The second operand, converted to the result type; NULL for GNU `a ?: b`, whose second
-      /// operand is the value of the condition (before the condition's own conversion to a
-      /// truth value), converted to the result type.
+      /// The second operand, converted to the result type; for GNU `a ?: b` the conversions are
+      /// over an EXPR_OPAQUE_VALUE, the value of \c cond.
       struct Expr *lhs;
       /// The third operand, converted to the result type.
       struct Expr *rhs;
       /// The `:`.
       SMLoc colonLoc;
+      /// Whether the second operand is not written: GNU `a ?: b`.
+      bool omitted;
     } conditional;
+    /// EXPR_OPAQUE_VALUE.
+    struct {
+      /// The expression whose value it is: the condition of the EXPR_CONDITIONAL it is in. It is
+      /// not a child: who walks the tree has met it already.
+      struct Expr *source;
+    } opaque;
     /// EXPR_CAST and EXPR_IMPLICIT_CAST.
     struct {
       /// What the conversion does.

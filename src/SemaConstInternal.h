@@ -281,19 +281,6 @@ void SemaConst_noValue(NodeResult *r);
 /// \param a The address.
 void SemaConst_addressValue(NodeResult *r, QualType type, const ConstAddress *a);
 
-/// Give \p r the pointer an integer value converts to (SemaConstAddress.c).
-///
-/// \param r The result.
-/// \param tt The table.
-/// \param v The value.
-/// \param type The pointer type.
-/// \return whether \p v is a known integer; otherwise nothing is done.
-bool SemaConst_integerToPointer(
-    NodeResult *r,
-    const TypeTable *tt,
-    const ConstValue *v,
-    QualType type);
-
 /// \param t A type.
 /// \return whether it is an array, structure or union type.
 static inline bool SemaConst_isAggregate(QualType t) {

@@ -92,8 +92,11 @@ static bool isBooleanValued(const Expr *e) {
   case EXPR_ASSIGN:
     return e->u.assign.op == EXPR_OP_ASSIGN && Expr_hasFlag(e->u.assign.rhs, EXPR_FLAG_BOOLEAN);
   case EXPR_CONDITIONAL:
-    return Expr_hasFlag(e->u.conditional.lhs, EXPR_FLAG_BOOLEAN) &&
+    // Clang does not look into GNU `a ?: b`.
+    return !e->u.conditional.omitted && Expr_hasFlag(e->u.conditional.lhs, EXPR_FLAG_BOOLEAN) &&
         Expr_hasFlag(e->u.conditional.rhs, EXPR_FLAG_BOOLEAN);
+  case EXPR_OPAQUE_VALUE:
+    return Expr_hasFlag(e->u.opaque.source, EXPR_FLAG_BOOLEAN);
   case EXPR_GENERIC:
     return Expr_hasFlag(e->u.generic.assocs[e->u.generic.selected].expr, EXPR_FLAG_BOOLEAN);
   case EXPR_CHOOSE:
@@ -251,6 +254,8 @@ static bool isNeverConstant(const Expr *e) {
     return Expr_hasFlag(e->u.binary.lhs, never) || Expr_hasFlag(e->u.binary.rhs, never);
   case EXPR_CONDITIONAL:
     return Expr_hasFlag(e->u.conditional.cond, never);
+  case EXPR_OPAQUE_VALUE:
+    return Expr_hasFlag(e->u.opaque.source, never);
   case EXPR_SUBSCRIPT:
     return Expr_hasFlag(e->u.subscript.lhs, never) || Expr_hasFlag(e->u.subscript.rhs, never);
   case EXPR_MEMBER:
@@ -331,6 +336,9 @@ static bool isNotIce(const Expr *e) {
   case EXPR_CONDITIONAL:
     result = Expr_hasFlag(e->u.conditional.cond, flag) ||
         Expr_hasFlag(e->u.conditional.lhs, flag) || Expr_hasFlag(e->u.conditional.rhs, flag);
+    break;
+  case EXPR_OPAQUE_VALUE:
+    result = Expr_hasFlag(e->u.opaque.source, flag);
     break;
   case EXPR_CAST:
   case EXPR_IMPLICIT_CAST:
@@ -439,12 +447,12 @@ static unsigned errorMarks(const Expr *e) {
     return e->u.member.base->flags & EXPR_ERROR_MARKS;
   case EXPR_TRANSPARENT_UNION:
     return e->u.unionArg.operand->flags & EXPR_ERROR_MARKS;
-  case EXPR_CONDITIONAL: {
-    unsigned flags = e->u.conditional.cond->flags | e->u.conditional.rhs->flags;
-    if (e->u.conditional.lhs)
-      flags |= e->u.conditional.lhs->flags;
-    return flags & EXPR_ERROR_MARKS;
-  }
+  case EXPR_CONDITIONAL:
+    return (e->u.conditional.cond->flags | e->u.conditional.lhs->flags |
+            e->u.conditional.rhs->flags) &
+        EXPR_ERROR_MARKS;
+  case EXPR_OPAQUE_VALUE:
+    return e->u.opaque.source->flags & EXPR_ERROR_MARKS;
   case EXPR_CALL: {
     unsigned flags = e->u.call.callee->flags;
     for (unsigned i = 0; i < e->u.call.argCount; ++i)

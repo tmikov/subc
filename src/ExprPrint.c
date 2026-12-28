@@ -427,14 +427,17 @@ static void printNode(const Expr *e, TypeTable *tt, GrowableBuffer *stack, Strin
     break;
   case EXPR_CONDITIONAL:
     addNode(&parts, e->u.conditional.cond);
-    if (e->u.conditional.lhs) {
+    if (e->u.conditional.omitted) {
+      addText(&parts, " ?: ");
+    } else {
       addText(&parts, " ? ");
       addNode(&parts, e->u.conditional.lhs);
       addText(&parts, " : ");
-    } else {
-      addText(&parts, " ?: ");
     }
     addNode(&parts, e->u.conditional.rhs);
+    break;
+  case EXPR_OPAQUE_VALUE:
+    addNode(&parts, e->u.opaque.source);
     break;
   case EXPR_CAST:
     addText(&parts, "(");

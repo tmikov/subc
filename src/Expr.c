@@ -29,6 +29,8 @@ static size_t payloadSize(ExprKind kind) {
     return sizeof(e->u.binary);
   case EXPR_CONDITIONAL:
     return sizeof(e->u.conditional);
+  case EXPR_OPAQUE_VALUE:
+    return sizeof(e->u.opaque);
   case EXPR_CAST:
   case EXPR_IMPLICIT_CAST:
     return sizeof(e->u.cast);
