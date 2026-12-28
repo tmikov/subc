@@ -733,11 +733,60 @@ static void testNotEvaluable(void) {
   ParserFixture_done(&f);
 }
 
+/// Where Clang takes only an integer constant expression without a word, an operand that is not
+/// evaluated and is one only there, as it depends on a `long double` that hosts other than AArch64
+/// Linux cannot compute: an enumerator, the width of a bit-field, a `case` and `_Static_assert`
+/// without the folding warning of -pedantic, a null pointer constant, the bound of an array that is
+/// not variable, and the operand of a conditional beside a pointer. The diagnostics are those of
+/// a host that computes the value too.
+static void testUnknownNotEvaluated(void) {
+  // `__extension__`: without the warning on the operator itself.
+  static const char *const rows[] = {
+      "0 && __extension__(__builtin_isnan(1.0L) ?: 1 / 0)",
+      "0 && (__builtin_isnan(1.0L) ? 1 : 1 / 0)",
+      "0 && (__builtin_isfinite(1.0L) ? 1 / 0 : 1)",
+  };
+  StringBuffer src, diags;
+  StringBuffer_init(&src);
+  StringBuffer_init(&diags);
+  for (size_t i = 0; i < sizeof(rows) / sizeof(rows[0]); ++i) {
+    const char *e = rows[i];
+    printf("  row: %s\n", e);
+    StringBuffer_clear(&src);
+    StringBuffer_appendSprintf(&src, "enum { E = %s };\n", e);
+    StringBuffer_appendSprintf(&src, "struct { int b : 1 + (%s); } s;\n", e);
+    StringBuffer_appendSprintf(
+        &src, "int f(int i) { switch (i) { case %s: return 1; } return 0; }\n", e);
+    StringBuffer_appendSprintf(&src, "_Static_assert(!(%s), \"m\");\n", e);
+    StringBuffer_appendSprintf(&src, "int *p = (%s);\n", e);
+    StringBuffer_appendSprintf(&src, "int a[1 + (%s)];\n", e);
+    StringBuffer_appendSprintf(&src, "int x; __typeof__(x ? &x : (%s)) q;\n", e);
+    StringBuffer_clear(&diags);
+    const char *division = strchr(e, '/');
+    if (division)
+      StringBuffer_appendSprintf(
+          &diags, "warning 5:%d division by zero is undefined / ", (int)(division - e) + 11);
+    StringBuffer_append(
+        &diags,
+        "warning 5:10 expression which evaluates to zero treated as a null pointer constant of "
+        "type 'int *'");
+    ParserFixture f;
+    ParserFixture_initWith(&f, "aarch64-linux-gnu", src.data, PARSER_FIXTURE_PEDANTIC);
+    ParserFixture_parse(&f);
+    ParserFixture_expectDiags(&f, diags.data);
+    ParserFixture_expectType(&f, "a", "int[1]");
+    ParserFixture_done(&f);
+  }
+  StringBuffer_done(&diags);
+  StringBuffer_done(&src);
+}
+
 int test_sema_const_main(void) {
   testReportingContexts();
   testQuietContexts();
   testArrayDeclarations();
   testAlignAs();
   testNotEvaluable();
+  testUnknownNotEvaluated();
   return 0;
 }

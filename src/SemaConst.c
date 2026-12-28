@@ -455,7 +455,9 @@ static void conditionalNode(
   else if (t->ice == ICE_YES && f->ice == ICE_YES)
     r->ice = ICE_YES;
   else if (!SemaConst_truth(c, &truth))
-    r->ice = ICE_NO;
+    // A condition whose value this host cannot compute, such as `__builtin_isnan(1.0L)`: where it
+    // is evaluated that is an error, and elsewhere either operand will do.
+    r->ice = ICE_IF_UNEVALUATED;
   else
     r->ice = truth ? t->ice : f->ice;
 

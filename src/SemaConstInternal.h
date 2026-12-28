@@ -19,7 +19,8 @@ typedef enum IceKind {
   /// An integer constant expression.
   ICE_YES,
   /// One only where it is not evaluated: a `/` or `%` whose right operand is 0, the signed
-  /// `MIN / -1` and `MIN % -1`, a comma.
+  /// `MIN / -1` and `MIN % -1`, a comma; also an operator with such an operand, where which one is
+  /// evaluated depends on a value this host cannot compute.
   ICE_IF_UNEVALUATED,
   /// Not one.
   ICE_NO,
