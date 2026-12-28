@@ -8,10 +8,13 @@ compiler output against expected patterns.
 A test passes if each of its RUN lines, a bash command, ends with the status 0, and if every subc
 that they started by the name %subc ended with a status that subc has. For the latter %subc is a
 small script that runs subc and records any other end: most RUN lines hide the status of subc, as
-they expect errors. An XFAIL does not cover such an end. A RUN line must read all that subc writes
-(`| grep error | sed -n 1p`, not `| grep -m 1 error`), as SIGPIPE is one too. What a RUN line
-leaves running when its shell ends is killed, but for what has left its process group (`setsid`,
-`set -m`).
+they expect errors. A RUN line must read all that subc writes (`| grep error | sed -n 1p`, not
+`| grep -m 1 error`), as SIGPIPE is such an end too. What a RUN line leaves running when its shell
+ends is killed, but for what has left its process group (`setsid`, `set -m`).
+
+An XFAIL covers the failure of a RUN line that ran to its end, and nothing else: not such an end of
+subc, nor a RUN line that is out of time or that cannot be executed (the statuses 126 and 127 of a
+shell are of that kind), nor a test without RUN lines.
 
 In a RUN line %subc is the compiler, %bin the directory of the compiler itself (for a test of how it
 is started), %filecheck utils/file-check.py, %s the test file, %S its directory as an absolute
@@ -55,6 +58,10 @@ TEST_SDK = Path('tests') / 'filecheck' / 'Inputs' / 'macos-bare-sdk'
 
 # The shell of the RUN lines: they need its pipefail.
 SHELL = '/bin/bash'
+
+# The statuses with which a shell says that it could not execute a command: it is no program, or it
+# was not found.
+NOT_EXECUTED_STATUSES = (126, 127)
 
 # What the leader of the process group of a RUN line runs, for SHELL; {cmd} is the RUN line and
 # {status} the path of a file for its status, both quoted. The RUN line has a shell of its own, so
@@ -103,7 +110,8 @@ class TestResult:
     passed: bool
     output: str
     elapsed_time: float
-    abnormal: bool = False  # whether a subc ended abnormally
+    # Whether a subc ended abnormally or not all the RUN lines ran to their ends: no XFAIL covers it
+    abnormal: bool = False
     was_xfailed: bool = False
     was_skipped: bool = False
     skip_reason: str = ""
@@ -277,11 +285,12 @@ class FileCheckTest:
         own; %subc must be in it."""
         start_time = time.time()
         failure = None if self.run_lines else "No RUN lines found in test file"
+        ran = bool(self.run_lines)
         abnormal = []
         output = ""
         for run_line in self.run_lines:
-            failure, output = self.execute_line(run_line, processes, substitutions, env, directory,
-                                                timeout, verbose)
+            failure, output, ran = self.execute_line(run_line, processes, substitutions, env,
+                                                     directory, timeout, verbose)
             abnormal = abnormal_ends(directory)
             if failure or abnormal:
                 break
@@ -290,13 +299,14 @@ class FileCheckTest:
             passed=not failure and not abnormal,
             output="\n".join(abnormal + [failure or (output if verbose or abnormal else "")]),
             elapsed_time=time.time() - start_time,
-            abnormal=bool(abnormal)
+            abnormal=bool(abnormal) or not ran
         )
 
     def execute_line(self, run_line: str, processes: RunningProcesses,
                      substitutions: Dict[str, str], env: Dict[str, str], directory: str,
-                     timeout: float, verbose: bool) -> Tuple[Optional[str], str]:
-        """Run one RUN line; return why it failed, or None, and its output"""
+                     timeout: float, verbose: bool) -> Tuple[Optional[str], str, bool]:
+        """Run one RUN line; return why it failed, or None, its output, and whether it was executed
+        and ran to its end"""
         cmd = run_line
         # %subc and %S (the absolute path of the directory of the test file, so that a test can give
         # it to SDKROOT, which must be absolute) go before %s.
@@ -314,14 +324,15 @@ class FileCheckTest:
             result = processes.run(f"set -o pipefail; {cmd}", env, timeout,
                                    os.path.join(directory, 'status'))
         except subprocess.TimeoutExpired:
-            return f"Test timed out after {timeout:g} seconds", ""
+            return f"Test timed out after {timeout:g} seconds", "", False
         except Exception as e:
-            return f"Failed to execute command: {e}", ""
+            return f"Failed to execute command: {e}", "", False
         if result.returncode != 0:
             return (f"Command failed with exit code {result.returncode}\n"
                     f"stdout:\n{result.stdout}\n"
-                    f"stderr:\n{result.stderr}"), ""
-        return None, result.stdout + result.stderr
+                    f"stderr:\n{result.stderr}"), "", \
+                result.returncode not in NOT_EXECUTED_STATUSES
+        return None, result.stdout + result.stderr, True
 
 
 def abnormal_ends(directory: str) -> List[str]:
@@ -408,7 +419,7 @@ def run_test_wrapper(test: FileCheckTest, processes: RunningProcesses,
     os.symlink(wrapper, os.path.join(directory, 'subc'))
     result = test.execute(processes, substitutions, env, directory, timeout, verbose)
 
-    # Check if test was expected to fail, which no abnormal end is
+    # Check if test was expected to fail, which covers no abnormal end
     if test.is_expected_to_fail() and not result.abnormal:
         result.was_xfailed = True
         # Flip the result for XFAIL tests

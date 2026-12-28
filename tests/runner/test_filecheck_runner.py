@@ -62,6 +62,7 @@ case $1 in
 --asan) o=${ASAN_OPTIONS##*exitcode=}; echo "ERROR: AddressSanitizer" >&2; exit "${o%%:*}" ;;
 --ubsan) o=${UBSAN_OPTIONS##*exitcode=}; echo "runtime error" >&2; exit "${o%%:*}" ;;
 --status) exit "$2" ;;
+--hang) sleep 300 ;;
 esac
 """
 # RUN lines that hide the status of subc: {args} are its arguments.
@@ -425,6 +426,27 @@ def case_abnormal_end_and_xfail():
         p = run(tmp, "--build-dir", BUILD)
         check("Failed:              1" in p.stdout and "Expected Fail:       1" in p.stdout,
               f"one fails, one as expected: {p.stdout}")
+
+
+@variants(("", "// XFAIL: *\n"),
+          (("%subc --hang </dev/null", "Test timed out after 0.2 seconds"),
+           ("! %subc --hang </dev/null | grep error", "Test timed out after 0.2 seconds"),
+           ("sleep 300", "Test timed out after 0.2 seconds"),
+           ("true\n// RUN: sleep 300", "Test timed out after 0.2 seconds"),
+           ("true \0", "Failed to execute command"),
+           ("no-such-command", "Command failed with exit code 127"),
+           ("%S", "Command failed with exit code 126"),
+           (None, "No RUN lines found in test file")))
+def case_not_run_to_its_end(xfail, line_and_reason):
+    """A test fails if a RUN line is out of time or cannot be executed, or if there is none, also
+    if it is expected to fail."""
+    line, reason = line_and_reason
+    with tempfile.TemporaryDirectory() as tmp:
+        write_test(tmp, "bad", xfail + (f"// RUN: {line}\n" if line else ""))
+        limit = ("--timeout", "0.2") if "timed out" in reason else ()
+        p = run(tmp, "--build-dir", BUILD, *limit)
+        check(p.returncode == 1, f"status 1, not {p.returncode}")
+        check("Failed:              1" in p.stdout and reason in p.stdout, f"it fails: {p.stdout}")
 
 
 @variants((signal.SIGINT, signal.SIGTERM), ("1", "3"))
