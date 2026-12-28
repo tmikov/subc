@@ -6,8 +6,10 @@
 #include "SemaAttr.h"
 #include "SemaExprInternal.h"
 #include "SemaStmt.h"
+#include "xmalloc.h"
 
 #include <assert.h>
+#include <stdlib.h>
 #include <string.h>
 
 Decl *Sema_lookupLabel(Sema *s, Ident *id, SMRange range) {
@@ -61,22 +63,43 @@ Stmt *Sema_actOnGoto(Sema *s, SMRange range, Decl *label) {
   return jump;
 }
 
+/// A label that no statement has.
+typedef struct LostLabel {
+  /// The place of its first use.
+  SourceOrder place;
+  /// The label.
+  Decl *label;
+} LostLabel;
+
+/// Compare two labels by their places as Clang orders them, for qsort().
+static int compareLost(const void *a, const void *b) {
+  return SourceOrder_compare(&((const LostLabel *)a)->place, &((const LostLabel *)b)->place);
+}
+
 bool Sema_finishLabels(Sema *s) {
   Decl *const *labels = (Decl *const *)s->bodyLabels_.data;
   size_t count = s->bodyLabels_.used / sizeof(Decl *);
-  bool ok = true;
-  for (int inMacro = 0; inMacro < 2; ++inMacro) {
-    for (size_t i = 0; i < count; ++i) {
-      Decl *label = labels[i];
-      SMLoc loc = label->nameRange.start;
-      label->ident->label = NULL;
-      if (label->u.label.stmt || label->invalid ||
-          (SourceMgr_getExpansionLoc(s->sm, loc) != loc) != (inMacro != 0))
-        continue;
-      SourceMgr_reportError(s->sm, loc, "use of undeclared label '%s'", Decl_name(label));
-      label->invalid = true;
-      ok = false;
-    }
+  size_t lostCount = 0;
+  for (size_t i = 0; i < count; ++i) {
+    labels[i]->ident->label = NULL;
+    lostCount += !labels[i]->u.label.stmt && !labels[i]->invalid;
   }
-  return ok;
+  if (!lostCount)
+    return true;
+  LostLabel *lost = xmallocArray(lostCount, sizeof(*lost));
+  size_t n = 0;
+  for (size_t i = 0; i < count; ++i) {
+    Decl *label = labels[i];
+    if (!label->u.label.stmt && !label->invalid)
+      lost[n++] = (LostLabel){SourceMgr_getOrder(s->sm, label->nameRange.start), label};
+  }
+  qsort(lost, lostCount, sizeof(*lost), compareLost);
+  for (size_t i = 0; i < lostCount; ++i) {
+    Decl *label = lost[i].label;
+    SourceMgr_reportError(
+        s->sm, label->nameRange.start, "use of undeclared label '%s'", Decl_name(label));
+    label->invalid = true;
+  }
+  free(lost);
+  return false;
 }

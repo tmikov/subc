@@ -147,18 +147,18 @@ typedef struct SortedCase {
   Int128 value;
   /// Whether the values are of an unsigned type.
   bool isUnsigned;
-  /// Its place among them in the source.
-  size_t index;
+  /// The place of its `case`.
+  SourceOrder place;
   /// The statement.
   const Stmt *label;
 } SortedCase;
 
-/// Compare two cases by their values, then by their places, for qsort().
+/// Compare two cases by their values, then by their places as Clang orders them, for qsort().
 static int compareCases(const void *a, const void *b) {
   const SortedCase *x = a;
   const SortedCase *y = b;
   int order = x->isUnsigned ? Int128_ucmp(x->value, y->value) : Int128_scmp(x->value, y->value);
-  return order ? order : x->index < y->index ? -1 : 1;
+  return order ? order : SourceOrder_compare(&x->place, &y->place);
 }
 
 /// \param label A `case`.
@@ -253,8 +253,8 @@ bool Sema_finishSwitch(Sema *s, Stmt *stmt) {
     for (size_t i = 0; i < count; ++i) {
       if (labels[i]->kind == STMT_CASE) {
         Int128 value = ConstValue_int(labels[i]->u.caseLabel.constant);
-        cases[n] = (SortedCase){value, isUnsigned, n, labels[i]};
-        ++n;
+        SourceOrder place = SourceMgr_getOrder(s->sm, labels[i]->range.start);
+        cases[n++] = (SortedCase){value, isUnsigned, place, labels[i]};
       }
     }
     qsort(cases, n, sizeof(*cases), compareCases);

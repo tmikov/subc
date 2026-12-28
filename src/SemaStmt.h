@@ -290,8 +290,8 @@ bool Sema_actOnLabel(Sema *s, Stmt *stmt, const AttrList *attrs);
 Stmt *Sema_actOnGoto(Sema *s, SMRange range, Decl *label);
 
 /// End the labels of the current function: `use of undeclared label 'L'` for each that no statement
-/// has, at the first `goto` to it, in the order of the source, but those in macro expansions last,
-/// as in Clang. No identifier leads to a label any more.
+/// has, at the first `goto` to it, in the order of Clang's locations (see SourceMgr_getOrder()). No
+/// identifier leads to a label any more.
 ///
 /// \param s The state, at the end of a function body (must not be NULL).
 /// \return false after an error.
