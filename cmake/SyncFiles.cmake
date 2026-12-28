@@ -10,7 +10,8 @@
 # depends on the copies is rebuilt. Everything else in DEST_DIR is removed, directories without a
 # listed file too. DEST_DIR is created if needed. Nothing is touched unless DEST_DIR is an absolute
 # path that leads to another directory than a root of the file system, and every listed file exists
-# and its name is a relative path without "..".
+# and its name is a relative path without ".." and backslashes. It is an error too if DEST_DIR has a
+# file whose name CMake takes for a path, as one with a backslash: another one would be removed.
 
 cmake_minimum_required(VERSION 3.27.7)
 
@@ -26,8 +27,8 @@ resolve_sync_destination("${DEST_DIR}" dest)
 file(STRINGS "${LIST_FILE}" names)
 foreach(name IN LISTS names)
     # Such a name would lead out of the directory.
-    if(IS_ABSOLUTE "${name}" OR name MATCHES "(^|/)\\.\\.(/|$)")
-        message(FATAL_ERROR "SyncFiles.cmake: '${name}' is absolute or has a '..'")
+    if(IS_ABSOLUTE "${name}" OR name MATCHES "(^|/)\\.\\.(/|$)|\\\\")
+        message(FATAL_ERROR "SyncFiles.cmake: '${name}' is absolute or has a '..' or a backslash")
     endif()
     if(NOT EXISTS "${SOURCE_DIR}/${name}" OR IS_DIRECTORY "${SOURCE_DIR}/${name}")
         message(FATAL_ERROR "SyncFiles.cmake: ${SOURCE_DIR}/${name} is not a file")
@@ -44,30 +45,42 @@ foreach(name IN LISTS names)
     endwhile()
 endforeach()
 
-# Remove what is not listed from the directory ${prefix} of ${dest}, which is "" or ends with a
-# "/". It comes before the copy, so that a file is out of the way of a directory of that name, and
-# the reverse. A symbolic link is never one of the directories.
-function(remove_others prefix)
+# Append to the global property OTHERS the names, relative to ${dest}, of what is not listed in its
+# directory ${prefix}, which is "" or ends with a "/". A symbolic link is never one of the
+# directories.
+function(find_others prefix)
     # In a pattern a "[", "*" or "?" of the path itself is written as a set of one character: the
     # pattern would match in other directories.
     string(REGEX REPLACE "([[*?])" "[\\1]" pattern "${dest}/${prefix}")
     # Hidden names are matched by their own pattern; CMake never returns "." or "..".
     file(GLOB present RELATIVE "${dest}" LIST_DIRECTORIES true "${pattern}*" "${pattern}.*")
+    # A backslash in a name is a slash here, and a ";" ends one, so that "x;.." has a "..".
+    foreach(name IN LISTS present)
+        string(REGEX MATCH "[^/]*$" last "${name}")
+        if(NOT name STREQUAL "${prefix}${last}" OR last MATCHES "^\\.?\\.?$|\\\\")
+            message(FATAL_ERROR "SyncFiles.cmake: '${name}' is not a name in ${dest}/${prefix}")
+        endif()
+    endforeach()
     foreach(name IN LISTS present)
         set(path "${dest}/${name}")
         if(IS_DIRECTORY "${path}" AND NOT IS_SYMLINK "${path}")
             if(name IN_LIST dirs)
-                remove_others("${name}/")
+                find_others("${name}/")
                 continue()
             endif()
         elseif(name IN_LIST names)
             continue()
         endif()
-        file(REMOVE_RECURSE "${path}")
+        set_property(GLOBAL APPEND PROPERTY OTHERS "${name}")
     endforeach()
 endfunction()
 
-remove_others("")
+# Before the copy, so that a file is out of the way of a directory of that name, and the reverse.
+find_others("")
+get_property(others GLOBAL PROPERTY OTHERS)
+foreach(name IN LISTS others)
+    file(REMOVE_RECURSE "${dest}/${name}")
+endforeach()
 
 file(MAKE_DIRECTORY "${dest}")
 foreach(dir IN LISTS dirs)

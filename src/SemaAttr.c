@@ -343,7 +343,8 @@ actOnFunctionTypeAttr(Sema *s, DeclKind kind, const Attr *a, QualType type, Decl
     else if (Sema_checkAttrArgCount(s, a))
       Sema_warnIgnoredAttr(s, a, "'%s' attribute only applies to functions and methods");
   } else if (a->kind == ATTR_NOCF_CHECK) {
-    warnNocfCheck(s, a);
+    if (!a->isReported)
+      warnNocfCheck(s, a);
   } else if (!hasFunctionType(type)) {
     if (a->kind != ATTR_NORETURN || Sema_checkAttrArgCount(s, a))
       checkFunctionTypeAttr(s, a, type);
@@ -612,6 +613,8 @@ void Sema_processDeclAttrs(
             out);
     }
   }
+  for (Attr *a = ds->attrs.first; a; a = a->next)
+    a->isReported = a->kind == ATTR_NOCF_CHECK;
   if (kind == DECL_TYPEDEF)
     out->alignedAttr = typedefAligned(s, ds, d, &o, values);
   if (!out->keptCount)

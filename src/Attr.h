@@ -310,6 +310,9 @@ typedef struct Attr {
   /// Whether it is among declaration specifiers before any type specifier (GCC applies those
   /// last, see TypeTable_typeAligned()).
   bool beforeTypeSpec;
+  /// Whether the warning about a `nocf_check` was given: one among the declaration specifiers has
+  /// it once, with the first declarator.
+  bool isReported;
   /// For `_Alignas(type-name)`: the alignment of the type, 0 if it is incomplete.
   unsigned typeAlign;
   /// For `_Alignas`: whether its operand is a type name, not AttrArg::expr.

@@ -13,8 +13,9 @@
 #include <time.h>
 
 /// The most seconds a body of 100,000 labels may take, in any build, optimized or not; an address
-/// sanitizer makes it slower.
-#define MAX_SECONDS (COMPILER_ADDRESS_SANITIZER ? 10.0 : 1.0)
+/// sanitizer makes it slower. A quiet machine needs half a second at most and a loaded one twice as
+/// long; a check of each label against all those before it takes 5,000,000,000 steps.
+#define MAX_SECONDS (COMPILER_ADDRESS_SANITIZER ? 10.0 : 3.0)
 
 /// Parse a source of any size and check its diagnostics and the time it takes.
 ///

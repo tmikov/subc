@@ -365,7 +365,10 @@ cmake --build cmake-build-debug --target gen-templates
   removes `MACOSX_DEPLOYMENT_TARGET`; `REQUIRES: macos` runs a test only on a Mac.
 - `tests/own_sources.py` - parses each `.c` file of `src/` but the templates with subc, function
   bodies too, on the host's headers: to its end, and no diagnostic but Clang's warning on
-  `INFINITY` in `ConstFloatHost.c` (the ctest test `own_sources_parse`).
+  `INFINITY` in `ConstFloatHost.c` (the ctest test `own_sources_parse`). On x86-64 macOS, whose SDK
+  has `asm` in inline functions, `--unsupported-outside` makes an error `... not supported yet`
+  outside of the project known: it is counted and named. `tests/test_own_sources.py` tests the
+  script with a fake subc (the ctest test `own_sources_script`).
 - `tests/sweep/` - `test_sweep.py`, the tests of `utils/sweep-system-headers.py`, and those of
   its `--parse` mode: `test_sweep_parse.py`, how it runs and what it reports, and
   `test_sweep_inventory.py`, what it wants from subc's output (`parse_case.py` is what the two

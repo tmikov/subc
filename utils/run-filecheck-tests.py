@@ -34,10 +34,10 @@ import time
 import argparse
 import platform
 from pathlib import Path
-from concurrent.futures import ThreadPoolExecutor, as_completed
+from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from contextlib import contextmanager
 from dataclasses import dataclass
-from typing import List, Dict, Iterator, Optional, Tuple
+from typing import List, Dict, Iterable, Iterator, Optional, Tuple
 
 sys.dont_write_bytecode = True
 sys.path.append(os.path.dirname(os.path.abspath(__file__)))
@@ -55,6 +55,15 @@ REMOVED_ENVIRONMENT_VARIABLES = ('MACOSX_DEPLOYMENT_TARGET',)
 # list and deployment target on every host, and a macOS host does not ask xcrun for the
 # machine's SDK. A test that wants another value sets the variable in its RUN line.
 TEST_SDK = Path('tests') / 'filecheck' / 'Inputs' / 'macos-bare-sdk'
+
+# The time limit of each RUN line in seconds, unless --timeout gives another: enough on a machine
+# that runs other builds and tests at once.
+DEFAULT_TIMEOUT = 120
+
+# How long the main thread waits for the tests at a time, in seconds. Python handles signals in that
+# thread, but one that comes just before it starts to wait does not wake it, nor does one that the
+# system gives to another thread.
+SIGNAL_DELAY = 0.5
 
 # The shell of the RUN lines: they need its pipefail.
 SHELL = '/bin/bash'
@@ -428,6 +437,15 @@ def run_test_wrapper(test: FileCheckTest, processes: RunningProcesses,
     return result
 
 
+def as_they_complete(futures: Iterable[Future]) -> Iterator[Future]:
+    """The futures as they complete, as from as_completed(), but a signal is handled within
+    SIGNAL_DELAY, not only when the next one completes"""
+    left = set(futures)
+    while left:
+        done, left = wait(left, timeout=SIGNAL_DELAY, return_when=FIRST_COMPLETED)
+        yield from done
+
+
 def run_tests(tests: List[FileCheckTest], parallelism: int, subc: Path,
               substitutions: Dict[str, str], env: Dict[str, str], available_features: set,
               timeout: float, verbose: bool = False,
@@ -463,7 +481,7 @@ def run_tests(tests: List[FileCheckTest], parallelism: int, subc: Path,
         }
 
         # Process results as they complete
-        for completed, future in enumerate(as_completed(future_to_index), 1):
+        for completed, future in enumerate(as_they_complete(future_to_index), 1):
             index = future_to_index[future]
             test = tests[index]
             try:
@@ -634,9 +652,9 @@ def main():
     parser.add_argument(
         '--timeout',
         type=float,
-        default=30,
+        default=DEFAULT_TIMEOUT,
         metavar='SECONDS',
-        help='Time limit of each RUN line (default: 30)'
+        help='Time limit of each RUN line (default: %(default)s)'
     )
     parser.add_argument(
         '--build-dir',

@@ -124,6 +124,23 @@ subprocess.Popen.communicate = communicate_until_started
 runpy.run_path(sys.argv[0], run_name="__main__")
 """
 
+# A program that runs the runner (the arguments after the first one) with a main thread that a
+# signal (the first argument) does not wake: a thread that starts a process gets it.
+SIGNAL_TO_ANOTHER_THREAD = """
+import runpy, signal, subprocess, sys
+sig = int(sys.argv[1])
+sys.argv = sys.argv[2:]
+start = subprocess.Popen.__init__
+
+def unblock_and_start(self, *args, **kwargs):
+    signal.pthread_sigmask(signal.SIG_UNBLOCK, [sig])
+    start(self, *args, **kwargs)
+
+subprocess.Popen.__init__ = unblock_and_start
+signal.pthread_sigmask(signal.SIG_BLOCK, [sig])
+runpy.run_path(sys.argv[0], run_name="__main__")
+"""
+
 FAILED = []
 CURRENT = threading.local()  # name: that of the case that the thread runs
 BUILD = ""  # The build directory with the fake subc
@@ -239,17 +256,30 @@ def case_timeout(jobs):
         check("Test timed out after 0.2 seconds" in p.stdout, "the reason is given")
 
 
-def interrupt(sig, jobs, line=SLEEP, count=2):
+def case_timeout_by_default():
+    """The time a test has without the option is far above what one takes on a loaded machine."""
+    with tempfile.TemporaryDirectory() as tmp:
+        write_test(tmp, "slow", SLEEP.format(name="slow"))
+        cmd = command(tmp)
+        i = cmd.index("--timeout")
+        p = run_command([sys.executable, "-B", "-c", TIMEOUT_WHEN_STARTED, tmp, "2",
+                         *cmd[2:i], *cmd[i + 2:]])
+        check("Test timed out after 120 seconds" in p.stdout, f"the time: {p.stdout}")
+
+
+def interrupt(sig, jobs, line=SLEEP, count=2, program=()):
     """Interrupt the runner with a signal while tests of the RUN line `line` run, each of which
     writes count process ids: they end, those that wait never start, and nothing is reported as a
-    result."""
+    result. Python runs the runner through program, if any, its options and arguments."""
     with tempfile.TemporaryDirectory() as tmp:
         for i in range(5):
             write_test(tmp, f"slow{i}", line.format(name=f"slow{i}"))
         started = count * jobs
+        # No RUN line is out of time before the runner is: it must end for the signal.
+        cmd = command(tmp, "-j", str(jobs), "--timeout", str(3 * PATIENCE))
         # A session of its own, as the processes of the runner must end though the signal
         # reaches the runner alone.
-        with subprocess.Popen(command(tmp, "-j", str(jobs)), stdout=subprocess.PIPE,
+        with subprocess.Popen([*cmd[:2], *program, *cmd[2:]], stdout=subprocess.PIPE,
                               stderr=subprocess.STDOUT, encoding="utf-8",
                               start_new_session=True) as p:
             check(wait_until(lambda: len(pids(tmp)) == started), "the tests start")
@@ -269,6 +299,13 @@ def interrupt(sig, jobs, line=SLEEP, count=2):
 def case_interrupted(jobs, sig):
     """Ctrl-C and what stops the runner politely stop the tests too."""
     interrupt(sig, jobs)
+
+
+@variants((1, 3), (signal.SIGINT, signal.SIGTERM))
+def case_interrupted_while_another_thread_runs(jobs, sig):
+    """A signal stops the tests at once, not when the next one ends, also if it does not wake the
+    thread that waits for them: it may come just before that thread starts to wait."""
+    interrupt(sig, jobs, program=("-c", SIGNAL_TO_ANOTHER_THREAD, str(int(sig))))
 
 
 @variants(("1", "3"))

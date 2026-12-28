@@ -5,12 +5,16 @@
 
 # Set the variable result to the directory that path leads to, a path without symbolic links, "."
 # and "..", some of whose last directories need not exist. It is a fatal error if path is not
-# absolute, or if it leads to a root of the file system.
+# absolute, if it leads to a root of the file system, or if it or the directory has a backslash:
+# the commands of CMake take it for a slash, and would work on another directory.
 function(resolve_sync_destination path result)
     # if(IS_ABSOLUTE) would take a path that starts with "~".
     cmake_path(IS_ABSOLUTE path absolute)
     if(NOT absolute)
         message(FATAL_ERROR "SyncFiles.cmake: DEST_DIR is not an absolute path: '${path}'")
+    endif()
+    if(path MATCHES "\\\\")
+        message(FATAL_ERROR "SyncFiles.cmake: DEST_DIR has a backslash: '${path}'")
     endif()
     cmake_path(GET path ROOT_PATH root)
     cmake_path(GET path RELATIVE_PART rest)
@@ -26,7 +30,15 @@ function(resolve_sync_destination path result)
             cmake_path(GET dir PARENT_PATH dir)
         elseif(NOT name STREQUAL ".")
             cmake_path(APPEND dir "${name}")
-            file(REAL_PATH "${dir}" dir)
+            # What does not exist, a link to it too, is its own path; CMake 4 warns if it is asked.
+            # if(EXISTS) does not find a directory that cannot be read.
+            if(EXISTS "${dir}" OR IS_DIRECTORY "${dir}")
+                file(REAL_PATH "${dir}" dir)
+            endif()
+            if(dir MATCHES "\\\\")
+                message(FATAL_ERROR
+                    "SyncFiles.cmake: DEST_DIR leads to a name with a backslash: '${dir}'")
+            endif()
         endif()
     endwhile()
     if(dir STREQUAL root)
