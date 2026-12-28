@@ -157,8 +157,12 @@ static void readBody(BodyReader *r, Stmt *body) {
             cleanup ? Decl_name(cleanup) : "none");
       }
     } else if (item->kind == STMT_ATTRIBUTED) {
-      StringBuffer_append(&r->text, "attributed ");
-      TEST_ASSERT(item->u.attributed.body, "the statement under it");
+      for (const Attr *a = item->u.attributed.attrs; a; a = a->next)
+        StringBuffer_appendSprintf(&r->text, "%s ", a->info->name);
+      const Stmt *body = item->u.attributed.body;
+      TEST_ASSERT(body && body->range.end == item->range.end, "the statement under it");
+      TEST_ASSERT(body->hasError == item->hasError, "its error");
+      StringBuffer_append(&r->text, item->hasError ? "error " : "");
     }
   }
 }
@@ -176,13 +180,17 @@ static void testCleanup(void) {
       "  char *i __attribute__((cleanup(done)));\n"
       "  __attribute__((nomerge)) done(&a);\n"
       "  __attribute__((unknown)) done(&b);\n"
+      "  __attribute__((nomerge)) done(missing);\n"
+      "  __attribute__((nomerge, noinline, nomerge)) ++a;\n"
+      "  __attribute__((nomerge, opencl_unroll_hint(1.5))) while (a) done(&a);\n"
+      "  __attribute__((nomerge, musttail)) return done(&a);\n"
       "}\n";
   ParserFixture f;
   BodyReader r;
   BodyReader_parse(&f, kSrc, &r, readBody);
   static const char kExpected[] =
       "a=done b=none c=done d=done e=none g=none h=none i=none "
-      "attributed ";
+      "nomerge nomerge error nomerge nomerge ";
   if (strcmp(r.text.data, kExpected) != 0)
     printf("  got: %s\n", r.text.data);
   TEST_ASSERT(strcmp(r.text.data, kExpected) == 0, "the functions");
@@ -214,6 +222,8 @@ static void testUsed(void) {
       {"inline int g(void); int f(void) { return g(); }", true, 42},
       {"int f(void) { extern int g(void); return g(); } int g(void);", true, 0},
       {"int g(void); extern int h(void) __attribute__((alias(\"g\")));", true, 0},
+      {"int g; extern int h __attribute__((alias(\"g\")));", true, 0},
+      {"typedef int g; extern int h __attribute__((alias(\"g\")));", false, 0},
   };
   for (size_t i = 0; i < sizeof(kCases) / sizeof(kCases[0]); ++i) {
     ParserFixture f;
@@ -253,6 +263,7 @@ static void testAliasDefinition(void) {
       {"int f(void) __attribute__((weakref(\"g\")));", DEF_NONE, false},
       {"int f(void) __attribute__((weakref(\"g\"))); int f(void) { return 0; }", DEF_FULL, false},
       {"__attribute__((alias(\"g\"))) int f(void) { return 0; }", DEF_FULL, true},
+      {"int f(void) __attribute__((alias(\"g\"), ifunc(\"h\")));", DEF_FULL, false},
       {"__attribute__((weakref(\"g\"))) static int f(void) { return 0; }", DEF_FULL, true},
       {"extern int f __attribute__((weakref(\"g\")));", DEF_NONE, false},
       // The first one stays in force.
@@ -296,6 +307,12 @@ static void testKeptAttrs(void) {
       {"int f(void) __attribute__((alias(\"g\"), weakref));", ATTR_ALIAS, false},
       {"int f(void) __attribute__((alias(\"g\")));", ATTR_ALIAS, true},
       {"int f(void) __attribute__((alias(\"g\"))); int f(void);", ATTR_ALIAS, false},
+      {"__attribute__((alias(\"g\"))) int f(void) { return 0; }", ATTR_ALIAS, false},
+      {"int f __attribute__((alias(\"g\"))) = 1;", ATTR_ALIAS, false},
+      // Those only Clang acts on are kept where it is known to keep them.
+      {"int f(void) __attribute__((cold));", ATTR_OTHER, true},
+      {"int f(void) __attribute__((mig_server_routine));", ATTR_OTHER, false},
+      {"int f __attribute__((loader_uninitialized));", ATTR_OTHER, false},
       {"static int f = 1; extern int f __attribute__((weak, unused));", ATTR_WEAK, false},
       {"extern int f __attribute__((weak_import));", ATTR_WEAK_IMPORT, true},
       {"int f __attribute__((weak_import));", ATTR_WEAK_IMPORT, false},

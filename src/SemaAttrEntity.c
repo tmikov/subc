@@ -42,7 +42,7 @@ static QualType functionTypeOf(QualType type) {
 static Decl *cleanupFunction(Sema *s, const Attr *a, QualType type) {
   const Expr *e = a->arg.expr;
   // The parser has reported it.
-  if (!e || Expr_hasFlag(e, EXPR_FLAG_HAS_ERROR))
+  if (!e)
     return NULL;
   SMLoc loc = e->loc;
   Decl *fn = NULL;
@@ -404,18 +404,17 @@ const Attr *Decl_findAttr(const Decl *d, AttrKind kind) {
   return own ? own : findIn(extra->inherited, extra->inheritedCount, kind);
 }
 
-/// Take the attributes of a kind out of those \p d keeps, its own and those it inherits.
+/// Take the attributes of a kind out of those \p d keeps of its own.
 ///
 /// \param s The state.
 /// \param d The declaration.
 /// \param kind The kind.
 static void dropAttr(Sema *s, Decl *d, AttrKind kind) {
-  if (!Decl_findAttr(d, kind))
+  if (!findIn(Decl_extra(d)->attrs, Decl_extra(d)->attrCount, kind))
     return;
   DeclExtra *extra = Decl_extraForWrite(d, s->alloc);
-  const Attr **list =
-      BumpAlloc_alloc(s->alloc, (extra->attrCount + extra->inheritedCount) * sizeof(*list));
-  // The lists may be shared with other declarations.
+  // The list may be shared with other declarations.
+  const Attr **list = BumpAlloc_alloc(s->alloc, extra->attrCount * sizeof(*list));
   size_t n = 0;
   for (size_t i = 0; i < extra->attrCount; ++i) {
     if (extra->attrs[i]->kind != kind)
@@ -423,14 +422,6 @@ static void dropAttr(Sema *s, Decl *d, AttrKind kind) {
   }
   extra->attrs = list;
   extra->attrCount = n;
-  list += n;
-  n = 0;
-  for (size_t i = 0; i < extra->inheritedCount; ++i) {
-    if (extra->inherited[i]->kind != kind)
-      list[n++] = extra->inherited[i];
-  }
-  extra->inherited = list;
-  extra->inheritedCount = n;
 }
 
 void Sema_checkPureUsage(Sema *s, Decl *fn) {
