@@ -75,6 +75,8 @@ static void dumpMembers(Dump *d, QualType record, unsigned depth, uint64_t base)
       StringBuffer_appendSprintf(d->out_, " offset=%" PRIu64, offset / 8);
     if (m->decl && m->decl->invalid)
       StringBuffer_append(d->out_, " invalid");
+    if (m->decl && m->decl->warnUnusedResult)
+      StringBuffer_append(d->out_, " warn_unused_result");
     StringBuffer_pushBack(d->out_, '\n');
     if (isAnonymousRecord(m))
       dumpMembers(d, m->type, depth + 1, offset);
@@ -271,7 +273,11 @@ void Dump_appendDecl(Dump *d, const Decl *decl, unsigned depth) {
       Dump_indent(d, depth + 1);
       StringBuffer_appendSprintf(out, "param %s", p->ident ? Decl_name(p) : "(unnamed)");
       Dump_appendType(d, p->type);
-      StringBuffer_append(out, p->invalid ? " invalid\n" : "\n");
+      StringBuffer_appendSprintf(
+          out,
+          "%s%s\n",
+          p->invalid ? " invalid" : "",
+          p->warnUnusedResult ? " warn_unused_result" : "");
       if (body)
         appendEvaluated(d, p->u.param.writtenType, depth + 2);
     }

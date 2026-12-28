@@ -142,6 +142,38 @@ static void testUndeclaredBuiltinMarks(void) {
   TEST_PASS();
 }
 
+/// Which declarations of a function that does not return have the mark: those of the builtin, as in
+/// Clang, but no other function of the name.
+static void testNoreturnMarks(void) {
+  static const struct {
+    const char *src;
+    const char *name;
+    bool noreturn;
+  } kCases[] = {
+      {"void exit(int);", "exit", true},
+      {"void abort(void);", "abort", true},
+      {"void abort();", "abort", true},
+      {"void _Exit(int); void _Exit(int);", "_Exit", true},
+      {"void exit(int x) { }", "exit", true},
+      {"void f(void) { exit(1); } void exit(int);", "exit", true},
+      {"void puts(void); void exit(int); int f(void) { void exit(int); return 0; }", "exit", true},
+      {"static void exit(int);", "exit", false},
+      {"void exit(long);", "exit", false},
+      {"int abort(void);", "abort", false},
+      {"unsigned long strlen(const char *);", "strlen", false},
+      {"void f(void) __attribute__((noreturn)); void f(void);", "f", true},
+      {"void f(void);", "f", false},
+  };
+  for (size_t i = 0; i < sizeof(kCases) / sizeof(kCases[0]); ++i) {
+    ParserFixture f;
+    parse(&f, "x86_64-linux-gnu", kCases[i].src, true);
+    TEST_ASSERT(
+        ParserFixture_lookup(&f, kCases[i].name)->noreturn == kCases[i].noreturn, kCases[i].src);
+    ParserFixture_done(&f);
+  }
+  TEST_PASS();
+}
+
 /// A BodyReader::read: write each declared name with the function of its `cleanup`, and each
 /// statement with attributes with their names.
 static void readBody(BodyReader *r, Stmt *body) {
@@ -445,6 +477,7 @@ int test_sema_attr_main(void) {
   testTagMark();
   testBuiltinMarks();
   testUndeclaredBuiltinMarks();
+  testNoreturnMarks();
   testCleanup();
   testUsed();
   testAliasDefinition();

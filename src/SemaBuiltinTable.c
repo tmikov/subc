@@ -337,10 +337,10 @@ void Sema_addBuiltinMarks(Sema *s, Decl *d) {
     if (!Sema_declaresBuiltin(s, d))
       return;
     index = Sema_findBuiltin(Decl_name(d));
-  } else if (strchr(kTable[index].attrs, 'r')) {
-    d->noreturn = true;
   }
   const char *attrs = kTable[index].attrs;
+  if (strchr(attrs, 'r'))
+    d->noreturn = true;
   const char *name = kTable[index].name;
   bool isLinux = TypeTable_target(s->types)->os == TARGET_SYS_LINUX;
   if (strncmp(name, "__builtin_", 10) == 0)

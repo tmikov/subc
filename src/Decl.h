@@ -251,7 +251,8 @@ typedef struct Decl {
   /// declarations before its definition has it, as for \c alignedAttr. On the declaration that
   /// defines a tag, once its body is complete, whether the definition has it.
   bool packed : 1;
-  /// Whether it has `_Noreturn` or the `noreturn` attribute.
+  /// Whether it has `_Noreturn` or the `noreturn` attribute, or is a function that declares a
+  /// builtin that does not return, such as `exit` and `abort`.
   bool noreturn : 1;
   /// Whether it has the `inline` specifier.
   bool isInline : 1;
@@ -282,7 +283,7 @@ typedef struct Decl {
   /// Whether it has the `warn_unused_result` attribute: of a function, a call whose value is not
   /// used is worth a warning; of the first declaration of a tag (the one its type leads to, see
   /// TagType_decl()) and of a typedef name, a call of any function that returns the type; of a
-  /// pointer to a function, a call through it.
+  /// pointer to a function, a member and a parameter too, a call through it.
   bool warnUnusedResult : 1;
   /// On the first declaration of an object or a function, whether it is used where an expression
   /// may be evaluated, or is the target of an `alias` (Clang's isUsed()): a use in `sizeof` or in
