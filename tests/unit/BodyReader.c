@@ -3,6 +3,7 @@
 
 #include "BodyReader.h"
 
+#include "ParserInternal.h"
 #include "StmtDump.h"
 #include "test_common.h"
 
@@ -35,6 +36,11 @@ void BodyReader_expectClosed(ParserFixture *f) {
   TEST_ASSERT(Parser_atEnd(&f->parser), "the parse goes to the end of the file");
   TEST_ASSERT(Scope_currentKind(&f->sema.scopes) == SCOPE_FILE, "no scope is open");
   TEST_ASSERT(!f->sema.function, "no function is current");
+  // After too many brackets the parser stops where it is.
+  if (f->parser.cutOff_)
+    return;
+  BracketDepths depths = Parser_bracketDepths(&f->parser);
+  TEST_ASSERT(!depths.parens && !depths.squares && !depths.braces, "no bracket is open");
 }
 
 void BodyReader_countAndDump(BodyReader *r, Stmt *body) {
