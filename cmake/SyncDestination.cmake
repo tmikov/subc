@@ -30,7 +30,11 @@ function(resolve_sync_destination path result)
             cmake_path(GET dir PARENT_PATH dir)
         elseif(NOT name STREQUAL ".")
             cmake_path(APPEND dir "${name}")
-            file(REAL_PATH "${dir}" dir)
+            # What does not exist, a link to it too, is its own path; CMake 4 warns if it is asked.
+            # if(EXISTS) does not find a directory that cannot be read.
+            if(EXISTS "${dir}" OR IS_DIRECTORY "${dir}")
+                file(REAL_PATH "${dir}" dir)
+            endif()
             if(dir MATCHES "\\\\")
                 message(FATAL_ERROR
                     "SyncFiles.cmake: DEST_DIR leads to a name with a backslash: '${dir}'")

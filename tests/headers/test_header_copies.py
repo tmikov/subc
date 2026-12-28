@@ -154,17 +154,28 @@ def test_destination(cmake, function_file, tmp):
     os.symlink("root", os.path.join(tmp, "root-by-link"))
     os.symlink("../" * tmp.count("/"), os.path.join(tmp, "root-by-parents"))
     os.symlink("one/two", os.path.join(tmp, "link"))
+    # A directory that can be searched but not read.
+    os.mkdir(os.path.join(tmp, "one", "two", "locked"), 0o300)
+    os.symlink("one/two/locked", os.path.join(tmp, "to-locked"))
+    write_tree(tmp, {"one/file": ""})
+    os.symlink("one/file", os.path.join(tmp, "to-file"))
+    # Links that lead nowhere, for the system too.
+    os.symlink("one/none", os.path.join(tmp, "dangling"))
+    os.symlink("dangling", os.path.join(tmp, "dangling-by-link"))
+    os.symlink("none/../..", os.path.join(tmp, "dangling-parents"))
+    os.symlink("loop", os.path.join(tmp, "loop"))
 
-    def resolve(path):
-        """What the function says of path."""
-        status, out = run([cmake, f"-DDIR={path}", "-P", caller], cwd=tmp)
+    def resolve(path, *options):
+        """What the function says of path, with the options of CMake, if any."""
+        status, out = run([cmake, *options, f"-DDIR={path}", "-P", caller], cwd=tmp)
         return status, " ".join(out.split())  # CMake breaks the lines of a message.
 
     up = "/.." * (tmp.count("/") + 1)
     for path in ("/", "//", "///", "/.", "/..", "/./../", f"{tmp}{up}", f"/{tmp}{up}",
                  f"{tmp}/root", f"{tmp}/root/", f"{tmp}/root/.", f"{tmp}/root-by-link",
                  f"{tmp}/root-by-parents", f"{tmp}/link/..{up}", f"{tmp}/root{tmp}{up}",
-                 f"{tmp}/none/../root"):
+                 f"{tmp}/none/../root", f"{tmp}/none{tmp}{up}{up}",
+                 f"{tmp}/dangling{tmp}{up}{up}", f"{tmp}/to-locked/../../../root"):
         status, out = resolve(path)
         check(f"the root {path} is refused",
               status != 0 and "DEST_DIR is a root of the file system" in out, out)
@@ -186,8 +197,21 @@ def test_destination(cmake, function_file, tmp):
                        (f"{tmp}/link", f"{tmp}/one/two"), (f"{tmp}/link/..", f"{tmp}/one"),
                        (f"{tmp}/./none/a;b", f"{tmp}/none/a;b"),
                        (f"{tmp}/none/../one", f"{tmp}/one"), (f"{tmp}/root{tmp}/one", f"{tmp}/one"),
-                       (f"{tmp}/link/../../new/x", f"{tmp}/new/x")):
+                       (f"{tmp}/link/../../new/x", f"{tmp}/new/x"),
+                       (f"{tmp}/none/x/../../link/..", f"{tmp}/one"),
+                       (f"{tmp}/to-file", f"{tmp}/one/file"),
+                       *((f"{tmp}/{link}{end}", f"{tmp}/{link}{end}")
+                         for link in ("dangling", "dangling-by-link", "dangling-parents", "loop")
+                         for end in ("", "/x")),
+                       (f"{tmp}/dangling/..", tmp),
+                       (f"{tmp}/dangling-parents/../link", f"{tmp}/one/two")):
         status, out = resolve(path)
+        check(f"{path} is {want}", status == 0 and out == f"-- <{want}>", out)
+    # CMake 4 warns developers that a directory it cannot read does not exist.
+    for path, want in ((f"{tmp}/to-locked", f"{tmp}/one/two/locked"),
+                       (f"{tmp}/to-locked/..", f"{tmp}/one/two"),
+                       (f"{tmp}/to-locked/new/x", f"{tmp}/one/two/locked/new/x")):
+        status, out = resolve(path, "-DCMAKE_SUPPRESS_DEVELOPER_WARNINGS=ON")
         check(f"{path} is {want}", status == 0 and out == f"-- <{want}>", out)
 
 
