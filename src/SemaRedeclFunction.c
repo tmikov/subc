@@ -5,11 +5,92 @@
 
 #include "SemaExprInternal.h"
 #include "SemaRedeclInternal.h"
+#include "xmalloc.h"
+
+#include <stdlib.h>
 
 /// \param fn A function declaration.
 /// \return whether its type has a prototype, written or taken from an earlier declaration.
 static bool typeHasPrototype(const Decl *fn) {
   return FunctionType_isPrototyped(fn->type);
+}
+
+/// \param s The state.
+/// \param oldType The type of a prototype.
+/// \param old The declaration it is of, or NULL.
+/// \param i The index of a parameter.
+/// \return the type of the parameter as declared, with its qualifiers.
+static QualType declaredParamType(QualType oldType, const Decl *old, size_t i) {
+  if (old && i < old->u.function.paramCount)
+    return old->u.function.params[i]->type;
+  return FunctionType_paramAsWritten(oldType, i);
+}
+
+bool Sema_mergeListedParams(
+    Sema *s,
+    const Decl *d,
+    const Decl *old,
+    QualType oldType,
+    QualType *type) {
+  size_t count = d->u.function.paramCount;
+  if (!Decl_hasIdentifierList(d) || (old && Decl_hasIdentifierList(old)) ||
+      !FunctionType_isPrototyped(oldType) || FunctionType_paramCount(oldType) != count ||
+      !QualType_compatible(FunctionType_return(oldType), FunctionType_return(d->type)))
+    return false;
+  for (size_t i = 0; i < count; ++i) {
+    QualType declared = declaredParamType(oldType, old, i);
+    if (!QualType_compatible(declared, FunctionType_param(d->type, i)) &&
+        !QualType_compatibleUnqualified(declared, d->u.function.params[i]->type))
+      return false;
+  }
+  QualType *params = xmallocArray(count, sizeof(QualType));
+  for (size_t i = 0; i < count; ++i) {
+    const Decl *p = d->u.function.params[i];
+    params[i] = p->type;
+    QualType declared = declaredParamType(oldType, old, i);
+    QualType promoted = FunctionType_paramAsWritten(d->type, i);
+    if (QualType_compatible(declared, promoted))
+      continue;
+    Sema_warning(
+        s,
+        p->nameRange.start,
+        WARN_KNR_PROMOTED_PARAMETER,
+        "promoted type %T of K&R function parameter is not compatible with the parameter type %T "
+        "declared in a previous prototype",
+        promoted,
+        declared);
+    // The parameters of a function declared by a typedef of its type are at its name; those a
+    // declaration has from an earlier one are nowhere.
+    SMLoc loc = NULL;
+    if (old && i < old->u.function.paramCount)
+      loc = old->u.function.params[i]->nameRange.start;
+    else if (old && old->u.function.hasPrototype)
+      loc = old->nameRange.start;
+    if (loc)
+      SourceMgr_reportNote(s->sm, loc, "previous declaration is here");
+  }
+  QualType ret = TypeTable_composite(
+      s->types, FunctionType_returnAsWritten(d->type), FunctionType_returnAsWritten(oldType));
+  *type = TypeTable_function(s->types, ret, params, count, FunctionType_isVariadic(oldType), true);
+  free(params);
+  return true;
+}
+
+/// \param s The state.
+/// \param listed The type of a function definition with an identifier list.
+/// \param bare A function type without a prototype.
+/// \return whether they are compatible though the types are not: an atomic parameter, which the
+///   promotions leave as it is, says nothing against it (see QualType_compatible()).
+static bool matchesBareType(Sema *s, QualType listed, QualType bare) {
+  if (!QualType_compatible(FunctionType_return(listed), FunctionType_return(bare)))
+    return false;
+  for (size_t i = 0; i < FunctionType_paramCount(listed); ++i) {
+    QualType t = FunctionType_param(listed, i);
+    if (QualType_kind(t) != TY_ATOMIC &&
+        !QualType_compatible(TypeTable_promoteParam(s->types, t), t))
+      return false;
+  }
+  return !FunctionType_isVariadic(listed);
 }
 
 void Sema_redeclareFunction(Sema *s, Decl *d, Decl *old, bool merge) {
@@ -29,8 +110,14 @@ void Sema_redeclareFunction(Sema *s, Decl *d, Decl *old, bool merge) {
     Sema_keepConflicting(s, d);
     return;
   }
+  bool compatible = QualType_compatible(old->type, d->type);
+  // The earlier declaration's type is preferred.
+  QualType type = d->type;
+  if (compatible && merge)
+    type = TypeTable_composite(s->types, d->type, old->type);
   // A library function declared with another type replaces the builtin, with Clang's warning.
-  if (Sema_isLibraryBuiltin(old) && !QualType_compatible(old->type, d->type)) {
+  if (Sema_isLibraryBuiltin(old) && !compatible &&
+      !(compatible = Sema_mergeListedParams(s, d, NULL, old->type, &type))) {
     Sema_warning(
         s,
         d->nameRange.start,
@@ -69,10 +156,19 @@ void Sema_redeclareFunction(Sema *s, Decl *d, Decl *old, bool merge) {
   // A definition without a parameter type list must have as many parameters as an earlier
   // prototype (C11 6.7.6.3p15); the note goes to the declaration that wrote the prototype. That of
   // a builtin does not count, but as in Clang one that a declaration took from it does.
-  if (typeHasPrototype(old) && !newProto && d->definition == DEF_FULL && !old->implicit &&
+  if (typeHasPrototype(old) && !Decl_hasIdentifierList(old) && !newProto &&
+      d->definition == DEF_FULL && !old->implicit &&
       FunctionType_paramCount(old->type) != FunctionType_paramCount(d->type)) {
     Sema_errorNamed(s, d, "conflicting types for '%s'");
-    Sema_notePreviousDecl(s, oldProto ? old : old->first);
+    // The location is the prototype's, what the note calls it the earlier declaration's.
+    if (oldProto)
+      Sema_notePreviousDecl(s, old);
+    else
+      SourceMgr_reportNote(
+          s->sm,
+          old->first->nameRange.start,
+          old->definition != DEF_NONE ? "previous definition is here"
+                                      : "previous declaration is here");
     Sema_keepConflicting(s, d);
     return;
   }
@@ -113,15 +209,22 @@ void Sema_redeclareFunction(Sema *s, Decl *d, Decl *old, bool merge) {
         SourceMgr_reportNote(s->sm, withProto->nameRange.start, "conflicting prototype is here");
     }
   }
-  if (!QualType_compatible(old->type, d->type)) {
+  if (!compatible && !FunctionType_isPrototyped(old->type) && Decl_hasIdentifierList(d)) {
+    compatible = matchesBareType(s, d->type, old->type);
+  } else if (!compatible && !FunctionType_isPrototyped(d->type) && Decl_hasIdentifierList(old)) {
+    compatible = matchesBareType(s, old->type, d->type);
+    if (compatible && merge)
+      type = old->type;
+  }
+  if (!compatible && !Sema_mergeListedParams(s, d, old, old->type, &type)) {
     Sema_errorNamed(s, d, "conflicting types for '%s'");
     Sema_notePreviousDecl(s, old);
     Sema_keepConflicting(s, d);
     return;
   }
+  if (!merge)
+    type = d->type;
   Sema_mergeAttrs(s, d, old);
-  // Functions: the earlier declaration's type is preferred.
-  QualType type = merge ? TypeTable_composite(s->types, d->type, old->type) : d->type;
   Sema_linkRedeclaration(s, d, old, type);
 }
 

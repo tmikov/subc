@@ -902,12 +902,13 @@ static void testBodies(void) {
   static const char kDiags[] =
       "error 1:20 incomplete result type 'struct I' in function definition / note 1:8 forward "
       "declaration of 'struct I' / error 2:5 redefinition of 'g' / note 1:40 previous definition "
-      "is here / error 2:33 K&R-style function definitions are not supported yet";
+      "is here / warning 2:31 a function definition without a prototype is deprecated in all "
+      "versions of C and is not supported in C23";
   ParserFixture f;
   BodyReader r;
   BodyReader_parse(&f, kSrc, &r, BodyReader_countAndDump);
   ParserFixture_expectDiags(&f, kDiags);
-  TEST_ASSERT(r.bodies == 3, "each but the K&R one");
+  TEST_ASSERT(r.bodies == 4, "each of them");
   TEST_ASSERT(!ParserFixture_lookup(&f, "g")->u.function.body, "the body has gone");
   StringBuffer_done(&r.text);
   ParserFixture_done(&f);

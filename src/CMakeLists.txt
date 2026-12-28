@@ -121,6 +121,7 @@ add_library(c99core STATIC
     ParseAttr.c
     ParseDecl.c
     ParseDeclaration.c
+    ParseDeclarationList.c
     ParseDeclarator.c
     ParseExternal.c
     ParseExpr.c

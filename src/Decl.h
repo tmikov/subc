@@ -326,14 +326,19 @@ typedef struct Decl {
     struct {
       /// On the first declaration, the definitions of the function (see Decl_defs()).
       DeclDefs defs;
-      /// The parameters as declared (DECL_PARAM), in the compilation's arena; NULL if there are
-      /// none.
+      /// The parameters as declared (DECL_PARAM), in the compilation's arena, also those of the
+      /// declaration list of a definition with an identifier list (see
+      /// Decl_hasIdentifierList()); NULL if there are none.
       struct Decl **params;
       /// The number of parameters.
       unsigned paramCount;
       /// Whether this declaration has a parameter type list. Its type may still have a
-      /// prototype without it, from an earlier declaration (see Sema_declare()).
+      /// prototype without it, from an earlier declaration (see Sema_declare()), or made of the
+      /// promoted types of the parameters of an identifier list.
       bool hasPrototype;
+      /// Whether the body of the definition was parsed, to its end: not while it is, nor if it was
+      /// skipped.
+      bool bodyParsed;
       /// The body (STMT_COMPOUND), in the arena of expressions, which the parser resets after each
       /// external declaration: there only while the observer of bodies is told of the function (see
       /// Parser_setBodyObserver()), NULL at any other time.
@@ -431,7 +436,7 @@ Decl *Decl_create(
 /// \param params The parameters, DECL_PARAM declarations; may be NULL if \p count is 0.
 /// \param count The number of parameters.
 /// \param hasPrototype Whether the declarator has a parameter type list (`f(void)`, `f(int)`),
-///   rather than `f()`.
+///   rather than `f()` or the identifier list of a definition.
 void Decl_setParams(
     Decl *fn,
     BumpAlloc *alloc,
@@ -492,6 +497,15 @@ static inline DeclDefs *Decl_defs(const Decl *d) {
   Decl *first = d->first;
   assert((first->kind == DECL_VAR || first->kind == DECL_FUNCTION) && "not an object or function");
   return first->kind == DECL_VAR ? &first->u.var.defs : &first->u.function.defs;
+}
+
+/// \param d A declaration (must not be NULL).
+/// \return whether it is a function definition with an identifier list (C11 6.9.1p6): its type is
+///   the prototype made of the promoted types of its parameters, or an earlier one that declares
+///   them, but as it has no parameter type list, a reference to the function has a type without a
+///   prototype, as in Clang.
+static inline bool Decl_hasIdentifierList(const Decl *d) {
+  return d->kind == DECL_FUNCTION && !d->u.function.hasPrototype && d->u.function.paramCount;
 }
 
 /// Record \p d among the definitions of its entity (see DeclDefs) as what it is now: a

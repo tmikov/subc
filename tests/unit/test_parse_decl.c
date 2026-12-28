@@ -806,20 +806,50 @@ static void testAtomic(void) {
   checkDeclRows("x86_64-linux-gnu", rows, sizeof(rows) / sizeof(rows[0]), 0);
 }
 
-/// What subc does not support: a K&R definition, reported once with a text of subc's own, its
-/// body skipped, the declaration kept (invalid) and those after it declared.
-static void testUnsupported(void) {
+/// Function definitions with an identifier list, their bodies skipped: the type of the declaration
+/// is the prototype made of the promoted types, and the declarations after it are declared.
+static void testIdentifierLists(void) {
   static const DeclRow rows[] = {
       {"int x(a, b) int a; int b; { return a + b; } int y;",
        "x",
-       "int ()",
-       true,
-       "error 1:7 K&R-style function definitions are not supported yet"},
+       "int (int, int)",
+       false,
+       "warning 1:5 a function definition without a prototype is deprecated in all "
+       "versions of C and is not supported in C23"},
       {"int x(a) { return a; } int y;",
        "x",
-       "int ()",
-       true,
-       "error 1:7 K&R-style function definitions are not supported yet"},
+       "int (int)",
+       false,
+       "error 1:7 parameter 'a' was not declared, defaults to 'int'; ISO C99 and later do not "
+       "support implicit int / "
+       "warning 1:5 a function definition without a prototype is deprecated in all "
+       "versions of C and is not supported in C23"},
+      {"int x(a, b, c, d) char b; float c; short *d; long a; { } int y;",
+       "x",
+       "int (long, int, double, short *)",
+       false,
+       "warning 1:5 a function definition without a prototype is deprecated in all "
+       "versions of C and is not supported in C23"},
+      // The composite type with an earlier prototype has the parameters' own types.
+      {"int x(char, ...); int x(a) char a; { }",
+       "x",
+       "int (char, ...)",
+       false,
+       "warning 1:23 a function definition without a prototype is deprecated in all "
+       "versions of C and is not supported in C23 / "
+       "warning 1:33 promoted type 'int' of K&R function parameter is not compatible with the "
+       "parameter type 'char' declared in a previous prototype / "
+       "note 1:11 previous declaration is here"},
+      // The names of the list are its own, and an error in it is not one of the function.
+      {"int x(y) int z; { } int y;",
+       "y",
+       "int",
+       false,
+       "error 1:14 parameter named 'z' is missing / "
+       "error 1:7 parameter 'y' was not declared, defaults to 'int'; ISO C99 and later do not "
+       "support implicit int / "
+       "warning 1:5 a function definition without a prototype is deprecated in all "
+       "versions of C and is not supported in C23"},
   };
   checkDeclRows("x86_64-linux-gnu", rows, sizeof(rows) / sizeof(rows[0]), 0);
 }
@@ -1100,14 +1130,16 @@ static void testIdentifierListsAndSpecifierErrors(void) {
       {"_Alignas int x;", "x", "int", false, "error 1:9 expected '('"},
       {"__typeof__ int x;", "x", "int", true, "error 1:12 expected '(' after '__typeof__'"},
       {"__typeof int x;", "x", "int", true, "error 1:10 expected '(' after '__typeof'"},
-      // A K&R definition with a nested identifier list: subc reports the definition as not
-      // supported, and the nested list as Clang does.
+      // A nested identifier list.
       {"int (*x(a))(b) { return 0; }",
        "x",
-       "int (*())()",
+       "int (*(int))()",
        true,
-       "error 1:9 K&R-style function definitions are not supported yet / "
-       "error 1:13 a parameter list without types is only allowed in a function definition"},
+       "error 1:9 parameter 'a' was not declared, defaults to 'int'; ISO C99 and later do not "
+       "support implicit int / "
+       "error 1:13 a parameter list without types is only allowed in a function definition / "
+       "warning 1:7 a function definition without a prototype is deprecated in all "
+       "versions of C and is not supported in C23"},
       // Clang's warning is at the `_Atomic`, which starts the specifiers.
       {"_Atomic int; int x;",
        "x",
@@ -1248,7 +1280,7 @@ int test_parse_decl_main(void) {
   testTypeNames();
   testTypedefNamesAndRecovery();
   testAtomic();
-  testUnsupported();
+  testIdentifierLists();
   testBlocks();
   testFloat16();
   testIdentifierListsAndSpecifierErrors();

@@ -141,9 +141,10 @@ typedef struct Parser {
   /// DeclChunk[]: the pointer derivations of the levels of declarators being parsed, each level's
   /// waiting for the end of its direct declarator.
   GrowableBuffer pointers_;
-  /// Decl *[]: the parameters of the function declarators being parsed; Ident *[] for the
-  /// identifiers of an identifier list being parsed.
+  /// Decl *[]: the parameters of the function declarators being parsed.
   GrowableBuffer params_;
+  /// IdentListName[]: the names of the identifier list being parsed; one has no other in it.
+  GrowableBuffer identNames_;
   /// The operands of the binary operators being parsed (ParseExpr.c).
   GrowableBuffer operands_;
   /// The operators being parsed, waiting for their right operands (ParseExpr.c).

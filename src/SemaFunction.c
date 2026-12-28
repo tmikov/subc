@@ -128,6 +128,7 @@ void Sema_checkDefinitionParams(Sema *s, const DeclChunk *fn) {
       p->invalid = true;
     }
     if (!p->ident) {
+      // A parameter of a declaration list, too, after an error.
       SourceMgr_reportWarning(
           s->sm,
           p->nameRange.start,
@@ -184,8 +185,17 @@ void Sema_warnStaticInInline(Sema *s, SMLoc loc) {
 
 void Sema_enterBodyScope(Sema *s, const DeclChunk *fn) {
   Sema_pushScope(s, SCOPE_BLOCK);
-  for (size_t i = 0; i < fn->u.function.visibleCount; ++i)
-    Scope_declareAgain(&s->scopes, fn->u.function.visible[i]);
+  // Of the parameters a declaration list declares, only those of the identifier list.
+  bool listed = fn->u.function.identList;
+  for (size_t i = 0; i < fn->u.function.visibleCount; ++i) {
+    Decl *d = fn->u.function.visible[i];
+    if (!listed || d->kind != DECL_PARAM)
+      Scope_declareAgain(&s->scopes, d);
+  }
+  for (size_t i = 0; listed && i < fn->u.function.paramCount; ++i) {
+    if (fn->u.function.params[i]->ident)
+      Scope_declareAgain(&s->scopes, fn->u.function.params[i]);
+  }
 }
 
 void Sema_startFunctionBody(Sema *s, FunctionState *f, Decl *fn) {
@@ -205,6 +215,35 @@ void Sema_startFunctionBody(Sema *s, FunctionState *f, Decl *fn) {
   f->around_ = Sema_enterContext(s, EVAL_PLACE_BODY);
 }
 
+void Sema_warnNoPrototype(Sema *s, const Decl *fn) {
+  if (fn->u.function.hasPrototype || !FunctionType_isPrototyped(fn->type) ||
+      !FunctionType_paramCount(fn->type))
+    return;
+  // As Clang's FindPossiblePrototype(): the declaration before it that is not in a block.
+  const Decl *prev = fn->prev;
+  while (prev && prev->inBlock)
+    prev = prev->prev;
+  bool builtin =
+      !prev && !fn->invalid && !(fn->storage & SC_STATIC) && Sema_findBuiltin(Decl_name(fn)) >= 0;
+  // As in Clang one that a call outside of a body made counts as a prototype.
+  if (builtin || (prev && (prev->u.function.hasPrototype || prev->implicit)))
+    return;
+  SourceMgr_reportWarning(
+      s->sm,
+      fn->nameRange.start,
+      WARN_DEPRECATED_NON_PROTOTYPE,
+      "a function definition without a prototype is deprecated in all versions of C and is not "
+      "supported in C23");
+  if (!prev)
+    return;
+  SourceMgr_reportWarning(
+      s->sm,
+      prev->nameRange.start,
+      WARN_DEPRECATED_NON_PROTOTYPE,
+      "a function declaration without a prototype is deprecated in all versions of C and is "
+      "treated as a zero-parameter prototype in C23, conflicting with a subsequent definition");
+}
+
 void Sema_finishFunctionBody(Sema *s, Stmt *body) {
   FunctionState *f = s->function;
   assert(f && "a body was started");
@@ -212,6 +251,8 @@ void Sema_finishFunctionBody(Sema *s, Stmt *body) {
     body->hasError = true;
   f->hasError = !body || body->hasError;
   f->fn->u.function.body = body;
+  f->fn->u.function.bodyParsed = true;
+  Sema_warnNoPrototype(s, f->fn);
   Sema_leaveContext(s, f->around_);
   s->function = NULL;
   Sema_flushWaiting(s);

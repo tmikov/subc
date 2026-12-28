@@ -345,6 +345,14 @@ typedef enum DeclChunkKind {
   CHUNK_FUNCTION,
 } DeclChunkKind;
 
+/// A name of an identifier list (C11 6.7.6.3p3).
+typedef struct IdentListName {
+  /// The name.
+  Ident *ident;
+  /// Where it is.
+  SMRange range;
+} IdentListName;
+
 /// One derivation of a declarator (C11 6.7.6): a pointer, an array or a function.
 typedef struct DeclChunk {
   /// The kind; selects the member of \c u.
@@ -382,7 +390,9 @@ typedef struct DeclChunk {
     } array;
     /// CHUNK_FUNCTION.
     struct {
-      /// The parameters (DECL_PARAM), in the compilation's arena; NULL if there are none.
+      /// The parameters (DECL_PARAM), in the compilation's arena; NULL if there are none. With an
+      /// identifier list, those its declaration list declares, in the order of the names, once
+      /// the parser has read it (see Parser_parseDeclarationList()): only in a definition.
       Decl **params;
       /// The number of \c params.
       size_t paramCount;
@@ -394,10 +404,13 @@ typedef struct DeclChunk {
       bool prototyped;
       /// Whether there is an identifier list (`f(a, b)`, a K&R declarator).
       bool identList;
-      /// The first identifier of an identifier list.
-      SMLoc identLoc;
+      /// The names of an identifier list, each once, in the arena of expressions; NULL without one.
+      const IdentListName *names;
+      /// The number of \c names.
+      size_t nameCount;
       /// What the scope of the parameters made visible, in order: those with a name, and the tags
-      /// and enumeration constants declared among them. In the arena of expressions, for the body
+      /// and enumeration constants declared among them or in the declaration list. In the arena of
+      /// expressions, for the body
       /// of a definition (see Sema_enterBodyScope()); NULL if there is nothing, or no body is
       /// parsed.
       Decl **visible;
@@ -417,6 +430,8 @@ typedef enum DeclaratorContext {
   DECLARATOR_FOR,
   /// A parameter: it may have a name.
   DECLARATOR_PARAM,
+  /// A parameter in the declaration list of a function definition: it must have a name.
+  DECLARATOR_LISTED_PARAM,
   /// A type name (C11 6.7.7): it has no name.
   DECLARATOR_TYPE_NAME,
   /// A member of a structure or union: it must have a name, but for a bit-field.
@@ -424,9 +439,11 @@ typedef enum DeclaratorContext {
 } DeclaratorContext;
 
 /// \param context Where a declarator is parsed.
-/// \return whether it is one of a declaration, not of a parameter, a member or a type name.
+/// \return whether it is one of a declaration, also in the declaration list of a function
+///   definition, not of a parameter in a prototype, a member or a type name.
 static inline bool DeclaratorContext_isDeclaration(DeclaratorContext context) {
-  return context == DECLARATOR_FILE || context == DECLARATOR_BLOCK || context == DECLARATOR_FOR;
+  return context == DECLARATOR_FILE || context == DECLARATOR_BLOCK || context == DECLARATOR_FOR ||
+      context == DECLARATOR_LISTED_PARAM;
 }
 
 /// A declarator, parsed: its name and its derivations.

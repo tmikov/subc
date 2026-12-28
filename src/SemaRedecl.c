@@ -675,8 +675,10 @@ static void declareOrdinary(Sema *s, Decl *d) {
       "not a parameter nor an enumeration constant");
   assert(
       (d->kind != DECL_FUNCTION || d->invalid ||
-       d->u.function.hasPrototype == FunctionType_isPrototyped(d->type)) &&
-      "a function's type has a prototype iff it has a parameter type list");
+       (d->u.function.hasPrototype || Decl_hasIdentifierList(d)) ==
+           FunctionType_isPrototyped(d->type)) &&
+      "a function's type has a prototype iff it has a parameter type list, or an identifier list "
+      "in a definition");
   bool fileScope = Sema_atFileScope(s);
   if (d->kind == DECL_VAR && d->definition == DEF_NONE && !(d->storage & SC_EXTERN))
     d->definition = fileScope ? DEF_TENTATIVE : DEF_FULL;

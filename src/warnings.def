@@ -69,6 +69,13 @@ WARNING_KIND(WARN_ZERO_VARIADIC_ARGS, EXTENSION)
 /// A function declared without a prototype and with one that has parameters (Clang's
 /// -Wdeprecated-non-prototype, on by default).
 WARNING_KIND(WARN_DEPRECATED_NON_PROTOTYPE, WARNING)
+/// A parameter of a function defined with an identifier list, of a type that the default argument
+/// promotions change, that an earlier prototype declares with its own type (Clang's
+/// -Wknr-promoted-parameter).
+WARNING_KIND(WARN_KNR_PROMOTED_PARAMETER, EXT_WARN)
+/// A call of a function defined without a prototype with fewer or more arguments than the
+/// definition has parameters (Clang's warn_call_wrong_number_of_arguments, without an option).
+WARNING_KIND(WARN_CALL_ARGUMENT_COUNT, WARNING)
 /// A qualifier, `inline` or `_Noreturn` written twice in one declaration, which C11 allows.
 WARNING_KIND(WARN_DUPLICATE_DECL_SPEC, WARNING)
 /// Another declaration specifier written twice (`signed signed`, `static static`).

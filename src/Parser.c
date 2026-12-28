@@ -44,6 +44,7 @@ void Parser_init(Parser *p, TokenStream *ts, Sema *sema) {
   GrowableBuffer_init(&p->chunks_, 16 * sizeof(DeclChunk));
   GrowableBuffer_init(&p->pointers_, 8 * sizeof(DeclChunk));
   GrowableBuffer_init(&p->params_, 16 * sizeof(Decl *));
+  GrowableBuffer_init(&p->identNames_, 8 * sizeof(IdentListName));
   GrowableBuffer_init(&p->operands_, 256);
   GrowableBuffer_init(&p->operators_, 256);
   GrowableBuffer_init(&p->prefixes_, 256);
@@ -68,6 +69,7 @@ void Parser_done(Parser *p) {
   GrowableBuffer_done(&p->chunks_);
   GrowableBuffer_done(&p->pointers_);
   GrowableBuffer_done(&p->params_);
+  GrowableBuffer_done(&p->identNames_);
   GrowableBuffer_done(&p->operands_);
   GrowableBuffer_done(&p->operators_);
   GrowableBuffer_done(&p->prefixes_);

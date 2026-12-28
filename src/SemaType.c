@@ -149,10 +149,10 @@ static QualType arrayType(Sema *s, Declarator *d, const DeclChunk *c, QualType e
   return TypeTable_declaredArray(tt, elem, ARRAY_BOUND_CONSTANT, bound, size);
 }
 
-/// Check the parameters of type `void` of a function derivation with a prototype (C11
-/// 6.7.6.3p10), as Clang does: one among others, or before `...`, is `'void' must be the first
-/// and only parameter if specified` at its name (or where its name would be), and one alone with
-/// a name `argument may not have 'void' type`; each such parameter becomes an `int`. A lone
+/// Check the parameters of type `void` of a function derivation (C11 6.7.6.3p10), as Clang does:
+/// one among others, or before `...`, is `'void' must be the first and only parameter if
+/// specified` at its name (in an identifier list, there; or where its name would be), and one alone
+/// with a name `argument may not have 'void' type`; each such parameter becomes an `int`. A lone
 /// unnamed one is `(void)`; qualified, it is `'void' as parameter must not have type qualifiers`
 /// at the `(`; so is an atomic one, as in GCC.
 ///
@@ -174,7 +174,8 @@ static void checkVoidParams(Sema *s, const DeclChunk *c) {
         SourceMgr_reportError(s->sm, c->loc, "'void' as parameter must not have type qualifiers");
       return;
     }
-    SourceMgr_reportError(s->sm, p->nameRange.start, "%s", problem);
+    SMLoc loc = c->u.function.identList ? c->u.function.names[i].range.start : p->nameRange.start;
+    SourceMgr_reportError(s->sm, loc, "%s", problem);
     p->type = p->u.param.writtenType = TypeTable_builtin(s->types, TY_INT);
   }
 }
@@ -226,11 +227,11 @@ static QualType functionType(Sema *s, Declarator *d, const DeclChunk *c, QualTyp
   if (c->u.function.identList && !(d->isDefinition && c == &d->chunks[0])) {
     SourceMgr_reportError(
         s->sm,
-        c->u.function.identLoc,
+        c->u.function.names[0].range.start,
         "a parameter list without types is only allowed in a function definition");
     d->invalid = true;
   }
-  if (!c->u.function.prototyped)
+  if (!c->u.function.prototyped && !c->u.function.paramCount)
     return TypeTable_function(tt, ret, NULL, 0, false, false);
   checkVoidParams(s, c);
   size_t count = DeclChunk_paramCount(c);
@@ -240,14 +241,14 @@ static QualType functionType(Sema *s, Declarator *d, const DeclChunk *c, QualTyp
   // the function type keeps as sugar (see TypeTable_function()).
   for (size_t i = 0; i < count; ++i) {
     const Decl *p = c->u.function.params[i];
-    params[i] = p->type;
+    params[i] = c->u.function.prototyped ? p->type : TypeTable_promoteParam(tt, p->type);
     // An error in a bound that its pointer does not show, or that shows only when the bound is
     // evaluated.
     TypeError error = QualType_error(p->u.param.writtenType);
     if (error == TYPE_ERROR_NONE && Sema_writtenTypeHasError(p->u.param.writtenType))
       error = TYPE_ERROR_CONTAINED;
     if (error > QualType_error(p->type))
-      params[i] = TypeTable_withError(tt, p->type, error);
+      params[i] = TypeTable_withError(tt, params[i], error);
   }
   QualType t = TypeTable_function(tt, ret, params, count, c->u.function.variadic, true);
   if (params != small)
@@ -279,7 +280,7 @@ static bool hasOuterPointerLike(const Declarator *d, size_t i) {
 
 /// The type of the array derivation \p i of \p d, as Clang's GetFullTypeForDeclarator() checks
 /// it before BuildArrayType(): `[*]` outside a prototype (`star modifier used outside of function
-/// prototype`, the bound unknown), then `static` or qualifiers outside a prototype (`'static'
+/// prototype`, the bound unknown), then `static` or qualifiers outside a parameter (`'static'
 /// used in array declarator outside of function prototype`, `type qualifier ...`) and in a
 /// derivation that is not the outermost (`... used in non-outermost array type derivation`), each
 /// making the declarator invalid.
@@ -291,16 +292,16 @@ static bool hasOuterPointerLike(const Declarator *d, size_t i) {
 /// \return the array type, or `int` after an error that drops it.
 static QualType arrayChunkType(Sema *s, Declarator *d, size_t i, QualType elem) {
   const DeclChunk *c = &d->chunks[i];
-  bool prototype = d->context == DECLARATOR_PARAM;
+  bool param = d->context == DECLARATOR_PARAM || d->context == DECLARATOR_LISTED_PARAM;
   bool star = c->u.array.isStar;
   bool isStatic = c->u.array.isStatic;
-  if (star && !prototype) {
+  if (star && d->context != DECLARATOR_PARAM) {
     SourceMgr_reportError(s->sm, c->loc, "star modifier used outside of function prototype");
     star = false;
     d->invalid = true;
   }
   if (isStatic || c->u.array.quals || c->u.array.atomic) {
-    if (!prototype) {
+    if (!param) {
       SourceMgr_reportError(
           s->sm,
           c->loc,

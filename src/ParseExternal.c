@@ -5,6 +5,7 @@
 
 #include "ParserInternal.h"
 
+#include "SemaStmt.h"
 #include "StringBuffer.h"
 
 #include <assert.h>
@@ -32,22 +33,32 @@ static void warnAttributesOnDefinition(Parser *p, const Declarator *d) {
 }
 
 void Parser_parseFunctionDefinition(Parser *p, const DeclSpec *ds, Declarator *d) {
-  const DeclChunk *fn = &d->chunks[0];
-  if (fn->u.function.identList) {
-    SourceMgr_reportError(
-        p->sm_, fn->u.function.identLoc, "K&R-style function definitions are not supported yet");
-    d->invalid = true;
-    Parser_skipUntil(p, TOK_LBRACE, 0, PARSER_SKIP_STOP_BEFORE_MATCH | PARSER_SKIP_CONVERT_NUMBERS);
+  SMLoc bodyLoc = Parser_tokLoc(p);
+  if (d->chunks[0].u.function.identList) {
+    // Clang's place for it is before the declaration list.
+    if (ds->storageClass == SC_TYPEDEF)
+      Sema_reportTypedefDefinition(p->sema_, bodyLoc);
+    bodyLoc = NULL;
+    // The derivations are on a stack that the declarators of the list use too.
+    DeclChunk *chunks = BumpAlloc_alloc(p->sema_->cur, d->chunkCount * sizeof(DeclChunk));
+    memcpy(chunks, d->chunks, d->chunkCount * sizeof(DeclChunk));
+    d->chunks = chunks;
+    Parser_parseDeclarationList(p, &chunks[0]);
+    if (Parser_kind(p) != TOK_LBRACE) {
+      Parser_errorExpected(p, "function body after function declarator");
+      Parser_skipUntil(p, TOK_LBRACE, 0, PARSER_SKIP_STOP_AT_SEMI | PARSER_SKIP_STOP_BEFORE_MATCH);
+      if (Parser_kind(p) != TOK_LBRACE)
+        return;
+    }
   }
   warnAttributesOnDefinition(p, d);
-  SMLoc bodyLoc = Parser_tokLoc(p);
   Decl *decl = Sema_actOnDeclarator(p->sema_, ds, d, DEF_FULL, bodyLoc);
-  if (Parser_kind(p) != TOK_LBRACE)
-    return;
-  if (p->parseBodies_ && !fn->u.function.identList)
-    Parser_parseFunctionBody(p, decl, fn);
-  else
+  if (p->parseBodies_) {
+    Parser_parseFunctionBody(p, decl, &d->chunks[0]);
+  } else {
     Parser_skipFunctionBody(p);
+    Sema_warnNoPrototype(p->sema_, decl);
+  }
 }
 
 // ---------------------------------------------------------------------------------------------

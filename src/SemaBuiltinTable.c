@@ -402,6 +402,8 @@ bool Sema_checkBuiltinRedeclaration(Sema *s, Decl *d) {
       d->type = TypeTable_composite(s->types, d->type, t);
     return true;
   }
+  if (Sema_mergeListedParams(s, d, NULL, t, &d->type))
+    return true;
   if (strchr(kTable[index].attrs, 'f')) {
     Sema_warning(
         s,

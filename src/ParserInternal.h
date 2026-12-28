@@ -412,13 +412,34 @@ void Parser_parseDeclaration(
     SMRange leadingRange,
     DeclGroup *out);
 
+/// Keep what the scope of the parameters of a function derivation made visible, before it closes,
+/// for the body of a definition (see DeclChunk::u.function.visible); nothing if bodies are not
+/// parsed.
+///
+/// \param p The parser.
+/// \param c The derivation.
+void Parser_keepVisible(Parser *p, DeclChunk *c);
+
+/// Parse the declaration list of a function definition with an identifier list (C11 6.9.1p6), the
+/// current token being the first after its declarator, in a scope that is closed at the end, as
+/// Clang's ParseKNRParamDeclarations(): each declaration declares parameters (see
+/// Sema_actOnListedParam()). One without a declarator is `declaration does not declare a
+/// parameter`, a storage class other than `register` `invalid storage class specifier in function
+/// declarator`, once, and dropped; without its `;`, `expected ';' at end of declaration`, after
+/// which the tokens up to the next `;` or to a `{`, the body's, are skipped. The names that are not
+/// declared are then parameters of type `int` (see Sema_finishListedParams()).
+///
+/// \param p The parser.
+/// \param c The function derivation of the declarator, which gets the parameters.
+void Parser_parseDeclarationList(Parser *p, DeclChunk *c);
+
 /// Parse the rest of a function definition, the current token being the `{` of its body or,
-/// after an identifier list, the start of its declaration list: warn about the attributes after
-/// its declarator (Clang's `GCC does not allow 'x' attribute in this position on a function
-/// definition`, for those GCC knows), declare it as a definition and parse the body, or skip it
-/// (see Parser_setParseBodies()). A definition with an identifier list (a K&R definition) is
-/// reported once as not supported yet; its declaration list is skipped with the body, and the
-/// function is invalid.
+/// after an identifier list, the start of its declaration list, which is parsed first (see
+/// Parser_parseDeclarationList()): without a `{` after it, that is `expected function body after
+/// function declarator`, and nothing is declared unless one is found before a `;`. Then warn about
+/// the attributes after its declarator (Clang's `GCC does not allow 'x' attribute in this position
+/// on a function definition`, for those GCC knows), declare it as a definition and parse the body,
+/// or skip it (see Parser_setParseBodies()).
 ///
 /// \param p The parser.
 /// \param ds The specifiers.

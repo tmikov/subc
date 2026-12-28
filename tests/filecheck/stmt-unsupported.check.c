@@ -66,6 +66,4 @@ void a30(void) { if (i) __attribute__((unused)) j = 2; else 1 = 2; 3 = 4; }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:25: error: attributes on a statement are not supported yet{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:63: error: expression is not assignable{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-3]]:70: error: expression is not assignable{{$}}
-int kr(a) int a; { 1 = 2; }
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:8: error: K&R-style function definitions are not supported yet{{$}}
 // CHECK-NEXT: {{^}}END{{$}}

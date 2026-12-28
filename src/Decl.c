@@ -38,7 +38,6 @@ void Decl_setParams(
     size_t count,
     bool hasPrototype) {
   assert(fn->kind == DECL_FUNCTION && "not a function");
-  assert((hasPrototype || count == 0) && "parameters without a parameter type list");
   fn->u.function.params = NULL;
   if (count) {
     fn->u.function.params = BumpAlloc_alloc(alloc, count * sizeof(Decl *));

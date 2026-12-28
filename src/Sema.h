@@ -550,9 +550,17 @@ void Sema_popScope(Sema *s);
 /// \param ds The specifiers, finished (must not be NULL).
 /// \param d The declarator, named (must not be NULL).
 /// \param def DEF_FULL for a function definition, DEF_NONE otherwise.
-/// \param bodyLoc The `{` of a function definition; NULL otherwise.
+/// \param bodyLoc The `{` of a function definition; NULL otherwise, or if the parser has reported
+///   the `typedef` of one (see Sema_reportTypedefDefinition()).
 /// \return the declaration.
 Decl *Sema_actOnDeclarator(Sema *s, const DeclSpec *ds, Declarator *d, DefKind def, SMLoc bodyLoc);
+
+/// Report a function definition with `typedef` before what the definition itself reports:
+/// `function definition declared 'typedef'` (see Sema_actOnDeclarator()).
+///
+/// \param s The state (must not be NULL).
+/// \param loc The first token after the declarator.
+void Sema_reportTypedefDefinition(Sema *s, SMLoc loc);
 
 /// Make the declaration of a parameter, with its declared type (see Decl_setParamType(); the
 /// qualifiers, `static` and the bound of an array derivation written first are kept), and if it
@@ -570,6 +578,34 @@ Decl *Sema_actOnDeclarator(Sema *s, const DeclSpec *ds, Declarator *d, DefKind d
 /// \param d The declarator (must not be NULL); its name is dropped after a redefinition.
 /// \return the declaration.
 Decl *Sema_actOnParam(Sema *s, const DeclSpec *ds, Declarator *d);
+
+/// Start the declaration list of a function definition with an identifier list (C11 6.9.1p6): the
+/// function derivation gets an array of parameters, none of them there yet.
+///
+/// \param s The state (must not be NULL).
+/// \param c The derivation, with its names (must not be NULL).
+void Sema_startListedParams(Sema *s, DeclChunk *c);
+
+/// Make the parameter that a declarator of the declaration list declares (see Sema_actOnParam()),
+/// and give it its place among those of the identifier list; one with another name is `parameter
+/// named 'b' is missing` at it, and stays declared in the scope of the list alone. What an error
+/// left without a name has no place either.
+///
+/// \param s The state, with the scope of the list open (must not be NULL).
+/// \param ds The specifiers, finished (must not be NULL).
+/// \param d The declarator (must not be NULL).
+/// \param c The function derivation (must not be NULL).
+/// \param next The index of the name after that of the last parameter that got a place, 0 at first,
+///   where the search starts: the parameters are mostly declared in the order of the list.
+void Sema_actOnListedParam(Sema *s, const DeclSpec *ds, Declarator *d, DeclChunk *c, size_t *next);
+
+/// End the declaration list: each name of the identifier list that it does not declare, from the
+/// last to the first, is Clang's error by default `parameter 'a' was not declared, defaults to
+/// 'int'; ISO C99 and later do not support implicit int` at the name, and declared as an `int`.
+///
+/// \param s The state, with the scope of the list open (must not be NULL).
+/// \param c The function derivation (must not be NULL); each of its parameters is there after this.
+void Sema_finishListedParams(Sema *s, DeclChunk *c);
 
 /// A declaration without a declarator (`int;`, `struct S;`), as Clang's
 /// ParsedFreeStandingDeclSpec() checks it outside a record (nothing after an invalid tag):

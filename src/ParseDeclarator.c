@@ -7,6 +7,7 @@
 
 #include "SemaAttr.h"
 
+#include <assert.h>
 #include <string.h>
 
 /// Parse the type qualifiers after a `*` or `^` or in the brackets of an array derivation,
@@ -159,35 +160,42 @@ static bool isIdentifierList(Parser *p) {
 /// which the rest of the parentheses is skipped and the list forgotten (the derivation is `()`).
 ///
 /// \param p The parser.
-/// \param c The function derivation.
+/// \param c The function derivation, which gets the names.
 static void parseIdentifierList(Parser *p, DeclChunk *c) {
-  c->u.function.identList = true;
-  c->u.function.identLoc = Parser_tokLoc(p);
-  // The identifiers so far, on the stack of the parameters.
-  size_t base = ParserStack_count(&p->params_, sizeof(Ident *));
+  assert(!p->identNames_.used && "no identifier list is in another");
+  bool ok = true;
   do {
     const CToken *tok = Parser_tok(p);
     if (tok->kind != TOK_IDENT) {
       Parser_errorExpected(p, "identifier");
       Parser_skipUntil(p, TOK_RPAREN, 0, PARSER_SKIP_STOP_AT_SEMI | PARSER_SKIP_STOP_BEFORE_MATCH);
-      c->u.function.identList = false;
+      ok = false;
       break;
     }
-    Ident *id = tok->u.ident;
+    IdentListName item = {tok->u.ident, tok->range};
+    Ident *id = item.ident;
     const char *name = id->name->str.data;
     if (Sema_lookupTypedef(p->sema_, id))
       SourceMgr_reportError(
           p->sm_, tok->range.start, "unexpected type name '%s': expected identifier", name);
     bool seen = false;
-    for (size_t i = base; i < ParserStack_count(&p->params_, sizeof(Ident *)) && !seen; ++i)
-      seen = ((Ident **)p->params_.data)[i] == id;
+    const IdentListName *names = (const IdentListName *)p->identNames_.data;
+    for (size_t i = 0; i < ParserStack_count(&p->identNames_, sizeof(item)) && !seen; ++i)
+      seen = names[i].ident == id;
     if (seen)
       SourceMgr_reportError(p->sm_, tok->range.start, "redefinition of parameter '%s'", name);
     else
-      ParserStack_push(&p->params_, &id, sizeof(id));
+      ParserStack_push(&p->identNames_, &item, sizeof(item));
     Parser_consume(p);
   } while (Parser_tryConsume(p, TOK_COMMA));
-  ParserStack_truncate(&p->params_, base, sizeof(Ident *));
+  if (ok) {
+    IdentListName *names = BumpAlloc_alloc(p->sema_->cur, p->identNames_.used);
+    memcpy(names, p->identNames_.data, p->identNames_.used);
+    c->u.function.identList = true;
+    c->u.function.names = names;
+    c->u.function.nameCount = ParserStack_count(&p->identNames_, sizeof(*names));
+  }
+  ParserStack_truncate(&p->identNames_, 0, sizeof(IdentListName));
 }
 
 /// Parse the default argument of a parameter, which C++ has, the current token being its `=`, as
@@ -251,12 +259,9 @@ static Decl *parseParameter(Parser *p, AttrList *firstAttrs) {
   return param;
 }
 
-/// Keep what the scope of the parameters of a function derivation made visible, before it closes,
-/// for the body of a definition (see DeclChunk::u.function.visible).
-///
-/// \param p The parser.
-/// \param c The derivation.
-static COMPILER_NEVER_INLINE void keepVisible(Parser *p, DeclChunk *c) {
+COMPILER_NEVER_INLINE void Parser_keepVisible(Parser *p, DeclChunk *c) {
+  if (!p->parseBodies_)
+    return;
   const Scopes *scopes = &p->sema_->scopes;
   size_t first = Scope_firstVisible(scopes);
   size_t count = Scope_visibleCount(scopes) - first;
@@ -330,8 +335,7 @@ static void parseFunctionParams(Parser *p, ParserBracket *br, AttrList *firstAtt
   Parser_closeBracket(p, br);
   p->inRecord_ = inRecord;
   --p->prototypeDepth_;
-  if (p->parseBodies_)
-    keepVisible(p, &c);
+  Parser_keepVisible(p, &c);
   Sema_popScope(p->sema_);
   size_t count = ParserStack_count(&p->params_, sizeof(Decl *)) - base;
   if (count) {

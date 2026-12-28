@@ -845,6 +845,16 @@ bool QualType_isArithmeticType(QualType t);
 /// \return the promoted type.
 QualType TypeTable_promote(TypeTable *tt, QualType t);
 
+/// The type a parameter of a function defined with an identifier list has in the function's type
+/// (C11 6.7.6.3p15): its own after the default argument promotions (C11 6.5.2.2p6), the integer
+/// promotions (see TypeTable_promote()) and `float` to `double`. An atomic type and an incomplete
+/// enumeration do not change, as in Clang.
+///
+/// \param tt The table that made \p t (must not be NULL).
+/// \param t The type of a parameter, adjusted.
+/// \return the promoted type.
+QualType TypeTable_promoteParam(TypeTable *tt, QualType t);
+
 /// The integer promotion of a bit-field operand, as Clang 18 does it on the four targets
 /// (measured with `_Generic` on `+s.f`): a bit-field narrower than `int` becomes `int`, whatever
 /// its declared type, `_Bool`, `long`, `long long`, `__int128`, their unsigned forms and any

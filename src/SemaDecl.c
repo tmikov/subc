@@ -302,15 +302,19 @@ static void nameAnonymousTag(const DeclSpec *ds, const Declarator *d, QualType t
   TagType_setTypedefName(tagType, d->ident->name);
 }
 
+void Sema_reportTypedefDefinition(Sema *s, SMLoc loc) {
+  SourceMgr_reportError(s->sm, loc, "function definition declared 'typedef'");
+}
+
 Decl *
 Sema_actOnDeclarator(Sema *s, const DeclSpec *spec, Declarator *d, DefKind def, SMLoc bodyLoc) {
   assert(d->ident && "a named declarator");
   // The checks below drop the specifiers C11 does not allow, as Clang does.
   DeclSpec ds = *spec;
   d->isDefinition = def == DEF_FULL;
-  // The parser reports it before the type of the declarator is made.
   if (ds.storageClass == SC_TYPEDEF && def == DEF_FULL) {
-    SourceMgr_reportError(s->sm, bodyLoc, "function definition declared 'typedef'");
+    if (bodyLoc)
+      Sema_reportTypedefDefinition(s, bodyLoc);
     ds.storageClass = SC_NONE;
   }
   d->overloadable =
@@ -367,7 +371,7 @@ Sema_actOnDeclarator(Sema *s, const DeclSpec *spec, Declarator *d, DefKind def, 
   if (d->invalid || d->declInvalid)
     decl->invalid = true;
   if (kind == DECL_FUNCTION) {
-    if (fn && !fn->u.function.identList) {
+    if (fn) {
       Decl_setParams(
           decl,
           s->alloc,
@@ -402,7 +406,7 @@ Sema_actOnDeclarator(Sema *s, const DeclSpec *spec, Declarator *d, DefKind def, 
       // Declared already: its entity's state learns it too.
       Sema_invalidateDefinition(decl);
     }
-    if (fn && fn->u.function.prototyped)
+    if (fn)
       Sema_checkDefinitionParams(s, fn);
   }
   if (kind == DECL_VAR && isMain(d->ident) && decl->linkage == LINKAGE_EXTERNAL) {
@@ -473,6 +477,56 @@ Decl *Sema_actOnParam(Sema *s, const DeclSpec *spec, Declarator *d) {
   if (error > QualType_error(decl->type))
     decl->type = TypeTable_withError(s->types, decl->type, error);
   return decl;
+}
+
+void Sema_startListedParams(Sema *s, DeclChunk *c) {
+  size_t count = c->u.function.nameCount;
+  c->u.function.params = BumpAlloc_alloc(s->alloc, count * sizeof(Decl *));
+  c->u.function.paramCount = count;
+  for (size_t i = 0; i < count; ++i)
+    c->u.function.params[i] = NULL;
+}
+
+void Sema_actOnListedParam(Sema *s, const DeclSpec *ds, Declarator *d, DeclChunk *c, size_t *next) {
+  Decl *param = Sema_actOnParam(s, ds, d);
+  if (!param->ident)
+    return;
+  size_t count = c->u.function.nameCount;
+  for (size_t n = 0; n < count; ++n) {
+    size_t i = *next + n < count ? *next + n : *next + n - count;
+    if (c->u.function.names[i].ident == param->ident) {
+      c->u.function.params[i] = param;
+      *next = i + 1 < count ? i + 1 : 0;
+      return;
+    }
+  }
+  SourceMgr_reportError(
+      s->sm, param->nameRange.start, "parameter named '%s' is missing", Decl_name(param));
+}
+
+void Sema_finishListedParams(Sema *s, DeclChunk *c) {
+  for (size_t i = c->u.function.nameCount; i-- > 0;) {
+    if (c->u.function.params[i])
+      continue;
+    const IdentListName *name = &c->u.function.names[i];
+    SourceMgr_reportWarning(
+        s->sm,
+        name->range.start,
+        WARN_IMPLICIT_INT,
+        "parameter '%s' was not declared, defaults to 'int'; ISO C99 and later do not support "
+        "implicit int",
+        name->ident->name->str.data);
+    DeclSpec ds;
+    DeclSpec_init(&ds, name->range.start);
+    Sema_declSpecKeyword(s, &ds, KW_int, name->range);
+    Sema_finishDeclSpec(s, &ds);
+    Declarator d;
+    memset(&d, 0, sizeof(d));
+    d.context = DECLARATOR_LISTED_PARAM;
+    d.ident = name->ident;
+    d.nameRange = d.range = name->range;
+    c->u.function.params[i] = Sema_actOnParam(s, &ds, &d);
+  }
 }
 
 /// The storage class, `_Thread_local` and qualifiers of a declaration of a tag alone: Clang's

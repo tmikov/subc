@@ -88,6 +88,29 @@ void Sema_mergeAttrs(Sema *s, Decl *d, const Decl *old);
 /// \param merge Whether \p old was visible, so that its type is taken over (C11 6.2.7p4).
 void Sema_redeclareFunction(Sema *s, Decl *d, Decl *old, bool merge);
 
+/// Merge the type of a definition with an identifier list with that of an earlier prototype it is
+/// not compatible with, as Clang's MergeFunctionDecl() does (a GNU extension: C11 6.7.6.3p15
+/// compares the promoted types): the return types are compatible, the parameters are as many, and
+/// each one's promoted type, or its own, is compatible with the prototype's. Each parameter of
+/// which only its own type is gives the warning `promoted type 'double' of K&R function parameter
+/// is not compatible with the parameter type 'float' declared in a previous prototype` at it, with
+/// the note `previous declaration is here` at the prototype's parameter. The merged type has the
+/// parameters' own types, and is variadic if the prototype is.
+///
+/// \param s The state.
+/// \param d The definition.
+/// \param old The declaration with the prototype; NULL for a builtin, which gets no note.
+/// \param oldType Its type.
+/// \param type Receives the merged type.
+/// \return false, with nothing reported, if the types do not match in this way either, or \p d is
+///   no such definition.
+bool Sema_mergeListedParams(
+    Sema *s,
+    const Decl *d,
+    const Decl *old,
+    QualType oldType,
+    QualType *type);
+
 /// Declare a function of a name that is an overload set, or that has the `overloadable`
 /// attribute (Clang's CheckOverload() in C): it redeclares the function of the set that it is
 /// one overload with (either has no prototype, or their parameters are the same, whatever the

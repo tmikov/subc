@@ -155,8 +155,10 @@ convertArguments(Sema *s, QualType fnType, const Decl *fn, Expr **args, unsigned
       const Decl *p = fn->u.function.params[i];
       site.paramLoc = p->nameRange.start;
       site.paramName = p->ident ? Decl_name(p) : NULL;
-    } else if (notesCallee(fn)) {
-      // A function declared by a typedef of its type: its parameters are at its name.
+    } else if (notesCallee(fn) && (fn->u.function.hasPrototype || !s->function)) {
+      // A function declared by a typedef of its type: its parameters are at its name. Those of a
+      // prototype that `()` has from an earlier declaration are nowhere, for Clang; outside of a
+      // body they are taken to be at the name too.
       site.paramLoc = fn->nameRange.start;
     }
     args[i] = Sema_checkAssignment(s, TypeTable_passedParam(s->types, pt), args[i], &site);
@@ -195,6 +197,104 @@ static const Decl *calleeDecl(const Expr *callee) {
   return callee->kind == EXPR_DECL_REF && callee->u.declRef.decl->kind == DECL_FUNCTION
       ? callee->u.declRef.decl
       : NULL;
+}
+
+/// \param fn A function a call names.
+/// \return its definition, if its body was parsed: the function that is being defined has none yet;
+///   NULL if there is none.
+static const Decl *parsedDefinition(const Decl *fn) {
+  if (fn->u.function.bodyParsed)
+    return fn;
+  const DeclDefs *defs = Decl_defs(fn);
+  if (defs->last && defs->last->u.function.bodyParsed)
+    return defs->last;
+  return defs->lastValid && defs->lastValid->u.function.bodyParsed ? defs->lastValid : NULL;
+}
+
+/// Convert the arguments of a call to a function whose type has no prototype, as Clang does. If the
+/// function has a definition, with `()` or an identifier list, another number of arguments than
+/// that of its parameters is the warning `too few arguments in call to 'f'` or `too many ...` at
+/// the `)`. If it is the definition that the call sees, with an identifier list, each argument with
+/// a parameter is converted to the parameter's promoted type, as to that of a prototype; else
+/// arguments are `passing arguments to 'f' without a prototype is deprecated in all versions of C
+/// and is not supported in C23` at the `(`. The other arguments get the default argument
+/// promotions.
+///
+/// \param s The state.
+/// \param fn The function the call names (see calleeDecl()), or NULL.
+/// \param direct The function the last warning names, or NULL (`... to a function without a
+///   prototype ...`).
+/// \param chosen Whether the function was chosen from an overload set: then a note after the
+///   diagnostic of an argument says where the parameter is.
+/// \param lparenLoc The `(`.
+/// \param args The arguments, converted in place.
+/// \param count Their number.
+/// \param rparenLoc The `)`.
+/// \return false after an error.
+static bool convertUnprototyped(
+    Sema *s,
+    const Decl *fn,
+    const Decl *direct,
+    bool chosen,
+    SMLoc lparenLoc,
+    Expr **args,
+    unsigned count,
+    SMLoc rparenLoc) {
+  const Decl *def = fn ? parsedDefinition(fn) : NULL;
+  if (def && count != def->u.function.paramCount &&
+      !(count > def->u.function.paramCount && FunctionType_isVariadic(def->type))) {
+    Sema_warning(
+        s,
+        rparenLoc,
+        WARN_CALL_ARGUMENT_COUNT,
+        "too %s arguments in call to '%s'",
+        count > def->u.function.paramCount ? "many" : "few",
+        Decl_name(fn));
+  }
+  bool listed = fn && Decl_hasIdentifierList(fn);
+  // Not for a function sema declared (undeclared, a builtin), nor one declared in a system
+  // header, where the warning is off.
+  bool quiet = direct &&
+      (direct->implicit || Sema_isTableBuiltin(direct) ||
+       SourceMgr_isInSystemHeader(s->sm, direct->nameRange.start));
+  if (count > 0 && !quiet && !listed) {
+    if (direct) {
+      Sema_warning(
+          s,
+          lparenLoc,
+          WARN_DEPRECATED_NON_PROTOTYPE,
+          "passing arguments to '%s' without a prototype is deprecated in all versions of C and "
+          "is not supported in C23",
+          Decl_name(direct));
+    } else {
+      Sema_warning(
+          s,
+          lparenLoc,
+          WARN_DEPRECATED_NON_PROTOTYPE,
+          "passing arguments to a function without a prototype is deprecated in all versions of "
+          "C and is not supported in C23");
+    }
+  }
+  size_t params = listed ? FunctionType_paramCount(fn->type) : 0;
+  for (unsigned i = 0; i < count; ++i) {
+    QualType type = {NULL, 0};
+    if (i < params)
+      type = FunctionType_paramAsWritten(fn->type, i);
+    if (i >= params) {
+      args[i] = promoteArgument(s, args[i]);
+    } else if (!QualType_hasError(type)) {
+      AssignSite site = {ASSIGN_PASSING, args[i]->range.start, NULL, NULL};
+      const Decl *p = chosen ? fn->u.function.params[i] : NULL;
+      if (p) {
+        site.paramLoc = p->nameRange.start;
+        site.paramName = p->ident ? Decl_name(p) : NULL;
+      }
+      args[i] = Sema_checkAssignment(s, TypeTable_passedParam(s->types, type), args[i], &site);
+    }
+    if (!args[i])
+      return false;
+  }
+  return true;
 }
 
 /// Check that a call's return type is complete, or `void` (Clang's CheckCallReturnType()):
@@ -251,7 +351,8 @@ static Expr *checkedCall(
     Sema_reportUnresolvedOverload(s, named, callee->range.start);
     return NULL;
   }
-  if (named->kind == EXPR_OVERLOAD_REF) {
+  bool chosenFromSet = named->kind == EXPR_OVERLOAD_REF;
+  if (chosenFromSet) {
     // Each argument converted, as overload resolution sees it.
     Expr **converted = xmalloc((count ? count : 1) * sizeof(Expr *));
     Decl *chosen = NULL;
@@ -314,34 +415,10 @@ static Expr *checkedCall(
         !convertArguments(s, fnType, noted, args, count))
       return NULL;
   } else {
-    // Not for a function sema declared (undeclared, a builtin), nor one declared in a system
-    // header, where the warning is off.
-    bool quiet = fn &&
-        (fn->implicit || Sema_isTableBuiltin(fn) ||
-         SourceMgr_isInSystemHeader(s->sm, fn->nameRange.start));
-    if (count > 0 && !quiet) {
-      if (fn) {
-        Sema_warning(
-            s,
-            lparenLoc,
-            WARN_DEPRECATED_NON_PROTOTYPE,
-            "passing arguments to '%s' without a prototype is deprecated in all versions of C and "
-            "is not supported in C23",
-            Decl_name(fn));
-      } else {
-        Sema_warning(
-            s,
-            lparenLoc,
-            WARN_DEPRECATED_NON_PROTOTYPE,
-            "passing arguments to a function without a prototype is deprecated in all versions of "
-            "C and is not supported in C23");
-      }
-    }
-    for (unsigned i = 0; i < count; ++i) {
-      args[i] = promoteArgument(s, args[i]);
-      if (!args[i])
-        return NULL;
-    }
+    // Outside of a body a function behind a `&` is not named.
+    const Decl *direct = s->function ? noted : fn;
+    if (!convertUnprototyped(s, noted, direct, chosenFromSet, lparenLoc, args, count, rparen.start))
+      return NULL;
   }
   SMRange range = {callee->range.start, rparen.end};
   Expr *e = Expr_create(s->cur, EXPR_CALL, ret, range, callee->range.start);

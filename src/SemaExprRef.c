@@ -55,6 +55,7 @@ static Decl *declareImplicitFunction(Sema *s, Ident *id, SMRange range) {
   d->storage = SC_EXTERN;
   d->linkage = LINKAGE_EXTERNAL;
   d->implicit = true;
+  d->inBlock = s->function != NULL;
   Scope_declareAround(&s->scopes, d, NS_ORDINARY, SCOPE_BLOCK);
   if (s->function)
     id->linked = d;
@@ -66,7 +67,12 @@ static Decl *declareImplicitFunction(Sema *s, Ident *id, SMRange range) {
 Expr *Sema_makeDeclRef(Sema *s, Decl *d, SMRange range) {
   bool fn = d->kind == DECL_FUNCTION;
   ExprKind kind = fn && Sema_isOverloadSet(d) ? EXPR_OVERLOAD_REF : EXPR_DECL_REF;
-  Expr *e = Expr_create(s->cur, kind, d->type, range, range.start);
+  QualType type = d->type;
+  // What a definition with an identifier list says of its parameters is no part of the type of
+  // the function (C11 6.7.6.3p14, 6.9.1p7), but as in Clang calls look at it: see checkedCall().
+  if (Decl_hasIdentifierList(d))
+    type = TypeTable_function(s->types, FunctionType_returnAsWritten(type), NULL, 0, false, false);
+  Expr *e = Expr_create(s->cur, kind, type, range, range.start);
   e->category = fn ? VALUE_FUNCTION : VALUE_LVALUE;
   e->u.declRef.decl = d;
   return Sema_finishExpr(e);
