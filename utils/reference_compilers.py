@@ -544,14 +544,14 @@ class TextCompiler:
             self.compiler.cmd + base + [self.compiler.no_error_limit(), *options, path])
         return (out,) + errors_of(status, err)
 
-    def compile_assertions(self, asserts):
-        """Compile the assertions, [(line, message)], that are for the compiler, and END_LINE.
-        Return ([the message of each that fails, a declaration that does being one whose type
-        conflicts with the one before it], [the match of each other error], how the
-        compiler failed otherwise, or that it did not get to the end though it reports no other
-        error, or None)."""
+    def compile_assertions(self, asserts, what="assertions"):
+        """Compile the assertions, [(line, message)], that are for the compiler, and END_LINE, to
+        check what, as in compile(). Return ([the message of each that fails, a declaration that
+        does being one whose type conflicts with the one before it], [the match of each other
+        error], how the compiler failed otherwise, or that it did not get to the end though it
+        reports no other error, or None)."""
         mine = [(line, message) for line, message in asserts if self.compiler.gets(message)]
-        _, errors, broken = self.compile("assertions", ASSERT_MARKER,
+        _, errors, broken = self.compile(what, ASSERT_MARKER,
                                          [line for line, _ in mine] + [END_LINE])
         failed, others, ended = [], [], False
         for e in errors:

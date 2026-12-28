@@ -10,12 +10,14 @@
 #   python3 -B utils/sweep-system-headers.py --subc SUBC --native --cc cc \
 #       --glob '**/*.h' --exclude 'c++/**' \
 #       --promised utils/sweep-promised-macos.txt --expected utils/sweep-expected-macos.txt \
-#       --parse --write-rejected utils/sweep-rejected-macos.txt
+#       --parse --differing utils/sweep-differing-macos.txt \
+#       --write-rejected utils/sweep-rejected-macos.txt
 #   python3 -B utils/sweep-system-headers.py --subc SUBC --subc-arg=--target=x86_64-apple-macos \
 #       --native --cc "cc -arch x86_64" --glob '**/*.h' --exclude 'c++/**' \
 #       --promised utils/sweep-promised-macos.txt --expected utils/sweep-expected-macos.txt \
-#       --parse --write-rejected utils/sweep-rejected-macos.txt
-arm64-apple-macos	apple-clang 21.0.0	*	clean=1220 assertions=1270335 bit-fields=6307 disagreements=0 unnameable=0
+#       --parse --differing utils/sweep-differing-macos.txt \
+#       --write-rejected utils/sweep-rejected-macos.txt
+arm64-apple-macos	apple-clang 21.0.0	*	clean=1220 assertions=1270335 bit-fields=6307 disagreements=0 unnameable=0 own-assertions=679654 own-left-out=19
 arm64-apple-macos	apple-clang 21.0.0	EndpointSecurity/ESMessageCore.h	ESMessageCore.h:30:2: error: unknown type name 'es_string_token_t'
 arm64-apple-macos	apple-clang 21.0.0	Spatial/SPAffineTransform3D.h	Structures.h:13:2: error: expected ';' after struct
 arm64-apple-macos	apple-clang 21.0.0	Spatial/SPAffineTransform3DFloat.h	StructuresFloat.h:16:2: error: expected ';' after struct
@@ -198,7 +200,7 @@ arm64-apple-macos	apple-clang 21.0.0	unwind_arm_ehabi.h	unwind_arm_ehabi.h:16:9:
 arm64-apple-macos	apple-clang 21.0.0	unwind_itanium.h	unwind_itanium.h:19:9: error: unknown type name 'uint64_t'
 arm64-apple-macos	apple-clang 21.0.0	xpc/debug.h	debug.h:4:1: error: unknown type name '__BEGIN_DECLS'
 arm64-apple-macos	apple-clang 21.0.0	xpc/endpoint.h	endpoint.h:4:1: error: unknown type name '__BEGIN_DECLS'
-x86_64-apple-macos	apple-clang 21.0.0	*	clean=811 assertions=317707 bit-fields=3747 disagreements=0 unnameable=0
+x86_64-apple-macos	apple-clang 21.0.0	*	clean=811 assertions=317707 bit-fields=3747 disagreements=0 unnameable=0 own-assertions=183312 own-left-out=15
 x86_64-apple-macos	apple-clang 21.0.0	EndpointSecurity/ESMessageCore.h	ESMessageCore.h:30:2: error: unknown type name 'es_string_token_t'
 x86_64-apple-macos	apple-clang 21.0.0	Spatial/SPAffineTransform3D.h	Structures.h:13:2: error: expected ';' after struct
 x86_64-apple-macos	apple-clang 21.0.0	Spatial/SPAffineTransform3DFloat.h	StructuresFloat.h:16:2: error: expected ';' after struct
