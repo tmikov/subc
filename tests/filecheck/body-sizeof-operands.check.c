@@ -69,7 +69,7 @@ void operands(int (*vp)[n], __builtin_va_list ap) {
   (void)sizeof(int[(int)_Generic(i / 0, int: 1)]);
   (void)sizeof(int[i + _Generic(i / 0, int: 1)]);
   (void)sizeof(int[i + _Alignof(int[i / 0])]);
-  (void)sizeof(int[-3][n]);
+  (void)sizeof(int[3][n]);
   (void)sizeof(int[(n, -3)][n]);
 }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-8]]:38: warning: division by zero is undefined{{$}}

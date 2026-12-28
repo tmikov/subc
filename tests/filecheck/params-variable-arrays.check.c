@@ -145,7 +145,8 @@ void p60(int n, int (*a)[*], int (*b)[2][*]); void q60(void) { i = p60; }
 void p61(int n, int a[3][K][n], int (*b)['\2' + 1][n]) { cp = a; cp = b; }
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:61: warning: incompatible pointer types assigning to 'char *' from 'int (*)[K][n]'{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:69: warning: incompatible pointer types assigning to 'char *' from 'int (*)['\x02' + 1][n]'{{$}}
+// A negative one is an error, which Clang does not give for `a`.
 void p62(int n, int (*a)[-1][n], int (*b)[2][4], int (*c)[-1][3]) { a = b; a = c; }
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:59: error: 'c' declared as an array with a negative size{{$}}
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:71: warning: incompatible pointer types assigning to 'int (*)[-1][n]' from 'int (*)[2][4]'{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:26: error: 'a' declared as an array with a negative size{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:59: error: 'c' declared as an array with a negative size{{$}}
 // CHECK-NEXT: {{^}}END{{$}}

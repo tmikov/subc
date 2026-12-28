@@ -103,12 +103,6 @@ static QualType arrayType(Sema *s, Declarator *d, const DeclChunk *c, QualType e
     return TypeTable_declaredArray(tt, elem, ARRAY_BOUND_VARIABLE, 0, size);
   }
   Int128 n = ConstValue_int(&v);
-  if (QualType_isVariableArray(elem)) {
-    // An array of arrays of variable length is one itself (C11 6.7.6.2p4), and Clang does not check
-    // the value of its bound, which stays for the compatibility of the type.
-    Sema_setBoundRuns(s, c->u.array.bound);
-    return TypeTable_declaredArray(tt, elem, ARRAY_BOUND_CONSTANT, n.hi ? UINT64_MAX : n.lo, size);
-  }
   if (TypeTable_isSignedInteger(tt, v.type) && Int128_isNegative(n)) {
     if (d->ident) {
       SourceMgr_reportError(
@@ -126,12 +120,19 @@ static QualType arrayType(Sema *s, Declarator *d, const DeclChunk *c, QualType e
     SourceMgr_reportWarning(
         s->sm, size->range.start, WARN_ZERO_LENGTH_ARRAY, "zero size arrays are an extension");
   }
+  uint64_t bound = n.hi ? UINT64_MAX : n.lo;
+  // An array of arrays of variable length is one itself (C11 6.7.6.2p4). Clang does not check the
+  // value of its bound, but C11 6.7.6.2p1 is about each constant bound. No bound is less than 1, so
+  // that the array has as many elements at least.
+  bool variable = QualType_isVariableArray(elem);
+  QualType least = elem;
+  while (variable && QualType_kind(least) == TY_ARRAY)
+    least = ArrayType_element(least);
   // A bound beyond 64 bits makes an array too large anyway, unless its element has no size. An
   // element that is a record too large to have a size (see QualType_isTooLarge()) makes any array
   // too large; Clang, which wraps the size of such a record modulo 2^64 bits, may accept the
   // array (silently, with the wrapped size): a deviation, as that size is meaningless.
-  QualType t =
-      TypeTable_declaredArray(tt, elem, ARRAY_BOUND_CONSTANT, n.hi ? UINT64_MAX : n.lo, NULL);
+  QualType t = TypeTable_declaredArray(tt, least, ARRAY_BOUND_CONSTANT, bound, NULL);
   if (QualType_isTooLarge(t)) {
     StringBuffer sb;
     StringBuffer_init(&sb);
@@ -141,7 +142,11 @@ static QualType arrayType(Sema *s, Declarator *d, const DeclChunk *c, QualType e
     d->invalid = true;
     return TypeTable_builtin(tt, TY_INT);
   }
-  return t;
+  if (!variable)
+    return t;
+  // The expression stays for the compatibility of the type.
+  Sema_setBoundRuns(s, c->u.array.bound);
+  return TypeTable_declaredArray(tt, elem, ARRAY_BOUND_CONSTANT, bound, size);
 }
 
 /// Check the parameters of type `void` of a function derivation with a prototype (C11

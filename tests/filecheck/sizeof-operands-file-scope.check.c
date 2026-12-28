@@ -39,17 +39,20 @@ int a1[sizeof(int[i / 0])];
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:21: warning: division by zero is undefined{{$}}
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:5: error: variable length array declaration not allowed at file scope{{$}}
 
-// The value of the bound of an array of arrays of variable length is not checked.
+// The value of the bound of an array of arrays of variable length is checked as any other, not by
+// Clang.
 int b1[-3][n];
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:5: error: variable length array declaration not allowed at file scope{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:8: error: 'b1' declared as an array with a negative size{{$}}
 int b2[sizeof(int[-3][n])];
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:5: error: variable length array declaration not allowed at file scope{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:19: error: array size is negative{{$}}
 int b3[0][(int)2.5];
 int b4[-3][(int)2.5];
 // CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:8: error: 'b4' declared as an array with a negative size{{$}}
 struct S2 { int m[-3][n]; };
-// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:17: error: fields must have a constant size: 'variable length array in structure' extension will never be supported{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:19: error: 'm' declared as an array with a negative size{{$}}
 void f(int m[4][-3][n], int o[-3][n]);
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-1]]:17: error: 'm' declared as an array with a negative size{{$}}
+// CHECK-NEXT: {{^}}{{.*}}:[[@LINE-2]]:31: error: 'o' declared as an array with a negative size{{$}}
 
 // A constant bound stays a constant expression when it is built again.
 extern int arr[4];
