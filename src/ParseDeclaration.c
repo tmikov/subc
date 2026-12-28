@@ -125,8 +125,13 @@ static Decl *parseDeclarationAfterDeclarator(Parser *p, const DeclSpec *ds, Decl
     Sema_setInitOwner(p->sema_, owner);
     Sema_leaveContext(p->sema_, around);
     if (!init && !list) {
-      // As Clang: the rest of the initializer, up to the `,` or `;` after it.
-      Parser_skipUntil(p, TOK_COMMA, 0, PARSER_SKIP_STOP_AT_SEMI | PARSER_SKIP_STOP_BEFORE_MATCH);
+      // As Clang: the rest of the initializer, up to the `,` or `;` after it, or the `)` of a
+      // `for`.
+      Parser_skipUntil(
+          p,
+          TOK_COMMA,
+          d->context == DECLARATOR_FOR ? TOK_RPAREN : 0,
+          PARSER_SKIP_STOP_AT_SEMI | PARSER_SKIP_STOP_BEFORE_MATCH);
       Sema_actOnInitializerError(p->sema_, decl);
     }
   } else {
