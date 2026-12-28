@@ -564,11 +564,11 @@ typedef struct Expr {
     } assign;
     /// EXPR_GENERIC.
     struct {
-      /// The controlling expression, not converted; NULL when it is a type name (a Clang
-      /// extension).
+      /// The controlling expression, after its lvalue conversion; not evaluated. NULL when it is a
+      /// type name (a Clang extension).
       struct Expr *control;
-      /// The type matched against the associations: the controlling expression's, after its
-      /// lvalue conversion, or the type name.
+      /// The type matched against the associations: the controlling expression's, or the type
+      /// name.
       QualType controlType;
       /// The associations, in order, in the node's arena.
       GenericAssoc *assocs;

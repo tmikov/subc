@@ -346,10 +346,12 @@ static bool hasConstFields(QualType t) {
 }
 
 /// \param e An expression.
-/// \return whether Clang classifies it as an lvalue: an lvalue, or a subscript (of a pointer to
-///   `void`, whose value Clang's tree makes a prvalue, but its classification an lvalue).
+/// \return whether Clang classifies it as an lvalue: an lvalue, or a subscript or a `*` (of a
+///   pointer to `void`, whose value Clang's tree makes a prvalue, but its classification an
+///   lvalue).
 static bool classifiedLvalue(const Expr *e) {
-  return e->category == VALUE_LVALUE || Expr_ignoreParens(e)->kind == EXPR_SUBSCRIPT;
+  return e->category == VALUE_LVALUE || Expr_ignoreParens(e)->kind == EXPR_SUBSCRIPT ||
+      Sema_isVoidDereference(e);
 }
 
 bool Sema_checkModifiableLvalue(Sema *s, const Expr *e, SMLoc opLoc) {

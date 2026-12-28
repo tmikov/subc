@@ -100,12 +100,18 @@ typedef enum BuiltinId {
   /// `int __builtin_fpclassify(int, int, int, int, int, ...)`: the argument the class of the
   /// floating value (the sixth) selects, NaN, infinite, normal, subnormal or zero.
   BUILTIN_FPCLASSIFY,
+  /// `int __builtin_isfpclass(...)`, `__builtin_issignaling`, `__builtin_issubnormal`,
+  /// `__builtin_iszero`, `__builtin_signbit`: the other questions about a floating value; not
+  /// folded.
+  BUILTIN_FP_TEST,
   /// `int __builtin_strcmp(const char *, const char *)`.
   BUILTIN_STRCMP,
   /// `int __builtin_strncmp(const char *, const char *, size_t)`.
   BUILTIN_STRNCMP,
   /// `int __builtin_memcmp(const void *, const void *, size_t)`.
   BUILTIN_MEMCMP,
+  /// `void __builtin_va_start(va_list, ...)`, `__builtin_stdarg_start`.
+  BUILTIN_VA_START,
   /// The number of ids.
   BUILTIN_COUNT,
 } BuiltinId;
@@ -303,6 +309,22 @@ bool Sema_checkCustomBuiltinCall(
 /// \param id A builtin whose arguments are checked apart (see Sema_checkCustomBuiltinCall()).
 /// \return whether it is one.
 bool Sema_isCustomBuiltin(BuiltinId id);
+
+/// What a call does with an argument its function has no parameter for.
+typedef enum VariadicPassing {
+  /// The default argument promotions (C11 6.5.2.2p6).
+  PASS_PROMOTED,
+  /// The default conversions alone, no promotion: a `float` stays one.
+  PASS_CONVERTED,
+  /// Nothing: an lvalue stays one.
+  PASS_AS_WRITTEN,
+} VariadicPassing;
+
+/// \param fn The function a call names, or NULL.
+/// \return what a call to it does with the arguments that have no parameter, as in Clang: the
+///   builtins that classify a floating value take the value itself, and `__builtin_va_start` its
+///   last parameter, not the value of that; any other function has them promoted.
+VariadicPassing Sema_variadicPassing(const Decl *fn);
 
 /// Fold a call to a builtin function: `__builtin_constant_p` from its operand's folding (\p
 /// operandFolds), `__builtin_classify_type` from its operand's type, `__builtin_strlen` of a

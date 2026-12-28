@@ -53,6 +53,7 @@ extern int test_decl_main(void);
 extern int test_scope_main(void);
 extern int test_sema_types_main(void);
 extern int test_sema_decl_main(void);
+extern int test_sema_expr_convert_main(void);
 extern int test_parse_decl_main(void);
 extern int test_attr_main(void);
 extern int test_parse_expr_main(void);
@@ -157,6 +158,7 @@ static Test tests[] = {
     {"scope", test_scope_main},
     {"sema_types", test_sema_types_main},
     {"sema_decl", test_sema_decl_main},
+    {"sema_expr_convert", test_sema_expr_convert_main},
     {"parse_decl", test_parse_decl_main},
     {"attr", test_attr_main},
     {"parse_expr", test_parse_expr_main},

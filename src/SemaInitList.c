@@ -197,8 +197,15 @@ Init *InitChecker_wrap(InitChecker *c, QualType type, Init *value) {
   return atomic;
 }
 
+/// \param t The type of an object or a subobject, not an atomic one.
+/// \return the type of the list that initializes it, a value: unqualified, but an array type as it
+///   is, whose elements have the qualifiers.
+static QualType listType(QualType t) {
+  return QualType_kind(t) == TY_ARRAY ? t : QualType_unqualified(t);
+}
+
 Init *InitChecker_newList(InitChecker *c, QualType type, SMRange range, bool keepHoles) {
-  Init *list = Init_create(c->s->cur, INIT_LIST, type, range);
+  Init *list = Init_create(c->s->cur, INIT_LIST, listType(type), range);
   list->keepHoles = keepHoles;
   TypeKind k = QualType_kind(type);
   if (k == TY_STRUCT || k == TY_UNION)
@@ -214,7 +221,7 @@ Init *InitChecker_startUpdate(
     SMRange range,
     bool elided) {
   Init *existing = Init_slot(sl, si), *base = Init_valueNode(existing);
-  QualType valueType = Sema_initializedType(type);
+  QualType valueType = listType(Sema_initializedType(type));
   Init *update = Init_create(c->s->cur, INIT_UPDATE, valueType, existing->range);
   Init *updater = InitChecker_newList(c, valueType, range, true);
   update->u.update.base = Init_retain(base);
@@ -290,7 +297,7 @@ static void checkExplicitList(
   size_t index = 0;
   uint64_t si = 0;
   checkListElementTypes(c, ent, il, type, true, &index, sl, &si, topLevel);
-  sl->type = *type;
+  sl->type = listType(*type);
   if (c->hadError)
     return;
   TypeKind k = QualType_kind(*type);
@@ -378,6 +385,7 @@ static void checkImplicitList(
     }
     Init *node = Init_slot(sl, *si), *value = Init_valueNode(node);
     node->range = value->range = sub->range;
+    // As in Clang, a list without braces of its own keeps the qualifiers of the subobject.
     sub->type = value->type = t;
     InitChecker_dropBase(c, sl, *si);
   }

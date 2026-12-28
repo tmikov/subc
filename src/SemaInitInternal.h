@@ -433,7 +433,7 @@ void InitChecker_dropBase(InitChecker *c, Init *parent, uint64_t slot);
 
 /// \param c The checker.
 /// \param type The type of a subobject.
-/// \param value A list or an update of its Sema_initializedType().
+/// \param value A list or an update of its Sema_initializedType(), qualified or not.
 /// \return the node of the subobject: a new INIT_ATOMIC over \p value for an atomic type, else
 ///   \p value.
 Init *InitChecker_wrap(InitChecker *c, QualType type, Init *value);
@@ -442,7 +442,8 @@ Init *InitChecker_wrap(InitChecker *c, QualType type, Init *value);
 /// \param type The type of the subobject, not an atomic type.
 /// \param range Where the list is written.
 /// \param keepHoles Whether its holes keep the value of an update.
-/// \return a new structured list for a subobject of type \p type.
+/// \return a new structured list for a subobject of type \p type, of that type unqualified, but
+///   for an array type.
 Init *InitChecker_newList(InitChecker *c, QualType type, SMRange range, bool keepHoles);
 
 /// Diagnose that \p old, or part of it, is overridden by an initializer starting at \p loc

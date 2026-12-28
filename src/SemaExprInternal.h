@@ -17,7 +17,8 @@
 
 /// Convert \p e to \p to with an implicit conversion node of kind \p kind (Clang's
 /// ImpCastExprToType()): none if \p e has that type already, typedefs aside, and the
-/// conversion is not one of the kinds that change the value category or decay.
+/// conversion is not one of the kinds that change the value category or decay. If \p e is an
+/// implicit conversion of the same kind, the new one takes its place.
 ///
 /// \param s The state.
 /// \param e An expression (must not be NULL).
@@ -848,11 +849,17 @@ const Expr *Sema_overloadPlaceholder(const Expr *e);
 /// \return the node, or NULL after an error.
 Expr *Sema_actOnAddressOf(Sema *s, SMLoc opLoc, Expr *operand);
 
-/// Unary `*` (C11 6.5.3.2): of a pointer, converted; an lvalue of the type pointed to, or a
-/// function designator. Another operand is `indirection requires pointer operand ('T'
-/// invalid)` (SemaExprRef.c). A pointer to `void` is Clang's extension warning `ISO C does not
-/// allow indirection on operand of type 'T'`, except in an unevaluated operand and as the
-/// operand of `&`.
+/// \param e An expression (must not be NULL).
+/// \return whether it is the unary `*` of a pointer to unqualified `void`, in parentheses, after
+///   `__extension__` or selected by a `_Generic` too. Clang's tree makes it a prvalue, but the
+///   checks of an assignment and of `&` still take it for an lvalue (SemaExprRef.c).
+bool Sema_isVoidDereference(const Expr *e);
+
+/// Unary `*` (C11 6.5.3.2): of a pointer, converted; an lvalue of the type pointed to (a value if
+/// that is unqualified `void`, see Sema_isVoidDereference()), or a function designator. Another
+/// operand is `indirection requires pointer operand ('T' invalid)` (SemaExprRef.c). A pointer to
+/// `void` is Clang's extension warning `ISO C does not allow indirection on operand of type 'T'`,
+/// except in an unevaluated operand and as the operand of `&`.
 ///
 /// \param s The state.
 /// \param opLoc The `*`.

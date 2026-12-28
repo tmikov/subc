@@ -391,62 +391,62 @@ const Q tree6[3] = AS(Q[3]) {[0 ... 2] = (Q){{1, 2, 3, 4}, 5}, [0 ... 1] = 9, 8}
 // CHECK-NEXT: {{^}}SAME{{$}}
 // CHECK-NEXT: {{^}}var FIRST 'int'{{$}}
 // CHECK-NEXT: {{^}}var designator1 'const Q' (aka 'const struct Q'){{$}}
-// CHECK-NEXT: {{^}}  init-list 'const Q' (aka 'const struct Q'){{$}}
+// CHECK-NEXT: {{^}}  init-list 'Q' (aka 'struct Q'){{$}}
 // CHECK-NEXT: {{^}}    .s update{{$}}
 // CHECK-NEXT: {{^}}      init (S){1, 2, 3, 4}{{$}}
 // CHECK-NEXT: {{^}}      init-list 'S' (aka 'struct S'){{$}}
 // CHECK-NEXT: {{^}}        .a init 9{{$}}
 // CHECK-NEXT: {{^}}var designator2 'const R' (aka 'const struct R'){{$}}
-// CHECK-NEXT: {{^}}  init-list 'const R' (aka 'const struct R'){{$}}
+// CHECK-NEXT: {{^}}  init-list 'R' (aka 'struct R'){{$}}
 // CHECK-NEXT: {{^}}    .q update{{$}}
 // CHECK-NEXT: {{^}}      init (Q){{[{][{]}}1, 2, 3, 4}, 5}{{$}}
 // CHECK-NEXT: {{^}}      init-list 'Q' (aka 'struct Q'){{$}}
 // CHECK-NEXT: {{^}}        .s init-list 'S' (aka 'struct S'){{$}}
 // CHECK-NEXT: {{^}}          .a init 9{{$}}
 // CHECK-NEXT: {{^}}var designator3 'const struct A'{{$}}
-// CHECK-NEXT: {{^}}  init-list 'const struct A'{{$}}
+// CHECK-NEXT: {{^}}  init-list 'struct A'{{$}}
 // CHECK-NEXT: {{^}}    .w update{{$}}
 // CHECK-NEXT: {{^}}      init (W){{[{][{]}}1, 2, 3}}{{$}}
 // CHECK-NEXT: {{^}}      init-list 'W' (aka 'struct W'){{$}}
 // CHECK-NEXT: {{^}}        .v init-list 'char[3]'{{$}}
 // CHECK-NEXT: {{^}}          [0] init 9{{$}}
 // CHECK-NEXT: {{^}}var designator4 'const T' (aka 'const struct T'){{$}}
-// CHECK-NEXT: {{^}}  init-list 'const T' (aka 'const struct T'){{$}}
+// CHECK-NEXT: {{^}}  init-list 'T' (aka 'struct T'){{$}}
 // CHECK-NEXT: {{^}}    .t update{{$}}
 // CHECK-NEXT: {{^}}      string "abc" length=4{{$}}
 // CHECK-NEXT: {{^}}      init-list 'char[4]'{{$}}
 // CHECK-NEXT: {{^}}        [1] init 'x'{{$}}
 // CHECK-NEXT: {{^}}var designator5 'const struct X'{{$}}
-// CHECK-NEXT: {{^}}  init-list 'const struct X'{{$}}
+// CHECK-NEXT: {{^}}  init-list 'struct X'{{$}}
 // CHECK-NEXT: {{^}}    .u update{{$}}
 // CHECK-NEXT: {{^}}      init (U){.s = {1, 2, 3, 4}}{{$}}
 // CHECK-NEXT: {{^}}      init-list 'U' (aka 'union U'){{$}}
 // CHECK-NEXT: {{^}}        .s init-list 'S' (aka 'struct S'){{$}}
 // CHECK-NEXT: {{^}}          .a init 9{{$}}
 // CHECK-NEXT: {{^}}var designator6 'const struct X'{{$}}
-// CHECK-NEXT: {{^}}  init-list 'const struct X'{{$}}
+// CHECK-NEXT: {{^}}  init-list 'struct X'{{$}}
 // CHECK-NEXT: {{^}}    .u init-list 'U' (aka 'union U'){{$}}
 // CHECK-NEXT: {{^}}      .i init 9{{$}}
 // CHECK-NEXT: {{^}}var designator7 'const struct X'{{$}}
-// CHECK-NEXT: {{^}}  init-list 'const struct X'{{$}}
+// CHECK-NEXT: {{^}}  init-list 'struct X'{{$}}
 // CHECK-NEXT: {{^}}    .u init-list 'U' (aka 'union U'){{$}}
 // CHECK-NEXT: {{^}}      .s init-list 'S' (aka 'struct S'){{$}}
 // CHECK-NEXT: {{^}}        .a init 9{{$}}
 // CHECK-NEXT: {{^}}var designator8 'const struct X2'{{$}}
-// CHECK-NEXT: {{^}}  init-list 'const struct X2'{{$}}
+// CHECK-NEXT: {{^}}  init-list 'struct X2'{{$}}
 // CHECK-NEXT: {{^}}    .p update{{$}}
 // CHECK-NEXT: {{^}}      init (P){{[{][{]}}.i = 67305985}, 5}{{$}}
 // CHECK-NEXT: {{^}}      init-list 'P' (aka 'struct P'){{$}}
 // CHECK-NEXT: {{^}}        .v init-list 'V' (aka 'union V') from zero{{$}}
 // CHECK-NEXT: {{^}}          .c init 9{{$}}
 // CHECK-NEXT: {{^}}var tree1 'const Q' (aka 'const struct Q'){{$}}
-// CHECK-NEXT: {{^}}  init-list 'const Q' (aka 'const struct Q'){{$}}
+// CHECK-NEXT: {{^}}  init-list 'Q' (aka 'struct Q'){{$}}
 // CHECK-NEXT: {{^}}    .s update elided{{$}}
 // CHECK-NEXT: {{^}}      init (S){1, 2, 3, 4}{{$}}
 // CHECK-NEXT: {{^}}      init-list 'S' (aka 'struct S'){{$}}
 // CHECK-NEXT: {{^}}        .a init 9{{$}}
 // CHECK-NEXT: {{^}}var tree2 'const Q' (aka 'const struct Q'){{$}}
-// CHECK-NEXT: {{^}}  init-list 'const Q' (aka 'const struct Q'){{$}}
+// CHECK-NEXT: {{^}}  init-list 'Q' (aka 'struct Q'){{$}}
 // CHECK-NEXT: {{^}}    .s update elided{{$}}
 // CHECK-NEXT: {{^}}      update{{$}}
 // CHECK-NEXT: {{^}}        init (S){1, 2, 3, 4}{{$}}
@@ -455,18 +455,18 @@ const Q tree6[3] = AS(Q[3]) {[0 ... 2] = (Q){{1, 2, 3, 4}, 5}, [0 ... 1] = 9, 8}
 // CHECK-NEXT: {{^}}      init-list 'S' (aka 'struct S'){{$}}
 // CHECK-NEXT: {{^}}        .a init 9{{$}}
 // CHECK-NEXT: {{^}}var tree3 'const T' (aka 'const struct T'){{$}}
-// CHECK-NEXT: {{^}}  init-list 'const T' (aka 'const struct T'){{$}}
+// CHECK-NEXT: {{^}}  init-list 'T' (aka 'struct T'){{$}}
 // CHECK-NEXT: {{^}}    .t update elided{{$}}
 // CHECK-NEXT: {{^}}      string "abc" length=4{{$}}
 // CHECK-NEXT: {{^}}      init-list 'char[4]'{{$}}
 // CHECK-NEXT: {{^}}        [0] init 'x'{{$}}
 // CHECK-NEXT: {{^}}var tree4 'const struct X'{{$}}
-// CHECK-NEXT: {{^}}  init-list 'const struct X'{{$}}
+// CHECK-NEXT: {{^}}  init-list 'struct X'{{$}}
 // CHECK-NEXT: {{^}}    .u init-list 'U' (aka 'union U'){{$}}
 // CHECK-NEXT: {{^}}      .s init-list 'S' (aka 'struct S'){{$}}
 // CHECK-NEXT: {{^}}        .a init 9{{$}}
 // CHECK-NEXT: {{^}}var tree5 'const struct X'{{$}}
-// CHECK-NEXT: {{^}}  init-list 'const struct X'{{$}}
+// CHECK-NEXT: {{^}}  init-list 'struct X'{{$}}
 // CHECK-NEXT: {{^}}    .u update elided{{$}}
 // CHECK-NEXT: {{^}}      init-list 'U' (aka 'union U'){{$}}
 // CHECK-NEXT: {{^}}        .s init-list 'S' (aka 'struct S'){{$}}

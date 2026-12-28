@@ -449,7 +449,8 @@ typedef struct Decl {
     } tag;
     /// DECL_STATIC_ASSERT.
     struct {
-      /// The condition, in the compilation's arena.
+      /// The condition, converted to `_Bool` (but one that is not checked), in the compilation's
+      /// arena.
       struct Expr *cond;
     } staticAssert;
     /// DECL_LABEL. Its name is where it is defined, or the first `goto` to it before that; its

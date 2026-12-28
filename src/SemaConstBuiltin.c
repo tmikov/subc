@@ -255,27 +255,12 @@ unsigned SemaConst_builtinChildCount(const Expr *call, BuiltinId id) {
   return call->u.call.argCount == n ? n : 0;
 }
 
-/// \param arg An argument of a call.
-/// \return \p arg without the promotion of a `float` to `double` that a variadic builtin's
-///   argument gets: the value as written, which the classifications look at.
-static const Expr *unpromoted(const Expr *arg) {
-  if (arg->kind == EXPR_IMPLICIT_CAST && arg->u.cast.castKind == CAST_FLOATING)
-    return arg->u.cast.operand;
-  return arg;
-}
-
 const Expr *SemaConst_builtinChild(const Expr *call, BuiltinId id, unsigned i) {
   Expr *const *args = call->u.call.args;
   switch (id) {
-  case BUILTIN_ISNAN:
-  case BUILTIN_ISINF:
-  case BUILTIN_ISFINITE:
-  case BUILTIN_ISNORMAL:
-  case BUILTIN_ISINF_SIGN:
-    return unpromoted(args[0]);
   case BUILTIN_FPCLASSIFY:
     // The value classified first, then the five results.
-    return i == 0 ? unpromoted(args[5]) : args[i - 1];
+    return i == 0 ? args[5] : args[i - 1];
   default:
     return args[i];
   }
