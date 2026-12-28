@@ -38,6 +38,7 @@ void SourceMgr_init(SourceMgr *sm) {
   assert(sm != NULL && "sm cannot be NULL");
 
   SourceBufferVector_init(&sm->buffers_);
+  StringBuffer_init(&sm->rendered_);
   RBTree_init(&sm->buffersTree_, sizeof(SourceBuffer *), compareBufferToBuffer, NULL);
 
   // Initialize all warnings to default state
@@ -88,6 +89,7 @@ void SourceMgr_done(SourceMgr *sm) {
   }
 
   SourceBufferVector_done(&sm->buffers_);
+  StringBuffer_done(&sm->rendered_);
   RBTree_done(&sm->buffersTree_);
 }
 
@@ -472,17 +474,18 @@ static void ExpandedLine_done(ExpandedLine *el) {
   StringBuffer_done(&el->text);
 }
 
-/// Print the columns [\p from, \p to) of an expanded line, or as many of them as it has.
+/// Append the columns [\p from, \p to) of an expanded line, or as many of them as it has.
 ///
-/// \param stream The output stream
+/// \param out The text to append to
 /// \param el The expanded line
 /// \param from The first column
 /// \param to The column after the last one
-static void printColumns(FILE *stream, const ExpandedLine *el, size_t from, size_t to) {
+static void appendColumns(StringBuffer *out, const ExpandedLine *el, size_t from, size_t to) {
   if (to > el->columns)
     to = el->columns;
   if (from < to)
-    fwrite(el->text.data + el->colStart[from], 1, el->colStart[to] - el->colStart[from], stream);
+    StringBuffer_appendSequence(
+        out, el->text.data + el->colStart[from], el->text.data + el->colStart[to]);
 }
 
 /// Append the marker line of a source line to an empty StringBuffer: '~' under the part of
@@ -521,18 +524,18 @@ static void buildMarker(
   }
 }
 
-/// Print the characters [\p from, \p to) of a marker line (one character per column), or as
+/// Append the characters [\p from, \p to) of a marker line (one character per column), or as
 /// many of them as it has.
 ///
-/// \param stream The output stream
+/// \param out The text to append to
 /// \param marker The marker line
 /// \param from The first column
 /// \param to The column after the last one
-static void printMarker(FILE *stream, const StringBuffer *marker, size_t from, size_t to) {
+static void appendMarker(StringBuffer *out, const StringBuffer *marker, size_t from, size_t to) {
   if (to > marker->length)
     to = marker->length;
   if (from < to)
-    fwrite(marker->data + from, 1, to - from, stream);
+    StringBuffer_appendSequence(out, marker->data + from, marker->data + to);
 }
 
 /// The longest source line, in bytes without its newline, shown under a diagnostic; a longer one
@@ -545,7 +548,7 @@ static void printMarker(FILE *stream, const StringBuffer *marker, size_t from, s
 /// column of text between two ellipses.
 #define MIN_TRUNCATION_WIDTH (2 * ELLIPSIS_WIDTH + 1)
 
-/// Print a source line and, if enabled, its marker line. If the stream is a terminal whose width
+/// Render a source line and, if enabled, its marker line. If the stream is a terminal whose width
 /// is known (Terminal_getSize() succeeds), at least MIN_TRUNCATION_WIDTH columns, and the lines
 /// are wider than it, they are cut to a window around the caret, marked with "...", that fits
 /// the terminal.
@@ -556,8 +559,8 @@ static void printMarker(FILE *stream, const StringBuffer *marker, size_t from, s
 /// \param loc The caret location: in \p line or just past its end
 /// \param range The range to highlight, in the same buffer as \p line, or {NULL, NULL}
 static void
-printSourceLine(SourceMgr *sm, bool useColor, StringRef line, SMLoc loc, SMRange range) {
-  FILE *stream = sm->diagnosticStream_;
+renderSourceLine(SourceMgr *sm, bool useColor, StringRef line, SMLoc loc, SMRange range) {
+  StringBuffer *out = &sm->rendered_;
   unsigned int tabWidth = sm->diagnosticOptions_.tabWidth;
   assert(tabWidth >= 1 && "tabWidth must be at least 1");
 
@@ -574,7 +577,7 @@ printSourceLine(SourceMgr *sm, bool useColor, StringRef line, SMLoc loc, SMRange
   size_t windowEnd = total;
   // Truncate only to the known width of a terminal, not to the default width.
   TerminalSize termSize;
-  bool knownWidth = Terminal_getSize(stream, &termSize);
+  bool knownWidth = Terminal_getSize(sm->diagnosticStream_, &termSize);
   size_t termWidth = (size_t)termSize.columns;
   if (knownWidth && termWidth >= MIN_TRUNCATION_WIDTH && total > termWidth) {
     // Leave room for an ellipsis on both sides and center the window on the caret.
@@ -586,21 +589,21 @@ printSourceLine(SourceMgr *sm, bool useColor, StringRef line, SMLoc loc, SMRange
   }
 
   if (windowStart != 0)
-    fputs("...", stream);
-  printColumns(stream, &text, windowStart, windowEnd);
+    StringBuffer_append(out, "...");
+  appendColumns(out, &text, windowStart, windowEnd);
   if (windowEnd < text.columns)
-    fputs("...", stream);
-  fputc('\n', stream);
+    StringBuffer_append(out, "...");
+  StringBuffer_pushBack(out, '\n');
 
   if (sm->diagnosticOptions_.showCarets) {
     if (windowStart != 0)
-      fputs("   ", stream);
+      StringBuffer_append(out, "   ");
     if (useColor)
-      Terminal_setGreen(stream);
-    printMarker(stream, &marker, windowStart, windowEnd);
+      Terminal_setGreen(out);
+    appendMarker(out, &marker, windowStart, windowEnd);
     if (useColor)
-      Terminal_setNormal(stream);
-    fputc('\n', stream);
+      Terminal_setNormal(out);
+    StringBuffer_pushBack(out, '\n');
   }
 
   StringBuffer_done(&marker);
@@ -641,16 +644,16 @@ static StringRef skipByteOrderMark(const SourceBuffer *buffer, StringRef line) {
   return StringRef_fromData(line.data + 3, line.length - 3);
 }
 
-/// Render a diagnostic and its secondary locations to the diagnostic stream.
+/// Render a diagnostic and its secondary locations into \c rendered_.
 ///
 /// \param sm The SourceMgr
 /// \param info The diagnostic
-static void printDefaultDiagnostic(SourceMgr *sm, const DiagnosticInfo *info) {
-  FILE *stream = sm->diagnosticStream_;
+static void renderDiagnostic(SourceMgr *sm, const DiagnosticInfo *info) {
+  StringBuffer *out = &sm->rendered_;
   const DiagnosticOptions *opts = &sm->diagnosticOptions_;
-  // The Terminal functions write escape sequences unconditionally: this is the one place that
+  // The Terminal functions append escape sequences unconditionally: this is the one place that
   // decides whether to use them.
-  bool useColor = opts->showColors && Terminal_isTerminal(stream);
+  bool useColor = opts->showColors && Terminal_isTerminal(sm->diagnosticStream_);
 
   // Find the line of the location. A location past the end of the line (on its newline, a CR
   // before it, or the end of the buffer) is shown just past the last character.
@@ -669,44 +672,45 @@ static void printDefaultDiagnostic(SourceMgr *sm, const DiagnosticInfo *info) {
 
   // Bold for the entire diagnostic line.
   if (useColor)
-    Terminal_setBold(stream);
+    Terminal_setBold(out);
 
   if (buffer != NULL) {
-    fprintf(stream, "%s:", lineInfo.logicalFileName ? lineInfo.logicalFileName->data : "<unknown>");
+    StringBuffer_appendSprintf(
+        out, "%s:", lineInfo.logicalFileName ? lineInfo.logicalFileName->data : "<unknown>");
     if (opts->showLineNumbers) {
       size_t column = (size_t)(loc - lineInfo.lineContents.data) + 1;
-      fprintf(stream, "%zu:%zu:", lineInfo.logicalLineNo, column);
+      StringBuffer_appendSprintf(out, "%zu:%zu:", lineInfo.logicalLineNo, column);
     }
-    fputc(' ', stream);
+    StringBuffer_pushBack(out, ' ');
   } else if (info->kind != DIAG_KIND_NOTE && !info->noLocationPrefix) {
     // A note without a location (such as "(skipping N macro expansions)") has no prefix, nor
     // has a diagnostic about no place at all.
-    fputs("<unknown>: ", stream);
+    StringBuffer_append(out, "<unknown>: ");
   }
 
   if (useColor) {
     switch (info->kind) {
     case DIAG_KIND_ERROR:
     case DIAG_KIND_FATAL:
-      Terminal_setRed(stream);
+      Terminal_setRed(out);
       break;
     case DIAG_KIND_WARNING:
-      Terminal_setGreen(stream);
+      Terminal_setGreen(out);
       break;
     case DIAG_KIND_NOTE:
       break;
     }
   }
-  fprintf(stream, "%s: ", getDiagnosticKindName(info->kind));
+  StringBuffer_appendSprintf(out, "%s: ", getDiagnosticKindName(info->kind));
   // Reset the color but keep bold for the message.
   if (useColor) {
-    Terminal_setNormal(stream);
-    Terminal_setBold(stream);
+    Terminal_setNormal(out);
+    Terminal_setBold(out);
   }
-  fputs(info->message, stream);
+  StringBuffer_append(out, info->message);
   if (useColor)
-    Terminal_setNormal(stream);
-  fputc('\n', stream);
+    Terminal_setNormal(out);
+  StringBuffer_pushBack(out, '\n');
 
   // As in Clang, a line that starts at the end of its buffer (the only line of an empty file) is
   // not shown, nor is a line longer than MAX_SOURCE_LINE_SHOWN.
@@ -720,37 +724,37 @@ static void printDefaultDiagnostic(SourceMgr *sm, const DiagnosticInfo *info) {
       range = (SMRange){NULL, NULL};
     // A location inside a mark that is left out is shown at the start of the line.
     StringRef shown = skipByteOrderMark(buffer, lineInfo.lineContents);
-    printSourceLine(sm, useColor, shown, loc > shown.data ? loc : shown.data, range);
+    renderSourceLine(sm, useColor, shown, loc > shown.data ? loc : shown.data, range);
   }
 
   for (unsigned int i = 0; i < info->secondaryCount; ++i) {
     const SecondaryLoc *sec = &info->secondaryLocs[i];
-    printDefaultDiagnostic(
+    renderDiagnostic(
         sm,
         &(DiagnosticInfo){.kind = DIAG_KIND_NOTE, .message = sec->message, .primaryLoc = sec->loc});
   }
 }
 
-/// Print one "In file included from" line for each file that includes the one containing
+/// Render one "In file included from" line for each file that includes the one containing
 /// \p includeLoc, then for \p includeLoc itself: outermost first.
 ///
 /// \param sm The SourceMgr
 /// \param includeLoc An include location (must not be NULL)
-static void printIncludeChain(SourceMgr *sm, SMLoc includeLoc) {
+static void renderIncludeChain(SourceMgr *sm, SMLoc includeLoc) {
   SMLoc outer = SourceMgr_getIncludeLoc(sm, includeLoc);
   if (outer != NULL)
-    printIncludeChain(sm, outer);
+    renderIncludeChain(sm, outer);
 
-  FILE *stream = sm->diagnosticStream_;
+  StringBuffer *out = &sm->rendered_;
   SourceBufferLineInfo lineInfo;
   SourceMgr_getLineInfo(sm, includeLoc, &lineInfo);
-  fprintf(
-      stream,
+  StringBuffer_appendSprintf(
+      out,
       "In file included from %s:",
       lineInfo.logicalFileName ? lineInfo.logicalFileName->data : "<unknown>");
   if (sm->diagnosticOptions_.showLineNumbers)
-    fprintf(stream, "%zu:", lineInfo.logicalLineNo);
-  fputc('\n', stream);
+    StringBuffer_appendSprintf(out, "%zu:", lineInfo.logicalLineNo);
+  StringBuffer_pushBack(out, '\n');
 }
 
 void SourceMgr_deliver(SourceMgr *sm, const DiagnosticInfo *info) {
@@ -766,10 +770,10 @@ void SourceMgr_deliver(SourceMgr *sm, const DiagnosticInfo *info) {
     if (includeLoc != sm->lastIncludeLoc_) {
       sm->lastIncludeLoc_ = includeLoc;
       if (includeLoc != NULL)
-        printIncludeChain(sm, includeLoc);
+        renderIncludeChain(sm, includeLoc);
     }
   }
-  printDefaultDiagnostic(sm, info);
+  renderDiagnostic(sm, info);
 }
 
 /// Increment a diagnostic counter, stopping at UINT_MAX so that it never wraps to 0.
@@ -779,8 +783,12 @@ static void incrementCount(unsigned int *counter) {
     ++*counter;
 }
 
-void SourceMgr_reportDiagnostic(SourceMgr *sm, const DiagnosticInfo *info) {
-  assert(sm != NULL && "sm cannot be NULL");
+/// Report a diagnostic (see SourceMgr_reportDiagnostic()); what is rendered is left in
+/// \c rendered_.
+///
+/// \param sm The SourceMgr
+/// \param info The diagnostic
+static void reportUnwritten(SourceMgr *sm, const DiagnosticInfo *info) {
   assert(info != NULL && "info cannot be NULL");
   assert(info->message != NULL && "message cannot be NULL");
   assert(info->warningId < WARN_COUNT && "invalid warning ID");
@@ -869,8 +877,18 @@ void SourceMgr_reportDiagnostic(SourceMgr *sm, const DiagnosticInfo *info) {
 
   ++sm->reportingNotes_;
   for (unsigned int i = 0; i < info->noteCount; ++i)
-    SourceMgr_reportDiagnostic(sm, info->notes[i]);
+    reportUnwritten(sm, info->notes[i]);
   --sm->reportingNotes_;
+}
+
+void SourceMgr_reportDiagnostic(SourceMgr *sm, const DiagnosticInfo *info) {
+  assert(sm != NULL && "sm cannot be NULL");
+  reportUnwritten(sm, info);
+  // At once, as the stream may have no buffer (stderr).
+  if (sm->rendered_.length != 0) {
+    fwrite(sm->rendered_.data, 1, sm->rendered_.length, sm->diagnosticStream_);
+    StringBuffer_clear(&sm->rendered_);
+  }
 }
 
 /// Format a message and report it as a diagnostic: the common part of the printf-style

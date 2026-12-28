@@ -21,6 +21,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/ioctl.h>
+#include <sys/socket.h>
 #include <termios.h>
 #include <unistd.h>
 
@@ -805,6 +806,72 @@ static void testIncludeChain(void) {
   Fixture_done(&f);
 }
 
+/// Check that the next write() to the other end of a pair of datagram sockets wrote \p expected, or
+/// that there was none if it is empty.
+static void expectWrite(int fd, const char *expected, const char *message) {
+  char actual[1024];
+  ssize_t n = recv(fd, actual, sizeof(actual) - 1, MSG_DONTWAIT);
+  actual[n > 0 ? n : 0] = '\0';
+  if (strcmp(actual, expected) != 0)
+    printf("Expected:\n[%s]\nActual:\n[%s]\n", expected, actual);
+  TEST_ASSERT(strcmp(actual, expected) == 0, message);
+}
+
+/// A diagnostic is written at once, with its include chain, source line and notes, also to a
+/// stream without a buffer, as stderr is; and before the reporting function returns.
+static void testOneWritePerDiagnostic(void) {
+  int fds[2];
+  TEST_ASSERT(socketpair(AF_UNIX, SOCK_DGRAM, 0, fds) == 0, "Failed to create the sockets");
+  FILE *stream = fdopen(fds[1], "w");
+  TEST_ASSERT(stream != NULL, "Failed to open the socket as a stream");
+  setvbuf(stream, NULL, _IONBF, 0);
+  RenderFixture f;
+  initChain(&f, kChainA);
+  SourceMgr_setDiagnosticStream(&f.sm, stream);
+  DiagnosticOptions opts = *SourceMgr_getDiagnosticOptions(&f.sm);
+  opts.showSourceLine = opts.showCarets = true;
+  opts.maxDiagnostics = 2;
+  SourceMgr_setDiagnosticOptions(&f.sm, &opts);
+
+  DiagnosticInfo second = {.kind = DIAG_KIND_NOTE, .message = "n2", .primaryLoc = kChainB + 4};
+  DiagnosticInfo first = {.kind = DIAG_KIND_NOTE, .message = "n1"};
+  DiagnosticInfo_addNote(&first, &second);
+  DiagnosticInfo info = {
+      .kind = DIAG_KIND_ERROR,
+      .message = "e",
+      .primaryLoc = kChainC + 4,
+      .primaryRange = {kChainC, kChainC + 5}};
+  DiagnosticInfo_addSecondaryLoc(&info, kChainA + 19, "s");
+  DiagnosticInfo_addNote(&info, &first);
+
+  SourceMgr_reportDiagnostic(&f.sm, &info);
+  expectWrite(
+      fds[0],
+      "In file included from a.c:1:\n"
+      "In file included from b.h:3:\n"
+      "c.h:1:5: error: e\n"
+      "int c;\n"
+      "~~~~^\n"
+      "a.c:2:5: note: s\n"
+      "int a;\n"
+      "    ^\n"
+      "note: n1\n"
+      "b.h:1:5: note: n2\n"
+      "int b;\n"
+      "    ^\n",
+      "the first write");
+  SourceMgr_reportWarning(&f.sm, NULL, WARN_NONE, "w");
+  expectWrite(fds[0], "<unknown>: warning: w\n", "the second write");
+  SourceMgr_reportError(&f.sm, NULL, "over the limit");
+  expectWrite(fds[0], "note: diagnostic limit reached\n", "the note about the limit");
+  SourceMgr_reportError(&f.sm, NULL, "dropped");
+  expectWrite(fds[0], "", "nothing else is written");
+
+  Fixture_done(&f);
+  fclose(stream);
+  close(fds[0]);
+}
+
 /// The include chain shows the presumed file name and line, and no line without line numbers.
 static void testIncludeChainPresumed(void) {
   static const char kLineA[] = "#line 100 \"x.c\"\n#include \"b.h\"\n";
@@ -1048,6 +1115,7 @@ int test_diagnostic_render_main(void) {
   testBacktraceOverLimit();
   testMadeToken();
   testIncludeChain();
+  testOneWritePerDiagnostic();
   testIncludeChainPresumed();
   testByteOrderMark();
 

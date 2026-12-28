@@ -81,6 +81,7 @@
 #include "CompilerSupport.h"
 #include "RBTree.h"
 #include "SourceBuffer.h"
+#include "StringBuffer.h"
 #include "TypedPtrVector.h"
 
 #include <assert.h>
@@ -308,6 +309,8 @@ struct SourceMgr {
 
   /// Output stream of the default rendering.
   FILE *diagnosticStream_;
+  /// What the default rendering has made of the diagnostic being reported, not written yet.
+  StringBuffer rendered_;
 
   /// Whether the diagnostic limit has been reached.
   bool diagnosticLimitReached_;
@@ -698,7 +701,8 @@ void SourceMgr_setDiagnosticOptions(SourceMgr *sm, const DiagnosticOptions *opti
 /// \return The options, stored in \p sm (SourceMgr_setDiagnosticOptions() changes them)
 const DiagnosticOptions *SourceMgr_getDiagnosticOptions(const SourceMgr *sm);
 
-/// Set output stream for diagnostics.
+/// Set output stream for diagnostics. Each diagnostic is written with one fwrite(), its include
+/// chain and the notes attached to it included, before the function that reports it returns.
 ///
 /// \param sm The SourceMgr (must not be NULL)
 /// \param stream Output stream (must not be NULL; stderr until this is called)
