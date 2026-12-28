@@ -96,6 +96,23 @@ static bool isAttributedStatement(Parser *p) {
   }
 }
 
+/// \param p The parser, at an identifier after attributes, where a declaration is parsed.
+/// \return whether it names something that is no type, and so cannot start one: the declaration is
+///   then Clang's `expected identifier or '('` at it. As in Clang a function that is called is
+///   declared first, with the diagnostics of a call.
+static bool namesNoType(Parser *p) {
+  Ident *id = Parser_tok(p)->u.ident;
+  if (Scope_lookup(id, NS_ORDINARY))
+    return true;
+  bool called = Parser_peekNext(p)->kind == TOK_LPAREN;
+  if (!called && Sema_isUndeclared(id))
+    return false;
+  IdentifierContext ctx = {.called = called};
+  const char *replacement;
+  Sema_actOnIdentifier(p->sema_, id, Parser_tok(p)->range, &ctx, &replacement);
+  return true;
+}
+
 COMPILER_NEVER_INLINE bool Parser_parseAttributed(Parser *p, StmtPlace place, Stmt **stmt) {
   AttrList attrs;
   AttrList_init(&attrs);
@@ -112,7 +129,7 @@ COMPILER_NEVER_INLINE bool Parser_parseAttributed(Parser *p, StmtPlace place, St
     if (declares && place == STMT_PLACE_PART)
       return Parser_parseExprStatement(p, place, stmt);
     if (declares || !areStmtAttrs(&attrs)) {
-      if (Parser_kind(p) == TOK_IDENT && Scope_lookup(Parser_tok(p)->u.ident, NS_ORDINARY))
+      if (Parser_kind(p) == TOK_IDENT && namesNoType(p))
         p->notName_ = Parser_tokLoc(p);
       *stmt = Parser_parseBlockDeclaration(p, range.start, &attrs, range);
       p->notName_ = NULL;

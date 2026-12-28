@@ -292,8 +292,12 @@ void Parser_parseDeclaration(
   assert((context == DECLARATOR_FILE) == !out && "the file scope keeps its declarations");
   DeclSpec ds;
   DeclSpec_init(&ds, Parser_tokLoc(p));
-  if (leading->first)
+  if (leading->first) {
     DeclSpec_addAttributes(&ds, leading, leadingRange);
+    // As in Clang the declaration starts at its attributes only at file scope.
+    if (context != DECLARATOR_FILE)
+      ds.range.start = Parser_tokLoc(p);
+  }
   Parser_parseDeclarationSpecifiers(p, &ds, context);
   if (ds.tagDefinition && missingSemiAfterTagDefinition(p, &ds))
     Parser_parseDeclarationSpecifiers(p, &ds, context);
