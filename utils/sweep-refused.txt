@@ -1,19 +1,20 @@
 # The system headers of Linux that subc refuses, as they have a form of GNU C that subc does not
 # support yet, most of them in a function body, so that the sweep checks no layout for them, one per
-# line:
-# TARGET<TAB>HEADER<TAB>REASON, the reason being subc's first error. A header with an error of
+# line: TARGET<TAB>HEADER<TAB>REASON, the reason being subc's first error. A header with an error of
 # another kind is a failure and has no place here.
 # utils/sweep-system-headers.py reads this file with --refused, and writes it with --write-refused
 # (once per target; comments are kept). A header that is refused for the first time is missing from
 # the totals in utils/sweep-rejected.txt, which are then written too:
 #   python3 -B utils/sweep-system-headers.py --subc SUBC --native --cc gcc \
 #       --promised utils/sweep-promised.txt --expected utils/sweep-expected.txt \
-#       --parse --parse-cc clang --write-rejected utils/sweep-rejected.txt \
+#       --parse --parse-cc clang --differing utils/sweep-differing.txt \
+#       --write-rejected utils/sweep-rejected.txt \
 #       --write-refused utils/sweep-refused.txt
 #   python3 -B utils/sweep-system-headers.py --subc SUBC --subc-arg=--target=aarch64-linux-gnu \
 #       --native --cc aarch64-linux-gnu-gcc \
 #       --promised utils/sweep-promised.txt --expected utils/sweep-expected.txt \
 #       --parse --parse-cc "clang --target=aarch64-linux-gnu" \
+#       --differing utils/sweep-differing.txt \
 #       --write-rejected utils/sweep-rejected.txt --write-refused utils/sweep-refused.txt
 # No header is refused for aarch64-linux-gnu.
 x86_64-linux-gnu	asm/byteorder.h	swab.h:10:2: error: 'asm' is not supported yet

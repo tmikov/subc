@@ -8,6 +8,7 @@
 #   python3 -B utils/sweep-system-headers.py --subc SUBC --native --cc cc \
 #       --glob '**/*.h' --exclude 'c++/**' \
 #       --promised utils/sweep-promised-macos.txt --expected utils/sweep-expected-macos.txt \
-#       --parse --write-rejected utils/sweep-rejected-macos.txt \
+#       --parse --differing utils/sweep-differing-macos.txt \
+#       --write-rejected utils/sweep-rejected-macos.txt \
 #       --write-refused utils/sweep-refused-macos.txt
 # For x86-64 the same with `--subc-arg=--target=x86_64-apple-macos --cc "cc -arch x86_64"`.

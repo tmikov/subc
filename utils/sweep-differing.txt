@@ -1,0 +1,10 @@
+# The assertions of subc on the layouts of the system headers of Linux that are known to fail after
+# what GCC makes of a header by itself, with its own macros: there the header says something else
+# than to subc. One per line, whatever the header: TARGET<TAB>ASSERTION<TAB>REASON.
+# utils/sweep-system-headers.py reads this file with --differing. It is written by hand: a new
+# assertion that fails is an attribute that subc lost, or a branch of a header that it takes because
+# it does not say it is GCC; what it means for a program is the reason to give here.
+aarch64-linux-gnu	_Alignof register_t	sys/types.h makes it a word by an attribute `mode` only for GCC 2.7 or later, else an `int`
+aarch64-linux-gnu	sizeof register_t	sys/types.h makes it a word by an attribute `mode` only for GCC 2.7 or later, else an `int`
+x86_64-linux-gnu	_Alignof register_t	sys/types.h makes it a word by an attribute `mode` only for GCC 2.7 or later, else an `int`
+x86_64-linux-gnu	sizeof register_t	sys/types.h makes it a word by an attribute `mode` only for GCC 2.7 or later, else an `int`

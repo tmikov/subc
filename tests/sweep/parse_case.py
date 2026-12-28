@@ -285,6 +285,7 @@ class Case:
     def __init__(self, tmp: str):
         self.tmp = tmp
         self.kept = os.path.join(tmp, "kept")
+        self.default_dir = ""  # of the fakes, if not empty
         os.mkdir(self.kept)
         os.mkdir(os.path.join(tmp, "inc"))
         self.header("a.h", A_H)
@@ -302,7 +303,8 @@ class Case:
 
     def fake(self, name: str, mode: str, macros: str) -> str:
         """Return the command of a fake with the given macros."""
-        return shlex.join([sys.executable, "-B", FAKE, f"--fake-mode={mode}",
+        default = [f"--fake-default-dir={self.default_dir}"] if self.default_dir else []
+        return shlex.join([sys.executable, "-B", FAKE, f"--fake-mode={mode}", *default,
                            "--fake-std=" + self.file(f"{name}.std", STD),
                            "--fake-target=" + self.file(f"{name}.target", macros)])
 
@@ -314,12 +316,16 @@ class Case:
 
     def run(self, headers: Optional[Dict[str, dict]] = None, extra: Optional[List[str]] = None,
             subc: str = LINUX, cc: str = LINUX + GCC,
-            parse_cc: Optional[List[str]] = None, parse: bool = True) -> Tuple[int, str]:
-        """Run the script; headers says what the fakes do with each. Return its status and its
-        output."""
+            parse_cc: Optional[List[str]] = None, parse: bool = True,
+            native: bool = False) -> Tuple[int, str]:
+        """Run the script; headers says what the fakes do with each. With native, it runs subc
+        with --native: the directory of the headers is then a default one of the fakes. Return its
+        status and its output."""
         ccs = [LINUX + CLANG] if parse_cc is None else parse_cc
-        args = ["--subc", self.subc(subc), "--cc", self.fake("cc", "ref", cc),
-                "--predef-from-subc", "--dir", os.path.join(self.tmp, "inc"), "--jobs", "2"]
+        inc = os.path.join(self.tmp, "inc")
+        self.default_dir = inc if native else ""
+        args = ["--subc", self.subc(subc), "--cc", self.fake("cc", "ref", cc), "--jobs", "2"]
+        args += ["--native"] if native else ["--predef-from-subc", "--dir", inc]
         if parse:
             args.append("--parse")
             for i, macros in enumerate(ccs):
